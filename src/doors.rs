@@ -950,9 +950,10 @@ pub(crate) fn player_at_door(
         }
         return;
     }
-    // The green bicycles at the stands are for everybody.
-    let anybodys = vehicle.pedalled() && vehicle.keeper == Keeper::Nobody || vehicle.keeper == Keeper::Player;
-    let taken = vehicle.seats[0].is_some() || *motion == Motion::Guided || owner.0 != CORE && !anybodys;
+    // The green bicycles at the stands are for everybody. A bus on a stand of the bus lines waits for whoever wants to drive it as work.
+    let anybodys = vehicle.pedalled() && vehicle.keeper == Keeper::Nobody || owner.0 == oc_transit::plugin::TRANSIT;
+    let ours = owner.0 == CORE || vehicle.keeper == Keeper::Player || anybodys;
+    let taken = vehicle.seats[0].is_some() || *motion == Motion::Guided || !ours;
     let what = match (taken, model.bike.is_some()) {
         (true, _) => "STEAL",
         (_, true) => "GET ON",

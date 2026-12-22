@@ -192,6 +192,17 @@ pub struct App {
 pub const VALET: &str = "Ivo Dunnet";
 pub const VALET_FEE: i64 = 60;
 
+impl App {
+    /// Work that another system gives stands among the jobs.
+    fn is_work(&self) -> bool {
+        self.id.starts_with("work/")
+    }
+    fn row(&self) -> Row {
+        let row = Row::new(self.name.clone(), Act::Do(Order::App(self.id.clone())));
+        row.right(self.right.clone()).note(self.note.clone()).why(self.why.clone())
+    }
+}
+
 const WANTED: &str = "Not with the police after you. Lose them first.";
 
 impl Facts<'_> {
@@ -280,6 +291,7 @@ impl Facts<'_> {
                     let note = format!("Street race. ${fee} to enter. The winner takes ${prize}.");
                     Row::new(name.clone(), Act::Do(Order::Race(n))).right(format!("${prize}")).why(why).note(note)
                 }));
+                rows.extend(self.apps.iter().filter(|a| a.is_work()).map(|a| Row { why: a.why.clone().or(busy.clone()), ..a.row() }));
                 rows
             }
             Page::Messages => {
@@ -370,10 +382,7 @@ impl Facts<'_> {
         if finished > 0 {
             rows.push(Row::new("Play again", Act::Open(Page::Again)).right(finished.to_string()).note("Missions you have finished."));
         }
-        rows.extend(self.apps.iter().map(|a| {
-            let row = Row::new(a.name.clone(), Act::Do(Order::App(a.id.clone())));
-            row.right(a.right.clone()).note(a.note.clone()).why(a.why.clone())
-        }));
+        rows.extend(self.apps.iter().filter(|a| !a.is_work()).map(App::row));
         let why = if self.wanted {
             Some("Not while the police are after you.")
         } else if self.running.is_some() || self.work.is_some() || self.replay.is_some() {
@@ -710,6 +719,17 @@ mod tests {
         // Somebody rides all day, and the hint of the horse stands there all day.
         let after = rings_after(&mut Phone::default(), &hinted).expect("a story call never gets stuck");
         assert!(after > PATIENCE && after < QUIET + PATIENCE + CALM + 1.0, "{after}");
+    }
+
+    #[test]
+    fn work_that_others_give_stands_among_the_jobs() {
+        let app = |id: &str, name: &str| App { id: id.into(), name: name.into(), ..App::default() };
+        let mut facts = Facts { apps: vec![app("camera", "Camera"), app("work/bus", "Bus driver")], ..Facts::default() };
+        let has = |facts: &Facts, page, name: &str| facts.rows(&page, &Inbox::default()).iter().any(|r| r.text == name && r.why.is_none());
+        assert!(has(&facts, Page::Home, "Camera") && !has(&facts, Page::Home, "Bus driver"));
+        assert!(has(&facts, Page::Work, "Bus driver") && !has(&facts, Page::Work, "Camera"));
+        facts.wanted = true;
+        assert!(!has(&facts, Page::Work, "Bus driver"), "not with the police about");
     }
 
     #[test]

@@ -5,7 +5,7 @@ use crate::{bus::FRONT_DOOR, from_frame, in_picture, right, roads::DWELL, yaw_of
 use oc_contract::{AlarmKind, Role, Walk};
 
 /// Pavement.
-const KERB: f32 = 0.16;
+pub(super) const KERB: f32 = 0.16;
 /// The seats they take. The one beside the door is the player's.
 const SEATS: [u8; 2] = [3, 2];
 
@@ -33,7 +33,8 @@ pub(super) fn queue(
     let unseen = |at: Vec2, reach: f32| !in_picture(view.eye, view.forward, at, reach);
     let Some(place) = q.place else {
         let (near, far) = Place::nearest(here);
-        if now >= q.next && (30.0..120.0).contains(&far) && unseen(near.stop().shelter, 90.0) {
+        // At work in a bus the player has a queue of their own at every stop.
+        if now >= q.next && p.duty.shift.is_none() && (30.0..120.0).contains(&far) && unseen(near.stop().shelter, 90.0) {
             p.count += 1;
             let seed = 0x5709 + p.count;
             let awake = (6.0..23.0).contains(&clock.hour);
