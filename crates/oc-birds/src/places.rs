@@ -317,7 +317,8 @@ impl Places {
             let all = city.tiles.iter().flat_map(|t| &t.lamps);
             let far = |l: &&Lamp| Vec2::new(l.x, l.z).distance_squared(wish);
             let lamp = all.min_by(|a, b| far(a).total_cmp(&far(b)));
-            out.lost.extend(lamp.map(|l| lamp_top(l)[0]));
+            // On the arm: over the light it is hidden from whoever stands below.
+            out.lost.extend(lamp.map(|l| lamp_top(l)[1]));
         }
         if out.lost.len() < LOST.len() {
             out.lost.clear();

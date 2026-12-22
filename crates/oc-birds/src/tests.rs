@@ -172,7 +172,9 @@ fn perches_lie_on_what_the_city_has() {
     assert!(places.watcher.is_some_and(|w| ring(flat(w.at)) > 1.0));
     assert_eq!((places.tubs.len(), places.solids().len()), (2, 4));
     assert!(places.sites.iter().any(|s| s.class == Class::Beach));
-    assert!(places.lost.is_empty() || places.lost.len() == 3);
+    // The parrot sits on the arm of a lamp: over the light nobody below would see it.
+    assert_eq!(places.lost.len(), 3);
+    assert!(places.lost.iter().all(|p| (10.2..10.7).contains(&p.at.x) && (5.4..5.5).contains(&p.at.y)), "{:?}", places.lost);
 }
 
 #[test]
@@ -260,6 +262,22 @@ fn nobody_appears_before_the_eyes_of_whoever_flies_past() {
 }
 
 #[test]
+fn after_a_jump_birds_sit_in_the_nearest_tree_too_but_none_comes_to_it_later() {
+    let site = home(Class::Crown, Vec3::new(0.0, 7.0, 8.0), Kind::Cardinal);
+    let mut scene = Scene::new(only(site), Vec3::new(0.0, 2.0, -92.0));
+    let mut aviary = scene.first();
+    // So fast that no flock has settled on the way: whoever then stands before the empty tree sees none come out of nothing.
+    for _ in 0..4 {
+        scene.eye.z += 23.0;
+        scene.run(&mut aviary, STEP * 1.5);
+    }
+    scene.run(&mut aviary, 3.0);
+    let there = |aviary: &Aviary| aviary.all().filter(|b| b.kind == Kind::Cardinal).count();
+    assert_eq!(there(&aviary), 0);
+    assert!(there(&scene.first()) > 0, "the tree in front is empty");
+}
+
+#[test]
 fn few_are_near_and_nobody_is_far_away() {
     let sites = (0..200).map(|i| home(Class::Edge, Vec3::new(20.0 + (i % 20) as f32 * 4.0, 6.0, (i / 20) as f32 * 9.0), Kind::Sparrow));
     let mut scene = Scene::new(Places { sites: sites.collect(), ..Places::default() }, Vec3::new(0.0, 2.0, 40.0));
@@ -326,6 +344,20 @@ fn ducklings_keep_behind_their_mother_and_oats_bring_them_all() {
     aviary.throw(oats);
     scene.run(&mut aviary, 20.0);
     assert!(away(&aviary) < before * 0.7, "{} m, and {before} m before", away(&aviary));
+}
+
+#[test]
+fn sandpipers_are_on_the_beach_in_front_and_not_at_its_other_end() {
+    let row = |z: f32| home(Class::Beach, Vec3::new(QUAY + 40.0, SEA, z), Kind::Sandpiper);
+    let mut scene =
+        Scene::new(Places { sites: vec![row(-540.0), row(-480.0), row(-420.0)], ..Places::default() }, Vec3::new(QUAY + 25.0, 1.0, -420.0));
+    let mut aviary = scene.first();
+    for z in [-420.0, -480.0, -540.0] {
+        scene.eye.z = z;
+        scene.run(&mut aviary, 0.1);
+        let troop: Vec<f32> = aviary.all().filter(|b| b.kind == Kind::Sandpiper).map(|b| (b.at.z - z).abs()).collect();
+        assert!(troop.len() == 8 && troop.iter().all(|far| *far < 15.0), "at {z}: {troop:?}");
+    }
 }
 
 #[test]

@@ -132,6 +132,7 @@ fn show(view: Res<View>, light: Res<Light>, mut steps: Query<(&Step, &mut Visibi
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::player::{HEIGHT, RADIUS, STEP_UP};
     use oc_city::{
         collide::World,
         export::City,
@@ -311,18 +312,18 @@ mod tests {
         world
     }
 
-    /// Walks straight from place to place; what the feet stand on at the end, or where they got stuck.
+    /// Walks straight from place to place, with the player's own step; what the feet stand on at the end, or where they got stuck.
     fn walk(world: &World, way: &[Vec2]) -> Result<f32, String> {
         let mut at = way[0];
         let mut y = world.ground(at, 0.5, 0.1);
         for to in way {
             while at.distance(*to) > 0.05 {
                 let next = at + (*to - at).clamp_length_max(0.05);
-                let (free, _) = world.slide(next, 0.35, y + 0.6, y + 1.75);
+                let (free, _) = world.slide(next, RADIUS, y + STEP_UP, y + HEIGHT);
                 if free.distance(next) > 0.02 {
                     return Err(format!("stuck at {at} on the way to {to}"));
                 }
-                let floor = world.ground(next, y + 0.6, 0.1);
+                let floor = world.ground(next, y + STEP_UP, 0.14);
                 if (floor - y).abs() > 0.62 {
                     return Err(format!("a step of {} at {next}", floor - y));
                 }
