@@ -7,7 +7,8 @@ weather clear
 guard
 cash 500
 hour 22.5
-place 0 0 0
+# A place with bins, alleys and a lit house wall.
+place -230 60 0
 wait 5
 wildlife raccoon 4
 wait 0.6
@@ -23,6 +24,8 @@ shot 53-gecko
 wildlife rat 3
 wait 0.3
 shot 54-rat
+place 0 0 0
+wait 4
 wildlife opossum 2.5
 wait 1.5
 wildlife opossum
@@ -30,7 +33,13 @@ shot 55-opossum-acts
 # Fireflies, before midnight in the fields.
 hour 21
 place -60 -1100 180
-wildlife put firefly 3
+wait 1
+wildlife put firefly 4
+wildlife put firefly 5
+wildlife put firefly 6
+wildlife put firefly 7
+wildlife put firefly 8
+wildlife put firefly 9
 wait 3
 shot 56-fireflies
 hour 22.5

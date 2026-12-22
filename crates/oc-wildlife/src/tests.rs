@@ -288,6 +288,28 @@ fn an_iguana_lets_go_of_its_tree_when_it_is_cold() {
     assert!(told.0.iter().any(|n| matches!(n, News::Tell(t) if t.contains("let go"))));
 }
 
+#[test]
+fn an_iguana_lies_in_the_sun_on_a_trunk_where_there_are_no_garden_walls() {
+    let mut scene = Scene::new(FIELD, Vec3::NEG_X, 12.0);
+    let mut life = Life::new(3, grove(), false);
+    let mut told = Told::default();
+    let all = |life: &Life| -> Vec<Vec3> { life.smalls.list.iter().filter(|b| b.body.kind == Kind::Iguana).map(|b| b.body.at).collect() };
+    for _ in 0..90 * 30 {
+        life.advance(&scene.senses(), STEP, &mut told);
+        // Low enough to be seen, and never down on the street.
+        assert!(all(&life).iter().all(|p| (0.7..1.7).contains(&p.y)), "{:?}", all(&life));
+    }
+    let first = *all(&life).first().expect("no iguana");
+
+    // Somebody who comes too near sends it up; it comes down again when they have gone.
+    scene.walk(lift(flat(first), 0.0) + Vec3::X * 1.5, Vec3::ZERO, false);
+    (0..60).for_each(|_| life.advance(&scene.senses(), STEP, &mut told));
+    assert!(all(&life).iter().any(|p| flat(*p).distance(flat(first)) < 0.6 && p.y > 2.0), "{:?}", all(&life));
+    scene.walk(lift(flat(first), 0.0) + Vec3::X * 12.0, Vec3::ZERO, false);
+    (0..40 * 30).for_each(|_| life.advance(&scene.senses(), STEP, &mut told));
+    assert!(all(&life).iter().any(|p| flat(*p).distance(flat(first)) < 0.6 && p.y < 1.7), "{:?}", all(&life));
+}
+
 /// Trees in rows, and a bin in the middle.
 fn grove() -> Places {
     let mut places = Places::default();
@@ -423,6 +445,33 @@ fn a_snake_is_carried_out_of_a_shop_by_whoever_is_slow() {
 }
 
 #[test]
+fn a_snake_is_let_go_at_the_marked_tree_even_from_the_street_and_not_onto_it() {
+    let door = FIELD + Vec3::Z * 60.0;
+    // The tree stands at the kerb of a street that runs along the x axis; beyond the pavement there is another shop.
+    let foot = door + Vec3::Z * 21.0;
+    let street = (Vec2::new(foot.x - 60.0, foot.z + 1.0), Vec2::new(foot.x + 60.0, foot.z + 11.0));
+    let mut places = Places { shops: vec![shop_at(door)], roads: vec![street], ..Places::default() };
+    places.trees.put(flat(foot), Tree { foot, radius: 0.15, crown: 2.6 });
+    let mut scene = Scene::new(FIELD, Vec3::NEG_Z, 12.0);
+    scene.walk(FIELD, Vec3::ZERO, false);
+    let mut life = Life::new(2, places, false);
+    let mut told = Told::default();
+    life.soon();
+    life.advance(&scene.senses(), STEP, &mut told);
+    let Job::Guest(guest) = &life.jobs.job else { panic!("no snake") };
+    stand_by(&mut scene, guest.body.at);
+    presses(&mut life, &scene, &mut told, "E  PICK UP THE SNAKE");
+    assert_eq!(life.jobs.mark(), Some(foot));
+
+    scene.walk(foot + Vec3::Z * 5.0, Vec3::ZERO, false);
+    assert!(life.offer(&scene.senses()).is_none(), "in the middle of the street");
+    scene.walk(foot + Vec3::Z * 2.0, Vec3::ZERO, false);
+    presses(&mut life, &scene, &mut told, "E  LET THE SNAKE GO");
+    let at = life.all().find(|c| c.kind == Kind::Snake).unwrap().here();
+    assert!(!life.places.on_road(at) && at.distance(flat(foot)) < 1.5, "{at}");
+}
+
+#[test]
 fn an_errand_waits_for_open_shops_and_says_when_it_is_over() {
     let door = FIELD + Vec3::Z * 60.0;
     let mut scene = Scene::new(FIELD, Vec3::NEG_Z, 9.5);
@@ -515,6 +564,22 @@ fn insects_are_few_and_stay_at_home_in_the_rain() {
     assert_eq!((many(Air { rain: 0.5, ..fine }), many(Air { hour: 3.0, ..fine })), (0, 0));
     let at = |t: f32| bugs::fly(Kind::Bee, FIELD, 0, t).unwrap().at;
     assert!(at(3.0) == at(3.0) && at(3.0) != at(4.0) && at(3.0).distance(FIELD) < 6.0);
+}
+
+#[test]
+fn fireflies_and_dragonflies_can_be_put_somewhere() {
+    let shapes = Shapes::default();
+    for (kind, hour) in [(Kind::Firefly, 21.0), (Kind::Dragonfly, 12.0), (Kind::Butterfly, 12.0)] {
+        let mut life = Life::new(1, Places::default(), false);
+        // Some homes have none.
+        (0..12).for_each(|i| life.place(kind, FIELD + Vec3::new(i as f32 - 6.0, 0.0, 6.0)));
+        let air = Air { hour, rain: 0.0, wind: 0.0, cold: false };
+        let seen = |time: f32| {
+            let eye = Eye { at: FIELD + Vec3::Y * 1.6, forward: Vec3::Z, time };
+            bugs::draw(&life.places, &air, &eye, &shapes, &mut Batch::default())
+        };
+        assert!((0..8).any(|t| seen(t as f32) > 0), "no {}", kind.name());
+    }
 }
 
 #[test]

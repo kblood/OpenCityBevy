@@ -1,4 +1,4 @@
-# Small wild animals, third part: the little ones of the fields, near. Fox, rabbits, armadillo, a snake. 1.5 minutes.
+# Small wild animals, third part: the little ones of the fields in the morning, near. Fox, rabbits, armadillo, a snake. 1.5 minutes.
 #   node scripts/smoke.mjs --play scripts/play/wildlife-fields.txt --limit 240 --out test-results/wildlife-fields
 wait 2
 tap backspace 3
@@ -6,7 +6,7 @@ title off
 weather clear
 guard
 cash 500
-hour 18.6
+hour 8
 # The camera from the ranger at the end of the south avenue.
 place -23 -629.2 180
 wait 2
@@ -34,6 +34,8 @@ shot 23-rabbits
 wildlife rabbit 2.5
 wait 0.3
 shot 24-rabbit-near
+# It goes to bed at seven.
+hour 6.6
 place 380 -1250 180
 wait 1
 wildlife put armadillo 6

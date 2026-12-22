@@ -218,7 +218,12 @@ impl Life {
     /// For trying it out: a home for one kind right there, or one small animal on the ground.
     pub fn place(&mut self, kind: Kind, at: Vec3) {
         if matches!(kind.rig(), crate::creature::Rig::Insect) {
-            self.places.flowers.put(flat(at), at);
+            let homes = match kind {
+                Kind::Firefly => &mut self.places.tufts,
+                Kind::Dragonfly => &mut self.places.banks,
+                _ => &mut self.places.flowers,
+            };
+            homes.put(flat(at), at);
         } else if kind.feral() {
             self.wild.asked = Some(Site { id: self.luck.roll(), kind, at: flat(at), range: 7.0, road: None });
         } else {

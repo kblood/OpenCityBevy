@@ -44,7 +44,7 @@ macro_rules! subject {
 
 pub const SUBJECTS: [Subject; 12] = [
     subject!(Rabbit, 9.0, 40, "RABBIT", "Rabbits: mornings and evenings, in the fields behind the last houses."),
-    subject!(Iguana, 7.0, 40, "IGUANA", "Iguanas lie on warm garden walls. On a cold night they fall out of the trees instead."),
+    subject!(Iguana, 7.0, 40, "IGUANA", "Iguanas warm themselves on garden walls and low on tree trunks. On a cold night they fall off."),
     subject!(Raccoon, 9.0, 40, "RACCOON", "Raccoons work the street bins after eight in the evening. Nobody has ever paid them."),
     subject!(Armadillo, 8.0, 60, "ARMADILLO", "Armadillos come out after six. Walk softly, or you get a picture of a ball."),
     subject!(Pony, 24.0, 60, "PONY", "The ponies graze far out in the fields. Walk, never run."),
