@@ -125,6 +125,7 @@ impl Plugin for TacticsPlugin {
         app.init_resource::<Rooms>()
             .init_resource::<Worn>()
             .init_resource::<wants::Lenient>()
+            .init_resource::<wants::TeamSmoke>()
             .add_message::<Pay>()
             .add_message::<oc_contract::Release>()
             .add_systems(Update, think.in_set(Phase::Think).run_if(resource_exists::<Town>))
@@ -172,6 +173,7 @@ fn begin(
     rooms: Res<Rooms>,
     wanted: Res<Wanted>,
     mut police: ResMut<Police>,
+    mut smoke: ResMut<wants::TeamSmoke>,
     mut out: super::Out,
     player: Query<&Person, With<Player>>,
 ) {
@@ -186,7 +188,9 @@ fn begin(
         t.rooms.clone_from(&rooms.0);
     }
     t.clouds.retain(|c| c.until > now);
-    p.smokes.extend(t.clouds.iter().filter(|c| c.from <= now).map(|c| (c.at + Vec3::Y, c.size)));
+    let thick = t.clouds.iter().filter(|c| c.from <= now).map(|c| (c.at + Vec3::Y, c.size));
+    smoke.set_if_neq(wants::TeamSmoke(thick.collect()));
+    p.smokes.extend_from_slice(&smoke.0);
     let Some(mark) = p.mark.as_ref().filter(|m| !m.dead) else {
         t.trail.clear();
         return;

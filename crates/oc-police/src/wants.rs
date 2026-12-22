@@ -129,6 +129,10 @@ pub struct ArmyFront(pub Vec<(Vec2, f32)>);
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct Smokes(pub Vec<(Vec3, f32)>);
 
+/// The same of the tactical team's own smoke, which is not among [`Smokes`]. Core shows it to whoever else must not see through it.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct TeamSmoke(pub Vec<(Vec3, f32)>);
+
 /// A round from the police helicopter hit the car, boat or aircraft somebody sits in. **Vehicles, boats and aircraft answer**; core
 /// passes it on as their own message for a shot. `amount` is on the scale of a person's health.
 #[derive(Message, Clone, Copy, Debug)]
