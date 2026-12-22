@@ -21,7 +21,7 @@
         "Remy: Why his face?",
         "Juno: So that they can see he's sorry. If he isn't, that's a picture too."
       ] },
-    { "goal": "look", "at": [660.0, -244.0], "height": -1.5, "far": 52.0, "seconds": 3.0,
+    { "goal": "look", "at": [660.0, -244.0], "height": 0.2, "far": 52.0, "seconds": 3.0,
       "text": "Go down the beach and photograph the jet skis tied up among the swimmers.",
       "says": ["Juno: The skis are the noisy ones."] },
     { "goal": "talk", "with": ["pim"], "radius": 7.0, "text": "Ask Mr Pim how the swimming goes.",
