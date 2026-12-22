@@ -6,7 +6,7 @@ use super::{
 };
 use crate::{
     drive::{Driver, Feet, HUNT_GONE, HUNT_PACE, HUNT_REPLAN, Hunt, kerb, sail},
-    map::{Map, forward, heading, left, turn},
+    map::{Map, forward, heading, left, turn, way_round},
     sea,
 };
 use bevy::prelude::*;
@@ -362,8 +362,7 @@ impl Extra {
             return true;
         }
         if self.path.is_empty() || self.path_to.distance(to) > 2.5 {
-            let far = pose.at.distance(to) > 16.0 || !st.clear(pose.at, to);
-            self.path = if far { map.walk(pose.at, to) } else { None }.unwrap_or_else(|| vec![to]);
+            self.path = self.way(st, map, pose.at, to);
             self.path_to = to;
         }
         if self.path.len() == 1 {
@@ -388,6 +387,40 @@ impl Extra {
         }
         self.yaw = heading(way);
         false
+    }
+
+    /// Straight there when it is near and free, else over the pavements; through the doors at both ends.
+    fn way(&self, st: &Stage, map: &Map, from: Vec2, to: Vec2) -> Vec<Vec2> {
+        // Twice round a shop and its neighbour's.
+        const DOORS: f32 = 45.0;
+        let floor = st.bodies.get(self.entity).map_or(0.0, |b| b.1.at.y);
+        let round = |a: Vec2, b: Vec2, floor: f32| way_round(&st.town.solids, a, floor, b, (a.distance(b) * 3.0 + 12.0).min(DOORS));
+        let off = from.distance(to);
+        if off < 16.0 && st.clear(from, to) {
+            return vec![to];
+        }
+        if off < 16.0
+            && let Some(way) = round(from, to, floor)
+        {
+            return way;
+        }
+        let (Some(mut way), Some(here), Some(there)) = (map.walk(from, to), map.pavement(from), map.pavement(to)) else {
+            return vec![to];
+        };
+        if !st.clear(from, way[0]) {
+            if way.len() == 1 {
+                way.insert(0, there.0);
+            }
+            way.splice(..0, round(from, here.0, floor).unwrap_or_default());
+        }
+        if let [.., last, end] = way[..]
+            && !st.clear(last, end)
+            && let Some(inside) = round(last, end, st.ground(last).y)
+        {
+            way.pop();
+            way.extend(inside);
+        }
+        way
     }
 
     /// Runs from somebody, along the way with the most free space.

@@ -332,7 +332,7 @@ impl Map {
     }
 
     /// The nearest point on a pavement, and the corners at the ends of that pavement.
-    fn pavement(&self, p: Vec2) -> Option<(Vec2, usize, usize)> {
+    pub fn pavement(&self, p: Vec2) -> Option<(Vec2, usize, usize)> {
         let mut best: Option<(f32, Vec2, usize, usize)> = None;
         for (a, steps) in self.steps.iter().enumerate() {
             for &(b, length) in steps.iter().filter(|(b, _)| *b > a) {
@@ -422,10 +422,7 @@ impl Map {
                 if to.distance(from) > FAR || !seen.insert((x, z)) {
                     continue;
                 }
-                let ground = solids.ground(to, floor + 0.4, 0.0);
-                if ground > -0.5 && solids.slide(to, radius, ground + 0.35, ground + 1.8).0.distance(to) < 0.02 {
-                    next.push_back(((x, z), ground));
-                }
+                next.extend(free_step(solids, to, floor, radius).map(|ground| ((x, z), ground)));
             }
         }
         false
@@ -479,6 +476,75 @@ pub fn fits(solids: &World, p: Vec2, yaw: f32) -> Result<(), String> {
 }
 
 /// Distances as whole centimetres, which can be ordered.
+/// The ground at a place where something round of this radius can stand, coming from a floor at `floor`.
+fn free_step(solids: &World, p: Vec2, floor: f32, radius: f32) -> Option<f32> {
+    let ground = solids.ground(p, floor + 0.4, 0.0);
+    (ground > -0.5 && solids.slide(p, radius, ground + 0.35, ground + 1.8).0.distance(p) < 0.02).then_some(ground)
+}
+
+/// The shortest way on foot round walls and through doors, from a place with its floor at `floor`. `None` when it would be longer
+/// than `most` metres. From the first turn to `to` itself.
+pub fn way_round(solids: &World, from: Vec2, floor: f32, to: Vec2, most: f32) -> Option<Vec<Vec2>> {
+    const STEP: f32 = 0.5;
+    const RADIUS: f32 = 0.3;
+    // Out in the open there is no door to be found.
+    const CELLS: usize = 4000;
+    let at = |(x, z): (i32, i32)| from + Vec2::new(x as f32, z as f32) * STEP;
+    let mut came = HashMap::from([((0, 0), ((0, 0), 0.0f32, floor))]);
+    let mut done = HashSet::new();
+    let mut open = BinaryHeap::from([(Reverse(order(from.distance(to))), (0, 0))]);
+    while let Some((_, cell)) = open.pop() {
+        if !done.insert(cell) {
+            continue;
+        }
+        if done.len() > CELLS {
+            return None;
+        }
+        let (_, gone, floor) = came[&cell];
+        if at(cell).distance(to) < 0.75 {
+            if cell == (0, 0) {
+                return Some(vec![to]);
+            }
+            let (mut line, mut cell) = (vec![to], cell);
+            while cell != (0, 0) {
+                cell = came[&cell].0;
+                line.push(at(cell));
+            }
+            line.reverse();
+            return Some(straighten(solids, line, came[&(0, 0)].2));
+        }
+        for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)] {
+            let next = (cell.0 + dx, cell.1 + dz);
+            let gone = gone + STEP * Vec2::new(dx as f32, dz as f32).length();
+            let rest = at(next).distance(to);
+            if done.contains(&next) || gone + rest > most || came.get(&next).is_some_and(|c| c.1 <= gone) {
+                continue;
+            }
+            if let Some(ground) = free_step(solids, at(next), floor, RADIUS) {
+                came.insert(next, (cell, gone, ground));
+                open.push((Reverse(order(gone + rest)), next));
+            }
+        }
+    }
+    None
+}
+
+/// Leaves out the points of a way that one can pass straight by.
+fn straighten(solids: &World, line: Vec<Vec2>, mut floor: f32) -> Vec<Vec2> {
+    let free = |a: Vec2, b: Vec2, floor: f32| {
+        let steps = (a.distance(b) / 0.25).ceil().max(1.0);
+        (1..=steps as i32).try_fold(floor, |floor, n| free_step(solids, a.lerp(b, n as f32 / steps), floor, 0.3))
+    };
+    let mut short = Vec::new();
+    let mut n = 0;
+    while n + 1 < line.len() {
+        let next = (n + 2..line.len()).map_while(|m| free(line[n], line[m], floor).map(|f| (m, f))).last();
+        (n, floor) = next.unwrap_or_else(|| (n + 1, free(line[n], line[n + 1], floor).unwrap_or(floor)));
+        short.push(line[n]);
+    }
+    short
+}
+
 fn order(metres: f32) -> u64 {
     (metres * 100.0) as u64
 }
