@@ -90,13 +90,13 @@ fn city(assets: &Path) -> App {
         .init_resource::<Frames>()
         .init_resource::<Trace>()
         .init_resource::<Heard>()
+        .add_systems(Startup, |mut loader: ResMut<Loader>| loader.wait())
         .add_systems(Last, hear);
     app.finish();
     app.cleanup();
     for (_, schedule) in app.world_mut().resource_mut::<Schedules>().iter_mut() {
         schedule.set_executor(SingleThreadedExecutor::new());
     }
-    app.world_mut().resource_mut::<Loader>().wait();
     let ready = (0..60).any(|_| {
         step(&mut app);
         app.world().get_resource::<Game>().is_some_and(|g| g.ready)
@@ -137,13 +137,13 @@ fn a_life_in_the_joined_city() {
             let mut other = Command::new(std::env::current_exe().unwrap());
             other.args(["--exact", "a_life_in_the_joined_city", "--nocapture"]);
             other.env(TWIN, std::env::temp_dir().join(format!("opencity-other-{wait}"))).env("OPENCITY_WAIT", wait.to_string());
-            (wait, std::thread::spawn(move || other.output()))
+            (wait, other.output())
         })
         .into_iter()
         .collect();
     let (lived, seen) = live(&assets);
     for (wait, other) in others {
-        let other = other.join().unwrap().unwrap();
+        let other = other.unwrap();
         for text in [&other.stderr, &other.stdout] {
             for line in
                 String::from_utf8_lossy(text).lines().filter(|l| l.contains("joined") || l.contains("panicked") || l.contains("in the"))
