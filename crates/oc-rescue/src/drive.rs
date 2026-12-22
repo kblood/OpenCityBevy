@@ -11,6 +11,9 @@ const ACCEL: f32 = 6.0;
 const GRIP: f32 = 6.5;
 /// It keeps this clear of whatever is ahead.
 const GAP: f32 = 2.5;
+/// And this clear of a car that stands across the road and needs the room to turn. Nearer than the second it backs off.
+const ROOM_TO_TURN: f32 = 8.0;
+const TOO_NEAR: f32 = 5.0;
 /// Seconds of wanting to go and standing before it backs off, and for how long it does.
 const STUCK: f32 = 1.8;
 const BACK_OFF: f32 = 2.6;
@@ -47,6 +50,8 @@ pub struct Follower {
     passes: u32,
     /// It stands behind others who drive on in a while, with no room beside them: it waits like them.
     pub queue: bool,
+    /// What it stands behind is a car across the road: that one gets the room it needs to turn.
+    pub gives: bool,
     /// Seconds it has stood like that, less those it rolled on a little.
     pub queued: f32,
     /// Where there is room to get past what stands ahead: 1 on the right, -1 on the left, 0 if nobody knows.
@@ -119,11 +124,14 @@ impl Follower {
             d += 5.0;
         }
         let open = want;
-        want = want.min(stopping(room - GAP));
+        want = want.min(stopping(room - if self.gives { ROOM_TO_TURN } else { GAP }));
         if open > 1.0 && want < 0.6 && speed.abs() < 0.6 {
             self.waiting += dt;
             if self.queue {
                 self.queued = (self.queued + dt).min(QUEUED);
+                if self.gives && room < TOO_NEAR && self.waiting > STUCK {
+                    (self.waiting, self.backing) = (0.0, BACK_OFF);
+                }
             } else if self.waiting > STUCK {
                 self.pass();
             }
@@ -236,6 +244,27 @@ mod tests {
         assert!(queued.iter().zip([4.0, 8.0, 12.0]).all(|(q, want)| (q - want).abs() < 0.2), "{queued:?}");
         assert!(drive(&mut car, 0.0, 1.0, 60.0) <= QUEUED);
         assert!(!car.tried() && drive(&mut car, 8.0, 100.0, 0.1) == 0.0);
+    }
+
+    #[test]
+    fn it_backs_off_from_a_car_across_the_road_and_waits_there() {
+        for gives in [false, true] {
+            let mut car = Follower::default();
+            car.set(Path::new([Vec2::ZERO, Vec2::new(0.0, 200.0)]));
+            let (mut at, mut yaw, mut speed) = (Vec2::new(0.0, 50.0), 0.0f32, 0.0);
+            for step in 0..60 * 20 {
+                let room = 53.0 - at.y;
+                // As the plugin does: it only looks while it stands.
+                (car.queue, car.gives) = if speed.abs() < 0.8 && !car.backing() { (true, gives) } else { (false, false) };
+                let order = car.steer(at, yaw, speed, 15.0, 5.0, room.min(8.0), 1.0 / 60.0);
+                (at, yaw, speed) = roll(at, yaw, speed, order, 1.0 / 60.0);
+                // From then on it stands still.
+                assert!(step < 60 * 8 || speed.abs() < 0.05, "{gives}: {speed} m/s at {at}");
+            }
+            let room = 53.0 - at.y;
+            assert!(if gives { room > 7.0 && room < 13.0 } else { room < 3.5 }, "{gives}: {room} m left");
+            assert!(!car.tried() && car.queued > 10.0);
+        }
     }
 
     #[test]

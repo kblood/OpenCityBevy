@@ -34,6 +34,8 @@ const SHY: f32 = 25.0;
 const PUSH_PACE: f32 = 2.0;
 /// An emergency car that stands or creeps is made way for as long as this; then it has arrived.
 const SIREN_STANDS: f32 = 20.0;
+/// Seconds a car stands at the kerb for sirens.
+const YIELDS: f32 = 8.0;
 /// Cars are kept this far from the player, and spawned within the ring.
 pub const FAR: f32 = 160.0;
 const RING: (f32, f32) = (28.0, 130.0);
@@ -1241,6 +1243,51 @@ impl Street {
         let near = self.sirens.iter().map(|&t| &self.things[t]).filter(|t| self.siren_near(c, t));
         near.map(|t| t.at.distance(c.at)).min_by(f32::total_cmp)
     }
+    fn siren_behind(&self, c: &Car) -> bool {
+        self.sirens.iter().map(|&t| &self.things[t]).any(|t| self.siren_near(c, t) && t.forward.dot(c.forward) > 0.5)
+    }
+    /// What the car right before a standing siren waits for, for the log: once after five seconds and once more after 20.
+    pub fn before_sirens(&self, dt: f32) -> Vec<String> {
+        let long = |t: &&Thing| [5.0, 20.0].iter().any(|s| self.still[&t.id] >= *s && self.still[&t.id] - dt < *s);
+        let stand = self.sirens.iter().map(|&t| &self.things[t]).filter(|t| !t.empty).filter(long);
+        let ahead = |t: &Thing, at: Vec2| {
+            let to = at - t.at;
+            (to.dot(right_of(t.forward)).abs() < 2.5).then(|| to.dot(t.forward)).filter(|d| (2.0..16.0).contains(d))
+        };
+        let lines = stand.filter_map(|t| {
+            let first = self.cars.iter().filter_map(|c| Some((ahead(t, c.at)?, c))).min_by(|a, b| a.0.total_cmp(&b.0));
+            let loose = self.things.iter().filter(|o| o.kind == Kind::Car && o.id != t.id).filter_map(|o| Some((ahead(t, o.at)?, o)));
+            let loose = loose.min_by(|a, b| a.0.total_cmp(&b.0)).filter(|l| first.is_none_or(|f| l.0 < f.0));
+            let what = if let Some((far, o)) = loose {
+                let who = if o.empty { "nobody in it" } else { "somebody in it" };
+                format!("{far:.0} m ahead a car in no lane, {who}, still for {:.0} s", self.still[&o.id])
+            } else {
+                let (far, c) = first?;
+                let e = &self.graph.edges[c.edge];
+                let does = [
+                    (c.turn.is_some(), "turns round"),
+                    (c.back > 0.0, "backs"),
+                    (c.passing, "passes"),
+                    (c.stops.is_some(), "keeps out of a danger"),
+                    (self.now < c.halt_until, "halts"),
+                    (c.stuck, "stuck"),
+                    (c.go, "may go"),
+                ];
+                let does: Vec<&str> = does.iter().filter(|d| d.0).map(|d| d.1).collect();
+                let lamp = self.lamp(c.edge);
+                format!(
+                    "{far:.0} m ahead car {} in {} at {:.0} of {:.0} m, still for {:.0} s, {lamp:?}, {does:?}",
+                    c.id,
+                    e.id,
+                    c.s,
+                    e.length(),
+                    c.still
+                )
+            };
+            Some(format!("a siren stands at {:.0}: {what}", t.at))
+        });
+        lines.collect()
+    }
     fn siren_near(&self, c: &Car, t: &Thing) -> bool {
         let to = c.at - t.at;
         to.length() < 60.0 && t.velocity.dot(to) > 0.0 && t.forward.dot(c.forward).abs() > 0.5
@@ -1514,7 +1561,10 @@ impl Street {
         let flees = self.now < c.flee_until;
         let mut pace = if flees { c.pace.max(1.0) * 1.3 } else { c.pace };
         let siren = if flees { None } else { self.siren(c) };
-        if siren.is_some() {
+        // Who cannot let one that comes from behind get past, or has tried for long enough, does not creep on before it.
+        let here = &self.graph.edges[c.edge];
+        let room = !here.way && !c.go && here.right.is_none() && c.yielded < YIELDS;
+        if siren.is_some() && (room || !self.siren_behind(c)) {
             pace *= 0.53;
         }
         if self.now < c.push_until {
@@ -1532,9 +1582,7 @@ impl Street {
             accel = accel.min(-6.0);
         }
         // At the kerb it stands until the siren is past, but not for ever, and never in a junction.
-        let here = &self.graph.edges[c.edge];
-        let aside = c.lean > 0.75 && !here.way && !c.go && here.right.is_none();
-        if aside && c.yielded < 8.0 && siren.is_some_and(|far| far < 45.0) {
+        if c.lean > 0.75 && room && siren.is_some_and(|far| far < 45.0) {
             accel = accel.min(-2.5);
         }
         let mut red = false;
@@ -2173,6 +2221,51 @@ mod tests {
             stood |= s.car(id).is_some_and(|c| c.speed < STANDING);
         }
         assert!(stood && s.car(id).unwrap().speed > 3.0);
+    }
+
+    #[test]
+    fn who_cannot_get_out_of_the_way_does_not_creep_on_before_a_siren() {
+        let mut s = street(5);
+        let l = lane(&s, "lane:0,1>0,2:0");
+        let id = s.add(0, l, 20.0, 0.8).unwrap();
+        let limit = s.graph.edges[l].limit;
+        let (mut stood, mut fastest) = (false, 0.0f32);
+        // It never gets past: always right behind.
+        for _ in 0..300 {
+            let c = s.car(id).unwrap();
+            let (at, way) = s.graph.edges[l].path.sample((c.s - 12.0).max(1.0));
+            s.step(DT, &[Thing { siren: true, velocity: way * 5.0, ..thing(Kind::Car, at, way) }], &[]);
+            let Some(c) = s.car(id).filter(|c| c.edge == l) else { break };
+            stood |= c.speed < STANDING;
+            fastest = if stood { fastest.max(c.speed) } else { 0.0 };
+        }
+        assert!(stood && fastest > limit * 0.65, "{stood}, {fastest} m/s of {limit}");
+    }
+
+    #[test]
+    fn the_log_says_what_the_car_before_a_standing_siren_waits_for() {
+        let mut s = street(5);
+        let l = lane(&s, "lane:0,1>0,2:0");
+        let id = s.add(0, l, 40.0, 0.0).unwrap();
+        s.halt(id, 100.0);
+        let (at, way) = s.graph.edges[l].path.sample(30.0);
+        let siren = Thing { siren: true, ..thing(Kind::Car, at, way) };
+        let lines: Vec<String> = (0..100)
+            .flat_map(|_| {
+                s.step(DT, &[siren], &[]);
+                s.before_sirens(DT)
+            })
+            .collect();
+        assert!(lines.len() == 1 && lines[0].contains("lane:0,1>0,2:0") && lines[0].contains("halts"), "{lines:?}");
+        // One that is in no lane, but nearer.
+        let other = Thing { id: 10, ..thing(Kind::Car, at + way * 6.0, right_of(way)) };
+        let lines: Vec<String> = (0..110)
+            .flat_map(|_| {
+                s.step(DT, &[siren, other], &[]);
+                s.before_sirens(DT)
+            })
+            .collect();
+        assert!(lines.len() == 1 && lines[0].contains("in no lane"), "{lines:?}");
     }
 
     #[test]
