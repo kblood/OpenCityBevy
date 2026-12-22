@@ -51,7 +51,8 @@ pub struct SaveBook {
     pub slots: Vec<SaveSlot>,
     pub refuse: String,
 }
-/// What the player has done so far, line by line, for the statistics page of the pause menu. Written by **tally** through core.
+/// What the player has done so far, line by line, for the statistics page of the pause menu. Written by **finds** and
+/// **tally** through core.
 #[derive(Resource, Clone, Debug, Default)]
 pub struct Record(pub Vec<(String, String)>);
 

@@ -537,15 +537,21 @@ impl Bike {
         }
     }
 
+    /// Throws it up, off a ramp for example, on top of what it already falls or climbs with, in m/s.
+    pub fn lift(&mut self, up: f32) {
+        self.drop += up;
+    }
+
     /// Stands the wheels on the ground, or lets the bike fall to it.
     pub fn settle(&mut self, spec: &BikeSpec, world: &World, dt: f32) {
         let f = forward(self.yaw);
         let p = Vec2::new(self.at.x, self.at.z);
-        let reach = self.at.y + CLEARANCE;
         let half = spec.wheelbase / 2.0;
+        // Fast on a steep ramp the front wheel is well above the middle, which follows a moment later.
+        let reach = self.at.y + CLEARANCE + self.slope.max(0.0) * (half + self.velocity.length() / 28.0);
         let (front, rear) = (world.ground(p + f * half, reach, 0.0), world.ground(p - f * half, reach, 0.0));
         let ground = (front + rear) / 2.0;
-        if self.at.y > ground + 0.12 || self.drop < 0.0 {
+        if self.at.y > ground + 0.12 || self.drop != 0.0 {
             self.drop -= G * dt;
             self.at.y += self.drop * dt;
             if self.at.y <= ground {

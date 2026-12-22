@@ -116,12 +116,14 @@ pub enum Icon {
     Home,
     /// A job that pays by the hour.
     Work,
+    /// A ramp to jump, or a race against the clock.
+    Sport,
     /// Where helicopters land. Only the big map has it; the ground there has the same colour.
     Pad,
     /// The player's own marker.
     Marker,
 }
-pub const ICONS: [(Icon, &str); 15] = [
+pub const ICONS: [(Icon, &str); 16] = [
     (Icon::Mission, "Mission"),
     (Icon::Goal, "Goal"),
     (Icon::Shop, "Shop"),
@@ -135,6 +137,7 @@ pub const ICONS: [(Icon, &str); 15] = [
     (Icon::Find, "Find"),
     (Icon::Home, "Home"),
     (Icon::Work, "Work"),
+    (Icon::Sport, "Jump or race"),
     (Icon::Pad, "Helipad"),
     (Icon::Marker, "Marker"),
 ];
@@ -155,7 +158,7 @@ impl Icon {
             Icon::Car | Icon::Find => 3,
             Icon::Event | Icon::Home => 4,
             Icon::Shop | Icon::Garage | Icon::Work => 5,
-            Icon::Air => 6,
+            Icon::Air | Icon::Sport => 6,
             Icon::Bus => 7,
             Icon::Pad => 8,
         }
@@ -199,6 +202,7 @@ pub fn draw_icon(c: &mut Canvas, x: i32, y: i32, icon: Icon) {
         Icon::Find => ([".ooooo.", "oo###oo", "o##o##o", "ooo##oo", ".oo#oo.", ".ooooo.", ".oo#oo."], [72, 214, 178, 255]),
         Icon::Home => (["ooooooo", "o#o#o#o", "o#####o", "o#ooo#o", "o#o#o#o", "o#####o", "ooooooo"], [240, 238, 226, 255]),
         Icon::Work => ([".ooooo.", ".o###o.", "oo#o#oo", "o#####o", "ooo#ooo", "o#####o", "ooooooo"], [178, 150, 255, 255]),
+        Icon::Sport => (["ooooo..", "o###ooo", "o#####o", "o###ooo", "o#ooo..", "o#o....", "ooo...."], [95, 200, 232, 255]),
         Icon::Pad => (["#######", "#o###o#", "#o###o#", "#ooooo#", "#o###o#", "#o###o#", "#######"], PAD_INK),
         Icon::Marker => (["...o...", "..o#o..", ".o###o.", "o##o##o", ".o###o.", "..o#o..", "...o..."], ROUTE_MARKER),
     };

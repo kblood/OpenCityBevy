@@ -1101,6 +1101,7 @@ fn icon_of(icon: BlipIcon) -> Icon {
         BlipIcon::Find => Icon::Find,
         BlipIcon::Home => Icon::Home,
         BlipIcon::Work => Icon::Work,
+        BlipIcon::Sport => Icon::Sport,
     }
 }
 

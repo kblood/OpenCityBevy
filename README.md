@@ -89,6 +89,8 @@ The south avenue goes on out of the city to the Heron Flats, a wetland with chan
 
 Sawgrass Tower stands downtown. Its lobby is open to everybody. Lifts go to the 30th floor, where nobody is welcome, and there is room for a helicopter on the roof.
 
+There is more to find than the story. Odile Tansy, with her cart on the quay, has hidden forty tin crickets: in yards, on roofs, on the sea floor, and where only a helicopter can land. Listen for the chirp and look for the glint. Fifteen ramps stand around the city and pay for a clean landing, and seven time trials on land, on the water and in the air have medals. The map shows where they start, and Statistics in the pause menu counts it all.
+
 X + a button means: hold X and press the other one.
 
 On the map:

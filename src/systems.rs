@@ -42,6 +42,7 @@ impl Plugin for SystemsPlugin {
             oc_camera::plugin::CameraPlugin,
             oc_encounters::plugin::EncountersPlugin,
             oc_animals::plugin::AnimalsPlugin,
+            oc_finds::plugin::FindsPlugin,
             oc_wardrobe::plugin::WardrobePlugin,
             oc_water::plugin::WaterPlugin { assets: self.assets.clone() },
             oc_wilds::plugin::WildsPlugin,

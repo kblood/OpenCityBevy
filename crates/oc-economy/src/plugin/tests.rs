@@ -349,6 +349,24 @@ fn a_bought_car_is_kept_saved_and_loaded() {
 }
 
 #[test]
+fn a_car_he_was_given_waits_where_he_left_it() {
+    let mut g = Game::new("given", Vec2::ZERO);
+    let car = g.stranger("skarv_gt", Vec2::new(4.0, 0.0));
+    let v = g.app.world().get::<Vehicle>(car).unwrap().clone();
+    let mine = g.res_mut::<Garaged>().give(&v, Vec3::new(4.0, 0.0, 0.0), 0.0);
+    g.app.world_mut().entity_mut(car).insert(mine);
+    g.app.world_mut().write_message(Release { entity: car, to: OWNER });
+    g.run(0.3);
+    assert!(g.mine() == [(car, mine.0)] && matches!(g.place(), Place::Street { .. }));
+    // Its body goes when he is far away, and is there again when he comes back.
+    g.walk_to(Vec2::new(500.0, 0.0));
+    assert!(g.app.world().get_entity(car).is_err() && matches!(g.place(), Place::Street { .. }));
+    g.walk_to(Vec2::ZERO);
+    let [(again, id)] = g.mine()[..] else { panic!("one car") };
+    assert!(again != car && id == mine.0 && !g.heard("towed"));
+}
+
+#[test]
 fn a_stolen_car_sells_for_half_and_a_respray_loses_the_police() {
     use Action::*;
     let mut g = Game::new("sell", counter_of("dealer"));

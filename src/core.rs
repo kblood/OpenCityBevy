@@ -655,8 +655,12 @@ pub(crate) fn move_all(
             ..worn
         };
         let mut motion = if copy.tip.on() && *motion == Motion::Guided { Motion::Free } else { *motion };
+        let mut ridden = bike.map(|b| b.clone());
         if let Some((change, spin)) = shoved.get(&entity) {
             copy.shove(*change, *spin);
+            if let Some(bike) = &mut ridden {
+                bike.lift(change.y.max(0.0));
+            }
             copy.tilt(model, flat(*change));
             motion = Motion::Free;
         }
@@ -664,7 +668,7 @@ pub(crate) fn move_all(
             entity,
             model: built.model,
             car: copy,
-            bike: bike.map(|b| b.clone()),
+            bike: ridden,
             pedals: car::Pedals { drive: if runs { pedals.drive } else { 0.0 }, steer: -pedals.steer, handbrake: pedals.handbrake },
             motion,
             driven: alive || vehicle.seats[0].is_none() && owner.0 != CORE,

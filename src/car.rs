@@ -466,9 +466,10 @@ impl Car {
     pub fn settle(&mut self, model: &Model, world: &World, dt: f32) {
         let (f, l) = (forward(self.yaw), left(self.yaw));
         let mut heights = [0.0f32; 4];
-        for (height, wheel) in heights.iter_mut().zip(&model.wheels) {
+        for ((height, wheel), was) in heights.iter_mut().zip(&model.wheels).zip(self.wheel_height) {
             let p = Vec2::new(self.position.x, self.position.z) + f * wheel[2] + l * wheel[0];
-            *height = world.ground(p, self.position.y + CLEARANCE + 0.25, 0.0);
+            // On a steep ramp the front wheels are already higher than the car.
+            *height = world.ground(p, self.position.y.max(was) + CLEARANCE + 0.25, 0.0);
         }
         let slides = self.velocity.dot(l);
         if !self.tip.on() && slides.abs() > 6.0 {

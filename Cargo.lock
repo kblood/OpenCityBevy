@@ -3506,6 +3506,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "oc-finds"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+ "oc-finds",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "oc-hideouts"
 version = "0.1.0"
 dependencies = [
@@ -3747,6 +3760,7 @@ dependencies = [
  "oc-economy",
  "oc-encounters",
  "oc-figures",
+ "oc-finds",
  "oc-hideouts",
  "oc-hud",
  "oc-interiors",

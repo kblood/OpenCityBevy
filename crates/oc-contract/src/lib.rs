@@ -206,6 +206,8 @@ pub enum BlipIcon {
     Home,
     /// Where one can work.
     Work,
+    /// A ramp to jump, or the start or next gate of a time trial.
+    Sport,
 }
 
 /// The one-line hint ("F  GET IN"). Rebuilt each frame: cleared by core before `Think`; the highest rank is shown.
