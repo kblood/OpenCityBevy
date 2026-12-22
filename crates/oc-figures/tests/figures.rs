@@ -330,7 +330,7 @@ fn the_barrel_points_where_the_aim_is() {
             let muzzle = f.muzzle().unwrap();
             let hand = f.bones[ARM[1] + 2];
             // With the fingers round the grip the barrel leaves the fist along the palm's back.
-            let barrel = Vec3::from(hand.transform_vector3(Vec3::NEG_Y));
+            let barrel = hand.transform_vector3(Vec3::NEG_Y);
             let want = Quat::from_rotation_y(0.7) * Vec3::new(0.0, up.sin(), up.cos());
             assert!(barrel.angle_between(want) < 0.06, "{wields} {up}: {barrel} for {want}");
             assert!((muzzle - Vec3::from(hand.translation)).dot(want) > 0.1);

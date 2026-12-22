@@ -133,6 +133,8 @@ pub struct Figure {
     /// Thrown back by a hit: forward and to the left.
     flinch: [Spring; 2],
     recoil: Spring,
+    /// How high the aim points; it follows the wanted one quickly but never leaps.
+    aim_up: f32,
     crouch: f32,
     lean: f32,
     lean_ahead: f32,
@@ -202,6 +204,7 @@ impl Figure {
             twist: 0.0,
             flinch: [Spring::default(); 2],
             recoil: Spring::default(),
+            aim_up: 0.0,
             crouch: 0.0,
             lean: 0.0,
             lean_ahead: 0.0,
@@ -283,7 +286,7 @@ impl Figure {
             let from = self.pose.moved(&self.root, &root);
             let legs = sat != self.seated || self.fade.is_some_and(|f| f.legs);
             let seconds = if clip.hit.is_some() || n.doing == Doing::Flinch {
-                0.09
+                0.12
             } else if legs {
                 0.32
             } else {
@@ -494,6 +497,9 @@ impl Figure {
             s.x = s.x.clamp(-0.55, 0.55);
         }
         self.recoil.step(5.5, 0.62, dt);
+        if let Some(up) = n.doing.aim() {
+            self.aim_up += (up - self.aim_up) * if self.doing.aim().is_some() { ease(26.0, dt) } else { 1.0 };
+        }
         self.crouch += (f32::from(u8::from(n.crouch)) - self.crouch) * ease(11.0, dt);
         self.lean += (n.lean.clamp(-1.0, 1.0) - self.lean) * ease(10.0, dt);
         if dt > 0.0 {
@@ -529,7 +535,7 @@ impl Figure {
         let speed = g.velocity.length();
         let walk = smooth(speed / 1.3) * (1.0 - g.air);
         let (run, crouch) = (g.run * (1.0 - g.air), self.crouch);
-        let aim = n.doing.aim();
+        let aim = n.doing.aim().map(|_| self.aim_up);
         let calm = (1.0 - walk) * (1.0 - g.air);
         let breath = (self.life * 1.7).sin() * 0.010;
         // A look about now and then.
