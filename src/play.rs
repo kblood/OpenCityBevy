@@ -65,6 +65,8 @@ struct Wagon {
     velocity: Vec3,
     vehicle: Vehicle,
     motion: Motion,
+    /// Nobody minds when the player takes it.
+    ours: bool,
 }
 
 /// What the player at the keys can see and know.
@@ -384,8 +386,8 @@ impl Play {
                     model => c.vehicle.model == model,
                 }
         };
-        // A slow one is easier to catch.
-        let cost = |c: &Wagon| c.at.distance(w.me.at) + c.velocity.length() * 6.0;
+        // A slow one is easier to catch, and for one of our own nobody calls the police.
+        let cost = |c: &Wagon| c.at.distance(w.me.at) + c.velocity.length() * 6.0 + if c.ours { 0.0 } else { 60.0 };
         w.cars.iter().filter(good).min_by(|a, b| cost(a).total_cmp(&cost(b))).map(|c| c.id)
     }
 
@@ -612,7 +614,7 @@ struct Look<'w, 's> {
             Has<Player>,
         ),
     >,
-    cars: Query<'w, 's, (Entity, &'static Body, &'static Vehicle, &'static Motion), Without<Person>>,
+    cars: Query<'w, 's, (Entity, &'static Body, &'static Vehicle, &'static Motion, &'static Owner), Without<Person>>,
 }
 
 #[derive(SystemParam)]
@@ -672,7 +674,16 @@ fn act(
     let cars: Vec<Wagon> = look
         .cars
         .iter()
-        .map(|(id, b, v, m)| Wagon { id, at: b.at, yaw: b.yaw, half: b.half, velocity: b.velocity, vehicle: v.clone(), motion: *m })
+        .map(|(id, b, v, m, o)| Wagon {
+            id,
+            at: b.at,
+            yaw: b.yaw,
+            half: b.half,
+            velocity: b.velocity,
+            vehicle: v.clone(),
+            motion: *m,
+            ours: o.0 == crate::core::CORE || v.keeper == Keeper::Player,
+        })
         .collect();
     let me_id = me.id;
 
@@ -755,7 +766,7 @@ fn act(
         }
         "tap" => {
             let times = number(2, 1.0);
-            if t % 0.4 < 0.12 {
+            if t < 0.4 * times && t % 0.4 < 0.12 {
                 match word(1) {
                     "fire" => hands.buttons.push(MouseButton::Left),
                     "aim" => hands.buttons.push(MouseButton::Right),
@@ -799,14 +810,21 @@ fn act(
             done = (t > number(3, 4.0)).then_some(true);
         }
         "steal" => {
+            if (t % 10.0) < dt && t > 1.0 {
+                let car = play.target.and_then(|c| w.cars.iter().find(|x| x.id == c));
+                play.say(
+                    w.clock.seconds,
+                    format!("at {:.1}, car {:?}", w.at(), car.map(|c| (c.vehicle.model.clone(), flat(c.at).round()))),
+                );
+            }
             if play.target.is_none() || (word(1) == "driven" && play.part > 6.0) {
                 (play.target, play.part) = (play.nearest(&w, word(1)), 0.0);
             }
             play.part += dt;
-            if let Some(car) = play.target {
-                if play.enter(&w, &mut hands, car) {
-                    done = Some(true);
-                }
+            if let Some(car) = play.target
+                && play.enter(&w, &mut hands, car)
+            {
+                done = Some(true);
             }
             if done.is_none() && t > 60.0 {
                 done = Some(false);
