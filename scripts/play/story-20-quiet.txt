@@ -26,7 +26,11 @@ walk 89.9 138
 board dray_box 40
 wait 2
 shot four-stars
-hop 120 yellow hatchback
+# The yard is off the road, behind a row of trees.
+bring 290 404 0
+wait 1
+taxi 287 415 4 4
+reach 10 yellow hatchback
 out
 board mote_hatch 40
 reach 10 drive to the quay

@@ -463,7 +463,12 @@ fn happen(story: &mut Story, desk: &mut Desk, st: &mut Stage, hero: &Hero, event
             for id in over {
                 desk.troupe.dismiss_one(Job::Story, &id, st.now());
             }
-            for e in desk.troupe.list.iter_mut().filter(|e| e.job == Job::Story) {
+            // Not who walks a round: they would turn on their heel in the moment something is taken behind their back.
+            let on_round = |id: &str| {
+                let shadowed = matches!(&run.now().what, What::Shadow { who, .. } if who == id);
+                !shadowed && run.mission.people.get(id).is_some_and(|p| p.does == Does::Watches)
+            };
+            for e in desk.troupe.list.iter_mut().filter(|e| e.job == Job::Story && !on_round(&e.id)) {
                 (e.leg, e.pause) = (0, 0.0);
             }
             if story.run.now().guards.is_some() {

@@ -231,14 +231,14 @@ impl Told {
                 if there || self.end == Some(false) { Some(there) } else { (t > 240.0).then_some(false) }
             }
             "behind" => {
-                // In when nobody who watches looks that way, and not into their arms: running is heard at 7 m.
+                // In when nobody who watches looks that way, and not into their arms: who runs is heard at 7 m.
                 let looks = |p: &&Man| {
                     let way = to - flat(p.at);
                     let far = way.length();
                     p.role == Role::Story
                         && !p.dead
                         && far < 30.0
-                        && (far < 9.0 || Vec2::new(p.yaw.sin(), p.yaw.cos()).dot(way) > -0.2 * far)
+                        && (far < 7.6 || Vec2::new(p.yaw.sin(), p.yaw.cos()).dot(way) > -0.2 * far)
                 };
                 if first {
                     play.part = 0.0;

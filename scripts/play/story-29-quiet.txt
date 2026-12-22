@@ -27,7 +27,8 @@ sneak 77 590
 sneak 98 588.8
 behind 100 594.8 60
 behind 100.5 606.5 60
-sneak 98 588.8
+# Out again at a run: his round takes him on, away from here.
+run 98 588.8
 shot both-passes
 sneak 70 590
 behind 71 606 60

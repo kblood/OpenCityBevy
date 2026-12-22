@@ -2,7 +2,7 @@
 
 use super::{MISSIONS, flat};
 use crate::{
-    drive::Pose,
+    drive::{Block, Pose},
     map::forward,
     mission::Place,
     run::{line_seconds, parts},
@@ -192,19 +192,28 @@ impl Stage<'_, '_> {
     }
 
     /// Free metres in front of a car: other cars, and people on their feet.
-    pub fn gap(&self, me: Entity, pose: Pose) -> f32 {
+    pub fn gap(&self, me: Entity, pose: Pose, passes: Option<Vec2>) -> (f32, Option<Block>) {
         let way = forward(pose.yaw);
         let mine = self.bodies.get(me).map_or(2.2, |b| b.1.half.z);
-        let mut best = 99.0f32;
+        let mut best = (99.0f32, None);
         for (e, body, person, seated, dead, ..) in &self.bodies {
             if e == me || seated.is_some() || (dead && person.is_some()) {
                 continue;
             }
-            let to = flat(body.at) - pose.at;
+            let at = flat(body.at);
+            if passes.is_some_and(|p| p.distance(at) < 1.0) {
+                continue;
+            }
+            let to = at - pose.at;
             let along = to.dot(way);
             let reach = if person.is_some() { 0.4 } else { body.half.z.min(1.8) };
             if (0.0..45.0).contains(&along) && (to - way * along).length() < 1.1 + body.half.x {
-                best = best.min(along - mine - reach);
+                let free = along - mine - reach;
+                if free < best.0 {
+                    let manned = |v: &Vehicle| v.seats[0].is_some_and(|d| !self.is_dead(d));
+                    let block = self.vehicles.get(e).ok().map(|v| Block { at, half: body.half.x, manned: manned(v) });
+                    best = (free, block);
+                }
             }
         }
         best

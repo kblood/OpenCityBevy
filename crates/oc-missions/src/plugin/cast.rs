@@ -516,8 +516,10 @@ impl Extra {
     /// Follows a line that is already set. True when it stands at the end.
     pub fn follow(&mut self, st: &mut Stage, pace: f32, stop: bool) -> bool {
         let Some(pose) = st.pose(self.entity) else { return false };
-        let gap = st.gap(self.entity, pose);
-        let feet = self.driver.step(pose, pace, gap, stop, st.dt());
+        let (gap, block) = st.gap(self.entity, pose, self.driver.passes());
+        let half = st.bodies.get(self.entity).map_or(0.9, |b| b.1.half.x);
+        let round = self.driver.round(pose, half, gap, block, st.dt());
+        let feet = round.unwrap_or_else(|| self.driver.step(pose, pace, gap, stop, st.dt()));
         self.feet(st, feet);
         stop && self.driver.arrived(pose)
     }

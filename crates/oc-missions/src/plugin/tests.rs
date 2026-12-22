@@ -681,6 +681,12 @@ fn a_companion_comes_into_the_car_and_goes_on_talking() {
         game.send(GetIn { who: hero, car, seat: 0, force: false });
         game.wait(CLIMB as f32 + 0.6);
         game.app.world_mut().resource_mut::<Town>().solids = default();
+        // Straight at it as soon as the wall is gone.
+        game.wait(3.0);
+        let from = game.at(who);
+        game.wait(1.0);
+        let step = (game.at(who) - from).normalize_or_zero();
+        assert!(step.dot((place - from).normalize()) > 0.95, "{place}: from {from} Bo goes {step}");
         let there = |g: &mut Game| g.app.world().get::<Seated>(who).is_some_and(|s| s.car == car);
         assert!(game.until(seconds, there), "{place}: Bo stands at {}", game.at(who));
         assert!(game.until(15.0, |g| !g.res::<Log>().ended.is_empty()), "the talk goes on in the car");
@@ -701,6 +707,10 @@ fn a_runner_changes_cars_and_must_not_be_hurt() {
     assert_eq!((seat(&game, cy), seat(&game, di)), (None, Some((hatch, 1))));
     assert_eq!(game.app.world().get::<Vehicle>(hatch).unwrap().keeper, Keeper::Story, "nobody else drives off in it");
     assert!(game.res::<Unarmed>().0);
+    // Somebody has parked right in front of the hatchback, as in the row at the kerb where Tess leaves hers.
+    let entity = game.app.world_mut().spawn_empty().id();
+    let (owner, model, at) = (Owner(oc_contract::CORE), "linden_saloon".into(), Vec3::new(4.0, 0.0, 23.5));
+    game.send(MakeCar { entity, owner, model, paint: 0, keeper: Keeper::Nobody, at, yaw: 3.14, motion: Motion::Still });
 
     game.put(hero, 7.0, 45.0);
     assert!(game.until(20.0, |g| g.res::<Goal>().text == "Drive."), "Cy is at {}", game.at(cy));
@@ -715,6 +725,27 @@ fn a_runner_changes_cars_and_must_not_be_hurt() {
     game.wait(0.3);
     assert!(game.told("Cy is dead."), "{:?}", game.res::<Log>().told);
     assert!(!game.res::<Unarmed>().0, "a lost mission gives the weapons back");
+}
+
+/// The corporal turned on his heel in the moment the pass was taken behind his back.
+#[test]
+fn who_walks_a_round_goes_on_with_it_when_a_step_is_done() {
+    let mut game = Game::with(
+        r##"{ "id": "job", "name": "The Job", "giver": "Ada Bell", "giver_seed": 1, "about": "A pass.", "pays": 100, "start": [-60, 7],
+        "people": { "guard": { "name": "the guard", "seed": 2, "at": [7, 60], "does": "watches", "round": [[7, 60], [7, 90]] } },
+        "goals": [ { "goal": "go", "to": [-60, 40], "radius": 3, "watchers": ["guard"], "text": "Take it." },
+                   { "goal": "go", "to": [-60, 80], "radius": 3, "watchers": ["guard"], "text": "Away." } ] }"##,
+    );
+    let hero = game.hero;
+    game.put(hero, -60.0, 7.0);
+    game.wait(0.1);
+    game.press(&[Action::Interact]);
+    let guard = game.extra("guard");
+    assert!(game.until(20.0, |g| g.at(guard).y > 70.0), "the guard is at {}", game.at(guard));
+    game.put(hero, -60.0, 40.0);
+    game.wait(3.0);
+    assert_eq!(game.res::<Goal>().text, "Away.");
+    assert!(game.at(guard).y > 72.0, "back again: {}", game.at(guard));
 }
 
 #[test]
