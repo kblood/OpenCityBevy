@@ -12,7 +12,7 @@ cash 500
 place 250 260 90
 wait 1
 encounter busker
-meet-event 60 9
+meet-event 60 9 run
 wait 1
 shot 01-busker
 meet-event 20 3
@@ -26,15 +26,15 @@ wait 3
 place 200 245 -90
 wait 1
 encounter purse
-meet-event 60 16
+meet-event 60 16 run
 shot 03-purse
-wait 6
-meet-event 60 1.7 run
+# Only somebody who runs catches the thief, and that takes most of a minute.
+meet-event 75 1.7 run
 shot 04-thief
 tap e
 wait 1
 shot 05-bag
-meet-event 60 2.6
+meet-event 60 2.6 run
 reads 5 GIVE THE BAG BACK
 tap e
 over 5
@@ -43,7 +43,7 @@ over 5
 place 250 260 90
 wait 1
 encounter shakedown
-meet-event 60 12
+meet-event 60 12 run
 wait 2
 shot 06-shakedown
 meet-event 20 5

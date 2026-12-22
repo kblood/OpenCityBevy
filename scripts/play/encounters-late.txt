@@ -13,7 +13,7 @@ hour 11
 place 250 260 90
 wait 1
 encounter van
-meet-event 60 14
+meet-event 60 14 run
 wait 3
 shot 17-van
 wait 8
@@ -24,7 +24,7 @@ hour 23
 place 200 245 -90
 wait 1
 encounter thief
-meet-event 60 12
+meet-event 60 12 run
 wait 4
 shot 19-thief
 meet-event 20 2.8 run
@@ -34,7 +34,7 @@ shot 20-thief-near
 place 250 260 90
 wait 1
 encounter drunk
-meet-event 60 8
+meet-event 60 8 run
 shot 21-drunk
 meet-event 20 2.6
 reads 5 TAKE THEM HOME

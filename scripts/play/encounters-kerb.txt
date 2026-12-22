@@ -1,4 +1,4 @@
-# The small events of the street, each called up out of sight and met as a player meets it: three cups, a car that has to be pushed, two drivers after a bump.
+# The small events of the street, each called up out of sight and met as a player meets it: a car that has to be pushed, two drivers after a bump, three cups.
 #   node scripts/smoke.mjs --play scripts/play/encounters-kerb.txt --limit 300 --out test-results/encounters-kerb
 title off
 wait 2
@@ -8,29 +8,11 @@ weather clear
 hour 14
 cash 500
 
-# ---- three cups
-place 200 245 -90
-wait 1
-encounter cups
-meet-event 60 10
-shot 08-cups
-meet-event 20 2.2
-reads 5 BET $20
-shot 09-cups-table
-tap e
-wait 2
-shot 10-cups-moving
-reads 12 CUP
-tap e
-wait 1
-shot 11-cups-open
-state
-
 # ---- a stranded driver: the car is pushed
 place 250 260 90
 wait 1
 encounter stranded
-meet-event 60 10
+meet-event 60 10 run
 shot 12-stranded
 meet-event 20 3
 reads 5 PUSH THE CAR
@@ -47,7 +29,7 @@ over 20
 place 200 245 -90
 wait 1
 encounter quarrel
-meet-event 60 11
+meet-event 60 11 run
 wait 3
 shot 15-quarrel
 meet-event 20 3
@@ -55,3 +37,22 @@ reads 5 SIDE WITH
 tap e
 wait 2
 shot 16-quarrel-after
+
+# The cups come last: their table stays as long as it is in sight, and nothing else begins until it has gone.
+# ---- three cups
+place 200 245 -90
+wait 1
+encounter cups
+meet-event 60 10 run
+shot 08-cups
+meet-event 20 2.2
+reads 5 BET $20
+shot 09-cups-table
+tap e
+wait 2
+shot 10-cups-moving
+reads 12 CUP
+tap e
+wait 1
+shot 11-cups-open
+state
