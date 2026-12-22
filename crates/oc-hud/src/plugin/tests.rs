@@ -29,7 +29,7 @@ fn app() -> App {
         .add_message::<Restored>()
         .add_plugins(HudPlugin);
     let city = oc_city::export::City { tiles: Vec::new(), parking: Vec::new(), spawn: [0.0; 3], spawn_yaw: 0.0 };
-    let solids = Arc::new(oc_city::collide::World::new(Vec::new()));
+    let solids = Arc::new(oc_city::collide::World::from_boxes(Vec::new()));
     app.insert_resource(Town { city: Arc::new(city), solids, folder: "no such folder".into() });
     app.world_mut().spawn((Player, Body::default(), Health { now: 80.0, full: 100.0, armour: 0.0 }));
     app.update();
