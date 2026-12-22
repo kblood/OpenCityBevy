@@ -4,6 +4,7 @@ use super::*;
 use crate::{
     crowd::{LOOK, Progress, steer},
     hours::share,
+    places::Spot,
     volley,
 };
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
