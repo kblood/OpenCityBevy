@@ -1,0 +1,167 @@
+# What is thrown, and the launcher, each at a place chosen for it: the grenade with a lamp post and the corner of a house in between,
+# gas at the door of a shop, fire, smoke, the launcher against a car, and the flare by night.
+#   node scripts/smoke.mjs --play scripts/play/arms-thrown.txt --out test-results/arms-thrown
+wait 2
+tap backspace 3
+hour 14
+weather clear
+guard
+give launcher 3
+give grenade 3
+give firebottle 2
+give smoke 2
+give flare 2
+# A grenade between two people 2.6 m off on either side: one behind the lamp post at 145.9 90.7, the other in the open.
+place 136.5 91 90
+set person 145.89 89.45 0
+set person 145.89 94.65 180
+wait 0.5
+how
+shot post-before
+lay grenade 145.89 0.3 92.05 0.2
+wait 0.3
+shot post-blast
+wait 0.4
+shot post-pushed
+wait 2
+shot post-after
+how
+sweep
+stars 0
+# The same at the corner of a house: one round the corner, one before the front, both 3.2 m off.
+place 118.5 92.5 -48
+set person 111.75 102 -145
+set person 106.6 98.2 60
+wait 0.5
+how
+shot wall-before
+lay grenade 109.5 0.4 99.6 0.2
+wait 0.3
+shot wall-blast
+wait 2.4
+shot wall-after
+how
+sweep
+stars 0
+# Gas at the door of the shop: from the street, and from inside.
+place 101.4 93.6 8
+wait 0.5
+lay gas 102.97 0.4 99.9 0.3
+wait 1.5
+shot gas-begins
+wait 2.5
+shot gas-at-the-door
+place 102.97 103.6 180
+wait 1.2
+shot gas-from-inside
+place 102.97 99.6 0
+wait 1.2
+shot gas-in-the-eyes
+place 101.4 88 8
+wait 12
+stars 0
+# The grenade, by hand: the arc, on the ground, the blast.
+place 126 84 -90
+arm grenade
+grip aim
+wait 0.8
+shot grenade-arc
+grip aim+fire
+wait 0.4
+grip off
+wait 1.6
+shot grenade-lies
+wait 0.85
+shot grenade-blast
+wait 0.3
+shot grenade-smoke
+wait 1.5
+stars 0
+# The fire bottle.
+arm firebottle
+grip aim
+wait 0.8
+grip aim+fire
+wait 0.4
+grip off
+wait 1.2
+shot fire
+wait 4
+shot fire-later
+wait 13
+shot fire-out
+stars 0
+# The smoke can.
+place 126 74 -90
+arm smoke
+shot smoke-in-the-hand
+grip aim
+wait 0.8
+grip aim+fire
+wait 0.4
+grip off
+wait 2.5
+shot smoke-begins
+wait 3
+shot smoke
+state
+# The launcher against a car, by day.
+place 134 84 -90
+set car 98 84 0 mote_hatch
+arm launcher
+grip aim
+face 98 0.8 84 1.4
+shot launcher
+grip aim+fire
+wait 0.2
+shot shell-leaves
+wait 0.3
+shot shell-flies
+wait 0.45
+shot shell-hits
+grip off
+wait 0.6
+shot shell-burns
+wait 2
+state
+sweep
+stars 0
+# The flare by night: in the hand, in the air, on the ground, and from near by.
+hour 23
+place 126 80 -90
+arm flare
+shot flare-in-the-hand
+grip aim
+wait 0.8
+grip aim+fire
+wait 0.35
+shot flare-flies
+grip off
+wait 2
+shot flare-night
+place 115 80 -90
+wait 1
+shot flare-near
+wait 1
+state
+# Fire and gas-light by night, and the launcher's trail.
+stars 0
+place 134 70 -90
+arm firebottle
+grip aim
+wait 0.8
+grip aim+fire
+wait 0.4
+grip off
+wait 1.5
+shot fire-night
+arm launcher
+turn -90 -0.12
+grip aim
+wait 1.2
+grip aim+fire
+wait 0.35
+shot shell-night
+grip off
+wait 2
+state

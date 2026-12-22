@@ -23,6 +23,7 @@ play/arms-stunner.txt 240
 play/arms-grenades.txt 300
 play/arms-bottle.txt 200
 play/arms-3.txt 420
+play/arms-thrown.txt 420
 play/tactics.txt 300
 play/tactics-night.txt 300
 play/tactics-team.txt 300

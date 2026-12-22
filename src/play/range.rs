@@ -145,8 +145,9 @@ impl Range {
                     );
                     return Some(true);
                 }
-                hands.buttons.push(MouseButton::Right);
+                // Lowered until somebody is there: a driver who sees it raised does not stop, but drives off or gets out.
                 if let Some(m) = self.target(w, word(1) == "driver") {
+                    hands.buttons.push(MouseButton::Right);
                     let (to, far) = (Range::chest(w, m), m.at.distance(w.me.at));
                     let off = play.look(w, hands, to);
                     if off < 0.02 + 0.08 / far.max(1.0) && w.held.aiming && t > self.pressed_at + 0.75 {
