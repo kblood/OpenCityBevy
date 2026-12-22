@@ -17,7 +17,7 @@ use oc_contract::{Clock, Focus, Notice, Pressed, Teleport, Town};
 use oc_sky::wants::SkyOrder;
 use std::{
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, mpsc},
+    sync::{Arc, Mutex, PoisonError, mpsc},
 };
 
 /// The cars, in the order of their skins in the texture array. The first six stand round the start.
@@ -180,6 +180,17 @@ impl Loader {
     }
 }
 
+/// What the loading threads have sent since the last look, and whether they are all gone.
+fn news(from: &mpsc::Receiver<Loaded>) -> (Vec<Loaded>, bool) {
+    let mut news = Vec::new();
+    loop {
+        match from.try_recv() {
+            Ok(part) => news.push(part),
+            Err(e) => return (news, e == mpsc::TryRecvError::Disconnected),
+        }
+    }
+}
+
 /// Takes finished parts from the loading threads, and opens the town when everything is in.
 fn load(
     mut commands: Commands,
@@ -191,7 +202,7 @@ fn load(
     if loader.done {
         return;
     }
-    let news: Vec<Loaded> = loader.from.lock().unwrap().try_iter().collect();
+    let (news, over) = news(loader.from.get_mut().unwrap_or_else(PoisonError::into_inner));
     for part in news {
         match part {
             Loaded::Failed(e) => {
@@ -210,6 +221,15 @@ fn load(
                 loader.waiting.extend(chunks);
             }
         }
+    }
+    // Threads that are gone and left something out have failed: without this the loading screen would stay for ever.
+    let baked = loader.baked || arrived.baked.is_some();
+    if over && (loader.town.is_none() || !loader.bare && !(baked && loader.parts >= loader.places.tiles)) {
+        let e = "reading the city stopped half way";
+        error!("{e}");
+        loader.error = Some(e.into());
+        exit.write(AppExit::error());
+        return;
     }
     let drawn = loader.bare || loader.baked && loader.waiting.is_empty() && loader.parts >= loader.places.tiles;
     if !drawn || loader.town.is_none() {
@@ -499,5 +519,61 @@ impl Plugin for GamePlugin {
             )
                 .run_if(resource_exists::<Game>),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A game that waits for a loader whose other end is in the test's hand.
+    fn waiting(bare: bool) -> (App, mpsc::Sender<Loaded>) {
+        let (send, from) = mpsc::channel();
+        let loader = Loader {
+            from: Mutex::new(from),
+            folder: PathBuf::new(),
+            bare,
+            town: None,
+            places: Places::default(),
+            waiting: Vec::new(),
+            parts: 0,
+            baked: bare,
+            done: false,
+            started: std::time::Instant::now(),
+            seconds: 0.0,
+            triangles: 0,
+            chunks: 0,
+            error: None,
+        };
+        let mut app = App::new();
+        app.insert_resource(loader).insert_resource(Game::new(Arc::default())).init_resource::<Arrived>().add_systems(Update, load);
+        (app, send)
+    }
+    fn city() -> Loaded {
+        Loaded::City { city: Arc::default(), solids: Box::default(), places: Places { tiles: 2, ..default() } }
+    }
+
+    #[test]
+    fn loading_threads_that_die_end_the_game_and_not_only_the_loading() {
+        let (mut app, send) = waiting(false);
+        send.send(city()).unwrap();
+        send.send(Loaded::Chunks(Vec::new())).unwrap();
+        app.update();
+        assert!(app.should_exit().is_none(), "the others are still at work");
+        drop(send);
+        app.update();
+        assert!(app.should_exit().is_some_and(|e| e.is_error()));
+        let loader = app.world().resource::<Loader>();
+        assert!(loader.error.is_some() && !loader.done);
+    }
+
+    #[test]
+    fn threads_that_sent_everything_may_go() {
+        let (mut app, send) = waiting(true);
+        send.send(city()).unwrap();
+        drop(send);
+        app.update();
+        assert!(app.should_exit().is_none());
+        assert!(app.world().resource::<Loader>().done && app.world().contains_resource::<Town>());
     }
 }
