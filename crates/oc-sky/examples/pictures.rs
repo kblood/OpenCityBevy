@@ -232,7 +232,7 @@ impl Frame<'_> {
     }
 
     /// `retro.wesl`.
-    fn city(&self, t: &Tri, world: Vec3, uv: Vec2, threshold: f32) -> Option<Vec3> {
+    fn city(&self, t: &Tri, world: Vec3, uv: Vec2) -> Vec3 {
         let k = &self.l.look;
         let to_eye = self.eye - world;
         let distance = to_eye.length();
@@ -324,9 +324,8 @@ impl Frame<'_> {
             let sky = k.fog.lerp(k.zenith, r.y.clamp(0.0, 1.0));
             c = c.lerp((k.ambient_down * 0.55).lerp(sky, smooth(0.02, 0.16, r.y)), shine * fresnel * 0.75);
         }
-        let _ = threshold;
         let fog = self.fog(distance);
-        Some(c.lerp(k.fog, lerp(fog, fog * fog, glow)))
+        c.lerp(k.fog, lerp(fog, fog * fog, glow))
     }
 
     /// `sky.wesl`.
@@ -636,7 +635,7 @@ fn render(cam: &Camera, frame: &Frame, scene: &Scene) -> Vec<u8> {
                         let world = cam.eye + cam.right * v.x + cam.up * v.y + cam.ahead * v.z;
                         let threshold = bayer(x, y);
                         let seen = if t.code >= PLAIN {
-                            frame.city(t, world, uv, threshold)
+                            Some(frame.city(t, world, uv))
                         } else {
                             frame.own(t, world, uv, step(Vec2::X) + step(Vec2::Y), threshold)
                         };
@@ -743,11 +742,12 @@ fn main() {
         layout.poles.len(),
         layout.heads.len()
     );
-    if only.is_empty() || only.iter().any(|n| n == "atlas") {
+    let asked = |name: &str| only.iter().any(|n| name.starts_with(n.as_str()));
+    if only.is_empty() || asked("atlas") {
         let px: Vec<u8> = a.levels[0].chunks(4).flat_map(|p| if p[3] == 0 { [90, 40, 90] } else { [p[0], p[1], p[2]] }).collect();
         png(&out.join("atlas.png"), a.width as usize, a.height as usize, &px);
     }
-    if only.iter().any(|n| n == "cost") {
+    if asked("cost") {
         cost(&layout, a);
     }
     let skyline = far::skyline(&town.city);
@@ -756,7 +756,7 @@ fn main() {
     let clear = Air { cloud: 0.35, wind: Vec2::new(3.0, 1.0), ..Air::default() };
     let wet = Air { cloud: 0.92, rain: 0.6, wet: 1.0, puddles: 0.8, wind: Vec2::new(4.0, 3.0), ..Air::default() };
     let shots = shots(&roads, &signs.solids, clear, wet);
-    for shot in shots.iter().filter(|s| only.is_empty() || only.iter().any(|n| s.name.starts_with(n.as_str()))) {
+    for shot in shots.iter().filter(|s| only.is_empty() || asked(s.name)) {
         let cam = Camera::new(shot.eye, shot.to);
         let seconds = 12.3;
         let mut pool = Pool::default();
@@ -831,7 +831,7 @@ fn cost(layout: &signals::Layout, atlas: &Atlas) {
         pool.burst(Burst::ALL[i % 11], eye + Vec3::new((i % 20) as f32 - 10.0, 0.0, 12.0), way, 1.0);
         pool.skid(eye + way * i as f32 * 0.1, eye + way * (i + 1) as f32 * 0.1, 0.11, 0.8);
     }
-    let cars = vec![CarLamps { siren: true, brake: true, blinker: 2, ..car(eye + Vec3::Z * 20.0, 0.3) }; 40];
+    let cars = [CarLamps { siren: true, brake: true, blinker: 2, ..car(eye + Vec3::Z * 20.0, 0.3) }; 40];
     let mut shape = Shape::default();
     let mut most = 0;
     const FRAMES: u32 = 2000;

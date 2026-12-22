@@ -56,7 +56,7 @@ impl Canvas {
         }
     }
     fn centred(&mut self, y: usize, scale: usize, text: &str, c: Px) {
-        self.text((self.w.saturating_sub(width(text) * scale) + 1) / 2, y, scale, text, c);
+        self.text(self.w.saturating_sub(width(text) * scale).div_ceil(2), y, scale, text, c);
     }
     /// A picture written as letters, each a colour of the palette; a dot is nothing.
     fn picture(&mut self, x: usize, y: usize, scale: usize, rows: &[&str]) {
