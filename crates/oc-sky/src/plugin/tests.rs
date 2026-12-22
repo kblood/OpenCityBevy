@@ -2,7 +2,7 @@
 
 use super::*;
 use oc_city::{
-    collide::World as Solids,
+    collide::{Kind, Obb, World as Solids},
     export::{Bounds, City, SignalPole, Tile},
 };
 use std::{fs, sync::Arc};
@@ -171,7 +171,6 @@ fn effects_near_the_camera_and_sliding_cars_show() {
 
 #[test]
 fn a_shot_leaves_its_mark_on_the_wall_it_hit() {
-    use oc_city::collide::{Kind, Obb};
     let wall = Obb::new(Vec3::new(0.0, 2.0, 0.0), Vec3::new(10.0, 4.0, 0.4), 0.0, 0.0, Kind::Solid);
     let solids = Solids::from_boxes(vec![wall]);
     let gun = Vec3::new(1.0, 1.5, 5.0);
@@ -196,4 +195,16 @@ fn wheels_throw_dust_off_the_paving_only() {
     let paved = Paved::plan(&town.city);
     assert_eq!([(0.0, 0.0), (-30.0, 30.0), (0.0, 24.0), (0.0, -30.0)].map(|(x, z)| paved.at(Vec2::new(x, z))), [true, true, false, false]);
     assert!(!paved.at(Vec2::splat(9000.0)) && Paved::default().at(Vec2::ZERO), "without a city there is no dust");
+}
+
+#[test]
+fn the_free_camera_finds_a_roof_while_time_stands_still() {
+    let mut app = app("roof");
+    let roof = Obb::new(Vec3::new(40.0, 6.0, 0.0), Vec3::new(10.0, 0.4, 10.0), 0.0, 0.0, Kind::Solid);
+    app.world_mut().resource_mut::<Town>().solids = Arc::new(Solids::from_boxes(vec![roof]));
+    for (x, under) in [(40.0, 1.0), (60.0, 0.0), (40.0, 1.0)] {
+        app.world_mut().resource_mut::<View>().eye = Vec3::new(x, 2.0, 0.0);
+        run(&mut app, 1, 0.0);
+        assert_eq!(app.world().resource::<Light>().drift.z, under, "at {x}");
+    }
 }

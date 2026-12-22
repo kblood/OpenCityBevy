@@ -3383,6 +3383,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oc-animals"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+]
+
+[[package]]
 name = "oc-army"
 version = "0.1.0"
 dependencies = [
@@ -3392,6 +3402,28 @@ dependencies = [
  "oc-contract",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "oc-camera"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+ "png",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "oc-chat"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-contract",
 ]
 
 [[package]]
@@ -3434,6 +3466,19 @@ dependencies = [
  "glam",
  "oc-city",
  "oc-contract",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "oc-encounters"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+ "oc-encounters",
  "serde",
  "serde_json",
 ]
@@ -3512,6 +3557,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "oc-rescue"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "oc-sky"
 version = "0.1.0"
 dependencies = [
@@ -3529,6 +3586,17 @@ version = "0.1.0"
 dependencies = [
  "bevy",
  "glam",
+ "oc-city",
+ "oc-contract",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "oc-tally"
+version = "0.1.0"
+dependencies = [
+ "bevy",
  "oc-city",
  "oc-contract",
  "serde",
@@ -3554,6 +3622,16 @@ dependencies = [
  "bevy",
  "glam",
  "oc-city",
+ "oc-contract",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "oc-wardrobe"
+version = "0.1.0"
+dependencies = [
+ "bevy",
  "oc-contract",
  "serde",
  "serde_json",
@@ -3610,21 +3688,28 @@ dependencies = [
  "bevy",
  "naga",
  "oc-air",
+ "oc-animals",
  "oc-army",
+ "oc-camera",
+ "oc-chat",
  "oc-city",
  "oc-combat",
  "oc-contract",
  "oc-economy",
+ "oc-encounters",
  "oc-figures",
  "oc-hideouts",
  "oc-hud",
  "oc-missions",
  "oc-people",
  "oc-police",
+ "oc-rescue",
  "oc-sky",
  "oc-sound",
+ "oc-tally",
  "oc-traffic",
  "oc-vehicles",
+ "oc-wardrobe",
  "oc-water",
  "png",
  "serde",

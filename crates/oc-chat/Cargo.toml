@@ -1,0 +1,21 @@
+[package]
+name = "oc-chat"
+description = "Talking with people in the street, and what they say to each other"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[features]
+# The Bevy plugin. Without it the crate is plain rules, quick to test.
+game = ["dep:bevy", "dep:oc-contract"]
+
+[dependencies]
+bevy = { workspace = true, optional = true }
+glam.workspace = true
+oc-contract = { workspace = true, optional = true }
+
+[lints]
+workspace = true

@@ -436,7 +436,9 @@ impl Run {
             self.tags = self.check.tags.clone();
             // Whoever comes back is alive again; who fell for an earlier goal stays down.
             self.met.clear();
-            self.fallen.clear();
+            let mut fallen = std::mem::take(&mut self.fallen);
+            fallen.retain(|id| self.stays_down(id));
+            self.fallen = fallen;
         } else if !s.flying {
             self.keep(s);
         }
@@ -456,6 +458,13 @@ impl Run {
             self.heat_seen = false;
             out.push(Event::Stars(stars));
         }
+    }
+
+    /// Whether a retry does without this one, who was there before the goal and did not live to see it.
+    fn stays_down(&self, id: &str) -> bool {
+        let person = &self.mission.people[id];
+        let came_before = person.from < self.goal && self.mission.goals[person.from..self.goal].iter().any(|g| g.fits(&self.tags));
+        came_before && person.drives.is_none() && !self.check.people.contains_key(id)
     }
 
     fn keep(&mut self, s: &Sight) {
@@ -670,24 +679,18 @@ impl Run {
             return Some(format!("{} took too much damage.", capital(&mission.cars[id].name)));
         }
 
-        let needed: Vec<&String> = match &goal.what {
-            What::Follow { who, .. } | What::Protect { who, .. } | What::Shadow { who, .. } => goal.needs.iter().chain([who]).collect(),
-            What::Talk { with, .. } | What::Lead { who: with, .. } => goal.needs.iter().chain(with).collect(),
-            What::Chase { who, stay: true, .. } => {
-                if s.people.get(who).is_some_and(|p| p.hurt && !p.dead) {
-                    return Some(format!("You hurt {}.", capital(&mission.people[who].name)));
-                }
-                goal.needs.iter().chain([who]).collect()
-            }
-            _ => goal.needs.iter().collect(),
-        };
-        for id in needed {
-            match s.people.get(id) {
-                Some(p) if p.dead => return Some(format!("{} is dead.", capital(&mission.people[id].name))),
-                Some(_) => {}
-                None => gone = true,
+        if let What::Chase { who, stay: true, .. } = &goal.what
+            && s.people.get(who).is_some_and(|p| p.hurt && !p.dead)
+        {
+            return Some(format!("You hurt {}.", capital(&mission.people[who].name)));
+        }
+        // Whoever a later goal needs is missed at once: at that goal it would be too late, a retry brings back only the living.
+        for id in self.ahead().flat_map(friends) {
+            if s.people.get(id).is_some_and(|p| p.dead) {
+                return Some(format!("{} is dead.", capital(&mission.people[id].name)));
             }
         }
+        gone |= friends(goal).any(|id| !s.people.contains_key(id));
         // Somebody to go for who never came. One who has been met and is gone was taken away after the fight.
         let targets: Vec<&String> = match &goal.what {
             What::Eliminate { who } | What::Protect { against: who, .. } => who.iter().collect(),
@@ -778,6 +781,18 @@ impl Run {
         }
         None
     }
+}
+
+/// Those without whom a goal cannot be done.
+fn friends(goal: &Goal) -> impl Iterator<Item = &String> {
+    let who = match &goal.what {
+        What::Follow { who, .. } | What::Protect { who, .. } | What::Shadow { who, .. } | What::Chase { who, stay: true, .. } => {
+            std::slice::from_ref(who)
+        }
+        What::Talk { with, .. } | What::Lead { who: with, .. } => with.as_slice(),
+        _ => &[],
+    };
+    goal.needs.iter().chain(who)
 }
 
 fn got_away(name: &str) -> String {

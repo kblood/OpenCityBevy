@@ -314,6 +314,20 @@ impl Canvas {
         }
     }
 
+    /// Copies a picture; its see-through dots leave what is there.
+    pub fn picture(&mut self, x: i32, y: i32, m: &crate::pages::Picture) {
+        let Some((x0, x1, y0, y1)) = self.clip(Area::new(x, y, m.wide as i32, m.high as i32)) else { return };
+        for row in y0..y1 {
+            for column in x0..x1 {
+                let from = ((row as i32 - y) as usize * m.wide + (column as i32 - x) as usize) * 4;
+                if let Some(dot) = m.dots.get(from..from + 4).filter(|d| d[3] > 0) {
+                    let to = (row * self.width + column) * 4;
+                    self.dots[to..to + 4].copy_from_slice(dot);
+                }
+            }
+        }
+    }
+
     pub fn frame(&mut self, a: Area, ink: Ink) {
         self.rect(Area::new(a.x, a.y, a.w, 1), ink);
         self.rect(Area::new(a.x, a.y + a.h - 1, a.w, 1), ink);

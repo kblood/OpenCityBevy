@@ -503,6 +503,8 @@ fn the_block_has_everything_in_its_place() {
     assert_eq!((block[16], block[22], block[23]), (light.drift, Vec4::splat(8.0), Vec4::splat(9.0)));
     assert_eq!((block[26], block[27]), (light.drops, Vec4::new(7.0, 7.0, 7.0, 0.0)));
     assert_eq!((block[4].w, block[1].w, block[14].x), (light.look.fog_end, 1.0, 1.0));
+    light.filter = 6;
+    assert_eq!(light.block()[27].w, 6.0);
     // By day the same fire hardly lights the street.
     light.look = look(12.0, &Air::default());
     assert!(light.block()[23].x < 0.3 * 9.0);

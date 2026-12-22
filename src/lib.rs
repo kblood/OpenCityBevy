@@ -1,14 +1,18 @@
+pub mod blinkers;
 pub mod bot;
 pub mod car;
 pub mod citymesh;
 pub mod core;
 pub mod doors;
 pub mod dress;
+pub mod farewell;
 pub mod faults;
 pub mod game;
 pub mod headless;
 pub mod join;
+pub mod limit;
 pub mod look;
+pub mod passenger;
 pub mod play;
 pub mod player;
 pub mod ride;
@@ -17,6 +21,7 @@ pub mod smoke;
 pub mod stage;
 pub mod start;
 pub mod systems;
+pub mod timetable;
 pub mod watch;
 pub mod window_check;
 

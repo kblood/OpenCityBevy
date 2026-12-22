@@ -27,7 +27,7 @@ struct Look {
     shops: vec4<f32>,        // how open each opening-hours group is
     spots: array<vec4<f32>, 8>, // four lights: position and reach, colour
     drops: vec4<f32>,        // how far the rain has come in its box, w: how much of it falls
-    fall: vec4<f32>,         // the rain's velocity; x and z are the wind
+    fall: vec4<f32>,         // the rain's velocity; x and z are the wind, w: the colour filter of photo mode
 };
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> look: Look;
 
@@ -54,9 +54,31 @@ fn bayer(pixel: vec2<f32>) -> f32 {
     return (f32(v) + 0.5) / 16.0;
 }
 
+// The colour filters of photo mode, by the number in `fall.w`; 0 leaves the picture alone. `t` is the dither's threshold.
+fn grade(c: vec3<f32>, t: f32) -> vec3<f32> {
+    let kind = i32(look.fall.w + 0.5);
+    if (kind == 0) { return c; }
+    let grey = dot(c, vec3<f32>(0.299, 0.587, 0.114));
+    if (kind == 1) { return mix(vec3<f32>(0.16, 0.09, 0.05), vec3<f32>(1.0, 0.90, 0.70), smoothstep(0.0, 0.95, grey)); }
+    if (kind == 2) { return vec3<f32>((grey - 0.5) * 1.25 + 0.52); }
+    if (kind == 3) { return c * vec3<f32>(1.14, 0.96, 0.70) + vec3<f32>(0.05, 0.02, 0.0); }
+    if (kind == 4) { return mix(c, vec3<f32>(grey), 0.3) * vec3<f32>(0.84, 0.98, 1.16) + vec3<f32>(0.0, 0.01, 0.05); }
+    if (kind == 5) { return vec3<f32>(grey) + (c - vec3<f32>(grey)) * 1.9 + vec3<f32>(0.12, 0.0, 0.20) * (1.0 - grey); }
+    if (kind == 6) {
+        let level = floor(min(grey * 1.15, 1.0) * 3.0 + t);
+        let dark = select(vec3<f32>(2.0, 6.0, 5.0), vec3<f32>(8.0, 14.0, 8.0), level > 0.5);
+        let light = select(vec3<f32>(17.0, 21.0, 9.0), vec3<f32>(26.0, 28.0, 17.0), level > 2.5);
+        return select(dark, light, level > 1.5) / 31.0;
+    }
+    if (kind == 7) { return select(vec3<f32>(4.0, 4.0, 6.0), vec3<f32>(28.0, 27.0, 23.0), grey * 1.2 > t * 0.9 + 0.05) / 31.0; }
+    if (kind == 8) { return mix(c, vec3<f32>(grey), 0.45) * 0.70 + vec3<f32>(0.21, 0.18, 0.17); }
+    return mix(vec3<f32>(0.04, 0.12, 0.34), vec3<f32>(0.84, 0.93, 1.0), smoothstep(0.05, 0.95, grey));
+}
+
 fn finish(c: vec3<f32>, threshold: f32) -> vec4<f32> {
     var out = clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
     let t = select(0.5, threshold, look.ambient_down.w > 0.5);
+    out = clamp(grade(out, t), vec3<f32>(0.0), vec3<f32>(1.0));
     out = min(floor(out * 31.0 + t), vec3<f32>(31.0)) / 31.0;
     // The target encodes to sRGB; undo that so the numbers above are what the screen gets.
     let low = out / 12.92;

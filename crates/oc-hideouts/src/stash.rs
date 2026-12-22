@@ -100,7 +100,8 @@ impl Ledger {
         let r = self.of(layout.id);
         let there = r.posts(layout).len();
         let robbed = visit.safe || (visit.cleared && there == 0);
-        if robbed && r.back_on.is_none() {
+        // An empty safe takes its time, also when something small went before it on the same day.
+        if robbed && (visit.safe || r.back_on.is_none()) {
             r.back_on = Some(day + REFILL);
             r.robbed = day;
         } else if (visit.worth > 0 || visit.dead > 0) && r.back_on.is_none() {
@@ -127,7 +128,7 @@ impl Ledger {
             for l in layouts.iter().filter(|l| !kept(l.id)) {
                 let r = self.of(l.id);
                 if r.back_on.is_some_and(|d| today >= d) {
-                    if r.taken.iter().any(|t| t == "safe") || r.robbed + REFILL == today {
+                    if r.taken.iter().any(|t| t == "safe") || r.robbed > 0 && r.robbed + REFILL == today {
                         r.extra = (r.extra + 1).min(MOST_EXTRA);
                     }
                     r.fresh();

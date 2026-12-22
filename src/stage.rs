@@ -68,6 +68,13 @@ pub struct Stage {
     pub scale: u32,
 }
 
+impl Stage {
+    /// The small picture of the city, without the HUD. Another one after the picture's size has changed.
+    pub fn scene(&self) -> Handle<Image> {
+        self.scene.clone()
+    }
+}
+
 #[derive(Component)]
 pub struct SceneCamera;
 #[derive(Component)]
@@ -201,11 +208,8 @@ fn setup(
         }
     };
     let retro = materials.add(Retro {
-        look: Look::default(),
         skins: images.add(skins(&skin_data)),
         baked: images.add(citymesh::bake_image(vec![0; 2 * 4 * 4], 4)),
-        dark: [Vec4::splat(1e5); 2],
-        bulbs: [Vec4::ZERO; BULBS],
         neon: images.add(citymesh::bake_image(vec![0; 4 * 4 * 4], 4)),
     });
     let plate_mesh = Mesh2d(meshes.add(Rectangle::new(1.0, 1.0)));
@@ -351,7 +355,7 @@ fn show_world(
     lamps: Res<Lamps>,
     settings: Res<Settings>,
     mut picture: ResMut<sky::Picture>,
-    mut materials: ResMut<Assets<Retro>>,
+    mut live: ResMut<Live>,
     mut camera: Single<(&mut Transform, &mut Projection), With<SceneCamera>>,
     cars: Query<&Vehicle>,
     helicopters: Query<&Helicopter>,
@@ -398,11 +402,7 @@ fn show_world(
     shine.rows = rows;
     veil.over(&mut rows);
     let at = Vec2::new(eye.translation.x, eye.translation.z);
-    if let Some(mut m) = materials.get_mut(&stage.retro) {
-        m.look.rows = rows;
-        m.dark = broken.nearest(at);
-        m.bulbs = nearest(&lamps, eye.translation);
-    }
+    *live = Live { look: Look { rows }, dark: broken.nearest(at), bulbs: nearest(&lamps, eye.translation) };
     for (patch, mut visible) in &mut patches {
         // Buildings lean out of their chunk by up to half their size.
         let reach = if patch.detail { picture.detail() + 46.0 } else { to + 75.0 };
@@ -601,7 +601,7 @@ fn mind_window(
     mut focus: MessageReader<WindowFocused>,
     mut keys: MessageWriter<KeyboardInput>,
     mut pausing: Local<bool>,
-    free_mouse: Option<Res<FreeMouse>>,
+    (free_mouse, photo): (Option<Res<FreeMouse>>, Option<Res<oc_hud::wants::PhotoMode>>),
     window: Option<Single<(Entity, &mut Window, &mut CursorOptions), With<PrimaryWindow>>>,
 ) {
     let Some(window) = window else { return };
@@ -610,7 +610,8 @@ fn mind_window(
         let full = WindowMode::BorderlessFullscreen(MonitorSelection::Current);
         window.mode = if settings.full_screen { full } else { WindowMode::Windowed };
     }
-    let playing = game.ready && pressed.focus == Focus::Game;
+    // The free camera of photo mode is turned with the mouse too.
+    let playing = game.ready && (pressed.focus == Focus::Game || photo.is_some_and(|p| p.on));
     let left = focus.read().any(|f| !f.focused) && playing && free_mouse.is_none();
     if left || *pausing {
         let state = if left { ButtonState::Pressed } else { ButtonState::Released };
@@ -640,7 +641,7 @@ impl Plugin for StagePlugin {
             let mut images = app.world_mut().resource_mut::<Assets<Image>>();
             images.add(blank(self.output, TextureFormat::Rgba8UnormSrgb))
         });
-        app.add_plugins((MaterialPlugin::<Retro>::default(), Material2dPlugin::<Lines>::default(), ShapesPlugin))
+        app.add_plugins((RetroPlugin, Material2dPlugin::<Lines>::default(), ShapesPlugin))
             .insert_resource(AssetsAt(self.assets.clone()))
             .insert_resource(Output { size: self.output, image })
             .add_systems(Startup, setup.run_if(resource_exists::<Fleet>))

@@ -1,0 +1,55 @@
+{
+  "id": "proof",
+  "name": "Proof",
+  "giver": "Tove Brannock",
+  "giver_seed": 6514,
+  "about": "The clearing firm has my jar. They think it's rubbish. It's forty years old, it's alive, and it needs feeding at six.",
+  "pays": 360,
+  "quiet": 80,
+  "after": ["standing-guard"],
+  "side": {
+    "who": "tove",
+    "hails": ["Tove: Hey! You there! Do you like bread? Then help me!"],
+    "radio": { "rustline": "A baker in Midrise is looking for a jar. It is said to be bubbling. If you have it, do not close the lid." }
+  },
+  "start": [-387.0, 311.0],
+  "people": {
+    "tove": { "name": "Tove", "seed": 6514, "at": [-387.0, 308.0], "yaw": 0.0, "does": "waits" },
+    "mover": { "name": "the mover", "seed": 6112, "at": [-407.0, 326.0], "yaw": 0.0, "does": "watches",
+      "round": [[-407.0, 334.0], [-407.0, 324.0]] },
+    "neighbour": { "name": "Tove", "seed": 6514, "at": [-216.0, 222.0], "yaw": 3.1416, "does": "waits", "from": 3 }
+  },
+  "cars": {
+    "van": { "name": "the clearing van", "model": "tolvan_box", "paint": "#87907c", "at": [-402.7, 322.0], "yaw": 0.0, "locked": true }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["tove"], "radius": 7.0, "text": "Talk to the woman with flour on her sleeves.",
+      "lines": [
+        "Tove: Tove Brannock. That was my bakery. The black thing. It was yellow.",
+        "Remy: I heard about the fire.",
+        "Tove: Everybody heard. One old policeman held a hose. The rest took pictures.",
+        "Tove: They're clearing it out for the Courtesy. My jar's in that van. My mother's dough.",
+        "Remy: How old is it?",
+        "Tove: Older than me. It rises better, too. If it gets warm, it goes. Two minutes, at most."
+      ] },
+    { "goal": "enter", "car": "van", "watchers": ["mover"], "text": "Take the clearing van while the mover looks away." },
+    { "goal": "deliver", "car": "van", "to": [-222.0, 215.6], "radius": 8.0, "limit": 100.0, "shape": ["van", 0.6],
+      "text": "Bring the jar to the cold cellar in Midrise before the dough wakes up. Don't shake it.",
+      "says": [
+        "Tove: Not so fast! It hates corners!",
+        "Remy: You said two minutes.",
+        "Tove: Two gentle minutes! Is it hissing? If it's hissing, sing to it!"
+      ] },
+    { "goal": "talk", "with": ["neighbour"], "radius": 9.0, "text": "Give Tove the jar.",
+      "lines": [
+        "Tove: There you are. There you are. Did the bad van shake you?",
+        "Remy: Are you talking to me?",
+        "Tove: No. Sorry. Thank you. Smell that.",
+        "Remy: It smells like Sunday.",
+        "Tove: It smells like five in the morning. I haven't smelled that since March.",
+        "Remy: What will you do with it?",
+        "Tove: Feed it. That's how it starts. You feed something, and then you have to get up."
+      ] }
+  ],
+  "thanks": "$n. It has doubled. I've had to give it the bath."
+}

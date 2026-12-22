@@ -2,18 +2,24 @@
 //! way: every notice, line, crime, wound, star and payment with its time. Without `--draw` there is no picture and no graphics
 //! card; with it, `shot` writes pictures. Always at most 30 frames a second. One command a line; `#` starts a remark.
 //!
-//! - `wait s`, `tap key [n]`, `hold key[+key] s`, `turn degrees [pitch]`, `shot name`, `state`, `log text`
+//! - `wait s`, `tap key [n]`, `hold key[+key] s`, `turn degrees [pitch]`, `shot name [key+key]` (keys still held), `state`, `log text`
 //! - `fast s [key+key]`: runs without the frame limit for so long, keys held, and tells the frame times, and of slow ones
 //!   where the time went, in ms
+//! - `grip key|aim|fire[+..]`: keeps these down through the steps that follow, until `grip off`; `swing right up`: one move of the
+//!   mouse, in radians, as for the weapon wheel
 //! - `police s`: tells where the patrol cars are
 //! - `walk x z`, `run x z`, `drive x z [speed] [through]`, `steal parked|driven|model [n]`, `out`, `dive`
+//! - `meet [s]`: up to the nearest person in the street, until E would speak to them; `hitch [s]`: asks drivers who stand for a
+//!   ride until one takes the player along
 //! - `fight role n seconds`, `fire seconds [left|right|ahead]`
 //! - `near model metres [parked]`: sets the player down with a look at the nearest of these vehicles (`army_heli`, `roadblock` and `soldier` too), `gaze model
 //!   seconds`: keeps looking at it, `flee metres`: sets the player down that far off or further, under a roof
+//! - `boot`: sets the player down behind their nearest car
+//! - `animal kind [metres]`: looks at the nearest animal of a kind for a second; with metres it sets the player down so far from it
 //! - `roam seconds [model]`: runs to and fro about the place, until the model is near, as somebody does who is hunted; with `guard` handcuffs are always shaken off
 //! - `frames seconds name`: lets the frames run free and measures them, and of slow ones tells where the time went
 //! - `choose text`: moves to that row of the open menu and takes it
-//! - `reads seconds text`: waits for these words in the open menu, the hint line or a message of the last eight seconds
+//! - `reads seconds text`: waits for these words in the open menu, the hint line, or a message or spoken line of the last eight seconds
 //! - `creep x z`: rolls straight to a place as into a garage, and stops there
 //! - `follow seconds [skip]`: does what the map asks until the mission or the job is over; with `skip` the car is set down
 //!   shortly before each goal
@@ -22,11 +28,14 @@
 //! - `expect alarmed|calm|lift|ride|riders s`: waits for the people of the hideout; `put x y z [degrees]`
 //! - `mission id [tag ..]`: straight to the start of a mission, with these choices made before, and starts it with E; `again`: the second
 //!   try; `won s`, `lost s`: waits for its end
+//! - `encounter id [s]`: one of the small events of the street, such as `purse`, as soon as there is a place for it nearby;
+//!   `meet-event s [near] [run]`: up to what it has marked on the map, by foot or by car; `over s`: waits for its end
 //! - `reach s text`: waits until the goal line has this text; `onto s text` does meanwhile what the map asks, and `hop s text` sets the
 //!   car down shortly before each goal
 //! - `board model [s]`: up to that car, boat or aircraft and in; `sail x z [near] [stop]`; `swim x y z [near]`, `y` under -4 dives
 //! - `taxi x z [near] [speed]` (cars too, where no road goes), `fly x y z [near]` (takes off by itself), `land x z degrees`: a plane or a helicopter with the keys
-//! - `tail metres text`: that far behind the one of the present goal, until the goal says the text
+//! - `tail metres text`: that far behind the one of the present goal, until the goal says the text; in a car it is set down behind
+//!   theirs when it falls back
 //! - `behind x z [s]`: waits until no one of the mission looks that way, and runs there
 //! - `bring x z [degrees]`: sets down what the player drives; `die`: the player dies
 //! - helps that a player does not have: `place x z [degrees]`, `hour h`, `weather w`, `give weapon n`, `cash n`, `heal`, `stars n`,
@@ -155,6 +164,8 @@ struct Play {
     first: bool,
     keys: Vec<KeyCode>,
     buttons: Vec<MouseButton>,
+    /// Kept down until `grip off`.
+    grip: Vec<String>,
     map: Option<Map>,
     feet: Feet,
     line: Vec<Vec2>,
@@ -753,12 +764,16 @@ fn key(name: &str) -> Option<KeyCode> {
         (KeyU, "u"),
         (KeyV, "v"),
         (KeyW, "w"),
+        (KeyX, "x"),
+        (KeyZ, "z"),
+        (Comma, "comma"),
         (Period, "period"),
         (Escape, "escape"),
         (Enter, "enter"),
         (Space, "space"),
         (ShiftLeft, "shift"),
         (Backspace, "backspace"),
+        (Tab, "tab"),
         (ArrowUp, "up"),
         (ArrowDown, "down"),
         (ArrowLeft, "left"),
@@ -811,6 +826,7 @@ struct Look<'w, 's> {
     ships: Query<'w, 's, &'static Body, (With<oc_army::wants::Gunship>, Without<Person>)>,
     soldiers: Query<'w, 's, &'static Body, (With<oc_army::wants::Soldier>, Without<Dead>, Without<Seated>)>,
     army: Res<'w, oc_army::wants::ArmyFront>,
+    zoo: Res<'w, oc_animals::plugin::Zoo>,
     folk: prowl::Folk<'w, 's>,
     tale: story::Tale<'w, 's>,
 }
@@ -972,7 +988,15 @@ fn act(
         cars,
         dt,
     };
+    play.told.eyes(&w);
     let mut hands = Hands::default();
+    for name in &play.grip {
+        match name.as_str() {
+            "aim" => hands.buttons.push(MouseButton::Right),
+            "fire" => hands.buttons.push(MouseButton::Left),
+            name => hands.keys.extend(key(name)),
+        }
+    }
     // `Some(false)` is a step that did not work.
     let mut done: Option<bool> = None;
     let mut place = None;
@@ -1017,6 +1041,14 @@ fn act(
         "hold" => {
             hands.keys.extend(word(1).split('+').filter_map(key));
             done = (t >= number(2, 1.0)).then_some(true);
+        }
+        "grip" => {
+            play.grip = word(1).split('+').filter(|k| *k != "off").map(String::from).collect();
+            done = Some(true);
+        }
+        "swing" => {
+            hands.turn = Vec2::new(-number(1, 0.0), -number(2, 0.0));
+            done = Some(true);
         }
         "fast" => {
             hands.keys.extend(word(2).split('+').filter_map(key));
@@ -1124,6 +1156,56 @@ fn act(
                 done = Some(false);
             }
         }
+        "meet" => {
+            // Up to whoever is nearest, until E would speak to them.
+            let free = w.people.iter().filter(|p| p.role == Role::Civilian && !p.dead && p.seated.is_none());
+            let near = free.min_by(|a, b| a.at.distance(w.me.at).total_cmp(&b.at.distance(w.me.at)));
+            if w.prompt.text.contains("TALK") {
+                done = Some(true);
+            } else if let Some(p) = near {
+                if p.at.distance(w.me.at) > 1.6 {
+                    play.walk(&w, &mut hands, flat(p.at), false, 1.0);
+                } else {
+                    play.look(&w, &mut hands, p.at + Vec3::Y * 1.5);
+                }
+            }
+            done = done.or((t > number(1, 60.0)).then_some(false));
+        }
+        "hitch" => {
+            if first {
+                play.target = None;
+            }
+            if play.target.is_none() || play.part > 8.0 {
+                let stands = |c: &&Wagon| c.velocity.length() < 0.5 && c.half.x > 0.6 && !play.shut_out.contains(&c.id);
+                let driven = |c: &&Wagon| c.vehicle.keeper == Keeper::Civilian && c.vehicle.seats[0].is_some();
+                let far = |c: &Wagon| c.at.distance(w.me.at);
+                let near = w.cars.iter().filter(driven).filter(stands).min_by(|a, b| far(a).total_cmp(&far(b)));
+                (play.target, play.part) = (near.map(|c| c.id), 0.0);
+            }
+            play.part += dt;
+            if let Some(c) = play.target.and_then(|car| w.cars.iter().find(|c| c.id == car)) {
+                // The door on the right.
+                let door = flat(c.at) - Vec2::new(c.yaw.cos(), -c.yaw.sin()) * (c.half.x + 0.75);
+                if w.prompt.text.contains("RIDE ALONG") {
+                    if t % 0.8 < 0.12 {
+                        hands.keys.push(KeyCode::KeyE);
+                    }
+                } else if c.velocity.length() > 1.5 {
+                    play.target = None;
+                } else if play.walk(&w, &mut hands, door, true, 0.4) && play.part > 3.0 {
+                    // That driver has said no.
+                    play.shut_out.insert(c.id);
+                    play.target = None;
+                }
+            }
+            done = if w.me.seated.is_some() { Some(true) } else { (t > number(1, 90.0)).then_some(false) };
+        }
+        "boot" => {
+            let far = |c: &Wagon| c.at.distance(w.me.at);
+            let own = w.cars.iter().filter(|c| c.vehicle.keeper == Keeper::Player).min_by(|a, b| far(a).total_cmp(&far(b)));
+            place = own.map(|c| (flat(c.at) - Vec2::new(c.yaw.sin(), c.yaw.cos()) * (c.half.z + 0.5), c.yaw));
+            done = Some(place.is_some());
+        }
         "out" => done = if play.leave(&w, &mut hands) { Some(true) } else { (t > 12.0).then_some(false) },
         "dive" => {
             hands.keys.push(KeyCode::KeyW);
@@ -1184,6 +1266,23 @@ fn act(
                 Some(b) => {
                     play.look(&w, &mut hands, b.at + Vec3::Y * b.half.y);
                     done = (t > number(2, 1.0)).then_some(true);
+                }
+            }
+        }
+        "animal" => {
+            let all = look.zoo.fauna.iter().flat_map(|f| f.all()).filter(|c| c.kind.name() == word(1));
+            let far = |c: &&oc_animals::creature::Creature| c.at.distance(w.me.at);
+            let body =
+                all.min_by(|a, b| far(a).total_cmp(&far(b))).map(|c| Body { at: c.at, yaw: c.yaw, half: Vec3::splat(0.2), ..default() });
+            match body {
+                None => done = (t > 4.0).then_some(false),
+                Some(b) if word(2).is_empty() => {
+                    play.look(&w, &mut hands, b.at + Vec3::Y * 0.2);
+                    done = (t > 1.0).then_some(true);
+                }
+                Some(b) => {
+                    place = watch::place_near(&w.game.solids, &b, number(2, 5.0));
+                    done = if place.is_some() { Some(true) } else { (t > 4.0).then_some(false) };
                 }
             }
         }
@@ -1459,6 +1558,7 @@ fn act(
             done = Some(true);
         }
         "shot" => {
+            hands.keys.extend(word(2).split('+').filter_map(key));
             match output.as_ref().and_then(|o| o.image.clone()) {
                 None => done = Some(true),
                 Some(image) => {
@@ -1596,6 +1696,7 @@ fn listen(
         play.say(now, format!("NOTICE '{}'{}", n.text, if n.big { " big" } else { "" }));
     }
     for s in says.read() {
+        play.heard.push((now, s.text.to_lowercase()));
         play.say(now, format!("SAY {}: {}", s.who, s.text));
     }
     for c in crimes.read().filter(|c| c.by == me) {
@@ -1664,6 +1765,7 @@ impl Plugin for PlayPlugin {
                 first: true,
                 keys: Vec::new(),
                 buttons: Vec::new(),
+                grip: Vec::new(),
                 map: None,
                 feet: Feet::default(),
                 line: Vec::new(),

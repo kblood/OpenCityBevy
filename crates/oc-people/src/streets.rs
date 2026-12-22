@@ -22,6 +22,8 @@ const PORTAL: f32 = 0.6;
 const STEP: f32 = 1.0;
 const SLOT: f32 = 0.2;
 const SLOTS: i32 = 15;
+/// No free ground is looked for farther aside than this.
+pub const WIDEST: f32 = SLOTS as f32 * SLOT;
 
 /// The right-hand side of a direction (y up, right-handed).
 pub fn right(way: Vec2) -> Vec2 {

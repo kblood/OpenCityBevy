@@ -90,9 +90,9 @@
       ] },
     { "goal": "enter", "car": "linden", "text": "Iona's grey car stands by the harbour road.",
       "says": ["Iona: The grey car is on the harbour road. You'll walk past it once. Everybody does."] },
-    { "goal": "deliver", "car": "linden", "to": [480.1, 93.0], "radius": 6.0, "limit": 100.0, "shape": ["linden", 0.8],
+    { "goal": "deliver", "car": "linden", "to": [480.1, 93.0], "radius": 6.0, "limit": 120.0, "shape": ["linden", 0.8],
       "text": "Park the car at the back of the tower, by the service door, before the Stewards' round. No scratches.",
-      "says": ["Neri: The Stewards come round in a minute and a half. A scratched car gets a letter."] },
+      "says": ["Neri: The Stewards come round in two minutes. A scratched car gets a letter."] },
     { "goal": "talk", "text": "Call the diner.",
       "lines": [
         "Remy: It's parked.",

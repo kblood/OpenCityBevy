@@ -285,8 +285,8 @@ impl Find {
     }
 }
 
-/// From the chest of a swimmer.
-const REACH: f32 = 1.7;
+/// From the nearest part of a swimmer, between feet and shoulders: who floats upright beside a thing on the bed can take it.
+const REACH: f32 = 1.5;
 
 /// The tank lies here until the player takes it: at the end of the pontoon where their boat is.
 pub const TANK: Vec3 = Vec3::new(650.1, SEA + 0.55, PONTOONS[0] - 0.7);
@@ -312,8 +312,11 @@ impl Dive {
     }
     /// The find within reach of somebody in the water whose feet are at `at`.
     pub fn near(&self, at: Vec3, day: u32) -> Option<usize> {
-        let chest = at + Vec3::Y * 1.2;
-        (0..FINDS.len()).find(|k| FINDS[*k].at().distance(chest) < REACH && self.lies(*k, day))
+        let within = |k: &usize| {
+            let find = FINDS[*k].at();
+            find.distance(at.with_y(find.y.clamp(at.y, at.y + 1.2))) < REACH
+        };
+        (0..FINDS.len()).find(|k| within(k) && self.lies(*k, day))
     }
 }
 

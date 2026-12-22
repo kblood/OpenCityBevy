@@ -3,14 +3,23 @@
 use bevy::{
     asset::RenderAssetUsages,
     camera::primitives::Aabb,
+    ecs::system::{SystemParamItem, lifetimeless::SRes},
     image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor},
     mesh::{Indices, MeshVertexAttribute, MeshVertexBufferLayoutRef, PrimitiveTopology, VertexAttributeValues},
     pbr::{MaterialPipeline, MaterialPipelineKey},
     prelude::*,
     reflect::TypePath,
-    render::render_resource::{
-        AsBindGroup, Extent3d, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError, TextureDimension, TextureFormat,
-        TextureUsages, VertexFormat,
+    render::{
+        Extract, ExtractSchedule, Render, RenderApp, RenderSystems,
+        render_asset::RenderAssets,
+        render_resource::{
+            AsBindGroup, AsBindGroupError, BindGroupBuilder, BindGroupLayout, BindGroupLayoutEntry, BindingType, BufferBindingType,
+            Extent3d, RenderPipelineDescriptor, SamplerBindingType, ShaderStages, ShaderType, SpecializedMeshPipelineError,
+            TextureDimension, TextureFormat, TextureSampleType, TextureUsages, TextureViewDimension, UniformBuffer,
+            UnpreparedBindingResource, VertexFormat,
+        },
+        renderer::{RenderDevice, RenderQueue},
+        texture::GpuImage,
     },
     shader::ShaderRef,
     sprite_render::Material2d,
@@ -95,27 +104,138 @@ impl Default for Look {
     }
 }
 
-#[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
+/// The one material. It only names its pictures: a material that changes makes Bevy extract and check every mesh that wears it
+/// again, and all of the city does. What changes from frame to frame is in [`Live`].
+#[derive(Asset, TypePath, Debug, Clone)]
 pub struct Retro {
-    #[uniform(0)]
-    pub look: Look,
-    #[texture(1, dimension = "2d_array")]
-    #[sampler(2)]
     pub skins: Handle<Image>,
-    #[texture(3)]
-    #[sampler(4)]
     pub baked: Handle<Image>,
-    /// Four broken street lamps, two in each vector.
-    #[uniform(5)]
-    pub dark: [Vec4; 2],
-    /// The nearest lamps that are not part of the baked light: where the bulb is, and how far it reaches. 0 ends the list.
-    #[uniform(6)]
-    pub bulbs: [Vec4; BULBS],
     /// What signs and shop windows throw on the ground.
-    #[texture(7)]
     pub neon: Handle<Image>,
 }
 pub const BULBS: usize = 8;
+
+/// The numbers of the shader for this frame. They go straight into buffers that the material's bind group already holds.
+#[derive(Resource, Clone, Copy, Debug)]
+pub struct Live {
+    pub look: Look,
+    /// Four broken street lamps, two in each vector.
+    pub dark: [Vec4; 2],
+    /// The nearest lamps that are not part of the baked light: where the bulb is, and how far it reaches. 0 ends the list.
+    pub bulbs: [Vec4; BULBS],
+}
+impl Default for Live {
+    fn default() -> Live {
+        Live { look: Look::default(), dark: [Vec4::splat(1e5); 2], bulbs: [Vec4::ZERO; BULBS] }
+    }
+}
+
+/// [`Live`] on the graphics card.
+#[derive(Resource)]
+pub struct LiveBuffers {
+    look: UniformBuffer<Look>,
+    dark: UniformBuffer<[Vec4; 2]>,
+    bulbs: UniformBuffer<[Vec4; BULBS]>,
+}
+impl Default for LiveBuffers {
+    fn default() -> LiveBuffers {
+        let Live { look, dark, bulbs } = Live::default();
+        LiveBuffers { look: look.into(), dark: dark.into(), bulbs: bulbs.into() }
+    }
+}
+
+fn extract_live(live: Extract<Res<Live>>, mut buffers: ResMut<LiveBuffers>) {
+    buffers.look.set(live.look);
+    buffers.dark.set(live.dark);
+    buffers.bulbs.set(live.bulbs);
+}
+
+/// The first time this makes the buffers, so it runs before the material asks for them; later it writes into them.
+fn write_live(mut buffers: ResMut<LiveBuffers>, device: Res<RenderDevice>, queue: Res<RenderQueue>) {
+    buffers.look.write_buffer(&device, &queue);
+    buffers.dark.write_buffer(&device, &queue);
+    buffers.bulbs.write_buffer(&device, &queue);
+}
+
+/// The material and its live numbers.
+pub struct RetroPlugin;
+impl Plugin for RetroPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Live>().add_plugins(MaterialPlugin::<Retro>::default());
+        if let Some(render) = app.get_sub_app_mut(RenderApp) {
+            render
+                .init_resource::<LiveBuffers>()
+                .add_systems(ExtractSchedule, extract_live)
+                .add_systems(Render, write_live.before(RenderSystems::PrepareAssets));
+        }
+    }
+}
+
+/// What `derive(AsBindGroup)` writes, but for the three buffers, which are not made anew. The numbers are those of
+/// `assets/sky/retro.wesl`: 0 look, 1 and 2 skins, 3 and 4 baked light, 5 broken lamps, 6 bulbs, 7 the light of signs.
+impl AsBindGroup for Retro {
+    type Data = ();
+    type Param = (SRes<RenderAssets<GpuImage>>, SRes<LiveBuffers>);
+
+    fn label() -> &'static str {
+        "Retro"
+    }
+
+    fn bind_group_data(&self) -> Self::Data {}
+
+    fn build_bind_group(
+        &self,
+        _: &BindGroupLayout,
+        _: &RenderDevice,
+        (images, live): &mut SystemParamItem<'_, '_, Self::Param>,
+        _: bool,
+        output: &mut BindGroupBuilder,
+    ) -> Result<(), AsBindGroupError> {
+        // All is looked up before anything is handed over: a picture may not be there yet.
+        let later = || AsBindGroupError::RetryNextUpdate;
+        let skins = images.get(&self.skins).ok_or_else(later)?;
+        let baked = images.get(&self.baked).ok_or_else(later)?;
+        let neon = images.get(&self.neon).ok_or_else(later)?;
+        let look = live.look.buffer().ok_or_else(later)?;
+        let dark = live.dark.buffer().ok_or_else(later)?;
+        let bulbs = live.bulbs.buffer().ok_or_else(later)?;
+        let to = &mut output.binding_resources;
+        to.push((0, UnpreparedBindingResource::Buffer(look.clone())));
+        to.push((1, UnpreparedBindingResource::TextureView(TextureViewDimension::D2Array, skins.texture_view.clone())));
+        to.push((2, UnpreparedBindingResource::Sampler(SamplerBindingType::Filtering, skins.sampler.clone())));
+        to.push((3, UnpreparedBindingResource::TextureView(TextureViewDimension::D2, baked.texture_view.clone())));
+        to.push((4, UnpreparedBindingResource::Sampler(SamplerBindingType::Filtering, baked.sampler.clone())));
+        to.push((5, UnpreparedBindingResource::Buffer(dark.clone())));
+        to.push((6, UnpreparedBindingResource::Buffer(bulbs.clone())));
+        to.push((7, UnpreparedBindingResource::TextureView(TextureViewDimension::D2, neon.texture_view.clone())));
+        Ok(())
+    }
+
+    fn bind_group_layout_entries(_: &RenderDevice, _: bool) -> Vec<BindGroupLayoutEntry> {
+        layout()
+    }
+}
+
+fn layout() -> Vec<BindGroupLayoutEntry> {
+    let entry = |binding, ty| BindGroupLayoutEntry { binding, visibility: ShaderStages::VERTEX_FRAGMENT, ty, count: None };
+    let uniform = |size| BindingType::Buffer { ty: BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: Some(size) };
+    let texture = |view_dimension| BindingType::Texture {
+        multisampled: false,
+        sample_type: TextureSampleType::Float { filterable: true },
+        view_dimension,
+    };
+    let sampler = BindingType::Sampler(SamplerBindingType::Filtering);
+    vec![
+        entry(0, uniform(Look::min_size())),
+        entry(1, texture(TextureViewDimension::D2Array)),
+        entry(2, sampler),
+        entry(3, texture(TextureViewDimension::D2)),
+        entry(4, sampler),
+        entry(5, uniform(<[Vec4; 2]>::min_size())),
+        entry(6, uniform(<[Vec4; BULBS]>::min_size())),
+        entry(7, texture(TextureViewDimension::D2)),
+    ]
+}
 
 const NORMAL_LAYER: MeshVertexAttribute = MeshVertexAttribute::new("NormalLayer", 7_304_188_201, VertexFormat::Snorm8x4);
 const COLOUR_CODE: MeshVertexAttribute = MeshVertexAttribute::new("ColourCode", 7_304_188_202, VertexFormat::Unorm8x4);
@@ -881,5 +1001,31 @@ mod tests {
         assert_eq!(b.triangles(), 36);
         let (_, bounds) = b.finish();
         assert!((bounds.min().y - 5.6).abs() < 0.03 && (bounds.max().y - 6.0).abs() < 0.03, "{bounds:?}");
+    }
+
+    #[test]
+    fn the_material_binds_what_the_shader_asks_for() {
+        let shader = RETRO;
+        let entries = layout();
+        assert_eq!(shader.matches("@binding(").count(), entries.len());
+        for e in entries {
+            let asked = shader.split_once(&format!("@binding({})", e.binding)).expect("a binding too many").1;
+            let asked = asked.split(';').next().unwrap();
+            let fits = match e.ty {
+                BindingType::Buffer { min_binding_size, .. } => {
+                    let rows = match e.binding {
+                        0 => oc_sky::wants::BLOCK,
+                        5 => 2,
+                        _ => BULBS,
+                    };
+                    asked.contains("var<uniform>") && min_binding_size.map(|s| s.get()) == Some(rows as u64 * 16)
+                }
+                BindingType::Texture { view_dimension: TextureViewDimension::D2Array, .. } => asked.contains("texture_2d_array<f32>"),
+                BindingType::Texture { .. } => asked.contains("texture_2d<f32>"),
+                BindingType::Sampler(_) => asked.ends_with("sampler"),
+                _ => false,
+            };
+            assert!(fits, "{}: {asked}", e.binding);
+        }
     }
 }

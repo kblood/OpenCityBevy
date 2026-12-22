@@ -196,7 +196,7 @@ fn pastimes_show_until_the_act_wants_the_hands() {
     app.world_mut().entity_mut(who).insert(Act::Move).remove::<Pastime>();
     run(&mut app, 8);
     let bare = triangles(&mut app, FigureMesh::Crowd);
-    for (pastime, more) in [(Pastime::Guitar, 0), (Pastime::Umbrella { colour: 1 }, 8)] {
+    for (pastime, more) in [(Pastime::Guitar, 0), (Pastime::Umbrella { colour: 1 }, 14)] {
         app.world_mut().entity_mut(who).insert(pastime);
         run(&mut app, 8);
         assert_eq!(triangles(&mut app, FigureMesh::Crowd), bare + more, "{pastime:?} from afar");

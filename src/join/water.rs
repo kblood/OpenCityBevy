@@ -280,7 +280,7 @@ fn ride(mut game: ResMut<Game>, player: Query<&Seated, With<Player>>, boats: Que
 }
 
 /// Boats do not hide the player, waves do not wash over the camera, and a diver is not watched from the air.
-fn dry_eye(mut game: ResMut<Game>, mut view: ResMut<View>, footing: Res<Footing>, player: Query<Option<&Swimmer>, With<Player>>) {
+pub fn dry_eye(mut game: ResMut<Game>, mut view: ResMut<View>, footing: Res<Footing>, player: Query<Option<&Swimmer>, With<Player>>) {
     if game.ride.is_none() && game.driving.is_none() {
         let head = game.walker.position + Vec3::Y * 1.52;
         let sight = footing.sight(head, view.eye);

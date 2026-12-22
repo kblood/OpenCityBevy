@@ -23,6 +23,8 @@ const OFF: f32 = 25.0;
 const THERE: f32 = 12.0;
 const AGAIN: f64 = 1.0;
 const RETRY: f64 = 2.0;
+/// Whoever has been there and goes this far away again is shown the way back.
+const GONE: f32 = 60.0;
 
 #[derive(Clone, Debug)]
 struct Edge {
@@ -309,7 +311,8 @@ pub struct Gps {
     pub marker: Option<Vec2>,
     pub route: Option<Route>,
     goal: Option<Vec2>,
-    there: bool,
+    /// Where the player stood when the goal was reached.
+    there: Option<Vec2>,
     planned: f64,
 }
 
@@ -329,17 +332,20 @@ impl Gps {
             if self.goal.is_some_and(|g| g.distance(goal) < 60.0) && now - self.planned < AGAIN {
                 return false;
             }
-            (self.goal, self.there) = (Some(goal), false);
+            (self.goal, self.there) = (Some(goal), None);
             self.plan(roads, at, facing, goal, now);
         }
-        if self.there {
-            return false;
+        if let Some(place) = self.there {
+            if place.distance(at) < GONE {
+                return false;
+            }
+            self.there = None;
         }
         match self.route.as_mut().map(|r| r.follow(at)) {
             None if now - self.planned >= RETRY => self.plan(roads, at, facing, goal, now),
             Some(Follow::Left) if now - self.planned >= AGAIN => self.plan(roads, at, facing, goal, now),
             Some(Follow::There) => {
-                (self.there, self.route) = (true, None);
+                (self.there, self.route) = (Some(at), None);
                 if self.marker.take().is_some() {
                     self.goal = None;
                     return true;
@@ -362,7 +368,7 @@ impl Gps {
             Some(r) if r.left() >= 1000.0 => format!("{what}, {:.1} km", r.left() / 1000.0),
             Some(r) => format!("{what}, {} m", (r.left() / 10.0).round() as i32 * 10),
             None if self.goal.is_none() => String::new(),
-            None if self.there => format!("{what}, here"),
+            None if self.there.is_some() => format!("{what}, here"),
             None => format!("{what}, no road leads there"),
         }
     }

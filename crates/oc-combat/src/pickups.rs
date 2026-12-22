@@ -12,10 +12,17 @@ pub enum Loot {
     Weapon(String, u32),
 }
 
-/// Dropped things are gone after this.
+/// Dropped things are gone after this, once nobody looks at them.
 pub const SECONDS: f64 = 35.0;
 /// More dropped things than this, and the oldest goes.
 pub const MOST: usize = 20;
+
+/// Whether the player might see a small thing on the ground go.
+pub fn watched(eye: Vec3, forward: Vec3, at: Vec3) -> bool {
+    let to = at - eye;
+    let far = to.length();
+    far < 6.0 || far < 45.0 && to.dot(forward) > far * 0.4
+}
 
 pub fn in_reach(feet: Vec3, at: Vec3) -> bool {
     (at.x - feet.x).hypot(at.z - feet.z) <= 1.0 && (at.y - feet.y).abs() <= 1.4
