@@ -193,7 +193,7 @@ fn a_long_fight_never_brings_more_than_the_total_and_leaves_nothing_behind() {
     let mut g = Game::new(STREET, 5);
     g.wanted(5, true);
     let (mut vehicles, mut soldiers) = (HashSet::new(), HashSet::new());
-    let mut barriers = false;
+    let (mut barriers, mut fell_in_a_seat) = (false, false);
     for _ in 0..150 {
         g.run(3.0);
         let (rides, troops) = (g.all::<Ride>(), g.all::<Trooper>());
@@ -201,6 +201,7 @@ fn a_long_fight_never_brings_more_than_the_total_and_leaves_nothing_behind() {
         barriers |= g.blocks.get("army/shutter/block").is_some_and(|n| *n > 0);
         // One falls every three seconds.
         if let Some(who) = troops.iter().find(|t| g.app.world().get::<Dead>(**t).is_none()) {
+            fell_in_a_seat |= g.app.world().get::<Seated>(*who).is_some();
             g.kill(*who);
         }
         soldiers.extend(troops);
@@ -213,9 +214,9 @@ fn a_long_fight_never_brings_more_than_the_total_and_leaves_nothing_behind() {
     let left = vehicles.iter().filter(|v| g.app.world().get::<Owner>(**v).is_some_and(|o| o.0 == "core")).count();
     assert!(left > 0);
     g.wanted(4, false);
-    // Nobody looks at the street any more. Some of the dead still sit in what was left behind.
+    // Nobody looks at the street any more, and also those who fell in a seat have to go.
+    assert!(fell_in_a_seat);
     let away = Vec3::new(0.0, 0.0, -500.0);
-    assert!(g.all::<Trooper>().iter().any(|t| g.app.world().get::<Seated>(*t).is_some()));
     g.app.world_mut().get_mut::<Body>(g.me).unwrap().at = away;
     g.app.world_mut().resource_mut::<oc_contract::View>().eye = away + Vec3::Y * 2.0;
     g.run(90.0);
