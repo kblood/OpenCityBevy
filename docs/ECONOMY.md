@@ -8,6 +8,7 @@ in play. Everything in the second is a constant in `crates/oc-economy`, or for c
 | Way | One time | In ten minutes | Notes |
 |---|---|---|---|
 | Taxi | $26–30 for 300 m in 45 s | about $210 | No risk. The first mission shall pay more than a long ride |
+| Hunting | $132 a deer, $119 a boar, $15 a rabbit, $180 an alligator, each with one clean shot; half as much with many | about $150 | The bag of a day is worth about $740 at most: two, two, four and one. Once each: first hunt $100, old stag $400; every third day $220 for a boar in the fields, $240 for a poacher |
 | Races | $150 and $205 after the fee | about $450 | Only when won |
 | Horse race, jumping course | $220, 100, 50 after a fee of $50; $140, 70, 30 after $20 | about $290, once a day | Again on the same day it pays a third and at most the fee: $50, 30, 15 and $20, 20, 10. *Times are reckoned, not yet played* |
 | Corner Courier | $115 and a bonus | about $400 | |
@@ -32,6 +33,7 @@ in play. Everything in the second is a constant in `crates/oc-economy`, or for c
 | Thrown | $12 a flare, $20 fire bottle, $40 smoke, $75 grenade | |
 | Silencer, larger magazine, plate carrier | $240, $160, $220 | a tenth to a seventh each |
 | Heron Longsight, Moth Launcher | $1,150, $4,800 and $350 a shell | two thirds, 3 |
+| Hunting | $120 the licence for a week, crossbow $20 a day or $340, scoped rifle $60 a day, call $35, a bag of maize $6 | up to a quarter |
 | Clothes | $8–160 a piece, in all its colours | up to a tenth |
 | Haircut, hair colour, beard, tattoo | $15, $20, $8, $45 (bare arm again $30) | |
 | Repair, respray, tow lot | $90, $120, $150 | |

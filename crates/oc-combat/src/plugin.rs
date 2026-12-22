@@ -36,6 +36,7 @@ pub struct CombatPlugin;
 impl Plugin for CombatPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<ShotCar>()
+            .add_message::<oc_contract::TakeWeapon>()
             .add_message::<Cuffed>()
             .add_message::<TurnView>()
             .add_message::<Blast>()
@@ -110,7 +111,7 @@ impl Plugin for CombatPlugin {
         app.add_systems(
             Update,
             (
-                loot::give,
+                (loot::give, loot::take).chain(),
                 hurts::accidents,
                 hurts::suffer,
                 trip::travel,

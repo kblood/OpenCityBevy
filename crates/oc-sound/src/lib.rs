@@ -22,6 +22,7 @@ pub mod synth;
 pub mod table;
 pub mod wants;
 pub mod wildlife;
+pub mod woods;
 
 #[cfg(feature = "game")]
 pub mod plugin;

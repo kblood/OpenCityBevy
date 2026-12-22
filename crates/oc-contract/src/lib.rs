@@ -498,6 +498,12 @@ pub struct GiveWeapon {
     pub weapon: String,
     pub rounds: u32,
 }
+/// What was lent goes back, with whatever is left in it. Answered by weapons.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct TakeWeapon {
+    pub who: Entity,
+    pub weapon: &'static str,
+}
 /// A person wants to use what it holds at `target`. Answered by weapons and melee.
 #[derive(Message, Clone, Copy, Debug)]
 pub struct Attack {
@@ -768,7 +774,7 @@ impl Hands {
         match weapon {
             "" => Hands::Empty,
             "knife" | "bat" | "crowbar" | "hammer" | "golf" => Hands::Melee,
-            "shotgun" | "rifle" | "marksman" | "launcher" => Hands::Long,
+            "shotgun" | "rifle" | "marksman" | "launcher" | "crossbow" => Hands::Long,
             "grenade" | "firebottle" | "smoke" | "flare" => Hands::Thrown,
             _ => Hands::Short,
         }

@@ -25,6 +25,7 @@ pub mod fight;
 pub mod finds;
 pub mod horses;
 pub mod gators;
+pub mod hunting;
 pub mod leisure;
 #[cfg(test)]
 mod places;
@@ -60,7 +61,6 @@ impl Plugin for JoinPlugin {
         app.add_plugins(camera::CameraJoin);
         app.add_plugins(encounters::EncountersJoin);
         app.add_plugins(animals::AnimalsJoin);
-        app.add_plugins(beasts::BeastsJoin);
         app.add_plugins(finds::FindsJoin);
         app.add_plugins(transit::TransitJoin);
         app.add_plugins(leisure::LeisureJoin);
@@ -143,5 +143,6 @@ impl Plugin for JoinPlugin {
         app.add_plugins(horses::HorsesJoin);
         app.add_plugins(birds::BirdsJoin);
         app.add_plugins(wildlife::WildlifeJoin);
+        app.add_plugins(hunting::HuntingJoin);
     }
 }

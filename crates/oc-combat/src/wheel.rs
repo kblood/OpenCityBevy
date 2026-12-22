@@ -14,7 +14,7 @@ pub fn field(weapon: &Weapon) -> usize {
         _ if weapon.thrown().is_some() => 7,
         "smg" => 3,
         "shotgun" | "sawnoff" => 4,
-        "rifle" | "marksman" => 5,
+        "rifle" | "marksman" | "crossbow" => 5,
         "flaregun" | "launcher" => 6,
         _ => 2,
     }

@@ -1,0 +1,93 @@
+# Hunting, fourth part: small game on the belt, and the crop boar of the farm. 2 minutes.
+#   node scripts/smoke.mjs --play scripts/play/hunting-boar.txt --limit 240 --out test-results/hunting-boar
+wait 2
+tap backspace 3
+title off
+weather clear
+guard
+cash 1500
+hour 17.5
+place 48.8 -759.9 180
+wait 2
+reads 6 marten
+tap e
+wait 0.6
+choose hunting licence
+wait 0.3
+choose borrow the crossbow
+wait 0.3
+choose five bolts
+tap backspace
+wait 0.5
+place -60 -1100 180
+wait 1
+# The hunting weapon into the hand, through the wheel.
+grip tab
+swing -0.05 -0.25
+wait 0.2
+swing -0.25 -0.25
+wait 0.3
+grip off
+wait 1.2
+place -60 -1100 180
+wait 0.6
+wildlife put rabbit 7
+wait 1.2
+grip aim
+wildlife rabbit
+tap fire
+grip off
+reads 17 kilos
+wildlife lies 1.1
+reads 2 take the rabbit
+tap e
+wait 1.6
+place -60 -1100 180
+wait 0.6
+wildlife put rabbit 7
+wait 1.2
+grip aim
+wildlife rabbit
+tap fire
+grip off
+reads 17 kilos
+wildlife lies 1.1
+reads 2 take the rabbit
+tap e
+wait 1.6
+hold w 0.4
+shot 41-rabbits-on-the-belt
+state
+place 48.8 -759.9 180
+wait 2
+reads 6 marten
+tap e
+wait 0.6
+reads 3 sell
+choose sell
+reads 4 first hunt
+shot 42-first-hunt
+choose work: boar
+reads 3 field
+shot 43-the-farmers-boar
+tap backspace
+wait 0.5
+hour 19
+blip hunting/job 26
+wait 2
+grip aim
+wildlife boar
+shot 44-crop-boar
+wildlife boar
+tap fire
+grip off
+# It falls at once, or comes first and falls within a quarter of a minute.
+wait 0.5
+shot 45-after-the-shot
+reads 17 kilos
+wait 1
+wildlife lies 2.5
+wait 0.6
+shot 46-crop-boar-lies
+state
+heal

@@ -54,7 +54,7 @@ pub struct AnimalsPlugin;
 impl Plugin for AnimalsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Lanes>().init_resource::<Swell>().init_resource::<InWater>().init_resource::<Bulk>().init_resource::<Zoo>();
-        app.add_systems(Startup, make_mesh);
+        app.add_systems(Startup, make_mesh).add_message::<Quarry>();
         let there = resource_exists::<Town>;
         // The title and the pause stop `Think`, and the places are looked for meanwhile.
         app.add_systems(Update, (look_up.run_if(there), missions).before(Phase::Think));
@@ -149,6 +149,7 @@ pub(crate) struct Out<'w> {
     hurts: MessageWriter<'w, Hurt>,
     make: MessageWriter<'w, MakePerson>,
     release: MessageWriter<'w, Release>,
+    quarry: MessageWriter<'w, Quarry>,
 }
 
 fn din(kind: AlarmKind) -> Option<Din> {
@@ -244,6 +245,10 @@ pub(crate) fn think(
     }
     for f in near.shots.read().filter(|f| f.from.distance(view.eye) < HEARD) {
         fauna.shot(f.from, f.to, told);
+        if fauna.tame && Some(f.by) == me {
+            // Pets are nobody's game: whoever hunts loses the licence.
+            out.quarry.write(Quarry { kind: "pet", id: 0, size: 0.5, at: f.to, by: me, state: Bag::Hit });
+        }
     }
 
     // How those with the dogs are.

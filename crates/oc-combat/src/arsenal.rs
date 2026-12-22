@@ -136,6 +136,36 @@ pub const MARKSMAN: Weapon = Weapon {
     pace: 0.9,
 };
 
+/// One bolt, then a long pull at the string. Nobody a street away hears it.
+pub const CROSSBOW: Weapon = Weapon {
+    id: "crossbow",
+    name: "Whimbrel Crossbow",
+    kind: Kind::Gun(Gun {
+        magazine: 1,
+        auto: false,
+        interval: 0.6,
+        reload: 2.4,
+        by_round: false,
+        pellets: 1,
+        damage: 88.0,
+        range: 75.0,
+        falloff: 0.6,
+        push: 4.0,
+        hip: 0.022,
+        aimed: 0.0014,
+        per_shot: 0.0,
+        widest: 0.022,
+        kick: 0.012,
+        kick_side: 0.002,
+        settle: 0.3,
+        raise: 0.34,
+        loud: 9.0,
+        one_hand: false,
+    }),
+    swap: 0.55,
+    pace: 0.94,
+};
+
 pub const FLARE_GUN: Weapon = Weapon {
     id: "flaregun",
     name: "Beacon Flare Gun",
@@ -259,6 +289,9 @@ mod tests {
         assert!(gun("marksman").hip > gun("rifle").widest * 0.6, "it is no use from the hip");
         assert_eq!((gun("taser").damage_at(5.0), load("taser")), (0.0, Load::Stun));
         assert!(WEAPONS.iter().filter_map(|w| w.gun()).all(|g| g.loud <= gun("launcher").loud));
+        // A bolt is as good as a rifle's round near by, no use far away, and quiet without a silencer.
+        assert!(gun("crossbow").damage_at(30.0) > 80.0 && gun("crossbow").damage_at(80.0) == 0.0);
+        assert!(gun("crossbow").loud < crate::parts::QUIET);
         // Turning through the glass is about a quarter as fast.
         assert!((0.2..0.3).contains(&slow(zoom("marksman").unwrap())) && zoom("rifle").is_none());
     }
