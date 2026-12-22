@@ -14,6 +14,7 @@ pub mod copter;
 pub mod den;
 pub mod estate;
 pub mod fight;
+pub mod rescue;
 pub mod rumble;
 pub mod saves;
 pub mod shapes;
@@ -29,6 +30,7 @@ pub struct JoinPlugin {
 }
 impl Plugin for JoinPlugin {
     fn build(&self, app: &mut App) {
+        app.add_plugins(rescue::RescueJoin);
         app.add_plugins((water::WaterJoin, army::ArmyJoin, bay::BayJoin))
             .insert_resource(chart::chart())
             .insert_resource(saves::Slots(self.saves.clone()))

@@ -1,0 +1,318 @@
+//! The whole plugin in a made-up city of one block, with a small stand-in for core.
+
+use super::*;
+use crate::{
+    roads::tests::block,
+    wants::{Bar, Kneels, Nozzle, Shove, Stretcher},
+};
+use oc_city::export::City;
+use oc_contract::{
+    Act, Action, Body, Clock, Dead, Died, Fired, Harm, Health, Owner, Pedals, Person, Player, Pressed, Seated, Vehicle, View, Walk, Wallet,
+};
+use std::sync::Arc;
+
+/// What core does, as far as we notice.
+fn stand_in(
+    mut commands: Commands,
+    mut clock: ResMut<Clock>,
+    mut news: ParamSet<(MessageReader<MakePerson>, MessageReader<MakeCar>, MessageReader<GetIn>, MessageReader<GetOut>)>,
+    mut release: MessageReader<Release>,
+    mut cars: Query<(&Body, &mut Vehicle), Without<Person>>,
+    mut people: Query<(Entity, &mut Body, &Walk, Option<&Seated>, Has<Dead>), With<Person>>,
+) {
+    (clock.dt, clock.seconds) = (0.05, clock.seconds + 0.05);
+    for m in release.read() {
+        commands.entity(m.entity).try_insert(Owner(m.to));
+    }
+    for m in news.p0().read() {
+        commands.entity(m.entity).try_insert(person(m.role, m.owner, m.at));
+    }
+    for m in news.p1().read() {
+        let kind = crate::service::KINDS.iter().find(|k| k.model == m.model).unwrap();
+        commands.entity(m.entity).try_insert(car(&m.model, m.owner, m.keeper, m.at, m.yaw, kind.half, 1.0, m.motion));
+    }
+    for m in news.p2().read().copied().collect::<Vec<_>>() {
+        if let Ok((_, mut car)) = cars.get_mut(m.car)
+            && car.seats[m.seat as usize].is_none()
+        {
+            assert!(!m.force, "that would take the car away from ourselves");
+            car.seats[m.seat as usize] = Some(m.who);
+            commands.entity(m.who).insert(Seated { car: m.car, seat: m.seat });
+        }
+    }
+    for m in news.p3().read().copied().collect::<Vec<_>>() {
+        let Ok((_, mut body, _, Some(seated), _)) = people.get_mut(m.who) else { continue };
+        let Ok((car, mut vehicle)) = cars.get_mut(seated.car) else { continue };
+        vehicle.seats[seated.seat as usize] = None;
+        let side = if seated.seat.is_multiple_of(2) { -2.0 } else { 2.0 };
+        let out = crate::right(car.yaw) * side + crate::ahead(car.yaw) * 2.0;
+        body.at = car.at + Vec3::new(out.x, 0.0, out.y);
+        commands.entity(m.who).remove::<Seated>();
+    }
+    for (_, mut body, walk, seated, dead) in &mut people {
+        if seated.is_some() || dead {
+            continue;
+        }
+        body.velocity = Vec3::new(walk.way.x, 0.0, walk.way.y) * walk.speed;
+        let step = body.velocity * 0.05;
+        body.at += step;
+        if walk.way.length() > 0.1 || walk.face.is_some() {
+            body.yaw = walk.face.unwrap_or(crate::yaw_of(walk.way));
+        }
+    }
+}
+
+fn person(role: Role, owner: &'static str, at: Vec3) -> impl Bundle {
+    let body = Body { at, yaw: 0.0, velocity: Vec3::ZERO, half: Vec3::new(0.3, 0.9, 0.3) };
+    (body, Person { role, seed: 1 }, Walk::default(), Act::Move, Owner(owner), Health { now: 100.0, full: 100.0, armour: 0.0 })
+}
+fn car(
+    model: &str,
+    owner: &'static str,
+    keeper: Keeper,
+    at: Vec3,
+    yaw: f32,
+    half: Vec2,
+    shape: f32,
+    motion: Motion,
+) -> impl Bundle + use<> {
+    let vehicle = Vehicle { model: model.into(), keeper, shape, ..Vehicle::default() };
+    (Body { at, yaw, velocity: Vec3::ZERO, half: Vec3::new(half.x, 1.0, half.y) }, vehicle, motion, Pedals::default(), Owner(owner))
+}
+
+struct Game {
+    app: App,
+    me: Entity,
+    shoved: Vec<Entity>,
+    paid: i64,
+    healed: u32,
+}
+/// The player stands beside the road here, looking into the block.
+const HERE: Vec3 = Vec3::new(0.0, 0.0, -94.0);
+const EAST: f32 = std::f32::consts::FRAC_PI_2;
+
+impl Game {
+    fn new() -> Game {
+        let mut app = App::new();
+        app.configure_sets(Update, (Phase::Input, Phase::Think, Phase::Move, Phase::Contact, Phase::React, Phase::Show).chain());
+        app.add_message::<MakePerson>().add_message::<MakeCar>().add_message::<GetIn>().add_message::<GetOut>().add_message::<Release>();
+        app.add_message::<GiveWeapon>().add_message::<Pay>().add_message::<Say>().add_message::<PlaySound>().add_message::<Effect>();
+        app.add_message::<Alarm>().add_message::<Fired>().add_message::<Died>();
+        app.insert_resource(Clock { hour: 12.0, ..Clock::default() }).init_resource::<Pressed>();
+        app.insert_resource(Wallet { cash: 500 });
+        app.insert_resource(View { eye: Vec3::new(0.0, 2.0, -97.0), forward: Vec3::Z });
+        let city = City { tiles: vec![], parking: vec![], spawn: [0.0; 3], spawn_yaw: 0.0 };
+        app.insert_resource(Town { city: Arc::new(city), solids: Arc::new(Solids::from_boxes(vec![])), folder: "none".into() });
+        app.add_plugins(RescuePlugin).add_systems(Update, stand_in.in_set(Phase::Move));
+        let mut rescue = app.world_mut().resource_mut::<Rescue>();
+        (rescue.roads, rescue.loaded) = (roads::Roads::parse(&block()).unwrap(), true);
+        let me = app.world_mut().spawn((person(Role::Player, "core", HERE), Player)).id();
+        Game { app, me, shoved: vec![], paid: 0, healed: 0 }
+    }
+    fn put(&mut self, role: Role, x: f32, z: f32) -> Entity {
+        self.app.world_mut().spawn(person(role, PEOPLE, Vec3::new(x, 0.0, z))).id()
+    }
+    /// Somebody who lies there, and the news of it.
+    fn body(&mut self, role: Role, x: f32, z: f32) -> Entity {
+        let who = self.put(role, x, z);
+        self.app.world_mut().entity_mut(who).insert((Dead { since: 0.0, by: None }, Act::Limp));
+        self.app.world_mut().get_mut::<Health>(who).unwrap().now = 0.0;
+        self.app.world_mut().write_message(Died { who, by: None, how: Harm::Fist });
+        who
+    }
+    fn parked(&mut self, owner: &'static str, x: f32, z: f32, shape: f32) -> Entity {
+        let half = Vec2::new(0.95, 2.2);
+        let car = car("mote_hatch", owner, Keeper::Nobody, Vec3::new(x, 0.0, z), EAST, half, shape, Motion::Still);
+        self.app.world_mut().spawn(car).id()
+    }
+    fn run(&mut self, seconds: f32) {
+        for _ in 0..(seconds / 0.05) as u32 {
+            self.app.update();
+            let world = self.app.world_mut();
+            self.shoved.extend(world.resource_mut::<Messages<Shove>>().drain().map(|s| s.who));
+            self.paid += world.resource_mut::<Messages<Pay>>().drain().map(|p| p.amount).sum::<i64>();
+            self.healed += world.resource_mut::<Messages<GiveWeapon>>().drain().map(|g| g.rounds).sum::<u32>();
+        }
+    }
+    /// Runs until something is so, at most `seconds`. Says whether it came.
+    fn until(&mut self, seconds: f32, mut so: impl FnMut(&mut Game) -> bool) -> bool {
+        (0..(seconds * 4.0) as u32).any(|_| {
+            self.run(0.25);
+            so(self)
+        })
+    }
+    fn count<T: Component>(&mut self) -> usize {
+        self.app.world_mut().query::<&T>().iter(self.app.world()).count()
+    }
+    fn units(&mut self) -> Vec<(Need, Duty, Vec2)> {
+        let world = self.app.world_mut();
+        world.query::<(&Unit, &Body)>().iter(world).map(|(u, b)| (u.kind.need, u.duty, flat(b.at))).collect()
+    }
+    fn works(&mut self) -> bool {
+        self.units().iter().any(|u| u.1 == Duty::Work)
+    }
+    fn there(&self, who: Entity) -> bool {
+        self.app.world().get_entity(who).is_ok()
+    }
+}
+
+#[test]
+fn an_ambulance_comes_only_after_a_call_and_the_patient_gets_up() {
+    let mut g = Game::new();
+    let hurt = g.body(Role::Civilian, 12.0, -93.0);
+    g.run(20.0);
+    assert!(g.units().is_empty(), "nobody saw it");
+    g.put(Role::Civilian, 22.0, -90.0);
+    g.run(5.0);
+    assert!(g.units().is_empty(), "still on the phone");
+    g.run(5.0);
+    assert_eq!(g.units().iter().map(|u| u.0).collect::<Vec<_>>(), [Need::Medic]);
+    // Whatever the dice say about somebody who has lain there for so long.
+    let both_kneel = |g: &mut Game| {
+        let world = g.app.world_mut();
+        for mut unit in world.query::<&mut Unit>().iter_mut(world) {
+            if let Work::Care(c) = &mut unit.work {
+                c.gets_up();
+            }
+        }
+        g.count::<Kneels>() == 2
+    };
+    assert!(g.until(60.0, both_kneel), "{:?}", g.units());
+    assert!(g.until(12.0, |g| g.app.world().get::<Dead>(hurt).is_none()));
+    g.run(3.0);
+    let world = g.app.world();
+    assert_eq!((world.get::<Owner>(hurt).unwrap().0, world.get::<Health>(hurt).unwrap().now), (PEOPLE, 45.0));
+    assert!(g.until(150.0, |g| g.units().is_empty()), "it does not go home: {:?}", g.units());
+    assert_eq!(g.count::<Hand>(), 0);
+}
+
+#[test]
+fn a_criminal_is_taken_away_on_the_stretcher() {
+    let mut g = Game::new();
+    let hurt = g.body(Role::Criminal, 12.0, -93.0);
+    g.put(Role::Civilian, 22.0, -90.0);
+    assert!(g.until(90.0, |g| g.count::<Stretcher>() == 1), "{:?}", g.units());
+    assert!(g.until(40.0, |g| !g.there(hurt)));
+    let world = g.app.world_mut();
+    assert!(world.query::<&Stretcher>().iter(world).all(|s| s.loaded), "nobody vanishes without being on it");
+    assert!(g.until(45.0, |g| g.count::<Stretcher>() == 0));
+    assert!(g.until(150.0, |g| g.units().is_empty()), "{:?}", g.units());
+}
+
+#[test]
+fn medics_wait_outside_while_shots_are_fired() {
+    let mut g = Game::new();
+    g.body(Role::Civilian, 12.0, -93.0);
+    let caller = g.put(Role::Civilian, 22.0, -90.0);
+    let mut nearest = f32::INFINITY;
+    for _ in 0..50 {
+        g.app.world_mut().write_message(Fired { by: caller, from: HERE, to: Vec3::X, hit: None });
+        g.run(1.0);
+        nearest = g.units().iter().map(|u| u.2.distance(flat(HERE))).fold(nearest, f32::min);
+    }
+    assert!(!g.works() && nearest.is_finite() && nearest > 45.0, "{nearest} m: {:?}", g.units());
+    assert!(g.until(70.0, Game::works), "they never came: {:?}", g.units());
+}
+
+#[test]
+fn a_fire_engine_puts_out_a_wreck_and_a_tow_truck_takes_it_away() {
+    let mut g = Game::new();
+    let wreck = g.parked(VEHICLES, 30.0, -98.0, 0.0);
+    g.put(Role::Civilian, 36.0, -90.0);
+    assert!(g.until(80.0, |g| g.count::<Nozzle>() == 1), "{:?}", g.units());
+    let out = |g: &mut Game| g.app.world().resource::<Rescue>().blazes.get(&wreck).is_some_and(|b| b.out);
+    assert!(!out(&mut g) && g.until(40.0, out));
+    let blaze = g.app.world().resource::<Rescue>().blazes[&wreck];
+    assert!(blaze.wet > 5.0, "it burnt down by itself: {blaze:?}");
+    // Somebody sees the wreck in the road and calls again.
+    let hooked = |g: &mut Game| {
+        let world = g.app.world_mut();
+        world.query::<&Unit>().iter(world).any(|u| u.tow.as_ref().is_some_and(|t| t.car == wreck && t.settled))
+    };
+    assert!(g.until(150.0, hooked), "{:?}", g.units());
+    assert!(g.until(150.0, |g| !g.there(wreck)), "{:?}", g.units());
+    assert!(g.until(150.0, |g| g.units().is_empty()) && g.count::<Bar>() == 0 && g.count::<Hand>() == 0);
+}
+
+#[test]
+fn the_jet_pushes_over_whoever_walks_into_it() {
+    let mut g = Game::new();
+    g.parked(VEHICLES, 30.0, -98.0, 0.0);
+    g.put(Role::Civilian, 40.0, -86.0);
+    let open = |g: &mut Game| {
+        let world = g.app.world_mut();
+        world.query::<(&Nozzle, &Body)>().iter(world).find(|n| n.0.open).map(|n| n.1.at)
+    };
+    assert!(g.until(90.0, |g| open(g).is_some()), "{:?}", g.units());
+    let from = open(&mut g).unwrap();
+    let half = from.lerp(Vec3::new(30.0, from.y, -98.0), 0.4);
+    g.app.world_mut().get_mut::<Body>(g.me).unwrap().at = Vec3::new(half.x, 0.0, half.z);
+    g.run(1.0);
+    assert_eq!(g.shoved, [g.me]);
+}
+
+#[test]
+fn a_car_left_in_a_lane_is_in_the_way_but_one_beside_the_road_is_not() {
+    let mut g = Game::new();
+    let (inside, beside) = (g.parked("core", 40.0, -98.0, 1.0), g.parked("core", 40.0, -93.0, 1.0));
+    g.put(Role::Civilian, 36.0, -88.0);
+    g.run(20.0);
+    assert!(g.units().is_empty());
+    g.run(20.0);
+    let calls = &g.app.world().resource::<Rescue>().calls;
+    assert!(calls.find(inside.to_bits(), Need::Tow).is_some_and(|i| i.known) && calls.find(beside.to_bits(), Need::Tow).is_none());
+    assert_eq!(g.units().len(), 1);
+}
+
+#[test]
+fn whoever_steals_the_ambulance_keeps_it_and_no_other_comes_at_once() {
+    let mut g = Game::new();
+    g.body(Role::Criminal, 12.0, -93.0);
+    g.put(Role::Civilian, 22.0, -90.0);
+    assert!(g.until(90.0, Game::works));
+    g.run(2.0);
+    let world = g.app.world_mut();
+    let van = world.query_filtered::<Entity, With<Unit>>().single(world).unwrap();
+    assert_eq!(*world.get::<Motion>(van).unwrap(), Motion::Still, "with nobody inside it is an empty car");
+    world.get_mut::<Vehicle>(van).unwrap().seats[0] = Some(g.me);
+    world.entity_mut(van).insert(Owner("core"));
+    world.entity_mut(g.me).insert(Seated { car: van, seat: 0 });
+    g.run(60.0);
+    assert!(g.there(van) && g.units().is_empty(), "{:?}", g.units());
+}
+
+#[test]
+fn a_medic_patches_the_player_up_for_money() {
+    let mut g = Game::new();
+    g.app.world_mut().get_mut::<Health>(g.me).unwrap().now = 40.0;
+    g.app.world_mut().get_mut::<Body>(g.me).unwrap().at = Vec3::new(25.0, 0.0, 60.0);
+    g.app.world_mut().resource_mut::<View>().eye = Vec3::new(25.0, 2.0, 62.0);
+    g.run(1.5);
+    let world = g.app.world_mut();
+    let medic = world.query_filtered::<&Body, With<crew::AtTheDoor>>().single(world).unwrap().at;
+    g.app.world_mut().get_mut::<Body>(g.me).unwrap().at = medic + Vec3::Z * 1.5;
+    g.run(0.3);
+    assert_eq!(g.app.world().resource::<Prompt>().text, "E  GET PATCHED UP  $80");
+    g.app.world_mut().resource_mut::<Pressed>().just = vec![Action::Interact];
+    g.run(1.0);
+    assert_eq!((g.paid, g.healed), (-80, 60), "once, however long the key is down");
+    assert!(g.app.world().resource::<Blips>().0.contains_key("rescue-hospital-1"));
+}
+
+#[test]
+fn there_are_never_more_than_one_of_each() {
+    let mut g = Game::new();
+    for i in 0..6 {
+        g.body(Role::Civilian, -50.0 + i as f32 * 20.0, -92.0);
+        g.put(Role::Civilian, -48.0 + i as f32 * 20.0, -88.0);
+        g.parked(VEHICLES, -60.0 + i as f32 * 20.0, -104.0, 0.0);
+    }
+    for _ in 0..30 {
+        g.run(3.0);
+        let units = g.units();
+        for need in Need::ALL {
+            assert!(units.iter().filter(|u| u.0 == need && u.1 != Duty::Lost).count() <= 1, "{units:?}");
+        }
+    }
+    assert!(!g.units().is_empty());
+}

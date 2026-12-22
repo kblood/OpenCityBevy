@@ -62,7 +62,8 @@ pub fn lay_out(
     mut done: Local<bool>,
     mut died: MessageReader<Died>,
     folk: Folk,
-    old: Query<(Entity, &Pickup)>,
+    old: Query<(Entity, &Pickup, &Transform)>,
+    view: Option<Res<View>>,
     mut luck: ResMut<Luck>,
 ) {
     let mut put = |at: Vec3, loot: Loot, until: Option<f64>| {
@@ -97,10 +98,13 @@ pub fn lay_out(
         }
     }
     // Too many: the oldest go.
-    let mut lying: Vec<(f64, Entity)> = old.iter().filter_map(|(e, p)| p.until.map(|t| (t, e))).collect();
+    let mut lying: Vec<(f64, Entity)> = old.iter().filter_map(|(e, p, _)| p.until.map(|t| (t, e))).collect();
     lying.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let seen = |e: Entity| {
+        old.get(e).is_ok_and(|(_, _, place)| view.as_ref().is_some_and(|v| pickups::watched(v.eye, v.forward, place.translation)))
+    };
     let extra = (lying.len() + dropped).saturating_sub(pickups::MOST);
-    for (_, e) in lying.iter().enumerate().filter(|(i, (t, _))| *i < extra || *t <= clock.seconds).map(|(_, l)| l) {
+    for (_, e) in lying.iter().enumerate().filter(|(i, (t, e))| *i < extra || *t <= clock.seconds && !seen(*e)).map(|(_, l)| l) {
         commands.entity(*e).try_despawn();
     }
 }

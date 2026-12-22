@@ -15,6 +15,8 @@ const UNSEEN: f32 = 3.0;
 const FAR: f32 = 40.0;
 /// Smoke and flames are only made this near.
 const EFFECTS: f32 = 130.0;
+/// The owner of the tow trucks.
+const RESCUE: &str = "rescue";
 
 /// New vehicles get their damage; a `shape` below 1 is a used car. Boats leak instead of burning, and see to it themselves.
 pub(super) fn fit(mut commands: Commands, mut cars: Query<(Entity, &mut Vehicle, Option<&OffRoad>), Without<Damage>>) {
@@ -290,7 +292,8 @@ pub(super) fn burn(
         if damage.dead() || track.left {
             // Wrecks are ours whoever made the car. A dead car goes only when it was traffic: others may still want theirs.
             let ours = damage.stage == Stage::Wreck || owner.0 == TRAFFIC;
-            if ours && owner.0 != VEHICLES {
+            // The tow truck keeps what hangs on its hook.
+            if ours && owner.0 != VEHICLES && owner.0 != RESCUE {
                 out.release.write(Release { entity: id, to: VEHICLES });
             }
             track.idle += dt;

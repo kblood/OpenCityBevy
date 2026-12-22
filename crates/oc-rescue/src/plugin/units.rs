@@ -1,0 +1,575 @@
+//! Our vehicles: who is sent, where they drive and stop, and when they are gone again.
+
+use super::{Duty, Hand, Job, Out, RESCUE, Rescue, Unit, Work, drop_work, make_unit, unhook};
+use crate::{
+    Plan,
+    calls::Need,
+    drive::{self, Order},
+    flat, park, right, roads,
+    roads::Path,
+    service::{self, BOARDS, LEAVES},
+    trailer,
+    wants::{Bar, RescueVehicle},
+};
+use bevy::prelude::*;
+use oc_city::collide::World as Solids;
+use oc_contract::{Alarm, AlarmKind, Body, Clock, Keeper, Motion, Owner, Pedals, Seated, Town, Vehicle, View};
+
+/// Never more than this about, also counting stolen and broken ones.
+const MOST: usize = 4;
+const REPLAN: f64 = 1.5;
+/// They begin to work on foot when they stand this near, or this near if they cannot get on.
+const ARRIVE: f32 = 26.0;
+const AT_BEST: f32 = 72.0;
+const SIREN_REACH: f32 = 110.0;
+/// They stop at most this far before the place they would like, and look again after this long when all is full.
+const FURTHER_OUT: f32 = 60.0;
+const PARK_AGAIN: f64 = 0.5;
+/// m/s on the way home, and with somebody or something aboard.
+const HOME: f32 = 10.0;
+/// They go when they are this far from the player and not in the picture; after a long time this is enough.
+const GONE: f32 = 70.0;
+const SOON: f32 = 28.0;
+
+/// Sends vehicles, and takes them away when nobody looks.
+pub fn dispatch(
+    mut commands: Commands,
+    clock: Res<Clock>,
+    town: Res<Town>,
+    view: Option<Res<View>>,
+    mut rescue: ResMut<Rescue>,
+    mut out: Out,
+    mut units: Query<(Entity, &Body, &mut Unit, &Vehicle, &Owner)>,
+    mut hands: Query<(Entity, &Body, &mut Hand, Option<&Seated>)>,
+    things: Query<&Body, Without<Hand>>,
+) {
+    let r = &mut *rescue;
+    let now = clock.seconds;
+    let Some(here) = r.player().map(|p| p.at) else { return };
+    let (eye, forward) = view.map_or((here, Vec3::Z), |v| (v.eye, v.forward));
+    let unseen = |at: Vec2, far: f32| at.distance(flat(here)) > far && !roads::in_picture(eye, forward, at, 240.0);
+    let mut about: Vec<Need> = vec![];
+    r.out = 0;
+    let mut gone: Vec<Entity> = vec![];
+    for (car, body, mut unit, vehicle, owner) in &mut units {
+        let unit = &mut *unit;
+        let at = flat(body.at);
+        let ours = owner.0 == RESCUE;
+        let driver = vehicle.seats[0];
+        let stolen = !ours || driver.is_some_and(|d| !unit.crew.contains(&d));
+        let broken = vehicle.shape <= 0.05 || vehicle.on_fire;
+        let nobody = !unit.crew.iter().any(|c| r.alive(*c)) && now - unit.since > 1.0;
+        let shot = driver.is_some_and(|d| r.person(d).is_some_and(|f| f.dead));
+        if unit.duty != Duty::Lost && (stolen || broken || nobody || shot) {
+            if stolen && let Some(who) = unit.crew.iter().find(|c| r.alive(**c)) {
+                let near = r.person(*who).is_some_and(|f| f.at.distance(here) < 30.0);
+                let text = match unit.kind.need {
+                    Need::Medic => "Hey! People need that ambulance!",
+                    Need::Fire => "Hey! That is our engine!",
+                    Need::Tow => "Hey! Bring my truck back!",
+                };
+                if near {
+                    out.says(crew_name(unit.kind.need), text);
+                }
+            }
+            lose(&mut commands, &mut out, r, unit, now);
+        }
+        r.out += 1;
+        if unit.duty == Duty::Lost && !ours && (driver.is_none() || unit.tow.is_none()) {
+            // Whoever took it has it. What hung on it stays where they left it.
+            unhook(&mut commands, &mut out, r, unit);
+            commands.entity(car).remove::<(Unit, RescueVehicle)>();
+            continue;
+        }
+        let age = now - unit.since;
+        let far = match unit.duty {
+            Duty::Leave if age > LEAVES || unit.go.hopeless() => Some(SOON),
+            Duty::Leave => Some(GONE),
+            Duty::Lost if ours && age > 8.0 => Some(SOON),
+            _ => None,
+        };
+        let strangers = vehicle.seats.iter().flatten().any(|s| !unit.crew.contains(s));
+        if far.is_some_and(|far| unseen(at, far)) && !strangers {
+            if unit.duty == Duty::Leave {
+                r.service.back(unit.kind.need, false, now);
+            }
+            if let Some(kit) = unit.kit.take() {
+                kit.away(&mut commands);
+            }
+            if let Some(tow) = unit.tow.take() {
+                commands.entity(tow.cable).try_despawn();
+                commands.entity(tow.car).try_despawn();
+            }
+            commands.entity(car).try_despawn();
+            // Whoever is inside goes too; those outside are looked after below.
+            gone.extend(vehicle.seats.iter().flatten());
+            continue;
+        }
+        if unit.duty != Duty::Lost {
+            about.push(unit.kind.need);
+        }
+    }
+    for (who, body, mut hand, seated) in &mut hands {
+        if !r.alive(who) && r.person(who).is_some() {
+            hand.dead_since.get_or_insert(now);
+        }
+        let stray = units.get(hand.unit).map_or(true, |u| u.2.duty == Duty::Lost || !u.2.crew.contains(&who));
+        let lies = hand.dead_since.is_some_and(|t| now - t > 40.0);
+        let goes = seated.is_none() && (lies || stray && hand.dead_since.is_none()) && unseen(flat(body.at), 30.0);
+        if goes || gone.contains(&who) {
+            commands.entity(who).try_despawn();
+        }
+    }
+    r.litter.retain(|thing| {
+        let Ok(body) = things.get(*thing) else { return false };
+        let goes = unseen(flat(body.at), 20.0);
+        if goes {
+            commands.entity(*thing).try_despawn();
+        }
+        !goes
+    });
+
+    if r.roads.edges.is_empty() || r.out >= MOST {
+        return;
+    }
+    for need in Need::ALL {
+        let count = about.iter().filter(|n| **n == need).count();
+        if !r.service.may(need, count, now) {
+            continue;
+        }
+        let Some((what, at)) = r.calls.next(need).map(|i| (i.what, i.at)) else { continue };
+        let Some(who) = Entity::try_from_bits(what) else { continue };
+        let kind = service::kind(need);
+        let mut dice = r.dice;
+        let usable = |p: Vec2, yaw: f32| {
+            !roads::in_picture(eye, forward, p, 110.0)
+                && r.danger.at(p).is_none()
+                && r.cars.iter().all(|c| c.plan.at.distance(p) > 10.0)
+                && town.solids.rect_contact(p, crate::ahead(yaw), kind.half + 0.1, 0.35, 1.5).is_none()
+        };
+        let place = roads::entry(&r.roads, flat(at), usable, || dice.unit());
+        r.dice = dice;
+        match place {
+            Some((p, yaw)) => {
+                r.calls.take(what, need);
+                make_unit(&mut commands, &mut out, r, kind, p, yaw, Job { who, at }, now);
+            }
+            None => r.service.later(need, now),
+        }
+        // One at a time.
+        return;
+    }
+}
+
+pub fn crew_name(need: Need) -> &'static str {
+    match need {
+        Need::Medic => "Medic",
+        Need::Fire => "Firefighter",
+        Need::Tow => "Tow driver",
+    }
+}
+
+/// Stolen, wrecked or without a crew. Somebody else may be sent to where it was needed.
+fn lose(commands: &mut Commands, out: &mut Out, r: &mut Rescue, unit: &mut Unit, now: f64) {
+    drop_work(commands, out, r, unit);
+    if let Some(job) = unit.job.take() {
+        r.calls.give_up(job.who.to_bits(), unit.kind.need);
+    }
+    r.service.back(unit.kind.need, true, now);
+    unit.set(Duty::Lost, now);
+}
+
+/// Nothing more to do here, or no way to do it.
+fn leave(r: &mut Rescue, unit: &mut Unit, now: f64) {
+    if let Some(job) = unit.job.take() {
+        r.calls.give_up(job.who.to_bits(), unit.kind.need);
+    }
+    (unit.park, unit.waits) = (None, false);
+    unit.go.set(Path::default());
+    unit.go.fresh();
+    unit.set(Duty::Leave, now);
+}
+
+/// How far ahead a car stands or creeps at the kerb to let us by, when the road beside it is free.
+fn pulled_over(r: &Rescue, solids: &Solids, me: Entity, body: &Body, unit: &Unit) -> Option<f32> {
+    let at = flat(body.at);
+    let nose = crate::ahead(body.yaw);
+    let place = |d: f32, side: f32| {
+        let (on, yaw) = unit.go.path.sample((unit.go.s + d).min(unit.go.path.length()));
+        on + right(yaw) * side
+    };
+    let other = |c: &&super::CarSeen| c.who != me && unit.tow.as_ref().is_none_or(|t| t.car != c.who);
+    let far = |c: &super::CarSeen| (c.plan.at - at).dot(nose);
+    let there = r.cars.iter().filter(other).filter(|c| c.keeper == Keeper::Civilian && c.velocity.length() < 3.0);
+    let slow = there.filter(|c| (8.0..40.0).contains(&far(c)) && c.plan.holds(place(far(c), 0.0), 1.1));
+    let first = slow.min_by(|a, b| far(a).total_cmp(&far(b)))?;
+    let beside = far(first) + 14.0;
+    // Those who come towards us need twice as much room.
+    let free = r.cars.iter().filter(other).filter(|c| c.who != first.who && c.plan.at.distance(at) < 80.0).all(|c| {
+        let reach = beside + (-c.velocity.dot(nose)).max(0.0) * 3.0;
+        (1..).map(|n| n as f32 * 3.0).take_while(|d| *d < reach).all(|d| !c.plan.holds(place(d, -2.7), 1.1))
+    });
+    let (low, high) = (body.at.y + 0.4, body.at.y + 1.4);
+    let open = |d: f32| solids.slide(place(d, -2.7), 0.9, low, high).1.is_none();
+    (free && (1..).map(|n| n as f32 * 1.8).take_while(|d| *d < beside).all(open)).then_some(far(first))
+}
+
+/// How far the way ahead is free, along the path it is about to take.
+fn room(r: &Rescue, solids: &Solids, me: Entity, body: &Body, unit: &Unit) -> f32 {
+    let (at, half) = (flat(body.at), body.half.z);
+    let nose = crate::ahead(body.yaw);
+    let reach = (8.0 + unit.speed.abs() * 2.2).min(45.0);
+    let around = reach + 8.0;
+    let mine = |c: Entity| c == me || unit.tow.as_ref().is_some_and(|t| t.car == c);
+    let cars: Vec<_> = r.cars.iter().filter(|c| !mine(c.who) && c.plan.at.distance(at) < around).collect();
+    let folk: Vec<_> = r.folk.iter().filter(|f| f.car.is_none() && flat(f.at).distance(at) < around).collect();
+    let mut d = half + 0.6;
+    while d < reach + half {
+        let (on, yaw) = unit.go.path.sample((unit.go.s + d).min(unit.go.path.length()));
+        let q = (at + nose * d).lerp(on + right(yaw) * (unit.go.side + unit.go.pull(unit.go.s + d)), (d / 9.0).min(1.0));
+        // Whoever drives on ahead of us leaves room.
+        for c in &cars {
+            if c.plan.holds(q, 1.2) {
+                return d - half + c.velocity.dot(nose).max(0.0) * 0.9;
+            }
+        }
+        // Nor over those who lie in the road.
+        if folk.iter().any(|f| flat(f.at).distance(q) < 1.7) || solids.slide(q, 0.9, body.at.y + 0.4, body.at.y + 1.4).1.is_some() {
+            return d - half;
+        }
+        d += 1.8;
+    }
+    reach
+}
+
+/// Finds a place to stop on its path, at best `short` metres before the end.
+fn stop_at(
+    r: &Rescue,
+    solids: &Solids,
+    me: Entity,
+    body: &Body,
+    unit: &Unit,
+    short: f32,
+    places: &[(Entity, Plan)],
+) -> Option<park::Place> {
+    let (path, half) = (&unit.go.path, unit.kind.half);
+    let end = path.end()?;
+    // Not what it can no longer brake for.
+    let first = unit.go.s + unit.speed * unit.speed / 9.0 + 2.0;
+    let best = path.length() - short;
+    let last = if unit.waits { best.max(first).min(path.length()) } else { best };
+    let mine = |c: Entity| c == me || unit.tow.as_ref().is_some_and(|t| t.car == c);
+    let standing = r.cars.iter().filter(|c| !mine(c.who) && c.velocity.length() < 0.5 && c.plan.at.distance(end) < FURTHER_OUT + 40.0);
+    let standing = standing.map(|c| park::Stands { car: c.plan, stays: c.keeper != Keeper::Civilian || c.owner == RESCUE });
+    let promised = places.iter().filter(|q| q.0 != me).map(|q| park::Stands { car: q.1, stays: true });
+    let standing: Vec<park::Stands> = standing.chain(promised).collect();
+    let usable = |car: &Plan| {
+        r.danger.at(car.at).is_none()
+            // Not on somebody who lies there.
+            && r.folk.iter().all(|f| !f.dead || !car.holds(flat(f.at), 0.6))
+            && solids.rect_contact(car.at, crate::ahead(car.yaw), half * 0.97, body.at.y + 0.35, body.at.y + 1.4).is_none()
+    };
+    let lanes = r.roads.around(end, FURTHER_OUT + 20.0);
+    park::find(path, (first.max(last - FURTHER_OUT), last), half, &lanes, &r.strips, &standing, usable)
+}
+
+/// What each vehicle does next, and how it drives there.
+pub fn plan(
+    mut commands: Commands,
+    clock: Res<Clock>,
+    town: Res<Town>,
+    mut rescue: ResMut<Rescue>,
+    mut out: Out,
+    mut units: Query<(Entity, &Body, &mut Unit, &mut Vehicle, &mut Motion, &mut Pedals, &Owner)>,
+) {
+    let r = &mut *rescue;
+    let (now, dt) = (clock.seconds, clock.dt);
+    let dark = !(7.0..19.0).contains(&clock.hour);
+    let parked_at = |u: &Unit| (u.duty == Duty::Go).then(|| u.park.map(|q| q.car)).flatten();
+    let mut places: Vec<(Entity, Plan)> = units.iter().filter_map(|u| Some((u.0, parked_at(u.2)?))).collect();
+    for (car, body, mut unit, mut vehicle, mut motion, mut pedals, owner) in &mut units {
+        let unit = &mut *unit;
+        let at = flat(body.at);
+        let rolling = flat(body.velocity).dot(crate::ahead(body.yaw));
+        if *motion == Motion::Free {
+            unit.speed = rolling;
+        }
+        if unit.duty == Duty::Lost {
+            unit.order = Order::default();
+            // Whoever stole it drives it. With nobody alive at the wheel it stops.
+            if owner.0 == RESCUE {
+                vehicle.siren = false;
+                if vehicle.seats[0].is_none_or(|d| !r.alive(d)) {
+                    *pedals = Pedals { handbrake: true, ..Pedals::default() };
+                }
+            }
+            continue;
+        }
+        let need = unit.kind.need;
+        if let Some(job) = &mut unit.job
+            && let Some(i) = r.calls.find(job.who.to_bits(), need)
+        {
+            job.at = i.at;
+        }
+        let danger = unit.job.and_then(|j| r.danger.wait_for(at, flat(j.at)));
+        let aboard = unit.crew.iter().filter(|c| r.alive(**c)).all(|c| r.person(*c).is_some_and(|f| f.car == Some(car)));
+        let driver = vehicle.seats[0].is_some_and(|d| r.alive(d) && unit.crew.contains(&d));
+        match unit.duty {
+            Duty::Go => {
+                if !aboard && now - unit.since > BOARDS {
+                    // Somebody cannot get back: on without them, if there is a driver.
+                    unit.crew.retain(|c| r.person(*c).is_some_and(|f| f.car == Some(car)));
+                }
+                let gone = unit.job.is_none_or(|j| r.calls.find(j.who.to_bits(), need).is_none());
+                unit.waits = danger.is_some();
+                let time = if unit.waits && unit.parked() { &mut unit.watch.waited } else { &mut unit.watch.driven };
+                *time += dt;
+                if gone || unit.watch.over() {
+                    leave(r, unit, now);
+                } else if let Some(job) = unit.job
+                    && !unit.waits
+                {
+                    let far = at.distance(flat(job.at));
+                    // At its place at the kerb; or as near as it gets.
+                    let ended = unit.go.path.length() > 0.0 && unit.go.left() < unit.kind.short + 4.0;
+                    let there = match unit.park {
+                        Some(_) => unit.parked() && far < AT_BEST,
+                        None => ended && far < ARRIVE,
+                    };
+                    let stuck = unit.go.tried() && far < ARRIVE || unit.go.hopeless() && far < AT_BEST;
+                    if unit.speed.abs() < 0.8 && (there || stuck) && aboard {
+                        unit.go.fresh();
+                        unit.set(Duty::Work, now);
+                    } else if unit.go.hopeless() {
+                        leave(r, unit, now);
+                    }
+                }
+            }
+            Duty::Work => {
+                unit.watch.worked += dt;
+                // Somebody on the stretcher is brought in first.
+                let holds = matches!(&unit.work, Work::Care(c) if c.holds());
+                let over = unit.watch.over();
+                if (danger.is_some() || r.danger.at(at).is_some()) && !holds || over {
+                    if danger.is_some() && !over {
+                        out.says(crew_name(need), "Shots! Back, everybody back!");
+                    }
+                    drop_work(&mut commands, &mut out, r, unit);
+                    unit.set(Duty::Pack, now);
+                }
+            }
+            Duty::Pack => {
+                let waited = now - unit.since;
+                if aboard && driver || waited > BOARDS && driver {
+                    let more = unit.job.is_some() && !unit.watch.over();
+                    unit.crew.retain(|c| r.person(*c).is_some_and(|f| f.car == Some(car)));
+                    if more {
+                        unit.set(Duty::Go, now);
+                    } else {
+                        leave(r, unit, now);
+                    }
+                    (unit.park, unit.planned_at) = (None, 0.0);
+                    unit.go.set(Path::default());
+                } else if waited > 2.0 * BOARDS {
+                    // Nobody comes back to the wheel.
+                    lose(&mut commands, &mut out, r, unit, now);
+                    continue;
+                }
+            }
+            Duty::Leave | Duty::Lost => {}
+        }
+
+        let out_there = matches!(unit.duty, Duty::Work | Duty::Pack);
+        vehicle.siren = unit.duty == Duty::Go && !(unit.waits && unit.parked()) || unit.duty == Duty::Work && now - unit.since < 4.0;
+        vehicle.lights = dark || unit.duty != Duty::Leave;
+        vehicle.blinker = if out_there || unit.waits && unit.parked() { 2 } else { 0 };
+        if vehicle.siren && unit.duty == Duty::Go && now >= unit.noise_at {
+            unit.noise_at = now + 1.0;
+            out.alarm.write(Alarm { at: body.at, kind: AlarmKind::Siren, by: Some(car), reach: SIREN_REACH });
+        }
+        if out_there || !driver || !(aboard || now - unit.since > BOARDS) {
+            unit.order = Order::default();
+            *pedals = Pedals { handbrake: true, ..Pedals::default() };
+            let stands = unit.speed.abs() < 0.3 && flat(body.velocity).length() < 0.3;
+            // Nobody at the wheel: for the others it is an empty car, not one with a driver.
+            let want = if out_there { Motion::Still } else { Motion::Guided };
+            if stands && *motion != want && *motion != Motion::Still {
+                (*motion, unit.speed) = (want, 0.0);
+            }
+            continue;
+        }
+
+        // On the road.
+        let (pace, short) = if unit.duty == Duty::Go
+            && let Some(job) = unit.job
+        {
+            let goal = danger.unwrap_or(flat(job.at));
+            let moved = unit.goal.distance(goal) > 6.0 || unit.go.path.length() == 0.0;
+            let stays = unit.waits && unit.parked() && r.danger.at(at).is_none();
+            if moved && !stays && now - unit.planned_at > REPLAN && !unit.go.backing() {
+                (unit.goal, unit.planned_at) = (goal, now + (unit.number % 5) as f64 * 0.05);
+                if let Some(way) = r.roads.way(at, body.yaw, goal) {
+                    unit.go.set(way);
+                    unit.park = None;
+                }
+            }
+            let beside = unit.go.path.end().map_or(0.0, |q| q.distance(goal));
+            let short = if unit.waits { 1.0 } else { (unit.kind.short - beside * 0.5).max(3.0) };
+            let taken = |q: &park::Place| {
+                r.cars.iter().any(|c| c.who != car && c.velocity.length() < 0.3 && park::meets(&q.car, &c.plan, 0.3, 0.3))
+            };
+            unit.park = unit.park.filter(|q| unit.parked() || !taken(q));
+            if unit.park.is_none() && now >= unit.park_at && unit.go.path.length() > 0.0 {
+                unit.park_at = now + PARK_AGAIN;
+                unit.park = stop_at(r, &town.solids, car, body, unit, short, &places);
+            }
+            places.retain(|q| q.0 != car);
+            places.extend(unit.park.map(|q| (car, q.car)));
+            unit.go.kerb = unit.park.map(|q| (q.s, q.side));
+            (unit.kind.pace, unit.park.map_or(short, |q| unit.go.path.length() - q.s))
+        } else {
+            (unit.park, unit.go.kerb) = (None, None);
+            if unit.go.left() < 20.0 && now - unit.planned_at > REPLAN {
+                unit.planned_at = now;
+                let mut dice = r.dice;
+                if let Some(way) = r.roads.wander(at, body.yaw, 300.0, |n| dice.roll() as usize % n) {
+                    unit.go.set(way);
+                }
+                r.dice = dice;
+            }
+            (if unit.tow.is_some() { HOME * 0.7 } else { HOME }, 0.0)
+        };
+        if vehicle.siren
+            && unit.go.side == 0.0
+            && !unit.go.backing()
+            && let Some(far) = pulled_over(r, &town.solids, car, body, unit)
+        {
+            unit.go.overtake(far);
+        }
+        let free = room(r, &town.solids, car, body, unit);
+        let stands = unit.parked() && unit.duty == Duty::Go;
+        unit.order = if stands { Order::default() } else { unit.go.steer(at, body.yaw, unit.speed, pace, short, free, dt) };
+        if unit.go.backing() && (unit.tow.is_some() || blocked(r, &town.solids, car, body)) {
+            unit.order.speed = 0.0;
+        }
+        match *motion {
+            Motion::Still => (*motion, unit.speed) = (Motion::Guided, 0.0),
+            Motion::Free => {
+                if unit.free_since == f64::NEG_INFINITY {
+                    // A hard knock did it.
+                    unit.free_since = now;
+                }
+                let sideways = flat(body.velocity).dot(right(body.yaw)).abs();
+                if now - unit.free_since > 2.0 && sideways < 0.8 {
+                    (*motion, unit.free_since) = (Motion::Guided, f64::NEG_INFINITY);
+                }
+            }
+            Motion::Guided => {}
+        }
+        *pedals = if *motion == Motion::Free {
+            let (drive, steer) = drive::pedals(unit.order, unit.speed);
+            Pedals { drive, steer, handbrake: false }
+        } else {
+            Pedals::default()
+        };
+    }
+}
+
+/// Whether something stands or lies right behind the vehicle.
+fn blocked(r: &Rescue, solids: &Solids, me: Entity, body: &Body) -> bool {
+    let q = flat(body.at) - crate::ahead(body.yaw) * (body.half.z + 1.0);
+    r.cars.iter().any(|c| c.who != me && c.plan.holds(q, 0.9))
+        || r.folk.iter().any(|f| f.car.is_none() && flat(f.at).distance(q) < 1.6)
+        || solids.slide(q, 0.8, body.at.y + 0.4, body.at.y + 1.4).1.is_some()
+}
+
+/// Moves the vehicles that follow their path, and what they tow.
+pub fn roll(
+    clock: Res<Clock>,
+    town: Res<Town>,
+    mut units: Query<(&mut Body, &mut Unit, &Motion)>,
+    mut towed: Query<(&mut Body, &mut Motion), Without<Unit>>,
+    mut cables: Query<&mut Bar>,
+) {
+    let dt = clock.dt;
+    if dt <= 0.0 {
+        return;
+    }
+    for (mut body, mut unit, motion) in &mut units {
+        let unit = &mut *unit;
+        if *motion == Motion::Guided {
+            step(&town.solids, &mut body, unit, dt);
+        }
+        let Some(tow) = &mut unit.tow else { continue };
+        let Ok((mut car, mut how)) = towed.get_mut(tow.car) else { continue };
+        if *how != Motion::Guided {
+            *how = Motion::Guided;
+        }
+        let truck = Plan { at: flat(body.at), yaw: body.yaw, half: Vec2::new(body.half.x, body.half.z) };
+        let was = Plan { at: flat(car.at), yaw: car.yaw, half: Vec2::new(car.half.x, car.half.z) };
+        let now = if tow.settled {
+            trailer::follow(&was, trailer::hook(&truck), tow.nose())
+        } else if tow.held {
+            was
+        } else if !tow.winch.way.is_empty() {
+            tow.end = tow.winch.step(tow.end, trailer::WINCH * dt);
+            trailer::follow(&was, tow.end, tow.winch.nose)
+        } else {
+            let (now, there) = trailer::settle(&was, &truck, tow.nose(), dt);
+            tow.settled = there;
+            now
+        };
+        let v = (now.at - was.at) / dt;
+        let velocity = Vec3::new(v.x, 0.0, v.y);
+        if car.velocity != velocity || velocity != Vec3::ZERO {
+            car.velocity = velocity;
+            car.at = super::upon(&town.solids, now.at, car.at.y);
+            car.yaw = now.yaw;
+        }
+        if let Ok(mut cable) = cables.get_mut(tow.cable) {
+            // From the tip of the crane to the nearer end, and to the hook once it hangs there.
+            let back = crate::ahead(truck.yaw) * -(truck.half.y - 0.25);
+            let tip = body.at + Vec3::new(back.x, 2.5, back.y);
+            let end = trailer::end(&now, if tow.settled { tow.nose() } else { trailer::nose_first(&now, truck.at + back) });
+            let to = Vec3::new(end.x, car.at.y + 0.55, end.y);
+            if (cable.from, cable.to) != (tip, to) {
+                (cable.from, cable.to) = (tip, to);
+            }
+        }
+    }
+}
+
+/// One step of a vehicle on its path.
+fn step(solids: &Solids, body: &mut Mut<Body>, unit: &mut Unit, dt: f32) {
+    if unit.speed == 0.0 && unit.order.speed == 0.0 {
+        if body.velocity != Vec3::ZERO {
+            body.velocity = Vec3::ZERO;
+        }
+        return;
+    }
+    let from = flat(body.at);
+    let (at, yaw, speed) = drive::roll(from, body.yaw, unit.speed, unit.order, dt);
+    let kept = solids.keep_wheels(at, body.half.z);
+    let edge = kept.distance(from) < 0.3 * at.distance(from);
+    let at = kept;
+    let half = Vec2::new(body.half.x, body.half.z) * 0.95;
+    let touch = |at: Vec2, yaw: f32| solids.rect_contact(at, crate::ahead(yaw), half, body.at.y + 0.35, body.at.y + 1.4);
+    let deeper = |depth: f32| touch(from, body.yaw).is_none_or(|h| h.depth < depth - 1e-3);
+    let wall = touch(at, yaw).filter(|hit| (at - from).dot(hit.normal) < 0.0 || deeper(hit.depth));
+    if let Some(push) = wall.map(|hit| hit.normal * hit.depth.min(0.1)).or(edge.then_some(Vec2::ZERO)) {
+        // Into a wall, or the tail swings against a post: stand, push clear of it, and try another way.
+        let clear = from + push;
+        (body.at.x, body.at.z, body.velocity) = (clear.x, clear.y, Vec3::ZERO);
+        unit.speed = 0.0;
+        if !unit.go.backing() {
+            unit.go.pass();
+        }
+        return;
+    }
+    unit.speed = speed;
+    let y = solids.ground(at, body.at.y + 0.6, 0.0);
+    let v = (at - from) / dt;
+    body.velocity = Vec3::new(v.x, 0.0, v.y);
+    body.at = Vec3::new(at.x, y, at.y);
+    body.yaw = yaw;
+}

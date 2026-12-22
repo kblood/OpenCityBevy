@@ -758,6 +758,7 @@ fn pick_up(
     mut lying: ResMut<Lying>,
     mut drops: MessageReader<DropCash>,
     player: Query<&Body, AfootPlayer>,
+    view: Option<Res<View>>,
     mut look: Local<Option<(Handle<Mesh>, Handle<StandardMaterial>)>>,
     meshes: Option<ResMut<Assets<Mesh>>>,
     materials: Option<ResMut<Assets<StandardMaterial>>>,
@@ -781,6 +782,15 @@ fn pick_up(
     }
     if lying.0.0.is_empty() {
         return;
+    }
+    // It does not go before the player's eyes.
+    if let Some(view) = &view {
+        for pile in lying.0.0.iter_mut().filter(|c| clock.seconds + 0.5 > c.until) {
+            let to = pile.at - view.eye;
+            if to.length() < 6.0 || to.length() < 45.0 && to.dot(view.forward) > to.length() * 0.4 {
+                pile.until = clock.seconds + 1.0;
+            }
+        }
     }
     let (amount, gone) = lying.0.step(clock.seconds, player.single().ok().map(|b| b.at));
     for id in gone {
