@@ -503,22 +503,35 @@ fn stand_by(app: &mut App, me: Entity, car: Entity) {
 
 /// Shots by the street: some drivers hold up their hands, some leave the car and run. After a knock from the player some get out
 /// to complain, get in again, and the car is back in its lane.
+///
+/// Each driver throws dice, and every new system of the game changes what falls. So it goes on until everything was seen once, and so
+/// long that luck does not matter: not one of 48 drivers running away has a chance of one in a billion if all of them are frightened,
+/// not one of 24 complaining one in some millions.
 fn drivers(app: &mut App, me: Entity) {
     let (mut hands, mut ran) = (0, 0);
     // Whoever holds up their hands stands there for a while and stays the nearest: ask another one each time.
     let mut asked = Vec::new();
-    for _ in 0..16 {
+    for _ in 0..48 {
         if hands > 0 && ran > 0 {
             break;
         }
-        let Some((car, driver)) = lanes(app, me).into_iter().find(|c| !asked.contains(&c.0)) else { break };
+        let Some((car, driver)) = lanes(app, me).into_iter().find(|c| !asked.contains(&c.0)) else {
+            asked.clear();
+            run(app, 1.0);
+            continue;
+        };
         asked.push(car);
         stand_by(app, me, car);
         run(app, 0.1);
         let Some(body) = app.world().get::<Body>(car).copied() else { continue };
         app.world_mut().write_message(Alarm { at: body.at, kind: AlarmKind::Gunshot, by: Some(me), reach: 80.0 });
         let mut seen = (false, false);
-        for _ in 0..90 {
+        // A fast car needs more than three seconds to stop before its driver can get out. Only three are frightened at a time, so
+        // some do nothing until another one is calm again.
+        for _ in 0..180 {
+            if seen.0 || seen.1 {
+                break;
+            }
             step(app);
             let Ok(who) = app.world().get_entity(driver) else { break };
             seen.0 |= who.contains::<Seated>() && who.get::<Act>() == Some(&Act::HandsUp);
@@ -537,11 +550,14 @@ fn drivers(app: &mut App, me: Entity) {
     app.world_mut().write_message(MakeCar { entity: mine, owner: "test", model, paint: 0xffffff, keeper, at: above, yaw: 0.0, motion });
     run(app, 0.2);
     let (mut complained, mut back) = (0, 0);
-    for _ in 0..10 {
+    for _ in 0..24 {
         if complained > 0 && back > 0 {
             break;
         }
-        let Some(&(car, driver)) = lanes(app, me).first() else { break };
+        let Some(&(car, driver)) = lanes(app, me).first() else {
+            run(app, 1.0);
+            continue;
+        };
         stand_by(app, me, car);
         run(app, 0.1);
         let Some(body) = app.world().get::<Body>(car).copied() else { continue };
