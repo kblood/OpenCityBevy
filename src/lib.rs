@@ -15,6 +15,7 @@ pub mod smoke;
 pub mod stage;
 pub mod start;
 pub mod systems;
+pub mod watch;
 pub mod window_check;
 
 pub use oc_city::{collide, export};

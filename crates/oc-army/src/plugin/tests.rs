@@ -1,0 +1,322 @@
+//! The whole plugin in a made-up city of one block, with a small stand-in for core.
+
+use super::*;
+use crate::{
+    hunt::total,
+    roads::tests::block,
+    wants::{Blocks, DepotEvent, Gunship, HuntEvent, SetStars, Shove},
+};
+use oc_city::export::City;
+use oc_contract::{Blips, Crash, GotIn, GotOut, Owner, Pedals, Restored, Setback, Walk, Wanted};
+use std::{collections::HashSet, sync::Arc};
+
+/// What core and combat do, as far as the army notices.
+fn stand_in(
+    mut commands: Commands,
+    mut clock: ResMut<Clock>,
+    mut news: ParamSet<(MessageReader<MakePerson>, MessageReader<MakeCar>, MessageReader<GetIn>, MessageReader<GetOut>)>,
+    (mut release, mut shoves): (MessageReader<Release>, MessageReader<Shove>),
+    mut cars: Query<(&mut Body, &mut Vehicle, &Pedals, &Motion), Without<Person>>,
+    mut people: Query<(Entity, &mut Body, &Walk, Option<&Seated>, Has<Dead>), With<Person>>,
+) {
+    clock.dt = 0.05;
+    clock.seconds += 0.05;
+    let dt = clock.dt;
+    for m in release.read() {
+        commands.entity(m.entity).insert(Owner(m.to));
+    }
+    for m in news.p0().read() {
+        let half = Vec3::new(0.3, 0.9, 0.3);
+        commands.entity(m.entity).insert((
+            Body { at: m.at, yaw: m.yaw, velocity: Vec3::ZERO, half },
+            Person { role: m.role, seed: m.seed },
+            (Walk::default(), Act::Move, Owner(m.owner), Name::new("somebody")),
+        ));
+    }
+    for m in news.p1().read() {
+        let size = Kind::of(&m.model).map_or(Vec3::new(2.0, 1.5, 4.4), |k| k.facts().size);
+        let vehicle = Vehicle { model: m.model.clone(), paint: m.paint, keeper: m.keeper, shape: 1.0, ..Vehicle::default() };
+        commands.entity(m.entity).insert((
+            Body { at: m.at, yaw: m.yaw, velocity: Vec3::ZERO, half: size / 2.0 },
+            vehicle,
+            m.motion,
+            Pedals::default(),
+            Owner(m.owner),
+        ));
+    }
+    for m in news.p2().read().copied().collect::<Vec<_>>() {
+        if let Ok((_, mut car, ..)) = cars.get_mut(m.car)
+            && car.seats[m.seat as usize].is_none_or(|s| m.force || s == m.who)
+        {
+            if let Some(old) = car.seats[m.seat as usize].replace(m.who).filter(|old| *old != m.who) {
+                commands.entity(old).remove::<Seated>();
+            }
+            commands.entity(m.who).insert(Seated { car: m.car, seat: m.seat });
+            if m.force {
+                // As core does.
+                commands.entity(m.car).insert(Owner("core"));
+            }
+        }
+    }
+    for m in news.p3().read().copied().collect::<Vec<_>>() {
+        let Ok((_, mut body, _, Some(seated), _)) = people.get_mut(m.who) else { continue };
+        let Ok((car, mut vehicle, ..)) = cars.get_mut(seated.car) else { continue };
+        vehicle.seats[seated.seat as usize] = None;
+        let side = if seated.seat.is_multiple_of(2) { -1.9 } else { 1.9 };
+        let out = crate::right(car.yaw) * side;
+        body.at = car.at + Vec3::new(out.x, 0.0, out.y);
+        commands.entity(m.who).remove::<Seated>();
+    }
+    for m in shoves.read() {
+        // The tyres stop it again at once.
+        cars.get_mut(m.car).unwrap().0.at += m.change * 0.1;
+    }
+    for (mut body, _, pedals, motion) in &mut cars {
+        if *motion == Motion::Free {
+            let speed = flat(body.velocity).dot(crate::ahead(body.yaw)) + pedals.drive * 6.0 * dt;
+            body.yaw += pedals.steer * speed * dt / 6.0;
+            let v = crate::ahead(body.yaw) * if pedals.handbrake { 0.0 } else { speed };
+            body.velocity = Vec3::new(v.x, 0.0, v.y);
+            let step = body.velocity * dt;
+            body.at += step;
+        }
+    }
+    for (_, mut body, walk, seated, dead) in &mut people {
+        if seated.is_some() || dead {
+            continue;
+        }
+        body.velocity = Vec3::new(walk.way.x, 0.0, walk.way.y) * walk.speed;
+        let step = body.velocity * dt;
+        body.at += step;
+        if walk.way.length() > 0.1 || walk.face.is_some() {
+            body.yaw = walk.face.unwrap_or(crate::yaw_of(walk.way));
+        }
+    }
+}
+
+struct Game {
+    app: App,
+    me: Entity,
+    attacks: usize,
+    stars: Vec<u8>,
+    depot: Vec<DepotEvent>,
+    hunt: Vec<HuntEvent>,
+    said: Vec<String>,
+    /// How many boxes stand under each key.
+    blocks: BTreeMap<String, usize>,
+}
+impl Game {
+    /// The player stands at `at` and looks away from the block, so that everything can come.
+    fn new(at: Vec3, stars: u8) -> Game {
+        let mut app = App::new();
+        app.configure_sets(Update, (Phase::Input, Phase::Think, Phase::Move, Phase::Contact, Phase::React, Phase::Show).chain());
+        app.add_message::<MakePerson>().add_message::<MakeCar>().add_message::<GetIn>().add_message::<GetOut>().add_message::<GiveWeapon>();
+        app.add_message::<Attack>().add_message::<Say>().add_message::<PlaySound>().add_message::<Notice>().add_message::<Alarm>();
+        app.add_message::<Setback>().add_message::<Restored>().add_message::<Fired>().add_message::<Hurt>().add_message::<Effect>();
+        app.add_message::<Crash>().add_message::<GotIn>().add_message::<GotOut>().add_message::<Release>();
+        app.insert_resource(Clock { hour: 12.0, ..Clock::default() }).init_resource::<Blips>();
+        app.insert_resource(Wanted { stars, ..Wanted::default() });
+        app.insert_resource(oc_contract::View { eye: at + Vec3::Y * 2.0, forward: Vec3::NEG_Z });
+        let city = City { tiles: vec![], parking: vec![], spawn: [0.0; 3], spawn_yaw: 0.0 };
+        app.insert_resource(Town { city: Arc::new(city), solids: Arc::new(Solids::from_boxes(vec![])), folder: "none".into() });
+        app.add_plugins(ArmyPlugin).add_systems(Update, stand_in.in_set(Phase::Move));
+        let mut army = app.world_mut().resource_mut::<Army>();
+        (army.roads, army.loaded) = (roads::Roads::parse(&block()).unwrap(), true);
+        let body = Body { at, yaw: 0.0, velocity: Vec3::ZERO, half: Vec3::new(0.3, 0.9, 0.3) };
+        let me =
+            app.world_mut().spawn((body, Person { role: Role::Player, seed: 1 }, Walk::default(), Act::Move, Player, Owner("core"))).id();
+        Game { app, me, attacks: 0, stars: vec![], depot: vec![], hunt: vec![], said: vec![], blocks: BTreeMap::new() }
+    }
+    fn send<M: Message>(&mut self, m: M) {
+        self.app.world_mut().write_message(m);
+    }
+    fn take<M: Message>(&mut self) -> Vec<M> {
+        self.app.world_mut().resource_mut::<Messages<M>>().drain().collect()
+    }
+    fn run(&mut self, seconds: f32) {
+        for _ in 0..(seconds / 0.05).round() as u32 {
+            self.app.update();
+            self.attacks += self.take::<Attack>().len();
+            let stars = self.take::<SetStars>();
+            self.stars.extend(stars.iter().map(|s| s.stars));
+            let (depot, hunt, said) = (self.take::<DepotEvent>(), self.take::<HuntEvent>(), self.take::<Say>());
+            self.depot.extend(depot);
+            self.hunt.extend(hunt);
+            self.said.extend(said.into_iter().map(|s| s.text));
+            for b in self.take::<Blocks>() {
+                self.blocks.insert(b.key, b.blocks.len());
+            }
+        }
+    }
+    fn all<T: Component>(&mut self) -> Vec<Entity> {
+        let world = self.app.world_mut();
+        world.query_filtered::<Entity, With<T>>().iter(world).collect()
+    }
+    fn kill(&mut self, who: Entity) {
+        self.app.world_mut().entity_mut(who).insert(Dead { since: 0.0, by: None });
+    }
+    fn wanted(&mut self, stars: u8, seen: bool) {
+        let at = self.app.world().get::<Body>(self.me).unwrap().at;
+        *self.app.world_mut().resource_mut::<Wanted>() = Wanted { stars, seen, last_known: Some(at), cooling: 0.0 };
+    }
+}
+const STREET: Vec3 = Vec3::new(0.0, 0.0, -94.0);
+
+#[test]
+fn five_stars_bring_trucks_late_and_the_soldiers_warn_before_they_shoot() {
+    let mut g = Game::new(STREET, 4);
+    g.run(20.0);
+    assert!(g.hunt.is_empty(), "nothing at four stars");
+    g.wanted(5, true);
+    g.run(20.0);
+    assert_eq!((g.hunt.len(), g.all::<Ride>().len()), (1, 0), "news first, trucks later");
+    g.run(15.0);
+    assert_eq!((g.all::<Ride>().len(), g.all::<Trooper>().len()), (2, 8));
+    let far = |g: &Game, e: Entity| g.app.world().get::<Body>(e).unwrap().at.distance(STREET);
+    assert!(g.all::<Ride>().iter().all(|r| far(&g, *r) > 60.0));
+    // Until the first shot, somebody has shouted, and that some seconds ago.
+    let mut waited = None;
+    for _ in 0..240 {
+        g.run(0.25);
+        let shout = g.said.iter().any(|s| s.contains("Weapon down") || s.contains("Drop it"));
+        waited = waited.or(shout.then_some(g.app.world().resource::<Clock>().seconds));
+        if g.attacks > 0 {
+            break;
+        }
+    }
+    let now = g.app.world().resource::<Clock>().seconds;
+    let front = &g.app.world().resource::<wants::ArmyFront>().0;
+    assert!(front.iter().any(|(at, r)| at.distance(flat(STREET)) < *r && *r < 60.0), "the police know where to stay out: {front:?}");
+    assert!(g.attacks > 0 && now - waited.unwrap() > squad::WARNED - 0.3, "{waited:?} {now}");
+    // Hands up: nobody shoots any more.
+    g.app.world_mut().entity_mut(g.me).insert(Act::HandsUp);
+    g.run(1.0);
+    g.attacks = 0;
+    g.run(10.0);
+    assert_eq!(g.attacks, 0);
+}
+
+#[test]
+fn a_truck_pushes_its_way_through_a_jam_and_never_drives_through_metal() {
+    let mut g = Game::new(STREET, 5);
+    g.wanted(5, true);
+    // Left cars from kerb to kerb, on both ways to the player, and nobody in them.
+    let half = Vec3::new(0.9, 0.75, 2.2);
+    let mut left = vec![];
+    for x in [-70.0, 70.0] {
+        for i in 0..9 {
+            let body = Body { at: Vec3::new(x, 0.0, -109.0 + 2.6 * i as f32), yaw: std::f32::consts::FRAC_PI_2, half, ..Body::default() };
+            let car = (body, Vehicle { model: "mote_hatch".into(), shape: 1.0, ..Vehicle::default() }, Motion::Still, Pedals::default());
+            left.push((g.app.world_mut().spawn((car, Owner("traffic"))).id(), body.at));
+        }
+    }
+    let place = |g: &Game, e: Entity| *g.app.world().get::<Body>(e).unwrap();
+    let mut here = 200.0f32;
+    for _ in 0..400 {
+        g.run(0.25);
+        for truck in g.all::<Ride>() {
+            let t = place(&g, truck);
+            here = here.min(t.at.distance(STREET));
+            for (car, _) in &left {
+                // The middle of a car is never under the truck.
+                let plan = Plan { at: flat(t.at), yaw: t.yaw, half: Vec2::new(t.half.x, t.half.z) };
+                assert!(!plan.holds(flat(place(&g, *car).at), 0.4), "{:?} in {:?}", place(&g, *car).at, t.at);
+            }
+        }
+    }
+    let moved = left.iter().filter(|(e, was)| place(&g, *e).at.distance(*was) > 0.5).count();
+    assert!(here < 50.0 && (1..left.len()).contains(&moved), "came to {here} m, pushed {moved}");
+}
+
+#[test]
+fn a_long_fight_never_brings_more_than_the_total_and_leaves_nothing_behind() {
+    let mut g = Game::new(STREET, 5);
+    g.wanted(5, true);
+    let (mut vehicles, mut soldiers) = (HashSet::new(), HashSet::new());
+    let (mut barriers, mut fell_in_a_seat) = (false, false);
+    for _ in 0..150 {
+        g.run(3.0);
+        let (rides, troops) = (g.all::<Ride>(), g.all::<Trooper>());
+        vehicles.extend(rides);
+        barriers |= g.blocks.get("army/shutter/block").is_some_and(|n| *n > 0);
+        // One falls every three seconds.
+        if let Some(who) = troops.iter().find(|t| g.app.world().get::<Dead>(**t).is_none()) {
+            fell_in_a_seat |= g.app.world().get::<Seated>(*who).is_some();
+            g.kill(*who);
+        }
+        soldiers.extend(troops);
+    }
+    let (most, crew) = total();
+    assert!(vehicles.len() < most as usize && soldiers.len() <= crew as usize, "{} {}", vehicles.len(), soldiers.len());
+    assert!(vehicles.len() >= 5 && soldiers.len() >= 15 && barriers, "{} {} {barriers}", vehicles.len(), soldiers.len());
+    assert_eq!(g.hunt, [HuntEvent::Began]);
+    // Whose crew is dead stands there for anybody.
+    let left = vehicles.iter().filter(|v| g.app.world().get::<Owner>(**v).is_some_and(|o| o.0 == "core")).count();
+    assert!(left > 0);
+    g.wanted(4, false);
+    // Nobody looks at the street any more, and also those who fell in a seat have to go.
+    assert!(fell_in_a_seat);
+    let away = Vec3::new(0.0, 0.0, -500.0);
+    g.app.world_mut().get_mut::<Body>(g.me).unwrap().at = away;
+    g.app.world_mut().resource_mut::<oc_contract::View>().eye = away + Vec3::Y * 2.0;
+    g.run(90.0);
+    assert_eq!(g.hunt, [HuntEvent::Began, HuntEvent::Withdraws, HuntEvent::Over]);
+    assert_eq!((g.all::<Ride>().len(), g.all::<Trooper>().len(), g.all::<Gunship>().len()), (0, 0, 0));
+    assert!(g.blocks["army/shutter/block"] == 0 && g.app.world().resource::<ClosedLanes>().0.is_empty());
+    assert!(g.app.world().resource::<wants::ArmyFront>().0.is_empty());
+}
+
+#[test]
+fn unhurt_soldiers_get_back_in_and_drive_home_when_the_stars_drop() {
+    let mut g = Game::new(STREET, 5);
+    g.wanted(5, true);
+    g.run(75.0);
+    assert!(g.all::<Ride>().len() >= 2);
+    g.wanted(4, false);
+    g.run(110.0);
+    assert_eq!((g.all::<Ride>().len(), g.all::<Trooper>().len()), (0, 0), "{:?}", g.hunt);
+    assert_eq!(g.all::<Vehicle>().len(), 0, "none is left standing in the street");
+    assert_eq!(*g.hunt.last().unwrap(), HuntEvent::Over);
+}
+
+#[test]
+fn the_helicopter_attacks_and_shots_bring_it_down() {
+    let mut g = Game::new(STREET, 5);
+    g.wanted(5, true);
+    g.run(100.0);
+    let ship = g.all::<Gunship>()[0];
+    for _ in 0..40 {
+        let at = g.app.world().get::<Body>(ship).unwrap().at;
+        g.send(Fired { by: g.me, from: STREET + Vec3::Y * 1.4, to: at + Vec3::Y * 1.6, hit: None });
+        g.run(0.1);
+    }
+    g.run(12.0);
+    let shown = *g.app.world().get::<Gunship>(ship).unwrap();
+    assert!(shown.wreck && g.app.world().get::<Body>(ship).unwrap().at.y < 0.1, "{shown:?}");
+    assert_eq!(g.blocks["army/shutter/wreck"], 2);
+}
+
+#[test]
+fn the_depot_raises_the_stars_and_a_stolen_vehicle_makes_it_five() {
+    let mut g = Game::new(Vec3::new(0.0, 0.0, 400.0), 0);
+    g.app.world_mut().resource_mut::<Army>().has_depot = true;
+    g.run(1.0);
+    assert_eq!((g.all::<Parked>().len(), g.all::<Trooper>().len(), g.stars.len()), (3, 6, 0));
+    g.app.world_mut().get_mut::<Body>(g.me).unwrap().at = Vec3::new(58.0, 0.0, 612.0);
+    g.run(1.0);
+    assert_eq!((g.stars.clone(), g.depot.clone()), (vec![4], vec![DepotEvent::Entered, DepotEvent::Alarm]));
+    g.run(12.0);
+    assert!(g.attacks > 0, "the guards fight");
+    let world = g.app.world_mut();
+    let car = world.query::<(Entity, &Parked)>().iter(world).find(|c| c.1.model == "army_truck").unwrap().0;
+    g.send(GetIn { who: g.me, car, seat: 0, force: false });
+    g.run(0.5);
+    assert_eq!((g.stars.clone(), g.depot[2]), (vec![4, 5], DepotEvent::Stolen { car, model: "army_truck" }));
+    assert_eq!(g.app.world().get::<Owner>(car).unwrap().0, "core");
+    g.app.world_mut().get_mut::<Body>(car).unwrap().at = Vec3::new(0.0, 0.0, 300.0);
+    g.run(0.3);
+    assert_eq!(g.depot.last(), Some(&DepotEvent::Away { car }));
+    g.app.world_mut().get_mut::<Body>(car).unwrap().at = Vec3::new(0.0, 0.0, 0.0);
+    g.run(0.3);
+    assert_eq!((g.all::<Parked>().len(), g.all::<Trooper>().len()), (0, 0), "gone when nobody is near");
+}

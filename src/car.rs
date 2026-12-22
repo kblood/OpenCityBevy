@@ -75,6 +75,9 @@ pub struct Model {
     pub tuning: Tuning,
     /// Triangle corners: position, normal, uv.
     pub vertices: Vec<[f32; 8]>,
+    /// Hips on each seat, where the usual places of a car do not fit.
+    #[serde(default)]
+    pub seats: Vec<[f32; 3]>,
     /// It has two wheels.
     #[serde(skip)]
     pub bike: Option<BikeParts>,

@@ -3383,6 +3383,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "oc-army"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "oc-city"
 version = "0.1.0"
 dependencies = [
@@ -3597,6 +3609,7 @@ version = "0.1.0"
 dependencies = [
  "bevy",
  "naga",
+ "oc-army",
  "oc-city",
  "oc-combat",
  "oc-contract",
