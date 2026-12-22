@@ -474,7 +474,7 @@ fn a_quiet_job_in_a_hideout() {
     assert_eq!(game.res::<Goal>().text, "Take it.");
     let desk = game.res::<Desk>();
     assert!(desk.troupe.get(cast::Job::Story, "guard").is_none(), "the hideout has guards of its own");
-    let blip = game.res::<Blips>().0["missions/goal0"];
+    let blip = &game.res::<Blips>().0["missions/goal0"];
     assert_eq!((blip.at.x, game.res::<Log>().placed.as_slice()), (100.0, &["thing".to_string()][..]));
     game.put(hero, 100.0, 7.0);
     game.wait(2.0);
