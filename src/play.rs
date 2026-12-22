@@ -17,11 +17,21 @@
 //! - `until what seconds`: `dead alive stars:N nostars menu nomenu goal nogoal setback foot car` ends the run's step early
 //! - `prowl hideout/mark|x y z [run]`: through a hideout past the eyes of its guards, or running; `face x y z s`: looks at a place
 //! - `expect alarmed|calm|lift|ride|riders s`: waits for the people of the hideout; `put x y z [degrees]`
+//! - `mission id [tag ..]`: straight to the start of a mission, with these choices made before, and starts it with E; `again`: the second
+//!   try; `won s`, `lost s`: waits for its end
+//! - `reach s text`: waits until the goal line has this text; `onto s text` does meanwhile what the map asks, and `hop s text` sets the
+//!   car down shortly before each goal
+//! - `board model [s]`: up to that car, boat or aircraft and in; `sail x z [near] [stop]`; `swim x y z [near]`, `y` under -4 dives
+//! - `taxi x z [near] [speed]` (cars too, where no road goes), `fly x y z [near]` (takes off by itself), `land x z degrees`: a plane or a helicopter with the keys
+//! - `behind x z [s]`: waits until no one of the mission looks that way, and runs there
+//! - `bring x z [degrees]`: sets down what the player drives; `die`: the player dies
 //! - helps that a player does not have: `place x z [degrees]`, `hour h`, `weather w`, `give weapon n`, `cash n`, `heal`, `stars n`,
 //!   `air model x y z degrees speed` (flying one), `air off` (back on foot, then `place`), `blast [n]` (against what the player
 //!   sits in), `guard [off]` (wounds close at once), `strike role n [metres]` (the nearest die)
 
+mod pilot;
 mod prowl;
+mod story;
 
 use crate::{
     game::{Game, Loader},
@@ -68,6 +78,7 @@ struct Man {
     id: Entity,
     at: Vec3,
     role: Role,
+    yaw: f32,
     act: Act,
     seated: Option<Seated>,
     dead: bool,
@@ -178,6 +189,7 @@ struct Play {
     /// The end of the last frame, and how long each took, while they run free.
     fast: Option<(Instant, Vec<f32>)>,
     prowl: prowl::Prowl,
+    told: story::Told,
     since: f64,
 }
 
@@ -518,7 +530,7 @@ impl Play {
             if says(&["Follow"]) {
                 self.walk(w, hands, to, false, 3.0);
             } else {
-                self.travel(w, hands, to, if says(&["Survey", "gate", "Gate", "place"]) { 24.0 } else { 14.0 });
+                self.travel(w, hands, to, if says(&["Survey", "gate", "Gate", "place", "wheels"]) { 24.0 } else { 14.0 });
             }
             return;
         }
@@ -737,6 +749,7 @@ struct Look<'w, 's> {
     soldiers: Query<'w, 's, &'static Body, (With<oc_army::wants::Soldier>, Without<Dead>, Without<Seated>)>,
     army: Res<'w, oc_army::wants::ArmyFront>,
     folk: prowl::Folk<'w, 's>,
+    tale: story::Tale<'w, 's>,
 }
 
 #[derive(SystemParam)]
@@ -788,8 +801,16 @@ fn act(
     let mut velocity = Vec3::ZERO;
     let mut people = Vec::new();
     for (id, body, person, act, seated, dead, health, player) in &look.people {
-        let man =
-            Man { id, at: body.at, role: person.role, act: *act, seated: seated.copied(), dead, health: health.map_or(0.0, |h| h.now) };
+        let man = Man {
+            id,
+            at: body.at,
+            role: person.role,
+            yaw: body.yaw,
+            act: *act,
+            seated: seated.copied(),
+            dead,
+            health: health.map_or(0.0, |h| h.now),
+        };
         if player {
             (me, velocity) = (Some(man), body.velocity);
         } else {
@@ -840,6 +861,7 @@ fn act(
     }
 
     play.prowl.watch(&mut look.folk, me.at, now);
+    play.told.watch(&mut look.tale, &look.goal, now);
 
     let Some(line) = play.steps.front().cloned() else {
         if play.pending.load(Ordering::SeqCst) == 0 {
@@ -1284,8 +1306,12 @@ fn act(
             }
         }
         other => {
-            println!("play: no command '{other}'");
-            done = Some(false);
+            let mut told = std::mem::take(&mut play.told);
+            done = told.go(play, &w, (&mut look.tale, &mut send, &mut hands), &line, first).unwrap_or_else(|| {
+                println!("play: no command '{other}'");
+                Some(false)
+            });
+            play.told = told;
         }
     }
     if play.guard && w.prompt.text.contains("BREAK FREE") && play.shake() {
@@ -1484,6 +1510,7 @@ impl Plugin for PlayPlugin {
                 failed: Vec::new(),
                 fast: None,
                 prowl: prowl::Prowl::default(),
+                told: story::Told::default(),
                 since: 0.0,
             })
             .add_plugins((PacePlugin, WatchPlugin))

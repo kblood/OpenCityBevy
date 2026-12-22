@@ -1,0 +1,249 @@
+//! What a script needs to play a mission from its start to its end: straight to any mission, every step told with its time, and boats,
+//! aircraft and the water with real keys.
+
+use super::{
+    pilot::{self, Now},
+    *,
+};
+use bevy::math::Vec3Swizzles;
+use oc_air::{
+    spec::{IDS, Spec},
+    wants::FlightNow,
+};
+use oc_missions::wants::{StartAt, Step};
+
+#[derive(SystemParam)]
+pub(super) struct Tale<'w, 's> {
+    step: Res<'w, Step>,
+    gauge: Res<'w, FlightNow>,
+    start: MessageWriter<'w, StartAt>,
+    started: MessageReader<'w, 's, MissionStarted>,
+    ended: MessageReader<'w, 's, MissionEnded>,
+    says: MessageReader<'w, 's, Say>,
+}
+
+#[derive(Default)]
+pub(super) struct Told {
+    step: Step,
+    since: f64,
+    left: Option<f32>,
+    /// The mission that began last, and how the last one ended.
+    began: String,
+    end: Option<bool>,
+    /// Until when the lines so far take to read, and how far they ever were behind what happens.
+    read_by: f64,
+    behind: f64,
+}
+
+impl Told {
+    /// Tells of every step: how long it took, and what was left of its time.
+    pub fn watch(&mut self, tale: &mut Tale, goal: &Goal, now: f64) {
+        for s in tale.says.read() {
+            let seconds = if s.seconds > 0.0 { s.seconds } else { oc_missions::run::line_seconds(&s.text) };
+            let wait = (self.read_by - now).max(0.0);
+            if wait > 6.0 {
+                println!("{now:7.1}  LATE by {wait:.0} s: {}", s.text);
+            }
+            self.behind = self.behind.max(wait);
+            self.read_by = self.read_by.max(now) + f64::from(seconds);
+        }
+        if *tale.step != self.step {
+            let left = self.left.map_or(String::new(), |l| format!(" with {l:.0} s left"));
+            if !self.step.mission.is_empty() {
+                println!("{now:7.1}  STEP {} of {} done after {:.0} s{left}", self.step.goal + 1, self.step.of, now - self.since);
+            }
+            self.step.clone_from(&tale.step);
+            self.since = now;
+            if !self.step.mission.is_empty() {
+                println!("{now:7.1}  STEP {} of {} of {} begins", self.step.goal + 1, self.step.of, self.step.mission);
+            }
+        }
+        self.left = goal.seconds_left;
+        for s in tale.started.read() {
+            (self.began, self.end) = (s.id.clone(), None);
+        }
+        for e in tale.ended.read() {
+            self.end = Some(e.won);
+            println!("{now:7.1}  the lines were at most {:.0} s behind", std::mem::take(&mut self.behind));
+        }
+    }
+
+    /// A step of the script. `None` when it is not one of these, else whether it is done and whether it worked.
+    pub fn go(
+        &mut self,
+        play: &mut Play,
+        w: &World,
+        (tale, send, hands): (&mut Tale, &mut Send, &mut Hands),
+        line: &str,
+        first: bool,
+    ) -> Option<Option<bool>> {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let number = |i: usize, otherwise: f32| words.get(i).and_then(|w| w.parse::<f32>().ok()).unwrap_or(otherwise);
+        let word = |i: usize| words.get(i).copied().unwrap_or("");
+        let text = line.splitn(3, ' ').nth(2).unwrap_or("");
+        let t = play.t;
+        let to = Vec2::new(number(1, 0.0), number(2, 0.0));
+        let own = w.car();
+        let craft = own.filter(|c| IDS.contains(&c.vehicle.model.as_str()));
+        let boat = own.filter(|c| oc_water::wants::is_boat(&c.vehicle.model));
+        let gauge = tale.gauge.0.as_ref();
+        let now = own.map(|c| Now {
+            at: c.at,
+            yaw: c.yaw,
+            velocity: c.velocity,
+            height: gauge.map_or(0.0, |g| g.height),
+            roll: gauge.map_or(0.0, |g| g.roll),
+        });
+        // Keys for a helm; done when there.
+        let mut steer = |(keys, there): (Vec<KeyCode>, bool), most: f32| {
+            hands.keys.extend(keys);
+            if there { Some(true) } else { (t > most).then_some(false) }
+        };
+        let done = match word(0) {
+            "mission" => {
+                if first {
+                    self.began.clear();
+                    self.end = None;
+                    tale.start.write(StartAt { id: word(1).into(), tags: words.iter().skip(2).map(|t| t.to_string()).collect() });
+                }
+                if w.prompt.text.starts_with("E  START") && t % 1.0 < 0.12 {
+                    hands.keys.push(KeyCode::KeyE);
+                }
+                if self.began == word(1) { Some(true) } else { (t > 20.0).then_some(false) }
+            }
+            "again" => {
+                if first {
+                    self.began.clear();
+                }
+                if w.prompt.text.starts_with("E  ") && [" AGAIN", "START "].iter().any(|x| w.prompt.text.contains(x)) && t % 1.0 < 0.12 {
+                    hands.keys.push(KeyCode::KeyE);
+                }
+                if self.began.is_empty() { (t > 30.0).then_some(false) } else { Some(true) }
+            }
+            "reach" | "onto" | "hop" => {
+                let there = w.goal.text.to_lowercase().contains(&text.to_lowercase());
+                if there || self.end == Some(false) {
+                    Some(there)
+                } else {
+                    if word(0) != "reach" {
+                        let ours = w.blips.0.iter().filter(|(k, _)| k.starts_with("missions/goal")).map(|(_, b)| flat(b.at));
+                        let next = ours.min_by(|a, b| a.distance(w.at()).total_cmp(&b.distance(w.at())));
+                        if let (Some(now), Some(next), Some(_)) = (&now, next, boat) {
+                            hands.keys.extend(pilot::sail(now, next, 10.0, false).0);
+                        } else if craft.is_none() {
+                            play.skip = word(0) == "hop";
+                            play.follow(w, hands);
+                        }
+                    }
+                    (t > number(1, 60.0)).then_some(false)
+                }
+            }
+            "won" => self.end.or((t > number(1, 30.0)).then_some(false)),
+            "lost" => self.end.map(|won| !won).or((t > number(1, 30.0)).then_some(false)),
+            "sail" => match &now {
+                Some(n) if boat.is_some() => steer(pilot::sail(n, to, number(3, 5.0), word(4) == "stop"), 150.0),
+                _ => Some(false),
+            },
+            "taxi" => now.map_or(Some(false), |n| steer(pilot::taxi(&n, to, number(3, 4.0), number(4, 5.0)), 90.0)),
+            "fly" | "land" => match (&now, craft) {
+                (Some(n), Some(c)) => {
+                    let spec = Spec::built_in(&c.vehicle.model);
+                    let keys = match word(0) {
+                        "fly" => pilot::fly(&spec, n, Vec3::new(to.x, number(2, 0.0), number(3, 0.0)), number(4, 50.0)),
+                        _ => pilot::land(&spec, n, to, number(3, 0.0).to_radians()),
+                    };
+                    if t % 5.0 < w.dt {
+                        let told =
+                            format!("at {:.0}, {:.0} m/s, {:.0} m over ground, keys {:?}", n.at, n.velocity.length(), n.height, keys.0);
+                        play.say(w.clock.seconds, told);
+                    }
+                    steer(keys, 150.0)
+                }
+                _ => Some(false),
+            },
+            "swim" => {
+                let to = Vec3::new(to.x, number(2, 0.0), number(3, 0.0));
+                let way = to - w.me.at;
+                let off = play.look(w, hands, w.view.eye + Vec3::new(way.x, -0.19 * way.xz().length(), way.z).normalize_or_zero() * 20.0);
+                if off < 0.5 && way.xz().length() > 0.8 {
+                    hands.keys.extend([KeyCode::KeyW, KeyCode::ShiftLeft]);
+                }
+                if way.y.abs() > 0.4 && to.y < -4.0 || way.y > 0.4 && w.me.at.y < -4.0 {
+                    hands.keys.push(if way.y > 0.0 { KeyCode::Space } else { KeyCode::KeyC });
+                }
+                let level = to.y > -4.0 || way.y.abs() < 1.5;
+                if way.xz().length() < number(4, 2.0) && level { Some(true) } else { (t > 90.0).then_some(false) }
+            }
+            "board" => self.board(play, w, hands, word(1), number(2, 45.0)),
+            "behind" => {
+                // In when nobody who watches looks that way, and not into their arms.
+                let looks = |p: &&Man| {
+                    let way = to - flat(p.at);
+                    let far = way.length();
+                    p.role == Role::Story
+                        && !p.dead
+                        && far < 30.0
+                        && (far < 3.0 || Vec2::new(p.yaw.sin(), p.yaw.cos()).dot(way) > -0.2 * far)
+                };
+                if first {
+                    play.part = 0.0;
+                }
+                if play.part > 0.0 || !w.people.iter().any(|p| looks(&p)) {
+                    play.part = 1.0;
+                }
+                if play.part == 0.0 {
+                    hands.keys.push(KeyCode::KeyC);
+                }
+                let there = play.part > 0.0 && play.walk(w, hands, to, true, 0.8);
+                if there { Some(true) } else { (t > number(3, 60.0)).then_some(false) }
+            }
+            "bring" => {
+                if let Some(c) = own {
+                    send.teleport.write(Teleport { who: c.id, at: Vec3::new(to.x, 0.3, to.y), yaw: number(3, 0.0).to_radians() });
+                    play.driver = Driver::default();
+                }
+                Some(own.is_some())
+            }
+            "die" => {
+                play.guard = false;
+                let at = w.me.at + Vec3::Y * 1.2;
+                send.hurt.write(Hurt { who: w.me.id, by: None, amount: 900.0, how: Harm::Fall, at, push: Vec3::ZERO });
+                Some(true)
+            }
+            _ => return None,
+        };
+        if done == Some(false) {
+            play.status(w, 0);
+        }
+        Some(done)
+    }
+
+    /// Up to a car, a boat or an aircraft, over land or through the water, and in by the key the prompt names.
+    fn board(&self, play: &mut Play, w: &World, hands: &mut Hands, model: &str, most: f32) -> Option<bool> {
+        let near = |c: &&Wagon| c.vehicle.model == model && c.vehicle.shape > 0.05;
+        let car = w.cars.iter().filter(near).min_by(|a, b| a.at.distance(w.me.at).total_cmp(&b.at.distance(w.me.at)))?;
+        if w.me.seated.is_some_and(|s| s.car == car.id) {
+            return Some(true);
+        }
+        let far = flat(car.at).distance(w.at());
+        let offers = w.prompt.text.starts_with("F ") && !w.prompt.text.contains("GET OFF");
+        if w.game.reach == Some(car.id) || offers && far < car.half.z + 3.0 {
+            if play.t % 0.8 < 0.15 {
+                hands.keys.push(KeyCode::KeyF);
+            }
+        } else if w.me.at.y < -0.6 {
+            // Through the water.
+            let way = (flat(car.at) - w.at()).normalize_or_zero();
+            if play.look(w, hands, w.view.eye + Vec3::new(way.x, -0.19, way.y) * 20.0) < 0.5 {
+                hands.keys.extend([KeyCode::KeyW, KeyCode::ShiftLeft]);
+            }
+        } else {
+            let left = Vec2::new(car.yaw.cos(), -car.yaw.sin());
+            let side = if (w.at() - flat(car.at)).dot(left) < 0.0 { -1.0 } else { 1.0 };
+            let door = flat(car.at) + left * side * (car.half.x + 0.75);
+            let to = if w.at().distance(door) < 0.8 { flat(car.at) } else { door };
+            play.walk(w, hands, to, true, 0.3);
+        }
+        (play.t > most).then_some(false)
+    }
+}
