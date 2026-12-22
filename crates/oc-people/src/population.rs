@@ -3,7 +3,7 @@
 use crate::{
     crowd::Crowd,
     mind::{Deed, Doing, Id, Luck, Mind, Scene, WET},
-    streets::{Streets, in_solid, yaw_of},
+    streets::{Streets, WIDEST, in_solid, yaw_of},
     temper::{Sort, is_night, jogging, out_walking, playtime, seen},
     trouble::Trouble,
 };
@@ -246,20 +246,26 @@ impl Population {
             }
             let along = self.luck.between(0.0, link.length);
             let side = self.luck.between(-1.0, 1.0) * link.half_at(along);
+            let ring = if filling { FILL } else { RING.0 }..=RING.1;
+            // The clear side is worked out for the whole pavement the first time: not for one that is out of the ring anyway.
+            let (middle, aside) = (link.point(along, 0.0).distance(centre), side.abs().max(WIDEST) + 0.1);
+            if middle - aside > *ring.end() || middle + aside < *ring.start() {
+                continue;
+            }
             let at = link.point(along, streets.clear_side(s.solids, id, along, side));
-            let distance = at.distance(centre);
-            let y = s.solids.ground(at, 1.0, 0.0);
+            // The cheap questions first; the sight lines cost the most.
             let crowded = |p: Vec2| p.distance_squared(at) < 2.4 * 2.4;
-            if distance > RING.1
-                || distance < if filling { FILL } else { RING.0 }
-                || crowd.trouble.around(at, SHY).is_some()
-                || streets.on_road(at, 0.3)
-                || in_solid(s.solids, at, y)
+            if !ring.contains(&at.distance(centre))
                 || crowd.minds.iter().any(|m| crowded(m.at))
                 || s.others.iter().any(|o| crowded(o.at))
                 || births.iter().any(|b| crowded(b.at))
-                || !filling && !eye.misses(s.solids, at, y)
+                || crowd.trouble.around(at, SHY).is_some()
+                || streets.on_road(at, 0.3)
             {
+                continue;
+            }
+            let y = s.solids.ground(at, 1.0, 0.0);
+            if in_solid(s.solids, at, y) || !filling && !eye.misses(s.solids, at, y) {
                 continue;
             }
             let district = streets.district(at);
