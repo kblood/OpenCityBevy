@@ -511,3 +511,51 @@ fn both_places_of_the_story_take_reservations_things_and_alarms() {
         assert!(game.hideout(i).reserved_by.is_empty(), "{id}");
     }
 }
+
+#[test]
+fn a_place_of_his_own_is_no_enemy_on_the_map_or_in_their_eyes() {
+    let (i, l) = site("sawgrass-tower");
+    let dot = |game: &Game| game.app.world().resource::<Blips>().0.contains_key("hideouts/sawgrass-tower");
+    let truce = |on: bool| SetTruce { hideout: l.id.into(), on };
+    let mut game = Game::new(l.pads[0].0);
+    game.wait(i);
+    assert!(game.hideout(i).known && dot(&game), "a stranger's place is marked");
+    game.send(truce(true));
+    game.run(0.1);
+    assert!(!dot(&game), "his own is not");
+    // Right before each of them, armed or not.
+    game.app.world_mut().resource_mut::<Held>().weapon = "pistol".into();
+    let seen = |game: &Game| game.news().iter().filter(|n| matches!(n, What::Seen | What::Alarm)).count();
+    let before = (seen(&game), game.heard().attacks);
+    for k in 0..game.gangs().sites[i].souls.len() {
+        let g = &game.gangs().sites[i].squad.as_ref().unwrap().guards[k];
+        game.go(g.at + Vec3::new(g.yaw.sin(), 0.0, g.yaw.cos()) * 1.2);
+        game.run(3.0);
+    }
+    assert_eq!((seen(&game), game.heard().attacks), before);
+    assert!(game.hideout(i).mood == Mood::Calm && game.app.world().resource::<Noticed>().notice == 0.0);
+    // A mission there may make them enemies; when it is over the place is his again.
+    let by = String::from("m");
+    game.send(Reserve { by: by.clone(), hideout: l.id.into(), fresh: false });
+    game.run(0.1);
+    game.send(truce(false));
+    game.run(0.1);
+    assert!(game.hideout(i).reserved_by == by && dot(&game));
+    game.send(Unreserve { by });
+    game.run(0.1);
+    assert!(game.gangs().sites[i].truce && !dot(&game));
+    // Whoever strikes them has enemies again, until he is told to be a guest once more.
+    let (who, by) = (game.gangs().sites[i].souls[0].entity, Some(game.me));
+    game.send(Hurt { who, by, amount: 5.0, how: Harm::Fist, at: Vec3::ZERO, push: Vec3::ZERO });
+    game.run(0.1);
+    assert!(!game.gangs().sites[i].truce && dot(&game));
+    // A guest of a mission is one only as long as it lasts.
+    game.send(Reserve { by: "n".into(), hideout: l.id.into(), fresh: false });
+    game.run(0.1);
+    game.send(truce(true));
+    game.run(0.1);
+    assert!(!dot(&game));
+    game.send(Unreserve { by: "n".into() });
+    game.run(0.1);
+    assert!(!game.gangs().sites[i].truce && dot(&game));
+}
