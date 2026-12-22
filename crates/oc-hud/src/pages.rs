@@ -774,12 +774,12 @@ impl MapView {
         Flat { centre: self.centre, mid: (a.x as f32 + a.w as f32 / 2.0, a.y as f32 + a.h as f32 / 2.0), scale: self.scale, up: NORTH }
     }
 
-    /// Never past the city's edge, never smaller than the whole city or larger than four dots a metre.
+    /// Never past the edge of the world, never smaller than the whole city or larger than four dots a metre.
     pub fn settle(&mut self, city: &CityMap, w: i32, h: i32) {
         let a = map_places(w, h).0;
         let whole = (a.w as f32 / city.size.x.max(1.0)).min(a.h as f32 / city.size.y.max(1.0));
         self.scale = self.scale.clamp(whole.min(4.0), 4.0);
-        self.centre = self.centre.clamp(city.from, city.from + city.size);
+        self.centre = self.centre.clamp(city.reach.0, city.reach.1);
     }
 
     /// Dots to the right and down.
@@ -818,6 +818,49 @@ impl MapView {
 }
 
 impl MapShown {
+    /// What has an icon on the map, and where: the helipads lie under the rest.
+    fn icons(&self, city: &CityMap, a: Area) -> Vec<(i32, i32, Icon)> {
+        let flat = self.view.flat(a);
+        let pads = city.pads.iter().map(|at| Mark { at: *at, icon: Icon::Pad, far: false });
+        let place = |m: Mark| {
+            let p = flat.dot(m.at);
+            let (mut x, mut y) = (p.0.floor() as i32, p.1.floor() as i32);
+            if m.far {
+                (x, y) = (x.clamp(a.x + 4, a.x + a.w - 5), y.clamp(a.y + 4, a.y + a.h - 5));
+            }
+            (a.holds(x - 3, y - 3) && a.holds(x + 3, y + 3)).then_some((x, y, m.icon))
+        };
+        pads.chain(self.marks.iter().copied()).filter_map(place).collect()
+    }
+
+    /// Where the names of places stand: as near to their place as they can without lying on an icon, the player or each other.
+    pub fn names<'a>(&self, city: &'a CityMap, w: i32, h: i32) -> Vec<(&'a str, Area)> {
+        let a = map_places(w, h).0;
+        let flat = self.view.flat(a);
+        let round = |x: i32, y: i32, r: i32| Area::new(x - r, y - r, 2 * r + 1, 2 * r + 1);
+        let mut taken: Vec<Area> = self.icons(city, a).iter().map(|i| round(i.0, i.1, 4)).collect();
+        // With room for the cross, which is on the player when the map opens.
+        let p = flat.dot(self.player);
+        taken.push(round(p.0 as i32, p.1 as i32, 8));
+        // Nearest first.
+        let mut steps: Vec<(i32, i32)> = (-20..=20).flat_map(|y| (-20..=20).map(move |x| (x * 3, y * 2))).collect();
+        steps.sort_by_key(|(x, y)| x * x + y * y);
+        let mut names = Vec::new();
+        for (name, at) in city.names.iter().copied().chain(city.districts.iter().map(|d| (d.name(), d.middle()))) {
+            let (x, y) = flat.dot(at);
+            let half = width(name) / 2 + 2;
+            let mut places = steps.iter().map(|(dx, dy)| Area::new(x as i32 - half + dx, y as i32 - 2 + dy, 2 * half, LINE + 2));
+            let free = |place: &Area| place.inside(&a) && !taken.iter().any(|t| place.meets(t));
+            if a.holds(x as i32, y as i32)
+                && let Some(place) = places.find(free)
+            {
+                taken.push(place);
+                names.push((name, place));
+            }
+        }
+        names
+    }
+
     pub fn draw(&self, c: &mut Canvas, city: &CityMap) {
         let (w, h) = (c.width as i32, c.height as i32);
         let (a, side) = map_places(w, h);
@@ -836,29 +879,11 @@ impl MapShown {
         }
         let route: Vec<(i32, i32)> = self.route.iter().map(|p| flat.dot(*p)).map(|p| (p.0.round() as i32, p.1.round() as i32)).collect();
         draw_route(c, &route, self.route_ink, inside);
-        let mut names: Vec<Area> = Vec::new();
-        for d in &city.districts {
-            let p = flat.dot(d.middle());
-            let half = width(d.name()) / 2 + 2;
-            let mut place = Area::new(p.0 as i32 - half, p.1 as i32 - 2, 2 * half, LINE + 2);
-            // Zoomed out, a name moves down below the one it would lie on.
-            while let Some(other) = names.iter().find(|n| place.meets(n)) {
-                place.y = other.y + other.h;
-            }
-            if place.inside(&a) {
-                c.edged_mid(place.x + half, place.y + 2, d.name(), 1, DIM);
-                names.push(place);
-            }
+        for (name, place) in self.names(city, w, h) {
+            c.edged_mid(place.x + place.w / 2, place.y + 2, name, 1, DIM);
         }
-        for m in &self.marks {
-            let p = flat.dot(m.at);
-            let (mut x, mut y) = (p.0.round() as i32, p.1.round() as i32);
-            if m.far {
-                (x, y) = (x.clamp(a.x + 4, a.x + a.w - 5), y.clamp(a.y + 4, a.y + a.h - 5));
-            }
-            if inside(x - 3, y - 3) && inside(x + 3, y + 3) {
-                draw_icon(c, x, y, m.icon);
-            }
+        for (x, y, icon) in self.icons(city, a) {
+            draw_icon(c, x, y, icon);
         }
         let p = flat.dot(self.player);
         if inside(p.0 as i32 - 6, p.1 as i32 - 6) && inside(p.0 as i32 + 6, p.1 as i32 + 6) {
@@ -877,7 +902,7 @@ impl MapShown {
         c.text(side.x + 16, y - 3, "You", 1, WHITE);
         for (icon, name) in ICONS {
             y += 13;
-            if self.marks.iter().any(|m| m.icon == icon) || matches!(icon, Icon::Marker) {
+            if self.marks.iter().any(|m| m.icon == icon) || icon == Icon::Marker || icon == Icon::Pad && !city.pads.is_empty() {
                 draw_icon(c, side.x + 8, y, icon);
                 c.text(side.x + 16, y - 3, &cut(name, side.w - 18), 1, WHITE);
             } else {

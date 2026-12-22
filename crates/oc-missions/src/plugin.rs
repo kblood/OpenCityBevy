@@ -28,7 +28,7 @@ use bevy::prelude::*;
 use cast::Troupe;
 use oc_contract::*;
 use serde::Deserialize;
-use stage::Stage;
+use stage::{Hero, Stage};
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
@@ -59,6 +59,7 @@ impl Plugin for MissionsPlugin {
             .init_resource::<Noticed>()
             .init_resource::<Unarmed>();
         app.add_message::<DepotAlarm>().init_resource::<DepotRules>().init_resource::<StoryEnd>();
+        app.add_message::<StartAt>().init_resource::<Step>();
         let waiting = |town: Option<Res<Town>>, desk: Option<Res<Desk>>| town.is_some() && desk.is_none();
         let ready = |town: Option<Res<Town>>, desk: Option<Res<Desk>>| town.is_some() && desk.is_some();
         app.add_systems(Update, open.in_set(Phase::Think).run_if(waiting));
@@ -130,6 +131,7 @@ struct Heard {
     /// The player was taken away; true when arrested.
     setback: Option<bool>,
     restored: bool,
+    start_at: Option<StartAt>,
     /// Who, from, to.
     shots: Vec<(Entity, Vec2, Vec2)>,
     /// Hard knocks of cars.
@@ -208,6 +210,9 @@ fn think(mut desk: ResMut<Desk>, mut stage: Stage) {
         desk.find_hideouts(&stage.hideouts.0);
     }
     let Some(hero) = stage.hero() else { return };
+    if let Some(to) = desk.heard.start_at.take() {
+        start_at(desk, &mut stage, &hero, &to);
+    }
 
     desk::think(desk, &mut stage, &hero);
     story::think(desk, &mut stage, &hero);
@@ -220,6 +225,9 @@ fn think(mut desk: ResMut<Desk>, mut stage: Stage) {
         () if desk.done.contains_key("fine-print/sign") => StoryEnd::Signed,
         () => StoryEnd::Open,
     });
+    let on = desk.story.as_ref().filter(|s| s.playing()).map(|s| &s.run);
+    let step = on.map(|r| Step { mission: r.mission.id.clone(), goal: r.goal, of: r.mission.goals.len() });
+    stage.step.set_if_neq(step.unwrap_or_default());
     work::think(desk, &mut stage, &hero);
     town::cab(desk, &mut stage, &hero);
     town::fire(desk, &mut stage, &hero);
@@ -237,6 +245,13 @@ fn think(mut desk: ResMut<Desk>, mut stage: Stage) {
 
 /// A save was loaded: nothing of the old game stays, and only finished missions come back.
 fn restore(desk: &mut Desk, stage: &mut Stage) {
+    drop_all(desk, stage);
+    desk.done = stage.saves.0.get(MISSIONS).and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
+    desk.done.retain(|id, times| desk.missions.contains_key(id.split('/').next().unwrap_or(id)) && *times > 0);
+}
+
+/// Whatever is on ends, and nobody and nothing of it stays.
+fn drop_all(desk: &mut Desk, stage: &mut Stage) {
     desk.troupe.clear(None, stage);
     if let Some(mut story) = desk.story.take()
         && story.close(stage)
@@ -249,8 +264,32 @@ fn restore(desk: &mut Desk, stage: &mut Stage) {
     (desk.work, desk.sent, desk.cab, desk.tracked) = (None, None, None, None);
     desk.fire = default();
     desk.phone.reset();
-    desk.done = stage.saves.0.get(MISSIONS).and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
-    desk.done.retain(|id, times| desk.missions.contains_key(id.split('/').next().unwrap_or(id)) && *times > 0);
+}
+
+fn start_at(desk: &mut Desk, stage: &mut Stage, hero: &Hero, to: &StartAt) {
+    let Some(at) = desk.missions.get(&to.id).and_then(|m| m.start.at(&desk.map)) else {
+        warn!("no mission {}", to.id);
+        return;
+    };
+    drop_all(desk, stage);
+    // Of `a|b` the first is enough, and a choice as `a/tag` needs its mission.
+    let mut before = vec![to.id.clone()];
+    let mut seen = BTreeSet::new();
+    let mut done: BTreeMap<String, u32> = to.tags.iter().map(|t| (t.clone(), 1)).collect();
+    while let Some(id) = before.pop() {
+        for one in desk.missions.get(&id).iter().flat_map(|m| &m.after) {
+            let one = one.split('|').find(|o| to.tags.iter().any(|t| t == o)).or(one.split('|').next()).unwrap_or_default();
+            let mission = one.split('/').next().unwrap_or(one).to_string();
+            done.extend([(one.to_string(), 1), (mission.clone(), 1)]);
+            if seen.insert(mission.clone()) {
+                before.push(mission);
+            }
+        }
+    }
+    desk.done = done;
+    let at = stage.ground(at);
+    stage.heat.write(SetWanted { stars: 0, at });
+    stage.teleport.write(Teleport { who: hero.id, at, yaw: 0.0 });
 }
 
 fn hear(
@@ -262,7 +301,7 @@ fn hear(
     mut entered: MessageReader<GotIn>,
     mut reserved: MessageReader<Reserved>,
     mut hideouts: MessageReader<HideoutNews>,
-    mut depot: MessageReader<DepotAlarm>,
+    (mut depot, mut starts): (MessageReader<DepotAlarm>, MessageReader<StartAt>),
 ) {
     let heard = &mut desk.heard;
     if let Some(s) = setbacks.read().last() {
@@ -275,6 +314,7 @@ fn hear(
     heard.reserved.extend(reserved.read().cloned());
     heard.hideouts.extend(hideouts.read().cloned());
     heard.depot |= depot.read().count() > 0;
+    heard.start_at = starts.read().last().cloned().or(heard.start_at.take());
 }
 
 fn save(desk: Res<Desk>, mut saving: MessageReader<Saving>, mut parts: ResMut<SaveParts>) {

@@ -1,0 +1,62 @@
+# Mission 27, The Regatta, from below: swim, jet ski, dive under the lights, the yacht at the player's hands, and away under three stars.
+wait 2
+tap backspace 3
+weather clear
+hour 14
+guard
+hour 21
+mission the-regatta guest-list/below
+wait 2
+shot start
+onto 90 swim out
+place 610.4 222 90
+hold w 4
+state
+board gannet_jetski 60
+reach 5 ride out to the party
+sail 850 150 6 stop
+reach 5 dive under
+shot lights
+out
+wait 1
+swim 866 -7 141 2
+shot under
+swim 884 -7 130 2
+reach 5 climb aboard
+swim 893 -3.3 124 3
+state
+board heron_cruiser 60
+reach 10 look patient
+wait 5
+shot patient
+reach 70 three buoys
+sail 1000 60 12
+shot sailing
+sail 1010 -110 12
+sail 860 -120 12
+reach 5 where it lay
+sail 880 120 9 stop
+reach 5 empty the jacket
+shot jacket
+reach 30 mara is looking
+reach 40 over the side
+out
+wait 1
+board gannet_jetski 90
+shot overboard
+sail 870 -180 20
+sail 790 -330 20
+wait 3
+shot chase
+onto 60 lose the police
+bring 1100 -500 90
+until nostars 120
+reach 10 to the beach
+bring 760 -260 -90
+sail 690 -225 8 stop
+reach 5 call iona
+shot call
+won 70
+wait 3
+shot paid
+state

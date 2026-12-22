@@ -332,6 +332,12 @@ impl Game {
         self.wait(0.3);
         assert_eq!((self.ours(), self.res::<Goal>().text.as_str()), (3, "Take the van."));
     }
+    fn start_guest(&mut self) {
+        self.put(self.hero, -60.0, 7.0);
+        self.wait(0.1);
+        self.press(&[Action::Interact]);
+        self.wait(0.3);
+    }
     fn steal(&mut self) {
         let (who, car) = (self.hero, self.extra("van"));
         self.send(GetIn { who, car, seat: 0, force: false });
@@ -687,4 +693,23 @@ fn a_guest_is_noticed_and_the_next_mission_goes_on_at_once() {
     game.wait(0.5);
     let log = game.res::<Log>();
     assert_eq!((log.ended.len(), log.news.len(), log.freed), (2, 1, 1), "{:?}", log.told);
+}
+
+#[test]
+fn a_script_goes_straight_to_a_late_mission() {
+    let mut game = Game::with(GUEST);
+    game.app.world_mut().resource_mut::<Desk>().missions.insert("after".into(), Mission::parse(AFTER).unwrap());
+    game.app.insert_resource(Hideouts(vec![("roof".into(), Vec3::new(60.0, 0.0, 20.0))]));
+    game.start_guest();
+    assert_eq!(*game.res::<Step>(), Step { mission: "job".into(), goal: 0, of: 3 });
+    let to = StartAt { id: "after".into(), tags: vec!["job/seen".into()] };
+    game.send(to);
+    game.wait(0.3);
+    assert_eq!(*game.res::<Step>(), Step::default(), "what was on is over");
+    assert_eq!(game.at(game.hero), Vec2::new(-60.0, 7.0));
+    assert_eq!(game.res::<Prompt>().text, "E  START THE ROOF", "the one before counts as done");
+    assert_eq!(game.res::<Desk>().done.keys().map(String::as_str).collect::<Vec<_>>(), ["job", "job/seen"]);
+    game.press(&[Action::Interact]);
+    game.wait(0.3);
+    assert_eq!((game.res::<Step>().goal, game.res::<Goal>().text.as_str()), (0, "Up."));
 }

@@ -2,19 +2,21 @@
 
 mod cars;
 mod counter;
+mod estate;
 mod keepers;
 mod parked;
 mod saving;
 #[cfg(test)]
 mod tests;
 
+pub use estate::Holdings;
 pub use saving::Disk;
 
 use crate::{
     buildings,
     dialog::{Answer, Dialog},
     garage::{Fleet, GARAGES},
-    goods, money,
+    money,
     places::{Bay, flat},
     respray,
     save::Store,
@@ -51,6 +53,9 @@ impl Plugin for EconomyPlugin {
             .insert_resource(saving::Disk::new(self.saves.clone().unwrap_or_else(Store::usual)))
             .init_resource::<SaveParts>()
             .init_resource::<Garaged>()
+            .init_resource::<Holdings>()
+            .init_resource::<estate::Round>()
+            .init_resource::<wants::StoryEnd>()
             .init_resource::<Desk>()
             .init_resource::<Ferry>()
             .init_resource::<cars::Lot>()
@@ -62,15 +67,15 @@ impl Plugin for EconomyPlugin {
                 Update,
                 (
                     // A save is written before anything else happens in its frame, and a loaded one is in place for the rest.
-                    saving::run,
-                    build,
+                    (saving::run, estate::restore, build, estate::marks, estate::days).chain(),
                     counter::keys,
                     counter::open,
+                    estate::doors,
                     cars::bays,
-                    counter::trade,
-                    cars::deal,
+                    (counter::trade, cars::deal, estate::deals).chain(),
                     counter::show,
                     cars::fleet,
+                    estate::aircraft,
                     cars::lot,
                     cars::shutters,
                     cars::leave,
@@ -83,7 +88,7 @@ impl Plugin for EconomyPlugin {
                     .in_set(Phase::Think)
                     .run_if(resource_exists::<Town>),
             )
-            .add_systems(Update, (pay, saving::watch, parked::broken_into, cars::taken).in_set(Phase::React))
+            .add_systems(Update, (pay, estate::save, saving::watch, parked::broken_into, cars::taken).in_set(Phase::React))
             // These run while the game is paused, too.
             .add_systems(Update, (saving::requests, counter::slots).chain().in_set(Phase::Show));
     }
@@ -131,6 +136,10 @@ enum Counter {
     Shop(usize),
     Respray(Entity),
     Sell(Entity),
+    /// The door of one of the homes: index into [`HOMES`](crate::estate::HOMES).
+    Home(usize),
+    /// The lift on the roof of the tower.
+    Roof,
     /// The save slots.
     Slots {
         load: bool,
@@ -180,7 +189,7 @@ impl Desk {
             Answer::Nothing => return,
             Answer::Moved => "menu-move",
             Answer::Confirm => "menu-choose",
-            Answer::Refused => "menu-no",
+            Answer::Refused => "menu-denied",
             Answer::Buy(_) => "menu-yes",
             Answer::Closed => "menu-back",
         };
@@ -244,13 +253,12 @@ fn build(town: Res<Town>, mut done: Local<bool>, mut blocks: MessageWriter<wants
         blips.0.insert(format!("{OWNER}/{key}"), Blip { at: grounded(&town, p), icon, far: false });
     };
     for shop in &SHOPS {
-        let useful = !goods::sold_at(shop.kind).is_empty() || matches!(shop.id, "dealer" | "tow-lot");
-        if useful {
+        if crate::estate::serves(shop) {
             mark(shop.id, shop.counter, BlipIcon::Shop);
         }
     }
     mark("respray", respray::BAY.at, BlipIcon::Shop);
-    for g in &GARAGES {
+    for g in GARAGES.iter().filter(|g| !g.with_home) {
         mark(g.id, g.door, BlipIcon::Garage);
     }
 }

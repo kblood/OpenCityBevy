@@ -1,0 +1,35 @@
+# Dead or under arrest in a mission: the second try with E, and after a while the ring again.
+wait 2
+tap backspace 3
+weather clear
+hour 14
+guard
+mission penmanship
+onto 70 stay with tess. don't
+wait 3
+die
+lost 10
+until alive 40
+shot after-death
+guard
+again
+reach 10 stay with tess. don't
+state
+guard off
+stars 1
+until setback 120
+lost 5
+shot arrested
+until alive 40
+guard
+# The offer runs out, and the mission can be started from its ring.
+wait 95
+state
+place 76 86 180
+wait 2
+state
+walk 76 82
+shot ring
+again
+reach 10 talk to tess
+state

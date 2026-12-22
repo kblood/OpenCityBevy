@@ -13,6 +13,20 @@ pub const HURTS_PLAYER: f32 = 120.0;
 /// Props break from this strength on.
 pub const BREAKS: f32 = 0.3;
 
+/// A blast this strong sets a car alight.
+pub const LIGHTS: f32 = 0.45;
+/// So many more cars may burn because of one that did, all links of the chain together.
+pub const SPARKS: u8 = 2;
+/// Seconds that a car burns which another car's blast has lit: time for people to get away.
+pub const CHAIN_FUSE: f32 = 12.0;
+
+/// What the `i`th nearest of `cars` new fires gets of the sparks that are left. All together get no more than there are, so a
+/// chain ends by itself however close the cars stand.
+pub fn share(sparks: u8, cars: usize, i: usize) -> u8 {
+    let (sparks, cars) = (usize::from(sparks), cars.max(1));
+    (sparks / cars + usize::from(i < sparks % cars)) as u8
+}
+
 /// 1 at the centre, 0 at the edge of a blast of `size` (1 is a car).
 pub fn strength(distance: f32, size: f32) -> f32 {
     let (reach, core) = (REACH * size, CORE * size);

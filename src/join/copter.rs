@@ -8,6 +8,7 @@ use crate::{
     stage::{Drawn, Stage},
 };
 use bevy::{mesh::MeshTag, prelude::*};
+use oc_air::shape::Swept;
 use oc_contract::{Body, Clock, Town};
 use oc_police::{
     heli::SKID,
@@ -47,10 +48,19 @@ impl Part {
     /// Its mesh about its pivot, with a skin of the texture array.
     pub fn mesh(&self, skin: usize) -> (Mesh, bevy::camera::primitives::Aabb) {
         let mut b = Builder::default();
-        let code = if matches!(self.name.as_str(), "glass" | "rotor_blur") { PANE } else { CAR };
+        let code = if self.name == "glass" { PANE } else { CAR };
         let paint = Paint { colour: [255; 3], code, layer: Layer::Cars as u8 + skin as u8 };
         let pivot = Vec3::from(self.pivot);
-        for t in self.vertices.chunks_exact(3) {
+        let swept = (self.name == "rotor_blur").then(|| Swept::of(&self.vertices, pivot, Vec3::from(self.axis)));
+        if let Some(s) = &swept {
+            let paint = Paint { colour: s.colour, code: DISC, ..paint };
+            let (mut corners, mut uvs) = (s.corners, s.uvs);
+            b.quad(corners, uvs, paint);
+            corners.reverse();
+            uvs.reverse();
+            b.quad(corners, uvs, paint);
+        }
+        for t in swept.as_ref().map_or(&self.vertices, |s| &s.solid).chunks_exact(3) {
             let at = [0, 1, 2].map(|i| Vec3::new(t[i][0], t[i][1], t[i][2]) - pivot);
             b.triangle(at, [0, 1, 2].map(|i| Vec2::new(t[i][6], t[i][7])), paint);
         }

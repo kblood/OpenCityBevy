@@ -96,7 +96,7 @@ pub(super) fn frighten(
             other => {
                 scenes += 1;
                 release.write(Release { entity: id, to: VEHICLES });
-                commands.entity(id).insert(Scared { scene: Scene::new(other), driver });
+                commands.entity(id).try_insert(Scared { scene: Scene::new(other), driver });
             }
         }
     }

@@ -104,7 +104,7 @@ struct Site {
     stale: bool,
     lights_out: bool,
     /// Howls while the alarm runs.
-    klaxon: Option<Entity>,
+    klaxons: Vec<Entity>,
 }
 
 /// A box of goods on its way to a buyer.
@@ -303,7 +303,7 @@ impl Site {
             out.commands.entity(s.entity).try_despawn();
         }
         let ride = self.ride.take().and_then(|r| r.car);
-        for it in [ride, self.key_car.take(), self.klaxon.take()].into_iter().flatten() {
+        for it in ride.into_iter().chain(self.key_car.take()).chain(self.klaxons.drain(..)) {
             out.commands.entity(it).try_despawn();
         }
         (self.squad, self.visit, self.lights_out, self.hostile_until) = (None, None, false, 0.0);
@@ -373,7 +373,7 @@ fn tend(mut gangs: ResMut<Gangs>, a: Around, mut out: Out) {
             if inside || away < 25.0 && l.ways.iter().any(|w| seen(w.1 + Vec3::Y * 1.5)) {
                 g.ledger.of(l.id).known = true;
                 g.told.push((i, What::Discovered));
-                out.notice(format!("{}: {} IS HERE", l.name.to_uppercase(), l.group.name.to_uppercase()));
+                out.notice(l.group.found_at(l.name));
             }
         }
 
@@ -536,16 +536,14 @@ fn squads(mut gangs: ResMut<Gangs>, a: Around, mut folk: Query<Folk, (With<Unifo
             }
         }
         site.lights_out = squad.lights_out;
-        if squad.alarm && site.klaxon.is_none() {
-            let body = Body { at: l.fuse + Vec3::Y * 2.0, ..default() };
-            site.klaxon = Some(out.commands.spawn((body, Hum { sound: "klaxon", volume: 0.8, pitch: 1.0 })).id());
-        } else if !squad.alarm
-            && let Some(klaxon) = site.klaxon.take()
-        {
-            out.commands.entity(klaxon).try_despawn();
+        if squad.alarm && site.klaxons.is_empty() {
+            let horn = |at: &Vec3| (Body { at: *at, ..default() }, Hum { sound: "klaxon", volume: 0.8, pitch: 1.0 });
+            site.klaxons = l.horns.iter().map(|at| out.commands.spawn(horn(at)).id()).collect();
+        } else if !squad.alarm {
+            site.klaxons.drain(..).for_each(|k| out.commands.entity(k).try_despawn());
         }
 
-        for (guard, soul) in squad.guards.iter().zip(&mut site.souls) {
+        for (guard, soul) in squad.guards.iter_mut().zip(&mut site.souls) {
             let Ok((_, mut walk, mut act, dead, seated)) = folk.get_mut(soul.entity) else { continue };
             if dead || seated || guard.away {
                 continue;
@@ -560,6 +558,12 @@ fn squads(mut gangs: ResMut<Gangs>, a: Around, mut folk: Query<Folk, (With<Unifo
                 continue;
             }
             let o = guard.order;
+            if let Some((at, yaw)) = guard.steps_out.take() {
+                out.sound("door", guard.at + Vec3::Y, 0.6);
+                out.sound("door", at + Vec3::Y, 0.6);
+                out.teleport.write(Teleport { who: soul.entity, at, yaw });
+                guard.at = at;
+            }
             *walk = Walk { way: o.way, speed: o.speed, face: o.face, jump: false };
             act.set_if_neq(match o.pose {
                 Pose::Move | Pose::Aim => Act::Move,

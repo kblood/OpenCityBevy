@@ -307,6 +307,8 @@ mod tests {
             ("mounted_gun", "crack_heavy"),
             ("smoke", "smoke"),
             ("menu.move", "click"),
+            ("menu-move", "click"),
+            ("menu-denied", "denied"),
             ("Glass_Break", "glass_small"),
             ("explosion", "blast"),
             ("punch_hit", "body"),
@@ -334,7 +336,7 @@ mod tests {
                     let asked = |before: &str, names: &mut HashSet<String>| {
                         names.extend(text.split(before).skip(1).filter_map(|rest| rest.split('"').next()).map(String::from));
                     };
-                    for before in ["PlaySound { name: \"", ".noise(\"", ".sound(\""] {
+                    for before in ["PlaySound { name: \"", ".noise(\"", ".sound(\"", ".play(\""] {
                         asked(before, &mut once);
                     }
                     asked("Hum { sound: \"", &mut lasting);

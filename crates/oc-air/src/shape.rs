@@ -12,6 +12,10 @@ use serde::Deserialize;
 pub const SKIN: u8 = 6;
 /// The same, but about half of the pixels are left out: panes.
 pub const PANE: u8 = 10;
+/// What turning blades look like. The low eight bits of the `MeshTag` say how much of them one sees, see [`haze`].
+pub const DISC: u8 = 12;
+/// A rotor slower than the first shows blades only, one faster than the second only the round they go through.
+pub const BLURRED: (f32, f32) = (0.2, 0.45);
 /// A tile of the city's textures covers this many metres.
 const TILE: f32 = 8.0;
 
@@ -102,7 +106,49 @@ pub fn read(json: &str) -> Result<Vec<Part>, String> {
     }
 }
 
+/// A part of an aircraft's file that stands for turning blades: only its size, its place and the colour of the tips are used.
+#[derive(Clone, Debug)]
+pub struct Swept {
+    /// Triangles near the axis, such as a spinner. They stay as they are.
+    pub solid: Vec<[f32; 8]>,
+    /// The square about the pivot in which the round is drawn, and its texture coordinates.
+    pub corners: [Vec3; 4],
+    pub uvs: [Vec2; 4],
+    /// Where on the skin the tips have their colour.
+    pub colour: [u8; 3],
+}
+impl Swept {
+    pub fn of(vertices: &[[f32; 8]], pivot: Vec3, axis: Vec3) -> Swept {
+        let at = |v: &[f32; 8]| Vec3::new(v[0], v[1], v[2]) - pivot;
+        let out = |t: &[[f32; 8]]| t.iter().map(|v| at(v).reject_from(axis).length()).fold(0.0, f32::max);
+        let radius = out(vertices);
+        let (mut solid, mut tip, mut along) = (Vec::new(), Vec2::ZERO, 0.0);
+        for t in vertices.chunks_exact(3) {
+            let reach = out(t);
+            if reach < 0.3 * radius {
+                solid.extend_from_slice(t);
+            } else if reach > radius - 0.01 {
+                tip = t.iter().map(|v| Vec2::new(v[6], v[7])).sum::<Vec2>() / 3.0;
+                along = at(&t[0]).dot(axis);
+            }
+        }
+        let (a, b) = axis.normalize_or(Vec3::Y).any_orthonormal_pair();
+        let uvs = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(Vec2::from);
+        let byte = |v: f32| (v.rem_euclid(1.0) * 255.0).round() as u8;
+        Swept { solid, corners: uvs.map(|p| (a * p.x + b * p.y) * radius + axis * along), uvs, colour: [byte(tip.x), byte(tip.y), 0] }
+    }
+}
+/// How much one sees of the round at this speed of the rotor, for the `MeshTag`.
+pub fn haze(rotor: f32) -> u32 {
+    let t = ((rotor - BLURRED.0) / 0.4).clamp(0.0, 1.0);
+    (t * 255.0) as u32
+}
+
 impl Part {
+    pub fn is_blur(&self) -> bool {
+        matches!(self.name.as_str(), "rotor_blur" | "propeller_blur")
+    }
+
     /// About its pivot, with the skin on `layer`; without a skin in plain colours.
     pub fn shape(&self, layer: Option<u8>) -> Shape {
         let mut out = Shape::default();
@@ -113,18 +159,30 @@ impl Part {
             (None, "body") => (0xffffff, PLAIN, Look::Plain as u8),
             (None, _) => (0x4a4e52, PLAIN, Look::Plain as u8),
         };
-        for v in &self.vertices {
+        let swept = self.is_blur().then(|| Swept::of(&self.vertices, self.pivot, self.axis));
+        for v in swept.as_ref().map_or(&self.vertices, |s| &s.solid) {
             let i = out.point(Vec3::new(v[0], v[1], v[2]) - self.pivot, Vec3::new(v[3], v[4], v[5]), Vec2::new(v[6], v[7]), paint);
             out.index.push(i);
+        }
+        if let Some(s) = swept {
+            let [r, g, b] = s.colour.map(u32::from);
+            // From both sides.
+            for (n, order) in [(self.axis, [0, 1, 2, 0, 2, 3]), (-self.axis, [0, 2, 1, 0, 3, 2])] {
+                let first = out.at.len() as u32;
+                for (corner, uv) in s.corners.into_iter().zip(s.uvs) {
+                    out.point(corner, n, uv, (r << 16 | g << 8 | b, DISC, paint.2));
+                }
+                out.index.extend(order.map(|i| first + i));
+            }
         }
         out
     }
 
-    /// Whether it is drawn now: either the blades or their blur.
+    /// Whether it is drawn now. While a rotor gathers speed its blades fade into their blur.
     pub fn shown(&self, rotor: f32) -> bool {
         match self.name.as_str() {
-            "rotor_blur" | "propeller_blur" => rotor > 0.45,
-            "main_rotor" | "tail_rotor" | "propeller" | "propeller_left" | "propeller_right" => rotor <= 0.45,
+            _ if self.is_blur() => rotor > BLURRED.0,
+            "main_rotor" | "tail_rotor" | "propeller" | "propeller_left" | "propeller_right" => rotor <= BLURRED.1,
             _ => true,
         }
     }
@@ -277,10 +335,19 @@ mod tests {
             } else {
                 assert!(count("propeller") >= 2, "{id}");
             }
-            // Blades or blur, never both and never neither.
-            for rotor in [0.0, 1.0] {
-                let turning = |p: &&Part| ["rotor", "prop"].iter().any(|w| p.name.contains(w));
-                assert!(parts.iter().filter(turning).filter(|p| p.shown(rotor)).count() >= 1, "{id}");
+            // Blades, then their blur, and never neither. The blur is a few triangles that the shader thins out.
+            let turning = |p: &&Part| ["rotor", "prop"].iter().any(|w| p.name.contains(w));
+            for (rotor, blur) in [(0.0, false), (1.0, true)] {
+                let shown: Vec<&Part> = parts.iter().filter(turning).filter(|p| p.shown(rotor)).collect();
+                assert!(!shown.is_empty() && shown.iter().all(|p| p.is_blur() == blur), "{id}");
+            }
+            for p in parts.iter().filter(|p| p.is_blur()) {
+                let s = p.shape(Some(15));
+                let disc: Vec<usize> = (0..s.at.len()).filter(|i| s.colour[*i][3] == DISC).collect();
+                assert_eq!(disc.len(), 8, "{id}");
+                let reach = |v: &[f32; 8]| (Vec3::new(v[0], v[1], v[2]) - p.pivot).reject_from(p.axis).length();
+                let radius = p.vertices.iter().map(reach).fold(0.0, f32::max);
+                assert!(disc.iter().all(|i| (Vec3::from(s.at[*i]).length() - radius * 2f32.sqrt()).abs() < 0.1), "{id}");
             }
             let s = parts[0].shape(Some(15));
             assert!(s.index.len() > 1000 && s.normal[0][3] == 15 && s.colour[0][3] == SKIN, "{id}");

@@ -1,7 +1,7 @@
 //! Where one can walk in a hideout, on several floors: a grid of half metres, found out from the solids themselves with the same
 //! numbers as the walker, so that it is right for whatever stands there.
 
-use crate::layout::Layout;
+use crate::{layout::Layout, sense::clear};
 use glam::{Vec2, Vec3};
 use oc_city::collide::{QUAY, World};
 use std::{
@@ -26,7 +26,7 @@ pub enum Move {
     Walk,
     /// Jumps and drops, only for the player.
     Climb,
-    /// From one door to the other, only for the player as well.
+    /// From one door to the other: the player, and [`Nav::lift`] for those who come to help.
     Lift,
 }
 #[derive(Clone, Debug)]
@@ -213,6 +213,46 @@ impl Nav {
             i = far;
         }
         Some(out)
+    }
+
+    /// The lift to take from `from` to `to`, when they are on different floors that one joins: its door here, and the place and the
+    /// way one looks when stepping out.
+    pub fn lift(&self, layout: &Layout, from: Vec3, to: Vec3) -> Option<(Vec3, Vec3, f32)> {
+        if layout.lifts.is_empty() {
+            return None;
+        }
+        let part = |p: Vec3| self.nearest(p, 2.0).and_then(|n| self.part.get(n as usize));
+        let (here, there) = (part(from)?, part(to)?);
+        if here == there {
+            return None;
+        }
+        let ends = layout.lifts.iter().flat_map(|l| [(l.ends[0], l.ends[1]), (l.ends[1], l.ends[0])]);
+        ends.filter(|(a, b)| part(a.1) == Some(here) && part(b.1) == Some(there))
+            .min_by(|a, b| a.0.1.distance(from).total_cmp(&b.0.1.distance(from)))
+            .map(|(a, b)| (a.1, b.1, b.2))
+    }
+
+    /// Whether no way on foot leads from one place to the other. Off the grid nobody knows.
+    pub fn apart(&self, from: Vec3, to: Vec3) -> bool {
+        let part = |p: Vec3| self.nearest(p, 2.0).and_then(|n| self.part.get(n as usize));
+        part(from).zip(part(to)).is_some_and(|(a, b)| a != b)
+    }
+
+    /// From a place on the grid to one outside it, on about the same height: to the edge, and on from there where nothing stands
+    /// between.
+    pub fn outside(&self, world: &World, from: Vec3, to: Vec3) -> Option<Vec<Vec3>> {
+        let a = self.nearest(from, 2.0)?;
+        let far = |n: &usize| self.nodes[*n].at.distance_squared(to);
+        let near = (0..self.nodes.len()).filter(|n| self.part.get(*n) == self.part.get(a as usize));
+        let edge = self.nodes[near.min_by(|a, b| far(a).total_cmp(&far(b)))?].at;
+        if (edge.y - to.y).abs() > 2.5 {
+            return None;
+        }
+        let mut path = self.path(world, from, edge, false)?;
+        if [0.5, 1.2].iter().all(|y| clear(world, edge + Vec3::Y * y, to + Vec3::Y * y)) {
+            path.push(to);
+        }
+        Some(path)
     }
 
     pub fn route(&self, a: u32, b: u32, climb: bool) -> Option<Vec<u32>> {
