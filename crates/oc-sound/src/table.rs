@@ -56,9 +56,9 @@ pub const SOUNDS: &[Sound] = &[
     lasting("room_garage", Made(synth::room_garage), City, 3, 0.1, 0.0, 0.0),
     lasting("room_shop", Made(synth::room_shop), City, 3, 0.1, 0.0, 0.0),
     // People in the street.
-    lasting("guitar_1", Made(guitar::first), Effects, 2, 0.6, 3.0, 42.0),
-    lasting("guitar_2", Made(guitar::second), Effects, 2, 0.6, 3.0, 42.0),
-    lasting("guitar_3", Made(guitar::third), Effects, 2, 0.6, 3.0, 42.0),
+    lasting("guitar_1", Made(guitar::first), Effects, 2, 0.6, 3.0, 34.0),
+    lasting("guitar_2", Made(guitar::second), Effects, 2, 0.6, 3.0, 34.0),
+    lasting("guitar_3", Made(guitar::third), Effects, 2, 0.6, 3.0, 34.0),
     once("clapping", Made(synth::clapping), Effects, 1, 0.35, 0.08, 2.0, 25.0),
     once("coins", Made(synth::coins), Effects, 1, 0.35, 0.05, 1.5, 15.0),
     lasting("patter", Made(synth::patter), Effects, 0, 0.35, 1.0, 9.0),

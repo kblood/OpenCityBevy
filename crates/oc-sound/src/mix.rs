@@ -109,7 +109,7 @@ pub fn hear(ear: &Ear, place: Option<Place>, gain: f32, pitch: f32, cutoff: f32,
     // over one's head takes most of the rest.
     let gain = gain * place.share(distance) * (1.0 - 0.6 * wall) * (1.0 - 0.4 * shelter) * (1.0 - 0.5 * ear.under);
     let close = |open: f32, shut: f32, by: f32| open.min(OPEN * (shut / OPEN).powf(by));
-    let cutoff = close(close(close(cutoff.min(air(distance)), 900.0, wall), 2600.0, shelter), 3500.0, ear.under);
+    let cutoff = close(close(close(cutoff.min(air(distance)), 900.0, wall), 2600.0, shelter), 500.0, ear.under);
     Tone { left: gain * left, right: gain * right, pitch, cutoff }
 }
 
