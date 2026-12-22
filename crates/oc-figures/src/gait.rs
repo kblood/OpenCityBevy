@@ -32,6 +32,8 @@ pub struct Foot {
     goal_yaw: f32,
     u: f32,
     left: f32,
+    /// 0 to 1: it goes down a step.
+    drop: f32,
 }
 
 impl Foot {
@@ -58,6 +60,7 @@ impl Foot {
 
     fn lift_off(&mut self) {
         (self.from, self.from_yaw, self.from_pitch, self.u, self.down) = (self.at, self.yaw, self.pitch, 0.0, false);
+        self.drop = 0.0;
     }
 
     fn land(&mut self) {
@@ -69,14 +72,17 @@ impl Foot {
         self.u += (1.0 - self.u) * (dt / self.left.max(1e-4)).min(1.0);
         self.left -= dt;
         let u = self.u;
-        self.at = self.from.lerp(self.goal, smooth(u));
-        // Up a step early, down a step late.
         let up = self.goal.y - self.from.y;
+        // Down a step the foot is over its place early and comes down toes first, or the heel would hit the edge.
+        self.drop += (smooth(-up / 0.15) - self.drop) * ease(20.0, dt);
+        self.at = self.from.lerp(self.goal, smooth(u) + self.drop * (smooth(u / 0.8) - smooth(u)));
+        // Up a step early, down a step late.
         let rise = if up > 0.0 { smooth(u / 0.35) } else { smooth((u - 0.35) / 0.65) };
         self.at.y = self.from.y + up * rise;
         self.lift = (high + if up > 0.0 { 0.25 * up } else { -0.08 * up }) * (std::f32::consts::PI * u.powf(0.8)).sin().max(0.0);
         self.yaw = self.from_yaw + wrap(self.goal_yaw - self.from_yaw) * smooth(u);
-        self.pitch = (self.from_pitch + kick * smooth(u / 0.25)) * (1.0 - smooth((u - 0.1) / 0.65)) - 0.26 * smooth((u - 0.6) / 0.4);
+        let lands = -0.26 + 0.56 * self.drop * (1.0 - smooth(self.rise.length() / 0.2));
+        self.pitch = (self.from_pitch + kick * smooth(u / 0.25)) * (1.0 - smooth((u - 0.1) / 0.65)) + lands * smooth((u - 0.6) / 0.4);
     }
 }
 
@@ -116,7 +122,7 @@ pub struct Gait {
     pub jog: f32,
     /// Body height without the edges of steps, and hip height in the world.
     base: f32,
-    /// How fast that goes up, on stairs.
+    /// How fast that goes up or down, on stairs.
     climb: f32,
     pub hips: f32,
     /// -1 to 1: the left foot is that far ahead of the right one.
@@ -140,6 +146,12 @@ pub struct Gait {
 fn flat(yaw: f32, left: f32, ahead: f32) -> Vec3 {
     let (s, c) = yaw.sin_cos();
     Vec3::new(c * left + s * ahead, 0.0, -s * left + c * ahead)
+}
+
+/// The ground for a foot beside the body. Over an edge it stays level with the body and does not look for the ground far below.
+fn beside(g: &Ground, at: Vec3) -> Vec3 {
+    let floor = g.solids.ground(at.xz(), g.at.y + STEP_UP, 0.0);
+    at.with_y(if floor < g.at.y - STEP_UP { g.at.y } else { floor })
 }
 
 impl Gait {
@@ -168,11 +180,7 @@ impl Gait {
     }
 
     fn home(&self, f: &Frame, g: &Ground, i: usize) -> Vec3 {
-        let mut at = g.at + flat(g.yaw, g.stance[i].x, g.stance[i].y) * f.size;
-        // On an edge a foot stays level with the other one, and does not look for the ground far below.
-        let floor = g.solids.ground(at.xz(), g.at.y + STEP_UP, 0.0);
-        at.y = if floor < g.at.y - STEP_UP { g.at.y } else { floor };
-        at
+        beside(g, g.at + flat(g.yaw, g.stance[i].x, g.stance[i].y) * f.size)
     }
 
     pub fn step(&mut self, f: &Frame, g: &Ground) {
@@ -189,7 +197,7 @@ impl Gait {
         let speed = self.velocity.length();
         let up = (g.at.y - self.base) * ease(if (g.at.y - self.base).abs() > 0.5 { 60.0 } else { 14.0 }, g.dt);
         self.base += up;
-        self.climb += ((up / g.dt).clamp(0.0, 1.5) - self.climb) * ease(5.0, g.dt);
+        self.climb += ((up / g.dt).clamp(-1.5, 1.5) - self.climb) * ease(5.0, g.dt);
         self.jog += (f32::from(u8::from(g.jog)) - self.jog) * ease(6.0, g.dt);
         self.run += (smooth(speed - 2.3 + 1.1 * self.jog) * (1.0 - g.crouch) - self.run) * ease(8.0, g.dt);
 
@@ -251,7 +259,7 @@ impl Gait {
             let foot = &mut self.feet[i];
             foot.lift_off();
             foot.pitch = foot.pitch.min(0.2);
-            foot.goal = foot.at.with_y(g.solids.ground(foot.at.xz(), g.at.y + STEP_UP, 0.0));
+            foot.goal = beside(g, foot.at);
             foot.goal_yaw = foot.yaw;
             foot.left = 0.05;
         }
@@ -270,6 +278,8 @@ impl Gait {
         let ahead = self.velocity.normalize_or_zero().dot(flat(g.yaw, 0.0, 1.0).xz());
         // Backwards and sideways the steps are shorter.
         let short = 0.72 + 0.28 * ahead.max(0.0) - 0.25 * g.crouch;
+        // And on the way down, where legs do not reach as far.
+        let short = short * (1.0 - 0.3 * smooth(-2.0 * self.climb / speed.max(0.5)));
         let stride = (0.55 + 0.49 * speed).min(2.75) * short * f.size * g.stride;
         (self.duty(), speed / stride)
     }
@@ -297,8 +307,10 @@ impl Gait {
                 }
                 let s = p / duty;
                 let toe = 0.72 + 0.20 * self.run - 0.25 * g.crouch;
-                let roll = -0.26 * (1.0 - self.run) * (1.0 - smooth(s / 0.16)) + toe * smooth((s - 0.60 + 0.12 * self.run) / 0.40);
                 let foot = &mut self.feet[i];
+                // Who came down toes first only lowers the heel.
+                let heel = if foot.pitch > 0.0 { 0.0 } else { -0.26 * (1.0 - self.run) * (1.0 - smooth(s / 0.16)) };
+                let roll = heel + toe * smooth((s - 0.60 + 0.12 * self.run) / 0.40);
                 foot.pitch += (roll * forward.max(0.15) - foot.pitch) * ease(34.0, g.dt);
                 // A turn on the spot or back: this foot can no longer be reached, so the legs begin anew.
                 if (foot.at - g.at).xz().length() > 0.80 * f.size {
@@ -341,12 +353,13 @@ impl Gait {
     fn landing(&self, f: &Frame, g: &Ground, i: usize, time: f32) -> Vec3 {
         let wide = (0.088 - 0.045 * self.run + 0.03 * g.crouch) * f.size;
         let at = g.at + Vec3::new(self.velocity.x, 0.0, self.velocity.y) * time + flat(g.yaw, SIDE[i] * wide, 0.0);
-        let high = |p: Vec3| g.solids.ground(p.xz(), self.base + STEP_UP + self.climb * time, 0.0);
+        let high = |p: Vec3| g.solids.ground(p.xz(), self.base + STEP_UP + self.climb.max(0.0) * time, 0.0);
         let ahead = flat(g.yaw, 0.0, 1.0);
-        // Heel and toes on one plane with the middle, level or not.
+        // Heel and toes on one plane with the middle, level or not. On a lower step the toes may stick out, and the heel needs room.
         let whole = |p: Vec3| {
-            let (toes, heel) = (high(p + ahead * (f.ball + 0.045)) - p.y, high(p - ahead * f.heel) - p.y);
-            toes.abs().max(heel.abs()) < 0.03 || (toes / (f.ball + 0.045) + heel / f.heel).abs() < 0.1 && heel.abs() < 0.05
+            let (tip, back) = if p.y < self.base - 0.05 { (f.ball - 0.02, f.heel + 0.07) } else { (f.ball + 0.045, f.heel) };
+            let (toes, heel) = (high(p + ahead * tip) - p.y, high(p - ahead * back) - p.y);
+            toes.abs().max(heel.abs()) < 0.03 || (toes / tip + heel / back).abs() < 0.1 && heel.abs() < 0.05
         };
         let on = |by: f32| {
             let p = at + ahead * by;
@@ -355,7 +368,21 @@ impl Gait {
         // On the edge of a step the foot goes a little on or back, to where all of it has a place.
         let near = (0..=12).map(|k| on((k + 1) as f32 * 0.5 * if k % 2 == 0 { -0.03 } else { 0.03 }));
         let first = on(0.0);
-        if whole(first) { first } else { near.into_iter().find(|p| whole(*p)).unwrap_or(first) }
+        let goal = if whole(first) { first } else { near.into_iter().find(|p| whole(*p)).unwrap_or(first) };
+        if goal.y > g.at.y - STEP_UP {
+            return goal;
+        }
+        // Stairs lead down there step by step. An edge does not, and the foot stays level with it.
+        let mut floor = high(g.at);
+        let parts = (goal - g.at).xz().length() / 0.25;
+        for k in 1..=parts.ceil() as usize {
+            let next = high(g.at.lerp(goal, (k as f32 / parts).min(1.0)));
+            if next < floor - STEP_UP {
+                return goal.with_y(floor);
+            }
+            floor = next;
+        }
+        goal
     }
 
     fn stand(&mut self, f: &Frame, g: &Ground) {
@@ -402,7 +429,9 @@ impl Gait {
         let want = self.base + height * f.size;
         let mut may = f32::INFINITY;
         for i in 0..2 {
-            let weight = if self.feet[i].down { 1.0 } else { smooth((self.feet[i].u - 0.5) / 0.5) * (1.0 - self.air) };
+            let foot = &self.feet[i];
+            // Down a step the other knee bends early.
+            let weight = if foot.down { 1.0 } else { smooth((foot.u - 0.5 + 0.3 * foot.drop) / 0.5) * (1.0 - self.air) };
             if weight > 0.0 {
                 may = may.min(want + (self.reachable(f, g, i) - want).min(0.0) * weight);
             }
