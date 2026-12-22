@@ -722,14 +722,6 @@ fn a_runner_changes_cars_and_must_not_be_hurt() {
     game.put(hero, 7.0, -50.0);
     game.wait(2.0);
     assert_eq!(seat(&game, cy), Some((hatch, 0)));
-    // Cy knocks against a wall, and somebody else against Cy: neither is the player's doing.
-    let hurt = |by| Hurt { who: cy, by, amount: 5.0, how: Harm::Car, at: Vec3::ZERO, push: Vec3::ZERO };
-    game.send(Crash { car: hatch, other: Some(entity), speed: 12.0, at: Vec3::ZERO });
-    game.send(hurt(None));
-    game.send(hurt(Some(entity)));
-    game.app.world_mut().get_mut::<Health>(cy).unwrap().now = 95.0;
-    game.wait(0.3);
-    assert!(!game.told("You hurt"), "{:?}", game.res::<Log>().told);
     assert!(game.until(60.0, |g| g.res::<Goal>().text == "Listen."), "the hatchback is at {}", game.at(hatch));
     assert!(game.until(2.0, |g| seat(g, cy).is_none()), "out again");
 
@@ -740,7 +732,7 @@ fn a_runner_changes_cars_and_must_not_be_hurt() {
     assert!(!game.res::<Unarmed>().0, "a lost mission gives the weapons back");
 }
 
-/// By a shot, or by the player's car.
+/// By a fist, or by the player's car, but not by a crash of their own.
 #[test]
 fn whoever_the_player_hurts_ends_the_chase() {
     for ram in [false, true] {
@@ -761,6 +753,14 @@ fn whoever_the_player_hurts_ends_the_chase() {
             game.wait(0.1);
             game.send(GetIn { who: hero, car, seat: 0, force: true });
             game.wait(CLIMB as f32 + 0.3);
+            // Cy knocks against a wall, and somebody else against Cy: neither is the player's doing.
+            let hurt = |by| Hurt { who: cy, by, amount: 5.0, how: Harm::Car, at: Vec3::ZERO, push: Vec3::ZERO };
+            game.send(Crash { car: hatch, other: Some(car), speed: 12.0, at: Vec3::ZERO });
+            game.send(hurt(None));
+            game.send(hurt(Some(car)));
+            game.app.world_mut().get_mut::<Health>(cy).unwrap().now = 95.0;
+            game.wait(0.3);
+            assert!(!game.told("You hurt"), "{:?}", game.res::<Log>().told);
             game.send(Crash { car, other: Some(hatch), speed: 12.0, at: Vec3::ZERO });
         } else {
             game.put(hero, 7.0, 56.0);
