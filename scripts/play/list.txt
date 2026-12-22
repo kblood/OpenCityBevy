@@ -66,6 +66,12 @@ play/story-27.txt 420
 play/story-30-diner.txt 300
 play/story-29-quiet.txt 560
 play/story-29-loud.txt 560
+play/farm.txt 300
+play/farm-work.txt 320
+play/farm-sheep.txt 320
+play/farm-field.txt 340
+play/farm-milk.txt 360
+play/farm-night.txt 280
 play/side-time-served.txt 300
 play/side-flight-plan.txt 300
 play/side-second-chair.txt 300

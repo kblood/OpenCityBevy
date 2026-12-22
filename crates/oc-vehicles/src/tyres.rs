@@ -112,12 +112,12 @@ impl Tyres {
 
     /// Which wheel a shot met that hit the body at `at`, flying along `way` (both in the vehicle's frame).
     pub fn met(facts: &Facts, at: Vec3, way: Vec3) -> Option<usize> {
-        let reach = facts.wheel_radius * 1.15;
         facts.wheels.iter().position(|w| {
             // Where the shot passes the wheel's plane, or the spot itself when it flies along the car.
             let t = if way.x.abs() > 0.2 { (w.x - at.x) / way.x } else { 0.0 };
             let p = at + way * t.clamp(-0.3, 0.45);
-            (p.x - w.x).abs() < 0.24 && (p.y - w.y).hypot(p.z - w.z) < reach
+            // Every wheel is as large as its hub is high.
+            (p.x - w.x).abs() < 0.24 && (p.y - w.y).hypot(p.z - w.z) < w.y * 1.15
         })
     }
 

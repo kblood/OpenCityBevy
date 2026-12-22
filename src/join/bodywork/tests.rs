@@ -368,6 +368,11 @@ fn every_car_of_the_city_opens() {
     for id in CARS {
         let model = read(id);
         let plan = shape(&model).plan;
+        if id == "burdock_tractor" {
+            // One climbs on it; there is nothing to open, and nothing asks for it.
+            assert!(plan.panels.iter().all(Option::is_none) && plan.boot_at().is_none());
+            continue;
+        }
         let c = cut(&model.vertices, &plan, [true; SLOTS]);
         for slot in [0, 1, BOOT] {
             match &c.panels[slot] {

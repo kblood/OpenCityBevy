@@ -21,6 +21,7 @@ pub mod copter;
 pub mod den;
 pub mod encounters;
 pub mod estate;
+pub mod farm;
 pub mod fight;
 pub mod finds;
 pub mod horses;
@@ -142,6 +143,7 @@ impl Plugin for JoinPlugin {
         app.add_plugins(wardrobe::WardrobeJoin);
         app.add_plugins(tactics::TacticsJoin);
         app.add_plugins(horses::HorsesJoin);
+        app.add_plugins(farm::FarmJoin);
         app.add_plugins(birds::BirdsJoin);
         app.add_plugins(wildlife::WildlifeJoin);
         app.add_plugins(hunting::HuntingJoin);

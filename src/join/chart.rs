@@ -46,6 +46,7 @@ pub fn chart() -> Chart {
     depot(&mut out);
     wilds(&mut out);
     zoo(&mut out);
+    farm(&mut out);
     for pad in &places::PADS {
         plan(&mut out, Ground::Pad, pad.at, Vec3::splat(places::PAD * 2.0));
     }
@@ -68,6 +69,7 @@ pub fn chart() -> Chart {
         ("Pelicans", v(EDGE - 19.0, MOLE)),
         ("Alligators", LAKE),
         ("Zoo", v(-270.0, -835.0)),
+        ("Farm", v(-806.0, 422.0)),
     ];
     out.names.extend(oc_wilds::places::PLACES.iter().filter(|p| !p.name.is_empty()).map(|p| (p.name, p.middle)));
     out
@@ -218,6 +220,19 @@ fn zoo(out: &mut Chart) {
     }
 }
 
+fn farm(out: &mut Chart) {
+    use oc_farm::places as f;
+    for (ground, plots) in [
+        (Ground::Yard, &[f::PASTURE, f::SHEEP_FIELD, f::BULL_FIELD, f::GOAT_FIELD, f::PLOUGH_FIELD, f::WHEAT, f::STY, f::HEN_RUN][..]),
+        (Ground::Road, &[f::ROAD, f::DRIVE, f::TRACK, f::LANE]),
+        (Ground::Paved, &[f::YARD, f::BACK_YARD]),
+        (Ground::House, &[f::BARN, f::SHED, f::HOUSE, f::TOOLS, f::HEN_HOUSE]),
+    ] {
+        plots.iter().for_each(|p| lay(out, ground, p.0, p.1));
+    }
+    out.patches.push(Patch::oval(Ground::Water, f::POND, f::POND_RADII));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -250,6 +265,7 @@ mod tests {
             ("airfield", Vec2::new(-850.0, 0.0), 6),
             ("stables", Vec2::new(-790.0, 730.0), 4),
             ("depot", depot.middle(), 5),
+            ("farm", Vec2::new(-820.0, 420.0), 5),
             ("harbour", Vec2::new(QUAY, water::PONTOONS[0]), 3),
             ("bay pad", Vec2::new(585.0, -60.0), 3),
         ] {

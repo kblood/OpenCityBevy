@@ -224,7 +224,7 @@ fn voice_of(model: &str) -> ((&'static str, f32), f32) {
         "brannock_muscle" => (a, 0.76),
         "tolvan_box" | "army_scout" => (a, 0.8),
         "army_truck" | "city_bus" => (a, 0.72),
-        "army_tracked" => (a, 0.62),
+        "army_tracked" | "burdock_tractor" => (a, 0.62),
         "ambulance_van" | "tow_truck" => (a, 0.82),
         "fire_engine" => (a, 0.7),
         _ => (a, 1.0),
@@ -275,7 +275,7 @@ pub fn heavy_layer(model: &str, rpm: f32) -> Option<Layer> {
         "city_bus" => 0.95,
         "army_scout" => 1.15,
         "army_tracked" => 0.8,
-        "fire_engine" => 0.9,
+        "fire_engine" | "burdock_tractor" => 0.9,
         "tow_truck" => 1.1,
         _ => return None,
     };

@@ -1,0 +1,76 @@
+# Two jobs of the farmer: the cow on the road that follows a bucket home, and eight eggs. Then a job that is given back.
+#   node scripts/smoke.mjs --play scripts/play/farm-work.txt --out test-results/farm-work
+hour 9
+weather clear
+cash 100
+place -766 424.9 318
+wait 2
+reads 4 talk to agda
+tap e
+reads 4 take the job: the stray cow
+shot 01-agda
+tap e
+reads 5 bucket
+place -662 420.4 90
+face -650 1 420.4 1
+shot 02-cow-on-the-road
+reach 4 lead the cow
+walk -700 420.2
+shot 03-cow-follows
+walk -735 420.2
+walk -787 420.2
+until nogoal 20
+shot 04-cow-home
+state
+
+# Eggs: four in the run, the others where a hen thinks nobody looks
+place -766 424.9 318
+reads 4 talk to agda
+tap e
+reads 5 take the job: the eggs
+tap e
+reach 4 find the eggs
+place -797.6 375.6 220
+reads 3 take the egg
+shot 10-egg-1
+tap e
+place -790.7 374.7 135
+reads 3 take the egg
+tap e
+place -790.7 389.3 45
+reads 3 take the egg
+tap e
+place -803.4 386 270
+reads 3 take the egg
+tap e
+place -783.5 385.7 225
+reads 3 take the egg
+tap e
+place -842.4 430.5 45
+reads 3 take the egg
+shot 15-egg-6
+tap e
+place -818.7 449.6 45
+reads 3 take the egg
+tap e
+place -828 398.3 225
+reads 3 take the egg
+tap e
+until nogoal 4
+reads 4 eight eggs
+state
+
+# The milk round, taken and given back: not with the same press of the key
+place -790.3 436.7 306
+reads 4 talk to pim
+tap e
+reads 4 take the job: the milk
+tap e
+until goal 4
+tap e
+until goal 1
+reads 6 give up
+tap e
+until nogoal 4
+shot 20-given-back
+state

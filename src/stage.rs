@@ -49,6 +49,8 @@ use std::path::PathBuf;
 
 /// Wheels turn only this near the camera, and dents show.
 const WHEELS: f32 = 70.0;
+/// Wheels larger than this are most of what is seen of a tractor: rounder, and drawn three times as far.
+const LARGE: f32 = 0.6;
 /// From this level of the street lamps on, driven cars have their lights on.
 const DARK: f32 = 0.35;
 
@@ -118,19 +120,30 @@ pub type Drawn = (Mesh3d, MeshMaterial3d<Retro>, Aabb, NoAutoAabb);
 #[derive(Resource)]
 pub(crate) struct Pieces {
     pub(crate) bodies: Vec<Drawn>,
-    /// Right and left side; of a bike the fork and both wheels.
+    /// Right and left in front, then the same behind; of a bike the fork and both wheels.
     pub(crate) wheels: Vec<Vec<Drawn>>,
     blob: Drawn,
 }
 
 impl Pieces {
+    /// The wheel number `k` of a car as the works made it.
+    pub(crate) fn wheel(&self, built: usize, k: usize, left: bool) -> &Drawn {
+        &self.wheels[built][(k >= 2) as usize * 2 + left as usize]
+    }
+
     fn of(models: &[crate::car::Model], mut add: impl FnMut((Mesh, Aabb)) -> Drawn) -> Pieces {
         Pieces {
             bodies: models.iter().enumerate().map(|(i, m)| add(car_mesh(&m.vertices, i))).collect(),
             wheels: (models.iter().enumerate())
                 .map(|(i, m)| match &m.bike {
                     Some(b) => [&b.front, &b.wheels[0], &b.wheels[1]].map(|v| add(car_mesh(v, i))).into(),
-                    None => [-1.0, 1.0].map(|side| add(wheel_mesh(m.wheel_radius, side, ARMY.contains(&m.id.as_str())))).into(),
+                    None => {
+                        let army = ARMY.contains(&m.id.as_str());
+                        let mut pair = |k: usize| [-1.0, 1.0].map(|side| add(wheel_mesh(m.radius(k), side, army)));
+                        let front = pair(0);
+                        let rear = if m.radius(0) == m.radius(2) { front.clone() } else { pair(2) };
+                        front.into_iter().chain(rear).collect()
+                    }
                 })
                 .collect(),
             blob: add(blob_mesh()),
@@ -171,15 +184,19 @@ pub(crate) fn car_mesh(vertices: &[[f32; 8]], skin: usize) -> (Mesh, Aabb) {
     b.finish()
 }
 
+/// Half the width of a tyre: lorries have broad ones, and a tractor's have to fit under its mudguards.
+pub(crate) fn tyre_half(radius: f32) -> f32 {
+    (radius * 0.5 - 0.1).clamp(0.105, 0.19)
+}
+
 fn wheel_mesh(radius: f32, outward: f32, army: bool) -> (Mesh, Aabb) {
     let mut b = Builder::default();
-    // Lorries have broad tyres.
-    let half = (radius * 0.5 - 0.1).max(0.105);
+    let half = tyre_half(radius);
     let tyre = Paint::new(0x232428, Layer::Plain);
     // The army has painted steel, others have spokes.
     let (rim, dark) = if army { (0x5c6344, 0x525a3d) } else { (0xb4b8bc, 0x4a4d52) };
     let (rim, dark) = (Paint::new(rim, Layer::Plain), Paint::new(dark, Layer::Plain));
-    let sides = 10;
+    let sides = if radius > LARGE { 16 } else { 10 };
     let at = |r: f32, i: usize, x: f32| {
         let a = i as f32 / sides as f32 * std::f32::consts::TAU;
         Vec3::new(x, a.cos() * r, a.sin() * r)
@@ -456,8 +473,8 @@ fn dress_cars(mut commands: Commands, pieces: Res<Pieces>, fleet: Res<Fleet>, ca
             body: piece(&pieces.bodies[built.model], TAG_TINT | vehicle.paint),
             wheels: match &model.bike {
                 Some(_) => pieces.wheels[built.model].iter().map(|p| piece(p, TAG_TINT | vehicle.paint)).collect(),
-                None => (model.wheels.iter())
-                    .map(|place| piece(&pieces.wheels[built.model][(place[0] > 0.0) as usize], TAG_TINT | 0xffffff))
+                None => (model.wheels.iter().enumerate())
+                    .map(|(k, place)| piece(pieces.wheel(built.model, k, place[0] > 0.0), TAG_TINT | 0xffffff))
                     .collect(),
             },
             blob: piece(&pieces.blob, 0),
@@ -571,15 +588,15 @@ pub(crate) fn show_cars(
                 *at = Transform::from_translation(place).with_rotation(Quat::from_rotation_y(-car.yaw) * car.rotation());
             }
         }
-        let near = distance < WHEELS;
         for (k, wheel) in parts.wheels.iter().enumerate() {
             let Ok((mut at, _, mut shown)) = pieces.get_mut(*wheel) else { continue };
+            let near = distance < if model.radius(k) > LARGE { 3.0 * WHEELS } else { WHEELS };
             let turned = shown.set_if_neq(if near { Visibility::Inherited } else { Visibility::Hidden });
             if near && (moved || turned) {
-                let [x, _, z] = model.wheels[k];
+                let [x, hub, z] = model.wheels[k];
                 let front = k < 2;
                 // Off the ground the wheels hang from the body.
-                let y = (car.wheel_height[k] - car.position.y).max(-0.12) + model.wheel_radius;
+                let y = (car.wheel_height[k] - car.position.y).max(-0.12) + hub;
                 let turn =
                     Quat::from_rotation_y(if front { car.steer } else { 0.0 }) * Quat::from_rotation_x(car.wheel_turn[!front as usize]);
                 *at = Transform::from_xyz(x, y, z - middle).with_rotation(turn);

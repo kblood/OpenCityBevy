@@ -115,6 +115,11 @@ impl Model {
         Vec2::new(self.size[0] * 0.46, self.size[2] * 0.5)
     }
 
+    /// How large a wheel is: its hub is that far above the road. A tractor's are larger behind.
+    pub fn radius(&self, wheel: usize) -> f32 {
+        self.wheels[wheel][1]
+    }
+
     /// Mean of the torque curve at an engine speed.
     fn torque(&self, rpm: f32) -> f32 {
         let curve = &self.tuning.torque_curve;
@@ -262,8 +267,8 @@ impl Car {
             self.braking = speed < before - 1.2 * dt && speed > 0.2 || speed.abs() < 0.05;
             let steer = if speed.abs() > 0.5 { (self.yaw_rate * model.tuning.wheelbase / speed).atan() } else { self.steer };
             self.steer += (steer.clamp(-0.6, 0.6) - self.steer) * (8.0 * dt).min(1.0);
-            for turn in &mut self.wheel_turn {
-                *turn = (*turn + speed / model.wheel_radius * dt) % TAU;
+            for (k, turn) in self.wheel_turn.iter_mut().enumerate() {
+                *turn = (*turn + speed / model.radius(k * 2) * dt) % TAU;
             }
         }
         self.wheel_height = [at.y; 4];
@@ -449,9 +454,9 @@ impl Car {
         self.yaw += self.yaw_rate * dt;
         self.position.x += self.velocity.x * dt;
         self.position.z += self.velocity.y * dt;
-        self.wheel_turn[0] += new_x / model.wheel_radius * dt;
+        self.wheel_turn[0] += new_x / model.radius(0) * dt;
         if !(pedals.handbrake && new_x.abs() > 0.5) {
-            self.wheel_turn[1] += new_x / model.wheel_radius * dt;
+            self.wheel_turn[1] += new_x / model.radius(2) * dt;
         }
         for turn in &mut self.wheel_turn {
             *turn %= std::f32::consts::TAU;
@@ -631,7 +636,7 @@ mod tests {
     use crate::collide::{Kind, Obb};
 
     fn model(id: &str) -> Model {
-        Model::read(&Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("assets/cars/{id}.json"))).unwrap()
+        Model::read(&crate::game::car_file(&Path::new(env!("CARGO_MANIFEST_DIR")).join("assets"), id, "json")).unwrap()
     }
     const IDS: [&str; 6] = ["mote_hatch", "vireo_coupe", "halden_suv", "linden_saloon", "skarv_gt", "tolvan_box"];
 
@@ -659,6 +664,28 @@ mod tests {
             assert!(car.resting(), "{id}: {car:?}");
             assert!(car.position.z - from < speed * speed / 7.0, "{id}: long stop");
         }
+    }
+
+    /// The game draws a wheel round its hub, as large as the hub is high: it neither floats nor sinks into the road. Only the
+    /// tractor has larger ones behind; those stand on the road and turn more slowly.
+    #[test]
+    fn all_wheels_stand_on_the_road() {
+        use crate::game::{ARMY, CARS, TRANSIT};
+        for id in CARS.iter().chain(&ARMY).chain(&TRANSIT) {
+            let m = model(id);
+            for k in 0..4 {
+                let large = *id == "burdock_tractor" && k >= 2;
+                let same = (m.radius(k) - m.wheel_radius).abs() < 0.001;
+                assert!(if large { m.radius(k) == 0.8 } else { same }, "{id} wheel {k}: {} {}", m.radius(k), m.wheel_radius);
+                assert_eq!(m.radius(k), m.radius(k ^ 1), "{id}");
+            }
+        }
+        let (m, world) = (model("burdock_tractor"), World::default());
+        let mut car = Car::new(Vec3::ZERO, 0.0);
+        run(&mut car, &m, &world, Pedals { drive: 0.3, ..Default::default() }, 0.8);
+        let [front, rear] = car.wheel_turn;
+        let far = car.position.z;
+        assert!(far > 0.1 && (front - far / 0.42).abs() < 0.02 * front && (rear - far / 0.8).abs() < 0.02 * rear, "{far}: {front} {rear}");
     }
 
     #[test]

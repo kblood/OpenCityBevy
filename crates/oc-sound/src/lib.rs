@@ -10,6 +10,7 @@ pub mod birds;
 pub mod desk;
 pub mod drive;
 pub mod gators;
+pub mod farm;
 pub mod guitar;
 pub mod guns;
 pub mod horses;
