@@ -664,25 +664,28 @@ fn a_tour_with_company_a_view_and_a_borrowed_boat() {
     assert!(game.app.world().get::<Vehicle>(boat).is_some());
 }
 
+/// A parked plane is a wall of the city until it moves, and in that moment whoever comes along thinks out their way to it.
 #[test]
 fn a_companion_comes_into_the_car_and_goes_on_talking() {
-    let mut game = Game::with(LESSON);
-    let hero = game.hero;
-    game.start_guest();
-    game.put(hero, -60.0, 40.0);
-    assert!(game.until(20.0, |g| g.res::<Goal>().text == "Listen."));
-    let (who, car) = (game.extra("bo"), game.extra("car"));
-    // Like a parked plane, which is a wall of the city until it moves.
-    let hull = Obb::new(Vec3::new(-60.0, 1.0, -10.0), Vec3::new(9.0, 2.4, 7.0), 0.0, 0.0, Kind::Solid);
-    game.app.world_mut().resource_mut::<Town>().solids = Arc::new(World::from_boxes(vec![hull]));
-    game.send(GetIn { who: hero, car, seat: 0, force: false });
-    game.wait(CLIMB as f32 + 0.6);
-    game.app.world_mut().resource_mut::<Town>().solids = default();
-    // The pavements would lead Bo twice as far, by the corner of the streets.
-    let there = |g: &mut Game| g.app.world().get::<Seated>(who).is_some_and(|s| s.car == car);
-    assert!(game.until(16.0, there), "Bo stands at {}", game.at(who));
-    assert!(game.until(15.0, |g| !g.res::<Log>().ended.is_empty()), "the talk goes on in the car");
-    assert_eq!(game.res::<Log>().ended, [true]);
+    // By the pavements it is twice as far to the first place. To the other they do set out that way, and must see that it is free.
+    for (place, seconds) in [(Vec2::new(-60.0, -10.0), 16.0), (Vec2::new(60.0, -60.0), 42.0)] {
+        let mut game = Game::with(LESSON);
+        let hero = game.hero;
+        game.start_guest();
+        game.put(hero, -60.0, 40.0);
+        assert!(game.until(20.0, |g| g.res::<Goal>().text == "Listen."));
+        let (who, car) = (game.extra("bo"), game.extra("car"));
+        game.put(car, place.x, place.y);
+        let hull = Obb::new(Vec3::new(place.x, 1.0, place.y), Vec3::new(9.0, 2.4, 7.0), 0.0, 0.0, Kind::Solid);
+        game.app.world_mut().resource_mut::<Town>().solids = Arc::new(World::from_boxes(vec![hull]));
+        game.send(GetIn { who: hero, car, seat: 0, force: false });
+        game.wait(CLIMB as f32 + 0.6);
+        game.app.world_mut().resource_mut::<Town>().solids = default();
+        let there = |g: &mut Game| g.app.world().get::<Seated>(who).is_some_and(|s| s.car == car);
+        assert!(game.until(seconds, there), "{place}: Bo stands at {}", game.at(who));
+        assert!(game.until(15.0, |g| !g.res::<Log>().ended.is_empty()), "the talk goes on in the car");
+        assert_eq!(game.res::<Log>().ended, [true]);
+    }
 }
 
 #[test]

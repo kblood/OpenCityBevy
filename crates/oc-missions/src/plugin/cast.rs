@@ -64,6 +64,8 @@ pub struct Extra {
     pub saved: u8,
     path: Vec<Vec2>,
     path_to: Vec2,
+    /// When they last looked whether that is still the way.
+    looked: f64,
     stood: f32,
     side: f32,
 
@@ -307,6 +309,20 @@ fn calm(act: &mut Act, to: Act) {
     }
 }
 
+/// How often somebody looks whether they can go straight there by now.
+const LOOK_SECONDS: f64 = 1.5;
+/// On an airfield or a big yard the nearest pavement is farther off than this, and nobody goes there first.
+const OPEN: f32 = 12.0;
+
+/// How far the nearest pavement is.
+fn astray(map: &Map, p: Vec2) -> f32 {
+    map.pavement(p).map_or(f32::INFINITY, |n| n.0.distance(p))
+}
+/// Near by or in the open, with nothing in between.
+fn free_line(st: &Stage, map: &Map, from: Vec2, to: Vec2) -> bool {
+    (from.distance(to) < 16.0 || astray(map, from).min(astray(map, to)) > OPEN) && st.clear(from, to)
+}
+
 impl Extra {
     fn new(entity: Entity, job: Job, id: &str, car: bool, yaw: f32, now: f64) -> Extra {
         Extra {
@@ -332,6 +348,7 @@ impl Extra {
             saved: 0,
             path: Vec::new(),
             path_to: Vec2::INFINITY,
+            looked: now,
             stood: 0.0,
             side: 1.0,
             driver: Driver::default(),
@@ -367,9 +384,14 @@ impl Extra {
             self.stand(st, self.yaw, Act::Move);
             return true;
         }
-        if self.path.is_empty() || self.path_to.distance(to) > 2.5 {
+        // What stood in the way when it was thought out may be gone: a plane that has moved, a gate that has opened.
+        let look = self.path.len() > 1 && st.now() - self.looked > LOOK_SECONDS;
+        if look {
+            self.looked = st.now();
+        }
+        if self.path.is_empty() || self.path_to.distance(to) > 2.5 || look && free_line(st, map, pose.at, to) && st.no_step(pose.at, to) {
             self.path = self.way(st, map, pose.at, to);
-            self.path_to = to;
+            (self.path_to, self.looked) = (to, st.now());
         }
         if self.path.len() == 1 {
             self.path[0] = to;
@@ -385,6 +407,7 @@ impl Extra {
             way = (way * 0.3 + left(way) * self.side).normalize();
             if self.stood > 2.2 {
                 (self.stood, self.side) = (0.0, -self.side);
+                self.path.clear();
             }
         }
         if let Ok((mut walk, mut act)) = st.limbs.get_mut(self.entity) {
@@ -402,13 +425,11 @@ impl Extra {
         let floor = st.bodies.get(self.entity).map_or(0.0, |b| b.1.at.y);
         let round = |a: Vec2, b: Vec2, floor: f32| way_round(&st.town.solids, a, floor, b, (a.distance(b) * 3.0 + 12.0).min(DOORS));
         let off = from.distance(to);
-        // On an airfield or a big yard the nearest pavement is far off, and nobody goes there first.
-        let astray = |p: Vec2| map.pavement(p).map_or(f32::INFINITY, |n| n.0.distance(p));
-        let (a, b) = (astray(from), astray(to));
-        let direct = off < 16.0 || a.min(b) > 12.0;
-        if direct && st.clear(from, to) {
+        if free_line(st, map, from, to) {
             return vec![to];
         }
+        let (a, b) = (astray(map, from), astray(map, to));
+        let direct = off < 16.0 || a.min(b) > OPEN;
         if direct
             && off < DOORS
             && let Some(way) = round(from, to, floor)

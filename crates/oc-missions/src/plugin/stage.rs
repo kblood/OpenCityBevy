@@ -184,6 +184,13 @@ impl Stage<'_, '_> {
         off < 0.5 || self.town.solids.sweep(a, (b - a) / off, off, 0.1) > off - 0.4
     }
 
+    /// Nor anything low to walk against, such as a counter or a crate.
+    pub fn no_step(&self, from: Vec2, to: Vec2) -> bool {
+        let (a, b) = (self.ground(from) + Vec3::Y * 0.6, self.ground(to) + Vec3::Y * 0.6);
+        let off = a.distance(b);
+        off < 0.5 || self.town.solids.sweep(a, (b - a) / off, off, 0.3) > off - 0.4
+    }
+
     /// Free metres in front of a car: other cars, and people on their feet.
     pub fn gap(&self, me: Entity, pose: Pose) -> f32 {
         let way = forward(pose.yaw);
