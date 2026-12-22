@@ -45,6 +45,8 @@ pub struct Other {
     pub half: Vec2,
     pub velocity: Vec2,
     pub person: bool,
+    /// Its siren is on.
+    pub siren: bool,
 }
 
 /// A bus on its line, near or far: how far along it is, and how long it still stands.
@@ -163,6 +165,16 @@ pub fn before(route: &Route, s: f32, speed: f32, others: &[Other]) -> f32 {
     free
 }
 
+/// How fast a bus may go while somebody with a siren comes up behind it: at a walk, so that they get by.
+pub fn give_way(at: Vec2, yaw: f32, others: &[Other]) -> f32 {
+    let way = ahead(yaw);
+    let comes = |o: &Other| {
+        let to = o.at - at;
+        o.siren && o.velocity.dot(way) > 4.0 && (-45.0..2.0).contains(&to.dot(way)) && to.perp_dot(way).abs() < 8.0
+    };
+    if others.iter().any(comes) { 2.5 } else { f32::INFINITY }
+}
+
 /// Whether nobody will be where the bus goes while it crosses.
 pub fn clear(route: &Route, gate: &Gate, others: &[Other]) -> bool {
     let (from, yaw) = route.path.around(gate.s);
@@ -200,7 +212,9 @@ pub fn at_gate(route: &Route, s: f32, rig: &Rig, others: &[Other], lamp: impl Fn
     }
     let near = room < 14.0;
     let lamp = lamp(gate);
-    if may_enter(gate, lamp, room, rig.speed, rig.waited, near && clear(route, gate, others)) {
+    // A siren goes first, also on green.
+    let called = near && rig.waited < PATIENCE && others.iter().any(|o| o.siren && !clear(route, gate, std::slice::from_ref(o)));
+    if !called && may_enter(gate, lamp, room, rig.speed, rig.waited, near && clear(route, gate, others)) {
         // Its turn lasts until it is over the line, or it would stop again at once.
         return (f32::INFINITY, rig.waited > 0.0);
     }
@@ -222,7 +236,7 @@ mod tests {
 
     const DT: f32 = 1.0 / 60.0;
     fn car(at: [f32; 2], yaw: f32, speed: f32) -> Other {
-        Other { at: at.into(), yaw, half: Vec2::new(0.95, 2.3), velocity: ahead(yaw) * speed, person: false }
+        Other { at: at.into(), yaw, half: Vec2::new(0.95, 2.3), velocity: ahead(yaw) * speed, person: false, siren: false }
     }
     /// Drives until it stands at a stop, or `seconds` are over.
     fn drive(route: &Route, run: &mut Run, rig: &mut Rig, seconds: f32, others: &[Other], lamp: Lamp) -> bool {
@@ -288,6 +302,29 @@ mod tests {
         assert!(!may_enter(stop, None, 0.5, 0.0, 0.2, true) && may_enter(stop, None, 0.5, 0.0, 1.0, true));
         // Somebody comes from the front, or is long gone.
         assert!(!clear(&r, &r.gates[0], &[car([215.0, -3.0], -1.57, 9.0)]) && clear(&r, &r.gates[0], &[car([215.0, -3.0], 1.57, 9.0)]));
+    }
+
+    #[test]
+    fn it_lets_a_siren_through() {
+        let r = ring();
+        let siren = |at, yaw, speed| Other { siren: true, ..car(at, yaw, speed) };
+        let east = std::f32::consts::FRAC_PI_2;
+        let at = Vec2::new(60.0, 0.0);
+        assert_eq!(give_way(at, east, &[siren([30.0, 0.0], east, 15.0)]), 2.5);
+        for o in
+            [car([30.0, 0.0], east, 15.0), siren([30.0, 0.0], east, 0.0), siren([90.0, 0.0], east, 15.0), siren([30.0, 0.0], -east, 15.0)]
+        {
+            assert!(give_way(at, east, &[o]).is_infinite(), "{o:?}");
+        }
+        // Straight on at a green light: a car that crosses has to wait, a siren has not, and for good nobody holds the bus.
+        let mut gated = ring();
+        gated.gates[0].turn = Turn::Straight;
+        let (s, mut rig) = (r.gates[0].s - 6.0, Rig::new(&gated, r.gates[0].s - 6.0));
+        let cross = [215.0, -3.0];
+        let go = |rig: &Rig, o: Other| at_gate(&gated, s, rig, &[o], |_| Some(Lamp::Green)).0;
+        assert!(go(&rig, car(cross, -east, 9.0)).is_infinite() && go(&rig, siren(cross, -east, 9.0)) < 6.0);
+        rig.waited = 13.0;
+        assert!(go(&rig, siren(cross, -east, 9.0)).is_infinite());
     }
 
     #[test]

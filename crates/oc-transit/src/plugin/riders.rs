@@ -112,6 +112,11 @@ pub(super) fn queue(
         if !go(flat(from_frame(body.at, body.yaw, FRONT_DOOR)), 0.95) {
             return true;
         }
+        if vehicle.seats[seat as usize].is_some() {
+            // Somebody else sat down there meanwhile.
+            w.boards = None;
+            return true;
+        }
         vehicle.seats[seat as usize] = Some(w.who);
         *walk = Walk::default();
         act.set_if_neq(Act::Sit);
@@ -140,22 +145,27 @@ pub(super) fn aboard(clock: Res<Clock>, mut office: ResMut<Office>, mut out: Out
             }
             let at = stop.off(usize::from(r.seat & 1));
             out.teleport.write(Teleport { who: r.who, at: Vec3::new(at.x, KERB, at.y), yaw: yaw_of(-stop.way) });
-            p.leaving.push((r.who, clock.seconds + 6.0));
+            p.leaving.push((r.who, clock.seconds, clock.seconds + 600.0));
             false
         });
     }
 }
 
-/// At shots nobody waits for a bus, and no bus waits for anybody.
+/// At shots nobody waits for a bus, and no bus waits for anybody. Nor does the queue stand by when somebody is struck in it.
 pub(super) fn hear(clock: Res<Clock>, mut office: ResMut<Office>, mut alarms: MessageReader<Alarm>, mut release: MessageWriter<Release>) {
-    for a in alarms.read().filter(|a| matches!(a.kind, AlarmKind::Gunshot | AlarmKind::Blast)) {
+    for a in alarms.read() {
         let (at, p) = (flat(a.at), &mut *office);
-        if p.queue.place.is_some_and(|q| q.stop().shelter.distance(at) < 45.0) && !p.queue.folk.is_empty() {
+        let loud = matches!(a.kind, AlarmKind::Gunshot | AlarmKind::Blast);
+        if !loud && !matches!(a.kind, AlarmKind::Fight | AlarmKind::Body) {
+            continue;
+        }
+        let reach = if loud { 45.0 } else { 14.0 };
+        if p.queue.place.is_some_and(|q| q.stop().shelter.distance(at) < reach) && !p.queue.folk.is_empty() {
             // They run like everybody else in the street.
             release.write_batch(p.queue.folk.drain(..).map(|w| Release { entity: w.who, to: "people" }));
             p.queue.next = clock.seconds + 120.0;
         }
-        for coach in p.fleet.iter_mut().filter(|c| c.real.as_ref().is_some_and(|r| r.rig.pose().0.distance(at) < 45.0)) {
+        for coach in p.fleet.iter_mut().filter(|c| loud && c.real.as_ref().is_some_and(|r| r.rig.pose().0.distance(at) < 45.0)) {
             coach.run.stands = coach.run.stands.min(0.3);
         }
     }

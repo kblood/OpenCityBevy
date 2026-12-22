@@ -1,4 +1,4 @@
-# Public transport: a stop, a bus ride with skip, a stolen bus, the Hangline, the ferry, and a taxi to one's own mark.
+# Public transport: rides on all three bus lines, a stolen bus, the Hangline, the ferry there and on, and a death on the way.
 #   node scripts/smoke.mjs --play scripts/play/transit.txt --out test-results/transit
 wait 2
 tap backspace 3
@@ -33,6 +33,34 @@ until foot 10
 wait 1
 state
 shot 5-off-again
+# Line 20, from Harbor Street to Quayside.
+place 295.4 478.2 0
+wait 1
+reads 6 20 Quayside
+tap e
+reads 120 Ride line 20
+tap e
+reads 6 next Quayside
+tap e
+reads 8 get off
+tap f
+until foot 10
+state
+shot 5a-line-20
+# Line 30, from Meridian West to Ibis Avenue, where line 20 stops too.
+place -88.4 13.8 90
+wait 1
+reads 6 30 Ibis Avenue
+tap e
+reads 120 Ride line 30
+tap e
+reads 6 next Ibis Avenue
+tap e
+reads 8 get off
+tap f
+until foot 10
+state
+shot 5b-line-30
 # Night, for the lamps in the bus, on its boards and at the stop.
 hour 22
 place -13.8 -70 0
@@ -51,6 +79,9 @@ hold w 6
 state
 shot 8-driving-the-bus
 out
+# No skipping ahead with the police about.
+stars 0
+until nostars 10
 # The Hangline: up the stairs, a ride, and the skip.
 hour 15
 place 15.9 0 90
@@ -76,6 +107,18 @@ shot 13-next-station
 hour 22
 wait 1
 shot 14-line-at-night
+# Dies on the next ride, and wakes up in the hospital and not in the car.
+tap e
+wait 1
+reads 60 Ride the Hangline
+tap e
+wait 16
+die
+until dead 5
+until alive 40
+wait 3
+state
+shot 14a-hospital
 # The ferry, from Harbor Pier.
 hour 17
 put 653.2 -1.4 415 90
@@ -99,6 +142,18 @@ until foot 10
 wait 1
 state
 shot 18-landed
+# And on from there with the same boat.
+reads 10 Ferry to
+tap e
+until car 10
+reads 40 skip to it
+tap e
+reads 6 get off
+tap f
+until foot 10
+wait 1
+state
+shot 18a-next-landing
 # The map with the lines.
 tap m
 wait 1

@@ -42,7 +42,7 @@ fn stand_in(
         MessageReader<Release>,
     )>,
     mut cars: Query<(&mut Body, &mut Vehicle, Option<&Steer>), Without<Person>>,
-    mut people: Query<(&mut Body, Option<&Seated>), With<Person>>,
+    mut people: Query<(&mut Body, Option<&Seated>, Entity), With<Person>>,
     mut told: MessageWriter<GotIn>,
     mut left: MessageWriter<GotOut>,
 ) {
@@ -90,7 +90,7 @@ fn stand_in(
     for m in asked.p4().read() {
         let sits = people.get(m.who).ok().and_then(|p| p.1.copied());
         stands(m.who, Some(m.at), sits, &mut commands);
-        if let Ok((mut body, _)) = people.get_mut(m.who) {
+        if let Ok((mut body, ..)) = people.get_mut(m.who) {
             body.at = m.at;
         }
     }
@@ -103,9 +103,12 @@ fn stand_in(
         let step = way.clamp_length_max(0.6);
         (body.at, body.velocity) = (body.at + step, if way.length() > 1.0 { step / 0.05 } else { Vec3::ZERO });
     }
-    for (mut body, seated) in &mut people {
-        if let Some(car) = seated.and_then(|s| cars.get(s.car).ok()) {
-            body.at = car.0.at;
+    for (mut body, seated, who) in &mut people {
+        if let Some(s) = seated
+            && let Ok((car, vehicle, _)) = cars.get(s.car)
+            && vehicle.seats[s.seat as usize] == Some(who)
+        {
+            body.at = car.at;
         }
     }
 }
@@ -164,6 +167,18 @@ impl Game {
     }
     fn at(&self) -> Vec3 {
         self.app.world().get::<Body>(self.me).unwrap().at
+    }
+    fn get<C: Component>(&self, who: Entity) -> &C {
+        self.app.world().get::<C>(who).unwrap()
+    }
+    fn stars(&mut self, stars: u8) {
+        self.app.world_mut().resource_mut::<Wanted>().stars = stars;
+    }
+    /// As the hospital, the police, a mission or a saved game do it.
+    fn sent_to(&mut self, at: Vec3) {
+        let who = self.me;
+        self.app.world_mut().write_message(Teleport { who, at, yaw: 0.0 });
+        (0..4).for_each(|_| _ = self.tick(false));
     }
     fn has<C: Component>(&self) -> bool {
         self.app.world().get::<C>(self.me).is_some()
@@ -254,4 +269,112 @@ fn the_ferry_carries_the_player_to_the_next_landing() {
     g.tick(false);
     assert!(g.app.world().resource::<Office>().ferry.boat.is_none());
     g.until("NO FERRY FOR NOW", 1);
+}
+
+const HOSPITAL: Vec3 = Vec3::new(-40.0, 0.2, 170.0);
+
+/// On board of a car of the Hangline that is between two stations.
+fn under_way() -> Game {
+    let mut g = Game::new(STATIONS[2].off(1.0), Vec3::X);
+    g.until("E  RIDE THE HANGLINE TO", 400);
+    g.tick(true);
+    g.until("E  SKIP TO IT", 20);
+    g
+}
+
+#[test]
+fn whoever_is_sent_elsewhere_from_the_hangline_stays_there() {
+    let mut g = under_way();
+    g.sent_to(HOSPITAL);
+    assert!(g.at() == HOSPITAL && !g.has::<Hangs>(), "{}", g.at());
+    assert_eq!(g.get::<Motion>(g.me), &Motion::Free);
+}
+
+#[test]
+fn the_hangline_leaves_the_dead_and_the_fallen_as_they_are() {
+    let mut g = under_way();
+    let me = g.me;
+    g.app.world_mut().entity_mut(me).insert(Act::Limp);
+    let text = g.tick(false);
+    let from = g.at().x;
+    let text = text + &g.tick(true);
+    assert!(text.is_empty(), "nobody presses E lying down: {text}");
+    assert!(g.get::<Act>(me) == &Act::Limp && g.get::<Motion>(me) == &Motion::Free, "core can get them up again");
+    assert!(g.has::<Hangs>() && g.at().x != from && g.at().y > 5.0, "they lie in the car, which goes on");
+    g.app.world_mut().entity_mut(me).insert(Act::Move);
+    assert!(g.tick(false).contains("HANGLINE"));
+    assert_eq!(g.get::<Motion>(me), &Motion::Guided);
+}
+
+#[test]
+fn nobody_skips_ahead_with_the_police_after_them() {
+    let mut g = under_way();
+    g.stars(2);
+    let from = g.at();
+    let text = g.tick(true);
+    assert!(text.contains("HANGLINE") && !text.contains("SKIP"), "{text}");
+    g.tick(false);
+    assert!(g.at().distance(from) < 3.0, "{} {from}", g.at());
+    g.stars(0);
+    g.until("E  SKIP TO IT", 1);
+}
+
+#[test]
+fn whoever_is_sent_elsewhere_from_the_ferry_stays_there_and_pays_for_the_next_ride() {
+    let mut g = Game::new(LANDINGS[0].deck(), Vec3::NEG_X);
+    g.until("E  FERRY TO HARBOR PIER - $4", 300);
+    g.tick(true);
+    g.tick(false);
+    assert!(g.has::<Seated>());
+    g.sent_to(HOSPITAL);
+    assert!(g.at() == HOSPITAL && !g.has::<Seated>(), "{}", g.at());
+    // Back again they pay again.
+    g.sent_to(LANDINGS[0].deck());
+    g.until("E  FERRY TO", 600);
+    g.tick(true);
+    g.tick(false);
+    assert_eq!(g.paid, [-4, -4]);
+    // The skipper dies: the ferry goes no farther, and nobody lies at the helm.
+    let boat = g.app.world().resource::<Office>().ferry.boat.unwrap();
+    assert!(g.get::<Steer>(boat.car).to == LANDINGS[0].berth, "it is held at the pier");
+    g.app.world_mut().entity_mut(boat.skipper).insert(Dead { since: 0.0, by: None });
+    (0..3).for_each(|_| _ = g.tick(false));
+    let office = g.app.world().resource::<Office>();
+    assert!(office.ferry.boat.is_none() && !office.ferry.paid);
+    assert!(g.get::<Vehicle>(boat.car).seats[0].is_none() && g.app.world().get::<Steer>(boat.car).is_none());
+}
+
+#[test]
+fn a_thief_has_the_time_to_pull_the_driver_out() {
+    let stop = &LINES[0].stops[1];
+    let at = stop.shelter + stop.way * 3.0 - crate::right(crate::yaw_of(stop.way)) * 1.5;
+    let mut g = Game::new(Vec3::new(at.x, 0.16, at.y), Vec3::Z);
+    g.until("E  RIDE LINE 10 LAKE ROAD", 240);
+    let office = g.app.world().resource::<Office>();
+    let real = office.fleet.iter().filter_map(|c| c.real.as_ref()).min_by_key(|r| r.rig.pose().0.distance(at) as i32).unwrap();
+    let (bus, driver) = (real.car, real.driver);
+    // Core gives the bus to the thief as soon as they go for the door.
+    g.app.world_mut().entity_mut(bus).insert(Owner("core"));
+    (0..80).for_each(|_| _ = g.tick(false));
+    assert_eq!(g.get::<Vehicle>(bus).seats[0], Some(driver), "still at the wheel after four seconds");
+    (0..100).for_each(|_| _ = g.tick(false));
+    assert!(g.get::<Vehicle>(bus).seats[0].is_none() && g.get::<Owner>(driver) == &Owner("people"));
+}
+
+#[test]
+fn a_press_is_for_what_is_shown() {
+    let mut prompt = Prompt { text: "E  STOP CALL".into(), rank: 60 };
+    assert!(!press(&mut prompt, 21, "E  RIDE", true) && prompt.rank == 60);
+    let mut prompt = Prompt { text: "E  SHOP".into(), rank: 5 };
+    assert!(!press(&mut prompt, 21, "E  RIDE", false) && press(&mut prompt, 21, "E  RIDE", true));
+}
+
+#[test]
+fn a_concrete_barrier_is_in_the_way_and_a_post_or_a_beam_is_not() {
+    use oc_city::collide::Kind;
+    let solid = |at: [f32; 3], size: [f32; 3]| barrier(&Obb::new(at.into(), size.into(), 0.4, 0.0, Kind::Solid));
+    let b = solid([8.0, 0.475, 3.0], [2.2, 0.95, 0.6]).unwrap();
+    assert!((b.yaw - 0.4).abs() < 1e-4 && b.half.distance(Vec2::new(1.1, 0.3)) < 1e-5 && b.at == Vec2::new(8.0, 3.0));
+    assert!(solid([0.0, 2.0, 0.0], [0.14, 4.0, 0.14]).is_none() && solid([0.0, 8.7, 0.0], [20.0, 0.8, 0.4]).is_none());
+    assert!(solid([0.0, 0.02, 0.0], [3.0, 0.04, 3.0]).is_none());
 }

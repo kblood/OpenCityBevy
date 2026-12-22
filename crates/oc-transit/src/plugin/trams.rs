@@ -6,7 +6,7 @@ use crate::{
     tram::{self, CAR, CAR_MIDDLE, FARE, STATIONS, Station, TRACK},
     wants::Hangs,
 };
-use oc_contract::{Action, Motion, Wallet};
+use oc_contract::{Action, Motion, Wallet, Wanted};
 
 /// Cars at least this far away may skip ahead unseen.
 const AWAY: f32 = 160.0;
@@ -22,7 +22,7 @@ fn comes(car: usize, clock: f32, station: usize) -> f32 {
 
 /// Lets the cars run, and the player get on, wait, skip ahead and get off.
 pub(super) fn tickets(
-    (clock, pressed, wallet): (Res<Clock>, Res<Pressed>, Res<Wallet>),
+    (clock, pressed, wallet, wanted): (Res<Clock>, Res<Pressed>, Res<Wallet>, Res<Wanted>),
     mut office: ResMut<Office>,
     mut hang: ResMut<Hangline>,
     mut prompt: Offers,
@@ -33,29 +33,20 @@ pub(super) fn tickets(
     if !hang.open {
         return;
     }
-    let before = hang.clock;
-    hang.clock = (before + clock.dt) % tram::period();
+    hang.clock = (hang.clock + clock.dt) % tram::period();
     let Some(me) = office.me else { return };
     let tap = me.free && pressed.now(Action::Interact);
     if let Some(car) = office.hangs {
-        let mut end = |office: &mut Office| {
-            office.hangs = None;
-            commands.entity(me.who).try_remove::<Hangs>();
-            if let Ok(mut motion) = motions.get_mut(me.who) {
-                motion.set_if_neq(Motion::Free);
-            }
-        };
-        // Somebody else has moved them: the hospital, the police, a mission, a saved game.
-        if me.seat.is_some() || me.at.distance(stand(car, before)) > 4.0 {
-            end(&mut office);
-            return;
-        }
         let now = tram::car(car, hang.clock);
         if let Some((station, left)) = now.at {
             let s = &STATIONS[station];
-            prompt.offer(21, format!("{} · E  GET OFF · NEXT {}", s.name.to_uppercase(), STATIONS[now.next].name.to_uppercase()));
-            if tap {
-                end(&mut office);
+            let text = format!("{} · E  GET OFF · NEXT {}", s.name.to_uppercase(), STATIONS[now.next].name.to_uppercase());
+            if me.free && press(&mut prompt, 21, text, tap) {
+                office.hangs = None;
+                commands.entity(me.who).try_remove::<Hangs>();
+                if let Ok(mut motion) = motions.get_mut(me.who) {
+                    motion.set_if_neq(Motion::Free);
+                }
                 out.teleport.write(Teleport { who: me.who, at: s.off(tram::side(car)), yaw: s.up * -std::f32::consts::FRAC_PI_2 });
                 out.sound("door", None, 0.5, 1.2);
             } else if left < clock.dt * 1.5 {
@@ -63,8 +54,10 @@ pub(super) fn tickets(
             }
             return;
         }
-        prompt.offer(21, format!("HANGLINE · NEXT {} · E  SKIP TO IT", STATIONS[now.next].name.to_uppercase()));
-        if tap {
+        // With the police after them it would be a way to vanish.
+        let skip = if wanted.stars == 0 { " · E  SKIP TO IT" } else { "" };
+        let text = format!("HANGLINE · NEXT {}{skip}", STATIONS[now.next].name.to_uppercase());
+        if me.free && press(&mut prompt, 21, text, tap) && wanted.stars == 0 {
             hang.clock = (hang.clock + comes(car, hang.clock, now.next) + 0.2) % tram::period();
             out.sound("chime", None, 0.4, 1.2);
         }
@@ -77,7 +70,7 @@ pub(super) fn tickets(
     let s = &STATIONS[station];
     if !s.holds(me.at) {
         if (me.at.x - s.foot).abs() < 4.0 && me.at.y < 1.0 && far < 30.0 {
-            prompt.offer(4, format!("HANGLINE {} · UP THE STAIRS - ${FARE} A RIDE", s.name.to_uppercase()));
+            prompt.offer(3, format!("HANGLINE {} · UP THE STAIRS - ${FARE} A RIDE", s.name.to_uppercase()));
         }
         return;
     }
@@ -90,9 +83,8 @@ pub(super) fn tickets(
             prompt.offer(21, format!("HANGLINE TO {next} · A RIDE IS ${FARE}"));
             return;
         }
-        prompt.offer(21, format!("E  RIDE THE HANGLINE TO {next} - ${FARE}"));
-        if tap {
-            office.hangs = Some(car);
+        if press(&mut prompt, 21, format!("E  RIDE THE HANGLINE TO {next} - ${FARE}"), tap) {
+            (office.hangs, office.held) = (Some(car), me.at);
             commands.entity(me.who).insert(Hangs { car });
             if let Ok(mut motion) = motions.get_mut(me.who) {
                 motion.set_if_neq(Motion::Guided);
@@ -105,19 +97,31 @@ pub(super) fn tickets(
     let toward = if east { STATIONS[STATIONS.len() - 1].name } else { STATIONS[0].name };
     let can_wait = seconds > 25.0 && (0..2).all(|c| (tram::car(c, hang.clock).x - me.at.x).abs() > AWAY);
     let wait = if can_wait { " · E  WAIT" } else { "" };
-    prompt.offer(6, format!("HANGLINE TO {} · {}{wait}", toward.to_uppercase(), minutes(seconds)));
-    if tap && can_wait {
+    if press(&mut prompt, 6, format!("HANGLINE TO {} · {}{wait}", toward.to_uppercase(), minutes(seconds)), tap) && can_wait {
         hang.clock = (hang.clock + seconds - 14.0) % tram::period();
     }
 }
 
-/// Whoever rides goes with the car.
-pub(super) fn carry(office: Res<Office>, hang: Res<Hangline>, mut player: Query<(&mut Body, &mut Act, &mut Motion), With<Player>>) {
+/// Whoever rides goes with the car, unless somebody else has moved them since: the hospital, the police, a mission, a saved game. Those are
+/// answered just before this, and have the last word.
+pub(super) fn carry(
+    mut office: ResMut<Office>,
+    hang: Res<Hangline>,
+    mut commands: Commands,
+    mut player: Query<(Entity, &mut Body, &Act, &mut Motion, Has<Seated>), With<Player>>,
+) {
     let Some(car) = office.hangs else { return };
-    let Ok((mut body, mut act, mut motion)) = player.single_mut() else { return };
+    let Ok((me, mut body, act, mut motion, sits)) = player.single_mut() else { return };
+    if sits || body.at.distance(office.held) > 1.0 {
+        office.hangs = None;
+        commands.entity(me).try_remove::<Hangs>();
+        motion.set_if_neq(Motion::Free);
+        return;
+    }
     let now = tram::car(car, hang.clock);
     let way = if now.speed != 0.0 { now.speed } else { STATIONS[now.next].x() - now.x };
     (body.at, body.yaw, body.velocity) = (stand(car, hang.clock), way.signum() * std::f32::consts::FRAC_PI_2, Vec3::ZERO);
-    act.set_if_neq(Act::Move);
-    motion.set_if_neq(Motion::Guided);
+    office.held = body.at;
+    // Core gets those up again who have been knocked down, but only while they are free.
+    motion.set_if_neq(if *act == Act::Limp { Motion::Free } else { Motion::Guided });
 }

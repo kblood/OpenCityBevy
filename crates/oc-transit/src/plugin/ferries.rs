@@ -7,7 +7,7 @@ use crate::{
     wants::Steer,
     yaw_of,
 };
-use oc_contract::{Action, Keeper, Motion, Role};
+use oc_contract::{Action, Keeper, Motion, Role, Wanted};
 
 /// It has a body within this range of the player, and loses it beyond the second.
 const COMES: f32 = 260.0;
@@ -72,26 +72,30 @@ pub(super) fn sail(
     let Ok((body, vehicle, steer)) = boats.get(boat.car) else {
         if age > 3.0 {
             commands.entity(boat.skipper).try_despawn();
-            f.boat = None;
+            (f.boat, f.paid) = (None, false);
         }
         return;
     };
-    let sits = vehicle.seats[0] == Some(boat.skipper);
+    let dead = people.get(boat.skipper).is_ok_and(|dead| dead);
+    let sits = vehicle.seats[0] == Some(boat.skipper) && !dead;
     boat.crewed |= sits;
     f.boat = Some(boat);
     if !sits {
-        if !boat.crewed && age < 6.0 {
+        if !boat.crewed && !dead && age < 6.0 {
             out.get_in.write(GetIn { who: boat.skipper, car: boat.car, seat: 0, force: false });
             return;
         }
         // Taken, or its skipper is dead or in the water.
         commands.entity(boat.car).try_remove::<Steer>();
         out.release.write(Release { entity: boat.car, to: "core" });
-        p.leaving.push((boat.skipper, now + 3.0));
-        if boat.crewed && aboard && people.get(boat.skipper).is_ok_and(|dead| !dead) {
+        p.leaving.push((boat.skipper, now, now + 600.0));
+        if dead {
+            // A dead hand at the helm would hold the boat to its course.
+            out.get_out.write(GetOut { who: boat.skipper, dive: false });
+        } else if boat.crewed && aboard {
             out.say("Skipper", "That is the ferry! People wait for that!");
         }
-        (f.boat, f.away) = (None, now + REPLACED);
+        (f.boat, f.paid, f.away) = (None, false, now + REPLACED);
         return;
     }
     let at = flat(body.at);
@@ -103,9 +107,8 @@ pub(super) fn sail(
         return;
     }
     if f.trip.lies() {
-        if steer.is_some() {
-            commands.entity(boat.car).try_remove::<Steer>();
-        }
+        // The skipper holds it at the berth: without a word from here it would drift off with the last push of its engine.
+        hold(&mut commands, boat.car, steer, LANDINGS[f.trip.from()].berth);
         return;
     }
     let to = &LANDINGS[f.trip.to()];
@@ -121,9 +124,14 @@ pub(super) fn sail(
         moor(f, boat.car, &mut out);
         return;
     }
-    let want = Steer { to: to.berth, pace: PACE, stop: 2.0 };
-    if steer != Some(&want) {
-        commands.entity(boat.car).try_insert(want);
+    hold(&mut commands, boat.car, steer, to.berth);
+}
+
+/// Tells the skipper where the boat belongs.
+fn hold(commands: &mut Commands, boat: Entity, now: Option<&Steer>, to: Vec2) {
+    let want = Steer { to, pace: PACE, stop: 2.0 };
+    if now != Some(&want) {
+        commands.entity(boat).try_insert(want);
     }
 }
 
@@ -136,10 +144,10 @@ fn moor(f: &mut Ferry, car: Entity, out: &mut Out) {
 
 /// What the player can do on a landing and aboard.
 pub(super) fn tickets(
-    (clock, pressed): (Res<Clock>, Res<Pressed>),
+    (clock, pressed, wanted): (Res<Clock>, Res<Pressed>, Res<Wanted>),
     mut office: ResMut<Office>,
     mut prompt: Offers,
-    boats: Query<&Body, Without<Person>>,
+    boats: Query<(&Body, &Vehicle), Without<Person>>,
     mut out: Out,
 ) {
     let p = &mut *office;
@@ -152,8 +160,9 @@ pub(super) fn tickets(
         if f.trip.lies() {
             prompt.offer(24, format!("{} · F  GET OFF · NEXT {to}", LANDINGS[f.trip.from()].name.to_uppercase()));
         } else {
-            prompt.offer(24, format!("FERRY TO {to} · E  SKIP TO IT"));
-            if tap {
+            // With the police after them it would be a way to vanish.
+            let skip = if wanted.stars == 0 { " · E  SKIP TO IT" } else { "" };
+            if press(&mut prompt, 24, format!("FERRY TO {to}{skip}"), tap) && wanted.stars == 0 {
                 moor(f, boat.car, &mut out);
                 out.notice(format!("{to} · F  GET OFF"));
             }
@@ -167,14 +176,17 @@ pub(super) fn tickets(
     if f.trip.lies()
         && f.trip.from() == landing
         && let Some(boat) = ours
-        && let Ok(body) = boats.get(boat.car)
+        && let Ok((body, vehicle)) = boats.get(boat.car)
     {
         let gap = gap(body, me.at);
         if gap < STEP + 1.0 {
-            // Close to the hull the water answers E itself.
-            prompt.offer(24, format!("E  FERRY TO {to} - ${FARE} · F  TAKE THE BOAT"));
-            if tap && gap > STEP - 0.5 {
-                out.get_in.write(GetIn { who: me.who, car: boat.car, seat: 2, force: false });
+            // Close to the hull the water answers E itself, with the first free seat. Ask for the same one: two would both be given.
+            let taken = press(&mut prompt, 24, format!("E  FERRY TO {to} - ${FARE} · F  TAKE THE BOAT"), tap);
+            if taken
+                && gap > STEP - 0.5
+                && let Some(seat) = (1..vehicle.seats.len()).find(|s| vehicle.seats[*s].is_none())
+            {
+                out.get_in.write(GetIn { who: me.who, car: boat.car, seat: seat as u8, force: false });
             }
         } else {
             prompt.offer(6, format!("FERRY TO {to} · IT LIES HERE NOW"));
@@ -190,8 +202,8 @@ pub(super) fn tickets(
     }
     let seconds = f.trip.eta(landing);
     let can_wait = seconds > 25.0 && f.boat.is_none();
-    prompt.offer(6, format!("{name} · FERRY {}{}", minutes(seconds), if can_wait { " · E  WAIT" } else { "" }));
-    if tap && can_wait {
+    let text = format!("{name} · FERRY {}{}", minutes(seconds), if can_wait { " · E  WAIT" } else { "" });
+    if press(&mut prompt, 6, text, tap) && can_wait {
         f.called = true;
         for _ in 0..1000 {
             if f.trip.eta(landing) <= 14.0 {
@@ -206,6 +218,7 @@ pub(super) fn tickets(
 pub(super) fn hear(
     mut office: ResMut<Office>,
     wallet: Res<oc_contract::Wallet>,
+    player: Query<&Body, With<Player>>,
     mut on: MessageReader<GotIn>,
     mut off: MessageReader<GotOut>,
     mut out: Out,
@@ -227,7 +240,9 @@ pub(super) fn hear(
     }
     for _ in off.read().filter(|g| g.who == me.who && g.car == boat.car) {
         p.ferry.paid = false;
-        let (landing, far) = Landing::near(flat(me.at));
+        // Where they are now, and not where they were aboard: the hospital, the police or a saved game may have taken them.
+        let Ok(body) = player.get(me.who) else { continue };
+        let (landing, far) = Landing::near(flat(body.at));
         if far < 13.0 {
             out.teleport.write(Teleport { who: me.who, at: LANDINGS[landing].deck(), yaw: -std::f32::consts::FRAC_PI_2 });
         }

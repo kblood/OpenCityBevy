@@ -102,7 +102,19 @@ pub(super) fn dispatch(
                 }
                 if age > 5.0 {
                     let seats = vehicle.seats;
-                    real.riders.retain(|r| seats[r.seat as usize] == Some(r.who));
+                    real.riders.retain(|r| {
+                        let there = seats[r.seat as usize] == Some(r.who);
+                        if !there {
+                            // Pulled out, or never got in: from now on they go their own way.
+                            p.leaving.push((r.who, now, now));
+                        }
+                        there
+                    });
+                }
+                if lost && owner.0 == TRANSIT {
+                    // Nobody guides it any more. It rolls out.
+                    motion.set_if_neq(Motion::Free);
+                    *pedals = Pedals { drive: 0.0, steer: 0.0, handbrake: true };
                 }
                 if *motion != Motion::Guided && !lost {
                     // A knock: it rolls out with the brakes on, and then drives on if it still can.
@@ -131,7 +143,10 @@ pub(super) fn dispatch(
                 } else if me.seat.is_some_and(|s| s == (real.car, 0)) {
                     out.say("Driver", "Hey! That is a bus, not a taxi!");
                 }
-                p.leaving.extend([real.driver].into_iter().chain(real.riders.iter().map(|r| r.who)).map(|who| (who, now + 40.0)));
+                // A thief gets the time to pull the driver out. Everybody else goes as soon as they can.
+                let robbed = cars.get(real.car).is_ok_and(|c| c.4.0 != TRANSIT);
+                p.leaving.push((real.driver, if robbed { now + 5.0 } else { now }, now + 600.0));
+                p.leaving.extend(real.riders.iter().map(|r| (r.who, now, now + 600.0)));
             }
             // Another bus and another driver take its place.
             (coach.away, coach.empty, coach.seed) = (now + REPLACED, false, coach.seed ^ 0x5eed);
@@ -179,6 +194,7 @@ pub(super) fn drive(
         near.clear();
         let from = flat(body.at);
         near.extend(p.others.iter().filter(|(who, o)| *who != real.car && o.at.distance_squared(from) < 6400.0).map(|o| o.1));
+        near.extend(p.barriers.iter().filter(|o| o.at.distance_squared(from) < 6400.0));
         let mut blinker = 0;
         if run.stands > 0.0 {
             real.rig.speed = 0.0;
@@ -210,7 +226,8 @@ pub(super) fn drive(
                 let (gate, waits) = bus::at_gate(route, run.s, &real.rig, &near, lamp);
                 real.rig.waited = if waits { real.rig.waited + dt } else { 0.0 };
                 let free = bus::before(route, run.s, real.rig.speed, &near);
-                let want = route.pace(run.s).min(slow).min(gate).min(free);
+                let (at, yaw) = real.rig.pose();
+                let want = route.pace(run.s).min(slow).min(gate).min(free).min(bus::give_way(at, yaw, &near));
                 run.s = real.rig.step(route, run.s, want, dt);
                 // Within three metres of a line that holds it, `gate` is at most 3.1: then it is not stuck, it waits.
                 real.stuck = if real.rig.speed < 0.2 && free < 0.5 && gate > 3.1 { real.stuck + dt } else { 0.0 };
@@ -272,8 +289,10 @@ pub(super) fn tickets(
             let (next, far) = route.next_stop(if halted.is_some() { run.s + 1.0 } else { run.s });
             let name = line.stops[next].name.to_uppercase();
             let off = if halted.is_some() { " · F  GET OFF" } else { "" };
-            prompt.offer(21, format!("LINE {} · NEXT {name} · E  SKIP TO IT{off}", line.number));
-            if tap && far > 12.0 {
+            // With the police after them it would be a way to vanish.
+            let skip = if wanted.stars == 0 { " · E  SKIP TO IT" } else { "" };
+            let taken = press(&mut prompt, 21, format!("LINE {} · NEXT {name}{skip}{off}", line.number), tap);
+            if taken && wanted.stars == 0 && far > 12.0 {
                 // The way there is over at once. If the stop is taken, the bus comes up behind.
                 let spot = [0.0, 13.0, 26.0, 39.0].into_iter().map(|back| route.stops[next] - back).find(|s| {
                     let at = Rig::new(route, *s).pose().0;
@@ -298,11 +317,11 @@ pub(super) fn tickets(
         if ready && !coach.empty && held.aiming && !held.weapon.is_empty() && driver < 6.5 {
             let to = from_frame(body.at, body.yaw, TO_DRIVER) + Vec3::Y * 1.2 - view.eye;
             if to.normalize_or_zero().dot(view.forward) > 0.94 {
-                prompt.offer(25, "E  DEMAND THE FARE BOX");
-                if tap {
+                if press(&mut prompt, 25, "E  DEMAND THE FARE BOX", tap) {
                     real.robbed = now + 9.0;
                     coach.empty = true;
-                    run.stands = run.stands.max(6.0);
+                    // The driver's hands are not at the wheel.
+                    run.stands = run.stands.max(9.0);
                     let at = body.at;
                     out.pay.write(Pay { amount: takings(coach.seed), why: "Fare box".into() });
                     out.sound("cash", None, 0.8, 0.9);
@@ -325,8 +344,8 @@ pub(super) fn tickets(
             () if wallet.cash < FARE => format!("LINE {} · THE FARE IS ${FARE}", line.number),
             () => format!("E  RIDE LINE {} - ${FARE} · F  TAKE THE BUS", sign(run.line, toward)),
         };
-        prompt.offer(21, text);
-        if tap && real.robbed == 0.0 && wanted.stars == 0 && wallet.cash >= FARE && vehicle.seats[1].is_none() {
+        if press(&mut prompt, 21, text, tap) && real.robbed == 0.0 && wanted.stars == 0 && wallet.cash >= FARE && vehicle.seats[1].is_none()
+        {
             vehicle.seats[1] = Some(me.who);
             commands.entity(me.who).insert((Seated { car: real.car, seat: 1 }, Act::Sit));
             got_in.write(GotIn { who: me.who, car: real.car, seat: 1, pulled_out: None });
@@ -362,8 +381,7 @@ pub(super) fn tickets(
     };
     let board = due.iter().map(|(t, _, q)| format!("{}  {}", sign(q.line, q.stop().toward), minutes(*t))).collect::<Vec<_>>().join(" · ");
     let can_wait = soon > 25.0 && fleet[n].real.is_none();
-    prompt.offer(6, if can_wait { format!("{board} · E  WAIT") } else { board });
-    if tap && can_wait {
+    if press(&mut prompt, 6, if can_wait { format!("{board} · E  WAIT") } else { board }, tap) && can_wait {
         let route = &routes[first.line];
         let coach = &mut fleet[n];
         (coach.run.s, coach.run.stands, coach.called) = ((route.stops[first.stop] - 130.0).rem_euclid(route.length()), 0.0, true);

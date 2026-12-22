@@ -19,6 +19,7 @@ use crate::{
     wants::{Block, Blocks, Hangline, Lights},
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
+use oc_city::collide::Obb;
 use oc_contract::{
     Act, Alarm, Blip, BlipIcon, Blips, Body, Clock, Crime, Dead, Focus, GetIn, GetOut, GotIn, GotOut, MakeCar, MakePerson, Notice, Pay,
     Person, Phase, PlaySound, Player, Pressed, Prompt, Release, Say, Seated, Spoken, Teleport, Town, Vehicle, View,
@@ -156,13 +157,18 @@ struct Office {
     routes: Vec<Route>,
     fleet: Vec<Coach>,
     others: Vec<(Entity, Other)>,
+    /// Barriers that others have put up, and when to look again.
+    barriers: Vec<Other>,
+    look_at: f64,
     me: Option<Me>,
     queue: Queue,
     /// The player's car of the Hangline.
     hangs: Option<usize>,
+    /// Where the car took them last. If they are elsewhere, somebody else has moved them.
+    held: Vec3,
     ferry: Ferry,
-    /// Who has to get out of something that is not ours any more, and until when we ask.
-    leaving: Vec<(Entity, f64)>,
+    /// Who has to get out of something that is not ours any more, from when on we ask, and until when.
+    leaving: Vec<(Entity, f64, f64)>,
     count: u32,
     /// The player has been told about the first stop.
     told: bool,
@@ -233,7 +239,8 @@ fn observe(
     (mut lights, mut hang, pressed): (ResMut<Lights>, ResMut<Hangline>, Res<Pressed>),
     mut blocks: MessageWriter<Blocks>,
     people: Query<(Entity, &Body, Has<Dead>, Option<&Act>, Has<Player>, Option<&Seated>), With<Person>>,
-    cars: Query<(Entity, &Body), With<Vehicle>>,
+    cars: Query<(Entity, &Body, &Vehicle)>,
+    clock: Res<Clock>,
 ) {
     let p = &mut *office;
     if !p.loaded {
@@ -253,7 +260,7 @@ fn observe(
     }
     p.me = None;
     p.others.clear();
-    let mut nearby = |who: Entity, body: &Body, person: bool, me: Vec3| {
+    let mut nearby = |who: Entity, body: &Body, person: bool, siren: bool, me: Vec3| {
         // Only what is near some bus counts, and a bus with a body is near the player. What is overhead is in nobody's way.
         if body.at.distance_squared(me) < 300.0 * 300.0 && body.at.y < 2.6 {
             p.others.push((
@@ -264,32 +271,77 @@ fn observe(
                     half: Vec2::new(body.half.x, body.half.z),
                     velocity: flat(body.velocity),
                     person,
+                    siren,
                 },
             ));
         }
     };
     let Some((who, body, dead, act, _, seated)) = people.iter().find(|q| q.4) else { return };
-    let held = act.is_some_and(|a| matches!(a, Act::HandsUp | Act::Cuffed));
+    let held = act.is_some_and(|a| matches!(a, Act::HandsUp | Act::Cuffed | Act::Limp));
     let me = Me { who, at: body.at, seat: seated.map(|s| (s.car, s.seat)), free: !dead && !held && pressed.focus == Focus::Game };
     for (who, body, ..) in people.iter().filter(|q| q.5.is_none()) {
-        nearby(who, body, true, me.at);
+        nearby(who, body, true, false, me.at);
     }
-    for (who, body) in &cars {
-        nearby(who, body, false, me.at);
+    for (who, body, vehicle) in &cars {
+        nearby(who, body, false, vehicle.siren, me.at);
+    }
+    if clock.seconds >= p.look_at {
+        p.look_at = clock.seconds + 0.5;
+        p.barriers.clear();
+        p.barriers.extend(
+            town.solids.extras().iter().filter(|(_, b)| b.centre.distance_squared(me.at) < 300.0 * 300.0).filter_map(|(_, b)| barrier(b)),
+        );
     }
     p.me = Some(me);
 }
 
+/// A box that stands in a bus's way, if it does. Posts are too thin to stand in a lane, and what hangs over it is no matter.
+fn barrier(b: &Obb) -> Option<Other> {
+    let (low, high) = (b.centre.y - b.half.y, b.centre.y + b.half.y);
+    let upright = b.axes.y_axis.y > 0.9 && low < 1.2 && high > 0.5;
+    (upright && b.half.x.max(b.half.z) > 0.6).then(|| Other {
+        at: flat(b.centre),
+        yaw: crate::yaw_of(flat(b.axes.z_axis)),
+        half: Vec2::new(b.half.x, b.half.z),
+        velocity: Vec2::ZERO,
+        person: false,
+        siren: false,
+    })
+}
+
+/// Offers something under the use key. The key is ours only if nothing more urgent is shown.
+fn press(prompt: &mut Prompt, rank: u8, text: impl Into<String>, tap: bool) -> bool {
+    prompt.offer(rank, text);
+    tap && prompt.rank == rank
+}
+
 /// People in a bus that is not ours any more ask to get out until they are, and then go their way.
-fn leave(clock: Res<Clock>, mut office: ResMut<Office>, folk: Query<(Has<Seated>, Has<Dead>), With<Person>>, mut out: Out) {
+fn leave(
+    clock: Res<Clock>,
+    mut office: ResMut<Office>,
+    mut commands: Commands,
+    folk: Query<(&Body, Has<Seated>, Has<Dead>), With<Person>>,
+    mut out: Out,
+) {
     if office.leaving.is_empty() {
         return;
     }
     let every = (clock.seconds / 1.5) as i64 != ((clock.seconds - f64::from(clock.dt)) / 1.5) as i64;
-    office.leaving.retain(|(who, until)| {
-        let Ok((sits, dead)) = folk.get(*who) else { return false };
-        if sits && !dead && clock.seconds < *until {
+    let me = office.me.map_or(Vec3::ZERO, |m| m.at);
+    office.leaving.retain(|(who, from, until)| {
+        let Ok((body, sits, dead)) = folk.get(*who) else { return false };
+        if sits && dead {
             if every {
+                out.release.write(Release { entity: *who, to: "core" });
+            }
+            // Whoever died at the wheel stays there while the player is about. With the seat free core clears the bus away.
+            if body.at.distance(me) > GOES + 130.0 {
+                commands.entity(*who).try_despawn();
+            }
+            return true;
+        }
+        if sits && clock.seconds < *until {
+            if every && clock.seconds >= *from {
                 out.get_out.write(GetOut { who: *who, dive: false });
             }
             return true;
