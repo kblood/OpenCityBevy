@@ -215,7 +215,8 @@ fn junk(key: u64, solid: &Obb, street: &Street, town: &Town) -> Option<Thing> {
     let forward = axes[long].normalize_or(Vec2::Y);
     let reach = |way: Vec2| (0..3).map(|i| axes[i].dot(way).abs() * solid.half[i]).sum::<f32>();
     let half = Vec2::new(reach(Vec2::new(-forward.y, forward.x)), reach(forward));
-    if !street.graph.edges.iter().any(|e| e.path.project(at).1.abs() < half.y + 3.0) {
+    let wide = half.y + 3.0;
+    if !street.graph.edges.iter().any(|e| !e.path.beyond(at, wide) && e.path.project(at).1.abs() < wide) {
         return None;
     }
     let beside = [1.0, -1.0].map(|s| town.solids.ground(at + forward * s * (half.y + 0.4), solid.bottom() + 0.4, 0.0));
