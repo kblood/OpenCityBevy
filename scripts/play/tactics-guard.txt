@@ -1,7 +1,8 @@
 # Whoever gives up to the police dog is guarded by it, and has it on them again as soon as they run.
 #   node scripts/smoke.mjs --play scripts/play/tactics-guard.txt --out test-results/tactics-guard
 # The player waits behind the box of tactics-dog, out of sight of the street. Look at: 1 the dog holds the player; 2 it has let go and stands guard; 3 it is after them again. When officers are near, they
-# come with the cuffs instead, which is right too: then the log has no "They are running! Get them!".
+# come with the cuffs instead and call the dog off, which is right too: then the log has no "They are running! Get them!". If they put
+# the cuffs on before the dog is there, it came too late: look at how far off it was, every 2 s.
 title off
 wait 2
 tap backspace 3
@@ -18,7 +19,9 @@ run -226 159
 run -226 163.2
 turn 143 0.2
 reads 75 find them
-reads 45 let the dog go
+# The log says every 2 s how far off it is. It is here some 10 s after it set out, before the first officer.
+hound 40 13
+reads 20 let the dog go
 reads 12 shake off the dog
 shot tactics-guard-1-holds
 tap r
