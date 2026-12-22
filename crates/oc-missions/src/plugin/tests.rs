@@ -539,6 +539,26 @@ fn a_cab_comes_drives_and_is_paid() {
 }
 
 #[test]
+fn a_cab_goes_to_the_mark_on_the_map() {
+    let mut game = Game::new();
+    let hero = game.hero;
+    game.put(hero, -60.0, -7.0);
+    game.app.insert_resource(MapMark(Some(Vec2::new(16.0, 80.0))));
+    game.press(&[Action::Phone, Action::Down, Action::Down, Action::Down, Action::Accept]);
+    let rows: Vec<String> = game.res::<Menu>().rows.iter().map(|r| r.text.clone()).collect();
+    assert_eq!(rows, [town::MARK, "Hospital"]);
+    game.press(&[Action::Accept]);
+    assert!(game.told("a cab is on its way"), "{:?}", game.res::<Log>().told);
+    assert!(game.until(90.0, |g| g.told("Your cab is here")));
+    let cab = game.at(game.extra("cab"));
+    game.put(hero, cab.x, cab.y - 2.0);
+    game.wait(0.1);
+    game.press(&[Action::Interact]);
+    assert!(game.until(90.0, |g| g.told("Your map mark - $")), "at {}", game.at(hero));
+    assert!(game.at(hero).distance(Vec2::new(7.0, 80.0)) < 20.0, "{}", game.at(hero));
+}
+
+#[test]
 fn a_cab_sent_away_on_the_road_is_paid_for_half() {
     let mut game = Game::new();
     let hero = game.hero;
@@ -552,6 +572,12 @@ fn a_cab_sent_away_on_the_road_is_paid_for_half() {
     game.press(&[Action::Interact]);
     game.wait(3.0);
     assert!(game.app.world().get::<Seated>(hero).is_some() && game.res::<Log>().paid.is_empty());
+    // With the police after them there is no skipping it.
+    assert!(game.res::<Prompt>().text.contains("SKIP THE RIDE"), "{}", game.res::<Prompt>().text);
+    game.app.world_mut().resource_mut::<Wanted>().stars = 1;
+    game.press(&[Action::Interact]);
+    assert!(!game.res::<Prompt>().text.contains("SKIP") && game.res::<Log>().paid.is_empty());
+    game.app.world_mut().resource_mut::<Wanted>().stars = 0;
     game.press(&[Action::Phone, Action::Down, Action::Down, Action::Down, Action::Accept]);
     game.wait(0.2);
     assert_eq!(game.res::<Log>().paid, [-(price / 2)]);

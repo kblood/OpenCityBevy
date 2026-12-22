@@ -219,7 +219,7 @@ fn voice_of(model: &str) -> ((&'static str, f32), f32) {
         "harrow_pickup" | "merrow_sedan" | "carter_van" | "tarn_offroad" => (a, 0.86),
         "brannock_muscle" => (a, 0.76),
         "tolvan_box" | "army_scout" => (a, 0.8),
-        "army_truck" => (a, 0.72),
+        "army_truck" | "city_bus" => (a, 0.72),
         "army_tracked" => (a, 0.62),
         "ambulance_van" | "tow_truck" => (a, 0.82),
         "fire_engine" => (a, 0.7),
@@ -268,6 +268,7 @@ pub fn car_layers(model: &str, rpm: f32, load: f32) -> [Layer; 7] {
 pub fn heavy_layer(model: &str, rpm: f32) -> Option<Layer> {
     let deep = match model {
         "army_truck" => 1.0,
+        "city_bus" => 0.95,
         "army_scout" => 1.15,
         "army_tracked" => 0.8,
         "fire_engine" => 0.9,

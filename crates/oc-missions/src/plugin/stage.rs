@@ -8,8 +8,8 @@ use crate::{
     run::{line_seconds, parts},
     sea,
     wants::{
-        AppOpened, BackToPhone, DepotRules, Douse, Hideouts, Ignite, Noticed, PhoneApps, PlaceThing, RadioNews, Reserve, Ring, Rings,
-        SetAlarm, SetTruce, SetWanted, Step, StoryEnd, Unarmed, Unreserve,
+        AppOpened, BackToPhone, DepotRules, Douse, Hideouts, Ignite, MapMark, Noticed, PhoneApps, PlaceThing, RadioNews, Reserve, Ring,
+        Rings, SetAlarm, SetTruce, SetWanted, Step, StoryEnd, Unarmed, Unreserve,
     },
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
@@ -40,6 +40,7 @@ pub struct Stage<'w, 's> {
     pub end: ResMut<'w, StoryEnd>,
     pub step: ResMut<'w, Step>,
     pub hideouts: Res<'w, Hideouts>,
+    pub map_mark: Res<'w, MapMark>,
     pub apps: Res<'w, PhoneApps>,
 
     pub bodies: Query<'w, 's, Bodies>,

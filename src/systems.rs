@@ -37,7 +37,7 @@ impl Plugin for SystemsPlugin {
             oc_combat::plugin::CombatPlugin,
             oc_economy::plugin::EconomyPlugin { saves: self.saves.clone() },
             oc_missions::plugin::MissionsPlugin,
-            (oc_hideouts::plugin::HideoutsPlugin, oc_army::plugin::ArmyPlugin),
+            (oc_hideouts::plugin::HideoutsPlugin, oc_army::plugin::ArmyPlugin, oc_transit::plugin::TransitPlugin),
             oc_rescue::plugin::RescuePlugin,
             oc_camera::plugin::CameraPlugin,
             oc_encounters::plugin::EncountersPlugin,

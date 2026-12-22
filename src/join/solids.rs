@@ -103,12 +103,13 @@ pub struct Block {
     pub solid: bool,
 }
 
-/// What the economy, the hideouts and the army want built.
+/// What the economy, the hideouts, the army and the public transport want built.
 #[derive(SystemParam)]
 pub struct Asked<'w, 's> {
     economy: MessageReader<'w, 's, oc_economy::wants::Blocks>,
     hideouts: MessageReader<'w, 's, oc_hideouts::wants::Blocks>,
     army: MessageReader<'w, 's, oc_army::wants::Blocks>,
+    transit: MessageReader<'w, 's, oc_transit::wants::Blocks>,
     encounters: MessageReader<'w, 's, oc_encounters::wants::Blocks>,
 }
 impl Asked<'_, '_> {
@@ -127,6 +128,10 @@ impl Asked<'_, '_> {
         }
         for b in self.army.read() {
             let one = |b: &oc_army::wants::Block| Block { centre: b.centre, size: b.size, yaw: b.yaw, colour: b.colour, solid: b.solid };
+            all.push((b.key.clone(), b.blocks.iter().map(one).collect()));
+        }
+        for b in self.transit.read() {
+            let one = |b: &oc_transit::wants::Block| Block { centre: b.centre, size: b.size, yaw: b.yaw, colour: b.colour, solid: b.solid };
             all.push((b.key.clone(), b.blocks.iter().map(one).collect()));
         }
         for b in self.encounters.read() {

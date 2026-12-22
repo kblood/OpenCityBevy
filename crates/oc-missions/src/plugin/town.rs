@@ -41,6 +41,8 @@ enum Stand {
     },
 }
 
+/// The first place a cab goes to, when the player has marked one on the map.
+pub const MARK: &str = "Your map mark";
 const COMES: f64 = 120.0;
 const WAITS: f64 = 75.0;
 /// So near the cab's side one can get in.
@@ -49,17 +51,21 @@ const REACH: f32 = 4.5;
 /// Where a cab takes people, and the price from here.
 pub fn stops(desk: &Desk, hero: &Hero) -> Vec<(String, i64)> {
     let here = desk.map.nearest_lane(hero.at(), None);
-    let price = |anchor: &str| {
-        let to = desk.map.nearest_lane(desk.map.anchors.get(anchor)?.at(), None)?;
+    let price = |to: Vec2| {
+        let to = desk.map.nearest_lane(to, None)?;
         Some(cab_price(desk.map.road(here?, to).map(|l| length(&l))?))
     };
-    desk.jobs.cab.stops.iter().filter_map(|(name, anchor)| Some((name.clone(), price(anchor)?))).collect()
+    // The player's own mark comes first.
+    let mark = desk.mark.and_then(|at| Some((MARK.to_string(), price(at)?)));
+    let known = |(name, anchor): &(String, String)| Some((name.clone(), price(desk.map.anchors.get(anchor)?.at())?));
+    mark.into_iter().chain(desk.jobs.cab.stops.iter().filter_map(known)).collect()
 }
 
 pub fn call(desk: &mut Desk, st: &mut Stage, hero: &Hero, n: usize) {
     let Some((name, price)) = desk.stops.get(n).cloned() else { return };
-    let Some((_, anchor)) = desk.jobs.cab.stops.iter().find(|(s, _)| *s == name) else { return };
-    let to = desk.map.nearest_lane(desk.map.anchors[anchor].at(), None).map(|s| beside(&s));
+    let known = || desk.jobs.cab.stops.iter().find(|(s, _)| *s == name).map(|(_, anchor)| desk.map.anchors[anchor].at());
+    let Some(to) = (if name == MARK { desk.mark } else { known() }) else { return };
+    let to = desk.map.nearest_lane(to, None).map(|s| beside(&s));
     let meet = desk.map.nearest_lane(hero.at(), None).map(|s| s.at);
     let from = desk.map.out_of_sight(hero.at(), 70.0, 220.0, 110.0, |p| st.sees(p) || st.car_near(p, 7.0));
     let (Some(to), Some(meet), Some(from)) = (to, meet, from) else {
@@ -170,7 +176,8 @@ pub fn cab(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
             }
             let mut arrived = seated && e.drive(st, map, cab.to, 1.1, true);
             st.mark(cab.to, 4.0);
-            if !arrived && now - from > 2.0 && st.offer(24, "Skip the ride") {
+            // With the police after them it would be a way to vanish.
+            if !arrived && now - from > 2.0 && st.wanted.stars == 0 && st.offer(24, "Skip the ride") {
                 let yaw = map.nearest_lane(cab.to, None).map_or(0.0, |s| heading(s.way));
                 let place = st.ground(cab.to);
                 st.teleport.write(Teleport { who: car, at: place, yaw });

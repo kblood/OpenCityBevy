@@ -308,10 +308,15 @@ fn open_town(town: Res<Town>, mut streets: ResMut<Streets>, mut posts: ResMut<Po
         warn!("no street names, traffic signs or signals: {e}");
         Roads::default()
     });
-    let boards = signs::read(include_str!("../../../assets/sky/signs.json")).unwrap_or_else(|e| {
+    let mut boards = signs::read(include_str!("../../../assets/sky/signs.json")).unwrap_or_else(|e| {
         error!("{e}");
         Vec::new()
     });
+    // The bus stops, the stations of the hanging tram and the ferry's landings.
+    boards.extend(signs::read(include_str!("../../../assets/transit/signs.json")).unwrap_or_else(|e| {
+        error!("{e}");
+        Vec::new()
+    }));
     let layout = signals::layout(&town.city, &roads);
     let signs = signs::build(&town.city, &town.solids, &roads, &boards, &layout);
     let [boards, names, traffic, billboards] = signs.count;
