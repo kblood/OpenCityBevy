@@ -1138,8 +1138,6 @@ mod tests {
         run(&mut app, 4.0);
         let cars = ours(&mut app);
         let (held, lost) = (&cars[0], &cars[1]);
-        let mut player = app.world_mut().query_filtered::<&mut Body, With<Player>>();
-        player.single_mut(app.world_mut()).unwrap().at = held.1.at + Vec3::new(4.0, 0.16, 4.0);
         app.world_mut().despawn(lost.0);
         let now = app.world().resource::<Clock>().seconds;
         let find = |app: &App| app.world().resource::<Traffic>().autos.iter().find(|a| a.car == held.0).unwrap().fright;
@@ -1147,7 +1145,13 @@ mod tests {
         t.autos.iter_mut().find(|a| a.car == held.0).unwrap().fright = Some((Fright::HandsUp, now));
         run(&mut app, 0.2);
         assert_eq!(app.world().get::<Owner>(lost.3.seats[0].unwrap()).unwrap().0, PEOPLE);
-        run(&mut app, 20.0);
+        // The car rolls on for a while: the player comes near when it stands.
+        run(&mut app, 5.0);
+        let car = *app.world().get::<Body>(held.0).unwrap();
+        assert!(car.velocity.length() < 0.1, "{}", car.velocity);
+        let mut player = app.world_mut().query_filtered::<&mut Body, With<Player>>();
+        player.single_mut(app.world_mut()).unwrap().at = car.at + Vec3::new(4.0, 0.16, 4.0);
+        run(&mut app, 15.0);
         assert!(find(&app).is_some());
         run(&mut app, 7.0);
         assert!(find(&app).is_none());

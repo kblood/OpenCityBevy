@@ -7,7 +7,9 @@ use crate::{
     looks::{Kind, Looks},
     props::{Prop, prop},
     sculpt::Batch,
-    wants::{Afloat, Airborne, CarAim, Carries, Colours, Dragged, FieldDress, FigureMesh, Lies, Loose, Muzzle, Rides, Stance, Wears, Wields},
+    wants::{
+        Afloat, Airborne, CarAim, Carries, Colours, Dragged, FieldDress, FigureMesh, Lies, Loose, Muzzle, Rides, Stance, Wears, Wields,
+    },
 };
 use bevy::{
     asset::RenderAssetUsages,

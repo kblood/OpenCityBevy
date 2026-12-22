@@ -39,6 +39,7 @@ impl Plugin for SystemsPlugin {
             oc_missions::plugin::MissionsPlugin,
             (oc_hideouts::plugin::HideoutsPlugin, oc_army::plugin::ArmyPlugin),
             oc_rescue::plugin::RescuePlugin,
+            oc_wardrobe::plugin::WardrobePlugin,
             oc_water::plugin::WaterPlugin { assets: self.assets.clone() },
             oc_figures::plugin::FiguresPlugin,
             oc_air::plugin::AirPlugin { assets: self.assets.clone() },
@@ -46,6 +47,5 @@ impl Plugin for SystemsPlugin {
             oc_hud::plugin::HudPlugin,
             JoinPlugin { saves: self.saves.clone().unwrap_or_else(Store::usual) },
         ));
-        app.add_plugins(oc_wardrobe::plugin::WardrobePlugin);
     }
 }

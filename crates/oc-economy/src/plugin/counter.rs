@@ -112,13 +112,7 @@ pub(super) fn open(
 }
 
 fn buyer(health: &Health, held: &Held, parts: &wants::GunParts) -> goods::Buyer {
-    goods::Buyer {
-        health: health.now,
-        full: health.full,
-        armour: health.armour,
-        holds: held.weapon.clone(),
-        fits: parts.0,
-    }
+    goods::Buyer { health: health.now, full: health.full, armour: health.armour, holds: held.weapon.clone(), fits: parts.0 }
 }
 /// Whether a car can be put down before the tow hut, with these standing about.
 pub(super) fn spot_free(cars: &[Vec2]) -> bool {
