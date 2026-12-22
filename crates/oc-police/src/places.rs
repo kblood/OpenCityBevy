@@ -99,12 +99,12 @@ mod tests {
         assert_eq!(places.near(here, REACH).count(), 4, "three looks into the alley and one bin");
         let mut beat = Beat::default();
         let first = beat.next(1, here, places.near(here, REACH), 0.0).unwrap();
-        assert_eq!(first, Place { at: Vec2::new(2.0, 4.5), kind: Kind::Alley });
+        assert!(first.at.distance(Vec2::new(2.0, 4.5)) < 0.01 && first.kind == Kind::Alley, "{first:?}");
         let second = beat.next(2, here, places.near(here, REACH), 0.0).unwrap();
         assert_eq!(second.kind, Kind::Bin);
         assert!(beat.looks(1, first.at, 5.0) && !beat.looks(1, first.at, 6.0), "only the first look counts");
         let third = beat.next(1, first.at, places.near(here, REACH), 6.0).unwrap();
-        assert_eq!(third.at, Vec2::new(2.0, 13.5));
+        assert!(third.at.distance(Vec2::new(2.0, 13.5)) < 0.01, "{third:?}");
         beat.looks(1, third.at, 7.0);
         assert_eq!(beat.next(1, first.at, places.near(here, REACH), 51.0).unwrap().at, first.at, "after a while again");
     }

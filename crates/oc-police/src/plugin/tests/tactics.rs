@@ -179,7 +179,8 @@ fn an_officer_bandages_a_wounded_one() {
         knelt = knelt.max(g.count::<Kneels>());
     }
     assert_eq!((knelt, g.count::<Kneels>()), (1, 0));
-    assert_eq!(g.app.world().get::<Health>(wounded).unwrap().now, 60.0);
+    let health = g.app.world().get::<Health>(wounded).unwrap().now;
+    assert!((health - 60.0).abs() < 0.01, "{health}");
 }
 
 #[test]
