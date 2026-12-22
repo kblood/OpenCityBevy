@@ -16,7 +16,7 @@ use oc_combat::wants::{CarAim, InCover, TurnView};
 use oc_contract::*;
 use oc_figures::wants::Rides;
 use oc_vehicles::{bike::Bike, damage::Handling, wants::Shove};
-use oc_water::wants::Footing;
+use oc_water::{berths::BOATS, wants::Footing};
 use std::{
     collections::HashMap,
     sync::Arc,
@@ -192,7 +192,8 @@ fn answer_make(
             e.try_insert(person(m.role, m.seed, m.owner, stand_at(land, m.at), m.yaw)).try_insert_if_new(person_defaults());
         }
     }
-    for m in cars.read() {
+    // The water makes the boats.
+    for m in cars.read().filter(|m| !BOATS.contains(&m.model.as_str())) {
         if let Ok(mut e) = commands.get_entity(m.entity) {
             let at = Vec3::new(m.at.x, town.solids.ground(flat(m.at), m.at.y + 0.6, 0.0), m.at.z);
             let model = fleet.find(&m.model);

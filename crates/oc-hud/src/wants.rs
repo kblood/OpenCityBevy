@@ -97,6 +97,10 @@ pub struct OnAir {
     pub title: String,
 }
 
+/// The player swims. **Core** writes it; other tips fit then.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Swims(pub bool);
+
 /// The player's last press came from a pad. Written here; **combat** wants more help with aiming then, and prompts name buttons.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct OnPad(pub bool);

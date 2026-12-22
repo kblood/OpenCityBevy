@@ -98,10 +98,36 @@ fn a_life_in_the_joined_city() {
     assert_eq!(cash(&app), oc_economy::money::STARTING_CASH);
     assert!(at(&app, me).distance(spawn) < 6.0, "{} is not {spawn}", at(&app, me));
 
+    boats(&mut app, me);
     drivers(&mut app, me);
     supply(&mut app);
     guards(&mut app, me);
     reserved(&mut app);
+}
+
+/// One yacht and no car for a mission; the swimmer's hints; the boat of a found key.
+fn boats(app: &mut App, me: Entity) {
+    use oc_hud::wants::Swims;
+    use oc_water::plugin::Craft;
+    let (home, sea) = (at(app, me), Vec3::new(900.0, 0.0, 120.0));
+    let world = app.world_mut();
+    let entity = world.spawn_empty().id();
+    let model = String::from("heron_cruiser");
+    let (keeper, motion) = (Keeper::Story, Motion::Free);
+    world.write_message(MakeCar { entity, owner: "missions", model, paint: 0xffffff, keeper, at: sea, yaw: 0.0, motion });
+    world.write_message(oc_hideouts::wants::LayBoat { model: "skerry_speedboat", at: Vec3::new(614.5, 0.0, 260.0), yaw: 0.0 });
+    world.write_message(Teleport { who: me, at: sea + Vec3::new(20.0, -1.6, 0.0), yaw: 0.0 });
+    run(app, 1.0);
+    let yacht = app.world().entity(entity);
+    assert!(yacht.contains::<Craft>() && yacht.get::<Motion>() == Some(&Motion::Guided) && at(app, entity).distance(sea) < 6.0);
+    assert!(app.world().resource::<Swims>().0);
+    let world = app.world_mut();
+    let laid = |v: &Vehicle, b: &Body| v.model == "skerry_speedboat" && v.keeper == Keeper::Player && b.at.z > 200.0;
+    assert_eq!(world.query_filtered::<(&Vehicle, &Body), With<Craft>>().iter(world).filter(|(v, b)| laid(v, b)).count(), 1);
+    world.write_message(Teleport { who: me, at: home, yaw: 0.0 });
+    run(app, 1.0);
+    assert!(!app.world().resource::<Swims>().0 && at(app, me).distance(home) < 3.0);
+    app.world_mut().despawn(entity);
 }
 
 /// A mission keeps a hideout and puts something there: the answer comes back through the join, and it hears of an alarm.
