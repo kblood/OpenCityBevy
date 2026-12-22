@@ -28,8 +28,8 @@
 //! - `blip key [metres]`: sets the player down so far from a mark on the map whose key has these letters, such as `hunting/job`;
 //!   `catch s text`: runs after the nearest person until the hint line has this text
 //! - `zoo kind [metres]`: looks at the nearest animal of the zoo of that kind for a second; with metres it sets the player down so
-//!   far from it, in its pen too; `zoo loose`: its gates were left open;
-//!   `zoo goal`: to the pen where the feeding round goes on
+//!   far from it, in its pen too, but not from a big one, which is solid and hides its own feet;
+//!   `zoo loose`: its gates were left open; `zoo goal`: to the pen where the feeding round goes on
 //! - `roam seconds [model|says text]`: runs to and fro about the place, until the model is near or somebody says it, as somebody does who is hunted; with `guard` handcuffs are always shaken off
 //! - `outrun seconds words`: waits for the police and runs from whoever comes within seven metres, never far from the place, until
 //!   somebody says these words
@@ -362,7 +362,9 @@ impl Play {
         }
         if self.line.is_empty() || self.line_to.distance(to) > 3.0 {
             self.line_to = to;
-            self.line = self.map.as_ref().filter(|_| p.distance(to) > 25.0).and_then(|m| m.walk(p, to)).unwrap_or_else(|| vec![to]);
+            // Out in the open country the nearest pavement may be farther off than the goal itself.
+            let by_pavement = |m: &&Map| p.distance(to) > 25.0 && m.pavement(p).is_some_and(|near| near.0.distance(p) < p.distance(to));
+            self.line = self.map.as_ref().filter(by_pavement).and_then(|m| m.walk(p, to)).unwrap_or_else(|| vec![to]);
         }
         while self.line.len() > 1 && p.distance(self.line[0]) < 1.6 {
             self.line.remove(0);
@@ -1425,7 +1427,9 @@ fn act(
                 // the player stays at the surface. Nobody would catch up with a shark by swimming.
                 Some(b) if oc_sealife::places::level(flat(b.at)) > b.at.y + 0.3 => {
                     let bed = |p: Vec2| w.game.solids.shore.map_or(0.0, |s| (s.bed)(p));
-                    let spot = look.sealife.view(b.at, w.at(), number(2, 5.0), &bed).filter(|_| word(3) != "top");
+                    // An alligator is looked at from the surface, too.
+                    let dives = word(3) != "top" && oc_sealife::kinds::Kind::all().any(|k| k.name() == word(1));
+                    let spot = look.sealife.view(b.at, w.at(), number(2, 5.0), &bed).filter(|_| dives);
                     let feet = spot.map_or(w.me.at.y, |p| p.y - 1.0);
                     let off = feet - w.me.at.y;
                     if first {
@@ -1498,19 +1502,34 @@ fn act(
         // One of the wild animals: looks at the nearest of a kind, or goes near it; puts some there; and the errands with them.
         "wildlife" => {
             let kind = |i: usize| oc_wildlife::creature::Kind::of(word(i));
-            let near = |at: Vec3, yaw: f32, far: f32| {
-                // On the ground below it: it may sit on a lid, a wall or a trunk. And not in a car that is parked there.
-                let ground = w.game.solids.ground(Vec2::new(at.x, at.z), at.y - 0.3, 0.0);
+            let look_from = |at: Vec3, yaw: f32, far: f32, out: f32, top: f32| {
+                // On the ground below it: it may sit on a lid or a wall, or on a trunk or a house wall, and then the ground is beside that.
+                let (p, side) = (Vec2::new(at.x, at.z), Vec2::new(yaw.sin(), yaw.cos()) * out);
+                let ground = w.game.solids.ground(p + side, at.y - 0.3, 0.0);
                 let ground = if at.y - ground < 0.4 { at.y } else { ground };
-                let clear = |p: Vec2| {
-                    !w.cars.iter().any(|c| {
-                        let d = Quat::from_rotation_y(-c.yaw) * (Vec3::new(p.x, c.at.y, p.y) - c.at);
-                        d.x.abs() < c.half.x + 0.6 && d.z.abs() < c.half.z + 0.6
-                    })
+                // Not in a car that is parked there, and at first also with nobody and no car before the camera, behind the player.
+                let clear = |p: Vec2, picky: bool| {
+                    let back = (p - Vec2::new(at.x, at.z)).normalize_or_zero();
+                    let car = |p: Vec2| {
+                        w.cars.iter().any(|c| {
+                            let d = Quat::from_rotation_y(-c.yaw) * (Vec3::new(p.x, c.at.y, p.y) - c.at);
+                            d.x.abs() < c.half.x + 0.6 && d.z.abs() < c.half.z + 0.6
+                        })
+                    };
+                    let somebody = |p: Vec2| w.people.iter().any(|m| m.seated.is_none() && Vec2::new(m.at.x, m.at.z).distance(p) < 1.3);
+                    let before = [0.0, 1.5, 3.0, 4.5].map(|d| p + back * d);
+                    let taken = car(p) || picky && before.into_iter().any(|p| car(p) || somebody(p));
+                    !taken
                 };
-                let body = Body { at, yaw, half: Vec3::splat(0.2), ..default() };
-                [1.0, 0.85, 1.15].into_iter().find_map(|f| watch::place_from(&w.game.solids, &body, ground, far * f, clear))
+                // Over the back of a big one: it is solid itself.
+                let body = Body { at, yaw, half: Vec3::splat(0.2).with_y((top + 0.15) / 1.6), ..default() };
+                // On a slope the ground is higher or lower there.
+                [(true, 0.0), (false, 0.0), (false, 0.5), (false, 1.0), (false, -0.5)].into_iter().find_map(|(picky, up)| {
+                    let there = |f: f32| watch::place_from(&w.game.solids, &body, ground + up, far * f, |p| clear(p, picky));
+                    [1.0, 0.85, 1.15].into_iter().find_map(there)
+                })
             };
+            let near = |at: Vec3, yaw: f32, far: f32| look_from(at, yaw, far, 0.0, 0.17);
             match (look.feral.life.as_mut(), word(1)) {
                 (None, _) => done = (t > 4.0).then_some(false),
                 (Some(life), "put") => {
@@ -1544,8 +1563,9 @@ fn act(
                         }
                         Some(c) => {
                             // Of somebody on a trunk or a house wall one sees the back.
-                            let back = if c.pitch.abs() > 1.0 { std::f32::consts::PI } else { 0.0 };
-                            place = near(c.at, c.yaw + back, number(2, 5.0));
+                            let (back, out) = if c.pitch.abs() > 1.0 { (std::f32::consts::PI, 0.5) } else { (0.0, 0.0) };
+                            let top = c.kind.bulk().map_or(0.17, |b| 2.0 * b.y * c.size);
+                            place = look_from(c.at, c.yaw + back, number(2, 5.0), out, top);
                             done = if place.is_some() { Some(true) } else { (t > 4.0).then_some(false) };
                         }
                         None => done = (t > 4.0).then_some(false),

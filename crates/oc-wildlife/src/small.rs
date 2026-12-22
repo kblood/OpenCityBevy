@@ -3,7 +3,7 @@
 use crate::{
     creature::{Creature, Kind, Luck, Pose, ahead, flat, free, lift, luck_of, off_line, toward, turn, way_out, yaw_of},
     places::{Line, Places, Tree},
-    wants::{Din, News, Senses, Told, between},
+    wants::{Din, Mover, News, Senses, Told, between},
 };
 use glam::{Vec2, Vec3};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
@@ -14,6 +14,9 @@ const GONE: f32 = 85.0;
 const STUNNED: f32 = 7.0;
 /// So far away that nobody minds.
 const NOWHERE: Vec2 = Vec2::splat(1e6);
+/// A car that passes farther to the side than this frightens nobody, and a passer-by has to come this much nearer than the player.
+const PASSES: f32 = 1.2;
+const USED: f32 = 0.45;
 /// How fast one climbs.
 const CLIMB: f32 = 1.5;
 /// Garden walls are few in this city: this share of the trees has a trunk on which an iguana likes to lie in the sun.
@@ -108,6 +111,11 @@ fn shy(kind: Kind) -> (f32, f32) {
         Kind::Opossum => (2.6, 0.9),
         _ => (1.8, 1.2),
     }
+}
+
+/// Whether somebody is worth a look: on a trunk only the player is, and nobody minds a car that stands or passes by.
+fn minds(doing: &Doing, here: Vec2, m: &Mover) -> bool {
+    m.player || !matches!(doing, Doing::Climb { .. }) && (!m.is_vehicle() || m.speed() > 0.5 && m.misses(here) < PASSES)
 }
 
 impl Small {
@@ -599,7 +607,7 @@ impl Smalls {
             }
             return;
         }
-        let Some((m, gap)) = s.nearest(here, 9.0) else { return };
+        let Some((m, gap)) = s.nearest(here, 9.0, |m| minds(&b.doing, here, m)) else { return };
         let high = (m.at.y - b.body.at.y).abs();
         if m.is_vehicle() && gap < 0.12 && m.speed() > 3.0 && high < 1.5 && !b.high_up() && kind != Kind::Raccoon {
             b.fear = flat(m.at);
@@ -607,7 +615,7 @@ impl Smalls {
         }
         let (near, _) = shy(kind);
         // Who creeps up gets nearer; who runs is noticed early.
-        let near = near * if m.low { 0.55 } else { 1.0 } + 0.45 * m.speed();
+        let near = near * if m.low { 0.55 } else { 1.0 } * if m.player || m.is_vehicle() { 1.0 } else { USED } + 0.45 * m.speed();
         if gap > near || high > 4.0 {
             return;
         }

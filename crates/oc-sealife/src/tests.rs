@@ -10,11 +10,12 @@ use crate::{
     reef::{HIGHEST, Reef, inside},
     roam::Roam,
     school::School,
-    senses::{Guest, Hero, Hull, News, Senses, Threat, Told},
+    senses::{Guest, Hero, Hull, News, Senses, Threat, Told, open},
     tasks::{Aboard, Deed, Done, FARE, Leg, Tasks, list},
     whales::{Pod, track},
 };
 use glam::{Vec2, Vec3};
+use oc_city::collide::{Kind as Solid, Obb, Shore, World};
 
 const DT: f32 = 1.0 / 30.0;
 
@@ -41,12 +42,14 @@ struct Scene {
     hero: Option<Hero>,
     feeding: Vec<Vec3>,
     reef: Reef,
+    /// A wall somewhere, for the camera.
+    wall: Option<Obb>,
 }
 impl Scene {
     fn at(eye: Vec3) -> Scene {
         let reef = Reef::default();
         // A day without a net.
-        Scene { eye, forward: Vec3::X, hour: 12.0, day: 2, guests: vec![], hulls: vec![], hero: None, feeding: vec![], reef }
+        Scene { eye, forward: Vec3::X, hour: 12.0, day: 2, guests: vec![], hulls: vec![], hero: None, feeding: vec![], reef, wall: None }
     }
     fn reef() -> Scene {
         Scene { reef: Reef::new(&bed), ..Scene::at(lift(REEF - Vec2::X * 20.0, -5.0)) }
@@ -58,6 +61,12 @@ impl Scene {
     }
     fn with<T>(&self, then: impl FnOnce(&Senses) -> T) -> T {
         let eye = Eye { at: self.eye, forward: self.forward };
+        let clear = |from: Vec3, to: Vec3| {
+            let mut solids = World::from_boxes(Vec::new());
+            solids.shore = Some(Shore { bed, wheels: |p, _| p });
+            self.wall.iter().for_each(|w| solids.put(1, *w));
+            open(&solids, from, to)
+        };
         then(&Senses {
             eye,
             day: self.day,
@@ -71,6 +80,7 @@ impl Scene {
             feeding: &self.feeding,
             loud: &[],
             reef: &self.reef,
+            open: &clear,
         })
     }
 }
@@ -476,8 +486,12 @@ fn the_camera_takes_what_is_before_it() {
         assert!(tasks.done.seen & Turtle.bit() != 0);
         assert!(tasks.offer(s, &life, None, None).is_none());
     });
-    scene.forward = Vec3::NEG_Z;
     tasks = Tasks::new(Done { asked: true, seen: !Turtle.bit(), ..Done::default() });
+    scene.wall = Some(Obb::new(from + Vec3::Z * 1.2, Vec3::new(6.0, 6.0, 0.4), 0.0, 0.0, Solid::Solid));
+    scene.with(|s| assert!(tasks.offer(s, &life, None, None).is_none(), "through a rock"));
+    scene.wall = None;
+    scene.with(|s| assert!(tasks.offer(s, &life, None, None).is_some(), "the rock is gone"));
+    scene.forward = Vec3::NEG_Z;
     scene.with(|s| assert!(tasks.offer(s, &life, None, None).is_none(), "behind the back"));
 }
 

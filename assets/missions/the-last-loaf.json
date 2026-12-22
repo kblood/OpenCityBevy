@@ -13,7 +13,7 @@
     "petty": { "name": "Nan Petty", "seed": 8270, "at": [-276.0, -309.0], "yaw": 0.0, "does": "waits", "from": 3 }
   },
   "cars": {
-    "van": { "name": "Hattie's van", "model": "carter_van", "paint": "#e8dcc0", "at": [-480.0, -589.7], "yaw": 1.5708 }
+    "van": { "name": "Hattie's van", "model": "carter_van", "paint": "#e8dcc0", "at": [-494.8, -590.2], "yaw": 1.5708 }
   },
   "goals": [
     { "goal": "talk", "with": ["hattie"], "text": "Talk to Hattie.",

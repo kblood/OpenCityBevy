@@ -206,7 +206,7 @@ impl Run {
                     Some(vec![to.at(map)?])
                 }
                 What::Lead { to, .. } | What::Look { at: to, .. } => Some(vec![to.at(map)?]),
-                What::LoseWanted { hint: Some(to) } => Some(vec![to.at(map)?]),
+                What::LoseWanted { hint: Some(to), .. } => Some(vec![to.at(map)?]),
                 What::Talk { to: Some(to), .. } | What::Take { at: to, .. } => Some(vec![to.at(map)?]),
                 What::Chase { to, .. } | What::Collect { at: to, .. } | What::Shadow { to, .. } => to.iter().map(|p| p.at(map)).collect(),
                 _ => Some(Vec::new()),
@@ -252,7 +252,7 @@ impl Run {
 
     pub fn seconds_left(&self) -> Option<f32> {
         let whole = match &self.now().what {
-            What::Survive { seconds } | What::Protect { seconds, .. } => Some(*seconds),
+            What::Survive { seconds } | What::Protect { seconds, .. } | What::LoseWanted { seconds: Some(seconds), .. } => Some(*seconds),
             What::Take { seconds, .. } | What::Look { seconds, .. } if self.held > 0.0 => return Some((seconds - self.held).max(0.0)),
             _ => self.now().limit,
         };
@@ -624,7 +624,9 @@ impl Run {
             What::Escape { from, radius, .. } => {
                 s.at.distance(spot) <= ESCAPE_RADIUS && at(from).is_none_or(|p| p.distance(s.at) > *radius)
             }
-            What::LoseWanted { .. } => s.stars == 0 && (self.heat_seen || self.spent > QUIET_SECONDS),
+            What::LoseWanted { seconds, .. } => {
+                s.stars == 0 && (self.heat_seen || self.spent > QUIET_SECONDS) || seconds.is_some_and(|t| self.spent >= t)
+            }
             What::Collect { radius, car, .. } => {
                 let able = drives(car) && self.high_enough(s);
                 for n in 0..self.places[self.goal].len() {

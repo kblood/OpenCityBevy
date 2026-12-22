@@ -506,9 +506,17 @@ fn press(pressed: Res<Pressed>, prompt: Res<Prompt>, mut wild: ResMut<Wildlife>)
 
 // ---- the picture --------------------------------------------------------------------------------------------------------
 
+/// The mesh of what stands still, which is made anew only now and then.
+#[derive(Component)]
+struct Still;
+
 fn make_mesh(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
-    let mesh = Mesh3d(meshes.add(mesh_of(Batch::default())));
-    commands.spawn((WildlifeMesh, mesh, MeshTag::new(TAG), NoFrustumCulling, Transform::IDENTITY, Visibility::Visible));
+    let mut mesh = || {
+        let mesh = Mesh3d(meshes.add(mesh_of(Batch::default())));
+        (WildlifeMesh, mesh, MeshTag::new(TAG), NoFrustumCulling, Transform::IDENTITY, Visibility::Visible)
+    };
+    commands.spawn(mesh());
+    commands.spawn((Still, mesh()));
 }
 
 fn mesh_of(mut b: Batch) -> Mesh {
@@ -532,37 +540,64 @@ struct Kept {
     station: Station,
     /// Vertices of the last picture.
     room: usize,
+    /// Where the picture of what stands still was made and what had been put there by then, and whether there is anything in it.
+    still: Option<(Vec3, u32)>,
+    stands: bool,
+    /// What is solid now.
+    solid: Vec<(u32, oc_city::collide::Obb)>,
 }
 
 fn show(
     (view, clock, weather, wild, filming): (Res<View>, Res<Clock>, Option<Res<Weather>>, Res<Wildlife>, Option<Res<Filming>>),
     mut bulk: ResMut<Bulk>,
     mut meshes: ResMut<Assets<Mesh>>,
-    drawn_on: Query<&Mesh3d, With<WildlifeMesh>>,
+    drawn_on: Query<&Mesh3d, (With<WildlifeMesh>, Without<Still>)>,
+    still_on: Query<&Mesh3d, With<Still>>,
     mut kept: Local<Kept>,
 ) {
+    let kept = &mut *kept;
     let Some(life) = &wild.life else {
         if !bulk.0.is_empty() {
             bulk.0.clear();
         }
+        kept.still = None;
         return;
     };
     // Few and seldom: the list of solids is only touched when something has moved, and never by the eye of a sequence: whoever
     // stands beside the player stays solid.
-    let solid = || life.bulk(view.eye, &wild.movers);
     let moved = |a: &(u32, oc_city::collide::Obb), b: &(u32, oc_city::collide::Obb)| {
         a.0 != b.0 || a.1.centre.distance_squared(b.1.centre) > 0.0025 || a.1.axes.z_axis.dot(b.1.axes.z_axis) < 0.999
     };
-    let still = filming.is_some_and(|f| f.on);
-    if !still && (solid().count() != bulk.0.len() || solid().zip(&bulk.0).any(|(b, a)| moved(a, &b))) {
-        bulk.0 = solid().collect();
+    if !filming.is_some_and(|f| f.on) {
+        kept.solid.clear();
+        kept.solid.extend(life.bulk(view.eye, &wild.movers));
+        if kept.solid.len() != bulk.0.len() || kept.solid.iter().zip(&bulk.0).any(|(b, a)| moved(a, b)) {
+            bulk.0.clone_from(&kept.solid);
+        }
     }
+
+    // What stands still is only made anew when the camera has come some way, or something was put there.
+    let from = match kept.still {
+        Some((from, grown)) if grown == life.grown && from.distance(view.eye) < station::STRAYS => from,
+        _ => {
+            let mut batch = Batch::default();
+            life.still(&kept.station, view.eye, &mut batch);
+            let stands = !batch.indices.is_empty();
+            if (stands || kept.stands)
+                && let Ok(on) = still_on.single()
+            {
+                _ = meshes.insert(&on.0, mesh_of(batch));
+            }
+            (kept.stands, kept.still) = (stands, Some((view.eye, life.grown)));
+            view.eye
+        }
+    };
 
     let eye = Eye { at: view.eye, forward: view.forward, time: (clock.seconds % 3600.0) as f32 };
     let sky = weather.map_or_else(Weather::default, |w| *w);
     let air = Air { hour: clock.hour, rain: sky.rain, wind: sky.wind.length() / 14.0, cold: wild.cold };
     let mut batch = Batch::with_room(kept.room);
-    life.draw(&kept.shapes, &kept.station, &air, &eye, &mut batch);
+    life.draw(&kept.shapes, &kept.station, from, &air, &eye, &mut batch);
     let empty = batch.indices.is_empty();
     if empty && kept.room == 0 {
         return;

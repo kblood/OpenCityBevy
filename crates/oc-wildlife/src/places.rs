@@ -81,7 +81,7 @@ impl<T: Copy> Field<T> {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tree {
     pub foot: Vec3,
-    /// Of its trunk.
+    /// Of its trunk, half way up to the leaves.
     pub radius: f32,
     /// So high up somebody small is hidden by the leaves.
     pub crown: f32,
@@ -89,7 +89,9 @@ pub struct Tree {
 impl Tree {
     /// A place on the bark, on the side this angle looks to.
     pub fn bark(&self, angle: f32, high: f32) -> Vec3 {
-        self.foot + lift(ahead(angle) * self.radius, high)
+        // It is drawn thicker at the foot, and with five flat sides.
+        let thick = 1.15 - 0.4 * (high / self.crown).clamp(0.0, 1.0);
+        self.foot + lift(ahead(angle) * self.radius * thick, high)
     }
 }
 

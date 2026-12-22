@@ -21,7 +21,7 @@ wildlife gecko 2
 wait 0.6
 wildlife gecko
 shot 53-gecko
-wildlife rat 3
+wildlife rat 6
 wildlife rat
 shot 54-rat
 place 0 0 0

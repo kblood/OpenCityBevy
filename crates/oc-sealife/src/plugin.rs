@@ -14,7 +14,7 @@ use crate::{
     marks,
     places::{BUOY, REEF, by_the_water, level, waters},
     reef::Reef,
-    senses::{Guest, Hero, Hull, News, Senses, Told},
+    senses::{Guest, Hero, Hull, News, Senses, Told, open},
     tasks::{Deed, Done, Leg, Tasks, net_mark},
     wants::{Bulks, Feeding, InWater, SeaMesh, Stones, Swell},
 };
@@ -144,6 +144,7 @@ impl World<'_> {
     fn sensed<T>(&self, kept: &Kept, then: impl FnOnce(&Senses) -> T) -> T {
         let bed = |p: Vec2| self.town.solids.shore.map_or(0.0, |s| (s.bed)(p));
         let swell = |p: Vec2| self.swell.0.as_ref().map_or_else(|| level(p), |s| s(p));
+        let clear = |from: Vec3, to: Vec3| open(&self.town.solids, from, to);
         then(&Senses {
             eye: Eye { at: self.view.eye, forward: self.view.forward },
             day: self.clock.day,
@@ -157,6 +158,7 @@ impl World<'_> {
             feeding: &self.feeding.0,
             loud: &kept.loud,
             reef: &kept.reef,
+            open: &clear,
         })
     }
 }

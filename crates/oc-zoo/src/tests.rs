@@ -13,12 +13,12 @@ use crate::{
     people::{COUNTER, Fate, Folks, Job, MOST, SHOWN_OUT, SNACKS},
     pose::{Look, Pose},
     tasks::*,
-    wants::{Car, Hero, News, Senses},
+    wants::{Car, Hero, News, Senses, Snapped},
     yaw_of,
     zoo::{Deed, GATE_KEYS, Zoo},
 };
 use glam::{Vec2, Vec3};
-use oc_city::collide::World;
+use oc_city::collide::{Kind as Solid, Obb, World};
 use std::{collections::HashSet, sync::LazyLock};
 
 const DT: f32 = 1.0 / 30.0;
@@ -624,9 +624,77 @@ fn ten_kinds_in_the_picture_are_a_season_ticket() {
 
     // What is in the middle of the picture counts, and only that.
     let giraffe = s.zoo.fauna.list.iter().find(|b| b.kind() == Kind::Giraffe).unwrap();
-    let at = giraffe.look.at + Vec3::Y * giraffe.kind().build().back * 0.6 * giraffe.look.size;
-    assert_eq!(s.zoo.fauna.framed(at - Vec3::Z * 8.0, Vec3::Z), Some(Kind::Giraffe));
-    assert_eq!(s.zoo.fauna.framed(at, Vec3::Y), None);
+    let at = giraffe.middle();
+    let framed = |eye: Vec3, forward: Vec3| s.zoo.fauna.framed(&Snapped { eye, forward, fov: WIDE_LENS }, &World::default());
+    assert_eq!(framed(at - Vec3::Z * 8.0, Vec3::Z), Some(Kind::Giraffe));
+    assert_eq!(framed(at, Vec3::Y), None);
+}
+
+/// The phone's shortest lens, in radians.
+const WIDE_LENS: f32 = 1.117;
+
+/// One animal alone in the zoo, side-on to the visitors.
+fn alone(kind: Kind, at: Vec3) -> Fauna {
+    let mut fauna = Fauna::new(1);
+    fauna.list.retain(|b| b.kind() == kind);
+    fauna.list.truncate(1);
+    let b = &mut fauna.list[0];
+    (b.look.at, b.look.yaw) = (at, PENS[b.pen].yaw() + std::f32::consts::FRAC_PI_2);
+    fauna
+}
+
+/// What a picture of it counts for, among all that stands in the zoo, its own body and some more; and how far one would see if
+/// nothing were seen through.
+fn picture(fauna: &Fauna, eye: Vec3, more: &[Obb]) -> (Option<Kind>, f32) {
+    let mut walls = WORLD.clone();
+    let bodies = fauna.bulk(fauna.list[0].place()).into_iter().map(|b| b.1);
+    bodies.chain(more.iter().copied()).zip(0..).for_each(|(b, key)| walls.put(key, b));
+    let forward = (fauna.list[0].middle() - eye).normalize();
+    (fauna.framed(&Snapped { eye, forward, fov: WIDE_LENS }, &walls), walls.sweep(eye, forward, 50.0, 0.0))
+}
+
+#[test]
+fn a_picture_through_a_wall_does_not_count_but_one_through_the_fence_does() {
+    let p = &PENS[ELEPHANTS];
+    let elephant = alone(Kind::Elephant, lift(p.at(5.0, 12.0), 0.0));
+    // From so low that the rail is before all of it.
+    let eye = lift(p.at(5.0, -2.5), 0.6);
+    let (seen, far) = picture(&elephant, eye, &[]);
+    assert!(seen == Some(Kind::Elephant) && far < 3.0, "over its own rail: {seen:?}, {far} m");
+    let wall = |deep: f32, wide: f32| Obb::new(lift(p.at(5.0, deep), 2.5), Vec3::new(wide, 5.0, 0.2), p.yaw(), 0.0, Solid::Solid);
+    for deep in [-1.0, 4.0, 9.5] {
+        assert_eq!(picture(&elephant, eye, &[wall(deep, 9.0)]).0, None, "through a wall {deep} m from the rail");
+    }
+    assert_eq!(picture(&elephant, eye, &[wall(4.0, 0.5)]).0, Some(Kind::Elephant), "on both sides of a post");
+
+    // Its shut gate is a part of the fence.
+    let elephant = alone(Kind::Elephant, lift(p.at(p.gate, 12.0), 0.0));
+    let (seen, far) = picture(&elephant, lift(p.at(p.gate, -2.5), 0.6), &[Gate::Pen(ELEPHANTS).solid()]);
+    assert!(seen == Some(Kind::Elephant) && far < 3.0, "over its gate: {seen:?}, {far} m");
+
+    // Its shed is open in front only.
+    let (shed, _, _) = p.shed.unwrap();
+    let elephant = alone(Kind::Elephant, lift(p.at(shed.x, shed.y), 0.0));
+    assert_eq!(picture(&elephant, lift(p.at(shed.x, shed.y - 14.0), 1.6), &[]).0, Some(Kind::Elephant), "into the shed");
+    assert_eq!(picture(&elephant, lift(p.at(shed.x, shed.y + 4.2), 1.6), &[]).0, None, "through the back of the shed");
+
+    // The snakes lie behind glass, in a house.
+    let (p, case) = (&PENS[SNAKES], CASES[0]);
+    let snake = alone(Kind::Snake, lift(p.at(case.0, case.1), CASE_FLOOR));
+    let (seen, far) = picture(&snake, lift(p.at(case.0 + 2.9, case.1), 1.5), &[]);
+    assert!(seen == Some(Kind::Snake) && far < 2.5, "through the glass: {seen:?}, {far} m");
+    assert_eq!(picture(&snake, lift(p.at(case.0 - 4.6, case.1), 1.5), &[]).0, None, "through the wall of the snake house");
+}
+
+#[test]
+fn a_long_lens_shows_less_beside_the_middle() {
+    let p = &PENS[ELEPHANTS];
+    let elephant = alone(Kind::Elephant, lift(p.at(5.0, 12.0), 0.0));
+    let eye = lift(p.at(5.0, -2.5), 1.6);
+    let to = elephant.list[0].middle() - eye;
+    let forward = glam::Quat::from_rotation_y(0.26) * to.normalize();
+    let framed = |fov: f32| elephant.framed(&Snapped { eye, forward, fov }, &WORLD);
+    assert_eq!((framed(WIDE_LENS), framed(0.35)), (Some(Kind::Elephant), None));
 }
 
 #[test]

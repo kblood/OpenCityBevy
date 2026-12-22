@@ -39,13 +39,15 @@ pub struct Brick {
     pub solid: bool,
     /// False for what only stands in the way, such as the inside of a railing.
     pub seen: bool,
+    /// Visitors look over it or through it: a rail, or glass.
+    pub clear: bool,
 }
 impl Brick {
     /// By its foot: the middle of its underside.
     pub fn on(foot: Vec3, size: [f32; 3], colour: u32) -> Brick {
         let size = Vec3::from_array(size);
         let at = foot + Vec3::Y * size.y / 2.0;
-        Brick { at, size, yaw: 0.0, pitch: 0.0, colour, look: Look::Plain, code: PLAIN, solid: true, seen: true }
+        Brick { at, size, yaw: 0.0, pitch: 0.0, colour, look: Look::Plain, code: PLAIN, solid: true, seen: true, clear: false }
     }
     pub fn look(self, look: Look) -> Brick {
         Brick { look, ..self }
@@ -65,6 +67,9 @@ impl Brick {
     }
     pub fn unseen(self) -> Brick {
         Brick { seen: false, ..self }
+    }
+    pub fn clear(self) -> Brick {
+        Brick { clear: true, ..self }
     }
     pub fn obb(&self) -> Obb {
         Obb::new(self.at, self.size, self.yaw, self.pitch, Kind::Solid)

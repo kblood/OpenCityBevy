@@ -6,10 +6,10 @@
   "about": "Number four is haunted. It hasn't been let since spring, and every morning the bed's made. Properly. With corners. None of us can do corners.",
   "asked_by": "dolores",
   "pays": 80,
-  "start": [-104.5, -195.0],
+  "start": [-104.5, -186.5],
   "people": {
-    "dolores": { "name": "Dolores", "seed": 8005, "at": [-107.0, -195.0], "yaw": 1.5708, "does": "waits" },
-    "thaddeus": { "name": "Thaddeus", "seed": 8054, "at": [-125.0, -200.0], "yaw": 0.4, "does": "waits", "from": 2 }
+    "dolores": { "name": "Dolores", "seed": 8005, "at": [-107.0, -186.5], "yaw": 1.5708, "does": "waits" },
+    "thaddeus": { "name": "Thaddeus", "seed": 8054, "at": [-122.0, -206.0], "yaw": 3.1416, "does": "watches", "from": 2 }
   },
   "goals": [
     { "goal": "talk", "with": ["dolores"], "text": "Talk to Dolores.",
@@ -20,18 +20,18 @@
         "Dolores: Last week it polished the doorknob. I was so frightened that I tipped it.",
         "Dolores: I left a tray before the door. With toast. See what becomes of it."
       ] },
-    { "goal": "look", "at": [-113.5, -179.0], "height": 0.4, "far": 14.0, "seconds": 3.0, "text": "Take a picture of the tray before number four.",
+    { "goal": "look", "at": [-108.2, -192.4], "height": 0.4, "far": 14.0, "seconds": 3.0, "text": "Take a picture of the tray before number four.",
       "says": [
         "Remy: The toast's gone. The plate has been washed. And there's a receipt.",
         "Dolores: A receipt?",
         "Remy: \"One toast. With thanks. The Management.\""
       ] },
-    { "goal": "go", "to": [-122.0, -196.0], "radius": 5.0, "unmarked": true, "text": "Follow the crumbs round the yard.",
+    { "goal": "go", "to": [-122.0, -196.0], "radius": 5.0, "unmarked": true, "text": "Follow the crumbs, out of the yard and round to the back.",
       "says": ["Dolores: Ghosts don't make crumbs. Do they? I've never had one that ate."] },
-    { "goal": "shadow", "who": "thaddeus", "to": [[-120.0, -190.0], [-120.0, -170.0]], "far": 32.0,
+    { "goal": "shadow", "who": "thaddeus", "to": [[-124.0, -222.0], [-130.0, -236.0]], "far": 32.0,
       "text": "Somebody in white gloves. Follow the old gentleman without being noticed.",
       "says": ["Remy: He's straightened the dustbin. Now he's bowing to a car."] },
-    { "goal": "look", "at": [-118.0, -167.6], "height": 0.8, "far": 20.0, "seconds": 3.0, "watchers": ["thaddeus"], "secret": true,
+    { "goal": "look", "at": [-130.0, -241.0], "height": 0.8, "far": 20.0, "seconds": 3.0, "watchers": ["thaddeus"], "secret": true,
       "text": "Take a picture of his trolley. He mustn't see you.",
       "says": ["Remy: Sheets. Soap. A bell. And a pillow with a D on it.", "Dolores: That's my pillow. I threw that out. It's ... it's been mended."] },
     { "goal": "talk", "with": ["thaddeus"], "radius": 7.0, "text": "Talk to the old gentleman.",

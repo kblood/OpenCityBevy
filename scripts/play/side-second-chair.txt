@@ -34,12 +34,14 @@ won 25
 reads 5 you paid $140
 shot second-chair-paid
 state
-# Once more, and the whole way by road: are the 90 seconds enough?
+# Once more, by road from the first corner on. The driver here waits in every queue and at every light, a player need not:
+# the whole way took 74 seconds once, and 75 were too few another time.
 mission second-chair
 wait 1
 tap e
 reach 25 drive gus
 board mote_hatch 30
-onto 75 talk to the lady
+bring -243 422 90
+onto 85 talk to the lady
 shot second-chair-by-road
 state

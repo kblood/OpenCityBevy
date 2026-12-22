@@ -108,7 +108,9 @@ fn station(picture: &mut Picture, row: usize) {
         let to_eye = (Vec3::new(s, 0.0, k) + Vec3::Y * 0.22).normalize();
         let across = Vec3::Y.cross(to_eye).normalize();
         let mut batch = Batch::default();
-        Station::default().draw(&places, true, &Eye { at: middle + to_eye * 9.0, forward: -to_eye, time: 0.0 }, &mut batch);
+        let (station, from) = (Station::default(), middle + to_eye * 9.0);
+        station.still(&places, true, from, &mut batch);
+        station.sways(&places, from, &Eye { at: from, forward: -to_eye, time: 0.0 }, &mut batch);
         picture.draw((column, row), &batch, (across, to_eye.cross(across)), middle, scale);
     }
 }

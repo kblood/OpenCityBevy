@@ -62,14 +62,8 @@ grip off
 tap e
 reads 3 going
 shot 16-tracks-read
-# A car of one's own, with its tail to the deer.
-place 250 260 90
-steal mote_hatch
-park -54 -1104 0
-wait 1
-out
-wait 0.5
-place -60 -1101 180
+# Another band, upwind and out of its sight: crouched, and without a car, which deer see from 30 m away.
+place -60 -1100 0
 wait 1
 # The hunting weapon into the hand, through the wheel.
 grip tab
@@ -79,9 +73,11 @@ swing -0.25 -0.25
 wait 0.3
 grip off
 wait 1.2
-wildlife put deer 13
-wait 1.2
-grip aim
+grip c
+wait 0.4
+wildlife put deer 22
+wait 0.6
+grip c+aim
 wildlife deer
 shot 17-aim
 wildlife deer
@@ -90,13 +86,20 @@ grip off
 # It falls at once, or runs first and falls within a quarter of a minute.
 reads 17 kilos
 state
+# A car of one's own, with its tail to the deer.
+place 250 260 90
+steal mote_hatch
+park -54 -1096 180
+wait 1
+out
+wait 0.5
 # To the car with it.
 wildlife lies 1.2
 reads 3 drag
 shot 18-deer-lies
 grip e
 wait 0.3
-walk -54 -1107.4
+walk -54 -1092.6 40
 shot 19-dragged-to-the-boot
 state
 grip off

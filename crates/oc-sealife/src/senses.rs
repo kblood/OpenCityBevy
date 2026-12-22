@@ -8,6 +8,7 @@ use crate::{
     reef::Reef,
 };
 use glam::{Vec2, Vec3};
+use oc_city::collide::World;
 
 /// Somebody on foot or in the water.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -60,6 +61,15 @@ pub struct Senses<'a> {
     /// Shots and blasts, and how far each frightens.
     pub loud: &'a [(Vec3, f32)],
     pub reef: &'a Reef,
+    /// Whether nothing solid is between two places, but for what the second one sits on: see [`open`].
+    pub open: &'a dyn Fn(Vec3, Vec3) -> bool,
+}
+
+/// Whether one sees from here to there. A little short of it: many sit on a rock, or in a hole of one.
+pub fn open(solids: &World, from: Vec3, to: Vec3) -> bool {
+    let way = to - from;
+    let far = way.length();
+    far < 1.0 || solids.sweep(from, way / far, far - 0.7, 0.0) > far - 0.75
 }
 impl Senses<'_> {
     pub fn night(&self) -> bool {
