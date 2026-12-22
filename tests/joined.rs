@@ -90,13 +90,13 @@ fn city(assets: &Path) -> App {
         .init_resource::<Frames>()
         .init_resource::<Trace>()
         .init_resource::<Heard>()
+        .add_systems(Startup, |mut loader: ResMut<Loader>| loader.wait())
         .add_systems(Last, hear);
     app.finish();
     app.cleanup();
     for (_, schedule) in app.world_mut().resource_mut::<Schedules>().iter_mut() {
         schedule.set_executor(SingleThreadedExecutor::new());
     }
-    app.world_mut().resource_mut::<Loader>().wait();
     let ready = (0..60).any(|_| {
         step(&mut app);
         app.world().get_resource::<Game>().is_some_and(|g| g.ready)
