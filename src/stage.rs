@@ -136,6 +136,8 @@ impl Pieces {
 /// Draws the cars of a test, without a window or a picture.
 #[cfg(test)]
 pub(crate) fn draw_cars(app: &mut App) {
+    // In the game bevy's plugin for visibility does this.
+    app.register_required_components::<Mesh3d, Visibility>();
     let models = app.world().resource::<Fleet>().models.clone();
     let mut meshes = Assets::<Mesh>::default();
     let add = |(mesh, bounds): (Mesh, Aabb)| (Mesh3d(meshes.add(mesh)), MeshMaterial3d(Handle::default()), bounds, NoAutoAabb);

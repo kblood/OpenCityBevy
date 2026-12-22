@@ -152,7 +152,8 @@ fn a_skipper_gives_a_ride_and_is_thrown_out_and_swims_ashore() {
     // A public boat takes nobody along whom the police are after.
     app.world_mut().entity_mut(car).insert(Lawful);
     app.insert_resource(Wanted { stars: 1, ..default() });
-    run(&mut app, 1);
+    // The boat is there after the first frame, and the hint looks before that.
+    run(&mut app, 2);
     assert!(app.world().resource::<Prompt>().text.starts_with("F  TAKE OVER THE"));
     press(&mut app, Action::Interact);
     run(&mut app, 1);
