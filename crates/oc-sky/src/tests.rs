@@ -199,6 +199,12 @@ fn a_tracer_ends_where_the_shot_did_and_rubber_fades() {
     let line = draw(&pool);
     assert!(line.at.iter().any(|p| Vec3::from(*p).distance(from + way) < 0.2));
 
+    // One right past the eye stays a thin line there.
+    let (eye, mut pool) = (Vec3::new(5.0, 2.0, 5.0), Pool::default());
+    pool.burst(Burst::Tracer, eye + Vec3::new(0.3, 0.0, 20.0), Vec3::NEG_Z * 80.0, 1.0);
+    let near: Vec<Vec3> = draw(&pool).at.iter().map(|p| Vec3::from(*p)).filter(|p| p.distance(eye) < 1.0).collect();
+    assert!(!near.is_empty() && near.iter().all(|p| (p.x - eye.x - 0.3).hypot(p.y - eye.y) < 0.004), "{near:?}");
+
     let mut pool = Pool::default();
     pool.skid(Vec3::ZERO, Vec3::Z, 0.11, 0.8);
     let solid = |pool: &Pool| draw(pool).normal.first().map_or(0, |n| n[3]);

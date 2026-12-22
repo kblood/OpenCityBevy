@@ -460,6 +460,15 @@ pub fn rects(a: Plan, b: Plan) -> Option<Contact> {
     Some(Contact { normal, depth, point })
 }
 
+/// Whether one of these clouds (middle, radius) is thick enough between two points that nobody sees through.
+pub fn clouded(clouds: &[(Vec3, f32)], a: Vec3, b: Vec3) -> bool {
+    let way = b - a;
+    clouds.iter().any(|(middle, radius)| {
+        let t = ((*middle - a).dot(way) / way.length_squared().max(1e-3)).clamp(0.0, 1.0);
+        middle.distance(a + way * t) < radius * 0.8
+    })
+}
+
 /// The land, least and greatest corner. West, north and south of the city it is open country as far as aircraft fly, with the
 /// airfield in it: nobody who lands out there may be pulled back.
 pub const LAND: (Vec2, Vec2) = (Vec2::new(-1875.0, -1675.0), Vec2::new(EDGE, 1675.0));

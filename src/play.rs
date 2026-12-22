@@ -8,6 +8,10 @@
 //! - `police s`: tells where the patrol cars are
 //! - `walk x z`, `run x z`, `drive x z [speed] [through]`, `steal parked|driven|model [n]`, `out`, `dive`
 //! - `fight role n seconds`, `fire seconds [left|right|ahead]`
+//! - `near model metres [parked]`: sets the player down with a look at the nearest of these vehicles (`army_heli`, `roadblock` and `soldier` too), `gaze model
+//!   seconds`: keeps looking at it, `flee metres`: sets the player down that far off or further, under a roof
+//! - `roam seconds [model]`: runs to and fro about the place, until the model is near, as somebody does who is hunted; with `guard` handcuffs are always shaken off
+//! - `frames seconds name`: lets the frames run free and measures them
 //! - `choose text`: moves to that row of the open menu and takes it
 //! - `follow seconds [skip]`: does what the map asks until the mission or the job is over; with `skip` the car is set down
 //!   shortly before each goal
@@ -22,6 +26,7 @@ use crate::{
     game::{Game, Loader},
     smoke::{self, FRAME, Pace, PacePlugin},
     stage::Output,
+    watch::{self, Meter, WatchPlugin},
 };
 use bevy::{
     ecs::system::SystemParam,
@@ -33,6 +38,7 @@ use bevy::{
     prelude::*,
     render::{
         Render, RenderApp, RenderSystems,
+        renderer::RenderDevice,
         view::screenshot::{Screenshot, ScreenshotCaptured},
     },
     time::TimeUpdateStrategy,
@@ -164,6 +170,9 @@ struct Play {
     goal: String,
     text: String,
     health: f32,
+    /// Where `roam` began, and whether E is down this frame.
+    home: Vec2,
+    shakes: bool,
     done: bool,
     failed: Vec<String>,
     /// The end of the last frame, and how long each took, while they run free.
@@ -227,6 +236,12 @@ fn turn(from: f32, to: f32) -> f32 {
 impl Play {
     fn say(&self, clock: f64, text: impl AsRef<str>) {
         println!("{clock:7.1}  {}", text.as_ref());
+    }
+
+    /// Every other frame.
+    fn shake(&mut self) -> bool {
+        self.shakes = !self.shakes;
+        self.shakes
     }
 
     /// Turns the view towards a place; how far off it still is.
@@ -761,6 +776,9 @@ struct Look<'w, 's> {
         ),
     >,
     cars: Query<'w, 's, (Entity, &'static Body, &'static Vehicle, &'static Motion, &'static Owner), Without<Person>>,
+    ships: Query<'w, 's, &'static Body, (With<oc_army::wants::Gunship>, Without<Person>)>,
+    soldiers: Query<'w, 's, &'static Body, (With<oc_army::wants::Soldier>, Without<Dead>, Without<Seated>)>,
+    army: Res<'w, oc_army::wants::ArmyFront>,
 }
 
 #[derive(SystemParam)]
@@ -790,6 +808,7 @@ fn act(
     mut title: ResMut<AtTitle>,
     (mut pace, mut time): (ResMut<Pace>, ResMut<TimeUpdateStrategy>),
     laps: (Res<Laps>, Res<Drawing>),
+    mut meter: ResMut<Meter>,
 ) {
     let play = &mut *play;
     if play.done {
@@ -839,6 +858,7 @@ fn act(
         })
         .collect();
     let me_id = me.id;
+    let ships: Vec<Body> = look.ships.iter().copied().collect();
 
     // What changed since the last frame.
     let now = look.clock.seconds;
@@ -1072,6 +1092,77 @@ fn act(
             }
             done = (t > number(1, 2.0)).then_some(true);
         }
+        "near" | "gaze" => {
+            let far = |b: &Body| b.at.distance(w.me.at);
+            let parked = word(3) == "parked";
+            let of = |c: &&Wagon| c.vehicle.model == word(1) && watch::in_depot(c.at) == parked;
+            let body = |c: &Wagon| Body { at: c.at, yaw: c.yaw, velocity: c.velocity, half: c.half };
+            let all = w.cars.iter().filter(of).map(body).chain(ships.iter().copied().filter(|_| word(1) == "army_heli"));
+            let block = look.army.0.iter().find(|f| f.1 == oc_army::ROADBLOCK && word(1) == "roadblock");
+            let block = block.map(|f| Body { at: Vec3::new(f.0.x, 0.0, f.0.y), half: Vec3::new(3.0, 1.3, 3.0), ..default() });
+            let men = look.soldiers.iter().copied().filter(|b| word(1) == "soldier" && watch::in_depot(b.at) == parked);
+            let all = all.chain(block).chain(men);
+            match all.min_by(|a, b| far(a).total_cmp(&far(b))) {
+                None => done = (t > 3.0).then_some(false),
+                Some(b) if word(0) == "near" => {
+                    place = watch::place_near(&w.game.solids, &b, number(2, 15.0));
+                    done = if place.is_some() { Some(true) } else { (t > 3.0).then_some(false) };
+                }
+                Some(b) => {
+                    play.look(&w, &mut hands, b.at + Vec3::Y * b.half.y);
+                    done = (t > number(2, 1.0)).then_some(true);
+                }
+            }
+        }
+        "flee" => {
+            let old = Body { at: w.me.at, half: Vec3::splat(0.9), ..default() };
+            let ways = (0..1200).map(|i| (i as f32 * 0.7, number(1, 150.0) + (i / 9) as f32 * 1.5));
+            let spots = ways.map(|(yaw, far)| (w.at() + Vec2::new(yaw.sin(), yaw.cos()) * far, yaw));
+            let good = |(at, yaw): &(Vec2, f32), walls: usize| {
+                let view = View { eye: Vec3::new(at.x, 2.0, at.y), forward: -Vec3::new(yaw.sin(), 0.0, yaw.cos()) };
+                !watch::in_depot(Vec3::new(at.x, 0.0, at.y))
+                    && w.game.solids.slide(*at, 0.4, 0.4, 1.9).0.distance(*at) < 0.05
+                    && !watch::sees(&w.game.solids, &view, &old)
+                    && watch::hidden(&w.game.solids, *at, walls)
+            };
+            place = [8, 7, 6, 5].into_iter().find_map(|walls| spots.clone().find(|s| good(s, walls)));
+            if let Some((at, _)) = place {
+                play.say(w.clock.seconds, format!("hides at {at:.0}"));
+            }
+            done = Some(place.is_some());
+        }
+        "roam" => {
+            if first {
+                play.home = w.at();
+            }
+            let turn = (t / 5.0).floor() * 2.4;
+            let goal = play.home + Vec2::new(turn.sin(), turn.cos()) * 16.0;
+            play.walk(&w, &mut hands, goal, true, 1.0);
+            // Until what the script waits for is there.
+            // The tracked vehicle stays about 48 m off.
+            let near = |b: &Body| b.at.distance(w.me.at) < 60.0;
+            let there = match word(2) {
+                "" => false,
+                "soldier" => look.soldiers.iter().any(near),
+                "roadblock" => look.army.0.iter().any(|f| f.1 == oc_army::ROADBLOCK),
+                "army_heli" => ships.iter().any(near),
+                model => w.cars.iter().any(|c| c.vehicle.model == model && c.at.distance(w.me.at) < 60.0),
+            };
+            if there || t > number(1, 10.0) {
+                done = Some(there || word(2).is_empty());
+            }
+        }
+        "frames" => {
+            if first {
+                meter.name = Some(word(2).into());
+            }
+            // Slowly round once.
+            hands.turn = Vec2::new(std::f32::consts::TAU / number(1, 6.0) * 0.004, 0.0);
+            if !first && meter.seconds > number(1, 6.0) {
+                play.say(w.clock.seconds, meter.stop());
+                done = Some(true);
+            }
+        }
         "choose" => {
             let text = line.split_once(' ').map_or("", |x| x.1).to_lowercase();
             let row = w.menu.rows.iter().position(|r| r.text.to_lowercase().contains(&text));
@@ -1243,6 +1334,9 @@ fn act(
             done = Some(false);
         }
     }
+    if play.guard && w.prompt.text.contains("BREAK FREE") && play.shake() {
+        hands.keys.push(KeyCode::KeyE);
+    }
     drop(w);
     if let (Some((to, yaw)), Some(seat)) = (play.jump.take(), seated) {
         play.say(now, format!("(set down at {to:.0})"));
@@ -1316,7 +1410,7 @@ fn listen(
     mut play: ResMut<Play>,
     clock: Res<Clock>,
     player: Query<Entity, With<Player>>,
-    people: Query<&Person>,
+    people: Query<(&Person, Option<&oc_army::wants::Soldier>, Option<&oc_army::wants::Gunship>)>,
     (mut notices, mut says, mut crimes, mut deaths): (MessageReader<Notice>, MessageReader<Say>, MessageReader<Crime>, MessageReader<Died>),
     (mut started, mut ended, mut setbacks, mut pays): (
         MessageReader<MissionStarted>,
@@ -1335,7 +1429,11 @@ fn listen(
 ) {
     let now = clock.seconds;
     let Ok(me) = player.single() else { return };
-    let role = |e: Entity| people.get(e).map_or("?".into(), |p| format!("{:?}", p.role));
+    let role = |e: Entity| match people.get(e) {
+        Ok((_, Some(_), _)) => "Soldier".to_string(),
+        Ok((p, ..)) => format!("{:?}", p.role),
+        Err(_) => "?".into(),
+    };
     let mine = seated.single().ok().map(|s| s.car);
     for n in notices.read() {
         play.say(now, format!("NOTICE '{}'{}", n.text, if n.big { " big" } else { "" }));
@@ -1442,6 +1540,8 @@ impl Plugin for PlayPlugin {
                 goal: String::new(),
                 text: String::new(),
                 health: 100.0,
+                home: Vec2::ZERO,
+                shakes: false,
                 done: false,
                 failed: Vec::new(),
                 fast: None,
@@ -1450,7 +1550,7 @@ impl Plugin for PlayPlugin {
             })
             .insert_resource(laps)
             .insert_resource(Drawing(drawing.clone()))
-            .add_plugins(PacePlugin)
+            .add_plugins((PacePlugin, WatchPlugin))
             .add_systems(First, (begin_laps, act).chain())
             .add_systems(
                 Update,
@@ -1467,12 +1567,13 @@ impl Plugin for PlayPlugin {
             )
             .add_systems(Last, (lap("rest"), listen).chain());
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
+            let there = resource_exists::<RenderDevice>;
             render.insert_resource(drawing).add_systems(
                 Render,
                 (
                     begin_laps.in_set(RenderSystems::ExtractCommands),
                     lap("prepare").after(RenderSystems::PrepareBindGroups).before(RenderSystems::Render),
-                    (lap("draw"), smoke::wait_for_gpu, lap("gpu")).chain().after(RenderSystems::Render),
+                    (lap("draw"), smoke::wait_for_gpu.run_if(there), lap("gpu")).chain().after(RenderSystems::Render),
                 ),
             );
         }

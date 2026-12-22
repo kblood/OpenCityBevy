@@ -1,0 +1,94 @@
+# The army at five stars, for one's own eyes: the depot, everything the hunt sends, and how one gets away.
+#   node scripts/smoke.mjs --play scripts/play/army.txt --out test-results/army
+wait 2
+tap backspace 3
+hour 14
+weather clear
+guard
+# The depot fills while nobody looks at it. From the road, at the gate, and inside.
+place 6 330 180
+wait 2
+place 6 590 40
+wait 1
+shot depot-road
+place 14 601 90
+wait 1
+shot depot-gate
+place 56 601 70
+wait 1
+shot depot-yard
+near army_truck 10 parked
+wait 1
+shot depot-truck
+near army_scout 9 parked
+wait 1
+shot depot-scout
+near army_tracked 10 parked
+wait 1
+shot depot-tracked
+near soldier 5 parked
+gaze soldier 1 parked
+shot depot-guard
+# Into the city, and five stars. In between one always stays in one place, so that all arrive by themselves.
+place 250 256 0
+wait 1
+heal
+stars 5
+roam 34
+near army_truck 18
+gaze army_truck 1.5
+shot truck-driving
+place 250 256 0
+roam 90 soldier
+near soldier 7
+gaze soldier 0.6
+shot soldier
+near soldier 14
+gaze soldier 1
+shot soldiers-fight
+near army_truck 10
+gaze army_truck 1.5
+shot soldiers
+place 250 256 0
+roam 60 roadblock
+near roadblock 24
+gaze roadblock 1.5
+shot roadblock
+place 250 256 0
+roam 90 army_heli
+near army_heli 40
+gaze army_heli 2
+shot heli
+near army_heli 34
+gaze army_heli 2
+shot heli-2
+place 250 256 0
+roam 90 army_scout
+near army_scout 14
+gaze army_scout 1.5
+shot scout-driving
+near army_scout 9
+gaze army_scout 1
+shot scout
+state
+place 250 256 0
+roam 200 army_tracked
+near army_tracked 16
+gaze army_tracked 1.5
+shot tracked-driving
+place 250 256 0
+roam 12
+near army_tracked 11
+gaze army_tracked 1
+shot tracked
+near army_tracked 22
+gaze army_tracked 3
+shot tracked-aims
+state
+# Under a roof, out of the sight of everybody and beyond what the police search, until they give up.
+flee 260
+wait 45
+state
+until nostars 100
+state
+wait 6
