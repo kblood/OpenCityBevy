@@ -110,8 +110,9 @@ pub fn dispatch(
         }
     }
     for (who, body, mut hand, seated) in &mut hands {
-        if !r.alive(who) && r.person(who).is_some() {
-            hand.dead_since.get_or_insert(now);
+        if let Some(f) = r.person(who) {
+            // Another crew may have brought them round.
+            hand.dead_since = f.dead.then(|| hand.dead_since.unwrap_or(now));
         }
         let stray = units.get(hand.unit).map_or(true, |u| u.2.duty == Duty::Lost || !u.2.crew.contains(&who));
         let lies = hand.dead_since.is_some_and(|t| now - t > 40.0);

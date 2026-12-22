@@ -1413,6 +1413,34 @@ mod tests {
         assert!(app.world().resource::<Heard>().0.iter().any(|h| h.starts_with("GotIn") && h.contains("pulled_out: None")));
     }
 
+    /// The police ask with `force`, so that a dead colleague does not keep the wheel.
+    #[test]
+    fn an_officer_who_gets_back_in_does_not_take_the_car_from_the_police() {
+        for fallen in [false, true] {
+            let mut app = plain(vec![]);
+            let car = car(&mut app, "police", Vec3::new(10.0, 0.0, 10.0), 0.0, Motion::Guided);
+            let officer = |app: &mut App, x: f32| {
+                let (entity, at) = (app.world_mut().spawn_empty().id(), Vec3::new(x, 0.0, 10.0));
+                send(app, MakePerson { entity, owner: "police", role: Role::Officer, seed: 5, at, yaw: 0.0 });
+                entity
+            };
+            let me = officer(&mut app, 12.2);
+            run(&mut app, 0.1);
+            if fallen {
+                let mate = officer(&mut app, 10.0);
+                run(&mut app, 0.1);
+                send(&mut app, GetIn { who: mate, car, seat: 0, force: false });
+                run(&mut app, 0.1);
+                assert_eq!(get::<Vehicle>(&app, car).seats[0], Some(mate));
+                app.world_mut().entity_mut(mate).insert(Dead { since: 0.0, by: None });
+            }
+            send(&mut app, GetIn { who: me, car, seat: 0, force: true });
+            run(&mut app, 6.0);
+            assert_eq!(get::<Vehicle>(&app, car).seats[0], Some(me), "fallen: {fallen}");
+            assert_eq!((get::<Owner>(&app, car).0, get::<Motion>(&app, car)), ("police", Motion::Guided), "fallen: {fallen}");
+        }
+    }
+
     #[test]
     fn nobody_sits_in_a_parked_car_or_in_an_empty_police_car() {
         for (owner, keeper, motion) in [("economy", Keeper::Civilian, Motion::Still), ("police", Keeper::Police, Motion::Guided)] {

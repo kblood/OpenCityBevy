@@ -156,6 +156,17 @@ impl Game {
     }
 }
 
+/// Two medics are at a patient who will get up, whatever the dice say about somebody who has lain there for so long.
+fn both_kneel(g: &mut Game) -> bool {
+    let world = g.app.world_mut();
+    for mut unit in world.query::<&mut Unit>().iter_mut(world) {
+        if let Work::Care(c) = &mut unit.work {
+            c.gets_up();
+        }
+    }
+    g.count::<Kneels>() == 2
+}
+
 #[test]
 fn an_ambulance_comes_only_after_a_call_and_the_patient_gets_up() {
     let mut g = Game::new();
@@ -167,16 +178,6 @@ fn an_ambulance_comes_only_after_a_call_and_the_patient_gets_up() {
     assert!(g.units().is_empty(), "still on the phone");
     g.run(5.0);
     assert_eq!(g.units().iter().map(|u| u.0).collect::<Vec<_>>(), [Need::Medic]);
-    // Whatever the dice say about somebody who has lain there for so long.
-    let both_kneel = |g: &mut Game| {
-        let world = g.app.world_mut();
-        for mut unit in world.query::<&mut Unit>().iter_mut(world) {
-            if let Work::Care(c) = &mut unit.work {
-                c.gets_up();
-            }
-        }
-        g.count::<Kneels>() == 2
-    };
     assert!(g.until(60.0, both_kneel), "{:?}", g.units());
     assert!(g.until(12.0, |g| g.app.world().get::<Dead>(hurt).is_none()));
     g.run(3.0);
@@ -184,6 +185,23 @@ fn an_ambulance_comes_only_after_a_call_and_the_patient_gets_up() {
     assert_eq!((world.get::<Owner>(hurt).unwrap().0, world.get::<Health>(hurt).unwrap().now), (PEOPLE, 45.0));
     assert!(g.until(150.0, |g| g.units().is_empty()), "it does not go home: {:?}", g.units());
     assert_eq!(g.count::<Hand>(), 0);
+}
+
+/// A tow driver looks like anybody in the street.
+#[test]
+fn one_of_our_own_who_gets_up_again_stays_ours() {
+    let mut g = Game::new();
+    let hurt = g.body(Role::Civilian, 12.0, -93.0);
+    let hand = Hand { unit: g.me, seat: 0, task: Task::Stand, walker: nav::Walker::default(), ask_at: 0.0, dead_since: None };
+    g.app.world_mut().entity_mut(hurt).insert((Owner(RESCUE), hand));
+    g.put(Role::Civilian, 22.0, -90.0);
+    g.run(2.0);
+    assert!(g.app.world().get::<Hand>(hurt).unwrap().dead_since.is_some());
+    assert!(g.until(70.0, both_kneel), "{:?}", g.units());
+    assert!(g.until(12.0, |g| g.app.world().get::<Dead>(hurt).is_none()));
+    g.run(2.0);
+    let world = g.app.world();
+    assert_eq!((world.get::<Owner>(hurt).unwrap().0, world.get::<Hand>(hurt).unwrap().dead_since), (RESCUE, None));
 }
 
 #[test]

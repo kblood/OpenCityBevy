@@ -407,7 +407,7 @@ fn sync(people: &mut People, around: &Around, mine: &mut Query<OnMine>, commands
             return false;
         }
         let Ok((_, body, person, dead, seated, _)) = folk else { return true };
-        if !matches!(person.role, Role::Civilian | Role::Criminal) || dead {
+        if !matches!(person.role, Role::Civilian | Role::Criminal) {
             return false;
         }
         if seated || !around.ours(j.who) {
@@ -418,8 +418,16 @@ fn sync(people: &mut People, around: &Around, mine: &mut Query<OnMine>, commands
         if streets.links.is_empty() {
             return false;
         }
-        crowd.add(Mind::new(id, person.seed, person.role == Role::Criminal, at, body.at.y, link, now));
+        let mut mind = Mind::new(id, person.seed, person.role == Role::Criminal, at, body.at.y, link, now);
+        if dead {
+            // A body that somebody gives back lies here like any other, until nobody looks. Their pockets are empty.
+            (mind.doing, mind.until, mind.robbed) = (Doing::Down, f64::INFINITY, true);
+        }
+        crowd.add(mind);
         commands.entity(j.who).try_insert(Mine::default());
+        if dead {
+            return false;
+        }
         // Out of a car, or handed over by somebody: they do not stay to look.
         let from = j.from.and_then(|f| around.folk.get(f).ok()).map(|(_, b, ..)| flat(b.at));
         if let Some(m) = crowd.get_mut(id) {
@@ -886,6 +894,22 @@ mod tests {
         (0..3).for_each(|_| app.update());
         assert!(!app.world().resource::<People>().crowd.has(taken.to_bits()));
         assert!(app.world().get::<Body>(taken).is_some() && app.world().get::<Mine>(taken).is_none());
+    }
+
+    #[test]
+    fn a_body_that_is_given_back_does_not_lie_there_for_ever() {
+        let (mut app, hero) = game();
+        let at = Vec3::new(60.0, 0.0, 8.5);
+        let lies = (Body { at, ..default() }, Person { role: Role::Civilian, seed: 3 }, Motion::Free, Walk::default(), Act::Limp);
+        let who = app.world_mut().spawn((lies, Owner("rescue"), Dead { since: 0.0, by: Some(hero) })).id();
+        app.world_mut().write_message(Release { entity: who, to: PEOPLE });
+        (0..5).for_each(|_| app.update());
+        let mind = app.world().resource::<People>().crowd.get(who.to_bits()).map(|m| (m.dead(), m.loot));
+        assert_eq!((mind, app.world().get::<Act>(who)), (Some((true, 0)), Some(&Act::Limp)));
+        // The player walks away.
+        app.world_mut().get_mut::<Body>(hero).unwrap().at.x += 300.0;
+        (0..60).for_each(|_| app.update());
+        assert!(app.world().get_entity(who).is_err());
     }
 
     #[test]

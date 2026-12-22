@@ -129,9 +129,8 @@ pub fn dispatch(
         }
     }
     for (who, body, mut cop, dead, seated) in &mut cops {
-        if dead {
-            cop.dead_since.get_or_insert(now);
-        }
+        // Medics may have brought them round.
+        cop.dead_since = dead.then(|| cop.dead_since.unwrap_or(now));
         let carless = units.get(cop.unit).map_or(true, |u| u.2.duty == Duty::Lost);
         let lies = cop.dead_since.is_some_and(|t| now - t > 30.0);
         let at = flat(body.at);
