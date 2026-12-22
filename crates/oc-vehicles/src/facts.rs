@@ -95,7 +95,7 @@ struct Row {
     rear_door: Option<f32>,
 }
 
-const ROWS: [Row; 11] = [
+const ROWS: [Row; 12] = [
     Row {
         id: "mote_hatch",
         name: "Mote Hatch",
