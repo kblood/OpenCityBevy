@@ -52,13 +52,15 @@ fn main() -> ExitCode {
         }
     };
     let (seconds, seed) = (number("--seconds", 60.0), number("--seed", 2.0) as u64);
+    // A counted frame can take minutes.
+    let counting = value("--steps").map_or(0, |s| s.split(',').count()) as f32 * 200.0;
     let mut app = App::new();
     app.set_error_handler(faults::handle);
     start::add_bare(&mut app, &assets, 1);
     start::add_game(&mut app, &assets, true, true);
     app.add_plugins((
         bot::BotPlugin { seed },
-        headless::HeadlessPlugin { seconds, seed, fps: 30.0, limit: 60.0 + seconds * 4.0, out: None },
+        headless::HeadlessPlugin { seconds, seed, fps: 30.0, limit: 60.0 + seconds * 4.0 + counting, out: None },
     ));
     if flag("--low") {
         app.insert_resource(MostDriving(10)).insert_resource(MostParked(30)).insert_resource(MostPeople(32.0));

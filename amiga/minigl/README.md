@@ -83,7 +83,7 @@ city has 12.5 MB of corners and 67 textures. What the library takes besides is p
 
 For the Amiga with rust-amiga, its tools on the PATH:
 
-    AMIGA_LD_FLAGS=--cpu=68040 cargo +nightly amiga build --release
+    AMIGA_LD_FLAGS="--cpu=68040 --f32=stored" cargo +nightly amiga build --release
 
 Copy the program and `downtown.oca` into one folder and start it from a Shell. No file of MiniGL is needed to build it; its
 interface was read from the public headers in [WarpMiniGL's `sdk/v29_1`](https://github.com/arczi84/WarpMiniGL), and nothing was
