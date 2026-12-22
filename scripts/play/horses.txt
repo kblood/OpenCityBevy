@@ -1,225 +1,95 @@
-# The stable west of the city: the keeper, a rented horse, gaits, a jump, the course, the race, the hill, being thrown, the whistle,
-# a horse of one's own, rain and night.
+# The stable west of the city: the keeper, a rented horse, its gaits, on two legs, thrown at a wall, and the whistle.
+# About two and a half minutes. horses-games.txt and horses-own.txt play the rest.
 #   node scripts/smoke.mjs --play scripts/play/horses.txt --out test-results/horses
 title off
 tap backspace 3
 guard
 weather clear
 hour 11
-cash 6000
+cash 500
 
 # ---- there
 place -640 529 -90
 wait 2
-shot 01-road-and-sign
+shot horses-01-road-and-sign
 place -690 700 -90
-wait 3
-shot 02-gate
-walk -716 701
-face -757 1.6 697 1
-shot 03-yard-and-barn
-walk -775 700
-face -789 1.6 706 1
-shot 04-aisle-and-boxes
-walk -757 702
+wait 2
+shot horses-02-gate
+place -742 697 -90
+wait 1
+shot horses-03-yard-and-barn
+place -768 700 -90
+wait 1
+shot horses-04-aisle-and-boxes
+place -759.6 703.5 0
 walk -759.6 705.2
 face -761.6 1.5 705.4 0.6
 reads 6 Dot
-shot 05-keeper
+shot horses-05-keeper
 
 # ---- a horse for a day
 tap e
 reads 3 loose rein
-shot 06-what-she-offers
+shot horses-06-what-she-offers
 choose rent a horse
 reads 3 biscuit
-shot 07-list
+shot horses-07-list
 choose biscuit
 reads 3 rail in the yard
 tap backspace 2
 until nomenu 4
-walk -746 696
-face -750.4 1.4 688.3 28
-shot 08-led-to-the-rail
+place -746 696 -150
+face -750.4 1.4 688.3 24
+shot horses-08-led-to-the-rail
 state
 walk -748.6 688.6
-reads 5 ride biscuit
+reads 8 ride biscuit
 face -750.4 1.4 688.3 0.6
-shot 09-from-near
+shot horses-09-from-near
 tap e
-wait 1
 tap f
 until car 6
 wait 1.5
-shot 10-in-the-saddle
+shot horses-10-in-the-saddle
 state
 
 # ---- gaits, on the open meadow
-bring -730 740 -90
-wait 1
 bring -860 900 90
+wait 0.5
 hold w 1.2
-shot 11-walk
-hold w 2
-shot 12-trot
-hold w 3
-shot 13-faster w
+shot horses-11-walk w
+hold w 1.2
+shot horses-12-trot w
+hold w 1.5
+shot horses-13-canter w
 hold w+a 1.2
-shot 14-into-the-turn w+a
+shot horses-14-into-the-turn w+a
 hold w 3
-shot 15-gallop w
+shot horses-15-gallop w
 state
-frames 5 riding
-hold s 4
+hold s 3
 until slow 6
 tap h
-wait 0.6
-shot 16-on-two-legs
+wait 0.4
+shot horses-16-on-two-legs
 wait 2
 
-# ---- the course: over the line and the first three
-bring -742 751 -90
-wait 1
-reads 4 jump the course
-shot 17-course
-tap e
-taxi -756 751 2 7
-hold w+space 0.4
-shot 18-over-the-first w
-taxi -776 753 3 5
-taxi -781 762 3 4
-taxi -775 767.5 2 6
-hold w+space 0.4
-shot 19-second w
-taxi -747 767.5 2 7
-hold w+space 0.8
-state
-hold s 3
-until slow 6
-reads 4 give up
-tap e
-wait 1
-
-# ---- the race: two laps
-bring -889 783.9 -90
-wait 1
-reads 4 race
-tap e
-reads 30 go
-shot 20-off-they-go
-taxi -948 782 8 11
-shot 21-first-bend w
-taxi -982 816 8 11
-taxi -948 850 8 11
-taxi -896 850 8 13
-shot 22-back-straight w
-taxi -844 850 8 13
-taxi -810 816 8 11
-taxi -844 782 8 11
-taxi -896 782 8 12
-state
-taxi -948 782 8 11
-taxi -982 816 8 11
-taxi -948 850 8 11
-taxi -896 850 8 13
-taxi -844 850 8 13
-taxi -810 816 8 11
-taxi -844 782 8 11
-taxi -896 782 6 14
-reads 10 laps
-shot 23-finish
-state
-
-# ---- the trail and the view
-hold s 3
-bring -876 742 180
-wait 1
-taxi -873 727 2 4
-taxi -880 713.5 2 4
-taxi -930 712 3 5
-shot 24-up-the-hill
-taxi -953 712 2 3
-hold s 1.5
-face -640 30 500 1
-shot 25-the-view
-tap f
-until foot 5
-wait 1
-shot 26-off-again
-state
-
-# ---- the whistle
-walk -940 712
-hold c+r 0.4
-wait 12
-shot 27-it-comes
-state
-
-# ---- thrown: something hard, at a gallop
-place -754 684 0
-wait 2
-hold c+r 0.4
-reads 25 ride biscuit
-tap f
-until car 6
-bring -730 690 -90
-hold w 4
-until foot 5
-shot 28-thrown
+# ---- thrown: a wall, at a gallop, straight at the side of the barn
+bring -715 690 -90
+hold w 5
+until foot 4
+shot horses-17-thrown
 wait 3
 state
 heal
 stars 0
 
-# ---- one of one's own
-place -759.6 705.2 -90
+# ---- the whistle, far out on the grass
+place -400 860 90
 wait 1
-tap e
-reads 3 loose rein
-choose buy a horse
-wait 0.5
-shot 29-for-sale
-choose crumb
-reads 4 yours now
-choose tax refund
-reads 3 painted
-shot 30-named
-tap backspace 2
-until nomenu 4
-walk -746 696
-face -754 1.2 688.3 28
-shot 31-the-pony
-walk -752.2 688.8
-reads 5 ride tax refund
-tap f
-until car 6
-# into the city, along the road
-bring -650 531 90
-taxi -606 531 4 7
-shot 32-to-the-city
-state
-hold s 3
-tap f
-until foot 5
-wait 1
-
-# ---- rain, and night
-weather rain
-place -752 716 -150
-wait 12
-face -815 1 700 1
-shot 33-paddock-in-the-rain
-hour 23
-weather clear
-place -754 700 -90
-wait 4
-face -789 1.6 700 1
-shot 34-they-sleep
-place -742 742 -60
-wait 1
-shot 35-arena-by-night
-place -900 768 0
-wait 1
-shot 36-track-by-night
-frames 6 stable
+hold c+r 0.4
+wait 9
+shot horses-18-it-comes
+reads 10 ride biscuit
+shot horses-19-it-is-there
 state
