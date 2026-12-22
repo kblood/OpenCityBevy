@@ -7,6 +7,7 @@ use oc_contract::*;
 
 pub mod air;
 pub mod army;
+pub mod bay;
 pub mod copter;
 pub mod den;
 pub mod fight;
@@ -23,7 +24,7 @@ pub struct JoinPlugin {
 }
 impl Plugin for JoinPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((water::WaterJoin, army::ArmyJoin))
+        app.add_plugins((water::WaterJoin, army::ArmyJoin, bay::BayJoin))
             .insert_resource(saves::Slots(self.saves.clone()))
             .init_resource::<saves::Fresh>()
             .init_resource::<talk::Taken>()
