@@ -199,20 +199,22 @@ fn a_diver_wears_the_tank_everywhere_but_in_cars() {
     let mut app = game();
     let who = person(&mut app, Role::Player, Vec3::ZERO, Act::Move);
     app.world_mut().entity_mut(who).insert(Player);
-    let mut drawn = |app: &mut App| {
+    run(&mut app, 3);
+    let bare = triangles(&mut app, FigureMesh::Player);
+    // A shadow on the ground comes and goes with less.
+    let worn = |app: &mut App| {
         run(app, 3);
-        triangles(app, FigureMesh::Player)
+        (bare + 100..bare + 400).contains(&triangles(app, FigureMesh::Player))
     };
-    let bare = drawn(&mut app);
+    assert!(!worn(&mut app));
     app.world_mut().entity_mut(who).insert(Diver);
-    let worn = drawn(&mut app);
-    assert!((100..400).contains(&(worn - bare)), "{bare} {worn}");
+    assert!(worn(&mut app));
     let car = app.world_mut().spawn(Body { half: Vec3::new(0.95, 0.7, 2.2), ..default() }).id();
     app.world_mut().entity_mut(who).insert(Seated { car, seat: 0 });
-    assert_eq!(drawn(&mut app), bare);
+    assert!(!worn(&mut app), "no room in a car");
     app.world_mut().entity_mut(who).remove::<Seated>();
     *app.world_mut().get_mut::<Act>(who).unwrap() = Act::Limp;
-    assert_eq!(drawn(&mut app), worn, "it stays on whoever falls");
+    assert!(worn(&mut app), "it stays on whoever falls");
     app.world_mut().entity_mut(who).remove::<Diver>();
-    assert_eq!(drawn(&mut app), bare);
+    assert!(!worn(&mut app));
 }
