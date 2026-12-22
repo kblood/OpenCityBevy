@@ -115,7 +115,7 @@ pub struct Lightning {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Wields(pub &'static str);
 
-/// Put this on an entity with a `Body` and it hums until the component goes: `"rotor"` on a helicopter, `"propeller"` on an
+/// Put this on an entity with a `Body`, or with only a `Transform`, and it hums until the component goes: `"rotor"` on a helicopter, `"propeller"` on an
 /// aeroplane, `"klaxon"` where an alarm goes on, `"car_alarm"` on a car that was broken into. Boats get the engine of their model
 /// whatever they ask for, so core can copy the `Drone` of the water and air crates as it is.
 #[cfg_attr(feature = "game", derive(Component))]
@@ -125,6 +125,17 @@ pub struct Hum {
     pub sound: &'static str,
     pub volume: f32,
     pub pitch: f32,
+}
+
+/// A horn that the works did not fit. **Core writes it.** While it is `sounding` it is heard without the button.
+#[cfg_attr(feature = "game", derive(Component))]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OwnHorn {
+    /// `"horn_high"`, `"horn_dual"` or `"horn_deep"`.
+    pub sound: &'static str,
+    pub pitch: f32,
+    pub volume: f32,
+    pub sounding: bool,
 }
 
 /// How a room sounds when nobody does anything in it.

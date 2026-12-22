@@ -3,7 +3,6 @@
 
 use crate::{
     car::{Car, forward},
-    core::Between,
     game::Game,
 };
 use bevy::prelude::*;
@@ -334,7 +333,7 @@ fn play(
     let just = down.iter().copied().filter(|a| !bot.held.contains(a)).collect();
     let focus = pressed.focus;
     bot.held.clone_from(&down);
-    *pressed = Pressed { down, just, step, look, focus };
+    *pressed = Pressed { down, just, step, look, fly: Vec2::ZERO, focus };
 }
 
 pub struct BotPlugin {
@@ -343,7 +342,7 @@ pub struct BotPlugin {
 
 impl Plugin for BotPlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(Bot::new(self.seed)).add_systems(Update, play.after(Phase::Input).before(Between::Begin));
+        app.insert_resource(Bot::new(self.seed)).add_systems(Update, play.after(Phase::Input).before(oc_camera::plugin::Hands));
     }
 }
 

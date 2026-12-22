@@ -10,7 +10,8 @@ use bevy::{
     window::{ExitCondition, PresentMode, WindowResolution},
     winit::WinitPlugin,
 };
-use opencity_bevy::{bot, faults, game, headless, play, smoke, stage, start, window_check};
+use oc_hud::wants::SettingsFile;
+use opencity_bevy::{bot, farewell, faults, game, headless, limit, play, smoke, stage, start, timetable, window_check};
 use std::{path::PathBuf, process::ExitCode, time::Duration};
 
 fn main() -> ExitCode {
@@ -33,10 +34,17 @@ fn main() -> ExitCode {
         }
         let _ = std::fs::create_dir_all(out("test-results/window"));
     }
+    // Nobody sits at a run that plays by itself.
+    let automatic = bare || offscreen || hidden.is_some() || flag("--bot");
+    // Nor, perhaps, at a silent one: no box may wait there for somebody to close it.
+    let alone = automatic || std::env::var_os("OPENCITY_MUTE").is_some_and(|v| !v.is_empty() && v != "0");
     let assets = match game::find_assets() {
         Ok(path) => path,
         Err(e) => {
             eprintln!("OpenCityBevy: {e}");
+            if !alone {
+                farewell::show(&e);
+            }
             return ExitCode::from(2);
         }
     };
@@ -48,7 +56,6 @@ fn main() -> ExitCode {
     let mut app = App::new();
     // First of all, so that it holds for the drawing side as well.
     app.set_error_handler(faults::handle);
-    let automatic = bare || offscreen || hidden.is_some() || flag("--bot");
     if bare {
         start::add_bare(&mut app, &assets, number("--threads", 3.0).clamp(1.0, 64.0) as usize);
     } else if offscreen {
@@ -71,7 +78,16 @@ fn main() -> ExitCode {
             ..default()
         }));
     }
+    let costs = |file: &PathBuf| std::fs::read_to_string(file).is_ok_and(|s| s.lines().any(|l| l.trim_start().starts_with("costs")));
+    if !bare && script.as_ref().is_some_and(costs) {
+        app.init_resource::<timetable::Timetable>();
+        timetable::claim(&mut app, "bevy");
+    }
     start::add_game(&mut app, &assets, bare, automatic);
+    if !alone {
+        app.add_plugins(limit::LimitPlugin);
+    }
+    farewell::listen();
     if !bare {
         app.add_plugins(stage::StagePlugin { assets, output: size, offscreen });
     }
@@ -104,6 +120,15 @@ fn main() -> ExitCode {
     }
     // A panic in any system ends the run; without a window its text must still reach whoever reads the summary.
     let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| app.run()));
+    if !matches!(run, Ok(AppExit::Success)) {
+        // An automatic run leaves nothing in the player's own folder; a bare one has all of it in its report.
+        let folder = match () {
+            () if !automatic => SettingsFile::default().0.and_then(|f| f.parent().map(PathBuf::from)),
+            () if !flag("--headless") => value("--out").map(PathBuf::from),
+            () => None,
+        };
+        farewell::say_why(folder.map(|f| f.join("last-fault.txt")).as_deref(), !alone);
+    }
     match run {
         Ok(AppExit::Success) => ExitCode::SUCCESS,
         Ok(AppExit::Error(code)) => ExitCode::from(code.get()),

@@ -2,15 +2,18 @@
 //! the HUD then shows less, but works.
 
 use bevy::prelude::*;
-use std::{collections::BTreeMap, path::PathBuf};
+use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 
 /// What lies round the city, for both maps. **Core** puts it together from the water, the aircraft and the army. The map is drawn anew
 /// when it changes.
 pub use crate::city_map::{Chart, Ground, Patch, Stroke};
-pub use crate::{pages::SaveSlot, settings::Settings};
+pub use crate::{
+    pages::{Pictured, SaveSlot},
+    settings::Settings,
+};
 
-/// The HUD's picture. The handle stays the same for the whole run. **Core** sets `size` and `dot` whenever its low-resolution
-/// picture changes, and lays the image over the window from the top left, `dot` window pixels a dot, without smoothing.
+/// The HUD's picture. The HUD puts a new handle here whenever `size` has changed. **Core** sets `size` and `dot` whenever its
+/// low-resolution picture changes, and lays the image over the window from the top left, `dot` window pixels a dot, without smoothing.
 #[derive(Resource, Clone, Debug)]
 pub struct HudPicture {
     pub image: Handle<Image>,
@@ -19,6 +22,10 @@ pub struct HudPicture {
     /// Window pixels a dot; the mouse is found in the picture with it.
     pub dot: f32,
 }
+
+/// Shown beside the open menu, like a mirror: the wardrobe's turning figure. **Core writes it** and empties it when that menu shuts.
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+pub struct Mirror(pub Option<std::sync::Arc<crate::pages::Picture>>);
 
 /// How far the city's loading is, 0 to 1. **Core** writes it; the HUD draws the loading screen until it is 1. It starts at 1.
 #[derive(Resource, Clone, Copy, Debug)]
@@ -44,6 +51,11 @@ pub struct SaveBook {
     pub slots: Vec<SaveSlot>,
     pub refuse: String,
 }
+/// What the player has done so far, line by line, for the statistics page of the pause menu. Written by **finds** and
+/// **tally** through core.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct Record(pub Vec<(String, String)>);
+
 /// Load the game with this id. Answered by **saves**. The newest one goes through the contract's `SaveRequest`.
 #[derive(Message, Clone, Debug)]
 pub struct LoadSlot(pub String);
@@ -100,6 +112,20 @@ pub struct OnAir {
     pub title: String,
 }
 
+/// Lines over the big map, such as those of the buses, by a key of their own. Whoever runs them writes them; they are shown and
+/// hidden together with the bus stops. The first [`MOST_LINES`] are drawn.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct MapLines(pub BTreeMap<String, MapLine>);
+#[derive(Clone, Debug, Default)]
+pub struct MapLine {
+    /// `Line 2`, shown when the player points at it.
+    pub name: String,
+    pub ink: [u8; 3],
+    /// Metres, x and z.
+    pub path: Vec<Vec2>,
+}
+pub const MOST_LINES: usize = 12;
+
 /// The player swims. **Core** writes it; other tips fit then.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct Swims(pub bool);
@@ -123,6 +149,102 @@ pub struct Instruments {
     pub alarm: bool,
 }
 
+/// The weapon wheel while it is held open, eight fields round the middle, the first on top and then clockwise. **Core** copies it
+/// from combat, which keeps it.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct Wheel(pub Option<crate::view::WheelShown>);
+
+/// The player looks through the glass on a gun. **Core** copies it from combat.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Scope(pub bool);
+
+/// How much gas the player has in the eyes, 0 to 1: a pale veil lies over the picture. **Core** copies it from combat, in few steps,
+/// because each redraws the whole HUD.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Veil(pub f32);
+
+/// A game within the game (`Focus::Play`) explains itself: this box takes the place of the tips while it has a text. `{fire}` and so
+/// on are the player's own keys. **Core** passes it on from whoever runs the game.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct GameCard {
+    pub title: String,
+    pub text: String,
+    pub hint: String,
+    /// The cross in the middle, as when aiming.
+    pub cross: bool,
+    /// A picture of the game's own, such as an arcade cabinet's. It fills the screen, with `title` over it and `text` below.
+    pub picture: Option<Drawing>,
+}
+/// Four bytes a dot, row by row from the top. `count` is another one for every new picture.
+#[derive(Clone, Debug)]
+pub struct Drawing {
+    pub width: u32,
+    pub height: u32,
+    pub count: u32,
+    pub dots: Arc<Vec<u8>>,
+}
+impl PartialEq for Drawing {
+    fn eq(&self, other: &Self) -> bool {
+        self.count == other.count
+    }
+}
+
 /// The player's last press came from a pad. Written here; **combat** wants more help with aiming then, and prompts name buttons.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct OnPad(pub bool);
+
+/// The mark the player has set on the map. Written here; **core** passes it on to the phone, whose taxi goes there.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Marker(pub Option<Vec2>);
+
+/// A picture over the rows of the open menu, such as a photo on the phone. Shown only while the menu is `owner`'s. **Core** passes it
+/// on from the camera.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct MenuPicture {
+    pub owner: String,
+    pub shown: Option<Pictured>,
+}
+
+/// The player looks through a camera: this stands round the picture instead of everything else. **Core** passes it on from the camera.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct Finder(pub Option<Framed>);
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Framed {
+    pub title: String,
+    pub right: String,
+    pub rows: Vec<(String, String)>,
+    pub chosen: usize,
+    /// With the keyboard, and with the pad. `{id}` stands for the key of that name.
+    pub hint: [String; 2],
+    pub note: String,
+    /// 0 to 4.
+    pub flash: u8,
+    pub bare: bool,
+}
+
+/// Photo mode, from the pause menu: the world stands still and these keys move a free camera. Written here in `Phase::Input`; **core**
+/// passes them on to the camera, which answers with [`Finder`].
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct PhotoMode {
+    pub on: bool,
+    /// Right, and ahead.
+    pub go: Vec2,
+    pub up: f32,
+    /// Radians: right, and up.
+    pub look: Vec2,
+    pub fast: bool,
+    /// Steps of the wheel, forward is nearer.
+    pub wheel: i32,
+    pub row: i32,
+    /// The chosen row's value: the key is held, or was pressed this frame.
+    pub held: i32,
+    pub tap: i32,
+    pub shoot: bool,
+    pub hide: bool,
+    pub reset: bool,
+}
+
+/// Puts the player's own marker on the map, with the route to it, or takes it away. Anybody may write it: whoever tells the player of
+/// a place. **The HUD answers it.**
+#[derive(Message, Clone, Copy, Debug)]
+pub struct SetMarker(pub Option<Vec2>);

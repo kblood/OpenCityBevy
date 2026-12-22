@@ -6,12 +6,17 @@
 use glam::Vec2;
 use oc_city::export::{Bounds, BoxRow, City, Rect, Tile};
 use oc_hud::{
-    bindings::{Bindings, CAR, Capture, Caught, Chord, Controls, DOINGS, Did, FOOT, MENU, SIDES, Side},
-    canvas::{Area, BLUE, Canvas, letter, width, wrap},
+    bindings::{AIR, Bindings, Brand, CAR, Capture, Caught, Chord, Controls, DOINGS, Did, FOOT, MENU, SIDES, Side},
+    canvas::{AMBER, Area, BLUE, Canvas, GREEN, LINE, Manner, PANEL, RED, WHITE, letter, width, wrap},
     city_map::{Chart, CityMap, District, Flat, Ground, NORTH, PAD_INK, Patch},
     feed::{Feed, Rank},
+    finder::FinderShown,
     gps::{Gps, Roads},
-    pages::{Desk, Do, Look, MapShown, MapView, Nav, Page, Pages, Row, SaveSlot, Sheet, draw_down, draw_loading, map_places},
+    latch::{Latches, Way},
+    pages::{
+        Desk, Do, Kind, Look, MapShown, MapView, Nav, Page, Pages, Pictured, Row, SECTIONS, SaveSlot, Section, Sheet, Track, draw_down,
+        draw_loading, kind_at, map_places,
+    },
     settings::{self, Settings},
     tips::{HINT, Moment, TIPS, Tips},
     view::*,
@@ -122,7 +127,7 @@ fn full(w: i32, h: i32, city_at: Vec2, route: &[Vec2]) -> Shown {
             count: "2 / 5".into(),
         },
         notice: NoticeShown { text: "Mission passed".into(), big: true },
-        aim: Aim { gap: Some(6), hit: true, kill: false, hurt: vec![(3, 2), (9, 3)] },
+        aim: Aim { gap: Some(6), hit: true, kill: false, hurt: vec![(3, 2), (9, 3)], scope: false },
         tip: TipShown { title: "Shops".into(), text: bindings.say(TIPS[3].text, Side::Keys), hint: bindings.say(HINT, Side::Keys) },
         bar: Some(BarShown { text: "A witness calls the police".into(), fill: 60, good: false }),
         prompt: "F  STEAL THE MOTE HATCH".into(),
@@ -132,6 +137,8 @@ fn full(w: i32, h: i32, city_at: Vec2, route: &[Vec2]) -> Shown {
         },
         dash: Some(Dash { speed: 128, gear: '3', shape: 55 }),
         flight: Some(FlightShown { height: 1234, climb: -125, heading: 45, power: Some(58), word: "ENGINE OFF", alarm: true }),
+        wheel: None,
+        veil: 0,
     }
 }
 
@@ -184,6 +191,68 @@ fn no_part_draws_outside_its_place() {
         }
         alone!(map map, vitals vitals, stars stars, money money, gun gun, goal goal, notice notice, aim aim, tip tip, bar bar, prompt prompt, line lines, dash dash, flight flight);
     }
+}
+
+#[test]
+fn the_wheel_fits_and_leaves_nothing_behind() {
+    let city = small_city();
+    let names = ["Hands", "Melee", "Handguns", "Automatics", "Shotguns", "Rifles", "Heavy", "Thrown"];
+    for (w, h) in SIZES {
+        let p = Places::of(w, h);
+        // Of all that stays on the screen on foot, it touches nothing.
+        for other in [p.map, p.vitals, p.stars, p.money, p.gun, p.goal, p.prompt, p.lines, p.dash] {
+            assert!(!p.wheel.meets(&other), "{:?} and {other:?} at {w}x{h}", p.wheel);
+        }
+        let wheel = WheelShown {
+            at: 4,
+            fields: names.map(|n| (n, true)),
+            name: LONG.into(),
+            count: "30 / 120, silenced".into(),
+            hint: "Wheel down: 2 of 3".into(),
+        };
+        let open = Shown { wheel: Some(wheel), ..Default::default() };
+        let mut c = Canvas::new(w as usize, h as usize);
+        draw(&mut c, &city, &open, None);
+        let dots = |c: &Canvas| (0..w * h).filter(|i| c.dots[*i as usize * 4 + 3] > 0).map(|i| (i % w, i / w)).collect::<Vec<_>>();
+        let drawn = dots(&c);
+        assert!(drawn.len() > 500 && drawn.iter().all(|d| p.wheel.holds(d.0, d.1)), "{w}x{h}");
+        draw(&mut c, &city, &Shown::default(), Some(&open));
+        assert!(dots(&c).is_empty(), "{w}x{h}");
+    }
+}
+
+#[test]
+fn the_sight_is_round_and_the_gas_lies_under_everything() {
+    let city = small_city();
+    for (w, h) in SIZES {
+        let ink = |c: &Canvas, x: i32, y: i32| c.dots[(y * w + x) as usize * 4 + 3];
+        let sight = Shown { aim: Aim { gap: Some(6), scope: true, ..Default::default() }, ..Default::default() };
+        let mut c = Canvas::new(w as usize, h as usize);
+        draw(&mut c, &city, &sight, None);
+        assert_eq!([ink(&c, 0, 0), ink(&c, w - 1, h - 1), ink(&c, 2, h / 2)], [255; 3], "black round it at {w}x{h}");
+        // Beside the cross one sees through, near the middle and far from it; the cross itself is open round the red dot.
+        for (x, y) in [(h / 10, h / 14), (-h / 4, h / 5), (0, 3)] {
+            assert_eq!(ink(&c, w / 2 + x, h / 2 + y), 0, "{x} {y} at {w}x{h}");
+        }
+        assert_eq!([ink(&c, w / 2, h / 2), ink(&c, w / 2 + h / 5, h / 2), ink(&c, w / 2, h / 2 - h * 2 / 5)], [255; 3]);
+        draw(&mut c, &city, &Shown::default(), Some(&sight));
+        assert!(c.dots.iter().all(|d| *d == 0), "nothing is left of it at {w}x{h}");
+    }
+    let (w, h) = (640, 360);
+    let gas = |veil: u8, cash: &str| Shown { veil, money: Money { cash: cash.into(), ..Default::default() }, ..Default::default() };
+    let mut c = Canvas::new(w, h);
+    let thick = [1, 3, 5].map(|veil| {
+        draw(&mut c, &city, &gas(veil, "$5"), None);
+        let alpha = |x: usize, y: usize| c.dots[(y * w + x) * 4 + 3];
+        assert!(alpha(0, h / 2) > alpha(w / 2, h / 2) && alpha(0, h / 2) < 235, "one still sees something");
+        alpha(w / 2, h / 2)
+    });
+    assert!(thick[0] > 0 && thick[0] < thick[1] && thick[1] < thick[2], "{thick:?}");
+    // A part that is drawn alone leaves no hole in it.
+    assert_eq!(draw(&mut c, &city, &gas(5, "$9"), Some(&gas(5, "$5"))), 1);
+    let mut whole = Canvas::new(w, h);
+    draw(&mut whole, &city, &gas(5, "$9"), None);
+    assert!(c.dots == whole.dots);
 }
 
 #[test]
@@ -289,17 +358,91 @@ fn hints_name_the_players_own_keys() {
     b.set("enter", Side::Keys, Chord::parse("G").unwrap());
     assert_eq!(b.rekey("F  GET IN", Side::Keys, FOOT), "G  GET IN");
     assert_eq!(b.rekey("A shop, closed", Side::Keys, FOOT), "A shop, closed");
+    assert_eq!(b.rekey("F  STEAL · E  RIDE ALONG", Side::Keys, FOOT), "G  STEAL · E  RIDE ALONG");
+    assert_eq!(b.rekey("E  ASK TO STOP · F  GET OUT", Side::Pad, CAR), "B  ASK TO STOP · Y  GET OUT");
+    assert_eq!(b.rekey("Closed · E  LOOK", Side::Pad, FOOT), "Closed · B  LOOK");
+    let dog = "PRESS E FAST TO SHAKE OFF THE DOG  30 %     R  GIVE UP";
+    assert_eq!(b.rekey(dog, Side::Keys, FOOT), dog);
+    assert_eq!(b.rekey(dog, Side::Pad, FOOT), "PRESS B FAST TO SHAKE OFF THE DOG  30 %     X  GIVE UP");
+    assert_eq!((b.rekey("E  SKIP", Side::Keys, AIR), b.rekey("E  SKIP", Side::Pad, AIR)), ("R  SKIP".into(), "B  SKIP".into()));
+    assert_eq!(b.rekey("{interact}  TALK · {enter}  GET OUT", Side::Pad, AIR), "B  TALK · Y  GET OUT");
+    assert!(b.takes("G") && b.takes("Up") && !b.takes("N") && !b.takes("Enter"), "no menu keys");
+    b.set("phone", Side::Keys, Chord::parse("Ctrl+N").unwrap());
+    assert!(b.takes("N") && b.takes("Ctrl"));
     assert_eq!(b.say("{enter} and {save}{", Side::Pad), "Y and F5{", "no pad button: the key is named");
+    assert_eq!(b.say("Hold {wheel}", Side::Pad), "Hold Pad right", "held, the button for the next weapon opens the wheel");
+}
+
+#[test]
+fn hints_name_the_buttons_of_the_pad_in_use() {
+    let mut b = Bindings::default();
+    assert_eq!(b.say("{move} walks, {look} looks", Side::Keys), "WASD walks, Mouse looks");
+    b.brand = Brand::of(Some(0x054c));
+    assert_eq!(b.rekey("F  GET IN · E  TALK", Side::Pad, FOOT), "Triangle  GET IN · Circle  TALK");
+    assert_eq!(b.say("{move} walks, {accept} chooses", Side::Pad), "Left stick walks, Cross chooses");
+    assert_eq!((Brand::of(None), Brand::of(Some(0x057e))), (Brand::Xbox, Brand::Nintendo));
+}
+
+#[test]
+fn an_aircraft_has_keys_of_its_own() {
+    let mut b = Bindings::default();
+    let mut did = Did::default();
+    b.read(AIR, [&held(&["Space", "E"], &["E"], &[]), &held(&["Pad.West"], &["Pad.West"], &[])], &mut did);
+    assert!(did.is("fly-up") && did.now("fly-right") && did.is("air-aim"), "{did:?}");
+    assert!(!did.is("jump") && !did.is("interact") && !did.is("handbrake"));
+    // X with the left thumb is something else.
+    b.read(CAR, [&Controls::default(), &held(&["Pad.West", "Pad.Left"], &["Pad.Left"], &[])], &mut did);
+    assert_eq!(did.just, ["signal-left"]);
+}
+
+#[test]
+fn one_press_runs_aims_and_crouches_until_the_next() {
+    let mut l = Latches::default();
+    let foot = Way { place: FOOT, moves: true, lets_go: false };
+    let mut step = |ids: &[&'static str], way: Way, wants: [bool; 3]| {
+        let mut did = Did { down: ids.to_vec(), just: ids.to_vec() };
+        l.step(&mut did, way, wants);
+        did
+    };
+    assert!(step(&["run"], foot, [true; 3]).is("run"));
+    assert!(step(&[], foot, [true; 3]).is("run"), "let go, and still running");
+    assert!(!step(&[], Way { moves: false, ..foot }, [true; 3]).is("run"), "standing still ends it");
+    assert!(!step(&[], foot, [true; 3]).is("run"));
+    assert!(step(&["crouch"], foot, [true; 3]).now("crouch"));
+    assert!(step(&[], foot, [true; 3]).is("crouch"));
+    assert!(!step(&["jump"], foot, [true; 3]).is("crouch"), "up to jump");
+    step(&["aim"], foot, [true; 3]);
+    assert!(step(&[], foot, [true; 3]).is("aim"));
+    assert!(!step(&["aim"], foot, [true; 3]).is("aim"), "the second press ends it");
+    let car = Way { place: CAR, ..foot };
+    assert!(step(&["car-aim"], car, [true; 3]).is("car-aim"));
+    let air = Way { place: AIR, ..foot };
+    assert!(step(&["air-aim"], air, [true; 3]).is("air-aim") && step(&[], air, [true; 3]).is("air-aim"));
+    assert!(!step(&["air-aim"], air, [true; 3]).is("air-aim"));
+    assert!(!step(&[], foot, [true; 3]).is("aim"), "getting out ends it");
+    assert!(step(&["run"], foot, [false; 3]).is("run") && !step(&[], foot, [false; 3]).is("run"), "held as usual");
+}
+
+#[test]
+fn comfort_settings_are_kept_and_put_right() {
+    let (s, _, problems) = settings::parse(r#"{"settings":{"text":9,"dead":0,"colours":7,"hidden":["Shop","Goal","Dragons"]}}"#);
+    assert_eq!((s.text, s.dead, s.colours, problems.len()), (2, 1, 2, 0), "{problems:?}");
+    assert_eq!(s.hidden, ["Shop"], "a goal cannot be hidden");
+    assert!(s.hides("Shop") && !s.hides("Bus stop"));
 }
 
 #[test]
 fn a_bad_settings_file_costs_nothing_else() {
-    let text = r#"{"settings":{"picture":99,"volume":200,"mouse":0,"invert":true},
+    let text = r#"{"settings":{"picture":99,"volume":200,"mouse":0,"limit":7,"invert":true},
         "controls":{"keys":{"horn":"G","enter":"Pad.A","nothing":"X","jump":7},"pad":{"horn":"Pad.LB+Pad.South"}}}"#;
     let (s, b, problems) = settings::parse(text);
-    assert_eq!((s.picture, s.volume, s.mouse, s.invert, s.subtitles), (2, 10, 1, true, true));
+    assert_eq!((s.picture, s.volume, s.mouse, s.limit, s.invert, s.subtitles), (2, 10, 1, 2, true, true));
     assert_eq!((b.label("horn", Side::Keys), b.label("horn", Side::Pad)), ("G".into(), "LB+A".into()));
     assert_eq!((b.label("enter", Side::Keys), problems.len()), ("F".into(), 3), "{problems:?}");
+    let odd = r#"{"settings":{"radio":300,"invert":true,"voices":"loud","subtitles":false,"mouse":4,"of tomorrow":1}}"#;
+    let (s, _, problems) = settings::parse(odd);
+    assert_eq!(s, Settings { invert: true, subtitles: false, mouse: 4, ..Settings::default() }, "one bad value costs only itself");
+    assert_eq!(problems.len(), 2, "{problems:?}");
     let (s, _, problems) = settings::parse("{ broken");
     assert_eq!((s, problems.len()), (Settings::default(), 1));
 }
@@ -338,12 +481,32 @@ fn the_route_shrinks_is_planned_again_and_ends() {
     assert_eq!((gps.route.is_none(), gps.describe()), (true, String::new()));
 }
 
+#[test]
+fn the_way_back_to_a_goal_is_shown_again() {
+    let roads = ring();
+    let mut gps = Gps::default();
+    let mission = Some(Vec2::new(150.0, 0.0));
+    gps.step(&roads, Vec2::new(50.0, 0.0), None, mission, 0.0);
+    gps.step(&roads, Vec2::new(145.0, 0.0), None, mission, 5.0);
+    assert_eq!((gps.route.is_none(), gps.describe().as_str()), (true, "Goal, here"));
+    // Round the corner is still there; two streets on, with the police behind, is not.
+    gps.step(&roads, Vec2::new(195.0, 0.0), None, mission, 10.0);
+    assert!(gps.route.is_none());
+    gps.step(&roads, Vec2::new(200.0, 120.0), None, mission, 15.0);
+    assert!(gps.route.as_ref().is_some_and(|r| r.left() > 500.0), "{}", gps.describe());
+}
+
 // ---- pages --------------------------------------------------------------------------------------------------------------
 
 fn saves() -> Vec<SaveSlot> {
     [("3", "Day 4, 16:20", "$12,480", true), ("2", "Day 3, 09:05", "$6,100", true), ("1", "Day 1, 11:00", "damaged", false)]
         .map(|(id, text, right, good)| SaveSlot { id: id.into(), text: text.into(), right: right.into(), good })
         .to_vec()
+}
+
+/// The hints as the help page has them.
+fn hints() -> Vec<(String, String)> {
+    TIPS.iter().map(|t| (t.title.to_owned(), Bindings::default().say(t.text, Side::Keys))).collect()
 }
 
 #[test]
@@ -369,7 +532,7 @@ fn pages_open_change_things_and_close() {
 
     pages.close_all();
     pages.show(Page::Pause);
-    pages.show(Page::Settings);
+    pages.show(Page::Section(Section::Picture));
     assert_eq!(press!(Nav::Less, &saves), Some(Do::Changed));
     assert_eq!(settings.picture, 1);
     press!(Nav::Accept, &saves);
@@ -389,13 +552,88 @@ fn pages_open_change_things_and_close() {
 }
 
 #[test]
+fn the_controls_page_tells_of_clashes_on_both_sides() {
+    let (mut settings, mut bindings) = (Settings::default(), Bindings::default());
+    bindings.set("horn", Side::Keys, Chord::parse("L").unwrap());
+    let mut desk = Desk { settings: &mut settings, bindings: &mut bindings, saves: &[], no_save: "" };
+    let mut pages = Pages::default();
+    pages.side = Side::Pad;
+    pages.show(Page::Controls);
+    let sheet = pages.sheet(&desk).unwrap();
+    assert_eq!(sheet.column, Some(1), "a pad player starts at the pad's buttons");
+    assert!(sheet.hint.starts_with("A: change"), "{}", sheet.hint);
+    let at = sheet.rows.iter().position(|r| r.text == "Horn").unwrap();
+    assert_eq!((sheet.rows[at].right.as_str(), sheet.rows[at].third.as_str(), sheet.rows[at].warn), ("! L", "L3", true));
+    pages.point(at, Some(1));
+    assert_eq!(pages.sheet(&desk).unwrap().note, "On the keys also: Headlights.");
+    pages.point(at, Some(0));
+    assert_eq!(pages.sheet(&desk).unwrap().note, "Also used for: Headlights.");
+    pages.point(0, None);
+    pages.press(Nav::PageDown, &mut desk);
+    assert_eq!(pages.sheet(&desk).unwrap().chosen, 8);
+    pages.press(Nav::PageUp, &mut desk);
+    assert_eq!(pages.sheet(&desk).unwrap().chosen, 0);
+}
+
+#[test]
+fn the_pause_page_says_what_became_of_saving() {
+    let (mut settings, mut bindings) = (Settings { tips: false, ..Default::default() }, Bindings::default());
+    let mut desk = Desk { settings: &mut settings, bindings: &mut bindings, saves: &[], no_save: "" };
+    let mut pages = Pages::default();
+    pages.help = hints();
+    pages.show(Page::Pause);
+    assert!(!pages.tell("Bought"), "nobody asked to save");
+    let row = |pages: &Pages, desk: &Desk, text: &str| pages.sheet(desk).unwrap().rows.iter().position(|r| r.text == text).unwrap();
+    pages.point(row(&pages, &desk, "Save game"), None);
+    assert_eq!(pages.press(Nav::Accept, &mut desk), Some(Do::Save));
+    assert_eq!(pages.sheet(&desk).unwrap().note, "Saving...");
+    assert!(pages.tell("Save failed"));
+    assert_eq!(pages.sheet(&desk).unwrap().note, "Save failed");
+    assert!(!pages.tell("Save failed"), "told once");
+    // The hints are read again and brought back from the same menu.
+    pages.point(row(&pages, &desk, "Help"), None);
+    pages.press(Nav::Accept, &mut desk);
+    pages.point(row(&pages, &desk, "Swimming"), None);
+    assert!(pages.sheet(&desk).unwrap().note.starts_with("C dives"));
+    pages.point(row(&pages, &desk, "Show all hints again"), None);
+    assert_eq!(pages.press(Nav::Accept, &mut desk), Some(Do::Relearn));
+    assert!(desk.settings.tips);
+}
+
+#[test]
+fn the_field_of_view_stays_in_its_range() {
+    let read = |text: &str| settings::parse(text).0;
+    assert_eq!((read("{}").fov, read(r#"{"settings": {"mouse": 9}}"#).rumble), (settings::FOV, true));
+    assert_eq!((read(r#"{"settings": {"fov": 200}}"#).fov, read(r#"{"settings": {"fov": 3}}"#).fov), (85, 45));
+}
+
+#[test]
+fn the_statistics_can_be_read_from_the_pause_menu() {
+    let (mut settings, mut bindings) = (Settings::default(), Bindings::default());
+    let mut desk = Desk { settings: &mut settings, bindings: &mut bindings, saves: &[], no_save: "" };
+    let mut pages = Pages::default();
+    pages.show(Page::Pause);
+    pages.record = vec![("On foot".into(), "3.1 km".into()), ("Arrests".into(), "2".into())];
+    let at = pages.sheet(&desk).unwrap().rows.iter().position(|r| r.text == "Statistics").unwrap();
+    pages.point(at, None);
+    assert_eq!((pages.press(Nav::Accept, &mut desk), pages.open()), (None, Some(Page::Record)));
+    let rows = pages.sheet(&desk).unwrap().rows;
+    assert_eq!((rows.len(), rows[1].text.as_str(), rows[1].right.as_str()), (3, "Arrests", "2"));
+    assert_eq!((pages.press(Nav::Accept, &mut desk), pages.open()), (None, Some(Page::Record)), "only to be read");
+    pages.press(Nav::Up, &mut desk);
+    pages.press(Nav::Accept, &mut desk);
+    assert_eq!(pages.open(), Some(Page::Pause), "the last row goes back");
+}
+
+#[test]
 fn lists_fit_and_can_be_clicked_at_every_size() {
     let (mut settings, mut bindings) = (Settings::default(), Bindings::default());
     let saves = saves();
     let desk = Desk { settings: &mut settings, bindings: &mut bindings, saves: &saves, no_save: "" };
     for (w, h) in SIZES {
-        for page in [Page::Title, Page::Pause, Page::Settings, Page::Controls] {
+        for page in [Page::Title, Page::Pause, Page::Settings, Page::Controls, Page::Help].into_iter().chain(SECTIONS.map(Page::Section)) {
             let mut pages = Pages::default();
+            pages.help = hints();
             pages.show(page);
             let count = pages.sheet(&desk).unwrap().rows.len();
             for row in 0..count {
@@ -410,6 +648,76 @@ fn lists_fit_and_can_be_clicked_at_every_size() {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn a_mirror_stands_beside_the_list_and_both_fit() {
+    for (w, h) in SIZES {
+        let high = (h - 16).min(216) as usize;
+        let picture = oc_hud::pages::Picture { wide: high * 9 / 16, high, dots: vec![200; high * 9 / 16 * high * 4] };
+        let rows = (0..20).map(|i| Row { text: format!("Piece {i}"), ..Default::default() }).collect();
+        let sheet = Sheet { title: "Mirror".into(), rows, mirror: Some(picture.into()), ..Default::default() };
+        let p = sheet.places(w, h);
+        let (all, glass) = (Area::new(0, 0, w, h), p.mirror.unwrap());
+        assert!(p.panel.inside(&all) && glass.inside(&all) && glass.x + glass.w <= p.panel.x && p.panel.w >= 200, "{w}x{h}: {p:?}");
+        let mut c = Canvas::new(w as usize, h as usize);
+        sheet.draw(&mut c);
+        let at = ((glass.y + 3) * w + glass.x + 3) as usize * 4;
+        assert_eq!(c.dots[at..at + 4], [200; 4]);
+    }
+}
+
+#[test]
+fn a_picture_in_a_menu_leaves_room_for_the_rows() {
+    let rgb: Vec<u8> = (0..320 * 180).flat_map(|i| if i % 320 < 160 { [200, 0, 0] } else { [0, 0, 200] }).collect();
+    let picture = Pictured { stamp: 1, width: 320, height: 180, rgb: rgb.into(), large: false };
+    let row = Row { text: "A row".into(), ..Default::default() };
+    let small = Sheet { title: "Pictures".into(), rows: vec![row; 14], note: "Coral Gate Blvd".into(), ..Default::default() };
+    for (w, h) in SIZES {
+        let mut widths = Vec::new();
+        for (large, rows) in [(false, 14), (true, 0)] {
+            let mut sheet = small.clone();
+            sheet.rows.truncate(rows);
+            sheet.picture = Some(Pictured { large, ..picture.clone() });
+            let p = sheet.places(w, h);
+            assert!(p.panel.inside(&Area::new(0, 0, w, h)) && p.picture.inside(&p.panel), "{w}x{h}: {p:?}");
+            assert!(p.rows.iter().chain([&p.note, &p.title]).all(|a| !a.meets(&p.picture) && a.inside(&p.panel)), "{w}x{h}: {p:?}");
+            assert!(large || p.rows.len() >= 3);
+            let mut c = Canvas::new(w as usize, h as usize);
+            sheet.draw(&mut c);
+            let dot = |x: i32| c.dots[((p.picture.y + 9) * w + x) as usize * 4..][..3].to_vec();
+            assert_eq!((dot(p.picture.x), dot(p.picture.x + p.picture.w - 1)), (vec![200, 0, 0], vec![0, 0, 200]));
+            widths.push(p.picture.w);
+        }
+        assert!(widths[1] > widths[0] * 3 / 2, "{w}x{h}: {widths:?}");
+    }
+}
+
+#[test]
+fn what_stands_round_a_camera_fits_at_every_size() {
+    let dials = [("Hour", "23:30"), ("Tilt", "45\u{b0} right"), ("Zoom", "5.5x"), ("Colours", "Black and white")];
+    let shown = FinderShown {
+        title: "Photo mode".into(),
+        rows: dials.map(|(a, b)| (a.into(), b.into())).to_vec(),
+        hint: "WASD, Q, E: move  Mouse: look  Wheel: zoom  Arrows: change  Space: picture  H: hide  R: reset  Esc: back".into(),
+        note: "Saved.".into(),
+        ..Default::default()
+    };
+    for (w, h) in SIZES {
+        let p = shown.places(w, h);
+        for a in p.rows.iter().chain([&p.note]) {
+            assert!(a.inside(&Area::new(0, p.top.h, w, h - p.top.h - p.bottom.h)), "{w}x{h}: {a:?}");
+        }
+        for (a, (name, value)) in p.rows.iter().zip(&shown.rows) {
+            assert!(width(name) + width(&format!("< {value} >")) + 12 <= a.w, "{name}");
+        }
+        assert!(p.rows.iter().all(|a| !a.meets(&p.note)));
+        let (mut c, mut bare) = (Canvas::new(w as usize, h as usize), Canvas::new(w as usize, h as usize));
+        shown.draw(&mut c);
+        assert!(c.dots.iter().any(|d| *d > 0));
+        FinderShown { bare: true, ..shown.clone() }.draw(&mut bare);
+        assert!(bare.dots.iter().all(|d| *d == 0), "nothing at all");
     }
 }
 
@@ -432,6 +740,63 @@ fn the_big_map_zooms_at_the_mouse_and_keeps_a_marker() {
     map.settle(&city, w, h);
     assert_eq!(map.centre.x, 240.0);
     assert!((map.scale - map_places(w, h).0.h as f32 / 480.0).abs() < 1e-4, "the whole city fits");
+}
+
+#[test]
+fn marks_give_way_and_can_be_pointed_at() {
+    let marks = vec![
+        (10, 10, Icon::Shop, false, 1.0),
+        (12, 11, Icon::Goal, false, 9.0),
+        (11, 10, Icon::Mission, false, 5.0),
+        (40, 40, Icon::Bus, true, 1.0),
+        (60, 40, Icon::Shop, true, 2.0),
+    ];
+    assert_eq!(thin(marks, 5, 14, 1), [(60, 40, Icon::Shop), (12, 11, Icon::Goal)], "the goal is drawn last");
+    let crowd = (0..40).map(|i| (i * 9, 0, Icon::Bus, false, i as f32)).collect();
+    assert_eq!(thin(crowd, 5, 14, 5).len(), 14);
+
+    let (w, h) = (480, 270);
+    let map = MapView { centre: Vec2::ZERO, scale: 1.0 };
+    let (x, y) = MapView::middle(w, h);
+    let marks = [10.0, 13.0].map(|x| Mark { at: Vec2::new(x, 0.0), icon: Icon::Shop, far: false });
+    assert_eq!(map.mark_at(&marks, (x + 12, y), w, h), Some(&marks[1]));
+    assert_eq!(map.mark_at(&marks, (x - 20, y), w, h), None);
+    let lines = [Track { name: "Line 2".into(), ink: BLUE, path: vec![Vec2::new(-90.0, 30.0), Vec2::new(90.0, 30.0)] }];
+    assert_eq!(map.line_at(&lines, (x + 40, y + 31), w, h).map(|l| l.name.as_str()), Some("Line 2"));
+    assert!(map.line_at(&lines, (x + 40, y + 40), w, h).is_none());
+    let side = map_places(w, h).1;
+    let rows = [6, 19, 32, 45].map(|down| kind_at(2, (side.x + 20, side.y + down), w, h));
+    assert_eq!(rows, [None, Some(0), Some(1), None], "the first row is the player");
+}
+
+#[test]
+fn contrast_and_colours_change_what_is_drawn() {
+    let ink = |manner: Manner, ink| {
+        let mut c = Canvas::new(1, 1);
+        c.manner = manner;
+        c.dot(0, 0, ink);
+        [c.dots[0], c.dots[1], c.dots[2], c.dots[3]]
+    };
+    let strong = Manner { contrast: true, ..Default::default() };
+    assert_eq!((ink(strong, PANEL), ink(strong, WHITE), ink(Manner::default(), PANEL)), ([0, 0, 0, 255], WHITE, PANEL));
+    // Good and bad stay apart in lightness, whatever becomes of the colour.
+    let light = |i: [u8; 4]| 0.3 * i[0] as f32 + 0.59 * i[1] as f32 + 0.11 * i[2] as f32;
+    for colours in [1, 2] {
+        let [red, green, amber, blue] = [RED, GREEN, AMBER, BLUE].map(|i| light(ink(Manner { colours, ..Default::default() }, i)));
+        assert!(green - red > 40.0 && amber - blue > 40.0 && amber - red > 40.0, "{colours}: {red} {green} {amber} {blue}");
+    }
+    // Spoken lines without a panel, with half of one and with a solid one.
+    let city = small_city();
+    let shown = Shown { line: LineShown { who: "Ann".into(), text: "Over here!".into() }, ..Default::default() };
+    let solid = |back: usize| {
+        let mut c = Canvas::new(320, 180);
+        c.manner.back = back;
+        draw(&mut c, &city, &shown, None);
+        let cover = |least: u8| c.dots.chunks_exact(4).filter(|d| d[3] >= least).count();
+        (cover(1), cover(255))
+    };
+    let (none, half, full) = (solid(0), solid(1), solid(2));
+    assert!(none.0 < half.0 && half.0 == full.0 && half.1 < full.1 && full.0 == full.1, "{none:?} {half:?} {full:?}");
 }
 
 #[test]
@@ -484,11 +849,8 @@ fn names_on_the_big_map_keep_clear() {
             player: Vec2::ZERO,
             face: NORTH,
             marks: [-24.0, 0.0, 24.0].map(|x| Mark { at: v(x, 30.0), icon: Icon::Shop, far: false }).to_vec(),
-            route: Vec::new(),
-            route_ink: BLUE,
-            search: None,
-            status: String::new(),
-            hint: String::new(),
+            kinds: vec![Kind { icon: Icon::Shop, shown: true }, Kind { icon: Icon::Pad, shown: true }],
+            ..Default::default()
         };
         let names = map.names(&city, w, h);
         assert_eq!(names.iter().map(|n| n.0).collect::<Vec<_>>(), ["Depot", "Harbour", "Downtown"], "{w}x{h}");
@@ -498,15 +860,16 @@ fn names_on_the_big_map_keep_clear() {
             assert!(!icons.iter().chain(names[..i].iter().map(|n| &n.1)).any(|o| place.meets(o)), "{w}x{h}: {name} at {place:?}");
             assert!((place.x + place.w / 2 - x).abs() < 60 && (place.y - y).abs() < 50, "{w}x{h}: {name} is far off at {place:?}");
         }
-        // The list beside the map tells of helipads if there are any.
-        let listed = |map: &MapShown, city: &CityMap| {
+        // The list beside the map has what it is given, and a hidden kind has no picture there.
+        let listed = |map: &MapShown| {
             let mut c = Canvas::new(w as usize, h as usize);
-            map.draw(&mut c, city);
+            map.draw(&mut c, &city);
             let side = map_places(w, h).1;
             let dot = |i: usize| (i as i32 % w, i as i32 / w);
             c.dots.chunks_exact(4).enumerate().filter(|(i, d)| **d == PAD_INK && side.holds(dot(*i).0, dot(*i).1)).count()
         };
-        assert!(listed(&map, &city) > 20 && listed(&map, &small_city()) == 0, "{w}x{h}");
+        let hidden = MapShown { kinds: vec![Kind { icon: Icon::Pad, shown: false }], ..map.clone() };
+        assert!(listed(&map) > 20 && listed(&hidden) == 0, "{w}x{h}");
     }
 }
 
@@ -572,6 +935,36 @@ fn an_answer_takes_the_place_of_the_notice_that_is_up() {
         }
     }
     assert_eq!(order, ["Game saved", "Autosaved", "Your takings are waiting", ""], "the others keep their turn");
+}
+
+#[test]
+fn an_answer_loses_neither_a_big_notice_nor_another_answer() {
+    let shown = |f: &mut Feed| {
+        let mut order = vec![f.first_notice().text];
+        for _ in 0..300 {
+            f.step(0.05);
+            if order.last() != Some(&f.first_notice().text) {
+                order.push(f.first_notice().text);
+            }
+        }
+        order
+    };
+    let mut f = Feed::default();
+    f.notice("MISSION PASSED", true);
+    f.step(0.3);
+    for text in ["Rounds", "Armour", "Rounds"] {
+        f.answer(text, false);
+    }
+    assert_eq!(shown(&mut f), ["Rounds", "Armour", "MISSION PASSED", ""]);
+    f.notice("MISSION PASSED", true);
+    f.step(2.0);
+    f.answer("Lights on", false);
+    assert_eq!(shown(&mut f), ["Lights on", ""], "that one was read");
+    // From one moment to the next the newer one takes the place, also behind a shop's menu.
+    f.answer("Sold", false);
+    f.hidden(0.05);
+    f.answer("Not enough money", false);
+    assert_eq!(shown(&mut f), ["Not enough money", ""]);
 }
 
 /// Steps until nothing is said any more: what was shown, and when it came.
@@ -700,6 +1093,25 @@ fn tips_come_once_when_they_help_and_fit() {
             assert!(lines.len() as i32 <= (place.h - 13) / 10, "{} {side:?}: {lines:?}", t.id);
         }
     }
+}
+
+#[test]
+fn hints_of_other_systems_come_once_and_can_be_read_again() {
+    let fair = |t: &mut Tips, show| t.send("fair", "The fair", "Rides are free today.", show);
+    let calm = Moment::default();
+    let mut tips = Tips::default();
+    fair(&mut tips, true);
+    fair(&mut tips, true);
+    assert_eq!(tips.step(3.5, &calm).map(|t| t.title), Some("The fair"));
+    let mut later = Tips::from_json(&tips.to_json());
+    fair(&mut later, true);
+    assert_eq!(later.step(3.5, &calm).map(|t| t.id), Some("controls"), "not the fair again");
+    assert_eq!(later.learnt().map(|t| t.id).collect::<Vec<_>>(), ["controls", "fair"]);
+    later.again();
+    assert_eq!(later.learnt().count(), 0);
+    // Turned off they are only written down.
+    fair(&mut later, false);
+    assert_eq!(later.learnt().map(|t| t.text).collect::<Vec<_>>(), ["Rides are free today."]);
 }
 
 // ---- pictures -----------------------------------------------------------------------------------------------------------
@@ -836,10 +1248,15 @@ fn every_screen_is_drawn_quickly_enough() {
             (Page::Title, 0, "title"),
             (Page::Load, 1, "load"),
             (Page::Pause, 0, "pause"),
-            (Page::Settings, 4, "settings"),
+            (Page::Settings, 3, "settings"),
+            (Page::Section(Section::Picture), 0, "settings-picture"),
+            (Page::Section(Section::Hands), 2, "settings-hands"),
+            (Page::Section(Section::Comfort), 5, "settings-comfort"),
             (Page::Controls, 20, "controls"),
+            (Page::Help, 3, "help"),
         ] {
             let mut pages = Pages::default();
+            pages.help = hints();
             pages.show(page);
             pages.point(row, Some(0));
             let desk = Desk { settings: &mut settings, bindings: &mut bindings, saves: &saves, no_save: "" };
@@ -876,17 +1293,32 @@ fn every_screen_is_drawn_quickly_enough() {
                 player: route.path[0],
                 face: Vec2::new(1.0, 0.3),
                 marks: marks.collect(),
+                lines: vec![Track {
+                    name: "Line 1".into(),
+                    ink: [255, 224, 96, 255],
+                    path: vec![Vec2::new(-400.0, -300.0), route.path[0]],
+                }],
+                kinds: ICONS.map(|(icon, _)| Kind { icon, shown: icon != Icon::Shop }).to_vec(),
+                focus: Some(4),
                 route: line.clone(),
                 route_ink: ROUTE_MARKER,
                 search: Some(Search { at: route.path[0] + 50.0, radius: 80.0, ink: BLUE }),
                 status: "Downtown  -  Marker, 640 m".into(),
-                hint: Bindings::default().say("Click: marker  Wheel: zoom  Drag: move  {map}: back", Side::Keys),
+                hint: Bindings::default().say("Click: mark  Wheel: zoom  {legend}: list  {map}: back", Side::Keys),
             };
             let t = Instant::now();
             map.draw(&mut c, &city);
             note(format!("{w}x{h}: {name}"), t, 1);
             save(&c, name);
         }
+        // The same for a player who asked for strong contrast, other colours and solid subtitles.
+        c.manner = Manner { contrast: true, colours: 1, back: 2 };
+        draw(&mut c, &city, &full(w, h, route.path[0], &line), None);
+        save(&c, "play-contrast");
+        c.manner = Manner { contrast: false, colours: 2, back: 0 };
+        draw(&mut c, &city, &full(w, h, route.path[0], &line), None);
+        save(&c, "play-blue-yellow");
+        c.manner = Manner::default();
         draw_loading(&mut c, 0.6);
         save(&c, "loading");
         draw_down(&mut c, false, 8);
@@ -895,4 +1327,26 @@ fn every_screen_is_drawn_quickly_enough() {
         save(&c, "arrested");
     }
     std::fs::write(folder.join("times.txt"), times).unwrap();
+}
+
+#[test]
+fn a_contact_is_heard_out_on_the_phone() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/missions");
+    let mut jobs = 0;
+    for file in std::fs::read_dir(folder).unwrap().map(|f| f.unwrap().path()) {
+        if file.extension().is_none_or(|e| e != "json") {
+            continue;
+        }
+        let mission: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        let Some(about) = mission["about"].as_str() else { continue };
+        jobs += 1;
+        let row = Row { text: "Take the job".into(), ..Default::default() };
+        let sheet = Sheet { title: "Phone".into(), rows: vec![row; 12], note: about.into(), ..Default::default() };
+        for (w, h) in SIZES {
+            let p = sheet.places(w, h);
+            assert!(wrap(about, p.note.w).len() as i32 * LINE <= p.note.h, "{} is cut at {w} x {h}", file.display());
+            assert!(p.panel.y >= 0 && p.panel.y + p.panel.h <= h && !p.rows.is_empty());
+        }
+    }
+    assert!(jobs > 30, "{jobs} jobs");
 }

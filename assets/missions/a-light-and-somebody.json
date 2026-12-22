@@ -1,0 +1,63 @@
+{
+  "id": "a-light-and-somebody",
+  "name": "A Light and Somebody",
+  "giver": "Halvard Quill",
+  "giver_seed": 6200,
+  "about": "The lamp needs more electricity than my kitchen has. A van has a battery. A van also has a roof. You see where I'm going.",
+  "call": [
+    "Halvard: I tried the lamp in the kitchen. The street went dark, and I met all the neighbours.",
+    "Remy: You need a generator.",
+    "Halvard: I need a van. There's one on the quay road. The biscuit man is on holiday.",
+    "Halvard: Tonight we light it. Bring nothing. Well, bring your hands."
+  ],
+  "pays": 680,
+  "after": ["second-hand-brass"],
+  "side": {},
+  "start": [605.3, 167.0],
+  "people": {
+    "halvard": { "name": "Halvard", "seed": 6200, "at": [605.3, 170.0], "yaw": 1.5708, "does": "waits" },
+    "first": { "name": "the man in oilskins", "seed": 6128, "at": [605.3, 204.0], "yaw": 3.1416, "does": "attacks", "weapon": "bat", "from": 4 },
+    "second": { "name": "the woman's cousin", "seed": 6176, "at": [605.3, 207.0], "yaw": 3.1416, "does": "attacks", "weapon": "bat", "from": 4 },
+    "third": { "name": "the one with the torch", "seed": 6206, "at": [605.3, 138.0], "yaw": 0.0, "does": "attacks", "weapon": "bat", "from": 4 }
+  },
+  "cars": {
+    "van": { "name": "the biscuit van", "model": "dray_box", "paint": "#c9b27a", "at": [601.2, 108.0], "yaw": 3.1416 }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["halvard"], "radius": 7.0, "text": "Talk to Halvard on the quay.",
+      "lines": [
+        "Halvard: A lighthouse is a light and somebody who stays up. The house is extra.",
+        "Remy: Who's going to look at it?",
+        "Halvard: Nobody, if it goes well. You only miss a light when you've hit something.",
+        "Halvard: Fetch the van from down there, and mind the biscuits."
+      ] },
+    { "goal": "enter", "car": "van", "text": "Fetch the biscuit van, down the quay road." },
+    { "goal": "deliver", "car": "van", "to": [601.2, 172.0], "radius": 7.0, "shape": ["van", 0.5], "needs": ["halvard"],
+      "text": "Turn round, and park the van by the steps where Halvard waits." },
+    { "goal": "talk", "with": ["halvard"], "radius": 9.0, "text": "Light the lamp with Halvard.",
+      "lines": [
+        "Halvard: Red to red, black to the bumper. Stand back.",
+        "Remy: It works.",
+        "Halvard: Look how far it goes. Look at that. It goes all the way to the end.",
+        "Remy: Who are they?",
+        "Halvard: Ah. Those are the people who do their unloading in the dark."
+      ] },
+    { "goal": "protect", "who": "halvard", "seconds": 30.0, "against": ["first", "second", "third"], "gives": [["bat", 1]],
+      "text": "Keep the Tide's people away from Halvard and the light.",
+      "says": [
+        "Man in oilskins: Turn it off, grandad! We're at work!",
+        "Halvard: So am I!"
+      ] },
+    { "goal": "talk", "with": ["halvard"], "radius": 9.0, "text": "See how Halvard is.",
+      "lines": [
+        "Halvard: It stayed on. Did you see? It stayed on the whole time.",
+        "Remy: Are you hurt?",
+        "Halvard: I'm seventy-one. How would I tell?",
+        "Halvard: Look. There. Something answered. Two short, one long.",
+        "Remy: What does it mean?",
+        "Halvard: It means \"who is that?\". In thirty-one years nobody ever asked my father."
+      ] }
+  ],
+  "thanks": "$n. I have written the first page of the log. \"Lamp lit. Three visitors. Weather fair.\"",
+  "news": { "quiet-hours": "The lighthouse keeper did not call last night. We looked out of the window. There was a light." }
+}

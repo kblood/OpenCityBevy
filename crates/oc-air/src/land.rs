@@ -1,7 +1,10 @@
 //! What is under an aircraft: roofs, streets, the beach, water, and the wind above it all.
 
 use glam::{Vec2, Vec3};
-use oc_city::collide::{LAKE, QUAY, World};
+use oc_city::{
+    collide::{LAKE, QUAY, World},
+    outland,
+};
 
 /// Still water in the bay and in the lake.
 pub const SEA: f32 = -2.0;
@@ -26,7 +29,11 @@ pub struct Floor {
 
 /// The height of still water at a place, if it is water.
 pub fn water(p: Vec2) -> Option<f32> {
-    if p.x > HEADLAND || p.x > QUAY + 1.0 && (-HEADLAND..612.0).contains(&p.y) {
+    if outland::marsh(p) {
+        (outland::lay(p) < SEA).then_some(SEA)
+    } else if outland::isle(p) > SEA {
+        None
+    } else if p.x > HEADLAND || p.x > QUAY + 1.0 && (-HEADLAND..612.0).contains(&p.y) {
         Some(SEA)
     } else if ((p - LAKE.0) / LAKE.1).length_squared() < 1.0 {
         Some(POND)
@@ -67,10 +74,11 @@ impl Land<'_> {
         self.solids.ground(p, 1.0e4, margin).max(self.floor(p, 1.0e4).height)
     }
 
-    /// The highest thing on the way between two places.
+    /// The highest thing on the way between two places, trees too.
     pub fn highest(&self, from: Vec2, to: Vec2, margin: f32) -> f32 {
         let steps = (from.distance(to) / 6.0).ceil().clamp(1.0, 60.0) as usize;
-        (0..=steps).map(|i| self.top(from.lerp(to, i as f32 / steps as f32), margin)).fold(f32::MIN, f32::max)
+        let on_the_way = (0..=steps).map(|i| from.lerp(to, i as f32 / steps as f32));
+        on_the_way.map(|p| self.top(p, margin).max(self.solids.treetop(p, margin))).fold(f32::MIN, f32::max)
     }
 
     /// How fast the wind at the edge of the map turns an aircraft round, radians a second.

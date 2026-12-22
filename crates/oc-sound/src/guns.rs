@@ -60,6 +60,61 @@ pub const HEAVY: Gun = Gun {
     dull: 700.0,
 };
 
+/// Any gun through a silencer: a cough and its own mechanism.
+pub const SILENCED: Gun = Gun {
+    crack: "silenced",
+    body: "body_pistol",
+    mechanism: "slide",
+    loudness: 9.0,
+    gains: [0.4, 0.1, 0.2, 0.04],
+    pitch_jitter: 0.05,
+    gain_jitter: 0.1,
+    dull: 900.0,
+};
+/// A snap of the wires, no powder.
+pub const STUNNER: Gun = Gun {
+    crack: "stun",
+    body: "body_pistol",
+    mechanism: "carrier",
+    loudness: 7.0,
+    gains: [0.7, 0.0, 0.3, 0.0],
+    pitch_jitter: 0.06,
+    gain_jitter: 0.1,
+    dull: 1800.0,
+};
+/// A flare on its way: more hiss than bang.
+pub const BEACON: Gun = Gun {
+    crack: "flare_shot",
+    body: "body_pistol",
+    mechanism: "slide",
+    loudness: 24.0,
+    gains: [0.7, 0.28, 0.32, 0.25],
+    pitch_jitter: 0.05,
+    gain_jitter: 0.08,
+    dull: 900.0,
+};
+/// One long shot, sharper and farther than the rifle's.
+pub const MARKSMAN: Gun = Gun { loudness: 70.0, gains: [1.0, 1.0, 0.4, 0.85], ..RIFLE };
+/// A deep thump, heard over half the city.
+pub const LAUNCHER: Gun =
+    Gun { crack: "crack_shotgun", body: "body_heavy", mechanism: "pump", loudness: 100.0, gains: [0.6, 1.0, 0.45, 0.9], ..HEAVY };
+
+/// The gun of a weapon id, as somebody has it in hand. `quiet`: what it fires is not heard as far as shots usually are.
+pub fn in_hand(weapon: &str, quiet: bool) -> &'static Gun {
+    match weapon {
+        "taser" => &STUNNER,
+        "flaregun" => &BEACON,
+        "launcher" => &LAUNCHER,
+        "marksman" if !quiet => &MARKSMAN,
+        "sawnoff" => &SHOTGUN,
+        "revolver" => &REVOLVER,
+        _ if quiet => &SILENCED,
+        _ => gun(weapon),
+    }
+}
+/// Heavier than the pistol, and nothing slides.
+pub const REVOLVER: Gun = Gun { loudness: 44.0, gains: [1.0, 1.0, 0.0, 0.65], dull: 1100.0, ..PISTOL };
+
 /// The gun of a weapon id: our three by name, others by their class. The small machine gun is a fast pistol. Somebody at the gun
 /// of an army vehicle is known by its model.
 pub fn gun(weapon: &str) -> &'static Gun {
@@ -137,6 +192,14 @@ pub fn pick_take(takes: usize, last: Option<usize>, chance: f32) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_silencer_takes_most_of_it() {
+        let plain = shot(in_hand("rifle", false), 40.0, false, 0.6).unwrap();
+        let quiet = shot(in_hand("rifle", true), 40.0, false, 0.6).unwrap();
+        assert!(quiet.gains.iter().sum::<f32>() < plain.gains.iter().sum::<f32>() * 0.2);
+        assert!(shot(in_hand("launcher", false), 1000.0, false, 0.6).is_some() && shot(in_hand("taser", true), 90.0, false, 0.6).is_none());
+    }
 
     #[test]
     fn a_shot_changes_with_distance() {

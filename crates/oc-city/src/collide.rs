@@ -1,7 +1,11 @@
 //! Collision against the static city: turned boxes in a uniform grid, plus the flat raised pavements.
 
-use crate::export::{CURB, City, SOLID};
-use glam::{Mat3, Quat, Vec2, Vec3};
+use crate::{
+    export::{CURB, City, SOLID, Tree},
+    outland,
+};
+use glam::{IVec2, Mat3, Quat, Vec2, Vec3};
+use std::{collections::HashMap, sync::Arc};
 
 pub const CELL: f32 = 8.0;
 const ORIGIN: Vec2 = Vec2::new(-640.0, -1024.0);
@@ -124,15 +128,42 @@ pub struct Shore {
     pub wheels: fn(Vec2, f32) -> Vec2,
 }
 
+/// The boxes that stay, and which of them lie in each cell.
+#[derive(Default)]
+struct Fixed {
+    boxes: Vec<Obb>,
+    starts: Vec<u32>,
+    items: Vec<u32>,
+}
+
+/// The crowns of the trees by cell: the middle, how far out the leaves reach, and how high.
+type Crowns = HashMap<IVec2, Vec<(Vec2, f32, f32)>>;
+const CROWN_CELL: f32 = 16.0;
+/// No crown reaches farther out.
+const CROWN_REACH: f32 = 4.0;
+
+fn crowns<'a>(trees: impl Iterator<Item = &'a Tree>) -> Crowns {
+    let mut cells = Crowns::new();
+    for t in trees {
+        // The sizes the trees are drawn with: a round crown, or a slim cone.
+        let (at, high) = (Vec2::new(t.x, t.z), 4.5 * t.scale);
+        let wide = (high * if t.species == 1 { 0.17 } else { 0.35 }).min(CROWN_REACH);
+        cells.entry((at / CROWN_CELL).floor().as_ivec2()).or_default().push((at, wide, high + 0.1));
+    }
+    cells
+}
+
+/// Cheap to clone.
 #[derive(Clone, Default)]
 pub struct World {
     /// Without it everything is flat, and [`stay_in_world`] keeps all from the water.
     pub shore: Option<Shore>,
-    boxes: Vec<Obb>,
-    starts: Vec<u32>,
-    items: Vec<u32>,
-    /// Boxes of the city that are gone for now, as they were.
-    hidden: Vec<(u32, Obb)>,
+    /// All that stays. Some 13 MB, so every copy of the world shares it, and it is never written to.
+    fixed: Arc<Fixed>,
+    /// Only pilots care for them: on the street one walks, drives and shoots under the leaves.
+    crowns: Arc<Crowns>,
+    /// A bit for each box of `fixed` that is gone for now; empty as long as none ever was.
+    gone: Vec<u64>,
     /// The few boxes that came later, by their owner's key.
     extra: Vec<(u64, Obb)>,
 }
@@ -166,15 +197,17 @@ impl World {
                 next[c] += 1;
             }
         }
-        World { boxes, starts, items, ..Default::default() }
+        World { fixed: Arc::new(Fixed { boxes, starts, items }), ..Default::default() }
     }
 
     /// Adds many boxes that stay, such as the posts of signs. It sorts everything anew, so do it once.
     pub fn add(&mut self, more: impl IntoIterator<Item = Obb>) {
-        let mut boxes = std::mem::take(&mut self.boxes);
+        let mut boxes = match Arc::try_unwrap(std::mem::take(&mut self.fixed)) {
+            Ok(ours) => ours.boxes,
+            Err(shared) => shared.boxes.clone(),
+        };
         boxes.extend(more);
-        let World { starts, items, boxes, .. } = World::from_boxes(boxes);
-        (self.starts, self.items, self.boxes) = (starts, items, boxes);
+        self.fixed = World::from_boxes(boxes).fixed;
     }
 
     pub fn from_city(city: &City) -> World {
@@ -218,14 +251,36 @@ impl World {
                 }
             }
         }
-        World::from_boxes(boxes)
+        let crowns = Arc::new(crowns(city.tiles.iter().flat_map(|t| &t.trees)));
+        World { crowns, ..World::from_boxes(boxes) }
+    }
+
+    /// The top of the highest tree whose leaves are within `margin` of a place, for whoever flies; -infinity without one.
+    pub fn treetop(&self, p: Vec2, margin: f32) -> f32 {
+        let cell = |q: Vec2| (q / CROWN_CELL).floor().as_ivec2();
+        let (from, to) = (cell(p - margin - CROWN_REACH), cell(p + margin + CROWN_REACH));
+        let cells = (from.y..=to.y).flat_map(|z| (from.x..=to.x).map(move |x| IVec2::new(x, z)));
+        let near = cells.filter_map(|c| self.crowns.get(&c)).flatten().filter(|(at, wide, _)| at.distance(p) < wide + margin);
+        near.map(|c| c.2).fold(f32::NEG_INFINITY, f32::max)
     }
 
     pub fn len(&self) -> usize {
-        self.boxes.len()
+        self.fixed.boxes.len()
     }
     pub fn is_empty(&self) -> bool {
-        self.boxes.is_empty()
+        self.fixed.boxes.is_empty()
+    }
+
+    /// A box that stays, unless it is gone for now.
+    fn there(&self, i: u32) -> Option<&Obb> {
+        let gone = self.gone.get(i as usize / 64).is_some_and(|w| (w >> (i % 64)) & 1 != 0);
+        if gone { None } else { Some(&self.fixed.boxes[i as usize]) }
+    }
+
+    /// The numbers of the boxes in a cell.
+    fn held(&self, x: usize, z: usize) -> &[u32] {
+        let (starts, c) = (&self.fixed.starts, z * NX + x);
+        &self.fixed.items[starts[c] as usize..starts[c + 1] as usize]
     }
 
     /// Takes the city's own post (lamp, sign, bin, bench, hydrant or tree) at a place away. Says whether there was one.
@@ -236,36 +291,32 @@ impl World {
                 && Vec2::new(b.centre.x, b.centre.z).distance(at) < 0.3
                 && b.min.y > -100.0
         };
-        let c = cell(at.y, ORIGIN.y, NZ) * NX + cell(at.x, ORIGIN.x, NX);
-        if self.boxes.is_empty() {
+        if self.is_empty() {
             return false;
         }
-        let found: Vec<u32> = self.items[self.starts[c] as usize..self.starts[c + 1] as usize]
-            .iter()
-            .copied()
-            .filter(|&i| post(&self.boxes[i as usize]))
-            .collect();
+        let here = self.held(cell(at.x, ORIGIN.x, NX), cell(at.y, ORIGIN.y, NZ));
+        let found: Vec<u32> = here.iter().copied().filter(|&i| self.there(i).is_some_and(post)).collect();
+        if !found.is_empty() {
+            self.gone.resize(self.len().div_ceil(64), 0);
+        }
         for &i in &found {
-            let b = &mut self.boxes[i as usize];
-            self.hidden.push((i, *b));
-            // Far under the street nothing asks for it, and it keeps its place in the grid.
-            for v in [&mut b.centre, &mut b.min, &mut b.max] {
-                v.y -= 1000.0;
-            }
+            self.gone[i as usize / 64] |= 1 << (i % 64);
         }
         !found.is_empty()
     }
 
     /// Puts back what [`World::hide`] took.
     pub fn show(&mut self, at: Vec2) {
-        let boxes = &mut self.boxes;
-        self.hidden.retain(|(i, was)| {
-            let here = Vec2::new(was.centre.x, was.centre.z).distance(at) < 0.3;
-            if here {
-                boxes[*i as usize] = *was;
+        for (n, word) in self.gone.iter_mut().enumerate().filter(|(_, w)| **w != 0) {
+            for bit in 0..64 {
+                if (*word >> bit) & 1 != 0 {
+                    let was = &self.fixed.boxes[n * 64 + bit];
+                    if Vec2::new(was.centre.x, was.centre.z).distance(at) < 0.3 {
+                        *word &= !(1 << bit);
+                    }
+                }
             }
-            !here
-        });
+        }
     }
 
     /// Adds a box, or moves the one with this key. Meant for tens of them, not thousands.
@@ -290,16 +341,14 @@ impl World {
                 visit(b);
             }
         }
-        if self.boxes.is_empty() {
+        if self.is_empty() {
             return;
         }
         let (x0, x1) = (cell(min.x, ORIGIN.x, NX), cell(max.x, ORIGIN.x, NX));
         let (z0, z1) = (cell(min.y, ORIGIN.y, NZ), cell(max.y, ORIGIN.y, NZ));
         for z in z0..=z1 {
             for x in x0..=x1 {
-                let c = z * NX + x;
-                for &i in &self.items[self.starts[c] as usize..self.starts[c + 1] as usize] {
-                    let b = &self.boxes[i as usize];
+                for b in self.held(x, z).iter().filter_map(|&i| self.there(i)) {
                     // Only the first shared cell reports the box.
                     if x == cell(b.min.x, ORIGIN.x, NX).max(x0) && z == cell(b.min.z, ORIGIN.y, NZ).max(z0) {
                         visit(b);
@@ -319,17 +368,23 @@ impl World {
         self.shore.map_or(stay_in_world as fn(Vec2, f32) -> Vec2, |s| s.wheels)(p, radius)
     }
 
-    /// Whether somebody on foot gets there: dry land, and the beach down into knee-deep water.
+    /// Whether somebody on foot gets there: dry land, the shallow wetland, and the beach down into knee-deep water; no island.
     pub fn walks(&self, p: Vec2, radius: f32) -> bool {
         const KNEE_DEEP: f32 = -2.5;
+        if outland::marsh(p) {
+            return self.shore.is_none_or(|s| (s.bed)(p) > KNEE_DEEP - 0.1);
+        }
         stay_in_world(p, radius).distance_squared(p) < 1e-4
-            || p.x > QUAY && self.shore.is_some_and(|s| (KNEE_DEEP..-1e-3).contains(&(s.bed)(p)))
+            || p.x > QUAY && outland::isle(p) < KNEE_DEEP && self.shore.is_some_and(|s| (KNEE_DEEP..-1e-3).contains(&(s.bed)(p)))
     }
 
     /// Where on foot one gets nearest to somebody in the water: straight to the shore from them.
     pub fn ashore(&self, p: Vec2) -> Vec2 {
         if self.walks(p, 0.5) {
             return p;
+        }
+        if outland::marsh(p) {
+            return outland::shallow(p).unwrap_or(p);
         }
         // No beach reaches out farther than this.
         let out = p.x.min(QUAY + 52.0);
@@ -420,16 +475,67 @@ impl World {
         worst
     }
 
-    /// How far a small sphere can fly from `origin` along the unit vector `dir`.
-    pub fn sweep(&self, origin: Vec3, dir: Vec3, max: f32, radius: f32) -> f32 {
+    /// Where a small sphere first meets a box. Looks only into the cells along its way, the nearest first, and stops at the
+    /// first that lies behind what it has met: a sight line across a block crosses some twenty cells of the rectangle's 150.
+    fn first_box(&self, origin: Vec3, dir: Vec3, max: f32, radius: f32) -> f32 {
         let end = origin + dir * max;
         let (a, b) = (Vec2::new(origin.x, origin.z), Vec2::new(end.x, end.z));
+        let (low, high) = (a.min(b) - radius, a.max(b) + radius);
         let mut best = max;
-        self.near(a.min(b) - radius, a.max(b) + radius, |b| {
-            if let Some(t) = b.cast(origin, dir, best, radius) {
+        for (_, b) in &self.extra {
+            if b.min.x <= high.x
+                && b.max.x >= low.x
+                && b.min.z <= high.y
+                && b.max.z >= low.y
+                && let Some(t) = b.cast(origin, dir, best, radius)
+            {
                 best = best.min(t);
             }
-        });
+        }
+        if self.is_empty() {
+            return best;
+        }
+        // A turned box grown along its own axes reaches at most the root of three times as far along the grid's.
+        let wide = radius * 1.75 + 0.01;
+        // When the ray enters and leaves one strip of cells; the outermost strips go on for ever.
+        let cross = |from: f32, way: f32, strip: usize, first: f32, count: usize| {
+            if way.abs() < 1e-6 {
+                return (0.0, max);
+            }
+            let low = if strip == 0 { f32::NEG_INFINITY } else { first + strip as f32 * CELL - wide };
+            let high = if strip == count - 1 { f32::INFINITY } else { first + (strip + 1) as f32 * CELL + wide };
+            let (s, t) = ((low - from) / way, (high - from) / way);
+            (s.min(t).max(0.0), s.max(t).min(max))
+        };
+        let (x0, x1) = (cell(low.x, ORIGIN.x, NX), cell(high.x, ORIGIN.x, NX));
+        let (z0, z1) = (cell(low.y, ORIGIN.y, NZ), cell(high.y, ORIGIN.y, NZ));
+        for n in 0..=z1 - z0 {
+            let z = if dir.z < 0.0 { z1 - n } else { z0 + n };
+            let (enter, leave) = cross(origin.z, dir.z, z, ORIGIN.y, NZ);
+            if enter > best {
+                break;
+            }
+            let (from, to) = (origin.x + dir.x * enter, origin.x + dir.x * leave.min(best));
+            let left = cell(from.min(to) - wide, ORIGIN.x, NX).max(x0);
+            let right = cell(from.max(to) + wide, ORIGIN.x, NX).min(x1);
+            for n in 0..(right + 1).saturating_sub(left) {
+                let x = if dir.x < 0.0 { right - n } else { left + n };
+                if cross(origin.x, dir.x, x, ORIGIN.x, NX).0 > best {
+                    break;
+                }
+                for b in self.held(x, z).iter().filter_map(|&i| self.there(i)) {
+                    if let Some(t) = b.cast(origin, dir, best, radius) {
+                        best = best.min(t);
+                    }
+                }
+            }
+        }
+        best
+    }
+
+    /// How far a small sphere can fly from `origin` along the unit vector `dir`.
+    pub fn sweep(&self, origin: Vec3, dir: Vec3, max: f32, radius: f32) -> f32 {
+        let mut best = self.first_box(origin, dir, max, radius);
         // The bare ground: flat at first, then as deep as it is where the ray came down.
         if dir.y < 0.0 {
             let mut floor = 0.0;
@@ -537,6 +643,20 @@ mod tests {
     }
 
     #[test]
+    fn pilots_know_how_high_the_trees_are_and_nobody_else_minds_the_leaves() {
+        let tree = |x: f32, species: u8| Tree { x, z: -1.0, scale: 2.0, yaw: 0.0, species, crown: 0 };
+        let w = World { crowns: Arc::new(crowns([tree(15.0, 0), tree(60.0, 1)].iter())), ..World::from_boxes(vec![]) };
+        let top = |x: f32, margin: f32| w.treetop(Vec2::new(x, -1.0), margin);
+        assert!((top(15.0, 0.0) - 9.1).abs() < 0.01 && top(18.0, 0.0) > 9.0, "a round crown");
+        assert!(top(18.5, 0.0) < 0.0 && top(20.0, 2.0) > 9.0 && top(26.0, 6.0) < 0.0, "with room beside it");
+        assert!(top(61.0, 0.0) > 9.0 && top(62.0, 0.0) < 0.0, "a slim one");
+        assert_eq!(w.ground(Vec2::new(15.0, -1.0), 500.0, 2.0), 0.0);
+        let mut more = w.clone();
+        more.add([Obb::new(Vec3::ZERO, Vec3::ONE, 0.0, 0.0, Kind::Solid)]);
+        assert!(more.treetop(Vec2::new(15.0, -1.0), 0.0) > 9.0, "still there when signs are added");
+    }
+
+    #[test]
     fn a_cylinder_is_pushed_out_of_a_wall_and_slides_along_it() {
         let (p, hit) = wall().slide(Vec2::new(4.4, 1.0), 0.34, 0.3, 1.7);
         assert!((p.x - 4.16).abs() < 0.01 && (p.y - 1.0).abs() < 1e-4, "{p}");
@@ -572,6 +692,52 @@ mod tests {
     }
 
     #[test]
+    fn a_ray_through_its_own_cells_meets_what_the_whole_rectangle_holds() {
+        let mut seed = 7u64;
+        let mut random = move |low: f32, high: f32| {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            low + (high - low) * ((seed >> 40) as f32 / (1u64 << 24) as f32)
+        };
+        // One heap in the middle of the map, one across the corner of the grid.
+        let heaps = [Vec2::ZERO, ORIGIN];
+        let mut boxes = Vec::new();
+        for i in 0..1600 {
+            let at = heaps[i % 2];
+            let centre = Vec3::new(at.x + random(-90.0, 90.0), random(0.0, 9.0), at.y + random(-90.0, 90.0));
+            let size = Vec3::new(random(0.1, 9.0), random(0.1, 6.0), random(0.1, 9.0));
+            boxes.push(Obb::new(centre, size, random(-3.0, 3.0), random(-0.6, 0.6), Kind::Solid));
+        }
+        let late = boxes.split_off(1560);
+        let mut w = World::from_boxes(boxes);
+        for (key, b) in late.into_iter().enumerate() {
+            w.put(key as u64, b);
+        }
+        let mut met = 0;
+        for i in 0..3000 {
+            let at = heaps[i % 2];
+            let origin = Vec3::new(at.x + random(-100.0, 100.0), random(0.5, 12.0), at.y + random(-100.0, 100.0));
+            let dir = match i % 10 {
+                0 => Vec3::X,
+                1 => Vec3::NEG_Z,
+                2 => Vec3::Y,
+                _ => Vec3::new(random(-1.0, 1.0), random(-0.1, 0.2), random(-1.0, 1.0)).normalize_or(Vec3::NEG_X),
+            };
+            let (max, radius) = (random(1.0, 110.0), [0.0, 0.05, 0.3, 1.5][i / 10 % 4]);
+            let end = origin + dir * max;
+            let (a, b) = (Vec2::new(origin.x, origin.z), Vec2::new(end.x, end.z));
+            let mut best = max;
+            w.near(a.min(b) - radius, a.max(b) + radius, |b| {
+                if let Some(t) = b.cast(origin, dir, best, radius) {
+                    best = best.min(t);
+                }
+            });
+            assert_eq!(w.first_box(origin, dir, max, radius), best, "ray {i}: {origin} {dir} {max} {radius}");
+            met += (best < max) as u32;
+        }
+        assert!((500..2950).contains(&met), "{met}");
+    }
+
+    #[test]
     fn a_post_can_go_and_come_back_and_new_boxes_count() {
         let mut w = World::from_boxes(vec![Obb::new(Vec3::new(1.0, 2.0, 1.0), Vec3::new(0.2, 4.0, 0.2), 0.0, 0.0, Kind::Solid)]);
         let at = Vec2::new(1.0, 1.0);
@@ -586,6 +752,29 @@ mod tests {
         assert!(blocked(&w));
         w.remove(7);
         assert!(!blocked(&w));
+    }
+
+    #[test]
+    fn copies_of_the_world_share_the_city_but_not_what_changed() {
+        let post = |x: f32| Obb::new(Vec3::new(x, 2.0, 1.0), Vec3::new(0.2, 4.0, 0.2), 0.0, 0.0, Kind::Solid);
+        let blocked = |w: &World, x: f32| w.slide(Vec2::new(x, 1.0), 0.3, 0.3, 1.7).1.is_some();
+        // More than one word of bits.
+        let mut w = World::from_boxes((0..100).map(|i| post(i as f32 * 2.0)).collect());
+        let before = w.clone();
+        assert!(w.hide(Vec2::new(4.0, 1.0)) && w.hide(Vec2::new(180.0, 1.0)));
+        assert!(Arc::ptr_eq(&w.fixed, &before.fixed), "hiding a post copies nothing");
+        assert!(blocked(&before, 4.0) && blocked(&before, 180.0) && !blocked(&w, 4.0) && !blocked(&w, 180.0));
+        // New posts for good, while another copy is alive: what is gone stays gone.
+        w.add([post(-50.0)]);
+        assert_eq!((w.len(), before.len()), (101, 100));
+        assert!(blocked(&w, -50.0) && !blocked(&before, -50.0) && !blocked(&w, 4.0));
+        w.show(Vec2::new(180.0, 1.0));
+        assert!(blocked(&w, 180.0) && !blocked(&w, 4.0));
+        // The new one can go too, though the bits were laid out before it came.
+        assert!(w.hide(Vec2::new(-50.0, 1.0)) && !blocked(&w, -50.0));
+        w.show(Vec2::new(4.0, 1.0));
+        assert!(blocked(&w, 4.0) && !blocked(&w, -50.0));
+        assert!(!World::default().hide(Vec2::ZERO));
     }
 
     #[test]

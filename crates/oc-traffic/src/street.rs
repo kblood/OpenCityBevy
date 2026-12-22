@@ -368,10 +368,13 @@ impl Street {
         self.events.clear();
         self.things.clear();
         self.things.extend_from_slice(things);
-        self.still.retain(|id, _| things.iter().any(|t| t.id == *id));
         for t in things {
             let since = self.still.entry(t.id).or_insert(0.0);
             *since = if t.velocity.length() < 0.3 { *since + dt } else { 0.0 };
+        }
+        // All of them are in there now, so any more are of things that have gone.
+        if self.still.len() > things.len() {
+            self.still.retain(|id, _| things.iter().any(|t| t.id == *id));
         }
         self.sirens.clear();
         self.sirens.extend((0..things.len()).filter(|&t| things[t].siren));

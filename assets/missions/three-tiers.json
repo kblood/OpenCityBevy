@@ -1,0 +1,70 @@
+{
+  "id": "three-tiers",
+  "name": "Three Tiers",
+  "giver": "Tove Brannock",
+  "giver_seed": 6514,
+  "about": "My first order. A wedding cake for Alderbank, three tiers. It has to arrive with three tiers. That's more or less the whole contract.",
+  "call": [
+    "Tove: I've got an order! A wedding! They found me by the smell!",
+    "Remy: Congratulations.",
+    "Tove: It's as tall as my arm, and I can't see over it when I drive.",
+    "Tove: You've got quiet hands. Come quickly. The buttercream has a temper."
+  ],
+  "pays": 580,
+  "after": ["bread-and-water"],
+  "side": {},
+  "start": [-216.0, 219.0],
+  "people": {
+    "tove": { "name": "Tove", "seed": 6514, "at": [-216.0, 222.0], "yaw": 3.1416, "does": "waits" },
+    "bride": { "name": "the bride", "seed": 6119, "at": [106.0, -409.0], "yaw": 0.0, "does": "waits", "from": 1 },
+    "groom": { "name": "the groom", "seed": 6198, "at": [116.0, -409.0], "yaw": 1.5708, "does": "flees", "from": 3 }
+  },
+  "cars": {
+    "pip": { "name": "the cake car", "model": "pip_commuter", "paint": "#f0d9c8", "at": [-226.0, 215.6], "yaw": 1.5708 }
+  },
+  "goals": [
+    { "goal": "enter", "car": "pip", "needs": ["tove"], "text": "Get into the cake car. The cake is already in." },
+    { "goal": "deliver", "car": "pip", "to": [105.0, -397.9], "radius": 8.0, "shape": ["pip", 0.85], "limit": 260.0,
+      "text": "Bring the cake to Alderbank without a dent, before the buttercream gives up.",
+      "says": [
+        "Tove: Think of a sleeping baby. Then think of three, one on top of the other.",
+        "Remy: That isn't helping.",
+        "Tove: Then think of the bill."
+      ] },
+    { "goal": "talk", "with": ["bride"], "radius": 9.0, "text": "Hand over the cake.",
+      "lines": [
+        "Bride: It's beautiful. It's got three tiers. What does it say on it?",
+        "Remy: \"In loving memory\".",
+        "Bride: Ah.",
+        "Remy: There may have been two orders.",
+        "Bride: Where's my husband? He was here. He read it. He went a funny colour."
+      ] },
+    { "goal": "chase", "who": "groom", "radius": 2.5, "to": [[126.0, -409.0], [165.0, -410.0], [220.0, -410.0], [260.0, -410.0], [265.0, -430.0]],
+      "text": "Catch the groom.",
+      "says": [
+        "Remy: It's only icing!",
+        "Groom: It's a sign!",
+        "Remy: It's a cake!"
+      ] },
+    { "goal": "talk", "with": ["groom"], "radius": 5.0, "text": "Talk to the groom.",
+      "lines": [
+        "Groom: I'm not running away. I was running to somewhere. I hadn't decided.",
+        "Remy: Do you want to marry her?",
+        "Groom: Very much. I read \"in loving memory\", and I thought: yes. Forty years. Please.",
+        "Remy: Then tell her that.",
+        "Groom: Isn't it a strange thing to say at a wedding?",
+        "Remy: Take the cake with you. It says it for you."
+      ] },
+    { "goal": "talk", "text": "Call Tove.",
+      "lines": [
+        "Remy: They're keeping the cake. They cried on it.",
+        "Tove: Good crying or bad crying?",
+        "Remy: They ate the top tier with their hands.",
+        "Tove: Then somewhere there's a funeral with a cake that says \"At last!\".",
+        "Remy: Has anybody rung?",
+        "Tove: The widow. She wants another one."
+      ] }
+  ],
+  "thanks": "$n. Two orders for next week, and I've bought a second pencil. One for weddings.",
+  "news": { "sol-y-asfalto": "Wedding in Alderbank! The groom ran, and came back! They say that the cake was very moving." }
+}

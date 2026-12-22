@@ -1,7 +1,8 @@
 //! Every sound the game can make, by name.
 
+use crate::synth::things;
 use crate::wants::Group::{self, *};
-use crate::{guitar, synth};
+use crate::{animals, guitar, synth};
 
 #[derive(Clone, Copy, Debug)]
 pub enum Takes {
@@ -29,13 +30,15 @@ pub struct Sound {
     pub carry: f32,
     pub end: f32,
     pub looped: bool,
+    /// No more than this many at a time, for what a crowd or a whole row of things could do at once.
+    pub most: u8,
 }
 
 const fn once(name: &'static str, takes: Takes, group: Group, rank: u8, gain: f32, jitter: f32, near: f32, reach: f32) -> Sound {
-    Sound { name, takes, group, rank, gain, jitter, near, reach, carry: 0.0, end: reach, looped: false }
+    Sound { name, takes, group, rank, gain, jitter, near, reach, carry: 0.0, end: reach, looped: false, most: u8::MAX }
 }
 const fn lasting(name: &'static str, takes: Takes, group: Group, rank: u8, gain: f32, near: f32, reach: f32) -> Sound {
-    Sound { name, takes, group, rank, gain, jitter: 0.0, near, reach, carry: 0.0, end: reach, looped: true }
+    Sound { name, takes, group, rank, gain, jitter: 0.0, near, reach, carry: 0.0, end: reach, looped: true, most: u8::MAX }
 }
 const fn file(path: &'static str) -> Takes {
     Takes::Files(path, 1)
@@ -63,6 +66,16 @@ pub const SOUNDS: &[Sound] = &[
     once("coins", Made(synth::coins), Effects, 1, 0.35, 0.05, 1.5, 15.0),
     lasting("patter", Made(synth::patter), Effects, 0, 0.35, 1.0, 9.0),
     once("thunder", Files("thunder/thunder_#.ogg", 5), City, 4, 1.0, 0.04, 100.0, 9000.0),
+    // Animals.
+    once("flutter", Made(animals::flutter), Effects, 1, 0.45, 0.12, 3.0, 40.0),
+    once("gull", Made(animals::gull), Effects, 1, 0.4, 0.1, 8.0, 90.0),
+    once("coo", Made(animals::coo), Effects, 0, 0.35, 0.08, 1.5, 14.0),
+    once("bark", Made(animals::bark), Effects, 1, 0.6, 0.08, 3.0, 55.0),
+    once("yelp", Made(animals::yelp), Effects, 1, 0.5, 0.06, 3.0, 40.0),
+    once("hiss", Made(animals::hiss), Effects, 1, 0.45, 0.06, 1.5, 14.0),
+    once("purr", Made(animals::purr), Effects, 1, 0.5, 0.04, 1.0, 7.0),
+    once("gator", Made(animals::gator), Effects, 2, 0.8, 0.05, 4.0, 45.0),
+    once("blow", Made(animals::blow), Effects, 1, 0.6, 0.1, 5.0, 70.0),
     // Engines.
     lasting("idle_a", file("cars/idle_a.ogg"), Vehicles, 1, 1.0, 4.0, 60.0),
     lasting("idle_b", file("cars/idle_b.ogg"), Vehicles, 1, 1.0, 4.0, 60.0),
@@ -124,13 +137,18 @@ pub const SOUNDS: &[Sound] = &[
     once("stroke", Made(synth::stroke), Effects, 1, 0.45, 0.12, 2.0, 30.0),
     once("drip", Made(synth::drip), Effects, 0, 0.35, 0.15, 1.0, 10.0),
     once("dive", Made(synth::dive), Effects, 2, 0.7, 0.05, 2.0, 20.0),
+    once("heartbeat", Made(synth::heartbeat), Effects, 3, 0.7, 0.0, 0.0, 0.0),
     once("gasp", Made(synth::gasp), Effects, 2, 0.6, 0.05, 2.0, 25.0),
     lasting("swim", Made(synth::swim), Effects, 1, 0.3, 2.0, 25.0),
     lasting("underwater", Made(synth::underwater), Effects, 3, 0.28, 0.0, 0.0),
     lasting("breath_tank", Made(synth::breath_tank), Effects, 3, 0.35, 0.0, 0.0),
+    once("tin_cricket", Made(synth::tin_cricket), Effects, 2, 0.4, 0.03, 3.0, 40.0),
     once("treasure", Made(synth::treasure), Effects, 4, 0.6, 0.0, 0.0, 0.0),
     once("blast", Made(synth::blast), Effects, 4, 1.0, 0.03, 15.0, 450.0).carries(90.0, 1000.0),
-    lasting("fire", Made(synth::fire), Effects, 1, 0.55, 3.0, 45.0),
+    lasting("fire", Made(synth::fire), Effects, 1, 0.55, 3.0, 45.0).at_most(6),
+    // Music of places: a club street and a stage.
+    lasting("dance", Made(synth::dance), Effects, 2, 0.5, 5.0, 85.0),
+    lasting("band", Made(synth::band_plays), Effects, 2, 0.6, 9.0, 130.0),
     once("cannon", Made(synth::cannon), Effects, 4, 1.0, 0.03, 15.0, 450.0).carries(90.0, 1000.0),
     once("smoke", Made(synth::smoke), Effects, 2, 0.6, 0.04, 3.0, 45.0),
     // Guarded places.
@@ -153,6 +171,52 @@ pub const SOUNDS: &[Sound] = &[
     once("pump", Files("guns/mech_pump_0#.ogg", 3), Effects, 1, 0.55, 0.05, 1.5, 14.0),
     once("carrier", Files("guns/mech_carrier_0#.ogg", 3), Effects, 1, 0.55, 0.05, 1.5, 14.0),
     once("dry_fire", Made(synth::dry_fire), Effects, 1, 0.6, 0.05, 1.5, 12.0),
+    // Special weapons.
+    once("silenced", Made(things::silenced), Effects, 3, 0.5, 0.05, 2.0, 60.0),
+    once("stun", Made(things::stun), Effects, 3, 0.5, 0.06, 2.0, 60.0),
+    once("flare_shot", Made(things::flare_shot), Effects, 3, 0.6, 0.05, 2.0, 60.0),
+    lasting("flare", Made(things::flare), Effects, 1, 0.4, 2.0, 35.0).at_most(3),
+    once("fuse", Made(things::fuse), Effects, 3, 0.6, 0.02, 2.0, 22.0).at_most(3),
+    // Rescue.
+    lasting("siren_hospital", Made(things::siren_hospital), Vehicles, 3, 0.75, 6.0, 160.0).carries(30.0, 480.0),
+    lasting("siren_fire", Made(things::siren_fire), Vehicles, 3, 0.8, 6.0, 160.0).carries(30.0, 480.0),
+    lasting("beeper", Made(things::beeper), Vehicles, 2, 0.4, 4.0, 60.0).at_most(2),
+    lasting("hose", Made(things::hose), Effects, 1, 0.5, 4.0, 55.0).at_most(3),
+    once("clang", Made(things::clang), Effects, 2, 0.6, 0.06, 2.5, 35.0).at_most(4),
+    once("winch", Made(things::winch), Effects, 2, 0.5, 0.03, 4.0, 45.0).at_most(2),
+    once("medkit", Made(things::medkit), Effects, 2, 0.55, 0.04, 2.0, 15.0).at_most(2),
+    // In the hand and at the table.
+    once("camera_shutter", Made(things::camera_shutter), Effects, 4, 0.6, 0.04, 0.0, 0.0).at_most(3),
+    once("rustle", Made(things::rustle), Effects, 2, 0.6, 0.08, 2.0, 15.0).at_most(3),
+    lasting("meal", Made(things::meal), Effects, 0, 0.3, 1.2, 9.0).at_most(2),
+    // Games.
+    once("cast", Made(things::cast), Effects, 2, 0.6, 0.05, 2.0, 25.0).at_most(2),
+    once("plop", Made(things::plop), Effects, 2, 0.6, 0.08, 4.0, 45.0).at_most(3),
+    once("reel", Made(things::reel), Effects, 1, 0.6, 0.05, 2.0, 16.0).at_most(3),
+    once("ball", Made(things::ball), Effects, 1, 0.65, 0.06, 3.0, 45.0).at_most(4),
+    once("rim", Made(things::rim), Effects, 2, 0.6, 0.05, 4.0, 50.0).at_most(3),
+    once("net", Made(things::net), Effects, 2, 0.6, 0.05, 4.0, 25.0).at_most(2),
+    once("putt", Made(things::putt), Effects, 2, 0.6, 0.05, 2.0, 25.0).at_most(3),
+    once("cup", Made(things::cup), Effects, 2, 0.6, 0.03, 3.0, 25.0).at_most(2),
+    once("air_rifle", Made(things::air_rifle), Effects, 2, 0.6, 0.04, 3.0, 45.0).at_most(3),
+    once("plate", Made(things::plate), Effects, 2, 0.7, 0.05, 12.0, 70.0).at_most(4),
+    once("arcade_good", Made(things::arcade_good), Effects, 2, 0.5, 0.0, 1.5, 12.0).at_most(3),
+    once("arcade_bad", Made(things::arcade_bad), Effects, 2, 0.5, 0.0, 1.5, 12.0).at_most(2),
+    once("arcade_level", Made(things::arcade_level), Effects, 2, 0.5, 0.0, 1.5, 12.0).at_most(2),
+    once("arcade_crash", Made(things::arcade_crash), Effects, 2, 0.5, 0.0, 1.5, 12.0).at_most(2),
+    // The beach.
+    once("volley", Made(things::volley), Effects, 1, 0.6, 0.08, 3.0, 45.0).at_most(3),
+    once("rocket", Made(things::rocket), Effects, 2, 0.6, 0.08, 10.0, 220.0).at_most(4),
+    once("firework", Made(things::firework), Effects, 3, 0.9, 0.08, 25.0, 420.0).carries(60.0, 800.0).at_most(5),
+    lasting("big_wheel", Made(things::big_wheel), Effects, 1, 0.35, 8.0, 70.0).at_most(2),
+    // Public transport.
+    once("bus_door", Made(things::bus_door), Vehicles, 2, 0.6, 0.04, 3.0, 35.0).at_most(3),
+    once("bus_bell", Made(things::bus_bell), Vehicles, 2, 0.4, 0.02, 2.0, 12.0).at_most(2),
+    lasting("tram", Made(things::tram), Vehicles, 1, 0.45, 8.0, 90.0).at_most(3),
+    once("tram_door", Made(things::tram_door), Vehicles, 2, 0.5, 0.03, 4.0, 35.0).at_most(3),
+    once("ferry_horn", Made(things::ferry_horn), Vehicles, 2, 0.7, 0.02, 15.0, 350.0).carries(40.0, 700.0).at_most(1),
+    // The wetland.
+    lasting("frogs", Made(things::frogs), Effects, 1, 0.4, 6.0, 60.0).at_most(3),
     // Feet.
     once("step_stone", Files("steps/concrete_0#.ogg", 6), Effects, 0, 0.5, 0.08, 1.5, 22.0),
     once("step_grass", Files("steps/grass_0#.ogg", 6), Effects, 0, 0.5, 0.08, 1.5, 18.0),
@@ -211,7 +275,8 @@ const WORDS: &[(&[&str], &str)] = &[
     (&["ricochet", "concrete", "brick"], "stone"),
     (&["swing", "swish", "miss", "throw", "hold", "grab", "fire"], "whoosh"),
     (&["punch", "kick", "fist", "flesh", "melee", "thud", "hit"], "body"),
-    (&["block", "bat", "clang", "metal", "wrench"], "metal_light"),
+    (&["chain", "coupling"], "clang"),
+    (&["block", "bat", "metal", "wrench"], "metal_light"),
     (&["crash"], "crunch"),
     (&["water"], "splash"),
     (&["dive", "bubble"], "dive"),
@@ -244,6 +309,9 @@ pub fn find(name: &str) -> Option<&'static Sound> {
 impl Sound {
     const fn carries(self, carry: f32, end: f32) -> Sound {
         Sound { carry, end, ..self }
+    }
+    const fn at_most(self, most: u8) -> Sound {
+        Sound { most, ..self }
     }
 
     /// The files, relative to `assets/sound/`.
@@ -326,10 +394,40 @@ mod tests {
             ("Glass_Break", "glass_small"),
             ("explosion", "blast"),
             ("punch_hit", "body"),
+            // Rescue, the camera and the beach.
+            ("chain", "clang"),
+            ("clang", "clang"),
+            ("camera_shutter", "camera_shutter"),
+            ("rim", "rim"),
+            ("firework", "firework"),
+            ("bus_door", "bus_door"),
         ] {
             assert_eq!(find(asked).map(|s| s.name), Some(found), "{asked}");
         }
         assert!(find("zzz").is_none());
+    }
+
+    #[test]
+    fn what_many_could_do_at_once_is_limited() {
+        assert!(SOUNDS.iter().all(|s| s.most > 0));
+        // Even with every one of them at its limit the engines, shots and voices of the city keep more than a few of the 40.
+        let crowd = ["flare", "meal", "hose", "fire", "volley", "firework", "rocket", "tram"];
+        let most: u32 = crowd.iter().map(|n| sound(n).unwrap().most as u32).sum();
+        assert!(most < crate::stage::VOICES as u32 * 3 / 4, "{most}");
+    }
+
+    /// A sum of loud tones that is cut at 1 has a flat top, which is heard as a crackle.
+    #[test]
+    fn no_new_sound_has_its_tops_cut_off() {
+        let new: Vec<_> = SOUNDS.iter().skip_while(|s| s.name != "silenced").take_while(|s| s.name != "step_stone").collect();
+        assert!(new.len() > 35 && new.last().unwrap().name == "frogs");
+        for s in new {
+            let Made(make) = s.takes else { panic!("{} is a file", s.name) };
+            let wave = make();
+            let peak = wave.iter().fold(0.0f32, |p, x| p.max(x.abs()));
+            assert!(wave.windows(3).all(|w| w.iter().any(|x| x.abs() < peak)), "{}: cut at {peak}", s.name);
+            assert!(wave[0].abs() < 0.01 || s.looped, "{} begins with a click", s.name);
+        }
     }
 
     /// Reads the other crates and the game itself: a name that finds nothing is silence, and nobody notices.

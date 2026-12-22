@@ -1,5 +1,5 @@
 use super::*;
-use bevy::{asset::AssetPlugin, time::TimeUpdateStrategy};
+use bevy::{asset::AssetPlugin, input::gamepad::GamepadInput, time::TimeUpdateStrategy};
 use std::{sync::Arc, time::Duration};
 
 /// A small app with the contract's items, a made-up city and a player at its middle, without window, drawing or sound.
@@ -56,6 +56,21 @@ fn screen(app: &App) -> &Screen {
 }
 
 #[test]
+fn another_size_of_the_hud_is_another_picture() {
+    let mut app = app();
+    let first = app.world().resource::<HudPicture>().image.clone();
+    app.update();
+    assert_eq!(app.world().resource::<HudPicture>().image, first, "the same size keeps its picture");
+    app.world_mut().resource_mut::<HudPicture>().size = UVec2::new(480, 270);
+    app.update();
+    let now = app.world().resource::<HudPicture>().image.clone();
+    assert_ne!(now, first);
+    let picture = app.world().resource::<Assets<Image>>().get(&now).unwrap();
+    assert_eq!(picture.size(), UVec2::new(480, 270));
+    assert!(picture.data.as_ref().unwrap().iter().any(|dot| *dot != 0), "it is drawn at once");
+}
+
+#[test]
 fn keys_fill_pressed_and_the_pause_menu_takes_them() {
     let mut app = app();
     press(&mut app, KeyCode::KeyW);
@@ -78,6 +93,30 @@ fn keys_fill_pressed_and_the_pause_menu_takes_them() {
 }
 
 #[test]
+fn a_stick_that_leans_when_the_menu_opens_moves_nothing() {
+    let mut app = app();
+    let pad = app.world_mut().spawn(Gamepad::default()).id();
+    let push = |app: &mut App, y: f32| {
+        app.world_mut().get_mut::<Gamepad>(pad).unwrap().analog_mut().set(GamepadInput::Axis(GamepadAxis::LeftStickY), y);
+        app.update();
+    };
+    let chosen = |app: &App| {
+        let Screen::Sheet(sheet) = screen(app) else { panic!("no pause menu") };
+        sheet.chosen
+    };
+    push(&mut app, -1.0);
+    assert_eq!(app.world().resource::<Pressed>().step, Vec2::NEG_Y, "walking");
+    press(&mut app, KeyCode::KeyP);
+    for _ in 0..20 {
+        app.update();
+    }
+    assert_eq!(chosen(&app), 0, "still walking, as far as the thumb knows");
+    push(&mut app, 0.0);
+    push(&mut app, -1.0);
+    assert_eq!(chosen(&app), 1, "let go and pushed again it is a key");
+}
+
+#[test]
 fn another_systems_menu_gets_menu_keys_and_is_drawn() {
     let mut app = app();
     let row = |text: &str| MenuRow { text: text.into(), right: "$60".into(), greyed: false };
@@ -92,6 +131,15 @@ fn another_systems_menu_gets_menu_keys_and_is_drawn() {
     press(&mut app, KeyCode::Escape);
     let p = app.world().resource::<Pressed>();
     assert_eq!((p.just.clone(), p.focus), (vec![Action::Back], Focus::Menu), "its owner closes it, no pause menu");
+}
+
+#[test]
+fn a_menu_that_wants_an_answer_offers_no_way_back() {
+    let hint = |owner: &str| {
+        let menu = Menu { owner: owner.into(), ..Default::default() };
+        their_sheet(&menu, None, &MenuPicture::default(), &Mirror::default(), &Bindings::default(), Side::Pad).hint
+    };
+    assert_eq!((hint("shop").as_str(), hint(Menu::MUST_CHOOSE).as_str()), ("A: choose  B: back", "A: choose"));
 }
 
 #[test]
@@ -166,4 +214,264 @@ fn facts_show_and_only_changes_touch_the_picture() {
     app.world_mut().write_message(Saving);
     app.update();
     assert!(app.world().resource::<SaveParts>().0.contains_key("hud"));
+}
+
+#[test]
+fn held_keys_go_on_while_the_game_stands_still() {
+    let mut app = app();
+    // The made-up city is empty, and the map does not leave the land.
+    use crate::city_map::{Chart, Ground, Patch};
+    let land = Patch::new(Ground::Country, Vec2::splat(-1000.0), Vec2::splat(1000.0));
+    app.insert_resource(Chart { patches: vec![land], ..Default::default() });
+    press(&mut app, KeyCode::KeyP);
+    change(&mut app, |k| k.release(KeyCode::KeyP));
+    // As the core does in every pause.
+    app.world_mut().resource_mut::<Time<Virtual>>().pause();
+    let hold = |app: &mut App, key| {
+        press(app, key);
+        (0..13).for_each(|_| app.update());
+        change(app, |k| k.release(key));
+    };
+    hold(&mut app, KeyCode::ArrowDown);
+    let Screen::Sheet(sheet) = screen(&app) else { panic!("no pause menu") };
+    assert!(sheet.chosen > 2, "row {}", sheet.chosen);
+
+    app.world_mut().resource_mut::<Hud>().pages.show(Page::Map);
+    let middle = |app: &App| app.world().resource::<Hud>().pages.map.centre;
+    let before = middle(&app);
+    hold(&mut app, KeyCode::ArrowRight);
+    assert!(middle(&app).distance(before) > 10.0, "{before} to {}", middle(&app));
+}
+
+#[test]
+fn others_may_set_the_marker() {
+    let mut app = app();
+    let at = Vec2::new(300.0, -80.0);
+    app.world_mut().write_message(SetMarker(Some(at)));
+    app.update();
+    assert_eq!(app.world().resource::<Hud>().gps.marker, Some(at));
+    app.world_mut().write_message(SetMarker(None));
+    app.update();
+    assert_eq!(app.world().resource::<Hud>().gps.marker, None);
+}
+
+/// Presses and lets go of a pad's button.
+fn tap(app: &mut App, pad: Entity, button: GamepadButton) {
+    app.world_mut().get_mut::<Gamepad>(pad).unwrap().digital_mut().press(button);
+    app.update();
+    let mut there = app.world_mut().get_mut::<Gamepad>(pad).unwrap();
+    there.digital_mut().clear();
+    there.digital_mut().release(button);
+    app.update();
+    app.world_mut().get_mut::<Gamepad>(pad).unwrap().digital_mut().clear();
+}
+
+#[test]
+fn a_pad_alone_works_the_map() {
+    let mut app = app();
+    let pad = app.world_mut().spawn(Gamepad::default()).id();
+    let blip = |x: f32, icon| Blip { at: Vec3::new(x, 0.0, 0.0), icon, far: false };
+    let blips = [("shop".to_owned(), blip(20.0, BlipIcon::Shop)), ("bus".to_owned(), blip(-20.0, BlipIcon::Bus))];
+    app.insert_resource(Blips(blips.into_iter().collect()));
+    let map = |app: &App| {
+        let Screen::Map(map) = screen(app) else { panic!("no map") };
+        (map.marks.iter().map(|m| m.icon).collect::<Vec<_>>(), map.focus, map.hint.clone())
+    };
+    tap(&mut app, pad, GamepadButton::Select);
+    let (marks, focus, hint) = map(&app);
+    assert_eq!((marks.len(), focus), (2, None));
+    assert!(hint.starts_with("A: mark  Y: list"), "{hint}");
+    tap(&mut app, pad, GamepadButton::North);
+    tap(&mut app, pad, GamepadButton::South);
+    assert_eq!((map(&app).0, map(&app).1), (vec![Icon::Bus], Some(0)), "shops are the first of the list");
+    assert_eq!(app.world().resource::<Settings>().hidden, ["Shop"]);
+    for (button, hidden) in
+        [(GamepadButton::DPadLeft, 1), (GamepadButton::DPadRight, 0), (GamepadButton::DPadRight, 0), (GamepadButton::DPadLeft, 1)]
+    {
+        tap(&mut app, pad, button);
+        assert_eq!(app.world().resource::<Settings>().hidden.len(), hidden, "left hides, right shows: {button:?}");
+    }
+    tap(&mut app, pad, GamepadButton::East);
+    assert_eq!(map(&app).1, None, "back on the map");
+    tap(&mut app, pad, GamepadButton::South);
+    assert!(app.world().resource::<Hud>().gps.marker.is_some_and(|m| m.length() < 3.0), "marked under the cross");
+    tap(&mut app, pad, GamepadButton::East);
+    assert!(matches!(screen(&app), Screen::Play(_)));
+    assert_eq!(app.world().resource::<Pressed>().focus, Focus::Game);
+}
+
+#[test]
+fn a_stick_rests_in_its_dead_zone_and_a_lost_pad_pauses() {
+    let mut app = app();
+    let pad = app.world_mut().spawn(Gamepad::default()).id();
+    let push = |app: &mut App, y: f32| {
+        app.world_mut().get_mut::<Gamepad>(pad).unwrap().analog_mut().set(GamepadInput::Axis(GamepadAxis::LeftStickY), y);
+        app.update();
+        app.world().resource::<Pressed>().step.y
+    };
+    assert_eq!(push(&mut app, 0.12), 0.0);
+    let half = push(&mut app, 0.555);
+    assert!((half - 0.5).abs() < 0.01, "{half}");
+    assert_eq!(push(&mut app, 0.97), 1.0);
+    app.world_mut().despawn(pad);
+    app.update();
+    let Screen::Sheet(sheet) = screen(&app) else { panic!("no pause menu") };
+    assert!(sheet.title == "Paused" && sheet.note.contains("gamepad is gone"), "{sheet:?}");
+    assert_eq!((app.world().resource::<Pressed>().focus, app.world().resource::<OnPad>().0), (Focus::Paused, false));
+}
+
+#[test]
+fn in_the_air_the_keys_fly() {
+    let mut app = app();
+    let player = app.world_mut().query_filtered::<Entity, With<Player>>().single(app.world()).unwrap();
+    app.world_mut().entity_mut(player).insert(Seated { car: player, seat: 0 });
+    app.world_mut().resource_mut::<Flight>().0 = Some(Instruments::default());
+    press(&mut app, KeyCode::Space);
+    press(&mut app, KeyCode::KeyE);
+    let p = app.world().resource::<Pressed>();
+    assert_eq!((p.fly, p.just.len(), p.is(Action::Jump)), (Vec2::ONE, 0, false));
+    press(&mut app, KeyCode::KeyR);
+    assert_eq!(app.world().resource::<Pressed>().just, [Action::Interact], "a talk can be skipped up there too");
+    app.world_mut().resource_mut::<Flight>().0 = None;
+    app.update();
+    let p = app.world().resource::<Pressed>();
+    assert!(p.fly == Vec2::ZERO && p.is(Action::Handbrake), "in a car the same key is the handbrake");
+}
+
+#[test]
+fn a_trigger_held_since_the_map_gives_no_gas() {
+    let mut app = app();
+    let player = app.world_mut().query_filtered::<Entity, With<Player>>().single(app.world()).unwrap();
+    app.world_mut().entity_mut(player).insert(Seated { car: player, seat: 0 });
+    let pad = app.world_mut().spawn(Gamepad::default()).id();
+    let pull = |app: &mut App, depth: f32| {
+        let trigger = GamepadButton::RightTrigger2;
+        let mut there = app.world_mut().get_mut::<Gamepad>(pad).unwrap();
+        there.analog_mut().set(GamepadInput::Button(trigger), depth);
+        if depth > 0.7 {
+            there.digital_mut().press(trigger)
+        } else {
+            there.digital_mut().release(trigger)
+        }
+        app.update();
+        app.world_mut().get_mut::<Gamepad>(pad).unwrap().digital_mut().clear();
+        app.world().resource::<Pressed>().step.y
+    };
+    assert_eq!(pull(&mut app, 0.4), 0.4, "a light touch counts");
+    pull(&mut app, 0.0);
+    tap(&mut app, pad, GamepadButton::Select);
+    pull(&mut app, 0.9);
+    tap(&mut app, pad, GamepadButton::East);
+    assert!(matches!(screen(&app), Screen::Play(_)));
+    assert_eq!(pull(&mut app, 0.9), 0.0, "it was for the map");
+    pull(&mut app, 0.0);
+    assert_eq!(pull(&mut app, 0.9), 0.9);
+    // Together with another button it is something else.
+    pull(&mut app, 0.0);
+    app.world_mut().resource_mut::<Bindings>().set("horn", Side::Pad, Chord::parse("Pad.LB+Pad.RT").unwrap());
+    app.world_mut().get_mut::<Gamepad>(pad).unwrap().digital_mut().press(GamepadButton::LeftTrigger);
+    assert_eq!(pull(&mut app, 0.9), 0.0);
+    assert!(app.world().resource::<Pressed>().now(Action::Horn));
+}
+
+#[test]
+fn only_the_last_station_is_told() {
+    let mut app = app();
+    let mut told = Vec::new();
+    for station in ["Harbour", "Hill", "Night"] {
+        *app.world_mut().resource_mut::<OnAir>() = OnAir { station: station.into(), title: "Song".into() };
+        app.update();
+    }
+    for _ in 0..80 {
+        let Screen::Play(shown) = screen(&app) else { panic!("not playing") };
+        if !shown.notice.text.is_empty() && told.last() != Some(&shown.notice.text) {
+            told.push(shown.notice.text.clone());
+        }
+        app.update();
+    }
+    assert_eq!(told, ["Night - Song"]);
+}
+
+#[test]
+fn notices_and_hints_name_the_players_keys() {
+    let mut app = app();
+    app.world_mut().write_message(Hint { id: "fair".into(), title: "The fair".into(), text: "{interact} buys a ride.".into() });
+    app.world_mut().write_message(Notice { text: "{enter} gets you out".into(), big: false, answer: true });
+    app.update();
+    let Screen::Play(shown) = screen(&app) else { panic!("not playing") };
+    assert_eq!(shown.notice.text, "F gets you out");
+    for _ in 0..70 {
+        app.update();
+    }
+    let Screen::Play(shown) = screen(&app) else { panic!("not playing") };
+    assert_eq!((shown.tip.title.as_str(), shown.tip.text.as_str(), shown.tip.hint.as_str()), ("The fair", "E buys a ride.", "Bksp: hide"));
+}
+
+#[test]
+fn photo_mode_takes_the_keys_until_it_is_left() {
+    let mut app = app();
+    app.world_mut().write_message(Say { who: "Ann".into(), text: "Well, then.".into(), seconds: 60.0, kind: Spoken::Mission });
+    app.world_mut().resource_mut::<Hud>().feed.notice("Hello", false);
+    for key in [KeyCode::KeyP, KeyCode::ArrowDown, KeyCode::ArrowDown] {
+        press(&mut app, key);
+        change(&mut app, |k| k.release(key));
+    }
+    let photo = |app: &App| *app.world().resource::<PhotoMode>();
+    press(&mut app, KeyCode::Enter);
+    assert!(photo(&app).on && !photo(&app).shoot, "the press that chose it takes no picture");
+    assert_eq!(app.world().resource::<Pressed>().focus, Focus::Paused);
+    assert!(matches!(screen(&app), Screen::Nothing));
+    change(&mut app, |k| k.release(KeyCode::Enter));
+    app.world_mut().resource_mut::<Finder>().0 = Some(Framed { title: "Photo mode".into(), ..Default::default() });
+    press(&mut app, KeyCode::KeyD);
+    assert_eq!((photo(&app).go, photo(&app).shoot), (Vec2::X, false));
+    let Screen::Finder(shown) = screen(&app) else { panic!("no list") };
+    assert!(shown.line.text.is_empty() && shown.notice.text.is_empty(), "nothing said stands before the list");
+    press(&mut app, KeyCode::ArrowRight);
+    assert_eq!((photo(&app).tap, photo(&app).held), (1, 1));
+    press(&mut app, KeyCode::Space);
+    assert_eq!((photo(&app).tap, photo(&app).held, photo(&app).shoot), (0, 1, true));
+    app.update();
+    assert!(!photo(&app).shoot, "one picture for one press");
+    // Also while the player is taken away: the dark would hide the keys and the picture.
+    app.insert_resource(Curtain { dark: 0.8, arrested: true });
+    app.update();
+    assert!(matches!(screen(&app), Screen::Finder(_)));
+    press(&mut app, KeyCode::Escape);
+    assert_eq!(photo(&app), PhotoMode::default());
+    let Screen::Sheet(sheet) = screen(&app) else { panic!("no pause menu") };
+    assert_eq!((sheet.title.as_str(), sheet.rows[sheet.chosen].text.as_str()), ("Paused", "Photo mode"));
+}
+
+#[test]
+fn the_wheel_is_not_upside_down_when_the_look_is() {
+    let mut app = app();
+    app.world_mut().resource_mut::<Settings>().invert = true;
+    app.world_mut().resource_mut::<AccumulatedMouseMotion>().delta = Vec2::new(0.0, -20.0);
+    let look = |app: &mut App| {
+        app.update();
+        app.world().resource::<Pressed>().look.y
+    };
+    assert!(look(&mut app) < 0.0, "the mouse goes up and the view down");
+    app.world_mut().resource_mut::<Wheel>().0 = Some(crate::view::WheelShown::default());
+    assert!(look(&mut app) > 0.0, "the wheel points where the mouse goes");
+    app.world_mut().resource_mut::<Wheel>().0 = None;
+    assert!(look(&mut app) < 0.0);
+}
+
+#[test]
+fn the_breath_has_its_tip_until_it_is_held() {
+    let mut app = app();
+    app.world_mut().resource_mut::<Hud>().tips = Tips::from_json(&serde_json::json!(["controls", "weapons", "map"]));
+    app.world_mut().resource_mut::<Scope>().0 = true;
+    for _ in 0..80 {
+        app.update();
+    }
+    let tip = |app: &App| if let Screen::Play(p) = screen(app) { (p.tip.title.clone(), p.aim.scope) } else { panic!("not playing") };
+    assert_eq!(tip(&app), ("Sight".into(), true));
+    app.world_mut().resource_mut::<Bars>().0.insert("breath", Bar { text: "BREATH".into(), fill: 0.8, good: true });
+    app.world_mut().resource_mut::<Veil>().0 = 0.6;
+    app.update();
+    assert_eq!(tip(&app).0, "");
+    assert!(matches!(screen(&app), Screen::Play(p) if p.veil == 3 && p.bar.is_some()));
 }

@@ -1,0 +1,55 @@
+{
+  "id": "flight-plan",
+  "name": "Flight Plan",
+  "giver": "Philippa Crane",
+  "giver_seed": 6204,
+  "about": "The Stewards get their wages by plane, in cash, so that nobody can see them. I can see them. They're insured with us as \"laundry\".",
+  "call": [
+    "Crane: I've got a second file for you. I shouldn't have opened it. I've read it four times.",
+    "Remy: What is it this time?",
+    "Crane: Laundry. Four bags, every week, by plane. Insured for more than any laundry I know.",
+    "Crane: The car park at the airstrip. I'll wear a scarf. I've bought a scarf for this."
+  ],
+  "pays": 280,
+  "after": ["house-contents", "the-regatta"],
+  "side": {},
+  "start": [-722.0, -14.5],
+  "people": {
+    "crane": { "name": "Crane", "seed": 6204, "at": [-725.0, -14.5], "yaw": 1.5708, "does": "waits" },
+    "clerk": { "name": "the pay clerk", "seed": 6271, "at": [-764.0, 3.0], "yaw": 1.5708, "does": "watches",
+      "round": [[-768.0, 3.0], [-764.0, 3.0]] }
+  },
+  "cars": {
+    "wages": { "name": "the wages car", "model": "halden_suv", "paint": "#3f6b4a", "at": [-842.0, 12.0], "yaw": 1.5708, "locked": true, "spare": true }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["crane"], "radius": 7.0, "text": "Talk to Crane at the airstrip.",
+      "lines": [
+        "Crane: The Stewards are paid in cash. On paper they're volunteers. Laundry doesn't pay tax.",
+        "Remy: Who knows about it?",
+        "Crane: The pilot, a clerk, and now two people with a scarf.",
+        "Crane: The clerk has a round. Walk behind him, and see where the bags lie."
+      ] },
+    { "goal": "shadow", "who": "clerk", "to": [[-790.0, 2.0], [-812.0, 6.0], [-824.0, -16.0], [-846.0, -16.0], [-846.0, 6.0]], "far": 48.0,
+      "text": "Follow the pay clerk to the apron. Keep your distance when he looks back." },
+    { "goal": "look", "at": [-842.0, 12.0], "height": 1.0, "far": 45.0, "seconds": 3.0, "text": "Take a good look at the wages car.",
+      "says": [
+        "Crane: What does it look like?",
+        "Remy: Green. Heavy. It says \"Fresh Sheets\" on the door.",
+        "Crane: They've gone to a good deal of trouble. I like that in a crime."
+      ] },
+    { "goal": "choice", "ask": "Where to take the wages", "text": "Decide where you strike.",
+      "picks": [
+        { "text": "On the road, from the moving car", "tag": "road", "note": "Fast and loud. The clerk wants $500 for the time it leaves.", "pays": -500 },
+        { "text": "On the apron, before they're loaded", "tag": "apron", "note": "On foot between two people with torches. Unseen there is $500 more in it." }
+      ] },
+    { "goal": "talk", "text": "Call Crane.",
+      "lines": [
+        "Remy: It can be done.",
+        "Crane: I've drawn a map. It has got arrows. I got rather carried away with the arrows.",
+        "Remy: You enjoy this.",
+        "Crane: The office thinks that I'm at the dentist. I've never lied to the office before."
+      ] }
+  ],
+  "thanks": "$n. The dentist sends his regards. I had to invent him. He has two children."
+}

@@ -6,7 +6,7 @@ use bevy::{
     time::TimeUpdateStrategy,
 };
 use oc_contract::*;
-use opencity_bevy::{doors::Invented, game::Game, start};
+use opencity_bevy::{core::Between, doors::Invented, game::Game, start};
 use std::{
     io::Write,
     path::Path,
@@ -57,6 +57,7 @@ fn a_life_in_the_joined_city() {
         app.update();
     }
     run(&mut app, 4.0);
+    side_places(&app);
     let me = app.world().resource::<Game>().me;
     let (first, spawn) = (cash(&app), at(&app, me));
 
@@ -103,6 +104,7 @@ fn a_life_in_the_joined_city() {
     assert_eq!(cash(&app), oc_economy::money::STARTING_CASH);
     assert!(at(&app, me).distance(spawn) < 6.0, "{} is not {spawn}", at(&app, me));
 
+    photo(&mut app);
     broken_off(&mut app, me);
     boats(&mut app, me);
     flight(&mut app, me);
@@ -111,6 +113,94 @@ fn a_life_in_the_joined_city() {
     guards(&mut app, me);
     reserved(&mut app);
     bystanders(&mut app, me);
+}
+
+/// What the systems built into the city leaves the places of the side stories free, for people and for cars.
+fn side_places(app: &App) {
+    use oc_missions::{
+        map::{self, Map},
+        mission::{Ground, Mission, Place, What},
+        sea,
+    };
+    let (assets, town) = (Path::new(env!("CARGO_MANIFEST_DIR")).join("assets"), app.world().resource::<Town>());
+    let map = Map::read(&assets.join("imported/city-export")).unwrap();
+    let mut wrong = Vec::new();
+    for (id, m) in Mission::read_all(&assets.join("missions")).unwrap().iter().filter(|(_, m)| m.side.is_some()) {
+        // Inside a hideout the hideout itself says where its things lie, and its own guards stand there.
+        let inside = |what: &str| {
+            let taken = |(n, g): (usize, &What)| what == format!("goal {}", n + 1) && matches!(g, What::Take { hideout: Some(_), .. });
+            m.goals.iter().map(|g| &g.what).enumerate().any(taken)
+                || m.people.iter().any(|(who, p)| p.stand_in && (what == who || what == format!("{who}'s round")))
+        };
+        let named = |p: &Place| matches!(p, Place::Named(n) if n.starts_with("hideout/"));
+        for (what, place, _) in m.places().into_iter().filter(|(what, p, on)| *on == Ground::Foot && !named(p) && !inside(what)) {
+            let p = place.at(&map).unwrap_or_else(|| panic!("{id}: no {place:?}"));
+            let floor = town.solids.ground(p, 1.0, 0.0);
+            let off = town.solids.slide(p, 0.35, floor + 0.35, floor + 1.8).0.distance(p);
+            if off > 0.6 {
+                wrong.push(format!("{id}, {what} at {p}: {off:.1} m into something"));
+            }
+        }
+        for (car, c) in m.cars.iter().filter(|(_, c)| !sea::is_boat(&c.model) && !sea::is_aircraft(&c.model)) {
+            let fits = c.at.as_ref().and_then(|p| p.at(&map)).map_or(Ok(()), |p| map::fits(&town.solids, p, c.yaw));
+            wrong.extend(fits.err().map(|why| format!("{id}, {car}: {why}")));
+        }
+    }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
+/// The hour and the camera as the rules see them at the start of each frame.
+#[derive(Resource, Default)]
+struct Own(Vec<(f32, Vec3)>);
+fn own(clock: Res<Clock>, view: Res<View>, mut own: ResMut<Own>) {
+    own.0.push((clock.hour, view.eye));
+}
+
+fn key(app: &mut App, key_code: KeyCode, state: ButtonState) {
+    let logical_key = bevy::input::keyboard::Key::Unidentified(bevy::input::keyboard::NativeKey::Unidentified);
+    app.world_mut().write_message(KeyboardInput { key_code, logical_key, state, text: None, repeat: false, window: Entity::PLACEHOLDER });
+    app.update();
+}
+fn tap(app: &mut App, code: KeyCode) {
+    key(app, code, ButtonState::Pressed);
+    key(app, code, ButtonState::Released);
+}
+
+/// In photo mode only the picture has another hour and place. The city stands still, and afterwards everything is as it was.
+fn photo(app: &mut App) {
+    let state = |app: &App| {
+        let (clock, view) = (app.world().resource::<Clock>(), app.world().resource::<View>());
+        (clock.seconds, clock.hour, view.eye, view.forward)
+    };
+    let all = |app: &mut App| {
+        let world = app.world_mut();
+        let mut all: Vec<_> = world.query::<(Entity, &Body)>().iter(world).map(|(e, b)| (e, b.at, b.yaw)).collect();
+        all.sort_by_key(|b| b.0);
+        all
+    };
+    app.init_resource::<Own>().add_systems(Update, own.in_set(Between::Begin));
+    for code in [KeyCode::KeyP, KeyCode::ArrowDown, KeyCode::ArrowDown] {
+        tap(app, code);
+    }
+    let (before, bodies) = (state(app), all(app));
+    tap(app, KeyCode::Enter);
+    assert!(app.world().resource::<oc_hud::wants::PhotoMode>().on, "not in photo mode");
+    app.world_mut().resource_mut::<Own>().0.clear();
+    (0..6).for_each(|_| tap(app, KeyCode::ArrowRight));
+    key(app, KeyCode::KeyW, ButtonState::Pressed);
+    run(app, 1.0);
+    let shown = state(app);
+    assert!((shown.1 - before.1).rem_euclid(24.0) > 2.9 && shown.2.distance(before.2) > 1.0, "{before:?} became {shown:?}");
+    let seen = std::mem::take(&mut app.world_mut().resource_mut::<Own>().0);
+    assert!(seen.len() > 30 && seen.iter().all(|s| *s == (before.1, before.2)), "the rules saw the lens: {seen:?}");
+    key(app, KeyCode::KeyW, ButtonState::Released);
+    tap(app, KeyCode::Escape);
+    assert_eq!(state(app), before);
+    assert!(all(app) == bodies, "the city went on");
+    tap(app, KeyCode::Escape);
+    run(app, 0.5);
+    assert_eq!(app.world().resource::<Pressed>().focus, Focus::Game);
+    assert!(state(app).0 > before.0);
 }
 
 /// One yacht and no car for a mission; the swimmer's hints; the boat of a found key.
@@ -512,7 +602,14 @@ fn bystanders(app: &mut App, me: Entity) {
         let (shots, people) = (&world.resource::<Shots>().0, world.resource::<People>());
         // Whoever is new in the city, not a driver who jumped out, came from outside the places known a moment ago.
         let new = people.crowd.minds.iter().filter(|m| tenth > 0 && !known.contains(&m.id));
-        strolled_in.extend(new.filter(|m| places.iter().any(|p: &oc_people::trouble::Place| p.at.distance(m.at) < p.radius)).map(|m| m.at));
+        for m in new {
+            // The place that lasts longest. One that ran out in this very tenth is free again.
+            let inside = places.iter().filter(|p: &&oc_people::trouble::Place| p.at.distance(m.at) < p.radius);
+            if let Some(left) = inside.map(|p| p.until - now).max_by(f64::total_cmp) {
+                let _ = writeln!(std::io::stderr(), "joined: somebody new at {} where trouble lasts {left:.2} s more", m.at);
+                strolled_in.extend((left > 0.0).then_some((tenth, m.at, m.doing)));
+            }
+        }
         known.extend(everybody);
         places = people.crowd.trouble.places.clone();
         if tenth % 5 == 0 {

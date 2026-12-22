@@ -182,7 +182,7 @@ pub fn command(
                     }
                 }
                 Task::Fly => {
-                    super::extras::take_off(&mut commands, p, view, here);
+                    super::extras::take_off(&mut commands, p, &town.solids, view, here);
                     out.radio(group.words);
                     p.hunt.count(0);
                     p.hunt.sent();

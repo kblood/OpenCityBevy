@@ -79,7 +79,7 @@ fn show(
     stage: Res<Stage>,
     mut indoors: ResMut<Indoors>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<Retro>>,
+    mut live: ResMut<Live>,
     mut built: Local<Vec<(usize, Entity)>>,
     mut shown: Local<Vec<usize>>,
     mut seen: Query<&mut Visibility>,
@@ -101,9 +101,7 @@ fn show(
     for (to, i) in lights.chunks_exact_mut(3).zip(&near) {
         to.copy_from_slice(&rooms.0[*i].light());
     }
-    if let Some(mut m) = materials.get_mut(&stage.retro) {
-        m.rooms = lights;
-    }
+    live.rooms = lights;
     indoors.set_if_neq(Indoors(near.first().map_or(Vec4::ZERO, |i| rooms.0[*i].light()[0])));
     *shown = near;
 }

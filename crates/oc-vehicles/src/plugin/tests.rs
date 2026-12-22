@@ -304,3 +304,40 @@ fn a_shell_lights_all_it_reaches_and_their_chain_ends_too() {
     assert_eq!(when.iter().flatten().filter(|t| **t < 5.5).count(), 4, "{when:?}");
     assert!(when.iter().flatten().count() <= 6, "{when:?}");
 }
+
+#[test]
+fn a_lamp_post_keeps_off_only_a_part_of_a_blast() {
+    let (mut app, player) = game();
+    // As far on either side; the street's lamp stands before the first.
+    let [behind, open] = [31.0, 23.0].map(|z| person(&mut app, Role::Civilian, Vec3::new(0.0, 0.0, z)));
+    app.update();
+    app.world_mut().write_message(Blast { at: Vec3::new(0.0, 0.0, 27.0), by: Some(player), size: 1.0 });
+    run(&mut app, 0.1);
+    let heard = app.world().resource::<Heard>();
+    let [behind, open] = [behind, open].map(|who| heard.hurt.iter().filter(|h| h.who == who).map(|h| h.amount).sum::<f32>());
+    assert!(open > 20.0 && (behind / open - 2.0 / 3.0).abs() < 0.01, "{behind} behind it, {open} in the open");
+}
+
+#[test]
+fn cars_blown_up_are_a_crime_of_whoever_did_it() {
+    let blow = |by_player: bool, his: bool, off: f32| {
+        let (mut app, player) = game();
+        let other = person(&mut app, Role::Criminal, Vec3::new(-30.0, 0.0, -30.0));
+        for x in [11.0, 14.0] {
+            let id = car(&mut app, "traffic", Vec3::new(x, 0.0, 20.0), Vec3::ZERO, None);
+            if his {
+                app.world_mut().get_mut::<Vehicle>(id).unwrap().keeper = Keeper::Player;
+            }
+        }
+        app.update();
+        let by = Some(if by_player { player } else { other });
+        app.world_mut().write_message(Blast { at: Vec3::new(12.5, 0.3, 20.0 + off), by, size: 0.6 });
+        // Longer than the cars burn: their own blasts are no new crimes.
+        run(&mut app, 20.0);
+        app.world().resource::<Heard>().crimes.iter().map(|c| (c.kind, c.by == player)).collect::<Vec<_>>()
+    };
+    assert_eq!(blow(true, false, 0.0), [(CrimeKind::Damage, true)]);
+    assert!(blow(true, true, 0.0).is_empty(), "his own cars are his own business");
+    assert!(blow(false, false, 0.0).is_empty());
+    assert!(blow(true, false, 12.0).is_empty(), "too far off to harm them");
+}

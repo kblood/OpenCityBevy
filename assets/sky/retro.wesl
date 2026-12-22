@@ -27,7 +27,7 @@ struct Look {
     shops: vec4<f32>,        // how open each opening-hours group is
     spots: array<vec4<f32>, 8>, // four lights: position and reach, colour
     drops: vec4<f32>,        // how far the rain has come in its box, w: how much of it falls
-    fall: vec4<f32>,         // the rain's velocity
+    fall: vec4<f32>,         // the rain's velocity, w: the colour filter of photo mode
     room: vec4<f32>,         // the walls (x, z, x, z) of the closed room nearest to the camera, or 0
 };
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> look: Look;
@@ -55,9 +55,31 @@ fn bayer(pixel: vec2<f32>) -> f32 {
     return (f32(v) + 0.5) / 16.0;
 }
 
+// The colour filters of photo mode, by the number in `fall.w`; 0 leaves the picture alone. `t` is the dither's threshold.
+fn grade(c: vec3<f32>, t: f32) -> vec3<f32> {
+    let kind = i32(look.fall.w + 0.5);
+    if (kind == 0) { return c; }
+    let grey = dot(c, vec3<f32>(0.299, 0.587, 0.114));
+    if (kind == 1) { return mix(vec3<f32>(0.16, 0.09, 0.05), vec3<f32>(1.0, 0.90, 0.70), smoothstep(0.0, 0.95, grey)); }
+    if (kind == 2) { return vec3<f32>((grey - 0.5) * 1.25 + 0.52); }
+    if (kind == 3) { return c * vec3<f32>(1.14, 0.96, 0.70) + vec3<f32>(0.05, 0.02, 0.0); }
+    if (kind == 4) { return mix(c, vec3<f32>(grey), 0.3) * vec3<f32>(0.84, 0.98, 1.16) + vec3<f32>(0.0, 0.01, 0.05); }
+    if (kind == 5) { return vec3<f32>(grey) + (c - vec3<f32>(grey)) * 1.9 + vec3<f32>(0.12, 0.0, 0.20) * (1.0 - grey); }
+    if (kind == 6) {
+        let level = floor(min(grey * 1.15, 1.0) * 3.0 + t);
+        let dark = select(vec3<f32>(2.0, 6.0, 5.0), vec3<f32>(8.0, 14.0, 8.0), level > 0.5);
+        let light = select(vec3<f32>(17.0, 21.0, 9.0), vec3<f32>(26.0, 28.0, 17.0), level > 2.5);
+        return select(dark, light, level > 1.5) / 31.0;
+    }
+    if (kind == 7) { return select(vec3<f32>(4.0, 4.0, 6.0), vec3<f32>(28.0, 27.0, 23.0), grey * 1.2 > t * 0.9 + 0.05) / 31.0; }
+    if (kind == 8) { return mix(c, vec3<f32>(grey), 0.45) * 0.70 + vec3<f32>(0.21, 0.18, 0.17); }
+    return mix(vec3<f32>(0.04, 0.12, 0.34), vec3<f32>(0.84, 0.93, 1.0), smoothstep(0.05, 0.95, grey));
+}
+
 fn finish(c: vec3<f32>, threshold: f32) -> vec4<f32> {
     var out = clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
     let t = select(0.5, threshold, look.ambient_down.w > 0.5);
+    out = clamp(grade(out, t), vec3<f32>(0.0), vec3<f32>(1.0));
     out = min(floor(out * 31.0 + t), vec3<f32>(31.0)) / 31.0;
     // The target encodes to sRGB; undo that so the numbers above are what the screen gets.
     let low = out / 12.92;
@@ -166,6 +188,7 @@ const LAMP: u32 = 4u;
 const SKY: u32 = 5u;
 const CAR: u32 = 6u;
 const BLOB: u32 = 7u;
+const COAT: u32 = 8u;
 const LIT_COOL: u32 = 9u;
 const PANE: u32 = 10u;
 const TRUNK: u32 = 11u;
@@ -178,7 +201,9 @@ const TAG_BRAKE: u32 = 0x2000000u;
 const TAG_LAMPS: u32 = 0x4000000u;
 const TAG_SEE_THROUGH: u32 = 0x8000000u;
 const TAG_TINT: u32 = 0x10000000u;
-const TAG_ROOM: u32 = 0x20000000u;
+// 0 to 3 from here on: how dark the glass of a car is.
+const SHADE_SHIFT: u32 = 29u;
+const TAG_ROOM: u32 = 0x80000000u;
 
 struct Vertex {
     @builtin(instance_index) instance: u32,
@@ -343,11 +368,12 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         if (r > 1.0 || threshold > f32(in.tag & 255u) / 255.0 * (0.30 - 0.13 * r + 0.16 * arms)) { discard; }
         let tip = textureSampleLevel(skins, skins_sampler, in.colour.rg, in.layer, 0.0).rgb;
         base = mix(vec3<f32>(0.24, 0.25, 0.27), tip, 0.6 * step(0.955, r));
-    } else if (in.code == CAR || in.code == PANE) {
+    } else if (in.code == CAR || in.code == PANE || in.code == COAT) {
         base = texel.rgb;
         let a = u32(texel.a * 255.0 + 0.5);
         if (a > 100u && a < 160u) {
             base = texel.rgb * vec3<f32>(f32((in.tag >> 16u) & 255u), f32((in.tag >> 8u) & 255u), f32(in.tag & 255u)) / 255.0;
+            if (in.code == COAT) { base = texel.rgb * in.colour; }
             shine = 0.16;
         } else if (a > 50u && a < 80u) {
             glow = select(0.0, 1.0, (in.tag & TAG_LAMPS) != 0u);
@@ -356,6 +382,7 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
             if ((in.tag & TAG_BRAKE) != 0u) { glow = 1.0; base = vec3<f32>(1.0, 0.16, 0.1); }
         } else if (texel.b > texel.r + 0.05) {
             shine = 0.35;
+            base *= 1.0 - 0.36 * f32((in.tag >> SHADE_SHIFT) & 3u);
         }
     } else if ((in.tag & TAG_TINT) != 0u) {
         base *= vec3<f32>(f32((in.tag >> 16u) & 255u), f32((in.tag >> 8u) & 255u), f32(in.tag & 255u)) / 255.0;
@@ -411,7 +438,7 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     var reflects = 0.0;
     var soft = 0.0;
     let steep = pow(1.0 - clamp(-eye.y, 0.0, 1.0), 3.0);
-    if (look.wet.x > 0.0 && !indoors && n.y > 0.7 && (in.tag & TAG_TINT) == 0u && in.code != CAR) {
+    if (look.wet.x > 0.0 && !indoors && n.y > 0.7 && (in.tag & TAG_TINT) == 0u && in.code != CAR && in.code != COAT) {
         let street = in.layer >= 1u && in.layer <= 3u;
         base *= 1.0 - look.wet.x * select(0.14, 0.30, street);
         if (street && flat_ground) {

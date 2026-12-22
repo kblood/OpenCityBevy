@@ -12,18 +12,22 @@ onto 100 armoured truck across
 board tolvan_box 40
 hop 120 go into the bank
 shot at-the-door
+# On the road and not between the parked cars, so that both doors open.
+bring 89 129 90
 out
 walk 89.9 138
 onto 40 hold the hall
 shot hall
 onto 90 take the loan files
 shot held
-onto 60 back to the truck
+onto 30 armoured tolvan
 walk 89.9 138
 board tolvan_box 30
-wait 2
+# Whoever waits with four stars is pulled out. The yard is off the road, behind a row of trees.
+bring 290 404 0
 shot four-stars
-hop 120 yellow hatchback
+taxi 287 415 4 4
+reach 10 yellow hatchback
 out
 board mote_hatch 40
 reach 10 drive to the quay

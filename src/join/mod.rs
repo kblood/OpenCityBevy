@@ -1,24 +1,44 @@
 //! Joins the systems to each other. A system knows only the contract; what one offers beyond it, and another needs, is copied
 //! here. Nothing here decides anything about the game.
 
-use crate::core::Between;
+use crate::{core::Between, game::Game};
 use bevy::prelude::*;
 use oc_contract::*;
 
 pub mod air;
+pub mod animals;
+pub mod arms;
 pub mod army;
 pub mod bay;
+pub mod bodywork;
+pub mod camera;
 pub mod chart;
+pub mod chat;
+pub mod citylife;
 pub mod copter;
 pub mod den;
+pub mod encounters;
 pub mod estate;
 pub mod fight;
+pub mod finds;
+pub mod leisure;
+#[cfg(test)]
+mod places;
+pub mod rescue;
 pub mod rooms;
+pub mod rumble;
 pub mod saves;
 pub mod shapes;
 pub mod solids;
+pub mod tactics;
 pub mod talk;
+pub mod tally;
+pub mod transit;
+pub mod tuned;
+pub mod wardrobe;
 pub mod water;
+pub mod wilds;
+pub mod workshop;
 
 /// All joins but the drawing, which is [`shapes::ShapesPlugin`]. Add it after the systems.
 pub struct JoinPlugin {
@@ -27,6 +47,16 @@ pub struct JoinPlugin {
 }
 impl Plugin for JoinPlugin {
     fn build(&self, app: &mut App) {
+        app.add_plugins(bodywork::BodyworkJoin);
+        app.add_plugins(wilds::WildsJoin);
+        app.add_plugins(arms::ArmsJoin);
+        app.add_plugins(rescue::RescueJoin);
+        app.add_plugins(camera::CameraJoin);
+        app.add_plugins(encounters::EncountersJoin);
+        app.add_plugins(animals::AnimalsJoin);
+        app.add_plugins(finds::FindsJoin);
+        app.add_plugins(transit::TransitJoin);
+        app.add_plugins(leisure::LeisureJoin);
         app.add_plugins((water::WaterJoin, army::ArmyJoin, bay::BayJoin))
             .insert_resource(chart::chart())
             .insert_resource(saves::Slots(self.saves.clone()))
@@ -86,9 +116,19 @@ impl Plugin for JoinPlugin {
                 ),
             )
             .add_systems(Update, estate::story_end.in_set(Between::Begin))
+            .insert_resource(chat::known())
+            .add_systems(Update, (chat::street.in_set(Between::Begin), chat::outcome.in_set(Between::Answer)))
+            .add_message::<bevy::input::gamepad::GamepadRumbleRequest>()
+            .add_systems(Update, rumble::rumble.in_set(Phase::Show).run_if(resource_exists::<Game>))
+            .add_systems(Update, talk::field_of_view.in_set(Between::Begin).run_if(resource_exists::<Game>))
+            .add_systems(Update, tally::record.in_set(Phase::Show))
             .add_systems(Startup, air::lamps)
             .init_resource::<rooms::Rooms>()
             .init_resource::<solids::Hidden>()
             .init_resource::<solids::Dark>();
+        app.add_plugins(workshop::WorkshopJoin);
+        app.add_plugins(citylife::CitylifeJoin);
+        app.add_plugins(wardrobe::WardrobeJoin);
+        app.add_plugins(tactics::TacticsJoin);
     }
 }

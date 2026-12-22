@@ -2,14 +2,14 @@
 
 use super::{MISSIONS, flat};
 use crate::{
-    drive::Pose,
+    drive::{Block, Pose},
     map::forward,
     mission::Place,
     run::{line_seconds, parts},
     sea,
     wants::{
-        DepotRules, Douse, Hideouts, Ignite, Noticed, PlaceThing, RadioNews, Reserve, Ring, Rings, SetAlarm, SetTruce, SetWanted, Step,
-        StoryEnd, Unarmed, Unreserve,
+        AppOpened, BackToPhone, DepotRules, Douse, Hideouts, Ignite, MapMark, Noticed, PhoneApps, PlaceThing, RadioNews, Reserve, Ring,
+        Rings, SetAlarm, SetTruce, SetWanted, Step, StoryEnd, Unarmed, Unreserve,
     },
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
@@ -40,6 +40,8 @@ pub struct Stage<'w, 's> {
     pub end: ResMut<'w, StoryEnd>,
     pub step: ResMut<'w, Step>,
     pub hideouts: Res<'w, Hideouts>,
+    pub map_mark: Res<'w, MapMark>,
+    pub apps: Res<'w, PhoneApps>,
 
     pub bodies: Query<'w, 's, Bodies>,
     pub vehicles: Query<'w, 's, &'static mut Vehicle>,
@@ -62,6 +64,8 @@ pub struct Stage<'w, 's> {
     pub effect: MessageWriter<'w, Effect>,
     pub crime: MessageWriter<'w, Crime>,
     pub save: MessageWriter<'w, SaveRequest>,
+    pub opened: MessageWriter<'w, AppOpened>,
+    pub back: MessageReader<'w, 's, BackToPhone>,
     pub started: MessageWriter<'w, MissionStarted>,
     pub ended: MessageWriter<'w, MissionEnded>,
     pub heat: MessageWriter<'w, SetWanted>,
@@ -184,20 +188,36 @@ impl Stage<'_, '_> {
         off < 0.5 || self.town.solids.sweep(a, (b - a) / off, off, 0.1) > off - 0.4
     }
 
+    /// Nor anything low to walk against, such as a counter or a crate.
+    pub fn no_step(&self, from: Vec2, to: Vec2) -> bool {
+        let (a, b) = (self.ground(from) + Vec3::Y * 0.6, self.ground(to) + Vec3::Y * 0.6);
+        let off = a.distance(b);
+        off < 0.5 || self.town.solids.sweep(a, (b - a) / off, off, 0.3) > off - 0.4
+    }
+
     /// Free metres in front of a car: other cars, and people on their feet.
-    pub fn gap(&self, me: Entity, pose: Pose) -> f32 {
+    pub fn gap(&self, me: Entity, pose: Pose, passes: Option<Vec2>) -> (f32, Option<Block>) {
         let way = forward(pose.yaw);
         let mine = self.bodies.get(me).map_or(2.2, |b| b.1.half.z);
-        let mut best = 99.0f32;
+        let mut best = (99.0f32, None);
         for (e, body, person, seated, dead, ..) in &self.bodies {
             if e == me || seated.is_some() || (dead && person.is_some()) {
                 continue;
             }
-            let to = flat(body.at) - pose.at;
+            let at = flat(body.at);
+            if passes.is_some_and(|p| p.distance(at) < 1.0) {
+                continue;
+            }
+            let to = at - pose.at;
             let along = to.dot(way);
             let reach = if person.is_some() { 0.4 } else { body.half.z.min(1.8) };
             if (0.0..45.0).contains(&along) && (to - way * along).length() < 1.1 + body.half.x {
-                best = best.min(along - mine - reach);
+                let free = along - mine - reach;
+                if free < best.0 {
+                    let manned = |v: &Vehicle| v.seats[0].is_some_and(|d| !self.is_dead(d));
+                    let block = self.vehicles.get(e).ok().map(|v| Block { at, half: body.half.x, manned: manned(v) });
+                    best = (free, block);
+                }
             }
         }
         best

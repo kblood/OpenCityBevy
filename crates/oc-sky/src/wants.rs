@@ -38,6 +38,8 @@ pub struct Light {
     pub drops: Vec4,
     /// The rain's velocity.
     pub fall: Vec3,
+    /// The colour filter of photo mode, 0 for none; `grade` in the shaders has them. **Written by core**, kept here.
+    pub filter: u8,
     /// From [`Indoors`].
     pub room: Vec4,
 }
@@ -53,6 +55,28 @@ pub struct Indoors(pub Vec4);
 #[cfg_attr(feature = "game", derive(bevy::prelude::Resource))]
 pub struct Beacons(pub Vec<(Vec3, u32)>);
 
+/// How strongly lightning lights the whole picture, 0 to 1; sirens throw their light on the street from a half upwards. The lamps
+/// themselves always flash. **Written by core** from the player's settings.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "game", derive(bevy::prelude::Resource))]
+pub struct Flashes(pub f32);
+impl Default for Flashes {
+    fn default() -> Self {
+        Flashes(1.0)
+    }
+}
+
+/// A firework shell bursts there; with a `size` under 0.3 it is the spark that climbs. 1 is about 25 metres across. **Whoever lights
+/// one sends it**; this crate draws it, however far away it is.
+#[derive(Clone, Copy, Debug)]
+#[cfg_attr(feature = "game", derive(bevy::prelude::Message))]
+pub struct Firework {
+    pub at: Vec3,
+    /// `0xrrggbb`
+    pub colour: u32,
+    pub size: f32,
+}
+
 /// How many vectors [`Light::block`] gives.
 pub const BLOCK: usize = ROWS + 2 * SPOTS + 3;
 impl Light {
@@ -67,7 +91,7 @@ impl Light {
         out[16] = self.drift;
         out[ROWS..ROWS + 2 * SPOTS].copy_from_slice(self.seen_spots().as_flattened());
         out[BLOCK - 3] = self.drops;
-        out[BLOCK - 2] = self.fall.extend(0.0);
+        out[BLOCK - 2] = self.fall.extend(self.filter as f32);
         out[BLOCK - 1] = self.room;
         out
     }
@@ -80,6 +104,7 @@ impl Default for Light {
             spots: [[Vec4::ZERO; 2]; SPOTS],
             drops: Vec4::ZERO,
             fall: Vec3::NEG_Y,
+            filter: 0,
             room: Vec4::ZERO,
         }
     }
@@ -160,6 +185,15 @@ pub struct Posts(pub Vec<Obb>);
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "game", derive(bevy::prelude::Resource))]
 pub struct Here(pub String);
+
+/// On a car whose tyres smoke in a colour of their own. **Core writes it**; this crate draws it when the car slides, and all the
+/// time while it is `shown`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "game", derive(bevy::prelude::Component))]
+pub struct TyreSmoke {
+    pub colour: u32,
+    pub shown: bool,
+}
 
 /// Set the hour or the weather. **Answered by this crate**; missions, debug keys and sleeping in a safe house may send it.
 #[derive(Clone, Debug, Default)]

@@ -696,6 +696,19 @@ fn a_robbed_place_is_weak_then_stronger_then_as_before() {
 }
 
 #[test]
+fn the_safe_is_not_full_tomorrow_because_something_small_went_first() {
+    let l = &LAYOUTS[0];
+    let mut book = Ledger { day: 10, ..Default::default() };
+    book.leave(l, &Visit { worth: 100, ..Default::default() }, 10);
+    assert_eq!(book.of(l.id).back_on, Some(11));
+    book.leave(l, &Visit { safe: true, worth: 1000, ..Default::default() }, 10);
+    assert_eq!((book.of(l.id).back_on, book.of(l.id).robbed), (Some(10 + REFILL), 10));
+    // A look at the empty place changes nothing.
+    book.leave(l, &Visit { worth: 100, ..Default::default() }, 11);
+    assert_eq!(book.of(l.id).back_on, Some(10 + REFILL));
+}
+
+#[test]
 fn a_group_that_was_robbed_and_saw_who_did_it_sends_somebody() {
     let l = &LAYOUTS[0];
     let seen = Visit { seen: true, alarm: true, safe: true, worth: 1000, ..Default::default() };

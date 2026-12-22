@@ -8,7 +8,7 @@ use crate::{
     goods::{self, Buyer, Gives},
     money,
     parking::{self, District, Kind as SlotKind, SLOTS},
-    places::{Visit, flat},
+    places::{Visit, district, flat},
     respray,
     robbery::{Event, Sees, State, Stickup, Temper, temper},
     save::{Bad, Hero, SCHEMA, SaveFile, Store, VERSION, save_refusal},
@@ -76,15 +76,36 @@ fn goods_cost_what_they_did_and_are_refused_when_useless() {
     assert_eq!(price(Kind::Market, "first_aid"), Some(25));
     assert_eq!(price(Kind::Market, "vest"), Some(60));
     assert_eq!([price(Kind::Guns, "pistol"), price(Kind::Guns, "shotgun"), price(Kind::Guns, "rifle")], [Some(95), Some(260), Some(420)]);
-    assert!(goods::sold_at(Kind::Clothes).iter().all(|g| g.price == 40));
-    let fit = Buyer { health: 100.0, full: 100.0, armour: 100.0, holds: "pistol".into(), look: 7 };
-    let hurt = Buyer { health: 40.0, armour: 0.0, holds: String::new(), look: 8, ..fit.clone() };
-    for gives in [Gives::Health(5.0), Gives::Vest, Gives::Look(7), Gives::Rounds("rifle", 30)] {
+    assert!([Kind::Clothes, Kind::Barber].into_iter().all(|k| goods::rows(k, &Buyer::default(), false)[0].id == goods::FITTING));
+    let fit = Buyer { health: 100.0, full: 100.0, armour: 100.0, holds: "pistol".into(), ..Buyer::default() };
+    let hurt = Buyer { health: 40.0, armour: 0.0, holds: String::new(), ..fit.clone() };
+    for gives in [Gives::Health(5.0), Gives::Vest, Gives::Rounds("rifle", 30)] {
         assert!(goods::refusal(gives, &fit).is_some(), "{gives:?}");
     }
-    for gives in [Gives::Health(5.0), Gives::Vest, Gives::Look(7), Gives::Weapon("bat", 0)] {
+    for gives in [Gives::Health(5.0), Gives::Vest, Gives::Weapon("bat", 0)] {
         assert_eq!(goods::refusal(gives, &hurt), None, "{gives:?}");
     }
+}
+
+#[test]
+fn the_gun_shop_sells_parts_for_what_is_carried() {
+    let ids = |b: &Buyer| goods::rows(Kind::Guns, b, false).into_iter().filter(|r| r.refusal.is_none()).map(|r| r.id).collect::<Vec<_>>();
+    let mut b = Buyer { health: 100.0, full: 100.0, armour: 40.0, holds: "marksman".into(), ..Buyer::default() };
+    let had = ids(&b);
+    assert!(had.contains(&"plates".into()) && had.contains(&"marksman-rounds".into()) && had.contains(&"grenade".into()));
+    assert!(!had.contains(&"vest".into()) && !had.contains(&"silencer".into()) && !had.contains(&"magazine".into()));
+    b.fits = goods::Fits { silencer: Some("Heron Longsight"), magazine: None, ..goods::Fits::default() };
+    b.fits.room[0] = Some(("grenade", 0));
+    let has = ids(&b);
+    assert!(has.contains(&"silencer".into()) && !has.contains(&"grenade".into()) && has.contains(&"smoke".into()));
+    // Only the rounds of the gun in hand are on the shelf; with bare hands all of them, each with its reason.
+    let rounds = |b: &Buyer| goods::rows(Kind::Guns, b, false).iter().filter(|r| r.id.ends_with("-rounds")).count();
+    assert_eq!((rounds(&b), rounds(&Buyer { holds: String::new(), ..b.clone() })), (1, 10));
+    // Every id is there once, and the launcher is a large piece of the story's money.
+    let all: Vec<&str> = goods::sold_at(Kind::Guns).iter().map(|g| g.id).collect();
+    assert_eq!(all.iter().collect::<HashSet<_>>().len(), all.len());
+    let dear = goods::sold_at(Kind::Guns).iter().max_by_key(|g| g.price).unwrap();
+    assert_eq!((dear.id, (4_000..6_000).contains(&dear.price)), ("launcher", true));
 }
 
 fn keeper(wanted: Temper) -> u32 {
@@ -167,6 +188,18 @@ fn the_dealer_pays_a_share_and_half_without_papers() {
     assert_eq!(refusal(stolen(4)).unwrap(), "No more without papers today");
     assert_eq!((refusal(Offer { today: 9, ..car.clone() }), dealer::worth(&Offer { today: 9, ..car.clone() })), (None, 380));
     assert_eq!(dealer::name_of("some_new-car"), "Some New Car");
+}
+
+#[test]
+fn a_new_car_is_never_put_into_another() {
+    let at = |x, z| dealer::yard_free(&[dealer::DELIVERY.at + Vec2::new(x, z)]);
+    assert!(dealer::yard_free(&[]));
+    // Two vans of 5.6 m, nose to tail; and one that stands across, beside it.
+    assert!(!at(0.0, 0.0) && !at(0.0, 5.7) && !at(0.0, -5.7) && !at(3.7, 0.0));
+    assert!(at(0.0, 6.5) && at(0.0, -6.5) && at(4.5, 0.0));
+    // What stands for sale, or to be sold, is not in its way.
+    let others: Vec<Vec2> = (0..6).map(|i| dealer::stand(i).0).chain([dealer::SELL_BAY.at]).collect();
+    assert!(dealer::yard_free(&others));
 }
 
 #[test]
@@ -368,7 +401,7 @@ fn everything_stands_on_free_ground_in_the_real_city() {
         }
     }
     let mut spots: Vec<(Vec2, f32)> = (0..6).map(dealer::stand).collect();
-    spots.extend([garage::TOW_SPOT, dealer::SELL_BAY, respray::BAY].map(|b| (b.at, b.yaw)));
+    spots.extend([garage::TOW_SPOT, dealer::SELL_BAY, dealer::DELIVERY, respray::BAY].map(|b| (b.at, b.yaw)));
     // A lamp stands before the right half of the one the city has built.
     spots.extend(GARAGES.iter().map(|g| (g.point(if g.front.is_some() { -0.8 } else { 0.0 }, -4.0), g.yaw)));
     for (at, yaw) in spots {
@@ -561,4 +594,31 @@ fn a_broken_file_is_refused_and_never_a_crash() {
     assert_eq!(save_refusal(true, 1, true), Some("Can't save now"));
     assert_eq!(save_refusal(false, 1, true), Some("Can't save while wanted"));
     assert_eq!((save_refusal(false, 0, true), save_refusal(false, 0, false)), (Some("Can't save during a mission"), None));
+}
+
+#[test]
+fn nobody_pays_for_what_the_pockets_have_no_room_for() {
+    let mut b = Buyer { health: 100.0, full: 100.0, holds: "launcher".into(), ..Buyer::default() };
+    let why = |b: &Buyer, kind, id: &str| goods::rows(kind, b, false).into_iter().find(|r| r.id == id).unwrap().refusal;
+    // The launcher comes with two shells, the flares are two in a packet.
+    for (room, weapon, shell, flares) in [(2, true, true, true), (1, false, true, false), (0, false, false, false)] {
+        b.fits.room[..3].copy_from_slice(&[Some(("bat", 0)), Some(("launcher", room)), Some(("flare", room))]);
+        let sold = |id| why(&b, Kind::Guns, id).is_none();
+        assert_eq!((sold("launcher"), sold("launcher-rounds"), sold("flare")), (weapon, shell, flares), "room for {room}");
+        assert!(sold("shotgun") && sold("grenade"), "he carries none yet");
+    }
+    assert!(why(&b, Kind::Pawn, "bat").is_some() && why(&b, Kind::Pawn, "knife").is_none());
+}
+
+#[test]
+fn a_save_from_outside_the_city_says_where_it_was_made() {
+    use oc_city::outland::{ISLES, LANDING};
+    assert_eq!(district(LANDING.at), "Heron Flats");
+    // Ashore, and at anchor off the beach.
+    for (i, name) in ISLES.iter().zip(["Gannet Light", "Merrow Key", "Rust Bank"]) {
+        assert_eq!([0.0, 0.9, 1.2].map(|ring| district(i.at_ring(i.at, ring))), [name; 3]);
+    }
+    assert_eq!(district(Vec2::new(900.0, 0.0)), "The bay");
+    let city = [(100.0, 100.0), (100.0, 600.0), (-100.0, 100.0), (-100.0, -100.0), (100.0, -100.0)];
+    assert_eq!(city.map(|(x, z)| district(Vec2::new(x, z))), ["Downtown", "Lakeside", "Midrise", "Corridor", "Suburbs"]);
 }

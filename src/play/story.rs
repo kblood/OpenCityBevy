@@ -20,6 +20,8 @@ pub(super) struct Tale<'w, 's> {
     started: MessageReader<'w, 's, MissionStarted>,
     ended: MessageReader<'w, 's, MissionEnded>,
     says: MessageReader<'w, 's, Say>,
+    meet: MessageWriter<'w, oc_encounters::wants::StartTale>,
+    met: MessageReader<'w, 's, oc_encounters::wants::EncounterNews>,
 }
 
 #[derive(Default)]
@@ -30,6 +32,10 @@ pub(super) struct Told {
     /// The mission that began last, and how the last one ended.
     began: String,
     end: Option<bool>,
+    /// The small event of the street that began last.
+    met: &'static str,
+    /// Where that was; its mark on the map comes only when one is near.
+    met_at: Vec2,
     /// Until when the lines so far take to read, and how far they ever were behind what happens.
     read_by: f64,
     behind: f64,
@@ -37,9 +43,16 @@ pub(super) struct Told {
     climb: f32,
     /// Steps that went wrong: after some of them a story script stops, for the rest is no use.
     wrong: usize,
+    /// It plays a mission. Every other script goes on whatever went wrong.
+    story: bool,
 }
 
 impl Told {
+    pub fn of(script: &std::path::Path) -> Told {
+        let story = script.file_stem().is_some_and(|name| name.to_string_lossy().starts_with("story-"));
+        Told { story, ..Told::default() }
+    }
+
     /// Tells of every step: how long it took, and what was left of its time.
     pub fn watch(&mut self, tale: &mut Tale, goal: &Goal, now: f64) {
         // Only these are shown however late they are.
@@ -64,12 +77,28 @@ impl Told {
             }
         }
         self.left = goal.seconds_left;
+        for m in tale.met.read() {
+            (self.met, self.met_at) = (if m.ended.is_none() { m.id } else { "" }, flat(m.at));
+            println!("{now:7.1}  ENCOUNTER {} {} at {:.0}", m.id, m.ended.unwrap_or("begins"), m.at);
+        }
         for s in tale.started.read() {
             (self.began, self.end) = (s.id.clone(), None);
         }
         for e in tale.ended.read() {
             self.end = Some(e.won);
             println!("{now:7.1}  the lines were at most {:.0} s behind", std::mem::take(&mut self.behind));
+        }
+    }
+
+    /// Every second who of the story is on their feet near by and which way they look, for steps that must stay unseen.
+    pub fn eyes(&self, w: &World) {
+        if self.step.mission.is_empty() || w.clock.seconds % 1.0 >= f64::from(w.dt) {
+            return;
+        }
+        let near = |p: &&Man| p.role == Role::Story && !p.dead && p.seated.is_none() && flat(p.at).distance(w.at()) < 40.0;
+        let told: Vec<_> = w.people.iter().filter(near).map(|p| format!("{:.0} looks {:.0}", flat(p.at), p.yaw.to_degrees())).collect();
+        if !told.is_empty() {
+            println!("{:7.1}  EYES me {:.0}, {}", w.clock.seconds, w.at(), told.join(", "));
         }
     }
 
@@ -119,6 +148,33 @@ impl Told {
                 }
                 if self.began == word(1) { Some(true) } else { (t > 20.0).then_some(false) }
             }
+            "encounter" => {
+                if first {
+                    self.met = "";
+                    tale.meet.write(oc_encounters::wants::StartTale { id: word(1).into() });
+                }
+                if self.met == word(1) { Some(true) } else { (t > number(2, 26.0)).then_some(false) }
+            }
+            // To whatever it has marked on the map, and before that to where it began.
+            "meet-event" => {
+                let mark = w.blips.0.get("encounters/now").map(|b| flat(b.at));
+                let there = mark.is_some_and(|m| m.distance(w.at()) < number(2, 2.6));
+                let first_way = (!self.met.is_empty() && self.met_at.distance(w.at()) > 12.0).then_some(self.met_at);
+                if let Some(to) = mark.or(first_way).filter(|_| !there) {
+                    match w.me.seated {
+                        Some(_) => play.travel(w, hands, to, 13.0),
+                        None => _ = play.walk(w, hands, to, word(3) == "run", 0.8),
+                    }
+                }
+                if there || self.met.is_empty() { Some(there) } else { (t > number(1, 60.0)).then_some(false) }
+            }
+            "over" => {
+                if self.met.is_empty() {
+                    Some(true)
+                } else {
+                    (t > number(1, 60.0)).then_some(false)
+                }
+            }
             "again" => {
                 if first {
                     self.began.clear();
@@ -153,14 +209,14 @@ impl Told {
                 _ => Some(false),
             },
             "taxi" => now.map_or(Some(false), |n| {
-                // Not over those who cross in front of it.
+                // Not over those who cross in front of it, but nobody stops for soldiers who shoot.
                 let ahead = Vec2::new(n.yaw.sin(), n.yaw.cos());
                 let crosses = |p: &Man| {
                     let off = flat(p.at - n.at);
                     let along = off.dot(ahead);
                     !p.dead && p.seated.is_none() && (0.0..9.0).contains(&along) && (off - ahead * along).length() < 2.0
                 };
-                if craft.is_none() && w.people.iter().any(crosses) {
+                if craft.is_none() && number(4, 5.0) < 10.0 && w.people.iter().any(crosses) {
                     return steer((vec![KeyCode::Space], false), 90.0);
                 }
                 steer(pilot::taxi(craft.is_some(), &n, to, number(3, 4.0), number(4, 5.0)), 90.0)
@@ -199,21 +255,34 @@ impl Told {
             "tail" => {
                 let marks = w.blips.0.iter().filter(|(k, _)| k.starts_with("missions/goal")).map(|(_, b)| flat(b.at));
                 let next = marks.min_by(|a, b| a.distance(w.at()).total_cmp(&b.distance(w.at())));
-                if let Some(them) = next.filter(|m| m.distance(w.at()) > number(1, 24.0)) {
-                    play.walk(w, hands, them, false, 1.0);
+                let far = next.map_or(0.0, |m| m.distance(w.at()));
+                let theirs = next.and_then(|m| w.cars.iter().find(|c| flat(c.at).distance(m) < 1.0));
+                match (next, theirs) {
+                    // Behind their car in traffic, and set down closer when it has all of the road.
+                    (Some(_), Some(car)) if now.is_some() && far > 38.0 => {
+                        play.jump = Some((flat(car.at) - Vec2::new(car.yaw.sin(), car.yaw.cos()) * 14.0, car.yaw));
+                    }
+                    (Some(them), _) if now.is_some() && far > number(1, 24.0) => {
+                        play.drive(w, hands, them, 11.0, false);
+                    }
+                    (Some(_), _) if now.is_some() => hands.keys.push(KeyCode::Space),
+                    (Some(them), _) if far > number(1, 24.0) => {
+                        play.walk(w, hands, them, false, 1.0);
+                    }
+                    _ => {}
                 }
                 let there = w.goal.text.to_lowercase().contains(&text.to_lowercase());
                 if there || self.end == Some(false) { Some(there) } else { (t > 240.0).then_some(false) }
             }
             "behind" => {
-                // In when nobody who watches looks that way, not into their arms, and not running: they hear that.
+                // In when nobody who watches looks that way, and not into their arms: who runs is heard at 7 m.
                 let looks = |p: &&Man| {
                     let way = to - flat(p.at);
                     let far = way.length();
                     p.role == Role::Story
                         && !p.dead
                         && far < 30.0
-                        && (far < 3.0 || Vec2::new(p.yaw.sin(), p.yaw.cos()).dot(way) > -0.2 * far)
+                        && (far < 7.6 || Vec2::new(p.yaw.sin(), p.yaw.cos()).dot(way) > -0.2 * far)
                 };
                 if first {
                     play.part = 0.0;
@@ -224,7 +293,7 @@ impl Told {
                 if play.part == 0.0 {
                     hands.keys.push(KeyCode::KeyC);
                 }
-                let there = play.part > 0.0 && play.walk(w, hands, to, false, 0.8);
+                let there = play.part > 0.0 && play.walk(w, hands, to, true, 0.8);
                 if there { Some(true) } else { (t > number(3, 60.0)).then_some(false) }
             }
             "bring" => {
@@ -245,7 +314,7 @@ impl Told {
         if done == Some(false) {
             play.status(w, 0);
             self.wrong += 1;
-            if self.wrong >= 4 {
+            if self.story && self.wrong >= 4 {
                 // This one goes away as every step that is done.
                 play.steps.truncate(1);
             }
@@ -258,12 +327,16 @@ impl Told {
         let near = |c: &&Wagon| c.vehicle.model == model && c.vehicle.shape > 0.05;
         let car = w.cars.iter().filter(near).min_by(|a, b| a.at.distance(w.me.at).total_cmp(&b.at.distance(w.me.at)));
         let Some(car) = car else { return (play.t > most).then_some(false) };
-        if w.me.seated.is_some_and(|s| s.car == car.id) {
-            return Some(true);
+        if let Some(seat) = w.me.seated {
+            if seat.car != car.id {
+                play.leave(w, hands);
+            }
+            return if seat.car == car.id { Some(true) } else { (play.t > most).then_some(false) };
         }
         let far = flat(car.at).distance(w.at());
         let offers = w.prompt.text.starts_with("F ") && !w.prompt.text.contains("GET OFF");
-        if w.game.reach == Some(car.id) || offers && far < car.half.z + 3.0 {
+        // Not into the one next to it.
+        if w.game.reach.map_or(offers && far < car.half.z + 3.0, |c| c == car.id) {
             if play.t % 0.8 < 0.15 {
                 hands.keys.push(KeyCode::KeyF);
             }

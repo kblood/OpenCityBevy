@@ -1,0 +1,71 @@
+{
+  "id": "second-chair",
+  "name": "Second Chair",
+  "giver": "Philippa Crane",
+  "giver_seed": 6204,
+  "about": "The police will come this time. So you need somebody who keeps them busy. I have a driver without a licence, and a grandmother with an aerial.",
+  "call": [
+    "Crane: Wages aren't a painting. The police come for wages. They get wages, too.",
+    "Remy: So what do we do?",
+    "Crane: We give them something else to think about. I know two people who are good at that.",
+    "Crane: Midrise, up on the south side. He is the one looking at your tyres."
+  ],
+  "pays": 260,
+  "after": ["flight-plan"],
+  "side": {},
+  "start": [-300.0, 410.0],
+  "people": {
+    "gus": { "name": "Gus", "seed": 6217, "at": [-303.0, 410.0], "yaw": 1.5708, "does": "waits" },
+    "dot": { "name": "Dot", "seed": 6302, "at": [-196.0, 222.0], "yaw": -1.5708, "does": "waits", "from": 2 }
+  },
+  "cars": {
+    "hatch": { "name": "Gus's hatchback", "model": "mote_hatch", "paint": "#d6cf4c", "at": [-309.0, 416.7], "yaw": -1.5708, "spare": true }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["gus"], "radius": 7.0, "text": "Talk to Gus.",
+      "lines": [
+        "Gus: Gus Pell. Three times second in the coast rally. Then there was a tree.",
+        "Remy: Where was the tree?",
+        "Gus: Where it had always been. That's what everybody said.",
+        "Gus: I drive ahead, same car as yours, and they come after me. Half of them, anyway.",
+        "Gus: But show me first that you can do it. Take the yellow one. I'll read you the road."
+      ] },
+    { "goal": "lead", "who": ["gus"], "to": [-206.0, 212.1], "radius": 12.0, "limit": 90.0, "text": "Drive Gus across Midrise before he runs out of corners.",
+      "says": [
+        "Gus: Right, sixty, don't cut! Left, eighty, tightens! Bus!",
+        "Remy: Is \"bus\" a corner?",
+        "Gus: It was for me, once!"
+      ] },
+    { "goal": "talk", "with": ["dot"], "radius": 8.0, "text": "Talk to the lady with the aerial.",
+      "lines": [
+        "Dot: Dot Marlin. I'm in contact with eleven countries, a lighthouse and the police.",
+        "Remy: Do the police know?",
+        "Dot: They think I'm Sergeant Hobb. He has retired. I hadn't the heart to tell them.",
+        "Dot: Watch, dear. I'll put them on to you, and then take them off again. Count to twelve."
+      ] },
+    { "goal": "survive", "seconds": 14.0, "stars": 1, "stars_again": 1, "text": "Dot has reported you. Stay free until she has reported you somewhere else.",
+      "says": [
+        "Dot: Hobb here! Suspicious driver, Midrise! Looks hungry!",
+        "Remy: Dot?",
+        "Dot: Ssh. I'm working."
+      ] },
+    { "goal": "talk", "called_off": true, "needs": ["dot"], "text": "Listen to Dot.",
+      "lines": [
+        "Dot: Hobb again. Correction. He's at the docks. It's a goat.",
+        "Remy: They're leaving.",
+        "Dot: They always believe the goat. I need $400 for valves. And I do drop things."
+      ] },
+    { "goal": "choice", "ask": "Who keeps the police busy", "text": "Decide who comes along.",
+      "picks": [
+        { "text": "Gus Pell", "tag": "gus", "note": "He draws off half of them. Two stars are left for you, and he wants to be fetched afterwards." },
+        { "text": "Dot Marlin", "tag": "dot", "note": "$400 for valves. No police at all. She helps with the bags as well. That's the weak point.", "pays": -400 }
+      ] },
+    { "goal": "talk", "text": "Call Crane.",
+      "lines": [
+        "Crane: An excellent choice. I'd have said so for either.",
+        "Remy: Who would you have taken?",
+        "Crane: The other one. But I also have a pension plan and three umbrellas."
+      ] }
+  ],
+  "thanks": "$n. I've told the office that the dentist found something."
+}

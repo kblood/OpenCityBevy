@@ -7,7 +7,10 @@ use crate::{
     looks::{Kind, Looks},
     props::{Prop, prop},
     sculpt::Batch,
-    wants::{Afloat, CarAim, Carries, Colours, Dragged, FieldDress, FigureMesh, Lies, Loose, Muzzle, Rides, Stance, Wields},
+    wants::{
+        Afloat, Airborne, CarAim, Carries, Colours, Dragged, FieldDress, FigureMesh, Holds, Lies, Loose, Muzzle, Posed, Rides, Stance,
+        Wears, Wields,
+    },
 };
 use bevy::{
     asset::RenderAssetUsages,
@@ -136,20 +139,24 @@ type Dressed = (
     Ref<'static, Person>,
     Option<Ref<'static, Colours>>,
     Option<Ref<'static, FieldDress>>,
+    Option<Ref<'static, Wears>>,
     Option<&'static Pastime>,
     Option<&'static mut Drawn>,
 );
 
 /// A body for everybody new, and new clothes when the seed or the colours change.
 fn dress(mut commands: Commands, mut people: Query<Dressed>) {
-    for (entity, person, colours, field, pastime, drawn) in &mut people {
-        let other = colours.as_ref().is_some_and(|c| c.is_changed()) || field.as_ref().is_some_and(|f| f.is_changed());
+    for (entity, person, colours, field, wears, pastime, drawn) in &mut people {
+        let other = colours.as_ref().is_some_and(|c| c.is_changed())
+            || field.as_ref().is_some_and(|f| f.is_changed())
+            || wears.as_ref().is_some_and(|w| w.is_changed());
         if !person.is_changed() && !other && drawn.is_some() {
             continue;
         }
         let runs = drawn.as_ref().map_or(pastime == Some(&Pastime::Jog), |d| d.runs);
         let looks = Looks::new(kind(person.role), person.seed);
         let looks = match (field, colours) {
+            _ if let Some(w) = &wears => w.0,
             (Some(f), _) => looks.in_field_dress(&f),
             (_, Some(c)) => looks.in_colours(c.top, c.legs, c.hat),
             _ if runs => looks.in_running_clothes(),
@@ -197,7 +204,7 @@ type PersonRow = (
     &'static Act,
     &'static mut Drawn,
     Option<&'static Seated>,
-    (Option<&'static Rides>, Option<&'static CarAim>, Option<&'static Afloat>),
+    (Option<&'static Rides>, Option<&'static CarAim>, Option<&'static Afloat>, Option<&'static Posed>),
     Option<&'static Wields>,
     Option<&'static Stance>,
     Option<&'static mut Lies>,
@@ -215,7 +222,9 @@ struct Scene<'w, 's> {
     held: Option<Res<'w, Held>>,
     pressed: Option<Res<'w, Pressed>>,
     boxes: Query<'w, 's, (Entity, &'static Carries)>,
+    things: Query<'w, 's, (Entity, &'static Holds)>,
     dragged: Query<'w, 's, (Entity, &'static Dragged)>,
+    divers: Query<'w, 's, (), With<crate::wants::Diver>>,
 }
 
 /// What [`show`] keeps from frame to frame.
@@ -231,14 +240,14 @@ struct Kept {
 fn show(
     mut commands: Commands,
     scene: Scene,
-    mut people: Query<PersonRow, Without<crate::wants::Inside>>,
+    mut people: Query<PersonRow, (Without<crate::wants::Inside>, Without<crate::wants::Unseen>)>,
     cars: Query<(&Body, Option<&Pedals>), Without<Drawn>>,
-    loose: Query<(&Loose, &Transform)>,
+    loose: Query<(&Loose, &Transform, Has<Airborne>)>,
     mut meshes: ResMut<Assets<Mesh>>,
     drawn_on: Query<(&FigureMesh, &Mesh3d)>,
     mut kept: Local<Kept>,
 ) {
-    let Scene { town, clock, view, held, pressed, boxes, dragged } = scene;
+    let Scene { town, clock, view, held, pressed, boxes, things: held_on, dragged, divers } = scene;
     let Kept { frame, things, room } = &mut *kept;
     *frame = frame.wrapping_add(1);
     let mut batches = room.map(Batch::with_room);
@@ -259,10 +268,13 @@ fn show(
         }
     }
     loads.extend(boxes.iter().map(|(e, c)| (e, Load::Box(*c))));
+    loads.extend(held_on.iter().map(|(e, h)| (e, Load::Thing(*h))));
     let mut bumpers: Option<Vec<Bumper>> = None;
     let mut near_cars: Vec<Bumper> = Vec::new();
 
-    for (entity, body, act, mut drawn, seated, (rides, aim, afloat), wields, stance, lies, muzzle, player, placed, pastime) in &mut people {
+    for (entity, body, act, mut drawn, seated, (rides, aim, afloat, posed), wields, stance, lies, muzzle, player, placed, pastime) in
+        &mut people
+    {
         let Drawn { figure, owed, seed, target, .. } = &mut *drawn;
         let limp = *act == Act::Limp && seated.is_none();
         let at = figure.limp.as_ref().map_or(body.at, |l| l.middle());
@@ -287,12 +299,18 @@ fn show(
             let car = seated.and_then(|s| cars.get(s.car).ok().map(|c| (s, c)));
             // Core places the transform where the body is by now, a part of a step after `Body`; there the cars are drawn too.
             let (stands, turn) = placed.map_or((body.at, Quat::from_rotation_y(body.yaw)), |t| (t.translation, t.rotation));
+            let posed = posed.filter(|_| seated.is_none() && afloat.is_none() && matches!(*act, Act::Move | Act::Sit | Act::Talk));
             let seat = match (rides, car) {
                 (Some(r), _) if seated.is_some() => {
                     Some(Seat { perch: r.pose, hips: r.seat, turn: r.turn, hands: Some(r.hands), feet: r.feet, lean: r.torso_lean })
                 }
                 // Core puts `Body.at` of a seated person at the hips.
                 (_, Some((s, (_, pedals)))) => Some(Seat::car(stands, turn, (s.seat == 0).then(|| pedals.map_or(0.0, |p| p.steer)))),
+                _ if let Some(p) = posed => {
+                    let to = |v: Vec3| stands + turn * v;
+                    let (hands, feet) = (p.hands.map(|h| h.map(to)), p.feet.map(to));
+                    Some(Seat { perch: p.perch, hips: to(p.hips), turn: turn * p.turn, hands, feet, lean: p.lean })
+                }
                 _ if *act == Act::Sit => Some(Seat::bench(stands, body.yaw, figure.frame.size)),
                 _ => None,
             };
@@ -300,7 +318,10 @@ fn show(
             if limp {
                 let all = bumpers.get_or_insert_with(|| {
                     // Whatever has a body and is no person is a car.
-                    cars.iter().map(|(b, _)| Bumper { at: b.at, yaw: b.yaw, half: b.half, velocity: b.velocity }).collect()
+                    cars.iter()
+                        .filter(|(b, _)| b.half != Vec3::ZERO)
+                        .map(|(b, _)| Bumper { at: b.at, yaw: b.yaw, half: b.half, velocity: b.velocity })
+                        .collect()
                 });
                 near_cars.extend(all.iter().filter(|c| c.at.distance_squared(at) < 49.0));
             }
@@ -311,7 +332,7 @@ fn show(
                 at: stands,
                 yaw: body.yaw,
                 velocity: body.velocity,
-                doing: doing(*act, pastime.filter(|_| seated.is_none()).copied()),
+                doing: doing(if posed.is_some() { Act::Sit } else { *act }, pastime.filter(|_| seated.is_none()).copied()),
                 wields: wields.map_or(own, |w| w.0),
                 crouch: stance.map_or(player && pressed.as_ref().is_some_and(|p| p.is(Action::Crouch)), |s| s.crouch),
                 lean: stance.map_or(0.0, |s| s.lean),
@@ -326,6 +347,8 @@ fn show(
                 cars: &near_cars,
             };
             figure.update(&now);
+            // No seat of a car has room for a tank.
+            figure.dives(divers.contains(entity) && (seated.is_none() || rides.is_some()));
 
             let lying = figure.limp.as_ref().map(|l| Lies { at: l.middle(), asleep: l.asleep });
             match (lies, lying) {
@@ -346,10 +369,12 @@ fn show(
         }
     }
 
-    for (thing, at) in &loose {
+    for (thing, at, flies) in &loose {
         if at.translation.distance_squared(view.eye) < FAR * FAR {
             let shape = things.entry(thing.0.clone()).or_insert_with(|| prop(&thing.0));
-            if let Some(p) = shape {
+            if let Some(p) = shape.as_ref().filter(|_| flies) {
+                batches[0].stiff(&p.shape, &Affine3A::from_scale_rotation_translation(Vec3::splat(1.3), at.rotation, at.translation));
+            } else if let Some(p) = shape {
                 let turn = Quat::from_rotation_y((clock.seconds % 6.0) as f32 * std::f32::consts::TAU / 6.0);
                 let place = Affine3A::from_scale_rotation_translation(Vec3::splat(1.3), turn, at.translation + Vec3::Y * 0.12);
                 batches[0].stiff(&p.shape, &place);

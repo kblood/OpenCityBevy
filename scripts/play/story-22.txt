@@ -12,13 +12,9 @@ shot run
 onto 90 anything with wheels
 place 145 72 90
 board basalt_roadster 20
-# She drives slowly, and first out of the bay in front of us.
-wait 3
-drive 301.5 200 11 through
+wait 1
 shot after-her
-drive 447 262 11 through
-drive 595 80 11
-onto 60 run after tess
+tail 16 run after tess
 shot quay
 out
 onto 60 other jet ski

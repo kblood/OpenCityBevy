@@ -24,7 +24,7 @@ fn help(group: &Group) -> (&'static str, u32, [&'static str; 3]) {
     match group.id {
         "tide" => ("tolvan_box", 0x2c3e5a, ["pistol", "smg", "knife"]),
         "stewards" => ("halden_suv", 0xe8e8e2, ["pistol", "pistol", "bat"]),
-        _ => ("linden_saloon", 0xc9b78f, ["bat", "pistol", "bat"]),
+        _ => ("linden_saloon", 0xc9b78f, ["crowbar", "revolver", "bat"]),
     }
 }
 

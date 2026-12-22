@@ -3,8 +3,8 @@
 use bevy::prelude::*;
 
 pub use crate::{
-    figure::{Carries, Perch},
-    looks::FieldDress,
+    figure::{Carries, Holds, Perch},
+    looks::{FieldDress, Looks},
     swim::{Afloat, Way},
 };
 
@@ -18,7 +18,7 @@ pub enum FigureMesh {
 }
 
 /// The weapon id a person has in hand, empty for bare hands. **Weapons** write it on everybody (combat has the same component).
-/// Without it the player's hand is read from `Held`, and others who aim or swing get a pistol or a baton.
+/// A gun with a silencer has `-quiet` behind its id. Without it the player's hand is read from `Held`, and others who aim or swing get a pistol or a baton.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Wields(pub &'static str);
 
@@ -32,9 +32,18 @@ pub struct Colours {
     pub hat: Option<u32>,
 }
 
+/// Exactly what somebody wears, whatever their seed or colours say: the player's wardrobe. **Anyone** adds it.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct Wears(pub Looks);
+
 /// On whoever sits where nobody can see them, as in closed armour: they are not drawn. **Core** writes it.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Inside;
+
+/// On the player while the camera is at their own eye, behind the glass on a gun: they are not drawn. **Core** writes it. Not the
+/// same as [`Inside`], which whoever keeps the armour takes away again.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Unseen;
 
 /// How somebody stands besides their `Act`. **Core** writes `crouch` for walkers, **combat** writes `lean` behind cover. Without
 /// it the player crouches while `Action::Crouch` is down.
@@ -60,6 +69,21 @@ pub struct Rides {
     pub torso_lean: f32,
 }
 
+/// How somebody on foot holds themselves who does something of their own: they lie on a towel, dance, sweep, stand on a board. All in
+/// their own frame: from the point between their feet, x to their left, y up, z ahead. **Anyone** writes it, as often as it moves, and
+/// takes it away again. It counts only while nothing more urgent goes on: while `Act` is `Move`, `Sit` or `Talk`.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct Posed {
+    /// `Stand` puts the hips over the feet; for the others they are at `hips`.
+    pub perch: Perch,
+    pub hips: Vec3,
+    pub turn: Quat,
+    /// Left, right. `None`: on the thighs.
+    pub hands: Option<[Vec3; 2]>,
+    pub feet: [Vec3; 2],
+    pub lean: f32,
+}
+
 /// Where a limp body really lies, as it falls and slides away from its `Body`. **Written here** while `Act::Limp` lasts. Core
 /// lets the person get up there, medics and the police walk there, combat puts what the dead leave there.
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
@@ -78,6 +102,11 @@ pub struct Muzzle(pub Vec3);
 #[derive(Component, Clone, Debug)]
 pub struct Loose(pub String);
 
+/// Beside [`Loose`] on what flies through the air, or fell and lies where it fell: it is drawn as its `Transform` turns it, the
+/// barrel or the shaft along +z, and does not float over the ground.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Airborne;
+
 /// On everybody in a car whose gun is out of the window: they lean out and hold it along `way`. **Combat** writes it (its own
 /// component of this name) and takes it away again; `Act` is then `Aim`, `Fire` or `Reload` instead of `Sit`.
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
@@ -95,3 +124,8 @@ pub struct CarAim {
 pub struct Dragged {
     pub by: Entity,
 }
+
+/// On whoever wears a diving tank and a mask: over any clothes, on land and in boats as well, but not in cars. The mask is on the
+/// face under water and on the forehead otherwise. **Core** writes it for the player from the water crate's `Dive`.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Diver;

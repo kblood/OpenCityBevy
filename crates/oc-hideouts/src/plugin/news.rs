@@ -33,6 +33,7 @@ pub(crate) fn falls(
     mut hurts: MessageReader<Hurt>,
     mut deaths: MessageReader<Died>,
     mut setbacks: MessageReader<Setback>,
+    mut commands: Commands,
 ) {
     let g = &mut *gangs;
     let now = a.clock.seconds;
@@ -91,6 +92,12 @@ pub(crate) fn falls(
         }
     }
     if setbacks.read().count() > 0 {
+        // The police keep the box. After a death it lies where the player fell.
+        if g.carried.take().is_some()
+            && let Some((me, _)) = me
+        {
+            commands.entity(me).try_remove::<Carries>();
+        }
         for i in 0..g.sites.len() {
             leave(&mut g.sites[i], i, &mut g.ledger, a.clock.day, &mut g.told, false);
             if let Some(squad) = &mut g.sites[i].squad {

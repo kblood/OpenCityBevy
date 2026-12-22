@@ -23,12 +23,13 @@ reach 10 walk with birdie
 out
 walk -745 0
 walk -790 0
-walk -822 24
+walk -826 32
 reach 25 lesson
-wait 6
+wait 2
 shot lesson
-reach 60 into the yellow plane
+# Into the plane before the lesson is over: Birdie comes along and goes on talking.
 board plover_plane 40
+reach 60 taxi to the runway
 wait 9
 state
 shot aboard

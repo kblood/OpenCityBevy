@@ -8,6 +8,7 @@ mod boats;
 mod extras;
 mod know;
 mod officers;
+mod tactics;
 #[cfg(test)]
 mod tests;
 mod units;
@@ -59,6 +60,7 @@ impl Plugin for PolicePlugin {
             .init_resource::<PlayerHeld>()
             .init_resource::<RedLanes>()
             .init_resource::<wants::Concealed>()
+            .init_resource::<wants::Appearance>()
             .init_resource::<wants::ArmyFront>()
             .init_resource::<wants::Smokes>()
             .init_resource::<Police>()
@@ -82,6 +84,7 @@ impl Plugin for PolicePlugin {
                 )
                     .run_if(resource_exists::<Town>),
             );
+        app.add_plugins(tactics::TacticsPlugin);
     }
 }
 
@@ -103,6 +106,7 @@ struct Mark {
     /// Hidden from everybody, and hidden from those outside.
     dives: bool,
     indoors: bool,
+    wears: Option<wants::Clothes>,
 }
 impl Mark {
     /// A driver on the road, for roadblocks and spikes.
@@ -110,8 +114,10 @@ impl Mark {
         self.car.is_some() && !self.flies && !self.swims
     }
     fn suspect(&self) -> Suspect {
+        // Through a car's window nobody sees what somebody wears.
+        let wears = self.wears.filter(|_| self.car.is_none());
         let heading = (self.velocity.length() > 1.5).then(|| crate::yaw_of(self.velocity));
-        Suspect { at: self.at, heading, car: self.look.clone() }
+        Suspect { at: self.at, heading, car: self.look.clone(), wears }
     }
 }
 
@@ -223,6 +229,7 @@ struct Police {
     /// Numbers for units and officers.
     units: u32,
     count: u32,
+    tactics: tactics::Tactics,
 }
 impl Default for Police {
     fn default() -> Police {
@@ -267,6 +274,7 @@ impl Default for Police {
             next_shout: 0.0,
             units: 0,
             count: 0,
+            tactics: tactics::Tactics::default(),
         }
     }
 }
@@ -287,6 +295,7 @@ impl Police {
         (self.blocks_made, self.helis, self.heli_at, self.from_above) = (0, 0, None, false);
         (self.boats, self.boat_at) = (0, None);
         self.spiked.clear();
+        self.tactics.stand_down();
     }
 }
 
@@ -317,6 +326,8 @@ struct Unit {
     speed: f32,
     /// The crew is, or should be, out on foot.
     out: bool,
+    /// Lost only because it lies on its side or roof: with the same crew it works again when it stands.
+    tipped: bool,
     /// When `out` last changed.
     since: f64,
     goal: Vec2,
@@ -480,17 +491,8 @@ fn make_unit(
     let number = p.units;
     let motion = if duty == Duty::Block { Motion::Still } else { Motion::Guided };
     let place = Vec3::new(at.x, 0.0, at.y);
-    let model = if heavy { HEAVY_CAR } else { CAR };
-    out.make_car.write(MakeCar {
-        entity: car,
-        owner: POLICE,
-        model: model.into(),
-        paint: PAINT,
-        keeper: Keeper::Police,
-        at: place,
-        yaw,
-        motion,
-    });
+    let (model, paint) = tactics::crews::livery(commands, p, car, duty).unwrap_or((if heavy { HEAVY_CAR } else { CAR }, PAINT));
+    out.make_car.write(MakeCar { entity: car, owner: POLICE, model: model.into(), paint, keeper: Keeper::Police, at: place, yaw, motion });
     let mut people = vec![];
     for seat in 0..crew.min(4) {
         let who = commands.spawn_empty().id();
@@ -511,6 +513,7 @@ fn make_unit(
         order: drive::Order::default(),
         speed: 0.0,
         out: duty == Duty::Block,
+        tipped: false,
         since: now,
         goal: at,
         planned_at: 0.0,
@@ -548,6 +551,7 @@ fn observe(
     concealed: Res<wants::Concealed>,
     army: Res<wants::ArmyFront>,
     smokes: Res<wants::Smokes>,
+    appearance: Res<wants::Appearance>,
 ) {
     let p = &mut *police;
     p.fronts.clone_from(&army.0);
@@ -605,14 +609,15 @@ fn observe(
             velocity: flat(velocity),
             car,
             look,
-            armed: held.as_ref().is_some_and(|h| !h.weapon.is_empty()),
-            aiming: held.as_ref().is_some_and(|h| h.aiming && !h.weapon.is_empty()),
+            armed: held.as_ref().is_some_and(|h| h.harms()),
+            aiming: held.as_ref().is_some_and(|h| h.threatens()),
             gave_up: up || p.busted.is_some(),
             dead,
             flies: at.y - town.solids.ground(flat(at), at.y + 0.5, 0.0).max(crate::SEA) > 5.0,
             swims: swims(&town.solids, at),
             dives: concealed.under_water,
             indoors: concealed.indoors,
+            wears: appearance.0,
         });
     }
     if let Some(mark) = p.mark.as_ref().filter(|m| m.gave_up) {

@@ -101,9 +101,22 @@ fn shoves(mut asked: MessageReader<army::Shove>, mut out: MessageWriter<vehicles
     out.write_batch(asked.read().map(|s| vehicles::Shove { who: s.car, change: s.change, spin: 0.0 }));
 }
 
-/// Neither the police nor the gangs see through their smoke.
-fn smokes(clouds: Query<(&Body, &SmokeCloud)>, mut cops: ResMut<police::Smokes>, mut gangs: ResMut<hideouts::Smokes>) {
-    let now: Vec<(Vec3, f32)> = clouds.iter().map(|(b, c)| (b.at + Vec3::Y, c.size)).collect();
+/// Neither the police nor the gangs see through their smoke, the soldiers not through that of the police, and nobody through what
+/// comes out of a can.
+fn smokes(
+    clouds: Query<(&Body, &SmokeCloud)>,
+    cans: Query<(&Body, &oc_combat::wants::SmokeCloud)>,
+    team: Res<police::TeamSmoke>,
+    mut cops: ResMut<police::Smokes>,
+    mut gangs: ResMut<hideouts::Smokes>,
+    mut troops: ResMut<army::Smokes>,
+) {
+    let theirs = clouds.iter().map(|(b, c)| (b.at + Vec3::Y, c.size));
+    let thrown: Vec<(Vec3, f32)> = cans.iter().map(|(b, c)| (b.at + Vec3::Y, c.size)).collect();
+    let now: Vec<(Vec3, f32)> = theirs.chain(thrown.iter().copied()).collect();
+    if !troops.0.iter().eq(thrown.iter().chain(&team.0)) {
+        troops.0 = [&thrown[..], &team.0].concat();
+    }
     if cops.0 != now {
         cops.0.clone_from(&now);
         gangs.0 = now;

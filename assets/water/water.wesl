@@ -26,7 +26,7 @@ struct Look {
     shops: vec4<f32>,        // how open each opening-hours group is
     spots: array<vec4<f32>, 8>, // four lights: position and reach, colour
     drops: vec4<f32>,        // how far the rain has come in its box, w: how much of it falls
-    fall: vec4<f32>,         // the rain's velocity
+    fall: vec4<f32>,         // the rain's velocity, w: the colour filter of photo mode
     // From here on by crates/oc-water/src/plugin/draw.rs.
     waves: array<vec4<f32>, 5>, // wave vector, phase, height
     wind: vec4<f32>,         // z: how white the crests are, w: metres the camera is under water, below 0 in the air
@@ -55,9 +55,31 @@ fn bayer(pixel: vec2<f32>) -> f32 {
     return (f32(v) + 0.5) / 16.0;
 }
 
+// The colour filters of photo mode, by the number in `fall.w`; 0 leaves the picture alone. `t` is the dither's threshold.
+fn grade(c: vec3<f32>, t: f32) -> vec3<f32> {
+    let kind = i32(look.fall.w + 0.5);
+    if (kind == 0) { return c; }
+    let grey = dot(c, vec3<f32>(0.299, 0.587, 0.114));
+    if (kind == 1) { return mix(vec3<f32>(0.16, 0.09, 0.05), vec3<f32>(1.0, 0.90, 0.70), smoothstep(0.0, 0.95, grey)); }
+    if (kind == 2) { return vec3<f32>((grey - 0.5) * 1.25 + 0.52); }
+    if (kind == 3) { return c * vec3<f32>(1.14, 0.96, 0.70) + vec3<f32>(0.05, 0.02, 0.0); }
+    if (kind == 4) { return mix(c, vec3<f32>(grey), 0.3) * vec3<f32>(0.84, 0.98, 1.16) + vec3<f32>(0.0, 0.01, 0.05); }
+    if (kind == 5) { return vec3<f32>(grey) + (c - vec3<f32>(grey)) * 1.9 + vec3<f32>(0.12, 0.0, 0.20) * (1.0 - grey); }
+    if (kind == 6) {
+        let level = floor(min(grey * 1.15, 1.0) * 3.0 + t);
+        let dark = select(vec3<f32>(2.0, 6.0, 5.0), vec3<f32>(8.0, 14.0, 8.0), level > 0.5);
+        let light = select(vec3<f32>(17.0, 21.0, 9.0), vec3<f32>(26.0, 28.0, 17.0), level > 2.5);
+        return select(dark, light, level > 1.5) / 31.0;
+    }
+    if (kind == 7) { return select(vec3<f32>(4.0, 4.0, 6.0), vec3<f32>(28.0, 27.0, 23.0), grey * 1.2 > t * 0.9 + 0.05) / 31.0; }
+    if (kind == 8) { return mix(c, vec3<f32>(grey), 0.45) * 0.70 + vec3<f32>(0.21, 0.18, 0.17); }
+    return mix(vec3<f32>(0.04, 0.12, 0.34), vec3<f32>(0.84, 0.93, 1.0), smoothstep(0.05, 0.95, grey));
+}
+
 fn finish(c: vec3<f32>, threshold: f32) -> vec4<f32> {
     var out = clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
     let t = select(0.5, threshold, look.ambient_down.w > 0.5);
+    out = clamp(grade(out, t), vec3<f32>(0.0), vec3<f32>(1.0));
     out = min(floor(out * 31.0 + t), vec3<f32>(31.0)) / 31.0;
     // The target encodes to sRGB; undo that so the numbers above are what the screen gets.
     let low = out / 12.92;
@@ -168,20 +190,46 @@ fn lake_ring(p: vec2<f32>) -> f32 {
     return length((p - vec2<f32>(-190.0, 600.0)) / vec2<f32>(126.0, 31.0));
 }
 
+// The wetland south of the city: crates/oc-city/src/outland.rs. Its ground is drawn by itself; here it is evenly deep and calm.
+fn marsh(p: vec2<f32>) -> bool {
+    return p.x >= 84.0 && p.x <= EDGE && p.y >= -1000.0 && p.y <= -700.0;
+}
+
+// The channel through the headland into the wetland.
+fn mouth(z: f32) -> f32 {
+    return -3.6 + 0.45 * max(abs(z + 935.0) - 5.6, 0.0);
+}
+
+// How high an island's ground is `inland` metres from its shore, over the water.
+fn beach(inland: f32, slope: f32, top: f32) -> f32 {
+    return select(0.25 * inland, min(slope * inland, top - SEA), inland > 0.0);
+}
+
+// The three islands of outland.rs.
+fn isles(p: vec2<f32>) -> f32 {
+    if (p.x < 700.0) { return -99.0; }
+    let light = beach((1.0 - length((p - vec2<f32>(1090.0, -640.0)) / vec2<f32>(46.0, 40.0))) * 40.0, 0.3, 2.6);
+    let manor = beach((1.0 - length((p - vec2<f32>(1060.0, 760.0)) / vec2<f32>(80.0, 62.0))) * 62.0, 0.17, 1.6);
+    let bare = beach((1.0 - length((p - vec2<f32>(830.0, -800.0)) / vec2<f32>(44.0, 34.0))) * 34.0, 0.17, 0.9);
+    return SEA + max(light, max(manor, bare));
+}
+
 fn in_bay(p: vec2<f32>) -> bool {
-    return p.x > QUAY && (p.x > EDGE || (p.y >= SOUTH && p.y < NORTH));
+    return (p.x > QUAY && (p.x > EDGE || (p.y >= SOUTH && p.y < NORTH))) || marsh(p);
 }
 
 fn level_at(p: vec2<f32>) -> f32 {
-    return select(POND, SEA, p.x > 300.0);
+    return select(POND, SEA, p.x > 300.0 || p.y < -600.0);
 }
 
 fn bottom(p: vec2<f32>) -> f32 {
+    if (marsh(p)) { return SEA - 0.9; }
     if (in_bay(p)) {
         let sand = min(-0.05 * (p.x - QUAY), -2.6 - 0.2 * (p.x - 664.0));
         let shelf = -6.5 - 0.0185 * max(p.x - EDGE, 0.0);
         if (p.x <= EDGE) { return select(-6.5, max(sand, -6.5), p.y < MOLE); }
-        return shelf + (max(sand, shelf) - shelf) * (1.0 - smoothstep(MOLE, MOLE + 30.0, p.y));
+        let ground = max(shelf + (max(sand, shelf) - shelf) * (1.0 - smoothstep(MOLE, MOLE + 30.0, p.y)), isles(p));
+        return select(ground, min(ground, mouth(p.y)), p.x < 720.0 && abs(p.y + 935.0) < 35.0);
     }
     let ring = lake_ring(p);
     if (ring < 1.0) { return -3.75 * smoothstep(0.0, 0.8, 1.0 - ring); }
@@ -193,6 +241,10 @@ fn exposure(p: vec2<f32>) -> f32 {
     if (!bay && lake_ring(p) >= 1.0) { return 0.0; }
     let deep = smoothstep(0.0, 2.2, level_at(p) - bottom(p));
     if (!bay) { return 0.13 * deep; }
+    if (marsh(p)) {
+        let sea = smoothstep(0.0, 2.2, SEA - mouth(p.y));
+        return 0.06 + max(sea - 0.06, 0.0) * smoothstep(625.0, EDGE, p.x);
+    }
     let along = smoothstep(MOLE - 6.0, MOLE + 14.0, p.y) * (1.0 - smoothstep(NORTH, NORTH + 40.0, p.y));
     let inside = along * (1.0 - smoothstep(620.0, EDGE + 40.0, p.x));
     return (1.0 - 0.76 * inside) * deep;

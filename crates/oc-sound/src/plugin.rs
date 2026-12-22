@@ -13,7 +13,7 @@ use crate::stage::{Scene, Spec, Stage};
 use crate::steps::{self, Foot, Ground, Walker};
 use crate::synth::{self, Chance};
 use crate::table::{self, Sound, Takes};
-use crate::wants::{Group, Hum, Inside, Lightning, Muted, RadioNews, RadioNow, Room, Tank, Volumes, Wields};
+use crate::wants::{Group, Hum, Inside, Lightning, Muted, OwnHorn, RadioNews, RadioNow, Room, Tank, Volumes, Wields};
 use bank::Bank;
 use bevy::audio::{AddAudioSource, AudioPlayer, AudioPlugin, AudioSink, AudioSource, ChannelCount, Decodable, SampleRate, Source};
 use bevy::ecs::system::SystemParam;
@@ -237,7 +237,7 @@ impl Studio {
         // What has no place in the world is in the ear, wherever it was asked for.
         let place = at.filter(|_| sound.reach > 0.0).unwrap_or(self.ear.at);
         let far = sound.reach > 0.0 && place.distance(self.ear.at) > sound.end;
-        if far || !self.first(sound.name, place) {
+        if far || !self.first(sound.name, place) || !self.stage.has_room(sound.name, None, sound.most) {
             return;
         }
         if let Some(spec) = self.spec(sound, at, gain, pitch) {
@@ -251,7 +251,8 @@ impl Studio {
     }
 
     fn hold_through(&mut self, key: (u64, u8), name: &str, at: Option<Vec3>, gain: f32, pitch: f32, fade: f32, cutoff: f32) {
-        if let Some(mut spec) = table::sound(name).and_then(|s| self.spec(s, at, gain, pitch)) {
+        let sound = table::sound(name).filter(|s| self.stage.has_room(s.name, Some(key), s.most));
+        if let Some(mut spec) = sound.and_then(|s| self.spec(s, at, gain, pitch)) {
             // Two cars with the same loop must not run in step.
             spec.from = Chance(key.0 ^ key.1 as u64).unit() * spec.clip.seconds();
             spec.cutoff = cutoff;
@@ -440,7 +441,7 @@ fn answer(
     held: Res<Held>,
     menu: Res<Menu>,
     wanted: Res<Wanted>,
-    armed: Query<(Option<&Wields>, Option<&Seated>)>,
+    armed: Query<(Option<&Wields>, Option<&Seated>, Has<Muffled>)>,
     vehicles: Query<(&Body, &Vehicle)>,
 ) {
     let studio = &mut *studio;
@@ -453,11 +454,11 @@ fn answer(
         let pellet = before.shots.insert(shot.by, now).is_some_and(|t| now - t < 0.03);
         let own = studio.player == Some(shot.by);
         if !pellet {
-            let (hand, seat) = armed.get(shot.by).unwrap_or_default();
+            let (hand, seat, quiet) = armed.get(shot.by).unwrap_or_default();
             // Whoever shoots from an army vehicle stands at its gun; the player has their own in hand.
             let mounted = seat.and_then(|s| vehicles.get(s.car).ok()).map(|(_, v)| v.model.as_str()).filter(|m| m.starts_with("army_"));
             let weapon = if own { held.weapon.as_str() } else { mounted.or(hand.map(|w| w.0)).unwrap_or_default() };
-            studio.shoot(guns::gun(weapon), shot.from, own, town);
+            studio.shoot(guns::in_hand(weapon, quiet), shot.from, own, town);
         }
         let (name, gain) = match shot.hit {
             Some(e) if !vehicles.contains(e) => ("body", 0.6),
@@ -599,6 +600,7 @@ mod part {
     pub const PATTER: u8 = 20;
     /// The first of a musician's pieces.
     pub const GUITAR: u8 = 21;
+    pub const MEAL: u8 = 30;
 }
 
 /// An engine without a driver in sight goes on this long: a car waiting at a light.
@@ -613,7 +615,8 @@ fn cars(
     mut got_out: MessageReader<GotOut>,
     mut crashes: MessageReader<Crash>,
     vehicles: Query<(Entity, &Body, &Vehicle, Option<&Pedals>)>,
-    hums: Query<(Entity, &Body, &Hum, Option<&Vehicle>)>,
+    hums: Query<(Entity, Option<&Body>, Option<(&Transform, &GlobalTransform, Has<ChildOf>)>, &Hum, Option<&Vehicle>)>,
+    horns: Query<&OwnHorn>,
     mut known: Local<HashMap<Entity, Heard>>,
 ) {
     let studio = &mut *studio;
@@ -667,11 +670,12 @@ fn cars(
 
     // A siren is heard from much further away than an engine.
     let howl = table::sound("siren").map_or(0.0, |s| s.end);
+    let flames = table::sound("fire").map_or(0.0, |s| s.end);
     let ear = studio.ear.at;
     let mut near: Vec<_> =
         vehicles.iter().map(|v| (v.1.at.distance(ear), v)).filter(|(d, v)| *d < if v.2.siren { howl } else { 170.0 }).collect();
     near.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let (mut engines, mut sirens, mut fires, mut skids) = (0, 0, 0, 0);
+    let (mut engines, mut sirens, mut fires, mut skids) = (0, [0; 3], 0, 0);
     let mut roar = 0.0f32;
     for (distance, (car, body, vehicle, pedals)) in near {
         let own = ride == Some(car);
@@ -761,21 +765,32 @@ fn cars(
                 studio.hold((holder, part::SKID), "skid", at, slide, (0.85 + 0.3 * slide) * pitch, 0.12);
             }
         }
-        if vehicle.horn {
+        let horn = horns.get(car).ok();
+        if vehicle.horn || horn.is_some_and(|h| h.sounding) {
             heard.horn = heard.horn.max(drive::SHORTEST_HORN);
         }
         if heard.horn > 0.0 {
             heard.horn -= clock.dt;
-            let (name, own_pitch, gain) = drive::horn(&vehicle.model);
+            let (name, own_pitch, gain) = horn.map_or_else(|| drive::horn(&vehicle.model), |h| (h.sound, h.pitch, h.volume));
             studio.hold((holder, part::HORN), name, at, gain, own_pitch * pitch, 0.09);
         }
-        if vehicle.siren && sirens < 2 {
-            sirens += 1;
+        // A wreck is silent, whoever still switches its lights.
+        if vehicle.siren && vehicle.shape > 0.0 {
             // Two police cars do not howl together.
             let apart = Chance(holder).unit() as f64 * 15.0;
-            studio.hold((holder, part::SIREN), "siren", at, 1.0, drive::siren_sweep(clock.seconds + apart) * pitch, 0.1);
+            let (name, sweep) = drive::siren(&vehicle.model, clock.seconds + apart);
+            // The police are heard whoever else is on the way, so each kind has two places of its own.
+            let kind = match name {
+                "siren" => 0,
+                drive::BEEPER => 1,
+                _ => 2,
+            };
+            if sirens[kind] < 2 {
+                sirens[kind] += 1;
+                studio.hold((holder, part::SIREN), name, at, 1.0, sweep * pitch, 0.1);
+            }
         }
-        if vehicle.on_fire && fires < 2 {
+        if vehicle.on_fire && fires < 2 && distance < flames {
             fires += 1;
             studio.hold((holder, part::FIRE), "fire", at, 1.0, 1.0, 0.4);
         }
@@ -796,26 +811,47 @@ fn cars(
     known.retain(|car, _| vehicles.contains(*car));
     studio.roar = ambience::approach(studio.roar, roar, studio.dt, 0.4);
 
-    for (e, body, hum, vehicle) in &hums {
+    let mut few = vec![];
+    for (e, body, drawn, hum, vehicle) in &hums {
+        // What flies or only stands there, like a flare or a tram's cabin, has no body. A part of something else knows its place in the
+        // world only from the last frame.
+        let stands = drawn.map(|(own, world, part)| (if part { world.translation() } else { own.translation }, Vec3::ZERO));
+        let Some((from, velocity)) = body.map(|b| (b.at, b.velocity)).or(stands) else { continue };
         let model = vehicle.map_or("", |v| v.model.as_str());
         let (name, factor) = drive::voice(model, hum.sound);
-        if table::sound(name).is_none_or(|s| !s.looped) {
+        let Some(sound) = table::sound(name).filter(|s| s.looped) else {
             if studio.unknown.insert(name.into()) {
                 warn!("no lasting sound is called {name:?}");
             }
             continue;
+        };
+        let pitch = hum.pitch * factor * mix::passing(&studio.ear, from, velocity);
+        if sound.most < u8::MAX {
+            // Out of earshot it does not take one of the few places.
+            let distance = from.distance(studio.ear.at);
+            if distance <= sound.end {
+                few.push((distance, e, sound, from, hum.volume, pitch));
+            }
+            continue;
         }
-        let (key, at) = (e.to_bits(), Some(body.at + Vec3::Y));
-        let pitch = hum.pitch * factor * mix::passing(&studio.ear, body.at, body.velocity);
+        let (key, at) = (e.to_bits(), Some(from + Vec3::Y));
         if name == "rotor" {
             // From afar only the thumps are left.
-            let far = drive::far_share(body.at.distance(studio.ear.at));
+            let far = drive::far_share(from.distance(studio.ear.at));
             studio.hold((key, part::HUM2), "rotor_far", at, hum.volume * far, pitch, 0.3);
         } else if model.contains("twin") {
             // Two engines never run quite alike.
             studio.hold((key, part::HUM2), name, at, hum.volume * 0.7, pitch * 1.017, 0.3);
         }
         studio.hold((key, part::HUM), name, at, hum.volume, pitch, 0.3);
+    }
+    // The few places go to the nearest, not to whoever came first; cars that burn have theirs already.
+    few.sort_by(|a, b| a.0.total_cmp(&b.0));
+    for (i, (_, e, sound, from, volume, pitch)) in few.iter().enumerate() {
+        let nearer = few[..i].iter().filter(|n| n.2.name == sound.name).count() + if sound.name == "fire" { fires } else { 0 };
+        if nearer < sound.most as usize {
+            studio.hold((e.to_bits(), part::HUM), sound.name, Some(*from + Vec3::Y), *volume, *pitch, 0.3);
+        }
     }
 }
 
@@ -890,7 +926,7 @@ struct Concert {
 /// From the end of a piece to the next.
 const BETWEEN: f32 = 6.0;
 
-/// Guitars in the street, their listeners, and rain on umbrellas.
+/// Guitars in the street, their listeners, rain on umbrellas, and plates and cups.
 fn pastimes(
     mut studio: ResMut<Studio>,
     clock: Res<Clock>,
@@ -900,8 +936,13 @@ fn pastimes(
 ) {
     let studio = &mut *studio;
     let ear = studio.ear.at;
-    let (mut players, mut umbrellas) = (vec![], vec![]);
+    let (mut players, mut umbrellas, mut eaters) = (vec![], vec![], 0);
     for (who, body, person, act, pastime) in &people {
+        if matches!((act, pastime), (Some(Act::Sit), Some(Pastime::Meal { .. }))) && eaters < 2 && body.at.distance(ear) < 9.0 {
+            eaters += 1;
+            let pitch = 0.94 + 0.12 * Chance(who.to_bits()).unit();
+            studio.hold((who.to_bits(), part::MEAL), "meal", Some(body.at + Vec3::Y * 0.8), 1.0, pitch, 0.3);
+        }
         // Any other act hides the guitar and the umbrella.
         let shows = matches!(act, None | Some(Act::Move | Act::Talk | Act::CallPhone));
         match pastime.filter(|_| shows) {
@@ -1079,9 +1120,10 @@ fn car_radio(
     let count = set.stations.len();
     let first = (Chance(car.to_bits()).roll() as usize) % count;
     let dial = set.dials.entry(car).or_insert(Some(first));
-    let turned = pressed.focus == Focus::Game && pressed.now(Action::RadioNext);
+    let (next, last) = (pressed.now(Action::RadioNext), pressed.now(Action::RadioLast));
+    let turned = pressed.focus == Focus::Game && (next || last);
     if turned {
-        *dial = radio::turn(*dial, count);
+        *dial = if next { radio::turn(*dial, count) } else { radio::turn_back(*dial, count) };
         studio.play("static", None, 1.0, 1.0);
     }
     let dial = *dial;
@@ -1090,7 +1132,7 @@ fn car_radio(
         set.news.tuned();
         let text = dial.map(|i| format!("{} {}", set.stations[i].frequency, set.stations[i].name));
         if let Some(text) = text.or_else(|| turned.then(|| "Radio off".into())) {
-            notices.write(Notice { text, big: false, answer: false });
+            notices.write(Notice { text, big: false, answer: turned });
         }
     }
     let Some(index) = dial else {

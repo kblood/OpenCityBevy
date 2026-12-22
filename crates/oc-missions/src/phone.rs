@@ -60,6 +60,8 @@ pub enum Order {
     Cab(usize),
     SendCabAway,
     Save,
+    /// Another system's app, by its id.
+    App(String),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -130,6 +132,18 @@ pub struct Facts<'a> {
     /// Destinations of a cab, and the price to each.
     pub cab: Vec<(String, i64)>,
     pub cab_called: bool,
+    /// Other systems' apps.
+    pub apps: Vec<App>,
+}
+
+/// A row on the first page that opens another system's app.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct App {
+    pub id: String,
+    pub name: String,
+    pub right: String,
+    pub note: String,
+    pub why: Option<String>,
 }
 
 const WANTED: &str = "Not with the police after you. Lose them first.";
@@ -154,10 +168,10 @@ impl Facts<'_> {
     fn open(&self) -> Vec<&Mission> {
         let mut open: Vec<&Mission> = self
             .missions
-            .map(|all| all.values().filter(|m| m.open(&self.done) && !self.shut.contains(&m.id)).collect())
+            .map(|all| all.values().filter(|m| m.open(&self.done) && !self.shut.contains(&m.id) && !m.in_the_street()).collect())
             .unwrap_or_default();
-        // The story before what can be done again and again.
-        open.sort_by_key(|m| m.again);
+        // The story before the side stories, and those before what can be done again and again.
+        open.sort_by_key(|m| (m.again, m.side.is_some()));
         open
     }
 
@@ -168,7 +182,11 @@ impl Facts<'_> {
                 let mut rows: Vec<Row> = self
                     .open()
                     .into_iter()
-                    .map(|m| Row::new(m.giver.clone(), Act::Open(Page::Job(m.id.clone()))).right(m.name.clone()).note(m.about.clone()))
+                    .map(|m| Row {
+                        // One contact can have two jobs.
+                        id: m.id.clone(),
+                        ..Row::new(m.giver.clone(), Act::Open(Page::Job(m.id.clone()))).right(m.name.clone()).note(m.about.clone())
+                    })
                     .collect();
                 for m in self.missions.into_iter().flat_map(|all| all.values()).filter(|m| self.done.contains_key(&m.id) && !m.again) {
                     if !rows.iter().any(|r| r.text == m.giver) {
@@ -243,6 +261,10 @@ impl Facts<'_> {
         } else {
             Row::new("Call a taxi", Act::Open(Page::Cab))
         });
+        rows.extend(self.apps.iter().map(|a| {
+            let row = Row::new(a.name.clone(), Act::Do(Order::App(a.id.clone())));
+            row.right(a.right.clone()).note(a.note.clone()).why(a.why.clone())
+        }));
         let why = if self.wanted {
             Some("Not while the police are after you.")
         } else if self.running.is_some() || self.work.is_some() {
@@ -403,6 +425,11 @@ impl Phone {
         None
     }
 
+    /// Chooses the row with this text on the page that is shown, such as an app the player comes back from.
+    pub fn point(&mut self, text: &str) {
+        self.choose(text);
+    }
+
     fn choose(&mut self, id: &str) {
         if let Some(page) = self.pages.last_mut() {
             page.1 = id.into();
@@ -442,8 +469,10 @@ impl Phone {
 
 /// What the giver writes when it is over.
 pub fn thanks(m: &Mission, pay: i64) -> String {
+    // What was laid out for a preparation can be more than it pays.
+    let sum = if pay < 0 { format!("${} from you", -pay) } else { format!("${pay}") };
     match (m.thanks.is_empty(), m.again) {
-        (false, _) => m.thanks.replace("$n", &format!("${pay}")),
+        (false, _) => m.thanks.replace("$n", &sum),
         (true, true) => format!("Good work. ${pay} is yours, and there is always another one."),
         (true, false) => format!("Good work. ${pay} is yours. We are even."),
     }
@@ -489,6 +518,30 @@ mod tests {
         assert!(phone.ring(&facts, 1.0));
         assert!(!phone.ring(&facts, RING_SECONDS + 1.0) && phone.call.is_none());
         assert_eq!((phone.inbox.unread(), phone.inbox.0[0].from.as_str()), (1, "Bo Reed"), "a missed call leaves a message");
+    }
+
+    #[test]
+    fn a_preparation_that_cost_more_than_it_pays_is_told_as_that() {
+        let mut m = missions()["a"].clone();
+        m.thanks = "$n. Bye.".into();
+        assert_eq!([thanks(&m, 90), thanks(&m, -260)], ["$90. Bye.", "$260 from you. Bye."]);
+    }
+
+    #[test]
+    fn both_jobs_of_one_contact_can_be_chosen() {
+        let mut all = missions();
+        let mut other = all["a"].clone();
+        (other.id, other.name) = ("c".into(), "The c".into());
+        all.insert("c".into(), other);
+        let facts = Facts { missions: Some(&all), ..Facts::default() };
+        let mut phone = Phone::default();
+        phone.take_out(&facts);
+        phone.key(Key::Accept, &facts);
+        assert_eq!((phone.screen(&facts).title.as_str(), phone.screen(&facts).rows.len()), ("Contacts", 2));
+        phone.key(Key::Down, &facts);
+        assert_eq!(phone.screen(&facts).chosen, 1);
+        phone.key(Key::Accept, &facts);
+        assert_eq!(phone.key(Key::Accept, &facts), Some(Order::Take("c".into())));
     }
 
     #[test]

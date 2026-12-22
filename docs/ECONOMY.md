@@ -1,7 +1,7 @@
 # Money: what comes in, what it goes to
 
 A day of the game is 48 minutes. The numbers of the first table are estimates from the rules and the length of a trip, not measured
-in play. Everything in the second is a constant in `crates/oc-economy`; the test `prices_fit_what_he_earns` keeps the shape.
+in play. Everything in the second is a constant in `crates/oc-economy`, or for clothes and hair in `crates/oc-wardrobe`; the test `prices_fit_what_he_earns` keeps the shape.
 
 ## What ten minutes bring
 
@@ -13,10 +13,13 @@ in play. Everything in the second is a constant in `crates/oc-economy`; the test
 | Fire engine | $115, each call $32 more up to the ninth | about $900 | Without a break; the start counts again after a stop |
 | Ambulance | $135, the same way | about $1,000 | |
 | Story | $60–1,300 in Act 1, up to $5,200 later | about $1,900 | 32 missions, about $38,400 in all; signing brings $41,200 more |
+| Side stories | $340–880 a stranger's mission; a robbery $4,080–5,480 with its preparation | about $1,000; a robbery about $1,900 | 25 missions, once each, about $18,800 in all and up to $4,000 for what one chooses and for staying unseen ([SIDESTORIES.md](SIDESTORIES.md)). *Times are estimated, not yet played* |
 | Hideout | $2,790–6,330, 40 % more unseen | $3,000–4,000 while one is full | Full again after three days: all seven give $30,600 in 144 minutes |
 | Tills | $55–240, food $90–320, guns $220–600, bank $180–700 | at most $1,350, with the police about $500 | *Was about $2,600 without an end* |
 | Stolen cars | half of 60 % of the price: $70–345, army up to $1,800 | about $250 | *Was without limit; now 100, 75, 50, 25 % and then nothing until tomorrow* |
 | All nine shops of one's own | $300–3,800 a day each | about $2,900 | They cost $73,800; one has to go and collect |
+| Fishing | $1–84 a fish, a tuna up to $350; the box holds twelve | about $80 from the quay by day, $230 at night, $300–350 out of a boat | With a full box and the way to the stall on the quay, where it is sold |
+| Games in the park | $10 basketball, $15 golf, $5 arcade, $10–25 air guns | $55 once a day | Only for a good result; a go costs $0, $5, $1 and $5 |
 | Rent, after signing | $4,120 a day | about $860 | $10 from each of 412 addresses |
 
 ## What it goes to
@@ -24,10 +27,18 @@ in play. Everything in the second is a constant in `crates/oc-economy`; the test
 | Thing | Price | Ten-minute pieces of story |
 |---|---|---|
 | Food, first aid | $1–25 | |
-| Weapons, vest | $25–420, $60 | up to a quarter |
-| Clothes, repair, respray, tow lot | $40, $90, $120, $150 | |
+| Weapons, vest | $15–420, $60 | up to a quarter |
+| Thrown | $12 a flare, $20 fire bottle, $40 smoke, $75 grenade | |
+| Silencer, larger magazine, plate carrier | $240, $160, $220 | a tenth to a seventh each |
+| Heron Longsight, Moth Launcher | $1,150, $4,800 and $350 a shell | two thirds, 3 |
+| Clothes | $8–160 a piece, in all its colours | up to a tenth |
+| Haircut, hair colour, beard, tattoo | $15, $20, $8, $45 (bare arm again $30) | |
+| Repair, respray, tow lot | $90, $120, $150 | |
+| Bait and a lent rod, a rod of one's own | $2, $25 | |
 | Hospital, bail | $75, $150 | |
-| Cars | $240–1,150 | up to a half |
+| Cars and bikes | $180–1,150 | up to a half |
+| Tuning, one part | $30–480 | up to a quarter |
+| Tuning, everything of the best | $2,230 | a little more than one |
 | Boats | $900 jet ski, $1,900 airboat, $2,600 RIB, $4,200 speedboat, $7,500 sloop, $9,500 trawler, $24,000 cruiser | half to 13 |
 | Aircraft | $4,800 ultralight, $14,000 Plover, $26,000 stunt plane, $45,000 helicopter, $60,000 twin | 3 to 32 |
 | Homes | $600 motel room, $4,500 Wren Flat, $12,000 Alder Apartments, $38,000 house in Alderbank | a third to 20 |
@@ -44,6 +55,25 @@ in play. Everything in the second is a constant in `crates/oc-economy`; the test
 | Latch & Lead | $17,000 | $2,900 | 5.9 |
 | Brindle Fuel | $25,000 | $3,800 | 6.6 |
 
+## Tuning
+
+A constant table in `crates/oc-workshop/src/tune.rs`; the test `everything_has_a_price_and_the_whole_car_costs_two_thousand` keeps the
+sum. What the works fitted costs nothing, so that every part can be taken off again; nothing is paid back.
+
+| Part | Price | What it does |
+|---|---|---|
+| Engine | $140, $280, $480 | 12, 25, 40 % more power |
+| Brakes | $80, $150, $240 | stops 8, 16, 25 % harder |
+| Tyres | $90 sport, $160 slicks, $90 rain | 7 or 15 % more grip in the dry; slicks lose half of it in the rain, rain tyres a tenth |
+| Suspension | $70, $130, $200 | 3 to 6 cm lower, answers the wheel up to 30 % quicker, leans less |
+| Armour | $120, $240, $400 | 80, 66, 50 % of the damage; 2 to 7 % less power |
+| Spoiler | $70, $100, $130 | up to 5 % more grip at 180 km/h |
+| Tyre smoke $40, paint $120, second colour $80, pattern $40 | | seen |
+| Wheels | $90–160 | seen |
+| Windows | $50, $70 | seen |
+| Number plates | $50 | seven letters of his own |
+| Horn | $30–60 | heard |
+
 ## Rules
 
 * A business is bought and its money is collected at its own counter. A till holds three days, then nothing is added.
@@ -55,6 +85,11 @@ in play. Everything in the second is a constant in `crates/oc-economy`; the test
   and his lift do not.
 * A robbed keeper recovers in a minute; the till needs 25 minutes to fill again (guns 40, bank 50), evenly.
 * A stolen car that has been in a garage still has no papers.
+* The car dealer has six cars on stands and takes orders for eight more cars and four bikes from his catalogue ($180–1,090). An ordered
+  one stands in the white lines on his lot at once; the next can be ordered when it has gone.
+* A car is tuned at Slant Motor Works (any car, last row of the menu) and on the drive of a garage of his own (his own cars). Not with
+  stars, and not the city's own vehicles. What was fitted to a stolen car stays on it when it is kept in a garage. Tuning does not
+  raise what the dealer pays.
 * The broker at the quay sells boats, which lie at a free berth at once, and aircraft, which stand at the airfield. A wreck, or one
   left far away, stands on its place again.
 * **After the fire** (`StoryEnd::Burnt`): food at the diner is free, the bank is closed for lunch for ever, and shops bring a quarter
@@ -62,8 +97,14 @@ in play. Everything in the second is a constant in `crates/oc-economy`; the test
 * **After signing** (`StoryEnd::Signed`): rent waits in the lobby of Sawgrass Tower, which is a home with a lift to the roof and a
   helicopter. Its guards take the player for a guest. Nobody robs the player's shops, keepers are polite, and at the diner nobody
   looks up.
+* Eight stalls sell only while their place is open: the beach kiosk, two on the promenade, the bakers' table until eleven, two at the
+  Saturday market, one at the funfair and the bar of The Tin Gull. They are on the map while they are. A turn on the wheel costs $5.
 
 ## In the save
 
 The part `estate`: homes, businesses with the money that waits there, rent, aircraft, and how many stolen cars were sold today; less
-than 500 bytes with everything owned. Boats are in the water's part, cars in the list of cars.
+than 500 bytes with everything owned. Boats are in the water's part, cars in the list of cars. The part `workshop`: what is fitted, by
+the car's number; cars as the works made them have no line.
+
+The part `leisure`: whether the player owns a rod, at most twelve fish, the heaviest of each kind, the best results and the last day of
+each prize.

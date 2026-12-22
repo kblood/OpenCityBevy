@@ -1,0 +1,71 @@
+{
+  "id": "a-speaking-part",
+  "name": "A Speaking Part",
+  "giver": "Ottoline Vesper",
+  "giver_seed": 6321,
+  "about": "The lease of the old theatre hangs in the office of the Sunray Motel. We shall walk in at the front. I'll do the talking. I have waited for it.",
+  "call": [
+    "Ottoline: Do you own a dark jacket?",
+    "Remy: I own a jacket.",
+    "Ottoline: It will do. You are my secretary. I'm from their head office, and I'm disappointed.",
+    "Remy: Do they have a head office?",
+    "Ottoline: They'll never dare to ask. No weapons, please. It spoils the line of the coat."
+  ],
+  "pays": 620,
+  "after": ["dead-centre"],
+  "side": {},
+  "hideout": "sunray-motel",
+  "truce": true,
+  "start": [-344.0, -165.0],
+  "people": {
+    "ottoline": { "name": "Ottoline", "seed": 6321, "at": [-347.0, -165.0], "yaw": 1.5708, "does": "waits" }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["ottoline"], "radius": 7.0, "text": "Talk to Ottoline.",
+      "lines": [
+        "Ottoline: You walk one step behind me, and you write things down.",
+        "Remy: What things?",
+        "Ottoline: Everything they do. Nothing frightens people more than a pencil.",
+        "Ottoline: The office is on the left. While I speak, you take the lease from the wall.",
+        "Remy: Do you know what you'll say?",
+        "Ottoline: No. Isn't it dreadful? Come."
+      ] },
+    { "goal": "lead", "who": ["ottoline"], "to": "hideout/sunray-motel/front door", "radius": 5.0,
+      "text": "Walk Ottoline to the front door of the Sunray Motel. Nobody stops a head office." },
+    { "goal": "talk", "with": ["ottoline"], "radius": 7.0, "text": "Let Ottoline speak.",
+      "lines": [
+        "Man at the desk: Can I help you?",
+        "Ottoline: I doubt it. Is this how you sit? In front of customers?",
+        "Man at the desk: Who are you?",
+        "Ottoline: He asks who I am. Write that down.",
+        "Remy: Asks who she is.",
+        "Ottoline: Head office has eleven letters about this carpet. Fetch everybody. I shall wait.",
+        "Man at the desk: Everybody?",
+        "Ottoline: And stand up straight. One of you will be mentioned by name."
+      ] },
+    { "goal": "take", "thing": "the lease of the theatre", "at": "hideout/sunray-motel/office", "seconds": 5.0, "radius": 2.4, "needs": ["ottoline"],
+      "text": "Take the lease from the wall of the office while they line up.",
+      "says": ["Ottoline: A uniform is not a costume, young man! It has to be meant!"] },
+    { "goal": "go", "to": "hideout/sunray-motel/front door", "radius": 5.0, "needs": ["ottoline"], "text": "Go back to Ottoline.",
+      "says": [
+        "Ottoline: And so I say to you: courtesy begins with the shoes!",
+        "Remy: They're clapping.",
+        "Ottoline: I know. Give me one moment. I have to bow."
+      ] },
+    { "goal": "lead", "who": ["ottoline"], "to": [-344.0, -146.8], "radius": 8.0, "guards": "alarm",
+      "text": "She bowed. Now they know. Get Ottoline out and across the road.",
+      "says": ["Man at the desk: Wait. That's the woman from the staircase! She's dead!"] },
+    { "goal": "lose_wanted", "text": "Get away from the motel until it is quiet." },
+    { "goal": "talk", "text": "Call Ottoline.",
+      "lines": [
+        "Remy: You bowed.",
+        "Ottoline: They clapped, Remy. Nine men in bad jackets. Do you know what that is like?",
+        "Remy: You could have been shot.",
+        "Ottoline: I have been shot. Eleven times. Nobody ever clapped.",
+        "Remy: So you have a theatre.",
+        "Ottoline: I have a lease, forty chairs and a hole in the roof. And I know how she goes on."
+      ] }
+  ],
+  "thanks": "$n. The youngest one has written to me. He would like to know what I thought of his posture.",
+  "news": { "chrome-hours": "The Sunray Motel was inspected by its head office. It has no head office. The carpet will be changed all the same." }
+}

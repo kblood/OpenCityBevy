@@ -1,6 +1,10 @@
 //! Messages between the crowd and other systems that the contract does not have yet.
 
 use crate::lights::Lamp;
+pub use crate::{
+    meet::{How, Met, Nearby},
+    temper::Sort,
+};
 use bevy::prelude::*;
 use oc_contract::Crime;
 use std::collections::BTreeMap;
@@ -29,6 +33,10 @@ pub struct CallStopped {
 #[derive(Resource, Clone, Debug, Default)]
 pub struct WalkLights(pub BTreeMap<String, [Lamp; 2]>);
 
+/// The player goes about with a hidden face: people step aside and look. **The wardrobe writes it**, by way of core.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Masked(pub bool);
+
 /// Somebody presses the button at a signalled crossing. Written by the crowd, **answered by traffic** with a walk signal.
 #[derive(Message, Clone, Debug)]
 pub struct CrossingCall {
@@ -37,9 +45,27 @@ pub struct CrossingCall {
     pub axis: usize,
 }
 
+/// Whoever is released to the crowd in the same frame, or was in the last one, walks on in peace instead of running away. Written by
+/// whoever had them, **this crate answers it**.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct StrollOn {
+    pub who: Entity,
+}
+
 /// Money falls to the ground; the player picks it up by walking over it. Anybody may write it, **this crate answers it**.
 #[derive(Message, Clone, Copy, Debug)]
 pub struct DropCash {
     pub at: Vec3,
     pub amount: i64,
+}
+
+/// Who is beside the player: to talk to, to overhear, to walk behind. Written by the crowd each frame in `Phase::Think`.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Meeting(pub Nearby);
+
+/// The player has talked with one of the crowd, or followed them. Whoever leads the talk writes it, **this crate answers it**.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Treat {
+    pub who: Entity,
+    pub how: How,
 }

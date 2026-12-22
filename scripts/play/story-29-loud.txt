@@ -13,7 +13,8 @@ board tolvan_box 40
 taxi -8 592 4 6
 taxi 4 601 4 6
 shot gate
-taxi 54 601 4 7
+taxi 48 601 4 5
+taxi 60 595 4 4
 hold space 2
 reach 5 take a pass
 out
@@ -30,14 +31,20 @@ reach 5 beside the parked
 board army_truck 40
 reach 10 five stars
 shot five-stars
-taxi 58 601 5 8
-taxi 10 601 6 12
+# Whoever drives slowly is pulled out.
+taxi 62 607 5 8
+taxi 48 601.5 8 13
+taxi 8 601 8 16
 state
 shot out
 bring -560 -320 0
 until nostars 200
 reach 10 hide the truck
-hop 90 phone
+# The yard is off the road, behind a row of trees.
+bring 290 404 0
+taxi 286 418 2.5 4
+hold space 1
+reach 20 phone
 shot hidden
 won 60
 wait 3

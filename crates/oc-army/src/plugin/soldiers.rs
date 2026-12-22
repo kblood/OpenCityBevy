@@ -11,8 +11,8 @@ use crate::{
 use bevy::prelude::*;
 use oc_city::collide::World as Solids;
 use oc_contract::{
-    Act, Alarm, AlarmKind, Attack, Body, Clock, Dead, Fired, Fx, GetIn, GetOut, GiveWeapon, Health, Restored, Role, Seated, Setback, Town,
-    Walk,
+    Act, Alarm, AlarmKind, Attack, Body, Clock, Dead, Fired, Fx, GetIn, GetOut, GiveWeapon, Health, Muffled, Restored, Role, Seated,
+    Setback, Town, Walk,
 };
 
 /// Seconds between two looks of one soldier.
@@ -105,6 +105,7 @@ pub fn hear(
     mut restored: MessageReader<Restored>,
     ships: Query<&Body, With<super::extras::Ship>>,
     mut troops: Query<(Entity, &Body, &mut Trooper, &Health), Without<Dead>>,
+    quiet: Query<&Muffled>,
 ) {
     let p = &mut *army;
     let now = clock.seconds;
@@ -124,9 +125,10 @@ pub fn hear(
             continue;
         }
         let way = f.to - f.from;
+        let heard = Muffled::reach(quiet.get(f.by).ok(), 110.0);
         for (who, body, mut t, _) in &mut troops {
             let chest = body.at + Vec3::Y * 1.2;
-            if chest.distance(f.from) > 110.0 {
+            if chest.distance(f.from) > heard && f.hit != Some(who) {
                 continue;
             }
             // They hear where it came from; a shot at one of them is answered.

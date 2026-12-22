@@ -5,7 +5,7 @@ use oc_city::collide::{Kind as Solid, Obb, World};
 use oc_figures::{
     acts::Doing,
     body,
-    figure::{Carries, Figure, Load, Now, Perch, Seat},
+    figure::{Carries, Figure, Holds, Load, Now, Perch, Seat},
     limp::{Bumper, Limp},
     looks::{FieldDress, Kind, Looks},
     pastime::{self, HELD, LIPS, Meal, TABLE, UMBRELLAS},
@@ -229,18 +229,19 @@ fn feet_that_are_down_do_not_slide() {
 
 #[test]
 fn stairs_are_climbed_on_the_steps() {
-    for up in [true, false] {
+    for (up, speed) in [(true, 1.4), (false, 1.4), (false, 3.2)] {
         let solids = stairs(up);
-        let (mut z, mut y) = (-0.5, solids.ground(Vec2::new(0.0, -0.5), 9.0, 0.0));
-        let mut f = person(6);
+        let mut z = if up { -0.5 } else { 0.95 };
+        let mut y = solids.ground(Vec2::new(0.0, z), 9.0, 0.0);
+        let (start, mut f) = (y, person(6));
         let [slid, under, _] = walk(&mut f, &solids, 5.5, |t| {
-            z += along(t, 1.4, 6.0) * DT;
+            z += along(t, speed, 6.0) * DT;
             // As core lifts a body onto a step.
             y += (solids.ground(Vec2::new(0.0, z), y + 0.45, 0.14) - y) * (1.0 - (-22.0 * DT).exp());
             (Vec3::new(0.0, y, z), 0.0, Doing::Move)
         });
-        assert!(z > 5.0);
-        assert!(slid < 0.02 && under < 0.05, "up {up}: slid {slid}, {under} in a step");
+        assert!((y - start).abs() > 3.0);
+        assert!(slid < 0.02 && under < 0.05, "up {up}, {speed} m/s: slid {slid}, {under} in a step");
     }
 }
 
@@ -270,11 +271,42 @@ fn soles_lie_on_a_slope() {
 #[test]
 fn whoever_is_put_on_an_edge_stands_on_it() {
     let jetty = World::from_boxes(vec![Obb::new(Vec3::new(5.0, 2.5, 0.0), Vec3::new(10.0, 5.0, 4.0), 0.0, 0.0, Solid::Floor)]);
-    let mut f = person(1);
-    for _ in 0..60 {
-        f.update(&Now { at: Vec3::new(0.02, 5.0, 0.0), ..now(&jetty) });
-        let low = LEG.map(|leg| f.bones[leg + 2].translation.y).into_iter().fold(f.bones[HIPS].translation.y - 0.7, f32::min);
-        assert!((5.0..5.4).contains(&low), "{low}");
+    // Put there, and come down on it from a jump.
+    for drop in [0.0, 1.0] {
+        let mut f = person(1);
+        for i in 0..60 {
+            let y = 5.0 + (drop - 7.0 * (i as f32 * DT).powi(2)).max(0.0);
+            f.update(&Now { at: Vec3::new(0.02, y, 0.0), ..now(&jetty) });
+            let low = LEG.map(|leg| f.bones[leg + 2].translation.y).into_iter().fold(f.bones[HIPS].translation.y - 0.7, f32::min);
+            assert!((5.0..5.4 + drop).contains(&low), "from {drop} m, frame {i}: {low}");
+        }
+    }
+}
+
+/// Up to the edge of a quay people go as on any ground: the foot that steps out over it does not reach for the bottom.
+#[test]
+fn nobody_sinks_before_an_edge() {
+    // The lowest hips and ankles over the ground, on the way to z = 0.
+    let lowest = |solids: &World, high: f32, speed: f32, mut z: f32| {
+        let (mut f, mut low) = (person(6), [f32::MAX; 2]);
+        while z < 0.0 {
+            f.update(&Now { at: Vec3::new(0.0, high, z), ..now(solids) });
+            let y = |bone: usize| f.bones[bone].translation.y - high;
+            low = [low[0].min(y(HIPS)), low[1].min(y(LEG[0] + 2)).min(y(LEG[1] + 2))];
+            z += speed * DT;
+        }
+        low
+    };
+    for (speed, high) in [(1.4, 1.2), (1.4, 5.0), (3.6, 1.2), (3.6, 5.0), (5.5, 5.0)] {
+        let middle = Vec3::new(0.0, high / 2.0, -10.0);
+        let quay = World::from_boxes(vec![Obb::new(middle, Vec3::new(8.0, high, 20.0), 0.0, 0.0, Solid::Floor)]);
+        for from in [-6.0, -6.2, -6.4, -6.6, -6.8, -7.0] {
+            let (flat, edge) = (lowest(&World::default(), 0.0, speed, from), lowest(&quay, high, speed, from));
+            assert!(
+                edge[0] > flat[0] - 0.08 && edge[1] > flat[1] - 0.04,
+                "{speed} m/s, {high} m, from {from}: {edge:?}, on flat ground {flat:?}"
+            );
+        }
     }
 }
 
@@ -720,6 +752,28 @@ fn swimmers_keep_their_heads_out_and_divers_lead_with_them() {
     }
 }
 
+/// Straight down and then nothing: the water slows a diver the way the water crate does it.
+#[test]
+fn a_diver_who_stops_levels_out_within_a_second() {
+    let mut s = Swims::new(Vec3::Y * (TREADING - 3.0));
+    let lean = |s: &Swims| (s.joint(HEAD) - s.joint(HIPS)).angle_between(Vec3::Y);
+    s.swim(Way::Under, Vec3::Y * -1.25, 1.5);
+    let down = lean(&s);
+    assert!((2.0..2.75).contains(&down), "on the way down, but not upside down: {down}");
+    let mut speed = -1.25;
+    for _ in 0..(1.0 / DT) as usize {
+        speed += (0.12 - speed) * (1.0 - (-3.0 * DT).exp());
+        s.step(&World::default(), Some(Way::Under), Vec3::Y * speed);
+    }
+    let mut least = f32::MAX;
+    for _ in 0..(3.0 / DT) as usize {
+        s.step(&World::default(), Some(Way::Under), Vec3::Y * 0.12);
+        assert!((0.4..1.35).contains(&lean(&s)), "hovers at {}", lean(&s));
+        least = least.min((s.joint(LEG[0] + 2).y - s.joint(HEAD).y).abs());
+    }
+    assert!(s.leap < 0.22 && least > 0.5, "leaps {}, feet {least} from the head's height", s.leap);
+}
+
 /// Off the quay, about in the water, down, up again, up the ladder and away on foot.
 #[test]
 fn in_and_out_of_the_water_without_leaps() {
@@ -998,6 +1052,52 @@ fn both_hands_stay_on_a_box() {
             let chest = turned_to(Vec3::from(f.bones[CHEST].translation)).z.abs() - half.z;
             assert!(chest > 0.08, "{seed}, {t:.2} s: the box {chest} from the back");
         }
+    }
+}
+
+/// The hands are where a rod, a ball and a club are, also while those move; and the way there has no leaps.
+#[test]
+fn hands_are_on_what_they_hold() {
+    let flat = World::default();
+    let holds = |hands: [[f32; 3]; 2], fists, bent| Holds { hands: hands.map(Vec3::from), fists, bent };
+    let rod = |w: f32| {
+        let (from, up) = (Vec3::new(-0.09, 1.10, 0.31).lerp(Vec3::new(-0.17, 1.30, 0.31), w), 0.9 + 1.1 * w);
+        Holds { hands: [-0.08, 0.14].map(|d: f32| from + Vec3::new(0.0, up.sin(), up.cos()) * d), fists: true, bent: false }
+    };
+    let ball = |y: f32| holds([[0.125, y, 0.34], [-0.125, y, 0.34]], false, false);
+    let club = |x: f32| holds([[x, 0.88, 0.345], [x, 0.80, 0.37]], true, true);
+    for seed in 0..3 {
+        let mut f = Figure::new(Looks::new(Kind::Player, seed), seed as f32);
+        let mut old: Option<Vec<Vec3>> = None;
+        for i in 0..480 {
+            let t = i as f32 * DT;
+            let part = (t % 1.0 * 1.5).min(1.0);
+            let h = match t {
+                ..1.0 => None,
+                1.0..3.0 => Some(rod(part)),
+                3.0..5.0 => Some(ball(1.32 - 0.25 * part)),
+                5.0..7.0 => Some(club(0.12 * part - 0.1)),
+                _ => None,
+            };
+            f.update(&Now { yaw: 0.7, load: h.map(Load::Thing), ..now(&flat) });
+            let joints: Vec<Vec3> = f.bones.iter().map(|b| Vec3::from(b.translation)).collect();
+            if let Some(old) = old.filter(|_| t % 1.0 > 1.5 * DT) {
+                let leap = joints.iter().zip(old).map(|(a, b)| a.distance(b)).fold(0.0, f32::max);
+                assert!(leap < 0.17, "{seed}, {t:.2} s: a joint leaps {leap}");
+            }
+            old = Some(joints);
+            // Whoever takes something up needs a moment for it.
+            let Some(h) = h.filter(|_| t % 2.0 >= 1.5 || t % 2.0 < 1.0 && t % 1.0 > 0.6) else { continue };
+            for (k, goal) in h.hands.into_iter().enumerate() {
+                let deep = f.frame.palm * if h.fists { 0.62 } else { 1.0 };
+                let palm = f.bones[ARM[k] + 2].transform_point3(Vec3::NEG_Y * deep);
+                let off = palm.distance(Quat::from_rotation_y(0.7) * goal);
+                assert!(off < 0.05, "{seed}, {t:.2} s: hand {k} is {off} off");
+            }
+            let head = f.bones[HEAD].translation.y;
+            assert!(if h.bent { head < 1.5 } else { head > 1.3 }, "{seed}, {t:.2} s: the head at {head}");
+        }
+        assert!(f.bones[ARM[1] + 2].translation.y < 1.0, "{seed}: the arms hang again");
     }
 }
 

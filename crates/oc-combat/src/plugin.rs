@@ -2,11 +2,16 @@
 
 mod aboard;
 mod blows;
+mod foes;
 mod hurts;
 mod loot;
 mod orders;
 mod shots;
+mod throw;
 mod trip;
+mod wheel;
+
+pub use throw::Launch;
 
 use crate::{
     cover::Cover,
@@ -14,7 +19,10 @@ use crate::{
     health::Balance,
     melee::{Fighter, Turns},
     trace::{Car, Pose, Someone},
-    wants::{AimHelp, Blackout, Cuffed, HandsFull, InCover, ShotCar, TurnView, Unarmed, Wields},
+    wants::{
+        AimHelp, Aimed, Blackout, Blast, Breathing, Choked, Cuffed, Fits, HandsFull, InCover, Incoming, Scope, ShotCar, TurnView, Unarmed,
+        WheelNow, Wields,
+    },
     weapons::{Arms, Recoil, find},
 };
 use bevy::{
@@ -30,11 +38,27 @@ impl Plugin for CombatPlugin {
         app.add_message::<ShotCar>()
             .add_message::<Cuffed>()
             .add_message::<TurnView>()
+            .add_message::<Blast>()
+            .add_message::<throw::Launch>()
+            .add_message::<Say>()
+            .init_resource::<Aimed>()
+            .init_resource::<Scope>()
+            .init_resource::<Breathing>()
+            .init_resource::<Choked>()
+            .init_resource::<Incoming>()
+            .init_resource::<foes::Foes>()
+            .init_resource::<WheelNow>()
+            .init_resource::<Fits>()
+            .init_resource::<wheel::Hand>()
+            .init_resource::<throw::Burning>()
             .init_resource::<Held>()
             .init_resource::<AimHelp>()
             .init_resource::<Blackout>()
             .init_resource::<InCover>()
             .init_resource::<Unarmed>()
+            .init_resource::<crate::wants::Lenient>()
+            .init_resource::<crate::wants::TeamSmoke>()
+            .init_resource::<crate::wants::GasOut>()
             .init_resource::<trip::Away>()
             .init_resource::<Manners>()
             .insert_resource(Luck(Dice(0x0C0B)));
@@ -42,14 +66,47 @@ impl Plugin for CombatPlugin {
         let running = |keys: Res<Pressed>| keys.focus != Focus::Paused;
         app.add_systems(
             Update,
-            (orders::equip, orders::others, orders::player, orders::steer, aboard::show)
+            (
+                orders::equip,
+                orders::others,
+                foes::plan,
+                orders::player,
+                throw::player,
+                foes::choke,
+                orders::steer,
+                throw::flee,
+                throw::offer,
+                aboard::show,
+            )
                 .chain()
                 .after(Phase::Think)
                 .before(Phase::Move)
                 .run_if(resource_exists::<Town>)
                 .run_if(running),
         );
-        app.add_systems(Update, (shots::shoot, blows::strike).chain().in_set(Phase::Contact).run_if(resource_exists::<Town>));
+        app.add_systems(
+            Update,
+            (wheel::turn, throw::grab).chain().after(Phase::Input).before(Phase::Think).run_if(resource_exists::<Town>),
+        );
+        app.add_systems(
+            Update,
+            (
+                shots::shoot,
+                blows::strike,
+                throw::launch,
+                throw::forget,
+                throw::shot_at,
+                throw::fly,
+                throw::burn,
+                throw::smoke,
+                throw::gas,
+                foes::mark,
+                foes::gas_out,
+            )
+                .chain()
+                .in_set(Phase::Contact)
+                .run_if(resource_exists::<Town>),
+        );
         app.add_systems(
             Update,
             (
@@ -121,6 +178,11 @@ pub struct Combatant {
     sits: bool,
     stowed: Option<&'static str>,
     shake: Shake,
+    /// The arm goes back for a throw until then, and when the last one left the hand.
+    wind: Option<f64>,
+    /// What the player's arm goes back with.
+    winds: Option<crate::throw::Thing>,
+    threw: f64,
     /// The act written here last, so that nobody else's is undone.
     act: Option<Act>,
 }
@@ -159,7 +221,8 @@ impl Combatant {
     /// A drawn gun among people is a crime of its own.
     fn show_gun(&mut self, id: Entity, at: Vec3, people: &[Someone<Entity>], now: f64, out: &mut Out) {
         let company = |s: &Someone<Entity>| s.id != id && s.at.xz().distance(at.xz()) < 12.0 && s.pose != Pose::Lying;
-        if self.raised > 0.5 && now - self.shown_at > 8.0 && people.iter().any(company) {
+        let harmless = self.arms.thrown().is_some_and(|t| t.thing.feared() == 0.0);
+        if !harmless && self.raised > 0.5 && now - self.shown_at > 8.0 && people.iter().any(company) {
             self.shown_at = now;
             out.alarm.write(Alarm { at, kind: AlarmKind::WeaponDrawn, by: Some(id), reach: 12.0 });
             out.crime.write(Crime { kind: CrimeKind::WeaponShown, by: id, victim: None, at });
@@ -170,6 +233,7 @@ impl Combatant {
         self.fighter.stop(until);
         (self.trigger, self.press_until, self.raised, self.cover, self.low, self.shield, self.blind) =
             (None, 0.0, 0.0, None, None, None, None);
+        self.wind = None;
         if let Some(c) = self.arms.held_mut() {
             c.rounds.stop_reload();
         }
@@ -234,6 +298,7 @@ struct Out<'w> {
     effect: MessageWriter<'w, Effect>,
     car: MessageWriter<'w, ShotCar>,
     turn: MessageWriter<'w, TurnView>,
+    launch: MessageWriter<'w, throw::Launch>,
 }
 impl Out<'_> {
     fn sound(&mut self, name: &str, at: Vec3, volume: f32) {
