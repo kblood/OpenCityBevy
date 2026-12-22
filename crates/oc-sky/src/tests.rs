@@ -190,7 +190,7 @@ fn the_pool_keeps_its_caps_and_empties() {
 fn a_firework_is_a_wide_ball_that_lights_the_beach_and_costs_less_in_the_smallest_picture() {
     let atlas = art::Faces::default().pack();
     let (at, eye) = (Vec3::Y * 90.0, Vec3::new(0.0, 1.5, 100.0));
-    for (fine, bits, most) in [(true, 66, 256), (false, 30, 100)] {
+    for (fine, bits, most) in [(true, 72, 256), (false, 30, 100)] {
         let mut pool = Pool::default();
         pool.firework(at, 0x62b8ff, 1.0, fine, 1.0);
         assert_eq!((pool.bits(), pool.lights()), (bits, 1));

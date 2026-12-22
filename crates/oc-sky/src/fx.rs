@@ -219,9 +219,10 @@ impl Pool {
         let mix = |to: f32, by: f32| own.map(|c| (c as f32 + (to - c as f32) * by) as u8);
         let (pale, deep) = (mix(255.0, 0.5), mix(0.0, 0.4));
         self.add(Bit { life: 0.25, size: (4.0 * size, 9.0 * size), solid: 0.9, ..shine(at, Sprite::Halo, 0xfff4dc) });
-        self.add(Bit { colour: deep, life: 1.3, size: (12.0 * size, 22.0 * size), solid: 0.5, ..shine(at, Sprite::Halo, colour) });
+        // Soon gone and smaller than the ball, or it would look like a thing with prickles.
+        self.add(Bit { colour: deep, life: 0.6, size: (8.0 * size, 15.0 * size), solid: 0.45, ..shine(at, Sprite::Halo, colour) });
         // Seen from the beach a dot of the picture is half a metre, and a star of the sky five dots.
-        let (stars, white, wide) = if fine { (28, 8, 1.0) } else { (14, 0, 1.4) };
+        let (stars, white, wide) = if fine { (32, 6, 1.0) } else { (14, 0, 1.4) };
         let turn = self.roll.between(0.0, std::f32::consts::TAU);
         for i in 0..stars {
             // Evenly over the ball. The air stops them less up and down, so they start slower that way.
@@ -231,7 +232,7 @@ impl Pool {
             let velocity = Vec3::new(c * out, up * 0.65, s * out) * self.roll.between(30.5, 35.5) * size;
             let (life, half) = (self.roll.between(1.6, 2.4), self.roll.between(0.7, 0.95) * size * wide);
             let star = Bit { velocity, life, size: (half, half * 0.6), fall: 3.2, drag: 1.3, ..shine(at, Sprite::Block, colour) };
-            self.add(Bit { size: (half * 0.6, half * 0.3), shape: Form::Streak(0.25), ..star });
+            self.add(Bit { size: (half * 0.6, half * 0.3), shape: Form::Streak(0.4), ..star });
             self.add(Bit { colour: pale, ..star });
         }
         for _ in 0..white {
