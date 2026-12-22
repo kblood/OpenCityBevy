@@ -1,6 +1,6 @@
 // The checks every aircraft passes before it is written: triangles, winding, normals, closed bodies, seats in the cabin, gear on the ground,
 // hinges, rotors that turn free, solids that fit, and floats that carry the seaplane.
-import { add, clamp, cross, dot, len, round, sub, unit, volume } from './aircraftkit.mjs';
+import { add, cross, dot, len, round, sub, turned, unit, volume } from './aircraftkit.mjs';
 
 const TURNS = /rotor$|^propeller|_blur$/, SWING = /^(aileron|elevator|rudder)/, HEAD = 0.84;
 const key = p => p.slice(0, 3).map(v => Math.round(v * 2000)).join();
@@ -41,7 +41,7 @@ export function check(craft) {
     if (y - 0.32 - floor < 0.03) fail(`seat ${i}: the feet go through the floor`);
     const over = cuts(body, x + 0.003, z - 0.03).find(h => h > y + 0.62); if (over !== undefined && over < y + HEAD) fail(`seat ${i}: head at ${round(y + HEAD)}, something at ${over}`);
     const room = (h, half, dz) => { const w = form.wide(z + dz, y + h, h < 0 ? 0.01 : wall); if (w < Math.abs(x) + half) fail(`seat ${i}: ${half} m half width does not fit at height ${round(y + h)}: ${round(w)} from the middle, seat at ${x}`); };
-    if (!craft.open) { room(0, 0.17, 0); room(0.5, 0.21, -0.05); room(0.78, 0.09, -0.03); }
+    if (!craft.open) { room(0, 0.17, 0); room(0.5, 0.21, -0.05); room(0.78, 0.09, -0.03); room(0.8, 0.085, -0.13); }
     if (!craft.open) for (const p of points(body)) if (Math.abs(p[0] - x) < 0.24 && Math.abs(p[2] - z - 0.1) < 0.241 && p[1] > floor + 0.005 && p[1] < y - 0.08 && Math.abs(p[0]) < Math.abs(x) + 0.23 && Math.abs(Math.abs(p[2] - z - 0.1) - 0.24) < 1e-3 && form.wide(p[2], p[1]) < Math.abs(p[0])) { fail(`seat ${i} pokes through the belly at ${p}`); break; }
     if (z > form.z1 || z < form.z0) fail(`seat ${i} lies outside the fuselage`);
     out.seats.forEach((o, j) => { if (j > i && Math.hypot(o.at[0] - x, o.at[2] - z) < 0.44) fail(`seats ${i} and ${j} overlap`); });
@@ -58,6 +58,8 @@ export function check(craft) {
     if (Math.max(...ahead) > 0.02 || Math.max(...ahead) < -0.05) fail(`${name}: reaches ${round(Math.max(...ahead))} m ahead of its hinge`); if (Math.min(...ahead) > -0.12) fail(`${name}: too narrow`);
     const edge = along.filter((_, i) => ahead[i] > -0.05); if (Math.abs(Math.max(...edge) + Math.min(...edge)) > 0.05) fail(`${name}: the pivot is not in the middle of the hinge`);
     const nose = p.filter((_, i) => ahead[i] > -0.02).map((q, i) => len(cross(q, axis))); if (Math.max(...nose) > 0.09) fail(`${name}: its front edge strays ${round(Math.max(...nose))} m from the hinge line`);
+    // One sign for all: a positive turn lifts the trailing edge of ailerons and elevator, and takes that of a rudder to the right.
+    const edge2 = p.reduce((a, q) => q[2] < a[2] ? q : a), to = sub(turned(add(edge2, pivot), pivot, axis, 0.4), add(edge2, pivot)); if (/rudder/.test(name) ? to[0] > -0.04 : to[1] < 0.04) fail(`${name}: turns the wrong way`);
     if (Math.abs(len(axis) - 1) > 1e-3 || axis[/rudder/.test(name) ? 1 : 0] < 0.8) fail(`${name}: odd axis ${axis}`);
   }
   for (const { pen, pivot } of names(craft, n => n === 'wheel')) { const p = points(pen.triangles), r = Math.max(...p.map(q => Math.hypot(q[1] - pivot[1], q[2] - pivot[2]))); if (Math.abs(r - pivot[1]) > 0.003 || Math.abs(Math.min(...p.map(q => q[1]))) > 0.003) fail(`a wheel of ${round(r)} m turns about ${pivot}`); }
@@ -81,4 +83,3 @@ export function check(craft) {
   if (out.kind !== 'heli' && !(out.stallSpeed < out.cruise * 0.7 && out.wingArea > 5 && out.takeOff > 20)) fail('odd flight numbers');
   return { errors: [...new Set(errors)].slice(0, 14), facts };
 }
-export { clamp };

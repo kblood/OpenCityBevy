@@ -2,7 +2,7 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { encodePng } from '../../oc-water/tools/boatkit.mjs';
-import { SIZE, INK, Pen, add, both, clamp, cross, dot, lerp, mul, sub, unit } from './aircraftkit.mjs';
+import { SIZE, INK, Pen, add, both, cross, dot, lerp, mul, sub, turned, unit } from './aircraftkit.mjs';
 
 const GROUND = [112, 118, 110], WATER = [58, 104, 122], AIR = [168, 194, 208], LIGHT = unit([0.5, 0.75, 0.42]);
 
@@ -55,15 +55,17 @@ function sheet(rows) {
 /** A camera on a circle: angle 0 looks at the nose, positive towards the left side. */
 const orbit = (angle, up, far, to) => ({ eye: add(to, [Math.sin(angle) * Math.cos(up) * far, Math.sin(up) * far, Math.cos(angle) * Math.cos(up) * far]), to });
 const flat = t => t.map(p => [...p]);
-const parts = (craft, blur) => craft.parts.filter(p => p.name !== 'glass' && (blur ? !/^(main_rotor|tail_rotor|propeller(_left|_right)?)$/.test(p.name) : !/_blur$/.test(p.name))).flatMap(p => p.pen.triangles);
-const items = (craft, { blur = false, crew = true } = {}) => [{ triangles: parts(craft, blur), skin: craft.skin, tint: craft.tint }, ...(crew ? [{ triangles: people(craft), skin: craft.skin, tint: craft.tint }] : []), { triangles: craft.parts.filter(p => p.name === 'glass').flatMap(p => p.pen.triangles), skin: craft.skin, tint: craft.tint, glass: true }];
+// With `stick` the hinged parts are turned that far, the right aileron the other way.
+const swing = ({ name, pen, pivot, axis }, stick) => { const a = /^(aileron_left|elevator|rudder)/.test(name) ? stick : name === 'aileron_right' ? -stick : 0; return a ? pen.triangles.map(t => t.map(p => [...turned(p.slice(0, 3), pivot, axis, a), ...turned(p.slice(3, 6), [0, 0, 0], axis, a), p[6], p[7]])) : pen.triangles; };
+const parts = (craft, blur, stick) => craft.parts.filter(p => p.name !== 'glass' && (blur ? !/^(main_rotor|tail_rotor|propeller(_left|_right)?)$/.test(p.name) : !/_blur$/.test(p.name))).flatMap(p => swing(p, stick));
+const items = (craft, { blur = false, crew = true, stick = 0 } = {}) => [{ triangles: parts(craft, blur, stick), skin: craft.skin, tint: craft.tint }, ...(crew ? [{ triangles: people(craft), skin: craft.skin, tint: craft.tint }] : []), { triangles: craft.parts.filter(p => p.name === 'glass').flatMap(p => p.pen.triangles), skin: craft.skin, tint: craft.tint, glass: true }];
 
 /** Three sheets: large views, the cabin, and cut-outs of a 640 x 360 game picture (60 degrees high) enlarged three times. */
 export function preview(dir, craft) {
   const { out } = craft, span = craft.span, mid = craft.middle, ground = out.kind === 'seaplane' ? WATER : GROUND, all = items(craft), turning = items(craft, { blur: true });
   const big = (a, up, from = all, w = 760, h = 480) => shot(from, { w, h, ...orbit(a, up, span * 3, mid), focal: w * 3 * 0.92, ground });
   const small = (a, up) => shot(all, { w: 378, h: 300, ...orbit(a, up, span * 9, mid), focal: 378 * 9 * 0.94, ground: up < 0.5 ? ground : GROUND });
-  writeFileSync(join(dir, `${out.id}.png`), sheet([[big(0.7, 0.22), big(Math.PI - 0.75, 0.4)], [small(Math.PI / 2, 0.02), small(0, 0.03), small(Math.PI, 0.05), small(Math.PI, Math.PI / 2 - 0.0005)], [big(-0.85, 0.12, turning), big(Math.PI + 0.9, -0.25, all)]]));
+  writeFileSync(join(dir, `${out.id}.png`), sheet([[big(0.7, 0.22), big(Math.PI - 0.75, 0.4)], [small(Math.PI / 2, 0.02), small(0, 0.03), small(Math.PI, 0.05), small(Math.PI, Math.PI / 2 - 0.0005)], [big(-0.85, 0.12, turning), big(Math.PI + 0.9, -0.25, items(craft, { stick: 0.4 }))]]));
   const c = craft.cockpit ?? [0, out.seats[0].at[1] + 0.35, out.seats[0].at[2]], near = (a, up, crew, k = 1) => shot(items(craft, { crew }), { w: 760, h: 480, ...orbit(a, up, 5.5 * k, c), focal: 1350, ground }), hip = out.seats[0].at;
   const inside = shot(items(craft, { crew: false }), { w: 760, h: 480, eye: add(hip, [0, 0.72, 0.02]), to: add(hip, [0, 0.5, 2]), focal: 420, ground });
   writeFileSync(join(dir, `${out.id}-cabin.png`), sheet([[near(0.8, 0.25, true), near(1.45, 0.1, false)], [near(Math.PI - 0.9, 0.35, true), inside]]));
@@ -86,4 +88,3 @@ export function lineup(dir, list) {
   const sky = list.flatMap((c, i) => place(c, [lerp(26, -26, i / Math.max(1, n - 1)), 14 + (i % 2) * 7, -4 - (i % 3) * 8], i * 0.9 + 0.5));
   writeFileSync(join(dir, 'aircraft-game.png'), sheet([[shot(all, { w: 640, h: 360, eye, to: [-1, 3, 0], focal: 312, ground: GROUND, grow: 2 })], [shot(sky, { w: 640, h: 200, eye: [0, 3, 42], to: [0, 16, 0], focal: 312, ground: GROUND, grow: 2 })]]));
 }
-export { clamp, mul };

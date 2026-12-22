@@ -254,4 +254,6 @@ export const boardView = at => ({ at, from: [0, 1], to: [1, 0], base: 'trim' });
 export function dials(skin, count = 3) {
   const [, , w, h] = skin.views.board.at; for (let i = 0; i < count; i++) for (const y of [0.3, 0.72]) skin.rect('board', (i + 0.5) / count - 1.6 / w, y - 1.5 / h, (i + 0.5) / count + 1.4 / w, y + 1.5 / h, i % 3 === 1 && y > 0.5 ? 'sky' : i % 3 === 2 && y < 0.5 ? 'amber' : 'dial');
 }
+/** A point turned about an axis through a pivot, as the game turns a part (right hand rule). */
+export function turned(p, pivot, axis, angle) { const v = sub(p, pivot), c = Math.cos(angle), s = Math.sin(angle); return add(pivot, add(add(mul(v, c), mul(cross(axis, v), s)), mul(axis, dot(axis, v) * (1 - c)))); }
 export const craft = (out, skin, tint, parts, more) => ({ out: { ...out }, skin, tint, parts: parts.filter(p => p).map(([name, pen, pivot = [0, 0, 0], axis = [0, 1, 0]]) => ({ name, pen, pivot, axis })), ...more });

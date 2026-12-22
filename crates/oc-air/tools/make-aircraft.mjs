@@ -42,6 +42,16 @@ if (!isMainThread) {
   if (bad) { console.error('nothing written'); process.exit(1); }
   const list = ids.map(build); if (dir && list.length > 1) lineup(dir, list);
   mkdirSync(OUT, { recursive: true });
+  writeFileSync(join(OUT, 'PROVENANCE.md'), `# Provenance: aircraft
+
+| What | Source | Licence |
+| --- | --- | --- |
+${Object.keys(MAKE).map(id => `| \`${id}.json\`, \`${id}.png\` | made from numbers by \`crates/oc-air/tools/make-aircraft.mjs\` | MIT, our own work |`).join('\n')}
+
+No outside model, picture, font or name was used. The shapes follow the general build of such aircraft, not one real make; names, numbers and
+liveries are ours, and the patrol helicopter carries the word POLICE without any real force's badge or colours. Run the script again to get the same
+files; it writes nothing when one of its checks fails.
+`);
   for (const { out, skin, parts } of list) {
     const file = { ...out, parts: parts.map(({ name, pen, pivot, axis }) => ({ name, pivot: pivot.map(round), axis: axis.map(round), vertices: pen.triangles.flat() })) };
     writeFileSync(join(OUT, `${out.id}.json`), JSON.stringify(file)); writeFileSync(join(OUT, `${out.id}.png`), encodePng(SIZE, SIZE, skin.data));
