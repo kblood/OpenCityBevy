@@ -114,7 +114,13 @@ fn site(roads: &Roads, lane: usize, s: f32) -> Option<Block> {
     };
     // No truck stands behind these, so nothing gets straight through them.
     let over = back.map(|b| (b[0].0 - HALF_LANE, b[b.len() - 1].0 + HALF_LANE));
-    let barriers = rows(low, high, 3.6).chain(over.into_iter().flat_map(|(low, high)| rows(low, high, 2.4))).collect();
+    // Nor over the grass between the two: a row of its own, from the last concrete here to the first over there.
+    let median = over.into_iter().flat_map(|(near, far)| {
+        let (from, to) = if near > high { (high - 0.6, near + 0.6) } else { (far - 0.6, low + 0.6) };
+        let parts = ((to - from) / 3.2).ceil();
+        (1..parts as usize).map(move |i| (place(from + (to - from) * i as f32 / parts, 2.25 - BARRIERS_BEFORE), yaw))
+    });
+    let barriers = rows(low, high, 3.6).chain(over.into_iter().flat_map(|(low, high)| rows(low, high, 2.4))).chain(median).collect();
     let lanes = across.iter().chain(back.into_iter().copied().flatten()).map(|l| roads.edges[l.1].id.clone()).collect();
     Some(Block { at, yaw, trucks, posts, barriers, lanes })
 }
@@ -167,8 +173,8 @@ mod tests {
         let b = plan(&roads, Vec2::new(20.0, 7.0), Some(PI / 2.0), |_| true).unwrap();
         assert_eq!(b.lanes.len(), 4, "{b:?}");
         assert!(b.trucks.iter().all(|t| t.0.y > 3.0), "{b:?}");
-        // No car of 1.8 m goes straight through over there.
-        for z in [-4.7, -5.8, -7.2, -8.7, -9.8] {
+        // No car of 1.8 m goes straight through over there, nor over the median.
+        for z in [2.4, 1.2, 0.0, -1.2, -2.4, -3.6, -4.7, -5.8, -7.2, -8.7, -9.8] {
             assert!(b.barriers.iter().any(|q| (q.0.y - z).abs() < BARRIER.x / 2.0 + 0.9), "a gap at {z}: {b:?}");
         }
     }

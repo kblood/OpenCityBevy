@@ -1,8 +1,9 @@
 //! Draws the figures to PNG on the CPU, in the light of the game's midday, to judge shapes and poses without a window.
 //!
 //! `cargo run -p oc-figures --example sheet -- <picture> <out.png>`, where `<picture>` is one of `looks`, `close`, `acts`, `fights`, `walk`,
-//! `stairs`, `falls`, `rise`, `props`, `rides`, `driveby`, `water`, `boats`, `slopes`, `uniforms`, `street`; or `bench` for the time
-//! 150 people take. `boats` puts them in the models of `assets/boats`, or of another folder named last, as far as they are there.
+//! `stairs`, `falls`, `rise`, `props`, `rides`, `driveby`, `water`, `boats`, `slopes`, `uniforms`, `pastimes`, `street`, `pavement`; or
+//! `bench` for the time 150 people take. `boats` puts them in the models of `assets/boats`, or of another folder named last, as
+//! far as they are there.
 
 use glam::{Affine3A, Quat, Vec2, Vec3, Vec3Swizzles};
 use oc_city::collide::{Kind as Solid, Obb, World};
@@ -12,7 +13,7 @@ use oc_figures::{
     looks::{FieldDress, Kind, Looks},
     props::{IDS, prop},
     rig::{HIPS, SIDE, smooth},
-    sculpt::Batch,
+    sculpt::{Batch, Sculpt, Shape, Skin},
     swim::{Afloat, Way},
 };
 use std::{error::Error, f32::consts::PI, time::Instant};
@@ -993,23 +994,150 @@ fn props() -> Picture {
     g.picture
 }
 
-/// The size they have in the game: 320 x 180, the player seen from the chase camera and people further and further away.
-fn street() -> Picture {
-    let mut p = Picture::new(320, 180, Vec3::new(0.60, 0.68, 0.76));
+/// Tops of 0.74 and 0.415 m on legs, before and under somebody who sits at the origin.
+fn furniture(table: bool) -> Shape {
+    let (mut s, on) = (Sculpt::default(), Skin::on(HIPS));
+    let mut top = |high: f32, z: f32, wide: f32, deep: f32, colour: u32| {
+        s.cube(Vec3::new(0.0, high - 0.02, z), Vec3::new(wide, 0.04, deep), on, colour);
+        for (x, y) in [(-1.0, -1.0), (-1.0, 1.0), (1.0, -1.0), (1.0, 1.0)] {
+            let leg = Vec3::new(x * (wide / 2.0 - 0.04), (high - 0.04) / 2.0, z + y * (deep / 2.0 - 0.04));
+            s.cube(leg, Vec3::new(0.04, high - 0.04, 0.04), on, 0x50545c);
+        }
+    };
+    top(0.415, -0.03, if table { 0.42 } else { 1.2 }, 0.42, 0x8a6a48);
+    if table {
+        top(0.74, 0.65, 0.80, 0.70, 0x9a7a55);
+    }
+    s.finish()
+}
+
+fn jogger(seed: u32) -> Actor {
+    let looks = Looks::new(Kind::Civilian, seed).in_running_clothes();
+    Actor { figure: Figure::new(looks, seed as f32), doing: Doing::Jog, ..Actor::new(Kind::Civilian, seed) }
+}
+
+/// Somebody at a meal, at this second of the nine it takes.
+fn eater(seed: u32, at: Vec3, yaw: f32, table: bool, second: f32) -> Actor {
+    let mut a = Actor::new(Kind::Civilian, seed);
+    (a.at, a.yaw, a.doing) = (at, yaw, Doing::Eat { table });
+    a.seat = Some(Seat::bench(at, yaw, a.figure.frame.size));
+    a.play((second - seed as f32 - 1.0).rem_euclid(9.0) + 1.0, &World::default());
+    a
+}
+
+/// Each pastime from the front and from behind: phones and an umbrella that opens; umbrellas; the guitar and its beat; meals;
+/// jogging, and below it a run for one's life.
+fn pastimes() -> Picture {
+    let mut g = Grid::new(12, 6, (150, 215));
     let flat = World::default();
-    let mut b = Batch::default();
-    for (a, z) in [(0.0f32, 0.0f32), (8.0, 8.0), (16.0, 16.0), (24.0, 24.0), (32.0, 32.0)] {
-        for x in -4..4 {
-            let first = b.positions.len() as u32;
-            for (dx, dz) in [(0.0, 0.0), (0.0, 8.0), (8.0, 8.0), (8.0, 0.0)] {
-                b.positions.push([x as f32 * 8.0 + dx, 0.0, z + dz - 2.0]);
-                b.normals.push([0, 127, 0, 0]);
-                b.uvs.push([0.0; 2]);
-                b.colours.push(if (x + (a / 8.0) as i32) & 1 == 0 { [110, 110, 112, 0] } else { [118, 118, 120, 0] });
-            }
-            b.indices.extend([0, 1, 2, 0, 2, 3].map(|i| first + i));
+    let high = Vec3::Y * 1.05;
+    let both = |g: &mut Grid, column: usize, row: usize, a: &Actor, more: Option<&Shape>| {
+        let mut b = a.batch();
+        if let Some(shape) = more {
+            b.stiff(shape, &Affine3A::from_rotation_translation(Quat::from_rotation_y(a.yaw), a.at));
+        }
+        g.put(column, row, &b, a.at + high, 4.9, a.yaw + 0.45);
+        g.put(column + 1, row, &b, a.at + high, 4.9, a.yaw + 2.7);
+    };
+    let someone = |seed: u32, doing: Doing, speed: f32, seconds: f32| {
+        let mut a = Actor::new(Kind::Civilian, seed);
+        (a.doing, a.velocity) = (doing, Vec3::Z * speed);
+        a.play(seconds, &flat);
+        a
+    };
+    let film = |both: bool| Doing::Film { both };
+    for (i, (doing, speed)) in [(film(true), 0.0), (film(true), 1.2), (film(false), 0.0), (film(false), 1.2)].into_iter().enumerate() {
+        both(&mut g, 2 * i, 0, &someone(40 + i as u32, doing, speed, 1.3), None);
+    }
+    let mut a = someone(52, Doing::Move, 0.0, 0.5);
+    a.doing = Doing::Umbrella(1);
+    for (column, wait) in [0.07, 0.10, 0.12, 0.3].into_iter().enumerate() {
+        a.play(wait, &flat);
+        g.put(8 + column, 0, &a.batch(), high, 4.9, 0.45);
+    }
+    for i in 0..6 {
+        let speed = if i < 4 { 0.0 } else { 1.4 };
+        both(&mut g, 2 * i, 1, &someone(60 + i as u32, Doing::Umbrella(i as u8), speed, 1.3), None);
+    }
+    for i in 0..3 {
+        both(&mut g, 2 * i, 2, &someone(70 + i as u32, Doing::Guitar, 0.0, 1.3), None);
+    }
+    let mut a = someone(74, Doing::Guitar, 0.0, 1.0);
+    for column in 6..11 {
+        g.put(column, 2, &a.batch(), high, 4.0, 0.1);
+        a.play(0.4, &flat);
+    }
+    let mut far = Batch::default();
+    someone(61, Doing::Umbrella(1), 1.4, 1.0).figure.draw(false, &mut far);
+    g.put(11, 2, &far, high + Vec3::Z * 1.4, 4.9, 0.45);
+    for (i, table) in [true, false].into_iter().enumerate() {
+        for (k, second) in [2.9, 1.05, 7.6].into_iter().enumerate() {
+            let a = eater(80 + (3 * i + k) as u32, Vec3::ZERO, 0.0, table, second);
+            both(&mut g, 6 * i + 2 * k, 3, &a, Some(&furniture(table)));
         }
     }
+    for row in [4, 5] {
+        let mut a = if row == 4 { jogger(91) } else { Actor::new(Kind::Civilian, 91) };
+        a.velocity = Vec3::Z * if row == 4 { 2.8 } else { 3.6 };
+        a.play(1.5, &flat);
+        both(&mut g, 0, row, &a, None);
+        for column in 2..12 {
+            g.put(column, row, &a.batch(), a.at + Vec3::Y * 0.92, 4.4, 1.45);
+            a.play(4.0 * DT, &flat);
+        }
+    }
+    g.picture
+}
+
+/// The pastimes at the size they have in the game.
+fn pavement() -> Picture {
+    let flat = World::default();
+    let mut b = Batch::default();
+    tiles(&mut b);
+    let film = |both: bool| Doing::Film { both };
+    // What, where, looking where to, how fast.
+    let all = [
+        (film(true), 2.0, 2.4, 0.5, 0.0),
+        (film(false), -2.1, 3.0, 2.3, 0.0),
+        (Doing::Umbrella(3), 0.2, 4.6, 3.0, 1.3),
+        (Doing::Umbrella(0), -1.6, 6.5, 0.2, 1.3),
+        (Doing::Guitar, 3.6, 6.2, 2.6, 0.0),
+        (film(true), 5.0, 8.5, 2.9, 0.0),
+        (Doing::Jog, 1.2, 8.0, 3.1, 2.8),
+        (Doing::Jog, -3.4, 10.0, 0.1, 2.8),
+        (Doing::Move, 0.0, 10.5, 3.3, 3.7),
+        (Doing::Umbrella(1), 2.6, 13.0, 3.1, 1.2),
+        (Doing::Umbrella(2), -5.5, 15.0, 1.5, 0.0),
+        (film(false), 6.0, 15.0, 3.6, 0.0),
+        (Doing::Umbrella(3), -3.0, 43.0, 3.1, 1.3),
+        (Doing::Umbrella(2), 4.0, 48.0, 0.1, 1.3),
+        (Doing::Move, 1.0, 46.0, 0.1, 1.3),
+        (Doing::Umbrella(1), 9.0, 60.0, 0.1, 0.0),
+    ];
+    for (i, (doing, x, z, yaw, speed)) in all.into_iter().enumerate() {
+        let mut a = if doing == Doing::Jog { jogger(i as u32) } else { Actor::new(Kind::Civilian, i as u32 + 100) };
+        let seconds = 1.0 + 0.13 * i as f32;
+        (a.doing, a.yaw, a.velocity) = (doing, yaw, Quat::from_rotation_y(yaw) * Vec3::Z * speed);
+        a.at = Vec3::new(x, 0.0, z) - a.velocity * seconds;
+        a.play(seconds, &flat);
+        a.figure.draw(z < 40.0, &mut b);
+    }
+    for (at, yaw, table, second) in [
+        (Vec3::new(-4.2, 0.0, 6.6), 1.3, true, 7.6),
+        (Vec3::new(-2.9, 0.0, 7.0), 4.44, true, 1.0),
+        (Vec3::new(5.6, 0.0, 11.0), 2.8, false, 2.9),
+    ] {
+        eater(120 + at.z as u32, at, yaw, table, second).figure.draw(true, &mut b);
+        b.stiff(&furniture(table), &Affine3A::from_rotation_translation(Quat::from_rotation_y(yaw), at));
+    }
+    from_behind_the_player(&b)
+}
+
+/// The size they have in the game: 320 x 180, the player seen from the chase camera and people further and further away.
+fn street() -> Picture {
+    let flat = World::default();
+    let mut b = Batch::default();
+    tiles(&mut b);
     let kinds =
         [Kind::Civilian, Kind::Officer, Kind::Civilian, Kind::Medic, Kind::Criminal, Kind::Firefighter, Kind::Civilian, Kind::Shopkeeper];
     let acts = [Doing::Move, Doing::Aim(0.0), Doing::Talk, Doing::Move, Doing::HandsUp, Doing::Move, Doing::CallPhone, Doing::Cower];
@@ -1030,7 +1158,23 @@ fn street() -> Picture {
         }
         a.figure.draw(z < 40.0, &mut b);
     }
-    p.draw(&b, &Eye { corner: (0, 0), size: (320, 180), from: Vec3::new(-0.45, 1.95, -3.7), to: Vec3::new(-0.3, 1.45, 2.0), angle: 1.03 });
+    from_behind_the_player(&b)
+}
+
+/// A street of large squares.
+fn tiles(b: &mut Batch) {
+    for z in 0..9 {
+        for x in -4..4 {
+            let at = [(0, 0), (0, 1), (1, 1), (1, 0)].map(|(i, k)| Vec3::new((x + i) as f32, 0.0, (z + k) as f32 - 0.25) * 8.0);
+            quad(b, at, if (x + z) & 1 == 0 { [110, 110, 112, 0] } else { [118, 118, 120, 0] });
+        }
+    }
+}
+
+fn from_behind_the_player(b: &Batch) -> Picture {
+    let mut p = Picture::new(320, 180, Vec3::new(0.60, 0.68, 0.76));
+    let (from, to) = (Vec3::new(-0.45, 1.95, -3.7), Vec3::new(-0.3, 1.45, 2.0));
+    p.draw(b, &Eye { corner: (0, 0), size: (320, 180), from, to, angle: 1.03 });
     p.grown(4)
 }
 
@@ -1135,7 +1279,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         "boats" => boats(args.get(2).map_or("assets/boats", String::as_str)),
         "slopes" => slopes(),
         "uniforms" => uniforms(),
+        "pastimes" => pastimes(),
         "street" => street(),
+        "pavement" => pavement(),
         "bench" => {
             bench();
             return Ok(());

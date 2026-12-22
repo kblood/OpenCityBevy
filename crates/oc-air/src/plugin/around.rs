@@ -191,7 +191,7 @@ pub(super) fn welcome(
             Kind::Plane => "W SPEED UP, THEN S LIFTS OFF · SPACE AND SHIFT ARE THE THROTTLE · F JUMPS OUT",
             Kind::Seaplane => "W SPEED UP ON THE WATER, THEN S LIFTS OFF · SHIFT LESS THROTTLE",
         };
-        notice.write(Notice { text: text.into(), big: false });
+        notice.write(Notice { text: text.into(), big: false, answer: false });
     }
 }
 
@@ -216,7 +216,7 @@ pub(super) fn police_air(
     let before = field.intrudes;
     field.intrudes += clock.dt;
     if before == 0.0 {
-        notice.write(Notice { text: "POLICE HELIPAD · KEEP AWAY".into(), big: false });
+        notice.write(Notice { text: "POLICE HELIPAD · KEEP AWAY".into(), big: false, answer: false });
     }
     // Once after four seconds, then every twenty.
     let calm = wanted.is_none_or(|w| w.stars == 0);

@@ -6,8 +6,9 @@ use bevy::{
     time::TimeUpdateStrategy,
 };
 use oc_contract::*;
-use opencity_bevy::{game::Game, start};
+use opencity_bevy::{doors::Invented, game::Game, start};
 use std::{
+    io::Write,
     path::Path,
     time::{Duration, Instant},
 };
@@ -102,6 +103,7 @@ fn a_life_in_the_joined_city() {
     assert_eq!(cash(&app), oc_economy::money::STARTING_CASH);
     assert!(at(&app, me).distance(spawn) < 6.0, "{} is not {spawn}", at(&app, me));
 
+    broken_off(&mut app, me);
     boats(&mut app, me);
     flight(&mut app, me);
     drivers(&mut app, me);
@@ -366,6 +368,39 @@ fn drivers(app: &mut App, me: Entity) {
     assert!(complained > 0 && back > 0, "{complained} complained, {back} drove on");
 }
 
+/// A car of the traffic whose driver nobody has seen yet: the player lets go of it once they are out, and they walk away.
+fn broken_off(app: &mut App, me: Entity) {
+    let home = at(app, me);
+    let car = app.world_mut().spawn_empty().id();
+    // The empty plaza, where no traffic comes by.
+    let from = Vec3::new(73.0, 0.2, 66.0);
+    let (model, keeper, motion) = ("mote_hatch".into(), Keeper::Civilian, Motion::Guided);
+    let owner = oc_traffic::wants::TRAFFIC;
+    app.world_mut().write_message(MakeCar { entity: car, owner, model, paint: 0xffffff, keeper, at: from, yaw: 0.0, motion });
+    // Beside the driver's door.
+    app.world_mut().write_message(Teleport { who: me, at: from + Vec3::X * 1.6, yaw: 0.0 });
+    run(app, 0.2);
+    app.world_mut().write_message(GetIn { who: me, car, seat: 0, force: true });
+    let driver = (0..150).find_map(|_| {
+        app.update();
+        app.world_mut().query_filtered::<Entity, With<Invented>>().iter(app.world()).next()
+    });
+    let driver = driver.expect("nobody was pulled out");
+    app.world_mut().write_message(Teleport { who: me, at: from + Vec3::X * 5.0, yaw: 0.0 });
+    run(app, 1.0);
+    let stood = at(app, driver);
+    let mind = |app: &App| app.world().resource::<oc_people::plugin::People>().crowd.has(driver.to_bits());
+    assert!(mind(app), "nobody looks after the driver");
+    let gone = (0..240).any(|_| {
+        app.update();
+        app.world().get::<Body>(driver).is_none_or(|b| b.at.distance(stood) > 4.0)
+    });
+    assert!(gone, "the driver stands there for ever");
+    app.world_mut().despawn(car);
+    app.world_mut().write_message(Teleport { who: me, at: home, yaw: 0.0 });
+    run(app, 0.2);
+}
+
 /// Every officer falls as soon as one comes: after the last car of the incident nobody comes any more.
 fn supply(app: &mut App) {
     let (mut fallen, mut quiet) = (0, 0);
@@ -413,6 +448,27 @@ fn count_shots(
     }
 }
 
+/// Whether a soldier on foot could fire at the player now: near, and with no wall, no smoke and nobody else in the line.
+fn a_soldier_could_fire(app: &mut App, me: Entity) -> bool {
+    use oc_army::{flat, guns};
+    let world = app.world_mut();
+    let solids = world.resource::<Town>().solids.clone();
+    let clouds: Vec<Vec3> = world.query_filtered::<&Body, With<oc_army::wants::SmokeCloud>>().iter(world).map(|b| b.at).collect();
+    let mut people =
+        world.query_filtered::<(Entity, &Body, Has<oc_army::wants::Soldier>), (With<Person>, Without<Dead>, Without<Seated>)>();
+    let all: Vec<(Entity, Vec3, bool)> = people.iter(world).map(|p| (p.0, p.1.at, p.2)).collect();
+    let Some(there) = all.iter().find(|p| p.0 == me).map(|p| p.1) else { return false };
+    all.iter().filter(|p| p.2 && p.1.distance(there) < 60.0).any(|p| {
+        let (gun, chest) = (p.1 + Vec3::Y * 1.4, there + Vec3::Y * 1.2);
+        let (way, far) = ((chest - gun).normalize_or_zero(), chest.distance(gun));
+        let others = || all.iter().filter(|o| o.0 != p.0 && o.0 != me).map(|o| flat(o.1));
+        guns::clear_of(flat(gun), flat(chest), others(), 0.9, guns::scatter(far))
+            && others().all(|o| o.distance(flat(there)) > guns::HOLD)
+            && clouds.iter().all(|c| c.distance(gun + way * (*c - gun).dot(way).clamp(0.0, far)) > 5.0)
+            && solids.sweep(gun, way, far, 0.05) >= far - 0.35
+    })
+}
+
 /// Police and then soldiers shoot at a player who never fires: the street runs, and nobody comes strolling in.
 fn bystanders(app: &mut App, me: Entity) {
     use oc_people::plugin::People;
@@ -436,6 +492,8 @@ fn bystanders(app: &mut App, me: Entity) {
     let (mut calm, mut total, mut strolled_in) = (0, 0, Vec::new());
     let (mut places, mut known) = (Vec::new(), std::collections::HashSet::new());
     let (mut police, mut army) = (0, 0);
+    // In tenths of a second, since the first soldier came near on foot: all, those with a free line of fire, and with officers about.
+    let (mut fight, mut free, mut crowded) = (0, 0, 0);
     for tenth in 0..1500 {
         if tenth % 30 == 0 {
             app.world_mut().write_message(oc_police::wants::SetStars { stars: 5 });
@@ -465,12 +523,30 @@ fn bystanders(app: &mut App, me: Entity) {
             }
         }
         (police, army) = shots.iter().fold((0, 0), |n, s| if s.2 { (n.0, n.1 + 1) } else { (n.0 + 1, n.1) });
-        let since = shots.iter().find(|s| s.2).map_or(0.0, |s| now - s.0);
-        if police >= 20 && army >= 10 && since > 8.0 {
+        let here = at(app, me);
+        let world = app.world_mut();
+        let mut uniforms = world.query_filtered::<(&Person, &Body, Has<oc_army::wants::Soldier>), (Without<Dead>, Without<Seated>)>();
+        let near = |soldier: bool, reach: f32, p: (&Person, &Body, bool)| {
+            p.0.role == Role::Officer && p.2 == soldier && p.1.at.distance(here) < reach
+        };
+        if fight > 0 || uniforms.iter(world).any(|p| near(true, 60.0, p)) {
+            fight += 1;
+            // They warn first, and the police need a moment to get out of the way.
+            crowded += (fight > 200 && uniforms.iter(world).filter(|p| near(false, 15.0, *p)).count() > 1) as u32;
+            free += a_soldier_could_fire(app, me) as u32;
+        }
+        if fight >= 600 {
             break;
         }
     }
-    assert!(police >= 20 && army >= 10, "{police} shots by the police, {army} by soldiers");
+    // Also when it passes, which `println!` would not show.
+    let _ = writeln!(std::io::stderr(), "joined: {police} shots by the police, {army} by soldiers, {calm} of {total} looks were calm");
+    let times = format!("{fight} tenths of a second with soldiers, {free} with a free line of fire, {crowded} with officers in the way");
+    let _ = writeln!(std::io::stderr(), "joined: {times}");
+    assert!(police >= 20 && army >= 10, "{police} shots by the police, {army} by soldiers; {times}");
+    // The army is a lasting danger: the police make way, so that soldiers have a line of fire, and they use it.
+    assert!(fight >= 600 && crowded * 4 < fight && free * 4 > fight, "{times}");
+    assert!(army * 20 > free, "{army} shots by soldiers; {times}");
     assert!(calm * 20 <= total, "{calm} of {total} stroll or chat beside the guns");
     assert!(strolled_in.is_empty(), "came into the fight: {strolled_in:?}");
     let left = about(app, 45.0);

@@ -4,8 +4,10 @@
 use crate::{
     build::Block,
     groups::{GROUPS, Group},
+    sense::clear,
 };
 use glam::{Vec2, Vec3};
+use oc_city::collide::World;
 use serde::Deserialize;
 use std::sync::LazyLock;
 
@@ -40,6 +42,8 @@ pub struct Layout {
     pub shelves: Vec<Vec3>,
     /// Places with a name that a story can ask for.
     pub marks: Vec<(&'static str, Vec3)>,
+    /// Where something may land, and how far around nobody of theirs stands or walks: the largest rotor and a little more.
+    pub pads: Vec<(Vec3, f32)>,
     pub loot: Vec<Loot>,
     /// Where a stolen car stands whose key lies here.
     pub key_car: Option<(Vec3, f32)>,
@@ -143,6 +147,34 @@ impl Layout {
         let d = Vec2::new(p.x - self.at.x, p.z - self.at.z).abs() - self.half;
         d.max(Vec2::ZERO).length()
     }
+    /// On foot from somewhere along the car's way: beside that way to its end, and in by the first way in. Straight to the farthest
+    /// place on it that he can walk to without a turn.
+    pub fn from_the_street(&self, world: &World, from: Vec3) -> Vec<Vec3> {
+        let here = Vec2::new(from.x, from.z);
+        let stands = |p: Vec2| Vec3::new(p.x, world.ground(p, from.y + 1.0, 0.0), p.y);
+        let near = |w: &[Vec2]| {
+            let way = w[1] - w[0];
+            w[0] + way * ((here - w[0]).dot(way) / way.length_squared().max(0.01)).clamp(0.0, 1.0)
+        };
+        let legs = self.drive.windows(2).enumerate().map(|(k, w)| (k, near(w)));
+        let nearest = legs.min_by(|a, b| a.1.distance(here).total_cmp(&b.1.distance(here)));
+        // Not back to where he almost stands already: several get out there.
+        let along = nearest.into_iter().flat_map(|(k, p)| [p].into_iter().chain(self.drive[k + 1..].iter().copied()));
+        let mut way: Vec<Vec3> = along.skip_while(|p| p.distance(here) < 3.0).map(stands).collect();
+        way.push(self.ways[0].1);
+        let straight = |to: Vec3| {
+            let side = Vec3::new(to.z - from.z, 0.0, from.x - to.x).normalize_or_zero() * 0.4;
+            [(side, 0.5), (-side, 0.5), (side, 1.2), (-side, 1.2)].iter().all(|(s, y)| {
+                let by = *s + Vec3::Y * *y;
+                clear(world, from + by, to + by)
+            })
+        };
+        let first = way.iter().rposition(|p| straight(*p)).unwrap_or(0);
+        let mut path = vec![from];
+        path.extend(&way[first..]);
+        path.push(self.guards[0].stops[0].at);
+        path
+    }
     /// The safe, with its door shut or open.
     pub fn safe_blocks(&self, open: bool) -> Vec<Block> {
         let block = |low: Vec3, high: Vec3, colour: u32| {
@@ -232,6 +264,9 @@ struct Raw<'a> {
     shelves: Vec<P3>,
     #[serde(default, borrow)]
     marks: Vec<(&'a str, f32, f32, f32)>,
+    /// The middle and the radius.
+    #[serde(default)]
+    pads: Vec<[f32; 4]>,
     loot: Vec<RawLoot<'a>>,
     #[serde(default)]
     key_car: Option<[f32; 4]>,
@@ -491,6 +526,7 @@ fn build(r: Raw<'static>) -> Result<Layout, String> {
         safe_yaw: r.safe[3].to_radians(),
         shelves: r.shelves.into_iter().map(place).collect(),
         marks: r.marks.iter().map(|m| (m.0, place([m.1, m.2, m.3]))).collect(),
+        pads: r.pads.iter().map(|&[x, y, z, far]| (place([x, y, z]), far)).collect(),
         loot: r.loot.iter().map(|l| Loot { id: l.id, what: l.what, at: place(l.at), worth: l.worth, name: l.name }).collect(),
         key_car: r.key_car.map(|k| (place([k[0], k[1], k[2]]), k[3].to_radians())),
         guards: r.guards.into_iter().map(post).collect(),

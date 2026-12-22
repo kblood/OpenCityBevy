@@ -8,6 +8,7 @@ use crate::{
     gait::{Gait, Ground},
     limp::{Bumper, Limp},
     looks::Looks,
+    pastime::{self, HELD, LIPS, Meal, On, PLATE, TABLE, TASTED, Thing},
     props::{Hold, Prop, parcel, prop},
     rig::*,
     sculpt::{Batch, Shape},
@@ -28,6 +29,9 @@ pub enum Perch {
     /// Sits and pulls: the back goes with the hands.
     Row,
 }
+
+/// How high the hips are on a bench, for a body of size 1.
+const BENCH: f32 = 0.50;
 
 /// Where somebody sits, in the world.
 #[derive(Clone, Copy, Debug)]
@@ -62,7 +66,7 @@ impl Seat {
         let turn = Quat::from_rotation_y(yaw);
         let to = |v: Vec3| at + turn * v * size;
         let feet = SIDE.map(|s| to(Vec3::new(s * 0.12, 0.0, 0.40)));
-        Seat { perch: Perch::Sit, hips: to(Vec3::new(0.0, 0.50, 0.0)), turn, hands: None, feet, lean: 0.02 }
+        Seat { perch: Perch::Sit, hips: to(Vec3::Y * BENCH), turn, hands: None, feet, lean: 0.02 }
     }
 
     /// Where the hips of this body are, and how it is turned. Those who stand stay upright while the boat rolls under them.
@@ -96,9 +100,9 @@ fn box_grip(size: Vec3) -> Vec3 {
     Vec3::new(0.0, 0.1 * size.y, (0.15 - size.z / 2.0).min(0.0))
 }
 
-/// Whether there are hands for a load meanwhile.
+/// Whether there are hands for a load meanwhile. It comes before any pastime.
 pub fn bears(doing: Doing) -> bool {
-    matches!(doing, Doing::Move | Doing::Talk | Doing::Flinch)
+    doing.free() || matches!(doing, Doing::Talk | Doing::Flinch)
 }
 
 /// What both hands are full of.
@@ -228,6 +232,9 @@ pub struct Figure {
     grip: [f32; 2],
     tool: Option<(String, Prop)>,
     parcel: Option<(Carries, Shape)>,
+    /// What the hands are at, and the things of it.
+    busy: Doing,
+    things: Vec<Thing>,
     /// Which way somebody looks who does not look where `Now::yaw` says: they pull a body, or have just let go of one.
     faces: Option<f32>,
     /// How far their hands are on the way down to the body, 0 to 1, and up with it, 1 to 2. It begins once they look at it.
@@ -308,6 +315,8 @@ impl Figure {
             grip: [0.35; 2],
             tool: None,
             parcel: None,
+            busy: Doing::Move,
+            things: Vec::new(),
             faces: None,
             takes: 0.0,
             shown: false,
@@ -365,7 +374,7 @@ impl Figure {
             }
             _ => Place::Ground,
         };
-        if !matches!(n.doing, Doing::Move | Doing::GetOut) || place != Place::Ground {
+        if !(n.doing.free() || n.doing == Doing::GetOut) || place != Place::Ground {
             self.rising = None;
         }
         let rise = self.rising.map_or(1.0, |_| smooth((self.t / RISE_SECONDS - 0.25) / 0.7));
@@ -406,8 +415,14 @@ impl Figure {
             if self.rising.is_none() || self.fade.is_none() {
                 self.fade = (!far).then_some(Fade { from, legs, t: 0.0, seconds });
             }
-            if clip.name != self.clip || n.doing != self.doing {
-                self.t = if n.doing == Doing::Talk { (self.life * 7.3).rem_euclid(3.0) } else { 0.0 };
+            if self.rising.is_none() && (clip.name != self.clip || n.doing != self.doing) {
+                self.t = match n.doing {
+                    Doing::Talk => (self.life * 7.3).rem_euclid(3.0),
+                    Doing::Film { .. } | Doing::Guitar if clip.again => (self.life * 7.3).rem_euclid(clip.seconds()),
+                    // Whoever comes into sight has it open already.
+                    Doing::Umbrella(_) if !self.shown => pastime::OPENS,
+                    _ => 0.0,
+                };
             }
         }
         (self.doing, self.place) = (n.doing, place);
@@ -433,6 +448,7 @@ impl Figure {
                 hips: key.0[acts::PELVIS + 1],
                 stance: [0, 1].map(|i| if clip.steps { clip.first().stance(i) } else { clip.last().stance(i) }),
                 stride: self.looks.gait,
+                jog: n.doing == Doing::Jog,
                 solids: n.solids,
             };
             self.gait.step(&self.frame, &ground);
@@ -581,6 +597,15 @@ impl Figure {
         self.bones[ARM[i] + 2].transform_point3(Vec3::NEG_Y * self.frame.palm)
     }
 
+    /// From the wrist to the middle of what the hand closes round.
+    fn grasp(&self, i: usize) -> f32 {
+        self.frame.palm * (1.0 - 0.38 * self.grip[i])
+    }
+
+    fn fist(&self, i: usize) -> Vec3 {
+        self.bones[ARM[i] + 2].transform_point3(Vec3::NEG_Y * self.grasp(i))
+    }
+
     /// The box is where the hands are.
     fn parcel_place(&self, size: Vec3) -> Affine3A {
         let (l, r) = (self.palm(0), self.palm(1));
@@ -588,6 +613,61 @@ impl Figure {
         let z = x.cross(Vec3::Y).normalize_or(Vec3::Z);
         let turn = Quat::from_mat3(&Mat3::from_cols(x, z.cross(x), z));
         Affine3A::from_rotation_translation(turn, (l + r) / 2.0 - turn * box_grip(size))
+    }
+
+    // ---- pastimes -------------------------------------------------------------------------------------------------------
+
+    /// What somebody does, once they have their hands free for it.
+    fn at_hand(&self, n: &Now) -> Doing {
+        let sits = matches!(n.doing, Doing::Eat { .. });
+        let lies = self.limp.is_some() || self.rising.is_some();
+        if lies || n.water.is_some() || n.seat.is_some() != sits || self.load(n).is_some() { Doing::Move } else { n.doing }
+    }
+
+    /// Where a thing is, in the world. Things in the hand stay upright however the hand is turned.
+    fn thing_place(&self, on: On) -> Affine3A {
+        let (own, s) = (Quat::from_mat3a(&self.root.matrix3), self.frame.size);
+        let place = |turn: Quat, at: Vec3| Affine3A::from_scale_rotation_translation(Vec3::splat(s), turn, at);
+        match on {
+            On::Hands => {
+                let (l, r) = (self.fist(0), self.fist(1));
+                let x = (l - r).normalize_or(own * Vec3::X);
+                let z = x.cross(Vec3::Y).normalize_or(own * Vec3::Z);
+                place(Quat::from_mat3(&Mat3::from_cols(x, z.cross(x), z)), (l + r) / 2.0)
+            }
+            On::Hand(i, by) => {
+                let turn = match self.busy {
+                    Doing::Umbrella(_) => pastime::leaning(),
+                    Doing::Eat { .. } if i == 0 => Meal::at(self.life).tips(),
+                    _ => Quat::IDENTITY,
+                };
+                place(own * turn, self.fist(i) + own * by * s)
+            }
+            On::Shaft => self.thing_place(On::Hand(1, Vec3::ZERO)) * pastime::opening(self.t),
+            On::Chest => self.bones[CHEST] * pastime::worn(&self.looks),
+            On::Table => self.root * Affine3A::from_translation(PLATE + Vec3::Y * self.table()),
+        }
+    }
+
+    /// The top of a table, over the hips of whoever sits at it.
+    fn table(&self) -> f32 {
+        TABLE - BENCH * self.frame.size
+    }
+
+    /// The arm with the drink (the left one) or the food, down on the table or the thigh or at the lips, in the frame of the seat.
+    fn eats(&self, i: usize, shoulder: Vec3, lips: Vec3, table: bool, meal: &Meal) -> Arm {
+        let (s, x) = (self.frame.size, SIDE[i]);
+        let rest =
+            if table { Vec3::new(0.13 * x * s, self.table() + [0.042, 0.055][i], 0.44) } else { Vec3::new(0.13 * x, 0.155, 0.27) * s };
+        let palm = rest.lerp(lips + (TASTED[i] - HELD[i]) * s, [meal.sip, meal.bite][i]);
+        // The hand is in line with the forearm: once more with the forearm as it came out.
+        let pole = Vec3::new(0.7 * x, -0.9, -0.3);
+        let mut way = palm - shoulder;
+        for _ in 0..2 {
+            let r = reach(shoulder, palm - way.normalize_or(Vec3::Z) * self.grasp(i), self.frame.upper, self.frame.fore, pole, 1.0);
+            way = r.end - r.middle;
+        }
+        self.arm(i, shoulder, palm - way.normalize_or(Vec3::Z) * self.grasp(i), pole, 0.0)
     }
 
     // ---- choosing -------------------------------------------------------------------------------------------------------
@@ -599,11 +679,16 @@ impl Figure {
             Some(Load::Box(_)) => {}
             _ => self.parcel = None,
         }
+        let busy = self.at_hand(n);
+        if busy != self.busy {
+            (self.busy, self.things) = (busy, pastime::things(busy));
+        }
         let id = match n.doing {
             _ if n.water.is_some() || load.is_some() => "",
             Doing::CallPhone => "phone",
             _ if n.gun.is_some() && !n.wields.is_empty() => n.wields,
             Doing::HandsUp | Doing::Cuffed | Doing::Cower | Doing::Talk | Doing::Sit | Doing::GetIn | Doing::GetOut | Doing::Limp => "",
+            Doing::Film { .. } | Doing::Umbrella(_) | Doing::Guitar | Doing::Eat { .. } | Doing::Jog => "",
             _ if n.seat.is_some() && n.gun.is_none() => "",
             Doing::Aim(_) | Doing::Fire(_) | Doing::Reload if n.wields.is_empty() => "pistol",
             Doing::Swing(_) if n.wields.is_empty() => "baton",
@@ -631,6 +716,7 @@ impl Figure {
                 Load::Box(_) => "bear",
                 Load::Body { .. } => "haul",
             },
+            _ if let Some(up) = self.rising.filter(|_| n.doing.free()) => up,
             Doing::Aim(_) | Doing::Fire(_) | Doing::Reload if n.seat.is_some() => "stand",
             Doing::Aim(_) | Doing::Fire(_) => {
                 if hold == Some(Hold::Long) {
@@ -658,17 +744,18 @@ impl Figure {
             Doing::Cover => "hide",
             Doing::GetIn => "get-in",
             Doing::GetOut => "get-out",
-            Doing::Move | Doing::Sit | Doing::Limp => match self.rising {
-                Some(clip) => clip,
-                None if hold == Some(Hold::Long) => "carry",
-                None => "stand",
-            },
+            Doing::Film { both: true } => "film",
+            Doing::Film { both: false } => "film-one",
+            Doing::Umbrella(_) => "umbrella",
+            Doing::Guitar => "guitar",
+            Doing::Move if hold == Some(Hold::Long) => "carry",
+            Doing::Move | Doing::Sit | Doing::Limp | Doing::Eat { .. } | Doing::Jog => "stand",
         })
     }
 
     /// Springs and slow values.
     fn tune(&mut self, n: &Now, ahead: f32) {
-        let (dt, load) = (n.dt, self.load(n));
+        let (dt, load, busy) = (n.dt, self.load(n), self.at_hand(n));
         for s in &mut self.flinch {
             s.step(2.6, 0.42, dt);
             s.x = s.x.clamp(-0.55, 0.55);
@@ -712,7 +799,7 @@ impl Figure {
         let open = flat || matches!(n.doing, Doing::HandsUp | Doing::Cower | Doing::Talk);
         for (i, g) in self.grip.iter_mut().enumerate() {
             let grips = n.seat.is_some_and(|s| s.hands.is_some()) || matches!(load, Some(Load::Body { .. }));
-            let closed = fist || grips || if i == self.armed { holds } else { two || holds && n.doing.aim().is_some() };
+            let closed = fist || grips || busy.grips(i) || if i == self.armed { holds } else { two || holds && n.doing.aim().is_some() };
             *g += (if closed {
                 1.0
             } else if open {
@@ -731,6 +818,7 @@ impl Figure {
         let speed = g.velocity.length();
         let walk = smooth(speed / 1.3) * (1.0 - g.air);
         let (run, crouch) = (g.run * (1.0 - g.air), self.crouch);
+        let jog = g.jog * run;
         let aim = n.doing.aim().map(|_| self.aim_up);
         let load = self.load(n);
         let calm = (1.0 - walk) * (1.0 - g.air);
@@ -749,22 +837,23 @@ impl Figure {
         let fists = clip.hit.is_some() && !matches!(self.striker(clip), Striker::Foot);
 
         // Hips.
-        let lean = 0.025 * walk + 0.17 * run + self.lean_ahead;
+        let lean = 0.025 * walk + 0.17 * run - 0.11 * jog + self.lean_ahead;
         let flat = 1.15 * g.dive;
         let up = g.hips - self.root.translation.y;
         let hips = Vec3::new(k(0) * f.size + sway + self.lean * 0.15, up, (k(2) - 0.05 * crouch - 0.03 * run) * f.size) + warp * 0.35;
         let hip = Vec3::new(
             k(acts::HIP) + 0.6 * lean + 0.20 * crouch + 0.25 * back + flat,
-            k(acts::HIP + 1) - g.swing * (0.11 + 0.10 * run) * walk,
+            k(acts::HIP + 1) - g.swing * (0.11 + 0.10 * run - 0.05 * jog) * walk,
             k(acts::HIP + 2) + 0.5 * self.lean_side + 0.2 * side - g.swing * 0.02 * walk,
         );
-        // Chest, against the hips when walking.
+        // Chest, against the hips when walking, but not under something that wants steady hands.
+        let steady = aim.is_some() || load.is_some() || !self.things.is_empty();
         let aim_up = aim.unwrap_or(0.0);
         let chest = Vec3::new(
             k(acts::HIP) + k(acts::SPINE) + lean + 0.42 * crouch + back + 0.32 * stoop + breath - 0.42 * aim_up - 0.10 * g.air + flat,
             k(acts::HIP + 1)
                 + k(acts::SPINE + 1)
-                + g.swing * (0.10 + 0.16 * run) * walk * if aim.is_some() || load.is_some() { 0.2 } else { 1.0 }
+                + g.swing * (0.10 + 0.16 * run - 0.08 * jog) * walk * if steady { 0.2 } else { 1.0 }
                 + 0.3 * look,
             k(acts::HIP + 2) + k(acts::SPINE + 2) + self.lean_side + side + 0.34 * self.lean - 2.0 * sway,
         );
@@ -814,6 +903,18 @@ impl Figure {
                 let way = way.normalize_or(Vec3::Z);
                 let arm = self.arm(i, shoulder(i), palms[i] - way * f.palm, elbow * Vec3::new(SIDE[i], 1.0, 1.0), 0.0);
                 Arm { hand: Quat::from_rotation_arc(arm.lower * Vec3::NEG_Y, way) * arm.lower, ..arm }
+            })
+        } else if self.busy == Doing::Guitar {
+            let worn = pastime::worn(&self.looks);
+            let way = |v: Vec3| (whole[CHEST] * worn.transform_vector3(v)).normalize();
+            let touches = pastime::playing(self.life);
+            [0, 1].map(|i| {
+                let touch = touches[i];
+                let fingers = way(touch.fingers);
+                let wrist = at + whole[CHEST] * worn.transform_point3(touch.palm) - fingers * self.grasp(i);
+                // The left elbow hangs, the right one is out over the edge.
+                let elbow = whole[CHEST] * [Vec3::new(0.5, -1.0, 0.0), Vec3::new(-1.0, -0.1, 0.35)][i];
+                Arm { hand: facing(-fingers, way(touch.thumb)), ..self.arm(i, shoulder(i), wrist, elbow, 0.0) }
             })
         } else {
             let mut goal = [0, 1].map(|i| ride(key.v(acts::HAND[i])) + if fists { warp * 0.65 } else { Vec3::ZERO });
@@ -867,12 +968,17 @@ impl Figure {
         let (dive, hang) = (self.gait.dive, self.gait.hang);
         let ahead = -side * self.gait.swing;
         let holds = i == 1 && self.hold().is_some();
-        let far = (0.04 + 0.36 * walk + 0.42 * run) * if holds { 0.6 } else { 1.0 };
-        let forward = far * ahead - 0.20 * run + 0.25 * crouch + 0.30 * air * (1.0 - dive) + 0.04 + 2.4 * hang;
-        let fold =
-            0.16 + 0.14 * walk + run * (1.25 + 0.30 * ahead) + 0.55 * crouch + 0.5 * air * (1.0 - dive) + if holds { 0.25 } else { 0.0 };
-        let out = side * (0.10 + 0.05 * self.looks.build + 0.06 * run + 0.55 * air * (1.0 - hang) + 0.8 * dive);
-        let upper = *chest * Quat::from_rotation_z(out) * Quat::from_rotation_x(-forward) * Quat::from_rotation_y(-side * 0.25 * run);
+        // At ease the elbows stay bent and near the body, and the hands before it.
+        let jog = self.gait.jog * run;
+        let far = (0.04 + 0.36 * walk + 0.42 * run - 0.34 * jog) * if holds { 0.6 } else { 1.0 };
+        let forward = far * ahead - 0.20 * run + 0.10 * jog + 0.25 * crouch + 0.30 * air * (1.0 - dive) + 0.04 + 2.4 * hang;
+        let fold = 0.16 + 0.14 * walk + run * (1.25 + 0.30 * ahead) + jog * (0.15 - 0.20 * ahead) + 0.55 * crouch;
+        let fold = fold + 0.5 * air * (1.0 - dive) + if holds { 0.25 } else { 0.0 };
+        let out = side * (0.10 + 0.05 * self.looks.build + 0.06 * run - 0.03 * jog + 0.55 * air * (1.0 - hang) + 0.8 * dive);
+        let upper = *chest
+            * Quat::from_rotation_z(out)
+            * Quat::from_rotation_x(-forward)
+            * Quat::from_rotation_y(-side * (0.25 * run + 0.20 * jog));
         let lower = upper * Quat::from_rotation_z(side * 1.1 * dive) * Quat::from_rotation_x(-fold);
         Arm { upper, lower, hand: lower * Quat::from_rotation_y(-side * 0.2) }
     }
@@ -1048,10 +1154,20 @@ impl Figure {
             Some([l, r]) if rows => (((l.z + r.z) / (2.0 * s) - 0.36) * 1.5).clamp(-0.30, 0.62),
             _ => seat.lean,
         };
+        // Those who eat bend over the table a little, more for a bite, and put the head back for a drink.
+        let meal = match n.doing {
+            Doing::Eat { table } if holds.is_none() => Some((table, Meal::at(self.life))),
+            _ => None,
+        };
+        let (bend, nod) = meal.map_or((0.0, 0.0), |(table, m)| {
+            let bend = if table { 0.07 } else { 0.03 };
+            (bend + 0.12 * m.bite - 0.04 * m.sip, 0.08 + 0.06 * m.bite - 0.34 * m.sip + 0.025 * m.chew)
+        });
+        let lean = lean + bend;
         let banks = if seat.perch == Perch::Astride { self.lean_side } else { 0.0 };
         whole[HIPS] = turned(lean * 0.7, 0.0, 0.4 * banks);
         whole[CHEST] = turned(lean + breath + slump + back, 0.0, side + 0.4 * slump + banks);
-        whole[HEAD] = turned(if limp { 0.95 } else { 0.03 + 0.25 * lean.max(0.0) }, 0.6 * banks, 0.4 * slump + 0.3 * banks);
+        whole[HEAD] = turned(if limp { 0.95 } else { 0.03 + 0.25 * lean.max(0.0) + nod }, 0.6 * banks, 0.4 * slump + 0.3 * banks);
 
         let gun = n.gun.filter(|_| self.hold().is_some_and(Hold::gun)).map(|(from, _)| (to(from), self.aim_way));
         if let Some((from, way)) = gun
@@ -1068,6 +1184,7 @@ impl Figure {
         whole[SPINE] = whole[HIPS].slerp(whole[CHEST], 0.5);
         let chest = whole[HIPS] * f.joint[SPINE] + whole[SPINE] * f.joint[CHEST];
         let shoulder = [0, 1].map(|i| chest + whole[CHEST] * f.joint[ARM[i]]);
+        let lips = chest + whole[CHEST] * f.joint[HEAD] + whole[HEAD] * LIPS * s;
         let mut hips = Vec3::ZERO;
         let mut arms = [0, 1].map(|i| {
             let x = SIDE[i];
@@ -1078,6 +1195,7 @@ impl Figure {
                     let wrist = grip - (grip - shoulder[i]).normalize_or(Vec3::Z) * f.palm * 0.62;
                     self.arm(i, shoulder[i], wrist, Vec3::new(0.55 * x, -1.0, -0.1), if rows { 1.0 } else { 0.6 })
                 }
+                None if let Some((table, meal)) = &meal => self.eats(i, shoulder[i], lips, *table, meal),
                 None if limp => self.arm(i, shoulder[i], shoulder[i] + Vec3::new(0.05 * x, -0.50, 0.10) * s, Vec3::new(x, 0.0, -1.0), 0.0),
                 None => self.arm(i, shoulder[i], Vec3::new(0.13 * x, 0.125, 0.29) * s, Vec3::new(0.8 * x, -0.5, -0.5), 0.9),
             }
@@ -1150,7 +1268,7 @@ impl Figure {
 
     fn tool_place(&self) -> Affine3A {
         let hand = self.bones[ARM[self.armed] + 2];
-        let palm = Vec3::Y * -self.frame.palm * (1.0 - 0.38 * self.grip[self.armed]);
+        let palm = Vec3::NEG_Y * self.grasp(self.armed);
         let turn = if self.hold().is_some_and(Hold::gun) { Quat::from_rotation_x(FRAC_PI_2) } else { Quat::IDENTITY };
         hand * Affine3A::from_rotation_translation(turn, palm)
     }
@@ -1175,6 +1293,12 @@ impl Figure {
         out.skinned(shape, &skin);
         if near && let Some((_, prop)) = &self.tool {
             out.stiff(&prop.shape, &self.tool_place());
+        }
+        for thing in &self.things {
+            let shape = if near { Some(&thing.near) } else { thing.far.as_ref() };
+            if let Some(shape) = shape {
+                out.stiff(shape, &self.thing_place(thing.on));
+            }
         }
         if let Some((c, shape)) = &self.parcel {
             out.stiff(shape, &self.parcel_place(c.size));

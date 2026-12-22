@@ -9,7 +9,7 @@ use oc_hud::{
     bindings::{Bindings, CAR, Capture, Caught, Chord, Controls, DOINGS, Did, FOOT, MENU, SIDES, Side},
     canvas::{Area, BLUE, Canvas, letter, width, wrap},
     city_map::{Chart, CityMap, District, Flat, Ground, NORTH, PAD_INK, Patch},
-    feed::Feed,
+    feed::{Feed, Rank},
     gps::{Gps, Roads},
     pages::{Desk, Do, Look, MapShown, MapView, Nav, Page, Pages, Row, SaveSlot, Sheet, draw_down, draw_loading, map_places},
     settings::{self, Settings},
@@ -526,15 +526,15 @@ fn notices_and_lines_take_turns() {
         }
     }
     assert_eq!(order, ["one", "passed", "two", ""]);
-    f.say("Ann", "Hello there", 1.0);
-    f.say("", "Go", 0.0);
+    f.say("Ann", "Hello there", 1.0, Rank::Street);
+    f.say("", "Go", 0.0, Rank::Street);
     assert_eq!(f.first_line().who, "Ann");
     f.step(1.1);
     assert_eq!(f.first_line().text, "Go");
     f.step(9.0);
     let long =
         "Take the van to the yard behind the market before the shift changes. Leave the keys on the wheel, and do not talk to anybody.";
-    f.say("Ann", long, 6.0);
+    f.say("Ann", long, 6.0, Rank::Mission);
     let (mut said, mut time) = (Vec::new(), 0.0);
     while !f.first_line().text.is_empty() {
         let line = f.first_line();
@@ -553,6 +553,129 @@ fn notices_and_lines_take_turns() {
     f.cash(1250);
     assert_eq!(f.money(), Money { cash: "$1,250".into(), change: "+$1,150".into(), gain: true });
     assert_eq!((dollars(-1234567), clock(64.2)), ("-$1,234,567".into(), "1:05".into()));
+}
+
+#[test]
+fn an_answer_takes_the_place_of_the_notice_that_is_up() {
+    let mut f = Feed::default();
+    for text in ["+$1,000", "Autosaved", "Game saved", "Your takings are waiting"] {
+        f.notice(text, false);
+    }
+    f.step(0.3);
+    f.answer("Game saved", false);
+    assert_eq!(f.first_notice().text, "Game saved", "at once");
+    let mut order = vec!["Game saved".to_string()];
+    for _ in 0..200 {
+        f.step(0.05);
+        if order.last() != Some(&f.first_notice().text) {
+            order.push(f.first_notice().text);
+        }
+    }
+    assert_eq!(order, ["Game saved", "Autosaved", "Your takings are waiting", ""], "the others keep their turn");
+}
+
+/// Steps until nothing is said any more: what was shown, and when it came.
+fn told(f: &mut Feed) -> Vec<(String, f32)> {
+    let (mut said, mut time) = (Vec::<(String, f32)>::new(), 0.0);
+    while !f.first_line().text.is_empty() {
+        let text = f.first_line().text;
+        if said.last().is_none_or(|l| l.0 != text) {
+            said.push((text, time));
+        }
+        f.step(0.05);
+        time += 0.05;
+        assert!(time < 120.0, "{said:?}");
+    }
+    said
+}
+fn texts(said: &[(String, f32)]) -> Vec<&str> {
+    said.iter().map(|l| l.0.as_str()).collect()
+}
+
+#[test]
+fn late_lines_of_the_street_are_dropped() {
+    let mut f = Feed::default();
+    for text in ["one", "two", "three", "four"] {
+        f.say("Radio", text, 1.9, Rank::Street);
+    }
+    let said = told(&mut f);
+    assert_eq!(texts(&said), ["one", "two", "three"], "the fourth would come after more than 5 s");
+    assert!(said[2].1 <= 4.0, "{said:?}");
+    // A menu hides them, and the time goes on.
+    f.say("Radio", "shown", 2.5, Rank::Street);
+    f.say("Ann", "Meet me at the pier.", 2.0, Rank::Mission);
+    f.say("Radio", "waits", 2.5, Rank::Street);
+    (0..90).for_each(|_| f.hidden(0.05));
+    assert_eq!(told(&mut f), [("Meet me at the pier.".to_string(), 0.0)]);
+}
+
+#[test]
+fn a_warning_does_not_wait_for_the_street() {
+    let mut f = Feed::default();
+    f.say("City Radio", "Army trucks have left the depot.", 5.0, Rank::Street);
+    f.say("Driver", "Look at my car!", 2.5, Rank::Street);
+    f.say("Officer", "Police! Stop!", 2.0, Rank::Warning);
+    f.say("Soldier", "Halt! Drop it or we open fire!", 2.5, Rank::Warning);
+    // The last order of the same man takes the place of the one before.
+    f.say("Officer", "Drop the weapon!", 2.0, Rank::Warning);
+    let said = told(&mut f);
+    assert_eq!(texts(&said), ["Army trucks have left the depot.", "Drop the weapon!", "Halt! Drop it or we open fire!"]);
+    assert!((said[1].1 - 1.0).abs() < 0.11 && said[2].1 < 3.2, "{said:?}");
+}
+
+#[test]
+fn mission_lines_are_all_shown_in_order_and_whole() {
+    let long = "Take the van to the yard behind the market before the shift changes. Leave the keys on the wheel, and talk to nobody.";
+    let mut f = Feed::default();
+    let mission: Vec<String> = (0..9).map(|i| format!("Mission line {i}")).collect();
+    f.say("Ann", long, 6.0, Rank::Mission);
+    for (i, line) in mission.iter().enumerate() {
+        f.say("Officer", "Police! Stop!", 2.0, Rank::Warning);
+        f.say("Driver", &format!("Street line {i}"), 2.5, Rank::Street);
+        f.say("Ann", line, 3.0, Rank::Mission);
+    }
+    let mut shown = Vec::<String>::new();
+    for i in 0..1000 {
+        // The street goes on talking all the while.
+        if i % 30 == 0 {
+            f.say("Officer", "Drop the weapon!", 2.0, Rank::Warning);
+        }
+        let line = f.first_line();
+        if line.who == "Ann" && shown.last() != Some(&line.text) {
+            shown.push(line.text);
+        }
+        f.step(0.05);
+        assert!(shown.len() == 11 || line.who == "Ann", "{} comes between {shown:?}", line.who);
+    }
+    assert_eq!(shown[..2].join(" "), long);
+    assert_eq!(shown[2..], mission);
+}
+
+#[test]
+fn a_full_queue_drops_the_oldest_of_the_street() {
+    let mut f = Feed::default();
+    f.say("Radio", "shown", 0.5, Rank::Street);
+    f.say("Ann", "mission", 0.5, Rank::Mission);
+    f.say("Officer", "Stop!", 0.5, Rank::Warning);
+    for i in 0..9 {
+        f.say("Driver", &format!("street {i}"), 0.5, Rank::Street);
+        f.step(0.01);
+    }
+    assert_eq!(texts(&told(&mut f)), ["shown", "mission", "Stop!", "street 6", "street 7", "street 8"]);
+}
+
+#[test]
+fn a_late_line_of_the_radio_ends_with_its_voice() {
+    let mut f = Feed::default();
+    f.say("Driver", "You pay for that!", 3.0, Rank::Street);
+    f.say("Low Tide", "Good evening, city.", 9.0, Rank::Street);
+    let (mut time, mut last) = (0.0, String::new());
+    while !f.first_line().text.is_empty() {
+        last = f.first_line().text;
+        f.step(0.05);
+        time += 0.05;
+    }
+    assert!(last == "Good evening, city." && (time - 9.0f32).abs() < 0.2, "{time}");
 }
 
 #[test]

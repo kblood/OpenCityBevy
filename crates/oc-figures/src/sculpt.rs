@@ -174,6 +174,14 @@ impl Sculpt {
         self.block(middle - Vec3::Y * (size.y / 2.0), s, s, size.y, 0.0, Quat::IDENTITY, skin, ALL, colour);
     }
 
+    /// Flat triangles between points, each against the clock as seen from outside.
+    pub fn facets(&mut self, at: &[Vec3], faces: impl IntoIterator<Item = ([usize; 3], u32)>, skin: Skin) {
+        let first = self.corners.len() as u32;
+        self.corners.extend(at.iter().map(|&at| Corner { at, skin }));
+        let face = |(c, colour): ([usize; 3], u32)| Face { at: c.map(|i| first + i as u32), colour: rgb(colour), soft: false };
+        self.faces.extend(faces.into_iter().map(face));
+    }
+
     /// A flat rectangle seen from the side `right` x `up` points to.
     pub fn plate(&mut self, middle: Vec3, right: Vec3, up: Vec3, skin: Skin, colour: u32) {
         let c = [middle - right - up, middle + right - up, middle + right + up, middle - right + up].map(|at| self.corner(at, skin));

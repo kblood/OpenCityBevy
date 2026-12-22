@@ -8,7 +8,7 @@ use oc_city::{
 };
 use oc_contract::*;
 use oc_figures::{
-    looks::{HatShape, Top},
+    looks::{HatShape, Legs, Top},
     plugin::{Drawn, FiguresPlugin},
     wants::{Afloat, CarAim, Carries, Colours, Dragged, FieldDress, FigureMesh, Lies, Loose, Muzzle, Perch, Rides, Wields},
 };
@@ -165,6 +165,61 @@ fn soldiers_and_gangs_bring_their_colours() {
     let (soldier, guard) = (looks(&app, soldier), looks(&app, guard));
     assert!(soldier.top == Top::Field && soldier.hat.is_some_and(|h| h.shape == HatShape::Field && h.colour == dress.helmet));
     assert!(guard.cloth == 0xe8e8e2 && guard.leg_cloth == 0x2f4a38 && guard.hat.is_some_and(|h| h.colour == 0x4f8a57));
+}
+
+#[test]
+fn pastimes_show_until_the_act_wants_the_hands() {
+    let mut app = game();
+    let who = person(&mut app, Role::Civilian, Vec3::Z * 3.0, Act::Move);
+    run(&mut app, 2);
+    let bare = triangles(&mut app, FigureMesh::Crowd);
+    let meal = |table: bool| (Pastime::Meal { table }, Act::Sit);
+    for (pastime, act) in [
+        (Pastime::Film { both: true }, Act::Move),
+        (Pastime::Film { both: false }, Act::Talk),
+        (Pastime::Umbrella { colour: 2 }, Act::Move),
+        (Pastime::Guitar, Act::Move),
+        meal(true),
+        meal(false),
+    ] {
+        app.world_mut().entity_mut(who).insert((pastime, act));
+        run(&mut app, 2);
+        let with = triangles(&mut app, FigureMesh::Crowd);
+        assert!((bare + 12..bare + 130).contains(&with), "{pastime:?}: {with}, without {bare}");
+        app.world_mut().entity_mut(who).insert(Act::Cower);
+        run(&mut app, 2);
+        assert_eq!(triangles(&mut app, FigureMesh::Crowd), bare, "{pastime:?}, but they cower");
+    }
+
+    // From afar only an umbrella is left of it.
+    app.world_mut().get_mut::<Body>(who).unwrap().at.z = 70.0;
+    app.world_mut().entity_mut(who).insert(Act::Move).remove::<Pastime>();
+    run(&mut app, 8);
+    let bare = triangles(&mut app, FigureMesh::Crowd);
+    for (pastime, more) in [(Pastime::Guitar, 0), (Pastime::Umbrella { colour: 1 }, 8)] {
+        app.world_mut().entity_mut(who).insert(pastime);
+        run(&mut app, 8);
+        assert_eq!(triangles(&mut app, FigureMesh::Crowd), bare + more, "{pastime:?} from afar");
+    }
+}
+
+#[test]
+fn who_comes_to_jog_is_dressed_for_it() {
+    let mut app = game();
+    let [jogger, late] = [0.0, 2.0].map(|x| person(&mut app, Role::Civilian, Vec3::X * x, Act::Move));
+    let looks = |app: &App, who: Entity| *app.world().get::<Drawn>(who).unwrap().looks();
+    app.world_mut().entity_mut(jogger).insert(Pastime::Jog);
+    run(&mut app, 2);
+    let before = looks(&app, late);
+    assert!(looks(&app, jogger).legs == Legs::Shorts && looks(&app, jogger) != before);
+    // Nobody changes clothes in the street.
+    app.world_mut().entity_mut(jogger).remove::<Pastime>();
+    app.world_mut().entity_mut(late).insert(Pastime::Jog);
+    for who in [jogger, late] {
+        app.world_mut().get_mut::<Person>(who).unwrap().set_changed();
+    }
+    run(&mut app, 2);
+    assert!(looks(&app, jogger).legs == Legs::Shorts && looks(&app, late) == before);
 }
 
 #[test]

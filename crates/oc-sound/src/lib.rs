@@ -7,6 +7,7 @@
 pub mod ambience;
 pub mod desk;
 pub mod drive;
+pub mod guitar;
 pub mod guns;
 pub mod mix;
 pub mod radio;

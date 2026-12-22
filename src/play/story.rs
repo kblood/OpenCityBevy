@@ -42,7 +42,8 @@ pub(super) struct Told {
 impl Told {
     /// Tells of every step: how long it took, and what was left of its time.
     pub fn watch(&mut self, tale: &mut Tale, goal: &Goal, now: f64) {
-        for s in tale.says.read() {
+        // Only these are shown however late they are.
+        for s in tale.says.read().filter(|s| s.kind == Spoken::Mission) {
             let seconds = if s.seconds > 0.0 { s.seconds } else { oc_missions::run::line_seconds(&s.text) };
             let wait = (self.read_by - now).max(0.0);
             if wait > 6.0 {
@@ -205,7 +206,7 @@ impl Told {
                 if there || self.end == Some(false) { Some(there) } else { (t > 240.0).then_some(false) }
             }
             "behind" => {
-                // In when nobody who watches looks that way, and not into their arms.
+                // In when nobody who watches looks that way, not into their arms, and not running: they hear that.
                 let looks = |p: &&Man| {
                     let way = to - flat(p.at);
                     let far = way.length();
@@ -223,7 +224,7 @@ impl Told {
                 if play.part == 0.0 {
                     hands.keys.push(KeyCode::KeyC);
                 }
-                let there = play.part > 0.0 && play.walk(w, hands, to, true, 0.8);
+                let there = play.part > 0.0 && play.walk(w, hands, to, false, 0.8);
                 if there { Some(true) } else { (t > number(3, 60.0)).then_some(false) }
             }
             "bring" => {

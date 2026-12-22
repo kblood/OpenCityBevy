@@ -23,7 +23,7 @@ use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_city::collide::World as Solids;
 use oc_contract::{
     Act, Alarm, Attack, Body, Clock, Dead, Dice, Effect, Fired, Fx, GetIn, GetOut, GiveWeapon, Health, Hurt, Keeper, MakeCar, MakePerson,
-    Motion, Notice, Person, Phase, PlaySound, Player, Release, Role, Say, Seated, Town, Vehicle,
+    Motion, Notice, Person, Phase, PlaySound, Player, Release, Role, Say, Seated, Spoken, Town, Vehicle,
 };
 use std::collections::BTreeMap;
 
@@ -382,17 +382,21 @@ struct More<'w> {
 }
 impl Out<'_> {
     fn radio(&mut self, text: &str) {
-        self.say.write(Say { who: "City Radio".into(), text: text.into(), seconds: 5.0 });
+        self.say.write(Say { who: "City Radio".into(), text: text.into(), seconds: 5.0, kind: Spoken::Street });
         self.sound.write(PlaySound { name: "scanner".into(), at: None, volume: 1.0, pitch: 0.8 });
     }
     fn say(&mut self, who: &str, text: &str) {
-        self.say.write(Say { who: who.into(), text: text.into(), seconds: 2.5 });
+        self.say.write(Say { who: who.into(), text: text.into(), seconds: 2.5, kind: Spoken::Street });
+    }
+    /// The player has to act on it at once.
+    fn warn(&mut self, who: &str, text: &str) {
+        self.say.write(Say { who: who.into(), text: text.into(), seconds: 2.5, kind: Spoken::Warning });
     }
     fn cry(&mut self, p: &mut Army, cry: Cry, now: f64) {
         if now >= p.next_say || cry == Cry::Warn {
             p.next_say = now + 1.4;
             let n = p.dice.roll();
-            self.say("Soldier", cry.words(n));
+            if cry == Cry::Warn { self.warn("Soldier", cry.words(n)) } else { self.say("Soldier", cry.words(n)) }
         }
     }
     fn noise(&mut self, name: &str, at: Vec3) {
@@ -532,7 +536,7 @@ fn door(kind: Kind, plan: &Plan, seat: u8) -> Vec2 {
 /// Whether a vehicle fits there, free of walls and others, where the player cannot see it appear.
 fn vacant(p: &Army, solids: &Solids, view: (Vec3, Vec3), at: Vec2, yaw: f32, kind: Kind) -> bool {
     let size = kind.facts().size;
-    !crate::in_picture(view.0, view.1, at, 240.0)
+    !crate::in_picture(view.0, view.1, at, 300.0)
         && p.cars.iter().all(|c| c.plan.at.distance(at) > 9.0)
         && p.folk.iter().all(|f| f.car.is_some() || flat(f.at).distance(at) > 4.0)
         && solids.rect_contact(at, crate::ahead(yaw), Vec2::new(size.x, size.z) / 2.0 + 0.1, 0.35, 1.5).is_none()

@@ -98,6 +98,8 @@ struct Site {
     hostile_until: f64,
     /// The player is a guest here.
     truce: bool,
+    /// So it is without any mission, as in a building of his own: it holds again when a mission is over.
+    lasting: bool,
     key_car: Option<Entity>,
     ride: Option<Ride>,
     /// Loot was taken or put there: draw it anew.
@@ -230,7 +232,7 @@ impl Out<'_, '_> {
         }
     }
     fn notice(&mut self, text: impl Into<String>) {
-        self.notice.write(Notice { text: text.into(), big: false });
+        self.notice.write(Notice { text: text.into(), big: false, answer: false });
     }
     fn sound(&mut self, name: &str, at: Vec3, volume: f32) {
         self.sound.write(PlaySound { name: name.into(), at: Some(at), volume, pitch: 1.0 });
@@ -263,6 +265,19 @@ fn gun(weapon: &str) -> bool {
 impl Site {
     fn nav(&self) -> Option<&Nav> {
         self.nav.as_ref()?.get().filter(|n| !n.nodes.is_empty())
+    }
+    /// The player is a guest from now on, and all that was is forgotten.
+    fn make_peace(&mut self) {
+        (self.truce, self.hostile_until) = (true, 0.0);
+        if let Some(squad) = &mut self.squad {
+            squad.calm(&mut Vec::new());
+            // Who lies there from before is no reason for a new alarm.
+            squad.guards.iter_mut().filter_map(|g| g.down.as_mut()).for_each(|d| d.found = true);
+        }
+    }
+    /// No guest behaves like this.
+    fn fall_out(&mut self) {
+        (self.truce, self.lasting) = (false, false);
     }
     fn open(&mut self, now: f64) -> &mut Visit {
         self.visit.get_or_insert_with(|| Visit { last: now, ..default() })
@@ -524,7 +539,7 @@ fn squads(mut gangs: ResMut<Gangs>, a: Around, mut folk: Query<Folk, (With<Unifo
                 News::Say(k, line) => {
                     let near = me.is_some_and(|m| m.1.at.distance(squad.guards[k].at) < 28.0);
                     if near {
-                        out.say.write(Say { who: l.group.name.into(), text: line.into(), seconds: 2.6 });
+                        out.say.write(Say { who: l.group.name.into(), text: line.into(), seconds: 2.6, kind: Spoken::Street });
                     }
                 }
                 News::Called if site.ride.is_none() => {

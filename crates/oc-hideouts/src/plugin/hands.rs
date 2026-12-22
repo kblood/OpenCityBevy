@@ -216,7 +216,7 @@ fn take(g: &mut Gangs, i: usize, k: usize, me: Entity, now: f64, cars: &mut Mine
     let worth = if x.what == Kind::Safe { r.worth(x.worth, i as u64) } else { x.worth };
     let site = &mut g.sites[i];
     site.stale = true;
-    site.truce = false;
+    site.fall_out();
     // Before their eyes there is nothing to talk about.
     if site.squad.as_ref().is_some_and(|s| s.guards.iter().any(|q| q.up() && q.sees)) {
         site.hostile_until = now + 30.0;

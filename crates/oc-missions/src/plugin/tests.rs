@@ -135,8 +135,9 @@ fn listen(
         wallet.cash += pay.amount;
         log.paid.push(pay.amount);
     }
-    log.ended.extend(ended.read().map(|e| e.won));
-    for _ in requests.read() {
+    // Saved after a won mission and when the player asks.
+    let won = ended.read().inspect(|e| log.ended.push(e.won)).filter(|e| e.won).count();
+    for _ in 0..won + requests.read().count() {
         log.saves += 1;
         saving.write(Saving);
     }
@@ -656,6 +657,27 @@ fn without_a_hideout_the_stand_ins_watch() {
     game.wait(0.5);
     follow_the_clerk(&mut game);
     assert_eq!(game.res::<Log>().paid, [100], "nothing extra for being quiet");
+}
+
+/// Guest List failed because the police shot at somebody else down the street.
+#[test]
+fn only_the_players_shots_alarm_the_watch() {
+    let mut game = Game::with(QUIET);
+    let hero = game.hero;
+    game.put(hero, -60.0, 7.0);
+    game.wait(0.1);
+    game.press(&[Action::Interact]);
+    game.wait(0.5);
+    game.press(&[Action::Interact]);
+    game.wait(0.5);
+    let officer = game.app.world_mut().spawn_empty().id();
+    let shot = |by| Fired { by, from: Vec3::new(50.0, 1.4, 7.0), to: Vec3::new(62.0, 1.0, 7.0), hit: None };
+    game.send(shot(officer));
+    game.wait(0.5);
+    assert!(!game.told("They know you are here."), "alarmed by the police");
+    game.send(shot(hero));
+    game.wait(0.5);
+    assert!(game.told("They know you are here."), "deaf");
 }
 
 #[test]

@@ -5,7 +5,7 @@ use crate::{
     canvas::{BLUE, Canvas, DIM, RED},
     city_map::{CityMap, NORTH},
     devices::Devices,
-    feed::{Feed, Repeat},
+    feed::{Feed, Rank, Repeat},
     gps::{Gps, Roads},
     pages::{Desk, Do, Look, MapShown, MapView, Nav, Page, Pages, Row, Sheet, draw_down, draw_loading},
     settings::{self, Settings},
@@ -63,7 +63,7 @@ impl Plugin for HudPlugin {
             .add_message::<NewGame>()
             .add_message::<LoadSlot>()
             .add_systems(Update, input.in_set(Phase::Input))
-            .add_systems(Update, (load_city.run_if(resource_exists::<Town>), listen, remember, show).chain().in_set(Phase::Show));
+            .add_systems(Update, (load_city.run_if(resource_exists::<Town>), remember, listen, show).chain().in_set(Phase::Show));
     }
 }
 
@@ -568,10 +568,15 @@ fn listen(
         p.left > 0.0
     });
     for n in notices.read() {
-        hud.feed.notice(&n.text, n.big);
+        if n.answer { hud.feed.answer(&n.text, n.big) } else { hud.feed.notice(&n.text, n.big) }
     }
     for l in lines.read().filter(|_| settings.subtitles) {
-        hud.feed.say(&l.who, &l.text, l.seconds);
+        let rank = match l.kind {
+            Spoken::Mission => Rank::Mission,
+            Spoken::Warning => Rank::Warning,
+            Spoken::Street => Rank::Street,
+        };
+        hud.feed.say(&l.who, &l.text, l.seconds, rank);
     }
     if hud.radio != *on_air {
         hud.radio = on_air.clone();
@@ -613,7 +618,8 @@ fn listen(
     }
 }
 
-/// The tips the player has seen are all the HUD keeps in a saved game. In `Show`, because saving also happens while paused.
+/// The tips the player has seen are all the HUD keeps in a saved game. In `Show`, because saving also happens while
+/// paused, and before `listen`, or "Loaded" would be wiped with the rest.
 fn remember(mut saving: MessageReader<Saving>, mut restored: MessageReader<Restored>, mut parts: ResMut<SaveParts>, mut hud: ResMut<Hud>) {
     if saving.read().count() > 0 {
         parts.0.insert("hud".into(), hud.tips.to_json());
@@ -707,6 +713,10 @@ fn show(
         hud.feed.step(dt);
         Screen::Play(Box::new(play_shown(hud, &game, &*desk.settings, desk.bindings, side, dt, now)))
     };
+    // A shop, the phone or the black after a death: the city goes on behind it.
+    if matches!(next, Screen::Sheet(_) | Screen::Down { .. }) && hud.pages.open().is_none() {
+        hud.feed.hidden(dt);
+    }
     if hud.screen.as_ref() == Some(&next) {
         return;
     }

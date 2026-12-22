@@ -57,6 +57,7 @@ bring -560 -320 0
 until nostars 200
 reach 10 diner
 bring 60 131.5 90
+out
 hop 60 behind the counter
 walk 101 146
 shot diner

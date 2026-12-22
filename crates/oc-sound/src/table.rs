@@ -1,7 +1,7 @@
 //! Every sound the game can make, by name.
 
-use crate::synth;
 use crate::wants::Group::{self, *};
+use crate::{guitar, synth};
 
 #[derive(Clone, Copy, Debug)]
 pub enum Takes {
@@ -50,6 +50,18 @@ pub const SOUNDS: &[Sound] = &[
     lasting("rain", file("ambience/rain_loop.ogg"), City, 3, 0.8, 0.0, 0.0),
     lasting("wind", Made(synth::wind), City, 3, 1.0, 0.0, 0.0),
     lasting("water", Made(synth::water), City, 3, 0.55, 0.0, 0.0),
+    lasting("room_diner", Made(synth::room_diner), City, 3, 0.12, 0.0, 0.0),
+    lasting("room_bank", Made(synth::room_bank), City, 3, 0.1, 0.0, 0.0),
+    lasting("room_barber", Made(synth::room_barber), City, 3, 0.12, 0.0, 0.0),
+    lasting("room_garage", Made(synth::room_garage), City, 3, 0.1, 0.0, 0.0),
+    lasting("room_shop", Made(synth::room_shop), City, 3, 0.1, 0.0, 0.0),
+    // People in the street.
+    lasting("guitar_1", Made(guitar::first), Effects, 2, 0.6, 3.0, 34.0),
+    lasting("guitar_2", Made(guitar::second), Effects, 2, 0.6, 3.0, 34.0),
+    lasting("guitar_3", Made(guitar::third), Effects, 2, 0.6, 3.0, 34.0),
+    once("clapping", Made(synth::clapping), Effects, 1, 0.35, 0.08, 2.0, 25.0),
+    once("coins", Made(synth::coins), Effects, 1, 0.35, 0.05, 1.5, 15.0),
+    lasting("patter", Made(synth::patter), Effects, 0, 0.35, 1.0, 9.0),
     once("thunder", Files("thunder/thunder_#.ogg", 5), City, 4, 1.0, 0.04, 100.0, 9000.0),
     // Engines.
     lasting("idle_a", file("cars/idle_a.ogg"), Vehicles, 1, 1.0, 4.0, 60.0),
@@ -114,7 +126,9 @@ pub const SOUNDS: &[Sound] = &[
     once("dive", Made(synth::dive), Effects, 2, 0.7, 0.05, 2.0, 20.0),
     once("gasp", Made(synth::gasp), Effects, 2, 0.6, 0.05, 2.0, 25.0),
     lasting("swim", Made(synth::swim), Effects, 1, 0.3, 2.0, 25.0),
-    lasting("underwater", Made(synth::underwater), Effects, 3, 0.4, 0.0, 0.0),
+    lasting("underwater", Made(synth::underwater), Effects, 3, 0.28, 0.0, 0.0),
+    lasting("breath_tank", Made(synth::breath_tank), Effects, 3, 0.35, 0.0, 0.0),
+    once("treasure", Made(synth::treasure), Effects, 4, 0.6, 0.0, 0.0, 0.0),
     once("blast", Made(synth::blast), Effects, 4, 1.0, 0.03, 15.0, 450.0).carries(90.0, 1000.0),
     lasting("fire", Made(synth::fire), Effects, 1, 0.55, 3.0, 45.0),
     once("cannon", Made(synth::cannon), Effects, 4, 1.0, 0.03, 15.0, 450.0).carries(90.0, 1000.0),

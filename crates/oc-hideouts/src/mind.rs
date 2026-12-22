@@ -134,6 +134,8 @@ pub struct Guard {
     goal: Option<Vec3>,
     stuck: f32,
     dodge: f32,
+    /// Where he got stuck, and how often there.
+    snag: (Vec3, u8),
     was: Vec3,
     /// At the door of a lift since then.
     lift: Option<f64>,
@@ -161,6 +163,7 @@ impl Guard {
             goal: None,
             stuck: 0.0,
             dodge: 0.0,
+            snag: (at, 0),
             was: at,
             lift: None,
             steps_out: None,
@@ -657,8 +660,8 @@ impl Squad {
                 Some(path) => path,
                 // He is in the street himself.
                 None if s.nav.nearest(g.at, 2.0).is_none() && clear(s.world, g.at + knee, to + knee) => vec![g.at, to],
-                // From the street, where the grid does not go: straight to the first way in.
-                None if s.layout.away(g.at) > 4.0 => vec![g.at, s.layout.ways[0].1, s.layout.guards[0].stops[0].at],
+                // From the street, where the grid does not go: the way the car takes, and in by the first way.
+                None if s.layout.away(g.at) > 4.0 => s.layout.from_the_street(s.world, g.at),
                 None => return true,
             };
             (g.path, g.leg, g.goal) = (path, 1, Some(to));
@@ -678,12 +681,15 @@ impl Squad {
         g.was = g.at;
         g.stuck = if moved < speed * s.dt * 0.2 { g.stuck + s.dt } else { (g.stuck - s.dt * 2.0).max(0.0) };
         if g.stuck > 0.9 {
-            (g.stuck, g.dodge, g.goal) = (0.0, 0.6, None);
+            // Longer every time, for something as long as a car; then to the other side.
+            let again = if g.snag.0.distance(g.at) < 6.0 { g.snag.1 % 8 + 1 } else { 1 };
+            (g.snag, g.stuck, g.dodge, g.goal) = ((g.at, again), 0.0, 0.6 * f32::from((again - 1) % 4 + 1), None);
         }
         let mut way = flat(next - g.at).normalize_or_zero();
         if g.dodge > 0.0 {
             g.dodge -= s.dt;
-            way = (way * 0.3 + way.perp()).normalize_or_zero();
+            let side = if g.snag.1 > 4 { -1.0 } else { 1.0 };
+            way = (way * 0.3 + way.perp() * side).normalize_or_zero();
         }
         g.order = Order { way, speed, ..Order::default() };
         false
@@ -912,7 +918,7 @@ impl Squad {
         }
         (0..40).map(|_| s.nav.nodes[self.dice.roll() as usize % s.nav.nodes.len()].at).find(|p| {
             let far = flat(*p - around).length();
-            s.layout.holds(*p, -0.6) && far > 2.0 && far < 17.0 && (p.y - floor).abs() < 0.4
+            s.layout.holds(*p, -0.6) && !s.nav.on_pad(*p) && far > 2.0 && far < 17.0 && (p.y - floor).abs() < 0.4
         })
     }
 }

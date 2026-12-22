@@ -222,7 +222,11 @@ struct Out<'w> {
 }
 impl Out<'_> {
     fn note(&mut self, text: impl Into<String>, big: bool) {
-        self.notice.write(Notice { text: text.into(), big });
+        self.notice.write(Notice { text: text.into(), big, answer: false });
+    }
+    /// What came of something the player just did.
+    fn answer(&mut self, text: impl Into<String>, big: bool) {
+        self.notice.write(Notice { text: text.into(), big, answer: true });
     }
     fn play(&mut self, name: &str, at: Vec3) {
         self.sound.write(PlaySound { name: name.into(), at: Some(at), volume: 1.0, pitch: 1.0 });

@@ -238,7 +238,7 @@ pub(super) fn deals(
         (Counter::Shop(i), "business") => {
             estate.tills.insert(SHOPS[i].id.into(), 0);
             dialog.say("Yours · the first takings come tomorrow");
-            out.note(format!("YOURS · {}", SHOPS[i].name), true);
+            out.answer(format!("YOURS · {}", SHOPS[i].name), true);
         }
         (Counter::Shop(_), model) => {
             if let (Some(boat), Some(berth)) = (BOATS.iter().find(|b| b.model == model), berth) {
@@ -260,7 +260,7 @@ pub(super) fn deals(
         }
         (Counter::Home(i), "buy") => {
             estate.homes.insert(HOMES[i].id.into());
-            out.note(format!("YOURS · {}", HOMES[i].name), true);
+            out.answer(format!("YOURS · {}", HOMES[i].name), true);
         }
         (Counter::Home(_), "rest") => {
             health.now = health.full;
