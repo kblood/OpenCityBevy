@@ -23,6 +23,7 @@ pub mod rumble;
 pub mod saves;
 pub mod shapes;
 pub mod solids;
+pub mod tactics;
 pub mod talk;
 pub mod tally;
 pub mod wardrobe;
@@ -109,5 +110,6 @@ impl Plugin for JoinPlugin {
             .init_resource::<solids::Hidden>()
             .init_resource::<solids::Dark>();
         app.add_plugins(wardrobe::WardrobeJoin);
+        app.add_plugins(tactics::TacticsJoin);
     }
 }

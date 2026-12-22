@@ -6,9 +6,9 @@
 use super::*;
 use crate::{
     foes::{self as rules, Ploy, SIDES, Side, Siege},
-    throw::{self as flight, STEEP},
+    throw::{self as flight, STEEP, Thing},
     trace::{CHEST, Scene, flat},
-    wants::GasCloud,
+    wants::{GasCloud, GasOut, TeamSmoke},
 };
 
 /// Between two looks round.
@@ -33,6 +33,9 @@ struct Work {
 }
 
 impl Work {
+    fn is_gas(&self) -> bool {
+        matches!(&self.doing, Doing::Throw { ploy, .. } if ploy.thing == Thing::Gas)
+    }
     /// Puts away what it was done with, or what is left of it, and takes up again what was in the hand before.
     fn done(&self, f: &mut Combatant, now: f64) {
         f.arms.lose(if let Doing::Throw { ploy, .. } = &self.doing { ploy.hand } else { "taser" });
@@ -82,6 +85,7 @@ pub fn plan(
     keys: Res<Pressed>,
     town: Res<Town>,
     away: Res<trip::Away>,
+    smoke: Res<TeamSmoke>,
     wanted: Option<Res<Wanted>>,
     mut foes: ResMut<Foes>,
     mut folk: Folk,
@@ -116,7 +120,8 @@ pub fn plan(
     // Who is at it already.
     let mut works = std::mem::take(&mut foes.works);
     works.retain_mut(|w| {
-        let ready = folk.get(w.who).is_ok_and(|p| able(&p, now));
+        // Both began in the same moment: the smoke stays, the gas does not.
+        let ready = folk.get(w.who).is_ok_and(|p| able(&p, now)) && !(smoke.0 && w.is_gas());
         // The last word before it goes: somebody may have walked up meanwhile.
         let due = now >= w.at;
         let safe = due
@@ -219,6 +224,9 @@ pub fn plan(
     for side in SIDES {
         let ploy = side.ploy();
         let siege = &mut foes.sieges[side as usize];
+        if smoke.0 && ploy.thing == Thing::Gas {
+            continue;
+        }
         if wanted.stars < ploy.stars || !siege.due(&ploy, now) || foes.works.iter().any(|w| w.side == side) {
             continue;
         }
@@ -327,6 +335,12 @@ pub fn choke(
         foes.cough_at = now + 1.5 + f64::from(p.person.seed % 4) * 0.1;
         out.sound("cough", at + Vec3::Y * 1.6, 0.9);
     }
+}
+
+/// Tells the tactical team to keep its smoke.
+pub fn gas_out(foes: Res<Foes>, flying: Query<&throw::Missile>, clouds: Query<(), With<GasCloud>>, mut out: ResMut<GasOut>) {
+    let coming = foes.works.iter().any(Work::is_gas) || flying.iter().any(throw::Missile::is_gas);
+    out.set_if_neq(GasOut(coming || !clouds.is_empty()));
 }
 
 /// Where the player should not be: what is about to be thrown there, and what flies or lies there.

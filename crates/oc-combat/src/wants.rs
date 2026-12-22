@@ -200,3 +200,15 @@ pub struct Fits {
     pub magazine: Option<&'static str>,
     pub room: [Option<(&'static str, u32)>; 24],
 }
+
+/// The smoke of the tactical team is out. **Core** copies it from the police. Nobody throws gas meanwhile.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TeamSmoke(pub bool);
+
+/// Gas is in the air, or somebody shouted that it comes. Written here; **core** hands it to the police, whose team keeps its smoke.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct GasOut(pub bool);
+
+/// The player gave themselves up: they keep their weapons and pay half the bail. **Core** copies it from the police.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Lenient(pub bool);
