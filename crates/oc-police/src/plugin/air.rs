@@ -7,7 +7,7 @@ use crate::{
     flat,
     force::{hold_back, in_picture},
     heli::{self, Gun, Gunner, Heli, Hit, State, Sweep, Task, compass},
-    over_water,
+    over_water, right,
     sight::{Eye, Sighting},
     wanted::OFFICER_CALL,
     wants::{Helicopter, HitCar, PAD},
@@ -228,7 +228,10 @@ fn crew(p: &mut Police, pilot: &mut Pilot, me: Entity, mark: &Mark, stars: u8, o
 }
 
 fn shoot(p: &mut Police, pilot: &Pilot, me: Entity, mark: &Mark, target: Vec3, far: f32, out: &mut Out) {
-    let from = pilot.heli.at - Vec3::Y * 0.7;
+    // From the side that faces them, outside the glass.
+    let h = &pilot.heli;
+    let side = right(h.yaw) * if right(h.yaw).dot(flat(mark.at - h.at)) < 0.0 { -1.1 } else { 1.1 } - ahead(h.yaw) * 0.5;
+    let from = h.at + Vec3::new(side.x, 0.0, side.y);
     let speed = (mark.velocity - flat(pilot.heli.velocity)).length().min(mark.velocity.length());
     let hits = p.dice.unit() < heli::chance(far, speed);
     let to = if hits {

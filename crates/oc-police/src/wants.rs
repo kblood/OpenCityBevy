@@ -89,6 +89,8 @@ impl Helicopter {
     }
 }
 pub const HELICOPTER_MODEL: &str = "osprey_heli";
+/// Where the light is in the model's own frame (+z ahead, +x left, origin on the ground). It shines along +z: turn it to `beam`.
+pub const LAMP: Vec3 = Vec3::new(0.5, 0.36, 1.78);
 
 /// The middle of the pad on the flat roof of the police station, and the heading of a helicopter there. **Core draws** the pad.
 pub const PAD: (Vec2, f32) = (Vec2::new(227.7, 155.2), std::f32::consts::FRAC_PI_2);

@@ -30,6 +30,18 @@ const ORBIT: (f32, f32, f32) = (26.0, 45.0, 0.11);
 const LINGER: f32 = 8.0;
 /// From the middle of the cabin down to the skids.
 pub const SKID: f32 = 1.31;
+/// The hull of the model as balls: how far ahead of the middle of the cabin and above it, and the radius. Nose, cabin, engine, boom, fin.
+const HULL: [(f32, f32, f32); 9] = [
+    (2.5, -0.25, 0.6),
+    (1.4, 0.1, 1.1),
+    (0.0, 0.1, 1.15),
+    (-0.8, 1.2, 0.75),
+    (-2.1, 0.4, 0.85),
+    (-3.5, 0.55, 0.5),
+    (-4.7, 0.55, 0.5),
+    (-5.9, 0.6, 0.5),
+    (-7.2, 0.9, 1.0),
+];
 pub const BEAM_RADIUS: f32 = 5.5;
 const SLEW: f32 = 22.0;
 const WORKS_WITHIN: f32 = 110.0;
@@ -254,8 +266,8 @@ impl Heli {
         let nose = ahead(self.yaw);
         let nose = Vec3::new(nose.x, 0.0, nose.y);
         let way = b - a;
-        [(-4.4f32, 0.6f32), (-3.0, 0.7), (-1.4, 1.2), (0.2, 1.3), (1.8, 1.2)].iter().any(|(along, radius)| {
-            let p = self.at + nose * *along;
+        HULL.iter().any(|(along, up, radius)| {
+            let p = self.at + nose * *along + Vec3::Y * *up;
             let t = ((p - a).dot(way) / way.length_squared().max(1e-6)).clamp(0.0, 1.0);
             (a + way * t).distance(p) < *radius
         })
@@ -480,6 +492,7 @@ mod tests {
     #[test]
     fn hits_drive_it_off_or_bring_it_down_where_nobody_is() {
         let mut h = Heli::new(Vec3::new(0.0, 46.0, 0.0), 0.0);
+        assert!(h.touched(Vec3::Z * -7.0, Vec3::new(0.0, 90.0, -7.0)), "the tail is part of it");
         assert!(h.touched(Vec3::ZERO, Vec3::Y * 90.0) && !h.touched(Vec3::X * 4.0, Vec3::new(4.0, 90.0, 0.0)));
         assert_eq!((h.hit(100.0), h.hit(80.0)), (Hit::Holds, Hit::DrivenOff));
         fly(&mut h, 75.0, 5, Some(Task::Follow { at: Vec3::ZERO, velocity: Vec2::ZERO }));
