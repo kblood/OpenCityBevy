@@ -671,8 +671,9 @@ fn a_soldier_could_fire(app: &mut App, me: Entity) -> bool {
 /// - nobody new of the crowd appears inside a place of trouble that still lasts, as the crowd knew it a tenth of a second before.
 ///   Drivers who jump out of their cars do not count, nor does a place that ended in that very tenth;
 /// - beside fresh shots at most one look in twenty finds somebody at ease, and the street is half empty at the end;
-/// - from twenty seconds after the soldiers came, more than one officer on foot within 15 m of the player is the exception (under a
-///   quarter of the minute), and for a quarter of it at least a soldier has a free line of fire and uses it.
+/// - from twenty seconds after the soldiers came, more than one officer on their feet within 15 m of the player is the exception
+///   (under a quarter of the minute; whoever was thrown to the ground cannot make way and does not count), and for a quarter of it
+///   at least a soldier has a free line of fire and uses it.
 ///
 /// That no place is forgotten while it lasts, and where officers go, is proven in the tests of `oc-people` and `oc-police`.
 fn bystanders(app: &mut App, me: Entity) {
@@ -697,8 +698,9 @@ fn bystanders(app: &mut App, me: Entity) {
     let (mut calm, mut total, mut strolled_in) = (0, 0, Vec::new());
     let (mut places, mut known) = (Vec::new(), std::collections::HashSet::new());
     let (mut police, mut army) = (0, 0);
-    // In tenths of a second, since the first soldier came near on foot: all, those with a free line of fire, and with officers about.
-    let (mut fight, mut free, mut crowded) = (0, 0, 0);
+    // In tenths of a second, since the first soldier came near on foot: all, those with a free line of fire, and with officers about,
+    // on their feet or knocked down.
+    let (mut fight, mut free, mut crowded, mut lying) = (0, 0, 0, 0);
     for tenth in 0..1500 {
         if tenth % 30 == 0 {
             app.world_mut().write_message(oc_police::wants::SetStars { stars: 5 });
@@ -737,14 +739,18 @@ fn bystanders(app: &mut App, me: Entity) {
         (police, army) = shots.iter().fold((0, 0), |n, s| if s.2 { (n.0, n.1 + 1) } else { (n.0 + 1, n.1) });
         let here = at(app, me);
         let world = app.world_mut();
-        let mut uniforms = world.query_filtered::<(&Person, &Body, Has<oc_army::wants::Soldier>), (Without<Dead>, Without<Seated>)>();
-        let near = |soldier: bool, reach: f32, p: (&Person, &Body, bool)| {
-            p.0.role == Role::Officer && p.2 == soldier && p.1.at.distance(here) < reach
-        };
+        type Uniform<'a> = (&'a Person, &'a Body, Has<oc_army::wants::Soldier>, &'a Act);
+        let mut uniforms = world.query_filtered::<Uniform, (Without<Dead>, Without<Seated>)>();
+        let near = |soldier: bool, reach: f32, p: Uniform| p.0.role == Role::Officer && p.2 == soldier && p.1.at.distance(here) < reach;
         if fight > 0 || uniforms.iter(world).any(|p| near(true, 60.0, p)) {
             fight += 1;
             // They warn first, and the police need a moment to get out of the way.
-            crowded += (fight > 200 && uniforms.iter(world).filter(|p| near(false, 15.0, *p)).count() > 1) as u32;
+            if fight > 200 {
+                let (down, up): (Vec<&Act>, Vec<&Act>) =
+                    uniforms.iter(world).filter(|p| near(false, 15.0, *p)).map(|p| p.3).partition(|a| **a == Act::Limp);
+                crowded += (up.len() > 1) as u32;
+                lying += (up.len() <= 1 && !down.is_empty()) as u32;
+            }
             free += a_soldier_could_fire(app, me) as u32;
         }
         if fight >= 600 {
@@ -753,7 +759,9 @@ fn bystanders(app: &mut App, me: Entity) {
     }
     // Also when it passes, which `println!` would not show.
     let _ = writeln!(std::io::stderr(), "joined: {police} shots by the police, {army} by soldiers, {calm} of {total} looks were calm");
-    let times = format!("{fight} tenths of a second with soldiers, {free} with a free line of fire, {crowded} with officers in the way");
+    let times = format!(
+        "{fight} tenths of a second with soldiers, {free} with a free line of fire, {crowded} with officers in the way, {lying} with some on the ground"
+    );
     let _ = writeln!(std::io::stderr(), "joined: {times}");
     assert!(police >= 20 && army >= 10, "{police} shots by the police, {army} by soldiers; {times}");
     // The army is a lasting danger: the police make way, so that soldiers have a line of fire, and they use it.
