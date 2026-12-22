@@ -1,7 +1,7 @@
 {
   "depots": [
-    { "service": "medic", "name": "Ambulance run", "model": "halden_suv", "paint": "#f1ebda", "at": "hospital-1" },
-    { "service": "fire", "name": "Fire run", "model": "tolvan_box", "paint": "#9e2931", "at": "bus-stop-2" }
+    { "service": "medic", "name": "Ambulance run", "model": "ambulance_van", "paint": "#f1ebda", "at": "hospital-1" },
+    { "service": "fire", "name": "Fire run", "model": "fire_engine", "paint": "#9e2931", "at": "bus-stop-2" }
   ],
   "races": [
     { "id": "survey-mile", "name": "Survey Mile", "lane": "lane:downtown.v2.0#1:f0", "fee": 35, "prize": 185,

@@ -29,6 +29,8 @@ const DOOR: f32 = 1.84;
 const POST: (f32, f32, f32) = (22.0, 45.0, 4.0);
 /// No second try with the cuffs for this long after one failed.
 const REGRAB: f64 = 3.0;
+/// After the hospital or the station, before the police say or offer anything again.
+const QUIET: f64 = 3.0;
 const CASE_CUFFS: f64 = 3.0;
 /// Seconds without an answer to `Cuffed` before the police finish it themselves.
 const ALONE: f64 = 10.0;
@@ -127,7 +129,7 @@ pub fn act(
 /// The player, when the police know where they are and this officer can take part.
 fn suspect(p: &Police, cop: &Cop, now: f64) -> Option<Target> {
     let mark = p.mark.as_ref().filter(|m| !m.dead)?;
-    if p.level.stars() == 0 || !p.level.identified() {
+    if p.level.stars() == 0 || !p.level.identified() || now < p.quiet_until {
         return None;
     }
     Some(Target {
@@ -508,11 +510,12 @@ pub fn cuff(
 
     let mut next = PlayerHeld { by: None, hands_up: p.surrender };
     let Some(mark) = p.mark.clone().filter(|m| !m.dead) else {
-        (p.arrest, p.surrender) = (None, false);
+        (p.arrest, p.surrender, p.quiet_until) = (None, false, now + QUIET);
         held.set_if_neq(PlayerHeld::default());
         return;
     };
     if let Some(since) = p.busted {
+        p.quiet_until = now + QUIET;
         next.by = p.arrest.map(|a| a.by).or(Some(mark.who));
         if now - since > ALONE {
             // Nobody answered: do it here.
@@ -526,7 +529,7 @@ pub fn cuff(
     let playing = pressed.as_ref().filter(|k| k.focus == Focus::Game);
     let Some(mut arrest) = p.arrest else {
         let near = |(b, c, s): (&Body, &Cop, Option<&Seated>)| s.is_none() && c.eye.sees && b.at.distance(mark.at) < 14.0;
-        if p.level.stars() > 0 && mark.car.is_none() && !p.surrender && cops.iter().any(near) {
+        if p.level.stars() > 0 && now >= p.quiet_until && mark.car.is_none() && !p.surrender && cops.iter().any(near) {
             if let Some(mut prompt) = prompt {
                 prompt.offer(30, "E  GIVE UP");
             }

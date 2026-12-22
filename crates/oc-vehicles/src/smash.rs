@@ -226,7 +226,7 @@ pub enum Change {
     Stands(usize),
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Street {
     pub props: Vec<Prop>,
     cells: HashMap<(i32, i32), Vec<u32>>,
@@ -359,8 +359,17 @@ impl Street {
         hits
     }
 
-    /// Moves pieces, and lets things stand again that nobody `seen` for a while, away from `player`.
-    pub fn step(&mut self, world: &World, dt: f32, player: Vec3, seen: impl Fn(Vec3) -> bool, changes: &mut Vec<Change>) {
+    /// Moves pieces, and lets things stand again that nobody `seen` for a while, away from `player`. Where a car stands (`taken`)
+    /// nothing becomes solid before it is gone.
+    pub fn step(
+        &mut self,
+        world: &World,
+        dt: f32,
+        player: Vec3,
+        seen: impl Fn(Vec3) -> bool,
+        taken: impl Fn(Plan) -> bool,
+        changes: &mut Vec<Change>,
+    ) {
         for b in &mut self.broken {
             b.age += dt;
             b.jet = (b.jet - dt).max(0.0);
@@ -368,7 +377,11 @@ impl Street {
             if let Some(piece) = &mut b.piece {
                 look |= seen(piece.at);
                 if !piece.resting && piece.step(world, dt) {
-                    changes.push(Change::Rests(b.prop, piece.lying().0));
+                    let (solid, plan) = piece.lying();
+                    piece.resting = !taken(plan);
+                    if piece.resting {
+                        changes.push(Change::Rests(b.prop, solid));
+                    }
                 }
             }
             b.unseen = if look { 0.0 } else { b.unseen + dt };
@@ -376,7 +389,7 @@ impl Street {
         let props = &mut self.props;
         self.broken.retain(|b| {
             let home = props[b.prop].at;
-            let gone = b.age > AWAY && b.unseen > UNSEEN && home.distance(player) > FAR;
+            let gone = b.age > AWAY && b.unseen > UNSEEN && home.distance(player) > FAR && !taken(props[b.prop].plan());
             if gone {
                 if b.piece.as_ref().is_some_and(|p| p.resting) {
                     changes.push(Change::Moves(b.prop));
@@ -571,9 +584,21 @@ mod tests {
             street.smash(i, Vec2::Y, 12.0);
             let (mut changes, mut highest) = (Vec::new(), 0.0f32);
             for _ in 0..60 * 15 {
-                street.step(&world, 1.0 / 60.0, Vec3::ZERO, |_| true, &mut changes);
+                street.step(&world, 1.0 / 60.0, Vec3::ZERO, |_| true, |_| false, &mut changes);
                 highest = highest.max(street.broken[0].piece.as_ref().unwrap().at.y);
             }
+            // It lies under a car: no solid until that has gone.
+            let mut under = street.clone();
+            under.broken[0].piece.as_mut().unwrap().resting = false;
+            let mut none = Vec::new();
+            for _ in 0..120 {
+                under.step(&world, 1.0 / 60.0, Vec3::ZERO, |_| true, |_| true, &mut none);
+            }
+            assert!(none.is_empty());
+            for _ in 0..120 {
+                under.step(&world, 1.0 / 60.0, Vec3::ZERO, |_| true, |_| false, &mut none);
+            }
+            assert!(matches!(none[..], [Change::Rests(..)]), "{kind:?}: {none:?}");
             let piece = street.broken[0].piece.clone().unwrap();
             assert!(piece.resting && matches!(changes[..], [Change::Rests(..)]), "{kind:?}: {changes:?}");
             let (solid, _) = piece.lying();
@@ -587,10 +612,12 @@ mod tests {
             assert_eq!(street.bump(&car, 0.016, &mut changes).len(), 1, "{kind:?}");
             assert!(matches!(changes[..], [Change::Moves(_)]));
             // In view it never comes back, nor while the player is near.
-            street.step(&world, 5.0, Vec3::ZERO, |_| false, &mut changes);
+            street.step(&world, 5.0, Vec3::ZERO, |_| false, |_| false, &mut changes);
             assert!(street.props[i].broken);
             changes.clear();
-            street.step(&world, 0.02, Vec3::X * 100.0, |_| false, &mut changes);
+            street.step(&world, 0.02, Vec3::X * 100.0, |_| false, |_| true, &mut changes);
+            assert!(street.props[i].broken && changes.is_empty(), "a car stands there");
+            street.step(&world, 0.02, Vec3::X * 100.0, |_| false, |_| false, &mut changes);
             assert!(!street.props[i].broken && matches!(changes.last(), Some(Change::Stands(_))), "{kind:?}: {changes:?}");
         }
     }

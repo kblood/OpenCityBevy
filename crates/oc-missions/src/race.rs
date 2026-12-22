@@ -101,6 +101,10 @@ impl Race {
     pub fn gate_at(&self, n: usize) -> Vec2 {
         self.start + self.way * GATES[n.min(GATES.len() - 1)] + left(self.way) * 1.7
     }
+    /// The street that is closed for it.
+    pub fn street(&self) -> (Vec2, Vec2) {
+        (self.start - self.way * 12.0, self.start + self.way * (GATES[3] + 60.0))
+    }
     /// Where a rival stands before the start.
     pub fn stand(&self, n: usize) -> Vec2 {
         self.start - self.way * self.course.rivals[n].behind
