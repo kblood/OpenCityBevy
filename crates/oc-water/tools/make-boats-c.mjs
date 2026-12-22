@@ -45,7 +45,7 @@ const letters = (word, i, j, k = 1) => {
 
 /** A 128 x 128 skin of named pictures and, in the bottom rows, 4 x 4 swatches of one colour. */
 class Skin {
-  constructor() { this.data = new Uint8Array(SIZE * SIZE * 4).fill(255); this.regions = {}; SWATCH.forEach((s, k) => { for (let y = 124; y < 128; y++) for (let x = 0; x < 4; x++) this.data.set(C[s], (y * SIZE + k * 4 + x) * 4); }); }
+  constructor() { this.data = new Uint8Array(SIZE * SIZE * 4).fill(255); this.regions = {}; this.stretched = new Map(); SWATCH.forEach((s, k) => { for (let y = 124; y < 128; y++) for (let x = 0; x < 4; x++) this.data.set(C[s], (y * SIZE + k * 4 + x) * 4); }); }
   /** `box` in texels; `view` turns a point into (a, b), which run over `range` to the right and up; `paint(a, b, i, j)` gives colours. */
   region(name, box, view, range, paint) {
     this.regions[name] = { box, view, range };
@@ -58,7 +58,13 @@ class Skin {
     if (k >= 0) return () => [(k * 4 + 2) / SIZE, 126 / SIZE];
     if (!r) throw new Error(`no colour ${name}`);
     const [x, y, w, h] = r.box, [a0, a1, b0, b1] = r.range;
-    return p => { const [a, b] = r.view(p); return [(x + clamp((a - a0) / (a1 - a0) * w, 0.5, w - 0.5)) / SIZE, (y + clamp((b1 - b) / (b1 - b0) * h, 0.5, h - 0.5)) / SIZE]; };
+    return p => {
+      const [a, b] = r.view(p), i = (a - a0) / (a1 - a0) * w, j = (b1 - b) / (b1 - b0) * h;
+      // A corner outside the picture is pulled in, which would stretch the picture over the whole face.
+      const off = Math.max(-i, i - w, -j, j - h);
+      if (off > 1) this.stretched.set(name, Math.max(off, this.stretched.get(name) ?? 0));
+      return [(x + clamp(i, 0.5, w - 0.5)) / SIZE, (y + clamp(j, 0.5, h - 0.5)) / SIZE];
+    };
   };
 }
 
@@ -160,16 +166,16 @@ function heron() {
   const { skin, hull: m } = boat, deckY = z => sheerY(u(z)) - 0.05;
   const roofY = table([0.35, 1.92], [1.1, 1.92], [2.0, 1.86], [2.9, 1.74], [3.6, 1.57], [4.2, 1.44]);
 
-  skin.region('hull', [0, 0, 128, 14], p => [p[2], p[1]], [-4.75, 5.3, -0.55, 0.57], (z, y) => y < 0.05 ? shade(C.antifoul, y < -0.25 ? 0.75 : 1) : y < 0.13 ? 'white' : shade(C.paint, 0.88));
+  skin.region('hull', [0, 0, 128, 20], p => [p[2], p[1]], [-4.75, 5.3, -0.65, 1.1], (z, y) => y < 0.05 ? shade(C.antifoul, y < -0.25 ? 0.75 : 1) : y < 0.13 ? 'white' : shade(C.paint, 0.88));
   // Above the knuckle the picture follows the sheer, so that its lines run as sweetly as the hull's.
-  skin.region('topside', [0, 14, 128, 12], p => { const t = clamp((p[2] + 4.7) / 9.95, 0, 1); return [p[2], (p[1] - knuckleY(t)) / (sheerY(t) - knuckleY(t))]; }, [-4.75, 5.3, 0, 1], (z, v, i, j) => {
+  skin.region('topside', [0, 20, 128, 12], p => { const t = clamp((p[2] + 4.7) / 9.95, 0, 1); return [p[2], (p[1] - knuckleY(t)) / (sheerY(t) - knuckleY(t))]; }, [-4.75, 5.3, 0, 1], (z, v, i, j) => {
     if (j === 0) return 'white';
     if (j === 11) return shade(C.paint, 0.55);
     if (j > 2 && j < 7 && z > 0.55 && z < 3.55 && (z - 0.55) % 1.02 < 0.84) return j === 3 ? 'metal' : 'glass';
     return z < -3.5 && z > -4.2 && j > 4 && j < 7 ? 'trim' : 'paint';
   });
   const plank = (z, x, i, j) => j % 3 === 2 ? 'teakDark' : shade(C.teak, 0.94 + 0.12 * noise(j, Math.floor((i + j * 5) / 9)));
-  skin.region('deck', [0, 26, 128, 38], p => [p[2], p[0]], [-4.75, 5.3, -1.7, 1.7], (z, x, i, j) => {
+  skin.region('deck', [0, 32, 128, 32], p => [p[2], p[0]], [-4.75, 5.3, -1.7, 1.7], (z, x, i, j) => {
     if (z > 4.35 && z < 4.7 && Math.abs(x) < 0.17) return 'grey';
     return plank(z, x, i, j);
   });
@@ -191,7 +197,7 @@ function heron() {
   });
   skin.region('side', [0, 92, 84, 16], p => [p[2], (p[1] - deckY(p[2])) / Math.max(0.05, roofY(Math.max(0.35, p[2])) - deckY(p[2]))], [-2.65, 4.25, 0, 1], (z, v) =>
     z > 0.3 && z < 3.55 && v > 0.34 && v < 0.84 - Math.max(0, z - 2.6) * 0.34 ? (Math.abs(z - 1.5) < 0.05 || Math.abs(z - 2.55) < 0.05 ? 'trim' : 'glass') : v < 0.08 ? shade(C.white, 0.75) : 'white');
-  skin.region('transom', [84, 92, 44, 16], p => [-p[0], p[1]], [-1.62, 1.62, -0.2, 1.0], (x, y, i, j) => {
+  skin.region('transom', [84, 92, 44, 24], p => [-p[0], p[1]], [-1.62, 1.62, -0.5, 1.02], (x, y, i, j) => {
     if (y < 0.05) return 'antifoul';
     if (y < 0.13) return 'white';
     if (letters('HERON', i - 8, j - 2)) return 'white';
@@ -211,7 +217,7 @@ function heron() {
   strip(m, base, top, 'side', B); strip(m, top, ridge, 'trunk', B);
   const coaming = zs.slice(0, B + 1).map((z, i) => [z < -2 ? 1.28 : 1.17, z < -2 ? base[i][1] + 0.02 : table([-1.7, 1.42], [-0.6, 1.76], [0.35, 1.92])(z), z]);
   const lip = coaming.map(([x, y, z]) => [x - 0.11, y, z]), floor = lip.map(([, , z]) => [1.1, SOLE, Math.max(-4.56, z)]), middle = floor.map(([, y, z]) => [0, y, z]);
-  strip(m, base.slice(0, B + 1), coaming, 'side'); strip(m, coaming, lip, i => i < 2 ? 'teak' : 'white'); strip(m, lip, floor, 'cream'); strip(m, floor, middle, 'sole');
+  strip(m, base.slice(0, B + 1), coaming, i => i < 2 ? 'white' : 'side'); strip(m, coaming, lip, i => i < 2 ? 'teak' : 'white'); strip(m, lip, floor, 'cream'); strip(m, floor, middle, 'sole');
   across(m, [floor[B], lip[B], ridge[B]], false, 'bulkhead');
   // Aft bench, platform and ladder.
   block(m, level(-1.2, 1.2, -4.6, -4.46, SOLE), level(-1.2, 1.2, -4.67, -4.5, 1.1), 'cream', { top: 'teak', bottom: false });
@@ -288,7 +294,7 @@ function otter() {
   const { skin, hull: m } = boat;
   const wood = (c, i, j) => shade(C[c], 0.9 + 0.16 * noise(j * 3 + 1, Math.floor((i + j * 11) / 7)));
   // One picture for a plank: a shadow line under the next plank, a light lower edge, butt joints and rivets.
-  const plankView = k => p => { const i = clamp(zs.findIndex(z => z > p[2]), 1, N) - 1, t = clamp((p[2] - zs[i]) / (zs[i + 1] - zs[i]), 0, 1), y0 = lerp(rows[k][i][1], rows[k][i + 1][1], t), y1 = lerp(rows[k + 1][i][1], rows[k + 1][i + 1][1], t); return [p[2], (p[1] - y0) / (y1 - y0)]; };
+  const height = (l, z) => table(...l.map(p => [p[2], p[1]]))(z), plankView = k => p => { const y0 = height(k ? lap[k] : rows[0], p[2]), y1 = height(rows[k + 1], p[2]); return [p[2], (p[1] - y0) / (y1 - y0)]; };
   for (let k = 0; k < 4; k++) skin.region(`plank${k}`, [0, k * 8, 128, 8], plankView(k), [-2.15, 2.2, 0, 1], (z, v, i, j) => {
     if (k === 3) return j === 0 ? 'oakDark' : j === 7 ? shade(C.oak, 1.12) : wood('oak', i, j);
     const c = shade(k === 0 ? C.paintDark : C.paint, [0.8, 0.9, 1][k]);
@@ -296,7 +302,7 @@ function otter() {
   });
   skin.region('lining', [0, 32, 128, 16], p => [p[2], (p[1] - FLOOR) / (sheerY(clamp(u(p[2]), 0, 1)) - FLOOR)], [-2.15, 2.2, 0, 1], (z, v, i, j) => j % 5 === 4 ? 'oakDark' : wood('oak', i, j));
   skin.region('floor', [0, 48, 96, 24], p => [p[2], p[0]], [-2.1, 1.75, -0.68, 0.68], (z, x, i, j) => j % 4 === 3 || i % 24 === 11 ? shade(C.oakDark, 0.72) : shade(wood('oakDark', i, j), 1.12));
-  skin.region('transom', [96, 48, 32, 24], p => [-p[0], p[1]], [-0.35, 0.35, -0.2, 0.52], (x, y, i, j) => letters('OTTER', i - 1, j - 3) ? 'cream' : j % 8 === 7 ? 'leather' : shade(wood('oakDark', i, j), 0.95));
+  skin.region('transom', [0, 84, 44, 30], p => [-p[0], p[1]], [-0.47, 0.47, -0.22, 0.5], (x, y, i, j) => letters('OTTER', i - 8, j - 4) ? 'cream' : j % 10 === 1 ? 'leather' : shade(wood('oakDark', i, j), 0.95));
   skin.region('seat', [0, 72, 48, 8], p => [p[0], p[2]], [-0.7, 0.7, 0.05, 0.33], (x, z, i, j) => j === 4 ? 'oakDark' : shade(wood('oak', i, j), 1.1));
   skin.region('seatBow', [0, 72, 48, 8], p => [p[0], p[2]], [-0.7, 0.7, 0.9, 1.16]); skin.region('seatStern', [0, 72, 48, 8], p => [p[0], p[2]], [-0.7, 0.7, -2.0, -1.24]);
 
@@ -354,7 +360,7 @@ function otter() {
 // ---- the police launch --------------------------------------------------------------------------------------------------
 
 function patrol() {
-  const zs = [-4.2, -3.2, -2.2, -1.2, -0.3, 0.6, 1.5, 2.2, 2.85, 3.4, 3.85, 4.2], u = z => (z + 4.2) / 8.4, SOLE = 0.3, N = zs.length - 1;
+  const zs = [-4.2, -3.2, -2.2, -1.2, -0.2, 0.6, 1.5, 2.2, 2.85, 3.4, 3.85, 4.2], u = z => (z + 4.2) / 8.4, SOLE = 0.3, N = zs.length - 1;
   const sheerY = t => 0.95 + 0.55 * t ** 2.3;
   const line = (x, y, z0, z1, p, aft) => zs.map(z => [x * plan(u(z), p, aft), y(u(z)), lerp(z0, z1, u(z))]);
   const keel = line(0, t => -0.52 + 0.1 * (1 - Math.min(1, t / 0.3)) + 0.46 * clamp((t - 0.55) / 0.45, 0, 1) ** 2, -4.1, 3.2, 1, 1), chine = line(1.2, t => -0.06 + 0.45 * t ** 2.4, -4.14, 3.62, 2.0, 0.95), sheer = line(1.36, sheerY, -4.2, 4.2, 2.7, 0.95);
@@ -379,22 +385,22 @@ function patrol() {
   });
   // The word on the sides and the roof is drawn in double size, so that it survives being shrunk.
   const word = (i, j, x, y) => letters('POLICE', i - x, j - y, 2);
-  const text = [0, 24, 76, 16], T0 = -3.28, T1 = -0.55, textY = [0.04, 0.657];
-  skin.region('textLeft', text, p => [-p[2], p[1]], [-T1, -T0, ...textY], (z, y, i, j) => word(i, j, 2, 1) ? [240, 242, 238, 255] : j === 15 ? 'white' : 'navy');
+  const text = [0, 24, 86, 24], T0 = -3.44, T1 = -0.2, textY = [-0.08, 1.06];
+  skin.region('textLeft', text, p => [-p[2], p[1]], [-T1, -T0, ...textY], (z, y, i, j) => word(i, j, 7, 7) ? [240, 242, 238, 255] : j > 21 ? 'white' : 'navy');
   skin.region('textRight', text, p => [p[2], p[1]], [T0, T1, ...textY]);
-  skin.region('transom', [76, 24, 52, 16], p => [-p[0], p[1]], [-1.3, 1.3, -0.06, 0.94], (x, y, i, j) => j > 13 ? 'antifoul' : letters('POLICE', i - 8, j - 3) ? [240, 242, 238, 255] : (i < 5 || i > 46) && j > 3 && j < 8 ? 'port' : 'navy');
-  skin.region('roof', [0, 40, 76, 42], p => [-p[0], p[2]], [-1.0, 1.0, -0.95, 1.95], (x, z, i, j) => word(i, j, 3, 23) ? 'navy' : Math.abs(x) > 0.95 || z < -0.88 ? shade(C.white, 0.8) : 'white');
-  skin.region('house', [76, 40, 52, 22], p => [p[2], p[1]], [-0.85, 1.75, 0.3, 1.5], (z, y, i, j) => j >= 4 && j < 10 ? checks(i, j - 4) : Math.abs(z + 0.75) < 0.04 ? 'grey' : 'white');
-  skin.region('houseFront', [76, 62, 52, 20], p => [p[0], p[1]], [-0.97, 0.97, 0.3, 1.5], (x, y, i, j) => j >= 4 && j < 10 ? checks(i, j - 4) : 'white');
-  skin.region('deck', [0, 82, 128, 28], p => [p[2], p[0]], [-4.3, 4.35, -1.36, 1.36], (z, x, i, j) => {
+  skin.region('transom', [86, 24, 42, 24], p => [-p[0], p[1]], [-1.3, 1.3, -0.44, 1.0], (x, y, i, j) => y < 0 ? 'antifoul' : letters('POLICE', i - 4, j - 5) ? [240, 242, 238, 255] : (i < 3 || i > 39) && j > 4 && j < 10 ? 'port' : 'navy');
+  skin.region('roof', [0, 48, 76, 42], p => [-p[0], p[2]], [-1.0, 1.0, -0.95, 1.95], (x, z, i, j) => word(i, j, 3, 23) ? 'navy' : Math.abs(x) > 0.95 || z < -0.88 ? shade(C.white, 0.8) : 'white');
+  skin.region('house', [76, 48, 52, 22], p => [p[2], p[1]], [-0.85, 1.75, 0.3, 1.5], (z, y, i, j) => j >= 4 && j < 10 ? checks(i, j - 4) : Math.abs(z + 0.75) < 0.04 ? 'grey' : 'white');
+  skin.region('houseFront', [76, 70, 52, 20], p => [p[0], p[1]], [-0.97, 0.97, 0.3, 1.5], (x, y, i, j) => j >= 4 && j < 10 ? checks(i, j - 4) : 'white');
+  skin.region('deck', [0, 90, 128, 20], p => [p[2], p[0]], [-4.3, 4.35, -1.36, 1.36], (z, x, i, j) => {
     if (z > 2.0 && z < 2.75 && Math.abs(x) < 0.4) return Math.abs(x) > 0.3 || z < 2.1 || z > 2.65 ? 'trim' : 'grey';
-    if (z < -0.8 && z > -4 && (i % 22 === 6 || j === 6 || j === 21)) return shade(C.deckGrey, 0.72);
+    if (z < -0.8 && z > -4 && (i % 22 === 6 || j === 4 || j === 15)) return shade(C.deckGrey, 0.72);
     return shade(C.deckGrey, 0.92 + 0.16 * noise(i, j));
   });
   skin.region('dash', [0, 110, 40, 14], p => [-p[0], p[1]], [-0.86, 0.86, 0.95, 1.42], (x, y, i, j) => j > 1 && j < 8 && (i > 4 && i < 13 || i > 24 && i < 35) ? (noise(i, j) > 0.72 ? [120, 220, 170, 255] : [34, 84, 92, 255]) : i > 14 && i < 23 && j % 3 === 1 && i % 2 ? 'amber' : 'black');
 
   // The shell; the word sits on the flat run of the topsides between stations 1 and 4.
-  const P0 = zs.indexOf(-3.2), P1 = zs.indexOf(-0.3);
+  const P0 = zs.indexOf(-3.2), P1 = zs.indexOf(-0.2);
   strip(m, keel, chine, 'hull'); strip(m, chine, sheer, (i, s) => i >= P0 && i < P1 ? s > 0 ? 'textLeft' : 'textRight' : 'hull'); across(m, [keel[0], chine[0], sheer[0]], false, 'transom');
   boat.endShell();
   // A fat rubber fender all round the sheer.
@@ -553,6 +559,7 @@ function finish(boat) {
   const { facts } = boat, { id } = facts, fail = why => { throw new Error(`${id}: ${why}`); };
   const parts = boat.parts, all = parts.flatMap(p => p.mesh.triangles), hull = boat.hull.triangles, shell = hull.slice(0, boat.shell), near = (a, b, e) => Math.abs(a - b) <= e;
   if (all.length < 400 || all.length > 1800) fail(`${all.length} triangles`);
+  if (boat.skin.stretched.size) fail(`pictures too small for their faces, in texels: ${JSON.stringify([...boat.skin.stretched].map(([k, v]) => [k, +v.toFixed(1)]))}`);
   // Normals: unit length, true to the corners' order; skin coordinates inside the skin.
   for (const t of all) {
     const c = cross(sub(t[1], t[0]), sub(t[2], t[0])), area = Math.hypot(...c), n = t[0].slice(3, 6);
