@@ -9,7 +9,7 @@ use oc_city::export::City;
 use oc_contract::{
     Act, Action, Body, Clock, Dead, Died, Fired, Harm, Health, Owner, Pedals, Person, Player, Pressed, Seated, Vehicle, View, Walk, Wallet,
 };
-use std::sync::Arc;
+use std::{path::Path, sync::Arc};
 
 /// What core does, as far as we notice.
 fn stand_in(
@@ -373,4 +373,40 @@ fn there_are_never_more_than_one_of_each() {
         }
     }
     assert!(!g.units().is_empty());
+}
+
+/// Where scripts/play/rescue-fire.txt burns a car: in a parking lot, about 20 m beside the street.
+#[test]
+fn the_engine_and_the_tow_truck_get_to_a_wreck_in_a_parking_lot_of_the_real_city() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/imported/city-export");
+    if !folder.join("graph.json").is_file() {
+        eprintln!("skipped: no city at {}", folder.display());
+        return;
+    }
+    let city = Arc::new(City::read(&folder).unwrap());
+    let solids = Arc::new(Solids::from_city(&city));
+    for seed in 0..5 {
+        let mut g = Game::new();
+        g.app.insert_resource(Town { city: city.clone(), solids: solids.clone(), folder: folder.clone() });
+        g.app.insert_resource(View { eye: Vec3::new(227.7, 2.0, 288.0), forward: Vec3::NEG_Z });
+        let mut rescue = g.app.world_mut().resource_mut::<Rescue>();
+        (rescue.loaded, rescue.dice) = (false, Dice(seed));
+        let me = g.me;
+        g.app.world_mut().get_mut::<Body>(me).unwrap().at = Vec3::new(227.7, 0.0, 284.0);
+        let wreck = g.parked(VEHICLES, 227.7, 268.0 - seed as f32 * 1.5, 0.0);
+        g.app.world_mut().get_mut::<Body>(wreck).unwrap().yaw = 0.0;
+        for (x, z) in [(225.0, 288.0), (231.0, 290.0), (219.0, 283.0)] {
+            g.put(Role::Civilian, x, z);
+        }
+        let near = |g: &mut Game| g.units().iter().any(|u| u.0 == Need::Fire && u.2.distance(Vec2::new(227.7, 284.0)) < 55.0);
+        assert!(g.until(45.0, near), "{seed}: {:?}", g.units());
+        assert!(g.until(35.0, |g| g.count::<Nozzle>() == 1), "{seed}: {:?}", g.units());
+        let out = |g: &mut Game| g.app.world().resource::<Rescue>().blazes.get(&wreck).is_some_and(|b| b.out && b.wet > 5.0);
+        assert!(g.until(25.0, out), "{seed}: {:?}", g.units());
+        let hooked = |g: &mut Game| {
+            let world = g.app.world_mut();
+            world.query::<&Unit>().iter(world).any(|u| u.tow.as_ref().is_some_and(|t| t.car == wreck && t.settled))
+        };
+        assert!(g.until(100.0, hooked), "{seed}: {:?}", g.units());
+    }
 }

@@ -14,7 +14,7 @@
 //!   ride until one takes the player along
 //! - `fight role n seconds`, `fire seconds [left|right|ahead]`
 //! - `near model metres [parked]`: sets the player down with a look at the nearest of these vehicles (`army_heli`, `roadblock` and `soldier` too,
-//!   and `police:model` only if it is theirs), `gaze model
+//!   `police:model` only if it is theirs, and `rescue:model` only if it was sent to help), `gaze model
 //!   seconds`: keeps looking at it, `flee metres`: sets the player down that far off or further, under a roof
 //! - `boot`: sets the player down behind their nearest car
 //! - `animal kind [metres]`: looks at the nearest animal of a kind for a second; with metres it sets the player down so far from it
@@ -131,15 +131,18 @@ struct Wagon {
     motion: Motion,
     /// Nobody minds when the player takes it.
     ours: bool,
+    /// One of the medics', the fire crews' or the tow drivers'.
+    sent: bool,
     /// On its side or roof.
     lies: bool,
 }
 impl Wagon {
-    /// `police:linden_saloon` is one of the police, and not anybody's of that model.
+    /// `police:linden_saloon` is one of the police, and not anybody's of that model; `rescue:fire_engine` one that was sent.
     fn is(&self, name: &str) -> bool {
-        match name.strip_prefix("police:") {
-            Some(model) => self.vehicle.keeper == Keeper::Police && self.vehicle.model == model,
-            None => self.vehicle.model == name,
+        match name.split_once(':') {
+            Some(("police", model)) => self.vehicle.keeper == Keeper::Police && self.vehicle.model == model,
+            Some(("rescue", model)) => self.sent && self.vehicle.model == model,
+            _ => self.vehicle.model == name,
         }
     }
 }
@@ -963,6 +966,7 @@ fn act(
             // Aircraft have none.
             motion: m.copied().unwrap_or_default(),
             ours: o.0 == crate::core::CORE || v.keeper == Keeper::Player,
+            sent: o.0 == oc_rescue::plugin::RESCUE,
             lies,
         })
         .collect();

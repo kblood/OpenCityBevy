@@ -11,15 +11,21 @@ pub enum Need {
 }
 impl Need {
     pub const ALL: [Need; 3] = [Need::Medic, Need::Fire, Need::Tow];
+
+    /// How far away somebody notices it.
+    fn noticed(self) -> f32 {
+        if self == Need::Fire { SMOKE } else { NOTICES }
+    }
 }
 
-/// Somebody notices what lies this near with nothing between.
+/// Somebody notices what lies this near with nothing between, and flames and smoke from further away.
 const NOTICES: f32 = 35.0;
+const SMOKE: f32 = 70.0;
 /// Seconds to understand it and dial, and to explain where.
 const DIAL: f64 = 2.5;
 const EXPLAIN: f64 = 5.0;
-/// A caller who ran this far away has hung up.
-const LEAVES: f32 = 60.0;
+/// A caller who ran this much further away has hung up.
+const LEAVES: f32 = 25.0;
 /// The caller tells of everything this near to what they call about.
 const TELLS: f32 = 30.0;
 /// Seconds until another tries after a call that was cut off, or after nobody was found.
@@ -115,7 +121,7 @@ impl Calls {
         let busy: Vec<u64> = self.list.iter().filter_map(|i| Some(i.call?.who)).chain(self.others.iter().map(|o| o.who)).collect();
         for i in self.list.iter_mut().filter(|i| !i.known) {
             if let Some(call) = i.call {
-                if passers.iter().any(|p| p.who == call.who && p.at.distance(i.at) < LEAVES) {
+                if passers.iter().any(|p| p.who == call.who && p.at.distance(i.at) < i.need.noticed() + LEAVES) {
                     if now >= call.lands {
                         told.push(i.at);
                     }
@@ -123,7 +129,7 @@ impl Calls {
                     (i.call, i.look) = (None, now + AGAIN);
                 }
             } else if now >= i.look {
-                let near = |p: &&Passer| p.at.distance(i.at) < NOTICES && !busy.contains(&p.who);
+                let near = |p: &&Passer| p.at.distance(i.at) < i.need.noticed() && !busy.contains(&p.who);
                 let count = passers.iter().filter(near).count();
                 // Another one each time, so that somebody behind a wall does not keep the others from being asked.
                 let Some(p) = (count > 0).then(|| passers.iter().filter(near).nth(self.turn % count)).flatten() else { continue };
@@ -201,6 +207,24 @@ mod tests {
         run(&mut c, &[NEAR], 20.0, 29.0, true);
         assert_eq!(c.next(Need::Medic).map(|i| i.what), Some(7));
         assert!(c.next(Need::Fire).is_none());
+    }
+
+    #[test]
+    fn a_fire_is_seen_from_further_away_and_whoever_runs_from_it_still_phones() {
+        let far = |x: f32| [Passer { who: 1, at: Vec3::X * x }];
+        let after = |from: f32, to: f32| {
+            let mut c = Calls::default();
+            for i in 0..20 {
+                let now = i as f64 * 0.5;
+                c.there(7, Need::Fire, Vec3::ZERO, now);
+                c.there(8, Need::Medic, Vec3::X * -100.0, now);
+                c.step(&far(if now < 2.0 { from } else { to }), now, |_, _| true);
+            }
+            assert!(c.next(Need::Medic).is_none());
+            c.next(Need::Fire).is_some()
+        };
+        assert!(after(60.0, 60.0) && after(20.0, 90.0));
+        assert!(!after(75.0, 75.0) && !after(20.0, 100.0));
     }
 
     #[test]

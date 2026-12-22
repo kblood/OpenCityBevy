@@ -152,6 +152,8 @@ pub fn dispatch(
         r.dice = dice;
         match place {
             Some((p, yaw)) => {
+                let since = r.calls.find(what, need).map_or(0.0, |i| now - i.since);
+                info!("{now:.1} {} sent from {p:.0} to {:.0}, {since:.0} s after it began", kind.model, flat(at));
                 r.calls.take(what, need);
                 make_unit(&mut commands, &mut out, r, kind, p, yaw, Job { who, at }, now);
             }
