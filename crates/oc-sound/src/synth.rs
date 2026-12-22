@@ -220,6 +220,40 @@ pub fn door() -> Vec<f32> {
     })
 }
 
+/// A tyre that gives up: a bang and the air after it.
+pub fn burst() -> Vec<f32> {
+    let mut dice = Chance(47);
+    let mut a = 0.0;
+    make(0.6, |t| {
+        let noise = dice.noise();
+        a += (noise - a) * 0.3;
+        (sine(110.0, t) * (-t * 40.0).exp() * 0.6 + a * (-t * 45.0).exp() + (noise - a) * 0.22 * (-t * 7.0).exp())
+            * envelope(t, 0.6, 0.001, 0.1)
+    })
+}
+
+/// A garage door that rolls up: its slats go by one after another.
+pub fn shutter() -> Vec<f32> {
+    let mut dice = Chance(53);
+    let mut a = 0.0;
+    make(1.5, |t| {
+        a += (dice.noise() - a) * 0.25;
+        let slat = (-(t * 17.0).fract() * 7.0).exp();
+        (a * (0.25 + 0.9 * slat) + sine(96.0, t) * 0.12) * 0.7 * envelope(t, 1.5, 0.08, 0.15)
+    })
+}
+
+/// A can of paint.
+pub fn spray() -> Vec<f32> {
+    let mut dice = Chance(59);
+    let mut a = 0.0;
+    make(0.9, |t| {
+        let noise = dice.noise();
+        a += (noise - a) * 0.4;
+        (noise - a) * 0.4 * envelope(t, 0.9, 0.04, 0.12)
+    })
+}
+
 pub fn whoosh() -> Vec<f32> {
     let mut dice = Chance(29);
     let (mut a, mut b) = (0.0, 0.0);

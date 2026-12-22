@@ -97,6 +97,12 @@ pub struct Lightning {
     pub strength: f32,
 }
 
+/// The weapon id a person has in hand, empty for bare hands. Combat writes a component of this name and shape on everybody; core
+/// copies it here (or moves it to the contract). Tells which gun a `Fired` was; without it everybody but the player has a pistol.
+#[cfg_attr(feature = "game", derive(Component))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Wields(pub &'static str);
+
 /// Put this on an entity with a `Body` and it hums until the component goes: `"rotor"` on a helicopter, `"car_alarm"` on a car
 /// that was broken into. Police and vehicles may use it.
 #[cfg_attr(feature = "game", derive(Component))]

@@ -29,7 +29,7 @@ impl Game {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins).insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(20)));
         app.add_message::<PlaySound>().add_message::<Effect>().add_message::<Struck>().add_message::<Fired>();
-        app.add_message::<Hurt>().add_message::<Alarm>().add_message::<Pay>().add_message::<Notice>().add_message::<Say>();
+        app.add_message::<Alarm>().add_message::<Pay>().add_message::<Notice>().add_message::<Say>();
         app.add_message::<MissionStarted>().add_message::<MissionEnded>().add_message::<Setback>();
         app.add_message::<GotIn>().add_message::<GotOut>().add_message::<Crash>();
         app.init_resource::<Pressed>().init_resource::<Held>().init_resource::<Menu>().init_resource::<Wanted>();
@@ -162,6 +162,11 @@ fn shots_steps_and_the_city_are_heard_without_being_asked_for() {
     assert_eq!(game.0.world().resource::<Studio>().stage.count("crack_shotgun"), 1);
 
     let other = game.person(Vec3::Z * 6.0);
+    // Somebody else's gun is known by what is in their hand.
+    game.0.world_mut().entity_mut(other).insert(Wields("rifle"));
+    game.tell(Fired { by: other, from: Vec3::new(0.0, 1.0, 6.0), to: Vec3::new(-30.0, 1.0, 6.0), hit: None });
+    let heard = game.hear(2);
+    assert!(heard.contains("crack_rifle") && !heard.contains("crack_pistol"), "{heard:?}");
     game.0.world_mut().get_mut::<Body>(other).unwrap().velocity = Vec3::X * 3.0;
     game.0.world_mut().resource_mut::<Weather>().rain = 1.0;
     let heard = game.hear(80);

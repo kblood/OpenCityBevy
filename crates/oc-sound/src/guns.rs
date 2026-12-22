@@ -49,12 +49,12 @@ pub const RIFLE: Gun = Gun {
     far_pop: 1600.0,
 };
 
-/// The gun of a weapon id: our three by name, others by their class; a pistol when in doubt.
+/// The gun of a weapon id: our three by name, others by their class. The small machine gun is a fast pistol.
 pub fn gun(weapon: &str) -> &'static Gun {
     let is = |words: &[&str]| words.iter().any(|w| weapon.contains(w));
     if is(&["brant", "shotgun"]) {
         &SHOTGUN
-    } else if is(&["corvid", "rifle", "carbine", "smg"]) {
+    } else if is(&["corvid", "rifle", "carbine"]) {
         &RIFLE
     } else {
         &PISTOL

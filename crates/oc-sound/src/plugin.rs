@@ -12,7 +12,7 @@ use crate::stage::{Scene, Spec, Stage};
 use crate::steps::{self, Foot, Ground, Walker};
 use crate::synth::{self, Chance};
 use crate::table::{self, Sound, Takes};
-use crate::wants::{Group, Hum, Lightning, Muted, RadioNow, Volumes};
+use crate::wants::{Group, Hum, Lightning, Muted, RadioNow, Volumes, Wields};
 use bank::Bank;
 use bevy::audio::{AddAudioSource, AudioPlayer, AudioPlugin, AudioSink, AudioSource, ChannelCount, Decodable, SampleRate, Source};
 use bevy::ecs::system::SystemParam;
@@ -308,7 +308,6 @@ struct Facts<'w, 's> {
     effect: MessageReader<'w, 's, Effect>,
     struck: MessageReader<'w, 's, Struck>,
     fired: MessageReader<'w, 's, Fired>,
-    hurt: MessageReader<'w, 's, Hurt>,
     alarm: MessageReader<'w, 's, Alarm>,
     pay: MessageReader<'w, 's, Pay>,
     notice: MessageReader<'w, 's, Notice>,
@@ -323,11 +322,10 @@ struct Facts<'w, 's> {
 struct Before {
     stars: u8,
     menu: (String, usize),
-    acts: HashMap<Entity, Act>,
     shots: HashMap<Entity, f64>,
 }
 
-/// Turns the facts of the frame into short sounds.
+/// Turns the facts of the frame into short sounds. Blows, falls and reloads are not among them: combat asks for those by name.
 fn answer(
     mut studio: ResMut<Studio>,
     mut facts: Facts,
@@ -336,9 +334,7 @@ fn answer(
     held: Res<Held>,
     menu: Res<Menu>,
     wanted: Res<Wanted>,
-    pressed: Res<Pressed>,
-    acts: Query<(Entity, &Act, &Body), Changed<Act>>,
-    fallen: Query<&Body, Added<Dead>>,
+    armed: Query<&Wields>,
     vehicles: Query<&Body, With<Vehicle>>,
 ) {
     let studio = &mut *studio;
@@ -351,7 +347,8 @@ fn answer(
         let pellet = before.shots.insert(shot.by, now).is_some_and(|t| now - t < 0.03);
         let own = studio.player == Some(shot.by);
         if !pellet {
-            studio.shoot(guns::gun(if own { &held.weapon } else { "" }), shot.from, own, town);
+            let weapon = if own { held.weapon.as_str() } else { armed.get(shot.by).map_or("", |w| w.0) };
+            studio.shoot(guns::gun(weapon), shot.from, own, town);
         }
         let (name, gain) = match shot.hit {
             Some(e) if !vehicles.contains(e) => ("body", 0.6),
@@ -379,36 +376,6 @@ fn answer(
         if s.speed > 5.0 {
             studio.play("metal_light", Some(s.at), gain * 0.6, 0.6);
         }
-    }
-    for h in facts.hurt.read() {
-        match h.how {
-            Harm::Fist | Harm::Blunt => studio.play("body", Some(h.at), (h.amount / 25.0).clamp(0.4, 1.0), 1.0),
-            Harm::Blade => studio.play("whoosh", Some(h.at), 0.9, 1.3),
-            Harm::Fall => studio.play("body", Some(h.at), 0.9, 0.7),
-            Harm::Shot | Harm::Car | Harm::Fire | Harm::Blast => {}
-        }
-    }
-    for body in &fallen {
-        studio.play_late("body", Some(body.at), 0.6, 0.7, 0.45);
-    }
-    for (who, act, body) in &acts {
-        let old = before.acts.insert(who, *act);
-        if old == Some(*act) {
-            continue;
-        }
-        let own = studio.player == Some(who);
-        let at = (!own).then_some(body.at + Vec3::Y);
-        match act {
-            Act::Punch(_) => studio.play("whoosh", at, 0.7, 1.15),
-            Act::Swing(_) => studio.play("whoosh", at, 1.0, 0.9),
-            // Weapons plays the magazine coming out; this is the new one going home.
-            Act::Reload => studio.play_late(guns::gun(if own { &held.weapon } else { "" }).mechanism, at, 0.8, 1.05, 0.95),
-            _ => {}
-        }
-    }
-    before.acts.retain(|_, act| matches!(act, Act::Punch(_) | Act::Swing(_) | Act::Reload));
-    if pressed.focus == Focus::Game && pressed.now(Action::Fire) && !held.weapon.is_empty() && held.loaded == 0 && studio.ride.is_none() {
-        studio.play("dry_fire", None, 1.0, 1.0);
     }
 
     // Messages and menus.
