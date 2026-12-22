@@ -242,6 +242,23 @@ fn death_costs_a_little_and_arrest_costs_the_weapons() {
 }
 
 #[test]
+fn whoever_gives_up_keeps_the_weapons_and_pays_half() {
+    let mut s = Street::new(vec![]);
+    let arms = |s: &Street| s.app.world().get::<Combatant>(s.player).unwrap().arms.all().len();
+    let had = arms(&s);
+    assert!(had > 0);
+    // Gave up before, but died this time: a hospital is a hospital.
+    s.app.world_mut().resource_mut::<crate::wants::Lenient>().0 = true;
+    s.send(Hurt { who: s.player, by: None, amount: 500.0, how: Harm::Fall, at: Vec3::ZERO, push: Vec3::ZERO });
+    assert_eq!((s.watch(4.2, |p: &Pay| p.amount), arms(&s)), (vec![-50], had));
+    s.send(Cuffed { who: s.player });
+    assert_eq!((s.watch(4.2, |p: &Pay| p.amount), arms(&s)), (vec![-25], had));
+    s.app.world_mut().resource_mut::<crate::wants::Lenient>().0 = false;
+    s.send(Cuffed { who: s.player });
+    assert_eq!((s.watch(4.2, |p: &Pay| p.amount), arms(&s)), (vec![-50], 0));
+}
+
+#[test]
 fn the_save_brings_back_health_and_weapons() {
     let mut s = Street::new(vec![]);
     s.send(GiveWeapon { who: s.player, weapon: "shotgun".into(), rounds: 10 });
