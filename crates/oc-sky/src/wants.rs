@@ -55,6 +55,22 @@ pub struct Indoors(pub Vec4);
 #[cfg_attr(feature = "game", derive(bevy::prelude::Resource))]
 pub struct Beacons(pub Vec<(Vec3, u32)>);
 
+/// A strong light that shines one way through the night air, as of a lighthouse.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Beam {
+    /// The middle of its lamp, and how far out from there the glass ends.
+    pub at: Vec3,
+    pub glass: f32,
+    /// Where it shines, of length 1, and how far one sees it in the air.
+    pub way: Vec3,
+    pub long: f32,
+    pub colour: u32,
+}
+/// **Core writes them** for whoever has some.
+#[derive(Clone, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "game", derive(bevy::prelude::Resource))]
+pub struct Beams(pub Vec<Beam>);
+
 /// How many vectors [`Light::block`] gives.
 pub const BLOCK: usize = ROWS + 2 * SPOTS + 3;
 impl Light {

@@ -10,7 +10,7 @@ use crate::{
 };
 use bevy::{mesh::MeshTag, prelude::*};
 use oc_contract::{Clock, Phase, Town, View};
-use oc_sky::wants::{Beacons, Light};
+use oc_sky::wants::{Beacons, Beam, Beams, Light};
 use oc_wilds::{
     lamps,
     pieces::{self, Piece},
@@ -43,17 +43,11 @@ fn beacons(mut beacons: ResMut<Beacons>) {
     beacons.0.extend(PLACES.iter().flat_map(|p| &p.beacons));
 }
 
-/// From afar the lighthouse flashes.
-fn turn_light(clock: Res<Clock>, mut beacons: ResMut<Beacons>, mut on: Local<bool>) {
-    let now = lamps::flashes(clock.seconds);
-    if now != *on {
-        *on = now;
-        if now {
-            beacons.0.push((LIGHT, 0xfff2c4));
-        } else {
-            beacons.0.retain(|b| b.0 != LIGHT);
-        }
-    }
+/// The two beams of the lighthouse go round; whoever they point at sees it flash.
+fn turn_light(clock: Res<Clock>, mut beams: ResMut<Beams>) {
+    let beam = |way| Beam { at: LIGHT, glass: lamps::GLASS, way, long: lamps::BEAM, colour: 0xfff2c4 };
+    beams.0.retain(|b| b.at != LIGHT);
+    beams.0.extend(lamps::beams(clock.seconds).map(beam));
 }
 
 /// On a piece of the country: from where to where it is seen.
