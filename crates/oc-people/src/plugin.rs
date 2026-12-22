@@ -269,8 +269,9 @@ fn think(around: Around, mut people: ResMut<People>, mut mine: Query<OnMine>, mu
         let who = new.id();
         let role = if b.criminal { Role::Criminal } else { Role::Civilian };
         out.make.write(MakePerson { entity: who, owner: PEOPLE, role, seed: b.seed, at: Vec3::new(b.at.x, b.y, b.at.y), yaw: b.yaw });
-        let mind = Mind::new(who.to_bits(), b.seed, b.criminal, b.at, b.y, b.link, now);
-        people.crowd.add(Mind { jogs: b.jogs, ..mind });
+        let mut mind = Mind::new(who.to_bits(), b.seed, b.criminal, b.at, b.y, b.link, now);
+        mind.jogs = b.jogs;
+        people.crowd.add(mind);
     }
 
     for m in &people.crowd.minds {
