@@ -117,6 +117,8 @@ pub(crate) struct Places {
     /// When all was last looked over, and which hour it was.
     looked: f64,
     hour: Option<f32>,
+    /// Where the player was then.
+    at: Vec2,
     /// When the hour last jumped: a sleep, or a night in a cell.
     leapt: f64,
     /// Who phones the police, and until when.
@@ -211,12 +213,16 @@ fn tend(
     let leap = places.hour.map_or(0.0, |h| (clock.hour - h).rem_euclid(24.0));
     // Almost a day on is a clock that was put back a little.
     let jumped = (0.3..23.9).contains(&leap);
+    let passed = now - places.looked;
     (places.looked, places.hour) = (now, Some(clock.hour));
     if jumped {
         places.leapt = now;
     }
     places.wet = hours::wet(places.wet, weather.rain);
     let (at, eye) = (flat(body.at), Eye { at: view.eye, forward: view.forward });
+    // Faster than anything drives or flies: a cab, a cell, a hospital.
+    let carried = !first && places.at.distance(at) > 60.0_f32.max(150.0 * passed as f32);
+    places.at = at;
 
     places.live.iter_mut().for_each(|l| l.here = 0);
     for g in &guests {
@@ -237,7 +243,7 @@ fn tend(
         l.open = due && dry && now >= l.scared;
         l.far = (at.distance(v.middle) - v.reach).max(0.0);
         let near = l.far < if l.near { FAR } else { NEAR };
-        if near && !l.near || near && jumped {
+        if near && (!l.near || jumped || carried) {
             l.sudden = l.far < 90.0;
             l.fresh = now + if l.sudden { 2.0 } else { 6.0 };
             l.next = 0.0;
