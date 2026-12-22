@@ -140,7 +140,8 @@ fn pose(
             shown.set_if_neq(if part.shown(craft.rotor) { Visibility::Inherited } else { Visibility::Hidden });
             let angle = part.angle(&moving);
             own.set_if_neq(Transform::from_translation(part.pivot).with_rotation(Quat::from_axis_angle(part.axis, angle)));
-            old.set_if_neq(tag.clone());
+            let haze = TAG_TINT | shape::haze(craft.rotor);
+            old.set_if_neq(if part.is_blur() { MeshTag::new(haze) } else { tag.clone() });
         }
     }
 }

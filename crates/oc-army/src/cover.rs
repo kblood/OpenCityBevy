@@ -25,6 +25,11 @@ fn open(world: &World, cars: &[Plan], a: Vec3, b: Vec3, over: bool) -> bool {
     !car && (far < 0.3 || world.sweep(a, way / far, far, 0.05) >= far - 0.4)
 }
 
+/// Whether one who stands at `at`, as high as `feet` says, can shoot at an enemy whose feet are at `enemy`: past walls and vehicles.
+pub fn sees(world: &World, cars: &[Plan], feet: Vec3, at: Vec2, enemy: Vec3) -> bool {
+    open(world, cars, Vec3::new(at.x, feet.y + HIGH, at.y), enemy + Vec3::Y * 1.2, false)
+}
+
 /// The nearest cover from an enemy (feet at `enemy`) within `reach` of a soldier whose feet are at `feet`. `taken` are the places of the others.
 pub fn find(world: &World, cars: &[Plan], feet: Vec3, enemy: Vec3, reach: f32, taken: &[Vec2]) -> Option<Spot> {
     let me = crate::flat(feet);

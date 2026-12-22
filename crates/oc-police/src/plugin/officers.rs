@@ -1,10 +1,10 @@
 //! Officers on foot: warn, chase, take cover, shoot, cuff, search, and get back into the car.
 
-use super::{Arrest, CarSeen, Cop, Duty, Folk, Out, POLICE, Police, Unit, boats::Aboard, line};
+use super::{Arrest, Aside, CarSeen, Cop, Duty, Out, POLICE, Police, Unit, boats::Aboard, line};
 use crate::{
     Plan, ahead,
     crimes::Offence,
-    flat, nav,
+    fire, flat, nav,
     officer::{self, Cuffs, Sense, Struggle},
     right,
     sight::glance,
@@ -27,6 +27,14 @@ const COVER_REACH: f32 = 14.0;
 const DOOR: f32 = 1.84;
 /// Officers at a roadblock stay behind it until the suspect is this near, or slow and near.
 const POST: (f32, f32, f32) = (22.0, 45.0, 4.0);
+/// The gun, and the chest it is aimed at, over the feet.
+const GUN: f32 = 1.4;
+const CHEST: f32 = 1.2;
+/// Seconds until an officer without a clear line looks for one again, and until they give up a place they do not get to.
+const LOOK_AGAIN: f64 = 0.7;
+const ASIDE: f64 = 3.0;
+/// They look for a new place once the suspect is this far from where they were.
+const MOVED: f32 = 8.0;
 /// No second try with the cuffs for this long after one failed.
 const REGRAB: f64 = 3.0;
 /// After the hospital or the station, before the police say or offer anything again.
@@ -41,6 +49,8 @@ struct Target {
     at: Vec3,
     velocity: Vec2,
     car: Option<Plan>,
+    /// The same car, boat or aircraft.
+    ride: Option<Entity>,
     sees: bool,
     armed: bool,
     aiming: bool,
@@ -65,6 +75,7 @@ pub fn act(
     let (now, dt) = (clock.seconds, clock.dt);
     let stars = p.level.stars();
     let mut plans = PLANS;
+    p.asides = cops.iter().filter_map(|c| Some((c.0, c.2.aside?.to))).collect();
     let outlines: Vec<Plan> = p.cars.iter().filter(|c| c.velocity.length() < 3.0).map(|c| c.plan).collect();
     for (me, body, mut cop, mut walk, mut act, seated) in &mut cops {
         let cop = &mut *cop;
@@ -139,6 +150,7 @@ fn suspect(p: &Police, cop: &Cop, now: f64) -> Option<Target> {
         velocity: mark.velocity,
         // A boat or an aircraft is no car, but one has to get out of it as well.
         car: mark.car.map(|c| p.car(c).map_or(Plan { at: flat(mark.at), yaw: 0.0, half: Vec2::splat(1.2) }, |c| c.plan)),
+        ride: mark.car,
         sees: cop.eye.sees,
         armed: mark.armed,
         aiming: mark.aiming,
@@ -169,8 +181,8 @@ fn criminal(p: &mut Police, solids: &Solids, body: &Body, who: Entity, now: f64)
     } else {
         1
     };
-    let (velocity, armed) = (there.velocity, case.armed && fighting);
-    Some(Target { who, at: there.at, velocity, car, sees, armed, aiming: false, fighting, gave_up: false, stars, hostile: false })
+    let (velocity, ride, armed) = (there.velocity, there.car, case.armed && fighting);
+    Some(Target { who, at: there.at, velocity, car, ride, sees, armed, aiming: false, fighting, gave_up: false, stars, hostile: false })
 }
 
 /// Walks to `to` and says whether it is there.
@@ -308,17 +320,41 @@ fn cover(p: &Police, solids: &Solids, feet: Vec3, from: Vec2, target: &Target) -
     best.map(|b| b.1)
 }
 
-/// Whether nobody else stands between a gun and the target.
-fn free_line(folk: &[Folk], me: Entity, from: Vec3, target: &Target) -> bool {
-    let (a, b) = (flat(from), flat(target.at));
-    let way = b - a;
-    let far = way.length();
-    let dir = way / far.max(0.01);
-    folk.iter().filter(|f| f.who != me && f.who != target.who && !f.dead && f.car.is_none()).all(|f| {
-        let d = flat(f.at) - a;
-        let along = d.dot(dir);
-        along < 0.2 || along > far + 1.0 || (f.at.y - from.y).abs() > 2.5 || (d - dir * along).length() > 0.55 + along * 0.02
-    })
+/// Whether somebody who stands at `feet` can shoot at the target: no car stops the shot, and nobody else is near the line.
+fn free_line(p: &Police, me: Entity, feet: Vec3, t: &Target, skill: f32) -> bool {
+    let (gun, chest) = (feet + Vec3::Y * GUN, t.at + Vec3::Y * CHEST);
+    let cone = officer::scatter(feet.distance(t.at), t.velocity.length(), skill);
+    // Whoever sits in the suspect's own car cannot be told apart from them.
+    let others = p.folk.iter().filter(|f| f.who != me && f.who != t.who && !f.dead && (f.car.is_none() || f.car != t.ride));
+    fire::clear(gun, chest, others.map(|f| (f.at + Vec3::Y * GUN, f.velocity)), cone)
+        && !p.cars.iter().any(|c| Some(c.who) != t.ride && fire::stops(&c.plan, c.y, c.high, gun, chest))
+}
+
+/// The nearest place to the side from which `me` has a clear line, `far` metres from the target.
+fn step_aside(p: &Police, solids: &Solids, cars: &[Plan], me: Entity, body: &Body, cop: &Cop, t: &Target, far: f32) -> Option<Vec2> {
+    let there = flat(t.at);
+    let skill = cop.brain.skill(far, t.velocity.length());
+    let good = |q: Vec2| {
+        let feet = Vec3::new(q.x, body.at.y, q.y);
+        let mut mates = p.folk.iter().filter(|f| f.who != me && !f.dead && f.car.is_none());
+        nav::stands(solids, body.at.y, q, cars)
+            && mates.all(|f| flat(f.at).distance(q) > 1.2)
+            && p.asides.iter().all(|a| a.0 == me || a.1.distance(q) > 1.2)
+            && free_line(p, me, feet, t, skill)
+            && line(solids, feet + Vec3::Y * GUN, t.at + Vec3::Y * CHEST)
+    };
+    // Rather not before the gun of a colleague further back.
+    let gunners = || p.folk.iter().filter(|f| f.who != me && f.role == Role::Officer && !f.dead && f.car.is_none());
+    let in_the_way = |q: Vec2| {
+        gunners().any(|f| {
+            let (from, way) = (q - flat(f.at), there - flat(f.at));
+            let along = from.dot(way.normalize_or_zero());
+            way.length() < officer::SIGHT && along > 0.0 && along < way.length() && (from.length_squared() - along * along) < 1.5
+        })
+    };
+    let odd = !cop.number.is_multiple_of(2);
+    let at = flat(body.at);
+    fire::aside(at, there, far, odd, |q| !in_the_way(q) && good(q)).or_else(|| fire::aside(at, there, far, odd, good))
 }
 
 fn engage(
@@ -354,7 +390,7 @@ fn engage(
         hostile: t.hostile,
         distance,
         sees,
-        clear_shot: sees && distance <= officer::SIGHT && free_line(&p.folk, me, body.at, t),
+        clear_shot: sees && distance <= officer::SIGHT && free_line(p, me, body.at, t, cop.brain.skill(distance, speed)),
         armed: t.armed,
         aiming: t.aiming,
         fighting: t.fighting,
@@ -388,7 +424,24 @@ fn engage(
         grab(p, me, t, out, cop, now);
         return;
     }
-    if let Some(post) = cop.post {
+    // A clear line comes before cover and the post.
+    let blocked = plan.blocked && distance <= officer::SIGHT;
+    let stays = |a: &Aside| plan.aim && a.from.distance(there) < MOVED && (blocked || plan.close_to.is_none());
+    cop.aside = cop.aside.filter(stays);
+    let tried = cop.aside.is_none_or(|a| at.distance(a.to) < 0.7 || now - a.since > ASIDE);
+    if blocked && tried && now >= cop.aside_at {
+        cop.aside_at = now + LOOK_AGAIN;
+        // Whoever wants to get nearer does so on the way.
+        let far = at.distance(there) * if plan.close_to.is_some() { 0.85 } else { 1.0 };
+        cop.aside = step_aside(p, solids, cars, me, body, cop, t, far).map(|to| Aside { to, from: there, since: now });
+        p.asides.retain(|a| a.0 != me);
+        p.asides.extend(cop.aside.map(|a| (me, a.to)));
+    }
+    if let Some(aside) = cop.aside {
+        finish(solids, cars, body, cop, walk, aside.to, t, &plan, now, dt, plans);
+        return;
+    }
+    if let Some(post) = cop.post.filter(|_| !blocked) {
         if distance > POST.0 && !(distance < POST.1 && speed < POST.2) {
             let face = walk.face;
             if go(solids, cars, body, cop, walk, post, officer::DRAWN_WALK, now, dt, plans) {
@@ -407,12 +460,13 @@ fn engage(
     let hidden = plan.cover.then(|| cover(p, solids, body.at, at, t)).flatten();
     let goal = match plan.close_to {
         _ if hidden.is_some() => hidden,
-        None => None,
-        Some(_) if plan.drawn && sees && !sense.clear_shot && !t.gave_up => {
-            // Round whoever is in the way.
-            let side = if cop.number.is_multiple_of(2) { 40.0 } else { -40.0 };
+        _ if blocked => {
+            // No place near by: far round whoever is in the way, and back if that does not help either.
+            let turn = cop.number as u64 + (now / 5.0) as u64;
+            let side = if turn.is_multiple_of(2) { 40.0 } else { -40.0 };
             Some(there + fan(side) * (at.distance(there) * 0.85).max(5.0))
         }
+        None => None,
         Some(close) => {
             // Each comes from a side of their own.
             let spread = if distance > 7.0 { ((cop.number % 5) as f32 - 2.0) * 16.0 } else { 0.0 };

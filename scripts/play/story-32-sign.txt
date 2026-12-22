@@ -1,0 +1,35 @@
+# Mission 32, Fine Print, from the street up, and the name goes into the book.
+wait 2
+tap backspace 3
+weather clear
+hour 14
+guard
+hour 5
+mission fine-print dead-air/alone completion-day/lobby
+wait 2
+prowl sawgrass-tower/lobby
+shot lobby
+prowl sawgrass-tower/lift_hall
+prowl sawgrass-tower/office
+reach 10 last page
+until menu 70
+choose sign it
+reach 5 sit down
+prowl sawgrass-tower/office
+shot sign
+reach 20 call tess
+reach 50 congratulate
+wait 4
+shot calls
+reach 60 captain
+prowl sawgrass-tower/lift_hall
+wait 5
+shot captain
+reach 40 in the lobby
+prowl sawgrass-tower/lobby
+wait 6
+shot collector
+won 70
+wait 3
+shot end
+state

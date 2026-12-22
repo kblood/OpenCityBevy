@@ -15,8 +15,9 @@ shot 2-boat-comes
 wait 5
 gaze harbour_patrol 1
 shot 3-beside
-wait 3
-gaze harbour_patrol 0.5
+# Lifted aboard before it gets dark.
+until car 20
+wait 0.4
 shot 4-taken
 until foot 15
 wait 8

@@ -1,0 +1,191 @@
+//! What the maps show round the city: the coast, the airfield, the army's depot, the docks and the pads. All of it comes from the
+//! data these are built from.
+
+use bevy::math::{Vec2, Vec3};
+use oc_air::places::{self, Look};
+use oc_army::depot::Depot;
+use oc_city::collide::LAND;
+use oc_hud::wants::{Chart, Ground, Patch, Stroke};
+use oc_water::water::{self, EDGE, LAKE, LAKE_RADII, MOLE, NORTH, QUAY, SEA, SLABS, SOUTH};
+
+/// Aircraft turn round before they are this far out over the sea.
+const SEA_END: f32 = 1700.0;
+/// What is lower is no house.
+const HOUSE: f32 = 2.5;
+
+/// What is thinner is drawn as a stroke.
+const THIN: f32 = 4.0;
+
+/// Adds something seen from above: least and greatest corner.
+fn lay(out: &mut Chart, ground: Ground, low: Vec2, high: Vec2) {
+    let (size, middle) = (high - low, (low + high) / 2.0);
+    let width = size.min_element();
+    if width < THIN {
+        let along = if size.x > size.y { Vec2::X } else { Vec2::Y } * (size.max_element() - width) / 2.0;
+        out.strokes.push(Stroke { ground, from: middle - along, to: middle + along, width });
+    } else {
+        out.patches.push(Patch::new(ground, low, high));
+    }
+}
+/// The same with a box that stands along the axes.
+fn plan(out: &mut Chart, ground: Ground, at: Vec3, size: Vec3) {
+    let (at, half) = (water::flat(at), water::flat(size) / 2.0);
+    lay(out, ground, at - half, at + half);
+}
+
+pub fn chart() -> Chart {
+    let mut out = Chart::default();
+    coast(&mut out);
+    airfield(&mut out);
+    depot(&mut out);
+    for pad in &places::PADS {
+        plan(&mut out, Ground::Pad, pad.at, Vec3::splat(places::PAD * 2.0));
+    }
+    let v = Vec2::new;
+    out.names = vec![
+        ("Airfield", v(-850.0, places::FENCE.0.y + 22.0)),
+        ("Depot", Depot::built_in().middle()),
+        ("Harbour", v(EDGE + 60.0, 320.0)),
+        ("Beach", v(EDGE, -400.0)),
+    ];
+    out
+}
+
+fn coast(out: &mut Chart) {
+    let v = Vec2::new;
+    // Where the still water begins on the sand.
+    let beach = (0..60).map(|i| QUAY + i as f32).find(|x| water::bottom(v(*x, MOLE - 50.0)) < SEA).unwrap_or(EDGE);
+    out.patches.extend([
+        Patch::new(Ground::Country, LAND.0, LAND.1),
+        Patch::new(Ground::Water, v(EDGE, LAND.0.y), v(SEA_END, LAND.1.y)),
+        Patch::new(Ground::Water, v(QUAY, SOUTH), v(EDGE, NORTH)),
+        Patch::new(Ground::Sand, v(QUAY, SOUTH), v(beach, MOLE)),
+        Patch::oval(Ground::Water, LAKE, LAKE_RADII),
+    ]);
+    // The mole, the pontoons and their gangways, the jetty; no piles.
+    for (low, high) in SLABS.iter().map(|s| (water::flat(s.low), water::flat(s.high))).filter(|s| (s.1 - s.0).min_element() > 1.0) {
+        lay(out, Ground::Paved, low, high);
+    }
+}
+
+fn airfield(out: &mut Chart) {
+    lay(out, Ground::Yard, places::FENCE.0, places::FENCE.1);
+    // Paint and masts are left out, and the pads come later.
+    for b in places::bricks().iter().filter(|b| b.seen && b.size.x.min(b.size.z) > 2.0) {
+        let ground = match b.look {
+            _ if b.solid && b.at.y + b.size.y / 2.0 > HOUSE => Ground::House,
+            Look::Asphalt => Ground::Road,
+            Look::Concrete => Ground::Paved,
+            Look::Grass => Ground::Yard,
+            _ => continue,
+        };
+        plan(out, ground, b.at, b.size);
+    }
+    let (x, half) = (places::RUNWAY_X, places::RUNWAY);
+    let runway = Vec2::new(x, 0.0);
+    lay(out, Ground::Runway, runway - half, runway + half);
+    for i in -6..=6 {
+        plan(out, Ground::Line, Vec3::new(x, 0.0, i as f32 * 26.0), Vec3::new(1.0, 0.0, 13.0));
+    }
+}
+
+fn depot(out: &mut Chart) {
+    let depot = Depot::built_in();
+    let [x0, z0, x1, z1] = depot.area;
+    lay(out, Ground::Paved, Vec2::new(x0, z0), Vec2::new(x1, z1));
+    for b in &depot.blocks {
+        let (thin, long) = (b.size.x.min(b.size.z), b.size.x.max(b.size.z));
+        if b.solid && b.at.y + b.size.y / 2.0 > HOUSE && long > 2.0 {
+            // The wall too: it makes the yard stand out.
+            plan(out, Ground::House, b.at, b.size);
+        } else if !b.solid && (4.0..20.0).contains(&thin) {
+            plan(out, Ground::Road, b.at, b.size);
+        }
+    }
+    plan(out, Ground::Pad, Vec3::new(depot.pad.x, 0.0, depot.pad.y), Vec3::splat(places::PAD * 2.0));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use oc_city::export::City;
+    use oc_hud::{
+        canvas::{Area, Canvas},
+        city_map::{CityMap, Flat, NORTH as UP},
+    };
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn the_airfield_and_the_depot_are_on_the_map() {
+        let city = City { tiles: Vec::new(), parking: Vec::new(), spawn: [0.0; 3], spawn_yaw: 0.0 };
+        let map = CityMap::of(&city, &chart());
+        // How many dots have each colour in a square picture.
+        let turned = |x: f32, z: f32, across: i32, scale: f32, up: Vec2| {
+            let mut c = Canvas::new(across as usize, across as usize);
+            let mid = across as f32 / 2.0;
+            let view = Flat { centre: Vec2::new(x, z), mid: (mid, mid), scale, up };
+            map.draw(&mut c, Area::new(0, 0, across, across), &view, |_, _| true);
+            let mut inks = BTreeMap::<Vec<u8>, usize>::new();
+            c.dots.chunks_exact(4).for_each(|d| *inks.entry(d.to_vec()).or_default() += 1);
+            inks
+        };
+        let ink = |x: f32, z: f32| turned(x, z, 1, 1.0, UP).pop_first().unwrap().0;
+        // All that is wrong, told together.
+        let mut wrong = Vec::new();
+        let depot = Depot::built_in();
+        for (name, at, least) in [
+            ("airfield", Vec2::new(-850.0, 0.0), 6),
+            ("depot", depot.middle(), 5),
+            ("harbour", Vec2::new(QUAY, water::PONTOONS[0]), 3),
+            ("bay pad", Vec2::new(585.0, -60.0), 3),
+        ] {
+            // As the small map shows it.
+            let inks = turned(at.x, at.y, 52, 0.4, UP);
+            if inks.len() < least || inks.values().any(|n| *n > 52 * 52 * 4 / 5) {
+                wrong.push(format!("{name}: {inks:?}"));
+            }
+        }
+        let (land, sea) = (ink(-1200.0, 400.0), ink(1300.0, 100.0));
+        if land == sea {
+            wrong.push("land looks like sea".into());
+        }
+        for (what, x, z, like) in
+            [("open sea", 1000.0, -800.0, &sea), ("lake", LAKE.x + 40.0, LAKE.y - 20.0, &sea), ("headland", 630.0, 640.0, &land)]
+        {
+            let own = ink(x, z);
+            if own != *like {
+                wrong.push(format!("{what} is {own:?}, not {like:?}"));
+            }
+        }
+        for (what, x, z) in [
+            ("runway", places::RUNWAY_X + 5.0, 100.0),
+            ("the road out", -680.0, 0.0),
+            ("beach", QUAY + 10.0, -400.0),
+            ("mole", QUAY + 20.0, MOLE),
+            ("pontoon", 630.0, water::PONTOONS[1]),
+            ("a roof pad", places::PADS[3].at.x, places::PADS[3].at.z),
+            ("the tower's pad", 496.0, 69.0),
+        ] {
+            let own = ink(x, z);
+            if own == land || own == sea {
+                wrong.push(format!("{what} is not on the map"));
+            }
+        }
+        // Thin things at every scale of both maps, and however the small one is turned.
+        let (line, runway) = (ink(places::RUNWAY_X, 0.0), ink(places::RUNWAY_X + 5.0, 0.0));
+        let wall = ink(depot.area[2], depot.middle().y);
+        for scale in [0.1, 0.17, 0.25, 0.4, 0.55, 1.0, 2.7, 4.0] {
+            for up in [UP, Vec2::from_angle(0.4), Vec2::from_angle(2.0)] {
+                let field = turned(places::RUNWAY_X, 0.0, 52, scale, up);
+                let (white, dark) = (field.get(&line).copied().unwrap_or(0), field.get(&runway).copied().unwrap_or(0));
+                if white == 0 || dark <= white {
+                    wrong.push(format!("runway at {scale}, {up}: {white} dots of paint, {dark} of asphalt"));
+                }
+                if !turned(depot.area[2], depot.middle().y, 52, scale, up).contains_key(&wall) {
+                    wrong.push(format!("no wall of the depot at {scale}, {up}"));
+                }
+            }
+        }
+        assert!(line != runway && wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+}

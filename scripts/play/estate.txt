@@ -1,226 +1,125 @@
-# Property as the player meets it: a shop of his own, a home with a bed and a garage, the broker's boats and aircraft, a robbery he
-# is in time for, and the tower after signing.
+# Property as the player meets it, the parts nobody has seen yet: sleeping and saving in his own room, out of its garage again, the
+# ultralight he bought, a robbery he is in time for, and the lift and the helicopter of the tower after signing.
 #   node scripts/smoke.mjs --play scripts/play/estate.txt --out test-results/estate
 title off
 tap backspace
 guard
 weather clear
 
-# ---- a shop: too expensive, then his
+# ---- a shop and a room
 place 88.97 93 0
 wait 2
-shot 01-barber-from-the-street
 walk 88.97 103.0
 turn 0 0.1
-reads 3 business for sale, $900
-shot 02-barber-counter
+reads 20 business for sale, $900
+shot 01-barber-for-sale
+cash 1800
 tap e
-reads 3 Buy the business $900
-choose business
-reads 2 afford
-shot 03-too-little-money
-size 0
-wait 0.5
-shot 03-too-little-money-small
-size 2
-cash 1400
-wait 0.5
+wait 0.3
 choose business
 reads 2 for $900?
-shot 04-sure
 tap enter
 reads 3 YOURS
-shot 05-bought
 tap backspace
-wait 1
-state
-
-# ---- the next morning
 hour 9.5
 reads 4 Your takings are waiting
-shot 06-takings-are-waiting
-size 0
-wait 0.5
-shot 06-takings-are-waiting-small
-size 2
-reads 3 E  Barber · $300 waiting
+reads 20 E  Barber · $300 waiting
+shot 02-money-waits
 tap e
-reads 3 Collect the takings +$300
-shot 07-takings
+wait 0.3
 choose takings
 wait 0.4
 state
-shot 08-collected
 tap backspace
-
-# ---- a home
 place -97 -183 -92
 wait 2
-shot 09-motel-from-afar
 walk -106.7 -186.3
 turn -90 0.1
-reads 3 for sale, $600
-shot 10-room-for-sale
-size 0
-wait 0.5
-shot 10-room-for-sale-small
-size 2
+reads 20 for sale, $600
+shot 03-room-for-sale
 tap e
+wait 0.3
 choose buy it
 reads 2 for $600?
-shot 11-room-sure
 tap enter
 reads 3 YOURS
-shot 12-room-his
 choose rest and save
 reads 3 Slot 1
-shot 13-slots
+shot 04-slots
 choose slot 1
+wait 0.3
+shot 05-slot-sure
 tap enter
 reads 4 Game saved
-shot 14-saved
+shot 06-saved
 tap backspace 2
 wait 1
 state
 
-# ---- its garage
+# ---- its garage: in, and out again
 place 212 268.5 -90
 wait 1.5
-shot 14a-dealer
 walk 202.3 268.5
 tap e
+wait 0.3
 choose mote hatch
 reads 2 for $240?
 tap enter
 reads 3 is yours
-shot 14b-car-bought
 tap backspace
 steal mote_hatch
 park -121 -153 180
 wait 2
-shot 15-garage-in-front
 creep -121 -161
-shot 16-garage-opens
 wait 1
 creep -121 -171.2
 reads 5 Stored
-shot 17-stored
 wait 4
-state
-place -130 -153 135
-wait 1
 walk -121 -161
 turn 180 0.1
 wait 3
-shot 18-car-in-its-garage
+shot 07-car-in-its-garage
 walk -121 -167.6
-reads 3 F  GET IN THE
-tap f
-until car 8
-hold w 2
+shot 08-at-his-car
+board mote_hatch 20
+wait 1
+shot 09-in-it
+hold w 1.6
 hold space 1.5
 state
-shot 19-out-again
+shot 10-out-again
 out
 
-# ---- the other homes, as somebody sees them who looks for one
-place 227 2 0
-wait 2
-shot 20-wren-flat
-walk 225.82 13.4
-reads 3 for sale, $4,500
-shot 21-wren-flat-door
-place 229 1 8
-wait 1
-shot 22-wren-flat-garage
-place 344.7 141 0
-wait 2
-shot 23-alder
-walk 344.7 154.6
-reads 3 for sale, $12,000
-shot 24-alder-door
-place 378 131 0
-wait 1
-shot 25-alder-garage
-place 252.6 -304 0
-wait 2
-shot 26-alderbank
-walk 252.6 -289.5
-reads 3 for sale, $38,000
-shot 27-alderbank-door
-place 277 -254 -90
-wait 1
-shot 28-alderbank-garage
-
-# ---- the broker
+# ---- the ultralight: bought, and flown
 hour 12
-place 604 70 -114
+place 596 63 -100
 wait 2
-shot 29-broker-from-afar
 walk 587.5 62
 turn -90 0.1
-reads 3 E  Fair Winds
-shot 30-broker-counter
-cash 6000
+reads 20 E  Fair Winds
+cash 5000
 tap e
-wait 0.5
-shot 31-broker-list
-size 0
-wait 0.5
-shot 31-broker-list-small
-size 2
-choose jet ski
-reads 2 for $900?
-tap enter
-reads 3 It lies
-shot 32-jet-ski-bought
-size 0
-wait 0.5
-shot 32-jet-ski-bought-small
-size 2
+wait 0.3
 choose ultralight
 reads 2 for $4,800?
 tap enter
 reads 3 It stands at the airfield
-shot 33-ultralight-bought
-choose courier twin
-reads 2 afford
-shot 34-courier-too-expensive
 tap backspace
-wait 0.5
-turn 90 0.12
-shot 35-the-pontoon-behind
-place 626 55 90
-wait 1
-walk 646 55.9
-turn 40 0.35
-wait 0.5
-shot 36-his-jet-ski
-reads 3 F  BOARD THE
-tap f
-until car 5
-hold w 3
-shot 37-out-on-it
-state
-out
-wait 1
-
-# ---- the aircraft at the airfield
-place -820 14 -100
-wait 2
-shot 38-airfield-from-afar
 place -834 11 -100
-wait 1
+wait 2
 walk -846.4 11
 turn 180 0.1
-wait 0.5
-shot 39-his-ultralight
-state
-reads 3 F  FLY THE
-tap f
-until car 5
+reads 20 F  FLY THE
+shot 11-his-ultralight
+board drift_ultralight 20
 wait 1
-shot 40-in-the-cockpit
+shot 12-in-it
+taxi -868 10
+taxi -884 16
+taxi -896 12
+taxi -900 -4
+fly -900 45 -300 60
+shot 13-in-the-air
 state
 air off
 
@@ -235,93 +134,56 @@ place -38 98 90
 wait 2
 hour 18.35
 reads 4 is being robbed
-shot 41-robbed
+shot 14-robbed
 size 0
 wait 0.5
-shot 41-robbed-small
+shot 14-robbed-small
 size 2
 tap m
 wait 1
-shot 42-robbed-map
+shot 15-robbed-map
 tap m
 wait 0.5
 run 88.97 97
 reads 5 They ran
-shot 43-in-time
+shot 16-in-time
 state
 walk 88.97 103
 tap e
 reads 3 Collect the takings
-shot 44-nothing-is-gone
+shot 17-nothing-is-gone
 tap backspace
 
-# ---- after signing
+# ---- after signing: the lift and the helicopter
 hour 12
 place 492 5 0
 ending signed
 wait 2
-shot 45-tower-is-his
 hour 11
 reads 4 Your takings are waiting
-shot 46-rent-is-waiting
 walk 492.03 26.8
 turn 0 0.1
-reads 3 E  Sawgrass Tower · $4,120 waiting
-shot 47-lobby
+reads 20 E  Sawgrass Tower · $4,120 waiting
+shot 18-tower-door
 tap e
-reads 3 Collect the rent +$4,120
-shot 48-rent
-size 0
-wait 0.5
-shot 48-rent-small
-size 2
+wait 0.3
 choose collect the rent
 wait 0.4
-shot 49-rent-collected
 state
 choose lift to the roof
 wait 2
 state
-shot 50-roof
-reads 3 E  LIFT
+shot 19-roof
+reads 20 E  LIFT
 walk 495.3 71.3
 turn 180 0.1
-shot 50a-his-helicopter
-reads 3 F  FLY THE
-tap f
-until car 5
+reads 20 F  FLY THE
+shot 20-his-helicopter
+board kestrel_heli 20
 wait 1
-shot 51-in-the-helicopter
+shot 21-in-it
 hold space 6
 hold w+space 4
-shot 52-flying
+shot 22-flying
 state
 air off
-place 88.97 98 0
-wait 1
-walk 88.97 103
-tap e
-reads 3 Collect the takings
-shot 53-polite-barber
-tap backspace
-
-# ---- after the fire
-ending burnt
-wait 1
-place 100.97 147 0
-wait 1
-walk 100.97 152.8
-tap e
-wait 0.6
-shot 54-free-food
-size 0
-wait 0.5
-shot 54-free-food-small
-size 2
-tap backspace
-place 89.97 146 0
-wait 1
-walk 89.97 152.8
-reads 3 Closed for lunch
-shot 55-bank-closed
-state

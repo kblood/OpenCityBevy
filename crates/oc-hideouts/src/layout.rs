@@ -29,6 +29,8 @@ pub struct Layout {
     pub bulbs: Vec<Bulb>,
     /// Where one stands to switch off all lamps.
     pub fuse: Vec3,
+    /// What howls while the alarm runs: over the fuse box, and where that is out of hearing.
+    pub horns: Vec<Vec3>,
     /// Just outside each way in.
     pub ways: Vec<(&'static str, Vec3)>,
     /// The middle of the best guarded room, near the safe and the boss.
@@ -46,7 +48,7 @@ pub struct Layout {
     pub drive: Vec<Vec2>,
 }
 
-/// Two doors; who goes in at one comes out at the other. Only the player uses them.
+/// Two doors; who goes in at one comes out at the other. For the player, and for those who come to help.
 #[derive(Clone, Copy, Debug)]
 pub struct Lift {
     /// What is there, where one stands, and the way one looks when coming out.
@@ -222,6 +224,8 @@ struct Raw<'a> {
     lamps: Vec<(f32, f32, f32, f32, u8)>,
     /// The last number is the way out of the wall it hangs on, in degrees.
     fuse: [f32; 4],
+    #[serde(default)]
+    horns: Vec<P3>,
     ways: Vec<(&'a str, f32, f32, f32)>,
     heart: P3,
     safe: [f32; 4],
@@ -480,6 +484,7 @@ fn build(r: Raw<'static>) -> Result<Layout, String> {
         blocks: b.blocks,
         bulbs: r.lamps.iter().map(|l| Bulb { at: place([l.0, l.1, l.2]), reach: l.3 }).collect(),
         fuse: place([fx, fy, fz]),
+        horns: [place([fx, fy + 2.0, fz])].into_iter().chain(r.horns.into_iter().map(place)).collect(),
         ways: r.ways.iter().map(|w| (w.0, place([w.1, w.2, w.3]))).collect(),
         heart: place(r.heart),
         safe: place([r.safe[0], r.safe[1], r.safe[2]]),
