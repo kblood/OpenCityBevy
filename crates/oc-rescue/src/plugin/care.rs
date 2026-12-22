@@ -74,7 +74,7 @@ fn doors(van: &Plan, out: f32) -> Vec2 {
 }
 
 /// The next patient: the one they came for, or another one near.
-fn begin(r: &mut Rescue, unit: &mut Unit, van: &Plan, now: f64) -> Option<Care> {
+fn begin(r: &mut Rescue, unit: &mut Unit, van: &Plan, hands: &Query<&mut Hand>, now: f64) -> Option<Care> {
     let reach = Vec3::new(van.at.x, 0.0, van.at.y);
     let room = unit.carried < BEDS && unit.watch.worked < 85.0;
     let next = unit.job.map(|j| j.who).or_else(|| {
@@ -91,7 +91,9 @@ fn begin(r: &mut Rescue, unit: &mut Unit, van: &Plan, now: f64) -> Option<Care> 
     let fallen = r.fallen.get(&next).copied();
     let (cause, long) = fallen.map_or((care::Cause::Shot, 60.0), |f| (f.cause, (now - f.since) as f32));
     let up = care::gets_up(cause, long, r.dice.unit()) && lies.role != Role::Criminal;
-    let owner = if lies.owner == super::RESCUE { PEOPLE } else { lies.owner };
+    // One of our own goes back to work: the crowd would only pull them the other way.
+    let own = lies.role == Role::Medic || hands.contains(next);
+    let owner = if lies.owner == super::RESCUE && !own { PEOPLE } else { lies.owner };
     let bed = (doors(van, 1.4), van.yaw);
     Some(Care { patient: next, at: flat(lies.at), owner, ours: false, step: Step::Walk, since: now, up, stretcher: None, bed })
 }
@@ -118,7 +120,7 @@ pub fn work(
         let Some([lead, other]) = unit.hands(r) else { continue };
         let mut c = match std::mem::take(&mut unit.work) {
             Work::Care(c) => c,
-            _ => match begin(r, unit, &van, now) {
+            _ => match begin(r, unit, &van, &hands, now) {
                 Some(c) => c,
                 None => {
                     unit.set(Duty::Pack, now);
