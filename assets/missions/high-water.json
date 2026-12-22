@@ -1,0 +1,67 @@
+{
+  "id": "high-water",
+  "name": "High Water",
+  "giver": "Mara Silt",
+  "giver_seed": 4301,
+  "about": "Three crates of mine float in the bay, and somebody else has seen them. You owe me money, so I thought of you.",
+  "call": [
+    "Mara: You asked if you could pay me back. I like that in a person.",
+    "Remy: I drive. That's what I have.",
+    "Mara: Then come to the quay and drive something without a road under it.",
+    "Mara: I'm by the first pontoon. Don't be early. The tide isn't."
+  ],
+  "pays": 1250,
+  "after": ["quiet-exit"],
+  "start": [605.3, 44.0],
+  "people": {
+    "mara": { "name": "Mara", "seed": 4301, "at": [605.3, 47.0], "yaw": 3.1416, "does": "waits" },
+    "rival": { "name": "the other boat", "seed": 5010, "drives": "green", "does": "waits", "from": 3 }
+  },
+  "cars": {
+    "skerry": { "name": "the Skerry", "model": "skerry_speedboat", "paint": "#c8402f", "at": [626.4, 57.7], "yaw": 1.5708 },
+    "green": { "name": "the green boat", "model": "skerry_speedboat", "paint": "#2f7a52", "at": [1180.0, 640.0], "yaw": 3.6, "from": 3 }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["mara"], "radius": 8.0, "text": "Talk to Mara on the quay.",
+      "lines": [
+        "Mara: Can you steer a boat?",
+        "Remy: How different is it from a car?",
+        "Mara: Nothing holds you, nothing stops you, and the road moves. You'll be fine.",
+        "Mara: Take the red one at the pontoon. Go round my buoys until you stop swearing."
+      ] },
+    { "goal": "enter", "car": "skerry", "text": "Get into the red speedboat at the pontoon." },
+    { "goal": "collect", "car": "skerry", "at": [[690.0, 30.0], [740.0, -40.0], [810.0, 20.0], [745.0, 110.0]], "radius": 11.0,
+      "text": "Take the speedboat past the four buoys.",
+      "says": [
+        "Mara: There are no brakes. If you want to stop, begin long before you want to.",
+        "Remy: That's good advice in general.",
+        "Mara: I give it to everybody. Nobody pays me back for it."
+      ] },
+    { "goal": "collect", "car": "skerry", "rival": "rival", "at": [[820.0, 170.0], [900.0, 60.0], [960.0, -70.0]], "radius": 7.0,
+      "text": "Fish out the three crates before the other boat does.",
+      "says": [
+        "Mara: Good. Now the crates. South-east of you, three of them. And Remy, hurry.",
+        "Remy: There's another boat coming in.",
+        "Mara: That's why I said it."
+      ] },
+    { "goal": "deliver", "car": "skerry", "to": [650.0, 68.0], "radius": 14.0, "shape": ["skerry", 0.2], "text": "Bring the crates back to the pontoon.",
+      "says": [
+        "Remy: Mara, that boat had a green flag. With a little house on it.",
+        "Mara: Fairweather. So now he shops for water, too.",
+        "Remy: Can you buy water?",
+        "Mara: You can buy the place where it touches the land. That's all there is to a harbour."
+      ] },
+    { "goal": "go", "to": [605.3, 44.0], "radius": 7.0, "needs": ["mara"], "text": "Go to Mara on the quay." },
+    { "goal": "talk", "with": ["mara"], "radius": 9.0, "text": "Open a crate with Mara.",
+      "lines": [
+        "Remy: Rulers. Lamps. A thing on three legs.",
+        "Mara: Surveyor's tools. Somebody measured my harbour at night, and the wind took them.",
+        "Remy: You said that they were your crates.",
+        "Mara: They floated in my water. We could argue about it, but he doesn't know the way here.",
+        "Remy: What happens if he buys the harbour?",
+        "Mara: Then somebody has to sell it. I'd watch that person very closely.",
+        "Mara: There. A thousand less on your paper. You see? It hardly hurts."
+      ] }
+  ],
+  "thanks": "Dry hands, full crates. $n is yours, the rest went into the paper."
+}

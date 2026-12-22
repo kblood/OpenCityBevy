@@ -1,0 +1,92 @@
+{
+  "id": "penmanship",
+  "name": "Penmanship",
+  "giver": "Tess Orrin",
+  "giver_seed": 4501,
+  "about": "Nobody called. But you know where Tess buys her ink.",
+  "call": [
+    "Tess: Hi! This is Tess! I'm out, or I'm hiding. Leave a message, or a cake.",
+    "Remy: It's Remy. No cake.",
+    "Remy: You buy your ink at the plaza market. Always on the day the money comes.",
+    "Remy: I'll be there."
+  ],
+  "pays": 610,
+  "after": ["paid-in-full"],
+  "unarmed": true,
+  "start": [76.0, 82.0],
+  "people": {
+    "tess": { "name": "Tess", "seed": 4501, "at": "plaza-market", "yaw": 0.0, "does": "flees",
+      "later": [[2, "hatch"], [3, null], [4, "gannet"], [6, null]] }
+  },
+  "cars": {
+    "gannet": { "name": "the yellow jet ski", "model": "gannet_jetski", "paint": "#e0a02c", "at": [645.4, 57.4], "yaw": 1.5708, "from": 2 },
+    "hatch": { "name": "Tess's hatchback", "model": "mote_hatch", "paint": "#b5563c", "at": [147.2, 84.0], "yaw": 0.0 },
+    "roadster": { "name": "Pax's parcel", "model": "basalt_roadster", "paint": "#3b4a3f", "at": [147.2, 72.0], "yaw": 0.0, "spare": true },
+    "second": { "name": "the other jet ski", "model": "gannet_jetski", "paint": "#c23f6e", "at": [639.4, 57.4], "yaw": 1.5708, "from": 2, "spare": true }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["tess"], "radius": 7.0, "text": "Talk to Tess at the market.",
+      "lines": [
+        "Tess: Green ink, please. No, the other green. The honest one.",
+        "Remy: Tess.",
+        "Tess: Remy! Hi! I was just going. I have a thing. It's elsewhere.",
+        "Remy: I put the two papers next to each other.",
+        "Tess: It's a very long thing. I should run."
+      ] },
+    { "goal": "chase", "stay": true, "who": "tess", "radius": 16.0,
+      "to": [[60.0, 87.0], [69.0, 75.0], [84.0, 76.0], [99.0, 79.0], [113.0, 84.0], [128.0, 87.0], [142.5, 86.0]],
+      "text": "Stay with Tess. Don't hurt her.",
+      "says": ["Remy: I only want to talk!", "Tess: Everybody only wants to talk!"] },
+    { "goal": "chase", "stay": true, "who": "tess", "radius": 45.0, "to": [[301.5, 200.0], [447.0, 262.0], [599.4, 74.0]],
+      "text": "Take anything with wheels and stay with Tess.",
+      "says": [
+        "Pax: Is that Tess? She hates driving! Take the roadster! It's a parcel I'm late with!",
+        "Tess: Stop following me! Why are you so good at it?"
+      ] },
+    { "goal": "chase", "stay": true, "who": "tess", "radius": 16.0,
+      "to": [[605.3, 64.0], [610.0, 55.0], [621.0, 55.0], [633.0, 55.0], [644.8, 55.6]],
+      "text": "Run after Tess, down to the pontoon.",
+      "says": ["Remy: Tess! You can't even swim!", "Tess: That's why I'm taking a boat!"] },
+    { "goal": "chase", "stay": true, "who": "tess", "radius": 50.0,
+      "to": [[690.0, 60.0], [760.0, -60.0], [880.0, -140.0], [980.0, 20.0], [900.0, 200.0], [760.0, 260.0], [715.0, 420.0], [830.0, 500.0]],
+      "text": "Take the other jet ski and stay with Tess until her fuel is gone.",
+      "says": [
+        "Tess: How does it turn? Oh no. That's how it turns!",
+        "Remy: The needle is on red, Tess!",
+        "Tess: It's always been on red! I thought that was the colour of it!"
+      ] },
+    { "goal": "talk", "with": ["tess"], "radius": 20.0, "text": "Ride up to Tess and listen.",
+      "lines": [
+        "Tess: It stopped. Why did it stop?",
+        "Remy: You wrote my name.",
+        "Tess: I wrote four hundred and twelve names.",
+        "Remy: You wrote mine.",
+        "Tess: It took three tries. You never close your a.",
+        "Remy: How much?",
+        "Tess: Forty dollars. I kept thinking you would ask me. You never asked.",
+        "Remy: Did you know whose they were?",
+        "Tess: Only yours. I put the pen down. Then I thought of the rent, and picked it up."
+      ] },
+    { "goal": "lead", "who": ["tess"], "to": [668.0, -215.0], "radius": 17.0, "text": "Take Tess on board and bring her to the beach.",
+      "says": [
+        "Remy: Get on. The current goes out.",
+        "Tess: You could leave me here. I would.",
+        "Remy: No, you wouldn't.",
+        "Tess: No. I'd wave, and come back, and talk about something else."
+      ] },
+    { "goal": "talk", "with": ["tess"], "radius": 14.0, "text": "Let Tess finish.",
+      "lines": [
+        "Tess: Loom brought the lists. But the paper came from Fairweather.",
+        "Tess: He said it was for empty houses.",
+        "Remy: They weren't empty.",
+        "Tess: I know. They rang the office, and asked me what they had signed.",
+        "Tess: Here. The stamp. Without it, the pen is only ink.",
+        "Remy: Where will you go?",
+        "Tess: Somewhere with nothing to sign.",
+        "Remy: The diner opens at seven.",
+        "Tess: Don't be nice. Please. I don't know where to put it."
+      ] }
+  ],
+  "thanks": "$n is all that's left of it. The rest was rent. I would like you to have what's left.",
+  "news": { "rustline": "Two jet skis on the bay today. Nobody was racing, and both of them lost." }
+}

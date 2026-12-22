@@ -9,7 +9,7 @@ use super::{
 use crate::{
     mission::What,
     run::{Run, Thing},
-    wants::{Happened, PlaceThing, Reserve, SetAlarm, Unreserve},
+    wants::{Happened, PlaceThing, Reserve, SetAlarm, SetTruce, Unreserve},
 };
 
 const KEY: &str = "thing";
@@ -22,11 +22,13 @@ pub struct Den {
     alarm: bool,
 }
 
-fn wish(run: &Run) -> Option<(&str, &str)> {
-    run.mission.goals.iter().find_map(|g| match &g.what {
-        What::Take { thing, hideout: Some(id), .. } => Some((id.as_str(), thing.as_str())),
+/// The hideout, and the thing in it if there is one.
+fn wish(run: &Run) -> Option<(&str, Option<&str>)> {
+    let taken = run.mission.goals.iter().find_map(|g| match &g.what {
+        What::Take { thing, hideout: Some(id), .. } => Some((id.as_str(), Some(thing.as_str()))),
         _ => None,
-    })
+    });
+    taken.or(run.mission.hideout.as_deref().map(|id| (id, None)))
 }
 
 impl Den {
@@ -39,11 +41,18 @@ impl Den {
             // A new try also starts quiet when the player is still inside and the hideout cannot be made fresh.
             st.set_alarm.write(SetAlarm { hideout: id.clone(), on: false });
             self.place(run, st);
+            self.truce(run, st);
+        }
+    }
+
+    fn truce(&self, run: &Run, st: &mut Stage) {
+        if let Some(id) = self.id.clone().filter(|_| run.mission.truce) {
+            st.set_truce.write(SetTruce { hideout: id, on: true });
         }
     }
 
     fn place(&self, run: &Run, st: &mut Stage) {
-        if let (Some(id), Some((_, thing))) = (&self.id, wish(run)) {
+        if let (Some(id), Some((_, Some(thing)))) = (&self.id, wish(run)) {
             st.place.write(PlaceThing { by: run.mission.id.clone(), hideout: id.clone(), key: KEY.into(), name: thing.into() });
         }
     }
@@ -59,6 +68,7 @@ impl Den {
                 troupe.dismiss_one(Job::Story, id, st.now());
             }
             self.place(run, st);
+            self.truce(run, st);
         }
         for news in heard.hideouts.iter().filter(|n| self.id.as_ref() == Some(&n.hideout)) {
             match &news.what {
