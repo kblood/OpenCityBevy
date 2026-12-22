@@ -211,6 +211,13 @@ fn lake_ring(p: vec2<f32>) -> f32 {
     return length((p - vec2<f32>(-190.0, 600.0)) / vec2<f32>(126.0, 31.0));
 }
 
+// About so many metres from the lake's waterline: its bed is so gentle that a foot of depth is a strip many metres wide.
+// 3.73 is how much deeper it gets there from ring to ring.
+fn lake_shore(p: vec2<f32>, depth: f32) -> f32 {
+    let steepest = length((p - vec2<f32>(-190.0, 600.0)) / vec2<f32>(15876.0, 961.0));
+    return depth * lake_ring(p) / (3.73 * max(steepest, 0.0001));
+}
+
 // The wetland south of the city: crates/oc-city/src/outland.rs. Its ground is drawn by itself; here it is evenly deep and calm.
 fn marsh(p: vec2<f32>) -> bool {
     return p.x >= 84.0 && p.x <= EDGE && p.y >= -1000.0 && p.y <= -700.0;
@@ -449,7 +456,10 @@ fn water(in: Varying, eye: vec3<f32>, distance: f32, threshold: f32) -> vec3<f32
 
     // White at the water's edge, and on the crests when it blows.
     let speckle = noise(p * 1.9 + seconds * 0.25) * 0.65 + noise(p * 5.3 - seconds * 0.4) * 0.35;
-    let edge = (1.0 - smoothstep(0.02, 0.30, depth)) * (0.55 + 0.45 * sin(seconds * 1.1 + p.y * 0.35));
+    var edge = 1.0 - smoothstep(0.02, 0.30, depth);
+    // No surf on a still lake: a thin broken line.
+    if (lake_ring(p) < 1.0) { edge = 0.5 * (1.0 - smoothstep(0.05, 0.40, lake_shore(p, depth))); }
+    edge *= 0.55 + 0.45 * sin(seconds * 1.1 + p.y * 0.35);
     var high = 0.0;
     for (var i = 0u; i < 5u; i++) { high += look.waves[i].w; }
     let crest = smoothstep(0.35, 0.80, wave.z / max(high, 0.05)) * look.wind.z * exposure(p) * (1.0 - 0.75 * soft);

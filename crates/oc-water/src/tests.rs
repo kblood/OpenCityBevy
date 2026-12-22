@@ -549,6 +549,32 @@ fn the_shader_has_the_same_islands_and_the_same_wetland() {
 }
 
 #[test]
+fn the_lake_has_no_surf_but_a_thin_line_along_its_shore() {
+    let source = include_str!("../../../assets/water/water.wesl");
+    let has = |text: String| assert!(source.contains(&text), "the shader has no {text}");
+    let (squares, deeper) = (LAKE_RADII * LAKE_RADII, 3.73);
+    has(format!("(p - vec2<f32>({:?}, {:?})) / vec2<f32>({:?}, {:?}));", LAKE.x, LAKE.y, squares.x, squares.y));
+    has(format!("depth * lake_ring(p) / ({deeper:?} * max(steepest, 0.0001))"));
+    has("smoothstep(0.05, 0.40, lake_shore(p, depth))".into());
+    // The same sum as there, on the lake's real bed: right at the waterline, and past the foam half a metre out.
+    let shore = |p: Vec2| (POND - bottom(p)) * lake_ring(p) / (deeper * ((p - LAKE) / squares).length());
+    for i in 0..72 {
+        let way = Vec2::from_angle(i as f32 * 5f32.to_radians()) * LAKE_RADII;
+        let (mut wet, mut dry) = (0.5, 1.0);
+        for _ in 0..30 {
+            let mid = (wet + dry) / 2.0;
+            if bottom(LAKE + way * mid) < POND { wet = mid } else { dry = mid }
+        }
+        let rim = LAKE + way * wet;
+        let out = -((rim - LAKE) / squares).normalize();
+        let (at, near) = (shore(rim), shore(rim + out * 0.5));
+        assert!(at.abs() < 0.05 && (0.4..0.7).contains(&near), "{at} and {near} at {rim}");
+        // By depth alone, all of this was foam.
+        assert!(POND - bottom(rim + out * 0.5) < 0.1);
+    }
+}
+
+#[test]
 fn an_airboat_crosses_the_wetland_and_a_swimmer_wades_out_of_its_channels() {
     let m = model("reed_airboat");
     let mut b = Boat::new(Vec2::new(520.0, -870.0), 0.0, &calm());
