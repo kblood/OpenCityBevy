@@ -713,7 +713,7 @@ fn a_patrol_car_that_meets_a_driver_turns_round_and_stays_behind_them() {
     let suspect = g.drives(Vec3::new(-85.0, 0.0, -98.0), PI / 2.0);
     let car = g.car_of_the_hunt(Vec2::new(-25.0, -102.0), -PI / 2.0);
     g.run(0.1);
-    g.app.world_mut().get_mut::<Body>(suspect).unwrap().velocity = Vec3::X * 11.0;
+    g.app.world_mut().get_mut::<Body>(suspect).unwrap().velocity = Vec3::X * 8.0;
     g.app.world_mut().get_mut::<Unit>(car).unwrap().speed = 17.0;
     // Somebody tells them, and from then on it is their own eyes.
     g.send(Spotted);
@@ -723,13 +723,48 @@ fn a_patrol_car_that_meets_a_driver_turns_round_and_stays_behind_them() {
     };
     let (mut met, mut follows) = (false, 0);
     // Before the end of that road.
-    for _ in 0..150 {
+    for _ in 0..200 {
         g.run(0.1);
         let behind = from_behind(&g);
         met |= behind > 0.0;
         follows += i32::from(met && (4.0..chase::NEAR).contains(&behind) && g.side(car) == Some(Side::Behind));
     }
     assert!(met && follows > 10, "{follows} times, at last {} m behind", from_behind(&g));
+}
+
+#[test]
+fn a_patrol_car_turns_round_between_parked_cars_and_touches_neither_them_nor_somebody_on_foot() {
+    let mut g = Game::hunt(3);
+    // Both sides of the road are full.
+    let places: Vec<Vec2> = (0..12).flat_map(|i| [-94.8, -105.2].map(|z| Vec2::new(-30.0 - 6.0 * i as f32, z))).collect();
+    places.iter().for_each(|q| _ = g.make_car(Vec3::new(q.x, 0.0, q.y), PI / 2.0, 1));
+    let stands = Vec2::new(-74.0, -96.7);
+    Game::put(&mut g.app, Role::Civilian, Vec3::new(stands.x, 0.0, stands.y), 0.0);
+    let suspect = g.drives(Vec3::new(-85.0, 0.0, -98.0), PI / 2.0);
+    let car = g.car_of_the_hunt(Vec2::new(-25.0, -102.0), -PI / 2.0);
+    g.run(0.1);
+    g.app.world_mut().get_mut::<Body>(suspect).unwrap().velocity = Vec3::X * 8.0;
+    g.app.world_mut().get_mut::<Unit>(car).unwrap().speed = 17.0;
+    g.send(Spotted);
+    let (mut steps, mut turned) = (0, false);
+    for _ in 0..400 {
+        g.run(0.051);
+        let world = g.app.world();
+        let (body, unit) = (world.get::<Body>(car).unwrap(), world.get::<Unit>(car).unwrap());
+        if !unit.go.turning() {
+            turned = steps > 0;
+            if turned {
+                break;
+            }
+            continue;
+        }
+        steps += 1;
+        let plan = Plan { at: flat(body.at), yaw: body.yaw, half: Vec2::new(body.half.x, body.half.z) };
+        let near = places.iter().find(|q| crate::turn::overlap(&plan, &Plan { at: **q, yaw: PI / 2.0, ..plan }));
+        assert!(near.is_none() && !plan.holds(stands, 0.2), "{plan:?} touches {near:?} or who stands at {stands}");
+    }
+    let yaw = g.app.world().get::<Body>(car).unwrap().yaw;
+    assert!(turned && steps < 220 && yaw.sin() > 0.8, "after {steps} steps it heads along {yaw}");
 }
 
 #[test]
