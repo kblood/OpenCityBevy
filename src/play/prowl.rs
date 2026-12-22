@@ -34,6 +34,8 @@ pub(super) struct Prowl {
     last: HashMap<Entity, Vec3>,
     /// Where somebody stepped out of a lift, and when.
     pub jumps: Vec<(f64, Vec3)>,
+    /// Those who came by car.
+    rode: Vec<Entity>,
     told: f64,
 }
 
@@ -62,7 +64,11 @@ impl Prowl {
         for n in folk.news.read() {
             println!("{now:7.1}  HIDEOUT {} {:?}", n.hideout, n.what);
         }
-        for (id, body, ..) in &folk.guards {
+        for (id, body, _, _, seated) in &folk.guards {
+            if seated && !self.rode.contains(&id) {
+                println!("{now:7.1}  RIDE {id} at {:.1}", body.at);
+                self.rode.push(id);
+            }
             if let Some(before) = self.last.insert(id, body.at)
                 && (before.y - body.at.y).abs() > 20.0
                 && before != Vec3::ZERO
@@ -128,6 +134,8 @@ impl Prowl {
             "calm" => mood == Mood::Calm,
             "lift" => self.jumps.iter().any(|j| j.0 >= since - 15.0 && (j.1.y - me.y).abs() < 4.0),
             "ride" => folk.guards.iter().any(|g| g.4 && g.1.at.distance(me) < 36.0),
+            // By car, or on foot from where the traffic held them up.
+            "help" => folk.guards.iter().any(|g| self.rode.contains(&g.0) && !g.3 && g.1.at.distance(me) < 36.0),
             "riders" => folk.guards.iter().any(|g| !g.3 && !g.4 && g.1.at.distance(me) < 40.0),
             _ => true,
         }

@@ -20,7 +20,7 @@ shot tower-alarm
 put 492.1 0.2 34.1 -45
 face 482.6 3.3 42.7 1
 shot tower-lobby-horn
-expect ride 70
+expect help 70
 face 484 1 8 0.7
 shot tower-ride
 wait 3

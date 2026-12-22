@@ -10,7 +10,7 @@ wait 4
 fire 1.5
 expect alarmed 10
 shot net-shed-alarm
-expect ride 75
+expect help 75
 face 585 1 520 0.7
 shot net-shed-ride
 wait 4

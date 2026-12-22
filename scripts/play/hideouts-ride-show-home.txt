@@ -10,7 +10,7 @@ wait 4
 fire 1.5
 expect alarmed 10
 shot show-home-alarm
-expect ride 75
+expect help 75
 face 69.5 1 -402.7 0.7
 shot show-home-ride
 wait 4

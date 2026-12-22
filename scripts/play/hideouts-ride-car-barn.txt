@@ -10,7 +10,7 @@ wait 4
 fire 1.5
 expect alarmed 10
 shot car-barn-alarm
-expect ride 75
+expect help 75
 face -575 1 -384.5 0.7
 shot car-barn-ride
 wait 4
