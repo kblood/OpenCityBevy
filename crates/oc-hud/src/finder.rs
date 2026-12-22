@@ -9,7 +9,7 @@ use crate::{
 const MARGIN: i32 = 6;
 const ROW: i32 = 11;
 /// How wide the list of dials is.
-const LIST: i32 = 132;
+const LIST: i32 = 160;
 const BAR: [u8; 4] = [10, 11, 18, 150];
 
 #[derive(Clone, Debug, Default, PartialEq)]
