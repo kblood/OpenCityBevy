@@ -280,13 +280,13 @@ fn fan(b: &mut Build, at: Vec3, yaw: f32, high: f32, luck: &mut Luck) {
         let to = |r: f32, turn: f32| at + (side * (s + turn * c) + Vec3::Y * (c - turn * s)) * r * high;
         let reach = 1.0 - 0.04 * (i as f32 - 3.0).powi(2);
         let slat = [to(0.2, -0.05), to(0.2, 0.05), to(reach, 0.13), to(reach, -0.13)];
-        b.fin(slat.map(Vec3::to_array), colour);
+        b.fin(slat.map(|p| p.to_array()), colour);
     }
     for r in [0.5, 0.78] {
         let to = |way: f32, r: f32| at + (side * way.sin() + Vec3::Y * way.cos()) * r * high;
         for i in 0..3 {
             let (from, end) = (-1.05 + 0.7 * i as f32, -0.35 + 0.7 * i as f32);
-            b.fin([to(from, r), to(end, r), to(end, r + 0.05), to(from, r + 0.05)].map(Vec3::to_array), colour);
+            b.fin([to(from, r), to(end, r), to(end, r + 0.05), to(from, r + 0.05)].map(|p| p.to_array()), colour);
         }
     }
 }
@@ -310,7 +310,7 @@ fn weed(b: &mut Build, at: Vec3, luck: &mut Luck) {
         let (foot, side) = (at + lift(ahead(way) * 0.08 * i as f32, 0.0), lift(ahead(way + 1.3), 0.0) * 0.045);
         let top = foot + lift(ahead(way) * luck.between(0.05, 0.25), luck.between(0.4, 0.95));
         b.fin(
-            [foot - side, foot + side, top + side * 0.3, top - side * 0.3].map(Vec3::to_array),
+            [foot - side, foot + side, top + side * 0.3, top - side * 0.3].map(|p| p.to_array()),
             if i % 2 == 0 { 0x4a7a3a } else { 0x5e8c3c },
         );
     }

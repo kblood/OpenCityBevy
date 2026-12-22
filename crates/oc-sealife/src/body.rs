@@ -264,7 +264,7 @@ fn fish(b: &mut Build, l: &Look, near: bool) {
 pub fn shape(kind: Kind, near: bool) -> Vec<Face> {
     use Kind::*;
     let b = &mut Build::default();
-    let mut swim = |wide, high, tail, dorsal, paint, stripe, blunt| {
+    let swim = |wide, high, tail, dorsal, paint, stripe, blunt| {
         let mut b = Build::default();
         fish(&mut b, &Look { wide, high, tail, dorsal, paint, stripe, blunt }, near);
         b

@@ -393,7 +393,7 @@ fn marks_on_the_map(clock: Res<Clock>, mut sea: ResMut<Sealife>, mut blips: ResM
     let all = crate::tasks::list().count() as u32;
     let marks = [
         ("sealife/falk", Some(flat(crate::places::FALK)), BlipIcon::Shop, false),
-        ("sealife/halm", Some(flat(crate::places::BERTH)), BlipIcon::Shop, false),
+        ("sealife/halm", Some(crate::places::BERTH), BlipIcon::Shop, false),
         ("sealife/reef", (done.asked && done.count() < all).then_some(BUOY), BlipIcon::Shop, afloat),
         ("sealife/net", net_mark(&sea.tasks, &sea.life, clock.day), BlipIcon::Mission, afloat),
         ("sealife/whales", whales.then(|| sea.life.pod.middle()), BlipIcon::Shop, true),

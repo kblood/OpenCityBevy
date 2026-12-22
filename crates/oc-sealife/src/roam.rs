@@ -4,9 +4,9 @@
 use crate::{
     body::Pose,
     geo::{Luck, ahead, facing, flat, lift, yaw_of},
-    kinds::{BITES, Kind},
+    kinds::{BITES, Kind, Waters},
     loner::Loner,
-    places::{Waters, on_reef, waters},
+    places::{on_reef, waters},
     school::School,
     senses::{News, Senses, Told},
 };
