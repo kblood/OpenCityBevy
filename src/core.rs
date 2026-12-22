@@ -883,7 +883,7 @@ mod tests {
     use crate::{
         collide::{Kind, Obb},
         export::City,
-        game::CARS,
+        game::{BIKES, CARS},
     };
     use bevy::time::TimeUpdateStrategy;
     use std::path::{Path, PathBuf};
@@ -898,7 +898,9 @@ mod tests {
     /// The real systems on an empty plain with some boxes, 60 frames a second.
     fn plain(boxes: Vec<Obb>) -> App {
         let read = |id: &str| Model::read(&Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("assets/cars/{id}.json"))).unwrap();
-        let models = Arc::new(vec![read(CARS[0]), read(CARS[3]), read(CARS[5])]);
+        let bike = |id| ride::read(&Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("assets/vehicles/{id}.json"))).unwrap();
+        let models = vec![read(CARS[0]), read(CARS[3]), read(CARS[5]), bike(BIKES[0]), bike(BIKES[1])];
+        let models = Arc::new(models);
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, CorePlugin))
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_nanos(16_666_667)))
@@ -975,6 +977,40 @@ mod tests {
         run(&mut app, 6.0);
         assert_eq!(get::<Act>(&app, me), Act::Move, "up again");
         assert_eq!(heard(&app, "Struck"), 0, "not run over by the car just left");
+    }
+
+    /// Only the gas, then short taps to the left and the right as well, then long ones.
+    #[test]
+    fn a_player_gets_fast_on_a_motorbike() {
+        for (model, least, seconds) in [(BIKES[0], 20.0, 5.0), (BIKES[1], 18.0, 9.0)] {
+            for (tap, every) in [(0.0, 1.0), (0.15, 0.6), (0.7, 0.9)] {
+                let mut app = plain(vec![]);
+                let me = me(&app);
+                let entity = app.world_mut().spawn_empty().id();
+                let (at, motion, model) = (Vec3::new(1.2, 0.0, 0.0), Motion::Still, model.to_string());
+                send(&mut app, MakeCar { entity, owner: CORE, model, paint: 0xffffff, keeper: Keeper::Nobody, at, yaw: 0.0, motion });
+                run(&mut app, 0.2);
+                assert!(app.world().resource::<Prompt>().text.contains("GET ON"));
+                keys(&mut app, &[Action::EnterCar], Vec2::ZERO);
+                run(&mut app, 4.0);
+                assert_eq!(get::<Seated>(&app, me).car, entity);
+                let mut top = 0.0f32;
+                for frame in 0..(seconds * 60.0) as usize {
+                    let t = frame as f32 / 60.0;
+                    let side = if (t / every) as usize % 2 == 0 { 1.0 } else { -1.0 };
+                    let steer = if t % every < tap { side } else { 0.0 };
+                    keys(&mut app, &[], Vec2::new(steer, 1.0));
+                    run(&mut app, 1.01 / 60.0);
+                    top = top.max(get::<Body>(&app, entity).velocity.length());
+                }
+                let least = if tap > 0.5 { 7.0 } else { least };
+                assert!(
+                    app.world().get::<Seated>(me).is_some() && top > least,
+                    "{:?} {tap} s taps: {top:.1} m/s",
+                    get::<Body>(&app, entity)
+                );
+            }
+        }
     }
 
     #[test]
