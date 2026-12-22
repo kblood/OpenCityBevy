@@ -448,7 +448,7 @@ fn show_cars(
             let places = [whole, front, front * wheel(0), whole * wheel(1)];
             for (entity, place) in std::iter::once(&parts.body).chain(&parts.wheels).zip(places) {
                 if let Ok((mut at, mut tag, _)) = pieces.get_mut(*entity) {
-                    tag.set_if_neq(tags);
+                    tag.set_if_neq(tags.clone());
                     if moved {
                         *at = place;
                     }
