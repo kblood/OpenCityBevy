@@ -630,6 +630,8 @@ fn a_find_comes_back_after_its_days_and_the_save_is_small() {
     let k = 10;
     let at = FINDS[k].at() - Vec3::Y;
     assert_eq!(dive.near(at, 5), Some(k));
+    // Upright beside it is near enough, two metres over it is not.
+    assert_eq!((dive.near(at + Vec3::new(1.2, 1.2, 0.0), 5), dive.near(at + Vec3::Y * 3.0, 5)), (Some(k), None));
     dive.take(k, 5);
     dive.tank = true;
     let text = serde_json::to_string(&dive).unwrap();
