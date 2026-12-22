@@ -13,6 +13,8 @@ const LOADS: f32 = 1.7;
 /// How far behind it comes, and at what distance one has lost it.
 const ROPE: f32 = 1.05;
 const TORN: f32 = 4.0;
+/// What lies so near somebody who is arrested was theirs a moment ago.
+const AT_FEET: f32 = 3.0;
 /// Small ones on the belt.
 pub const BELT: usize = 3;
 /// How fast one walks with it, by its weight: 1.2 m/s with a deer, never less than the other.
@@ -382,6 +384,23 @@ impl Bag {
             let c = self.all.remove(i);
             told.add(News::Taken { kind: c.game.name, id: c.id, at: c.at });
         }
+    }
+    /// The player was arrested there: the police keep what was on them, and what they had to drop. A car is not searched. Says how
+    /// many it was.
+    pub fn seized(&mut self, place: Option<Vec3>, told: &mut Told) -> usize {
+        let before = self.all.len();
+        self.all.retain(|c| {
+            let theirs = match c.lies {
+                Lies::Belt | Lies::Dragged => true,
+                Lies::Ground => place.is_some_and(|p| p.distance(c.at) < AT_FEET),
+                Lies::Car(_) => false,
+            };
+            if theirs {
+                told.add(News::Taken { kind: c.game.name, id: c.id, at: c.at });
+            }
+            !theirs
+        });
+        before - self.all.len()
     }
     /// Another game is loaded, or another city: none of it is there any more.
     pub fn clear(&mut self, told: &mut Told) {

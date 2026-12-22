@@ -633,6 +633,28 @@ fn whoever_dies_drops_the_belt_into_the_grass() {
 }
 
 #[test]
+fn the_police_keep_what_was_on_the_player_and_search_no_car() {
+    let mut s = Scene::new();
+    s.hunting.tasks.first = First::Bring;
+    for id in 1001..=1005 {
+        s.shoot("rabbit", id);
+    }
+    s.hunting.bag.all.iter_mut().zip([Lies::Belt, Lies::Dragged, Lies::Ground, Lies::Ground, Lies::Car(7)]).for_each(|(c, l)| c.lies = l);
+    s.hunting.bag.all[3].at += Vec3::X * 30.0;
+    s.with(|h, s, told| h.advance(s, told));
+    // Told when they stand before the police station already.
+    s.hero.at += Vec3::new(400.0, 0.0, 900.0);
+    s.told.0.clear();
+    s.with(|h, _, told| h.arrested(told));
+    assert_eq!(s.hunting.bag.all.iter().map(|c| c.id).collect::<Vec<_>>(), [1004, 1005]);
+    let taken = s.told.0.iter().filter(|n| matches!(n, News::Taken { .. })).count();
+    assert!(taken == 3 && s.did(|n| matches!(n, News::Tell(_))));
+    s.told.0.clear();
+    s.with(|h, _, told| h.arrested(told));
+    assert!(s.told.0.is_empty(), "nothing was taken, and they say so");
+}
+
+#[test]
 fn a_first_deer_that_is_lost_is_not_the_end_of_the_first_hunt() {
     let mut s = Scene::new();
     s.hunting.tasks.first = First::Wait;

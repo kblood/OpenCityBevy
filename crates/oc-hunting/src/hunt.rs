@@ -266,6 +266,13 @@ impl Hunting {
         fine(FINE, "Shot at something protected", s, told);
     }
 
+    /// The player was cuffed, and is somewhere else by now. To be told before [`Hunting::advance`], which looks where they are.
+    pub fn arrested(&mut self, told: &mut Told) {
+        if self.bag.seized(self.was, told) > 0 {
+            told.tell("The police keep the game you had with you.");
+        }
+    }
+
     /// One of them is dead.
     pub fn fell(&mut self, kind: &str, id: u32, long: f32, at: Vec3, s: &See, told: &mut Told) {
         let Some(k) = place(kind) else { return };

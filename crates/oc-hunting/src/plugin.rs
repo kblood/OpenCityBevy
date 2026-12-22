@@ -306,9 +306,12 @@ fn think(
     }
     let sight = near.look(folk, hunting, pressed.focus, pressed.is(Action::Crouch));
     let s = near.see(&sight);
-    if setbacks.read().count() > 0 {
+    for back in setbacks.read() {
         hunting.tasks.send_off(told);
         desk.wanted = false;
+        if back.arrested {
+            hunting.arrested(told);
+        }
     }
     for r in reported.read() {
         hunting.reported(r.began, &s, told);
