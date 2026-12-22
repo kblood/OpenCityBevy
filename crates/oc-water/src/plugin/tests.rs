@@ -159,8 +159,10 @@ fn a_mission_has_a_yacht_made_that_people_reach_from_the_water_and_that_lies_at_
         app.world_mut().write_message(MakeCar { entity, owner: "missions", model, paint: 0xffffff, keeper, at, yaw: 1.0, motion });
         entity
     });
-    let crew = [Vec3::new(-10.0, -1.6, 0.0), Vec3::new(4.0, -1.6, 9.0)].map(|by| app.world_mut().spawn(person(Role::Story, at + by)).id());
-    let off = app.world_mut().spawn(person(Role::Story, at + Vec3::new(0.0, -1.6, 40.0))).id();
+    // Feet well under the surface: nothing here lets people fall into the water.
+    let crew = [Vec3::new(-10.0, SEA - 1.6, 0.0), Vec3::new(4.0, SEA - 1.6, 9.0)]
+        .map(|by| app.world_mut().spawn(person(Role::Story, at + by)).id());
+    let off = app.world_mut().spawn(person(Role::Story, at + Vec3::new(0.0, SEA - 1.6, 40.0))).id();
     app.world_mut().entity_mut(off).insert(Walk { way: Vec2::X, speed: 3.0, ..default() });
     // A mission asks until they sit.
     for _ in 0..25 {
