@@ -65,6 +65,16 @@ impl Senses<'_> {
     }
 }
 
+/// The player has taken a picture with the phone: from where, which way, and how wide from top to bottom, in radians. **Written by
+/// core.** Photo mode, in which the world stands still, does not count.
+#[derive(Clone, Copy, Debug)]
+#[cfg_attr(feature = "game", derive(bevy::prelude::Message))]
+pub struct Snapped {
+    pub eye: Vec3,
+    pub forward: Vec3,
+    pub fov: f32,
+}
+
 /// What came of it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum News {
@@ -139,9 +149,6 @@ mod game {
         pub legs: u32,
         pub hat: Option<u32>,
     }
-    /// The player took a picture, by core's camera.
-    #[derive(Message, Clone, Copy, Debug)]
-    pub struct Snapped;
     /// A line for the radio.
     #[derive(Message, Clone, Debug)]
     pub struct OnAir(pub &'static str);
