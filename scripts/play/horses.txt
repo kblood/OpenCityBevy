@@ -42,7 +42,8 @@ place -746 696 -150
 face -750.4 1.4 688.3 24
 shot horses-08-led-to-the-rail
 state
-walk -748.6 688.6
+# A step stops up to 0.6 m short, and the prompt comes 1.5 m from its side.
+walk -749.2 688.6
 reads 8 ride biscuit
 face -750.4 1.4 688.3 0.6
 shot horses-09-from-near
@@ -53,8 +54,8 @@ wait 1.5
 shot horses-10-in-the-saddle
 state
 
-# ---- gaits, on the open meadow
-bring -860 900 90
+# ---- gaits, on the open meadow, away from the trees
+bring -860 940 90
 wait 0.5
 hold w 1.2
 shot horses-11-walk w
