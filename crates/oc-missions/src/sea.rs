@@ -52,7 +52,7 @@ fn smooth(low: f32, high: f32, x: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// The ground under the water; 0 on land.
+/// The ground under the water; 0 on land. Without the deep hollow far out, which no mission needs.
 pub fn bottom(p: Vec2) -> f32 {
     if still(p) == Some(SEA) {
         let sand = (-0.05 * (p.x - QUAY)).min(-2.6 - 0.2 * (p.x - 664.0));

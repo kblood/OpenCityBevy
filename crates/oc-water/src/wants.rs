@@ -9,6 +9,7 @@
 use crate::{
     berths::BOATS,
     boat::{Boat, Model, Solid},
+    deep::WRECKS,
     water::{EDGE, LAKE, LAKE_RADII, MOLE, NORTH, QUAY, SEA, SLABS, SOUTH, Sea, Slab, bottom, bounds, flat, is_basin, push_out},
 };
 use glam::{Quat, Vec2, Vec3};
@@ -223,7 +224,13 @@ pub fn solids() -> Vec<Obb> {
         let (low, high) = (Vec3::new(x0, SEA - 6.0, z0), Vec3::new(x1, -0.05, z1));
         Obb::new((low + high) / 2.0, high - low, 0.0, 0.0, Kind::Solid)
     };
-    SLABS.iter().map(slab).chain(FACES.map(face)).collect()
+    let wrecks = WRECKS.iter().flat_map(|w| {
+        w.solids().map(move |h| {
+            let (size, middle) = (Vec3::new(h.half.x, (h.high - h.low) / 2.0, h.half.y) * 2.0, (h.low + h.high) / 2.0);
+            Obb::new(Vec3::new(h.at.x, middle, h.at.y), size, w.yaw, 0.0, Kind::Solid)
+        })
+    });
+    SLABS.iter().map(slab).chain(FACES.map(face)).chain(wrecks).collect()
 }
 
 #[cfg(feature = "game")]
@@ -306,20 +313,29 @@ mod game {
     pub struct Murk {
         /// Metres under the surface; `None` in the air.
         pub deep: Option<f32>,
+        /// The player's lamp under water: where it is, and the way it points. It shines when it is dark there.
+        pub lamp: Option<(Vec3, Vec3)>,
     }
+    /// As far as one sees at noon just under the surface.
+    pub const CLEAR: f32 = 34.0;
     impl Murk {
         pub fn dim(&self, rows: &mut [Vec4; LOOK]) {
             let Some(deep) = self.deep else { return };
             let day = 1.0 - 0.85 * rows[1].w;
-            let light = day * (-deep * 0.16).exp();
+            let light = day * (-deep * 0.075).exp();
             let colour = Vec3::new(0.10, 0.34, 0.36) * light + Vec3::new(0.01, 0.03, 0.04);
             // Colour and end, colour and start.
-            rows[4] = colour.extend(24.0);
-            rows[5] = colour.extend(1.0);
-            rows[0].w *= (-deep * 0.25).exp() * 0.8;
+            rows[4] = colour.extend(CLEAR - 8.0 * (1.0 - light));
+            rows[5] = colour.extend(2.0);
+            rows[0].w *= (-deep * 0.10).exp() * 0.85;
             for row in &mut rows[1..4] {
                 let w = row.w;
-                *row = (row.truncate() * Vec3::new(0.45, 0.85, 0.9) * (0.35 + 0.65 * light)).extend(w);
+                *row = (row.truncate() * Vec3::new(0.55, 0.92, 0.95) * (0.65 + 0.35 * light)).extend(w);
+            }
+            if let Some((at, way)) = self.lamp {
+                let dark = ((0.55 - light) / 0.35).clamp(0.0, 1.0);
+                rows[7] = at.extend(0.4 * dark);
+                rows[8] = way.extend(0.0);
             }
         }
     }

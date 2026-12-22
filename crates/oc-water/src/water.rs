@@ -33,6 +33,10 @@ pub(crate) const DROP_X: f32 = QUAY + (DROP_DEPTH - SEA) / BEACH_SLOPE;
 
 pub const LAKE: Vec2 = Vec2::new(-190.0, 600.0);
 pub const LAKE_RADII: Vec2 = Vec2::new(126.0, 31.0);
+/// Far out the shelf has a deep hollow: deeper than one gets on one breath.
+pub const HOLLOW: Vec2 = Vec2::new(1130.0, 430.0);
+pub(crate) const HOLLOW_RIM: f32 = 72.0;
+const HOLLOW_DEPTH: f32 = 15.0;
 const LAKE_DEPTH: f32 = 3.5;
 /// The lake's outline has this many corners, in the drawing and in the hole for it.
 pub const LAKE_CORNERS: usize = 64;
@@ -75,7 +79,8 @@ pub fn still(p: Vec2) -> Option<f32> {
 pub fn bottom(p: Vec2) -> f32 {
     if in_bay(p) {
         let sand = (-BEACH_SLOPE * (p.x - QUAY)).min(SEA - DROP_DEPTH - DROP_SLOPE * (p.x - DROP_X));
-        let shelf = HARBOUR_BED - 0.0185 * (p.x - EDGE).max(0.0);
+        let hollow = if p.x > 1000.0 { HOLLOW_DEPTH * (1.0 - smooth(12.0, HOLLOW_RIM, p.distance(HOLLOW))) } else { 0.0 };
+        let shelf = HARBOUR_BED - 0.0185 * (p.x - EDGE).max(0.0) - hollow;
         if p.x <= EDGE {
             if p.y < MOLE { sand.max(HARBOUR_BED) } else { HARBOUR_BED }
         } else {
