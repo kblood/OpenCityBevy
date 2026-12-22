@@ -248,7 +248,7 @@ pub fn land() -> Shape {
     s.round(&rings, |p| if lake_ring(p) > 1.005 { HEM } else { bottom(p) }, (0x6d6a4c, BED));
     lakeside(&mut s);
 
-    // The corner north of the harbour, as far as the city goes; the open land beyond is the game's.
+    // The corner south of the harbour, as far as the city goes; the open land beyond is the game's.
     let up = |x: f32, z: f32| Vec3::new(x, -0.01, z);
     let c = [up(QUAY, NORTH), up(QUAY, 657.0), up(EDGE, 657.0), up(EDGE, NORTH)];
     s.quad(c, c.map(flat), (0x8d8f87, PLAIN));

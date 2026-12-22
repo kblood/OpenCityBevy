@@ -54,7 +54,7 @@ const fn at(boat: &'static str, edge: (f32, f32), out: (f32, f32), yaw: f32, who
     Berth { boat, edge: Vec2::new(edge.0, edge.1), out: Vec2::new(out.0, out.1), yaw, whose, paint }
 }
 
-/// The side of a pontoon towards -z and towards +z.
+/// The side of a pontoon towards -z and towards +z. (On the map -z is north: the two names are the wrong way round.)
 const fn south(p: usize, x: f32) -> (f32, f32) {
     (x, PONTOONS[p] - PONTOON_HALF)
 }

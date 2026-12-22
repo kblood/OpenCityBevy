@@ -1,6 +1,6 @@
 //! The water: where it is, how deep, how it moves, what stands in it, and where a person gets out.
 //!
-//! The bay lies east of the quay: a harbour behind the mole, a long beach south of it, the open sea beyond. The lake is in the
+//! The bay lies east of the quay: a harbour behind the mole, a long beach north of it, the open sea beyond. The lake is in the
 //! park. The quay walls, the mole and most ladders are in the city export already; what is new stands in [`SLABS`].
 
 use glam::{Vec2, Vec3, Vec4};
@@ -11,7 +11,8 @@ use std::{f32::consts::TAU, sync::LazyLock};
 pub const SEA: f32 = -2.0;
 pub const POND: f32 = -0.25;
 
-/// The quay's face, the outer face of the two headlands, and where the headlands begin.
+/// The quay's face, the outer face of the two headlands, and where the headlands begin. North is -z on the map, so the two last
+/// have each other's name: `NORTH` is the city's south edge, `SOUTH` its north edge.
 pub const QUAY: f32 = 612.0;
 pub const EDGE: f32 = 659.0;
 pub const NORTH: f32 = 612.0;
@@ -55,7 +56,7 @@ pub fn lake_ring(p: Vec2) -> f32 {
     ((p - LAKE) / LAKE_RADII).length()
 }
 
-/// The bay, the open sea, and the wetland south of the city, whose channels are full of the sea.
+/// The bay, the open sea, and the wetland north of the city, whose channels are full of the sea.
 fn in_bay(p: Vec2) -> bool {
     p.x > QUAY && (p.x > EDGE || (SOUTH..NORTH).contains(&p.y)) || outland::marsh(p)
 }
@@ -90,7 +91,7 @@ pub(crate) fn bay_bed(p: Vec2) -> f32 {
         if p.x <= EDGE {
             if p.y < MOLE { sand.max(HARBOUR_BED) } else { HARBOUR_BED }
         } else {
-            // The beach runs out under the open sea, but only south of the mole.
+            // The beach runs out under the open sea, but only north of the mole.
             shelf + (sand.max(shelf) - shelf) * (1.0 - smooth(MOLE, MOLE + 30.0, p.y))
         }
     } else {
@@ -305,7 +306,7 @@ pub fn slabs(p: Vec2) -> impl Iterator<Item = &'static Slab> {
 const SHORES: [(Vec2, Vec2, f32); 8] = [
     (Vec2::new(400.0, MOLE), Vec2::new(QUAY, NORTH), 0.0),
     (Vec2::new(400.0, NORTH), Vec2::new(EDGE, 1400.0), 0.0),
-    // The southern headland, round the wetland and its mouth.
+    // The northern headland, round the wetland and its mouth.
     (Vec2::new(400.0, outland::MARSH.1.y), Vec2::new(EDGE, SOUTH), 0.0),
     (Vec2::new(400.0, -1400.0), Vec2::new(EDGE, outland::MARSH.0.y), 0.0),
     (Vec2::new(EDGE - 3.0, outland::MARSH.0.y), Vec2::new(EDGE, outland::MOUTH.0), 0.0),

@@ -77,7 +77,7 @@ animal heron
 shot 15-heron
 animal turtle
 shot 16-turtle
-# In a fast boat from the south pontoon out of the harbour: dolphins come along
+# In a fast boat from the north pontoon out of the harbour: dolphins come along
 place 626.4 55 0
 wait 1
 board skerry_speedboat 30

@@ -41,7 +41,7 @@
     { "goal": "collect", "car": "skerry", "rival": "rival", "at": [[820.0, 170.0], [900.0, 60.0], [960.0, -70.0]], "radius": 7.0,
       "text": "Fish out the three crates before the other boat does.",
       "says": [
-        "Mara: Good. Now the crates. South-east of you, three of them. And Remy, hurry.",
+        "Mara: Good. Now the crates. East of you, three of them. And Remy, hurry.",
         "Remy: There's another boat coming in.",
         "Mara: That's why I said it."
       ] },

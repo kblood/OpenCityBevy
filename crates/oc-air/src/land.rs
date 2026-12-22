@@ -9,7 +9,7 @@ use oc_city::{
 /// Still water in the bay and in the lake.
 pub const SEA: f32 = -2.0;
 pub const POND: f32 = -0.25;
-/// The mole parts the harbour (north, +z) from the beach (south).
+/// The mole parts the harbour (south, +z) from the beach (north).
 const MOLE: f32 = -150.0;
 /// East of this it is open sea along the whole map.
 const HEADLAND: f32 = 659.0;
@@ -42,7 +42,7 @@ pub fn water(p: Vec2) -> Option<f32> {
     }
 }
 
-/// The sand south of the mole, which falls slowly into the sea.
+/// The sand north of the mole, which falls slowly into the sea.
 fn beach(p: Vec2) -> f32 {
     if p.y < MOLE && p.y > -HEADLAND { -0.05 * (p.x - QUAY - 1.0) } else { f32::MIN }
 }

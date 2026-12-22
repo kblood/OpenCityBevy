@@ -99,7 +99,7 @@ From two stars on the police have boats out on the bay, and they warn before the
 
 They know only what somebody saw or told them. Out of sight, other clothes or another car break the description that goes over the radio. In a chase some cars box you in while others wait at the crossings ahead; from three stars one nudges you, after a warning. On foot they search alleys, bins, parked cars and the ways into hideouts, with torches at night, and ask people who saw you. A dog follows where you walked: a car or water breaks the trail, E shakes it off, R gives up. One car comes in plain paint, and at four stars a tactical team uses smoke. Whoever gives up with E, also out of a standing car, keeps their weapons and pays half the bail. At one star a tired officer who is alone may take money (R).
 
-The south avenue goes on out of the city to the Heron Flats, a wetland with channels for airboats, a village on stilts, a boardwalk and a shut-down camp. Three small islands lie in the bay: one with a lighthouse, one with a rich man's house, one with a wreck. Only boats and aircraft get there.
+The north avenue goes on out of the city to the Heron Flats, a wetland with channels for airboats, a village on stilts, a boardwalk and a shut-down camp. Three small islands lie in the bay: one with a lighthouse, one with a rich man's house, one with a wreck. Only boats and aircraft get there.
 
 Sawgrass Tower stands downtown. Its lobby is open to everybody. Lifts go to the 30th floor, where nobody is welcome, and there is room for a helicopter on the roof.
 
