@@ -51,14 +51,14 @@ fn stars(mut asked: MessageReader<army::SetStars>, mut set: MessageWriter<police
     set.write_batch(asked.read().map(|s| police::SetStars { stars: s.stars }));
 }
 
-/// A mission may want the depot quiet, and hears of its alarm.
+/// A mission may want the depot quiet or the player a guest there, and hears of its alarm.
 fn depot(
     told: Res<missions::DepotRules>,
     mut rules: ResMut<army::DepotRules>,
     mut news: MessageReader<army::DepotEvent>,
     mut alarm: MessageWriter<missions::DepotAlarm>,
 ) {
-    rules.set_if_neq(army::DepotRules { quiet: told.quiet });
+    rules.set_if_neq(army::DepotRules { quiet: told.quiet, guests: told.guests });
     alarm.write_batch(news.read().filter(|n| **n == army::DepotEvent::Alarm).map(|_| missions::DepotAlarm));
 }
 
