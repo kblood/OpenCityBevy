@@ -34,6 +34,8 @@ const BUILT: &str = "encounters/loot/built";
 const LOOSE: &str = "encounters/loot/loose";
 /// Over the doors, under the police.
 const RANK: u8 = 26;
+/// Under everything else, for what can be done anywhere: one press must not do two things.
+const ASIDE: u8 = 1;
 /// Seconds that make a press a long one.
 const LONG: f32 = 0.5;
 /// Seconds between two searches for a place, and how many places each looks at.
@@ -450,7 +452,7 @@ fn prompt(mut street: ResMut<Street>, mut line: ResMut<Prompt>, mut pressed: Res
         *key = Key::default();
         return;
     };
-    line.offer(RANK, text.clone());
+    line.offer(if show.aside { ASIDE } else { RANK }, text.clone());
     // Something more urgent has the key.
     if line.text != text {
         *key = Key::default();

@@ -115,6 +115,7 @@ fn chase(w: &mut Show, s: &Scene, loot: &Loot) {
         w.leave(THIEF);
     }
     let near = s.close(VICTIM, 3.2);
+    w.aside = !near;
     if near && w.tap(s, format!("GIVE THE {} BACK", loot.item)) {
         w.say(s, VICTIM, loot.thanks);
         let reward = w.dice.dollars(loot.reward.0, loot.reward.1);

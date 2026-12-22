@@ -301,6 +301,8 @@ pub struct Show {
 
     pub tap: Option<String>,
     pub hold: Option<String>,
+    /// What is offered here can be done anywhere: any other hint goes first.
+    pub aside: bool,
     pub mark: Option<(Vec2, Sign)>,
     pub out: Vec<Order>,
     pub end: Option<End>,
@@ -351,6 +353,7 @@ impl Show {
             pair: (0, 1),
             tap: None,
             hold: None,
+            aside: false,
             mark: None,
             out: Vec::new(),
             end: None,
@@ -364,7 +367,7 @@ impl Show {
 
     /// Once a frame while it is on.
     pub fn step(&mut self, s: &Scene) {
-        (self.tap, self.hold, self.mark) = (None, None, None);
+        (self.tap, self.hold, self.mark, self.aside) = (None, None, None, false);
         if self.end.is_some() {
             return;
         }

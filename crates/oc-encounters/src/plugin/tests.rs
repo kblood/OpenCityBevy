@@ -1,6 +1,7 @@
 //! The plugin in the made-up town, with a few lines of core.
 
 use super::*;
+use crate::show::Beat;
 use bevy::ecs::message::Messages;
 use oc_city::{collide::World as Solids, export::City};
 use std::path::PathBuf;
@@ -348,4 +349,19 @@ fn a_car_that_changes_hands_stops_howling_and_is_left_alone() {
     let v = game.app.world().get::<Vehicle>(cars[0]).unwrap();
     assert_eq!((v.horn, v.blinker), (false, 0));
     assert!(game.street().cars.is_empty());
+}
+
+#[test]
+fn what_can_be_done_anywhere_waits_for_every_other_prompt() {
+    let mut game = Game::new();
+    game.begin("wallet");
+    game.app.world_mut().resource_mut::<Street>().on.as_mut().unwrap().show.beat = Beat::Carry;
+    game.run(0.2);
+    assert!(game.prompt().contains("KEEP THE $45"), "{}", game.prompt());
+    // At somebody else's safe one press opens the safe, and nothing else.
+    let safe = |mut p: ResMut<Prompt>| p.offer(4, "HOLD E  THE SAFE");
+    game.app.add_systems(Update, safe.in_set(Phase::Think));
+    game.hold(0.8);
+    assert_eq!((game.prompt(), game.heard().paid), ("HOLD E  THE SAFE".to_owned(), 0));
+    assert!(game.street().on.is_some());
 }

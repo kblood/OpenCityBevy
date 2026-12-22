@@ -48,7 +48,9 @@ pub fn parcel(w: &mut Show, s: &Scene) {
     }
     w.stand(0, s.hero.at, Pose::Talk);
     w.point(me, Sign::Goal);
-    if s.close(0, 3.4) && w.tap(s, "HAND OVER THE PARCEL") {
+    let near = s.close(0, 3.4);
+    w.aside = !near;
+    if near && w.tap(s, "HAND OVER THE PARCEL") {
         w.say(s, 0, "Forty! You are the fortieth wonder of this street! Here.");
         w.pay(40, "Finder's reward");
         w.finish_with("brought it back", 0, Feeling::Thanks, 0.6);
@@ -92,6 +94,7 @@ pub fn wallet(w: &mut Show, s: &Scene) {
     w.stand(0, s.hero.at, Pose::Phone);
     w.point(me, Sign::Goal);
     let near = s.close(0, 3.2);
+    w.aside = !near;
     if near && w.tap(s, "GIVE THE WALLET BACK") {
         w.say(s, 0, "With the money in it? Are you ill? Here, take thirty. Get well.");
         w.pay(30, "Finder's reward");
