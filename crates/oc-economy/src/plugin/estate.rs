@@ -202,7 +202,7 @@ pub(super) fn deals(
     (mut desk, mut menu, mut pressed): (ResMut<Desk>, ResMut<Menu>, ResMut<Pressed>),
     (mut wallet, mut holdings, end): (ResMut<Wallet>, ResMut<Holdings>, Res<wants::StoryEnd>),
     (mut disk, mut ferry): (ResMut<saving::Disk>, ResMut<Ferry>),
-    (town, wanted): (Res<Town>, Res<Wanted>),
+    (town, wanted, mut dress): (Res<Town>, Res<Wanted>, MessageWriter<wants::Dress>),
     mut player: Query<(&Body, &mut Health), With<Player>>,
     vehicles: Query<&Body, With<Vehicle>>,
     mut commands: Commands,
@@ -267,6 +267,10 @@ pub(super) fn deals(
             let rows = disk.rows(false, wanted.stars);
             desk.show(Counter::Slots { load: false }, Dialog::new("Save game", rows), &mut menu, &mut pressed);
             return;
+        }
+        (Counter::Home(_), "wardrobe") => {
+            dress.write(wants::Dress::Home);
+            return desk.shut(&mut menu, &mut pressed);
         }
         (_, "up") => {
             ferry.send(ROOF.0, ROOF.1);

@@ -146,6 +146,14 @@ pub struct Row {
     pub warn: bool,
 }
 
+/// A small picture; `dots` is RGBA from the top left. What is see-through shows the panel.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Picture {
+    pub wide: usize,
+    pub high: usize,
+    pub dots: Vec<u8>,
+}
+
 /// A list on a panel. Also what other systems' menus are drawn as.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Sheet {
@@ -159,6 +167,8 @@ pub struct Sheet {
     pub note: String,
     pub hint: String,
     pub look: Look,
+    /// On a panel of its own at the left.
+    pub mirror: Option<std::sync::Arc<Picture>>,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Look {
@@ -339,6 +349,7 @@ impl Pages {
             note: self.note(items.get(chosen), desk),
             hint: hint.into(),
             look: if page == Page::Title { Look::Title } else { Look::Panel },
+            mirror: None,
         })
     }
 
@@ -565,6 +576,7 @@ pub struct SheetPlaces {
     pub hint: Area,
     /// Left edges of the keys and pad columns.
     pub columns: [i32; 2],
+    pub mirror: Option<Area>,
 }
 
 impl Sheet {
@@ -576,6 +588,9 @@ impl Sheet {
             (false, false) => 240,
         }
         .min(w - 8);
+        // With a mirror the list is a little narrower and the two stand side by side.
+        let (glass, high) = self.mirror.as_ref().map_or((0, 0), |m| (m.wide as i32 + 4, m.high as i32));
+        let wide = if glass > 0 { 216.min(w - 8 - glass) } else { wide };
         let head = if title_look { 0 } else { 25 };
         let note = if self.note.is_empty() { 0 } else { wrap(&self.note, wide - 12).len().min(NOTE) as i32 * LINE + 3 };
         let hint = if self.hint.is_empty() { 0 } else { LINE + 2 };
@@ -584,7 +599,7 @@ impl Sheet {
         let shown = room.min(self.rows.len() as i32);
         let tall = head + shown * ROW + note + hint + 6;
         let y = if title_look { top } else { (h - tall) / 2 };
-        let panel = Area::new((w - wide) / 2, y, wide, tall);
+        let panel = Area::new((w - wide + glass) / 2, y, wide, tall);
         // The chosen row stays in the middle of a long list.
         let first = (self.chosen as i32 - shown / 2).clamp(0, (self.rows.len() as i32 - shown).max(0));
         let rows = (0..shown).map(|i| Area::new(panel.x + 4, y + head + 2 + i * ROW, wide - 8, ROW)).collect();
@@ -597,6 +612,7 @@ impl Sheet {
             note: Area::new(panel.x + 6, after + 2, wide - 12, note),
             hint: Area::new(panel.x + 6, after + note + 2, wide - 12, hint),
             columns: [panel.x + wide * 46 / 100, panel.x + wide * 76 / 100],
+            mirror: (glass > 0).then(|| Area::new(panel.x - glass, (h - high) / 2, glass - 4, high)),
         }
     }
 
@@ -632,6 +648,11 @@ impl Sheet {
             c.rect(c.whole(), [10, 12, 24, 130]);
         }
         c.rect(p.panel, PANEL);
+        if let (Some(area), Some(m)) = (p.mirror, &self.mirror) {
+            c.rect(area, PANEL);
+            c.rect(Area::new(area.x + 6, area.y + area.h - 9, area.w - 12, 5), [60, 64, 84, 255]);
+            c.picture(area.x, area.y, m);
+        }
         if !self.title.is_empty() {
             let room = p.title.w - if self.cash.is_empty() { 2 } else { width(&self.cash) + 10 };
             let size = if width(&self.title) * 2 <= room { 2 } else { 1 };

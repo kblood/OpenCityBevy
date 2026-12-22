@@ -62,6 +62,7 @@ impl Plugin for HudPlugin {
             .init_resource::<Wheel>()
             .init_resource::<Scope>()
             .init_resource::<Chart>()
+            .init_resource::<Mirror>()
             .init_resource::<Hud>()
             .add_message::<NewGame>()
             .add_message::<LoadSlot>()
@@ -157,6 +158,7 @@ struct Hands<'w, 's> {
     scroll: Res<'w, AccumulatedMouseScroll>,
     pads: Query<'w, 's, &'static Gamepad>,
     window: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
+    mirror: Res<'w, Mirror>,
 }
 
 #[derive(SystemParam)]
@@ -272,7 +274,7 @@ fn input(
         let step = if hud.repeat.step(held, dt) { held } else { None };
         let close = hud.did.now("pause") && !hud.did.now("cancel");
         if theirs {
-            let sheet = menu_sheet(&menu, wallet.as_deref());
+            let sheet = menu_sheet(&menu, wallet.as_deref(), &hands.mirror);
             let mut act = |a: Action| {
                 pressed.down.push(a);
                 pressed.just.push(a);
@@ -536,7 +538,7 @@ fn steer_map(hud: &mut Hud, (w, h): (i32, i32), cursor: Option<(i32, i32)>, dt: 
     (did.now("cancel") || did.now("map")).then(|| hud.pages.back()).flatten()
 }
 
-fn menu_sheet(menu: &Menu, wallet: Option<&Wallet>) -> Sheet {
+fn menu_sheet(menu: &Menu, wallet: Option<&Wallet>, mirror: &Mirror) -> Sheet {
     let row = |r: &MenuRow| Row { text: r.text.clone(), right: r.right.clone(), greyed: r.greyed, ..Default::default() };
     Sheet {
         title: menu.title.clone(),
@@ -545,6 +547,7 @@ fn menu_sheet(menu: &Menu, wallet: Option<&Wallet>) -> Sheet {
         chosen: menu.chosen.min(menu.rows.len().saturating_sub(1)),
         note: menu.note.clone(),
         look: Look::Panel,
+        mirror: mirror.0.clone(),
         ..Default::default()
     }
 }
@@ -676,6 +679,7 @@ struct Around<'w, 's> {
     goal: Option<Res<'w, Goal>>,
     wallet: Option<Res<'w, Wallet>>,
     menu: Res<'w, Menu>,
+    mirror: Res<'w, Mirror>,
     suspicion: Res<'w, Suspicion>,
     flight: Res<'w, Flight>,
     bars: Res<'w, Bars>,
@@ -735,7 +739,7 @@ fn show(
     } else if let Some(sheet) = hud.pages.sheet(&desk) {
         Screen::Sheet(sheet)
     } else if !game.menu.owner.is_empty() {
-        Screen::Sheet(menu_sheet(&game.menu, game.wallet.as_deref()))
+        Screen::Sheet(menu_sheet(&game.menu, game.wallet.as_deref(), &game.mirror))
     } else if let Some((arrested, step)) = down(hud, &game.curtain) {
         Screen::Down { arrested, step }
     } else if game.player.is_empty() || game.town.is_none() {

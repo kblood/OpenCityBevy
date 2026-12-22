@@ -14,6 +14,7 @@
 //! - `fight role n seconds`, `fire seconds [left|right|ahead]`
 //! - `near model metres [parked]`: sets the player down with a look at the nearest of these vehicles (`army_heli`, `roadblock` and `soldier` too), `gaze model
 //!   seconds`: keeps looking at it, `flee metres`: sets the player down that far off or further, under a roof
+//! - `boot`: sets the player down behind their nearest car
 //! - `roam seconds [model]`: runs to and fro about the place, until the model is near, as somebody does who is hunted; with `guard` handcuffs are always shaken off
 //! - `frames seconds name`: lets the frames run free and measures them, and of slow ones tells where the time went
 //! - `choose text`: moves to that row of the open menu and takes it
@@ -1191,6 +1192,12 @@ fn act(
                 }
             }
             done = if w.me.seated.is_some() { Some(true) } else { (t > number(1, 90.0)).then_some(false) };
+        }
+        "boot" => {
+            let far = |c: &Wagon| c.at.distance(w.me.at);
+            let own = w.cars.iter().filter(|c| c.vehicle.keeper == Keeper::Player).min_by(|a, b| far(a).total_cmp(&far(b)));
+            place = own.map(|c| (flat(c.at) - Vec2::new(c.yaw.sin(), c.yaw.cos()) * (c.half.z + 0.5), c.yaw));
+            done = Some(place.is_some());
         }
         "out" => done = if play.leave(&w, &mut hands) { Some(true) } else { (t > 12.0).then_some(false) },
         "dive" => {

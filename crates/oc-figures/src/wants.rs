@@ -4,7 +4,7 @@ use bevy::prelude::*;
 
 pub use crate::{
     figure::{Carries, Perch},
-    looks::FieldDress,
+    looks::{FieldDress, Looks},
     swim::{Afloat, Way},
 };
 
@@ -31,6 +31,10 @@ pub struct Colours {
     /// A cap in this colour; `None` for a bare head.
     pub hat: Option<u32>,
 }
+
+/// Exactly what somebody wears, whatever their seed or colours say: the player's wardrobe. **Anyone** adds it.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct Wears(pub Looks);
 
 /// On whoever sits where nobody can see them, as in closed armour: they are not drawn. **Core** writes it.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]

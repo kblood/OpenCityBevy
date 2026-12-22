@@ -164,6 +164,10 @@ impl Crowd {
             let p = s.player;
             let reach = if p.aim.is_some() { 20.0 } else { 10.0 };
             self.alarm(s.now, s.solids, streets, Fright::Weapon, p.at, p.y, Some(p.id), reach);
+        } else if s.player.masked && s.player.on_foot && s.now >= self.look_at {
+            self.look_at = s.now + 0.4;
+            let p = s.player;
+            self.alarm(s.now, s.solids, streets, Fright::Mask, p.at, p.y, Some(p.id), 9.0);
         }
         // Passers-by find the dead, one body at a time.
         if s.now >= self.body_at {
@@ -626,7 +630,7 @@ impl Crowd {
 
 /// Something that goes on being there: each person notices it once in a while, not every time it is reported.
 fn lasting(fright: Fright) -> bool {
-    matches!(fright, Fright::Weapon | Fright::Body)
+    matches!(fright, Fright::Weapon | Fright::Mask | Fright::Body)
 }
 
 /// Dollars on them.

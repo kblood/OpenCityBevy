@@ -44,6 +44,22 @@ pub struct Witnessed {
     pub calls_in_seconds: f32,
 }
 
+/// Somebody wants to change clothes or hair, at a counter or at home. **The wardrobe answers** with its page; our menu is shut by then.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dress {
+    /// The clothes shop.
+    Clothes,
+    Barber,
+    /// What is in the wardrobe at home, or in the boot.
+    Home,
+    /// No page: the mask goes into the pocket, as no shop serves one.
+    Unmask,
+}
+
+/// The player's face is hidden: nobody serves them. **Core copies it** from the wardrobe.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Masked(pub bool);
+
 /// How the story ended. **Core copies it** from the missions' own `StoryEnd`, which knows it from the finished missions; until then
 /// the story is open. After `Signed`, core also tells the hideouts that the guards of the tower take the player for a guest.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]

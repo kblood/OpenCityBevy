@@ -27,6 +27,7 @@ struct Heard {
     /// Those of them that answer the player.
     answers: Vec<String>,
     weapons: Vec<GiveWeapon>,
+    dress: Vec<wants::Dress>,
     clock: Option<(u32, f32)>,
 }
 
@@ -81,6 +82,7 @@ fn listen(
     mut cleared: MessageReader<wants::ClearWanted>,
     mut notices: MessageReader<Notice>,
     mut weapons: MessageReader<GiveWeapon>,
+    mut dress: MessageReader<wants::Dress>,
     mut clock: MessageReader<wants::SetClock>,
     mut saving: MessageReader<Saving>,
     mut parts: ResMut<SaveParts>,
@@ -95,6 +97,7 @@ fn listen(
         }
     }
     heard.weapons.extend(weapons.read().cloned());
+    heard.dress.extend(dress.read().copied());
     heard.clock = clock.read().last().map(|c| (c.day, c.hour)).or(heard.clock);
     // Another system's part of the save.
     for _ in saving.read() {
@@ -222,23 +225,23 @@ fn he_buys_by_menu_and_pays_once() {
     assert_eq!((g.cash(), health(&g).now), (325, 90.0));
     g.press(&[Back, Back]);
     assert_eq!((g.res::<Menu>().owner.as_str(), g.res::<Pressed>().focus), ("", Focus::Game));
-    // Clothes change the seed of his look; the gun shop hands over a gun.
+    // Clothes are chosen before the wardrobe's mirror; the gun shop hands over a gun.
     g.walk_to(counter_of("outfitter"));
-    g.press(&[Interact, Accept, Accept, Back]);
-    assert_eq!((g.app.world().get::<Person>(g.me).unwrap().seed, g.cash()), (1_101, 285));
+    g.press(&[Interact, Accept]);
+    assert_eq!((g.res::<Heard>().dress.as_slice(), g.res::<Menu>().owner.as_str(), g.cash()), (&[wants::Dress::Clothes][..], "", 325));
     g.walk_to(counter_of("armory"));
     g.press(&[Interact, Accept, Accept]);
-    assert_eq!((g.res::<Heard>().weapons[0].weapon.as_str(), g.cash()), ("pistol", 190));
+    assert_eq!((g.res::<Heard>().weapons[0].weapon.as_str(), g.cash()), ("pistol", 230));
     // Too dear, then he walks off with the menu open.
     g.press(&[Down, Accept, Accept]);
-    assert_eq!((g.cash(), g.res::<Heard>().weapons.len()), (190, 1));
+    assert_eq!((g.cash(), g.res::<Heard>().weapons.len()), (230, 1));
     g.walk_to(Vec2::ZERO);
     assert_eq!(g.res::<Pressed>().focus, Focus::Game);
     // Bills from elsewhere take what there is.
     g.app.world_mut().write_message(Pay { amount: -1000, why: "Hospital".into() });
     g.run(0.1);
     assert_eq!(g.cash(), 0);
-    assert!(g.heard("-$190 · Hospital"));
+    assert!(g.heard("-$230 · Hospital"));
     g.res_mut::<Clock>().hour = 3.0;
     g.walk_to(counter_of("market"));
     assert!(g.res::<Prompt>().text.contains("opens 07:00"));
@@ -477,7 +480,7 @@ fn a_shop_of_his_own_pays_every_day_and_is_robbed_when_he_is_away() {
     let mut g = Game::new("shop", counter_of("barber"));
     assert_eq!(g.res::<Prompt>().text, "E  Barber · business for sale, $900");
     g.res_mut::<Wallet>().cash = 1000;
-    g.press(&[Interact, Accept, Accept]);
+    g.press(&[Interact, Down, Accept, Accept]);
     assert!(g.heard("YOURS · Barber"));
     assert_eq!((g.cash(), g.res::<Menu>().rows[0].greyed), (100, true), "nothing to collect yet");
     g.clock(3, 12.0);

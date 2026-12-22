@@ -38,7 +38,7 @@ impl Plugin for HideoutsPlugin {
         app.add_message::<SetAlarm>().add_message::<HideoutNews>().add_message::<Blocks>().add_message::<Sleep>();
         app.add_message::<SetTruce>().add_message::<Rumour>().add_message::<LayBoat>();
         app.init_resource::<Gangs>().init_resource::<Lamps>().init_resource::<Noticed>().insert_resource(news::list());
-        app.init_resource::<Smokes>();
+        app.init_resource::<Smokes>().init_resource::<Disguise>();
         let think = (tend, listen, hands::hands, hands::buyers, street::rides, squads, street::hunt).chain();
         app.add_systems(Update, think.in_set(Phase::Think).run_if(resource_exists::<Town>));
         app.add_systems(Update, hands::burden.after(Phase::Think).before(Phase::Move));
@@ -169,6 +169,7 @@ type Me = (Entity, &'static Body, Option<&'static Seated>, Has<Dead>);
 pub(crate) struct Around<'w, 's> {
     town: Res<'w, Town>,
     smokes: Res<'w, Smokes>,
+    disguise: Res<'w, Disguise>,
     clock: Res<'w, Clock>,
     weather: Option<Res<'w, Weather>>,
     pressed: Res<'w, Pressed>,
@@ -494,6 +495,10 @@ fn squads(mut gangs: ResMut<Gangs>, a: Around, mut folk: Query<Folk, (With<Unifo
             && let Some((_, body, seated, dead)) = me
         {
             let light = if squad.lights_out { day } else { sense::light_at(a.solids(), &l.bulbs, day, body.at) };
+            // One of their own in the half-dark, until somebody looks twice.
+            let calm = !squad.alarm && !armed && now >= site.hostile_until;
+            let like = a.disguise.0.filter(|d| calm && d.0 == l.group.id).map_or(0.0, |d| d.1);
+            let light = light * (1.0 - 0.75 * like.clamp(0.0, 1.0));
             let (speed, crouched) = (flat(body.velocity).length(), a.pressed.is(Action::Crouch) && seated.is_none());
             let prey = Prey { at: body.at, speed, crouched, in_car: seated.is_some(), light };
             let mut scene = Scene {

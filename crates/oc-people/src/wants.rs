@@ -33,6 +33,10 @@ pub struct CallStopped {
 #[derive(Resource, Clone, Debug, Default)]
 pub struct WalkLights(pub BTreeMap<String, [Lamp; 2]>);
 
+/// The player goes about with a hidden face: people step aside and look. **The wardrobe writes it**, by way of core.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Masked(pub bool);
+
 /// Somebody presses the button at a signalled crossing. Written by the crowd, **answered by traffic** with a walk signal.
 #[derive(Message, Clone, Debug)]
 pub struct CrossingCall {
