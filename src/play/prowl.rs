@@ -148,7 +148,7 @@ impl Prowl {
             for g in guards.iter().filter(|g| near(g, at, 16.0)) {
                 let light = *light.entry(n).or_insert_with(|| light_at(world, &l.bulbs, day, at));
                 let prey = Prey { at, speed: 1.2, crouched: true, in_car: false, light };
-                sum += glimpse(world, g.0, g.1, &prey, 1.0, 0.0);
+                sum += glimpse(world, g.0, g.1, &prey, 1.3, 0.0);
                 if near(g, at, 2.2) {
                     sum += 0.4;
                 }
@@ -176,7 +176,7 @@ impl Prowl {
                 for &(m, step) in &nav.nodes[n as usize].next {
                     let far = if step == Move::Lift { 5.0 } else { nav.nodes[n as usize].at.distance(nav.nodes[m as usize].at) };
                     let risk = if run { 0.0 } else { *risk.entry(m).or_insert_with(|| danger(m)) };
-                    let more = far * if step == Move::Climb { 6.0 } else { 1.0 } * (1.0 + risk * 40.0);
+                    let more = far * if step == Move::Climb { 6.0 } else { 1.0 } * (1.0 + risk * 400.0);
                     let more = cost + (more * 100.0) as u32 + 1;
                     if came.get(&m).is_none_or(|c| more < c.0) {
                         came.insert(m, (more, n, step));
