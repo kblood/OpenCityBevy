@@ -17,7 +17,7 @@ use crate::{
     crimes::Loot,
     drive, flat,
     force::{self, Dispatcher},
-    nav, officer, roadblock, roads,
+    nav, officer, park, roadblock, roads,
     sight::{Crowns, Eye, Sighting},
     wanted::{CarLook, Level, Suspect},
     wants::{self, PlayerHeld, RedLanes},
@@ -129,6 +129,9 @@ struct Folk {
 struct CarSeen {
     who: Entity,
     plan: Plan,
+    /// The ground under it, and how high its roof is over that.
+    y: f32,
+    high: f32,
     velocity: Vec2,
     keeper: Keeper,
 }
@@ -167,6 +170,8 @@ struct Standing {
 #[derive(Resource)]
 struct Police {
     roads: roads::Roads,
+    /// Kerbside parking.
+    strips: Vec<(Vec2, Vec2)>,
     loaded: bool,
     dice: Dice,
     level: Level,
@@ -190,6 +195,8 @@ struct Police {
     tips: Vec<Tip>,
     /// Criminals in cuffs.
     jailed: Vec<Entity>,
+    /// Where officers step aside to, so that no two go to the same place.
+    asides: Vec<(Entity, Vec2)>,
     block: Option<Standing>,
     blocks_made: u32,
     next_block: f64,
@@ -221,6 +228,7 @@ impl Default for Police {
     fn default() -> Police {
         Police {
             roads: roads::Roads::default(),
+            strips: vec![],
             loaded: false,
             dice: Dice(0x9011CE),
             level: Level::default(),
@@ -239,6 +247,7 @@ impl Default for Police {
             cases: vec![],
             tips: vec![],
             jailed: vec![],
+            asides: vec![],
             block: None,
             blocks_made: 0,
             next_block: 0.0,
@@ -312,6 +321,13 @@ struct Unit {
     since: f64,
     goal: Vec2,
     planned_at: f64,
+    /// Where on its path it is going to stop, and when to look for such a place again.
+    park: Option<park::Place>,
+    park_at: f64,
+    /// It waits this much further outside the army's fight, as there was no place.
+    further: f32,
+    /// How far from the errand the crew got out.
+    left_at: f32,
     /// Where it searches, and until when.
     search: Option<(Vec2, f64)>,
     eye: Sighting,
@@ -319,6 +335,22 @@ struct Unit {
     look_at: f64,
     noise_at: f64,
     free_since: f64,
+}
+
+impl Unit {
+    /// It stands where it wanted to stop.
+    fn parked(&self) -> bool {
+        self.speed.abs() < 0.6 && self.park.is_some_and(|q| self.go.s > q.s - 2.5)
+    }
+}
+
+/// A place to the side with a clear line of fire.
+#[derive(Clone, Copy, Debug)]
+struct Aside {
+    to: Vec2,
+    /// Where the suspect was then.
+    from: Vec2,
+    since: f64,
 }
 
 /// On an officer.
@@ -335,6 +367,9 @@ struct Cop {
     down_until: f64,
     /// At a roadblock: where to stand until the suspect is near.
     post: Option<Vec2>,
+    aside: Option<Aside>,
+    /// When to look for a clear line again.
+    aside_at: f64,
     weapon: &'static str,
     /// The next request to core, so that it is not asked every frame.
     ask_at: f64,
@@ -355,6 +390,8 @@ impl Cop {
             look_at: 0.0,
             down_until: 0.0,
             post,
+            aside: None,
+            aside_at: 0.0,
             weapon: "",
             ask_at: 0.0,
             goal: None,
@@ -469,6 +506,10 @@ fn make_unit(
         since: now,
         goal: at,
         planned_at: 0.0,
+        park: None,
+        park_at: 0.0,
+        further: 0.0,
+        left_at: 0.0,
         search: None,
         eye: Sighting::new(Eye::Car),
         clear: false,
@@ -508,6 +549,7 @@ fn observe(
     }
     if !p.loaded {
         p.loaded = true;
+        p.strips = town.city.parking.iter().map(|s| (s.from.into(), s.to.into())).collect();
         let text = std::fs::read_to_string(town.folder.join("graph.json")).map_err(|e| e.to_string());
         match text.and_then(|t| roads::Roads::parse(&t)) {
             Ok(roads) => p.roads = roads,
@@ -520,6 +562,8 @@ fn observe(
     p.cars.extend(there.map(|(who, body, car)| CarSeen {
         who,
         plan: Plan { at: flat(body.at), yaw: body.yaw, half: Vec2::new(body.half.x, body.half.z) },
+        y: body.at.y,
+        high: body.half.y * 2.0,
         velocity: flat(body.velocity),
         keeper: car.keeper,
     }));
