@@ -230,7 +230,7 @@ impl Out<'_, '_> {
         }
     }
     fn notice(&mut self, text: impl Into<String>) {
-        self.notice.write(Notice { text: text.into(), big: false });
+        self.notice.write(Notice { text: text.into(), big: false, answer: false });
     }
     fn sound(&mut self, name: &str, at: Vec3, volume: f32) {
         self.sound.write(PlaySound { name: name.into(), at: Some(at), volume, pitch: 1.0 });
@@ -410,6 +410,10 @@ fn leave(site: &mut Site, i: usize, ledger: &mut Ledger, day: u32, told: &mut Ve
             if !r.empty.contains(&p) {
                 r.empty.push(p);
             }
+        }
+        if !r.empty.is_empty() && r.back_on.is_none() {
+            // Nothing is missing but the people, so others come tomorrow.
+            r.back_on = Some(day + 1);
         }
     }
     told.push((i, What::Left { unseen: !v.seen && !v.alarm, cleared: v.cleared, looted: v.safe || v.worth > 0, alive }));

@@ -64,13 +64,21 @@ impl Devices {
         }
     }
 
+    fn leans(&self) -> [(bool, &'static str); 4] {
+        let s = self.stick;
+        [(s.y > LEAN, "Pad.Up"), (s.y < -LEAN, "Pad.Down"), (s.x < -LEAN, "Pad.Left"), (s.x > LEAN, "Pad.Right")]
+    }
+
+    /// A menu opens while the player walks or steers: the keys that the left stick holds already.
+    pub fn stick_held(&mut self) -> impl Iterator<Item = &'static str> + use<> {
+        let leans = self.leans();
+        self.leaning = leans.map(|(on, _)| on);
+        leans.into_iter().filter(|(on, _)| *on).map(|(_, name)| name)
+    }
+
     /// In menus the left stick is four more keys.
     pub fn stick_as_keys(&mut self) {
-        let s = self.stick;
-        for (i, (on, name)) in [(s.y > LEAN, "Pad.Up"), (s.y < -LEAN, "Pad.Down"), (s.x < -LEAN, "Pad.Left"), (s.x > LEAN, "Pad.Right")]
-            .into_iter()
-            .enumerate()
-        {
+        for (i, (on, name)) in self.leans().into_iter().enumerate() {
             if on && !self.pad.down.contains(&name) {
                 self.pad.down.push(name);
                 if !self.leaning[i] {

@@ -79,7 +79,11 @@ pub fn call(desk: &mut Desk, st: &mut Stage, hero: &Hero, n: usize) {
 }
 
 pub fn send_away(desk: &mut Desk, st: &mut Stage) {
-    if desk.cab.take().is_some() {
+    if let Some(cab) = desk.cab.take() {
+        if matches!(cab.stage, Stand::Riding { .. }) {
+            // The same as getting out on the way.
+            st.give(-(cab.price / 2), "Cab fare");
+        }
         desk.troupe.dismiss(Job::Cab, st.now());
     }
 }

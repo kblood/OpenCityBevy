@@ -7,7 +7,7 @@ use glam::Vec2;
 use oc_city::export::{Bounds, BoxRow, City, Rect, Tile};
 use oc_hud::{
     bindings::{Bindings, CAR, Capture, Caught, Chord, Controls, DOINGS, Did, FOOT, MENU, SIDES, Side},
-    canvas::{Area, BLUE, Canvas, letter, width, wrap},
+    canvas::{Area, BLUE, Canvas, LINE, letter, width, wrap},
     city_map::{Chart, CityMap, District, Flat, Ground, NORTH, PAD_INK, Patch},
     feed::{Feed, Rank},
     gps::{Gps, Roads},
@@ -294,12 +294,16 @@ fn hints_name_the_players_own_keys() {
 
 #[test]
 fn a_bad_settings_file_costs_nothing_else() {
-    let text = r#"{"settings":{"picture":99,"volume":200,"mouse":0,"invert":true},
+    let text = r#"{"settings":{"picture":99,"volume":200,"mouse":0,"limit":7,"invert":true},
         "controls":{"keys":{"horn":"G","enter":"Pad.A","nothing":"X","jump":7},"pad":{"horn":"Pad.LB+Pad.South"}}}"#;
     let (s, b, problems) = settings::parse(text);
-    assert_eq!((s.picture, s.volume, s.mouse, s.invert, s.subtitles), (2, 10, 1, true, true));
+    assert_eq!((s.picture, s.volume, s.mouse, s.limit, s.invert, s.subtitles), (2, 10, 1, 2, true, true));
     assert_eq!((b.label("horn", Side::Keys), b.label("horn", Side::Pad)), ("G".into(), "LB+A".into()));
     assert_eq!((b.label("enter", Side::Keys), problems.len()), ("F".into(), 3), "{problems:?}");
+    let odd = r#"{"settings":{"radio":300,"invert":true,"voices":"loud","subtitles":false,"mouse":4,"of tomorrow":1}}"#;
+    let (s, _, problems) = settings::parse(odd);
+    assert_eq!(s, Settings { invert: true, subtitles: false, mouse: 4, ..Settings::default() }, "one bad value costs only itself");
+    assert_eq!(problems.len(), 2, "{problems:?}");
     let (s, _, problems) = settings::parse("{ broken");
     assert_eq!((s, problems.len()), (Settings::default(), 1));
 }
@@ -336,6 +340,21 @@ fn the_route_shrinks_is_planned_again_and_ends() {
     assert_eq!(gps.marker, None);
     gps.step(&roads, Vec2::new(152.0, 199.0), None, None, 6.0);
     assert_eq!((gps.route.is_none(), gps.describe()), (true, String::new()));
+}
+
+#[test]
+fn the_way_back_to_a_goal_is_shown_again() {
+    let roads = ring();
+    let mut gps = Gps::default();
+    let mission = Some(Vec2::new(150.0, 0.0));
+    gps.step(&roads, Vec2::new(50.0, 0.0), None, mission, 0.0);
+    gps.step(&roads, Vec2::new(145.0, 0.0), None, mission, 5.0);
+    assert_eq!((gps.route.is_none(), gps.describe().as_str()), (true, "Goal, here"));
+    // Round the corner is still there; two streets on, with the police behind, is not.
+    gps.step(&roads, Vec2::new(195.0, 0.0), None, mission, 10.0);
+    assert!(gps.route.is_none());
+    gps.step(&roads, Vec2::new(200.0, 120.0), None, mission, 15.0);
+    assert!(gps.route.as_ref().is_some_and(|r| r.left() > 500.0), "{}", gps.describe());
 }
 
 // ---- pages --------------------------------------------------------------------------------------------------------------
@@ -386,6 +405,31 @@ fn pages_open_change_things_and_close() {
     let mut desk = Desk { settings: &mut settings, bindings: &mut bindings, saves: &saves, no_save: "" };
     assert_eq!(pages.caught(Caught::Chord(Chord::parse("I").unwrap()), &mut desk), Some(Do::Changed));
     assert_eq!((bindings.label("forward", Side::Keys), pages.capture.is_none()), ("I".into(), true));
+}
+
+#[test]
+fn the_field_of_view_stays_in_its_range() {
+    let read = |text: &str| settings::parse(text).0;
+    assert_eq!((read("{}").fov, read(r#"{"settings": {"mouse": 9}}"#).rumble), (settings::FOV, true));
+    assert_eq!((read(r#"{"settings": {"fov": 200}}"#).fov, read(r#"{"settings": {"fov": 3}}"#).fov), (85, 45));
+}
+
+#[test]
+fn the_statistics_can_be_read_from_the_pause_menu() {
+    let (mut settings, mut bindings) = (Settings::default(), Bindings::default());
+    let mut desk = Desk { settings: &mut settings, bindings: &mut bindings, saves: &[], no_save: "" };
+    let mut pages = Pages::default();
+    pages.show(Page::Pause);
+    pages.record = vec![("On foot".into(), "3.1 km".into()), ("Arrests".into(), "2".into())];
+    let at = pages.sheet(&desk).unwrap().rows.iter().position(|r| r.text == "Statistics").unwrap();
+    pages.point(at, None);
+    assert_eq!((pages.press(Nav::Accept, &mut desk), pages.open()), (None, Some(Page::Record)));
+    let rows = pages.sheet(&desk).unwrap().rows;
+    assert_eq!((rows.len(), rows[1].text.as_str(), rows[1].right.as_str()), (3, "Arrests", "2"));
+    assert_eq!((pages.press(Nav::Accept, &mut desk), pages.open()), (None, Some(Page::Record)), "only to be read");
+    pages.press(Nav::Up, &mut desk);
+    pages.press(Nav::Accept, &mut desk);
+    assert_eq!(pages.open(), Some(Page::Pause), "the last row goes back");
 }
 
 #[test]
@@ -553,6 +597,25 @@ fn notices_and_lines_take_turns() {
     f.cash(1250);
     assert_eq!(f.money(), Money { cash: "$1,250".into(), change: "+$1,150".into(), gain: true });
     assert_eq!((dollars(-1234567), clock(64.2)), ("-$1,234,567".into(), "1:05".into()));
+}
+
+#[test]
+fn an_answer_takes_the_place_of_the_notice_that_is_up() {
+    let mut f = Feed::default();
+    for text in ["+$1,000", "Autosaved", "Game saved", "Your takings are waiting"] {
+        f.notice(text, false);
+    }
+    f.step(0.3);
+    f.answer("Game saved", false);
+    assert_eq!(f.first_notice().text, "Game saved", "at once");
+    let mut order = vec!["Game saved".to_string()];
+    for _ in 0..200 {
+        f.step(0.05);
+        if order.last() != Some(&f.first_notice().text) {
+            order.push(f.first_notice().text);
+        }
+    }
+    assert_eq!(order, ["Game saved", "Autosaved", "Your takings are waiting", ""], "the others keep their turn");
 }
 
 /// Steps until nothing is said any more: what was shown, and when it came.
@@ -876,4 +939,26 @@ fn every_screen_is_drawn_quickly_enough() {
         save(&c, "arrested");
     }
     std::fs::write(folder.join("times.txt"), times).unwrap();
+}
+
+#[test]
+fn a_contact_is_heard_out_on_the_phone() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/missions");
+    let mut jobs = 0;
+    for file in std::fs::read_dir(folder).unwrap().map(|f| f.unwrap().path()) {
+        if file.extension().is_none_or(|e| e != "json") {
+            continue;
+        }
+        let mission: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        let Some(about) = mission["about"].as_str() else { continue };
+        jobs += 1;
+        let row = Row { text: "Take the job".into(), ..Default::default() };
+        let sheet = Sheet { title: "Phone".into(), rows: vec![row; 12], note: about.into(), ..Default::default() };
+        for (w, h) in SIZES {
+            let p = sheet.places(w, h);
+            assert!(wrap(about, p.note.w).len() as i32 * LINE <= p.note.h, "{} is cut at {w} x {h}", file.display());
+            assert!(p.panel.y >= 0 && p.panel.y + p.panel.h <= h && !p.rows.is_empty());
+        }
+    }
+    assert!(jobs > 30, "{jobs} jobs");
 }

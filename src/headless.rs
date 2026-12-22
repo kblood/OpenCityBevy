@@ -11,6 +11,7 @@ use crate::{
     player::{HEIGHT, RADIUS},
     sim::Knocked,
     smoke,
+    timetable::{self, Timetable, spread},
 };
 use bevy::{prelude::*, time::TimeUpdateStrategy};
 use oc_contract::*;
@@ -158,17 +159,21 @@ fn watch(
     people: Query<People>,
     cars: Query<(Entity, &Body, &Vehicle, &Motion, &Owner, &Built)>,
     vehicles: Query<&Vehicle>,
+    mut table: Option<ResMut<Timetable>>,
     mut exit: MessageWriter<AppExit>,
 ) {
     if tally.ended {
         return;
+    }
+    if let Some(table) = &mut table {
+        table.close(clock.seconds, tally.played.is_some());
     }
     let late = tally.started.elapsed().as_secs_f32() > tally.limit;
     let failed = loader.as_ref().is_some_and(|l| l.error.is_some());
     let (Some(game), Some(fleet), Some(town)) = (game, fleet, town) else {
         if late || failed || loader.is_none() {
             tally.problem("the city never loaded", String::new);
-            finish(&mut tally, &clock, json!({}), &mut exit);
+            finish(&mut tally, &clock, json!({}), Value::Null, &mut exit);
         }
         return;
     };
@@ -267,18 +272,14 @@ fn watch(
             "hits": game.hits,
             "bot": bot.map(|b| json!({ "did": b.did, "walkedM": b.walked.round(), "drivenM": b.driven.round() })),
         });
-        finish(&mut tally, &clock, end, &mut exit);
+        let table = table.map_or(Value::Null, |mut t| t.report());
+        finish(&mut tally, &clock, end, table, &mut exit);
     }
 }
 
-fn finish(tally: &mut Tally, clock: &Clock, end: Value, exit: &mut MessageWriter<AppExit>) {
+fn finish(tally: &mut Tally, clock: &Clock, end: Value, table: Value, exit: &mut MessageWriter<AppExit>) {
     tally.ended = true;
     let errors = smoke::errors();
-    let spread = |mut took: Vec<f32>| {
-        took.sort_by(f32::total_cmp);
-        let at = |q: f32| took.get((took.len().saturating_sub(1) as f32 * q) as usize).copied().map(round);
-        json!({ "average": round(took.iter().sum::<f32>() / took.len().max(1) as f32), "p95": at(0.95), "max": at(1.0) })
-    };
     let [core, traffic, crowd] = [&mut tally.core, &mut tally.traffic, &mut tally.crowd].map(|ms| spread(std::mem::take(ms)));
     let real = tally.played.map_or(0.0, |p| p.elapsed().as_secs_f32());
     let faults = faults::report();
@@ -297,6 +298,7 @@ fn finish(tally: &mut Tally, clock: &Clock, end: Value, exit: &mut MessageWriter
         "coreMs": core,
         "trafficMs": traffic,
         "peopleMs": crowd,
+        "timeTable": table,
         "messages": tally.messages,
         "crimes": tally.crimes,
         "mostStars": tally.stars,
@@ -360,6 +362,8 @@ impl Plugin for HeadlessPlugin {
         macro_rules! counters {
             ($($m:ident),*) => {{ $(app.add_systems(PostUpdate, count::<$m>);)* }};
         }
+        // The bot, if there is one. What only this report needs is not the game's.
+        timetable::claim(app, "bot");
         contract_messages!(counters);
         app.add_systems(PostUpdate, (count_crimes, count_hurts)).add_systems(Last, watch);
     }

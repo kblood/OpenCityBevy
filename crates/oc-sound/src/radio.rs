@@ -221,9 +221,28 @@ pub fn turn(dial: Option<usize>, stations: usize) -> Option<usize> {
     }
 }
 
+/// The same ring the other way.
+pub fn turn_back(dial: Option<usize>, stations: usize) -> Option<usize> {
+    match dial {
+        None => stations.checked_sub(1),
+        Some(i) => i.checked_sub(1),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_dial_goes_round_both_ways() {
+        let mut dial = None;
+        for _ in 0..4 {
+            let next = turn(dial, 3);
+            assert_eq!(turn_back(next, 3), dial);
+            dial = next;
+        }
+        assert_eq!((dial, turn_back(None, 0), turn(None, 0)), (None, None, None));
+    }
 
     #[test]
     fn a_station_goes_on_by_the_clock_while_nobody_listens() {

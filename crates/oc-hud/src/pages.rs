@@ -5,7 +5,7 @@ use crate::{
     bindings::{Bindings, Capture, Caught, Chord, DOINGS, Doing, NONE, SIDES, Side},
     canvas::{AMBER, Area, Canvas, DARK, DIM, FAINT, Ink, LINE, PANEL, RED, WHITE, cut, width, wrap},
     city_map::{CityMap, Flat, NORTH},
-    settings::{PICTURES, Settings, WOBBLES},
+    settings::{FOVS, LIMITS, PICTURES, Settings, WOBBLES},
     view::{ICONS, Icon, Mark, Search, draw_arrow, draw_icon, draw_route, draw_search, sixteenth},
 };
 use glam::Vec2;
@@ -17,6 +17,7 @@ pub enum Page {
     Pause,
     Settings,
     Controls,
+    Record,
     Map,
 }
 
@@ -81,6 +82,9 @@ enum Item {
     Save,
     Settings,
     Controls,
+    Record,
+    /// A line of the record: only to be read.
+    Fact(usize),
     ToTitle,
     Set(Set),
     Bind(usize),
@@ -92,30 +96,36 @@ enum Set {
     Picture,
     Dither,
     Wobble,
+    Fov,
     FullScreen,
+    Limit,
     Volume,
     Effects,
     Radio,
     Voices,
     Mouse,
     Invert,
+    Rumble,
     Subtitles,
     Calm,
     RoundMap,
     TurnMap,
     Tips,
 }
-const SETS: [Set; 15] = [
+const SETS: [Set; 18] = [
     Set::Picture,
     Set::Dither,
     Set::Wobble,
+    Set::Fov,
     Set::FullScreen,
+    Set::Limit,
     Set::Volume,
     Set::Effects,
     Set::Radio,
     Set::Voices,
     Set::Mouse,
     Set::Invert,
+    Set::Rumble,
     Set::Subtitles,
     Set::Calm,
     Set::RoundMap,
@@ -172,12 +182,21 @@ pub struct Pages {
     column: usize,
     pub capture: Option<Capture>,
     pub map: MapView,
+    /// What the player has done, for the statistics page: text and number.
+    pub record: Vec<(String, String)>,
     /// One line about what just happened, until the next press.
     note: String,
 }
 impl Default for Pages {
     fn default() -> Pages {
-        Pages { stack: Vec::new(), column: 0, capture: None, map: MapView { centre: Vec2::ZERO, scale: 0.5 }, note: String::new() }
+        Pages {
+            stack: Vec::new(),
+            column: 0,
+            capture: None,
+            map: MapView { centre: Vec2::ZERO, scale: 0.5 },
+            record: Vec::new(),
+            note: String::new(),
+        }
     }
 }
 
@@ -198,12 +217,23 @@ impl Pages {
     fn items(&self, page: Page, desk: &Desk) -> Vec<Item> {
         match page {
             Page::Title => vec![Item::Continue, Item::NewGame, Item::Load, Item::Settings, Item::Controls, Item::Quit],
-            Page::Pause => vec![Item::Resume, Item::Map, Item::Save, Item::Load, Item::Settings, Item::Controls, Item::ToTitle, Item::Quit],
+            Page::Pause => vec![
+                Item::Resume,
+                Item::Map,
+                Item::Save,
+                Item::Load,
+                Item::Settings,
+                Item::Controls,
+                Item::Record,
+                Item::ToTitle,
+                Item::Quit,
+            ],
             Page::Load => (0..desk.saves.len()).map(Item::Slot).chain([Item::Back]).collect(),
             Page::Settings => SETS.iter().map(|s| Item::Set(*s)).chain([Item::Defaults, Item::Back]).collect(),
             Page::Controls => {
                 (0..DOINGS.len()).filter(|i| on_page(&DOINGS[*i])).map(Item::Bind).chain([Item::Defaults, Item::Back]).collect()
             }
+            Page::Record => (0..self.record.len()).map(Item::Fact).chain([Item::Back]).collect(),
             Page::Map => Vec::new(),
         }
     }
@@ -230,6 +260,8 @@ impl Pages {
             Item::Save => Row { greyed: !desk.no_save.is_empty(), ..plain("Save game") },
             Item::Settings => plain("Settings"),
             Item::Controls => plain("Controls"),
+            Item::Record => plain("Statistics"),
+            Item::Fact(i) => Row { text: self.record[i].0.clone(), right: self.record[i].1.clone(), ..Default::default() },
             Item::ToTitle => plain("Main menu"),
             Item::Defaults if page == Page::Settings => plain("All back to normal"),
             Item::Defaults => Row { greyed: !desk.bindings.changed(), ..plain("All back to normal") },
@@ -269,6 +301,7 @@ impl Pages {
             Some(Item::Continue) if !desk.saves.iter().any(|s| s.good) => "No saved game yet.".into(),
             Some(Item::Save) => desk.no_save.into(),
             Some(Item::Set(Set::Wobble)) => "How much corners snap to the picture's dots.".into(),
+            Some(Item::Set(Set::Limit)) => "Fewer frames a second keep the PC cool. Off follows the screen.".into(),
             Some(Item::Set(Set::Calm)) => "Less shaking, blinking and wobble.".into(),
             Some(Item::Bind(i)) => {
                 let side = SIDES[self.column];
@@ -289,6 +322,7 @@ impl Pages {
             Page::Pause => "Paused",
             Page::Settings => "Settings",
             Page::Controls => "Controls",
+            Page::Record => "Statistics",
             Page::Map => "Map",
         };
         let hint = match page {
@@ -400,11 +434,13 @@ impl Pages {
                         }
                         Some(Do::Changed)
                     }
-                    Item::Load | Item::Settings | Item::Controls | Item::Map => {
+                    Item::Fact(_) => None,
+                    Item::Load | Item::Settings | Item::Controls | Item::Record | Item::Map => {
                         self.show(match item {
                             Item::Load => Page::Load,
                             Item::Settings => Page::Settings,
                             Item::Controls => Page::Controls,
+                            Item::Record => Page::Record,
                             _ => Page::Map,
                         });
                         None
@@ -455,13 +491,16 @@ fn set_row(set: Set, s: &Settings) -> Row {
         Set::Picture => ("Picture", format!("{} x {}", PICTURES[s.picture] * 16 / 9, PICTURES[s.picture]), None),
         Set::Dither => ("Dithering", on(s.dither), None),
         Set::Wobble => ("Wobble", WOBBLES[s.wobble].into(), None),
+        Set::Fov => ("Field of view", s.fov.to_string(), None),
         Set::FullScreen => ("Full screen", on(s.full_screen), None),
+        Set::Limit => ("Frame limit", if LIMITS[s.limit] == 0 { "Off".into() } else { LIMITS[s.limit].to_string() }, None),
         Set::Volume => ("Volume", String::new(), Some(s.volume as f32 / 10.0)),
         Set::Effects => ("  Effects", String::new(), Some(s.effects as f32 / 10.0)),
         Set::Radio => ("  Radio", String::new(), Some(s.radio as f32 / 10.0)),
         Set::Voices => ("  Voices", String::new(), Some(s.voices as f32 / 10.0)),
         Set::Mouse => ("Mouse speed", String::new(), Some((s.mouse - 1) as f32 / 19.0)),
         Set::Invert => ("Look up is down", on(s.invert), None),
+        Set::Rumble => ("Gamepad shakes", on(s.rumble), None),
         Set::Subtitles => ("Subtitles", on(s.subtitles), None),
         Set::Calm => ("Reduced motion", on(s.calm), None),
         Set::RoundMap => ("Small map", if s.round_map { "Round" } else { "Square" }.into(), None),
@@ -488,13 +527,16 @@ fn change(set: Set, s: &mut Settings, step: i32) -> bool {
         Set::Picture => pick(&mut s.picture, step, PICTURES.len()),
         Set::Dither => flip(&mut s.dither, step),
         Set::Wobble => pick(&mut s.wobble, step, WOBBLES.len()),
+        Set::Fov => slide(&mut s.fov, step * 5, FOVS.0 as i32, FOVS.1 as i32),
         Set::FullScreen => flip(&mut s.full_screen, step),
+        Set::Limit => pick(&mut s.limit, step, LIMITS.len()),
         Set::Volume => slide(&mut s.volume, step, 0, 10),
         Set::Effects => slide(&mut s.effects, step, 0, 10),
         Set::Radio => slide(&mut s.radio, step, 0, 10),
         Set::Voices => slide(&mut s.voices, step, 0, 10),
         Set::Mouse => slide(&mut s.mouse, step, 1, 20),
         Set::Invert => flip(&mut s.invert, step),
+        Set::Rumble => flip(&mut s.rumble, step),
         Set::Subtitles => flip(&mut s.subtitles, step),
         Set::Calm => flip(&mut s.calm, step),
         Set::RoundMap => flip(&mut s.round_map, step),
@@ -506,6 +548,8 @@ fn change(set: Set, s: &mut Settings, step: i32) -> bool {
 // ---- drawing a sheet ----------------------------------------------------------------------------------------------------
 
 const ROW: i32 = 11;
+/// The most lines of a note under the rows. A contact's longest description of a job takes four.
+const NOTE: usize = 4;
 /// How long a slider is.
 const SLIDER: i32 = 62;
 
@@ -533,7 +577,7 @@ impl Sheet {
         }
         .min(w - 8);
         let head = if title_look { 0 } else { 25 };
-        let note = if self.note.is_empty() { 0 } else { wrap(&self.note, wide - 12).len().min(3) as i32 * LINE + 3 };
+        let note = if self.note.is_empty() { 0 } else { wrap(&self.note, wide - 12).len().min(NOTE) as i32 * LINE + 3 };
         let hint = if self.hint.is_empty() { 0 } else { LINE + 2 };
         let top = if title_look { h * 45 / 100 } else { 4 };
         let room = ((h - 4 - top - head - note - hint - 6) / ROW).max(1);
@@ -610,7 +654,7 @@ impl Sheet {
                 c.text(bottom.x + bottom.w - 5, bottom.y + 2, "↓", 1, DIM);
             }
         }
-        for (i, line) in wrap(&self.note, p.note.w).iter().take(3).enumerate() {
+        for (i, line) in wrap(&self.note, p.note.w).iter().take(NOTE).enumerate() {
             c.text(p.note.x, p.note.y + i as i32 * LINE, line, 1, WHITE);
         }
         c.text(p.hint.x, p.hint.y, &cut(&self.hint, p.hint.w), 1, FAINT);

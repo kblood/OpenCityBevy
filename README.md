@@ -11,7 +11,9 @@ The main desktop game is [OpenCityUnity](https://github.com/kblood/OpenCityUnity
 | WASD or arrows | left stick | walk; steer, drive and brake |
 | Mouse | right stick | look around |
 | F | Y | get in or out of a car, or pull its driver out; at speed it dives out |
-| E | B | use, talk, give up to the police; press it fast to break free of the cuffs |
+| E | B | use, talk to people in the street, ride along with a driver who stands still, give up to the police; press it fast to break free of the cuffs |
+| X | right stick click, in a car | look behind while held |
+| Z | | camera close, normal, wide, and in a car over the bonnet; while aiming the other shoulder |
 | T | up | phone |
 | M | Back | map |
 | P or Esc | Start | pause, settings, quit |
@@ -24,7 +26,7 @@ On foot:
 | Keys | Gamepad | Action |
 | --- | --- | --- |
 | Shift | LB | run |
-| Space | A | jump |
+| Space | A | jump; at a wall or fence up to 1.9 m high: climb over it |
 | C | left stick click | crouch |
 | Q | down | take cover |
 | Right mouse | LT | aim |
@@ -44,7 +46,8 @@ In a car or on a motorbike (A and D lean it into the turn, Space is the rear bra
 | Space | A | handbrake |
 | H | left stick click | horn |
 | L | down | headlights |
-| . (period) | right | next radio station |
+| Q, C, V | | indicate left, right, hazard lights; an indicator goes out after the turn |
+| . (period), , (comma) | right | next, last radio station |
 | Right mouse, left mouse | LB, RB | aim and fire out of the car |
 | Mouse wheel | left | change weapon |
 
@@ -140,6 +143,8 @@ This makes a folder that runs by double-click, with no Rust and no Visual C++ pa
 | `src/look.rs`, `assets/sky/retro.wesl` | the look: small textures, light, fog, dithering |
 | `src/game.rs` | loading, the camera, what the program knows of its player |
 | `src/stage.rs` | drawing |
+| `src/farewell.rs` | what the player is told when the game cannot go on |
+| `src/limit.rs` | the frame limit, and fewer frames while nobody looks |
 | `src/systems.rs`, `src/join/` | adds the plugin of every system, and passes on what one tells another |
 | `src/ride.rs` | motorbikes |
 | `src/headless.rs`, `src/bot.rs` | the run without a picture, and the player that plays by itself |

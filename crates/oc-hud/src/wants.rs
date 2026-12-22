@@ -44,6 +44,10 @@ pub struct SaveBook {
     pub slots: Vec<SaveSlot>,
     pub refuse: String,
 }
+/// What the player has done so far, line by line, for the statistics page of the pause menu. Written by **tally** through core.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct Record(pub Vec<(String, String)>);
+
 /// Load the game with this id. Answered by **saves**. The newest one goes through the contract's `SaveRequest`.
 #[derive(Message, Clone, Debug)]
 pub struct LoadSlot(pub String);
@@ -126,3 +130,8 @@ pub struct Instruments {
 /// The player's last press came from a pad. Written here; **combat** wants more help with aiming then, and prompts name buttons.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct OnPad(pub bool);
+
+/// Puts the player's own marker on the map, with the route to it, or takes it away. Anybody may write it: whoever tells the player of
+/// a place. **The HUD answers it.**
+#[derive(Message, Clone, Copy, Debug)]
+pub struct SetMarker(pub Option<Vec2>);

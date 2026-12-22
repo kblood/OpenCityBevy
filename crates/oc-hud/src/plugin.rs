@@ -58,12 +58,17 @@ impl Plugin for HudPlugin {
             .init_resource::<Flight>()
             .init_resource::<OnPad>()
             .init_resource::<Swims>()
+            .init_resource::<Record>()
             .init_resource::<Chart>()
             .init_resource::<Hud>()
             .add_message::<NewGame>()
             .add_message::<LoadSlot>()
+            .add_message::<SetMarker>()
             .add_systems(Update, input.in_set(Phase::Input))
-            .add_systems(Update, (load_city.run_if(resource_exists::<Town>), listen, remember, show).chain().in_set(Phase::Show));
+            .add_systems(
+                Update,
+                (load_city.run_if(resource_exists::<Town>), remember, listen, set_marker, show).chain().in_set(Phase::Show),
+            );
     }
 }
 
@@ -157,6 +162,7 @@ struct Orders<'w> {
     title: ResMut<'w, AtTitle>,
     file: Res<'w, SettingsFile>,
     book: Res<'w, SaveBook>,
+    record: Res<'w, Record>,
     new_game: MessageWriter<'w, NewGame>,
     slot: MessageWriter<'w, LoadSlot>,
     save: MessageWriter<'w, SaveRequest>,
@@ -193,6 +199,9 @@ fn input(
     pressed.just.clear();
     (pressed.step, pressed.look) = (Vec2::ZERO, Vec2::ZERO);
 
+    if orders.record.is_changed() {
+        hud.pages.record.clone_from(&orders.record.0);
+    }
     let ready = loading.0 >= 1.0;
     if orders.title.0 && ready && hud.pages.open().is_none() {
         hud.pages.show(Page::Title);
@@ -202,6 +211,9 @@ fn input(
     if (own || theirs) != hud.was_menu {
         hud.was_menu = own || theirs;
         hud.held = hud.devices.held();
+        if hud.was_menu {
+            hud.held.extend(hud.devices.stick_held());
+        }
         hud.drag = None;
     }
 
@@ -392,7 +404,7 @@ fn input(
 }
 
 /// Pause and the map are answered here and not passed on.
-const ACTIONS: [(&str, Action); 22] = [
+const ACTIONS: [(&str, Action); 29] = [
     ("enter", Action::EnterCar),
     ("interact", Action::Interact),
     ("jump", Action::Jump),
@@ -415,6 +427,13 @@ const ACTIONS: [(&str, Action); 22] = [
     ("lights", Action::Headlights),
     ("radio", Action::RadioNext),
     ("phone", Action::Phone),
+    ("last-radio", Action::RadioLast),
+    ("signal-left", Action::SignalLeft),
+    ("signal-right", Action::SignalRight),
+    ("hazards", Action::Hazards),
+    ("look-behind", Action::LookBehind),
+    ("car-look-behind", Action::LookBehind),
+    ("camera", Action::Camera),
 ];
 
 fn keep(file: &SettingsFile, settings: &Settings, bindings: &Bindings) {
@@ -568,7 +587,7 @@ fn listen(
         p.left > 0.0
     });
     for n in notices.read() {
-        hud.feed.notice(&n.text, n.big);
+        if n.answer { hud.feed.answer(&n.text, n.big) } else { hud.feed.notice(&n.text, n.big) }
     }
     for l in lines.read().filter(|_| settings.subtitles) {
         let rank = match l.kind {
@@ -618,7 +637,15 @@ fn listen(
     }
 }
 
-/// The tips the player has seen are all the HUD keeps in a saved game. In `Show`, because saving also happens while paused.
+/// Somebody told the player of a place.
+fn set_marker(mut asked: MessageReader<SetMarker>, mut hud: ResMut<Hud>) {
+    if let Some(m) = asked.read().last() {
+        hud.gps.marker = m.0;
+    }
+}
+
+/// The tips the player has seen are all the HUD keeps in a saved game. In `Show`, because saving also happens while
+/// paused, and before `listen`, or "Loaded" would be wiped with the rest.
 fn remember(mut saving: MessageReader<Saving>, mut restored: MessageReader<Restored>, mut parts: ResMut<SaveParts>, mut hud: ResMut<Hud>) {
     if saving.read().count() > 0 {
         parts.0.insert("hud".into(), hud.tips.to_json());

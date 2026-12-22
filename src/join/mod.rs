@@ -1,7 +1,7 @@
 //! Joins the systems to each other. A system knows only the contract; what one offers beyond it, and another needs, is copied
 //! here. Nothing here decides anything about the game.
 
-use crate::core::Between;
+use crate::{core::Between, game::Game};
 use bevy::prelude::*;
 use oc_contract::*;
 
@@ -9,15 +9,18 @@ pub mod air;
 pub mod army;
 pub mod bay;
 pub mod chart;
+pub mod chat;
 pub mod copter;
 pub mod den;
 pub mod estate;
 pub mod fight;
 pub mod rescue;
+pub mod rumble;
 pub mod saves;
 pub mod shapes;
 pub mod solids;
 pub mod talk;
+pub mod tally;
 pub mod water;
 
 /// All joins but the drawing, which is [`shapes::ShapesPlugin`]. Add it after the systems.
@@ -27,7 +30,8 @@ pub struct JoinPlugin {
 }
 impl Plugin for JoinPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((water::WaterJoin, army::ArmyJoin, bay::BayJoin, rescue::RescueJoin))
+        app.add_plugins(rescue::RescueJoin);
+        app.add_plugins((water::WaterJoin, army::ArmyJoin, bay::BayJoin))
             .insert_resource(chart::chart())
             .insert_resource(saves::Slots(self.saves.clone()))
             .init_resource::<saves::Fresh>()
@@ -86,6 +90,12 @@ impl Plugin for JoinPlugin {
                 ),
             )
             .add_systems(Update, estate::story_end.in_set(Between::Begin))
+            .insert_resource(chat::known())
+            .add_systems(Update, (chat::street.in_set(Between::Begin), chat::outcome.in_set(Between::Answer)))
+            .add_message::<bevy::input::gamepad::GamepadRumbleRequest>()
+            .add_systems(Update, rumble::rumble.in_set(Phase::Show).run_if(resource_exists::<Game>))
+            .add_systems(Update, talk::field_of_view.in_set(Between::Begin).run_if(resource_exists::<Game>))
+            .add_systems(Update, tally::record.in_set(Phase::Show))
             .add_systems(Startup, air::lamps)
             .init_resource::<solids::Hidden>()
             .init_resource::<solids::Dark>();

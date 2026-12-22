@@ -118,11 +118,12 @@ struct Loose;
 #[derive(Resource, Default)]
 struct Ferry {
     to: Option<(Vec3, f32)>,
-    asked: bool,
+    /// How many frames ago he was asked to get out.
+    asked: Option<u8>,
 }
 impl Ferry {
     fn send(&mut self, at: Vec3, yaw: f32) {
-        *self = Ferry { to: Some((at, yaw)), asked: false };
+        *self = Ferry { to: Some((at, yaw)), asked: None };
     }
     fn busy(&self) -> bool {
         self.to.is_some()
@@ -222,7 +223,11 @@ struct Out<'w> {
 }
 impl Out<'_> {
     fn note(&mut self, text: impl Into<String>, big: bool) {
-        self.notice.write(Notice { text: text.into(), big });
+        self.notice.write(Notice { text: text.into(), big, answer: false });
+    }
+    /// What came of something the player just did.
+    fn answer(&mut self, text: impl Into<String>, big: bool) {
+        self.notice.write(Notice { text: text.into(), big, answer: true });
     }
     fn play(&mut self, name: &str, at: Vec3) {
         self.sound.write(PlaySound { name: name.into(), at: Some(at), volume: 1.0, pitch: 1.0 });

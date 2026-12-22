@@ -354,6 +354,26 @@ fn nobody_offers_or_shouts_anything_right_after_the_hospital() {
 }
 
 #[test]
+fn a_car_left_far_behind_does_not_use_up_the_cars_that_may_come() {
+    let mut g = Game::new(vec![]);
+    let look = |g: &mut Game, z: f32, forward: Vec3| {
+        g.place(g.me, Vec3::new(0.0, 0.0, z));
+        g.app.insert_resource(View { eye: Vec3::new(0.0, 2.0, z - 3.0 * forward.z), forward });
+    };
+    g.send(SetStars { stars: 1 });
+    g.run(5.0);
+    assert_eq!((g.count::<Unit>(), g.police().force.cars_sent()), (1, 1));
+    look(&mut g, -1100.0, Vec3::NEG_Z);
+    g.run(0.2);
+    assert_eq!((g.count::<Unit>(), g.count::<Cop>(), g.police().force.cars_sent()), (0, 0, 0), "it was not beaten");
+    g.run(5.0);
+    assert_eq!((g.stars(), g.count::<Unit>()), (1, 0), "and none comes only to be taken back");
+    look(&mut g, -94.0, Vec3::Z);
+    g.run(1.0);
+    assert_eq!((g.count::<Unit>(), g.police().force.cars_sent()), (1, 1));
+}
+
+#[test]
 fn killing_officers_for_ever_does_not_bring_officers_for_ever() {
     let mut g = Game::new(vec![]);
     g.send(SetStars { stars: 5 });
