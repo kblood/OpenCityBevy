@@ -251,7 +251,7 @@ mod tests {
         for gives in [false, true] {
             let mut car = Follower::default();
             car.set(Path::new([Vec2::ZERO, Vec2::new(0.0, 200.0)]));
-            let (mut at, mut yaw, mut speed) = (Vec2::new(0.0, 50.0), 0.0f32, 0.0);
+            let (mut at, mut yaw, mut speed) = (Vec2::new(0.0, 50.0), 0.0f32, 0.0f32);
             for step in 0..60 * 20 {
                 let room = 53.0 - at.y;
                 // As the plugin does: it only looks while it stands.
