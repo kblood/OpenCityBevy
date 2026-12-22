@@ -1,4 +1,20 @@
 //! The people in the street and what they do.
+//!
+//! Plain rules: [`streets`] is where they walk, [`lights`] when they cross, [`temper`] who they are, [`mind`] one person's
+//! thoughts, [`crowd`] all of them together with witnesses and hold-ups, [`population`] how many there are. The plugin feeds
+//! them the world and passes on what they do.
+
+pub mod crowd;
+pub mod lights;
+pub mod mind;
+pub mod population;
+pub mod streets;
+pub mod temper;
 
 #[cfg(feature = "game")]
 pub mod plugin;
+#[cfg(feature = "game")]
+pub mod wants;
+
+#[cfg(test)]
+mod tests;
