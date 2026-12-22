@@ -148,6 +148,8 @@ pub struct Wild {
     pub panther: Option<Beast>,
     /// Seconds until there may be another one.
     pub shy: f32,
+    /// A home that is wanted at the next plan, whatever else is there: for trying things out.
+    pub asked: Option<Site>,
     /// Homes left empty, and for how long.
     empty: Vec<(u32, f32)>,
     /// Cars that wait already.
@@ -420,7 +422,17 @@ fn water(s: &Senses, home: Vec2, range: f32, luck: &mut Luck) -> Option<Vec2> {
 
 impl Wild {
     pub fn new(seed: u64) -> Wild {
-        Wild { bands: Vec::new(), panther: None, shy: 40.0, empty: Vec::new(), waits: Vec::new(), tick: 0, luck: Luck(seed), told: 0 }
+        Wild {
+            bands: Vec::new(),
+            panther: None,
+            shy: 40.0,
+            asked: None,
+            empty: Vec::new(),
+            waits: Vec::new(),
+            tick: 0,
+            luck: Luck(seed),
+            told: 0,
+        }
     }
     pub fn all(&self) -> impl Iterator<Item = &Beast> {
         self.bands.iter().flat_map(|b| &b.all).chain(&self.panther)
@@ -453,6 +465,9 @@ impl Wild {
             }
             !gone
         });
+        if let Some(site) = self.asked.take() {
+            self.bands.push(Band::new(site, s, &mut self.luck));
+        }
         let many: usize = self.bands.iter().map(|b| b.all.len()).sum();
         if self.bands.len() < BANDS && many + 6 <= BEASTS {
             let eye = flat(s.eye);

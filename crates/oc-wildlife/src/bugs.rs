@@ -41,7 +41,8 @@ pub fn fly(kind: Kind, home: Vec3, number: usize, time: f32) -> Option<Creature>
     let (a, b, c) = (luck.between(0.0, 40.0), luck.between(0.7, 1.3), luck.between(0.2, 1.0));
     let t = time * b + a;
     let place = |t: f32| {
-        let wander = |f: f32| Vec2::new((t * f).sin() + 0.5 * (t * f * 2.7 + c).sin(), (t * f * 0.83 + a).cos() + 0.5 * (t * f * 1.9).sin());
+        let wander =
+            |f: f32| Vec2::new((t * f).sin() + 0.5 * (t * f * 2.7 + c).sin(), (t * f * 0.83 + a).cos() + 0.5 * (t * f * 1.9).sin());
         match kind {
             Kind::Butterfly => home + lift(wander(0.55) * 1.5, 0.75 + 0.35 * (t * 1.7).sin() + 0.12 * (t * 9.0).sin()),
             Kind::Bee => home + lift(wander(1.3) * 0.5, 0.36 + 0.14 * (t * 2.9).sin()),

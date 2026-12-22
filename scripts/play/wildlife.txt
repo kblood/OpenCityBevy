@@ -1,0 +1,186 @@
+# Small and wild animals: the city by day and by night, the ranger's camera round, the open country, the wetland, and the two errands.
+#   node scripts/smoke.mjs --play scripts/play/wildlife.txt --out test-results/wildlife
+hour 10
+weather clear
+# ---- the city by day
+wait 5
+animal squirrel 4
+wait 1
+animal squirrel
+shot 01-squirrel
+animal iguana 4
+wait 1
+animal iguana
+shot 02-iguana-on-a-wall
+# ---- the ranger at the end of the south avenue
+place -23 -628.6 180
+wait 2
+shot 03-hut-and-ranger
+reads 6 borrow
+tap e
+wait 1.5
+shot 04-camera-lent
+place -27.4 -629.8 180
+reads 4 board
+tap e
+wait 0.6
+shot 05-board
+# ---- the open country in the evening
+hour 18.6
+place -60 -1100 180
+wait 1
+wildlife put deer 24
+wait 1.6
+animal deer
+shot 06-deer-look-up
+hold c+w 2.5
+animal deer
+reads 5 photograph
+shot 07-photograph-the-deer
+tap e
+wait 0.6
+shot 08-on-the-roll
+hold w+shift 2
+wait 0.4
+animal deer
+shot 09-deer-flee
+place -60 -1300 180
+wait 1
+wildlife put boar 14
+wait 1.6
+animal boar
+shot 10-boar-and-striped-young
+hold w 2.2
+animal boar
+shot 11-boar-bluffs
+wait 6
+shot 12-after-the-boar
+state
+heal
+place -500 -1200 180
+wait 1
+wildlife put pony 16
+wait 1.6
+animal pony
+shot 13-ponies
+hold c+w 4
+wait 6
+animal pony
+shot 14-pony-is-used-to-you
+place 300 -1250 180
+wait 1
+wildlife put fox 14
+wildlife put fox 14
+wait 1.6
+animal fox
+shot 15-fox
+wildlife put rabbit 9
+wait 1.6
+animal rabbit
+shot 16-rabbits
+wildlife put armadillo 6
+wait 1.6
+animal armadillo
+shot 17-armadillo
+hold w+shift 0.8
+wait 0.8
+animal armadillo
+shot 18-armadillo-closed
+# ---- the outer street at dusk: a deer on the road, and drivers who wait
+hour 20
+place -600 -140 0
+wait 12
+shot 19-outer-street-at-dusk
+# ---- the panther: a long look into the dusk
+hour 19.4
+place -1300 300 270
+wait 55
+animal panther
+shot 20-panther-far-off
+# ---- the park lake: otters at play
+hour 9
+place -242 566 0
+wait 3
+animal otter
+shot 21-otters
+wait 5
+animal otter
+shot 22-otters-again
+# ---- the wetland, if it is there: the camp's bear
+hour 19
+place 146 -900 180
+wait 4
+animal bear
+shot 23-bear-at-the-bins
+hold w 1.5
+wait 1.2
+animal bear
+shot 24-bear-stands-up
+wait 6
+state
+heal
+# ---- the city by night
+hour 22.5
+place 0 0 0
+wait 5
+animal raccoon 5
+wait 1
+animal raccoon
+shot 25-raccoon-on-a-bin
+animal gecko 3
+wait 0.6
+animal gecko
+shot 26-gecko
+animal rat
+shot 27-rat
+animal opossum 3
+wait 1.5
+animal opossum
+shot 28-opossum-acts
+weather rain
+wait 12
+animal frog 3
+wait 0.6
+animal frog
+shot 29-frog-in-the-rain
+weather clear
+# ---- the raccoon with the watch
+wildlife soon 60
+wildlife mark 2.2
+wait 2
+shot 30-raccoon-has-the-watch
+reads 8 follow it
+tap e
+wait 2.5
+animal raccoon
+shot 31-after-the-raccoon
+state
+# ---- the snake in the shop
+hour 11
+place 0 0 0
+wait 66
+wildlife soon 60
+wildlife mark 3
+wait 2
+shot 32-shopkeeper-outside
+animal snake 1.4
+wait 3
+reads 5 pick up the snake
+shot 33-snake-in-the-shop
+tap e
+wait 1
+shot 34-snake-in-hand
+wildlife mark 2
+wait 1
+reads 5 let the snake go
+tap e
+wait 1
+shot 35-snake-goes
+wildlife mark 1.8
+wait 1
+reads 5 it is gone
+tap e
+wait 1.5
+shot 36-paid
+state
+frames 6 wildlife

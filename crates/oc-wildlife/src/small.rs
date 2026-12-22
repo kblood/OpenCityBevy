@@ -18,15 +18,8 @@ const NOWHERE: Vec2 = Vec2::splat(1e6);
 const CLIMB: f32 = 1.5;
 
 /// How many of a kind there are at most, and how close one is seen to come at all.
-const CAPS: [(Kind, usize); 7] = [
-    (Kind::Squirrel, 4),
-    (Kind::Raccoon, 2),
-    (Kind::Rat, 4),
-    (Kind::Iguana, 3),
-    (Kind::Gecko, 4),
-    (Kind::Opossum, 1),
-    (Kind::Frog, 5),
-];
+const CAPS: [(Kind, usize); 7] =
+    [(Kind::Squirrel, 4), (Kind::Raccoon, 2), (Kind::Rat, 4), (Kind::Iguana, 3), (Kind::Gecko, 4), (Kind::Opossum, 1), (Kind::Frog, 5)];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Doing {

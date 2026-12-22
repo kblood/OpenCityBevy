@@ -167,11 +167,49 @@ impl Who {
     pub fn name(self) -> &'static str {
         match self {
             Who::Ranger => "Ranger Odette",
-            Who::Robbed => "Passer-by",
+            Who::Robbed => "Robbed citizen",
             Who::Keeper => "Shopkeeper",
         }
     }
 }
+
+/// Where these people are now, as long as they are well and still ours.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Folk(pub [Option<Vec3>; 3]);
+impl Folk {
+    pub fn at(&self, who: Who) -> Option<Vec3> {
+        self.0[who as usize]
+    }
+    /// Whether the player stands before one of them, near enough to talk.
+    pub fn beside(&self, who: Who, hero: &Hero) -> bool {
+        self.at(who).is_some_and(|p| {
+            let to = flat(p) - hero.here();
+            to.length() < 2.7 && (p.y - hero.at.y).abs() < 1.5 && to.dot(ahead(hero.yaw)) > 0.3 * to.length()
+        })
+    }
+}
+
+/// What the key does for the player here and now.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Deed {
+    /// A pony, by its band and its place in it.
+    Stroke(usize, usize),
+    /// Read the ranger's board.
+    Board,
+    Borrow,
+    HandIn,
+    Ask,
+    /// Take a picture of one of [`crate::rounds::SUBJECTS`].
+    Snap(usize),
+    Follow,
+    PickWatch,
+    GiveWatch,
+    PickSnake,
+    FreeSnake,
+    TellKeeper,
+}
+/// An entry for the prompt: its rank, its words and what comes of it.
+pub type Offer = (u8, &'static str, Deed);
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum News {
@@ -225,8 +263,6 @@ pub enum News {
         yaw: f32,
     },
     Go(Who),
-    /// Something finished that is worth keeping.
-    Keep,
 }
 
 /// Collects the news of a step.

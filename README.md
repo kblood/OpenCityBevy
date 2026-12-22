@@ -60,6 +60,8 @@ In the water: C dives, Space comes up and climbs out at ladders and jetties, Shi
 
 Animals live here too. Pigeons, gulls and strays keep away from people who run and from noise; go slowly, or crouch, and E strokes a dog or a cat. Alligators lie on the banks of the lake and warn before they snap. Far out in the bay are dolphins, a manta and a shark, which swims rounds about a swimmer before it bites: leave the water, or hit it. Hurting an animal earns nothing; it lies stunned for a while and runs off.
 
+Small and wild ones live by the clock and the weather. In the city: squirrels on trunks and garden walls, raccoons at the bins by night, rats in the alleys, geckos under lamps, frogs after rain, and iguanas, which fall out of the trees when it is cold. In the open country: deer, boar, foxes, rabbits, armadillos, ponies, and in the wetland otters and a black bear. They see and hear you, so crouch and go slowly. A boar or a bear that stands up to you means it: back away. At the end of the south avenue a ranger lends a camera and pays for each new animal in the album. Now and then somebody has lost a watch to a raccoon, or has a snake in the shop.
+
 In an aircraft (F gets in and out; in the air it jumps, and Space opens the parachute):
 
 | Keys | Gamepad | Helicopter | Plane |

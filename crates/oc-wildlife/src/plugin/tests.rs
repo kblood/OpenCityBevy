@@ -1,0 +1,114 @@
+use super::*;
+use crate::jobs::{Job, shop_at};
+use oc_city::export::City;
+use std::sync::Arc;
+
+/// Stands in for core: makes people and counts the time.
+fn core(
+    mut clock: ResMut<Clock>,
+    (mut make, mut release): (MessageReader<MakePerson>, MessageReader<Release>),
+    mut commands: Commands,
+    mut prompt: ResMut<Prompt>,
+) {
+    clock.dt = 1.0 / 30.0;
+    clock.seconds += 1.0 / 30.0;
+    *prompt = Prompt::default();
+    for p in make.read() {
+        let (body, person) = (Body { at: p.at, yaw: p.yaw, ..default() }, Person { role: p.role, seed: p.seed });
+        commands.entity(p.entity).insert((body, person, Owner(p.owner), Walk::default(), Act::Move));
+    }
+    for r in release.read() {
+        commands.entity(r.entity).insert(Owner(r.to));
+    }
+}
+
+/// The player stands before the ranger's counter at noon.
+fn game() -> App {
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    app.configure_sets(Update, (Phase::Think, Phase::React, Phase::Show).chain());
+    app.add_message::<MakePerson>().add_message::<Release>().add_message::<PlaySound>().add_message::<Effect>().add_message::<Pay>();
+    app.add_message::<Notice>().add_message::<Say>().add_message::<Hurt>().add_message::<Alarm>().add_message::<Fired>();
+    app.add_message::<MissionStarted>().add_message::<MissionEnded>().add_message::<Setback>();
+    app.add_message::<Saving>().add_message::<Restored>();
+    app.init_resource::<Clock>().init_resource::<Prompt>().init_resource::<Pressed>().init_resource::<Assets<Mesh>>();
+    app.init_resource::<Blips>().init_resource::<SaveParts>();
+    app.world_mut().resource_mut::<Clock>().hour = 12.0;
+    let at = station::RANGER + Vec3::Z * 2.0;
+    app.insert_resource(View { eye: at + Vec3::new(0.0, 2.0, 3.0), forward: Vec3::NEG_Z });
+    app.add_plugins(WildlifePlugin).add_systems(Update, core.before(Phase::Think));
+    let city = City { tiles: vec![], parking: vec![], spawn: [0.0; 3], spawn_yaw: 0.0 };
+    app.insert_resource(Town { city: Arc::new(city), solids: Arc::new(Solids::default()), folder: "nowhere".into() });
+    let body = Body { at, yaw: std::f32::consts::PI, ..default() };
+    let health = Health { now: 30.0, full: 100.0, armour: 0.0 };
+    app.world_mut().spawn((Player, body, Person { role: Role::Player, seed: 0 }, Act::Move, Owner("core"), health));
+    (0..4).for_each(|_| app.update());
+    app
+}
+fn owners(app: &mut App, name: &str) -> usize {
+    let mut all = app.world_mut().query::<&Owner>();
+    all.iter(app.world()).filter(|o| o.0 == name).count()
+}
+fn album(app: &App) -> Album {
+    app.world().resource::<Wildlife>().life.as_ref().unwrap().round.album
+}
+
+#[test]
+fn the_ranger_lends_a_camera_and_the_save_remembers_it() {
+    let mut app = game();
+    assert_eq!(owners(&mut app, US), 1, "the ranger is at the hut");
+    assert!(app.world().resource::<Blips>().0.contains_key("wildlife/ranger"));
+    assert_eq!(app.world().resource::<Prompt>().text, "E  BORROW THE RANGER'S CAMERA");
+    app.world_mut().resource_mut::<Pressed>().just.push(Action::Interact);
+    app.update();
+    app.world_mut().resource_mut::<Pressed>().just.clear();
+    assert!(album(&app).lent);
+    app.world_mut().write_message(Saving);
+    app.update();
+    let part = app.world_mut().resource_mut::<SaveParts>().0.remove(US).unwrap();
+
+    // A game without our part is a new one; the old one comes back as it was.
+    app.world_mut().write_message(Restored);
+    app.update();
+    assert_eq!(album(&app), Album::default());
+    app.world_mut().resource_mut::<SaveParts>().0.insert(US.into(), part);
+    app.world_mut().write_message(Restored);
+    app.update();
+    assert!(album(&app).lent);
+    assert_eq!(read(&serde_json::json!({ "roll": "x", "paid": 70000 })).roll, 0);
+}
+
+#[test]
+fn a_mission_ends_the_errand_and_the_shopkeeper_walks_on() {
+    let mut app = game();
+    let behind = station::RANGER + Vec3::new(0.0, 0.0, 60.0);
+    let mut wild = app.world_mut().resource_mut::<Wildlife>();
+    let life = wild.life.as_mut().unwrap();
+    life.places.shops.push(shop_at(behind));
+    life.soon();
+    (0..60).for_each(|_| app.update());
+    let on = |app: &App| !matches!(app.world().resource::<Wildlife>().life.as_ref().unwrap().jobs.job, Job::None);
+    assert!(on(&app));
+    assert_eq!(owners(&mut app, US), 2);
+    app.world_mut().write_message(MissionStarted { id: "a".into() });
+    (0..3).for_each(|_| app.update());
+    assert!(!on(&app) && !app.world().resource::<Blips>().0.contains_key("wildlife/job"));
+    assert_eq!((owners(&mut app, US), owners(&mut app, CROWD)), (1, 1));
+}
+
+#[test]
+fn a_bear_never_takes_the_last_of_somebody() {
+    #[derive(Resource, Default)]
+    struct Dealt(Vec<f32>);
+    let mut app = game();
+    app.init_resource::<Dealt>();
+    app.add_systems(
+        Update,
+        (|mut hurts: MessageReader<Hurt>, mut dealt: ResMut<Dealt>| dealt.0.extend(hurts.read().map(|h| h.amount))).in_set(Phase::Show),
+    );
+    let knock = News::Knock { at: Vec3::ZERO, amount: 26.0, push: Vec3::Z };
+    app.world_mut().resource_mut::<Wildlife>().told.add(knock);
+    app.update();
+    app.update();
+    assert_eq!(app.world().resource::<Dealt>().0, [20.0]);
+}

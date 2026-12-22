@@ -16,6 +16,8 @@
 //!   seconds`: keeps looking at it, `flee metres`: sets the player down that far off or further, under a roof
 //! - `boot`: sets the player down behind their nearest car
 //! - `animal kind [metres]`: looks at the nearest animal of a kind for a second; with metres it sets the player down so far from it
+//! - `wildlife put kind [metres]`: one of the wild animals, or a group, so far ahead; `wildlife soon [s]`: the next errand with an
+//!   animal, as soon as there is a place for it; `wildlife mark [metres]`: sets the player down where it goes on
 //! - `roam seconds [model]`: runs to and fro about the place, until the model is near, as somebody does who is hunted; with `guard` handcuffs are always shaken off
 //! - `frames seconds name`: lets the frames run free and measures them, and of slow ones tells where the time went
 //! - `choose text`: moves to that row of the open menu and takes it
@@ -826,6 +828,7 @@ struct Look<'w, 's> {
     soldiers: Query<'w, 's, &'static Body, (With<oc_army::wants::Soldier>, Without<Dead>, Without<Seated>)>,
     army: Res<'w, oc_army::wants::ArmyFront>,
     zoo: Res<'w, oc_animals::plugin::Zoo>,
+    feral: ResMut<'w, oc_wildlife::plugin::Wildlife>,
     folk: prowl::Folk<'w, 's>,
     tale: story::Tale<'w, 's>,
 }
@@ -1270,9 +1273,11 @@ fn act(
         }
         "animal" => {
             let all = look.zoo.fauna.iter().flat_map(|f| f.all()).filter(|c| c.kind.name() == word(1));
-            let far = |c: &&oc_animals::creature::Creature| c.at.distance(w.me.at);
-            let body =
-                all.min_by(|a, b| far(a).total_cmp(&far(b))).map(|c| Body { at: c.at, yaw: c.yaw, half: Vec3::splat(0.2), ..default() });
+            let feral = look.feral.life.iter().flat_map(|l| l.all()).filter(|c| c.kind.name() == word(1));
+            let all = all.map(|c| (c.at, c.yaw)).chain(feral.map(|c| (c.at, c.yaw)));
+            let far = |c: &(Vec3, f32)| c.0.distance(w.me.at);
+            let body = all.min_by(|a, b| far(a).total_cmp(&far(b)));
+            let body = body.map(|(at, yaw)| Body { at, yaw, half: Vec3::splat(0.2), ..default() });
             match body {
                 None => done = (t > 4.0).then_some(false),
                 Some(b) if word(2).is_empty() => {
@@ -1283,6 +1288,31 @@ fn act(
                     place = watch::place_near(&w.game.solids, &b, number(2, 5.0));
                     done = if place.is_some() { Some(true) } else { (t > 4.0).then_some(false) };
                 }
+            }
+        }
+        // An animal some metres ahead, an errand as soon as there is room for one, or to where the errand goes on.
+        "wildlife" => {
+            let life = look.feral.life.as_mut();
+            match (life, word(1)) {
+                (Some(life), "put") => {
+                    let to = w.at() + Vec2::new(w.me.yaw.sin(), w.me.yaw.cos()) * number(3, 8.0);
+                    let at = Vec3::new(to.x, w.game.solids.ground(to, w.me.at.y + 0.6, 0.0), to.y);
+                    let kind = oc_wildlife::creature::Kind::of(word(2));
+                    kind.into_iter().for_each(|k| life.place(k, at));
+                    done = Some(kind.is_some());
+                }
+                (Some(life), "soon") => {
+                    if first {
+                        life.soon();
+                    }
+                    done = if life.jobs.mark().is_some() { Some(true) } else { (t > number(2, 20.0)).then_some(false) };
+                }
+                (Some(life), "mark") => {
+                    let mark = life.jobs.mark().map(|at| Body { at, half: Vec3::splat(0.2), ..default() });
+                    place = mark.and_then(|b| watch::place_near(&w.game.solids, &b, number(2, 3.0)));
+                    done = Some(place.is_some());
+                }
+                _ => done = Some(false),
             }
         }
         "flee" => {
