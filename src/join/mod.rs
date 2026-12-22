@@ -19,6 +19,7 @@ pub mod den;
 pub mod encounters;
 pub mod estate;
 pub mod fight;
+pub mod leisure;
 pub mod rescue;
 pub mod rooms;
 pub mod rumble;
@@ -43,6 +44,7 @@ impl Plugin for JoinPlugin {
         app.add_plugins(camera::CameraJoin);
         app.add_plugins(encounters::EncountersJoin);
         app.add_plugins(animals::AnimalsJoin);
+        app.add_plugins(leisure::LeisureJoin);
         app.add_plugins((water::WaterJoin, army::ArmyJoin, bay::BayJoin))
             .insert_resource(chart::chart())
             .insert_resource(saves::Slots(self.saves.clone()))

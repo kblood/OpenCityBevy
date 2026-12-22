@@ -100,6 +100,18 @@ fn box_grip(size: Vec3) -> Vec3 {
     Vec3::new(0.0, 0.1 * size.y, (0.15 - size.z / 2.0).min(0.0))
 }
 
+/// Both hands on something that somebody else draws: a fishing rod, a ball, a golf club, the stick of a machine.
+#[cfg_attr(feature = "game", derive(bevy::prelude::Component))]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Holds {
+    /// Where the left and the right palm are, from the feet: to the left, up and ahead, in metres.
+    pub hands: [Vec3; 2],
+    /// Closed round it, or flat against its sides.
+    pub fists: bool,
+    /// Bent over it, as with a golf club.
+    pub bent: bool,
+}
+
 /// Whether there are hands for a load meanwhile. It comes before any pastime.
 pub fn bears(doing: Doing) -> bool {
     doing.free() || matches!(doing, Doing::Talk | Doing::Flinch)
@@ -114,6 +126,7 @@ pub enum Load {
         middle: Vec3,
         hands: [Vec3; 2],
     },
+    Thing(Holds),
 }
 
 /// What the world says about a person right now.
@@ -715,6 +728,8 @@ impl Figure {
             _ if let Some(load) = self.load(n) => match load {
                 Load::Box(_) => "bear",
                 Load::Body { .. } => "haul",
+                Load::Thing(h) if h.bent => "putt",
+                Load::Thing(_) => "bear",
             },
             _ if let Some(up) = self.rising.filter(|_| n.doing.free()) => up,
             Doing::Aim(_) | Doing::Fire(_) | Doing::Reload if n.seat.is_some() => "stand",
@@ -795,10 +810,11 @@ impl Figure {
         let fist = poses().get(self.clip).hit.is_some() || self.clip.starts_with("guard");
         let holds = self.hold().is_some();
         let two = matches!(self.hold(), Some(Hold::Long | Hold::Bat));
-        let flat = matches!(load, Some(Load::Box(_))) || self.rising.is_some() || n.water.is_some();
+        let round = |fists: bool| matches!(load, Some(Load::Thing(h)) if h.fists == fists);
+        let flat = matches!(load, Some(Load::Box(_))) || round(false) || self.rising.is_some() || n.water.is_some();
         let open = flat || matches!(n.doing, Doing::HandsUp | Doing::Cower | Doing::Talk);
         for (i, g) in self.grip.iter_mut().enumerate() {
-            let grips = n.seat.is_some_and(|s| s.hands.is_some()) || matches!(load, Some(Load::Body { .. }));
+            let grips = n.seat.is_some_and(|s| s.hands.is_some()) || matches!(load, Some(Load::Body { .. })) || round(true);
             let closed = fist || grips || busy.grips(i) || if i == self.armed { holds } else { two || holds && n.doing.aim().is_some() };
             *g += (if closed {
                 1.0
@@ -893,15 +909,19 @@ impl Figure {
                     let down = smooth(1.0 - (self.takes - 1.0).abs());
                     [0, 1].map(|i| inverse.transform_point3(before[i].lerp(hands[i], down)))
                 }
+                Load::Thing(h) => h.hands,
             };
             [0, 1].map(|i| {
-                // The hand lies along the side of a box, and in one line with the arm that pulls.
+                // The hand lies along the side of a box or a ball, and in one line with the arm that pulls or holds on.
                 let (elbow, way) = match load {
                     Load::Box(_) => (Vec3::new(1.0, -0.2, -0.3), Vec3::new(0.0, -0.3, 1.0)),
                     Load::Body { .. } => (Vec3::new(0.6, -0.4, -1.0), palms[i] - shoulder(i)),
+                    Load::Thing(h) if h.fists => (Vec3::new(0.5, -1.0, -0.2), palms[i] - shoulder(i)),
+                    Load::Thing(_) => (Vec3::new(0.8, -1.0, -0.2), Vec3::new(0.0, 0.6, 1.0)),
                 };
                 let way = way.normalize_or(Vec3::Z);
-                let arm = self.arm(i, shoulder(i), palms[i] - way * f.palm, elbow * Vec3::new(SIDE[i], 1.0, 1.0), 0.0);
+                let deep = if matches!(load, Load::Thing(_)) { self.grasp(i) } else { f.palm };
+                let arm = self.arm(i, shoulder(i), palms[i] - way * deep, elbow * Vec3::new(SIDE[i], 1.0, 1.0), 0.0);
                 Arm { hand: Quat::from_rotation_arc(arm.lower * Vec3::NEG_Y, way) * arm.lower, ..arm }
             })
         } else if self.busy == Doing::Guitar {

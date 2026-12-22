@@ -83,6 +83,8 @@ They know only what somebody saw or told them. Out of sight, other clothes or an
 
 Sawgrass Tower stands downtown. Its lobby is open to everybody. Lifts go to the 30th floor, where nobody is welcome, and there is room for a helicopter on the roof.
 
+For fun there is a park on the open ground south of the hospital, with six holes of mini golf, a basketball court and an arcade with a small game of our own. Behind the High Street is an air-gun range. You can fish from the mole, the pontoons and the lake's jetty; the fish buyer on the quay pays for the catch and sells a rod with which you can fish from a boat (`R`). All of them are on the map. `E` begins and ends each, the left mouse button or `Space` does the rest, and your best results are kept.
+
 The pause menu lists the keys under Controls, where most can be changed.
 
 ## Build and run

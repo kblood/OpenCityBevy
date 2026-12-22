@@ -2,7 +2,7 @@
 //! the HUD then shows less, but works.
 
 use bevy::prelude::*;
-use std::{collections::BTreeMap, path::PathBuf};
+use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 
 /// What lies round the city, for both maps. **Core** puts it together from the water, the aircraft and the army. The map is drawn anew
 /// when it changes.
@@ -147,6 +147,32 @@ pub struct Scope(pub bool);
 /// because each redraws the whole HUD.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct Veil(pub f32);
+
+/// A game within the game (`Focus::Play`) explains itself: this box takes the place of the tips while it has a text. `{fire}` and so
+/// on are the player's own keys. **Core** passes it on from whoever runs the game.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct GameCard {
+    pub title: String,
+    pub text: String,
+    pub hint: String,
+    /// The cross in the middle, as when aiming.
+    pub cross: bool,
+    /// A picture of the game's own, such as an arcade cabinet's. It fills the screen, with `title` over it and `text` below.
+    pub picture: Option<Drawing>,
+}
+/// Four bytes a dot, row by row from the top. `count` is another one for every new picture.
+#[derive(Clone, Debug)]
+pub struct Drawing {
+    pub width: u32,
+    pub height: u32,
+    pub count: u32,
+    pub dots: Arc<Vec<u8>>,
+}
+impl PartialEq for Drawing {
+    fn eq(&self, other: &Self) -> bool {
+        self.count == other.count
+    }
+}
 
 /// The player's last press came from a pad. Written here; **combat** wants more help with aiming then, and prompts name buttons.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]

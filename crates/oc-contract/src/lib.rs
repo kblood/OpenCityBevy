@@ -125,6 +125,8 @@ impl Pressed {
 pub enum Focus {
     #[default]
     Game,
+    /// A game within the game has the keys, such as a throw at the hoop. The view still turns, and the city goes on.
+    Play,
     /// A shop, the phone or another menu is open.
     Menu,
     Paused,

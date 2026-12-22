@@ -51,5 +51,6 @@ impl Plugin for SystemsPlugin {
             JoinPlugin { saves: self.saves.clone().unwrap_or_else(Store::usual) },
         ));
         app.add_plugins(oc_citylife::plugin::CitylifePlugin);
+        app.add_plugins(oc_leisure::plugin::LeisurePlugin);
     }
 }

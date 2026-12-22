@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 
 pub use crate::{
-    figure::{Carries, Perch},
+    figure::{Carries, Holds, Perch},
     looks::{FieldDress, Looks},
     swim::{Afloat, Way},
 };

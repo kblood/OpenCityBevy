@@ -1,0 +1,168 @@
+//! Where everything is in the city: the leisure park on the empty square south of the hospital road, the air-gun range behind the
+//! High Street, and the fishing spots on the mole, the pontoons and the lake's jetty.
+
+use crate::{fish::Waters, golf, hoops, range};
+use glam::{Vec2, Vec3};
+use oc_city::collide::World;
+use std::f32::consts::{FRAC_PI_2, PI};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fun {
+    Hoops,
+    Arcade,
+    Range,
+    Golf,
+    /// A place among [`PIERS`].
+    Pier(usize),
+    /// The fish buyer.
+    Stall,
+}
+
+/// A place to fish from: where one stands, about how high, and which way the water is.
+pub struct Pier {
+    pub name: &'static str,
+    pub at: Vec3,
+    pub yaw: f32,
+    pub waters: Waters,
+    /// Where the sign with the rods stands.
+    pub sign: Vec2,
+}
+const fn pier(name: &'static str, at: (f32, f32, f32), yaw: f32, waters: Waters, sign: (f32, f32)) -> Pier {
+    Pier { name, at: Vec3::new(at.0, at.1, at.2), yaw, waters, sign: Vec2::new(sign.0, sign.1) }
+}
+pub const PIERS: [Pier; 5] = [
+    pier("the mole", (624.0, 0.62, -152.2), PI, Waters::Harbour, (626.6, -152.5)),
+    pier("the end of the mole", (637.0, 0.62, -152.2), PI, Waters::Harbour, (639.6, -152.5)),
+    pier("the south pontoon", (650.9, -1.45, 54.5), FRAC_PI_2, Waters::Harbour, (650.6, 55.6)),
+    pier("the north pontoon", (650.9, -1.45, 414.5), FRAC_PI_2, Waters::Harbour, (650.6, 415.6)),
+    pier("the lake jetty", (-190.0, 0.14, 581.7), 0.0, Waters::Lake, (-191.0, 581.0)),
+];
+
+/// The arcade's middle, and its three cabinets. Whoever plays looks north.
+pub const ARCADE: Vec2 = Vec2::new(84.0, 60.0);
+pub const CABINETS: [Vec2; 3] = [Vec2::new(81.8, 58.4), Vec2::new(84.0, 58.4), Vec2::new(86.2, 58.4)];
+/// Metres from a cabinet's middle to whoever plays it.
+pub const PLAYS: f32 = 0.76;
+/// Where to talk to the keepers, who stand behind counters.
+pub const GOLF_DESK: Vec2 = Vec2::new(51.0, 66.6);
+pub const RANGE_DESK: Vec2 = Vec2::new(70.0, 215.6);
+pub const STALL: Vec2 = Vec2::new(606.9, 76.0);
+pub const COURT: Vec2 = Vec2::new(112.0, 44.0);
+
+/// Somebody who works here: where, looking which way, and the seed of their looks.
+pub struct Keeper {
+    pub at: Vec2,
+    pub yaw: f32,
+    pub seed: u32,
+    pub name: &'static str,
+    pub greets: &'static str,
+}
+pub const KEEPERS: [Keeper; 3] = [
+    Keeper { at: Vec2::new(51.0, 64.2), yaw: 0.0, seed: 90_211, name: "Greenkeeper", greets: "Six holes, par fifteen. Mind the mill." },
+    Keeper {
+        at: Vec2::new(73.4, 214.6),
+        yaw: -FRAC_PI_2,
+        seed: 90_422,
+        name: "Range master",
+        greets: "Three rounds of eight. Point it north and nowhere else.",
+    },
+    Keeper {
+        at: Vec2::new(609.6, 76.0),
+        yaw: -FRAC_PI_2,
+        seed: 90_633,
+        name: "Fish buyer",
+        greets: "Fresh fish, fair price. I have rods as well.",
+    },
+];
+
+/// Whether a place on foot belongs to one of the games: which, and how far one is from it.
+pub fn near(at: Vec3) -> Option<(Fun, f32)> {
+    let p = Vec2::new(at.x, at.z);
+    let mut best: Option<(Fun, f32)> = None;
+    let mut offer = |fun: Fun, place: Vec2, reach: f32| {
+        let d = p.distance(place);
+        if d < reach && best.is_none_or(|b| d < b.1) {
+            best = Some((fun, d));
+        }
+    };
+    offer(Fun::Hoops, hoops::SPOTS[0], 3.2);
+    for c in CABINETS {
+        offer(Fun::Arcade, c + Vec2::Y * PLAYS, 1.0);
+    }
+    offer(Fun::Range, RANGE_DESK, 2.2);
+    offer(Fun::Golf, GOLF_DESK, 2.0);
+    offer(Fun::Stall, STALL, 1.8);
+    for (i, pier) in PIERS.iter().enumerate().filter(|q| (q.1.at.y - at.y).abs() < 1.2) {
+        offer(Fun::Pier(i), Vec2::new(pier.at.x, pier.at.z), 1.7);
+    }
+    best
+}
+
+/// For the map: a name of its own, and the place.
+pub fn marks() -> Vec<(String, Vec3)> {
+    let ground = |p: Vec2| Vec3::new(p.x, 0.2, p.y);
+    let mut out = vec![
+        ("leisure/golf".to_owned(), ground(GOLF_DESK)),
+        ("leisure/arcade".to_owned(), ground(ARCADE)),
+        ("leisure/court".to_owned(), ground(COURT)),
+        ("leisure/range".to_owned(), ground(RANGE_DESK)),
+        ("leisure/stall".to_owned(), ground(STALL)),
+    ];
+    out.extend(PIERS.iter().enumerate().map(|(i, p)| (format!("leisure/pier-{i}"), p.at)));
+    out
+}
+
+const SEA: f32 = -2.0;
+const LAKE: (Vec2, f32) = (Vec2::new(-190.0, 600.0), 160.0);
+const POND: f32 = -0.25;
+pub fn in_lake(p: Vec2) -> bool {
+    p.distance(LAKE.0) < LAKE.1
+}
+/// The level of open water at a place where a float can lie: deep enough, with nothing over it.
+pub fn water(world: &World, p: Vec2) -> Option<f32> {
+    let bed = (world.shore?.bed)(p);
+    let level = if in_lake(p) { POND } else { SEA };
+    let top = world.ground(p, 4.0, 0.2);
+    (bed < level - 0.4 && top < level).then_some(level)
+}
+
+/// Where the lamps hang, over the pavement, and how far they light.
+pub fn lamps() -> Vec<(Vec3, f32)> {
+    let (c, r) = (golf::COURSE, range::STAND);
+    let at = |x: f32, y: f32, z: f32, reach: f32| (Vec3::new(x, y, z), reach);
+    vec![
+        at(c.x + 13.0, 4.0, c.y + 18.0, 15.0),
+        at(c.x + 27.0, 4.0, c.y + 18.0, 15.0),
+        at(c.x + 41.0, 4.0, c.y + 18.0, 14.0),
+        at(COURT.x - 8.2, 5.0, COURT.y, 13.0),
+        at(COURT.x + 8.2, 5.0, COURT.y, 13.0),
+        at(ARCADE.x, 2.9, ARCADE.y + 1.2, 9.0),
+        at(r.x, 2.8, r.z + 1.0, 9.0),
+        at(r.x - 9.5, 4.5, r.z - 16.0, 13.0),
+        at(r.x + 9.5, 4.5, r.z - 16.0, 13.0),
+        at(609.0, 2.5, 76.0, 7.0),
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_place_answers_where_its_player_stands() {
+        let feet = |p: Vec2| Vec3::new(p.x, 0.16, p.y);
+        for (p, fun) in [(GOLF_DESK, Fun::Golf), (RANGE_DESK, Fun::Range), (STALL, Fun::Stall), (hoops::SPOTS[0], Fun::Hoops)] {
+            assert_eq!(near(feet(p)).map(|n| n.0), Some(fun));
+        }
+        assert_eq!(near(feet(CABINETS[2] + Vec2::Y * PLAYS)).map(|n| n.0), Some(Fun::Arcade));
+        for (i, p) in PIERS.iter().enumerate() {
+            assert_eq!(near(p.at).map(|n| n.0), Some(Fun::Pier(i)));
+        }
+        assert_eq!(near(Vec3::new(79.0, 0.16, 90.0)), None);
+        assert_eq!(near(PIERS[0].at - Vec3::Y * 3.0), None, "not from the water below");
+        // The hospital's door, the cash machines and the race over the square have their own ground.
+        for (_, at) in marks().iter().filter(|m| m.1.x < 200.0 && m.1.z < 100.0 && m.1.x > 0.0) {
+            assert!(at.z > 20.0 && at.z < 70.0, "{at}");
+        }
+    }
+}
