@@ -29,6 +29,9 @@ const DOZE: (f32, f32) = (15.0, 40.0);
 const CAPS: [(Kind, usize); 7] =
     [(Kind::Squirrel, 4), (Kind::Raccoon, 2), (Kind::Rat, 4), (Kind::Iguana, 3), (Kind::Gecko, 4), (Kind::Opossum, 1), (Kind::Frog, 5)];
 
+/// Steps between two looks at who comes: a tenth of a second.
+const REACTS: usize = 3;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Doing {
     Idle,
@@ -85,6 +88,7 @@ pub struct Smalls {
     pub list: Vec<Small>,
     luck: Luck,
     told: u32,
+    tick: usize,
 }
 
 fn about(kind: Kind, s: &Senses) -> bool {
@@ -483,7 +487,7 @@ impl Small {
 
 impl Smalls {
     pub fn new(seed: u64) -> Smalls {
-        Smalls { list: Vec::new(), luck: Luck(seed), told: 0 }
+        Smalls { list: Vec::new(), luck: Luck(seed), told: 0, tick: 0 }
     }
     fn once(&mut self, told: &mut Told, bit: u32, text: &str) {
         if self.told & 1 << bit == 0 {
@@ -585,10 +589,14 @@ impl Smalls {
         for i in 0..self.list.len() {
             let mut b = self.list[i];
             b.body.keep();
-            self.react(&mut b, s, places, told);
+            // In the city there are a hundred people and cars to look at: each does so in another step.
+            if (self.tick + i).is_multiple_of(REACTS) {
+                self.react(&mut b, s, places, told);
+            }
             b.step(s, places, told, dt);
             self.list[i] = b;
         }
+        self.tick = self.tick.wrapping_add(1);
     }
 
     fn react(&mut self, b: &mut Small, s: &Senses, places: &Places, told: &mut Told) {

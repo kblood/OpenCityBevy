@@ -171,6 +171,17 @@ impl Told {
                 }
                 if there || self.met.is_empty() { Some(there) } else { (t > number(1, 60.0)).then_some(false) }
             }
+            // Runs after its mark until it is over, and taps E whenever the hint line has one of these words.
+            "see-out" => {
+                let mark = w.blips.0.get("encounters/now").map(|b| flat(b.at));
+                if let Some(to) = mark.filter(|_| w.me.seated.is_none()) {
+                    play.walk(w, hands, to, true, 1.2);
+                }
+                if text.split('|').any(|x| w.prompt.text.contains(x)) && t % 1.0 < 0.12 {
+                    hands.keys.push(KeyCode::KeyE);
+                }
+                if self.met.is_empty() { Some(true) } else { (t > number(1, 60.0)).then_some(false) }
+            }
             "over" => {
                 if self.met.is_empty() {
                     Some(true)

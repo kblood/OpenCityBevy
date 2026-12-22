@@ -343,6 +343,10 @@ impl World {
     pub fn remove(&mut self, key: u64) {
         self.extra.retain(|(k, _)| *k != key);
     }
+    /// For a copy of the world of one's own: without the boxes that came later and are farther than this from a place.
+    pub fn forget_beyond(&mut self, at: Vec2, far: f32) {
+        self.extra.retain(|(_, b)| Vec2::new(b.centre.x, b.centre.z).distance(at) < far + b.half.max_element());
+    }
 
     /// Visits every box in the cells a rectangle touches; a box in several cells is visited once.
     fn near(&self, min: Vec2, max: Vec2, mut visit: impl FnMut(&Obb)) {
@@ -679,6 +683,17 @@ mod tests {
             Obb::new(Vec3::new(-40.0, 1.0, 0.0), Vec3::new(4.0, 0.2, 10.0), 0.0, 0.2, Kind::Floor),
             Obb::new(Vec3::new(20.0, 1.0, 20.0), Vec3::new(4.0, 2.0, 1.0), 0.6, 0.0, Kind::Solid),
         ])
+    }
+
+    #[test]
+    fn a_copy_can_forget_loose_things_that_are_far_away() {
+        let mut w = wall();
+        let block = |x: f32, wide: f32| Obb::new(Vec3::new(x, 0.5, 0.0), Vec3::new(wide, 1.0, 1.0), 0.0, 0.0, Kind::Solid);
+        [(1, block(10.0, 1.0)), (2, block(90.0, 1.0)), (3, block(-90.0, 90.0))].into_iter().for_each(|(key, b)| w.put(key, b));
+        let all = w.clone();
+        w.forget_beyond(Vec2::ZERO, 50.0);
+        let keys = |w: &World| w.extras().iter().map(|(key, _)| *key).collect::<Vec<_>>();
+        assert_eq!((keys(&w), keys(&all), w.len()), (vec![1, 3], vec![1, 2, 3], all.len()));
     }
 
     #[test]
