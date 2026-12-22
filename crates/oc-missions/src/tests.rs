@@ -200,6 +200,66 @@ fn every_mission_can_be_won() {
     }
 }
 
+/// Whether somebody has a part from this goal on, whatever was chosen before it.
+fn has_part(runs: &mut [Run], id: &str, goal: usize) -> bool {
+    runs.iter_mut().any(|run| {
+        run.goal = goal;
+        run.needs_person(id)
+    })
+}
+
+/// Whoever has no part walks off when a goal begins: at once, before they have fired a shot, or in the middle of what they say.
+#[test]
+fn whoever_speaks_or_is_armed_has_a_part() {
+    let words = |name: &str| name.to_lowercase().split(' ').map(String::from).collect::<Vec<_>>();
+    let mut wrong = Vec::new();
+    for (id, m) in missions() {
+        let chosen: Vec<String> =
+            m.goals.iter().flat_map(|g| g.conditions()).filter(|c| !c.starts_with('!') && *c != SEEN).map(String::from).collect();
+        let map = made_up(&m);
+        let mut runs = [chosen, Vec::new()].map(|tags| Run::new(Arc::new(m.clone()), &map, tags).expect("all places"));
+        for (who, p) in &m.people {
+            if !has_part(&mut runs, who, p.from) {
+                wrong.push(format!("{id}: {who} ({:?}, armed with {:?}) comes for nothing", p.does, p.weapon));
+            }
+        }
+        for (n, g) in m.goals.iter().enumerate() {
+            let What::Talk { with, to, lines, .. } = &g.what else { continue };
+            // A talk with nobody, nowhere, is a call; only the side stories have scenes like that.
+            if with.is_empty() && to.is_none() && (m.side.is_none() || g.text.starts_with("Call ")) {
+                continue;
+            }
+            let said: Vec<(&str, &str)> = lines.iter().filter_map(|l| l.split_once(": ")).collect();
+            for who in said.iter().map(|l| l.0).collect::<BTreeSet<_>>() {
+                // Somebody may be on the phone in the middle of a scene, and says so.
+                if said.iter().any(|(name, line)| *name == who && line.contains("phone")) {
+                    continue;
+                }
+                let name = words(who).pop().unwrap_or_default();
+                let named = m.people.iter().filter(|(_, p)| p.from <= n && words(&p.name).contains(&name));
+                let there: Vec<&String> = named.map(|(id, _)| id).collect();
+                if !there.is_empty() && !there.iter().any(|id| has_part(&mut runs, id, n)) {
+                    wrong.push(format!("{id}: {who} speaks in goal {} and leaves", n + 1));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
+/// The two with the pistols in Low Season come with the run to the boat, come again with a second try, and are gone on the water.
+#[test]
+fn whoever_attacks_stays_for_the_goal_they_come_with() {
+    let m = missions().remove("low-season").expect("the mission");
+    let mut run = Run::new(Arc::new(m.clone()), &made_up(&m), Vec::new()).expect("all places");
+    let armed: Vec<&String> = m.people.iter().filter(|(_, p)| p.weapon.is_some()).map(|(id, _)| id).collect();
+    assert_eq!(armed, ["sash", "torch"]);
+    for (goal, there) in [(3, false), (4, true), (5, false)] {
+        run.goal = goal;
+        assert!(armed.iter().all(|id| run.needs_person(id) == there), "goal {}", goal + 1);
+    }
+}
+
 /// Every goal of every mission, lost in every way it can be, and won after a retry from that same goal.
 #[test]
 fn every_goal_can_be_lost_and_tried_again() {
