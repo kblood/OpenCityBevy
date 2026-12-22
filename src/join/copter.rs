@@ -47,7 +47,7 @@ impl Part {
     /// Its mesh about its pivot, with a skin of the texture array.
     pub fn mesh(&self, skin: usize) -> (Mesh, bevy::camera::primitives::Aabb) {
         let mut b = Builder::default();
-        let code = if self.name == "glass" { PANE } else { CAR };
+        let code = if matches!(self.name.as_str(), "glass" | "rotor_blur") { PANE } else { CAR };
         let paint = Paint { colour: [255; 3], code, layer: Layer::Cars as u8 + skin as u8 };
         let pivot = Vec3::from(self.pivot);
         for t in self.vertices.chunks_exact(3) {

@@ -14,7 +14,7 @@ use oc_army::{
     facts::Kind,
     wants::{self as army, ArmyVehicle, Gunship, SmokeCloud, Soldier},
 };
-use oc_contract::{Body, Clock, Phase};
+use oc_contract::{Body, Clock, Phase, Seated};
 use oc_vehicles::{blast, wants as vehicles};
 use std::path::Path;
 use {
@@ -36,7 +36,7 @@ const SOOT: u32 = 0x2e_2c2a;
 pub struct ArmyJoin;
 impl Plugin for ArmyJoin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (stars, fronts, blasts, shots, smokes, uniforms, hums).in_set(Between::Begin))
+        app.add_systems(Update, (stars, spotted, fronts, blasts, shots, smokes, uniforms, inside, hums).in_set(Between::Begin))
             .add_systems(Update, ((mount, turn).chain(), fly).in_set(Phase::Show).run_if(resource_exists::<Kit>));
     }
 }
@@ -45,6 +45,11 @@ impl Plugin for ArmyJoin {
 
 fn stars(mut asked: MessageReader<army::SetStars>, mut set: MessageWriter<police::SetStars>) {
     set.write_batch(asked.read().map(|s| police::SetStars { stars: s.stars }));
+}
+
+/// What a soldier sees, the police know.
+fn spotted(mut ours: MessageReader<army::Spotted>, mut theirs: MessageWriter<police::Spotted>) {
+    theirs.write_batch(ours.read().map(|_| police::Spotted));
 }
 
 fn fronts(ours: Res<army::ArmyFront>, mut theirs: ResMut<police::ArmyFront>) {
@@ -85,10 +90,26 @@ fn smokes(clouds: Query<(&Body, &SmokeCloud)>, mut cops: ResMut<police::Smokes>,
 }
 
 /// THE PLACE FOR THE UNIFORMS. Until the figures draw field dress, soldiers wear its colours over an officer's clothes. The figures
-/// lane has a component for it: write that here instead of `Colours`.
+/// lane has `FieldDress` for it (port/figures-3), with the very fields of `Uniform`: write that here instead of `Colours`.
 fn uniforms(mut commands: Commands, soldiers: Query<(Entity, &Soldier), Changed<Soldier>>) {
     for (e, Soldier { uniform: u }) in &soldiers {
         commands.entity(e).try_insert(figures::Colours { top: u.vest, legs: u.trousers, hat: Some(u.helmet) });
+    }
+}
+
+/// Nobody sees who sits in closed armour; from the truck they look out.
+fn inside(
+    mut commands: Commands,
+    people: Query<(Entity, Option<&Seated>, Has<figures::Inside>), Or<(Changed<Seated>, With<figures::Inside>)>>,
+    vehicles: Query<&ArmyVehicle>,
+) {
+    for (who, sits, hidden) in &people {
+        let closed = sits.and_then(|s| vehicles.get(s.car).ok()).is_some_and(|v| v.kind != Kind::Truck);
+        match (closed, hidden) {
+            (true, false) => _ = commands.entity(who).try_insert(figures::Inside),
+            (false, true) => _ = commands.entity(who).try_remove::<figures::Inside>(),
+            _ => {}
+        }
     }
 }
 
@@ -254,8 +275,10 @@ mod tests {
         let fleet: Vec<Model> = ARMY.iter().map(|id| Model::read(&car_file(&assets, id, "json")).unwrap()).collect();
         let blank = || (Mesh3d::default(), MeshMaterial3d::default(), Aabb::default(), bevy::camera::visibility::NoAutoAabb);
         let mut meshes = 0;
-        let kit = read(&assets, &fleet, 0, |(mesh, _)| {
+        let kit = read(&assets, &fleet, 0, |(mesh, bounds)| {
             assert!(mesh.count_vertices() > 0);
+            // About its own pivot: nothing hangs far below it, as it did when the pivot was taken off twice.
+            assert!(bounds.center.y - bounds.half_extents.y > -1.0, "{bounds:?}");
             meshes += 1;
             blank()
         });

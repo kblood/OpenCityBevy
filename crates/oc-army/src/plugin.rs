@@ -171,6 +171,8 @@ struct Army {
     next_say: f64,
     next_people: f64,
     next_spotted: f64,
+    /// When the helicopter's crew last saw the player.
+    ship_saw: f64,
     /// Shots or blows against a guard, for the depot's alarm.
     noise: bool,
 }
@@ -208,6 +210,7 @@ impl Default for Army {
             next_say: 0.0,
             next_people: 0.0,
             next_spotted: 0.0,
+            ship_saw: f64::NEG_INFINITY,
             noise: false,
         }
     }

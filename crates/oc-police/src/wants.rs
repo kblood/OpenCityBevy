@@ -30,6 +30,11 @@ pub struct SetStars {
     pub stars: u8,
 }
 
+/// Somebody on the side of the police sees the player at this moment and knows them, as if an officer did: soldiers send it about
+/// once a second. **This crate answers**, if there are stars.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Spotted;
+
 /// The handcuffs are on the player. **Combat answers** (its message of the same name) with the way to the station and `Setback`.
 /// If no `Setback` comes within ten seconds, this crate sends it and moves the player to [`STATION`] itself.
 #[derive(Message, Clone, Copy, Debug)]
