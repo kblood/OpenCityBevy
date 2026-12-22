@@ -584,6 +584,8 @@ struct Heard {
     on: f32,
     /// Seconds the horn still sounds.
     horn: f32,
+    /// Seconds its alarm still howls.
+    alarm: f32,
     speed: f32,
     crash: Option<(f64, f32)>,
     blink: f32,
@@ -780,7 +782,17 @@ fn cars(
         if vehicle.horn || horn.is_some_and(|h| h.sounding) {
             heard.horn = heard.horn.max(drive::SHORTEST_HORN);
         }
-        if heard.horn > 0.0 {
+        // A car that calls for its owner blinks, sounds its horn and has nobody at the wheel. Every other one has a real alarm.
+        let calls = vehicle.horn && vehicle.blinker == 2 && vehicle.shape > 0.0 && (heard.alarm > 0.0 || vehicle.seats[0].is_none());
+        if calls && Chance(holder).unit() < 0.5 {
+            // Longer than the horn is quiet between two beats.
+            heard.alarm = 0.8;
+        }
+        if heard.alarm > 0.0 {
+            heard.alarm -= clock.dt;
+            heard.horn = 0.0;
+            studio.hold((holder, part::HORN), "car_alarm", at, 1.0, pitch, 0.09);
+        } else if heard.horn > 0.0 {
             heard.horn -= clock.dt;
             let (name, own_pitch, gain) = horn.map_or_else(|| drive::horn(&vehicle.model), |h| (h.sound, h.pitch, h.volume));
             studio.hold((holder, part::HORN), name, at, gain, own_pitch * pitch, 0.09);
@@ -875,6 +887,7 @@ fn steps(
     pressed: Res<Pressed>,
     town: Option<Res<Town>>,
     people: Query<(Entity, &Body, Option<&Act>, Has<Cast>), Walking>,
+    vehicles: Query<(&Body, &Vehicle)>,
     filming: Option<Res<Filming>>,
     mut walkers: Local<HashMap<Entity, Walker>>,
 ) {
@@ -914,7 +927,9 @@ fn steps(
             Foot::Land(gain) => (gain.max(0.5) * 1.3, 0.8),
         };
         let ground = town.as_ref().map_or(Ground::Pavement, |t| steps::ground(&t.city, body.at));
+        let on_car = |(car, v): (&Body, &Vehicle)| steps::on_car(body.at, car.at, car.yaw) && Make::of(&v.model) == Make::Car;
         let name = match ground {
+            _ if body.at.y > 0.5 && vehicles.iter().any(on_car) => "step_metal",
             Ground::Grass => "step_grass",
             Ground::Wood => "step_wood",
             Ground::Water => "stroke",

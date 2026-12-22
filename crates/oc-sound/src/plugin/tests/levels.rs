@@ -503,6 +503,8 @@ fn weapons_rescue_and_the_table_are_heard_where_one_stands() {
         ("clang", 8.0),
         ("winch", 10.0),
         ("medkit", 1.5),
+        ("pickup", 1.0),
+        ("cuffs", 1.5),
         ("rustle", 1.5),
         ("camera_shutter", 0.0),
         ("meal", 1.5),

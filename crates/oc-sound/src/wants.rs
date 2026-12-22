@@ -121,7 +121,7 @@ pub struct Lightning {
 pub struct Wields(pub &'static str);
 
 /// Put this on an entity with a `Body`, or with only a `Transform`, and it hums until the component goes: `"rotor"` on a helicopter, `"propeller"` on an
-/// aeroplane, `"klaxon"` where an alarm goes on, `"car_alarm"` on a car that was broken into. Boats get the engine of their model
+/// aeroplane, `"klaxon"` where an alarm goes on. Boats get the engine of their model
 /// whatever they ask for, so core can copy the `Drone` of the water and air crates as it is.
 #[cfg_attr(feature = "game", derive(Component))]
 #[derive(Clone, Copy, Debug)]

@@ -107,7 +107,28 @@ pub fn crow() -> Vec<f32> {
     })
 }
 
-/// A goose calls twice through the nose; higher it is a duck, much lower a donkey.
+/// A donkey: in with a squeak, out with a roar, three times, each weaker. Higher it is a zebra.
+pub fn donkey() -> Vec<f32> {
+    let mut dice = Chance(316);
+    let (mut voice, mut a) = (Voice::default(), 0.0);
+    make(2.75, |t| {
+        a += (noise(&mut dice) - a) * 0.45;
+        let n = (t / 0.92).floor().min(2.0);
+        let (local, loud) = (t - n * 0.92, 1.0 - 0.22 * n);
+        if local < 0.36 {
+            let p = voice.next(610.0 + 420.0 * local);
+            ((1.2 * throat(p, 0.5)).tanh() * 0.3 + a * 0.34) * loud * hill(local, 0.34, 0.05, 0.08)
+        } else {
+            let out = local - 0.38;
+            let p = voice.next(262.0 - 95.0 * out.max(0.0));
+            // The breath flutters in the throat.
+            let flutter = 0.72 + 0.28 * (TAU * 27.0 * t).sin();
+            ((1.8 * throat(p, 1.0)).tanh() * 0.52 + a * 0.18) * flutter * loud * hill(out, 0.5, 0.04, 0.2)
+        }
+    })
+}
+
+/// A goose calls twice through the nose.
 pub fn gaggle() -> Vec<f32> {
     let mut dice = Chance(315);
     let (mut voice, mut a) = (Voice::default(), 0.0);
@@ -127,7 +148,7 @@ mod tests {
 
     #[test]
     fn every_voice_is_loud_enough_and_ends_softly() {
-        for (i, voice) in [moo, baa, oink, cluck, crow, gaggle].into_iter().enumerate() {
+        for (i, voice) in [moo, baa, oink, cluck, crow, donkey, gaggle].into_iter().enumerate() {
             let wave = voice();
             let peak = wave.iter().fold(0.0f32, |m, s| m.max(s.abs()));
             let offset = wave.iter().sum::<f32>() / wave.len() as f32;
