@@ -715,3 +715,34 @@ fn every_group_is_or_are_here() {
     let read = GROUPS.each_ref().map(|g| g.found_at("Net Shed"));
     assert_eq!(read, ["NET SHED: THE COURTESY IS HERE", "NET SHED: THE TIDE IS HERE", "NET SHED: THE CIVIC STEWARDS ARE HERE"]);
 }
+
+#[test]
+fn nobody_stands_or_walks_where_a_helicopter_lands() {
+    let mut play = Play::new("sawgrass-tower", 2);
+    let Place { l, nav, world } = play.p;
+    assert_eq!(l.pads, [(l.marks.iter().find(|m| m.0 == "helipad").unwrap().1, 7.0)]);
+    let (pad, far) = l.pads[0];
+    let gap = |p: Vec3| if (p.y - pad.y).abs() < 2.0 { flat(p - pad).length() } else { f32::MAX };
+    let stops: Vec<Vec3> = l.guards.iter().flat_map(|g| g.stops.iter().map(|s| s.at)).filter(|p| gap(*p) < f32::MAX).collect();
+    assert!(stops.len() > 5 && stops.iter().all(|p| gap(*p) > far + 1.0));
+    // From every post up there to every other, and in from the middle, where somebody may be after a fight.
+    for (a, b) in stops.iter().flat_map(|a| stops.iter().map(move |b| (*a, *b))) {
+        let way = nav.path(world, a, b, false).unwrap();
+        for w in way.windows(2) {
+            let near = (0..=10).map(|t| gap(w[0].lerp(w[1], t as f32 / 10.0))).fold(f32::MAX, f32::min);
+            assert!(near > far - 0.3, "{near} m from the middle, from {} to {}", a - l.at, b - l.at);
+        }
+    }
+    assert!(nav.path(world, pad, stops[0], false).is_some());
+    // Round after round, with the steps aside that they make for each other. The largest rotor reaches 5.4 m.
+    play.squad.guards.retain(|g| gap(g.at) < f32::MAX);
+    let mut met: HashSet<usize> = HashSet::new();
+    for _ in 0..1500 {
+        play.step(None, false);
+        for g in &play.squad.guards {
+            assert!(gap(g.at) > 6.3, "{} m from the middle", gap(g.at));
+            met.extend(stops.iter().position(|s| s.distance(g.at) < 0.6));
+        }
+    }
+    assert_eq!(met.len(), stops.len(), "they still go everywhere");
+}
