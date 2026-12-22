@@ -1,0 +1,119 @@
+{
+  "id": "the-regatta",
+  "name": "The Regatta",
+  "giver": "Iona Vale",
+  "giver_seed": 4101,
+  "about": "One yacht, one jacket, one key, one list. Your name is on the guest list, under \"staff\".",
+  "call": [
+    "Iona: The party has begun. They're at anchor, and they're thirsty.",
+    "Remy: Are you coming?",
+    "Iona: I've never been on a boat. There is only one way out, and it's wet.",
+    "Iona: The seaplane dock, at the quay. Look patient."
+  ],
+  "pays": 3800,
+  "after": ["guest-list"],
+  "start": [605.3, 226.0],
+  "people": {
+    "iona": { "name": "Iona", "seed": 4101, "at": [605.3, 229.0], "yaw": 3.1416, "does": "waits" },
+    "birdie": { "name": "Birdie", "seed": 4403, "rides": "pelican", "does": "waits" },
+    "lucian": { "name": "Lucian Fairweather", "seed": 4803, "rides": "yacht", "does": "waits" },
+    "loom": { "name": "Bertrand Loom", "seed": 4901, "rides": "yacht", "does": "waits" },
+    "mara": { "name": "Mara", "seed": 4301, "rides": "yacht", "does": "waits" },
+    "guard": { "name": "the Stewards' boat", "seed": 5004, "drives": "white", "does": "hunts", "from": 14 }
+  },
+  "cars": {
+    "ski": { "name": "the yellow jet ski", "model": "gannet_jetski", "paint": "#e0a02c", "at": [660.0, 226.0], "yaw": 1.5708 },
+    "pelican": { "name": "the Pelican", "model": "pelican_seaplane", "paint": "#e0ddd0", "at": [632.0, 238.6], "yaw": 1.5708 },
+    "yacht": { "name": "the yacht", "model": "heron_cruiser", "paint": "#f4f2ea", "at": [900.0, 120.0], "yaw": 1.5708 },
+    "white": { "name": "the Stewards' boat", "model": "skerry_speedboat", "paint": "#eef0ea", "at": [1010.0, 240.0], "yaw": -2.4, "from": 14 }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["iona"], "radius": 6.0, "text": "Talk to Iona at the seaplane dock.",
+      "lines": [
+        "Iona: They're drifting. No skipper. The judges have begun to notice.",
+        "Iona: Once round the buoys while he speaks. At the end there are fireworks.",
+        "Remy: And everybody looks up.",
+        "Iona: Everybody looks up. Key and list. The jacket will hang beside the wheel.",
+        "Remy: What if he talks to me?",
+        "Iona: He never talks to anybody. He talks at them. Nod at the full stops."
+      ] },
+    { "goal": "enter", "when": "guest-list/below", "car": "ski", "text": "Swim out to the jet ski you hid." },
+    { "goal": "go", "when": "guest-list/below", "car": "ski", "to": [850.0, 150.0], "radius": 12.0, "text": "Ride out to the party, and stop outside the lights.",
+      "says": ["Iona: Cut the engine before the music gets louder than you are."] },
+    { "goal": "collect", "when": "guest-list/below", "at": [[866.0, 141.0], [884.0, 130.0]], "radius": 6.0, "level": [-13.0, -4.0],
+      "text": "Dive under the lights to the anchor side. Hold {crouch}.",
+      "says": ["Remy: One breath. Forty metres. I only drive."] },
+    { "goal": "enter", "when": "guest-list/above", "car": "pelican", "text": "Get into the Pelican with Birdie.",
+      "says": ["Birdie: A party! I haven't been to a party since they asked me to stop landing on them!"] },
+    { "goal": "go", "when": "guest-list/above", "car": "pelican", "to": [1010.0, 330.0], "radius": 120.0, "level": [30.0, 260.0], "needs": ["birdie"],
+      "text": "Take off and fly round behind the party.",
+      "says": ["Birdie: Once round, so that they all look! Nobody suspects what waves at them!"] },
+    { "goal": "deliver", "when": "guest-list/above", "car": "pelican", "to": [840.0, 160.0], "radius": 55.0, "level": [-4.0, 2.0], "needs": ["birdie"],
+      "text": "Land beside the yacht and stop.",
+      "says": ["Birdie: Gently! Those are judges! They bruise, and then they write about it!"] },
+    { "goal": "enter", "car": "yacht", "text": "Climb aboard the yacht and take the wheel.",
+      "says": ["Planner: The skipper! At last! You're wet. Why are you wet? No, don't tell me. Drive."] },
+    { "goal": "talk", "with": ["lucian", "loom"], "radius": 20.0, "needs": ["mara"], "text": "Look patient.",
+      "lines": [
+        "Fairweather: Our skipper! I never forget a face. I don't know yours, so it must be new.",
+        "Remy: I only drive.",
+        "Fairweather: Splendid. Somebody has to.",
+        "Loom: Have we met?",
+        "Remy: I park inside the lines, Mr Loom.",
+        "Loom: Then no.",
+        "Fairweather: Once round the buoys, please. Slowly. I'm at my best when I pass."
+      ] },
+    { "goal": "collect", "car": "yacht", "at": [[1000.0, 60.0], [1010.0, -110.0], [860.0, -120.0]], "radius": 16.0, "shape": ["yacht", 0.5], "needs": ["lucian", "mara"],
+      "text": "Sail the yacht round the three buoys while Fairweather speaks.",
+      "says": [
+        "Fairweather: Friends! When I first saw this city, I asked: who does it belong to?",
+        "Fairweather: A clerk said: that's complicated. And I said: not for long!",
+        "Fairweather: Some people call it taking. I call it tidying. Nobody misses a mess.",
+        "Fairweather: And every one of those families will be thanked. There will be a bench."
+      ] },
+    { "goal": "deliver", "car": "yacht", "to": [880.0, 120.0], "radius": 14.0, "shape": ["yacht", 0.5], "needs": ["lucian", "mara"],
+      "text": "Bring the yacht back to where it lay, and stop.",
+      "says": ["Planner: Fireworks in one minute! Everybody look up when I say up!"] },
+    { "goal": "take", "thing": "the key and the list", "at": [880.0, 120.0], "seconds": 10.0, "radius": 26.0, "shape": ["yacht", 0.3], "needs": ["lucian", "mara"],
+      "text": "Stay at the wheel, and empty the jacket while they look up.",
+      "says": [
+        "Planner: Up!",
+        "Fairweather: And a hand for our skipper! One moment. It's written here. Remy...",
+        "Fairweather: Remy Marrow! Thank you, Remy Marrow!"
+      ] },
+    { "goal": "talk", "with": ["mara", "loom"], "radius": 26.0, "text": "Mara is looking at you.",
+      "lines": [
+        "Loom: Marrow? Marrow!",
+        "Fairweather: Mrs Silt, you've gone quite still. Is something the matter?",
+        "Mara: No. I was looking at the fireworks."
+      ] },
+    { "goal": "enter", "when": "guest-list/below", "car": "ski", "stars": 3, "stars_again": 3, "text": "Over the side. Get to the jet ski.",
+      "says": ["Loom: Stop the skipper!", "Fairweather: Let them finish clapping, Bertrand."] },
+    { "goal": "escape", "when": "guest-list/below", "from": "guard", "to": [790.0, -330.0], "radius": 80.0, "stars_again": 3,
+      "text": "Shake off the Stewards' boat, south towards the beach.",
+      "says": ["Steward: Halt! That jacket is a protected surface!"] },
+    { "goal": "enter", "when": "guest-list/above", "car": "pelican", "stars": 3, "stars_again": 3, "needs": ["birdie"], "text": "Over the side. Get to the Pelican.",
+      "says": ["Loom: Stop the skipper!", "Fairweather: Let them finish clapping, Bertrand."] },
+    { "goal": "go", "when": "guest-list/above", "car": "pelican", "to": [900.0, -420.0], "radius": 130.0, "level": [40.0, 300.0], "stars_again": 3, "needs": ["birdie"],
+      "text": "Take off and get away to the south.",
+      "says": ["Birdie: They're waving! No. They're shooting. It looks the same from here!"] },
+    { "goal": "lose_wanted", "stars_again": 3, "text": "Lose the police out here." },
+    { "goal": "deliver", "when": "guest-list/below", "car": "ski", "to": [690.0, -225.0], "radius": 14.0, "text": "Bring the jet ski in to the beach." },
+    { "goal": "deliver", "when": "guest-list/above", "car": "pelican", "to": [730.0, -250.0], "radius": 80.0, "level": [-4.0, 2.0], "needs": ["birdie"],
+      "text": "Land off the beach and stop.",
+      "says": ["Birdie: There! A beach! Beaches are just runways that people lie on!"] },
+    { "goal": "talk", "text": "Call Iona.",
+      "lines": [
+        "Remy: One key. One list, signed. There's a price beside every judge.",
+        "Iona: He wrote down the prices. How tidy of him.",
+        "Remy: He thanked me by name. In front of everybody.",
+        "Iona: I know. Now he can't say that a thief was there without saying thank you first.",
+        "Remy: Mara saw me.",
+        "Iona: What did she say?",
+        "Remy: Nothing.",
+        "Iona: She has been paid, then. By him, or by you. I would leave it at that."
+      ] }
+  ],
+  "thanks": "$n. I've added a line for the applause. It's a credit. Don't get used to it.",
+  "news": { "sol-y-asfalto": "Fireworks over the bay! They say the skipper got the longest applause of the night!" }
+}

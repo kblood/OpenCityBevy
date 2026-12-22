@@ -140,6 +140,21 @@ pub struct HitCar {
     pub way: Vec3,
 }
 
+/// Where a police boat goes. Written here in `Phase::Think`; **core** copies it to the water's own component of the same fields.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct Course {
+    pub to: Vec2,
+    /// Share of full throttle.
+    pub pace: f32,
+    /// Stops this many metres before.
+    pub stop: f32,
+}
+
+/// On officers in a boat who have not warned the player yet, or do not see them. **Core**, which lets officers in seats shoot from
+/// three stars on, waits until it is gone.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct Holds;
+
 /// A spike strip on the road, next to its `Body`. **Core draws it** from [`shapes::strip`]. It is flat, so it is not a solid.
 #[derive(Component, Clone, Debug)]
 pub struct SpikeStrip {

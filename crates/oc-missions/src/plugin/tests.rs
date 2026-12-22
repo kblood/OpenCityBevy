@@ -19,6 +19,8 @@ struct Log {
     placed: Vec<String>,
     freed: usize,
     news: Vec<RadioNews>,
+    /// What the guards were told, and how many stars there are to be.
+    orders: Vec<String>,
 }
 
 const DT: f32 = 0.05;
@@ -148,11 +150,19 @@ fn dens(
     mut placed: MessageReader<PlaceThing>,
     mut freed: MessageReader<Unreserve>,
     mut news: MessageReader<RadioNews>,
+    mut truce: MessageReader<SetTruce>,
+    mut alarm: MessageReader<SetAlarm>,
+    mut stars: MessageReader<SetWanted>,
     mut answer: MessageWriter<Reserved>,
 ) {
     for r in asked.read() {
-        answer.write(Reserved { by: r.by.clone(), hideout: r.hideout.clone(), refused: String::new() });
+        // Nobody makes a place fresh around the player.
+        let refused = if r.fresh && r.hideout == "roof" { "inside" } else { "" };
+        answer.write(Reserved { by: r.by.clone(), hideout: r.hideout.clone(), refused: refused.into() });
     }
+    log.orders.extend(truce.read().map(|t| format!("truce {}", t.on)));
+    log.orders.extend(alarm.read().map(|a| format!("alarm {}", a.on)));
+    log.orders.extend(stars.read().map(|s| format!("stars {}", s.stars)));
     log.placed.extend(placed.read().map(|p| p.key.clone()));
     log.freed += freed.read().count();
     log.news.extend(news.read().cloned());
@@ -179,6 +189,40 @@ const JOB: &str = r##"{ "id": "job", "name": "The Job", "giver": "Ada Bell", "gi
     "goals": [ { "goal": "enter", "car": "van", "text": "Take the van." },
                { "goal": "eliminate", "who": ["man"], "needs": ["friend"], "text": "Take the man down." },
                { "goal": "deliver", "to": [1.7, -60], "car": "van", "text": "Bring the van." } ] }"##;
+
+/// Somebody who runs, drives off with a friend and gets out again, and who is not to be hurt.
+const RUNNER: &str = r##"{ "id": "job", "name": "The Runner", "giver": "Ada Bell", "giver_seed": 1, "about": "Stay close.", "pays": 100,
+    "start": [-60, 7], "unarmed": true,
+    "people": { "cy": { "name": "Cy", "seed": 2, "at": [7, 60], "does": "flees", "later": [[1, "hatch"], [2, null]] },
+                "di": { "name": "Di", "seed": 3, "rides": "hatch", "does": "waits" } },
+    "cars": { "hatch": { "name": "the hatchback", "model": "mote_hatch", "paint": "#ffffff", "at": [4, 30], "yaw": 3.14 } },
+    "goals": [ { "goal": "chase", "stay": true, "who": "cy", "to": [[7, 50], [7, 40]], "radius": 10, "text": "Run." },
+               { "goal": "chase", "stay": true, "who": "cy", "to": [[1.7, -60]], "radius": 45, "needs": ["di"], "text": "Drive." },
+               { "goal": "talk", "with": ["cy"], "radius": 45, "lines": ["Cy: Fine."], "text": "Listen." } ] }"##;
+
+/// Somebody who comes along, something to look at, and a boat that lies elsewhere already.
+const TOUR: &str = r##"{ "id": "job", "name": "The Tour", "giver": "Ada Bell", "giver_seed": 1, "about": "See the sea.", "pays": 100,
+    "start": [-60, 7],
+    "people": { "bo": { "name": "Bo", "seed": 3, "at": [-60, 9], "does": "waits" } },
+    "cars": { "boat": { "name": "the boat", "model": "skerry_speedboat", "paint": "#ffffff", "at": [700, 0], "yaw": 1.57 } },
+    "goals": [ { "goal": "lead", "who": ["bo"], "to": [-60, 40], "radius": 3, "text": "Come along." },
+               { "goal": "look", "at": [-60, 60], "height": 2, "seconds": 1, "text": "Look." },
+               { "goal": "enter", "car": "boat", "text": "Aboard." },
+               { "goal": "collect", "car": "boat", "at": [[720, 0], [740, 0]], "radius": 5, "text": "Fish." } ] }"##;
+
+/// A place of the army where the player is taken for a guest, and what goes on from there on a roof.
+const GUEST: &str = r##"{ "id": "job", "name": "The Guest", "giver": "Ada Bell", "giver_seed": 1, "about": "Go in.", "pays": 100, "quiet": 50,
+    "start": [-60, 7], "depot": true, "next": "after",
+    "goals": [ { "goal": "go", "to": [60, 7], "radius": 3, "text": "Go in." },
+               { "goal": "go", "to": [60, 40], "radius": 3, "when": "seen", "text": "Run." },
+               { "goal": "go", "to": [60, 60], "radius": 3, "text": "Go home." } ] }"##;
+const AFTER: &str = r##"{ "id": "after", "name": "The Roof", "giver": "Ada Bell", "giver_seed": 1, "about": "Go on.", "pays": 10,
+    "start": [-60, 7], "after": ["job"], "hideout": "roof", "truce": true,
+    "goals": [ { "goal": "go", "to": [60, 20], "radius": 3, "guards": "alarm", "stars": 3, "text": "Up." },
+               { "goal": "choice", "ask": "Which?", "text": "Choose.",
+                 "picks": [ { "text": "This", "tag": "this", "news": { "low-tide": "This." } }, { "text": "That", "tag": "that" } ] },
+               { "goal": "go", "to": [60, 30], "radius": 3, "when": "this & job/seen", "guards": "truce", "called_off": true, "text": "Both." },
+               { "goal": "go", "to": [60, 50], "radius": 3, "when": "this & !job/seen", "text": "Neither." } ] }"##;
 
 struct Game {
     app: App,
@@ -508,6 +552,73 @@ fn a_quiet_job_in_a_hideout() {
 }
 
 #[test]
+fn a_tour_with_company_a_view_and_a_borrowed_boat() {
+    let mut game = Game::with(TOUR);
+    let hero = game.hero;
+    let body = Body { at: Vec3::new(626.0, 0.0, 57.0), half: Vec3::new(1.0, 0.7, 3.0), ..default() };
+    let lies = Vehicle { model: "skerry_speedboat".into(), shape: 1.0, ..default() };
+    let boat = game.app.world_mut().spawn((body, lies, Pedals::default(), Owner("water"))).id();
+    game.put(hero, -60.0, 7.0);
+    game.wait(0.1);
+    game.press(&[Action::Interact]);
+    game.wait(0.3);
+    assert_eq!((game.extra("boat"), game.at(boat).x), (boat, 700.0), "the one that is there is brought");
+    let keeper = |g: &Game| g.app.world().get::<Vehicle>(boat).unwrap().keeper;
+    assert_eq!(keeper(&game), Keeper::Story);
+
+    game.put(hero, -60.0, 40.0);
+    game.wait(1.0);
+    assert_eq!(game.res::<Goal>().text, "Come along.", "Bo is still on the way");
+    assert!(game.until(20.0, |g| g.res::<Goal>().text == "Look."), "Bo stands at {}", game.at(game.extra("bo")));
+    game.wait(2.0);
+    assert_eq!(game.res::<Goal>().text, "Look.", "nobody looks there");
+    let eye = Vec3::new(-60.0, 2.0, 40.0);
+    game.app.insert_resource(View { eye, forward: Vec3::Z });
+    assert!(game.until(3.0, |g| g.res::<Goal>().text == "Aboard."));
+
+    game.send(GetIn { who: hero, car: boat, seat: 0, force: false });
+    game.wait(CLIMB as f32 + 0.6);
+    assert_eq!(game.res::<Goal>().text, "Fish.");
+    game.put(boat, 720.0, 0.0);
+    game.wait(0.3);
+    game.put(boat, 740.0, 0.0);
+    game.wait(0.5);
+    assert_eq!(game.res::<Log>().ended, [true], "{:?}", game.res::<Log>().told);
+    game.wait(3.0);
+    assert_eq!(keeper(&game), Keeper::Nobody, "given back");
+    assert!(game.app.world().get::<Vehicle>(boat).is_some());
+}
+
+#[test]
+fn a_runner_changes_cars_and_must_not_be_hurt() {
+    let mut game = Game::with(RUNNER);
+    let hero = game.hero;
+    game.put(hero, -60.0, 7.0);
+    game.wait(0.1);
+    game.press(&[Action::Interact]);
+    game.wait(1.0);
+    let (cy, di, hatch) = (game.extra("cy"), game.extra("di"), game.extra("hatch"));
+    let seat = |g: &Game, who| g.app.world().get::<Seated>(who).map(|s| (s.car, s.seat));
+    assert_eq!((seat(&game, cy), seat(&game, di)), (None, Some((hatch, 1))));
+    assert_eq!(game.app.world().get::<Vehicle>(hatch).unwrap().keeper, Keeper::Story, "nobody else drives off in it");
+    assert!(game.res::<Unarmed>().0);
+
+    game.put(hero, 7.0, 45.0);
+    assert!(game.until(20.0, |g| g.res::<Goal>().text == "Drive."), "Cy is at {}", game.at(cy));
+    game.put(hero, 7.0, -50.0);
+    game.wait(2.0);
+    assert_eq!(seat(&game, cy), Some((hatch, 0)));
+    assert!(game.until(60.0, |g| g.res::<Goal>().text == "Listen."), "the hatchback is at {}", game.at(hatch));
+    assert!(game.until(2.0, |g| seat(g, cy).is_none()), "out again");
+
+    game.app.world_mut().get_mut::<Health>(cy).unwrap().now = 0.0;
+    game.app.world_mut().entity_mut(cy).insert(Dead { since: 0.0, by: None });
+    game.wait(0.3);
+    assert!(game.told("Cy is dead."), "{:?}", game.res::<Log>().told);
+    assert!(!game.res::<Unarmed>().0, "a lost mission gives the weapons back");
+}
+
+#[test]
 fn without_a_hideout_the_stand_ins_watch() {
     let mut game = Game::with(QUIET);
     let hero = game.hero;
@@ -534,4 +645,46 @@ fn without_a_hideout_the_stand_ins_watch() {
     game.wait(0.5);
     follow_the_clerk(&mut game);
     assert_eq!(game.res::<Log>().paid, [100], "nothing extra for being quiet");
+}
+
+#[test]
+fn a_guest_is_noticed_and_the_next_mission_goes_on_at_once() {
+    let mut game = Game::with(GUEST);
+    let hero = game.hero;
+    game.app.world_mut().resource_mut::<Desk>().missions.insert("after".into(), Mission::parse(AFTER).unwrap());
+    game.app.insert_resource(Hideouts(vec![("roof".into(), Vec3::new(60.0, 0.0, 20.0))]));
+    game.put(hero, -60.0, 7.0);
+    game.wait(0.1);
+    assert_eq!(*game.res::<DepotRules>(), DepotRules::default(), "nobody is a guest before it starts");
+    game.press(&[Action::Interact]);
+    game.wait(0.5);
+    assert_eq!(*game.res::<DepotRules>(), DepotRules { quiet: true, guests: true });
+    game.send(DepotAlarm);
+    game.wait(0.3);
+    assert_eq!(*game.res::<DepotRules>(), DepotRules::default(), "no guest any more");
+    game.put(hero, 60.0, 7.0);
+    game.wait(0.5);
+    assert_eq!(game.res::<Goal>().text, "Run.");
+    game.put(hero, 60.0, 40.0);
+    game.wait(0.5);
+    game.put(hero, 60.0, 60.0);
+    game.wait(0.5);
+    let log = game.res::<Log>();
+    assert_eq!((log.ended.as_slice(), log.paid.as_slice()), (&[true][..], &[100][..]), "seen: nothing extra");
+    assert_eq!(game.res::<Goal>().text, "Up.", "no ring and no key in between");
+    assert!(log.orders.contains(&"stars 3".to_string()), "{:?}", log.orders);
+    assert_eq!(log.orders.last().unwrap(), "alarm true", "the hideout is ours although the player is inside");
+
+    game.put(hero, 60.0, 20.0);
+    game.wait(0.5);
+    game.press(&[Action::Accept]);
+    game.wait(0.5);
+    assert_eq!(game.res::<Goal>().text, "Both.");
+    let mut last: Vec<_> = game.res::<Log>().orders.iter().rev().take(2).cloned().collect();
+    last.sort();
+    assert_eq!(last, ["stars 0", "truce true"]);
+    game.put(hero, 60.0, 30.0);
+    game.wait(0.5);
+    let log = game.res::<Log>();
+    assert_eq!((log.ended.len(), log.news.len(), log.freed), (2, 1, 1), "{:?}", log.told);
 }

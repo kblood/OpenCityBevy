@@ -48,7 +48,7 @@ pub fn others(clock: Res<Clock>, mut attacks: MessageReader<Attack>, mut folk: F
     for mut p in folk.iter_mut().filter(|p| p.busy && !p.player && p.fight.order.is_some()) {
         p.fight.order = None;
         p.fight.drop_everything(now);
-        p.fight.arms.draw(None, now);
+        p.fight.sit(p.seated.is_some(), true, now);
     }
     let busy = |f: &Combatant| f.order.is_some() || f.guard.1 > now || f.fighter.swing().is_some();
     let fighters: Vec<Entity> = folk.iter().filter(|p| !p.player && !p.busy && p.dead.is_none() && busy(p.fight)).map(|p| p.id).collect();
@@ -61,7 +61,7 @@ pub fn others(clock: Res<Clock>, mut attacks: MessageReader<Attack>, mut folk: F
         let (at, seated) = (p.body.at, p.seated.is_some());
         let ride = aboard(p.seated, &p.body, &cars);
         let f = &mut *p.fight;
-        f.sit(seated, now);
+        f.sit(seated, false, now);
         f.trigger = None;
         let club = f.arms.club();
         f.fighter.update(club, now, clock.dt);
@@ -119,7 +119,7 @@ pub fn player(
     view: Res<View>,
     town: Res<Town>,
     help: Res<AimHelp>,
-    away: Res<trip::Away>,
+    (away, unarmed): (Res<trip::Away>, Res<Unarmed>),
     mut folk: Folk,
     cars: Cars,
     mut luck: ResMut<Luck>,
@@ -153,11 +153,8 @@ pub fn player(
     let Ok(mut p) = folk.get_mut(id) else { return };
     let f = &mut *p.fight;
     (f.trigger, f.blind) = (None, None);
-    f.sit(p.seated.is_some(), now);
-    let laden = p.busy && ride.is_none();
-    if laden && f.arms.held().is_some() {
-        f.arms.draw(None, now);
-    }
+    let laden = unarmed.0 || p.busy && ride.is_none();
+    f.sit(p.seated.is_some(), laden, now);
     let fit = p.dead.is_none() && !laden && !away.is_away() && !f.down(now);
     if !fit || p.seated.is_some() != ride.is_some() || matches!(*p.act, Act::GetIn | Act::GetOut | Act::Cuffed) {
         f.drop_everything(now);

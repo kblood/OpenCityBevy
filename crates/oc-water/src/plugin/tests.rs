@@ -37,6 +37,7 @@ fn app() -> (App, Entity) {
         .init_resource::<Heard>()
         .insert_resource(town)
         .add_message::<MakePerson>()
+        .add_message::<MakeCar>()
         .add_message::<Release>()
         .add_message::<GetIn>()
         .add_message::<GetOut>()
@@ -133,9 +134,9 @@ fn a_skipper_is_thrown_out_and_swims_ashore() {
     run(&mut app, 30 * 3);
     let (car, _, vehicle) = boats(&mut app).into_iter().find(|b| b.2.model == "cormorant_trawler" && b.1.course.is_some()).unwrap();
     let skipper = vehicle.seats[0].expect("a skipper");
-    // Beside the harbour, so that the way is short.
-    app.world_mut().write_message(Teleport { who: car, at: Vec3::new(622.0, SEA, 230.0), yaw: 0.0 });
-    app.world_mut().get_mut::<Body>(me).unwrap().at = Vec3::new(619.5, SEA, 230.0);
+    // By the harbour wall, a short way from a ladder and clear of the pontoons: beside one the skipper only steps onto it.
+    app.world_mut().write_message(Teleport { who: car, at: Vec3::new(622.0, SEA, 200.0), yaw: 0.0 });
+    app.world_mut().get_mut::<Body>(me).unwrap().at = Vec3::new(619.5, SEA, 200.0);
     app.world_mut().write_message(GetIn { who: me, car, seat: 0, force: true });
     run(&mut app, 5);
     assert_eq!(app.world().get::<Seated>(me).map(|s| s.car), Some(car));
@@ -145,6 +146,81 @@ fn a_skipper_is_thrown_out_and_swims_ashore() {
     assert!(app.world().get::<Swimmer>(skipper).is_none(), "still in the water at {}", body(&app, skipper).at);
     assert!(body(&app, skipper).at.y > -0.1);
     assert_eq!(app.world().resource::<Heard>().harm, 0.0);
+}
+
+#[test]
+fn a_mission_has_a_yacht_made_that_people_reach_from_the_water_and_that_lies_at_anchor() {
+    let (mut app, _) = app();
+    let at = Vec3::new(850.0, 0.0, 100.0);
+    let [yacht, on_land] = [at, Vec3::ZERO].map(|at| {
+        let entity = app.world_mut().spawn_empty().id();
+        let model = "heron_cruiser".into();
+        let (keeper, motion) = (Keeper::Story, Motion::Free);
+        app.world_mut().write_message(MakeCar { entity, owner: "missions", model, paint: 0xffffff, keeper, at, yaw: 1.0, motion });
+        entity
+    });
+    // Feet well under the surface: nothing here lets people fall into the water.
+    let crew = [Vec3::new(-10.0, SEA - 1.6, 0.0), Vec3::new(4.0, SEA - 1.6, 9.0)]
+        .map(|by| app.world_mut().spawn(person(Role::Story, at + by)).id());
+    let off = app.world_mut().spawn(person(Role::Story, at + Vec3::new(0.0, SEA - 1.6, 40.0))).id();
+    app.world_mut().entity_mut(off).insert(Walk { way: Vec2::X, speed: 3.0, ..default() });
+    // A mission asks until they sit.
+    for _ in 0..25 {
+        for (who, seat) in crew.into_iter().zip(0..) {
+            app.world_mut().write_message(GetIn { who, car: yacht, seat, force: false });
+        }
+        run(&mut app, 18);
+    }
+    let vehicle = app.world().get::<Vehicle>(yacht).unwrap();
+    assert_eq!((vehicle.seats, vehicle.keeper), ([Some(crew[0]), Some(crew[1]), None, None], Keeper::Story));
+    assert_eq!(app.world().get::<Owner>(yacht).unwrap().0, "missions");
+    assert!(app.world().get::<Craft>(on_land).is_none());
+    assert!(body(&app, off).at.x > at.x + 12.0, "swims where it is sent: {}", body(&app, off).at);
+
+    // The skipper holds the brake in a gale; and nobody puts a boat on land.
+    app.world_mut().get_mut::<Pedals>(yacht).unwrap().handbrake = true;
+    run(&mut app, 60);
+    *app.world_mut().resource_mut::<Weather>() = Weather { wind: Vec2::new(-14.0, 12.0), rain: 1.0, ..default() };
+    app.world_mut().write_message(Teleport { who: yacht, at: Vec3::ZERO, yaw: 0.0 });
+    run(&mut app, 30 * 60);
+    let lies = body(&app, yacht).at;
+    assert!(flat(lies).distance(flat(at)) < 4.0, "drifts to {lies}");
+
+    // What the mission leaves behind goes when nobody is near.
+    for who in crew {
+        app.world_mut().despawn(who);
+    }
+    app.world_mut().get_mut::<Owner>(yacht).unwrap().0 = "core";
+    run(&mut app, 90);
+    assert!(app.world().get_entity(yacht).is_err());
+}
+
+#[test]
+fn a_police_crew_takes_its_seats_at_once_and_sails_where_it_is_sent() {
+    let (mut app, _) = app();
+    let place = |x: f32, z: f32| Vec3::new(x, -1.6, z);
+    let boat = app.world_mut().spawn_empty().id();
+    let crew = [place(900.0, 0.0), place(905.0, 60.0)].map(|at| app.world_mut().spawn((person(Role::Officer, at), Owner("army"))).id());
+    let model = "harbour_patrol".into();
+    let (keeper, motion, at) = (Keeper::Police, Motion::Free, place(900.0, 0.0));
+    app.world_mut().write_message(MakeCar { entity: boat, owner: "army", model, paint: 0xffffff, keeper, at, yaw: 0.0, motion });
+    for (who, seat) in crew.into_iter().zip([0, 2]) {
+        app.world_mut().write_message(GetIn { who, car: boat, seat, force: false });
+    }
+    app.world_mut().entity_mut(boat).insert(Sail { to: Vec2::new(760.0, 90.0), pace: 1.0, stop: 12.0 });
+    run(&mut app, 3);
+    assert_eq!(app.world().get::<Vehicle>(boat).unwrap().seats, [Some(crew[0]), None, Some(crew[1]), None]);
+    // A seaplane floats on the straight way there.
+    let plane = place(830.0, 45.0);
+    app.world_mut().spawn((Body { at: plane, ..default() }, OffRoad::Aircraft));
+    let mut closest = f32::MAX;
+    for _ in 0..200 {
+        run(&mut app, 6);
+        closest = closest.min(body(&app, boat).at.distance(plane));
+    }
+    assert!(closest > 8.0, "{closest} m from the seaplane");
+    let now = body(&app, boat);
+    assert!(flat(now.at).distance(Vec2::new(760.0, 90.0)) < 20.0 && now.velocity.length() < 1.5, "{} at {}", now.at, now.velocity);
 }
 
 #[test]

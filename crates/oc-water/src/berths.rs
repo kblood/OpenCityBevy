@@ -126,8 +126,16 @@ pub fn sail_on(route: &Route, next: &mut usize, boat: &Boat, m: &Model, others: 
     if here.distance(route.points[*next]) < reach {
         *next = (*next + 1) % n;
     }
-    let mut way = (route.points[*next] - here).normalize_or(ahead(boat.yaw));
-    let mut slow = 1.0f32;
+    let (way, slow) = dodge((route.points[*next] - here).normalize_or(ahead(boat.yaw)), boat, m, others);
+    let off = turn_to(boat.yaw, way.x.atan2(way.y));
+    let steer = (off * 1.6 - boat.turn * 0.8).clamp(-1.0, 1.0);
+    let pace = route.pace * slow * (1.0 - 0.45 * off.abs().min(1.0));
+    Helm { drive: pace, steer, brake: false }
+}
+
+/// Bends a way round the others, and how much slower to go meanwhile.
+pub fn dodge(mut way: Vec2, boat: &Boat, m: &Model, others: &[Other]) -> (Vec2, f32) {
+    let (here, mut slow) = (flat(boat.at), 1.0f32);
     let (fwd, side) = (ahead(boat.yaw), left(boat.yaw));
     let own = flat(boat.velocity);
     for &(at, velocity, radius) in others {
@@ -147,10 +155,7 @@ pub fn sail_on(route: &Route, next: &mut usize, boat: &Boat, m: &Model, others: 
             slow = slow.min(0.25);
         }
     }
-    let off = turn_to(boat.yaw, way.x.atan2(way.y));
-    let steer = (off * 1.6 - boat.turn * 0.8).clamp(-1.0, 1.0);
-    let pace = route.pace * slow * (1.0 - 0.45 * off.abs().min(1.0));
-    Helm { drive: pace, steer, brake: false }
+    (way, slow)
 }
 
 /// Whether a boat may be left lying at a place: water, inside the map, deep enough.

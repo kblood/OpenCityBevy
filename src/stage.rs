@@ -30,6 +30,7 @@ use bevy::{
     render::render_resource::TextureFormat,
     window::{CursorGrabMode, CursorOptions, MonitorSelection, PrimaryWindow, WindowFocused, WindowMode},
 };
+use oc_air::wants::{AirMesh, Skins};
 use oc_contract::{Clock, Focus, Keeper, Phase, Pressed, Vehicle, View};
 use oc_figures::wants::FigureMesh;
 use oc_hideouts::wants::Lamps;
@@ -214,6 +215,7 @@ fn setup(
             exit.write(AppExit::error());
         }
     }
+    commands.insert_resource(Skins { first: Layer::Cars as u8 + models.len() as u8 });
     match army::read(&at.0, models, models.len() + AIRCRAFT.len(), &mut add) {
         Ok(army) => commands.insert_resource(army),
         Err(e) => {
@@ -238,7 +240,7 @@ fn setup(
         Camera3d::default(),
         Camera { order: -1, clear_color: ClearColorConfig::Custom(Color::BLACK), ..default() },
         RenderTarget::Image(scene.clone().into()),
-        Projection::Perspective(PerspectiveProjection { near: 0.08, far: 1500.0, ..default() }),
+        Projection::Perspective(PerspectiveProjection { near: 0.08, far: 4000.0, ..default() }),
         Msaa::Off,
         Tonemapping::None,
         DebandDither::Disabled,
@@ -304,10 +306,12 @@ fn show_loading(game: Res<Game>, loader: Res<Loader>, mut loading: ResMut<Loadin
     }
 }
 
-/// The crowd and the player are two meshes that the figures fill; they wear the city's material.
-fn clothe(mut commands: Commands, stage: Res<Stage>, figures: Query<Entity, (With<FigureMesh>, Without<MeshMaterial3d<Retro>>)>) {
+type Naked = (Or<(With<FigureMesh>, With<AirMesh>)>, Without<MeshMaterial3d<Retro>>);
+
+/// The crowd and the player are two meshes that the figures fill; they and the aircraft wear the city's material.
+fn clothe(mut commands: Commands, stage: Res<Stage>, figures: Query<Entity, Naked>) {
     for e in &figures {
-        commands.entity(e).insert(MeshMaterial3d(stage.retro.clone()));
+        commands.entity(e).try_insert(MeshMaterial3d(stage.retro.clone()));
     }
 }
 
@@ -356,6 +360,8 @@ fn show_world(
     let mut rows = light.block();
     rows[2].w = clock.seconds as f32;
     rows[3].w = settings.dither as u8 as f32;
+    let (from, to) = light.look.haze(eye.translation.y);
+    (rows[5].w, rows[4].w) = (from, to);
     rows[6] = Vec4::new(size.x, size.y, snap, DETAIL_DISTANCE);
     let dark = light.look.lamps > DARK;
     if let Some(v) = game.driving.map(|i| &game.vehicles[i])
@@ -383,7 +389,7 @@ fn show_world(
     }
     for (patch, mut visible) in &mut patches {
         // Buildings lean out of their chunk by up to half their size.
-        let reach = if patch.detail { DETAIL_DISTANCE + 46.0 } else { light.look.fog_end + 75.0 };
+        let reach = if patch.detail { DETAIL_DISTANCE + 46.0 } else { to + 75.0 };
         let want = if !patch.gone && patch.centre.distance(at) < reach { Visibility::Visible } else { Visibility::Hidden };
         visible.set_if_neq(want);
     }
@@ -450,7 +456,7 @@ fn show_cars(
     mut pieces: Query<PieceRow, With<Piece>>,
 ) {
     let dark = light.look.lamps > DARK;
-    let fog = light.look.fog_end + 10.0;
+    let fog = light.look.haze(view.eye.y).1 + 10.0;
     for (entity, car, built, vehicle, parts, damage, bike, mut visible) in &mut cars {
         let distance = car.position.distance(view.eye);
         if distance > fog {
