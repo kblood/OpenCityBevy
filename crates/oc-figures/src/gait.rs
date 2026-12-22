@@ -122,7 +122,7 @@ pub struct Gait {
     pub jog: f32,
     /// Body height without the edges of steps, and hip height in the world.
     base: f32,
-    /// How fast that goes up, on stairs.
+    /// How fast that goes up or down, on stairs.
     climb: f32,
     pub hips: f32,
     /// -1 to 1: the left foot is that far ahead of the right one.
@@ -197,7 +197,7 @@ impl Gait {
         let speed = self.velocity.length();
         let up = (g.at.y - self.base) * ease(if (g.at.y - self.base).abs() > 0.5 { 60.0 } else { 14.0 }, g.dt);
         self.base += up;
-        self.climb += ((up / g.dt).clamp(0.0, 1.5) - self.climb) * ease(5.0, g.dt);
+        self.climb += ((up / g.dt).clamp(-1.5, 1.5) - self.climb) * ease(5.0, g.dt);
         self.jog += (f32::from(u8::from(g.jog)) - self.jog) * ease(6.0, g.dt);
         self.run += (smooth(speed - 2.3 + 1.1 * self.jog) * (1.0 - g.crouch) - self.run) * ease(8.0, g.dt);
 
@@ -278,6 +278,8 @@ impl Gait {
         let ahead = self.velocity.normalize_or_zero().dot(flat(g.yaw, 0.0, 1.0).xz());
         // Backwards and sideways the steps are shorter.
         let short = 0.72 + 0.28 * ahead.max(0.0) - 0.25 * g.crouch;
+        // And on the way down, where legs do not reach as far.
+        let short = short * (1.0 - 0.3 * smooth(-2.0 * self.climb / speed.max(0.5)));
         let stride = (0.55 + 0.49 * speed).min(2.75) * short * f.size * g.stride;
         (self.duty(), speed / stride)
     }
@@ -351,12 +353,13 @@ impl Gait {
     fn landing(&self, f: &Frame, g: &Ground, i: usize, time: f32) -> Vec3 {
         let wide = (0.088 - 0.045 * self.run + 0.03 * g.crouch) * f.size;
         let at = g.at + Vec3::new(self.velocity.x, 0.0, self.velocity.y) * time + flat(g.yaw, SIDE[i] * wide, 0.0);
-        let high = |p: Vec3| g.solids.ground(p.xz(), self.base + STEP_UP + self.climb * time, 0.0);
+        let high = |p: Vec3| g.solids.ground(p.xz(), self.base + STEP_UP + self.climb.max(0.0) * time, 0.0);
         let ahead = flat(g.yaw, 0.0, 1.0);
-        // Heel and toes on one plane with the middle, level or not.
+        // Heel and toes on one plane with the middle, level or not. On a lower step the toes may stick out, and the heel needs room.
         let whole = |p: Vec3| {
-            let (toes, heel) = (high(p + ahead * (f.ball + 0.045)) - p.y, high(p - ahead * f.heel) - p.y);
-            toes.abs().max(heel.abs()) < 0.03 || (toes / (f.ball + 0.045) + heel / f.heel).abs() < 0.1 && heel.abs() < 0.05
+            let (tip, back) = if p.y < self.base - 0.05 { (f.ball - 0.02, f.heel + 0.07) } else { (f.ball + 0.045, f.heel) };
+            let (toes, heel) = (high(p + ahead * tip) - p.y, high(p - ahead * back) - p.y);
+            toes.abs().max(heel.abs()) < 0.03 || (toes / tip + heel / back).abs() < 0.1 && heel.abs() < 0.05
         };
         let on = |by: f32| {
             let p = at + ahead * by;
@@ -426,7 +429,9 @@ impl Gait {
         let want = self.base + height * f.size;
         let mut may = f32::INFINITY;
         for i in 0..2 {
-            let weight = if self.feet[i].down { 1.0 } else { smooth((self.feet[i].u - 0.5) / 0.5) * (1.0 - self.air) };
+            let foot = &self.feet[i];
+            // Down a step the other knee bends early.
+            let weight = if foot.down { 1.0 } else { smooth((foot.u - 0.5 + 0.3 * foot.drop) / 0.5) * (1.0 - self.air) };
             if weight > 0.0 {
                 may = may.min(want + (self.reachable(f, g, i) - want).min(0.0) * weight);
             }
