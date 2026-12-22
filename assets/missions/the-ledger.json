@@ -1,0 +1,110 @@
+{
+  "id": "the-ledger",
+  "name": "The Ledger",
+  "giver": "Neri Moss",
+  "giver_seed": 4201,
+  "about": "It's nearly six. I'm on the west side of the tower. I've counted everything there is. Please come now.",
+  "call": [
+    "Neri: Two trucks, eleven soldiers, one carpet. He signs at six.",
+    "Remy: Where are you?",
+    "Neri: On the pavement, west of the tower. I'm holding a newspaper.",
+    "Remy: Upside down?",
+    "Neri: How did you know?"
+  ],
+  "pays": 4120,
+  "after": ["completion-day"],
+  "next": "fine-print",
+  "start": [456.2, 92.0],
+  "people": {
+    "neri": { "name": "Neri", "seed": 4201, "at": [456.2, 88.0], "yaw": 0.0, "does": "waits" },
+    "tess": { "name": "Tess", "seed": 4501, "at": "hideout/sawgrass-tower/last door", "yaw": 3.1416, "does": "waits", "from": 7 },
+    "fairweather": { "name": "Lucian Fairweather", "seed": 4803, "at": "hideout/sawgrass-tower/office", "yaw": -1.5708, "does": "waits", "from": 7 }
+  },
+  "cars": {
+    "truck": { "name": "the army truck", "model": "army_truck", "paint": "#7d866a", "at": [453.6, 75.0], "yaw": 3.1416 },
+    "kestrel": { "name": "the red helicopter", "model": "kestrel_heli", "paint": "#c8402f", "at": [585.0, -60.0], "yaw": -1.5708 },
+    "linden": { "name": "the grey Linden", "model": "linden_saloon", "paint": "#9a9c98", "at": [480.1, 93.0], "yaw": -1.5708, "spare": true },
+    "left": { "name": "a truck of the Reserve", "model": "army_truck", "paint": "#7d866a", "at": [474.0, 21.0], "yaw": 1.5708, "locked": true, "spare": true },
+    "right": { "name": "a truck of the Reserve", "model": "army_truck", "paint": "#7d866a", "at": [508.0, 21.0], "yaw": -1.5708, "locked": true, "spare": true }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["neri"], "radius": 6.0, "text": "Talk to Neri.",
+      "lines": [
+        "Neri: I worked for the registry for nineteen years. I've never seen the Ledger open.",
+        "Remy: What's in it?",
+        "Neri: Every house in Port Wren, and one empty page at the end. That's the one he wants.",
+        "Neri: The vault is on the 30th floor. You have his key. Then up the stairs to the roof.",
+        "Neri: On the roof there's a last door. There's no door in it. He says trust needs none.",
+        "Neri: It has a visitors' book, with a wire. Walk in unsigned, and the whole house shuts.",
+        "Remy: You're not whispering.",
+        "Neri: No. I noticed that too."
+      ] },
+    { "goal": "deliver", "when": "completion-day/lobby", "car": "truck", "to": [490.0, 10.6], "radius": 8.0, "guards": "truce",
+      "text": "Drive the army truck round to the front of the tower.",
+      "says": [
+        "Neri: Put the cap on. No, the other way.",
+        "Pruitt: Gale Pruitt here! We've begun to apologise to the traffic. It's going very well."
+      ] },
+    { "goal": "go", "when": "completion-day/lobby", "to": "hideout/sawgrass-tower/lobby", "radius": 5.0,
+      "text": "Walk in by the front door. You have a uniform and a pass.",
+      "says": ["Soldier: Laundry? By the front door?", "Remy: It's a formal occasion.", "Soldier: Fair enough."] },
+    { "goal": "go", "when": "completion-day/lobby", "to": "hideout/sawgrass-tower/lift hall", "radius": 5.0, "level": [99.0, 104.0],
+      "text": "Go past the desk and take the lift to the 30th floor.",
+      "says": [
+        "Steward: Pass, please. Private Wren. Would you fill in a form, Private Wren?",
+        "Remy: I've filled it in.",
+        "Steward: Nobody has ever said that before. Go right up."
+      ] },
+    { "goal": "enter", "when": "completion-day/roof", "car": "kestrel", "text": "Get to the helicopter on the pad at the bay.",
+      "says": ["Neri: Then it's the roof. I'll stay down here and count you."] },
+    { "goal": "deliver", "when": "completion-day/roof", "car": "kestrel", "to": "hideout/sawgrass-tower/helipad", "radius": 7.0, "level": [105.0, 118.0],
+      "text": "Land on the roof of Sawgrass Tower. The Stewards up there will not be pleased.",
+      "says": [
+        "Birdie: A hundred and seven metres! Come from the south, slowly. Don't look at the street.",
+        "Birdie: There'll be people with sashes. They have a form for you. They also have guns."
+      ] },
+    { "goal": "take", "thing": "the Ledger", "at": "hideout/sawgrass-tower", "seconds": 6.0, "radius": 2.4, "hideout": "sawgrass-tower",
+      "text": "Take the Harbour Ledger out of the vault on the 30th floor.",
+      "says": [
+        "Remy: The key says \"vault\". It has a ribbon on it.",
+        "Neri: He labels everything. It's how he knows what is his."
+      ] },
+    { "goal": "go", "to": "hideout/sawgrass-tower/last door", "radius": 3.0, "level": [105.0, 112.0], "guards": "alarm", "stars": 3,
+      "text": "The alarm is on. Take the Ledger up the stairs to the last door on the roof.",
+      "says": [
+        "Remy: I have it. It's heavy. It smells of rain.",
+        "Pax: They're all running for the lifts! I'm pressing everything! They're in the cellar!",
+        "Pruitt: Forty police cars behind our apology. They're reading it. It has a second page!",
+        "Stroud: I hear there's an incident at the tower. I'm at the other end of town. On purpose."
+      ] },
+    { "goal": "talk", "when": "dead-air/tess", "with": ["tess"], "radius": 4.0, "text": "Tess is at the last door. Cover her while she signs.",
+      "lines": [
+        "Tess: Thirty floors. Don't talk to me. No, do talk to me.",
+        "Remy: Here's the book. Take your time.",
+        "Tess: There are people shooting at us!",
+        "Remy: Take it anyway.",
+        "Tess: L. Fair. Weather. He closes his a. Look at it. It's perfect.",
+        "Tess: That was the last one. I'd like to keep the pen."
+      ] },
+    { "goal": "take", "when": "dead-air/alone", "thing": "the visitors' book", "at": "hideout/sawgrass-tower/last door", "seconds": 25.0, "radius": 2.6,
+      "text": "Drill the lock of the visitors' book off the wall. Hold them back until it's done.",
+      "says": [
+        "Tess: Are you at the book? There's a wire at the back. Drill where the screws are.",
+        "Remy: There are five screws.",
+        "Tess: Then drill five times. I'm staying on the line. I'll be quiet. I'm being quiet.",
+        "Tess: You could have asked me to come. I'm only saying. I'm being quiet again."
+      ] },
+    { "goal": "talk", "with": ["fairweather"], "radius": 6.0, "guards": "truce", "called_off": true, "text": "Go in to Lucian Fairweather.",
+      "lines": [
+        "Fairweather: Thank you, everybody! That will do! Put those down, we have a guest!",
+        "Fairweather: You're my skipper. I never forget a face that I've thanked.",
+        "Remy: Aren't you going to run?",
+        "Fairweather: Where to? It's all mine. Or it's all yours. That's what you have there.",
+        "Fairweather: I had a speech for six o'clock. I'd rather give you this.",
+        "Remy: It's a pen.",
+        "Fairweather: It's *the* pen. Do read the last page first. People never do."
+      ] }
+  ],
+  "thanks": "Take $n from the drawer, it's what we saved for lawyers. Now read the last page. Slowly.",
+  "news": { "quiet-hours": "It is six o'clock, and there is no speech. Look up, if you like. Somebody is reading." }
+}

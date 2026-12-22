@@ -2,7 +2,7 @@
 //! itself but hands out an [`Order`].
 
 use crate::{emergency::Service, mission::Mission, run::HOSPITAL};
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Message {
@@ -113,6 +113,8 @@ pub enum Running {
 pub struct Facts<'a> {
     pub missions: Option<&'a BTreeMap<String, Mission>>,
     pub done: BTreeMap<String, u32>,
+    /// Missions that wait for a place that is not there.
+    pub shut: BTreeSet<String>,
     /// The mission whose start the map shows.
     pub tracked: Option<String>,
     pub running: Option<Running>,
@@ -150,7 +152,10 @@ impl Facts<'_> {
     }
     /// Contacts with work, in the order of the files.
     fn open(&self) -> Vec<&Mission> {
-        let mut open: Vec<&Mission> = self.missions.map(|all| all.values().filter(|m| m.open(&self.done)).collect()).unwrap_or_default();
+        let mut open: Vec<&Mission> = self
+            .missions
+            .map(|all| all.values().filter(|m| m.open(&self.done) && !self.shut.contains(&m.id)).collect())
+            .unwrap_or_default();
         // The story before what can be done again and again.
         open.sort_by_key(|m| m.again);
         open

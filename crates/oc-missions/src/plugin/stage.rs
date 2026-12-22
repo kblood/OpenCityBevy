@@ -4,8 +4,13 @@ use super::{MISSIONS, flat};
 use crate::{
     drive::Pose,
     map::forward,
+    mission::Place,
     run::{line_seconds, parts},
-    wants::{Douse, Hideouts, Ignite, Noticed, PlaceThing, RadioNews, Reserve, Ring, Rings, SetAlarm, SetWanted, Unreserve},
+    sea,
+    wants::{
+        DepotRules, Douse, Hideouts, Ignite, Noticed, PlaceThing, RadioNews, Reserve, Ring, Rings, SetAlarm, SetTruce, SetWanted, StoryEnd,
+        Unarmed, Unreserve,
+    },
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_contract::*;
@@ -30,6 +35,9 @@ pub struct Stage<'w, 's> {
     pub rings: ResMut<'w, Rings>,
     pub saves: Res<'w, SaveParts>,
     pub noticed: ResMut<'w, Noticed>,
+    pub unarmed: ResMut<'w, Unarmed>,
+    pub depot: ResMut<'w, DepotRules>,
+    pub end: ResMut<'w, StoryEnd>,
     pub hideouts: Res<'w, Hideouts>,
 
     pub bodies: Query<'w, 's, Bodies>,
@@ -63,6 +71,7 @@ pub struct Stage<'w, 's> {
     pub unreserve: MessageWriter<'w, Unreserve>,
     pub place: MessageWriter<'w, PlaceThing>,
     pub set_alarm: MessageWriter<'w, SetAlarm>,
+    pub set_truce: MessageWriter<'w, SetTruce>,
 }
 
 /// The player in this frame.
@@ -118,8 +127,14 @@ impl Stage<'_, '_> {
     pub fn at(&self, e: Entity) -> Option<Vec2> {
         self.bodies.get(e).ok().map(|b| flat(b.1.at))
     }
+    pub fn height(&self, e: Entity) -> f32 {
+        self.bodies.get(e).map_or(0.0, |b| b.1.at.y)
+    }
     pub fn is_dead(&self, e: Entity) -> bool {
         self.bodies.get(e).is_ok_and(|b| b.4)
+    }
+    pub fn is_hurt(&self, e: Entity) -> bool {
+        self.bodies.get(e).is_ok_and(|b| b.6.is_some_and(|h| h.now < h.full))
     }
     pub fn seat(&self, e: Entity) -> Option<Seated> {
         self.bodies.get(e).ok()?.3.copied()
@@ -129,8 +144,26 @@ impl Stage<'_, '_> {
         self.vehicles.get(car).map_or(0.0, |v| v.shape)
     }
 
+    /// The street, or the water where it is lower.
     pub fn ground(&self, p: Vec2) -> Vec3 {
-        Vec3::new(p.x, self.town.solids.ground(p, 1.2, 0.0), p.y)
+        let street = self.town.solids.ground(p, 1.2, 0.0);
+        Vec3::new(p.x, if street > 0.0 { street } else { sea::still(p).unwrap_or(0.0) }, p.y)
+    }
+
+    /// How high the floor of a named place in a hideout is.
+    pub fn floor(&self, place: &Place) -> Option<f32> {
+        let Place::Named(name) = place else { return None };
+        let id = name.strip_prefix("hideout/")?;
+        self.hideouts.0.iter().find(|(h, _)| h == id).map(|(_, at)| at.y)
+    }
+
+    /// The nearest boat or aircraft of this model that nobody else is in.
+    pub fn free_craft(&self, model: &str, at: Vec2) -> Option<Entity> {
+        let me = self.player.single().ok();
+        let free =
+            |v: &Vehicle| v.model == model && v.keeper != Keeper::Story && v.shape > 0.5 && v.seats.iter().all(|s| s.is_none() || *s == me);
+        let all = self.vehicles_at().filter(|(e, _)| self.vehicles.get(*e).is_ok_and(free));
+        all.min_by(|a, b| a.1.distance(at).total_cmp(&b.1.distance(at))).map(|(e, _)| e)
     }
 
     /// Whether the camera can see something of about a person's height there.
@@ -181,7 +214,9 @@ impl Stage<'_, '_> {
         self.blips.0.insert(format!("{MISSIONS}/{key}"), Blip { at: Vec3::new(at.x, 0.0, at.y), icon, far });
     }
     pub fn ring(&mut self, at: Vec2, radius: f32, colour: u32) {
-        let at = self.ground(at);
+        self.ring_at(self.ground(at), radius, colour);
+    }
+    pub fn ring_at(&mut self, at: Vec3, radius: f32, colour: u32) {
         self.rings.0.push(Ring { at, radius, colour });
     }
     /// A goal on the map and on the ground.

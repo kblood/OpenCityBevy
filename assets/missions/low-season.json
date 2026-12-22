@@ -1,0 +1,78 @@
+{
+  "id": "low-season",
+  "name": "Low Season",
+  "giver": "Mara Silt",
+  "giver_seed": 4301,
+  "about": "Ice for the net shed, before nine. An ordinary night. I have always liked those best.",
+  "call": [
+    "Mara: Ice, Remy. For the net shed, before nine.",
+    "Remy: That's all?",
+    "Mara: It's low season. There's a truck in Midrise with the key in it.",
+    "Mara: Come yourself. Don't send anybody."
+  ],
+  "pays": 900,
+  "after": ["penmanship"],
+  "start": [-320.0, 308.4],
+  "hideout": "net-shed",
+  "truce": true,
+  "people": {
+    "mara": { "name": "Mara", "seed": 4301, "at": "hideout/net-shed", "yaw": 3.1416, "does": "waits", "from": 1 },
+    "sash": { "name": "the Steward with the form", "seed": 5001, "at": [605.3, 470.0], "yaw": 0.0, "does": "attacks", "weapon": "pistol", "from": 4 },
+    "torch": { "name": "the Steward with the torch", "seed": 5002, "at": [556.0, 513.3], "yaw": 1.5708, "does": "attacks", "weapon": "pistol", "from": 4 },
+    "launch": { "name": "the police launch", "seed": 5401, "drives": "patrol", "does": "hunts", "from": 5 }
+  },
+  "cars": {
+    "truck": { "name": "the ice truck", "model": "dray_box", "paint": "#a9c3cf", "at": [-334.0, 311.2], "yaw": -1.5708 },
+    "rib": { "name": "the orange boat", "model": "harbour_rib", "paint": "#d8662b", "at": [627.4, 418.0], "yaw": 1.5708, "from": 1 },
+    "patrol": { "name": "the police launch", "model": "harbour_patrol", "paint": "#dfe5ea", "at": [700.0, 560.0], "yaw": 0.6, "from": 5 }
+  },
+  "goals": [
+    { "goal": "enter", "car": "truck", "text": "Get into the ice truck." },
+    { "goal": "deliver", "car": "truck", "to": [584.0, 510.7], "radius": 9.0, "text": "Drive the ice to the net shed at the quay.",
+      "says": [
+        "Mara: Did you sleep? You sound like somebody who didn't.",
+        "Remy: Tess is gone.",
+        "Mara: People go. The tide does it twice a day, and nobody writes a song.",
+        "Remy: Is something wrong?",
+        "Mara: Nothing is wrong. Drive carefully. Ice remembers every corner."
+      ] },
+    { "goal": "go", "to": "hideout/net-shed", "radius": 3.0, "needs": ["mara"], "text": "Go to Mara's office in the shed.",
+      "says": [
+        "Remy: Nobody says hello tonight.",
+        "Remy: And nobody carries anything in. Only out."
+      ] },
+    { "goal": "talk", "with": ["mara"], "radius": 6.0, "text": "Talk to Mara.",
+      "lines": [
+        "Mara: I keep my promises, Remy. I said you'd owe me nothing.",
+        "Remy: You sold us.",
+        "Mara: I sold the people who owed me. The rest of you were standing too near.",
+        "Remy: What did you get for it?",
+        "Mara: The harbour. On paper, for ninety-nine years. I need never whisper again.",
+        "Remy: We had dinner on Sunday.",
+        "Mara: It was a very good dinner. Run, please. They start at nine.",
+        "Remy: What time is it?",
+        "Mara: You were always so punctual."
+      ] },
+    { "goal": "enter", "car": "rib", "stars": 3, "stars_again": 3,
+      "text": "The lights go on. Run to the orange boat at the pontoon.",
+      "says": [
+        "Steward: This is private property! Please stand still and fill in the form!",
+        "Mara: Left at the crates, Remy. I owe you nothing, but left at the crates."
+      ] },
+    { "goal": "escape", "from": "launch", "to": [985.0, -40.0], "radius": 85.0, "stars_again": 3, "text": "Get out on the bay and shake off the police launch.",
+      "says": ["Stroud: Police launch. Switch off your engine, please. It's late, and I'm cold."] },
+    { "goal": "lose_wanted", "stars_again": 3, "text": "Lose the helicopter. Stay fast and stay away from the quay." },
+    { "goal": "deliver", "car": "rib", "to": [690.0, -225.0], "radius": 14.0, "text": "Bring the boat in to the beach.",
+      "says": ["Remy: All the lights are off along the quay. Even hers."] },
+    { "goal": "talk", "text": "Call the diner.",
+      "lines": [
+        "Remy: Pick up. It's the diner. Somebody is always at the diner.",
+        "Voice: Thank you for calling. This number now belongs to Fairweather and Daughters.",
+        "Voice: For opening hours, press one. For the fountain, press two.",
+        "Remy: Neri? Neri, are you there?",
+        "Neri: Two exits, Remy. They're standing in both of them."
+      ] }
+  ],
+  "thanks": "$n, for the ice. I always pay for the ice. M.",
+  "news": { "low-tide": "The diner is closed. We will play something slow." }
+}
