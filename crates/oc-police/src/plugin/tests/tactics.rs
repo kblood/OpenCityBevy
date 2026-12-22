@@ -46,6 +46,18 @@ impl Game {
     fn holder(&self) -> Option<Entity> {
         self.app.world().resource::<PlayerHeld>().by
     }
+    fn dog(&mut self) -> Entity {
+        let world = self.app.world_mut();
+        world.query_filtered::<Entity, With<Dog>>().single(world).unwrap()
+    }
+    /// Four thin walls, each this far from the middle.
+    fn fence(&mut self, at: Vec2, half: f32) {
+        let wall = |off: Vec2, size: Vec3| Obb::new(Vec3::new(at.x + off.x, 1.5, at.y + off.y), size, 0.0, 0.0, Kind::Solid);
+        let (long, high, thin) = (half * 2.0 + 0.1, 3.0, 0.1);
+        let sides = [Vec2::X, -Vec2::X].map(|s| wall(s * half, Vec3::new(thin, high, long)));
+        let ends = [Vec2::Y, -Vec2::Y].map(|s| wall(s * half, Vec3::new(long, high, thin)));
+        self.app.world_mut().resource_mut::<Town>().solids = Arc::new(Solids::from_boxes([sides, ends].concat()));
+    }
     fn offered(&mut self) -> String {
         std::mem::take(&mut *self.app.world_mut().resource_mut::<Prompt>()).text
     }
@@ -105,6 +117,103 @@ fn a_dog_follows_the_trail_warns_and_holds_without_hurting_much() {
     assert_eq!(g.holder(), None);
     g.run(5.0);
     assert_eq!((g.holder(), g.count::<Dog>()), (None, 1));
+}
+
+/// The same, until it has them by the sleeve. Also the dog.
+fn caught_by_a_dog() -> (Game, Entity) {
+    let mut g = followed_by_a_dog();
+    let dog = g.dog();
+    for _ in 0..600 {
+        if g.holder().is_none() {
+            g.run(0.051);
+        }
+    }
+    assert_eq!(g.holder(), Some(dog));
+    (g, dog)
+}
+
+#[test]
+fn the_dog_never_bites_through_a_wall() {
+    let mut g = followed_by_a_dog();
+    let (dog, mut warned) = (g.dog(), false);
+    for _ in 0..600 {
+        warned = warned || g.listen(0.051).0.contains("let the dog go");
+        if warned {
+            break;
+        }
+    }
+    assert!(warned);
+    // A shed with thin walls round the player, and the dog outside, right behind the boards.
+    g.fence(Vec2::new(40.0, -94.0), 1.5);
+    for _ in 0..200 {
+        g.place(g.me, Vec3::new(40.0, 0.0, -92.9));
+        g.place(dog, Vec3::new(40.0, 0.0, -92.12));
+        g.run(0.051);
+        assert_eq!(g.holder(), None);
+    }
+}
+
+#[test]
+fn a_dog_that_cannot_go_on_gives_up_and_so_does_its_crew() {
+    let mut g = followed_by_a_dog();
+    // Part of the way lies behind walls now, as if they had climbed over.
+    g.fence(Vec2::new(20.0, -94.0), 3.0);
+    let mut said = String::new();
+    for _ in 0..80 {
+        if !said.contains("lost the trail") {
+            said += &g.listen(0.5).0;
+        }
+    }
+    assert!(said.contains("lost the trail") && g.holder().is_none(), "{said}");
+    let world = g.app.world_mut();
+    let car = world.query_filtered::<Entity, With<Unit>>().single(world).unwrap();
+    let back = |g: &mut Game| (g.run(0.5), g.app.world().get::<Unit>(car).is_none_or(|u| !u.out)).1;
+    assert!((0..60).any(|_| back(&mut g)), "they look for the same trail for ever");
+}
+
+#[test]
+fn a_dog_that_cannot_get_into_its_car_is_not_left_in_the_street() {
+    let mut g = followed_by_a_dog();
+    g.run(4.0);
+    g.send(ClearStars);
+    g.fence(Vec2::new(0.0, -74.0), 6.0);
+    // The player is far away and looks elsewhere.
+    g.place(g.me, Vec3::new(200.0, 0.0, -94.0));
+    g.app.insert_resource(View { eye: Vec3::new(200.0, 2.0, -94.0), forward: Vec3::X });
+    g.run(1.0);
+    assert_eq!(g.count::<Dog>(), 1, "it tries to get in first");
+    g.run(20.0);
+    assert_eq!(g.count::<Dog>(), 0);
+}
+
+#[test]
+fn a_dog_lets_go_of_somebody_who_was_taken_elsewhere() {
+    let (mut g, dog) = caught_by_a_dog();
+    let far = Vec3::new(40.0, 0.0, 60.0);
+    g.place(g.me, far);
+    g.run(0.2);
+    assert_eq!(g.holder(), None);
+    let at = g.app.world().get::<Body>(dog).unwrap().at;
+    assert!(at.distance(far) > 100.0, "it came along to {at}");
+}
+
+#[test]
+fn a_dog_that_was_shaken_off_is_let_go_again_only_after_a_warning() {
+    let (mut g, _) = caught_by_a_dog();
+    let mut said = String::new();
+    // It lets go by itself, rests, and comes again.
+    while g.holder().is_some() {
+        g.run(0.051);
+    }
+    for _ in 0..60 {
+        if g.holder().is_none() {
+            let now = g.now();
+            let world = g.app.world_mut();
+            world.query::<&mut Unit>().iter_mut(world).for_each(|mut u| u.since = now);
+            said += &g.listen(0.5).0;
+        }
+    }
+    assert!(g.holder().is_some() && said.contains("let the dog go"), "{said}");
 }
 
 #[test]
