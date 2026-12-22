@@ -6,6 +6,10 @@ use oc_city::export::{Bounds, City, Rect, Tile};
 /// A game without a window, a graphics card or a sound device: only our plugin, muted, in an empty town with one long wall.
 struct Game(App);
 
+/// All words on the screen so far.
+#[derive(Resource, Default)]
+struct Said(Vec<String>);
+
 /// Asphalt round the middle, grass from z = 5 on.
 fn road() -> Tile {
     Tile {
@@ -40,6 +44,9 @@ impl Game {
             city: Arc::new(City { tiles: vec![road()], parking: vec![], spawn: [0.0; 3], spawn_yaw: 0.0 }),
             solids: Arc::new(Solids::from_boxes(vec![wall])),
             folder: "no-such-folder".into(),
+        });
+        app.init_resource::<Said>().add_systems(Update, |mut says: MessageReader<Say>, mut said: ResMut<Said>| {
+            said.0.extend(says.read().map(|s| s.text.clone()));
         });
         app.insert_resource(Muted).add_plugins(SoundPlugin);
         Game(app)
@@ -199,4 +206,72 @@ fn a_wall_muffles_and_the_volumes_count() {
     volumes.vehicles = 0.0;
     game.0.insert_resource(volumes);
     assert_eq!(siren(&mut game, Vec3::X * -40.0), (false, false));
+}
+
+#[test]
+fn news_come_when_a_radio_is_heard() {
+    const TEXT: &str = "The diner got a letter today.";
+    let mut game = Game::new();
+    let (me, truck, car) = (game.player(), game.car("army_truck", Vec3::X * 2.0), game.car("mote_hatch", Vec3::X * -2.0));
+    // A moment in which every station plays a song for a while yet.
+    let stations = radio::stations();
+    let calm = |t: &f64| stations.iter().map(|s| s.on_air(*t)).all(|air| air.line.is_none() && air.left > 30.0);
+    let now = (0..5000).map(|i| 1.798e9 + i as f64 * 10.0).find(calm).unwrap();
+    game.0.world_mut().resource_mut::<Studio>().wall = Some(now);
+    game.tell(RadioNews { station: "low-tide".into(), text: TEXT.into() });
+    // An army truck has an engine and doors, but no radio.
+    game.enter(me, truck);
+    let heard = game.hear(60);
+    assert!(heard.contains("diesel") && heard.contains("door") && !heard.contains("radio"), "{heard:?}");
+    game.0.world_mut().get_mut::<Vehicle>(truck).unwrap().seats[0] = None;
+    game.enter(me, car);
+    assert!(game.hear(350).contains("jingle"));
+    assert_eq!(game.0.world().resource::<Said>().0, [TEXT]);
+    assert_eq!(game.0.world().resource::<RadioNow>().title, "News");
+    game.hear(500);
+    assert_eq!(game.0.world().resource::<Said>().0, [TEXT]);
+    let shown = game.0.world().resource::<RadioNow>();
+    let station = stations.iter().find(|s| s.name == shown.station).unwrap();
+    assert_eq!(shown.title, station.tracks[station.on_air(now).track].title);
+}
+
+#[test]
+fn boats_swimmers_and_helicopters_sound_like_themselves() {
+    let mut game = Game::new();
+    let me = game.player();
+    let boat = game.car("skerry_speedboat", Vec3::new(700.0, -2.0, 0.0));
+    game.0.world_mut().entity_mut(boat).insert(Hum { sound: "bike_low", volume: 0.8, pitch: 1.0 });
+    game.0.world_mut().get_mut::<Body>(boat).unwrap().velocity = Vec3::Z * 12.0;
+    game.enter(me, boat);
+    let heard = game.hear(20);
+    assert!(["outboard", "wash", "starter"].into_iter().all(|n| heard.contains(n)), "{heard:?}");
+    assert!(["door", "tyre_roll", "idle_a", "bike_low", "radio"].into_iter().all(|n| !heard.contains(n)), "{heard:?}");
+
+    // Overboard, with the head out and then under.
+    game.0.world_mut().entity_mut(me).remove::<Seated>();
+    game.0.world_mut().despawn(boat);
+    let swim = |game: &mut Game, y: f32| {
+        let mut body = game.0.world_mut().get_mut::<Body>(me).unwrap();
+        (body.at, body.velocity) = (Vec3::new(700.0, y, 0.0), Vec3::X * 1.4);
+        game.hear(40);
+        game.hear(40)
+    };
+    let heard = swim(&mut game, -3.46);
+    assert!(heard.contains("swim") && !heard.contains("underwater") && !heard.iter().any(|n| n.starts_with("step")), "{heard:?}");
+    assert!(swim(&mut game, -6.0).contains("underwater"));
+
+    game.0.world_mut().get_mut::<Body>(me).unwrap().at = Vec3::ZERO;
+    let at = Vec3::new(0.0, 60.0, 180.0);
+    game.0.world_mut().spawn((Body { at, ..default() }, Hum { sound: "rotor", volume: 1.0, pitch: 1.0 }));
+    game.tell(Effect { kind: Fx::Splash, at: Vec3::Z * 5.0, way: Vec3::Y, size: 2.0 });
+    game.tell(Alarm { at: Vec3::Z * 60.0, kind: AlarmKind::Siren, by: None, reach: 150.0 });
+    game.tell(PlaySound { name: "gasp".into(), at: Some(Vec3::Z), volume: 0.8, pitch: 1.0 });
+    // A soldier at the gun of a scout car.
+    let (scout, gunner) = (game.car("army_scout", Vec3::Z * 30.0), game.person(Vec3::Z * 30.0));
+    game.0.world_mut().entity_mut(gunner).insert((Seated { car: scout, seat: 1 }, Wields("rifle")));
+    game.tell(Fired { by: gunner, from: Vec3::new(0.0, 2.0, 30.0), to: Vec3::Y, hit: None });
+    let heard = game.hear(8);
+    for name in ["rotor_far", "plunge", "alarm", "gasp", "crack_heavy"] {
+        assert!(heard.contains(name), "{name} is missing in {heard:?}");
+    }
 }

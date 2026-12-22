@@ -66,6 +66,17 @@ pub fn water_near(p: Vec2) -> f32 {
     bay.max(lake).clamp(0.0, 1.0)
 }
 
+/// The quay's face; the bay lies east of it.
+pub const SHORE: f32 = 612.0;
+pub const POND: f32 = -0.25;
+
+/// The height of the still water at a point of the bay or the park lake, as in the water crate.
+pub fn water_level(p: Vec2) -> Option<f32> {
+    let bay = p.x > SHORE && (p.x > 659.0 || (-659.0..612.0).contains(&p.y));
+    let lake = ((p - LAKE.0) / LAKE.1).length() < 1.0;
+    if bay { Some(-2.0) } else { lake.then_some(POND) }
+}
+
 /// The traffic's share of its district's level, hour by hour.
 const TRAFFIC: [f32; 25] = [
     0.42, 0.36, 0.32, 0.3, 0.32, 0.42, 0.62, 0.85, 1.0, 0.92, 0.82, 0.8, 0.82, 0.82, 0.8, 0.84, 0.92, 1.0, 0.95, 0.85, 0.72, 0.62, 0.54,
