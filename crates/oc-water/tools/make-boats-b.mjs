@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Makes three of our own boats from numbers: assets/boats/{harbour_rib,cormorant_trawler,tern_sloop}.json and .png.
 //
-//   node crates/oc-water/tools/make-boats-b.mjs [--preview <dir>]
+//   node crates/oc-water/tools/make-boats-b.mjs [--preview <dir>] [--only <id>|game]
 //
 // The origin is the middle of the hull at the still waterline; y up, +z ahead, **+x is left**. The skin is 128 x 128 and its alpha is
 // a code (255 plain, 128 body paint, 64 head lamp, 32 tail lamp). Every boat is checked before it is written; a failed check stops
@@ -17,7 +17,7 @@ const mirror = p => [-p[0], p[1], p[2]];
 
 // ---- skin ---------------------------------------------------------------------------------------------------------------
 
-const P = { ...C, cream: [236, 226, 200, 255], canvas: [226, 218, 196, 255], wood: [168, 116, 66, 255], woodDark: [116, 74, 42, 255], deck: [128, 134, 132, 255],
+const P = { ...C, cream: [236, 226, 200, 255], canvas: [242, 236, 220, 255], wood: [168, 116, 66, 255], woodDark: [116, 74, 42, 255], deck: [128, 134, 132, 255],
   deckDark: [92, 98, 98, 255], antifoul: [138, 46, 38, 255], net: [38, 104, 88, 255], netDark: [24, 70, 62, 255], buff: [222, 158, 66, 255], seat: [44, 48, 56, 255],
   inside: [74, 62, 52, 255], light: [196, 202, 202, 255], steel: [188, 194, 198, 255] };
 const SWATCH = ['trim', 'metal', 'white', 'red', 'blue', 'amber', 'yellow', 'orange', 'grey', 'black', 'glass', 'navy', 'head', 'tail', 'paint', 'cream',
@@ -182,16 +182,16 @@ function harbourRib() {
     const t = unit(sub(path[Math.min(path.length - 1, i + 1)].p, path[Math.max(0, i - 1)].p)), out = unit(cross([0, 1, 0], t)), up = cross(t, out);
     return Array.from({ length: SIDES }, (_, j) => { const a = (j - 0.5) / SIDES * 2 * Math.PI; return add(p, add(mul(out, Math.cos(a) * r), mul(up, Math.sin(a) * r))); });
   });
-  // Skin of a tube: along its length, and round it in steps of one facet; facet 0 looks straight outboard, 2 is on top.
-  const facet = f => f > 6 ? f - SIDES : f;
+  // Skin of a tube: along its length, and round it facet by facet. Facet 0 looks straight outboard, 2 nearly up; facet 1, which carries
+  // the name, gets three times the room so that the letters lie flat on it.
+  const facet = f => f > 6 ? f - SIDES : f, roomy = f => f <= 1 ? f : f < 2 ? 1 + (f - 1) * 3 : f + 2;
   const tubeSkin = (row, left) => {
-    const r = skin.region([0, row, 128, 28], left ? [long, 0, -3, 7] : [0, long, -3, 7], p => p, 'paint');
-    r.rect(0, 0, long, 1, 'black').rect(0, -3, long, -1.6, shade(C.paint, 0.75));                       // rubbing strake and the shaded belly
-    for (const a of [1.45, 3.0, 4.55, 5.6]) r.rect(a - 0.05, -3, a + 0.05, 7, shade(C.paint, 0.72));     // glued seams
-    for (const a of [2.0, 3.55, 5.0]) r.rect(a, 3, a + 0.42, 4, 'black');                                // grab handles
-    r.rect(0, -3, 0.42, 7, 'black').rect(long - 0.34, -3, long, 5, 'black').rect(long - 0.5, 1, long - 0.42, 5, 'white').rect(0.5, 1, 0.78, 3.2, 'white').rect(0.9, 1, 1.04, 3.2, 'white');
-    r.rect(1.5, 2.95, 4.5, 3.0, 'white').text('HARBOUR', left ? 4.45 : 1.62, 2.95, 'white');
-    return r;
+    const r = skin.region([0, row, 128, 28], left ? [long, 0, -3, 9] : [0, long, -3, 9], p => [p[0], roomy(p[1])], 'paint');
+    r.rect(0, -1, long, 0, 'black').rect(0, -3, long, -1, shade(C.paint, 0.75));                         // rubbing strake and the shaded belly
+    for (const a of [1.45, 3.0, 4.75, 5.6]) r.rect(a - 0.05, -3, a + 0.05, 9, shade(C.paint, 0.72));     // glued seams
+    for (const a of [2.0, 3.55, 5.0]) r.rect(a, 5, a + 0.42, 6, 'black');                                // grab handles
+    r.rect(0, -3, 0.42, 9, 'black').rect(long - 0.34, -3, long, 9, 'black').rect(long - 0.52, 0, long - 0.42, 7, 'white').rect(0.5, 0, 0.78, 5.2, 'white').rect(0.9, 0, 1.04, 5.2, 'white');
+    return r.text('HARBOUR', left ? 4.6 : 3.14, 3.57, 'white');
   };
   const tubes = [tubeSkin(0, true), tubeSkin(28, false)];
   hull.rings(rings, (i, j, q) => {
@@ -212,6 +212,8 @@ function harbourRib() {
   floor.rect(-2.6, -1, 1.75, -0.74, 'deckDark').rect(-2.6, 0.74, 1.75, 1, 'deckDark');
   const F = v.stations.slice(0, 5).map(t => add(v.side(t, FLOOR), [-0.012, 0, 0]));
   for (let i = 0; i + 1 < F.length; i++) hull.quad(mirror(F[i]), mirror(F[i + 1]), F[i + 1], F[i], floor.uv);
+  // The inside of the hull between the floor and the tubes, which would otherwise let the water show through.
+  for (let i = 0; i < 4; i++) { const [a, b] = [v.stations[i], v.stations[i + 1]].map(t => add(v.at(2, t), [-0.012, 0.02, 0])); hull.pair(F[i], F[i + 1], b, a, 'light'); }
   const locker = [1.62, 2.2, 2.86].map((z, i) => [i < 2 ? X(z) : 0, Y(z) + (i < 2 ? 0 : 0.02), z]), [B0, B1] = locker;
   hull.pair([0, B0[1], B0[2]], [0, B1[1], B1[2]], B1, B0, 'light'); hull.pair([0, B1[1], B1[2]], locker[2], locker[2], B1, 'light');
   hull.quad([0.46, FLOOR, 1.6], [-0.46, FLOOR, 1.6], mirror(B0), B0, 'white');
@@ -298,7 +300,7 @@ function cormorantTrawler() {
     return r.text('OC 214', s > 0 ? 4.05 : 2.0, 0.93, 'white').rect(4.5, 1.05, 4.68, 1.25, 'black').uv;
   });
   const stern = skin.region([76, 92, 40, 20], [1.75, -1.75, 0, 1.3], p => [p[0], p[1]], 'paint');
-  stern.rect(-2, 0, 2, 0.14, 'antifoul').rect(-2, 0.14, 2, 0.24, 'white').text('CORMORANT', 1.53, 0.62, 'white');
+  stern.rect(-2, 0, 2, 0.14, 'antifoul').rect(-2, 0.14, 2, 0.24, 'white').rect(-2, 0.8, 2, 1.4, 'white').text('CORMORANT', 1.53, 0.62, 'white');
   hull.build(['antifoul', 'antifoul', sides, 'white'], stern.uv);
   boat.add(hull.shell);
   // The inside of the bulwark, the cap rail and both decks.
@@ -332,7 +334,7 @@ function cormorantTrawler() {
     wall(boat, glass, s > 0 ? c : f, wall0(SILL), wall0(2.72), s > 0 ? [[0.06, 0.46], [0.53, 0.9]] : [[0.1, 0.47], [0.54, 0.94]], house[s > 0 ? 0 : 1], 'inside');
   });
   wall(boat, null, [[W, DECK, Z0], [-W, DECK, Z0], [-W + 0.02, ROOF, Z0], [W - 0.02, ROOF, Z0]], 0, wall0(2.7), [[0.32, 0.68]], 'white', 'inside');
-  boat.quad([-W, STEP, Z0], [-W, STEP, Z1], [W, STEP, Z1], [W, STEP, Z0], 'woodDark'); boat.quad([0.42, DECK, Z0 + 0.01], [-0.42, DECK, Z0 + 0.01], [-0.42, STEP, Z0 + 0.01], [0.42, STEP, Z0 + 0.01], 'grey');
+  boat.quad([-W + 0.03, STEP, Z0 + 0.01], [-W + 0.03, STEP, Z1], [W - 0.03, STEP, Z1], [W - 0.03, STEP, Z0 + 0.01], 'woodDark'); boat.quad([0.42, DECK, Z0 + 0.01], [-0.42, DECK, Z0 + 0.01], [-0.42, STEP, Z0 + 0.01], [0.42, STEP, Z0 + 0.01], 'grey');
   boat.slab([[Z0 - 0.16, ROOF - 0.02], [Z1 + LEAN + 0.24, ROOF - 0.02], [Z1 + LEAN + 0.2, ROOF + 0.13], [Z0 - 0.12, ROOF + 0.13]], -W - 0.12, W + 0.12, (i, j) => j === 2 && i === 0 ? 'light' : 'buff');
   boat.slab([[2.42, STEP], [Z1, STEP], [Z1, 1.8], [2.5, 1.72]], -0.8, 0.8, 'wood');
   { const c = [0, 1.78, 2.38], rim = Array.from({ length: 9 }, (_, i) => add(c, [Math.cos(i * Math.PI / 4) * 0.27, Math.sin(i * Math.PI / 4) * 0.27, 0])); boat.wire(rim, 0.022, 'woodDark'); boat.wire([rim[0], rim[4]], 0.016, 'woodDark'); boat.wire([rim[2], rim[6]], 0.016, 'woodDark'); }
@@ -358,7 +360,7 @@ function cormorantTrawler() {
   // The stern gallows with a trawl door hanging on each side.
   const G = -4.95;
   both(s => { boat.tube([s * 1.38, DECK, G + 0.2], [s * 1.2, 3.25, G - 0.1], 0.08, 0.07, 5, 'buff'); boat.tube([s * 1.34, DECK, G + 1.1], [s * 1.24, 2.5, G], 0.05, 0.05, 4, 'buff', false);
-    boat.slab([[G - 0.52, 0.98], [G - 0.38, 0.98], [G - 0.38, 2.1], [G - 0.52, 2.1]], s * 0.62, s * 1.3, 'antifoul'); boat.box([Math.min(s * 0.62, s * 1.3), 1.46, G - 0.55], [Math.max(s * 0.62, s * 1.3), 1.6, G - 0.35], 'steel');
+    boat.slab([[G - 0.52, 0.98], [G - 0.38, 0.98], [G - 0.38, 2.1], [G - 0.52, 2.1]], s * 0.62, s * 1.3, 'antifoul'); boat.box([Math.min(s * 0.6, s * 1.32), 1.46, G - 0.55], [Math.max(s * 0.6, s * 1.32), 1.6, G - 0.35], 'steel');
     boat.wire([[s * 0.96, 3.2, G - 0.1], [s * 0.96, 2.1, G - 0.45]], 0.027, 'trim'); });
   boat.tube([-1.3, 3.25, G - 0.1], [1.3, 3.25, G - 0.1], 0.08, 0.08, 5, 'buff'); boat.box([-0.12, 3.33, G - 0.18], [0.12, 3.47, G + 0.02], 'head', ['-y']);
   // Catch boxes, winch, bollards, bow rail, tyres along the side.
@@ -366,7 +368,7 @@ function cormorantTrawler() {
   boat.tube([-0.42, FORE + 0.28, 4.35], [0.42, FORE + 0.28, 4.35], 0.17, 0.17, 6, 'steel'); boat.box([-0.2, FORE, 4.2], [0.2, FORE + 0.3, 4.5], 'grey', ['-y']);
   const rail = [[1.72, 3.0], [1.36, 3.9], [0.76, 4.86], [0, 5.52]].map(([x, z]) => [x, sheer(z), z]), up = rail.map(p => add(p, [0, 0.42, 0]));
   boat.wire([...up, ...up.slice(0, -1).reverse().map(mirror)], 0.03, 'white', 4); for (const i of [0, 1, 2, 3]) { boat.wire([rail[i], up[i]], 0.024, 'white'); if (i < 3) boat.wire([mirror(rail[i]), mirror(up[i])], 0.024, 'white'); }
-  for (const z of [-4.1, -2.0, 0.1]) { const t = (z + 5.6) / 10.88, [x, y] = hull.at(3, t); both(s => { boat.ring([s * (x + 0.02), y - 0.12, z], [s, 0, 0], 0.34, 0.15, 'black', 'grey'); boat.wire([[s * (x + 0.1), y + 0.08, z], [s * (hull.at(4, t)[0] + 0.02), hull.at(4, t)[1], z]], 0.02, 'cream'); }); }
+  for (const z of [-4.1, -2.0, 0.1]) { const t = (z + 5.6) / 10.88, [x, y] = hull.at(3, t); both(s => { boat.ring([s * (x + 0.02), y - 0.12, z], [s, 0, 0], 0.34, 0.15, 'black', 'grey'); boat.wire([[s * (x + 0.1), y + 0.08, z], [s * (hull.at(4, t)[0] - 0.04), hull.at(4, t)[1] - 0.03, z]], 0.02, 'cream'); }); }
   both(s => boat.ring([s * W, 1.32, 1.0], [s, 0, 0], 0.32, 0.17, 'orange', 'white'));
   // Below: keel, screw and rudder.
   boat.slab([[-4.3, -0.72], [3.7, -0.9], [3.2, -1.24], [-4.3, -1.24]], -0.07, 0.07, 'antifoul');
@@ -424,22 +426,22 @@ function ternSloop() {
   const inside = z => z < AFT || z > 2.65 ? 0 : z < FWD ? 0.86 : CAB.find(c => c[0] === z)[1];
   for (let i = 0; i + 1 < Zs.length; i++) {
     const [a, b] = [Zs[i], Zs[i + 1]], [d, e] = [edge(a), edge(b)], [oa, ob] = [hull.at(5, T(a)), hull.at(5, T(b))], [ta, tb] = [[d[0], oa[1], d[2]], [e[0], ob[1], e[2]]];
-    const wide = z => i === 0 || i >= 7 ? 0 : z === AFT ? 0.86 : inside(z), [m, n] = [[wide(a), d[1] + 0.03, d[2]], [wide(b), e[1] + 0.03, e[2]]];
+    const wide = z => i === 0 || i >= 7 ? 0 : z === AFT ? 0.86 : inside(z) - (i >= 3 ? 0.03 : 0), [m, n] = [[wide(a), d], [wide(b), e]].map(([x, p]) => [x, p[1] + (p[0] ? 0.03 * (1 - x / p[0]) : 0), p[2]]);
     boat.pair(m, n, e, d, teak.uv); boat.pair(d, e, tb, ta, 'wood'); boat.pair(ta, tb, ob, oa, 'wood');
   }
   { const [o, t] = [hull.at(5, 0), edge(-L)]; boat.quad(mirror(t), t, [t[0], o[1], t[2]], [-t[0], o[1], t[2]], 'wood'); boat.quad([-t[0], o[1], t[2]], [t[0], o[1], t[2]], o, mirror(o), 'wood'); }
-  { const y = edge(2.65)[1]; boat.quad([-0.3, y + 0.03, 2.65], [0.3, y + 0.03, 2.65], [0.26, 0.99, 2.65], [-0.26, 0.99, 2.65], 'white'); }
+  { const y = edge(2.65)[1]; boat.quad([-0.3, y - 0.02, 2.65], [0.3, y - 0.02, 2.65], [0.26, 0.99, 2.65], [-0.26, 0.99, 2.65], 'white'); }
   // The cabin: long dark windows, a sliding hatch, the way down at the back.
   const cabin = skin.region([0, 98, 60, 14], [-1.3, 2.7, 0.75, 1.55], p => [p[2], p[1]], 'white');
-  cabin.fill([[-1.0, 1.05], [-1.0, 1.34], [0.35, 1.34], [0.45, 1.05]], 'glass').fill([[0.62, 1.06], [0.56, 1.33], [1.2, 1.3], [1.42, 1.08]], 'glass').rect(-1.3, 0.75, 2.7, 0.92, 'wood');
+  cabin.fill([[-1.0, 1.05], [-1.0, 1.34], [0.35, 1.34], [0.45, 1.05]], 'glass').rect(0.6, 1.05, 1.25, 1.34, 'glass').rect(-1.3, 0.75, 2.7, 0.92, 'wood');
   const roof = skin.region([60, 98, 28, 14], [-1.3, 2.7, -0.75, 0.75], p => [p[2], p[0]], 'white');
   roof.rect(-1.3, -0.36, 0.0, 0.36, 'light').rect(-1.3, -0.3, -0.1, 0.3, 'wood').rect(1.05, -0.24, 1.6, 0.24, 'glass').rect(-1.3, 0.5, 1.8, 0.62, 'wood').rect(-1.3, -0.62, 1.8, -0.5, 'wood');
   for (let i = 0; i + 1 < CAB.length; i++) {
-    const [[z, w, t, h], [z2, w2, t2, h2]] = [CAB[i], CAB[i + 1]], y = edge(z)[1] + 0.02, y2 = edge(z2)[1] + 0.02;
-    boat.pair([w, y, z], [t, h, z], [t2, h2, z2], [w2, y2, z2], cabin.uv); boat.pair([t, h, z], [0, h + 0.05, z], [0, h2 + 0.04, z2], [t2, h2, z2], roof.uv);
+    const [[z, w, t, h], [z2, w2, t2, h2]] = [CAB[i], CAB[i + 1]], y = edge(z)[1] - 0.02, y2 = edge(z2)[1] - 0.02;
+    boat.pair([w, y, z], [t, h, z], [t2, h2, z2], [w2, y2, z2], cabin.uv); boat.pair([t, h, z], [0, h + 0.045, z], [0, h2 + 0.045, z2], [t2, h2, z2], roof.uv);
   }
-  { const [z, w, t, h] = CAB[0], y = edge(z)[1]; boat.quad([w, SOLE, z], [-w, SOLE, z], [-w, y, z], [w, y, z], 'white'); boat.quad([w, y, z], [-w, y, z], [-t, h, z], [t, h, z], 'white'); boat.face([[t, h, z], [-t, h, z], [0, h + 0.05, z]], 'white');
-    boat.quad([0.3, 0.5, z - 0.012], [-0.3, 0.5, z - 0.012], [-0.28, 1.46, z - 0.012], [0.28, 1.46, z - 0.012], 'inside'); boat.box([-0.34, h + 0.03, z - 0.05], [0.34, h + 0.12, -0.35], 'wood', ['-y']); }
+  { const [z, w, t, h] = CAB[0], y = edge(z)[1]; boat.quad([w, SOLE, z], [-w, SOLE, z], [-w, y, z], [w, y, z], 'white'); boat.quad([w, y, z], [-w, y, z], [-t, h, z], [t, h, z], 'white'); boat.face([[t, h, z], [-t, h, z], [0, h + 0.045, z]], 'white');
+    boat.quad([0.3, 0.5, z - 0.012], [-0.3, 0.5, z - 0.012], [-0.28, 1.46, z - 0.012], [0.28, 1.46, z - 0.012], 'inside'); boat.box([-0.34, h + 0.03, z - 0.05], [0.34, h + 0.09, -0.35], 'wood', ['-y']); }
   // The cockpit: sole above the water, benches, backs with a wooden coaming.
   const y0 = Math.min(edge(AFT)[1], edge(FWD)[1]);
   boat.quad([-0.42, SOLE, AFT], [-0.42, SOLE, FWD], [0.42, SOLE, FWD], [0.42, SOLE, AFT], teak.uv);
@@ -448,15 +450,16 @@ function ternSloop() {
   both(s => { const [a, b] = [Math.min(s * 0.86, s * 0.94), Math.max(s * 0.86, s * 0.94)]; boat.quad([b, y0, AFT], [a, y0, AFT], [a, 1.02, AFT], [b, 1.02, AFT], 'white'); boat.quad([a, y0, FWD], [b, y0, FWD], [b, 1.02, FWD], [a, 1.02, FWD], 'white'); boat.tube([s * 0.92, 1.02, -2.0], [s * 0.92, 1.17, -2.0], 0.08, 0.065, 6, 'steel'); });
   { const [x, e] = edge(AFT), y = e + 0.03 * (1 - 0.86 / x); boat.quad([-0.86, SOLE, AFT], [0.86, SOLE, AFT], [0.86, y, AFT], [-0.86, y, AFT], 'white'); boat.face([[-0.86, y, AFT], [0.86, y, AFT], [0, e + 0.03, AFT]], 'white'); }
   // The spray hood over the way down, in the colour of the boat.
-  { const A = [[0.78, 1.42, FWD + 0.02], [0.66, 1.76, FWD - 0.02], [0, 1.84, FWD - 0.02]], B = [[0.6, 1.44, FWD + 0.95], [0.5, 1.56, FWD + 0.72], [0, 1.62, FWD + 0.72]], F2 = [0, 1.52, FWD + 0.98];
-    for (let i = 0; i < 2; i++) for (const m of [p => p, mirror]) boat.sheet(...[A[i], A[i + 1], B[i + 1], B[i]].map(m), 'paint', 'navy');
-    for (const m of [p => p, mirror]) boat.sheet(...[B[0], B[1], B[2], F2].map(m), 'glass'); }
+  for (const m of [p => p, mirror]) {
+    const [a0, a1, a2] = [[0.76, 1.44, FWD + 0.02], [0.7, 1.84, FWD - 0.04], [0, 1.92, FWD - 0.04]].map(p => m(p)), [b0, b1, b2] = [[0.7, 1.46, FWD + 0.8], [0.6, 1.7, FWD + 0.68], [0, 1.77, FWD + 0.68]].map(p => m(p)), [d0, d1] = [[0.62, 1.47, FWD + 1.02], [0, 1.52, FWD + 1.06]].map(p => m(p));
+    boat.sheet(a0, a1, b1, b0, 'paint', 'navy'); boat.sheet(a1, a2, b2, b1, 'paint', 'navy'); boat.sheet(b1, b2, d1, d0, 'glass'); boat.sheet(b0, b1, d0, d0, 'paint', 'navy');
+  }
   // Mast, spreaders, wires.
   const MZ = 0.85, HEAD = 10.4, mast = 0.075, FOOT = [0, 1.28, 4.16], TOP = [0, 10.1, MZ + 0.08];
   boat.tube([0, 1.44, MZ], [0, HEAD, MZ], mast, mast * 0.72, 6, 'steel'); boat.box([-0.05, HEAD, MZ - 0.05], [0.05, HEAD + 0.1, MZ + 0.05], 'head');
   boat.wire([[0, HEAD, MZ], [0, HEAD + 0.42, MZ]], 0.012, 'trim'); boat.sheet([0, HEAD + 0.34, MZ], [0, HEAD + 0.34, MZ - 0.34], [0, HEAD + 0.42, MZ - 0.34], [0, HEAD + 0.42, MZ], 'red');
   both(s => { const plate = [s * 1.24, sheer(0.55), 0.55], arm = [s * 0.72, 6.1, 0.74]; boat.tube([0, 6.1, MZ], arm, 0.035, 0.025, 4, 'steel'); boat.wire([[s * 0.05, 10.0, MZ], arm, plate], 0.021, 'trim'); boat.wire([[s * 0.05, 6.0, MZ], [s * 1.2, sheer(0.3), 0.3]], 0.021, 'trim'); });
-  boat.wire([FOOT, TOP], 0.021, 'trim'); boat.wire([[0, 10.3, MZ - 0.06], [0, 0.92, -4.2]], 0.021, 'trim');
+  boat.wire([add(FOOT, [0, -0.2, 0]), TOP], 0.021, 'trim'); boat.wire([[0, 10.3, MZ - 0.06], [0, 0.92, -4.2]], 0.021, 'trim');
   // Pulpit, stanchions with one line, and a pushpit at the stern.
   const rail = [[1.24, -2.6], [1.29, -1.0], [1.27, 0.55], [1.0, 1.95], [0.6, 3.1], [0.14, 4.12]].map(([x, z]) => [x, sheer(z), z]), up = rail.map((p, i) => add(p, [0, 0.52, i === 5 ? 0.1 : 0]));
   both(s => { const m = p => [s * p[0], p[1], p[2]]; rail.forEach((p, i) => boat.wire([m(p), m(up[i])], 0.018, 'steel')); boat.wire(up.slice(0, 5).map(m), 0.012, 'steel'); boat.wire([up[4], up[5]].map(m), 0.024, 'steel');
@@ -468,18 +471,18 @@ function ternSloop() {
   rudder.slab([[-4.66, 0.98], [-4.36, 0.98], [-4.36, 0.1], [-4.72, 0.1]], -0.035, 0.035, 'wood'); rudder.slab([[-4.72, 0.1], [-4.36, 0.1], [-4.38, -0.98], [-4.7, -0.98]], -0.035, 0.035, 'antifoul');
   rudder.tube([0, 1.0, -4.5], [0, 1.08, -2.95], 0.036, 0.028, 5, 'woodDark'); for (const y of [0.3, 0.72]) rudder.box([-0.05, y, -4.42], [0.05, y + 0.05, -4.3], 'steel');
   // The mainsail: panels with a belly to the left, a roach held by battens, and our tern in body paint.
-  const TACK = 2.16, BOOM = 3.72, LUFF = MZ - 0.09;
+  const TACK = 2.28, BOOM = 3.72, LUFF = MZ - 0.09;
   const cloth = skin.region([0, 68, 72, 30], [2.1, 10.1, -3.1, 0.9], p => [p[1], p[2]], 'canvas');
   for (let y = 2.9; y < 10; y += 0.9) cloth.rect(y, -4, y + 0.09, 1, shade(P.canvas, 0.86));
   for (const [y, z] of [[3.8, -1.3], [5.4, -0.9], [7.0, -0.4], [8.4, 0]]) cloth.rect(y, -4, y + 0.12, z, shade(P.canvas, 0.66));
-  cloth.rect(9.05, -4, 10.2, 1, 'paint').rect(2.1, -4, 2.32, 1, 'paint');
+  cloth.rect(9.05, -4, 10.2, 1, 'paint').rect(2.1, -4, 2.48, 1, 'paint');
   // The bird: long bent wings, forked tail, seen in flight across the panels.
   cloth.fill([[5.35, 0.42], [6.15, -0.05], [6.35, -0.98], [5.9, -0.3], [5.55, -0.3], [4.8, -0.95], [5.1, -0.08]], 'paint').fill([[5.15, 0.5], [5.45, 0.52], [5.72, -0.2], [5.65, -0.85], [5.5, -0.5], [5.32, -0.85], [5.3, -0.2]], 'paint');
   const spread = (mesh, at, rows, cuts, colour) => { for (let i = 0; i < rows; i++) for (let j = 0; j + 1 < cuts.length; j++) mesh.sheet(at(cuts[j], i / rows), at(cuts[j + 1], i / rows), at(cuts[j + 1], (i + 1) / rows), at(cuts[j], (i + 1) / rows), colour(j)); };
   const chord = v => (BOOM - 0.12) * (1 - v) + 0.34 * Math.sin(Math.PI * v) ** 0.8 * (1 - v * 0.4) + 0.12 * v;
   spread(main, (u, v) => [0.42 * Math.sin(Math.PI * u ** 0.75) * (1 - v) ** 0.6 * Math.min(1, 0.35 + v * 3), lerp(TACK, 9.8, v) + (1 - v) * u * 0.06, LUFF - chord(v) * u], 8, [0, 0.25, 0.5, 0.75, 1], () => cloth.uv);
-  boom.rings([[LUFF + 0.02, 0.05], [LUFF - 1.8, 0.075], [LUFF - BOOM, 0.055]].map(([z, r]) => [[r, -r], [r, r], [-r, r], [-r, -r]].map(([x, y]) => [x, 2.05 + y * 1.3 - (z - LUFF) * 0.015, z])), 'steel');
-  boom.wire([[0, 2.0, -1.9], [0, 1.72, 0.55]], 0.027, 'trim');
+  boom.rings([[LUFF + 0.02, 0.05], [LUFF - 1.8, 0.075], [LUFF - BOOM, 0.055]].map(([z, r]) => [[r, -r], [r, r], [-r, r], [-r, -r]].map(([x, y]) => [x, 2.17 + y * 1.3 - (z - LUFF) * 0.015, z])), 'steel');
+  boom.wire([[0, 2.12, -0.3], [0, 1.66, 0.7]], 0.025, 'trim');
   // The jib turns about the forestay, which it is hanked to; its corner stays ahead of the mast.
   const stay = y => add(FOOT, mul(sub(TOP, FOOT), (y - FOOT[1]) / (TOP[1] - FOOT[1]))), [J0, J1, CLEW] = [stay(1.62), stay(9.0), [0, 1.98, 1.12]];
   const white = skin.region([72, 68, 56, 30], [1.5, 9.1, 0.9, 4.2], p => [p[1], p[2]], 'canvas');
@@ -494,7 +497,7 @@ function ternSloop() {
     floats: [[0, -3.6], [0, -1.4], [0, 1.4], [0, 2.9], [0.6, -2.8], [0.85, -1.2], [0.85, 0.5], [0.45, 2.2]],
     solids: [box(-1.0, -0.25, -4.2, 1.0, SOLE, -1.25), box(-1.15, -0.3, -1.25, 1.15, 0.8, 1.4), box(-0.75, -0.2, 1.4, 0.75, 0.88, 2.6), box(-0.36, 0, 2.6, 0.36, 0.98, 3.7), box(0.86, SOLE, -3.7, 1.2, 0.98, FWD), box(-1.2, SOLE, -3.7, -0.86, 0.98, FWD), box(-0.95, SOLE, -4.28, 0.95, 0.84, -3.7),
       box(0.42, SOLE, -3.7, 0.86, BENCH, FWD), box(-0.86, SOLE, -3.7, -0.42, BENCH, FWD), box(-0.78, 0.8, FWD, 0.78, 1.5, 1.2), box(-0.5, 0.85, 1.2, 0.5, 1.32, 2.2), box(-0.08, 1.4, MZ - 0.08, 0.08, HEAD, MZ + 0.08), box(-0.1, -1.6, -0.65, 0.1, -0.3, 0.65)],
-    parts: [part('hull', boat), part('sail', main, [0, 2.1, LUFF]), part('boom', boom, [0, 2.05, LUFF]), part('jib', jib, J0.map(round), sub(J1, J0)), part('rudder', rudder, [0, 0.3, -4.34])],
+    parts: [part('hull', boat), part('sail', main, [0, 2.17, LUFF]), part('boom', boom, [0, 2.17, LUFF]), part('jib', jib, J0.map(round), sub(J1, J0)), part('rudder', rudder, [0, 0.3, -4.34])],
     rig: { mast: [MZ, HEAD], backstay: [[-4.2, 0.92], [MZ - 0.06, 10.3]], shrouds: [[[0.72, 6.1, 0.74], [1.24, sheer(0.55), 0.55]], [[0.05, 6.0, MZ], [1.2, sheer(0.3), 0.3]]], swing: 55, jibSwing: 60 },
   };
 }
@@ -555,6 +558,13 @@ function finish(boat) {
     if (!hit.front || y < 0.02) { need(false, `water shows inside at ${x.toFixed(2)}, ${z.toFixed(2)} (y ${y.toFixed(2)})`); break; }
     lowest = Math.min(lowest, y);
   }
+  // The same at a slant: whoever looks into the boat from any side sees something solid before the water.
+  let leaks = 0; const wet = [];
+  for (let x = bx[0] + 0.1; x < bx[1]; x += 0.13) for (let z = bz[0] + 0.1; z < bz[1]; z += 0.19) {
+    if (!cast(under, [x, 30, z], [0, -1, 0]) || !cast(under, [x, 0, z], [0, -1, 0])) continue;
+    for (let a = 0; a < 8; a++) for (const up of [0.3, 0.7]) { const d = unit([Math.cos(a * Math.PI / 4 + 0.2), up, Math.sin(a * Math.PI / 4 + 0.2)]), hit = cast(rays, add([x, 0, z], mul(d, 30)), mul(d, -1)); if (!hit?.front || hit.t > 30) { leaks++; if (wet.length < 3) wet.push(`${x.toFixed(2)} ${z.toFixed(2)} from ${d.map(v => v.toFixed(1))} at ${add([x, 0, z], mul(d, 30 - (hit?.t ?? 30))).map(v => v.toFixed(2))}`); } }
+  }
+  need(leaks === 0, `${leaks} slanting looks see through the boat: ${wet.join(' | ')}`);
   // Seats: over the deck, something under them, no solid through the person.
   const deck = facts.deck, turn = deck.reduce((s, a, i) => { const b = deck[(i + 1) % deck.length]; return s + a[1] * b[0] - a[0] * b[1]; }, 0);
   need(turn > 0, 'the deck runs clockwise');
@@ -593,8 +603,11 @@ function finish(boat) {
     const { mast, backstay, shrouds, swing, jibSwing } = boat.rig, find = n => boat.parts.find(p => p.name === n);
     const spin = (p, { pivot, axis }, a) => { const r = sub(p, pivot), [c, s] = [Math.cos(a), Math.sin(a)]; return add(pivot, add(add(mul(r, c), mul(cross(axis, r), s)), mul(axis, dot(axis, r) * (1 - c)))); };
     for (const n of ['sail', 'boom']) for (const t of find(n).mesh.triangles) for (const v of t) { const s = (v[1] - backstay[0][1]) / (backstay[1][1] - backstay[0][1]), stay = lerp(backstay[0][0], backstay[1][0], s); need(Math.hypot(v[0], v[2] - find(n).pivot[2]) < mast[0] - stay - 0.04, `${n} meets the backstay at y ${v[1]}`); }
-    const cabin = Math.max(...boat.parts[0].mesh.triangles.flat().filter(v => Math.abs(v[0]) > 0.2 && Math.abs(v[2]) < 3 && v[1] < 2.3).map(v => v[1])), low = Math.min(...find('boom').mesh.triangles.flat().filter(v => v[2] < -1.95 || v[2] > 0.6).map(v => v[1]));
-    need(low > cabin + 0.02, `boom at ${low} meets the cabin or hood at ${cabin}`);
+    // At every angle each corner of the boom is above whatever lies under it: cabin, hood, rails, people's seats.
+    for (let deg = -swing; deg <= swing; deg += 5) for (const t of find('boom').mesh.triangles) for (const v of t) {
+      const p = spin(xyz(v), find('boom'), deg * Math.PI / 180); if (Math.hypot(p[0], p[2] - mast[0]) < 0.3) continue;
+      const hit = cast(hullOnly, [p[0], p[1] + 0.2, p[2]], [0, -1, 0]); need(!hit || hit.t > 0.22, `the boom touches something at ${deg} degrees, ${p.map(v => v.toFixed(2))}`);
+    }
     for (let deg = -swing; deg <= swing; deg += 5) for (const n of ['sail', 'boom']) for (const t of find(n).mesh.triangles) for (const v of t) { const p = spin(xyz(v), find(n), deg * Math.PI / 180); for (const [a, b] of shrouds) if (p[1] < a[1] && p[1] > b[1]) { const k = (p[1] - a[1]) / (b[1] - a[1]), x = lerp(a[0], b[0], k), z = lerp(a[2], b[2], k); need(Math.abs(p[0]) < x || p[2] < z - 0.01, `${n} meets a shroud at ${deg} degrees`); } }
     for (let deg = -jibSwing; deg <= jibSwing; deg += 5) for (const t of find('jib').mesh.triangles) for (const v of t) { const p = spin(xyz(v), find('jib'), deg * Math.PI / 180); need(p[2] > mast[0] + 0.1 || Math.abs(p[0]) > 0.2, `the jib meets the mast at ${deg} degrees`); }
   }
@@ -664,24 +677,27 @@ function people(boat, most = 4) {
   return m.triangles;
 }
 
-const boats = [harbourRib(), cormorantTrawler(), ternSloop()].map(b => ({ ...b, ...finish(b) }));
-const at = process.argv.indexOf('--preview');
-if (at > 0) {
-  const dir = resolve(process.argv[at + 1]); mkdirSync(dir, { recursive: true });
-  const only = process.argv.indexOf('--only') > 0 ? process.argv[process.argv.indexOf('--only') + 1] : '';
+// `--only <id>` makes one boat; `--only game` checks all and draws just the pictures at the size of the game.
+const option = name => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : undefined; };
+const only = option('--only'), MAKE = { harbour_rib: harbourRib, cormorant_trawler: cormorantTrawler, tern_sloop: ternSloop };
+const boats = Object.entries(MAKE).filter(([id]) => !MAKE[only] || id === only).map(([, make]) => { const b = make(); return { ...b, ...finish(b) }; });
+if (option('--preview')) {
+  const dir = resolve(option('--preview')); mkdirSync(dir, { recursive: true });
   const show = (b, extra = {}) => ({ triangles: [...b.triangles, ...(extra.bare ? [] : people(b, extra.most))], skin: b.skin.pixels, tint: b.tint, ...extra });
-  for (const b of boats.filter(x => x.id.includes(only))) {
+  for (const b of only === 'game' ? [] : boats) {
     const L = b.out.size[2], tall = b.rig ? 11 : b.id.includes('trawler') ? 6.5 : 2.6, mid = [0, tall * 0.42, 0], far = Math.max(L * 1.25, tall * 1.9), W = 640, H = b.rig ? 640 : 460;
     const look = (yaw, pitch, k = 1, aim = mid, sea = true, bare = false) => picture(W, H, [show(b, { bare })], add(aim, mul([Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)], far * k)), aim, 44, sea);
     writeFileSync(join(dir, `${b.id}.png`), sheet(3, [look(0.75, 0.24), look(Math.PI / 2, 0.03), look(2.45, 0.32), look(-0.02, 0.06), look(Math.PI + 0.02, 0.1), look(-2.2, 0.95, 0.95, [0, 0.5, 0])]));
-    writeFileSync(join(dir, `${b.id}-close.png`), sheet(3, [look(2.5, 0.5, 0.42, [0, 1.0, -L * 0.2]), look(0.7, 0.35, 0.42, [0, 1.0, L * 0.2]), look(1.2, -0.3, 0.9, [0, 0, 0], false, true)]));
+    writeFileSync(join(dir, `${b.id}-close.png`), sheet(3, [look(2.5, 0.5, 0.42, [0, 1.0, -L * 0.2]), look(0.7, 0.35, 0.42, [0, 1.0, L * 0.2]), look(1.2, -0.3, 0.9, [0, 0, 0], false, true), look(-0.9, 0.5, 0.3, [0, 1.0, 0], true, true), look(-2.6, 0.45, 0.3, [0, 1.0, 0], true, true), look(1.9, 0.75, 0.42, [0, 0.8, 0], true, true)]));
     writeFileSync(join(dir, `${b.id}-skin.png`), sheet(1, [enlarge({ W: SIZE, H: SIZE, image: Uint8Array.from(b.skin.pixels, (v, i) => i % 4 === 3 ? 255 : v) }, 6)]));
   }
+  if (boats.length === 3) {
   // The size they have in the game: 640 x 360, a 60 degree view from a person's height, 30 m and then 15 m away.
   const row = d => enlarge(picture(640, 360, boats.map((b, i) => show(b, { most: 1, at: [[-11, 0, 0], [0, 0, 4], [12, 0, 0]][i].map((v, k) => k === 0 ? -v * d / 30 : v), yaw: [2.2, -1.2, 1.1][i] })), [0, 3, d], [0, 2.6 * d / 30, 0], 60), 2);
   writeFileSync(join(dir, 'game-30m.png'), sheet(1, [row(30)]));
   const plain = Object.entries({ harbour_rib: [[0.85, 0.75, 0.15], [0.25, 0.28, 0.32]], cormorant_trawler: [[0.7, 0.14, 0.12], [0.16, 0.45, 0.25]], tern_sloop: [[0.75, 0.13, 0.12], [0.1, 0.5, 0.5]] }).flatMap(([id, tints]) => tints.map(tint => { const b = boats.find(x => x.id === id), k = b.rig ? 19 : id.includes('trawler') ? 15 : 9; return picture(640, 360, [show(b, { most: 1, tint, yaw: 0.8 })], [0, 3, k], [0, b.rig ? 5 : 1.2, 0], 50); }));
   writeFileSync(join(dir, 'game-near.png'), sheet(2, plain));
+  }
 }
 if (boats.some(b => b.faults.length)) { console.error('Nothing written.'); process.exit(1); }
 mkdirSync(OUT, { recursive: true });
