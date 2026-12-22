@@ -131,14 +131,15 @@ pub fn look(
     let told = now < p.told_until && p.level.stars() > 0 && !mark.dives;
     let (mut seen, mut knows) = (told, told);
     p.from_above = false;
-    let dark = crate::sight::dark(air.clock.hour);
+    // Whoever has a lamp burning is as easy to see as by day.
+    let dark = if mark.shines { 0.0 } else { crate::sight::dark(air.clock.hour) };
     for (body, mut pilot) in &mut helis {
         let pilot = &mut *pilot;
         let from = body.at - Vec3::Y;
         let target = mark.at + Vec3::Y * 1.2;
         // In its light the night does not matter.
         let in_light = pilot.heli.lights(mark.at);
-        let range = if in_light { air.range_at(Eye::Air, 0.0) } else { air.range(Eye::Air) };
+        let range = air.range_at(Eye::Air, if in_light { 0.0 } else { dark });
         let far = from.distance(target);
         let field = pilot.heli.works() && !mark.dives && !mark.indoors && far <= range;
         if field && now >= pilot.look_at {
@@ -176,7 +177,7 @@ pub fn look(
             continue;
         }
         let unit = &mut *unit;
-        let g = Gaze { from: body.at + Vec3::Y * 1.35, yaw: body.yaw, range: air.range(Eye::Car) };
+        let g = Gaze { from: body.at + Vec3::Y * 1.35, yaw: body.yaw, range: air.range_at(Eye::Car, dark) };
         let hint = p.tactics.hint(hint, body.at, now);
         gaze(&mut unit.eye, &mut unit.clear, &mut unit.look_at, g, &mark, (&town.solids, &p.smokes), hint, now, dt, unit.number);
         seen |= unit.eye.sees;
@@ -192,7 +193,7 @@ pub fn look(
             boat.eye.forget();
             continue;
         }
-        let g = Gaze { from: body.at + Vec3::Y * 2.2, yaw: body.yaw, range: air.range(Eye::Deck) };
+        let g = Gaze { from: body.at + Vec3::Y * 2.2, yaw: body.yaw, range: air.range_at(Eye::Deck, dark) };
         let hint = p.tactics.hint(hint, body.at, now);
         gaze(&mut boat.eye, &mut boat.clear, &mut boat.look_at, g, &mark, (&town.solids, &p.smokes), hint, now, dt, boat.number);
         seen |= boat.eye.sees;

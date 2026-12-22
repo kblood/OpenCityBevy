@@ -605,6 +605,47 @@ fn a_silencer_is_fitted_once_and_heard() {
 }
 
 #[test]
+fn the_lamp_on_a_gun_burns_until_it_is_switched_off_and_is_saved() {
+    let mut s = Street::new(vec![]);
+    let me = s.player;
+    let shines = |s: &Street| s.app.world().get::<Shines>(me).is_some();
+    let shows = |s: &Street| s.app.world().get::<Fitted>(me).unwrap().0;
+    s.arm("rifle", 0);
+    s.send(GiveWeapon { who: me, weapon: "sight".into(), rounds: 0 });
+    s.run(0.1);
+    assert_eq!((shines(&s), shows(&s)), (false, "rifle-sight"));
+    s.send(GiveWeapon { who: me, weapon: "lamp".into(), rounds: 0 });
+    let told = s.watch(0.1, |h: &Hint| h.id.clone());
+    assert_eq!((shines(&s), shows(&s), told), (true, "rifle-sight-lamp", vec!["gun-lamp".into()]));
+    // The next ones go on other guns, or on none.
+    let fits = *s.app.world().resource::<Fits>();
+    assert!(fits.sight.is_none() && fits.lamp.is_some_and(|name| name != s.held().name));
+    // The key, however long it is held; and another gun has no lamp.
+    s.hold(&[Action::Headlights]);
+    s.run(0.3);
+    assert!(!shines(&s) && shows(&s) == "rifle-sight-lamp");
+    s.hold(&[Action::Headlights]);
+    s.run(0.1);
+    assert!(shines(&s));
+    s.hold(&[Action::Weapon(3)]);
+    s.run(0.1);
+    assert!(!shines(&s) && s.held().weapon == "pistol");
+    s.hold(&[Action::Headlights]);
+    s.run(0.1);
+    s.hold(&[Action::Weapon(6)]);
+    s.run(0.1);
+    assert!(shines(&s), "the key did nothing without a lamp in hand");
+    s.send(Saving);
+    s.run(0.04);
+    s.app.world_mut().get_mut::<Combatant>(me).unwrap().arms.clear();
+    s.run(0.04);
+    assert!(!shines(&s));
+    s.send(Restored);
+    s.run(0.1);
+    assert_eq!((shines(&s), shows(&s)), (true, "rifle-sight-lamp"));
+}
+
+#[test]
 fn a_save_keeps_every_round_of_a_larger_magazine_and_an_empty_gun_empty() {
     let mut s = Street::new(vec![]);
     s.arm("shotgun", 0);

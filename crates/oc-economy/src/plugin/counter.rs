@@ -108,7 +108,7 @@ pub(super) fn open(
         if let Some(text) = shelf.end.0.greeting(shop.kind) {
             say.write(Say { who: shop.name.into(), text: text.into(), seconds: 2.5, kind: Spoken::Street });
         } else if shop.kind == Kind::Guns && !std::mem::replace(&mut *met, true) {
-            let text = "Silencers, larger magazines, and under the counter a thing or two that flies.";
+            let text = "Silencers, sights, lamps, and under the counter a thing or two that flies.";
             say.write(Say { who: shop.name.into(), text: text.into(), seconds: 4.0, kind: Spoken::Street });
         }
     }
@@ -183,6 +183,8 @@ pub(super) fn trade(
         goods::Gives::Plates => health.armour = goods::FULL_PLATES,
         goods::Gives::Silencer => _ = give.write(GiveWeapon { who: me, weapon: "silencer".into(), rounds: 0 }),
         goods::Gives::Magazine => _ = give.write(GiveWeapon { who: me, weapon: "magazine".into(), rounds: 0 }),
+        goods::Gives::Sight => _ = give.write(GiveWeapon { who: me, weapon: "sight".into(), rounds: 0 }),
+        goods::Gives::Lamp => _ = give.write(GiveWeapon { who: me, weapon: "lamp".into(), rounds: 0 }),
         goods::Gives::Weapon(weapon, rounds) | goods::Gives::Rounds(weapon, rounds) | goods::Gives::Thrown(weapon, rounds) => {
             give.write(GiveWeapon { who: me, weapon: weapon.into(), rounds });
         }

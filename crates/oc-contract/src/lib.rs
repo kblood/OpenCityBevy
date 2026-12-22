@@ -796,6 +796,10 @@ impl Muffled {
     }
 }
 
+/// On the player while the lamp on their gun burns. Whoever sees less far by night sees them as by day. Written by weapons.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Shines;
+
 /// Which big game the player may shoot just now, by [`Quarry::kind`]: with a licence, and below the limit. Written by hunting. While
 /// a kind is not in it, a shot only drives such an animal off. Whoever wants it inserts it with `init_resource`.
 #[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]

@@ -54,6 +54,10 @@ pub fn turn(
         shown.set_if_neq(WheelNow(None));
         return;
     }
+    if keys.now(Action::Headlights) && seated.is_none() && f.arms.held().is_some_and(|c| c.parts.lamp) {
+        f.lamp_off = !f.lamp_off;
+        out.sound("click", body.at, 0.5);
+    }
     // A press begins anew: the wheel of a mouse sends one for every notch.
     hand.since = match hand.since {
         _ if !keys.is(Action::NextWeapon) => None,

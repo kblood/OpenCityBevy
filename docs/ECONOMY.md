@@ -35,6 +35,7 @@ in play. Everything in the second is a constant in `crates/oc-economy`, or for c
 | Weapons, vest | $15–420, $60 | up to a quarter |
 | Thrown | $12 a flare, $20 fire bottle, $40 smoke, $75 grenade | |
 | Silencer, larger magazine, plate carrier | $240, $160, $220 | a tenth to a seventh each |
+| Sight, lamp for a gun | $130, $40 | up to a tenth |
 | Heron Longsight, Moth Launcher | $1,150, $4,800 and $350 a shell | two thirds, 3 |
 | Hunting | $120 the licence for a week, crossbow $20 a day or $340, scoped rifle $60 a day, call $35, a bag of maize $6 | up to a quarter |
 | Clothes | $8–160 a piece, in all its colours | up to a tenth |

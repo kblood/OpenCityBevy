@@ -20,8 +20,8 @@ use crate::{
     melee::{Fighter, Turns},
     trace::{Car, Pose, Someone},
     wants::{
-        AimHelp, Aimed, Blackout, Blast, Breathing, Choked, Cuffed, Fits, HandsFull, InCover, Incoming, Scope, ShotCar, TurnView, Unarmed,
-        WheelNow, Wields,
+        AimHelp, Aimed, Blackout, Blast, Breathing, Choked, Cuffed, Fits, Fitted, HandsFull, InCover, Incoming, Scope, ShotCar, TurnView,
+        Unarmed, WheelNow, Wields,
     },
     weapons::{Arms, Recoil, find},
 };
@@ -42,6 +42,7 @@ impl Plugin for CombatPlugin {
             .add_message::<Blast>()
             .add_message::<throw::Launch>()
             .add_message::<Say>()
+            .add_message::<Hint>()
             .init_resource::<Aimed>()
             .init_resource::<Scope>()
             .init_resource::<Breathing>()
@@ -185,6 +186,8 @@ pub struct Combatant {
     /// What the player's arm goes back with.
     winds: Option<crate::throw::Thing>,
     threw: f64,
+    /// The player switched the lamp on the gun off. On a gun without one it says nothing.
+    lamp_off: bool,
     /// The act written here last, so that nobody else's is undone.
     act: Option<Act>,
 }

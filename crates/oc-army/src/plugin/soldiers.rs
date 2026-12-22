@@ -55,7 +55,8 @@ pub fn look(
     let p = &mut *army;
     let now = clock.seconds;
     let Some(mark) = p.mark.filter(|m| !m.dead) else { return };
-    let far = SIGHT * (1.0 - 0.45 * dark(&clock));
+    // A lamp of one's own is seen as far as anybody by day.
+    let far = SIGHT * (1.0 - if mark.shines { 0.0 } else { 0.45 * dark(&clock) });
     // Put somewhere else at once: what they saw a moment ago says nothing about the new place.
     let jumped = std::mem::replace(&mut p.before, mark.at).distance(mark.at) > 12.0;
     let mut any = (now - p.ship_saw < 0.5).then(|| ships.iter().next().map_or(Vec3::ZERO, |b| b.at));
