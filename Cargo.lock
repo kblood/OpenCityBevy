@@ -3371,6 +3371,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "oc-air"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "oc-city"
 version = "0.1.0"
 dependencies = [
@@ -3512,6 +3524,18 @@ dependencies = [
 
 [[package]]
 name = "oc-vehicles"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "oc-water"
 version = "0.1.0"
 dependencies = [
  "bevy",
