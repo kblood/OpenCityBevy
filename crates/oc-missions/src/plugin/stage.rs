@@ -5,7 +5,7 @@ use crate::{
     drive::Pose,
     map::forward,
     run::{line_seconds, parts},
-    wants::*,
+    wants::{Douse, Hideouts, Ignite, Noticed, PlaceThing, RadioNews, Reserve, Ring, Rings, SetWanted, Unreserve},
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_contract::*;
