@@ -8,7 +8,7 @@ use crate::{
     streets::Streets,
     temper::{Fright, hash},
     trouble::{AIMED, ARMOUR, BLOCK, CLEARED, IMPACT, Trouble},
-    wants::{CallStopped, CrossingCall, DropCash, WalkLights, Witnessed},
+    wants::{CallStopped, CrossingCall, DropCash, Films, WalkLights, Witnessed},
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_contract::*;
@@ -26,6 +26,11 @@ const TRUCK: &str = "army_truck";
 const HUNTED: u8 = 3;
 /// A warning that carries this far is meant for everybody in the street.
 const SHOUTED: f32 = 40.0;
+/// How near the player steps in at a mugging.
+const STEP_IN: f32 = 4.0;
+/// How far a line is heard, and a cry for help.
+const HEARD: f32 = 20.0;
+const CRY: f32 = 35.0;
 
 pub struct PeoplePlugin;
 
@@ -80,6 +85,7 @@ pub struct Mine {
     /// Where they are to sit, and where they do.
     seat: Option<Seat>,
     sits: Option<Seat>,
+    films: bool,
 }
 
 #[derive(Resource, Default)]
@@ -231,6 +237,17 @@ fn think(around: Around, mut people: ResMut<People>, mut mine: Query<OnMine>, mu
             people.crowd.hush(&scene, streets, id);
         }
     }
+    // Or up to a mugger at work.
+    if let Some(id) = people.crowd.mugger_near(centre, STEP_IN).filter(|_| on_foot && caller.is_none())
+        && let Some(keys) = around.pressed.as_deref().filter(|p| p.focus == Focus::Game)
+    {
+        if let Some(prompt) = &mut out.prompt {
+            prompt.offer(60, "E  STEP IN");
+        }
+        if keys.now(Action::Interact) {
+            people.crowd.step_in(&scene, streets, id);
+        }
+    }
 
     // Once a second is enough, and at once after a jump, before anybody is put there.
     if now >= people.watch.0 || people.watch.1.distance(centre) > 30.0 {
@@ -246,12 +263,18 @@ fn think(around: Around, mut people: ResMut<People>, mut mine: Query<OnMine>, mu
         let who = out.commands.spawn(Mine::default()).id();
         let role = if b.criminal { Role::Criminal } else { Role::Civilian };
         out.make.write(MakePerson { entity: who, owner: PEOPLE, role, seed: b.seed, at: Vec3::new(b.at.x, b.y, b.at.y), yaw: b.yaw });
-        people.crowd.add(Mind::new(who.to_bits(), b.seed, b.criminal, b.at, b.y, b.link, now));
+        let mind = Mind::new(who.to_bits(), b.seed, b.criminal, b.at, b.y, b.link, now);
+        people.crowd.add(Mind { jogs: b.jogs, ..mind });
     }
 
     for m in &people.crowd.minds {
         if let Ok((.., mut walk, mut act, dead, mut mine)) = mine.get_mut(entity(m.id)) {
             wear(m, dead.is_some(), now, &mut walk, &mut act, &mut mine);
+            let films = *act == Act::CallPhone && m.orders.pose == Pose::Film;
+            if films != std::mem::replace(&mut mine.films, films) {
+                let mut who = out.commands.entity(entity(m.id));
+                _ = if films { who.try_insert(Films) } else { who.try_remove::<Films>() };
+            }
         }
     }
     let deeds = std::mem::take(&mut people.crowd.deeds);
@@ -399,7 +422,7 @@ fn wear(m: &Mind, dead: bool, now: f64, walk: &mut Walk, act: &mut Act, mine: &m
     let want = match o.pose {
         Pose::Move => Act::Move,
         Pose::Talk => Act::Talk,
-        Pose::Phone => Act::CallPhone,
+        Pose::Phone | Pose::Film => Act::CallPhone,
         Pose::Sit => Act::Sit,
         Pose::Cower => Act::Cower,
         Pose::HandsUp => Act::HandsUp,
@@ -476,8 +499,12 @@ fn carry_out(deed: Deed, people: &mut People, around: &Around, mine: &Query<OnMi
         Deed::Takes { amount, .. } => {
             out.pay.write(Pay { amount: -amount, why: "Mugged".into() });
         }
+        Deed::Rewards { amount } => {
+            out.pay.write(Pay { amount, why: "Reward".into() });
+        }
         Deed::Says { who, line } => {
-            if feet(who).is_none_or(|f| f.distance(hero) > 20.0) {
+            let reach = if line == Speech::Help { CRY } else { HEARD };
+            if feet(who).is_none_or(|f| f.distance(hero) > reach) {
                 return;
             }
             let (name, text) = match line {
@@ -487,6 +514,20 @@ fn carry_out(deed: Deed, people: &mut People, around: &Around, mine: &Query<OnMi
                 Speech::TakeIt => ("Passer-by", "Take it! Just don't hurt me!"),
                 Speech::FightsBack => ("Passer-by", "You picked the wrong one!"),
                 Speech::PutsPhoneAway => ("Passer-by", "Okay, okay! I'm hanging up!"),
+                Speech::Help => ("Passer-by", "Help! Somebody! He's robbing me!"),
+                Speech::Saved => ("Passer-by", "You saved my skin. Here, take this."),
+                Speech::StayOut => ("Mugger", "You should have kept walking."),
+                Speech::NotWorthIt => ("Mugger", "Forget this. I'm gone."),
+                Speech::Hey(n) => {
+                    let lines = ["Hey! Watch it!", "Eyes open, pal!", "Excuse you!", "In a hurry, are we?", "I'm walking here!"];
+                    ("Passer-by", lines[n as usize % lines.len()])
+                }
+                Speech::ComeHere => ("Passer-by", "That's it. Come here!"),
+                Speech::KeepRunning => ("Passer-by", "Yeah, you keep running!"),
+                Speech::Films(n) => {
+                    let lines = ["Are you getting this?", "This is going online.", "Did you see that?"];
+                    ("Passer-by", lines[n as usize % lines.len()])
+                }
             };
             out.say.write(Say { who: name.into(), text: text.into(), seconds: 2.5 });
         }
@@ -616,7 +657,8 @@ fn hear(
         let waits = people.joining.iter_mut().find(|j| Some(j.who) == crime.victim);
         if let Some(j) = waits {
             j.crime = Some(seen);
-        } else {
+        } else if !(crime.kind == CrimeKind::Assault && people.crowd.caught(now, seen.victim)) {
+            // Nobody reports whoever goes for a mugger.
             people.crowd.crime(now, solids, &seen);
         }
         let shock = match crime.kind {

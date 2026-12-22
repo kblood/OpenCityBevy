@@ -4,7 +4,7 @@ use crate::{
     crowd::Crowd,
     mind::{Deed, Doing, Id, Luck, Mind, Scene},
     streets::{Streets, in_solid, yaw_of},
-    temper::{is_night, out_walking},
+    temper::{Sort, is_night, jogging, out_walking, seen},
     trouble::Trouble,
 };
 use glam::{Vec2, Vec3};
@@ -73,6 +73,7 @@ pub struct Birth {
     pub y: f32,
     pub yaw: f32,
     pub link: u32,
+    pub jogs: bool,
 }
 
 pub struct Population {
@@ -119,7 +120,8 @@ impl Population {
         let mut births: Vec<Birth> = Vec::new();
         for i in 0..short + usize::from(rogue) {
             if let Some(b) = self.place(crowd, s, streets, eye, filling, &births) {
-                births.push(Birth { criminal: i >= short, ..b });
+                let criminal = i >= short;
+                births.push(Birth { criminal, jogs: b.jogs && !criminal, ..b });
             }
         }
         births
@@ -181,6 +183,18 @@ impl Population {
         open / f32::max(all, 1.0) * if uneasy { 0.5 } else { 1.0 }
     }
 
+    /// Somebody of a sort that goes out there at that hour.
+    pub fn somebody(&mut self, district: &str, hour: f32) -> u32 {
+        let mut seed = 0;
+        for _ in 0..8 {
+            seed = (self.luck.unit() * 16_777_216.0) as u32;
+            if self.luck.unit() < seen(Sort::of(seed), district, hour) {
+                break;
+            }
+        }
+        seed
+    }
+
     fn place(&mut self, crowd: &Crowd, s: &Scene, streets: &Streets, eye: &Eye, filling: bool, births: &[Birth]) -> Option<Birth> {
         let centre = s.player.at;
         if self.around.is_empty() {
@@ -212,8 +226,10 @@ impl Population {
             {
                 continue;
             }
-            let seed = (self.luck.unit() * 16_777_216.0) as u32;
-            return Some(Birth { seed, criminal: false, at, y, yaw: yaw_of(link.way), link: id });
+            let district = streets.district(at);
+            let seed = self.somebody(district, s.hour);
+            let jogs = self.luck.unit() < jogging(district, s.hour, s.rain);
+            return Some(Birth { seed, criminal: false, at, y, yaw: yaw_of(link.way), link: id, jogs });
         }
         None
     }

@@ -2,7 +2,10 @@
 
 use crate::trouble::Trouble;
 use glam::Vec2;
-use oc_city::{collide::World, export::City};
+use oc_city::{
+    collide::World,
+    export::{BoxRow, City},
+};
 use serde::Deserialize;
 use std::{collections::HashMap, fs, path::Path, sync::OnceLock};
 
@@ -75,6 +78,24 @@ pub struct Bench {
     pub front: Vec2,
 }
 
+/// The roof of a bus stop, open to the street.
+#[derive(Clone, Debug)]
+pub struct Shelter {
+    pub at: Vec2,
+    /// Towards the road.
+    pub front: Vec2,
+    /// Where people stand, the ones at the back first.
+    pub places: Vec<Vec2>,
+}
+impl Shelter {
+    pub fn new(at: Vec2, front: Vec2, y: f32, solids: &World) -> Shelter {
+        let spot = |ahead: f32, side: f32| at + front * ahead + right(front) * side;
+        let rows = [(0.1, 0.0), (0.1, 1.4), (0.1, -1.4), (0.1, 0.7), (0.1, -0.7), (0.8, 1.05), (0.8, 0.0), (0.8, -1.05)];
+        let places = rows.map(|(ahead, side)| spot(ahead, side)).into_iter().filter(|p| !in_solid(solids, *p, y)).collect();
+        Shelter { at, front, places }
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 struct Strip {
     x0: f32,
@@ -107,6 +128,7 @@ pub struct Streets {
     pub out: Vec<Vec<u32>>,
     pub crossings: Vec<Crossing>,
     pub benches: Vec<Bench>,
+    pub shelters: Vec<Shelter>,
     roads: Vec<Strip>,
     road_cells: HashMap<(i32, i32), Vec<u32>>,
     districts: Vec<(String, Vec2, Vec2)>,
@@ -196,6 +218,19 @@ impl Streets {
                 streets.benches.push(Bench { at, y: p.y, front });
             }
         }
+        // Every bus stop has the same roof, 1.91 m by 4.44 m; the road is to one of its long sides.
+        let is = |a: f32, b: f32| (a - b).abs() < 0.02;
+        let roof = |b: &&BoxRow| is(b.size[0], 1.91) && is(b.size[1], 0.08) && is(b.size[2], 4.44) && b.centre[1] < 4.0;
+        for b in city.tiles.iter().flat_map(|t| &t.boxes).filter(roof) {
+            let (at, front) = (Vec2::new(b.centre[0], b.centre[2]), Vec2::new(b.yaw.cos(), -b.yaw.sin()));
+            if streets.shelters.iter().any(|s| s.at.distance(at) < 1.0) {
+                continue;
+            }
+            let road = |way: Vec2| (2..=8).find(|&m| streets.on_road(at + way * m as f32, 0.0)).unwrap_or(99);
+            let front = if road(-front) < road(front) { -front } else { front };
+            let shelter = Shelter::new(at, front, 0.16, solids);
+            streets.shelters.push(shelter);
+        }
         Ok(streets)
     }
 
@@ -252,6 +287,12 @@ impl Streets {
                 p.x > r.x0 - grow && p.x < r.x1 + grow && p.y > r.z0 - grow && p.y < r.z1 + grow
             })
         })
+    }
+
+    /// No road on the straight line from `a` to `b`.
+    pub fn dry_way(&self, a: Vec2, b: Vec2) -> bool {
+        let steps = a.distance(b).ceil().max(1.0) as i32;
+        (0..=steps).all(|i| !self.on_road(a.lerp(b, i as f32 / steps as f32), 0.1))
     }
 
     /// The nearest point on a pavement line: the link, the point and its distance.

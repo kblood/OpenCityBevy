@@ -10,6 +10,9 @@ use glam::{Vec2, Vec3};
 use oc_city::collide::World;
 use std::collections::{HashMap, VecDeque};
 
+mod life;
+pub use life::WET;
+
 /// Any person or car, ours or not. The plugin uses the entity's bits.
 pub type Id = u64;
 
@@ -141,6 +144,8 @@ pub enum Pose {
     Move,
     Talk,
     Phone,
+    /// The phone held up at something.
+    Film,
     Sit,
     Cower,
     HandsUp,
@@ -176,7 +181,16 @@ pub enum Doing {
         bench: u16,
         seat: u8,
     },
+    /// Under the roof of a bus stop: for the bus, or until the rain stops.
+    Shelter {
+        shelter: u16,
+        place: u8,
+    },
+    /// Has something to say to somebody's face.
+    Speak(Id),
     Look(Vec2),
+    /// Films what happened there.
+    Film(Vec2),
     BackOff(Vec2),
     Cower,
     /// Held up by somebody.
@@ -195,7 +209,7 @@ impl Doing {
     /// Which frights still get through: only stronger ones than what they are doing about already.
     pub fn rank(self) -> i32 {
         match self {
-            Doing::Look(_) => Reaction::Look as i32,
+            Doing::Look(_) | Doing::Film(_) => Reaction::Look as i32,
             Doing::BackOff(_) => Reaction::BackOff as i32,
             Doing::Cower => Reaction::Cower as i32,
             Doing::Flee(_) => Reaction::Flee as i32,
@@ -207,7 +221,8 @@ impl Doing {
     }
     /// About their own business, as on any day.
     pub fn at_ease(self) -> bool {
-        matches!(self, Doing::Walk | Doing::Wait | Doing::Idle | Doing::Phone | Doing::Talk(_) | Doing::Sit { .. })
+        use Doing::*;
+        matches!(self, Walk | Wait | Idle | Phone | Talk(_) | Sit { .. } | Shelter { .. })
     }
     pub fn busy(self) -> bool {
         self.rank() >= Reaction::BackOff as i32
@@ -262,6 +277,10 @@ pub enum Deed {
         from: Id,
         amount: i64,
     },
+    /// Somebody the player helped gives him this.
+    Rewards {
+        amount: i64,
+    },
     Says {
         who: Id,
         line: Speech,
@@ -291,6 +310,18 @@ pub enum Speech {
     FightsBack,
     /// A caller the player stops.
     PutsPhoneAway,
+    /// Somebody in the hands of a mugger, and when the player has helped.
+    Help,
+    Saved,
+    /// A mugger the player disturbs: he fights, or he runs.
+    StayOut,
+    NotWorthIt,
+    /// The player ran into them. Which of the lines it is comes from the seed.
+    Hey(u32),
+    ComeHere,
+    KeepRunning,
+    /// Beside an accident.
+    Films(u32),
 }
 
 /// Orders from one mind to another, carried out after everybody has thought.
@@ -324,6 +355,10 @@ pub struct Mind {
     side: f32,
     pub pace: f32,
     pub hurry_until: f64,
+    /// Out for a run.
+    pub jogs: bool,
+    /// How often the player ran into them lately, and when last.
+    pub(crate) pushed: (u32, f64),
     pub doing: Doing,
     pub since: f64,
     pub until: f64,
@@ -368,6 +403,8 @@ pub struct Ctx<'a> {
     pub nudges: &'a mut Vec<Nudge>,
     /// Taken seats, as bench and place.
     pub seats: &'a mut Vec<(u16, u8)>,
+    /// Taken places under a roof, as shelter and place.
+    pub stands: &'a mut Vec<(u16, u8)>,
 }
 
 const RUN: f32 = 3.35;
@@ -395,6 +432,8 @@ impl Mind {
             side: luck.between(-0.35, 0.95),
             pace: luck.between(1.05, 1.5),
             hurry_until: 0.0,
+            jogs: false,
+            pushed: (0, f64::NEG_INFINITY),
             doing: Doing::Walk,
             since: now,
             until: 0.0,
@@ -528,7 +567,8 @@ impl Mind {
     /// Runs out of a dangerous place, and turns round before one that lies ahead.
     fn keep_clear(&mut self, c: &Ctx) {
         let now = c.scene.now;
-        if !self.doing.at_ease() && !matches!(self.doing, Doing::Look(_) | Doing::BackOff(_)) {
+        let stands_about = matches!(self.doing, Doing::Look(_) | Doing::Film(_) | Doing::Speak(_) | Doing::BackOff(_));
+        if !self.doing.at_ease() && !stands_about {
             return;
         }
         if let Some(p) = c.trouble.around(self.at, 0.0) {
@@ -622,6 +662,9 @@ impl Mind {
             }
             Doing::Talk(with) => self.talk(c, with, over),
             Doing::Sit { bench, seat } => self.sit(c, bench, seat, over),
+            Doing::Shelter { shelter, place } => self.shelter(c, shelter, place, over),
+            Doing::Speak(to) => self.speak(c, to, over),
+            Doing::Film(at) => self.onlook(c, at, over),
             Doing::Look(at) => {
                 if over {
                     self.start(Doing::Walk, now, 0.0);
@@ -894,8 +937,8 @@ impl Mind {
         }
         let link = *c.streets.link(self.link);
         let (along, _) = link.place(self.at);
-        let mut speed = self.pace * haste * (1.0 + 0.18 * c.scene.rain);
-        if now < self.hurry_until && !fleeing {
+        let mut speed = self.pace * haste * if fleeing { 1.0 } else { self.haste(c.scene.rain) };
+        if now < self.hurry_until && !fleeing && !self.jogs {
             speed *= 1.35;
         }
         let ahead = (along + 1.6).clamp(0.3f32.min(link.length), link.length);
@@ -924,7 +967,7 @@ impl Mind {
         let wish = (link.point(ahead, side) - self.at).normalize_or(link.way) * speed;
         self.orders.velocity = self.steer(c, wish);
         if !fleeing {
-            self.maybe_sit(c);
+            self.maybe_rest(c);
         }
     }
 
@@ -987,7 +1030,7 @@ impl Mind {
             return self.route.front().copied();
         }
         let roll = self.luck.unit();
-        let calm = now > self.hurry_until && c.scene.rain < 0.4 && c.trouble.around(self.at, 20.0).is_none();
+        let calm = now > self.hurry_until && !self.jogs && c.scene.rain < 0.4 && c.trouble.around(self.at, 20.0).is_none();
         if link.crossing.is_none() && self.stuck == 0 && calm && roll < 0.4 {
             let (doing, seconds) = if roll < 0.18 { (Doing::Phone, (5.0, 14.0)) } else { (Doing::Idle, (2.0, 7.0)) };
             let seconds = self.luck.between(seconds.0, seconds.1);
@@ -1078,58 +1121,7 @@ impl Mind {
         }
     }
 
-    // ---- small life -----------------------------------------------------------------------------------------------------------
-
-    fn talk(&mut self, c: &Ctx, with: Id, over: bool) {
-        let now = c.scene.now;
-        let other = c.near.find(with).filter(|o| o.talks_to == Some(self.id) && !over && o.at.distance(self.at) < 5.0);
-        let Some(other) = other else { return self.start(Doing::Walk, now, 0.0) };
-        let to = other.at - self.at;
-        if to.length() > 1.3 {
-            self.orders.velocity = self.steer(c, to.normalize_or_zero() * 0.8);
-        }
-        self.orders.face = Some(yaw_of(to));
-        // They take turns of about two seconds.
-        let turn = ((now - self.since) / 2.3) as i64 % 2 == 0;
-        self.orders.pose = if turn == (self.id < with) { Pose::Talk } else { Pose::Move };
-    }
-
-    fn maybe_sit(&mut self, c: &mut Ctx) {
-        let now = c.scene.now;
-        if self.criminal || now < self.bench_at || now < self.hurry_until {
-            return;
-        }
-        self.bench_at = now + 4.0;
-        if c.scene.rain > 0.15 || self.on_crossing(c.streets) || self.luck.unit() > 0.2 || c.trouble.around(self.at, 20.0).is_some() {
-            return;
-        }
-        let Some(i) = c.streets.benches.iter().position(|b| b.at.distance_squared(self.at) < 16.0) else { return };
-        let bench = i as u16;
-        let Some(seat) = (0..2u8).find(|&s| !c.seats.contains(&(bench, s))) else { return };
-        c.seats.push((bench, seat));
-        let seconds = self.luck.between(25.0, 80.0);
-        self.start(Doing::Sit { bench, seat }, now, seconds);
-    }
-
-    fn sit(&mut self, c: &mut Ctx, bench: u16, seat: u8, over: bool) {
-        let b = c.streets.benches[bench as usize];
-        let along = right(b.front) * if seat == 0 { 0.45 } else { -0.45 };
-        let up = b.at + b.front * 0.68 + along;
-        let late = !self.told && c.scene.now - self.since > 9.0;
-        if over || late {
-            self.bench_at = c.scene.now + 60.0;
-            return self.start(Doing::Walk, c.scene.now, 0.0);
-        }
-        if !self.told && self.at.distance(up) > 0.35 {
-            self.orders.velocity = self.steer(c, (up - self.at).normalize_or_zero() * self.pace.min(1.2));
-            return;
-        }
-        self.told = true;
-        self.orders.pose = Pose::Sit;
-        let yaw = yaw_of(b.front);
-        self.orders.face = Some(yaw);
-        self.orders.seat = Some(Seat { at: b.at + b.front * 0.08 + along, yaw, up });
-    }
+    // ---- fists ----------------------------------------------------------------------------------------------------------------
 
     fn fight(&mut self, c: &mut Ctx, whom: Id, over: bool) {
         let now = c.scene.now;
@@ -1137,12 +1129,15 @@ impl Mind {
         let to = foe.at - self.at;
         let distance = to.length();
         if foe.down || over || distance > 11.0 {
+            if !foe.down && !over {
+                self.shout_after(c, whom);
+            }
             // Won, or enough of it. A criminal gets away either way.
             return if over || self.criminal { self.flee(foe.at, c.streets, now) } else { self.walk_away(foe.at, c) };
         }
         self.orders.face = Some(yaw_of(to));
         if distance > 1.25 {
-            self.orders.velocity = self.steer(c, to / distance * 2.8);
+            self.orders.velocity = self.steer(c, to / distance * RUN);
         }
         if distance < 1.7 && now >= self.strike_at {
             self.strike_at = now + f64::from(self.luck.between(0.8, 1.4));
@@ -1244,6 +1239,7 @@ impl Mind {
                 c.deeds.push(Deed::Says { who: self.id, line: Speech::Demand });
             } else {
                 c.nudges.push(Nudge::HandsUp { who: whom, by: self.id });
+                c.deeds.push(Deed::Says { who: whom, line: Speech::Help });
             }
             self.hot_until = now + 90.0;
             return;
@@ -1263,7 +1259,9 @@ impl Mind {
         self.orders.pose = Pose::Threaten;
         if victim.kind != Kind::Player {
             // The victim's own temper decides after a moment (see `Crowd::step`).
-            if held > 2.4 {
+            // With the player near it takes a little longer: time to step in.
+            let p = &c.scene.player;
+            if held > if p.on_foot && p.at.distance(self.at) < 40.0 { 7.0 } else { 2.4 } {
                 c.nudges.push(Nudge::LetGo { who: whom, by: self.id });
                 self.flee(victim.at, c.streets, now);
             }
