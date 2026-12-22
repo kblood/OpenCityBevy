@@ -104,7 +104,9 @@ pub fn look(
     };
     let suspect = mark.suspect();
     let looks_right = p.level.fits(&suspect) && p.tactics.known(now);
-    let fits = p.level.stars() > 0 && p.level.in_area(mark.at) && looks_right;
+    // They look for a driver where that road leads as well.
+    let expected = p.level.in_area(mark.at) || p.tactics.pack.trail().is_some_and(|q| q.distance(flat(mark.at)) < 60.0);
+    let fits = p.level.stars() > 0 && expected && looks_right;
     let mut hint = Hint {
         fits,
         shooting: now - p.shot_at < 0.6,
@@ -169,7 +171,11 @@ pub fn look(
         let hint = p.tactics.hint(hint, body.at, now);
         gaze(&mut unit.eye, &mut unit.clear, &mut unit.look_at, g, &mark, (&town.solids, &p.smokes), hint, now, dt, unit.number);
         seen |= unit.eye.sees;
-        knows |= unit.eye.knows && unit.eye.sees;
+        if unit.eye.knows && unit.eye.sees {
+            knows = true;
+            // They look after somebody who drives past them.
+            unit.eye.hear(now);
+        }
     }
     for (me, body, mut boat) in &mut boats {
         let boat = &mut *boat;
