@@ -694,3 +694,21 @@ impl Plugin for StagePlugin {
             );
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn torches_and_lamps_together_never_are_too_many_for_the_shader() {
+        let lamp = |far: f32| oc_hideouts::wants::Lamp { at: Vec3::X * far, reach: 5.0, colour: 0xffffff };
+        // As the police write them: four torches first. Then a hideout with more lamps than there is room for, and one far away.
+        let torches = [30.0, 10.0, 20.0, 40.0].map(lamp);
+        let theirs = [5.0, 15.0, 25.0, 35.0, 45.0, 55.0, 65.0, 75.0, 200.0].map(lamp);
+        let bulbs = nearest(&Lamps([&torches[..], &theirs].concat()), &default(), Vec3::ZERO, false);
+        assert_eq!(bulbs.map(|b| b.x), [5.0, 10.0, 15.0, 20.0, 25.0, 30.0, 35.0, 40.0]);
+        // Alone, the rest is dark: the shader stops at the first without a reach.
+        let bulbs = nearest(&Lamps(torches.to_vec()), &default(), Vec3::ZERO, false);
+        assert_eq!(bulbs.map(|b| b.w), [5.0, 5.0, 5.0, 5.0, 0.0, 0.0, 0.0, 0.0]);
+    }
+}

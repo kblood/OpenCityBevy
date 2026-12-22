@@ -57,6 +57,10 @@ impl Crews {
     pub fn quiet(&self, car: Entity) -> bool {
         self.plain == Some(car) && !self.shown
     }
+    /// The car of the tactical team, which only its own people work with.
+    pub fn is_team(&self, car: Entity) -> bool {
+        self.team == Some(car)
+    }
     pub fn stand_down(&mut self) {
         // Help goes on when the hunt is over.
         let (helped, aid) = (std::mem::take(&mut self.helped), self.aid);
