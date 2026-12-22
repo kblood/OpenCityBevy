@@ -1494,7 +1494,7 @@ fn act(
                     })
                 };
                 let body = Body { at, yaw, half: Vec3::splat(0.2), ..default() };
-                [1.0, 0.85, 1.15].into_iter().find_map(|f| watch::place_from(&w.game.solids, &body, ground, far * f, &clear))
+                [1.0, 0.85, 1.15].into_iter().find_map(|f| watch::place_from(&w.game.solids, &body, ground, far * f, clear))
             };
             match (look.feral.life.as_mut(), word(1)) {
                 (None, _) => done = (t > 4.0).then_some(false),
