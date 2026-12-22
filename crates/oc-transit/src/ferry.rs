@@ -39,6 +39,10 @@ impl Landing {
     pub fn deck(&self) -> Vec3 {
         Vec3::new(self.stage.x, DECK, self.stage.y)
     }
+    /// On its stage, or farther out. On the pontoon before it people fish: there the use key is not the ferry's.
+    pub fn on_stage(&self, p: Vec2) -> bool {
+        p.x >= self.stage.x - 1.3
+    }
 }
 
 /// How far the ferry is on its round.

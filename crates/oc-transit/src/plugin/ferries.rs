@@ -173,13 +173,14 @@ pub(super) fn tickets(
     if !me.walks() || far > 7.0 || (me.at.y - DECK).abs() > 1.6 {
         return;
     }
+    let on_stage = LANDINGS[landing].on_stage(flat(me.at));
     if f.trip.lies()
         && f.trip.from() == landing
         && let Some(boat) = ours
         && let Ok((body, vehicle)) = boats.get(boat.car)
     {
         let gap = gap(body, me.at);
-        if gap < STEP + 1.0 {
+        if on_stage && gap < STEP + 1.0 {
             // Close to the hull the water answers E itself, with the first free seat. Ask for the same one: two would both be given.
             let text = if wanted.stars == 0 {
                 format!("E  FERRY TO {to} - ${FARE} · F  TAKE THE BOAT")
@@ -206,7 +207,7 @@ pub(super) fn tickets(
         return;
     }
     let seconds = f.trip.eta(landing);
-    let can_wait = seconds > 25.0 && f.boat.is_none();
+    let can_wait = on_stage && seconds > 25.0 && f.boat.is_none();
     let text = format!("{name} · FERRY {}{}", minutes(seconds), if can_wait { " · E  WAIT" } else { "" });
     if press(&mut prompt, 6, text, tap) && can_wait {
         f.called = true;
