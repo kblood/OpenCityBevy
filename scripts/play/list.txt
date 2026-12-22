@@ -33,6 +33,7 @@ play/parity.txt 360
 play/finds.txt 480
 play/car-body.txt 360
 play/car-body-police.txt 300
+play/city-taxi.txt 240
 play/workshop.txt 420
 play/new-cars.txt 420
 play/transit-bus.txt 270
