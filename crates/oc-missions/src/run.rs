@@ -2,7 +2,7 @@
 
 use crate::{
     map::Map,
-    mission::{ESCAPE_RADIUS, FOLLOW_RADIUS, Goal, Mission, STOPPED, What},
+    mission::{ESCAPE_RADIUS, FOLLOW_RADIUS, Goal, Guards, Mission, STOPPED, What, holds},
     stealth::{Pace, notices, suspicion},
 };
 use glam::Vec2;
@@ -273,12 +273,12 @@ impl Run {
     /// The goals from the present one on that can still come, whatever is chosen.
     fn ahead(&self) -> impl Iterator<Item = &Goal> {
         let goals = &self.mission.goals[self.goal..];
-        let may_change = move |when: &str| {
-            let tag = when.trim_start_matches('!');
+        let may_change = move |condition: &str| {
+            let tag = condition.trim_start_matches('!');
             let open = goals.iter().any(|g| matches!(&g.what, What::Choice { picks, .. } if picks.iter().any(|p| p.tag == tag)));
             open || (tag == SEEN && !self.tags.contains(SEEN))
         };
-        goals.iter().filter(move |g| g.fits(&self.tags) || g.when.as_deref().is_some_and(may_change))
+        goals.iter().filter(move |g| g.conditions().all(|c| holds(c, &self.tags) || may_change(c)))
     }
     /// The goal after the present one.
     fn next(&self) -> usize {
@@ -443,6 +443,9 @@ impl Run {
                 out.push(Event::Say(who.into(), text.into()));
             }
         }
+        if goal.called_off {
+            out.push(Event::Stars(0));
+        }
         let stars = if again { goal.stars.max(goal.stars_again) } else { goal.stars };
         if stars > 0 {
             self.heat_seen = false;
@@ -471,15 +474,28 @@ impl Run {
         }
     }
 
+    /// What the guards of the hideout were told last.
+    pub fn guards(&self) -> Option<Guards> {
+        let told = self.mission.goals[..=self.goal.min(self.mission.goals.len() - 1)].iter().rev();
+        told.filter(|g| g.fits(&self.tags)).find_map(|g| g.guards).or(self.mission.truce.then_some(Guards::Truce))
+    }
+
     /// At the right place, but not at the right height.
     fn high_enough(&self, s: &Sight) -> bool {
         self.now().level.is_none_or(|[low, high]| (low..=high).contains(&s.height))
     }
     fn level_hint(&mut self, s: &Sight) {
         let near = self.spots().iter().enumerate().any(|(n, p)| !self.is_taken(n) && p.distance(s.at) < 40.0);
+        let flies = matches!(
+            &self.now().what,
+            What::Go { car: Some(_), .. } | What::Deliver { car: Some(_), .. } | What::Collect { car: Some(_), .. }
+        );
+        let on_foot = !flies && !s.flying;
         if let Some([low, high]) = self.now().level.filter(|_| near && !self.high_enough(s)) {
             let hint = match () {
                 () if high < 0.0 => "Dive. Hold {crouch}.",
+                () if on_foot && s.height < low => "It is higher up. Take the lift or the stairs.",
+                () if on_foot => "Go down to the street.",
                 () if s.height < low => "Fly higher.",
                 () => "Fly lower.",
             };

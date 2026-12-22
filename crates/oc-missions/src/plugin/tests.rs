@@ -19,6 +19,8 @@ struct Log {
     placed: Vec<String>,
     freed: usize,
     news: Vec<RadioNews>,
+    /// What the guards were told, and how many stars there are to be.
+    orders: Vec<String>,
 }
 
 const DT: f32 = 0.05;
@@ -148,11 +150,19 @@ fn dens(
     mut placed: MessageReader<PlaceThing>,
     mut freed: MessageReader<Unreserve>,
     mut news: MessageReader<RadioNews>,
+    mut truce: MessageReader<SetTruce>,
+    mut alarm: MessageReader<SetAlarm>,
+    mut stars: MessageReader<SetWanted>,
     mut answer: MessageWriter<Reserved>,
 ) {
     for r in asked.read() {
-        answer.write(Reserved { by: r.by.clone(), hideout: r.hideout.clone(), refused: String::new() });
+        // Nobody makes a place fresh around the player.
+        let refused = if r.fresh && r.hideout == "roof" { "inside" } else { "" };
+        answer.write(Reserved { by: r.by.clone(), hideout: r.hideout.clone(), refused: refused.into() });
     }
+    log.orders.extend(truce.read().map(|t| format!("truce {}", t.on)));
+    log.orders.extend(alarm.read().map(|a| format!("alarm {}", a.on)));
+    log.orders.extend(stars.read().map(|s| format!("stars {}", s.stars)));
     log.placed.extend(placed.read().map(|p| p.key.clone()));
     log.freed += freed.read().count();
     log.news.extend(news.read().cloned());
@@ -199,6 +209,20 @@ const TOUR: &str = r##"{ "id": "job", "name": "The Tour", "giver": "Ada Bell", "
                { "goal": "look", "at": [-60, 60], "height": 2, "seconds": 1, "text": "Look." },
                { "goal": "enter", "car": "boat", "text": "Aboard." },
                { "goal": "collect", "car": "boat", "at": [[720, 0], [740, 0]], "radius": 5, "text": "Fish." } ] }"##;
+
+/// A place of the army where the player is taken for a guest, and what goes on from there on a roof.
+const GUEST: &str = r##"{ "id": "job", "name": "The Guest", "giver": "Ada Bell", "giver_seed": 1, "about": "Go in.", "pays": 100, "quiet": 50,
+    "start": [-60, 7], "depot": true, "next": "after",
+    "goals": [ { "goal": "go", "to": [60, 7], "radius": 3, "text": "Go in." },
+               { "goal": "go", "to": [60, 40], "radius": 3, "when": "seen", "text": "Run." },
+               { "goal": "go", "to": [60, 60], "radius": 3, "text": "Go home." } ] }"##;
+const AFTER: &str = r##"{ "id": "after", "name": "The Roof", "giver": "Ada Bell", "giver_seed": 1, "about": "Go on.", "pays": 10,
+    "start": [-60, 7], "after": ["job"], "hideout": "roof", "truce": true,
+    "goals": [ { "goal": "go", "to": [60, 20], "radius": 3, "guards": "alarm", "stars": 3, "text": "Up." },
+               { "goal": "choice", "ask": "Which?", "text": "Choose.",
+                 "picks": [ { "text": "This", "tag": "this", "news": { "low-tide": "This." } }, { "text": "That", "tag": "that" } ] },
+               { "goal": "go", "to": [60, 30], "radius": 3, "when": "this & job/seen", "guards": "truce", "called_off": true, "text": "Both." },
+               { "goal": "go", "to": [60, 50], "radius": 3, "when": "this & !job/seen", "text": "Neither." } ] }"##;
 
 struct Game {
     app: App,
@@ -621,4 +645,46 @@ fn without_a_hideout_the_stand_ins_watch() {
     game.wait(0.5);
     follow_the_clerk(&mut game);
     assert_eq!(game.res::<Log>().paid, [100], "nothing extra for being quiet");
+}
+
+#[test]
+fn a_guest_is_noticed_and_the_next_mission_goes_on_at_once() {
+    let mut game = Game::with(GUEST);
+    let hero = game.hero;
+    game.app.world_mut().resource_mut::<Desk>().missions.insert("after".into(), Mission::parse(AFTER).unwrap());
+    game.app.insert_resource(Hideouts(vec![("roof".into(), Vec3::new(60.0, 0.0, 20.0))]));
+    game.put(hero, -60.0, 7.0);
+    game.wait(0.1);
+    assert_eq!(*game.res::<DepotRules>(), DepotRules::default(), "nobody is a guest before it starts");
+    game.press(&[Action::Interact]);
+    game.wait(0.5);
+    assert_eq!(*game.res::<DepotRules>(), DepotRules { quiet: true, guests: true });
+    game.send(DepotAlarm);
+    game.wait(0.3);
+    assert_eq!(*game.res::<DepotRules>(), DepotRules::default(), "no guest any more");
+    game.put(hero, 60.0, 7.0);
+    game.wait(0.5);
+    assert_eq!(game.res::<Goal>().text, "Run.");
+    game.put(hero, 60.0, 40.0);
+    game.wait(0.5);
+    game.put(hero, 60.0, 60.0);
+    game.wait(0.5);
+    let log = game.res::<Log>();
+    assert_eq!((log.ended.as_slice(), log.paid.as_slice()), (&[true][..], &[100][..]), "seen: nothing extra");
+    assert_eq!(game.res::<Goal>().text, "Up.", "no ring and no key in between");
+    assert!(log.orders.contains(&"stars 3".to_string()), "{:?}", log.orders);
+    assert_eq!(log.orders.last().unwrap(), "alarm true", "the hideout is ours although the player is inside");
+
+    game.put(hero, 60.0, 20.0);
+    game.wait(0.5);
+    game.press(&[Action::Accept]);
+    game.wait(0.5);
+    assert_eq!(game.res::<Goal>().text, "Both.");
+    let mut last: Vec<_> = game.res::<Log>().orders.iter().rev().take(2).cloned().collect();
+    last.sort();
+    assert_eq!(last, ["stars 0", "truce true"]);
+    game.put(hero, 60.0, 30.0);
+    game.wait(0.5);
+    let log = game.res::<Log>();
+    assert_eq!((log.ended.len(), log.news.len(), log.freed), (2, 1, 1), "{:?}", log.told);
 }

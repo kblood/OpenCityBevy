@@ -9,7 +9,7 @@ use super::{
 };
 use crate::{
     map::{Map, forward, heading},
-    mission::{Does, Mission, Place, START_RADIUS, What},
+    mission::{Does, Mission, START_RADIUS, What},
     phone,
     run::{Check, Event, Mark, Run, SEEN, Seen, SeenCar, Sight, State, capital, line_seconds},
     sea,
@@ -178,13 +178,14 @@ fn won(story: &mut Story, desk: &mut Desk, st: &mut Stage) {
     let times = desk.done.entry(m.id.clone()).or_default();
     let pay = (m.pay(*times) + story.run.bonus()).max(0);
     *times += 1;
-    for pick in m.picks().filter(|p| story.run.tags.contains(&p.tag)) {
+    let picked: Vec<_> = m.picks().filter(|p| story.run.tags.contains(&p.tag)).collect();
+    for pick in &picked {
         desk.done.insert(format!("{}/{}", m.id, pick.tag), 1);
     }
     if story.run.tags.contains(SEEN) {
         desk.done.insert(format!("{}/{SEEN}", m.id), 1);
     }
-    for (station, text) in &m.news {
+    for (station, text) in picked.iter().flat_map(|p| &p.news).chain(&m.news) {
         st.news.write(RadioNews { station: station.clone(), text: text.clone() });
     }
     st.give(pay, m.name.clone());
@@ -194,6 +195,12 @@ fn won(story: &mut Story, desk: &mut Desk, st: &mut Stage) {
     leave(desk, st);
     st.ended.write(MissionEnded { id: m.id.clone(), won: true });
     st.save.write(SaveRequest { load: false });
+    if let Some(next) = m.next.as_ref().and_then(|id| desk.missions.get(id)).cloned()
+        && !desk.shut.contains(&next.id)
+        && next.open(&desk.done)
+    {
+        begin(desk, st, next);
+    }
 }
 
 /// The player gives it up. Pays nothing.
@@ -332,14 +339,9 @@ fn enter(run: &Run, desk: &mut Desk, st: &mut Stage, hero: &Hero, check: Option<
         let car = p.aboard().and_then(|car| Some((car, m.cars.get(car)?.at.as_ref()?.at(map)?)));
         // Whoever fell for an earlier goal does not come back.
         let Some(at) = kept.unwrap_or_else(|| p.at.as_ref().and_then(|a| a.at(map)).or(car.map(|c| c.1))) else { continue };
-        // A hideout may lie on a roof.
-        let height = match &p.at {
-            Some(Place::Named(name)) if kept.is_none() => {
-                let heart = |id: &str| st.hideouts.0.iter().find(|(h, _)| h == id).map(|(_, heart)| heart.y);
-                name.strip_prefix("hideout/").and_then(heart)
-            }
-            _ => None,
-        };
+        // A hideout may lie on a roof. Who walked away from there since is on the street.
+        let home = p.at.as_ref().filter(|a| kept.is_none() || a.at(map).is_some_and(|a| a.distance(at) < 12.0));
+        let height = home.and_then(|a| st.floor(a));
         let new = NewPerson { id, role: Role::Story, seed: p.seed, at, height, yaw: p.yaw, weapon: p.weapon.as_deref() };
         troupe.person(Job::Story, new, st);
         if let Some((car, _)) = car
@@ -378,12 +380,13 @@ fn look(story: &Story, desk: &Desk, st: &Stage, hero: &Hero) -> Sight {
             () if hero.pose.speed.abs() > RUNNING => Pace::Run,
             () => Pace::Walk,
         },
-        alarm: story.den.alarm(),
+        alarm: story.den.alarm() || story.run.mission.depot && desk.heard.depot,
         thing: story.den.thing(&story.run, st),
         ..default()
     };
     let aloft = |car: Entity| st.vehicles.get(car).is_ok_and(|v| sea::is_aircraft(&v.model));
-    s.flying = hero.car.is_some_and(aloft) && s.height > st.ground(hero.at()).y + 3.0;
+    let below = st.town.solids.ground(hero.at(), s.height + 0.5, 0.0).max(st.ground(hero.at()).y);
+    s.flying = hero.car.is_some_and(aloft) && s.height > below + 3.0;
     let watchers: Vec<&String> = story.run.watchers().collect();
     for e in desk.troupe.of(Job::Story).filter(|e| e.there) {
         let Some(pose) = st.pose(e.entity) else { continue };
@@ -435,6 +438,9 @@ fn happen(story: &mut Story, desk: &mut Desk, st: &mut Stage, hero: &Hero, event
             }
             for e in desk.troupe.list.iter_mut().filter(|e| e.job == Job::Story) {
                 (e.leg, e.pause) = (0, 0.0);
+            }
+            if story.run.now().guards.is_some() {
+                story.den.tell(&story.run, st);
             }
             for (weapon, rounds) in &story.run.now().gives {
                 st.arm.write(GiveWeapon { who: hero.id, weapon: weapon.clone(), rounds: *rounds });
@@ -791,6 +797,11 @@ fn show(story: &mut Story, st: &mut Stage, sight: &Sight) {
             st.goal.text = format!("{} is on you - {off:.0} m", capital(&mission.people[from].name));
         }
     }
+    if goal.fire
+        && let What::Take { radius, .. } = &goal.what
+    {
+        burn(story, st, sight, *radius);
+    }
     let radius = match &goal.what {
         What::Go { radius, .. } | What::Deliver { radius, .. } if goal.level.is_some_and(|l| l[0] > 0.0) => *radius,
         What::Go { radius, .. } | What::Deliver { radius, .. } | What::Lead { radius, .. } => radius.min(5.0),
@@ -804,7 +815,11 @@ fn show(story: &mut Story, st: &mut Stage, sight: &Sight) {
                 match goal.level {
                     // Not over the sea bed, and in the air where it can be flown through.
                     Some([low, high]) if high < 0.0 => st.ring_at(Vec3::new(at.x, sea::bottom(at).max(low), at.y), radius, GOAL),
-                    Some([low, _]) if low > 0.0 => st.ring_at(Vec3::new(at.x, low, at.y), radius, GOAL),
+                    // On an upper floor it lies at the player's feet.
+                    Some([low, high]) if low > 0.0 => {
+                        let y = if !sight.flying && (low..=high).contains(&sight.height) { sight.height } else { low };
+                        st.ring_at(Vec3::new(at.x, y, at.y), radius, GOAL);
+                    }
                     _ if !matches!(goal.what, What::Look { .. }) => st.ring(at, radius, GOAL),
                     _ => {}
                 }
@@ -816,6 +831,20 @@ fn show(story: &mut Story, st: &mut Stage, sight: &Sight) {
     }
     story.warned = warned;
 }
+
+/// Paper burns in a pot beside the place.
+fn burn(story: &Story, st: &mut Stage, sight: &Sight, radius: f32) {
+    let at = story.run.spots()[0];
+    let beat = |t: f64| (t * 7.0).floor();
+    if sight.at.distance(at) > radius || beat(st.now()) == beat(st.now() - f64::from(st.dt())) {
+        return;
+    }
+    let pot = Vec3::new(at.x + POT.x, sight.height + POT.y, at.y + POT.z);
+    st.effect.write(Effect { kind: Fx::Flame, at: pot, way: Vec3::Y, size: 0.5 });
+    st.effect.write(Effect { kind: Fx::Smoke, at: pot + Vec3::Y * 0.6, way: Vec3::Y, size: 0.8 });
+}
+/// The flower pot on the roof of Sawgrass Tower, seen from its mark.
+const POT: Vec3 = Vec3::new(-1.4, 1.3, 0.0);
 
 /// The name and state for the phone.
 pub fn running(desk: &Desk) -> Option<phone::Running> {
