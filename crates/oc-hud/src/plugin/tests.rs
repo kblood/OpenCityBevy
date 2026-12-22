@@ -5,11 +5,16 @@ use std::{sync::Arc, time::Duration};
 /// A small app with the contract's items, a made-up city and a player at its middle, without window, drawing or sound.
 fn app() -> App {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, AssetPlugin::default(), bevy::input::InputPlugin))
+    app.add_plugins((MinimalPlugins, AssetPlugin::default()))
         .init_asset::<Image>()
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(50)))
         .insert_resource(SettingsFile(None))
         .configure_sets(Update, (Phase::Input, Phase::Think, Phase::React, Phase::Show).chain())
+        // Without Bevy's own input plugin, which would clear what a test presses.
+        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<ButtonInput<MouseButton>>()
+        .init_resource::<AccumulatedMouseMotion>()
+        .init_resource::<AccumulatedMouseScroll>()
         .init_resource::<Pressed>()
         .init_resource::<Menu>()
         .init_resource::<SaveParts>()
@@ -36,14 +41,14 @@ fn app() -> App {
     app
 }
 
-fn press(app: &mut App, key: KeyCode) {
-    app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(key);
+/// Changes a key for one frame, and then forgets that it was new.
+fn change(app: &mut App, change: impl Fn(&mut ButtonInput<KeyCode>)) {
+    change(&mut app.world_mut().resource_mut::<ButtonInput<KeyCode>>());
     app.update();
+    app.world_mut().resource_mut::<ButtonInput<KeyCode>>().clear();
 }
-/// Lets go and runs a frame, so that the next press counts as a new one.
-fn release(app: &mut App, key: KeyCode) {
-    app.world_mut().resource_mut::<ButtonInput<KeyCode>>().release(key);
-    app.update();
+fn press(app: &mut App, key: KeyCode) {
+    change(app, |k| k.press(key));
 }
 
 fn screen(app: &App) -> &Screen {
@@ -64,7 +69,7 @@ fn keys_fill_pressed_and_the_pause_menu_takes_them() {
     assert_eq!(app.world().resource::<Pressed>().focus, Focus::Paused);
     let Screen::Sheet(sheet) = screen(&app) else { panic!("no pause menu") };
     assert_eq!((sheet.title.as_str(), sheet.chosen), ("Paused", 0), "W is still held and does not move it");
-    release(&mut app, KeyCode::KeyP);
+    change(&mut app, |k| k.release(KeyCode::KeyP));
     press(&mut app, KeyCode::Enter);
     let p = app.world().resource::<Pressed>();
     assert_eq!((p.focus, p.just.len()), (Focus::Game, 0), "resumed, and Enter does nothing else");

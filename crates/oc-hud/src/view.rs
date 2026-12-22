@@ -33,15 +33,17 @@ impl Places {
         let side = h * 3 / 10;
         let vitals = Area::new(m, h - m - 6, side, 6);
         let map = Area::new(m, vitals.y - 2 - side, side, side);
-        let column = 104;
+        let column = (w / 4 + 24).min(170);
         let right = w - m - column;
         let dash = Area::new(w - m - 62, h - m - 26, 62, 26);
         // The middle column, between the small map and the speed.
         let (x0, x1) = (map.x + side + 4, dash.x - 4);
         let tall = if h < 240 { 3 } else { 4 };
-        let lines = Area::new(x0, h - m - (tall * LINE + 3), x1 - x0, tall * LINE + 3);
-        let prompt = Area::new(x0, lines.y - 15, x1 - x0, 13);
-        let bar = Area::new(x0, prompt.y - 14, x1 - x0, 12);
+        // As wide as fits evenly round the middle of the picture.
+        let half = (w / 2 - x0).min(x1 - w / 2);
+        let lines = Area::new(w / 2 - half, h - m - (tall * LINE + 3), 2 * half, tall * LINE + 3);
+        let prompt = Area::new(lines.x, lines.y - 15, lines.w, 13);
+        let bar = Area::new(lines.x, prompt.y - 14, lines.w, 12);
         let reach = h * 22 / 180;
         let aim = Area::new(w / 2 - reach, h / 2 - reach, 2 * reach, 2 * reach);
         let notice = Area::new(m, 47, w - 2 * m, 21);
@@ -253,26 +255,19 @@ impl SmallMap {
     fn draw(&self, c: &mut Canvas, a: Area, city: &CityMap) {
         let (cx, cy, half) = (a.x as f32 + a.w as f32 / 2.0, a.y as f32 + a.h as f32 / 2.0, a.w as f32 / 2.0);
         let round = self.round;
-        let from_middle = move |x: i32, y: i32| (x as f32 + 0.5 - cx).hypot(y as f32 + 0.5 - cy);
-        let keep = move |x: i32, y: i32| a.holds(x, y) && (!round || from_middle(x, y) < half - 0.6);
+        // Squared, as this is asked for every dot.
+        let from_middle = move |x: i32, y: i32| (x as f32 + 0.5 - cx).powi(2) + (y as f32 + 0.5 - cy).powi(2);
+        let keep = move |x: i32, y: i32| a.holds(x, y) && (!round || from_middle(x, y) < (half - 0.6).powi(2));
         city.draw(c, a, &self.view, keep);
         if let Some((x, y, r, ink)) = self.search {
-            for j in a.y..a.y + a.h {
-                for i in (a.x..a.x + a.w).filter(|&i| keep(i, j)) {
-                    let d = ((i - x) as f32).hypot((j - y) as f32) - r as f32;
-                    if d < 0.0 {
-                        let strong = if d > -1.5 { 220 } else { 60 };
-                        c.dot(i, j, [ink[0], ink[1], ink[2], strong]);
-                    }
-                }
-            }
+            draw_search(c, (x as f32, y as f32), r as f32, ink, a, keep);
         }
         draw_route(c, &self.route, self.route_ink, keep);
         if round {
             for y in a.y..a.y + a.h {
                 for x in a.x..a.x + a.w {
                     let d = from_middle(x, y);
-                    if d >= half - 1.6 && d < half {
+                    if d >= (half - 1.6).powi(2) && d < half * half {
                         c.dot(x, y, DARK);
                     }
                 }
@@ -288,6 +283,23 @@ impl SmallMap {
             draw_icon(c, x, y, *icon);
         }
         draw_arrow(c, cx as i32, cy as i32, self.arrow);
+    }
+}
+
+/// The ring the police search, lightly filled.
+pub fn draw_search(c: &mut Canvas, (x, y): (f32, f32), r: f32, ink: Ink, a: Area, keep: impl Fn(i32, i32) -> bool) {
+    let span = |v: f32, reach: f32, from: i32, long: i32| {
+        ((v - reach).ceil().max(from as f32) as i32, (v + reach).min((from + long - 1) as f32) as i32)
+    };
+    let (top, bottom) = span(y, r, a.y, a.h);
+    for j in top..=bottom {
+        let across = |r: f32| (r * r - (j as f32 - y).powi(2)).max(0.0).sqrt();
+        let (outer, inner) = (across(r), across((r - 1.5).max(0.0)));
+        let (left, right) = span(x, outer, a.x, a.w);
+        for i in (left..=right).filter(|&i| keep(i, j)) {
+            let cover = if (i as f32 - x).abs() >= inner { 220 } else { 60 };
+            c.dot(i, j, [ink[0], ink[1], ink[2], cover]);
+        }
     }
 }
 

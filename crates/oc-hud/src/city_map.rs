@@ -3,7 +3,7 @@
 
 use crate::canvas::{Area, Canvas, Ink};
 use glam::Vec2;
-use oc_city::export::City;
+use oc_city::export::{BoxRow, City};
 use serde::Deserialize;
 use std::{fs, path::Path};
 
@@ -19,7 +19,7 @@ const COLOURS: [Ink; 8] = [
     [16, 22, 32, 255],
     [32, 42, 48, 255],
     [44, 57, 64, 255],
-    [70, 84, 92, 255],
+    [72, 82, 98, 255],
     [104, 122, 130, 255],
     [116, 134, 142, 255],
     [126, 146, 154, 255],
@@ -128,7 +128,9 @@ impl CityMap {
             for s in t.slabs.iter().filter(|s| s.kind != oc_city::export::SLAB_MEDIAN) {
                 brush.rect(s.x0, s.z0, s.x1, s.z1, BLOCK);
             }
-            for b in t.boxes.iter().filter(|b| b.size[1] > 2.5 && b.pitch.abs() < 0.1) {
+            // Walls and solid houses, and the roofs that close the space between thin walls.
+            let house = |b: &&BoxRow| b.size[1] > 2.5 || b.centre[1] > 2.5 && b.size[0].min(b.size[2]) > 4.0;
+            for b in t.boxes.iter().filter(house).filter(|b| b.pitch.abs() < 0.1) {
                 let (sin, cos) = b.yaw.sin_cos();
                 let half = Vec2::new(cos.abs() * b.size[0] + sin.abs() * b.size[2], sin.abs() * b.size[0] + cos.abs() * b.size[2]) / 2.0;
                 // Poles and rails would only be noise.

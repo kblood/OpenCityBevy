@@ -6,7 +6,7 @@ use crate::{
     canvas::{AMBER, Area, Canvas, DARK, DIM, FAINT, Ink, LINE, PANEL, RED, WHITE, cut, width, wrap},
     city_map::{CityMap, Flat, NORTH},
     settings::{PICTURES, Settings, WOBBLES},
-    view::{ICONS, Icon, Mark, Search, draw_arrow, draw_icon, draw_route, sixteenth},
+    view::{ICONS, Icon, Mark, Search, draw_arrow, draw_icon, draw_route, draw_search, sixteenth},
 };
 use glam::Vec2;
 
@@ -238,7 +238,7 @@ impl Pages {
                 let d = &DOINGS[i];
                 let cell = |side: Side| match &self.capture {
                     Some(c) if c.id == d.id && c.side == side => "press...".into(),
-                    _ if d.fixed(side) => "stick".into(),
+                    _ if d.fixed(side) && d.first(side).is_none() => "stick".into(),
                     _ => {
                         let label = desk.bindings.label(d.id, side);
                         if label.is_empty() { "-".into() } else { label }
@@ -532,7 +532,7 @@ impl Sheet {
             (false, false) => 240,
         }
         .min(w - 8);
-        let head = if title_look { 0 } else { 22 };
+        let head = if title_look { 0 } else { 25 };
         let note = if self.note.is_empty() { 0 } else { wrap(&self.note, wide - 12).len().min(3) as i32 * LINE + 3 };
         let hint = if self.hint.is_empty() { 0 } else { LINE + 2 };
         let top = if title_look { h * 45 / 100 } else { 4 };
@@ -547,7 +547,7 @@ impl Sheet {
         let after = y + head + 2 + shown * ROW;
         SheetPlaces {
             panel,
-            title: Area::new(panel.x + 4, y + 3, wide - 8, head - 5),
+            title: Area::new(panel.x + 4, y + 3, wide - 8, head - 4),
             first: first as usize,
             rows,
             note: Area::new(panel.x + 6, after + 2, wide - 12, note),
@@ -765,7 +765,7 @@ pub struct MapShown {
 
 /// The map itself and the list of marks beside it.
 pub fn map_places(w: i32, h: i32) -> (Area, Area) {
-    let side = if w < 400 { 62 } else { 76 };
+    let side = if w < 400 { 68 } else { 76 };
     (Area::new(0, 13, w - side, h - 13 - 12), Area::new(w - side, 13, side, h - 13 - 12))
 }
 
@@ -832,23 +832,22 @@ impl MapShown {
         city.draw(c, a, &flat, |_, _| true);
         if let Some(s) = self.search {
             let (x, y) = flat.dot(s.at);
-            let r = s.radius * flat.scale;
-            for j in (y - r).floor().max(a.y as f32) as i32..((y + r).ceil() as i32).min(a.y + a.h) {
-                for i in (x - r).floor().max(a.x as f32) as i32..((x + r).ceil() as i32).min(a.x + a.w) {
-                    let d = (i as f32 - x).hypot(j as f32 - y) - r;
-                    if d < 0.0 {
-                        c.dot(i, j, [s.ink[0], s.ink[1], s.ink[2], if d > -1.5 { 220 } else { 60 }]);
-                    }
-                }
-            }
+            draw_search(c, (x, y), s.radius * flat.scale, s.ink, a, |_, _| true);
         }
         let route: Vec<(i32, i32)> = self.route.iter().map(|p| flat.dot(*p)).map(|p| (p.0.round() as i32, p.1.round() as i32)).collect();
         draw_route(c, &route, self.route_ink, inside);
+        let mut names: Vec<Area> = Vec::new();
         for d in &city.districts {
             let p = flat.dot(d.middle());
             let half = width(d.name()) / 2 + 2;
-            if inside(p.0 as i32 - half, p.1 as i32 - 2) && inside(p.0 as i32 + half, p.1 as i32 + 10) {
-                c.edged_mid(p.0 as i32, p.1 as i32, d.name(), 1, DIM);
+            let mut place = Area::new(p.0 as i32 - half, p.1 as i32 - 2, 2 * half, LINE + 2);
+            // Zoomed out, a name moves down below the one it would lie on.
+            while let Some(other) = names.iter().find(|n| place.meets(n)) {
+                place.y = other.y + other.h;
+            }
+            if place.inside(&a) {
+                c.edged_mid(place.x + half, place.y + 2, d.name(), 1, DIM);
+                names.push(place);
             }
         }
         for m in &self.marks {
