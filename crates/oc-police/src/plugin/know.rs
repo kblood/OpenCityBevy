@@ -260,12 +260,15 @@ pub fn tick(clock: Res<Clock>, mut police: ResMut<Police>, mut wanted: ResMut<Wa
 }
 
 fn open_case(p: &mut Police, crime: &Crime, now: f64) {
-    let armed = offence(crime.kind).armed();
+    let what = offence(crime.kind);
+    let armed = what.armed();
     if let Some(case) = p.cases.iter_mut().find(|c| c.who == crime.by) {
         (case.at, case.seen_at, case.armed) = (crime.at, now, case.armed || armed);
     } else if p.cases.len() < CASES {
-        let shot_at = if armed { now } else { f64::NEG_INFINITY };
-        p.cases.push(Case { who: crime.by, armed, at: crime.at, seen_at: now, shot_at, cuffs: None });
+        // A robber has only shown the gun.
+        let shot_at = if armed && what != Offence::Robbery { now } else { f64::NEG_INFINITY };
+        let (who, at) = (crime.by, crime.at);
+        p.cases.push(Case { who, armed, at, seen_at: now, shot_at, ordered: None, told: "", gave_up: false, cuffs: None });
     }
 }
 

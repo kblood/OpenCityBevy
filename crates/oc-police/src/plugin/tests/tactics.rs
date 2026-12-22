@@ -873,3 +873,30 @@ fn too_high_up_they_ask_for_help_once_and_it_costs_no_star() {
     assert_eq!(said.matches("out of reach").count(), 1, "{said}");
     assert_eq!((g.stars(), g.attacks, g.cuffed), (2, 0, 0));
 }
+
+#[test]
+fn a_robber_who_runs_is_soon_arrested_and_the_player_gets_no_orders() {
+    let mut g = Game::new(vec![]);
+    let car = g.car_of_the_hunt(Vec2::new(0.0, -74.0), 0.0);
+    g.run(0.1);
+    let robber = Game::put(&mut g.app, Role::Criminal, Vec3::new(0.0, 0.0, -86.0), 0.0);
+    let witness = Game::put(&mut g.app, Role::Civilian, Vec3::new(-20.0, 0.0, -90.0), 0.0);
+    let crime = g.crime(CrimeKind::Robbery, robber);
+    g.send(Report { who: witness, crime, calls_in_seconds: 0.0 });
+    g.run(0.3);
+    g.gets_out(car);
+    let mut lines = vec![];
+    for _ in 0..600 {
+        let world = g.app.world_mut();
+        if world.get::<Owner>(robber).unwrap().0 != POLICE {
+            // Nearly as fast as an officer.
+            *world.get_mut::<Walk>(robber).unwrap() = Walk { way: Vec2::X, speed: 3.6, ..Walk::default() };
+        }
+        g.run(0.051);
+        lines.extend(g.app.world_mut().resource_mut::<Messages<Say>>().drain().filter(|s| s.who == "Officer"));
+    }
+    assert_eq!((g.arrested, g.attacks, g.stars()), (1, 0, 0), "{lines:?}");
+    // Each thing once, and it says to whom.
+    assert!((1..=2).contains(&lines.len()), "{lines:?}");
+    assert!(lines.iter().all(|l| l.kind == Spoken::Street && l.text.starts_with("[To a crook] ")), "{lines:?}");
+}

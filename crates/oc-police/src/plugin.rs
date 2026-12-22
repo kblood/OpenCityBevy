@@ -151,6 +151,11 @@ struct Case {
     at: Vec3,
     seen_at: f64,
     shot_at: f64,
+    /// Since when officers near them tell them to stop, and what they called last.
+    ordered: Option<f64>,
+    told: &'static str,
+    /// They stand still with their hands up.
+    gave_up: bool,
     /// Who is cuffing them, and since when.
     cuffs: Option<(Entity, f64)>,
 }
@@ -453,6 +458,10 @@ impl Out<'_> {
     /// What the suspect has to do at once, or is shot at.
     fn order(&mut self, text: &str) {
         self.say.write(Say { who: "Officer".into(), text: text.into(), seconds: 2.0, kind: Spoken::Warning });
+    }
+    /// To somebody else than the player, who must not take it for theirs.
+    fn order_crook(&mut self, text: &str) {
+        self.shout(&format!("[To a crook] {text}"));
     }
     /// The last word before force.
     fn threat(&mut self, text: &str) {

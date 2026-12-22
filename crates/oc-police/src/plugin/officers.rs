@@ -52,6 +52,10 @@ const REGRAB: f64 = 3.0;
 /// After the hospital or the station, before the police say or offer anything again.
 const QUIET: f64 = 3.0;
 const CASE_CUFFS: f64 = 3.0;
+/// A criminal who has not fired gives up so long after the first officer in sight came this near.
+const HEEDS: (f32, f64) = (18.0, 3.0);
+/// So far away the player hears what officers call to somebody else.
+const EARSHOT: f32 = 30.0;
 /// Seconds without an answer to `Cuffed` before the police finish it themselves.
 pub const ALONE: f64 = 10.0;
 
@@ -253,7 +257,11 @@ fn criminal(p: &mut Police, solids: &Solids, body: &Body, who: Entity, now: f64)
     } else if now - case.seen_at > 3.0 {
         return None;
     }
-    let fighting = now - case.shot_at < 5.0;
+    // They run about as fast as the officers: it would never end.
+    if sees && there.car.is_none() && case.shot_at == f64::NEG_INFINITY && body.at.distance(there.at) < HEEDS.0 {
+        case.gave_up |= now - *case.ordered.get_or_insert(now) > HEEDS.1;
+    }
+    let (fighting, gave_up) = (now - case.shot_at < 5.0, case.gave_up);
     // An armed criminal is met like somebody with three stars once they shoot.
     let stars = if fighting {
         3
@@ -263,7 +271,7 @@ fn criminal(p: &mut Police, solids: &Solids, body: &Body, who: Entity, now: f64)
         1
     };
     let (velocity, ride, armed) = (there.velocity, there.car, case.armed && fighting);
-    Some(Target { who, at: there.at, velocity, car, ride, sees, armed, aiming: false, fighting, gave_up: false, stars, hostile: false })
+    Some(Target { who, at: there.at, velocity, car, ride, sees, armed, aiming: false, fighting, gave_up, stars, hostile: false })
 }
 
 /// Walks to `to` and says whether it is there.
@@ -506,7 +514,15 @@ fn engage(
         gave_up: t.gave_up,
     };
     let plan = cop.brain.think(&sense);
-    if let Some(line) = plan.shout
+    if let Some(case) = p.cases.iter_mut().find(|c| c.who == t.who) {
+        // Each thing once, and only for a player who stands near.
+        if let Some(line) = plan.shout.filter(|l| *l != case.told) {
+            case.told = line;
+            if p.mark.as_ref().is_some_and(|m| m.at.distance(body.at) < EARSHOT) {
+                out.order_crook(line);
+            }
+        }
+    } else if let Some(line) = plan.shout
         && now >= p.next_shout
     {
         p.next_shout = now + SHOUT_GAP;
@@ -799,8 +815,8 @@ pub fn cuff(
 #[derive(Component)]
 pub struct Prisoner(&'static str);
 
-/// Takes over the criminals who are being cuffed. They stand still, and are gone once nobody looks. Whoever gets loose goes back
-/// to the system they came from.
+/// Takes over the criminals who gave up or are being cuffed. They stand still, and are gone once nobody looks. Whoever gets loose
+/// goes back to the system they came from.
 pub fn prisoners(
     mut commands: Commands,
     view: Option<Res<View>>,
@@ -813,7 +829,7 @@ pub fn prisoners(
     let (eye, forward) = view.map_or((here, Vec3::Z), |v| (v.eye, v.forward));
     for (who, body, mut walk, mut act, owner, dead, prisoner) in &mut people {
         let jailed = p.jailed.contains(&who);
-        let held = jailed || p.cases.iter().any(|c| c.who == who && c.cuffs.is_some());
+        let held = jailed || p.cases.iter().any(|c| c.who == who && (c.gave_up || c.cuffs.is_some()));
         let Some(prisoner) = prisoner else {
             if held && !dead {
                 release.write(Release { entity: who, to: POLICE });
