@@ -452,6 +452,9 @@ impl Show {
     /// One line now. Nobody hears it across the town.
     pub fn say(&mut self, s: &Scene, who: usize, text: impl Into<String>) {
         let text = text.into();
+        if who != HERO && (s.person(who).dead || s.person(who).gone) {
+            return;
+        }
         if who == HERO || s.person(who).seat == Seat::Guest || s.off(who) < EAR {
             let seconds = reading(&text);
             let who = if who == HERO { Who::Hero } else { Who::One(who) };

@@ -797,3 +797,17 @@ fn a_spot_knows_the_houses_from_the_road() {
         assert!((ON_FOOT.0..ON_FOOT.1).contains(&spot.at.distance(Vec2::new(450.0, 7.0))));
     }
 }
+
+#[test]
+fn the_dead_say_nothing() {
+    for dead in [false, true] {
+        let mut toy = Toy::new(Tale::Purse, false, 1);
+        toy.go_to(0, 12.0);
+        assert!(toy.until(60.0, |g| g.show.beat == Beat::Chase), "nobody was robbed");
+        toy.said.clear();
+        (toy.people[1].dead, toy.people[1].down) = (dead, true);
+        toy.step();
+        assert_eq!(toy.show.beat, Beat::Carry);
+        assert_eq!(toy.said.iter().any(|t| t.starts_with("Take it!")), !dead);
+    }
+}

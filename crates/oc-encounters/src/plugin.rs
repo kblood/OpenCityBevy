@@ -259,7 +259,7 @@ impl On {
         for p in &show.set.people {
             let looks = p.look.map(|l| Looks { top: l.top, legs: l.legs, hat: l.hat });
             let entity = st.person(p.seed, p.crook, looks, p.at, p.yaw);
-            people.push(Actor::new(entity, p.weapon, p.at, p.yaw, now));
+            people.push(Actor::new(entity, p.seed, p.weapon, p.at, p.yaw, now));
         }
         let bricks = !show.set.built.is_empty() || !show.set.loose.is_empty();
         if bricks {
@@ -400,9 +400,16 @@ fn see_off(g: &mut Street, st: &mut Stage, ways: &Ways, me: &Me) {
     if g.people.is_empty() && g.cars.is_empty() {
         return;
     }
-    let Street { people, cars, dice, .. } = g;
+    let Street { people, cars, dice, memory, .. } = g;
     let others: Vec<_> = people.iter().map(|p| (p.life.entity, p.seen.at)).collect();
-    people.retain_mut(|p| p.leave(st, ways, me, &others, cars));
+    people.retain_mut(|p| {
+        let stays = p.leave(st, ways, me, &others, cars);
+        if p.seen.dead {
+            // The dead neither thank nor take revenge.
+            memory.forget(p.face);
+        }
+        stays
+    });
     let mut gone = Vec::new();
     cars.retain_mut(|c| {
         let car = c.life.entity;

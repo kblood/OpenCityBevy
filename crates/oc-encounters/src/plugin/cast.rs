@@ -90,6 +90,8 @@ impl Life {
 
 pub(super) struct Actor {
     pub life: Life,
+    /// The seed of their face, by which they are remembered.
+    pub face: u32,
     pub seen: Seen,
     pub does: Does,
     /// Goes back to this car of ours when it is over.
@@ -130,9 +132,10 @@ fn calm(act: &mut Act, to: Act) {
 }
 
 impl Actor {
-    pub fn new(entity: Entity, weapon: Option<&'static str>, at: Vec2, yaw: f32, now: f64) -> Actor {
+    pub fn new(entity: Entity, face: u32, weapon: Option<&'static str>, at: Vec2, yaw: f32, now: f64) -> Actor {
         Actor {
             life: Life::new(entity, now),
+            face,
             seen: Seen { at, yaw, ..Seen::default() },
             does: Does::Leave,
             home: None,

@@ -272,3 +272,19 @@ fn whom_the_police_have_is_theirs_until_they_get_loose() {
     game.run(3.0);
     assert!(game.app.world().get_entity(thief).is_err() && game.street().people.is_empty());
 }
+
+#[test]
+fn the_dead_do_not_come_back() {
+    let mut game = Game::new();
+    game.begin("busker");
+    let who = game.heard().people[0];
+    let looks = game.street().on.as_ref().unwrap().show.set.people[0].seed;
+    let known = Known { tale: Tale::Busker, seed: 3, looks, feeling: Feeling::Grudge, wait: 500.0 };
+    let other = Known { looks: looks ^ 1, ..known };
+    game.app.world_mut().resource_mut::<Street>().memory = Memory { known: vec![known, other] };
+    game.app.world_mut().entity_mut(who).insert(Dead { since: 0.0, by: None });
+    game.run(0.2);
+    assert_eq!(game.heard().news.last().and_then(|n| n.ended), Some("somebody died"));
+    let left: Vec<_> = game.street().memory.known.iter().map(|k| k.looks).collect();
+    assert_eq!(left, [other.looks]);
+}
