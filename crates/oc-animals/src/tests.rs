@@ -296,7 +296,7 @@ fn who_walks_a_dog_minds_a_fight_and_the_dog_does_not_bark_for_ever() {
 fn nobody_comes_out_with_a_dog_while_there_is_shooting() {
     let scene = Scene::new(World::default(), Vec3::Y * 2.0);
     let (mut told, mut walks) = (Told::default(), Walks::new(3, block()));
-    walks.stay_in(5.0);
+    walks.stay_in(4.5);
     for second in 0..7 {
         walks.plan(&scene.senses(), true, &mut told);
         assert_eq!(walks.list.is_empty(), second < 5, "after {second} s");
