@@ -420,16 +420,68 @@ impl World {
         worst
     }
 
-    /// How far a small sphere can fly from `origin` along the unit vector `dir`.
-    pub fn sweep(&self, origin: Vec3, dir: Vec3, max: f32, radius: f32) -> f32 {
+    /// Where a small sphere first meets a box. Looks only into the cells along its way, the nearest first, and stops at the
+    /// first that lies behind what it has met: a sight line across a block crosses some twenty cells of the rectangle's 150.
+    fn first_box(&self, origin: Vec3, dir: Vec3, max: f32, radius: f32) -> f32 {
         let end = origin + dir * max;
         let (a, b) = (Vec2::new(origin.x, origin.z), Vec2::new(end.x, end.z));
+        let (low, high) = (a.min(b) - radius, a.max(b) + radius);
         let mut best = max;
-        self.near(a.min(b) - radius, a.max(b) + radius, |b| {
-            if let Some(t) = b.cast(origin, dir, best, radius) {
+        for (_, b) in &self.extra {
+            if b.min.x <= high.x
+                && b.max.x >= low.x
+                && b.min.z <= high.y
+                && b.max.z >= low.y
+                && let Some(t) = b.cast(origin, dir, best, radius)
+            {
                 best = best.min(t);
             }
-        });
+        }
+        if self.boxes.is_empty() {
+            return best;
+        }
+        // A turned box grown along its own axes reaches at most the root of three times as far along the grid's.
+        let wide = radius * 1.75 + 0.01;
+        // When the ray enters and leaves one strip of cells; the outermost strips go on for ever.
+        let cross = |from: f32, way: f32, strip: usize, first: f32, count: usize| {
+            if way.abs() < 1e-6 {
+                return (0.0, max);
+            }
+            let low = if strip == 0 { f32::NEG_INFINITY } else { first + strip as f32 * CELL - wide };
+            let high = if strip == count - 1 { f32::INFINITY } else { first + (strip + 1) as f32 * CELL + wide };
+            let (s, t) = ((low - from) / way, (high - from) / way);
+            (s.min(t).max(0.0), s.max(t).min(max))
+        };
+        let (x0, x1) = (cell(low.x, ORIGIN.x, NX), cell(high.x, ORIGIN.x, NX));
+        let (z0, z1) = (cell(low.y, ORIGIN.y, NZ), cell(high.y, ORIGIN.y, NZ));
+        for n in 0..=z1 - z0 {
+            let z = if dir.z < 0.0 { z1 - n } else { z0 + n };
+            let (enter, leave) = cross(origin.z, dir.z, z, ORIGIN.y, NZ);
+            if enter > best {
+                break;
+            }
+            let (from, to) = (origin.x + dir.x * enter, origin.x + dir.x * leave.min(best));
+            let left = cell(from.min(to) - wide, ORIGIN.x, NX).max(x0);
+            let right = cell(from.max(to) + wide, ORIGIN.x, NX).min(x1);
+            for n in 0..(right + 1).saturating_sub(left) {
+                let x = if dir.x < 0.0 { right - n } else { left + n };
+                if cross(origin.x, dir.x, x, ORIGIN.x, NX).0 > best {
+                    break;
+                }
+                let c = z * NX + x;
+                for &i in &self.items[self.starts[c] as usize..self.starts[c + 1] as usize] {
+                    if let Some(t) = self.boxes[i as usize].cast(origin, dir, best, radius) {
+                        best = best.min(t);
+                    }
+                }
+            }
+        }
+        best
+    }
+
+    /// How far a small sphere can fly from `origin` along the unit vector `dir`.
+    pub fn sweep(&self, origin: Vec3, dir: Vec3, max: f32, radius: f32) -> f32 {
+        let mut best = self.first_box(origin, dir, max, radius);
         // The bare ground: flat at first, then as deep as it is where the ray came down.
         if dir.y < 0.0 {
             let mut floor = 0.0;
@@ -569,6 +621,52 @@ mod tests {
         let d = w.sweep(Vec3::new(0.0, 1.5, 0.0), Vec3::X, 10.0, 0.25);
         assert!((d - 4.25).abs() < 1e-3, "{d}");
         assert_eq!(w.sweep(Vec3::new(0.0, 1.5, 0.0), Vec3::NEG_X, 3.0, 0.25), 3.0);
+    }
+
+    #[test]
+    fn a_ray_through_its_own_cells_meets_what_the_whole_rectangle_holds() {
+        let mut seed = 7u64;
+        let mut random = move |low: f32, high: f32| {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            low + (high - low) * ((seed >> 40) as f32 / (1u64 << 24) as f32)
+        };
+        // One heap in the middle of the map, one across the corner of the grid.
+        let heaps = [Vec2::ZERO, ORIGIN];
+        let mut boxes = Vec::new();
+        for i in 0..1600 {
+            let at = heaps[i % 2];
+            let centre = Vec3::new(at.x + random(-90.0, 90.0), random(0.0, 9.0), at.y + random(-90.0, 90.0));
+            let size = Vec3::new(random(0.1, 9.0), random(0.1, 6.0), random(0.1, 9.0));
+            boxes.push(Obb::new(centre, size, random(-3.0, 3.0), random(-0.6, 0.6), Kind::Solid));
+        }
+        let late = boxes.split_off(1560);
+        let mut w = World::from_boxes(boxes);
+        for (key, b) in late.into_iter().enumerate() {
+            w.put(key as u64, b);
+        }
+        let mut met = 0;
+        for i in 0..3000 {
+            let at = heaps[i % 2];
+            let origin = Vec3::new(at.x + random(-100.0, 100.0), random(0.5, 12.0), at.y + random(-100.0, 100.0));
+            let dir = match i % 10 {
+                0 => Vec3::X,
+                1 => Vec3::NEG_Z,
+                2 => Vec3::Y,
+                _ => Vec3::new(random(-1.0, 1.0), random(-0.1, 0.2), random(-1.0, 1.0)).normalize_or(Vec3::NEG_X),
+            };
+            let (max, radius) = (random(1.0, 110.0), [0.0, 0.05, 0.3, 1.5][i / 10 % 4]);
+            let end = origin + dir * max;
+            let (a, b) = (Vec2::new(origin.x, origin.z), Vec2::new(end.x, end.z));
+            let mut best = max;
+            w.near(a.min(b) - radius, a.max(b) + radius, |b| {
+                if let Some(t) = b.cast(origin, dir, best, radius) {
+                    best = best.min(t);
+                }
+            });
+            assert_eq!(w.first_box(origin, dir, max, radius), best, "ray {i}: {origin} {dir} {max} {radius}");
+            met += (best < max) as u32;
+        }
+        assert!((500..2950).contains(&met), "{met}");
     }
 
     #[test]
