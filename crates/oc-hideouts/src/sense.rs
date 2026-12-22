@@ -53,6 +53,11 @@ pub fn clear(world: &World, from: Vec3, to: Vec3) -> bool {
     let far = way.length();
     far < 0.05 || world.sweep(from, way / far, far, 0.0) > far - 0.05
 }
+/// Whether somebody who stands at `me` can put a hand on a thing: over a crate, but not through a wall.
+pub fn in_hand(world: &World, me: Vec3, thing: Vec3) -> bool {
+    let chest = me + Vec3::Y * 1.45;
+    clear(world, chest, thing.with_y(chest.y.max(thing.y + 0.25)))
+}
 
 /// How bright it is at somebody's feet: the day, or the brightest lamp whose light gets there.
 pub fn light_at(world: &World, bulbs: &[Bulb], day: f32, at: Vec3) -> f32 {

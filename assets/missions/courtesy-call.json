@@ -1,0 +1,73 @@
+{
+  "id": "courtesy-call",
+  "name": "Courtesy Call",
+  "giver": "Odo Brandt",
+  "giver_seed": 4701,
+  "about": "The Courtesy keeps its collection money in a lock-up in the Corridor. I know which one. Lem was very precise.",
+  "call": [
+    "Odo: The Courtesy came to my shop. They were so polite that I had to sit down.",
+    "Remy: Did they hurt you?",
+    "Odo: They hurt a clock. It was not even a good clock.",
+    "Odo: Meet me at Brindle Fuel. I know where they keep the money."
+  ],
+  "pays": 900,
+  "quiet": 150,
+  "after": ["standing-guard"],
+  "start": "shop-gas-1-door",
+  "people": {
+    "odo": { "name": "Odo", "seed": 4701, "at": [-87.0, -117.0], "yaw": -1.57, "does": "waits" },
+    "front": { "name": "the man in front", "seed": 4710, "at": [-310.3, -222.0], "yaw": 3.1416, "does": "watches", "weapon": "bat",
+      "round": [[-310.3, -246.0], [-310.3, -221.0]], "from": 1, "stand_in": true },
+    "back": { "name": "the woman at the back", "seed": 4711, "at": [-327.5, -236.0], "yaw": 0.0, "does": "watches", "weapon": "bat",
+      "round": [[-327.5, -216.0], [-327.5, -239.0]], "from": 1, "stand_in": true },
+    "corner": { "name": "the man on the corner", "seed": 4712, "at": [-318.0, -243.5], "yaw": 3.1416, "does": "watches", "weapon": "pistol",
+      "from": 1, "stand_in": true }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["odo"], "radius": 8.0, "text": "Talk to Odo.",
+      "lines": [
+        "Odo: Every shop in the Corridor pays them. Protection, they call it.",
+        "Remy: From what?",
+        "Odo: From them. It is a very complete service.",
+        "Odo: The bag is at the lock-ups. A few people watch it. They watch badly.",
+        "Odo: Find the back way, low and slow. Or go loud. I brought you something for loud."
+      ] },
+    { "goal": "take", "thing": "the collection bag", "at": [-325.4, -219.0], "seconds": 5.0, "radius": 2.0, "hideout": "lock-ups",
+      "watchers": ["front", "back", "corner"], "gives": [["pistol", 36]], "text": "Take the bag from the lock-ups. Hold {crouch} to stay unseen." },
+    { "goal": "go", "to": "shop-gas-1-door", "radius": 9.0, "needs": ["odo"], "text": "Bring the bag to Odo at Brindle Fuel." },
+    { "goal": "lose_wanted", "when": "seen", "text": "Make sure that nobody follows you." },
+    { "goal": "talk", "with": ["odo"], "radius": 10.0, "text": "Look into the bag with Odo.",
+      "lines": [
+        "Remy: Odo, there's more than money in here. There's a list. Addresses.",
+        "Odo: How many?",
+        "Remy: Four hundred and twelve. The diner is number ninety.",
+        "Odo: My sister lives on such a list?",
+        "Remy: Half of Midrise does.",
+        "Odo: Then the money is the small part. What will you do with it?"
+      ] },
+    { "goal": "choice", "ask": "The collection money", "text": "Decide what happens to the money.",
+      "picks": [
+        { "text": "Give it back to the shops", "tag": "gave", "note": "You earn less. The Corridor will remember it.", "pays": -400 },
+        { "text": "Keep it", "tag": "kept", "note": "You have a debt to pay. So does everybody." }
+      ] },
+    { "goal": "collect", "at": ["shop-corner-1-door", "shop-grocer-1-door", "shop-pharmacy-1-door"], "radius": 3.0, "when": "gave",
+      "text": "Leave each shop its money.",
+      "says": ["Odo: Three doors, in the north. Knock, and don't explain. It embarrasses people."] },
+    { "goal": "talk", "when": "gave", "text": "Call Odo.",
+      "lines": [
+        "Remy: Done. The grocer cried. Then he counted it.",
+        "Odo: A man of feeling. You are a bad thief, my friend.",
+        "Remy: Is that an insult?",
+        "Odo: From a pawnbroker? It is the best I have."
+      ] },
+    { "goal": "talk", "when": "kept", "text": "Tell Odo.",
+      "lines": [
+        "Remy: I'm keeping it. I have twenty-one thousand reasons.",
+        "Odo: I would do the same. That is what worries me.",
+        "Remy: It was stolen anyway.",
+        "Odo: Yes. Now it has been stolen twice. It must be getting used to it."
+      ] }
+  ],
+  "thanks": "$n is your part. I have put the list in the safe, under the ugly watches.",
+  "news": { "rustline": "The Courtesy Association was robbed. They thank everyone for their feedback." }
+}

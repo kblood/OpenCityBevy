@@ -14,7 +14,7 @@ use crate::{
     health::Balance,
     melee::{Fighter, Turns},
     trace::{Car, Pose, Someone},
-    wants::{AimHelp, Blackout, Cuffed, InCover, ShotCar, TurnView, Wields},
+    wants::{AimHelp, Blackout, Cuffed, HandsFull, InCover, ShotCar, TurnView, Wields},
     weapons::{Arms, Recoil, find},
 };
 use bevy::{
@@ -190,6 +190,7 @@ struct One {
     seated: Option<&'static Seated>,
     dead: Option<&'static Dead>,
     player: Has<Player>,
+    burdened: Has<HandsFull>,
 }
 type Folk<'w, 's> = Query<'w, 's, One>;
 type Cars<'w, 's> = Query<'w, 's, (Entity, &'static Body, &'static Vehicle), Without<Person>>;

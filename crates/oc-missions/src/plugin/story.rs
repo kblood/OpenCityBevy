@@ -3,14 +3,17 @@
 use super::{
     Desk, Heard,
     cast::{Extra, Job, NewCar, NewPerson},
+    den::Den,
+    scene,
     stage::{GOAL, Hero, START, Stage},
 };
 use crate::{
     map::{Map, forward, heading},
     mission::{Does, Mission, START_RADIUS, What},
     phone,
-    run::{Check, Event, Mark, Run, Seen, SeenCar, Sight, State, capital},
-    wants::SetWanted,
+    run::{Check, Event, Mark, Run, SEEN, Seen, SeenCar, Sight, State, capital, line_seconds},
+    stealth::{Pace, RUNNING},
+    wants::{RadioNews, SetWanted},
 };
 use bevy::prelude::*;
 use oc_contract::*;
@@ -20,6 +23,9 @@ use std::{collections::BTreeMap, sync::Arc};
 const SECOND_CHANCE: f64 = 90.0;
 /// Below this speed a car may start a mission by standing in its ring.
 const SLOW: f32 = 4.0;
+/// How long somebody on watch stands at each end of the round, and somebody who is followed looks back.
+const WATCH_SECONDS: f32 = 3.0;
+const LOOK_BACK_SECONDS: f32 = 2.4;
 
 pub struct Story {
     pub run: Run,
@@ -28,6 +34,7 @@ pub struct Story {
     /// Who says something, and until when.
     talks: Option<(String, f64)>,
     warned: bool,
+    den: Den,
 }
 /// The steps of a retry: the player is back, the cast is back, the player sits again.
 #[derive(Clone, Copy)]
@@ -39,6 +46,12 @@ struct Retry {
 impl Story {
     pub fn playing(&self) -> bool {
         self.run.state == State::Playing
+    }
+    /// Ends what it holds outside its cast. True when it was still being played.
+    pub fn close(&mut self, st: &mut Stage) -> bool {
+        scene::close(st);
+        self.den.leave(&self.run, st);
+        self.playing()
     }
 }
 
@@ -57,12 +70,16 @@ pub fn think(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
         if second_chance(&mut story, st, hero) {
             desk.story = Some(story);
         } else {
+            story.close(st);
             leave(desk, st);
         }
         return;
     }
 
-    let sight = look(&story, desk, st, hero);
+    story.den.hear(&mut story.run, &mut desk.troupe, &desk.heard, st);
+    let mut sight = look(&story, desk, st, hero);
+    sight.skip = scene::skips(&story.run, st, hero);
+    sight.chosen = scene::choice(&story.run, st);
     let events = story.run.step(&sight);
     for event in events {
         happen(&mut story, desk, st, hero, event);
@@ -75,6 +92,7 @@ pub fn think(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
         }
         State::Failed(why) => {
             let why = why.clone();
+            scene::close(st);
             story.failed_at = st.now();
             let mission = &story.run.mission;
             st.tell(format!("Mission failed - {why}"), true);
@@ -84,7 +102,7 @@ pub fn think(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
             desk.troupe.dismiss(Job::Story, st.now());
             desk.story = Some(story);
         }
-        State::Won => won(&story, desk, st),
+        State::Won => won(&mut story, desk, st),
     }
 }
 
@@ -123,7 +141,8 @@ fn rings(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
 }
 
 pub fn begin(desk: &mut Desk, st: &mut Stage, mission: Mission) {
-    let Some(run) = Run::new(Arc::new(mission), &desk.map) else {
+    let chosen = desk.done.keys().filter(|k| k.contains('/')).cloned();
+    let Some(run) = Run::new(Arc::new(mission), &desk.map, chosen) else {
         st.tell("Nobody is here.", false);
         return;
     };
@@ -134,14 +153,23 @@ pub fn begin(desk: &mut Desk, st: &mut Stage, mission: Mission) {
     st.tell(run.mission.name.clone(), true);
     st.play("mission");
     st.started.write(MissionStarted { id: run.mission.id.clone() });
-    desk.story = Some(Story { run, failed_at: 0.0, retry: None, talks: None, warned: false });
+    let mut den = Den::default();
+    den.ask(&run, st);
+    desk.story = Some(Story { run, failed_at: 0.0, retry: None, talks: None, warned: false, den });
 }
 
-fn won(story: &Story, desk: &mut Desk, st: &mut Stage) {
+fn won(story: &mut Story, desk: &mut Desk, st: &mut Stage) {
+    story.close(st);
     let m = &story.run.mission;
     let times = desk.done.entry(m.id.clone()).or_default();
-    let pay = m.pay(*times);
+    let pay = (m.pay(*times) + story.run.bonus()).max(0);
     *times += 1;
+    for pick in m.picks().filter(|p| story.run.tags.contains(&p.tag)) {
+        desk.done.insert(format!("{}/{}", m.id, pick.tag), 1);
+    }
+    for (station, text) in &m.news {
+        st.news.write(RadioNews { station: station.clone(), text: text.clone() });
+    }
     st.give(pay, m.name.clone());
     st.tell(format!("Mission passed - {} - ${pay}", m.name), true);
     st.play("mission_passed");
@@ -153,9 +181,10 @@ fn won(story: &Story, desk: &mut Desk, st: &mut Stage) {
 
 /// The player gives it up. Pays nothing.
 pub fn abandon(desk: &mut Desk, st: &mut Stage) {
-    let Some(story) = desk.story.take() else { return };
+    let Some(mut story) = desk.story.take() else { return };
+    let playing = story.close(st);
     let m = &story.run.mission;
-    if story.playing() {
+    if playing {
         st.ended.write(MissionEnded { id: m.id.clone(), won: false });
     }
     desk.phone.inbox.add(&m.giver, phone::WALKED_AWAY);
@@ -210,6 +239,7 @@ fn retry(story: &mut Story, desk: &mut Desk, st: &mut Stage, hero: &Hero) -> boo
     }
     if step.asked < 0.0 {
         desk.troupe.clear(Some(Job::Story), st);
+        story.den.ask(&story.run, st);
         enter(&story.run, desk, st, hero, Some(&check));
         step.asked = 0.0;
         story.retry = Some(step);
@@ -298,8 +328,16 @@ fn look(story: &Story, desk: &Desk, st: &Stage, hero: &Hero) -> Sight {
         down: hero.dead || desk.heard.setback == Some(false),
         arrested: desk.heard.setback == Some(true),
         stars: st.wanted.stars,
+        pace: match () {
+            () if hero.car.is_none() && st.pressed.is(Action::Crouch) => Pace::Quiet,
+            () if hero.pose.speed.abs() > RUNNING => Pace::Run,
+            () => Pace::Walk,
+        },
+        alarm: story.den.alarm(),
+        thing: story.den.thing(&story.run, st),
         ..default()
     };
+    let watchers: Vec<&String> = story.run.watchers().collect();
     for e in desk.troupe.of(Job::Story).filter(|e| e.there) {
         let Some(pose) = st.pose(e.entity) else { continue };
         if e.car {
@@ -308,7 +346,11 @@ fn look(story: &Story, desk: &Desk, st: &Stage, hero: &Hero) -> Sight {
                 s.driving = Some(e.id.clone());
             }
         } else if story.run.mission.people.contains_key(&e.id) {
-            s.people.insert(e.id.clone(), Seen { at: pose.at, dead: st.is_dead(e.entity), fleeing: e.fleeing });
+            let dead = st.is_dead(e.entity);
+            let watches = !dead && watchers.contains(&&e.id);
+            s.alarm |= watches && (e.alarmed || alarmed(e, st, hero, &desk.heard));
+            let clear = watches && hero.off(pose.at) < 20.0 && st.clear(pose.at, hero.at());
+            s.people.insert(e.id.clone(), Seen { at: pose.at, yaw: pose.yaw, clear, dead, fleeing: e.fleeing });
         }
     }
     s
@@ -334,13 +376,16 @@ fn happen(story: &mut Story, desk: &mut Desk, st: &mut Stage, hero: &Hero, event
                 desk.troupe.dismiss_one(Job::Story, &id, st.now());
             }
             for e in desk.troupe.list.iter_mut().filter(|e| e.job == Job::Story) {
-                e.leg = 0;
+                (e.leg, e.pause) = (0, 0.0);
+            }
+            for (weapon, rounds) in &story.run.now().gives {
+                st.arm.write(GiveWeapon { who: hero.id, weapon: weapon.clone(), rounds: *rounds });
             }
         }
         Event::Say(who, text) => {
             // Lines of one goal come one after another.
             st.speak(&who, &text);
-            story.talks = Some((who, st.now() + 6.0));
+            story.talks = Some((who, st.now() + f64::from(line_seconds(&text))));
         }
         Event::Stars(stars) => {
             let at = st.ground(hero.at());
@@ -354,6 +399,10 @@ fn happen(story: &mut Story, desk: &mut Desk, st: &mut Stage, hero: &Hero, event
                 st.tell(format!("{done} of {all}"), false);
             }
         }
+        Event::Noticed => {
+            st.play("notice");
+            st.tell("They know you are here.", false);
+        }
         // Handled where the state is read.
         Event::Won | Event::Failed(_) => {}
     }
@@ -364,6 +413,12 @@ fn act(story: &Story, desk: &mut Desk, st: &mut Stage, hero: &Hero) {
     let Desk { map, troupe, heard, .. } = desk;
     let run = &story.run;
     let goal = &run.now().what;
+    // Whoever is in a scene looks at the first of it, and the first at the second, or at the player.
+    let place = |id: &String| troupe.get(Job::Story, id).and_then(|e| st.at(e.entity));
+    let scene: BTreeMap<String, Option<Vec2>> = match goal {
+        What::Talk { with, .. } => with.iter().map(|id| (id.clone(), with.iter().find(|o| *o != id).and_then(place))).collect(),
+        _ => BTreeMap::new(),
+    };
     let talks = story.talks.as_ref().filter(|(_, until)| st.now() < *until).map(|(who, _)| who.clone());
     let ids: BTreeMap<String, Entity> = troupe.of(Job::Story).map(|e| (e.id.clone(), e.entity)).collect();
 
@@ -419,8 +474,29 @@ fn act(story: &Story, desk: &mut Desk, st: &mut Stage, hero: &Hero) {
             continue;
         }
 
+        let talking = talks.as_deref().is_some_and(|t| actor.name.contains(t));
+        if let Some(other) = scene.get(&e.id).filter(|_| st.seat(e.entity).is_none()) {
+            let to = other.unwrap_or(hero.at());
+            e.stand(st, heading(to - at), if talking { Act::Talk } else { Act::Move });
+            continue;
+        }
+        if let What::Shadow { who, .. } = goal
+            && *who == e.id
+        {
+            let legs = run.spots();
+            let to = legs[e.leg.min(legs.len() - 1)];
+            if e.pause > 0.0 {
+                e.pause -= st.dt();
+                e.stand(st, e.yaw, Act::Move);
+            } else if e.go(st, map, to, 1.5) && e.leg + 1 < legs.len() {
+                (e.leg, e.pause) = (e.leg + 1, LOOK_BACK_SECONDS);
+                e.yaw += std::f32::consts::PI;
+            }
+            continue;
+        }
+
         match actor.does {
-            Does::Waits => waits(e, story, st, map, hero, &ids, talks.as_deref().is_some_and(|t| actor.name.contains(t))),
+            Does::Waits => waits(e, story, st, map, hero, &ids, talking),
             Does::Guards => {
                 e.alarmed |= alarmed(e, st, hero, heard);
                 if e.alarmed {
@@ -437,6 +513,25 @@ fn act(story: &Story, desk: &mut Desk, st: &mut Stage, hero: &Hero) {
                     e.fight(st, map, hero.id, reach(actor.weapon.as_deref()), 0.35);
                 } else {
                     e.stand(st, actor.yaw, Act::Move);
+                }
+            }
+            Does::Watches => {
+                e.alarmed |= run.tags.contains(SEEN) || alarmed(e, st, hero, heard);
+                if e.alarmed && !hero.dead {
+                    e.fight(st, map, hero.id, reach(actor.weapon.as_deref()), 0.3);
+                } else if run.notice > 0.45 && hero.off(at) < 18.0 && st.clear(at, hero.at()) {
+                    // "Is somebody there?"
+                    e.stand(st, to_hero, Act::Move);
+                } else if actor.round.is_empty() {
+                    e.stand(st, actor.yaw, Act::Move);
+                } else {
+                    let to = actor.round[e.leg % actor.round.len()].at(map).unwrap_or(at);
+                    if e.go(st, map, to, 1.2) {
+                        e.pause += st.dt();
+                    }
+                    if e.pause > WATCH_SECONDS {
+                        (e.leg, e.pause) = (e.leg + 1, 0.0);
+                    }
                 }
             }
             Does::Attacks => {
@@ -560,6 +655,7 @@ fn show(story: &mut Story, st: &mut Stage, sight: &Sight) {
         (None, None) => goal.text.clone(),
     };
     *st.goal = Goal { text, seconds_left: run.seconds_left(), count: run.count() };
+    st.noticed.0 = run.notice;
     let warned = run.warning.is_some();
     if warned && !story.warned {
         st.play("notice");
@@ -574,7 +670,7 @@ fn show(story: &mut Story, st: &mut Stage, sight: &Sight) {
     }
     let radius = match &goal.what {
         What::Go { radius, .. } | What::Deliver { radius, .. } => radius.min(5.0),
-        What::Collect { radius, .. } => *radius,
+        What::Collect { radius, .. } | What::Take { radius, .. } => *radius,
         _ => 3.0,
     };
     for (n, mark) in run.marks(sight).into_iter().enumerate() {
