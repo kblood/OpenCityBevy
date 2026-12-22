@@ -199,6 +199,12 @@ pub fn load_in_background(folder: PathBuf, bare: bool) -> Loader {
 }
 
 impl Loader {
+    /// Waits for the loading threads, so that the city is there in the same frame every time. For tests.
+    pub fn wait(&mut self) {
+        let (send, from) = mpsc::channel();
+        let was = std::mem::replace(&mut self.from, Mutex::new(from)).into_inner().unwrap_or_else(PoisonError::into_inner);
+        was.iter().for_each(|part| _ = send.send(part));
+    }
     pub fn percent(&self) -> u32 {
         (self.parts as f32 / self.places.tiles.max(50) as f32 * 95.0) as u32
     }
