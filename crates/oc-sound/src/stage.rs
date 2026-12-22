@@ -27,8 +27,8 @@ pub struct Spec {
     pub pitch: f32,
     pub place: Option<Place>,
     pub cutoff: f32,
-    /// High-pass, hertz; 0 for none.
-    pub thin: f32,
+    /// How much a wall takes from it: 1 all it can, 0 nothing.
+    pub blocked: f32,
     pub looped: bool,
     /// Seconds into the clip to start from.
     pub from: f32,
@@ -46,7 +46,7 @@ impl Spec {
             pitch: 1.0,
             place: None,
             cutoff: OPEN,
-            thin: 0.0,
+            blocked: 1.0,
             looped: false,
             from: 0.0,
             always: false,
@@ -163,7 +163,7 @@ impl Stage {
             }
             if let Some(place) = v.spec.place {
                 v.look -= scene.dt;
-                if v.look <= 0.0 && looks < LOOKS && place.at.distance(scene.ear.at) < place.reach {
+                if v.look <= 0.0 && looks < LOOKS && place.at.distance(scene.ear.at) < place.end {
                     looks += 1;
                     v.hidden = (scene.hidden)(place.at);
                     v.look = LOOK_AGAIN;
@@ -172,7 +172,7 @@ impl Stage {
                 v.wall = if v.playing { v.wall + (goal - v.wall) * (1.0 - (-scene.dt / 0.15).exp()) } else { goal };
             }
             let gain = v.spec.gain * (scene.level)(v.spec.group);
-            let tone = hear(&scene.ear, v.spec.place, gain, v.spec.pitch, v.spec.cutoff, v.wall);
+            let tone = hear(&scene.ear, v.spec.place, gain, v.spec.pitch, v.spec.cutoff, v.wall * v.spec.blocked);
             let loud = tone.left.max(tone.right);
             // What already sounds keeps its place against an equal, so that two voices do not take turns.
             let score = if loud < SILENT { -1.0 } else { v.spec.rank as f32 + (loud * if v.playing { 1.25 } else { 1.0 }).min(1.99) };
@@ -196,7 +196,6 @@ impl Stage {
                         looped: s.looped,
                         from: s.from,
                         delay: v.delay,
-                        thin: s.thin,
                         soft: v.key.is_some(),
                         always: s.always,
                     });
