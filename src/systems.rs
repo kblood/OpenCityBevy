@@ -50,5 +50,7 @@ impl Plugin for SystemsPlugin {
             oc_hud::plugin::HudPlugin,
             JoinPlugin { saves: self.saves.clone().unwrap_or_else(Store::usual) },
         ));
+        app.add_plugins(oc_bodywork::plugin::BodyworkPlugin);
+        app.add_plugins(oc_workshop::plugin::WorkshopPlugin);
     }
 }

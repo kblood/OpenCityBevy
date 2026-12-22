@@ -10,6 +10,7 @@ pub mod animals;
 pub mod arms;
 pub mod army;
 pub mod bay;
+pub mod bodywork;
 pub mod camera;
 pub mod chart;
 pub mod chat;
@@ -27,8 +28,10 @@ pub mod solids;
 pub mod tactics;
 pub mod talk;
 pub mod tally;
+pub mod tuned;
 pub mod wardrobe;
 pub mod water;
+pub mod workshop;
 
 /// All joins but the drawing, which is [`shapes::ShapesPlugin`]. Add it after the systems.
 pub struct JoinPlugin {
@@ -37,6 +40,7 @@ pub struct JoinPlugin {
 }
 impl Plugin for JoinPlugin {
     fn build(&self, app: &mut App) {
+        app.add_plugins(bodywork::BodyworkJoin);
         app.add_plugins(arms::ArmsJoin);
         app.add_plugins(rescue::RescueJoin);
         app.add_plugins(camera::CameraJoin);
@@ -111,6 +115,7 @@ impl Plugin for JoinPlugin {
             .init_resource::<rooms::Rooms>()
             .init_resource::<solids::Hidden>()
             .init_resource::<solids::Dark>();
+        app.add_plugins(workshop::WorkshopJoin);
         app.add_plugins(wardrobe::WardrobeJoin);
         app.add_plugins(tactics::TacticsJoin);
     }

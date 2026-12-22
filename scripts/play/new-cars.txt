@@ -1,0 +1,257 @@
+# Every other vehicle of the dealer's catalogue: ordered, driven, and sold to him again. The Brannock and the scooter are in workshop.txt.
+#   node scripts/smoke.mjs --play scripts/play/new-cars.txt --out test-results/new-cars
+title off
+tap backspace
+guard
+weather clear
+hour 10
+cash 6000
+
+# ---- bobbin
+place 212 268.5 -90
+wait 1.5
+walk 202.3 268.5
+tap e
+wait 0.3
+choose order bobbin
+tap enter
+reads 3 stands in the yard
+tap backspace
+wait 1
+turn 90 0.1
+shot 01-bobbin-yard
+board bobbin_city 20
+park 150.6 160 0
+wait 1
+hold w 4
+state
+shot 01-bobbin-road
+hold space 2
+hour 23
+wait 0.6
+shot 01-bobbin-night
+hour 10
+park 228 271.5 0
+reads 5 Sell the
+choose sell the
+tap enter
+reads 3 Sold
+wait 1
+
+# ---- harrow
+place 212 268.5 -90
+wait 1.5
+walk 202.3 268.5
+tap e
+wait 0.3
+choose order harrow
+tap enter
+reads 3 stands in the yard
+tap backspace
+wait 1
+turn 90 0.1
+shot 02-harrow-yard
+board harrow_pickup 20
+park 150.6 160 0
+wait 1
+hold w 4
+state
+shot 02-harrow-road
+hold space 2
+hour 23
+wait 0.6
+shot 02-harrow-night
+hour 10
+park 228 271.5 0
+reads 5 Sell the
+choose sell the
+tap enter
+reads 3 Sold
+wait 1
+
+# ---- marlow
+place 212 268.5 -90
+wait 1.5
+walk 202.3 268.5
+tap e
+wait 0.3
+choose order marlow
+tap enter
+reads 3 stands in the yard
+tap backspace
+wait 1
+turn 90 0.1
+shot 03-marlow-yard
+board marlow_cabrio 20
+park 150.6 160 0
+wait 1
+hold w 4
+state
+shot 03-marlow-road
+hold space 2
+hour 23
+wait 0.6
+shot 03-marlow-night
+hour 10
+park 228 271.5 0
+reads 5 Sell the
+choose sell the
+tap enter
+reads 3 Sold
+wait 1
+
+# ---- carter
+place 212 268.5 -90
+wait 1.5
+walk 202.3 268.5
+tap e
+wait 0.3
+choose order carter
+tap enter
+reads 3 stands in the yard
+tap backspace
+wait 1
+turn 90 0.1
+shot 04-carter-yard
+board carter_van 20
+park 150.6 160 0
+wait 1
+hold w 4
+state
+shot 04-carter-road
+hold space 2
+hour 23
+wait 0.6
+shot 04-carter-night
+hour 10
+park 228 271.5 0
+reads 5 Sell the
+choose sell the
+tap enter
+reads 3 Sold
+wait 1
+
+# ---- tarn
+place 212 268.5 -90
+wait 1.5
+walk 202.3 268.5
+tap e
+wait 0.3
+choose order tarn
+tap enter
+reads 3 stands in the yard
+tap backspace
+wait 1
+turn 90 0.1
+shot 05-tarn-yard
+board tarn_offroad 20
+park 150.6 160 0
+wait 1
+hold w 4
+state
+shot 05-tarn-road
+hold space 2
+hour 23
+wait 0.6
+shot 05-tarn-night
+hour 10
+park 228 271.5 0
+reads 5 Sell the
+choose sell the
+tap enter
+reads 3 Sold
+wait 1
+
+# ---- merrow
+place 212 268.5 -90
+wait 1.5
+walk 202.3 268.5
+tap e
+wait 0.3
+choose order merrow
+tap enter
+reads 3 stands in the yard
+tap backspace
+wait 1
+turn 90 0.1
+shot 06-merrow-yard
+board merrow_sedan 20
+park 150.6 160 0
+wait 1
+hold w 4
+state
+shot 06-merrow-road
+hold space 2
+hour 23
+wait 0.6
+shot 06-merrow-night
+hour 10
+park 228 271.5 0
+reads 5 Sell the
+choose sell the
+tap enter
+reads 3 Sold
+wait 1
+
+# ---- sirel
+place 212 268.5 -90
+wait 1.5
+walk 202.3 268.5
+tap e
+wait 0.3
+choose order sirel
+tap enter
+reads 3 stands in the yard
+tap backspace
+wait 1
+turn 90 0.1
+shot 07-sirel-yard
+board sirel_sport 20
+park 150.6 160 0
+wait 1
+hold w 4
+state
+shot 07-sirel-road
+hold space 2
+hour 23
+wait 0.6
+shot 07-sirel-night
+hour 10
+park 228 271.5 0
+reads 5 Sell the
+choose sell the
+tap enter
+reads 3 Sold
+wait 1
+
+# ---- grelmoor
+place 212 268.5 -90
+wait 1.5
+walk 202.3 268.5
+tap e
+wait 0.3
+choose order grelmoor
+tap enter
+reads 3 stands in the yard
+tap backspace
+wait 1
+turn 90 0.1
+shot 08-grelmoor-yard
+board drover_chopper 20
+park 150.6 160 0
+wait 1
+hold w 4
+state
+shot 08-grelmoor-road
+hold space 2
+hour 23
+wait 0.6
+shot 08-grelmoor-night
+hour 10
+park 228 271.5 0
+reads 5 Sell the
+choose sell the
+tap enter
+reads 3 Sold
+wait 1
+state

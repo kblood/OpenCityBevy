@@ -3405,6 +3405,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oc-bodywork"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-contract",
+ "serde_json",
+]
+
+[[package]]
 name = "oc-camera"
 version = "0.1.0"
 dependencies = [
@@ -3663,6 +3673,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "oc-workshop"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+ "oc-workshop",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "offset-allocator"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3702,6 +3725,7 @@ dependencies = [
  "oc-air",
  "oc-animals",
  "oc-army",
+ "oc-bodywork",
  "oc-camera",
  "oc-chat",
  "oc-city",
@@ -3724,6 +3748,7 @@ dependencies = [
  "oc-vehicles",
  "oc-wardrobe",
  "oc-water",
+ "oc-workshop",
  "png",
  "serde",
  "serde_json",

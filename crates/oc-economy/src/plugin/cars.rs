@@ -154,6 +154,7 @@ pub(super) fn deal(
     (mut ferry, mut disk, wanted, town): (ResMut<Ferry>, ResMut<saving::Disk>, Res<Wanted>, Res<Town>),
     mut cars: Query<(&Body, &mut Vehicle, Option<&Mine>)>,
     (mut fix, mut clear, mut release): (MessageWriter<wants::Fix>, MessageWriter<wants::ClearWanted>, MessageWriter<Release>),
+    mut tuning: MessageWriter<wants::Workshop>,
     mut out: Out,
 ) {
     let Some((what, id)) = desk.bought.clone() else { return };
@@ -170,6 +171,10 @@ pub(super) fn deal(
             let facts = on_the_lift(&v, &wanted);
             match check(respray::rows(&facts)) {
                 Err(why) => dialog.say(why),
+                Ok(row) if row.id == respray::TUNING => {
+                    desk.shut(&mut menu, &mut pressed);
+                    tuning.write(wants::Workshop { car, place: respray::NAME });
+                }
                 Ok(row) if money::spend(&mut wallet.cash, row.price) => {
                     let paint = respray::PAINTS.iter().find(|p| p.0 == row.id).map(|p| p.1);
                     (v.shape, v.on_fire, v.paint) = (1.0, false, paint.unwrap_or(v.paint));
@@ -212,10 +217,22 @@ pub(super) fn deal(
             }
         }
         Counter::Shop(i) if SHOPS[i].kind == Kind::Dealer => {
-            let row = match check(dealer::stock(&staff.sold, wanted.stars > 0)) {
+            let standing: Vec<Vec2> = cars.iter().map(|c| flat(c.0.at)).collect();
+            let row = match check(dealer::list(&staff.sold, &standing, wanted.stars > 0)) {
                 Ok(row) => row,
                 Err(why) => return dialog.say(why),
             };
+            if let Some((model, paint)) = dealer::ordered(&row.id) {
+                if money::spend(&mut wallet.cash, row.price) {
+                    let (yard, body) = (dealer::DELIVERY, grounded(&town, dealer::DELIVERY.at));
+                    // The fleet gives it a body this very frame.
+                    garaged.fleet.add(model, paint, 1.0, Place::Street { at: body, yaw: yard.yaw });
+                    dialog.say(format!("Your {} stands in the yard", dealer::name_of(model)));
+                    out.play("till", body);
+                    disk.autosave();
+                }
+                return;
+            }
             let Some(n) = dealer::STANDS.iter().position(|s| s.0 == row.id) else { return };
             let Some((car, (body, mut v, _))) = lot.stands[n].and_then(|e| Some((e, cars.get_mut(e).ok()?))) else {
                 return dialog.say("Not on its stand yet");

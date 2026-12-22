@@ -270,6 +270,8 @@ pub enum Look {
     /// On a panel over the dimmed game.
     #[default]
     Panel,
+    /// At the left edge, and the game stays bright: something out there is looked at.
+    Side,
     /// The title screen: the city at night behind it.
     Title,
 }
@@ -847,6 +849,7 @@ impl Sheet {
         let wide = match (title_look, self.rows.iter().any(|r| !r.third.is_empty())) {
             (true, _) => 170,
             (false, true) => 300,
+            (false, false) if self.look == Look::Side => 200,
             // A large picture may be as wide as the screen.
             (false, false) if self.picture.as_ref().is_some_and(|p| p.large) => 520,
             (false, false) => 240,
@@ -878,7 +881,7 @@ impl Sheet {
         let shown = room.min(self.rows.len() as i32);
         let tall = head + above + shown * ROW + note + hint + 6;
         let y = if title_look { top } else { (h - tall) / 2 };
-        let panel = Area::new((w - wide + glass) / 2, y, wide, tall);
+        let panel = Area::new(if self.look == Look::Side { 8.min(w - wide) } else { (w - wide + glass) / 2 }, y, wide, tall);
         // The chosen row stays in the middle of a long list.
         let first = (self.chosen as i32 - shown / 2).clamp(0, (self.rows.len() as i32 - shown).max(0));
         let rows = (0..shown).map(|i| Area::new(panel.x + 4, y + head + above + 2 + i * ROW, wide - 8, ROW)).collect();
@@ -924,7 +927,7 @@ impl Sheet {
             skyline(c);
             let size = if c.height < 240 { 4 } else { 6 };
             c.edged_mid(c.width as i32 / 2, c.height as i32 * 16 / 100, "OPENCITY", size, AMBER);
-        } else {
+        } else if self.look == Look::Panel {
             c.rect(c.whole(), [10, 12, 24, 130]);
         }
         c.rect(p.panel, PANEL);

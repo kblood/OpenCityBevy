@@ -135,7 +135,7 @@ impl Shelf<'_> {
     fn rows(&self, i: usize, health: &Health, cars: &[Vec2]) -> Vec<crate::dialog::Row> {
         let (shop, estate, end) = (&SHOPS[i], &self.holdings.0, self.end.0);
         match shop.kind {
-            Kind::Dealer => dealer::stock(&self.staff.sold, self.wanted.stars > 0),
+            Kind::Dealer => dealer::list(&self.staff.sold, cars, self.wanted.stars > 0),
             Kind::TowLot => garage::tow_rows(&self.garaged.fleet, spot_free(cars), |g| estate.opens(g), dealer::name_of),
             Kind::Broker => craft::rows(estate, craft::free_berth(cars).is_some()),
             kind => {

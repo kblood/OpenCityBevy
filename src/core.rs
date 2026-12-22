@@ -21,6 +21,7 @@ use oc_missions::sea;
 use oc_traffic::wants::WaitThere;
 use oc_vehicles::{bike::Bike, damage::Handling, wants::Shove};
 use oc_water::wants::Footing;
+use oc_workshop::{tune::Drive, wants::Tuned};
 use std::{
     collections::HashMap,
     sync::Arc,
@@ -487,13 +488,13 @@ fn begin(
 
 /// Walking against something that can be climbed.
 fn climb_hint(
-    (town, footing): (Res<Town>, Option<Res<Footing>>),
+    (town, footing, moves): (Res<Town>, Option<Res<Footing>>, Res<Moves>),
     player: Query<&Walker, (With<Player>, Without<Seated>, Without<Entering>, Without<Dead>)>,
     mut prompt: ResMut<Prompt>,
 ) {
     if let Ok(walker) = player.single()
         && walker.blocked
-        && walker.ledge(Land::new(&town.solids, footing.as_deref())).is_some()
+        && walker.ledge(Land::new(&town.solids, footing.as_deref()).with(&moves.sim.tops)).is_some()
     {
         prompt.offer(2, "Space  CLIMB");
     }
@@ -575,6 +576,7 @@ type CarRow = (
     &'static Owner,
     Option<&'static Handling>,
     Option<&'static mut Bike>,
+    Option<&'static Tuned>,
 );
 type PersonRow = (
     Entity,
@@ -612,9 +614,10 @@ pub(crate) fn move_all(
     let sim = &mut moves.sim;
     sim.clear();
     let grip = 1.0 - 0.3 * weather.wet.clamp(0.0, 1.0);
-    for (entity, body, motion, pedals, vehicle, built, mut car, owner, handling, mut bike) in &mut cars {
+    for (entity, body, motion, pedals, vehicle, built, mut car, owner, handling, mut bike, tuned) in &mut cars {
         let model = &fleet.models[built.model];
-        if *motion == Motion::Guided {
+        // One that still rocks is nobody's to guide: it would stand upright at once.
+        if *motion == Motion::Guided && !car.tip.on() {
             car.follow(model, body.at, body.yaw, flat(body.velocity), clock.dt);
             if let (Some(bike), Some(parts)) = (&mut bike, &model.bike) {
                 ride::follow(&mut car, bike, parts.spec, clock.dt);
@@ -640,11 +643,21 @@ pub(crate) fn move_all(
         let pedals = if limp { Pedals { handbrake: pedals.handbrake, ..default() } } else { *pedals };
         let runs = vehicle.shape > 0.0;
         let mut copy = car.clone();
-        copy.grip = grip * handling.map_or(1.0, |h| h.grip);
-        copy.worn = handling.map_or(Worn::default(), |h| Worn { power: h.power, top: h.top, pull: -h.pull, drag: h.drag });
-        let mut motion = *motion;
+        let fitted = tuned.map_or(Drive::default(), |t| t.0.drive(weather.wet, car.speed()));
+        copy.grip = grip * handling.map_or(1.0, |h| h.grip) * fitted.grip;
+        let worn = handling.map_or(Worn::default(), |h| Worn { power: h.power, top: h.top, pull: -h.pull, drag: h.drag, ..default() });
+        copy.worn = Worn {
+            power: worn.power * fitted.power,
+            bite: fitted.bite,
+            stiff: fitted.stiff,
+            lean: fitted.lean,
+            drop: tuned.map_or(0.0, |t| t.0.drop()),
+            ..worn
+        };
+        let mut motion = if copy.tip.on() && *motion == Motion::Guided { Motion::Free } else { *motion };
         if let Some((change, spin)) = shoved.get(&entity) {
             copy.shove(*change, *spin);
+            copy.tilt(model, flat(*change));
             motion = Motion::Free;
         }
         sim.autos.push(Auto {
@@ -704,7 +717,7 @@ pub(crate) fn move_all(
     sim.step(&fleet.models, Land::new(&town.solids, footing.as_deref()), flat(centre.0), clock.dt);
 
     for a in &sim.autos {
-        let Ok((_, mut body, mut motion, _, _, mut built, mut car, _, _, bike)) = cars.get_mut(a.entity) else { continue };
+        let Ok((_, mut body, mut motion, _, _, mut built, mut car, _, _, bike, _)) = cars.get_mut(a.entity) else { continue };
         if a.moved {
             let v = a.car.velocity;
             (body.at, body.yaw) = (a.car.middle(&fleet.models[a.model]), a.car.yaw);
@@ -778,7 +791,8 @@ pub(crate) fn carry_seated(
                 None => _ = commands.entity(who).try_insert(now),
             }
         }
-        let place = car.middle(model) + Quat::from_rotation_y(car.yaw) * doors::seat_place(model, seated.seat);
+        let seat = oc_bodywork::tip::inside(doors::seat_place(model, seated.seat), car.tip.lie());
+        let place = car.middle(model) + Quat::from_rotation_y(car.yaw) * seat;
         if !same(body.at, place) || body.yaw != car.yaw || flat(body.velocity) != car.velocity {
             (body.at, body.yaw) = (place, car.yaw);
             body.velocity = Vec3::new(car.velocity.x, 0.0, car.velocity.y);
@@ -849,8 +863,15 @@ fn tell(
     walkers: Query<&Body>,
     mut crash: MessageWriter<Crash>,
     mut struck: MessageWriter<Struck>,
+    mut hurt: MessageWriter<Hurt>,
 ) {
     let sim = &moves.sim;
+    for (who, speed) in &sim.thrown {
+        // Off the roof of a car is like out of its door.
+        if let (Some((amount, _)), Ok(body)) = (oc_combat::health::bail_out(*speed), walkers.get(*who)) {
+            hurt.write(Hurt { who: *who, by: None, amount, how: Harm::Fall, at: body.at, push: Vec3::ZERO });
+        }
+    }
     let speed = |e: Entity| walkers.get(e).map_or(0.0, |b| b.velocity.length_squared());
     for h in &sim.hits {
         // The faster one is the one that crashed.

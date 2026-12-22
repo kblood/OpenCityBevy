@@ -12,6 +12,7 @@ use crate::{
         rooms::RoomsPlugin,
         shapes::ShapesPlugin,
         solids::Dark,
+        tuned,
     },
     look::*,
     window_check::FreeMouse,
@@ -95,23 +96,56 @@ pub struct Patch {
 pub struct CarParts {
     pub body: Entity,
     /// Four wheels; of a bike the fork, then the front and the rear wheel.
-    wheels: Vec<Entity>,
+    pub(crate) wheels: Vec<Entity>,
     blob: Entity,
     /// The version of the damage the body shows.
-    worn: u32,
+    pub(crate) worn: u32,
 }
 #[derive(Component)]
-struct Piece;
+pub(crate) struct Piece;
+/// On a car whose body is drawn with openings by [`crate::join::bodywork`]; its dents are looked after there.
+#[derive(Component)]
+pub(crate) struct CutOpen;
 
 /// What an entity needs to be drawn with the game's one material.
 pub type Drawn = (Mesh3d, MeshMaterial3d<Retro>, Aabb, NoAutoAabb);
 
 #[derive(Resource)]
-struct Pieces {
-    bodies: Vec<Drawn>,
+pub(crate) struct Pieces {
+    pub(crate) bodies: Vec<Drawn>,
     /// Right and left side; of a bike the fork and both wheels.
-    wheels: Vec<Vec<Drawn>>,
+    pub(crate) wheels: Vec<Vec<Drawn>>,
     blob: Drawn,
+}
+
+impl Pieces {
+    fn of(models: &[Model], mut add: impl FnMut((Mesh, Aabb)) -> Drawn) -> Pieces {
+        Pieces {
+            bodies: models.iter().enumerate().map(|(i, m)| add(car_mesh(&m.vertices, i))).collect(),
+            wheels: (models.iter().enumerate())
+                .map(|(i, m)| match &m.bike {
+                    Some(b) => [&b.front, &b.wheels[0], &b.wheels[1]].map(|v| add(car_mesh(v, i))).into(),
+                    None => [-1.0, 1.0].map(|side| add(wheel_mesh(m.wheel_radius, side, ARMY.contains(&m.id.as_str())))).into(),
+                })
+                .collect(),
+            blob: add(blob_mesh()),
+        }
+    }
+}
+
+/// Draws the cars of a test, without a window or a picture.
+#[cfg(test)]
+pub(crate) fn draw_cars(app: &mut App) {
+    let models = app.world().resource::<Fleet>().models.clone();
+    let mut meshes = Assets::<Mesh>::default();
+    let add = |(mesh, bounds): (Mesh, Aabb)| (Mesh3d(meshes.add(mesh)), MeshMaterial3d(Handle::default()), bounds, NoAutoAabb);
+    let pieces = Pieces::of(&models, add);
+    let (retro, scene) = (Handle::default(), Handle::default());
+    app.insert_resource(Stage { retro, scene, built: (UVec2::ZERO, 9), picture: UVec2::new(320, 180), scale: 4 })
+        .insert_resource(pieces)
+        .insert_resource(meshes)
+        .init_resource::<sky::Light>()
+        .add_systems(Update, (dress_cars, dent_cars, tuned::dress, show_cars).chain().in_set(Phase::Show));
 }
 
 fn blank(size: UVec2, format: TextureFormat) -> Image {
@@ -120,7 +154,7 @@ fn blank(size: UVec2, format: TextureFormat) -> Image {
     image
 }
 
-fn car_mesh(vertices: &[[f32; 8]], skin: usize) -> (Mesh, Aabb) {
+pub(crate) fn car_mesh(vertices: &[[f32; 8]], skin: usize) -> (Mesh, Aabb) {
     let mut b = Builder::default();
     let paint = Paint { colour: [255; 3], code: CAR, layer: Layer::Cars as u8 + skin as u8 };
     for t in vertices.chunks_exact(3) {
@@ -226,16 +260,7 @@ fn setup(
             exit.write(AppExit::error());
         }
     }
-    commands.insert_resource(Pieces {
-        bodies: models.iter().enumerate().map(|(i, m)| add(car_mesh(&m.vertices, i))).collect(),
-        wheels: (models.iter().enumerate())
-            .map(|(i, m)| match &m.bike {
-                Some(b) => [&b.front, &b.wheels[0], &b.wheels[1]].map(|v| add(car_mesh(v, i))).into(),
-                None => [-1.0, 1.0].map(|side| add(wheel_mesh(m.wheel_radius, side, ARMY.contains(&m.id.as_str())))).into(),
-            })
-            .collect(),
-        blob: add(blob_mesh()),
-    });
+    commands.insert_resource(Pieces::of(models, add));
 
     // The picture is drawn small, then laid on the screen by a second camera with the HUD over it.
     let scene = images.add(blank(UVec2::new(320, 180), TextureFormat::Rgba8UnormSrgb));
@@ -426,7 +451,8 @@ fn dent_cars(
     stage: Res<Stage>,
     pieces: Res<Pieces>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut cars: Query<(&Car, &Built, &Damage, &mut CarParts)>,
+    // Open ones are drawn by the bodywork's join, tuned ones by the workshop's, dents and all.
+    mut cars: Query<(&Car, &Built, &Damage, &mut CarParts), (Without<CutOpen>, Without<tuned::Coated>)>,
 ) {
     let near = |c: &Car| c.position.distance_squared(view.eye) < WHEELS * WHEELS;
     for (_, built, damage, mut parts) in cars.iter_mut().filter(|(car, _, d, p)| d.version != p.worn && near(car)).take(2) {
@@ -443,24 +469,35 @@ fn dent_cars(
 }
 
 /// Paint under soot, 0 to 1.
-fn sooty(paint: u32, soot: f32) -> u32 {
+pub(crate) fn sooty(paint: u32, soot: f32) -> u32 {
     let mix = |shift: u32| (((paint >> shift & 0xff) as f32 * (1.0 - soot) + 26.0 * soot) as u32) << shift;
     mix(16) | mix(8) | mix(0)
 }
 
+type CarDrawn = (
+    Entity,
+    Ref<'static, Car>,
+    &'static Built,
+    &'static Vehicle,
+    Ref<'static, CarParts>,
+    Option<&'static Damage>,
+    Option<&'static Bike>,
+    &'static mut Visibility,
+    tuned::Shown,
+);
 type PieceRow = (&'static mut Transform, &'static mut MeshTag, &'static mut Visibility);
 
-fn show_cars(
+pub(crate) fn show_cars(
     game: Res<Game>,
     view: Res<View>,
     fleet: Res<Fleet>,
     light: Res<sky::Light>,
-    mut cars: Query<(Entity, Ref<Car>, &Built, &Vehicle, Ref<CarParts>, Option<&Damage>, Option<&Bike>, &mut Visibility), Without<Piece>>,
+    mut cars: Query<CarDrawn, Without<Piece>>,
     mut pieces: Query<PieceRow, With<Piece>>,
 ) {
     let dark = light.look.lamps > DARK;
     let fog = light.look.haze(view.eye.y).1 + 10.0;
-    for (entity, car, built, vehicle, parts, damage, bike, mut visible) in &mut cars {
+    for (entity, car, built, vehicle, parts, damage, bike, mut visible, fitted) in &mut cars {
         let distance = car.position.distance(view.eye);
         if distance > fog {
             visible.set_if_neq(Visibility::Hidden);
@@ -472,10 +509,13 @@ fn show_cars(
         let driven = game.at_wheel == Some(entity) || vehicle.keeper != Keeper::Nobody && vehicle.seats[0].is_some();
         let players = game.at_wheel == Some(entity);
         let broken = damage.is_some_and(|d| d.lamps == [true; 4]);
-        let lamps = if lit(vehicle, players, driven, dark) && !broken { TAG_LAMPS } else { 0 };
-        let paint = damage.map_or(vehicle.paint, |d| sooty(vehicle.paint, d.soot()));
+        let lamps = if lit(vehicle, players, driven, dark) && !broken && !car.tip.over() { TAG_LAMPS } else { 0 };
+        let paint = tuned::paint(vehicle, fitted);
+        let paint = damage.map_or(paint, |d| sooty(paint, d.soot()));
+        let (shade, drop) = tuned::glass_and_drop(fitted);
         let brake = if driven && car.braking { TAG_BRAKE } else { 0 };
         let moved = car.is_changed() || parts.is_added();
+        let (off, low) = tuned::settle(car.tip.offset(&model.hull), car.tip.angle, drop);
         if let (Some(bike), Some(shape)) = (bike, &model.bike) {
             let tags = MeshTag::new(TAG_TINT | paint & 0xff_ffff | lamps | brake);
             let level = Quat::from_rotation_y(-bike.yaw);
@@ -500,10 +540,11 @@ fn show_cars(
             continue;
         }
         if let Ok((mut at, mut tag, _)) = pieces.get_mut(parts.body) {
-            tag.set_if_neq(MeshTag::new(TAG_TINT | paint & 0xff_ffff | lamps | brake));
-            if moved {
+            tag.set_if_neq(MeshTag::new(TAG_TINT | paint & 0xff_ffff | lamps | brake | shade));
+            let place = low.extend(-middle);
+            if moved || at.translation != place {
                 // The parent stands level; the body leans on it.
-                *at = Transform::from_xyz(0.0, 0.0, -middle).with_rotation(Quat::from_rotation_y(-car.yaw) * car.rotation());
+                *at = Transform::from_translation(place).with_rotation(Quat::from_rotation_y(-car.yaw) * car.rotation());
             }
         }
         let near = distance < WHEELS;
@@ -518,12 +559,16 @@ fn show_cars(
                 let turn =
                     Quat::from_rotation_y(if front { car.steer } else { 0.0 }) * Quat::from_rotation_x(car.wheel_turn[!front as usize]);
                 *at = Transform::from_xyz(x, y, z - middle).with_rotation(turn);
+                if car.tip.on() {
+                    *at = Transform::from_translation(off.extend(0.0)).with_rotation(Quat::from_rotation_z(car.tip.angle)) * *at;
+                }
             }
         }
         if moved && let Ok((mut at, ..)) = pieces.get_mut(parts.blob) {
+            let wide = if car.tip.on() { car.tip.half(&model.hull) * 2.2 } else { model.size[0] * 1.25 };
             *at = Transform::from_xyz(0.0, 0.028, 0.0)
                 .with_rotation(Quat::from_euler(EulerRot::YXZ, 0.0, car.pitch, car.roll))
-                .with_scale(Vec3::new(model.size[0] * 1.25, 1.0, model.size[2] * 1.14));
+                .with_scale(Vec3::new(wide, 1.0, model.size[2] * 1.14));
         }
     }
 }
@@ -632,7 +677,7 @@ impl Plugin for StagePlugin {
                     take_city.before(Phase::Input),
                     show_loading.before(Phase::Input),
                     (mind_window, show_plates, clothe).chain().in_set(Phase::Show),
-                    (show_world.before(Water::Drawn), dress_cars, dent_cars, show_cars)
+                    (show_world.before(Water::Drawn), dress_cars, dent_cars, tuned::dress, show_cars)
                         .chain()
                         .in_set(Phase::Show)
                         .after(oc_sky::plugin::Lit),

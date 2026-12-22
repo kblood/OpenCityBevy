@@ -42,7 +42,8 @@
 //!   `air model x y z degrees speed` (flying one), `air off` (back on foot, then `place`), `boat model x z [degrees]` (with
 //!   somebody in every seat; the one before is gone), `side degrees [metres]` (looks at its people from so far round from the bow
 //!   to the left; `side off`), `blast [n]` (against what the player sits in), `guard [off]` (wounds close at once),
-//!   `strike role n [metres]` (the nearest die), `park x z [degrees]` (sets down the car he sits in),
+//!   `strike role n [metres]` (the nearest die), `tip [m/s]` (hits the nearest car so hard in the side), `beside back|front|left|right`
+//!   (sets the player down at that side of the nearest car), `park x z [degrees]` (sets down the car he sits in),
 //!   `ending signed|burnt` (the story is over, as after loading such a save), `size 0|1|2` (the picture's, 0 the smallest)
 
 mod pilot;
@@ -843,6 +844,7 @@ struct Send<'w> {
     stars: MessageWriter<'w, oc_police::wants::SetStars>,
     hurt: MessageWriter<'w, Hurt>,
     alarm: MessageWriter<'w, Alarm>,
+    shove: MessageWriter<'w, oc_vehicles::wants::Shove>,
     teleport: MessageWriter<'w, Teleport>,
     person: MessageWriter<'w, MakePerson>,
     car: MessageWriter<'w, MakeCar>,
@@ -1531,6 +1533,30 @@ fn act(
                 send.alarm.write_batch(std::iter::repeat_n(blast, number(1, 1.0) as usize));
             }
             done = Some(true);
+        }
+        "tip" => {
+            // As a hard hit in the side of the nearest car would.
+            let near = w.cars.iter().min_by(|a, b| a.at.distance(w.me.at).total_cmp(&b.at.distance(w.me.at)));
+            if let Some(c) = near {
+                let change = Vec3::new(c.yaw.cos(), 0.0, -c.yaw.sin()) * number(1, 9.0);
+                send.shove.write(oc_vehicles::wants::Shove { who: c.id, change, spin: 0.0 });
+            }
+            done = Some(near.is_some());
+        }
+        "beside" => {
+            // On foot at one side of the nearest car, looking at it.
+            let near = w.cars.iter().min_by(|a, b| a.at.distance(w.me.at).total_cmp(&b.at.distance(w.me.at)));
+            if let Some(c) = near {
+                let (ahead, left) = (Vec3::new(c.yaw.sin(), 0.0, c.yaw.cos()), Vec3::new(c.yaw.cos(), 0.0, -c.yaw.sin()));
+                let to = match word(1) {
+                    "left" => left * (c.half.x + 0.8),
+                    "right" => -left * (c.half.x + 0.8),
+                    "front" => ahead * (c.half.z + 0.7),
+                    _ => -ahead * (c.half.z + 0.7),
+                };
+                place = Some((flat(c.at + to), (-to.x).atan2(-to.z)));
+            }
+            done = Some(near.is_some());
         }
         "guard" => {
             play.guard = word(1) != "off";

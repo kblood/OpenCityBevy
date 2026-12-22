@@ -33,7 +33,9 @@ in play. Everything in the second is a constant in `crates/oc-economy`, or for c
 | Haircut, hair colour, beard, tattoo | $15, $20, $8, $45 (bare arm again $30) | |
 | Repair, respray, tow lot | $90, $120, $150 | |
 | Hospital, bail | $75, $150 | |
-| Cars | $240–1,150 | up to a half |
+| Cars and bikes | $180–1,150 | up to a half |
+| Tuning, one part | $30–480 | up to a quarter |
+| Tuning, everything of the best | $2,230 | a little more than one |
 | Boats | $900 jet ski, $1,900 airboat, $2,600 RIB, $4,200 speedboat, $7,500 sloop, $9,500 trawler, $24,000 cruiser | half to 13 |
 | Aircraft | $4,800 ultralight, $14,000 Plover, $26,000 stunt plane, $45,000 helicopter, $60,000 twin | 3 to 32 |
 | Homes | $600 motel room, $4,500 Wren Flat, $12,000 Alder Apartments, $38,000 house in Alderbank | a third to 20 |
@@ -50,6 +52,25 @@ in play. Everything in the second is a constant in `crates/oc-economy`, or for c
 | Latch & Lead | $17,000 | $2,900 | 5.9 |
 | Brindle Fuel | $25,000 | $3,800 | 6.6 |
 
+## Tuning
+
+A constant table in `crates/oc-workshop/src/tune.rs`; the test `everything_has_a_price_and_the_whole_car_costs_two_thousand` keeps the
+sum. What the works fitted costs nothing, so that every part can be taken off again; nothing is paid back.
+
+| Part | Price | What it does |
+|---|---|---|
+| Engine | $140, $280, $480 | 12, 25, 40 % more power |
+| Brakes | $80, $150, $240 | stops 8, 16, 25 % harder |
+| Tyres | $90 sport, $160 slicks, $90 rain | 7 or 15 % more grip in the dry; slicks lose half of it in the rain, rain tyres a tenth |
+| Suspension | $70, $130, $200 | 3 to 6 cm lower, answers the wheel up to 30 % quicker, leans less |
+| Armour | $120, $240, $400 | 80, 66, 50 % of the damage; 2 to 7 % less power |
+| Spoiler | $70, $100, $130 | up to 5 % more grip at 180 km/h |
+| Tyre smoke $40, paint $120, second colour $80, pattern $40 | | seen |
+| Wheels | $90–160 | seen |
+| Windows | $50, $70 | seen |
+| Number plates | $50 | seven letters of his own |
+| Horn | $30–60 | heard |
+
 ## Rules
 
 * A business is bought and its money is collected at its own counter. A till holds three days, then nothing is added.
@@ -61,6 +82,11 @@ in play. Everything in the second is a constant in `crates/oc-economy`, or for c
   and his lift do not.
 * A robbed keeper recovers in a minute; the till needs 25 minutes to fill again (guns 40, bank 50), evenly.
 * A stolen car that has been in a garage still has no papers.
+* The car dealer has six cars on stands and takes orders for eight more cars and four bikes from his catalogue ($180–1,090). An ordered
+  one stands in the white lines on his lot at once; the next can be ordered when it has gone.
+* A car is tuned at Slant Motor Works (any car, last row of the menu) and on the drive of a garage of his own (his own cars). Not with
+  stars, and not the city's own vehicles. What was fitted to a stolen car stays on it when it is kept in a garage. Tuning does not
+  raise what the dealer pays.
 * The broker at the quay sells boats, which lie at a free berth at once, and aircraft, which stand at the airfield. A wreck, or one
   left far away, stands on its place again.
 * **After the fire** (`StoryEnd::Burnt`): food at the diner is free, the bank is closed for lunch for ever, and shops bring a quarter
@@ -72,4 +98,5 @@ in play. Everything in the second is a constant in `crates/oc-economy`, or for c
 ## In the save
 
 The part `estate`: homes, businesses with the money that waits there, rent, aircraft, and how many stolen cars were sold today; less
-than 500 bytes with everything owned. Boats are in the water's part, cars in the list of cars.
+than 500 bytes with everything owned. Boats are in the water's part, cars in the list of cars. The part `workshop`: what is fitted, by
+the car's number; cars as the works made them have no line.

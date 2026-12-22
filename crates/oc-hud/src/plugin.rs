@@ -777,7 +777,8 @@ fn menu_sheet(menu: &Menu, wallet: Option<&Wallet>, picture: &MenuPicture, mirro
         rows: menu.rows.iter().map(row).collect(),
         chosen: menu.chosen.min(menu.rows.len().saturating_sub(1)),
         note: menu.note.clone(),
-        look: Look::Panel,
+        // The workshop shows the car beside its list.
+        look: if menu.owner == "workshop" { Look::Side } else { Look::Panel },
         mirror: mirror.0.clone(),
         picture: picture.shown.clone().filter(|_| picture.owner == menu.owner),
         ..Default::default()

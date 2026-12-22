@@ -41,9 +41,11 @@ oc-air = { path = "crates/oc-air", features = ["game"] }
 oc-animals = { path = "crates/oc-animals", features = ["game"] }
 oc-encounters = { path = "crates/oc-encounters", features = ["game"] }
 oc-army = { path = "crates/oc-army", features = ["game"] }
+oc-bodywork = { path = "crates/oc-bodywork", features = ["game"] }
 oc-tally = { path = "crates/oc-tally", features = ["game"] }
 oc-wardrobe = { path = "crates/oc-wardrobe", features = ["game"] }
 oc-water = { path = "crates/oc-water", features = ["game"] }
+oc-workshop = { path = "crates/oc-workshop", features = ["game"] }
 oc-rescue = { path = "crates/oc-rescue", features = ["game"] }
 oc-camera = { path = "crates/oc-camera", features = ["game"] }
 oc-interiors = { path = "crates/oc-interiors" }
@@ -94,8 +96,10 @@ oc-air.workspace = true
 oc-animals.workspace = true
 oc-encounters.workspace = true
 oc-army.workspace = true
+oc-bodywork.workspace = true
 oc-wardrobe.workspace = true
 oc-water.workspace = true
+oc-workshop.workspace = true
 oc-rescue.workspace = true
 oc-camera.workspace = true
 oc-interiors.workspace = true

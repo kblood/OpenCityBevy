@@ -631,3 +631,37 @@ fn the_broker_brings_boats_and_aircraft() {
     let [(other, at, _)] = g.craft(model)[..] else { panic!("still one") };
     assert!(other != plane && at == stand.at);
 }
+
+#[test]
+fn the_dealer_orders_from_his_catalogue() {
+    use Action::*;
+    let mut g = Game::new("catalogue", counter_of("dealer"));
+    g.press(&[Interact]);
+    let first = g.res::<Menu>().rows.iter().position(|r| r.text == "Order Bobbin").expect("it is on the list");
+    g.press(&vec![Down; first]);
+    g.press(&[Accept, Accept]);
+    assert_eq!(g.cash(), 350 - 190);
+    g.press(&[Back, Back]);
+    g.run(0.3);
+    let [(car, _)] = g.mine()[..] else { panic!("one car") };
+    assert!(flat(g.app.world().get::<Body>(car).unwrap().at).distance(dealer::DELIVERY.at) < 0.1, "it stands in the yard");
+    assert_eq!(g.app.world().get::<Vehicle>(car).unwrap().model, "bobbin_city");
+    // The next one has no room before this one is gone.
+    g.press(&[Interact]);
+    g.press(&vec![Down; first + 1]);
+    g.press(&[Accept, Accept]);
+    assert_eq!((g.cash(), g.mine().len()), (160, 1));
+}
+
+#[test]
+fn the_respray_bay_leads_to_the_workshop() {
+    use Action::*;
+    let mut g = Game::new("workshop", counter_of("dealer"));
+    let car = g.stranger("linden_saloon", Vec2::new(228.0, 250.0));
+    g.drive(car, respray::BAY.at);
+    // The last row but "Leave".
+    g.press(&[Up, Up, Accept]);
+    let asked = g.res::<Messages<wants::Workshop>>();
+    assert!(!asked.is_empty() && g.res::<Menu>().owner.is_empty(), "our menu makes room for its page");
+    assert_eq!(g.cash(), 350, "looking costs nothing");
+}
