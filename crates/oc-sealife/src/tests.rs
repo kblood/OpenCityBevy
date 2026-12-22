@@ -513,8 +513,15 @@ fn a_turtle_and_a_whale_are_cut_free_once_a_day() {
                 life.advance(s, DT, &mut told);
             });
         }
-        let calls = told.0.iter().filter(|n| matches!(n, News::Speak { .. })).count();
-        assert_eq!(calls, 1, "the radio tells it once");
+        // One line of the screen after the other, each whole: a longer one would be cut in the middle of a sentence.
+        let radio = |told: &Told| {
+            let lines = told.0.iter().filter_map(|n| match n {
+                News::Speak { text, .. } => Some(text.chars().count()),
+                _ => None,
+            });
+            lines.inspect(|long| assert!(*long <= 76, "{long} characters")).count()
+        };
+        assert_eq!(radio(&told), 2, "the radio tells it once, in two lines");
         let (who, at) = life.in_need().unwrap();
         assert_eq!(who, kind);
         scene = Scene { reef: scene.reef, day, ..Scene::at(at + Vec3::Y * 0.8) }.diver(at + Vec3::Y * 0.8);
@@ -529,7 +536,7 @@ fn a_turtle_and_a_whale_are_cut_free_once_a_day() {
             assert!((steps as f32 * DT - (seconds - 0.6)).abs() < 0.2, "{steps} steps");
             tasks.step(s, &mut life, DT, &mut told);
         });
-        assert_eq!(paid(&told), pay);
+        assert_eq!((paid(&told), radio(&told)), (pay, 4));
         assert!(life.in_need().is_none() && tasks.done.net(day).is_none() && tasks.done.freed == 1);
     }
     assert_eq!(Done::default().net(5), None);

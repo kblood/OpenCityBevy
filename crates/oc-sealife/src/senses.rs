@@ -158,6 +158,11 @@ impl Told {
     pub fn speak(&mut self, who: &'static str, text: impl Into<String>, seconds: f32) {
         self.0.push(News::Speak { who, text: text.into(), seconds });
     }
+    /// Two short lines, one after the other. Each stands whole on the screen, and the first is over before the second is too old
+    /// to be shown.
+    pub fn speak_twice(&mut self, who: &'static str, lines: [&'static str; 2]) {
+        lines.into_iter().for_each(|text| self.speak(who, text, 3.8));
+    }
 }
 
 /// Something fish keep away from.
