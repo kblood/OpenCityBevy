@@ -1,0 +1,71 @@
+# The five strangers of docs/SIDESTORIES.md where they wait: each is there, turns to the player, calls out, and has a mark and a ring.
+#   node scripts/smoke.mjs --play scripts/play/side-strangers.txt --out test-results/side-strangers
+wait 2
+tap backspace 3
+weather clear
+hour 14
+guard
+# A mission that is given up again leaves everything done that the strangers wait for.
+mission corner-courier high-water light-fingers courtesy-call ground-school standing-guard
+wait 2
+tap t
+wait 0.5
+tap enter
+wait 0.5
+tap enter
+wait 1
+tap backspace 2
+state
+# Halvard on the quay
+place 605.3 112 180
+wait 1.5
+turn 0 0.1
+wait 1
+shot halvard
+walk 605.3 121.5
+reads 20 start nothing to keep
+shot halvard-ring
+# Honoria in Ledger Heights
+place 438 297 180
+wait 1.5
+turn 0 0.1
+wait 1
+shot honoria
+walk 438 305.5
+reads 20 start contempt of kerb
+shot honoria-ring
+# Ottoline in the Corridor
+place -261 -312 90
+wait 1.5
+turn -90 0.1
+wait 1
+shot ottoline
+walk -269.5 -312
+reads 20 start dead centre
+shot ottoline-ring
+# Wendeline on the south quay
+place 605.3 391 180
+wait 1.5
+turn 0 0.1
+wait 1
+shot wendeline
+walk 605.3 399.5
+reads 20 start light winds
+shot wendeline-ring
+# Tove in Midrise
+place -387 320 0
+wait 1.5
+turn 180 0.1
+wait 1
+shot tove
+walk -387 311.5
+reads 20 start proof
+shot tove-ring
+# At night, and from far away there is nobody.
+hour 23
+place 605.3 112 180
+wait 1.5
+turn 0 0.1
+wait 1
+shot halvard-night
+state

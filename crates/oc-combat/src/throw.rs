@@ -9,6 +9,8 @@ pub enum Thing {
     /// Breaks where it lands and burns there.
     Bottle,
     Smoke,
+    /// A can of stinging gas. Only the police have it.
+    Gas,
     /// Lies and shines.
     Flare,
     /// The burning ball out of the flare gun.
@@ -42,6 +44,7 @@ impl Thing {
             Thing::Grenade => Ways { speed: 19.0, gravity: 13.0, radius: 0.07, bounce: 0.34, fuse: Some(3.0) },
             Thing::Bottle => Ways { speed: 17.0, gravity: 13.0, radius: 0.08, bounce: 0.0, fuse: None },
             Thing::Smoke => Ways { speed: 18.0, gravity: 13.0, radius: 0.07, bounce: 0.3, fuse: Some(1.7) },
+            Thing::Gas => Ways { speed: 18.0, gravity: 13.0, radius: 0.07, bounce: 0.2, fuse: Some(2.4) },
             Thing::Flare => Ways { speed: 16.0, gravity: 13.0, radius: 0.05, bounce: 0.25, fuse: Some(0.4) },
             Thing::Ball => Ways { speed: 46.0, gravity: 5.0, radius: 0.06, bounce: 0.2, fuse: None },
             Thing::Shell => Ways { speed: 40.0, gravity: 4.0, radius: 0.09, bounce: 0.0, fuse: None },
@@ -60,7 +63,7 @@ impl Thing {
         match self {
             Thing::Grenade => "grenade",
             Thing::Bottle => "firebottle",
-            Thing::Smoke => "smoke",
+            Thing::Smoke | Thing::Gas => "smoke",
             Thing::Flare | Thing::Ball => "flare",
             Thing::Shell => "shell",
         }
@@ -71,9 +74,71 @@ impl Thing {
             Thing::Grenade => 9.0,
             Thing::Bottle | Thing::Shell => 6.0,
             Thing::Ball => 3.0,
-            Thing::Smoke | Thing::Flare => 0.0,
+            Thing::Smoke | Thing::Gas | Thing::Flare => 0.0,
         }
     }
+    /// Lies there live for a while, so that it can be picked up and thrown again.
+    pub fn comes_back(self) -> bool {
+        matches!(self, Thing::Grenade | Thing::Smoke | Thing::Gas)
+    }
+    /// A shot sets it off in the air or on the ground.
+    pub fn bursts(self) -> bool {
+        !matches!(self, Thing::Flare | Thing::Ball)
+    }
+}
+
+/// How steep [`lob`] can throw, in radians, in the order in which it is worth a try.
+pub const STEEP: [f32; 4] = [0.6, 0.85, 1.05, 1.2];
+
+/// The throw at `steep` radians that brings a thing to `to`, or `None` if the arm is too weak for it. It knows nothing of walls.
+fn reach(from: Vec3, to: Vec3, steep: f32, ways: &Ways) -> Option<Vec3> {
+    let way = Vec2::new(to.x - from.x, to.z - from.z);
+    let far = way.length();
+    if far < 0.5 {
+        return None;
+    }
+    let (sin, cos) = steep.sin_cos();
+    let drop = far * sin / cos - (to.y - from.y);
+    if drop < 0.05 {
+        return None;
+    }
+    let speed = (ways.gravity * far * far / (2.0 * cos * cos * drop)).sqrt();
+    let level = way / far * cos;
+    (speed <= ways.speed * 1.15).then(|| Vec3::new(level.x, sin, level.y) * speed)
+}
+
+/// Where a throw ends: where it breaks, or where it has come to rest.
+pub fn ends(world: &World, from: Vec3, velocity: Vec3, ways: &Ways) -> Vec3 {
+    let mut flight = Flight::new(from, velocity);
+    for _ in 0..110 {
+        let met = flight.step(world, ways, 0.04).is_some();
+        if flight.rests || met && ways.fuse.is_none() {
+            break;
+        }
+    }
+    flight.at
+}
+
+/// A throw over whatever is in between that ends no farther than `close` from `to`, bounces and all, and on the same side of every
+/// wall. Two flights are tried.
+pub fn lob(world: &World, from: Vec3, to: Vec3, steep: f32, ways: &Ways, close: f32) -> Option<Vec3> {
+    let mut aim = to;
+    for _ in 0..2 {
+        let velocity = reach(from, aim, steep, ways)?;
+        let end = ends(world, from, velocity, ways);
+        let off = Vec2::new(end.x - to.x, end.z - to.z);
+        if off.length() <= close && (end.y - to.y).abs() < 1.2 {
+            let (a, b) = (end + Vec3::Y * 0.4, to + Vec3::Y * 0.4);
+            let far = a.distance(b);
+            if far < 0.1 || world.sweep(a, (b - a) / far, far, 0.05) >= far - 0.01 {
+                return Some(velocity);
+            }
+        }
+        // It rolled on: the next one comes down shorter.
+        let off = off.clamp_length_max(9.0);
+        aim -= Vec3::new(off.x, 0.0, off.y);
+    }
+    None
 }
 
 /// Where a throw goes for somebody who looks along `ahead`: a little over it, less so when they look down at their feet.
@@ -203,6 +268,24 @@ mod tests {
         assert!(furthest > 7.0, "it got there: {furthest}");
         assert!(f.rests && f.at.z < 7.5 && f.at.y < 0.2, "{f:?}");
         assert!(sides[0].z < -0.9, "{:?}", sides[0]);
+    }
+
+    #[test]
+    fn a_lob_goes_over_the_wall_and_stays_there() {
+        // A garden wall 1.4 m high between the two, and somebody 1.5 m behind it.
+        let low = World::from_boxes(vec![Obb::new(Vec3::new(0.0, 0.7, 12.0), Vec3::new(12.0, 1.4, 0.3), 0.0, 0.0, Kind::Solid)]);
+        let (from, to) = (Vec3::new(0.0, 1.6, 0.0), Vec3::new(0.0, 0.0, 13.8));
+        for (thing, close) in [(Thing::Gas, 4.0), (Thing::Bottle, 2.0)] {
+            let ways = thing.ways();
+            let v = STEEP.iter().find_map(|s| lob(&low, from, to, *s, &ways, close)).unwrap_or_else(|| panic!("{thing:?}"));
+            let end = ends(&low, from, v, &ways);
+            assert!(end.z > 12.0 && end.distance(to) < close + 0.2, "{thing:?} {end}");
+        }
+        // Too far for an arm, and through a house.
+        let ways = Thing::Gas.ways();
+        assert!(STEEP.iter().all(|s| lob(&low, from, Vec3::Z * 60.0, *s, &ways, 4.0).is_none()));
+        let high = World::from_boxes(vec![Obb::new(Vec3::new(0.0, 15.0, 12.0), Vec3::new(40.0, 30.0, 0.4), 0.0, 0.0, Kind::Solid)]);
+        assert!(STEEP.iter().all(|s| lob(&high, from, Vec3::Z * 20.0, *s, &ways, 4.0).is_none()));
     }
 
     #[test]

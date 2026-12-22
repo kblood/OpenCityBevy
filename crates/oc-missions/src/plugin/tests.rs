@@ -211,6 +211,15 @@ const TOUR: &str = r##"{ "id": "job", "name": "The Tour", "giver": "Ada Bell", "
                { "goal": "enter", "car": "boat", "text": "Aboard." },
                { "goal": "collect", "car": "boat", "at": [[720, 0], [740, 0]], "radius": 5, "text": "Fish." } ] }"##;
 
+/// Somebody who is brought along, and has something to say before the drive.
+const LESSON: &str = r##"{ "id": "job", "name": "The Lesson", "giver": "Ada Bell", "giver_seed": 1, "about": "Listen.", "pays": 100,
+    "start": [-60, 7],
+    "people": { "bo": { "name": "Bo", "seed": 3, "at": [-60, 9], "does": "waits" } },
+    "cars": { "car": { "name": "the car", "model": "linden_saloon", "paint": "#ffffff", "at": [-60, -10], "yaw": 0 } },
+    "goals": [ { "goal": "lead", "who": ["bo"], "to": [-60, 40], "radius": 3, "text": "Come along." },
+               { "goal": "talk", "with": ["bo"], "radius": 6, "text": "Listen.", "lines": ["Bo: One.", "Bo: Two.", "Bo: Three."] },
+               { "goal": "enter", "car": "car", "text": "Get in." } ] }"##;
+
 /// A place of the army where the player is taken for a guest, and what goes on from there on a roof.
 const GUEST: &str = r##"{ "id": "job", "name": "The Guest", "giver": "Ada Bell", "giver_seed": 1, "about": "Go in.", "pays": 100, "quiet": 50,
     "start": [-60, 7], "depot": true, "next": "after",
@@ -420,6 +429,22 @@ fn every_other_end_leaves_nobody_either() {
         let done = if name == "loaded" { BTreeMap::from([("job".to_string(), 2)]) } else { BTreeMap::new() };
         assert_eq!(game.res::<Desk>().done, done, "{name}");
     }
+}
+
+/// The armoured truck of the bank job burned out four seconds after the player was back in it.
+#[test]
+fn a_tough_car_is_saved_as_often_as_it_says() {
+    let mut game = Game::with(&JOB.replace(r#""locked": true"#, r#""locked": true, "tough": 1"#));
+    game.start();
+    game.steal();
+    let van = game.extra("van");
+    let worn = |g: &mut Game| {
+        g.app.world_mut().get_mut::<Vehicle>(van).unwrap().shape = 0.0;
+        g.wait(0.3);
+        g.app.world().get::<Vehicle>(van).unwrap().shape
+    };
+    assert!(worn(&mut game) > 0.5 && game.res::<Log>().ended.is_empty(), "saved once");
+    assert!(worn(&mut game) == 0.0 && game.res::<Log>().ended == [false], "and no more");
 }
 
 #[test]
@@ -640,6 +665,22 @@ fn a_tour_with_company_a_view_and_a_borrowed_boat() {
 }
 
 #[test]
+fn a_companion_comes_into_the_car_and_goes_on_talking() {
+    let mut game = Game::with(LESSON);
+    let hero = game.hero;
+    game.start_guest();
+    game.put(hero, -60.0, 40.0);
+    assert!(game.until(20.0, |g| g.res::<Goal>().text == "Listen."));
+    let (who, car) = (game.extra("bo"), game.extra("car"));
+    game.send(GetIn { who: hero, car, seat: 0, force: false });
+    // The pavements would lead Bo twice as far, by the corner of the streets.
+    let there = |g: &mut Game| g.app.world().get::<Seated>(who).is_some_and(|s| s.car == car);
+    assert!(game.until(16.0, there), "Bo stands at {}", game.at(who));
+    assert!(game.until(15.0, |g| !g.res::<Log>().ended.is_empty()), "the talk goes on in the car");
+    assert_eq!(game.res::<Log>().ended, [true]);
+}
+
+#[test]
 fn a_runner_changes_cars_and_must_not_be_hurt() {
     let mut game = Game::with(RUNNER);
     let hero = game.hero;
@@ -796,3 +837,5 @@ fn a_script_goes_straight_to_a_late_mission() {
     game.wait(0.3);
     assert_eq!((game.res::<Step>().goal, game.res::<Goal>().text.as_str()), (0, "Up."));
 }
+
+mod strangers;

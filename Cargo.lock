@@ -3383,6 +3383,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oc-animals"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+]
+
+[[package]]
 name = "oc-army"
 version = "0.1.0"
 dependencies = [
@@ -3390,6 +3400,19 @@ dependencies = [
  "glam",
  "oc-city",
  "oc-contract",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "oc-camera"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+ "png",
  "serde",
  "serde_json",
 ]
@@ -3448,6 +3471,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "oc-encounters"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+ "oc-encounters",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "oc-figures"
 version = "0.1.0"
 dependencies = [
@@ -3481,6 +3517,18 @@ dependencies = [
  "oc-city",
  "oc-contract",
  "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "oc-interiors"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "oc-city",
+ "oc-economy",
+ "oc-hideouts",
+ "oc-sky",
  "serde_json",
 ]
 
@@ -3665,15 +3713,19 @@ dependencies = [
  "bevy",
  "naga",
  "oc-air",
+ "oc-animals",
  "oc-army",
+ "oc-camera",
  "oc-chat",
  "oc-city",
  "oc-combat",
  "oc-contract",
  "oc-economy",
+ "oc-encounters",
  "oc-figures",
  "oc-hideouts",
  "oc-hud",
+ "oc-interiors",
  "oc-missions",
  "oc-people",
  "oc-police",

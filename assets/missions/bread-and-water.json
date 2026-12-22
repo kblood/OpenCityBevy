@@ -1,0 +1,55 @@
+{
+  "id": "bread-and-water",
+  "name": "Bread and Water",
+  "giver": "Tove Brannock",
+  "giver_seed": 6514,
+  "about": "No mill sells to me any more. Somebody asked them politely. The Tide has my flour in a shed at the quay, next to the eels.",
+  "call": [
+    "Tove: I've got an oven. I've got a cellar. I've got a dough the size of a cow.",
+    "Remy: And?",
+    "Tove: No flour. The mills say that they're out. I can see the sacks behind them!",
+    "Tove: The Tide has got mine. Twenty sacks, in the net shed. It says \"Brannock\" on them."
+  ],
+  "pays": 460,
+  "quiet": 160,
+  "after": ["proof"],
+  "side": {},
+  "start": [-216.0, 219.0],
+  "people": {
+    "tove": { "name": "Tove", "seed": 6514, "at": [-216.0, 222.0], "yaw": 3.1416, "does": "waits" },
+    "nets": { "name": "the man with the nets", "seed": 6183, "at": [570.0, 530.0], "yaw": 0.0, "does": "watches", "weapon": "bat",
+      "round": [[592.0, 540.0], [570.0, 530.0]], "from": 1, "stand_in": true },
+    "gate": { "name": "the woman at the gate", "seed": 6190, "at": [585.0, 525.0], "yaw": 3.1416, "does": "watches", "weapon": "bat",
+      "from": 1, "stand_in": true }
+  },
+  "cars": {
+    "van": { "name": "the borrowed van", "model": "dray_box", "paint": "#c7a76a", "at": [-226.0, 215.6], "yaw": 1.5708, "spare": true }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["tove"], "radius": 7.0, "text": "Talk to Tove.",
+      "lines": [
+        "Tove: Don't hurt anyone. It's flour. People get hurt over less, but it's flour.",
+        "Remy: Why did the Tide take it?",
+        "Tove: For the boats. Dry flour looks like something else. They sell it to idiots.",
+        "Remy: As what?",
+        "Tove: They never say. That's how they sell it."
+      ] },
+    { "goal": "take", "thing": "the Brannock flour", "at": [574.4, 549.6], "seconds": 7.0, "radius": 2.2, "hideout": "net-shed",
+      "watchers": ["nets", "gate"], "text": "Get the flour out of the net shed at the quay. Hold {crouch} to stay unseen.",
+      "says": ["Tove: There's a gap in the fence on the town side. The baker's boy told me. He's fifty."] },
+    { "goal": "go", "to": [-216.0, 219.0], "radius": 9.0, "needs": ["tove"], "text": "Bring the flour to Tove in Midrise." },
+    { "goal": "lose_wanted", "when": "seen", "text": "Make sure that nobody follows you." },
+    { "goal": "talk", "with": ["tove"], "radius": 10.0, "text": "Carry the flour in with Tove.",
+      "lines": [
+        "Tove: It's damp. It smells of eel.",
+        "Remy: Can you use it?",
+        "Tove: The first loaf will be terrible. The first loaf is always terrible.",
+        "Remy: Who eats that one?",
+        "Tove: My mother gave it to whoever had helped.",
+        "Remy: And did they like it?",
+        "Tove: They came back the next day. That's all a baker needs to know. Sit down. Chew."
+      ] }
+  ],
+  "thanks": "$n, and the end of the loaf. You left it on the table. I saw.",
+  "news": { "sol-y-asfalto": "Somebody in Midrise is baking again. The whole street woke up hungry. No complaints!" }
+}

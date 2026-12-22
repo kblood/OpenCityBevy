@@ -1,0 +1,40 @@
+# Dead Weight from the apron, with Dot and by air: four bags between two torches, the one she drops, the helicopter to the pad.
+wait 2
+tap backspace 3
+weather clear
+hour 14
+guard
+mission dead-weight flight-plan/apron second-chair/dot soft-landing/air
+wait 2
+shot start
+onto 60 four bags
+place -835 -38 0
+wait 1
+shot torches
+behind -828 -22 90
+reach 20 dot on the radio
+shot bags
+until menu 60
+shot choice
+choose go back for it
+reach 5 fourth bag
+place -742 -8 90
+walk -733 -8
+until nostars 120
+reach 20 grey helicopter
+place -822 5 180
+board kestrel_heli 40
+reach 5 fly across the city
+shot aboard
+fly -700 130 0 60
+fly -300 150 0 90
+fly 250 160 -150 90
+shot over-the-city
+fly 540 60 -90 60
+land 585 -60 90
+reach 10 call crane
+shot pad
+won 90
+wait 3
+shot paid
+state

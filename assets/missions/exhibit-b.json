@@ -1,0 +1,61 @@
+{
+  "id": "exhibit-b",
+  "name": "Exhibit B",
+  "giver": "Honoria Thwaite",
+  "giver_seed": 6434,
+  "about": "Somebody pays my fines. All of them, in advance, by the bundle. I have never been so insulted by money.",
+  "call": [
+    "Honoria: Somebody is paying my fines.",
+    "Remy: Isn't that the idea?",
+    "Honoria: Before I have written them. In a bundle, like bricks. It is an insult with a stamp.",
+    "Honoria: A grey car collects the bundle today. Follow it, and look who gives. Properly."
+  ],
+  "pays": 470,
+  "quiet": 60,
+  "after": ["contempt-of-kerb"],
+  "side": {},
+  "start": [210.0, 369.0],
+  "people": {
+    "honoria": { "name": "Honoria", "seed": 6434, "at": [207.0, 369.0], "yaw": 1.5708, "does": "waits" },
+    "clerk": { "name": "the grey car", "seed": 6226, "drives": "linden", "does": "flees" },
+    "agent": { "name": "the man with the bundle", "seed": 6250, "at": [456.2, 92.0], "yaw": 3.1416, "does": "watches",
+      "round": [[456.2, 104.0], [456.2, 88.0]], "from": 1 }
+  },
+  "cars": {
+    "linden": { "name": "the grey car", "model": "linden_saloon", "paint": "#8d9196", "at": [188.0, 376.1], "yaw": -1.5708 },
+    "halden": { "name": "the judge's Halden", "model": "halden_suv", "paint": "#5a2f33", "at": [218.0, 376.1], "yaw": -1.5708, "spare": true }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["honoria"], "radius": 7.0, "text": "Talk to the judge.",
+      "lines": [
+        "Honoria: The grey car over there. It has been parked perfectly for an hour. Nobody does that.",
+        "Remy: Shall I stop it?",
+        "Honoria: Certainly not. One does not stop evidence. One goes behind it, at a decent distance.",
+        "Honoria: Take the Halden. It was my husband's. He never got a ticket either. I looked."
+      ] },
+    { "goal": "chase", "stay": true, "who": "clerk", "radius": 45.0,
+      "to": [[152.24, 379.579], [152.24, 252.679], [303.198, 252.679], [303.198, 129.791], [448.433, 129.791], [448.433, 60.0]],
+      "text": "Stay behind the grey car, and don't touch it.",
+      "says": [
+        "Honoria: It indicates. Before the corner, not in it. That is a professional.",
+        "Remy: You like that car.",
+        "Honoria: I respect it. That is why I want to know who pays it."
+      ] },
+    { "goal": "look", "at": [456.2, 92.0], "height": 1.4, "far": 45.0, "seconds": 3.0, "text": "Take a good look at the man with the bundle.",
+      "says": ["Honoria: What does he look like? Shoes first. Everything begins with the shoes."] },
+    { "goal": "take", "thing": "one fine from the bundle", "at": [459.0, 76.0], "seconds": 4.0, "radius": 2.0, "watchers": ["agent"],
+      "text": "He puts the bundle down to walk about. Take one sheet. Hold {crouch} to stay unseen." },
+    { "goal": "talk", "text": "Call the judge.",
+      "lines": [
+        "Remy: White shoes. White envelope. It's a building firm.",
+        "Honoria: What does it say on the paper?",
+        "Remy: Fairweather. It's very good paper.",
+        "Honoria: I know the paper.",
+        "Remy: Where from?",
+        "Honoria: He was twenty-six, and a wall of his had fallen into a street. I let him off.",
+        "Remy: Why?",
+        "Honoria: The courthouse needed a roof. It has a very good roof."
+      ] }
+  ],
+  "thanks": "$n. I went and looked at the roof today. It does not leak. I had hoped that it would."
+}

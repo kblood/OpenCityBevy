@@ -20,6 +20,7 @@ pub enum Job {
     Depot,
     Cab,
     Fire,
+    Street,
 }
 
 /// Where cars go that somebody else sits in when their job is over: core keeps what is used and removes what nobody sees.
@@ -60,6 +61,8 @@ pub struct Extra {
     pub leg: usize,
     /// How long they have stood at it.
     pub pause: f32,
+    /// How often a car of ours was saved from burning out.
+    pub saved: u8,
     path: Vec<Vec2>,
     path_to: Vec2,
     stood: f32,
@@ -327,6 +330,7 @@ impl Extra {
             fleeing: false,
             leg: 0,
             pause: 0.0,
+            saved: 0,
             path: Vec::new(),
             path_to: Vec2::INFINITY,
             stood: 0.0,
@@ -399,10 +403,14 @@ impl Extra {
         let floor = st.bodies.get(self.entity).map_or(0.0, |b| b.1.at.y);
         let round = |a: Vec2, b: Vec2, floor: f32| way_round(&st.town.solids, a, floor, b, (a.distance(b) * 3.0 + 12.0).min(DOORS));
         let off = from.distance(to);
-        if off < 16.0 && st.clear(from, to) {
+        // On an airfield or a big yard the nearest pavement is far off, and nobody goes there first.
+        let open = |p: Vec2| map.pavement(p).is_none_or(|n| n.0.distance(p) > 12.0);
+        let direct = off < 16.0 || open(from) && open(to);
+        if direct && st.clear(from, to) {
             return vec![to];
         }
-        if off < 16.0
+        if direct
+            && off < DOORS
             && let Some(way) = round(from, to, floor)
         {
             return way;

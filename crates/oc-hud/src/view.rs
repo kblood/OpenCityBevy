@@ -465,6 +465,8 @@ pub struct Shown {
     pub dash: Option<Dash>,
     pub flight: Option<FlightShown>,
     pub wheel: Option<WheelShown>,
+    /// Gas in the eyes, 0 to 5. It lies under everything.
+    pub veil: u8,
 }
 
 const STAR: [&str; 9] =
@@ -574,7 +576,7 @@ fn draw_goal(c: &mut Canvas, a: Area, g: &GoalShown) {
     }
 }
 
-fn draw_notice(c: &mut Canvas, a: Area, n: &NoticeShown) {
+pub(crate) fn draw_notice(c: &mut Canvas, a: Area, n: &NoticeShown) {
     if n.text.is_empty() {
         return;
     }
@@ -596,7 +598,7 @@ fn draw_notice(c: &mut Canvas, a: Area, n: &NoticeShown) {
 fn draw_aim(c: &mut Canvas, a: Area, s: &Aim) {
     let (x, y) = (a.x + a.w / 2, a.y + a.h / 2);
     if s.scope {
-        draw_scope(c, a, x, y);
+        c.rect(Area::new(x, y, 1, 1), RED);
     } else if let Some(gap) = s.gap {
         let gap = gap.clamp(2, a.w / 2 - 12);
         for (grow, ink) in [(1, DARK), (0, WHITE)] {
@@ -635,24 +637,41 @@ fn draw_aim(c: &mut Canvas, a: Area, s: &Aim) {
     }
 }
 
-/// A dark tube with a thin cross that is open in the middle.
-fn draw_scope(c: &mut Canvas, a: Area, x: i32, y: i32) {
-    let rim = a.w as f32 / 2.0;
+/// How wide the round sight is, in heights of the picture from its middle.
+const SIGHT: f32 = 0.45;
+
+/// What lies under all parts, in one of their places: the round sight picture of the glass, black round it, with a cross that is
+/// thick outside and open in the middle; and the gas in the eyes, thinner where the player looks.
+fn draw_under(c: &mut Canvas, a: Area, s: &Shown) {
+    if !s.aim.scope && s.veil == 0 {
+        return;
+    }
+    let (w, h) = (c.width as i32, c.height as i32);
+    let (tall, veil) = (h as f32, s.veil.min(5) as f32);
     for j in a.y..a.y + a.h {
         for i in a.x..a.x + a.w {
-            let d = ((i - x) as f32 + 0.5).hypot((j - y) as f32 + 0.5);
-            if d < rim && d > rim - 3.0 {
-                c.dot(i, j, DARK);
+            let (x, y) = (i - w / 2, j - h / 2);
+            let far = (x as f32 + 0.5).hypot(y as f32 + 0.5) / tall;
+            if s.aim.scope {
+                let (along, across) = if x.abs() > y.abs() { (x.abs(), y.abs()) } else { (y.abs(), x.abs()) };
+                let post = along * 4 > h && across <= h / 180;
+                if far > SIGHT || post || (across == 0 && along > 4) {
+                    c.dot(i, j, DARK);
+                    continue;
+                }
+                // The rim of the tube is out of focus.
+                let rim = (far - SIGHT + 0.05) / 0.05;
+                if rim > 0.0 {
+                    c.dot(i, j, [10, 11, 18, (rim * 200.0) as u8]);
+                }
+            }
+            if veil > 0.0 {
+                let drift = (x as f32 / tall * 9.0).sin() + (y as f32 / tall * 11.0 + x as f32 / tall * 5.0).sin();
+                let thick = veil * (17.0 + 34.0 * far.min(0.7) + 3.0 * drift);
+                c.dot(i, j, [206, 204, 188, thick as u8]);
             }
         }
     }
-    let (long, open) = (a.w / 2 - 4, 4);
-    for (x, y, w, h) in
-        [(x - long, y, long - open, 1), (x + open + 1, y, long - open, 1), (x, y - long, 1, long - open), (x, y + open + 1, 1, long - open)]
-    {
-        c.rect(Area::new(x, y, w, h), DARK);
-    }
-    c.rect(Area::new(x, y, 1, 1), RED);
 }
 
 /// Eight plates round the middle; the one pointed at is lit, and what lies in it is told in the middle.
@@ -726,7 +745,7 @@ fn draw_prompt(c: &mut Canvas, a: Area, text: &str) {
     c.text(x + 4, a.y + 4, &text, 1, WHITE);
 }
 
-fn draw_line(c: &mut Canvas, a: Area, l: &LineShown) {
+pub(crate) fn draw_line(c: &mut Canvas, a: Area, l: &LineShown) {
     if l.text.is_empty() {
         return;
     }
@@ -790,10 +809,12 @@ fn draw_flight(c: &mut Canvas, a: Area, f: &FlightShown) {
 /// Redraws the parts that differ from `last`; with no `last` it wipes the picture and draws all of them. Returns how many.
 pub fn draw(c: &mut Canvas, city: &CityMap, now: &Shown, last: Option<&Shown>) -> usize {
     let p = Places::of(c.width as i32, c.height as i32);
-    // The wheel lies over others: all is drawn again when it comes and goes.
-    let last = last.filter(|l| l.wheel.is_some() == now.wheel.is_some());
+    // The wheel lies over others, and the glass and the gas under all: all is drawn again when one of them comes and goes.
+    let under = |s: &Shown| (s.wheel.is_some(), s.aim.scope, s.veil);
+    let last = last.filter(|l| under(l) == under(now));
     if last.is_none() {
         c.wipe(c.whole());
+        draw_under(c, c.whole(), now);
     }
     let mut drawn = 0;
     macro_rules! part {
@@ -802,6 +823,7 @@ pub fn draw(c: &mut Canvas, city: &CityMap, now: &Shown, last: Option<&Shown>) -
                 // What a part draws outside its own place would stay there when the part goes.
                 c.within = Some($area);
                 c.wipe($area);
+                draw_under(c, $area, now);
                 drawn += 1;
                 let $value = &now.$field;
                 $draw;

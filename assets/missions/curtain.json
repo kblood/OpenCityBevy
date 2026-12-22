@@ -1,0 +1,87 @@
+{
+  "id": "curtain",
+  "name": "Curtain",
+  "giver": "Ottoline Vesper",
+  "giver_seed": 6321,
+  "about": "The roof of my theatre has met the floor. So we play on the plaza. I have written the ending. I only need bills, a public and somebody large.",
+  "call": [
+    "Ottoline: The roof of the theatre has come down. During the rehearsal. I was lying there.",
+    "Remy: Are you hurt?",
+    "Ottoline: I didn't move. Force of habit. It fell all round me. A very good review.",
+    "Ottoline: We play tonight, on the plaza. Bring your hands and some paste."
+  ],
+  "pays": 720,
+  "after": ["a-speaking-part"],
+  "side": {},
+  "start": [56.0, 88.0],
+  "people": {
+    "ottoline": { "name": "Ottoline", "seed": 6321, "at": [59.0, 88.0], "yaw": -1.5708, "does": "waits" },
+    "couple": { "name": "a man from the bank", "seed": 6258, "at": [130.0, 118.0], "yaw": 3.1416, "does": "waits", "from": 1 },
+    "wife": { "name": "his wife", "seed": 6279, "at": [132.0, 118.0], "yaw": 3.1416, "does": "waits", "from": 1 },
+    "first": { "name": "the man with the bat", "seed": 6162, "at": [103.0, 93.0], "yaw": -1.5708, "does": "attacks", "weapon": "bat", "from": 4 },
+    "second": { "name": "the man with the carpet", "seed": 6170, "at": [101.0, 80.0], "yaw": -1.5708, "does": "attacks", "weapon": "bat", "from": 4 },
+    "third": { "name": "the man with good posture", "seed": 6166, "at": [36.0, 96.0], "yaw": 1.5708, "does": "attacks", "weapon": "bat", "from": 4 }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["ottoline"], "radius": 7.0, "text": "Talk to Ottoline on the plaza.",
+      "lines": [
+        "Ottoline: Four bills. One where people wait, one where they eat, one where they owe money.",
+        "Remy: And the fourth?",
+        "Ottoline: The hospital. They have so few surprises.",
+        "Remy: What does it say?",
+        "Ottoline: \"Miss Vesper sits up\". I thought for a long time about the full stop."
+      ] },
+    { "goal": "collect", "at": ["bus-stop-4", "shop-burger-1-door", "shop-bank-1-door", "hospital-1"], "radius": 3.0,
+      "text": "Put up the four bills." },
+    { "goal": "go", "to": [131.0, 116.0], "radius": 6.0, "needs": ["couple", "wife"], "text": "Two people ask about the bill. Go to them.",
+      "says": ["Ottoline: Two of them, on the corner! They're reading! Fetch them before they stop!"] },
+    { "goal": "lead", "who": ["couple", "wife"], "to": [64.0, 89.0], "radius": 9.0, "text": "Show the two of them to their seats.",
+      "says": [
+        "Man from the bank: Is it a comedy?",
+        "Remy: Somebody dies.",
+        "His wife: Oh, good. And then?",
+        "Remy: That's the new part."
+      ] },
+    { "goal": "protect", "who": "ottoline", "seconds": 35.0, "against": ["first", "second", "third"], "gives": [["bat", 1]],
+      "text": "The Courtesy wants its lease back. Keep them off the stage.",
+      "says": [
+        "Man with the bat: The show is over!",
+        "Ottoline: It has hardly begun! I am still lying down!"
+      ] },
+    { "goal": "talk", "with": ["ottoline"], "radius": 8.0, "text": "Talk to Ottoline before the last scene.",
+      "lines": [
+        "Ottoline: A gentleman from the television is here. He wants me. A series, with a pension.",
+        "Remy: That's good.",
+        "Ottoline: As a corpse. My forty-second. With my own drawer.",
+        "Remy: And tonight?",
+        "Ottoline: He says, if I sit up tonight, nobody will ever believe me dead again.",
+        "Ottoline: I have eleven people and one line. Tell me, Remy. I've always done as directed."
+      ] },
+    { "goal": "choice", "ask": "Miss Vesper's last scene", "text": "Decide what you tell Ottoline.",
+      "picks": [
+        { "text": "\"Take the series\"", "tag": "series", "note": "Work until she's old. The gentleman pays you a finder's fee.", "pays": 300,
+          "news": { "chrome-hours": "The new series starts on Sunday. Ottoline Vesper is found in the first scene. She is magnificent." } },
+        { "text": "\"Sit up\"", "tag": "line", "note": "Eleven people. No pension.",
+          "news": { "chrome-hours": "On the plaza last night a dead woman sat up and spoke. Eleven people saw it. By now it is about four hundred." } }
+      ] },
+    { "goal": "talk", "when": "series", "with": ["ottoline"], "radius": 8.0, "text": "Watch the last scene.",
+      "lines": [
+        "Ottoline: Then I shall lie still, one more time. They won't know what they have missed.",
+        "Remy: You'll be on every Sunday.",
+        "Ottoline: In a drawer. They pull it out, and there I am. It's a very good light, he says.",
+        "Remy: What was the line?",
+        "Ottoline: No, my dear. A line belongs to whoever says it.",
+        "Ottoline: You were a good public. You hardly coughed."
+      ] },
+    { "goal": "talk", "when": "line", "with": ["ottoline"], "radius": 8.0, "text": "Watch the last scene.",
+      "lines": [
+        "Man from the bank: She's dead. Poor thing. Is that all?",
+        "His wife: Hush. She moved.",
+        "Ottoline: I heard every word you said about me.",
+        "Ottoline: Now I'd like to say something.",
+        "Remy: Nobody's coughing.",
+        "Ottoline: They're waiting, Remy. Look at them. They're waiting for me to go on."
+      ] }
+  ],
+  "thanks": "$n, from the hat. There was a button in it, and a telephone number."
+}

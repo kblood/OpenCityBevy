@@ -51,6 +51,8 @@ pub fn chart() -> Chart {
         ("Harbour", v(EDGE + 60.0, 320.0)),
         ("Beach", v(EDGE, -400.0)),
         ("Heron Flats", v(470.0, -790.0)),
+        ("Pelicans", v(EDGE - 19.0, MOLE)),
+        ("Alligators", LAKE),
     ];
     out.names.extend(oc_wilds::places::PLACES.iter().filter(|p| !p.name.is_empty()).map(|p| (p.name, p.middle)));
     out

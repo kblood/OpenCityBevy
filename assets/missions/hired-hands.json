@@ -1,0 +1,66 @@
+{
+  "id": "hired-hands",
+  "name": "Hired Hands",
+  "giver": "Philippa Crane",
+  "giver_seed": 6204,
+  "about": "You need a second pair of hands. I have two files here. One is slow and one is loud. It's what the budget allows.",
+  "call": [
+    "Crane: A painting two metres wide has two ends. You've only got one of them.",
+    "Remy: I could fold it.",
+    "Crane: I shall pretend that I didn't hear that.",
+    "Crane: I have two candidates. Ledger Heights, behind the bus stop. Come and choose."
+  ],
+  "pays": 260,
+  "after": ["contents-insured"],
+  "side": {},
+  "start": [212.0, 389.0],
+  "people": {
+    "crane": { "name": "Crane", "seed": 6204, "at": [215.0, 389.0], "yaw": -1.5708, "does": "waits" },
+    "bastian": { "name": "Bastian", "seed": 6191, "at": [222.0, 389.0], "yaw": -1.5708, "does": "waits" },
+    "ines": { "name": "Ines", "seed": 6241, "at": [230.0, 389.0], "yaw": -1.5708, "does": "flees", "from": 2 }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["crane"], "radius": 7.0, "text": "Talk to Crane.",
+      "lines": [
+        "Crane: Bastian Fold, upholsterer. He has carried half of Alderbank up the stairs.",
+        "Crane: And Ines Quick. Locks. She's nineteen minutes late, and I haven't got my watch.",
+        "Remy: Did you leave it at home?",
+        "Crane: I had it when I shook her hand."
+      ] },
+    { "goal": "talk", "with": ["bastian"], "radius": 6.0, "text": "Talk to Bastian.",
+      "lines": [
+        "Bastian: Fold. Like what I do with sheets.",
+        "Remy: What do you want for it?",
+        "Bastian: No money up front. But that house has a sideboard. Walnut. 1890.",
+        "Remy: We're there for a painting.",
+        "Bastian: I know. I'm only saying that it's walnut."
+      ] },
+    { "goal": "chase", "who": "ines", "radius": 2.5, "to": [[255.0, 389.0], [285.0, 389.0], [295.6, 400.0], [295.6, 440.0], [295.6, 470.0]],
+      "text": "Your wallet has gone. So has Ines. Catch her.",
+      "says": [
+        "Ines: Looking for this? It's really empty! I'm sorry for you!",
+        "Crane: This would be the interview."
+      ] },
+    { "goal": "talk", "with": ["ines"], "radius": 6.0, "text": "Talk to Ines.",
+      "lines": [
+        "Ines: Okay! You're fast! For somebody who sits all day!",
+        "Remy: My wallet. And her watch.",
+        "Ines: I can open anything in four seconds. I did a bank's front door once, for a photo.",
+        "Remy: A photo?",
+        "Ines: For my followers! There's three hundred! Don't worry, it was from behind!",
+        "Ines: I take $350 in advance. I've already taken it, actually. Do you want it back?"
+      ] },
+    { "goal": "choice", "ask": "The second pair of hands", "text": "Decide who comes along.",
+      "picks": [
+        { "text": "Bastian Fold", "tag": "bastian", "note": "No advance. He'll want the sideboard as well: more money, and longer on the spot." },
+        { "text": "Ines Quick", "tag": "ines", "note": "$350 in advance. Straight out again. But she talks about it, and the police can read.", "pays": -350 }
+      ] },
+    { "goal": "talk", "text": "Call Crane.",
+      "lines": [
+        "Crane: Noted. I've told the other one that it was very close.",
+        "Remy: Was it?",
+        "Crane: It always is. People like to hear it, and it costs nothing."
+      ] }
+  ],
+  "thanks": "$n. I have my watch back. It's nineteen minutes slow now. I don't ask."
+}

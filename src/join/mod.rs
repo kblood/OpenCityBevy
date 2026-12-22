@@ -6,20 +6,25 @@ use bevy::prelude::*;
 use oc_contract::*;
 
 pub mod air;
+pub mod animals;
 pub mod arms;
 pub mod army;
 pub mod bay;
+pub mod camera;
 pub mod chart;
 pub mod chat;
 pub mod copter;
 pub mod den;
+pub mod encounters;
 pub mod estate;
 pub mod fight;
 pub mod rescue;
+pub mod rooms;
 pub mod rumble;
 pub mod saves;
 pub mod shapes;
 pub mod solids;
+pub mod tactics;
 pub mod talk;
 pub mod tally;
 pub mod wardrobe;
@@ -36,6 +41,9 @@ impl Plugin for JoinPlugin {
         app.add_plugins(wilds::WildsJoin);
         app.add_plugins(arms::ArmsJoin);
         app.add_plugins(rescue::RescueJoin);
+        app.add_plugins(camera::CameraJoin);
+        app.add_plugins(encounters::EncountersJoin);
+        app.add_plugins(animals::AnimalsJoin);
         app.add_plugins((water::WaterJoin, army::ArmyJoin, bay::BayJoin))
             .insert_resource(chart::chart())
             .insert_resource(saves::Slots(self.saves.clone()))
@@ -84,7 +92,7 @@ impl Plugin for JoinPlugin {
             .add_systems(
                 Update,
                 (
-                    (solids::blocks, solids::change, solids::posts, air::solids).chain().in_set(Between::Answer),
+                    (solids::blocks, solids::change, solids::posts, rooms::solids, air::solids).chain().in_set(Between::Answer),
                     (air::camera, air::riders, air::hums, air::instruments).in_set(Phase::Move).after(oc_air::plugin::Air::Moves),
                     (talk::thefts, talk::rams, talk::car_aims).in_set(Phase::React),
                     fight::fire_back.in_set(Phase::Think),
@@ -102,8 +110,10 @@ impl Plugin for JoinPlugin {
             .add_systems(Update, talk::field_of_view.in_set(Between::Begin).run_if(resource_exists::<Game>))
             .add_systems(Update, tally::record.in_set(Phase::Show))
             .add_systems(Startup, air::lamps)
+            .init_resource::<rooms::Rooms>()
             .init_resource::<solids::Hidden>()
             .init_resource::<solids::Dark>();
         app.add_plugins(wardrobe::WardrobeJoin);
+        app.add_plugins(tactics::TacticsJoin);
     }
 }

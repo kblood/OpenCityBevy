@@ -50,6 +50,7 @@ impl Plugin for SkyPlugin {
             .init_resource::<Signals>()
             .init_resource::<Posts>()
             .init_resource::<Here>()
+            .init_resource::<Indoors>()
             .init_resource::<Sky>()
             .init_resource::<Effects>()
             .init_resource::<Streets>()
@@ -334,10 +335,12 @@ fn show_light(
     time: Res<Time>,
     town: Option<Res<Town>>,
     pool: Res<Effects>,
+    room: Res<Indoors>,
     cars: Cars,
 ) {
     sky.look_up -= time.delta_secs();
-    if let Some(town) = town.filter(|_| sky.look_up <= 0.0) {
+    // In photo mode time stands still and the camera moves.
+    if let Some(town) = town.filter(|_| sky.look_up <= 0.0 || clock.dt == 0.0) {
         sky.look_up = 0.2;
         sky.roof = town.solids.ceiling(Vec2::new(view.eye.x, view.eye.z), view.eye.y) < 60.0;
     }
@@ -353,6 +356,8 @@ fn show_light(
         spots: pool.0.spots(view.eye, &sirens),
         drops: sky.drops.as_vec3().extend(look.rain),
         fall: sky.fall,
+        filter: light.filter,
+        room: room.0,
     };
 }
 

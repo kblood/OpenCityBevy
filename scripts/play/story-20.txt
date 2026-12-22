@@ -18,7 +18,7 @@ onto 40 hold the hall
 shot hall
 onto 90 take the loan files
 shot held
-onto 60 back to the truck
+onto 30 armoured tolvan
 walk 89.9 138
 board tolvan_box 30
 wait 2

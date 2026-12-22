@@ -89,6 +89,7 @@ pub fn think(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
     desk.heard.shots.retain(|(by, ..)| ours.contains(by));
     desk.heard.blasts.retain(|(by, ..)| ours.contains(by));
     story.den.hear(&mut story.run, &mut desk.troupe, &desk.heard, st);
+    save_cars(&story.run, desk, st);
     let mut sight = look(&story, desk, st, hero);
     sight.skip = scene::skips(&story.run, st, hero);
     sight.chosen = scene::choice(&story.run, st);
@@ -366,6 +367,28 @@ fn arrival(map: &Map, st: &Stage, hero: &Hero) -> Option<(Vec2, f32)> {
     Some((spot.at, heading(spot.way)))
 }
 
+/// A tough car that burns or falls apart drives on, a few times.
+fn save_cars(run: &Run, desk: &mut Desk, st: &mut Stage) {
+    // While the game waits nobody would put the fire out.
+    if st.dt() <= 0.0 {
+        return;
+    }
+    for (id, car) in run.mission.cars.iter().filter(|(_, car)| car.tough > 0) {
+        if let Some(e) = desk.troupe.get_mut(Job::Story, id)
+            && e.there
+            && e.saved < car.tough
+            && st.vehicles.get(e.entity).is_ok_and(|v| v.on_fire || v.shape < SPENT)
+            && let Ok(mut v) = st.vehicles.get_mut(e.entity)
+        {
+            e.saved += 1;
+            // More than it has now puts the fire out.
+            v.shape = (v.shape + 0.05).clamp(SAVED, 1.0);
+        }
+    }
+}
+const SPENT: f32 = 0.25;
+const SAVED: f32 = 0.6;
+
 /// What the rules see this frame.
 fn look(story: &Story, desk: &Desk, st: &Stage, hero: &Hero) -> Sight {
     let mut s = Sight {
@@ -556,7 +579,9 @@ fn act(story: &Story, desk: &mut Desk, st: &mut Stage, hero: &Hero) {
         }
 
         let talking = talks.as_deref().is_some_and(|t| actor.name.contains(t));
-        if let Some(other) = scene.get(&e.id).filter(|_| st.seat(e.entity).is_none()) {
+        // One who came along does not stay behind when the player gets into a car before the talk is over.
+        let left = hero.car.is_some() && follows(run, &e.id);
+        if let Some(other) = scene.get(&e.id).filter(|_| !left && st.seat(e.entity).is_none()) {
             let to = other.unwrap_or(hero.at());
             e.stand(st, heading(to - at), if talking { Act::Talk } else { Act::Move });
             continue;
@@ -707,11 +732,12 @@ fn waits(e: &mut Extra, story: &Story, st: &mut Stage, map: &Map, hero: &Hero, i
     }
 }
 
-/// Whether this person comes after the player now: in a `lead` goal, and after it as long as a goal needs them.
+/// Whether this person comes after the player now: in a `lead` goal, and after it as long as a goal needs them or has them talk.
 fn follows(run: &Run, id: &String) -> bool {
     let led = |what: &What| matches!(what, What::Lead { who, .. } if who.contains(id));
     let now = run.now();
-    led(&now.what) || (now.needs.contains(id) && run.mission.goals[..run.goal].iter().any(|g| led(&g.what)))
+    let talks = matches!(&now.what, What::Talk { with, .. } if with.contains(id));
+    led(&now.what) || ((talks || now.needs.contains(id)) && run.mission.goals[..run.goal].iter().any(|g| led(&g.what)))
 }
 
 /// Behind the player on their trail, and into a free seat of whatever they drive.

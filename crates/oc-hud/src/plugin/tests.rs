@@ -193,6 +193,29 @@ fn facts_show_and_only_changes_touch_the_picture() {
 }
 
 #[test]
+fn held_keys_go_on_while_the_game_stands_still() {
+    let mut app = app();
+    press(&mut app, KeyCode::KeyP);
+    change(&mut app, |k| k.release(KeyCode::KeyP));
+    // As the core does in every pause.
+    app.world_mut().resource_mut::<Time<Virtual>>().pause();
+    let hold = |app: &mut App, key| {
+        press(app, key);
+        (0..13).for_each(|_| app.update());
+        change(app, |k| k.release(key));
+    };
+    hold(&mut app, KeyCode::ArrowDown);
+    let Screen::Sheet(sheet) = screen(&app) else { panic!("no pause menu") };
+    assert!(sheet.chosen > 2, "row {}", sheet.chosen);
+
+    app.world_mut().resource_mut::<Hud>().pages.show(Page::Map);
+    let middle = |app: &App| app.world().resource::<Hud>().pages.map.centre;
+    let before = middle(&app);
+    hold(&mut app, KeyCode::ArrowRight);
+    assert!(middle(&app).distance(before) > 10.0, "{before} to {}", middle(&app));
+}
+
+#[test]
 fn others_may_set_the_marker() {
     let mut app = app();
     let at = Vec2::new(300.0, -80.0);
@@ -202,4 +225,73 @@ fn others_may_set_the_marker() {
     app.world_mut().write_message(SetMarker(None));
     app.update();
     assert_eq!(app.world().resource::<Hud>().gps.marker, None);
+}
+
+#[test]
+fn photo_mode_takes_the_keys_until_it_is_left() {
+    let mut app = app();
+    app.world_mut().write_message(Say { who: "Ann".into(), text: "Well, then.".into(), seconds: 60.0, kind: Spoken::Mission });
+    app.world_mut().resource_mut::<Hud>().feed.notice("Hello", false);
+    for key in [KeyCode::KeyP, KeyCode::ArrowDown, KeyCode::ArrowDown] {
+        press(&mut app, key);
+        change(&mut app, |k| k.release(key));
+    }
+    let photo = |app: &App| *app.world().resource::<PhotoMode>();
+    press(&mut app, KeyCode::Enter);
+    assert!(photo(&app).on && !photo(&app).shoot, "the press that chose it takes no picture");
+    assert_eq!(app.world().resource::<Pressed>().focus, Focus::Paused);
+    assert!(matches!(screen(&app), Screen::Nothing));
+    change(&mut app, |k| k.release(KeyCode::Enter));
+    app.world_mut().resource_mut::<Finder>().0 = Some(Framed { title: "Photo mode".into(), ..Default::default() });
+    press(&mut app, KeyCode::KeyD);
+    assert_eq!((photo(&app).go, photo(&app).shoot), (Vec2::X, false));
+    let Screen::Finder(shown) = screen(&app) else { panic!("no list") };
+    assert!(shown.line.text.is_empty() && shown.notice.text.is_empty(), "nothing said stands before the list");
+    press(&mut app, KeyCode::ArrowRight);
+    assert_eq!((photo(&app).tap, photo(&app).held), (1, 1));
+    press(&mut app, KeyCode::Space);
+    assert_eq!((photo(&app).tap, photo(&app).held, photo(&app).shoot), (0, 1, true));
+    app.update();
+    assert!(!photo(&app).shoot, "one picture for one press");
+    // Also while the player is taken away: the dark would hide the keys and the picture.
+    app.insert_resource(Curtain { dark: 0.8, arrested: true });
+    app.update();
+    assert!(matches!(screen(&app), Screen::Finder(_)));
+    press(&mut app, KeyCode::Escape);
+    assert_eq!(photo(&app), PhotoMode::default());
+    let Screen::Sheet(sheet) = screen(&app) else { panic!("no pause menu") };
+    assert_eq!((sheet.title.as_str(), sheet.rows[sheet.chosen].text.as_str()), ("Paused", "Photo mode"));
+}
+
+#[test]
+fn the_wheel_is_not_upside_down_when_the_look_is() {
+    let mut app = app();
+    app.world_mut().resource_mut::<Settings>().invert = true;
+    app.world_mut().resource_mut::<AccumulatedMouseMotion>().delta = Vec2::new(0.0, -20.0);
+    let look = |app: &mut App| {
+        app.update();
+        app.world().resource::<Pressed>().look.y
+    };
+    assert!(look(&mut app) < 0.0, "the mouse goes up and the view down");
+    app.world_mut().resource_mut::<Wheel>().0 = Some(crate::view::WheelShown::default());
+    assert!(look(&mut app) > 0.0, "the wheel points where the mouse goes");
+    app.world_mut().resource_mut::<Wheel>().0 = None;
+    assert!(look(&mut app) < 0.0);
+}
+
+#[test]
+fn the_breath_has_its_tip_until_it_is_held() {
+    let mut app = app();
+    app.world_mut().resource_mut::<Hud>().tips = Tips::from_json(&serde_json::json!(["controls", "weapons", "map"]));
+    app.world_mut().resource_mut::<Scope>().0 = true;
+    for _ in 0..80 {
+        app.update();
+    }
+    let tip = |app: &App| if let Screen::Play(p) = screen(app) { (p.tip.title.clone(), p.aim.scope) } else { panic!("not playing") };
+    assert_eq!(tip(&app), ("Sight".into(), true));
+    app.world_mut().resource_mut::<Bars>().0.insert("breath", Bar { text: "BREATH".into(), fill: 0.8, good: true });
+    app.world_mut().resource_mut::<Veil>().0 = 0.6;
+    app.update();
+    assert_eq!(tip(&app).0, "");
+    assert!(matches!(screen(&app), Screen::Play(p) if p.veil == 3 && p.bar.is_some()));
 }

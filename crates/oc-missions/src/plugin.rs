@@ -9,6 +9,7 @@ mod desk;
 mod scene;
 mod stage;
 mod story;
+mod strangers;
 #[cfg(test)]
 mod tests;
 mod town;
@@ -60,6 +61,7 @@ impl Plugin for MissionsPlugin {
             .init_resource::<Unarmed>();
         app.add_message::<DepotAlarm>().init_resource::<DepotRules>().init_resource::<StoryEnd>();
         app.add_message::<StartAt>().init_resource::<Step>();
+        app.add_message::<AppOpened>().add_message::<BackToPhone>().init_resource::<PhoneApps>();
         let waiting = |town: Option<Res<Town>>, desk: Option<Res<Desk>>| town.is_some() && desk.is_none();
         let ready = |town: Option<Res<Town>>, desk: Option<Res<Desk>>| town.is_some() && desk.is_some();
         app.add_systems(Update, open.in_set(Phase::Think).run_if(waiting));
@@ -119,6 +121,7 @@ pub struct Desk {
     stops: Vec<(String, i64)>,
     fire: crate::fire::Response,
     troupe: Troupe,
+    street: strangers::Street,
     heard: Heard,
     /// The player's health a moment ago; a hit puts the phone away.
     health: f32,
@@ -218,6 +221,7 @@ fn think(mut desk: ResMut<Desk>, mut stage: Stage, elsewhere: Option<Res<crate::
 
     desk::think(desk, &mut stage, &hero);
     story::think(desk, &mut stage, &hero);
+    strangers::think(desk, &mut stage, &hero);
     let unarmed = Unarmed(desk.story.as_ref().is_some_and(|s| s.playing() && s.run.mission.unarmed));
     stage.unarmed.set_if_neq(unarmed);
     let guest = desk.story.as_ref().is_some_and(|s| s.playing() && s.run.mission.depot && !s.run.tags.contains(SEEN));
@@ -258,6 +262,7 @@ fn restore(desk: &mut Desk, stage: &mut Stage) {
 /// Whatever is on ends, and nobody and nothing of it stays.
 fn drop_all(desk: &mut Desk, stage: &mut Stage) {
     desk.troupe.clear(None, stage);
+    strangers::reset(desk);
     if let Some(mut story) = desk.story.take()
         && story.close(stage)
     {
