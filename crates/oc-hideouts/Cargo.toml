@@ -20,5 +20,9 @@ oc-contract = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 
+[dev-dependencies]
+# Tests the plugin too, as long as the game does not use this crate and switch it on.
+oc-hideouts = { path = ".", features = ["game"] }
+
 [lints]
 workspace = true
