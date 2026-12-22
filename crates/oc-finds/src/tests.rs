@@ -254,7 +254,7 @@ fn everything_is_paid_for_once() {
     assert_eq!(book.jumped(&jump(0, 20.0, 1.0)), Paid { dollars: RAMPS[0].pays + 100, first: true, all: false });
     assert_eq!(book.jumped(&jump(0, 20.5, 0.0)).dollars, 0);
     assert_eq!(book.jumped(&jump(0, 25.0, 0.0)), Paid { dollars: 30, first: false, all: false });
-    let last = (1..RAMPS.len()).map(|k| book.jumped(&jump(k, 15.0, 0.0))).last().unwrap();
+    let last = (1..RAMPS.len()).fold(Paid::default(), |_, k| book.jumped(&jump(k, 15.0, 0.0)));
     assert!(last.all && last.dollars == RAMPS[14].pays + ALL_JUMPS);
 
     let c = &COURSES[2];

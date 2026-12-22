@@ -10,7 +10,12 @@ mod tally;
 #[cfg(test)]
 mod tests;
 
-use crate::{book::Book, jumps::Watch, trials::Run, wants::*};
+use crate::{
+    book::Book,
+    jumps::Watch,
+    trials::Run,
+    wants::{Beside, Facts, GATES, Gate, Launch, Pace, Page, Scene},
+};
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_contract::*;
 
