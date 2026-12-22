@@ -238,7 +238,7 @@ pub struct Boat {
     pub roll: f32,
     pub velocity: Vec3,
     pub turn: f32,
-    tip: Vec2,
+    pub(crate) tip: Vec2,
     /// What the engine and the rudder really do; they follow the hands.
     pub throttle: f32,
     pub helm: f32,
@@ -258,7 +258,7 @@ pub struct Boat {
     pub aground: f32,
     /// Lies at its line or anchor here.
     pub tied: Option<(Vec2, f32)>,
-    dry: f32,
+    pub(crate) dry: f32,
 }
 
 pub fn ahead(yaw: f32) -> Vec2 {
