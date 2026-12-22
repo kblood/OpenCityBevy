@@ -144,7 +144,7 @@ pub fn command(
             // Teams of the hunt before are not needed any more, unless somebody is still about.
             p.teams.retain(|id, _| *id == super::GUARDS || left > 0);
             out.radio(hunt::WARNING);
-            out.notice.write(Notice { text: "THE ARMY IS COMING".into(), big: true });
+            out.notice.write(Notice { text: "THE ARMY IS COMING".into(), big: true, answer: false });
             out.more.hunt.write(HuntEvent::Began);
         }
         hunt::Order::Send(g) if now >= p.next_try => {

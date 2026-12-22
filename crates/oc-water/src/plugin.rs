@@ -699,7 +699,7 @@ fn move_boats(
                     rings.add(at, 2.0 + size, clock.seconds);
                 }
                 boat::News::Leaks if mine => {
-                    notice.write(Notice { text: "THE BOAT IS TAKING IN WATER".into(), big: false });
+                    notice.write(Notice { text: "THE BOAT IS TAKING IN WATER".into(), big: false, answer: false });
                 }
                 boat::News::Leaks => {}
                 boat::News::Sunk => {
@@ -711,7 +711,7 @@ fn move_boats(
                     rings.add(r.boat.at, 5.0, clock.seconds);
                     sound.write(PlaySound { name: "plunge".into(), at: Some(r.boat.at), volume: 1.0, pitch: 0.7 });
                     if mine {
-                        notice.write(Notice { text: "THE BOAT IS GONE".into(), big: false });
+                        notice.write(Notice { text: "THE BOAT IS GONE".into(), big: false, answer: false });
                     }
                 }
             }

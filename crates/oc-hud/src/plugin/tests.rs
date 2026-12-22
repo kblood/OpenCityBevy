@@ -116,6 +116,26 @@ fn spoken_lines_keep_their_kind() {
 }
 
 #[test]
+fn answers_show_at_once_and_after_loading() {
+    let mut app = app();
+    let shown = |app: &App| {
+        let Screen::Play(shown) = screen(app) else { panic!("not playing") };
+        shown.notice.text.clone()
+    };
+    app.world_mut().write_message(Notice { text: "+$1,000".into(), big: false, answer: false });
+    app.update();
+    assert_eq!(shown(&app), "+$1,000");
+    app.world_mut().write_message(Notice { text: "Autosaved".into(), big: false, answer: false });
+    app.world_mut().write_message(Notice { text: "Game saved".into(), big: false, answer: true });
+    app.update();
+    assert_eq!(shown(&app), "Game saved");
+    app.world_mut().write_message(Restored);
+    app.world_mut().write_message(Notice { text: "Loaded".into(), big: false, answer: true });
+    app.update();
+    assert_eq!(shown(&app), "Loaded");
+}
+
+#[test]
 fn facts_show_and_only_changes_touch_the_picture() {
     let mut app = app();
     for _ in 0..3 {
@@ -128,7 +148,7 @@ fn facts_show_and_only_changes_touch_the_picture() {
         before != app.world().resource::<Assets<Image>>().iter().next().unwrap().1.data
     };
     assert!(!changed(&mut app), "nothing happened");
-    app.world_mut().write_message(Notice { text: "Hello".into(), big: false });
+    app.world_mut().write_message(Notice { text: "Hello".into(), big: false, answer: false });
     app.world_mut().write_message(Setback { arrested: false });
     app.world_mut().resource_mut::<Wallet>().cash = 620;
     app.world_mut().resource_mut::<Wanted>().stars = 2;

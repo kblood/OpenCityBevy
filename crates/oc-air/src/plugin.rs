@@ -567,7 +567,7 @@ fn fly(
             news.effect.write(Effect { kind, at, way: Vec3::Y * 2.0, size: (speed / 10.0).clamp(0.4, 1.5) });
         }
         if mine && blades > 0.0 && a.craft.blades <= 0.0 {
-            news.notice.write(Notice { text: "THE ROTOR IS GONE".into(), big: false });
+            news.notice.write(Notice { text: "THE ROTOR IS GONE".into(), big: false, answer: false });
         }
         if a.craft.soaked > 0.0 {
             if soaked == 0.0 {
@@ -575,7 +575,7 @@ fn fly(
                 news.effect.write(Effect { kind: Fx::Splash, at, way: Vec3::Y * 4.0, size: 2.0 });
                 news.sound.write(PlaySound { name: "splash".into(), at: Some(at), volume: 1.0, pitch: 0.7 });
                 if mine {
-                    news.notice.write(Notice { text: "IT IS SINKING · F  GET OUT".into(), big: false });
+                    news.notice.write(Notice { text: "IT IS SINKING · F  GET OUT".into(), big: false, answer: false });
                 }
             }
             if a.craft.soaked > FLOODED {

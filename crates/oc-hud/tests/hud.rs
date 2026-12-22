@@ -555,6 +555,25 @@ fn notices_and_lines_take_turns() {
     assert_eq!((dollars(-1234567), clock(64.2)), ("-$1,234,567".into(), "1:05".into()));
 }
 
+#[test]
+fn an_answer_takes_the_place_of_the_notice_that_is_up() {
+    let mut f = Feed::default();
+    for text in ["+$1,000", "Autosaved", "Game saved", "Your takings are waiting"] {
+        f.notice(text, false);
+    }
+    f.step(0.3);
+    f.answer("Game saved", false);
+    assert_eq!(f.first_notice().text, "Game saved", "at once");
+    let mut order = vec!["Game saved".to_string()];
+    for _ in 0..200 {
+        f.step(0.05);
+        if order.last() != Some(&f.first_notice().text) {
+            order.push(f.first_notice().text);
+        }
+    }
+    assert_eq!(order, ["Game saved", "Autosaved", "Your takings are waiting", ""], "the others keep their turn");
+}
+
 /// Steps until nothing is said any more: what was shown, and when it came.
 fn told(f: &mut Feed) -> Vec<(String, f32)> {
     let (mut said, mut time) = (Vec::<(String, f32)>::new(), 0.0);
