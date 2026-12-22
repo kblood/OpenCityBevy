@@ -161,16 +161,16 @@ fn police(
     mut rotors: Query<(&Rotor, &mut Transform), Without<Helicopter>>,
 ) {
     let place = |b: &Body| Transform::from_translation(b.at).with_rotation(Quat::from_rotation_y(b.yaw));
-    let tag = MeshTag::new(TAG_TINT | 0xff_ffff);
+    let tag = || MeshTag::new(TAG_TINT | 0xff_ffff);
     for (e, body, strip) in &new {
         let hull = dress(&stage, &mut meshes, boxes(strip.map_or(&shapes::HELICOPTER[..], |s| &s.shape)));
-        commands.entity(e).try_insert((hull, tag, place(body), Visibility::Visible));
+        commands.entity(e).try_insert((hull, tag(), place(body), Visibility::Visible));
         if strip.is_some() {
             continue;
         }
         for (tail, at, blocks) in [(false, shapes::ROTOR_AT, &shapes::ROTOR[..]), (true, shapes::TAIL_AT, &shapes::TAIL[..])] {
             let drawn = dress(&stage, &mut meshes, boxes(blocks));
-            commands.spawn((drawn, tag, Transform::from_translation(at), Visibility::Inherited, Rotor { tail }, ChildOf(e)));
+            commands.spawn((drawn, tag(), Transform::from_translation(at), Visibility::Inherited, Rotor { tail }, ChildOf(e)));
         }
     }
     for (body, mut at) in &mut moving {

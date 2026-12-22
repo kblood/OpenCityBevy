@@ -561,7 +561,8 @@ fn move_all(
         let mut knocked = *knocked;
         let mut motion = *motion;
         if let Some((change, _)) = shoved.get(&entity) {
-            walker.throw(walker.velocity + flat(*change), walker.fall.max(0.0) + change.y);
+            let (velocity, fall) = (walker.velocity + flat(*change), walker.fall.max(0.0) + change.y);
+            walker.throw(velocity, fall);
             if change.length() > 3.0 {
                 (knocked.limp, knocked.down, motion) = (true, knocked.down.max(1.4), Motion::Free);
             }

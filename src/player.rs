@@ -5,7 +5,7 @@ use crate::{
     collide::{World, stay_in_world},
 };
 use bevy::{
-    math::{Quat, Vec2, Vec3},
+    math::{Vec2, Vec3},
     prelude::Component,
 };
 

@@ -2,7 +2,7 @@
 //! HUD come from their own systems and meet here. Nothing here changes the rules.
 
 use crate::{
-    car::{Car, Model},
+    car::Car,
     citymesh,
     core::{Built, Fleet},
     game::{Arrived, CARS, Game, Loader, car_file},
