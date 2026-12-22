@@ -294,6 +294,11 @@ impl Pool {
         }
     }
 
+    /// One puff of tyre smoke in a colour of its own.
+    pub fn coloured(&mut self, at: Vec3, way: Vec3, hex: u32) {
+        let v = drift(way) * self.roll.between(0.7, 1.1);
+        self.puff(at, v, hex, (0.16, 0.95), 2.2, 0.72);
+    }
     fn puff(&mut self, at: Vec3, velocity: Vec3, hex: u32, size: (f32, f32), life: f32, solid: f32) {
         let sprite = self.one(PUFFS);
         let life = life * self.roll.between(0.85, 1.2);

@@ -294,6 +294,8 @@ pub struct Game {
     pub at_wheel: Option<Entity>,
     /// Where the camera belongs while the player flies.
     pub flight: Option<oc_air::wants::Look>,
+    /// Where it belongs while the player looks at a car in the workshop.
+    pub turntable: Option<oc_air::wants::Look>,
     pub ride: Option<Ride>,
     /// The car the player left last; it is not cleaned away.
     pub last_car: Option<Entity>,
@@ -318,6 +320,7 @@ impl Game {
             driving: None,
             eye: Eye { yaw: 0.0, pitch: 0.17, boom: 4.6, side: 0.0, idle: 9.0, place: Vec3::Y, fov: 59f32.to_radians(), roll: 0.0 },
             flight: None,
+            turntable: None,
             ready: false,
             me: Entity::PLACEHOLDER,
             at_wheel: None,
@@ -367,7 +370,7 @@ impl Game {
         use std::f32::consts::{PI, TAU};
         let ease = |rate: f32| 1.0 - (-rate * dt).exp();
         let (anchor, side, back, fov);
-        if let Some(f) = self.flight {
+        if let Some(f) = self.turntable.or(self.flight) {
             if self.eye.idle > 1.1 {
                 self.eye.yaw += ((f.yaw - self.eye.yaw + PI).rem_euclid(TAU) - PI) * ease(3.0);
                 self.eye.pitch += (f.pitch - self.eye.pitch) * ease(2.5);

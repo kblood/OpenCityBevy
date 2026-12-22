@@ -13,7 +13,7 @@ use crate::stage::{Scene, Spec, Stage};
 use crate::steps::{self, Foot, Ground, Walker};
 use crate::synth::{self, Chance};
 use crate::table::{self, Sound, Takes};
-use crate::wants::{Group, Hum, Inside, Lightning, Muted, RadioNews, RadioNow, Room, Tank, Volumes, Wields};
+use crate::wants::{Group, Hum, Inside, Lightning, Muted, OwnHorn, RadioNews, RadioNow, Room, Tank, Volumes, Wields};
 use bank::Bank;
 use bevy::audio::{AddAudioSource, AudioPlayer, AudioPlugin, AudioSink, AudioSource, ChannelCount, Decodable, SampleRate, Source};
 use bevy::ecs::system::SystemParam;
@@ -613,6 +613,7 @@ fn cars(
     mut crashes: MessageReader<Crash>,
     vehicles: Query<(Entity, &Body, &Vehicle, Option<&Pedals>)>,
     hums: Query<(Entity, &Body, &Hum, Option<&Vehicle>)>,
+    horns: Query<&OwnHorn>,
     mut known: Local<HashMap<Entity, Heard>>,
 ) {
     let studio = &mut *studio;
@@ -760,12 +761,13 @@ fn cars(
                 studio.hold((holder, part::SKID), "skid", at, slide, (0.85 + 0.3 * slide) * pitch, 0.12);
             }
         }
-        if vehicle.horn {
+        let horn = horns.get(car).ok();
+        if vehicle.horn || horn.is_some_and(|h| h.sounding) {
             heard.horn = heard.horn.max(drive::SHORTEST_HORN);
         }
         if heard.horn > 0.0 {
             heard.horn -= clock.dt;
-            let (name, own_pitch, gain) = drive::horn(&vehicle.model);
+            let (name, own_pitch, gain) = horn.map_or_else(|| drive::horn(&vehicle.model), |h| (h.sound, h.pitch, h.volume));
             studio.hold((holder, part::HORN), name, at, gain, own_pitch * pitch, 0.09);
         }
         if vehicle.siren && sirens < 2 {

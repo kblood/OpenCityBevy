@@ -28,6 +28,14 @@ pub struct Fix {
     pub paint: Option<u32>,
 }
 
+/// He asked for tuning in the respray bay: our menu is shut, open the workshop's page for the car he sits in. **The workshop
+/// answers.** This crate answers the menu itself again as soon as he leaves that page.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Workshop {
+    pub car: Entity,
+    pub place: &'static str,
+}
+
 /// It is this day and hour now, after loading. **The weather system answers**, as it owns both.
 #[derive(Message, Clone, Copy, Debug)]
 pub struct SetClock {

@@ -164,10 +164,14 @@ pub struct Worn {
     pub pull: f32,
     /// Newtons against the way it rolls.
     pub drag: f32,
+    /// What the workshop fitted: times the braking, the tyres' answer to the steering, and the lean.
+    pub bite: f32,
+    pub stiff: f32,
+    pub lean: f32,
 }
 impl Default for Worn {
     fn default() -> Worn {
-        Worn { power: 1.0, top: f32::MAX, pull: 0.0, drag: 0.0 }
+        Worn { power: 1.0, top: f32::MAX, pull: 0.0, drag: 0.0, bite: 1.0, stiff: 1.0, lean: 1.0 }
     }
 }
 
@@ -333,9 +337,11 @@ impl Car {
 
         // Forces along the car.
         let roll_sign = vx.clamp(-1.0, 1.0);
-        let brakes = 4.0 * t.brake * GRIP * self.grip * brake;
-        let mut front_x = (engine * (1.0 - t.rear_drive) - brakes * 0.62 * roll_sign).clamp(-front_limit, front_limit);
-        let mut rear_x = (engine * t.rear_drive - brakes * 0.38 * roll_sign).clamp(-rear_limit, rear_limit);
+        let bite = if brake > 0.0 { self.worn.bite } else { 1.0 };
+        let brakes = 4.0 * t.brake * GRIP * self.grip * brake * bite;
+        let (front_most, rear_most) = (front_limit * bite, rear_limit * bite);
+        let mut front_x = (engine * (1.0 - t.rear_drive) - brakes * 0.62 * roll_sign).clamp(-front_most, front_most);
+        let mut rear_x = (engine * t.rear_drive - brakes * 0.38 * roll_sign).clamp(-rear_most, rear_most);
         let mut rear_side = 1.0;
         if pedals.handbrake {
             rear_x = -(2.0 * t.handbrake).min(rear_limit * 0.75) * roll_sign;
@@ -346,7 +352,7 @@ impl Car {
         let speed = vx.abs().max(2.0);
         let side = |slip: f32, limit: f32, along: f32| {
             let room = (limit * limit - along * along).max(limit * limit * 0.09).sqrt();
-            let stiff = 2.0 * t.cornering * 1.35;
+            let stiff = 2.0 * t.cornering * 1.35 * self.worn.stiff;
             -room * (stiff * slip / room).tanh()
         };
         let front_slip = ((vy + a * self.yaw_rate) / speed).atan() - self.steer * vx.signum();
@@ -384,7 +390,7 @@ impl Car {
         }
 
         // Lean for show: nose down under braking, out of the turn.
-        let want = Vec2::new((-ax * 0.0052).clamp(-0.05, 0.05), (self.yaw_rate * vx * 0.0058).clamp(-0.07, 0.07));
+        let want = Vec2::new((-ax * 0.0052).clamp(-0.05, 0.05), (self.yaw_rate * vx * 0.0058).clamp(-0.07, 0.07)) * self.worn.lean;
         self.lean += (want - self.lean) * (1.0 - (-8.0 * dt).exp());
         if self.resting_lean(want) {
             self.lean = Vec2::ZERO;

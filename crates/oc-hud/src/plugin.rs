@@ -522,7 +522,8 @@ fn menu_sheet(menu: &Menu, wallet: Option<&Wallet>) -> Sheet {
         rows: menu.rows.iter().map(row).collect(),
         chosen: menu.chosen.min(menu.rows.len().saturating_sub(1)),
         note: menu.note.clone(),
-        look: Look::Panel,
+        // The workshop shows the car beside its list.
+        look: if menu.owner == "workshop" { Look::Side } else { Look::Panel },
         ..Default::default()
     }
 }

@@ -45,6 +45,7 @@ impl Plugin for EconomyPlugin {
         app.add_message::<wants::Blocks>()
             .add_message::<wants::ClearWanted>()
             .add_message::<wants::Fix>()
+            .add_message::<wants::Workshop>()
             .add_message::<wants::SetClock>()
             .add_message::<wants::Witnessed>()
             .add_message::<wants::SaveSlot>()

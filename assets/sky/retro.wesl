@@ -162,6 +162,7 @@ const LAMP: u32 = 4u;
 const SKY: u32 = 5u;
 const CAR: u32 = 6u;
 const BLOB: u32 = 7u;
+const COAT: u32 = 8u;
 const LIT_COOL: u32 = 9u;
 const PANE: u32 = 10u;
 const TRUNK: u32 = 11u;
@@ -173,6 +174,8 @@ const TAG_BRAKE: u32 = 0x2000000u;
 const TAG_LAMPS: u32 = 0x4000000u;
 const TAG_SEE_THROUGH: u32 = 0x8000000u;
 const TAG_TINT: u32 = 0x10000000u;
+// 0 to 3 from here on: how dark the glass of a car is.
+const SHADE_SHIFT: u32 = 29u;
 
 struct Vertex {
     @builtin(instance_index) instance: u32,
@@ -306,11 +309,12 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         if (r > 1.0 || threshold > f32(in.tag & 255u) / 255.0 * (0.30 - 0.13 * r + 0.16 * arms)) { discard; }
         let tip = textureSampleLevel(skins, skins_sampler, in.colour.rg, in.layer, 0.0).rgb;
         base = mix(vec3<f32>(0.24, 0.25, 0.27), tip, 0.6 * step(0.955, r));
-    } else if (in.code == CAR || in.code == PANE) {
+    } else if (in.code == CAR || in.code == PANE || in.code == COAT) {
         base = texel.rgb;
         let a = u32(texel.a * 255.0 + 0.5);
         if (a > 100u && a < 160u) {
             base = texel.rgb * vec3<f32>(f32((in.tag >> 16u) & 255u), f32((in.tag >> 8u) & 255u), f32(in.tag & 255u)) / 255.0;
+            if (in.code == COAT) { base = texel.rgb * in.colour; }
             shine = 0.16;
         } else if (a > 50u && a < 80u) {
             glow = select(0.0, 1.0, (in.tag & TAG_LAMPS) != 0u);
@@ -319,6 +323,7 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
             if ((in.tag & TAG_BRAKE) != 0u) { glow = 1.0; base = vec3<f32>(1.0, 0.16, 0.1); }
         } else if (texel.b > texel.r + 0.05) {
             shine = 0.35;
+            base *= 1.0 - 0.36 * f32((in.tag >> SHADE_SHIFT) & 3u);
         }
     } else if ((in.tag & TAG_TINT) != 0u) {
         base *= vec3<f32>(f32((in.tag >> 16u) & 255u), f32((in.tag >> 8u) & 255u), f32(in.tag & 255u)) / 255.0;
@@ -363,7 +368,7 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     var reflects = 0.0;
     var soft = 0.0;
     let steep = pow(1.0 - clamp(-eye.y, 0.0, 1.0), 3.0);
-    if (look.wet.x > 0.0 && n.y > 0.7 && (in.tag & TAG_TINT) == 0u && in.code != CAR) {
+    if (look.wet.x > 0.0 && n.y > 0.7 && (in.tag & TAG_TINT) == 0u && in.code != CAR && in.code != COAT) {
         let street = in.layer >= 1u && in.layer <= 3u;
         base *= 1.0 - look.wet.x * select(0.14, 0.30, street);
         if (street && flat_ground) {

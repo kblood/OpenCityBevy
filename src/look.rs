@@ -24,6 +24,8 @@ pub const LAMP: u8 = 4;
 pub const SKY: u8 = 5;
 pub const CAR: u8 = 6;
 pub const BLOB: u8 = 7;
+/// Like a car, but painted in the colour of the vertex, not of the tag: the second colour.
+pub const COAT: u8 = 8;
 pub const LIT_COOL: u8 = 9;
 /// Like a car, but only every other pixel is there: panes of aircraft.
 pub const PANE: u8 = 10;
@@ -41,6 +43,8 @@ pub const TAG_LAMPS: u32 = 0x0400_0000;
 pub const TAG_SEE_THROUGH: u32 = 0x0800_0000;
 /// The low 24 bits are a colour; the object also takes the baked ground shadow.
 pub const TAG_TINT: u32 = 0x1000_0000;
+/// Times 0 to 3: how dark the glass of a car is.
+pub const TAG_SHADE: u32 = 0x2000_0000;
 
 /// Texture layers. `CARS` is the first of the car skins.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

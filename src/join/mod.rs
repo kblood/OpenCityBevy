@@ -17,7 +17,9 @@ pub mod saves;
 pub mod shapes;
 pub mod solids;
 pub mod talk;
+pub mod tuned;
 pub mod water;
+pub mod workshop;
 
 /// All joins but the drawing, which is [`shapes::ShapesPlugin`]. Add it after the systems.
 pub struct JoinPlugin {
@@ -88,5 +90,6 @@ impl Plugin for JoinPlugin {
             .add_systems(Startup, air::lamps)
             .init_resource::<solids::Hidden>()
             .init_resource::<solids::Dark>();
+        app.add_plugins(workshop::WorkshopJoin);
     }
 }

@@ -18,6 +18,7 @@ use oc_figures::wants::Rides;
 use oc_missions::sea;
 use oc_vehicles::{bike::Bike, damage::Handling, wants::Shove};
 use oc_water::wants::Footing;
+use oc_workshop::{tune::Drive, wants::Tuned};
 use std::{
     collections::HashMap,
     sync::Arc,
@@ -504,6 +505,7 @@ type CarRow = (
     &'static Owner,
     Option<&'static Handling>,
     Option<&'static mut Bike>,
+    Option<&'static Tuned>,
 );
 type PersonRow = (
     Entity,
@@ -540,7 +542,7 @@ pub(crate) fn move_all(
     let sim = &mut moves.sim;
     sim.clear();
     let grip = 1.0 - 0.3 * weather.wet.clamp(0.0, 1.0);
-    for (entity, body, motion, pedals, vehicle, built, mut car, owner, handling, mut bike) in &mut cars {
+    for (entity, body, motion, pedals, vehicle, built, mut car, owner, handling, mut bike, tuned) in &mut cars {
         let model = &fleet.models[built.model];
         if *motion == Motion::Guided {
             car.follow(model, body.at, body.yaw, flat(body.velocity), clock.dt);
@@ -565,8 +567,10 @@ pub(crate) fn move_all(
         }
         let runs = vehicle.shape > 0.0;
         let mut copy = car.clone();
-        copy.grip = grip * handling.map_or(1.0, |h| h.grip);
-        copy.worn = handling.map_or(Worn::default(), |h| Worn { power: h.power, top: h.top, pull: -h.pull, drag: h.drag });
+        let fitted = tuned.map_or(Drive::default(), |t| t.0.drive(weather.wet, car.speed()));
+        copy.grip = grip * handling.map_or(1.0, |h| h.grip) * fitted.grip;
+        let worn = handling.map_or(Worn::default(), |h| Worn { power: h.power, top: h.top, pull: -h.pull, drag: h.drag, ..default() });
+        copy.worn = Worn { power: worn.power * fitted.power, bite: fitted.bite, stiff: fitted.stiff, lean: fitted.lean, ..worn };
         let mut motion = *motion;
         if let Some((change, spin)) = shoved.get(&entity) {
             copy.shove(*change, *spin);
@@ -629,7 +633,7 @@ pub(crate) fn move_all(
     sim.step(&fleet.models, Land::new(&town.solids, footing.as_deref()), flat(centre.0), clock.dt);
 
     for a in &sim.autos {
-        let Ok((_, mut body, mut motion, _, _, mut built, mut car, _, _, bike)) = cars.get_mut(a.entity) else { continue };
+        let Ok((_, mut body, mut motion, _, _, mut built, mut car, _, _, bike, _)) = cars.get_mut(a.entity) else { continue };
         if a.moved {
             let v = a.car.velocity;
             (body.at, body.yaw) = (a.car.middle(&fleet.models[a.model]), a.car.yaw);
