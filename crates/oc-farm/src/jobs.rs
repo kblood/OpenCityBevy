@@ -170,6 +170,8 @@ pub struct Work {
     pub offer: Option<(Job, f64)>,
     /// The hour, counted from the first day, from which each is there again.
     pub again: [f64; 5],
+    /// What it needs is not at the farm: the van, the tractor.
+    pub missing: [bool; 5],
     /// How often each was done.
     pub count: [u32; 5],
     /// Until when nobody here talks about work, in seconds.
@@ -181,7 +183,7 @@ pub struct Work {
 }
 
 /// So many hours until the same work is there again, and until the hens have laid.
-const HOURS: f64 = 6.0;
+pub const HOURS: f64 = 6.0;
 const EGG_HOURS: f64 = 20.0;
 /// How long an offer holds.
 const HOLDS: f64 = 9.0;
@@ -196,7 +198,17 @@ pub struct When {
 
 impl Work {
     pub fn new(seed: u64) -> Work {
-        Work { task: None, offer: None, again: [0.0; 5], count: [0; 5], angry: -1.0, said: [0; 3], luck: Luck(seed), harrowed: None }
+        Work {
+            task: None,
+            offer: None,
+            again: [0.0; 5],
+            missing: [false; 5],
+            count: [0; 5],
+            angry: -1.0,
+            said: [0; 3],
+            luck: Luck(seed),
+            harrowed: None,
+        }
     }
     pub fn on(&self, job: Job) -> Option<&Task> {
         self.task.as_ref().filter(|t| t.job == job)
@@ -224,10 +236,14 @@ impl Work {
         let jobs = who.jobs();
         let last = self.offer.filter(|o| o.0.who() == who).and_then(|o| jobs.iter().position(|j| *j == o.0));
         let from = last.map_or(0, |i| i + 1);
-        let next = (0..jobs.len()).map(|i| jobs[(from + i) % jobs.len()]).find(|j| now.hours >= self.again[*j as usize]);
+        let due = |j: &Job| now.hours >= self.again[*j as usize];
+        let next = (0..jobs.len()).map(|i| jobs[(from + i) % jobs.len()]).find(|j| due(j) && !self.missing[*j as usize]);
         if let Some(job) = next {
             self.offer = Some((job, now.seconds + HOLDS));
             return job.words()[0];
+        }
+        if jobs.iter().any(due) {
+            return "There is work, but what it needs has gone for a drive. Ask again when it stands here.";
         }
         let said = &mut self.said[who as usize];
         *said += 1;
@@ -236,7 +252,8 @@ impl Work {
 
     /// The offer of this one that still holds.
     pub fn offered(&self, who: Who, now: When) -> Option<Job> {
-        self.offer.filter(|o| o.0.who() == who && now.seconds < o.1 && self.task.is_none()).map(|o| o.0)
+        let holds = |o: &(Job, f64)| o.0.who() == who && now.seconds < o.1 && !self.missing[o.0 as usize];
+        self.offer.filter(|o| holds(o) && self.task.is_none()).map(|o| o.0)
     }
 
     /// Takes what is offered. What is said then.

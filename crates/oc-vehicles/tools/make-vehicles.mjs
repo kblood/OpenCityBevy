@@ -338,7 +338,7 @@ const CARS = [
     },
   },
   {
-    // The farm's: small wheels in front; the ones behind are only the rims, and the big tyres round them belong to the body.
+    // The farm's: small wheels in front and big ones behind, each as large as its hub is high. The game draws all four.
     id: 'burdock_tractor', name: 'Burdock Tractor', size: [2.1, 2.62, 4.3], z: [-2.6, 1.7], belly: 0.36, wheelRadius: 0.42, rearHub: 0.8, track: 1.56, axles: [1.15, -1.05], base: 'paint',
     seats: [[0.24, 0.86, -0.72], [-0.24, 0.86, -0.72]],
     tuning: { massKg: 2600, wheelbaseM: 2.2, trackM: 1.56, centerM: [0, 0.8, -0.2], grip: 0.92, corneringStiffnessN: 60000, brakeN: 9000, handbrakeN: 9000, handbrakeGrip: 0.6, maxSteerRad: 0.78,
@@ -359,16 +359,6 @@ const CARS = [
       mesh.box([-0.52, 1.42, 0.25], [0.52, 1.46, 0.3], 'trim'); mesh.box([-0.52, 0.86, -1.26], [0.52, 1.3, -1.2], null);
       for (const x of [-1, 1]) {
         const side = (a, b) => [Math.min(x * a, x * b), Math.max(x * a, x * b)];
-        // The big tyre: a ring of rubber round the rim that turns.
-        const [x0, x1] = side(0.6, 0.98), n = 18, hub = [0.8, -1.05];
-        const at = (px, r, i) => { const t = i / n * 2 * Math.PI; return [px, hub[0] + Math.cos(t) * r, hub[1] + Math.sin(t) * r]; };
-        for (let i = 0; i < n; i++) {
-          mesh.quad(at(x0 + 0.03, 0.8, i), at(x0 + 0.03, 0.8, i + 1), at(x1 - 0.03, 0.8, i + 1), at(x1 - 0.03, 0.8, i), i % 2 ? 'black' : 'trim');
-          mesh.quad(at(x1 - 0.03, 0.8, i), at(x1 - 0.03, 0.8, i + 1), at(x1, 0.72, i + 1), at(x1, 0.72, i), 'black'); mesh.quad(at(x1, 0.72, i), at(x1, 0.72, i + 1), at(x1, 0.4, i + 1), at(x1, 0.4, i), 'trim');
-          mesh.quad(at(x0, 0.72, i), at(x0, 0.72, i + 1), at(x0 + 0.03, 0.8, i + 1), at(x0 + 0.03, 0.8, i), 'black'); mesh.quad(at(x0, 0.4, i), at(x0, 0.4, i + 1), at(x0, 0.72, i + 1), at(x0, 0.72, i), 'trim');
-        }
-        // The rim behind the small wheel, so that nobody looks through.
-        mesh.tube([x > 0 ? 0.62 : -0.62, ...hub], [x > 0 ? 0.68 : -0.68, ...hub], 0.42, 0.42, 14, 'metal');
         // Mudguards with a lamp each, and a step.
         const [m0, m1] = side(0.56, 1.03);
         mesh.box([m0, 1.64, -1.5], [m1, 1.7, -0.6], null); mesh.quad([m0, 1.7, -0.6], [m0, 1.4, -0.24], [m1, 1.4, -0.24], [m1, 1.7, -0.6]); mesh.quad([m1, 1.64, -0.6], [m1, 1.34, -0.24], [m0, 1.34, -0.24], [m0, 1.64, -0.6], 'trim');
@@ -507,7 +497,7 @@ function preview(items) {
 /** Plain wheels for the preview; the game draws its own. */
 function wheelsOf(car, skin) {
   const m = new Mesh((_, s) => () => [(66 + SWATCH.indexOf(s) * 4) / SIZE, 126 / SIZE]);
-  for (const [x, y, z] of car.wheels) { m.tube([x - 0.1, y, z], [x + 0.1, y, z], car.wheelRadius, car.wheelRadius, 12, 'black'); m.tube([x - 0.11, y, z], [x + 0.11, y, z], car.wheelRadius * 0.6, car.wheelRadius * 0.6, 10, 'metal'); }
+  for (const [x, y, z] of car.wheels) { m.tube([x - 0.1, y, z], [x + 0.1, y, z], y, y, 12, 'black'); m.tube([x - 0.11, y, z], [x + 0.11, y, z], y * 0.6, y * 0.6, 10, 'metal'); }
   return m.triangles;
 }
 /** Where drag and drive meet, m/s: the same sum the driving model makes. */

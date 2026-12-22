@@ -60,6 +60,8 @@ pub struct Beast {
     from: Vec2,
     /// When it bites or runs again.
     pub again: f32,
+    /// How long somebody has stood right against it.
+    touch: f32,
 }
 impl Beast {
     pub fn at(&self) -> Vec2 {
@@ -80,6 +82,8 @@ pub struct Hero {
     pub at: Vec2,
     pub velocity: Vec2,
     pub on_foot: bool,
+    /// On their feet and not held: whoever lies on the ground is left alone.
+    pub free: bool,
     /// Carries a bucket of feed.
     pub feed: bool,
 }
@@ -210,7 +214,7 @@ impl Herds {
         let list = crowd().map(|(kind, coat, size, herd)| {
             let mut f = Figure { size, ..Figure::new(kind, coat, Vec3::ZERO, luck.between(-3.1, 3.1)) };
             f.seed = luck.between(0.0, 50.0);
-            Beast { herd, f, room: 0, doing: Doing::Stand, goal: None, until: 0.0, from: Vec2::X, again: 0.0 }
+            Beast { herd, f, room: 0, doing: Doing::Stand, goal: None, until: 0.0, from: Vec2::X, again: 0.0, touch: 0.0 }
         });
         let list: Vec<Beast> = list.collect();
         // Only what stands free inside the rooms counts; walls and fences lie outside of them.
@@ -594,7 +598,7 @@ impl Herds {
         let time = self.time;
         let b = &mut self.list[i];
         let at = b.at();
-        let near = s.hero.filter(|h| h.on_foot && inside(h.at, &BULL_FIELD));
+        let near = s.hero.filter(|h| h.on_foot && h.free && inside(h.at, &BULL_FIELD));
         match b.doing {
             Doing::Down => {}
             Doing::Paw => {
@@ -639,10 +643,17 @@ impl Herds {
     fn goose(&mut self, i: usize, s: &Senses, out: &mut Vec<News>) {
         let time = self.time;
         let b = &mut self.list[i];
-        let Some(h) = s.hero.filter(|h| h.on_foot) else { return };
+        // With a goal it follows a bucket, without one it is angry.
+        let on = b.doing == Doing::Follow && b.goal.is_none();
+        let Some(h) = s.hero.filter(|h| h.on_foot && h.free && !h.feed) else {
+            // Gone, in a car, or on the ground: it has won.
+            if on {
+                (b.doing, b.until, b.again) = (Doing::Stand, time + 1.0, time + 5.0);
+            }
+            return;
+        };
         let far = h.at.distance(b.at());
-        let on = b.doing == Doing::Follow;
-        if !b.up() || b.doing == Doing::Flee || h.feed {
+        if !b.up() || b.doing == Doing::Flee {
             return;
         }
         if on && (far > GEESE_FAR || !inside(h.at, &b.herd.rooms()[0].plot)) {
@@ -691,7 +702,8 @@ impl Herds {
         let place = if off.abs() > 0.5 {
             who + ahead(from.x.atan2(from.y) + 0.45 * off.signum()) * (reach + 8.0)
         } else {
-            who + back * (reach + 2.5)
+            // It weaves, and presses in and out: a dog that lies in wait moves nobody.
+            who + back * (reach + 0.5 - 2.0 * (time * 0.9).sin()) + back.perp() * 3.0 * (time * 0.55).sin()
         };
         let field = b.herd.rooms()[1].plot;
         (b.doing, b.goal, b.until) = (Doing::Follow, Some(((1, place.clamp(field.0, field.1)), Doing::Follow)), time + 1.0);
@@ -707,6 +719,10 @@ impl Herds {
         if matches!(b.doing, Doing::Paw | Doing::Charge(_)) || b.herd == Herd::Dog && b.doing == Doing::Follow {
             return;
         }
+        if kind.is_big() && kind != Kind::Bull && self.makes_room(i, s) {
+            return;
+        }
+        let b = &self.list[i];
         // Whoever has feed is worth following, but not for the bull, the cat and the dog.
         let feeds = s.hero.filter(|h| h.feed && h.on_foot && h.at.distance(at) < SMELL);
         let eats = !matches!(kind, Kind::Bull | Kind::Cat | Kind::Dog) && !(self.driving && herd == Herd::Sheep);
@@ -753,6 +769,28 @@ impl Herds {
         b.send((to.0, place), then, time + way * 2.0 + long + if to.0 == b.room { 0.0 } else { 60.0 });
     }
 
+    /// A big one that somebody has stood against for a while goes aside, so that it shuts nobody in.
+    fn makes_room(&mut self, i: usize, s: &Senses) -> bool {
+        let b = &mut self.list[i];
+        let (at, half) = (b.at(), b.f.kind.facts().half * b.f.size);
+        let hide = Lump { at, half: Vec2::new(half.x, half.z) * 0.85, yaw: b.f.yaw };
+        let free = matches!(b.doing, Doing::Stand | Doing::Graze | Doing::Lie | Doing::Drink(_));
+        let Some(h) = s.hero.filter(|h| free && h.on_foot && !h.feed && hide.out(h.at, 0.5).is_some()) else {
+            b.touch = 0.0;
+            return false;
+        };
+        b.touch += STEP;
+        if b.touch < 2.5 {
+            return false;
+        }
+        let (away, rooms) = ((at - h.at).normalize_or(Vec2::X), b.herd.rooms());
+        let ways = [away, away.perp(), -away.perp()].map(|w| keep(rooms, at + w * 2.5));
+        let to = ways.into_iter().find(|p| p.distance(at) > 1.5).unwrap_or(ways[0]);
+        b.touch = 0.0;
+        b.send((room_at(rooms, to), to), Doing::Stand, self.time + 4.0);
+        true
+    }
+
     /// Moves one of them, and bends it into what it does.
     fn go(&mut self, i: usize, s: &Senses, sheep: Option<(Vec2, f32, Vec2)>) {
         let (time, driving, stray) = (self.time, self.driving, self.stray == Some(i));
@@ -784,7 +822,7 @@ impl Herds {
                 }
                 Doing::Charge(to) => (way, speed) = (to, facts.run),
                 Doing::Follow if kind == Kind::Goose && goal.is_none() => {
-                    if let Some(h) = s.hero {
+                    if let Some(h) = s.hero.filter(|h| h.on_foot) {
                         (way, speed) = ((h.at - at).normalize_or_zero(), facts.run);
                     }
                 }
@@ -860,6 +898,11 @@ impl Herds {
                 p += along * if along.dot(way) < 0.0 { -1.0 } else { 1.0 } * f.speed.min(1.5) * 0.6 * STEP;
             }
         }
+        // A car that hardly moves is a thing like any other: it pushes them aside, and is not shut in by them.
+        for c in s.cars.iter().filter(|c| c.velocity.length() < 2.5) {
+            let car = Lump { at: c.at, half: c.half, yaw: c.yaw };
+            p += car.out(p, room_for).unwrap_or(Vec2::ZERO);
+        }
         // The driven flock may take the pen's door, everybody else keeps to the rooms; both stay inside.
         p = keep(rooms, p);
         if driving && herd == Herd::Sheep {
@@ -901,16 +944,19 @@ impl Herds {
             from(h.at, if h.on_foot { 4.5 } else { 9.0 }, 2.0);
         }
         let deep = Vec2::new(-858.0, 501.0);
+        let door = Vec2::new(PEN.0.x, 501.0);
+        let far = door.distance(at);
         if b.room == IN_PEN {
             force += (deep - at) * 0.15;
+        } else if far < 3.6 {
+            // In the door already: on, with or without a dog.
+            force += (deep - at).normalize_or_zero() * 1.1;
         } else if pressed > 0.0 {
             if let Some((middle, ..)) = sheep {
                 force += (middle - at).normalize_or_zero() * 0.55 * (middle.distance(at) / 5.0).min(1.0);
             }
-            let door = Vec2::new(PEN.0.x, 501.0);
-            let far = door.distance(at);
             if far < 16.0 {
-                force += if far < 3.0 { deep - at } else { door - at }.normalize_or_zero() * 1.1;
+                force += (door - at).normalize_or_zero() * 1.1;
             }
         }
         let strong = force.length();
@@ -972,7 +1018,7 @@ impl Herds {
         let i = (self.luck.unit() * self.list.len() as f32) as usize;
         let b = &self.list[i];
         let dawn = (4.8..8.0).contains(&s.hour);
-        if (dawn || b.f.kind == Kind::Rooster) && !is_night(s.hour) && self.time > self.crowed + if dawn { 14.0 } else { 70.0 } {
+        if (dawn || b.f.kind == Kind::Rooster) && !is_night(s.hour) && self.time > self.crowed + if dawn { 45.0 } else { 90.0 } {
             if let Some(r) = self.list.iter().find(|b| b.f.kind == Kind::Rooster && b.up()) {
                 self.crowed = self.time;
                 out.push(News::Sound { name: "crow", at: r.f.at, volume: 0.9, pitch: 1.0 });
@@ -1001,6 +1047,7 @@ impl Herds {
         let b = &mut self.list[i];
         let (name, pitch) = voice(b.f.kind);
         out.push(News::Sound { name, at: b.f.at, volume: 0.6, pitch });
+        b.touch = -4.0;
         if !matches!(b.doing, Doing::Lie | Doing::Flee) {
             (b.doing, b.goal, b.until) = (Doing::Stand, None, time + 4.0);
         }

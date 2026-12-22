@@ -681,7 +681,7 @@ fn army_vehicles() -> [Facts; 3] {
     ]
 }
 
-/// The farm's tractor: the big tyres behind belong to its body, only their rims turn, and those sit higher than the wheels in front.
+/// The farm's tractor: its wheels behind are about twice as large as the ones in front.
 fn tractor() -> Facts {
     let wheel = |i: usize| {
         let (y, z) = if i < 2 { (0.42, 1.15) } else { (0.8, -1.05) };

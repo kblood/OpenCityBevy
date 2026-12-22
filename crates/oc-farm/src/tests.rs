@@ -16,7 +16,7 @@ fn noon(hero: Option<Hero>, cars: &[Wheels]) -> Senses<'_> {
     Senses { hour: 12.0, rain: 0.0, hero, cars, eye: Vec3::new(-800.0, 2.0, 420.0) }
 }
 fn on_foot(at: Vec2) -> Hero {
-    Hero { at, velocity: Vec2::ZERO, on_foot: true, feed: false }
+    Hero { at, velocity: Vec2::ZERO, on_foot: true, free: true, feed: false }
 }
 /// Goes on for some seconds and gives what happened.
 fn lives(herds: &mut Herds, s: &Senses, seconds: f32) -> Vec<News> {
@@ -204,6 +204,47 @@ fn the_bull_warns_and_then_knocks_over_whoever_stays_and_nobody_outside() {
 }
 
 #[test]
+fn whoever_lies_down_or_sits_in_a_car_is_left_alone() {
+    let mut herds = Herds::new(SEED);
+    herds.awake = true;
+    let knocks = |news: &[News]| news.iter().filter(|n| matches!(n, News::Knock { .. })).count();
+    for (kind, near) in [(Kind::Bull, 5.0), (Kind::Goose, 1.5)] {
+        let i = first(&herds, kind);
+        let middle = if kind == Kind::Bull { (BULL_FIELD.0 + BULL_FIELD.1) / 2.0 } else { places::POND };
+        let me = herds.list[i].at() + (middle - herds.list[i].at()).normalize_or(Vec2::X) * near;
+        for hero in [Hero { free: false, ..on_foot(me) }, Hero { on_foot: false, ..on_foot(me) }] {
+            let news = lives(&mut herds, &noon(Some(hero), &[]), 5.0);
+            assert_eq!(knocks(&news), 0, "{kind:?}");
+        }
+    }
+    // An angry goose gives up when its enemy gets into a car.
+    let i = first(&herds, Kind::Goose);
+    let me = on_foot(herds.list[i].at() + (places::POND - herds.list[i].at()).normalize_or(Vec2::X) * 3.0);
+    lives(&mut herds, &noon(Some(me), &[]), 0.2);
+    assert_eq!(herds.list[i].doing, Doing::Follow);
+    lives(&mut herds, &noon(Some(Hero { on_foot: false, ..me }), &[]), 0.2);
+    assert_ne!(herds.list[i].doing, Doing::Follow);
+}
+
+#[test]
+fn a_cow_that_somebody_leans_on_goes_aside_and_a_slow_car_pushes_her() {
+    let mut herds = Herds::new(SEED);
+    herds.awake = true;
+    let (at, yaw) = (herds.list[0].at(), herds.list[0].f.yaw);
+    let me = on_foot(at + Vec2::new(yaw.cos(), -yaw.sin()) * 0.7);
+    (herds.list[0].doing, herds.list[0].goal, herds.list[0].until) = (Doing::Lie, None, 999.0);
+    lives(&mut herds, &noon(Some(me), &[]), 1.5);
+    assert!(herds.list[0].at().distance(at) < 0.5);
+    lives(&mut herds, &noon(Some(me), &[]), 6.0);
+    assert!(herds.list[0].at().distance(me.at) > 1.3, "{}", herds.list[0].at().distance(me.at));
+    let sheep = first(&herds, Kind::Sheep);
+    let car = [Wheels { at: herds.list[sheep].at(), velocity: Vec2::Y, yaw: 0.0, half: Vec2::new(1.0, 2.2), player: true }];
+    lives(&mut herds, &noon(None, &car), 0.5);
+    let off = (herds.list[sheep].at() - car[0].at).abs();
+    assert!(off.x > 1.2 || off.y > 2.4, "{off}");
+}
+
+#[test]
 fn a_bucket_brings_the_herd_and_geese_defend_their_pond() {
     let mut herds = Herds::new(SEED);
     herds.awake = true;
@@ -233,10 +274,12 @@ fn whoever_is_hit_falls_and_gets_up_again() {
     let at = herds.list[1].f.at;
     herds.blow(at + Vec3::Y * 0.8, 0.2, true, true, &mut out);
     assert_eq!(herds.list[1].doing, Doing::Flee);
-    let sheep = herds.list[first(&herds, Kind::Sheep)].at();
-    let car = |speed: f32| [Wheels { at: sheep, velocity: Vec2::Y * speed, yaw: 0.0, half: Vec2::new(1.0, 2.2), player: true }];
-    assert!(!lives(&mut herds, &noon(None, &car(1.5)), STEP * 1.5).iter().any(|n| matches!(n, News::Harmed { .. })));
-    assert!(lives(&mut herds, &noon(None, &car(9.0)), STEP * 1.5).iter().any(|n| matches!(n, News::Harmed { .. })));
+    let sheep = first(&herds, Kind::Sheep);
+    let car = |at: Vec2, speed: f32| [Wheels { at, velocity: Vec2::Y * speed, yaw: 0.0, half: Vec2::new(1.0, 2.2), player: true }];
+    assert!(
+        !lives(&mut herds, &noon(None, &car(herds.list[sheep].at(), 1.5)), STEP * 1.5).iter().any(|n| matches!(n, News::Harmed { .. }))
+    );
+    assert!(lives(&mut herds, &noon(None, &car(herds.list[sheep].at(), 9.0)), STEP * 1.5).iter().any(|n| matches!(n, News::Harmed { .. })));
 }
 
 #[test]
@@ -267,20 +310,27 @@ fn the_same_seed_lives_the_same_day() {
 
 #[test]
 fn the_dog_brings_nine_sheep_into_the_pen_in_time() {
-    let mut play = Play::new();
-    play.takes(Job::Sheep);
-    play.at = Vec2::new(PEN.0.x - 2.0, PEN_DOOR[0] - 4.5);
-    while play.farm.work.task.is_some() && play.seconds < 200.0 {
-        if matches!(play.farm.offer(&play.now()), Some((Key::Dog(true), _))) {
-            play.press();
+    for seed in SEED..SEED + 3 {
+        let mut play = Play::new();
+        play.farm = Farm::new(seed);
+        play.takes(Job::Sheep);
+        play.at = Vec2::new(PEN.0.x - 2.0, PEN_DOOR[0] - 4.5);
+        while play.farm.work.task.is_some() && play.seconds < 200.0 {
+            if matches!(play.farm.offer(&play.now()), Some((Key::Dog(true), _))) {
+                play.press();
+            }
+            play.step();
         }
-        play.step();
+        let (penned, all) = play.farm.herds.penned();
+        assert!(penned == all && all == 9 && play.paid() >= 55, "{seed}: {penned} of {all} after {} s", play.seconds);
+        // The gate does not shut in whoever went in with them, and falls shut when they have left.
+        play.at = (PEN.0 + PEN.1) / 2.0;
+        (0..60).for_each(|_| play.step());
+        assert_eq!(play.farm.gates[5], (true, 1.0));
+        play.at = PEN.0 - Vec2::new(4.0, 0.0);
+        (0..60).for_each(|_| play.step());
+        assert_eq!(play.farm.gates[5], (false, 0.0));
     }
-    let (penned, all) = play.farm.herds.penned();
-    assert!(penned == all && all == 9 && play.paid() >= 55, "{penned} of {all} after {} s", play.seconds);
-    // The gate falls shut behind them.
-    (0..60).for_each(|_| play.step());
-    assert_eq!(play.farm.gates[5], (false, 0.0));
 }
 
 #[test]
@@ -351,6 +401,38 @@ fn the_tractor_darkens_the_field() {
 }
 
 #[test]
+fn work_needs_its_vehicle_and_no_key_gives_it_up_at_once() {
+    let mut play = Play::new();
+    play.at = flat(Who::Pim.stands().0) + Vec2::Y;
+    let home = play.van.at;
+    (play.van.at, play.tractor.at) = (Vec2::new(0.0, 0.0), Vec2::new(-500.0, 420.0));
+    play.step();
+    assert_eq!(play.press(), Some(Key::Talk(Who::Pim)));
+    assert!(
+        play.farm.work.offer.is_none() && matches!(play.words.last(), Some(Word::Say { text, .. }) if text.contains("gone for a drive"))
+    );
+    play.van.at = home;
+    play.step();
+    play.press();
+    assert_eq!(play.press(), Some(Key::Take(Job::Milk)));
+    // The key is still down, or pressed twice.
+    play.step();
+    assert_eq!(play.press(), None);
+    (0..120).for_each(|_| play.step());
+    assert_eq!(play.press(), Some(Key::GiveUp));
+    assert!(play.farm.work.task.is_none() && play.paid() == 0);
+    // The tractor goes up in flames.
+    play.tractor.at = flat(places::TRACTOR.0);
+    play.step();
+    play.takes(Job::Field);
+    let mut now = play.now();
+    now.tractor = None;
+    (0..120).for_each(|_| play.farm.step(&now, &mut play.words));
+    let again = play.farm.work.again[Job::Field as usize];
+    assert!(play.farm.work.task.is_none() && again > now.when.hours + 5.0 && play.paid() == 0, "{again}");
+}
+
+#[test]
 fn who_hurts_an_animal_before_witnesses_gets_no_work() {
     let mut play = Play::new();
     play.takes(Job::Eggs);
@@ -385,6 +467,13 @@ fn gates_open_and_never_shut_on_anybody() {
     play.at = g.post - Vec2::Y;
     play.press();
     assert!(!play.farm.gates[2].0);
+    // Somebody walks into it while it swings: it waits, and nobody stands in a solid.
+    play.at = (g.post + g.end) / 2.0;
+    (0..60).for_each(|_| play.step());
+    assert!(!play.farm.gates[2].0 && play.farm.gates[2].1 > 0.0 && solids::gates(&play.farm).all(|s| s.0 != 2));
+    play.at.y -= 2.0;
+    (0..5).for_each(|_| play.step());
+    assert_eq!(play.farm.gates[2], (false, 0.0));
 }
 
 #[test]

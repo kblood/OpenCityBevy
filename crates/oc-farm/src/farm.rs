@@ -5,7 +5,7 @@ use crate::{
     batch::{Batch, Eye, Shapes},
     beast::{Kind, ahead, flat, lift},
     herd::{Herds, Hero, News, Senses, WORKS, Wheels, is_night},
-    jobs::{DOOR_REACH, DOORS, ENOUGH, Job, PIECE, SQUARE, When, Who, Work, eggs},
+    jobs::{DOOR_REACH, DOORS, ENOUGH, HOURS, Job, PIECE, SQUARE, When, Who, Work, eggs},
     places::*,
     rooms::{IN_YARD, ON_ROAD},
 };
@@ -21,6 +21,10 @@ const SEES: f32 = 45.0;
 const LEFT: f32 = 160.0;
 /// The van counts as left behind from here on, and for so many seconds.
 const VAN_FAR: f32 = 90.0;
+/// A vehicle that stands so near counts as at the farm.
+pub const HOME: f32 = 40.0;
+/// Work can be given back after so many seconds: not with the same press of the key that took it.
+const MEANT: f32 = 3.0;
 
 /// The player.
 #[derive(Clone, Copy, Debug)]
@@ -49,6 +53,20 @@ pub struct Now<'a> {
     /// The farm's own van and tractor, while they are whole.
     pub van: Option<Wheels>,
     pub tractor: Option<Wheels>,
+}
+impl Now<'_> {
+    /// Whether the player or a car is where a gate comes to rest.
+    fn stands_in(&self, (at, half, way): (Vec2, f32, Vec2)) -> bool {
+        let line = |p: Vec2| p.distance(at + way * (p - at).dot(way).clamp(-half, half));
+        self.me.is_some_and(|m| line(flat(m.at)) < 0.5)
+            || self.cars.iter().any(|c| {
+                let (z, x) = (ahead(c.yaw), Vec2::new(c.yaw.cos(), -c.yaw.sin()));
+                (-4..=4).any(|k| {
+                    let d = at + way * half * k as f32 / 4.0 - c.at;
+                    d.dot(x).abs() < c.half.x + 0.15 && d.dot(z).abs() < c.half.y + 0.15
+                })
+            })
+    }
 }
 
 /// What the key does here.
@@ -144,6 +162,11 @@ impl Farm {
         self.work.on(Job::Milk).is_some()
     }
 
+    /// Whether the van (0) or the tractor (1) is lent for work.
+    pub fn lends(&self, which: usize) -> bool {
+        self.work.on([Job::Milk, Job::Field][which]).is_some()
+    }
+
     /// How far a place is from the farm or its road.
     pub fn gap(at: Vec2) -> f32 {
         gap(at, &LAND).min(gap(at, &ROAD))
@@ -159,18 +182,28 @@ impl Farm {
         let far = Farm::gap(flat(now.eye));
         // The shepherd's gate is open while sheep go through it, in or out.
         let kept = if self.herds.driving { seconds > self.vet } else { self.herds.penned().0 > 0 };
-        for (g, gate) in self.gates.iter_mut().zip(&GATES) {
-            if gate.kept {
-                g.0 = kept;
+        // It shuts nobody in, though: not while somebody is in the pen or its door.
+        let held = now.me.is_some_and(|m| gap(flat(m.at), &PEN) < 1.0) || now.cars.iter().any(|c| gap(c.at, &PEN) < c.half.y);
+        for (i, gate) in GATES.iter().enumerate() {
+            let (open, before) = self.gates[i];
+            let open = if gate.kept { kept || open && held } else { open };
+            let turned = before + (f32::from(u8::from(open)) - before).clamp(-now.dt * 1.3, now.dt * 1.3);
+            self.gates[i] = (open, turned);
+            // At rest it is solid; before that it waits for whoever stands there.
+            if turned != before && (turned == 0.0 || turned == 1.0) && now.stands_in(self.wing(i)) {
+                self.gates[i].1 = before;
             }
-            g.1 += (f32::from(u8::from(g.0)) - g.1).clamp(-now.dt * 1.3, now.dt * 1.3);
         }
+        let away = |w: Option<Wheels>| w.is_none_or(|w| Farm::gap(w.at) > HOME);
+        self.work.missing[Job::Milk as usize] = away(now.van);
+        self.work.missing[Job::Field as usize] = away(now.tractor);
         // The vet has seen them: the gate opens, and they go where they were.
         if self.vet > 0.0 && seconds > self.vet {
             (self.vet, self.herds.driving) = (-1.0, false);
         }
 
-        let hero = now.me.map(|m| Hero { at: flat(m.at), velocity: m.velocity, on_foot: m.on_foot, feed: self.feeds(seconds) });
+        let feed = self.feeds(seconds);
+        let hero = now.me.map(|m| Hero { at: flat(m.at), velocity: m.velocity, on_foot: m.on_foot, free: m.free, feed });
         let senses = Senses { hour: now.hour, rain: now.rain, hero, cars: now.cars, eye: now.eye };
         let mut news = std::mem::take(&mut self.news);
         self.herds.advance(&senses, now.dt, far, &mut news);
@@ -259,7 +292,9 @@ impl Farm {
             }
             Job::Milk => {
                 let Some(van) = now.van else {
-                    return self.lose(now, "THE VAN IS GONE. PIM WANTED A NEW ONE ANYWAY.", out);
+                    self.lose(now, "THE VAN IS GONE. PIM WANTED A NEW ONE ANYWAY.", out);
+                    self.work.again[Job::Milk as usize] = now.when.hours + HOURS;
+                    return;
                 };
                 task.under_way |= van.player;
                 let far = flat(me.at).distance(van.at) > VAN_FAR && task.under_way;
@@ -272,6 +307,13 @@ impl Farm {
                 }
             }
             Job::Field => {
+                // Burnt, sold, or left where it does not belong.
+                self.alone = if now.tractor.is_none() { self.alone + now.dt } else { 0.0 };
+                if self.alone > 3.0 {
+                    self.lose(now, "THE TRACTOR IS GONE. THE FIELD IS STILL THERE.", out);
+                    self.work.again[Job::Field as usize] = now.when.hours + HOURS;
+                    return;
+                }
                 if let Some(t) = now.tractor.filter(|t| t.player && t.velocity.length() > 0.4) {
                     // The harrow hangs behind, as wide as the tractor and a bit.
                     let (way, side) = (ahead(t.yaw), ahead(t.yaw).perp());
@@ -360,8 +402,8 @@ impl Farm {
             let far = |w: &Who| now.folk[*w as usize].map_or(9.0, |p| flat(p).distance(at));
             far(a).total_cmp(&far(b))
         }) {
-            if self.work.task.as_ref().is_some_and(|t| t.job.who() == who) {
-                return Some((Key::GiveUp, "E  GIVE UP THE JOB".into()));
+            if let Some(t) = self.work.task.as_ref().filter(|t| t.job.who() == who) {
+                return (t.spent > MEANT).then(|| (Key::GiveUp, "E  GIVE UP THE JOB".into()));
             }
             if let Some(job) = self.work.offered(who, now.when) {
                 return Some((Key::Take(job), format!("E  TAKE THE JOB: {}, ${}", job.name(), job.pays())));
