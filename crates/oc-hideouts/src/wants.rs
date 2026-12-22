@@ -66,7 +66,9 @@ pub struct SetAlarm {
 }
 
 /// The people there let the player come and go, as guests do: they see and hear nothing until it is off again. It ends by itself
-/// with [`Unreserve`], with an alarm, and when the player hurts one of them or takes what is theirs. **This crate answers.**
+/// with an alarm and when the player hurts one of them or takes what is theirs. In a reserved hideout [`Unreserve`] ends it too; one
+/// that was given while nobody had reserved the place, as in a building of the player's own, holds again then. While it lasts the map
+/// shows no enemy there. **This crate answers.**
 #[derive(Message, Clone, Debug, PartialEq)]
 pub struct SetTruce {
     pub hideout: String,
