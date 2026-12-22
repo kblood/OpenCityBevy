@@ -342,7 +342,7 @@ const CARS = [
   {
     // The farm's: small wheels in front and big ones behind, each as large as its hub is high. The game draws all four.
     id: 'burdock_tractor', name: 'Burdock Tractor', size: [2.1, 2.62, 4.3], z: [-2.6, 1.7], belly: 0.36, wheelRadius: 0.42, rearHub: 0.8, track: 1.56, axles: [1.15, -1.05], base: 'paint',
-    seats: [[0.24, 1.14, -0.8], [-0.24, 1.14, -0.8]],
+    seats: [[0.24, 1.14, -0.8], [-0.28, 1.14, -0.8]],
     tuning: { massKg: 2600, wheelbaseM: 2.2, trackM: 1.56, centerM: [0, 0.8, -0.2], grip: 0.92, corneringStiffnessN: 60000, brakeN: 9000, handbrakeN: 9000, handbrakeGrip: 0.6, maxSteerRad: 0.78,
       drag: 5.5, rollingN: 110, rearDrive: 1, finalDrive: 6.4, reverseRatio: 6.0, efficiency: 0.84, reverseLimitMps: 4, ratios: [5.2, 3.5, 2.4, 1.7, 1.2],
       torqueCurve: [[600, 210], [1100, 330], [1700, 330], [2200, 260], [2600, 0]], launchRpm: 1000, shiftUpRpm: 2150, shiftDownRpm: 1000 },
