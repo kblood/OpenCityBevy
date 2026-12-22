@@ -95,7 +95,8 @@ fn blocks(
     mut asked: Asked,
     mut built: Local<HashMap<String, Entity>>,
 ) {
-    for (key, blocks) in asked.read() {
+    // A wreck is drawn from its own model; its boxes only stand in the way.
+    for (key, blocks) in asked.read().into_iter().filter(|b| !b.0.ends_with("/wreck")) {
         if blocks.is_empty() {
             if let Some(e) = built.remove(&key) {
                 commands.entity(e).try_despawn();

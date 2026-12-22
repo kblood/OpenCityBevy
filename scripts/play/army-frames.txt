@@ -1,0 +1,29 @@
+# Frame times at the height of the hunt: everything it has is out and near.
+wait 2
+hour 14
+weather clear
+guard
+place 250 256 0
+wait 1
+frames 8 street-before
+stars 5
+roam 120 soldier
+frames 8 hunt-trucks
+place 250 256 0
+roam 120 army_heli
+frames 8 hunt-heli
+place 250 256 0
+roam 300 army_tracked
+frames 10 hunt-all
+near army_tracked 16
+gaze army_tracked 1
+shot height-of-the-hunt
+frames 10 hunt-tracked
+state
+# Far from every road, on the open land in the west: do they come across it?
+place -840 0 0
+roam 120 soldier
+near army_truck 16
+gaze army_truck 1.5
+shot open-land
+state

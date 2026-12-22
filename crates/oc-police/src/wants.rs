@@ -30,6 +30,11 @@ pub struct SetStars {
     pub stars: u8,
 }
 
+/// Somebody on the side of the police sees the player at this moment and knows them, as if an officer did: soldiers send it about
+/// once a second. **This crate answers**, if there are stars.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Spotted;
+
 /// The handcuffs are on the player. **Combat answers** (its message of the same name) with the way to the station and `Setback`.
 /// If no `Setback` comes within ten seconds, this crate sends it and moves the player to [`STATION`] itself.
 #[derive(Message, Clone, Copy, Debug)]
@@ -120,6 +125,10 @@ pub struct Concealed {
 #[derive(Resource, Clone, Debug, Default)]
 pub struct ArmyFront(pub Vec<(Vec2, f32)>);
 
+/// Clouds of smoke (middle, radius) nobody sees through. **Core writes it** from the army's grenades.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct Smokes(pub Vec<(Vec3, f32)>);
+
 /// A round from the police helicopter hit the car, boat or aircraft somebody sits in. **Vehicles, boats and aircraft answer**; core
 /// passes it on as their own message for a shot. `amount` is on the scale of a person's health.
 #[derive(Message, Clone, Copy, Debug)]
@@ -130,6 +139,21 @@ pub struct HitCar {
     pub at: Vec3,
     pub way: Vec3,
 }
+
+/// Where a police boat goes. Written here in `Phase::Think`; **core** copies it to the water's own component of the same fields.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct Course {
+    pub to: Vec2,
+    /// Share of full throttle.
+    pub pace: f32,
+    /// Stops this many metres before.
+    pub stop: f32,
+}
+
+/// On officers in a boat who have not warned the player yet, or do not see them. **Core**, which lets officers in seats shoot from
+/// three stars on, waits until it is gone.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct Holds;
 
 /// A spike strip on the road, next to its `Body`. **Core draws it** from [`shapes::strip`]. It is flat, so it is not a solid.
 #[derive(Component, Clone, Debug)]

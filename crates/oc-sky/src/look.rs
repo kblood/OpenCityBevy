@@ -101,6 +101,14 @@ impl Look {
             Vec4::from_array(self.shops),
         ]
     }
+
+    /// Where the haze begins and ends for an eye at this height. It lies on the ground, so from above one sees farther; in thick
+    /// fog hardly.
+    pub fn haze(&self, height: f32) -> (f32, f32) {
+        let clear = ((self.fog_end - 110.0) / 310.0).clamp(0.0, 1.0);
+        let far = 1.0 + ((height - 14.0) / 45.0).clamp(0.0, 4.3) * (0.2 + 0.8 * clear);
+        (self.fog_start * far, self.fog_end * far)
+    }
 }
 
 pub fn smooth(low: f32, high: f32, x: f32) -> f32 {

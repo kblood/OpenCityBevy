@@ -9,7 +9,7 @@ use oc_combat::{
 };
 use oc_contract::*;
 use oc_figures::wants::Stance;
-use oc_police::wants::PlayerHeld;
+use oc_police::wants::{Holds, PlayerHeld};
 
 /// People in cars make up their minds this often.
 const EVERY: f64 = 0.2;
@@ -40,6 +40,7 @@ pub fn fire_back(
     mut next: Local<f64>,
     people: Query<Folk>,
     players: Query<Entity, With<Player>>,
+    holds: Query<(), With<Holds>>,
     cars: Query<(Entity, &Body), (With<Vehicle>, Without<Person>)>,
     mut attack: MessageWriter<Attack>,
 ) {
@@ -68,7 +69,7 @@ pub fn fire_back(
         let foe = if officer { player.filter(|_| wanted.stars > 0 && !given_up) } else { grudge };
         let Some(foe) = foe.filter(|f| *f != who) else { continue };
         let under_fire = grudge == Some(foe);
-        if !under_fire && wanted.stars < 3 {
+        if !under_fire && (wanted.stars < 3 || holds.contains(who)) {
             continue;
         }
         let (Ok((_, _, foe_body, _, foe_seat, _, false)), Ok((_, car))) = (people.get(foe), cars.get(seated.car)) else { continue };

@@ -2,8 +2,9 @@
 
 use super::*;
 use crate::{
+    SEA,
     roads::tests::block,
-    wants::{Arrested, ClearStars, Cuffed, Helicopter, Report, ReportStopped, SetStars, SpikeStrip},
+    wants::{Arrested, ClearStars, Cuffed, Helicopter, Report, ReportStopped, SetStars, SpikeStrip, Spotted},
 };
 use oc_city::{
     collide::{Kind, Obb},
@@ -132,22 +133,7 @@ impl Game {
         let world = self.app.world_mut();
         let unit = world.spawn_empty().id();
         let who = Game::put(&mut self.app, Role::Officer, at, yaw);
-        self.app.world_mut().entity_mut(who).insert(Cop {
-            number: 1,
-            unit,
-            seat: 0,
-            brain: officer::Brain::default(),
-            walker: nav::Walker::default(),
-            eye: Sighting::new(Eye::Foot),
-            clear: false,
-            look_at: 0.0,
-            down_until: 0.0,
-            post: None,
-            weapon: "",
-            ask_at: 0.0,
-            goal: None,
-            dead_since: None,
-        });
+        self.app.world_mut().entity_mut(who).insert(Cop::new(1, unit, 0, None));
         who
     }
     fn send<M: Message>(&mut self, m: M) {
@@ -449,6 +435,23 @@ fn the_gunner_waits_for_four_stars_and_a_lost_helicopter_is_replaced_only_once()
 }
 
 #[test]
+fn what_soldiers_see_the_police_know_and_only_then() {
+    let mut g = Game::new(vec![]);
+    g.police().next_try = f64::INFINITY;
+    g.send(Spotted);
+    g.run(0.5);
+    assert!(g.stars() == 0 && !g.app.world().resource::<Wanted>().seen, "nobody is wanted");
+    g.send(SetStars { stars: 1 });
+    for _ in 0..60 {
+        g.send(Spotted);
+        g.run(1.0);
+    }
+    assert!(g.stars() == 1 && g.police().level.identified() && g.app.world().resource::<Wanted>().seen);
+    g.run(3.0);
+    assert!(!g.police().level.identified() && !g.app.world().resource::<Wanted>().seen);
+}
+
+#[test]
 fn a_patrol_arrests_a_criminal_it_sees() {
     let mut g = Game::new(vec![]);
     g.app.world_mut().resource_mut::<Police>().next_patrol = 0.0;
@@ -491,4 +494,94 @@ fn when_the_driver_falls_the_other_takes_the_wheel_and_an_empty_crew_rolls_no_fu
     g.run(4.0);
     assert!(g.app.world().get::<Body>(car).unwrap().velocity.length() < 0.1);
     assert!(g.count::<Cop>() <= 2, "nobody comes for the dead");
+}
+
+/// Boats go where they are told to. Everything beyond the quay is deep.
+fn sail(mut boats: Query<(&mut Body, &wants::Course)>) {
+    for (mut body, course) in &mut boats {
+        let way = course.to - flat(body.at);
+        let speed = (way.length() - course.stop).clamp(0.0, 21.0 * course.pace);
+        let step = way.normalize_or_zero() * speed;
+        body.velocity = Vec3::new(step.x, 0.0, step.y);
+        body.yaw = if speed > 0.1 { crate::yaw_of(way) } else { body.yaw };
+        let step = body.velocity * 0.05;
+        body.at += step;
+    }
+}
+
+/// A swimmer far out, and no police but boats.
+fn hunted_in_the_bay() -> Game {
+    let mut g = hunted_from_above(vec![]);
+    g.app.add_systems(Update, sail.in_set(Phase::Move));
+    let at = Vec3::new(950.0, SEA - 0.9, 0.0);
+    g.place(g.me, at);
+    let world = g.app.world_mut();
+    world.insert_resource(View { eye: at + Vec3::Y * 3.0, forward: Vec3::X });
+    let bed = |p: Vec2| if p.x > QUAY { -9.0 } else { 0.0 };
+    Arc::make_mut(&mut world.resource_mut::<Town>().solids).shore =
+        Some(oc_city::collide::Shore { bed, wheels: oc_city::collide::stay_in_world });
+    g
+}
+
+#[test]
+fn a_patrol_boat_comes_at_two_stars_and_takes_a_quiet_swimmer_aboard() {
+    let mut g = hunted_in_the_bay();
+    g.send(SetStars { stars: 1 });
+    g.run(10.0);
+    assert_eq!(g.count::<boats::Launch>(), 0, "not at one star");
+    g.send(SetStars { stars: 2 });
+    let mut seconds = 0.0;
+    while g.count::<boats::Launch>() == 0 {
+        g.run(0.1);
+        seconds += 0.1;
+        assert!(seconds < 10.0);
+    }
+    let me = g.app.world().get::<Body>(g.me).unwrap().at;
+    let world = g.app.world_mut();
+    let (body, vehicle) = world.query_filtered::<(&Body, &Vehicle), With<boats::Launch>>().single(world).unwrap();
+    assert!(seconds > 6.0 && body.at.distance(me) > 150.0 && vehicle.model == "harbour_patrol", "{seconds} {body:?}");
+    for _ in 0..90 {
+        if g.cuffed == 0 {
+            g.run(0.5);
+        }
+    }
+    assert_eq!((g.cuffed, g.count::<boats::Launch>()), (1, 1));
+}
+
+#[test]
+fn a_boat_warns_before_its_crew_may_shoot_and_only_so_many_ever_come() {
+    let mut g = hunted_in_the_bay();
+    g.app.world_mut().resource_mut::<Held>().aiming = true;
+    g.app.world_mut().resource_mut::<Held>().weapon = "pistol".into();
+    g.send(SetStars { stars: 3 });
+    let mut hailed = None;
+    let mut now = 0.0;
+    for _ in 0..1200 {
+        g.run(0.05);
+        now = g.app.world().resource::<Clock>().seconds;
+        let hail = g.app.world_mut().resource_mut::<Messages<Say>>().drain().any(|s| s.who == "Patrol boat");
+        hailed = hailed.or(hail.then_some(now));
+        if g.count::<boats::Launch>() > 0 && g.count::<wants::Holds>() == 0 {
+            break;
+        }
+    }
+    assert!(hailed.is_some_and(|h| (3.9..6.0).contains(&(now - h))), "hailed {hailed:?}, may shoot {now}");
+    let (mut made, mut boats) = (std::collections::HashSet::new(), std::collections::HashSet::new());
+    for _ in 0..60 {
+        g.run(3.0);
+        let now = g.app.world().resource::<Clock>().seconds;
+        let world = g.app.world_mut();
+        boats.extend(world.query_filtered::<Entity, With<boats::Launch>>().iter(world));
+        let alive: Vec<Entity> = world.query_filtered::<Entity, (With<Cop>, Without<Dead>)>().iter(world).collect();
+        made.extend(alive.iter().copied());
+        if let Some(who) = alive.first() {
+            world.entity_mut(*who).insert(Dead { since: now, by: None });
+        }
+        let mut police = g.police();
+        let mark = police.mark.clone().unwrap();
+        police.level.at_least(3, mark.at, now);
+        police.level.identify(&mark.suspect(), now);
+        (police.arrest, police.no_grab_until) = (None, f64::INFINITY);
+    }
+    assert_eq!((made.len(), boats.len()), (6, 2));
 }

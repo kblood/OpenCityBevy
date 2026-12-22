@@ -4,6 +4,7 @@
 #![allow(clippy::type_complexity)]
 
 mod air;
+mod boats;
 mod extras;
 mod know;
 mod officers;
@@ -22,10 +23,11 @@ use crate::{
     wants::{self, PlayerHeld, RedLanes},
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
-use oc_city::collide::World as Solids;
+use oc_city::collide::{QUAY, World as Solids};
 use oc_contract::{
     Act, Alarm, Attack, Body, Clock, Crime, Dead, Dice, Effect, Fired, Fx, GetIn, GetOut, GiveWeapon, Held, Hurt, Keeper, MakeCar,
-    MakePerson, Motion, Notice, Person, Phase, PlaySound, Player, Pressed, Role, Say, Seated, Setback, Teleport, Town, Vehicle, Wanted,
+    MakePerson, Motion, Notice, OffRoad, Person, Phase, PlaySound, Player, Pressed, Role, Say, Seated, Setback, Teleport, Town, Vehicle,
+    Wanted,
 };
 
 /// The name in `Owner`.
@@ -51,18 +53,21 @@ impl Plugin for PolicePlugin {
             officers::prisoners,
             extras::roadblock,
             air::helicopter,
+            boats::boats,
         );
         app.init_resource::<Wanted>()
             .init_resource::<PlayerHeld>()
             .init_resource::<RedLanes>()
             .init_resource::<wants::Concealed>()
             .init_resource::<wants::ArmyFront>()
+            .init_resource::<wants::Smokes>()
             .init_resource::<Police>()
             .init_resource::<wants::Watch>()
             .add_message::<wants::Report>()
             .add_message::<wants::ReportStopped>()
             .add_message::<wants::ClearStars>()
             .add_message::<wants::SetStars>()
+            .add_message::<wants::Spotted>()
             .add_message::<wants::Cuffed>()
             .add_message::<wants::Arrested>()
             .add_message::<wants::Spiked>()
@@ -92,7 +97,7 @@ struct Mark {
     aiming: bool,
     gave_up: bool,
     dead: bool,
-    /// High over the ground, or on or in the water.
+    /// High over the ground, or on or in water too deep to stand in.
     flies: bool,
     swims: bool,
     /// Hidden from everybody, and hidden from those outside.
@@ -191,11 +196,19 @@ struct Police {
     /// Helicopters that came in this hunt, and when the next one may.
     helis: u32,
     heli_at: Option<f64>,
+    /// Patrol boats that came in this hunt, and when the next one may.
+    boats: u32,
+    boat_at: Option<f64>,
+    /// One of them lies beside the suspect.
+    alongside: bool,
     /// The crew up there sees the suspect right now.
     from_above: bool,
     crowns: Crowns,
+    /// Until then the word of others counts that they see the suspect.
+    told_until: f64,
     /// Where soldiers fight.
     fronts: Vec<(Vec2, f32)>,
+    smokes: Vec<(Vec3, f32)>,
     spiked: Vec<Entity>,
     next_patrol: f64,
     next_try: f64,
@@ -231,9 +244,14 @@ impl Default for Police {
             next_block: 0.0,
             helis: 0,
             heli_at: None,
+            boats: 0,
+            boat_at: None,
+            alongside: false,
             from_above: false,
             crowns: Crowns::default(),
+            told_until: 0.0,
             fronts: vec![],
+            smokes: vec![],
             spiked: vec![],
             next_patrol: 0.0,
             next_try: 0.0,
@@ -258,6 +276,7 @@ impl Police {
         self.level.clear();
         (self.hostile, self.surrender, self.arrest, self.busted) = (false, false, None, None);
         (self.blocks_made, self.helis, self.heli_at, self.from_above) = (0, 0, None, false);
+        (self.boats, self.boat_at) = (0, None);
         self.spiked.clear();
     }
 }
@@ -323,6 +342,27 @@ struct Cop {
     dead_since: Option<f64>,
 }
 
+impl Cop {
+    fn new(number: u32, unit: Entity, seat: u8, post: Option<Vec2>) -> Cop {
+        Cop {
+            number,
+            unit,
+            seat,
+            brain: officer::Brain::default(),
+            walker: nav::Walker::default(),
+            eye: Sighting::new(Eye::Foot),
+            clear: false,
+            look_at: 0.0,
+            down_until: 0.0,
+            post,
+            weapon: "",
+            ask_at: 0.0,
+            goal: None,
+            dead_since: None,
+        }
+    }
+}
+
 /// Everything the police say to other systems.
 #[derive(SystemParam)]
 struct Out<'w> {
@@ -357,6 +397,10 @@ impl Out<'_> {
     /// Over the radio or the loudspeaker of the helicopter.
     fn air(&mut self, text: impl Into<String>) {
         self.say.write(Say { who: "Air unit".into(), text: text.into(), seconds: 3.0 });
+    }
+    /// Over the loudspeaker of a patrol boat.
+    fn loud(&mut self, text: &str) {
+        self.say.write(Say { who: "Patrol boat".into(), text: text.into(), seconds: 3.5 });
     }
     fn fx(&mut self, kind: Fx, at: Vec3, way: Vec3, size: f32) {
         self.effect.write(Effect { kind, at, way, size });
@@ -411,22 +455,7 @@ fn make_unit(
         let stand = post.unwrap_or(at + side);
         let stand = Vec3::new(stand.x, 0.0, stand.y);
         out.make_person.write(MakePerson { entity: who, owner: POLICE, role: Role::Officer, seed: p.dice.roll(), at: stand, yaw });
-        commands.entity(who).insert(Cop {
-            number: p.count,
-            unit: car,
-            seat,
-            brain: officer::Brain::default(),
-            walker: nav::Walker::default(),
-            eye: Sighting::new(Eye::Foot),
-            clear: false,
-            look_at: 0.0,
-            down_until: 0.0,
-            post,
-            weapon: "",
-            ask_at: 0.0,
-            goal: None,
-            dead_since: None,
-        });
+        commands.entity(who).insert(Cop::new(p.count, car, seat, post));
         people.push(who);
     }
     commands.entity(car).insert(Unit {
@@ -465,12 +494,15 @@ fn observe(
     mut police: ResMut<Police>,
     people: Query<(Entity, &Body, &Person, Has<Dead>, Option<&Seated>, Option<&Act>, Has<Player>)>,
     cars: Query<(Entity, &Body, &Vehicle)>,
+    off_road: Query<(), With<OffRoad>>,
     crafts: Query<&Body, (Without<Person>, Without<Vehicle>)>,
     concealed: Res<wants::Concealed>,
     army: Res<wants::ArmyFront>,
+    smokes: Res<wants::Smokes>,
 ) {
     let p = &mut *police;
     p.fronts.clone_from(&army.0);
+    p.smokes.clone_from(&smokes.0);
     if p.crowns.is_empty() {
         p.crowns = Crowns::new(town.city.tiles.iter().flat_map(|t| &t.trees));
     }
@@ -483,7 +515,9 @@ fn observe(
         }
     }
     p.cars.clear();
-    p.cars.extend(cars.iter().map(|(who, body, car)| CarSeen {
+    // What flies over the street is not in anybody's way.
+    let there = cars.iter().filter(|(who, body, _)| body.at.y < 3.0 || !off_road.contains(*who));
+    p.cars.extend(there.map(|(who, body, car)| CarSeen {
         who,
         plan: Plan { at: flat(body.at), yaw: body.yaw, half: Vec2::new(body.half.x, body.half.z) },
         velocity: flat(body.velocity),
@@ -523,12 +557,19 @@ fn observe(
             aiming: held.as_ref().is_some_and(|h| h.aiming && !h.weapon.is_empty()),
             gave_up: up || p.busted.is_some(),
             dead,
-            flies: at.y - town.solids.ground(flat(at), at.y + 0.5, 0.0) > 5.0,
-            swims: crate::over_water(flat(at)) && at.y < 1.5,
+            flies: at.y - town.solids.ground(flat(at), at.y + 0.5, 0.0).max(crate::SEA) > 5.0,
+            swims: swims(&town.solids, at),
             dives: concealed.under_water,
             indoors: concealed.indoors,
         });
     }
+}
+
+/// Whether somebody there is out of the depth of officers. On the beach, a pontoon or a headland they are not.
+fn swims(solids: &Solids, at: Vec3) -> bool {
+    let p = flat(at);
+    let deep = p.x < QUAY || solids.shore.is_none() || solids.ground(p, at.y + 0.6, 0.0) < crate::SEA - 0.9;
+    crate::over_water(p) && at.y < 1.5 && deep
 }
 
 /// How dark and foggy it is, for the eyes.

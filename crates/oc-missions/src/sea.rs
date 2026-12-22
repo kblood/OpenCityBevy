@@ -11,7 +11,7 @@ const MOLE: f32 = -150.0;
 /// Boats turn round here.
 const FAR: Vec2 = Vec2::new(1250.0, 1000.0);
 const LAKE: (Vec2, Vec2) = (Vec2::new(-190.0, 600.0), Vec2::new(126.0, 31.0));
-const PONTOONS: [f32; 2] = [55.0, 415.0];
+const PONTOONS: [f32; 3] = [55.0, 415.0, 235.0];
 
 const BOATS: [&str; 9] = [
     "skerry_speedboat",
@@ -93,6 +93,12 @@ pub fn at_berth(p: Vec2) -> bool {
 /// The gangways and pontoons in the harbour, a step away from every edge. `oc-water` builds them; the city's export has no such floor.
 pub fn on_pontoon(p: Vec2) -> bool {
     (612.0..651.6).contains(&p.x) && PONTOONS.iter().any(|z| (p.y - z).abs() < if p.x < 620.0 { 0.5 } else { 1.0 })
+}
+
+/// Inside the fence of the army's depot, which `oc-army` builds; the city's export has only open ground there. Its few walls are not
+/// checked here.
+pub fn in_depot(p: Vec2) -> bool {
+    (36.0..124.0).contains(&p.x) && (546.0..638.0).contains(&p.y)
 }
 
 /// The paved ground of the airfield west of the city: runway, taxiways, apron, and the road and car park before the gate.

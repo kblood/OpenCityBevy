@@ -5,8 +5,9 @@ use crate::{
     car::Car,
     citymesh,
     core::{Built, Fleet},
-    game::{Arrived, Game, Loader, car_file},
+    game::{ARMY, Arrived, Game, Loader, car_file},
     join::{
+        army,
         copter::{self, AIRCRAFT},
         shapes::ShapesPlugin,
         solids::Dark,
@@ -29,6 +30,7 @@ use bevy::{
     render::render_resource::TextureFormat,
     window::{CursorGrabMode, CursorOptions, MonitorSelection, PrimaryWindow, WindowFocused, WindowMode},
 };
+use oc_air::wants::{AirMesh, Skins};
 use oc_contract::{Clock, Focus, Keeper, Phase, Pressed, Vehicle, View};
 use oc_figures::wants::FigureMesh;
 use oc_hideouts::wants::Lamps;
@@ -82,8 +84,8 @@ pub struct Patch {
 
 /// The pieces a car is drawn from, as its children.
 #[derive(Component)]
-struct CarParts {
-    body: Entity,
+pub struct CarParts {
+    pub body: Entity,
     /// Four wheels; of a bike the fork, then the front and the rear wheel.
     wheels: Vec<Entity>,
     blob: Entity,
@@ -121,11 +123,14 @@ fn car_mesh(vertices: &[[f32; 8]], skin: usize) -> (Mesh, Aabb) {
     b.finish()
 }
 
-fn wheel_mesh(radius: f32, outward: f32) -> (Mesh, Aabb) {
+fn wheel_mesh(radius: f32, outward: f32, army: bool) -> (Mesh, Aabb) {
     let mut b = Builder::default();
-    let half = 0.105;
+    // Lorries have broad tyres.
+    let half = (radius * 0.5 - 0.1).max(0.105);
     let tyre = Paint::new(0x232428, Layer::Plain);
-    let (rim, dark) = (Paint::new(0xb4b8bc, Layer::Plain), Paint::new(0x4a4d52, Layer::Plain));
+    // The army has painted steel, others have spokes.
+    let (rim, dark) = if army { (0x5c6344, 0x525a3d) } else { (0xb4b8bc, 0x4a4d52) };
+    let (rim, dark) = (Paint::new(rim, Layer::Plain), Paint::new(dark, Layer::Plain));
     let sides = 10;
     let at = |r: f32, i: usize, x: f32| {
         let a = i as f32 / sides as f32 * std::f32::consts::TAU;
@@ -181,7 +186,7 @@ fn setup(
     mut exit: MessageWriter<AppExit>,
 ) {
     let cars = fleet.models.iter().map(|m| car_file(&at.0, &m.id, "png"));
-    let files = cars.chain(AIRCRAFT.map(|id| at.0.join(format!("aircraft/{id}.png"))));
+    let files = cars.chain(AIRCRAFT.map(|id| at.0.join(format!("aircraft/{id}.png")))).chain([at.0.join("army/army_heli.png")]);
     let skin_data = match files.map(|f| read_skin(&f)).collect::<Result<Vec<_>, _>>() {
         Ok(all) => all,
         Err(e) => {
@@ -210,12 +215,20 @@ fn setup(
             exit.write(AppExit::error());
         }
     }
+    commands.insert_resource(Skins { first: Layer::Cars as u8 + models.len() as u8 });
+    match army::read(&at.0, models, models.len() + AIRCRAFT.len(), &mut add) {
+        Ok(army) => commands.insert_resource(army),
+        Err(e) => {
+            error!("{e}");
+            exit.write(AppExit::error());
+        }
+    }
     commands.insert_resource(Pieces {
         bodies: models.iter().enumerate().map(|(i, m)| add(car_mesh(&m.vertices, i))).collect(),
         wheels: (models.iter().enumerate())
             .map(|(i, m)| match &m.bike {
                 Some(b) => [&b.front, &b.wheels[0], &b.wheels[1]].map(|v| add(car_mesh(v, i))).into(),
-                None => [-1.0, 1.0].map(|side| add(wheel_mesh(m.wheel_radius, side))).into(),
+                None => [-1.0, 1.0].map(|side| add(wheel_mesh(m.wheel_radius, side, ARMY.contains(&m.id.as_str())))).into(),
             })
             .collect(),
         blob: add(blob_mesh()),
@@ -227,7 +240,7 @@ fn setup(
         Camera3d::default(),
         Camera { order: -1, clear_color: ClearColorConfig::Custom(Color::BLACK), ..default() },
         RenderTarget::Image(scene.clone().into()),
-        Projection::Perspective(PerspectiveProjection { near: 0.08, far: 1500.0, ..default() }),
+        Projection::Perspective(PerspectiveProjection { near: 0.08, far: 4000.0, ..default() }),
         Msaa::Off,
         Tonemapping::None,
         DebandDither::Disabled,
@@ -293,10 +306,12 @@ fn show_loading(game: Res<Game>, loader: Res<Loader>, mut loading: ResMut<Loadin
     }
 }
 
-/// The crowd and the player are two meshes that the figures fill; they wear the city's material.
-fn clothe(mut commands: Commands, stage: Res<Stage>, figures: Query<Entity, (With<FigureMesh>, Without<MeshMaterial3d<Retro>>)>) {
+type Naked = (Or<(With<FigureMesh>, With<AirMesh>)>, Without<MeshMaterial3d<Retro>>);
+
+/// The crowd and the player are two meshes that the figures fill; they and the aircraft wear the city's material.
+fn clothe(mut commands: Commands, stage: Res<Stage>, figures: Query<Entity, Naked>) {
     for e in &figures {
-        commands.entity(e).insert(MeshMaterial3d(stage.retro.clone()));
+        commands.entity(e).try_insert(MeshMaterial3d(stage.retro.clone()));
     }
 }
 
@@ -345,6 +360,8 @@ fn show_world(
     let mut rows = light.block();
     rows[2].w = clock.seconds as f32;
     rows[3].w = settings.dither as u8 as f32;
+    let (from, to) = light.look.haze(eye.translation.y);
+    (rows[5].w, rows[4].w) = (from, to);
     rows[6] = Vec4::new(size.x, size.y, snap, DETAIL_DISTANCE);
     let dark = light.look.lamps > DARK;
     if let Some(v) = game.driving.map(|i| &game.vehicles[i])
@@ -372,7 +389,7 @@ fn show_world(
     }
     for (patch, mut visible) in &mut patches {
         // Buildings lean out of their chunk by up to half their size.
-        let reach = if patch.detail { DETAIL_DISTANCE + 46.0 } else { light.look.fog_end + 75.0 };
+        let reach = if patch.detail { DETAIL_DISTANCE + 46.0 } else { to + 75.0 };
         let want = if !patch.gone && patch.centre.distance(at) < reach { Visibility::Visible } else { Visibility::Hidden };
         visible.set_if_neq(want);
     }
@@ -439,7 +456,7 @@ fn show_cars(
     mut pieces: Query<PieceRow, With<Piece>>,
 ) {
     let dark = light.look.lamps > DARK;
-    let fog = light.look.fog_end + 10.0;
+    let fog = light.look.haze(view.eye.y).1 + 10.0;
     for (entity, car, built, vehicle, parts, damage, bike, mut visible) in &mut cars {
         let distance = car.position.distance(view.eye);
         if distance > fog {

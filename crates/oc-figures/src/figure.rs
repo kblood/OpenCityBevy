@@ -750,17 +750,18 @@ impl Figure {
 
         // Hips.
         let lean = 0.025 * walk + 0.17 * run + self.lean_ahead;
+        let flat = 1.15 * g.dive;
         let up = g.hips - self.root.translation.y;
         let hips = Vec3::new(k(0) * f.size + sway + self.lean * 0.15, up, (k(2) - 0.05 * crouch - 0.03 * run) * f.size) + warp * 0.35;
         let hip = Vec3::new(
-            k(acts::HIP) + 0.6 * lean + 0.20 * crouch + 0.25 * back,
+            k(acts::HIP) + 0.6 * lean + 0.20 * crouch + 0.25 * back + flat,
             k(acts::HIP + 1) - g.swing * (0.11 + 0.10 * run) * walk,
             k(acts::HIP + 2) + 0.5 * self.lean_side + 0.2 * side - g.swing * 0.02 * walk,
         );
         // Chest, against the hips when walking.
         let aim_up = aim.unwrap_or(0.0);
         let chest = Vec3::new(
-            k(acts::HIP) + k(acts::SPINE) + lean + 0.42 * crouch + back + 0.32 * stoop + breath - 0.42 * aim_up - 0.10 * g.air,
+            k(acts::HIP) + k(acts::SPINE) + lean + 0.42 * crouch + back + 0.32 * stoop + breath - 0.42 * aim_up - 0.10 * g.air + flat,
             k(acts::HIP + 1)
                 + k(acts::SPINE + 1)
                 + g.swing * (0.10 + 0.16 * run) * walk * if aim.is_some() || load.is_some() { 0.2 } else { 1.0 }
@@ -772,7 +773,7 @@ impl Figure {
         (whole[HIPS], whole[CHEST]) = (turn(hip), turn(chest));
         whole[SPINE] = whole[HIPS].slerp(whole[CHEST], 0.5);
         whole[HEAD] = turned(
-            k(acts::HEAD) + 0.10 * lean + 0.10 * stoop - 0.35 * back - aim_up,
+            k(acts::HEAD) + 0.10 * lean + 0.10 * stoop - 0.35 * back - aim_up + 0.45 * g.dive,
             k(acts::HEAD + 1) + look,
             0.3 * self.lean_side - 0.4 * side + if self.hold() == Some(Hold::Long) && aim.is_some() { -0.14 } else { 0.0 },
         );
@@ -863,14 +864,16 @@ impl Figure {
     /// The arm of somebody who walks or runs: against the leg of its side.
     fn swing(&self, i: usize, walk: f32, run: f32, chest: &Quat) -> Arm {
         let (side, air, crouch) = (SIDE[i], self.gait.air, self.crouch);
+        let (dive, hang) = (self.gait.dive, self.gait.hang);
         let ahead = -side * self.gait.swing;
         let holds = i == 1 && self.hold().is_some();
         let far = (0.04 + 0.36 * walk + 0.42 * run) * if holds { 0.6 } else { 1.0 };
-        let forward = far * ahead - 0.20 * run + 0.25 * crouch + 0.30 * air + 0.04;
-        let fold = 0.16 + 0.14 * walk + run * (1.25 + 0.30 * ahead) + 0.55 * crouch + 0.5 * air + if holds { 0.25 } else { 0.0 };
-        let out = side * (0.10 + 0.05 * self.looks.build + 0.06 * run + 0.55 * air);
+        let forward = far * ahead - 0.20 * run + 0.25 * crouch + 0.30 * air * (1.0 - dive) + 0.04 + 2.4 * hang;
+        let fold =
+            0.16 + 0.14 * walk + run * (1.25 + 0.30 * ahead) + 0.55 * crouch + 0.5 * air * (1.0 - dive) + if holds { 0.25 } else { 0.0 };
+        let out = side * (0.10 + 0.05 * self.looks.build + 0.06 * run + 0.55 * air * (1.0 - hang) + 0.8 * dive);
         let upper = *chest * Quat::from_rotation_z(out) * Quat::from_rotation_x(-forward) * Quat::from_rotation_y(-side * 0.25 * run);
-        let lower = upper * Quat::from_rotation_x(-fold);
+        let lower = upper * Quat::from_rotation_z(side * 1.1 * dive) * Quat::from_rotation_x(-fold);
         Arm { upper, lower, hand: lower * Quat::from_rotation_y(-side * 0.2) }
     }
 

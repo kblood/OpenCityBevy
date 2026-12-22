@@ -36,6 +36,8 @@ oc-sound = { path = "crates/oc-sound", features = ["game"] }
 oc-figures = { path = "crates/oc-figures", features = ["game"] }
 oc-sky = { path = "crates/oc-sky", features = ["game"] }
 oc-hideouts = { path = "crates/oc-hideouts", features = ["game"] }
+oc-air = { path = "crates/oc-air", features = ["game"] }
+oc-army = { path = "crates/oc-army", features = ["game"] }
 oc-water = { path = "crates/oc-water", features = ["game"] }
 
 [workspace.lints.clippy]
@@ -78,6 +80,8 @@ oc-sound.workspace = true
 oc-figures.workspace = true
 oc-sky.workspace = true
 oc-hideouts.workspace = true
+oc-air.workspace = true
+oc-army.workspace = true
 oc-water.workspace = true
 serde.workspace = true
 serde_json.workspace = true
