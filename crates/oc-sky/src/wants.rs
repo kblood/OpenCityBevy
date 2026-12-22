@@ -91,6 +91,20 @@ impl Default for Picture {
     }
 }
 
+/// What lies between the eye and everything it sees, such as water: changes the rows of the light before a material gets them.
+/// **Written by core** before `plugin::Lit`.
+#[cfg(feature = "game")]
+#[derive(Default, bevy::prelude::Resource)]
+pub struct Veil(pub Option<Box<dyn Fn(&mut [Vec4; BLOCK]) + Send + Sync>>);
+#[cfg(feature = "game")]
+impl Veil {
+    pub fn over(&self, rows: &mut [Vec4; BLOCK]) {
+        if let Some(veil) = &self.0 {
+            veil(rows);
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Lamp {
     #[default]

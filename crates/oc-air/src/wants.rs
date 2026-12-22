@@ -7,7 +7,7 @@
 use crate::spec::IDS;
 use std::path::{Path, PathBuf};
 
-pub use crate::places::{dock_floor, lamps, solids};
+pub use crate::places::{lamps, solids};
 
 /// Whether a `Vehicle::model` flies. All of them carry the contract's `OffRoad::Aircraft`, so that whoever minds cars (engine and
 /// door sounds, skids, headlamps, garages) leaves them alone. The damage of the vehicles crate is welcome: fire, blast and wreck come from it.

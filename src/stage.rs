@@ -5,8 +5,9 @@ use crate::{
     car::Car,
     citymesh,
     core::{Built, Fleet},
-    game::{Arrived, Game, Loader, car_file},
+    game::{ARMY, Arrived, Game, Loader, car_file},
     join::{
+        army,
         copter::{self, AIRCRAFT},
         shapes::ShapesPlugin,
         solids::Dark,
@@ -40,6 +41,7 @@ use oc_hud::{
 use oc_police::wants::Helicopter;
 use oc_sky::{look::ROWS, wants as sky};
 use oc_vehicles::{bike::Bike, damage::Damage, dent::dent};
+use oc_water::{plugin::Water, wants::Shine};
 use std::path::PathBuf;
 
 pub const DETAIL_DISTANCE: f32 = 125.0;
@@ -82,8 +84,8 @@ pub struct Patch {
 
 /// The pieces a car is drawn from, as its children.
 #[derive(Component)]
-struct CarParts {
-    body: Entity,
+pub struct CarParts {
+    pub body: Entity,
     /// Four wheels; of a bike the fork, then the front and the rear wheel.
     wheels: Vec<Entity>,
     blob: Entity,
@@ -121,11 +123,14 @@ fn car_mesh(vertices: &[[f32; 8]], skin: usize) -> (Mesh, Aabb) {
     b.finish()
 }
 
-fn wheel_mesh(radius: f32, outward: f32) -> (Mesh, Aabb) {
+fn wheel_mesh(radius: f32, outward: f32, army: bool) -> (Mesh, Aabb) {
     let mut b = Builder::default();
-    let half = 0.105;
+    // Lorries have broad tyres.
+    let half = (radius * 0.5 - 0.1).max(0.105);
     let tyre = Paint::new(0x232428, Layer::Plain);
-    let (rim, dark) = (Paint::new(0xb4b8bc, Layer::Plain), Paint::new(0x4a4d52, Layer::Plain));
+    // The army has painted steel, others have spokes.
+    let (rim, dark) = if army { (0x5c6344, 0x525a3d) } else { (0xb4b8bc, 0x4a4d52) };
+    let (rim, dark) = (Paint::new(rim, Layer::Plain), Paint::new(dark, Layer::Plain));
     let sides = 10;
     let at = |r: f32, i: usize, x: f32| {
         let a = i as f32 / sides as f32 * std::f32::consts::TAU;
@@ -181,7 +186,7 @@ fn setup(
     mut exit: MessageWriter<AppExit>,
 ) {
     let cars = fleet.models.iter().map(|m| car_file(&at.0, &m.id, "png"));
-    let files = cars.chain(AIRCRAFT.map(|id| at.0.join(format!("aircraft/{id}.png"))));
+    let files = cars.chain(AIRCRAFT.map(|id| at.0.join(format!("aircraft/{id}.png")))).chain([at.0.join("army/army_heli.png")]);
     let skin_data = match files.map(|f| read_skin(&f)).collect::<Result<Vec<_>, _>>() {
         Ok(all) => all,
         Err(e) => {
@@ -211,12 +216,19 @@ fn setup(
         }
     }
     commands.insert_resource(Skins { first: Layer::Cars as u8 + models.len() as u8 });
+    match army::read(&at.0, models, models.len() + AIRCRAFT.len(), &mut add) {
+        Ok(army) => commands.insert_resource(army),
+        Err(e) => {
+            error!("{e}");
+            exit.write(AppExit::error());
+        }
+    }
     commands.insert_resource(Pieces {
         bodies: models.iter().enumerate().map(|(i, m)| add(car_mesh(&m.vertices, i))).collect(),
         wheels: (models.iter().enumerate())
             .map(|(i, m)| match &m.bike {
                 Some(b) => [&b.front, &b.wheels[0], &b.wheels[1]].map(|v| add(car_mesh(v, i))).into(),
-                None => [-1.0, 1.0].map(|side| add(wheel_mesh(m.wheel_radius, side))).into(),
+                None => [-1.0, 1.0].map(|side| add(wheel_mesh(m.wheel_radius, side, ARMY.contains(&m.id.as_str())))).into(),
             })
             .collect(),
         blob: add(blob_mesh()),
@@ -325,7 +337,7 @@ fn show_world(
     clock: Res<Clock>,
     fleet: Res<Fleet>,
     stage: Res<Stage>,
-    light: Res<sky::Light>,
+    (light, veil, mut shine): (Res<sky::Light>, Res<sky::Veil>, ResMut<Shine>),
     broken: Res<Dark>,
     lamps: Res<Lamps>,
     settings: Res<Settings>,
@@ -366,6 +378,9 @@ fn show_world(
         rows[last] = (h.beam + Vec3::Y * 2.5).extend(11.0);
         rows[last + 1] = Vec4::new(1.0, 1.0, 0.92, 0.0) * (0.25 + 1.3 * light.look.night);
     }
+    // The water dims its own.
+    shine.rows = rows;
+    veil.over(&mut rows);
     let at = Vec2::new(eye.translation.x, eye.translation.z);
     if let Some(mut m) = materials.get_mut(&stage.retro) {
         m.look.rows = rows;
@@ -611,7 +626,10 @@ impl Plugin for StagePlugin {
                     take_city.before(Phase::Input),
                     show_loading.before(Phase::Input),
                     (mind_window, show_plates, clothe).chain().in_set(Phase::Show),
-                    (show_world, dress_cars, dent_cars, show_cars).chain().in_set(Phase::Show).after(oc_sky::plugin::Lit),
+                    (show_world.before(Water::Drawn), dress_cars, dent_cars, show_cars)
+                        .chain()
+                        .in_set(Phase::Show)
+                        .after(oc_sky::plugin::Lit),
                 )
                     .run_if(resource_exists::<Stage>),
             );

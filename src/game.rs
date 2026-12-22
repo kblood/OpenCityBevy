@@ -7,6 +7,7 @@ use crate::{
     collide::World as Solids,
     core::Fleet,
     export::City,
+    join::water,
     player::{HEIGHT, RADIUS, Walker},
     ride,
 };
@@ -37,9 +38,16 @@ pub const CARS: [&str; 11] = [
 /// The motorbikes come after them in the fleet and in the texture array.
 pub const BIKES: [&str; 2] = ["basalt_roadster", "pip_commuter"];
 
-/// A car's file: the ordinary ones are in `cars`, those with a job in `vehicles`.
+/// The army's vehicles are the last in the fleet.
+pub const ARMY: [&str; 3] = ["army_truck", "army_scout", "army_tracked"];
+
+/// A car's file: the ordinary ones are in `cars`, those with a job in `vehicles`, the army's in `army`.
 pub fn car_file(assets: &Path, id: &str, kind: &str) -> PathBuf {
-    ["cars", "vehicles"].map(|folder| assets.join(format!("{folder}/{id}.{kind}"))).into_iter().find(|p| p.exists()).unwrap_or_default()
+    ["cars", "vehicles", "army"]
+        .map(|folder| assets.join(format!("{folder}/{id}.{kind}")))
+        .into_iter()
+        .find(|p| p.exists())
+        .unwrap_or_default()
 }
 const BAKE_SIZE: usize = 4096;
 
@@ -129,7 +137,9 @@ pub fn load_in_background(folder: PathBuf, bare: bool) -> Loader {
         std::thread::scope(|s| {
             let (whole, city, send) = (&city, &*city, &send);
             s.spawn(move || {
-                let _ = send.send(Loaded::City { city: whole.clone(), solids: Box::new(Solids::from_city(city)), places });
+                let mut solids = Box::new(Solids::from_city(city));
+                water::shore(&mut solids);
+                let _ = send.send(Loaded::City { city: whole.clone(), solids, places });
             });
             if bare {
                 return;
@@ -226,7 +236,7 @@ pub struct Vehicle {
 pub struct Eye {
     pub yaw: f32,
     pub pitch: f32,
-    boom: f32,
+    pub(crate) boom: f32,
     side: f32,
     pub(crate) idle: f32,
     pub place: Vec3,
@@ -249,6 +259,17 @@ impl Eye {
     }
 }
 
+/// What the player rides that is no car, for the camera. Whoever moves it writes [`Game::ride`] before the camera is placed.
+#[derive(Clone, Copy, Debug)]
+pub struct Ride {
+    pub at: Vec3,
+    pub yaw: f32,
+    pub velocity: Vec3,
+    /// The camera looks over this height and stays this far behind.
+    pub up: f32,
+    pub back: f32,
+}
+
 #[derive(Resource)]
 pub struct Game {
     pub solids: Arc<Solids>,
@@ -265,6 +286,7 @@ pub struct Game {
     pub at_wheel: Option<Entity>,
     /// Where the camera belongs while the player flies.
     pub flight: Option<oc_air::wants::Look>,
+    pub ride: Option<Ride>,
     /// The car the player left last; it is not cleaned away.
     pub last_car: Option<Entity>,
     /// The car whose door the player could take now.
@@ -291,6 +313,7 @@ impl Game {
             ready: false,
             me: Entity::PLACEHOLDER,
             at_wheel: None,
+            ride: None,
             last_car: None,
             reach: None,
             sitting: 0.0,
@@ -336,14 +359,11 @@ impl Game {
         use std::f32::consts::{PI, TAU};
         let ease = |rate: f32| 1.0 - (-rate * dt).exp();
         let (anchor, side, back, fov);
-        // The collision world has its floor at the street; over the bay it lies deeper.
-        let mut deep = 0.0;
         if let Some(f) = self.flight {
             if self.eye.idle > 1.1 {
                 self.eye.yaw += ((f.yaw - self.eye.yaw + PI).rem_euclid(TAU) - PI) * ease(3.0);
                 self.eye.pitch += (f.pitch - self.eye.pitch) * ease(2.5);
             }
-            deep = -oc_air::land::water(Vec2::new(f.anchor.x, f.anchor.z)).unwrap_or(0.0);
             (anchor, side, back, fov) = (f.anchor, 0.0, f.back, f.fov);
         } else if let Some(i) = self.driving {
             let v = &self.vehicles[i];
@@ -363,6 +383,17 @@ impl Game {
             side = 0.0;
             back = m.size[2] * 0.62 + 3.1 + speed.abs() * 0.035;
             fov = 60.0 + speed.abs().min(40.0) * 0.28;
+        } else if let Some(r) = self.ride {
+            let speed = r.velocity.length();
+            if self.eye.idle > 1.1 {
+                let d = (r.yaw - self.eye.yaw + PI).rem_euclid(TAU) - PI;
+                self.eye.yaw += d * ease(2.2 + speed * 0.1);
+                self.eye.pitch += (0.2 - self.eye.pitch) * ease(2.0);
+            }
+            anchor = r.at + Vec3::Y * r.up;
+            side = 0.0;
+            back = r.back + speed * 0.06;
+            fov = 60.0 + speed.min(40.0) * 0.35;
         } else {
             let on = self.walker.velocity * ahead;
             anchor = self.walker.position + Vec3::new(on.x, 0.0, on.y) + Vec3::Y * 1.52;
@@ -384,7 +415,7 @@ impl Game {
         let room = self.solids.sweep(anchor, right * way, most + 0.01, 0.24).min(most);
         self.eye.side += (room * way - self.eye.side) * if self.eye.side * way > room { 1.0 } else { ease(8.0) };
         let pivot = anchor + right * self.eye.side;
-        let clear = self.solids.sweep(pivot + Vec3::Y * deep, -ahead, back, 0.26);
+        let clear = self.solids.sweep(pivot, -ahead, back, 0.26);
         // Pull in at once, ease back out.
         self.eye.boom = if clear < self.eye.boom { clear } else { self.eye.boom + (clear - self.eye.boom) * ease(7.0) };
         self.eye.place = pivot - ahead * self.eye.boom;
@@ -419,7 +450,11 @@ fn switches(
     if keys.just_pressed(KeyCode::KeyU) {
         let p = game.focus();
         if let Some((at, yaw)) = game.nearest_lane(Vec2::new(p.x, p.z)) {
-            teleport.write(Teleport { who: game.at_wheel.unwrap_or(game.me), at: Vec3::new(at.x, 0.0, at.y), yaw });
+            teleport.write(Teleport {
+                who: game.at_wheel.filter(|_| game.ride.is_none()).unwrap_or(game.me),
+                at: Vec3::new(at.x, 0.0, at.y),
+                yaw,
+            });
             notice.write(Notice { text: "BACK ON THE STREET".into(), big: false });
         }
     }
@@ -430,7 +465,8 @@ pub const HOURS: [(f32, &str); 3] = [(13.0, "DAY"), (18.1, "DUSK"), (23.0, "NIGH
 pub fn open(assets: &Path, bare: bool) -> Result<(Fleet, Loader), String> {
     let cars = CARS.iter().map(|id| Model::read(&car_file(assets, id, "json")));
     let bikes = BIKES.iter().map(|id| ride::read(&car_file(assets, id, "json")));
-    let models = cars.chain(bikes).collect::<Result<Vec<_>, _>>()?;
+    let army = ARMY.iter().map(|id| Model::read(&car_file(assets, id, "json")));
+    let models = cars.chain(bikes).chain(army).collect::<Result<Vec<_>, _>>()?;
     Ok((Fleet { models: Arc::new(models) }, load_in_background(city_folder(assets)?, bare)))
 }
 

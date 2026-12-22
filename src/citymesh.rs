@@ -1,8 +1,8 @@
-//! Turns the export into meshes: 64 m chunks in two levels of detail, the ground, the water, and the baked ground light.
+//! Turns the export into meshes: 64 m chunks in two levels of detail, the ground, and the baked ground light.
 //! All of it runs on background threads while the window is already up.
 
 use crate::{
-    collide::{EDGE, LAKE, QUAY},
+    collide::{EDGE, QUAY},
     export::{BoxRow, CURB, City, HIDDEN, SLAB_MEDIAN, Tile, Tree},
     look::*,
 };
@@ -13,10 +13,10 @@ use bevy::{
     prelude::*,
     render::render_resource::{Extent3d, TextureDimension, TextureFormat},
 };
+use oc_water::water::without_lake;
 use std::collections::HashMap;
 
 pub const CHUNK: f32 = 64.0;
-pub const SEA_LEVEL: f32 = -2.0;
 
 const ROAD: u32 = 0x3b3e41;
 const PAVEMENT: u32 = 0xb7b1a2;
@@ -209,6 +209,17 @@ fn split(x0: f32, z0: f32, x1: f32, z1: f32, mut each: impl FnMut((i32, i32), [f
     }
 }
 
+/// Bare ground, cut out where the lake is.
+fn open_ground(b: &mut Builder, [x0, z0, x1, z1]: [f32; 4], y: f32, paint: Paint) {
+    let corners = [Vec2::new(x0, z0), Vec2::new(x0, z1), Vec2::new(x1, z1), Vec2::new(x1, z0)];
+    for piece in without_lake(&corners) {
+        for k in 1..piece.len() - 1 {
+            let t = [piece[0], piece[k], piece[k + 1]];
+            b.triangle(t.map(|p| Vec3::new(p.x, y, p.y)), t.map(|p| p / TILE), paint);
+        }
+    }
+}
+
 /// The meshes of one export tile.
 pub fn tile_chunks(tile: &Tile) -> Vec<Chunk> {
     let mut parts: HashMap<(i32, i32), [Builder; 2]> = HashMap::new();
@@ -218,7 +229,7 @@ pub fn tile_chunks(tile: &Tile) -> Vec<Chunk> {
     let b = tile.bounds;
     if b.min_x < QUAY {
         split(b.min_x, b.min_z, b.max_x.min(QUAY + 1.0), b.max_z, |k, r| {
-            parts.entry(k).or_default()[0].floor(r[0], r[1], r[2], r[3], -0.02, ground);
+            open_ground(&mut parts.entry(k).or_default()[0], r, -0.02, ground);
         });
     }
     for r in &tile.roads {
@@ -275,7 +286,7 @@ pub fn tile_chunks(tile: &Tile) -> Vec<Chunk> {
     out
 }
 
-/// Land and sea are drawn this far out: from high over the edge of the world the haze must reach farther than this shows.
+/// The land is drawn this far out: from high over the edge of the world the haze must reach farther than this shows.
 const FAR_LAND: f32 = 3700.0;
 
 /// A stretch in pieces of 200 m at most.
@@ -292,43 +303,23 @@ fn field(at: Vec2) -> u32 {
     if near { 0x7c8a5c } else { [0x7c8a5c, 0x72834f, 0x8d8f5e, 0x9a9262, 0x68794a, 0x7c8a5c, 0x857f56][pick as usize % 7] }
 }
 
-/// What lies round the city: open land, the bay with its quay wall, and the park lake.
+/// The open land round the city, with a headland on both sides of the bay. The sea, the lake and their shores are the water crate's.
 pub fn surroundings() -> (Mesh, Aabb) {
     let mut b = Builder::default();
-    let sea = Paint::new(0x2f5f74, Layer::Plain).code(WATER);
     let stone = Paint::new(0x8d877a, Layer::Concrete);
-    let wall = |b: &mut Builder, at: Vec2, half: Vec2| {
-        b.cuboid(Vec3::new(at.x, SEA_LEVEL / 2.0 + 0.2, at.y), Vec3::new(half.x, 1.4, half.y), Mat3::IDENTITY, 0x37, stone, stone);
-    };
-    // The bay lies between two headlands.
     let (bay, cape) = (QUAY + 1.0, EDGE + 2.0);
-    for (from, to, coast) in [(-FAR_LAND, -EDGE, cape), (-EDGE, EDGE, bay), (EDGE, FAR_LAND, cape)] {
+    for (from, to, coast) in [(-FAR_LAND, -cape, cape), (-cape, EDGE, bay), (EDGE, FAR_LAND, cape)] {
         for (z, z1) in strips(from, to) {
             for (x, x1) in strips(-FAR_LAND, coast) {
-                b.floor(x, z, x1, z1, -0.12, Paint::new(field(Vec2::new(x + x1, z + z1) / 2.0), Layer::Grass));
+                let paint = Paint::new(field(Vec2::new(x + x1, z + z1) / 2.0), Layer::Grass);
+                open_ground(&mut b, [x, z, x1, z1], -0.12, paint);
             }
-            for (x, x1) in strips(coast, FAR_LAND) {
-                b.floor(x, z, x1, z1, SEA_LEVEL, sea);
+            if coast == cape {
+                // The city's own sea wall ends with the city.
+                let (at, half) = (Vec3::new(cape - 0.3, -0.8, (z + z1) / 2.0), Vec3::new(0.3, 1.4, (z1 - z) / 2.0));
+                b.cuboid(at, half, Mat3::IDENTITY, 0x37, stone, stone);
             }
-            wall(&mut b, Vec2::new(coast - 0.3, (z + z1) / 2.0), Vec2::new(0.3, (z1 - z) / 2.0));
         }
-    }
-    for z in [-EDGE - 0.3, EDGE + 0.3] {
-        wall(&mut b, Vec2::new((bay + cape) / 2.0, z), Vec2::new((cape - bay) / 2.0, 0.3));
-    }
-    let (c, r) = LAKE;
-    let ring = |k: f32, y: f32, i: usize| {
-        let a = i as f32 / 40.0 * std::f32::consts::TAU;
-        Vec3::new(c.x + a.sin() * r.x * k, y, c.y + a.cos() * r.y * k)
-    };
-    let sand = Paint::new(0xb3a27c, Layer::Ground);
-    let uv = |p: Vec3| Vec2::new(p.x, p.z) / TILE;
-    for i in 0..40 {
-        let centre = Vec3::new(c.x, 0.05, c.y);
-        let t = [centre, ring(0.97, 0.05, i), ring(0.97, 0.05, i + 1)];
-        b.triangle(t, t.map(uv), sea);
-        let q = [ring(0.97, 0.05, i), ring(1.03, 0.02, i), ring(1.03, 0.02, i + 1), ring(0.97, 0.05, i + 1)];
-        b.quad(q, q.map(uv), sand);
     }
     b.finish()
 }

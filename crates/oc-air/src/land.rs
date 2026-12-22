@@ -52,10 +52,10 @@ impl Land<'_> {
     /// The highest floor at or below `reach`.
     pub fn floor(&self, p: Vec2, reach: f32) -> Floor {
         let ground = self.solids.ground(p, reach, 0.0);
-        // The solids know no floor under the street, so 0 may be water.
+        // Bare solids know no floor under the street, so 0 may be water; with a shore they know the bed.
         match water(p) {
             Some(level) if ground <= 0.0 => {
-                let sand = beach(p);
+                let sand = if ground < 0.0 { ground } else { beach(p) };
                 Floor { height: sand.max(level), water: sand <= level }
             }
             _ => Floor { height: ground, water: false },

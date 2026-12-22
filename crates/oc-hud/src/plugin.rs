@@ -881,6 +881,8 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
         wanted: wanted.stars > 0,
         by_car: says(&["get in", "get on", "steal", "jack"]),
         by_shop: says(&["shop", "buy", "browse", "garage", "counter"]),
+        // Air and strength stand there only for swimmers.
+        swims: car.is_none() && game.bars.0.contains_key("water"),
     };
     let tip = if settings.tips { hud.tips.step(dt, &moment) } else { None };
 

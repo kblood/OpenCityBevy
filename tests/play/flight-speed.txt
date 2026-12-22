@@ -5,15 +5,15 @@ hour 14
 weather clear
 place 0 250 180
 wait 4
-speed 5
+fast 5
 air kestrel_heli 60 60 300 180 0
 wait 3
-speed 6
+fast 6
 shot speed-60
 air kestrel_heli 0 160 420 180 0
 wait 3
-speed 6
+fast 6
 shot speed-160
 hour 23
 wait 3
-speed 6
+fast 6

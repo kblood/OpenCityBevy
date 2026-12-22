@@ -1,4 +1,4 @@
-//! What a hit does: armour, the part of the body, staggering and falling, cars, drops and water.
+//! What a hit does: armour, the part of the body, staggering and falling, cars and drops.
 
 pub const FULL: f32 = 100.0;
 pub const MOST_ARMOUR: f32 = 40.0;
@@ -114,12 +114,6 @@ pub fn mend(now: f32, full: f32, since_hurt: f32, dt: f32) -> f32 {
     const WAIT: f32 = 6.0;
     const RATE: f32 = 4.0;
     if now <= 0.0 || now >= full * 0.5 || since_hurt < WAIT { now } else { (now + RATE * dt).min(full * 0.5) }
-}
-
-/// Seconds under water, and what the next moment costs once the breath is gone.
-pub fn drown(under: f32, dt: f32) -> f32 {
-    const BREATH: f32 = 3.0;
-    if under > BREATH { 25.0 * dt } else { 0.0 }
 }
 
 #[cfg(test)]

@@ -5,7 +5,7 @@
 //! Height, pitch and roll come from the ground under the four wheels plus a body lean that is only for show.
 
 use crate::{
-    collide::{Contact, Plan, World, rects, stay_in_world},
+    collide::{Contact, Plan, World, rects},
     ride::BikeParts,
 };
 use bevy::{
@@ -75,6 +75,9 @@ pub struct Model {
     pub tuning: Tuning,
     /// Triangle corners: position, normal, uv.
     pub vertices: Vec<[f32; 8]>,
+    /// Hips on each seat, where the usual places of a car do not fit.
+    #[serde(default)]
+    pub seats: Vec<[f32; 3]>,
     /// It has two wheels.
     #[serde(skip)]
     pub bike: Option<BikeParts>,
@@ -506,7 +509,7 @@ impl Car {
             }
         }
         let p = Vec2::new(self.position.x, self.position.z);
-        let kept = stay_in_world(p, model.half().y);
+        let kept = world.keep_wheels(p, model.half().y);
         if kept != p {
             let out = (kept - p).normalize_or_zero();
             self.velocity -= out * self.velocity.dot(out).min(0.0);

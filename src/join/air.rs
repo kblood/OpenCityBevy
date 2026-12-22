@@ -17,7 +17,7 @@ use oc_hud::wants::{Flight, Instruments};
 use oc_sky::wants::Beacons;
 use oc_sound::wants::Hum;
 
-/// The airfield, the pads and the dock join the city once; parked aircraft come and go.
+/// The airfield and the pads join the city once; parked aircraft come and go.
 pub fn solids(town: Option<ResMut<Town>>, game: Option<ResMut<Game>>, mut news: MessageReader<AirSolid>, mut built: Local<bool>) {
     let (Some(mut town), Some(mut game)) = (town, game) else { return };
     if *built && news.is_empty() {

@@ -30,8 +30,6 @@ pub struct Brick {
     pub at: Vec3,
     pub size: Vec3,
     pub yaw: f32,
-    /// Slopes down towards its front, as in the city.
-    pub pitch: f32,
     pub colour: u32,
     pub look: Look,
     pub code: u8,
@@ -45,7 +43,7 @@ impl Brick {
     fn on(x: f32, y: f32, z: f32, size: [f32; 3], colour: u32) -> Brick {
         let size = Vec3::from_array(size);
         let at = Vec3::new(x, y + size.y / 2.0, z);
-        Brick { at, size, yaw: 0.0, pitch: 0.0, colour, look: Look::Plain, code: PLAIN, solid: true, seen: true }
+        Brick { at, size, yaw: 0.0, colour, look: Look::Plain, code: PLAIN, solid: true, seen: true }
     }
     /// Paint or paving: only its top counts, `y` over the ground.
     fn flat(x: f32, z: f32, size: [f32; 2], y: f32, colour: u32, look: Look) -> Brick {
@@ -61,7 +59,7 @@ impl Brick {
         Brick { yaw, ..self }
     }
     pub fn obb(&self) -> Obb {
-        Obb::new(self.at, self.size, self.yaw, self.pitch, if self.pitch == 0.0 { Kind::Solid } else { Kind::Floor })
+        Obb::new(self.at, self.size, self.yaw, 0.0, Kind::Solid)
     }
 }
 
@@ -317,49 +315,14 @@ fn stairs(out: &mut Vec<Brick>, s: &Stairs) {
 
 // ---- the dock -----------------------------------------------------------------------------------------------------------
 
-/// The seaplane's pontoon lies at the quay, between those of the boats, and reaches along x.
+/// The seaplane lies at a pontoon of the water crate, which builds it; it reaches along x from 620.
 pub const DOCK_Z: f32 = 235.0;
-const DOCK_HALF: f32 = 1.4;
-const DOCK_X: [f32; 3] = [611.4, 620.0, 646.0];
+const DOCK_X: [f32; 2] = [620.0, 652.0];
 pub const DECK: f32 = SEA + 0.55;
-
-fn dock(out: &mut Vec<Brick>) {
-    let [shore, near, far] = DOCK_X;
-    let (long, high) = (near + 0.4 - shore, -DECK);
-    let length = (long * long + high * high).sqrt();
-    let wood = 0x8a6a45;
-    out.extend([
-        // The gangway slopes down to the deck.
-        Brick {
-            at: Vec3::new((shore + near + 0.4) / 2.0, DECK / 2.0 - 0.06, DOCK_Z),
-            size: Vec3::new(1.7, 0.12, length),
-            yaw: FRAC_PI_2,
-            pitch: (high / long).atan(),
-            ..Brick::on(0.0, 0.0, 0.0, [1.0; 3], STEEL)
-        },
-        Brick::on((near + far) / 2.0, SEA - 0.5, DOCK_Z, [far - near, DECK - SEA + 0.5, DOCK_HALF * 2.0], wood),
-    ]);
-    for x in [near + 1.0, (near + far) / 2.0, far - 1.0] {
-        out.push(Brick::on(x, SEA - 4.5, DOCK_Z - DOCK_HALF - 0.16, [0.28, 6.6, 0.28], 0x4a5054));
-    }
-    out.push(Brick { solid: false, ..Brick::on(far - 0.4, DECK, DOCK_Z, [0.2, 0.9, 0.2], 0xffd9a0) }.code(LAMP));
-}
-
-/// The top of the gangway and the deck. The city's `World::ground` knows no floor below the street, so ask here as well.
-pub fn dock_floor(p: Vec2) -> Option<f32> {
-    let [shore, near, far] = DOCK_X;
-    if (p.y - DOCK_Z).abs() > DOCK_HALF || p.x < shore || p.x > far {
-        return None;
-    }
-    if p.x > near {
-        return Some(DECK);
-    }
-    ((p.y - DOCK_Z).abs() < 0.85).then(|| DECK * (p.x - shore) / (near - shore))
-}
 
 /// A place on the deck for whoever steps off a seaplane beside it.
 pub fn ashore(p: Vec2) -> Option<Vec3> {
-    let on = p.clamp(Vec2::new(DOCK_X[1] + 1.0, DOCK_Z - 0.8), Vec2::new(DOCK_X[2] - 1.0, DOCK_Z + 0.8));
+    let on = p.clamp(Vec2::new(DOCK_X[0] + 1.0, DOCK_Z - 0.8), Vec2::new(DOCK_X[1] - 1.0, DOCK_Z + 0.8));
     (on.distance(p) < 7.0).then_some(Vec3::new(on.x, DECK, on.y))
 }
 
@@ -409,7 +372,7 @@ pub fn bricks() -> Vec<Brick> {
     airfield(&mut out);
     PADS.iter().for_each(|p| pad(&mut out, p));
     STAIRS.iter().for_each(|s| stairs(&mut out, s));
-    dock(&mut out);
+    out.push(Brick { solid: false, ..Brick::on(DOCK_X[1] - 0.4, DECK, DOCK_Z, [0.2, 0.9, 0.2], 0xffd9a0) }.code(LAMP));
     // The field: a mown strip, two boards at its start, and the masts of the windsocks.
     out.push(Brick::flat(-690.0, 130.0, [16.0, 190.0], -0.06, 0x8c9a5c, Look::Grass));
     for x in [-698.5, -681.5] {
@@ -471,19 +434,5 @@ mod tests {
         assert!(world.sweep(Vec3::new(-735.0, 1.0, 60.0), Vec3::NEG_X, 20.0, 0.3) < 6.0);
         let free = world.sweep(Vec3::new(RUNWAY_X, 6.3, -230.0), Vec3::Z, 460.0, 6.0);
         assert!(free >= 460.0, "{free}");
-    }
-
-    #[test]
-    fn the_dock_is_one_way_down_from_the_quay() {
-        let mut last = 0.0;
-        for i in 0..68 {
-            let y = dock_floor(Vec2::new(611.5 + i as f32 * 0.5, DOCK_Z)).unwrap();
-            assert!(y <= 0.01 && last - y < 0.2, "{i}: {last} {y}");
-            last = y;
-        }
-        assert_eq!(last, DECK);
-        // The gangway's box has the same slope as its floor.
-        let ramp = bricks().into_iter().find(|b| b.pitch != 0.0).unwrap().obb();
-        assert!((ramp.top() - 0.0).abs() < 0.15 && (ramp.bottom() - DECK).abs() < 0.35, "{} {}", ramp.top(), ramp.bottom());
     }
 }

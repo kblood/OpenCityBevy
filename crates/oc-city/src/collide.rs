@@ -115,8 +115,19 @@ pub struct Contact {
     pub point: Vec2,
 }
 
+/// The ground beyond the streets. The water crate knows it; the game puts it into its [`World`].
+#[derive(Clone, Copy)]
+pub struct Shore {
+    /// The bare ground at a place: 0 on land, deeper on the beach and under water.
+    pub bed: fn(Vec2) -> f32,
+    /// Keeps something on wheels, this far round, on the map and out of the water.
+    pub wheels: fn(Vec2, f32) -> Vec2,
+}
+
 #[derive(Clone, Default)]
 pub struct World {
+    /// Without it everything is flat, and [`stay_in_world`] keeps all from the water.
+    pub shore: Option<Shore>,
     boxes: Vec<Obb>,
     starts: Vec<u32>,
     items: Vec<u32>,
@@ -293,9 +304,19 @@ impl World {
         }
     }
 
-    /// The highest floor at or below `reach`. Streets and open ground are 0.
+    /// The bare ground, without anything on it.
+    fn bed(&self, p: Vec2) -> f32 {
+        self.shore.map_or(0.0, |s| (s.bed)(p))
+    }
+
+    /// Where something on wheels may be, nearest to `p`.
+    pub fn keep_wheels(&self, p: Vec2, radius: f32) -> Vec2 {
+        self.shore.map_or(stay_in_world as fn(Vec2, f32) -> Vec2, |s| s.wheels)(p, radius)
+    }
+
+    /// The highest floor at or below `reach`. Streets and open ground are 0; the beach and the bottom of the water lie lower.
     pub fn ground(&self, p: Vec2, reach: f32, margin: f32) -> f32 {
-        let mut best = 0.0f32;
+        let mut best = self.bed(p);
         self.near(p - margin, p + margin, |b| {
             if b.kind != Kind::Camera
                 && b.max.y > best
@@ -386,9 +407,19 @@ impl World {
                 best = best.min(t);
             }
         });
-        // The street itself.
+        // The bare ground: flat at first, then as deep as it is where the ray came down.
         if dir.y < 0.0 {
-            best = best.min(((origin.y - radius * 0.6) / -dir.y).max(0.0));
+            let mut floor = 0.0;
+            for _ in 0..8 {
+                let t = ((origin.y - radius * 0.6 - floor) / -dir.y).max(0.0);
+                let there = origin + dir * t.min(best);
+                let bed = self.bed(Vec2::new(there.x, there.z));
+                if (bed - floor).abs() < 0.02 {
+                    break;
+                }
+                floor = if bed < floor { bed } else { (bed + floor) / 2.0 };
+            }
+            best = best.min(((origin.y - radius * 0.6 - floor) / -dir.y).max(0.0));
         }
         best
     }
@@ -427,6 +458,15 @@ pub fn rects(a: Plan, b: Plan) -> Option<Contact> {
     }
     let point = if n > 0.0 { sum / n } else { a.0 - normal * spread(&a, normal) };
     Some(Contact { normal, depth, point })
+}
+
+/// Whether one of these clouds (middle, radius) is thick enough between two points that nobody sees through.
+pub fn clouded(clouds: &[(Vec3, f32)], a: Vec3, b: Vec3) -> bool {
+    let way = b - a;
+    clouds.iter().any(|(middle, radius)| {
+        let t = ((*middle - a).dot(way) / way.length_squared().max(1e-3)).clamp(0.0, 1.0);
+        middle.distance(a + way * t) < radius * 0.8
+    })
 }
 
 /// The land, least and greatest corner. West, north and south of the city it is open country as far as aircraft fly, with the
@@ -523,6 +563,19 @@ mod tests {
         assert!(blocked(&w));
         w.remove(7);
         assert!(!blocked(&w));
+    }
+
+    #[test]
+    fn rays_and_feet_go_down_to_the_bed_past_the_shore() {
+        let mut w = wall();
+        let down = Vec3::new(1.0, -0.2, 0.0).normalize();
+        let flat = w.sweep(Vec3::new(30.0, 2.0, 0.0), down, 80.0, 0.0);
+        w.shore = Some(Shore { bed: |p| -((p.x - 35.0) * 0.1).clamp(0.0, 3.0), wheels: |p, _| p.min(Vec2::splat(36.0)) });
+        let wet = w.sweep(Vec3::new(30.0, 2.0, 0.0), down, 80.0, 0.0);
+        let there = Vec3::new(30.0, 2.0, 0.0) + down * wet;
+        assert!((flat - 10.2).abs() < 0.05 && wet > 11.0 && (there.y - w.ground(Vec2::new(there.x, 0.0), 1.0, 0.0)).abs() < 0.2, "{there}");
+        assert_eq!(w.sweep(Vec3::new(10.0, 2.0, 0.0), Vec3::NEG_Y, 80.0, 0.0), 2.0);
+        assert_eq!(w.keep_wheels(Vec2::new(50.0, 0.0), 1.0).x, 36.0);
     }
 
     #[test]

@@ -50,7 +50,7 @@ impl Shape {
 
     /// A box, its texture in metres. What lies flat shows only its top.
     pub fn brick(&mut self, b: &Brick) {
-        let axes = Mat3::from_rotation_y(b.yaw) * Mat3::from_rotation_x(b.pitch);
+        let axes = Mat3::from_rotation_y(b.yaw);
         let (x, y, z, h) = (axes.x_axis, axes.y_axis, axes.z_axis, b.size / 2.0);
         let paint = (b.colour, b.code, b.look as u8);
         let faces = [
