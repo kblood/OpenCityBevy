@@ -6,7 +6,7 @@ use crate::{
     collide::World,
 };
 use bevy::math::{Quat, Vec2, Vec3};
-use oc_figures::wants::Rides;
+use oc_figures::wants::{Perch, Rides};
 use oc_vehicles::{
     bike::{Bike, Ride},
     bikes::{self, BikeSpec},
@@ -158,7 +158,14 @@ pub fn rides(bike: &Bike, spec: &BikeSpec, seat: u8, ahead: f32) -> Rides {
     let turn = Quat::from_rotation_y(bike.yaw_rate * ahead);
     let go = Vec3::new(bike.velocity.x, 0.0, bike.velocity.y) * ahead;
     let on = |p: Vec3| bike.at + go + turn * (p - bike.at);
-    let mut rides = Rides { seat: on(r.seat), turn: turn * r.turn, hands: r.hands.map(on), feet: r.feet.map(on), torso_lean: r.torso_lean };
+    let mut rides = Rides {
+        pose: Perch::Sit,
+        seat: on(r.seat),
+        turn: turn * r.turn,
+        hands: r.hands.map(on),
+        feet: r.feet.map(on),
+        torso_lean: r.torso_lean,
+    };
     if seat > 0 {
         // Behind the rider, holding on to them, the feet a little higher and further back.
         let hips = rides.seat + rides.turn * Vec3::new(0.0, 0.04, -0.34);

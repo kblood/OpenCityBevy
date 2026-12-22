@@ -20,6 +20,9 @@ pub const POINTS: usize = 17;
 /// How thick the body is round each point, and its weight in kilograms.
 const RADIUS: [f32; POINTS] = [0.10, 0.10, 0.10, 0.08, 0.08, 0.07, 0.10, 0.045, 0.045, 0.04, 0.04, 0.06, 0.06, 0.05, 0.05, 0.035, 0.035];
 const MASS: [f32; POINTS] = [10.0, 10.0, 13.0, 8.0, 8.0, 4.0, 5.0, 2.4, 2.4, 1.4, 1.4, 5.5, 5.5, 2.6, 2.6, 1.0, 1.0];
+/// How much of its weight the water carries: the back comes up, then slowly the legs; the head and the arms hang.
+const LIFT: [f32; POINTS] = [1.2, 1.2, 1.4, 1.3, 1.3, 1.0, 0.85, 0.9, 0.9, 0.85, 0.85, 1.12, 1.12, 1.08, 1.08, 1.0, 1.0];
+const WATER_DRAG: f32 = 3.2;
 const STICKS: [(usize, usize); 21] = [
     (0, 1),
     (0, 2),
@@ -238,7 +241,8 @@ impl Limp {
         Axes::new(self.at[SHOULDER[0]], self.at[SHOULDER[1]], self.at[NECK] - self.at[WAIST])
     }
 
-    pub fn step(&mut self, dt: f32, solids: &World, cars: &[Bumper]) {
+    /// `water` is the height of its surface, for bodies in it: they float.
+    pub fn step(&mut self, dt: f32, solids: &World, cars: &[Bumper], water: Option<f32>) {
         if self.asleep {
             let hit =
                 |c: &Bumper| c.velocity.length_squared() > 0.09 && self.at.iter().zip(RADIUS).any(|(p, r)| c.push(*p, r * 0.5).is_some());
@@ -253,7 +257,7 @@ impl Limp {
         let walls = solids.slide(middle.xz(), 1.4 * self.size, middle.y - 0.9, middle.y + 1.2).1.is_some();
         while self.owed >= STEP {
             self.owed -= STEP;
-            self.tick(solids, walls, cars);
+            self.tick(solids, walls, cars, water);
         }
         let fastest = self.speed.iter().map(|v| v.length_squared()).fold(0.0, f32::max).sqrt();
         self.still = if fastest < REST { self.still + dt } else { 0.0 };
@@ -264,27 +268,19 @@ impl Limp {
         }
     }
 
-    fn tick(&mut self, solids: &World, walls: bool, cars: &[Bumper]) {
+    fn tick(&mut self, solids: &World, walls: bool, cars: &[Bumper], water: Option<f32>) {
         self.age += STEP;
         self.was = self.at;
         let (fast, high) = self.energy();
         // The longer it lies, the more it is held back, so that the last twitches die.
         let drag = 1.0 - STEP * (0.35 + 2.5 * ((self.age - 1.2) / 3.0).clamp(0.0, 1.0));
+        let mut floats = false;
         for i in 0..POINTS {
-            self.speed[i] = ((self.speed[i] - Vec3::Y * GRAVITY * STEP) * drag).clamp_length_max(26.0);
+            let wet = water.map_or(0.0, |w| ((w - self.at[i].y) / (2.0 * RADIUS[i] * self.size) + 0.5).clamp(0.0, 1.0));
+            floats |= wet > 0.0;
+            let pull = Vec3::Y * GRAVITY * (LIFT[i] * wet - 1.0);
+            self.speed[i] = ((self.speed[i] + pull * STEP) * (drag - WATER_DRAG * wet * STEP)).clamp_length_max(26.0);
             self.at[i] += self.speed[i] * STEP;
-        }
-        // Knees that stand up in the air tip over to one side, and so do the hips of somebody who kneels on the face. Only what
-        // hardly moves is nudged, or the nudge would keep it going.
-        let side = (self.pelvis().x * (self.loose[4] - 0.41 * self.size).signum()).with_y(0.0) * STEP;
-        for (hip, knee) in HIP.into_iter().zip(KNEE).filter(|_| self.age > 0.5) {
-            let [slow_hip, slow_knee] = [hip, knee].map(|i| self.speed[i].length_squared() < 0.2);
-            if slow_knee && self.at[knee].y > self.at[hip].y + 0.12 * self.size {
-                self.speed[knee] += side * 5.0;
-            }
-            if slow_hip && self.at[hip].y > self.at[NECK].y.max(self.at[knee].y) + 0.10 * self.size {
-                self.speed[hip] += side * 7.0;
-            }
         }
         let mut held = [0.0f32; POINTS];
         let mut floors = [0.0f32; POINTS];
@@ -313,7 +309,7 @@ impl Limp {
             }
             // Asking the city is the dear part: once at the start, once for the final word.
             if round == 0 || round == ROUNDS - 1 {
-                self.look_down(solids, &mut floors);
+                self.look_down(solids, water, &mut floors);
             }
             for i in 0..POINTS {
                 let deep = floors[i] + RADIUS[i] * self.size - self.at[i].y;
@@ -374,7 +370,7 @@ impl Limp {
         // Joints that pull against each other in a body folded up in a corner would throw it: only falls and cars make it faster.
         let (faster, higher) = self.energy();
         let most = (fast + high - higher).max(0.0);
-        if faster > most && shoved.iter().all(|v| *v == Vec3::ZERO) {
+        if faster > most && !floats && shoved.iter().all(|v| *v == Vec3::ZERO) {
             let less = (most / faster).sqrt();
             self.speed.iter_mut().for_each(|v| *v *= less);
         }
@@ -451,10 +447,15 @@ impl Limp {
     }
 
     /// The floor under each point. The ground only ever pushes up, so a body on a slope or a stair is not rolled down it.
-    fn look_down(&mut self, solids: &World, floors: &mut [f32; POINTS]) {
+    fn look_down(&mut self, solids: &World, water: Option<f32>, floors: &mut [f32; POINTS]) {
         for (i, floor) in floors.iter_mut().enumerate() {
             let (p, was) = (self.at[i].xz(), self.was[i]);
             *floor = solids.ground(p, was.y + 0.35, 0.0);
+            // The city calls everything the height of the street, also where water is deeper than that.
+            if *floor == 0.0 && water.is_some_and(|w| w < 0.0) {
+                *floor = f32::NEG_INFINITY;
+                continue;
+            }
             // A floor over the middle of the ball is the side of a step or a kerb, or a deck to lie under: it stops, it does not lift.
             if *floor > was.y {
                 if solids.ground(was.xz(), was.y + 0.35, 0.0) < *floor - 0.02 {
