@@ -132,23 +132,68 @@ pub struct Goal {
 #[serde(tag = "goal", rename_all = "snake_case")]
 pub enum What {
     /// Reach a place, in `car` when it is given.
-    Go { to: Place, #[serde(default = "nine")] radius: f32, #[serde(default)] car: Option<String> },
+    Go {
+        to: Place,
+        #[serde(default = "nine")]
+        radius: f32,
+        #[serde(default)]
+        car: Option<String>,
+    },
     /// Drive this car.
-    Enter { car: String },
+    Enter {
+        car: String,
+    },
     /// Stop at a place: with `car`, or on foot with what was collected.
-    Deliver { to: Place, #[serde(default = "nine")] radius: f32, #[serde(default)] car: Option<String> },
+    Deliver {
+        to: Place,
+        #[serde(default = "nine")]
+        radius: f32,
+        #[serde(default)]
+        car: Option<String>,
+    },
     /// Stay near somebody who walks to a place.
-    Follow { who: String, to: Place, #[serde(default = "nine")] radius: f32 },
+    Follow {
+        who: String,
+        to: Place,
+        #[serde(default = "nine")]
+        radius: f32,
+    },
     /// Catch somebody who runs or drives away: be within `radius` for `hold` seconds.
-    Chase { who: String, to: Vec<Place>, #[serde(default = "nine")] radius: f32, #[serde(default)] hold: f32 },
-    Eliminate { who: Vec<String> },
-    Survive { seconds: f32 },
+    Chase {
+        who: String,
+        to: Vec<Place>,
+        #[serde(default = "nine")]
+        radius: f32,
+        #[serde(default)]
+        hold: f32,
+    },
+    Eliminate {
+        who: Vec<String>,
+    },
+    Survive {
+        seconds: f32,
+    },
     /// Get to a place with nobody within `radius`.
-    Escape { from: String, to: Place, radius: f32 },
-    LoseWanted { #[serde(default)] hint: Option<Place> },
-    Collect { at: Vec<Place>, #[serde(default = "two")] radius: f32 },
+    Escape {
+        from: String,
+        to: Place,
+        radius: f32,
+    },
+    LoseWanted {
+        #[serde(default)]
+        hint: Option<Place>,
+    },
+    Collect {
+        at: Vec<Place>,
+        #[serde(default = "two")]
+        radius: f32,
+    },
     /// Keep somebody alive until the time is over and their attackers are down.
-    Protect { who: String, seconds: f32, against: Vec<String> },
+    Protect {
+        who: String,
+        seconds: f32,
+        against: Vec<String>,
+    },
 }
 fn nine() -> f32 {
     9.0

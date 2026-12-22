@@ -25,11 +25,20 @@ pub struct Cab {
     stage: Stand,
 }
 enum Stand {
-    Coming { since: f64 },
-    Waiting { since: f64 },
-    Riding { from: f64 },
+    Coming {
+        since: f64,
+    },
+    Waiting {
+        since: f64,
+    },
+    Riding {
+        from: f64,
+    },
     /// There; the player is let out.
-    There { since: f64, asked: bool },
+    There {
+        since: f64,
+        asked: bool,
+    },
 }
 
 const COMES: f64 = 120.0;
@@ -190,7 +199,8 @@ const SEEN: f32 = 160.0;
 
 pub fn fire(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
     // The player's own fire run needs no other truck.
-    let ours: Vec<Entity> = desk.troupe.list.iter().filter(|e| e.car && (e.id == "burning" || e.job == Job::Fire)).map(|e| e.entity).collect();
+    let ours: Vec<Entity> =
+        desk.troupe.list.iter().filter(|e| e.car && (e.id == "burning" || e.job == Job::Fire)).map(|e| e.entity).collect();
     let alight = |e: Entity| st.vehicles.get(e).is_ok_and(|v| v.on_fire) && !ours.contains(&e);
     let goal = desk.fire.at;
     let busy = desk.fire.stage != fire::Stage::Idle;

@@ -6,7 +6,7 @@ use super::{
 };
 use crate::{
     drive::{Driver, Feet, HUNT_GONE, HUNT_PACE, HUNT_REPLAN, Hunt, Pose, kerb},
-    map::{Map, forward, heading, left, turn},
+    map::{Map, forward, heading, left},
 };
 use bevy::prelude::*;
 use oc_contract::*;
@@ -137,15 +137,9 @@ impl Troupe {
 
     /// Takes them away this instant, all of them or one job. A car the player still sits in becomes core's.
     pub fn clear(&mut self, job: Option<Job>, st: &mut Stage) {
-        self.clear_if(st, |e| job.is_none_or(|j| j == e.job));
-    }
-    pub fn clear_one(&mut self, job: Job, id: &str, st: &mut Stage) {
-        self.clear_if(st, |e| e.job == job && e.id == id);
-    }
-    fn clear_if(&mut self, st: &mut Stage, which: impl Fn(&Extra) -> bool) {
         let me = st.player.single().ok();
         self.list.retain(|e| {
-            if !which(e) {
+            if job.is_some_and(|j| j != e.job) {
                 return true;
             }
             if e.car && me.is_some() && st.vehicles.get(e.entity).is_ok_and(|v| v.seats.contains(&me)) {
@@ -466,9 +460,4 @@ impl Extra {
             (v.siren, v.blinker, v.lights) = (siren, blinker, true);
         }
     }
-}
-
-/// Whether a car faces about this way.
-pub fn faces(pose: Pose, way: Vec2) -> bool {
-    turn(pose.yaw, heading(way)).abs() < 1.0
 }

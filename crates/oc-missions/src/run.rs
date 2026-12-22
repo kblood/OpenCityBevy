@@ -222,13 +222,9 @@ impl Run {
             What::Follow { who, .. } => person(who).map(Mark::Friend).into_iter().collect(),
             What::Chase { who, .. } => person(who).map(Mark::Enemy).into_iter().collect(),
             What::Eliminate { who } => who.iter().filter_map(person).map(Mark::Enemy).collect(),
-            What::Escape { from, .. } => {
-                spots.iter().copied().map(Mark::Place).chain(person(from).map(Mark::Enemy)).collect()
-            }
+            What::Escape { from, .. } => spots.iter().copied().map(Mark::Place).chain(person(from).map(Mark::Enemy)).collect(),
             What::Survive { .. } => Vec::new(),
-            What::Collect { .. } => {
-                spots.iter().enumerate().filter(|(n, _)| !self.is_taken(*n)).map(|(_, p)| Mark::Place(*p)).collect()
-            }
+            What::Collect { .. } => spots.iter().enumerate().filter(|(n, _)| !self.is_taken(*n)).map(|(_, p)| Mark::Place(*p)).collect(),
             What::Protect { who, against, .. } => {
                 person(who).map(Mark::Friend).into_iter().chain(against.iter().filter_map(person).map(Mark::Enemy)).collect()
             }
@@ -322,9 +318,7 @@ impl Run {
             What::Go { radius, car, .. } => drives(car) && s.at.distance(spot) <= *radius,
             What::Enter { car } => s.driving.as_ref() == Some(car),
             What::Deliver { radius, car, .. } => drives(car) && s.at.distance(spot) <= *radius && s.speed.abs() < STOPPED,
-            What::Follow { who, radius, .. } => {
-                at(who).is_some_and(|p| p.distance(spot) <= FOLLOW_RADIUS && p.distance(s.at) <= *radius)
-            }
+            What::Follow { who, radius, .. } => at(who).is_some_and(|p| p.distance(spot) <= FOLLOW_RADIUS && p.distance(s.at) <= *radius),
             What::Chase { who, radius, hold, .. } => {
                 self.held = if at(who).is_some_and(|p| p.distance(s.at) <= *radius) { self.held + s.dt } else { 0.0 };
                 down(who) || (self.held > 0.0 && self.held >= *hold)

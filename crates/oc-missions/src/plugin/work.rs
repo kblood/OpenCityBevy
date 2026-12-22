@@ -1,8 +1,9 @@
 //! Paid work between missions: the taxi shift, street races, and the ambulance and fire runs with the vehicles at their depots.
 
 use super::{
-    Desk, colour,
+    Desk,
     cast::{Job, NewCar, NewPerson},
+    colour,
     stage::{GOAL, Hero, Stage},
 };
 use crate::{
@@ -101,7 +102,8 @@ fn taxi(desk: &mut Desk, st: &mut Stage, hero: &Hero, mut shift: Shift, car: Ent
         Some(taxi::Event::Fare(n)) => {
             let fare = &shift.fares[n];
             let seed = (n as u32).wrapping_mul(7919) + shift.streak;
-            let new = NewPerson { id: "rider", role: Role::Story, seed, at: fare.hailer, yaw: heading(fare.pickup - fare.hailer), weapon: None };
+            let new =
+                NewPerson { id: "rider", role: Role::Story, seed, at: fare.hailer, yaw: heading(fare.pickup - fare.hailer), weapon: None };
             desk.troupe.person(Job::Work, new, st);
             st.play("notice");
         }
@@ -158,7 +160,8 @@ fn race_on(desk: &mut Desk, st: &mut Stage, hero: &Hero, mut race: Race, mut car
         for (n, rival) in race.course.rivals.iter().enumerate().take(2) {
             let (at, yaw) = (race.stand(n), heading(race.way));
             let id = format!("rival{n}");
-            let new = NewCar { id: &id, model: &rival.model, paint: colour(&rival.paint), keeper: Keeper::Story, at, yaw, motion: Motion::Free };
+            let new =
+                NewCar { id: &id, model: &rival.model, paint: colour(&rival.paint), keeper: Keeper::Story, at, yaw, motion: Motion::Free };
             let entity = desk.troupe.car(Job::Work, new, st);
             let driver = format!("driver{n}");
             let new = NewPerson { id: &driver, role: Role::Story, seed: rival.seed, at, yaw, weapon: None };
@@ -279,7 +282,15 @@ fn depots(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
             }
         } else if off < NEAR && (off > 40.0 || !st.sees(at) || desk.sent == Some(n)) {
             let place = crate::map::Map::free_place(at, forward(yaw), |p| st.car_near(p, 6.5));
-            let new = NewCar { id, model: &depot.model, paint: colour(&depot.paint), keeper: Keeper::Nobody, at: place, yaw, motion: Motion::Still };
+            let new = NewCar {
+                id,
+                model: &depot.model,
+                paint: colour(&depot.paint),
+                keeper: Keeper::Nobody,
+                at: place,
+                yaw,
+                motion: Motion::Still,
+            };
             desk.troupe.car(Job::Depot, new, st);
         }
 

@@ -174,7 +174,9 @@ impl Facts<'_> {
                 let busy = self.busy();
                 let car = busy.clone().or((!self.driving).then(|| "Sit in a car first.".into()));
                 let mut rows = vec![
-                    Row::new("Taxi shift", Act::Do(Order::TaxiShift)).why(car).note("Pick up whoever waves. Quick and clean rides are tipped."),
+                    Row::new("Taxi shift", Act::Do(Order::TaxiShift))
+                        .why(car)
+                        .note("Pick up whoever waves. Quick and clean rides are tipped."),
                 ];
                 rows.extend(self.services.iter().map(|(service, name)| {
                     let note = if *service == Service::Medic { "Bring people to the hospital in time." } else { "Hose down burning cars." };
@@ -188,7 +190,10 @@ impl Facts<'_> {
                 rows
             }
             Page::Messages => {
-                let message = |(n, m): (usize, &Message)| Row { id: format!("{}{n}", inbox.0.len()), ..Row::new(m.from.clone(), Act::Nothing).note(m.text.clone()) };
+                let message = |(n, m): (usize, &Message)| Row {
+                    id: format!("{}{n}", inbox.0.len()),
+                    ..Row::new(m.from.clone(), Act::Nothing).note(m.text.clone())
+                };
                 inbox.0.iter().enumerate().map(message).collect()
             }
             Page::Cab => {

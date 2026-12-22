@@ -29,9 +29,8 @@ const HAILER_OUT: f32 = 5.7;
 
 /// All fares of the downtown streets: picked up on one block, set down on a later one of the same or a crossing street.
 pub fn fares(map: &Map) -> Vec<Fare> {
-    let lanes: Vec<usize> = (0..map.lanes.len())
-        .filter(|&i| !map.lanes[i].turn && map.lanes[i].class == "downtown" && map.lanes[i].length > 60.0)
-        .collect();
+    let lanes: Vec<usize> =
+        (0..map.lanes.len()).filter(|&i| !map.lanes[i].turn && map.lanes[i].class == "downtown" && map.lanes[i].length > 60.0).collect();
     let mut out: Vec<Fare> = Vec::new();
     for (n, &i) in lanes.iter().enumerate() {
         let (pickup, way) = map.lanes[i].point(map.lanes[i].length * 0.6);

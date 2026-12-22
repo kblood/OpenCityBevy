@@ -484,15 +484,7 @@ fn act(story: &Story, desk: &mut Desk, st: &mut Stage, hero: &Hero) {
     }
 }
 
-fn waits(
-    e: &mut Extra,
-    story: &Story,
-    st: &mut Stage,
-    map: &Map,
-    hero: &Hero,
-    ids: &BTreeMap<String, Entity>,
-    talking: bool,
-) {
+fn waits(e: &mut Extra, story: &Story, st: &mut Stage, map: &Map, hero: &Hero, ids: &BTreeMap<String, Entity>, talking: bool) {
     let run = &story.run;
     let Some(at) = st.at(e.entity) else { return };
     let off = hero.off(at);
@@ -537,7 +529,8 @@ fn alarmed(e: &Extra, st: &Stage, hero: &Hero, heard: &Heard) -> bool {
         *by != e.entity && (from.distance(at) < 40.0 || to.distance(at) < 20.0 || crate::drive::near(at, *from, *to) < 6.0)
     });
     let way = Vec2::new(st.view.forward.x, st.view.forward.z).normalize_or_zero();
-    let aimed = st.held.aiming && !st.held.weapon.is_empty() && hero.off(at) < 35.0 && way.dot((at - hero.at()).normalize_or_zero()) > 0.985;
+    let aimed =
+        st.held.aiming && !st.held.weapon.is_empty() && hero.off(at) < 35.0 && way.dot((at - hero.at()).normalize_or_zero()) > 0.985;
     let hurt = st.bodies.get(e.entity).is_ok_and(|b| b.6.is_some_and(|h| h.now < h.full));
     shot || hurt || (aimed && st.clear(hero.at(), at))
 }

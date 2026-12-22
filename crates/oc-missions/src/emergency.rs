@@ -103,17 +103,7 @@ pub fn beside(spot: &Spot) -> Vec2 {
 
 impl Run {
     pub fn new(service: Service, sites: Vec<Vec2>, hospital: Vec2) -> Run {
-        Run {
-            service,
-            stage: Stage::Between(0.0),
-            level: 0,
-            site: hospital,
-            hospital,
-            earned: 0,
-            sites,
-            left: 0.0,
-            burning: false,
-        }
+        Run { service, stage: Stage::Between(0.0), level: 0, site: hospital, hospital, earned: 0, sites, left: 0.0, burning: false }
     }
 
     pub fn seconds_left(&self) -> Option<f32> {

@@ -159,10 +159,8 @@ fn every_goal_can_be_lost_and_tried_again() {
     type Loss = (String, f32, Box<dyn Fn(&mut World)>);
     for (id, mission) in missions() {
         for (n, goal) in mission.goals.iter().enumerate() {
-            let mut losses: Vec<Loss> = vec![
-                (HOSPITAL.into(), 1.0, Box::new(|w| w.s.down = true)),
-                (ARRESTED.into(), 1.0, Box::new(|w| w.s.arrested = true)),
-            ];
+            let mut losses: Vec<Loss> =
+                vec![(HOSPITAL.into(), 1.0, Box::new(|w| w.s.down = true)), (ARRESTED.into(), 1.0, Box::new(|w| w.s.arrested = true))];
             if let Some(limit) = goal.limit {
                 losses.push((TIME.into(), limit + 1.0, Box::new(|w| w.s.at = Vec2::new(-900.0, -900.0))));
             }
@@ -170,7 +168,7 @@ fn every_goal_can_be_lost_and_tried_again() {
                 let id = car.clone();
                 losses.push((LOST_CAR.into(), 1.0, Box::new(move |w| w.s.cars.get_mut(&id).unwrap().shape = 0.0)));
                 let id = car.clone();
-                losses.push((LOST_CAR.into(), 8.0, Box::new(move |w| drop(w.s.cars.remove(&id)))));
+                losses.push((LOST_CAR.into(), 8.0, Box::new(move |w| w.s.cars.retain(|car, _| *car != id))));
             }
             if let Some((car, least)) = goal.shape.clone() {
                 let why = format!("{} took too much damage.", capital(&mission.cars[&car].name));
@@ -251,9 +249,13 @@ fn the_files_say_nothing_unknown_and_all_can_be_reached() {
         done.extend(open.into_iter().map(|id| (id, 1)));
     }
     assert_eq!(done.len(), all.len(), "only {done:?} can be reached");
-    assert!(Mission::parse(r#"{"id":"x","name":"X","giver":"A","giver_seed":1,"about":"","pays":1,"start":[0,0],
-        "goals":[{"goal":"eliminate","who":["nobody"],"text":"Go."}]}"#)
-    .is_err_and(|e| e.contains("nobody is called nobody")));
+    assert!(
+        Mission::parse(
+            r#"{"id":"x","name":"X","giver":"A","giver_seed":1,"about":"","pays":1,"start":[0,0],
+        "goals":[{"goal":"eliminate","who":["nobody"],"text":"Go."}]}"#
+        )
+        .is_err_and(|e| e.contains("nobody is called nobody"))
+    );
 }
 
 /// Needs the exported city, which is not in the repository: `OC_CITY`, or `assets/imported/city-export`.
@@ -287,7 +289,8 @@ fn every_place_exists_and_can_be_reached() {
         }
     }
     let jobs = jobs();
-    let named = jobs["cab"]["stops"].as_array().unwrap().iter().map(|s| &s[1]).chain(jobs["depots"].as_array().unwrap().iter().map(|d| &d["at"]));
+    let named =
+        jobs["cab"]["stops"].as_array().unwrap().iter().map(|s| &s[1]).chain(jobs["depots"].as_array().unwrap().iter().map(|d| &d["at"]));
     for name in named.map(|n| n.as_str().unwrap()) {
         let place = map.anchors.get(name).ok_or("no such anchor".to_string());
         check(format!("work at {name}"), place.and_then(|a| map.by_car(&solids, map.nearest_lane(a.at(), None).ok_or("no lane")?.at)));

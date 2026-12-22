@@ -166,7 +166,6 @@ impl Driver {
     }
 }
 
-
 /// Distance from a point to a segment.
 pub fn near(p: Vec2, a: Vec2, b: Vec2) -> f32 {
     let part = b - a;

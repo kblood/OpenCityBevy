@@ -495,7 +495,13 @@ pub fn small() -> Map {
         let side = left(way) * -1.675;
         lanes.push(row(format!("{a}:out"), "lane", format!("{a}o0"), format!("{a}o1"), &[way * 8.0 + side, way * 108.0 + side]));
         lanes.push(row(format!("{a}:in"), "lane", format!("{a}i0"), format!("{a}i1"), &[way * 108.0 - side, way * 8.0 - side]));
-        lanes.push(row(format!("{a}:end"), "connector", format!("{a}o1"), format!("{a}i0"), &[way * 108.0 + side, way * 112.0, way * 108.0 - side]));
+        lanes.push(row(
+            format!("{a}:end"),
+            "connector",
+            format!("{a}o1"),
+            format!("{a}i0"),
+            &[way * 108.0 + side, way * 112.0, way * 108.0 - side],
+        ));
         for (b, other) in arms.iter().filter(|(b, _)| *b != a) {
             let to = *other * 8.0 + left(*other) * -1.675;
             lanes.push(row(format!("{a}>{b}"), "connector", format!("{a}i1"), format!("{b}o0"), &[way * 8.0 - side, to]));
@@ -508,7 +514,8 @@ pub fn small() -> Map {
         "edges": [edge("a", "b"), edge("a", "c"), edge("a", "d"), edge("d", "e")] } });
     let anchors = serde_json::json!({ "anchors": [
         { "name": "hospital-1", "kind": "walk", "position": [7.0, 0.16, 90.0], "yaw": 0.0 }] });
-    let layout = serde_json::json!({ "districts": [{ "id": "downtown", "polygon": [[-120, -120], [120, -120], [120, 120], [-120, 120]] }] });
+    let layout =
+        serde_json::json!({ "districts": [{ "id": "downtown", "polygon": [[-120, -120], [120, -120], [120, 120], [-120, 120]] }] });
     Map::parse(&anchors.to_string(), &graph.to_string(), &layout.to_string()).expect("small map")
 }
 

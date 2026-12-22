@@ -5,7 +5,8 @@ use crate::{drive::Pose, map::forward, wants::*};
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_contract::*;
 
-type Bodies = (Entity, &'static Body, Option<&'static Person>, Option<&'static Seated>, Has<Dead>, Option<&'static Owner>, Option<&'static Health>);
+type Bodies =
+    (Entity, &'static Body, Option<&'static Person>, Option<&'static Seated>, Has<Dead>, Option<&'static Owner>, Option<&'static Health>);
 
 #[derive(SystemParam)]
 pub struct Stage<'w, 's> {
@@ -92,7 +93,8 @@ impl Stage<'_, '_> {
         let id = self.player.single().ok()?;
         let (_, body, _, seated, dead, _, health) = self.bodies.get(id).ok()?;
         let car = seated.filter(|s| self.bodies.contains(s.car));
-        let pose = car.and_then(|s| self.pose(s.car)).unwrap_or(Pose { at: flat(body.at), yaw: body.yaw, speed: flat(body.velocity).length() });
+        let pose =
+            car.and_then(|s| self.pose(s.car)).unwrap_or(Pose { at: flat(body.at), yaw: body.yaw, speed: flat(body.velocity).length() });
         let drives = car.is_some_and(|s| s.seat == 0);
         Some(Hero { id, pose, car: car.map(|s| s.car), drives, dead, health: health.map_or(100.0, |h| h.now) })
     }
