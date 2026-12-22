@@ -166,7 +166,7 @@ pub(super) fn blasts(
         for (who, body, player, seated) in &folk {
             let at = body.at + Vec3::Y;
             let mut f = blast::strength(at.distance(middle), b.size);
-            if f <= 0.0 || blast::sheltered(&town.solids, middle, at) {
+            if f <= 0.0 || blast::covered(&town.solids, middle, at) {
                 continue;
             }
             // The metal of a car takes half.
