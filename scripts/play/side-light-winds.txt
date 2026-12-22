@@ -1,0 +1,32 @@
+# Wendeline Moor 1, Light Winds: four instruments off the south quay by jet ski, against the clock.
+wait 2
+tap backspace 3
+weather clear
+hour 14
+guard
+mission light-winds
+wait 2
+shot start
+onto 60 jet ski at the pontoon
+place 627.6 408.5 0
+board gannet_jetski 25
+reach 5 four instruments
+shot ski
+sail 705 380 5
+sail 775 330 5
+shot second
+sail 850 390 5
+sail 930 330 5
+reach 5 back to the pontoon
+sail 700 402 10
+sail 661 402 7 stop
+reach 5 give wendeline
+shot pontoon
+out
+place 612 401 -90
+wait 4
+shot wendeline
+won 90
+wait 3
+shot paid
+state

@@ -1,0 +1,37 @@
+# Halvard Quill 1, Nothing to Keep: the harbour's boat, three things on the sea bed, and back to the quay.
+wait 2
+tap backspace 3
+weather clear
+hour 14
+guard
+mission nothing-to-keep
+wait 2
+shot start
+onto 60 orange boat
+place 645.4 54 0
+board harbour_rib 20
+reach 5 barge lost the lamp
+sail 690 90 9
+sail 702 296 9 stop
+reach 5 dive for the lamp
+shot over-it
+out
+swim 702 -7 300 1.5
+shot lamp
+swim 714 -7 312 1.5
+swim 708 -7 286 1.5
+reach 5 bring the lamp in
+swim 703 0 296 4
+board harbour_rib 60
+sail 690 90 9
+sail 659 66 8 stop
+reach 5 take the lamp to halvard
+shot pontoon
+out
+place 612 124 -90
+wait 4
+shot halvard
+won 90
+wait 3
+shot paid
+state

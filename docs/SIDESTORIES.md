@@ -53,7 +53,7 @@ The robbery itself has other goals for each choice.
 
 | Preparation | Choice | What it means on the day |
 |---|---|---|
-| **Contents Insured** (look at the house) | *Front door*, as movers | The guards hold the door open, until the picture is off the wall. Then the alarm goes in any case |
+| **Contents Insured** (look at the house) | *Front door*, as movers, $500 | The guards hold the door open, until the picture is off the wall. Then the alarm goes in any case |
 | | *Garden* | Nobody helps, but unseen means no alarm, no police, and the quiet pay |
 | **Hired Hands** | *Bastian Fold*, upholsterer, no advance | Carries a sideboard as well: more money, and longer in the house |
 | | *Ines Quick*, locksmith, $350 in advance | In and out at once, but she tells people about it: two stars that the other one would not have brought |
@@ -64,7 +64,7 @@ The robbery itself has other goals for each choice.
 
 | Preparation | Choice | What it means on the day |
 |---|---|---|
-| **Flight Plan** (look at the airstrip) | *Road*: take the wages car on the airport road | Fast and loud: a chase, no quiet pay |
+| **Flight Plan** (look at the airstrip) | *Road*: take the wages car on the airport road, $500 for the clerk | Fast and loud: a chase through the city until the driver gives up |
 | | *Apron*: take the bags before they are loaded | On foot between people with torches; unseen pays more |
 | **Second Chair** | *Gus Pell*, rally driver, retired by a tree | Drives ahead with the same car: only two stars, but he wants to be fetched afterwards |
 | | *Dot Marlin*, radio amateur, $400 for valves | Talks over the police radio: no stars at all. But she drops a bag: go back for it, or lose $700 |
@@ -73,12 +73,15 @@ The robbery itself has other goals for each choice.
 
 ## Money
 
-About $6,300 for eight to nine minutes less than the main story gives in the same time: strangers $240–900 a mission, a little under the
-story's $1,900 for ten minutes. A robbery pays $4,000–5,500 for about twenty-five minutes with its preparation, which is as good as the
-story and less than the bank. The better endings of the strangers pay *less*; what one gets is a different last scene and what the radio says.
+The strangers pay $340–880 a mission, rising with each of them, and all 17 together about $9,900: less for the same time than the story's
+$1,900 for ten minutes. *House Contents* brings $4,080 with its preparation, $500 more unseen and $900 more for the sideboard; *Dead Weight*
+$4,760, and $500 more unseen. Each takes about twenty-five minutes. The better endings of the strangers pay *less*; what one gets is a
+different last scene and what the radio says. What makes a robbery easier costs something in its preparation: the movers' overalls and the
+clerk $500 each, Ines $350, Dot $400. (Times are estimates until somebody has played them.)
 
 ## In the files
 
 Missions are `assets/missions/<id>.json` as all others, with a `side` entry: `who` stands on the street and calls (`hails`), `radio` is
-said while they wait. Without `who` the giver rings. The street part is `crates/oc-missions/src/plugin/strangers.rs`. The tests in
-`crates/oc-missions/src/side_tests.rs` play every combination of the robberies.
+said while they wait. Without `who` the giver rings. The street part is `crates/oc-missions/src/plugin/strangers.rs`. At most
+one stranger stands in the city at a time. The tests in `crates/oc-missions/src/tests/side.rs` play every combination of the robberies, and
+`scripts/play/side-*.txt` play the strangers' first missions and three ways through the robberies in the game.
