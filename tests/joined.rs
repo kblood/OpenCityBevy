@@ -177,12 +177,13 @@ fn a_life_in_the_joined_city() {
     let mut twin = Command::new(std::env::current_exe().unwrap());
     twin.args(["--exact", "a_life_in_the_joined_city"]).env(TWIN, &file);
     let twin = std::thread::spawn(move || twin.output());
-    let others = [1, 2, 3].map(|n| {
+    let other = |n: usize| {
         let file = std::env::temp_dir().join(format!("opencity-other-{}-{n}", std::process::id()));
         let mut other = Command::new(std::env::current_exe().unwrap());
         other.args(["--exact", "a_life_in_the_joined_city"]).env(TWIN, &file);
         (n, std::thread::spawn(move || other.output()), file)
-    });
+    };
+    let others = [1, 2, 3].map(other);
     let (lived, seen, diary) = live(&assets);
     let read = |file: &Path, tail: &str| {
         let file = file.with_extension(tail);
@@ -190,7 +191,8 @@ fn a_life_in_the_joined_city() {
         let _ = std::fs::remove_file(&file);
         text
     };
-    for (n, other, file) in others {
+    let more = [4, 5, 6, 7].map(other);
+    for (n, other, file) in others.into_iter().chain(more) {
         let _ = other.join();
         part(&format!("{n} pictures"), &seen.join(NEXT), &read(&file, ""));
         part(&format!("{n}"), &diary, &read(&file, "diary"));
