@@ -11,8 +11,8 @@ use crate::{
     settings::{self, Settings},
     tips::{HINT, Moment, Tips},
     view::{
-        self, Aim, BarShown, Dash, GoalShown, Gun, Icon, Mark, Places, ROUTE_GOAL, ROUTE_MARKER, Search, Shown, SmallMap, SmallMapInput,
-        Stars, TipShown, Vitals, clock, dollars, map_radius, sixteenth,
+        self, Aim, BarShown, Dash, FlightShown, GoalShown, Gun, Icon, Mark, Places, ROUTE_GOAL, ROUTE_MARKER, Search, Shown, SmallMap,
+        SmallMapInput, Stars, TipShown, Vitals, clock, dollars, map_radius, sixteenth,
     },
     wants::*,
 };

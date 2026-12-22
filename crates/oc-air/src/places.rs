@@ -3,7 +3,7 @@
 
 use crate::land::SEA;
 use glam::{Vec2, Vec3};
-use oc_city::collide::{Kind, Obb, QUAY};
+use oc_city::collide::{Kind, Obb};
 use std::f32::consts::{FRAC_PI_2, PI};
 
 /// The city's texture layers that are used here, by their number in core's list.
@@ -430,7 +430,7 @@ pub fn solids() -> impl Iterator<Item = Obb> {
 mod tests {
     use super::*;
     use crate::{STEP, flat, flight::*, land::Land, spec::Spec};
-    use oc_city::collide::{LAND, World, stay_in_world};
+    use oc_city::collide::{World, stay_in_world};
 
     #[test]
     fn every_aircraft_stands_free_and_can_be_reached() {
