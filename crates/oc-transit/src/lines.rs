@@ -55,7 +55,18 @@ pub static LINES: [Line; 3] = [
             stop("Coral Gate", [13.6, -34.6], [7.475, -34.6], NORTH, PULL, "North Meridian"),
             stop("North Meridian", [13.6, -372.0], [7.475, -372.0], NORTH, PULL, "Lake Road"),
         ],
-        drawn: &[[-7.0, -394.0], [-7.0, 608.0], [7.0, 608.0], [7.0, 122.0], [8.0, -497.0], [266.0, -499.0], [272.0, -494.0], [271.0, -404.0], [0.0, -401.0], [-7.0, -394.0]],
+        drawn: &[
+            [-7.0, -394.0],
+            [-7.0, 608.0],
+            [7.0, 608.0],
+            [7.0, 122.0],
+            [8.0, -497.0],
+            [266.0, -499.0],
+            [272.0, -494.0],
+            [271.0, -404.0],
+            [0.0, -401.0],
+            [-7.0, -394.0],
+        ],
     },
     Line {
         number: 20,
@@ -69,7 +80,18 @@ pub static LINES: [Line; 3] = [
             stop("Quayside", [568.4, 372.0], [568.4, 377.9], WEST, 0.0, "Ibis Avenue"),
             stop("Anchor Street", [223.3, 372.0], [223.3, 377.9], WEST, 0.0, "Ibis Avenue"),
         ],
-        drawn: &[[160.0, 7.0], [301.0, 11.0], [304.0, 505.0], [590.0, 507.0], [599.0, 498.0], [599.0, 387.0], [593.0, 378.0], [155.0, 376.0], [154.0, 11.0], [160.0, 7.0]],
+        drawn: &[
+            [160.0, 7.0],
+            [301.0, 11.0],
+            [304.0, 505.0],
+            [590.0, 507.0],
+            [599.0, 498.0],
+            [599.0, 387.0],
+            [593.0, 378.0],
+            [155.0, 376.0],
+            [154.0, 11.0],
+            [160.0, 7.0],
+        ],
     },
     Line {
         number: 30,
@@ -85,8 +107,25 @@ pub static LINES: [Line; 3] = [
             stop("Ibis Avenue", [244.4, 13.6], [244.4, 7.475], EAST, PULL, "West Coral Gate"),
         ],
         drawn: &[
-            [266.0, -7.0], [-583.0, -7.0], [-596.0, -4.0], [-599.0, 101.0], [-590.0, 110.0], [-404.0, 111.0], [-401.0, 206.0], [-407.0, 210.0], [-593.0, 210.0], [-596.0, 117.0], [-596.0, 7.0], [441.0, 7.0],
-            [447.0, 13.0], [447.0, 122.0], [442.0, 128.0], [306.0, 127.0], [305.0, 9.0], [299.0, -7.0], [266.0, -7.0],
+            [266.0, -7.0],
+            [-583.0, -7.0],
+            [-596.0, -4.0],
+            [-599.0, 101.0],
+            [-590.0, 110.0],
+            [-404.0, 111.0],
+            [-401.0, 206.0],
+            [-407.0, 210.0],
+            [-593.0, 210.0],
+            [-596.0, 117.0],
+            [-596.0, 7.0],
+            [441.0, 7.0],
+            [447.0, 13.0],
+            [447.0, 122.0],
+            [442.0, 128.0],
+            [306.0, 127.0],
+            [305.0, 9.0],
+            [299.0, -7.0],
+            [266.0, -7.0],
         ],
     },
 ];
@@ -106,7 +145,10 @@ impl Place {
     }
     /// The stop nearest to `p` and how far it is.
     pub fn nearest(p: Vec2) -> (Place, f32) {
-        Self::all().map(|q| (q, q.stop().shelter.distance(p))).min_by(|a, b| a.1.total_cmp(&b.1)).unwrap_or((Place { line: 0, stop: 0 }, f32::INFINITY))
+        Self::all()
+            .map(|q| (q, q.stop().shelter.distance(p)))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .unwrap_or((Place { line: 0, stop: 0 }, f32::INFINITY))
     }
     /// All lines that halt where this one does.
     pub fn shared(self) -> impl Iterator<Item = Place> {
@@ -127,7 +169,10 @@ impl Stop {
 /// The loops of all lines through the city's own lanes.
 pub fn routes(roads: &Roads) -> Result<Vec<Route>, String> {
     let halt = |s: &Stop| Halt { at: s.lane + s.way * AXLE, way: s.way, pull: s.pull };
-    LINES.iter().map(|l| roads.route(&l.stops.iter().map(halt).collect::<Vec<_>>()).map_err(|e| format!("line {}: {e}", l.number))).collect()
+    LINES
+        .iter()
+        .map(|l| roads.route(&l.stops.iter().map(halt).collect::<Vec<_>>()).map_err(|e| format!("line {}: {e}", l.number)))
+        .collect()
 }
 
 /// What a line shows at a stop: "10 LAKE ROAD".
@@ -169,7 +214,11 @@ mod tests {
         for l in &LINES {
             assert_eq!(l.drawn[0], l.drawn[l.drawn.len() - 1], "{}", l.name);
             for s in l.stops {
-                let near = l.drawn.windows(2).map(|w| crate::path::Path::new([w[0].into(), w[1].into()]).beside(s.lane, 0.0, f32::MAX).off).fold(f32::MAX, f32::min);
+                let near = l
+                    .drawn
+                    .windows(2)
+                    .map(|w| crate::path::Path::new([w[0].into(), w[1].into()]).beside(s.lane, 0.0, f32::MAX).off)
+                    .fold(f32::MAX, f32::min);
                 assert!(near < 8.0, "{} {near}", s.name);
             }
         }

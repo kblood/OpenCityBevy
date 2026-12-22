@@ -183,3 +183,7 @@ pub struct SetTruce {
 /// **Core** fills it from the heart and the `marks` of the list that hideouts keep.
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct Hideouts(pub Vec<(String, Vec3)>);
+
+/// The mark the player has set on the map, or none: a taxi goes there too. **Core** writes it from the HUD's `Marker`.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct MapMark(pub Option<Vec2>);

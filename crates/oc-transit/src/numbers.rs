@@ -25,7 +25,11 @@ pub fn strokes(number: u16, size: f32) -> Vec<[f32; 3]> {
             while x < 3 {
                 let long = (x..3).take_while(|c| bits & (4 >> c) != 0).count();
                 if long > 0 {
-                    out.push([(n as f32 * 4.0 + x as f32 + long as f32 / 2.0 - wide / 2.0) * size, (2.0 - row as f32) * size, long as f32 * size]);
+                    out.push([
+                        (n as f32 * 4.0 + x as f32 + long as f32 / 2.0 - wide / 2.0) * size,
+                        (2.0 - row as f32) * size,
+                        long as f32 * size,
+                    ]);
                 }
                 x += long.max(1);
             }

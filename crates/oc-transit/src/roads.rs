@@ -237,7 +237,8 @@ impl Roads {
 
     /// The loop from each stop to the next, and from the last to the first.
     pub fn route(&self, halts: &[Halt]) -> Result<Route, String> {
-        let on: Vec<(usize, f32)> = halts.iter().map(|h| self.lane_at(h).ok_or_else(|| format!("no lane at {}", h.at))).collect::<Result<_, _>>()?;
+        let on: Vec<(usize, f32)> =
+            halts.iter().map(|h| self.lane_at(h).ok_or_else(|| format!("no lane at {}", h.at))).collect::<Result<_, _>>()?;
         let mut r = Route { pull: halts.iter().map(|h| h.pull).collect(), ..Route::default() };
         let mut skip = 0.0;
         for (i, &(edge, s)) in on.iter().enumerate() {
@@ -262,7 +263,15 @@ impl Roads {
                 let way = ahead(edge.path.sample(0.0).1);
                 let approach = if way.x.abs() > way.y.abs() { usize::from(way.x < 0.0) } else { 2 + usize::from(way.y < 0.0) };
                 let rule = self.rules.get(junction).copied().unwrap_or_default();
-                r.gates.push(Gate { s: from, exit: r.path.length(), turn: edge.turn, rule, junction: junction.clone(), approach, lights: usize::MAX });
+                r.gates.push(Gate {
+                    s: from,
+                    exit: r.path.length(),
+                    turn: edge.turn,
+                    rule,
+                    junction: junction.clone(),
+                    approach,
+                    lights: usize::MAX,
+                });
             }
         }
         r.settle();
@@ -327,7 +336,11 @@ impl Route {
     pub fn seconds(&self, a: f32, b: f32) -> f32 {
         let (whole, a, far) = (self.length(), a.rem_euclid(self.length()), self.on(a, b));
         let end = a + far;
-        let drive = if end <= whole { self.time_at(end) - self.time_at(a) } else { self.time[self.time.len() - 1] - self.time_at(a) + self.time_at(end - whole) };
+        let drive = if end <= whole {
+            self.time_at(end) - self.time_at(a)
+        } else {
+            self.time[self.time.len() - 1] - self.time_at(a) + self.time_at(end - whole)
+        };
         let halts = self.stops.iter().filter(|s| (1.0..far - 1.0).contains(&self.on(a, **s))).count();
         drive / LOSS + halts as f32 * DWELL
     }
@@ -370,7 +383,12 @@ pub mod tests {
     /// blind road to the west with a place to turn at its end.
     pub fn town() -> String {
         let mut rows = vec![];
-        let mut lane = |id: &str, a: [f32; 2], b: [f32; 2]| rows.push(format!(r#"{{"id":"{id}","kind":"lane","from":"{id}<","to":"{id}>","path":[{{"x":{},"z":{}}},{{"x":{},"z":{}}}]}}"#, a[0], a[1], b[0], b[1]));
+        let mut lane = |id: &str, a: [f32; 2], b: [f32; 2]| {
+            rows.push(format!(
+                r#"{{"id":"{id}","kind":"lane","from":"{id}<","to":"{id}>","path":[{{"x":{},"z":{}}},{{"x":{},"z":{}}}]}}"#,
+                a[0], a[1], b[0], b[1]
+            ))
+        };
         lane("south", [10.0, 0.0], [190.0, 0.0]);
         lane("east", [200.0, -10.0], [200.0, -90.0]);
         lane("north", [190.0, -100.0], [10.0, -100.0]);
@@ -388,7 +406,10 @@ pub mod tests {
         bend("west", "out", [[0.0, -10.0], [0.0, 3.0], [-10.0, 3.0]], "right", false, "j:0:0");
         bend("out", "back", [[-150.0, 3.0], [-156.0, 0.0], [-150.0, -3.0]], "left", true, "j:-160:0");
         bend("back", "south", [[-10.0, -3.0], [0.0, -2.0], [10.0, 0.0]], "straight", false, "j:0:0");
-        format!(r#"{{"lanes":[{}],"intersections":[{{"id":"j:200:0","mode":"signal"}},{{"id":"j:200:-100","mode":"stop"}},{{"id":"j:0:-100","mode":"yield"}},{{"id":"j:0:0","mode":"signal"}}]}}"#, rows.join(","))
+        format!(
+            r#"{{"lanes":[{}],"intersections":[{{"id":"j:200:0","mode":"signal"}},{{"id":"j:200:-100","mode":"stop"}},{{"id":"j:0:-100","mode":"yield"}},{{"id":"j:0:0","mode":"signal"}}]}}"#,
+            rows.join(",")
+        )
     }
     pub fn halt(at: [f32; 2], way: [f32; 2], pull: f32) -> Halt {
         Halt { at: at.into(), way: way.into(), pull }
@@ -401,7 +422,10 @@ pub mod tests {
     fn a_line_is_a_loop_with_stops_and_gates() {
         let r = ring();
         assert!((540.0..600.0).contains(&r.length()), "{}", r.length());
-        assert_eq!(r.gates.iter().map(|g| (g.rule, g.approach)).collect::<Vec<_>>(), [(Rule::Signal, 0), (Rule::Stop, 3), (Rule::Yield, 1), (Rule::Signal, 2)]);
+        assert_eq!(
+            r.gates.iter().map(|g| (g.rule, g.approach)).collect::<Vec<_>>(),
+            [(Rule::Signal, 0), (Rule::Stop, 3), (Rule::Yield, 1), (Rule::Signal, 2)]
+        );
         assert!(r.path.around(r.stops[1]).0.distance(Vec2::new(100.0, -100.0)) < 0.1);
         assert!(r.path.sample(0.0).0.distance(r.path.sample(r.length()).0) < 0.1, "it closes");
         assert_eq!(r.next_stop(5.0).0, 1);
@@ -424,10 +448,14 @@ pub mod tests {
     #[test]
     fn it_turns_round_in_a_blind_road_with_room_for_a_bus() {
         // A way round the ring and out to the blind end: the loop goes west, about, and back in.
-        let r = Roads::parse(&town()).unwrap().route(&[halt([0.0, -50.0], [0.0, 1.0], 0.0), halt([-80.0, 3.0], [-1.0, 0.0], 0.0), halt([-80.0, -3.0], [1.0, 0.0], 0.0)]).unwrap();
+        let r = Roads::parse(&town())
+            .unwrap()
+            .route(&[halt([0.0, -50.0], [0.0, 1.0], 0.0), halt([-80.0, 3.0], [-1.0, 0.0], 0.0), halt([-80.0, -3.0], [1.0, 0.0], 0.0)])
+            .unwrap();
         let (low, high) = r.path.points().iter().fold((0f32, 0f32), |(a, b), p| (a.min(p.y * f32::from(p.x < -100.0)), b.max(p.y)));
         assert!(low < -8.9 && high > 8.9, "a half circle of nine metres: {low} {high}");
-        let tight = (0..r.length() as usize).map(|s| wrap(r.path.around(s as f32 + 1.0).1 - r.path.around(s as f32).1).abs()).fold(0.0, f32::max);
+        let tight =
+            (0..r.length() as usize).map(|s| wrap(r.path.around(s as f32 + 1.0).1 - r.path.around(s as f32).1).abs()).fold(0.0, f32::max);
         assert!(tight < 0.5, "no kink: {tight}");
         assert!(r.gates.iter().all(|g| g.junction != "j:-160:0"));
     }

@@ -116,7 +116,9 @@ pub fn blocks() -> Vec<(String, Vec<Slab>)> {
         .enumerate()
         .map(|(i, l)| {
             let mut out = vec![];
-            let mut put = |x: f32, y: f32, z: f32, size: [f32; 3], colour: u32, solid: bool, lit: bool| out.push(Slab { at: Vec3::new(l.stage.x + x, y, l.stage.y + z), size: size.into(), colour, solid, lit });
+            let mut put = |x: f32, y: f32, z: f32, size: [f32; 3], colour: u32, solid: bool, lit: bool| {
+                out.push(Slab { at: Vec3::new(l.stage.x + x, y, l.stage.y + z), size: size.into(), colour, solid, lit })
+            };
             put(0.0, DECK - 0.3, 0.0, [2.6, 0.6, 7.0], wood, true, false);
             put(1.22, DECK + 0.02, 0.0, [0.12, 0.05, 7.0], 0xe8_c14a, false, false);
             for z in [-3.2, 3.2] {

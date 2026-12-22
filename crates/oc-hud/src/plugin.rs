@@ -57,6 +57,7 @@ impl Plugin for HudPlugin {
             .init_resource::<OnAir>()
             .init_resource::<Flight>()
             .init_resource::<OnPad>()
+            .init_resource::<Marker>()
             .init_resource::<Swims>()
             .init_resource::<Chart>()
             .init_resource::<Hud>()
@@ -666,8 +667,10 @@ fn show(
     picture: Res<HudPicture>,
     mut images: ResMut<Assets<Image>>,
     mut hud: ResMut<Hud>,
+    mut marker: ResMut<Marker>,
 ) {
     let hud = &mut *hud;
+    marker.set_if_neq(Marker(hud.gps.marker));
     let size = picture.size.max(UVec2::new(320, 180));
     if (hud.canvas.width, hud.canvas.height) != (size.x as usize, size.y as usize) {
         hud.canvas = Canvas::new(size.x as usize, size.y as usize);

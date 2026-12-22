@@ -168,8 +168,11 @@ pub fn clear(route: &Route, gate: &Gate, others: &[Other]) -> bool {
     let (from, yaw) = route.path.around(gate.s);
     let steps = ((gate.exit - gate.s + 4.0) / 3.0).ceil() as usize;
     others.iter().filter(|o| !o.person && o.velocity.length_squared() > 0.2 && o.at.distance_squared(from) < 4900.0).all(|o| {
-        let behind = (o.at - from).dot(ahead(yaw)) < 2.0 && o.velocity.dot(ahead(yaw)) > 0.0 && (o.at - from).perp_dot(ahead(yaw)).abs() < 6.0;
-        behind || (0..=steps).all(|k| route.path.around(gate.s + 3.0 * k as f32).0.distance_squared(o.at + o.velocity * (1.0 + k as f32 * 0.65)) > 18.0)
+        let behind =
+            (o.at - from).dot(ahead(yaw)) < 2.0 && o.velocity.dot(ahead(yaw)) > 0.0 && (o.at - from).perp_dot(ahead(yaw)).abs() < 6.0;
+        behind
+            || (0..=steps)
+                .all(|k| route.path.around(gate.s + 3.0 * k as f32).0.distance_squared(o.at + o.velocity * (1.0 + k as f32 * 0.65)) > 18.0)
     })
 }
 
@@ -260,7 +263,10 @@ mod tests {
         assert!(!drive(&route, &mut run, &mut rig, 40.0, &[car([165.0, 0.0], std::f32::consts::FRAC_PI_2, 0.0)], Lamp::Green));
         let nose = rig.pose().0.x + HALF.z;
         assert!((160.0..162.7).contains(&nose), "{nose}");
-        assert!(before(&route, 5.0, 10.0, &[car([130.0, 4.2], 1.57, 0.0), car([95.0, 0.0], 1.57, 0.0)]).is_infinite(), "a parked car beside the lane and one behind do not matter");
+        assert!(
+            before(&route, 5.0, 10.0, &[car([130.0, 4.2], 1.57, 0.0), car([95.0, 0.0], 1.57, 0.0)]).is_infinite(),
+            "a parked car beside the lane and one behind do not matter"
+        );
     }
 
     #[test]

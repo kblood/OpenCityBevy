@@ -1,12 +1,7 @@
 //! Other passengers: a few wait at the stop near the player, get on and take a seat, and get off two stops on.
 
 use super::*;
-use crate::{
-    bus::FRONT_DOOR,
-    from_frame, in_picture, right,
-    roads::DWELL,
-    yaw_of,
-};
+use crate::{bus::FRONT_DOOR, from_frame, in_picture, right, roads::DWELL, yaw_of};
 use oc_contract::{AlarmKind, Role, Walk};
 
 /// Pavement.
@@ -47,7 +42,14 @@ pub(super) fn queue(
             q.next = now + 90.0;
             for n in 0..if awake { (chance(seed, 3) * 3.0) as usize } else { 0 } {
                 let (who, at) = (commands.spawn_empty().id(), stop.queue(n));
-                let make = MakePerson { entity: who, owner: TRANSIT, role: Role::Civilian, seed: seed * 7 + n as u32, at: Vec3::new(at.x, KERB, at.y), yaw: yaw_of(stop.way) };
+                let make = MakePerson {
+                    entity: who,
+                    owner: TRANSIT,
+                    role: Role::Civilian,
+                    seed: seed * 7 + n as u32,
+                    at: Vec3::new(at.x, KERB, at.y),
+                    yaw: yaw_of(stop.way),
+                };
                 out.make_person.write(make);
                 q.folk.push(Waiter { who, boards: None, since: now });
             }
@@ -88,7 +90,12 @@ pub(super) fn queue(
         let mut go = |to: Vec2, near: f32| {
             let way = to - at;
             let there = way.length() < near;
-            *walk = Walk { way: if there { Vec2::ZERO } else { way.normalize_or_zero() }, speed: 1.6, face: there.then_some(road), jump: false };
+            *walk = Walk {
+                way: if there { Vec2::ZERO } else { way.normalize_or_zero() },
+                speed: 1.6,
+                face: there.then_some(road),
+                jump: false,
+            };
             there
         };
         let bus = w.boards.and_then(|(n, seat)| {

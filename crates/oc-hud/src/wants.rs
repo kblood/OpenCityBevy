@@ -126,3 +126,7 @@ pub struct Instruments {
 /// The player's last press came from a pad. Written here; **combat** wants more help with aiming then, and prompts name buttons.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct OnPad(pub bool);
+
+/// The mark the player has set on the map. Written here; **core** passes it on to the phone, whose taxi goes there.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Marker(pub Option<Vec2>);

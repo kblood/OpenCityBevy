@@ -52,7 +52,16 @@ pub(super) fn sail(
             f.called = false;
             let (car, skipper) = (commands.spawn_empty().id(), commands.spawn_empty().id());
             let (at, yaw) = (Vec3::new(at.x, DECK, at.y), heading(&f.trip));
-            out.make_car.write(MakeCar { entity: car, owner: TRANSIT, model: MODEL.into(), paint: PAINT, keeper: Keeper::Civilian, at, yaw, motion: Motion::Guided });
+            out.make_car.write(MakeCar {
+                entity: car,
+                owner: TRANSIT,
+                model: MODEL.into(),
+                paint: PAINT,
+                keeper: Keeper::Civilian,
+                at,
+                yaw,
+                motion: Motion::Guided,
+            });
             out.make_person.write(MakePerson { entity: skipper, owner: TRANSIT, role: Role::Civilian, seed: 0xfe88 + p.count, at, yaw });
             f.boat = Some(Boat { car, skipper, since: now, crewed: false });
         }
@@ -126,7 +135,13 @@ fn moor(f: &mut Ferry, car: Entity, out: &mut Out) {
 }
 
 /// What the player can do on a landing and aboard.
-pub(super) fn tickets((clock, pressed): (Res<Clock>, Res<Pressed>), mut office: ResMut<Office>, mut prompt: Offers, boats: Query<&Body, Without<Person>>, mut out: Out) {
+pub(super) fn tickets(
+    (clock, pressed): (Res<Clock>, Res<Pressed>),
+    mut office: ResMut<Office>,
+    mut prompt: Offers,
+    boats: Query<&Body, Without<Person>>,
+    mut out: Out,
+) {
     let p = &mut *office;
     let f = &mut p.ferry;
     let Some(me) = p.me.filter(|m| m.free && !p.routes.is_empty() && m.at.x > 600.0) else { return };
@@ -149,7 +164,8 @@ pub(super) fn tickets((clock, pressed): (Res<Clock>, Res<Pressed>), mut office: 
     if !me.walks() || far > 7.0 || (me.at.y - DECK).abs() > 1.6 {
         return;
     }
-    if f.trip.lies() && f.trip.from() == landing
+    if f.trip.lies()
+        && f.trip.from() == landing
         && let Some(boat) = ours
         && let Ok(body) = boats.get(boat.car)
     {
@@ -187,7 +203,13 @@ pub(super) fn tickets((clock, pressed): (Res<Clock>, Res<Pressed>), mut office: 
 }
 
 /// The fare, once a ride, and a dry place to get off.
-pub(super) fn hear(mut office: ResMut<Office>, wallet: Res<oc_contract::Wallet>, mut on: MessageReader<GotIn>, mut off: MessageReader<GotOut>, mut out: Out) {
+pub(super) fn hear(
+    mut office: ResMut<Office>,
+    wallet: Res<oc_contract::Wallet>,
+    mut on: MessageReader<GotIn>,
+    mut off: MessageReader<GotOut>,
+    mut out: Out,
+) {
     let p = &mut *office;
     let (Some(me), Some(boat)) = (p.me, p.ferry.boat.filter(|b| b.crewed)) else {
         on.clear();

@@ -20,8 +20,8 @@ use crate::{
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_contract::{
-    Act, Alarm, Blip, BlipIcon, Blips, Body, Clock, Crime, Dead, Focus, GetIn, GetOut, GotIn, GotOut, MakeCar, MakePerson, Notice, Pay, Person, Phase, PlaySound, Player, Pressed, Prompt, Release, Say, Seated, Spoken, Teleport,
-    Town, Vehicle, View,
+    Act, Alarm, Blip, BlipIcon, Blips, Body, Clock, Crime, Dead, Focus, GetIn, GetOut, GotIn, GotOut, MakeCar, MakePerson, Notice, Pay,
+    Person, Phase, PlaySound, Player, Pressed, Prompt, Release, Say, Seated, Spoken, Teleport, Town, Vehicle, View,
 };
 use std::ops::Range;
 
@@ -38,21 +38,27 @@ pub struct TransitPlugin;
 
 impl Plugin for TransitPlugin {
     fn build(&self, app: &mut App) {
-        let think = (observe, buses::dispatch, riders::queue, riders::aboard, buses::tickets, trams::tickets, ferries::sail, ferries::tickets, leave);
-        app.init_resource::<Office>()
-            .init_resource::<Lights>()
-            .init_resource::<Hangline>()
-            .add_message::<Blocks>()
-            .add_systems(
-                Update,
-                (
-                    think.chain().in_set(Phase::Think),
-                    (buses::drive, trams::carry).in_set(Phase::Move),
-                    (riders::hear, ferries::hear).chain().in_set(Phase::React),
-                    blips.in_set(Phase::Show),
-                )
-                    .run_if(resource_exists::<Town>),
-            );
+        let think = (
+            observe,
+            buses::dispatch,
+            riders::queue,
+            riders::aboard,
+            buses::tickets,
+            trams::tickets,
+            ferries::sail,
+            ferries::tickets,
+            leave,
+        );
+        app.init_resource::<Office>().init_resource::<Lights>().init_resource::<Hangline>().add_message::<Blocks>().add_systems(
+            Update,
+            (
+                think.chain().in_set(Phase::Think),
+                (buses::drive, trams::carry).in_set(Phase::Move),
+                (riders::hear, ferries::hear).chain().in_set(Phase::React),
+                blips.in_set(Phase::Show),
+            )
+                .run_if(resource_exists::<Town>),
+        );
     }
 }
 
@@ -251,7 +257,16 @@ fn observe(
     let mut nearby = |who: Entity, body: &Body, person: bool, me: Vec3| {
         // Only what is near some bus counts, and a bus with a body is near the player. What is overhead is in nobody's way.
         if body.at.distance_squared(me) < 300.0 * 300.0 && body.at.y < 2.6 {
-            p.others.push((who, Other { at: flat(body.at), yaw: body.yaw, half: Vec2::new(body.half.x, body.half.z), velocity: flat(body.velocity), person }));
+            p.others.push((
+                who,
+                Other {
+                    at: flat(body.at),
+                    yaw: body.yaw,
+                    half: Vec2::new(body.half.x, body.half.z),
+                    velocity: flat(body.velocity),
+                    person,
+                },
+            ));
         }
     };
     let Some((who, body, dead, act, _, seated)) = people.iter().find(|q| q.4) else { return };

@@ -27,8 +27,14 @@ const fn station(name: &'static str, foot: f32, up: f32) -> Station {
     Station { name, foot, up }
 }
 /// From west to east.
-pub static STATIONS: [Station; 6] =
-    [station("Lantern Avenue", -578.0, 1.0), station("Seagrape Avenue", -386.0, 1.0), station("Palm Hollow", -193.0, 1.0), station("Meridian", 18.0, 1.0), station("Ibis Avenue", 261.0, -1.0), station("Quay Drive", 584.0, -1.0)];
+pub static STATIONS: [Station; 6] = [
+    station("Lantern Avenue", -578.0, 1.0),
+    station("Seagrape Avenue", -386.0, 1.0),
+    station("Palm Hollow", -193.0, 1.0),
+    station("Meridian", 18.0, 1.0),
+    station("Ibis Avenue", 261.0, -1.0),
+    station("Quay Drive", 584.0, -1.0),
+];
 const STEPS: usize = 30;
 const TREAD: f32 = 0.3;
 const KERB: f32 = 0.16;
@@ -162,8 +168,18 @@ const PANEL: u32 = 0x9c_c2c6;
 const ROOF: u32 = 0xe6_dfca;
 
 /// Where the median is whole, between the junctions.
-pub const MEDIANS: [[f32; 2]; 10] =
-    [[-580.0, -409.9], [-388.4, -313.1], [-288.5, -216.6], [-195.1, -15.7], [15.7, 141.5], [163.0, 263.5], [281.7, 292.4], [313.9, 437.7], [459.2, 518.7], [536.9, 587.0]];
+pub const MEDIANS: [[f32; 2]; 10] = [
+    [-580.0, -409.9],
+    [-388.4, -313.1],
+    [-288.5, -216.6],
+    [-195.1, -15.7],
+    [15.7, 141.5],
+    [163.0, 263.5],
+    [281.7, 292.4],
+    [313.9, 437.7],
+    [459.2, 518.7],
+    [536.9, 587.0],
+];
 
 /// The columns that carry the beams: no farther apart than a junction makes them, none on the stairs.
 pub fn columns() -> Vec<f32> {
@@ -172,7 +188,11 @@ pub fn columns() -> Vec<f32> {
         let n = ((b - a - 4.0) / 28.0).ceil().max(1.0) as usize;
         all.extend((0..=n).map(|i| a + 2.0 + (b - a - 4.0) * i as f32 / n as f32));
     }
-    let taken = |x: f32| STATIONS.iter().any(|s| (-1.6..STEPS as f32 * TREAD + PLATFORM.x * 2.0 + 3.0).contains(&((x - s.foot) * s.up)) && ((x - s.x()).abs() - 5.6).abs() > 0.01);
+    let taken = |x: f32| {
+        STATIONS.iter().any(|s| {
+            (-1.6..STEPS as f32 * TREAD + PLATFORM.x * 2.0 + 3.0).contains(&((x - s.foot) * s.up)) && ((x - s.x()).abs() - 5.6).abs() > 0.01
+        })
+    };
     all.retain(|x| !taken(*x));
     all.sort_by(f32::total_cmp);
     all
@@ -181,7 +201,8 @@ pub fn columns() -> Vec<f32> {
 /// Everything that stands still, in pieces of the line that are drawn and hidden together.
 pub fn blocks() -> Vec<(String, Vec<Slab>)> {
     let solid = |at: [f32; 3], size: [f32; 3], colour| Slab { at: at.into(), size: size.into(), colour, solid: true, lit: false };
-    let mut parts: Vec<(String, Vec<Slab>)> = STATIONS.iter().enumerate().map(|(i, s)| (format!("transit/station/{i}"), s.blocks())).collect();
+    let mut parts: Vec<(String, Vec<Slab>)> =
+        STATIONS.iter().enumerate().map(|(i, s)| (format!("transit/station/{i}"), s.blocks())).collect();
     let (west, east) = (STATIONS[0].x() - 7.0, STATIONS[5].x() + 7.0);
     let pieces = 12;
     let long = (east - west) / pieces as f32;
@@ -192,7 +213,11 @@ pub fn blocks() -> Vec<(String, Vec<Slab>)> {
         for side in [-TRACK, TRACK] {
             // In four, so that the grid of solids finds them near by.
             for k in 0..4 {
-                list.push(solid([a + long * (k as f32 + 0.5) / 4.0, (BEAM[0] + BEAM[1]) / 2.0, side], [long / 4.0, BEAM[1] - BEAM[0], 0.42], STEEL));
+                list.push(solid(
+                    [a + long * (k as f32 + 0.5) / 4.0, (BEAM[0] + BEAM[1]) / 2.0, side],
+                    [long / 4.0, BEAM[1] - BEAM[0], 0.42],
+                    STEEL,
+                ));
             }
         }
         for x in columns.iter().filter(|x| (a..b).contains(*x)) {
@@ -207,11 +232,21 @@ pub fn blocks() -> Vec<(String, Vec<Slab>)> {
 impl Station {
     fn blocks(&self) -> Vec<Slab> {
         let mut out = vec![];
-        let mut put = |along: f32, y: f32, z: f32, size: [f32; 3], colour: u32, solid: bool, lit: bool| out.push(Slab { at: Vec3::new(self.foot + self.up * along, y, z), size: size.into(), colour, solid, lit });
+        let mut put = |along: f32, y: f32, z: f32, size: [f32; 3], colour: u32, solid: bool, lit: bool| {
+            out.push(Slab { at: Vec3::new(self.foot + self.up * along, y, z), size: size.into(), colour, solid, lit })
+        };
         let rise = (FLOOR - KERB) / STEPS as f32;
         for i in 0..STEPS {
             let top = KERB + rise * (i + 1) as f32;
-            put((i as f32 + 0.5) * TREAD, top - 0.16, 0.0, [TREAD + 0.04, 0.32, 2.0], if i % 2 == 0 { DECK } else { CONCRETE }, true, false);
+            put(
+                (i as f32 + 0.5) * TREAD,
+                top - 0.16,
+                0.0,
+                [TREAD + 0.04, 0.32, 2.0],
+                if i % 2 == 0 { DECK } else { CONCRETE },
+                true,
+                false,
+            );
         }
         // Sides of the stairs in lengths of five steps, up to the hand.
         for k in 0..STEPS / 5 {
@@ -304,7 +339,12 @@ mod tests {
     #[test]
     fn one_can_walk_up() {
         for s in &STATIONS {
-            let mut tops: Vec<(f32, f32)> = s.blocks().iter().filter(|b| b.solid && b.size.z == 2.0).map(|b| ((b.at.x - s.foot) * s.up, b.at.y + b.size.y / 2.0)).collect();
+            let mut tops: Vec<(f32, f32)> = s
+                .blocks()
+                .iter()
+                .filter(|b| b.solid && b.size.z == 2.0)
+                .map(|b| ((b.at.x - s.foot) * s.up, b.at.y + b.size.y / 2.0))
+                .collect();
             tops.sort_by(|a, b| a.0.total_cmp(&b.0));
             let heights = [KERB].into_iter().chain(tops.iter().map(|t| t.1)).chain([FLOOR]).collect::<Vec<_>>();
             assert!(tops.len() == STEPS && heights.windows(2).all(|h| (-0.001..0.3).contains(&(h[1] - h[0]))), "{heights:?}");

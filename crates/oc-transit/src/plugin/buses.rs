@@ -56,8 +56,18 @@ pub(super) fn dispatch(
             let (car, driver) = (commands.spawn_empty().id(), commands.spawn_empty().id());
             let place = Vec3::new(at.x, 0.0, at.y);
             commands.entity(car).insert(Shows(line.number));
-            out.make_car.write(MakeCar { entity: car, owner: TRANSIT, model: MODEL.into(), paint: line.colour, keeper: Keeper::Civilian, at: place, yaw, motion: Motion::Guided });
-            let somebody = |seed: u32| MakePerson { entity: Entity::PLACEHOLDER, owner: TRANSIT, role: Role::Civilian, seed, at: place, yaw };
+            out.make_car.write(MakeCar {
+                entity: car,
+                owner: TRANSIT,
+                model: MODEL.into(),
+                paint: line.colour,
+                keeper: Keeper::Civilian,
+                at: place,
+                yaw,
+                motion: Motion::Guided,
+            });
+            let somebody =
+                |seed: u32| MakePerson { entity: Entity::PLACEHOLDER, owner: TRANSIT, role: Role::Civilian, seed, at: place, yaw };
             out.make_person.write(MakePerson { entity: driver, ..somebody(coach.seed) });
             // By day somebody is often aboard already.
             let seed = coach.seed.wrapping_add(p.count);
@@ -69,7 +79,8 @@ pub(super) fn dispatch(
             } else {
                 vec![]
             };
-            coach.real = Some(Real { car, driver, rig, y: 0.0, since: now, riders, stuck: 0.0, calm: 0.0, held: 0.0, hold: false, robbed: 0.0 });
+            coach.real =
+                Some(Real { car, driver, rig, y: 0.0, since: now, riders, stuck: 0.0, calm: 0.0, held: 0.0, hold: false, robbed: 0.0 });
             continue;
         };
         let age = now - real.since;
@@ -145,7 +156,15 @@ pub(super) fn dispatch(
 }
 
 /// Writes where the buses are.
-pub(super) fn drive(clock: Res<Clock>, town: Res<Town>, lights: Res<Lights>, mut office: ResMut<Office>, mut cars: Query<(&mut Body, &mut Vehicle, &Motion), Without<Person>>, mut out: Out, mut near: Local<Vec<Other>>) {
+pub(super) fn drive(
+    clock: Res<Clock>,
+    town: Res<Town>,
+    lights: Res<Lights>,
+    mut office: ResMut<Office>,
+    mut cars: Query<(&mut Body, &mut Vehicle, &Motion), Without<Person>>,
+    mut out: Out,
+    mut near: Local<Vec<Other>>,
+) {
     let dt = clock.dt.min(0.1);
     if dt <= 0.0 {
         return;
@@ -241,7 +260,9 @@ pub(super) fn tickets(
         let line = &LINES[run.line];
         let Some(real) = &mut coach.real else { continue };
         let Ok((body, mut vehicle, Motion::Guided)) = cars.get_mut(real.car) else { continue };
-        if real.robbed > 0.0 && let Ok(mut act) = acts.get_mut(real.driver) {
+        if real.robbed > 0.0
+            && let Ok(mut act) = acts.get_mut(real.driver)
+        {
             // Hands up for a while, and back to the wheel.
             act.set_if_neq(if now < real.robbed { Act::HandsUp } else { Act::Sit });
         }

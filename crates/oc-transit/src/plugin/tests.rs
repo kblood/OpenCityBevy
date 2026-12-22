@@ -33,7 +33,14 @@ fn graph() -> String {
 fn stand_in(
     mut commands: Commands,
     mut clock: ResMut<Clock>,
-    mut asked: ParamSet<(MessageReader<MakePerson>, MessageReader<MakeCar>, MessageReader<GetIn>, MessageReader<GetOut>, MessageReader<Teleport>, MessageReader<Release>)>,
+    mut asked: ParamSet<(
+        MessageReader<MakePerson>,
+        MessageReader<MakeCar>,
+        MessageReader<GetIn>,
+        MessageReader<GetOut>,
+        MessageReader<Teleport>,
+        MessageReader<Release>,
+    )>,
     mut cars: Query<(&mut Body, &mut Vehicle, Option<&Steer>), Without<Person>>,
     mut people: Query<(&mut Body, Option<&Seated>), With<Person>>,
     mut told: MessageWriter<GotIn>,
@@ -48,7 +55,13 @@ fn stand_in(
     for m in asked.p1().read() {
         let half = if m.model == crate::ferry::MODEL { Vec3::new(1.7, 1.0, 4.5) } else { HALF };
         let vehicle = Vehicle { model: m.model.clone(), paint: m.paint, keeper: m.keeper, shape: 1.0, ..Vehicle::default() };
-        commands.entity(m.entity).insert((Body { at: m.at, yaw: m.yaw, velocity: Vec3::ZERO, half }, vehicle, m.motion, Pedals::default(), Owner(m.owner)));
+        commands.entity(m.entity).insert((
+            Body { at: m.at, yaw: m.yaw, velocity: Vec3::ZERO, half },
+            vehicle,
+            m.motion,
+            Pedals::default(),
+            Owner(m.owner),
+        ));
     }
     for m in asked.p2().read() {
         let Ok((_, mut car, _)) = cars.get_mut(m.car) else { continue };
@@ -122,7 +135,10 @@ impl Game {
         office.open(routes, &mut lights);
         app.insert_resource(lights).insert_resource(Hangline { clock: 0.0, open: true });
         let body = Body { at, yaw: 0.0, velocity: Vec3::ZERO, half: Vec3::new(0.3, 0.9, 0.3) };
-        let me = app.world_mut().spawn((body, Person { role: Role::Player, seed: 1 }, Walk::default(), Act::Move, Motion::Free, Player, Owner("core"))).id();
+        let me = app
+            .world_mut()
+            .spawn((body, Person { role: Role::Player, seed: 1 }, Walk::default(), Act::Move, Motion::Free, Player, Owner("core")))
+            .id();
         Game { app, me, paid: vec![] }
     }
     /// One frame, with E pressed or not. Gives the prompt.

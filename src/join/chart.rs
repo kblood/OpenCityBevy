@@ -6,6 +6,7 @@ use oc_air::places::{self, Look};
 use oc_army::depot::Depot;
 use oc_city::collide::LAND;
 use oc_hud::wants::{Chart, Ground, Patch, Stroke};
+use oc_transit::{ferry::LANDINGS, lines::LINES, tram::STATIONS};
 use oc_water::water::{self, EDGE, LAKE, LAKE_RADII, MOLE, NORTH, QUAY, SEA, SLABS, SOUTH};
 
 /// Aircraft turn round before they are this far out over the sea.
@@ -41,14 +42,36 @@ pub fn chart() -> Chart {
     for pad in &places::PADS {
         plan(&mut out, Ground::Pad, pad.at, Vec3::splat(places::PAD * 2.0));
     }
+    transport(&mut out);
     let v = Vec2::new;
     out.names = vec![
         ("Airfield", v(-850.0, places::FENCE.0.y + 22.0)),
         ("Depot", Depot::built_in().middle()),
         ("Harbour", v(EDGE + 60.0, 320.0)),
         ("Beach", v(EDGE, -400.0)),
+        ("Bus 10", v(0.0, 480.0)),
+        ("Bus 20", v(430.0, 507.0)),
+        ("Bus 30", v(-597.0, 160.0)),
+        ("Hangline", v(-300.0, 0.0)),
+        ("Ferry", v(LANDINGS[1].berth.x, 230.0)),
     ];
     out
+}
+
+/// The bus lines, the hanging tram with its stations, and the way of the ferry.
+fn transport(out: &mut Chart) {
+    let mut line = |ground, from: Vec2, to: Vec2, width| out.strokes.push(Stroke { ground, from, to, width });
+    for pair in LINES.iter().flat_map(|l| l.drawn.windows(2)) {
+        line(Ground::Bus, pair[0].into(), pair[1].into(), 3.0);
+    }
+    let stations = STATIONS.each_ref().map(|s| Vec2::new(s.x(), 0.0));
+    line(Ground::Rail, stations[0], stations[STATIONS.len() - 1], 3.0);
+    for s in stations {
+        line(Ground::Rail, s - Vec2::X * 6.0, s + Vec2::X * 6.0, 9.0);
+    }
+    for pair in LANDINGS.windows(2) {
+        line(Ground::Ferry, pair[0].berth, pair[1].berth, 2.0);
+    }
 }
 
 fn coast(out: &mut Chart) {

@@ -94,7 +94,7 @@ struct Row {
     rear_door: Option<f32>,
 }
 
-const ROWS: [Row; 11] = [
+const ROWS: [Row; 12] = [
     Row {
         id: "mote_hatch",
         name: "Mote Hatch",
@@ -304,6 +304,25 @@ const ROWS: [Row; 11] = [
         door: [2.4, 1.16],
         rear_door: None,
     },
+    Row {
+        id: "city_bus",
+        name: "City Bus",
+        used_for: Use::Goods,
+        size: [2.55, 3.1, 12.0],
+        z: [-6.0, 6.0],
+        belly: 0.28,
+        belt: 1.35,
+        radius: 0.48,
+        track: [1.08, 1.08],
+        axles: [3.4, -2.5],
+        mass: 11600.0,
+        top: 24.0,
+        price: 2600,
+        front: [0.7, 0.98, 4.62],
+        back: None,
+        door: [5.36, 4.14],
+        rear_door: None,
+    },
 ];
 
 fn mirrored(v: Vec3) -> Vec3 {
@@ -315,7 +334,11 @@ impl Row {
         let size = Vec3::from(self.size);
         let (length, height) = (size.z, size.y);
         let (front, back) = (Vec3::from(self.front), self.back.map(Vec3::from));
-        let seats = [Some(front), Some(mirrored(front)), back, back.map(mirrored)].into_iter().flatten().collect();
+        let seats = match self.id {
+            // Behind the front door, and two across the aisle.
+            "city_bus" => vec![front, Vec3::new(-0.8, 0.92, 1.86), Vec3::new(0.8, 0.92, 1.0), Vec3::new(0.8, 0.92, -1.0)],
+            _ => [Some(front), Some(mirrored(front)), back, back.map(mirrored)].into_iter().flatten().collect(),
+        };
         let x = self.track[0] + 0.08;
         let mut doors = Vec::new();
         let mut hang = |seat: u8, hinge: f32, handle: f32, y: f32| {
@@ -338,6 +361,7 @@ impl Row {
             "skarv_gt" => Vec3::new(0.0, 0.72, -0.96),
             "tolvan_box" => Vec3::new(0.0, 1.72, 2.36),
             "fire_engine" => Vec3::new(0.0, 1.5, 3.7),
+            "city_bus" => Vec3::new(0.0, 1.1, -5.2),
             "ambulance_van" | "dray_box" => Vec3::new(0.0, 1.1, self.z[1] - 0.45),
             _ => Vec3::new(0.0, 0.6 * height - 0.14, 0.3 * length),
         };
