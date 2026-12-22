@@ -296,6 +296,15 @@ impl Life {
     /// Where somebody in the water ends up who is at `p`: outside of rocks and big animals.
     pub fn keep_out(reef: &Reef, bulks: &[Bulk], p: Vec3, round: f32) -> Vec3 {
         let mut p = p;
+        for b in bulks {
+            let way = b.to - b.from;
+            let on = b.from + way * ((p - b.from).dot(way) / way.length_squared().max(1e-4)).clamp(0.0, 1.0);
+            let (d, room) = (p - on, b.round + round);
+            if d.length_squared() < room * room {
+                p = on + d.normalize_or(Vec3::Y) * room;
+            }
+        }
+        // The rock has the last word: no animal presses anybody into it.
         for r in &reef.rocks {
             let solid = r.solid();
             let local = solid.axes.transpose() * (p - solid.centre);
@@ -311,14 +320,6 @@ impl Life {
                     Vec3::Z * over.z * local.z.signum()
                 };
                 p += solid.axes * out;
-            }
-        }
-        for b in bulks {
-            let way = b.to - b.from;
-            let on = b.from + way * ((p - b.from).dot(way) / way.length_squared().max(1e-4)).clamp(0.0, 1.0);
-            let (d, room) = (p - on, b.round + round);
-            if d.length_squared() < room * room {
-                p = on + d.normalize_or(Vec3::Y) * room;
             }
         }
         p

@@ -297,6 +297,11 @@ fn a_diver_does_not_swim_through_rocks_or_whales() {
         let o = r.solid();
         let out = (o.axes.transpose() * (p - o.centre)).abs() - o.half;
         assert!(out.max_element() > 0.3, "still inside at {p}");
+        // Nor does an animal beside the rock press anybody into it.
+        let beside = Bulk { from: p + (p - o.centre) * 0.1, to: p + (p - o.centre) * 0.1, round: 0.4, heavy: false };
+        let q = Life::keep_out(&reef, &[beside], p, 0.35);
+        let out = (o.axes.transpose() * (q - o.centre)).abs() - o.half;
+        assert!(out.max_element() > 0.3, "pressed into the rock at {q}");
     }
     let whale = Bulk { from: Vec3::ZERO, to: Vec3::X * 8.0, round: 1.2, heavy: true };
     let p = Life::keep_out(&Reef::default(), &[whale], Vec3::new(4.0, 0.2, 0.0), 0.35);
