@@ -8,7 +8,7 @@ guard
 place -330 -236 -70
 wait 5
 shot motel-road
-place -375 -205 180
+place -375.2 -207.9 180
 wait 3
 prowl sunray-motel/back_door
 shot motel-back-door
@@ -55,5 +55,4 @@ face 300 60 100 1.5
 shot tower-roof-west
 face 496 40 -200 1.5
 shot tower-roof-south
-frames 8 roof-night
 state

@@ -162,7 +162,17 @@ impl Prowl {
         }
         if now > self.planned + 0.5 {
             self.planned = now;
-            let begin = nav.nearest(w.me.at, 2.0)?;
+            let Some(begin) = nav.nearest(w.me.at, 2.0) else {
+                // Outside the map: straight to its edge.
+                let far = |n: &usize| nav.nodes[*n].at.distance_squared(w.me.at);
+                let edge = (0..nav.nodes.len()).min_by(|a, b| far(a).total_cmp(&far(b)))?;
+                self.planned = -1.0;
+                let to = nav.nodes[edge].at;
+                if play.look(w, hands, w.view.eye + (to - w.me.at).with_y(-0.5).normalize_or_zero() * 10.0) < 0.4 {
+                    hands.keys.push(KeyCode::KeyW);
+                }
+                return (now < self.been.1 + 20.0).then_some(false);
+            };
             let mut open = BinaryHeap::from([Reverse((0u32, begin))]);
             let mut came: HashMap<u32, (u32, u32, Move)> = HashMap::from([(begin, (0, begin, Move::Walk))]);
             let mut risk: HashMap<u32, f32> = HashMap::new();
