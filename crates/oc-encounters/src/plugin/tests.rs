@@ -301,3 +301,16 @@ fn loading_leaves_a_car_that_is_somebody_elses_now() {
     assert!(game.app.world().get_entity(cars[0]).is_ok(), "somebody else's car is gone");
     assert!(game.app.world().get_entity(cars[1]).is_err());
 }
+
+#[test]
+fn after_a_night_at_the_station_it_is_quiet_for_a_while() {
+    let mut game = Game::new();
+    game.begin("busker");
+    assert!(!game.street().on.as_ref().unwrap().show.met);
+    game.send(Setback { arrested: true });
+    game.run(0.2);
+    assert_eq!(game.heard().news.last().and_then(|n| n.ended), Some("called off"));
+    // One that nobody met is followed by the next after forty seconds, but not now.
+    game.run(80.0);
+    assert_eq!(game.heard().news.len(), 2);
+}

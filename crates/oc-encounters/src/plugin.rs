@@ -164,9 +164,6 @@ fn think(
 
     let setback = setbacks.read().count() > 0 || me.dead;
     let other = started.read().count() > 0 || around.mission || setback;
-    if setback {
-        g.director.rest();
-    }
     if let Some(a) = asked.read().last() {
         match Tale::by_id(&a.id) {
             Some(tale) => g.asked = Some((tale, now + 25.0)),
@@ -192,6 +189,10 @@ fn think(
             g.look = now + EVERY;
             search(g, &mut st, &ways, &me, &around);
         }
+    }
+    // After the end of the scene, which sets a pause of its own.
+    if setback {
+        g.director.rest();
     }
     // A clock that was set back by a loaded game.
     (g.look, g.tidy) = (g.look.min(now + EVERY), g.tidy.min(now + EVERY));
