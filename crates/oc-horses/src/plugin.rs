@@ -10,7 +10,7 @@ use crate::{
     batch::{Looks, Shapes},
     breed::{Build, RESIDENTS},
     course::Event,
-    flat, lift,
+    flat, left, lift,
     mind::{Guide, Mind, Task, night},
     places::{GATE, HORSES, KEEPER, PADDOCK, RAIL, TRAIL, on_trail, pasture, stall, trail_length, way_out},
     ride::{Doing, Gait, Horse, Reins},
@@ -665,6 +665,11 @@ fn minds(
     there.extend(mounts.iter().map(|m| m.1.horse.at));
     let hour = clock.hour;
     let dt = clock.dt;
+    // The camera looks over one shoulder; a horse that comes stops at the other.
+    let aside = me.map_or(Vec2::ZERO, |p| {
+        let side = left(flat(view.forward).normalize_or(ahead(p.1.yaw)));
+        if (flat(view.eye) - flat(p.1.at)).dot(side) > 0.05 { -side } else { side }
+    });
     for (e, mut m, vehicle, mut pedals, guide) in &mut mounts {
         let m = &mut *m;
         m.startled -= dt;
@@ -696,7 +701,7 @@ fn minds(
             }
             continue;
         }
-        let sees = crate::mind::Sees { hour, me: me.map(|p| p.1.at), dt };
+        let sees = crate::mind::Sees { hour, me: me.map(|p| p.1.at), aside, dt };
         let own = m.horse;
         m.reins = m.mind.think(&own, solids, &sees);
         if m.called && m.mind.task == Task::Waits {
