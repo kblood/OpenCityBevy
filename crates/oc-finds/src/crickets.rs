@@ -205,15 +205,15 @@ pub fn hint(found: u64, from: Vec3) -> Option<String> {
 // ---- Odile and her cart ---------------------------------------------------------------------------------------------------
 
 pub const ODILE: &str = "Odile Tansy";
-/// On the quay, with her back to the water.
-pub const ODILE_AT: (Vec3, f32) = (Vec3::new(609.0, 0.0, 190.0), -PI / 2.0);
-pub const CART_AT: Vec3 = Vec3::new(609.2, 0.0, 192.2);
+/// On the quay, with her back to the water, where nobody else has a place: the boardwalk ends before her, the skaters begin after her.
+pub const ODILE_AT: (Vec3, f32) = (Vec3::new(609.0, 0.0, 270.0), -PI / 2.0);
+pub const CART_AT: Vec3 = Vec3::new(609.2, 0.0, 272.2);
 /// Width, height and length of her cart, which is solid.
 pub const CART: Vec3 = Vec3::new(0.8, 0.9, 1.3);
 /// Her thanks for all forty stands here.
 pub const CAR: &str = "skarv_gt";
 pub const CAR_PAINT: u32 = 0xb0_8d3c;
-pub const CAR_AT: (Vec3, f32) = (Vec3::new(609.0, 0.0, 176.0), 0.0);
+pub const CAR_AT: (Vec3, f32) = (Vec3::new(609.0, 0.0, 279.0), 0.0);
 
 /// What she says the first time.
 pub const STORY: [&str; 5] = [

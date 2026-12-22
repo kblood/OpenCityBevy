@@ -115,6 +115,18 @@ fn one_can_walk_to_every_cricket_on_land() {
     }
 }
 
+/// Others have their places on the same quay. From, to: z.
+#[test]
+fn odile_has_her_piece_of_the_quay_to_herself() {
+    let others =
+        [("the boardwalk", 136.0, 216.0), ("the regatta", 219.0, 236.0), ("the sweepers", 239.0, 262.0), ("the skaters", 284.0, 368.0)];
+    for (what, from, to) in others {
+        for z in [ODILE_AT.0.z, CART_AT.z, oc_finds::crickets::CAR_AT.0.z] {
+            assert!(z + 2.5 < from || z - 2.5 > to, "{what} is in the way at {z}");
+        }
+    }
+}
+
 /// Dives at `from` until the hand is at the cricket, and comes up again the same way. The breath that is left.
 fn dive(goal: Vec3, from: Vec2, air: f32) -> Option<f32> {
     const DT: f32 = 1.0 / 30.0;

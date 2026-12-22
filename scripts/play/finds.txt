@@ -8,10 +8,10 @@ hour 14
 weather clear
 
 # ---- Odile on the quay, first her story, then a hint
-place 605.5 190 90
+place 605.5 270 90
 wait 2
 shot 01-odile-and-her-cart
-walk 607.4 190
+walk 607.4 270
 reads 5 talk to odile
 tap e
 reads 5 you heard one
@@ -114,7 +114,7 @@ air kestrel_heli 660 26 -40 -90 5
 wait 1
 shot 19-roof-line
 air off
-place 605.5 190 90
+place 605.5 270 90
 wait 1
 
 # ---- the map, and the statistics in the pause menu
@@ -125,7 +125,7 @@ tap m
 wait 0.5
 tap escape
 wait 0.5
-tap up 3
+tap up 4
 tap enter
 wait 0.5
 shot 21-statistics

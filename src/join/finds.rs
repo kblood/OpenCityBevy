@@ -121,10 +121,12 @@ fn pace(pace: Res<Pace>, mut time: ResMut<Time<Virtual>>) {
     }
 }
 
-/// The camera beside a jump, in the place where a flying player's would be.
+/// The camera beside a jump, in the place where a flying player's would be. Whoever asked for a calm camera keeps their own.
 fn beside(wish: Res<Beside>, cars: Query<&Body>, game: Option<ResMut<Game>>) {
     let (Some((car, yaw)), Some(mut game)) = (wish.0, game) else { return };
-    if let Ok(body) = cars.get(car) {
+    if let Ok(body) = cars.get(car)
+        && !game.eye.steady
+    {
         let anchor = body.at + Vec3::Y * 1.2;
         game.flight = Some(Look { anchor, yaw, pitch: 0.12, back: 9.0, fov: 62.0, roll: 0.0 });
     }
