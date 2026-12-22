@@ -56,7 +56,7 @@
 //!   car; `over s`: waits for its end;
 //!   `push s`: pushes the car of `stranded` from behind until it lives
 //! - `reach s text`: waits until the goal line has this text; `onto s text` does meanwhile what the map asks, and `hop s text` sets the
-//!   car down shortly before each goal
+//!   car down shortly before each goal; `alongside s text` is `onto` in a boat that comes to rest 15 m off
 //! - `board model [s]`: up to that car, boat or aircraft and in; `sail x z [near] [stop]`; `swim x y z [near]`, `y` under -4 dives
 //! - `taxi x z [near] [speed]` (cars too, where no road goes), `fly x y z [near]` (takes off by itself), `land x z degrees`: a plane or a helicopter with the keys
 //! - `tail metres text`: that far behind the one of the present goal, until the goal says the text; in a car it is set down behind

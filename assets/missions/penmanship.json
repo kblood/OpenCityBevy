@@ -56,7 +56,7 @@
         "Remy: The needle is on red, Tess!",
         "Tess: It's always been on red! I thought that was the colour of it!"
       ] },
-    { "goal": "talk", "with": ["tess"], "radius": 20.0, "text": "Ride up to Tess and listen.",
+    { "goal": "talk", "with": ["tess"], "radius": 20.0, "shape": ["second", 0.35], "text": "Ride up to Tess and listen.",
       "lines": [
         "Tess: It stopped. Why did it stop?",
         "Remy: You wrote my name.",
@@ -68,7 +68,7 @@
         "Remy: Did you know whose they were?",
         "Tess: Only yours. I put the pen down. Then I thought of the rent, and picked it up."
       ] },
-    { "goal": "lead", "who": ["tess"], "to": [668.0, -215.0], "radius": 17.0, "text": "Take Tess on board and bring her to the beach.",
+    { "goal": "lead", "who": ["tess"], "to": [668.0, -215.0], "radius": 17.0, "shape": ["second", 0.35], "text": "Take Tess on board and bring her to the beach.",
       "says": [
         "Remy: Get on. The current goes out.",
         "Tess: You could leave me here. I would.",

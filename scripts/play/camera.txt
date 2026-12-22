@@ -20,6 +20,10 @@ shot 02-camera-up
 tap fire
 wait 0.5
 shot 03-picture-kept
+# As steeply up as the phone goes, 75 degrees: sky, and at the lower edge at most a roof; no head, no hand, no phone.
+turn 0 -1.3
+wait 0.3
+shot 03-steeply-up
 turn 90 -0.1
 wait 0.3
 tap fire

@@ -42,9 +42,9 @@ walk -166 -435 20
 wait 3
 animal own
 shot 06-sits
-# Petted, and the ball
+# Petted, and the ball. A phone that rings covers the dog's line for up to fifteen seconds
 animal own
-reads 6 PET, PLAY, WAIT
+reads 20 PET, PLAY, WAIT
 tap e
 wait 0.3
 shot 07-menu

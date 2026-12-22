@@ -34,14 +34,15 @@ won 25
 reads 5 you paid $140
 shot second-chair-paid
 state
-# Once more, by road from the first corner on. The driver here waits in every queue and at every light, a player need not:
-# the whole way took 74 seconds once, and 75 were too few another time.
+# Once more, and the last two blocks by road, with Gus aboard. It begins beyond the first crossing: twice a car that stood in the
+# way there held up the driver of this script until the time was over.
 mission second-chair
 wait 1
 tap e
 reach 25 drive gus
 board mote_hatch 30
-bring -243 422 90
+wait 4
+bring -204.2 390 180
 onto 85 talk to the lady
 shot second-chair-by-road
 state

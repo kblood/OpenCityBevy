@@ -547,7 +547,7 @@ const CALLS: &str = "Ada Bell is calling - take out your phone";
 
 #[test]
 fn a_call_waits_until_the_player_is_free() {
-    type Set = fn(&mut World, bool);
+    type Set = fn(&mut bevy::prelude::World, bool);
     let taken: [(&str, Set); 5] = [
         ("under water", |w, on| w.resource_mut::<Occupied>().dives = on),
         ("in a race", |w, on| w.resource_mut::<Occupied>().works = on),
