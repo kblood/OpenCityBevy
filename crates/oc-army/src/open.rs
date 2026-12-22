@@ -13,7 +13,7 @@ const WIDE: f32 = 2.0;
 const HEIGHTS: (f32, f32) = (0.4, 1.6);
 /// How far round it looks for a way, and how many cells at most.
 const ROUND: f32 = 90.0;
-const CELLS: usize = 6000;
+const CELLS: usize = 2500;
 
 fn free(world: &World, p: Vec2) -> bool {
     world.keep_wheels(p, WIDE).distance_squared(p) < 1e-4 && world.slide(p, WIDE, HEIGHTS.0, HEIGHTS.1).1.is_none()
