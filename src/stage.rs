@@ -105,7 +105,7 @@ pub struct CarParts {
     pub body: Entity,
     /// Four wheels; of a bike the fork, then the front and the rear wheel, and the cranks, the pedals and the stand if it has any.
     pub(crate) wheels: Vec<Entity>,
-    blob: Entity,
+    pub(crate) blob: Entity,
     /// The version of the damage the body shows.
     pub(crate) worn: u32,
 }
@@ -736,6 +736,7 @@ impl Plugin for StagePlugin {
             let mut images = app.world_mut().resource_mut::<Assets<Image>>();
             images.add(blank(self.output, TextureFormat::Rgba8UnormSrgb))
         });
+        app.add_plugins(crate::shade::ShadePlugin);
         app.add_plugins((RetroPlugin, Material2dPlugin::<Lines>::default(), ShapesPlugin, RoomsPlugin))
             .insert_resource(AssetsAt(self.assets.clone()))
             .insert_resource(Output { size: self.output, image })

@@ -201,6 +201,13 @@ fn fog_at(distance: f32) -> f32 {
 // The light of signs and shop windows on the ground, the same square as `baked`. Alpha: how much of it burns all night.
 @group(constants::MATERIAL_BIND_GROUP) @binding(8) var neon: texture_2d<f32>;
 
+// The shadows of what moves, eleven vectors each, as src/shade.rs writes them. First the bits of three vectors of numbers: where the
+// thing stands and how strong its shadow is, 0 ends the list; one over the half axes of the round shade under it; and of the picture
+// of its shadow the corner and how many cells a metre has. Then the picture, 32 rows of 32 bits.
+@group(constants::MATERIAL_BIND_GROUP) @binding(9) var<uniform> shades: array<vec4<u32>, 176>;
+const SHADES_END: u32 = 176u;
+const SHADE_ROWS: u32 = 11u;
+
 // Vertex codes; the same list is in src/look.rs.
 const LIT_WARM: u32 = 1u;
 const DARK_GLASS: u32 = 2u;
@@ -336,6 +343,63 @@ fn bulb_light(at: vec3<f32>, n: vec3<f32>) -> f32 {
     return best;
 }
 
+// One cell of the picture of a shadow, 0 outside of it.
+fn shade_cell(shade: u32, x: i32, y: i32) -> f32 {
+    if (x < 0 || y < 0 || x > 31 || y > 31) { return 0.0; }
+    let four = shades[shade + 3u + u32(y) / 4u];
+    return f32((four[u32(y) % 4u] >> u32(x)) & 1u);
+}
+
+// How far a place is from the middle of the round shade under a thing, 1 at its edge.
+fn from_middle(shade: u32, off: vec2<f32>) -> f32 {
+    let axes = bitcast<vec4<f32>>(shades[shade + 1u]);
+    return length(vec2<f32>(dot(off, axes.xy), dot(off, axes.zw)));
+}
+
+// People, animals and cars throw their own shape on the ground, on kerbs and on walls. x: how much of the sun they leave, y: how much
+// of all light, for close under a thing it is dark at any hour.
+fn moving_shade(at: vec3<f32>) -> vec2<f32> {
+    var left = vec2<f32>(1.0);
+    let slope = look.sun.xz / max(look.sun.y, 0.2);
+    let away = -normalize(look.sun.xz);
+    let side = vec2<f32>(-away.y, away.x);
+    for (var i = 0u; i < SHADES_END; i += SHADE_ROWS) {
+        let place = bitcast<vec4<f32>>(shades[i]);
+        if (place.w <= 0.0) { break; }
+        let off = at - place.xyz;
+        if (off.y < -0.6 || off.y > 3.0 || dot(off.xz, off.xz) > 100.0) { continue; }
+        if (abs(off.y) < 0.35) {
+            left.y = min(left.y, 1.0 - 0.55 * place.w * (1.0 - smoothstep(0.25, 1.0, from_middle(i, off.xz))));
+        } else if (off.y > 0.0 && dot(off.xz, away) < 0.12) {
+            // Between the thing and the sun.
+            continue;
+        }
+        // Down the ray to the level the thing stands on: there its picture lies.
+        let on = off.xz - slope * off.y;
+        let map = bitcast<vec4<f32>>(shades[i + 2u]);
+        let cell = (vec2<f32>(dot(on, side), dot(on, away)) - map.xy) * map.zw - 0.5;
+        if (any(cell < vec2<f32>(-1.0)) || any(cell > vec2<f32>(32.0))) { continue; }
+        let first = vec2<i32>(floor(cell));
+        let part = fract(cell);
+        let low = mix(shade_cell(i, first.x, first.y), shade_cell(i, first.x + 1, first.y), part.x);
+        let high = mix(shade_cell(i, first.x, first.y + 1), shade_cell(i, first.x + 1, first.y + 1), part.x);
+        left.x = min(left.x, 1.0 - place.w * smoothstep(0.15, 0.85, mix(low, high, part.y)));
+    }
+    return left;
+}
+
+// How strong the real shadow is of the thing whose round one a place belongs to.
+fn has_shade(at: vec3<f32>) -> f32 {
+    var most = 0.0;
+    for (var i = 0u; i < SHADES_END; i += SHADE_ROWS) {
+        let place = bitcast<vec4<f32>>(shades[i]);
+        if (place.w <= 0.0) { break; }
+        let off = at - place.xyz;
+        if (abs(off.y) < 0.35 && from_middle(i, off.xz) < 1.05) { most = max(most, place.w); }
+    }
+    return most;
+}
+
 // Which of the rooms a place is in, or 9.
 fn room_of(at: vec3<f32>) -> u32 {
     for (var i = 0u; i < 9u; i += 3u) {
@@ -447,9 +511,11 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
 
     if (in.code == SKY) { return finish(sky(eye), threshold); }
     if (in.code == BLOB) {
-        // A contact shadow: dark pixels, thinning outwards.
+        // A contact shadow: dark pixels, thinning outwards. Where the thing has a real shadow there is none of these.
         let d = length(in.uv * 2.0 - 1.0);
-        if (threshold > (1.0 - smoothstep(0.35, 1.0, d)) * 0.62) { discard; }
+        var dots = (1.0 - smoothstep(0.35, 1.0, d)) * 0.62;
+        if (look.beam_dir.w > 0.5) { dots *= 1.0 - has_shade(in.world); }
+        if (threshold > dots) { discard; }
         return finish(vec3<f32>(0.07, 0.075, 0.10) * (1.0 - 0.5 * night), threshold);
     }
     if (in.code == CONE) {
@@ -617,6 +683,13 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     let ground = ground_light(in.world.xz);
     var shadow = 1.0;
     if (in.world.y < 2.4 && (n.y > 0.7 || (in.tag & TAG_TINT) != 0u)) { shadow = 1.0 - look.cloud_low.w * smoothstep(0.30, 0.46, ground.x); }
+    var under = 1.0;
+    let still = (in.tag & TAG_TINT) == 0u && in.code != CAR && in.code != COAT && in.code != PANE && in.code != INSIDE && in.code != LINING;
+    if (rich > 0.5 && still) {
+        let shade = moving_shade(in.world);
+        shadow = min(shadow, 1.0 - look.cloud_low.w * (1.0 - shade.x));
+        under = shade.y;
+    }
     // Clouds draw their own shadows over the city while there is sun between them.
     let open = 1.0 - smoothstep(0.45, 0.85, look.cloud_top.w);
     if (open > 0.0 && look.disc.w > 0.0 && rich > 0.5) { shadow *= 1.0 - 0.38 * open * look.disc.w * clouds(in.world.xz * 0.0042).x; }
@@ -631,6 +704,7 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     }
     light += beam(in.world, n) + LAMP_LIGHT * bulb_light(in.world, n) * 0.85 * (0.35 + 0.65 * night);
     if (indoors) { light = room_light(room, in.world, n); }
+    light *= under;
     light += spots(in.world, n);
     // Searchlight, street lamps and torches on one spot do not burn it out at night: the paving stays to be seen.
     let peak = max(light.r, max(light.g, light.b));

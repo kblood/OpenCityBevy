@@ -144,6 +144,9 @@ pub struct Retro {
 pub const BULBS: usize = 8;
 /// So many rooms are drawn and lit at once.
 pub const ROOMS: usize = 3;
+/// So many things that move throw a shadow at once, and the vectors of each: see [`crate::shade`].
+pub const SHADES: usize = 16;
+pub const SHADE_ROWS: usize = 11;
 
 /// The numbers of the shader for this frame. They go straight into buffers that the material's bind group already holds.
 #[derive(Resource, Clone, Copy, Debug)]
@@ -155,10 +158,19 @@ pub struct Live {
     pub bulbs: [Vec4; BULBS],
     /// The nearest rooms, three vectors each as `oc_interiors::Room::light` gives them. A ceiling at 0 ends the list.
     pub rooms: [Vec4; 3 * ROOMS],
+    /// The shadows of the nearest people, animals and cars, as [`crate::shade`] writes them; the first vectors of each are the bits of
+    /// numbers. A strength of 0 ends the list.
+    pub shades: [UVec4; SHADES * SHADE_ROWS],
 }
 impl Default for Live {
     fn default() -> Live {
-        Live { look: Look::default(), dark: [Vec4::splat(1e5); 2], bulbs: [Vec4::ZERO; BULBS], rooms: [Vec4::ZERO; 3 * ROOMS] }
+        Live {
+            look: Look::default(),
+            dark: [Vec4::splat(1e5); 2],
+            bulbs: [Vec4::ZERO; BULBS],
+            rooms: [Vec4::ZERO; 3 * ROOMS],
+            shades: [UVec4::ZERO; SHADES * SHADE_ROWS],
+        }
     }
 }
 
@@ -169,11 +181,12 @@ pub struct LiveBuffers {
     dark: UniformBuffer<[Vec4; 2]>,
     bulbs: UniformBuffer<[Vec4; BULBS]>,
     rooms: UniformBuffer<[Vec4; 3 * ROOMS]>,
+    shades: UniformBuffer<[UVec4; SHADES * SHADE_ROWS]>,
 }
 impl Default for LiveBuffers {
     fn default() -> LiveBuffers {
-        let Live { look, dark, bulbs, rooms } = Live::default();
-        LiveBuffers { look: look.into(), dark: dark.into(), bulbs: bulbs.into(), rooms: rooms.into() }
+        let Live { look, dark, bulbs, rooms, shades } = Live::default();
+        LiveBuffers { look: look.into(), dark: dark.into(), bulbs: bulbs.into(), rooms: rooms.into(), shades: shades.into() }
     }
 }
 
@@ -182,6 +195,7 @@ fn extract_live(live: Extract<Res<Live>>, mut buffers: ResMut<LiveBuffers>) {
     buffers.dark.set(live.dark);
     buffers.bulbs.set(live.bulbs);
     buffers.rooms.set(live.rooms);
+    buffers.shades.set(live.shades);
 }
 
 /// The first time this makes the buffers, so it runs before the material asks for them; later it writes into them.
@@ -190,6 +204,7 @@ fn write_live(mut buffers: ResMut<LiveBuffers>, device: Res<RenderDevice>, queue
     buffers.dark.write_buffer(&device, &queue);
     buffers.bulbs.write_buffer(&device, &queue);
     buffers.rooms.write_buffer(&device, &queue);
+    buffers.shades.write_buffer(&device, &queue);
 }
 
 /// The material and its live numbers.
@@ -206,8 +221,9 @@ impl Plugin for RetroPlugin {
     }
 }
 
-/// What `derive(AsBindGroup)` writes, but for the four buffers, which are not made anew. The numbers are those of
-/// `assets/sky/retro.wesl`: 0 look, 1 and 2 skins, 3 and 4 baked light, 5 broken lamps, 6 bulbs, 7 rooms, 8 the light of signs.
+/// What `derive(AsBindGroup)` writes, but for the five buffers, which are not made anew. The numbers are those of
+/// `assets/sky/retro.wesl`: 0 look, 1 and 2 skins, 3 and 4 baked light, 5 broken lamps, 6 bulbs, 7 rooms, 8 the light of signs,
+/// 9 the shadows of what moves.
 impl AsBindGroup for Retro {
     type Data = ();
     type Param = (SRes<RenderAssets<GpuImage>>, SRes<LiveBuffers>);
@@ -235,6 +251,7 @@ impl AsBindGroup for Retro {
         let dark = live.dark.buffer().ok_or_else(later)?;
         let bulbs = live.bulbs.buffer().ok_or_else(later)?;
         let rooms = live.rooms.buffer().ok_or_else(later)?;
+        let shades = live.shades.buffer().ok_or_else(later)?;
         let to = &mut output.binding_resources;
         to.push((0, UnpreparedBindingResource::Buffer(look.clone())));
         to.push((1, UnpreparedBindingResource::TextureView(TextureViewDimension::D2Array, skins.texture_view.clone())));
@@ -245,6 +262,7 @@ impl AsBindGroup for Retro {
         to.push((6, UnpreparedBindingResource::Buffer(bulbs.clone())));
         to.push((7, UnpreparedBindingResource::Buffer(rooms.clone())));
         to.push((8, UnpreparedBindingResource::TextureView(TextureViewDimension::D2, neon.texture_view.clone())));
+        to.push((9, UnpreparedBindingResource::Buffer(shades.clone())));
         Ok(())
     }
 
@@ -272,6 +290,7 @@ fn layout() -> Vec<BindGroupLayoutEntry> {
         entry(6, uniform(<[Vec4; BULBS]>::min_size())),
         entry(7, uniform(<[Vec4; 3 * ROOMS]>::min_size())),
         entry(8, texture(TextureViewDimension::D2)),
+        entry(9, uniform(<[UVec4; SHADES * SHADE_ROWS]>::min_size())),
     ]
 }
 
@@ -1202,6 +1221,7 @@ mod tests {
                         5 => 2,
                         6 => BULBS,
                         7 => 3 * ROOMS,
+                        9 => SHADES * SHADE_ROWS,
                         _ => 0,
                     };
                     asked.contains("var<uniform>") && min_binding_size.map(|s| s.get()) == Some(rows as u64 * 16)
