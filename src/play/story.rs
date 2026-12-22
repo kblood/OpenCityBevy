@@ -35,6 +35,8 @@ pub(super) struct Told {
     behind: f64,
     /// Metres a second upwards, one frame ago.
     climb: f32,
+    /// Steps that went wrong: after some of them a story script stops, for the rest is no use.
+    wrong: usize,
 }
 
 impl Told {
@@ -241,6 +243,11 @@ impl Told {
         };
         if done == Some(false) {
             play.status(w, 0);
+            self.wrong += 1;
+            if self.wrong >= 4 {
+                // This one goes away as every step that is done.
+                play.steps.truncate(1);
+            }
         }
         Some(done)
     }
