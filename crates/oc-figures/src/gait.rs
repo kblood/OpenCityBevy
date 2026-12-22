@@ -164,7 +164,9 @@ impl Gait {
 
     fn home(&self, f: &Frame, g: &Ground, i: usize) -> Vec3 {
         let mut at = g.at + flat(g.yaw, g.stance[i].x, g.stance[i].y) * f.size;
-        at.y = g.solids.ground(at.xz(), g.at.y + STEP_UP, 0.0);
+        // On an edge a foot stays level with the other one, and does not look for the ground far below.
+        let floor = g.solids.ground(at.xz(), g.at.y + STEP_UP, 0.0);
+        at.y = if floor < g.at.y - STEP_UP { g.at.y } else { floor };
         at
     }
 

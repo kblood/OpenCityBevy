@@ -264,6 +264,18 @@ fn soles_lie_on_a_slope() {
     }
 }
 
+/// The jetty ends between the feet, and the water is deep: the body stays up all the same.
+#[test]
+fn whoever_is_put_on_an_edge_stands_on_it() {
+    let jetty = World::from_boxes(vec![Obb::new(Vec3::new(5.0, 2.5, 0.0), Vec3::new(10.0, 5.0, 4.0), 0.0, 0.0, Solid::Floor)]);
+    let mut f = person(1);
+    for _ in 0..60 {
+        f.update(&Now { at: Vec3::new(0.02, 5.0, 0.0), ..now(&jetty) });
+        let low = LEG.map(|leg| f.bones[leg + 2].translation.y).into_iter().fold(f.bones[HIPS].translation.y - 0.7, f32::min);
+        assert!((5.0..5.4).contains(&low), "{low}");
+    }
+}
+
 #[test]
 fn a_jump_lifts_the_feet_and_the_knees_take_the_landing() {
     let flat = World::default();
