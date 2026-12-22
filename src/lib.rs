@@ -1,4 +1,5 @@
 pub mod blinkers;
+pub mod boom;
 pub mod bot;
 pub mod car;
 pub mod citymesh;

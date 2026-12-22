@@ -2,6 +2,7 @@
 //! beside its [`Car`], which carries the numbers that everybody else reads, and the riders' hands and feet are found.
 
 use crate::{
+    boom,
     car::{self, Car, Model, Pedals, Tuning},
     collide::World,
 };
@@ -54,7 +55,12 @@ pub fn read(path: &Path) -> Result<Model, String> {
     let spec = bikes::find(&file.id).filter(|_| file.schema == "opencity-bevy.bike.v1");
     let spec = spec.ok_or_else(|| format!("{}: not a bike of this version", path.display()))?;
     let [front, rear] = file.axles;
+    let mut metal = [car::triangles(&file.body), car::triangles(&file.front)].concat();
+    for (wheel, axle) in file.wheels.iter().zip(file.axles) {
+        metal.extend(car::triangles(wheel).into_iter().map(|t| t.map(|p| p + Vec3::from(axle))));
+    }
     Ok(Model {
+        parts: boom::parts(&metal),
         hull: Default::default(),
         roof: Default::default(),
         schema: file.schema,
