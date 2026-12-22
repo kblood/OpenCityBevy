@@ -41,6 +41,7 @@
 //! - `until what seconds`: `dead alive stars:N nostars menu nomenu goal nogoal setback foot car` ends the run's step early
 //! - `prowl hideout/mark|x y z [run]`: through a hideout past the eyes of its guards, or running; `face x y z s`: looks at a place
 //! - `expect alarmed|calm|lift|ride|riders s`: waits for the people of the hideout; `put x y z [degrees]`
+//! - `expect passed x z [s]`: waits until one of them has stood there and gone on
 //! - `mission id [tag ..]`: straight to the start of a mission, with these choices made before, and starts it with E; `again`: the second
 //!   try; `won s`, `lost s`: waits for its end
 //! - `encounter id [s]`: one of the small events of the street, such as `purse`, as soon as there is a place for it nearby;
@@ -1195,8 +1196,16 @@ fn act(
             done = (t > number(4, 1.0)).then_some(true);
         }
         "expect" => {
-            let so = play.prowl.so(word(1), &look.folk, w.me.at, play.since);
-            done = if so { Some(true) } else { (t > number(2, 30.0)).then_some(false) };
+            let (so, most) = if word(1) == "passed" {
+                let near = prowl::stands(&look.folk, Vec2::new(number(2, 0.0), number(3, 0.0)));
+                if near {
+                    play.part = 1.0;
+                }
+                (play.part > 0.0 && !near, number(4, 90.0))
+            } else {
+                (play.prowl.so(word(1), &look.folk, w.me.at, play.since), number(2, 30.0))
+            };
+            done = if so { Some(true) } else { (t > most).then_some(false) };
         }
         "put" => {
             let at = Vec3::new(number(1, 0.0), number(2, 0.0), number(3, 0.0));

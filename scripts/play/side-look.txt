@@ -48,6 +48,8 @@ mission partly-true
 wait 1
 face 220 1.2 -397.9 1
 shot look-partly-true-wendeline
+# Another saloon like hers stands closer to the start.
+place 219.5 -396 180
 board linden_saloon 30
 reach 5 stay on the bookmaker
 wait 1

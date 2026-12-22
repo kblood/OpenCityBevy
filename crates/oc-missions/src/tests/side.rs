@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::{
-    mission::Goal,
+    mission::{Goal, Guards},
     phone::{Facts, Phone},
 };
 
@@ -153,6 +153,9 @@ fn the_show_home_goes_as_it_was_prepared() {
             assert_eq!(pay, 3300 + sideboard + quiet, "{why}");
         }
     }
+    // Whoever holds the sideboard stands still for a while, and Bastian with them: nobody shoots at the two any more.
+    let told: Vec<_> = m.goals[5..9].iter().map(|g| g.guards).collect();
+    assert_eq!(told, [Some(Guards::Alarm), Some(Guards::Truce), None, None]);
 }
 
 #[test]
