@@ -64,16 +64,16 @@ fn told(who: Entity, all: &Query<Whom>) -> String {
         format!("{who} {} {person:?} {:?} {name:?}", owner.map_or("", |o| o.0), car.map(|c| &c.model))
     })
 }
-fn came(e: On<Add, Transform>, all: Query<Whom>, frame: Res<Frames>, mut diary: ResMut<Diary>) {
+fn came(e: On<Add<Transform>>, all: Query<Whom>, frame: Res<Frames>, mut diary: ResMut<Diary>) {
     diary.0.push(format!("{} + {}", frame.0, told(e.entity, &all)));
 }
-fn stood(e: On<Add, Body>, all: Query<Whom>, frame: Res<Frames>, mut diary: ResMut<Diary>) {
+fn stood(e: On<Add<Body>>, all: Query<Whom>, frame: Res<Frames>, mut diary: ResMut<Diary>) {
     diary.0.push(format!("{} body {}", frame.0, told(e.entity, &all)));
 }
-fn went(e: On<Despawn, Transform>, all: Query<Whom>, frame: Res<Frames>, mut diary: ResMut<Diary>) {
+fn went(e: On<Despawn<Transform>>, all: Query<Whom>, frame: Res<Frames>, mut diary: ResMut<Diary>) {
     diary.0.push(format!("{} - {}", frame.0, told(e.entity, &all)));
 }
-fn fell(e: On<Despawn, Body>, all: Query<Whom>, frame: Res<Frames>, mut diary: ResMut<Diary>) {
+fn fell(e: On<Despawn<Body>>, all: Query<Whom>, frame: Res<Frames>, mut diary: ResMut<Diary>) {
     diary.0.push(format!("{} -body {}", frame.0, told(e.entity, &all)));
 }
 /// The first lines at which the two part, and some before them.
