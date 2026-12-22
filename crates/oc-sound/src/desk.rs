@@ -220,7 +220,7 @@ impl Playing {
             };
             let part = self.at.fract() as f32;
             let mut heard = [0.0f32; 2];
-            for c in 0..channels {
+            for (c, heard) in heard.iter_mut().enumerate().take(channels) {
                 let (a, b) = (clip.samples[i * channels + c] as f32, clip.samples[j * channels + c] as f32);
                 let mut s = (a + (b - a) * part) / 32768.0;
                 if filter {
@@ -233,7 +233,7 @@ impl Playing {
                     self.high[c] += (s - self.high[c]) * high;
                     s -= self.high[c];
                 }
-                heard[c] = s;
+                *heard = s;
             }
             if channels == 1 {
                 heard[1] = heard[0];

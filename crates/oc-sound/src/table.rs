@@ -151,7 +151,7 @@ const WORDS: &[(&[&str], &str)] = &[
     (&["window", "windscreen"], "glass_large"),
     (&["glass", "bottle", "lamp"], "glass_small"),
     (&["ricochet", "concrete", "brick"], "stone"),
-    (&["swing", "swish", "miss", "throw"], "whoosh"),
+    (&["swing", "swish", "miss", "throw", "hold", "grab"], "whoosh"),
     (&["punch", "kick", "fist", "flesh", "melee", "thud", "hit"], "body"),
     (&["block", "bat", "clang", "metal"], "metal_light"),
     (&["crash"], "crunch"),

@@ -152,7 +152,7 @@ pub fn honk() -> Vec<f32> {
 /// The hiss between two stations.
 pub fn radio_static() -> Vec<f32> {
     let mut dice = Chance(0x5eed);
-    make(0.3, |t| dice.noise() * (t / 0.01).min(1.0) * (-t / 0.12).exp())
+    make(0.3, |t| dice.noise() * envelope(t, 0.3, 0.01, 0.05) * (-t / 0.12).exp())
 }
 
 /// Slow gusts of soft noise.

@@ -1,10 +1,28 @@
 use super::*;
 use bevy::time::TimeUpdateStrategy;
 use oc_city::collide::{Kind, Obb, World as Solids};
-use oc_city::export::City;
+use oc_city::export::{Bounds, City, Rect, Tile};
 
 /// A game without a window, a graphics card or a sound device: only our plugin, muted, in an empty town with one long wall.
 struct Game(App);
+
+/// Asphalt round the middle, grass from z = 5 on.
+fn road() -> Tile {
+    Tile {
+        key: "0,0".into(),
+        bounds: Bounds { min_x: -100.0, min_z: -100.0, max_x: 100.0, max_z: 100.0 },
+        roads: vec![Rect { x0: -50.0, z0: -50.0, x1: 50.0, z1: 5.0, kind: 0 }],
+        slabs: vec![],
+        flats: vec![],
+        boxes: vec![],
+        trees: vec![],
+        facades: vec![],
+        sites: 0,
+        props: vec![],
+        lamps: vec![],
+        signal_poles: vec![],
+    }
+}
 
 impl Game {
     fn new() -> Game {
@@ -19,7 +37,7 @@ impl Game {
         app.insert_resource(View { eye: Vec3::ZERO, forward: Vec3::NEG_Z });
         let wall = Obb::new(Vec3::new(20.0, 5.0, 0.0), Vec3::new(1.0, 10.0, 60.0), 0.0, 0.0, Kind::Solid);
         app.insert_resource(Town {
-            city: Arc::new(City { tiles: vec![], parking: vec![], spawn: [0.0; 3], spawn_yaw: 0.0 }),
+            city: Arc::new(City { tiles: vec![road()], parking: vec![], spawn: [0.0; 3], spawn_yaw: 0.0 }),
             solids: Arc::new(Solids::from_boxes(vec![wall])),
             folder: "no-such-folder".into(),
         });

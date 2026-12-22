@@ -339,7 +339,7 @@ fn answer(
     pressed: Res<Pressed>,
     acts: Query<(Entity, &Act, &Body), Changed<Act>>,
     fallen: Query<&Body, Added<Dead>>,
-    vehicles: Query<(), With<Vehicle>>,
+    vehicles: Query<&Body, With<Vehicle>>,
 ) {
     let studio = &mut *studio;
     let town = town.as_deref();
@@ -354,9 +354,9 @@ fn answer(
             studio.shoot(guns::gun(if own { &held.weapon } else { "" }), shot.from, own, town);
         }
         let (name, gain) = match shot.hit {
-            Some(e) if vehicles.contains(e) => ("metal_light", 0.8),
-            Some(_) => ("body", 0.6),
-            None => ("stone", 0.8),
+            Some(e) if !vehicles.contains(e) => ("body", 0.6),
+            _ if vehicles.iter().any(|car| car.at.distance(shot.to) < 2.8) => ("metal_light", 0.8),
+            _ => ("stone", 0.8),
         };
         studio.play_late(name, Some(shot.to), gain, 1.2, shot.from.distance(shot.to) / 400.0);
     }
@@ -401,14 +401,8 @@ fn answer(
         match act {
             Act::Punch(_) => studio.play("whoosh", at, 0.7, 1.15),
             Act::Swing(_) => studio.play("whoosh", at, 1.0, 0.9),
-            Act::Reload => {
-                let part = guns::gun(if own { &held.weapon } else { "" }).mechanism;
-                studio.play_late(part, at, 0.6, 0.92, 0.2);
-                // Another moment, so not told twice: go round `first`.
-                if let Some(spec) = table::sound(part).and_then(|s| studio.spec(s, at, 0.8, 1.05)) {
-                    studio.stage.play(spec, 0.95);
-                }
-            }
+            // Weapons plays the magazine coming out; this is the new one going home.
+            Act::Reload => studio.play_late(guns::gun(if own { &held.weapon } else { "" }).mechanism, at, 0.8, 1.05, 0.95),
             _ => {}
         }
     }
@@ -680,13 +674,15 @@ fn cars(
     }
 }
 
+type Walking = (With<Person>, Without<Seated>, Without<Dead>);
+
 fn steps(
     mut studio: ResMut<Studio>,
     clock: Res<Clock>,
     weather: Res<Weather>,
     pressed: Res<Pressed>,
     town: Option<Res<Town>>,
-    people: Query<(Entity, &Body, Option<&Act>), (With<Person>, Without<Seated>, Without<Dead>)>,
+    people: Query<(Entity, &Body, Option<&Act>), Walking>,
     mut walkers: Local<HashMap<Entity, Walker>>,
 ) {
     if clock.dt == 0.0 {
