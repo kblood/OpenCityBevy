@@ -21,7 +21,7 @@ Morning from 6, noon from 11, evening from 17, night from 22. They never walk ab
 
 | Who | Where | Morning | Noon | Evening | Night |
 |---|---|---|---|---|---|
-| **Juno Pallister**, teaches grown-ups to swim | Beach | above the beach | its south end | by the mole | before her house |
+| **Juno Pallister**, teaches grown-ups to swim | Beach | above the beach | its north end | by the mole | before her house |
 | **Barnaby Skoll**, took the old ferry out | Quay | by the north pontoon | the north end | by the benches | before his window |
 | **Pell Marchetti**, writes the obituaries | Ledger Heights | west of the Wren Corner Market | near the market | Ledger High Street | under a lamp |
 | **Leopoldine Marsh**, once a racing driver | Alderbank | on her street | in the garden | round the corner | at her gate |

@@ -424,7 +424,7 @@ fn wind(
             pool.0.burst(Burst::Leaf, at, flies * 0.3, 1.0);
         }
     }
-    // The quay runs along x = 611 from the beach to the north end.
+    // The quay runs along x = 611 from the beach to the south end.
     if blows > 8.0 && (560.0..700.0).contains(&view.eye.x) && view.eye.y < 40.0 {
         turn.2 = turn.2.wrapping_add(1);
         let mut roll = crate::Roll(turn.2 as u64);

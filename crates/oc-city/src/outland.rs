@@ -1,4 +1,4 @@
-//! The land outside the city: a wetland south of it and three islands in the bay, as numbers. Everybody who asks how high the
+//! The land outside the city: a wetland north of it and three islands in the bay, as numbers. Everybody who asks how high the
 //! ground is, where water stands or where one can walk, sail or drive asks here, so that all of them get the same answer. What
 //! stands on this land is the crate `oc-wilds`.
 //!
@@ -83,7 +83,7 @@ const fn v(x: f32, z: f32) -> Vec2 {
     Vec2::new(x, z)
 }
 
-/// From the end of the south avenue to the village. The avenue ends at z -612.
+/// From the end of the north avenue to the village. The avenue ends at z -612.
 pub const ROAD: [Vec2; 8] = [
     v(0.0, -611.0),
     v(0.0, -672.0),

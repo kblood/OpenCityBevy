@@ -55,10 +55,10 @@ const fn at(boat: &'static str, edge: (f32, f32), out: (f32, f32), yaw: f32, who
 }
 
 /// The side of a pontoon towards -z and towards +z.
-const fn south(p: usize, x: f32) -> (f32, f32) {
+const fn north(p: usize, x: f32) -> (f32, f32) {
     (x, PONTOONS[p] - PONTOON_HALF)
 }
-const fn north(p: usize, x: f32) -> (f32, f32) {
+const fn south(p: usize, x: f32) -> (f32, f32) {
     (x, PONTOONS[p] + PONTOON_HALF)
 }
 const DOWN: (f32, f32) = (0.0, -1.0);
@@ -66,15 +66,15 @@ const UP: (f32, f32) = (0.0, 1.0);
 
 /// Every boat that lies still. All bows point out to sea, on the lake to its middle.
 pub const BERTHS: [Berth; 12] = [
-    at("heron_cruiser", south(0, 628.6), DOWN, FRAC_PI_2, Whose::Somebodys, 0xe4e2da),
-    at("tern_sloop", south(0, 643.4), DOWN, FRAC_PI_2, Whose::Somebodys, 0x2f5d7c),
-    at("skerry_speedboat", north(0, 626.4), UP, FRAC_PI_2, Whose::Somebodys, 0xc8402f),
-    at("otter_rowboat", north(0, 633.6), UP, FRAC_PI_2, Whose::Yours, 0x3f7a63),
-    at("gannet_jetski", north(0, 639.4), UP, FRAC_PI_2, Whose::Somebodys, 0xe0a02c),
-    at("harbour_patrol", south(1, 627.6), DOWN, FRAC_PI_2, Whose::Police, 0xdfe5ea),
-    at("skerry_speedboat", north(1, 627.4), UP, FRAC_PI_2, Whose::Somebodys, 0x3d6fb0),
+    at("heron_cruiser", north(0, 628.6), DOWN, FRAC_PI_2, Whose::Somebodys, 0xe4e2da),
+    at("tern_sloop", north(0, 643.4), DOWN, FRAC_PI_2, Whose::Somebodys, 0x2f5d7c),
+    at("skerry_speedboat", south(0, 626.4), UP, FRAC_PI_2, Whose::Somebodys, 0xc8402f),
+    at("otter_rowboat", south(0, 633.6), UP, FRAC_PI_2, Whose::Yours, 0x3f7a63),
+    at("gannet_jetski", south(0, 639.4), UP, FRAC_PI_2, Whose::Somebodys, 0xe0a02c),
+    at("harbour_patrol", north(1, 627.6), DOWN, FRAC_PI_2, Whose::Police, 0xdfe5ea),
+    at("skerry_speedboat", south(1, 627.4), UP, FRAC_PI_2, Whose::Somebodys, 0x3d6fb0),
     // In front, with a free way out: in Low Season one flees in it.
-    at("harbour_rib", north(1, 637.6), UP, FRAC_PI_2, Whose::Somebodys, 0xd8662b),
+    at("harbour_rib", south(1, 637.6), UP, FRAC_PI_2, Whose::Somebodys, 0xd8662b),
     at("cormorant_trawler", (636.0, MOLE + 3.0), UP, FRAC_PI_2, Whose::Somebodys, 0x2c6a5c),
     // Just off the beach, where one wades out to it.
     at("gannet_jetski", (662.0, -300.0), (0.0, 0.0), FRAC_PI_2, Whose::Somebodys, 0xc23f6e),

@@ -35,7 +35,7 @@ shot boat-02-on-the-lake
 tap e
 wait 0.5
 
-# ---- out of his own rowing boat, past the others at the south pontoon
+# ---- out of his own rowing boat, past the others at the north pontoon
 place 645.4 56 -90
 wait 2
 board otter_rowboat 25

@@ -29,7 +29,7 @@ fn capes(m: &Model) -> Vec<Cape> {
     let half = PONTOON_HALF + 0.3;
     let pontoons = PONTOONS.iter().map(|z| (z - half, z + half, PONTOON[1] + 0.2));
     // The sand reaches a little way round the end of the mole.
-    pontoons.chain([(f32::MIN, SOUTH, EDGE), (SOUTH, MOLE + 12.0, beach), (NORTH, f32::MAX, EDGE)]).collect()
+    pontoons.chain([(f32::MIN, NORTH, EDGE), (NORTH, MOLE + 12.0, beach), (SOUTH, f32::MAX, EDGE)]).collect()
 }
 
 /// How far east the land reaches there.

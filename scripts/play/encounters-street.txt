@@ -28,16 +28,16 @@ wait 1
 encounter purse
 meet-event 60 16 run
 shot 03-purse
-# Only somebody who runs catches the thief, and that takes most of a minute.
+# Only somebody who runs catches the thief, and that takes most of a minute. But the police may be quicker: then the bag is in hand
+# at once, and the way leads straight back to its owner. The steps are the same: to whoever is marked, E, and on until it is over.
 meet-event 75 1.7 run
 shot 04-thief
 tap e
 wait 1
 shot 05-bag
-meet-event 60 2.6 run
-reads 5 GIVE THE BAG BACK
-tap e
-over 5
+see-out 75 GRAB THE BAG|GIVE THE BAG BACK
+# What the owner says who has it again, not who has lost it.
+reads 3 my whole life is in there
 
 # ---- a stall is shaken down
 place 250 260 90

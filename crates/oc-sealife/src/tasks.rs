@@ -258,7 +258,7 @@ impl Tasks {
                 let count = self.done.count();
                 told.add(News::Reply(format!("{}  {count} OF {all}", seen.kind.title().to_uppercase())));
                 if count == ENOUGH {
-                    told.add(News::Tell("Enough for Dr. Falk's report. She is on the south pontoon.".into()));
+                    told.add(News::Tell("Enough for Dr. Falk's report. She is on the north pontoon.".into()));
                 } else if count as usize == all {
                     told.add(News::Tell("That is every kind on the list. Dr. Falk will not believe it.".into()));
                 }

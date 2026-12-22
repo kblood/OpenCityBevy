@@ -1,4 +1,4 @@
-//! Crabs and starfish on the beach south of the mole. Which stretch has whom is a matter of the place alone: come back, and they
+//! Crabs and starfish on the beach north of the mole. Which stretch has whom is a matter of the place alone: come back, and they
 //! are there again.
 
 use crate::{

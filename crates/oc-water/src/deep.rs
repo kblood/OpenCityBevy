@@ -105,7 +105,7 @@ const fn lies(what: Wreck, x: f32, z: f32, yaw: f32) -> Lies {
 pub const WRECKS: [Lies; 5] = [
     lies(Wreck::Coaster, 930.0, 400.0, 0.7),
     lies(Wreck::Plane, 738.0, -390.0, 2.2),
-    // Off the quay's edge, and off the northern headland.
+    // Off the quay's edge, and off the southern headland.
     lies(Wreck::Car, 618.5, 140.0, 1.2),
     lies(Wreck::Car, 672.0, 655.0, -2.4),
     lies(Wreck::Containers, HOLLOW.x, HOLLOW.y, 0.4),
@@ -182,7 +182,7 @@ pub fn piece(cell: IVec2) -> Option<Piece> {
     let p = (cell.as_vec2() + 0.15 + 0.7 * Vec2::new(any(cell, 3), any(cell, 4))) * CELL;
     let (level, bed) = (still(p)?, bottom(p));
     let (deep, roll) = (level - bed, any(cell, 5));
-    let harbour = level == SEA && p.x < EDGE + 6.0 && (MOLE..NORTH).contains(&p.y);
+    let harbour = level == SEA && p.x < EDGE + 6.0 && (MOLE..SOUTH).contains(&p.y);
     let list: &[(f32, Kind)] = if harbour {
         &[(0.12, Kind::Tyre), (0.19, Kind::Crate), (0.24, Kind::Bollard), (0.31, Kind::Drum), (0.52, Kind::Rock), (0.78, Kind::Weed)]
     } else if level == POND {

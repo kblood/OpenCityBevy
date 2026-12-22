@@ -2,7 +2,7 @@
 
 use crate::{
     creature::{Creature, Kind, Pose, Rig, ahead, lift},
-    model::{Model, Part},
+    model::{Model, Paint, Part, paint},
     pose::joints,
 };
 use glam::{Affine3A, Vec2, Vec3, Vec3A};
@@ -44,6 +44,15 @@ impl Batch {
     }
 
     pub fn part(&mut self, part: &Part, place: &Affine3A) {
+        self.faces(part, place, |own| own);
+    }
+
+    /// The same of an animal, whose faces only know the number of their colour in its coat.
+    pub fn painted(&mut self, part: &Part, place: &Affine3A, paint: &Paint) {
+        self.faces(part, place, |own| paint[usize::from(own[0])]);
+    }
+
+    fn faces(&mut self, part: &Part, place: &Affine3A, colour: impl Fn([u8; 4]) -> [u8; 4]) {
         let (first, turn) = (self.positions.len() as u32, place.matrix3);
         // Most parts are only turned and as big one way as the other, so that one number brings all their normals to their length;
         // grass and a swollen throat are not.
@@ -65,7 +74,7 @@ impl Batch {
             self.positions.extend(face.corners.map(|p| place.transform_point3(p).to_array()));
             let normal = turn * normal;
             self.normals.extend([packed(if even { normal * long } else { normal.normalize_or_zero() * 127.0 }); 4]);
-            self.colours.extend([face.colour; 4]);
+            self.colours.extend([colour(face.colour); 4]);
         }
         let end = self.positions.len();
         self.uvs.resize(end, [0.0; 2]);
@@ -108,11 +117,21 @@ impl Eye {
     }
 }
 
-/// Every shape, made once: four coats of each kind, in the order of [`Kind::ALL`].
-pub struct Shapes(Vec<Model>);
+/// Every shape, made once, and its four coats, in the order of [`Kind::ALL`]. All coats of a kind share its faces: that is less to
+/// read when several of them are in sight.
+pub struct Shapes {
+    models: Vec<Model>,
+    /// The deer of the first coat.
+    stag: Model,
+    paints: Vec<[Paint; 4]>,
+}
 impl Default for Shapes {
     fn default() -> Shapes {
-        Shapes(Kind::ALL.iter().flat_map(|k| (0..4).map(|coat| Model::new(*k, coat))).collect())
+        Shapes {
+            models: Kind::ALL.iter().map(|k| Model::new(*k, false)).collect(),
+            stag: Model::new(Kind::Deer, true),
+            paints: Kind::ALL.iter().map(|k| std::array::from_fn(|coat| paint(*k, coat))).collect(),
+        }
     }
 }
 
@@ -146,7 +165,7 @@ pub fn reach(kind: Kind) -> (f32, f32, Vec2) {
 
 impl Shapes {
     pub fn model(&self, kind: Kind, coat: u8) -> &Model {
-        &self.0[kind as usize * 4 + usize::from(coat % 4)]
+        if kind == Kind::Deer && coat.is_multiple_of(4) { &self.stag } else { &self.models[kind as usize] }
     }
 
     /// Draws an animal, unless it is out of sight.
@@ -154,12 +173,13 @@ impl Shapes {
         let (far, most, shadow) = reach(c.kind);
         let Some(away) = eye.sees(c.at, most) else { return };
         let model = self.model(c.kind, c.coat);
+        let paint = &self.paints[c.kind as usize][usize::from(c.coat % 4)];
         let places = joints(c, model, eye.time);
         match &model.ball {
-            Some(ball) if c.pose == Pose::Curl => out.part(ball, &places[0]),
+            Some(ball) if c.pose == Pose::Curl => out.painted(ball, &places[0], paint),
             _ => {
                 for part in if away < far { &model.near } else { &model.far } {
-                    out.part(part, &places[part.joint]);
+                    out.painted(part, &places[part.joint], paint);
                 }
             }
         }

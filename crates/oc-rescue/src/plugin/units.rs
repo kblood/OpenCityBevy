@@ -27,6 +27,12 @@ const TOWS: f32 = haul::REACH - 0.5;
 const QUEUES: f32 = 12.0;
 /// Stuck again and again they look for the way anew, and give up only after so many seconds under way.
 const GIVES_UP: f32 = 60.0;
+/// After every so many seconds of standing on the way there, the log says what is ahead.
+const STOOD: f32 = 5.0;
+/// And after so many seconds in which it got no further than so many metres.
+const LEG: (f32, f32) = (10.0, 60.0);
+/// A car across the road gets room to turn for so many seconds. Then it is something to get past.
+const TURNS: f32 = 20.0;
 const SIREN_REACH: f32 = 110.0;
 /// They stop at most this far before the place they would like, and look again after this long when all is full.
 const FURTHER_OUT: f32 = 60.0;
@@ -212,7 +218,7 @@ fn pulled_over(r: &Rescue, solids: &Solids, me: Entity, body: &Body, unit: &Unit
     let other = |c: &&super::CarSeen| c.who != me && unit.tow.as_ref().is_none_or(|t| t.car != c.who);
     let far = |c: &super::CarSeen| (c.plan.at - at).dot(nose);
     let there = r.cars.iter().filter(other).filter(|c| c.keeper == Keeper::Civilian && c.velocity.length() < 3.0);
-    let slow = there.filter(|c| (8.0..40.0).contains(&far(c)) && c.plan.holds(place(far(c)), 1.1));
+    let slow = there.filter(|c| (8.0..40.0).contains(&far(c)) && c.plan.holds(place(far(c)), 1.1) && !across(unit, c, far(c)));
     let first = slow.min_by(|a, b| far(a).total_cmp(&far(b)))?;
     let beside = far(first) + 14.0;
     open_beside(r, solids, me, body, unit, first.who, -2.7, beside).then_some(far(first))
@@ -236,21 +242,71 @@ fn open_beside(r: &Rescue, solids: &Solids, me: Entity, body: &Body, unit: &Unit
 }
 
 /// The nearest car that stands or creeps on our way between `from` and `to` metres ahead, and how far ahead it is.
-fn in_lane<'a>(r: &'a Rescue, me: Entity, body: &Body, unit: &Unit, (from, to): (f32, f32)) -> Option<(&'a super::CarSeen, f32)> {
+fn in_lane<'a>(r: &'a Rescue, me: Entity, body: &Body, unit: &Unit, reach: (f32, f32)) -> Option<(&'a super::CarSeen, f32)> {
+    on_our_way(r, me, body, unit, reach, 3.0)
+}
+
+/// The same for all that are slower than `slow`.
+fn on_our_way<'a>(
+    r: &'a Rescue,
+    me: Entity,
+    body: &Body,
+    unit: &Unit,
+    (from, to): (f32, f32),
+    slow: f32,
+) -> Option<(&'a super::CarSeen, f32)> {
     let (at, nose) = (flat(body.at), crate::ahead(body.yaw));
     let place = |d: f32| unit.go.path.sample((unit.go.s + d).clamp(0.0, unit.go.path.length())).0;
     let mine = |c: Entity| c == me || unit.tow.as_ref().is_some_and(|t| t.car == c);
-    let others = r.cars.iter().filter(|c| !mine(c.who) && c.velocity.length() < 3.0 && c.plan.at.distance(at) < to + 2.0);
+    let others = r.cars.iter().filter(|c| !mine(c.who) && c.velocity.length() < slow && c.plan.at.distance(at) < to + 2.0);
     let ahead = others.map(|c| (c, (c.plan.at - at).dot(nose))).filter(|(_, far)| (from..to).contains(far));
     ahead.filter(|(c, far)| c.plan.holds(place(*far), 1.1)).min_by(|a, b| a.1.total_cmp(&b.1))
 }
 
-/// Whether what it stands behind is a queue it has to wait in, and on which side there is room to get past.
-fn stands_behind(r: &Rescue, solids: &Solids, me: Entity, body: &Body, unit: &Unit) -> (bool, f32) {
-    let Some((first, far)) = in_lane(r, me, body, unit, (0.0, body.half.z + 12.0)) else { return (false, 0.0) };
-    let open = [-1.0, 1.0].into_iter().find(|s| open_beside(r, solids, me, body, unit, first.who, s * 2.7, far + 12.0));
+/// Whether a car so far ahead stands across our way: it turns round in the road, or was pushed there.
+fn across(unit: &Unit, c: &super::CarSeen, far: f32) -> bool {
+    let (_, yaw) = unit.go.path.sample((unit.go.s + far).min(unit.go.path.length()));
+    crate::wrap(c.plan.yaw - yaw).cos().abs() < 0.9
+}
+
+/// Whether what it stands behind is a queue it has to wait in, whether that needs our room to turn, and on which side there is room
+/// to get past.
+fn stands_behind(r: &Rescue, solids: &Solids, me: Entity, body: &Body, unit: &Unit) -> (bool, bool, f32) {
+    // One across the road it still minds after it has backed off from it.
+    let first = in_lane(r, me, body, unit, (0.0, body.half.z + 18.0)).map(|(c, far)| (c, far, across(unit, c, far)));
+    let Some((first, far, turns)) = first.filter(|(_, far, turns)| *turns || *far < body.half.z + 12.0) else {
+        return (crossed(r, me, body, unit), false, 0.0);
+    };
+    // One across the road takes up the room beside it, too.
+    let past = if turns { me } else { first.who };
+    let open = [-1.0, 1.0].into_iter().find(|s| open_beside(r, solids, me, body, unit, past, s * 2.7, far + 12.0));
     let drives_on = first.keeper == Keeper::Civilian && !first.wreck && !first.lies && (first.owner == "traffic" || !first.empty);
-    (drives_on && open.is_none(), open.unwrap_or(0.0))
+    let queue = drives_on && open.is_none() && !(turns && unit.stood > TURNS);
+    (queue, queue && turns, open.unwrap_or(0.0))
+}
+
+/// Whether cars drive across right before it. That is no reason to back off: it waits for a gap.
+fn crossed(r: &Rescue, me: Entity, body: &Body, unit: &Unit) -> bool {
+    let place = |d: f32| unit.go.path.sample((unit.go.s + d).min(unit.go.path.length())).0;
+    let moving = |c: &&super::CarSeen| c.who != me && unit.tow.as_ref().is_none_or(|t| t.car != c.who) && c.velocity.length() >= 3.0;
+    let mut near = r.cars.iter().filter(moving).filter(|c| c.plan.at.distance(flat(body.at)) < body.half.z + 16.0);
+    near.any(|c| (0..6).any(|n| c.plan.holds(place(body.half.z + 0.6 + 1.8 * n as f32), 1.2)))
+}
+
+/// What keeps it from driving on, for the log.
+fn held_by(r: &Rescue, me: Entity, body: &Body, unit: &Unit) -> String {
+    if unit.go.backing() || unit.go.side != 0.0 {
+        return "it tries to get round something".into();
+    }
+    if let Some((c, far)) = in_lane(r, me, body, unit, (0.0, body.half.z + 12.0)) {
+        let what = if unit.go.queue { "a queue" } else { "a car" };
+        let how = if across(unit, c, far) { " across the road" } else { "" };
+        return format!("{what}: {:?} of {} {far:.0} m ahead{how}, {:.1} m/s", c.keeper, c.owner, c.velocity.length());
+    }
+    if let Some((c, far)) = on_our_way(r, me, body, unit, (0.0, 40.0), 30.0) {
+        return format!("behind {:?} of {} {far:.0} m ahead, {:.1} m/s", c.keeper, c.owner, c.velocity.length());
+    }
+    if crossed(r, me, body, unit) { "cars that cross".into() } else { "something else".into() }
 }
 
 /// How far the way ahead is free, along the path it is about to take.
@@ -508,14 +564,35 @@ pub fn plan(
         {
             unit.go.overtake(far);
         }
-        let slow = unit.duty == Duty::Go && unit.speed.abs() < 0.8 && unit.go.side == 0.0 && !unit.go.backing();
-        (unit.go.queue, unit.go.open) = if slow { stands_behind(r, &town.solids, car, body, unit) } else { (false, 0.0) };
+        // One it gives room to it minds until that is gone, also while it backs off and rolls.
+        let slow = unit.duty == Duty::Go && (unit.speed.abs() < 0.8 || unit.go.gives) && unit.go.side == 0.0;
+        if !unit.go.backing() || !slow {
+            (unit.go.queue, unit.go.gives, unit.go.open) =
+                if slow { stands_behind(r, &town.solids, car, body, unit) } else { (false, false, 0.0) };
+        }
         if unit.go.side != 0.0 && in_lane(r, car, body, unit, (-6.0, 18.0)).is_some() {
             unit.go.stay_beside();
         }
         let free = room(r, &town.solids, car, body, unit);
         let stands = unit.parked() && unit.duty == Duty::Go;
         unit.order = if stands { Order::default() } else { unit.go.steer(at, body.yaw, unit.speed, pace, short, free, dt) };
+        if unit.duty == Duty::Go && !stands && !unit.waits {
+            let was = unit.stood;
+            unit.stood = if unit.speed.abs() > 4.0 { 0.0 } else { was + if unit.speed.abs() < 0.8 { dt } else { 0.0 } };
+            if (unit.stood / STOOD).floor() > (was / STOOD).floor() {
+                let far = unit.job.map_or(0.0, |j| at.distance(flat(j.at)));
+                let why = held_by(r, car, body, unit);
+                info!("{now:.1} {} has stood {:.0} s at {at:.0}, {far:.0} m from there: {why}", unit.kind.model, unit.stood);
+            }
+            unit.leg = (unit.leg.0 + dt, unit.leg.1 + unit.speed.abs() * dt);
+            if unit.leg.0 >= LEG.0 {
+                if unit.leg.1 < LEG.1 && unit.stood < STOOD {
+                    let why = held_by(r, car, body, unit);
+                    info!("{now:.1} {} got on only {:.0} m in {:.0} s, to {at:.0}: {why}", unit.kind.model, unit.leg.1, unit.leg.0);
+                }
+                unit.leg = (0.0, 0.0);
+            }
+        }
         if unit.go.backing() && (unit.tow.is_some() || blocked(r, &town.solids, car, body)) {
             unit.order.speed = 0.0;
         }

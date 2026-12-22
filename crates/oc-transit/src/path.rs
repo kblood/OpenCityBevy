@@ -122,7 +122,7 @@ mod tests {
         assert_eq!(p.length(), 40.0);
         assert!(p.around(45.0).0.distance(Vec2::new(0.0, 5.0)) < 1e-4);
         assert!(p.around(-5.0).0.distance(Vec2::new(-5.0, 0.0)) < 1e-4);
-        // Heading north along +z, the right hand is towards -x.
+        // Heading south along +z, the right hand is towards -x.
         let b = p.beside_around(Vec2::new(-1.0, 4.0), 38.0, 10.0);
         assert!((b.s - 44.0).abs() < 1e-3 && (b.right - 1.0).abs() < 1e-3, "{b:?}");
         let mut p = square();

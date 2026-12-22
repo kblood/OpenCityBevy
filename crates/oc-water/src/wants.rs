@@ -183,11 +183,11 @@ pub fn keep_car(p: Vec2, radius: f32) -> Vec2 {
     let mut p = bounds(p, radius);
     let east = p.x - (QUAY - radius);
     if east > 0.0 {
-        let (a, b) = (SOUTH + radius, MOLE - 3.0 - radius);
+        let (a, b) = (NORTH + radius, MOLE - 3.0 - radius);
         let sand = Vec2::new(p.x.min(QUAY + 37.0), p.y.clamp(a, b));
         // How far it is over the edge of the nearer headland.
-        let over = if p.y > 0.0 { NORTH + radius - p.y } else { p.y - SOUTH + radius };
-        let upon = Vec2::new(p.x.min(EDGE - 1.0 - radius), if p.y > 0.0 { p.y.max(NORTH + radius) } else { p.y.min(SOUTH - radius) });
+        let over = if p.y > 0.0 { SOUTH + radius - p.y } else { p.y - NORTH + radius };
+        let upon = Vec2::new(p.x.min(EDGE - 1.0 - radius), if p.y > 0.0 { p.y.max(SOUTH + radius) } else { p.y.min(NORTH - radius) });
         p = if over <= 0.0 || over < radius && over < east {
             upon
         } else if (a..b).contains(&p.y) || east > 2.0 * radius && (a - 4.0..b + 4.0).contains(&p.y) {
@@ -222,12 +222,12 @@ pub fn solids() -> Vec<Obb> {
     };
     // The faces of the quay and the two headlands, a metre thick; their tops stay under the pavement.
     const FACES: [[f32; 4]; 6] = [
-        [QUAY - 1.0, MOLE, QUAY, NORTH + 1.0],
-        [QUAY, NORTH, EDGE, NORTH + 1.0],
-        [EDGE - 1.0, NORTH, EDGE, 1050.0],
-        [QUAY, SOUTH - 1.0, EDGE, SOUTH],
+        [QUAY - 1.0, MOLE, QUAY, SOUTH + 1.0],
+        [QUAY, SOUTH, EDGE, SOUTH + 1.0],
+        [EDGE - 1.0, SOUTH, EDGE, 1050.0],
+        [QUAY, NORTH - 1.0, EDGE, NORTH],
         [EDGE - 1.0, -1050.0, EDGE, outland::MOUTH.0],
-        [EDGE - 1.0, outland::MOUTH.1, EDGE, SOUTH],
+        [EDGE - 1.0, outland::MOUTH.1, EDGE, NORTH],
     ];
     let face = |[x0, z0, x1, z1]: [f32; 4]| {
         let (low, high) = (Vec3::new(x0, SEA - 6.0, z0), Vec3::new(x1, -0.05, z1));

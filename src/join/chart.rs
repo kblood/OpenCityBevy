@@ -130,8 +130,8 @@ fn coast(out: &mut Chart) {
     out.patches.extend([
         Patch::new(Ground::Country, LAND.0, LAND.1),
         Patch::new(Ground::Water, v(EDGE, LAND.0.y), v(SEA_END, LAND.1.y)),
-        Patch::new(Ground::Water, v(QUAY, SOUTH), v(EDGE, NORTH)),
-        Patch::new(Ground::Sand, v(QUAY, SOUTH), v(beach, MOLE)),
+        Patch::new(Ground::Water, v(QUAY, NORTH), v(EDGE, SOUTH)),
+        Patch::new(Ground::Sand, v(QUAY, NORTH), v(beach, MOLE)),
         Patch::oval(Ground::Water, LAKE, LAKE_RADII),
     ]);
     // The mole, the pontoons and their gangways, the jetty; no piles.

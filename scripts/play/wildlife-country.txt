@@ -7,7 +7,7 @@ weather clear
 guard
 cash 500
 hour 16.9
-# The camera from the ranger at the end of the south avenue.
+# The camera from the ranger at the end of the north avenue.
 place -23 -629.2 180
 wait 2
 reads 6 borrow
@@ -61,4 +61,4 @@ wait 4
 wildlife pony 4
 wildlife pony
 shot 20-pony-near
-costs 6 wildlife
+costs 5 wildlife 0.065

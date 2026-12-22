@@ -27,7 +27,7 @@
         "Juno: I teach patience for a living. I'd ram him."
       ] },
     { "goal": "enter", "car": "ski", "text": "Get to Juno's jet ski." },
-    { "goal": "go", "car": "ski", "to": [690.0, -310.0], "radius": 9.0, "text": "Ride to the start, off the south end of the beach." },
+    { "goal": "go", "car": "ski", "to": [690.0, -310.0], "radius": 9.0, "text": "Ride to the start, off the north end of the beach." },
     { "goal": "collect", "car": "ski", "at": [[720.0, -340.0], [790.0, -300.0], [850.0, -360.0], [920.0, -300.0]], "radius": 7.0, "rival": "kit",
       "text": "Get the four buoys before Kit has the last one.",
       "says": [

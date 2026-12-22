@@ -403,6 +403,9 @@ fn think(
         }
     }
     t.street.step(dt, &t.things, &t.walkers);
+    for line in t.street.before_sirens(dt) {
+        info!("{now:.1} {line}");
+    }
     for (shown, new) in signals.bypass_change_detection().junctions.iter_mut().zip(&t.street.lights.shown.junctions) {
         (shown.lamps, shown.walk) = (new.lamps, new.walk);
     }

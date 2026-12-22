@@ -20,8 +20,8 @@
 //!   seconds`: keeps looking at it, `flee metres`: sets the player down that far off or further, under a roof
 //! - `boot`: sets the player down behind their nearest car
 //! - `animal kind [metres]`: looks at the nearest animal of a kind (`own`: the player's dog) for a second, out of a boat from higher
-//!   up; with metres it sets the player down so far from it, in the water beside it and as deep as it is, or with `top` as a third
-//!   word at the surface; `swim kind [near]`: to the nearest of a kind in the water
+//!   up, and tells where in the picture it is; with metres it sets the player down so far from it, in the water beside it and as
+//!   deep as it is, or with `top` as a third word at the surface; `swim kind [near]`: to the nearest of a kind in the water
 //! - `bird kind [metres]`: the same with a bird, past the crowns of trees and no steeper up than one can look; where none is near,
 //!   with metres, it goes to a place where that kind lives at this hour first; `bird kind sits [metres]`: looks at one that sits in
 //!   sight, waits for it for 45 seconds (cars and people scare them up again and again), and with metres goes to another place
@@ -40,13 +40,15 @@
 //! - `outrun seconds words`: waits for the police and runs from whoever comes within seven metres, never far from the place, until
 //!   somebody says these words
 //! - `frames seconds name`: lets the frames run free and measures them, and of slow ones tells where the time went
-//! - `costs seconds [crate]`: tells what this crate's systems, or those of the eight dearest, use of a frame, in ms
+//! - `costs seconds [crate] [most]`: tells what this crate's systems, or those of the eight dearest, use of a frame, in ms, and is
+//!   wrong when that is more than `most` on average
 //! - `choose text`: moves to that row of the open menu and takes it
 //! - `reads seconds text`: waits for these words in the open menu, the hint line, or a message or spoken line of the last eight seconds
 //! - `creep x z`: rolls straight to a place as into a garage, and stops there
 //! - `follow seconds [skip]`: does what the map asks until the mission or the job is over; with `skip` the car is set down
 //!   shortly before each goal
-//! - `until what seconds`: `dead alive stars:N nostars menu nomenu goal nogoal setback foot car` ends the run's step early
+//! - `until what seconds`: `dead alive stars:N nostars menu nomenu goal nogoal setback foot car` ends the run's step early;
+//!   `until rescue s`: stands there until an ambulance, a fire engine or a tow truck is within 60 m
 //! - `prowl hideout/mark|x y z [run]`: through a hideout past the eyes of its guards, or running; `face x y z s`: looks at a place
 //! - `expect alarmed|calm|lift|ride|riders s`: waits for the people of the hideout; `put x y z [degrees]`
 //! - `expect passed x z [s]`: waits until one of them has stood there and gone on
@@ -54,7 +56,7 @@
 //!   try; `won s`, `lost s`: waits for its end
 //! - `encounter id [s]`: one of the small events of the street, such as `purse`, as soon as there is a place for it nearby;
 //!   `meet-event s [near] [run]`: up to what it has marked on the map, by foot or by car, with `hop` set down shortly before it in the
-//!   car; `over s`: waits for its end;
+//!   car; `over s`: waits for its end; `see-out s WORDS|WORDS`: runs after its mark until then, with E at each hint with such words;
 //!   `push s`: pushes the car of `stranded` from behind until it lives
 //! - `reach s text`: waits until the goal line has this text; `onto s text` does meanwhile what the map asks, and `hop s text` sets the
 //!   car down shortly before each goal; `alongside s text` is `onto` in a boat that comes to rest 15 m off
@@ -64,8 +66,8 @@
 //!   theirs when it falls back
 //! - `behind x z [s]`: waits until no one of the mission looks that way, and runs there
 //! - `set person x z degrees`, `set car|driver x z degrees model`: somebody who stands there, a car, or a car with somebody at the
-//!   wheel, to be shot at; `sweep` takes them away again, `how` tells how they are; `fell`: the last of them dies and is the city's;
-//!   `helped up|out s`: waits until medics have them on their feet or away, or out of the car; `lay thing x y z [fuse]`: a grenade, a smoke can
+//!   wheel, to be shot at; `sweep` takes them away again, `how` tells how they are; `fell`: the last of them dies, by nobody's hand, and is the city's;
+//!   `helped up|out s`: waits until medics have them on their feet or away, or out of the car, and fails if they vanish with nobody at work; `lay thing x y z [fuse]`: a grenade, a smoke can
 //!   or another thrown thing lies there lit; `arm weapon`: through the weapons with the mouse until it is in the hand; `stun set|driver s`:
 //!   aims at the nearest of them, or of the drivers whose car stands, until one is down; `upto [metres]`, `regard s`: to them, looks at them
 //! - `bring x z [degrees]`: sets down what the player drives; `die`: the player dies
@@ -214,6 +216,19 @@ impl World<'_> {
     fn sees(&self, from: Vec3, to: Vec3) -> bool {
         let far = from.distance(to);
         far < 0.5 || self.game.solids.sweep(from, (to - from) / far, far, 0.1) > far - 0.4
+    }
+    /// Where something is in the picture, for the log.
+    fn where_is(&self, name: &str, at: Vec3) -> String {
+        let (eye, to) = (self.view.eye, at - self.view.eye);
+        let left = turn(self.game.eye.yaw, to.x.atan2(to.z)).to_degrees();
+        let up = (to.y.atan2(flat(to).length()) + self.game.eye.pitch).to_degrees();
+        let sight = if self.sees(eye, at) { "in free sight" } else { "behind something solid" };
+        let (far, me) = (to.length(), at.distance(self.me.at));
+        format!(
+            "WHERE {name}: {far:.1} m from the camera, {me:.1} m from the player, {left:.0} degrees left of the middle and {up:.0} above, \
+             at {:.1} {:.1} and {:.1} up, {sight}",
+            at.x, at.z, at.y
+        )
     }
 }
 
@@ -1066,6 +1081,7 @@ fn act(
     }
 
     play.prowl.watch(&mut look.folk, me.at, now);
+    play.range.watch(&people);
     play.told.watch(&mut look.tale, &look.goal, now);
 
     let Some(line) = play.steps.front().cloned() else {
@@ -1449,7 +1465,8 @@ fn act(
                 None => done = (t > 3.0).then_some(false),
                 Some(b) if word(0) == "near" => {
                     let far = number(2, 15.0);
-                    // At one that was tipped no other car may stand in the picture, from the camera behind the player on.
+                    // At one that was tipped, and at one that was sent to help, no other car may stand in the picture, from the camera
+                    // behind the player on. At the latter, among parked cars, one at least not where the camera is.
                     let open = |p: Vec2| {
                         let way = (flat(b.at) - p).normalize_or_zero();
                         let mut line = (0..60).map(|i| i as f32 - 4.5).take_while(|d| *d < far - b.half.z).map(|d| p + way * d);
@@ -1457,7 +1474,13 @@ fn act(
                         !line.any(|p| others.clone().any(|c| c.covers(p, 0.4)))
                     };
                     let ground = if b.at.y > 6.0 { 0.0 } else { b.at.y };
-                    let free = (word(1) == "tipped").then(|| watch::place_from(&w.game.solids, &b, ground, far, open)).flatten();
+                    let behind = |p: Vec2| {
+                        let way = (flat(b.at) - p).normalize_or_zero();
+                        !(0..6).any(|i| w.cars.iter().any(|c| c.covers(p - way * i as f32 * 0.9, 0.5)))
+                    };
+                    let sent = word(1).starts_with("rescue:");
+                    let free = (sent || word(1) == "tipped").then(|| watch::place_from(&w.game.solids, &b, ground, far, open)).flatten();
+                    let free = free.or_else(|| sent.then(|| watch::place_from(&w.game.solids, &b, ground, far, behind)).flatten());
                     place = free.or_else(|| watch::place_near(&w.game.solids, &b, far));
                     done = if place.is_some() { Some(true) } else { (t > 3.0).then_some(false) };
                 }
@@ -1485,6 +1508,9 @@ fn act(
                     let low = if w.me.seated.is_some() { b.at.distance(w.view.eye) * 0.28 } else { -b.half.y };
                     play.look(&w, &mut hands, b.at - Vec3::Y * low);
                     done = (t > 1.0).then_some(true);
+                    if done.is_some() {
+                        play.say(w.clock.seconds, w.where_is(word(1), b.at));
+                    }
                 }
                 // In the water: a free place beside it, and then down or up until the eyes are as high as they have to be; with `top`
                 // the player stays at the surface. Nobody would catch up with a shark by swimming.
@@ -1810,10 +1836,14 @@ fn act(
                     let report = table.report();
                     let rows = report["rows"].as_array().into_iter().flatten();
                     let rows = rows.filter(|r| word(2).is_empty() || r["crate"] == word(2)).take(8);
-                    let told: Vec<String> = rows.map(|r| format!("{} {} worst {}", r["crate"], r["ms"], r["worst"])).collect();
+                    let rows: Vec<_> = rows.collect();
+                    let average = |r: &serde_json::Value| r["ms"]["average"].as_f64().unwrap_or_default() as f32;
+                    let within = rows.iter().all(|r| average(r) <= number(3, f32::INFINITY));
+                    let told = |r: &&serde_json::Value| format!("{} {} each {} worst {}", r["crate"], r["ms"], r["each"], r["worst"]);
+                    let told: Vec<String> = rows.iter().map(told).collect();
                     if !first {
                         play.say(w.clock.seconds, format!("COSTS of a frame of {}: {}", report["frameMs"], told.join(", ")));
-                        done = Some(!told.is_empty());
+                        done = Some(!told.is_empty() && within);
                     }
                 }
             }
@@ -1875,6 +1905,7 @@ fn act(
                 "foot" => w.me.seated.is_none(),
                 "car" => w.me.seated.is_some(),
                 "slow" => w.velocity.length() < 0.5,
+                "rescue" => w.cars.iter().any(|c| c.sent && c.at.distance(w.me.at) < 60.0),
                 "lies" => w.cars.iter().any(|c| tipped == Some(c.id) && c.lies),
                 "stands" => w.cars.iter().any(|c| tipped == Some(c.id) && !c.lies),
                 "film" => look.showing.on,
