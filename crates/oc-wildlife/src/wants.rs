@@ -37,6 +37,22 @@ impl Mover {
         let q = Vec2::new(d.dot(Vec2::new(way.y, -way.x)).abs() - self.half.x, d.dot(way).abs() - self.half.z);
         q.max(Vec2::ZERO).length() + q.max_element().min(0.0)
     }
+    /// Whether something solid of this half size can stand there now: not on somebody, not in a car, and not right before one that
+    /// comes too fast to be stopped by it. That one knocks it over instead.
+    pub fn leaves_room(&self, p: Vec3, yaw: f32, half: Vec3) -> bool {
+        let here = flat(p);
+        if (self.at.y - p.y).abs() > 3.0 || here.distance_squared(flat(self.at)) > 400.0 {
+            return true;
+        }
+        if self.is_vehicle() {
+            let runs = if self.speed() > 3.0 { half.z + 0.6 + 0.2 * self.speed() } else { half.x * 0.5 };
+            return self.gap(here) > runs;
+        }
+        let (d, way) = (flat(self.at) - here, ahead(yaw));
+        // Whoever leans on it stands farther off than this.
+        let off = Vec2::new(d.dot(Vec2::new(way.y, -way.x)).abs() - half.x, d.dot(way).abs() - half.z);
+        off.max_element() > 0.15
+    }
     /// How fast it comes nearer to a place, in metres a second.
     pub fn nears(&self, p: Vec2) -> f32 {
         flat(self.velocity).dot((p - flat(self.at)).normalize_or_zero())
@@ -68,6 +84,8 @@ pub struct Hero {
     pub low: bool,
     /// On a mission, in a scene or a menu, or not free to move: nothing goes for them, and nobody starts to talk to them.
     pub busy: bool,
+    /// So badly hurt that nothing goes for them.
+    pub weak: bool,
 }
 impl Hero {
     /// Whether they can do something with their hands.

@@ -60,7 +60,7 @@ pub fn huff() -> Vec<f32> {
         let (local, long) = if t < 0.45 { (t, 0.42) } else { (t - 0.45, 0.7) };
         let p = voice.next(74.0 - 16.0 * local);
         let deep = (2.0 * (p.sin() + 0.6 * (2.0 * p).sin() + 0.4 * (3.0 * p).sin())).tanh();
-        ((a - b) * 1.5 + deep * 0.36) * hill(local, long, 0.05, 0.26)
+        ((a - b) * 1.2 + deep * 0.29) * hill(local, long, 0.05, 0.26)
     })
 }
 
@@ -84,7 +84,8 @@ mod tests {
         for (i, voice) in [chitter, snort, huff, croak].into_iter().enumerate() {
             let wave = voice();
             let peak = wave.iter().fold(0.0f32, |m, s| m.max(s.abs()));
-            assert!((0.15..=1.0).contains(&peak), "voice {i} has its peak at {peak}");
+            // At 1 it would be cut off, and that crackles.
+            assert!((0.15..0.99).contains(&peak), "voice {i} has its peak at {peak}");
             assert!(wave.last().is_some_and(|s| s.abs() < 0.03), "voice {i} breaks off");
         }
     }

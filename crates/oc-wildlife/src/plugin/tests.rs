@@ -1,6 +1,9 @@
 use super::*;
 use crate::jobs::{Job, shop_at};
-use oc_city::export::City;
+use oc_city::{
+    collide::{Kind as Stuff, Obb},
+    export::City,
+};
 use std::sync::Arc;
 
 /// Stands in for core: makes people and counts the time.
@@ -22,8 +25,13 @@ fn core(
     }
 }
 
-/// The player stands before the ranger's counter at noon.
+/// The player stands before the ranger's counter at noon, and the animals are there.
 fn game() -> App {
+    let mut app = start();
+    (0..COME + 4).for_each(|_| app.update());
+    app
+}
+fn start() -> App {
     let mut app = App::new();
     app.add_plugins(MinimalPlugins);
     app.configure_sets(Update, (Phase::Think, Phase::React, Phase::Show).chain());
@@ -42,7 +50,6 @@ fn game() -> App {
     let body = Body { at, yaw: std::f32::consts::PI, ..default() };
     let health = Health { now: 30.0, full: 100.0, armour: 0.0 };
     app.world_mut().spawn((Player, body, Person { role: Role::Player, seed: 0 }, Act::Move, Owner("core"), health));
-    (0..4).for_each(|_| app.update());
     app
 }
 fn owners(app: &mut App, name: &str) -> usize {
@@ -51,6 +58,20 @@ fn owners(app: &mut App, name: &str) -> usize {
 }
 fn album(app: &App) -> Album {
     app.world().resource::<Wildlife>().life.as_ref().unwrap().round.album
+}
+
+#[test]
+fn what_others_build_in_the_first_moments_is_known() {
+    let mut app = start();
+    app.update();
+    let mut town = app.world_mut().resource_mut::<Town>();
+    // As the game does it: no other city, only something more in it.
+    let town = town.bypass_change_detection();
+    let shed = Obb::new(station::HUT + Vec3::Y, Vec3::splat(2.0), 0.0, 0.0, Stuff::Solid);
+    Arc::make_mut(&mut town.solids).add([shed]);
+    (0..COME + 4).for_each(|_| app.update());
+    assert!(!app.world().resource::<Wildlife>().life.as_ref().unwrap().hut);
+    assert_eq!(owners(&mut app, US), 0, "no ranger without a hut");
 }
 
 #[test]

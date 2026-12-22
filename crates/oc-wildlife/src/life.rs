@@ -10,7 +10,7 @@ use crate::{
     rounds::Round,
     small::{Doing as Does, Small, Smalls},
     station::{self, Station},
-    wants::{Deed, Din, FIXED, Folk, Hero, News, Offer, Senses, Told, Who},
+    wants::{Deed, Din, FIXED, Folk, Hero, Mover, News, Offer, Senses, Told, Who},
     wild::Wild,
 };
 use glam::Vec3;
@@ -21,8 +21,8 @@ pub const STEP: f32 = 1.0 / 30.0;
 const PLAN: u32 = 24;
 /// Who moves farther than this in one plan came by another way than on foot or wheels.
 const LEAP: f32 = 120.0;
-/// A pony one can stroke gives way to whatever else the key does here.
-const STROKE: u8 = 2;
+/// A pony one can stroke gives way to whatever else the key does here; the ranks below are the game's own.
+const STROKE: u8 = 4;
 /// So near somebody sees that an animal is struck, and does not say so again for so long.
 const SEEN: f32 = 25.0;
 const AGAIN: f32 = 20.0;
@@ -53,9 +53,15 @@ pub struct Life {
     luck: Luck,
 }
 
+/// So much health no animal takes from anybody.
+const LAST: f32 = 10.0;
 /// How much of a blow is dealt: it hurts, but it never takes the last tenth of somebody.
 pub fn spare(health: f32, amount: f32) -> f32 {
-    amount.min(health - 10.0).max(0.0)
+    amount.min(health - LAST).max(0.0)
+}
+/// Whether somebody is so badly hurt that nothing goes for them.
+pub fn weak(health: f32) -> bool {
+    health < LAST + 1.0
 }
 
 impl Life {
@@ -95,6 +101,9 @@ impl Life {
             }
             self.tick = self.tick.wrapping_add(1);
             self.wild.step(s, &self.places, told, STEP);
+            if let Some(at) = self.jobs.runs().filter(|at| self.places.on_road(flat(*at))) {
+                self.wild.crossing(at, s, told);
+            }
             self.smalls.step(s, &self.places, told, STEP);
             self.jobs.step(s, &self.folk, told, STEP);
         }
@@ -172,9 +181,9 @@ impl Life {
     }
 
     /// What is solid of the animals, and from [`FIXED`] on of the ranger's things.
-    pub fn bulk(&self, eye: Vec3) -> impl Iterator<Item = (u32, Obb)> {
+    pub fn bulk(&self, eye: Vec3, movers: &[Mover]) -> impl Iterator<Item = (u32, Obb)> {
         let fixed = station::solids(self.places.marsh).into_iter().skip(if self.hut { 0 } else { 2 });
-        let animals = self.wild.bulk(eye).enumerate().map(|(i, b)| (i as u32, b));
+        let animals = self.wild.bulk(eye, movers).enumerate().map(|(i, b)| (i as u32, b));
         animals.chain(fixed.enumerate().map(|(i, b)| (FIXED + i as u32, b)))
     }
 
