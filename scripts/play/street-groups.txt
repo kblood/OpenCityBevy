@@ -1,0 +1,74 @@
+# Street groups: those at Crate Corner, work for them, a warning, a fight with friends, and the corner that is nobody's then. 3 minutes.
+#   node scripts/smoke.mjs --play scripts/play/street-groups.txt --limit 240 --out test-results/street-groups
+# Look at: 01 three people before a wall with waves, a moon and THE TIDE on it; 03 the goal and its time; 05 the warning; 07 five of
+# them; 08 a grey wall; 09 round tints on the map, Crate Corner grey; 10 the lamp over the wall.
+wait 2
+tap backspace 3
+title off
+weather clear
+guard
+cash 500
+hour 13
+# They come while nobody looks: with the back to the wall first.
+place 585.7 379.5 180
+wait 2
+turn 0
+wait 0.5
+shot 01-corner
+# Work, whichever it is: a parcel is left at once, a picture needs four seconds.
+walk 586.6 387.5 12
+reads 4 ask for work
+shot 02-ask
+tap e
+reads 3 corner   +$
+until goal 3
+wait 0.5
+shot 03-goal
+blip hideouts/job 1
+wait 1
+shot 04-there
+hold e 5
+reads 4 job done   +$
+until nogoal 3
+state
+# A weapon at their corner: a word first, and nothing more once it is away.
+place 585.7 379.5 180
+wait 2
+turn 0
+give pistol 90
+arm pistol
+reads 6 put the weapon away or the tide fights you
+shot 05-warned
+grip tab
+swing 0 0.25
+wait 0.3
+grip off
+wait 7
+state
+shot 06-content
+# Now it stays in the hand: two more words, the fight, and the call for friends.
+arm pistol
+reads 8 i said it once
+reads 8 last wave
+reads 14 two more. corner. now.
+fight criminal 2 30
+wait 9
+turn 0
+shot 07-friends
+strike criminal 6 70
+reads 6 crate corner is nobody's now
+stars 0
+wait 2
+place 585.7 381 180
+turn 0
+wait 1
+shot 08-nobodys
+tap m
+wait 1
+shot 09-map
+tap m
+hour 22
+wait 2
+turn 0
+shot 10-night
+state
