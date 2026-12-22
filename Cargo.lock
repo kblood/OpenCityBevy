@@ -3482,6 +3482,7 @@ dependencies = [
  "glam",
  "oc-city",
  "oc-economy",
+ "oc-hideouts",
  "oc-sky",
  "serde_json",
 ]

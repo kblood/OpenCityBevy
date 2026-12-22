@@ -113,6 +113,16 @@ wait 0.8
 turn 0 0.12
 wait 0.7
 shot 22-tower-day
+put 492.13 0.23 36.75 0
+wait 0.8
+turn 0 0.12
+wait 0.7
+shot 23-tower-hall-day
+put 495.5 0.23 40.6 180
+wait 0.8
+turn 180 0.12
+wait 0.7
+shot 24-tower-out-day
 # When it gets dark the shops are still open.
 hour 18.83
 put 45.98 0.23 146.90 0
@@ -225,6 +235,11 @@ wait 0.8
 turn 0 0.12
 wait 0.7
 shot 22-tower-dusk
+put 492.13 0.23 36.75 0
+wait 0.8
+turn 0 0.12
+wait 0.7
+shot 23-tower-hall-dusk
 # The front walls and the windows from inside.
 put 88.97 0.23 102.70 180
 wait 0.8
