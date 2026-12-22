@@ -114,7 +114,7 @@ fn play(app: &mut App, id: &str, skip: Option<f32>) -> f32 {
             break;
         }
     }
-    let (before, after) = (before.expect("the game never stood still"), state(app));
+    let (before, after) = (before.unwrap_or_else(|| panic!("{id} from {skip:?}: the game never stood still")), state(app));
     let other = before.lines().zip(after.lines()).find(|(a, b)| a != b);
     assert!(other.is_none() && before.len() == after.len(), "{id} skipped at {skip:?} leaves something behind: {other:#?}");
     assert_eq!(app.world().resource::<Heard>().0, [Rolled { id: id.into(), skipped: skip.is_some() }]);
@@ -140,7 +140,7 @@ fn watched_or_skipped_the_world_is_the_same() {
         let whole = play(&mut app, id, None);
         for at in [0.0, 2.0, whole / 2.0] {
             let took = play(&mut app, id, Some(at));
-            assert!(took < at + 1.4, "{id}, held from {at} s, goes on until {took}");
+            assert!(took < at + 1.7, "{id}, held from {at} s, goes on until {took}");
         }
     }
     taps_and_pauses(&mut app);

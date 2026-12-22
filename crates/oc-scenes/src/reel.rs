@@ -5,6 +5,8 @@ pub const HOLD: f32 = 0.5;
 /// The game's own picture goes to black, and the film's at its end.
 const OPENS: f32 = 0.45;
 const CLOSES: f32 = 0.3;
+/// And the game has at least so long to come to a stop, also where there was no picture.
+const SETTLES: f32 = 0.1;
 /// How long the streets have to fill behind the black before a film that asks for it.
 const COVER: f32 = 1.2;
 /// Longer than this nobody waits for a cast that does not come.
@@ -102,12 +104,15 @@ impl Reel {
         self.since += heard.dt;
         if self.hold.step(heard.held, heard.dt) && !matches!(self.stage, Stage::Closing | Stage::Over) {
             self.skipped = true;
-            self.go(Stage::Closing);
+            // The streets fill for as long as if somebody watched: the same game comes after it.
+            if self.stage != Stage::Cover {
+                self.go(Stage::Closing);
+            }
         }
         match self.stage {
             Stage::Cover => {
                 if self.since >= COVER {
-                    self.go(Stage::Opening);
+                    self.go(if self.skipped { Stage::Closing } else { Stage::Opening });
                 }
             }
             Stage::Opening => {
@@ -131,7 +136,7 @@ impl Reel {
                     self.t = (self.t + heard.dt).min(self.seconds);
                 }
                 self.black = (self.black + heard.dt / CLOSES).min(1.0);
-                if self.black >= 1.0 {
+                if self.black >= 1.0 && self.since >= SETTLES - 1e-3 {
                     self.go(Stage::Over);
                 }
             }
@@ -179,7 +184,8 @@ mod tests {
                 let mut reel = Reel::new(8.0, cover, false);
                 let took = run(&mut reel, |t| t >= at);
                 assert!(reel.skipped, "held from {at}");
-                assert!(took < at + HOLD + CLOSES + 0.1, "held from {at}, over at {took}");
+                let done = if cover { (at + HOLD).max(COVER) } else { at + HOLD };
+                assert!(took < done + CLOSES + 0.1, "held from {at}, over at {took}");
             }
         }
         let mut reel = Reel::new(8.0, false, false);
