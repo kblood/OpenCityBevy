@@ -19,6 +19,8 @@ const PASS: f32 = 3.2;
 const PASS_LENGTH: f32 = 22.0;
 /// It pulls in to the kerb over this distance.
 const PULL_IN: f32 = 12.0;
+/// More seconds in a queue than this are not counted.
+const QUEUED: f32 = 20.0;
 
 /// What to do this frame. `curve` is 1/radius, positive to the left (growing yaw).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -45,7 +47,7 @@ pub struct Follower {
     passes: u32,
     /// It stands behind others who drive on in a while, with no room beside them: it waits like them.
     pub queue: bool,
-    /// Seconds it has stood like that.
+    /// Seconds it has stood like that, less those it rolled on a little.
     pub queued: f32,
     /// Where there is room to get past what stands ahead: 1 on the right, -1 on the left, 0 if nobody knows.
     pub open: f32,
@@ -121,14 +123,15 @@ impl Follower {
         if open > 1.0 && want < 0.6 && speed.abs() < 0.6 {
             self.waiting += dt;
             if self.queue {
-                self.queued += dt;
+                self.queued = (self.queued + dt).min(QUEUED);
             } else if self.waiting > STUCK {
                 self.pass();
             }
         } else if speed.abs() > 2.0 {
-            (self.waiting, self.queued) = (0.0, 0.0);
+            // A queue that moves up a few metres now and then is still one.
+            (self.waiting, self.queued) = (0.0, (self.queued - dt).max(0.0));
             if speed > 7.0 {
-                self.passes = 0;
+                (self.passes, self.queued) = (0, 0.0);
             }
         }
         if self.side != 0.0 {
@@ -214,6 +217,25 @@ mod tests {
             }
             assert!((at - Vec2::new(-side, 80.0)).length() < 0.7 && yaw.abs() < 0.2, "at {at}, heading {yaw}");
         }
+    }
+
+    #[test]
+    fn a_queue_that_creeps_on_is_still_a_queue_and_a_free_road_ends_it() {
+        let mut car = Follower::default();
+        car.set(Path::new([Vec2::ZERO, Vec2::new(0.0, 400.0)]));
+        car.queue = true;
+        let drive = |car: &mut Follower, speed: f32, room: f32, seconds: f32| {
+            (0..(seconds * 60.0) as u32).for_each(|_| _ = car.steer(Vec2::ZERO, 0.0, speed, 17.0, 8.0, room, 1.0 / 60.0));
+            car.queued
+        };
+        // Five seconds of standing, then one of rolling, three times.
+        let queued = [(); 3].map(|()| {
+            drive(&mut car, 0.0, 1.0, 5.0);
+            drive(&mut car, 3.0, 9.0, 1.0)
+        });
+        assert!(queued.iter().zip([4.0, 8.0, 12.0]).all(|(q, want)| (q - want).abs() < 0.2), "{queued:?}");
+        assert!(drive(&mut car, 0.0, 1.0, 60.0) <= QUEUED);
+        assert!(!car.tried() && drive(&mut car, 8.0, 100.0, 0.1) == 0.0);
     }
 
     #[test]

@@ -283,6 +283,8 @@ struct Unit {
     park_at: f64,
     noise_at: f64,
     free_since: f64,
+    /// Seconds it has stood on its way there, for the log.
+    stood: f32,
 }
 impl Unit {
     fn set(&mut self, duty: Duty, now: f64) {
@@ -428,6 +430,7 @@ fn make_unit(commands: &mut Commands, out: &mut Out, r: &mut Rescue, kind: &'sta
         park_at: 0.0,
         noise_at: 0.0,
         free_since: f64::NEG_INFINITY,
+        stood: 0.0,
     };
     commands.entity(car).try_insert((unit, RescueVehicle(kind.need)));
 }

@@ -18,6 +18,8 @@ const GONE: f32 = 110.0;
 /// After a jump across the city there is no time to walk in from afar.
 const FILL: f32 = 12.0;
 const BODIES: usize = 8;
+/// A body goes after so many seconds, when nobody looks. An ambulance may need over two minutes to it.
+const LAIN: f64 = 180.0;
 /// Nobody appears this near to trouble, and with some this near to the player only half as many people are about.
 const SHY: f32 = 15.0;
 const UNEASY: f32 = 25.0;
@@ -149,7 +151,7 @@ impl Population {
         dead.sort_by(|a, b| a.0.total_cmp(&b.0));
         let old = dead.len().saturating_sub(BODIES);
         for (i, (since, id)) in dead.into_iter().enumerate() {
-            let m = crowd.get(id).filter(|m| i < old || s.now - since > 90.0 || m.at.distance(s.player.at) > GONE);
+            let m = crowd.get(id).filter(|m| i < old || s.now - since > LAIN || m.at.distance(s.player.at) > GONE);
             gone.extend(m.filter(|m| hidden(m)).map(|m| m.id));
         }
         // Two at a time: nobody should turn round and find the street empty.
