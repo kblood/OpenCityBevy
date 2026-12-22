@@ -131,7 +131,8 @@ pub fn suffer(
     mut hurts: MessageReader<Hurt>,
     mut died: MessageWriter<Died>,
     mut folk: Folk,
-    mut out: Out,
+    mut alarms: MessageWriter<Alarm>,
+    mut crimes: MessageWriter<Crime>,
 ) {
     let now = clock.seconds;
     let mut gone: Vec<Entity> = vec![];
@@ -167,7 +168,7 @@ pub fn suffer(
             f.arms.draw(None, now);
             commands.entity(h.who).try_insert(Dead { since: now, by: h.by });
             died.write(Died { who: h.who, by: h.by, how: h.how });
-            out.alarm.write(Alarm { at, kind: AlarmKind::Body, by: h.by, reach: 40.0 });
+            alarms.write(Alarm { at, kind: AlarmKind::Body, by: h.by, reach: 40.0 });
         } else if p.seated.is_none() {
             let footing = match h.how {
                 Harm::Shot | Harm::Blast if !p.player => Some(health::SHOT),
@@ -205,7 +206,7 @@ pub fn suffer(
         let melee_hit = matches!(h.how, Harm::Fist | Harm::Blunt | Harm::Blade);
         if melee_hit && now - f.fight_told_at > 2.0 {
             f.fight_told_at = now;
-            out.alarm.write(Alarm { at, kind: AlarmKind::Fight, by: Some(b), reach: 14.0 });
+            alarms.write(Alarm { at, kind: AlarmKind::Fight, by: Some(b), reach: 14.0 });
         }
         let new = Combatant::once(&mut f.accused, b, now, 10.0);
         // The victim struck this one first: that is defence.
@@ -213,7 +214,7 @@ pub fn suffer(
         if let Some(kind) = crime_of(by_role, role, dead, h.how, defended)
             && (new || dead)
         {
-            out.crime.write(Crime { kind, by: b, victim: Some(h.who), at });
+            crimes.write(Crime { kind, by: b, victim: Some(h.who), at });
         }
     }
 }
