@@ -22,7 +22,7 @@ const option = (name, otherwise) => { const i = args.indexOf(name); return i >= 
 const program = process.platform === 'win32' ? 'OpenCityBevy.exe' : 'OpenCityBevy';
 const exe = resolve(option('--exe', join(process.env.CARGO_TARGET_DIR ?? join(root, 'target'), 'release', program)));
 const out = resolve(option('--out', join(root, 'test-results', 'smoke')));
-const script = option('--play');
+const script = option('--play') ?? join(root, 'scripts/play/finds.txt');
 const limit = Number(option('--limit', script ? '900' : '300'));
 if (!existsSync(exe)) { console.error(`smoke: ${exe} is missing; build it first (cargo build --release)`); process.exit(2); }
 
