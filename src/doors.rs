@@ -324,15 +324,15 @@ pub struct Entering {
     lost: u8,
 }
 impl Entering {
-    pub fn walks(&self) -> bool {
-        self.stage == Stage::Walk
-    }
     fn take(&mut self, way: WayIn) {
         (self.side, self.along, self.via, self.look, self.lost) = (way.side, way.along, way.via, 0.3, 0);
         // The time to give up counts from the last piece of way done.
         if way.length < self.left - 0.5 {
             (self.left, self.t) = (way.length, 0.0);
         }
+    }
+    pub fn walks(&self) -> bool {
+        self.stage == Stage::Walk
     }
 }
 
@@ -493,8 +493,6 @@ pub(crate) fn step_entering(
         let model = &fleet.models[built.model];
         let Ok((mut body, mut walk, mut act, _, mut knocked, _)) = people.get_mut(who) else { continue };
         e.t += clock.dt;
-        let seat = e.seat as usize;
-        let caught = player && police.as_ref().is_some_and(|p| p.by.is_some() || p.hands_up);
         if e.lost > 2 || e.walks() && e.t > 5.0 {
             // Somebody parked there meanwhile, or stands in the way for good.
             if player {
@@ -503,6 +501,8 @@ pub(crate) fn step_entering(
             stop(&mut commands, &mut people);
             continue;
         }
+        let seat = e.seat as usize;
+        let caught = player && police.as_ref().is_some_and(|p| p.by.is_some() || p.hands_up);
         if is_dead || caught || knocked.limp || vehicle.shape <= 0.0 || car.velocity.length() > HOLD + 1.0 || e.t > 5.0 {
             stop(&mut commands, &mut people);
             continue;
