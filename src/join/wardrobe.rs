@@ -243,4 +243,17 @@ mod tests {
     fn the_first_clothes_are_the_look_the_game_always_began_with() {
         assert_eq!(looks(&wardrobe::Worn::default().0), Looks::new(Kind::Player, 0));
     }
+
+    #[test]
+    fn the_wardrobe_and_the_police_count_a_likeness_alike() {
+        let parts = [(0xd98a2b, 3), (0xcf8230, 3), (0xcf8230, 1), (0x35496b, 3), (0x35496b, 100)];
+        let all = || parts.into_iter().flat_map(|top| parts.into_iter().map(move |legs| (top, legs)));
+        for ((top, legs), (head, old)) in all().flat_map(|a| all().map(move |b| (a, b))) {
+            let (a, b) =
+                (wardrobe::Marks { top, legs, head, masked: false }, wardrobe::Marks { top: old, legs: old, head: old, masked: true });
+            let theirs = |m: wardrobe::Marks| oc_police::wants::Clothes { top: m.top, legs: m.legs, head: m.head, masked: m.masked };
+            assert_eq!(a.like(&b), theirs(a).like(&theirs(b)));
+        }
+        assert_eq!(oc_wardrobe::codes::FITS, oc_police::likeness::FITS);
+    }
 }

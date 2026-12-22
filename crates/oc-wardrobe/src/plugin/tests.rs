@@ -155,3 +155,37 @@ fn of_two_own_cars_the_nearer_boot_counts() {
     (0..6).for_each(|_| g.0.update());
     assert_eq!(g.res::<Prompt>().text, "E  CHANGE CLOTHES");
 }
+
+#[test]
+fn the_hint_about_new_clothes_goes_by_what_the_police_know() {
+    const OTHER: &str = "They look for other clothes now";
+    const MORE: &str = "Change more than that, or they will know you";
+    let mut g = Game::new();
+    // At a mirror, puts one piece on, and hears what is said on leaving.
+    let change = |g: &mut Game, id: &str, colour: usize| {
+        g.send(Open::Home);
+        let on = On { piece: find(id).unwrap(), colour };
+        g.0.world_mut().resource_mut::<Wardrobe>().closet.style.wear(on);
+        g.0.world_mut().resource_mut::<Messages<Notice>>().clear();
+        g.press(&[Action::Back]);
+        let said: Vec<String> = g.0.world_mut().resource_mut::<Messages<Notice>>().drain().map(|n| n.text).collect();
+        said.into_iter().find(|t| t == OTHER || t == MORE)
+    };
+    assert_eq!(change(&mut g, "zip", 0), None);
+    *g.0.world_mut().resource_mut::<Wanted>() = Wanted { stars: 2, ..default() };
+    // One piece, and at another mirror a second one.
+    assert_eq!(change(&mut g, "zip", 1).as_deref(), Some(MORE));
+    assert_eq!(change(&mut g, "jeans", 4).as_deref(), Some(OTHER));
+    // An officer passes by and knows nobody: they still look for the old clothes.
+    let seen = |g: &mut Game, last_known: Vec3| {
+        *g.0.world_mut().resource_mut::<Wanted>() = Wanted { stars: 2, seen: true, last_known: Some(last_known), ..default() };
+        g.0.update();
+        g.0.world_mut().resource_mut::<Wanted>().seen = false;
+    };
+    seen(&mut g, Vec3::X * 50.0);
+    assert_eq!(change(&mut g, "jeans", 0).as_deref(), Some(MORE));
+    assert_eq!(change(&mut g, "jeans", 4).as_deref(), Some(OTHER));
+    // One who does know them has seen the new ones.
+    seen(&mut g, Vec3::X);
+    assert_eq!(change(&mut g, "jeans", 0).as_deref(), Some(MORE));
+}

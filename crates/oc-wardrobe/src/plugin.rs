@@ -6,7 +6,7 @@ mod tests;
 
 use crate::{
     closet::{Closet, On, Style},
-    codes::{BONUS, Marks, PASSES, code_of, found, guise, uniform_for},
+    codes::{BONUS, FITS, Marks, PASSES, code_of, found, guise, uniform_for},
     page::{Key, Page, Room},
     pieces::{PIECES, Place, find},
     wants::*,
@@ -20,6 +20,8 @@ pub const US: &str = "wardrobe";
 const RANK: u8 = 21;
 /// Metres from the point behind a car where one stands at its boot.
 const REACH: f32 = 0.9;
+/// The police know who they see when the place they believe in is this near to the player, in metres.
+const FOUND_OUT: f32 = 3.0;
 /// Seconds from one look for a car to the next.
 const LOOK: f64 = 0.2;
 
@@ -47,6 +49,8 @@ struct Wardrobe {
     lent: Option<(On, Option<On>)>,
     /// The mission and goal of the frame before.
     part: Part,
+    /// What the police look for: the clothes in which they last knew the player.
+    known: Marks,
     /// The group whose clothes were noticed last.
     guise: Option<&'static str>,
     /// Behind a car of the player's.
@@ -151,7 +155,8 @@ fn keys(
         }
     }
     if leave {
-        let new = Marks::of(&w.closet.style.shown()).changes(&o.before);
+        let marks = Marks::of(&w.closet.style.shown());
+        let changed = marks.changes(&o.before) > 0;
         w.open = None;
         w.just_shut = true;
         mirror.set_if_neq(Mirror(None));
@@ -159,8 +164,9 @@ fn keys(
             *menu = Menu::default();
             pressed.focus = Focus::Game;
         }
-        if wanted.stars > 0 && !wanted.seen && new > 0 {
-            let text = if new > 1 { "They look for other clothes now" } else { "Change more than that, or they will know you" };
+        if wanted.stars > 0 && !wanted.seen && changed {
+            let other = marks.like(&w.known) < FITS;
+            let text = if other { "They look for other clothes now" } else { "Change more than that, or they will know you" };
             notice.write(note(text));
         }
         return;
@@ -323,7 +329,8 @@ fn advice(mut wardrobe: ResMut<Wardrobe>, wanted: Res<Wanted>, mut notice: Messa
 /// Tells the others what the player looks like.
 fn tell(
     mut wardrobe: ResMut<Wardrobe>,
-    liveries: Res<Liveries>,
+    (liveries, wanted): (Res<Liveries>, Res<Wanted>),
+    player: Query<(&Body, Has<Seated>), With<Player>>,
     (mut worn, mut impression): (ResMut<Worn>, ResMut<Impression>),
     mut notice: MessageWriter<Notice>,
     mut told: Local<bool>,
@@ -335,6 +342,11 @@ fn tell(
         worn.set_if_neq(Worn(shown));
         let who = guise(&shown, &liveries.0).map(|(l, k)| (l.id, k.max(PASSES)));
         impression.set_if_neq(Impression { marks: Marks::of(&shown), guise: who });
+    }
+    // Seen is not yet known, and in a car nobody sees the clothes.
+    let found_out = |at: Vec3| player.single().is_ok_and(|(body, seated)| !seated && body.at.distance(at) < FOUND_OUT);
+    if wanted.stars == 0 || wanted.seen && wanted.last_known.is_some_and(found_out) {
+        w.known = impression.marks;
     }
     // Not while the page is open: the clothes may be others in a moment.
     let id = impression.guise.map(|g| g.0);

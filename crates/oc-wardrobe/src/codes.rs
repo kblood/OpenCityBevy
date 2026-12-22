@@ -31,6 +31,27 @@ impl Marks {
     }
 }
 
+/// How much of a likeness is in the top, the legs and the head, and from where on the police take somebody for the one described.
+/// These are their numbers; a test of core compares the two.
+const SHARES: [f32; 3] = [0.45, 0.25, 0.30];
+pub const FITS: f32 = 0.5;
+impl Marks {
+    /// 1 for the same clothes, 0 for nothing alike, as the police count it.
+    pub fn like(&self, old: &Marks) -> f32 {
+        let same = |(a, b): ((u32, u8), (u32, u8))| {
+            let far = [16, 8, 0].into_iter().any(|s| (a.0 >> s & 255).abs_diff(b.0 >> s & 255) > 44);
+            match (far, a.1 == b.1) {
+                (false, true) => 1.0,
+                (false, false) => 0.6,
+                (true, true) => 0.2,
+                (true, false) => 0.0,
+            }
+        };
+        let parts = [(self.top, old.top), (self.legs, old.legs), (self.head, old.head)];
+        parts.into_iter().zip(SHARES).map(|(part, share)| same(part) * share).sum()
+    }
+}
+
 /// The colours of a group that knows its own by them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Livery {
