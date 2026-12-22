@@ -193,22 +193,27 @@ impl Actor {
     fn play(&mut self, seconds: f32, solids: &World) {
         for _ in 0..(seconds / DT).round() as usize {
             self.at += self.velocity * DT;
-            self.at.y = solids.ground(self.at.xz(), self.at.y + 0.45, 0.1);
-            self.figure.update(&Now {
-                at: self.at,
-                yaw: self.yaw,
-                velocity: self.velocity,
-                doing: self.doing,
-                wields: self.wields,
-                crouch: self.crouch,
-                lean: self.lean,
-                seat: self.seat,
-                target: self.target,
-                dt: DT,
-                solids,
-                cars: &[],
-            });
+            // As core does it.
+            let ground = solids.ground(self.at.xz(), self.at.y + 0.45, 0.14);
+            self.at.y += (ground - self.at.y) * (1.0 - (-22.0 * DT).exp());
+            self.step(solids);
         }
+    }
+    fn step(&mut self, solids: &World) {
+        self.figure.update(&Now {
+            at: self.at,
+            yaw: self.yaw,
+            velocity: self.velocity,
+            doing: self.doing,
+            wields: self.wields,
+            crouch: self.crouch,
+            lean: self.lean,
+            seat: self.seat,
+            target: self.target,
+            dt: DT,
+            solids,
+            cars: &[],
+        });
     }
     fn batch(&self) -> Batch {
         let mut b = Batch::default();
@@ -339,6 +344,37 @@ fn walk() -> Picture {
     g.picture
 }
 
+/// Up and down a flight of stairs, and the kick and the crouch that are cut short by a walk.
+fn stairs() -> Picture {
+    let mut g = Grid::new(10, 3, (170, 220));
+    let mut boxes = Vec::new();
+    for (x, down) in [(50.0, false), (60.0, true)] {
+        for i in 0..40 {
+            let high = 0.16 * if down { 40 - i } else { i + 1 } as f32;
+            boxes.push(Obb::new(Vec3::new(x, high * 0.5, 1.0 + 0.30 * i as f32), Vec3::new(3.0, high, 0.30), 0.0, 0.0, Solid::Floor));
+        }
+    }
+    let world = World::from_boxes(boxes);
+    for row in 0..3 {
+        let mut a = Actor::new(Kind::Player, row as u32);
+        a.at = [Vec3::X * 50.0, Vec3::new(60.0, 6.4, 1.0), Vec3::ZERO][row];
+        a.velocity = Vec3::Z * if row < 2 { 1.4 } else { 0.0 };
+        a.play(1.6, &world);
+        if row == 2 {
+            a.doing = Doing::Punch(3);
+            a.play(0.32, &world);
+            a.doing = Doing::Block;
+        }
+        for column in 0..10 {
+            a.play(if row < 2 { 0.1 } else { 0.034 }, &world);
+            let mut b = a.batch();
+            floor(&mut b, &world, a.at, a.at.y + 0.9);
+            g.put(column, row, &b, a.at + Vec3::Y * 0.8, 4.2, 1.45);
+        }
+    }
+    g.picture
+}
+
 /// The ground in squares, to see who sinks in or floats.
 fn floor(b: &mut Batch, world: &World, middle: Vec3, under: f32) {
     for x in -8..8 {
@@ -395,6 +431,101 @@ fn falls(rise: bool) -> Picture {
             floor(&mut b, &world, middle, middle.y + 0.4);
             g.put(column, row, &b, middle, 5.2, 1.1);
         }
+    }
+    g.picture
+}
+
+/// Seats, bikes, jumps and looking out of cover. Grey bars stand for the bike.
+fn rides() -> Picture {
+    let mut g = Grid::new(10, 5, (150, 170));
+    let flat = World::default();
+    let bar = |b: &mut Batch, from: Vec3, to: Vec3, thick: f32| {
+        let turn = Quat::from_rotation_arc(Vec3::Z, (to - from).normalize());
+        let side = [Vec3::X, Vec3::Y, -Vec3::X, -Vec3::Y].map(|v| turn * v * thick);
+        for i in 0..4 {
+            let (u, v) = (side[i], side[(i + 1) % 4]);
+            let first = b.positions.len() as u32;
+            for p in [from + u, from + v, to + v, to + u] {
+                b.positions.push(p.into());
+                b.normals.push([0, 127, 0, 0]);
+                b.uvs.push([0.0; 2]);
+                b.colours.push([70, 74, 82, 0]);
+            }
+            b.indices.extend([0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2].map(|i| first + i));
+        }
+    };
+    let hips = Vec3::Y * 0.5;
+    for (row, sides) in [(0, 2.1), (1, 0.6)] {
+        for column in 0..5 {
+            let mut a = Actor::new(if column % 2 == 0 { Kind::Player } else { Kind::Civilian }, column as u32);
+            a.at = hips;
+            let steer = [Some(-1.0), Some(0.0), Some(1.0), None, Some(0.3)][column];
+            a.seat = Some(Seat::car(hips, Quat::IDENTITY, steer));
+            (a.doing, a.wields) = if column == 4 { (Doing::Aim(0.0), "kestrel") } else { (Doing::Sit, "") };
+            a.play(0.6, &flat);
+            g.put(column, row, &a.batch(), hips + Vec3::new(0.0, 0.15, 0.25), 3.6, sides);
+        }
+        for column in 5..10 {
+            let (roll, bars, down) =
+                [(0.06, 0.0, true), (0.0, 0.0, false), (-0.6, 0.1, false), (0.6, -0.1, false), (0.0, 0.5, false)][column - 5];
+            let upright = column == 9;
+            let turn = Quat::from_rotation_z(-roll);
+            let to = |v: Vec3| turn * v;
+            let (seat, grip, peg, lean) = if upright {
+                (Vec3::new(0.0, 0.77, -0.15), Vec3::new(0.32, 0.98, 0.27), Vec3::new(0.18, 0.31, -0.08), 0.12)
+            } else {
+                (Vec3::new(0.0, 0.80, -0.14), Vec3::new(0.34, 1.0, 0.33), Vec3::new(0.19, 0.32, -0.14), 0.26)
+            };
+            let top = Vec3::new(0.0, 0.92, 0.38);
+            let hand = |s: f32| to(top + Quat::from_rotation_y(bars) * (grip * Vec3::new(s, 1.0, 1.0) - top));
+            let foot = if down { to(Vec3::new(0.42, 0.0, -0.1)) } else { to(peg) };
+            let feet = [foot, to(peg * Vec3::new(-1.0, 1.0, 1.0))];
+            let mut a = Actor::new(if column % 2 == 0 { Kind::Player } else { Kind::Criminal }, column as u32);
+            let hands = [hand(1.0), hand(-1.0)];
+            a.seat = Some(Seat { hips: to(seat), turn, hands: Some(hands), feet, lean });
+            a.play(0.6, &flat);
+            let mut b = a.batch();
+            bar(&mut b, hands[0], hands[1], 0.02);
+            bar(&mut b, to(seat + Vec3::new(0.0, -0.12, -0.35)), to(seat + Vec3::new(0.0, -0.08, 0.45)), 0.10);
+            bar(&mut b, to(Vec3::new(0.0, 0.3, -0.98)), to(Vec3::new(0.0, 0.3, -0.42)), 0.09);
+            bar(&mut b, to(Vec3::new(0.0, 0.3, 0.42)), to(Vec3::new(0.0, 0.3, 0.98)), 0.09);
+            g.put(column, row, &b, Vec3::Y * 0.8, 4.3, sides);
+        }
+    }
+    // A running jump and a jump on the spot.
+    let mut a = Actor::new(Kind::Player, 2);
+    for (row, speed) in [(2, 4.5), (3, 0.0)] {
+        a.velocity = Vec3::Z * speed;
+        a.play(1.0, &flat);
+        let mut up = 4.6f32;
+        for column in 0..10 {
+            for _ in 0..5 {
+                if a.at.y > 0.0 || up > 0.0 {
+                    a.at.y = (a.at.y + up * DT).max(0.0);
+                    up -= 11.0 * DT;
+                } else {
+                    up = 0.0;
+                }
+                a.at += Vec3::Z * speed * DT;
+                a.velocity.y = up;
+                a.step(&flat);
+            }
+            g.put(column, row, &a.batch(), a.at.with_y(1.0), 4.8, 1.4);
+        }
+        (a.at.y, a.velocity) = (0.0, Vec3::ZERO);
+    }
+    for column in 0..10 {
+        let mut a = Actor::new(if column < 5 { Kind::Officer } else { Kind::Criminal }, column as u32);
+        (a.doing, a.crouch, a.lean) = [
+            (Doing::Cover, false, 0.0),
+            (Doing::Aim(0.0), false, 1.0),
+            (Doing::Aim(0.0), false, -1.0),
+            (Doing::Cover, true, 0.0),
+            (Doing::Aim(0.0), true, 0.0),
+        ][column % 5];
+        a.wields = if column < 5 { "kestrel" } else { "corvid" };
+        a.play(0.8, &flat);
+        g.put(column, 4, &a.batch(), Vec3::Y * 0.88, 4.3, 0.5);
     }
     g.picture
 }
@@ -543,9 +674,11 @@ fn main() -> Result<(), Box<dyn Error>> {
             Some(Vec3::new(0.1, 0.0, 1.0)),
         ),
         "walk" => walk(),
+        "stairs" => stairs(),
         "falls" => falls(false),
         "rise" => falls(true),
         "props" => props(),
+        "rides" => rides(),
         "street" => street(),
         "bench" => {
             bench();

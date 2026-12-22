@@ -324,8 +324,8 @@ impl Limp {
             }
         }
         if walls {
-            for i in 0..POINTS {
-                let r = RADIUS[i] * self.size;
+            for (i, r) in RADIUS.into_iter().enumerate() {
+                let r = r * self.size;
                 let (p, hit) = solids.slide(self.at[i].xz(), r, self.at[i].y - 0.5 * r, self.at[i].y + 0.5 * r);
                 if hit.is_none() {
                     continue;

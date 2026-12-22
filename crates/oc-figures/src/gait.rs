@@ -57,9 +57,9 @@ impl Foot {
         self.at = self.from.lerp(self.goal, smooth(u));
         // Up a step early, down a step late.
         let up = self.goal.y - self.from.y;
-        let rise = if up > 0.0 { smooth(u / 0.45) } else { smooth((u - 0.45) / 0.55) };
+        let rise = if up > 0.0 { smooth(u / 0.35) } else { smooth((u - 0.35) / 0.65) };
         self.at.y = self.from.y + up * rise;
-        self.lift = (high + 0.25 * up.abs()) * (std::f32::consts::PI * u.powf(0.8)).sin().max(0.0);
+        self.lift = (high + if up > 0.0 { 0.25 * up } else { -0.08 * up }) * (std::f32::consts::PI * u.powf(0.8)).sin().max(0.0);
         self.yaw = self.from_yaw + wrap(self.goal_yaw - self.from_yaw) * smooth(u);
         self.pitch = (self.from_pitch + kick * smooth(u / 0.25)) * (1.0 - smooth((u - 0.1) / 0.65)) - 0.26 * smooth((u - 0.6) / 0.4);
     }
@@ -92,6 +92,8 @@ pub struct Gait {
     pub run: f32,
     /// Body height without the edges of steps, and hip height in the world.
     base: f32,
+    /// How fast that goes up, on stairs.
+    climb: f32,
     pub hips: f32,
     /// -1 to 1: the left foot is that far ahead of the right one.
     pub swing: f32,
@@ -151,10 +153,13 @@ impl Gait {
         self.last = g.at;
         self.velocity = self.velocity.lerp(moved.xz() / g.dt, ease(22.0, g.dt));
         let speed = self.velocity.length();
-        self.base += (g.at.y - self.base) * ease(if (g.at.y - self.base).abs() > 0.5 { 60.0 } else { 14.0 }, g.dt);
+        let up = (g.at.y - self.base) * ease(if (g.at.y - self.base).abs() > 0.5 { 60.0 } else { 14.0 }, g.dt);
+        self.base += up;
+        self.climb += ((up / g.dt).clamp(0.0, 1.5) - self.climb) * ease(5.0, g.dt);
         self.run += (smooth((speed - 2.3) / 1.0) * (1.0 - g.crouch) - self.run) * ease(8.0, g.dt);
 
-        let floor = g.solids.ground(g.at.xz(), g.at.y + 0.35, 0.0);
+        // Core lifts a body a little before it is over the next step: that step counts as the floor, or stairs would be jumps.
+        let floor = g.solids.ground(g.at.xz(), g.at.y + 0.35, 0.16);
         let (height, climb) = (g.at.y - floor, moved.y / g.dt);
         let was = self.flying;
         self.flying = height > 0.40 || height > 0.04 && climb > 1.5 || was && height > 0.05;
@@ -193,8 +198,8 @@ impl Gait {
     }
 
     fn touch_down(&mut self, g: &Ground) {
-        self.dip_speed -= (self.fall.max(0.0) * 0.34).min(3.2);
-        self.base = g.at.y;
+        self.dip_speed -= (self.fall.max(0.0) * 0.50).min(4.5);
+        (self.base, self.climb) = (g.at.y, 0.0);
         for i in 0..2 {
             let foot = &mut self.feet[i];
             foot.lift_off();
@@ -230,7 +235,6 @@ impl Gait {
             self.phase = (duty + flown * (1.0 - duty) - 0.5 * first as f32).rem_euclid(1.0);
         }
         self.phase = (self.phase + rate * g.dt).fract();
-        let velocity = Vec3::new(self.velocity.x, 0.0, self.velocity.y);
         for (i, side) in SIDE.into_iter().enumerate() {
             let p = (self.phase + 0.5 * i as f32).fract();
             if p < duty {
@@ -246,7 +250,7 @@ impl Gait {
                 if (foot.at - g.at).xz().length() > 0.80 * f.size {
                     self.feet[i].lift_off();
                     self.phase = (duty + 0.02 - 0.5 * i as f32).rem_euclid(1.0);
-                    self.feet[1 - i].goal = self.landing(f, g, 1 - i, velocity * 0.05);
+                    self.feet[1 - i].goal = self.landing(f, g, 1 - i, 0.05);
                     self.feet[1 - i].goal_yaw = g.yaw;
                 }
             } else {
@@ -260,7 +264,11 @@ impl Gait {
                 }
                 let left = (1.0 - p) / rate;
                 let ahead = (0.43 - 0.08 * self.run) * duty / rate;
-                let goal = self.landing(f, g, i, velocity * (left + ahead));
+                let mut goal = self.landing(f, g, i, left + ahead);
+                // Late in the flight it is too late for another step of the stairs.
+                if flown > 0.5 && (goal.y - self.feet[i].goal.y).abs() > 0.02 {
+                    goal = self.feet[i].goal;
+                }
                 let toward = wrap(self.velocity.x.atan2(self.velocity.y) - g.yaw);
                 let toward = if toward.abs() > 1.9 { wrap(toward + std::f32::consts::PI) } else { toward };
                 let foot = &mut self.feet[i];
@@ -271,11 +279,21 @@ impl Gait {
         }
     }
 
-    fn landing(&self, f: &Frame, g: &Ground, i: usize, ahead: Vec3) -> Vec3 {
+    /// Where a foot comes down that lands when the body has gone on for `time` seconds.
+    fn landing(&self, f: &Frame, g: &Ground, i: usize, time: f32) -> Vec3 {
         let wide = (0.088 - 0.045 * self.run + 0.03 * g.crouch) * f.size;
-        let mut at = g.at + ahead + flat(g.yaw, SIDE[i] * wide, 0.0);
-        at.y = g.solids.ground(at.xz(), self.base + STEP_UP, 0.0);
-        at
+        let at = g.at + Vec3::new(self.velocity.x, 0.0, self.velocity.y) * time + flat(g.yaw, SIDE[i] * wide, 0.0);
+        let high = |p: Vec3| g.solids.ground(p.xz(), self.base + STEP_UP + self.climb * time, 0.0);
+        let ahead = flat(g.yaw, 0.0, 1.0);
+        let whole = |p: Vec3| [f.ball + 0.045, -f.heel].iter().all(|z| (high(p + ahead * *z) - p.y).abs() < 0.03);
+        let on = |by: f32| {
+            let p = at + ahead * by;
+            p.with_y(high(p))
+        };
+        // On the edge of a step the foot goes a little on or back, to where all of it has a place.
+        let near = (0..=12).map(|k| on((k + 1) as f32 * 0.5 * if k % 2 == 0 { -0.03 } else { 0.03 }));
+        let first = on(0.0);
+        if whole(first) { first } else { near.into_iter().find(|p| whole(*p)).unwrap_or(first) }
     }
 
     fn stand(&mut self, f: &Frame, g: &Ground) {
