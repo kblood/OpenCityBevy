@@ -516,6 +516,7 @@ mod tests {
         let mut app = App::new();
         app.init_resource::<missions::Occupied>().init_resource::<oc_finds::wants::Scene>();
         app.init_resource::<oc_horses::plugin::Stable>().init_resource::<oc_zoo::plugin::Grounds>();
+        app.init_resource::<oc_transit::wants::Work>();
         let me = app.world_mut().spawn((Player, Swimmer::default())).id();
         let mut now = |way, trial| {
             app.world_mut().get_mut::<Swimmer>(me).unwrap().way = way;

@@ -22,7 +22,7 @@ fn economy(
     (mut out, mut teleport): (MessageWriter<GetOut>, MessageWriter<Teleport>),
 ) {
     let (who, body) = hero.single().unwrap();
-    // The others have written their parts by now.
+    // Like the real one it runs before the frame's [`Phase::React`], and so the others have written their parts by now.
     if std::mem::take(&mut economy.keeps) {
         economy.aside = Some((body.at, wallet.cash, SaveParts(parts.0.clone())));
     }
@@ -54,7 +54,7 @@ impl Game {
     /// The job is done; Ada has another one, whose way the map shows, and the player stands somewhere in the south.
     fn finished(ids: &[&str]) -> Game {
         let mut game = Game::new();
-        game.app.init_resource::<Economy>().add_systems(Update, economy.in_set(Phase::React));
+        game.app.init_resource::<Economy>().add_systems(Update, economy.in_set(Phase::Think));
         let mut desk = game.app.world_mut().resource_mut::<Desk>();
         for id in ids {
             let mission = Mission::parse(&JOB.replace(r#""id": "job""#, &format!(r#""id": "{id}""#))).unwrap();
@@ -154,7 +154,9 @@ fn a_game_that_is_loaded_meanwhile_is_a_new_life() {
     let desk = game.res::<Desk>();
     assert!(desk.replay.is_none() && desk.story.is_none() && desk.tracked.is_none() && desk.phone.inbox.0.is_empty());
     assert_eq!(desk.done["job"], 2);
-    assert_eq!(game.res::<Economy>().asked, [Memory::Keep, Memory::Drop]);
+    // It says so until the game is gone.
+    let asked = &game.res::<Economy>().asked;
+    assert!(asked.len() > 1 && asked[0] == Memory::Keep && asked[1..].iter().all(|m| *m == Memory::Drop), "{asked:?}");
     assert!(!game.res::<Kept>().0 && !game.told("You are back"));
 }
 
