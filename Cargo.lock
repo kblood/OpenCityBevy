@@ -3641,6 +3641,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "oc-sealife"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+ "oc-sealife",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "oc-sky"
 version = "0.1.0"
 dependencies = [
@@ -3833,6 +3846,7 @@ dependencies = [
  "oc-people",
  "oc-police",
  "oc-rescue",
+ "oc-sealife",
  "oc-sky",
  "oc-sound",
  "oc-tally",
