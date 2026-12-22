@@ -389,6 +389,24 @@ fn pages_open_change_things_and_close() {
 }
 
 #[test]
+fn the_statistics_can_be_read_from_the_pause_menu() {
+    let (mut settings, mut bindings) = (Settings::default(), Bindings::default());
+    let mut desk = Desk { settings: &mut settings, bindings: &mut bindings, saves: &[], no_save: "" };
+    let mut pages = Pages::default();
+    pages.show(Page::Pause);
+    pages.record = vec![("On foot".into(), "3.1 km".into()), ("Arrests".into(), "2".into())];
+    let at = pages.sheet(&desk).unwrap().rows.iter().position(|r| r.text == "Statistics").unwrap();
+    pages.point(at, None);
+    assert_eq!((pages.press(Nav::Accept, &mut desk), pages.open()), (None, Some(Page::Record)));
+    let rows = pages.sheet(&desk).unwrap().rows;
+    assert_eq!((rows.len(), rows[1].text.as_str(), rows[1].right.as_str()), (3, "Arrests", "2"));
+    assert_eq!((pages.press(Nav::Accept, &mut desk), pages.open()), (None, Some(Page::Record)), "only to be read");
+    pages.press(Nav::Up, &mut desk);
+    pages.press(Nav::Accept, &mut desk);
+    assert_eq!(pages.open(), Some(Page::Pause), "the last row goes back");
+}
+
+#[test]
 fn lists_fit_and_can_be_clicked_at_every_size() {
     let (mut settings, mut bindings) = (Settings::default(), Bindings::default());
     let saves = saves();

@@ -39,6 +39,7 @@ oc-sky = { path = "crates/oc-sky", features = ["game"] }
 oc-hideouts = { path = "crates/oc-hideouts", features = ["game"] }
 oc-air = { path = "crates/oc-air", features = ["game"] }
 oc-army = { path = "crates/oc-army", features = ["game"] }
+oc-tally = { path = "crates/oc-tally", features = ["game"] }
 oc-water = { path = "crates/oc-water", features = ["game"] }
 
 [workspace.lints.clippy]
@@ -72,6 +73,7 @@ oc-contract.workspace = true
 oc-traffic.workspace = true
 oc-people.workspace = true
 oc-chat.workspace = true
+oc-tally.workspace = true
 oc-police.workspace = true
 oc-combat.workspace = true
 oc-vehicles.workspace = true

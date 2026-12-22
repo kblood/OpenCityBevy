@@ -58,6 +58,7 @@ impl Plugin for HudPlugin {
             .init_resource::<Flight>()
             .init_resource::<OnPad>()
             .init_resource::<Swims>()
+            .init_resource::<Record>()
             .init_resource::<Chart>()
             .init_resource::<Hud>()
             .add_message::<NewGame>()
@@ -161,6 +162,7 @@ struct Orders<'w> {
     title: ResMut<'w, AtTitle>,
     file: Res<'w, SettingsFile>,
     book: Res<'w, SaveBook>,
+    record: Res<'w, Record>,
     new_game: MessageWriter<'w, NewGame>,
     slot: MessageWriter<'w, LoadSlot>,
     save: MessageWriter<'w, SaveRequest>,
@@ -197,6 +199,9 @@ fn input(
     pressed.just.clear();
     (pressed.step, pressed.look) = (Vec2::ZERO, Vec2::ZERO);
 
+    if orders.record.is_changed() {
+        hud.pages.record.clone_from(&orders.record.0);
+    }
     let ready = loading.0 >= 1.0;
     if orders.title.0 && ready && hud.pages.open().is_none() {
         hud.pages.show(Page::Title);

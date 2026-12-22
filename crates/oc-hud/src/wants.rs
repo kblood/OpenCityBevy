@@ -44,6 +44,10 @@ pub struct SaveBook {
     pub slots: Vec<SaveSlot>,
     pub refuse: String,
 }
+/// What the player has done so far, line by line, for the statistics page of the pause menu. Written by **tally** through core.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct Record(pub Vec<(String, String)>);
+
 /// Load the game with this id. Answered by **saves**. The newest one goes through the contract's `SaveRequest`.
 #[derive(Message, Clone, Debug)]
 pub struct LoadSlot(pub String);
