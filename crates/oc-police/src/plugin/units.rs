@@ -138,7 +138,8 @@ pub fn dispatch(
             p.force.sent(now);
         } else {
             let mut dice = p.dice;
-            let place = force::entry(&p.roads, hunted, |at, yaw| vacant(&p.cars, &town.solids, eye, forward, at, yaw), || dice.unit());
+            let usable = |at, yaw| force::hold_back(&p.fronts, at, at).is_none() && vacant(&p.cars, &town.solids, eye, forward, at, yaw);
+            let place = force::entry(&p.roads, hunted, usable, || dice.unit());
             p.dice = dice;
             if let Some((at, yaw)) = place {
                 make_unit(&mut commands, &mut out, p, at, yaw, Duty::Respond, force::crew(stars), false, None, now);
@@ -164,7 +165,8 @@ pub fn dispatch(
     if patrols < PATROLS && stars == 0 && now >= p.next_patrol {
         p.next_patrol = now + PATROL_AGAIN;
         let mut dice = p.dice;
-        let place = force::entry(&p.roads, here, |at, yaw| vacant(&p.cars, &town.solids, eye, forward, at, yaw), || dice.unit());
+        let usable = |at, yaw| vacant(&p.cars, &town.solids, eye, forward, at, yaw);
+        let place = force::entry(&p.roads, here, usable, || dice.unit());
         p.dice = dice;
         if let Some((at, yaw)) = place {
             make_unit(&mut commands, &mut out, p, at, yaw, Duty::Patrol, 2, false, None, now);
@@ -183,6 +185,15 @@ struct Errand {
     walk: bool,
     pace: f32,
 }
+impl Errand {
+    /// Not into the army's fight: wait at its edge, in the car.
+    fn outside(self, fronts: &[(Vec2, f32)], at: Vec2) -> Errand {
+        match force::hold_back(fronts, at, self.at) {
+            Some(edge) => Errand { at: edge, known: false, drives: false, speed: 0.0, walk: false, pace: PACE[1] },
+            None => self,
+        }
+    }
+}
 
 fn errand(p: &mut Police, unit: &mut Unit, at: Vec2, now: f64) -> Option<Errand> {
     match unit.duty {
@@ -191,7 +202,11 @@ fn errand(p: &mut Police, unit: &mut Unit, at: Vec2, now: f64) -> Option<Errand>
             if p.level.identified() {
                 unit.search = None;
                 let speed = mark.velocity.length();
-                return Some(Errand { at: flat(mark.at), known: true, drives: mark.car.is_some(), speed, walk: true, pace: PACE[2] });
+                let far = at.distance(flat(mark.at));
+                // The crew up there tells every other car where to cut them off.
+                let cuts = p.from_above && unit.number.is_multiple_of(2) && far > 60.0 && speed > 5.0;
+                let there = flat(mark.at) + if cuts { mark.velocity * (far / 18.0).clamp(2.0, 8.0) } else { Vec2::ZERO };
+                return Some(Errand { at: there, known: true, drives: mark.car.is_some(), speed, walk: true, pace: PACE[2] });
             }
             let lead = flat(p.level.last_known()?);
             let report = p.level.state() == State::Reported;
@@ -287,6 +302,8 @@ pub fn plan(
             continue;
         }
         let goal = errand(p, unit, at, now);
+        let waits = goal.as_ref().is_some_and(|e| force::hold_back(&p.fronts, at, e.at).is_some());
+        let goal = goal.map(|e| e.outside(&p.fronts, at));
         let suspects_car = p.mark.as_ref().and_then(|m| m.car);
         // In and out.
         let stopped = unit.speed.abs() < 3.2;
@@ -306,7 +323,7 @@ pub fn plan(
             } else {
                 let away = e.drives && e.speed > 4.0 && far > FOLLOW_BY_CAR;
                 let done = !e.known && unit.search.is_some_and(|s| now > s.1) || !e.known && now - unit.since > SEARCH_ON_FOOT;
-                if now - unit.since > 3.0 && (away || far > 70.0 || done) {
+                if now - unit.since > 3.0 && (away || far > 70.0 || done || waits) {
                     (unit.out, unit.since) = (false, now);
                     unit.go.set(Path::default());
                     if done {

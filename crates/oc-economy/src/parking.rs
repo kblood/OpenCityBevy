@@ -1,7 +1,7 @@
 //! Which of the city's parking places hold a car at an hour. A pure plan: the same day and hour always give the same cars, and
 //! during a day cars only come and go with the hour.
 
-use crate::{between, chance};
+use crate::{between, chance, dealer};
 use glam::Vec2;
 use std::sync::LazyLock;
 
@@ -98,8 +98,8 @@ pub fn plan(slot: &Slot, index: usize, day: u32, hour: f32) -> Option<Parked> {
         return None;
     }
     let downtown = slot.district == District::Downtown;
-    let weights: [f32; 5] = if downtown { [38.0, 24.0, 19.0, 10.0, 8.0] } else { [46.0, 23.0, 20.0, 8.0, 1.0] };
-    let models = ["mote_hatch", "vireo_coupe", "halden_suv", "linden_saloon", "skarv_gt"];
+    let weights: [f32; 7] = if downtown { [36.0, 23.0, 18.0, 9.0, 7.0, 3.0, 4.0] } else { [43.0, 22.0, 19.0, 8.0, 1.0, 2.0, 5.0] };
+    let models = ["mote_hatch", "vireo_coupe", "halden_suv", "linden_saloon", "skarv_gt", "basalt_roadster", "pip_commuter"];
     let mut left = chance(seed, n, 2) * weights.iter().sum::<f32>();
     let model = weights.iter().position(|w| {
         left -= w;
@@ -111,14 +111,17 @@ pub fn plan(slot: &Slot, index: usize, day: u32, hour: f32) -> Option<Parked> {
         District::Corridor => (0.5, 0.3),
         District::Suburb => (0.4, 0.16),
     };
+    let model = models[model.unwrap_or(0)];
+    // A bike has no doors to lock, and nobody hears it complain.
+    let bike = dealer::BIKES.iter().any(|b| b.0 == model);
     // Nobody parks quite straight.
     let aside = Vec2::new(slot.yaw.cos(), -slot.yaw.sin()) * between(seed, n, 7, -0.12, 0.12);
     Some(Parked {
-        model: models[model.unwrap_or(0)],
+        model,
         paint: PAINTS[(chance(seed, n, 3) * 8.0) as usize],
         at: slot.at + aside,
         yaw: slot.yaw + between(seed, n, 6, -0.05, 0.05),
-        locked: chance(seed, n, 4) < 1.0 - (1.0 - locked) * UNLOCKED,
-        alarmed: chance(seed, n, 5) < alarmed,
+        locked: !bike && chance(seed, n, 4) < 1.0 - (1.0 - locked) * UNLOCKED,
+        alarmed: !bike && chance(seed, n, 5) < alarmed,
     })
 }

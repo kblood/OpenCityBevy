@@ -5,13 +5,14 @@ use oc_city::collide::{Kind as Solid, Obb, World};
 use oc_figures::{
     acts::Doing,
     body,
-    figure::{Figure, Now, Seat},
+    figure::{Figure, Now, Perch, Seat},
     limp::{Bumper, Limp},
     looks::{Kind, Looks},
     rig::*,
     sculpt::Batch,
+    swim::{Afloat, Way},
 };
-use std::f32::consts::PI;
+use std::f32::consts::{FRAC_PI_2, PI};
 
 const DT: f32 = 1.0 / 60.0;
 
@@ -25,6 +26,8 @@ fn now(solids: &World) -> Now<'_> {
         crouch: false,
         lean: 0.0,
         seat: None,
+        gun: None,
+        water: None,
         target: None,
         dt: DT,
         solids,
@@ -196,6 +199,28 @@ fn stairs_are_climbed_on_the_steps() {
 }
 
 #[test]
+fn soles_lie_on_a_slope() {
+    let hill = slope();
+    for yaw in [0.0, 0.9, FRAC_PI_2, PI] {
+        let mut f = person(3);
+        let mut at = Vec3::new(1.0, 0.0, -1.0);
+        for i in 0..150 {
+            let ahead = Vec3::new(yaw.sin(), 0.0, yaw.cos());
+            at += ahead * along(i as f32 * DT, 1.3, 2.0) * DT;
+            at.y = hill.ground(at.xz(), 20.0, 0.0);
+            f.update(&Now { at, yaw, ..now(&hill) });
+        }
+        for (i, leg) in LEG.into_iter().enumerate() {
+            for (x, z) in [(0.0, f.frame.ball), (0.0, -f.frame.heel), (0.04, 0.0), (-0.04, 0.0)] {
+                let p = f.bones[leg + 2].transform_point3(Vec3::new(x, -f.frame.ankle, z));
+                let off = p.y - hill.ground(p.xz(), p.y + 0.2, 0.0);
+                assert!(off.abs() < 0.02, "looking to {yaw}, foot {i}: {off} at {x}, {z}");
+            }
+        }
+    }
+}
+
+#[test]
 fn a_jump_lifts_the_feet_and_the_knees_take_the_landing() {
     let flat = World::default();
     let mut f = person(2);
@@ -347,6 +372,7 @@ fn drivers_and_riders_hold_on() {
     let flat = World::default();
     let turn = Quat::from_rotation_y(0.4);
     let bike = Seat {
+        perch: Perch::Sit,
         hips: Vec3::new(5.0, 0.86, 0.0),
         turn,
         hands: Some([1.0f32, -1.0].map(|s| Vec3::new(5.0, 0.86, 0.0) + turn * Vec3::new(0.31 * s, 0.17, 0.52))),
@@ -367,6 +393,242 @@ fn drivers_and_riders_hold_on() {
         }
     }
 }
+
+/// The middle of the fist.
+fn palm(f: &Figure, i: usize) -> Vec3 {
+    f.bones[ARM[i] + 2].transform_point3(Vec3::NEG_Y * f.frame.palm * 0.62)
+}
+
+#[test]
+fn a_gun_out_of_the_window_follows_the_shot() {
+    let flat = World::default();
+    let turn = Quat::from_rotation_y(0.8);
+    let hips = Vec3::new(3.0, 0.5, 1.0);
+    for (side, drives) in [(1.0f32, true), (-1.0, false)] {
+        // Combat's window: outside the door, over its sill.
+        let from = hips + turn * Vec3::new(side * 0.79, 0.55, 0.45);
+        let hand = usize::from(side < 0.0);
+        let mut f = Figure::new(Looks::new(Kind::Player, 0), 0.0);
+        for (degrees, up) in [(-15.0f32, 0.0f32), (0.0, -0.3), (40.0, 0.5), (90.0, 0.0), (125.0, -0.1)] {
+            let a = side * degrees.to_radians();
+            let way = turn * Vec3::new(a.sin() * up.cos(), up.sin(), a.cos() * up.cos());
+            let seat = Seat::car(hips, turn, drives.then_some(0.4));
+            for _ in 0..45 {
+                f.update(&Now {
+                    at: hips,
+                    yaw: 0.8,
+                    seat: Some(seat),
+                    doing: Doing::Aim(up),
+                    wields: "kestrel",
+                    gun: Some((from, way)),
+                    ..now(&flat)
+                });
+            }
+            let barrel = f.bones[ARM[hand] + 2].transform_vector3(Vec3::NEG_Y);
+            assert!(barrel.angle_between(way) < 0.08, "{side} {degrees}: {barrel} for {way}");
+            let there = palm(&f, hand);
+            let out = side * (turn.inverse() * (there - hips)).x;
+            assert!(out > 0.62, "{side} {degrees}: the fist is {out} to the side, inside the door");
+            assert!((f.muzzle().unwrap() - there).dot(way) > 0.05);
+            if degrees < 60.0 {
+                assert!(there.distance(from) < 0.06, "{side} {degrees}: {} from the window", there.distance(from));
+            }
+            if drives {
+                let off = palm(&f, 1 - hand).distance(seat.hands.unwrap()[1 - hand]);
+                assert!(off < 0.06, "{degrees}: the other hand is {off} from the wheel");
+            }
+        }
+    }
+}
+
+#[test]
+fn rowers_keep_hold_and_helms_stand_upright_on_a_rolling_boat() {
+    let flat = World::default();
+    let mut f = person(1);
+    let (mut least, mut most) = (f32::MAX, f32::MIN);
+    for i in 0..180 {
+        let a = i as f32 * DT * 2.8;
+        // The grips of the oars, as they go round.
+        let hands = SIDE.map(|s| Vec3::new(0.2 * s, 0.24 - 0.06 * a.sin(), 0.40 + 0.17 * a.cos()));
+        let feet = SIDE.map(|s| Vec3::new(0.12 * s, -0.28, 0.62));
+        let seat = Seat { perch: Perch::Row, hips: Vec3::ZERO, turn: Quat::IDENTITY, hands: Some(hands), feet, lean: 0.0 };
+        f.update(&Now { doing: Doing::Sit, seat: Some(seat), ..now(&flat) });
+        if i > 30 {
+            let off = (0..2).map(|k| palm(&f, k).distance(hands[k])).fold(0.0, f32::max);
+            assert!(off < 0.05, "{i}: a hand is {off} from its oar");
+            let back = f.bones[HEAD].translation.z;
+            (least, most) = (least.min(back), most.max(back));
+        }
+    }
+    assert!(most - least > 0.15, "the back swings {}", most - least);
+
+    for roll in [-0.2f32, 0.2] {
+        let turn = Quat::from_rotation_z(roll);
+        let feet = SIDE.map(|s| turn * Vec3::new(0.14 * s, 0.6, 0.0));
+        let hands = SIDE.map(|s| turn * Vec3::new(0.18 * s, 1.70, 0.40));
+        let seat = Seat { perch: Perch::Stand, hips: turn * Vec3::Y * 1.53, turn, hands: Some(hands), feet, lean: 0.0 };
+        let mut f = person(1);
+        for _ in 0..30 {
+            f.update(&Now { doing: Doing::Sit, seat: Some(seat), ..now(&flat) });
+        }
+        let up = Vec3::from(f.bones[HEAD].translation - f.bones[HIPS].translation);
+        assert!(up.angle_between(Vec3::Y) < 0.12, "{roll}: leans by {}", up.angle_between(Vec3::Y));
+        for k in 0..2 {
+            let sole = f.bones[LEG[k] + 2].transform_point3(Vec3::NEG_Y * f.frame.ankle);
+            assert!(sole.distance(feet[k]) < 0.03, "{roll}: foot {k} is {} from the deck", sole.distance(feet[k]));
+            assert!(palm(&f, k).distance(hands[k]) < 0.06, "{roll}: hand {k}");
+        }
+    }
+}
+
+// ---- water --------------------------------------------------------------------------------------------------------------
+
+/// The bay: 2 m under the street. Swimmers are moved as the water crate moves them.
+const SURFACE: f32 = -2.0;
+const TREADING: f32 = SURFACE - 1.46;
+
+struct Swims {
+    figure: Figure,
+    at: Vec3,
+    stroke: f32,
+    old: Option<([Vec3; BONES], Vec3)>,
+    /// The farthest a joint went in one frame beside the way of the body.
+    leap: f32,
+}
+impl Swims {
+    fn new(at: Vec3) -> Swims {
+        Swims { figure: person(9), at, stroke: 0.0, old: None, leap: 0.0 }
+    }
+    fn step(&mut self, solids: &World, way: Option<Way>, velocity: Vec3) {
+        self.at += velocity * DT;
+        self.stroke = (self.stroke + 0.75 * DT).fract();
+        let water = way.map(|way| Afloat { surface: SURFACE, way, stroke: self.stroke });
+        self.figure.update(&Now { at: self.at, velocity, water, wields: "kestrel", ..now(solids) });
+        let all = self.figure.bones.map(|b| Vec3::from(b.translation));
+        if let Some((old, was)) = self.old {
+            let leap = all.iter().zip(old).map(|(a, b)| (*a - self.at).distance(b - was)).fold(0.0, f32::max);
+            self.leap = self.leap.max(leap);
+        }
+        self.old = Some((all, self.at));
+    }
+    fn swim(&mut self, way: Way, velocity: Vec3, seconds: f32) {
+        for _ in 0..(seconds / DT) as usize {
+            self.step(&World::default(), Some(way), velocity);
+        }
+    }
+    fn joint(&self, bone: usize) -> Vec3 {
+        self.figure.bones[bone].translation.into()
+    }
+}
+
+#[test]
+fn swimmers_keep_their_heads_out_and_divers_lead_with_them() {
+    let mut s = Swims::new(Vec3::Y * TREADING);
+    for _ in 0..12 {
+        s.swim(Way::Surface, Vec3::ZERO, 0.25);
+        let (neck, waist) = (s.joint(HEAD).y - SURFACE, s.joint(HIPS).y - SURFACE);
+        assert!((-0.06..0.15).contains(&neck) && waist < -0.4, "treading: neck {neck}, hips {waist}");
+    }
+    assert!(s.figure.muzzle().is_none(), "no gun in the water");
+    for speed in [1.2, 2.05] {
+        s.swim(Way::Surface, Vec3::Z * speed, 1.5);
+        for _ in 0..12 {
+            s.swim(Way::Surface, Vec3::Z * speed, 0.1);
+            let (waist, back) = (s.joint(HIPS), s.joint(CHEST) - s.joint(HIPS));
+            assert!((-0.35..0.0).contains(&(waist.y - SURFACE)), "{speed} m/s: hips {}", waist.y - SURFACE);
+            assert!(back.angle_between(Vec3::Z) < 0.45, "{speed} m/s: not flat, {back}");
+        }
+    }
+    for velocity in [Vec3::new(0.0, -1.25, 0.6), Vec3::new(0.0, 0.0, 1.3), Vec3::new(0.0, 1.35, 0.5)] {
+        s.swim(Way::Under, velocity, 0.9);
+        let off = s.joint(CHEST).distance(s.at + Vec3::Y * 1.2 * s.figure.frame.size);
+        assert!(off < 0.10, "{velocity}: the chest is {off} from where the body has it");
+        let ahead = s.joint(HEAD) - s.joint(HIPS);
+        assert!(ahead.angle_between(velocity) < 0.45, "{velocity}: the head is {ahead} from the hips");
+    }
+}
+
+/// Off the quay, about in the water, down, up again, up the ladder and away on foot.
+#[test]
+fn in_and_out_of_the_water_without_leaps() {
+    let flat = World::default();
+    for dives in [false, true] {
+        let mut s = Swims::new(Vec3::Z * -0.3);
+        for _ in 0..30 {
+            s.step(&flat, None, Vec3::ZERO);
+        }
+        let entry = if dives { Way::Under } else { Way::Surface };
+        let mut v = Vec3::new(0.0, 2.5, -2.5);
+        for _ in 0..220 {
+            let deep = TREADING - s.at.y;
+            v = if deep > -0.5 {
+                Vec3::new(0.0, v.y + (deep.clamp(-1.0, 1.0) * 6.0 - v.y * 5.0) * DT, v.z * (1.0 - 2.5 * DT))
+            } else {
+                v - Vec3::Y * 11.0 * DT
+            };
+            s.step(&flat, Some(entry), v);
+        }
+        for (way, velocity, seconds) in [
+            (Way::Surface, Vec3::ZERO, 0.8),
+            (Way::Surface, Vec3::Z * 1.2, 1.2),
+            (Way::Surface, Vec3::Z * 2.05, 1.0),
+            (Way::Under, Vec3::new(0.0, -1.25, 0.8), 1.0),
+            (Way::Under, Vec3::Z * 1.3, 1.0),
+            (Way::Under, Vec3::new(0.0, 1.35, 0.3), 0.9),
+            (Way::Surface, Vec3::ZERO, 0.8),
+        ] {
+            s.swim(way, velocity, seconds);
+        }
+        let in_water = s.leap;
+        s.leap = 0.0;
+        // Two seconds up the ladder, and 0.9 over the edge.
+        let from = s.at;
+        let edge = Vec3::Z * (from.z + 0.45);
+        let land = edge + Vec3::Z * 0.5;
+        for i in 0..=174 {
+            let t = i as f32 * DT;
+            let over = ((t - 2.0) / 0.9).max(0.0);
+            let foot = from.lerp(edge.with_y(-1.15) - Vec3::Z * 0.45, (t / 2.0).min(1.0));
+            s.at = foot + Vec3::new(0.0, 1.15 * smooth(over / 0.7), 0.95 * smooth((over - 0.35) / 0.65));
+            s.step(&flat, Some(Way::Climb { land }), Vec3::ZERO);
+            if (0.5..1.9).contains(&t) {
+                for k in 0..2 {
+                    let hand = palm(&s.figure, k) - edge;
+                    assert!(hand.z.abs() < 0.12 && hand.y < 0.12, "hand {k} at {hand} from the edge after {t} s");
+                }
+            }
+        }
+        s.at = land;
+        for _ in 0..40 {
+            s.step(&flat, None, Vec3::ZERO);
+        }
+        assert!(in_water < 0.22 && s.leap < 0.20, "dives {dives}: {in_water} in the water, {} climbing out", s.leap);
+        let low = LEG.map(|leg| s.joint(leg + 2).y - s.figure.frame.ankle);
+        assert!(low.iter().all(|y| y.abs() < 0.03) && s.joint(HEAD).y > 1.3, "stands on {low:?}");
+    }
+}
+
+#[test]
+fn the_limp_float() {
+    let solids = World::default();
+    for (seed, push) in [(1, Vec3::Z), (2, Vec3::X), (3, Vec3::NEG_Z)] {
+        let mut s = Swims::new(Vec3::Y * TREADING);
+        s.swim(Way::Surface, Vec3::ZERO, 0.5);
+        s.figure.hit(push * 14.0, s.at + Vec3::new(0.05, 1.3, 0.0));
+        let water = Some(Afloat { surface: SURFACE, ..Afloat::default() });
+        for i in 0..600 {
+            s.figure.update(&Now { at: s.at, doing: Doing::Limp, water, ..now(&solids) });
+            let high = s.figure.limp.as_ref().unwrap().at.iter().map(|p| p.y).fold(f32::MIN, f32::max);
+            assert!(high < SURFACE + 0.75, "{seed}, frame {i}: thrown {} out of the water", high - SURFACE);
+        }
+        let limp = s.figure.limp.as_ref().unwrap();
+        let (middle, along) = (limp.middle().y - SURFACE, limp.along().normalize());
+        assert!((-0.35..0.10).contains(&middle) && along.y.abs() < 0.5, "{seed}: floats at {middle}, lies along {along}");
+        assert!(limp.speed() < 0.5, "{seed}: {} m/s", limp.speed());
+    }
+}
+
+// ---- hits ---------------------------------------------------------------------------------------------------------------
 
 #[test]
 fn a_hit_throws_the_chest_the_way_it_goes() {
@@ -421,7 +683,7 @@ fn the_limp_come_to_rest_on_the_ground_with_whole_joints() {
         let mut l = Limp::new(&f, &bones, velocity, blow, Some(start + Vec3::Y * 0.4));
         let mut seconds = 0.0;
         while !l.asleep && seconds < 9.0 {
-            l.step(DT, &solids, &[]);
+            l.step(DT, &solids, &[], None);
             seconds += DT;
             assert!(l.clearance(&solids) > -0.05, "{name} {n}: {} under the ground after {seconds} s", l.clearance(&solids));
             assert!(l.at.iter().all(|p| p.is_finite()));
@@ -454,7 +716,7 @@ fn bodies_stay_on_slopes_and_stairs() {
         let mut l = Limp::new(&f, &bones, Vec3::ZERO, Vec3::X * 0.5, None);
         let mut lay = None;
         for i in 0..900 {
-            l.step(DT, &solids, &[]);
+            l.step(DT, &solids, &[], None);
             if i == 150 {
                 lay = Some(l.middle());
             }
@@ -470,22 +732,22 @@ fn a_car_pushes_a_body_and_it_sleeps_again() {
     let (f, bones) = standing(&flat, Vec3::ZERO, 2);
     let mut l = Limp::new(&f, &bones, Vec3::ZERO, Vec3::ZERO, None);
     for _ in 0..400 {
-        l.step(DT, &flat, &[]);
+        l.step(DT, &flat, &[], None);
     }
     assert!(l.asleep);
     let before = l.middle();
     let mut car = Bumper { at: Vec3::new(0.0, 0.0, -6.0), yaw: 0.0, half: Vec3::new(0.9, 0.7, 2.1), velocity: Vec3::Z * 5.0 };
     // A standing car does not wake it.
-    l.step(DT, &flat, &[Bumper { at: before, velocity: Vec3::ZERO, ..car }]);
+    l.step(DT, &flat, &[Bumper { at: before, velocity: Vec3::ZERO, ..car }], None);
     assert!(l.asleep);
     for _ in 0..60 {
         car.at += car.velocity * DT;
-        l.step(DT, &flat, &[car]);
+        l.step(DT, &flat, &[car], None);
     }
     let shoved = l.middle().z - before.z;
     assert!((0.5..6.0).contains(&shoved), "shoved {shoved} m");
     for _ in 0..500 {
-        l.step(DT, &flat, &[]);
+        l.step(DT, &flat, &[], None);
     }
     assert!(l.asleep && l.clearance(&flat) > -0.03);
 }

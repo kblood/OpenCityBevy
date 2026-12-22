@@ -7,12 +7,14 @@ use crate::{
     doors::{self, Entering},
     game::Game,
     player::{HEIGHT, RADIUS, RUN, STEP_UP, WALK, Walker},
+    ride,
     sim::{Auto, Foot, Knocked, Sim},
 };
 use bevy::prelude::*;
-use oc_combat::wants::{CarAim, TurnView};
+use oc_combat::wants::{CarAim, InCover, TurnView};
 use oc_contract::*;
-use oc_vehicles::{damage::Handling, wants::Shove};
+use oc_figures::wants::Rides;
+use oc_vehicles::{bike::Bike, damage::Handling, wants::Shove};
 use std::{
     collections::HashMap,
     sync::Arc,
@@ -141,6 +143,13 @@ fn person_defaults() -> impl Bundle {
     (Motion::Free, Walk::default(), Act::Move, Health { now: 100.0, full: 100.0, armour: 0.0 })
 }
 
+/// The part that only bikes have.
+fn as_bike(e: &mut EntityCommands, fleet: &Fleet, model: usize, at: Vec3, yaw: f32) {
+    if fleet.models[model].bike.is_some() {
+        e.try_insert(Bike::new(at, yaw));
+    }
+}
+
 /// `at` is the middle of the car.
 fn car_bundle(
     fleet: &Fleet,
@@ -183,7 +192,9 @@ fn answer_make(
     for m in cars.read() {
         if let Ok(mut e) = commands.get_entity(m.entity) {
             let at = Vec3::new(m.at.x, town.solids.ground(flat(m.at), m.at.y + 0.6, 0.0), m.at.z);
-            e.try_insert(car_bundle(&fleet, fleet.find(&m.model), m.paint, m.keeper, m.owner, at, m.yaw, m.motion));
+            let model = fleet.find(&m.model);
+            e.try_insert(car_bundle(&fleet, model, m.paint, m.keeper, m.owner, at, m.yaw, m.motion));
+            as_bike(&mut e, &fleet, model, at, m.yaw);
         }
     }
 }
@@ -210,7 +221,7 @@ fn answer_teleport(
     fleet: Res<Fleet>,
     mut game: ResMut<Game>,
     mut people: Moved,
-    mut cars: Query<(&mut Body, &mut Car, &mut Built), Without<Person>>,
+    mut cars: Query<(&mut Body, &mut Car, &mut Built, Option<&mut Bike>), Without<Person>>,
     mut told: MessageWriter<GotOut>,
 ) {
     for t in asked.read() {
@@ -229,12 +240,15 @@ fn answer_teleport(
             if player {
                 (game.eye.yaw, game.walker) = (t.yaw, walker.clone());
             }
-        } else if let Ok((mut body, mut car, mut built)) = cars.get_mut(t.who) {
+        } else if let Ok((mut body, mut car, mut built, bike)) = cars.get_mut(t.who) {
             let at = Vec3::new(t.at.x, town.solids.ground(flat(t.at), t.at.y + 0.6, 0.0), t.at.z);
             *car = Car::new(at, t.yaw);
             car.set_middle(&fleet.models[built.model], at, t.yaw);
             (body.at, body.yaw, body.velocity) = (at, t.yaw, Vec3::ZERO);
             built.coasting = false;
+            if let Some(mut bike) = bike {
+                *bike = Bike::new(at, t.yaw);
+            }
             if game.at_wheel == Some(t.who) {
                 game.eye.yaw = t.yaw;
             }
@@ -263,7 +277,7 @@ pub struct Lot {
     wait: f32,
 }
 
-/// One car of each of the first six models round the spawn.
+/// One car of each of the first six models round the spawn, and between them the bikes, which are the last models.
 pub fn plan_parking(parking: &[(Vec2, Vec2)], spawn: Vec2, models: &[Model], solids: &Solids) -> Vec<Slot> {
     let mut runs: Vec<(f32, f32, Vec2, Vec2)> = parking
         .iter()
@@ -294,7 +308,9 @@ pub fn plan_parking(parking: &[(Vec2, Vec2)], spawn: Vec2, models: &[Model], sol
         let paint = PAINTS[(slots.len() * 3 + model) % PAINTS.len()];
         slots.push(Slot { model, paint, at: Vec3::new(p.x, solids.ground(p, 0.5, 0.0), p.y), yaw, car: None });
     };
-    for (model, (run, ahead)) in [(0, 6.5), (0, -14.0), (0, 14.5), (1, 4.0), (0, 23.0), (1, -11.0)].into_iter().enumerate() {
+    let cars = [(0, 6.5), (0, -14.0), (0, 14.5), (1, 4.0), (0, 23.0), (1, -11.0)].into_iter().enumerate();
+    let bikes = models.iter().enumerate().filter(|(_, m)| m.bike.is_some()).map(|(i, _)| i).zip([(0, -8.5), (0, 10.5)]);
+    for (model, (run, ahead)) in cars.chain(bikes) {
         if let Some(&(_, s, a, b)) = runs.get(run).filter(|_| model < models.len()) {
             put(&mut slots, model, a, b, s + ahead);
         }
@@ -324,7 +340,9 @@ fn open_town(
         let car = Car::new(slot.at, slot.yaw);
         let middle = car.middle(&fleet.models[slot.model]);
         let bundle = car_bundle(&fleet, slot.model, slot.paint, Keeper::Nobody, CORE, middle, slot.yaw, Motion::Still);
-        let entity = commands.spawn(bundle).id();
+        let mut spawned = commands.spawn(bundle);
+        as_bike(&mut spawned, &fleet, slot.model, middle, slot.yaw);
+        let entity = spawned.id();
         slot.car = Some(entity);
         game.vehicles.push(crate::game::Vehicle { entity, car, model: slot.model, paint: slot.paint });
     }
@@ -361,7 +379,9 @@ fn keep_house(
         let far = middle.distance_squared(centre.0) > 120.0 * 120.0;
         if slot.car.is_none() && far && cars.iter().all(|c| c.1.at.distance_squared(middle) > 30.0) {
             let bundle = car_bundle(&fleet, slot.model, slot.paint, Keeper::Nobody, CORE, middle, slot.yaw, Motion::Still);
-            slot.car = Some(commands.spawn(bundle).id());
+            let mut spawned = commands.spawn(bundle);
+            as_bike(&mut spawned, &fleet, slot.model, middle, slot.yaw);
+            slot.car = Some(spawned.id());
         }
     }
     let unseen = |at: Vec3| {
@@ -475,6 +495,7 @@ type CarRow = (
     &'static mut Car,
     &'static Owner,
     Option<&'static Handling>,
+    Option<&'static mut Bike>,
 );
 type PersonRow = (
     Entity,
@@ -511,10 +532,13 @@ fn move_all(
     let sim = &mut moves.sim;
     sim.clear();
     let grip = 1.0 - 0.3 * weather.wet.clamp(0.0, 1.0);
-    for (entity, body, motion, pedals, vehicle, built, mut car, owner, handling) in &mut cars {
+    for (entity, body, motion, pedals, vehicle, built, mut car, owner, handling, mut bike) in &mut cars {
         let model = &fleet.models[built.model];
         if *motion == Motion::Guided {
             car.follow(model, body.at, body.yaw, flat(body.velocity), clock.dt);
+            if let (Some(bike), Some(parts)) = (&mut bike, &model.bike) {
+                ride::follow(&mut car, bike, parts.spec, clock.dt);
+            }
         } else {
             if !same(car.middle(model), body.at) || car.yaw != body.yaw {
                 car.set_middle(model, body.at, body.yaw);
@@ -524,6 +548,13 @@ fn move_all(
             }
         }
         let alive = vehicle.seats[0].is_some_and(|e| !dead.contains(e));
+        if let Some(bike) = &mut bike
+            && alive
+            && bike.fall.is_some()
+            && bike.still()
+        {
+            bike.pick_up();
+        }
         let runs = vehicle.shape > 0.0;
         let mut copy = car.clone();
         copy.grip = grip * handling.map_or(1.0, |h| h.grip);
@@ -537,6 +568,7 @@ fn move_all(
             entity,
             model: built.model,
             car: copy,
+            bike: bike.map(|b| b.clone()),
             pedals: car::Pedals { drive: if runs { pedals.drive } else { 0.0 }, steer: -pedals.steer, handbrake: pedals.handbrake },
             motion,
             driven: alive || vehicle.seats[0].is_none() && owner.0 != CORE,
@@ -589,12 +621,15 @@ fn move_all(
     sim.step(&fleet.models, &town.solids, flat(centre.0), clock.dt);
 
     for a in &sim.autos {
-        let Ok((_, mut body, mut motion, _, _, mut built, mut car, ..)) = cars.get_mut(a.entity) else { continue };
+        let Ok((_, mut body, mut motion, _, _, mut built, mut car, _, _, bike)) = cars.get_mut(a.entity) else { continue };
         if a.moved {
             let v = a.car.velocity;
             (body.at, body.yaw) = (a.car.middle(&fleet.models[a.model]), a.car.yaw);
             body.velocity = Vec3::new(v.x, 0.0, v.y);
             *car = a.car.clone();
+            if let (Some(mut bike), Some(moved)) = (bike, &a.bike) {
+                bike.clone_from(moved);
+            }
         }
         motion.set_if_neq(a.motion);
         if built.coasting && !a.coasting {
@@ -631,15 +666,31 @@ fn move_all(
     moves.took = began.elapsed();
 }
 
-/// People in cars go where the car goes.
+type Carried = (Entity, &'static Seated, &'static mut Body, &'static mut Walker, &'static mut Act, Option<&'static mut Rides>, Has<Dead>);
+
+/// People in cars go where the car goes, and on bikes hands and feet too.
 fn carry_seated(
+    mut commands: Commands,
+    moves: Res<Moves>,
     fleet: Res<Fleet>,
-    cars: Query<(&Car, &Built), Without<Person>>,
-    mut people: Query<(&Seated, &mut Body, &mut Walker, &mut Act, Has<Dead>), With<Person>>,
+    cars: Query<(&Car, &Built, &Motion, Option<&Bike>), Without<Person>>,
+    mut people: Query<Carried, With<Person>>,
+    off: Query<Entity, (With<Rides>, Without<Seated>)>,
 ) {
-    for (seated, mut body, mut walker, mut act, dead) in &mut people {
-        let Ok((car, built)) = cars.get(seated.car) else { continue };
+    for e in &off {
+        commands.entity(e).try_remove::<Rides>();
+    }
+    for (who, seated, mut body, mut walker, mut act, rides, dead) in &mut people {
+        let Ok((car, built, motion, bike)) = cars.get(seated.car) else { continue };
         let model = &fleet.models[built.model];
+        if let (Some(bike), Some(parts)) = (bike, &model.bike) {
+            let ahead = if *motion == Motion::Guided { 0.0 } else { moves.sim.ahead() };
+            let now = ride::rides(bike, parts.spec, seated.seat, ahead);
+            match rides {
+                Some(mut old) => *old = now,
+                None => _ = commands.entity(who).try_insert(now),
+            }
+        }
         let place = car.middle(model) + Quat::from_rotation_y(car.yaw) * doors::seat_place(model, seated.seat);
         if !same(body.at, place) || body.yaw != car.yaw || flat(body.velocity) != car.velocity {
             (body.at, body.yaw) = (place, car.yaw);
@@ -655,7 +706,7 @@ fn carry_seated(
 /// Copies what the screen and the tests need to know about the player and the cars into [`Game`], and places the camera.
 fn follow_player(
     clock: Res<Clock>,
-    held: Res<Held>,
+    (held, cover): (Res<Held>, Option<Res<InCover>>),
     moves: Res<Moves>,
     town: Res<Town>,
     mut game: ResMut<Game>,
@@ -698,7 +749,7 @@ fn follow_player(
     if shoots {
         game.eye.idle = 0.0;
     }
-    game.look(clock.dt, moves.sim.ahead(), held.aiming);
+    game.look(clock.dt, moves.sim.ahead(), held.aiming, cover.and_then(|c| c.0));
     let (sy, cy) = game.eye.yaw.sin_cos();
     let (sp, cp) = game.eye.pitch.sin_cos();
     *view = View { eye: game.eye.place, forward: Vec3::new(sy * cp, -sp, cy * cp) };
@@ -814,9 +865,8 @@ impl Plugin for CorePlugin {
                 )
                     .chain()
                     .in_set(Between::Answer),
-                (move_all, carry_seated, follow_player).chain().in_set(Between::Drive),
+                (move_all, carry_seated, follow_player, place_transforms).chain().in_set(Between::Drive),
                 tell.in_set(Phase::Contact),
-                place_transforms.in_set(Phase::Show),
             ),
         );
     }

@@ -9,7 +9,7 @@ use oc_city::{
 use oc_contract::*;
 use oc_figures::{
     plugin::{Drawn, FiguresPlugin},
-    wants::{FigureMesh, Lies, Loose, Muzzle, Wields},
+    wants::{Afloat, CarAim, FigureMesh, Lies, Loose, Muzzle, Perch, Rides, Wields},
 };
 use std::{path::PathBuf, sync::Arc};
 
@@ -105,4 +105,29 @@ fn the_shot_fall_and_get_up_and_guns_have_an_end() {
     *app.world_mut().get_mut::<Act>(who).unwrap() = Act::Move;
     run(&mut app, 5);
     assert!(app.world().get::<Lies>(who).is_none(), "on the way up");
+}
+
+#[test]
+fn guns_come_out_of_the_window_and_stay_out_of_the_water() {
+    let mut app = game();
+    let car = app.world_mut().spawn(Body { at: Vec3::Z * 2.0, half: Vec3::new(0.95, 0.7, 2.2), ..default() }).id();
+    let hips = Vec3::new(0.36, 0.5, 2.0);
+    let who = person(&mut app, Role::Criminal, hips, Act::Aim(0.0));
+    let from = hips + Vec3::new(0.79, 0.55, 0.45);
+    app.world_mut().entity_mut(who).insert((Wields("pistol"), Seated { car, seat: 0 }, CarAim { from, way: Vec3::X }));
+    run(&mut app, 40);
+    let muzzle = app.world().get::<Muzzle>(who).expect("a gun out of the window has a muzzle").0;
+    assert!(muzzle.x > from.x, "{muzzle}");
+
+    // Over to a boat, at the helm.
+    let feet = [0.14f32, -0.14].map(|x| Vec3::new(x, 0.0, 2.0));
+    let hands = [0.18f32, -0.18].map(|x| Vec3::new(x, 1.1, 2.4));
+    let rides = Rides { pose: Perch::Stand, seat: Vec3::new(0.0, 0.93, 2.0), turn: Quat::IDENTITY, hands, feet, torso_lean: 0.0 };
+    app.world_mut().entity_mut(who).remove::<CarAim>().insert((Act::Sit, rides));
+    run(&mut app, 40);
+    assert!(app.world().get::<Muzzle>(who).is_none(), "the gun is put away");
+
+    app.world_mut().entity_mut(who).remove::<(Seated, Rides)>().insert((Act::Aim(0.0), Afloat { surface: 1.4, ..default() }));
+    run(&mut app, 10);
+    assert!(app.world().get::<Muzzle>(who).is_none(), "swimmers hold nothing");
 }

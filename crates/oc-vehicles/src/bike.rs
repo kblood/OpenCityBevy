@@ -187,6 +187,38 @@ impl Bike {
         *self = Bike::new(at, yaw);
     }
 
+    /// Nobody holds it: it falls over where it is.
+    pub fn lay_down(&mut self) {
+        self.throw(Fall::Leaned);
+    }
+
+    /// It stands on its stand or lies on its side, and nothing moves any more.
+    pub fn still(&self) -> bool {
+        let settled = if self.fall.is_some() {
+            self.lean.abs() > DOWN_LEAN - 0.02
+        } else {
+            self.foot_down && (self.lean - FOOT_LEAN).abs() < 0.02 && self.pitch == 0.0
+        };
+        settled && self.velocity.length() < 0.05 && self.yaw_rate.abs() < 0.05 && self.drop == 0.0
+    }
+
+    /// Somebody else moves it, for example along a lane: leans it into its turns and rolls the wheels.
+    pub fn follow(&mut self, spec: &BikeSpec, at: Vec3, yaw: f32, velocity: Vec2, yaw_rate: f32, dt: f32) {
+        (self.at, self.yaw, self.velocity, self.yaw_rate) = (at, yaw, velocity, yaw_rate);
+        let speed = self.speed();
+        self.foot_down = speed.abs() < 0.13;
+        let held = (yaw_rate * speed / G).atan().clamp(-spec.max_lean, spec.max_lean);
+        let lean = if self.foot_down { FOOT_LEAN } else { held };
+        self.lean += (lean - self.lean) * (6.0 * dt).min(1.0);
+        let steer = if speed > 1.0 { (yaw_rate * spec.wheelbase / speed).atan() } else { 0.0 };
+        self.steer += (steer.clamp(-0.5, 0.5) - self.steer) * (8.0 * dt).min(1.0);
+        for (turn, radius) in self.turn.iter_mut().zip(spec.radius) {
+            *turn = (*turn + speed / radius * dt) % TAU;
+        }
+        self.tread = [speed; 2];
+        (self.pitch, self.fall, self.impact) = (0.0, None, 0.0);
+    }
+
     /// The whole step: riding, walls and ground. `grip` is 1 on dry asphalt.
     pub fn step(&mut self, spec: &BikeSpec, ride: Ride, grip: f32, world: &World, dt: f32) {
         self.impact = 0.0;

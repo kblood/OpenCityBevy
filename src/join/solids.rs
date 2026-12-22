@@ -23,6 +23,19 @@ impl Hidden {
     }
 }
 
+/// The broken street lamps: their key and where the bulb was. The ground's baked light is taken away there.
+#[derive(Resource, Default)]
+pub struct Dark(pub Vec<(IVec2, Vec2)>);
+impl Dark {
+    /// The nearest four, as the shader takes them; an unused place is far outside the city.
+    pub fn nearest(&self, eye: Vec2) -> [Vec4; 2] {
+        let mut bulbs: Vec<Vec2> = self.0.iter().map(|l| l.1).collect();
+        bulbs.sort_by(|a, b| a.distance_squared(eye).total_cmp(&b.distance_squared(eye)));
+        bulbs.resize(4, Vec2::splat(1e5));
+        [bulbs[0].extend(bulbs[1].x).extend(bulbs[1].y), bulbs[2].extend(bulbs[3].x).extend(bulbs[3].y)]
+    }
+}
+
 /// Changes the solids in place. `Town` is not marked as changed: that means a new city.
 pub fn edit(town: &mut ResMut<Town>, game: &mut Game, change: impl FnOnce(&mut World)) {
     // With one owner nothing is copied.
@@ -38,21 +51,32 @@ pub fn change(
     game: Option<ResMut<Game>>,
     mut changes: MessageReader<ChangeSolids>,
     mut hidden: ResMut<Hidden>,
+    mut dark: ResMut<Dark>,
 ) {
     let (Some(mut town), Some(mut game)) = (town, game) else { return };
     if changes.is_empty() {
         return;
     }
+    let city = town.city.clone();
     edit(&mut town, &mut game, |world| {
         for c in changes.read() {
             match c {
                 ChangeSolids::Hide { at, .. } => {
                     world.hide(*at);
-                    hidden.0.insert(Hidden::key(*at));
+                    let key = Hidden::key(*at);
+                    if !hidden.0.insert(key) {
+                        continue;
+                    }
+                    let lamp = city.tiles.iter().flat_map(|t| &t.lamps).find(|l| Hidden::key(Vec2::new(l.x, l.z)) == key);
+                    if let Some(l) = lamp {
+                        dark.0.push((key, Vec2::new(l.bulb[0], l.bulb[2])));
+                    }
                 }
                 ChangeSolids::Show { at, .. } => {
                     world.show(*at);
-                    hidden.0.remove(&Hidden::key(*at));
+                    let key = Hidden::key(*at);
+                    hidden.0.remove(&key);
+                    dark.0.retain(|l| l.0 != key);
                 }
                 ChangeSolids::Put { key, solid } => world.put(*key, *solid),
                 ChangeSolids::Remove { key } => world.remove(*key),
@@ -62,7 +86,7 @@ pub fn change(
 }
 
 /// Keys of our own, far from those of the vehicles.
-fn key(name: &str, i: usize) -> u64 {
+pub fn key(name: &str, i: usize) -> u64 {
     let mut h = DefaultHasher::new();
     (CORE, name, i).hash(&mut h);
     h.finish() | 1 << 63

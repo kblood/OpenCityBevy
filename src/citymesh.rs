@@ -116,7 +116,7 @@ fn add_tree(big: &mut Builder, t: &Tree) {
     let bark = Paint::new(0x5c4a3a, Layer::Bark);
     let leaf = |k: f32| Paint { colour: dark(t.crown, 1.15 * k), ..Paint::new(0, Layer::Leaf) };
     let trunk = 0.09 + 0.05 * t.scale;
-    big.cone(foot, trunk * 1.25, trunk * 0.8, height * 0.45, 5, t.yaw, bark, false);
+    big.trunk(foot, trunk * 1.25, trunk * 0.8, height * 0.45, 5, bark);
     if t.species == 1 {
         // A slim, stepped crown.
         for (k, (y, w)) in [(0.24, 0.17), (0.46, 0.14), (0.68, 0.10)].into_iter().enumerate() {

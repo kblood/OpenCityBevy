@@ -77,19 +77,58 @@ pub struct Watch {
 #[derive(Resource, Clone, Debug, Default)]
 pub struct RedLanes(pub HashSet<String>);
 
-/// The police helicopter, next to its `Body` (the middle of the cabin). **Core draws it** from [`shapes::HELICOPTER`],
-/// [`shapes::ROTOR`] and [`shapes::TAIL`], with a cone of light from it to `beam` while `lit`. **Sound** hums `rotor` on it.
-#[derive(Component, Clone, Copy, Debug)]
+/// The police helicopter, next to its `Body` (the middle of the cabin, [`crate::heli::SKID`] above its skids; the origin of the
+/// model file is on the ground, so draw that at `Body::at - Vec3::Y * SKID`). **Core draws** the model [`HELICOPTER_MODEL`], turning
+/// its parts `main_rotor` and `tail_rotor` while `turns`; until that file is there, the boxes [`shapes::HELICOPTER`],
+/// [`shapes::ROTOR`] and [`shapes::TAIL`]. While `lit` a cone of light goes from it to `beam`. **Sound** hums `rotor` on it while
+/// `turns`, and its gunner's `Fired` come from this entity: core gives it `Wields("smg")` for the right bang.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
 pub struct Helicopter {
-    /// Where the light falls on the ground.
+    /// Where the light falls.
     pub beam: Vec3,
     pub lit: bool,
+    /// Nose down and right side down are positive, in radians.
+    pub pitch: f32,
+    pub roll: f32,
+    /// The rotors turn. Not on the pad, and not in a wreck.
+    pub turns: bool,
+    /// Shot down and lying there: **core makes it solid** while it does. This crate removes it later, when nobody looks.
+    pub wreck: bool,
 }
 impl Helicopter {
     /// The turn of the big rotor at a time, in radians.
     pub fn rotor(seconds: f64) -> f32 {
         ((seconds * 34.0) % std::f64::consts::TAU) as f32
     }
+}
+pub const HELICOPTER_MODEL: &str = "osprey_heli";
+/// Where the light is in the model's own frame (+z ahead, +x left, origin on the ground). It shines along +z: turn it to `beam`.
+pub const LAMP: Vec3 = Vec3::new(0.5, 0.36, 1.78);
+
+/// The middle of the pad on the flat roof of the police station, and the heading of a helicopter there. **Core draws** the pad.
+pub const PAD: (Vec2, f32) = (Vec2::new(227.7, 155.2), std::f32::consts::FRAC_PI_2);
+
+/// What hides the player from the police besides walls. **Core writes it** from water (diving) and from houses one can go into.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Concealed {
+    pub under_water: bool,
+    pub indoors: bool,
+}
+
+/// Where soldiers fight, as circles (middle, radius); empty without them. **Core writes it** from the army. The police wait outside,
+/// put no roadblock there, and their gunner does not shoot into it.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct ArmyFront(pub Vec<(Vec2, f32)>);
+
+/// A round from the police helicopter hit the car, boat or aircraft somebody sits in. **Vehicles, boats and aircraft answer**; core
+/// passes it on as their own message for a shot. `amount` is on the scale of a person's health.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct HitCar {
+    pub car: Entity,
+    pub by: Entity,
+    pub amount: f32,
+    pub at: Vec3,
+    pub way: Vec3,
 }
 
 /// A spike strip on the road, next to its `Body`. **Core draws it** from [`shapes::strip`]. It is flat, so it is not a solid.
