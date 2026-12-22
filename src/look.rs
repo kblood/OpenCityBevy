@@ -85,6 +85,9 @@ pub struct Retro {
     #[texture(3)]
     #[sampler(4)]
     pub baked: Handle<Image>,
+    /// Four broken street lamps, two in each vector.
+    #[uniform(5)]
+    pub dark: [Vec4; 2],
 }
 
 const NORMAL_LAYER: MeshVertexAttribute = MeshVertexAttribute::new("NormalLayer", 7_304_188_201, VertexFormat::Snorm8x4);

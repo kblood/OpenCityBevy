@@ -147,6 +147,8 @@ fn fog_at(distance: f32) -> f32 {
 @group(constants::MATERIAL_BIND_GROUP) @binding(2) var skins_sampler: sampler;
 @group(constants::MATERIAL_BIND_GROUP) @binding(3) var baked: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(4) var baked_sampler: sampler;
+// Four broken street lamps, two in each vector.
+@group(constants::MATERIAL_BIND_GROUP) @binding(5) var<uniform> dark: array<vec4<f32>, 2>;
 
 // Vertex codes; the same list is in src/look.rs.
 const LIT_WARM: u32 = 1u;
@@ -203,7 +205,14 @@ fn vertex(v: Vertex) -> Varying {
 
 // Red: how much sun the ground misses. Green: street lamp light.
 fn ground_light(at: vec2<f32>) -> vec2<f32> {
-    return textureSampleLevel(baked, baked_sampler, at / 1360.0 + 0.5, 0.0).rg;
+    var light = textureSampleLevel(baked, baked_sampler, at / 1360.0 + 0.5, 0.0).rg;
+    // A broken lamp's own light is taken out again, as `citymesh::bake` put it in.
+    for (var i = 0u; i < 2u; i++) {
+        let a = max(1.0 - dot(at - dark[i].xy, at - dark[i].xy) / 132.25, 0.0);
+        let b = max(1.0 - dot(at - dark[i].zw, at - dark[i].zw) / 132.25, 0.0);
+        light.y -= a * a + b * b;
+    }
+    return max(light, vec2<f32>(0.0));
 }
 
 // Rings of raindrops: how they tilt the water.

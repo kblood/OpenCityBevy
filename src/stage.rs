@@ -6,7 +6,7 @@ use crate::{
     citymesh,
     core::{Built, Fleet},
     game::{Arrived, Game, Loader, car_file},
-    join::shapes::ShapesPlugin,
+    join::{shapes::ShapesPlugin, solids::Dark},
     look::*,
     window_check::FreeMouse,
 };
@@ -186,6 +186,7 @@ fn setup(
         look: Look::default(),
         skins: images.add(skins(&skin_data)),
         baked: images.add(citymesh::bake_image(vec![0; 2 * 4 * 4], 4)),
+        dark: [Vec4::splat(1e5); 2],
     });
     let mut add = |(mesh, bounds): (Mesh, Aabb)| (Mesh3d(meshes.add(mesh)), MeshMaterial3d(retro.clone()), bounds, NoAutoAabb);
 
@@ -295,6 +296,7 @@ fn show_world(
     fleet: Res<Fleet>,
     stage: Res<Stage>,
     light: Res<sky::Light>,
+    broken: Res<Dark>,
     settings: Res<Settings>,
     mut picture: ResMut<sky::Picture>,
     mut materials: ResMut<Assets<Retro>>,
@@ -331,10 +333,11 @@ fn show_world(
         rows[last] = (h.beam + Vec3::Y * 2.5).extend(11.0);
         rows[last + 1] = Vec4::new(1.0, 1.0, 0.92, 0.0) * (0.25 + 1.3 * light.look.night);
     }
+    let at = Vec2::new(eye.translation.x, eye.translation.z);
     if let Some(mut m) = materials.get_mut(&stage.retro) {
         m.look.rows = rows;
+        m.dark = broken.nearest(at);
     }
-    let at = Vec2::new(eye.translation.x, eye.translation.z);
     for (patch, mut visible) in &mut patches {
         // Buildings lean out of their chunk by up to half their size.
         let reach = if patch.detail { DETAIL_DISTANCE + 46.0 } else { light.look.fog_end + 75.0 };

@@ -47,6 +47,7 @@ impl Plugin for JoinPlugin {
                     talk::gear.in_set(Phase::Show).run_if(resource_exists::<Town>),
                 ),
             )
-            .init_resource::<solids::Hidden>();
+            .init_resource::<solids::Hidden>()
+            .init_resource::<solids::Dark>();
     }
 }
