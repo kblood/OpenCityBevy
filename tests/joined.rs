@@ -1,16 +1,27 @@
 //! What only shows when all systems play together, in the real city. Needs the city: `node tools/fetch-assets.mjs`.
 
 use bevy::{
+    ecs::schedule::{Schedules, SingleThreadedExecutor},
     input::{ButtonState, keyboard::KeyboardInput},
     prelude::*,
+    tasks::{AsyncComputeTaskPool, block_on},
     time::TimeUpdateStrategy,
 };
 use oc_contract::*;
-use opencity_bevy::{core::Between, doors::Invented, game::Game, start};
+use opencity_bevy::{
+    core::Between,
+    doors::Invented,
+    game::{Game, Loader},
+    start,
+};
 use std::{
+    collections::hash_map::DefaultHasher,
+    hash::{Hash, Hasher},
     io::Write,
+    panic::{AssertUnwindSafe, catch_unwind, resume_unwind},
     path::Path,
-    time::{Duration, Instant},
+    process::Command,
+    time::Duration,
 };
 
 #[derive(Resource, Default)]
@@ -23,10 +34,75 @@ fn hear(mut heard: ResMut<Heard>, mut crimes: MessageReader<Crime>, mut setbacks
     heard.setbacks += setbacks.read().count();
 }
 
+/// One frame, and whatever it gave another thread to work out. In the game such a result arrives when it is ready; here always at
+/// the next frame, so that the speed of the computer does not decide what happens.
+fn step(app: &mut App) {
+    app.update();
+    // There is one worker, which takes everything in turn: when this is done, so is all that was asked before.
+    block_on(AsyncComputeTaskPool::get().spawn(async {}));
+    let world = app.world_mut();
+    let second = world.resource::<Trace>().0.len() * 30;
+    world.resource_mut::<Frames>().0 += 1;
+    if world.resource::<Frames>().0 >= second {
+        let line = picture(world);
+        world.resource_mut::<Trace>().0.push(line);
+    }
+}
 fn run(app: &mut App, seconds: f32) {
     for _ in 0..(seconds * 30.0) as usize {
-        app.update();
+        step(app);
     }
+}
+
+#[derive(Resource, Default)]
+struct Frames(usize);
+/// What the city looked like, once a second.
+#[derive(Resource, Default)]
+struct Trace(Vec<String>);
+/// Everybody and every car to the last bit, by kind, so that two lives can be compared.
+fn picture(world: &mut World) -> String {
+    let mut all: Vec<_> = world
+        .query::<(Entity, &Body, Has<Person>, Has<Vehicle>, Option<&Act>, Option<&Health>)>()
+        .iter(world)
+        .map(|(e, b, person, car, act, health)| {
+            let v = [b.at.x, b.at.y, b.at.z, b.yaw, b.velocity.x, b.velocity.z, health.map_or(0.0, |h| h.now)].map(f32::to_bits);
+            (if person { 0 } else { 1 + !car as usize }, e.to_bits(), v, act.map(|a| format!("{a:?}")))
+        })
+        .collect();
+    all.sort();
+    let mut kinds = [(); 3].map(|()| (0, DefaultHasher::new()));
+    for one in &all {
+        kinds[one.0].0 += 1;
+        one.hash(&mut kinds[one.0].1);
+    }
+    let [people, cars, rest] = kinds.map(|(n, hash)| format!("{n} {:016x}", hash.finish()));
+    format!("people {people}, cars {cars}, others {rest}")
+}
+
+/// The city, with nothing in it that depends on how fast this computer is or how busy: all systems run in one fixed order on one
+/// thread, work for other threads is waited for, and the clock moves a thirtieth of a second a frame.
+fn city(assets: &Path) -> App {
+    let mut app = App::new();
+    start::add_bare(&mut app, assets, 3);
+    assert_eq!(AsyncComputeTaskPool::get().thread_num(), 1, "`step` counts on one worker");
+    start::add_game(&mut app, assets, true, true);
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(1.0 / 30.0)))
+        .init_resource::<Frames>()
+        .init_resource::<Trace>()
+        .init_resource::<Heard>()
+        .add_systems(Last, hear);
+    app.finish();
+    app.cleanup();
+    for (_, schedule) in app.world_mut().resource_mut::<Schedules>().iter_mut() {
+        schedule.set_executor(SingleThreadedExecutor::new());
+    }
+    app.world_mut().resource_mut::<Loader>().wait();
+    let ready = (0..60).any(|_| {
+        step(&mut app);
+        app.world().get_resource::<Game>().is_some_and(|g| g.ready)
+    });
+    assert!(ready, "the city never came");
+    app
 }
 fn at(app: &App, e: Entity) -> Vec3 {
     app.world().get::<Body>(e).unwrap().at
@@ -35,6 +111,11 @@ fn cash(app: &App) -> i64 {
     app.world().resource::<Wallet>().cash
 }
 
+/// Set for the second life: where it leaves what it saw.
+const TWIN: &str = "OPENCITY_TWIN";
+
+/// One life through all systems, lived twice at the same time: here, and in a process of its own with other addresses and other
+/// timing. Both must see the same city in every second, or a failure of this test would come and go.
 #[test]
 fn a_life_in_the_joined_city() {
     let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
@@ -42,24 +123,44 @@ fn a_life_in_the_joined_city() {
         println!("skipped: the city is not there");
         return;
     }
-    let mut app = App::new();
-    start::add_bare(&mut app, &assets, 3);
-    start::add_game(&mut app, &assets, true, true);
-    app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(1.0 / 30.0)))
-        .init_resource::<Heard>()
-        .add_systems(Last, hear);
-    app.finish();
-    app.cleanup();
-    let begin = Instant::now();
-    while !app.world().get_resource::<Game>().is_some_and(|g| g.ready) {
-        assert!(begin.elapsed().as_secs() < 90, "the city never came");
-        std::thread::sleep(Duration::from_millis(5));
-        app.update();
+    if let Some(file) = std::env::var_os(TWIN) {
+        let (lived, seen) = live(&assets);
+        std::fs::write(file, seen.join("\n")).unwrap();
+        return lived.unwrap_or_else(|why| resume_unwind(why));
     }
-    run(&mut app, 4.0);
-    side_places(&app);
+    let file = std::env::temp_dir().join(format!("opencity-twin-{}", std::process::id()));
+    let mut twin = Command::new(std::env::current_exe().unwrap());
+    twin.args(["--exact", "a_life_in_the_joined_city"]).env(TWIN, &file);
+    let twin = std::thread::spawn(move || twin.output());
+    let (lived, seen) = live(&assets);
+    let twin = twin.join().unwrap().expect("no second process");
+    let theirs = std::fs::read_to_string(&file).unwrap_or_default();
+    let _ = std::fs::remove_file(&file);
+    let theirs: Vec<&str> = theirs.lines().collect();
+    let differs = (0..seen.len().max(theirs.len())).find(|&i| seen.get(i).map(String::as_str) != theirs.get(i).copied());
+    let last = seen.last().map_or("", String::as_str);
+    let _ = writeln!(std::io::stderr(), "joined: {} seconds, at the end {last}; the first that differs: {differs:?}", seen.len());
+    if let Err(why) = lived {
+        resume_unwind(why);
+    }
+    if let Some(i) = differs {
+        panic!("second {i} is {:?} here and {:?} in the other process", seen.get(i), theirs.get(i));
+    }
+    assert!(twin.status.success(), "the other process: {}", String::from_utf8_lossy(&twin.stdout));
+}
+
+/// Whether the life went as it should, and what the city looked like in each of its seconds.
+fn live(assets: &Path) -> (std::thread::Result<()>, Vec<String>) {
+    let mut app = city(assets);
+    let lived = catch_unwind(AssertUnwindSafe(|| life(&mut app)));
+    (lived, std::mem::take(&mut app.world_mut().resource_mut::<Trace>().0))
+}
+
+fn life(app: &mut App) {
+    run(app, 4.0);
+    side_places(app);
     let me = app.world().resource::<Game>().me;
-    let (first, spawn) = (cash(&app), at(&app, me));
+    let (first, spawn) = (cash(app), at(app, me));
 
     // Crossings in the crowd's list follow the lights of the traffic.
     assert!(!app.world().resource::<oc_people::wants::WalkLights>().0.is_empty(), "nobody knows the lights");
@@ -76,43 +177,43 @@ fn a_life_in_the_joined_city() {
     // Beside the driver's door.
     let beside = body.at + Vec3::new(body.yaw.cos(), 0.0, -body.yaw.sin()) * (body.half.x + 0.6);
     world.write_message(Teleport { who: me, at: beside, yaw: body.yaw });
-    run(&mut app, 0.3);
+    run(app, 0.3);
     app.world_mut().write_message(GetIn { who: me, car: near, seat: 0, force: true });
-    run(&mut app, 6.0);
+    run(app, 6.0);
     let thefts = |app: &App| {
         let crimes = &app.world().resource::<Heard>().crimes;
         crimes.iter().filter(|c| c.by == me && matches!(c.kind, CrimeKind::CarTheft | CrimeKind::CarJacking)).count()
     };
     assert_eq!(app.world().get::<Seated>(me).map(|s| s.car), Some(near));
-    assert_eq!(thefts(&app), 1);
+    assert_eq!(thefts(app), 1);
 
     // An arrest costs once, and ends outside the station without stars.
     app.world_mut().write_message(GetOut { who: me, dive: false });
-    run(&mut app, 2.0);
+    run(app, 2.0);
     app.world_mut().write_message(oc_police::wants::Cuffed { who: me });
-    run(&mut app, 15.0);
+    run(app, 15.0);
     assert_eq!(app.world().resource::<Heard>().setbacks, 1);
-    let left = cash(&app);
+    let left = cash(app);
     assert!(left <= first, "{first} became {left}");
     assert_eq!(app.world().resource::<Wanted>().stars, 0);
-    run(&mut app, 15.0);
-    assert_eq!((cash(&app), app.world().resource::<Heard>().setbacks), (left, 1), "charged again");
+    run(app, 15.0);
+    assert_eq!((cash(app), app.world().resource::<Heard>().setbacks), (left, 1), "charged again");
 
     // A new game: the first place, the first money.
     app.world_mut().write_message(oc_hud::wants::NewGame);
-    run(&mut app, 2.0);
-    assert_eq!(cash(&app), oc_economy::money::STARTING_CASH);
-    assert!(at(&app, me).distance(spawn) < 6.0, "{} is not {spawn}", at(&app, me));
+    run(app, 2.0);
+    assert_eq!(cash(app), oc_economy::money::STARTING_CASH);
+    assert!(at(app, me).distance(spawn) < 6.0, "{} is not {spawn}", at(app, me));
 
-    photo(&mut app);
-    broken_off(&mut app, me);
-    boats(&mut app, me);
-    flight(&mut app, me);
-    drivers(&mut app, me);
-    supply(&mut app);
-    guards(&mut app, me);
-    reserved(&mut app);
-    bystanders(&mut app, me);
+    photo(app);
+    broken_off(app, me);
+    boats(app, me);
+    flight(app, me);
+    drivers(app, me);
+    supply(app);
+    guards(app, me);
+    reserved(app);
+    bystanders(app, me);
 }
 
 /// What the systems built into the city leaves the places of the side stories free, for people and for cars.
@@ -159,7 +260,7 @@ fn own(clock: Res<Clock>, view: Res<View>, mut own: ResMut<Own>) {
 fn key(app: &mut App, key_code: KeyCode, state: ButtonState) {
     let logical_key = bevy::input::keyboard::Key::Unidentified(bevy::input::keyboard::NativeKey::Unidentified);
     app.world_mut().write_message(KeyboardInput { key_code, logical_key, state, text: None, repeat: false, window: Entity::PLACEHOLDER });
-    app.update();
+    step(app);
 }
 fn tap(app: &mut App, code: KeyCode) {
     key(app, code, ButtonState::Pressed);
@@ -265,7 +366,7 @@ fn reserved(app: &mut App) {
     app.world_mut().write_message(PlaceThing { by: by.clone(), hideout: hideout.clone(), key: "k".into(), name: "ledger".into() });
     app.world_mut().write_message(SetTruce { hideout: hideout.clone(), on: true });
     app.insert_resource(Unarmed(true));
-    app.update();
+    step(app);
     assert!(app.world().resource::<oc_combat::wants::Unarmed>().0);
     run(app, 0.1);
     assert!(!app.world().resource::<oc_combat::wants::Unarmed>().0, "no mission is on");
@@ -356,11 +457,8 @@ fn guards(app: &mut App, me: Entity) {
     let away = (gate - place.at).with_y(0.0).normalize();
     app.world_mut().write_message(Teleport { who: me, at: gate + away * 12.0, yaw: 0.0 });
     let mut found = Vec::new();
-    // Their paths are worked out beside the game, in real time.
-    let begin = Instant::now();
-    while found.is_empty() && begin.elapsed().as_secs() < 20 {
+    for _ in 0..100 {
         run(app, 0.1);
-        std::thread::sleep(Duration::from_millis(2));
         let world = app.world_mut();
         found = world
             .query::<(Entity, &Owner, &oc_figures::wants::Colours)>()
@@ -368,6 +466,9 @@ fn guards(app: &mut App, me: Entity) {
             .filter(|g| g.1.0 == "hideouts")
             .map(|g| g.0)
             .collect();
+        if !found.is_empty() {
+            break;
+        }
     }
     assert!(!found.is_empty(), "nobody guards the depot");
     app.world_mut().write_message(oc_hideouts::wants::Sleep { who: found[0], seconds: 30.0 });
@@ -413,7 +514,7 @@ fn drivers(app: &mut App, me: Entity) {
         app.world_mut().write_message(Alarm { at: body.at, kind: AlarmKind::Gunshot, by: Some(me), reach: 80.0 });
         let mut seen = (false, false);
         for _ in 0..90 {
-            app.update();
+            step(app);
             let Ok(who) = app.world().get_entity(driver) else { break };
             seen.0 |= who.contains::<Seated>() && who.get::<Act>() == Some(&Act::HandsUp);
             seen.1 |= !who.contains::<Seated>();
@@ -443,7 +544,7 @@ fn drivers(app: &mut App, me: Entity) {
         app.world_mut().write_message(Crash { car, other: Some(mine), speed: 3.0, at: body.at });
         let mut out = false;
         for _ in 0..(18 * 30) {
-            app.update();
+            step(app);
             let world = app.world();
             let (Ok(auto), Ok(who)) = (world.get_entity(car), world.get_entity(driver)) else { break };
             out |= !who.contains::<Seated>() && who.get::<Act>() == Some(&Act::Talk);
@@ -472,7 +573,7 @@ fn broken_off(app: &mut App, me: Entity) {
     run(app, 0.2);
     app.world_mut().write_message(GetIn { who: me, car, seat: 0, force: true });
     let driver = (0..150).find_map(|_| {
-        app.update();
+        step(app);
         app.world_mut().query_filtered::<Entity, With<Invented>>().iter(app.world()).next()
     });
     let driver = driver.expect("nobody was pulled out");
@@ -482,7 +583,7 @@ fn broken_off(app: &mut App, me: Entity) {
     let mind = |app: &App| app.world().resource::<oc_people::plugin::People>().crowd.has(driver.to_bits());
     assert!(mind(app), "nobody looks after the driver");
     let gone = (0..240).any(|_| {
-        app.update();
+        step(app);
         app.world().get::<Body>(driver).is_none_or(|b| b.at.distance(stood) > 4.0)
     });
     assert!(gone, "the driver stands there for ever");
