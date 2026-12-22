@@ -544,7 +544,10 @@ fn bystanders(app: &mut App, me: Entity) {
         let (shots, people) = (&world.resource::<Shots>().0, world.resource::<People>());
         // Whoever is new in the city, not a driver who jumped out, came from outside the places known a moment ago.
         let new = people.crowd.minds.iter().filter(|m| tenth > 0 && !known.contains(&m.id));
-        strolled_in.extend(new.filter(|m| places.iter().any(|p: &oc_people::trouble::Place| p.at.distance(m.at) < p.radius)).map(|m| m.at));
+        strolled_in.extend(
+            new.filter(|m| places.iter().any(|p: &oc_people::trouble::Place| p.at.distance(m.at) < p.radius))
+                .map(|m| (tenth, m.at, m.doing)),
+        );
         known.extend(everybody);
         places = people.crowd.trouble.places.clone();
         if tenth % 5 == 0 {
