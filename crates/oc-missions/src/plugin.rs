@@ -58,7 +58,8 @@ impl Plugin for MissionsPlugin {
             .add_message::<HideoutNews>()
             .init_resource::<Hideouts>()
             .init_resource::<Noticed>()
-            .init_resource::<Unarmed>();
+            .init_resource::<Unarmed>()
+            .init_resource::<MapMark>();
         app.add_message::<DepotAlarm>().init_resource::<DepotRules>().init_resource::<StoryEnd>();
         app.add_message::<StartAt>().init_resource::<Step>();
         app.add_message::<AppOpened>().add_message::<BackToPhone>().init_resource::<PhoneApps>();
@@ -119,6 +120,8 @@ pub struct Desk {
     cab: Option<town::Cab>,
     /// Where a cab goes from here and for how much, worked out when the phone comes out.
     stops: Vec<(String, i64)>,
+    /// The player's mark on the map: a cab goes there too.
+    mark: Option<Vec2>,
     fire: crate::fire::Response,
     troupe: Troupe,
     street: strangers::Street,
@@ -141,6 +144,10 @@ struct Heard {
     blasts: Vec<(Entity, Vec2, f32)>,
     /// Hard knocks of cars.
     bumps: Vec<(Entity, f32)>,
+    /// Who hurt whom. A crash hurts everybody in the car, and nobody did it.
+    hurts: Vec<(Entity, Entity)>,
+    /// Which car ran into which, the faster one first, and how hard.
+    rams: Vec<(Entity, Entity, f32)>,
     /// Who got into which car, on which seat.
     entered: Vec<(Entity, Entity, u8)>,
     reserved: Vec<Reserved>,
@@ -219,6 +226,7 @@ fn think(mut desk: ResMut<Desk>, mut stage: Stage, elsewhere: Option<Res<crate::
         start_at(desk, &mut stage, &hero, &to);
     }
 
+    desk.mark = stage.map_mark.0;
     desk::think(desk, &mut stage, &hero);
     story::think(desk, &mut stage, &hero);
     strangers::think(desk, &mut stage, &hero);
@@ -246,6 +254,8 @@ fn think(mut desk: ResMut<Desk>, mut stage: Stage, elsewhere: Option<Res<crate::
     heard.shots.clear();
     heard.blasts.clear();
     heard.bumps.clear();
+    heard.hurts.clear();
+    heard.rams.clear();
     heard.entered.clear();
     heard.reserved.clear();
     heard.hideouts.clear();
@@ -307,7 +317,7 @@ fn hear(
     mut setbacks: MessageReader<Setback>,
     mut restored: MessageReader<Restored>,
     (mut fired, mut alarms, quiet): (MessageReader<Fired>, MessageReader<Alarm>, Query<&Muffled>),
-    mut crashes: MessageReader<Crash>,
+    (mut crashes, mut hurts): (MessageReader<Crash>, MessageReader<Hurt>),
     mut entered: MessageReader<GotIn>,
     mut reserved: MessageReader<Reserved>,
     mut hideouts: MessageReader<HideoutNews>,
@@ -321,7 +331,11 @@ fn hear(
     heard.shots.extend(fired.read().map(|f| (f.by, flat(f.from), flat(f.to), Muffled::reach(quiet.get(f.by).ok(), 40.0))));
     let blasts = alarms.read().filter(|a| a.kind == AlarmKind::Blast);
     heard.blasts.extend(blasts.filter_map(|a| Some((a.by?, flat(a.at), a.reach))));
-    heard.bumps.extend(crashes.read().map(|c| (c.car, c.speed)));
+    for c in crashes.read() {
+        heard.bumps.push((c.car, c.speed));
+        heard.rams.extend(c.other.map(|other| (c.car, other, c.speed)));
+    }
+    heard.hurts.extend(hurts.read().filter_map(|h| Some((h.by?, h.who))));
     heard.entered.extend(entered.read().map(|g| (g.who, g.car, g.seat)));
     heard.reserved.extend(reserved.read().cloned());
     heard.hideouts.extend(hideouts.read().cloned());

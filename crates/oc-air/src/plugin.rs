@@ -214,25 +214,22 @@ fn land_of<'a>(town: &'a Town, weather: &Weather) -> Land<'a> {
 
 // ---- the player's hands -------------------------------------------------------------------------------------------------
 
-fn read_sticks(pressed: Res<Pressed>, keys: Option<Res<ButtonInput<KeyCode>>>, pads: Query<&Gamepad>, mut sticks: ResMut<Sticks>) {
+fn read_sticks(pressed: Res<Pressed>, pads: Query<&Gamepad>, mut sticks: ResMut<Sticks>) {
     let mut new = Sticks::default();
     if pressed.focus == Focus::Game {
         let both = |plus: bool, minus: bool| f32::from(plus) - f32::from(minus);
-        let key = |k: KeyCode| keys.as_ref().is_some_and(|i| i.pressed(k));
         new.main = pressed.step.clamp(Vec2::NEG_ONE, Vec2::ONE);
-        new.turn = both(key(KeyCode::KeyE), key(KeyCode::KeyQ));
-        // Who sits has no key for running, so Shift is read here.
-        let less = key(KeyCode::ShiftLeft) || key(KeyCode::ShiftRight) || pressed.is(Action::Run) || pressed.is(Action::Crouch);
-        new.power = both(pressed.is(Action::Jump) || pressed.is(Action::Handbrake), less);
-        for pad in &pads {
-            let depth = |b: GamepadButton| pad.get(b).unwrap_or(0.0);
-            let power = depth(GamepadButton::RightTrigger2) - depth(GamepadButton::LeftTrigger2);
-            let turn = both(pad.pressed(GamepadButton::RightTrigger), pad.pressed(GamepadButton::LeftTrigger));
-            let main = pad.left_stick();
-            if power.abs() > 0.05 || turn != 0.0 || main.length() > 0.1 {
-                new = Sticks { main, turn, power, fine: true };
-            }
-        }
+        new.turn = pressed.fly.x;
+        // Under a parachute the player is on foot, as far as the keys know.
+        let hands = both(pressed.is(Action::Jump) || pressed.is(Action::Handbrake), pressed.is(Action::Run) || pressed.is(Action::Crouch));
+        new.power = if pressed.fly.y == 0.0 { hands } else { pressed.fly.y };
+        // A thumb moves a stick with care; keys are all or nothing.
+        let depth = |pad: &Gamepad, b| pad.get(b).unwrap_or(0.0);
+        new.fine = pads.iter().any(|pad| {
+            pad.left_stick().length() > 0.1
+                || [GamepadButton::RightTrigger2, GamepadButton::LeftTrigger2].iter().any(|b| depth(pad, *b) > 0.05)
+                || pad.any_pressed([GamepadButton::RightTrigger, GamepadButton::LeftTrigger])
+        });
     }
     sticks.set_if_neq(new);
 }
@@ -575,7 +572,7 @@ fn fly(
                 news.effect.write(Effect { kind: Fx::Splash, at, way: Vec3::Y * 4.0, size: 2.0 });
                 news.sound.write(PlaySound { name: "splash".into(), at: Some(at), volume: 1.0, pitch: 0.7 });
                 if mine {
-                    news.notice.write(Notice { text: "IT IS SINKING · F  GET OUT".into(), big: false, answer: false });
+                    news.notice.write(Notice { text: "IT IS SINKING · {enter}  GET OUT".into(), big: false, answer: false });
                 }
             }
             if a.craft.soaked > FLOODED {

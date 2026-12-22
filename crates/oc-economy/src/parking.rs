@@ -98,8 +98,30 @@ pub fn plan(slot: &Slot, index: usize, day: u32, hour: f32) -> Option<Parked> {
         return None;
     }
     let downtown = slot.district == District::Downtown;
-    let weights: [f32; 7] = if downtown { [36.0, 23.0, 18.0, 9.0, 7.0, 3.0, 4.0] } else { [43.0, 22.0, 19.0, 8.0, 1.0, 2.0, 5.0] };
-    let models = ["mote_hatch", "vireo_coupe", "halden_suv", "linden_saloon", "skarv_gt", "basalt_roadster", "pip_commuter"];
+    let weights: [f32; 17] = if downtown {
+        [36.0, 23.0, 18.0, 9.0, 7.0, 3.0, 4.0, 13.0, 3.0, 4.0, 3.0, 7.0, 3.0, 6.0, 4.0, 5.0, 1.0]
+    } else {
+        [43.0, 22.0, 19.0, 8.0, 1.0, 2.0, 5.0, 8.0, 10.0, 4.0, 5.0, 4.0, 7.0, 3.0, 1.0, 3.0, 2.0]
+    };
+    let models = [
+        "mote_hatch",
+        "vireo_coupe",
+        "halden_suv",
+        "linden_saloon",
+        "skarv_gt",
+        "basalt_roadster",
+        "pip_commuter",
+        "bobbin_city",
+        "harrow_pickup",
+        "marlow_cabrio",
+        "brannock_muscle",
+        "merrow_sedan",
+        "tarn_offroad",
+        "carter_van",
+        "sirel_sport",
+        "wisp_scooter",
+        "drover_chopper",
+    ];
     let mut left = chance(seed, n, 2) * weights.iter().sum::<f32>();
     let model = weights.iter().position(|w| {
         left -= w;

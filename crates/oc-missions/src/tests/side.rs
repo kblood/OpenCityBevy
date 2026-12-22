@@ -148,7 +148,9 @@ fn the_show_home_goes_as_it_was_prepared() {
             assert_eq!([has(6), has(7), has(8), has(9)], [crew == 0, crew == 0, crew == 0 && row == 0, crew == 1], "{why}");
             assert_eq!([has(10), has(12), has(13), has(15)], [seen, way_out == 0, way_out == 0, way_out == 1], "{why}");
             let sideboard = if crew == 0 && row == 0 { 900 } else { 0 };
-            assert_eq!(pay, 3300 + sideboard + if seen { 0 } else { 500 }, "{why}");
+            // By the front door the alarm goes in any case: nothing for being quiet.
+            let quiet = if way_in == 1 && !seen { 500 } else { 0 };
+            assert_eq!(pay, 3300 + sideboard + quiet, "{why}");
         }
     }
 }
@@ -174,7 +176,8 @@ fn the_wages_go_as_they_were_prepared() {
             assert_eq!([has(7), has(8), has(9)], [crew == 1, crew == 1, crew == 1 && row == 0], "{why}");
             assert_eq!([has(12), has(14)], [way_out == 0, way_out == 1], "{why}");
             let lost_bag = if crew == 1 && row == 1 { 700 } else { 0 };
-            assert_eq!(pay, 3900 - lost_bag + if seen { 0 } else { 500 }, "{why}");
+            let quiet = if way_in == 1 && !seen { 500 } else { 0 };
+            assert_eq!(pay, 3900 - lost_bag + quiet, "{why}");
         }
     }
 }
@@ -192,6 +195,66 @@ fn a_preparation_costs_what_it_makes_easier() {
     assert_eq!(pay("second-chair", "gus") - pay("second-chair", "dot"), 400);
     assert_eq!(pay("the-way-home", "road"), pay("the-way-home", "water"));
     assert_eq!(pay("soft-landing", "air"), pay("soft-landing", "road"));
+}
+
+/// Whether somebody or a car of the mission has a part from this goal on, whatever was chosen before it.
+fn has_part(m: &Mission, id: &str, goal: usize) -> bool {
+    let chosen: Vec<String> =
+        m.goals.iter().flat_map(|g| g.conditions()).filter(|c| !c.starts_with('!') && *c != SEEN).map(String::from).collect();
+    [chosen, Vec::new()].into_iter().any(|tags| {
+        let mut run = Run::new(Arc::new(m.clone()), &made_up(m), tags).expect("all places");
+        run.goal = goal;
+        run.needs_person(id)
+    })
+}
+
+/// Whoever has no part walks off at the next goal: at once, or in the middle of what they say.
+#[test]
+fn nobody_comes_for_nothing_or_leaves_while_they_speak() {
+    let plain = |name: &str| {
+        let name = name.to_lowercase();
+        name.strip_prefix("the ").or(name.strip_prefix("a ")).unwrap_or(&name).to_string()
+    };
+    let mut wrong = Vec::new();
+    for m in missions().values().filter(|m| m.side.is_some()) {
+        let idle = m.people.iter().filter(|(id, p)| !has_part(m, id, p.from));
+        wrong.extend(idle.map(|(id, _)| format!("{}: {id} comes for nothing", m.id)));
+        for (n, g) in m.goals.iter().enumerate() {
+            let What::Talk { lines, .. } = &g.what else { continue };
+            if g.text.starts_with("Call ") {
+                continue;
+            }
+            let speakers: BTreeSet<String> = lines.iter().filter_map(|l| l.split_once(": ")).map(|l| plain(l.0)).collect();
+            for who in speakers {
+                let mut there = m.people.iter().filter(|(_, p)| plain(&p.name) == who && p.from <= n).peekable();
+                if there.peek().is_some() && !there.any(|(id, _)| has_part(m, id, n)) {
+                    wrong.push(format!("{}: {who} speaks in goal {} and leaves", m.id, n + 1));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
+/// Nobody has lost whom they are to follow before the first step.
+#[test]
+fn whoever_is_to_be_followed_is_in_sight_at_the_start() {
+    let mut walks = 0;
+    for (id, m) in missions() {
+        for (n, g) in m.goals.iter().enumerate() {
+            let What::Shadow { who, far, .. } = &g.what else { continue };
+            let last = m.goals[..n].iter().rev().find_map(|g| match &g.what {
+                What::Talk { with, .. } => with.first().and_then(|w| m.people[w].at.as_ref()),
+                What::Go { to, .. } | What::Deliver { to, .. } | What::Lead { to, .. } | What::Take { at: to, .. } => Some(to),
+                _ => None,
+            });
+            let (Some(Place::Point(from)), Some(Place::Point(at))) = (last, &m.people[who].at) else { continue };
+            let off = Vec2::from(*from).distance(Vec2::from(*at));
+            assert!(off <= *far, "{id}, goal {}: {off} m away, and {far} is too far", n + 1);
+            walks += 1;
+        }
+    }
+    assert!(walks >= 3, "{walks}");
 }
 
 /// Against the table of `docs/ECONOMY.md`: worth the way, and no better than the story.

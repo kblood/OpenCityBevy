@@ -97,7 +97,7 @@ fn knees(mut commands: Commands, down: Query<Entity, Added<Kneels>>, mut up: Rem
 fn hiss(mut commands: Commands, nozzles: Query<(Entity, &Nozzle), Changed<Nozzle>>) {
     for (e, nozzle) in &nozzles {
         if nozzle.open {
-            commands.entity(e).try_insert(Hum { sound: "wash", volume: 1.0, pitch: 1.3 });
+            commands.entity(e).try_insert(Hum { sound: "hose", volume: 1.0, pitch: 1.0 });
         } else {
             commands.entity(e).try_remove::<Hum>();
         }

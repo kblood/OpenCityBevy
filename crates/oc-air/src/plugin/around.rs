@@ -192,9 +192,9 @@ pub(super) fn welcome(
             continue;
         }
         let text = match kind {
-            Kind::Heli => "SPACE UP · SHIFT DOWN · W S A D LEAN · Q E TURN",
-            Kind::Plane => "W SPEED UP, THEN S LIFTS OFF · SPACE AND SHIFT ARE THE THROTTLE · F JUMPS OUT",
-            Kind::Seaplane => "W SPEED UP ON THE WATER, THEN S LIFTS OFF · SHIFT LESS THROTTLE",
+            Kind::Heli => "{fly-up} UP · {fly-down} DOWN · {move} LEAN · {fly-left} {fly-right} TURN",
+            Kind::Plane => "{forward} SPEED UP, THEN {back} LIFTS OFF · {fly-up} AND {fly-down} ARE THE THROTTLE · {enter} JUMPS OUT",
+            Kind::Seaplane => "{forward} SPEED UP ON THE WATER, THEN {back} LIFTS OFF · {fly-down} LESS THROTTLE",
         };
         notice.write(Notice { text: text.into(), big: false, answer: false });
     }

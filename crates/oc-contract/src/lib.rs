@@ -110,6 +110,8 @@ pub struct Pressed {
     /// x to the right, y forward.
     pub step: Vec2,
     pub look: Vec2,
+    /// In an aircraft: x turns it to the right, y is up or more throttle, each from -1 to 1. Zero everywhere else.
+    pub fly: Vec2,
     /// Who has the keys. While it is not `Game`, core ignores steps and systems ignore game actions.
     pub focus: Focus,
 }
@@ -125,6 +127,8 @@ impl Pressed {
 pub enum Focus {
     #[default]
     Game,
+    /// A game within the game has the keys, such as a throw at the hoop. The view still turns, and the city goes on.
+    Play,
     /// A shop, the phone or another menu is open.
     Menu,
     Paused,
@@ -166,6 +170,16 @@ pub struct Held {
     pub spare: u32,
     pub aiming: bool,
 }
+impl Held {
+    /// Something that hurts. A smoke can or a road flare in the hand is no more than empty hands.
+    pub fn harms(&self) -> bool {
+        !matches!(self.weapon.as_str(), "" | "smoke" | "flare")
+    }
+    /// Is somebody held at the point of it? Nobody puts their hands up for a smoke can or a road flare.
+    pub fn threatens(&self) -> bool {
+        self.aiming && self.harms()
+    }
+}
 
 /// Marks on the map. Each system replaces its own key and removes it when done.
 #[derive(Resource, Clone, Debug, Default)]
@@ -188,6 +202,18 @@ pub enum BlipIcon {
     Car,
     /// Something that flies stands there.
     Air,
+    /// Something goes on there now that is worth a visit: a market, a concert, a fair.
+    Event,
+    /// A stop of a bus line, or a bus.
+    Bus,
+    /// Something hidden that the player has found, or knows of.
+    Find,
+    /// Where the player lives.
+    Home,
+    /// Where one can work.
+    Work,
+    /// A ramp to jump, or the start or next gate of a time trial.
+    Sport,
 }
 
 /// The one-line hint ("F  GET IN"). Rebuilt each frame: cleared by core before `Think`; the highest rank is shown.
@@ -221,6 +247,10 @@ pub struct Menu {
     pub rows: Vec<MenuRow>,
     pub chosen: usize,
     pub note: String,
+}
+impl Menu {
+    /// The owner of a menu that cannot be left without choosing.
+    pub const MUST_CHOOSE: &str = "choice";
 }
 #[derive(Clone, Debug, Default)]
 pub struct MenuRow {
@@ -505,6 +535,16 @@ pub struct Notice {
     /// Others wait for their turn.
     pub answer: bool,
 }
+/// A short lesson for a new player, for when something happens for the first time. The HUD shows each `id` once in a saved game, when
+/// there is room, and keeps it to be read again under Help. Write it whenever it fits; it is no trouble to write it again.
+#[derive(Message, Clone, Debug)]
+pub struct Hint {
+    pub id: String,
+    /// One or two words.
+    pub title: String,
+    /// At most about sixty letters. `{interact}` stands for the player's own key; the names are in `oc-hud`'s `DOINGS`.
+    pub text: String,
+}
 /// A spoken line, shown as a subtitle.
 #[derive(Message, Clone, Debug)]
 pub struct Say {
@@ -740,6 +780,14 @@ mod tests {
             assert_eq!(x, b.unit());
             assert!((0.0..1.0).contains(&x));
         }
+    }
+
+    #[test]
+    fn only_what_does_harm_threatens() {
+        let held = |weapon: &str, aiming| Held { weapon: weapon.into(), aiming, ..Held::default() };
+        assert!(["pistol", "flaregun", "taser", "knife", "grenade", "firebottle"].iter().all(|w| held(w, true).threatens()));
+        assert!(["", "smoke", "flare"].iter().all(|w| !held(w, true).threatens()));
+        assert!(!held("pistol", false).threatens() && held("pistol", false).harms() && !held("flare", false).harms());
     }
 
     #[test]

@@ -283,6 +283,16 @@ fn search(
     let Some(middle) = middle else {
         // Nothing to look for: a stray officer walks off along the street.
         walk.face = Some(glance(body.yaw, now, cop.number));
+        if let Some(car) = unit.filter(|u| u.tipped).and_then(|_| p.car(cop.unit)) {
+            // Theirs only fell over. They go and stay beside it, and set it upright.
+            let (to, reach) = (at - car.plan.at, car.plan.half.length() + 1.5);
+            if to.length() > reach + 1.0 {
+                let beside = car.plan.at + to.normalize_or(Vec2::Y) * reach;
+                walk.face = None;
+                go(solids, cars, body, cop, walk, beside, 1.8, now, dt, plans);
+            }
+            return;
+        }
         if unit.is_none_or(|u| u.duty == Duty::Lost) {
             let from = p.mark.as_ref().map_or(at, |m| flat(m.at));
             go(solids, cars, body, cop, walk, at + (at - from).normalize_or(Vec2::Y) * 20.0, 1.4, now, dt, plans);

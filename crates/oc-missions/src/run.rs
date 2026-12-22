@@ -1,7 +1,7 @@
 //! One mission being played: which goal is on, whether it is reached or lost, and what a retry goes back to.
 
 use crate::{
-    map::Map,
+    map::{Map, forward},
     mission::{ESCAPE_RADIUS, FOLLOW_RADIUS, Goal, Guards, Mission, STOPPED, What, holds},
     stealth::{Pace, notices, suspicion},
 };
@@ -288,7 +288,15 @@ impl Run {
     /// What is paid beside the mission's own payment, for the picks and for not being seen.
     pub fn bonus(&self) -> i64 {
         let picked: i64 = self.mission.picks().filter(|p| self.tags.contains(&p.tag)).map(|p| p.pays).sum();
-        picked + if self.tags.contains(SEEN) { 0 } else { self.mission.quiet }
+        picked + if self.unseen() { self.mission.quiet } else { 0 }
+    }
+    /// Whether the player came by somebody without being noticed. Where nobody watches, or the alarm goes in any case, that is
+    /// nothing to be paid for.
+    fn unseen(&self) -> bool {
+        let m = &self.mission;
+        let any = |so: fn(&Goal) -> bool| m.goals.iter().any(|g| g.fits(&self.tags) && so(g));
+        let watched = m.hideout.is_some() || m.depot || any(|g| !g.watchers.is_empty() || matches!(g.what, What::Shadow { .. }));
+        watched && !self.tags.contains(SEEN) && !any(|g| g.guards == Some(Guards::Alarm))
     }
     /// Everybody who can notice the player during the present goal.
     pub fn watchers(&self) -> impl Iterator<Item = &String> {
@@ -469,7 +477,11 @@ impl Run {
 
     fn keep(&mut self, s: &Sight) {
         let cars = s.cars.iter().map(|(id, c)| (id.clone(), (c.at, c.yaw))).collect();
-        let people = s.people.iter().filter(|(_, p)| !p.dead).map(|(id, p)| (id.clone(), p.at)).collect();
+        // Whoever is to come along is beside the player after a retry, however far away they were left.
+        let brought = if let What::Lead { who, .. } = &self.now().what { who.as_slice() } else { &[] };
+        let behind = s.at - forward(s.yaw) * if s.driving.is_some() { 3.5 } else { 1.0 };
+        let place = |id: &String, at: Vec2| if brought.contains(id) && at.distance(s.at) > LOSE_LEAST { behind } else { at };
+        let people = s.people.iter().filter(|(_, p)| !p.dead).map(|(id, p)| (id.clone(), place(id, p.at))).collect();
         let (driving, tags) = (s.driving.clone(), self.tags.clone());
         self.check = Check { goal: self.goal, at: s.at, height: s.height, yaw: s.yaw, driving, cars, people, tags };
     }

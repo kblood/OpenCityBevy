@@ -15,6 +15,10 @@ use crate::{
 const LOOKS: f64 = 0.25;
 /// What the thrower's arm does at the very end.
 const SWINGS: f64 = 0.24;
+/// Whoever is farther than this from where they shouted does not throw: the arm was meant for that place.
+const STAYS: f32 = 1.2;
+/// The gas is this high over the ground, and so are the player's eyes.
+const EYES: f32 = 1.6;
 
 #[derive(Clone, Copy)]
 enum Doing {
@@ -57,6 +61,13 @@ pub struct Foes {
     cough_at: f64,
 }
 
+impl Foes {
+    /// Another game was loaded, maybe while this one was paused and [`plan`] did not run: it calls everything off when it next does.
+    pub fn start_anew(&mut self) {
+        self.look_at = f64::INFINITY;
+    }
+}
+
 /// One of a side, as seen in a look round.
 struct Member {
     id: Entity,
@@ -90,6 +101,7 @@ pub fn plan(
     mut foes: ResMut<Foes>,
     mut folk: Folk,
     owners: Query<&Owner>,
+    mut restored: MessageReader<Restored>,
     cars: Cars,
     mut luck: ResMut<Luck>,
     mut say: MessageWriter<Say>,
@@ -97,15 +109,22 @@ pub fn plan(
 ) {
     let (now, dt) = (clock.seconds, clock.dt);
     let foes = &mut *foes;
-    if foes.look_at > now + 1.0 {
-        // An older game was loaded.
-        *foes = Foes::default();
-    }
-    let looks = now >= foes.look_at;
+    let other_game = restored.read().count() > 0 || foes.look_at > now + 1.0;
+    let looks = other_game || now >= foes.look_at;
     if !looks && foes.works.is_empty() {
         return;
     }
     let Some(me) = folk.iter().find(|p| p.player) else { return };
+    if other_game || me.dead.is_some() || away.is_away() {
+        // Nobody goes on with what was meant for who is gone, nor waits at the old place until they are back.
+        for w in std::mem::take(&mut foes.works) {
+            if let Ok(mut p) = folk.get_mut(w.who) {
+                w.done(&mut p.fight, now);
+            }
+        }
+        *foes = Foes { look_at: now + LOOKS, ..Foes::default() };
+        return;
+    }
     let fair = keys.focus == Focus::Game && able(&me, now) && !away.is_away();
     let (player, at, speed, covered) = (me.id, me.body.at, flat(me.body.velocity).length(), me.fight.cover.is_some());
     let wanted = wanted.map_or(Wanted::default(), |w| *w);
@@ -138,11 +157,8 @@ pub fn plan(
         let here = p.body.at;
         let f = &mut *p.fight;
         if !ready {
-            f.wind = None;
-            if p.dead.is_none() {
-                w.done(f, now);
-            }
-            // Whatever a dead one held falls with them.
+            // The dead as well: medics may bring them round, and then they want their gun.
+            w.done(f, now);
             return false;
         }
         (f.order, f.trigger) = (None, None);
@@ -158,7 +174,7 @@ pub fn plan(
                     }
                     return true;
                 }
-                if safe {
+                if safe && (here + Vec3::Y * CHEST).distance(*from) < STAYS {
                     let launch = throw::Launch {
                         thing: ploy.thing,
                         at: *from,
@@ -302,6 +318,7 @@ fn lane(scene: &Scene<Entity>, who: Entity, at: Vec3, player: Entity, chest: Vec
 pub fn choke(
     clock: Res<Clock>,
     away: Res<trip::Away>,
+    town: Res<Town>,
     clouds: Query<(&Body, &GasCloud), Without<Person>>,
     mut foes: ResMut<Foes>,
     mut shown: ResMut<Choked>,
@@ -309,13 +326,17 @@ pub fn choke(
     mut out: Out,
 ) {
     if clouds.is_empty() && foes.choke <= 0.0 {
+        shown.set_if_neq(Choked::default());
         return;
     }
     let (now, dt) = (clock.seconds, clock.dt);
     let Some(mut p) = folk.iter_mut().find(|p| p.player) else { return };
     let at = p.body.at;
     let clean = p.dead.is_some() || p.seated.is_some() || away.is_away();
-    let inside = !clean && clouds.iter().any(|(b, g)| flat(b.at - at).length() < g.size && (-1.0..3.0).contains(&(at.y - b.at.y)));
+    // Over a low wall, but not through a high one.
+    let reaches = |cloud: Vec3| throw::open(&town.solids, cloud + Vec3::Y * EYES, at + Vec3::Y * EYES);
+    let near = |b: &Body, g: &GasCloud| flat(b.at - at).length() < g.size && (-1.0..3.0).contains(&(at.y - b.at.y));
+    let inside = !clean && clouds.iter().any(|(b, g)| near(b, g) && reaches(b.at));
     foes.choke = if clean { 0.0 } else { rules::choke(foes.choke, inside, dt) };
     let level = foes.choke;
     // In steps: the HUD draws everything anew for each.

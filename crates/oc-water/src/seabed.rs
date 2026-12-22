@@ -1,7 +1,8 @@
 //! The drawing of [`crate::deep`]: wrecks, what is strewn on the bed, things to find, fish, bubbles and shafts of light.
 
 use crate::{
-    deep::{Kind, Lies, Piece, Shoal, Thing, Wreck, any},
+    beasts::{self, Beast, HOLE},
+    deep::{Kind, Lies, Piece, Shoal, Thing, WRECKS, Wreck, any},
     mesh::{BOARDS, GLOW, PLAIN, Paint, SHAFT, Shape, WEED},
     water::{bottom, still},
 };
@@ -114,8 +115,9 @@ fn coaster(s: &mut Shape) {
             s.block(Vec3::new(x, 0.2, z), Vec3::new(x + 0.13, 2.4, z + 0.14), 0.0, RUST);
         }
     }
-    // What is left of the cargo, and a hatch board that slid in.
+    // What is left of the cargo, with the moray's hole, and a hatch board that slid in.
     boxes(s, WOOD, &[([-2.1, 0.3, -5.0], [-0.9, 1.3, -3.8]), ([0.8, 0.3, 5.0], [2.1, 1.5, 6.3])]);
+    s.block(HOLE - Vec3::new(0.27, 0.27, 0.05), HOLE + Vec3::new(0.27, 0.27, 0.02), 0.0, DARK);
     let from = s.at.len();
     s.block(Vec3::new(-0.5, -0.04, -1.5), Vec3::new(0.5, 0.04, 1.5), 0.0, WOOD);
     s.moved(from, turned(Vec3::new(-0.5, 1.2, 4.6), 0.2, 0.75, 0.0));
@@ -408,15 +410,118 @@ pub fn glint(s: &mut Shape, at: Vec3, eye: Vec3, now: f64) {
 pub fn bubbles(s: &mut Shape, at: Vec3, level: f32, eye: Vec3, now: f64) {
     const MANY: i32 = 9;
     let deep = level - at.y;
-    let side = (at - eye).cross(Vec3::Y).normalize_or(Vec3::X);
     for i in 0..MANY {
         let own = any(IVec2::new(i, at.x as i32), 50);
         let part = ((now / (deep as f64 / 1.1 + 1.0) + i as f64 / MANY as f64 + own as f64 * 0.08).fract()) as f32;
         let wave = (now * 2.0 % TAU as f64) as f32 + own * TAU;
         let q = at + Vec3::new(wave.sin() * 0.12, part * deep, wave.cos() * 0.12);
-        let r = 0.03 + 0.04 * own + 0.03 * part;
-        s.quad([q - side * r, q - Vec3::Y * r, q + side * r, q + Vec3::Y * r], NO_UV, (0xb8dcdc, GLOW));
+        bubble(s, q, 0.03 + 0.04 * own + 0.03 * part, eye);
     }
+}
+
+pub fn bubble(s: &mut Shape, at: Vec3, r: f32, eye: Vec3) {
+    let side = (at - eye).cross(Vec3::Y).normalize_or(Vec3::X) * r;
+    s.quad([at - side, at - Vec3::Y * r, at + side, at + Vec3::Y * r], NO_UV, (0xb8dcdc, GLOW));
+}
+
+// ---- animals ------------------------------------------------------------------------------------------------------------
+
+/// The turn that brings z to `way`, at a place.
+fn along(at: Vec3, way: Vec3) -> Affine3A {
+    turned(at, way.x.atan2(way.z), -way.y.clamp(-1.0, 1.0).asin(), 0.0)
+}
+
+pub fn beast(s: &mut Shape, b: &Beast, now: f64) {
+    match b.kind {
+        beasts::Kind::Moray => moray(s, b, now),
+        beasts::Kind::Shark => shark(s, b, now),
+    }
+}
+
+/// Its tail stays in the hole; the more it is annoyed the wider it gapes.
+fn moray(s: &mut Shape, b: &Beast, now: f64) {
+    let hole = WRECKS[0].place(HOLE);
+    let long = b.at.distance(hole);
+    if WRECKS[0].local(b.at).z < HOLE.z {
+        return;
+    }
+    let (back, belly) = ((0x8a7a34, PLAIN), (0xb9a55a, PLAIN));
+    let from = s.at.len();
+    let time = (now * 1.7 % TAU as f64) as f32;
+    const PARTS: usize = 6;
+    let joint = |k: usize| {
+        let part = k as f32 / PARTS as f32;
+        // Still at both ends.
+        let sway = (time + part * 5.0).sin() * 0.10 * (part * (1.0 - part) * 4.0) * long.min(1.0);
+        (Vec3::new(sway, 0.3 * sway, -part * long - 0.12), 0.075 + 0.035 * part)
+    };
+    for k in 0..PARTS {
+        let ((a, ra), (b, rb)) = (joint(k), joint(k + 1));
+        let round =
+            |at: Vec3, r: f32, i: usize| at + Vec3::new([1.0, 0.0, -1.0, 0.0][i % 4] * r * 0.7, [0.0, 1.0, 0.0, -1.0][i % 4] * r, 0.0);
+        for i in 0..4 {
+            s.quad([round(a, ra, i), round(a, ra, i + 1), round(b, rb, i + 1), round(b, rb, i)], NO_UV, if i < 2 { back } else { belly });
+        }
+        // The fin along its back.
+        let fin = Vec3::Y * 0.05;
+        s.quad([a + Vec3::Y * ra, b + Vec3::Y * rb, b + Vec3::Y * rb + fin, a + Vec3::Y * ra + fin], NO_UV, (0x5c5226, PLAIN));
+    }
+    let gape = 0.10 + 0.07 * time.sin() + 0.45 * b.anger.min(1.0);
+    for (up, paint) in [(1.0, back), (-1.0, belly)] {
+        let jaw = s.at.len();
+        s.taper((0.0, [-0.055, -0.26, 0.055, 0.0]), (0.065, [-0.035, -0.26, 0.035, -0.07]), paint);
+        s.block(Vec3::new(-0.045, -0.004, -0.24), Vec3::new(0.045, 0.004, -0.015), 0.0, (0xd9b9a0, PLAIN));
+        if up > 0.0 {
+            for x in [-0.05, 0.036] {
+                s.block(Vec3::new(x, 0.035, -0.13), Vec3::new(x + 0.014, 0.055, -0.105), 0.0, (0xf2efdc, PLAIN));
+            }
+        }
+        let place = Affine3A::from_translation(Vec3::Z * -0.24) * Affine3A::from_rotation_x(-0.6 * gape * up);
+        let flip = Affine3A::from_scale(Vec3::new(1.0, up, 1.0));
+        s.moved(jaw, place * flip * Affine3A::from_translation(Vec3::Z * 0.24));
+    }
+    s.moved(from, along(b.at, (b.at - hole).normalize_or(b.way)));
+}
+
+/// Nearly three metres of it, grey above and pale below.
+fn shark(s: &mut Shape, b: &Beast, now: f64) {
+    let (grey, dark) = ((0x6c7f88, PLAIN), (0x55666f, PLAIN));
+    let from = s.at.len();
+    // From the tail to the snout: where, half its width, half its height.
+    let body = [(-2.7, 0.03, 0.06), (-2.1, 0.10, 0.14), (-1.4, 0.23, 0.27), (-0.8, 0.27, 0.30), (-0.3, 0.18, 0.17), (0.0, 0.05, 0.04)];
+    s.tube(8, &body.map(|(z, x, y)| (z, Vec2::new(x, y))), |_, _| 1.0, grey);
+    s.moved(from, turned(Vec3::ZERO, 0.0, FRAC_PI_2, 0.0));
+    for (n, c) in s.normal[from..].iter().zip(&mut s.colour[from..]) {
+        if n[1] < -50 {
+            [c[0], c[1], c[2]] = [0xcb, 0xd4, 0xd2];
+        }
+    }
+    let fin = |s: &mut Shape, paint: Paint, c: [[f32; 3]; 4]| s.quad(c.map(Vec3::from), NO_UV, paint);
+    fin(s, dark, [[0.0, 0.24, -0.85], [0.0, 0.24, -1.35], [0.0, 0.60, -1.45], [0.0, 0.62, -1.30]]);
+    fin(s, dark, [[0.0, 0.10, -2.55], [0.0, -0.06, -2.7], [0.0, 0.52, -3.2], [0.0, 0.55, -3.05]]);
+    fin(s, dark, [[0.0, 0.02, -2.55], [0.0, -0.06, -2.6], [0.0, -0.36, -2.95], [0.0, -0.30, -2.75]]);
+    for side in [1.0, -1.0] {
+        fin(s, dark, [[0.2 * side, -0.08, -0.7], [0.2 * side, -0.10, -1.1], [0.78 * side, -0.24, -1.4], [0.74 * side, -0.22, -1.2]]);
+        fin(s, dark, [[0.08 * side, -0.10, -1.95], [0.06 * side, -0.10, -2.15], [0.26 * side, -0.20, -2.3], [0.24 * side, -0.19, -2.18]]);
+        let eye = Vec3::new(0.165 * side, 0.04, -0.34);
+        s.block(eye - 0.02, eye + 0.02, 0.0, (0x14181a, PLAIN));
+        s.block(Vec3::new(0.14 * side - 0.05, -0.10, -0.34), Vec3::new(0.14 * side + 0.02, -0.085, -0.16), 0.0, (0x2f3a40, PLAIN));
+        for gill in 0..3 {
+            let z = -0.52 - 0.08 * gill as f32;
+            fin(
+                s,
+                (0x46555d, PLAIN),
+                [[0.245 * side, -0.06, z], [0.245 * side, -0.06, z - 0.02], [0.25 * side, 0.10, z - 0.04], [0.25 * side, 0.10, z - 0.02]],
+            );
+        }
+    }
+    // The tail beats, the head hardly moves.
+    let time = (now * 2.4 % TAU as f64) as f32;
+    for at in &mut s.at[from..] {
+        let back = (-at[2] / 2.7).max(0.0);
+        at[0] += 0.22 * back * back * (time + back * 2.0).sin();
+    }
+    s.moved(from, along(b.at, b.way));
 }
 
 pub fn shoal(s: &mut Shape, shoal: &Shoal, now: f64) {
@@ -450,6 +555,9 @@ pub fn shafts(s: &mut Shape, eye: Vec3, sun: Vec3) {
             let p = (cell.as_vec2() + Vec2::new(any(cell, 71), any(cell, 72))) * GRID;
             let Some(level) = still(p) else { continue };
             let long = (level - bottom(p)).min(3.5 + 6.0 * any(cell, 73));
+            if long < 0.3 {
+                continue;
+            }
             let top = Vec3::new(p.x, level - 0.15, p.y);
             let foot = top + lean * long;
             let side = (top - eye).cross(Vec3::Y).normalize_or(Vec3::X) * (0.25 + 0.5 * any(cell, 74));

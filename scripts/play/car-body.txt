@@ -1,0 +1,135 @@
+# Doors, bonnet and boot that open and tear off, cars on their side and roof, and climbing over a car (docs/PARITY.md, rows 4, 5 and C).
+#   node scripts/smoke.mjs --play scripts/play/car-body.txt --out test-results/car-body
+# The police cars, and the fall off a roof, are in car-body-police.txt.
+title off
+tap backspace
+guard
+weather clear
+hour 13
+
+# ---- the boot of a parked car, and what is in it
+place 88.97 93 0
+wait 3
+beside back
+wait 0.6
+shot 01-boot-hint
+tap e
+wait 0.8
+state
+shot 02-boot-open
+tap e
+wait 0.6
+shot 03-after-the-first-e
+tap e
+wait 0.6
+shot 04-after-the-second-e
+state
+
+# ---- up on a car
+beside front
+wait 0.5
+hold w 0.4
+shot 05-climb-hint
+tap space
+wait 0.9
+shot 06-on-the-bonnet
+hold w 0.9
+wait 0.3
+state
+shot 07-on-the-roof
+hold w 2
+wait 0.5
+state
+
+# ---- the door swings as somebody gets in
+beside left
+wait 0.5
+tap f
+wait 0.35
+shot 08-door-1
+wait 0.25
+shot 09-door-2
+until car 8
+wait 0.5
+out
+wait 0.2
+shot 10-door-after
+
+# ---- on its side, and up again
+beside left
+wait 0.5
+tip 9
+wait 0.7
+shot 11-falling
+wait 4
+beside right
+wait 0.5
+state
+shot 12-on-its-side
+hold e 3
+shot 13-pushing e
+hold e 14
+wait 1.5
+state
+shot 14-upright
+
+# ---- inside while it falls
+steal parked
+wait 0.5
+tip 11
+wait 5
+shot 15-climb-out-hint
+tap f
+until foot 8
+wait 1
+shot 16-climbed-out
+
+# ---- traffic: the driver climbs out, others help, and it drives on
+place 250 250 0
+wait 6
+tip 10
+wait 5
+shot 17-traffic-over
+wait 10
+shot 18-helpers
+wait 15
+state
+shot 19-after
+
+# ---- a hard crash: what the front and the doors look like
+place 88.97 93 0
+wait 2
+steal parked
+hold w 5
+wait 1
+hold s 3
+wait 0.5
+hold w 5
+wait 1
+state
+shot 20-crashed
+out
+wait 1
+beside left
+wait 0.5
+shot 21-crashed-left
+beside front
+wait 0.5
+shot 22-crashed-front
+hour 23
+wait 1
+shot 23-at-night
+state
+
+# ---- the boot of the same parked car again, after going away and coming back: nothing in it
+hour 13
+place 400 -300 0
+wait 4
+place 88.97 93 0
+wait 3
+beside back
+wait 0.6
+tap e
+wait 0.8
+state
+shot 24-boot-again-empty

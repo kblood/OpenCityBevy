@@ -41,6 +41,11 @@ pub struct SetStars {
 #[derive(Message, Clone, Copy, Debug)]
 pub struct Spotted;
 
+/// On a car that lies on its side or roof and does not roll any more, until it stands again. **Core writes it.** The crew of such a
+/// police car leaves it, and it counts as lost for as long as it lies.
+#[derive(Component, Clone, Copy, Debug)]
+pub struct Overturned;
+
 /// The handcuffs are on the player. **Combat answers** (its message of the same name) with the way to the station and `Setback`.
 /// If no `Setback` comes within ten seconds, this crate sends it and moves the player to [`STATION`] itself.
 #[derive(Message, Clone, Copy, Debug)]
@@ -135,6 +140,10 @@ pub struct ArmyFront(pub Vec<(Vec2, f32)>);
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct Smokes(pub Vec<(Vec3, f32)>);
 
+/// The same of the tactical team's own smoke, which is not among [`Smokes`]. Core shows it to whoever else must not see through it.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct TeamSmoke(pub Vec<(Vec3, f32)>);
+
 /// A round from the police helicopter hit the car, boat or aircraft somebody sits in. **Vehicles, boats and aircraft answer**; core
 /// passes it on as their own message for a shot. `amount` is on the scale of a person's health.
 #[derive(Message, Clone, Copy, Debug)]
@@ -209,9 +218,9 @@ pub struct Lenient(pub bool);
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct GasOut(pub bool);
 
-/// The tactical team's smoke is out. Written here; **core** hands it to combat, whose police keep their gas meanwhile.
+/// The tactical team's smoke is out or on its way. Written here; **core** hands it to combat, whose police keep their gas meanwhile.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct TeamSmoke(pub bool);
+pub struct SmokeOut(pub bool);
 
 /// Places with walls and ways in, where somebody may hide. **Core writes it** from the hideouts and whatever other rooms there are.
 #[derive(Resource, Clone, Debug, Default, PartialEq)]

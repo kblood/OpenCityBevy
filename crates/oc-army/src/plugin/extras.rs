@@ -345,17 +345,17 @@ pub fn gunners(
 pub struct Ship(pub Heli, Option<f64>, f64);
 
 /// Off the pad of the depot when nobody is near to see it appear, else in from outside.
-pub fn take_off(commands: &mut Commands, p: &mut Army, view: (Vec3, Vec3), here: Vec2) {
+pub fn take_off(commands: &mut Commands, p: &mut Army, solids: &Solids, view: (Vec3, Vec3), here: Vec2) {
     let pad = p.depot.pad;
     let goal = flat(p.spot);
     let hidden = pad.distance(here) > 200.0 && !crate::in_picture(view.0, view.1, pad, 300.0);
     let at = if p.has_depot && hidden && !p.watch.alarm {
         Vec3::new(pad.x, 0.0, pad.y)
     } else {
-        // Behind the camera.
+        // Behind the camera, wherever they look for the player, and never in a tower.
         let back = -flat(view.1).normalize_or(Vec2::Y);
-        let q = goal + back * heli::COMES_FROM;
-        Vec3::new(q.x, 85.0, q.y)
+        let q = here + back * heli::COMES_FROM;
+        Vec3::new(q.x, solids.ground(q, 500.0, 6.0).max(60.0) + 25.0, q.y)
     };
     let h = Heli::new(at, goal);
     let body = Body { at: h.at, yaw: h.yaw, velocity: Vec3::ZERO, half: Vec3::new(1.4, 1.6, 5.0) };

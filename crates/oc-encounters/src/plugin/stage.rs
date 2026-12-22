@@ -134,7 +134,7 @@ impl Stage<'_, '_> {
     }
     /// Whom of these the player holds a gun on.
     pub fn aims(&self, at: impl Iterator<Item = (usize, Vec2)>) -> Option<usize> {
-        if !self.held.aiming || !is_gun(&self.held.weapon) {
+        if !self.held.threatens() || !is_gun(&self.held.weapon) {
             return None;
         }
         let line = self.view.forward.normalize_or_zero();

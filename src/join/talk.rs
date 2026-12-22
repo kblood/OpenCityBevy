@@ -442,10 +442,12 @@ pub fn curtain(black: Res<combat::Blackout>, mut curtain: ResMut<hud::Curtain>) 
     }
 }
 
-/// The settings say how much of the city the camera shows.
-pub fn field_of_view(settings: Res<hud::Settings>, mut game: ResMut<Game>) {
+/// The settings say how much of the city the camera shows, how still it stays, and how much lightning and sirens may flash.
+pub fn field_of_view(settings: Res<hud::Settings>, mut game: ResMut<Game>, mut flashes: ResMut<sky::Flashes>) {
     if settings.is_changed() || game.is_added() {
         game.eye.wider = settings.fov as f32 - oc_hud::settings::FOV as f32;
+        game.eye.steady = settings.calm;
+        flashes.0 = if settings.no_flash { 0.15 } else { 1.0 };
     }
 }
 

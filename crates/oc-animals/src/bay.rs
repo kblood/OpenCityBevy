@@ -6,13 +6,15 @@ use crate::{
     wants::{Din, Hero, News, Senses, Told},
 };
 use glam::{Vec2, Vec3};
-use oc_city::collide::World;
+use oc_city::{collide::World, outland};
 use std::f32::consts::TAU;
 
 pub const POD: usize = 4;
 /// Nothing that swims comes nearer to the land than this, nor farther out.
 const LOW: Vec2 = Vec2::new(666.0, -960.0);
 const HIGH: Vec2 = Vec2::new(1230.0, 960.0);
+/// So far off the beach of an island it is deep enough for them.
+const OFF_ISLES: f32 = 14.0;
 /// Their rounds are inside this.
 const IN: (Vec2, Vec2) = (Vec2::new(740.0, -880.0), Vec2::new(1150.0, 880.0));
 /// The camera must be this far out for them to be there.
@@ -82,6 +84,13 @@ pub struct Bay {
     luck: Luck,
 }
 
+/// Where something that swims may be, nearest to `p`: inside the bay and off its islands.
+fn afloat(p: Vec2) -> Vec2 {
+    let p = p.clamp(LOW, HIGH);
+    let near = outland::ISLES.iter().find(|i| i.inland(p) > -OFF_ISLES);
+    near.map_or(p, |i| i.at_ring(p, 1.0 + OFF_ISLES / i.radii.min_element()))
+}
+
 /// One step through the water on the nose: a way to go, a speed, and the height to be at.
 fn swim(c: &mut Creature, way: Vec2, speed: f32, high: f32, quick: f32, solids: &World, dt: f32) {
     let yaw = if way == Vec2::ZERO { c.yaw } else { yaw_of(way) };
@@ -90,8 +99,8 @@ fn swim(c: &mut Creature, way: Vec2, speed: f32, high: f32, quick: f32, solids: 
     c.roll = toward(c.roll, (-turned).clamp(-0.5, 0.5), 1.2 * dt);
     let go = toward(flat(c.velocity).length(), speed, 5.0 * dt);
     let rises = toward(c.velocity.y, ((high - c.at.y) * 1.3).clamp(-2.6, 2.6), 7.0 * dt);
-    let to = (flat(c.at) + ahead(c.yaw) * go * dt).clamp(LOW, HIGH);
-    let to = solids.slide(to, 0.5 * c.size, c.at.y - 0.25, c.at.y + 0.25).0;
+    let to = flat(c.at) + ahead(c.yaw) * go * dt;
+    let to = afloat(solids.slide(to, 0.5 * c.size, c.at.y - 0.25, c.at.y + 0.25).0);
     let y = (c.at.y + rises * dt).max(solids.ground(to, c.at.y, 0.0) + 0.6);
     c.velocity = lift(ahead(c.yaw) * go, rises);
     c.at = lift(to, y);
@@ -278,7 +287,7 @@ fn pod(p: &mut Pod, s: &Senses, luck: &mut Luck, told: &mut Told, dt: f32) {
         p.yaw += turn(p.yaw, yaw_of(round(p.lead, p.home, 45.0))).clamp(-0.7 * dt, 0.7 * dt);
         if p.shy > 0.0 { 8.0 } else { 3.6 }
     };
-    p.lead = (p.lead + ahead(p.yaw) * speed * dt).clamp(LOW + 14.0, HIGH);
+    p.lead = afloat((p.lead + ahead(p.yaw) * speed * dt).max(LOW + 14.0));
     p.leap -= dt;
     let who = if p.leap < 0.0 && p.shy <= 0.0 {
         p.leap = if boat.is_some() { luck.between(3.5, 8.0) } else { luck.between(9.0, 24.0) };
@@ -300,7 +309,7 @@ fn pod(p: &mut Pod, s: &Senses, luck: &mut Luck, told: &mut Told, dt: f32) {
             // Through the air in a bow, and in again nose first.
             c.velocity.y -= GRAVITY * dt;
             c.at += c.velocity * dt;
-            c.at = lift(flat(c.at).clamp(LOW, HIGH), c.at.y);
+            c.at = lift(afloat(flat(c.at)), c.at.y);
             c.pitch = c.velocity.y.atan2(flat(c.velocity).length().max(2.0));
             c.phase += 5.0 * dt;
             if c.velocity.y < 0.0 && c.at.y < level {
@@ -363,7 +372,8 @@ fn leaves(h: &Hero, s: &Senses) -> bool {
     let boat = |m: &crate::wants::Mover| {
         m.is_vehicle() && m.gap(flat(h.at)) < 30.0 && way.dot((flat(m.at) - flat(h.at)).normalize_or_zero()) > 0.6
     };
-    way.x < -0.5 || s.movers.iter().any(boat)
+    let isle = outland::shores(flat(h.at), 80.0).any(|q| way.dot((q - flat(h.at)).normalize_or_zero()) > 0.6);
+    way.x < -0.5 || isle || s.movers.iter().any(boat)
 }
 
 fn shark(k: &mut Shark, s: &Senses, told: &mut Told, dt: f32) {
