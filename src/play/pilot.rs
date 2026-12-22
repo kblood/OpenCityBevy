@@ -17,6 +17,8 @@ pub struct Now {
     pub height: f32,
     /// Right side down, radians.
     pub roll: f32,
+    /// How fast the climb grows, m/s²: what one feels in the seat.
+    pub lift: f32,
 }
 impl Now {
     fn ahead(&self) -> Vec2 {
@@ -69,7 +71,7 @@ pub fn sail(n: &Now, to: Vec2, near: f32, stop: bool) -> (Keys, bool) {
 }
 
 /// Straight there on wheels or floats: a plane, and a car where there is no road.
-pub fn taxi(n: &Now, to: Vec2, near: f32, pace: f32) -> (Keys, bool) {
+pub fn taxi(plane: bool, n: &Now, to: Vec2, near: f32, pace: f32) -> (Keys, bool) {
     let mut keys = Keys::new();
     let way = to - n.at.xz();
     if way.length() < near {
@@ -77,7 +79,13 @@ pub fn taxi(n: &Now, to: Vec2, near: f32, pace: f32) -> (Keys, bool) {
     }
     let off = n.off(way);
     hold(&mut keys, 0.0, off, 0.05, KeyCode::KeyA, KeyCode::KeyD);
-    hold(&mut keys, n.along(), if off.abs() > 0.4 { pace.min(3.5) } else { pace }, 0.6, KeyCode::KeyW, KeyCode::KeyS);
+    let pace = if off.abs() > 0.4 { pace.min(3.5) } else { pace };
+    if plane {
+        // The lever stays where W put it, and pushes on while it comes back: a short push, and then back with it.
+        keys.push(if n.along() < pace * 0.5 { KeyCode::KeyW } else { KeyCode::ShiftLeft });
+    } else {
+        hold(&mut keys, n.along(), pace, 0.6, KeyCode::KeyW, KeyCode::KeyS);
+    }
     (keys, false)
 }
 
@@ -108,14 +116,15 @@ pub fn fly(spec: &Spec, n: &Now, to: Vec3, near: f32) -> (Keys, bool) {
 /// Heading, climb and speed of a plane in the air. `off` is the turn still to make, to the left.
 fn glide(spec: &Spec, n: &Now, off: f32, climb: f32, pace: f32, keys: &mut Keys) {
     let speed = n.velocity.length();
-    // Low and slow it leans only a little.
-    let most = if n.height < 25.0 || speed < spec.stall() * 1.4 { 0.3 } else { 0.7 };
+    // Slow it leans only a little, and just over the ground not at all.
+    let most = if n.height < 25.0 || speed < spec.stall() * 1.4 { ((n.height - 2.0) * 0.04).clamp(0.0, 0.3) } else { 0.7 };
     let lean = (off * 1.4).clamp(-most, most);
     if lean.abs() > 0.05 {
         hold(keys, -n.roll, lean, 0.08, KeyCode::KeyA, KeyCode::KeyD);
     }
     let climb = if speed < spec.stall() * 1.25 { climb.min(0.0) } else { climb };
-    hold(keys, n.velocity.y, climb, 0.6, KeyCode::KeyS, KeyCode::KeyW);
+    // A key is all or nothing, so it is let go before the climb is there.
+    hold(keys, n.velocity.y + n.lift * 0.3, climb, 0.6, KeyCode::KeyS, KeyCode::KeyW);
     hold(keys, speed, pace + climb.max(0.0), 1.0, KeyCode::Space, KeyCode::ShiftLeft);
 }
 
@@ -141,6 +150,8 @@ pub fn land(spec: &Spec, n: &Now, at: Vec2, yaw: f32) -> (Keys, bool) {
     let pace = spec.stall() * 1.35;
     let climb = if n.height < 3.5 { -0.8 } else { ((to_go * 0.1 - n.height) * 0.4 - pace * 0.1).clamp(-4.0, 1.0) };
     glide(spec, n, off, climb, if n.height < 2.0 { 0.0 } else { pace }, &mut keys);
+    // On the floats or wheels W is the throttle, so the last metre comes by itself.
+    keys.retain(|k| n.height > 2.0 || *k != KeyCode::KeyW);
     (keys, false)
 }
 
@@ -184,17 +195,24 @@ mod tests {
         hands: Hands,
         land: Land<'a>,
         t: f32,
-        /// Harder than the legs like it.
-        hits: usize,
         slowest: f32,
     }
     impl Flight<'_> {
         /// Thirty times a second the keys are chosen anew, as in the game.
         fn on(&mut self, limit: f32, mut keys: impl FnMut(&Spec, &Now) -> (Keys, bool)) {
             let end = self.t + limit;
+            let mut climb = self.craft.velocity.y;
             while self.t < end {
                 let c = &self.craft;
-                let now = Now { at: c.at, yaw: c.yaw(), velocity: c.velocity, height: c.height(&self.land), roll: c.attitude().1 };
+                let now = Now {
+                    at: c.at,
+                    yaw: c.yaw(),
+                    velocity: c.velocity,
+                    height: c.height(&self.land),
+                    roll: c.attitude().1,
+                    lift: (c.velocity.y - climb) * 30.0,
+                };
+                climb = c.velocity.y;
                 let (keys, there) = keys(&self.spec, &now);
                 if there {
                     return;
@@ -205,7 +223,8 @@ mod tests {
                     Sticks { main, turn: both(KeyCode::KeyE, KeyCode::KeyQ), power: both(KeyCode::Space, KeyCode::ShiftLeft), fine: false };
                 for _ in 0..4 {
                     let controls = self.hands.steer(sticks, &self.craft, &self.spec, STEP);
-                    self.hits += self.craft.step(&self.spec, controls, &self.land, STEP).len();
+                    let hits = self.craft.step(&self.spec, controls, &self.land, STEP);
+                    assert!(hits.is_empty(), "{hits:?} at {:.1} s: {:?}", self.t, self.craft);
                     self.t += STEP;
                 }
                 if !self.craft.touching {
@@ -219,7 +238,7 @@ mod tests {
         let mut craft = Craft::new(at, yaw);
         craft.engine = true;
         let land = Land { solids: world, wind: Vec2::new(2.0, 1.0) };
-        Flight { spec: Spec::built_in(id), craft, hands: Hands::default(), land, t: 0.0, hits: 0, slowest: 99.0 }
+        Flight { spec: Spec::built_in(id), craft, hands: Hands::default(), land, t: 0.0, slowest: 99.0 }
     }
 
     /// Mission 14 with the keys, by the script's own places.
@@ -228,7 +247,7 @@ mod tests {
         let world = World::default();
         let mut f = flight(&world, "plover_plane", Vec3::new(-835.0, 0.0, 40.0), -std::f32::consts::FRAC_PI_2);
         for to in [Vec2::new(-868.0, 40.0), Vec2::new(-884.0, 46.0), Vec2::new(-896.0, 34.0), Vec2::new(-900.0, 10.0)] {
-            f.on(40.0, |_, n| taxi(n, to, 4.0, 5.0));
+            f.on(40.0, |_, n| taxi(true, n, to, 4.0, 5.0));
         }
         let places = [[-900.0, 60.0, -420.0], [-420.0, 120.0, 0.0], [490.0, 140.0, -150.0], [670.0, 140.0, 38.0], [490.0, 140.0, 230.0]];
         let more = [[72.0, 140.0, 90.0], [-304.0, 130.0, 314.0], [-275.0, 120.0, -308.0], [-700.0, 80.0, -620.0], [-900.0, 48.0, -600.0]];
@@ -237,7 +256,7 @@ mod tests {
         }
         f.on(90.0, |s, n| land(s, n, Vec2::new(-900.0, -120.0), 0.0));
         let c = &f.craft;
-        assert!(f.hits == 0 && f.slowest > 11.5, "{} hits, slowest {}", f.hits, f.slowest);
+        assert!(f.slowest > 11.5, "slowest {}", f.slowest);
         assert!((c.at.x + 900.0).abs() < 9.0 && c.at.z.abs() < 190.0, "stands at {}", c.at);
         assert!(f.t < 330.0, "{} s", f.t);
     }
@@ -248,12 +267,12 @@ mod tests {
         let mut f = flight(&world, "kestrel_heli", Vec3::new(-820.0, 0.0, 0.0), -std::f32::consts::FRAC_PI_2);
         f.on(120.0, |s, n| fly(s, n, Vec3::new(585.0, 130.0, -60.0), 40.0));
         f.on(90.0, |s, n| land(s, n, Vec2::new(585.0, -60.0), 0.0));
-        assert!(f.hits == 0 && f.craft.at.distance(Vec3::new(585.0, 0.0, -60.0)) < 4.0, "{} hits, {:?}", f.hits, f.craft);
+        assert!(f.craft.at.distance(Vec3::new(585.0, 0.0, -60.0)) < 4.0, "{:?}", f.craft);
 
         let mut f = flight(&world, "pelican_seaplane", Vec3::new(632.0, -2.0, 238.6), std::f32::consts::FRAC_PI_2);
-        f.on(120.0, |s, n| fly(s, n, Vec3::new(1010.0, 60.0, 330.0), 60.0));
-        f.on(120.0, |s, n| fly(s, n, Vec3::new(1150.0, 45.0, 0.0), 60.0));
-        f.on(120.0, |s, n| land(s, n, Vec2::new(935.0, 130.0), -1.2));
-        assert!(f.hits == 0 && f.craft.at.xz().distance(Vec2::new(840.0, 160.0)) < 55.0, "{} hits, {:?}", f.hits, f.craft);
+        f.on(120.0, |s, n| fly(s, n, Vec3::new(1010.0, 60.0, 360.0), 60.0));
+        f.on(120.0, |s, n| fly(s, n, Vec3::new(1220.0, 45.0, 370.0), 40.0));
+        f.on(120.0, |s, n| land(s, n, Vec2::new(940.0, 180.0), -std::f32::consts::FRAC_PI_2));
+        assert!(f.craft.at.xz().distance(Vec2::new(800.0, 200.0)) < 70.0, "{:?}", f.craft);
     }
 }

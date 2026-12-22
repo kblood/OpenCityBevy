@@ -33,6 +33,8 @@ pub(super) struct Told {
     /// Until when the lines so far take to read, and how far they ever were behind what happens.
     read_by: f64,
     behind: f64,
+    /// Metres a second upwards, one frame ago.
+    climb: f32,
 }
 
 impl Told {
@@ -93,7 +95,9 @@ impl Told {
             velocity: c.velocity,
             height: gauge.map_or(0.0, |g| g.height),
             roll: gauge.map_or(0.0, |g| g.roll),
+            lift: if first { 0.0 } else { (c.velocity.y - self.climb) / w.dt.max(0.001) },
         });
+        self.climb = own.map_or(0.0, |c| c.velocity.y);
         // Keys for a helm; done when there.
         let mut steer = |(keys, there): (Vec<KeyCode>, bool), most: f32| {
             hands.keys.extend(keys);
@@ -144,7 +148,7 @@ impl Told {
                 Some(n) if boat.is_some() => steer(pilot::sail(n, to, number(3, 5.0), word(4) == "stop"), 150.0),
                 _ => Some(false),
             },
-            "taxi" => now.map_or(Some(false), |n| steer(pilot::taxi(&n, to, number(3, 4.0), number(4, 5.0)), 90.0)),
+            "taxi" => now.map_or(Some(false), |n| steer(pilot::taxi(craft.is_some(), &n, to, number(3, 4.0), number(4, 5.0)), 90.0)),
             "fly" | "land" => match (&now, craft) {
                 (Some(n), Some(c)) => {
                     let spec = Spec::built_in(&c.vehicle.model);

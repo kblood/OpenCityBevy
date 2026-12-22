@@ -28,11 +28,11 @@ place 626 236 90
 board pelican_seaplane 30
 reach 5 take off
 shot dock
-fly 1010 60 330 60
-fly 1150 45 0 60
+fly 1010 60 360 60
+fly 1220 45 370 40
 shot bay
 reach 20 land on the bay
-land 935 130 -69
+land 940 180 -90
 shot landed
 won 90
 wait 3
