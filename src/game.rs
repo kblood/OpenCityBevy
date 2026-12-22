@@ -6,6 +6,7 @@ use crate::{
     citymesh::{self, Chunk},
     collide::World as Solids,
     core::Fleet,
+    dress,
     export::City,
     join::water,
     player::{HEIGHT, RADIUS, Walker},
@@ -62,6 +63,7 @@ pub fn car_file(assets: &Path, id: &str, kind: &str) -> PathBuf {
         .unwrap_or_default()
 }
 const BAKE_SIZE: usize = 4096;
+const NEON_SIZE: usize = 1024;
 
 // ---- loading ------------------------------------------------------------------------------------------------------------
 
@@ -87,8 +89,13 @@ fn city_folder(assets: &Path) -> Result<PathBuf, String> {
 }
 
 pub(crate) enum Loaded {
-    City { city: Arc<City>, solids: Box<Solids>, places: Places },
-    Baked(Image),
+    City {
+        city: Arc<City>,
+        solids: Box<Solids>,
+        places: Places,
+    },
+    /// Sun and street lamps, then signs and shop windows.
+    Baked(Box<[Image; 2]>),
     Chunks(Vec<Chunk>),
     Failed(String),
 }
@@ -105,7 +112,7 @@ pub struct Places {
 /// Work of the loading threads that is done, for whoever draws it.
 #[derive(Resource, Default)]
 pub struct Arrived {
-    pub baked: Option<Image>,
+    pub baked: Option<[Image; 2]>,
 }
 
 #[derive(Resource)]
@@ -151,13 +158,16 @@ pub fn load_in_background(folder: PathBuf, bare: bool) -> Loader {
             s.spawn(move || {
                 let mut solids = Box::new(Solids::from_city(city));
                 water::shore(&mut solids);
+                solids.add(dress::solids(city));
                 let _ = send.send(Loaded::City { city: whole.clone(), solids, places });
             });
             if bare {
                 return;
             }
             s.spawn(move || {
-                let _ = send.send(Loaded::Baked(citymesh::bake_image(citymesh::bake(city, BAKE_SIZE), BAKE_SIZE)));
+                let ground = citymesh::bake_image(citymesh::bake(city, BAKE_SIZE), BAKE_SIZE);
+                let neon = citymesh::bake_image(dress::bake_signs(city, NEON_SIZE), NEON_SIZE);
+                let _ = send.send(Loaded::Baked(Box::new([ground, neon])));
             });
             for part in city.tiles.chunks(city.tiles.len().div_ceil(6).max(1)) {
                 s.spawn(move || {
@@ -233,7 +243,7 @@ fn load(
                 loader.town = Some(Town { city, solids: Arc::new(*solids), folder: loader.folder.clone() });
                 loader.places = places;
             }
-            Loaded::Baked(image) => arrived.baked = Some(image),
+            Loaded::Baked(images) => arrived.baked = Some(*images),
             Loaded::Chunks(chunks) => {
                 loader.parts += 1;
                 loader.waiting.extend(chunks);

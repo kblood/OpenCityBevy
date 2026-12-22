@@ -187,8 +187,8 @@ const BLUE: Key = Key {
 const DUSK: Key = Key {
     height: 0.02,
     light: c(0.62, 0.32, 0.20),
-    up: c(0.42, 0.36, 0.50),
-    down: c(0.32, 0.25, 0.30),
+    up: c(0.35, 0.36, 0.55),
+    down: c(0.25, 0.23, 0.33),
     fog: c(0.86, 0.52, 0.40),
     zenith: c(0.23, 0.20, 0.44),
     start: 70.0,
@@ -198,8 +198,8 @@ const DUSK: Key = Key {
 /// The same moment in the morning: paler and pinker.
 const DAWN: Key = Key {
     light: c(0.58, 0.38, 0.30),
-    up: c(0.42, 0.42, 0.55),
-    down: c(0.31, 0.29, 0.34),
+    up: c(0.39, 0.42, 0.57),
+    down: c(0.28, 0.28, 0.36),
     fog: c(0.86, 0.64, 0.58),
     zenith: c(0.27, 0.32, 0.55),
     ..DUSK
@@ -273,7 +273,7 @@ pub fn look(hour: f32, air: &Air) -> Look {
     let mut fog_end = mix(key.end, 320.0, air.rain);
     fog_end = mix(fog_end, 230.0, air.storm);
     fog_end = mix(fog_end, 105.0, air.fog);
-    let mut fog_start = mix(key.start, 24.0, air.rain.max(air.storm));
+    let mut fog_start = mix(key.start, 34.0, air.rain.max(air.storm));
     fog_start = mix(fog_start, 3.0, air.fog);
 
     // Lamps go on with the falling sun, and by day in rain, thick fog and storms.
