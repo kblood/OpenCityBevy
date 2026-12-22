@@ -443,6 +443,27 @@ fn a_second_try_brings_the_cast_and_the_wheel_back() {
 }
 
 #[test]
+fn the_player_may_get_out_of_the_van_and_in_again() {
+    let mut game = Game::new();
+    game.start();
+    game.steal();
+    let (who, car) = (game.hero, game.extra("van"));
+    for _ in 0..2 {
+        game.wait(2.0);
+        game.send(GetOut { who, dive: false });
+        game.wait(2.0);
+        game.send(GetIn { who, car, seat: 0, force: false });
+        game.wait(CLIMB as f32 + 0.6);
+        assert_eq!(game.app.world().get::<Seated>(who).map(|s| s.car), Some(car));
+        assert_eq!(game.app.world().get::<Owner>(car), Some(&Owner(MISSIONS)), "asked back from core once more");
+    }
+    // Longer than a car may be missing.
+    game.wait(8.0);
+    assert!(game.res::<Log>().ended.is_empty(), "{:?}", game.res::<Log>().told);
+    assert_eq!((game.extra("van"), game.res::<Goal>().text.as_str()), (car, "Take the man down."));
+}
+
+#[test]
 fn the_phone_takes_a_job_and_goes_away_when_hit() {
     let mut game = Game::new();
     game.press(&[Action::Phone]);
