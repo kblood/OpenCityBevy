@@ -30,7 +30,7 @@ const BLOCKED: f64 = 0.6;
 const ASIDE: (f64, f64) = (1.5, 8.0);
 const APART: f32 = 1.6;
 /// Whoever has not got a metre further for so long, between cars for instance, fights from there, at least as long as those who step
-/// aside. Where they could not hit the player they look for another cover, and for so long not for the one they did not get to.
+/// aside. If the player cannot be hit from there they look for another cover, and for so long not for the one they did not get to.
 const HEMMED: f32 = 3.0;
 const SHUNNED: f64 = 10.0;
 /// Beyond the first distance they come nearer, up to the second.
@@ -265,8 +265,6 @@ pub fn clear_street(p: &mut Army, out: &mut Out, who: Option<Entity>, at: Vec2, 
 struct Frame<'a> {
     solids: &'a Solids,
     cars: Vec<Plan>,
-    /// Those nobody shoots over.
-    tall: Vec<Plan>,
     now: f64,
     dt: f32,
     plans: u32,
@@ -294,9 +292,8 @@ pub fn act(
     let p = &mut *army;
     let now = clock.seconds;
     let Some(mark) = p.mark else { return };
-    let still = || p.cars.iter().filter(|c| c.velocity.length() < 2.0);
-    let (cars, tall) = (still().map(|c| c.plan).collect(), still().filter(|c| c.tall).map(|c| c.plan).collect());
-    let mut f = Frame { solids: &town.solids, cars, tall, now, dt: clock.dt, plans: PLANS, covers: COVERS };
+    let cars = p.cars.iter().filter(|c| c.velocity.length() < 2.0).map(|c| c.plan).collect();
+    let mut f = Frame { solids: &town.solids, cars, now, dt: clock.dt, plans: PLANS, covers: COVERS };
     p.aimed.retain(|a| now - a.1 < 0.6);
     let mut taken: Vec<(u32, Vec2)> = troops.iter().filter_map(|t| Some((t.2.number, t.2.cover?.hide))).collect();
     for (me, body, mut t, mut walk, mut act, seated) in &mut troops {
@@ -354,11 +351,6 @@ pub fn act(
     }
 }
 
-/// In a cover, or leaning out of it.
-fn near(at: Vec2, c: cover::Spot) -> bool {
-    at.distance(c.hide).min(at.distance(c.peek)) < 0.9
-}
-
 fn fight(
     p: &mut Army,
     f: &mut Frame,
@@ -379,7 +371,7 @@ fn fight(
     let enemy = Vec3::new(spot.x, if t.sees { mark.at.y } else { p.spot.y }, spot.y);
     let team = p.teams.get(&t.team);
     let job = team.and_then(|q| q.jobs.iter().find(|j| j.0 == t.number as u64)).map_or(Job::Suppress, |j| j.1);
-    let mut job = if now < t.holds { Job::Suppress } else { job };
+    let job = if now < t.holds { Job::Suppress } else { job };
     let may_fire = team.is_some_and(|q| q.squad.may_fire(now)) || now < t.hot;
     let face = yaw_of(spot - at);
     if far > COME.0 && job == Job::Suppress {
@@ -390,43 +382,22 @@ fn fight(
         act.set_if_neq(Act::Move);
         return;
     }
-    // Seeing says nothing about vehicles, and one who does not see may stand behind a wall.
-    let in_face = cover::in_face(f.solids, &f.tall, body.at, enemy, !t.sees);
-    let nobody = p.free_line(me, at, spot, 0.6, guns::scatter(far));
-    let clear = nobody && !in_face;
-    let there = match job {
-        Job::Suppress => t.cover.is_none_or(|c| near(at, c)),
-        Job::Flank(to) => at.distance(to) < 1.0,
-    };
-    t.tried = if there || at.distance(t.tried.0) > 1.0 { (at, 0.0) } else { (t.tried.0, t.tried.1 + f.dt) };
-    if t.tried.1 > HEMMED {
-        (t.holds, t.tried) = (now + ASIDE.1, (at, 0.0));
-        taken.retain(|o| o.0 != t.number);
-        if cover::sees(f.solids, &f.tall, body.at, at, enemy) {
-            (t.cover, t.cover_for, t.cover_at, t.stuck) = (Some(cover::Spot { hide: at, peek: at }), spot, now, true);
-            t.brain.ready(now);
-            taken.push((t.number, at));
-        } else {
-            // Nothing to be done from here: another cover, at once.
-            t.shunned.retain(|s| now < s.1);
-            t.shunned.extend(t.cover.take().filter(|_| job == Job::Suppress).map(|c| (c.hide, now + SHUNNED)));
-            t.cover_at = f64::NEG_INFINITY;
-        }
-        job = Job::Suppress;
-    }
-    let useless = t.stuck && now >= t.holds && !(t.sees && clear);
-    let stale = useless || t.cover.is_none_or(|_| t.cover_for.distance(spot) > 8.0);
+    let lost = t.stuck && !t.sees && now >= t.holds;
+    let stale = lost || t.cover.is_none_or(|_| t.cover_for.distance(spot) > 8.0);
     if job == Job::Suppress && stale && now - t.cover_at > 2.5 && f.covers > 0 {
         f.covers -= 1;
         (t.cover_at, t.cover_for, t.stuck) = (now, spot, false);
         t.shunned.retain(|s| now < s.1);
         let others: Vec<Vec2> = taken.iter().filter(|o| o.0 != t.number).map(|o| o.1).chain(t.shunned.iter().map(|s| s.0)).collect();
         // The player's own car is no cover from the player.
-        let [cars, tall] = [&f.cars, &f.tall].map(|c| c.iter().copied().filter(|c| !c.holds(spot, 0.5)).collect::<Vec<Plan>>());
-        t.cover = cover::find(f.solids, &cars, &tall, body.at, enemy, COVER_REACH, &others);
+        let cars: Vec<Plan> = f.cars.iter().copied().filter(|c| !c.holds(spot, 0.5)).collect();
+        t.cover = cover::find(f.solids, &cars, body.at, enemy, COVER_REACH, &others);
         taken.retain(|o| o.0 != t.number);
         taken.extend(t.cover.map(|c| (t.number, c.hide)));
     }
+    let chest = if t.sees { mark.chest() } else { enemy + Vec3::Y };
+    let rifle = |q: Vec2| Vec3::new(q.x, body.at.y + guns::RIFLE, q.y);
+    let clear = p.free_line(me, at, spot, 0.6, guns::scatter(far)) && p.past_cars(rifle(at), chest);
     let mut sense = Sense {
         now,
         distance: far,
@@ -436,15 +407,12 @@ fn fight(
         may_fire,
         gave_up: mark.gave_up,
         job,
-        placed: t.cover.is_none_or(|c| near(at, c)),
+        placed: t.cover.is_none_or(|c| at.distance(c.hide).min(at.distance(c.peek)) < 0.9),
         hurt: now - t.hurt_at < 0.1,
         free_gun: p.aimed.len() < squad::AIMED || p.aimed.iter().any(|a| a.0 == me),
     };
     let stands = if job == Job::Suppress { sense.placed } else { far < squad::CLOSE };
-    // One who ducks behind a truck is where they should be; one who leans out and still has it before them is not.
-    let out_of_cover = || t.cover.is_none_or(|c| c.hide == c.peek || at.distance(c.peek) < at.distance(c.hide));
-    let hindered = !nobody || in_face && out_of_cover();
-    let blocked = stands && t.sees && may_fire && hindered && !mark.gave_up && far <= squad::FAR;
+    let blocked = stands && t.sees && may_fire && !clear && !mark.gave_up && far <= squad::FAR;
     t.blocked = t.blocked.or(Some(now)).filter(|_| blocked);
     if t.blocked.is_some_and(|b| now - b > BLOCKED) && now - t.aside_at > ASIDE.0 && f.covers > 0 {
         f.covers -= 1;
@@ -458,7 +426,8 @@ fn fight(
                 // Nor into the line of another soldier.
                 && others().all(|o| guns::clear_of(o, spot, [q].into_iter(), 0.6, guns::scatter(o.distance(spot))))
                 && crate::nav::stands(f.solids, body.at.y, q, &f.cars)
-                && cover::sees(f.solids, &f.cars, body.at, q, enemy)
+                && cover::sees(f.solids, &[], body.at, q, enemy)
+                && p.past_cars(rifle(q), chest)
         };
         if let Some(q) = guns::aside(at, spot, squad::KEEP + 2.0, t.number.is_multiple_of(2), good) {
             (t.cover, t.cover_for, t.cover_at, t.stuck) = (Some(cover::Spot { hide: q, peek: q }), spot, now, false);
@@ -469,18 +438,33 @@ fn fight(
             taken.push((t.number, q));
         }
     }
+    let there = match sense.job {
+        Job::Suppress => sense.placed,
+        Job::Flank(to) => at.distance(to) < 1.0,
+    };
+    t.tried = if there || at.distance(t.tried.0) > 1.0 { (at, 0.0) } else { (t.tried.0, t.tried.1 + f.dt) };
+    if t.tried.1 > HEMMED {
+        taken.retain(|o| o.0 != t.number);
+        let missed = t.cover.take().filter(|_| sense.job == Job::Suppress);
+        if cover::sees(f.solids, &[], body.at, at, enemy) && p.past_cars(rifle(at), chest) {
+            (t.cover, t.cover_for, t.cover_at, t.stuck) = (Some(cover::Spot { hide: at, peek: at }), spot, now, true);
+            t.brain.ready(now);
+            taken.push((t.number, at));
+        } else {
+            // Nothing to be done from here: another cover, in the next frame.
+            t.shunned.retain(|s| now < s.1);
+            t.shunned.extend(missed.map(|c| (c.hide, now + SHUNNED)));
+            t.cover_at = f64::NEG_INFINITY;
+        }
+        (t.holds, t.tried) = (now + ASIDE.1, (at, 0.0));
+        (sense.job, sense.placed) = (Job::Suppress, true);
+    }
     let (step, fire) = t.brain.step(&sense);
     let mut there = true;
     let calm = if fire == Fire::No { squad::RUN } else { squad::CAREFUL };
     match step {
-        // From the cover to where they lean out is only a metre, so they go all the way.
-        Move::Cover => {
-            there = t.cover.is_none_or(|c| go(f, body, t, walk, c.hide, calm) && (c.hide == c.peek || at.distance(c.hide) < 0.3))
-        }
-        Move::Peek => {
-            let lean = |c: cover::Spot| c.hide == c.peek || at.distance(c.peek) < 0.3;
-            there = t.cover.is_none_or(|c| go(f, body, t, walk, c.peek, squad::CAREFUL) && lean(c));
-        }
+        Move::Cover => there = t.cover.is_none_or(|c| go(f, body, t, walk, c.hide, calm)),
+        Move::Peek => there = t.cover.is_none_or(|c| go(f, body, t, walk, c.peek, squad::CAREFUL)),
         Move::To(to) => there = go(f, body, t, walk, to, calm),
         Move::Back => {
             go(f, body, t, walk, at + (at - spot).normalize_or(Vec2::Y) * 4.0, squad::CAREFUL);
@@ -491,7 +475,6 @@ fn fight(
     }
     let low = step == Move::Cover && there && t.cover.is_some();
     walk.face = (fire != Fire::No || there).then_some(face);
-    let chest = if t.sees { mark.chest() } else { enemy + Vec3::Y };
     let pitch = (chest.y - body.at.y - 1.45).atan2(far.max(0.5));
     // Bursts, each soldier in a time of their own.
     let burst = (now + t.number as f64 * 0.41) % 1.7 < 0.9;
