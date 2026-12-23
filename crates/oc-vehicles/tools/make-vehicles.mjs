@@ -11,6 +11,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { between } from '../../../tools/lib/arch.mjs';
 import { encodePng } from '../../../tools/lib/png.mjs';
 import { code, REGION, SIZE, Skin } from '../../../tools/lib/skin.mjs';
 import { makeBicycles } from './bicycles.mjs';
@@ -103,32 +104,37 @@ function skinOf(car) {
 }
 
 /** A hull through cross sections. Each is { z, low, mid, belt, top, width, roof } : the sides go up from `low` to `belt` at full
- *  width and lean in to `roof` (half width) at `top`. */
+ *  width and lean in to `roof` (half width) at `top`. The opening over a wheel has six corners: at the foot, at the knee and on top. */
 function loft(mesh, car, sections) {
-  const [front, rear] = [car.axles[0], car.axles[1]], arch = car.wheelRadius * 1.17, archTop = car.wheelRadius * 2.13;
-  const list = [...sections];
+  const r = car.wheelRadius, FOOT = r * 1.17, KNEE = [r * 0.98, r * 1.62], TOP = [r * 0.5, r * 2.13];
+  const list = [...sections], off = (z, axle) => Math.abs(z - axle);
   const at = z => {
     const i = Math.max(0, Math.min(sections.length - 2, sections.findIndex(s => s.z > z) - 1)), [a, b] = [sections[i], sections[i + 1]], t = (z - a.z) / (b.z - a.z);
     return Object.fromEntries(Object.keys(a).map(k => [k, a[k] + (b[k] - a[k]) * t]));
   };
-  for (const axle of [front, rear]) for (const o of [-1, -0.62, 0.62, 1]) {
-    const z = axle + arch * o;
-    if (z > sections[0].z + 0.03 && z < sections.at(-1).z - 0.03 && list.every(s => Math.abs(s.z - z) > 0.03)) list.push({ ...at(z), z });
+  // A section of the car's own that is near a corner takes its place.
+  for (const axle of car.axles) for (const side of [-1, 1]) for (const [o, from, to] of [[FOOT, r, r * 1.3], [TOP[0], r * 0.35, r * 0.75]]) {
+    const z = axle + o * side;
+    if (z > sections[0].z + 0.03 && z < sections.at(-1).z - 0.03 && !sections.some(s => (s.z - axle) * side >= from && (s.z - axle) * side <= to)) list.push({ ...at(z), z });
   }
   list.sort((a, b) => a.z - b.z);
+  // At a blunt end the side goes up to the edge of the bonnet: a slope between the two would cut into the lamps there.
+  for (const i of [0, list.length - 1]) { const s = list[i]; if (s.top > s.belt && s.top - s.belt < 0.13) list[i] = { ...s, belt: s.top - 0.02, roof: Math.max(s.roof, s.width * 0.985 - 0.05) }; }
   const rings = list.map(s => {
-    const over = [front, rear].some(c => Math.abs(s.z - c) < arch * 0.8);
-    const low = over ? Math.min(archTop, s.belt - 0.06) : s.low, mid = Math.max(low + 0.02, s.mid);
-    return { z: s.z, ring: [[s.width * (over ? 1 : 0.9), low], [s.width, mid], [s.width * 0.985, s.belt], [s.roof, s.top], [0, s.top + 0.02]] };
+    const axle = car.axles.find(z => off(s.z, z) <= r * 1.3), o = axle === undefined ? Infinity : off(s.z, axle), over = o < r;
+    const edge = Math.min(o < TOP[0] ? TOP[1] : TOP[1] + (KNEE[1] - TOP[1]) * Math.min(1, (o - TOP[0]) / (KNEE[0] - TOP[0])), s.belt - 0.06);
+    const mid = over ? [s.width, edge] : axle === undefined ? [s.width, Math.max(s.low + 0.02, s.mid)] : [s.width, edge, axle + Math.sign(s.z - axle) * Math.min(KNEE[0], o)];
+    if (axle !== undefined && !over) car.sill = Math.max(car.sill ?? 0, s.low);
+    return { z: s.z, over, ring: [over ? mid : [s.width * 0.9, s.low], mid, [s.width * 0.985, s.belt], [s.roof, s.top], [0, s.top + 0.02]] };
   });
-  const p = (r, k, side) => [r.ring[k][0] * side, r.ring[k][1], r.z];
+  const p = (r, k, side) => [r.ring[k][0] * side, r.ring[k][1], r.ring[k][2] ?? r.z];
   for (let i = 0; i + 1 < rings.length; i++) {
-    const [r, s] = [rings[i], rings[i + 1]];
-    for (let k = 0; k < 4; k++) {
+    const [r, s] = [rings[i], rings[i + 1]], open = r.over || s.over, under = (r, j, s, k) => mesh.quad(p(r, j, 1), p(s, k, 1), p(s, k, -1), p(r, j, -1), 'trim');
+    for (let k = open ? 1 : 0; k < 4; k++) {
       mesh.quad(p(r, k, 1), p(r, k + 1, 1), p(s, k + 1, 1), p(s, k, 1));
       mesh.quad(p(r, k, -1), p(s, k, -1), p(s, k + 1, -1), p(r, k + 1, -1));
     }
-    mesh.quad(p(r, 0, 1), p(s, 0, 1), p(s, 0, -1), p(r, 0, -1), 'trim');
+    if (r.over === s.over) under(r, 0, s, 0); else if (r.over) { under(r, 0, s, 1); under(s, 1, s, 0); } else { under(r, 0, r, 1); under(r, 1, s, 0); }
   }
   for (const [r, dir] of [[rings[0], -1], [rings.at(-1), 1]]) for (let k = 0; k < 4; k++) {
     const [a, b, c, d] = [p(r, k, -1), p(r, k, 1), p(r, k + 1, 1), p(r, k + 1, -1)];
@@ -139,16 +145,22 @@ function loft(mesh, car, sections) {
 /** Dark cores between the wheels, so that the arches are not see-through. */
 function wells(mesh, car, top) {
   const x = car.track / 2 - 0.16, r = car.wheelRadius;
-  for (const z of car.axles) mesh.box([-x, car.belly + 0.02, z - r * 1.3], [x, top, z + r * 1.3], 'trim', ['+y', '-y']);
+  for (const z of car.axles) mesh.box([-x, Math.max(car.belly, car.sill ?? 0) + 0.02, z - r * 1.3], [x, top, z + r * 1.3], 'trim', ['+y', '-y']);
+}
+
+/** Lockers beside a wheel: a box that is dark on the side towards it. */
+function locker(mesh, from, to, dark) {
+  mesh.box(from, to, null, ['+y', dark]);
+  mesh.box(from, to, 'trim', ['+x', '-x', '+y', '-y', '+z', '-z'].filter(s => s !== dark));
 }
 
 const window = (d, points) => d.fill('side', points, 'glass');
 /** Lamps, bumpers, plate and grille, the same for all. */
-function ends(d, g, { headY, tailY, x0 = 0.52, x1 = 0.9, bumper = 0.24 }) {
+function ends(d, g, { headY, tailY, x0 = 0.52, x1 = 0.9, bumper = 0.24, up = 0.09, down = 0.08 }) {
   d.rect('front', -9, g.yl - 1, 9, g.yl + bumper, 'trim'); d.rect('back', -9, g.yl - 1, 9, g.yl + bumper, 'trim');
   d.rect('front', -0.45, headY - 0.1, 0.45, headY + 0.08, 'trim');
-  d.pair('front', x0, headY - 0.08, x1, headY + 0.09, 'head'); d.pair('back', x0, tailY - 0.09, x1, tailY + 0.1, 'tail');
-  d.pair('front', x1 - 0.08, headY - 0.08, x1 + 0.03, headY + 0.09, 'amber');
+  d.pair('front', x0, headY - down, x1, headY + up, 'head'); d.pair('back', x0, tailY - 0.09, x1, tailY + 0.1, 'tail');
+  d.pair('front', x1 - 0.08, headY - down, x1 + 0.03, headY + up, 'amber');
   d.rect('back', -0.26, tailY - 0.16, 0.26, tailY - 0.03, 'plate'); d.rect('front', -0.26, g.yl + 0.1, 0.26, g.yl + 0.22, 'plate');
 }
 
@@ -173,9 +185,11 @@ function saloon(id, name, look) {
       for (const z of [0.86, -0.1, -1.0]) d.rect('side', z - 0.02, 0.36, z + 0.02, 0.96, shade(look.line ?? look.shut ?? C.paint, 0.55));
       for (const z of [-0.0, -0.96]) d.rect('side', z + 0.06, 0.83, z + 0.24, 0.87, 'trim');
       d.fill('top', [[1.04, -0.7], [0.36, -0.58], [0.36, 0.58], [1.04, 0.7]], 'glass'); d.fill('top', [[-1.6, -0.68], [-0.88, -0.56], [-0.88, 0.56], [-1.6, 0.68]], 'glass');
-      d.rect('side', 2.18, 0.6, 9, 0.76, 'head'); d.rect('side', -9, 0.72, -2.28, 0.9, 'tail');
+      // The bumpers go round the corners, and the lamps end below the edge of the bonnet.
+      d.rect('side', 2.2, -9, 9, g.yl + 0.24, 'trim'); d.rect('side', -9, -9, -2.24, g.yl + 0.24, 'trim');
+      d.fill('side', [[2.18, 0.53], [9, 0.53], [9, 0.68], [2.42, 0.68], [2.18, 0.73]], 'head'); d.rect('side', -9, 0.72, -2.28, 0.9, 'tail');
       d.fill('front', [[-0.72, 1.0], [-0.58, 1.38], [0.58, 1.38], [0.72, 1.0]], 'glass'); d.fill('back', [[-0.7, 1.04], [-0.58, 1.36], [0.58, 1.36], [0.7, 1.04]], 'glass');
-      ends(d, g, { headY: 0.66, tailY: 0.8 });
+      ends(d, g, { headY: 0.6, tailY: 0.8, up: 0.08, down: 0.07 });
     },
   };
   return car;
@@ -196,7 +210,7 @@ const CARS = [
     livery(d) {
       d.rect('side', -1.0, 0.32, 0.86, 1.6, 'white'); d.rect('top', -0.88, -0.62, 0.36, 0.62, 'white');
       // A band of checks along the side, ours alone.
-      d.checks(-2.3, 0.62, 20, i => (i > 5 && i < 14 ? 'navy' : 'white'));
+      d.checks(-2.1, 0.62, 17, i => (i > 4 && i < 13 ? 'navy' : 'white'));
     },
     extra(mesh) { bar(mesh, 1.46, -0.1, 0.6); for (const x of [-0.28, 0.28]) mesh.box([x - 0.03, 0.4, 2.36], [x + 0.03, 0.82, 2.46], 'black'); mesh.box([-0.42, 0.52, 2.42], [0.42, 0.58, 2.47], 'black'); },
   }),
@@ -224,15 +238,15 @@ const CARS = [
     },
     skin(d, g) {
       d.rect('side', -9, g.yl - 1, 9, 0.52, 'trim');
-      d.rect('side', -9, 0.98, 9, 1.3, 'orange'); d.rect('side', -9, 1.34, 9, 1.4, 'navy');
+      d.fill('side', [[-9, 0.98], [-9, 1.3], [0.8, 1.3], [1.84, 1.18], [2.6, 1.04], [2.6, 0.98]], 'orange'); d.rect('side', -9, 1.34, 0.42, 1.4, 'navy');
       window(d, [[1.72, 1.42], [1.14, 2.14], [0.62, 2.18], [0.62, 1.42]]);
       window(d, [[-1.5, 1.72], [-1.5, 2.3], [-0.55, 2.3], [-0.55, 1.72]]);
       for (const z of [0.5, -0.4, -1.7]) d.rect('side', z - 0.025, 0.6, z + 0.025, 2.5, 'grey');
-      d.rect('side', 0.62, 1.2, 0.82, 1.25, 'trim'); d.rect('side', -3.3, 0.7, -3.15, 0.95, 'tail'); d.rect('side', 2.68, 0.84, 9, 1.06, 'head');
+      d.rect('side', 0.62, 1.2, 0.82, 1.25, 'trim'); d.rect('side', -3.3, 0.7, -3.15, 0.95, 'tail'); d.fill('side', [[2.7, 0.75], [9, 0.75], [9, 0.91], [2.92, 0.91], [2.7, 0.98]], 'head');
       d.fill('top', [[1.84, -0.82], [1.14, -0.8], [1.14, 0.8], [1.84, 0.82]], 'glass');
       d.fill('front', [[-0.84, 1.4], [-0.76, 2.18], [0.76, 2.18], [0.84, 1.4]], 'glass'); d.rect('front', -9, 2.34, 9, 2.6, 'orange');
       d.rect('back', -9, 0.98, 9, 1.3, 'orange'); d.rect('back', -0.02, 0.6, 0.02, 2.6, 'grey'); d.pair('back', 0.14, 1.7, 0.76, 2.28, 'glass');
-      ends(d, g, { headY: 0.92, tailY: 0.8, x0: 0.56, x1: 0.86, bumper: 0.3 });
+      ends(d, g, { headY: 0.83, tailY: 0.8, x0: 0.56, x1: 0.86, bumper: 0.3 });
       d.pair('back', 0.92, 2.36, 1.06, 2.56, 'tail');
     },
   },
@@ -245,7 +259,8 @@ const CARS = [
       const s = (z, belt, top, width, roof, low = 0.42) => ({ z, low, mid: 0.8, belt, top, width, roof });
       loft(mesh, this, [s(0.95, 1.7, 2.86, 1.24, 1.16), s(3.3, 1.66, 2.86, 1.24, 1.14), s(3.84, 1.6, 2.72, 1.22, 1.08), s(4.02, 1.4, 1.56, 1.18, 1.12, 0.46)]);
       mesh.box([-1.25, 1.08, -4.32], [1.25, 2.72, 0.86], null);
-      for (const [a, b] of [[-4.3, -2.62], [-1.28, 0.86]]) mesh.box([-1.2, 0.46, a], [1.2, 1.08, b], null, ['+y']);
+      for (const [a, b, dark] of [[-4.3, -2.62, '+z'], [-1.28, 0.86, '-z']]) locker(mesh, [-1.2, 0.46, a], [1.2, 1.08, b], dark);
+      between(mesh, this.wheelRadius, -1.95, 1.2, [-2.62, -1.28], 0.46, 1.08);
       wells(mesh, this, 1.3);
       bar(mesh, 2.88, 2.9, 1.0, 0.17);
       for (const x of [-1, 1]) mesh.box([x * 1.08 - 0.12, 2.72, -4.28], [x * 1.08 + 0.12, 2.86, -4.04], x > 0 ? 'red' : 'blue', ['-y']);
@@ -289,7 +304,7 @@ const CARS = [
       d.fill('side', [[-3.3, 1.55], [-0.2, 1.55], [0.3, 2.0], [-2.8, 2.0]], 'orange');
       window(d, [[2.46, 1.5], [1.94, 2.18], [1.26, 2.2], [1.26, 1.5]]);
       for (const z of [1.16]) d.rect('side', z - 0.025, 0.6, z + 0.025, 2.2, shade(C.paint, 0.55)); d.rect('side', 1.26, 1.24, 1.46, 1.29, 'trim');
-      d.rect('side', 2.72, 0.86, 9, 1.04, 'head'); d.fill('top', [[2.58, -0.9], [1.94, -0.86], [1.94, 0.86], [2.58, 0.9]], 'glass');
+      d.rect('side', 2.72, 0.82, 9, 0.99, 'head'); d.fill('top', [[2.58, -0.9], [1.94, -0.86], [1.94, 0.86], [2.58, 0.9]], 'glass');
       d.fill('front', [[-0.9, 1.48], [-0.86, 2.2], [0.86, 2.2], [0.9, 1.48]], 'glass');
       d.rect('back', -1.1, 1.0, 1.1, 3.0, 'metal'); for (let y = 1.15; y < 3; y += 0.3) d.rect('back', -1.1, y, 1.1, y + 0.07, 'grey');
       ends(d, g, { headY: 0.9, tailY: 0.66, x0: 0.62, x1: 0.94, bumper: 0.2 }); d.rect('back', -0.26, 0.5, 0.26, 0.6, 'plate');
@@ -305,7 +320,8 @@ const CARS = [
       loft(mesh, this, [s(0.92, 1.4, 2.3, 1.05, 0.94), s(1.9, 1.38, 2.28, 1.05, 0.9), s(2.6, 1.3, 1.46, 1.03, 0.92), s(2.93, 1.02, 1.1, 0.98, 0.88, 0.44)]);
       // The deck with lockers under it, and low sides.
       mesh.box([-1.18, 0.9, -3.5], [1.18, 1.12, 0.8], null);
-      for (const [a, b] of [[-1.3, 0.8], [-3.5, -2.62]]) mesh.box([-1.12, 0.46, a], [1.12, 0.9, b], null, ['+y']);
+      for (const [a, b, dark] of [[-1.3, 0.8, '-z'], [-3.5, -2.62, '+z']]) locker(mesh, [-1.12, 0.46, a], [1.12, 0.9, b], dark);
+      between(mesh, this.wheelRadius, -2.0, 1.12, [-2.62, -1.3], 0.46, 0.9);
       for (const x of [-1, 1]) mesh.box([x > 0 ? 1.06 : -1.18, 1.12, -3.0], [x > 0 ? 1.18 : -1.06, 1.36, 0.8], null, ['-y']);
       mesh.box([-0.42, 0.5, -2.62], [0.42, 0.9, -1.3], 'trim', ['+y']);
       wells(mesh, this, 0.9);
@@ -330,7 +346,7 @@ const CARS = [
       for (const [a, b] of [[-1.2, -0.3], [-0.22, 0.7]]) d.rect('side', a, 0.54, b, 0.84, 'metal');
       window(d, [[2.46, 1.5], [1.94, 2.18], [1.26, 2.2], [1.26, 1.5]]);
       d.rect('side', 1.135, 0.6, 1.185, 2.2, shade(C.paint, 0.55)); d.rect('side', 1.26, 1.24, 1.46, 1.29, 'trim');
-      d.rect('side', 2.72, 0.86, 9, 1.04, 'head'); d.fill('top', [[2.58, -0.9], [1.94, -0.86], [1.94, 0.86], [2.58, 0.9]], 'glass');
+      d.rect('side', 2.72, 0.82, 9, 0.99, 'head'); d.fill('top', [[2.58, -0.9], [1.94, -0.86], [1.94, 0.86], [2.58, 0.9]], 'glass');
       d.fill('front', [[-0.9, 1.48], [-0.86, 2.2], [0.86, 2.2], [0.9, 1.48]], 'glass');
       d.pair('back', 0.1, 1.55, 0.78, 2.16, 'glass'); for (let i = 0; i < 8; i++) d.rect('back', -1.18 + i * 0.3, 0.92, -1.03 + i * 0.3, 1.1, 'black');
       ends(d, g, { headY: 0.9, tailY: 0.72, x0: 0.7, x1: 1.02, bumper: 0.2 });
