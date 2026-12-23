@@ -15,7 +15,7 @@ tap e
 reach 8 take cordula's car
 onto 75 stay with leopoldine
 shot keys-off
-trail 150 16 call leopoldine
+trail 200 16 call leopoldine
 shot keys-stopped
 wait 1
 tap e

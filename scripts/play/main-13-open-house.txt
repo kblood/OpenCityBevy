@@ -1,0 +1,45 @@
+# Main mission 13, Open House: in by the garden and the side door, one photograph behind a guard's back, and out the same way.
+films off
+new-game
+wait 2
+weather clear
+cash 9380
+give bat 1
+give pistol 24
+mission open-house
+wait 2
+shot m13-start
+tap e
+reach 20 photograph the model
+run 98 -407.5 20
+run 83 -412 20
+run 83 -436 20
+run 83 -460 20
+run 62.8 -460 20
+shot m13-garden
+# Behind the hedge until the one in the garden has looked over it from the terrace and goes off to the east.
+walk 60.6 -460 5
+expect passed 68.7 -436.2 90
+prowl 60.4 0.16 -430 run
+grip c
+walk 60.4 -421.3 20
+walk 62.6 -421.3 6
+walk 64.2 -422.4 6
+tap e
+reach 20 bring the picture
+shot m13-model
+state
+walk 62.4 -421.3 6
+walk 60.4 -421.3 6
+grip off
+prowl show-home/garden
+run 83 -460 20
+run 83 -436 20
+run 83 -412 20
+onto 90 look at the picture
+wait 2
+shot m13-iona
+won 60
+wait 3
+shot m13-paid
+state

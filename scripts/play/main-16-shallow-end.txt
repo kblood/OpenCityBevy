@@ -1,0 +1,48 @@
+# Main mission 16, Shallow End: by airboat through the reeds in the west, over four marker poles, and eleven radios in the east.
+films off
+new-game
+wait 2
+weather clear
+cash 12710
+give bat 1
+give pistol 24
+give shotgun 12
+mission shallow-end
+wait 2
+shot m16-start
+tap e
+reach 20 airboat at the jetty
+run -189 552 20
+run -190 569 20
+run -190 576 10
+board reed_airboat 30
+shot m16-jetty
+sail -190 591 5
+sail -225 598 6
+sail -245 600 4
+sail -262 593 4
+sail -240 612 4
+reach 5 marker poles
+sail -215 592 3
+shot m16-poles
+sail -160 590 3
+sail -130 592 3
+sail -122 610 3
+reach 5 last reeds
+sail -104 600 4
+reach 5 bring the radios
+sail -150 596 6
+sail -183 591 4 stop
+reach 8 go to lem
+shot m16-radios
+out
+wait 1
+swim -184 -0.3 571 1.5 40
+run -186 552 20
+onto 30 look at the haul
+wait 2
+shot m16-lem
+won 60
+wait 3
+shot m16-paid
+state

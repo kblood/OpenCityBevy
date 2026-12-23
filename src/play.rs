@@ -60,7 +60,8 @@
 //! - `until what seconds`: `dead alive stars:N nostars menu nomenu goal nogoal setback foot car` ends the run's step early;
 //!   `until rescue s`: stands there until an ambulance, a fire engine or a tow truck is within 80 m, or stands
 //!   within 125 m, from where a crew walks
-//! - `prowl hideout/mark|x y z [run]`: through a hideout past the eyes of its guards, or running; `face x y z s`: looks at a place
+//! - `prowl hideout/mark|x y z [run|hush]`: through a hideout past the eyes of its guards, or running, or past the eyes and putting
+//!   those to sleep who stand with their back to it; `face x y z s`: looks at a place
 //! - `expect alarmed|calm|lift|ride|riders s`: waits for the people of the hideout; `put x y z [degrees]`
 //! - `expect passed x z [s]`: waits until one of them has stood there and gone on
 //! - `mission id [tag ..]`: straight to the start of a mission, with these choices made before, and starts it with E; `again`: the second
@@ -84,6 +85,8 @@
 //!   theirs when it falls back
 //! - `trail s metres text`: the same in a car with nothing but its keys, never set down, however far it falls back
 //! - `behind x z [s]`: waits until no one of the mission looks that way, and runs there
+//! - `hush x z [s]`: waits low until a guard of a hideout stands there with their back to the player, and puts them to sleep
+//! - `laps s speed x z x z ... | text`: by car round and round through these places until the goal says the text
 //! - `set person x z degrees`, `set car|driver x z degrees model`: somebody who stands there, a car, or a car with somebody at the
 //!   wheel, to be shot at; `sweep` takes them away again, `how` tells how they are; `fell`: the last of them dies, by nobody's hand, and is the city's;
 //!   `helped up|out s`: waits until medics have them on their feet or away, or out of the car, and fails if they vanish with nobody at work; `lay thing x y z [fuse]`: a grenade, a smoke can
@@ -1516,13 +1519,13 @@ fn act(
         }
         "prowl" => {
             let mut prowl = std::mem::take(&mut play.prowl);
-            let run = words.last() == Some(&"run");
-            let there = prowl::goal(&words).and_then(|to| prowl.go(play, &w, &look.folk, &mut hands, to, run));
+            let how = words.last().copied().unwrap_or("");
+            let there = prowl::goal(&words).and_then(|to| prowl.go(play, &w, &look.folk, &mut hands, to, how));
             play.prowl = prowl;
             done = match there {
                 Some(true) => Some(true),
                 None if t > 4.0 => Some(false),
-                _ => (t > 110.0).then_some(false),
+                _ => (t > if how == "hush" { 180.0 } else { 110.0 }).then_some(false),
             };
         }
         "face" => {

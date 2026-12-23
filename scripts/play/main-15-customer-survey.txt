@@ -1,0 +1,47 @@
+# Main mission 15, Customer Survey: along the alley into the back yard, the one at the phone put to sleep from behind, and Lem out the same way.
+films off
+new-game
+wait 2
+weather clear
+cash 11560
+give bat 1
+give pistol 24
+mission customer-survey
+wait 2
+shot m15-start
+tap e
+reach 20 find lem
+run -324 -185 20
+run -331 -198 20
+run -331 -208 20
+run -343 -208 20
+walk -358 -208 20
+grip c
+walk -375.2 -208 40
+walk -375.2 -211 10
+walk -378 -210.8 10
+shot m15-yard
+# He comes out to telephone with his back to the fence.
+hush -371.2 -211.7 120
+shot m15-asleep
+grip off
+prowl sunray-motel/cell
+reach 10 talk to lem
+reach 60 bring lem out
+shot m15-lem
+prowl sunray-motel/alley
+run -358 -208 20
+run -343 -208 20
+run -331 -208 20
+run -331 -198 20
+onto 60 drive lem home
+state
+board halden_suv 45
+# Until he sits too.
+wait 5
+shot m15-car
+onto 200 answer the phone
+won 60
+wait 3
+shot m15-paid
+state

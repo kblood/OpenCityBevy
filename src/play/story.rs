@@ -1,5 +1,8 @@
 //! What a script needs to play a mission from its start to its end: straight to any mission, every step told with its time, and boats,
 //! aircraft and the water with real keys.
+//!
+//! `clear metres s`: stands there until no officer has been this near for two seconds, and goes on after so many in any case, as one
+//! who is about to take a car looks round first.
 
 use super::{
     pilot::{self, Now},
@@ -439,13 +442,63 @@ impl Told {
                 let there = w.goal.text.to_lowercase().contains(&text.to_lowercase());
                 if there || self.end == Some(false) { Some(there) } else { (t > 240.0).then_some(false) }
             }
+            // Round and round through some places until the goal after the bar is there: `laps 200 22 x z x z x z | hide the truck`.
+            "laps" => {
+                let (way, text) = line.split_once('|').unwrap_or((line, ""));
+                let all: Vec<f32> = way.split_whitespace().skip(3).filter_map(|n| n.parse().ok()).collect();
+                let spots: Vec<Vec2> = all.chunks_exact(2).map(|p| Vec2::new(p[0], p[1])).collect();
+                let next = spots.iter().cycle().nth(play.part as usize).filter(|_| own.is_some());
+                if let Some(next) = next
+                    && play.drive(w, hands, *next, number(2, 20.0), false)
+                {
+                    play.part += 1.0;
+                    play.say(w.clock.seconds, format!("laps: past {next:.0}"));
+                }
+                let there = w.goal.text.to_lowercase().contains(&text.trim().to_lowercase());
+                if there || self.end == Some(false) { Some(there) } else { (t > number(1, 120.0)).then_some(false) }
+            }
+            // Low behind somebody who comes to stand at this place, and asleep with them: `hush x z s`.
+            "hush" => {
+                let guard = |p: &&Man| p.role == Role::Criminal && !p.dead;
+                if play.target.is_none() {
+                    // Not before they have turned their back.
+                    let turned = |p: &&Man| {
+                        let off = w.at() - flat(p.at);
+                        Vec2::new(p.yaw.sin(), p.yaw.cos()).dot(off) < -0.5 * off.length()
+                    };
+                    let mut there = w.people.iter().filter(guard).filter(|p| flat(p.at).distance(to) < 0.8);
+                    play.target = there.find(turned).map(|p| p.id);
+                }
+                hands.keys.push(KeyCode::KeyC);
+                let them = w.people.iter().find(|p| Some(p.id) == play.target);
+                if let Some(them) = them.filter(|p| p.act != Act::Limp)
+                    && play.walk(w, hands, flat(them.at), false, 1.3)
+                    && play.look(w, hands, them.at + Vec3::Y * 1.2) < 0.3
+                    && t % 0.8 < 0.12
+                {
+                    hands.keys.push(KeyCode::KeyV);
+                }
+                if them.is_some_and(|p| p.act == Act::Limp) { Some(true) } else { (t > number(3, 90.0)).then_some(false) }
+            }
             // After their car by the keys alone: never set down behind it, and never out of the car at a red light.
             "trail" => {
                 let marks = w.blips.0.iter().filter(|(k, _)| k.starts_with("missions/goal")).map(|(_, b)| flat(b.at));
                 let next = marks.min_by(|a, b| a.distance(w.at()).total_cmp(&b.distance(w.at())));
                 let over = next.map_or(0.0, |m| m.distance(w.at()) - number(2, 16.0));
                 match next {
-                    Some(them) if own.is_some() && over > 0.0 => _ = play.drive(w, hands, them, (4.0 + over * 0.7).min(19.0), false),
+                    Some(them)
+                        if over > 0.0
+                            && let Some(c) = w.car() =>
+                    {
+                        // To where they were, until they are well on from there, and while it stands or backs out not even then: with a
+                        // new place at every moment the driver would begin anew each time, and never find out that it is stuck.
+                        let old = play.road_to;
+                        let left = old.distance(w.at());
+                        let rolls = c.velocity.dot(Vec3::new(c.yaw.sin(), 0.0, c.yaw.cos())) > 1.0;
+                        let moved = old.distance(them) > 25.0 || left < 25.0;
+                        let stale = left < 10.0 || moved && (rolls || w.clock.seconds - play.road_at > 8.0);
+                        play.drive(w, hands, if stale { them } else { old }, (4.0 + over * 0.7).min(19.0), false);
+                    }
                     _ if own.is_some() => hands.keys.push(KeyCode::Space),
                     _ => {}
                 }
@@ -455,6 +508,16 @@ impl Told {
                 let text = line.splitn(4, ' ').nth(3).unwrap_or("").to_lowercase();
                 let there = w.goal.text.to_lowercase().contains(&text);
                 if there || self.end == Some(false) { Some(there) } else { (t > number(1, 120.0)).then_some(false) }
+            }
+            "clear" => {
+                let near = |p: &&Man| p.role == Role::Officer && !p.dead && p.at.distance(w.me.at) < number(1, 60.0);
+                let some = w.people.iter().filter(near).count();
+                play.part = if first || some > 0 { 0.0 } else { play.part + w.dt };
+                let over = t > number(2, 40.0);
+                if over {
+                    play.say(w.clock.seconds, format!("{some} officers still near, and on it goes"));
+                }
+                (over || play.part > 2.0).then_some(true)
             }
             "behind" => {
                 // In when nobody who watches looks that way, and not into their arms: who runs is heard at 7 m.

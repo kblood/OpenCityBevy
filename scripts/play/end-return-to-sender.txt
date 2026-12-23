@@ -10,7 +10,7 @@ shot sender-start
 tap e
 reach 6 take the moped
 onto 30 take the duchess to linus
-onto 190 talk to linus
+onto 280 talk to linus
 wait 1
 shot sender-linus
 tap e
