@@ -11,6 +11,7 @@ play/dive.txt 420
 play/interiors.txt 420
 play/hud.txt 300
 play/wardrobe.txt 360
+play/faces-cars.txt 240
 play/rescue.txt 400
 play/rescue-fire.txt 300
 play/animals.txt 360
@@ -84,6 +85,7 @@ play/side-time-served.txt 300
 play/side-flight-plan.txt 300
 play/side-second-chair.txt 300
 play/side-look.txt 300
+play/side-kerbs.txt 300
 play/story-23.txt 480
 play/birds-lake.txt 260
 play/birds-bay.txt 260
@@ -149,3 +151,4 @@ play/quality.txt 240
 play/snow.txt 300
 play/first-picture.txt 120
 play/crash-replay.txt 300
+play/country-edge.txt 300

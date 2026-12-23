@@ -809,6 +809,38 @@ mod tests {
         }
     }
 
+    /// Feet hear the ground that eyes see: `oc_sound::steps` has the same rule in its own words.
+    #[test]
+    fn grass_sounds_like_grass_where_it_is_drawn() {
+        use oc_sound::steps::{Ground, ground};
+        let mut tile = empty();
+        tile.bounds = Bounds { min_x: -500.0, max_x: 500.0, min_z: -500.0, max_z: 500.0 };
+        tile.slabs = [(20.0, -200.0, 0), (-300.0, -200.0, 0), (20.0, 100.0, 0), (300.0, -200.0, 1)]
+            .map(|(x0, z0, kind)| Rect { x0, z0, x1: x0 + 150.0, z1: z0 + 90.0, kind })
+            .to_vec();
+        let slabs = tile.slabs.clone();
+        let city = City { tiles: vec![tile], parking: vec![], spawn: [0.0; 3], spawn_yaw: 0.0 };
+        for s in &slabs {
+            let rim = |p: f32| if s.kind == SLAB_BLOCK { p } else { 0.0 };
+            for (x, inner) in [(s.x0 + RIM - 0.2, false), (s.x0 + RIM + 0.2, rim(1.0) > 0.0), (s.x1 - RIM + 0.2, false)] {
+                let drawn = inner && inside(s).layer == Layer::Grass as u8;
+                let heard = ground(&city, Vec3::new(x, CURB, s.z0 + 40.0)) == Ground::Grass;
+                assert_eq!(heard, drawn, "at {x} on {s:?}");
+            }
+        }
+        for colour in [LAWN, YARD, DRIVES[0], DRIVES[1], 0xa9a69d] {
+            let mut tile = empty();
+            tile.bounds = Bounds { min_x: -500.0, max_x: 500.0, min_z: -500.0, max_z: 500.0 };
+            tile.slabs = vec![Rect { x0: 100.0, z0: 100.0, x1: 300.0, z1: 200.0, kind: 0 }];
+            let mut b = low(colour, 0.07);
+            (b.centre[0], b.centre[2]) = (200.0, 150.0);
+            let drawn = box_paint(&b, &tile).1.layer == Layer::Grass as u8;
+            tile.boxes = vec![b];
+            let city = City { tiles: vec![tile], parking: vec![], spawn: [0.0; 3], spawn_yaw: 0.0 };
+            assert_eq!(ground(&city, Vec3::new(200.0, 0.2, 150.0)) == Ground::Grass, drawn, "{colour:x}");
+        }
+    }
+
     #[test]
     fn ground_is_split_without_gaps() {
         let mut area = 0.0;

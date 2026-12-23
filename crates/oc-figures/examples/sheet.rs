@@ -1,7 +1,7 @@
 //! Draws the figures to PNG on the CPU, in the light of the game's midday, to judge shapes and poses without a window.
 //!
 //! `cargo run -p oc-figures --example sheet -- <picture> <out.png>`, where `<picture>` is one of `looks`, `close`, `acts`, `fights`, `walk`,
-//! `stairs`, `falls`, `rise`, `props`, `rides`, `driveby`, `water`, `boats`, `slopes`, `uniforms`, `pastimes`, `street`, `pavement`, `wardrobe`, `faces`; or
+//! `stairs`, `falls`, `rise`, `props`, `rides`, `driveby`, `water`, `boats`, `slopes`, `uniforms`, `pastimes`, `street`, `pavement`, `wardrobe`, `faces`, `eyes`; or
 //! `bench` for the time 150 people take. `boats` puts them in the models of `assets/boats`, or of another folder named last, as
 //! far as they are there.
 
@@ -10,12 +10,13 @@ use oc_city::collide::{Kind as Solid, Obb, World};
 use oc_figures::{
     acts::Doing,
     body::near,
+    eyes::{self, EYE},
     figure::{Carries, Figure, Load, Now, Perch, Seat},
     looks::{Cut, FieldDress, Hat, HatShape, Kind, Legs, Looks, Top},
     mirror::{View, picture},
     more::{Beard, Feet, Frames, Mask, More, Tattoo},
     props::{IDS, prop},
-    rig::{HIPS, SIDE, smooth},
+    rig::{HEAD, HIPS, SIDE, smooth},
     sculpt::{Batch, Sculpt, Shape, Skin},
     swim::{Afloat, Way},
 };
@@ -104,10 +105,26 @@ impl Picture {
                 }
                 let w = [0, 1, 2].map(|k| w[k] / p[k].z / near);
                 let of = |f: &dyn Fn(usize) -> Vec3| f(i[0]) * w[0] + f(i[1]) * w[1] + f(i[2]) * w[2];
+                let code = batch.colours[i[0]][3];
+                let mut lid = None;
+                if code == EYE {
+                    // The same at the dots to the right and below, for how much of the eye a dot covers.
+                    let uv = |q: Vec2| {
+                        let edge = |a: Vec3, b: Vec3| ((b.x - a.x) * (q.y - a.y) - (b.y - a.y) * (q.x - a.x)) / area;
+                        let w = [edge(b, c) / a.z, edge(c, a) / b.z, edge(a, b) / c.z];
+                        [0, 1, 2].map(|k| Vec2::from(batch.uvs[i[k]]) * w[k]).iter().sum::<Vec2>() / w.iter().sum::<f32>()
+                    };
+                    let here = uv(q);
+                    let dot = (uv(q + Vec2::X) - here).abs() + (uv(q + Vec2::Y) - here).abs();
+                    lid = eyes::eye(here, dot, Vec3::from_slice(&batch.colours[i[0]].map(|v| f32::from(v) / 255.0)));
+                    if lid.is_none() {
+                        continue;
+                    }
+                }
                 let v = (x & 3, y & 3);
                 let m = v.0 ^ v.1;
                 let threshold = (((m & 1) << 3 | (v.1 & 1) << 2 | (m & 2) | (v.1 & 2) >> 1) as f32 + 0.5) / 16.0;
-                let colour = if batch.colours[i[0]][3] == 7 {
+                let colour = if code == 7 {
                     let uv = of(&|k| Vec2::from(batch.uvs[k]).extend(0.0));
                     let d = (uv.xy() * 2.0 - 1.0).length();
                     let t = ((d - 0.35) / 0.65).clamp(0.0, 1.0);
@@ -115,14 +132,14 @@ impl Picture {
                         continue;
                     }
                     Vec3::new(0.07, 0.075, 0.10)
-                } else if batch.colours[i[0]][3] == WATER {
+                } else if code == WATER {
                     if threshold > 0.40 {
                         continue;
                     }
                     Vec3::new(0.16, 0.38, 0.50)
                 } else {
                     let n = of(&|k| Vec3::from_slice(&batch.normals[k].map(|v| f32::from(v) / 127.0))).normalize_or(Vec3::Y);
-                    let base = of(&|k| Vec3::from_slice(&batch.colours[k].map(|v| f32::from(v) / 255.0)));
+                    let base = lid.unwrap_or_else(|| of(&|k| Vec3::from_slice(&batch.colours[k].map(|v| f32::from(v) / 255.0))));
                     base * (BELOW.lerp(ABOVE, n.y * 0.5 + 0.5) + SUNLIGHT * n.dot(SUN).max(0.0))
                 };
                 self.pixels[at] = (colour.clamp(Vec3::ZERO, Vec3::ONE) * 31.0 + threshold).floor().min(Vec3::splat(31.0)) / 31.0;
@@ -350,6 +367,37 @@ fn close() -> Picture {
         }
     }
     g.picture
+}
+
+/// Faces as large as in the game with 360 lines, from 1 to 6 metres away. The last one is knocked out.
+fn gazes() -> Picture {
+    let player = Looks::new(Kind::Player, 0);
+    let frames = |f| Looks { more: More { frames: Some((f, 0x1c1c20)), ..player.more }, hat: None, ..player };
+    let mut all: Vec<Looks> = [2, 5, 11, 25, 33].map(|seed| Looks { glasses: None, ..Looks::new(Kind::Civilian, seed) }).to_vec();
+    all.extend([player, frames(Frames::Reading), Looks::new(Kind::Officer, 9)]);
+    all.push(Looks { more: More { mask: Some((Mask::Knitted, 0x2c323c)), ..player.more }, hat: None, ..player });
+    let cell = (84, 88);
+    let far = [1.0, 1.5, 2.2, 3.2, 6.0];
+    let mut g = Grid::new(all.len() + 1, far.len(), cell);
+    for column in 0..=all.len() {
+        let mut a = Actor { figure: Figure::new(all[column % all.len()], 1.0), ..Actor::new(Kind::Civilian, 0) };
+        a.play(0.1, &World::default());
+        let mut b = a.batch();
+        if column == all.len() {
+            for (uv, _) in b.uvs.iter_mut().zip(&b.colours).filter(|v| v.1[3] == EYE) {
+                uv[1] += 8.0;
+            }
+        }
+        let head = Vec3::from(a.figure.bones[HEAD].translation) + Vec3::Y * 0.12;
+        for (row, away) in far.into_iter().enumerate() {
+            let turn = [0.0, 0.5, -0.8][(column + row) % 3];
+            let from = head + Quat::from_rotation_y(turn) * Vec3::new(0.0, 0.05 * away, away);
+            let corner = (column * cell.0, row * cell.1);
+            // 319 dots to a metre a metre away.
+            g.picture.draw(&b, &Eye { corner, size: cell, from, to: head, angle: 2.0 * (cell.1 as f32 / 2.0 / 319.0).atan() });
+        }
+    }
+    g.picture.grown(3)
 }
 
 /// One row per act and weapon, one column per moment.
@@ -1340,6 +1388,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         "pavement" => pavement(),
         "wardrobe" => wardrobe(View::Whole),
         "faces" => wardrobe(View::Head),
+        "eyes" => gazes(),
         "bench" => {
             bench();
             return Ok(());

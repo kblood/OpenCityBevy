@@ -784,6 +784,9 @@ fn medics_run_a_long_way_when_their_ambulance_is_stuck() {
             continue;
         }
         assert!(out && far > 75.0, "{far} m: {:?}", g.units());
+        // On its own side of the road, not where it tried to get past them.
+        let van = van(&mut g);
+        assert!(van.at.z > -98.9 && crate::wrap(van.yaw - EAST).abs() < 0.35, "{van:?}");
         assert!(g.until(50.0, |g| g.app.world().get::<Dead>(hurt).is_none()), "{:?}", g.units());
         assert_eq!(g.count::<Stretcher>(), 0);
         // And it waits until both are back.
@@ -791,6 +794,53 @@ fn medics_run_a_long_way_when_their_ambulance_is_stuck() {
         let world = g.app.world_mut();
         assert_eq!(world.query::<&Unit>().single(world).unwrap().crew.len(), 2);
     }
+}
+
+fn van(g: &mut Game) -> Body {
+    let world = g.app.world_mut();
+    *world.query_filtered::<&Body, With<Unit>>().single(world).unwrap()
+}
+
+/// It stood in the middle of the road for a minute, and three cars behind and before it.
+#[test]
+fn an_ambulance_whose_crew_walks_on_leaves_the_road_to_the_others() {
+    let mut g = Game::new();
+    g.app.world_mut().resource_mut::<Rescue>().strips = vec![(Vec2::new(-80.0, -95.1), Vec2::new(80.0, -95.1))];
+    g.body(Role::Civilian, 45.0, -93.0);
+    g.put(Role::Civilian, 52.0, -90.0);
+    from_the_west(&mut g, Need::Medic);
+    g.run(1.0);
+    let cars = jam(&mut g, 24.0);
+    left_there(&mut g, cars);
+    let gives_up = |g: &mut Game| {
+        let world = g.app.world_mut();
+        world.query::<&Unit>().single(world).unwrap().aside.is_some()
+    };
+    assert!(g.until(40.0, gives_up), "{:?}", g.units());
+    // As far out as when it tried to get past them on the left.
+    let world = g.app.world_mut();
+    world.query_filtered::<&mut Body, With<Unit>>().single_mut(world).unwrap().at.z = -100.2;
+    assert!(g.until(16.0, Game::works), "{:?}", g.units());
+    // Most of it stands in the parking strip: further in than the kerb without one.
+    let van = van(&mut g);
+    assert!(van.at.z > -97.2 && crate::wrap(van.yaw - EAST).abs() < 0.6, "{van:?}");
+}
+
+/// Cars on both sides had pulled over for it, and it stopped before them.
+#[test]
+fn an_ambulance_drives_through_between_two_rows_that_have_pulled_over() {
+    let mut g = Game::new();
+    g.body(Role::Civilian, 45.0, -93.0);
+    g.put(Role::Civilian, 52.0, -90.0);
+    from_the_west(&mut g, Need::Medic);
+    let me = g.me;
+    for (x, z, yaw) in [(-22.0, -97.1, EAST), (-19.0, -102.7, -EAST), (-12.0, -102.7, -EAST)] {
+        let half = Vec2::new(0.95, 2.2);
+        let car = car("mote_hatch", "traffic", Keeper::Civilian, Vec3::new(x, 0.0, z), yaw, half, 1.0, Motion::Guided);
+        let car = g.app.world_mut().spawn(car).id();
+        g.app.world_mut().get_mut::<Vehicle>(car).unwrap().seats[0] = Some(me);
+    }
+    assert!(g.until(14.0, |g| van(g).at.x > 0.0), "{:?}", van(&mut g));
 }
 
 #[test]

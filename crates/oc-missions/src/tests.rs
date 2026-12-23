@@ -288,6 +288,41 @@ fn the_helicopter_over_the_bay_is_sent_home() {
     assert!(m.goals.iter().all(|g| !matches!(g.what, What::LoseWanted { .. })));
 }
 
+/// The run to the orange boat takes half a minute, and a police car can come up in front of the pontoon: the police come later, but
+/// they come, also to whoever is quicker, and the same again after a retry.
+#[test]
+fn the_run_to_the_orange_boat_has_a_head_start() {
+    let m = missions().remove("low-season").expect("the mission");
+    let n = m.goals.iter().position(|g| g.stars > 0).expect("the run");
+    let head_start = |world: &mut World| {
+        assert_eq!((world.run.goal, world.s.stars), (n, 0));
+        let mut seconds = 0.0;
+        while world.s.stars == 0 && seconds < 60.0 {
+            world.step();
+            seconds += world.s.dt;
+        }
+        assert_eq!((world.run.goal, world.s.stars), (n, 3));
+        seconds
+    };
+    let mut world = World::new(&m, WAYS[0]);
+    world.play_to(n);
+    let first = head_start(&mut world);
+    assert!((20.0..30.0).contains(&first), "{first} s");
+
+    world.s.arrested = true;
+    assert_eq!(world.failed(1.0).as_deref(), Some(ARRESTED));
+    world.s = Sight { dt: 0.25, at: world.run.check.at, ..Sight::default() };
+    world.cast(n);
+    let events = world.run.retry(&world.s.clone());
+    world.hear(&events);
+    assert_eq!(head_start(&mut world), first, "again");
+
+    let mut quick = World::new(&m, WAYS[0]);
+    quick.play_to(n);
+    quick.play_to(n + 1);
+    assert_eq!((quick.run.goal, quick.s.stars), (n + 1, 3), "in the boat at once");
+}
+
 /// Every goal of every mission, lost in every way it can be, and won after a retry from that same goal.
 #[test]
 fn every_goal_can_be_lost_and_tried_again() {
@@ -538,7 +573,7 @@ fn the_followed_cars_keep_to_the_lights() {
 #[test]
 fn the_files_say_nothing_unknown_and_all_can_be_reached() {
     let known = "goal text says limit shape needs stars stars_again to radius car who hold seconds from hint at against \
-        with lines far thing hideout ask picks watchers secret when gives level rival height stay lawful guards called_off fire unmarked";
+        stars_in with lines far thing hideout ask picks watchers secret when gives level rival height stay lawful guards called_off fire unmarked";
     let known: BTreeSet<&str> = known.split(' ').collect();
     for id in missions().keys() {
         let file: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(assets().join(format!("{id}.json"))).unwrap()).unwrap();
@@ -828,22 +863,14 @@ fn every_place_exists_and_can_be_reached() {
     assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
 }
 
-/// Whoever gets out in the middle of a junction with lights leaves the car standing in everybody's way. To drive through one is fine.
+/// Whoever gets out where roads cross leaves the car standing in everybody's way, with lights or without. To drive through is fine.
 #[test]
-fn nobody_has_to_stop_in_a_junction_with_lights() {
+fn nobody_has_to_stop_where_roads_cross() {
     let Some(folder) = exported() else { return };
     let map = Map::read(&folder).unwrap();
-    let graph: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(folder.join("graph.json")).unwrap()).unwrap();
-    let number = |j: &serde_json::Value, key: &str| j[key].as_f64().unwrap() as f32;
-    let lit: Vec<(Vec2, f32)> = graph["intersections"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|j| j["mode"] == "signal")
-        .map(|j| (Vec2::new(number(j, "x"), number(j, "z")), number(j, "standoff")))
-        .collect();
-    let (mut wrong, mut stops) = (Vec::new(), 0);
+    let mut stops: Vec<(String, Vec2)> = Vec::new();
     for (id, m) in missions() {
+        stops.extend(m.start.at(&map).map(|p| (format!("{id}, start"), p)));
         for (n, g) in m.goals.iter().enumerate() {
             let places = match &g.what {
                 What::Go { to, .. } => {
@@ -856,16 +883,65 @@ fn nobody_has_to_stop_in_a_junction_with_lights() {
                 What::Collect { at, .. } => at.iter().collect(),
                 _ => vec![],
             };
-            for p in places.into_iter().filter_map(|p| p.at(&map)) {
-                stops += 1;
-                if lit.iter().any(|(middle, half)| (p - *middle).abs().max_element() < *half) {
-                    wrong.push(format!("{id}, goal {} at {p}", n + 1));
+            stops.extend(places.into_iter().filter_map(|p| p.at(&map)).map(|p| (format!("{id}, goal {}", n + 1), p)));
+        }
+    }
+    let of_missions = stops.len();
+    for f in taxi::fares(&map) {
+        stops.extend([f.pickup, f.drop].map(|p| (format!("a fare to {}", f.to), p)));
+    }
+    let hospital = map.anchors["hospital-1"].at();
+    stops.extend(emergency::sites(&map, hospital).into_iter().map(|p| ("an emergency".to_string(), p)));
+    stops.push(("the hospital".into(), emergency::beside(&map.nearest_lane(hospital, None).unwrap())));
+    for stop in jobs()["cab"]["stops"].as_array().unwrap() {
+        let at = map.anchors[stop[1].as_str().unwrap()].at();
+        stops.push((format!("the cab to {}", stop[0]), map.nearest_lane(at, None).unwrap().at));
+    }
+    let wrong: Vec<String> = stops.iter().filter(|s| map.in_junction(s.1)).map(|(what, p)| format!("{what} at {p}")).collect();
+    assert!(map.in_junction(Vec2::new(152.0, 253.0)) && of_missions > 100, "{of_missions} places of missions");
+    assert!(wrong.is_empty(), "where roads cross:\n{}", wrong.join("\n"));
+}
+
+/// A full kerb sent the Halden of Last Known Address 26 m down the street, to where two streets cross.
+#[test]
+fn a_full_kerb_sends_no_car_where_it_is_in_the_way() {
+    let Some(folder) = exported() else { return };
+    let mut map = Map::read(&folder).unwrap();
+    let city = oc_city::export::City::read(&folder).unwrap();
+    let solids = oc_city::collide::World::from_city(&city);
+    map.bus_stops = map::bus_stops(&city);
+    assert!(map.bus_stops.len() >= 15, "{} bus stops", map.bus_stops.len());
+
+    let (halden, north) = (Vec2::new(156.79, 279.0), Vec2::NEG_Y);
+    assert!(map.in_the_way(halden + north * 26.0), "the old place");
+    let beside = |metres: f32| map.free_place(&solids, halden, north, |p| p.distance(halden) < metres);
+    assert_eq!(beside(0.0), halden);
+    assert!(beside(25.0).distance(halden - north * 26.0) < 0.1, "{}", beside(25.0));
+    // Everything taken as far as it used to look: on past the crossing roads, along the same street.
+    assert!(beside(26.1).distance(halden + north * 45.5) < 0.1, "{}", beside(26.1));
+    // Everything taken: it still comes.
+    assert_eq!(beside(1000.0), halden);
+
+    let (mut wrong, mut count) = (Vec::new(), 0);
+    for (id, m) in missions() {
+        for (car, c) in &m.cars {
+            let way = map::forward(c.yaw);
+            let Some(at) = c.at.as_ref().and_then(|p| p.at(&map)) else { continue };
+            // Boats, planes and yards: there is no street to look along.
+            if map.nearest_lane(at, Some(c.yaw)).unwrap().off >= 9.0 {
+                continue;
+            }
+            count += 1;
+            for full in [6.0, 25.0, 26.1] {
+                let p = map.free_place(&solids, at, way, |p| p.distance(at) < full);
+                if p.distance(at) < full || map.in_the_way(p) || map::fits(&solids, p, c.yaw).is_err() {
+                    wrong.push(format!("{id}, {car} from {at} to {p} with {full} m full"));
                 }
             }
         }
     }
-    assert!(lit.len() > 20 && stops > 50, "{} junctions with lights, {stops} stops", lit.len());
-    assert!(wrong.is_empty(), "in a junction with lights:\n{}", wrong.join("\n"));
+    assert!(count > 30, "{count} cars on a street");
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
 }
 
 mod people;

@@ -1,0 +1,145 @@
+# Where the country ends: from a horse, a car, on foot, the air and the sea, by day, at dusk, at night and in rain; and mangroves near
+# and far. No straight cut may show where the fields end. Two minutes and a half.
+#   node scripts/smoke.mjs --play scripts/play/country-edge.txt --limit 300 --out test-results/country-edge
+wait 2
+tap backspace 3
+title off
+lines off
+guard
+weather clear
+quality 2
+hour 14
+
+# ---- on horseback, as in first-person.txt
+place -759.6 703.5 0
+wait 1
+cash 500
+walk -759.6 705.2
+face -761.6 1.5 705.4 0.6
+reads 6 Dot
+tap e
+reads 3 loose rein
+choose rent a horse
+reads 3 biscuit
+choose biscuit
+reads 3 rail in the yard
+tap backspace 2
+until nomenu 4
+place -746 696 -150
+face -750.4 1.4 688.3 24
+walk -749.2 688.6
+reads 8 ride biscuit
+face -750.4 1.4 688.3 0.6
+tap e
+tap f
+until car 6
+bring -860 940 90
+wait 0.5
+hold w 3
+shot 01-gallop-east w
+bring -1500 940 -90
+wait 0.5
+hold w 3
+shot 02-gallop-west w
+hold s 2
+bring -860 940 90
+hour 18.3
+wait 1.5
+shot 03-dusk
+hour 23
+wait 1.5
+shot 04-night
+hour 14
+weather rain
+wait 3
+shot 05-rain
+weather clear
+until slow 6
+out
+
+# ---- on foot at the very edge: one is stopped where one always was
+place -1860 900 270
+wait 1.5
+turn 270 0
+shot 06-edge-on-foot
+hold w+shift 5
+state
+shot 07-stopped
+turn 90 0.05
+wait 0.5
+shot 08-with-the-back-to-it
+place -1600 1655 0
+wait 1.5
+turn 0 0
+shot 09-edge-south
+place -300 -1655 180
+wait 1.5
+turn 180 0
+shot 10-edge-north
+
+# ---- by car
+place 250 260 90
+steal mote_hatch
+park -1700 900 270
+wait 1.5
+shot 11-car
+taxi -1800 900 8 14
+shot 12-car-near-the-edge
+out
+
+# ---- from the air: low, higher, along the edge, and home to the far towers
+air kestrel_heli -1500 60 900 270 15
+wait 1
+shot 13-air-60
+air kestrel_heli -1450 200 900 270 15
+wait 1
+shot 14-air-200
+air kestrel_heli -1700 120 1450 225 15
+wait 1
+shot 15-air-corner
+air kestrel_heli -1700 300 300 0 15
+wait 1
+shot 16-air-300-along
+air kestrel_heli -1200 90 0 90 15
+wait 1
+shot 17-air-to-the-far-towers
+hour 18.3
+wait 0.7
+air kestrel_heli -1200 90 0 90 15
+wait 1
+shot 18-far-towers-at-dusk
+hour 14
+
+# ---- at sea: the horizon there is water, by day, at dusk, at night and in rain
+air kestrel_heli 1100 5 -100 90 8
+wait 1
+shot 19-sea-day
+air kestrel_heli 1100 5 -100 270 8
+wait 1
+shot 20-sea-to-the-city
+hour 18.3
+air kestrel_heli 1100 5 -100 90 8
+wait 1.5
+shot 21-sea-dusk
+hour 23
+air kestrel_heli 1100 5 -100 90 8
+wait 1.5
+shot 22-sea-night
+hour 14
+weather rain
+air kestrel_heli 1100 5 -100 90 8
+wait 3
+shot 23-sea-rain
+weather clear
+air off
+
+# ---- mangroves
+put 339.1 -2.2 -932.1 35
+wait 2.5
+turn 35 0
+shot 24-mangroves
+put 277.6 -0.9 -831 180
+wait 2
+turn 180 0.05
+shot 25-mangroves-far
+state

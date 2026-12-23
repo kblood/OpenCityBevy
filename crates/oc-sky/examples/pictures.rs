@@ -173,17 +173,28 @@ impl Frame<'_> {
     fn horizon(&self, dir: Vec3, clear: f32) -> Vec3 {
         let k = &self.l.look;
         let round = dir.z.atan2(-dir.x);
-        let land = smooth(-0.30, 0.15, -dir.x);
-        let height =
-            land * (0.016 + 0.052 * noise(Vec2::new(round * 4.0 + 20.0, 1.0)) + 0.016 * noise(Vec2::new(round * 15.0 + 60.0, 5.0)));
-        let mut c = self.sky(dir);
+        let way = (Vec2::new(dir.x, dir.z) + 0.0001).normalize();
+        let shore = (659.0 - self.eye.x) / dir.x.max(0.001);
+        let land = smooth(-0.30, 0.15, -dir.x).max(smooth(1.8, 2.8, shore / k.fog_end));
+        let east = smooth(0.30, 0.60, dir.x);
+        let ridge = lerp(noise(Vec2::new(round * 4.0 + 20.0, 1.0)), noise(way * 4.0 + 31.0), east);
+        let knobs = lerp(noise(Vec2::new(round * 15.0 + 60.0, 5.0)), noise(way * 15.0 + 47.0), east);
+        let height = land * (0.016 + 0.052 * ridge + 0.016 * knobs);
+        let mut c = k.fog.lerp(self.sky(dir), smooth(-0.05, 0.0, dir.y));
         if dir.y < height {
             let deep = k.fog.lerp(k.zenith * 0.55 + k.fog * 0.2, 0.34 * clear);
-            c = k.fog.lerp(deep, smooth(-0.012, 0.012, dir.y));
+            c = c.lerp(k.fog, land).lerp(deep, smooth(-0.012, 0.012, dir.y) * smooth(0.0, 0.25, land));
             let cell = Vec2::new(round * 210.0, dir.y * 230.0).floor();
             if hash(cell + 400.0) >= 0.955 && dir.y >= 0.0 {
                 c += LAMP_LIGHT * (1.0 - smooth(height * 0.4, height, dir.y)) * k.lamps * k.night * clear * 0.6;
             }
+        }
+        let low = (1.0 - smooth(8.0, 40.0, self.eye.y)) * smooth(0.5, 0.9, land);
+        let far = noise(way * 6.0 + 11.0);
+        let crowns = 0.55 * noise(way * 34.0 + 90.0) + 0.45 * noise(way * 120.0 + 200.0);
+        if low > 0.0 && dir.y < low * (0.003 + smooth(0.25, 0.75, far) * (0.004 + 0.016 * crowns)) {
+            let thin = 0.4 + 0.6 * smooth(0.0, 0.007, dir.y);
+            c = k.fog.lerp(k.fog * Vec3::new(0.44, 0.55, 0.42), clear * thin * (0.42 + 0.33 * far));
         }
         c
     }
