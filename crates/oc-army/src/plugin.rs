@@ -344,6 +344,8 @@ struct Trooper {
     blocked: Option<f64>,
     aside_at: f64,
     holds: f64,
+    /// Where they last got on in a fight, and for how long they have tried to get further since.
+    tried: (Vec2, f32),
     /// Where to stand until the player is near.
     post: Option<Vec2>,
     /// Which point of a guard's round is next, and until when to stand there.
@@ -471,6 +473,7 @@ fn make_soldier(
         blocked: None,
         aside_at: f64::NEG_INFINITY,
         holds: f64::NEG_INFINITY,
+        tried: (Vec2::ZERO, 0.0),
         post: None,
         leg: 0,
         wait: 0.0,
