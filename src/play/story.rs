@@ -374,20 +374,47 @@ impl Told {
             "taxi" => now.map_or(Some(false), |n| {
                 // Not over those who cross in front of it, but nobody stops for soldiers who shoot.
                 let ahead = Vec2::new(n.yaw.sin(), n.yaw.cos());
-                let crosses = |p: &Man| {
+                let right = Vec2::new(-ahead.y, ahead.x);
+                // How far before it and to its right somebody on foot is.
+                let place = |p: &Man| {
                     let off = flat(p.at - n.at);
-                    let along = off.dot(ahead);
-                    !p.dead && p.seated.is_none() && (0.0..9.0).contains(&along) && (off - ahead * along).length() < 2.0
+                    (off.dot(ahead), off.dot(right))
                 };
-                if craft.is_none() && number(4, 5.0) < 10.0 && w.people.iter().any(crosses) {
-                    // The horn now and then, or somebody who stands about there would keep it for ever.
-                    let mut keys = vec![KeyCode::Space];
-                    if t % 3.0 > 2.8 {
-                        keys.push(KeyCode::KeyH);
+                let on_foot = w.people.iter().filter(|p| !p.dead && p.seated.is_none()).map(place);
+                let crosses =
+                    on_foot.filter(|(along, side)| (0.0..9.0).contains(along) && side.abs() < 2.0).min_by(|a, b| a.0.total_cmp(&b.0));
+                let (goal, mut to) = (to, to);
+                if craft.is_none() && number(4, 5.0) < 10.0 {
+                    // Up to six seconds for whoever crosses. Who sits or stands there for longer is passed: back a little, then round.
+                    let passes = play.quiet > 6.0;
+                    play.quiet = if passes || crosses.is_some() { play.quiet + w.dt } else { 0.0 };
+                    match crosses {
+                        Some(_) if !passes => {
+                            // The horn now and then.
+                            let mut keys = vec![KeyCode::Space];
+                            if t % 3.0 > 2.8 {
+                                keys.push(KeyCode::KeyH);
+                            }
+                            return steer((keys, false), 90.0);
+                        }
+                        _ if passes && play.quiet < 8.0 => return steer((vec![KeyCode::KeyS], false), 90.0),
+                        Some((along, side)) => {
+                            if along < w.car().map_or(2.4, |c| c.half.z) + 1.6 && side.abs() < 1.2 {
+                                // Still right before the bumper: back once more.
+                                play.quiet = 6.5;
+                                return steer((vec![KeyCode::Space], false), 90.0);
+                            }
+                            to = n.at.xz() + ahead * along + right * (side - 2.8 * if side < 0.0 { -1.0 } else { 1.0 });
+                        }
+                        None if play.quiet > 9.0 => play.quiet = 0.0,
+                        None => {}
                     }
-                    return steer((keys, false), 90.0);
                 }
-                let (mut keys, there) = pilot::taxi(craft.is_some(), &n, to, number(3, 4.0), number(4, 5.0));
+                let (mut keys, mut there) = pilot::taxi(craft.is_some(), &n, to, number(3, 4.0), number(4, 5.0));
+                // Beside somebody is not where it was to go.
+                if to != goal {
+                    there = n.at.xz().distance(goal) < number(3, 4.0);
+                }
                 if craft.is_none() && !there {
                     // Up against something it backs off for a moment, with the wheel the other way, and tries again.
                     if play.part < 0.0 {
