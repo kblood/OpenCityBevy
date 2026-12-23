@@ -201,6 +201,10 @@ fn snow_settles_slowly_and_melts_into_a_wet_road() {
     skies.order(Kind::Clear, 30.0, true);
     wait(&mut skies, 900);
     assert!(skies.air().cover > 0.6 && skies.air().cold == 1.0);
+    // Unless it is ordered away: then the road is dry as well.
+    assert!(skies.air().wet > 0.3);
+    skies.order(Kind::Clear, 0.0, true);
+    assert_eq!((skies.air().cover, skies.air().wet, skies.air().puddles), (0.0, 0.0, 0.0));
 }
 
 #[test]
@@ -921,6 +925,14 @@ fn snow_keeps_its_shades_in_the_sun_and_under_lamps() {
     assert!(SKY.contains("vec3<f32>(1.02 - 0.70 * night)") && SKY.contains("mix(vec3<f32>(1.0), texel.rgb, 0.4)"));
     let shade = |l: &look::Look| seen(l.ambient_up + l.light * 0.8, l).y;
     assert!(breath(&day) > shade(&day) + 0.08 && breath(&night) > shade(&night) + 0.03, "{} {}", shade(&day), shade(&night));
+}
+
+#[test]
+fn thick_snow_costs_no_noise_that_nobody_sees() {
+    // The wear of paving under it, the meadow and the puddles, and its own patches: on asphalt only, once all of it has fallen.
+    assert_eq!(RETRO.matches("snowed < 0.97").count(), 3);
+    assert!(RETRO.contains("if (look.beam_dir.w > 0.5 && lies < 1.0) {"));
+    assert!(RETRO.contains("select(select(1.15, 1.04, layer == 2u || layer == 3u), 0.72, layer == 1u || code == DECAL)"));
 }
 
 #[test]

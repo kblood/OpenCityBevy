@@ -52,16 +52,17 @@ and only in the cold, for the seven nearest people and the three nearest cars; t
 At night light brighter than 1 is toned down, so that lamps and torches on one spot do not burn the paving out. The dark under a thing
 that moves comes after that: before it, a street lamp took it away again.
 
-Without snow a pixel pays one comparison for it. Where it lies, a pixel that looks up reads one texel more and at most two noises, and
+Without snow a pixel pays one comparison for it. Where it lies, a pixel that looks up reads one texel more and at most two noises, none
+where it lies thick on roofs, grass and pavements, and
 does without the meadow, the wear of the paving, the puddles and the mirror of a wet street, which it covers. The crown of a tree reads
-nothing for it: it is white by which way its leaves look.
+nothing for it: it is white by which way its leaves look. `scripts/play/snow-cost.txt` measures it.
 
 Snow is nearly as bright as a picture can be, so its light is held back at the end: up to 0.74 (0.50 at night) it is as the sums say, and
 above that it comes near 0.94 (0.76) without reaching it. Its grain goes on it after that and is seen in full sun too. Street lamps burn
 by day while it snows; on snow they count a tenth then, on anything else a third.
 
-Civilians who come in the cold are dressed for it. Those who are there already change, and back after the thaw, two a frame, only when they
-are out of the picture or 40 m away.
+Civilians who come in the cold are dressed for it. Those who are there already change, and back after the thaw, one a frame, only when they
+are out of the picture or 80 m away.
 
 Light that lies on the picture as dots (`CONE`, `HALO`, the streaks of a wet street) goes through one rule, `melted()`: more dots, each
 less bright, with the same sum. Without blending a few full dots look like a grid.

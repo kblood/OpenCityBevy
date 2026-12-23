@@ -569,7 +569,7 @@ fn snow_on(at: vec3<f32>, n: vec3<f32>, code: u32, layer: u32, tag: u32, grain: 
         let left = look.drift.w * select(1.0, 0.55, (tag & TAG_LAMPS) != 0u);
         return smoothstep(grain * 0.5, grain * 0.5 + 0.4, left) * smoothstep(0.75, 0.95, n.y) * open;
     }
-    let own = select(select(1.15, 0.92, layer == 2u || layer == 3u), 0.72, layer == 1u || code == DECAL);
+    let own = select(select(1.15, 1.04, layer == 2u || layer == 3u), 0.72, layer == 1u || code == DECAL);
     let lies = look.drift.w * own;
     var patches = 0.25 + 0.5 * grain;
     // Where enough of it lies there are none, whatever the noise says.
