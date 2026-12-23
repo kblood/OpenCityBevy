@@ -66,8 +66,8 @@ pub struct Output {
 #[derive(Resource, Default)]
 pub struct Stage {
     pub retro: Handle<Retro>,
-    /// The same for what shines in the air and for what one sees through: the card blends it where the picture may cost that.
-    pub sheer: Handle<Retro>,
+    /// The same, but blended: see [`Sheer`].
+    blended: Handle<Retro>,
     scene: Handle<Image>,
     /// The plate with outlines.
     lines: Handle<Lines>,
@@ -117,6 +117,10 @@ pub(crate) struct Piece;
 /// On a car whose body is drawn with openings by [`crate::join::bodywork`]; its dents are looked after there.
 #[derive(Component)]
 pub(crate) struct CutOpen;
+
+/// On what shines in the air and on what one sees through: the card blends it where the picture may cost that, see [`thin`].
+#[derive(Component)]
+pub struct Sheer;
 
 /// What an entity needs to be drawn with the game's one material.
 pub type Drawn = (Mesh3d, MeshMaterial3d<Retro>, Aabb, NoAutoAabb);
@@ -282,11 +286,10 @@ fn setup(
         roofs: images.add(citymesh::bake_image(vec![0; 4 * 4], 4)),
         soft: false,
     };
+    let (blended, retro) = (materials.add(Retro { soft: true, ..hard.clone() }), materials.add(hard));
     // What is blended is a program of its own, and that is built while the city loads.
     let (light, _) = citymesh::lamp_light(&[Vec3::ZERO]);
-    let soft = MeshMaterial3d(materials.add(Retro { soft: true, ..hard.clone() }));
-    commands.spawn((Mesh3d(meshes.add(light)), soft, NoFrustumCulling, Warm));
-    let (retro, sheer) = (materials.add(hard.clone()), materials.add(hard));
+    commands.spawn((Mesh3d(meshes.add(light)), MeshMaterial3d(blended.clone()), NoFrustumCulling, Warm));
     let plate_mesh = Mesh2d(meshes.add(Rectangle::new(1.0, 1.0)));
     let mut add = |(mesh, bounds): (Mesh, Aabb)| (Mesh3d(meshes.add(mesh)), MeshMaterial3d(retro.clone()), bounds, NoAutoAabb);
 
@@ -294,7 +297,7 @@ fn setup(
     commands.spawn((add(citymesh::surroundings()), NoFrustumCulling));
 
     let models = &fleet.models;
-    match copter::read(&at.0, models.len(), &sheer, &mut add) {
+    match copter::read(&at.0, models.len(), &mut add) {
         Ok(copter) => commands.insert_resource(copter),
         Err(e) => {
             error!("{e}");
@@ -302,7 +305,7 @@ fn setup(
         }
     }
     commands.insert_resource(Skins { first: Layer::Cars as u8 + models.len() as u8 });
-    match army::read(&at.0, models, models.len() + AIRCRAFT.len(), &sheer, &mut add) {
+    match army::read(&at.0, models, models.len() + AIRCRAFT.len(), &mut add) {
         Ok(army) => commands.insert_resource(army),
         Err(e) => {
             error!("{e}");
@@ -340,7 +343,7 @@ fn setup(
     commands.spawn((plate_mesh, MeshMaterial2d(lines.clone()), Transform::default(), Visibility::Hidden, LinePlate));
     commands.spawn((Sprite::from_image(hud.image.clone()), Transform::from_xyz(0.0, 0.0, 5.0), HudPlate));
     let (built, picture) = ((UVec2::ZERO, 9, 9, false), UVec2::new(320, 180));
-    commands.insert_resource(Stage { retro, sheer, scene, lines, built, picture, scale: 4 });
+    commands.insert_resource(Stage { retro, blended, scene, lines, built, picture, scale: 4 });
 }
 
 /// Puts the finished parts of the city on the graphics card, a few a frame.
@@ -358,7 +361,7 @@ fn take_city(
     }
     if let Some(pictures) = arrived.baked.take() {
         let [baked, neon, roofs] = pictures.map(|p| images.add(p));
-        for of in [&stage.retro, &stage.sheer] {
+        for of in [&stage.retro, &stage.blended] {
             if let Some(mut m) = materials.get_mut(of) {
                 (m.baked, m.neon, m.roofs) = (baked.clone(), neon.clone(), roofs.clone());
             }
@@ -399,8 +402,10 @@ type Naked = (Or<(With<FigureMesh>, With<AirMesh>)>, Without<MeshMaterial3d<Retr
 /// The crowd and the player are two meshes that the figures fill; they and the aircraft wear the city's material.
 fn clothe(mut commands: Commands, stage: Res<Stage>, figures: Query<(Entity, Option<&AirMesh>), Naked>) {
     for (e, air) in &figures {
-        let material = if air.is_some_and(|a| a.sheer) { &stage.sheer } else { &stage.retro };
-        commands.entity(e).try_insert(MeshMaterial3d(material.clone()));
+        commands.entity(e).try_insert(MeshMaterial3d(stage.retro.clone()));
+        if air.is_some_and(|a| a.sheer) {
+            commands.entity(e).try_insert(Sheer);
+        }
     }
 }
 
@@ -496,13 +501,14 @@ fn show_world(
     }
 }
 
-/// Whether the card blends what is sheer. Everything that wears it follows, so nothing has to change its clothes.
-fn thin(stage: Res<Stage>, picture: Res<sky::Picture>, mut materials: ResMut<Assets<Retro>>) {
-    let soft = picture.blends();
-    if materials.get(&stage.sheer).is_some_and(|m| m.soft != soft)
-        && let Some(mut m) = materials.get_mut(&stage.sheer)
-    {
-        m.soft = soft;
+/// Has the card blend what is sheer. Where it may not, that wears the very material of the city: one that were only equal to it would
+/// make the card begin anew for it, and that is dear in Low.
+fn thin(stage: Res<Stage>, picture: Res<sky::Picture>, mut all: Query<&mut MeshMaterial3d<Retro>, With<Sheer>>) {
+    let wanted = if picture.blends() { &stage.blended } else { &stage.retro };
+    for mut material in &mut all {
+        if material.0 != *wanted {
+            material.0 = wanted.clone();
+        }
     }
 }
 
@@ -816,7 +822,25 @@ impl Plugin for StagePlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::ecs::system::RunSystemOnce;
     use oc_hideouts::wants::Lamp;
+
+    /// A second material would cost the card a second batch, and Low may not be dearer for what it does not show.
+    #[test]
+    fn what_is_sheer_wears_the_citys_own_material_where_nothing_is_blended() {
+        let mut materials = Assets::<Retro>::default();
+        let (retro, blended) = (materials.reserve_handle(), materials.reserve_handle());
+        let mut world = World::new();
+        world.insert_resource(Stage { retro: retro.clone(), blended: blended.clone(), ..default() });
+        let glass = world.spawn((MeshMaterial3d(retro.clone()), Sheer)).id();
+        let wall = world.spawn(MeshMaterial3d(retro.clone())).id();
+        for (quality, outline, wanted) in [(2, false, &blended), (1, false, &blended), (0, false, &retro), (2, true, &retro)] {
+            world.insert_resource(sky::Picture { quality, outline, ..default() });
+            world.run_system_once(thin).unwrap();
+            let worn = [glass, wall].map(|e| world.get::<MeshMaterial3d<Retro>>(e).unwrap().0.clone());
+            assert_eq!(worn, [wanted.clone(), retro.clone()], "quality {quality}, outlines {outline}");
+        }
+    }
 
     #[test]
     fn panels_of_a_car_shine_as_one_and_its_edges_stay() {

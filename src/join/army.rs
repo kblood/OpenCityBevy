@@ -7,7 +7,7 @@ use crate::{
     car::Model,
     core::Between,
     look::*,
-    stage::{CarParts, Drawn},
+    stage::{CarParts, Drawn, Sheer},
 };
 use bevy::{camera::primitives::Aabb, mesh::MeshTag, prelude::*};
 use oc_air::shape::{BLURRED, haze};
@@ -176,7 +176,8 @@ fn hums(mut commands: Commands, mut ships: Query<(Entity, &Gunship, Option<&mut 
 #[derive(Resource)]
 pub struct Kit {
     guns: Vec<(Kind, [(Drawn, Vec3); 2])>,
-    ship: Vec<(Drawn, Vec3, Vec3, Turns)>,
+    /// The helicopter's parts: about what each turns, and whether it is [`Sheer`].
+    ship: Vec<(Drawn, Vec3, Vec3, Turns, bool)>,
 }
 /// How a part of the helicopter moves.
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
@@ -204,13 +205,7 @@ struct Mounted {
 struct Mount;
 
 /// `ship_skin` is the helicopter's place in the texture array, that of a vehicle is its place in the fleet.
-pub fn read(
-    assets: &Path,
-    fleet: &[Model],
-    ship_skin: usize,
-    sheer: &Handle<Retro>,
-    mut add: impl FnMut((Mesh, Aabb)) -> Drawn,
-) -> Result<Kit, String> {
+pub fn read(assets: &Path, fleet: &[Model], ship_skin: usize, mut add: impl FnMut((Mesh, Aabb)) -> Drawn) -> Result<Kit, String> {
     let folder = assets.join("army");
     let mut guns = Vec::new();
     for kind in [Kind::Scout, Kind::Tracked] {
@@ -230,7 +225,7 @@ pub fn read(
             "rotor_blur" => Turns::Blur,
             _ => Turns::Never,
         };
-        (p.drawn(ship_skin, sheer, &mut add), Vec3::from(p.pivot), Vec3::from(p.axis), turns)
+        (add(p.mesh(ship_skin)), Vec3::from(p.pivot), Vec3::from(p.axis), turns, p.is_sheer())
     });
     let ship = ship.collect();
     Ok(Kit { guns, ship })
@@ -284,9 +279,13 @@ fn fly(
 ) {
     for e in &new {
         commands.entity(e).try_insert((Transform::IDENTITY, Visibility::Visible)).with_children(|c| {
-            for (drawn, pivot, axis, turns) in &kit.ship {
+            for (drawn, pivot, axis, turns, sheer) in &kit.ship {
                 let part = ShipPart { pivot: *pivot, axis: *axis, turns: *turns };
-                c.spawn((drawn.clone(), MeshTag::new(TAG_TINT), Transform::from_translation(*pivot), Visibility::Inherited, part));
+                let at = Transform::from_translation(*pivot);
+                let mut spawned = c.spawn((drawn.clone(), MeshTag::new(TAG_TINT), at, Visibility::Inherited, part));
+                if *sheer {
+                    spawned.insert(Sheer);
+                }
             }
         });
     }
@@ -330,8 +329,7 @@ mod tests {
         let fleet: Vec<Model> = ARMY.iter().map(|id| Model::read(&car_file(&assets, id, "json")).unwrap()).collect();
         let blank = || (Mesh3d::default(), MeshMaterial3d::default(), Aabb::default(), bevy::camera::visibility::NoAutoAabb);
         let mut meshes = 0;
-        let sheer = Assets::<Retro>::default().reserve_handle();
-        let kit = read(&assets, &fleet, 0, &sheer, |(mesh, bounds)| {
+        let kit = read(&assets, &fleet, 0, |(mesh, bounds)| {
             assert!(mesh.count_vertices() > 0);
             // About its own pivot: nothing hangs far below it, as it did when the pivot was taken off twice.
             assert!(bounds.center.y - bounds.half_extents.y > -1.0, "{bounds:?}");
@@ -341,7 +339,7 @@ mod tests {
         let kit = kit.unwrap();
         assert_eq!((meshes, kit.ship.len()), (10, 6));
         // One sees through its glass and its turning blades, and through nothing else.
-        assert_eq!(kit.ship.iter().filter(|part| part.0.1.0 == sheer).count(), 2);
+        assert_eq!(kit.ship.iter().filter(|part| part.4).count(), 2);
         for (kind, [turret, gun]) in &kit.guns {
             let facts = kind.facts().turret.unwrap();
             assert_eq!((turret.1, gun.1), (facts.turret, facts.gun));

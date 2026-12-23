@@ -5,7 +5,7 @@ use crate::{
     collide::{Kind, Obb},
     core::CORE,
     look::*,
-    stage::{Drawn, Stage},
+    stage::{Drawn, Sheer, Stage},
 };
 use bevy::{camera::primitives::Aabb, mesh::MeshTag, prelude::*};
 use oc_air::shape::Swept;
@@ -66,13 +66,9 @@ impl Part {
         }
         b.finish()
     }
-    /// The same, ready to be put on something: glass and turning blades wear what the card blends.
-    pub fn drawn(&self, skin: usize, sheer: &Handle<Retro>, add: &mut impl FnMut((Mesh, Aabb)) -> Drawn) -> Drawn {
-        let mut drawn = add(self.mesh(skin));
-        if ["glass", "rotor_blur"].contains(&self.name.as_str()) {
-            drawn.1 = MeshMaterial3d(sheer.clone());
-        }
-        drawn
+    /// Whether one sees through it, as [`Sheer`] has it: glass and turning blades.
+    pub fn is_sheer(&self) -> bool {
+        ["glass", "rotor_blur"].contains(&self.name.as_str())
     }
 }
 #[derive(Deserialize)]
@@ -80,9 +76,9 @@ struct File {
     parts: Vec<Part>,
 }
 
-/// The parts of the helicopter, ready to be put on one.
+/// The parts of the helicopter, ready to be put on one, and whether each is [`Sheer`].
 #[derive(Resource)]
-pub struct Copter(Vec<(Drawn, Turning)>);
+pub struct Copter(Vec<(Drawn, Turning, bool)>);
 
 /// A part of a helicopter: about what it turns, and whether it shows when the rotors stand, when they turn, or always.
 #[derive(Component, Clone, Copy)]
@@ -92,7 +88,7 @@ pub struct Turning {
     turns: Option<bool>,
 }
 
-pub fn read(assets: &Path, first_skin: usize, sheer: &Handle<Retro>, mut add: impl FnMut((Mesh, Aabb)) -> Drawn) -> Result<Copter, String> {
+pub fn read(assets: &Path, first_skin: usize, mut add: impl FnMut((Mesh, Aabb)) -> Drawn) -> Result<Copter, String> {
     let path = assets.join(format!("aircraft/{HELICOPTER_MODEL}.json"));
     let skin = AIRCRAFT.iter().position(|a| *a == HELICOPTER_MODEL).unwrap_or(0) + first_skin;
     let parts = Part::read(&path)?.into_iter().map(|p| {
@@ -101,7 +97,7 @@ pub fn read(assets: &Path, first_skin: usize, sheer: &Handle<Retro>, mut add: im
             "main_rotor" | "tail_rotor" => Some(false),
             _ => None,
         };
-        (p.drawn(skin, sheer, &mut add), Turning { pivot: Vec3::from(p.pivot), axis: Vec3::from(p.axis), turns })
+        (add(p.mesh(skin)), Turning { pivot: Vec3::from(p.pivot), axis: Vec3::from(p.axis), turns }, p.is_sheer())
     });
     Ok(Copter(parts.collect()))
 }
@@ -117,9 +113,12 @@ pub fn draw(
 ) {
     for e in &new {
         commands.entity(e).try_insert((Transform::IDENTITY, Visibility::Visible)).with_children(|c| {
-            for (drawn, turning) in &copter.0 {
+            for (drawn, turning, sheer) in &copter.0 {
                 let at = Transform::from_translation(turning.pivot);
-                c.spawn((drawn.clone(), MeshTag::new(TAG_TINT | 0xff_ffff), at, Visibility::Inherited, *turning));
+                let mut part = c.spawn((drawn.clone(), MeshTag::new(TAG_TINT | 0xff_ffff), at, Visibility::Inherited, *turning));
+                if *sheer {
+                    part.insert(Sheer);
+                }
             }
         });
     }

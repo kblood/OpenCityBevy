@@ -1,8 +1,11 @@
 //! The light in the air round the city's street lamps: one mesh for all lamps in a square of the ground, which the card blends where the
-//! picture may cost that ([`Stage::sheer`]). The posts are things of the street like bins and benches, in [`super::shapes`].
+//! picture may cost that ([`Sheer`]). The posts are things of the street like bins and benches, in [`super::shapes`].
 
 use super::solids::Hidden;
-use crate::{citymesh, stage::Stage};
+use crate::{
+    citymesh,
+    stage::{Sheer, Stage},
+};
 use bevy::{camera::primitives::Aabb, camera::visibility::NoAutoAabb, mesh::MeshTag, prelude::*};
 use oc_contract::{Town, View};
 use oc_sky::wants::{Light, Picture};
@@ -54,8 +57,8 @@ pub fn hang(mut commands: Commands, town: Res<Town>, stage: Res<Stage>, mut mesh
     for lamps in squares.into_values() {
         let square = Square::of(lamps);
         let (mesh, bounds) = citymesh::lamp_light(&square.lit());
-        let looks = (Mesh3d(meshes.add(mesh)), MeshMaterial3d(stage.sheer.clone()), bounds, NoAutoAabb, MeshTag::new(0));
-        commands.spawn((looks, square, Transform::IDENTITY, Visibility::Hidden));
+        let looks = (Mesh3d(meshes.add(mesh)), MeshMaterial3d(stage.retro.clone()), bounds, NoAutoAabb, MeshTag::new(0));
+        commands.spawn((looks, Sheer, square, Transform::IDENTITY, Visibility::Hidden));
     }
 }
 
