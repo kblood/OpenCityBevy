@@ -13,6 +13,13 @@ pub const WHEEL: Vec3 = Vec3::new(0.0, -0.31, 0.42);
 pub const RIM: f32 = 0.17;
 pub const WHEEL_LEANS: f32 = 0.3;
 
+/// The eye from the hips of whoever sits or stands and leans ahead so far, for a body of size 1 that keeps still: `Figure::sit` without
+/// its breath. It is the eye of [`Figure::eye_from_the_seat`] before there is a figure to ask.
+pub fn eye_over_the_hips(lean: f32) -> Vec3 {
+    let leant = |share: f32, up: f32| Quat::from_rotation_x(share * lean) * Vec3::new(0.0, up, 0.0);
+    leant(0.7, 0.10) + leant(0.85, 0.15) + leant(1.0, 0.315) + Quat::from_rotation_x(nods(lean)) * EYE
+}
+
 /// From whose eyes the picture is, and how much room there is.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Own {

@@ -141,6 +141,7 @@ impl Model {
         }
         m.floats = Floats::of(&m);
         m.grips = grips(&m);
+        mark_helm(&mut m);
         Ok(m)
     }
 
@@ -153,6 +154,35 @@ impl Model {
     }
     pub fn part(&self, name: &str) -> Option<&Part> {
         self.parts.iter().find(|p| p.name == name)
+    }
+    /// Where the column of the wheel or the bar ends, or the foot of the stick.
+    pub fn hub(&self) -> Option<Vec3> {
+        let own = self.part("handlebar").map(|p| p.pivot);
+        own.or_else(|| WHEELS.iter().find(|w| w.0 == self.id).map(|w| w.1))
+    }
+}
+
+/// The corners of what the skipper holds have texture coordinates from here on. The skins repeat, so it looks the same, and the shader
+/// knows it apart: whoever looks out of the boat does not see it, but the one that core draws for them, `wants::OwnHelm`.
+pub const APART: f32 = 1.5;
+
+/// Marks the wheel, the bar, the stick or the sloop's tiller.
+fn mark_helm(m: &mut Model) {
+    let wheel = WHEELS.iter().find(|w| w.0 == m.id).map(|w| (w.1, w.3 + 0.06));
+    let tiller = m.drive == Drive::Sail;
+    for part in &mut m.parts {
+        for t in part.vertices.chunks_exact_mut(3) {
+            let own = match part.name.as_str() {
+                "handlebar" => true,
+                "hull" => wheel.is_some_and(|(hub, r)| t.iter().all(|v| hub.distance(Vec3::new(v[0], v[1], v[2])) < r)),
+                // Over the blade, and ahead of its aft edge.
+                "rudder" => tiller && t.iter().all(|v| v[1] > 0.9 && v[2] > -4.51),
+                _ => false,
+            };
+            if own {
+                t.iter_mut().for_each(|v| v[6] += 2.0);
+            }
+        }
     }
 }
 
@@ -180,14 +210,6 @@ fn grips(m: &Model) -> Vec<(usize, Vec3)> {
             "oar_right" => out.push(end(i, Vec3::X)),
             // A stick turns about the side axis and is held at its top.
             "handlebar" if part.axis.x.abs() > 0.7 => out.push(end(i, Vec3::Y)),
-            // A wheel is held a little over its middle, where the driver sees their hands.
-            "handlebar" if part.axis.z.abs() > part.axis.y.abs() => {
-                let up = part.axis.cross(Vec3::X).normalize() * part.axis.cross(Vec3::X).y.signum();
-                out.extend([Vec3::X, Vec3::NEG_X].map(|way| {
-                    let to = end(i, way).1 - part.pivot;
-                    (i, part.pivot + to * 0.92 + up * 0.4 * to.length())
-                }));
-            }
             "handlebar" => out.extend([end(i, Vec3::X), end(i, Vec3::NEG_X)]),
             _ => {}
         }

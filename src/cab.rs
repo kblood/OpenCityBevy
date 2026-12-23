@@ -17,6 +17,7 @@ use oc_vehicles::facts::{self, Use};
 use std::{collections::HashMap, f32::consts::TAU};
 
 pub mod deck;
+pub mod helm;
 
 /// An open one with a seat, a wheel and instruments of its own.
 const TRACTOR: &str = "burdock_tractor";
@@ -500,11 +501,16 @@ mod tests {
 
     /// Sits there in the frame of the model until the pose is at rest.
     fn sits(figure: &mut Figure, hips: Vec3, turned: Option<f32>, cabin: &Cabin, own: Option<Own>) -> Seat {
-        let flat = World::default();
         let seat = figure.in_cabin(hips, Quat::IDENTITY, turned, cabin, own.as_ref());
+        settles(figure, seat, hips, own);
+        seat
+    }
+
+    pub(super) fn settles(figure: &mut Figure, seat: Seat, at: Vec3, own: Option<Own>) {
+        let flat = World::default();
         for _ in 0..40 {
             figure.update(&Now {
-                at: hips,
+                at,
                 yaw: 0.0,
                 velocity: Vec3::ZERO,
                 doing: Doing::Move,
@@ -523,10 +529,9 @@ mod tests {
                 cars: &[],
             });
         }
-        seat
     }
 
-    fn palm(figure: &Figure, i: usize) -> Vec3 {
+    pub(super) fn palm(figure: &Figure, i: usize) -> Vec3 {
         figure.bones[ARM[i] + 2].transform_point3(Vec3::NEG_Y * figure.frame.palm * 0.62)
     }
 

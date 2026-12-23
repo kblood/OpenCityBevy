@@ -197,6 +197,10 @@ const SHAFT: u32 = 9u;
 
 const TAG_BRAKE: u32 = 0x2000000u;
 const TAG_LAMPS: u32 = 0x4000000u;
+const TAG_OWN: u32 = 0x8000000u;
+// The texture coordinates of a boat's own wheel, bar or tiller begin here: `boat::mark_helm`. The player who looks out of the boat sees
+// the one that src/cab/helm.rs draws.
+const OWN_HELM: f32 = 1.5;
 
 // ---- the water's shape: the same numbers as in crates/oc-water/src/water.rs, but for the deep hollow, which nobody sees from above
 const SEA: f32 = -2.0;
@@ -543,6 +547,7 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         if ((1.0 - in.uv.y) * (0.35 + 0.65 * rim) * (0.45 + 1.1 * speckle) < 0.12 + 0.88 * threshold) { discard; }
         n = vec3<f32>(0.0, 1.0, 0.0);
     } else if (in.code == SKIN || in.code == GLASS) {
+        if ((in.tag & TAG_OWN) != 0u && in.uv.x > OWN_HELM) { discard; }
         // Every other pixel of glass is open.
         if (in.code == GLASS && ((u32(in.clip.x) + u32(in.clip.y)) & 1u) == 1u) { discard; }
         base = texel.rgb;

@@ -207,7 +207,7 @@ pub(super) fn figures(mut commands: Commands, mut wet: Wet, mut riders: Query<(E
 }
 
 /// How somebody on a boat's seat sits and holds on.
-pub(super) fn holds(r: &Rider) -> Rides {
+pub(crate) fn holds(r: &Rider) -> Rides {
     let pose = match r.pose {
         Pose::Sit => Perch::Sit,
         Pose::Astride => Perch::Astride,
@@ -410,24 +410,6 @@ mod tests {
         assert!((w.sweep(from, Vec3::NEG_X, 60.0, 0.0) - 20.0).abs() < 0.05);
         assert_eq!(w.sweep(from, Vec3::new(0.0, -0.05, 1.0).normalize(), 60.0, 0.0), 60.0);
         assert!(w.keep_wheels(Vec2::new(640.0, 200.0), 2.0).x < QUAY && w.keep_wheels(Vec2::new(640.0, -300.0), 2.0).x > QUAY + 20.0);
-    }
-
-    /// Whoever sits at a boat's wheel sees both hands on it without looking down, and does not look at the floor for it.
-    #[test]
-    fn the_wheel_of_a_boat_is_in_the_picture() {
-        let yard = Yard::read(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/boats"));
-        for id in ["skerry_speedboat", "heron_cruiser"] {
-            let m = &yard.0.iter().find(|k| k.model.id == id).unwrap().model;
-            let r = holds(&oc_water::boat::Boat::default().rider(m, 0, true));
-            let up = Quat::from_rotation_x(r.torso_lean) * oc_figures::figure::EYE_IN_A_CAR;
-            let rests = core::over_the_helm(&r, up);
-            assert!((crate::game::RESTS..=0.18).contains(&rests), "{id}: {rests}");
-            for hand in r.hands {
-                let to = r.turn.inverse() * (hand - r.seat) - up;
-                let down = (-to.y).atan2(to.z);
-                assert!(down < rests + 30f32.to_radians() - 0.03, "{id}: a hand {down} under the eye, which looks {rests} down");
-            }
-        }
     }
 
     #[test]

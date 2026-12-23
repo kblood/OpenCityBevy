@@ -6,7 +6,7 @@ use crate::{
     car::{self, Car, Model, Worn, forward, left},
     collide::{World as Solids, rects},
     doors::{self, Entering},
-    game::{Game, Head, OWN_IN_CAR, RESTS, SeatEye},
+    game::{Game, Head, OWN_IN_CAR, SeatEye},
     join::{tuned, water::Land},
     passenger,
     player::{HEIGHT, RADIUS, RUN, STEP_UP, WALK, Walker},
@@ -18,7 +18,7 @@ use oc_combat::wants::{CarAim, InCover, TurnView};
 use oc_contract::*;
 use oc_figures::{
     figure::WHEEL,
-    wants::{Afloat, Cabin, Dragged, Inside, OwnEyes, Perch, Posed, Rides, Stance},
+    wants::{Afloat, Cabin, Dragged, Inside, OwnEyes, Posed, Rides, Stance},
 };
 use oc_missions::sea;
 use oc_traffic::wants::WaitThere;
@@ -869,17 +869,7 @@ fn eye_in_car(car: &Car, model: &Model, seat: u8, ahead: f32, drop: f32) -> Opti
     let middle = (model.z[0] + model.z[1]) / 2.0;
     let at = car.middle(model) + Vec3::new(on.x, 0.0, on.y) + level * (low.extend(-middle) + tilt * eye);
     let wheel = (seat == 0).then(|| (WHEEL, cab::turned(car, model)));
-    Some(SeatEye { at, turn: level * tilt, leans: 1.0, wheel, rests: RESTS })
-}
-
-/// How far down somebody looks who steers a boat, sitting: low enough to have both hands on its wheel in the picture, which ends 30
-/// degrees under that. `up` is their eye from the hips.
-pub(crate) fn over_the_helm(rides: &Rides, up: Vec3) -> f32 {
-    let down = rides.hands.map(|hand| {
-        let to = rides.turn.inverse() * (hand - rides.seat) - up;
-        (-to.y).atan2(to.z.max(0.1))
-    });
-    ((down[0] + down[1]) / 2.0 - 0.43).clamp(RESTS, 0.18)
+    Some(SeatEye { at, turn: level * tilt, leans: 1.0, wheel })
 }
 
 /// The figures draw the player for the camera that this frame ended up with, which may be lent to a film or a phone.
@@ -961,9 +951,7 @@ pub(crate) fn follow_player(
         let up = eyes.as_ref().map(|e| e.eye).filter(|e| *e != Vec3::ZERO).unwrap_or(Vec3::new(0.0, 0.73, 0.05));
         // An aircraft has an inside, which would roll in the picture otherwise.
         let leans = if game.flight.is_some() { 1.0 } else { 0.5 };
-        let helm = s.seat == 0 && rides.pose == Perch::Sit && game.flight.is_none() && !cars.contains(s.car);
-        let rests = if helm { over_the_helm(rides, up) } else { RESTS };
-        Some(SeatEye { at: rides.seat + rides.turn * up, turn: rides.turn, leans, wheel: None, rests })
+        Some(SeatEye { at: rides.root().transform_point3(up), turn: rides.turn, leans, wheel: None })
     });
     let crouch = stance.map_or_else(|| f32::from(u8::from(pressed.is(Action::Crouch))), |s| f32::from(u8::from(s.crouch)));
     game.head = Head { kept: dead || busy || falls, falls, crouch, seat };
