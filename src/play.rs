@@ -52,8 +52,10 @@
 //! - `costs seconds [crate] [most]`: tells what this crate's systems, or those of the eight dearest, use of a frame, in ms, and is
 //!   wrong when that is more than `most` on average; `costs begin` and `costs end name`: what all of them use during the steps in
 //!   between, every system of every crate, into `name.json` beside the pictures
-//! - `choose text`: moves to that row of the open menu and takes it
-//! - `reads seconds text`: waits for these words in the open menu, the hint line, or a message or spoken line of the last eight seconds
+//! - `choose text`: moves to that row of the open menu and takes it; also on the HUD's own pages (pause, settings, the map's list)
+//! - `page seconds title`: waits until this page of the HUD's own is open, such as `Paused`, `Settings` or `Map`; `none`: no such page
+//! - `reads seconds text`: waits for these words in the open menu or page (a row as `Text size Large`), the hint line, or a message
+//!   or spoken line of the last eight seconds
 //! - `creep x z`: rolls straight to a place as into a garage, and stops there
 //! - `follow seconds [skip]`: does what the map asks until the mission or the job is over; with `skip` the car is set down
 //!   shortly before each goal
@@ -2191,16 +2193,23 @@ fn act(
         },
         "choose" => {
             let text = line.split_once(' ').map_or("", |x| x.1).to_lowercase();
-            let row = w.menu.rows.iter().position(|r| r.text.to_lowercase().contains(&text));
+            let page = &look.eyes.page;
+            let own = w.menu.owner.is_empty() && !page.title.is_empty();
+            let on = |s: &str| s.to_lowercase().contains(&text);
+            let (row, chosen) = if own {
+                (page.rows.iter().position(|r| on(&r.0)), page.chosen)
+            } else {
+                (w.menu.rows.iter().position(|r| on(&r.text)), w.menu.chosen)
+            };
             if t % 0.3 < 0.1 {
                 match row {
-                    Some(r) if r == w.menu.chosen => {
+                    Some(r) if r == chosen => {
                         if t > 0.3 {
                             hands.keys.push(KeyCode::Enter);
                             done = Some(true);
                         }
                     }
-                    Some(r) => hands.keys.push(if r > w.menu.chosen { KeyCode::ArrowDown } else { KeyCode::ArrowUp }),
+                    Some(r) => hands.keys.push(if r > chosen { KeyCode::ArrowDown } else { KeyCode::ArrowUp }),
                     // Somebody was just calling, and the phone opened on their page: back to its first one.
                     None if t > 0.6 && w.menu.owner == "phone" && w.menu.title.contains(" - ") => hands.keys.push(KeyCode::Backspace),
                     None => {}
@@ -2273,11 +2282,23 @@ fn act(
             let on = |s: &str| s.to_lowercase().contains(&text);
             let menu = !w.menu.owner.is_empty()
                 && (on(&w.menu.title) || on(&w.menu.note) || w.menu.rows.iter().any(|r| on(&format!("{} {}", r.text, r.right))));
+            let page = &look.eyes.page;
+            let page = on(&page.title) || on(&page.note) || page.rows.iter().any(|r| on(&format!("{} {}", r.0, r.1)));
             let heard = play.heard.iter().rev().take_while(|h| h.0 > w.clock.seconds - 8.0).any(|h| h.1.contains(&text));
             // The game writes `{interact}` where the picture shows the player's key.
             let prompt = format!("{} · {}", w.prompt.text, w.prompt.beside).replace("{interact}", "E");
-            done = if menu || heard || on(&prompt) { Some(true) } else { (t > number(1, 5.0)).then_some(false) };
+            done = if menu || page || heard || on(&prompt) { Some(true) } else { (t > number(1, 5.0)).then_some(false) };
             if done == Some(false) {
+                play.status(&w, look.wallet.cash);
+            }
+        }
+        "page" => {
+            let title = line.splitn(3, ' ').nth(2).unwrap_or("").trim();
+            let page = &look.eyes.page;
+            let open = if page.title.is_empty() { "none" } else { page.title.as_str() };
+            done = if open.eq_ignore_ascii_case(title) { Some(true) } else { (t > number(1, 3.0)).then_some(false) };
+            if done == Some(false) {
+                play.say(w.clock.seconds, format!("the page that is open: {open}"));
                 play.status(&w, look.wallet.cash);
             }
         }

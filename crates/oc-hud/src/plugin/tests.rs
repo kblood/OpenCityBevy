@@ -563,6 +563,44 @@ fn a_bicycle_and_a_horse_go_by_the_stick() {
 }
 
 #[test]
+fn the_page_that_is_open_is_told() {
+    let mut app = app();
+    let now = |app: &App| app.world().resource::<PageNow>().clone();
+    assert_eq!(now(&app), PageNow::default(), "in play there is none");
+    strike(&mut app, KeyCode::KeyP);
+    strike(&mut app, KeyCode::ArrowDown);
+    let page = now(&app);
+    assert_eq!((page.title.as_str(), page.rows[page.chosen].0.as_str()), ("Paused", "Map"));
+    strike(&mut app, KeyCode::Enter);
+    assert_eq!((now(&app).title.as_str(), now(&app).rows.len()), ("Map", 0));
+    strike(&mut app, KeyCode::Tab);
+    let page = now(&app);
+    assert_eq!(page.rows[page.chosen], ("Marker".to_owned(), "shown".to_owned()), "the only kind there is");
+    strike(&mut app, KeyCode::KeyM);
+    strike(&mut app, KeyCode::Escape);
+    app.update();
+    assert_eq!(now(&app), PageNow::default());
+    // Somebody else's menu is in the contract already.
+    *app.world_mut().resource_mut::<Menu>() = Menu { owner: "shop".into(), title: "Guns".into(), ..Default::default() };
+    app.update();
+    assert!(matches!(screen(&app), Screen::Sheet(_)) && now(&app).title.is_empty());
+}
+
+#[test]
+fn a_script_that_ends_the_title_gets_the_game() {
+    let mut app = app();
+    app.world_mut().resource_mut::<AtTitle>().0 = true;
+    app.update();
+    assert_eq!(app.world().resource::<PageNow>().title, "Title");
+    app.world_mut().resource_mut::<AtTitle>().0 = false;
+    app.update();
+    app.update();
+    assert!(matches!(screen(&app), Screen::Play(_)) && app.world().resource::<PageNow>().title.is_empty());
+    strike(&mut app, KeyCode::KeyP);
+    assert_eq!(app.world().resource::<PageNow>().title, "Paused");
+}
+
+#[test]
 fn a_touch_of_the_pad_does_not_end_a_flight() {
     let mut app = app();
     let player = app.world_mut().query_filtered::<Entity, With<Player>>().single(app.world()).unwrap();

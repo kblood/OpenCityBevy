@@ -183,6 +183,19 @@ pub const MOST_LINES: usize = 12;
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct MapNames(pub BTreeMap<String, String>);
 
+/// The HUD's own page that is open, such as the pause menu or the map, for whoever has to know what is on the screen, as a play script
+/// does. Other systems' menus are the contract's `Menu` and not told here. Written by the **HUD** when it changes.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct PageNow {
+    /// `Paused`, `Settings`, `Map`, `Title`; empty while none is open.
+    pub title: String,
+    /// What each row says at its left and at its right. The map has them while the player is in its list.
+    pub rows: Vec<(String, String)>,
+    pub chosen: usize,
+    /// Below the rows; on the map the line above it.
+    pub note: String,
+}
+
 /// Ground that belongs to somebody, tinted on both maps, such as the streets that a group holds. Whoever knows it writes it.
 #[derive(Resource, Clone, Debug, Default)]
 pub struct MapGrounds(pub Vec<MapGround>);

@@ -22,32 +22,34 @@ shot gamepad-02-phone
 button east
 until nomenu 3
 button select
-wait 0.4
+page 3 map
 button rb
 button south
+reads 3 marker,
 shot gamepad-03-map
 button select
+page 3 none
 wait 1
 shot gamepad-04-route
 
 # ---- the settings: getting in goes to RB, where the page tells what else is there, and then to X and A together
 button start
-wait 0.3
+page 3 paused
 button up 6
 button south
-wait 0.3
+page 3 settings
 button down 2
 button south
-wait 0.3
+page 3 mouse and gamepad
 shot gamepad-05-settings
 button rb
 button south
-wait 0.3
+page 3 controls
 shot gamepad-06-controls
 button rb
 button down
 button south
-wait 0.2
+reads 2 press a pad button
 shot gamepad-07-press-one
 button rb
 wait 0.3
@@ -59,7 +61,7 @@ wait 0.3
 shot gamepad-09-changed
 bound enter X+A
 button start
-wait 0.5
+page 3 none
 
 # ---- a car, taken with the new button, driven with the triggers and the stick
 steal parked
@@ -80,22 +82,25 @@ shot gamepad-11-out
 
 # ---- everything back to normal: from the first row up past "Back"
 button start
-wait 0.3
+page 3 paused
 button up 6
 button south
+page 3 settings
 button down 2
 button south
+page 3 mouse and gamepad
 button rb
 button south
-wait 0.3
-# It asks first.
+page 3 controls
 button up 2
-button south 2
+button south
+reads 3 press again
+button south
 wait 0.3
 shot gamepad-12-all-back
 bound enter Y
 button start
-wait 0.5
+page 3 none
 
 # ---- the wheel: the button for the next weapon, held
 give pistol 48

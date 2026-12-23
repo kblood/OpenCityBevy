@@ -12,7 +12,7 @@ tap backspace 3
 
 # ---- the map: the nearest mark of all, and in the list from one to the next of the kind that is picked
 tap m
-wait 0.4
+page 3 map
 tap period
 wait 0.3
 shot menus-01-nearest-mark
@@ -32,41 +32,43 @@ tap period
 wait 0.3
 shot menus-05-another-kind
 tap escape 2
-wait 0.5
+page 3 none
 
 # ---- pause: up from the first row is "Quit", which asks. Escape is a no and stays, and the next one goes on with the game
 tap escape
-wait 0.4
+page 3 paused
 tap up
 tap enter
-wait 0.3
+reads 3 press again
 shot menus-06-quit-asks
 tap escape
 wait 0.3
+page 1 paused
 shot menus-07-still-paused
 tap up
 tap enter
-wait 0.3
+reads 3 press again
 shot menus-08-main-menu-asks
 tap down
 wait 0.3
 shot menus-09-went-elsewhere
 tap escape
-wait 0.5
+page 3 none
 
 # ---- settings: everything back to normal asks too
 tap escape
-wait 0.4
-tap up 6
-tap enter
-tap down 4
-tap enter
-wait 0.3
+page 3 paused
+choose settings
+page 3 settings
+choose all back to normal
+reads 3 press again
 shot menus-10-settings-asks
 tap escape
+page 1 settings
 tap escape
+page 3 paused
 tap escape
-wait 0.5
+page 3 none
 
 # ---- the phone
 tap t

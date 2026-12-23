@@ -9,7 +9,7 @@ use oc_hud::{
     bindings::{Bindings, MENU, Side},
     devices,
     plugin::{Ways, lean_for},
-    wants::Settings,
+    wants::{PageNow, Settings},
 };
 
 const AXES: [GamepadAxis; 4] = [GamepadAxis::LeftStickX, GamepadAxis::LeftStickY, GamepadAxis::RightStickX, GamepadAxis::RightStickY];
@@ -28,6 +28,8 @@ pub(super) struct Eyes<'w, 's> {
     bindings: Res<'w, Bindings>,
     settings: Res<'w, Settings>,
     pressed: Res<'w, Pressed>,
+    /// The HUD's own page that is open.
+    pub(super) page: Res<'w, PageNow>,
 }
 impl Eyes<'_, '_> {
     fn place(&self, menu: &Menu) -> u8 {

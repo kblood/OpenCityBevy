@@ -1,81 +1,92 @@
 # The HUD's screens and settings: hints, the map with its list of marks and a marker, the settings by section, larger text, strong
 # contrast, other colours, a toggle for crouching, saving and loading, and the page with the hints.
 #   node scripts/smoke.mjs --play scripts/play/hud.txt --out test-results/hud
+# `page` fails when another page is open than the pictures' names say, and `choose` finds a row by its words, wherever it stands.
 # The title page, with the number of this version at the bottom right.
 title on
 wait 2
+page 5 title
 shot 00-title
 title off
+page 5 none
 guard
 weather clear
 hour 13
 place 88.97 93 0
 wait 5
+page 1 none
 shot 01-first-hint
 tap backspace
 
 # ---- the map: the list of marks, a kind hidden and shown, a marker on a near mark
 tap m
-wait 0.4
+page 3 map
 shot 02-map
 tap tab
 tap down
-wait 0.3
+reads 3 shop shown
 shot 03-map-list
-tap enter
-wait 0.3
+choose shop
+reads 3 shop hidden
 shot 04-map-one-hidden
 tap delete
+reads 3 shop shown
 tap tab
 wait 0.3
 tap period 2
 wait 0.3
 tap enter
-wait 0.6
+reads 3 marker,
 shot 05-map-marked
 hold e 1
 wait 0.3
+page 1 map
 shot 06-map-near
 tap m
+page 3 none
 wait 1
 shot 07-route-on-the-street
 state
 
 # ---- settings, one section after the other
 tap escape
-wait 0.4
+page 3 paused
 shot 08-pause
-tap up 6
-tap enter
-wait 0.4
+choose settings
+page 3 settings
+wait 0.3
 shot 09-settings
-tap down 2
-tap enter
-wait 0.4
+choose mouse and gamepad
+page 3 mouse and gamepad
+wait 0.3
 shot 10-hands
-tap down 7
-tap right
+reads 1 crouch hold
+choose crouch
+reads 3 crouch toggle
 wait 0.3
 shot 11-crouch-toggles
 tap escape
-tap down
-tap enter
-wait 0.4
+page 3 settings
+choose reading and comfort
+page 3 reading and comfort
+wait 0.3
 shot 12-comfort
-tap right
+choose text size
+reads 3 text size large
 wait 0.8
 shot 13-larger-text
-tap right
+choose text size
+reads 3 text size largest
 wait 0.8
 shot 14-largest-text
-tap down 4
-tap right
-wait 0.4
-tap down
-tap right
+choose high contrast
+reads 3 high contrast on
+choose colour help
+reads 3 colour help red-green
 wait 0.4
 shot 15-contrast-and-colours
 tap p
+page 3 none
 wait 0.8
 shot 16-play-largest-contrast
 tap c
@@ -87,47 +98,56 @@ wait 1.5
 shot 18-stars
 stars 0
 
-# ---- back to normal
+# ---- back to normal, which it asks first
 tap escape
-wait 0.3
-tap up 6
+page 3 paused
+choose settings
+page 3 settings
+choose all back to normal
+reads 3 press again
 tap enter
-tap down 4
-# It asks first.
-tap enter 2
 wait 0.8
 shot 19-all-back-to-normal
-tap escape
+choose reading and comfort
+reads 3 text size normal
+reads 1 high contrast off
+tap p
+page 3 none
 
 # ---- "Save game" in the pause menu shows the slots at once, and what was saved comes back. The money tells: $1000 more after saving is
 # gone after loading. Somebody who is wanted cannot save, so the stars need a moment to go before the pause.
-tap p
 wait 2
 purse 350
 tap escape
-wait 0.4
+page 3 paused
 tap down 3
 wait 0.3
 shot 20-save-game
-tap enter
+choose save game
 reads 3 Slot 1
+page 1 none
 shot 21-slots
 choose slot 1
 wait 0.3
+# Only a slot that is full asks, and wants this.
 tap enter
 reads 5 Game saved
+page 3 none
 shot 22-saved
 cash 1000
 purse 1350
 tap escape
-wait 0.4
-tap down 4
-tap enter
-wait 0.4
+page 3 paused
+choose load game
+page 3 load game
+reads 1 slot 1
+wait 0.3
 shot 23-load-game
-# It asks first.
-tap enter 2
+choose slot 1
+reads 3 press again
+tap enter
 reads 8 Loaded
+page 3 none
 purse 350
 shot 24-loaded
 
@@ -148,13 +168,12 @@ shot 25-quick-loaded
 # ---- the hints are read again
 wait 1
 tap escape
-wait 0.4
-tap up 3
-tap enter
-wait 0.4
+page 3 paused
+choose help
+page 3 help
 tap down
 wait 0.3
 shot 26-hints-again
 tap p
-wait 0.4
+page 3 none
 state
