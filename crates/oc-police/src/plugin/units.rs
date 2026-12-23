@@ -106,6 +106,8 @@ pub fn dispatch(
         };
         let stuck = unit.go.hopeless() && !unit.out && unit.duty != Duty::Lost;
         if unseen(at, if stuck { 60.0 } else { far }) && driver != Some(mark.who) {
+            let why = if stuck { ", stuck" } else { "" };
+            info!("{now:.1} a police car is taken back at {at:.0}, {:.0} m from the player: {:?}{why}", at.distance(here), unit.duty);
             // Whoever only drove away from them has not beaten them.
             if unit.duty == Duty::Respond && (stuck || working == unit.crew.len()) {
                 p.force.back();
@@ -191,8 +193,9 @@ pub fn dispatch(
         let near = units.iter().filter(|u| u.2.duty == Duty::Patrol).map(|u| (flat(u.1.at).distance(at), u.0));
         let near = near.filter(|n| n.0 < LEND).min_by(|a, b| a.0.total_cmp(&b.0));
         if let Some((_, car)) = near
-            && let Ok((_, _, mut unit, ..)) = units.get_mut(car)
+            && let Ok((_, body, mut unit, ..)) = units.get_mut(car)
         {
+            info!("{now:.1} a patrol at {:.0} leaves its round for a criminal at {at:.0}", flat(body.at));
             (unit.duty, unit.since) = (Duty::Case(who), now);
         }
     }
