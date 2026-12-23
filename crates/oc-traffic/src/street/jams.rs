@@ -1,7 +1,7 @@
 //! Nobody stands for ever: cars that block each other, cars that need room to get back, and a word in the log about whoever stands
 //! for long without a reason that one can see.
 
-use super::{Car, Closed, Kind, STANDING, Street, What};
+use super::{Ahead, Car, Hold, Kind, STANDING, Street, What};
 use crate::graph::Turn;
 
 /// Cars that wait for each other do so for this long, and then one of them goes back so far.
@@ -67,7 +67,8 @@ impl Street {
         for j in row {
             let c = &self.cars[j];
             let back = need.min(free).min(self.way_back(c));
-            if back > 0.5 && c.back <= 0.0 && c.aside.is_none() && c.turn.is_none() && c.speed.abs() < STANDING {
+            // One that turned out right behind it goes back too.
+            if back > 0.5 && c.back <= 0.0 && (c.aside.is_none() || c.passing) && c.turn.is_none() && c.speed.abs() < STANDING {
                 self.cars[j].back = back;
             }
         }
@@ -171,22 +172,32 @@ impl Street {
             let idle = c.idle + COUNTS;
             if TOLD.iter().any(|t| c.idle < *t && idle >= *t) {
                 let e = &self.graph.edges[c.edge];
-                let (first, why) = (h.id, self.reason(self.head(i)));
+                let (first, why) = (h.id, self.reason(self.head(i), true));
                 let row = if first == c.id { String::new() } else { format!("behind car {first}, ") };
-                self.jams.push(format!(
+                let line = format!(
                     "car {} stands for {idle:.0} s at {:.0} in {} at {:.0} of {:.0} m: {row}{why}",
                     c.id,
                     c.at,
                     e.id,
                     c.s,
                     e.length()
-                ));
+                );
+                let thing = match self.next_ahead(head) {
+                    Some(Ahead { what: What::Thing(t), .. }) => Some(self.things[t].id),
+                    _ => None,
+                };
+                self.jams.push((line, thing));
             }
             self.cars[i].idle = idle;
         }
     }
+    /// What is right before a car.
+    fn next_ahead(&self, i: usize) -> Option<Ahead> {
+        let near = self.in_way(i, &self.route(i, 40.0), 30.0).into_iter().filter(|a| a.gap < 11.0);
+        near.min_by(|a, b| a.gap.total_cmp(&b.gap))
+    }
     /// Why the car at the head of a row stands.
-    fn reason(&self, i: usize) -> String {
+    fn reason(&self, i: usize, further: bool) -> String {
         let c = &self.cars[i];
         if c.back > 0.0 {
             return "it backs".into();
@@ -194,11 +205,11 @@ impl Street {
         if c.stops.is_some() || c.shy {
             return "danger ahead".into();
         }
-        let route = self.route(i, 40.0);
-        let first = self.in_way(i, &route, 30.0).into_iter().filter(|a| a.gap < 11.0).min_by(|a, b| a.gap.total_cmp(&b.gap));
+        let first = self.next_ahead(i);
         let does = [
             (c.passing, " while it passes"),
             (c.stuck, ", stuck"),
+            (c.aside.is_some() && !c.passing, ", not yet in the middle of its lane"),
             (self.now < c.retry_at, ", waits for a gap"),
             (self.graph.edges[c.edge].way, ", in a junction"),
             (self.siren(c).is_some(), ", a siren comes"),
@@ -209,28 +220,40 @@ impl Street {
             does += &format!(", {:.1} m to the right of its line", c.lean);
         }
         match first.map(|a| (a.what, a.gap)) {
-            Some((What::Car(j), gap)) => return format!("car {} is {gap:.1} m before it{does}", self.cars[j].id),
+            Some((What::Car(j), gap)) => {
+                let o = &self.cars[j];
+                let why = if further && o.speed.abs() < STANDING { format!(" ({})", self.reason(j, false)) } else { String::new() };
+                return format!("car {} is {gap:.1} m before it at {:.0}, {:.1} m/s{why}{does}", o.id, o.at, o.speed);
+            }
             Some((What::Thing(t), gap)) => {
                 let t = &self.things[t];
                 let who = if t.empty { "nobody in it" } else { "somebody in it or on foot" };
-                let (still, across) = (self.still[&t.id], t.forward.dot(c.forward));
-                return format!("{:?} {gap:.1} m before it, {who}, still for {still:.0} s, heading {across:.1}{does}", t.kind);
+                let (still, across) = (self.stood(t), t.forward.dot(c.forward));
+                return format!(
+                    "{:?} {gap:.1} m before it at {:.0}, {who}, still for {still:.0} s, heading {across:.1}{does}",
+                    t.kind, t.at
+                );
             }
             None => {}
         }
         if self.graph.edges[c.edge].way || self.to_line(c) > CLOSE {
             return format!("nothing before it{does}");
         }
-        let (ways, exit) = self.passage(c);
         let left = if self.next_turn(c) == Turn::Left { ", turning left" } else { "" };
-        let why = if ways.iter().any(|&w| self.closed[w] != Closed::No) {
-            "the way ahead is closed"
-        } else if !exit.is_some_and(|e| self.room(i, e)) {
-            "no room behind the junction"
-        } else if self.stranger_comes(c, &ways) {
-            "somebody else crosses"
-        } else {
-            "others go first"
+        let why: String = match self.hold(i) {
+            None => "nothing holds it".into(),
+            Some(Hold::Light) => "red".into(),
+            Some(Hold::Rule) => "it has not stopped at the line, or somebody is before it".into(),
+            Some(Hold::Closed) => "the way ahead is closed".into(),
+            Some(Hold::Claimed) => "somebody gets past something in the junction".into(),
+            Some(Hold::First(id)) => format!("car {id} goes first"),
+            Some(Hold::Crosses(id)) => {
+                let place =
+                    |o: &Car| format!("car {id} is on a way that crosses, at {:.0}, {:.1} m/s, still for {:.0} s", o.at, o.speed, o.still);
+                self.car(id).map(place).unwrap_or_default()
+            }
+            Some(Hold::NoRoom) => "no room behind the junction".into(),
+            Some(Hold::Stranger) => "somebody else crosses".into(),
         };
         format!("{why}{left}{does}")
     }
@@ -424,6 +447,115 @@ mod tests {
         assert!(!s.may_go(1) && !s.claimed(&s.cars[0]));
     }
 
+    /// Seventeen cars stood behind one that somebody had wedged against another: it reported a speed, so nobody took it for standing.
+    #[test]
+    fn a_car_that_reports_a_speed_but_does_not_move_is_passed_too() {
+        let mut s = street(5);
+        let l = lane(&s, "lane:0,1>0,2:0");
+        s.add(0, l, 20.0, 0.6).unwrap();
+        let (at, way) = s.graph.edges[l].path.sample(55.0);
+        let wedged = Thing { velocity: way * 1.5, ..thing(Kind::Car, at, way) };
+        let past = (0..500).any(|_| {
+            s.step(DT, &[wedged], &[]);
+            assert!(overlap(plan(&s.cars[0]), (at, way, wedged.half)) <= 0.0);
+            s.cars[0].edge == l && s.cars[0].s > 70.0
+        });
+        assert!(past, "at {:.1} m, {:?}", s.cars[0].s, s.still);
+        // One that drives is not taken for that.
+        let mut s = street(5);
+        for n in 0..60 {
+            s.step(DT, &[Thing { at: at + way * n as f32 * DT, velocity: way, ..wedged }], &[]);
+            assert!(s.things[0].velocity == way && s.stood(&s.things[0]) < 1.0);
+        }
+    }
+
+    /// The driver had got out for a look at a police car that stood there. Back in the lane the car had yet to come to its middle,
+    /// could not, and never thought of anything else: whole rows waited behind it for minutes.
+    #[test]
+    fn a_car_that_comes_back_into_its_lane_right_behind_something_passes_it() {
+        let mut s = street(5);
+        let l = lane(&s, "lane:0,1>0,2:0");
+        let (at, way) = s.graph.edges[l].path.sample(24.0);
+        let stands = Thing { siren: true, ..thing(Kind::Car, s.graph.edges[l].path.sample(38.0).0, way) };
+        let id = s.put(0, at + right_of(way) * 0.6, way, 0.0).unwrap();
+        let past = (0..600).any(|_| {
+            s.step(DT, &[stands], &[]);
+            assert!(overlap(plan(&s.cars[0]), (stands.at, way, stands.half)) <= 0.0);
+            s.car(id).is_some_and(|c| c.edge == l && c.s > 52.0)
+        });
+        let c = &s.cars[0];
+        assert!(past, "{:.1} m, {:.1} beside, {:?}, held up {:.0} s", c.s, c.lean, c.aside, c.held_up);
+    }
+
+    #[test]
+    fn who_waits_for_a_gap_and_cannot_use_it_does_not_hold_up_the_others_for_ever() {
+        let mut s = street(5);
+        let (l, against) = (lane(&s, "lane:0,2>1,2:0"), lane(&s, "lane:2,2>1,2:0"));
+        let ways = [lane(&s, "turn:lane:0,2>1,2:0:lane:1,2>1,1:0"), lane(&s, "turn:lane:2,2>1,2:0:lane:1,2>0,2:0")];
+        for (i, lane) in [l, against].into_iter().enumerate() {
+            s.add(0, lane, s.graph.edges[lane].length() - 3.0, 0.0).unwrap();
+            s.cars[i].ahead = [ways[i]].into();
+            s.plan(i);
+        }
+        assert_eq!(s.hold(1), None);
+        s.cars[0].waited = 25.0;
+        assert_eq!(s.hold(1), Some(Hold::First(s.cars[0].id)));
+        s.cars[0].waited = 40.0;
+        assert_eq!(s.hold(1), None);
+    }
+
+    /// Two lanes led into one, and the one that rolled never let anybody in from the other.
+    #[test]
+    fn who_comes_from_the_next_lane_gets_a_gap_soon_and_again_later() {
+        let mut s = street(5);
+        let [own, beside, across] = ["lane:1,0>1,1:0", "lane:1,0>1,1:1", "lane:0,1>1,1:0"].map(|id| lane(&s, id));
+        s.add(0, own, 100.0, 0.0).unwrap();
+        for (waited, expected) in [(3.0, [false, false]), (8.0, [true, false]), (22.0, [false, true]), (40.0, [true, false])] {
+            s.cars[0].waited = waited;
+            assert_eq!([beside, across].map(|l| s.gets_a_gap(&s.cars[0], l)), expected, "after {waited} s");
+        }
+    }
+
+    /// It passed the first one and came back to the kerb against the next, or had turned out so far back that it never tried again.
+    #[test]
+    fn a_bicycle_gets_past_parked_cars_one_behind_the_other() {
+        for turned_out in [false, true] {
+            let mut s = street(5);
+            let l = lane(&s, "lane:0,1>0,2:0");
+            let id = s.add(17, l, 15.0, 0.0).unwrap();
+            let parked = |id: u64, s: &Street, far: f32, side: f32| {
+                let (at, way) = s.graph.edges[l].path.sample(far);
+                Thing { id, empty: true, ..thing(Kind::Car, at + right_of(way) * side, way) }
+            };
+            let first = if turned_out { 15.0 + s.cars[0].half.y + 2.3 } else { 30.0 };
+            let row = [parked(20, &s, first, 0.3), parked(21, &s, first + 9.0, 2.0)];
+            if turned_out {
+                s.cars[0].aside = Some(Aside { start: -14.0, full: -5.0, back: 30.0, end: 38.0, by: -0.4 });
+                s.cars[0].passing = true;
+            }
+            let mut seconds = 0.0;
+            while s.car(id).is_some_and(|c| c.edge == l && c.s < 60.0) {
+                s.step(DT, &row, &[]);
+                seconds += DT;
+                let c = &s.cars[0];
+                let hits = row.iter().any(|t| overlap(plan(c), (t.at, t.forward, t.half)) > 0.0);
+                assert!(!hits && seconds < 50.0, "{turned_out}: {seconds:.1} s, {:.1} m, {:?}, {:.1}", c.s, c.aside, c.lean);
+            }
+        }
+    }
+
+    /// The first of two bicycles stood against a parked car, and the other had turned out right behind it.
+    #[test]
+    fn one_that_turned_out_behind_another_goes_back_with_it() {
+        let mut s = street(5);
+        let l = lane(&s, "lane:0,1>0,2:0");
+        s.add(0, l, 50.0, 0.0).unwrap();
+        s.add(0, l, 42.8, 0.0).unwrap();
+        s.cars[1].aside = Some(Aside { start: -2.0, full: -1.0, back: 90.0, end: 100.0, by: 0.4 });
+        s.cars[1].passing = true;
+        assert!(!s.make_room(0, 6.0) && s.cars[1].back > 0.5, "{:.1} m", s.cars[1].back);
+    }
+
     /// An empty car stood right behind the line, and too many came the other way for a gap that was long enough.
     #[test]
     fn a_car_gets_past_an_empty_one_in_a_junction_against_a_stream_of_others() {
@@ -504,7 +636,7 @@ mod tests {
             s.cars[0].half.y = 3.1;
             s.step(DT, &[wall], &[]);
         }
-        assert!(s.jams.len() == 1 && s.jams[0].contains("Junk") && s.jams[0].contains("lane:0,1>0,2:0"), "{:?}", s.jams);
+        assert!(s.jams.len() == 1 && s.jams[0].0.contains("Junk") && s.jams[0].0.contains("lane:0,1>0,2:0"), "{:?}", s.jams);
         s.jams.clear();
         s.halt(id, 60.0);
         s.cars[0].idle = 0.0;
@@ -624,7 +756,7 @@ mod tests {
                     }
                 }
             }
-            assert!(longest.0 < 45.0, "round {near}: {longest:?}\n{}\n{}", s.jams.join("\n"), tale.join("\n"));
+            assert!(longest.0 < 45.0, "round {near}: {longest:?}\n{:#?}\n{}", s.jams, tale.join("\n"));
         }
     }
 }
