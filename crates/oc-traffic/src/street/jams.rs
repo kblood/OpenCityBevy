@@ -516,6 +516,34 @@ mod tests {
         }
     }
 
+    /// It passed the first one and came back to the kerb against the next, or had turned out so far back that it never tried again.
+    #[test]
+    fn a_bicycle_gets_past_parked_cars_one_behind_the_other() {
+        for turned_out in [false, true] {
+            let mut s = street(5);
+            let l = lane(&s, "lane:0,1>0,2:0");
+            let id = s.add(17, l, 15.0, 0.0).unwrap();
+            let parked = |id: u64, s: &Street, far: f32, side: f32| {
+                let (at, way) = s.graph.edges[l].path.sample(far);
+                Thing { id, empty: true, ..thing(Kind::Car, at + right_of(way) * side, way) }
+            };
+            let first = if turned_out { 15.0 + s.cars[0].half.y + 2.3 } else { 30.0 };
+            let row = [parked(20, &s, first, 0.3), parked(21, &s, first + 9.0, 2.0)];
+            if turned_out {
+                s.cars[0].aside = Some(Aside { start: -14.0, full: -5.0, back: 30.0, end: 38.0, by: -0.4 });
+                s.cars[0].passing = true;
+            }
+            let mut seconds = 0.0;
+            while s.car(id).is_some_and(|c| c.edge == l && c.s < 60.0) {
+                s.step(DT, &row, &[]);
+                seconds += DT;
+                let c = &s.cars[0];
+                let hits = row.iter().any(|t| overlap(plan(c), (t.at, t.forward, t.half)) > 0.0);
+                assert!(!hits && seconds < 50.0, "{turned_out}: {seconds:.1} s, {:.1} m, {:?}, {:.1}", c.s, c.aside, c.lean);
+            }
+        }
+    }
+
     /// The first of two bicycles stood against a parked car, and the other had turned out right behind it.
     #[test]
     fn one_that_turned_out_behind_another_goes_back_with_it() {

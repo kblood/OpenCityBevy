@@ -1187,10 +1187,10 @@ impl Street {
                 (c.aside, c.lean) = (None, c.lean + by);
             }
         } else if let Some(a) = c.aside {
-            // Stuck beside what it passes: back to where it turned out, and try again later.
+            // Stuck beside what it passes: back to where it turned out, or as far as its lane goes, and try again later.
             let c = &self.cars[i];
-            let way_back = c.odo + c.half.y - a.start + 0.5;
-            if c.passing && c.still > 6.0 && c.back <= 0.0 && way_back < self.way_back(c) && self.make_room(i, way_back) {
+            let way_back = (c.odo + c.half.y - a.start + 0.5).min(self.way_back(c));
+            if c.passing && c.still > 6.0 && c.back <= 0.0 && way_back > 1.0 && self.make_room(i, way_back) {
                 let c = &mut self.cars[i];
                 (c.back, c.retry_at) = (way_back, now + 10.0);
             }
@@ -1837,10 +1837,12 @@ impl Street {
         // All that stands close behind it is passed in one go.
         let mut run = first.span;
         let mut more = true;
+        // A bicycle comes back to the kerb behind it, not to the middle.
+        let line = if c.cycle() { c.lean } else { 0.0 };
         let bodies: Vec<Span> = (0..self.things.len())
             .filter(|&t| self.things[t].velocity.length() < 0.3)
             .filter_map(|t| self.span(&route, self.things[t].at, self.things[t].forward, self.things[t].half))
-            .filter(|s| s.right > -c.half.x - 0.3 && s.left < c.half.x + 0.3)
+            .filter(|s| s.right > line.min(0.0) - c.half.x - 0.3 && s.left < line.max(0.0) + c.half.x + 0.3)
             .collect();
         while more {
             more = false;
