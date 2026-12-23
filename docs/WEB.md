@@ -49,3 +49,13 @@ All of it is behind one small crate, `oc-platform`. On the desktop that crate on
 
 Everything but the sound is expected at 10 to 15 MB, so the game can be played well under the goal of 25 MB. Sound comes after the
 start, each file when it is first wanted. Memory: expected 0.6 to 1 GB.
+
+## Building and serving
+
+`tools/build-web.mjs` makes the folder; the README has the commands. Program and packs are gzip files that the page unpacks itself, so they
+are small from any server. No special headers are needed. The page wants `https` or `localhost`: elsewhere browsers hold back gamepads.
+`--names` keeps the names of the functions, for a profile in the browser; that program is larger and not meant for players.
+
+Tools: wasm-bindgen (MIT or Apache-2.0), whose small script is part of the folder; binaryen (Apache-2.0), of which nothing is. New crates in
+the browser version only: wasm-bindgen, wasm-bindgen-futures, js-sys, web-sys and web-time, all MIT or Apache-2.0. `THIRD-PARTY.txt` in the
+folder lists every crate with its licence.

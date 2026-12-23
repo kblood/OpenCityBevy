@@ -16,6 +16,7 @@ import { homedir } from 'node:os';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
+import { licences } from './lib/licences.mjs';
 import { pack } from './lib/pack.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -86,6 +87,7 @@ for (const f of all.filter(heard)) { cpSync(join(own, f), join(out, 'assets', f)
 
 for (const f of ['index.html', 'page.css', 'boot.js']) cpSync(join(ROOT, 'web', f), join(out, f));
 for (const f of ['LICENSE-MIT', 'LICENSE-APACHE', 'PROVENANCE.md']) cpSync(join(ROOT, f), join(out, f));
+writeFileSync(join(out, 'THIRD-PARTY.txt'), licences(ROOT, 'wasm32-unknown-unknown', 'The Rust crates in game/game.wasm.gz'));
 writeFileSync(join(out, 'files.json'), `${JSON.stringify({ script: 'game/game.js', module, packs }, null, 1)}\n`);
 
 let commit = 'unknown';
