@@ -101,7 +101,7 @@ fn record(
     taken.fresh = false;
     let Ok(me) = me.single() else { return };
     // Another place or another life: what was before does not belong to it.
-    let moved = news.teleports.read().filter(|t| t.who == me).count();
+    let moved = news.teleports.read().filter(|t| t.who == me || lead.is_some_and(|l| l.0 == t.who)).count();
     let elsewhere = moved + news.setbacks.read().count() + news.restored.read().count() > 0;
     let gap = |last: f64| !(0.0..1.0).contains(&(now - last));
     if elsewhere || taken.tape.last().is_some_and(|s| gap(s.when)) {

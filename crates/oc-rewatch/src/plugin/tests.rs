@@ -198,11 +198,16 @@ fn a_long_jump_is_offered_too_and_the_crash_of_somebody_else_is_not() {
     game.send(Crash { car: other, other: Some(car), speed: 30.0, at: Vec3::ZERO });
     game.run(AFTER + 0.1);
     assert!(game.offered());
-    // Elsewhere, what was before is forgotten.
-    let me = game.me;
-    game.send(Teleport { who: me, at: Vec3::ZERO, yaw: 0.0 });
-    game.frame();
-    assert!(!game.offered() && game.get::<Taken>().tape.first().is_some_and(|f| f > 104.0));
+    // Elsewhere, what was before is forgotten, whether the player is put there or the car they sit in.
+    for who in [game.me, car] {
+        game.send(Crash { car, other: None, speed: 30.0, at: Vec3::ZERO });
+        game.run(AFTER + 0.1);
+        assert!(game.offered());
+        let now = game.get::<Clock>().seconds;
+        game.send(Teleport { who, at: Vec3::ZERO, yaw: 0.0 });
+        game.frame();
+        assert!(!game.offered() && game.get::<Taken>().tape.first().is_some_and(|f| f >= now));
+    }
 }
 
 #[test]

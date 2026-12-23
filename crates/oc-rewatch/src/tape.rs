@@ -93,7 +93,7 @@ pub struct Tape<A> {
 }
 impl<A: Copy + Default> Default for Tape<A> {
     fn default() -> Self {
-        Tape { ring: vec![Sample::default(); RATE * SECONDS].into(), next: 0, count: 0 }
+        Tape { ring: vec![Sample::default(); RATE * SECONDS].into_boxed_slice(), next: 0, count: 0 }
     }
 }
 impl<A: Copy + Default> Tape<A> {
