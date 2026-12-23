@@ -58,8 +58,8 @@ wet street, which it covers. The crown of a tree reads nothing for it: it is whi
 `scripts/play/snow-cost.txt` measures it. On High an RX 7900 XTX works 0.47 ms on a picture of the same street under a clear sky, 0.45 ms
 while it snows and 0.48 ms when snow lies (three runs of three readings each).
 
-Snow is nearly as bright as a picture can be, so its light is held back at the end: up to 0.74 (0.50 at night) it is as the sums say, and
-above that it comes near 0.94 (0.76) without reaching it. Its grain goes on it after that and is seen in full sun too. Street lamps burn
+Snow is nearly as bright as a picture can be, so its light is held back at the end: up to 0.80 (0.50 at night) it is as the sums say, and
+above that it comes near 0.97 (0.76) without reaching it. Its grain goes on it after that and is seen in full sun too. Street lamps burn
 by day while it snows; on snow they count a tenth then, on anything else a third.
 
 Civilians who come in the cold are dressed for it. Those who are there already change, and back after the thaw, one a frame, only when they

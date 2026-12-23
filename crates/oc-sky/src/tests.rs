@@ -884,8 +884,8 @@ fn many_lights_on_one_spot_do_not_burn_it_out_at_night() {
 fn snow_keeps_its_shades_in_the_sun_and_under_lamps() {
     for (name, shader) in [("city", RETRO), ("water", WATER)] {
         for text in [
-            "let knee = mix(0.74, 0.50, night);",
-            "let rest = mix(0.20, 0.26, night);",
+            "let knee = mix(0.80, 0.50, night);",
+            "let rest = mix(0.17, 0.26, night);",
             "knee + rest * (1.0 - exp((knee - top) / rest))",
             "* (1.0 + 0.30 * look.cloud_top.w * (1.0 - night))",
         ] {
@@ -897,7 +897,7 @@ fn snow_keeps_its_shades_in_the_sun_and_under_lamps() {
     let mix = |a: f32, b: f32, t: f32| a + (b - a) * t;
     let seen = |light: Vec3, l: &look::Look| {
         let c = Vec3::new(0.92, 0.95, 1.0) * (1.0 + 0.30 * l.cloud * (1.0 - l.night)) * light;
-        let (top, knee, rest) = (c.max_element(), mix(0.74, 0.50, l.night), mix(0.20, 0.26, l.night));
+        let (top, knee, rest) = (c.max_element(), mix(0.80, 0.50, l.night), mix(0.17, 0.26, l.night));
         if top > knee { c * (knee + rest * (1.0 - ((knee - top) / rest).exp())) / top } else { c }
     };
     // Right under a street lamp; the light in all is held at night.
@@ -908,7 +908,7 @@ fn snow_keeps_its_shades_in_the_sun_and_under_lamps() {
     for hour in [8.0, 10.0, 12.0, 15.0] {
         let clear = look(hour, &Air { cover: 1.0, cold: 1.0, ..Air::default() });
         let (sun, shade) = (seen(clear.ambient_up + clear.light * 0.9, &clear), seen(clear.ambient_up, &clear));
-        assert!(sun.max_element() * grain < 1.01 && sun.y > shade.y + 0.15 && sun.y > 0.7, "{hour}: {sun} {shade}");
+        assert!(sun.max_element() * grain < 1.01 && sun.y > shade.y + 0.15 && sun.y > 0.88, "{hour}: {sun} {shade}");
     }
     let day = look(12.0, &falls);
     let (under, beside) = (day.ambient_up + day.light * 0.8 + lamp(&day), day.ambient_up + day.light * 0.8);
