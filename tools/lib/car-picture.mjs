@@ -120,10 +120,15 @@ const FINISH = {
   halden_suv: d => {
     d.pair('front', [[0, 20], [10, 20], [10, 36], [0, 36]], CLASS.paint, [CLASS.trim]);
     d.pair('front', [[20, 22], [24.5, 22], [24.5, 25], [20, 25]], CLASS.paint, [CLASS.line]);
+    d.fill('front', [[14, 23], [50, 23], [50, 36], [14, 36]], CLASS.paint, [CLASS.trim]);
+    d.fill('front', [[21, 25.6], [43, 25.6], [47, 33.6], [17, 33.6]], CLASS.trim);
+    // From far off a pane that ends at the fold to the bonnet would show beyond it.
+    d.fill('top', [[89, 0], [92, 0], [92, 42], [89, 42]], CLASS.paint, [CLASS.glass]);
   },
   vireo_coupe: d => {
     d.fill('side', [[116, 18], [128, 18], [128, 30], [116, 30]], CLASS.paint, [CLASS.head]);
     d.fill('back', [[18, 31], [46, 31], [46, 34], [18, 34]], CLASS.paint, [CLASS.trim]);
+    d.fill('top', [[17, 0], [20, 0], [20, 42], [17, 42]], CLASS.paint, [CLASS.glass]);
   },
   tolvan_box: d => {
     for (const y of [23, 25, 27, 29]) d.fill('front', [[16, y], [48, y], [48, y + 1], [16, y + 1]], CLASS.trim);

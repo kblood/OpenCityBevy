@@ -165,11 +165,19 @@ function convert(id, source, data) {
   const face = (points, on) => {
     const c = cross(sub(points[1], points[0]), sub(points[2], points[0])), n = unit(c);
     if (Number.isNaN(n[0]) || Math.hypot(...c) < 1e-5) return;
+    // What looks down is the dark underside. Only the lip over a wheel is a part of the side: dark, it would be specks along the arch.
+    const lip = on !== null && n[1] < -0.75 && Math.min(...points.map(p => p[1])) > axle + radius * 0.4;
     if (on && n[1] < -0.75) on = null;
     if (on) on.n = [on.n[0] + Math.abs(c[0]), on.n[1] + c[1], on.n[2] + c[2]];
-    faces.push({ p: points, n, c, on });
+    faces.push({ p: points, n, c, on, lip });
   };
-  const quad = (a, b, c, d, on) => { face([a, b, c], on); face([a, c, d], on); };
+  // Of its two diagonals a piece of the hull has the usual one, unless that folds it sharply and the other does not: one half would be a
+  // splinter which catches the light alone.
+  const flat = (a, b, c, d, e, f) => dot(unit(cross(sub(b, a), sub(c, a))), unit(cross(sub(e, d), sub(f, d))));
+  const quad = (a, b, c, d, on) => {
+    const usual = flat(a, b, c, a, c, d);
+    if (on && usual < 0.5 && flat(a, b, d, b, c, d) > usual + 0.4) { face([a, b, d], on); face([b, c, d], on); } else { face([a, b, c], on); face([a, c, d], on); }
+  };
   const at = (r, k, side) => [r.ring[k][0] * side, r.ring[k][1], r.z];
   for (let i = 0; i + 1 < rings.length; i++) {
     const r = rings[i], s = rings[i + 1];
@@ -265,7 +273,7 @@ function convert(id, source, data) {
     const [rx, ry, rw, rh] = REGION[name], clamp = (v, hi) => Math.min(hi - 0.5, Math.max(0.5, v));
     return q => { const [u, v] = views[name](q); return [(rx + clamp(u * rw, rw)) / SIZE, (ry + clamp(v * rh, rh)) / SIZE]; };
   };
-  const mesh = faces.map(f => { const uv = f.view ? uvOf(f.view) : () => TRIM.map(v => v / SIZE); return f.p.map(p => [...p, ...f.n, ...uv(p)].map(v => +v.toFixed(4))); });
+  const mesh = faces.map(f => { const view = f.view ?? (f.lip ? 'side' : null), uv = view ? uvOf(view) : () => TRIM.map(v => v / SIZE); return f.p.map(p => [...p, ...f.n, ...uv(p)].map(v => +v.toFixed(4))); });
 
   const out = {
     schema: 'opencity-bevy.car.v1', id, name: data.name, source: { ...data.source, model: `export/vehicles/${id}_lod2.glb`, sha256: lock.vehicles.files[`${id}_lod2.glb`] },

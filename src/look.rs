@@ -1436,9 +1436,12 @@ mod tests {
     #[test]
     fn a_slanting_edge_is_a_line() {
         let voted = RETRO.split_once("fn skin_key(").unwrap().1.split_once("// An eye of a person").unwrap().0;
-        for same in
-            ["key ^ 0x07000000u, key >= 0xf8000000u", "x * (7.0 - vec3<f32>((keys >> ", "vec3<u32>(0xf8ffffffu)", "0.75 - off.x * off.x"]
-        {
+        for same in [
+            "key ^ 0x07000000u, key >= 0xf8000000u",
+            "weight * (7.0 - f32((key >> 24u) & 7u))",
+            "vec4<u32>(0xf8ffffffu)",
+            "0.75 - off * off",
+        ] {
             assert!(voted.contains(same), "{same}");
         }
         // How far from the true line the drawn edge gets, in texels.

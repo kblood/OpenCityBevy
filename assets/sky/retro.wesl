@@ -534,8 +534,10 @@ fn glazing(at: vec3<f32>, eye: vec3<f32>, n: vec3<f32>, still: bool) -> vec3<f32
     }
     var house = look.ambient_up.rgb * vec3<f32>(1.04, 1.0, 0.94) * bright;
     house = mix(look.ambient_down.rgb * 0.62, house, smoothstep(-soft, soft, hit.y));
-    if (hit.y < roof - soft) { return house; }
-    return mix(house, sky(normalize(vec3<f32>(r.x, max(r.y, 0.015), r.z))), smoothstep(-soft, soft, hit.y - roof));
+    // Before the sky, so that nothing but this and the house has to be kept while it is made.
+    let above = smoothstep(-soft, soft, hit.y - roof);
+    if (above <= 0.0) { return house; }
+    return mix(house, sky(normalize(vec3<f32>(r.x, max(r.y, 0.015), r.z))), above);
 }
 
 // Grass in Middle and High: greener and drier stretches, tussocks, worn spots and flowers, from the place in the world, so that nothing
@@ -674,54 +676,50 @@ fn skin_key(x: i32, y: i32, layer: u32) -> u32 {
     return select(key, key ^ 0x07000000u, key >= 0xf8000000u);
 }
 
-// How much three texels count that lie `x` to the side: less with more of a second colour in them.
-fn sure(keys: vec3<u32>, x: vec3<f32>) -> vec3<f32> {
-    return x * (7.0 - vec3<f32>((keys >> vec3<u32>(24u)) & vec3<u32>(7u)));
-}
-
-// How much of the nine texels, three rows of them, is like `key`.
-fn alike(key: u32, a: vec3<u32>, b: vec3<u32>, c: vec3<u32>, x: vec3<f32>, y: vec3<f32>, z: vec3<f32>) -> f32 {
-    let none = vec3<f32>(0.0);
-    let own = vec3<u32>(key);
-    return dot(select(none, x, a == own) + select(none, y, b == own) + select(none, z, c == own), vec3<f32>(1.0));
+// Which of four texels that may win look like the one with this `key`, and how much it counts for them at a place with that `weight`: less
+// with more of a second colour in it.
+fn alike(looks: vec4<u32>, key: u32, weight: f32) -> vec4<f32> {
+    let counts = weight * (7.0 - f32((key >> 24u) & 7u));
+    return select(vec4<f32>(0.0), vec4<f32>(counts), looks == vec4<u32>(key & 0xf8ffffffu));
 }
 
 // Close by a texel of a car's skin is bigger than a dot, and where the body slopes it is drawn out long: the edges of panes and lamps would
 // be stairs. Of the nine texels round a place that one wins which has most of them on its side, the nearest counting most, and those
 // that are wholly of their colour more than those an edge goes through. So a slanting edge is a line, and there is no colour the skin
 // has not got, for its alpha is a code and glass is known by its colour.
-// Only the texel itself and the three at the nearest corner can win: the other five hardly ever would. There is no array here on purpose.
-// One made every dot of the picture dearer, also those that never come here, by the registers it took.
+// Only the texel itself and the three at the nearest corner can win: the other five hardly ever would, and where the four are the same
+// nobody asks them. They are read one after the other, and there is no array here, on purpose: what this keeps at the same time makes
+// every dot of the picture dearer, also those that never come here.
 fn voted(uv: vec2<f32>, layer: u32) -> vec4<f32> {
     let size = vec2<i32>(textureDimensions(skins));
     let at = fract(uv) * vec2<f32>(size);
     let f = fract(at) - 0.5;
     let own = min(vec2<i32>(at), size - 1);
     let side = select(vec2<i32>(-1), vec2<i32>(1), f >= vec2<f32>(0.0));
-    let far = clamp(own - side, vec2<i32>(0), size - 1);
     let near = clamp(own + side, vec2<i32>(0), size - 1);
-    var a = vec3<u32>(skin_key(far.x, far.y, layer), skin_key(own.x, far.y, layer), skin_key(near.x, far.y, layer));
-    var b = vec3<u32>(skin_key(far.x, own.y, layer), skin_key(own.x, own.y, layer), skin_key(near.x, own.y, layer));
-    var c = vec3<u32>(skin_key(far.x, near.y, layer), skin_key(own.x, near.y, layer), skin_key(near.x, near.y, layer));
-    let look_alike = vec3<u32>(0xf8ffffffu);
-    var place = own;
-    if (any((((a ^ b.yyy) | (b ^ b.yyy) | (c ^ b.yyy)) & look_alike) != vec3<u32>(0u))) {
+    let four = vec4<u32>(skin_key(own.x, own.y, layer), skin_key(near.x, own.y, layer), skin_key(own.x, near.y, layer),
+        skin_key(near.x, near.y, layer));
+    let looks = four & vec4<u32>(0xf8ffffffu);
+    var best = looks.x;
+    if (any(looks != looks.xxxx)) {
+        // What the row and the column of the texel itself count, those towards the corner, and those away from it.
         let off = abs(f);
-        let across = vec3<f32>(0.5 * (0.5 - off.x) * (0.5 - off.x), 0.75 - off.x * off.x, 0.5 * (0.5 + off.x) * (0.5 + off.x));
-        let x = sure(a, across) * 0.5 * (0.5 - off.y) * (0.5 - off.y);
-        let y = sure(b, across) * (0.75 - off.y * off.y);
-        let z = sure(c, across) * 0.5 * (0.5 + off.y) * (0.5 + off.y);
-        a &= look_alike;
-        b &= look_alike;
-        c &= look_alike;
-        var most = alike(b.y, a, b, c, x, y, z);
-        let beside = alike(b.z, a, b, c, x, y, z);
-        if (beside > most) { most = beside; place = vec2<i32>(near.x, own.y); }
-        let above = alike(c.y, a, b, c, x, y, z);
-        if (above > most) { most = above; place = vec2<i32>(own.x, near.y); }
-        if (alike(c.z, a, b, c, x, y, z) > most) { place = near; }
+        let here = 0.75 - off * off;
+        let there = 0.5 * (0.5 + off) * (0.5 + off);
+        let away = 0.5 * (0.5 - off) * (0.5 - off);
+        var votes = alike(looks, four.x, here.x * here.y) + alike(looks, four.y, there.x * here.y);
+        votes += alike(looks, four.z, here.x * there.y) + alike(looks, four.w, there.x * there.y);
+        let far = clamp(own - side, vec2<i32>(0), size - 1);
+        votes += alike(looks, skin_key(near.x, far.y, layer), there.x * away.y);
+        votes += alike(looks, skin_key(own.x, far.y, layer), here.x * away.y);
+        votes += alike(looks, skin_key(far.x, far.y, layer), away.x * away.y);
+        votes += alike(looks, skin_key(far.x, own.y, layer), away.x * here.y);
+        votes += alike(looks, skin_key(far.x, near.y, layer), away.x * there.y);
+        if (votes.y > votes.x) { best = looks.y; votes.x = votes.y; }
+        if (votes.z > votes.x) { best = looks.z; votes.x = votes.z; }
+        if (votes.w > votes.x) { best = looks.w; }
     }
-    return textureLoad(skins, place, layer, 0);
+    return unpack4x8unorm(best);
 }
 
 // An eye of a person: white, iris, pupil, lashes and lid, and from afar the dark spot that is all there is room for. The same as

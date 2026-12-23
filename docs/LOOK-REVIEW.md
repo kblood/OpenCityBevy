@@ -246,3 +246,20 @@ streets by themselves; it has no numbers from before this round.
   two runs each, ms on the card for the whole picture: a crowd 0.409 and 0.409 on High, 0.345 and 0.346 on Low; a row of cars 0.403 and
   0.402; a street 0.493 and 0.496. The first try kept the nine texels in an array and made the opaque pass a seventh dearer in every
   scene, also without a car or a face in it: no array in that shader without measuring.
+
+### The skins of all vehicles
+
+- **Dark squares on bonnets and windscreens** were a reflection: the windows of the houses that `glazing` in `retro.wesl` makes up across
+  the street, each as hard as on a pane of a building. A vehicle now mirrors the same street as one soft band between road and sky.
+  Buildings keep the houses with their windows.
+- **Ragged lamps, posts and shut lines.** A texel had the colour of its middle, so a slanting edge was a stair that the shader could only
+  round off. All skins are now drawn eight times finer by `tools/lib/skin.mjs`, and the three lowest bits of alpha say how much of a second
+  colour a texel has. `voted` lets a texel count by that, and an edge lies within a twentieth of a texel of where it was drawn, where it
+  used to be up to a third off. The six converted cars also have their lamps, plates, posts and shut lines drawn from outlines instead of
+  from rays (`tools/lib/car-picture.mjs`), with what the rays cannot tell added by hand.
+- **The black blob on the Skarv GT** is the air intake ahead of the rear wheel. It has a shape, a rim and two slats now.
+- **Specks along the wheel arches and splinters at the rear corners** were in the bodies. The lip over a wheel had the black of the underside,
+  and a panel whose diagonal folds it sharply now takes the other one (`tools/convert-cars.mjs`). No body has more triangles than before.
+- The same goes for every other car, van, lorry and bus and for the army's. The checks of the police and the taxi are whole texels, and a
+  black bar across the lamps of the Sirel S2, which was the inside of its wheel arch, is gone. Motorcycles have no picture with edges in it.
+- `scripts/play/car-skins.txt` shows each of them from in front and from behind.
