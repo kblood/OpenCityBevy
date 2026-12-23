@@ -242,3 +242,28 @@ out
 wait 2
 shot 49-on-foot-own-eyes-still
 state
+
+# ---- high up: a truck, and the bus at the depot, whose big wheel turns far
+stars 0
+place 400 -300 0
+wait 1
+set car 404 -300 0 dray_box
+wait 1
+board dray_box 20
+tap z 3
+reads 3 FIRST PERSON
+wait 1
+shot 50-truck
+hold w+a 1.5
+shot 51-truck-turns w+a
+hold space 2
+out
+stars 0
+place -36 550 0
+wait 2
+walk -42 551.5
+board city_bus
+wait 1
+shot 52-bus
+hold w+d 1.5
+shot 53-bus-turns w+d
