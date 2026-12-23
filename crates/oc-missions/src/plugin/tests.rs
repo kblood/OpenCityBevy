@@ -238,6 +238,12 @@ const AFTER: &str = r##"{ "id": "after", "name": "The Roof", "giver": "Ada Bell"
                { "goal": "go", "to": [60, 30], "radius": 3, "when": "this & job/seen", "guards": "truce", "called_off": true, "text": "Both." },
                { "goal": "go", "to": [60, 50], "radius": 3, "when": "this & !job/seen", "text": "Neither." } ] }"##;
 
+/// To hold out under the helicopter, and then on without it.
+const FLIGHT: &str = r##"{ "id": "job", "name": "The Flight", "giver": "Ada Bell", "giver_seed": 1, "about": "Hold out.", "pays": 100,
+    "start": [-60, 7],
+    "goals": [ { "goal": "survive", "seconds": 10, "stars": 3, "stars_again": 3, "air": true, "text": "Hold out." },
+               { "goal": "go", "to": [60, 7], "radius": 3, "called_off": true, "text": "Go home." } ] }"##;
+
 struct Game {
     app: App,
     hero: Entity,
@@ -444,6 +450,38 @@ fn every_other_end_leaves_nobody_either() {
         assert!(game.res::<Desk>().story.is_none() && game.res::<Goal>().text.is_empty(), "{name}: over for good");
         let done = if name == "loaded" { BTreeMap::from([("job".to_string(), 2)]) } else { BTreeMap::new() };
         assert_eq!(game.res::<Desk>().done, done, "{name}");
+    }
+}
+
+#[test]
+fn the_air_unit_is_called_to_the_player_until_the_step_ends_however_it_does() {
+    let calls = |g: &Game| g.res::<AirUnit>().0;
+    let begin = || {
+        let mut game = Game::with(FLIGHT);
+        assert_eq!(calls(&game), None);
+        game.start_guest();
+        assert_eq!(game.res::<Goal>().text, "Hold out.");
+        assert_eq!(calls(&game).map(|c| c.at), Some(Vec2::new(-60.0, 7.0)));
+        game
+    };
+    let mut game = begin();
+    game.put(game.hero, -30.0, 9.0);
+    game.wait(DT);
+    assert_eq!(calls(&game).map(|c| c.at), Some(Vec2::new(-30.0, 9.0)), "after the player");
+    assert!(game.until(12.0, |g| g.res::<Goal>().text == "Go home."));
+    assert_eq!((calls(&game), game.res::<Log>().orders.last().map(String::as_str)), (None, Some("stars 0")), "won");
+
+    let ends: [(&str, fn(&mut Game)); 4] = [
+        ("hospital", |g| g.send(Setback { arrested: false })),
+        ("arrested", |g| g.send(Setback { arrested: true })),
+        ("abandoned", |g| g.press(&[Action::Phone, Action::Accept, Action::Accept])),
+        ("loaded", |g| g.send(Restored)),
+    ];
+    for (name, end) in ends {
+        let mut game = begin();
+        end(&mut game);
+        game.wait(0.3);
+        assert_eq!((calls(&game), game.res::<Log>().ended.as_slice()), (None, &[false][..]), "{name}");
     }
 }
 
@@ -1221,6 +1259,22 @@ fn a_choice_can_cost_more_than_the_mission_pays() {
     let log = game.res::<Log>();
     assert_eq!((log.ended.as_slice(), log.paid.as_slice()), (&[true][..], &[-260][..]), "{:?}", log.told);
     assert!(game.told("Mission passed - The Advance - you paid $260"));
+}
+
+/// Two blows of a bat are the end of anybody but the player: three attackers at once left Lem two seconds.
+#[test]
+fn a_friend_is_struck_by_one_of_them_at_a_time() {
+    let mut blow_at = 0.0;
+    // Twenty times a second somebody stands before the friend, and after a while without anybody it begins anew.
+    let blows = |from: u32, to: u32, blow_at: &mut f64| {
+        (from..to).map(|n| 100.0 + f64::from(n) / 20.0).filter(|now| cast::takes_turn(blow_at, *now)).collect::<Vec<f64>>()
+    };
+    let first = blows(0, 320, &mut blow_at);
+    assert_eq!((first.len(), first[0]), (3, 105.0), "{first:?}");
+    assert!(first.windows(2).all(|t| t[1] - t[0] >= 5.0));
+    assert_eq!(blows(1000, 1101, &mut blow_at), [155.0]);
+    // Of those few shots a pistol's is an aimed one; a bat and a shotgun are bad enough as they are.
+    assert_eq!([22.0, 12.0, 1.5].map(|reach| cast::aimed(reach, 0.3)), [1.0, 0.3, 0.3]);
 }
 
 mod asked;

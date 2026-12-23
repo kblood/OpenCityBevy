@@ -12,8 +12,9 @@ const LOST: f32 = 40.0;
 const MARGIN: f32 = 0.3;
 /// Whoever has stood behind it for so many seconds is told of.
 const WAITS: f64 = 15.0;
-/// The other side of the road is free when nobody is on it from here to there, along the road and to the left of the vehicle.
-const ALONG: (f32, f32) = (-10.0, 35.0);
+/// The other side of the road is free when nobody is on it from here to there, along the road and to the left of the vehicle. Somebody
+/// who comes from further off is not there yet when a car has got past.
+const ALONG: (f32, f32) = (-10.0, 90.0);
 const ACROSS: (f32, f32) = (0.9, 5.5);
 
 /// A car with somebody at the wheel.
@@ -67,7 +68,7 @@ impl Stood {
         let dt = (now - self.now).clamp(0.0, 1.0);
         self.now = now;
         let van = self.van;
-        let near = |q: Vec2| q.x.abs() < BESIDE && q.y.abs() < LOST;
+        let near = |q: Vec2| q.x.abs() < BESIDE && (-LOST..ALONG.1).contains(&q.y);
         let seen: Vec<(Car, Vec2)> = cars.into_iter().map(|c| (c, van.local(c.plan.at))).filter(|c| near(c.1)).collect();
         let in_way = |c: &Car, q: Vec2| q.y < 0.0 && q.x.abs() < van.half.x + c.plan.half.x + MARGIN;
         let elsewhere = &mut self.elsewhere;
@@ -76,7 +77,7 @@ impl Stood {
             *elsewhere += u32::from(!here && b.shut);
             here
         });
-        if !seen.is_empty() {
+        if seen.iter().any(|c| c.1.y < LOST) {
             self.about += dt;
         }
         let mut news = vec![];
@@ -183,7 +184,7 @@ mod tests {
         for i in 1..=40 {
             let now = i as f64 * 0.5;
             // For the first five seconds somebody comes towards them.
-            let other = towards(car(3, -3.9, if now <= 5.0 { 10.0 } else { 90.0 }, 9.0));
+            let other = towards(car(3, -3.9, if now <= 5.0 { 80.0 } else { 100.0 }, 9.0));
             told.extend(s.step(now, [car(2, 0.0, -14.35, 0.0), car(1, 0.0, -7.35, 0.0), other]).into_iter().map(|n| (now, n)));
         }
         assert_eq!(told.len(), 2, "{told:?}");

@@ -1,0 +1,30 @@
+# Umbrella No. 114 on foot from stop to stop of line 20: three notes in three handles, found by what they say.
+wait 2
+tap backspace 3
+weather clear
+hour 10
+guard
+mission umbrella-114
+wait 2
+shot umbrella-start
+tap e
+reach 6 second note
+run 295.2 302.2 180
+shot umbrella-customs
+reach 10 find the third
+run 227.2 371.2 100
+shot umbrella-anchor
+reach 10 go where the last note
+run 570.8 367.4 200
+reach 8 lady with the umbrella
+wait 1
+shot umbrella-winifred
+tap e
+reach 8 osric has come
+wait 1
+shot umbrella-osric
+tap e
+won 30
+wait 3
+shot umbrella-paid
+state

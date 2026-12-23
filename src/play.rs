@@ -7,6 +7,9 @@
 //!   where the time went, in ms
 //! - `grip key|aim|fire[+..]`: keeps these down through the steps that follow, until `grip off`; `swing right up`: one move of the
 //!   mouse, in radians, as for the weapon wheel; `wheel n`: so many notches of the mouse wheel, up or (`-n`) down
+//! - `pad on|off`: from here on the steps' keys, clicks and turns come from a gamepad, by the buttons that the player's settings have
+//!   for them; keys without a button do nothing then. `button south|lb|..[+..] [n]`: these buttons of the pad, together; `stick x y
+//!   [s]`: its left stick; `bound id X+A`: fails unless this action is on this button, by the names in the game's texts
 //! - `police s`: tells where the patrol cars and the nearest officers on foot are; `hound s metres`: waits until a police dog is this near
 //! - `walk x z [seconds]` (240 at most, or so many), `run x z [seconds]`, `sneak x z [seconds]` (crouching)
 //! - `chased s x z speed metres [text]`: drives there until a patrol car has stayed this near for three seconds and, with a text,
@@ -42,19 +45,26 @@
 //! - `frames seconds name`: lets the frames run free and measures them, and tells where the processor's time went, on average and of
 //!   slow ones; looks once all round
 //! - `card`: from here on `frames` also tells what the graphics card takes for a picture, by its own clock, pass by pass
-//! - `memory`: tells how much of it the game has, where the system says so
+//! - `memory [name]`: tells how much of it the game has, where the system says so, how many entities, meshes and the like there
+//!   are, and what of it is held and by whom, as far as that is known (`play/stock.rs`); `memory every s`: tells it by itself from
+//!   here on, by the game's clock
+//! - `hurry [off]`: the frames follow each other as fast as they come, each still one thirtieth of a second of the game: twenty
+//!   minutes are over in two
 //! - `costs seconds [crate] [most]`: tells what this crate's systems, or those of the eight dearest, use of a frame, in ms, and is
 //!   wrong when that is more than `most` on average; `costs begin` and `costs end name`: what all of them use during the steps in
 //!   between, every system of every crate, into `name.json` beside the pictures
-//! - `choose text`: moves to that row of the open menu and takes it
-//! - `reads seconds text`: waits for these words in the open menu, the hint line, or a message or spoken line of the last eight seconds
+//! - `choose text`: moves to that row of the open menu and takes it; also on the HUD's own pages (pause, settings, the map's list)
+//! - `page seconds title`: waits until this page of the HUD's own is open, such as `Paused`, `Settings` or `Map`; `none`: no such page
+//! - `reads seconds text`: waits for these words in the open menu or page (a row as `Text size Large`), the hint line, or a message
+//!   or spoken line of the last eight seconds
 //! - `creep x z`: rolls straight to a place as into a garage, and stops there
 //! - `follow seconds [skip]`: does what the map asks until the mission or the job is over; with `skip` the car is set down
 //!   shortly before each goal
 //! - `until what seconds`: `dead alive stars:N nostars menu nomenu goal nogoal setback foot car` ends the run's step early;
 //!   `until rescue s`: stands there until an ambulance, a fire engine or a tow truck is within 80 m, or stands
 //!   within 125 m, from where a crew walks
-//! - `prowl hideout/mark|x y z [run]`: through a hideout past the eyes of its guards, or running; `face x y z s`: looks at a place
+//! - `prowl hideout/mark|x y z [run|hush]`: through a hideout past the eyes of its guards, or running, or past the eyes and putting
+//!   those to sleep who stand with their back to it; `face x y z s`: looks at a place
 //! - `expect alarmed|calm|lift|ride|riders s`: waits for the people of the hideout; `put x y z [degrees]`
 //! - `expect passed x z [s]`: waits until one of them has stood there and gone on
 //! - `mission id [tag ..]`: straight to the start of a mission, with these choices made before, and starts it with E; `again`: the second
@@ -71,11 +81,15 @@
 //!   front; with `on` it is also well when the time is over
 //! - `reach s text`: waits until the goal line has this text; `onto s text` does meanwhile what the map asks, and `hop s text` sets the
 //!   car down shortly before each goal; `alongside s text` is `onto` in a boat that comes to rest 15 m off
-//! - `board model [s]`: up to that car, boat or aircraft and in; `sail x z [near] [stop]`; `swim x y z [near]`, `y` under -4 dives
+//! - `board model [s]`: up to that car, boat or aircraft and in; `sail x z [near] [stop]`; `air-unit x z [s]`: sails on towards there
+//!   and looks round at the police's helicopter until it is in the picture; `swim x y z [near]`, `y` under -4 dives
 //! - `taxi x z [near] [speed]` (cars too, where no road goes), `fly x y z [near]` (takes off by itself), `land x z degrees`: a plane or a helicopter with the keys
 //! - `tail metres text`: that far behind the one of the present goal, until the goal says the text; in a car it is set down behind
 //!   theirs when it falls back
+//! - `trail s metres text`: the same in a car with nothing but its keys, never set down, however far it falls back
 //! - `behind x z [s]`: waits until no one of the mission looks that way, and runs there
+//! - `hush x z [s]`: waits low until a guard of a hideout stands there with their back to the player, and puts them to sleep
+//! - `laps s speed x z x z ... | text`: by car round and round through these places until the goal says the text
 //! - `set person x z degrees`, `set car|driver x z degrees model`: somebody who stands there, a car, or a car with somebody at the
 //!   wheel, to be shot at; `sweep` takes them away again, `how` tells how they are; `fell`: the last of them dies, by nobody's hand, and is the city's;
 //!   `helped up|out s`: waits until medics have them on their feet or away, or out of the car, and fails if they vanish with nobody at work; `lay thing x y z [fuse]`: a grenade, a smoke can
@@ -96,6 +110,7 @@
 //!   and in `near` and `gaze`, also `driven`, one of
 //!   the traffic, and `tipped`, the one that `tip` hit last; `until lies s` and `until stands s` wait for that one),
 //!   `park x z [degrees]` (sets down the car he sits in), `fuel share` (so much is in its tank, 0 to 1),
+//!   `speaks seconds text` (a spoken line for the HUD, nobody says it aloud),
 //!   `alight` (it burns from now on, as after a hard crash; one that burns already goes on as it was),
 //!   `films on|off` (sequences, off until then), `film id` (plays one), `new-game` (as from the title page), `until film s` and
 //!   `until nofilm s` (one has begun, or is over),
@@ -105,16 +120,29 @@
 //!   `quality 0|1|2` (the light's, the weather's and how full the city is, 0 the cheapest), `lines on|off` (outlines),
 //!   `shaders` (fails if one of the game's own was built only after the first picture)
 
+/// Here and in the files below it every line is counted, for a frame may have to wait for one ([`crate::long`]).
+#[cfg(not(target_arch = "wasm32"))]
+macro_rules! println {
+    ($($all:tt)*) => {{
+        crate::long::told();
+        std::println!($($all)*)
+    }};
+}
 /// A browser throws away what a program prints, but shows what it logs.
 #[cfg(target_arch = "wasm32")]
 macro_rules! println {
-    ($($what:tt)*) => { bevy::log::info!($($what)*) };
+    ($($all:tt)*) => {{
+        crate::long::told();
+        bevy::log::info!($($all)*)
+    }};
 }
 
 mod card;
+mod pad;
 mod pilot;
 mod prowl;
 mod range;
+mod stock;
 mod story;
 
 use crate::{
@@ -216,6 +244,8 @@ impl Wagon {
 /// What the player at the keys can see and know.
 /// Metres between two cars when one goes round the other.
 const ROOM: f32 = 0.9;
+/// Seconds within the same six metres before a driver who wants to get on puts themselves back on the street.
+const HELD_UP: f32 = 30.0;
 
 /// On which side a car gets round one that stands before it: 1 left, -1 right, the left first; none when both are taken. `others` are
 /// the cars and people near, with half their width; `open` tells whether no wall or tree is on the way to a place.
@@ -262,6 +292,11 @@ impl World<'_> {
     fn sees(&self, from: Vec3, to: Vec3) -> bool {
         let far = from.distance(to);
         far < 0.5 || self.game.solids.sweep(from, (to - from) / far, far, 0.1) > far - 0.4
+    }
+    /// A car or somebody on foot: where, and half how wide.
+    fn body(&self, id: Entity) -> Option<(Vec3, f32)> {
+        let car = self.cars.iter().find(|c| c.id == id).map(|c| (c.at, c.half.x));
+        car.or_else(|| self.people.iter().find(|m| m.id == id).map(|m| (m.at, 0.3)))
     }
     /// A car as the log names it: which one, whose, how far before the player's and to its right, and how fast.
     fn car_there(&self, id: Entity) -> String {
@@ -317,6 +352,9 @@ struct Hands {
     buttons: Vec<MouseButton>,
     /// Yaw to the left and pitch down, in radians.
     turn: Vec2,
+    /// Buttons of a pad by their names in the settings file, and its left stick, y up.
+    pad: Vec<&'static str>,
+    stick: Vec2,
 }
 
 #[derive(Resource)]
@@ -328,6 +366,9 @@ struct Play {
     depth: Option<f32>,
     keys: Vec<KeyCode>,
     buttons: Vec<MouseButton>,
+    /// Those of them that are down on the keyboard and the mouse: none while a pad does it all.
+    typed: (Vec<KeyCode>, Vec<MouseButton>),
+    pad: pad::Pad,
     /// Kept down until `grip off`.
     grip: Vec<String>,
     map: Option<Map>,
@@ -337,11 +378,15 @@ struct Play {
     driver: Driver,
     road_to: Vec2,
     road_at: f64,
+    /// Where the car it drives has been held up, and for how many seconds.
+    held_up: (Vec2, f32),
     steer: f32,
     gas: f32,
     /// Seconds behind something that stands, and the way round it: what, on which side, since when.
     behind: f32,
     round: Option<(Entity, f32, f32)>,
+    /// Which car it tried to get round last, how many times on end, and on which side.
+    tried: Option<(Entity, u8, f32)>,
     /// What the player's car has just run into, and where: the log tells more about it a moment later.
     crash: Option<(Option<Entity>, Vec3)>,
     target: Option<Entity>,
@@ -353,6 +398,8 @@ struct Play {
     flips: u32,
     /// Wounds close at once.
     guard: bool,
+    /// `memory every`: so many seconds between two lines, and when the next one is due.
+    stock: Option<(f64, f64)>,
     /// Between `costs begin` and `costs end`.
     counts: bool,
     /// Seconds in the present part of a longer task.
@@ -558,6 +605,17 @@ impl Play {
             }
             return true;
         }
+        // Wedged in, a player presses the key that puts them back on the street. The log tells, as it may be the traffic's fault.
+        if pace < 2.0 || pose.at.distance(self.held_up.0) > 6.0 {
+            self.held_up = (pose.at, 0.0);
+        }
+        self.held_up.1 += w.dt;
+        if self.held_up.1 > HELD_UP {
+            self.say(w.clock.seconds, format!("HELD UP for {HELD_UP} s at {:.0}, back to the street with U", pose.at));
+            hands.keys.push(KeyCode::KeyU);
+            (self.held_up.1, self.behind, self.round, self.driver) = (0.0, 0.0, None, Driver::default());
+            return false;
+        }
         // Whatever stands or drives in front.
         let mut gap = 99.0f32;
         let mut block = None;
@@ -568,31 +626,43 @@ impl Play {
             .cars
             .iter()
             .filter(|c| c.id != car.id)
-            .map(|c| (c.at, c.half.x.max(0.9), Some(c)))
-            .chain(w.people.iter().filter(|m| m.seated.is_none() && !m.dead).map(|m| (m.at, 0.3, None)));
-        for (at, half, other) in bodies {
+            .map(|c| (c.at, c.half.x.max(0.9), c.id, false))
+            .chain(w.people.iter().filter(|m| m.seated.is_none() && !m.dead).map(|m| (m.at, 0.3, m.id, true)));
+        for (at, half, id, walks) in bodies {
             let d = flat(at) - pose.at;
             let along = d.dot(ahead);
             if along > 0.0 && (d - ahead * along).length() < car.half.x + half + 0.1 && (at.y - car.at.y).abs() < 2.0 {
                 let free = along - car.half.z - half;
-                if other.is_none() {
+                if walks {
                     soul = soul.min(free);
                 }
                 if free < gap {
-                    (gap, block) = (free, other.map(|c| (c.id, manned(c.id))));
+                    (gap, block) = (free, Some((id, walks, manned(id))));
                 }
             }
         }
         // Nobody waits for ever behind a parked car: back a little and round it, on the left if there is room. With the police behind
         // them nobody waits at all: whoever stands there is shot at.
-        let flees = w.wanted.stars > 0;
+        let near = |at: Vec3| at.distance(car.at) < 60.0;
+        let police = || {
+            w.people.iter().any(|m| m.role == Role::Officer && !m.dead && near(m.at))
+                || w.cars.iter().any(|c| c.vehicle.keeper == Keeper::Police && near(c.at))
+        };
+        let flees = w.wanted.stars > 0 && police();
         let waits = gap < 4.5 && pose.speed.abs() < if flees { 1.5 } else { 0.6 };
         self.behind = if waits { self.behind + w.dt } else { (self.behind - w.dt).max(0.0) };
+        // Somebody stands in the road: the horn, twice. Who hears it and stays is driven round, and an officer comes nearer at a third.
+        if soul < 4.5 && (1.5..7.0).contains(&self.behind) && self.behind % 3.0 < 0.2 {
+            hands.keys.push(KeyCode::KeyH);
+        }
         if self.round.is_none()
-            && let Some((id, manned)) = block
+            && waits
+            && let Some((id, walks, manned)) = block
             && self.behind
                 > if flees {
                     0.6
+                } else if walks {
+                    8.0
                 } else if manned && w.goal.seconds_left.is_none() {
                     14.0
                 } else {
@@ -600,32 +670,39 @@ impl Play {
                 }
         {
             let late = self.behind > 30.0 || manned && self.behind > 20.0;
-            let side = w.cars.iter().find(|c| c.id == id).and_then(|c| {
+            let side = w.body(id).and_then(|(there, wide)| {
                 let others = w.cars.iter().filter(|o| o.id != id && o.id != car.id).map(|o| (o.at, o.half.x.max(0.9)));
-                let others = others.chain(w.people.iter().filter(|m| m.seated.is_none() && !m.dead).map(|m| (m.at, 0.3)));
+                let others = others.chain(w.people.iter().filter(|m| m.id != id && m.seated.is_none() && !m.dead).map(|m| (m.at, 0.3)));
                 let near: Vec<_> = others.filter(|o| (o.0.y - car.at.y).abs() < 2.0).map(|o| (flat(o.0), o.1)).collect();
                 let open = |to: Vec2| {
                     let (from, d) = (car.at + Vec3::Y * 0.9, to - pose.at);
                     let far = d.length();
                     w.game.solids.sweep(from, Vec3::new(d.x, 0.0, d.y) / far.max(0.1), far, car.half.x * 0.8) > far - 0.4
                 };
-                free_side(pose.at, ahead, car.half.x, (flat(c.at), c.half.x), &near, open)
+                free_side(pose.at, ahead, car.half.x, (flat(there), wide), &near, open)
             });
-            let side = side.unwrap_or(if late { -1.0 } else { 1.0 });
+            // The same car again: further back, and round its other side.
+            let again = self.tried.filter(|t| t.0 == id);
+            let side = again.map_or(side.unwrap_or(if late { -1.0 } else { 1.0 }), |t| -t.2);
+            self.tried = Some((id, again.map_or(1, |t| (t.1 + 1).min(3)), side));
             (self.round, self.behind) = (Some((id, side, 0.0)), 0.0);
-            self.say(w.clock.seconds, format!("round {}, on the {}", w.car_there(id), if side > 0.0 { "left" } else { "right" }));
+            let what = if walks { "somebody who stands there".into() } else { w.car_there(id) };
+            self.say(w.clock.seconds, format!("round {what}, on the {}", if side > 0.0 { "left" } else { "right" }));
         }
         let mut feet = None;
+        let times = self.tried.map_or(1.0, |t| f32::from(t.1));
         if let Some((id, side, since)) = &mut self.round {
             *since += w.dt;
-            let other = w.cars.iter().find(|c| c.id == *id);
-            let along = other.map_or(-9.0, |c| (flat(c.at) - pose.at).dot(ahead));
+            let other = w.body(*id);
+            let along = other.map_or(-9.0, |(at, _)| (flat(at) - pose.at).dot(ahead));
+            // Whoever is driven round may be passed at arm's length; for anybody else one still brakes.
+            let shy = if w.cars.iter().any(|c| c.id == *id) { 5.0 } else { 1.0 };
             match other {
-                Some(c) if along > -1.0 && *since < 9.0 => {
+                Some((at, wide)) if along > -1.0 && *since < 7.5 + 1.5 * times => {
                     let left = Vec2::new(ahead.y, -ahead.x);
-                    let aim = flat(c.at) + left * *side * (c.half.x + car.half.x + ROOM) + ahead * 1.5;
-                    let back = *since < 1.6 && gap < 5.0;
-                    feet = Some(if soul < 5.0 && !back {
+                    let aim = flat(at) + left * *side * (wide + car.half.x + ROOM) + ahead * 1.5;
+                    let back = *since < 1.6 * times && gap < 2.0 + 3.0 * times;
+                    feet = Some(if soul < shy && !back {
                         Pedals { drive: if pose.speed > 0.2 { -1.0 } else { 0.0 }, steer: 0.0, handbrake: pose.speed < 1.0 }
                     } else if back {
                         Pedals { drive: -0.7, steer: -0.6 * *side, handbrake: false }
@@ -713,6 +790,14 @@ impl Play {
                     1.2
                 };
         let far = w.me.at.distance(foe.at);
+        if w.held.weapon == "bat" {
+            // Up to them, and a blow whenever they are within reach.
+            self.walk(w, hands, flat(foe.at), true, 0.9);
+            if far < 1.9 && self.look(w, hands, chest) < 0.5 && self.t % 0.3 < 0.1 {
+                hands.buttons.push(MouseButton::Left);
+            }
+            return false;
+        }
         // Whoever may run gets it from near by.
         let from = if foe.role == Role::Story { 9.0 } else { 22.0 };
         if far > from || !w.clear(chest) {
@@ -1020,6 +1105,10 @@ fn key(name: &str) -> Option<KeyCode> {
     ];
     one.iter().find(|k| k.1 == name).map(|k| k.0)
 }
+/// `south`, `lb`, `up`: a button of a pad.
+fn pad_button(name: &str) -> Option<&'static str> {
+    oc_hud::devices::PAD.iter().map(|b| b.1).find(|b| b.strip_prefix("Pad.").is_some_and(|b| b.eq_ignore_ascii_case(name)))
+}
 fn role(name: &str) -> Role {
     match name {
         "officer" => Role::Officer,
@@ -1082,6 +1171,8 @@ struct Look<'w, 's> {
     films_off: ResMut<'w, FilmsOff>,
     feral: ResMut<'w, oc_wildlife::plugin::Wildlife>,
     card: Option<ResMut<'w, card::Card>>,
+    eyes: pad::Eyes<'w, 's>,
+    stock: stock::Stock<'w>,
 }
 
 #[derive(SystemParam)]
@@ -1106,6 +1197,7 @@ struct Send<'w> {
     gates: MessageWriter<'w, oc_zoo::wants::OpenGates>,
     roll: MessageWriter<'w, Roll>,
     new_game: MessageWriter<'w, NewGame>,
+    plug: pad::Plug<'w>,
 }
 
 fn act(
@@ -1215,9 +1307,17 @@ fn act(
         play.health = me.health;
     }
 
+    if let Some((every, next)) = &mut play.stock
+        && now >= *next
+    {
+        *next += *every;
+        play.say(now, look.stock.tell("by the clock"));
+    }
+
     play.prowl.watch(&mut look.folk, me.at, now);
     play.range.watch(&people);
     play.told.watch(&mut look.tale, &look.goal, now);
+    play.told.air(&mut look.tale, me.at, look.wanted.stars, now);
 
     let Some(line) = play.steps.front().cloned() else {
         if play.pending.load(Ordering::SeqCst) == 0 {
@@ -1342,6 +1442,28 @@ fn act(
             play.grip = word(1).split('+').filter(|k| *k != "off").map(String::from).collect();
             done = Some(true);
         }
+        "pad" => {
+            // It takes a moment until a pad that was plugged in is there.
+            play.pad.on = word(1) != "off";
+            done = (t > 0.3).then_some(true);
+        }
+        "button" => {
+            let names: Vec<_> = word(1).split('+').filter_map(pad_button).collect();
+            let times = number(2, 1.0);
+            if t < 0.4 * times && t % 0.4 < 0.12 {
+                hands.pad.clone_from(&names);
+            }
+            done = if names.is_empty() { Some(false) } else { (t >= 0.4 * times).then_some(true) };
+        }
+        "stick" => {
+            hands.stick = to;
+            done = (t >= number(3, 1.0)).then_some(true);
+        }
+        "bound" => {
+            let called = look.eyes.called(word(1));
+            play.say(w.clock.seconds, format!("{} is on '{called}'", word(1)));
+            done = Some(called.eq_ignore_ascii_case(&words.get(2..).unwrap_or_default().join(" ")));
+        }
         "wheel" => {
             // So many notches of the mouse wheel, up or (less than nothing) down: with the phone's camera in hand it zooms.
             let notches = number(1, 1.0);
@@ -1389,13 +1511,13 @@ fn act(
         }
         "prowl" => {
             let mut prowl = std::mem::take(&mut play.prowl);
-            let run = words.last() == Some(&"run");
-            let there = prowl::goal(&words).and_then(|to| prowl.go(play, &w, &look.folk, &mut hands, to, run));
+            let how = words.last().copied().unwrap_or("");
+            let there = prowl::goal(&words).and_then(|to| prowl.go(play, &w, &look.folk, &mut hands, to, how));
             play.prowl = prowl;
             done = match there {
                 Some(true) => Some(true),
                 None if t > 4.0 => Some(false),
-                _ => (t > 110.0).then_some(false),
+                _ => (t > if how == "hush" { 180.0 } else { 110.0 }).then_some(false),
             };
         }
         "face" => {
@@ -1989,8 +2111,9 @@ fn act(
                 if let Some(ms) = meter.slow() {
                     tell_slow(w.clock.seconds, ms, &laps.0, &laps.1.0);
                 }
-                // Once round, by the clock: slow frames shall see the same street as fast ones.
-                hands.turn = Vec2::new(std::f32::consts::TAU * (meter.seconds - play.part) / number(1, 6.0), 0.0);
+                // Once round, by the clock: slow frames shall see the same street as fast ones. With `still` as its last word, not at all.
+                let round = if word(3) == "still" { 0.0 } else { std::f32::consts::TAU };
+                hands.turn = Vec2::new(round * (meter.seconds - play.part) / number(1, 6.0), 0.0);
                 play.part = meter.seconds;
             }
             if !first && meter.seconds > number(1, 6.0) {
@@ -2007,10 +2130,15 @@ fn act(
             done = Some(look.card.is_some());
         }
         "memory" => {
-            // Linux tells it; elsewhere the line says so.
-            let status = fs::read_to_string("/proc/self/status").unwrap_or_default();
-            let of = |what: &str| status.lines().find(|l| l.starts_with(what)).map_or("unknown", |l| l[what.len()..].trim());
-            play.say(w.clock.seconds, format!("MEMORY now {}, at most {}", of("VmRSS:"), of("VmHWM:")));
+            if word(1) == "every" {
+                play.stock = Some((number(2, 60.0).into(), now));
+            } else {
+                play.say(now, look.stock.tell(if word(1).is_empty() { "now" } else { word(1) }));
+            }
+            done = Some(true);
+        }
+        "hurry" => {
+            pace.frame = (word(1) == "off").then_some(FRAME);
             done = Some(true);
         }
         "costs" => match &mut laps.2 {
@@ -2055,16 +2183,23 @@ fn act(
         },
         "choose" => {
             let text = line.split_once(' ').map_or("", |x| x.1).to_lowercase();
-            let row = w.menu.rows.iter().position(|r| r.text.to_lowercase().contains(&text));
+            let page = &look.eyes.page;
+            let own = w.menu.owner.is_empty() && !page.title.is_empty();
+            let on = |s: &str| s.to_lowercase().contains(&text);
+            let (row, chosen) = if own {
+                (page.rows.iter().position(|r| on(&r.0)), page.chosen)
+            } else {
+                (w.menu.rows.iter().position(|r| on(&r.text)), w.menu.chosen)
+            };
             if t % 0.3 < 0.1 {
                 match row {
-                    Some(r) if r == w.menu.chosen => {
+                    Some(r) if r == chosen => {
                         if t > 0.3 {
                             hands.keys.push(KeyCode::Enter);
                             done = Some(true);
                         }
                     }
-                    Some(r) => hands.keys.push(if r > w.menu.chosen { KeyCode::ArrowDown } else { KeyCode::ArrowUp }),
+                    Some(r) => hands.keys.push(if r > chosen { KeyCode::ArrowDown } else { KeyCode::ArrowUp }),
                     // Somebody was just calling, and the phone opened on their page: back to its first one.
                     None if t > 0.6 && w.menu.owner == "phone" && w.menu.title.contains(" - ") => hands.keys.push(KeyCode::Backspace),
                     None => {}
@@ -2137,11 +2272,23 @@ fn act(
             let on = |s: &str| s.to_lowercase().contains(&text);
             let menu = !w.menu.owner.is_empty()
                 && (on(&w.menu.title) || on(&w.menu.note) || w.menu.rows.iter().any(|r| on(&format!("{} {}", r.text, r.right))));
+            let page = &look.eyes.page;
+            let page = on(&page.title) || on(&page.note) || page.rows.iter().any(|r| on(&format!("{} {}", r.0, r.1)));
             let heard = play.heard.iter().rev().take_while(|h| h.0 > w.clock.seconds - 8.0).any(|h| h.1.contains(&text));
             // The game writes `{interact}` where the picture shows the player's key.
             let prompt = format!("{} · {}", w.prompt.text, w.prompt.beside).replace("{interact}", "E");
-            done = if menu || heard || on(&prompt) { Some(true) } else { (t > number(1, 5.0)).then_some(false) };
+            done = if menu || page || heard || on(&prompt) { Some(true) } else { (t > number(1, 5.0)).then_some(false) };
             if done == Some(false) {
+                play.status(&w, look.wallet.cash);
+            }
+        }
+        "page" => {
+            let title = line.splitn(3, ' ').nth(2).unwrap_or("").trim();
+            let page = &look.eyes.page;
+            let open = if page.title.is_empty() { "none" } else { page.title.as_str() };
+            done = if open.eq_ignore_ascii_case(title) { Some(true) } else { (t > number(1, 3.0)).then_some(false) };
+            if done == Some(false) {
+                play.say(w.clock.seconds, format!("the page that is open: {open}"));
                 play.status(&w, look.wallet.cash);
             }
         }
@@ -2183,6 +2330,12 @@ fn act(
                 });
             }
             done = Some(seated.is_some());
+        }
+        "speaks" => {
+            let text = line.splitn(3, ' ').nth(2).unwrap_or("").to_owned();
+            let said = Say { who: "Harbour".into(), text, seconds: number(1, 5.0), kind: Spoken::Mission };
+            commands.queue(move |world: &mut bevy::prelude::World| _ = world.write_message(said));
+            done = Some(true);
         }
         "alight" => {
             if let Some(car) = seated.map(|s| s.car) {
@@ -2451,19 +2604,21 @@ fn act(
         play.steps.pop_front();
         (play.t, play.first) = (0.0, true);
     }
+    play.pad.send(&hands, &look.eyes, &look.menu, dt, &mut send.plug, &mut commands);
     // Only changes are sent, as a keyboard does.
     let window = Entity::PLACEHOLDER;
-    let old = std::mem::replace(&mut play.keys, hands.keys.clone());
-    let changes = old.iter().filter(|k| !hands.keys.contains(k)).map(|k| (*k, ButtonState::Released));
-    for (key_code, state) in changes.chain(hands.keys.iter().filter(|k| !old.contains(k)).map(|k| (*k, ButtonState::Pressed))) {
+    (play.keys, play.buttons) = (hands.keys.clone(), hands.buttons.clone());
+    let (keys, buttons) = if play.pad.on { Default::default() } else { (hands.keys, hands.buttons) };
+    let old = std::mem::replace(&mut play.typed, (keys.clone(), buttons.clone()));
+    let changes = old.0.iter().filter(|k| !keys.contains(k)).map(|k| (*k, ButtonState::Released));
+    for (key_code, state) in changes.chain(keys.iter().filter(|k| !old.0.contains(k)).map(|k| (*k, ButtonState::Pressed))) {
         send.keys.write(KeyboardInput { key_code, logical_key: smoke::logical(key_code), state, text: None, repeat: false, window });
     }
-    let old = std::mem::replace(&mut play.buttons, hands.buttons.clone());
-    let changes = old.iter().filter(|b| !hands.buttons.contains(b)).map(|b| (*b, ButtonState::Released));
-    for (button, state) in changes.chain(hands.buttons.iter().filter(|b| !old.contains(b)).map(|b| (*b, ButtonState::Pressed))) {
+    let changes = old.1.iter().filter(|b| !buttons.contains(b)).map(|b| (*b, ButtonState::Released));
+    for (button, state) in changes.chain(buttons.iter().filter(|b| !old.1.contains(b)).map(|b| (*b, ButtonState::Pressed))) {
         send.buttons.write(MouseButtonInput { button, state, window });
     }
-    if hands.turn != Vec2::ZERO {
+    if hands.turn != Vec2::ZERO && !play.pad.on {
         send.mouse.write(MouseMotion { delta: Vec2::new(-hands.turn.x, hands.turn.y) / 0.0025 });
     }
 }
@@ -2617,6 +2772,8 @@ impl Plugin for PlayPlugin {
                 depth: None,
                 keys: Vec::new(),
                 buttons: Vec::new(),
+                typed: Default::default(),
+                pad: pad::Pad::default(),
                 grip: Vec::new(),
                 map: None,
                 feet: Feet::default(),
@@ -2625,10 +2782,13 @@ impl Plugin for PlayPlugin {
                 driver: Driver::default(),
                 road_to: Vec2::splat(f32::MAX),
                 road_at: 0.0,
+                held_up: (Vec2::ZERO, 0.0),
+                tried: None,
                 steer: 0.0,
                 behind: 0.0,
                 crash: None,
                 guard: false,
+                stock: None,
                 counts: false,
                 skip: false,
                 jump: None,
@@ -2698,6 +2858,7 @@ impl Plugin for PlayPlugin {
                     begin_laps.in_set(RenderSystems::ExtractCommands),
                     lap("prepare").after(RenderSystems::PrepareBindGroups).before(RenderSystems::Render),
                     (lap("draw"), smoke::wait_for_gpu.run_if(there), lap("gpu")).chain().after(RenderSystems::Render),
+                    stock::drawn.after(RenderSystems::Cleanup),
                 ),
             );
         }

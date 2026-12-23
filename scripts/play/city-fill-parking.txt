@@ -8,31 +8,56 @@ quality 2
 weather clear
 hour 14
 
-# ---- across the street from the way in
-place 430 372 -44
-wait 12
-shot 01-mouth
-wait 12
-shot 02-mouth
-wait 12
-shot 03-mouth
-wait 12
-shot 04-mouth
-wait 12
-shot 05-mouth
-wait 12
-shot 06-mouth
+# A car only sets off from a bay that nobody looks at, 45 m or more away. So the player looks the other way for a while, and then at the
+# way in: whoever set off meanwhile comes out into the street.
+place 161.5 262.9 0
+turn 0 0.05
+wait 11
+turn 177 0.1
+shot 01-first
+wait 3.5
+shot 02-first
+wait 3.5
+shot 03-first
+wait 3.5
+shot 04-first
+wait 3.5
+turn 0 0.05
+wait 11
+turn 177 0.1
+shot 05-first
+wait 3.5
+shot 06-first
+wait 3.5
+shot 07-first
+wait 3.5
+shot 08-first
+wait 3.5
 costs 6 traffic
 
-# ---- a second one, on a wider street
-place -186 -147 -144
-wait 15
-shot 07-second
-wait 15
-shot 08-second
-wait 15
+# ---- the smaller one next to it, on the other street
+place 139.3 136.1 264
+turn 264 0.05
+wait 11
+turn 84 0.1
 shot 09-second
-wait 15
+wait 3.5
 shot 10-second
+wait 3.5
+shot 11-second
+wait 3.5
+shot 12-second
+wait 3.5
+turn 264 0.05
+wait 11
+turn 84 0.1
+shot 13-second
+wait 3.5
+shot 14-second
+wait 3.5
+shot 15-second
+wait 3.5
+shot 16-second
+wait 3.5
 costs 6 traffic
 state

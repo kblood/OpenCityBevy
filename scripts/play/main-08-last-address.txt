@@ -1,0 +1,37 @@
+# Main mission 8, Last Known Address: Neri, two stars and a rival who is faster in a straight line. The police are lost by driving alone.
+films off
+new-game
+wait 2
+weather clear
+cash 4040
+give bat 1
+mission last-address
+wait 2
+shot m08-start
+tap e
+reach 6 follow neri
+walk 160.6 265 30
+reach 40 get behind the wheel
+onto 40 stay alive while
+# Until she sits too.
+wait 4
+shot m08-off
+drive 597.7 0 26 through 110
+shot m08-corner
+# Once round the block, in case the rival was too close behind.
+drive 590 131.5 24 through 30
+drive 450.1 60 24 through 40
+drive 597.7 0 26 through 40
+state
+# Far from everybody who has seen the car, along the southern streets.
+drive 450.1 250 26 through 60
+drive 300 507.4 26 through 70
+drive 590 507.4 26 through 60
+until nostars 90
+onto 150 hear neri
+wait 2
+shot m08-rendezvous
+won 60
+wait 3
+shot m08-paid
+state

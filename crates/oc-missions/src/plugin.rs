@@ -63,6 +63,7 @@ impl Plugin for MissionsPlugin {
             .add_message::<HideoutNews>()
             .init_resource::<Hideouts>()
             .init_resource::<Noticed>()
+            .init_resource::<AirUnit>()
             .init_resource::<Unarmed>()
             .init_resource::<MapMark>();
         app.add_message::<DepotAlarm>().init_resource::<DepotRules>().init_resource::<StoryEnd>();
@@ -255,6 +256,7 @@ fn think(mut desk: ResMut<Desk>, mut stage: Stage, elsewhere: Option<Res<crate::
     desk.other_goal = !stage.goal.text.is_empty();
     *stage.goal = Goal::default();
     stage.noticed.0 = 0.0;
+    stage.air.0 = None;
     if std::mem::take(&mut desk.heard.restored) {
         restore(desk, &mut stage);
     }

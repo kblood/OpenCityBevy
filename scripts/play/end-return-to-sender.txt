@@ -1,0 +1,34 @@
+# Return to Sender: out to the quay with the Duchess in the basket, and home against her, every metre by road.
+wait 2
+tap backspace 3
+weather clear
+hour 9
+guard
+mission return-to-sender
+wait 2
+shot sender-start
+tap e
+reach 6 take the moped
+onto 30 take the duchess to linus
+onto 280 talk to linus
+wait 1
+shot sender-linus
+tap e
+reach 8 beat the duchess
+# No faster than the moped goes in the traffic of the day: 115 seconds are enough for that.
+drive -300 314.3 19 to 118
+reach 2 find the duchess
+state
+out
+run -252 320.8 40
+face -250 0.4 325.5 5
+shot sender-duchess
+reach 3 tell emeric
+run -303.5 312 40
+wait 1
+shot sender-both
+tap e
+won 25
+wait 3
+shot sender-paid
+state

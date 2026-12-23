@@ -68,6 +68,7 @@ impl Plugin for PolicePlugin {
             .init_resource::<Police>()
             .init_resource::<wants::Watch>()
             .init_resource::<wants::NoStops>()
+            .init_resource::<wants::SendAir>()
             .init_resource::<wants::HandsOff>()
             .init_resource::<wants::Unseen>()
             .init_resource::<wants::StopLines>()
@@ -154,6 +155,8 @@ struct CarSeen {
     high: f32,
     velocity: Vec2,
     keeper: Keeper,
+    /// Nobody is at the wheel, and nobody drives it unseen either: it was left there.
+    empty: bool,
     /// It will blow up soon.
     burns: bool,
 }
@@ -238,6 +241,8 @@ struct Police {
     /// Helicopters that came in this hunt, and when the next one may.
     helis: u32,
     heli_at: Option<f64>,
+    /// The one that a story called is there or on its way.
+    air_came: bool,
     /// Patrol boats that came in this hunt, and when the next one may.
     boats: u32,
     boat_at: Option<f64>,
@@ -296,6 +301,7 @@ impl Default for Police {
             next_block: 0.0,
             helis: 0,
             heli_at: None,
+            air_came: false,
             boats: 0,
             boat_at: None,
             alongside: false,
@@ -609,8 +615,8 @@ fn observe(
     pressed: Option<Res<Pressed>>,
     mut police: ResMut<Police>,
     people: Query<(Entity, &Body, &Person, Has<Dead>, Option<&Seated>, Option<&Act>, Has<Player>, Has<Shines>)>,
-    cars: Query<(Entity, &Body, &Vehicle)>,
-    off_road: Query<(), With<OffRoad>>,
+    cars: Query<(Entity, &Body, &Vehicle, Option<&Motion>)>,
+    off_road: Query<&OffRoad>,
     crafts: Query<&Body, (Without<Person>, Without<Vehicle>)>,
     concealed: Res<wants::Concealed>,
     army: Res<wants::ArmyFront>,
@@ -640,14 +646,16 @@ fn observe(
     }
     p.cars.clear();
     // What flies over the street is not in anybody's way.
-    let there = cars.iter().filter(|(who, body, _)| body.at.y < 3.0 || !off_road.contains(*who));
-    p.cars.extend(there.map(|(who, body, car)| CarSeen {
+    let there = cars.iter().filter(|(who, body, ..)| body.at.y < 3.0 || !off_road.contains(*who));
+    p.cars.extend(there.map(|(who, body, car, motion)| CarSeen {
         who,
         plan: Plan { at: flat(body.at), yaw: body.yaw, half: Vec2::new(body.half.x, body.half.z) },
         y: body.at.y,
         high: body.half.y * 2.0,
         velocity: flat(body.velocity),
         keeper: car.keeper,
+        // Our own stay guided while their crew is out.
+        empty: car.seats[0].is_none() && (motion != Some(&Motion::Guided) || car.keeper == Keeper::Police),
         burns: car.on_fire,
     }));
     p.folk.clear();
@@ -682,9 +690,16 @@ fn observe(
         }
         let up = p.surrender || act.is_some_and(|a| matches!(a, Act::HandsUp | Act::Cuffed));
         let look = match (ride, car) {
-            (Some((_, _, v)), _) => Some(CarLook { model: v.model.clone(), paint: v.paint }),
+            (Some((ride, _, v, _)), _) => {
+                let model = match off_road.get(ride) {
+                    Ok(OffRoad::Boat) => format!("{BOAT}{}", v.model),
+                    Ok(_) => format!("{CRAFT}{}", v.model),
+                    Err(_) => v.model.clone(),
+                };
+                Some(CarLook { model, paint: v.paint })
+            }
             // Not a car: one of a kind.
-            (None, Some(craft)) => Some(CarLook { model: "craft".into(), paint: craft.to_bits() as u32 }),
+            (None, Some(craft)) => Some(CarLook { model: CRAFT.into(), paint: craft.to_bits() as u32 }),
             _ => None,
         };
         p.mark = Some(Mark {
@@ -711,6 +726,10 @@ fn observe(
         p.fronts.retain(|(c, r)| c.distance(flat(mark.at)) >= *r);
     }
 }
+
+/// Before the model in the look of a boat, and in that of whatever else is no car.
+const BOAT: &str = "boat ";
+const CRAFT: &str = "craft ";
 
 /// Whether somebody there is out of the depth of officers. On the beach, a pontoon or a headland they are not.
 fn swims(solids: &Solids, at: Vec3) -> bool {

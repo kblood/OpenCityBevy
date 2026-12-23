@@ -90,6 +90,11 @@ fn leg_skin(i: usize, y: f32) -> Skin {
     }
 }
 
+/// The colour of a hand, or of the glove on it.
+pub(crate) fn hand_colour(l: &Looks) -> u32 {
+    l.more.gloves.unwrap_or(if l.top == Top::Turnout { 0x2a2b30 } else { l.skin })
+}
+
 fn arm_skin(i: usize, y: f32) -> Skin {
     match y {
         y if y > 1.45 => Skin::between(ARM[i], CHEST, 0.5),
@@ -268,6 +273,8 @@ impl Tailor<'_> {
                 })
             };
             self.s.tube(&rings, 5, 1.0, paint);
+            // The lower end is open but for the hand, which in first person is a narrower one.
+            self.s.lid(&rings[rings.len() - 1], 5, 1.0, false, paint(rings.len() - 2, 0).map_or(l.skin, |c| shade(c, 0.62)));
             self.s.lid(
                 &rings[0],
                 5,
@@ -283,7 +290,7 @@ impl Tailor<'_> {
             );
             // A mitten with a thumb; the grip is made by squeezing its bone.
             let (side, hand) = (SIDE[i], Skin::on(ARM[i] + 2));
-            let glove = l.more.gloves.unwrap_or(if l.top == Top::Turnout { 0x2a2b30 } else { l.skin });
+            let glove = hand_colour(l);
             let wrist = Vec3::new(side * self.shoulders, 0.892, -0.005);
             let k = if l.woman { 0.88 } else { 1.0 };
             let (low, high) = (Vec2::new(0.034, 0.066) * k, Vec2::new(0.044, 0.072) * k);

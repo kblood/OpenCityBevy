@@ -2,7 +2,7 @@
 //! Which one is open and what a press does is decided here; the plugin carries it out.
 
 use crate::{
-    bindings::{Bindings, Capture, Caught, Chord, DOINGS, Doing, NONE, SIDES, Side},
+    bindings::{Bindings, Capture, Caught, Chord, DOINGS, Doing, NONE, SIDES, Side, works_in},
     canvas::{AMBER, Area, Canvas, DARK, DIM, FAINT, Ink, LINE, PANEL, RED, WHITE, cut, width, wrap},
     city_map::{CityMap, Flat, NORTH},
     settings::{BACKS, COLOURS, FILMS, FOVS, LIMITS, PICTURES, QUALITIES, SNOWS, Settings, TEXT_SIZES, TEXTS, WOBBLES},
@@ -279,6 +279,8 @@ pub struct Sheet {
     /// Lines kept free for notes, so that the panel stands still from row to row.
     pub keep: usize,
     pub hint: String,
+    /// In the bottom right corner of the screen, on the title page.
+    pub corner: String,
     pub look: Look,
     /// On a panel of its own at the left.
     pub mirror: Option<std::sync::Arc<Picture>>,
@@ -318,12 +320,16 @@ pub struct Pages {
     pub record: Vec<(String, String)>,
     /// The hints to read again: heading and text.
     pub help: Vec<(String, String)>,
+    /// The game's, for a corner of the title page.
+    pub version: String,
     /// What the player uses, for the names of keys and buttons.
     pub side: Side,
     /// The row picked in the map's list of marks, while the player is in it.
     pub legend: Option<usize>,
     /// The game was asked to save and has not answered.
     saving: bool,
+    /// This row was chosen once and asked "sure?"; the next press on it does it.
+    asked: Option<(Page, usize)>,
     /// One line about what just happened, until the next press.
     note: String,
 }
@@ -337,7 +343,7 @@ impl Pages {
     }
     pub fn show(&mut self, page: Page) {
         self.note.clear();
-        self.legend = None;
+        (self.legend, self.asked) = (None, None);
         if page == Page::Controls {
             self.column = self.side as usize;
         }
@@ -351,7 +357,7 @@ impl Pages {
     pub fn close_all(&mut self) {
         self.stack.clear();
         self.capture = None;
-        self.legend = None;
+        (self.legend, self.asked) = (None, None);
         self.saving = false;
         self.note.clear();
     }
@@ -361,7 +367,7 @@ impl Pages {
         if self.open().is_none() {
             self.show(Page::Pause);
         }
-        self.capture = None;
+        (self.capture, self.asked) = (None, None);
         self.note = "The gamepad is gone. Connect it again or go on with the keys.".into();
     }
 
@@ -469,10 +475,14 @@ impl Pages {
                         }
                     }
                 };
-                let fixed_keys = d.fixed(Side::Keys);
                 Row {
                     text: d.name.into(),
-                    right: if fixed_keys { "W, S".into() } else { cell(Side::Keys) },
+                    // Gas and brake lie on the keys one walks with.
+                    right: match d.id {
+                        "gas" => desk.bindings.label("forward", Side::Keys),
+                        "brake" => desk.bindings.label("back", Side::Keys),
+                        _ => cell(Side::Keys),
+                    },
                     third: cell(Side::Pad),
                     warn: SIDES.iter().any(|s| !desk.bindings.clashes(d.id, *s).is_empty()),
                     ..Default::default()
@@ -492,7 +502,6 @@ impl Pages {
             return self.note.clone();
         }
         match item {
-            Some(Item::Continue) if !desk.saves.iter().any(|s| s.good) => "No saved game yet.".into(),
             Some(Item::Photo) => "The city stands still for your picture.".into(),
             Some(Item::Save) => desk.no_save.into(),
             Some(Item::Set(set)) => set_note(*set).into(),
@@ -503,15 +512,22 @@ impl Pages {
                     .into_iter()
                     .map(|(column, what)| (what, desk.bindings.clashes(DOINGS[*i].id, SIDES[column])))
                     .find(|(_, clash)| !clash.is_empty())
-                    .map_or(String::new(), |(what, clash)| format!("{what}: {}.", clash.join(", ")))
+                    .map_or_else(|| bind_note(&DOINGS[*i]), |(what, clash)| format!("{what}: {}.", clash.join(", ")))
             }
             _ => String::new(),
         }
     }
 
+    /// The open page and its chosen row. A page opens at its first row, or where that cannot be chosen at the first one that can.
+    fn top(&self, desk: &Desk) -> Option<(Page, usize)> {
+        let &(page, chosen) = self.stack.last()?;
+        let first = || self.items(page, desk).iter().position(|i| !self.row(page, *i, desk).greyed).unwrap_or(0);
+        Some((page, if chosen == 0 { first() } else { chosen }))
+    }
+
     /// The open page as a list; `None` for the map and when nothing is open.
     pub fn sheet(&self, desk: &Desk) -> Option<Sheet> {
-        let &(page, chosen) = self.stack.last().filter(|s| s.0 != Page::Map)?;
+        let (page, chosen) = self.top(desk).filter(|s| s.0 != Page::Map)?;
         let items = self.items(page, desk);
         let title = match page {
             Page::Title => "",
@@ -530,8 +546,8 @@ impl Pages {
             Page::Controls => "{accept}: change  {clear}: clear  {cancel}: back",
             Page::Section(_) => "Left, right: change  {cancel}: back",
             Page::Title => "",
-            _ if pad => "{accept}: choose  {cancel}: back",
-            _ => "",
+            Page::Record => "{cancel}: back",
+            _ => "{accept}: choose  {cancel}: back",
         };
         Some(Sheet {
             title: title.into(),
@@ -542,6 +558,7 @@ impl Pages {
             note: self.note(items.get(chosen), desk),
             keep: if matches!(page, Page::Section(_) | Page::Controls | Page::Help) { 2 } else { 0 },
             hint: desk.bindings.say(hint, self.side),
+            corner: if page == Page::Title { self.version.clone() } else { String::new() },
             look: if page == Page::Title { Look::Title } else { Look::Panel },
             mirror: None,
             picture: None,
@@ -553,6 +570,11 @@ impl Pages {
         if self.capture.is_some() {
             return false;
         }
+        // Going elsewhere is a no.
+        if self.asked.is_some_and(|a| a.1 != row) {
+            self.asked = None;
+            self.note.clear();
+        }
         if let Some(top) = self.stack.last_mut() {
             top.1 = row;
         }
@@ -562,14 +584,27 @@ impl Pages {
         true
     }
 
+    /// What cannot be undone is asked first. The title page has no game that could be lost.
+    fn asks(&self, page: Page, item: Item) -> Option<&'static str> {
+        let playing = self.stack.first().is_some_and(|s| s.0 != Page::Title);
+        match item {
+            Item::ToTitle | Item::Quit if playing => Some("What is not saved is lost. Press again to leave."),
+            Item::Slot(_) if playing => Some("What is not saved is lost. Press again to load."),
+            Item::Defaults if page == Page::Settings => Some("Every setting goes back to normal? Press again."),
+            Item::Defaults => Some("Every key and button goes back to normal? Press again."),
+            _ => None,
+        }
+    }
+
     pub fn press(&mut self, nav: Nav, desk: &mut Desk) -> Option<Do> {
-        let &(page, chosen) = self.stack.last()?;
+        let (page, chosen) = self.top(desk)?;
         if page == Page::Map || self.capture.is_some() {
             return None;
         }
         let items = self.items(page, desk);
         let item = items[chosen.min(items.len() - 1)];
         self.note.clear();
+        let asked = self.asked.take();
         match nav {
             Nav::Up | Nav::Down => {
                 let step = if nav == Nav::Up { items.len() - 1 } else { 1 };
@@ -596,6 +631,7 @@ impl Pages {
                 self.stack.last_mut()?.1 = at.unwrap_or(chosen);
                 None
             }
+            Nav::Cancel if asked.is_some() => None,
             Nav::Cancel => self.back(),
             Nav::Less | Nav::More => {
                 let step = if nav == Nav::More { 1 } else { -1 };
@@ -617,6 +653,10 @@ impl Pages {
             },
             Nav::Accept => {
                 if self.row(page, item, desk).greyed {
+                    return None;
+                }
+                if let Some(question) = self.asks(page, item).filter(|_| asked != Some((page, chosen))) {
+                    (self.note, self.asked) = (question.into(), Some((page, chosen)));
                     return None;
                 }
                 match item {
@@ -695,6 +735,7 @@ impl Pages {
     /// One page back. The title stays; from the pause menu it goes on with the game.
     pub fn back(&mut self) -> Option<Do> {
         self.note.clear();
+        self.asked = None;
         if self.stack.len() == 1 && self.stack[0].0 == Page::Title {
             return None;
         }
@@ -720,6 +761,17 @@ impl Pages {
 /// Menu keys are the same for everybody and are not listed.
 fn on_page(d: &Doing) -> bool {
     !(d.fixed(Side::Keys) && d.fixed(Side::Pad))
+}
+
+/// Where a key works, or how a pad does without a button for it.
+fn bind_note(d: &Doing) -> String {
+    match d.id {
+        "wheel" => "On a pad: hold the button for the next weapon.".into(),
+        "save" | "load" => "The pause menu does the same.".into(),
+        "full-screen" => "Also under Settings, Picture.".into(),
+        "air-unstick" => format!("{} On a pad: hold the button for half a second.", works_in(d)),
+        _ => works_in(d),
+    }
 }
 
 fn set_note(set: Set) -> &'static str {
@@ -990,6 +1042,7 @@ impl Sheet {
             skyline(c);
             let size = if c.height < 240 { 4 } else { 6 };
             c.edged_mid(c.width as i32 / 2, c.height as i32 * 16 / 100, "OPENCITY", size, AMBER);
+            c.text(c.width as i32 - 4 - width(&self.corner), c.height as i32 - LINE, &self.corner, 1, DIM);
         } else if self.look == Look::Panel {
             c.rect(c.whole(), [10, 12, 24, 130]);
         }
@@ -1028,7 +1081,7 @@ impl Sheet {
         for (i, line) in wrap(&self.note, p.note.w).iter().take(NOTE).enumerate() {
             c.text(p.note.x, p.note.y + i as i32 * LINE, line, 1, WHITE);
         }
-        c.text(p.hint.x, p.hint.y, &cut(&self.hint, p.hint.w), 1, FAINT);
+        c.text(p.hint.x, p.hint.y, &cut(&self.hint, p.hint.w), 1, DIM);
     }
 
     fn draw_row(&self, c: &mut Canvas, a: Area, row: &Row, chosen: bool, p: &SheetPlaces) {
@@ -1204,7 +1257,8 @@ pub struct MapShown {
 
 /// The map itself and the list of marks beside it.
 pub fn map_places(w: i32, h: i32) -> (Area, Area) {
-    let side = if w < 400 { 68 } else { 76 };
+    // As wide as the longest name in the list.
+    let side = 87;
     (Area::new(0, 13, w - side, h - 13 - 12), Area::new(w - side, 13, side, h - 13 - 12))
 }
 
@@ -1371,6 +1425,11 @@ impl MapShown {
         }
         for (x, y, icon) in self.icons(city, a) {
             draw_icon(c, x, y, icon);
+        }
+        // The one that the cross is on is there to see, also where it gave way to another.
+        if let Some(m) = self.view.mark_at(&self.marks, MapView::middle(w, h), w, h) {
+            let p = flat.dot(m.at);
+            draw_icon(c, p.0.floor() as i32, p.1.floor() as i32, m.icon);
         }
         let p = flat.dot(self.player);
         if inside(p.0 as i32 - 6, p.1 as i32 - 6) && inside(p.0 as i32 + 6, p.1 as i32 + 6) {

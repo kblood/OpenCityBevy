@@ -402,6 +402,7 @@ fn show(
                 solids: &town.solids,
                 cars: &near_cars,
             };
+            figure.rods = eyes.rods.filter(|_| player);
             figure.update(&now);
             // No seat of a car has room for a tank.
             if player && seated.is_some() {

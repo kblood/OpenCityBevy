@@ -1,0 +1,43 @@
+# One Look at the Sea: a list taken from behind the porter, an old man in slippers driven to the quay, and where he belongs.
+wait 2
+tap backspace 3
+weather clear
+hour 16
+guard
+mission one-look-at-the-sea
+wait 2
+shot sea-start
+tap e
+reach 6 take the list
+run 34 13 20
+run 23 12.5 20
+sneak 22 16.8 20
+shot sea-list
+reach 10 fetch casimir
+sneak 23 12.8 20
+run 38 14 20
+run 43.8 23 20
+wait 1
+walk 37 16 20
+walk 33.4 14.4 20
+reach 15 get into ingrith's car
+board merrow_sedan 40
+reach 10 drive casimir
+onto 150 listen to casimir
+out
+run 603.4 236.6 20
+wait 1
+shot sea-quay
+tap e
+reach 8 call ingrith
+wait 1
+tap e
+until menu 15
+choose with his sister
+reach 8 tell the two
+wait 1
+tap e
+won 30
+wait 3
+shot sea-paid
+state

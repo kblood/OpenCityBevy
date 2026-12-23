@@ -42,12 +42,16 @@ shot launch
 sail 985 -40 40
 onto 90 hold out under the helicopter
 state
-shot helicopter
+# It is there within ten seconds and circles some 60 m off: the AIR lines tell how far, and whether its crew sees the player.
 # Once round, never sharply, for that is slow, and beside a slow boat the patrol boat takes hold.
 sail 1010 -160 20
+air-unit 975 -270 15
+shot helicopter
 sail 975 -270 20
 sail 885 -325 20
 sail 800 -300 20
+air-unit 765 -225 15
+shot helicopter-again
 sail 765 -225 20
 sail 790 -120 20
 sail 870 -60 20

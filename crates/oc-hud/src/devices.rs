@@ -4,7 +4,7 @@ use crate::bindings::{Brand, Controls, Side};
 use bevy::prelude::*;
 
 /// Where a stick counts as pushed all the way: worn ones never reach the rim.
-const RIM: f32 = 0.95;
+pub const RIM: f32 = 0.95;
 /// So far a stick must lean to count as a menu key.
 const LEAN: f32 = 0.6;
 
@@ -137,7 +137,8 @@ fn fill(c: &mut Controls, names: impl Iterator<Item = &'static str>, list: fn(&m
     }
 }
 
-const PAD: [(GamepadButton, &str); 16] = [
+/// The buttons of a pad by the names the bindings use.
+pub const PAD: [(GamepadButton, &str); 16] = [
     (GamepadButton::South, "Pad.South"),
     (GamepadButton::East, "Pad.East"),
     (GamepadButton::West, "Pad.West"),
@@ -156,7 +157,7 @@ const PAD: [(GamepadButton, &str); 16] = [
     (GamepadButton::Select, "Pad.Select"),
 ];
 
-fn button(b: MouseButton) -> Option<&'static str> {
+pub fn button(b: MouseButton) -> Option<&'static str> {
     Some(match b {
         MouseButton::Left => "Mouse.Left",
         MouseButton::Right => "Mouse.Right",
@@ -168,7 +169,7 @@ fn button(b: MouseButton) -> Option<&'static str> {
 }
 
 #[rustfmt::skip]
-fn key(k: KeyCode) -> Option<&'static str> {
+pub fn key(k: KeyCode) -> Option<&'static str> {
     use KeyCode::*;
     Some(match k {
         KeyA => "A", KeyB => "B", KeyC => "C", KeyD => "D", KeyE => "E", KeyF => "F", KeyG => "G", KeyH => "H", KeyI => "I",

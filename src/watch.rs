@@ -214,7 +214,10 @@ fn watch(
 ) {
     let (Some(game), Ok(me)) = (game, player.single()) else { return };
     let now = clock.seconds;
-    let say = |text: String| println!("{now:7.1}  ARMY {text}");
+    let say = |text: String| {
+        crate::long::told();
+        println!("{now:7.1}  ARMY {text}");
+    };
     for e in hunts.read() {
         if *e == HuntEvent::Began {
             *began = now;

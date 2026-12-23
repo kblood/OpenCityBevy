@@ -169,15 +169,15 @@ Tess promises to look at the loan papers, but first she needs help: four pages b
 **Turn:** Remy sees that the pages are full of names, written again and again. "Handwriting exercise," says Tess. In Act 2 we learn it was the truth. *On foot.*
 
 **3. Light Fingers.** Tess, the plaza market.
-Her cash box is stolen. Catch the thief on foot, then stay on the partner's hatchback until they give up. Bring the box to Three Rings Pawn.
-**Turn:** there is almost no money in it. There is a notary's stamp. Tess asks you not to mention that to anyone. *Any car.*
+Her cash box is stolen. Catch the thief on foot, then stay on the partner's hatchback until they give up. Tess lends you her Bobbin for that; it stands by the bank. Bring the box to Three Rings Pawn.
+**Turn:** there is almost no money in it. There is a notary's stamp. Tess asks you not to mention that to anyone. *Tess's Bobbin, or any car.*
 
 **4. Standing Guard.** Odo, the bus stop on Second Avenue.
-Odo will ask around about the loan if you keep Lem alive for half a minute. Three people from the Courtesy come to complain.
+Odo will ask around about the loan if you keep Lem alive for half a minute. Three people from the Courtesy come to complain. They threaten first and strike him one at a time, about every five seconds: time enough to step in between.
 **Turn:** Lem sold them their own radios. *Weapon: bat.*
 
 **5. Glass Invoice.** Iona, Alder Apartments.
-A man paid Iona with a photograph of his coupe. She prefers the coupe. Deal with the guard, break in, drive carefully and deliver it with hardly a scratch.
+A man paid Iona with a photograph of his coupe. She prefers the coupe. Deal with the guard (she lends you a bat, for a new game begins with empty hands), break in, drive carefully and deliver it with hardly a scratch.
 **Turn:** the coupe belongs to Bertrand Loom, and his diary lies in the glove box. *Drive: Vireo Coupe. First star, if somebody sees the theft.*
 
 **6. Office Hours.** Iona, near the bank.
@@ -198,7 +198,7 @@ Mara wants a truck with her goods and "somebody else's papers". Steal it and cro
 **Turn:** the papers are blank deeds for all of Midrise, already stamped. Mara is not surprised. *Drive: Tolvan Box.*
 
 **10. Quiet Exit.** Mara, Brindle Fuel.
-Mara's bookkeeper ran with a ledger. His car stands at the pumps, his guard at the motel. Take the car, shake off a tail, and discover that the exit is not quiet: **three stars and a helicopter.** Get under cover, lose it, and bring the car to the paint shop.
+Mara's bookkeeper ran with a ledger. His car stands at the pumps, his guard before the motel, where they can see it. Take the car, shake off a tail, and discover that the exit is not quiet: **three stars and a helicopter.** Get far away or under cover, lose it, and bring the car to the paint shop.
 **Turn:** the ledger shows your debt as *sold*. Mara bought it this morning, at a discount. "You don't owe the bank any more. You owe me. I'm much nicer." *End of Act 1.*
 
 ### Act 2: Working Capital
@@ -243,7 +243,7 @@ Mara's bookkeeper ran with a ledger. His car stands at the pumps, his guard at t
 **Turn:** out on the water she tells you all of it (section 9, *The same hand*). You bring her to the beach on your own jet ski, and she hands you the notary's stamp. "Without it, the pen is only ink." *Boat: gannet_jetski.*
 
 **23. Low Season.** Mara, the net shed. Ice before nine, an ordinary night delivery. Nobody says hello, and nobody carries anything in, only out. Mara waits in her office.
-**Turn:** Mara sold the crew for the legal lease of the harbour (*Low season*, section 9). "Left at the crates, Remy. I owe you nothing, but left at the crates." Escape by boat with **three stars, helicopter and police launch.** The Stewards shoot at once; the police need 45 seconds, or come when you sit in the boat. *Boat: harbour_rib.* On the beach you call the diner. "This number now belongs to Fairweather and Daughters. For the fountain, press two." Then Neri: "Two exits, Remy. They're standing in both of them."
+**Turn:** Mara sold the crew for the legal lease of the harbour (*Low season*, section 9). "Left at the crates, Remy. Take the pistol from the drawer. I counted it." Two Stewards with pistols stand in the way, and an arrest may have taken all you had. Escape by boat with **three stars, helicopter and police launch.** The Stewards shoot at once; the police need 45 seconds, or come when you sit in the boat. Out on the bay a helicopter is there within ten seconds and holds its light on you for forty; it does not shoot. *Boat: harbour_rib.* On the beach you call the diner. "This number now belongs to Fairweather and Daughters. For the fountain, press two." Then Neri: "Two exits, Remy. They're standing in both of them."
 
 **24. Interview Room.** Inspector Stroud, the police station. She rings: you are sleeping in a boat, and would you come in by the front door, for once. Your weapons go into a box. Stroud has waited eleven years to arrest somebody with a tie. She sharpens a pencil while you look at the wall (it says where Neri is), writes an agreement on a napkin (*The napkin*, section 9), and goes for coffee. The station has one door, and a sergeant walks up and down in front of it.
 **Turn:** leaving is also a test. Unseen, Stroud is pleased. Seen, it is two stars now, and her colleagues know your face in the next mission. Your things lie behind the station.

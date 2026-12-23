@@ -5,7 +5,7 @@ use crate::{
     craft, dealer,
     estate::{BUSINESSES, End, HOMES, ROOF, TOWER},
     garage::{GARAGES, Place, TOW_SPOT},
-    save::SaveFile,
+    save::{SaveFile, Turn},
     tests::Folder,
 };
 use bevy::ecs::{message::Messages, system::RunSystemOnce};
@@ -142,8 +142,18 @@ impl Game {
         game.run(0.2);
         game
     }
+    /// Here the disk is always quick enough: a file that was on its way is written when the next frame begins.
     fn run(&mut self, seconds: f32) {
-        (0..(seconds / 0.05).ceil() as i32).for_each(|_| self.app.update());
+        let store = Store::new(&self._folder.0);
+        for _ in 0..(seconds / 0.05).ceil() as i32 {
+            store.wait();
+            self.app.update();
+        }
+    }
+    /// Asks for a slot and lets the game go on, however slow the disk is.
+    fn ask(&mut self, slot: u8, load: bool, frames: usize) {
+        self.app.world_mut().write_message(wants::SaveSlot { slot, load });
+        (0..frames).for_each(|_| self.app.update());
     }
     fn press(&mut self, actions: &[Action]) {
         for a in actions {
@@ -477,11 +487,76 @@ fn a_broken_save_changes_nothing() {
     g.app.world_mut().write_message(SaveRequest { load: false });
     g.press(&[Action::Phone]);
     assert_eq!((g.res::<Menu>().title.as_str(), g.res::<Pressed>().focus), ("Save game", Focus::Paused));
-    g.press(&[Action::Down, Action::Accept, Action::Accept]);
-    g.run(0.2);
+    // An empty one asks nothing, a full one does.
+    assert_eq!(g.res::<Menu>().rows[1].text, "Save to Slot 2 (empty)");
+    g.press(&[Action::Down, Action::Accept]);
+    g.run(0.3);
     assert_eq!(g.res::<Pressed>().focus, Focus::Game);
     assert!(g.heard("Game saved · Slot 2"));
     assert_eq!(store.read(2).map(|f: SaveFile| f.cash), Ok(350));
+}
+
+/// The disk is free again a moment later, while the game waits for it.
+fn soon(disk: Turn) -> std::thread::JoinHandle<()> {
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        drop(disk);
+    })
+}
+
+#[test]
+fn the_game_goes_on_while_a_slow_disk_saves_one_file_after_the_other() {
+    let mut g = Game::new("slow", Vec2::ZERO);
+    let store = Store::new(&g._folder.0);
+    let disk = Turn::take(&g._folder.0);
+    g.ask(1, false, 6);
+    g.res_mut::<Wallet>().cash = 7;
+    g.ask(2, false, 6);
+    assert!(g.res::<Heard>().notices.is_empty(), "it is not saved yet: {:?}", g.res::<Heard>().notices);
+    assert!(store.is_writing() && !store.path(1).exists() && !store.path(2).exists());
+    drop(disk);
+    g.run(0.1);
+    assert_eq!(g.res::<Heard>().answers, ["Game saved · Slot 1", "Game saved · Slot 2"]);
+    assert_eq!([1, 2].map(|slot| store.read(slot).map(|f| f.cash)), [Ok(350), Ok(7)]);
+    // What goes wrong over there is told as well, and the old file stays.
+    g.res_mut::<Wallet>().cash = -1;
+    g.ask(1, false, 3);
+    g.run(0.1);
+    assert_eq!(g.res::<Heard>().answers[2..], ["Save failed"]);
+    assert_eq!(store.read(1).map(|f| f.cash), Ok(350));
+}
+
+#[test]
+fn a_load_right_after_a_save_brings_the_new_file() {
+    let mut g = Game::new("at-once", Vec2::ZERO);
+    g.ask(1, false, 3);
+    g.run(0.1);
+    g.res_mut::<Wallet>().cash = 500;
+    let disk = Turn::take(&g._folder.0);
+    g.ask(1, false, 3);
+    g.res_mut::<Wallet>().cash = 7;
+    let free = soon(disk);
+    g.ask(1, true, 2);
+    free.join().unwrap();
+    assert_eq!(g.cash(), 500);
+    assert_eq!(g.res::<Heard>().answers, ["Game saved · Slot 1", "Game saved · Slot 1", "Loaded"]);
+}
+
+#[test]
+fn whoever_leaves_at_once_has_his_save() {
+    let mut g = Game::new("leave", Vec2::ZERO);
+    let path = Store::new(&g._folder.0).path(3);
+    let disk = Turn::take(&g._folder.0);
+    g.ask(3, false, 3);
+    assert!(!path.exists());
+    g.app.world_mut().write_message(AppExit::Success);
+    let free = soon(disk);
+    g.app.update();
+    // Not through the store, which would wait for it.
+    let text = std::fs::read_to_string(&path).expect("it is there when the last frame is over");
+    assert_eq!(SaveFile::parse(&text).map(|f| f.cash), Ok(350));
+    assert_eq!(std::fs::read_dir(&g._folder.0).unwrap().count(), 1, "nothing is left lying about");
+    free.join().unwrap();
 }
 
 #[test]
@@ -595,7 +670,7 @@ fn a_home_is_a_bed_a_save_and_a_garage() {
     assert!(g.cash() == 500 && g.heard("YOURS · Wren Flat"));
     g.press(&[Accept]);
     assert_eq!((g.app.world().get::<Health>(g.me).unwrap().now, g.res::<Menu>().title.as_str()), (100.0, "Save game"));
-    g.press(&[Accept, Accept]);
+    g.press(&[Accept]);
     g.run(0.3);
     assert!(g.heard("Game saved · Slot 1") && g.res::<Pressed>().focus == Focus::Game);
     // His garage takes a stolen car, which has no papers for that. Somebody else's stays shut.

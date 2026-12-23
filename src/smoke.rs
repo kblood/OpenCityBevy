@@ -4,6 +4,7 @@
 use crate::{
     faults,
     game::{Game, HOURS, Loader},
+    long,
     stage::{Output, Stage},
     warm::Shaders,
 };
@@ -47,10 +48,12 @@ pub struct Pace {
     pub frame: Option<Duration>,
     #[cfg_attr(target_arch = "wasm32", expect(dead_code))]
     due: Option<Instant>,
+    /// How long the last frame had to wait for its turn.
+    pub waited: Duration,
 }
 impl Default for Pace {
     fn default() -> Self {
-        Pace { frame: Some(FRAME), due: None }
+        Pace { frame: Some(FRAME), due: None, waited: Duration::ZERO }
     }
 }
 impl Pace {
@@ -69,8 +72,10 @@ impl Pace {
 #[cfg(not(target_arch = "wasm32"))]
 fn keep_pace(mut pace: ResMut<Pace>) {
     let now = Instant::now();
-    if let Some(due) = pace.next(now) {
-        std::thread::sleep(due - now);
+    let due = pace.next(now);
+    pace.waited = due.map_or(Duration::ZERO, |due| due - now);
+    if due.is_some() {
+        std::thread::sleep(pace.waited);
     }
 }
 
@@ -98,6 +103,7 @@ pub struct ErrorCounter;
 
 impl<S: tracing::Subscriber> bevy::log::tracing_subscriber::Layer<S> for ErrorCounter {
     fn on_event(&self, event: &tracing::Event<'_>, _: bevy::log::tracing_subscriber::layer::Context<'_, S>) {
+        long::told();
         if *event.metadata().level() != tracing::Level::ERROR {
             return;
         }

@@ -19,7 +19,7 @@ const fn hire(id: &'static str, x: f32, z: f32) -> Stand {
 pub const STANDS: [Stand; 6] = [
     hire("start", 237.0, 264.5),
     hire("quayside", 556.0, 367.5),
-    hire("midrise", -311.0, 304.5),
+    hire("midrise", -307.0, 304.5),
     hire("marsh-hen", -229.0, -311.5),
     hire("boardwalk", 585.5, 157.0),
     Stand { id: "alderbank", at: [259.0, -289.0], yaw: 0.0, hire: false },

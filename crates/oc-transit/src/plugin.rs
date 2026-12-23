@@ -389,7 +389,7 @@ fn blips(office: Res<Office>, hang: Res<Hangline>, mut blips: ResMut<Blips>) {
     });
     match near {
         Some(at) if blips.0.get("transit").is_none_or(|b| b.at != at) => {
-            blips.0.insert("transit".into(), Blip { at, icon: BlipIcon::Car, far: false });
+            blips.0.insert("transit".into(), Blip { at, icon: BlipIcon::Bus, far: false });
         }
         None if blips.0.contains_key("transit") => _ = blips.0.remove("transit"),
         _ => {}

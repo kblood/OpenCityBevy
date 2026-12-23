@@ -1,0 +1,45 @@
+# Main mission 24, Interview Room: in by the front door, the wall with the string, and out behind the sergeant's back.
+films off
+new-game
+wait 2
+weather clear
+cash 23040
+give bat 1
+give pistol 24
+give shotgun 12
+mission interview-room
+wait 2
+shot m24-start
+walk 234.7 117 20
+walk 235 115 10
+reach 8 sit down
+walk 231.2 112 15
+wait 1
+shot m24-stroud
+tap e
+reach 8 look at the photographs
+face 229.2 1.6 112.5 6
+shot m24-wall
+reach 8 talk to stroud again
+wait 1
+grip c
+tap e
+reach 8 leave the station
+# Low along the west side he does not see that far; out when he walks away from the door.
+walk 231.2 117.4 20
+shot m24-sergeant
+grip off
+behind 234.7 117.4 90
+run 234.7 120.6 10
+run 234.5 122.2 10
+reach 12 fetch your things
+state
+run 244 121 20
+run 244 99 20
+run 234 97.5 20
+reach 8 answer the phone
+shot m24-box
+won 60
+wait 3
+shot m24-paid
+state

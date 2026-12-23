@@ -34,7 +34,7 @@
       "text": "Bring the lens to the dock of Gannet Light while the sea is calm. Like an egg.",
       "says": ["Sunniva: It's a hundred and nine steps up. I've counted them every day for twenty years."] },
     { "goal": "take", "thing": "the new lens", "at": [1094.0, -641.7], "seconds": 9.0, "radius": 3.0, "level": [20.0, 26.0],
-      "text": "Carry the lens up to the light and fit it.",
+      "text": "Carry the lens in at the tower's door, up to the light, and fit it.",
       "says": [
         "Sunniva: Three screws. The fourth one's in the sea. It was a windy day.",
         "Remy: It fits.",

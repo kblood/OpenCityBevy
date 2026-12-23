@@ -1,5 +1,8 @@
 //! What a script needs to play a mission from its start to its end: straight to any mission, every step told with its time, and boats,
 //! aircraft and the water with real keys.
+//!
+//! `clear metres s`: stands there until no officer has been this near for two seconds, and goes on after so many in any case, as one
+//! who is about to take a car looks round first.
 
 use super::{
     pilot::{self, Now},
@@ -10,7 +13,8 @@ use oc_air::{
     spec::{IDS, Spec},
     wants::FlightNow,
 };
-use oc_missions::wants::{StartAt, Step};
+use oc_missions::wants::{AirUnit, SetWanted, StartAt, Step};
+use oc_police::wants::Helicopter;
 
 #[derive(SystemParam)]
 pub(super) struct Tale<'w, 's> {
@@ -24,6 +28,17 @@ pub(super) struct Tale<'w, 's> {
     met: MessageReader<'w, 's, oc_encounters::wants::EncounterNews>,
     folk: Option<ResMut<'w, oc_people::plugin::People>>,
     traffic: Option<Res<'w, oc_traffic::plugin::Traffic>>,
+    copters: Query<'w, 's, (&'static Body, &'static Helicopter)>,
+    /// The mission sends for one.
+    air: Res<'w, AirUnit>,
+    heat: MessageReader<'w, 's, SetWanted>,
+}
+impl Tale<'_, '_> {
+    /// The nearest helicopter of the police that is no wreck.
+    fn copter(&self, me: Vec3) -> Option<(Vec3, Helicopter)> {
+        let up = self.copters.iter().filter(|h| !h.1.wreck).map(|(b, h)| (b.at, *h));
+        up.min_by(|a, b| a.0.distance(me).total_cmp(&b.0.distance(me)))
+    }
 }
 
 #[derive(Default)]
@@ -47,6 +62,12 @@ pub(super) struct Told {
     wrong: usize,
     /// It plays a mission. Every other script goes on whatever went wrong.
     story: bool,
+    /// When the next word about the helicopter is due, and whether its crew saw the player last.
+    air_at: f64,
+    air_saw: bool,
+    /// There were stars in this step, and then none any more.
+    had_stars: bool,
+    lost_stars: bool,
 }
 
 impl Told {
@@ -74,6 +95,7 @@ impl Told {
             }
             self.step.clone_from(&tale.step);
             self.since = now;
+            (self.had_stars, self.lost_stars) = (false, false);
             if !self.step.mission.is_empty() {
                 println!("{now:7.1}  STEP {} of {} of {} begins", self.step.goal + 1, self.step.of, self.step.mission);
             }
@@ -90,6 +112,37 @@ impl Told {
             self.end = Some(e.won);
             println!("{now:7.1}  the lines were at most {:.0} s behind", std::mem::take(&mut self.behind));
         }
+    }
+
+    /// During a mission: every two seconds how far off the helicopter is, at once when its crew sees the player or no longer does, and
+    /// whenever the story asks for stars, above all when it has to put them back because the police lost the player.
+    pub fn air(&mut self, tale: &mut Tale, me: Vec3, stars: u8, now: f64) {
+        self.lost_stars |= self.had_stars && stars == 0;
+        self.had_stars |= stars > 0;
+        for s in tale.heat.read() {
+            let into = now - self.since;
+            if s.stars > 0 && std::mem::take(&mut self.lost_stars) {
+                println!("{now:7.1}  AIR {into:.1} s into the step the story puts {} stars back", s.stars);
+            } else {
+                println!("{now:7.1}  AIR {into:.1} s into the step the story asks for {} stars", s.stars);
+            }
+        }
+        let copter = tale.copter(me);
+        let sees = copter.is_some_and(|c| c.1.sees);
+        if self.step.mission.is_empty() || now < self.air_at && sees == self.air_saw || copter.is_none() && tale.air.0.is_none() {
+            self.air_saw = sees;
+            return;
+        }
+        (self.air_at, self.air_saw) = (now + 2.0, sees);
+        let called = if tale.air.0.is_some() { "called" } else { "not called" };
+        let Some((at, h)) = copter else {
+            println!("{now:7.1}  AIR {called}, none there, {stars} stars");
+            return;
+        };
+        let (across, up) = (flat(at).distance(flat(me)), at.y - me.y);
+        let light = if h.lit { format!("light {:.0} m off", h.beam.distance(me)) } else { "no light".into() };
+        let sight = if sees { "sees the player" } else { "does not see the player" };
+        println!("{now:7.1}  AIR {called}, {:.0} m off ({across:.0} across, {up:.0} up), {light}, {sight}, {stars} stars", at.distance(me));
     }
 
     /// Every second who of the story is on their feet near by and which way they look, for steps that must stay unseen;
@@ -288,6 +341,10 @@ impl Told {
                         } else if craft.is_none() {
                             play.skip = word(0) == "hop";
                             play.follow(w, hands);
+                            // Fallen off a pontoon that lies across the way there: back up on it.
+                            if w.prompt.text.contains("CLIMB OUT") {
+                                hands.keys.push(KeyCode::Space);
+                            }
                         }
                     }
                     (t > number(1, 60.0)).then_some(false)
@@ -299,6 +356,21 @@ impl Told {
                 Some(n) if boat.is_some() => steer(pilot::sail(n, to, number(3, 5.0), word(4) == "stop"), 150.0),
                 _ => Some(false),
             },
+            // On under way, and looks round at the helicopter until it is in the picture.
+            "air-unit" => {
+                if let Some(n) = now.as_ref().filter(|_| boat.is_some()) {
+                    hands.keys.extend(pilot::sail(n, to, 5.0, false).0);
+                }
+                let there = tale.copter(w.me.at).is_some_and(|(at, _)| {
+                    play.look(w, hands, at);
+                    let (way, ahead) = (at - w.view.eye, w.view.forward);
+                    let across = way.xz().length();
+                    // From a boat nobody looks up any further.
+                    let steep = if boat.is_some() { 0.5 } else { 3.0 };
+                    across < 90.0 && way.y < across * steep && way.xz().dot(ahead.xz().normalize_or_zero()) > across * 0.97
+                });
+                if there { Some(true) } else { (t > number(3, 20.0)).then_some(false) }
+            }
             "taxi" => now.map_or(Some(false), |n| {
                 // Not over those who cross in front of it, but nobody stops for soldiers who shoot.
                 let ahead = Vec2::new(n.yaw.sin(), n.yaw.cos());
@@ -308,7 +380,12 @@ impl Told {
                     !p.dead && p.seated.is_none() && (0.0..9.0).contains(&along) && (off - ahead * along).length() < 2.0
                 };
                 if craft.is_none() && number(4, 5.0) < 10.0 && w.people.iter().any(crosses) {
-                    return steer((vec![KeyCode::Space], false), 90.0);
+                    // The horn now and then, or somebody who stands about there would keep it for ever.
+                    let mut keys = vec![KeyCode::Space];
+                    if t % 3.0 > 2.8 {
+                        keys.push(KeyCode::KeyH);
+                    }
+                    return steer((keys, false), 90.0);
                 }
                 steer(pilot::taxi(craft.is_some(), &n, to, number(3, 4.0), number(4, 5.0)), 90.0)
             }),
@@ -369,6 +446,83 @@ impl Told {
                 }
                 let there = w.goal.text.to_lowercase().contains(&text.to_lowercase());
                 if there || self.end == Some(false) { Some(there) } else { (t > 240.0).then_some(false) }
+            }
+            // Round and round through some places until the goal after the bar is there: `laps 200 22 x z x z x z | hide the truck`.
+            "laps" => {
+                let (way, text) = line.split_once('|').unwrap_or((line, ""));
+                let all: Vec<f32> = way.split_whitespace().skip(3).filter_map(|n| n.parse().ok()).collect();
+                let spots: Vec<Vec2> = all.chunks_exact(2).map(|p| Vec2::new(p[0], p[1])).collect();
+                let next = spots.iter().cycle().nth(play.part as usize).filter(|_| own.is_some());
+                if let Some(next) = next
+                    && play.drive(w, hands, *next, number(2, 20.0), false)
+                {
+                    play.part += 1.0;
+                    play.say(w.clock.seconds, format!("laps: past {next:.0}"));
+                }
+                let there = w.goal.text.to_lowercase().contains(&text.trim().to_lowercase());
+                if there || self.end == Some(false) { Some(there) } else { (t > number(1, 120.0)).then_some(false) }
+            }
+            // Low behind somebody who comes to stand at this place, and asleep with them: `hush x z s`.
+            "hush" => {
+                let guard = |p: &&Man| p.role == Role::Criminal && !p.dead;
+                if play.target.is_none() {
+                    // Not before they have turned their back.
+                    let turned = |p: &&Man| {
+                        let off = w.at() - flat(p.at);
+                        Vec2::new(p.yaw.sin(), p.yaw.cos()).dot(off) < -0.5 * off.length()
+                    };
+                    let mut there = w.people.iter().filter(guard).filter(|p| flat(p.at).distance(to) < 0.8);
+                    play.target = there.find(turned).map(|p| p.id);
+                }
+                hands.keys.push(KeyCode::KeyC);
+                let them = w.people.iter().find(|p| Some(p.id) == play.target);
+                if let Some(them) = them.filter(|p| p.act != Act::Limp)
+                    && play.walk(w, hands, flat(them.at), false, 1.3)
+                    && play.look(w, hands, them.at + Vec3::Y * 1.2) < 0.3
+                    && t % 0.8 < 0.12
+                {
+                    hands.keys.push(KeyCode::KeyV);
+                }
+                if them.is_some_and(|p| p.act == Act::Limp) { Some(true) } else { (t > number(3, 90.0)).then_some(false) }
+            }
+            // After their car by the keys alone: never set down behind it, and never out of the car at a red light.
+            "trail" => {
+                let marks = w.blips.0.iter().filter(|(k, _)| k.starts_with("missions/goal")).map(|(_, b)| flat(b.at));
+                let next = marks.min_by(|a, b| a.distance(w.at()).total_cmp(&b.distance(w.at())));
+                let over = next.map_or(0.0, |m| m.distance(w.at()) - number(2, 16.0));
+                match next {
+                    Some(them)
+                        if over > 0.0
+                            && let Some(c) = w.car() =>
+                    {
+                        // To where they were, until they are well on from there, and while it stands or backs out not even then: with a
+                        // new place at every moment the driver would begin anew each time, and never find out that it is stuck.
+                        let old = play.road_to;
+                        let left = old.distance(w.at());
+                        let rolls = c.velocity.dot(Vec3::new(c.yaw.sin(), 0.0, c.yaw.cos())) > 1.0;
+                        let moved = old.distance(them) > 25.0 || left < 25.0;
+                        let stale = left < 10.0 || moved && (rolls || w.clock.seconds - play.road_at > 8.0);
+                        play.drive(w, hands, if stale { them } else { old }, (4.0 + over * 0.7).min(19.0), false);
+                    }
+                    _ if own.is_some() => hands.keys.push(KeyCode::Space),
+                    _ => {}
+                }
+                if t % 5.0 < w.dt {
+                    play.say(w.clock.seconds, format!("trail at {:.0}, {:.0} m behind", w.at(), over + number(2, 16.0)));
+                }
+                let text = line.splitn(4, ' ').nth(3).unwrap_or("").to_lowercase();
+                let there = w.goal.text.to_lowercase().contains(&text);
+                if there || self.end == Some(false) { Some(there) } else { (t > number(1, 120.0)).then_some(false) }
+            }
+            "clear" => {
+                let near = |p: &&Man| p.role == Role::Officer && !p.dead && p.at.distance(w.me.at) < number(1, 60.0);
+                let some = w.people.iter().filter(near).count();
+                play.part = if first || some > 0 { 0.0 } else { play.part + w.dt };
+                let over = t > number(2, 40.0);
+                if over {
+                    play.say(w.clock.seconds, format!("{some} officers still near, and on it goes"));
+                }
+                (over || play.part > 2.0).then_some(true)
             }
             "behind" => {
                 // In when nobody who watches looks that way, and not into their arms: who runs is heard at 7 m.

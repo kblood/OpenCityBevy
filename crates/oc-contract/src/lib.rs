@@ -132,6 +132,10 @@ pub enum Action {
     Replay,
     /// A number key: 1 to 8 are the fields of the weapon wheel in their order, 9 is what was in the hand before.
     Weapon(u8),
+    /// On to the next of noon, dusk and midnight.
+    NextHour,
+    /// Out of a place one cannot leave: back to the nearest street.
+    Unstick,
 }
 
 /// The player's input this frame, written in `Phase::Input` by the bindings.

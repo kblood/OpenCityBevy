@@ -1,15 +1,15 @@
 //! Joins the rules to the game: devices into [`Pressed`] in `Phase::Input`, everything on the screen in `Phase::Show`.
 
 use crate::{
-    bindings::{AIR, Bindings, CAR, Chord, Did, FOOT, MENU, Side},
+    bindings::{AIR, Bindings, CAR, Chord, Did, FOOT, MENU, RIDE, SWIM, Side},
     canvas::{AMBER, Area, BLUE, Canvas, DIM, FAINT, LINE, Manner, Order, RED, WHITE},
     city_map::{CityMap, Level, NORTH},
-    devices::Devices,
+    devices::{Devices, RIM},
     feed::{Feed, Rank, Repeat},
     film::{CardShown, FilmShown, RING},
     finder::FinderShown,
     gps::{Gps, Roads},
-    latch::{Latches, Way},
+    latch::{Latches, Long, Way},
     pages::{Desk, Do, Kind, Look, MapShown, MapView, Nav, Page, Pages, Row, Sheet, Track, draw_down, draw_loading, kind_at},
     settings::{self, Settings},
     tips::{HINT, Moment, Tips},
@@ -48,6 +48,8 @@ impl Plugin for HudPlugin {
         };
         let size = UVec2::new(640, 360);
         let image = app.world_mut().resource_mut::<Assets<Image>>().add(blank(size));
+        let mut hud = Hud::default();
+        hud.pages.version = app.world().get_resource::<GameVersion>().map(|v| v.0.clone()).unwrap_or_default();
         app.insert_resource(settings)
             .insert_resource(bindings)
             .insert_resource(HudPicture { image, size, dot: 1.0 })
@@ -63,6 +65,7 @@ impl Plugin for HudPlugin {
             .init_resource::<OnPad>()
             .init_resource::<Marker>()
             .init_resource::<Swims>()
+            .init_resource::<LooksOut>()
             .init_resource::<Record>()
             .init_resource::<Wheel>()
             .init_resource::<Scope>()
@@ -71,13 +74,15 @@ impl Plugin for HudPlugin {
             .init_resource::<Chart>()
             .init_resource::<MapLines>()
             .init_resource::<MapGrounds>()
+            .init_resource::<MapNames>()
+            .init_resource::<PageNow>()
             .init_resource::<Mirror>()
             .init_resource::<MenuPicture>()
             .init_resource::<Finder>()
             .init_resource::<PhotoMode>()
             .init_resource::<Film>()
             .init_resource::<FilmKeys>()
-            .init_resource::<Hud>()
+            .insert_resource(hud)
             .add_message::<NewGame>()
             .add_message::<WatchIntro>()
             .add_message::<LoadSlot>()
@@ -152,12 +157,18 @@ struct Hud {
     devices: Devices,
     did: Did,
     held: Vec<&'static str>,
+    /// Where the keys worked in the last frame.
+    place: u8,
     was_menu: bool,
     /// A sequence had the keys in the last frame.
     was_film: bool,
     latches: Latches,
+    /// How long the pad's button for "Down to the street" is held.
+    long: Long,
     repeat: Repeat,
     cursor: Option<(i32, i32)>,
+    /// Where the mouse lay when the map was last moved without it. Until it moves, the cross in the middle points.
+    laid: Option<(i32, i32)>,
     /// Where the mouse went down on the map, and whether it moved since.
     drag: Option<((i32, i32), bool)>,
 
@@ -211,14 +222,34 @@ struct Hands<'w, 's> {
     wheel: Res<'w, Wheel>,
 }
 
+/// How the player gets about at the moment.
 #[derive(SystemParam)]
-struct Orders<'w> {
+pub struct Ways<'w, 's> {
+    flight: Res<'w, Flight>,
+    swims: Res<'w, Swims>,
+    seat: Query<'w, 's, &'static Seated, With<Player>>,
+    rides: Query<'w, 's, (&'static Vehicle, Option<&'static OffRoad>)>,
+}
+impl Ways<'_, '_> {
+    /// One of `bindings::WAYS`.
+    pub fn place(&self) -> u8 {
+        match self.seat.single() {
+            Ok(_) if self.flight.0.is_some() => AIR,
+            Ok(seat) if self.rides.get(seat.car).is_ok_and(|(v, kind)| v.pedalled() || kind == Some(&OffRoad::Horse)) => RIDE,
+            Ok(_) => CAR,
+            _ if self.swims.0 => SWIM,
+            _ => FOOT,
+        }
+    }
+}
+
+#[derive(SystemParam)]
+struct Orders<'w, 's> {
     title: ResMut<'w, AtTitle>,
     file: Res<'w, SettingsFile>,
     book: Res<'w, SaveBook>,
     record: Res<'w, Record>,
-    flight: Res<'w, Flight>,
-    swims: Res<'w, Swims>,
+    ways: Ways<'w, 's>,
     blips: Option<Res<'w, Blips>>,
     lines: Res<'w, MapLines>,
     new_game: MessageWriter<'w, NewGame>,
@@ -233,7 +264,7 @@ struct Orders<'w> {
     intro: MessageWriter<'w, WatchIntro>,
     real: Res<'w, Time<Real>>,
 }
-impl Orders<'_> {
+impl Orders<'_, '_> {
     fn click(&mut self, name: &str) {
         self.sound.write(PlaySound { name: name.into(), at: None, volume: 0.6, pitch: 1.0 });
     }
@@ -288,6 +319,9 @@ fn input(
     }
     if orders.title.0 && ready && hud.pages.open().is_none() {
         hud.pages.show(Page::Title);
+    } else if !orders.title.0 && hud.pages.open() == Some(Page::Title) {
+        // Whoever wrote that the title is over, as a script does, closes its page too.
+        hud.pages.close_all();
     }
     if orders.photo.on && ready && !orders.title.0 {
         let photo = aim_photo(hud, &hands, &settings, dt);
@@ -344,17 +378,13 @@ fn input(
         hud.devices.stick_as_keys();
     }
     hud.devices.without(&mut hud.held);
-    let (body, seated, dead) = player.single().map_or((Body::default(), false, false), |(b, s, d)| (*b, s, d));
-    let flies = seated && orders.flight.0.is_some();
-    let place = if own || theirs {
-        MENU
-    } else if flies {
-        AIR
-    } else if seated {
-        CAR
-    } else {
-        FOOT
-    };
+    let (body, dead) = player.single().map_or((Body::default(), false), |(b, _, d)| (*b, d));
+    let place = if own || theirs { MENU } else { orders.ways.place() };
+    let before = std::mem::replace(&mut hud.place, place);
+    if before != place && (before | place) & MENU == 0 {
+        hud.held.extend(bindings.surprises(&hud.devices.held(), before, place));
+        hud.devices.without(&mut hud.held);
+    }
     bindings.bypass_change_detection().read(place, [&hud.devices.keys, &hud.devices.pad], &mut hud.did);
     if hud.did.now("full-screen") {
         settings.full_screen = !settings.full_screen;
@@ -476,8 +506,11 @@ fn input(
         pressed.focus = Focus::Game;
     }
     let walks = ["forward", "back", "left", "right"].iter().any(|id| hud.did.is(id)) || hud.devices.stick != Vec2::ZERO;
-    let way = Way { place, moves: walks, lets_go: dead || orders.swims.0 };
+    let way = Way { place, moves: walks, lets_go: dead || place == SWIM };
     hud.latches.step(&mut hud.did, way, [settings.toggle_run, settings.toggle_aim, settings.toggle_crouch]);
+    // In the air a thumb that slips must not end the flight. The key is out of the way and works at once.
+    let key = bindings.get("air-unstick", Side::Keys).control;
+    hud.long.step(&mut hud.did, "air-unstick", !hud.devices.keys.down.contains(&key), dt);
     let did = &hud.did;
     for (id, action) in ACTIONS {
         if did.is(id) && !pressed.down.contains(&action) {
@@ -498,15 +531,20 @@ fn input(
         let depth = hud.devices.depth(control).filter(|d| *d > 0.0 && (did.is(id) || touched));
         depth.unwrap_or(did.is(id) as i8 as f32)
     };
-    if flies {
-        go = (go + hud.devices.stick).clamp(Vec2::NEG_ONE, Vec2::ONE);
+    let stick = hud.devices.stick;
+    if place == AIR {
+        go = (go + stick).clamp(Vec2::NEG_ONE, Vec2::ONE);
         pressed.fly = Vec2::new(axis("fly-right", "fly-left"), pull("fly-up") - pull("fly-down"));
-    } else if seated {
-        go.x += hud.devices.stick.x;
+    } else if place == CAR {
+        go.x += stick.x;
         go.y += pull("gas") - pull("brake");
         go = go.clamp(Vec2::NEG_ONE, Vec2::ONE);
+    } else if place == RIDE {
+        // Pushed into a corner a stick gives all of both: whoever turns need not go slower.
+        go += stick * stick.length() / stick.abs().max_element().max(1e-3);
+        go = go.clamp(Vec2::NEG_ONE, Vec2::ONE);
     } else {
-        go = (go.normalize_or_zero() + hud.devices.stick).clamp_length_max(1.0);
+        go = (go.normalize_or_zero() + stick).clamp_length_max(1.0);
     }
     pressed.step = go;
 
@@ -539,13 +577,14 @@ fn input(
 }
 
 /// Pause and the map are answered here and not passed on.
-const ACTIONS: [(&str, Action); 45] = [
+const ACTIONS: [(&str, Action); 49] = [
     ("enter", Action::EnterCar),
     ("interact", Action::Interact),
     ("jump", Action::Jump),
     ("run", Action::Run),
     ("sprint", Action::Run),
     ("crouch", Action::Crouch),
+    ("dive", Action::Crouch),
     ("aim", Action::Aim),
     ("car-aim", Action::Aim),
     ("fire", Action::Fire),
@@ -575,6 +614,9 @@ const ACTIONS: [(&str, Action); 45] = [
     ("camera", Action::Camera),
     ("wheel", Action::Wheel),
     ("replay", Action::Replay),
+    ("next-hour", Action::NextHour),
+    ("unstick", Action::Unstick),
+    ("air-unstick", Action::Unstick),
     ("weapon-1", Action::Weapon(1)),
     ("weapon-2", Action::Weapon(2)),
     ("weapon-3", Action::Weapon(3)),
@@ -651,6 +693,17 @@ fn look(hands: &Hands, turn: Vec2, settings: &Settings, dt: f32) -> Vec2 {
     let (mouse, stick) = (settings.mouse as f32 / 10.0, settings.stick as f32 / 10.0);
     let look = hands.motion.delta * Vec2::new(MOUSE, -MOUSE) * mouse + turn * turn.length() * STICK * dt * stick;
     if settings.invert { look * Vec2::new(1.0, -1.0) } else { look }
+}
+
+/// How the right stick leans to turn the view this far, in radians, in a frame of `dt` seconds: what `look` does, the other way round.
+/// For scripts that play with a pad.
+pub fn lean_for(look: Vec2, settings: &Settings, dt: f32) -> Vec2 {
+    let speed = look / (STICK * dt.max(1e-4) * settings.stick.max(1) as f32 / 10.0);
+    if speed == Vec2::ZERO {
+        return Vec2::ZERO;
+    }
+    let dead = settings.dead as f32 * settings::DEAD;
+    speed.normalize_or_zero() * (dead + speed.length().sqrt().min(1.0) * (RIM - dead))
 }
 
 /// These skip a sequence when they are held, whatever else the player has them for.
@@ -783,9 +836,21 @@ fn steer_map(
     let keys = if in_list { Vec2::ZERO } else { Vec2::new(axis("more", "less"), axis("down", "up")) };
     let stick = hud.devices.turn * Vec2::new(1.0, -1.0);
     map.pan((keys + stick).clamp_length_max(1.0) * PAN * dt);
-    // From mark to mark, the nearest to the player first.
-    if did.now("mark-before") || did.now("mark-after") {
+    let steps = did.now("mark-before") || did.now("mark-after");
+    if steps || keys + stick != Vec2::ZERO {
+        hud.laid = cursor;
+    }
+    // From mark to mark, the nearest to the player first; in the list only those of the kind that is picked.
+    if steps {
         let reach = hud.city.reach;
+        let picked = hud.pages.legend.and_then(|row| kinds.get(row)).map(|k| k.icon);
+        let spot = |at: Vec2, icon| Mark { at, icon, far: false };
+        match picked {
+            Some(Icon::Marker) => spots = hud.gps.marker.iter().map(|at| spot(*at, Icon::Marker)).collect(),
+            Some(Icon::Pad) => spots = hud.city.pads.iter().map(|at| spot(*at, Icon::Pad)).collect(),
+            Some(icon) => spots.retain(|m| m.icon == icon),
+            None => {}
+        }
         spots.sort_by(|a, b| a.at.distance_squared(here).total_cmp(&b.at.distance_squared(here)));
         let places: Vec<Vec2> = spots.iter().map(|m| m.at.clamp(reach.0, reach.1)).collect();
         let now = places.iter().position(|p| p.distance(map.centre) < 1.0);
@@ -870,18 +935,36 @@ fn kinds(blips: Option<&Blips>, lines: &MapLines, city: &CityMap, settings: &Set
     ICONS.iter().filter(|(i, _)| there(*i) || !shown(*i)).map(|(i, _)| Kind { icon: *i, shown: shown(*i) }).collect()
 }
 
-/// Another system's menu. A pad player is told the buttons; the keys are the same as everywhere.
+/// Another system's menu, with the keys or buttons for it.
 fn their_sheet(menu: &Menu, wallet: Option<&Wallet>, picture: &MenuPicture, mirror: &Mirror, bindings: &Bindings, side: Side) -> Sheet {
     let mut sheet = menu_sheet(menu, wallet, picture, mirror);
-    if side == Side::Pad {
-        let leave = if menu.owner == Menu::MUST_CHOOSE { "" } else { "  {cancel}: back" };
-        sheet.hint = bindings.say(&format!("{{accept}}: choose{leave}"), side);
-    }
+    let leave = if menu.owner == Menu::MUST_CHOOSE { "" } else { "  {cancel}: back" };
+    sheet.hint = bindings.say(&format!("{{accept}}: choose{leave}"), side);
+    sheet.note = commas(&bindings.say(&sheet.note, side));
     sheet
 }
 
+/// `$1150` as `$1,150`, as the player's own money stands above it. Not every system writes it like that.
+fn commas(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 2);
+    let mut rest = text;
+    while let Some(at) = rest.find('$') {
+        let (before, after) = rest.split_at(at + 1);
+        let digits = after.bytes().take_while(u8::is_ascii_digit).count();
+        out += before;
+        for (i, digit) in after[..digits].chars().enumerate() {
+            if i > 0 && (digits - i).is_multiple_of(3) {
+                out.push(',');
+            }
+            out.push(digit);
+        }
+        rest = &after[digits..];
+    }
+    out + rest
+}
+
 fn menu_sheet(menu: &Menu, wallet: Option<&Wallet>, picture: &MenuPicture, mirror: &Mirror) -> Sheet {
-    let row = |r: &MenuRow| Row { text: r.text.clone(), right: r.right.clone(), greyed: r.greyed, ..Default::default() };
+    let row = |r: &MenuRow| Row { text: r.text.clone(), right: commas(&r.right), greyed: r.greyed, ..Default::default() };
     Sheet {
         title: menu.title.clone(),
         cash: wallet.map_or(String::new(), |w| dollars(w.cash)),
@@ -916,10 +999,10 @@ fn load_city(town: Res<Town>, chart: Res<Chart>, mut hud: ResMut<Hud>, notes: Op
 fn listen(
     time: Res<Time>,
     settings: Res<Settings>,
-    (bindings, pad, flight): (Res<Bindings>, Res<OnPad>, Res<Flight>),
+    (bindings, pad, ways): (Res<Bindings>, Res<OnPad>, Ways),
     on_air: Res<OnAir>,
     wallet: Option<Res<Wallet>>,
-    player: Query<(Entity, &Body, Has<Dead>, Has<Seated>), With<Player>>,
+    player: Query<(Entity, &Body, Has<Dead>), With<Player>>,
     others: Query<(&Body, Has<Health>), Without<Player>>,
     (mut notices, mut lines, mut hints): (MessageReader<Notice>, MessageReader<Say>, MessageReader<Hint>),
     (mut fired, mut hurts, mut died, mut setbacks): (
@@ -940,11 +1023,7 @@ fn listen(
         hud.saved = (hud.saved - dt).max(0.0);
         hud.rings = (hud.rings - dt).max(0.0);
     }
-    let place = match player.single() {
-        Ok((.., true)) if flight.0.is_some() => AIR,
-        Ok((.., true)) => CAR,
-        _ => FOOT,
-    };
+    let place = ways.place();
     let side = if pad.0 { Side::Pad } else { Side::Keys };
     let lines_at = Places::of(hud.canvas.width.max(320) as i32, hud.canvas.height.max(180) as i32).lines;
     hud.feed.room(lines_at.w - 8, ((lines_at.h - 3) / LINE) as usize);
@@ -994,7 +1073,7 @@ fn listen(
     if setbacks.read().any(|s| s.arrested) {
         hud.arrested = 3.5;
     }
-    let Ok((me, body, dead, _)) = player.single() else { return };
+    let Ok((me, body, dead)) = player.single() else { return };
     hud.dead = if dead { hud.dead + dt } else { 0.0 };
     for f in fired.read().filter(|f| f.by == me) {
         hud.bloom = (hud.bloom + 5.0).min(12.0);
@@ -1059,7 +1138,7 @@ struct Around<'w, 's> {
     menu: Res<'w, Menu>,
     mirror: Res<'w, Mirror>,
     suspicion: Res<'w, Suspicion>,
-    flight: Res<'w, Flight>,
+    ways: Ways<'w, 's>,
     bars: Res<'w, Bars>,
     fuel: Res<'w, FuelGauge>,
     curtain: Res<'w, Curtain>,
@@ -1067,9 +1146,10 @@ struct Around<'w, 's> {
     title: Res<'w, AtTitle>,
     book: Res<'w, SaveBook>,
     pad: Res<'w, OnPad>,
-    swims: Res<'w, Swims>,
+    looks_out: Res<'w, LooksOut>,
     lines: Res<'w, MapLines>,
     grounds: Res<'w, MapGrounds>,
+    names: Res<'w, MapNames>,
     wheel: Res<'w, Wheel>,
     scope: Res<'w, Scope>,
     picture: Res<'w, MenuPicture>,
@@ -1091,6 +1171,7 @@ fn show(
     mut images: ResMut<Assets<Image>>,
     mut hud: ResMut<Hud>,
     mut marker: ResMut<Marker>,
+    mut page: ResMut<PageNow>,
     mut notes: Option<ResMut<HudNotes>>,
 ) {
     let hud = &mut *hud;
@@ -1176,6 +1257,7 @@ fn show(
     if hud.screen.as_ref() == Some(&next) {
         return;
     }
+    page.set_if_neq(page_now(&next, hud.pages.open().is_some()));
     let c = &mut hud.canvas;
     match &next {
         Screen::Nothing => c.wipe(c.whole()),
@@ -1202,6 +1284,28 @@ fn show(
     {
         let row = c.width * 4;
         data[from * row..to * row].copy_from_slice(&c.dots[from * row..to * row]);
+    }
+}
+
+/// `own`: a page of the HUD is open, and not another system's menu.
+fn page_now(screen: &Screen, own: bool) -> PageNow {
+    match screen {
+        Screen::Sheet(sheet) if own => PageNow {
+            title: if sheet.look == Look::Title { "Title".into() } else { sheet.title.clone() },
+            rows: sheet.rows.iter().map(|r| (r.text.clone(), format!("{} {}", r.right, r.third).trim().into())).collect(),
+            chosen: sheet.chosen,
+            note: sheet.note.clone(),
+        },
+        Screen::Map(map) => {
+            let row = |k: &Kind| (k.icon.name().to_owned(), if k.shown { "shown" } else { "hidden" }.to_owned());
+            PageNow {
+                title: "Map".into(),
+                rows: map.focus.iter().flat_map(|_| &map.kinds).map(row).collect(),
+                chosen: map.focus.unwrap_or(0),
+                note: map.status.clone(),
+            }
+        }
+        _ => PageNow::default(),
     }
 }
 
@@ -1333,13 +1437,20 @@ fn route_ink(gps: &Gps) -> crate::canvas::Ink {
     if gps.to_marker() { ROUTE_MARKER } else { ROUTE_GOAL }
 }
 
+/// What the player is told of a mark: its own name, or else its kind.
+fn name_of<'a>(m: &Mark, blips: Option<&Blips>, names: &'a MapNames) -> &'a str {
+    let same = |b: &Blip| flat(b.at) == m.at && icon_of(b.icon) == m.icon;
+    let mut there = blips.iter().flat_map(|b| &b.0).filter(|(_, b)| same(b));
+    there.find_map(|(key, _)| names.0.get(key)).map_or(m.icon.name(), String::as_str)
+}
+
 fn map_shown(hud: &Hud, game: &Around, settings: &Settings, bindings: &Bindings, side: Side) -> MapShown {
     let body = game.player.single().map_or(Body::default(), |p| *p.0);
     let place = hud.city.district(hud.pages.map.centre).map_or("", |d| d.name());
     let to = hud.gps.describe();
     let hint = match (side, hud.pages.legend) {
-        (_, Some(_)) => "{accept}: show, hide  {clear}: show all  {cancel}: back",
-        (Side::Keys, _) => "Click: mark  Wheel: zoom  {legend}: list  {map}: back",
+        (_, Some(_)) => "{accept}: show, hide  {mark-after}: next  {clear}: show all  {cancel}: back",
+        (Side::Keys, _) => "Click: mark  Wheel: zoom  {legend}: list  {mark-after}: next  {cancel}: back",
         (Side::Pad, _) => "{accept}: mark  {legend}: list  {zoom-out} {zoom-in}: zoom  {mark-before} {mark-after}: next  {cancel}: back",
     };
     let marks = marks(hud, game.blips.as_deref(), settings);
@@ -1349,10 +1460,10 @@ fn map_shown(hud: &Hud, game: &Around, settings: &Settings, bindings: &Bindings,
     // What the mouse or the cross is on.
     let (w, h) = (hud.canvas.width as i32, hud.canvas.height as i32);
     let on_map = |at: &(i32, i32)| crate::pages::map_places(w, h).0.holds(at.0, at.1);
-    let dot = hud.cursor.filter(|_| side == Side::Keys).filter(on_map).unwrap_or(MapView::middle(w, h));
+    let dot = hud.cursor.filter(|at| side == Side::Keys && hud.laid != Some(*at)).filter(on_map).unwrap_or(MapView::middle(w, h));
     let map = &hud.pages.map;
     let thing = match map.mark_at(&marks, dot, w, h) {
-        Some(m) => m.icon.name(),
+        Some(m) => name_of(m, game.blips.as_deref(), &game.names),
         None => map.line_at(&lines, dot, w, h).map_or_else(|| ground_at(&game.grounds, map.world(dot, w, h)), |l| l.name.as_str()),
     };
     let status = [thing, place, &to].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("  -  ");
@@ -1436,8 +1547,9 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
         }
     }
 
+    let place = game.ways.place();
     let goal = game.goal.as_deref().filter(|g| !g.text.is_empty()).map_or(GoalShown::default(), |g| GoalShown {
-        text: bindings.say(&g.text, side),
+        text: bindings.say_in(&g.text, side, place),
         time: g.seconds_left.map_or(String::new(), clock),
         hurry: g.seconds_left.is_some_and(|s| s <= 10.0),
         count: g.count.map_or(String::new(), |(have, of)| format!("{have} / {of}")),
@@ -1452,12 +1564,6 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
         hurt: hud.pains.iter().map(|p| (sixteenth(p.from, look), (p.strength * (p.left / PAIN * 2.0).min(1.0)).ceil() as u8)).collect(),
     };
 
-    let flies = seated.is_some() && game.flight.0.is_some();
-    let place = match seated {
-        Some(_) if flies => AIR,
-        Some(_) => CAR,
-        None => FOOT,
-    };
     // A game within the game has all the keys: no prompt of others counts meanwhile.
     let hint = game.prompt.as_deref().filter(|_| game.card.title.is_empty()).map_or_else(String::new, |p| p.line());
     let prompt = bindings.rekey(&hint, side, place);
@@ -1470,8 +1576,8 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
         wanted: wanted.stars > 0,
         by_car: says(&["get in", "get on", "steal", "jack"]),
         by_shop: says(&["shop", "buy", "browse", "garage", "counter"]),
-        swims: game.swims.0,
-        flies,
+        swims: place == SWIM,
+        flies: place == AIR,
         sneaks: wanted.stars == 0 && game.suspicion.notice > 0.05 || says(&["take down"]),
         saved: hud.saved > 0.0,
         rings: hud.rings > 0.0,
@@ -1487,12 +1593,13 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
     }
     let card = &*game.card;
     let tip = if !card.text.is_empty() {
-        TipShown { title: card.title.clone(), text: bindings.say(&card.text, side), hint: bindings.say(&card.hint, side) }
+        let say = |text: &str| bindings.say_in(text, side, place);
+        TipShown { title: card.title.clone(), text: say(&card.text), hint: say(&card.hint) }
     } else {
         let tip = if settings.tips { hud.tips.step(dt, &moment) } else { None };
         tip.map_or(TipShown::default(), |t| TipShown {
             title: t.title.into(),
-            text: bindings.say(t.text, side),
+            text: bindings.say_in(t.text, side, place),
             hint: if bindings.label("hide-tip", side).is_empty() { String::new() } else { bindings.say(HINT, side) },
         })
     };
@@ -1507,7 +1614,7 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
         notice,
         aim,
         tip,
-        flight: game.flight.0.as_ref().map(|f| FlightShown {
+        flight: game.ways.flight.0.as_ref().map(|f| FlightShown {
             height: f.height.round() as i32,
             climb: (f.climb * 5.0).round() as i32 * 2,
             heading: f.heading.round() as u16 % 360,
@@ -1522,6 +1629,7 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
         }),
         prompt,
         line: hud.feed.first_line(),
+        low: game.looks_out.0,
         dash: car.map(|((b, v, gear, off_road), _)| Dash {
             speed: (speed * 3.6).round() as u32,
             gear: if off_road { ' ' } else { gear_letter(gear.map_or_else(|| guess_gear(flat(b.velocity).dot(face)), |g| g.0)) },
@@ -1535,7 +1643,7 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
     match &game.wheel.0 {
         Some(w) => Shown {
             wheel: Some(crate::view::WheelShown {
-                hint: bindings.say(&w.hint, side),
+                hint: bindings.say_in(&w.hint, side, place),
                 // A pad has no such buttons.
                 keys: if side == Side::Keys { WEAPON_KEYS.map(|id| bindings.label(id, side)) } else { Default::default() },
                 ..w.clone()

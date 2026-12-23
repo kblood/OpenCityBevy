@@ -67,6 +67,7 @@ pub fn read(path: &Path) -> Result<Model, String> {
     }
     Ok(Model {
         parts: boom::parts(&metal),
+        raised: 0.0,
         hull: Default::default(),
         roof: Default::default(),
         schema: file.schema,

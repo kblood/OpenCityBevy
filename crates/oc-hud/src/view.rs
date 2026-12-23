@@ -92,6 +92,35 @@ impl Places {
             ("flight", self.flight),
         ]
     }
+
+    /// Where the bar, the prompt and the spoken words stand now. The first two are where whoever looks out of a vehicle has its
+    /// dials: there they come down onto the words, or to the lower edge when nobody speaks, side by side if there is room.
+    pub fn words(&self, s: &Shown) -> [Area; 3] {
+        if !s.low {
+            return [self.bar, self.prompt, self.lines];
+        }
+        let (a, none) = (self.lines, Area::default());
+        let mut floor = a.y + a.h + 1;
+        let mut up = |h: i32| {
+            floor -= h + 1;
+            Area::new(a.x, floor, a.w, h)
+        };
+        let lines = match spoken(a, &s.line).len() as i32 {
+            0 => none,
+            n => up(n * LINE + 3),
+        };
+        let prompt = if s.prompt.is_empty() { none } else { up(self.prompt.h) };
+        if s.bar.is_none() {
+            return [none, prompt, lines];
+        }
+        let wide = width(&s.prompt) + 8;
+        let spare = a.w - BAR - 4 - wide;
+        if s.prompt.is_empty() || spare < 0 {
+            return [up(self.bar.h), prompt, lines];
+        }
+        let bar = Area::new(a.x + spare / 2, prompt.y + 1, BAR, self.bar.h);
+        [bar, Area::new(bar.x + BAR + 4, prompt.y, wide, prompt.h), lines]
+    }
 }
 
 // ---- marks on the maps --------------------------------------------------------------------------------------------------
@@ -379,17 +408,24 @@ impl SmallMap {
         if round {
             for y in a.y..a.y + a.h {
                 let mut x = a.x;
+                // Where the rim began in this row.
+                let mut from = None;
                 while x < a.x + a.w {
                     let d = from_middle(x, y);
+                    if d < half * half && d >= (half - 1.6).powi(2) {
+                        from.get_or_insert(x);
+                    } else if let Some(from) = from.take() {
+                        c.rect(Area::new(from, y, x - from, 1), DARK);
+                    }
                     if d < (half - 1.6).powi(2) {
                         // Inside the rim: on to where the row meets it again, just as far from the other end.
                         x = (2 * a.x + a.w - x).max(x + 1);
                         continue;
                     }
-                    if d < half * half {
-                        c.dot(x, y, DARK);
-                    }
                     x += 1;
+                }
+                if let Some(from) = from {
+                    c.rect(Area::new(from, y, x - from, 1), DARK);
                 }
             }
         } else {
@@ -570,6 +606,8 @@ pub struct Shown {
     pub bar: Option<BarShown>,
     pub prompt: String,
     pub line: LineShown,
+    /// The bar and the prompt make room for the dials of a vehicle, see [`Places::words`].
+    pub low: bool,
     pub dash: Option<Dash>,
     pub flight: Option<FlightShown>,
     pub wheel: Option<WheelShown>,
@@ -838,8 +876,11 @@ fn draw_tip(c: &mut Canvas, a: Area, t: &TipShown) {
     }
 }
 
+/// How wide the bar is where there is room.
+const BAR: i32 = 150;
+
 fn draw_bar(c: &mut Canvas, a: Area, b: &BarShown) {
-    let w = a.w.min(150);
+    let w = a.w.min(BAR);
     let a = Area::new(a.x + (a.w - w) / 2, a.y, w, a.h);
     c.rect(a, PANEL);
     let ink = if b.good { [58, 138, 74, 255] } else { [170, 62, 40, 255] };
@@ -860,9 +901,10 @@ fn draw_prompt(c: &mut Canvas, a: Area, text: &str) {
     c.text(x + 4, a.y + 4, &text, 1, WHITE);
 }
 
-pub(crate) fn draw_line(c: &mut Canvas, a: Area, l: &LineShown) {
+/// The rows of what is said, with the name in front, as many as fit.
+fn spoken(a: Area, l: &LineShown) -> Vec<String> {
     if l.text.is_empty() {
-        return;
+        return Vec::new();
     }
     let most = ((a.h - 3) / LINE) as usize;
     let who = if l.who.is_empty() { String::new() } else { format!("{}: ", l.who) };
@@ -870,6 +912,14 @@ pub(crate) fn draw_line(c: &mut Canvas, a: Area, l: &LineShown) {
     if lines.len() > most {
         let rest = lines.split_off(most - 1).join(" ");
         lines.push(cut(&rest, a.w - 8));
+    }
+    lines
+}
+
+pub(crate) fn draw_line(c: &mut Canvas, a: Area, l: &LineShown) {
+    let lines = spoken(a, l);
+    if lines.is_empty() {
+        return;
     }
     let w = lines.iter().map(|l| width(l)).max().unwrap_or(0) + 8;
     let h = lines.len() as i32 * LINE + 3;
@@ -887,9 +937,9 @@ pub(crate) fn draw_line(c: &mut Canvas, a: Area, l: &LineShown) {
         } else {
             c.text(at, y, line, 1, WHITE);
         }
-        let name = who.trim_end();
-        if i == 0 && !name.is_empty() && line.starts_with(name) {
-            c.text(at, y, name, 1, AMBER);
+        let name = format!("{}:", l.who);
+        if i == 0 && !l.who.is_empty() && line.starts_with(&name) {
+            c.text(at, y, &name, 1, AMBER);
         }
     }
 }
@@ -947,8 +997,9 @@ fn draw_flight(c: &mut Canvas, a: Area, f: &FlightShown) {
 /// Redraws the parts that differ from `last`; with no `last` it wipes the picture and draws all of them. Returns how many.
 pub fn draw(c: &mut Canvas, city: &CityMap, now: &Shown, last: Option<&Shown>) -> usize {
     let p = Places::of(c.width as i32, c.height as i32);
-    // The wheel lies over others, and the glass and the gas under all: all is drawn again when one of them comes and goes.
-    let under = |s: &Shown| (s.wheel.is_some(), s.aim.scope, s.veil);
+    // The wheel lies over others, and the glass and the gas under all: all is drawn again when one of them comes and goes, and when
+    // the player sits down at some dials or gets up.
+    let under = |s: &Shown| (s.wheel.is_some(), s.aim.scope, s.veil, s.low);
     let last = last.filter(|l| under(l) == under(now));
     if last.is_none() {
         c.wipe(c.whole());
@@ -957,7 +1008,10 @@ pub fn draw(c: &mut Canvas, city: &CityMap, now: &Shown, last: Option<&Shown>) -
     let mut drawn = 0;
     macro_rules! part {
         ($field:ident, $area:expr, |$value:ident| $draw:expr) => {
-            if last.is_none_or(|l| l.$field != now.$field) {
+            part!($field, $area, false, |$value| $draw)
+        };
+        ($field:ident, $area:expr, $again:expr, |$value:ident| $draw:expr) => {
+            if $again || last.is_none_or(|l| l.$field != now.$field) {
                 // What a part draws outside its own place would stay there when the part goes.
                 c.within = Some($area);
                 c.wipe($area);
@@ -982,11 +1036,22 @@ pub fn draw(c: &mut Canvas, city: &CityMap, now: &Shown, last: Option<&Shown>) -
     part!(notice, p.notice, |v| draw_notice(c, p.notice, v));
     part!(aim, p.aim, |v| draw_aim(c, p.aim, v));
     part!(tip, p.tip, |v| draw_tip(c, p.tip, v));
-    part!(bar, p.bar, |v| if let Some(v) = v {
-        draw_bar(c, p.bar, v)
-    });
-    part!(prompt, p.prompt, |v| draw_prompt(c, p.prompt, v));
-    part!(line, p.lines, |v| draw_line(c, p.lines, v));
+    if last.is_none_or(|l| (&l.bar, &l.prompt, &l.line) != (&now.bar, &now.prompt, &now.line)) {
+        let places = p.words(now);
+        // When one makes way for another, all three go from where they were and are drawn again.
+        let was = last.map(|l| p.words(l)).filter(|was| *was != places);
+        let moved = was.is_some();
+        for a in was.into_iter().flatten() {
+            c.wipe(a);
+            draw_under(c, a, now);
+        }
+        let [bar, prompt, lines] = places;
+        part!(bar, bar, moved, |v| if let Some(v) = v {
+            draw_bar(c, bar, v)
+        });
+        part!(prompt, prompt, moved, |v| draw_prompt(c, prompt, v));
+        part!(line, lines, moved, |v| draw_line(c, lines, v));
+    }
     part!(dash, p.dash, |v| if let Some(v) = v {
         draw_dash(c, p.dash, v)
     });

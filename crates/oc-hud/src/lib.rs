@@ -16,7 +16,7 @@ pub mod tips;
 pub mod view;
 
 #[cfg(feature = "game")]
-mod devices;
+pub mod devices;
 #[cfg(feature = "game")]
 pub mod plugin;
 #[cfg(feature = "game")]

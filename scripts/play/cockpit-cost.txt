@@ -1,0 +1,63 @@
+# What the card takes for all that the driver sees of their own car: dashboard, wheel, dials, hands, pillars and roof. The car stands
+# still, and one looks ahead over the bonnet, where nothing of it is drawn, and from the seat, twice in turn; by day, by night and in Low.
+# It measures frames: play it alone, it is not in list.txt.
+#   node scripts/smoke.mjs --play scripts/play/cockpit-cost.txt --limit 150 --out test-results/cockpit-cost
+wait 2
+tap backspace 3
+title off
+guard
+lines off
+card
+size 2
+quality 2
+weather clear
+hour 13
+place -738.6 -8 90
+set car -734.4 -8 90 linden_saloon
+wait 0.3
+board linden_saloon 20
+stars 0
+tap z
+reads 3 WIDE VIEW
+tap z
+reads 3 OVER THE BONNET
+wait 6
+frames 5 day-bonnet-1 still
+tap z
+reads 3 FIRST PERSON
+wait 3
+frames 5 day-seat-1 still
+tap z 4
+reads 3 OVER THE BONNET
+wait 3
+frames 5 day-bonnet-2 still
+tap z
+reads 3 FIRST PERSON
+wait 3
+frames 5 day-seat-2 still
+
+hour 22.5
+wait 3
+frames 5 night-seat-1 still
+tap z 4
+reads 3 OVER THE BONNET
+wait 3
+frames 5 night-bonnet-1 still
+tap z
+reads 3 FIRST PERSON
+wait 3
+frames 5 night-seat-2 still
+tap z 4
+reads 3 OVER THE BONNET
+wait 3
+frames 5 night-bonnet-2 still
+
+hour 13
+quality 0
+wait 4
+frames 5 low-bonnet-1 still
+tap z
+reads 3 FIRST PERSON
+wait 3
+frames 5 low-seat-1 still
+state

@@ -116,6 +116,10 @@ impl Default for SettingsFile {
     }
 }
 
+/// The game's version number, shown in a corner of the title page. **Core** may insert it before adding the plugin.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct GameVersion(pub String);
+
 /// How sure the police are that they see the player, 0 to 1, for the eye that fills; and how wide they search, in metres, for the
 /// ring on the map (0: the HUD guesses by the stars). Written by the **police**.
 #[derive(Resource, Clone, Copy, Debug, Default)]
@@ -174,6 +178,24 @@ pub struct MapLine {
 }
 pub const MOST_LINES: usize = 12;
 
+/// What the marks on the big map are called, by their keys in the contract's `Blips`: told when the mouse or the cross is on one. A mark
+/// without a name is told by its kind, such as `Shop`. Written by **core**, which knows whose mark each one is.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct MapNames(pub BTreeMap<String, String>);
+
+/// The HUD's own page that is open, such as the pause menu or the map, for whoever has to know what is on the screen, as a play script
+/// does. Other systems' menus are the contract's `Menu` and not told here. Written by the **HUD** when it changes.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct PageNow {
+    /// `Paused`, `Settings`, `Map`, `Title`; empty while none is open.
+    pub title: String,
+    /// What each row says at its left and at its right. The map has them while the player is in its list.
+    pub rows: Vec<(String, String)>,
+    pub chosen: usize,
+    /// Below the rows; on the map the line above it.
+    pub note: String,
+}
+
 /// Ground that belongs to somebody, tinted on both maps, such as the streets that a group holds. Whoever knows it writes it.
 #[derive(Resource, Clone, Debug, Default)]
 pub struct MapGrounds(pub Vec<MapGround>);
@@ -189,6 +211,11 @@ pub struct MapGround {
 /// The player swims. **Core** writes it; other tips fit then.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct Swims(pub bool);
+
+/// The player looks out of a vehicle with their own eyes, or from the back of a horse. **Core** writes it: hints and bars then stand
+/// lower, clear of the dials.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct LooksOut(pub bool);
 
 /// The instruments of whatever the player flies, or of the parachute over them. **Core** passes them on from the aircraft (`FlightNow`).
 #[derive(Resource, Clone, Debug, Default, PartialEq)]

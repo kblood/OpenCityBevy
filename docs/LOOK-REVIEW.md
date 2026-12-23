@@ -268,6 +268,33 @@ streets by themselves; it has no numbers from before this round.
 - `src/car/bodies.rs` checks all of these, `scripts/play/car-bodies.txt` shows them, with the seat, the workshop, a crash and the
   army's vehicles.
 
+### The view from the driver's seat
+
+- **What was there:** two pale discs for dials, one block for a dashboard, a wheel without a clear rim, and mittens that lay beside what they
+  held. The handlebar, the sticks and the instruments of the aircraft were bare rods and plates.
+- **A kit for all of them**, `crates/oc-cockpit`: dashboards with a hood, vents, a middle stack and a glove box; five kinds of wheel (family,
+  sport, classic, work, helm); dials with marks; bars with levers; sticks, yokes and panels. What stands in which vehicle is `style` in
+  `src/cab.rs`. A dashboard fits itself between the doors and to the windscreen of any body.
+- **Needles** for speed and fuel, and in aircraft speed, height and climb (`src/cab/dials.rs`). A needle is one small mesh that all share,
+  and there are none unless somebody looks out from a seat. The speedometer's scale fits the vehicle's top speed.
+- **Hands** (`crates/oc-figures/src/figure/grip.rs`): from their own eyes the player has fists with four fingers and a thumb that close round
+  the rim, the bar or the stick, and go along with it. Everybody else, and the player seen from outside, has the mittens as before.
+- **Nothing hides more of the road than before.** A hood may not rise over the far edge of the dashboard as the driver sees it, nor the
+  wheel's rim, which stands up to 4.5 cm higher now, so that one sees more of it. Tests in `src/cab.rs` go through every vehicle.
+- `scripts/play/car-cockpit.txt` and `first-person.txt` show them, `cockpit-cost.txt` measures: the same place from the seat and over the bonnet,
+  where nothing of all this is drawn, twice in turn on a Radeon RX 7900 XTX. The whole inside of the Linden with the player's arms and hands
+  takes 0.027 ms on the card by day and 0.022 by night on High, and 0.023 on Low. Outside first person there is nothing of it.
+- **Dials where they are seen.** In an aircraft they fill what the pilot sees of the panel between their hands (`clocks` in
+  `src/cab/deck.rs`), so none is behind a hand while the sticks are at rest. On motorcycles, the jet ski and boats they end above two
+  spoken lines. In cabins so wide that their middle is out of the picture the mirror hangs nearer to the driver.
+- **Hints clear of the dials.** While the player looks out of a vehicle, or from a horse, a hint such as `F  GET OFF` and a bar such as the
+  one for filling up stand at the lower edge of the picture, or right on top of the words that somebody speaks just then (`Places::words` in
+  `crates/oc-hud/src/view.rs`), side by side when both are there. On foot and in the other views nothing moved. What still lies on the lower
+  part of the dials: a hint on top of three or four spoken lines, a bar on top of a long hint, and with large letters a hint on top of two.
+- **Left over from the bodies:** the drawn cars say too where their plate is (`tools/lib/plate.mjs`), so a bought one covers it on the taxi, the
+  police saloon and the fire engine. The Harrow and the Brannock had two plates painted over each other, and the Harrow two tail lamps
+  a side. The dark strip under the Mote's bumper is one straight line to the wheel.
+
 ### Eyes, and the glass of the cars
 
 - **Eyes** have white, an iris in one of six colours, a pupil and lids that blink every four seconds or so (`crates/oc-figures/src/eyes.rs`,

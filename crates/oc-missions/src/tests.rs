@@ -344,6 +344,18 @@ fn nobody_holds_out_under_an_empty_sky() {
     assert_eq!((world.run.goal, world.s.stars), (n + 1, 0), "sent home");
 }
 
+/// The step says that there is a helicopter, so one is called; and in no other step of any mission, unless its author means it.
+#[test]
+fn the_air_unit_is_called_for_the_step_that_speaks_of_it() {
+    let all = missions();
+    let calls = all.iter().flat_map(|(id, m)| m.goals.iter().filter(|g| g.air).map(move |g| (id.as_str(), g)));
+    let calls: Vec<_> = calls.collect();
+    assert!(matches!(calls[..], [("low-season", g)] if g.text.contains("helicopter") && matches!(g.what, What::Survive { .. })));
+    let file = std::fs::read_to_string(assets().join("low-season.json")).unwrap();
+    let few = file.replace(r#""stars": 3, "stars_again": 3, "air""#, r#""stars": 2, "stars_again": 2, "air""#);
+    assert!(few != file && Mission::parse(&few).is_err_and(|e| e.contains("three stars")));
+}
+
 /// Every goal of every mission, lost in every way it can be, and won after a retry from that same goal.
 #[test]
 fn every_goal_can_be_lost_and_tried_again() {
@@ -442,6 +454,33 @@ fn every_goal_can_be_lost_and_tried_again() {
     }
 }
 
+/// Whoever attacks a friend takes their time, but the time alone never saves the friend: somebody has to deal with all of them.
+#[test]
+fn nobody_keeps_a_friend_from_harm_by_waiting() {
+    let mut friends = 0;
+    for (id, mission) in missions() {
+        for (n, goal) in mission.goals.iter().enumerate() {
+            let What::Protect { who, seconds, against } = &goal.what else { continue };
+            let to_it = |way: &Way| {
+                let mut world = World::new(&mission, *way);
+                world.play_to(n);
+                (world.run.goal == n && world.run.state == State::Playing).then_some(world)
+            };
+            let mut world = WAYS.iter().find_map(to_it).unwrap_or_else(|| panic!("{id}: no way to goal {}", n + 1));
+            assert!(against.iter().all(|a| mission.people[a].weapon.is_some()), "{id}: they come with something in their hands");
+            assert_eq!(world.failed(seconds * 5.0), None, "{id}");
+            // All but one of them.
+            against.iter().skip(1).for_each(|a| world.s.people.get_mut(a).unwrap().dead = true);
+            assert_eq!(world.failed(5.0), None, "{id}");
+            assert_eq!(world.run.goal, n, "{id}: over by waiting");
+            world.s.people.get_mut(who).unwrap().dead = true;
+            assert!(world.failed(1.0).is_some(), "{id}");
+            friends += 1;
+        }
+    }
+    assert_eq!(friends, 9);
+}
+
 /// Go here, go there, and then this goal with somebody who has been there from the start.
 fn after_two_walks(goal: &str) -> World {
     let text = format!(
@@ -530,6 +569,18 @@ fn what_was_chosen_and_seen_changes_the_goals_and_the_pay() {
 }
 
 #[test]
+fn an_errand_that_never_ends_pays_a_little_more_each_time_and_no_fortune() {
+    let all = missions();
+    let endless: Vec<_> = all.values().filter(|m| m.again).collect();
+    assert!(!endless.is_empty());
+    for m in endless {
+        assert_eq!(m.pay(0), m.pays, "{}", m.id);
+        assert!((0..10).all(|n| m.pay(n + 1) > m.pay(n)), "{}", m.id);
+        assert!(m.pay(u32::MAX) < m.pays * 2, "{}: {}", m.id, m.pay(u32::MAX));
+    }
+}
+
+#[test]
 fn a_scene_waits_for_the_player_and_can_be_hurried() {
     let mut world = World::new(&missions()["courtesy-call"], WAYS[0]);
     let says = |events: Vec<Event>| events.iter().filter(|e| matches!(e, Event::Say(..))).count();
@@ -594,7 +645,7 @@ fn the_followed_cars_keep_to_the_lights() {
 #[test]
 fn the_files_say_nothing_unknown_and_all_can_be_reached() {
     let known = "goal text says limit shape needs stars stars_again to radius car who hold seconds from hint at against \
-        stars_in with lines far thing hideout ask picks watchers secret when gives level rival height stay lawful guards called_off fire unmarked";
+        stars_in with lines far thing hideout ask picks watchers secret when gives level rival height stay lawful guards called_off fire unmarked air";
     let known: BTreeSet<&str> = known.split(' ').collect();
     for id in missions().keys() {
         let file: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(assets().join(format!("{id}.json"))).unwrap()).unwrap();

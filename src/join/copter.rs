@@ -1,7 +1,8 @@
-//! The police helicopter: its model with turning rotors, its sound, the pad on the station's roof, and its wreck.
+//! The police helicopter: its model with turning rotors, its searchlight, its sound, the pad on the station's roof, and its wreck.
 
 use super::shapes::dress;
 use crate::{
+    citymesh,
     collide::{Kind, Obb},
     core::CORE,
     look::*,
@@ -12,7 +13,7 @@ use oc_air::shape::Swept;
 use oc_contract::{Body, Clock, Town};
 use oc_police::{
     heli::SKID,
-    wants::{HELICOPTER_MODEL, Helicopter, HitCar, PAD},
+    wants::{HELICOPTER_MODEL, Helicopter, HitCar, LAMP, PAD},
 };
 use oc_sound::wants::{Hum, Wields};
 use oc_vehicles::wants::{self as vehicles, ChangeSolids};
@@ -76,9 +77,14 @@ struct File {
     parts: Vec<Part>,
 }
 
-/// The parts of the helicopter, ready to be put on one, and whether each is [`Sheer`].
+/// What is ready to be put on a helicopter.
 #[derive(Resource)]
-pub struct Copter(Vec<(Drawn, Turning, bool)>);
+pub struct Copter {
+    /// Its parts, and whether each is [`Sheer`].
+    parts: Vec<(Drawn, Turning, bool)>,
+    /// The lens of its searchlight, the glare round that, and the beam.
+    light: [Drawn; 3],
+}
 
 /// A part of a helicopter: about what it turns, and whether it shows when the rotors stand, when they turn, or always.
 #[derive(Component, Clone, Copy)]
@@ -86,6 +92,15 @@ pub struct Turning {
     pivot: Vec3,
     axis: Vec3,
     turns: Option<bool>,
+}
+
+/// A piece of the searchlight, which shows while that is lit.
+#[derive(Component, Clone, Copy, PartialEq)]
+pub enum Shines {
+    Lens,
+    Glare,
+    /// From the lamp to where the light falls.
+    Beam,
 }
 
 pub fn read(assets: &Path, first_skin: usize, mut add: impl FnMut((Mesh, Aabb)) -> Drawn) -> Result<Copter, String> {
@@ -99,7 +114,8 @@ pub fn read(assets: &Path, first_skin: usize, mut add: impl FnMut((Mesh, Aabb)) 
         };
         (add(p.mesh(skin)), Turning { pivot: Vec3::from(p.pivot), axis: Vec3::from(p.axis), turns }, p.is_sheer())
     });
-    Ok(Copter(parts.collect()))
+    let parts = parts.collect();
+    Ok(Copter { parts, light: citymesh::searchlight().map(add) })
 }
 
 /// Dresses a new helicopter, moves it and turns its rotors.
@@ -113,11 +129,17 @@ pub fn draw(
 ) {
     for e in &new {
         commands.entity(e).try_insert((Transform::IDENTITY, Visibility::Visible)).with_children(|c| {
-            for (drawn, turning, sheer) in &copter.0 {
+            for (drawn, turning, sheer) in &copter.parts {
                 let at = Transform::from_translation(turning.pivot);
                 let mut part = c.spawn((drawn.clone(), MeshTag::new(TAG_TINT | 0xff_ffff), at, Visibility::Inherited, *turning));
                 if *sheer {
                     part.insert(Sheer);
+                }
+            }
+            for (drawn, shines) in copter.light.iter().zip([Shines::Lens, Shines::Glare, Shines::Beam]) {
+                let mut piece = c.spawn((drawn.clone(), MeshTag::new(0), Transform::from_translation(LAMP), Visibility::Hidden, shines));
+                if shines != Shines::Lens {
+                    piece.insert(Sheer);
                 }
             }
         });
@@ -134,6 +156,24 @@ pub fn draw(
             visible.set_if_neq(if blur == h.turns { Visibility::Inherited } else { Visibility::Hidden });
             if h.turns {
                 own.set_if_neq(Transform::from_translation(part.pivot).with_rotation(Quat::from_axis_angle(part.axis, angle)));
+            }
+        }
+    }
+}
+
+/// Shows the searchlight while it is lit, and points its beam to where the light falls.
+pub fn shine(
+    flying: Query<(&Helicopter, &Children, &Transform)>,
+    mut pieces: Query<(&Shines, &mut Transform, &mut Visibility), Without<Helicopter>>,
+) {
+    for (h, children, at) in &flying {
+        for child in children.iter() {
+            let Ok((shines, mut own, mut visible)) = pieces.get_mut(child) else { continue };
+            visible.set_if_neq(if h.lit { Visibility::Inherited } else { Visibility::Hidden });
+            if h.lit && *shines == Shines::Beam {
+                let way = at.rotation.inverse() * (h.beam - at.translation) - LAMP;
+                let turn = Quat::from_rotation_arc(Vec3::Z, way.normalize_or(Vec3::Z));
+                own.set_if_neq(Transform { translation: LAMP, rotation: turn, scale: Vec3::new(1.0, 1.0, way.length().max(0.1)) });
             }
         }
     }
@@ -197,4 +237,30 @@ pub fn pad(mut commands: Commands, town: Res<Town>, stage: Res<Stage>, mut meshe
     let at = Vec3::new(PAD.0.x, town.solids.ground(PAD.0, 400.0, 0.0), PAD.0.y);
     let place = Transform::from_translation(at).with_rotation(Quat::from_rotation_y(PAD.1));
     commands.spawn((dress(&stage, &mut meshes, out.finish()), MeshTag::new(0), place, Visibility::Visible));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::ecs::system::RunSystemOnce;
+
+    #[test]
+    fn the_beam_goes_from_the_lamp_to_where_the_light_falls_and_is_gone_with_it() {
+        let mut world = World::new();
+        let turn = Quat::from_rotation_y(2.1) * Quat::from_rotation_x(0.2) * Quat::from_rotation_z(-0.1);
+        let at = Transform::from_xyz(980.0, 30.0, -210.0).with_rotation(turn);
+        let beam = Vec3::new(1010.0, -1.9, -160.0);
+        let ship = world.spawn((Helicopter { beam, lit: true, ..default() }, at)).id();
+        let pieces = [Shines::Lens, Shines::Glare, Shines::Beam]
+            .map(|s| world.spawn((s, Transform::from_translation(LAMP), Visibility::Hidden, ChildOf(ship))).id());
+        world.run_system_once(shine).unwrap();
+        let ray = at.compute_affine() * world.get::<Transform>(pieces[2]).unwrap().compute_affine();
+        assert!(ray.transform_point3(Vec3::ZERO).distance(at.transform_point(LAMP)) < 0.01);
+        assert!(ray.transform_point3(Vec3::Z).distance(beam) < 0.01, "{:?}", ray.transform_point3(Vec3::Z));
+        let shown = |world: &World| pieces.map(|p| *world.get::<Visibility>(p).unwrap() == Visibility::Inherited);
+        assert_eq!(shown(&world), [true; 3]);
+        world.get_mut::<Helicopter>(ship).unwrap().lit = false;
+        world.run_system_once(shine).unwrap();
+        assert_eq!(shown(&world), [false; 3]);
+    }
 }

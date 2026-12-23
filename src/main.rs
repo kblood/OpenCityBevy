@@ -11,7 +11,7 @@ use bevy::{
     winit::WinitPlugin,
 };
 use oc_hud::wants::SettingsFile;
-use opencity_bevy::{bot, face, farewell, faults, game, headless, limit, play, smoke, stage, start, timetable, window_check};
+use opencity_bevy::{bot, face, farewell, faults, game, headless, limit, long, play, smoke, stage, start, timetable, window_check};
 use std::{path::PathBuf, process::ExitCode, time::Duration};
 
 fn main() -> ExitCode {
@@ -106,6 +106,7 @@ fn main() -> ExitCode {
     if !bare {
         app.add_plugins(stage::StagePlugin { assets, output: size, offscreen });
         timetable::claim(&mut app, "stage");
+        app.add_plugins(long::LongPlugin);
     }
     let seed = value("--seed").and_then(|s| s.parse().ok()).unwrap_or(1);
     if flag("--bot") {
@@ -137,6 +138,8 @@ fn main() -> ExitCode {
     }
     // A panic in any system ends the run; without a window its text must still reach whoever reads the summary.
     let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| app.run()));
+    // However it ended, a save on its way is still written.
+    oc_economy::save::finish();
     if !matches!(run, Ok(AppExit::Success)) {
         // An automatic run leaves nothing in the player's own folder; a bare one has all of it in its report.
         let folder = match () {

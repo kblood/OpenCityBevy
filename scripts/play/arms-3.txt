@@ -85,7 +85,7 @@ stars 0
 # until the driver wakes.
 place 262 254.4 -90
 arm taser
-stun driver 70
+stun driver 120
 shot traffic-hit
 wait 0.6
 upto 1.4

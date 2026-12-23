@@ -7,9 +7,9 @@
   "asked_by": "hattie",
   "pays": 90,
   "after": ["short-measure"],
-  "start": [-482.5, -555.0],
+  "start": [-482.5, -562.0],
   "people": {
-    "hattie": { "name": "Hattie", "seed": 8212, "at": [-485.0, -555.0], "yaw": 1.5708, "does": "waits" },
+    "hattie": { "name": "Hattie", "seed": 8212, "at": [-485.0, -562.0], "yaw": 1.5708, "does": "waits" },
     "petty": { "name": "Nan Petty", "seed": 8270, "at": [-276.0, -309.0], "yaw": 0.0, "does": "waits", "from": 3 }
   },
   "cars": {
@@ -38,7 +38,7 @@
         "Nan Petty: Four buttons. Here. That one's mother-of-pearl, so I want change.",
         "Nan Petty: She puts them in the till, you know. I've seen her. She counts them, and nods."
       ] },
-    { "goal": "take", "thing": "the tab book", "at": [-482.0, -553.0], "seconds": 4.0, "radius": 2.6,
+    { "goal": "take", "thing": "the tab book", "at": [-482.0, -560.0], "seconds": 4.0, "radius": 2.6,
       "text": "Back to the shop. Hattie has left her tab book out, under the scale.",
       "says": [
         "Remy: Hattie. This goes back thirty years. Half the street's in here.",

@@ -351,7 +351,8 @@ impl Map {
                 add(pair[1]);
             }
         }
-        if to < lane.length {
+        // A place in the middle of a crossing lies at the very end of a lane, and that end belongs to the way there.
+        if to <= lane.length {
             add(lane.point(to).0);
         }
         line
@@ -756,6 +757,12 @@ mod tests {
         assert!((length(&straight) - 40.0).abs() < 0.1);
         let across = map.road(spot("n:in", 20.0), spot("e:out", 50.0)).unwrap();
         assert!((length(&across) - 143.0).abs() < 8.0, "{}", length(&across));
+        // To the very end of a lane, where a place in the middle of a crossing lies.
+        for (id, metres) in [("n:in", 80.0), ("e:out", 193.0)] {
+            let end = spot(id, map.lanes[map.lane(id).unwrap()].length);
+            let whole = map.road(spot("n:in", 20.0), end).unwrap();
+            assert!((length(&whole) - metres).abs() < 8.0 && whole.last().unwrap().distance(end.at) < 0.1, "{id}: {}", length(&whole));
+        }
         // Behind us on our own lane: round by the ends of two streets.
         let back = map.road(spot("n:in", 60.0), spot("n:in", 20.0)).unwrap();
         assert!(length(&back) > 200.0 && back.last().unwrap().distance(spot("n:in", 20.0).at) < 0.1);

@@ -1,0 +1,27 @@
+# Night Manifest: on foot to a locked box truck, and against the clock to the crossing and on to the drop-off.
+wait 2
+tap backspace 3
+weather clear
+hour 21
+guard
+mission night-manifest
+wait 2
+shot night-start
+tap e
+reach 6 find the tolvan
+run 589.8 393.5 110
+reach 3 take the tolvan
+shot night-truck
+clear 60 40
+onto 60 drive the tolvan
+onto 187 stop the truck
+state
+shot night-crossing
+onto 152 call mara
+shot night-drop
+wait 1
+tap e
+won 60
+wait 3
+shot night-paid
+state

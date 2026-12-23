@@ -8,13 +8,14 @@ use super::{
     stage::{GOAL, Hero, START, Stage},
 };
 use crate::{
+    drive::runs_at,
     map::{Map, heading},
     mission::{Does, Mission, START_RADIUS, What},
     phone,
     run::{Check, Event, Mark, Run, SEEN, Seen, SeenCar, Sight, State, capital, line_seconds},
     sea,
     stealth::{Pace, RUNNING},
-    wants::{RadioNews, SetWanted},
+    wants::{AirCall, RadioNews, SetWanted},
 };
 use bevy::prelude::*;
 use oc_contract::*;
@@ -43,6 +44,8 @@ pub struct Story {
     den: Den,
     /// Where the player walked last, for those who come after them.
     trail: Vec<Vec2>,
+    /// When the next of those who go for a friend of the player strikes.
+    blow_at: f64,
 }
 /// How far apart the points of the trail are, and how many are kept.
 const CRUMB: f32 = 1.5;
@@ -114,8 +117,11 @@ pub fn think(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
                 }
                 story.trail.push(hero.at());
             }
-            act(&story, desk, st, hero);
+            act(&mut story, desk, st, hero);
             show(&mut story, st, &sight);
+            if story.run.now().air {
+                st.air.0 = Some(AirCall { at: hero.at(), velocity: crate::map::forward(hero.pose.yaw) * hero.pose.speed });
+            }
             desk.story = Some(story);
         }
         State::Failed(why) => {
@@ -215,7 +221,7 @@ pub fn begin(desk: &mut Desk, st: &mut Stage, mission: Mission) {
     st.film(&run.mission, "start");
     let mut den = Den::default();
     den.ask(&run, st);
-    desk.story = Some(Story { run, failed_at: 0.0, retry: None, talks: None, warned: false, den, trail: Vec::new() });
+    desk.story = Some(Story { run, failed_at: 0.0, retry: None, talks: None, warned: false, den, trail: Vec::new(), blow_at: 0.0 });
 }
 
 fn won(story: &mut Story, desk: &mut Desk, st: &mut Stage) {
@@ -589,7 +595,7 @@ fn happen(story: &mut Story, desk: &mut Desk, st: &mut Stage, hero: &Hero, event
 }
 
 /// Everybody of the mission does their part.
-fn act(story: &Story, desk: &mut Desk, st: &mut Stage, hero: &Hero) {
+fn act(story: &mut Story, desk: &mut Desk, st: &mut Stage, hero: &Hero) {
     let Desk { map, troupe, heard, .. } = desk;
     let run = &story.run;
     let goal = &run.now().what;
@@ -652,14 +658,12 @@ fn act(story: &Story, desk: &mut Desk, st: &mut Stage, hero: &Hero) {
                         car.hunt(st, map, hero);
                     }
                 }
-                (Does::Flees, What::Chase { who, lawful, .. }) if *who == id => {
+                (Does::Flees, What::Chase { who, stay, lawful, .. }) if *who == id => {
                     let legs = run.spots();
                     let to = legs[car.leg.min(legs.len() - 1)];
                     let last = car.leg + 1 >= legs.len();
-                    // Not out of sight in the first minute: a chase needs somebody to chase.
-                    let pace = if hero.off(at) > 60.0 { 0.75 } else { 1.12 };
                     car.rushes = !*lawful;
-                    car.drive(st, map, to, pace, last);
+                    car.drive(st, map, to, runs_at(hero.off(at), *stay), last);
                     if !last && st.at(car.entity).is_some_and(|p| p.distance(to) < 14.0) {
                         car.leg += 1;
                     }
@@ -744,8 +748,10 @@ fn act(story: &Story, desk: &mut Desk, st: &mut Stage, hero: &Hero) {
                 };
                 // Whoever the player hurts, or who has nobody else to go for, turns on the player.
                 e.alarmed |= st.is_hurt(e.entity);
-                let target = friend.filter(|_| !(e.alarmed && hero.off(at) < 14.0)).unwrap_or(hero.id);
-                e.fight(st, map, target, reach(actor.weapon.as_deref()), 0.3);
+                match friend.filter(|_| !(e.alarmed && hero.off(at) < 14.0)) {
+                    Some(friend) => e.threaten(st, map, friend, reach(actor.weapon.as_deref()), 0.3, &mut story.blow_at),
+                    None => e.fight(st, map, hero.id, reach(actor.weapon.as_deref()), 0.3),
+                }
             }
             Does::Flees => {
                 if let What::Chase { who, .. } = goal

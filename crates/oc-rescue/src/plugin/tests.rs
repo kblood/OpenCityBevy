@@ -484,6 +484,38 @@ fn a_tow_truck_drives_on_until_it_reaches_the_car_and_leaves_the_players_alone()
     assert!(g.there(mine) && g.app.world().get::<Owner>(mine).unwrap().0 == CORE);
 }
 
+/// A car in the junction reached into its bend. It went round on the right, where cars were parked, then on the left, where others
+/// waited for the light, and so on for a minute, with its own lane free all the time.
+#[test]
+fn a_tow_truck_waits_for_a_car_in_its_bend_and_does_not_drive_at_the_parked_ones() {
+    for (place, seconds) in [((100.0, -94.0), 9.0), ((100.5, -92.0), 11.0), ((100.3, -92.5), 13.0)] {
+        let mut g = Game::new();
+        let me = g.me;
+        g.app.world_mut().get_mut::<Body>(me).unwrap().at = Vec3::new(85.0, 0.0, -25.0);
+        let left = g.parked("core", 98.0, -20.0, 1.0);
+        g.app.world_mut().get_mut::<Body>(left).unwrap().yaw = 0.0;
+        g.put(Role::Civilian, 90.0, -16.0);
+        from_the_west(&mut g, Need::Tow);
+        let world = g.app.world_mut();
+        world.query_filtered::<&mut Body, With<Unit>>().single_mut(world).unwrap().at.x = 60.0;
+        for z in [-80.0, -74.0, -68.0] {
+            let car = g.parked("economy", 95.0, z, 1.0);
+            g.app.world_mut().get_mut::<Body>(car).unwrap().yaw = 0.0;
+        }
+        let [turns, ..] = [place, (102.0, -86.0), (102.0, -79.0)].map(|(x, z)| {
+            let (at, half) = (Vec3::new(x, 0.0, z), Vec2::new(0.95, 2.2));
+            let auto = car("mote_hatch", TRAFFIC, Keeper::Civilian, at, std::f32::consts::PI, half, 1.0, Motion::Guided);
+            let auto = g.app.world_mut().spawn(auto).id();
+            g.app.world_mut().get_mut::<Vehicle>(auto).unwrap().seats[0] = Some(me);
+            auto
+        });
+        g.run(seconds);
+        assert!(van(&mut g).at.z < -88.0, "{place:?}: it was not in the way of {:?}", van(&mut g));
+        g.app.world_mut().despawn(turns);
+        assert!(g.until(15.0, |g| van(g).at.z > -64.0), "{place:?}: {:?}", van(&mut g));
+    }
+}
+
 #[test]
 fn a_car_the_truck_cannot_take_is_given_up_for_good_and_goes_when_nobody_looks() {
     let mut g = Game::new();
@@ -857,6 +889,28 @@ fn nor_does_it_back_into_one() {
 fn stretcher(g: &mut Game) -> Option<(Vec2, bool)> {
     let world = g.app.world_mut();
     world.query::<(&Body, &Stretcher)>().iter(world).map(|(b, s)| (flat(b.at), s.loaded)).next()
+}
+
+/// Beside somebody who lay in the lane it stood in the way of those who wanted to drive past.
+#[test]
+fn the_stretcher_comes_to_the_pavement_side_of_somebody_who_lies_in_the_lane() {
+    let mut g = Game::new();
+    let hurt = g.body(Role::Criminal, 30.0, -98.0);
+    g.put(Role::Civilian, 38.0, -90.0);
+    from_the_west(&mut g, Need::Medic);
+    let (mut out, mut beside) = (f32::INFINITY, false);
+    let taken = g.until(90.0, |g| {
+        let near = |at: Vec2| at.distance(Vec2::new(30.0, -98.0)) < 3.0;
+        beside |= stretcher(g).is_some_and(|s| near(s.0));
+        let world = g.app.world_mut();
+        for body in world.query_filtered::<&Body, With<Hand>>().iter(world).filter(|b| near(flat(b.at))) {
+            out = out.min(body.at.z);
+        }
+        world.get_entity(hurt).is_err()
+    });
+    assert!(taken && beside, "{:?}", g.units());
+    // The other lane begins at -100.
+    assert!(out > -99.4, "somebody stood at {out}");
 }
 
 /// The medic ran the whole way back for it: somebody lay there for 50 s with a medic beside them.

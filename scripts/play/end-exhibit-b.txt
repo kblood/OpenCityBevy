@@ -1,0 +1,32 @@
+# Exhibit B: behind a car that stops at every red light, a good look at a man, and one sheet from under his nose.
+wait 2
+tap backspace 3
+weather clear
+hour 14
+guard
+mission exhibit-b
+wait 2
+shot exhibit-start
+tap e
+reach 6 stay behind the grey car
+board halden_suv 25
+trail 240 16 take a good look
+shot exhibit-stopped
+out
+run 456.2 62 30
+grip c
+wait 0.5
+face 456.2 1.4 92 5
+shot exhibit-look
+reach 3 he puts the bundle down
+walk 458.6 75.4 30
+shot exhibit-bundle
+reach 12 call the judge
+grip off
+wait 1
+tap e
+won 60
+wait 3
+# With the $60 for nobody having seen it.
+shot exhibit-paid
+state

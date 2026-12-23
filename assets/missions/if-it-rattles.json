@@ -31,8 +31,8 @@
         "Remy: They all complain, Mina. It's a motel."
       ] },
     { "goal": "take", "thing": "a hose clamp", "at": [-85.0, -120.0], "seconds": 4.0, "radius": 2.6, "unmarked": true,
-      "text": "Find a hose clamp: in the blue crate behind the pumps of Brindle Fuel, just down the road.",
-      "says": ["Mina: Blue crate! Behind the pumps! Take the ugly one, the ugly one holds!"] },
+      "text": "Find a hose clamp: in the blue crate before the shop of Brindle Fuel, across the road.",
+      "says": ["Mina: Blue crate! Before the shop! Take the ugly one, the ugly one holds!"] },
     { "goal": "take", "thing": "the rattle", "at": [-839.0, 36.0], "seconds": 10.0, "radius": 3.2,
       "text": "Back to the airfield: fit the spring and the clamp under the yellow plane's nose.",
       "says": [

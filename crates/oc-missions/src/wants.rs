@@ -68,6 +68,16 @@ pub struct Ring {
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct Noticed(pub f32);
 
+/// The story sends the police's helicopter to where the player is, as long as the goal lasts that says so. Written by this crate each
+/// frame. **The police answer** from three stars on. When this ends, because the goal is done, lost or given up, it flies home.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct AirUnit(pub Option<AirCall>);
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AirCall {
+    pub at: Vec2,
+    pub velocity: Vec2,
+}
+
 /// Something for a radio station to say between two songs, after a mission. **Sound answers**; it keeps the last few.
 #[derive(Message, Clone, Debug, PartialEq)]
 pub struct RadioNews {

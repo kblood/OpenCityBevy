@@ -69,6 +69,8 @@ pub const INSIDE: u8 = 67;
 pub const CROWN: u8 = 68;
 /// An eye of a person, see [`oc_figures::eyes`].
 pub const EYE: u8 = oc_figures::eyes::EYE;
+/// The light in the air from a searchlight: a line along the mesh's own z, which the shader spreads like that of [`CONE`].
+pub const SEARCH: u8 = 70;
 
 // ---- mesh tags ----------------------------------------------------------------------------------------------------------
 pub const TAG_DETAIL: u32 = 0x0100_0000;
@@ -1235,6 +1237,7 @@ mod tests {
             ("INSIDE", INSIDE),
             ("CROWN", CROWN),
             ("EYE", EYE),
+            ("SEARCH", SEARCH),
             ("DECAL", DECAL),
             ("CABLE", CABLE),
             ("LAMP", LAMP),

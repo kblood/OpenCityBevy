@@ -31,6 +31,9 @@ pub(super) struct Prowl {
     /// Where it was when it last got on, and when.
     been: (Vec3, f64),
     last: HashMap<Entity, Vec3>,
+    /// Whom it goes up to from behind, since when, and with whom that came to nothing.
+    sleeper: Option<(Entity, f64)>,
+    left: Vec<Entity>,
     /// Where somebody stepped out of a lift, and when.
     pub jumps: Vec<(f64, Vec3)>,
     told: f64,
@@ -123,8 +126,69 @@ impl Prowl {
         }
     }
 
-    /// True when there. `None` when there is no way.
-    pub fn go(&mut self, play: &Play, w: &World, folk: &Folk, hands: &mut Hands, to: Vec3, run: bool) -> Option<bool> {
+    /// Low up to a guard who stands with their back to the player where nobody else looks, and asleep with them. False when there
+    /// is nobody like that. Who lies there may be found, so only somebody near the end of the way, or who has kept it waiting.
+    fn hush(&mut self, play: &Play, w: &World, folk: &Folk, hands: &mut Hands, day: f32, to: Vec3) -> bool {
+        let (me, now, world) = (w.me.at, w.clock.seconds, &w.game.solids);
+        let far = |b: &Body| flat(b.at).distance(flat(me));
+        let turned = |b: &Body| {
+            let off = flat(me) - flat(b.at);
+            Vec2::new(b.yaw.sin(), b.yaw.cos()).dot(off) < -0.55 * off.length()
+        };
+        let up = |g: &(Entity, &Body, &Act, bool, bool)| !g.3 && !g.4 && *g.2 != Act::Limp;
+        // Nobody but them sees who goes there.
+        let unseen = |id: Entity, at: Vec3| {
+            let prey = Prey { at, speed: 1.2, crouched: true, in_car: false, light: day.max(0.5) };
+            folk.guards.iter().filter(|g| up(g) && g.0 != id).all(|g| glimpse(world, g.1.at, g.1.yaw, &prey, 1.0, 0.0) == 0.0)
+        };
+        let fits = |g: &(Entity, &Body, &Act, bool, bool)| {
+            let spot = g.1.at + (me - g.1.at).with_y(0.0).normalize_or_zero() * 1.3;
+            let near = flat(g.1.at).distance(flat(to)) < 6.0 && (g.1.at.y - to.y).abs() < 1.0;
+            up(g)
+                && (near || self.waits > 2.0)
+                && !self.left.contains(&g.0)
+                && far(g.1) < 9.0
+                && (g.1.at.y - me.y).abs() < 0.3
+                && g.1.velocity.length() < 0.2
+                && turned(g.1)
+                && (far(g.1) < 1.4 || straight(world, me, spot.with_y(me.y)))
+                && [0.0, 0.5, 1.0].iter().all(|k| unseen(g.0, me.lerp(spot, *k)))
+        };
+        let same = |g: &(Entity, &Body, &Act, bool, bool)| {
+            let still = g.1.velocity.length() < 0.2 || far(g.1) < 2.5;
+            self.sleeper.is_some_and(|s| s.0 == g.0) && up(g) && turned(g.1) && far(g.1) < 10.0 && still
+        };
+        let them = folk.guards.iter().find(same);
+        let them = them.or_else(|| folk.guards.iter().filter(fits).min_by(|a, b| far(a.1).total_cmp(&far(b.1))));
+        let Some((id, body, ..)) = them else {
+            self.sleeper = None;
+            return false;
+        };
+        let since = self.sleeper.filter(|s| s.0 == id).map_or(now, |s| s.1);
+        if since == now {
+            println!("{now:7.1}  (goes up to {id} from behind, {:.1} m)", far(body));
+        }
+        self.sleeper = Some((id, since));
+        if now > since + 16.0 {
+            println!("{now:7.1}  (leaves {id} alone)");
+            self.left.push(id);
+        }
+        hands.keys.push(KeyCode::KeyC);
+        let off = play.look(w, hands, body.at + Vec3::Y * 1.2);
+        // Steps are heard at 1.2 m.
+        if far(body) > 1.35 {
+            if off < 0.4 {
+                hands.keys.push(KeyCode::KeyW);
+            }
+        } else if off < 0.3 && play.t % 0.8 < 0.12 {
+            hands.keys.push(KeyCode::KeyV);
+        }
+        true
+    }
+
+    /// True when there. `None` when there is no way. `run` cares about nobody; `hush` puts those to sleep who stand with their back to
+    /// it, waits longer for the others to turn away, and runs once everybody knows.
+    pub fn go(&mut self, play: &Play, w: &World, folk: &Folk, hands: &mut Hands, to: Vec3, how: &str) -> Option<bool> {
         let now = w.clock.seconds;
         let world = &w.game.solids;
         if play.t <= w.dt * 1.5 {
@@ -139,10 +203,18 @@ impl Prowl {
             self.light.clear();
             self.way.clear();
             (self.planned, self.waits, self.been) = (-1.0, 0.0, (w.me.at, now));
+            (self.sleeper, self.left) = (None, Vec::new());
         }
+        let day = daylight(w.clock.hour, 0.0);
+        let known = self.nav.as_ref().is_some_and(|n| folk.hideouts.0[n.0].mood == Mood::Alarmed);
+        let run = how == "run" || how == "hush" && known;
+        if how == "hush" && !run && self.hush(play, w, folk, hands, day, to) {
+            (self.planned, self.waits, self.been) = (-1.0, 0.0, (w.me.at, now));
+            return Some(false);
+        }
+        let patience = if how == "hush" { 40.0 } else { 14.0 };
         let (i, nav) = self.nav.as_ref()?;
         let l = &LAYOUTS[*i];
-        let day = daylight(w.clock.hour, 0.0);
         let near = |g: &(Vec3, f32), at: Vec3, far: f32| flat(g.0).distance(flat(at)) < far && (g.0.y - at.y).abs() < 3.0;
         let guards: Vec<(Vec3, f32)> = folk.guards.iter().filter(|g| !g.3 && *g.2 != Act::Limp).map(|g| (g.1.at, g.1.yaw)).collect();
         let crouched = !run && guards.iter().any(|g| near(g, w.me.at, 18.0));
@@ -230,7 +302,7 @@ impl Prowl {
             // Somebody looks: wait until they turn away, but not for ever.
             let here = nav.nearest(w.me.at, 1.0).map_or(0.0, &mut danger);
             let soon = self.way.iter().take(4).map(|s| danger(s.0)).fold(0.0, f32::max);
-            if here < 0.01 && soon > 0.01 && self.waits < 14.0 {
+            if here < 0.01 && soon > 0.01 && self.waits < patience {
                 self.waits += w.dt;
                 self.been = (w.me.at, now);
                 return Some(false);

@@ -14,49 +14,46 @@ hour 13
 place 229 402 180
 wait 2
 shot car-park-1-on-foot
+# Somebody reports the car some seconds later, and no police are wanted here.
 steal parked
+wait 10
 stars 0
 nocuffs
-park 196 381.2 90
+# From the far lane, for a wide turn: a tree stands beside the gate.
+park 262 377.9 270
 wait 1
-drive 214 381.2 7 through
-drive 225 383.5 4 through
-drive 229 394 4 through
+# By `taxi`, not `drive`: that one counts a place as reached from 9 m and cuts the corner, into the tree beside the gate. The car needs
+# 6 m for a quarter turn, so a corner counts as reached 5.5 m before it: from a place it has just missed it would go round for ever.
+taxi 229 377.9 5.5 5
+taxi 229 395 2.5 4.5
 shot car-park-2-gate
-drive 222 402.3 4 through
-drive 209.5 405 4 through
-drive 209.5 415.5 4 through
+taxi 229 402.5 5.5 4.5
+taxi 208.5 402.5 5.5 5
+taxi 208.5 418.5 5.5 4.5
 shot car-park-3-round
-drive 216 418.5 4 through
-drive 242 418.5 5 through
-drive 248.8 414 4 through
-drive 248.8 406 4 through
-drive 241 402.5 4 through
-drive 231 400 4 through
-drive 229 393 4 through
+taxi 249.5 418.5 5.5 6
+taxi 249.5 402.5 5.5 4.5
+taxi 229 402.5 5.5 4.5
 state
-drive 233 384 4 through
-drive 262 381.2 9
+taxi 229 386 3 4.5
+taxi 229 377.9 5.5 4.5
+taxi 210 377.9 4 6
+drive 190 377.9 9
 shot car-park-4-back-on-the-street
 state
 
 # ---- in and out at a gate that had a kerb parking place across it: 241 235.5, to the street at z 252.7
-park 285 251 270
+park 205 254.4 90
 wait 1
-drive 253 251 9 through
-drive 243 247 5 through
-drive 241 238 5 through
-drive 239.5 229.5 4 through
+taxi 241 254.4 5.5 6
+taxi 241 236 2.5 4.5
 shot car-park-5-second-gate
-drive 233.5 226.5 4 through
-drive 232 219 4 through
-drive 234.5 211.8 4 through
-drive 247.5 211.5 4 through
-drive 250 218 4 through
-drive 247.5 226 4 through
-drive 242 229.5 4 through
-drive 241 238 5 through
-drive 239 246.5 5 through
-drive 232 251 6 through
-drive 200 251 9
+taxi 232 220 4 4.5
+taxi 232 211.3 5.5 4.5
+taxi 250 211.3 5.5 4.5
+taxi 250 221.5 4 4.5
+taxi 241 238 3 4.5
+taxi 241 254.4 5.5 4.5
+taxi 257 254.4 4 6
+drive 285 254.4 9
 state

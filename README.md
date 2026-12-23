@@ -20,6 +20,8 @@ The main desktop game is [OpenCityUnity](https://github.com/kblood/OpenCityUnity
 | F5 / F9 | | quick save / quick load |
 | F11 | | borderless fullscreen |
 | Backspace | | hide a tip |
+| N | X + right stick click | on to noon, dusk or midnight |
+| U | X + Start; in the air down, held | back to the nearest street, when stuck |
 
 On foot:
 
@@ -42,8 +44,8 @@ On foot:
 | Right mouse, then left | LT, then RT | with something to throw in hand: show where it lands, throw it |
 | Shift, aiming through a glass | LB | hold your breath, so that the sight lies still |
 | E, at a live grenade or can | B | throw it back |
-| C and R, with bare hands | | whistle: a guard comes to look, your own dog and your horse come to you, stray dogs come or bark, people look round |
-| C and B | | throw a stone |
+| C and R, with bare hands | left stick click and X | whistle: a guard comes to look, your own dog and your horse come to you, stray dogs come or bark, people look round |
+| C and B | left stick click and RB | throw a stone |
 
 E opens the boot of a standing car from behind; what is in it can be taken, and a box from a hideout put in. Held beside a car that lies on its side or roof, it pushes the car upright; people nearby lend a hand.
 
@@ -63,9 +65,9 @@ In a car or on a motorbike (A and D lean it into the turn, Space is the rear bra
 | Tab, held | left, held | weapon wheel; only what fits out of the window is taken |
 | 1 to 9 | | a weapon by its kind, as on foot |
 
-On a bicycle W pedals and S brakes. Shift held (X and A on a gamepad) sprints for as long as the breath in the bar lasts, Space hops a kerb, and H rings the bell. A hard hit throws you off. Six stands with bicycles are in the city, five of them on the map: the green bicycles are for everybody, the others belong to somebody, and taking one is a theft, though fewer people notice. A bicycle stays where you leave it.
+On a bicycle W pedals and S brakes. Shift held sprints for as long as the breath in the bar lasts, Space hops a kerb, and H rings the bell. On a gamepad one rides as one walks: the left stick goes, steers and brakes, LB sprints, A hops, and LT and RT aim and fire; a horse goes the same way. A hard hit throws you off. Six stands with bicycles are in the city, five of them on the map: the green bicycles are for everybody, the others belong to somebody, and taking one is a theft, though fewer people notice. A bicycle stays where you leave it.
 
-In the water: C dives, Space comes up and climbs out at ladders and jetties, Shift swims faster. F boards a boat from a pontoon or out of the water, and gets off again. A boat steers like a car; under sail W and S work the sheet.
+In the water: C (RB on a gamepad) dives, Space (A) comes up and climbs out at ladders and jetties, Shift (LB) swims faster. F boards a boat from a pontoon or out of the water, and gets off again. A boat steers like a car; under sail W and S work the sheet.
 
 Animals live here too. Pigeons, gulls and strays keep away from people who run and from noise; go slowly, or crouch, and E strokes a dog or a cat. Alligators lie on the banks of the lake and warn before they snap. Far out in the bay are dolphins, a manta and a shark, which swims rounds about a swimmer before it bites: leave the water, or hit it. Hurting an animal earns nothing; it lies stunned for a while and runs off. Only game is another matter, see below.
 
@@ -114,7 +116,7 @@ Sawgrass Tower stands downtown. Its lobby is open to everybody. Lifts go to the 
 
 There is more to find than the story. Odile Tansy, with her cart on the quay, has hidden forty tin crickets: in yards, on roofs, on the sea floor, and where only a helicopter can land. Listen for the chirp and look for the glint. Fifteen ramps stand around the city and pay for a clean landing, and seven time trials on land, on the water and in the air have medals. The map shows where they start, and Statistics in the pause menu counts it all.
 
-X + a button means: hold X and press the other one.
+X + a button means: hold X and press the other one. All of the game can be played with a gamepad, and the hints name the buttons of whichever was used last. [docs/CONTROLS.md](docs/CONTROLS.md) is the whole list, situation by situation.
 
 On the map:
 
@@ -127,7 +129,7 @@ On the map:
 | Comma, period | LB, RB | jump from mark to mark |
 | Tab | Y | the list of marks, where each kind can be hidden |
 
-The pause menu lists all keys and buttons under Settings, Mouse and gamepad, Controls, where most can be changed and clashes are shown. The settings also have text size, subtitles, contrast, colours for colour-blind players, a calmer camera, less flashing, and run, aim and crouch at one press. Help in the pause menu keeps the hints of the first hours for reading again.
+The pause menu lists all keys and buttons under Settings, Mouse and gamepad, Controls, where nearly all can be changed: choose a line and press what it should be on. Clashes are shown, *All back to normal* sets the first keys again, and the choice is kept between games. The settings also have text size, subtitles, contrast, colours for colour-blind players, a calmer camera, less flashing, and run, aim and crouch at one press. Help in the pause menu keeps the hints of the first hours for reading again.
 For fun there is a park on the open ground south of the hospital, with six holes of mini golf, a basketball court and an arcade with a small game of our own. Behind the High Street is an air-gun range. You can fish from the mole, the pontoons and the lake's jetty; the fish buyer on the quay pays for the catch and sells a rod with which you can fish from a boat (`R`). All of them are on the map. `E` begins and ends each, the left mouse button or `Space` does the rest, and your best results are kept.
 
 ## Build and run

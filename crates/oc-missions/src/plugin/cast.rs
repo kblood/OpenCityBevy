@@ -438,6 +438,24 @@ fn calm(act: &mut Act, to: Act) {
     }
 }
 
+/// Seconds of threats before the first blow at a friend of the player, and from each blow to the next.
+const WORDS: f64 = 5.0;
+
+/// Whether one of those who stand before a friend strikes now. When nobody stood there for a while it begins with words again.
+pub fn takes_turn(blow_at: &mut f64, now: f64) -> bool {
+    let over = now - *blow_at;
+    if over >= 0.0 {
+        *blow_at = now + WORDS;
+    }
+    (0.0..WORDS).contains(&over)
+}
+
+/// How well somebody shoots at a friend who stands still. With one shot every [`WORDS`] a pistol across the street would need four
+/// minutes otherwise, and a player who does nothing would hardly ever lose the friend. Whoever comes nearer hits as it is.
+pub fn aimed(reach: f32, skill: f32) -> f32 {
+    if reach > 12.0 { 1.0 } else { skill }
+}
+
 /// How often somebody looks whether they can go straight there by now.
 const LOOK_SECONDS: f64 = 1.5;
 /// On an airfield or a big yard the nearest pavement is farther off than this, and nobody goes there first.
@@ -617,6 +635,17 @@ impl Extra {
         if let Ok((mut walk, mut act)) = st.limbs.get_mut(self.entity) {
             *walk = Walk { way, speed, ..default() };
             calm(&mut act, Act::Move);
+        }
+    }
+
+    /// Goes for somebody whom the player keeps from harm. Friends fall as easily as anybody, so all who come for them share one blow
+    /// at a time, and the player has the time to step in between.
+    pub fn threaten(&mut self, st: &mut Stage, map: &Map, friend: Entity, reach: f32, skill: f32, blow_at: &mut f64) {
+        let (Some(me), Some(at)) = (st.at(self.entity), st.at(friend)) else { return };
+        if me.distance(at) >= reach || (reach >= 3.0 && !st.clear(me, at)) || takes_turn(blow_at, st.now()) {
+            self.fight(st, map, friend, reach, aimed(reach, skill));
+        } else {
+            self.stand(st, heading(at - me), Act::Move);
         }
     }
 

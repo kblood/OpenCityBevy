@@ -2,7 +2,7 @@
 //! their own; here come the instruments above that panel and the upper part of the stick or the yoke, which moves, with their hands on
 //! it. Like the inside of a car: built once for each model, on the player's craft only, and only while they look out of it.
 
-use super::Fit;
+use super::{Fit, dials, dials::Dial};
 use crate::{
     game::Game,
     join::shapes,
@@ -14,6 +14,8 @@ use oc_air::{
     plugin::{Aircraft, Hangar},
     shape::Moving,
 };
+use oc_cockpit::{Face, PANEL_TOP, Parts, YOKE_DIPS, row, stick};
+use oc_figures::figure::eye_over_the_hips;
 use std::collections::HashMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,9 +40,9 @@ const fn deck(panel: [[f32; 3]; 2], held: Held, foot: [f32; 3]) -> Deck {
 /// In the order of [`oc_air::spec::IDS`].
 const DECKS: [Deck; 7] = [
     deck([[-0.28, 1.27, 1.185], [0.28, 1.43, 1.36]], Held::Stick, [0.0, 0.17, 0.36]),
-    deck([[-0.52, 1.44, 1.905], [0.52, 1.60, 2.05]], Held::Stick, [0.0, 0.17, 0.38]),
-    deck([[-0.36, 1.42, 0.815], [0.36, 1.61, 0.92]], Held::Yoke, [0.0, 0.12, 0.53]),
-    deck([[-0.21, 1.36, 0.735], [0.21, 1.49, 0.88]], Held::Stick, [0.0, 0.15, 0.30]),
+    deck([[-0.52, 1.44, 1.905], [0.52, 1.612, 2.05]], Held::Stick, [0.0, 0.17, 0.38]),
+    deck([[-0.40, 1.42, 0.815], [0.40, 1.622, 0.87]], Held::Yoke, [0.0, 0.12, 0.53]),
+    deck([[-0.235, 1.36, 0.735], [0.235, 1.49, 0.88]], Held::Stick, [0.0, 0.15, 0.30]),
     deck([[-0.50, 2.10, 1.165], [0.50, 2.25, 1.30]], Held::Yoke, [0.0, 0.20, 0.53]),
     deck([[-0.70, 1.96, 4.065], [0.70, 2.11, 4.20]], Held::Yoke, [0.0, 0.22, 0.54]),
     deck([[-0.15, 1.08, 1.02], [0.15, 1.22, 1.10]], Held::Bar, [0.0; 3]),
@@ -52,7 +54,10 @@ const YOKE: Vec3 = Vec3::new(0.0, 0.45, 0.47);
 /// The hands on the yoke's horns, from its middle; on the bar, from the hips; and on the lever at the pilot's left.
 const HORN: Vec3 = Vec3::new(0.14, 0.05, 0.0);
 const BAR: Vec3 = Vec3::new(0.3, 0.46, 0.54);
-const LEVER: [Vec3; 2] = [Vec3::new(0.26, -0.12, 0.06), Vec3::new(0.25, 0.49, 0.46)];
+const LEVER: [Vec3; 2] = [Vec3::new(0.295, -0.12, 0.06), Vec3::new(0.285, 0.49, 0.46)];
+/// So far to both sides a hand hides what is behind it, and the largest dials there are, half of one.
+const HAND: f32 = 0.045;
+const DIAL: f32 = 0.048;
 /// How far the column goes with the nose and with the wings, and how far the yoke turns, at full stick, radians.
 const NOSE: f32 = 0.20;
 const BANK: f32 = 0.25;
@@ -70,17 +75,30 @@ impl Deck {
             _ => (Quat::from_rotation_z(-m.bank * BANK) * ahead, Quat::IDENTITY),
         }
     }
+    fn hands(&self, m: &Moving) -> [Vec3; 2] {
+        let (column, yoke) = self.turns(m);
+        let arm = self.top() - self.foot;
+        match self.held {
+            Held::Stick => [LEVER[1], self.foot + column * arm],
+            Held::Yoke => [1.0, -1.0].map(|s| self.foot + column * (arm + yoke * (HORN * Vec3::new(s, 1.0, 1.0)))),
+            Held::Bar => [1.0, -1.0].map(|s| BAR * Vec3::new(s, 1.0, 1.0)),
+        }
+    }
 }
 
 /// The left and the right hand of whoever flies this and looks out of it, from their hips.
 pub fn hands(kind: usize, m: &Moving) -> [Vec3; 2] {
+    DECKS[kind].hands(m)
+}
+
+/// The way of what each hand is closed round, to its thumb, in the same frame.
+pub fn along(kind: usize, m: &Moving) -> [Vec3; 2] {
     let deck = &DECKS[kind];
     let (column, yoke) = deck.turns(m);
-    let arm = deck.top() - deck.foot;
     match deck.held {
-        Held::Stick => [LEVER[1], deck.foot + column * arm],
-        Held::Yoke => [1.0, -1.0].map(|s| deck.foot + column * (arm + yoke * (HORN * Vec3::new(s, 1.0, 1.0)))),
-        Held::Bar => [1.0, -1.0].map(|s| BAR * Vec3::new(s, 1.0, 1.0)),
+        Held::Stick => [(LEVER[1] - LEVER[0]).normalize(), column * (deck.top() - deck.foot).normalize()],
+        Held::Yoke => [column * yoke * Vec3::Y; 2],
+        Held::Bar => [Vec3::NEG_X, Vec3::X],
     }
 }
 
@@ -98,23 +116,33 @@ pub(super) fn rod(fit: &mut Fit, from: Vec3, to: Vec3, half: f32, hex: u32) {
     fit.0.cuboid((from + to) / 2.0, Vec3::new(half, along.length() / 2.0, half), axes, 0x3f, Fit::paint(hex), Fit::paint(hex));
 }
 
-/// The instruments and the lever, in the frame of the model. `hips` are the pilot's.
-fn panel(deck: &Deck, hips: Vec3) -> Fit {
+/// Where the dials are, in the frame of the model: on what the pilot sees of the panel between their hands. `hips` are the pilot's, and
+/// `speed` is its scale.
+fn clocks(deck: &Deck, hips: Vec3, speed: Face) -> Vec<Dial> {
+    let [low, high] = deck.panel;
+    let (eye, z) = (eye_over_the_hips(0.0), low.z - 0.004);
+    let [left, right] = deck.hands(&default());
+    // The inner side of a hand, as it is seen on the panel.
+    let on = |hand: Vec3, inner: f32| hips.x + (hand.x + inner) * (z - hips.z - eye.z) / (hand.z - eye.z);
+    let (left, right) = (on(left, -HAND).min(high.x - 0.012), on(right, HAND).max(low.x + 0.012));
+    let faces = [speed, Face::Height, Face::Climb];
+    // On a small panel there are two.
+    let (r, middles) = row(left, right, if high.x - low.x < 0.5 { 2 } else { 3 }, DIAL);
+    let y = high.y - PANEL_TOP.0 * r - PANEL_TOP.1;
+    middles.into_iter().zip(faces).map(|(x, face)| Dial { at: Vec3::new(x, y, z), leans: Quat::IDENTITY, r, face }).collect()
+}
+
+/// The instruments and the lever, in the frame of the model.
+fn panel(deck: &Deck, hips: Vec3, speed: Face) -> Fit {
     let mut fit = Fit(default());
     let [low, high] = deck.panel;
-    fit.block(low, high, 0x2b2d32, 0x3a3c42);
-    // A lid against the sun.
-    fit.block(Vec3::new(low.x - 0.01, high.y, low.z - 0.04), high + Vec3::new(0.01, 0.015, 0.0), 0x1d1e22, 0x1d1e22);
-    let half = (high.x - low.x) / 2.0;
-    let clocks: &[f32] = if half < 0.2 { &[0.075, -0.075] } else { &[0.11, 0.0, -0.11] };
-    let middle = if half < 0.2 { (low.x + high.x) / 2.0 } else { hips.x.clamp(low.x + 0.16, high.x - 0.16) };
-    for x in clocks {
-        fit.dial(Vec3::new(middle + x, high.y - 0.065, low.z - 0.004), 0.045);
-    }
+    let dials = clocks(deck, hips, speed);
+    let faces: Vec<(Vec3, Face)> = dials.iter().map(|d| (d.at, d.face)).collect();
+    fit.add(&oc_cockpit::panel(low, high, &faces, dials[0].r));
     if deck.held == Held::Stick {
         let [foot, grip] = LEVER.map(|p| hips + p);
-        rod(&mut fit, foot, grip, 0.014, 0x34363c);
-        rod(&mut fit, foot.lerp(grip, 0.75), foot.lerp(grip, 1.1), 0.02, 0x17181b);
+        rod(&mut fit, foot, grip, 0.011, 0x7a7e88);
+        fit.grip(grip, grip - foot, 0.055);
     }
     fit
 }
@@ -124,24 +152,25 @@ fn column(deck: &Deck) -> Fit {
     let mut fit = Fit(default());
     let top = deck.top() - deck.foot;
     let way = top.normalize();
-    rod(&mut fit, way * -0.02, top, 0.014, 0x34363c);
+    let end = if deck.held == Held::Yoke { top - Vec3::Y * YOKE_DIPS } else { top };
+    rod(&mut fit, way * -0.02, end, 0.012, 0x7a7e88);
     if deck.held == Held::Stick {
-        rod(&mut fit, top - way * 0.06, top + way * 0.06, 0.021, 0x17181b);
+        fit.grip(top, way, 0.055);
     }
     fit
 }
 fn yoke() -> Fit {
     let mut fit = Fit(default());
-    fit.block(Vec3::new(-0.045, -0.03, -0.02), Vec3::new(0.045, 0.03, 0.02), 0x24262b, 0x3c3f46);
-    for s in [1.0, -1.0] {
-        let mut block = |a: Vec3, b: Vec3| {
-            let (a, b) = (a * Vec3::new(s, 1.0, 1.0), b * Vec3::new(s, 1.0, 1.0));
-            fit.block(a.min(b), a.max(b), 0x17181b, 0x24262b);
-        };
-        block(Vec3::new(0.04, -0.018, -0.013), Vec3::new(0.15, 0.012, 0.013));
-        block(Vec3::new(HORN.x - 0.016, -0.018, -0.015), Vec3::new(HORN.x + 0.016, 0.10, 0.015));
-    }
+    fit.add(&oc_cockpit::yoke(HORN));
     fit
+}
+impl Fit {
+    /// The grip of a stick round this place, along that way.
+    fn grip(&mut self, at: Vec3, along: Vec3, half: f32) {
+        let mut parts = Parts::default();
+        parts.add(&stick(half), Quat::from_rotation_arc(Vec3::Y, along.normalize()), at);
+        self.add(&parts);
+    }
 }
 
 /// The meshes of one model: the panel, and what moves.
@@ -162,7 +191,7 @@ pub(crate) fn show(
     mut meshes: ResMut<Assets<Mesh>>,
     crafts: Query<&Aircraft>,
     mut moves: Query<&mut Transform, With<super::Steers>>,
-    mut made: Local<HashMap<usize, Made>>,
+    (mut made, mut needle): (Local<HashMap<usize, Made>>, Local<Option<Drawn>>),
     mut shown: Local<Option<Shown>>,
 ) {
     let looks_out = game.eye.own.is_some_and(|o| o.seat.is_some());
@@ -187,14 +216,15 @@ pub(crate) fn show(
         }
         return;
     }
-    let hips = hangar.0[a.kind].spec.seats[0].at;
+    let spec = &hangar.0[a.kind].spec;
+    let (hips, speed) = (spec.seats[0].at, Face::speed(spec.top_speed));
     let (panel_drawn, column_drawn, yoke_drawn) = made.entry(a.kind).or_insert_with(|| {
         let mut dress = |fit: Fit| -> Drawn {
             let mesh: (Mesh, Aabb) = fit.0.finish();
             shapes::dress(&stage, &mut meshes, mesh)
         };
         let moving = (deck.held != Held::Bar).then(|| dress(column(deck)));
-        (dress(panel(deck, hips)), moving, (deck.held == Held::Yoke).then(|| dress(yoke())))
+        (dress(panel(deck, hips, speed)), moving, (deck.held == Held::Yoke).then(|| dress(yoke())))
     });
     let mut piece = |drawn: &Drawn, at: Transform, on: Entity| {
         commands.spawn((drawn.clone(), at, MeshTag::new(TAG_TINT | 0xff_ffff), super::Steers, ChildOf(on))).id()
@@ -204,6 +234,7 @@ pub(crate) fn show(
     let column = column_drawn.as_ref().map(|d| piece(d, foot, craft));
     let middle = Transform::from_translation(deck.top() - deck.foot).with_rotation(yoke_turns);
     let yoke = column.zip(yoke_drawn.as_ref()).map(|(on, d)| piece(d, middle, on));
+    dials::add(&mut commands, (&stage, &mut *meshes), &mut needle, panel, &clocks(deck, hips, speed));
     *shown = Some(Shown { craft, panel, column, yoke });
 }
 
@@ -277,8 +308,31 @@ mod tests {
     fn it_is_a_little_furniture() {
         for (id, i, model) in all() {
             let deck = &DECKS[i];
-            let count = panel(deck, model.spec.seats[0].at).0.triangles() + column(deck).0.triangles() + yoke().0.triangles();
-            assert!((60..200).contains(&count), "{id}: {count} triangles");
+            let count = panel(deck, model.spec.seats[0].at, Face::speed(model.spec.top_speed)).0.triangles()
+                + column(deck).0.triangles()
+                + yoke().0.triangles();
+            assert!((300..1300).contains(&count), "{id}: {count} triangles");
+            // Each has its dials on the panel, one beside the other.
+            let dials = clocks(deck, model.spec.seats[0].at, Face::speed(model.spec.top_speed));
+            assert!(matches!(dials[0].face, Face::Speed(_)) && dials[1].face == Face::Height, "{id}");
+            for d in &dials {
+                let [low, high] = deck.panel;
+                assert!(d.at.x - d.r > low.x && d.at.x + d.r < high.x && d.at.y - d.r > low.y && d.at.y + d.r < high.y, "{id}: {d:?}");
+            }
+            assert!(dials.windows(2).all(|d| d[0].at.x - d[1].at.x > d[0].r + d[1].r), "{id}");
+            // Large enough to read, and none is behind a hand, as the pilot sees it.
+            let eye = model.spec.seats[0].at + eye_over_the_hips(0.0);
+            for d in &dials {
+                assert!(d.r > 0.034, "{id}: {d:?}");
+                for hand in hands(i, &default()).map(|h| model.spec.seats[0].at + h - eye) {
+                    let to = d.at - eye;
+                    let apart = (to.x / to.z - hand.x / hand.z).abs();
+                    assert!(apart > d.r / to.z + 0.04 / hand.z, "{id}: a hand is before {:?}", d.face);
+                }
+            }
+            // The hands lie along the sticks and the horns, the thumbs up; on the bar of the ultralight inwards.
+            let ways = along(i, &default());
+            assert!(if deck.held == Held::Bar { ways == [Vec3::NEG_X, Vec3::X] } else { ways.iter().all(|w| w.y > 0.8) }, "{id}: {ways:?}");
         }
     }
 }

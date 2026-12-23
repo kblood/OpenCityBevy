@@ -1,0 +1,24 @@
+# Corner Courier on foot, and then once more from its ring for five dollars more: 115 and 120.
+wait 2
+tap backspace 3
+weather clear
+hour 12
+guard
+mission corner-courier
+wait 2
+shot courier-start
+reach 6 take the envelope
+run 455.5 21 200
+won 10
+wait 3
+shot courier-paid
+state
+run 310.2 272.7 200
+wait 2
+again
+reach 8 take the envelope
+run 455.5 21 200
+won 10
+wait 3
+shot courier-again
+state

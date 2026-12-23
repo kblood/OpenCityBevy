@@ -1,0 +1,178 @@
+# The view from the driver's seat in cars of every kind: a dashboard with a hood, two dials whose needles move, a wheel with spokes that
+# turns, and hands that are closed round its rim. What stands in the way of the road is no more than before. Then the workshop's plates
+# on a taxi, where there may be no second, painted one. Under three minutes. `first-person` has the tractor, bus, boats and aircraft; of
+# the boats one is here, for the hint that would lie on its dials.
+#   node scripts/smoke.mjs --play scripts/play/car-cockpit.txt --limit 220 --out test-results/car-cockpit
+wait 2
+tap backspace 3
+title off
+guard
+lines off
+size 2
+quality 2
+weather clear
+hour 13
+place -738.6 -8 90
+wait 3
+
+place -738.6 -8 90
+set car -734.4 -8 90 linden_saloon
+wait 0.3
+board linden_saloon 20
+stars 0
+tap z
+reads 3 WIDE VIEW
+tap z
+reads 3 OVER THE BONNET
+tap z
+reads 3 FIRST PERSON
+wait 1
+shot 01-linden
+# The needles: speed from the left up and round to the right, fuel beside it. Hardly any fuel is left, and that needle lies low.
+fuel 0.08
+hold w 2.6
+shot 02-linden-at-speed w
+hold w+a 0.7
+shot 03-linden-to-the-left w+a
+hold w+d 1
+shot 04-linden-to-the-right w+d
+hold space 2
+fuel 1
+swing 0 -0.5
+wait 0.3
+shot 05-linden-looking-down
+swing 0 0.5
+hour 22
+wait 1
+shot 06-linden-by-night
+hour 13
+# Standing beside it nothing of all that is left in the car, or in the air.
+out
+wait 1.5
+shot 07-linden-left
+sweep
+wait 0.3
+
+place -738.6 -8 90
+set car -734.4 -8 90 skarv_gt
+wait 0.3
+board skarv_gt 20
+stars 0
+wait 1
+shot 08-skarv
+out
+wait 0.3
+sweep
+wait 0.3
+
+place -738.6 -8 90
+set car -734.4 -8 90 brannock_muscle
+wait 0.3
+board brannock_muscle 20
+stars 0
+wait 1
+shot 09-brannock
+out
+wait 0.3
+sweep
+wait 0.3
+
+place -738.6 -8 90
+set car -734.4 -8 90 halden_suv
+wait 0.3
+board halden_suv 20
+stars 0
+wait 1
+shot 10-halden
+out
+wait 0.3
+sweep
+wait 0.3
+
+place -738.6 -8 90
+set car -734.4 -8 90 carter_van
+wait 0.3
+board carter_van 20
+stars 0
+wait 1
+shot 11-carter
+out
+wait 0.3
+sweep
+wait 0.3
+
+place -738.6 -8 90
+set car -731.5 -8 90 fire_engine
+wait 0.3
+board fire_engine 20
+stars 0
+wait 1
+shot 12-fire-engine
+out
+wait 0.3
+sweep
+wait 0.3
+
+place -738.6 -8 90
+set car -734.4 -8 90 police_saloon
+wait 0.3
+board police_saloon 20
+stars 0
+wait 1
+shot 13-police-saloon
+out
+wait 0.3
+sweep
+wait 0.3
+
+# ---- a boat that stands still: "F GET OFF" is under the dials, at the lower edge of the picture, and when somebody speaks between the
+# dials and the two lines. Seen from outside it is where it always was.
+place 626.4 55 0
+wait 1
+board skerry_speedboat 30
+stars 0
+reads 3 GET OFF
+wait 1.5
+shot 17-boat-stands
+speaks 9 Keep her nose into the waves, and mind the pontoon on your left when you come back in with her tonight.
+wait 1
+shot 18-boat-stands-and-somebody-speaks
+tap z
+reads 3 CLOSE VIEW
+wait 1
+shot 19-boat-from-outside
+tap z 3
+reads 3 FIRST PERSON
+out
+wait 1
+stars 0
+place -738.6 -8 90
+wait 2
+
+# ---- plates from the workshop on a taxi, behind and in front
+place -738.6 -8 90
+set car -734.4 -8 90 city_taxi
+wait 0.3
+board city_taxi 20
+stars 0
+wait 1
+shot 14-taxi
+cash 3000
+park 220.72 122.6 90
+wait 1.5
+reads 5 Tuning
+choose tuning
+reads 3 Engine
+choose number plates
+tap left
+wait 1.5
+shot 15-taxi-plate
+choose make
+tap enter
+reads 3 Fitted
+tap backspace
+tap left 6
+wait 1.5
+shot 16-taxi-plate-in-front
+tap backspace 4
+state

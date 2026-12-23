@@ -14,6 +14,7 @@ pub mod game;
 pub mod headless;
 pub mod join;
 pub mod limit;
+pub mod long;
 pub mod look;
 pub mod passenger;
 pub mod play;

@@ -223,6 +223,9 @@ pub struct Goal {
     /// A head start: the stars come only so many seconds after the goal began, or when it is done, if that is sooner.
     #[serde(default)]
     pub stars_in: f32,
+    /// The police's helicopter comes out over the player at once, and goes home when this goal ends, however it does.
+    #[serde(default)]
+    pub air: bool,
     /// Who can notice the player now. Then the tag `seen` is set and they fight.
     #[serde(default)]
     pub watchers: Vec<String>,
@@ -437,7 +440,9 @@ pub const STOPPED: f32 = 2.0;
 /// A place of an escape or a followed walk counts as reached within this.
 pub const ESCAPE_RADIUS: f32 = 18.0;
 pub const FOLLOW_RADIUS: f32 = 2.0;
-const AGAIN_BONUS: i64 = 35;
+/// What a repeated errand brings more each time, and how often that is added. The top stays under twice the first pay: a bigger one made
+/// an errand of two minutes without any risk the best paid work of the city.
+const AGAIN_BONUS: i64 = 5;
 const AGAIN_MOST: u32 = 20;
 
 impl Mission {
@@ -563,6 +568,9 @@ impl Mission {
             let sense = goal.stars_in > 0.0 && goal.stars.max(goal.stars_again) > 0 && !matches!(goal.what, What::LoseWanted { .. });
             if late && !sense {
                 return Err(wrong("a head start needs seconds and stars, and something else to do than to lose them".into()));
+            }
+            if goal.air && goal.stars.max(goal.stars_again) < 3 {
+                return Err(wrong("the helicopter only flies for three stars".into()));
             }
             let lines: &[String] = if let What::Talk { lines, .. } = &goal.what { lines } else { &[] };
             if let Some(line) = goal.says.iter().chain(lines).find(|l| !l.contains(": ")) {

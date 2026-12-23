@@ -98,6 +98,47 @@ fn a_patrol_waits_at_a_red_light() {
     assert!(at(&g) > -30.0, "at {}", at(&g));
 }
 
+/// It stood for half a minute right behind an ambulance whose crew was away, as in a queue, and held up the others.
+#[test]
+fn a_patrol_goes_round_what_was_left_in_its_lane_when_nobody_comes_and_waits_in_a_queue() {
+    for (driven, second) in [(false, false), (false, true), (true, false)] {
+        let (mut g, _, unit) = street(60.0, Vec2::new(-80.0, -98.0), FRAC_PI_2);
+        let me = g.me;
+        let mut stands = |x: f32, z: f32, velocity: Vec3, driver: Option<Entity>| {
+            let yaw = if velocity.x < 0.0 { -FRAC_PI_2 } else { FRAC_PI_2 };
+            let body = Body { at: Vec3::new(x, 0.0, z), yaw, velocity, half: Vec3::new(1.1, 1.3, 3.15) };
+            let vehicle = Vehicle { keeper: Keeper::Civilian, shape: 1.0, seats: [driver, None, None, None], ..Vehicle::default() };
+            let motion = if driver.is_some() { Motion::Guided } else { Motion::Still };
+            g.app.world_mut().spawn((body, vehicle, motion, Pedals::default(), Owner("rescue"))).id()
+        };
+        let mut there = vec![stands(-30.0, -98.0, Vec3::ZERO, driven.then_some(me))];
+        if second {
+            there.push(stands(-20.0, -98.0, Vec3::ZERO, None));
+        }
+        let comes = stands(0.0, -102.0, Vec3::X * -8.0, Some(me));
+        let plan = |g: &Game, who| {
+            let body = g.app.world().get::<Body>(who).unwrap();
+            Plan { at: flat(body.at), yaw: body.yaw, half: Vec2::new(body.half.x, body.half.z) }
+        };
+        g.run(11.0);
+        let car = plan(&g, unit);
+        let gap = -30.0 - 3.15 - car.at.x - car.half.y;
+        assert!(if driven { gap < 4.0 } else { (6.0..10.0).contains(&gap) }, "{driven} {second}: {gap} m behind it");
+        g.app.world_mut().despawn(comes);
+        for _ in 0..80 {
+            g.run(0.1);
+            let car = plan(&g, unit);
+            assert!(there.iter().all(|c| !crate::turn::overlap(&car, &plan(&g, *c))), "{second}: {car:?}");
+        }
+        let car = plan(&g, unit);
+        if driven {
+            assert!(car.at.x < -34.0, "{car:?}");
+        } else {
+            assert!(car.at.x > 0.0 && (car.at.y + 98.0).abs() < 1.0, "{second}: {car:?}");
+        }
+    }
+}
+
 #[test]
 fn a_patrol_speaks_through_the_loudspeaker_of_its_own_car() {
     let (mut g, car, unit) = street(0.0, Vec2::new(-25.0, -98.0), FRAC_PI_2);

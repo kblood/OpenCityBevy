@@ -6,8 +6,10 @@
 use glam::Vec2;
 use oc_city::export::{Bounds, BoxRow, City, Rect, Tile};
 use oc_hud::{
-    bindings::{AIR, Bindings, Brand, CAR, Capture, Caught, Chord, Controls, DOINGS, Did, FOOT, MENU, SIDES, Side},
-    canvas::{AMBER, Area, BLUE, Canvas, GREEN, LINE, Manner, PANEL, RED, WHITE, letter, width, wrap},
+    bindings::{
+        AIR, Bindings, Brand, CAR, Capture, Caught, Chord, Controls, DOINGS, Did, FOOT, MENU, NONE, RIDE, SIDES, SWIM, Side, WAYS, works_in,
+    },
+    canvas::{AMBER, Area, BLUE, Canvas, GREEN, LINE, Manner, PANEL, RED, WHITE, cut, letter, width, wrap},
     city_map::{Chart, CityMap, District, Flat, Ground, NORTH, PAD_INK, Patch},
     feed::{Feed, Rank},
     finder::FinderShown,
@@ -136,6 +138,7 @@ fn full(w: i32, h: i32, city_at: Vec2, route: &[Vec2]) -> Shown {
             who: "Mrs. Østergård".into(),
             text: "You are late. The car is round the corner, and the keys are in it. Drive carefully!".into(),
         },
+        low: false,
         dash: Some(Dash { speed: 128, gear: '3', shape: 55, fuel: Some(40) }),
         flight: Some(FlightShown { height: 1234, climb: -125, heading: 45, power: Some(58), word: "ENGINE OFF", alarm: true }),
         wheel: None,
@@ -192,6 +195,69 @@ fn no_part_draws_outside_its_place() {
         }
         alone!(map map, vitals vitals, stars stars, money money, gun gun, goal goal, notice notice, aim aim, tip tip, bar bar, prompt prompt, line lines, dash dash, flight flight);
     }
+}
+
+/// At a wheel the dials are where the bar and the prompt are otherwise: down to row 320 of 360, in the middle.
+#[test]
+fn before_dials_the_prompt_comes_down_and_leaves_nothing_behind() {
+    let city = small_city();
+    let said = ["", "Over here!", "You are late. The car is round the corner, and the keys are in it. Drive carefully!", LONG];
+    let lines = said.map(|t| LineShown { who: "Ann".into(), text: if t == LONG { LONG.repeat(3) } else { t.into() } });
+    let bar = |fill| Some(BarShown { text: "WATER IN THE BOAT".into(), fill, good: false });
+    let mut all = Vec::new();
+    for low in [true, false] {
+        for line in &lines {
+            for prompt in ["", "F  GET OFF", LONG] {
+                for bar in [None, bar(40)] {
+                    all.push(Shown { low, line: line.clone(), prompt: prompt.into(), bar, ..Default::default() });
+                }
+            }
+        }
+    }
+    for (w, h) in [(320, 180), (480, 270), (640, 360), (860, 360)] {
+        let p = Places::of(w, h);
+        for s in &all {
+            let places = p.words(s);
+            let there = [s.bar.is_some(), !s.prompt.is_empty(), !s.line.text.is_empty()];
+            for (i, a) in places.iter().enumerate().filter(|(i, _)| there[*i]) {
+                assert!(a.inside(&Area::new(p.lines.x, p.bar.y, p.lines.w, p.lines.y + p.lines.h - p.bar.y)), "{a:?} at {w}x{h}: {s:?}");
+                assert!(places[i + 1..].iter().all(|b| !a.meets(b)), "{places:?} at {w}x{h}");
+            }
+            if !s.low {
+                assert_eq!(places, [p.bar, p.prompt, p.lines]);
+            } else if h == 360 && s.line.text.len() < 100 && (s.bar.is_none() || s.prompt.len() < 20) {
+                let over = [0, 1].map(|i| if there[i] { places[i].y } else { h });
+                assert!(over.iter().all(|y| *y >= 318), "{over:?} over the dials: {s:?}");
+            }
+        }
+    }
+    // From each to each other: never anything else than what is drawn on an empty picture.
+    for (w, h) in [(320, 180), (640, 360)] {
+        let fresh: Vec<Canvas> = all
+            .iter()
+            .map(|s| {
+                let mut c = Canvas::new(w, h);
+                draw(&mut c, &city, s, None);
+                c
+            })
+            .collect();
+        for (i, from) in all.iter().enumerate() {
+            // Among those at the dials, and up from them and down again with the same words.
+            for (j, to) in all.iter().enumerate().filter(|(j, to)| from.low && to.low || i % 24 == j % 24) {
+                let mut c = fresh[i].clone();
+                draw(&mut c, &city, to, Some(from));
+                assert!(c.dots == fresh[j].dots, "{from:?} to {to:?} at {w}x{h}");
+            }
+        }
+    }
+    // Nothing is drawn again that stays as and where it is.
+    let first = Shown { bar: bar(40), ..all[8].clone() };
+    assert_eq!((first.low, first.prompt.as_str(), first.line.text.as_str()), (true, "F  GET OFF", said[1]));
+    let again = |to: Shown| draw(&mut Canvas::new(640, 360), &city, &to, Some(&first));
+    assert_eq!(again(Shown { bar: bar(41), ..first.clone() }), 1);
+    assert_eq!(again(Shown { line: LineShown { who: "Bo".into(), text: "No, here.".into() }, ..first.clone() }), 1);
+    assert_eq!(again(Shown { money: Money { cash: "$5".into(), ..Default::default() }, ..first.clone() }), 1);
+    assert_eq!(again(Shown { line: lines[2].clone(), ..first.clone() }), 3);
 }
 
 #[test]
@@ -344,11 +410,121 @@ fn the_first_keys_do_not_clash_and_can_be_read() {
     assert_eq!(did.just, ["gas"]);
     b.read(MENU, [&held(&["Escape"], &["Escape"], &[]), &Controls::default()], &mut did);
     assert!(did.now("cancel") && did.now("pause") && !did.is("enter"));
-    // Shift runs on foot and sprints on a bicycle; on a pad that is X and A together, which does not hop.
-    b.read(CAR, [&held(&["Shift"], &["Shift"], &[]), &Controls::default()], &mut did);
-    assert_eq!(did.down, ["sprint"]);
-    b.read(CAR, [&Controls::default(), &held(&["Pad.West", "Pad.South"], &["Pad.South"], &[])], &mut did);
-    assert!(did.is("sprint") && !did.is("handbrake"), "{did:?}");
+    // Shift runs on foot, sprints on a bicycle, and does nothing in a car.
+    let none = Controls::default();
+    for (place, does) in [(FOOT, "run"), (SWIM, "run"), (RIDE, "sprint"), (CAR, "")] {
+        b.read(place, [&held(&["Shift"], &["Shift"], &[]), &none], &mut did);
+        assert_eq!(did.down.join(" "), does);
+    }
+    b.read(RIDE, [&none, &held(&["Pad.LB", "Pad.South"], &["Pad.South"], &[])], &mut did);
+    assert!(did.is("sprint") && did.now("handbrake"), "it hops in a sprint: {did:?}");
+    // Two at once: the lamp's button does not change the weapon, and Start with X does not pause.
+    b.read(SWIM, [&none, &held(&["Pad.West", "Pad.Left"], &["Pad.Left"], &[])], &mut did);
+    assert_eq!(did.just, ["gun-lamp"]);
+    b.read(CAR, [&none, &held(&["Pad.West", "Pad.Start"], &["Pad.Start"], &[])], &mut did);
+    assert_eq!(did.just, ["unstick"]);
+}
+
+/// What a pad has no button for, and how its player gets there all the same.
+const NO_BUTTON: [(&str, &str); 17] = [
+    ("forward", "stick"),
+    ("back", "stick"),
+    ("left", "stick"),
+    ("right", "stick"),
+    ("wheel", "the button for the next weapon, held"),
+    ("weapon-1", "wheel"),
+    ("weapon-2", "wheel"),
+    ("weapon-3", "wheel"),
+    ("weapon-4", "wheel"),
+    ("weapon-5", "wheel"),
+    ("weapon-6", "wheel"),
+    ("weapon-7", "wheel"),
+    ("weapon-8", "wheel"),
+    ("weapon-9", "wheel"),
+    ("car-last-weapon", "wheel"),
+    ("save", "pause menu"),
+    ("load", "pause menu"),
+];
+/// These are left to the keyboard: comfort, and nothing one needs.
+const KEYS_ONLY: [&str; 5] = ["full-screen", "hide-tip", "wheel-up", "wheel-down", "click"];
+
+#[test]
+fn everything_has_a_key_and_a_way_on_a_pad() {
+    for d in &DOINGS {
+        let pedal = ["gas", "brake"].contains(&d.id);
+        assert_eq!(d.first(Side::Keys).is_none(), pedal, "{}: the pedals are the keys to go forward and back", d.id);
+        let without = NO_BUTTON.iter().any(|n| n.0 == d.id) || KEYS_ONLY.contains(&d.id);
+        assert_eq!(d.first(Side::Pad).is_none(), without, "{}", d.id);
+    }
+    assert!(NO_BUTTON.iter().map(|n| n.0).chain(KEYS_ONLY).all(|id| DOINGS.iter().any(|d| d.id == id)));
+    // Whatever one does with the hands on foot can be done in all three places where they are free, or it is meant that way.
+    let only_on_foot: Vec<_> = DOINGS.iter().filter(|d| d.place == FOOT).map(|d| d.id).collect();
+    assert_eq!(only_on_foot, ["crouch", "cover", "block"]);
+}
+
+#[test]
+fn a_way_of_moving_has_words() {
+    let of = |id: &str| works_in(DOINGS.iter().find(|d| d.id == id).unwrap());
+    assert_eq!(of("cover"), "On foot.");
+    assert_eq!(of("horn"), "On a bicycle or horse, in a car or boat.");
+    assert_eq!((of("phone"), of("map")), (String::new(), String::new()), "everywhere needs no words");
+    // One bit each, and none of them the menus.
+    assert_eq!(WAYS.iter().fold(MENU, |all, w| all + w.0), MENU | FOOT | CAR | AIR | RIDE | SWIM);
+}
+
+/// `docs/CONTROLS.md` lists every doing under the name of the controls page, with its first key and button.
+#[test]
+fn the_list_of_controls_is_whole() {
+    let doc = include_str!("../../../docs/CONTROLS.md");
+    let rows: Vec<Vec<&str>> = doc.lines().filter(|l| l.starts_with('|')).map(|l| l.split('|').map(str::trim).collect()).collect();
+    let mut missing = Vec::new();
+    for d in &DOINGS {
+        let named = |label: String, cell: &str| label.is_empty() || cell.contains(&label);
+        let [key, pad] = SIDES.map(|s| d.first(s).label());
+        let told = |r: &Vec<&str>| r.len() > 4 && r[1] == d.name && named(key.clone(), r[2]) && named(pad.clone(), r[3]);
+        if !rows.iter().any(told) {
+            missing.push(format!("| {} | {key} | {pad} |", d.name));
+        }
+    }
+    assert!(missing.is_empty(), "docs/CONTROLS.md lacks\n{}", missing.join("\n"));
+}
+
+#[test]
+fn a_trigger_held_on_getting_out_does_not_shoot() {
+    let mut b = Bindings::default();
+    let held = ["Pad.RT", "Pad.LT", "Pad.LB", "W"];
+    assert_eq!(b.surprises(&held, CAR, FOOT), ["Pad.RT", "Pad.LT"], "gas and brake would fire and aim");
+    assert_eq!(b.surprises(&held, FOOT, CAR), ["Pad.LB"], "running would aim out of the window");
+    assert_eq!(b.surprises(&held, FOOT, SWIM), Vec::<&str>::new(), "the same there");
+    assert_eq!(b.surprises(&["Mouse.Left", "Mouse.Right"], CAR, AIR), Vec::<&str>::new(), "they fire everywhere");
+    b.set("fire", Side::Keys, Chord::parse("W").unwrap());
+    assert_eq!(b.surprises(&["W"], CAR, FOOT), ["W"], "by the player's own keys");
+}
+
+#[test]
+fn a_switch_gives_way_to_the_players_key() {
+    let of = |keys: serde_json::Value| Bindings::from_json(&serde_json::json!({ "keys": keys })).0;
+    let b = of(serde_json::json!({ "phone": "N" }));
+    assert_eq!((b.get("next-hour", Side::Keys), b.label("unstick", Side::Keys)), (NONE, "U".into()));
+    // On foot only: up in the air the key is still free.
+    let b = of(serde_json::json!({ "cover": "U" }));
+    assert_eq!((b.get("unstick", Side::Keys), b.label("air-unstick", Side::Keys)), (NONE, "U".into()));
+    let b = of(serde_json::json!({ "phone": "N", "next-hour": "T" }));
+    assert_eq!(b.label("next-hour", Side::Keys), "T", "one that was put elsewhere stays there");
+}
+
+#[test]
+fn own_keys_and_buttons_come_back_from_the_file() {
+    let path = std::env::temp_dir().join(format!("oc-hud-{}", std::process::id())).join("settings.json");
+    let mut own = Bindings::default();
+    own.set("enter", Side::Keys, Chord::parse("G").unwrap());
+    own.set("enter", Side::Pad, Chord::parse("Pad.West+Pad.South").unwrap());
+    own.set("gas", Side::Pad, Chord::parse("Pad.RB").unwrap());
+    own.set("horn", Side::Pad, NONE);
+    settings::write(&path, &Settings::default(), &own).unwrap();
+    let (_, back, problems) = settings::read(&path);
+    _ = std::fs::remove_dir_all(path.parent().unwrap());
+    assert_eq!((back, problems.len()), (own, 0), "{problems:?}");
 }
 
 #[test]
@@ -383,6 +559,14 @@ fn a_new_key_is_caught() {
     assert_eq!(c.step([&none, &held(&["Pad.South"], &["Pad.South"], &[])]), Caught::Waiting);
     assert_eq!(c.step([&held(&["Shift"], &["Shift"], &[]), &none]), Caught::Waiting);
     assert_eq!(c.step([&held(&["Shift", "G"], &["G"], &[]), &none]), Caught::Chord(Chord::parse("Shift+G").unwrap()));
+    // Both at once, in whatever order the pad tells them.
+    let both = held(&["Pad.South", "Pad.West"], &["Pad.South", "Pad.West"], &[]);
+    let mut c = Capture::new("horn", Side::Pad);
+    assert_eq!(c.step([&none, &both]), Caught::Chord(Chord::parse("Pad.West+Pad.South").unwrap()));
+    // One of those that are held for others counts when it is let go alone.
+    let mut c = Capture::new("horn", Side::Pad);
+    assert_eq!(c.step([&none, &held(&["Pad.RB"], &["Pad.RB"], &[])]), Caught::Waiting);
+    assert_eq!(c.step([&none, &held(&[], &[], &["Pad.RB"])]), Caught::Chord(Chord::parse("Pad.RB").unwrap()));
     let mut c = Capture::new("horn", Side::Pad);
     assert_eq!(c.step([&held(&["Escape"], &["Escape"], &[]), &none]), Caught::Cancelled);
 }
@@ -403,11 +587,30 @@ fn hints_name_the_players_own_keys() {
     assert_eq!(b.rekey(dog, Side::Pad, FOOT), "PRESS B FAST TO SHAKE OFF THE DOG  30 %     X  GIVE UP");
     assert_eq!((b.rekey("E  SKIP", Side::Keys, AIR), b.rekey("E  SKIP", Side::Pad, AIR)), ("R  SKIP".into(), "B  SKIP".into()));
     assert_eq!(b.rekey("{interact}  TALK · {enter}  GET OUT", Side::Pad, AIR), "B  TALK · Y  GET OUT");
-    assert!(b.takes("G") && b.takes("Up") && !b.takes("N") && !b.takes("Enter"), "no menu keys");
-    b.set("phone", Side::Keys, Chord::parse("Ctrl+N").unwrap());
-    assert!(b.takes("N") && b.takes("Ctrl"));
     assert_eq!(b.say("{enter} and {save}{", Side::Pad), "Y and F5{", "no pad button: the key is named");
     assert_eq!(b.say("Hold {wheel}", Side::Pad), "Hold Pad right", "held, the button for the next weapon opens the wheel");
+}
+
+#[test]
+fn a_text_means_what_the_player_does_now() {
+    let b = Bindings::default();
+    let says = |text: &str, side: Side, place: u8| b.say_in(text, side, place);
+    let on_a_pad = [
+        ("{forward} and {back}", FOOT, "Stick up and Stick down"),
+        ("{forward} and {back}", CAR, "RT and LT"),
+        ("{forward} and {back}", RIDE, "Stick up and Stick down"),
+        ("{crouch} dives", SWIM, "RB dives"),
+        ("{crouch}", FOOT, "L3"),
+        ("{run}, {aim}, {fire}", RIDE, "LB, LT, RT"),
+        ("{aim}, {fire}, {interact}", AIR, "X, A, B"),
+        ("Hold {wheel}", CAR, "Hold Pad left"),
+        ("{look-behind}", CAR, "R3"),
+    ];
+    for (text, place, shown) in on_a_pad {
+        assert_eq!(says(text, Side::Pad, place), shown, "{text} in {place}");
+    }
+    assert_eq!(says("{forward}, {crouch}", Side::Keys, SWIM), "W, C");
+    assert_eq!(b.rekey("F  GET OFF · SPACE  JUMP", Side::Pad, RIDE), "Y  GET OFF · A  JUMP");
 }
 
 #[test]
@@ -457,6 +660,9 @@ fn one_press_runs_aims_and_crouches_until_the_next() {
     assert!(step(&["air-aim"], air, [true; 3]).is("air-aim") && step(&[], air, [true; 3]).is("air-aim"));
     assert!(!step(&["air-aim"], air, [true; 3]).is("air-aim"));
     assert!(!step(&[], foot, [true; 3]).is("aim"), "getting out ends it");
+    let ride = Way { place: RIDE, ..foot };
+    assert!(step(&["sprint"], ride, [true; 3]).is("sprint") && step(&[], ride, [true; 3]).is("sprint"), "on a bicycle too");
+    assert!(!step(&[], foot, [true; 3]).is("run"), "but not on the feet after it");
     assert!(step(&["run"], foot, [false; 3]).is("run") && !step(&[], foot, [false; 3]).is("run"), "held as usual");
 }
 
@@ -564,7 +770,7 @@ fn pages_open_change_things_and_close() {
         };
     }
     pages.show(Page::Title);
-    assert_eq!(press!(Nav::Accept, &[]), None, "nothing to continue");
+    assert_eq!(press!(Nav::Accept, &[]), Some(Do::NewGame), "nothing to continue");
     assert_eq!(press!(Nav::Accept, &saves), Some(Do::Continue));
     assert_eq!(press!(Nav::Cancel, &saves), None, "the title stays");
     press!(Nav::Down, &saves);
@@ -597,6 +803,123 @@ fn pages_open_change_things_and_close() {
     let mut desk = Desk { settings: &mut settings, bindings: &mut bindings, saves: &saves, no_save: "" };
     assert_eq!(pages.caught(Caught::Chord(Chord::parse("I").unwrap()), &mut desk), Some(Do::Changed));
     assert_eq!((bindings.label("forward", Side::Keys), pages.capture.is_none()), ("I".into(), true));
+}
+
+/// Opens a page over the pause menu, or that menu itself, and points at the row with this text.
+fn paused_at(page: Page, text: &str, desk: &Desk) -> Pages {
+    let mut pages = Pages::default();
+    pages.show(Page::Pause);
+    if page != Page::Pause {
+        pages.show(page);
+    }
+    let row = pages.sheet(desk).unwrap().rows.iter().position(|r| r.text == text).unwrap();
+    pages.point(row, None);
+    pages
+}
+
+#[test]
+fn what_loses_the_game_is_asked_first() {
+    let (mut settings, mut bindings, saves) = (Settings::default(), Bindings::default(), saves());
+    let mut desk = Desk { settings: &mut settings, bindings: &mut bindings, saves: &saves, no_save: "" };
+    let rows = [
+        (Page::Pause, "Main menu", Do::ToTitle),
+        (Page::Pause, "Quit", Do::Quit),
+        (Page::Load, "Day 3, 09:05", Do::Load("2".into())),
+        (Page::Settings, "All back to normal", Do::Changed),
+    ];
+    for (page, text, order) in rows {
+        let mut pages = paused_at(page, text, &desk);
+        assert_eq!(pages.press(Nav::Accept, &mut desk), None, "{text}");
+        assert!(pages.sheet(&desk).unwrap().note.contains("Press again"), "{text}");
+        assert_eq!(pages.press(Nav::Accept, &mut desk), Some(order), "{text}");
+    }
+}
+
+#[test]
+fn a_question_is_over_when_the_player_goes_elsewhere_or_back() {
+    let (mut settings, mut bindings) = (Settings::default(), Bindings::default());
+    let mut desk = Desk { settings: &mut settings, bindings: &mut bindings, saves: &[], no_save: "" };
+    let mut pages = paused_at(Page::Pause, "Quit", &desk);
+    let quit = pages.sheet(&desk).unwrap().chosen;
+    // By the keys and back again.
+    for nav in [Nav::Accept, Nav::Up, Nav::Down, Nav::Accept] {
+        assert_eq!(pages.press(nav, &mut desk), None);
+    }
+    // Back is a no, and the menu stays.
+    assert_eq!((pages.press(Nav::Cancel, &mut desk), pages.open()), (None, Some(Page::Pause)));
+    assert_eq!(pages.sheet(&desk).unwrap().note, "");
+    // By the mouse. Lying still on the row it changes nothing.
+    pages.press(Nav::Accept, &mut desk);
+    pages.point(quit, None);
+    assert_ne!(pages.sheet(&desk).unwrap().note, "");
+    pages.point(quit - 1, None);
+    pages.point(quit, None);
+    assert_eq!(pages.sheet(&desk).unwrap().note, "");
+    assert_eq!(pages.press(Nav::Accept, &mut desk), None, "it asks anew");
+    // Closed and opened again.
+    pages.close_all();
+    pages.show(Page::Pause);
+    pages.point(quit, None);
+    assert_eq!(pages.press(Nav::Accept, &mut desk), None);
+    assert_eq!(pages.press(Nav::Cancel, &mut desk), None);
+    assert_eq!(pages.press(Nav::Cancel, &mut desk), Some(Do::Resume), "the next one leaves");
+}
+
+#[test]
+fn every_page_names_the_key_back_on_both_sides() {
+    let (mut settings, mut bindings, saves) = (Settings::default(), Bindings::default(), saves());
+    let desk = Desk { settings: &mut settings, bindings: &mut bindings, saves: &saves, no_save: "" };
+    let pages = [Page::Load, Page::Pause, Page::Settings, Page::Controls, Page::Record, Page::Help];
+    for page in pages.into_iter().chain(SECTIONS.map(Page::Section)) {
+        for (side, back) in [(Side::Keys, "Esc: back"), (Side::Pad, "B: back")] {
+            let mut pages = Pages::default();
+            pages.side = side;
+            pages.show(page);
+            let sheet = pages.sheet(&desk).unwrap();
+            assert!(sheet.hint.contains(back), "{page:?}: {}", sheet.hint);
+            for (w, h) in SIZES {
+                assert!(width(&sheet.hint) <= sheet.places(w, h).hint.w, "{page:?} at {w}x{h}: {}", sheet.hint);
+            }
+        }
+    }
+}
+
+#[test]
+fn the_list_beside_the_map_has_room_for_every_name() {
+    for (w, h) in SIZES {
+        let side = map_places(w, h).1;
+        for (icon, name) in ICONS {
+            assert_eq!(cut(name, side.w - 18), name, "{icon:?} at {w}x{h}");
+        }
+    }
+}
+
+#[test]
+fn a_page_opens_at_the_first_row_that_can_be_chosen() {
+    let (mut settings, mut bindings) = (Settings::default(), Bindings::default());
+    let [good, bad] = [true, false].map(|good| saves().into_iter().find(|s| s.good == good).unwrap());
+    let mut chosen = |saves: &[SaveSlot], page: Page, navs: &[Nav]| {
+        let mut desk = Desk { settings: &mut settings, bindings: &mut bindings, saves, no_save: "" };
+        let mut pages = Pages::default();
+        pages.show(page);
+        navs.iter().for_each(|n| _ = pages.press(*n, &mut desk));
+        let sheet = pages.sheet(&desk).unwrap();
+        assert!(!sheet.rows[sheet.chosen].greyed, "{page:?}");
+        sheet.rows[sheet.chosen].text.clone()
+    };
+    assert_eq!(chosen(&[], Page::Title, &[]), "New game");
+    assert_eq!(chosen(std::slice::from_ref(&bad), Page::Title, &[]), "New game");
+    assert_eq!(chosen(std::slice::from_ref(&good), Page::Title, &[]), "Continue");
+    // From there on, past what is greyed and round.
+    assert_eq!(chosen(&[], Page::Title, &[Nav::Down]), "Watch the intro");
+    assert_eq!(chosen(&[], Page::Title, &[Nav::Up]), "Quit");
+    assert_eq!(chosen(&[], Page::Title, &[Nav::Up, Nav::Down]), "New game");
+    assert_eq!(chosen(&[], Page::Title, &[Nav::PageDown, Nav::PageUp]), "New game");
+    // The newest save is damaged.
+    assert_eq!(chosen(&[bad, good.clone()], Page::Load, &[]), good.text);
+    for page in [Page::Pause, Page::Settings, Page::Controls, Page::Help].into_iter().chain(SECTIONS.map(Page::Section)) {
+        chosen(&[], page, &[]);
+    }
 }
 
 #[test]
@@ -637,6 +960,19 @@ fn the_controls_page_tells_of_clashes_on_both_sides() {
     assert_eq!(pages.sheet(&desk).unwrap().note, "On the keys also: Headlights.");
     pages.point(at, Some(0));
     assert_eq!(pages.sheet(&desk).unwrap().note, "Also used for: Headlights.");
+    pages.point(at + 1, Some(0));
+    let sheet = pages.sheet(&desk).unwrap();
+    assert_eq!((sheet.rows[at + 1].text.as_str(), sheet.note.as_str()), ("Headlights", "Also used for: Horn."));
+    // The line at the end sets it all back, and is grey once there is nothing to set back.
+    let back = sheet.rows.iter().position(|r| r.text == "All back to normal").unwrap();
+    pages.point(back, None);
+    assert_eq!(pages.press(Nav::Accept, &mut desk), None, "it asks first");
+    assert!(desk.bindings.changed() && pages.sheet(&desk).unwrap().note.ends_with("Press again."));
+    assert_eq!(pages.press(Nav::Accept, &mut desk), Some(Do::Changed));
+    let sheet = pages.sheet(&desk).unwrap();
+    assert!(sheet.rows[back].greyed && !sheet.rows.iter().any(|r| r.warn) && !desk.bindings.changed());
+    pages.point(at, Some(0));
+    assert_eq!(pages.sheet(&desk).unwrap().note, "On a bicycle or horse, in a car or boat.");
     pages.point(0, None);
     pages.press(Nav::PageDown, &mut desk);
     assert_eq!(pages.sheet(&desk).unwrap().chosen, 8);
@@ -828,7 +1164,7 @@ fn marks_give_way_and_can_be_pointed_at() {
     let map = MapView { centre: Vec2::ZERO, scale: 1.0 };
     let (x, y) = MapView::middle(w, h);
     let marks = [10.0, 13.0].map(|x| Mark { at: Vec2::new(x, 0.0), icon: Icon::Shop, far: false });
-    assert_eq!(map.mark_at(&marks, (x + 12, y), w, h), Some(&marks[1]));
+    assert_eq!(map.mark_at(&marks, (x + 13, y), w, h), Some(&marks[1]));
     assert_eq!(map.mark_at(&marks, (x - 20, y), w, h), None);
     let lines = [Track { name: "Line 2".into(), ink: BLUE, path: vec![Vec2::new(-90.0, 30.0), Vec2::new(90.0, 30.0)] }];
     assert_eq!(map.line_at(&lines, (x + 40, y + 31), w, h).map(|l| l.name.as_str()), Some("Line 2"));
@@ -836,6 +1172,26 @@ fn marks_give_way_and_can_be_pointed_at() {
     let side = map_places(w, h).1;
     let rows = [6, 19, 32, 45].map(|down| kind_at(2, (side.x + 20, side.y + down), w, h));
     assert_eq!(rows, [None, Some(0), Some(1), None], "the first row is the player");
+}
+
+#[test]
+fn the_mark_under_the_cross_is_always_drawn() {
+    let city = small_city();
+    let (w, h) = (480, 270);
+    let marks = [0.0, 3.0].map(|x| Mark { at: Vec2::new(x, 0.0), icon: Icon::Shop, far: false }).to_vec();
+    let (x, y) = MapView::middle(w, h);
+    // The colour in the right half of the second shop, which the first one does not reach.
+    let ink = |centre: f32, right: i32| {
+        let view = MapView { centre: Vec2::new(centre, 0.0), scale: 1.0 };
+        let mut c = Canvas::new(w as usize, h as usize);
+        MapShown { view, player: Vec2::new(-100.0, 0.0), marks: marks.clone(), ..Default::default() }.draw(&mut c, &city);
+        let i = ((y * w + x + right) * 4) as usize;
+        [c.dots[i], c.dots[i + 1], c.dots[i + 2], c.dots[i + 3]]
+    };
+    let shop = [143, 209, 106, 255];
+    assert_eq!(ink(3.0, 2), shop, "the cross is on it");
+    assert_ne!(ink(-20.0, 25), shop, "elsewhere it gives way to the shop that is nearer to the player");
+    assert_eq!(ink(-20.0, 20), shop);
 }
 
 #[test]
@@ -1404,7 +1760,7 @@ fn every_screen_is_drawn_quickly_enough() {
                 search: Some(Search { at: route.path[0] + 50.0, radius: 80.0, ink: BLUE }),
                 grounds: Vec::new(),
                 status: "Downtown  -  Marker, 640 m".into(),
-                hint: Bindings::default().say("Click: mark  Wheel: zoom  {legend}: list  {map}: back", Side::Keys),
+                hint: Bindings::default().say("Click: mark  Wheel: zoom  {legend}: list  {mark-after}: next  {cancel}: back", Side::Keys),
             };
             let t = Instant::now();
             map.draw(&mut c, &city);
@@ -1449,4 +1805,31 @@ fn a_contact_is_heard_out_on_the_phone() {
         }
     }
     assert!(jobs > 30, "{jobs} jobs");
+}
+
+#[test]
+fn a_line_that_is_walked_in_part_has_the_same_dots() {
+    // Kept inside a small area, once walked whole and once only there.
+    let area = Area::new(20, 30, 50, 40);
+    let mut seed = 7u32;
+    let mut next = || {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        ((seed >> 8) % 14_400) as f32 / 16.0 - 400.0
+    };
+    for n in 0..3000 {
+        let (from, to) = ((next(), next()), (next(), next()));
+        let to = match n % 10 {
+            0 => (from.0, to.1),
+            1 => (to.0, from.1),
+            2 => from,
+            _ => to,
+        };
+        let thick = 1 + n % 6;
+        let [a, b] = [Area::new(-9000, -9000, 18_000, 18_000), area].map(|walked| {
+            let mut c = Canvas::new(100, 100);
+            c.line_in(walked, from, to, thick, [200, 100, 50, 90], |x, y| area.holds(x, y));
+            c.dots
+        });
+        assert!(a == b, "{from:?} to {to:?}, {thick} thick");
+    }
 }

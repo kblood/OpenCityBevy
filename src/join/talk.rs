@@ -137,6 +137,11 @@ pub fn stars(
     }
 }
 
+/// The helicopter that a mission sends for.
+pub fn air_unit(asked: Res<missions::AirUnit>, mut send: ResMut<police::SendAir>) {
+    send.set_if_neq(police::SendAir(asked.0.map(|c| police::AirCall { at: c.at, velocity: c.velocity })));
+}
+
 /// Combat takes the arrested player to the station; the police only do so when nobody else does.
 pub fn cuffs(mut cuffed: MessageReader<police::Cuffed>, mut tell: MessageWriter<combat::Cuffed>) {
     for c in cuffed.read() {
@@ -277,12 +282,13 @@ pub fn fires(
             water.remove(&i.car);
         }
     }
+    // One that is gone needs no more.
+    water.retain(|car, _| cars.contains(*car));
     for w in poured.read() {
+        let Ok(mut d) = cars.get_mut(w.car) else { continue };
         let so_far = water.entry(w.car).or_default();
         *so_far += w.seconds;
-        if (*so_far >= WATER || w.out)
-            && let Ok(mut d) = cars.get_mut(w.car)
-        {
+        if *so_far >= WATER || w.out {
             water.remove(&w.car);
             if d.on_fire() {
                 put_out(&mut d);
@@ -491,7 +497,7 @@ pub fn volumes(settings: Res<hud::Settings>, mut volumes: ResMut<sound::Volumes>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy::ecs::system::RunSystemOnce;
+    use bevy::ecs::system::{RunSystemOnce, SystemState};
 
     #[test]
     fn the_chosen_views_are_kept_and_come_back() {
@@ -509,6 +515,49 @@ mod tests {
         app.update();
         let settings = app.world().resource::<hud::Settings>();
         assert_eq!((settings.foot_view, settings.car_view, game(&app)), (0, 4, (0, 4)));
+    }
+
+    #[test]
+    fn the_police_hear_where_a_mission_sends_the_helicopter_and_when_no_longer() {
+        let mut app = App::new();
+        app.init_resource::<missions::AirUnit>().init_resource::<police::SendAir>().add_systems(Update, air_unit);
+        let (at, velocity) = (Vec2::new(980.0, -26.0), Vec2::X * 19.0);
+        for call in [Some(missions::AirCall { at, velocity }), None] {
+            app.world_mut().resource_mut::<missions::AirUnit>().0 = call;
+            app.update();
+            let sent = app.world().resource::<police::SendAir>().0;
+            assert_eq!(sent, call.map(|_| police::AirCall { at, velocity }));
+        }
+    }
+
+    #[test]
+    fn two_seconds_of_water_put_a_fire_out_and_a_car_that_is_gone_is_forgotten() {
+        type Asked<'w, 's> = (
+            MessageReader<'w, 's, missions::Ignite>,
+            MessageReader<'w, 's, missions::Douse>,
+            Query<'w, 's, &'static mut Damage>,
+            Local<'s, HashMap<Entity, f32>>,
+        );
+        let mut world = World::new();
+        world.init_resource::<Messages<missions::Ignite>>();
+        world.init_resource::<Messages<missions::Douse>>();
+        let [wet, gone] = [(); 2].map(|()| world.spawn(Damage::default()).id());
+        let mut state = SystemState::<Asked>::new(&mut world);
+        let mut frame = |world: &mut World, poured: &[Entity]| {
+            for &car in poured {
+                world.write_message(missions::Douse { car, seconds: 1.2, out: false });
+            }
+            let (lit, poured, cars, water) = state.get_mut(world).unwrap();
+            fires(lit, poured, cars, water);
+            state.get_mut(world).unwrap().3.len()
+        };
+        world.write_message(missions::Ignite { car: wet, seconds: 60.0 });
+        assert_eq!(frame(&mut world, &[wet, gone]), 2);
+        assert!(world.get::<Damage>(wet).unwrap().on_fire());
+        world.despawn(gone);
+        // Water still comes for it, and the other one has had enough.
+        assert_eq!(frame(&mut world, &[wet, gone]), 0);
+        assert!(!world.get::<Damage>(wet).unwrap().on_fire());
     }
 
     #[test]

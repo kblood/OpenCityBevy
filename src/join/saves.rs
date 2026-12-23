@@ -118,7 +118,7 @@ pub fn book(
     }
     *was_paused = paused;
     if saving.read().count() > 0 {
-        // The file is written one frame after the parts.
+        // The file goes to the disk one frame after the parts.
         *wait = Some(2);
     }
     if started.read().count() > 0 {
@@ -134,6 +134,8 @@ pub fn book(
     }
     match wait {
         None => {}
+        // While somebody plays, no frame waits for the disk.
+        Some(0) if !paused && slots.0.is_writing() => {}
         Some(0) => {
             *wait = None;
             book.slots = read(&slots.0);
@@ -150,7 +152,7 @@ pub fn read(store: &Store) -> Vec<SaveSlot> {
             match store.read(slot) {
                 Ok(f) => {
                     let minutes = (f.hour * 60.0) as u32;
-                    let text = format!("{}: day {}, {:02}:{:02}, {}", title(slot), f.day, minutes / 60, minutes % 60, f.place);
+                    let text = format!("{}: day {}, {:02}:{:02}, {}", title(slot), f.day + 1, minutes / 60, minutes % 60, f.place);
                     Some((f.saved, SaveSlot { id, text, right: format!("${}", f.cash), good: true }))
                 }
                 Err(oc_economy::save::Bad::Missing) => None,

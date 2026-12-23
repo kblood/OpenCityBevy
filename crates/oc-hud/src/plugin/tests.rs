@@ -9,6 +9,7 @@ fn app() -> App {
         .init_asset::<Image>()
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(50)))
         .insert_resource(SettingsFile(None))
+        .insert_resource(GameVersion("0.5.28".into()))
         .configure_sets(Update, (Phase::Input, Phase::Think, Phase::React, Phase::Show).chain())
         // Without Bevy's own input plugin, which would clear what a test presses.
         .init_resource::<ButtonInput<KeyCode>>()
@@ -49,6 +50,12 @@ fn change(app: &mut App, change: impl Fn(&mut ButtonInput<KeyCode>)) {
 }
 fn press(app: &mut App, key: KeyCode) {
     change(app, |k| k.press(key));
+}
+
+/// Down and up again.
+fn strike(app: &mut App, key: KeyCode) {
+    press(app, key);
+    change(app, |k| k.release(key));
 }
 
 fn screen(app: &App) -> &Screen {
@@ -184,11 +191,33 @@ fn another_systems_menu_gets_menu_keys_and_is_drawn() {
 
 #[test]
 fn a_menu_that_wants_an_answer_offers_no_way_back() {
-    let hint = |owner: &str| {
+    let hint = |owner: &str, side| {
         let menu = Menu { owner: owner.into(), ..Default::default() };
-        their_sheet(&menu, None, &MenuPicture::default(), &Mirror::default(), &Bindings::default(), Side::Pad).hint
+        their_sheet(&menu, None, &MenuPicture::default(), &Mirror::default(), &Bindings::default(), side).hint
     };
-    assert_eq!((hint("shop").as_str(), hint(Menu::MUST_CHOOSE).as_str()), ("A: choose  B: back", "A: choose"));
+    assert_eq!((hint("shop", Side::Pad).as_str(), hint(Menu::MUST_CHOOSE, Side::Pad).as_str()), ("A: choose  B: back", "A: choose"));
+    assert_eq!(
+        (hint("shop", Side::Keys).as_str(), hint(Menu::MUST_CHOOSE, Side::Keys).as_str()),
+        ("Enter: choose  Esc: back", "Enter: choose")
+    );
+}
+
+#[test]
+fn menus_of_others_name_the_keys_and_write_money_alike() {
+    let row = |right: &str| MenuRow { text: "A bow".into(), right: right.into(), greyed: false };
+    let menu = Menu {
+        owner: "lodge".into(),
+        rows: vec![row("$1150"), row("+$62"), row("On your map")],
+        note: "Call it off? {accept}: yes  {cancel}: no. It cost $20500.".into(),
+        ..Default::default()
+    };
+    let sheet = |side| their_sheet(&menu, None, &MenuPicture::default(), &Mirror::default(), &Bindings::default(), side);
+    assert_eq!(sheet(Side::Keys).note, "Call it off? Enter: yes  Esc: no. It cost $20,500.");
+    assert!(sheet(Side::Pad).note.starts_with("Call it off? A: yes  B: no."));
+    assert_eq!(sheet(Side::Pad).rows.iter().map(|r| r.right.clone()).collect::<Vec<_>>(), ["$1,150", "+$62", "On your map"]);
+    for (from, to) in [("$1,150 and $999", "$1,150 and $999"), ("$1234567", "$1,234,567"), ("9000 m, $1.62", "9000 m, $1.62"), ("$", "$")] {
+        assert_eq!(commas(from), to);
+    }
 }
 
 #[test]
@@ -250,8 +279,10 @@ fn facts_show_and_only_changes_touch_the_picture() {
     app.world_mut().write_message(Setback { arrested: false });
     app.world_mut().resource_mut::<Wallet>().cash = 620;
     app.world_mut().resource_mut::<Wanted>().stars = 2;
+    app.world_mut().resource_mut::<LooksOut>().0 = true;
     assert!(changed(&mut app));
     let Screen::Play(shown) = screen(&app) else { panic!("not playing") };
+    assert!(shown.low);
     assert_eq!((shown.notice.text.as_str(), shown.money.change.as_str(), shown.stars.lit), ("Hello", "+$120", 2));
 
     app.world_mut().write_message(Setback { arrested: true });
@@ -260,7 +291,7 @@ fn facts_show_and_only_changes_touch_the_picture() {
     app.world_mut().resource_mut::<AtTitle>().0 = true;
     app.update();
     let Screen::Sheet(sheet) = screen(&app) else { panic!("no title") };
-    assert_eq!(sheet.look, Look::Title);
+    assert_eq!((sheet.look, sheet.corner.as_str()), (Look::Title, "0.5.28"));
     app.world_mut().write_message(Saving);
     app.update();
     assert!(app.world().resource::<SaveParts>().0.contains_key("hud"));
@@ -351,6 +382,66 @@ fn a_pad_alone_works_the_map() {
 }
 
 #[test]
+fn the_list_leads_from_one_mark_of_a_kind_to_the_next() {
+    let mut app = app();
+    let blip = |x: f32, icon| Blip { at: Vec3::new(x, 0.0, 0.0), icon, far: false };
+    let blips = [
+        ("economy/market", blip(4.0, BlipIcon::Shop)),
+        ("economy/car/7", blip(-9.0, BlipIcon::Car)),
+        ("water.boat", blip(8.0, BlipIcon::Car)),
+        ("economy/armory", blip(-3.0, BlipIcon::Shop)),
+    ];
+    app.insert_resource(Blips(blips.map(|(key, blip)| (key.to_owned(), blip)).into_iter().collect()));
+    let names = [("economy/market", "Corner Market"), ("water.boat", "Your boat")].map(|(key, name)| (key.to_owned(), name.to_owned()));
+    app.insert_resource(MapNames(names.into_iter().collect()));
+    // The made-up city is small, and the map keeps to it.
+    app.world_mut().resource_mut::<Hud>().city.reach = (Vec2::splat(-50.0), Vec2::splat(50.0));
+    let looks = |app: &App| {
+        let Screen::Map(map) = screen(app) else { panic!("no map") };
+        (map.view.centre.x.round() as i32, map.status.split("  -  ").next().unwrap_or_default().to_owned())
+    };
+    strike(&mut app, KeyCode::KeyM);
+    strike(&mut app, KeyCode::Period);
+    assert_eq!(looks(&app), (-3, "Shop".to_owned()), "the nearest of all, and nobody has named it");
+    strike(&mut app, KeyCode::Period);
+    assert_eq!(looks(&app), (4, "Corner Market".to_owned()));
+    // The second row of the list is that of the cars.
+    strike(&mut app, KeyCode::Tab);
+    strike(&mut app, KeyCode::ArrowDown);
+    for expected in [(8, "Your boat"), (-9, "Your car"), (8, "Your boat")] {
+        strike(&mut app, KeyCode::Period);
+        assert_eq!(looks(&app), (expected.0, expected.1.to_owned()));
+    }
+    strike(&mut app, KeyCode::Comma);
+    assert_eq!(looks(&app).0, -9);
+    // Escape leaves the list first and then the map.
+    strike(&mut app, KeyCode::Escape);
+    assert!(matches!(screen(&app), Screen::Map(map) if map.focus.is_none()));
+    strike(&mut app, KeyCode::Escape);
+    assert!(matches!(screen(&app), Screen::Play(_)));
+}
+
+#[test]
+fn the_keys_under_the_map_have_room_on_the_smallest_picture() {
+    let mut app = app();
+    app.world_mut().resource_mut::<HudPicture>().size = UVec2::new(320, 180);
+    let pad = app.world_mut().spawn(Gamepad::default()).id();
+    let hint = |app: &App| {
+        let Screen::Map(map) = screen(app) else { panic!("no map") };
+        assert!(crate::canvas::width(&map.hint) <= 320 - 8, "{}", map.hint);
+        map.hint.clone()
+    };
+    strike(&mut app, KeyCode::KeyM);
+    assert!(hint(&app).ends_with("Esc: back") && hint(&app).contains(": next"));
+    strike(&mut app, KeyCode::Tab);
+    assert!(hint(&app).contains(": next"));
+    tap(&mut app, pad, GamepadButton::East);
+    assert!(hint(&app).ends_with("B: back"));
+    tap(&mut app, pad, GamepadButton::North);
+    assert!(hint(&app).contains("RB: next"));
+}
+
+#[test]
 fn a_stick_rests_in_its_dead_zone_and_a_lost_pad_pauses() {
     let mut app = app();
     let pad = app.world_mut().spawn(Gamepad::default()).id();
@@ -429,6 +520,192 @@ fn a_trigger_held_since_the_map_gives_no_gas() {
     app.world_mut().get_mut::<Gamepad>(pad).unwrap().digital_mut().press(GamepadButton::LeftTrigger);
     assert_eq!(pull(&mut app, 0.9), 0.0);
     assert!(app.world().resource::<Pressed>().now(Action::Horn));
+}
+
+/// Holds these buttons of a pad down from now on, and lets go of the others.
+fn hold(app: &mut App, pad: Entity, buttons: &[GamepadButton]) {
+    let mut there = app.world_mut().get_mut::<Gamepad>(pad).unwrap();
+    let old: Vec<_> = there.digital().get_pressed().copied().filter(|b| !buttons.contains(b)).collect();
+    there.digital_mut().clear();
+    old.into_iter().for_each(|b| there.digital_mut().release(b));
+    buttons.iter().for_each(|b| there.digital_mut().press(*b));
+    app.update();
+}
+
+/// The stick at once, as far as it goes.
+fn lean(app: &mut App, pad: Entity, axes: [GamepadAxis; 2], to: Vec2) {
+    let mut there = app.world_mut().get_mut::<Gamepad>(pad).unwrap();
+    there.analog_mut().set(GamepadInput::Axis(axes[0]), to.x);
+    there.analog_mut().set(GamepadInput::Axis(axes[1]), to.y);
+    app.update();
+}
+const LEFT: [GamepadAxis; 2] = [GamepadAxis::LeftStickX, GamepadAxis::LeftStickY];
+
+#[test]
+fn a_bicycle_and_a_horse_go_by_the_stick() {
+    let mut app = app();
+    let player = app.world_mut().query_filtered::<Entity, With<Player>>().single(app.world()).unwrap();
+    let bicycle = app.world_mut().spawn(Vehicle { model: "tallow_city".into(), ..Default::default() }).id();
+    let horse = app.world_mut().spawn((Vehicle::default(), OffRoad::Horse)).id();
+    let car = app.world_mut().spawn(Vehicle::default()).id();
+    let pad = app.world_mut().spawn(Gamepad::default()).id();
+    for (seat, goes) in [(bicycle, Vec2::ONE), (horse, Vec2::ONE), (car, Vec2::new(0.707, 0.0))] {
+        app.world_mut().entity_mut(player).insert(Seated { car: seat, seat: 0 });
+        lean(&mut app, pad, LEFT, Vec2::splat(0.8));
+        let step = app.world().resource::<Pressed>().step;
+        assert!(step.distance(goes) < 0.01, "{step}: a car only steers with it, and has its pedals under the triggers");
+        lean(&mut app, pad, LEFT, Vec2::ZERO);
+    }
+    app.world_mut().entity_mut(player).insert(Seated { car: bicycle, seat: 0 });
+    hold(&mut app, pad, &[GamepadButton::LeftTrigger, GamepadButton::RightTrigger2]);
+    let p = app.world().resource::<Pressed>();
+    assert!(p.is(Action::Run) && p.now(Action::Fire) && !p.is(Action::Aim) && p.step == Vec2::ZERO, "{p:?}");
+}
+
+#[test]
+fn the_page_that_is_open_is_told() {
+    let mut app = app();
+    let now = |app: &App| app.world().resource::<PageNow>().clone();
+    assert_eq!(now(&app), PageNow::default(), "in play there is none");
+    strike(&mut app, KeyCode::KeyP);
+    strike(&mut app, KeyCode::ArrowDown);
+    let page = now(&app);
+    assert_eq!((page.title.as_str(), page.rows[page.chosen].0.as_str()), ("Paused", "Map"));
+    strike(&mut app, KeyCode::Enter);
+    assert_eq!((now(&app).title.as_str(), now(&app).rows.len()), ("Map", 0));
+    strike(&mut app, KeyCode::Tab);
+    let page = now(&app);
+    assert_eq!(page.rows[page.chosen], ("Marker".to_owned(), "shown".to_owned()), "the only kind there is");
+    strike(&mut app, KeyCode::KeyM);
+    strike(&mut app, KeyCode::Escape);
+    app.update();
+    assert_eq!(now(&app), PageNow::default());
+    // Somebody else's menu is in the contract already.
+    *app.world_mut().resource_mut::<Menu>() = Menu { owner: "shop".into(), title: "Guns".into(), ..Default::default() };
+    app.update();
+    assert!(matches!(screen(&app), Screen::Sheet(_)) && now(&app).title.is_empty());
+}
+
+#[test]
+fn a_script_that_ends_the_title_gets_the_game() {
+    let mut app = app();
+    app.world_mut().resource_mut::<AtTitle>().0 = true;
+    app.update();
+    assert_eq!(app.world().resource::<PageNow>().title, "Title");
+    app.world_mut().resource_mut::<AtTitle>().0 = false;
+    app.update();
+    app.update();
+    assert!(matches!(screen(&app), Screen::Play(_)) && app.world().resource::<PageNow>().title.is_empty());
+    strike(&mut app, KeyCode::KeyP);
+    assert_eq!(app.world().resource::<PageNow>().title, "Paused");
+}
+
+#[test]
+fn a_touch_of_the_pad_does_not_end_a_flight() {
+    let mut app = app();
+    let player = app.world_mut().query_filtered::<Entity, With<Player>>().single(app.world()).unwrap();
+    let craft = app.world_mut().spawn(Vehicle::default()).id();
+    app.world_mut().entity_mut(player).insert(Seated { car: craft, seat: 0 });
+    app.world_mut().resource_mut::<Flight>().0 = Some(Instruments::default());
+    let pad = app.world_mut().spawn(Gamepad::default()).id();
+    app.update();
+    // In which of so many frames of 50 ms it goes down to the street, the button being held all the time.
+    let downs = |app: &mut App, frames: usize| -> Vec<usize> {
+        let mut at = Vec::new();
+        for frame in 0..frames {
+            hold(app, pad, &[GamepadButton::DPadDown]);
+            if app.world().resource::<Pressed>().now(Action::Unstick) {
+                at.push(frame);
+            }
+        }
+        hold(app, pad, &[]);
+        assert!(!app.world().resource::<Pressed>().now(Action::Unstick), "not on letting go");
+        at
+    };
+    assert!(downs(&mut app, 6).is_empty(), "0.3 s");
+    assert!(downs(&mut app, 6).is_empty(), "two touches do not add up");
+    let long = downs(&mut app, 30);
+    assert!(long.len() == 1 && (9..=10).contains(&long[0]), "once, after half a second: {long:?}");
+    // The key needs no holding.
+    press(&mut app, KeyCode::KeyU);
+    assert!(app.world().resource::<Pressed>().now(Action::Unstick));
+}
+
+#[test]
+fn the_shoulder_button_dives_and_only_in_the_water() {
+    let mut app = app();
+    let pad = app.world_mut().spawn(Gamepad::default()).id();
+    hold(&mut app, pad, &[GamepadButton::RightTrigger]);
+    let p = app.world().resource::<Pressed>();
+    assert!(p.is(Action::Block) && !p.is(Action::Crouch));
+    app.world_mut().resource_mut::<Swims>().0 = true;
+    hold(&mut app, pad, &[GamepadButton::RightTrigger]);
+    let p = app.world().resource::<Pressed>();
+    assert!(p.is(Action::Crouch) && !p.is(Action::Block));
+}
+
+#[test]
+fn gas_held_on_getting_out_is_no_shot() {
+    let mut app = app();
+    let player = app.world_mut().query_filtered::<Entity, With<Player>>().single(app.world()).unwrap();
+    let car = app.world_mut().spawn(Vehicle::default()).id();
+    app.world_mut().entity_mut(player).insert(Seated { car, seat: 0 });
+    let pad = app.world_mut().spawn(Gamepad::default()).id();
+    hold(&mut app, pad, &[GamepadButton::RightTrigger2]);
+    assert_eq!(app.world().resource::<Pressed>().step, Vec2::Y);
+    app.world_mut().entity_mut(player).remove::<Seated>();
+    for _ in 0..3 {
+        hold(&mut app, pad, &[GamepadButton::RightTrigger2]);
+        assert!(!app.world().resource::<Pressed>().is(Action::Fire));
+    }
+    hold(&mut app, pad, &[]);
+    hold(&mut app, pad, &[GamepadButton::RightTrigger2]);
+    assert!(app.world().resource::<Pressed>().now(Action::Fire), "let go and pulled again it is one");
+}
+
+#[test]
+fn a_script_leans_the_stick_as_far_as_the_view_shall_turn() {
+    let mut app = app();
+    let pad = app.world_mut().spawn(Gamepad::default()).id();
+    let settings = app.world().resource::<Settings>().clone();
+    for turn in [Vec2::new(0.05, -0.03), Vec2::new(-0.01, 0.0), Vec2::ZERO] {
+        lean(&mut app, pad, [GamepadAxis::RightStickX, GamepadAxis::RightStickY], lean_for(turn, &settings, 0.05));
+        let look = app.world().resource::<Pressed>().look;
+        assert!(look.distance(turn) < 1e-4, "{look} for {turn}");
+    }
+    assert!(lean_for(Vec2::splat(9.0), &settings, 0.05).length() <= RIM + 1e-4, "no further than it goes");
+}
+
+#[test]
+fn a_pad_alone_changes_a_button_and_it_is_kept() {
+    let mut app = app();
+    let path = std::env::temp_dir().join(format!("oc-hud-pad-{}", std::process::id())).join("settings.json");
+    app.insert_resource(SettingsFile(Some(path.clone())));
+    let pad = app.world_mut().spawn(Gamepad::default()).id();
+    tap(&mut app, pad, GamepadButton::Start);
+    app.world_mut().resource_mut::<Hud>().pages.show(Page::Controls);
+    app.update();
+    let sheet = |app: &App| {
+        let Screen::Sheet(sheet) = screen(app) else { panic!("no page") };
+        (sheet.rows[sheet.chosen].text.clone(), sheet.rows[sheet.chosen].third.clone(), sheet.note.clone())
+    };
+    // A page down and one row more.
+    tap(&mut app, pad, GamepadButton::RightTrigger);
+    tap(&mut app, pad, GamepadButton::DPadDown);
+    assert_eq!((sheet(&app).0.as_str(), sheet(&app).1.as_str()), ("Get in or out", "Y"));
+    tap(&mut app, pad, GamepadButton::South);
+    assert_eq!(sheet(&app).1, "press...");
+    tap(&mut app, pad, GamepadButton::RightTrigger);
+    let (_, button, note) = sheet(&app);
+    assert_eq!(button, "! RB");
+    assert!(note.starts_with("Also used for: ") && note.contains("Block") && note.contains("Dive"), "{note}");
+    tap(&mut app, pad, GamepadButton::East);
+    tap(&mut app, pad, GamepadButton::East);
+    hold(&mut app, pad, &[GamepadButton::RightTrigger]);
+    assert!(app.world().resource::<Pressed>().now(Action::EnterCar));
+    let (_, kept, problems) = settings::read(&path);
+    _ = std::fs::remove_dir_all(path.parent().unwrap());
+    assert_eq!((kept.label("enter", Side::Pad), problems.len()), ("RB".into(), 0), "{problems:?}");
 }
 
 #[test]

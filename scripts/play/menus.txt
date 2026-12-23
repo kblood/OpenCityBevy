@@ -1,0 +1,109 @@
+# What changed in the menus, the map and the phone: the names of marks and the way through one kind of them, the questions before the
+# game is left or everything is set back, the phone, a counter, and "Down to the street" from a helicopter with the pad. 1.5 minutes.
+#   node scripts/smoke.mjs --play scripts/play/menus.txt --limit 180 --out test-results/menus
+title off
+guard
+weather clear
+hour 13
+cash 1500
+place 88.97 93 0
+wait 3
+tap backspace 3
+
+# ---- the map: the nearest mark of all, and in the list from one to the next of the kind that is picked
+tap m
+page 3 map
+tap period
+wait 0.3
+shot menus-01-nearest-mark
+tap period 3
+wait 0.3
+shot menus-02-another-mark
+tap tab
+tap down
+tap period
+wait 0.3
+shot menus-03-second-kind
+tap period
+wait 0.3
+shot menus-04-the-next-of-it
+tap down 3
+tap period
+wait 0.3
+shot menus-05-another-kind
+tap escape 2
+page 3 none
+
+# ---- pause: up from the first row is "Quit", which asks. Escape is a no and stays, and the next one goes on with the game
+tap escape
+page 3 paused
+tap up
+tap enter
+reads 3 press again
+shot menus-06-quit-asks
+tap escape
+wait 0.3
+page 1 paused
+shot menus-07-still-paused
+tap up
+tap enter
+reads 3 press again
+shot menus-08-main-menu-asks
+tap down
+wait 0.3
+shot menus-09-went-elsewhere
+tap escape
+page 3 none
+
+# ---- settings: everything back to normal asks too
+tap escape
+page 3 paused
+choose settings
+page 3 settings
+choose all back to normal
+reads 3 press again
+shot menus-10-settings-asks
+tap escape
+page 1 settings
+tap escape
+page 3 paused
+tap escape
+page 3 none
+
+# ---- the phone
+tap t
+until menu 3
+reads 3 contacts
+shot menus-11-phone
+choose call a taxi
+wait 0.4
+shot menus-12-taxi
+tap backspace 2
+until nomenu 3
+
+# ---- a counter: its title, its keys, its prices
+place 48.8 -759.9 180
+wait 2
+reads 6 marten
+tap e
+wait 0.6
+reads 3 hunters' lodge
+shot menus-13-counter
+tap backspace
+until nomenu 3
+
+# ---- with the pad: from high above the town down to the street
+pad on
+air kestrel_heli 180 70 -400 150 15
+wait 1.5
+shot menus-14-in-the-air
+# A touch does nothing: it has to be held. U is the pad's down here.
+button down
+wait 1
+shot menus-15-a-touch-does-nothing
+state
+hold u 0.8
+reads 3 back on the street
+wait 1
+shot menus-16-on-the-street
+state

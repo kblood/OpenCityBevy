@@ -1,0 +1,28 @@
+# Main mission 4, Standing Guard: with Odo's bat, between Lem and three polite people. No wound closes by itself here.
+films off
+new-game
+wait 2
+weather clear
+cash 1040
+mission standing-guard
+wait 2
+shot m04-start
+run 295.6 282 20
+reach 6 talk to lem
+wait 1
+shot m04-lem
+tap e
+reach 6 keep lem alive
+arm bat
+shot m04-they-come
+onto 90 ask lem
+shot m04-all-down
+state
+run 295.6 280 20
+wait 1
+tap e
+reach 8 get away from here
+won 60
+wait 3
+shot m04-paid
+state

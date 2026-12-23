@@ -16,10 +16,8 @@ use crate::{
 use bevy::prelude::*;
 use oc_combat::wants::{CarAim, InCover, TurnView};
 use oc_contract::*;
-use oc_figures::{
-    figure::WHEEL,
-    wants::{Afloat, Cabin, Dragged, Inside, OwnEyes, Posed, Rides, Stance},
-};
+use oc_figures::wants::{Afloat, Cabin, Dragged, Inside, OwnEyes, Posed, Rides, Stance};
+use oc_hud::wants::LooksOut;
 use oc_missions::sea;
 use oc_platform::time::Instant;
 use oc_traffic::wants::WaitThere;
@@ -867,12 +865,16 @@ fn eye_in_car(car: &Car, model: &Model, seat: u8, ahead: f32, drop: f32) -> Opti
     let on = car.velocity * ahead;
     let middle = (model.z[0] + model.z[1]) / 2.0;
     let at = car.middle(model) + Vec3::new(on.x, 0.0, on.y) + level * (low.extend(-middle) + tilt * eye);
-    let wheel = (seat == 0).then(|| (WHEEL, cab::turned(car, model)));
+    let wheel = (seat == 0).then(|| (cab::wheel_from_the_eye(model), cab::turned(car, model)));
     Some(SeatEye { at, turn: level * tilt, leans: 1.0, wheel })
 }
 
-/// The figures draw the player for the camera that this frame ended up with, which may be lent to a film or a phone.
-fn lend_eyes(game: Res<Game>, eyes: Option<ResMut<OwnEyes>>) {
+/// The figures draw the player for the camera that this frame ended up with, which may be lent to a film or a phone. The HUD keeps
+/// clear of the dials before a seat.
+fn lend_eyes(game: Res<Game>, eyes: Option<ResMut<OwnEyes>>, hud: Option<ResMut<LooksOut>>) {
+    if let Some(mut hud) = hud {
+        hud.set_if_neq(LooksOut(game.eye.own.is_some_and(|o| o.seat.is_some())));
+    }
     let now = game.own_eyes();
     if let Some(mut eyes) = eyes.filter(|e| e.now != now) {
         eyes.now = now;
@@ -1124,6 +1126,7 @@ mod tests {
             .insert_resource(Fleet { models })
             .insert_resource(Town { city: Arc::new(City::default()), solids: Arc::new(Solids::from_boxes(boxes)), folder: PathBuf::new() })
             .init_resource::<Heard>()
+            .init_resource::<LooksOut>()
             .add_systems(
                 Last,
                 (hear::<GotIn>, hear::<GotOut>, hear::<Struck>, hear::<Hurt>, hear::<Crash>, hear::<Release>, hear::<Alarm>).chain(),
@@ -1561,12 +1564,14 @@ mod tests {
         run(&mut app, 4.2);
         assert_eq!(get::<Seated>(&app, me).car, car);
         assert!(app.world().resource::<Game>().eye.own.is_none());
+        assert_eq!(*app.world().resource::<LooksOut>(), LooksOut(false), "seen from behind");
         app.world_mut().resource_mut::<Game>().eye.in_car = OWN_IN_CAR;
         keys(&mut app, &[], Vec2::new(-0.6, 1.0));
         run(&mut app, 2.0);
         let game = app.world().resource::<Game>();
         let (own, at) = (game.own_eyes().expect("at the wheel"), get::<Body>(&app, car));
         assert!(own.wheel.is_some_and(|w| w.1 > 0.1), "to the left: {own:?}");
+        assert_eq!(*app.world().resource::<LooksOut>(), LooksOut(true), "the HUD makes room for the dials");
         let seat = Quat::from_rotation_y(-at.yaw) * (own.eye - at.at);
         assert!(seat.x > 0.1 && seat.x < 0.8 && (0.8..1.6).contains(&seat.y) && seat.z.abs() < 1.2, "the driver sits left: {seat}");
     }

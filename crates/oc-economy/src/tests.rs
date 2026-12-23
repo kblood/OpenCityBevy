@@ -11,7 +11,7 @@ use crate::{
     places::{Visit, district, flat},
     respray,
     robbery::{Event, Sees, State, Stickup, Temper, temper},
-    save::{Bad, Hero, SCHEMA, SaveFile, Store, VERSION, save_refusal},
+    save::{Bad, Hero, SCHEMA, SaveFile, Store, Turn, VERSION, Writing, save_refusal},
     shops::{Kind, SHOPS, is_open},
 };
 use glam::{Vec2, Vec3};
@@ -523,6 +523,8 @@ impl Folder {
 }
 impl Drop for Folder {
     fn drop(&mut self) {
+        // A file still on its way would make the folder again.
+        Store::new(&self.0).wait();
         let _ = fs::remove_dir_all(&self.0);
     }
 }
@@ -567,6 +569,24 @@ fn a_save_comes_back_as_it_was() {
     assert_eq!(store.read(0).unwrap(), newer);
     assert_eq!(fs::read_dir(folder.0.join("deep/er")).unwrap().count(), 2, "nothing is left lying about");
     assert_eq!(file.summary(), "Downtown · $1,250 · 1 mission · 1 h 05 m");
+}
+
+#[test]
+fn files_written_aside_keep_their_order_and_every_store_waits_for_them() {
+    let folder = Folder::new("aside-store");
+    let (store, menu) = (Store::new(&folder.0), Store::new(&folder.0));
+    let of = |cash| SaveFile { cash, ..sample() };
+    // Somebody is at the disk already.
+    let busy = Turn::take(&folder.0);
+    let files = [1, 2, -1].map(|cash| store.write_aside(1, of(cash)));
+    assert!(menu.is_writing() && files.iter().all(|w| !w.is_done()) && !store.path(1).exists());
+    assert!(!Store::new(folder.0.join("other")).is_writing(), "only this folder waits");
+    drop(busy);
+    // The last one could not be loaded again, so the one before it stays.
+    assert_eq!(menu.read(1).map(|f| f.cash), Ok(2));
+    assert!(!menu.is_writing() && files.iter().all(Writing::is_done));
+    assert_eq!(files.map(|w| w.wait().is_ok()), [true, true, false]);
+    assert_eq!(fs::read_dir(&folder.0).unwrap().count(), 1, "nothing is left lying about");
 }
 
 #[test]

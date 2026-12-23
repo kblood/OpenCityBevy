@@ -54,15 +54,15 @@
         "Remy: What time is it?",
         "Mara: You were always so punctual."
       ] },
-    { "goal": "enter", "car": "rib", "stars": 3, "stars_again": 3, "stars_in": 45.0,
+    { "goal": "enter", "car": "rib", "stars": 3, "stars_again": 3, "stars_in": 45.0, "gives": [["pistol", 36]],
       "text": "The lights go on. Run to the orange boat at the pontoon.",
       "says": [
         "Steward: This is private property! Please stand still and fill in the form!",
-        "Mara: Left at the crates, Remy. I owe you nothing, but left at the crates."
+        "Mara: Left at the crates, Remy. Take the pistol from the drawer. I counted it."
       ] },
     { "goal": "escape", "from": "launch", "to": [985.0, -40.0], "radius": 85.0, "stars_again": 3, "text": "Get out on the bay and shake off the police launch.",
       "says": ["Stroud: Police launch. Switch off your engine, please. It's late, and I'm cold."] },
-    { "goal": "survive", "seconds": 40.0, "stars": 3, "stars_again": 3, "text": "Hold out under the helicopter. Stay fast and stay away from the quay." },
+    { "goal": "survive", "seconds": 40.0, "stars": 3, "stars_again": 3, "air": true, "text": "Hold out under the helicopter. Stay fast and stay away from the quay." },
     { "goal": "deliver", "car": "rib", "to": [690.0, -225.0], "radius": 14.0, "called_off": true, "text": "Bring the boat in to the beach.",
       "says": [
         "Stroud: Air unit, go home. I know where this one sleeps.",

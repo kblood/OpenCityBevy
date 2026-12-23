@@ -10,7 +10,7 @@
   "people": {
     "emeric": { "name": "Emeric", "seed": 8145, "at": [-307.0, 310.0], "yaw": 1.5708, "does": "waits" },
     "linus": { "name": "Linus", "seed": 8172, "at": [548.0, 370.0], "yaw": 0.0, "does": "waits", "from": 1 },
-    "linus_b": { "name": "Linus", "seed": 8172, "at": [-304.0, 308.5], "yaw": 1.5708, "does": "waits", "from": 5 }
+    "linus_b": { "name": "Linus", "seed": 8172, "at": [-304.0, 308.5], "yaw": 1.5708, "does": "waits", "from": 6 }
   },
   "cars": {
     "moped": { "name": "the post's moped", "model": "wisp_scooter", "paint": "#d8a030", "at": [-296.0, 310.9], "yaw": -1.5708 }

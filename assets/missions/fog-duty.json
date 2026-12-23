@@ -37,7 +37,7 @@
     { "goal": "deliver", "car": "supply", "to": [1012.0, -640.0], "radius": 12.0, "limit": 120.0, "text": "Lead them to the dock of Gannet Light.",
       "says": ["Sunniva: I can see one light. Two. Keep them behind you, and off the rocks!"] },
     { "goal": "take", "thing": "the lamp's crank", "at": [1094.0, -641.7], "seconds": 14.0, "radius": 3.0, "level": [20.0, 26.0],
-      "text": "Run up to the light and turn the lamp by hand.",
+      "text": "Run in at the tower's door, up to the light, and turn the lamp by hand.",
       "says": [
         "Sunniva: Round, and round. Not so fast, they'll think it's a party!",
         "Remy: How long do you do this for?",
