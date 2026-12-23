@@ -10,6 +10,8 @@ wait 1
 tap e
 reach 40 follow neri
 onto 60 behind the wheel
+# At the kerb between parked cars, not where the roads cross.
+shot kerbs-halden
 # Into the one the map marks: others of its kind may be parked closer.
 onto 60 stay alive
 reach 40 put distance

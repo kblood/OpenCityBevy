@@ -715,6 +715,37 @@ fn a_depot_stands_where_it_would_if_it_were_looked_for_in_every_frame() {
     }
 }
 
+/// By day every parking place in a street may be taken, and the mission's car came to stand where roads cross.
+#[test]
+fn parked_cars_give_way_to_a_car_of_the_mission_and_others_do_not() {
+    let home = Vec2::new(-40.0, -4.0);
+    let start = |whose: Keeper| {
+        let mut game = Game::new();
+        let mut stand = |x: f32, z: f32, keeper: Keeper| {
+            let body = Body { at: Vec3::new(x, 0.0, z), yaw: 1.57, half: Vec3::new(0.9, 0.7, 2.2), ..default() };
+            let car = (body, Vehicle { keeper, shape: 1.0, ..default() }, Pedals::default(), Motion::Still, Owner("economy"));
+            game.app.world_mut().spawn(car).id()
+        };
+        // One in its place, those before and behind it, the next one, and one across the street.
+        let row = [
+            stand(-40.0, -4.4, whose),
+            stand(-45.9, -4.0, Keeper::Civilian),
+            stand(-34.1, -4.0, Keeper::Civilian),
+            stand(-28.2, -4.0, Keeper::Civilian),
+            stand(-40.0, 4.0, Keeper::Civilian),
+        ];
+        game.start();
+        let there = row.map(|car| game.app.world().get::<Body>(car).is_some());
+        (game.at(game.extra("van")).distance(home), there)
+    };
+    let (off, there) = start(Keeper::Civilian);
+    assert!(off < 0.1, "{off} m from its place");
+    assert_eq!(there, [false, false, false, true, true]);
+    // One of the player's own cars stays where they left it.
+    let (off, there) = start(Keeper::Player);
+    assert!(off > 5.0 && there[0], "{off} m from its place, {there:?}");
+}
+
 /// From the shadow goal to the end: always twenty metres behind.
 fn follow_the_clerk(game: &mut Game) {
     let hero = game.hero;
