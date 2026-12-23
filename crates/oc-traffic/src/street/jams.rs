@@ -449,7 +449,7 @@ mod tests {
                     things.push(o.thing(&s, 300 + n as u64));
                 }
                 s.step(DT, &things, &[]);
-                for c in s.cars.iter().filter(|c| c.idle > longest.0) {
+                if let Some(c) = s.cars.iter().max_by(|a, b| a.idle.total_cmp(&b.idle)).filter(|c| c.idle > longest.0) {
                     longest = (c.idle, format!("car {} in {} at {:.0}", c.id, s.graph.edges[c.edge].id, c.s));
                 }
             }
