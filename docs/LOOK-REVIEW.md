@@ -263,3 +263,6 @@ streets by themselves; it has no numbers from before this round.
 - The same goes for every other car, van, lorry and bus and for the army's. The checks of the police and the taxi are whole texels, and a
   black bar across the lamps of the Sirel S2, which was the inside of its wheel arch, is gone. Motorcycles have no picture with edges in it.
 - `scripts/play/car-skins.txt` shows each of them from in front and from behind.
+- Old and new back to back on a Radeon RX 7900 XTX, two runs each, ms on the card for the whole picture: a crowd 0.410 and 0.411 on High,
+  0.346 and 0.347 on Low; a row of cars 0.406 and 0.407; a street 0.498 and 0.500, all within the spread of one build. The first try read
+  nine texels at once and took 0.01 ms more in every scene but the crowd on Low: read four, ask the others only at an edge, one by one.
