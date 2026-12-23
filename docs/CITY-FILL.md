@@ -19,6 +19,9 @@ different place gives different ones. Nothing is saved.
 
 Two pieces of a kind are never next to each other: at least 29 m apart, and usually much more. A test holds that.
 
+The kerb before a gate stays free: of the places in `parking.txt`, 133 have their middle within 8 m of one and no car ever stands there
+(`before_a_gate` in `crates/oc-economy/src/parking.rs`). They keep their lines and numbers, as every other parked car follows from its own.
+
 ## Who asks for free ground
 
 The pieces were laid clear of all these. The tests that hold it are in `src/join/fill.rs`, the crates' own tests read the same filled city.
@@ -62,6 +65,10 @@ harmless.
 A wall that the export left blank gets doors, windows, pipes, vents, ladders, stains and now and then a painted picture, by its place:
 `src/dress.rs`. The pictures are shapes of our own. The reason that whole sides had nothing: a wall whose house had only a roof high above it was
 taken for one with the street on both sides. That was so for 576 walls, 208 of them at the height of the street.
+Most doors, ladders and pipes were missing for another reason: the slab of the block under a wall counted as a thing on it, so nothing
+that stands on the ground found a place. A last pass looks for stretches of more than 6 m with nothing at the height of the eyes and
+puts doors, pipes, grilles, cupboards for wires and posters there. All of it lies flat on the wall or stands out 0.25 m at most, up to
+head height; what is deeper, like a bin, would have to be solid.
 
 # Pictures and costs
 

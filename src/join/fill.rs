@@ -322,6 +322,30 @@ fn cars_park_in_the_bays_of_the_new_car_parks() {
     }
 }
 
+/// Whoever drives out of a gate or into one finds no parked car before it, on any day and at any hour.
+#[test]
+fn nobody_parks_before_a_gate() {
+    let gates: Vec<_> = fill::lots().into_iter().filter(|l| l.drive > 0.0).collect();
+    let shut = SLOTS.iter().filter(|s| s.kind == parking::Kind::Gate).count();
+    assert!(gates.len() > 60 && (100..200).contains(&shut), "{shut} places before {} gates", gates.len());
+    // Their numbers stay theirs, as the cars of all the others follow from them.
+    assert_eq!(SLOTS.len(), include_str!("../../assets/economy/parking.txt").lines().count());
+    for (i, slot) in SLOTS.iter().enumerate() {
+        for (day, hour) in (0..6).flat_map(|day| [(day, 2.0), (day, 13.0), (day, 20.0)]) {
+            let Some(car) = parking::plan(slot, i, day, hour) else { continue };
+            // The longest car that parks, end to end.
+            let ahead = Vec2::from_angle(car.yaw).yx() * 2.8;
+            for g in &gates {
+                for end in [car.at + ahead, car.at, car.at - ahead] {
+                    let [aside, out] = g.before(end.into());
+                    let free = aside.abs() > fill::GATE / 2.0 + 1.9 || !(0.0..g.drive + 7.5).contains(&out);
+                    assert!(free, "a car at {} stands before the gate of {g:?}", car.at);
+                }
+            }
+        }
+    }
+}
+
 /// Behind a wall of a new building nobody is seen or shot.
 #[test]
 fn the_new_walls_stop_sight_and_shots() {
