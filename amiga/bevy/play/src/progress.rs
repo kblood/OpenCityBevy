@@ -37,6 +37,16 @@ impl Progress {
     }
 }
 
+/// The first turn sets up the whole game, which takes an Amiga many seconds: says where in it the program is.
+pub fn mark(app: &mut App) {
+    fn say<const N: usize>(p: Res<Progress>) {
+        if p.turns == 0 {
+            p.say(["the systems that run once are done", "first turn: the rules", "first turn: the picture is gathered"][N]);
+        }
+    }
+    app.add_systems(PostStartup, say::<0>).add_systems(PreUpdate, say::<1>).add_systems(PostUpdate, say::<2>);
+}
+
 /// Runs at the end of every turn of the game's loop.
 pub fn watch(mut p: ResMut<Progress>, loader: Option<Res<Loader>>, game: Option<Res<Game>>, picture: Res<Picture>) {
     p.turns += 1;

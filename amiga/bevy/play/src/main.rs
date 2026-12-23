@@ -167,6 +167,7 @@ fn main() -> ExitCode {
     picture.loading();
     progress.say("the game is put together");
     app.insert_resource(progress).add_systems(Last, progress::watch.after(draw::draw));
+    progress::mark(&mut app);
     app.insert_resource(picture).add_systems(PostUpdate, gather::dress).add_systems(Last, draw::draw);
     match app.run() {
         AppExit::Success => ExitCode::SUCCESS,
