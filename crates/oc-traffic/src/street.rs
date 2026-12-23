@@ -2310,6 +2310,54 @@ mod tests {
     }
 
     #[test]
+    fn probe_the_flow_with_and_without_bicycles() {
+        let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/imported/city-export/graph.json");
+        let text = std::fs::read_to_string(file).unwrap();
+        let mut out = String::new();
+        for (x, z) in [(250.0, 259.0), (150.0, 160.0)] {
+            for cycles in [0, 4] {
+                for seed in [5, 6, 7, 8, 9, 10] {
+                    let mut s = Street::new(Graph::read(&text).unwrap(), &[], seed);
+                    s.cycles = cycles;
+                    for _ in 0..20 {
+                        s.populate(Vec2::new(x, z), 26, 26, &|_| true);
+                    }
+                    let (mut all, mut fast, mut ten, mut thirty, mut most, mut bikes) =
+                        (0.0_f32, 0.0_f32, 0.0_f32, 0.0_f32, 0.0_f32, 0.0_f32);
+                    for step in 0..(300.0 / DT) as usize {
+                        s.step(DT, &[], &[]);
+                        if step % 60 == 0 {
+                            for id in s.surplus(Vec2::new(x, z), &|_| false) {
+                                s.remove(id);
+                            }
+                            s.populate(Vec2::new(x, z), 26, 3, &|_| true);
+                        }
+                        for c in &s.cars {
+                            if c.cycle() {
+                                bikes += 1.0;
+                                continue;
+                            }
+                            all += 1.0;
+                            fast += c.speed.abs();
+                            ten += f32::from(u8::from(c.still > 10.0));
+                            thirty += f32::from(u8::from(c.still > 30.0));
+                            most = most.max(c.still);
+                        }
+                    }
+                    out += &format!(
+                        "PROBE [{x}, {z}] bicycles {cycles} seed {seed}: {:.1} m/s, still over 10 s {:.2} %, over 30 s {:.2} %, longest {most:.0} s, bicycles there {:.1}\n",
+                        fast / all,
+                        ten / all * 100.0,
+                        thirty / all * 100.0,
+                        bikes / (300.0 / DT)
+                    );
+                }
+            }
+        }
+        panic!("\n{out}");
+    }
+
+    #[test]
     fn taxis_turn_up_in_the_real_city_within_the_number_of_cars() {
         let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/imported/city-export/graph.json");
         let Ok(text) = std::fs::read_to_string(file) else {
