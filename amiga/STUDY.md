@@ -682,8 +682,8 @@ These changes hold for the desktop game too:
 ## Not proven
 
 - The repairs of the fourth round in the game on BigMig; there they have only been tried in the small test `oc-minigl`.
-- Why one start of six on BigMig ended in a restart of the machine during the first turn, with a tool of the test bench beside it.
-- Whether a person at the machine can play it. On BigMig walking, looking round and the menu work with keys and a mouse from the system's input; the joystick has never been read. Effects of the MiniGL
+- Why one start of sixteen on BigMig ended in a restart of the machine during the first turn. A tool of the test bench that changed `lowlevel.library` ran beside it.
+- Whether a person at the machine can play it. On BigMig walking, the car, the menu and leaving the game work by keys and mouse and by a pad with two buttons, all pressed by a program through the MiSTer's input. The other buttons of a CD32 pad were never tried. Effects of the MiniGL
   picture have not been seen there.
 - The renderer's 16-bit order of bytes on a real graphics card. BigMig's 16-bit modes have the bytes swapped; 8 and 32 bits are proven there.
 - Memory with sounds loaded.

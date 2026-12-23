@@ -46,14 +46,14 @@ Saves lie in the folder "player" beside the program.
 
 Joystick or pad in the joystick port
 ------------------------------------
-Not tried on an Amiga yet.
+Tried on BigMig with a pad of two buttons: walking, the car and the menu.
   stick up, down      walk or drive forward and back
   stick left, right   turn; in a car steer
   button (red)        hit, fire; in a car handbrake
   second (blue)       into a car and out
 On BigMig a pad may have only these two buttons. The menu is then Escape on the
 keyboard.
-A CD32 pad with all its buttons has besides:
+A CD32 pad should have besides (not tried yet):
   green    use, talk
   yellow   jump; in a car horn      play     menu
   forward  run; in a car fire       back     aim
