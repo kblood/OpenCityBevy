@@ -204,8 +204,8 @@ of 9, which cost nothing.
 
 | Fault | What was done |
 |---|---|
-| 1 Light and smoke as dots | Repaired: smoke, light on the road, halos, streaks and tyre marks are blended by the card, sorted from the back. With outlines on, and in Low, they are dots as before, as the outlines need to know what each pixel is |
-| 2 Paved emptiness | The ground only: 4 m of pavement round each block, inside it grass in the suburb and worn asphalt in the harbour quarter. The south keeps its paving. What should stand there is still missing |
+| 1 Light and smoke as dots | Mostly repaired: smoke, fire, light on the road, the glow of cars and signals, streaks and tyre marks are blended by the card, sorted from the back. With outlines on, and in Low, they are dots as before, as the outlines need to know what each pixel is. **Still dots: the shine and the cone of light at street lamps** (`lamp()` in `src/citymesh.rs`) **and the glow round neon signs** (`signs.rs` in `oc-sky`): both lie in meshes that are not blended and need one of their own. Size: middle |
+| 2 Paved emptiness | The ground only: 4 m of pavement round each block, inside it grass in the suburb and worn asphalt in the harbour quarter. The south keeps its paving, and so do the pictures of the plaza above; A/look-street/1-stop shows the change. What should stand there is still missing |
 | 3 Blank walls | Open |
 | 4 Shallow water | Repaired: the sea and the lake are blended |
 | 5 Bare land | Repaired: dust, dry and green weeds, earth |

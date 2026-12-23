@@ -39,7 +39,7 @@ than before.
 | The bottom shining through shallow water | `bed_through()` in water.wesl | 0 | 0 | none |
 | Light on fur and feathers, small animals drawn larger far away | `look::furred`, `TAG_FUR`; `oc_wildlife::batch::grown` | 0 | 0 | none |
 | Panes of the bus shelters, timetables, a map; the two booths on the plaza with a machine for drinks, a board and an awning; bills on lock-ups | `oc_sky::signs::stops`, `art::street`, `join::shapes::bills` | 0 | 0 | none to speak of: the atlas of the signs now ends where it is used, about 1030 rows of 1024 |
-| Smoke, light on the road, halos, streaks and marks that are blended, not dotted | `SkyMaterial::soft`, `Shape::sort`, `sheer()` in sky.wesl | 1, with the next | 0 | a second copy of the uniform |
+| Smoke, fire, light on the road, glow of cars and signals, streaks and marks that are blended, not dotted | `SkyMaterial::soft`, `Shape::sort`, `sheer()` in sky.wesl | 1, with the next | 0 | a second copy of the uniform |
 | Water one sees through | `WaterMaterial::soft`, `sheer()` in the water's draw.rs | see above | 0 | a second copy of the uniform |
 | Rooms behind lit windows | `chamber()` in retro.wesl: one ray through a box, for lit panes only | 0 | 0 | none |
 | Bare land with dust and weeds | `waste()` in retro.wesl | 0 | 0 | none |
@@ -107,7 +107,7 @@ look at the length of a list for each picture.
 | Leaves and crowns in the wind, finer waves | no | yes | yes |
 | Rays of a low sun | no | no | yes |
 | Things with a shadow of their own shape; the others have the round one | none | the nearest 8 | the nearest 16 |
-| Smoke, light and shallow water blended; else dots | no | yes, without outlines | yes, without outlines |
+| Smoke, fire, light of cars and signals and shallow water blended; else dots, as street lamps and neon signs are everywhere | no | yes, without outlines | yes, without outlines |
 | Rooms behind lit windows, weeds and dust on bare land, far towers in the colour of the sky behind them | no | yes | yes |
 | Tufts and frayed edges of tree crowns; a street and the sky in glass; the bottom in the pixels of shallow water; light on fur | no | yes | yes |
 | Meadows with dry and worn stretches and flowers | no | yes | yes, and close by the grass stands up |
