@@ -225,7 +225,7 @@ fn tend(
     if jumped {
         places.leapt = now;
     }
-    places.wet = hours::wet(places.wet, weather.rain);
+    places.wet = hours::wet(places.wet, weather.foul());
     let (at, eye) = (flat(body.at), Eye { at: view.eye, forward: view.forward });
     // Faster than anything drives or flies: a cab, a cell, a hospital.
     let carried = !first && places.at.distance(at) > 60.0_f32.max(150.0 * passed as f32);

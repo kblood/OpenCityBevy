@@ -490,7 +490,7 @@ fn think(
         }
     }
 
-    let dark = clock.hour < 6.5 || clock.hour > 19.0 || weather.is_some_and(|w| w.rain > 0.3 || w.fog > 0.4);
+    let dark = clock.hour < 6.5 || clock.hour > 19.0 || weather.is_some_and(|w| w.rain > 0.3 || w.snow > 0.2 || w.fog > 0.4);
     let player = t.player;
     let mut out_now =
         t.autos.iter().filter(|a| matches!(a.state, State::Angry { .. } | State::Looks { .. } | State::GetsIn { .. })).count();
