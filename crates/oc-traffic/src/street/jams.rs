@@ -482,3 +482,10 @@ mod tests {
         }
     }
 }
+
+/// Only for measuring: does a line written like this come back in the log of the step?
+#[test]
+fn a_line_comes_back() {
+    use std::io::Write;
+    std::io::stderr().lock().write_all(b"@printing works\n").unwrap();
+}
