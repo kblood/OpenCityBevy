@@ -4,11 +4,11 @@ use super::*;
 use crate::{
     dialog::Row,
     places,
-    save::{Bad, Hero as SavedHero, SCHEMA, SLOTS, SaveFile, VERSION, save_refusal, title},
+    save::{Bad, Hero as SavedHero, SCHEMA, SLOTS, SaveFile, VERSION, Writing, save_refusal, title},
     shops,
 };
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeSet, VecDeque},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -30,6 +30,8 @@ pub struct Disk {
     choice: Option<(u8, bool)>,
     /// The other systems are writing their parts for this slot.
     gathering: Option<u8>,
+    /// Files on their way to the disk, the oldest first: the slot, and whether the player asked for it.
+    writing: VecDeque<(u8, bool, Writing)>,
     /// See [`wants::LayAside`]. Nothing is saved while it is here, and it is gone with every other load.
     aside: Option<Box<SaveFile>>,
 }
@@ -44,12 +46,28 @@ impl Disk {
             asked: false,
             choice: None,
             gathering: None,
+            writing: VecDeque::new(),
             aside: None,
         }
     }
-    /// A new game: nothing played, no mission done, and no save on its way.
+    /// A new game: nothing played, no mission done, and no save asked for. A file on its way is still written.
     pub fn reset(&mut self) {
-        *self = Disk::new(self.store.clone());
+        let writing = std::mem::take(&mut self.writing);
+        *self = Disk { writing, ..Disk::new(self.store.clone()) };
+    }
+    /// Says what became of the files that are written by now. With `all` it waits for the others too.
+    fn tell(&mut self, all: bool, out: &mut Out) {
+        while self.writing.front().is_some_and(|(.., w)| all || w.is_done()) {
+            let Some((slot, asked, writing)) = self.writing.pop_front() else { return };
+            match writing.wait() {
+                Ok(()) if !asked => out.note("Autosaved", false),
+                Ok(()) => out.answer(if slot == 0 { "Game saved".to_string() } else { format!("Game saved · {}", title(slot)) }, false),
+                Err(e) => {
+                    warn!("save: {e}");
+                    if asked { out.answer("Save failed", false) } else { out.note("Save failed", false) }
+                }
+            }
+        }
     }
     /// Whether the game lies aside in memory: what is played now does not count.
     pub fn laid_aside(&self) -> bool {
@@ -100,7 +118,14 @@ pub(super) fn watch(mut disk: ResMut<Disk>, mut started: MessageReader<MissionSt
     }
 }
 
-/// Orders from the pause menu and from other systems.
+/// Whoever leaves the game waits for the last file.
+pub(super) fn leave(mut exits: MessageReader<AppExit>, mut disk: ResMut<Disk>, mut out: Out) {
+    if exits.read().count() > 0 {
+        disk.tell(true, &mut out);
+    }
+}
+
+/// Orders from the pause menu and from other systems, and what became of the files.
 pub(super) fn requests(
     mut asked: MessageReader<SaveRequest>,
     (mut slots, mut aside): (MessageReader<wants::SaveSlot>, MessageReader<wants::LayAside>),
@@ -109,6 +134,7 @@ pub(super) fn requests(
     wanted: Res<Wanted>,
     mut out: Out,
 ) {
+    disk.tell(false, &mut out);
     for s in slots.read() {
         disk.choose(s.slot, s.load);
     }
@@ -147,7 +173,7 @@ fn slot_row(slot: u8, load: bool, store: &Store, no: Option<&str>) -> Row {
 /// The player, to be read and to be put back as he was.
 type Living = (&'static Body, &'static mut Person, &'static mut Health, Option<&'static Seated>, Has<Dead>);
 
-/// Saving takes two frames: the others write their parts, then the file is written. Loading takes one.
+/// Saving takes two frames: the others write their parts, then the file goes to the disk on another thread. Loading takes one.
 pub(super) fn run(
     mut commands: Commands,
     (mut disk, mut desk, mut ferry): (ResMut<Disk>, ResMut<Desk>, ResMut<Ferry>),
@@ -190,14 +216,8 @@ pub(super) fn run(
             disk.aside = Some(Box::new(file));
             return;
         }
-        match disk.store.write(slot, &file) {
-            Ok(()) if !asked => out.note("Autosaved", false),
-            Ok(()) => out.answer(if slot == 0 { "Game saved".to_string() } else { format!("Game saved · {}", title(slot)) }, false),
-            Err(e) => {
-                warn!("save: {e}");
-                if asked { out.answer("Save failed", false) } else { out.note("Save failed", false) }
-            }
-        }
+        let writing = disk.store.write_aside(slot, file);
+        disk.writing.push_back((slot, asked, writing));
         return;
     }
 
@@ -236,7 +256,13 @@ pub(super) fn run(
         }
         return out.answer("Can't load now", false);
     }
-    let read = if back { disk.aside.take().map(|file| *file).ok_or(Bad::Missing) } else { disk.store.read(slot) };
+    let read = if back {
+        disk.aside.take().map(|file| *file).ok_or(Bad::Missing)
+    } else {
+        // A save just before is told of before the load.
+        disk.tell(true, &mut out);
+        disk.store.read(slot)
+    };
     let file = match read {
         Ok(file) => file,
         Err(_) if back => return,

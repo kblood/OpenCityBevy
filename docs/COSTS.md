@@ -191,6 +191,5 @@ was a few bytes each time, and is forgotten now. All other lists of cars and peo
 - `traffic::think` still compares every car with every other one. A grid of cars, as `move_all` has it, would help with many more cars than today.
 - `traffic::see` looks for every body among all cars; a set of those entities would do.
 - `figures::dress` could spread new people over several frames, if they may be missing for that long.
-- A save waits until the disk has it (`sync_all`), and settings and photos are written while the frame waits as well. On a busy disk a
-  player would feel that. No log shows it yet; a line `LONG FRAME … the game was saved` would. Then they belong on a thread of
-  their own.
+- Settings and photos are written while the frame waits for the disk. Saves were too: on a busy disk that was up to 658 ms at every
+  autosave (`LONG FRAME … the game was saved`), so they have a thread of their own now, see `Store::write_aside`.
