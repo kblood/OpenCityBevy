@@ -26,6 +26,9 @@ const STANDING: f32 = 0.2;
 /// Room in front of a car that will not move, to turn out past it.
 const TURN_OUT: f32 = 9.0;
 const PASS_PACE: f32 = 5.0;
+/// Who has found no gap to get past something at a junction is let through by the others for the first time, and not again before
+/// the second.
+const CLAIMS: (f64, f64) = (12.0, 40.0);
 /// Room beside somebody on a bicycle: this much a car leaves when it overtakes them, and with less it does not go past.
 const BESIDE: f32 = 1.0;
 const TIGHT: f32 = 0.6;
@@ -222,6 +225,8 @@ pub struct Car {
     honk_at: f64,
     think_at: f64,
     retry_at: f64,
+    /// The others at the junction let it get past something there until the first time. It does not ask again before the second.
+    claims: (f64, f64),
     halt_until: f64,
     flee_until: f64,
     reckless_until: f64,
@@ -863,6 +868,9 @@ impl Street {
                 _ => {}
             }
         }
+        if !reckless && c.speed * c.speed < 2.0 * SOFT_BRAKE * d.max(0.0) + 0.1 && self.claimed(c) {
+            return false;
+        }
         // Nobody turns right across somebody on a bicycle who is beside them at the kerb and goes first.
         let kerb = |o: &Car| {
             let to = o.at - c.at;
@@ -915,6 +923,15 @@ impl Street {
             }
         }
         self.room(i, exit) && !self.stranger_comes(c, &ways)
+    }
+
+    /// Do those at the end of this car's lane let somebody from another lane get past something there?
+    fn claimed(&self, c: &Car) -> bool {
+        let junction = self.graph.edges[c.edge].junction;
+        self.cars.iter().any(|o| {
+            let there = self.now < o.claims.0 && o.edge != c.edge && self.graph.edges[o.edge].junction == junction;
+            there && (o.go || self.open(o.edge, self.next_turn(o)))
+        })
     }
 
     /// Is there room for the car behind the junction, with those who are on their way there?
@@ -1750,12 +1767,10 @@ impl Street {
         if matches!(first.what, What::Car(j) if self.cars[j].stuck) {
             return Passing::Never;
         }
-        let mut backs = false;
-        if first.gap < TURN_OUT - 1.0 {
-            // Too close to turn the wheel past it: back up a little.
-            let need = TURN_OUT - first.gap;
-            backs = self.room_behind(i) > need + 1.0 && c.s - need > c.half.y;
-        }
+        // Too close to turn the wheel past it: back up a little.
+        let need = if first.gap < TURN_OUT - 1.0 { TURN_OUT - first.gap } else { 0.0 };
+        let back_to = c.s - need > c.half.y;
+        let backs = need > 0.0 && back_to && self.room_behind(i) > need + 1.0;
         // All that stands close behind it is passed in one go.
         let mut run = first.span;
         let mut more = true;
@@ -1799,30 +1814,48 @@ impl Street {
             sides.swap(0, 1);
         }
         if backs {
-            self.cars[i].back = TURN_OUT - first.gap;
+            self.cars[i].back = need;
             return Passing::Later;
         }
         // With somebody right behind it turns out as sharply as it can.
-        sides.retain(|by| first.gap > (2.0 + 1.6 * by.abs()).min(TURN_OUT - 1.0));
+        let least = |by: &f32| (2.0 + 1.6 * by.abs()).min(TURN_OUT - 1.0);
+        let enough = sides.iter().map(least).fold(TURN_OUT, f32::min) + 0.2 - first.gap;
+        sides.retain(|by| first.gap > least(by));
         if sides.is_empty() {
-            return Passing::Never;
+            let room = self.room_behind(i) - 1.0;
+            if back_to && room > enough {
+                self.cars[i].back = need.min(room);
+                return Passing::Later;
+            }
+            // The row behind it goes back first, if it can.
+            if back_to && c.speed.abs() < STANDING {
+                self.make_room(i, need + 2.0);
+            }
+            return if self.follower(i).is_some_and(|j| self.cars[j].back > 0.0) { Passing::Later } else { Passing::Never };
         }
         let start = c.odo + c.half.y;
         let back = c.odo + run.far + 1.6 * c.half.y + 0.5;
         let full = (c.odo + first.span.near - 1.0).min(start + TURN_OUT);
-        let mut asides = sides.into_iter().map(|by| Aside { start, full, back, end: back + 8.0, by });
-        let Some(aside) = asides.find(|a| self.clear_beside(i, &route, a, (a.end - c.odo) / 4.0 + 1.0)) else {
+        let end = back + 8.0;
+        let seconds = (end - c.odo) / 4.0 + 1.0;
+        // Through the junction only with a grant for it.
+        let line = self.graph.edges[c.edge].length() - c.s;
+        let crosses = !self.graph.edges[c.edge].way && end - c.odo + c.half.y > line;
+        let mut asides = sides.into_iter().map(|by| Aside { start, full, back, end, by });
+        let clear = asides.find(|a| self.clear_beside(i, &route, a, seconds));
+        let Some(aside) = clear.filter(|_| !crosses || self.cars[i].go || self.grant(i)) else {
+            let c = &self.cars[i];
+            let asks = crosses && c.held_up > c.nerve && self.now >= c.claims.1;
+            if asks && self.open(c.edge, self.next_turn(c)) && !self.claimed(c) {
+                self.cars[i].claims = (self.now + CLAIMS.0, self.now + CLAIMS.1);
+            }
             self.cars[i].retry_at = self.now + 1.0;
             return Passing::Later;
         };
-        // Through the junction only with a grant for it.
-        let line = self.graph.edges[c.edge].length() - c.s;
-        let crosses = !self.graph.edges[c.edge].way && aside.end - c.odo + c.half.y > line;
-        if crosses && !c.go && !self.grant(i) {
-            self.cars[i].retry_at = self.now + 1.0;
-            return Passing::Later;
-        }
         let c = &mut self.cars[i];
+        if self.now < c.claims.0 {
+            c.claims.0 = self.now + f64::from(seconds);
+        }
         if c.cycle() {
             // It keeps its distance from the middle of the lane, and turns out from there.
             (c.aside, c.passing) = (Some(Aside { by: aside.by - c.lean, ..aside }), true);
@@ -2294,6 +2327,7 @@ impl Street {
             honk_at: 0.0,
             think_at: self.now + f64::from(self.dice.unit()),
             retry_at: 0.0,
+            claims: (0.0, 0.0),
             halt_until: 0.0,
             flee_until: 0.0,
             reckless_until: 0.0,
