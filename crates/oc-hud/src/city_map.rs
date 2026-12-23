@@ -1,11 +1,11 @@
 //! The city as a picture from above, one dot a metre with smaller copies, for the small map and the full-screen map.
 //! x to the right is east, down is +z (south). What lies round the city comes as a [`Chart`].
 
-use crate::canvas::{Area, Canvas, Ink};
+use crate::canvas::{Area, Canvas, Ink, Order};
 use glam::Vec2;
 use oc_city::export::{BoxRow, City};
 use serde::Deserialize;
-use std::{fs, path::Path};
+use std::{fs, path::Path, sync::Arc};
 
 /// What a dot shows. In the smaller copies the highest wins, so roads never break up.
 const OUTSIDE: u8 = 0;
@@ -23,7 +23,8 @@ const PAD: u8 = 13;
 /// Lines of public transport, drawn as strokes over everything.
 const BUS: u8 = 14;
 
-const COLOURS: [Ink; 17] = [
+/// What the dots of a [`Level`] are painted with.
+pub const COLOURS: [Ink; 17] = [
     [16, 22, 32, 255],
     [24, 58, 92, 255],
     [36, 52, 42, 255],
@@ -131,11 +132,12 @@ pub struct Chart {
     pub names: Vec<(&'static str, Vec2)>,
 }
 
+/// The city from above, every dot a number in `COLOURS`.
 #[derive(Clone, Debug)]
-struct Level {
-    width: usize,
-    height: usize,
-    dots: Vec<u8>,
+pub struct Level {
+    pub width: usize,
+    pub height: usize,
+    pub dots: Vec<u8>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -177,7 +179,8 @@ pub struct CityMap {
     pub size: Vec2,
     /// How far one can look on the big map: least and greatest corner.
     pub reach: (Vec2, Vec2),
-    levels: Vec<Level>,
+    /// A metre a dot, and smaller copies, each half as large as the one before.
+    pub levels: Arc<Vec<Level>>,
     strokes: Vec<Stroke>,
     /// Where helicopters land.
     pub pads: Vec<Vec2>,
@@ -288,7 +291,16 @@ impl CityMap {
             levels.push(Level { width: w, height: h, dots });
         }
         let pads = chart.patches.iter().filter(|p| p.ground == Ground::Pad).map(|p| (p.low + p.high) / 2.0).collect();
-        CityMap { from, size, reach, levels, strokes: chart.strokes.clone(), pads, districts: Vec::new(), names: chart.names.clone() }
+        CityMap {
+            from,
+            size,
+            reach,
+            levels: Arc::new(levels),
+            strokes: chart.strokes.clone(),
+            pads,
+            districts: Vec::new(),
+            names: chart.names.clone(),
+        }
     }
 
     pub fn district(&self, at: Vec2) -> Option<&District> {
@@ -311,6 +323,17 @@ impl CityMap {
         let area = c.touch(area);
         for y in area.y..area.y + area.h {
             let mut p = (view.world((area.x as f32 + 0.5, y as f32 + 0.5)) - first) * step;
+            if let Some(orders) = &mut c.orders {
+                // What is kept is one piece in every row.
+                let whole = area.x..area.x + area.w;
+                if let Some(from) = whole.clone().find(|&x| keep(x, y)) {
+                    let to = whole.rev().find(|&x| keep(x, y)).map_or(from, |x| x + 1);
+                    let fixed = |v: Vec2| (v * 65536.0).floor().as_ivec2().to_array();
+                    let at = fixed(p + across * (from - area.x) as f32);
+                    orders.push(Order::Plan { y, from, to, copy: n as u8, at, step: fixed(across) });
+                }
+                continue;
+            }
             let row = (y as usize * c.width + area.x as usize) * 4;
             for (x, dot) in (area.x..).zip(c.dots[row..row + area.w as usize * 4].chunks_exact_mut(4)) {
                 if keep(x, y) {

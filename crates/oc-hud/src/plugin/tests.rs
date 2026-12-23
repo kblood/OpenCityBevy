@@ -71,6 +71,32 @@ fn another_size_of_the_hud_is_another_picture() {
 }
 
 #[test]
+fn a_renderer_of_its_own_gets_notes_and_no_picture() {
+    let mut app = app();
+    app.insert_resource(HudNotes { pause: 0.3, ..Default::default() });
+    app.world_mut().resource_mut::<HudPicture>().size = UVec2::new(480, 270);
+    app.world_mut().resource_mut::<Hud>().screen = None;
+    app.update();
+    let taken = |app: &mut App| std::mem::take(&mut app.world_mut().resource_mut::<HudNotes>().orders);
+    let first = taken(&mut app);
+    assert!(first.iter().any(|o| matches!(o, Order::Text { .. })) && first.iter().any(|o| matches!(o, Order::Plan { .. })));
+    let picture = app.world().resource::<HudPicture>().image.clone();
+    assert_eq!(app.world().resource::<Assets<Image>>().get(&picture).unwrap().size(), UVec2::ONE);
+    assert!(app.world().resource::<Hud>().canvas.dots.is_empty());
+
+    // What is shown in play waits for the pause to be over, a menu does not.
+    app.world_mut().resource_mut::<Wallet>().cash = 900;
+    app.update();
+    assert!(taken(&mut app).is_empty());
+    for _ in 0..8 {
+        app.update();
+    }
+    assert!(!taken(&mut app).is_empty());
+    press(&mut app, KeyCode::KeyP);
+    assert!(!taken(&mut app).is_empty());
+}
+
+#[test]
 fn keys_fill_pressed_and_the_pause_menu_takes_them() {
     let mut app = app();
     press(&mut app, KeyCode::KeyW);
