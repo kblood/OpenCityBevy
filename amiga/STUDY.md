@@ -218,7 +218,7 @@ BigMig: 264 MB fast RAM, 24 MB texture memory, textures up to 256x256, 16-bit co
 | The city | 3.6 million triangles, 191 MB | file 2.5 MB, 3.9 MB in memory for software, 11.9 MB of corners for a 3D library | - | fits |
 | Memory the game asked for | 451 MB | **70.4 MB, at most 71.7** | - | - |
 | The program itself | - | 39 MB, of it 29 MB code; **30.5 MB for BigMig, 27 MB code** | - | - |
-| **Memory in total, without sounds** | - | **about 120 MB** with the old main, 164 to 178 MB with train 12, from outside on BigMig | goal 135 MB | see the seventh round |
+| **Memory in total, without sounds** | - | **140 MB** at most with the old main, up to 178 MB with train 12, from outside on BigMig | goal 135 MB | see the seventh round |
 | Sound files | about 20 MB packed, 15 MB of it radio | not loaded in these runs | - | stream the radio |
 
 - The full setting asks for 78 MB, at most 79. Nearly all of either is the rules' own data and not the picture.
@@ -728,18 +728,27 @@ only a rough comparison):
 
 | Package | Average | Middle | 95 of 100 below | Most | Memory from outside, 10^6 bytes |
 |---|---|---|---|---|---|
-| 14, the old main | 79.0 | 63.3 | 153 | 439 | about 120 |
+| 14, the old main | 79.1 | 63.0 | 153 | 427 | 140 at most (about 120 was noted earlier) |
 | 15, train 12 | 133.7 | 103.0 | 261 | 1225 | 174 to 178 |
 | 15 with pieces of 128 instructions | 121.5 | 96.5 | 235 | 694 | |
 | 15 with pieces of 64, another way driven | 136.4 | 107.9 | 280 | 596 | |
+| 17, cheaper rules, translated for speed | 121.5 | 94.4 | 236 | 1980 | 158 |
+| 17, tuned, mean of two runs | 118.5 | 93.6 | 243 | 1492 | 143.4 |
+| 17, tuned, pieces of 128, mean of two runs | **108.4** | 89.1 | 211 | 976 while playing | 143.4 |
 | 15 with pieces of 32, another way driven | 153.7 | 122.9 | 306 | 713 | |
 
 Memory has two numbers from here on. "Held" is what the game asked for, as it counts itself. "From outside" is what is missing from the machine's free memory, with the program itself.
 
 - **Why it is slower.** BigMig's processor, Emu68, translates 68k code piece by piece and keeps the result in a store of 64 MB. Both packages overflow it. While playing, 14 has 6 to 7 pieces
   a picture translated again, 15 about 47, at about 0.34 ms each. So the size of the code that runs counts, beside the work it does.
-- **The length of a piece can be set** in a register (JITCTRL, 0x0eb). The game now asks for 128 instructions instead of 256, but only where Emu68 is known for certain: exec's
-  `devicetree.resource` must be there and hold the key `/emu68`. Only that field is changed, and the old value goes back at every end the program controls. `--keep-pieces` leaves it alone.
+- **It is the amount of different code, not the work.** For the same four pictures a PC does 8.4 million instructions in 14 and 8.8 in train 12, but they lie in about 620 KB of code in 14 and
+  1,120 KB in train 12. Some 400 KB of that was the engine's own wrapping around each of 370 systems: the same few steps, compiled anew for every one.
+- **Shared wrapping.** In our copy of `bevy_ecs` those steps (checks, clock, finding a resource, looking for new kinds of things) are now functions that stand in the program once, and each
+  system's own part stands there once and no longer twice.
+- **Emptying the store does not help.** Doing it every 2 or 10 s left the translations the same and cost 0.17 s each time.
+- **The length of a piece can be set** in a register (JITCTRL, 0x0eb). The game now asks for 128 instructions instead of 256, but only where Emu68 is known for certain. On
+  BigMig that is the board Emu68 itself puts into the machine for the hard disk, maker 25197, product 1, serial number "BIGH"; elsewhere exec's `devicetree.resource` with the key
+  `/emu68`. BigMig has no such resource, so package 17, which asked for that alone, changed nothing. Only that field is changed, and the old value goes back at every end the program controls. `--keep-pieces` leaves it alone.
 - **The smaller program.** The feature `slim` leaves out eleven crates that do not run on the Amiga anyway: 63.6 to 52.2 MB. Translated for size it is 36.6 MB.
   [`tools/tune.py`](tools/tune.py) translates what runs often ([`hot.txt`](tools/hot.txt)) for speed and the rest for size.
 - **Cheaper rules with the same picture**, thousand PC instructions a picture, standing at home:
@@ -757,6 +766,10 @@ Memory has two numbers from here on. "Held" is what the game asked for, as it co
   Every round of the rules over 0.5 s is noted with the system that was running.
 - **Where the memory went.** Most of the growth is the program itself, 32.4 to 63.6 MB. About 20 MB more was neither the program nor "held": pieces that were freed after loading but stay in the
   allocator's lists, and boxes. Boxes are now dropped when they are done with (12.3 MB), loading peaks 7 to 8 MB lower, and models are made when they are first seen (3 MB).
+- **Reading the city.** Six threads read the city's 28 MB of files at once, all of them in the first turn. There are now as many readers as processors, at most six, so one on the Amiga.
+  `--memory` notes twice a second what is held and what is free, and writes it down at the end.
+- **The corners of the city.** The largest single piece was the list of corners for the 3D library: 16.3 MB for all 169,000 faces of the city, of which a picture shows at most some 1,800. A face
+  is now made when it is first seen, and there is room for 8,192 of them (0.8 MB). The pictures are the same dot by dot.
 - **The building site.** Facing it cost 1,332 triangles more at 30 m. The converter cuts whatever overlaps in plan into columns, and the crane's arm lay over its mast and the scaffolding.
   With the arm beside the mast and fewer poles it is 542 more, 236 at 100 m, and looks the same.
 
@@ -790,6 +803,7 @@ These changes hold for the desktop game too:
 - `crates/oc-hideouts/src/nav.rs`: the walking maps in flat lists, 5.5 MB instead of 17. The files of `--walks` are the same to the byte.
 - `crates/oc-economy/src/parking.rs`: places to park sorted from west to east, so that only the near ones are looked at.
 - `crates/oc-sky/src/plugin.rs`: the signs' meshes are dropped when there is no renderer to take them.
+- `crates/oc-city/src/export.rs`: as many threads read the city's tiles as there are processors, at most six as before.
 - `src/car.rs`: cars too far apart to touch are not compared corner by corner. The same.
 - After a frame longer than 0.1 s the crowd follows the clock for up to a quarter of a second instead of a tenth.
 

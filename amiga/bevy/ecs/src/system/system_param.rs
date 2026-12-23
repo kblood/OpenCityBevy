@@ -25,7 +25,7 @@ use crate::world::{FilteredResources, FilteredResourcesMut};
 use alloc::{borrow::Cow, boxed::Box, vec::Vec};
 pub use bevy_ecs_macros::SystemParam;
 use bevy_platform::cell::SyncCell;
-use bevy_ptr::UnsafeCellDeref;
+use bevy_ptr::{Ptr, PtrMut, UnsafeCellDeref};
 use bevy_utils::prelude::DebugName;
 use core::{
     any::Any,
@@ -672,6 +672,66 @@ all_tuples_enumerated!(impl_param_set, 1, 8, P, p);
 // SAFETY: Res only reads a single World resource
 unsafe impl<'a, T: Resource> ReadOnlySystemParam for Res<'a, T> {}
 
+/// CHANGED for the Amiga: what `Res` and `ResMut` have in common for all types, so that not every system has a copy of it.
+///
+/// # Safety
+/// As for `SystemParam::get_param` of `Res`.
+#[inline(never)]
+unsafe fn read_resource<'w>(
+    world: UnsafeWorldCell<'w>,
+    component_id: ComponentId,
+    last_run: Tick,
+    this_run: Tick,
+) -> Option<(Ptr<'w>, ComponentTicksRef<'w>)> {
+    let (ptr, ticks) = unsafe { world.get_resource_with_ticks(component_id) }?;
+    let ticks = unsafe {
+        ComponentTicksRef {
+            added: ticks.added.deref(),
+            changed: ticks.changed.deref(),
+            changed_by: ticks.changed_by.map(|changed_by| changed_by.deref()),
+            last_run,
+            this_run,
+        }
+    };
+    Some((ptr, ticks))
+}
+
+/// CHANGED for the Amiga: as above.
+///
+/// # Safety
+/// As for `SystemParam::get_param` of `ResMut`.
+#[inline(never)]
+unsafe fn write_resource<'w>(
+    world: UnsafeWorldCell<'w>,
+    component_id: ComponentId,
+    last_run: Tick,
+    this_run: Tick,
+) -> Option<(PtrMut<'w>, ComponentTicksMut<'w>)> {
+    let value = unsafe { world.get_resource_mut_by_id(component_id) }?;
+    Some((
+        value.value,
+        ComponentTicksMut {
+            added: value.ticks.added,
+            changed: value.ticks.changed,
+            changed_by: value.ticks.changed_by,
+            last_run,
+            this_run,
+            summary_tick: None,
+        },
+    ))
+}
+
+#[cold]
+#[inline(never)]
+fn no_resource(param: DebugName) -> SystemParamValidationError {
+    SystemParamValidationError {
+        skipped: false,
+        message: Cow::Borrowed("Resource does not exist"),
+        param,
+        field: Cow::Borrowed(""),
+    }
+}
+
 // SAFETY: Res ComponentId access is applied to SystemMeta. If this Res
 // conflicts with any prior access, a panic will occur.
 unsafe impl<'a, T: Resource> SystemParam for Res<'a, T> {
@@ -709,19 +769,13 @@ unsafe impl<'a, T: Resource> SystemParam for Res<'a, T> {
         world: UnsafeWorldCell<'w>,
         change_tick: Tick,
     ) -> Result<Self::Item<'w, 's>, SystemParamValidationError> {
-        let (ptr, ticks) = world.get_resource_with_ticks(component_id).ok_or_else(|| {
-            SystemParamValidationError::invalid::<Self>("Resource does not exist")
-        })?;
-        Ok(Res {
-            value: ptr.deref(),
-            ticks: ComponentTicksRef {
-                added: ticks.added.deref(),
-                changed: ticks.changed.deref(),
-                changed_by: ticks.changed_by.map(|changed_by| changed_by.deref()),
-                last_run: system_meta.last_run,
-                this_run: change_tick,
-            },
-        })
+        match read_resource(world, component_id, system_meta.last_run, change_tick) {
+            Some((ptr, ticks)) => Ok(Res {
+                value: ptr.deref(),
+                ticks,
+            }),
+            None => Err(no_resource(DebugName::type_name::<Self>())),
+        }
     }
 }
 
@@ -762,20 +816,13 @@ unsafe impl<'a, T: Resource<Mutability = Mutable>> SystemParam for ResMut<'a, T>
         world: UnsafeWorldCell<'w>,
         change_tick: Tick,
     ) -> Result<Self::Item<'w, 's>, SystemParamValidationError> {
-        let value = world.get_resource_mut_by_id(component_id).ok_or_else(|| {
-            SystemParamValidationError::invalid::<Self>("Resource does not exist")
-        })?;
-        Ok(ResMut {
-            value: value.value.deref_mut::<T>(),
-            ticks: ComponentTicksMut {
-                added: value.ticks.added,
-                changed: value.ticks.changed,
-                changed_by: value.ticks.changed_by,
-                last_run: system_meta.last_run,
-                this_run: change_tick,
-                summary_tick: None,
-            },
-        })
+        match write_resource(world, component_id, system_meta.last_run, change_tick) {
+            Some((ptr, ticks)) => Ok(ResMut {
+                value: ptr.deref_mut::<T>(),
+                ticks,
+            }),
+            None => Err(no_resource(DebugName::type_name::<Self>())),
+        }
     }
 }
 

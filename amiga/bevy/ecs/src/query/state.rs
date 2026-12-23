@@ -562,10 +562,19 @@ impl<D: QueryData, F: QueryFilter> QueryState<D, F> {
     /// # Panics
     ///
     /// If `world` does not match the one used to call `QueryState::new` for this instance.
+    #[inline]
     pub fn update_archetypes_unsafe_world_cell(&mut self, world: UnsafeWorldCell) {
         self.validate_world(world.id());
         D::update_archetypes(&mut self.fetch_state, world);
         F::update_archetypes(&mut self.filter_state, world);
+        // CHANGED for the Amiga: nearly always there is nothing new, and then the rest of this is not even called.
+        if self.archetype_generation != world.archetypes().generation() {
+            self.take_new_archetypes(world);
+        }
+    }
+
+    #[inline(never)]
+    fn take_new_archetypes(&mut self, world: UnsafeWorldCell) {
         if self.component_access.required.is_clear() {
             let archetypes = world.archetypes();
             let old_generation =

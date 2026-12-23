@@ -42,6 +42,8 @@ pub struct SingleThreadedExecutor {
     sets: Vec<usize>,
     /// Systems with something to put off at all.
     deferring: FixedBitSet,
+    /// The systems that only apply what others put off. Asking each system what it is would run code of each.
+    applying: FixedBitSet,
     /// Setting when true applies deferred system buffers after all systems have run
     apply_final_deferred: bool,
 }
@@ -62,7 +64,9 @@ impl SystemExecutor for SingleThreadedExecutor {
         }
         self.sets.shrink_to_fit();
         self.deferring = FixedBitSet::with_capacity(sys_count);
+        self.applying = FixedBitSet::with_capacity(sys_count);
         for (i, system) in schedule.systems.iter().enumerate() {
+            self.applying.set(i, is_apply_deferred(&*system.system));
             self.deferring.set(i, system.system.has_deferred());
         }
     }
@@ -151,7 +155,7 @@ impl SystemExecutor for SingleThreadedExecutor {
                 continue;
             }
 
-            if is_apply_deferred(&**system) {
+            if self.applying.contains(system_index) {
                 self.apply_deferred(schedule, world, error_handler);
                 continue;
             }
@@ -210,6 +214,7 @@ impl SingleThreadedExecutor {
             ends: Vec::new(),
             sets: Vec::new(),
             deferring: FixedBitSet::new(),
+            applying: FixedBitSet::new(),
             apply_final_deferred: true,
         }
     }

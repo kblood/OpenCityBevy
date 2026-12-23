@@ -50,8 +50,9 @@ pub fn forget(mut town: ResMut<Town>, mut turns: Local<u32>) {
         *turns = 0;
     }
     *turns = turns.saturating_add(1);
-    // While somebody still holds the city it is tried again.
-    if (4..u32::MAX).contains(&*turns)
+    // It came in the middle of the first of them, so in the second everybody has seen it. While somebody still holds the city it
+    // is tried again.
+    if (2..u32::MAX).contains(&*turns)
         && let Some(city) = Arc::get_mut(&mut town.bypass_change_detection().city)
     {
         city.tiles.iter_mut().for_each(|t| t.boxes = Vec::new());

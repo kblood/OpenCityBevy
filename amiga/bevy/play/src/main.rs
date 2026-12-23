@@ -15,7 +15,8 @@
 //! `--trial-long` has it drive through the city for twenty, with a line for every minute.
 //!
 //! `--car` sets you beside a free car on a long empty road. `--keep-pieces` leaves the processor of BigMig as it is set.
-//! `--panic 5` ends the program by a fault after so many seconds, to see what it leaves behind.
+//! `--panic 5` ends the program by a fault after so many seconds, to see what it leaves behind. `--memory` notes twice a second what
+//! is held and what is free, and writes it down at the end.
 //!
 //! It says how far it has come; with `--log`, and always on an Amiga, also in `steps.txt`.
 //!
@@ -87,6 +88,9 @@ fn main() -> ExitCode {
     let low = flag("--low") || amiga && !flag("--full");
     let usual = if amiga && !flag("--soft") && !flag("--deep") { (640, 480) } else { (320, 240) };
     progress.say("begun");
+    if flag("--memory") {
+        progress::sample();
+    }
     #[cfg(target_os = "amigaos")]
     progress.say(&if flag("--keep-pieces") { "pieces: left alone".into() } else { oc_minigl::pieces::shorten() });
     let size = value("--size").and_then(|s| s.split_once('x')).and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));

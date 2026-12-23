@@ -298,7 +298,9 @@ mod __rust_begin_short_backtrace {
         system: &mut ScheduleSystem,
         world: &mut World,
     ) -> Result<(), RunSystemError> {
-        let result = system.run_without_applying_deferred((), world);
+        // CHANGED for the Amiga: what `run_without_applying_deferred` does, without its own copy for each system.
+        // SAFETY: we have exclusive access to the entire world.
+        let result = unsafe { system.run_unsafe((), world.as_unsafe_world_cell()) };
         // Call `black_box` to prevent this frame from being tail-call optimized away
         black_box(());
         result

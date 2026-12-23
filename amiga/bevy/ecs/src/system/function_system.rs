@@ -658,57 +658,25 @@ where
         self.system_meta.flags
     }
 
-    #[inline]
+    // CHANGED for the Amiga: once in the program for each system. Inlined, it stood there a second time in
+    // `run_without_applying_deferred`.
+    #[inline(never)]
     unsafe fn run_unsafe(
         &mut self,
         input: SystemIn<'_, Self>,
         world: UnsafeWorldCell,
     ) -> Result<Self::Out, RunSystemError> {
-        // This guard is used by exclusive systems to temporarily set the world's
-        // last change tick to the system's last run tick, and then restore it
-        // when the system finishes running, regardless of whether the system
-        // completes successfully or panics.
-        struct LastTickGuard<'a> {
-            world: UnsafeWorldCell<'a>,
-            last_tick: Tick,
-        }
-        // By setting the change tick in the drop impl, we ensure that
-        // the change tick gets reset even if a panic occurs during the scope.
-        impl Drop for LastTickGuard<'_> {
-            fn drop(&mut self) {
-                // SAFETY: The guard was only created under exclusive access to
-                // the world, and nothing else is accessing the world mutably
-                // when this drop occurs.
-                let world = unsafe { self.world.world_mut() };
-                world.last_change_tick = self.last_tick;
-            }
-        }
-
+        // CHANGED for the Amiga: what is the same for every system before and after it runs is in `begin`, `LastTickGuard` and
+        // `finish` below, once in the program.
         #[cfg(feature = "trace")]
         let _span_guard = self.system_meta.system_span.enter();
 
         let input = F::In::from_inner(input);
 
         let state = self.state.as_mut().expect(Self::ERROR_UNINITIALIZED);
-        assert_eq!(state.world_id, world.id(), "Encountered a mismatched World. A System cannot be used with Worlds other than the one it was initialized with.");
-
-        let (change_tick, _guard) = if self.is_exclusive {
-            // SAFETY: an exclusive system has sole access to the world.
-            let exclusive_world = unsafe { world.world_mut() };
-            let change_tick = exclusive_world.change_tick();
-            let previous_tick = exclusive_world.last_change_tick();
-            exclusive_world.last_change_tick = self.system_meta.last_run;
-
-            (
-                change_tick,
-                Some(LastTickGuard {
-                    world,
-                    last_tick: previous_tick,
-                }),
-            )
-        } else {
-            (world.increment_change_tick(), None)
-        };
+        // SAFETY: an exclusive system has sole access to the world.
+        let (change_tick, _guard) =
+            unsafe { begin(world, state.world_id, &self.system_meta, self.is_exclusive) };
 
         // SAFETY:
         // - The above assert ensures the world matches.
@@ -732,14 +700,12 @@ where
         #[cfg(not(feature = "hotpatching"))]
         let out = self.func.run(input, params);
 
-        if self.is_exclusive {
+        self.system_meta.last_run = if self.is_exclusive {
             // SAFETY: The system has exclusive access to the world.
-            let world = unsafe { world.world_mut() };
-            world.flush();
-            self.system_meta.last_run = world.increment_change_tick();
+            unsafe { finish(world) }
         } else {
-            self.system_meta.last_run = change_tick;
-        }
+            change_tick
+        };
         IntoResult::into_result(out)
     }
 
@@ -826,6 +792,58 @@ where
         Param: ReadOnlySystemParam,
     >,
 {
+}
+
+/// This guard is used by exclusive systems to temporarily set the world's last change tick to the system's last run tick, and
+/// then restore it when the system finishes running, regardless of whether the system completes successfully or panics.
+struct LastTickGuard<'a> {
+    world: UnsafeWorldCell<'a>,
+    last_tick: Tick,
+}
+// By setting the change tick in the drop impl, we ensure that the change tick gets reset even if a panic occurs during the scope.
+impl Drop for LastTickGuard<'_> {
+    #[inline(never)]
+    fn drop(&mut self) {
+        // SAFETY: The guard was only created under exclusive access to the world, and nothing else is accessing the world
+        // mutably when this drop occurs.
+        let world = unsafe { self.world.world_mut() };
+        world.last_change_tick = self.last_tick;
+    }
+}
+
+/// What every system does before it runs.
+///
+/// # Safety
+/// An exclusive system has sole access to the world.
+#[inline(never)]
+unsafe fn begin<'w>(
+    world: UnsafeWorldCell<'w>,
+    world_id: WorldId,
+    system_meta: &SystemMeta,
+    is_exclusive: bool,
+) -> (Tick, Option<LastTickGuard<'w>>) {
+    assert_eq!(world_id, world.id(), "Encountered a mismatched World. A System cannot be used with Worlds other than the one it was initialized with.");
+    if !is_exclusive {
+        return (world.increment_change_tick(), None);
+    }
+    // SAFETY: an exclusive system has sole access to the world.
+    let exclusive_world = unsafe { world.world_mut() };
+    let change_tick = exclusive_world.change_tick();
+    let last_tick = exclusive_world.last_change_tick();
+    exclusive_world.last_change_tick = system_meta.last_run;
+    (change_tick, Some(LastTickGuard { world, last_tick }))
+}
+
+/// What an exclusive system does after it ran.
+///
+/// # Safety
+/// The system has sole access to the world.
+#[inline(never)]
+unsafe fn finish(world: UnsafeWorldCell) -> Tick {
+    // SAFETY: The system has exclusive access to the world.
+    let world = unsafe { world.world_mut() };
+    world.flush();
+    world.increment_change_tick()
 }
 
 /// A trait implemented for all functions that can be used as [`System`]s.

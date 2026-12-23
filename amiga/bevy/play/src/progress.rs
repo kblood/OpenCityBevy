@@ -104,10 +104,42 @@ impl Drop for Progress {
             if long.len() < NOTED { "" } else { ", the rest is not noted" }
         ));
         long.iter().for_each(|l| self.say(&format!("long: {l}")));
+        if let Some(lines) = samples() {
+            self.say(&lines);
+        }
         if let Ok(mut waiting) = WAITING.lock() {
             write(self.file, &take(&mut *waiting));
         }
     }
+}
+
+/// `--memory`: twice a second what the program holds, and on an Amiga what is free on the machine. Written when the program ends.
+static MEMORY: Mutex<Vec<[u32; 3]>> = Mutex::new(Vec::new());
+pub fn sample() {
+    if let Ok(mut all) = MEMORY.lock() {
+        all.reserve(4000);
+    }
+    let began = Instant::now();
+    std::thread::spawn(move || {
+        loop {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            #[cfg(target_os = "amigaos")]
+            let free = oc_minigl::minigl::free();
+            #[cfg(not(target_os = "amigaos"))]
+            let free = 0;
+            let Ok(mut all) = MEMORY.lock() else { return };
+            if all.len() >= 4000 {
+                return;
+            }
+            all.push([began.elapsed().as_millis() as u32, held().0 as u32, free]);
+        }
+    });
+}
+fn samples() -> Option<String> {
+    let all = take(&mut *MEMORY.lock().ok()?);
+    let one = |s: &[u32; 3]| format!("{:.1} {:.1} {:.1}", s[0] as f32 / 1000.0, s[1] as f32 / 1e6, s[2] as f32 / 1e6);
+    let lines = all.chunks(8).map(|c| c.iter().map(one).collect::<Vec<_>>().join(" | ") + "\n").collect::<String>();
+    (!lines.is_empty()).then(|| format!("memory: seconds, held and free in 10^6 bytes\n{lines}"))
 }
 
 /// The first turn sets up the whole game, which takes an Amiga many seconds: says where in it the program is.

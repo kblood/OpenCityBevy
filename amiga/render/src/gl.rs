@@ -1,5 +1,6 @@
-//! The MiniGL back end. The city goes to the library once, as arrays of vertices in metres; a frame then names the runs
-//! of quads to draw, one list of quads for each skin. The library turns the corners itself, because on both machines it runs as native ARM code while
+//! The MiniGL back end. The library draws from one array of vertices in metres; a frame names the quads to draw, one list for
+//! each skin. The quads of the city get into the array when they are first seen: all of them would take 16 MB, and a picture
+//! shows no more than one in a hundred. The library turns the corners itself, because on both machines it runs as native ARM code while
 //! ours is translated 68k code: a corner turned there costs a tenth of one turned here.
 //!
 //! Every quad runs counter-clockwise seen from outside, so the library can drop those that face away.
@@ -79,14 +80,115 @@ pub struct Vertex {
 /// One side of a solid, or a part of it with its own skin.
 #[derive(Clone, Copy)]
 struct Side {
-    quad: u32,
     /// The side of a square as large as the largest side of the same solid, so that one is there as a whole or not at all.
     size: Fx,
     /// It faces the eye if the eye's coordinate `axis` is beyond this.
     limit: Fx,
     skin: u16,
+    /// Which solid of its object.
+    solid: u16,
     /// 0 to 5: west, east, north, south, up, down.
     axis: u8,
+    part: Part,
+}
+
+/// The ground floor of a house may have a skin of its own.
+#[derive(Clone, Copy, PartialEq)]
+enum Part {
+    Whole,
+    Shop,
+    Above,
+}
+
+/// A side as the library wants it.
+fn corners(city: &City, s: &Solid, side: &Side) -> ([(V3, (i32, i32)); 4], Paint) {
+    let flat = |corners: [(Fx, Fx); 4], y| corners.map(|(x, z)| (V3 { x, y, z }, (0, 0)));
+    let (p, q) = match side.axis {
+        0 => ((s.x0, s.z0), (s.x0, s.z1)),
+        1 => ((s.x1, s.z1), (s.x1, s.z0)),
+        2 => ((s.x1, s.z0), (s.x0, s.z0)),
+        3 => ((s.x0, s.z1), (s.x1, s.z1)),
+        4 => return (flat([(s.x0, s.z0), (s.x0, s.z1), (s.x1, s.z1), (s.x1, s.z0)], s.y1), [s.roof, 4]),
+        _ => return (flat([(s.x0, s.z1), (s.x0, s.z0), (s.x1, s.z0), (s.x1, s.z1)], s.y0), [s.wall, LIT + 3]),
+    };
+    let (foot, head, map) = match side.part {
+        Part::Whole => (s.y0, s.y1, s.texture),
+        Part::Shop => (s.y0, s.y0 + SHOP, s.shop),
+        Part::Above => (s.y0 + SHOP, s.y1, s.texture),
+    };
+    let sign = (s.texture == SIGN && s.shop & WALLS[side.axis as usize] != 0).then(|| &city.signs[s.sign as usize]);
+    // Texels in 65536ths of the texture. The corners already run from left to right as one sees them.
+    let ([u0, v0], [u, v]) = match sign {
+        Some(s) => ([s.u, s.v].map(|n| (n as i32) << 9), [s.u + s.width, s.v + s.height].map(|n| (n as i32) << 9)),
+        None if side.skin == WHITE => ([0; 2], [0; 2]),
+        None => {
+            let t = &city.textures[map as usize];
+            ([0; 2], [mul((q.0 - p.0).abs() + (q.1 - p.1).abs(), t.u_scale), mul(head - foot, t.v_scale)])
+        }
+    };
+    let corners = [(p, foot, (u0, v0)), (q, foot, (u, v0)), (q, head, (u, v)), (p, head, (u0, v))];
+    (corners.map(|((x, z), y, uv)| (V3 { x, y, z }, uv)), [if side.skin == WHITE { s.wall } else { NONE }, side.axis])
+}
+const WALLS: [u8; 4] = [WEST, EAST, NORTH, SOUTH];
+
+fn vertex(p: V3, uv: (i32, i32), rgba: [u8; 4]) -> Vertex {
+    let f = |v| float_bits(v, 16);
+    Vertex { place: [f(p.x), f(p.y), f(p.z)], uv: [f(uv.0), f(uv.1)], rgba }
+}
+
+/// Room for so many quads of the city at the start of the array. If less than half of it is free when a picture begins, all of
+/// them are forgotten, and those in sight are made anew.
+const CITY: usize = 8192;
+const NOWHERE: u16 = u16::MAX;
+
+/// The quads of the city that are in the array now.
+struct Held {
+    /// Where each quad of the city is, or `NOWHERE`.
+    slots: Vec<u16>,
+    /// Which quad is where, and what it is painted with.
+    quads: Vec<u32>,
+    paints: Vec<Paint>,
+    /// The last of them, still on their way there.
+    fresh: Vec<Vertex>,
+}
+impl Held {
+    fn put(&mut self, quad: u32, corners: [(V3, (i32, i32)); 4], paint: Paint, rgba: [u8; 4], gl: &mut impl Gl) -> u32 {
+        let slot = self.quads.len();
+        self.slots[quad as usize] = slot as u16;
+        self.quads.push(quad);
+        self.paints.push(paint);
+        self.fresh.extend(corners.map(|(p, uv)| vertex(p, uv, rgba)));
+        if self.fresh.len() >= 256 {
+            self.hand_over(gl);
+        }
+        slot as u32
+    }
+    fn hand_over(&mut self, gl: &mut impl Gl) {
+        if !self.fresh.is_empty() {
+            gl.replace((self.quads.len() - self.fresh.len() / 4) as u32, &self.fresh);
+            self.fresh.clear();
+        }
+    }
+    fn full(&self) -> bool {
+        self.quads.len() == CITY
+    }
+    fn forget(&mut self) {
+        self.quads.drain(..).for_each(|q| self.slots[q as usize] = NOWHERE);
+        self.paints.clear();
+    }
+}
+
+/// How the city's quads are lit while day and night change: those before `until` have changed already.
+struct Lights<'a> {
+    looks: [&'a Look; 2],
+    night: bool,
+    until: u32,
+}
+impl Lights<'_> {
+    fn of(&self, quad: u32, paint: Paint) -> [u8; 4] {
+        let night = self.night == (quad < self.until);
+        shade(self.looks[night as usize], night, paint)
+    }
 }
 
 /// One face of a model, in the model's own 1/256 metre.
@@ -151,24 +253,23 @@ fn dress(city: &City, night: bool, id: u16, (texture, material): (u8, u8), level
 const ROOM: usize = 4096;
 const SPARE: usize = 2048;
 
-/// How many quads the city makes, or a few more: an array that grows step by step would take twice the memory in the end.
-fn quads(city: &City, materials: usize) -> usize {
+/// How many sides the city's solids have, or a few more: an array that grows step by step would take twice the memory in the end.
+fn sides(city: &City) -> usize {
     let solid = |s: &Solid| {
         let split = s.texture != SIGN && s.shop != NONE && s.texture != NONE && s.y1 - s.y0 > SHOP;
         let walls = (s.faces & (WEST | EAST | NORTH | SOUTH)).count_ones() << split as u32;
         (walls + (s.faces & (TOP | BOTTOM)).count_ones()) as usize
     };
-    let solids = city.objects.iter().flat_map(|o| &city.solids[o.first as usize..][..o.count as usize]).map(solid).sum::<usize>();
-    let grounds = city.groups.iter().map(|g| g.count as usize).sum::<usize>();
-    grounds + solids + materials * 8 + ROOM + 32
+    city.objects.iter().flat_map(|o| &city.solids[o.first as usize..][..o.count as usize]).map(solid).sum()
 }
 
 /// The city as the library sees it.
 pub struct Scene {
-    /// The first quad of each group of ground.
+    /// The number of the first quad of each group of ground. The quads of the city are numbered: the ground, then the sides.
     ground: Vec<u32>,
     /// Of each rectangle of ground the cube root of its area: how far off it still matters goes by that.
     reaches: Vec<Fx>,
+    held: Held,
     /// The sides of all objects, and where those of each begin; one more at the end.
     sides: Vec<Side>,
     objects: Vec<u32>,
@@ -194,7 +295,7 @@ pub struct Scene {
     haze: [u8; 3],
     /// First vertex of the sky's bands.
     sky: u32,
-    /// Of all quads before the sky's.
+    /// Of all quads between the city's and the sky's.
     paints: Vec<Paint>,
     /// Texture and material of each skin from 1 on.
     dresses: Vec<(u8, u8)>,
@@ -247,71 +348,42 @@ impl Builder<'_> {
     }
 
     fn push(&mut self, p: V3, uv: (i32, i32), rgba: [u8; 4]) {
-        let f = |v| float_bits(v, 16);
-        self.all.push(Vertex { place: [f(p.x), f(p.y), f(p.z)], uv: [f(uv.0), f(uv.1)], rgba });
+        self.all.push(vertex(p, uv, rgba));
     }
 }
 
 impl Builder<'_> {
-    fn solid(&mut self, s: &Solid, out: &mut Vec<Side>, gl: &mut impl Gl) {
+    fn solid(&mut self, n: usize, s: &Solid, out: &mut Vec<Side>, gl: &mut impl Gl) {
         let city = self.city;
         let start = out.len();
-        let sign = (s.texture == SIGN).then(|| &city.signs[s.sign as usize]);
-        let main = match sign {
-            Some(sign) => self.skin(gl, sign.texture, LETTERS),
-            None => self.skin(gl, s.texture, s.wall),
+        let main = match s.texture == SIGN {
+            true => self.skin(gl, city.signs[s.sign as usize].texture, LETTERS),
+            false => self.skin(gl, s.texture, s.wall),
         };
-        // The ground floor of a house may have a skin of its own.
-        let split = sign.is_none() && s.shop != NONE && s.texture != NONE && s.y1 - s.y0 > SHOP;
+        let split = s.texture != SIGN && s.shop != NONE && s.texture != NONE && s.y1 - s.y0 > SHOP;
         let shop = if split { self.skin(gl, s.shop, s.wall) } else { WHITE };
-        let mut push = |b: &mut Self, axis: u8, limit: Fx, skin: u16, size: Fx| {
-            out.push(Side { quad: b.all.len() as u32 / 4 - 1, size, limit, skin, axis });
+        let mut push = |axis: usize, part, limit: Fx, skin: u16, size: Fx| {
+            out.push(Side { size, limit, skin, solid: n as u16, axis: axis as u8, part });
         };
-        let walls = [
-            (WEST, (s.x0, s.z0), (s.x0, s.z1), -s.x0),
-            (EAST, (s.x1, s.z1), (s.x1, s.z0), s.x1),
-            (NORTH, (s.x1, s.z0), (s.x0, s.z0), -s.z0),
-            (SOUTH, (s.x0, s.z1), (s.x1, s.z1), s.z1),
-        ];
-        for (i, (bit, p, q, limit)) in walls.into_iter().enumerate() {
-            if s.faces & bit == 0 {
+        let (dx, dz) = (s.x1 - s.x0, s.z1 - s.z0);
+        for (axis, (limit, wide)) in [(-s.x0, dz), (s.x1, dz), (-s.z0, dx), (s.z1, dx)].into_iter().enumerate() {
+            if s.faces & WALLS[axis] == 0 {
                 continue;
             }
             // Of a board the sides without letters are plain.
-            let sign = sign.filter(|_| s.shop & bit != 0);
-            let skin = if s.texture == SIGN && sign.is_none() { WHITE } else { main };
-            let whole = [(s.y0, s.y1, skin, s.texture), (0, 0, 0, NONE)];
-            let parts = [(s.y0, s.y0 + SHOP, shop, s.shop), (s.y0 + SHOP, s.y1, skin, s.texture)];
-            for &(foot, head, skin, map) in if split { &parts[..] } else { &whole[..1] } {
-                let c = self.colour((skin == WHITE).then_some(s.wall), i as u8);
-                // Texels in 65536ths of the texture. The corners already run from left to right as one sees them.
-                let ([u0, v0], [u, v]) = match sign {
-                    Some(s) => ([s.u, s.v].map(|n| (n as i32) << 9), [s.u + s.width, s.v + s.height].map(|n| (n as i32) << 9)),
-                    None if skin == WHITE => ([0; 2], [0; 2]),
-                    None => {
-                        let t = &city.textures[map as usize];
-                        ([0; 2], [mul((q.0 - p.0).abs() + (q.1 - p.1).abs(), t.u_scale), mul(head - foot, t.v_scale)])
-                    }
-                };
-                for ((x, z), y, uv) in [(p, foot, (u0, v0)), (q, foot, (u, v0)), (q, head, (u, v)), (p, head, (u0, v))] {
-                    self.push(V3 { x, y, z }, uv, c);
-                }
-                push(self, i as u8, limit, skin, square((q.0 - p.0).abs() + (q.1 - p.1).abs(), head - foot));
+            let skin = if s.texture == SIGN && s.shop & WALLS[axis] == 0 { WHITE } else { main };
+            if split {
+                push(axis, Part::Shop, limit, shop, square(wide, SHOP));
+                push(axis, Part::Above, limit, skin, square(wide, s.y1 - s.y0 - SHOP));
+            } else {
+                push(axis, Part::Whole, limit, skin, square(wide, s.y1 - s.y0));
             }
         }
         if s.faces & TOP != 0 {
-            let c = self.colour(Some(s.roof), 4);
-            for (x, z) in [(s.x0, s.z0), (s.x0, s.z1), (s.x1, s.z1), (s.x1, s.z0)] {
-                self.push(V3 { x, y: s.y1, z }, (0, 0), c);
-            }
-            push(self, 4, s.y1, WHITE, square(s.x1 - s.x0, s.z1 - s.z0));
+            push(4, Part::Whole, s.y1, WHITE, square(dx, dz));
         }
         if s.faces & BOTTOM != 0 {
-            let c = self.colour(Some(s.wall), LIT + 3);
-            for (x, z) in [(s.x0, s.z1), (s.x0, s.z0), (s.x1, s.z0), (s.x1, s.z1)] {
-                self.push(V3 { x, y: s.y0, z }, (0, 0), c);
-            }
-            push(self, 5, -s.y0, WHITE, square(s.x1 - s.x0, s.z1 - s.z0));
+            push(5, Part::Whole, -s.y0, WHITE, square(dx, dz));
         }
         let most = out[start..].iter().map(|s| s.size).max().unwrap_or(0);
         out[start..].iter_mut().for_each(|s| s.size = most);
@@ -322,30 +394,33 @@ impl Scene {
     /// Hands everything to the library. Needs no floating point and about a second on the slowest machine.
     pub fn new(city: &City, night: bool, gl: &mut impl Gl) -> Scene {
         let look = &city.looks[night as usize];
-        let most = quads(city, look.rgb.len());
-        let (all, paints) = (Vec::with_capacity(most * 4), Vec::with_capacity(most));
+        let still = (look.rgb.len() * 8 + ROOM) * 4;
+        let mut all = Vec::with_capacity(CITY * 4 + still + 32 * 4);
+        all.resize(CITY * 4, Vertex { place: [0; 3], uv: [0; 2], rgba: [0; 4] });
+        let paints = Vec::with_capacity(still / 4);
         let mut b = Builder { city, look, night, all, paints, skins: Vec::new() };
         gl.texture(WHITE, 0, 8, &[0xFFFF; 64]);
         let mut ground = Vec::with_capacity(city.groups.len());
-        let mut reaches = Vec::new();
+        let mut reaches = Vec::with_capacity(city.groups.iter().map(|g| g.count as usize).sum());
         for g in &city.groups {
-            ground.push(b.all.len() as u32 / 4);
-            for g in &city.grounds[g.first as usize..][..g.count as usize] {
-                reaches.push(cube_root(((g.x1 - g.x0) as i64 * (g.z1 - g.z0) as i64 >> 16).min(i32::MAX as i64) as i32));
-                let c = b.colour(Some(g.material), 4);
-                for (x, z) in [(g.x0, g.z0), (g.x0, g.z1), (g.x1, g.z1), (g.x1, g.z0)] {
-                    b.push(V3 { x, y: g.y, z }, (0, 0), c);
-                }
-            }
+            ground.push(reaches.len() as u32);
+            let areas = city.grounds[g.first as usize..][..g.count as usize].iter().map(|g| (g.x1 - g.x0) as i64 * (g.z1 - g.z0) as i64);
+            reaches.extend(areas.map(|a| cube_root((a >> 16).min(i32::MAX as i64) as i32)));
         }
-        let (mut sides, mut objects) = (Vec::with_capacity(most - b.paints.len()), Vec::with_capacity(city.objects.len() + 1));
+        let (mut sides, mut objects) = (Vec::with_capacity(sides(city)), Vec::with_capacity(city.objects.len() + 1));
         for o in &city.objects {
             objects.push(sides.len() as u32);
-            for s in &city.solids[o.first as usize..][..o.count as usize] {
-                b.solid(s, &mut sides, gl);
+            for (n, s) in city.solids[o.first as usize..][..o.count as usize].iter().enumerate() {
+                b.solid(n, s, &mut sides, gl);
             }
         }
         objects.push(sides.len() as u32);
+        let held = Held {
+            slots: vec![NOWHERE; reaches.len() + sides.len()],
+            quads: Vec::with_capacity(CITY),
+            paints: Vec::with_capacity(CITY),
+            fresh: Vec::with_capacity(256),
+        };
         // Boxes and puffs are there in all colours, models as they are needed.
         let materials = look.rgb.len();
         let mut movers = vec![(0, 0); (PUFF as usize + 1) * materials];
@@ -370,7 +445,7 @@ impl Scene {
         }
         // The sky: one band for each of its colours, a slope of 1 high in all, the last one going on.
         let sky = b.all.len() as u32;
-        debug_assert_eq!(sky as usize, b.paints.len() * 4);
+        debug_assert_eq!(sky as usize, (CITY + b.paints.len()) * 4);
         for i in 0..32 {
             let low = ONE / 32 * i as i32;
             let high = if i == 31 { ONE * 16 } else { low + ONE / 32 };
@@ -385,6 +460,7 @@ impl Scene {
         Scene {
             ground,
             reaches,
+            held,
             sides,
             objects,
             lists: vec![Vec::new(); skins as usize + 1],
@@ -429,9 +505,16 @@ impl Scene {
             dress(city, night, step as u16 / 2 + 1, skin, levels, gl);
         }
         let [old, look] = [!night, night].map(|n| &city.looks[n as usize]);
-        let at = |step: usize| self.paints.len() * step / steps as usize;
-        let colours: Vec<[u8; 4]> = self.paints[at(step)..at(step + 1)].iter().map(|p| shade(look, night, *p)).collect();
-        gl.repaint(at(step) as u32, &colours);
+        let now = self.changed(step)..self.changed(step + 1);
+        for (slot, (_, p)) in self.held.quads.iter().zip(&self.held.paints).enumerate().filter(|(_, (q, _))| now.contains(&(**q as usize)))
+        {
+            gl.repaint(slot as u32, &[shade(look, night, *p)]);
+        }
+        // The others come after all of the city.
+        let city = self.held.slots.len();
+        let now = now.start.max(city) - city..now.end.max(city) - city;
+        let colours: Vec<[u8; 4]> = self.paints[now.clone()].iter().map(|p| shade(look, night, *p)).collect();
+        gl.repaint((CITY + now.start) as u32, &colours);
         let part = self.turned as i32;
         let sky: [[u8; 4]; 32] = core::array::from_fn(|i| {
             let (a, b) = (band(old, i), band(look, i));
@@ -440,6 +523,11 @@ impl Scene {
         gl.repaint(self.sky / 4, &sky);
         self.haze.copy_from_slice(&sky[0][..3]);
         self.turned >= steps
+    }
+
+    /// So many quads, the whole city's among them, have changed to day or night after so many steps.
+    fn changed(&self, steps: usize) -> usize {
+        (self.held.slots.len() + self.paints.len()) * steps / (self.skins as usize * 2).max(1)
     }
 
     /// Makes a model in a colour, unless it is there. Nothing of the same picture is overwritten, for the library may read late.
@@ -456,7 +544,7 @@ impl Scene {
         let first = self.models as usize + self.taken;
         self.taken += quads;
         self.fresh.clear();
-        let mut paints = self.paints[first..].iter_mut();
+        let mut paints = self.paints[first - CITY..].iter_mut();
         each_face(m.kind as usize, &mut |p, material, light| {
             let paint = [if material == OWN { m.material } else { material }, LIT + light];
             if let Some(p) = paints.next() {
@@ -479,6 +567,11 @@ impl Scene {
         if self.taken + SPARE > ROOM {
             self.forget_models();
         }
+        if self.held.quads.len() > CITY / 2 {
+            self.held.forget();
+        }
+        let until = if self.turned >= self.skins * 2 { u32::MAX } else { self.changed(self.turned as usize) as u32 };
+        let lights = Lights { looks: [&city.looks[0], &city.looks[1]], night: self.night, until };
         gl.begin(&projection(view), &camera(view), &Fog::of(view.under.unwrap_or(self.haze), view));
         gl.depth(false);
         gl.skin(WHITE);
@@ -503,10 +596,24 @@ impl Scene {
             for (i, r) in city.grounds[g.first as usize..][..g.count as usize].iter().enumerate() {
                 let quad = first + i as u32;
                 if view.reach(r.x0, r.z0, r.x1, r.z1) <= mul(self.reaches[quad as usize], reach) && view.sees(r.x0, r.z0, r.x1, r.z1, 0) {
-                    list.push(quad);
+                    let mut slot = self.held.slots[quad as usize] as u32;
+                    if slot == NOWHERE as u32 {
+                        if self.held.full() {
+                            // More than all the room in one picture: what is in it is drawn before it is overwritten.
+                            self.held.hand_over(gl);
+                            gl.list(list);
+                            list.clear();
+                            self.held.forget();
+                        }
+                        let corners = [(r.x0, r.z0), (r.x0, r.z1), (r.x1, r.z1), (r.x1, r.z0)].map(|(x, z)| (V3 { x, y: r.y, z }, (0, 0)));
+                        let paint = [r.material, 4];
+                        slot = self.held.put(quad, corners, paint, lights.of(quad, paint), gl);
+                    }
+                    list.push(slot);
                 }
             }
         }
+        self.held.hand_over(gl);
         gl.list(list);
         list.clear();
         gl.depth(true);
@@ -526,13 +633,25 @@ impl Scene {
                     }
                     // A house is cut into many small pieces, and its roof shows a hole where one is missing.
                     let least = if o.far >= HOUSE { 0 } else { mul_dir(view.reach(o.x0, o.z0, o.x1, o.z1), tiny) };
-                    for s in &self.sides[self.objects[i as usize] as usize..self.objects[i as usize + 1] as usize] {
+                    let [first, end] = [0, 1].map(|n| self.objects[i as usize + n]);
+                    let number = self.reaches.len() as u32 + first;
+                    for (quad, s) in (number..).zip(&self.sides[first as usize..end as usize]) {
                         if s.size >= least && eye[s.axis as usize] > s.limit {
+                            let mut slot = self.held.slots[quad as usize] as u32;
+                            if slot == NOWHERE as u32 {
+                                if self.held.full() {
+                                    self.held.hand_over(gl);
+                                    show(&mut self.lists, &mut self.skins_seen, gl);
+                                    self.held.forget();
+                                }
+                                let (corners, paint) = corners(city, &solids[s.solid as usize], s);
+                                slot = self.held.put(quad, corners, paint, lights.of(quad, paint), gl);
+                            }
                             let list = &mut self.lists[s.skin as usize];
                             if list.is_empty() {
                                 self.skins_seen.push(s.skin);
                             }
-                            list.push(s.quad);
+                            list.push(slot);
                         }
                     }
                     self.horizon.add(view, solids);
@@ -550,12 +669,8 @@ impl Scene {
                 }
             }
         }
-        for skin in self.skins_seen.drain(..) {
-            let list = &mut self.lists[skin as usize];
-            gl.skin(skin);
-            gl.list(list);
-            list.clear();
-        }
+        self.held.hand_over(gl);
+        show(&mut self.lists, &mut self.skins_seen, gl);
         gl.skin(WHITE);
         for &i in &self.seen {
             let m = &city.movers[i as usize];
@@ -604,6 +719,16 @@ impl Scene {
             lay(over, gl);
         }
         gl.end();
+    }
+}
+
+/// Draws what is on the lists and empties them.
+fn show(lists: &mut [Vec<u32>], skins: &mut Vec<u16>, gl: &mut impl Gl) {
+    for skin in skins.drain(..) {
+        let list = &mut lists[skin as usize];
+        gl.skin(skin);
+        gl.list(list);
+        list.clear();
     }
 }
 

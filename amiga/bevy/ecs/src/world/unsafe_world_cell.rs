@@ -598,7 +598,8 @@ impl<'w> UnsafeWorldCell<'w> {
     /// It is the caller's responsibility to ensure that
     /// - the [`UnsafeWorldCell`] has permission to access the resource mutably
     /// - no other references to the resource exist at the same time
-    #[inline]
+    // CHANGED for the Amiga: once in the program, as above.
+    #[inline(never)]
     pub unsafe fn get_resource_mut_by_id(
         self,
         component_id: ComponentId,
@@ -698,7 +699,8 @@ impl<'w> UnsafeWorldCell<'w> {
     /// It is the caller's responsibility to ensure that
     /// - the [`UnsafeWorldCell`] has permission to access the resource mutably
     /// - no mutable references to the resource exist at the same time
-    #[inline]
+    // CHANGED for the Amiga: once in the program, not once for every parameter of every system.
+    #[inline(never)]
     pub(crate) unsafe fn get_resource_with_ticks(
         self,
         component_id: ComponentId,
