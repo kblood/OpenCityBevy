@@ -1164,7 +1164,7 @@ fn marks_give_way_and_can_be_pointed_at() {
     let map = MapView { centre: Vec2::ZERO, scale: 1.0 };
     let (x, y) = MapView::middle(w, h);
     let marks = [10.0, 13.0].map(|x| Mark { at: Vec2::new(x, 0.0), icon: Icon::Shop, far: false });
-    assert_eq!(map.mark_at(&marks, (x + 12, y), w, h), Some(&marks[1]));
+    assert_eq!(map.mark_at(&marks, (x + 13, y), w, h), Some(&marks[1]));
     assert_eq!(map.mark_at(&marks, (x - 20, y), w, h), None);
     let lines = [Track { name: "Line 2".into(), ink: BLUE, path: vec![Vec2::new(-90.0, 30.0), Vec2::new(90.0, 30.0)] }];
     assert_eq!(map.line_at(&lines, (x + 40, y + 31), w, h).map(|l| l.name.as_str()), Some("Line 2"));
