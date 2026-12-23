@@ -8,6 +8,7 @@ use crate::{
     roads::{Arm, Link, Roads, street_name},
     signals::{self, Shows},
     signs,
+    snow::{PRINTS, RUTS, Tracks},
     wants::{BLOCK, Beam, Junction, Lamp, Light, Picture, SPOTS, Season, Walk},
     weather::{Kind, Saved, Skies},
 };
@@ -376,6 +377,44 @@ fn a_tracer_ends_where_the_shot_did_and_rubber_fades() {
     let old = solid(&pool);
     (0..15).for_each(|_| pool.step(1.0, Vec2::ZERO));
     assert!(new > old && old > 0 && solid(&pool) == 0, "{new}, {old}");
+}
+
+#[test]
+fn tracks_in_the_snow_keep_their_caps_and_close() {
+    let atlas = art::Faces::default().pack();
+    let seen = |tracks: &Tracks, eye: Vec3, cover: f32| {
+        let mut out = Shape::default();
+        tracks.draw(eye, cover, &atlas, &mut out);
+        out
+    };
+    let mut tracks = Tracks::default();
+    for i in 0..500 {
+        let at = Vec3::Z * (i as f32 * 0.1);
+        tracks.rut(at, at + Vec3::Z * 3.0, 0.11);
+        tracks.print(at, Vec3::Z, i % 2 == 0);
+    }
+    assert_eq!(tracks.count(), [RUTS, PRINTS], "the oldest made room");
+    let eye = Vec3::new(0.0, 1.7, 45.0);
+    let (much, little) = (seen(&tracks, eye, 1.0), seen(&tracks, eye, 0.4));
+    assert!(much.quads() == RUTS + PRINTS && much.normal[0][3] > little.normal[0][3], "{} quads", much.quads());
+    assert_eq!((seen(&tracks, eye, 0.2).quads(), seen(&tracks, eye + Vec3::X * 200.0, 1.0).quads()), (0, 0));
+    // Lying snow keeps them for minutes, falling snow closes them soon.
+    let after = |seconds: u32, snow: f32| {
+        let mut tracks = tracks.clone();
+        (0..seconds * 10).for_each(|_| tracks.step(0.1, snow));
+        seen(&tracks, eye, 1.0).quads()
+    };
+    assert!(after(100, 0.0) > 0 && after(100, 0.7) == 0 && after(250, 0.0) == 0);
+
+    // Left and right of the way, as long as a shoe, with the toe in front.
+    let mut two = Tracks::default();
+    two.print(Vec3::ZERO, Vec3::Z * 0.7, true);
+    two.print(Vec3::Z * 0.7, Vec3::Z * 0.7, false);
+    let out = seen(&two, eye.with_z(0.0), 1.0);
+    let middle = |i: usize| out.at[i * 4..][..4].iter().map(|p| Vec3::from(*p)).sum::<Vec3>() / 4.0;
+    // Who looks along Z has X on the left.
+    assert!((middle(0).x - 0.1).abs() < 0.01 && (middle(1).x + 0.1).abs() < 0.01, "{} {}", middle(0), middle(1));
+    assert!(out.at[2][2] - out.at[0][2] > 0.25 && out.uv[2][1] < out.uv[0][1]);
 }
 
 #[test]

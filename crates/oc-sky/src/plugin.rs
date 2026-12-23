@@ -9,6 +9,7 @@ use crate::{
     roads::Roads,
     signals::{self, Layout},
     signs,
+    snow::Tracks,
     wants::*,
     weather::{self, Kind, Skies, Strike},
 };
@@ -31,8 +32,8 @@ use bevy::{
     shader::ShaderRef,
 };
 use oc_contract::{
-    Body, Cast, Clock, Crash, Effect, Filming, Fired, Fx, OnRoad, Pedals, Phase, Player, Restored, SaveParts, Saving, Town, Vehicle, View,
-    Weather,
+    Body, Cast, Clock, Crash, Dead, Effect, Filming, Fired, Fx, OnRoad, Pedals, Person, Phase, Player, Restored, SaveParts, Saving, Seated,
+    Town, Vehicle, View, Weather,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -60,6 +61,7 @@ impl Plugin for SkyPlugin {
             .init_resource::<SceneAir>()
             .init_resource::<Sky>()
             .init_resource::<Effects>()
+            .init_resource::<Snowed>()
             .init_resource::<Streets>()
             .add_message::<SkyOrder>()
             .add_message::<Lightning>()
@@ -70,7 +72,7 @@ impl Plugin for SkyPlugin {
                 Update,
                 (
                     go_on.in_set(Phase::Think),
-                    (save, restore, effects, holes, skids, wheels, wind, show_smoke).chain().in_set(Phase::React),
+                    (save, restore, effects, holes, skids, wheels, wind, show_smoke, winter).chain().in_set(Phase::React),
                     (open_town.run_if(resource_added::<Town>), street_name).chain().in_set(Phase::Show),
                     show_light.in_set(Lit),
                 ),
@@ -290,7 +292,8 @@ fn skids(
         if moved > 4.0 {
             continue;
         }
-        let dry = 1.0 - 0.7 * weather.wet;
+        // Snow shows no rubber, and nothing burns on it.
+        let dry = 1.0 - (0.7 * weather.wet).max(0.85 * weather.cover);
         for (from, to) in old.into_iter().zip(now) {
             pool.0.skid(from, to, 0.11, 0.75 * dry);
         }
@@ -389,7 +392,7 @@ fn wheels(
             let hard = 0.8 + 0.6 * pedals.drive.abs();
             pool.0.burst(Burst::Exhaust, pipe, body.velocity * 0.5 - ahead * 0.7 * hard + Vec3::Y * 0.25, hard);
         }
-        if pedals.drive > 0.95 && (0.2..4.5).contains(&speed) && body.half.y < 1.0 && weather.wet < 0.4 {
+        if pedals.drive > 0.95 && (0.2..4.5).contains(&speed) && body.half.y < 1.0 && weather.wet.max(weather.cover) < 0.4 {
             pool.0.burst(Burst::Smoke, both[0].midpoint(both[1]) + Vec3::Y * 0.15, Vec3::Y * 0.5 - ahead * 0.6, 0.25);
         }
         if speed.abs() > 6.0 {
@@ -397,7 +400,11 @@ fn wheels(
             let back = body.velocity * 0.25 + Vec3::Y * 1.1;
             for at in both {
                 let at = at + Vec3::Y * 0.1;
-                if !paved && weather.wet < 0.5 {
+                if weather.cover > 0.5 {
+                    // Loose snow flies like water, and more of it where nobody clears it.
+                    let much = if paved { 0.6 } else { 1.0 };
+                    pool.0.burst(Burst::Spray, at, back, (speed.abs() / 25.0).min(0.6) * weather.cover * much);
+                } else if !paved && weather.wet < 0.5 {
                     pool.0.burst(Burst::Dirt, at, back, (speed.abs() / 14.0).clamp(0.6, 1.5));
                 } else if paved && weather.wet > 0.45 && speed.abs() > 8.0 {
                     pool.0.burst(Burst::Spray, at, back, (speed.abs() / 40.0).min(0.6) * weather.wet);
@@ -427,7 +434,7 @@ fn wind(
     }
     let blows = weather.wind.length();
     turn.1 -= clock.dt;
-    if blows < 5.0 || turn.1 > 0.0 || clock.dt <= 0.0 || picture.quality == 0 {
+    if blows < 5.0 || weather.cover > 0.5 || turn.1 > 0.0 || clock.dt <= 0.0 || picture.quality == 0 {
         return;
     }
     turn.1 = 0.1;
@@ -449,6 +456,125 @@ fn wind(
             pool.0.burst(Burst::Spray, Vec3::new(612.3, -1.0, z), up - Vec3::X * 0.8, 1.0 + blows * 0.05);
         }
     }
+}
+
+/// Tracks in the snow.
+#[derive(Resource, Default)]
+struct Snowed(Tracks);
+
+/// Who and what trod the snow last, and where.
+#[derive(Default)]
+struct Treads {
+    wait: f32,
+    /// How often this has run, for breath.
+    turns: u32,
+    near: Vec<(f32, Entity, Body, bool)>,
+    feet: HashMap<Entity, (Vec3, bool)>,
+    wheels: HashMap<Entity, [Vec3; 2]>,
+}
+const TREAD_EVERY: f32 = 0.1;
+/// People who leave footprints and whose breath is seen, the nearest first; and cars that leave ruts.
+const FEET: usize = 7;
+const FEET_SEEN: f32 = 25.0;
+const BREATH_SEEN: f32 = 12.0;
+const RUTTERS: usize = 3;
+const RUTTERS_SEEN: f32 = 60.0;
+
+/// In the cold: breath, footprints and ruts, all only near the camera, ten times a second, and none in the smallest picture.
+fn winter(
+    (clock, weather, view, picture): (Res<Clock>, Res<Weather>, Res<View>, Res<Picture>),
+    town: Option<Res<Town>>,
+    people: Query<(Entity, &Body), (With<Person>, Without<Seated>, Without<Dead>)>,
+    cars: Query<(Entity, &Body, &Vehicle), OnRoad>,
+    (mut pool, mut tracks): (ResMut<Effects>, ResMut<Snowed>),
+    mut treads: Local<Treads>,
+) {
+    let t = &mut *treads;
+    t.wait -= clock.dt;
+    if t.wait > 0.0 || clock.dt <= 0.0 {
+        return;
+    }
+    t.wait = TREAD_EVERY;
+    t.turns = t.turns.wrapping_add(1);
+    tracks.0.step(TREAD_EVERY, weather.snow);
+    let Some(town) = town.filter(|_| weather.cold > 0.5 && picture.quality > 0) else { return };
+    let solids = &town.solids;
+    let lies = weather.cover > 0.3;
+
+    // ---- people
+    t.near.clear();
+    t.near.extend(people.iter().filter_map(|(id, body)| {
+        let far = body.at.distance_squared(view.eye);
+        (far < FEET_SEEN * FEET_SEEN).then_some((far, id, *body, false))
+    }));
+    t.near.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+    t.near.truncate(FEET);
+    t.feet.retain(|id, _| t.near.iter().any(|n| n.1 == *id));
+    for (far, id, body, _) in &t.near {
+        // Somebody who runs breathes twice as fast, and no two at once.
+        let every = if body.velocity.length_squared() > 12.0 { 13 } else { 26 };
+        if *far < BREATH_SEEN * BREATH_SEEN && (t.turns + id.index_u32() * 7).is_multiple_of(every) {
+            let ahead = crate::mesh::facing(body.yaw);
+            let mouth = body.at + Vec3::Y * body.half.y * 1.76 + ahead * 0.18;
+            pool.0.burst(Burst::Breath, mouth, body.velocity * 0.7 + ahead * 0.6 + Vec3::Y * 0.1, 1.0);
+        }
+        let (last, left) = *t.feet.entry(*id).or_insert((body.at, false));
+        let moved = (body.at - last).with_y(0.0);
+        if moved.length_squared() < 0.7 * 0.7 {
+            continue;
+        }
+        t.feet.insert(*id, (body.at, !left));
+        // Farther than that nobody walks in the time: they were put there.
+        if lies
+            && moved.length_squared() < 9.0
+            && let Some(at) = snowed(solids, body.at)
+        {
+            tracks.0.print(at, moved, left);
+        }
+    }
+
+    // ---- cars
+    t.near.clear();
+    t.near.extend(cars.iter().filter(|_| lies).filter_map(|(id, body, car)| {
+        let far = body.at.distance_squared(view.eye);
+        let rolls = body.velocity.with_y(0.0).length_squared() > 0.5;
+        (rolls && far < RUTTERS_SEEN * RUTTERS_SEEN).then_some((far, id, *body, car.pedalled()))
+    }));
+    t.near.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+    t.near.truncate(RUTTERS);
+    t.wheels.retain(|id, _| t.near.iter().any(|n| n.1 == *id));
+    for (_, id, body, thin) in &t.near {
+        let ahead = crate::mesh::facing(body.yaw);
+        let rear = body.at - ahead * body.half.z * 0.62;
+        let right = Vec3::new(-ahead.z, 0.0, ahead.x) * body.half.x * 0.8;
+        let now = [rear - right, rear + right];
+        let old = *t.wheels.entry(*id).or_insert(now);
+        let moved = old[0].distance(now[0]).max(old[1].distance(now[1]));
+        if moved < 2.5 {
+            continue;
+        }
+        t.wheels.insert(*id, now);
+        if moved > 9.0 || body.velocity.y.abs() > 1.5 {
+            continue;
+        }
+        // Two wheels in a line leave one rut.
+        let single = body.half.x < 0.55;
+        let half = if *thin { 0.03 } else { (0.12 * body.half.x).clamp(0.06, 0.18) };
+        for (from, to) in old.into_iter().zip(now).take(if single { 1 } else { 2 }) {
+            let middle = if single { right } else { Vec3::ZERO };
+            if let (Some(from), Some(to)) = (snowed(solids, from + middle), snowed(solids, to + middle)) {
+                tracks.0.rut(from, to, half);
+            }
+        }
+    }
+}
+
+/// Where that stands on the ground, if snow lies there: under the open sky and above the sea.
+fn snowed(solids: &oc_city::collide::World, p: Vec3) -> Option<Vec3> {
+    let flat = Vec2::new(p.x, p.z);
+    let y = solids.ground(flat, p.y + 0.4, 0.0);
+    let stands = (p.y - y).abs() < 0.25 && y > oc_city::outland::SEA + 0.4;
+    (stands && solids.ceiling(flat, y + 0.5) > 60.0).then_some(p.with_y(y))
 }
 
 /// The smoke of a car on the workshop's lift, to be looked at.
@@ -781,7 +907,7 @@ fn set_stage(
 #[allow(clippy::type_complexity)]
 fn draw(
     (clock, view, light, picture, veil): (Res<Clock>, Res<View>, Res<Light>, Res<Picture>, Res<Veil>),
-    (sky, streets, signals, pool): (Res<Sky>, Res<Streets>, Res<Signals>, Res<Effects>),
+    (sky, streets, signals, pool, tracks): (Res<Sky>, Res<Streets>, Res<Signals>, Res<Effects>, Res<Snowed>),
     (beacons, beams): (Res<Beacons>, Res<Beams>),
     stage: Option<ResMut<Stage>>,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -845,6 +971,10 @@ fn draw(
         if bright > 0.1 {
             fx::bolt(&mut shape, eye, s.way(), (s.seconds * 4.0) as u64, (bright * 1.6).min(1.0), &signs.atlas);
         }
+    }
+    // Last, so that they are what is left out when there is too much.
+    if !filming.hides(false) {
+        tracks.0.draw(eye, look.cover, &signs.atlas, &mut shape);
     }
     shape.cut(MOVING);
     let anything = shape.quads() > 0;
