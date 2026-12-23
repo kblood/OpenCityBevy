@@ -177,7 +177,7 @@ Odo will ask around about the loan if you keep Lem alive for half a minute. Thre
 **Turn:** Lem sold them their own radios. *Weapon: bat.*
 
 **5. Glass Invoice.** Iona, Alder Apartments.
-A man paid Iona with a photograph of his coupe. She prefers the coupe. Deal with the guard, break in, drive carefully and deliver it with hardly a scratch.
+A man paid Iona with a photograph of his coupe. She prefers the coupe. Deal with the guard (she lends you a bat, for a new game begins with empty hands), break in, drive carefully and deliver it with hardly a scratch.
 **Turn:** the coupe belongs to Bertrand Loom, and his diary lies in the glove box. *Drive: Vireo Coupe. First star, if somebody sees the theft.*
 
 **6. Office Hours.** Iona, near the bank.

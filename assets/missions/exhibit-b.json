@@ -34,7 +34,7 @@
         "Honoria: Take the Halden. It was my husband's. He never got a ticket either. I looked."
       ] },
     { "goal": "chase", "stay": true, "lawful": true, "who": "clerk", "radius": 45.0,
-      "to": [[152.24, 379.579], [152.24, 252.679], [303.198, 252.679], [303.198, 129.791], [448.433, 129.791], [448.433, 60.0]],
+      "to": [[153.9, 320.0], [230.0, 254.35], [304.87, 190.0], [380.0, 131.47], [450.1, 60.0]],
       "text": "Stay behind the grey car, and don't touch it.",
       "says": [
         "Honoria: It indicates. Before the corner, not in it. That is a professional.",

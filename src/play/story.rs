@@ -438,6 +438,23 @@ impl Told {
                 let there = w.goal.text.to_lowercase().contains(&text.to_lowercase());
                 if there || self.end == Some(false) { Some(there) } else { (t > 240.0).then_some(false) }
             }
+            // After their car by the keys alone: never set down behind it, and never out of the car at a red light.
+            "trail" => {
+                let marks = w.blips.0.iter().filter(|(k, _)| k.starts_with("missions/goal")).map(|(_, b)| flat(b.at));
+                let next = marks.min_by(|a, b| a.distance(w.at()).total_cmp(&b.distance(w.at())));
+                let over = next.map_or(0.0, |m| m.distance(w.at()) - number(2, 16.0));
+                match next {
+                    Some(them) if own.is_some() && over > 0.0 => _ = play.drive(w, hands, them, (4.0 + over * 0.7).min(19.0), false),
+                    _ if own.is_some() => hands.keys.push(KeyCode::Space),
+                    _ => {}
+                }
+                if t % 5.0 < w.dt {
+                    play.say(w.clock.seconds, format!("trail at {:.0}, {:.0} m behind", w.at(), over + number(2, 16.0)));
+                }
+                let text = line.splitn(4, ' ').nth(3).unwrap_or("").to_lowercase();
+                let there = w.goal.text.to_lowercase().contains(&text);
+                if there || self.end == Some(false) { Some(there) } else { (t > number(1, 120.0)).then_some(false) }
+            }
             "behind" => {
                 // In when nobody who watches looks that way, and not into their arms: who runs is heard at 7 m.
                 let looks = |p: &&Man| {

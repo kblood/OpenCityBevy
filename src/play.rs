@@ -76,6 +76,7 @@
 //! - `taxi x z [near] [speed]` (cars too, where no road goes), `fly x y z [near]` (takes off by itself), `land x z degrees`: a plane or a helicopter with the keys
 //! - `tail metres text`: that far behind the one of the present goal, until the goal says the text; in a car it is set down behind
 //!   theirs when it falls back
+//! - `trail s metres text`: the same in a car with nothing but its keys, never set down, however far it falls back
 //! - `behind x z [s]`: waits until no one of the mission looks that way, and runs there
 //! - `set person x z degrees`, `set car|driver x z degrees model`: somebody who stands there, a car, or a car with somebody at the
 //!   wheel, to be shot at; `sweep` takes them away again, `how` tells how they are; `fell`: the last of them dies, by nobody's hand, and is the city's;
@@ -708,6 +709,14 @@ impl Play {
                     1.2
                 };
         let far = w.me.at.distance(foe.at);
+        if w.held.weapon == "bat" {
+            // Up to them, and a blow whenever they are within reach.
+            self.walk(w, hands, flat(foe.at), true, 0.9);
+            if far < 1.9 && self.look(w, hands, chest) < 0.5 && self.t % 0.3 < 0.1 {
+                hands.buttons.push(MouseButton::Left);
+            }
+            return false;
+        }
         // Whoever may run gets it from near by.
         let from = if foe.role == Role::Story { 9.0 } else { 22.0 };
         if far > from || !w.clear(chest) {

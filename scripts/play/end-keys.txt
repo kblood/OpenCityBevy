@@ -1,0 +1,38 @@
+# Keys: Leopoldine takes the red car, the player goes after her in Cordula's, and the school gets the wheel. All of it by the keys.
+wait 2
+tap backspace 3
+weather clear
+hour 9
+guard
+mission keys
+wait 2
+shot keys-start
+tap e
+reach 6 talk to cordula
+run 298.5 -297.5 30
+wait 1
+tap e
+reach 8 take cordula's car
+onto 75 stay with leopoldine
+shot keys-off
+trail 150 16 call leopoldine
+shot keys-stopped
+wait 1
+tap e
+reach 12 meet the two of them
+drive 392 -301.7 14 to 100
+out
+walk 398 -299 20
+wait 1
+shot keys-both
+tap e
+until menu 15
+shot keys-choice
+choose she teaches
+reach 8 hear them out
+wait 1.5
+tap e
+won 25
+wait 3
+shot keys-paid
+state
