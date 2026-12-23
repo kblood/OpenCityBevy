@@ -848,11 +848,15 @@ enum Part {
 /// Signs and poles in one square of the ground.
 #[derive(Component)]
 struct Patch(Vec2);
+/// On that part of a patch which the card blends where it may: glows, streaks on wet ground and panes.
+#[derive(Component)]
+struct Sheer;
 
 #[derive(Resource)]
 struct Stage {
     material: Handle<SkyMaterial>,
-    /// The same one, blended, for what moves; not in low quality, and not with outlines, which want to know of each pixel what it is.
+    /// The same one, blended, for what moves and what is [`Sheer`]; not in low quality, and not with outlines, which want to know of each
+    /// pixel what it is.
     soft: Handle<SkyMaterial>,
     moving: Handle<Mesh>,
     shape: Shape,
@@ -937,16 +941,22 @@ fn set_stage(
     let material = materials.add(hard);
 
     let fixed = RenderAssetUsages::RENDER_WORLD;
-    for (_, shape) in std::mem::take(&mut signs.patches).0 {
-        let (low, high) = shape.bounds();
+    for (_, mut solid) in std::mem::take(&mut signs.patches).0 {
+        // A streak has no size here, as it lies between its foot and the eye. So both parts count as in sight when any of the patch is.
+        let (low, high) = solid.bounds();
         let middle = (low + high) / 2.0;
-        commands.spawn((
-            Mesh3d(meshes.add(mesh(shape, fixed))),
-            MeshMaterial3d(material.clone()),
-            Aabb::from_min_max(low, high),
-            NoAutoAabb,
-            Patch(Vec2::new(middle.x, middle.z)),
-        ));
+        let sheer = solid.take_sheer();
+        for (shape, is_sheer) in [(solid, false), (sheer, true)] {
+            if shape.quads() == 0 {
+                continue;
+            }
+            let looks = (Mesh3d(meshes.add(mesh(shape, fixed))), MeshMaterial3d(material.clone()));
+            let patch = Patch(Vec2::new(middle.x, middle.z));
+            let mut part = commands.spawn((looks, Aabb::from_min_max(low, high), NoAutoAabb, patch));
+            if is_sheer {
+                part.insert(Sheer);
+            }
+        }
     }
     let mut boats = far::skyline(&town.city);
     boats.add(far::sea_things());
@@ -974,7 +984,7 @@ fn draw(
     (cars, filming): (Cars, Option<Res<Filming>>),
     player: Query<Entity, With<Player>>,
     mut parts: Query<(&Part, &mut Transform, &mut Visibility, &mut MeshMaterial3d<SkyMaterial>), Without<Patch>>,
-    mut patches: Query<(&Patch, &mut Visibility)>,
+    (mut patches, mut sheer): (Query<(&Patch, &mut Visibility)>, Query<&mut MeshMaterial3d<SkyMaterial>, (With<Patch>, With<Sheer>)>),
 ) {
     let (Some(mut stage), Some(signs)) = (stage, &streets.signs) else { return };
     let (eye, seconds, look) = (view.eye, clock.seconds, &light.look);
@@ -1073,11 +1083,12 @@ fn draw(
 
     // ---- what is seen at all
     let shown = |yes: bool| if yes { Visibility::Inherited } else { Visibility::Hidden };
+    let blended = if soft { &stage.soft } else { &stage.material };
     for (part, mut place, mut visible, mut material) in &mut parts {
         if *part == Part::Dome {
             place.translation = eye;
         } else if *part == Part::Moving {
-            material.set_if_neq(MeshMaterial3d(if soft { &stage.soft } else { &stage.material }.clone()));
+            material.set_if_neq(MeshMaterial3d(blended.clone()));
         }
         visible.set_if_neq(shown(match part {
             Part::Dome | Part::Far => true,
@@ -1085,6 +1096,11 @@ fn draw(
             Part::Birds => look.night < 0.75 && look.rain < 0.75 && look.fog_end > 200.0,
             Part::Moving => anything,
         }));
+    }
+    for mut material in &mut sheer {
+        if material.0 != *blended {
+            material.0 = blended.clone();
+        }
     }
     let reach = haze.1.min(look.fog_end).min(430.0) + 115.0;
     for (patch, mut visible) in &mut patches {

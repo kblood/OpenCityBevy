@@ -334,3 +334,36 @@ fn the_shader_of_the_sky_is_wanted_before_the_town_is_there() {
     let left: Vec<bool> = drawn.iter(world).map(|(_, warm)| warm).collect();
     assert_eq!(left, [false; 5], "the dome, the rain, the birds, what is far away and what moves");
 }
+
+/// Glows and streaks are blended with what lies behind them, letters and posts are not; in low quality and with outlines nothing is.
+#[test]
+fn what_shines_round_the_signs_is_blended_where_the_picture_may_cost_that() {
+    let mut app = app("sheer");
+    app.init_resource::<Assets<Mesh>>().init_resource::<Assets<Image>>().init_resource::<Assets<SkyMaterial>>();
+    let world = app.world_mut();
+    let mut streets = world.resource_mut::<Streets>();
+    let patches = &mut streets.signs.as_mut().unwrap().patches;
+    let quads = |patches: &crate::mesh::Patches| patches.0.values().map(Shape::quads).sum::<usize>();
+    let (before, squares) = (quads(patches), patches.0.len());
+    patches.at(Vec3::ONE).streak(Vec3::ONE, Vec3::X, 1.0, 3.0, [255, 0, 80]);
+    assert_eq!(quads(patches), before + 1);
+    world.run_system_once(set_stage).unwrap();
+    let mut parts = world.query_filtered::<(&Mesh3d, &MeshMaterial3d<SkyMaterial>, &Aabb, Has<Sheer>), With<Patch>>();
+    let mut count = [0; 2];
+    for (drawn, _, bounds, sheer) in parts.iter(world) {
+        let mesh = world.resource::<Assets<Mesh>>().get(&drawn.0).unwrap();
+        count[sheer as usize] += mesh.indices().unwrap().len() / 6;
+        assert!(!sheer || bounds.half_extents.x > 1.0, "the streak itself has no size, so it goes by all of its patch: {bounds:?}");
+    }
+    assert_eq!(count, [before, 1]);
+    assert_eq!(parts.iter(world).count(), squares + 1);
+
+    for (quality, outline, soft) in [(2, false, true), (0, false, false), (1, false, true), (2, true, false)] {
+        world.insert_resource(Picture { quality, outline, ..default() });
+        world.run_system_once(draw).unwrap();
+        for (_, material, _, sheer) in parts.iter(world) {
+            let of = world.resource::<Assets<SkyMaterial>>().get(&material.0).unwrap();
+            assert_eq!(of.soft, sheer && soft, "quality {quality}, outlines {outline}");
+        }
+    }
+}

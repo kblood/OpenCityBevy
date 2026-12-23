@@ -29,6 +29,9 @@ pub mod code {
     pub const MIRROR: u8 = 11;
     /// Breath in the cold: a sprite a little brighter than snow under the same sky, so that it is seen before it.
     pub const MIST: u8 = 12;
+
+    /// These let through what lies behind them: the card blends them where it may, and else a share of their pixels is left out.
+    pub const SHEER: [u8; 6] = [GLOW, PUFF, MARK, NIGHT, MIRROR, MIST];
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -95,6 +98,23 @@ impl Shape {
         self.normal.truncate(quads * 4);
         self.uv.truncate(quads * 4);
         self.colour.truncate(quads * 4);
+    }
+    /// Takes out the quads of [`code::SHEER`]; what is solid stays.
+    pub fn take_sheer(&mut self) -> Shape {
+        let all = std::mem::take(self);
+        let mut sheer = Shape::default();
+        for (i, colour) in all.colour.iter().enumerate() {
+            let to = if code::SHEER.contains(&colour[3]) { &mut sheer } else { &mut *self };
+            if i % 4 == 0 {
+                let first = to.at.len() as u32;
+                to.index.extend([0, 1, 2, 0, 2, 3].map(|k| first + k));
+            }
+            to.at.push(all.at[i]);
+            to.normal.push(all.normal[i]);
+            to.uv.push(all.uv[i]);
+            to.colour.push(*colour);
+        }
+        sheer
     }
     /// The farthest first, and marks on the ground before all else, for what is blended goes over what was drawn before it.
     /// `order` is only there to be used again.

@@ -391,9 +391,24 @@ fn what_is_blended_is_drawn_from_the_back_and_marks_first() {
         all
     };
     assert_eq!(whole(&out.index), whole(&before), "the same triangles");
-    // Every branch that lets something through asks the same two functions, and what the card blends is only what moves.
+    // Of what stays where it is the solid part is drawn as ever.
+    let mut patch = Shape::default();
+    for (x, code) in [(1.0, code::SIGN), (2.0, code::NIGHT), (3.0, code::LIT), (4.0, code::MIRROR), (5.0, code::PUFF)] {
+        patch.quad([Vec3::X * x; 4], Vec3::Y, [0.0; 4], Paint::new(0xffffff, code));
+    }
+    let sheer = patch.take_sheer();
+    for (shape, xs) in [(&patch, vec![1.0, 3.0]), (&sheer, vec![2.0, 4.0, 5.0])] {
+        assert_eq!(shape.at.chunks(4).map(|q| q[0][0]).collect::<Vec<_>>(), xs);
+        assert_eq!(shape.index, (0..xs.len() as u32).flat_map(|q| [0, 1, 2, 0, 2, 3].map(|k| 4 * q + k)).collect::<Vec<_>>());
+        assert!([shape.at.len(), shape.normal.len(), shape.uv.len(), shape.colour.len()] == [4 * xs.len(); 4]);
+    }
+    // Every branch that lets something through asks the same two functions, and has its code in the list.
     let body = SKY.split_once("@fragment").unwrap().1;
     assert_eq!((body.matches("if (left_out(").count(), body.matches("return sheer(").count()), (4, 4));
+    assert!(["MIRROR)", "GLOW || in.code == NIGHT)", "PUFF || in.code == MARK)", "MIST)"].iter().all(|c| {
+        let (_, branch) = body.split_once(&format!("    if (in.code == {c} {{\n")).unwrap();
+        branch.split_once("\n    }\n").unwrap().0.contains("return sheer(")
+    }));
     assert!(SKY.contains("select(threshold > cover, (cover < 0.004), (look.grid.w > 0.5))"));
 }
 
