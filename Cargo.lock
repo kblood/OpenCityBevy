@@ -3713,6 +3713,7 @@ dependencies = [
  "glam",
  "oc-city",
  "oc-contract",
+ "oc-economy",
  "serde",
  "serde_json",
 ]

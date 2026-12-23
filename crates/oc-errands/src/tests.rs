@@ -410,13 +410,15 @@ fn what_is_looked_at_is_not_under_the_ground() {
     }
 }
 
-/// The city parks its own cars there.
+/// The city parks its own cars there. At the kerb of a street they give way to a quest's car, which `oc-missions` tests with all of
+/// these quests; in driveways and car parks nobody has looked whether that is enough.
 #[test]
-fn no_quest_car_stands_in_a_parking_place() {
+fn no_quest_car_stands_in_a_driveway_or_car_park() {
+    const KERB: f32 = 0.0;
     let text = include_str!("../../../assets/economy/parking.txt");
     let place = |l: &str| {
         let n: Vec<f32> = l.split_whitespace().map_while(|w| w.parse().ok()).collect();
-        (n.len() == 5).then(|| glam::Vec2::new(n[0], n[1]) / 100.0)
+        (n.len() == 5 && n[3] != KERB).then(|| glam::Vec2::new(n[0], n[1]) / 100.0)
     };
     let places: Vec<glam::Vec2> = text.lines().filter_map(place).collect();
     assert!(places.len() > 1000);

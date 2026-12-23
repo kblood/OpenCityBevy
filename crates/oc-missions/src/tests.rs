@@ -923,6 +923,82 @@ fn nobody_has_to_stop_where_roads_cross() {
     assert!(wrong.is_empty(), "where roads cross:\n{}", wrong.join("\n"));
 }
 
+/// Cars of missions that stand on a street: whose, where and which way.
+fn on_the_street(map: &Map) -> Vec<(String, Vec2, f32)> {
+    let mut all = Vec::new();
+    for (id, m) in missions() {
+        for (car, c) in &m.cars {
+            // Boats, planes and yards: there is no street to look along.
+            if let Some(at) = c.at.as_ref().and_then(|p| p.at(map)).filter(|at| map.nearest_lane(*at, Some(c.yaw)).unwrap().off < 9.0) {
+                all.push((format!("{id}, {car}"), at, c.yaw));
+            }
+        }
+    }
+    assert!(all.len() > 30, "{} cars on a street", all.len());
+    all
+}
+
+#[test]
+fn no_car_of_a_mission_stands_in_the_way() {
+    let Some(folder) = exported() else { return };
+    let mut map = Map::read(&folder).unwrap();
+    map.bus_stops = map::bus_stops(&oc_city::export::City::read(&folder).unwrap());
+    // The judge has it towed because it stands there.
+    let meant = "contempt-of-kerb, coupe";
+    let wrong: Vec<_> = on_the_street(&map).into_iter().filter(|(who, at, _)| map.in_the_way(*at) && who != meant).collect();
+    assert!(wrong.is_empty(), "where roads cross, near a crossing or at a bus stop: {wrong:?}");
+}
+
+/// The street as full as the game parks it in the early afternoon. The Halden of Last Known Address found no place left there but
+/// where two streets cross.
+#[test]
+fn between_the_parked_cars_of_an_afternoon_every_car_gets_its_place() {
+    use map::Standing;
+    use oc_economy::parking::{SLOTS, plan};
+    let Some(folder) = exported() else { return };
+    let mut map = Map::read(&folder).unwrap();
+    let city = oc_city::export::City::read(&folder).unwrap();
+    let solids = oc_city::collide::World::from_city(&city);
+    map.bus_stops = map::bus_stops(&city);
+    let half = Vec2::new(0.95, 2.3);
+    let street = |at: Vec2, day: u32, parked: bool| -> Vec<Standing> {
+        let near = SLOTS.iter().enumerate().filter(|(_, s)| s.at.distance(at) < 80.0);
+        let cars = near.filter_map(|(i, s)| plan(s, i, day, 14.0));
+        cars.map(|c| Standing { at: c.at, way: map::forward(c.yaw), half, parked }).collect()
+    };
+
+    let all = on_the_street(&map);
+    // Those of the residents' quests too: `oc-errands` has them stand at the kerb because of this.
+    let missions = missions();
+    let resident = |who: &str| who.split_once(", ").is_some_and(|(id, _)| missions[id].asked_by.is_some());
+    let theirs = all.iter().filter(|(who, ..)| resident(who)).count();
+    assert!(theirs >= 9, "{theirs} cars of residents' quests");
+
+    let mut gave_way = 0;
+    for (who, at, yaw) in all {
+        for day in 0..4 {
+            let cars = street(at, day, true);
+            let (place, gone) = map.room(&solids, at, map::forward(yaw), &cars);
+            assert_eq!(place, at, "{who} on day {day}");
+            assert!(gone.len() <= 4, "{} cars have to go for {who}", gone.len());
+            let left = cars.iter().enumerate().filter(|(i, _)| !gone.contains(i)).map(|(_, c)| c.at.distance(at));
+            let nearest = left.fold(f32::INFINITY, f32::min);
+            assert!(nearest > 2.2, "one is left {nearest} m from {who}");
+            gave_way += gone.len();
+        }
+    }
+    assert!(gave_way > 40, "{gave_way} cars had to go: the streets are too empty for this test");
+
+    // If nobody gave way it would stand in the way on some days, as it did.
+    let (halden, north) = (Vec2::new(156.79, 279.0), Vec2::NEG_Y);
+    let full = |day| map.room(&solids, halden, north, &street(halden, day, false)).0;
+    assert!((0..12).any(|day| map.in_the_way(full(day))), "the street is not as full as it was");
+    // What drives by in the lane takes nobody's place, but what stands in it does.
+    let other = |x: f32| [Standing { at: halden + Vec2::new(x, 1.0), way: north, half, parked: false }];
+    assert_eq!(map.room(&solids, halden, north, &other(2.875)).0, halden);
+    assert!(map.room(&solids, halden, north, &other(0.0)).0.distance(halden) > 6.0);
+}
+
 /// A full kerb sent the Halden of Last Known Address 26 m down the street, to where two streets cross.
 #[test]
 fn a_full_kerb_sends_no_car_where_it_is_in_the_way() {
@@ -943,25 +1019,15 @@ fn a_full_kerb_sends_no_car_where_it_is_in_the_way() {
     // Everything taken: it still comes.
     assert_eq!(beside(1000.0), halden);
 
-    let (mut wrong, mut count) = (Vec::new(), 0);
-    for (id, m) in missions() {
-        for (car, c) in &m.cars {
-            let way = map::forward(c.yaw);
-            let Some(at) = c.at.as_ref().and_then(|p| p.at(&map)) else { continue };
-            // Boats, planes and yards: there is no street to look along.
-            if map.nearest_lane(at, Some(c.yaw)).unwrap().off >= 9.0 {
-                continue;
-            }
-            count += 1;
-            for full in [6.0, 25.0, 26.1] {
-                let p = map.free_place(&solids, at, way, |p| p.distance(at) < full);
-                if p.distance(at) < full || map.in_the_way(p) || map::fits(&solids, p, c.yaw).is_err() {
-                    wrong.push(format!("{id}, {car} from {at} to {p} with {full} m full"));
-                }
+    let mut wrong = Vec::new();
+    for (who, at, yaw) in on_the_street(&map) {
+        for full in [6.0, 25.0, 26.1] {
+            let p = map.free_place(&solids, at, map::forward(yaw), |p| p.distance(at) < full);
+            if p.distance(at) < full || map.in_the_way(p) || map::fits(&solids, p, yaw).is_err() {
+                wrong.push(format!("{who} from {at} to {p} with {full} m full"));
             }
         }
     }
-    assert!(count > 30, "{count} cars on a street");
     assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
 }
 

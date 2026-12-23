@@ -23,7 +23,7 @@
   },
   "cars": {
     "linden": { "name": "the grey car", "model": "linden_saloon", "paint": "#8d9196", "at": [188.0, 376.1], "yaw": -1.5708 },
-    "halden": { "name": "the judge's Halden", "model": "halden_suv", "paint": "#5a2f33", "at": [218.0, 376.1], "yaw": -1.5708, "spare": true }
+    "halden": { "name": "the judge's Halden", "model": "halden_suv", "paint": "#5a2f33", "at": [214.0, 375.0], "yaw": -1.5708, "spare": true }
   },
   "goals": [
     { "goal": "talk", "with": ["honoria"], "radius": 7.0, "text": "Talk to the judge.",

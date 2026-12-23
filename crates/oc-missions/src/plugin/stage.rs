@@ -3,7 +3,7 @@
 use super::{MISSIONS, flat};
 use crate::{
     drive::{Block, Driver, Pose},
-    map::forward,
+    map::{Map, Standing, forward},
     mission::{Mission, Place},
     run::{line_seconds, parts},
     sea,
@@ -262,6 +262,24 @@ impl Stage<'_, '_> {
         self.bodies.get(car).is_ok_and(|b| b.5.is_some_and(|o| o.0 == PARKED))
             && self.motions.get(car).is_ok_and(|m| *m == Motion::Still)
             && self.vehicles.get(car).is_ok_and(untouched)
+    }
+    /// Whether the player could see a parked car vanish. Far off nobody notices.
+    pub fn sees_car(&self, car: Entity) -> bool {
+        let Ok((_, body, ..)) = self.bodies.get(car) else { return false };
+        let (at, end) = (flat(body.at), forward(body.yaw) * body.half.z);
+        self.view.eye.distance(body.at) < 110.0 && [at, at + end, at - end].into_iter().any(|p| self.sees(p))
+    }
+    /// Where a new car can stand at the kerb, and which parked cars have to go first. See [`Map::room`].
+    pub fn room(&self, map: &Map, p: Vec2, yaw: f32) -> (Vec2, Vec<Entity>) {
+        let near = self.bodies.iter().filter(|b| b.2.is_none() && self.vehicles.contains(b.0) && flat(b.1.at).distance(p) < 80.0);
+        let (ids, cars): (Vec<Entity>, Vec<Standing>) = near
+            .map(|(e, body, ..)| {
+                let half = Vec2::new(body.half.x, body.half.z);
+                (e, Standing { at: flat(body.at), way: forward(body.yaw), half, parked: self.parked(e) })
+            })
+            .unzip();
+        let (place, gone) = map.room(&self.town.solids, p, forward(yaw), &cars);
+        (place, gone.into_iter().map(|i| ids[i]).collect())
     }
     pub fn vehicles_at(&self) -> impl Iterator<Item = (Entity, Vec2)> {
         self.bodies.iter().filter(|b| b.2.is_none() && self.vehicles.contains(b.0)).map(|b| (b.0, flat(b.1.at)))

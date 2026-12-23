@@ -13,7 +13,7 @@
     "linus_b": { "name": "Linus", "seed": 8172, "at": [-304.0, 308.5], "yaw": 1.5708, "does": "waits", "from": 5 }
   },
   "cars": {
-    "moped": { "name": "the post's moped", "model": "wisp_scooter", "paint": "#d8a030", "at": [-300.0, 310.9], "yaw": -1.5708 }
+    "moped": { "name": "the post's moped", "model": "wisp_scooter", "paint": "#d8a030", "at": [-296.0, 310.9], "yaw": -1.5708 }
   },
   "goals": [
     { "goal": "talk", "with": ["emeric"], "text": "Talk to Emeric.",
