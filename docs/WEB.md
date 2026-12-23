@@ -60,13 +60,22 @@ So the page has them built while the files are still coming (`buildAhead` in `we
 drawing. The texts are in `web/programs.json`, just as wgpu hands them to the browser. **When a shader changes, that file is out of date.**
 Nothing breaks, the start is only slow again. `tools/web-programs.mjs` makes it anew from a look into the running game.
 
+Chrome only takes a program back if the same WebGL extensions are switched on as when it was built. So `EXTENSIONS` in `web/boot.js` is the
+list that the crate `glow` switches on; when that crate changes, look there.
+
+On a desktop `retro.wesl` makes two programs, one for walls and one for what is blended, which differ in one constant. In a browser both are
+one program, and the constant is a number in each material's own buffer: `src/look/shader.rs` and `src/look/joined.rs`.
+
+While the page builds, the cameras are off (`hold` in `src/web.rs`). **Switch a camera on before Bevy's `CheckVisibility`, never after it**:
+otherwise Bevy 0.20 passes over the sprites that it sees and does not come back to them, and the screen stays black.
+
 ## The frame
 
 The first builds took 49 to 54 ms for a frame on a notebook (Intel HD 620, Chrome held to half the cores), and two thirds of it lay in two of
 Bevy's systems. Without storage buffers Bevy keeps the bounds of every mesh in a buffer of its own and makes four bind groups for each of
 them again in every frame, drawn or not. Only packed vertices need those bounds, and we have none: `no_bounds` in `src/web.rs` takes them
-away before they reach the graphics card. **Whoever packs a mesh (`Mesh::compress_mesh`) must leave it out there.** All WebGL calls together
-were under 4 % of the time, so fewer draw calls would not have helped.
+away before they reach the graphics card. Packed meshes keep theirs, for Bevy draws its sprites with one; but each costs time in every frame.
+All WebGL calls together were under 4 % of the time, so fewer draw calls would not have helped.
 
 The game's own scripts (`--play`) run in a page too: `?--play&<file>&--draw`, where the file is one that the browser keeps for the page.
 `scripts/play/web-costs.txt` stands downtown and drives into the city, for measuring from outside.
