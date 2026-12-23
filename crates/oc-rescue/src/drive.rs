@@ -67,6 +67,8 @@ pub struct Follower {
     pub queued: f32,
     /// Where there is room to get past what stands ahead: 1 on the right, -1 on the left, -[`MIDDLE`] between the rows, 0 if nobody knows.
     pub open: f32,
+    /// There is more room in its own lane than on either side of it: after it has backed off it tries that again.
+    pub own: bool,
 }
 
 /// The speed from which a car still stops within `room`.
@@ -176,15 +178,15 @@ impl Follower {
         Order { speed: if want < 0.3 { 0.0 } else { want }, curve }
     }
 
-    /// Back off and go round: where there is room, else twice on the right, then twice on the left.
+    /// Back off and go round: where there is room, also in its own lane, else twice on the right, then twice on the left.
     pub fn pass(&mut self) {
         (self.waiting, self.backing) = (0.0, BACK_OFF);
         if self.passes == 0 {
             self.stuck_at = self.at;
         }
         let turns = if self.passes % 4 < 2 { 1.0 } else { -1.0 };
-        self.side = PASS * if self.open == 0.0 { turns } else { self.open };
-        self.beside = PASS_LENGTH;
+        let side = if self.open == 0.0 { turns } else { self.open };
+        (self.side, self.beside) = if self.own { (0.0, 0.0) } else { (PASS * side, PASS_LENGTH) };
         self.passes += 1;
     }
     /// Goes round a car that has pulled over `far` metres ahead, without stopping first; `side` as part of [`PASS`].

@@ -52,6 +52,11 @@ const LEG: (f32, f32) = (10.0, 60.0);
 const TURNS: f32 = 20.0;
 /// One that stands beside its lane gets it, too, but only after so long: most of them drive on by themselves.
 const BESIDE: f32 = 10.0;
+/// And one that is only in the way of its nose, as in a bend, so long to drive on.
+const LETS: f32 = 6.0;
+/// It looks so far ahead for the side with room, or whether its own lane is free again, and wants so much more room there.
+const FREE: f32 = 14.0;
+const MORE: f32 = 3.0;
 /// So many places are looked at for a new vehicle until there is one from which it need not turn round first, and it remembers so many
 /// that were shut.
 const PLACES: usize = 4;
@@ -292,14 +297,40 @@ fn open_beside(r: &Rescue, solids: &Solids, me: Entity, body: &Body, unit: &Unit
     })
 }
 
-/// The side on which the road is free so far ahead, if it is only one: 1 on the right, -1 on the left, else 0.
-pub(super) fn only_side(r: &Rescue, solids: &Solids, me: Entity, body: &Body, unit: &Unit, past: Entity, until: f32) -> f32 {
-    let open = |side: f32| open_beside(r, solids, me, body, unit, past, side * 2.7, until);
-    match (open(-1.0), open(1.0)) {
-        (true, false) => -1.0,
-        (false, true) => 1.0,
+/// Whether the road is free so far ahead on the left, and on the right.
+fn sides(r: &Rescue, solids: &Solids, me: Entity, body: &Body, unit: &Unit, past: Entity, until: f32) -> [bool; 2] {
+    [-2.7, 2.7].map(|side| open_beside(r, solids, me, body, unit, past, side, until))
+}
+/// The side that is free, if it is only one: 1 on the right, -1 on the left, else 0.
+fn only(sides: [bool; 2]) -> f32 {
+    match sides {
+        [true, false] => -1.0,
+        [false, true] => 1.0,
         _ => 0.0,
     }
+}
+/// The same for the road so far ahead.
+pub(super) fn only_side(r: &Rescue, solids: &Solids, me: Entity, body: &Body, unit: &Unit, past: Entity, until: f32) -> f32 {
+    only(sides(r, solids, me, body, unit, past, until))
+}
+
+/// Whether its own lane is free, for one that drives or stands beside it: nothing stands there, also not right beside it.
+fn own_lane(r: &Rescue, solids: &Solids, me: Entity, body: &Body, unit: &Unit) -> bool {
+    in_lane(r, me, body, unit, (-6.0, FREE)).is_none() && open_beside(r, solids, me, body, unit, me, 0.0, FREE)
+}
+/// It is about to drive up to something beside its lane, and in the lane there is more room: whatever it went round is gone or behind.
+fn goes_back(r: &Rescue, solids: &Solids, me: Entity, body: &Body, unit: &mut Unit) -> bool {
+    if in_lane(r, me, body, unit, (-6.0, FREE)).is_some() {
+        return false;
+    }
+    let beside = room(r, solids, me, body, unit).0;
+    if beside >= FREE - body.half.z {
+        return false;
+    }
+    let side = std::mem::take(&mut unit.go.side);
+    let own = room(r, solids, me, body, unit).0;
+    unit.go.side = side;
+    own > beside + MORE
 }
 
 /// The nearest car that stands or creeps on our way between `from` and `to` metres ahead, and how far ahead it is.
@@ -330,27 +361,38 @@ fn across(unit: &Unit, c: &super::CarSeen, far: f32) -> bool {
     crate::wrap(c.plan.yaw - yaw).cos().abs() < 0.9
 }
 
-/// Whether what it stands behind is a queue it has to wait in, whether that needs our room to turn, and on which side there is room
-/// to get past.
-fn stands_behind(r: &Rescue, solids: &Solids, me: Entity, body: &Body, unit: &Unit) -> (bool, bool, f32) {
+/// Whether it drives on in a while, as far as anyone can tell.
+fn drives_on(c: &super::CarSeen) -> bool {
+    c.keeper == Keeper::Civilian && !c.wreck && !c.lies && (c.owner == "traffic" || !c.empty)
+}
+
+/// Whether what it stands behind is a queue it has to wait in, whether that needs our room to turn, on which side there is room to get
+/// past, and whether only its own lane is left.
+fn stands_behind(r: &Rescue, solids: &Solids, me: Entity, body: &Body, unit: &Unit) -> (bool, bool, f32, bool) {
     // One across the road it still minds after it has backed off from it.
     let first = in_lane(r, me, body, unit, (0.0, body.half.z + 18.0)).map(|(c, far)| (c, far, across(unit, c, far)));
     let near = |far: f32| far < body.half.z + 12.0;
     let Some((first, far, turns)) = first.filter(|(_, far, turns)| *turns || unit.go.gives || near(*far)) else {
         if crossed(r, me, body, unit) {
-            return (true, false, 0.0);
+            return (true, false, 0.0, false);
+        }
+        let (far, what) = room(r, solids, me, body, unit);
+        let until = far + body.half.z + 4.0;
+        if let Some(Held::Car(c)) = what {
+            // It stands beside the lane. That is no reason to drive up to the parked cars on the other side.
+            let sides = sides(r, solids, me, body, unit, me, until.max(FREE));
+            let waits = drives_on(c) && unit.stood < LETS && !unit.go.tried();
+            return (waits, false, only(sides), sides == [false; 2]);
         }
         // Whoever stands on the road or walks across it is gone in a moment.
-        let (far, what) = room(r, solids, me, body, unit);
         let waits = matches!(what, Some(Held::Somebody { stands: true })) && unit.stood < PEDESTRIANS;
-        return (waits, false, only_side(r, solids, me, body, unit, me, far + body.half.z + 4.0));
+        return (waits, false, only_side(r, solids, me, body, unit, me, until), false);
     };
     // One across the road takes up the room beside it, too.
     let past = if turns { me } else { first.who };
     let open = [-1.0, 1.0].into_iter().find(|s| open_beside(r, solids, me, body, unit, past, s * 2.7, far + 12.0));
     let open = open.or_else(|| between(r, solids, me, body, unit, far + 12.0));
-    let drives_on = first.keeper == Keeper::Civilian && !first.wreck && !first.lies && (first.owner == "traffic" || !first.empty);
-    let queue = drives_on && open.is_none() && !(turns && unit.stood > TURNS);
+    let queue = drives_on(first) && open.is_none() && !(turns && unit.stood > TURNS);
     // To the left of its lane: it was passing something, cannot go on, and has to back up to where it turned out.
     let beside = || {
         let (s, _) = unit.go.path.project(first.plan.at, unit.go.s, unit.go.s + far + 10.0);
@@ -359,7 +401,7 @@ fn stands_behind(r: &Rescue, solids: &Solids, me: Entity, body: &Body, unit: &Un
     };
     // Not to the side where the parked cars stand, if there is room on the other one at least beside it.
     let side = open.unwrap_or_else(|| only_side(r, solids, me, body, unit, past, far + 2.0));
-    (queue, queue && (turns || unit.stood > BESIDE && beside()), side)
+    (queue, queue && (turns || unit.stood > BESIDE && beside()), side, false)
 }
 
 /// Whether cars drive across right before it. That is no reason to back off: it waits for a gap.
@@ -381,6 +423,9 @@ fn held_by(r: &Rescue, solids: &Solids, me: Entity, body: &Body, unit: &Unit) ->
             (far, Some(Held::Wall)) => format!("something solid {far:.0} m ahead"),
             (_, None) => "nothing near any more".into(),
         };
+        if unit.go.side == 0.0 {
+            return format!("it backs off in its own lane, before it {what}");
+        }
         let side = if unit.go.side < 0.0 { "on the left" } else { "on the right" };
         return format!("it tries to get round something {side}, before it {what}");
     }
@@ -736,15 +781,19 @@ pub fn plan(
         {
             unit.go.overtake(far, side);
         }
+        if unit.go.side != 0.0 && unit.go.tried() && !unit.go.backing() && goes_back(r, &town.solids, car, body, unit) {
+            unit.go.side = 0.0;
+        }
         // One it gives room to it minds until that is gone, also while it backs off and rolls.
         let slow = unit.duty == Duty::Go && unit.aside.is_none() && (unit.speed.abs() < 0.8 || unit.go.gives) && unit.go.side == 0.0;
         if !unit.go.backing() || !slow {
-            (unit.go.queue, unit.go.gives, unit.go.open) =
-                if slow { stands_behind(r, &town.solids, car, body, unit) } else { (false, false, 0.0) };
-            // It is stuck beside something: the next try goes to the other side, if that is free.
+            (unit.go.queue, unit.go.gives, unit.go.open, unit.go.own) =
+                if slow { stands_behind(r, &town.solids, car, body, unit) } else { (false, false, 0.0, false) };
+            // It is stuck beside something: the next try goes to its own lane or to the other side, if that is free.
             if unit.duty == Duty::Go && unit.speed.abs() < 0.8 && unit.go.side != 0.0 && !unit.go.backing() {
                 let until = room(r, &town.solids, car, body, unit).0 + body.half.z + 4.0;
                 unit.go.open = only_side(r, &town.solids, car, body, unit, car, until);
+                unit.go.own = own_lane(r, &town.solids, car, body, unit);
             }
         }
         if unit.go.side != 0.0 && in_lane(r, car, body, unit, (-6.0, 18.0)).is_some() {
