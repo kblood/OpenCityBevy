@@ -1,7 +1,11 @@
 use crate::{
+    change_detection::Tick,
+    component::ComponentId,
     message::{Message, MessageId, Messages, WriteBatchIds},
-    system::{ResMut, SystemParam},
+    system::{ResMut, SystemAccess, SystemMeta, SystemParam, SystemParamValidationError, Watched},
+    world::{unsafe_world_cell::UnsafeWorldCell, World},
 };
+use bevy_utils::prelude::DebugName;
 
 /// Writes [`Message`]s of type `T`.
 ///
@@ -58,10 +62,53 @@ use crate::{
 /// Note that this is considered *non-idiomatic*, and should only be used when `MessageWriter` will not work.
 ///
 /// [`Observer`]: crate::observer::Observer
-#[derive(SystemParam)]
+// CHANGED for the Amiga: the implementation is not derived, so that it can say what it watches.
 pub struct MessageWriter<'w, M: Message> {
-    #[system_param(validation_message = "Message not initialized")]
     messages: ResMut<'w, Messages<M>>,
+}
+
+type Messagebox<M> = ResMut<'static, Messages<M>>;
+
+// SAFETY: the resource is accessed as `ResMut` does it, and nothing else
+unsafe impl<M: Message> SystemParam for MessageWriter<'_, M> {
+    type State = ComponentId;
+    type Item<'w, 's> = MessageWriter<'w, M>;
+
+    fn init_state(world: &mut World) -> Self::State {
+        Messagebox::<M>::init_state(world)
+    }
+
+    fn init_access(id: &Self::State, meta: &mut SystemMeta, access: &mut SystemAccess, world: &mut World) {
+        Messagebox::<M>::init_access(id, meta, access, world);
+    }
+
+    /// Whether somebody else writes makes no difference to a system that only writes, but its own words must be seen.
+    fn watch(&id: &Self::State, watched: &mut Watched) {
+        watched.words(id);
+    }
+
+    #[inline]
+    unsafe fn get_param<'w, 's>(
+        id: &'s mut Self::State,
+        meta: &SystemMeta,
+        world: UnsafeWorldCell<'w>,
+        change_tick: Tick,
+    ) -> Result<Self::Item<'w, 's>, SystemParamValidationError> {
+        // SAFETY: Upheld by caller
+        unsafe { Self::get_param_or_none(id, meta, world, change_tick) }
+            .ok_or_else(|| super::no_messages(DebugName::type_name::<Self>()))
+    }
+
+    #[inline]
+    unsafe fn get_param_or_none<'w, 's>(
+        id: &'s mut Self::State,
+        meta: &SystemMeta,
+        world: UnsafeWorldCell<'w>,
+        change_tick: Tick,
+    ) -> Option<Self::Item<'w, 's>> {
+        // SAFETY: Upheld by caller
+        Some(MessageWriter { messages: unsafe { Messagebox::<M>::get_param_or_none(id, meta, world, change_tick) }? })
+    }
 }
 
 impl<'w, M: Message> MessageWriter<'w, M> {

@@ -18,6 +18,9 @@
 //! `--panic 5` ends the program by a fault after so many seconds, to see what it leaves behind. `--memory` notes twice a second what
 //! is held and what is free, and writes it down at the end.
 //!
+//! Systems of the game that would find nothing new and do nothing are left out of a round. `--sleepless` runs all of them, for
+//! comparison, and `--doubt` runs them too and says when one did do something.
+//!
 //! It says how far it has come; with `--log`, and always on an Amiga, also in `steps.txt`.
 //!
 //! `--low` is the setting for slow machines, `--deep` draws 16 bits a pixel, `--steps` counts the instructions of those
@@ -41,7 +44,10 @@ mod walks;
 #[cfg(feature = "spans")]
 mod weigh;
 
-use bevy::prelude::*;
+use bevy::{
+    ecs::system::{Sleep, restless},
+    prelude::*,
+};
 use oc_air::plugin::Settles;
 use oc_contract::{Phase, Town};
 use oc_economy::plugin::MostParked;
@@ -147,6 +153,27 @@ fn main() -> ExitCode {
         // With a time to end at, the rule that ends the game stays.
         plain::OWN.store(flag("--play") && value("--seconds").is_none(), std::sync::atomic::Ordering::Relaxed);
         bevy::ecs::schedule::leave_out(plain::out);
+    }
+    // Whoever takes one of these is never left out of a round: they change without a mark (`bypass_change_detection`), by what
+    // happens on the machine, or when another thread has loaded something for them.
+    restless(&[
+        "oc_amiga_play::",
+        "oc_encounters::plugin::Street",
+        "oc_hideouts::plugin::Gangs",
+        "oc_hideouts::plugin::Walks",
+        "oc_hud::bindings::Bindings",
+        "oc_hud::settings::Settings",
+        "oc_hunting::plugin::Lodge",
+        "oc_scenes::plugin::Booth",
+        "oc_sound::",
+        "oc_traffic::wants::Signals",
+        "oc_wardrobe::plugin::Wardrobe",
+        "oc_wildlife::plugin::Wildlife",
+    ]);
+    if flag("--sleepless") {
+        Sleep::No.choose();
+    } else if flag("--doubt") {
+        Sleep::Doubt.choose();
     }
     let mut app = App::new();
     app.set_error_handler(faults::handle);

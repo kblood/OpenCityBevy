@@ -1,9 +1,16 @@
 #[cfg(feature = "multi_threaded")]
 use crate::message::MessageParIter;
 use crate::{
+    change_detection::Tick,
+    component::ComponentId,
     message::{Message, MessageCursor, MessageIterator, MessageIteratorWithId, Messages},
-    system::{Local, ReadOnlySystemParam, Res, SystemParam, SystemParamValidationError},
+    system::{
+        Local, ReadOnlySystemParam, Res, SystemAccess, SystemMeta, SystemParam, SystemParamValidationError, Watched,
+    },
+    world::{unsafe_world_cell::UnsafeWorldCell, World},
 };
+use bevy_platform::cell::SyncCell;
+use bevy_utils::prelude::DebugName;
 
 /// Reads [`Message`]s of type `T` in order and tracks which messages have already been read.
 ///
@@ -30,12 +37,59 @@ use crate::{
 /// (but not concurrently with `MessageWriter<T>` or `MessageMutator<T>` systems for the same message type).
 ///
 /// [`MessageWriter<T>`]: super::MessageWriter
-#[derive(SystemParam, Debug)]
+// CHANGED for the Amiga: the implementation is not derived, so that it can say what it watches.
+#[derive(Debug)]
 pub struct MessageReader<'w, 's, M: Message> {
     pub(super) reader: Local<'s, MessageCursor<M>>,
-    #[system_param(validation_message = "Message not initialized")]
     messages: Res<'w, Messages<M>>,
 }
+
+type Messagebox<M> = Res<'static, Messages<M>>;
+
+// SAFETY: the resource is accessed as `Res` does it, and nothing else but local state
+unsafe impl<M: Message> SystemParam for MessageReader<'_, '_, M> {
+    type State = (SyncCell<MessageCursor<M>>, ComponentId);
+    type Item<'w, 's> = MessageReader<'w, 's, M>;
+
+    fn init_state(world: &mut World) -> Self::State {
+        (SyncCell::new(MessageCursor::default()), Messagebox::<M>::init_state(world))
+    }
+
+    fn init_access((_, id): &Self::State, meta: &mut SystemMeta, access: &mut SystemAccess, world: &mut World) {
+        Messagebox::<M>::init_access(id, meta, access, world);
+    }
+
+    fn watch(&(_, id): &Self::State, watched: &mut Watched) {
+        watched.messages(id);
+    }
+
+    #[inline]
+    unsafe fn get_param<'w, 's>(
+        state: &'s mut Self::State,
+        meta: &SystemMeta,
+        world: UnsafeWorldCell<'w>,
+        change_tick: Tick,
+    ) -> Result<Self::Item<'w, 's>, SystemParamValidationError> {
+        // SAFETY: Upheld by caller
+        unsafe { Self::get_param_or_none(state, meta, world, change_tick) }
+            .ok_or_else(|| super::no_messages(DebugName::type_name::<Self>()))
+    }
+
+    #[inline]
+    unsafe fn get_param_or_none<'w, 's>(
+        (reader, id): &'s mut Self::State,
+        meta: &SystemMeta,
+        world: UnsafeWorldCell<'w>,
+        change_tick: Tick,
+    ) -> Option<Self::Item<'w, 's>> {
+        // SAFETY: Upheld by caller
+        let messages = unsafe { Messagebox::<M>::get_param_or_none(id, meta, world, change_tick) }?;
+        Some(MessageReader { reader: Local(reader.get()), messages })
+    }
+}
+
+// SAFETY: it only reads the resource
+unsafe impl<M: Message> ReadOnlySystemParam for MessageReader<'_, '_, M> {}
 
 impl<'w, 's, M: Message> MessageReader<'w, 's, M> {
     /// Iterates over the messages this [`MessageReader`] has not seen yet. This updates the

@@ -22,6 +22,13 @@ pub use update::*;
 
 pub use bevy_ecs_macros::Message;
 
+/// CHANGED for the Amiga: a system reads or writes messages of a kind that nobody has added. Once in the program.
+#[cold]
+#[inline(never)]
+fn no_messages(param: bevy_utils::prelude::DebugName) -> crate::system::SystemParamValidationError {
+    crate::system::SystemParamValidationError::of(false, "Message not initialized".into(), param, "::messages".into())
+}
+
 use crate::change_detection::MaybeLocation;
 #[cfg(feature = "bevy_reflect")]
 use bevy_reflect::Reflect;

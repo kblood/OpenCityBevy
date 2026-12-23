@@ -133,6 +133,7 @@ mod system;
 mod system_name;
 mod system_param;
 mod system_registry;
+mod watched;
 
 use core::any::TypeId;
 
@@ -150,6 +151,7 @@ pub use system::*;
 pub use system_name::*;
 pub use system_param::*;
 pub use system_registry::*;
+pub use watched::*;
 
 use crate::world::{FromWorld, World};
 

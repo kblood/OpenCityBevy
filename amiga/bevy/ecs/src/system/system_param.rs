@@ -25,7 +25,7 @@ use crate::world::{FilteredResources, FilteredResourcesMut};
 use alloc::{borrow::Cow, boxed::Box, vec::Vec};
 pub use bevy_ecs_macros::SystemParam;
 use bevy_platform::cell::SyncCell;
-use bevy_ptr::{Ptr, PtrMut, UnsafeCellDeref};
+use bevy_ptr::{Ptr, PtrMut};
 use bevy_utils::prelude::DebugName;
 use core::{
     any::Any,
@@ -286,6 +286,26 @@ pub unsafe trait SystemParam: Sized {
         world: UnsafeWorldCell<'world>,
         change_tick: Tick,
     ) -> Result<Self::Item<'world, 'state>, SystemParamValidationError>;
+
+    /// CHANGED for the Amiga: the same for `Option`, which has no use for the error.
+    ///
+    /// # Safety
+    /// As for [`get_param`](SystemParam::get_param).
+    #[inline]
+    unsafe fn get_param_or_none<'world, 'state>(
+        state: &'state mut Self::State,
+        system_meta: &SystemMeta,
+        world: UnsafeWorldCell<'world>,
+        change_tick: Tick,
+    ) -> Option<Self::Item<'world, 'state>> {
+        // SAFETY: Upheld by caller
+        unsafe { Self::get_param(state, system_meta, world, change_tick) }.ok()
+    }
+
+    /// CHANGED for the Amiga: says what can make a difference to a system by this parameter: see [`Watched`](super::Watched).
+    fn watch(_state: &Self::State, watched: &mut super::Watched) {
+        watched.anything();
+    }
 }
 
 /// A [`SystemParam`] that only reads a given [`World`].
@@ -683,17 +703,8 @@ unsafe fn read_resource<'w>(
     last_run: Tick,
     this_run: Tick,
 ) -> Option<(Ptr<'w>, ComponentTicksRef<'w>)> {
-    let (ptr, ticks) = unsafe { world.get_resource_with_ticks(component_id) }?;
-    let ticks = unsafe {
-        ComponentTicksRef {
-            added: ticks.added.deref(),
-            changed: ticks.changed.deref(),
-            changed_by: ticks.changed_by.map(|changed_by| changed_by.deref()),
-            last_run,
-            this_run,
-        }
-    };
-    Some((ptr, ticks))
+    let (ptr, ticks) = unsafe { world.find_resource(component_id) }?;
+    Some((ptr, unsafe { ComponentTicksRef::from_tick_cells(ticks, last_run, this_run) }))
 }
 
 /// CHANGED for the Amiga: as above.
@@ -707,29 +718,16 @@ unsafe fn write_resource<'w>(
     last_run: Tick,
     this_run: Tick,
 ) -> Option<(PtrMut<'w>, ComponentTicksMut<'w>)> {
-    let value = unsafe { world.get_resource_mut_by_id(component_id) }?;
-    Some((
-        value.value,
-        ComponentTicksMut {
-            added: value.ticks.added,
-            changed: value.ticks.changed,
-            changed_by: value.ticks.changed_by,
-            last_run,
-            this_run,
-            summary_tick: None,
-        },
-    ))
+    let (ptr, ticks) = unsafe { world.find_resource(component_id) }?;
+    let mut ticks = unsafe { ComponentTicksMut::from_tick_cells(ticks, last_run, this_run) };
+    ticks.summary_tick = None;
+    Some((unsafe { ptr.assert_unique() }, ticks))
 }
 
 #[cold]
 #[inline(never)]
 fn no_resource(param: DebugName) -> SystemParamValidationError {
-    SystemParamValidationError {
-        skipped: false,
-        message: Cow::Borrowed("Resource does not exist"),
-        param,
-        field: Cow::Borrowed(""),
-    }
+    SystemParamValidationError::of(false, Cow::Borrowed("Resource does not exist"), param, Cow::Borrowed(""))
 }
 
 // SAFETY: Res ComponentId access is applied to SystemMeta. If this Res
@@ -739,7 +737,13 @@ unsafe impl<'a, T: Resource> SystemParam for Res<'a, T> {
     type Item<'w, 's> = Res<'w, T>;
 
     fn init_state(world: &mut World) -> Self::State {
-        world.components_registrator().register_component::<T>()
+        let id = world.components_registrator().register_component::<T>();
+        world.places.expect(id);
+        id
+    }
+
+    fn watch(&id: &Self::State, watched: &mut super::Watched) {
+        watched.resource(id, core::any::type_name::<T>());
     }
 
     fn init_access(
@@ -764,18 +768,30 @@ unsafe impl<'a, T: Resource> SystemParam for Res<'a, T> {
 
     #[inline]
     unsafe fn get_param<'w, 's>(
-        &mut component_id: &'s mut Self::State,
+        component_id: &'s mut Self::State,
         system_meta: &SystemMeta,
         world: UnsafeWorldCell<'w>,
         change_tick: Tick,
     ) -> Result<Self::Item<'w, 's>, SystemParamValidationError> {
-        match read_resource(world, component_id, system_meta.last_run, change_tick) {
-            Some((ptr, ticks)) => Ok(Res {
-                value: ptr.deref(),
-                ticks,
-            }),
+        // SAFETY: Upheld by caller
+        match unsafe { Self::get_param_or_none(component_id, system_meta, world, change_tick) } {
+            Some(it) => Ok(it),
             None => Err(no_resource(DebugName::type_name::<Self>())),
         }
+    }
+
+    #[inline]
+    unsafe fn get_param_or_none<'w, 's>(
+        &mut component_id: &'s mut Self::State,
+        system_meta: &SystemMeta,
+        world: UnsafeWorldCell<'w>,
+        change_tick: Tick,
+    ) -> Option<Self::Item<'w, 's>> {
+        let (ptr, ticks) = read_resource(world, component_id, system_meta.last_run, change_tick)?;
+        Some(Res {
+            value: ptr.deref(),
+            ticks,
+        })
     }
 }
 
@@ -786,7 +802,13 @@ unsafe impl<'a, T: Resource<Mutability = Mutable>> SystemParam for ResMut<'a, T>
     type Item<'w, 's> = ResMut<'w, T>;
 
     fn init_state(world: &mut World) -> Self::State {
-        world.components_registrator().register_component::<T>()
+        let id = world.components_registrator().register_component::<T>();
+        world.places.expect(id);
+        id
+    }
+
+    fn watch(&id: &Self::State, watched: &mut super::Watched) {
+        watched.resource(id, core::any::type_name::<T>());
     }
 
     fn init_access(
@@ -811,18 +833,30 @@ unsafe impl<'a, T: Resource<Mutability = Mutable>> SystemParam for ResMut<'a, T>
 
     #[inline]
     unsafe fn get_param<'w, 's>(
-        &mut component_id: &'s mut Self::State,
+        component_id: &'s mut Self::State,
         system_meta: &SystemMeta,
         world: UnsafeWorldCell<'w>,
         change_tick: Tick,
     ) -> Result<Self::Item<'w, 's>, SystemParamValidationError> {
-        match write_resource(world, component_id, system_meta.last_run, change_tick) {
-            Some((ptr, ticks)) => Ok(ResMut {
-                value: ptr.deref_mut::<T>(),
-                ticks,
-            }),
+        // SAFETY: Upheld by caller
+        match unsafe { Self::get_param_or_none(component_id, system_meta, world, change_tick) } {
+            Some(it) => Ok(it),
             None => Err(no_resource(DebugName::type_name::<Self>())),
         }
+    }
+
+    #[inline]
+    unsafe fn get_param_or_none<'w, 's>(
+        &mut component_id: &'s mut Self::State,
+        system_meta: &SystemMeta,
+        world: UnsafeWorldCell<'w>,
+        change_tick: Tick,
+    ) -> Option<Self::Item<'w, 's>> {
+        let (ptr, ticks) = write_resource(world, component_id, system_meta.last_run, change_tick)?;
+        Some(ResMut {
+            value: ptr.deref_mut::<T>(),
+            ticks,
+        })
     }
 }
 
@@ -1705,6 +1739,10 @@ unsafe impl<T: SystemParam> SystemParam for Option<T> {
         T::init_state(world)
     }
 
+    fn watch(state: &Self::State, watched: &mut super::Watched) {
+        T::watch(state, watched);
+    }
+
     fn init_access(
         state: &Self::State,
         system_meta: &mut SystemMeta,
@@ -1722,7 +1760,7 @@ unsafe impl<T: SystemParam> SystemParam for Option<T> {
         change_tick: Tick,
     ) -> Result<Self::Item<'world, 'state>, SystemParamValidationError> {
         // SAFETY: Upheld by caller
-        Ok(unsafe { T::get_param(state, system_meta, world, change_tick) }.ok())
+        Ok(unsafe { T::get_param_or_none(state, system_meta, world, change_tick) })
     }
 
     fn apply(state: &mut Self::State, system_meta: &SystemMeta, world: &mut World) {
@@ -2121,6 +2159,10 @@ macro_rules! impl_system_param_tuple {
                 $($param::init_access($param, _system_meta, _system_access, _world);)*
             }
 
+
+            fn watch(($($param,)*): &Self::State, watched: &mut super::Watched) {
+                $($param::watch($param, watched);)*
+            }
 
             #[inline]
             fn apply(($($param,)*): &mut Self::State, system_meta: &SystemMeta, world: &mut World) {
@@ -2798,8 +2840,35 @@ unsafe impl SystemParam for FilteredResourcesMut<'_, '_> {
 ///
 /// Returned as an error from [`SystemParam::get_param`],
 /// and handled using the unified error handling mechanisms defined in [`bevy_ecs::error`].
+// CHANGED for the Amiga: one pointer, so that what every system does for the case that something is missing stays small.
 #[derive(Debug, PartialEq, Eq, Clone, Error)]
 pub struct SystemParamValidationError {
+    /// All of it. It has this name because the code that `#[derive(SystemParam)]` makes hands `err.message` on to [`new`](Self::new).
+    pub message: Box<InvalidParam>,
+}
+
+impl From<Box<InvalidParam>> for Cow<'static, str> {
+    fn from(all: Box<InvalidParam>) -> Self {
+        all.message
+    }
+}
+
+impl Deref for SystemParamValidationError {
+    type Target = InvalidParam;
+    fn deref(&self) -> &InvalidParam {
+        &self.message
+    }
+}
+
+impl DerefMut for SystemParamValidationError {
+    fn deref_mut(&mut self) -> &mut InvalidParam {
+        &mut self.message
+    }
+}
+
+/// What a [`SystemParamValidationError`] says.
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub struct InvalidParam {
     /// Whether the system should be skipped.
     ///
     /// If `false`, the error should be handled.
@@ -2848,20 +2917,14 @@ impl SystemParamValidationError {
         message: impl Into<Cow<'static, str>>,
         field: impl Into<Cow<'static, str>>,
     ) -> Self {
-        Self {
-            skipped,
-            message: message.into(),
-            param: DebugName::type_name::<T>(),
-            field: field.into(),
-        }
+        Self::of(skipped, message.into(), DebugName::type_name::<T>(), field.into())
     }
 
-    pub(crate) const EMPTY: Self = Self {
-        skipped: false,
-        message: Cow::Borrowed(""),
-        param: DebugName::borrowed(""),
-        field: Cow::Borrowed(""),
-    };
+    #[cold]
+    #[inline(never)]
+    pub(crate) fn of(skipped: bool, message: Cow<'static, str>, param: DebugName, field: Cow<'static, str>) -> Self {
+        Self { message: Box::new(InvalidParam { skipped, message, param, field }) }
+    }
 }
 
 impl Display for SystemParamValidationError {
@@ -2871,7 +2934,7 @@ impl Display for SystemParamValidationError {
             "Parameter `{}{}` failed validation: {}",
             self.param.shortname(),
             self.field,
-            self.message
+            self.message.message
         )?;
         if !self.skipped {
             write!(fmt, "\nIf this is an expected state, wrap the parameter in `Option<T>` and handle `None` when it happens, or wrap the parameter in `If<T>` to skip the system when it happens.")?;

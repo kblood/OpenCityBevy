@@ -84,3 +84,5 @@ With --keep-pieces it leaves the setting alone.
   oc-amiga-play --trial-long   it drives through the city for 20 minutes;
                                a line in steps.txt every minute
   oc-amiga-play --play --soft  without the 3D card
+  oc-amiga-play --sleepless    runs every rule of the game in every round, also
+                               those with nothing to do: slower, for comparison

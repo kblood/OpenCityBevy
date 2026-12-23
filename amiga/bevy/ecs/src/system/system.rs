@@ -91,6 +91,11 @@ pub trait System: Send + Sync + 'static {
         world: UnsafeWorldCell,
     ) -> Result<Self::Out, RunSystemError>;
 
+    /// CHANGED for the Amiga: all that can make a difference to what this system does, if that is known. Asked once.
+    fn watched(&self) -> Option<super::Watched> {
+        None
+    }
+
     /// Refresh the inner pointer based on the latest hot patch jump table
     #[cfg(feature = "hotpatching")]
     fn refresh_hotpatch(&mut self);
@@ -399,7 +404,7 @@ where
         if let Some(err) = any.downcast_mut::<SystemParamValidationError>()
             && err.skipped
         {
-            return Self::Skipped(core::mem::replace(err, SystemParamValidationError::EMPTY));
+            return Self::Skipped(err.clone());
         }
         Self::Failed(From::from(value))
     }

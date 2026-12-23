@@ -3,11 +3,19 @@
 use log::warn;
 
 use crate::{
+    change_detection::{ComponentTickCells, MaybeLocation, Tick},
     component::{Component, ComponentId},
     entity::Entity,
     lifecycle::HookContext,
-    storage::SparseArray,
+    storage::{ComponentSparseSet, SparseArray},
     world::DeferredWorld,
+};
+use alloc::vec::Vec;
+use bevy_ptr::Ptr;
+use core::{
+    cell::UnsafeCell,
+    ptr::{null_mut, NonNull},
+    sync::atomic::{AtomicPtr, AtomicU32, Ordering},
 };
 #[cfg(feature = "bevy_reflect")]
 use {crate::reflect::ReflectComponent, bevy_reflect::Reflect};
@@ -178,6 +186,7 @@ impl IsResource {
             // We only expose `&ResourceCache` to code with access to a resource (such as `&World`),
             // and that would conflict with the `DeferredWorld` passed to the resource hook.
             unsafe { &mut *cache.0.get() }.insert(resource_component_id, context.entity);
+            world.places.forget(resource_component_id);
         }
     }
 
@@ -197,6 +206,7 @@ impl IsResource {
             // We only expose `&ResourceCache` to code with access to a resource (such as `&World`),
             // and that would conflict with the `DeferredWorld` passed to the resource hook.
             unsafe { &mut *cache.0.get() }.remove(resource_component_id);
+            world.places.forget(resource_component_id);
 
             world
                 .commands()
@@ -207,6 +217,98 @@ impl IsResource {
 
     pub(crate) fn on_despawn(_world: DeferredWorld, _context: HookContext) {
         warn!("Resource entities are not supposed to be despawned.");
+    }
+}
+
+/// CHANGED for the Amiga: where the resources lay when they were last looked for. A system asks for each of its resources every time
+/// it runs, and the way there leads through five tables.
+#[derive(Default)]
+pub(crate) struct Places(Vec<Place>);
+
+/// A place is right as long as the set of the resource counts the moves that it counted then. The fields are atomic only because a
+/// [`World`] may be read by several threads: `moves` is written last and read first, and all who write at the same time write the
+/// same.
+struct Place {
+    moves: AtomicU32,
+    set: AtomicPtr<AtomicU32>,
+    /// Null: there is no such resource.
+    value: AtomicPtr<u8>,
+    added: AtomicPtr<UnsafeCell<Tick>>,
+    changed: AtomicPtr<UnsafeCell<Tick>>,
+}
+
+/// The set of a place that is not known (with another number of moves), and of a resource that is not there (with this one).
+static NOWHERE: AtomicU32 = AtomicU32::new(0);
+
+/// A resource and when it changed.
+pub(crate) type Found<'w> = (Ptr<'w>, ComponentTickCells<'w>);
+
+impl Places {
+    /// Makes room for a resource, so that it can be remembered.
+    pub(crate) fn expect(&mut self, id: ComponentId) {
+        while self.0.len() <= id.index() {
+            self.0.push(Place {
+                moves: AtomicU32::new(1),
+                set: AtomicPtr::new((&raw const NOWHERE).cast_mut()),
+                value: AtomicPtr::new(null_mut()),
+                added: AtomicPtr::new(null_mut()),
+                changed: AtomicPtr::new(null_mut()),
+            });
+        }
+    }
+
+    /// `None` if it must be looked for, `Some(None)` if there is no such resource.
+    ///
+    /// # Safety
+    /// The sets of this world are still there, and the caller may read the resource.
+    #[inline]
+    pub(crate) unsafe fn get(&self, id: ComponentId) -> Option<Option<Found<'_>>> {
+        // Which calling place changed a resource last is not remembered.
+        if cfg!(feature = "track_location") {
+            return None;
+        }
+        let place = self.0.get(id.index())?;
+        let moves = place.moves.load(Ordering::Acquire);
+        // SAFETY: The count of a set lies in a box as long as the set does, and sets go away with the world only.
+        if unsafe { &*place.set.load(Ordering::Relaxed) }.load(Ordering::Relaxed) != moves {
+            return None;
+        }
+        let Some(value) = NonNull::new(place.value.load(Ordering::Relaxed)) else { return Some(None) };
+        // SAFETY: Nothing has moved in the set since these addresses were taken.
+        unsafe {
+            Some(Some((
+                Ptr::new(value),
+                ComponentTickCells {
+                    added: &*place.added.load(Ordering::Relaxed),
+                    changed: &*place.changed.load(Ordering::Relaxed),
+                    changed_by: MaybeLocation::new_with(|| unreachable!()),
+                    summary_tick: None,
+                },
+            )))
+        }
+    }
+
+    /// `set` is where such resources lie, if there ever was one, and `found` what lies there now.
+    pub(crate) fn remember(&self, id: ComponentId, set: Option<&ComponentSparseSet>, found: Option<&Found>) {
+        let Some(place) = self.0.get(id.index()) else { return };
+        if let Some((value, ticks)) = found {
+            place.added.store((&raw const *ticks.added).cast_mut(), Ordering::Relaxed);
+            place.changed.store((&raw const *ticks.changed).cast_mut(), Ordering::Relaxed);
+            place.value.store(value.as_ptr().cast_mut(), Ordering::Relaxed);
+        } else {
+            place.value.store(null_mut(), Ordering::Relaxed);
+        }
+        let moves = set.map_or(&NOWHERE, ComponentSparseSet::moves);
+        place.set.store((&raw const *moves).cast_mut(), Ordering::Relaxed);
+        place.moves.store(moves.load(Ordering::Relaxed), Ordering::Release);
+    }
+
+    /// The resource has got another entity, or none.
+    fn forget(&self, id: ComponentId) {
+        if let Some(place) = self.0.get(id.index()) {
+            place.set.store((&raw const NOWHERE).cast_mut(), Ordering::Relaxed);
+            place.moves.store(1, Ordering::Release);
+        }
     }
 }
 

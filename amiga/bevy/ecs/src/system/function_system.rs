@@ -658,6 +658,14 @@ where
         self.system_meta.flags
     }
 
+    fn watched(&self) -> Option<super::Watched> {
+        // A closure may keep something from one time to the next.
+        if size_of::<F>() != 0 || self.is_exclusive {
+            return None;
+        }
+        super::Watched::by(|watched| F::Param::watch(&self.state.as_ref().unwrap().param, watched))
+    }
+
     // CHANGED for the Amiga: once in the program for each system. Inlined, it stood there a second time in
     // `run_without_applying_deferred`.
     #[inline(never)]

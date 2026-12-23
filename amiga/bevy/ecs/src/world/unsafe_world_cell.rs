@@ -17,7 +17,7 @@ use crate::{
     observer::Observers,
     prelude::Component,
     query::{DebugCheckedUnwrap, QueryAccessError, ReleaseStateQueryData, SingleEntityQueryData},
-    resource::{Resource, ResourceEntities},
+    resource::{Found, Resource, ResourceEntities},
     storage::{ComponentSparseSet, Storages, Table},
     system::Commands,
 };
@@ -715,6 +715,33 @@ impl<'w> UnsafeWorldCell<'w> {
         // - caller ensures that we have permission to access this resource
         // - storage_type and location are valid
         unsafe { get_component_and_ticks(self, component_id, storage_type, entity, location) }
+    }
+
+    /// CHANGED for the Amiga: [`get_resource_with_ticks`](Self::get_resource_with_ticks) by the place where the resource lay before.
+    /// It has no summary tick.
+    ///
+    /// # Safety
+    /// As for [`get_resource_with_ticks`](Self::get_resource_with_ticks).
+    #[inline]
+    pub(crate) unsafe fn find_resource(self, component_id: ComponentId) -> Option<Found<'w>> {
+        // SAFETY: we only access world metadata, and the caller may read the resource
+        match unsafe { self.world_metadata().places.get(component_id) } {
+            Some(found) => found,
+            // SAFETY: as here
+            None => unsafe { self.look_for_resource(component_id) },
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    unsafe fn look_for_resource(self, component_id: ComponentId) -> Option<Found<'w>> {
+        // SAFETY: Upheld by caller
+        let found = unsafe { self.get_resource_with_ticks(component_id) };
+        // SAFETY: the count of moves is all that is taken from it, and the caller may read the resource
+        let set = unsafe { self.storages() }.sparse_sets.get(component_id);
+        // SAFETY: we only access world metadata
+        unsafe { self.world_metadata() }.places.remember(component_id, set, found.as_ref());
+        found
     }
 
     // Shorthand helper function for getting the data and change ticks for a resource.

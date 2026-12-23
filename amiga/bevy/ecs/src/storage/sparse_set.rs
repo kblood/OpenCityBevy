@@ -7,7 +7,10 @@ use crate::{
 };
 use alloc::{boxed::Box, vec::Vec};
 use bevy_ptr::{OwningPtr, Ptr};
-use core::{cell::UnsafeCell, hash::Hash, marker::PhantomData, num::NonZero, panic::Location};
+use core::{
+    cell::UnsafeCell, hash::Hash, marker::PhantomData, num::NonZero, panic::Location,
+    sync::atomic::AtomicU32,
+};
 use nonmax::{NonMaxU32, NonMaxU16};
 
 /// A map from `I` to `V` implemented as a `Vec<Option<V>>`.
@@ -165,9 +168,22 @@ pub struct ComponentSparseSet {
     #[cfg(debug_assertions)]
     entities: Vec<Entity>,
     sparse: SparseArray<EntityIndex, TableRow>,
+    /// CHANGED for the Amiga: goes up whenever a value may move or go away, so that whoever remembers an address in here
+    /// (`resource::Places`) sees that. In a box, because the sets themselves move when there are more.
+    moves: Box<AtomicU32>,
 }
 
 impl ComponentSparseSet {
+    pub(crate) fn moves(&self) -> &AtomicU32 {
+        &self.moves
+    }
+
+    #[inline]
+    fn moved(&mut self) {
+        let moves = self.moves.get_mut();
+        *moves = moves.wrapping_add(1);
+    }
+
     /// Creates a new [`ComponentSparseSet`] with a given component type layout and
     /// initial `capacity`.
     pub(crate) fn new(component_info: &ComponentInfo, capacity: usize) -> Self {
@@ -176,11 +192,13 @@ impl ComponentSparseSet {
             dense: Column::with_capacity(component_info, entities.capacity()),
             entities,
             sparse: Default::default(),
+            moves: Box::default(),
         }
     }
 
     /// Removes all of the values stored within.
     pub(crate) fn clear(&mut self) {
+        self.moved();
         // SAFETY: This is using the size of the ComponentSparseSet.
         unsafe { self.dense.clear(self.len()) };
         self.entities.clear();
@@ -221,6 +239,7 @@ impl ComponentSparseSet {
             assert_eq!(entity, self.entities[dense_index.index()]);
             self.dense.replace(dense_index, value, change_tick, caller);
         } else {
+            self.moved();
             let dense_index = self.entities.len();
             let capacity = self.entities.capacity();
 
@@ -370,6 +389,7 @@ impl ComponentSparseSet {
     /// it exists).
     #[must_use = "The returned pointer must be used to drop the removed component."]
     pub(crate) fn remove_and_forget(&mut self, entity: Entity) -> Option<OwningPtr<'_>> {
+        self.moved();
         self.sparse.remove(entity.index()).map(|dense_index| {
             #[cfg(debug_assertions)]
             assert_eq!(entity, self.entities[dense_index.index()]);
@@ -420,6 +440,7 @@ impl ComponentSparseSet {
     ///
     /// Returns `true` if `entity` had a component value in the sparse set.
     pub(crate) fn remove(&mut self, entity: Entity) -> bool {
+        self.moved();
         self.sparse
             .remove(entity.index())
             .map(|dense_index| {

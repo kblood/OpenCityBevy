@@ -16,7 +16,7 @@ use crate::{
     schedule::{
         is_apply_deferred, BoxedCondition, ConditionWithAccess, SystemExecutor, SystemSchedule,
     },
-    system::{RunSystemError, ScheduleSystem},
+    system::{RunSystemError, ScheduleSystem, Sleepers},
     world::World,
 };
 
@@ -44,6 +44,8 @@ pub struct SingleThreadedExecutor {
     deferring: FixedBitSet,
     /// The systems that only apply what others put off. Asking each system what it is would run code of each.
     applying: FixedBitSet,
+    /// CHANGED for the Amiga: the systems that are left out while there is nothing for them to do.
+    sleepers: Sleepers,
     /// Setting when true applies deferred system buffers after all systems have run
     apply_final_deferred: bool,
 }
@@ -65,7 +67,9 @@ impl SystemExecutor for SingleThreadedExecutor {
         self.sets.shrink_to_fit();
         self.deferring = FixedBitSet::with_capacity(sys_count);
         self.applying = FixedBitSet::with_capacity(sys_count);
+        self.sleepers.clear();
         for (i, system) in schedule.systems.iter().enumerate() {
+            self.sleepers.push(system.system.watched().filter(|_| !system.system.has_deferred()));
             self.applying.set(i, is_apply_deferred(&*system.system));
             self.deferring.set(i, system.system.has_deferred());
         }
@@ -160,10 +164,10 @@ impl SystemExecutor for SingleThreadedExecutor {
                 continue;
             }
 
-            let f = |system: &mut _| {
-                if let Err(RunSystemError::Failed(err)) =
-                    __rust_begin_short_backtrace::run_without_applying_deferred(system, world)
-                {
+            let f = |system: &mut ScheduleSystem, world: &mut World| {
+                let result = __rust_begin_short_backtrace::run_without_applying_deferred(system, world);
+                let well = result.is_ok();
+                if let Err(RunSystemError::Failed(err)) = result {
                     error_handler(
                         err,
                         ErrorContext::System {
@@ -172,17 +176,21 @@ impl SystemExecutor for SingleThreadedExecutor {
                         },
                     );
                 }
+                well
             };
-
-            #[cfg(feature = "std")]
-            {
-                handle_unwind(f, system, error_handler, "System panicked");
-            }
-
-            #[cfg(not(feature = "std"))]
-            {
-                let mut f = f;
-                (f)(system);
+            let run = |world: &mut World| {
+                #[cfg(feature = "std")]
+                {
+                    let mut well = false;
+                    handle_unwind(|system| well = f(system, world), system, error_handler, "System panicked");
+                    well
+                }
+                #[cfg(not(feature = "std"))]
+                f(system, world)
+            };
+            if self.sleepers.run(system_index, world, run) {
+                #[cfg(feature = "std")]
+                std::eprintln!("would have slept, but did something: {}", system.name());
             }
 
             if self.deferring.contains(system_index) {
@@ -215,6 +223,7 @@ impl SingleThreadedExecutor {
             sets: Vec::new(),
             deferring: FixedBitSet::new(),
             applying: FixedBitSet::new(),
+            sleepers: Sleepers::new(),
             apply_final_deferred: true,
         }
     }
