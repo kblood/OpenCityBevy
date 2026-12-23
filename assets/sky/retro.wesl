@@ -251,6 +251,7 @@ const LINING: u32 = 66u;
 const INSIDE: u32 = 67u;
 const CROWN: u32 = 68u;
 const EYE: u32 = 69u;
+const SEARCH: u32 = 70u;
 
 const TAG_DETAIL: u32 = 0x1000000u;
 const TAG_BRAKE: u32 = 0x2000000u;
@@ -320,6 +321,11 @@ fn cone_width(down: f32) -> f32 {
     return mix(0.16, 2.5, down);
 }
 
+// The same of a searchlight, from its lens (0) to where it falls (1).
+fn search_width(along: f32) -> f32 {
+    return mix(0.2, 3.2, along);
+}
+
 @vertex
 fn vertex(v: Vertex) -> Varying {
     var out: Varying;
@@ -334,13 +340,18 @@ fn vertex(v: Vertex) -> Varying {
         let pixel = length(to_eye) * 2.0 / (view.clip_from_view[1][1] * look.grid.y);
         let more = pixel * 0.55 - select(0.1, 0.014, code == CABLE);
         world = vec4<f32>(world.xyz + mesh_normal_local_to_world(v.normal.xyz, v.instance) * max(more, 0.0), 1.0);
-    } else if (code == CONE || code == HALO) {
+    } else if (code == CONE || code == HALO || code == SEARCH) {
         // The light in the air under a lamp and round its bulb. Both turn to the eye, and are gone by day and in low quality.
         if (look.lamps.x <= 0.0 || look.beam_dir.w < 0.5) {
             world = vec4<f32>(view.world_position.xyz - vec3<f32>(0.0, 500.0, 0.0), 1.0);
         } else if (code == CONE) {
             let right = normalize(vec3<f32>(to_eye.z, 0.0, -to_eye.x) + vec3<f32>(0.0001, 0.0, 0.0));
             out.uv.x = v.uv.x * cone_width(v.uv.y);
+            world = vec4<f32>(world.xyz + right * out.uv.x, 1.0);
+        } else if (code == SEARCH) {
+            // It slants, so it turns about its own line, which is the mesh's z: both ends the same way, also for an eye that is in it.
+            let right = normalize(cross(to_eye, world_from_local[2].xyz) + vec3<f32>(0.0001, 0.0, 0.0));
+            out.uv.x = v.uv.x * search_width(v.uv.y);
             world = vec4<f32>(world.xyz + right * out.uv.x, 1.0);
         } else {
             let far = max(length(to_eye), 0.01);
@@ -859,6 +870,18 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         let cover = melted(bright);
         if (threshold > cover) { discard; }
         return finish(mix(haze(eye) + LAMP_LIGHT * 0.06, vec3<f32>(1.0, 0.82, 0.50), cover), threshold);
+    }
+    if (in.code == SEARCH) {
+        // Down to the ground, unlike a street lamp's, but fainter there, where the player is. Its last metres melt into the spot.
+        let across = in.uv.x / search_width(in.uv.y);
+        let along = mix(1.0, 0.6, in.uv.y) * (1.0 - smoothstep(0.94, 1.0, in.uv.y));
+        let shaft = max(1.0 - across * across, 0.0) * along * (0.26 + 0.10 * look.wet.z) * night;
+        let clear = 1.0 - max(fog_at(distance), smoothstep(220.0, 400.0, distance));
+        let white = vec3<f32>(1.0, 0.95, 0.82) * 0.85;
+        if (BLENDED) { return vec4<f32>(finish(white, threshold).rgb, poured(shaft) * smoothstep(2.0, 12.0, distance) * clear); }
+        let cover = melted(shaft * 0.6 * smoothstep(6.0, 24.0, distance) * clear);
+        if (threshold > cover) { discard; }
+        return finish(mix(haze(eye) + white * 0.06, white, cover), threshold);
     }
     if (in.code == DECAL && threshold > texel.a) { discard; }
     if ((in.tag & TAG_DETAIL) != 0u && threshold < smoothstep(look.grid.w * 0.8, look.grid.w, distance)) { discard; }
