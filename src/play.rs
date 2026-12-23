@@ -204,6 +204,24 @@ impl Wagon {
 }
 
 /// What the player at the keys can see and know.
+/// Metres between two cars when one goes round the other.
+const ROOM: f32 = 0.9;
+
+/// On which side a car gets round one that stands before it: 1 left, -1 right, the left first; none when both are taken. `others` are
+/// the cars and people near, with half their width; `open` tells whether no wall or tree is on the way to a place.
+fn free_side(at: Vec2, ahead: Vec2, half: f32, block: (Vec2, f32), others: &[(Vec2, f32)], open: impl Fn(Vec2) -> bool) -> Option<f32> {
+    let left = Vec2::new(ahead.y, -ahead.x);
+    let far = (block.0 - at).dot(ahead);
+    [1.0, -1.0].into_iter().find(|side| {
+        let aim = block.0 + left * *side * (block.1 + half + ROOM);
+        let taken = others.iter().any(|(p, wide)| {
+            let along = (*p - at).dot(ahead);
+            along > -3.0 && along < far + 6.0 && (*p - aim).dot(left).abs() < half + wide + 0.2
+        });
+        !taken && open(aim)
+    })
+}
+
 struct World<'a> {
     game: &'a Game,
     clock: Clock,
@@ -505,14 +523,35 @@ impl Play {
                 }
             }
         }
-        // Nobody waits for ever behind a parked car: back a little and round it, first on the left.
-        let waits = gap < 4.5 && pose.speed.abs() < 0.6;
+        // Nobody waits for ever behind a parked car: back a little and round it, on the left if there is room. With the police behind
+        // them nobody waits at all: whoever stands there is shot at.
+        let flees = w.wanted.stars > 0;
+        let waits = gap < 4.5 && pose.speed.abs() < if flees { 1.5 } else { 0.6 };
         self.behind = if waits { self.behind + w.dt } else { (self.behind - w.dt).max(0.0) };
         if self.round.is_none()
             && let Some((id, manned)) = block
-            && self.behind > if manned && w.goal.seconds_left.is_none() { 14.0 } else { 2.5 }
+            && self.behind
+                > if flees {
+                    0.6
+                } else if manned && w.goal.seconds_left.is_none() {
+                    14.0
+                } else {
+                    2.5
+                }
         {
-            let side = if self.behind > 30.0 || manned && self.behind > 20.0 { -1.0 } else { 1.0 };
+            let late = self.behind > 30.0 || manned && self.behind > 20.0;
+            let side = w.cars.iter().find(|c| c.id == id).and_then(|c| {
+                let others = w.cars.iter().filter(|o| o.id != id && o.id != car.id).map(|o| (o.at, o.half.x.max(0.9)));
+                let others = others.chain(w.people.iter().filter(|m| m.seated.is_none() && !m.dead).map(|m| (m.at, 0.3)));
+                let near: Vec<_> = others.filter(|o| (o.0.y - car.at.y).abs() < 2.0).map(|o| (flat(o.0), o.1)).collect();
+                let open = |to: Vec2| {
+                    let (from, d) = (car.at + Vec3::Y * 0.9, to - pose.at);
+                    let far = d.length();
+                    w.game.solids.sweep(from, Vec3::new(d.x, 0.0, d.y) / far.max(0.1), far, car.half.x * 0.8) > far - 0.4
+                };
+                free_side(pose.at, ahead, car.half.x, (flat(c.at), c.half.x), &near, open)
+            });
+            let side = side.unwrap_or(if late { -1.0 } else { 1.0 });
             (self.round, self.behind) = (Some((id, side, 0.0)), 0.0);
         }
         let mut feet = None;
@@ -523,7 +562,7 @@ impl Play {
             match other {
                 Some(c) if along > -1.0 && *since < 9.0 => {
                     let left = Vec2::new(ahead.y, -ahead.x);
-                    let aim = flat(c.at) + left * *side * (c.half.x + car.half.x + 0.9) + ahead * 1.5;
+                    let aim = flat(c.at) + left * *side * (c.half.x + car.half.x + ROOM) + ahead * 1.5;
                     let back = *since < 1.6 && gap < 5.0;
                     feet = Some(if soul < 5.0 && !back {
                         Pedals { drive: if pose.speed > 0.2 { -1.0 } else { 0.0 }, steer: 0.0, handbrake: pose.speed < 1.0 }
@@ -2589,5 +2628,21 @@ mod tests {
         IntoSystem::into_system(act).initialize(&mut world);
         IntoSystem::into_system(listen).initialize(&mut world);
         IntoSystem::into_system(look_aside).initialize(&mut world);
+    }
+
+    #[test]
+    fn a_car_goes_round_another_on_the_side_that_is_free() {
+        // East along a street; left is north, towards smaller z.
+        let side = |others: &[(Vec2, f32)], wall: Option<f32>| {
+            let open = |to: Vec2| wall.is_none_or(|z| (to.y - z).abs() > 1.0);
+            free_side(Vec2::ZERO, Vec2::X, 0.9, (Vec2::new(7.0, 0.0), 0.9), others, open)
+        };
+        let (left, right) = ((Vec2::new(8.0, -2.8), 0.9), (Vec2::new(6.0, 2.8), 0.3));
+        assert_eq!(side(&[], None), Some(1.0), "the left first");
+        assert_eq!(side(&[left], None), Some(-1.0), "a car stands on the left");
+        assert_eq!(side(&[right], None), Some(1.0));
+        assert_eq!(side(&[left, right], None), None, "a car on the left and somebody on foot on the right");
+        assert_eq!(side(&[], Some(-2.7)), Some(-1.0), "a wall on the left");
+        assert_eq!(side(&[(Vec2::new(30.0, -2.8), 0.9)], None), Some(1.0), "that one is far enough away");
     }
 }
