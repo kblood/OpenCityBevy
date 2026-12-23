@@ -617,7 +617,7 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
             let blends = look.beam_dir.w > 0.5 && look.wet.w < 0.5;
             hides = 0.5 * smoothstep(2.5, 5.0, distance);
             if (select(threshold > hides, hides <= 0.0, blends)) { discard; }
-            hides = select(1.0, hides * (1.0 + 0.7 * pow(1.0 - abs(dot(n, eye)), 3.0)), blends);
+            hides = select(1.0, hides * (1.0 + 0.7 * pow(max(1.0 - abs(dot(n, eye)), 0.0), 3.0)), blends);
         }
         base = texel.rgb;
         let a = u32(texel.a * 255.0 + 0.5);
@@ -684,7 +684,7 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     }
     if (shine > 0.0 && glow < 0.5) {
         let r = reflect(eye, n);
-        let fresnel = 0.25 + 0.75 * pow(1.0 - max(dot(-eye, n), 0.0), 3.0);
+        let fresnel = 0.25 + 0.75 * pow(1.0 - clamp(dot(-eye, n), 0.0, 1.0), 3.0);
         let sky_part = mix(look.fog.rgb, look.zenith.rgb, clamp(r.y, 0.0, 1.0));
         c = mix(c, mix(look.ambient_down.rgb * 0.55, sky_part, smoothstep(0.02, 0.16, r.y)), shine * fresnel * 0.75);
         c += look.sun_colour.rgb * pow(max(dot(r, look.sun.xyz), 0.0), 48.0) * shine * (1.0 - night);
