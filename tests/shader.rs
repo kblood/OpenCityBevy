@@ -19,13 +19,16 @@ fn position_world_to_clip(p: vec3<f32>) -> vec4<f32> { return vec4<f32>(p, 1.0);
 #[test]
 fn the_shaders_compile() {
     // Once as dots and once blended: `Retro::soft` asks for the second.
-    let [dots, blended] = [false, true].map(|soft| with(include_str!("../assets/sky/retro.wesl"), "SOFT", soft));
+    let retro = include_str!("../assets/sky/retro.wesl");
+    let [dots, blended] = [false, true].map(|soft| with(retro, "SOFT", soft));
     assert!(dots.contains("const BLENDED: bool = false;") && blended.contains("const BLENDED: bool = true;"));
     assert!([&dots, &blended].iter().all(|s| s.matches("const BLENDED").count() == 1 && !s.contains("@if(")));
     let _ = (compile(&dots), compile(&blended));
     let sky = include_str!("../assets/sky/sky.wesl");
-    // A browser gets them in WebGL2's language, which lacks some of what the others have.
-    [browser::joined(&dots), browser::joined(&blended), sky.to_owned()].iter().for_each(|s| for_webgl(&compile(s)));
+    // A browser gets them in WebGL2's language, which lacks some of what the others have, and that of the city as one for both.
+    let both = browser::joined(retro);
+    assert!(!both.contains("@if("));
+    [&both, sky].iter().for_each(|s| for_webgl(&compile(s)));
 }
 
 fn for_webgl((module, info): &(naga::Module, naga::valid::ModuleInfo)) {
