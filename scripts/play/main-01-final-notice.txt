@@ -1,0 +1,27 @@
+# Main mission 1, Final Notice: from the first minute of a new game to the letter on the diner's door. By the keys, nothing set down.
+# The first lines are what a player has here. A chain of all the missions loads a save in their place.
+films off
+new-game
+wait 2
+weather clear
+mission final-notice
+wait 2
+shot m01-start
+tap e
+reach 6 find the owner
+run 159.3 272 60
+wait 1
+shot m01-owner
+tap e
+reach 6 get into the mote
+onto 40 bring the mote
+onto 180 walk to the last address
+shot m01-bank
+out
+onto 60 read the notice
+wait 2
+shot m01-diner
+won 60
+wait 3
+shot m01-paid
+state

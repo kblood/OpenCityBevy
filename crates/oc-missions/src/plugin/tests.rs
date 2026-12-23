@@ -1261,6 +1261,20 @@ fn a_choice_can_cost_more_than_the_mission_pays() {
     assert!(game.told("Mission passed - The Advance - you paid $260"));
 }
 
+/// Two blows of a bat are the end of anybody but the player: three attackers at once left Lem two seconds.
+#[test]
+fn a_friend_is_struck_by_one_of_them_at_a_time() {
+    let mut blow_at = 0.0;
+    // Twenty times a second somebody stands before the friend, and after a while without anybody it begins anew.
+    let blows = |from: u32, to: u32, blow_at: &mut f64| {
+        (from..to).map(|n| 100.0 + f64::from(n) / 20.0).filter(|now| cast::takes_turn(blow_at, *now)).collect::<Vec<f64>>()
+    };
+    let first = blows(0, 320, &mut blow_at);
+    assert_eq!((first.len(), first[0]), (3, 105.0), "{first:?}");
+    assert!(first.windows(2).all(|t| t[1] - t[0] >= 5.0));
+    assert_eq!(blows(1000, 1101, &mut blow_at), [155.0]);
+}
+
 mod asked;
 mod replay;
 mod strangers;

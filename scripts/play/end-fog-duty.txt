@@ -1,0 +1,50 @@
+# Fog Duty: three boats to be found before the fog finds them, the lamp turned by hand, and who is to do it from now on.
+wait 2
+tap backspace 3
+weather clear
+hour 18
+guard
+mission fog-duty
+wait 2
+shot fog-start
+tap e
+reach 6 supply boat
+swim 640 0 335 5 40
+board harbour_rib 60
+reach 6 find the three boats
+sail 772 66 5
+shot fog-patience
+onto 150 lead them to the dock
+shot fog-hob
+# Round the stern of Hob's boat.
+sail 848 -385 12
+sail 990 -600 16
+sail 1012 -640 7 stop
+reach 12 turn the lamp
+state
+sail 1034 -632 4 stop
+out
+swim 1056 0 -633 3 60
+run 1066 -640 20
+run 1088 -638.6 20
+walk 1094 -639.2 15
+tap e
+wait 1
+shot fog-lamp
+reach 22 go down to sunniva
+tap e
+wait 1.5
+walk 1090.5 -638 15
+wait 1
+shot fog-foot
+tap e
+until menu 25
+shot fog-choice
+choose people. the boats
+reach 8 talk to sunniva
+wait 1.5
+tap e
+won 40
+wait 3
+shot fog-paid
+state

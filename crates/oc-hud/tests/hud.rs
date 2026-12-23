@@ -9,7 +9,7 @@ use oc_hud::{
     bindings::{
         AIR, Bindings, Brand, CAR, Capture, Caught, Chord, Controls, DOINGS, Did, FOOT, MENU, NONE, RIDE, SIDES, SWIM, Side, WAYS, works_in,
     },
-    canvas::{AMBER, Area, BLUE, Canvas, GREEN, LINE, Manner, PANEL, RED, WHITE, letter, width, wrap},
+    canvas::{AMBER, Area, BLUE, Canvas, GREEN, LINE, Manner, PANEL, RED, WHITE, cut, letter, width, wrap},
     city_map::{Chart, CityMap, District, Flat, Ground, NORTH, PAD_INK, Patch},
     feed::{Feed, Rank},
     finder::FinderShown,
@@ -446,7 +446,7 @@ const NO_BUTTON: [(&str, &str); 17] = [
     ("load", "pause menu"),
 ];
 /// These are left to the keyboard: comfort, and nothing one needs.
-const KEYS_ONLY: [&str; 6] = ["air-unstick", "full-screen", "hide-tip", "wheel-up", "wheel-down", "click"];
+const KEYS_ONLY: [&str; 5] = ["full-screen", "hide-tip", "wheel-up", "wheel-down", "click"];
 
 #[test]
 fn everything_has_a_key_and_a_way_on_a_pad() {
@@ -805,6 +805,95 @@ fn pages_open_change_things_and_close() {
     assert_eq!((bindings.label("forward", Side::Keys), pages.capture.is_none()), ("I".into(), true));
 }
 
+/// Opens a page over the pause menu, or that menu itself, and points at the row with this text.
+fn paused_at(page: Page, text: &str, desk: &Desk) -> Pages {
+    let mut pages = Pages::default();
+    pages.show(Page::Pause);
+    if page != Page::Pause {
+        pages.show(page);
+    }
+    let row = pages.sheet(desk).unwrap().rows.iter().position(|r| r.text == text).unwrap();
+    pages.point(row, None);
+    pages
+}
+
+#[test]
+fn what_loses_the_game_is_asked_first() {
+    let (mut settings, mut bindings, saves) = (Settings::default(), Bindings::default(), saves());
+    let mut desk = Desk { settings: &mut settings, bindings: &mut bindings, saves: &saves, no_save: "" };
+    let rows = [
+        (Page::Pause, "Main menu", Do::ToTitle),
+        (Page::Pause, "Quit", Do::Quit),
+        (Page::Load, "Day 3, 09:05", Do::Load("2".into())),
+        (Page::Settings, "All back to normal", Do::Changed),
+    ];
+    for (page, text, order) in rows {
+        let mut pages = paused_at(page, text, &desk);
+        assert_eq!(pages.press(Nav::Accept, &mut desk), None, "{text}");
+        assert!(pages.sheet(&desk).unwrap().note.contains("Press again"), "{text}");
+        assert_eq!(pages.press(Nav::Accept, &mut desk), Some(order), "{text}");
+    }
+}
+
+#[test]
+fn a_question_is_over_when_the_player_goes_elsewhere_or_back() {
+    let (mut settings, mut bindings) = (Settings::default(), Bindings::default());
+    let mut desk = Desk { settings: &mut settings, bindings: &mut bindings, saves: &[], no_save: "" };
+    let mut pages = paused_at(Page::Pause, "Quit", &desk);
+    let quit = pages.sheet(&desk).unwrap().chosen;
+    // By the keys and back again.
+    for nav in [Nav::Accept, Nav::Up, Nav::Down, Nav::Accept] {
+        assert_eq!(pages.press(nav, &mut desk), None);
+    }
+    // Back is a no, and the menu stays.
+    assert_eq!((pages.press(Nav::Cancel, &mut desk), pages.open()), (None, Some(Page::Pause)));
+    assert_eq!(pages.sheet(&desk).unwrap().note, "");
+    // By the mouse. Lying still on the row it changes nothing.
+    pages.press(Nav::Accept, &mut desk);
+    pages.point(quit, None);
+    assert_ne!(pages.sheet(&desk).unwrap().note, "");
+    pages.point(quit - 1, None);
+    pages.point(quit, None);
+    assert_eq!(pages.sheet(&desk).unwrap().note, "");
+    assert_eq!(pages.press(Nav::Accept, &mut desk), None, "it asks anew");
+    // Closed and opened again.
+    pages.close_all();
+    pages.show(Page::Pause);
+    pages.point(quit, None);
+    assert_eq!(pages.press(Nav::Accept, &mut desk), None);
+    assert_eq!(pages.press(Nav::Cancel, &mut desk), None);
+    assert_eq!(pages.press(Nav::Cancel, &mut desk), Some(Do::Resume), "the next one leaves");
+}
+
+#[test]
+fn every_page_names_the_key_back_on_both_sides() {
+    let (mut settings, mut bindings, saves) = (Settings::default(), Bindings::default(), saves());
+    let desk = Desk { settings: &mut settings, bindings: &mut bindings, saves: &saves, no_save: "" };
+    let pages = [Page::Load, Page::Pause, Page::Settings, Page::Controls, Page::Record, Page::Help];
+    for page in pages.into_iter().chain(SECTIONS.map(Page::Section)) {
+        for (side, back) in [(Side::Keys, "Esc: back"), (Side::Pad, "B: back")] {
+            let mut pages = Pages::default();
+            pages.side = side;
+            pages.show(page);
+            let sheet = pages.sheet(&desk).unwrap();
+            assert!(sheet.hint.contains(back), "{page:?}: {}", sheet.hint);
+            for (w, h) in SIZES {
+                assert!(width(&sheet.hint) <= sheet.places(w, h).hint.w, "{page:?} at {w}x{h}: {}", sheet.hint);
+            }
+        }
+    }
+}
+
+#[test]
+fn the_list_beside_the_map_has_room_for_every_name() {
+    for (w, h) in SIZES {
+        let side = map_places(w, h).1;
+        for (icon, name) in ICONS {
+            assert_eq!(cut(name, side.w - 18), name, "{icon:?} at {w}x{h}");
+        }
+    }
+}
+
 #[test]
 fn a_page_opens_at_the_first_row_that_can_be_chosen() {
     let (mut settings, mut bindings) = (Settings::default(), Bindings::default());
@@ -877,6 +966,8 @@ fn the_controls_page_tells_of_clashes_on_both_sides() {
     // The line at the end sets it all back, and is grey once there is nothing to set back.
     let back = sheet.rows.iter().position(|r| r.text == "All back to normal").unwrap();
     pages.point(back, None);
+    assert_eq!(pages.press(Nav::Accept, &mut desk), None, "it asks first");
+    assert!(desk.bindings.changed() && pages.sheet(&desk).unwrap().note.ends_with("Press again."));
     assert_eq!(pages.press(Nav::Accept, &mut desk), Some(Do::Changed));
     let sheet = pages.sheet(&desk).unwrap();
     assert!(sheet.rows[back].greyed && !sheet.rows.iter().any(|r| r.warn) && !desk.bindings.changed());
@@ -1073,7 +1164,7 @@ fn marks_give_way_and_can_be_pointed_at() {
     let map = MapView { centre: Vec2::ZERO, scale: 1.0 };
     let (x, y) = MapView::middle(w, h);
     let marks = [10.0, 13.0].map(|x| Mark { at: Vec2::new(x, 0.0), icon: Icon::Shop, far: false });
-    assert_eq!(map.mark_at(&marks, (x + 12, y), w, h), Some(&marks[1]));
+    assert_eq!(map.mark_at(&marks, (x + 13, y), w, h), Some(&marks[1]));
     assert_eq!(map.mark_at(&marks, (x - 20, y), w, h), None);
     let lines = [Track { name: "Line 2".into(), ink: BLUE, path: vec![Vec2::new(-90.0, 30.0), Vec2::new(90.0, 30.0)] }];
     assert_eq!(map.line_at(&lines, (x + 40, y + 31), w, h).map(|l| l.name.as_str()), Some("Line 2"));
@@ -1649,7 +1740,7 @@ fn every_screen_is_drawn_quickly_enough() {
                 search: Some(Search { at: route.path[0] + 50.0, radius: 80.0, ink: BLUE }),
                 grounds: Vec::new(),
                 status: "Downtown  -  Marker, 640 m".into(),
-                hint: Bindings::default().say("Click: mark  Wheel: zoom  {legend}: list  {map}: back", Side::Keys),
+                hint: Bindings::default().say("Click: mark  Wheel: zoom  {legend}: list  {mark-after}: next  {cancel}: back", Side::Keys),
             };
             let t = Instant::now();
             map.draw(&mut c, &city);

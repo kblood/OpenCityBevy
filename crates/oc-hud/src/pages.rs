@@ -328,6 +328,8 @@ pub struct Pages {
     pub legend: Option<usize>,
     /// The game was asked to save and has not answered.
     saving: bool,
+    /// This row was chosen once and asked "sure?"; the next press on it does it.
+    asked: Option<(Page, usize)>,
     /// One line about what just happened, until the next press.
     note: String,
 }
@@ -341,7 +343,7 @@ impl Pages {
     }
     pub fn show(&mut self, page: Page) {
         self.note.clear();
-        self.legend = None;
+        (self.legend, self.asked) = (None, None);
         if page == Page::Controls {
             self.column = self.side as usize;
         }
@@ -355,7 +357,7 @@ impl Pages {
     pub fn close_all(&mut self) {
         self.stack.clear();
         self.capture = None;
-        self.legend = None;
+        (self.legend, self.asked) = (None, None);
         self.saving = false;
         self.note.clear();
     }
@@ -365,7 +367,7 @@ impl Pages {
         if self.open().is_none() {
             self.show(Page::Pause);
         }
-        self.capture = None;
+        (self.capture, self.asked) = (None, None);
         self.note = "The gamepad is gone. Connect it again or go on with the keys.".into();
     }
 
@@ -535,8 +537,8 @@ impl Pages {
             Page::Controls => "{accept}: change  {clear}: clear  {cancel}: back",
             Page::Section(_) => "Left, right: change  {cancel}: back",
             Page::Title => "",
-            _ if pad => "{accept}: choose  {cancel}: back",
-            _ => "",
+            Page::Record => "{cancel}: back",
+            _ => "{accept}: choose  {cancel}: back",
         };
         Some(Sheet {
             title: title.into(),
@@ -559,6 +561,11 @@ impl Pages {
         if self.capture.is_some() {
             return false;
         }
+        // Going elsewhere is a no.
+        if self.asked.is_some_and(|a| a.1 != row) {
+            self.asked = None;
+            self.note.clear();
+        }
         if let Some(top) = self.stack.last_mut() {
             top.1 = row;
         }
@@ -566,6 +573,18 @@ impl Pages {
             self.column = column;
         }
         true
+    }
+
+    /// What cannot be undone is asked first. The title page has no game that could be lost.
+    fn asks(&self, page: Page, item: Item) -> Option<&'static str> {
+        let playing = self.stack.first().is_some_and(|s| s.0 != Page::Title);
+        match item {
+            Item::ToTitle | Item::Quit if playing => Some("What is not saved is lost. Press again to leave."),
+            Item::Slot(_) if playing => Some("What is not saved is lost. Press again to load."),
+            Item::Defaults if page == Page::Settings => Some("Every setting goes back to normal? Press again."),
+            Item::Defaults => Some("Every key and button goes back to normal? Press again."),
+            _ => None,
+        }
     }
 
     pub fn press(&mut self, nav: Nav, desk: &mut Desk) -> Option<Do> {
@@ -576,6 +595,7 @@ impl Pages {
         let items = self.items(page, desk);
         let item = items[chosen.min(items.len() - 1)];
         self.note.clear();
+        let asked = self.asked.take();
         match nav {
             Nav::Up | Nav::Down => {
                 let step = if nav == Nav::Up { items.len() - 1 } else { 1 };
@@ -602,6 +622,7 @@ impl Pages {
                 self.stack.last_mut()?.1 = at.unwrap_or(chosen);
                 None
             }
+            Nav::Cancel if asked.is_some() => None,
             Nav::Cancel => self.back(),
             Nav::Less | Nav::More => {
                 let step = if nav == Nav::More { 1 } else { -1 };
@@ -623,6 +644,10 @@ impl Pages {
             },
             Nav::Accept => {
                 if self.row(page, item, desk).greyed {
+                    return None;
+                }
+                if let Some(question) = self.asks(page, item).filter(|_| asked != Some((page, chosen))) {
+                    (self.note, self.asked) = (question.into(), Some((page, chosen)));
                     return None;
                 }
                 match item {
@@ -701,6 +726,7 @@ impl Pages {
     /// One page back. The title stays; from the pause menu it goes on with the game.
     pub fn back(&mut self) -> Option<Do> {
         self.note.clear();
+        self.asked = None;
         if self.stack.len() == 1 && self.stack[0].0 == Page::Title {
             return None;
         }
@@ -734,6 +760,7 @@ fn bind_note(d: &Doing) -> String {
         "wheel" => "On a pad: hold the button for the next weapon.".into(),
         "save" | "load" => "The pause menu does the same.".into(),
         "full-screen" => "Also under Settings, Picture.".into(),
+        "air-unstick" => format!("{} On a pad: hold the button for half a second.", works_in(d)),
         _ => works_in(d),
     }
 }
@@ -1045,7 +1072,7 @@ impl Sheet {
         for (i, line) in wrap(&self.note, p.note.w).iter().take(NOTE).enumerate() {
             c.text(p.note.x, p.note.y + i as i32 * LINE, line, 1, WHITE);
         }
-        c.text(p.hint.x, p.hint.y, &cut(&self.hint, p.hint.w), 1, FAINT);
+        c.text(p.hint.x, p.hint.y, &cut(&self.hint, p.hint.w), 1, DIM);
     }
 
     fn draw_row(&self, c: &mut Canvas, a: Area, row: &Row, chosen: bool, p: &SheetPlaces) {
@@ -1221,7 +1248,8 @@ pub struct MapShown {
 
 /// The map itself and the list of marks beside it.
 pub fn map_places(w: i32, h: i32) -> (Area, Area) {
-    let side = if w < 400 { 68 } else { 76 };
+    // As wide as the longest name in the list.
+    let side = 87;
     (Area::new(0, 13, w - side, h - 13 - 12), Area::new(w - side, 13, side, h - 13 - 12))
 }
 

@@ -1,0 +1,38 @@
+# Deep End: over the beach and through the water to a jet ski, out to a pink swan, and Mr Pim home again in one piece.
+wait 2
+tap backspace 3
+weather clear
+hour 11
+guard
+mission deep-end
+wait 2
+shot swan-start
+tap e
+reach 6 jet ski
+run 600 -230 15
+run 606 -246 15
+run 628 -246 15
+run 648 -248 15
+board gannet_jetski 50
+reach 6 pink swan
+shot swan-ski
+sail 800 -322 12
+sail 824 -329 6 stop
+wait 1
+shot swan-afloat
+reach 15 bring mr pim back
+sail 700 -266 10
+sail 676 -256 6 stop
+reach 10 how mr pim is
+state
+out
+swim 648 0 -256 4 40
+swim 616 0 -257 4 40
+run 600 -257.5 20
+wait 1
+shot swan-ashore
+tap e
+won 30
+wait 3
+shot swan-paid
+state

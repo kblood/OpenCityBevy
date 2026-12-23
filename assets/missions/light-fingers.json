@@ -20,16 +20,20 @@
     "odo": { "name": "Odo", "seed": 4701, "at": [66.2, 137.6], "yaw": 3.1416, "does": "waits", "from": 2 }
   },
   "cars": {
-    "hatch": { "name": "the hatchback", "model": "mote_hatch", "paint": "#c8a13a", "at": [156.79, 230.0], "yaw": 3.1416, "from": 1 }
+    "hatch": { "name": "the hatchback", "model": "mote_hatch", "paint": "#c8a13a", "at": [156.79, 230.0], "yaw": 3.1416, "from": 1 },
+    "bobbin": { "name": "Tess's Bobbin", "model": "bobbin_city", "paint": "#7a5c8e", "at": [89.66, 134.3], "yaw": 1.5708, "spare": true }
   },
   "goals": [
     { "goal": "chase", "who": "thief", "to": ["shop-diner-1-door", "shop-volt-1-door", "bus-stop-4", "hospital-1"], "radius": 2.5,
       "needs": ["tess"], "text": "Catch the thief.",
       "says": ["Tess: Grey coat, at the barber's. He has seen you already!"] },
     { "goal": "chase", "who": "partner", "radius": 14.0, "hold": 4.0,
-      "to": [[303.198, 252.679], [303.198, 379.579], [448.433, 379.579], [448.433, 129.791], [152.24, 129.791], [152.24, 505.7], [597.7, 505.7]],
+      "to": [[230.0, 131.5], [301.5, 320.0], [380.0, 381.2], [450.1, 250.0], [380.0, 128.1], [230.0, 128.1], [150.5, 200.0], [150.5, 440.0], [300.0, 507.4], [590.0, 507.4]],
       "text": "Stay on the partner's hatchback until they give up.",
-      "says": ["Thief: I never had it! My partner has it, the yellow hatchback on the next street!"] },
+      "says": [
+        "Thief: I never had it! My partner has it, the yellow hatchback on the next street!",
+        "Tess: Take my Bobbin, the purple one by the bank! I can't drive in these shoes."
+      ] },
     { "goal": "deliver", "to": "shop-pawn-1-door", "radius": 7.0, "text": "Bring the cash box to the pawn shop.",
       "says": ["Tess: Take it to Odo, at Three Rings. Nobody robs a pawnbroker twice."] },
     { "goal": "talk", "with": ["odo"], "radius": 10.0, "text": "Give the box to Odo.",
