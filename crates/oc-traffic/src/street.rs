@@ -605,7 +605,7 @@ impl Street {
     /// Everything in the car's way within `look` metres, in no order.
     fn in_way(&self, i: usize, route: &[Stretch], look: f32) -> Vec<Ahead> {
         let c = &self.cars[i];
-        let most = if c.passing { PAST_IT } else { f32::INFINITY };
+        let most = if c.passing && !old() { PAST_IT } else { f32::INFINITY };
         let mut found = vec![];
         for (j, o) in self.cars.iter().enumerate() {
             if j == i || o.at.distance_squared(c.at) > (look + 6.0).powi(2) {
@@ -1372,7 +1372,6 @@ impl Street {
             };
             lean = self.free_aside(c, want);
             kerb = lean;
-<<<<<<< HEAD
             if old() {
                 let parked = |t: &Thing| {
                     let to = t.at - c.at;
@@ -1382,12 +1381,10 @@ impl Street {
                 let wide = !e.way && e.right.is_none() && far > 0.9;
                 (lean, kerb) = (if wide && !self.things.iter().any(parked) { far } else { 0.9 }, 0.9);
             }
-=======
         // Nor does one that is on its way past the player lean back towards them.
->>>>>>> port/traffic-jams-2
         } else if let Some(t) = self.player
             && c.speed < 6.0
-            && !c.passing
+            && (old() || !c.passing)
         {
             let to = self.things[t].at - c.at;
             let (ahead, side) = (to.dot(c.forward), to.dot(right_of(c.forward)));
