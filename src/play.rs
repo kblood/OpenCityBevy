@@ -363,6 +363,8 @@ struct Play {
     /// Seconds behind something that stands, and the way round it: what, on which side, since when.
     behind: f32,
     round: Option<(Entity, f32, f32)>,
+    /// Which car it tried to get round last, how many times on end, and on which side.
+    tried: Option<(Entity, u8, f32)>,
     /// What the player's car has just run into, and where: the log tells more about it a moment later.
     crash: Option<(Option<Entity>, Vec3)>,
     target: Option<Entity>,
@@ -619,10 +621,20 @@ impl Play {
         }
         // Nobody waits for ever behind a parked car: back a little and round it, on the left if there is room. With the police behind
         // them nobody waits at all: whoever stands there is shot at.
-        let flees = w.wanted.stars > 0;
+        let near = |at: Vec3| at.distance(car.at) < 60.0;
+        let police = || {
+            w.people.iter().any(|m| m.role == Role::Officer && !m.dead && near(m.at))
+                || w.cars.iter().any(|c| c.vehicle.keeper == Keeper::Police && near(c.at))
+        };
+        let flees = w.wanted.stars > 0 && police();
         let waits = gap < 4.5 && pose.speed.abs() < if flees { 1.5 } else { 0.6 };
         self.behind = if waits { self.behind + w.dt } else { (self.behind - w.dt).max(0.0) };
+        // Somebody stands in the road: the horn, now and then.
+        if soul < 4.5 && self.behind > 1.5 && self.behind % 3.0 < 0.2 {
+            hands.keys.push(KeyCode::KeyH);
+        }
         if self.round.is_none()
+            && waits
             && let Some((id, manned)) = block
             && self.behind
                 > if flees {
@@ -645,20 +657,24 @@ impl Play {
                 };
                 free_side(pose.at, ahead, car.half.x, (flat(c.at), c.half.x), &near, open)
             });
-            let side = side.unwrap_or(if late { -1.0 } else { 1.0 });
+            // The same car again: further back, and round its other side.
+            let again = self.tried.filter(|t| t.0 == id);
+            let side = again.map_or(side.unwrap_or(if late { -1.0 } else { 1.0 }), |t| -t.2);
+            self.tried = Some((id, again.map_or(1, |t| (t.1 + 1).min(3)), side));
             (self.round, self.behind) = (Some((id, side, 0.0)), 0.0);
             self.say(w.clock.seconds, format!("round {}, on the {}", w.car_there(id), if side > 0.0 { "left" } else { "right" }));
         }
         let mut feet = None;
+        let times = self.tried.map_or(1.0, |t| f32::from(t.1));
         if let Some((id, side, since)) = &mut self.round {
             *since += w.dt;
             let other = w.cars.iter().find(|c| c.id == *id);
             let along = other.map_or(-9.0, |c| (flat(c.at) - pose.at).dot(ahead));
             match other {
-                Some(c) if along > -1.0 && *since < 9.0 => {
+                Some(c) if along > -1.0 && *since < 7.5 + 1.5 * times => {
                     let left = Vec2::new(ahead.y, -ahead.x);
                     let aim = flat(c.at) + left * *side * (c.half.x + car.half.x + ROOM) + ahead * 1.5;
-                    let back = *since < 1.6 && gap < 5.0;
+                    let back = *since < 1.6 * times && gap < 2.0 + 3.0 * times;
                     feet = Some(if soul < 5.0 && !back {
                         Pedals { drive: if pose.speed > 0.2 { -1.0 } else { 0.0 }, steer: 0.0, handbrake: pose.speed < 1.0 }
                     } else if back {
@@ -2750,6 +2766,7 @@ impl Plugin for PlayPlugin {
                 road_to: Vec2::splat(f32::MAX),
                 road_at: 0.0,
                 held_up: (Vec2::ZERO, 0.0),
+                tried: None,
                 steer: 0.0,
                 behind: 0.0,
                 crash: None,
