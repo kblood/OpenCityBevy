@@ -12,9 +12,9 @@ shot m13-start
 tap e
 reach 20 photograph the model
 run 98 -407.5 20
-run 83 -412 20
-run 83 -436 20
-run 83 -460 20
+run 80 -412 20
+run 80 -436 20
+run 80 -460 20
 run 62.8 -460 20
 shot m13-garden
 # Behind the hedge until the one in the garden has looked over it from the terrace and goes off to the east.
@@ -31,11 +31,14 @@ shot m13-model
 state
 walk 62.4 -421.3 6
 walk 60.4 -421.3 6
+# Low between the wall and the hedge until the same one has been there again, and out while they walk off.
+walk 60.4 -424.5 6
+expect passed 68.7 -436.2 90
 grip off
-prowl show-home/garden
-run 83 -460 20
-run 83 -436 20
-run 83 -412 20
+prowl show-home/garden run
+run 80 -460 20
+run 80 -436 20
+run 80 -412 20
 onto 90 look at the picture
 wait 2
 shot m13-iona

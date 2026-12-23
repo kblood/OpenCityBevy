@@ -15,7 +15,9 @@ arm pistol
 onto 90 take the linden
 shot m10-lookout
 onto 60 shake off the tail
-taxi -96.9 -146 3 5
+# Out to the west: in the street to the east somebody has parked right before the lock-ups.
+taxi -97.3 -137 3 5
+taxi -106 -150 3 6
 laps 190 26 -297.6 -372 -150 -442 -7 -372 -150 -302 | lose the police
 shot m10-stars
 state

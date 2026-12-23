@@ -11,16 +11,19 @@ mission getaway-arithmetic
 wait 2
 shot m19-start
 tap e
-reach 20 park the hatchback
 board mote_hatch 30
-taxi 296 422 3 5
-taxi 289 430 3 5
-taxi 280 430 3 5
-taxi 276 423 3 4
-taxi 284 419 3 4
+reach 20 park the hatchback
+taxi 294 419 3 5
+taxi 285 421 3 4
 hold space 2
 shot m19-yard
 reach 5 drive to the courtesy
+# Round in the yard, and out between the bench and the post.
+taxi 276 421 3 5
+taxi 270 425 3 5
+taxi 275 431 3 5
+taxi 286 430 3 5
+taxi 299 428.4 3 6
 drive -589.1 -331 26 to 170
 reach 5 take the keys
 out
@@ -54,7 +57,7 @@ shot m19-count
 taxi 286 418 3 6
 taxi 280 424 3 5
 taxi 286 430 3 5
-taxi 299 430 3 7
+taxi 299 428.4 3 7
 drive 596 104 24 through 95
 reach 5 catch your breath
 shot m19-quay

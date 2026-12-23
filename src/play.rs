@@ -81,11 +81,12 @@
 //!   front; with `on` it is also well when the time is over
 //! - `reach s text`: waits until the goal line has this text; `onto s text` does meanwhile what the map asks, and `hop s text` sets the
 //!   car down shortly before each goal; `alongside s text` is `onto` in a boat that comes to rest 15 m off
-//! - `board model [s]`: up to that car, boat or aircraft and in; `sail x z [near] [stop]`; `air-unit x z [s]`: sails on towards there
-//!   and looks round at the police's helicopter until it is in the picture; `swim x y z [near]`, `y` under -4 dives
+//! - `board model [s]`: up to that car, boat or aircraft and in; `sail x z [near] [stop|speed]`, with a speed for the airboat, which
+//!   slides; `air-unit x z [s]`: sails on towards there and looks round at the police's helicopter until it is in the picture;
+//!   `swim x y z [near]`, `y` under -4 dives
 //! - `taxi x z [near] [speed]` (cars too, where no road goes), `fly x y z [near]` (takes off by itself), `land x z degrees`: a plane or a helicopter with the keys
-//! - `tail metres text`: that far behind the one of the present goal, until the goal says the text; in a car it is set down behind
-//!   theirs when it falls back
+//! - `tail metres text`: that far behind the one of the present goal, until the goal says the text, on foot in their steps; in a car it
+//!   is set down behind theirs when it falls back
 //! - `trail s metres text`: the same in a car with nothing but its keys, never set down, however far it falls back
 //! - `behind x z [s]`: waits until no one of the mission looks that way, and runs there
 //! - `hush x z [s]`: waits low until a guard of a hideout stands there with their back to the player, and puts them to sleep
@@ -391,6 +392,8 @@ struct Play {
     /// What the player's car has just run into, and where: the log tells more about it a moment later.
     crash: Option<(Option<Entity>, Vec3)>,
     target: Option<Entity>,
+    /// Where somebody went whom `tail` follows on foot.
+    trace: VecDeque<Vec2>,
     /// What `tip` hit last: `tipped` in `near`, `gaze`, `beside` and `tip`.
     tipped: Option<Entity>,
     /// Set down before a goal instead of driving all the way, and where to.
@@ -819,6 +822,20 @@ impl Play {
         false
     }
 
+    /// How far to the right of the line to a foe somebody stands who has nothing to do with it: Pruitt's people beside the transmitter,
+    /// of whom one pellet makes five enemies.
+    fn stands_by(w: &World, foe: &Man) -> Option<f32> {
+        let way = flat(foe.at) - w.at();
+        let (far, ahead) = (way.length(), way.normalize_or(Vec2::Y));
+        let place = |p: &Man| {
+            let off = flat(p.at) - w.at();
+            (off.dot(ahead), off.dot(Vec2::new(-ahead.y, ahead.x)))
+        };
+        let ours = w.people.iter().filter(|p| p.role == Role::Criminal && !p.dead).map(place);
+        let near = ours.filter(|(along, side)| (0.3..far + 8.0).contains(along) && side.abs() < 0.7 + along * 0.08);
+        near.min_by(|a, b| a.0.total_cmp(&b.0)).map(|p| p.1)
+    }
+
     /// Aims at somebody and shoots; goes nearer when the line is not free. True when they are down for good.
     fn attack(&mut self, w: &World, hands: &mut Hands, who: Entity) -> bool {
         let Some(foe) = w.people.iter().find(|p| p.id == who).filter(|p| !p.dead) else { return true };
@@ -865,6 +882,17 @@ impl Play {
             );
         }
         hands.buttons.push(MouseButton::Right);
+        if w.goal.text.contains("transmitter")
+            && let Some(side) = Play::stands_by(w, foe)
+        {
+            // A step aside until the line is free, and past them when there is no room for it.
+            if self.t % 6.0 < 4.0 {
+                hands.keys.push(if side > 0.0 { KeyCode::KeyA } else { KeyCode::KeyD });
+            } else {
+                self.walk(w, hands, flat(foe.at), true, 1.0);
+            }
+            return false;
+        }
         if off < 0.02 + 0.25 / far.max(1.0) && w.held.aiming && (w.held.weapon == "smg" || self.t % 0.3 < 0.1) {
             hands.buttons.push(MouseButton::Left);
         }
@@ -931,6 +959,20 @@ impl Play {
             if self.t % 4.0 < w.dt {
                 let them = w.people.iter().find(|p| Some(p.id) == who);
                 self.say(w.clock.seconds, format!("foe at {foe:.0}: {:?}", them.map(|p| (flat(p.at).round(), p.act, p.health))));
+            }
+            // Beside whom it keeps from harm there, until somebody comes near or takes aim: nobody runs out among the others for it.
+            if let Some(mark) = place.filter(|_| says(&["transmitter"])) {
+                let them = w.people.iter().find(|p| Some(p.id) == who);
+                let far =
+                    them.is_none_or(|p| flat(p.at).distance(mark) > 16.0 && !matches!(p.act, Act::Aim(_) | Act::Fire(_) | Act::Reload));
+                if far {
+                    if self.walk(w, hands, mark, true, 2.5)
+                        && let Some(them) = them
+                    {
+                        self.look(w, hands, them.at + Vec3::Y * 1.2);
+                    }
+                    return;
+                }
             }
             match who {
                 Some(who) if w.at().distance(foe) < 55.0 => _ = self.attack(w, hands, who),
@@ -1578,6 +1620,9 @@ fn act(
             done = (t > number(4, 1.0)).then_some(true);
         }
         "expect" => {
+            if first {
+                play.part = 0.0;
+            }
             let (so, most) = if word(1) == "passed" {
                 let near = prowl::stands(&look.folk, Vec2::new(number(2, 0.0), number(3, 0.0)));
                 if near {
@@ -2848,6 +2893,7 @@ impl Plugin for PlayPlugin {
                 round: None,
                 gas: 0.0,
                 target: None,
+                trace: VecDeque::new(),
                 tipped: None,
                 part: 0.0,
                 quiet: 0.0,
