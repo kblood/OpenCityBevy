@@ -916,6 +916,11 @@ fn snow_keeps_its_shades_in_the_sun_and_under_lamps() {
     let light = light / light.max_element() * 1.15;
     let (under, beside) = (seen(light, &night), seen(night.ambient_up, &night));
     assert!(under.max_element() * grain < 0.85 && under.x > 2.0 * beside.x, "{under} {beside}");
+    // Breath is brighter than the snow behind it, away from the lamps at night too; its picture is 0.8 bright and counts for 0.4.
+    let breath = |l: &look::Look| (1.02 - 0.70 * l.night) * 0.92 * 0.96;
+    assert!(SKY.contains("vec3<f32>(1.02 - 0.70 * night)") && SKY.contains("mix(vec3<f32>(1.0), texel.rgb, 0.4)"));
+    let shade = |l: &look::Look| seen(l.ambient_up + l.light * 0.8, l).y;
+    assert!(breath(&day) > shade(&day) + 0.08 && breath(&night) > shade(&night) + 0.03, "{} {}", shade(&day), shade(&night));
 }
 
 #[test]
@@ -978,6 +983,7 @@ fn both_shaders_agree_with_each_other_and_with_the_rules() {
         ("NIGHT", code::NIGHT),
         ("BIRD", code::BIRD),
         ("MIRROR", code::MIRROR),
+        ("MIST", code::MIST),
     ] {
         assert!(SKY.contains(&format!("const {name}: u32 = {number}u;")), "{name}");
     }

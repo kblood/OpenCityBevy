@@ -382,6 +382,13 @@ impl Frame<'_> {
                     + self.beam(world, Vec3::Y) * 0.6;
                 return Some((t.colour * texel * light).lerp(k.fog, fog));
             }
+            code::MIST => {
+                let light = Vec3::splat(1.02 - 0.70 * k.night)
+                    + LAMP_LIGHT * 0.3 * lamps * k.night
+                    + self.spots(world, Vec3::Y)
+                    + self.beam(world, Vec3::Y) * 0.6;
+                return (threshold <= alpha * solid).then(|| (t.colour * Vec3::ONE.lerp(texel, 0.4) * light).lerp(k.fog, fog));
+            }
             code::BIRD => return Some((t.colour * light).lerp(k.fog, fog * 0.8)),
             _ => {}
         }

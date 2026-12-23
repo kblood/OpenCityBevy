@@ -96,7 +96,7 @@ impl Bit {
         (half, self.solid * (1.0 - smooth(0.5, 1.0, t)))
     }
     fn is_puff(&self) -> bool {
-        self.code == code::PUFF && self.shape == Form::Round
+        matches!(self.code, code::PUFF | code::MIST) && self.shape == Form::Round
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -354,7 +354,20 @@ impl Pool {
             Burst::Exhaust => {
                 self.puff(at, way, 0x9a9ca2, (0.05 * size, 0.26 * size), 0.9, 0.34);
             }
-            Burst::Breath => self.puff(at, way, 0xe4eaee, (0.035 * size, 0.19 * size), 1.0, 0.34),
+            Burst::Breath => {
+                let (sprite, life) = (self.one(PUFFS), 1.5 * self.roll.between(0.85, 1.2));
+                let size = (0.05 * size, 0.27 * size);
+                self.add(Bit {
+                    velocity: way,
+                    life,
+                    size,
+                    solid: 0.62,
+                    drag: 1.6,
+                    fall: -0.35,
+                    code: code::MIST,
+                    ..lit(at, sprite, 0xf6f9ff)
+                });
+            }
             Burst::Dirt => {
                 let v = way + self.any() * 0.5;
                 self.puff(at, v, 0xa48f6c, (0.16 * size, 0.75 * size), 1.2, 0.5);
