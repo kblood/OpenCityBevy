@@ -140,3 +140,4 @@ play/bicycle.txt 300
 play/mission-replay.txt 300
 play/bus-shift.txt 300
 play/quality.txt 240
+play/look-twelve.txt 240
