@@ -68,6 +68,7 @@ impl Plugin for PolicePlugin {
             .init_resource::<Police>()
             .init_resource::<wants::Watch>()
             .init_resource::<wants::NoStops>()
+            .init_resource::<wants::HandsOff>()
             .init_resource::<wants::StopLines>()
             .add_message::<Utter>()
             .add_message::<wants::BrokeRule>()
@@ -606,8 +607,13 @@ fn observe(
     army: Res<wants::ArmyFront>,
     smokes: Res<wants::Smokes>,
     appearance: Res<wants::Appearance>,
+    hands_off: Res<wants::HandsOff>,
 ) {
     let p = &mut *police;
+    if hands_off.0 {
+        // Over with the first frame in which it is not set.
+        p.no_grab_until = p.no_grab_until.max(clock.seconds + 0.001);
+    }
     p.fronts.clone_from(&army.0);
     p.smokes.clone_from(&smokes.0);
     if p.crowns.is_empty() {

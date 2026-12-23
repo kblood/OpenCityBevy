@@ -237,12 +237,17 @@ impl Skies {
         self.kind
     }
 
-    /// Turns to a kind within `seconds`; `hold` keeps it until the next order. Snow at once is snow that lies there already.
+    /// Turns to a kind within `seconds`; `hold` keeps it until the next order. Snow at once is snow that lies there already, and any
+    /// other weather at once finds none, nor a road wet from it.
     pub fn order(&mut self, kind: Kind, seconds: f32, hold: bool) {
         self.turn(kind, seconds.max(0.01));
         self.held = hold;
-        if kind == Kind::Snow && seconds < AT_ONCE {
-            self.cover = 1.0;
+        if seconds < AT_ONCE {
+            if kind == Kind::Snow {
+                self.cover = 1.0;
+            } else if self.cover > 0.0 {
+                (self.cover, self.wet, self.puddles) = (0.0, 0.0, 0.0);
+            }
         }
     }
     /// How much winter the player wants. Whoever wants none sees the end of a snowfall soon, unless somebody ordered it.

@@ -260,6 +260,11 @@ pub struct GasOut(pub bool);
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OutOfReach(pub bool);
 
+/// While this is set officers do all they always do, but nobody puts handcuffs on the player. Never in the game itself: **the play
+/// scripts** set it to look at what comes before or after an arrest.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HandsOff(pub bool);
+
 /// The tactical team's smoke is out or on its way. Written here; **core** hands it to combat, whose police keep their gas meanwhile.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SmokeOut(pub bool);

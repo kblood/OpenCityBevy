@@ -6,7 +6,7 @@ use crate::{
     crimes::Offence,
     fire, flat, force, hide, nav,
     officer::{self, Cuffs, Sense, Struggle},
-    perch::{CLIMBS, SCENE, Step, UP},
+    perch::{self, CLIMBS, SCENE, Step, UP},
     places::REACH,
     right,
     sight::glance,
@@ -39,8 +39,6 @@ const ASIDE: f64 = 3.0;
 const MOVED: f32 = 8.0;
 /// Officers this near go to the place where the suspect was seen to hide.
 const SEEKS: f32 = 60.0;
-/// The cuffs hold somebody this near.
-const HOLDS: f32 = 2.2;
 /// Below somebody out of reach: they stand back between these, best at the last, and this far from each other.
 const RING: (f32, f32, f32) = (3.5, 6.0, 4.5);
 const ABREAST: f32 = 2.0;
@@ -674,7 +672,7 @@ fn engage(
         return;
     }
     // The cuffs would not hold somebody that much higher up.
-    if plan.grab && (t.car.is_some() || body.at.distance(t.at) < HOLDS) {
+    if plan.grab && (t.car.is_some() || perch::holds(body.at, t.at)) {
         grab(p, me, t, out, cop, now);
         return;
     }
@@ -792,9 +790,9 @@ fn crowded(p: &Police, me: Entity, at: Vec3, t: &Target) -> bool {
         return false;
     }
     let most = if p.arrest.is_some() || p.tactics.dog.holds() { 1 } else { HANDS_ON };
-    let reach = at.distance(t.at).min(HOLDS);
+    let mine = at.distance(t.at);
     let others = p.folk.iter().filter(|f| f.who != me && f.role == Role::Officer && !f.dead && f.car.is_none());
-    others.filter(|f| f.at.distance(t.at) < reach).count() >= most
+    others.filter(|f| perch::holds(f.at, t.at) && f.at.distance(t.at) < mine).count() >= most
 }
 
 /// Standing officers do not stand in each other, nor in the dog.
@@ -897,7 +895,7 @@ pub fn cuff(
         return;
     };
     // Over the side of a boat they reach farther.
-    let holds = |b: &Body, sits: bool| if sits { p.alongside } else { b.at.distance(mark.at) < HOLDS };
+    let holds = |b: &Body, sits: bool| if sits { p.alongside } else { perch::holds(b.at, mark.at) };
     let officer = cops.get_mut(arrest.by).ok().filter(|(b, c, s)| now >= c.down_until && holds(b, s.is_some()));
     let Some((body, mut cop, _)) = officer.filter(|_| mark.car.is_none() && p.level.stars() > 0) else {
         p.arrest = None;

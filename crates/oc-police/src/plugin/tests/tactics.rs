@@ -6,7 +6,9 @@ use crate::{
     deals,
     perch::Step,
     plugin::tactics::{cars::box_in, torchlit},
-    wants::{Appearance, ArmyFront, Clothes, Dog, Kneels, Lenient, OutOfReach, PlainClothes, Room, Rooms, Tactical, TeamSmoke, Torch},
+    wants::{
+        Appearance, ArmyFront, Clothes, Dog, HandsOff, Kneels, Lenient, OutOfReach, PlainClothes, Room, Rooms, Tactical, TeamSmoke, Torch,
+    },
 };
 use bevy::ecs::system::RunSystemOnce;
 use oc_contract::{Action, Pay, Wallet};
@@ -955,6 +957,52 @@ fn too_high_up_they_ask_for_help_once_and_it_costs_no_star() {
     said += &g.listen(40.0).0;
     assert_eq!(said.matches("out of reach").count(), 1, "{said}");
     assert_eq!((g.stars(), g.attacks, g.cuffed), (2, 0, 0));
+}
+
+#[test]
+fn nobody_on_the_ground_holds_somebody_on_a_box_of_two_metres() {
+    // So narrow that an officer stands right below them.
+    let mut g = up_there(1.96, 0.3);
+    let said = g.until(Step::Wait);
+    assert!(said.contains("Get on the ground!") && !said.contains("Hands behind your back!"), "{said}");
+    assert_eq!((g.stars(), g.attacks, g.cuffed), (2, 0, 0));
+}
+
+#[test]
+fn from_the_ground_they_hold_somebody_on_a_step_or_a_car() {
+    for high in [0.15, 0.7, 1.49] {
+        let mut g = up_there(high, 0.3);
+        for _ in 0..40 {
+            if g.cuffed == 0 {
+                g.run(0.5);
+            }
+        }
+        assert_eq!((g.cuffed, g.attacks, g.stars()), (1, 0, 2), "{high} m up");
+    }
+}
+
+#[test]
+fn an_officer_on_the_same_box_holds_them() {
+    let mut g = up_there(1.96, 1.0);
+    g.run(5.0);
+    assert_eq!(g.cuffed, 0, "not from below");
+    let world = g.app.world_mut();
+    let one = world.query_filtered::<Entity, (With<Cop>, Without<Seated>)>().iter(world).next().expect("they got out");
+    g.place(one, Vec3::new(0.7, 1.96, -94.0));
+    g.run(6.0);
+    assert_eq!((g.cuffed, g.attacks), (1, 0));
+}
+
+#[test]
+fn a_play_script_can_keep_their_hands_off_and_it_costs_no_star() {
+    let mut g = up_there(0.1, 0.1);
+    g.app.world_mut().resource_mut::<HandsOff>().0 = true;
+    let (said, _) = g.listen(15.0);
+    assert!(said.contains("Get on the ground!") && !said.contains("Hands behind your back!"), "{said}");
+    assert_eq!((g.stars(), g.attacks, g.cuffed), (2, 0, 0));
+    g.app.world_mut().resource_mut::<HandsOff>().0 = false;
+    g.run(8.0);
+    assert_eq!(g.cuffed, 1, "and afterwards all is as ever");
 }
 
 #[test]

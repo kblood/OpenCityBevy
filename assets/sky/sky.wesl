@@ -203,6 +203,7 @@ const MARK: u32 = 8u;
 const NIGHT: u32 = 9u;
 const BIRD: u32 = 10u;
 const MIRROR: u32 = 11u;
+const MIST: u32 = 12u;
 
 const RAIN_BOX: vec3<f32> = vec3<f32>(38.0, 26.0, 38.0);
 const SNOW_BOX: f32 = 0.6;
@@ -321,7 +322,7 @@ fn vertex(v: Vertex) -> Varying {
         out.uv = sign(v.uv) * vec2<f32>(streak.w, 1.0);
         out.normal = vec3<f32>(streak.w, v.normal.y, 0.0);
         steady = true;
-    } else if (out.code == DOME || out.code == MARK || out.code == PUFF) {
+    } else if (out.code == DOME || out.code == MARK || out.code == PUFF || out.code == MIST) {
         steady = true;
     }
     out.world = world;
@@ -376,7 +377,7 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     // Smoke is no sign: close by it must not show the squares of its picture.
     let across = dpdx(in.uv);
     let down = dpdy(in.uv);
-    if (in.code == PUFF) { texel = textureSampleGrad(atlas, atlas_sampler, in.uv, across, down); }
+    if (in.code == PUFF || in.code == MIST) { texel = textureSampleGrad(atlas, atlas_sampler, in.uv, across, down); }
     let to_eye = view.world_position.xyz - in.world;
     let distance = length(to_eye);
     let night = look.sun_colour.w;
@@ -457,6 +458,13 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         light = mix(look.ambient_down.rgb, look.ambient_up.rgb, 0.75) + look.sun_colour.rgb * 0.42 + spots(in.world, up)
             + LAMP_LIGHT * 0.2 * in.lamps * night + beam(in.world, up) * 0.6;
         return finish(mix(in.colour * texel.rgb * light, far_haze, fog), threshold);
+    }
+    if (in.code == MIST) {
+        // Lit as the snow it is seen against, and somewhat more, at any hour: lit like smoke it would be a dark spot there.
+        if (threshold > texel.a * solid) { discard; }
+        light = (look.ambient_up.rgb + look.sun_colour.rgb * look.sun.y) * (1.1 + 0.33 * look.cloud_top.w * (1.0 - night)) + 0.08;
+        light += LAMP_LIGHT * 0.3 * in.lamps * night + spots(in.world, up) + beam(in.world, up) * 0.6;
+        return finish(mix(in.colour * mix(vec3<f32>(1.0), texel.rgb, 0.4) * light, far_haze, fog), threshold);
     }
     if (in.code == BIRD) {
         if (night > 0.75 || look.drops.w > 0.75) { discard; }

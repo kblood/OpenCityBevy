@@ -215,6 +215,7 @@ fn looks(s: &Shown) -> Looks {
         long: s.legs.sewn == Sewn::LongSkirt,
         pockets: s.legs.sewn == Sewn::Cargo,
         bib: s.legs.sewn == Sewn::Bib,
+        ..More::default()
     };
     Looks {
         hair: s.hair,

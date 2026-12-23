@@ -95,14 +95,19 @@ fn nobody_goes_thinly_dressed_in_the_snow() {
     let warm: Vec<Looks> = crowd.iter().map(|l| l.in_winter_clothes()).collect();
     for (before, l) in crowd.iter().zip(&warm) {
         assert!(!matches!(l.top, Top::Tee | Top::Polo | Top::Tank | Top::Shirt | Top::Dress) && l.legs == Legs::Trousers, "{l:?}");
-        assert!(l.hat.is_none_or(|h| h.shape != HatShape::Sun));
+        assert!(l.top != Top::Suit && l.hat.is_none_or(|h| h.shape == HatShape::Beanie) && l.more.gloves.is_some());
         assert!((l.size, l.skin, l.hair, l.cut, l.woman) == (before.size, before.skin, before.hair, before.cut, before.woman));
     }
-    // Not all alike, and most with something on the head.
-    let hats = warm.iter().filter(|l| l.hat.is_some()).count();
-    assert!((30..=70).contains(&hats), "{hats} hats");
+    // Not all alike, and nearly all with wool on the head or round the neck, in many colours.
+    let hats: Vec<u32> = warm.iter().filter_map(|l| l.hat).map(|h| h.colour).collect();
+    let scarves: Vec<u32> = warm.iter().filter_map(|l| l.more.scarf).collect();
+    assert!((60..80).contains(&hats.len()) && (50..75).contains(&scarves.len()), "{} hats, {} scarves", hats.len(), scarves.len());
+    for all in [&hats, &scarves] {
+        assert!(all.iter().collect::<std::collections::HashSet<_>>().len() >= 5);
+    }
+    assert!(warm.iter().filter(|l| l.hat.is_none() && l.more.scarf.is_none()).count() < 6);
     for top in [Top::Coat, Top::Jacket, Top::Hoodie, Top::Sweater] {
-        assert!(warm.iter().filter(|l| l.top == top).count() > 3, "{top:?}");
+        assert!(warm.iter().filter(|l| l.top == top).count() > 1, "{top:?}");
     }
 }
 
