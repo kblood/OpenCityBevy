@@ -2328,7 +2328,7 @@ mod tests {
                         s.step(DT, &[], &[]);
                         if step % 60 == 0 {
                             for id in s.surplus(Vec2::new(x, z), &|_| false) {
-                                s.remove(id);
+                                s.take(id);
                             }
                             s.populate(Vec2::new(x, z), 26, 3, &|_| true);
                         }
