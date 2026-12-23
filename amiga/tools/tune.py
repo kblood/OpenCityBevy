@@ -62,7 +62,12 @@ def link(bitcode, hot_file, out, jobs):
     functions = [l.split()[-1] for l in run(llvm / "llvm-nm", "--defined-only", bitcode).stdout.splitlines() if re.search(r" [tTwW] ", l)]
     small = [f for f in functions if not fast(f)]
     (work / "small.csv").write_text("".join(f"{f},optsize\n" for f in small), "utf8", newline="\n")
-    run(llvm / "opt", "-passes=forceattrs", f"-forceattrs-csv-path={work / 'small.csv'}", bitcode, "-o", work / "tuned.bc")
+    # The linker adds its own setting for the heap again. The one of the first link stays, but unseen from outside: these are
+    # patterns for every other name, for a list of all names would be gone through once for each of them.
+    own = "amiga_heap_lists"
+    others = [p for i, c in enumerate(own) for p in (own[:i], f"{own[:i]}[^{c}]*") if p] + [f"{own}?*"]
+    run(llvm / "opt", "-passes=forceattrs,internalize", f"-forceattrs-csv-path={work / 'small.csv'}",
+        f"-internalize-public-api-list={','.join(others)}", bitcode, "-o", work / "tuned.bc")
     tell(f"{len(small)} functions small, {len(functions) - len(small)} fast")
 
     # The linker only makes the C here: the first thing that is no GCC stops it.
@@ -90,7 +95,7 @@ def link(bitcode, hot_file, out, jobs):
     with ThreadPoolExecutor(jobs) as pool:
         objects = list(pool.map(part, range(parts)))
     tell("translated")
-    run(ld, "--cpu=68040", "--f32=stored", "-o", out, *objects)
+    run(ld, "--cpu=68040", "--f32=stored", "--save-temps", "-o", out, *objects)
     tell(f"{Path(out).stat().st_size} bytes")
 
 
