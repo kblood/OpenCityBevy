@@ -269,7 +269,7 @@ new lane search. The last column is our judgement, not tried.
 |---|---|---|---|---|
 | 1 | Bevy's own `Update` schedule | 0.60 | some hundred small systems are asked every frame whether they have work | merge the small ones of a crate; run what changes slowly (weather, shops, menus) every 4th to 10th frame. Many small edits, no visible change |
 | 2 | `oc_traffic::plugin::think` | 0.46 | each step plans every car; `grants` compares every car with every other | cars beyond some 60 m plan every third step and glide on between; cars kept sorted by lane, so only neighbours are compared. The largest gain, but it touches how traffic behaves |
-| 3 | `oc_figures::plugin::show` | 0.31 | bends the full skin of each person every frame; **this renderer never shows it** | **done:** the switch `Unseen` leaves the skin out |
+| 3 | `oc_figures::plugin::show` | 0.31 | bends the full skin of each person every frame; **this renderer never shows it** | **done:** the switch `NoFigures` leaves the skin out |
 | 4 | `opencity_bevy::core::move_all` | 0.17 | copies every car into the collision world and back each frame | only cars that drive freely or are near the player; those on rails are only looked at |
 | 5 | `oc_missions::plugin::think` | 0.16 | builds all map marks, rings and texts anew each frame, with text keys | five times a second, or when something changed. Small and safe |
 
@@ -685,18 +685,38 @@ Measured on BigMig at 640x480, low:
 - **Seen, not repaired.** With the player's car on a crossing the cross traffic can jam for a minute or more. This branch is older than the traffic's repairs for that in train 11.
   The slowest step is now `oc_people`'s `think`, 250 to 270 ms when many people take fright at once.
 
+### The sixth round: train 12
+
+The branch jumped from an old main to train 12: 47 crates of the game instead of 17, about twice as many systems, and among them things this renderer cannot show. As it
+came, the trial needed 220 MB on the PC, against 80 before. Now 83 to 88 MB, by these steps, each measured in the same 180 seconds:
+
+| Step | at most, PC |
+|---|---|
+| train 12 as it is | 220.5 MB |
+| Bevy's order of systems kept in tables of bits ([own copy of `bevy_ecs`](bevy/ecs/CHANGED.md)) | 129.5 MB |
+| eleven crates left out by name ([`plain.rs`](bevy/play/src/plain.rs)) | 107.3 MB |
+| the hideouts' walking maps in flat lists, and the meshes of street signs not kept without a renderer | 88.1 MB |
+| the shapes of boats and aircraft dropped, which are boxes here | 83.4 MB |
+
+- **Left out on the Amiga:** animals, birds, the farm, alligators, horses, hunting, the replay, film scenes, life in the sea, wild animals, the zoo. None of them is drawn here.
+  Snow, too, is not drawn, and the crowd's size stays 32 in any weather.
+- **What the rules cost**, mean of four counted steps on low: 1.84 million PC instructions before the merge, 2.27 now. Asking for a road was 279 thousand of it: each search went through
+  all 1232 pieces of road in full. A box round each piece now says beforehand that it cannot be the one. On 240,000 searches old and new give the same piece; twice another place on it, as
+  near as the first to the last digit. Bevy's executor also asks less for each system.
+- **New places.** The converter knew only the old city, so the market, the wheel's place, the beach and the villages outside were invisible walls. It now builds in what always stands there,
+  boxes at an angle as steps. Pictures: [the fairground](shots/train12/fair.png), [the building site](shots/train12/building-site.png). What stands there only at some hours is still solid and not seen.
+
 ## Changed in the game's own crates
 
-Two commits from main, the lane search `39f643a8` and `1830caba`, unchanged. And three of our own: `135fa89` for the limits, `b9b59aa` for the notes of the screen's texts, `1dba8d6` for what nobody sees or hears. Without these resources being changed, the game
-does what it did before:
+The branch stands on train 12 of main (`1d4789d1`). Without these resources the game does what it does in main:
 
 | Resource | Where | Default | Low |
 |---|---|---|---|
-| `MostDriving` | `crates/oc-traffic/src/plugin.rs` | 26 | 10 |
-| `MostParked` | `crates/oc-economy/src/plugin/mod.rs`, `parked.rs` | 160 | 30 |
-| `MostPeople` | `crates/oc-people/src/plugin.rs`, `population.rs` | 110 | 32 |
+| `MostDriving` | `crates/oc-traffic/src/plugin.rs` | not there: the game's own setting `Plenty` decides | 10 |
+| `MostParked` | `crates/oc-economy/src/plugin/mod.rs`, `parked.rs` | not there, as above | 30 |
+| `MostPeople` | `crates/oc-people/src/plugin.rs`, `population.rs` | not there, as above | 32 |
 | `HudNotes` | `crates/oc-hud/src/plugin.rs`, `canvas.rs`, `city_map.rs` | not there: the game paints its picture | there: the canvas only notes what to draw, on both settings |
-| `Unseen` | `crates/oc-figures/src/plugin.rs`, `wants.rs` | not there: every person's skin is bent | there: it is not |
+| `NoFigures` | `crates/oc-figures/src/plugin.rs`, `wants.rs` | not there: every person's skin is bent | there: it is not |
 | `Unheard` | `crates/oc-sound/src/plugin.rs`, `wants.rs` | not there: cars' sounds are worked out | there: they are not |
 | `HudNotes::pause` | `crates/oc-hud/src/plugin.rs` | 0: the screen's texts change in every frame | 0.25 s |
 | `Walks` | `crates/oc-hideouts/src/plugin.rs`, `nav.rs` | not there: walking maps are worked out when a hideout comes near | there on both settings: they are read |
@@ -706,19 +726,21 @@ does what it did before:
 | `Longest` | `src/core.rs` | a step of the rules is at most 0.1 s | 0.2 s |
 | `Asleep::calm`, `decks` | `crates/oc-water/src/plugin.rs` | waves and decks everywhere | waves within 200 m, decks to stand on within 120 m |
 | `HeadlessPlugin::brief` | `src/headless.rs` | the headless check counts every kind of message | it does not |
+| `Never` | `src/timetable.rs`, `src/start.rs` | not there: the game times its systems | there on both settings: it does not |
 
 Fewer people than usual (`MostPeople`) now also means that they come one by one, with fewer tries for a place each.
 
 These changes hold for the desktop game too:
 
-- `crates/oc-people` reads the lamps of crossings only within 250 m of the player. Nobody of the crowd walks that far away.
-- `crates/oc-city/src/collide.rs`: sight lines pass over what is above or below, and the squares of the costs lane that say where loose boxes are have 16 m instead of 64.
+- `crates/oc-police/src/roads.rs`, `turn.rs`, `crates/oc-rescue/src/roads.rs`: a box round each piece of road, see the sixth round.
+- `crates/oc-hideouts/src/nav.rs`: the walking maps in flat lists, 5.5 MB instead of 17. The files of `--walks` are the same to the byte.
+- `crates/oc-economy/src/parking.rs`: places to park sorted from west to east, so that only the near ones are looked at.
+- `crates/oc-sky/src/plugin.rs`: the signs' meshes are dropped when there is no renderer to take them.
 - `src/car.rs`: cars too far apart to touch are not compared corner by corner. The same.
-- After a frame longer than 0.1 s the crowd, handcuffs and the screen's texts follow the clock for up to a quarter of a second instead of a tenth.
-- Four repairs of the costs lane, unchanged but for conflicts: `941974a2`, `616a50bf`, `eb7fdc47`, `f22c02e6`. Its fifth, `8b8f2ceb` about lamps of crossings, is left out: somewhere in
-  the city a lamp changes in nearly every step, and ours only reads the near ones.
-- `crates/oc-police/src/nav.rs`, `crates/oc-army/src/nav.rs`: a way to a place nobody can stand on ends at the nearest free square, see the fourth round.
-- `crates/oc-hud`: "Save game" in the pause menu shows the choice of slots at once. It said "Saved." while the choice waited unseen behind the menu and nothing was written.
+- After a frame longer than 0.1 s the crowd follows the clock for up to a quarter of a second instead of a tenth.
+
+What earlier rounds changed besides (the police's searches, the lamps of crossings, sight lines, "Save game" in the pause menu, the four repairs of the costs lane) is in main since
+train 12 and needs no list here.
 
 ## Not proven
 
