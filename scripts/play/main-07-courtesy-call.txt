@@ -1,0 +1,32 @@
+# Main mission 7, Courtesy Call: in by the gap at the back of the lock-ups, out with the bag, and three doors get their money back.
+films off
+new-game
+wait 2
+weather clear
+cash 3140
+give bat 1
+mission courtesy-call
+wait 2
+shot m07-start
+tap e
+reach 6 take the bag
+run -150.2 -77.5 90
+shot m07-gap
+prowl lock-ups/heart
+shot m07-bag
+tap e
+reach 12 bring the bag to odo
+prowl lock-ups/gap run
+onto 120 look into the bag
+wait 1
+tap e
+until menu 40
+shot m07-choice
+choose give it back
+reach 5 leave each shop
+onto 400 call odo
+shot m07-shops
+won 60
+wait 3
+shot m07-paid
+state

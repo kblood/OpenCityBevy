@@ -449,11 +449,13 @@ pub fn roll(pose: &mut Pose, feet: Feet, dt: f32) {
 }
 
 /// How fast somebody drives away from the player, as a share of the speed limit, when the player is so many metres off. Not out of
-/// sight in the first minute: a chase needs somebody to chase. **Who is only to be followed (`stay`) nearly waits for a player who is
-/// far behind:** that player still has to get into a car and round a corner, and is lost at 150 m.
+/// sight in the first minute: a chase needs somebody to chase, and who has just caught one thief on foot has yet to get into a car.
+/// **Who is only to be followed (`stay`) nearly waits for a player who is far behind:** that player still has to get into a car and
+/// round a corner, and is lost at 150 m.
 pub fn runs_at(off: f32, stay: bool) -> f32 {
     match off {
         o if o > 90.0 && stay => 0.3,
+        o if o > 90.0 => 0.5,
         o if o > 60.0 => 0.75,
         _ => 1.12,
     }

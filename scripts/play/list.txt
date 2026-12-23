@@ -171,3 +171,10 @@ play/end-exhibit-b.txt 330
 play/end-left-luggage.txt 330
 play/end-glass-invoice.txt 440
 play/end-night-manifest.txt 440
+play/main-01-final-notice.txt 360
+play/main-02-loose-pages.txt 400
+play/main-03-light-fingers.txt 500
+play/main-04-standing-guard.txt 260
+play/main-06-office-hours.txt 420
+play/main-07-courtesy-call.txt 600
+play/main-08-last-address.txt 600
