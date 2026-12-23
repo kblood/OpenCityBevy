@@ -413,7 +413,7 @@ impl SmallMap {
     }
 }
 
-/// The ring the police search, lightly filled.
+/// The ring the police search, lightly filled. What `keep` holds of a row has to be one piece.
 pub fn draw_search(c: &mut Canvas, (x, y): (f32, f32), r: f32, ink: Ink, a: Area, keep: impl Fn(i32, i32) -> bool) {
     let span = |v: f32, reach: f32, from: i32, long: i32| {
         ((v - reach).ceil().max(from as f32) as i32, (v + reach).min((from + long - 1) as f32) as i32)
@@ -423,9 +423,14 @@ pub fn draw_search(c: &mut Canvas, (x, y): (f32, f32), r: f32, ink: Ink, a: Area
         let across = |r: f32| (r * r - (j as f32 - y).powi(2)).max(0.0).sqrt();
         let (outer, inner) = (across(r), across((r - 1.5).max(0.0)));
         let (left, right) = span(x, outer, a.x, a.w);
-        for i in (left..=right).filter(|&i| keep(i, j)) {
-            let cover = if (i as f32 - x).abs() >= inner { 220 } else { 60 };
-            c.dot(i, j, [ink[0], ink[1], ink[2], cover]);
+        let Some(left) = (left..=right).find(|&i| keep(i, j)) else { continue };
+        let right = (left..=right).rev().find(|&i| keep(i, j)).unwrap_or(left);
+        // The edge on both sides, and what lies between.
+        let edge = |i: i32| (i as f32 - x).abs() >= inner;
+        let from = if inner == 0.0 { right + 1 } else { (left..=right).find(|&i| !edge(i)).unwrap_or(right + 1) };
+        let to = (from..=right).rev().find(|&i| !edge(i)).map_or(from, |i| i + 1);
+        for (from, to, cover) in [(left, from, 220), (from, to, 60), (to, right + 1, 220)] {
+            c.rect(Area::new(from, j, to - from, 1), [ink[0], ink[1], ink[2], cover]);
         }
     }
 }
@@ -1025,4 +1030,32 @@ pub fn dollars(amount: i64) -> String {
 pub fn clock(seconds: f32) -> String {
     let s = seconds.max(0.0).ceil() as u32;
     format!("{}:{:02}", s / 60, s % 60)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_search_ring_is_the_same_dots_as_one_by_one() {
+        let a = Area::new(8, 6, 70, 60);
+        let round = |x: i32, y: i32| a.holds(x, y) && (x as f32 + 0.5 - 43.0).powi(2) + (y as f32 + 0.5 - 36.0).powi(2) < 28.4f32.powi(2);
+        let ink = [90, 140, 255, 255];
+        for (x, y, r) in
+            [(43.0, 36.0, 12.0), (20.0, 30.0, 35.0), (70.5, 10.25, 22.4), (43.0, 36.0, 90.0), (30.0, 40.0, 1.0), (5.0, 5.0, 4.0)]
+        {
+            let (mut runs, mut dots) = (Canvas::new(90, 80), Canvas::new(90, 80));
+            draw_search(&mut runs, (x, y), r, ink, a, round);
+            for j in a.y..a.y + a.h {
+                let across = |r: f32| (r * r - (j as f32 - y).powi(2)).max(0.0).sqrt();
+                for i in (a.x..a.x + a.w).filter(|&i| round(i, j) && (j as f32 - y).abs() <= r) {
+                    let off = (i as f32 - x).abs();
+                    if off <= across(r) {
+                        dots.dot(i, j, [ink[0], ink[1], ink[2], if off >= across((r - 1.5).max(0.0)) { 220 } else { 60 }]);
+                    }
+                }
+            }
+            assert!(runs.dots == dots.dots, "{x} {y} {r}");
+        }
+    }
 }

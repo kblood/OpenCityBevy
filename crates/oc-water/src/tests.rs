@@ -896,3 +896,21 @@ fn no_kelp_hides_the_reef() {
     assert_eq!(kelp(reef), 0);
     assert!(kelp(reef + Vec2::X * 80.0) > 0, "it grows elsewhere");
 }
+
+#[test]
+fn far_boats_go_the_same_way_in_long_steps() {
+    for m in FLEET.iter() {
+        let [fine, long] = [boat::STEP, 4.0 * boat::STEP].map(|dt| {
+            let (mut b, mut news) = (Boat::new(DEEP, 0.0, &calm()), Vec::new());
+            for n in 0..(20.0 / dt) as usize {
+                let steer = if n as f32 * dt > 12.0 { 0.3 } else { 0.0 };
+                b.step_by(dt, m, &full(steer), ALONE, &calm(), &mut news);
+            }
+            assert!(news.is_empty(), "{} hits something", m.id);
+            b
+        });
+        let way = flat(fine.at).distance(DEEP);
+        assert!(fine.at.distance(long.at) < 1.0 + way * 0.05, "{}: {} and {}", m.id, fine.at, long.at);
+        assert!((fine.pitch - long.pitch).abs() < 0.05 && (fine.roll - long.roll).abs() < 0.05, "{}", m.id);
+    }
+}

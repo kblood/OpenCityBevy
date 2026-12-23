@@ -50,12 +50,14 @@ pub struct Asleep {
     pub coarse: f32,
     /// Beyond this, those float on a sea without waves.
     pub calm: f32,
+    /// Beyond this, in steps twice as long again.
+    pub slow: f32,
     /// Beyond this, nobody can stand on them.
     pub decks: f32,
 }
 impl Default for Asleep {
     fn default() -> Asleep {
-        Asleep { moored: 150.0, coarse: f32::INFINITY, calm: f32::INFINITY, decks: f32::INFINITY }
+        Asleep { moored: 150.0, coarse: f32::INFINITY, calm: f32::INFINITY, slow: f32::INFINITY, decks: f32::INFINITY }
     }
 }
 
@@ -666,6 +668,7 @@ struct Run {
     awake: bool,
     coarse: bool,
     calm: bool,
+    slow: bool,
     news: Vec<boat::News>,
 }
 
@@ -676,7 +679,7 @@ fn move_boats(
     mut boats: Query<(Entity, &mut Craft, &mut Vehicle, &mut Pedals, &mut Body), Without<Person>>,
     mut people: Folk,
     mut commands: Commands,
-    mut runs: Local<Vec<Run>>,
+    (mut runs, mut pairs): (Local<Vec<Run>>, Local<Vec<(usize, usize)>>),
     mut rings: ResMut<Rings>,
     (mut crash, mut effect, mut sound, mut notice, mut told): (
         MessageWriter<Crash>,
@@ -695,7 +698,8 @@ fn move_boats(
         boat.shape = vehicle.shape;
         let empty = vehicle.seats.iter().all(Option::is_none);
         let awake = !(empty && boat.tied.is_some() && eye.is_none_or(|e| e.distance(boat.at) > asleep.moored));
-        let [coarse, calm] = [asleep.coarse, asleep.calm].map(|far| eye.is_none_or(|e| e.distance(boat.at) > far) && far.is_finite());
+        let [coarse, calm, slow] =
+            [asleep.coarse, asleep.calm, asleep.slow].map(|far| eye.is_none_or(|e| e.distance(boat.at) > far) && far.is_finite());
         let steered = vehicle.seats[0].is_some_and(|who| people.get(who).is_ok_and(|p| !p.5));
         let helm = if steered { Helm { drive: pedals.drive, steer: pedals.steer, brake: pedals.handbrake } } else { Helm::default() };
         // Lets go when the skipper wants to; ties up or anchors when it lies still without one, or when they hold the brake.
@@ -705,27 +709,49 @@ fn move_boats(
             boat.tied = Some((flat(boat.at), boat.yaw));
         }
         let riders = vehicle.seats.map(|s| s.is_some());
-        runs.push(Run { entity, kind: craft.kind, boat, helm, riders, awake, coarse, calm, news: Vec::new() });
+        runs.push(Run { entity, kind: craft.kind, boat, helm, riders, awake, coarse, calm, slow, news: Vec::new() });
     }
 
+    // Who can meet at all before the next frame, sorted out once instead of in every tick.
+    pairs.clear();
+    for (i, b) in runs.iter().enumerate() {
+        let far = |r: &Run| r.boat.velocity.length() + 10.0;
+        pairs.extend(
+            (0..i)
+                .filter(|&j| {
+                    let a = &runs[j];
+                    let reach = (yard.0[a.kind].model.size.z + yard.0[b.kind].model.size.z) * 0.5 + 1.5 + (far(a) + far(b)) * bay.owed;
+                    (a.awake || b.awake) && a.boat.at.distance_squared(b.boat.at) < reach * reach
+                })
+                .map(|j| (j, i)),
+        );
+    }
+
+    let mut odd = false;
     while bay.owed > TICK - 1e-6 {
         bay.owed -= TICK;
+        odd = !odd;
+        let last = bay.owed <= TICK - 1e-6;
         let sea = Sea::new(clock.seconds - bay.owed as f64, weather.wind, weather.rain);
         let flat = sea.flat();
         for r in runs.iter_mut().filter(|r| r.awake) {
             let m = &yard.0[r.kind].model;
-            let (steps, long) = if r.coarse { (1, TICK) } else { (2, boat::STEP) };
+            let (steps, long) = match (r.coarse, r.slow) {
+                (false, _) => (2, boat::STEP),
+                (true, false) => (1, TICK),
+                // Two ticks at once, in the second of them.
+                (true, true) if !odd => (1, 2.0 * TICK),
+                (true, true) => (last as usize, TICK),
+            };
             for _ in 0..steps {
                 r.boat.step_by(long, m, &r.helm, r.riders, if r.calm { &flat } else { &sea }, &mut r.news);
             }
         }
-        for i in 1..runs.len() {
-            let (before, rest) = runs.split_at_mut(i);
-            let b = &mut rest[0];
-            for a in before.iter_mut().filter(|a| a.awake || b.awake) {
-                let (ma, mb) = (&yard.0[a.kind].model, &yard.0[b.kind].model);
-                boat::collide(&mut a.boat, ma, &mut b.boat, mb, [&mut a.news, &mut b.news]);
-            }
+        for &(i, j) in pairs.iter() {
+            let (before, rest) = runs.split_at_mut(j);
+            let (a, b) = (&mut before[i], &mut rest[0]);
+            let (ma, mb) = (&yard.0[a.kind].model, &yard.0[b.kind].model);
+            boat::collide(&mut a.boat, ma, &mut b.boat, mb, [&mut a.news, &mut b.news]);
         }
     }
 
