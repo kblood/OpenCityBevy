@@ -13,13 +13,13 @@ use bevy::{
     },
     image::{CompressedImageFormats, ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor, ImageType},
     mesh::{Indices, MeshTag, MeshVertexAttribute, MeshVertexBufferLayoutRef, PrimitiveTopology, VertexAttributeValues},
-    pbr::{MaterialPipeline, MaterialPipelineKey},
+    pbr::{MaterialPipeline, MaterialPipelineKey, MeshPipelineKey},
     reflect::TypePath,
     render::{
         RenderApp,
         render_resource::{
-            AsBindGroup, Extent3d, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError, TextureDimension, TextureFormat,
-            TextureUsages, VertexFormat,
+            AsBindGroup, BlendComponent, BlendFactor, BlendOperation, BlendState, Extent3d, RenderPipelineDescriptor, ShaderType,
+            SpecializedMeshPipelineError, TextureDimension, TextureFormat, TextureUsages, VertexFormat,
         },
     },
     shader::ShaderRef,
@@ -72,6 +72,8 @@ struct WaterMaterial {
     skins: Handle<Image>,
     #[uniform(3)]
     cast: Shadows,
+    /// The card blends it with what lies under it; else some of its pixels are left out.
+    soft: bool,
 }
 
 // The same ids as the game's other materials have.
@@ -85,6 +87,13 @@ impl Material for WaterMaterial {
     fn fragment_shader() -> ShaderRef {
         "water/water.wesl".into()
     }
+    fn alpha_mode(&self) -> AlphaMode {
+        if self.soft { AlphaMode::Blend } else { AlphaMode::Opaque }
+    }
+    /// Before everything else that is blended: smoke and light hang over the water.
+    fn depth_bias(&self) -> f32 {
+        if self.soft { -1e6 } else { 0.0 }
+    }
     fn enable_prepass() -> bool {
         false
     }
@@ -95,8 +104,19 @@ impl Material for WaterMaterial {
         _: &MaterialPipeline,
         descriptor: &mut RenderPipelineDescriptor,
         layout: &MeshVertexBufferLayoutRef,
-        _: MaterialPipelineKey<Self>,
+        key: MaterialPipelineKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
+        if key.mesh_key.intersection(MeshPipelineKey::BLEND_RESERVED_BITS) == MeshPipelineKey::BLEND_ALPHA {
+            if let Some(target) = descriptor.fragment.as_mut().and_then(|f| f.targets.first_mut()?.as_mut()) {
+                // Alpha stays at 255, as everywhere in the picture.
+                let alpha = BlendComponent { src_factor: BlendFactor::One, dst_factor: BlendFactor::One, operation: BlendOperation::Add };
+                target.blend = Some(BlendState { alpha, ..BlendState::ALPHA_BLENDING });
+            }
+            // One surface, and what hangs behind it is not drawn over it.
+            if let Some(depth) = descriptor.depth_stencil.as_mut() {
+                depth.depth_write_enabled = Some(true);
+            }
+        }
         descriptor.vertex.buffers = vec![layout.0.get_layout(&[
             Mesh::ATTRIBUTE_POSITION.at_shader_location(0),
             NORMAL_LAYER.at_shader_location(1),
@@ -118,6 +138,8 @@ const TAG_OWN: u32 = 0x0800_0000;
 #[derive(Resource)]
 struct Stage {
     material: Handle<WaterMaterial>,
+    /// The same one, blended, for the sea and the lake.
+    soft: Handle<WaterMaterial>,
     /// Each kind's parts, in the order of the file.
     parts: Vec<Vec<Handle<Mesh>>>,
     dry: Vec<Dry>,
@@ -130,6 +152,14 @@ struct Stage {
 /// The sea's grid, which follows the camera.
 #[derive(Component)]
 struct Grid;
+/// The sea and the lake: one sees through them.
+#[derive(Component)]
+struct Clear;
+
+/// Whether the card blends the water. `water` in the shader asks the same rows, `beam_dir` and `wet`.
+fn sheer(look: &[Vec4; LOOK]) -> bool {
+    look[8].w > 0.5 && look[15].w < 0.5
+}
 
 fn mesh(shape: &Shape, usage: RenderAssetUsages) -> Mesh {
     let mut m = Mesh::new(PrimitiveTopology::TriangleList, usage);
@@ -206,8 +236,12 @@ fn warm_up(
     let (size, fixed) = (Extent3d { width: 1, height: 1, depth_or_array_layers: 2 }, RenderAssetUsages::RENDER_WORLD);
     let skins = images.add(Image::new_fill(size, TextureDimension::D2, &[255; 4], TextureFormat::Rgba8Unorm, fixed));
     let (block, cast) = (Block { rows: [Vec4::ZERO; ROWS] }, Shadows { rows: Shades::default().0 });
-    let material = materials.add(WaterMaterial { block, skins, cast });
-    commands.spawn((Mesh3d(meshes.add(mesh(&nothing(), fixed))), MeshMaterial3d(material), NoFrustumCulling, Warm));
+    let quad = meshes.add(mesh(&nothing(), fixed));
+    // What is blended is a program of its own.
+    for soft in [false, true] {
+        let material = materials.add(WaterMaterial { block, skins: skins.clone(), cast, soft });
+        commands.spawn((Mesh3d(quad.clone()), MeshMaterial3d(material), NoFrustumCulling, Warm));
+    }
 }
 
 fn set_stage(
@@ -227,21 +261,26 @@ fn set_stage(
         image.texture_descriptor.size.depth_or_array_layers = 2;
     }
     let (block, cast) = (Block { rows: [Vec4::ZERO; ROWS] }, Shadows { rows: Shades::default().0 });
-    let material = materials.add(WaterMaterial { block, skins: images.add(image), cast });
+    let hard = WaterMaterial { block, skins: images.add(image), cast, soft: false };
+    let soft = materials.add(WaterMaterial { soft: true, ..hard.clone() });
+    let material = materials.add(hard);
     let fixed = RenderAssetUsages::RENDER_WORLD;
 
-    commands.spawn((Mesh3d(meshes.add(mesh(&mesh::sea(), fixed))), MeshMaterial3d(material.clone()), NoFrustumCulling, Grid));
+    commands.spawn((Mesh3d(meshes.add(mesh(&mesh::sea(), fixed))), MeshMaterial3d(material.clone()), NoFrustumCulling, Grid, Clear));
     let lake = mesh::lake();
     let land = mesh::land();
     for (shape, y, up) in [(lake, POND, 0.5), (land, 0.0, 0.0)] {
         let (low, high) = shape.bounds();
-        commands.spawn((
+        let mut piece = commands.spawn((
             Mesh3d(meshes.add(mesh(&shape, fixed))),
             MeshMaterial3d(material.clone()),
             Transform::from_xyz(0.0, y, 0.0),
             Aabb::from_min_max(low - Vec3::Y * up, high + Vec3::Y * up),
             NoAutoAabb,
         ));
+        if y == POND {
+            piece.insert(Clear);
+        }
     }
 
     let foam = meshes.add(mesh(&nothing(), RenderAssetUsages::default()));
@@ -258,7 +297,7 @@ fn set_stage(
     };
     let lamps = [lamp(0.41, 0xff3020), lamp(-0.41, 0x3060ff)].map(|s| meshes.add(mesh(&s, fixed)));
     let dry = yard.0.iter().map(|k| Dry::of(&k.model)).collect();
-    commands.insert_resource(Stage { material, parts, dry, lamps, foam, shape: Shape::default() });
+    commands.insert_resource(Stage { material, soft, parts, dry, lamps, foam, shape: Shape::default() });
 }
 
 /// What stands on the stage for one boat.
@@ -388,20 +427,23 @@ fn foam(
 }
 
 /// The bodies are drawn after [`light`], and their shadows are known only then. That one has already told the renderer that the
-/// material is a new one, as it does every frame.
+/// materials in use are new ones, as it does every frame.
 fn shade(stage: Res<Stage>, shades: Res<Shades>, mut materials: ResMut<Assets<WaterMaterial>>) {
-    if let Some(material) = materials.get_mut_untracked(&stage.material) {
-        material.cast.rows = shades.0;
+    for material in [&stage.material, &stage.soft] {
+        if let Some(material) = materials.get_mut_untracked(material) {
+            material.cast.rows = shades.0;
+        }
     }
 }
 
-/// The uniform, and the grid under the camera.
+/// The uniform, the grid under the camera, and whether the card blends the water.
 fn light(
     stage: Option<Res<Stage>>,
     (sea, shine, murk, view): (Res<Sea>, Res<Shine>, Res<Murk>, Res<View>),
     boats: Query<(&Craft, &Body)>,
     mut materials: ResMut<Assets<WaterMaterial>>,
     mut grid: Query<&mut Transform, With<Grid>>,
+    mut clear: Query<&mut MeshMaterial3d<WaterMaterial>, With<Clear>>,
     mut near: Local<Vec<(f32, Boat, usize)>>,
 ) {
     let Some(stage) = stage else { return };
@@ -409,10 +451,13 @@ fn light(
         let at = (flat(view.eye) / mesh::SNAP).round() * mesh::SNAP;
         place.set_if_neq(Transform::from_xyz(at.x, SEA, at.y));
     }
-    let Some(mut material) = materials.get_mut(&stage.material) else { return };
     let mut look = shine.rows;
     murk.dim(&mut look);
-    let rows = &mut material.block.rows;
+    let soft = sheer(&look);
+    for mut material in &mut clear {
+        material.set_if_neq(MeshMaterial3d(if soft { &stage.soft } else { &stage.material }.clone()));
+    }
+    let mut rows = [Vec4::ZERO; ROWS];
     rows[..LOOK].copy_from_slice(&look);
     rows[LOOK..LOOK + WAVES].copy_from_slice(&sea.waves);
     rows[LOOK + WAVES] = Vec4::new(sea.wind.x, sea.wind.y, sea.foam, murk.deep.unwrap_or(-1.0));
@@ -425,6 +470,11 @@ fn light(
     for ((_, boat, kind), out) in near.iter().zip(dry.chunks_exact_mut(DRY_ROWS)) {
         for (row, new) in out.iter_mut().zip(stage.dry[*kind].rows(boat)) {
             *row = Vec4::from_array(new);
+        }
+    }
+    for material in [Some(&stage.material), soft.then_some(&stage.soft)].into_iter().flatten() {
+        if let Some(mut material) = materials.get_mut(material) {
+            material.block.rows = rows;
         }
     }
 }
@@ -445,13 +495,41 @@ mod tests {
         let mut drawn = world.query_filtered::<(&MeshMaterial3d<WaterMaterial>, Has<Warm>), With<NoFrustumCulling>>();
         world.run_system_once(warm_up).unwrap();
         let all: Vec<_> = drawn.iter(&world).map(|(material, warm)| (material.0.clone(), warm)).collect();
-        let [(material, true)] = &all[..] else { panic!("{all:?}") };
-        let skins = world.resource::<Assets<WaterMaterial>>().get(material).unwrap().skins.clone();
+        // Once with dots and once blended, for these are two programs.
+        let [(hard, true), (soft, true)] = &all[..] else { panic!("{all:?}") };
+        let of = |h: &Handle<WaterMaterial>| world.resource::<Assets<WaterMaterial>>().get(h).unwrap().clone();
+        assert_eq!([hard, soft].map(|h| of(h).alpha_mode()), [AlphaMode::Opaque, AlphaMode::Blend]);
+        let skins = of(hard).skins;
         let layers = world.resource::<Assets<Image>>().get(&skins).unwrap().texture_descriptor.size.depth_or_array_layers;
         assert!(layers > 1, "or the card would take it for a plain texture, and the shader wants a list of them");
 
         world.run_system_once(set_stage).unwrap();
         let left: Vec<bool> = drawn.iter(&world).map(|(_, warm)| warm).collect();
         assert_eq!(left, [false; 2], "the sea and the foam");
+    }
+
+    /// Low quality and the outlines keep the dots, and then nothing is drawn blended.
+    #[test]
+    fn the_card_blends_the_sea_and_the_lake_where_it_may() {
+        let mut world = World::new();
+        world.init_resource::<Assets<Mesh>>();
+        world.init_resource::<Assets<Image>>();
+        world.init_resource::<Assets<WaterMaterial>>();
+        world.insert_resource(Yard(Arc::default()));
+        world.init_resource::<Sea>();
+        world.init_resource::<Murk>();
+        world.init_resource::<View>();
+        world.init_resource::<Shine>();
+        world.run_system_once(set_stage).unwrap();
+        for (quality, outline, blended) in [(0.0, 0.0, 0), (1.0, 0.0, 2), (2.0, 0.0, 2), (2.0, 1.0, 0)] {
+            let mut shine = world.resource_mut::<Shine>();
+            (shine.rows[8].w, shine.rows[15].w) = (quality, outline);
+            world.run_system_once(light).unwrap();
+            let soft = world.resource::<Stage>().soft.clone();
+            let mut drawn = world.query::<&MeshMaterial3d<WaterMaterial>>();
+            assert_eq!(drawn.iter(&world).filter(|m| m.0 == soft).count(), blended, "{quality} {outline}");
+            let rows = world.resource::<Assets<WaterMaterial>>().get(&soft).unwrap().block.rows;
+            assert!(blended == 0 || rows[8].w == quality, "it has the same light as the shore");
+        }
     }
 }

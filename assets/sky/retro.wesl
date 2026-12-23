@@ -97,6 +97,8 @@ fn wobble(clip: vec4<f32>, height: f32) -> vec4<f32> {
 
 // How lit the street lamps, signs and windows round a place are: one part of the city after another.
 fn lamps_at(at: vec2<f32>) -> f32 {
+    // By day, and when all of them are on, it is the same everywhere.
+    if (look.lamps.x <= 0.0 || look.lamps.x >= 1.0) { return step(0.5, look.lamps.x); }
     return clamp((look.lamps.x - 0.75 * noise(at * 0.021)) / 0.25, 0.0, 1.0);
 }
 
@@ -115,6 +117,14 @@ fn haze(dir: vec3<f32>) -> vec3<f32> {
     let cool = dot(look.fog.rgb, vec3<f32>(0.30, 0.55, 0.15)) * vec3<f32>(0.80, 0.86, 1.18);
     let warm = look.fog.rgb * vec3<f32>(1.07, 1.0, 0.90);
     return mix(look.fog.rgb, mix(cool, warm, smoothstep(0.05, 0.80, side)), min(look.glow.w * 1.5, 1.0));
+}
+
+// What far things fade into: in Middle and High the sky they stand before, which is bluer higher up. In haze of one colour a tower would
+// be a white ghost on it. Under thick clouds the haze is all there is.
+fn far_air(dir: vec3<f32>) -> vec3<f32> {
+    let low = haze(dir);
+    if (look.beam_dir.w < 0.5) { return low; }
+    return mix(low, look.zenith.rgb, pow(clamp(dir.y, 0.0, 1.0), 0.62) * (1.0 - 0.8 * smoothstep(0.45, 0.85, look.cloud_top.w)));
 }
 
 fn sky(dir: vec3<f32>) -> vec3<f32> {
@@ -215,8 +225,11 @@ const SHADE_ROWS: u32 = 11u;
 const LIT_WARM: u32 = 1u;
 const DARK_GLASS: u32 = 2u;
 const CURTAIN: u32 = 3u;
-// A layer of the skins.
+// Layers of the skins.
 const GRASS: u32 = 4u;
+const EARTH: u32 = 14u;
+// `GROUND` in src/citymesh.rs: the land between and round the blocks. Fields, paths and pens have other colours.
+const WASTE: vec3<f32> = vec3<f32>(111.0, 112.0, 95.0) / 255.0;
 const LEAF: u32 = 11u;
 const LAMP: u32 = 4u;
 const SKY: u32 = 5u;
@@ -549,6 +562,47 @@ fn meadow(grass: vec3<f32>, grain: f32, at: vec2<f32>, eye: vec3<f32>, distance:
     return c;
 }
 
+// Bare land in Middle and High: trodden dust, dry and green weeds in tufts, and between them the earth it was all of.
+fn waste(earth: vec3<f32>, grain: f32, at: vec2<f32>, distance: f32) -> vec3<f32> {
+    let near = 1.0 - smoothstep(35.0, 110.0, distance);
+    let mid = noise(at * 0.19 + 3.0) * 0.62 + noise(at * 0.71) * 0.38;
+    let dust = smoothstep(0.46, 0.80, noise(at * 0.083 + 40.0) * 0.7 + mid * 0.3);
+    let c = mix(earth * (0.86 + 0.28 * mid), vec3<f32>(0.57, 0.54, 0.46) * (0.75 + 0.5 * grain), 0.7 * dust);
+    let grown = smoothstep(0.38, 0.62, noise(at * 0.037 + 11.0) * 0.5 + (1.0 - mid) * 0.5) * (1.0 - 0.8 * dust);
+    let tuft = noise(at * 2.3);
+    let weeds = mix(vec3<f32>(0.49, 0.465, 0.345), vec3<f32>(0.40, 0.44, 0.31), noise(at * 0.051 + 23.0)) * (0.70 + 0.6 * grain);
+    return mix(c, weeds * (1.0 + (tuft - 0.5) * 0.4 * near), grown * (0.55 + 0.45 * smoothstep(0.30, 0.55, tuft + 0.35 * (1.0 - near))));
+}
+
+// A lit room behind its glass, in Middle and High: one ray through a box. Nothing of it is built, and only a lit pane asks. `at` is the
+// place on the pane, across and up, and `way` the look, both in rooms: 0 to 1 is the whole of one, and into it is z. `own` tells rooms apart.
+fn chamber(at: vec2<f32>, way: vec3<f32>, own: vec2<f32>) -> f32 {
+    let a = hash(own + vec2<f32>(17.0, 5.0));
+    let b = hash(own.yx + vec2<f32>(3.0, 29.0));
+    // Curtains to both sides, or a blind that is partly down.
+    if (a < 0.38 && abs(at.x - 0.5) > 0.12 + 0.24 * b) { return 0.66 + 0.10 * sin(at.x * 75.0); }
+    if (a > 0.38 && a < 0.55 && at.y > 0.45 + 0.4 * b) { return 0.74; }
+    // Somebody stands there and looks out.
+    let there = at + way.xy * 0.3 / max(way.z, 0.25) - vec2<f32>(0.25 + 0.5 * b, 0.41);
+    if (a > 0.86 && ((abs(there.x) < 0.055 && there.y < -0.05) || dot(there, there) < 0.0011)) { return 0.16; }
+    let side = select(way.xy, vec2<f32>(0.001), abs(way.xy) < vec2<f32>(0.001));
+    let ends = (step(vec2<f32>(0.0), side) - at) / side;
+    let back = 1.0 / max(way.z, 0.05);
+    let t = min(min(ends.x, ends.y), back);
+    let hit = at + side * t;
+    let deep = way.z * t;
+    var c = 0.70 * (0.75 + 0.25 * hit.y);
+    if (t == ends.y) {
+        let lamp = abs(hit.x - 0.5) < 0.09 && abs(deep - 0.45) < 0.32;
+        c = select(0.40, select(0.98, 1.5, lamp), side.y > 0.0);
+    } else if (t == back) {
+        // Against the wall stands a cupboard, or a table.
+        let thing = abs(hit.x - 0.2 - 0.6 * a) < 0.07 + 0.12 * b && hit.y < 0.32 + 0.36 * a * b;
+        c = select(0.88, 0.44, thing) * (0.72 + 0.28 * hit.y);
+    }
+    return c * (1.05 - 0.30 * deep);
+}
+
 // How white snow makes this place. It lies on the city, its trees and what stands there, and on cars; not on people, animals and
 // moving parts, which carry a colour of their own, nor on lamps and glass. Grass and roofs go first and the asphalt last; at the
 // beginning and the end it is patchy, and well below a roof there is none. `grain` is the texel. Low has no noise here. A crown gets
@@ -678,13 +732,15 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         base *= 1.55 - 1.1 * tuft;
         n = normalize(n + vec3<f32>(0.0, (0.5 - tuft) * 1.6, 0.0));
     }
-    if (in.code == PANE && threshold > 0.5) { discard; }
+    // Who sits right behind it looks through it, and not at a grid; so it is with the blades below.
+    if (in.code == PANE && threshold > 0.5 * smoothstep(1.0, 3.5, distance)) { discard; }
     if (in.code == DISC) {
         // Turning blades: mostly air, a little more of it to the outside, and two faint arms that go round. Texture coordinates run
         // from -1 to 1 across, the colour says where on the skin the tip of a blade is, the tag how fast it turns.
         let r = length(in.uv);
         let arms = in.uv.x * in.uv.y / max(r * r, 0.01);
-        if (r > 1.0 || threshold > f32(in.tag & 255u) / 255.0 * (0.30 - 0.13 * r + 0.16 * arms)) { discard; }
+        let there = f32(in.tag & 255u) / 255.0 * smoothstep(1.0, 8.0, distance);
+        if (r > 1.0 || threshold > there * (0.30 - 0.13 * r + 0.16 * arms)) { discard; }
         let tip = textureSampleLevel(skins, skins_sampler, in.colour.rg, in.layer, 0.0).rgb;
         base = mix(vec3<f32>(0.24, 0.25, 0.27), tip, 0.6 * step(0.955, r));
     } else if (in.code == CAR || in.code == PANE || in.code == COAT) {
@@ -733,6 +789,16 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
             // Somebody watches a film.
             if (office < 0.5 && r < 0.05 && night > 0.5) {
                 base = vec3<f32>(0.40, 0.55, 0.98) * (0.45 + 0.55 * noise(vec2<f32>(seconds * 2.6, r * 900.0)));
+            } else if (rich > 0.5) {
+                // Lamps are not all of two colours.
+                let other = mix(vec3<f32>(1.0, 0.92, 0.76), vec3<f32>(0.98, 0.95, 0.86), cool);
+                base = mix(base, other * (0.74 + min(r, 0.48) * 0.7), hash(room + 41.0));
+            }
+            if (rich > 0.5) {
+                // Four metres wide and high, and a little deeper. Far away only its light is left.
+                let place = fract(in.uv * 2.0);
+                let way = vec3<f32>(dot(eye.xz, vec2<f32>(n.z, -n.x)) / 4.0, eye.y / 4.0, -dot(eye, n) / 4.5);
+                base *= mix(chamber(vec2<f32>(place.x, 1.0 - place.y), way, room), 0.75, smoothstep(90.0, 200.0, distance));
             }
         }
     } else if (indoors && (in.code == LIT_WARM || in.code == LIT_COOL || in.code == DARK_GLASS)) {
@@ -749,7 +815,16 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         shine = 0.4;
         let warm = select(vec3<f32>(0.70, 0.86, 0.92), vec3<f32>(1.0, 0.80, 0.44), in.code == LIT_WARM);
         let on = lamps * smoothstep(0.0, 0.08, look.lamps.y * 2.2 - hash(floor(in.world.xz * 0.08)));
-        base = mix(base, warm * (0.72 + 0.28 * hash(floor(in.world.xz * 0.6))), on);
+        var bright = 0.72 + 0.28 * hash(floor(in.world.xz * 0.6));
+        if (rich > 0.5 && on > 0.0 && abs(n.y) < 0.3) {
+            // Six metres wide and a storey high, counted from the pavement.
+            let along = vec2<f32>(n.z, -n.x);
+            let place = vec2<f32>(dot(in.world.xz, along) / 6.0, (in.world.y - 0.16) / 3.2);
+            let way = vec3<f32>(dot(eye.xz, along) / 6.0, eye.y / 3.2, -dot(eye, n) / 5.0);
+            let own = floor(place) + floor(in.world.xz * abs(n.xz) * 0.25 + 0.3137);
+            bright = mix(chamber(fract(place), way, own), 0.75, smoothstep(90.0, 200.0, distance)) * 1.05;
+        }
+        base = mix(base, warm * bright, on);
         glow = on;
     } else if (in.code == GLOW) {
         glow = 1.0;
@@ -781,15 +856,19 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
             base *= 0.90 + 0.17 * noise(vec2<f32>(along * 1.1, in.world.y * 0.10 + 7.0));
         }
         base *= mix(0.72, 1.0, smoothstep(0.0, 1.8, in.world.y + 0.5 * uneven));
-    } else if (snowed < 0.97 && in.layer >= 1u && in.layer <= 2u && n.y > 0.7 && rich > 0.5) {
-        base *= 0.83 + 0.22 * noise(in.world.xz * 0.085) + 0.11 * noise(in.world.xz * 0.77 + 4.0);
-        if (in.layer == 2u) {
-            // Narrow bands of darker stone every eight metres.
-            let band = abs(fract(in.world.xz / 8.0) - 0.5);
-            base *= 1.0 - 0.07 * step(0.4845, max(band.x, band.y)) * (1.0 - smoothstep(40.0, 90.0, distance));
+    } else if (rich > 0.5 && snowed < 0.97 && n.y > 0.7) {
+        if (in.layer >= 1u && in.layer <= 2u) {
+            base *= 0.83 + 0.22 * noise(in.world.xz * 0.085) + 0.11 * noise(in.world.xz * 0.77 + 4.0);
+            if (in.layer == 2u) {
+                // Narrow bands of darker stone every eight metres.
+                let band = abs(fract(in.world.xz / 8.0) - 0.5);
+                base *= 1.0 - 0.07 * step(0.4845, max(band.x, band.y)) * (1.0 - smoothstep(40.0, 90.0, distance));
+            }
+        } else if (in.layer == GRASS) {
+            base = meadow(base, texel.g, in.world.xz, eye, distance);
+        } else if (in.layer == EARTH && all(abs(in.colour - WASTE) < vec3<f32>(0.004))) {
+            base = waste(base, texel.g, in.world.xz, distance);
         }
-    } else if (snowed < 0.97 && in.layer == GRASS && n.y > 0.7 && rich > 0.5) {
-        base = meadow(base, texel.g, in.world.xz, eye, distance);
     }
 
     // ---- what is wet mirrors `reflects` of what stands over it
@@ -797,7 +876,6 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     var tilt = vec2<f32>(0.0);
     var reflects = 0.0;
     var soft = 0.0;
-    let steep = pow(1.0 - clamp(-eye.y, 0.0, 1.0), 3.0);
     if (look.wet.x > 0.0 && !indoors && n.y > 0.7 && (in.tag & TAG_TINT) == 0u && in.code != CAR && in.code != COAT) {
         let street = (in.layer >= 1u && in.layer <= 3u) || in.code == DECAL;
         base *= 1.0 - look.wet.x * select(0.14, 0.40, street);
@@ -809,6 +887,7 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
             let rough = vec2<f32>(noise(in.world.xz * 3.3), noise(in.world.zx * 3.7 + 9.0)) - 0.5;
             tilt = rough * mix(0.16, 0.015, puddle) / (1.0 + distance * 0.06);
             if (look.wet.z > 0.0 && distance < 26.0) { tilt += ripples(in.world.xz * 1.7, seconds) * look.wet.z * mix(0.05, 0.22, puddle); }
+            let steep = pow(1.0 - clamp(-eye.y, 0.0, 1.0), 3.0);
             reflects = look.wet.x * mix(0.10 + 0.52 * steep, 0.24 + 0.70 * steep, puddle) * (1.0 - smoothstep(120.0, 240.0, distance));
         }
     }
@@ -889,7 +968,7 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     // ---- fog, thinner higher up; lamps shine through it a little further
     var fog = select(fog_at(distance), 0.0, indoors);
     fog *= 1.0 - 0.28 * smoothstep(8.0, 60.0, in.world.y) * (1.0 - fog);
-    let out = finish(mix(c, haze(eye), mix(fog, fog * fog, glow)), threshold);
+    let out = finish(mix(c, far_air(eye), mix(fog, fog * fog, glow)), threshold);
     if (look.wet.w > 0.5) {
         let thing = (in.tag & TAG_TINT) != 0u || in.code == CAR || in.code == COAT || in.code == PANE;
         return vec4<f32>(out.rgb, edge_id(n, distance, thing, in.layer == LEAF));

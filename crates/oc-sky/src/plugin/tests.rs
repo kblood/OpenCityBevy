@@ -322,7 +322,10 @@ fn the_shader_of_the_sky_is_wanted_before_the_town_is_there() {
     let mut drawn = world.query_filtered::<(&Mesh3d, Has<Warm>), (With<MeshMaterial3d<SkyMaterial>>, With<NoFrustumCulling>)>();
     world.run_system_once(warm_up).unwrap();
     let all: Vec<_> = drawn.iter(world).map(|(mesh, warm)| (mesh.0.clone(), warm)).collect();
-    let [(mesh, true)] = &all[..] else { panic!("{all:?}") };
+    // Once with dots and once blended, for these are two programs.
+    let [(mesh, true), (again, true)] = &all[..] else { panic!("{all:?}") };
+    assert_eq!(mesh, again);
+    assert_eq!(world.resource::<Assets<SkyMaterial>>().iter().filter(|(_, m)| m.alpha_mode() == AlphaMode::Blend).count(), 1);
     let mesh = world.resource::<Assets<Mesh>>().get(mesh).unwrap();
     let corners = mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap();
     assert!(corners.len() == 4 && corners.iter().all(|c| *c == [0.0; 3]), "nobody sees it");
