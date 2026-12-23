@@ -3,7 +3,7 @@
 # `police` tells every four seconds where the cars and the officers on foot are. Wrong is: an officer or a car with a goal that stays in
 # the same place at a hedge or a fence while the others move on; somebody or something in a hedge; a crew that never gets out. Look at: 1
 # officers come through the gaps of the hedges; 2 they follow through the grove; 3 the soldiers fight and the police are outside of it;
-# 4 and 5 patrol cars behind the player's; 6 they stop at the block, not in its hedges.
+# 4 and 5 patrol cars behind the player's; 6 they stop and get out in the street or at the block, not in its hedges.
 title off
 wait 2
 tap backspace 3
@@ -48,7 +48,10 @@ drive 330 252.7 11 through 9
 shot fill-police-4-chase
 drive 303 330 11 through 14
 shot fill-police-5-chase
-drive 258 240 7 to 25
+# On foot from here: after two crashes and some volleys the car burns sooner or later.
+out
+until foot 10
+roam 15
 police 20
 shot fill-police-6-block
 state
