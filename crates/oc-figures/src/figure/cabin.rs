@@ -112,13 +112,13 @@ impl Seat {
 
 impl Figure {
     /// In a car with this much room; `hips` is the usual place on the seat. `turned` is how far the wheel is turned to the left, for
-    /// the driver. Whoever sees it from their `own` eye has that where the camera is.
+    /// the driver. Whoever sees it from their `own` eye has that where the camera is, and the wheel where they see it.
     pub fn in_cabin(&mut self, hips: Vec3, turn: Quat, turned: Option<f32>, cabin: &Cabin, own: Option<&Own>) -> Seat {
-        let wheel = cabin.wheel.filter(|_| turned.is_some());
-        if let Some(own) = own.filter(|_| wheel.is_none()) {
+        if let Some(own) = own {
             let seat = Seat::own_car(own, self.frame.size);
             return seat.over_floor((turn.inverse() * (seat.hips - hips)).y - cabin.floor);
         }
+        let wheel = cabin.wheel.filter(|_| turned.is_some());
         let key = (*cabin, turned.is_some());
         let fit = match self.fits {
             Some((old, fit)) if old == key => fit,

@@ -112,6 +112,7 @@ impl Model {
         if model.schema != "opencity-bevy.car.v1" || !model.vertices.len().is_multiple_of(3) {
             return Err(format!("{}: not a car of this version", path.display()));
         }
+        crate::cab::mark_wheel(&model.id, &mut model.vertices);
         let points = model.vertices.iter().map(|v| Vec3::new(v[0], v[1], v[2]));
         let wheel = model.wheels.iter().map(|w| w[0].abs()).fold(0.0, f32::max);
         model.roof = Profile::of(&model.vertices, model.z, model.size[0]);

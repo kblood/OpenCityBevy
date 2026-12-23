@@ -21,7 +21,7 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 mod cabin;
 mod own;
 pub use cabin::{Cabin, LOCK, Wheel};
-pub use own::{EYE_IN_A_CAR, Own, RIM, WHEEL, WHEEL_LEANS};
+pub use own::{EYE_IN_A_CAR, Own, RIM, WHEEL, WHEEL_LEANS, eye_over_the_hips};
 
 /// How somebody is on their seat. The names are those of the boat files.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -76,7 +76,7 @@ impl Seat {
     }
 
     /// Where the hips of this body are, and how it is turned. Those who stand stay upright while the boat rolls under them.
-    fn root(&self, size: f32) -> Affine3A {
+    pub fn root(&self, size: f32) -> Affine3A {
         if self.perch != Perch::Stand {
             return Affine3A::from_rotation_translation(self.turn, self.hips);
         }

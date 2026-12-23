@@ -352,6 +352,8 @@ pub struct SeatEye {
     pub wheel: Option<(Vec3, f32)>,
 }
 
+/// So far down one looks who looks ahead from a seat.
+pub const RESTS: f32 = 0.05;
 /// The height of the eye over the feet, how much lower it is in a crouch, and how far ahead of the middle of the body.
 const EYES: f32 = 1.62;
 const CROUCHED: f32 = 0.42;
@@ -731,7 +733,7 @@ impl Game {
             let mut off = round(self.eye.yaw - yaw);
             if self.eye.idle > 1.1 && speed > 2.0 || self.eye.idle > 8.0 {
                 off *= 1.0 - ease(3.0);
-                self.eye.pitch += (0.05 - self.eye.pitch) * ease(2.0);
+                self.eye.pitch += (RESTS - self.eye.pitch) * ease(2.0);
             }
             self.eye.yaw = yaw + off.clamp(-ROUND, ROUND);
             let level = seat.turn * Quat::from_rotation_y(-yaw);

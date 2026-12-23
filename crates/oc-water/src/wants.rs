@@ -326,9 +326,25 @@ mod game {
         }
     }
 
+    /// The shadows of people, animals and cars, for the sand, the jetties and the decks: the list that the city's shader has at its
+    /// binding 9. **Written by core** in `PostUpdate` before `plugin::Water::Shaded`. All 0 is none.
+    #[derive(Resource, Clone, Copy, Debug)]
+    pub struct Shades(pub [UVec4; SHADE_LIST]);
+    pub const SHADE_LIST: usize = 176;
+    impl Default for Shades {
+        fn default() -> Shades {
+            Shades([UVec4::ZERO; SHADE_LIST])
+        }
+    }
+
     /// The player has learnt to hold their breath for twice as long. **Core** copies it from whoever teaches it.
     #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct Lungs(pub bool);
+
+    /// The boat whose own wheel, bar, stick or tiller is not drawn, because the player looks out of it and has one before their eyes that
+    /// is. **Core** writes it, before `Phase::Show`.
+    #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct OwnHelm(pub Option<Entity>);
 
     /// The camera is under water. **Written here** just before `Phase::Show`, also in a pause; **core** calls [`Murk::dim`] on its
     /// look before it gives it to its materials, so that quay walls and boats fade in the same green, and lays `sound` over the

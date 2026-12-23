@@ -529,6 +529,21 @@ fn position_world_to_clip(p: vec3<f32>) -> vec4<f32> { return vec4<f32>(p, 1.0);
     assert_eq!(module.entry_points.len(), 2);
 }
 
+/// The city leaves out the round shadow of whatever has a real one, so sand and jetties have to show that, and the same one.
+#[test]
+fn the_beach_takes_the_shadows_of_what_moves() {
+    let (city, water) = (include_str!("../../../assets/sky/retro.wesl"), include_str!("../../../assets/water/water.wesl"));
+    for name in ["shade_cell", "from_middle", "moving_shade"] {
+        let from = city.find(&format!("\nfn {name}(")).unwrap();
+        let whole = &city[from..from + city[from..].find("\n}").unwrap()];
+        assert!(water.contains(whole), "the water has another {name}");
+    }
+    assert!(water.contains(&format!("@binding(3) var<uniform> shades: array<vec4<u32>, {SHADE_LIST}>;")));
+    // On the ground, in Middle and High only: in Low all keep their round ones.
+    let (dry, light) = (water.find("if (look.beam_dir.w > 0.5 && in.code != FOAM").unwrap(), water.find("moving_shade(in.world)").unwrap());
+    assert!(dry < light && !water[dry..light].contains("BED"));
+}
+
 #[test]
 fn the_shader_has_the_same_islands_and_the_same_wetland() {
     use oc_city::outland::{ISLES, LIGHTHOUSE, MARSH, MOUTH};

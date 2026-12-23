@@ -250,6 +250,8 @@ const TAG_FUR: u32 = 1u;
 const OWN_FROM: f32 = 0.25;
 const OWN_NEAR: vec2<f32> = vec2<f32>(1.1, -0.25);
 const OWN_FAR: vec2<f32> = vec2<f32>(2.0, -0.13);
+// And its own steering wheel, whose texture coordinates begin here: `cab::mark_wheel`. The one that src/cab.rs draws is in sight.
+const OWN_WHEEL: f32 = 1.5;
 
 struct Vertex {
     @builtin(instance_index) instance: u32,
@@ -618,6 +620,7 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     if (car && (in.tag & TAG_SEE_THROUGH) != 0u && in.own.y > OWN_FROM && in.own.y < OWN_FAR.x) {
         if (in.own.x > select(OWN_FAR.y, OWN_NEAR.y, in.own.y < OWN_NEAR.x)) { discard; }
     }
+    if (car && (in.tag & TAG_SEE_THROUGH) != 0u && in.uv.x > OWN_WHEEL) { discard; }
     // The player looks out of this car: its glass is open, from both sides.
     if ((in.code == INSIDE || ((in.tag & TAG_SEE_THROUGH) != 0u && (in.code == CAR || in.code == COAT))) && is_glass(texel)) { discard; }
     if ((in.tag & TAG_SEE_THROUGH) != 0u && in.code != CAR && in.code != COAT && threshold > distance * 1.1 - 0.35) { discard; }

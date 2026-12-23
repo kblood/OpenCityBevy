@@ -1,6 +1,8 @@
 //! What this crate needs or offers that `oc-contract` does not have yet, and who answers it. All of it may be missing.
 
+use crate::figure::Seat;
 use bevy::prelude::*;
+use glam::Affine3A;
 
 pub use crate::{
     figure::{Cabin, Carries, Holds, Own, Perch, Wheel},
@@ -76,6 +78,17 @@ pub struct Rides {
     pub hands: [Vec3; 2],
     pub feet: [Vec3; 2],
     pub torso_lean: f32,
+}
+impl Rides {
+    pub fn sat(&self) -> Seat {
+        let Rides { pose, seat, turn, hands, feet, torso_lean } = *self;
+        Seat { perch: pose, hips: seat, turn, hands: Some(hands), feet, lean: torso_lean, bows: 0.0 }
+    }
+    /// The frame that the body has, from its hips: that of the seat, but who stands stays upright while the boat rolls. `OwnEyes::eye`
+    /// is in this one.
+    pub fn root(&self) -> Affine3A {
+        self.sat().root(1.0)
+    }
 }
 
 /// How somebody on foot holds themselves who does something of their own: they lie on a towel, dance, sweep, stand on a board. All in

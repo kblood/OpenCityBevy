@@ -207,7 +207,7 @@ pub(super) fn figures(mut commands: Commands, mut wet: Wet, mut riders: Query<(E
 }
 
 /// How somebody on a boat's seat sits and holds on.
-pub(super) fn holds(r: &Rider) -> Rides {
+pub(crate) fn holds(r: &Rider) -> Rides {
     let pose = match r.pose {
         Pose::Sit => Perch::Sit,
         Pose::Astride => Perch::Astride,
