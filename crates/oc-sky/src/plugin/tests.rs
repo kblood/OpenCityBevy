@@ -339,7 +339,7 @@ fn the_shader_of_the_sky_is_wanted_before_the_town_is_there() {
 #[test]
 fn what_shines_round_the_signs_is_blended_where_the_picture_may_cost_that() {
     let mut app = app("sheer");
-    app.init_resource::<Assets<Mesh>>().init_resource::<Assets<Image>>().init_resource::<Assets<SkyMaterial>>();
+    app.init_resource::<Assets<Mesh>>().init_resource::<Assets<Image>>().init_resource::<Assets<SkyMaterial>>().init_resource::<Live>();
     let world = app.world_mut();
     let mut streets = world.resource_mut::<Streets>();
     let patches = &mut streets.signs.as_mut().unwrap().patches;
@@ -375,5 +375,29 @@ fn what_shines_round_the_signs_is_blended_where_the_picture_may_cost_that() {
             let of = world.resource::<Assets<SkyMaterial>>().get(&material.0).unwrap();
             assert_eq!(of.soft, sheer && soft, "quality {quality}, outlines {outline}");
         }
+        let live = world.resource::<Live>();
+        assert_eq!([false, true].map(|soft| live.of(soft).rows[6].w), [0.0, 1.0], "the shader is told which of the two it is");
+        assert_eq!(live.of(true).rows[8].w, quality as f32, "and has the numbers of this frame");
+    }
+}
+
+/// Else the card would draw nothing with it.
+#[test]
+fn the_material_binds_what_the_shader_asks_for() {
+    let shader = include_str!("../../../../assets/sky/sky.wesl");
+    let entries = layout();
+    assert_eq!(shader.matches("@binding(").count(), entries.len());
+    for e in entries {
+        let asked = shader.split_once(&format!("@binding({})", e.binding)).expect("a binding too many").1;
+        let asked = asked.split(';').next().unwrap();
+        let fits = match e.ty {
+            BindingType::Buffer { min_binding_size, .. } => {
+                asked.contains("var<uniform>") && min_binding_size.map(|s| s.get()) == Some(BLOCK as u64 * 16)
+            }
+            BindingType::Texture { view_dimension: TextureViewDimension::D2, .. } => asked.contains("texture_2d<f32>"),
+            BindingType::Sampler(_) => asked.ends_with("sampler"),
+            _ => false,
+        };
+        assert!(fits, "{}: {asked}", e.binding);
     }
 }
