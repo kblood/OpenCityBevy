@@ -148,3 +148,4 @@ play/fuel-cash.txt 300
 play/quality.txt 240
 play/snow.txt 300
 play/crash-replay.txt 300
+play/first-picture.txt 120

@@ -1,0 +1,44 @@
+# The very first picture after the loading screen, and right after it all that could want a shader of its own: the outlines, rain, snow,
+# the bay and the night. Then the feet of somebody under street lamps, in the three qualities. The step `shaders` fails when one of the
+# game's own shaders was built only now, or was not ready in time. Under a minute.
+#   node scripts/smoke.mjs --play scripts/play/first-picture.txt --limit 120 --out test-results/first-picture
+# A driver keeps what it has built once. On Linux MESA_SHADER_CACHE_DISABLE=true makes every start the first one of a new version: before
+# the loading screen waited for the shaders, 01-first could be black then.
+shot 01-first
+tap backspace 3
+title off
+guard
+size 2
+quality 2
+lines on
+wait 0.2
+shot 02-outlines
+lines off
+weather rain
+wait 0.2
+shot 03-rain
+weather snow
+wait 0.2
+shot 04-snow
+weather clear
+place 641 -300 90
+wait 0.2
+shot 05-beach
+hour 22.5
+wait 0.2
+shot 06-night
+
+# ---- under street lamps: in High and Middle the ground is dark at the feet and under the cars, in Low there is the disc of dots
+place 250 256 270
+wait 2
+shot 07-lamp-high
+quality 1
+wait 0.5
+shot 08-lamp-middle
+quality 0
+wait 0.5
+shot 09-lamp-low
+quality 2
+place -88 -440 180
+wait 2
+shot 10-station
