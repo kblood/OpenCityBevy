@@ -11,9 +11,9 @@ tap e
 reach 6 get into the milk van
 onto 45 race the old record
 shot milk-van
-drive 300 -301.7 17 through 30
+drive 300 -301.7 17 through 45
 drive 400 -301.7 17 through 40
-drive 420 -402.7 17 through 70
+drive 420 -402.7 17 through 90
 drive 351 -402.7 17 through 30
 state
 drive 201 -402.7 17 through 40
