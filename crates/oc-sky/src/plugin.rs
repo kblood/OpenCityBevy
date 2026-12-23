@@ -654,7 +654,7 @@ impl Paved {
     }
 }
 
-fn open_town(town: Res<Town>, mut streets: ResMut<Streets>, mut posts: ResMut<Posts>) {
+fn open_town(town: Res<Town>, mut streets: ResMut<Streets>, mut posts: ResMut<Posts>, materials: Option<Res<Assets<SkyMaterial>>>) {
     let roads = Roads::read(&town.folder).unwrap_or_else(|e| {
         warn!("no street names, traffic signs or signals: {e}");
         Roads::default()
@@ -669,11 +669,13 @@ fn open_town(town: Res<Town>, mut streets: ResMut<Streets>, mut posts: ResMut<Po
         Vec::new()
     }));
     let layout = signals::layout(&town.city, &roads);
-    let signs = signs::build(&town.city, &town.solids, &roads, &boards, &layout);
+    let mut signs = signs::build(&town.city, &town.solids, &roads, &boards, &layout);
     let [boards, names, traffic, billboards] = signs.count;
     info!("signs: {boards} boards, {names} street names, {traffic} traffic signs, {billboards} billboards");
-    posts.0 = signs.solids.clone();
-    *streets = Streets { roads, layout, signs: Some(signs), paved: Paved::plan(&town.city) };
+    posts.0 = std::mem::take(&mut signs.solids);
+    // Without a renderer nobody asks for the meshes and the picture on them, eight megabytes.
+    let signs = materials.is_some().then_some(signs);
+    *streets = Streets { roads, layout, signs, paved: Paved::plan(&town.city) };
 }
 
 fn street_name(view: Res<View>, time: Res<Time>, streets: Res<Streets>, mut here: ResMut<Here>, mut wait: Local<f32>) {
