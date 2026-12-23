@@ -286,18 +286,22 @@ pub struct Parks {
 pub enum Turning {
     /// It is not there yet, or somebody is in its way.
     Waits,
-    /// It drives on as if nothing had been.
-    Not,
+    /// It drives on as if nothing had been, and why.
+    Not(&'static str),
     Goes(Trip),
 }
 impl Parks {
-    /// This car slows down for the mouth from now on, if it can do so in time.
-    pub fn new(street: &mut Street, id: u32, place: usize, at: &Place, bay: Bay, size: Size) -> Option<Parks> {
-        street.leave_at(id, at.lane, at.turns_at(size).1, PACE).then_some(Parks { place, bay, size, waited: 0.0 })
+    /// This car slows down for the mouth from now on, if it can do so in time; if not, why.
+    pub fn new(street: &mut Street, id: u32, place: usize, at: &Place, bay: Bay, size: Size) -> Result<Parks, &'static str> {
+        street.leave_at(id, at.lane, at.turns_at(size).1, PACE)?;
+        Ok(Parks { place, bay, size, waited: 0.0 })
     }
     /// One moment of its way to the mouth. `me` is the car's own mark among the things.
     pub fn step(&mut self, street: &mut Street, id: u32, place: &Place, things: &[Thing], me: u64, dt: f32) -> Turning {
-        let Some(c) = street.car(id).filter(|_| street.leaves(id)) else { return Turning::Not };
+        if let Err(why) = street.leaves(id) {
+            return Turning::Not(why);
+        }
+        let Some(c) = street.car(id) else { return Turning::Not("no car in that lane") };
         let turns = place.turns_at(self.size).1;
         let left = turns - c.s;
         if c.speed < 0.5 && left < 8.0 || self.waited > 0.0 {
@@ -305,7 +309,7 @@ impl Parks {
         }
         if self.waited > TURNS_WITHIN {
             street.stay(id);
-            return Turning::Not;
+            return Turning::Not("somebody was in the way");
         }
         if left > 7.0 {
             return Turning::Waits;
@@ -313,7 +317,7 @@ impl Parks {
         let rear = c.at - c.forward * self.size.base / 2.0;
         let Some(way) = place.way_in(self.bay, self.size, rear) else {
             street.stay(id);
-            return Turning::Not;
+            return Turning::Not("too late for the bend");
         };
         let gate = way.along(place.corner + place.into * WIDE);
         let trip = Trip { way, size: self.size, done: 0.0, speed: c.speed, out: false, gate, back: false, waited: 0.0, stood: 0.0 };
@@ -574,7 +578,7 @@ mod tests {
             match parks.step(&mut s, id, &place, &[], 1, DT) {
                 Turning::Goes(t) => trip = Some(t),
                 Turning::Waits => {}
-                Turning::Not => panic!("nobody is in its way"),
+                Turning::Not(why) => panic!("nobody is in its way: {why}"),
             }
         }
         let car = s.take(id).unwrap();
@@ -601,20 +605,20 @@ mod tests {
         let (mut s, place) = town();
         let (id, mut parks) = comes(&mut s, &place);
         let there = [thing(Kind::Walker, place.mouth() - place.into * 3.0, Vec2::X, Vec2::splat(0.3))];
-        let (mut stood, mut told) = (0.0, false);
+        let (mut stood, mut told) = (0.0, "");
         for _ in 0..(40.0 / DT) as usize {
             s.step(DT, &there, &[]);
             let Some(c) = s.car(id) else { break };
             stood += if c.speed < 0.3 && c.s < place.s { DT } else { 0.0 };
-            if !told {
+            if told.is_empty() {
                 match parks.step(&mut s, id, &place, &there, 1, DT) {
                     Turning::Goes(_) => panic!("somebody stands there"),
                     Turning::Waits => {}
-                    Turning::Not => told = true,
+                    Turning::Not(why) => told = why,
                 }
             }
         }
-        assert!(told && stood < TURNS_WITHIN + 1.5, "{stood} s");
+        assert!(told == "somebody was in the way" && stood < TURNS_WITHIN + 1.5, "{stood} s: {told}");
         assert!(s.car(id).is_none_or(|c| c.edge != place.lane || c.s > place.s + 5.0), "it drives on");
     }
 
@@ -625,12 +629,14 @@ mod tests {
         let (_, size) = hatch();
         let (at, way) = s.graph.edges[place.lane].path.sample(place.turns_at(size).1 - 20.0);
         let wreck = [thing(Kind::Car, at, way, Vec2::new(1.0, 2.1))];
-        let mut told = false;
+        let mut told = "";
         for _ in 0..(60.0 / DT) as usize {
             s.step(DT, &wreck, &[]);
-            told = told || matches!(parks.step(&mut s, id, &place, &wreck, 1, DT), Turning::Not);
+            if let ("", Turning::Not(why)) = (told, parks.step(&mut s, id, &place, &wreck, 1, DT)) {
+                told = why;
+            }
         }
-        assert!(told, "it still means to turn in");
+        assert_eq!(told, "stood behind something");
         let past = |c: &Car| c.edge != place.lane || (c.at - at).dot(way) > 5.0;
         assert!(s.car(id).is_none_or(past), "it stands at {} m", s.car(id).unwrap().s);
     }
@@ -642,7 +648,7 @@ mod tests {
         s.step(DT, &[], &[]);
         s.halt(id, 4.0);
         s.step(DT, &[], &[]);
-        assert!(matches!(parks.step(&mut s, id, &place, &[], 1, DT), Turning::Not));
+        assert!(matches!(parks.step(&mut s, id, &place, &[], 1, DT), Turning::Not("was asked to wait")));
     }
 
     #[test]
@@ -656,10 +662,10 @@ mod tests {
         let police = [Thing { siren: true, empty: false, velocity: c.forward * 18.0, ..police }];
         s.step(DT, &police, &[]);
         s.step(DT, &police, &[]);
-        assert!(matches!(parks.step(&mut s, id, &place, &police, 1, DT), Turning::Not));
+        assert!(matches!(parks.step(&mut s, id, &place, &police, 1, DT), Turning::Not("a siren")));
         // And it does not begin while one is near, nor does anybody come out.
         let (_, size) = hatch();
-        assert!(Parks::new(&mut s, id, 0, &place, parks.bay, size).is_none());
+        assert!(Parks::new(&mut s, id, 0, &place, parks.bay, size).is_err());
         let trip = place.leave(parks.bay, size).unwrap();
         assert!(!trip.gap(&place, &s, &police, 1) && trip.gap(&place, &Street::new(test_town::grid(), &[], 1), &[], 1));
     }

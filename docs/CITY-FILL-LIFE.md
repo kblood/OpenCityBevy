@@ -48,4 +48,6 @@ down for a metre of its lane, and `lane_free` tells whether somebody may come in
   smallest car parks that is all of them.
 
 A car that stands for 30 s on its way writes a line like those of the street, so `stoodForLong` counts it. The log also has a line for
-each car that has parked and each that has come out.
+each car that has parked, each that has come out, and each that gave up turning in, with the reason. A car needs some 40 m of its lane
+to make up its mind and slow down, so nobody turns in at 185,150, whose way in is 26 m behind a junction, and only slow cars do at
+132,47, 266,102 and 180,216.
