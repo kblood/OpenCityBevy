@@ -1,6 +1,7 @@
 //! Joins the crash replay. The tape gets what only core knows of a car: its wheels, its lean and its dents. And the replay gets its
 //! stage: stand-ins drive the last seconds again, under the lens of photo mode, while the game stands still. Whatever is lent for a
-//! picture is given back at the start of the next frame, and nobody of the game is moved, so it goes on exactly as it was.
+//! picture is given back at the start of the next frame, and nobody of the game is moved, so it goes on exactly as it was. Only whoever
+//! comes back into a car that burns has a little more time to get out of it.
 
 use super::scenes::Movable;
 use crate::{
@@ -46,6 +47,11 @@ const NEAR: [usize; 2] = [16, 12];
 const NEAR_BY: f32 = 80.0;
 /// The front wheels turn so far, in radians, at full lock.
 const LOCK: f32 = 0.6;
+/// Whoever sits in a burning car when the replay is over has at least so many seconds before it blows up, and is told so. That goes
+/// before almost every other line.
+const ESCAPE: f32 = 6.0;
+const ESCAPE_RANK: u8 = 50;
+const ESCAPE_LINE: &str = "{enter}  GET OUT, IT IS BURNING";
 
 pub struct RewatchJoin;
 impl Plugin for RewatchJoin {
@@ -62,6 +68,7 @@ impl Plugin for RewatchJoin {
                     look.after(Rewatch::Direct).before(Between::Begin),
                     details.run_if(game).in_set(Phase::React).after(Rewatch::Record),
                     (gather, play, lend).chain().run_if(game).after(Between::Begin).before(Phase::Think),
+                    escape.in_set(Phase::Think),
                     // The sequences have put theirs away by then.
                     show.after(Phase::Think).before(Phase::Show),
                     leave_out.after(Phase::Show),
@@ -500,6 +507,37 @@ fn give_back(mut lent: ResMut<Lent>, mut clock: ResMut<Clock>, mut seen: Query<&
         if let Ok(mut now) = seen.get_mut(e) {
             *now = was;
         }
+    }
+}
+
+// ---- and out ------------------------------------------------------------------------------------------------------------
+
+/// The first moment of the game after a replay, and then until the player is out of the burning car.
+fn escape(
+    showing: Res<Showing>,
+    me: Query<&Seated, With<Player>>,
+    mut cars: Query<&mut Damage, Without<Cast>>,
+    mut prompt: ResMut<Prompt>,
+    // The last replay that is over, and the car they were in then.
+    (mut over, mut burning): (Local<u32>, Local<Option<Entity>>),
+) {
+    if showing.on {
+        return;
+    }
+    let car = me.single().ok().map(|s| s.car);
+    if *over != showing.number {
+        (*over, *burning) = (showing.number, car);
+        if let Some(mut damage) = car.and_then(|c| cars.get_mut(c).ok()).filter(|d| d.on_fire()) {
+            damage.hold_off(ESCAPE);
+        }
+    }
+    if burning.is_none() {
+        return;
+    }
+    if *burning == car && car.is_some_and(|c| cars.get(c).is_ok_and(Damage::on_fire)) {
+        prompt.offer(ESCAPE_RANK, ESCAPE_LINE);
+    } else {
+        *burning = None;
     }
 }
 
