@@ -227,6 +227,8 @@ impl Wagon {
 /// What the player at the keys can see and know.
 /// Metres between two cars when one goes round the other.
 const ROOM: f32 = 0.9;
+/// Seconds within the same six metres before a driver who wants to get on puts themselves back on the street.
+const HELD_UP: f32 = 30.0;
 
 /// On which side a car gets round one that stands before it: 1 left, -1 right, the left first; none when both are taken. `others` are
 /// the cars and people near, with half their width; `open` tells whether no wall or tree is on the way to a place.
@@ -354,6 +356,8 @@ struct Play {
     driver: Driver,
     road_to: Vec2,
     road_at: f64,
+    /// Where the car it drives has been held up, and for how many seconds.
+    held_up: (Vec2, f32),
     steer: f32,
     gas: f32,
     /// Seconds behind something that stands, and the way round it: what, on which side, since when.
@@ -576,6 +580,17 @@ impl Play {
                 hands.keys.push(KeyCode::Space);
             }
             return true;
+        }
+        // Wedged in, a player presses the key that puts them back on the street. The log tells, as it may be the traffic's fault.
+        if pace < 2.0 || pose.at.distance(self.held_up.0) > 6.0 {
+            self.held_up = (pose.at, 0.0);
+        }
+        self.held_up.1 += w.dt;
+        if self.held_up.1 > HELD_UP {
+            self.say(w.clock.seconds, format!("HELD UP for {HELD_UP} s at {:.0}, back to the street with U", pose.at));
+            hands.keys.push(KeyCode::KeyU);
+            (self.held_up.1, self.behind, self.round, self.driver) = (0.0, 0.0, None, Driver::default());
+            return false;
         }
         // Whatever stands or drives in front.
         let mut gap = 99.0f32;
@@ -2734,6 +2749,7 @@ impl Plugin for PlayPlugin {
                 driver: Driver::default(),
                 road_to: Vec2::splat(f32::MAX),
                 road_at: 0.0,
+                held_up: (Vec2::ZERO, 0.0),
                 steer: 0.0,
                 behind: 0.0,
                 crash: None,
