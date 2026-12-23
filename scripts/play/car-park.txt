@@ -1,5 +1,5 @@
 # With a car off the street into a car park, once round the bays in its middle, and out again at the same gate (docs/CITY-FILL.md).
-#   node scripts/smoke.mjs --play scripts/play/car-park.txt --limit 150 --out test-results/car-park
+#   node scripts/smoke.mjs --play scripts/play/car-park.txt --limit 260 --out test-results/car-park
 # The car park at 229 410.5 looks north to the street at z 379.6: gate at 229 394, lanes at z 402.5 and 418.5, open strips at x 208.5 and
 # 249.5. Look at: 1 the arrows and the gate, 2 cars in their bays and a free lane, 3 the way out to the street.
 wait 2
@@ -38,4 +38,25 @@ state
 drive 233 384 4 through
 drive 262 381.2 9
 shot car-park-4-back-on-the-street
+state
+
+# ---- in and out at a gate that had a kerb parking place across it: 241 235.5, to the street at z 252.7
+park 285 251 270
+wait 1
+drive 253 251 9 through
+drive 243 247 5 through
+drive 241 238 5 through
+drive 239.5 229.5 4 through
+shot car-park-5-second-gate
+drive 233.5 226.5 4 through
+drive 232 219 4 through
+drive 234.5 211.8 4 through
+drive 247.5 211.5 4 through
+drive 250 218 4 through
+drive 247.5 226 4 through
+drive 242 229.5 4 through
+drive 241 238 5 through
+drive 239 246.5 5 through
+drive 232 251 6 through
+drive 200 251 9
 state
