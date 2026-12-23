@@ -628,7 +628,7 @@ fn pages_open_change_things_and_close() {
         };
     }
     pages.show(Page::Title);
-    assert_eq!(press!(Nav::Accept, &[]), None, "nothing to continue");
+    assert_eq!(press!(Nav::Accept, &[]), Some(Do::NewGame), "nothing to continue");
     assert_eq!(press!(Nav::Accept, &saves), Some(Do::Continue));
     assert_eq!(press!(Nav::Cancel, &saves), None, "the title stays");
     press!(Nav::Down, &saves);
@@ -661,6 +661,34 @@ fn pages_open_change_things_and_close() {
     let mut desk = Desk { settings: &mut settings, bindings: &mut bindings, saves: &saves, no_save: "" };
     assert_eq!(pages.caught(Caught::Chord(Chord::parse("I").unwrap()), &mut desk), Some(Do::Changed));
     assert_eq!((bindings.label("forward", Side::Keys), pages.capture.is_none()), ("I".into(), true));
+}
+
+#[test]
+fn a_page_opens_at_the_first_row_that_can_be_chosen() {
+    let (mut settings, mut bindings) = (Settings::default(), Bindings::default());
+    let [good, bad] = [true, false].map(|good| saves().into_iter().find(|s| s.good == good).unwrap());
+    let mut chosen = |saves: &[SaveSlot], page: Page, navs: &[Nav]| {
+        let mut desk = Desk { settings: &mut settings, bindings: &mut bindings, saves, no_save: "" };
+        let mut pages = Pages::default();
+        pages.show(page);
+        navs.iter().for_each(|n| _ = pages.press(*n, &mut desk));
+        let sheet = pages.sheet(&desk).unwrap();
+        assert!(!sheet.rows[sheet.chosen].greyed, "{page:?}");
+        sheet.rows[sheet.chosen].text.clone()
+    };
+    assert_eq!(chosen(&[], Page::Title, &[]), "New game");
+    assert_eq!(chosen(std::slice::from_ref(&bad), Page::Title, &[]), "New game");
+    assert_eq!(chosen(std::slice::from_ref(&good), Page::Title, &[]), "Continue");
+    // From there on, past what is greyed and round.
+    assert_eq!(chosen(&[], Page::Title, &[Nav::Down]), "Watch the intro");
+    assert_eq!(chosen(&[], Page::Title, &[Nav::Up]), "Quit");
+    assert_eq!(chosen(&[], Page::Title, &[Nav::Up, Nav::Down]), "New game");
+    assert_eq!(chosen(&[], Page::Title, &[Nav::PageDown, Nav::PageUp]), "New game");
+    // The newest save is damaged.
+    assert_eq!(chosen(&[bad, good.clone()], Page::Load, &[]), good.text);
+    for page in [Page::Pause, Page::Settings, Page::Controls, Page::Help].into_iter().chain(SECTIONS.map(Page::Section)) {
+        chosen(&[], page, &[]);
+    }
 }
 
 #[test]

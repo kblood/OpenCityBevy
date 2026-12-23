@@ -487,7 +487,6 @@ impl Pages {
             return self.note.clone();
         }
         match item {
-            Some(Item::Continue) if !desk.saves.iter().any(|s| s.good) => "No saved game yet.".into(),
             Some(Item::Photo) => "The city stands still for your picture.".into(),
             Some(Item::Save) => desk.no_save.into(),
             Some(Item::Set(set)) => set_note(*set).into(),
@@ -504,9 +503,16 @@ impl Pages {
         }
     }
 
+    /// The open page and its chosen row. A page opens at its first row, or where that cannot be chosen at the first one that can.
+    fn top(&self, desk: &Desk) -> Option<(Page, usize)> {
+        let &(page, chosen) = self.stack.last()?;
+        let first = || self.items(page, desk).iter().position(|i| !self.row(page, *i, desk).greyed).unwrap_or(0);
+        Some((page, if chosen == 0 { first() } else { chosen }))
+    }
+
     /// The open page as a list; `None` for the map and when nothing is open.
     pub fn sheet(&self, desk: &Desk) -> Option<Sheet> {
-        let &(page, chosen) = self.stack.last().filter(|s| s.0 != Page::Map)?;
+        let (page, chosen) = self.top(desk).filter(|s| s.0 != Page::Map)?;
         let items = self.items(page, desk);
         let title = match page {
             Page::Title => "",
@@ -559,7 +565,7 @@ impl Pages {
     }
 
     pub fn press(&mut self, nav: Nav, desk: &mut Desk) -> Option<Do> {
-        let &(page, chosen) = self.stack.last()?;
+        let (page, chosen) = self.top(desk)?;
         if page == Page::Map || self.capture.is_some() {
             return None;
         }
