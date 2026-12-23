@@ -48,7 +48,7 @@
 //! - `follow seconds [skip]`: does what the map asks until the mission or the job is over; with `skip` the car is set down
 //!   shortly before each goal
 //! - `until what seconds`: `dead alive stars:N nostars menu nomenu goal nogoal setback foot car` ends the run's step early;
-//!   `until rescue s`: stands there until an ambulance, a fire engine or a tow truck is within 60 m
+//!   `until rescue s`: stands there until an ambulance, a fire engine or a tow truck is within 80 m, from where a crew walks
 //! - `prowl hideout/mark|x y z [run]`: through a hideout past the eyes of its guards, or running; `face x y z s`: looks at a place
 //! - `expect alarmed|calm|lift|ride|riders s`: waits for the people of the hideout; `put x y z [degrees]`
 //! - `expect passed x z [s]`: waits until one of them has stood there and gone on
@@ -1919,7 +1919,7 @@ fn act(
                 "foot" => w.me.seated.is_none(),
                 "car" => w.me.seated.is_some(),
                 "slow" => w.velocity.length() < 0.5,
-                "rescue" => w.cars.iter().any(|c| c.sent && c.at.distance(w.me.at) < 60.0),
+                "rescue" => w.cars.iter().any(|c| c.sent && c.at.distance(w.me.at) < 80.0),
                 "lies" => w.cars.iter().any(|c| tipped == Some(c.id) && c.lies),
                 "stands" => w.cars.iter().any(|c| tipped == Some(c.id) && !c.lies),
                 "film" => look.showing.on,
