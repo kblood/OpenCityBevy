@@ -242,4 +242,7 @@ streets by themselves; it has no numbers from before this round.
   pane and every large dark opening with a smooth outline of its own. And a texel is 3.5 cm large, so on a face seen from the side it was
   a stair: where a texel is wider than a dot, the shader looks at the nine round the place and takes the colour that has most of it. That
   holds for every car, painted, dented or with broken glass.
-- `scripts/play/faces-cars.txt` shows both, `scripts/play/crowd-cost.txt` measures them.
+- `scripts/play/faces-cars.txt` shows both, `scripts/play/crowd-cost.txt` measures them. Old and new back to back on a Radeon RX 7900 XTX,
+  two runs each, ms on the card for the whole picture: a crowd 0.409 and 0.409 on High, 0.345 and 0.346 on Low; a row of cars 0.403 and
+  0.402; a street 0.493 and 0.496. The first try kept the nine texels in an array and made the opaque pass a seventh dearer in every
+  scene, also without a car or a face in it: no array in that shader without measuring.
