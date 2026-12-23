@@ -1506,6 +1506,7 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
             radius: map_radius(speed, flat(at), search),
             round: settings.round_map,
             turning: settings.turn_map,
+            contrast: settings.contrast,
             marks: &marks(hud, game.blips.as_deref(), settings),
             route: &mut hud.gps.route.iter().flat_map(|r| r.ahead()),
             route_ink: route_ink(&hud.gps),

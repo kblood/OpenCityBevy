@@ -316,6 +316,8 @@ pub struct SmallMapInput<'a> {
     pub radius: f32,
     pub round: bool,
     pub turning: bool,
+    /// Marks have a white edge.
+    pub contrast: bool,
     pub marks: &'a [Mark],
     pub route: &'a mut dyn Iterator<Item = Vec2>,
     pub route_ink: Ink,
@@ -333,6 +335,30 @@ pub fn map_radius(speed: f32, at: Vec2, search: Option<Search>) -> f32 {
 /// The most marks on the small map, and of them the most at its rim.
 const SMALL_MARKS: usize = 14;
 const SMALL_PINNED: usize = 5;
+/// How wide a mark with a white edge is, and so how far apart two of them are.
+const EDGED: i32 = 9;
+
+/// Room for the player at `me` and for the marks that always stay: these move just far enough from the player and from each other,
+/// to where it `fits`. What else is that near the player goes.
+fn make_room(marks: &mut Vec<(i32, i32, Icon, bool, f32)>, me: (i32, i32), fits: impl Fn(i32, i32) -> bool) {
+    let on = |p: (i32, i32), q: (i32, i32)| (p.0 - q.0).abs() < EDGED && (p.1 - q.1).abs() < EDGED;
+    marks.retain(|m| m.2.stays() || !on((m.0, m.1), me));
+    // The goal first, then the player's own marker.
+    marks.sort_by_key(|m| (!m.2.stays(), m.2 == Icon::Marker));
+    let mut taken = vec![me];
+    for m in marks.iter_mut().take_while(|m| m.2.stays()) {
+        let free = |p: (i32, i32)| !taken.iter().any(|t| on(p, *t));
+        if !free((m.0, m.1)) {
+            let reach = -2 * EDGED..=2 * EDGED;
+            let near = reach.clone().flat_map(|y| reach.clone().map(move |x| (x, y)));
+            let places = near.map(|(x, y)| (x * x + y * y, m.0 + x, m.1 + y));
+            if let Some((_, x, y)) = places.filter(|(_, x, y)| fits(*x, *y) && free((*x, *y))).min() {
+                (m.0, m.1) = (x, y);
+            }
+        }
+        taken.push((m.0, m.1));
+    }
+}
 
 impl SmallMap {
     pub fn new(place: Area, i: SmallMapInput) -> SmallMap {
@@ -350,9 +376,10 @@ impl SmallMap {
         let view = Flat { centre: (i.at * scale).round() / scale, mid, scale, up };
         let rim = half - 4.0;
         let round = |p: (f32, f32)| (p.0.round() as i32, p.1.round() as i32);
+        let off = |x: f32, y: f32| if i.round { x.hypot(y) } else { x.abs().max(y.abs()) };
         let pin = |p: (f32, f32)| {
             let (x, y) = (p.0 - mid.0, p.1 - mid.1);
-            let far = if i.round { x.hypot(y) } else { x.abs().max(y.abs()) };
+            let far = off(x, y);
             let k = if far > rim { rim / far } else { 1.0 };
             (far > rim, (mid.0 + x * k, mid.1 + y * k))
         };
@@ -361,7 +388,11 @@ impl SmallMap {
             let (out, p) = pin(view.dot(m.at));
             (!out || m.far).then(|| (round(p).0, round(p).1, m.icon, out, m.at.distance_squared(i.at)))
         });
-        let marks = thin(marks.collect(), 5, SMALL_MARKS, SMALL_PINNED);
+        let mut marks: Vec<_> = marks.collect();
+        if i.contrast {
+            make_room(&mut marks, (mid.0 as i32, mid.1 as i32), |x, y| off(x as f32 - mid.0, y as f32 - mid.1) <= rim);
+        }
+        let marks = thin(marks, if i.contrast { EDGED } else { 5 }, SMALL_MARKS, SMALL_PINNED);
         let mut route = Vec::new();
         let mut was_near = true;
         for p in i.route {
@@ -389,6 +420,11 @@ impl SmallMap {
             grounds: i.grounds.iter().filter(|s| s.at.distance(i.at) < s.radius + radius * 1.5).map(|s| ring(*s)).collect(),
             north: round(north),
         }
+    }
+
+    /// The marks and their middles, the most important last.
+    pub fn marks(&self) -> &[(i32, i32, Icon)] {
+        &self.marks
     }
 
     fn draw(&self, c: &mut Canvas, a: Area, city: &CityMap) {
