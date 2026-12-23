@@ -123,7 +123,7 @@ fn snap(mut take: MessageReader<camera::Take>, lens: Res<camera::Lens>, mut snap
 
 fn clothe(mut commands: Commands, stage: Res<Stage>, naked: Query<Entity, (With<BirdMesh>, Without<MeshMaterial3d<Retro>>)>) {
     for e in &naked {
-        commands.entity(e).try_insert(MeshMaterial3d(stage.retro.clone()));
+        commands.entity(e).try_insert(crate::look::furred(&stage.retro));
     }
 }
 

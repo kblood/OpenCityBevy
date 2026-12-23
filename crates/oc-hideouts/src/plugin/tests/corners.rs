@@ -100,6 +100,21 @@ fn a_weapon_is_warned_about_then_fought_and_two_friends_come_once() {
 }
 
 #[test]
+fn one_of_those_who_stand_there_speaks_the_warning() {
+    let (_, mut game) = Game::corner("crate");
+    game.run(3.0);
+    game.app.world_mut().resource_mut::<Messages<Utter>>().clear();
+    game.arm("pistol");
+    let mut uttered = vec![];
+    for _ in 0..(1.0 / DT) as i32 {
+        game.run(DT);
+        uttered.extend(game.app.world_mut().resource_mut::<Messages<Utter>>().drain());
+    }
+    // The Tide warns without raising its voice: no exclamation mark on the screen, but heard all the same.
+    assert!(matches!(uttered[..], [u] if u.what == Cue::Threat && game.stand(1).contains(&u.who)), "{uttered:?}");
+}
+
+#[test]
 fn a_corner_that_was_won_stays_quiet_and_is_saved_so() {
     let (i, mut game) = Game::corner("crate");
     let (all, me) = (game.stand(1), game.me);

@@ -51,7 +51,7 @@ pub struct PeoplePlugin;
 impl Plugin for PeoplePlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<Witnessed>().add_message::<CallStopped>().add_message::<CrossingCall>().add_message::<DropCash>();
-        app.add_message::<StrollOn>().add_message::<Whistled>();
+        app.add_message::<StrollOn>().add_message::<Whistled>().add_message::<Utter>();
         app.add_message::<Treat>().init_resource::<Meeting>();
         app.init_resource::<WalkLights>().init_resource::<Masked>().init_resource::<Lying>();
         let ready = resource_exists::<Pavement>;
@@ -183,6 +183,7 @@ struct Out<'w, 's> {
     cash: MessageWriter<'w, DropCash>,
     pay: MessageWriter<'w, Pay>,
     say: MessageWriter<'w, Say>,
+    utter: MessageWriter<'w, Utter>,
     arms: MessageWriter<'w, GiveWeapon>,
     blips: Option<ResMut<'w, Blips>>,
     prompt: Option<ResMut<'w, Prompt>>,
@@ -576,6 +577,26 @@ impl Around<'_, '_> {
     }
 }
 
+/// What is heard of a line; the others are only read. The owner of a car calls from a window: whoever `Deed::Says` names there is
+/// the thief.
+fn voice(line: Speech) -> Option<Cue> {
+    Some(match line {
+        Speech::Demand | Speech::StayOut | Speech::WalkOn | Speech::OutOfTheCar | Speech::ComeHere => Cue::Threat,
+        Speech::Thanks => Cue::Goodbye,
+        Speech::Refused | Speech::NotWorthIt | Speech::WrongCar => Cue::Leaves,
+        Speech::TakeIt | Speech::PutsPhoneAway => Cue::Surrenders,
+        Speech::FightsBack => Cue::Defies,
+        Speech::Help => Cue::Help,
+        Speech::Saved => Cue::Thanks,
+        Speech::Hey(_) => Cue::Bumped,
+        // "Did you see that?"
+        Speech::Films(n) if n % 3 == 2 => Cue::Shocked,
+        Speech::Films(_) | Speech::Honked(_) | Speech::Likes(_) | Speech::KeepRunning | Speech::KeptWatch | Speech::MyCar(_) => {
+            return None;
+        }
+    })
+}
+
 fn carry_out(deed: Deed, people: &mut People, around: &Around, mine: &Query<OnMine>, out: &mut Out) {
     let feet = |id: Id| {
         let who = entity(id);
@@ -655,6 +676,9 @@ fn carry_out(deed: Deed, people: &mut People, around: &Around, mine: &Query<OnMi
             };
             let kind = if matches!(line, Speech::Demand) { Spoken::Warning } else { Spoken::Street };
             out.say.write(Say { who: name.into(), text: text.into(), seconds: 2.5, kind });
+            if let Some(what) = voice(line) {
+                out.utter.write(Utter { who: entity(who), what });
+            }
         }
         Deed::TakesCar { who, car } => {
             out.get_in.write(GetIn { who: entity(who), car: entity(car), seat: 0, force: true });
@@ -1144,6 +1168,23 @@ mod tests {
         assert!((1..=2).contains(&about.len()), "the player is {hero}, the driver {driver}; kind, culprit, caller: {all:?}");
         assert!(about.iter().all(|c| c.crime.by == hero && c.calls_in_seconds > 3.0), "{about:?}");
         assert!(about.len() < 2 || about[0].who != about[1].who, "one caller, two calls: {all:?}");
+    }
+
+    #[test]
+    fn whoever_has_a_caption_speaks_it_but_a_thief_not_the_words_of_the_owner() {
+        let (mut app, hero) = game();
+        (0..60).for_each(|_| app.update());
+        let from = app.world().get::<Body>(hero).unwrap().at;
+        let far = |app: &App, e: Entity| app.world().get::<Body>(e).unwrap().at.distance(from);
+        let who = ours(&mut app).into_iter().min_by(|a, b| far(&app, *a).total_cmp(&far(&app, *b))).unwrap();
+        assert!(far(&app, who) < HEARD - 2.0);
+        let mut heard = app.world().resource::<Messages<Utter>>().get_cursor_current();
+        for (line, cue) in [(Speech::FightsBack, Some(Cue::Defies)), (Speech::WalkOn, Some(Cue::Threat)), (Speech::MyCar(0), None)] {
+            app.world_mut().resource_mut::<People>().crowd.deeds.push(Deed::Says { who: who.to_bits(), line });
+            app.update();
+            let cues: Vec<_> = heard.read(app.world().resource()).filter(|u| u.who == who).map(|u| u.what).collect();
+            assert_eq!(cues, Vec::from_iter(cue), "{line:?}");
+        }
     }
 
     #[test]

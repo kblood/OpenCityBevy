@@ -24,6 +24,7 @@ pub fn play(w: &mut Show, s: &Scene) {
         Tale::Purse => street::purse(w, s),
         Tale::Shoplifter => street::shoplifter(w, s),
         Tale::Shakedown => street::shakedown(w, s),
+        Tale::Cashpoint => street::cashpoint(w, s),
         Tale::Photo => street::photo(w, s),
         Tale::Stranded => road::stranded(w, s),
         Tale::Thief => road::thief(w, s),

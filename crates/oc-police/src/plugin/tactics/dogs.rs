@@ -11,7 +11,9 @@ use crate::{
 };
 use bevy::prelude::*;
 use oc_city::collide::clouded;
-use oc_contract::{Action, Body, Clock, Dead, Focus, Harm, Health, Hurt, Notice, Owner, Player, Pressed, Prompt, Seated, Town, View, Walk};
+use oc_contract::{
+    Action, Body, Clock, Cue, Dead, Focus, Harm, Health, Hurt, Notice, Owner, Player, Pressed, Prompt, Seated, Town, View, Walk,
+};
 
 /// The crew is this near to the last known place, and the trail begins this near to it.
 const CREW: f32 = 45.0;
@@ -86,6 +88,7 @@ impl Hound {
     fn warns(&mut self, now: f64, out: &mut Out) {
         (self.mood, self.bark_at) = (Mood::Warns(now), now);
         out.threat("Stop, or I let the dog go!");
+        out.voice(self.handler, Cue::LastWarning);
     }
 }
 
@@ -386,6 +389,7 @@ pub fn holds(
         h.mood = Mood::Guards { from: flat(mark.at), since: clock.seconds, armed: mark.armed };
         (p.tactics.dog.held, held.by) = (None, None);
         out.shout("Let go! Good dog. And you, stay where you are!");
+        out.voice(h.handler, Cue::Stop);
         out.notice.write(Notice { text: "THE DOG GUARDS YOU. MOVE AWAY AND IT ATTACKS".into(), big: false, answer: false });
         return;
     }

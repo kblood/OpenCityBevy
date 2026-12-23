@@ -22,6 +22,7 @@ fn thanks_for(tale: Option<Tale>) -> &'static str {
         Some(Tale::Adrift) => "My boat is still there, every morning! Two knots!",
         Some(Tale::Shakedown) => "Nobody has asked me for fifty dollars since. Here, no, take it. Take it!",
         Some(Tale::Busker) => "Your five dollars were the first that day. Then it rained coins.",
+        Some(Tale::Cashpoint) => "You! At the cash machine! I only take out small notes now. Slowly. Here.",
         Some(Tale::Wallet) => "The honest one! My wallet and I have talked about you.",
         _ => "I know you! You once did something good for me.",
     }
@@ -29,6 +30,7 @@ fn thanks_for(tale: Option<Tale>) -> &'static str {
 fn grudge_for(tale: Option<Tale>) -> &'static str {
     match tale {
         Some(Tale::Purse) => "Remember my bag? I remember your face.",
+        Some(Tale::Cashpoint) => "The bank said you were not a withdrawal. I say you were.",
         Some(Tale::Racer) => "You won my money. I would like it back, with interest.",
         Some(Tale::Quarrel) => "The honest witness! I have brought another witness.",
         Some(Tale::Drunk) => "I was drunk, not blind. That was my wallet.",

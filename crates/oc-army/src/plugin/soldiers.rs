@@ -11,7 +11,7 @@ use crate::{
 use bevy::prelude::*;
 use oc_city::collide::World as Solids;
 use oc_contract::{
-    Act, Alarm, AlarmKind, Attack, Body, Clock, Dead, Fired, Fx, GetIn, GetOut, GiveWeapon, Health, Muffled, Restored, Role, Seated,
+    Act, Alarm, AlarmKind, Attack, Body, Clock, Cue, Dead, Fired, Fx, GetIn, GetOut, GiveWeapon, Health, Muffled, Restored, Role, Seated,
     Setback, Town, Walk,
 };
 
@@ -168,7 +168,12 @@ fn fights(p: &Army, guard: bool, now: f64) -> bool {
     }
 }
 
-pub fn squads(clock: Res<Clock>, mut army: ResMut<Army>, mut out: Out, troops: Query<(&Body, &Trooper), (Without<Dead>, Without<Seated>)>) {
+pub fn squads(
+    clock: Res<Clock>,
+    mut army: ResMut<Army>,
+    mut out: Out,
+    troops: Query<(Entity, &Body, &Trooper), (Without<Dead>, Without<Seated>)>,
+) {
     let p = &mut *army;
     let now = clock.seconds;
     let Some(mark) = p.mark else { return };
@@ -178,7 +183,7 @@ pub fn squads(clock: Res<Clock>, mut army: ResMut<Army>, mut out: Out, troops: Q
     let ids: Vec<u32> = p.teams.keys().copied().collect();
     for id in ids {
         let members: Vec<Member> =
-            troops.iter().filter(|(_, t)| t.team == id).map(|(b, t)| Member { id: t.number as u64, at: flat(b.at) }).collect();
+            troops.iter().filter(|(.., t)| t.team == id).map(|(_, b, t)| Member { id: t.number as u64, at: flat(b.at) }).collect();
         let on = fights(p, id == GUARDS, now);
         let near = members.iter().map(|m| m.at.distance(spot)).fold(f32::INFINITY, f32::min);
         let Some(mut team) = p.teams.remove(&id) else { continue };
@@ -189,9 +194,13 @@ pub fn squads(clock: Res<Clock>, mut army: ResMut<Army>, mut out: Out, troops: Q
             let (jobs, cry, smoke) = team.squad.step(now, &members, spot, fast);
             team.jobs = jobs;
             if let Some(cry) = cry {
-                out.cry(p, cry, now);
+                // The nearest to the player shouts at them, the next one at everybody else.
+                let mut near: Vec<(f32, Entity)> =
+                    troops.iter().filter(|(.., t)| t.team == id).map(|(who, b, _)| (flat(b.at).distance(spot), who)).collect();
+                near.sort_by(|a, b| a.0.total_cmp(&b.0));
+                out.cry(p, near.first().map(|n| n.1), cry, now);
                 if cry == Cry::Warn {
-                    clear_street(p, &mut out, members[0].at, now);
+                    clear_street(p, &mut out, near.get(1).map(|n| n.1), members[0].at, now);
                 }
             }
             if let Some(smoke) = smoke {
@@ -236,14 +245,15 @@ pub fn fronts(
     front.set_if_neq(next);
 }
 
-/// They want everybody else out of the way.
-pub fn clear_street(p: &mut Army, out: &mut Out, at: Vec2, now: f64) {
+/// They want everybody else out of the way. `who` says so.
+pub fn clear_street(p: &mut Army, out: &mut Out, who: Option<Entity>, at: Vec2, now: f64) {
     let at = Vec3::new(at.x, p.spot.y, at.y);
     out.alarm.write(Alarm { at, kind: AlarmKind::WeaponDrawn, by: None, reach: 45.0 });
     if now >= p.next_people && p.folk.iter().any(|f| f.role == Role::Civilian && !f.dead && f.at.distance(at) < 40.0) {
         p.next_people = now + PEOPLE_AGAIN;
         let n = p.dice.roll() as usize % PEOPLE.len();
         out.say("Soldier", PEOPLE[n]);
+        out.voice(who, Cue::MoveAlong);
     }
 }
 

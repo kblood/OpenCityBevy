@@ -124,6 +124,11 @@ impl Live {
     }
 }
 
+/// Who speaks for a group: the first who stands there, but not `other`.
+fn someone(members: &[Member], group: usize, other: Option<Entity>) -> Option<Entity> {
+    members.iter().find(|m| !m.down && m.group == group && Some(m.soul.entity) != other).map(|m| m.soul.entity)
+}
+
 /// All that is not saved of the streets.
 pub(super) struct Turf {
     live: Option<Live>,
@@ -394,6 +399,7 @@ fn feel(live: &mut Live, turf: &mut Turf, streets: &Streets, a: &Around, me: &No
         let look = Look { now, far, seen, armed: me.armed, paints, regard, busy: me.busy, down: me.dead };
         let talk = &TALK[live.group];
         let or = |what: &str| format!("{what} OR {} YOU", turf::verb(live.group, "fights", "fight")).to_uppercase();
+        let who = someone(&live.members, live.group, None);
         match live.mood.think(&look) {
             Some(Word::Warned(why)) => {
                 let (lines, what) = match why {
@@ -402,11 +408,18 @@ fn feel(live: &mut Live, turf: &mut Turf, streets: &Streets, a: &Around, me: &No
                     Why::Grudge => (talk.grudge, "LEAVE THIS CORNER"),
                 };
                 out.speak(live.group, pick(lines, turf.dice.roll()), Spoken::Warning);
+                out.voice(who, Cue::Threat);
                 out.answer(or(what));
                 out.lesson();
             }
-            Some(Word::Again(n)) => out.speak(live.group, pick(talk.again, n - 1), Spoken::Warning),
-            Some(Word::Fight) => out.speak(live.group, pick(talk.fight, turf.dice.roll()), Spoken::Warning),
+            Some(Word::Again(n)) => {
+                out.speak(live.group, pick(talk.again, n - 1), Spoken::Warning);
+                out.voice(who, Cue::Threat);
+            }
+            Some(Word::Fight) => {
+                out.speak(live.group, pick(talk.fight, turf.dice.roll()), Spoken::Warning);
+                out.voice(who, Cue::Threat);
+            }
             Some(Word::Content) if !me.dead => out.speak(live.group, pick(talk.content, turf.dice.roll()), Spoken::Street),
             Some(Word::Call) => {
                 live.friends = Some((now + COMING.0, now + COMING.0 + COMING.1));
@@ -434,6 +447,9 @@ fn feel(live: &mut Live, turf: &mut Turf, streets: &Streets, a: &Around, me: &No
             let talk = &TALK[live.group];
             let friend = streets.regard(live.group) == Regard::Friend && turf.dice.unit() < 0.5;
             out.speak(live.group, pick(if friend { talk.friend } else { talk.idle }, turf.dice.roll()), Spoken::Street);
+            if friend {
+                out.voice(someone(&live.members, live.group, None), Cue::Hello);
+            }
         }
     }
 }
@@ -474,8 +490,10 @@ fn quarrel(live: &mut Live, turf: &mut Turf, streets: &mut Streets, a: &Around, 
             let met = up().filter(|m| m.group != live.group).find(|m| up().any(|n| n.group == live.group && near(m, n)));
             if let Some(rival) = met.map(|m| m.group) {
                 q.met = Some(now);
-                out.speak(rival, pick(TALK[rival].rival, turf.dice.roll()), Spoken::Street);
-                out.speak(live.group, pick(TALK[live.group].rival, turf.dice.roll()), Spoken::Street);
+                for group in [rival, live.group] {
+                    out.speak(group, pick(TALK[group].rival, turf.dice.roll()), Spoken::Street);
+                    out.voice(someone(&live.members, group, None), Cue::Threat);
+                }
             }
         }
         let sirens = q.met.is_some_and(|t| turf.siren > t);
@@ -669,6 +687,7 @@ fn job(turf: &mut Turf, streets: &mut Streets, a: &Around, me: &Now, mission: bo
             && live.mood.struck(now)
         {
             out.speak(live.group, pick(TALK[live.group].fight, turf.dice.roll()), Spoken::Warning);
+            out.voice(someone(&live.members, live.group, None), Cue::Threat);
         }
     }
     (turf.job, turf.painted, turf.rest) = (None, 0.0, now + REST);
@@ -714,6 +733,8 @@ pub(crate) fn blows(
     // Who, whether they go down, whether for good, and whether it was the player.
     let struck = hurts.read().map(|h| (h.who, h.amount == 0.0 && h.how == Harm::Fist, false, mine(h.by)));
     for (who, falls, dead, by_player) in struck.chain(deaths.read().map(|d| (d.who, true, true, mine(d.by)))) {
+        // The one who was struck only cries out.
+        let other = someone(&live.members, live.group, Some(who));
         let Some(m) = live.members.iter_mut().find(|m| m.soul.entity == who) else { continue };
         let theirs = m.group;
         if by_player {
@@ -724,6 +745,7 @@ pub(crate) fn blows(
                 live.quarrel.iter_mut().for_each(|q| q.angry = true);
             } else if live.mood.struck(now) {
                 out.speak(theirs, pick(TALK[theirs].fight, turf.dice.roll()), Spoken::Warning);
+                out.voice(other, Cue::Threat);
             }
             if turf.job.is_some_and(|j| j.group == theirs) {
                 (turf.job, turf.painted) = (None, 0.0);

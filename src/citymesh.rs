@@ -14,6 +14,7 @@ use bevy::{
     render::render_resource::{Extent3d, TextureDimension, TextureFormat},
 };
 use oc_city::outland;
+use oc_sky::signs::is_glass;
 use oc_water::water::without_lake;
 use std::collections::HashMap;
 
@@ -118,7 +119,7 @@ fn add_tree(big: &mut Builder, t: &Tree) {
     let foot = Vec3::new(t.x, 0.1, t.z);
     let r = |k: i32| chance((t.x * 8.0) as i32, (t.z * 8.0) as i32, k);
     let bark = Paint::new(0x5c4a3a, Layer::Bark);
-    let leaf = |k: f32| Paint { colour: dark(t.crown, 1.15 * k), ..Paint::new(0, Layer::Leaf) };
+    let leaf = |k: f32| Paint { colour: dark(t.crown, 1.15 * k), ..Paint::new(0, Layer::Leaf).code(CROWN) };
     let trunk = 0.09 + 0.05 * t.scale;
     if is_palm(t) {
         return add_palm(big, t, foot, height, bark);
@@ -128,7 +129,9 @@ fn add_tree(big: &mut Builder, t: &Tree) {
         // A slim, stepped crown.
         for (k, (y, w)) in [(0.24, 0.17), (0.46, 0.14), (0.68, 0.10)].into_iter().enumerate() {
             let at = foot + Vec3::Y * height * y;
-            big.cone(at, height * w, height * w * 0.35, height * 0.32, 6, t.yaw + k as f32, leaf(0.86 + 0.12 * k as f32), true);
+            let bright = 0.86 + 0.12 * k as f32;
+            let rings = [[0.0, height * w, 0.72 * bright], [height * 0.32, height * w * 0.35, 1.12 * bright]];
+            big.leaves(at, t.yaw + k as f32, None, &rings, leaf);
         }
         return;
     }
@@ -140,9 +143,9 @@ fn add_tree(big: &mut Builder, t: &Tree) {
         let mid = foot + Vec3::new(a.sin() * off, height * (0.66 + 0.07 * (k as f32 - 1.0) * r(k + 5)), a.cos() * off);
         let shade = 0.88 + 0.16 * r(k + 9);
         let low = mid - Vec3::Y * w * 0.85;
-        big.cone(low, w * 0.45, w, w * 0.6, 6, a, leaf(shade * 0.8), false);
-        big.cone(low + Vec3::Y * w * 0.6, w, w * 0.82, w * 0.6, 6, a, leaf(shade), false);
-        big.cone(low + Vec3::Y * w * 1.2, w * 0.82, w * 0.25, w * 0.5, 6, a, leaf(shade * 1.08), true);
+        // Dark below, where no light comes through the leaves.
+        let rings = [[0.0, 0.45, 0.62], [0.6, 1.0, 0.86], [1.2, 0.82, 1.04], [1.7, 0.25, 1.14]].map(|[y, r, k]| [y * w, r * w, k * shade]);
+        big.leaves(low, a, Some(w * 0.85), &rings, leaf);
     }
 }
 
@@ -308,8 +311,9 @@ pub fn tile_chunks(tile: &Tile) -> Vec<Chunk> {
         split(x0, z0, x1, z1, |k, r| parts.entry(k).or_default()[0].floor(r[0], r[1], r[2], r[3], f.y + lift, paint));
     }
     for b in &tile.boxes {
-        // Colliders without a colour are not drawn; hidden panes are (the export hides them for a glass pass we do not have).
-        if b.colour == 0 && b.flags & HIDDEN != 0 {
+        // Colliders without a colour are not drawn; hidden panes are (the export hides them for a glass pass we do not have), but for
+        // those of the bus shelters, which `oc_sky::signs` draws to be seen through.
+        if b.colour == 0 && b.flags & HIDDEN != 0 || is_glass(b) {
             continue;
         }
         add_box(&mut parts.entry(key(b.centre[0], b.centre[2])).or_default()[!is_big(b.size) as usize], b, tile);
@@ -463,7 +467,7 @@ pub fn bake(city: &City, size: usize) -> Vec<u8> {
             for b in &tile.boxes {
                 let mut s = b.size;
                 s.sort_by(f32::total_cmp);
-                if s[1] < 0.3 || b.centre[1] < 0.2 {
+                if s[1] < 0.3 || b.centre[1] < 0.2 || is_glass(b) {
                     continue;
                 }
                 let axes = Mat3::from_quat(Quat::from_rotation_y(b.yaw) * Quat::from_rotation_x(b.pitch));

@@ -9,7 +9,7 @@ use crate::{
     wants::{BrokeRule, Fault, NoStops},
 };
 use bevy::prelude::*;
-use oc_contract::{Body, Clock, Dice, Goal, Hint, Pay, Say, Spoken, Wallet};
+use oc_contract::{Body, Clock, Cue, Dice, Goal, Hint, Pay, Say, Spoken, Wallet};
 
 /// Seconds from the end of one stop until the next may begin.
 const PAUSE: (f32, f32) = (180.0, 300.0);
@@ -137,6 +137,7 @@ pub fn stops(
     let fault = run.stop.fault;
     let mut loud = |text: &str| {
         out.say.write(Say { who: "Patrol".into(), text: text.into(), seconds: 3.0, kind: Spoken::Warning });
+        out.voice(run.unit, Cue::Stop);
     };
     match word {
         Word::PullOver => {

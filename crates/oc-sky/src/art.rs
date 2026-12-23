@@ -8,6 +8,8 @@ use crate::{
 use glam::Vec2;
 use std::collections::HashMap;
 
+pub mod street;
+
 type Px = [u8; 4];
 const CLEAR: Px = [0; 4];
 
@@ -684,7 +686,8 @@ impl Faces {
             x += w;
             row = row.max(h);
         }
-        let height = (y + row).next_power_of_two();
+        // Whole texels in both smaller copies, and nothing that is empty.
+        let height = (y + row).next_multiple_of(4);
         let mut level = vec![0u8; WIDTH * height * 4];
         for (c, (x, y)) in cells.iter().zip(&at) {
             for j in 0..whole(c.h) {

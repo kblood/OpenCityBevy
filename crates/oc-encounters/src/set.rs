@@ -284,6 +284,11 @@ pub fn build(tale: Tale, spot: Spot, ways: &Ways, old: Option<&Known>, dice: &mu
             b.set.goal = Some(lies);
             b.set.loose = vec![Brick { at: lies, up: 0.0, size: [0.26, 0.08, 0.18], yaw: 0.8, colour: 0x8a4a22, solid: false }];
         }
+        Cashpoint => {
+            b.person(here, here - road);
+            let waits = b.at(6.0, 2.4);
+            b.crook(waits, here, DARK);
+        }
         Photo => {
             b.person(here, here + road).look = Some(Look { top: 0xa8763e, legs: 0x5b5648, hat: Some(0x7b6a45) });
         }

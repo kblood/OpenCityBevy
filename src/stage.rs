@@ -105,7 +105,7 @@ pub struct CarParts {
     pub body: Entity,
     /// Four wheels; of a bike the fork, then the front and the rear wheel, and the cranks, the pedals and the stand if it has any.
     pub(crate) wheels: Vec<Entity>,
-    blob: Entity,
+    pub(crate) blob: Entity,
     /// The version of the damage the body shows.
     pub(crate) worn: u32,
 }
@@ -177,10 +177,21 @@ fn blank(size: UVec2, format: TextureFormat) -> Image {
 pub(crate) fn car_mesh(vertices: &[[f32; 8]], skin: usize) -> (Mesh, Aabb) {
     let mut b = Builder::default();
     let paint = Paint { colour: [255; 3], code: CAR, layer: Layer::Cars as u8 + skin as u8 };
-    for t in vertices.chunks_exact(3) {
-        let at = |i: usize| Vec3::new(t[i][0], t[i][1], t[i][2]);
-        let uv = |i: usize| Vec2::new(t[i][6], t[i][7]);
-        b.triangle([at(0), at(1), at(2)], [uv(0), uv(1), uv(2)], paint);
+    // Faces that meet at less than 40 degrees shine as one panel and not as folded paper: at each corner they share the mean of their
+    // normals, in which large ones count more.
+    let at = |c: &[f32; 8]| Vec3::new(c[0], c[1], c[2]);
+    let place = |c: &[f32; 8]| (at(c) * 500.0).round().as_ivec3().to_array();
+    let faces: Vec<Vec3> = vertices.chunks_exact(3).map(|t| (at(&t[1]) - at(&t[0])).cross(at(&t[2]) - at(&t[0]))).collect();
+    let mut met: Vec<([i32; 3], usize)> = vertices[..faces.len() * 3].iter().enumerate().map(|(i, c)| (place(c), i / 3)).collect();
+    met.sort_unstable();
+    for (t, face) in vertices.chunks_exact(3).zip(&faces) {
+        let own = face.normalize_or(Vec3::Y);
+        let normal = |c: &[f32; 8]| {
+            let here = place(c);
+            let all = met[met.partition_point(|m| m.0 < here)..].iter().take_while(|m| m.0 == here).map(|m| faces[m.1]);
+            all.filter(|n| n.normalize_or_zero().dot(own) > 0.766).sum::<Vec3>().normalize_or(own)
+        };
+        b.rounded([0, 1, 2].map(|i| (at(&t[i]), normal(&t[i]), Vec2::new(t[i][6], t[i][7]))), paint);
     }
     b.finish()
 }
@@ -736,6 +747,7 @@ impl Plugin for StagePlugin {
             let mut images = app.world_mut().resource_mut::<Assets<Image>>();
             images.add(blank(self.output, TextureFormat::Rgba8UnormSrgb))
         });
+        app.add_plugins(crate::shade::ShadePlugin);
         app.add_plugins((RetroPlugin, Material2dPlugin::<Lines>::default(), ShapesPlugin, RoomsPlugin))
             .insert_resource(AssetsAt(self.assets.clone()))
             .insert_resource(Output { size: self.output, image })
@@ -769,6 +781,88 @@ impl Plugin for StagePlugin {
 mod tests {
     use super::*;
     use oc_hideouts::wants::Lamp;
+
+    #[test]
+    fn panels_of_a_car_shine_as_one_and_its_edges_stay() {
+        // A roof of two faces with a bend of about 23 degrees, and a side that hangs straight down from it.
+        let (a, b, c, d) = ([0.0, 1.0, 0.0], [0.0, 1.0, 1.0], [1.0, 1.2, 1.0], [1.0, 1.2, 0.0]);
+        let (e, f, g, h) = ([2.0, 1.0, 1.0], [2.0, 1.0, 0.0], [2.0, 0.0, 1.0], [2.0, 0.0, 0.0]);
+        let quads = [[a, b, c, d], [d, c, e, f], [f, e, g, h]];
+        let corners = quads.iter().flat_map(|q| [0, 1, 2, 0, 2, 3].map(|i| q[i]));
+        let vertices: Vec<[f32; 8]> = corners.map(|p| [p[0], p[1], p[2], 0.0, 0.0, 0.0, 0.5, 0.5]).collect();
+        let mesh = car_mesh(&vertices, 0).0;
+        let at = mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap();
+        let Some(bevy::mesh::VertexAttributeValues::Snorm8x4(normals)) = mesh.attribute(crate::look::NORMAL_LAYER) else {
+            panic!("no normals")
+        };
+        let of = |p: [f32; 3], faces: std::ops::Range<usize>| -> Vec<Vec3> {
+            let all =
+                faces.filter(|i| at[*i] == p).map(|i| Vec3::new(normals[i][0] as f32, normals[i][1] as f32, normals[i][2] as f32) / 127.0);
+            all.collect()
+        };
+        assert_eq!(at.len(), 18, "as many corners as before");
+        // On the ridge both faces look nearly straight up; at the gutter the roof looks to the sky and the side to the side.
+        assert!(of(c, 0..12).iter().all(|n| n.abs_diff_eq(Vec3::Y, 0.08)), "{:?}", of(c, 0..12));
+        assert!(of(e, 6..12).iter().all(|n| n.y > 0.95) && of(e, 12..18).iter().all(|n| n.x > 0.99));
+        assert!(of(a, 0..6).iter().all(|n| n.x < -0.15 && n.y > 0.95));
+    }
+
+    /// Lamps and panes are where they belong on the body itself, not only in the picture; and the picture has no crumbs, which are the
+    /// jagged patches one saw at every edge. `tools/convert-cars.mjs` makes both.
+    #[test]
+    fn a_car_has_its_lamps_on_both_sides_and_no_crumbs_in_its_paint() {
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/cars");
+        for id in ["mote_hatch", "vireo_coupe", "halden_suv", "linden_saloon", "skarv_gt", "tolvan_box"] {
+            let car = crate::car::Model::read(&folder.join(format!("{id}.json"))).unwrap();
+            let skin = crate::look::read_skin(&folder.join(format!("{id}.png"))).unwrap();
+            let texel = |i: usize| [skin[i * 4], skin[i * 4 + 1], skin[i * 4 + 2], skin[i * 4 + 3]];
+
+            // Square metres of lamps (front left, front right, rear left, rear right) and of glass that looks ahead.
+            const N: usize = 12;
+            let (mut lamps, mut ahead) = ([0.0f32; 4], 0.0);
+            for t in car.vertices.chunks_exact(3) {
+                let p = [0, 1, 2].map(|k| Vec3::new(t[k][0], t[k][1], t[k][2]));
+                let piece = (p[1] - p[0]).cross(p[2] - p[0]).length() / (N * (N + 1)) as f32;
+                for (a, b) in (0..N).flat_map(|a| (0..N - a).map(move |b| (a, b))) {
+                    let (a, b) = ((a as f32 + 0.33) / N as f32, (b as f32 + 0.33) / N as f32);
+                    let mix = |k: usize| t[0][k] * a + t[1][k] * b + t[2][k] * (1.0 - a - b);
+                    let c = texel((mix(7) * 128.0) as usize * 128 + (mix(6) * 128.0) as usize);
+                    let (left, rear) = (mix(0) > 0.0, mix(2) < 0.0);
+                    if (c[3] == 64 && !rear) || (c[3] == 32 && rear) {
+                        lamps[usize::from(rear) * 2 + usize::from(!left)] += piece;
+                    }
+                    if c == [42, 54, 70, 255] && t[0][5] > 0.2 {
+                        ahead += piece;
+                    }
+                }
+            }
+            assert!(lamps.iter().all(|l| (0.02..0.3).contains(l)), "{id}: {lamps:?}");
+            let even = |a: f32, b: f32| (a - b).abs() < 0.2 * a.max(b);
+            assert!(even(lamps[0], lamps[1]) && even(lamps[2], lamps[3]), "{id}: {lamps:?}");
+            assert!(ahead > 0.7, "{id}: a windscreen of {ahead} square metres");
+
+            // Crumbs: patches of one or two texels.
+            let (mut seen, mut crumbs) = (vec![false; 128 * 128], 0);
+            for start in 0..128usize * 128 {
+                if std::mem::replace(&mut seen[start], true) {
+                    continue;
+                }
+                let (mut patch, mut next) = (vec![start], 0);
+                while let Some(&i) = patch.get(next) {
+                    next += 1;
+                    let (x, y) = (i % 128, i / 128);
+                    for (inside, j) in [(x > 0, i.wrapping_sub(1)), (x < 127, i + 1), (y > 0, i.wrapping_sub(128)), (y < 127, i + 128)] {
+                        if inside && !seen[j] && texel(j) == texel(i) {
+                            seen[j] = true;
+                            patch.push(j);
+                        }
+                    }
+                }
+                crumbs += usize::from(patch.len() < 3);
+            }
+            assert!(crumbs <= 16, "{id}: {crumbs} crumbs, and there were 35 to 121 of them");
+        }
+    }
 
     #[test]
     fn torches_and_lamps_together_never_are_too_many_for_the_shader() {

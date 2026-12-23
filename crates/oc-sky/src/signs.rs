@@ -17,6 +17,9 @@ use oc_city::{
 use serde::Deserialize;
 use std::f32::consts::{FRAC_PI_2, PI};
 
+mod stops;
+pub use stops::{booths, is_glass};
+
 /// A lettered board on a wall.
 #[derive(Clone, Debug)]
 pub struct Board {
@@ -176,6 +179,8 @@ pub fn build(city: &City, world: &World, roads: &Roads, boards: &[Board], signal
     b.speed_limits();
     b.billboards();
     b.posters(city);
+    b.stops(city);
+    b.booths(city);
     let Builder { faces, flats, mut patches, solids, count, .. } = b;
     let atlas = faces.pack();
     for f in flats {

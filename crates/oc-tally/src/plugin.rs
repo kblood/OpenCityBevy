@@ -31,7 +31,7 @@ struct Last {
 
 fn count(
     clock: Res<Clock>,
-    (wallet, wanted): (Res<Wallet>, Res<Wanted>),
+    (wallet, savings, wanted): (Res<Wallet>, Option<Res<Savings>>, Res<Wanted>),
     player: Query<(Entity, &Body, Option<&Seated>, Has<Dead>), With<Player>>,
     vehicles: Query<(&Vehicle, Option<&OffRoad>)>,
     people: Query<(), With<Person>>,
@@ -45,6 +45,8 @@ fn count(
         MessageReader<Restored>,
     ),
 ) {
+    // Paying into the bank is neither earning nor spending.
+    let money = wallet.cash + savings.map_or(0, |s| s.0);
     let last = last.get_or_insert(Last { settle: SETTLE, ..Last::default() });
     if restored.read().count() > 0 {
         last.settle = SETTLE;
@@ -78,13 +80,13 @@ fn count(
     if last.settle > 0 {
         last.settle -= 1;
     } else {
-        if wallet.cash != last.cash {
-            tally.money(wallet.cash - last.cash);
+        if money != last.cash {
+            tally.money(money - last.cash);
         }
         tally.stars(last.stars, wanted.stars, dead || last.caught > 0.0);
     }
     last.caught = (last.caught - clock.dt).max(0.0);
-    (last.cash, last.stars) = (wallet.cash, wanted.stars);
+    (last.cash, last.stars) = (money, wanted.stars);
 }
 
 fn remember(
@@ -128,6 +130,19 @@ mod tests {
     }
     fn frames(app: &mut App, n: usize) {
         (0..n).for_each(|_| app.update());
+    }
+
+    #[test]
+    fn what_goes_to_the_bank_is_neither_earned_nor_spent() {
+        let (mut app, _) = game();
+        app.insert_resource(Savings(100)).insert_resource(Wallet { cash: 500 });
+        frames(&mut app, 10);
+        app.insert_resource(Savings(550)).insert_resource(Wallet { cash: 50 });
+        frames(&mut app, 2);
+        app.insert_resource(Wallet { cash: 70 });
+        frames(&mut app, 2);
+        let t = app.world().resource::<Tally>();
+        assert_eq!((t.earned, t.spent), (20, 0));
     }
 
     #[test]

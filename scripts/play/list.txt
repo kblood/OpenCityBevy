@@ -21,6 +21,7 @@ play/encounters-again.txt 420
 play/camera.txt 360
 play/first-person.txt 480
 play/look-rain.txt 200
+play/look-street.txt 200
 play/arms.txt 360
 play/arms-2.txt 240
 play/arms-stunner.txt 240
@@ -143,4 +144,5 @@ play/street-groups.txt 240
 play/bicycle.txt 300
 play/mission-replay.txt 300
 play/bus-shift.txt 300
+play/fuel-cash.txt 300
 play/quality.txt 240

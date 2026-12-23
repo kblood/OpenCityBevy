@@ -207,7 +207,7 @@ impl Soul {
     }
 
     /// A vehicle or an aircraft that speaks through its loudspeaker.
-    fn loudspeaker(who: Entity, at: Vec3) -> Soul {
+    fn loudspeaker(who: Entity, at: Vec3, owner: &'static str) -> Soul {
         let seed = who.to_bits() as u32;
         Soul {
             who,
@@ -215,7 +215,7 @@ impl Soul {
             ahead: Vec3::Z,
             speed: 0.0,
             role: Role::Officer,
-            owner: "police",
+            owner,
             act: Act::Move,
             seat: None,
             dead: None,
@@ -360,12 +360,22 @@ pub(super) fn overhear(
     let (now, ear) = (talk.now, studio.ear.at);
     let soul = |who: Entity| others.get(who).or_else(|_| me.get(who)).ok().map(Soul::of);
 
-    // Whoever says who speaks and what is believed.
-    let mut said: Vec<Cue> = vec![];
+    // Whoever says who speaks and what is believed. A caption beside it is theirs: it only says how much the words matter.
+    let says: Vec<&Say> = told.say.read().collect();
+    let mut taken = vec![false; says.len()];
     for u in told.utter.read() {
-        said.push(u.what);
-        if let Some(who) = soul(u.who) {
-            talk.ask(&who, u.what, Rank::of(u.what));
+        let who = soul(u.who).or_else(|| {
+            let car = cars.get(u.who).ok().map(|c| Soul::loudspeaker(u.who, c.1.at, "police"));
+            car.or_else(|| rotors.get(u.who).ok().map(|r| Soul::loudspeaker(u.who, r.1.at, r.3.map_or("police", |o| o.0))))
+        });
+        let open = |k: &usize| !taken[*k] && says[*k].kind != Spoken::Mission;
+        let beside = (0..says.len()).filter(open).find(|k| meant(says[*k]) == Some(u.what));
+        let beside = beside.or_else(|| (0..says.len()).filter(open).find(|k| who.is_some_and(|who| may_say(&says[*k].who, &who))));
+        if let Some(k) = beside {
+            taken[k] = true;
+        }
+        if let Some(who) = who {
+            talk.ask(&who, u.what, beside.map_or(Rank::of(u.what), |k| weight(says[k], u.what)));
         }
     }
     for h in told.hurt.read().filter(|h| h.amount > 0.0) {
@@ -406,13 +416,10 @@ pub(super) fn overhear(
             talk.ask(&witness, Cue::Shocked, Rank::Shout);
         }
     }
-    for s in told.say.read() {
+    for (s, taken) in says.into_iter().zip(taken) {
         if s.kind == Spoken::Mission {
             talk.lines = talk.lines.max(now) + s.seconds as f64;
-            continue;
-        }
-        let Some((who, cue, rank)) = speaker(s, talk.partner, ear, now, &others, &cars, &rotors) else { continue };
-        if !said.contains(&cue) {
+        } else if !taken && let Some((who, cue, rank)) = speaker(s, talk.partner, ear, now, &others, &cars, &rotors) {
             talk.ask(&who, cue, rank);
         }
     }
@@ -430,6 +437,41 @@ pub(super) fn overhear(
     }
 }
 
+/// What a caption means, when an [`Utter`] may stand beside it. A loudspeaker in the air or on the water is found by its name.
+fn meant(say: &Say) -> Option<Cue> {
+    match say.who.as_str() {
+        "Officer" | "Soldier" | "Guard" | "Patrol" | "Loudspeaker" => voices::caption(true, &say.text),
+        "Driver" | "Their friend" | "Passer-by" | "Mugger" | "Shady type" | "Car thief" => voices::caption(false, &say.text),
+        "Air unit" | "Patrol boat" | "Dispatch" | "City Radio" | "Car owner" => None,
+        _ => voices::guard(&say.text),
+    }
+}
+
+/// Whether the name on a caption may be this one's.
+fn may_say(name: &str, s: &Soul) -> bool {
+    match name {
+        "Patrol" | "Loudspeaker" => s.loudspeaker,
+        "Officer" => s.police(),
+        "Soldier" | "Guard" => s.soldier() && !s.loudspeaker,
+        "Driver" | "Their friend" | "Passer-by" | "Mugger" | "Shady type" | "Car thief" => {
+            matches!(s.role, Role::Civilian | Role::Criminal) && s.owner != "hideouts"
+        }
+        "Air unit" | "Patrol boat" | "Dispatch" | "City Radio" | "Car owner" => false,
+        _ => s.role == Role::Shopkeeper || s.role == Role::Criminal && s.owner == "hideouts",
+    }
+}
+
+/// How much the words of a caption matter.
+fn weight(say: &Say, cue: Cue) -> Rank {
+    match (say.who.as_str(), say.kind) {
+        ("Officer" | "Soldier" | "Guard" | "Air unit" | "Patrol boat", Spoken::Force) => Rank::Force,
+        ("Officer" | "Soldier" | "Guard" | "Air unit" | "Patrol boat", Spoken::Warning) => Rank::Order,
+        // Meant for somebody else.
+        ("Officer" | "Soldier" | "Guard" | "Air unit" | "Patrol boat", _) => Rank::of(cue).min(Rank::Shout),
+        _ => Rank::of(cue),
+    }
+}
+
 /// Who has the words of a caption, what they mean and how much they matter. The caption has only a name on it: it is the nearest
 /// person of that kind.
 fn speaker(
@@ -442,13 +484,7 @@ fn speaker(
     rotors: &Rotors,
 ) -> Option<(Soul, Cue, Rank)> {
     let text = say.text.as_str();
-    let order = |cue: Cue| match say.kind {
-        Spoken::Force => Rank::Force,
-        Spoken::Warning => Rank::Order,
-        // Meant for somebody else.
-        _ => Rank::of(cue).min(Rank::Shout),
-    };
-    let ordered = || voices::caption(true, text).map(|cue| (cue, order(cue)));
+    let ordered = || voices::caption(true, text).map(|cue| (cue, weight(say, cue)));
     let spoken = || voices::caption(false, text).map(|cue| (cue, Rank::of(cue)));
     let find = |reach: f32, fits: &dyn Fn(&Soul) -> bool| nearest(people, ear, reach, fits);
     let passer = |s: &Soul| s.walks() && matches!(s.role, Role::Civilian | Role::Criminal);
@@ -465,13 +501,13 @@ fn speaker(
             let meant = ordered()?;
             let ours = rotors.iter().filter(|r| r.2.sound == "rotor" && r.3.is_none_or(|o| o.0 != "army"));
             let (at, who) = closest(ours.map(|r| (r.1.at, r.0)), ear)?;
-            (Soul::loudspeaker(who, at), meant)
+            (Soul::loudspeaker(who, at, "police"), meant)
         }
         "Patrol boat" => {
             let meant = ordered()?;
             let boats = cars.iter().filter(|c| c.2.keeper == Keeper::Police && Make::of(&c.2.model) == Make::Boat);
             let (at, who) = closest(boats.map(|c| (c.1.at, c.0)), ear)?;
-            (Soul::loudspeaker(who, at), meant)
+            (Soul::loudspeaker(who, at, "police"), meant)
         }
         "Driver" => {
             let meant = spoken()?;
@@ -492,8 +528,8 @@ fn speaker(
             let friend = partner.filter(|(_, last)| now - last < 1.5).and_then(|(who, _)| people.get(who).ok()).map(Soul::of);
             (friend.filter(|s| s.walks() && s.far(ear) < 8.0).or_else(|| find(18.0, &passer))?, meant)
         }
-        // Radios, whose words are only read.
-        "Dispatch" | "City Radio" => return None,
+        // Radios and somebody at a window, whose words are only read, and those who always say themselves who speaks.
+        "Dispatch" | "City Radio" | "Car owner" | "Patrol" | "Loudspeaker" | "Guard" | "Car thief" => return None,
         // The names of shops and of the groups that hold a hideout.
         name => {
             if radio_names().iter().any(|n| n == name) {

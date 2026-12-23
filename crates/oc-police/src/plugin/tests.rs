@@ -371,6 +371,27 @@ fn an_armed_suspect_is_shot_at_until_the_hands_go_up() {
 }
 
 #[test]
+fn an_order_is_spoken_by_the_officer_who_gives_it() {
+    let mut g = Game::new(vec![]);
+    g.police().next_try = f64::INFINITY;
+    g.officer(Vec3::new(0.0, 0.0, -60.0), 0.0);
+    let near = g.officer(Vec3::new(0.0, 0.0, -82.0), std::f32::consts::PI);
+    g.send(SetStars { stars: 1 });
+    let mut first = None;
+    for _ in 0..300 {
+        g.run(0.051);
+        let world = g.app.world_mut();
+        let uttered: Vec<_> = world.resource_mut::<Messages<Utter>>().drain().map(|u| (u.who, u.what)).collect();
+        let mut said = world.resource_mut::<Messages<Say>>();
+        if let Some(order) = said.drain().find(|s| s.who == "Officer" && s.kind == Spoken::Warning) {
+            first = Some((order.text, uttered));
+            break;
+        }
+    }
+    assert_eq!(first, Some(("Police! Stop!".into(), vec![(near, Cue::Stop)])));
+}
+
+#[test]
 fn a_smoke_can_or_a_flare_in_the_hand_is_no_weapon_to_the_police() {
     for (weapon, harmless) in [("smoke", true), ("flare", true), ("pistol", false), ("grenade", false)] {
         let mut g = Game::new(vec![]);

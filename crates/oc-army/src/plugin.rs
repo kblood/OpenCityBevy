@@ -22,8 +22,8 @@ use crate::{
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_city::collide::World as Solids;
 use oc_contract::{
-    Act, Alarm, Attack, Body, Clock, Dead, Dice, Effect, Fired, Fx, GetIn, GetOut, GiveWeapon, Health, Hurt, Keeper, MakeCar, MakePerson,
-    Motion, Notice, Person, Phase, PlaySound, Player, Release, Role, Say, Seated, Shines, Spoken, Town, Vehicle,
+    Act, Alarm, Attack, Body, Clock, Cue, Dead, Dice, Effect, Fired, Fx, GetIn, GetOut, GiveWeapon, Health, Hurt, Keeper, MakeCar,
+    MakePerson, Motion, Notice, Person, Phase, PlaySound, Player, Release, Role, Say, Seated, Shines, Spoken, Town, Utter, Vehicle,
 };
 use std::collections::BTreeMap;
 
@@ -56,6 +56,7 @@ impl Plugin for ArmyPlugin {
             .init_resource::<wants::Smokes>()
             .init_resource::<wants::Concealed>()
             .init_resource::<wants::ArmyFront>()
+            .add_message::<Utter>()
             .add_message::<wants::SetStars>()
             .add_message::<wants::Spotted>()
             .add_message::<wants::Blocks>()
@@ -383,6 +384,7 @@ struct Out<'w> {
 }
 #[derive(SystemParam)]
 struct More<'w> {
+    utter: MessageWriter<'w, Utter>,
     hurt: MessageWriter<'w, Hurt>,
     fired: MessageWriter<'w, Fired>,
     effect: MessageWriter<'w, Effect>,
@@ -405,11 +407,22 @@ impl Out<'_> {
     fn warn(&mut self, who: &str, text: &str) {
         self.say.write(Say { who: who.into(), text: text.into(), seconds: 2.5, kind: Spoken::Warning });
     }
-    fn cry(&mut self, p: &mut Army, cry: Cry, now: f64) {
+    /// Whose voice the words beside it have. An aircraft speaks through its loudspeaker.
+    fn voice(&mut self, who: Option<Entity>, what: Cue) {
+        if let Some(who) = who {
+            self.more.utter.write(Utter { who, what });
+        }
+    }
+    fn cry(&mut self, p: &mut Army, who: Option<Entity>, cry: Cry, now: f64) {
         if now >= p.next_say || cry == Cry::Warn {
             p.next_say = now + 1.4;
-            let n = p.dice.roll();
-            if cry == Cry::Warn { self.warn("Soldier", cry.words(n)) } else { self.say("Soldier", cry.words(n)) }
+            let words = cry.words(p.dice.roll());
+            if cry == Cry::Warn {
+                self.warn("Soldier", words);
+                self.voice(who, if words.contains("or we") { Cue::LastWarning } else { Cue::Drop });
+            } else {
+                self.say("Soldier", words);
+            }
         }
     }
     fn noise(&mut self, name: &str, at: Vec3) {

@@ -114,6 +114,6 @@ fn lantern(lantern: Res<Lantern>, mut lamps: ResMut<Lamps>) {
 
 fn clothe(mut commands: Commands, stage: Res<Stage>, naked: Query<Entity, (With<AnimalMesh>, Without<MeshMaterial3d<Retro>>)>) {
     for e in &naked {
-        commands.entity(e).try_insert(MeshMaterial3d(stage.retro.clone()));
+        commands.entity(e).try_insert(crate::look::furred(&stage.retro));
     }
 }

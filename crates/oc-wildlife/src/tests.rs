@@ -1,7 +1,7 @@
 //! What the animals promise: they notice, warn, flee and get up again; the errands can be finished; and it all stays small.
 
 use crate::{
-    batch::{Batch, Eye, Shapes},
+    batch::{self, Batch, Eye, Shapes},
     bugs::{self, Air, Homes, MOST},
     creature::{Creature, Kind, Luck, Pose, flat, lift},
     jobs::{Chase, Job, SNAKE_PAY, WATCH_PAY, shop_at},
@@ -90,6 +90,25 @@ fn every_kind_has_a_shape_of_a_sensible_size() {
         assert!(out.indices.iter().all(|i| (*i as usize) < out.positions.len()), "{}", kind.name());
         assert_eq!(Kind::of(kind.name()), Some(kind));
     }
+}
+
+#[test]
+fn small_animals_far_away_are_drawn_larger_where_they_stand() {
+    let shapes = Shapes::default();
+    let size = |kind: Kind, away: f32| {
+        let mut out = Batch::default();
+        let eye = Eye { at: Vec3::new(3.0, 1.0, -away), forward: Vec3::Z, time: 0.0 };
+        shapes.draw(&Creature::new(kind, Vec3::new(3.0, 0.5, 0.0), 0.4, &mut Luck(3)), &eye, &mut out);
+        let of = |i: usize, pick: fn(f32, f32) -> f32| out.positions.iter().map(|p| p[i]).reduce(pick).unwrap();
+        (of(1, f32::max) - of(1, f32::min), of(1, f32::min))
+    };
+    // Both times in the far shape, once with nothing to grow yet.
+    for kind in [Kind::Rabbit, Kind::Squirrel, Kind::Raccoon] {
+        assert_eq!((batch::grown(kind, 5.0), batch::grown(kind, 24.0), batch::grown(kind, 60.0)), (1.0, 1.4, 1.4));
+        let ((a, low), (b, foot)) = (size(kind, 19.0), size(kind, 26.0));
+        assert!(b > a * 1.02 && b < a * 1.2 && (low - foot).abs() < 0.03, "{} {a} {b}, on {low} {foot}", kind.name());
+    }
+    assert!([Kind::Deer, Kind::Fox, Kind::Bee, Kind::Snake].iter().all(|k| batch::grown(*k, 60.0) == 1.0));
 }
 
 /// The faces of a picture: their corners, normal and colour.

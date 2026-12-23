@@ -894,6 +894,16 @@ fn who_runs_from_an_arrest_is_warned_and_stunned() {
 }
 
 #[test]
+fn the_officer_with_the_stunner_speaks_the_warning() {
+    let mut s = Street::new(vec![]);
+    s.wanted(1);
+    let officer = s.person(Role::Officer, 6.0, std::f32::consts::PI);
+    s.app.world_mut().entity_mut(officer).insert(Owner("police"));
+    s.app.world_mut().get_mut::<Body>(s.player).unwrap().velocity = Vec3::X * 4.0;
+    assert_eq!(s.watch(1.6, |u: &Utter| (u.who, u.what)), [(officer, Cue::Stop)]);
+}
+
+#[test]
 fn who_stays_out_of_reach_is_warned_and_stunned_down() {
     for comes_down in [false, true] {
         let mut s = Street::new(vec![]);

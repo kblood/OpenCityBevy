@@ -31,10 +31,21 @@ No render pass was added. "Draws" are draw calls more than before.
 | Palms by the water and here and there | `citymesh::add_palm` | 0 | 0 | about 130 triangles each, in place of a tree |
 | Bullet marks | `Pool::hole`, shares the 320 marks | 0 | 0 | none; at most 4 a frame |
 | Exhaust, dust, spray, leaves | `wheels`, `wind`, share the 512 bits | 0 | 0 | a list of the crowns, 26 KB, and a map of the paving, 130 KB |
+| Shadows of people, animals and cars | `src/shade.rs`, `moving_shade()` in retro.wesl, binding 9 of `Retro` | 0 | 0 | 2.8 KB sent a frame: 16 shapes of 32 x 32 bits |
+| Round, leafy tree crowns | `Builder::leaves`, `CROWN` in retro.wesl | 0 | 0 | 165 vertices a tree less than before |
+| Meadows: green and dry stretches, worn spots, flowers, blades that stand up (High) | `meadow()` in retro.wesl | 0 | 0 | none |
+| Glass that mirrors a street and the sky | `glazing()` in retro.wesl | 0 | 0 | none |
+| The bottom shining through shallow water | `bed_through()` in water.wesl | 0 | 0 | none |
+| Light on fur and feathers, small animals drawn larger far away | `look::furred`, `TAG_FUR`; `oc_wildlife::batch::grown` | 0 | 0 | none |
+| Panes of the bus shelters, timetables, a map; the two booths on the plaza with a machine for drinks, a board and an awning; bills on lock-ups | `oc_sky::signs::stops`, `art::street`, `join::shapes::bills` | 0 | 0 | none to speak of: the atlas of the signs now ends where it is used, about 1030 rows of 1024 |
 | Outlines (setting) | assets/sky/lines.wesl on the plate that lays the picture on the window | 0 | 0 | none: it stands in for the plain plate; five texel reads a window pixel |
 
 Bounds of the work each frame on the CPU: `wheels` runs seven times a second for the six nearest cars (two in Low); `wind` looks at
-96 trees ten times a second and only in wind; `holes` casts at most 12 rays a frame, and only when somebody shoots.
+96 trees ten times a second and only in wind; `holes` casts at most 12 rays a frame, and only when somebody shoots; `shade::cast` lays
+at most 16 things within 48 m on the ground, the nearest three every frame and a quarter of the others.
+
+Light that lies on the picture as dots (`CONE`, `HALO`, the streaks of a wet street) goes through one rule, `melted()`: more dots, each
+less bright, with the same sum. Without blending a few full dots look like a grid.
 
 ## The three quality steps
 
@@ -48,6 +59,9 @@ Bounds of the work each frame on the CPU: `wheels` runs seven times a second for
 | Shadows of the clouds on land and water, uneven walls and pavements | no | yes | yes |
 | Leaves and crowns in the wind, finer waves | no | yes | yes |
 | Rays of a low sun | no | no | yes |
+| Things with a shadow of their own shape; the others have the round one | none | the nearest 8 | the nearest 16 |
+| Tufts and frayed edges of tree crowns; a street and the sky in glass; the bottom in the pixels of shallow water; light on fur | no | yes | yes |
+| Meadows with dry and worn stretches and flowers | no | yes | yes, and close by the grass stands up |
 | Cars that throw dust and spray | 2 | 6 | 6 |
 | People in the street downtown at noon | 60 | 110 | 150 |
 | Cars that drive | 16 | 26 | 34 |
@@ -102,5 +116,6 @@ Everything reads one block of 29 rows (`oc_sky::wants::BLOCK`; the water the fir
 
 With a switch at 0 its step returns the picture as it got it.
 
-`scripts/play/look.txt` shows every weather at three hours in the same three places, each quality step and the outlines there with
+`scripts/play/look-twelve.txt` takes twelve views and three of them in Low as well, to lay two versions side by side; what they are to
+show is in `docs/LOOK-REVIEW.md`. `scripts/play/look.txt` shows every weather at three hours in the same three places, each quality step and the outlines there with
 their frame times, telling places, the colours of photo mode, and what could be in somebody's way.

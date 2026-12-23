@@ -10,7 +10,7 @@ use crate::{
 };
 use bevy::prelude::*;
 use oc_city::collide::World as Solids;
-use oc_contract::{Body, Clock};
+use oc_contract::{Body, Clock, Cue};
 
 /// Seconds between two looks at who takes which side.
 const LOOKS: f64 = 1.0;
@@ -128,6 +128,9 @@ pub fn pack(clock: Res<Clock>, mut police: ResMut<Police>, mut out: Out, units: 
     pack.push = push == Push::Go;
     if push == Push::Warn {
         out.threat("Stop the car, or we push you off the road!");
+        if let Some((car, _)) = pack.sides.iter().find(|s| s.1 == Side::Behind) {
+            out.voice(*car, Cue::LastWarning);
+        }
     }
 }
 
