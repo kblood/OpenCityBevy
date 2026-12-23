@@ -66,6 +66,15 @@ pub fn passable(car: &Plan, lanes: &[&Path]) -> u8 {
     if clear { 1 + u8::from(off > STRIP / 2.0) } else { 0 }
 }
 
+/// Whether a car stands in a junction, or half in one: with its whole length it is beside none of the lanes.
+pub fn crossing(car: &Plan, lanes: &[&Path]) -> bool {
+    !lanes.iter().any(|lane| {
+        let (s, off) = lane.nearest(car.at);
+        let along = (lane.sample(s).1 - car.yaw).cos().abs() > 0.7;
+        along && off < 5.0 && s - car.half.y > 0.0 && s + car.half.y < lane.length()
+    })
+}
+
 /// The first place to stop on `path`, looking back from `last` to `first` metres. `lanes` are those of the roads there, `strips` the
 /// parking strips.
 pub fn find(
@@ -160,6 +169,17 @@ mod tests {
         let end = lane.length();
         assert_eq!([how(end / 2.0, STRIP), how(end / 2.0, 0.6), how(end - 16.0, 0.6), how(11.0, STRIP)], [2, 1, 0, 0]);
         assert_eq!([how(end - 18.0, 0.6), how(13.0, STRIP)], [1, 2]);
+    }
+
+    #[test]
+    fn whoever_is_beside_no_lane_stands_in_the_junction() {
+        let roads = Roads::parse(&block()).unwrap();
+        let lanes = roads.around(Vec2::new(-90.0, -98.0), 20.0);
+        let at = |x: f32, z: f32, yaw: f32| crossing(&Plan { at: Vec2::new(x, z), yaw, half: HALF }, &lanes);
+        // The lanes begin at -90.
+        assert!(at(-96.0, -96.0, FRAC_PI_2 * 1.5) && at(-89.0, -98.0, FRAC_PI_2));
+        assert!(!at(-87.0, -98.0, FRAC_PI_2) && !at(-80.0, -95.1, FRAC_PI_2) && !at(-80.0, -98.0, -FRAC_PI_2));
+        assert!(at(-80.0, -98.0, 0.0), "across the road");
     }
 
     #[test]

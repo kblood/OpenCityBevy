@@ -287,6 +287,8 @@ struct Unit {
     free_since: f64,
     /// It gets no further and drives to the kerb since then: only there its crew gets out.
     aside: Option<f64>,
+    /// Meanwhile it was in a junction, and drives on to beyond it first.
+    crosses: bool,
     /// Its crew got out where it could not get on, not where it wanted to stop.
     on_foot: bool,
     /// Who gets past it while it stands.
@@ -444,6 +446,7 @@ fn make_unit(commands: &mut Commands, out: &mut Out, r: &mut Rescue, kind: &'sta
         noise_at: 0.0,
         free_since: f64::NEG_INFINITY,
         aside: None,
+        crosses: false,
         on_foot: false,
         others: None,
         stood: 0.0,
