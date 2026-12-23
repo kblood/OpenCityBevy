@@ -116,6 +116,7 @@ struct CarSeen {
     plan: Plan,
     velocity: Vec2,
     y: f32,
+    height: f32,
 }
 
 #[derive(Default)]
@@ -270,6 +271,11 @@ impl Army {
     /// Whether `me` may fire from `a` at `b`: nobody else in the line, and nobody who has hold of the target.
     fn free_line(&self, me: Entity, a: Vec2, b: Vec2, wide: f32, cone: f32) -> bool {
         guns::clear_of(a, b, self.others(me), wide, cone) && self.others(me).all(|o| o.distance(b) > guns::HOLD)
+    }
+    /// Whether no vehicle keeps a rifle's round on the way from `a` to `b`. The player's own does not count: its door is worth a shot.
+    fn past_cars(&self, a: Vec3, b: Vec3) -> bool {
+        let own = self.mark.and_then(|m| m.car);
+        !self.cars.iter().any(|c| Some(c.who) != own && guns::stops(&c.plan, c.y, c.height, a, b))
     }
     /// What a round can hit, but for the vehicle that fires it.
     fn targets(&self, me: Entity) -> Vec<guns::Mark<Entity>> {
@@ -609,6 +615,7 @@ fn observe(
         plan: Plan { at: flat(body.at), yaw: body.yaw, half: Vec2::new(body.half.x, body.half.z) },
         velocity: flat(body.velocity),
         y: body.at.y,
+        height: body.half.y * 2.0,
     }));
     p.folk.clear();
     p.mark = None;
