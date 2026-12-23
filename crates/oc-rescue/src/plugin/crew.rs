@@ -17,6 +17,8 @@ use oc_contract::{
 const PLANS: u32 = 1;
 const RUN: f32 = 3.6;
 const STROLL: f32 = 1.55;
+/// Whoever is not in after so many seconds tries the other side of the vehicle.
+const OTHER_SIDE: f64 = 8.0;
 /// A medic treats whoever stands this near.
 const CARE: f32 = 2.4;
 /// The two hospitals, each with a door on both sides, at `x` and plus or minus `z`: where one wakes up.
@@ -119,7 +121,11 @@ pub fn act(
             hand.seat = 0;
         }
         let van = Plan { at: flat(car.at), yaw: car.yaw, half: unit.kind.half };
-        let to = door(&van, unit.kind, hand.seat);
+        // With a car right beside their own door they get in on the other side, over the other seat.
+        let sides = if now - unit.since > OTHER_SIDE { [hand.seat ^ 1, hand.seat] } else { [hand.seat, hand.seat ^ 1] };
+        let doors = sides.map(|s| door(&van, unit.kind, s));
+        let free = |p: &&Vec2| nav::stands(&town.solids, body.at.y, **p, &outlines);
+        let to = *doors.iter().find(free).unwrap_or(&doors[0]);
         if go(&mut walk, to, RUN, 1.3) {
             walk.face = Some(yaw_of(van.at - at));
             if now >= hand.ask_at {

@@ -61,8 +61,9 @@ pub fn kind(need: Need) -> &'static Kind {
     KINDS.iter().find(|k| k.need == need).unwrap_or(&KINDS[0])
 }
 
-/// At most one of each at a time.
+/// At most one of each on an errand. It is sent before the last one is out of sight, but not while more than one still drives home.
 const EACH: usize = 1;
+const HOME: usize = 1;
 /// Seconds between two of the same: after one that did its work, and after one that was lost.
 const PAUSE: f64 = 15.0;
 const LOST: f64 = 90.0;
@@ -76,11 +77,11 @@ impl Service {
     fn slot(need: Need) -> usize {
         Need::ALL.iter().position(|n| *n == need).unwrap_or(0)
     }
-    /// `out` is how many of this kind are about, whatever they do.
-    pub fn may(&self, need: Need, out: usize, now: f64) -> bool {
-        out < EACH && now >= self.next[Service::slot(need)]
+    /// `out` is how many of this kind are on an errand, `home` how many only drive away.
+    pub fn may(&self, need: Need, out: usize, home: usize, now: f64) -> bool {
+        out < EACH && home <= HOME && now >= self.next[Service::slot(need)]
     }
-    /// One is gone again.
+    /// One is done, or lost.
     pub fn back(&mut self, need: Need, lost: bool, now: f64) {
         self.next[Service::slot(need)] = now + if lost { LOST } else { PAUSE };
     }
@@ -122,11 +123,12 @@ mod tests {
     #[test]
     fn there_is_one_of_each_and_a_pause_between_two() {
         let mut s = Service::default();
-        assert!(s.may(Need::Medic, 0, 0.0) && !s.may(Need::Medic, 1, 0.0));
+        assert!(s.may(Need::Medic, 0, 0, 0.0) && !s.may(Need::Medic, 1, 0, 0.0));
+        assert!(s.may(Need::Medic, 0, 1, 0.0) && !s.may(Need::Medic, 0, 2, 0.0));
         s.back(Need::Medic, false, 100.0);
-        assert!(!s.may(Need::Medic, 0, 110.0) && s.may(Need::Medic, 0, 116.0) && s.may(Need::Fire, 0, 100.0));
+        assert!(!s.may(Need::Medic, 0, 0, 110.0) && s.may(Need::Medic, 0, 0, 116.0) && s.may(Need::Fire, 0, 0, 100.0));
         s.back(Need::Tow, true, 100.0);
-        assert!(!s.may(Need::Tow, 0, 180.0) && s.may(Need::Tow, 0, 191.0));
+        assert!(!s.may(Need::Tow, 0, 0, 180.0) && s.may(Need::Tow, 0, 0, 191.0));
     }
 
     #[test]

@@ -282,7 +282,7 @@ impl Tailor<'_> {
             );
             // A mitten with a thumb; the grip is made by squeezing its bone.
             let (side, hand) = (SIDE[i], Skin::on(ARM[i] + 2));
-            let glove = if l.top == Top::Turnout { 0x2a2b30 } else { l.skin };
+            let glove = l.more.gloves.unwrap_or(if l.top == Top::Turnout { 0x2a2b30 } else { l.skin });
             let wrist = Vec3::new(side * self.shoulders, 0.892, -0.005);
             let k = if l.woman { 0.88 } else { 1.0 };
             let (low, high) = (Vec2::new(0.034, 0.066) * k, Vec2::new(0.044, 0.072) * k);
@@ -373,7 +373,16 @@ impl Tailor<'_> {
             let r = if l.woman { r * 0.85 } else { r };
             Ring::new(Vec3::new(0.0, y, -0.006), r, r, Skin::on(bone))
         });
-        self.s.tube(&neck, 5, 1.0, |_, _| Some(shade(l.skin, 0.90)));
+        if let Some(colour) = l.more.scarf {
+            let ahead = self.torso(1.49).2;
+            let k = if l.woman { 0.90 } else { 1.0 };
+            let ring = |y: f32, r: f32, skin: Skin| Ring::new(Vec3::new(0.0, y, ahead), r * k, r * k, skin);
+            let low = Skin::between(CHEST, HEAD, 0.3);
+            let wool = [ring(1.455, 0.104, low), ring(1.522, 0.108, low), ring(1.575, 0.062, on)];
+            self.s.tube(&wool, 6, 1.0, |i, _| Some(if i == 0 { shade(colour, 0.88) } else { colour }));
+        } else {
+            self.s.tube(&neck, 5, 1.0, |_, _| Some(shade(l.skin, 0.90)));
+        }
 
         let bare = matches!(l.cut, Cut::Bald | Cut::Buzz | Cut::Mohawk) && l.hat.is_none();
         let cuts: &[f32] = if bare { &[1.533, 1.575, 1.640, 1.700, 1.760, 1.790] } else { &[1.533, 1.575, 1.640, 1.712] };
@@ -640,7 +649,9 @@ impl Tailor<'_> {
 
     fn details(&mut self) {
         let l = self.l;
-        if let Some(colour) = self.w.collar {
+        if let Some(colour) = l.more.scarf {
+            self.strip(false, 0.045, 0.030, &[1.16, 1.30, 1.46], 0.014, shade(colour, 0.94));
+        } else if let Some(colour) = self.w.collar {
             let (_, _, ahead) = self.torso(1.49);
             let ring = |y: f32, r: f32| Ring::new(Vec3::new(0.0, y, ahead), r, r, Skin::between(CHEST, HEAD, 0.3));
             let r = if l.woman { 0.062 } else { 0.072 } + self.w.thick;

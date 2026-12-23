@@ -27,6 +27,8 @@ pub mod code {
     pub const BIRD: u8 = 10;
     /// The streak of a lamp or a sign on wet ground or on the sea; the vertex shader lays it between its foot and the eye.
     pub const MIRROR: u8 = 11;
+    /// Breath in the cold: a sprite a little brighter than snow under the same sky, so that it is seen before it.
+    pub const MIST: u8 = 12;
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

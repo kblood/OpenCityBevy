@@ -86,8 +86,8 @@ shot 12-not-in-a-chase
 stars 0
 state
 
-# ---- at full speed the car burns and would blow up five seconds after the hit. After the replay there are six from then on, and a
-# line says what to do.
+# ---- a burning car would blow up five seconds after it caught fire. After the replay there are six from then on, and a line says what
+# to do. Whether the crash itself sets it on fire depends on who is in the way before the wall, so `alight` makes sure of it.
 out
 stars 0
 place 88.97 93 0
@@ -98,6 +98,7 @@ park 45 252.7 -90
 wait 1
 ram -40 252.7 5
 reads 5 see it again
+alight
 tap j
 until replay 6
 wait 1

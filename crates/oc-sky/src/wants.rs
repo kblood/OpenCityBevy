@@ -259,7 +259,7 @@ pub struct SkyOrder {
     pub hour: Option<f32>,
     /// `clear`, `cloudy`, `overcast`, `rain`, `storm`, `fog` or `snow`; `plan` lets the weather go its own way again.
     pub weather: Option<String>,
-    /// How long the weather takes to change. Snow at once finds everything white already.
+    /// How long the weather takes to change. Snow at once finds everything white already, and any other weather at once nothing.
     pub seconds: f32,
 }
 

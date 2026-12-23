@@ -486,7 +486,21 @@ fn think(
     for line in t.street.before_sirens(dt) {
         info!("{now:.1} {line}");
     }
-    for line in std::mem::take(&mut t.street.jams) {
+    for mut line in std::mem::take(&mut t.street.jams) {
+        // Only for measuring: whose car it is that stands there.
+        let id = line.split('§').nth(1).and_then(|r| r.split(' ').next()).and_then(|r| r.parse::<u64>().ok());
+        if let Some((body, v, motion, pedals, owner)) = id.and_then(Entity::try_from_bits).and_then(|e| cars.get(e).ok()) {
+            let (owner, pedals) = (owner.map_or("nobody", |o| o.0), pedals.map(|p| (p.drive, p.steer, p.handbrake)));
+            line += &format!(
+                "; it is a {} of {owner}, {:?}, {motion:?}, {:.1} m/s, y {:.1}, shape {:.2}, siren {}, pedals {pedals:?}",
+                v.model,
+                v.keeper,
+                body.velocity.length(),
+                body.at.y,
+                v.shape,
+                v.siren
+            );
+        }
         info!("{now:.1} {line}");
         t.jams.1 += 1;
         if t.jams.0.len() < TELLS {
