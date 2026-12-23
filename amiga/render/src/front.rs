@@ -148,15 +148,19 @@ pub struct Front {
     behind: Vec<u16>,
     /// Leaves with movers in them, to be emptied for the next picture.
     used: Vec<u16>,
+    outside: Vec<u16>,
 }
 
 const END: u16 = u16::MAX;
+/// So far the tree's bounds reach to all sides.
+const EDGE: Fx = metres(1016);
 
 impl Front {
     /// Fills `items`, nearest first in the sense that nothing covers what comes before it, and `groups`, top layer first.
     pub fn look(&mut self, city: &City, view: &View, work: &mut Work) {
         self.items.clear();
         self.groups.clear();
+        self.outside.clear();
         // Movers wait in the leaf they stand in.
         if self.first.len() != city.leaves.len() {
             self.first.clear();
@@ -171,9 +175,16 @@ impl Front {
         for (i, m) in city.movers.iter().enumerate() {
             let (radius, below, height, far) = bounds(m);
             let (r, top) = (radius << 8, m.y + (height << 8));
-            if view.reach(m.x, m.z, m.x, m.z) > view.detail.reach(metres(far))
+            // The tree ends where its bounds do; what stands past that (islands, the open sea) is seen without it, as far as it is large.
+            let outside = m.x.abs().max(m.z.abs()) > EDGE;
+            let far = if outside && radius > 768 { view.detail.far } else { view.detail.reach(metres(far)) };
+            if view.reach(m.x - r, m.z - r, m.x + r, m.z + r) > far
                 || !view.holds(V3 { x: m.x - r, y: m.y - (below << 8), z: m.z - r }, V3 { x: m.x + r, y: top, z: m.z + r })
             {
+                continue;
+            }
+            if outside {
+                self.outside.push(i as u16);
                 continue;
             }
             // What flies must not vanish with the low houses under it.
@@ -210,6 +221,12 @@ impl Front {
             stack[depth + 1] = near;
             depth += 2;
         }
+        // Seen from the city they are behind all of it, and a depth buffer needs no order.
+        self.outside.sort_unstable_by_key(|&i| {
+            let m = &city.movers[i as usize];
+            (mul_dir(m.x - e.x, view.ahead.x) + mul_dir(m.z - e.z, view.ahead.z), i)
+        });
+        self.items.extend(self.outside.iter().map(|&i| Item::Mover(i)));
         for (i, g) in city.groups.iter().enumerate() {
             if view.reach(g.x0, g.z0, g.x1, g.z1) < view.detail.reach(g.far) && view.sees(g.x0, g.z0, g.x1, g.z1, 0) {
                 self.groups.push(i as u16);

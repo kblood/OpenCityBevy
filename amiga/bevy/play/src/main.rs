@@ -12,12 +12,13 @@
 //! city or a hideout changes; without the file the game finds it out while playing, which stops an Amiga for many seconds.
 //!
 //! `--trial` leads the bot through three hard minutes: the busiest place by day, there with the police behind, there at night.
+//! `--trial-long` has it drive through the city for twenty, with a line for every minute.
 //!
 //! It says how far it has come; with `--log`, and always on an Amiga, also in `steps.txt`.
 //!
 //! `--low` is the setting for slow machines, `--deep` draws 16 bits a pixel, `--steps` counts the instructions of those
 //! frames one by one, `--free` lifts the cap on pictures a second. Built with the feature `spans`, `--spans` tells at the end
-//! which systems of the game took the time.
+//! which systems of the game took the time, and `--unseen` what stands in the way without being drawn.
 
 #[cfg(target_os = "amigaos")]
 mod card;
@@ -30,6 +31,8 @@ mod plain;
 mod progress;
 mod tell;
 mod trial;
+#[cfg(feature = "spans")]
+mod unseen;
 mod walks;
 #[cfg(feature = "spans")]
 mod weigh;
@@ -114,7 +117,17 @@ fn main() -> ExitCode {
     };
     picture.loading();
     progress.say(&format!("city file read; the game's files are in {}", assets.display()));
-    let usual = if flag("--play") { 1e9 } else { [60.0, trial::LONG][flag("--trial") as usize] };
+    let usual = if flag("--play") {
+        1e9
+    } else {
+        if flag("--trial-long") {
+            trial::TOUR
+        } else if flag("--trial") {
+            trial::LONG
+        } else {
+            60.0
+        }
+    };
     let (seconds, seed) = (number("--seconds", usual), number("--seed", 2.0) as u64);
     // A counted frame can take minutes.
     let counting = value("--steps").map_or(0, |s| s.split(',').count()) as f32 * 200.0;
@@ -127,6 +140,9 @@ fn main() -> ExitCode {
     start::add_bare(&mut app, &assets, 1);
     // By hand saves and settings lie beside the program. No title: a game begun there would place everybody once more.
     let own = flag("--play");
+    if low {
+        let _ = oc_hud::settings::STEADY.set(fps as u32);
+    }
     if own {
         for name in ["HOME", "APPDATA"] {
             // The threads there are do not ask for it.
@@ -156,6 +172,18 @@ fn main() -> ExitCode {
     }
     if flag("--trial") {
         app.init_resource::<trial::Trial>().add_systems(First, trial::lead);
+    }
+    if flag("--trial-long") {
+        app.init_resource::<trial::Tour>().add_systems(First, trial::tour);
+    }
+    #[cfg(feature = "spans")]
+    if flag("--unseen") {
+        app.add_systems(Last, unseen::tell);
+    }
+    #[cfg(feature = "spans")]
+    if let Some(from) = value("--from") {
+        let n: Vec<f32> = from.split([',', ':']).filter_map(|n| n.parse().ok()).collect();
+        app.insert_resource(unseen::From(n)).add_systems(First, unseen::from);
     }
     let typed = value("--type").map_or_else(|| Some(default()), hands::Hands::typing);
     let Some(typed) = typed else {
@@ -200,7 +228,7 @@ fn main() -> ExitCode {
     }
     app.world_mut().resource_mut::<HudPicture>().size = UVec2::from(picture.size().map(|n| n as u32));
     app.insert_resource(lively::Lively::new(low));
-    app.add_systems(PostUpdate, (lively::boxes, lively::effects));
+    app.add_systems(PostUpdate, (lively::boxes, lively::wheel, lively::effects));
     picture.loading();
     progress.say("the game is put together");
     app.insert_resource(progress).add_systems(Last, progress::watch.after(draw::draw));

@@ -2372,13 +2372,18 @@ name = "oc-amiga-convert"
 version = "0.1.0"
 dependencies = [
  "glam",
+ "oc-air",
  "oc-amiga-render",
  "oc-army",
  "oc-city",
  "oc-citylife",
+ "oc-cycling",
  "oc-economy",
+ "oc-finds",
  "oc-hideouts",
+ "oc-leisure",
  "oc-sky",
+ "oc-transit",
  "oc-water",
  "oc-wilds",
 ]
@@ -2392,6 +2397,7 @@ dependencies = [
  "oc-amiga-render",
  "oc-army",
  "oc-city",
+ "oc-citylife",
  "oc-contract",
  "oc-economy",
  "oc-figures",
@@ -2404,6 +2410,7 @@ dependencies = [
  "oc-sound",
  "oc-traffic",
  "oc-water",
+ "oc-wilds",
  "opencity-bevy",
  "png",
 ]

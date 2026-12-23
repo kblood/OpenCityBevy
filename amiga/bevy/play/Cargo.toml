@@ -14,6 +14,7 @@ bevy = { path = "../stand-in", features = ["scene", "measure"] }
 opencity-bevy = { path = "../game" }
 oc-city = { path = "../same/oc-city" }
 oc-contract = { path = "../same/oc-contract" }
+oc-citylife = { path = "../same/oc-citylife" }
 oc-economy = { path = "../same/oc-economy" }
 oc-hideouts = { path = "../same/oc-hideouts" }
 oc-air = { path = "../same/oc-air" }
@@ -26,6 +27,7 @@ oc-people = { path = "../same/oc-people" }
 oc-sound = { path = "../same/oc-sound" }
 oc-traffic = { path = "../same/oc-traffic" }
 oc-water = { path = "../same/oc-water" }
+oc-wilds = { path = "../same/oc-wilds" }
 oc-amiga-render = { path = "../../render" }
 png = "0.18"
 

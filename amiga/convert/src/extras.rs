@@ -2,7 +2,10 @@
 
 use crate::{Materials, R4, hex, stand::Add};
 use glam::{EulerRot, Mat3, Vec2, Vec3};
-use oc_city::{collide::World, export::Tile};
+use oc_city::{
+    collide::World,
+    export::{SOLID, Tile},
+};
 use oc_sky::signals;
 use oc_water::water::{SLABS, Stuff, still};
 
@@ -39,7 +42,15 @@ impl Extras {
     fn turned(&mut self, materials: &mut Materials, at: Vec3, size: Vec3, yaw: f32, colour: u32, solid: bool) {
         let mut sides = size.to_array();
         sides.sort_by(f32::total_cmp);
-        if sides[1] < if solid { 0.2 } else { 1.0 } {
+        // A post is thin, but it stops a car.
+        let least = if solid && size.y > 0.7 {
+            0.04
+        } else if solid {
+            0.2
+        } else {
+            1.0
+        };
+        if sides[1] < least {
             return;
         }
         let colour = materials.like(colour);
@@ -98,6 +109,90 @@ impl Extras {
         }
     }
 
+    /// A thin part that is seen from the street all the same.
+    fn thin(&mut self, materials: &mut Materials, at: Vec3, size: Vec3, [yaw, pitch, roll]: [f32; 3], colour: u32) {
+        let from = self.adds.len();
+        self.leaning(materials, at, size, [yaw, pitch, roll], colour, true);
+        self.adds[from..].iter_mut().for_each(|a| a.far = 110.0);
+    }
+
+    fn bar(&mut self, materials: &mut Materials, at: Vec3, size: Vec3, colour: u32, far: f32) {
+        let (low, high) = (at - size / 2.0, at + size / 2.0);
+        let material = materials.get(hex(materials.like(colour)), false);
+        self.adds.push(Add { rect: [low.x, low.z, high.x, high.z], y: [low.y, high.y], material, sign: None, far });
+    }
+
+    /// The two rims of the big wheel, which look the same however it is turned, and its legs. The cabins and the lamps on the
+    /// spokes move, so the play program draws them.
+    fn wheel(&mut self, materials: &mut Materials, foot: Vec3) {
+        use oc_citylife::wheel::{HUB, RADIUS};
+        const STEPS: i32 = 16;
+        let hub = foot + Vec3::Y * HUB;
+        let on = |i: i32| Vec2::from_angle(i as f32 / STEPS as f32 * std::f32::consts::FRAC_PI_2) * RADIUS;
+        for (z, far) in [(-0.95, 420.0), (0.95, 160.0)] {
+            for i in 0..STEPS {
+                let (a, b) = (on(i), on(i + 1));
+                let (middle, wide, high) = ((a + b) / 2.0, a.x - b.x, b.y - a.y + 0.2);
+                for (x, y) in [(1.0, 1.0), (-1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)] {
+                    // The outermost columns go through from above the hub to below it.
+                    let at = Vec3::new(middle.x * x, middle.y * y, z);
+                    self.bar(materials, hub + at, Vec3::new(wide.max(0.13), high, 0.16), 0xf0ede4, far);
+                }
+            }
+        }
+        for z in [-1.35, 1.35] {
+            for x in [-4.6, 4.6] {
+                const PIECES: i32 = 9;
+                for i in 0..PIECES {
+                    let up = (i as f32 + 0.5) / PIECES as f32;
+                    let at = foot + Vec3::new(x * (1.0 - up), HUB * up, z);
+                    self.bar(materials, at, Vec3::new(4.6 / PIECES as f32 + 0.06, HUB / PIECES as f32 + 0.05, 0.2), 0x3a6ea5, 260.0);
+                }
+            }
+        }
+        self.bar(materials, hub, Vec3::new(1.0, 1.0, 1.6), 0xc8402e, 260.0);
+    }
+
+    /// A crane over the building site, for its outline: the game has none. Its mast stands round a lamp post that is solid.
+    fn crane(&mut self, materials: &mut Materials, foot: Vec3) {
+        const HIGH: f32 = 24.0;
+        const COLOUR: u32 = 0xe0a028;
+        for (x, z) in [(-0.6, -0.6), (0.6, -0.6), (-0.6, 0.6), (0.6, 0.6)] {
+            self.bar(materials, foot + Vec3::new(x, HIGH / 2.0, z), Vec3::new(0.16, HIGH, 0.16), COLOUR, 420.0);
+        }
+        for i in 1..=8 {
+            let y = HIGH * i as f32 / 8.0;
+            for side in [-0.6, 0.6] {
+                self.bar(materials, foot + Vec3::new(0.0, y, side), Vec3::new(1.04, 0.14, 0.1), COLOUR, 160.0);
+                self.bar(materials, foot + Vec3::new(side, y, 0.0), Vec3::new(0.1, 0.14, 1.04), COLOUR, 160.0);
+            }
+        }
+        // The arm with its struts, the weight behind, the cab under it and a load on the rope.
+        let top = foot + Vec3::Y * (HIGH + 0.3);
+        self.bar(materials, top + Vec3::new(6.5, 0.0, 0.0), Vec3::new(29.0, 0.3, 0.7), COLOUR, 420.0);
+        self.bar(materials, top + Vec3::new(6.5, 1.5, 0.0), Vec3::new(23.0, 0.2, 0.2), COLOUR, 420.0);
+        for i in 0..11 {
+            self.bar(materials, top + Vec3::new(-4.0 + 2.1 * i as f32, 0.78, 0.0), Vec3::new(0.16, 1.24, 0.16), COLOUR, 200.0);
+        }
+        self.bar(materials, top + Vec3::new(-6.6, -0.8, 0.0), Vec3::new(2.4, 1.5, 1.3), 0x8d949b, 420.0);
+        self.bar(materials, top + Vec3::new(0.0, -1.3, 1.5), Vec3::new(1.5, 1.9, 1.5), 0xf0ede4, 300.0);
+        self.bar(materials, top + Vec3::new(15.0, -6.0, 0.0), Vec3::new(0.1, 11.7, 0.1), 0x2b2d33, 200.0);
+        self.bar(materials, top + Vec3::new(15.0, -12.1, 0.0), Vec3::new(3.2, 0.5, 1.0), 0xd0a868, 300.0);
+    }
+
+    /// Poles and two decks of boards behind a wall that is being put up.
+    fn scaffold(&mut self, materials: &mut Materials, at: Vec3) {
+        for i in 0..5 {
+            for z in [-0.5, 0.5] {
+                self.bar(materials, at + Vec3::new((i as f32 - 2.0) * 1.7, 2.6, z), Vec3::new(0.09, 5.2, 0.09), 0x8d949b, 160.0);
+            }
+        }
+        for y in [2.3, 4.3] {
+            self.bar(materials, at + Vec3::Y * y, Vec3::new(7.2, 0.1, 0.86), 0x9a7448, 260.0);
+            self.bar(materials, at + Vec3::new(0.0, y + 0.85, -0.5), Vec3::new(6.8, 0.08, 0.06), 0x8d949b, 160.0);
+        }
+    }
+
     fn report(&mut self, what: &str, before: (usize, usize)) {
         println!(
             "  {what}: {} boxes, {} painted, {} at an angle left out",
@@ -109,6 +204,11 @@ impl Extras {
     }
 }
 
+/// The trunk of a palm: it becomes a tree with a crown.
+pub fn palm(b: &oc_wilds::shape::Brick) -> bool {
+    !b.seen && b.solid && b.size.x == 0.34 && b.size.y > 3.0
+}
+
 pub fn extras(tiles: &[&Tile], world: &World, signals: &signals::Layout, houses: &[R4], materials: &mut Materials) -> Extras {
     let mut e = Extras::default();
     let mut before = (0, 0);
@@ -118,17 +218,33 @@ pub fn extras(tiles: &[&Tile], world: &World, signals: &signals::Layout, houses:
     };
     // Loose boxes of the city itself that belong to no building: fences, walls, sheds, containers, shelters.
     let near = |r: &R4| houses.iter().any(|h| crate::overlap(h, &[r[0] - 0.6, r[1] - 0.6, r[2] + 0.6, r[3] + 0.6]));
-    for b in tiles.iter().flat_map(|t| &t.boxes).filter(|b| b.pitch.abs() < 0.02) {
+    // What hardly stands out from a wall is not missed. A house may be several rectangles side by side.
+    let within = |r: &R4| {
+        let covered = |x: f32, z: f32| houses.iter().any(|h| x > h[0] - 0.35 && x < h[2] + 0.35 && z > h[1] - 0.35 && z < h[3] + 0.35);
+        let (nx, nz) = (((r[2] - r[0]) / 2.0).ceil().max(1.0) as i32, ((r[3] - r[1]) / 2.0).ceil().max(1.0) as i32);
+        let at = |from: f32, to: f32, i: i32, n: i32| from + (to - from) * i as f32 / n as f32;
+        (0..=nx).all(|i| (0..=nz).all(|j| covered(at(r[0], r[2], i, nx), at(r[1], r[3], j, nz))))
+    };
+    for b in tiles.iter().flat_map(|t| &t.boxes) {
         let size = Vec3::from(b.size);
         let large = size.max_element();
         let top = b.centre[1] + size.y / 2.0;
-        if top < 0.35 || size.y * size.x.max(size.z) < 1.0 || large < 1.2 || b.centre[1] - size.y / 2.0 > 6.0 {
+        let foot = b.centre[1] - size.y / 2.0;
+        // Nobody may walk into what is not drawn, however thin; and the shelters at the stops have a roof.
+        let bars = b.flags & SOLID != 0 && size.y >= 0.35 && top > 0.5 && foot < 2.2;
+        let roof = foot < 4.0 && size.x.min(size.z) > 1.5;
+        if top < 0.35 || foot > 6.0 || !(bars || roof || size.y * size.x.max(size.z) >= 1.0 && large >= 1.2) {
             continue;
         }
-        if crate::outline(b).is_some_and(|r| near(&r)) {
+        let hidden = |r: R4| if bars { within(&r) } else { near(&r) };
+        if crate::outline(b).is_some_and(hidden) {
             continue;
         }
-        e.block(materials, b.centre.into(), size, b.yaw, b.colour, true, 260.0);
+        if b.pitch.abs() < 0.02 {
+            e.block(materials, b.centre.into(), size, b.yaw, b.colour, true, 260.0);
+        } else if bars {
+            e.leaning(materials, b.centre.into(), size, [b.yaw, b.pitch, 0.0], b.colour, true);
+        }
     }
     close(&mut e, "loose boxes of the city");
     for (_, blocks) in oc_economy::buildings::all(|p: Vec2| world.ground(p, 1.0, 0.0)) {
@@ -148,15 +264,60 @@ pub fn extras(tiles: &[&Tile], world: &World, signals: &signals::Layout, houses:
         e.block(materials, b.at, b.size, b.yaw, b.colour, b.solid, 300.0);
     }
     close(&mut e, "army depot");
+    let transit = [oc_transit::tram::blocks(), oc_transit::ferry::blocks(), oc_transit::depot::blocks()];
+    for s in transit.iter().flatten().flat_map(|(_, slabs)| slabs) {
+        e.turned(materials, s.at, s.size, 0.0, s.colour, s.solid);
+    }
+    close(&mut e, "tram, ferry and bus depot");
+    for (_, blocks) in oc_leisure::build::all(|p: Vec2| world.ground(p, 1.0, 0.0)) {
+        for b in blocks {
+            e.turned(materials, b.centre, b.size, b.yaw, b.colour, b.solid);
+        }
+    }
+    close(&mut e, "places for fun");
     // What lives by the hour in the city, as far as it always stands there, and the villages outside.
     for p in oc_citylife::shapes::sets(&|p| world.ground(p, 1.0, 0.0)).iter().filter(|s| s.always).flat_map(|s| &s.parts) {
-        e.leaning(materials, p.at, p.size, [p.yaw, p.pitch, p.roll], p.colour, p.solid);
+        // Striped cloth over a stall, and the bare posts of a wall that is being put up, say what the place is.
+        let mut sides = p.size.to_array();
+        sides.sort_by(f32::total_cmp);
+        let (cloth, post) = (p.at.y > 1.8 && sides[1] >= 0.2 && sides[2] >= 0.5, p.size.y > 2.0);
+        if !p.solid && (cloth || post) {
+            e.thin(materials, p.at, p.size, [p.yaw, p.pitch, p.roll], p.colour);
+        } else {
+            e.leaning(materials, p.at, p.size, [p.yaw, p.pitch, p.roll], p.colour, p.solid);
+        }
     }
     close(&mut e, "places that live by the hour");
-    for b in oc_wilds::places::PLACES.iter().flat_map(|p| &p.shape.bricks).filter(|b| b.seen) {
+    let ground = |p: Vec2| Vec3::new(p.x, world.ground(p, 1.0, 0.0), p.y);
+    e.wheel(materials, ground(oc_citylife::wheel::FOOT));
+    e.crane(materials, ground(oc_citylife::places::SITE + Vec2::new(-9.0, -8.0)));
+    for at in [Vec2::new(263.0, 51.9), Vec2::new(276.0, 48.6)] {
+        e.scaffold(materials, ground(at));
+    }
+    close(&mut e, "wheel, crane and scaffolding");
+    // Rails, barrels and the well have finer shapes in the game; here they are the boxes that stop one there.
+    for b in oc_wilds::places::PLACES.iter().flat_map(|p| &p.shape.bricks).filter(|b| (b.seen || b.solid) && !palm(b)) {
         e.leaning(materials, b.at, b.size, [b.yaw, b.pitch, 0.0], b.colour, b.solid);
     }
     close(&mut e, "what is built in the wilds");
+    for b in oc_air::places::bricks().iter().filter(|b| b.seen || b.solid) {
+        e.turned(materials, b.at, b.size, b.yaw, b.colour, b.solid);
+    }
+    close(&mut e, "airfield and pads");
+    for p in oc_finds::ramps::RAMPS.iter().flat_map(|r| r.parts()).chain(oc_finds::ramps::cart()) {
+        e.leaning(materials, p.centre, p.size, [p.yaw, p.pitch, 0.0], p.colour, p.solid.is_some());
+    }
+    close(&mut e, "ramps");
+    for s in &oc_cycling::stands::STANDS {
+        let at = s.point(0.0, 0.0);
+        for b in oc_cycling::stands::blocks(s, world.ground(at, 1.0, 0.0)) {
+            e.turned(materials, b.centre, b.size, b.yaw, b.colour, b.solid);
+        }
+    }
+    for b in oc_hideouts::turf::CORNERS.iter().flat_map(|c| c.wall_blocks()) {
+        e.turned(materials, b.centre, b.size, b.yaw, b.colour, b.solid);
+    }
+    close(&mut e, "bicycle stands and corners");
     for s in SLABS.iter() {
         let colour = match s.stuff {
             Stuff::Wood => 0x8a7354,

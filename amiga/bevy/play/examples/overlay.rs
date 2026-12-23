@@ -7,7 +7,7 @@ use oc_city::export::{Bounds, BoxRow, City, Rect, Tile};
 use oc_hud::{
     bindings::{Bindings, Side},
     canvas::{BLUE, Canvas, letter},
-    city_map::{Chart, CityMap},
+    city_map::{Chart, CityMap, Ground, Stroke},
     plugin::HudNotes,
     tips::{HINT, TIPS},
     view::*,
@@ -36,7 +36,14 @@ fn city() -> CityMap {
         }
     }
     let tile = Tile { key: "0,0".into(), bounds, roads, slabs, flats, boxes, trees, facades, sites: 0, props, lamps, signal_poles };
-    CityMap::of(&City { tiles: vec![tile], parking: Vec::new(), spawn: [0.0; 3], spawn_yaw: 0.0 }, &Chart::default())
+    // Lines at every slope, thin and thick, some out of sight.
+    let strokes = (0..24).map(|i| {
+        let way = Vec2::from_angle(i as f32 * 0.27) * (30.0 + 12.0 * i as f32);
+        let from = Vec2::new((i % 5) as f32 * 40.0 - 60.0, (i % 7) as f32 * 30.0 - 90.0);
+        Stroke { ground: [Ground::Bus, Ground::Rail, Ground::Ferry][i % 3], from, to: from + way, width: [1.0, 6.0, 12.0, 25.0][i % 4] }
+    });
+    let chart = Chart { strokes: strokes.collect(), ..Default::default() };
+    CityMap::of(&City { tiles: vec![tile], parking: Vec::new(), spawn: [0.0; 3], spawn_yaw: 0.0 }, &chart)
 }
 
 fn shown(w: i32, h: i32, step: f32, round: bool) -> Shown {
@@ -62,6 +69,7 @@ fn shown(w: i32, h: i32, step: f32, round: bool) -> Shown {
                 route: &mut [at, at + Vec2::new(0.0, -80.0), at + Vec2::new(200.0, -80.0)].into_iter(),
                 route_ink: ROUTE_GOAL,
                 search: Some(search),
+                grounds: &[Search { radius: 45.0, ..search }],
             },
         )),
         vitals: Some(Vitals { health: 64, armour: 45, flash: false }),
@@ -75,13 +83,14 @@ fn shown(w: i32, h: i32, step: f32, round: bool) -> Shown {
             count: "2 / 5".into(),
         },
         notice: NoticeShown { text: "Mission passed".into(), big: true },
-        aim: Aim { gap: Some(6), hit: true, kill: false, hurt: vec![(3, 2), (9, 3)] },
+        aim: Aim { gap: Some(6), hit: true, kill: false, hurt: vec![(3, 2), (9, 3)], scope: false },
         tip: TipShown { title: "Shops".into(), text: bindings.say(TIPS[3].text, Side::Keys), hint: bindings.say(HINT, Side::Keys) },
         bar: Some(BarShown { text: "A witness calls the police".into(), fill: 60, good: false }),
         prompt: "F  STEAL THE MOTE HATCH".into(),
         line: LineShown { who: "Mrs. Østergård".into(), text: "You are late. ÅRHUS, señora: the keys are in it.".into() },
-        dash: Some(Dash { speed: 128, gear: '3', shape: 55 }),
+        dash: Some(Dash { speed: 128, gear: '3', shape: 55, fuel: Some(35) }),
         flight: Some(FlightShown { height: 1234, climb: -125, heading: 45, power: Some(58), word: "ENGINE OFF", alarm: true }),
+        ..Default::default()
     }
 }
 
@@ -91,7 +100,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     for (w, h) in [(320, 240), (320, 180), (640, 480)] {
         for round in [true, false] {
             let (mut own, mut noting) = (Canvas::new(w as usize, h as usize), Canvas::noting(w as usize, h as usize));
-            let mut notes = HudNotes { levels: city.levels.clone(), ..Default::default() };
+            let mut notes = HudNotes::default();
+            notes.levels = city.levels.clone();
             let mut overlay = Overlay::new(w, h, letter);
             let mut last = None;
             for step in 0..12 {

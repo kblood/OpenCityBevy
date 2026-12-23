@@ -6,7 +6,7 @@ use crate::{
     paint::paint,
     tell::{Counted, Frame, GlCount, Part, Tale, ticks},
 };
-use bevy::{measure::held, prelude::*};
+use bevy::{measure::held, prelude::*, time::TimeUpdateStrategy};
 use oc_amiga_render::{
     city::{City, Mover},
     fixed::{Reciprocals, Sines},
@@ -21,6 +21,7 @@ use oc_hud::{
     canvas::{Canvas as Paper, letter},
     pages::draw_loading,
     plugin::HudNotes,
+    wants::Settings as Chosen,
 };
 use opencity_bevy::game::Game;
 use std::{
@@ -53,6 +54,10 @@ pub struct Settings {
 
 /// So many steps of the rules run before the first picture: the first ones place everybody and cost seconds on an Amiga.
 const WARM: u32 = 3;
+/// So far behind the game catches up, in seconds. After a longer stop it goes on from there.
+const BEHIND: f64 = 0.5;
+/// The longest and the shortest step of the rules when they follow the clock.
+const STEPS: [f64; 2] = [0.2, 1.0 / 60.0];
 /// Seconds an Amiga usually loads, for the bar.
 const LOADS: f32 = 72.0;
 
@@ -83,7 +88,14 @@ pub struct Picture {
     /// What a 3D library would get, for counting only: day and night. None with a real one.
     scenes: Vec<Scene>,
     next: f64,
-    began: Option<Instant>,
+    /// When the next picture may be shown at the earliest; none while the game goes as fast as it can.
+    due: Option<Instant>,
+    /// The first picture is done, which nothing counts.
+    begun: bool,
+    quick: bool,
+    /// When the last step's picture was done, and how long a step takes, evened out.
+    stepped: Option<Instant>,
+    took: f64,
     /// When the program began, and the loading picture last changed.
     born: Instant,
     told: Option<Instant>,
@@ -125,6 +137,10 @@ impl Picture {
 
     pub fn frames(&self) -> usize {
         self.tale.frames()
+    }
+    /// Of the last pictures: how long the work of one takes on average, and of the longest, in milliseconds.
+    pub fn work(&self, pictures: usize) -> [f32; 2] {
+        self.tale.work(pictures)
     }
     /// Of the last pictures: the rules' and the drawing's milliseconds.
     pub fn lately(&self, pictures: usize) -> String {
@@ -191,7 +207,11 @@ impl Picture {
             kept: false,
             scenes,
             next: 0.0,
-            began: None,
+            due: None,
+            begun: false,
+            quick: false,
+            stepped: None,
+            took: STEPS[0],
             born: Instant::now(),
             told: None,
             warm: 0,
@@ -213,6 +233,7 @@ pub fn draw(
     (mut people, mut cars): (People, Cars),
     lively: Res<Lively>,
     signals: Option<Res<oc_traffic::wants::Signals>>,
+    (chosen, mut strategy): (Res<Chosen>, ResMut<TimeUpdateStrategy>),
 ) {
     let p = &mut *picture;
     let ready = game.is_some_and(|g| g.ready);
@@ -239,7 +260,11 @@ pub fn draw(
     let times = [rules, begin.elapsed()];
     // The game's clock stands still in a menu.
     let seconds = if p.settings.typed { p.tale.frames() as f64 / p.settings.fps } else { clock.seconds };
+    p.quick = !p.settings.free && chosen.limit != 0;
     p.picture(eye, counted, times, &mut notes, Some(seconds));
+    if let Some(step) = p.pace() {
+        *strategy = TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(step));
+    }
 }
 
 /// A picture in the middle of the rules' work: everything half a step further on its way than the last one showed it.
@@ -254,6 +279,26 @@ pub fn between(mut picture: ResMut<Picture>, mut notes: ResMut<HudNotes>) {
 }
 
 impl Picture {
+    /// The length of the next step of the rules: always the same, or as long as the last ones took.
+    fn pace(&mut self) -> Option<f64> {
+        if self.settings.free {
+            return None;
+        }
+        // No shorter step than the shortest, or the city would run ahead of the clock on a fast machine.
+        if let Some(early) = self.stepped.filter(|_| self.quick).and_then(|s| Duration::from_secs_f64(STEPS[1]).checked_sub(s.elapsed())) {
+            std::thread::sleep(early);
+        }
+        let now = Instant::now();
+        let last = self.stepped.replace(now);
+        if !self.quick {
+            self.took = STEPS[0];
+            return Some(if self.settings.between { 2.0 } else { 1.0 } / self.settings.fps);
+        }
+        let took = last.map_or(self.took, |l| (now - l).as_secs_f64()).clamp(STEPS[1], STEPS[0]);
+        self.took += (took - self.took) * 0.2;
+        Some(self.took)
+    }
+
     /// The picture while the city is loaded. After the first time only its bar is painted, now and then.
     pub fn loading(&mut self) {
         let first = self.told.is_none();
@@ -375,12 +420,12 @@ impl Picture {
             bevy::steps::end();
             p.tale.counted(counted);
             p.stepping = false;
-        } else if p.began.is_some() {
+        } else if p.begun {
             let times = [rules, gathered, drawn - fill, fill, painted, laid].map(|d| d.as_secs_f32() * 1000.0);
             p.overlay.tiles(|_, _, _, dots| tiles = [tiles[0] + 1, tiles[1] + matches!(dots, Dots::New(_)) as u32]);
             p.tale.frame(Frame { times, work, movers: p.city.movers.len() as u32, tiles, covered: p.overlay.covered(), card_times });
         }
-        let began = *p.began.get_or_insert_with(Instant::now);
+        p.begun = true;
         p.kept = keep && seconds.is_some();
         if keep {
             let name = if seconds.is_some() {
@@ -398,10 +443,15 @@ impl Picture {
                 eprintln!("oc-amiga-play: {e}");
             }
         }
-        // No faster than the game goes, counted from the start, so that one slow frame is caught up.
-        let due = began + Duration::from_secs_f64(p.tale.frames() as f64 / p.settings.fps);
-        if !p.settings.free {
-            std::thread::sleep(due.saturating_duration_since(Instant::now()));
+        // No faster than the game goes, and one slow picture is caught up.
+        if p.settings.free || p.quick {
+            p.due = None;
+        } else {
+            let now = Instant::now();
+            let late = p.due.map_or(0.0, |d| now.saturating_duration_since(d).as_secs_f64() - BEHIND).max(0.0);
+            let due = p.due.unwrap_or(now) + Duration::from_secs_f64(late);
+            std::thread::sleep(due.saturating_duration_since(now));
+            p.due = Some(due + Duration::from_secs_f64(1.0 / p.settings.fps));
         }
         if p.settings.steps.contains(&(p.tale.frames() + 1)) {
             p.settings.steps.retain(|&n| n != p.tale.frames() + 1);

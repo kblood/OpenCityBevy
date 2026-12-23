@@ -13,6 +13,11 @@ oc-economy = { path = "../bevy/same/oc-economy", default-features = false }
 oc-hideouts = { path = "../bevy/same/oc-hideouts", default-features = false }
 oc-army = { path = "../bevy/same/oc-army", default-features = false }
 oc-citylife = { path = "../bevy/same/oc-citylife", default-features = false }
+oc-transit = { path = "../bevy/same/oc-transit", default-features = false }
+oc-leisure = { path = "../bevy/same/oc-leisure", default-features = false }
+oc-air = { path = "../bevy/same/oc-air", default-features = false }
+oc-finds = { path = "../bevy/same/oc-finds", default-features = false }
+oc-cycling = { path = "../bevy/same/oc-cycling", default-features = false }
 oc-wilds = { path = "../bevy/same/oc-wilds", default-features = false }
 oc-water = { path = "../bevy/same/oc-water", default-features = false }
 glam = { workspace = true, features = ["std", "i32"] }

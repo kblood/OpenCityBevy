@@ -162,6 +162,7 @@ pub mod render_resource {
 
     use super::{
         bevy_ecs::{
+            self,
             resource::Resource,
             system::{SystemParam, SystemParamItem},
         },

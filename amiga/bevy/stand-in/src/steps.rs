@@ -267,36 +267,11 @@ pub fn end() {
     println!("    code touched: {} KB, nine tenths of the work in {} KB", used.len() * 16 / 1024, most.unwrap_or(0) * 16 / 1024);
 
     // Whose code it was.
-    let mut symbol = Box::new(Symbol {
-        size: 88,
-        kind: 0,
-        reserved: [0; 2],
-        index: 0,
-        length: 0,
-        module: 0,
-        flags: 0,
-        value: 0,
-        address: 0,
-        register: 0,
-        scope: 0,
-        tag: 0,
-        name_len: 0,
-        max: 1999,
-        name: [0; 2000],
-    });
-    let process = unsafe { GetCurrentProcess() };
-    unsafe { SymInitialize(process, std::ptr::null(), 1) };
+    let mut names = Names::new();
     let mut crates: BTreeMap<String, (u64, u64)> = BTreeMap::new();
     let mut functions: HashMap<String, (u64, u64)> = HashMap::new();
     let mut pieces: HashMap<String, Vec<u32>> = HashMap::new();
-    let mut name_at = |within: usize| {
-        let (mut off, address) = (0, BASE.load(Relaxed) + within);
-        if unsafe { SymFromAddr(process, address as u64, &mut off, &mut *symbol) } != 0 {
-            String::from_utf8_lossy(&symbol.name[..(symbol.name_len as usize).min(1999)]).into_owned()
-        } else {
-            "?".into()
-        }
-    };
+    let mut name_at = |within: usize| names.at(BASE.load(Relaxed) + within);
     let mut callers: HashMap<String, HashMap<String, u32>> = HashMap::new();
     for (from, to, n) in unsafe { &*CALLED.0.get() }.iter().filter(|c| c.2 > 0) {
         *callers.entry(name_at(*to as usize)).or_default().entry(name_at(*from as usize)).or_default() += n;
@@ -335,6 +310,44 @@ pub fn end() {
         println!("      {:.100}", name);
         for (who, n) in from.iter().take(8) {
             println!("        {n} from {who:.120}");
+        }
+    }
+}
+
+/// The names of functions by address, from the .pdb beside the program.
+pub(crate) struct Names {
+    process: *mut c_void,
+    symbol: Box<Symbol>,
+}
+impl Names {
+    pub(crate) fn new() -> Names {
+        let symbol = Box::new(Symbol {
+            size: 88,
+            kind: 0,
+            reserved: [0; 2],
+            index: 0,
+            length: 0,
+            module: 0,
+            flags: 0,
+            value: 0,
+            address: 0,
+            register: 0,
+            scope: 0,
+            tag: 0,
+            name_len: 0,
+            max: 1999,
+            name: [0; 2000],
+        });
+        let process = unsafe { GetCurrentProcess() };
+        unsafe { SymInitialize(process, std::ptr::null(), 1) };
+        Names { process, symbol }
+    }
+    pub(crate) fn at(&mut self, address: usize) -> String {
+        let mut off = 0;
+        if unsafe { SymFromAddr(self.process, address as u64, &mut off, &mut *self.symbol) } != 0 {
+            String::from_utf8_lossy(&self.symbol.name[..(self.symbol.name_len as usize).min(1999)]).into_owned()
+        } else {
+            "?".into()
         }
     }
 }

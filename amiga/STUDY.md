@@ -704,7 +704,22 @@ came, the trial needed 220 MB on the PC, against 80 before. Now 83 to 88 MB, by 
   all 1232 pieces of road in full. A box round each piece now says beforehand that it cannot be the one. On 240,000 searches old and new give the same piece; twice another place on it, as
   near as the first to the last digit. Bevy's executor also asks less for each system.
 - **New places.** The converter knew only the old city, so the market, the wheel's place, the beach and the villages outside were invisible walls. It now builds in what always stands there,
-  boxes at an angle as steps. Pictures: [the fairground](shots/train12/fair.png), [the building site](shots/train12/building-site.png). What stands there only at some hours is still solid and not seen.
+  boxes at an angle as steps. What stands only at some hours, such as the market's stalls and the stage, is drawn by the play program while it is there. Pictures:
+  [the fairground](shots/train12/fair.png), [the building site](shots/train12/building-site.png), [market and concert](shots/train12/market-concert.png),
+  [other places](shots/train12/places.png). The crane and the scaffolding at the building site stand only here, for their outline; nothing about them is solid.
+- **Solid and not seen.** `--unseen` compares every box that stops a person or a car with what is drawn there. Of 126,584 boxes 3,468 were not drawn. Now 919 are left: 771 of them high
+  up on fronts, and 148 that nobody meets as a wall: furniture behind the closed front of the first home, parked aircraft and boats, which are drawn as models, and things under water.
+  To do again after every change of the city: run the converter, then `oc-amiga-play --city <file> --low --unseen --seconds 30`, built with the feature `spans`.
+- **Past the edge.** The city file ends 1013 m from the middle; east of that lay a brown plain. The sea now goes on there, with the two islands in it and what is built on them.
+- **`--from x,z,x,z:day,hour`** puts the player down at the first place, looking at the second, on that day (0 is Monday) at that hour. The pictures above were made with it.
+- **Memory of a long drive.** `--trial-long` drives through the whole city for 20 minutes. It grew from 81 to 87 MB on the PC and would have ended near 99 on BigMig after an hour. `HOLDERS=300,6000`
+  in the environment (feature `spans`, Windows) lists who asked for what is held at the second count and was not yet at the first. It was Bevy: each of the 880 kinds of entity had a list
+  with room for every bundle there is, 45 to 90 KB each and nearly empty. [Our copy](bevy/ecs/CHANGED.md) keeps only the few that are used, and two bytes instead of a whole word for the
+  place of each component. Now 73 MB at the start and 75 after 20 minutes, 80 at most while loading, and nothing had to be left out.
+- **The table of times** behind `--trial` took 112 bytes for every picture for ever. It keeps the last 8000 pictures now.
+- **The little map.** Lines of buses, trams and ferries were noted dot by dot, each dot up to nine times: up to 13,700 orders for one map, four times a second. Each dot is noted once now, in runs.
+- **Pictures a second.** Escape, Settings, Picture, "Frame limit": "10, steady" is the start value. With "None" pictures come as fast as they are ready, and a step of the rules is as long as
+  the last ones took, between a sixtieth and a fifth of a second.
 
 ## Changed in the game's own crates
 

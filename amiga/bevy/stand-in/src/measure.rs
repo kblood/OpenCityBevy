@@ -21,10 +21,15 @@ unsafe impl GlobalAlloc for Counted {
     unsafe fn alloc(&self, l: Layout) -> *mut u8 {
         MOST.fetch_max(HELD.fetch_add(l.size(), Relaxed) + l.size(), Relaxed);
         CALLS.fetch_add(1, Relaxed);
-        unsafe { System.alloc(l) }
+        let p = unsafe { System.alloc(l) };
+        #[cfg(all(feature = "spans", windows, target_arch = "x86_64"))]
+        crate::holders::add(p, l.size());
+        p
     }
     unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
         HELD.fetch_sub(l.size(), Relaxed);
+        #[cfg(all(feature = "spans", windows, target_arch = "x86_64"))]
+        crate::holders::gone(p, l.size());
         unsafe { System.dealloc(p, l) }
     }
 }
@@ -88,6 +93,8 @@ fn tell(world: &mut World, state: &mut SystemState<Seen<'static, 'static>>) {
     let took = m.frame.elapsed().as_secs_f32() * 1000.0;
     m.took.push(took);
     m.frames += 1;
+    #[cfg(all(feature = "spans", windows, target_arch = "x86_64"))]
+    crate::holders::frame(m.frames);
     if m.frames.is_multiple_of(300) {
         let mut took = std::mem::take(&mut m.took);
         took.sort_by(f32::total_cmp);

@@ -7,6 +7,7 @@ mod extras;
 mod letters;
 mod stand;
 
+use glam::Vec2;
 use oc_amiga_render::{city::*, gl::LIGHTS, models};
 use oc_city::{
     collide::World,
@@ -447,18 +448,25 @@ fn street(area: &R4, tiles: &[&Tile], things: &mut Vec<Thing>, materials: &mut M
     let square = |x: f32, z: f32, half: f32| [x - half, z - half, x + half, z + half].map(|v| (v * 16.0).round() / 16.0);
     let mut try_add = |t: Thing| {
         let inside = t.rect[0] > area[0] && t.rect[1] > area[1] && t.rect[2] < area[2] && t.rect[3] < area[3];
-        if inside && !things.iter().any(|o| overlap(&o.rect, &t.rect)) {
+        let fits = !things.iter().any(|o| overlap(&o.rect, &t.rect));
+        if inside && fits {
             things.push(t);
         }
+        !inside || fits
     };
-    for t in tiles.iter().flat_map(|t| &t.trees) {
-        let s = t.scale.clamp(0.6, 1.6);
-        let leaf = mix(hex(t.crown), [84.0, 118.0, 62.0], 0.35);
-        let leaf = materials.get(leaf, true);
-        let block = |half: f32, y0: f32, y1: f32, wall: u8, texture: u8, faces: u8| Block {
-            rect: square(t.x, t.z, half),
-            y0,
-            y1,
+    let greens = [0x4f6b38, 0x5a7440, 0x5f7f3c];
+    let city = tiles.iter().flat_map(|t| &t.trees).map(|t| (Vec2::new(t.x, t.z), 0.0, t.scale.clamp(0.6, 1.6), t.crown, [0.14, 2.2, 5.9]));
+    // The wetland's trees stand in the water, with thick trunks and low crowns.
+    let marsh = oc_wilds::plants::MANGROVES.iter();
+    let marsh = marsh.map(|t| (Vec2::new(t.foot.x, t.foot.z), t.foot.y, t.size, greens[t.seed.rem_euclid(2) as usize], [0.25, 1.7, 4.3]));
+    let palms = oc_wilds::places::PLACES.iter().flat_map(|p| &p.shape.bricks).filter(|b| extras::palm(b));
+    let palms = palms.map(|b| (Vec2::new(b.at.x, b.at.z), b.at.y - b.size.y / 2.0, 1.0, greens[2], [0.17, b.size.y, b.size.y + 0.9]));
+    for (at, foot, s, crown, [thick, low, top]) in city.chain(marsh).chain(palms) {
+        let leaf = materials.get(mix(hex(crown), [84.0, 118.0, 62.0], 0.35), true);
+        let block = |half: f32, y: [f32; 2], wall: u8, texture: u8, faces: u8| Block {
+            rect: square(at.x, at.y, half * s),
+            y0: foot + y[0] * s,
+            y1: foot + y[1] * s,
             wall,
             roof: wall,
             texture,
@@ -466,15 +474,21 @@ fn street(area: &R4, tiles: &[&Tile], things: &mut Vec<Thing>, materials: &mut M
             faces,
             sign: None,
         };
-        try_add(Thing {
-            rect: square(t.x, t.z, 1.7 * s),
-            far: 260.0,
-            blocks: vec![
-                block(0.14 * s, 0.0, 2.2 * s, bark, NONE, sides),
-                block(1.7 * s, 2.2 * s, 4.4 * s, leaf, LEAVES, sides | TOP),
-                block(1.1 * s, 4.4 * s, 5.9 * s, leaf, LEAVES, sides | TOP),
-            ],
-        });
+        let neck = low + (top - low) * 0.6;
+        let mut tree = |wide: f32| {
+            try_add(Thing {
+                rect: square(at.x, at.y, wide * s),
+                far: 260.0,
+                blocks: vec![
+                    block(thick, [0.0, low], bark, NONE, sides),
+                    // Under the flat crown of a palm one looks up.
+                    block(wide, [low, neck], leaf, LEAVES, if top - low < 1.0 { sides | TOP | BOTTOM } else { sides | TOP }),
+                    block(wide * 0.65, [neck, top], leaf, LEAVES, sides | TOP),
+                ],
+            })
+        };
+        // Close to something else its crown is narrower. The game has its trunk in the way all the same.
+        let _ = tree(1.7) || tree(1.1) || tree(0.6) || tree(0.3) || tree(0.15);
     }
     let post = |x: f32, z: f32, high: f32, head: u8, far: f32| {
         let block = |half: f32, y0: f32, y1: f32, wall: u8, faces: u8| Block {
@@ -495,7 +509,7 @@ fn street(area: &R4, tiles: &[&Tile], things: &mut Vec<Thing>, materials: &mut M
         }
     };
     for l in tiles.iter().flat_map(|t| &t.lamps) {
-        try_add(post(l.x, l.z, l.bulb[1].clamp(3.0, 9.0), models::WHITE_LAMP, 130.0));
+        let _ = try_add(post(l.x, l.z, l.bulb[1].clamp(3.0, 9.0), models::WHITE_LAMP, 130.0));
     }
 }
 

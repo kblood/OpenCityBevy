@@ -93,7 +93,7 @@ pub fn tell(
     cars: Query<&Body, With<Vehicle>>,
     (mut shots, mut hurts, mut struck): (MessageReader<Fired>, MessageReader<Hurt>, MessageReader<Struck>),
     (mut entered, mut left, mut crashes): (MessageReader<GotIn>, MessageReader<GotOut>, MessageReader<Crash>),
-    (mut told, mut struck_out): (Local<i64>, Local<bool>),
+    (mut told, mut struck_out, mut arrested, mut last): (Local<i64>, Local<bool>, Local<bool>, Local<Option<Vec3>>),
 ) {
     let Ok((me, body, seat, act)) = player.single() else { return };
     let car = seat.map(|s| s.car);
@@ -104,6 +104,15 @@ pub fn tell(
         say("the player strikes a blow".into());
     }
     *struck_out = strikes;
+    let cuffed = matches!(act, Some(Act::Cuffed));
+    if cuffed && !*arrested {
+        say("the player is arrested".into());
+    }
+    *arrested = cuffed;
+    // Nobody goes that far in one step: let out at the station, found at the hospital, or set down there.
+    if last.replace(body.at).is_some_and(|l| l.distance(body.at) > 40.0) {
+        say(format!("the player is somewhere else at once: {:.0} {:.0}", body.at.x, body.at.z));
+    }
     for h in hurts.read().filter(|h| h.by == Some(me) || h.who == me) {
         say(format!("{} is hurt by {:.0} ({:?})", if h.who == me { "the player" } else { "somebody" }, h.amount, h.how));
     }

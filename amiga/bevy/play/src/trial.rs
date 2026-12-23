@@ -1,17 +1,22 @@
 //! `--trial`: a hard three minutes for the bot. A minute by day where most stands, a minute there with the police behind him, a
 //! minute at night with them still looking for him. He is healed all the time, so that the chase goes on.
 //! After that it begins again.
+//!
+//! `--trial-long`: twenty minutes at the wheel, through the city. Nobody is after the bot and it is healed; where it does not get on
+//! by itself it is set down in another street. A line for every minute.
 
 use crate::{draw::Picture, progress::Progress};
 use bevy::{measure::held, prelude::*};
-use oc_contract::{Clock, Health, Player, Teleport, Wanted};
+use oc_contract::{Body, Clock, Health, Player, Teleport, Wanted};
 use oc_police::wants::SetStars;
 use oc_sky::wants::SkyOrder;
-use opencity_bevy::game::Game;
+use opencity_bevy::{bot::Bot, game::Game};
 use std::collections::HashMap;
 
 /// Its length in seconds.
 pub const LONG: f32 = 180.0;
+/// The same of the long one.
+pub const TOUR: f32 = 1200.0;
 const PARTS: [&str; 3] = ["the busiest place by day", "there with the police behind", "there at night"];
 
 #[derive(Resource, Default)]
@@ -65,5 +70,73 @@ pub fn lead(
     }
     if part == 1 && wanted.stars < 3 {
         stars.write(SetStars { stars: 3 });
+    }
+}
+
+/// Within so many metres for so many seconds is no way through the city.
+const STILL: (f32, f64) = (20.0, 45.0);
+
+#[derive(Resource, Default)]
+pub struct Tour {
+    begun: Option<f64>,
+    minutes: u32,
+    /// The next look at health and stars.
+    next: f64,
+    /// Where he was when he last got on, and when.
+    mark: (Vec2, f64),
+    /// How often he was set down elsewhere.
+    moved: u32,
+    /// At the last line: the pictures, the metres at the wheel, and how often he had backed off.
+    told: (usize, f32, u32),
+}
+
+pub fn tour(
+    mut tour: ResMut<Tour>,
+    (clock, picture, progress, mut bot): (Res<Clock>, Res<Picture>, Res<Progress>, ResMut<Bot>),
+    game: Option<Res<Game>>,
+    mut me: Query<(&Body, &mut Health), With<Player>>,
+    (mut teleport, mut stars, wanted): (MessageWriter<Teleport>, MessageWriter<SetStars>, Res<Wanted>),
+) {
+    let Some(game) = game.filter(|g| g.ready) else { return };
+    let Ok((body, mut health)) = me.single_mut() else { return };
+    bot.tour = true;
+    let since = clock.seconds - *tour.begun.get_or_insert(clock.seconds);
+    let at = Vec2::new(body.at.x, body.at.z);
+    if at.distance(tour.mark.0) > STILL.0 {
+        tour.mark = (at, since);
+    }
+    if since - tour.mark.1 > STILL.1 {
+        tour.moved += 1;
+        let place = at + Vec2::from_angle(tour.moved as f32 * 2.4) * 300.0;
+        if let Some((to, yaw)) = game.nearest_lane(place) {
+            teleport.write(Teleport { who: game.at_wheel.unwrap_or(game.me), at: Vec3::new(to.x, 0.2, to.y), yaw });
+        }
+        tour.mark = (at, since);
+    }
+    if since >= tour.next {
+        tour.next = since + 2.0;
+        health.now = health.full;
+        if wanted.stars > 0 {
+            stars.write(SetStars { stars: 0 });
+        }
+    }
+    if since >= (tour.minutes + 1) as f64 * 60.0 {
+        tour.minutes += 1;
+        let backed = bot.did.get("backed off").copied().unwrap_or(0);
+        let (pictures, driven, freed) = tour.told;
+        let new = picture.frames() - pictures;
+        let ([each, slowest], (now, most)) = (picture.work(new), held());
+        progress.say(&format!(
+            "tour: minute {}, {new} pictures, {each:.0} ms of work each, {slowest:.0} the slowest; {:.1} MB held, {:.1} at most; at {:.0} {:.0}, {:.0} m driven, freed himself {} times, set down elsewhere {} so far",
+            tour.minutes,
+            now as f32 / 1048576.0,
+            most as f32 / 1048576.0,
+            at.x,
+            at.y,
+            bot.driven - driven,
+            backed - freed,
+            tour.moved
+        ));
+        tour.told = (picture.frames(), bot.driven, backed);
     }
 }

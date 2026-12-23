@@ -26,7 +26,7 @@ use crate::{
     event::{Event, EventKey},
     observer::Observers,
     query::DebugCheckedUnwrap,
-    storage::{ImmutableSparseSet, SparseArray, SparseSet, TableId, TableRow},
+    storage::{ImmutableSparseSet, SparseSet, TableId, TableRow},
 };
 use alloc::{boxed::Box, vec::Vec};
 use bevy_platform::collections::{hash_map::Entry, HashMap};
@@ -209,9 +209,39 @@ impl BundleComponentStatus for SpawnBundleStatus {
 /// [`World`]: crate::world::World
 #[derive(Default)]
 pub struct Edges {
-    insert_bundle: SparseArray<BundleId, ArchetypeAfterBundleInsert>,
-    remove_bundle: SparseArray<BundleId, Option<ArchetypeId>>,
-    take_bundle: SparseArray<BundleId, Option<ArchetypeId>>,
+    insert_bundle: Few<ArchetypeAfterBundleInsert>,
+    remove_bundle: Few<Option<ArchetypeId>>,
+    take_bundle: Few<Option<ArchetypeId>>,
+}
+
+/// Values for a few bundles, in the order of their ids. An array over all ids is nearly empty in most archetypes and takes
+/// tens of kilobytes in each.
+struct Few<V>(Vec<(BundleId, V)>);
+
+impl<V> Default for Few<V> {
+    fn default() -> Self {
+        Self(Vec::new())
+    }
+}
+
+impl<V> Few<V> {
+    #[inline]
+    fn get(&self, id: BundleId) -> Option<&V> {
+        let i = self.0.binary_search_by_key(&id.index(), |e| e.0.index()).ok()?;
+        self.0.get(i).map(|e| &e.1)
+    }
+
+    fn insert(&mut self, id: BundleId, value: V) {
+        match self.0.binary_search_by_key(&id.index(), |e| e.0.index()) {
+            Ok(i) => self.0[i].1 = value,
+            Err(i) => {
+                if self.0.len() < 8 {
+                    self.0.reserve_exact(1);
+                }
+                self.0.insert(i, (id, value));
+            }
+        }
+    }
 }
 
 impl Edges {

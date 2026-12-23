@@ -24,4 +24,8 @@ pub fn paint(notes: &mut HudNotes, on: &mut Overlay) {
             }
         }
     }
+    // A map over the whole screen needs many for a moment.
+    if notes.orders.capacity() > 2048 {
+        notes.orders.shrink_to(512);
+    }
 }

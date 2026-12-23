@@ -111,12 +111,16 @@ pub struct Tale {
     /// A 3D card draws.
     carded: bool,
     library: String,
+    /// The last ones; `gone` came before them.
     frames: Vec<Frame>,
+    gone: usize,
     gl: Vec<[u32; 2]>,
     counted: Vec<Counted>,
 }
 
 const MB: f32 = 1048576.0;
+/// More pictures than these are not remembered, however long somebody plays: 900 KB.
+const KEPT: usize = 8000;
 
 impl Tale {
     /// `own` is what the renderer holds, in bytes.
@@ -136,16 +140,26 @@ impl Tale {
                 let (textures, vertices) = (s.texture_bytes as f32 / MB, s.vertices as f32 * 24.0 / MB);
                 format!("{} skins, {textures:.2} MB of textures, {vertices:.2} MB of vertices", s.skins)
             }),
-            frames: Vec::with_capacity(4000),
+            frames: Vec::with_capacity(KEPT),
+            gone: 0,
             gl: Vec::new(),
             counted: Vec::new(),
         }
     }
     pub fn frames(&self) -> usize {
-        self.frames.len()
+        self.gone + self.frames.len()
     }
     pub fn frame(&mut self, f: Frame) {
+        if self.frames.len() == KEPT {
+            self.gone += self.frames.drain(..KEPT / 2).count();
+        }
         self.frames.push(f);
+    }
+    /// Milliseconds of work in the last pictures, on average and at most.
+    pub fn work(&self, n: usize) -> [f32; 2] {
+        let last = &self.frames[self.frames.len().saturating_sub(n)..];
+        let each = last.iter().map(|f| f.times.iter().sum::<f32>());
+        [each.clone().sum::<f32>() / last.len().max(1) as f32, each.fold(0.0, f32::max)]
     }
     pub fn lately(&self, n: usize) -> String {
         let last = &self.frames[self.frames.len().saturating_sub(n)..];
@@ -159,6 +173,9 @@ impl Tale {
         )
     }
     pub fn library(&mut self, sent: [u32; 2]) {
+        if self.gl.len() == KEPT {
+            self.gl.drain(..KEPT / 2);
+        }
         self.gl.push(sent);
     }
     pub fn counted(&mut self, c: Counted) {
@@ -179,7 +196,10 @@ fn spread(mut all: Vec<f32>) -> [f32; 4] {
 impl Drop for Tale {
     fn drop(&mut self) {
         let (now, most) = held();
-        println!("## {}: {} frames\n", self.title, self.frames.len());
+        println!("## {}: {} frames\n", self.title, self.frames());
+        if self.gone > 0 {
+            println!("The table is of the last {}.\n", self.frames.len());
+        }
         println!("| ms a frame | average | middle | 95 of 100 | most |\n|---|---|---|---|---|");
         let row = |name: &str, digits: usize, of: &dyn Fn(&Frame) -> f32| {
             let [a, m, p, x] = spread(self.frames.iter().map(of).collect());

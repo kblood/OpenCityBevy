@@ -8,7 +8,7 @@ use crate::{
 use alloc::{boxed::Box, vec::Vec};
 use bevy_ptr::{OwningPtr, Ptr};
 use core::{cell::UnsafeCell, hash::Hash, marker::PhantomData, num::NonZero, panic::Location};
-use nonmax::{NonMaxU32, NonMaxUsize};
+use nonmax::{NonMaxU32, NonMaxU16};
 
 /// A map from `I` to `V` implemented as a `Vec<Option<V>>`.
 ///
@@ -513,7 +513,22 @@ pub struct SparseSet<I, V: 'static> {
     indices: Vec<I>,
 
     /// The mapping from keys to dense indexes.
-    sparse: SparseArray<I, NonMaxUsize>,
+    sparse: SparseArray<I, Place>,
+}
+
+/// A place in the dense array. Two bytes, as every table and every archetype has one of these for each component there is.
+#[derive(Clone, Copy, Debug)]
+struct Place(NonMaxU16);
+
+impl Place {
+    fn new(at: usize) -> Self {
+        Self(u16::try_from(at).ok().and_then(NonMaxU16::new).expect("fewer than 65535 values"))
+    }
+
+    #[inline]
+    fn get(self) -> usize {
+        self.0.get() as usize
+    }
 }
 
 /// A map from `I` to `V` that combines dense and sparse storage.
@@ -551,7 +566,7 @@ pub(crate) struct ImmutableSparseSet<I, V: 'static> {
     indices: Box<[I]>,
 
     /// The mapping from keys to dense indexes.
-    sparse: ImmutableSparseArray<I, NonMaxUsize>,
+    sparse: ImmutableSparseArray<I, Place>,
 }
 
 macro_rules! impl_sparse_set {
@@ -673,7 +688,7 @@ impl<I: SparseSetIndex, V> SparseSet<I, V> {
             }
         } else {
             self.sparse
-                .insert(index.clone(), NonMaxUsize::new(self.dense.len()).unwrap());
+                .insert(index.clone(), Place::new(self.dense.len()));
             self.indices.push(index);
             self.dense.push(value);
         }
@@ -693,7 +708,7 @@ impl<I: SparseSetIndex, V> SparseSet<I, V> {
             let value = func();
             let dense_index = self.dense.len();
             self.sparse
-                .insert(index.clone(), NonMaxUsize::new(dense_index).unwrap());
+                .insert(index.clone(), Place::new(dense_index));
             self.indices.push(index);
             self.dense.push(value);
             // SAFETY: dense index was just populated above

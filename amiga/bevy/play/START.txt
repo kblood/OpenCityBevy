@@ -45,6 +45,15 @@ To save: Escape, choose "Save game", then a slot, and press Return once more.
 To load: Escape, choose "Load game", then the slot.
 Saves lie in the folder "player" beside the program.
 
+Pictures a second
+-----------------
+The game holds itself to 10 pictures a second, so that it runs evenly.
+To change that: Escape, Settings, Picture, "Frame limit".
+  10, steady   the same all the time (so it begins)
+  None         as fast as it can: smoother where little goes on, slower
+               where much does. The city moves at its usual speed.
+The game remembers it.
+
 Joystick or pad in the joystick port
 ------------------------------------
 Tried on BigMig with a pad of two buttons: walking, the car and the menu.
@@ -67,4 +76,6 @@ steps.txt beside the program tells how far it came.
   oc-amiga-play                the computer plays for a minute
   oc-amiga-play --trial        it plays three hard minutes: the busiest
                                streets, a chase, night
+  oc-amiga-play --trial-long   it drives through the city for 20 minutes;
+                               a line in steps.txt every minute
   oc-amiga-play --play --soft  without the 3D card
