@@ -288,7 +288,7 @@ fn the_helicopter_over_the_bay_is_sent_home() {
     assert!(m.goals.iter().all(|g| !matches!(g.what, What::LoseWanted { .. })));
 }
 
-/// The run to the orange boat takes half a minute, and a police car can come up in front of the pontoon: the police come later, but
+/// The run to the orange boat takes some 42 seconds, and any patrol may stand by the pontoon at its end: the police come later, but
 /// they come, also to whoever is quicker, and the same again after a retry.
 #[test]
 fn the_run_to_the_orange_boat_has_a_head_start() {
@@ -307,7 +307,7 @@ fn the_run_to_the_orange_boat_has_a_head_start() {
     let mut world = World::new(&m, WAYS[0]);
     world.play_to(n);
     let first = head_start(&mut world);
-    assert!((20.0..30.0).contains(&first), "{first} s");
+    assert!((42.0..50.0).contains(&first), "{first} s, and the run takes about 42");
 
     world.s.arrested = true;
     assert_eq!(world.failed(1.0).as_deref(), Some(ARRESTED));
@@ -321,6 +321,27 @@ fn the_run_to_the_orange_boat_has_a_head_start() {
     quick.play_to(n);
     quick.play_to(n + 1);
     assert_eq!((quick.run.goal, quick.s.stars), (n + 1, 3), "in the boat at once");
+}
+
+/// The police may lose the boat on the way out, and even in the middle of it: the helicopter comes all the same, once for each time.
+#[test]
+fn nobody_holds_out_under_an_empty_sky() {
+    let m = missions().remove("low-season").expect("the mission");
+    let n = m.goals.iter().position(|g| matches!(g.what, What::Survive { .. })).expect("the flight from the helicopter");
+    let mut world = World::new(&m, WAYS[0]);
+    world.play_to(n - 1);
+    world.s.stars = 0;
+    world.play_to(n);
+    assert_eq!((world.run.goal, world.s.stars), (n, 3), "lost on the way out");
+    world.step();
+    world.s.stars = 0;
+    let calls = |events: Vec<Event>| events.iter().filter(|e| matches!(e, Event::Stars(3))).count();
+    assert_eq!(calls(world.step()), 1, "lost under way");
+    // Until the police have answered nobody asks them twice.
+    world.s.stars = 0;
+    assert_eq!((calls(world.step()), calls(world.step())), (0, 0));
+    world.play_to(n + 1);
+    assert_eq!((world.run.goal, world.s.stars), (n + 1, 0), "sent home");
 }
 
 /// Every goal of every mission, lost in every way it can be, and won after a retry from that same goal.

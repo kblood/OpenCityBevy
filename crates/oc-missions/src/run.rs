@@ -410,6 +410,12 @@ impl Run {
         if self.spent >= self.now().stars_in {
             out.extend(self.due.take().map(Event::Stars));
         }
+        // To hold out against nobody is no feat: whoever shakes the police off is found again.
+        let holds_out = matches!(self.now().what, What::Survive { .. }) && self.now().stars > 0;
+        if holds_out && self.heat_seen && s.stars == 0 {
+            self.heat_seen = false;
+            out.push(Event::Stars(self.now().stars));
+        }
         self.scene(s, &mut out);
         self.roll(s);
         self.level_hint(s);

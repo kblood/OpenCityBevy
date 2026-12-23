@@ -214,7 +214,7 @@ pub struct Goal {
     /// People who must stay alive and near.
     #[serde(default)]
     pub needs: Vec<String>,
-    /// The police come when this goal starts: so many stars.
+    /// The police come when this goal starts: so many stars. While the player is to hold out, they come again if they lose them.
     #[serde(default)]
     pub stars: u8,
     /// Those stars when the goal is tried again; the first time they are left from the goal before.
