@@ -13,9 +13,9 @@ reach 6 follow neri
 walk 160.6 265 30
 reach 40 get behind the wheel
 onto 40 stay alive while
-# Until she sits too.
-wait 4
 shot m08-off
+# Off at once, past the car parked in front. Neri stands farther on, and sits in the car as soon as nobody sees how.
+taxi 152.8 268 3 6
 drive 597.7 0 26 through 110
 shot m08-corner
 # Once round the block, in case the rival was too close behind.
