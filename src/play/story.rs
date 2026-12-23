@@ -438,6 +438,44 @@ impl Told {
                 let there = w.goal.text.to_lowercase().contains(&text.to_lowercase());
                 if there || self.end == Some(false) { Some(there) } else { (t > 240.0).then_some(false) }
             }
+            // Round and round through some places until the goal after the bar is there: `laps 200 22 x z x z x z | hide the truck`.
+            "laps" => {
+                let (way, text) = line.split_once('|').unwrap_or((line, ""));
+                let all: Vec<f32> = way.split_whitespace().skip(3).filter_map(|n| n.parse().ok()).collect();
+                let spots: Vec<Vec2> = all.chunks_exact(2).map(|p| Vec2::new(p[0], p[1])).collect();
+                let next = spots.iter().cycle().nth(play.part as usize).filter(|_| own.is_some());
+                if let Some(next) = next
+                    && play.drive(w, hands, *next, number(2, 20.0), false)
+                {
+                    play.part += 1.0;
+                    play.say(w.clock.seconds, format!("laps: past {next:.0}"));
+                }
+                let there = w.goal.text.to_lowercase().contains(&text.trim().to_lowercase());
+                if there || self.end == Some(false) { Some(there) } else { (t > number(1, 120.0)).then_some(false) }
+            }
+            // Low behind somebody who comes to stand at this place, and asleep with them: `hush x z s`.
+            "hush" => {
+                let guard = |p: &&Man| p.role == Role::Criminal && !p.dead;
+                if play.target.is_none() {
+                    // Not before they have turned their back.
+                    let turned = |p: &&Man| {
+                        let off = w.at() - flat(p.at);
+                        Vec2::new(p.yaw.sin(), p.yaw.cos()).dot(off) < -0.5 * off.length()
+                    };
+                    let mut there = w.people.iter().filter(guard).filter(|p| flat(p.at).distance(to) < 0.8);
+                    play.target = there.find(turned).map(|p| p.id);
+                }
+                hands.keys.push(KeyCode::KeyC);
+                let them = w.people.iter().find(|p| Some(p.id) == play.target);
+                if let Some(them) = them.filter(|p| p.act != Act::Limp)
+                    && play.walk(w, hands, flat(them.at), false, 1.3)
+                    && play.look(w, hands, them.at + Vec3::Y * 1.2) < 0.3
+                    && t % 0.8 < 0.12
+                {
+                    hands.keys.push(KeyCode::KeyV);
+                }
+                if them.is_some_and(|p| p.act == Act::Limp) { Some(true) } else { (t > number(3, 90.0)).then_some(false) }
+            }
             // After their car by the keys alone: never set down behind it, and never out of the car at a red light.
             "trail" => {
                 let marks = w.blips.0.iter().filter(|(k, _)| k.starts_with("missions/goal")).map(|(_, b)| flat(b.at));

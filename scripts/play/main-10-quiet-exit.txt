@@ -1,0 +1,30 @@
+# Main mission 10, Quiet Exit: a lookout with a pistol, a tail that is lost by laps round some blocks, and three stars that are lost by driving far.
+films off
+new-game
+wait 2
+weather clear
+cash 5930
+give bat 1
+give pistol 24
+mission quiet-exit
+wait 2
+shot m10-start
+tap e
+reach 20 deal with the lookout
+arm pistol
+onto 90 take the linden
+shot m10-lookout
+onto 60 shake off the tail
+taxi -96.9 -146 3 5
+laps 190 26 -297.6 -372 -150 -442 -7 -372 -150 -302 | lose the police
+shot m10-stars
+state
+drive 220.7 128.1 26 through 150
+onto 200 stop the linden
+state
+onto 280 read mara
+shot m10-paint-shop
+won 60
+wait 3
+shot m10-paid
+state

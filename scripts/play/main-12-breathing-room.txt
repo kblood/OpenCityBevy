@@ -1,0 +1,42 @@
+# Main mission 12, Breathing Room: three drawers on the sea bed, each on one breath, and back over the beach.
+films off
+new-game
+wait 2
+weather clear
+cash 8480
+give bat 1
+give pistol 24
+mission breathing-room
+wait 2
+shot m12-start
+tap e
+reach 20 first drawer
+run 580 -207 20
+run 604 -206 20
+run 628 -205 20
+run 640 -205 20
+swim 667 -3.3 -205 2 60
+swim 684 -3.9 -205 1.2 60
+swim 684 -6.9 -205 1.5 30
+shot m12-first
+reach 5 second drawer
+swim 700 -3.9 -235 1.2 120
+swim 700 -7.2 -235 1.5 30
+reach 5 third drawer
+swim 716 -3.9 -190 1.2 120
+swim 716 -7.5 -190 1.5 30
+shot m12-third
+reach 5 bring the drawers
+state
+swim 664 -3.4 -205 2 150
+run 640 -205 40
+run 616 -205 20
+run 592 -206 20
+run 568 -206 20
+onto 60 open the drawers
+wait 2
+shot m12-neri
+won 60
+wait 3
+shot m12-paid
+state

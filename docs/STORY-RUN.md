@@ -2,9 +2,10 @@
 
 A plan for the first point of 0.7 in [ROADMAP.md](ROADMAP.md), not built yet. Read from the code and the mission files, not played.
 
-**Now:** 32 missions make one game (Cleaning Rota or Heavy Goods, not both). 20 have a play script (1–9, 11, 14, 20, 22, 23, 26, 27,
-29–32; 1–9 have not run yet), 12 have none. Every script begins with `mission <id>`: the player is put at the start, the stars are
-cleared, and only the missions needed before count as won. None goes on into the next mission.
+**Now:** 32 missions make one game (Cleaning Rota or Heavy Goods, not both). 27 have a play script (1–18, 20, 22, 23, 26, 27, 29–32;
+1–10, 12, 13 and 15–18 have not run yet, and 18 has one for each form), 5 have none: 19, 21, 24, 25, 28. Every script begins with
+`mission <id>`: the player is put at the start, the stars are cleared, and only the missions needed before count as won. None goes on
+into the next mission.
 
 | Carried over | What stands in the way | What to do |
 |---|---|---|
@@ -19,7 +20,7 @@ cleared, and only the missions needed before count as won. None goes on into the
 
 **In this order**
 
-1. Scripts for the other 12, by the keys and without being put anywhere, six or seven at a time. `main-01` to `main-08` are the first;
+1. Scripts for the other 5, by the keys and without being put anywhere, as `main-01` to `main-18` are;
    what comes before their `mission` line stands for a save. Then the older ones that still use `place`, `hop` or `bring`.
 2. The verbs `next`, `lose-stars` and `load`, and the retry; one job plays missions 1 to 3 from `new-game`.
 3. The farm keeps a save from one part to the next. Today it empties the result folder for each version.

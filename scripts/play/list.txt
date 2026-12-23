@@ -177,3 +177,11 @@ play/main-04-standing-guard.txt 260
 play/main-06-office-hours.txt 420
 play/main-07-courtesy-call.txt 600
 play/main-08-last-address.txt 600
+play/main-10-quiet-exit.txt 600
+play/main-12-breathing-room.txt 600
+play/main-13-open-house.txt 420
+play/main-15-customer-survey.txt 600
+play/main-16-shallow-end.txt 420
+play/main-17-office-supplies.txt 420
+play/main-18-cleaning-rota.txt 560
+play/main-18-heavy-goods.txt 560
