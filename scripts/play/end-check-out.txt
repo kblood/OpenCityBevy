@@ -1,0 +1,58 @@
+# Check-out on foot: a fuse, a pipe and an old gentleman's voice from behind the house, for a man who doesn't believe in ghosts.
+wait 2
+tap backspace 3
+weather clear
+hour 19
+guard
+mission check-out
+wait 2
+shot checkout-start
+tap e
+reach 6 take out the fuse
+run -105.4 -181 20
+run -101 -178 20
+run -101 -165 20
+run -112 -165.4 20
+run -118.4 -166 20
+run -118.8 -180 20
+walk -118.8 -183 10
+shot checkout-fuse
+reach 10 turn the old pipe
+walk -119.4 -191.4 20
+shot checkout-pipe
+reach 12 fetch thaddeus
+walk -121 -194 20
+walk -123.5 -198 20
+wait 2
+walk -121 -194 20
+walk -119.6 -189 20
+reach 10 picture of mr pike
+run -118.8 -181 20
+run -118.4 -166 20
+run -112 -165.4 20
+run -101 -165 20
+run -101 -178 20
+run -101.5 -190 20
+run -102.5 -197 20
+face -106.5 1.6 -194.4 6
+shot checkout-pike
+reach 6 talk to mr pike
+walk -103 -196.5 15
+wait 1
+tap e
+reach 8 tell dolores
+run -102 -192 15
+run -103.5 -188 15
+wait 1
+shot checkout-company
+tap e
+until menu 30
+shot checkout-choice
+choose thaddeus. he's
+reach 8 talk to dolores
+wait 1
+tap e
+won 35
+wait 3
+shot checkout-paid
+state

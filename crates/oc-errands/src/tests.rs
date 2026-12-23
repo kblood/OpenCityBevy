@@ -145,7 +145,9 @@ fn boxes_are_few_and_nobody_stands_in_one() {
         let middle = glam::Vec2::from(s.at);
         for b in s.bricks {
             assert!(middle.distance(b.at.into()) < 110.0, "{}: far from its own middle", s.id);
-            assert!(b.size.iter().all(|n| (0.03..=9.0).contains(n)) && (-0.5..5.0).contains(&b.up), "{}: {b:?}", s.id);
+            // What lies on the bed of the bay is under water, where nothing bumps into it.
+            let up = (-0.5..5.0).contains(&b.up) || !b.solid && (-9.0..0.0).contains(&b.up);
+            assert!(b.size.iter().all(|n| (0.03..=9.0).contains(n)) && up, "{}: {b:?}", s.id);
         }
         for e in s.folk {
             assert!(middle.distance(e.at.into()) < 110.0 && !e.says.is_empty(), "{}", s.id);
