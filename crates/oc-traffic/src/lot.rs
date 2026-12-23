@@ -462,7 +462,7 @@ impl Trip {
         // Once it has begun to drive out it goes on.
         let mut stop = if self.back { self.done } else { end - self.done };
         if self.at_gate() && self.done <= self.gate + 0.1 {
-            if !gap(&*self) {
+            if !gap(self) {
                 stop = self.gate - self.done;
             }
         } else if self.out && !self.back && self.done < self.gate {
