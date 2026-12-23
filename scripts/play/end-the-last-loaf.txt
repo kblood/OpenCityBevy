@@ -11,18 +11,18 @@ tap e
 reach 6 get into hattie's van
 onto 45 bring three dinners
 shot loaf-van
-# By the lanes, door after door, as the traffic goes: 1150 m, and 165 seconds for them.
-drive -304 -540 14 through
-drive -330 -448.2 14 through
-drive -297.6 -372 14 to 170
+# By the lanes, door after door, as the traffic goes: 1150 m, and 165 seconds for them. Who is late has lost, and the script is soon over.
+drive -304 -540 14 through 75
+drive -330 -448.2 14 through 60
+drive -297.6 -372 14 to 110
 reach 5 bring the last dinner
 state
-drive -276 -302.3 14 to 200
+drive -276 -302.3 14 to 130
 wait 1
 shot loaf-petty
 tap e
 reach 8 back to the shop
-drive -482 -593.1 14 to 200
+drive -482 -593.1 14 to 90
 out
 run -482.3 -561 40
 reach 10 talk to hattie about the book
