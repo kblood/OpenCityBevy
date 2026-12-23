@@ -444,6 +444,32 @@ fn fight(
         taken.push((t.number, at));
     }
     let (step, fire) = t.brain.step(&sense);
+    if std::env::var_os("OPENCITY_TWIN").is_none() && (now * 30.0).round() as i64 % 30 == 0 {
+        let line = guns::clear_of(at, spot, p.others(me), 0.6, guns::scatter(far));
+        let held: Vec<String> = p
+            .folk
+            .iter()
+            .filter(|o| o.who != me && Some(o.who) != p.mark.map(|m| m.who) && !o.dead && o.car.is_none())
+            .filter(|o| {
+                flat(o.at).distance(spot) <= guns::HOLD || !guns::clear_of(at, spot, [flat(o.at)].into_iter(), 0.6, guns::scatter(far))
+            })
+            .map(|o| format!("{} {:?} at {}", o.who, o.role, o.at))
+            .collect();
+        eprintln!(
+            "SENSE {now:.1} {me} at {at} far {far:.0} sees {} clear {} (line {line}) may {} gave_up {} unseen {:.1} placed {} gun {} hurt {} job {:?} step {step:?} fire {fire:?} hazes {} smokes {} held by {held:?}",
+            sense.sees,
+            sense.clear,
+            sense.may_fire,
+            sense.gave_up,
+            sense.unseen,
+            sense.placed,
+            sense.free_gun,
+            sense.hurt,
+            sense.job,
+            p.haze.len(),
+            p.smokes.len(),
+        );
+    }
     let mut there = true;
     let calm = if fire == Fire::No { squad::RUN } else { squad::CAREFUL };
     match step {
