@@ -143,6 +143,47 @@ The game is the same in every run, so a spike of its own comes back at about the
 of two of Bevy's systems among them, came in one run only: that is the machine, not the game. None was spread over several frames, because
 the longest is a twelfth of a frame at 60 pictures a second.
 
+## Long frames
+
+Now and then one frame took 50 to 550 ms where its neighbours took 5, and the next run had none at that second. The logs of 110 played
+scripts were gone through for them:
+
+- Of the 60 frames over 50 ms, 41 belong to one run in which every part of every frame was slow: a busy machine.
+- In quick logs, lone frames over 30 ms in which only the script's own part or the time after the last part was slow came 14 times.
+  All 14 fell on a line that the script told, though only 6 frames in 10,000 have one. In 13 of them the slow part was the very one
+  that told the line.
+
+| script | ms | line in it |
+|---|--:|---|
+| `water-speed` | 435 | a crash |
+| `army-speed` | 366, 236, 50 | news of the army |
+| `crowd-cost` | 255, 38 | a missed call; who stands about |
+| `lamp-cost` | 200, 62, 35 | who stands about; a hint; a wound |
+| `look-twelve`, `fill-cost-2`, `heli-cost` | 174, 170, 154 | who stands about |
+| `flight-speed` | 174 | a hint |
+| `wilds-night` | 88 | a missed call |
+
+So the game waited for its log. `smoke.mjs` had it write straight into a file, and a write into a file waits when the disk is busy; the same
+missed call was told some 70 times and was slow twice. Now the game writes into a pipe, and `smoke.mjs` into the file. That the disk was
+what it waited for is concluded from this, not measured: if the lone frames stay away from now on, it was so.
+
+Whatever is left tells its own story. Every run that draws, the player's too, writes one line for each frame over 50 ms, 30 at most
+(`src/long.rs`). It looks like this, with numbers made up:
+
+    LONG FRAME 153 ms at 51.8: first 140.1, think 3.2; the processor worked 4 ms; 1 line told; 2 meshes new, 0 changed
+
+It names the dearest parts of the frame, the processor's time in it, and what was told, saved, loaded or made; in a script with `costs` the
+dearest systems by their numbers too. Little work in a long frame means that the game waited. An ordinary frame pays for a dozen looks at
+the clock. `grep "LONG FRAME"` finds them.
+
+## Memory
+
+`scripts/play/memory-long.txt` plays five times the same round of four minutes and writes the memory and the numbers of entities,
+meshes, images and sounds once a minute and after each round. The lines `round-2` to `round-5` should be alike. It has not been played yet.
+
+Going through the code for lists that only grow found one: the water poured on a burning car that was gone before the fire was out. It
+was a few bytes each time, and is forgotten now. All other lists of cars and people drop those that are gone.
+
 ## What is left
 
 - `figures::show`, and the meshes of animals, birds, foam and lamps, are built anew in every frame because everything in them moves. To save
@@ -150,3 +191,6 @@ the longest is a twelfth of a frame at 60 pictures a second.
 - `traffic::think` still compares every car with every other one. A grid of cars, as `move_all` has it, would help with many more cars than today.
 - `traffic::see` looks for every body among all cars; a set of those entities would do.
 - `figures::dress` could spread new people over several frames, if they may be missing for that long.
+- A save waits until the disk has it (`sync_all`), and settings and photos are written while the frame waits as well. On a busy disk a
+  player would feel that. No log shows it yet; a line `LONG FRAME … the game was saved` would. Then they belong on a thread of
+  their own.
