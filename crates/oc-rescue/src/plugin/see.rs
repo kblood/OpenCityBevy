@@ -1,6 +1,6 @@
 //! What is going on in the streets: who lies there, what burns, what stands in the way, who phones, and where it is dangerous.
 
-use super::{CarSeen, Fallen, Folk, Out, RESCUE, Rescue, Standing, VEHICLES, line};
+use super::{CarSeen, Duty, Fallen, Folk, Out, RESCUE, Rescue, Standing, Unit, VEHICLES, line};
 use crate::{
     Plan,
     calls::{Need, Passer},
@@ -89,6 +89,7 @@ pub fn notice(
     mut rescue: ResMut<Rescue>,
     mut phoned: MessageReader<Phoned>,
     mut stopped: MessageReader<PhoneStopped>,
+    units: Query<&Unit>,
     mut out: Out,
 ) {
     let r = &mut *rescue;
@@ -139,7 +140,9 @@ pub fn notice(
         }
         let ownerless = c.keeper != Keeper::Player && matches!(c.owner, "core" | "traffic" | VEHICLES | RESCUE);
         // One on its side has to be set up first: no truck could pull it away like that.
-        if !c.empty || !ownerless || c.lies || c.velocity.length() > 0.2 {
+        // Nor is one in the way whose crew is at work beside it.
+        let at_work = units.get(c.who).is_ok_and(|u| u.duty != Duty::Lost);
+        if !c.empty || !ownerless || at_work || c.lies || c.velocity.length() > 0.2 {
             continue;
         }
         let s = standing.entry(c.who).or_insert(Standing { at: c.plan.at, since: now, in_lane: None, seen: now });

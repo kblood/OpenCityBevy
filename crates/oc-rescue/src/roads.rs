@@ -9,7 +9,11 @@ use std::{cmp::Reverse, collections::BinaryHeap, collections::HashMap};
 const WRONG_WAY: f32 = 1.35;
 const TURN: f32 = 18.0;
 /// Turning the car round in the road.
-const ABOUT: f32 = 25.0;
+const ABOUT: f32 = 120.0;
+/// To get past a place where it has found no way through before.
+const SHUT: f32 = 1000.0;
+/// What stands so near to a lane shuts it.
+const BLOCKS: f32 = 5.0;
 const SPACING: f32 = 2.5;
 
 #[derive(Clone, Debug)]
@@ -230,10 +234,29 @@ impl Roads {
 
     /// The way for a car with a siren from `from`, now heading along `yaw`, to the road nearest `to`. It may go against the traffic.
     pub fn way(&self, from: Vec2, yaw: f32, to: Vec2) -> Option<Path> {
+        self.find_way(from, yaw, to, &[])
+    }
+    /// The same, but by another street, where there is one not too far round, than those that are `shut` at these places.
+    pub fn way_past(&self, from: Vec2, yaw: f32, to: Vec2, shut: &[Vec2]) -> Option<Path> {
+        let round = self.find_way(from, yaw, to, shut);
+        round.filter(|way| shut.iter().all(|p| way.nearest(*p).1 > BLOCKS)).or_else(|| self.way(from, yaw, to))
+    }
+    fn find_way(&self, from: Vec2, yaw: f32, to: Vec2, shut: &[Vec2]) -> Option<Path> {
+        // On both sides of the street: whoever turns back for it does not come by on the other one.
+        let places = |i: usize, e: &Edge| {
+            let near = shut.iter().map(|p| e.path.nearest(*p)).filter(|(_, off)| *off < BLOCKS);
+            near.map(|(s, _)| (i, s)).collect::<Vec<_>>()
+        };
+        let shut: Vec<(usize, f32)> =
+            if shut.is_empty() { vec![] } else { self.edges.iter().enumerate().flat_map(|(i, e)| places(i, e)).collect() };
+        let closed = |edge: usize, a: f32, b: f32| {
+            let there = shut.iter().any(|(e, s)| *e == edge && (a.min(b)..=a.max(b)).contains(s));
+            if there { SHUT } else { 0.0 }
+        };
         let start = self.nearest(from, None, false)?;
         let goals = self.beside(to);
         let first = &self.edges[start.edge];
-        if let Some(goal) = goals.iter().find(|g| g.edge == start.edge) {
+        if let Some(goal) = goals.iter().find(|g| g.edge == start.edge && closed(start.edge, start.s, g.s) == 0.0) {
             let mut path = Path::new([from]);
             path.append(&first.path, start.s, goal.s);
             return Some(path);
@@ -245,7 +268,9 @@ impl Roads {
         let mut came: Vec<Option<(usize, bool)>> = vec![None; self.nodes.len()];
         let mut open = BinaryHeap::new();
         let left = first.path.length() - start.s;
-        for (node, c, along) in [(first.to, left + about(true), true), (first.from, start.s * WRONG_WAY + about(false), false)] {
+        let on = left + about(true) + closed(start.edge, start.s, first.path.length());
+        let back = start.s * WRONG_WAY + about(false) + closed(start.edge, 0.0, start.s);
+        for (node, c, along) in [(first.to, on, true), (first.from, back, false)] {
             if c < cost[node as usize] {
                 (cost[node as usize], came[node as usize]) = (c, Some((start.edge, along)));
                 open.push(Reverse((Cost(c), node)));
@@ -260,7 +285,9 @@ impl Roads {
             let g = cost[node as usize];
             for goal in &goals {
                 let last = &self.edges[goal.edge];
-                for (at, c, along) in [(last.from, goal.s, true), (last.to, (last.path.length() - goal.s) * WRONG_WAY, false)] {
+                let long = last.path.length();
+                let (with, against) = (closed(goal.edge, 0.0, goal.s), closed(goal.edge, goal.s, long));
+                for (at, c, along) in [(last.from, goal.s + with, true), (last.to, (long - goal.s) * WRONG_WAY + against, false)] {
                     if node == at && g + c < best {
                         (best, end) = (g + c, Some((node, along, *goal)));
                     }
@@ -271,6 +298,7 @@ impl Roads {
                 let e = &self.edges[i];
                 let other = if along { e.to } else { e.from };
                 let c = g + e.path.length() * if along { 1.0 } else { WRONG_WAY } + if e.turns { TURN } else { 0.0 };
+                let c = c + closed(i, 0.0, e.path.length());
                 if c < cost[other as usize] {
                     (cost[other as usize], came[other as usize]) = (c, Some((i, along)));
                     open.push(Reverse((Cost(c + guess(other)), other)));
@@ -406,6 +434,22 @@ pub mod tests {
         assert!(roads.way(from, 0.0, Vec2::new(30.0, -98.0)).unwrap().length() < 40.0);
         let round = roads.wander(from, std::f32::consts::FRAC_PI_2, 900.0, |n| n / 2).unwrap();
         assert!(round.length() >= 900.0);
+    }
+
+    #[test]
+    fn where_a_street_is_shut_it_takes_another_one() {
+        let roads = Roads::parse(&block()).unwrap();
+        let (from, yaw, to) = (Vec2::new(0.0, -98.0), std::f32::consts::FRAC_PI_2, Vec2::new(102.0, 40.0));
+        let shut = Vec2::new(98.0, 0.0);
+        let past = |path: &Path| path.nearest(shut).1 > 20.0;
+        assert!(!past(&roads.way(from, yaw, to).unwrap()));
+        let round = roads.way_past(from, yaw, to, &[shut]).unwrap();
+        assert!(past(&round) && round.end().unwrap().distance(to) < 5.0, "{} m", round.length());
+        // Shut on every side it goes the shortest way all the same.
+        let all = [shut, Vec2::new(-98.0, 0.0), Vec2::new(0.0, 98.0)];
+        let near = Vec2::new(60.0, -98.0);
+        assert!(roads.way_past(from, yaw, near, &[Vec2::new(30.0, -98.0), all[1]]).unwrap().length() < 70.0);
+        assert!(roads.way_past(from, yaw, to, &all).unwrap().length() < 270.0);
     }
 
     #[test]

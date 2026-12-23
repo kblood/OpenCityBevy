@@ -287,6 +287,8 @@ struct Unit {
     stood: f32,
     /// Seconds and metres driven since the log last looked how it gets on.
     leg: (f32, f32),
+    /// Where it found no way through on this errand.
+    shut: Vec<Vec2>,
 }
 impl Unit {
     fn set(&mut self, duty: Duty, now: f64) {
@@ -434,6 +436,7 @@ fn make_unit(commands: &mut Commands, out: &mut Out, r: &mut Rescue, kind: &'sta
         free_since: f64::NEG_INFINITY,
         stood: 0.0,
         leg: (0.0, 0.0),
+        shut: vec![],
     };
     commands.entity(car).try_insert((unit, RescueVehicle(kind.need)));
 }
