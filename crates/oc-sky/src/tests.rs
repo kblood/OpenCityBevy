@@ -4,7 +4,7 @@ use crate::{
     Roll, art, far,
     fx::{self, BITS, Burst, CarLamps, LIGHTS, MARKS, Pool, Spot},
     look::{self, Air, look},
-    mesh::{Shape, code, facing, rgb},
+    mesh::{Paint, Shape, code, facing, rgb},
     roads::{Arm, Link, Roads, street_name},
     signals::{self, Shows},
     signs,

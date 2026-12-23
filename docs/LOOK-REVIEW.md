@@ -188,12 +188,12 @@ from outside middle, for `oc-air` and `oc-water` would have to give the glass a 
 
 | Where | What | Picture | Size |
 |---|---|---|---|
-| `oc-wilds`, `plants.rs`, `mangrove()` | The marsh's trees are bare poles under a flat umbrella | A2/gators/gators-04-nest | small |
+| `oc-wilds`, `plants.rs`, `mangrove()` | The marsh's trees are trunks under a flat, sharp-edged umbrella | A2/gators/gators-04-nest | small |
 | `oc-bodywork` and the car skins | Jagged black patches where glass meets the bonnet, most on the Skarv GT | A2/street-groups/10-night, A/look-rain/6-street | middle |
-| `oc-figures` | Close up, eyes are black squares and faces have no nose | A2/citylife-work/16-painters | middle |
+| `oc-figures` | Close up, eyes are black squares on a flat face | A/first-person/19-in-a-room, A3/snow/snow-17-winter-clothes-1 | middle |
 | `oc-air`, `oc-water` | Glass and turning blades seen from outside are dots | A2/side-wages/pad | middle |
 | `oc-sound`, `steps.rs`, `ground()` | Steps on lawns and on the grass inside a block sound like pavement; they did on lawns before | - | small |
-| `oc-missions` and the side stories' houses | Rooms with bare walls, one colour and nothing on them | A2/side-house-front/bastian | middle |
+| `oc-missions`, the side stories' houses | Rooms with bare walls and the paving of the street for a floor | A2/side-house-front/painting | middle |
 | city export, `oc-city` | Nothing stands on the empty blocks (2), and walls have openings to the street only (3) | see there | large |
 | `oc-wilds` | The country ends in a straight line | A/first-person/44-gallop | middle |
 
