@@ -488,7 +488,8 @@ fn bed_through(p: vec2<f32>, depth: f32) -> vec3<f32> {
     return floor_colour * exp(-depth * vec3<f32>(0.15, 0.045, 0.04));
 }
 
-fn water(in: Varying, eye: vec3<f32>, distance: f32, threshold: f32) -> vec3<f32> {
+// The colour, and how much of the pixel is water.
+fn water(in: Varying, eye: vec3<f32>, distance: f32, threshold: f32) -> vec4<f32> {
     let p = in.world.xz;
     let seconds = look.ambient_up.w;
     let soft = smoothstep(50.0, 260.0, distance);
@@ -506,7 +507,7 @@ fn water(in: Varying, eye: vec3<f32>, distance: f32, threshold: f32) -> vec3<f32
     if (eye.y > 0.0) {
         // From below: a bright round overhead, the dark mirror of the deep around it.
         let window = smoothstep(0.55, 0.80, eye.y + dot(slope, eye.xz) * 0.8);
-        return mix(look.fog.rgb * 1.15, sky(normalize(eye + vec3<f32>(-slope.x, 0.4, -slope.y))) * vec3<f32>(0.7, 0.95, 0.95), window);
+        return vec4<f32>(mix(look.fog.rgb * 1.15, sky(normalize(eye + vec3<f32>(-slope.x, 0.4, -slope.y))) * vec3<f32>(0.7, 0.95, 0.95), window), 1.0);
     }
 
     let steep = pow(1.0 - clamp(dot(-eye, n), 0.0, 1.0), 3.0);
@@ -514,7 +515,7 @@ fn water(in: Varying, eye: vec3<f32>, distance: f32, threshold: f32) -> vec3<f32
     let clear = exp(-max(depth, 0.0) * 0.8) * 0.8 * (1.0 - steep) * (1.0 - smoothstep(35.0, 80.0, distance));
     let shallow = exp(-max(depth, 0.0) * 0.55);
     var base = mix(in.colour, vec3<f32>(0.40, 0.60, 0.54), shallow);
-    // The bottom also shines through the pixels that stay water, or every shallow would be a grid of two colours.
+    // The bottom also shines through what stays water, or where the card does not blend every shallow would be a grid of two colours.
     if (look.beam_dir.w > 0.5) { base = mix(base, bed_through(p, max(depth, 0.0)), 0.9 * exp(-max(depth, 0.0) * 0.5)); }
     base *= 0.92 + 0.30 * clamp(wave.z, -0.6, 0.8);
     let light = light_on(in.world, n);
@@ -536,7 +537,10 @@ fn water(in: Varying, eye: vec3<f32>, distance: f32, threshold: f32) -> vec3<f32
         // Long thin lines of foam down the wind, so that one sees the water move; more of them when it blows.
         white = max(white, (0.22 + 0.35 * wind) * smoothstep(0.80, 0.92, streaks(p, seconds)) * (1.0 - smoothstep(12.0, 60.0, distance)));
     }
-    if (threshold < clear * (1.0 - white)) { discard; }
+    // The card blends it, except in low quality and with outlines: `sheer` in the crate says the same.
+    let open = clear * (1.0 - white);
+    let blends = look.beam_dir.w > 0.5 && look.wet.w < 0.5;
+    if (!blends && threshold < open) { discard; }
 
     var r = reflect(eye, n);
     r = normalize(vec3<f32>(r.x, max(r.y, 0.015), r.z));
@@ -547,7 +551,8 @@ fn water(in: Varying, eye: vec3<f32>, distance: f32, threshold: f32) -> vec3<f32
     let moonlit = pow(max(dot(r, look.moon.xyz), 0.0), 22.0) * look.moon.w * look.sun_colour.w * 0.45;
     let sparks = smoothstep(0.52, 0.80, noise(p * 3.1 + seconds * 1.3) * 0.6 + noise(p.yx * 4.7 - seconds * 1.7) * 0.4);
     let glitter = sparks * (1.0 - 0.6 * soft) * min(sunny + moonlit, 0.8);
-    return mix(mix(c, vec3<f32>(1.0, 0.97, 0.86), glitter), FOAM_COLOUR * min(light, vec3<f32>(1.15)), white);
+    let seen = mix(mix(c, vec3<f32>(1.0, 0.97, 0.86), glitter), FOAM_COLOUR * min(light, vec3<f32>(1.15)), white);
+    return vec4<f32>(seen, select(1.0, 1.0 - open, blends));
 }
 
 @fragment
@@ -563,7 +568,8 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
 
     if (in.code == WATER) {
         if (inside_boat(in.world.xz)) { discard; }
-        return finish(mix(water(in, eye, distance, threshold), haze(eye), fog), threshold);
+        let seen = water(in, eye, distance, threshold);
+        return vec4<f32>(finish(mix(seen.rgb, haze(eye), fog), threshold).rgb, seen.a);
     }
 
     if (in.code == SHAFT) {
