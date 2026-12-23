@@ -11,16 +11,22 @@ use bevy::{
         primitives::Aabb,
         visibility::{NoAutoAabb, NoFrustumCulling},
     },
+    ecs::system::{SystemParamItem, lifetimeless::SRes},
     image::{CompressedImageFormats, ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor, ImageType},
     mesh::{Indices, MeshTag, MeshVertexAttribute, MeshVertexBufferLayoutRef, PrimitiveTopology, VertexAttributeValues},
     pbr::{MaterialPipeline, MaterialPipelineKey},
     reflect::TypePath,
     render::{
-        RenderApp,
+        Extract, ExtractSchedule, Render, RenderApp, RenderSystems,
+        render_asset::RenderAssets,
         render_resource::{
-            AsBindGroup, BlendComponent, BlendFactor, BlendOperation, BlendState, Extent3d, RenderPipelineDescriptor, ShaderType,
-            SpecializedMeshPipelineError, TextureDimension, TextureFormat, TextureUsages, VertexFormat,
+            AsBindGroup, AsBindGroupError, BindGroupBuilder, BindGroupLayout, BindGroupLayoutEntry, BindingType, BlendComponent,
+            BlendFactor, BlendOperation, BlendState, BufferBindingType, Extent3d, RenderPipelineDescriptor, SamplerBindingType,
+            ShaderStages, ShaderType, SpecializedMeshPipelineError, TextureDimension, TextureFormat, TextureSampleType, TextureUsages,
+            TextureViewDimension, UniformBuffer, UnpreparedBindingResource, VertexFormat,
         },
+        renderer::{RenderDevice, RenderQueue},
+        texture::GpuImage,
     },
     shader::ShaderRef,
 };
@@ -31,7 +37,7 @@ mod floor;
 pub struct DrawPlugin;
 impl Plugin for DrawPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(MaterialPlugin::<WaterMaterial>::default()).init_resource::<Fleet>().add_systems(
+        app.add_plugins(MaterialPlugin::<WaterMaterial>::default()).init_resource::<Fleet>().init_resource::<Live>().add_systems(
             Update,
             (
                 (set_stage, floor::set).chain().run_if(resource_exists::<Town>).run_if(not(resource_exists::<Stage>)),
@@ -40,9 +46,13 @@ impl Plugin for DrawPlugin {
                 .chain()
                 .in_set(Water::Drawn),
         );
-        app.add_systems(PostUpdate, shade.in_set(Water::Shaded).run_if(resource_exists::<Stage>));
+        app.add_systems(PostUpdate, shade.in_set(Water::Shaded));
         // Without a graphics card there is nothing to build.
-        if app.get_sub_app(RenderApp).is_some() {
+        if let Some(render) = app.get_sub_app_mut(RenderApp) {
+            render
+                .init_resource::<LiveBuffers>()
+                .add_systems(ExtractSchedule, extract_live)
+                .add_systems(Render, write_live.before(RenderSystems::PrepareAssets));
             app.add_systems(Startup, warm_up);
         }
     }
@@ -73,23 +83,105 @@ enum Sheer {
     /// The glass of boats: blended over what is behind it, the water too.
     Pane,
 }
-impl From<&WaterMaterial> for Sheer {
-    fn from(m: &WaterMaterial) -> Sheer {
-        m.sheer
+
+/// It only names its pictures: a material that changes makes Bevy extract and check every mesh that wears it again. What changes from
+/// frame to frame is in [`Live`].
+#[derive(Asset, TypePath, Debug, Clone)]
+struct WaterMaterial {
+    skins: Handle<Image>,
+    sheer: Sheer,
+}
+
+/// The numbers of the shader for this frame. They go straight into buffers that all three materials already hold.
+#[derive(Resource, Clone, Copy, Debug)]
+struct Live {
+    block: Block,
+    cast: Shadows,
+}
+impl Default for Live {
+    fn default() -> Live {
+        Live { block: Block { rows: [Vec4::ZERO; ROWS] }, cast: Shadows { rows: Shades::default().0 } }
     }
 }
 
-#[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
-#[bind_group_data(Sheer)]
-struct WaterMaterial {
-    #[uniform(0)]
-    block: Block,
-    #[texture(1, dimension = "2d_array")]
-    #[sampler(2)]
-    skins: Handle<Image>,
-    #[uniform(3)]
-    cast: Shadows,
-    sheer: Sheer,
+/// [`Live`] on the graphics card.
+#[derive(Resource)]
+struct LiveBuffers {
+    block: UniformBuffer<Block>,
+    cast: UniformBuffer<Shadows>,
+}
+impl Default for LiveBuffers {
+    fn default() -> LiveBuffers {
+        let Live { block, cast } = Live::default();
+        LiveBuffers { block: block.into(), cast: cast.into() }
+    }
+}
+
+fn extract_live(live: Extract<Res<Live>>, mut buffers: ResMut<LiveBuffers>) {
+    buffers.block.set(live.block);
+    buffers.cast.set(live.cast);
+}
+
+/// The first time this makes the buffers, so it runs before the materials ask for them; later it writes into them.
+fn write_live(mut buffers: ResMut<LiveBuffers>, device: Res<RenderDevice>, queue: Res<RenderQueue>) {
+    buffers.block.write_buffer(&device, &queue);
+    buffers.cast.write_buffer(&device, &queue);
+}
+
+/// What `derive(AsBindGroup)` writes, but for the two buffers, which are not made anew. The numbers are those of
+/// `assets/water/water.wesl`.
+impl AsBindGroup for WaterMaterial {
+    type Data = Sheer;
+    type Param = (SRes<RenderAssets<GpuImage>>, SRes<LiveBuffers>);
+
+    fn label() -> &'static str {
+        "WaterMaterial"
+    }
+
+    fn bind_group_data(&self) -> Self::Data {
+        self.sheer
+    }
+
+    fn build_bind_group(
+        &self,
+        _: &BindGroupLayout,
+        _: &RenderDevice,
+        (images, live): &mut SystemParamItem<'_, '_, Self::Param>,
+        _: bool,
+        output: &mut BindGroupBuilder,
+    ) -> Result<(), AsBindGroupError> {
+        // All is looked up before anything is handed over: the picture may not be there yet.
+        let later = || AsBindGroupError::RetryNextUpdate;
+        let skins = images.get(&self.skins).ok_or_else(later)?;
+        let block = live.block.buffer().ok_or_else(later)?;
+        let cast = live.cast.buffer().ok_or_else(later)?;
+        let to = &mut output.binding_resources;
+        to.push((0, UnpreparedBindingResource::Buffer(block.clone())));
+        to.push((1, UnpreparedBindingResource::TextureView(TextureViewDimension::D2Array, skins.texture_view.clone())));
+        to.push((2, UnpreparedBindingResource::Sampler(SamplerBindingType::Filtering, skins.sampler.clone())));
+        to.push((3, UnpreparedBindingResource::Buffer(cast.clone())));
+        Ok(())
+    }
+
+    fn bind_group_layout_entries(_: &RenderDevice, _: bool) -> Vec<BindGroupLayoutEntry> {
+        layout()
+    }
+}
+
+fn layout() -> Vec<BindGroupLayoutEntry> {
+    let entry = |binding, ty| BindGroupLayoutEntry { binding, visibility: ShaderStages::VERTEX_FRAGMENT, ty, count: None };
+    let uniform = |size| BindingType::Buffer { ty: BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: Some(size) };
+    let texture = BindingType::Texture {
+        multisampled: false,
+        sample_type: TextureSampleType::Float { filterable: true },
+        view_dimension: TextureViewDimension::D2Array,
+    };
+    vec![
+        entry(0, uniform(Block::min_size())),
+        entry(1, texture),
+        entry(2, BindingType::Sampler(SamplerBindingType::Filtering)),
+        entry(3, uniform(Shadows::min_size())),
+    ]
 }
 
 // The same ids as the game's other materials have.
@@ -260,11 +352,10 @@ fn warm_up(
     // Two layers, as in `set_stage`.
     let (size, fixed) = (Extent3d { width: 1, height: 1, depth_or_array_layers: 2 }, RenderAssetUsages::RENDER_WORLD);
     let skins = images.add(Image::new_fill(size, TextureDimension::D2, &[255; 4], TextureFormat::Rgba8Unorm, fixed));
-    let (block, cast) = (Block { rows: [Vec4::ZERO; ROWS] }, Shadows { rows: Shades::default().0 });
     let quad = meshes.add(mesh(&nothing(), fixed));
     // What is blended is a program of its own.
     for sheer in [Sheer::Dots, Sheer::Water, Sheer::Pane] {
-        let material = materials.add(WaterMaterial { block, skins: skins.clone(), cast, sheer });
+        let material = materials.add(WaterMaterial { skins: skins.clone(), sheer });
         commands.spawn((Mesh3d(quad.clone()), MeshMaterial3d(material), NoFrustumCulling, Warm));
     }
 }
@@ -285,10 +376,9 @@ fn set_stage(
         image.data = Some(data.repeat(2));
         image.texture_descriptor.size.depth_or_array_layers = 2;
     }
-    let (block, cast) = (Block { rows: [Vec4::ZERO; ROWS] }, Shadows { rows: Shades::default().0 });
-    let hard = WaterMaterial { block, skins: images.add(image), cast, sheer: Sheer::Dots };
-    let [soft, pane] = [Sheer::Water, Sheer::Pane].map(|sheer| materials.add(WaterMaterial { sheer, ..hard.clone() }));
-    let material = materials.add(hard);
+    let skins = images.add(image);
+    let [material, soft, pane] =
+        [Sheer::Dots, Sheer::Water, Sheer::Pane].map(|sheer| materials.add(WaterMaterial { skins: skins.clone(), sheer }));
     let fixed = RenderAssetUsages::RENDER_WORLD;
 
     commands.spawn((Mesh3d(meshes.add(mesh(&mesh::sea(), fixed))), MeshMaterial3d(material.clone()), NoFrustumCulling, Grid, Clear::Water));
@@ -455,14 +545,9 @@ fn foam(
     stage.shape = shape;
 }
 
-/// The bodies are drawn after [`light`], and their shadows are known only then. That one has already told the renderer that the
-/// materials in use are new ones, as it does every frame.
-fn shade(stage: Res<Stage>, shades: Res<Shades>, mut materials: ResMut<Assets<WaterMaterial>>) {
-    for material in [&stage.material, &stage.soft, &stage.pane] {
-        if let Some(material) = materials.get_mut_untracked(material) {
-            material.cast.rows = shades.0;
-        }
-    }
+/// The bodies are drawn after [`light`], and their shadows are known only then.
+fn shade(shades: Res<Shades>, mut live: ResMut<Live>) {
+    live.cast.rows = shades.0;
 }
 
 /// The uniform, the grid under the camera, and whether the card blends the water and the glass of boats.
@@ -470,7 +555,7 @@ fn light(
     stage: Option<Res<Stage>>,
     (sea, shine, murk, view): (Res<Sea>, Res<Shine>, Res<Murk>, Res<View>),
     boats: Query<(&Craft, &Body)>,
-    mut materials: ResMut<Assets<WaterMaterial>>,
+    mut live: ResMut<Live>,
     mut grid: Query<&mut Transform, With<Grid>>,
     mut clear: Query<(&mut MeshMaterial3d<WaterMaterial>, &Clear)>,
     mut near: Local<Vec<(f32, Boat, usize)>>,
@@ -487,7 +572,7 @@ fn light(
         let blended = if *of == Clear::Water { &stage.soft } else { &stage.pane };
         material.set_if_neq(MeshMaterial3d(if soft { blended } else { &stage.material }.clone()));
     }
-    let mut rows = [Vec4::ZERO; ROWS];
+    let rows = &mut live.block.rows;
     rows[..LOOK].copy_from_slice(&look);
     rows[LOOK..LOOK + WAVES].copy_from_slice(&sea.waves);
     rows[LOOK + WAVES] = Vec4::new(sea.wind.x, sea.wind.y, sea.foam, murk.deep.unwrap_or(-1.0));
@@ -500,13 +585,6 @@ fn light(
     for ((_, boat, kind), out) in near.iter().zip(dry.chunks_exact_mut(DRY_ROWS)) {
         for (row, new) in out.iter_mut().zip(stage.dry[*kind].rows(boat)) {
             *row = Vec4::from_array(new);
-        }
-    }
-    // The glass is only worth its light where a boat is drawn.
-    let glass = soft && near.first().is_some_and(|(d, ..)| *d < SEEN * SEEN);
-    for material in [Some(&stage.material), soft.then_some(&stage.soft), glass.then_some(&stage.pane)].into_iter().flatten() {
-        if let Some(mut material) = materials.get_mut(material) {
-            material.block.rows = rows;
         }
     }
 }
@@ -558,13 +636,12 @@ mod tests {
         world.init_resource::<Clock>();
         world.init_resource::<OwnHelm>();
         world.init_resource::<Fleet>();
+        world.init_resource::<Live>();
+        world.insert_resource(View { eye: Vec3::new(650.0, 2.0, 0.0), ..default() });
         world.run_system_once(set_stage).unwrap();
-        for (quality, outline, blended, x) in
-            [(0.0, 0.0, 0, 650.0), (1.0, 0.0, 1, 650.0), (2.0, 0.0, 1, 650.0), (2.0, 1.0, 0, 650.0), (1.0, 0.0, 1, -650.0)]
-        {
+        for (quality, outline, blended) in [(0.0, 0.0, 0), (1.0, 0.0, 1), (2.0, 0.0, 1), (2.0, 1.0, 0)] {
             let mut shine = world.resource_mut::<Shine>();
             (shine.rows[8].w, shine.rows[15].w) = (quality, outline);
-            world.insert_resource(View { eye: Vec3::new(x, 2.0, 0.0), ..default() });
             world.run_system_once(fleet).unwrap();
             world.run_system_once(light).unwrap();
             let [soft, pane] = [&world.resource::<Stage>().soft, &world.resource::<Stage>().pane].map(Handle::clone);
@@ -572,10 +649,31 @@ mod tests {
             let count = |h: &Handle<WaterMaterial>| drawn.iter(&world).filter(|m| m.0 == *h).count();
             // The sea and the lake, and one part of the boat.
             assert_eq!([&soft, &pane].map(count), [2 * blended, blended], "{quality} {outline}");
-            let quality_of = |h: &Handle<WaterMaterial>| world.resource::<Assets<WaterMaterial>>().get(h).unwrap().block.rows[8].w;
-            assert!(blended == 0 || quality_of(&soft) == quality, "it has the same light as the shore");
-            // Far from all boats nobody needs that of their glass.
-            assert!(blended == 0 || (quality_of(&pane) == quality) == (x > 0.0), "{quality} {x}");
+            let rows = world.resource::<Live>().block.rows;
+            assert_eq!((rows[8].w, rows[15].w), (quality, outline), "the shader hears of it too");
+            assert!(rows[LOOK + WAVES + 1].x.abs() < 1e5, "and of the boat, which stays dry: {}", rows[LOOK + WAVES + 1]);
+        }
+    }
+
+    /// Else the card would draw nothing with it.
+    #[test]
+    fn the_material_binds_what_the_shader_asks_for() {
+        let shader = include_str!("../../../../assets/water/water.wesl");
+        let entries = layout();
+        assert_eq!(shader.matches("@binding(").count(), entries.len());
+        for e in entries {
+            let asked = shader.split_once(&format!("@binding({})", e.binding)).expect("a binding too many").1;
+            let asked = asked.split(';').next().unwrap();
+            let fits = match e.ty {
+                BindingType::Buffer { min_binding_size, .. } => {
+                    let rows = if e.binding == 0 { ROWS } else { SHADE_LIST };
+                    asked.contains("var<uniform>") && min_binding_size.map(|s| s.get()) == Some(rows as u64 * 16)
+                }
+                BindingType::Texture { view_dimension: TextureViewDimension::D2Array, .. } => asked.contains("texture_2d_array<f32>"),
+                BindingType::Sampler(_) => asked.ends_with("sampler"),
+                _ => false,
+            };
+            assert!(fits, "{}: {asked}", e.binding);
         }
     }
 }
