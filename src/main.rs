@@ -91,6 +91,7 @@ fn main() -> ExitCode {
     farewell::listen();
     if !bare {
         app.add_plugins(stage::StagePlugin { assets, output: size, offscreen });
+        timetable::claim(&mut app, "stage");
     }
     let seed = value("--seed").and_then(|s| s.parse().ok()).unwrap_or(1);
     if flag("--bot") {

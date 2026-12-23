@@ -62,6 +62,7 @@ oc-water = { path = "crates/oc-water", features = ["game"] }
 oc-workshop = { path = "crates/oc-workshop", features = ["game"] }
 oc-finds = { path = "crates/oc-finds", features = ["game"] }
 oc-rescue = { path = "crates/oc-rescue", features = ["game"] }
+oc-rewatch = { path = "crates/oc-rewatch", features = ["game"] }
 oc-wilds = { path = "crates/oc-wilds", features = ["game"] }
 oc-camera = { path = "crates/oc-camera", features = ["game"] }
 oc-zoo = { path = "crates/oc-zoo", features = ["game"] }
@@ -135,6 +136,7 @@ oc-water.workspace = true
 oc-workshop.workspace = true
 oc-finds.workspace = true
 oc-rescue.workspace = true
+oc-rewatch.workspace = true
 oc-wilds.workspace = true
 oc-camera.workspace = true
 oc-zoo.workspace = true

@@ -678,6 +678,26 @@ fn a_burning_car_brings_a_fire_truck() {
     assert!(game.app.world().get::<Vehicle>(wreck).is_some(), "the wreck is not ours to take");
 }
 
+#[test]
+fn a_depot_stands_where_it_would_if_it_were_looked_for_in_every_frame() {
+    let mut game = Game::new();
+    assert_eq!(game.res::<Desk>().stands.as_ref().unwrap().1, [None], "there is no such place");
+    let mut last = None;
+    for z in [84.0, 60.0] {
+        let kerb = oc_city::export::Parking { from: [9.0, z - 12.0], to: [9.0, z], length: 12.0 };
+        let city = City { tiles: Vec::new(), parking: vec![kerb], spawn: [0.0; 3], spawn_yaw: 0.0 };
+        // Another city, as when a game is loaded.
+        let mut desk = game.app.world_mut().resource_mut::<Desk>();
+        desk.jobs.depots[0].at = "hospital-1".into();
+        let truly = work::stand(&desk, &city, 0);
+        game.app.world_mut().resource_mut::<Town>().city = Arc::new(city);
+        game.wait(DT);
+        assert_eq!(game.res::<Desk>().stands.as_ref().unwrap().1, [truly]);
+        assert!(truly.is_some() && truly != last, "{truly:?}");
+        last = truly;
+    }
+}
+
 /// From the shadow goal to the end: always twenty metres behind.
 fn follow_the_clerk(game: &mut Game) {
     let hero = game.hero;

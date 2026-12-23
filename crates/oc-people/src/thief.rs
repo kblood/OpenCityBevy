@@ -33,6 +33,8 @@ const GRAB: f32 = 5.5;
 /// Not with an officer or trouble this near.
 const POLICE: f32 = 45.0;
 const TROUBLE: f32 = 30.0;
+/// Before and behind a parked car there must be so much room together, or nobody gets it out of the row.
+const TO_GET_OUT: f32 = 1.4;
 /// A newcomer appears at least so far from the player, and so near to the car.
 const COMES: f32 = 30.0;
 
@@ -167,7 +169,7 @@ fn jack(crowd: &Crowd, s: &Scene, streets: &Streets, all: &[Prize]) -> Option<(I
 fn parked(crowd: &Crowd, s: &Scene, streets: &Streets, all: &[Prize]) -> Option<(Id, Id, Vec2)> {
     let mut best: Option<(f32, Id, Id, Vec2)> = None;
     for m in free(crowd, s, streets) {
-        for p in all.iter().filter(|p| !p.driven) {
+        for p in all.iter().filter(|p| !p.driven && gets_out(&p.car, s.cars)) {
             let far = p.car.at.distance(m.at);
             if far > WALK || best.is_some_and(|b| b.0 <= far) {
                 continue;
@@ -178,6 +180,20 @@ fn parked(crowd: &Crowd, s: &Scene, streets: &Streets, all: &[Prize]) -> Option<
         }
     }
     best.map(|b| (b.1, b.2, b.3))
+}
+
+/// Whether the cars before and behind a parked one leave it room to drive off.
+pub(crate) fn gets_out(car: &Car, others: &[Car]) -> bool {
+    let (mut before, mut behind) = (TO_GET_OUT, TO_GET_OUT);
+    for o in others.iter().filter(|o| o.id != car.id) {
+        let to = car.local(o.at);
+        if to.x.abs() < car.half.x + o.half.x {
+            let gap = (to.y.abs() - car.half.y - o.half.y).max(0.0);
+            let side = if to.y > 0.0 { &mut before } else { &mut behind };
+            *side = side.min(gap);
+        }
+    }
+    before + behind >= TO_GET_OUT
 }
 
 /// Where somebody who comes from `from` stands at the side of a car, off the road.
@@ -193,7 +209,7 @@ fn beside(s: &Scene, streets: &Streets, car: &Car, from: Vec2, y: f32) -> Option
 
 /// Somebody who comes round the corner to one of the parked cars, where nobody sees them come.
 fn newcomer(crowd: &Crowd, s: &Scene, streets: &Streets, eye: &Eye, all: &[Prize], luck: &mut Luck) -> Option<Birth> {
-    for p in all.iter().filter(|p| !p.driven && p.car.at.distance(s.player.at) < FROM_PLAYER.1) {
+    for p in all.iter().filter(|p| !p.driven && p.car.at.distance(s.player.at) < FROM_PLAYER.1 && gets_out(&p.car, s.cars)) {
         let Some(id) = streets.nearest(p.car.at).filter(|n| n.2 < 8.0).map(|n| n.0) else { continue };
         let link = streets.link(id);
         if link.crossing.is_some() {

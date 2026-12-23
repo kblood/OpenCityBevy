@@ -58,6 +58,8 @@ pub struct Film {
     pub ring: f32,
     /// Say how to skip.
     pub hint: bool,
+    /// One press is enough for that, and there is no ring to fill.
+    pub tap: bool,
 }
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FilmCard {

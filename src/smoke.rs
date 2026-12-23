@@ -167,10 +167,12 @@ enum Do {
 }
 const SPEED_SECONDS: f32 = 4.0;
 /// One drive, and standing in it for a light or a car.
-const DRIVE_SECONDS: f32 = 40.0;
-const WAIT_SECONDS: f32 = 22.0;
+const DRIVE_SECONDS: f32 = 70.0;
+const WAIT_SECONDS: f32 = 40.0;
 /// A driver's patience with a car that stands before no light: then it goes round, as a player would.
 const PATIENCE: f32 = 12.0;
+/// The same in a queue before a crossing: who turns left there waits for a gap, and beside the queue comes the oncoming traffic.
+const QUEUE_PATIENCE: f32 = 34.0;
 /// Real seconds for getting out and measuring the speed at the end of the route.
 const LAST_SECONDS: f32 = 50.0;
 
@@ -437,20 +439,26 @@ fn must_wait(me: &Stand, others: &[Stand], signals: &Signals) -> Option<String> 
     light_ahead(me, signals, 14.0 + room + 1.0).map(|at| format!("the light at {at:.1}"))
 }
 
+/// The lights within `reach` metres: where, and whether it is green for the driver.
+fn lights<'a>(me: &Stand, signals: &'a Signals, reach: f32) -> impl Iterator<Item = (Vec2, bool)> + 'a {
+    let (face, from) = (crate::car::forward(me.yaw), me.at);
+    signals.junctions.iter().filter_map(move |j| {
+        let d = j.at - from;
+        let far = d.dot(face);
+        let ahead = d.perp_dot(face).abs() < 8.0 && far > 14.0 && far < reach;
+        ahead.then(|| (j.at, j.lamps[Approach::of(face).index()] == Lamp::Green))
+    })
+}
+
 /// The next junction within `reach` metres whose light is not green.
 fn light_ahead(me: &Stand, signals: &Signals, reach: f32) -> Option<Vec2> {
-    let face = crate::car::forward(me.yaw);
-    let light = signals.junctions.iter().find(|j| {
-        let d = j.at - me.at;
-        let far = d.dot(face);
-        d.perp_dot(face).abs() < 8.0 && far > 14.0 && far < reach && j.lamps[Approach::of(face).index()] != Lamp::Green
-    });
-    light.map(|j| j.at)
+    lights(me, signals, reach).find(|l| !l.1).map(|l| l.0)
 }
 
 /// Who has stood before us for too long: a queue at a light goes on, this one does not.
 fn stands_for_good(me: &Stand, others: &[Stand], signals: &Signals, waited: f32) -> Option<Entity> {
-    if waited < PATIENCE || light_ahead(me, signals, 70.0).is_some() {
+    let patience = if lights(me, signals, 70.0).next().is_some() { QUEUE_PATIENCE } else { PATIENCE };
+    if waited < patience || light_ahead(me, signals, 70.0).is_some() {
         return None;
     }
     in_front(me, others).filter(|o| o.velocity.length() < 0.5).map(|o| o.id)
@@ -1209,7 +1217,11 @@ mod tests {
         let mut red = Signals::default();
         let (at, lamps) = (me.at + face * 40.0, [Lamp::Red; 4]);
         red.junctions.push(oc_traffic::wants::Junction { id: "j".into(), at, lamps, walk: default() });
-        assert_eq!(stands_for_good(&me, &others, &red, PATIENCE + 0.1), None);
+        assert_eq!(stands_for_good(&me, &others, &red, QUEUE_PATIENCE + 0.1), None);
+        let mut green = red;
+        green.junctions[0].lamps = [Lamp::Green; 4];
+        assert_eq!(stands_for_good(&me, &others, &green, PATIENCE + 0.1), None, "the first of the queue waits for a gap");
+        assert_eq!(stands_for_good(&me, &others, &green, QUEUE_PATIENCE + 0.1), Some(others[0].id));
         others[0].manned = false;
         assert!(must_wait(&me, &others, &none).is_none());
         let (.., back) = Round::default().step(&me, Vec2::new(268.0, 254.2), &others, 0.0, 0.03);
