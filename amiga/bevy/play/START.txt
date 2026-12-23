@@ -4,7 +4,7 @@ OPENCITY FOR THE AMIGA - HOW TO START
 What it needs
 -------------
   BigMig (the Amiga core with the 3D card), AmigaOS 3.1 or later
-  180 MB of free memory, 60 MB of it in one piece
+  135 MB of free memory, 60 MB of it in one piece
   minigl.library 29 and Warp3D 4 with the driver of the card
   lowlevel.library 40, only for a joystick or pad
 None of these are in this package.
@@ -14,7 +14,7 @@ Without minigl.library, or with --soft, the game draws with the processor:
 
 Start
 -----
-Copy the whole folder to a hard disk, 110 MB. Open a Shell and type:
+Copy the whole folder to a hard disk, 80 MB. Open a Shell and type:
 
   cd <the folder>
   oc-amiga-play --play
@@ -86,3 +86,5 @@ With --keep-pieces it leaves the setting alone.
   oc-amiga-play --play --soft  without the 3D card
   oc-amiga-play --sleepless    runs every rule of the game in every round, also
                                those with nothing to do: slower, for comparison
+  oc-amiga-play --every-round  as that for the boats far away, which otherwise
+                               move in longer steps
