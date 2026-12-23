@@ -642,6 +642,21 @@ fn supply(app: &mut App) {
     assert!((4..=16).contains(&fallen), "{fallen} officers");
 }
 
+#[derive(Resource, Default)]
+struct Pain(Vec<(f64, f32, u8)>);
+fn count_pain(
+    mut pain: ResMut<Pain>,
+    clock: Res<Clock>,
+    mut hurt: MessageReader<Hurt>,
+    people: Query<(&Person, Has<oc_army::wants::Soldier>), Without<Player>>,
+    player: Query<Entity, With<Player>>,
+) {
+    for h in hurt.read().filter(|h| player.contains(h.who)) {
+        let by = h.by.and_then(|b| people.get(b).ok()).map_or(0, |p| if p.1 { 2 } else { 1 });
+        pain.0.push((clock.seconds, h.amount, by));
+    }
+}
+
 /// Shots of others than the player: when, from where, and whether a soldier fired.
 #[derive(Resource, Default)]
 struct Shots(Vec<(f64, Vec2, bool)>);
@@ -723,6 +738,8 @@ fn a_soldier_could_fire(app: &mut App, me: Entity) -> bool {
 fn bystanders(app: &mut App, me: Entity) {
     use oc_people::plugin::People;
     app.init_resource::<Shots>().add_systems(Last, count_shots);
+    app.init_resource::<Pain>().add_systems(Last, count_pain);
+    let (mut lost, mut life, mut lives, mut came) = (0.0f32, 0, vec![], None);
     app.world_mut().write_message(oc_hud::wants::NewGame);
     run(app, 1.0);
     let street = Vec3::new(250.0, 0.2, 256.0);
@@ -756,6 +773,12 @@ fn bystanders(app: &mut App, me: Entity) {
         let mut health = app.world_mut().get_mut::<Health>(me).unwrap();
         (health.now, health.full) = (1e6, 1e6);
         run(app, 0.1);
+        lost += 1e6 - app.world().get::<Health>(me).unwrap().now;
+        life += 1;
+        if lost >= full {
+            lives.push((life as f32 / 10.0, tenth as f32 / 10.0, came.is_some()));
+            (lost, life) = (0.0, 0);
+        }
 
         let world = app.world_mut();
         let now = world.resource::<Clock>().seconds;
@@ -788,6 +811,7 @@ fn bystanders(app: &mut App, me: Entity) {
         let near = |soldier: bool, reach: f32, p: Uniform| p.0.role == Role::Officer && p.2 == soldier && p.1.at.distance(here) < reach;
         if fight > 0 || uniforms.iter(world).any(|p| near(true, 60.0, p)) {
             fight += 1;
+            came = came.or(Some(tenth));
             // They warn first, and the police need a moment to get out of the way.
             if fight > 200 {
                 let (down, up): (Vec<&Act>, Vec<&Act>) =
@@ -801,6 +825,15 @@ fn bystanders(app: &mut App, me: Entity) {
             break;
         }
     }
+    let pain = &app.world().resource::<Pain>().0;
+    let by = |b: u8| (pain.iter().filter(|p| p.2 == b).count(), pain.iter().filter(|p| p.2 == b).map(|p| p.1).sum::<f32>());
+    let _ = writeln!(
+        std::io::stderr(),
+        "SURVIVAL full {full} soldiers came at {came:?} tenths; lives (lasted s, ended at s, soldiers there) {lives:?} rest {lost}; hits, hurt by others {:?} police {:?} soldiers {:?}",
+        by(0),
+        by(1),
+        by(2)
+    );
     // Also when it passes, which `println!` would not show.
     let _ = writeln!(std::io::stderr(), "joined: {police} shots by the police, {army} by soldiers, {calm} of {total} looks were calm");
     let times = format!(
