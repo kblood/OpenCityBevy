@@ -1,0 +1,58 @@
+# Main mission 25, Stewardship: in by the gap in the east wall, Neri and the cabinet out the same way, and west to the airstrip.
+films off
+new-game
+wait 2
+weather clear
+cash 23100
+give bat 1
+give pistol 24
+give shotgun 12
+mission stewardship
+wait 2
+shot m25-start
+tap e
+reach 20 find neri
+run 162 94 10
+run 184 94 20
+run 206 94 20
+run 229 94 20
+run 229 84 15
+prowl depot/cell hush
+shot m25-cell
+reach 10 talk to neri
+wait 1
+tap e
+reach 10 take the filing cabinet
+prowl depot/heart hush
+tap e
+reach 10 bring neri
+shot m25-cabinet
+state
+prowl depot/gap hush
+run 229 84 15
+run 229 94 15
+run 206 94 20
+run 184 94 20
+run 162 94 20
+run 160 80 15
+reach 20 get into the grey truck
+board dray_box 40
+# Until she sits too.
+wait 6
+shot m25-truck
+# Whoever was seen in there has their car behind them until it falls back; whoever was not is past this at once.
+laps 230 24 -150 -7 -240 -7 -297.6 -80 -150 -150 -4 -80 | drive neri
+state
+drive -604 -7 22 through 150
+taxi -650 -5 10 10
+taxi -705 -3 6 10
+taxi -719 -13 6 6
+hold space 2
+reach 10 talk to pax
+shot m25-pax
+wait 1
+tap e
+won 60
+wait 3
+shot m25-paid
+state

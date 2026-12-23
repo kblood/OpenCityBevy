@@ -198,7 +198,7 @@ Mara wants a truck with her goods and "somebody else's papers". Steal it and cro
 **Turn:** the papers are blank deeds for all of Midrise, already stamped. Mara is not surprised. *Drive: Tolvan Box.*
 
 **10. Quiet Exit.** Mara, Brindle Fuel.
-Mara's bookkeeper ran with a ledger. His car stands at the pumps, his guard at the motel. Take the car, shake off a tail, and discover that the exit is not quiet: **three stars and a helicopter.** Get under cover, lose it, and bring the car to the paint shop.
+Mara's bookkeeper ran with a ledger. His car stands at the pumps, his guard before the motel, where they can see it. Take the car, shake off a tail, and discover that the exit is not quiet: **three stars and a helicopter.** Get far away or under cover, lose it, and bring the car to the paint shop.
 **Turn:** the ledger shows your debt as *sold*. Mara bought it this morning, at a discount. "You don't owe the bank any more. You owe me. I'm much nicer." *End of Act 1.*
 
 ### Act 2: Working Capital

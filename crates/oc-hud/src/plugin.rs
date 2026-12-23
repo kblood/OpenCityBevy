@@ -75,6 +75,7 @@ impl Plugin for HudPlugin {
             .init_resource::<MapLines>()
             .init_resource::<MapGrounds>()
             .init_resource::<MapNames>()
+            .init_resource::<PageNow>()
             .init_resource::<Mirror>()
             .init_resource::<MenuPicture>()
             .init_resource::<Finder>()
@@ -318,6 +319,9 @@ fn input(
     }
     if orders.title.0 && ready && hud.pages.open().is_none() {
         hud.pages.show(Page::Title);
+    } else if !orders.title.0 && hud.pages.open() == Some(Page::Title) {
+        // Whoever wrote that the title is over, as a script does, closes its page too.
+        hud.pages.close_all();
     }
     if orders.photo.on && ready && !orders.title.0 {
         let photo = aim_photo(hud, &hands, &settings, dt);
@@ -1167,6 +1171,7 @@ fn show(
     mut images: ResMut<Assets<Image>>,
     mut hud: ResMut<Hud>,
     mut marker: ResMut<Marker>,
+    mut page: ResMut<PageNow>,
     mut notes: Option<ResMut<HudNotes>>,
 ) {
     let hud = &mut *hud;
@@ -1252,6 +1257,7 @@ fn show(
     if hud.screen.as_ref() == Some(&next) {
         return;
     }
+    page.set_if_neq(page_now(&next, hud.pages.open().is_some()));
     let c = &mut hud.canvas;
     match &next {
         Screen::Nothing => c.wipe(c.whole()),
@@ -1278,6 +1284,28 @@ fn show(
     {
         let row = c.width * 4;
         data[from * row..to * row].copy_from_slice(&c.dots[from * row..to * row]);
+    }
+}
+
+/// `own`: a page of the HUD is open, and not another system's menu.
+fn page_now(screen: &Screen, own: bool) -> PageNow {
+    match screen {
+        Screen::Sheet(sheet) if own => PageNow {
+            title: if sheet.look == Look::Title { "Title".into() } else { sheet.title.clone() },
+            rows: sheet.rows.iter().map(|r| (r.text.clone(), format!("{} {}", r.right, r.third).trim().into())).collect(),
+            chosen: sheet.chosen,
+            note: sheet.note.clone(),
+        },
+        Screen::Map(map) => {
+            let row = |k: &Kind| (k.icon.name().to_owned(), if k.shown { "shown" } else { "hidden" }.to_owned());
+            PageNow {
+                title: "Map".into(),
+                rows: map.focus.iter().flat_map(|_| &map.kinds).map(row).collect(),
+                chosen: map.focus.unwrap_or(0),
+                note: map.status.clone(),
+            }
+        }
+        _ => PageNow::default(),
     }
 }
 

@@ -454,6 +454,33 @@ fn every_goal_can_be_lost_and_tried_again() {
     }
 }
 
+/// Whoever attacks a friend takes their time, but the time alone never saves the friend: somebody has to deal with all of them.
+#[test]
+fn nobody_keeps_a_friend_from_harm_by_waiting() {
+    let mut friends = 0;
+    for (id, mission) in missions() {
+        for (n, goal) in mission.goals.iter().enumerate() {
+            let What::Protect { who, seconds, against } = &goal.what else { continue };
+            let to_it = |way: &Way| {
+                let mut world = World::new(&mission, *way);
+                world.play_to(n);
+                (world.run.goal == n && world.run.state == State::Playing).then_some(world)
+            };
+            let mut world = WAYS.iter().find_map(to_it).unwrap_or_else(|| panic!("{id}: no way to goal {}", n + 1));
+            assert!(against.iter().all(|a| mission.people[a].weapon.is_some()), "{id}: they come with something in their hands");
+            assert_eq!(world.failed(seconds * 5.0), None, "{id}");
+            // All but one of them.
+            against.iter().skip(1).for_each(|a| world.s.people.get_mut(a).unwrap().dead = true);
+            assert_eq!(world.failed(5.0), None, "{id}");
+            assert_eq!(world.run.goal, n, "{id}: over by waiting");
+            world.s.people.get_mut(who).unwrap().dead = true;
+            assert!(world.failed(1.0).is_some(), "{id}");
+            friends += 1;
+        }
+    }
+    assert_eq!(friends, 9);
+}
+
 /// Go here, go there, and then this goal with somebody who has been there from the start.
 fn after_two_walks(goal: &str) -> World {
     let text = format!(

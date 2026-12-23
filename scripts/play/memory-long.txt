@@ -1,7 +1,8 @@
 # Twenty minutes of the game at thirty frames for each of its seconds, and its memory once a minute: five times the same round of about
 # four minutes on foot, by car, with the police, at all hours and in all weather. The first round loads what the game has; after it the
 # lines `round-2` to `round-5`, told at one place at one hour, should have the same numbers. A number that grows from each to the next
-# is something nobody tidies up. The frames do not wait for the clock, so it takes a few minutes. It is not in list.txt; alone:
+# is something nobody tidies up: `heap .. in use` tells whether anybody holds it, and `archetypes` whether it is new combinations of
+# components, which Bevy keeps for good. The frames do not wait for the clock, so it takes a few minutes. It is not in list.txt; alone:
 #   node scripts/smoke.mjs --play scripts/play/memory-long.txt --limit 400 --out test-results/memory-long
 # A step that did not work, such as a car that was not there to steal, makes the script fail, but the numbers stand.
 wait 2

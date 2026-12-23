@@ -1,0 +1,52 @@
+# If It Rattles by the keys: Mina's pickup into the town and back for a bedspring and a clamp, and the yellow plane on its wheels.
+wait 2
+tap backspace 3
+weather clear
+hour 9
+guard
+mission if-it-rattles
+wait 2
+shot rattle-start
+tap e
+reach 6 take mina's pickup
+board harrow_pickup 40
+reach 6 take a spring
+taxi -745 2.6 8 11
+taxi -632 3 8 11
+drive -90 -150.7 14 to 180
+out
+run -89.6 -168 40
+walk -89.7 -176 20
+shot rattle-beds
+reach 12 find a hose clamp
+run -89.6 -166 20
+run -86 -123.5 60
+walk -85.7 -121 15
+shot rattle-crate
+reach 12 back to the airfield
+board harrow_pickup 60
+drive -612 -4.1 14 through 200
+taxi -632 -3 8 11
+taxi -745 -2.6 8 11
+taxi -812 -4 5 6
+out
+run -826 32 30
+run -838.6 33.6 30
+shot rattle-nose
+reach 16 yellow plover
+board plover_plane 40
+taxi -868 120 6
+shot rattle-taxiway
+reach 6 bring her back
+taxi -846 24 6
+hold shift 4
+reach 8 get out and talk
+out
+run -826 18 30
+run -812.5 14.5 30
+wait 1
+tap e
+won 35
+wait 3
+shot rattle-paid
+state

@@ -13,7 +13,11 @@ run 236.5 16.6 15
 reach 10 put it into
 onto 30 drive it to the empty end
 shot luggage-car
-onto 172 get out and get away
+# There is a strip with lamps in the middle of the avenue, so round the block, and gently: 1160 m, and 170 seconds for them.
+drive 285 7.5 12 through
+drive 200 128 12 through
+drive 9.5 -551 12.5 to 160
+reach 6 get out and get away
 state
 out
 run 16.8 -573 25

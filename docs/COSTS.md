@@ -179,7 +179,20 @@ the clock. `grep "LONG FRAME"` finds them.
 ## Memory
 
 `scripts/play/memory-long.txt` plays five times the same round of four minutes and writes the memory and the numbers of entities,
-meshes, images and sounds once a minute and after each round. The lines `round-2` to `round-5` should be alike. It has not been played yet.
+meshes, images and sounds once a minute and after each round. The lines `round-2` to `round-5` should be alike.
+
+The first time it was played (69599ad5) they were not: 655.5, 659.5, 663.9 and 669.4 MB, about 1.1 MB more for each minute of the game and
+not getting less, with some 7,200 entities at the end of every round and 26 meshes more after five rounds than after one. What it is has not
+been measured yet. This is known:
+
+- Bevy never forgets an archetype, the table it makes for each combination of components that anything ever had. Each has a list with 64
+  bytes for every bundle up to the last one that was put on something in it, so with several hundred bundles a new combination takes
+  tens of thousands of bytes for good. Every component that comes and goes by itself (`Pastime`, `HandsFull`, `Kneels`, ...) can double the number of
+  combinations. A dozen new ones a minute would be all of it. This is what the source says; the number of them is not known yet.
+- Memory that was given back may stay with the program. In the second round 54 MB went away at once, so there is much of that.
+
+The line `MEMORY` tells both now: what is in use and what is only kept, the number of archetypes with the least that they take, and the
+components that doubled them most often (`src/play/stock.rs`).
 
 Going through the code for lists that only grow found one: the water poured on a burning car that was gone before the fire was out. It
 was a few bytes each time, and is forgotten now. All other lists of cars and people drop those that are gone.
@@ -191,6 +204,5 @@ was a few bytes each time, and is forgotten now. All other lists of cars and peo
 - `traffic::think` still compares every car with every other one. A grid of cars, as `move_all` has it, would help with many more cars than today.
 - `traffic::see` looks for every body among all cars; a set of those entities would do.
 - `figures::dress` could spread new people over several frames, if they may be missing for that long.
-- A save waits until the disk has it (`sync_all`), and settings and photos are written while the frame waits as well. On a busy disk a
-  player would feel that. No log shows it yet; a line `LONG FRAME … the game was saved` would. Then they belong on a thread of
-  their own.
+- Settings and photos are written while the frame waits for the disk. Saves were too: on a busy disk that was up to 658 ms at every
+  autosave (`LONG FRAME … the game was saved`), so they have a thread of their own now, see `Store::write_aside`.

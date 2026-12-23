@@ -6,8 +6,8 @@ The second point of 0.7 in [ROADMAP.md](ROADMAP.md). The main missions are in [S
 (no `place`, `put`, `hop` or `bring`). "With places" is an older one that also gets paid, but is set down before some goals: it shows
 that the goals work, not that the ways between them can be done in time.
 
-**Now:** 13 of 30 errands and 1 of 25 side stories have a script by the keys. The table says that a script exists. Whether it
-has won is in the results of the last smoke; the eight scripts of the first batch below have not run yet.
+**Now:** 21 of 30 errands and 1 of 25 side stories have a script by the keys. The table says that a script exists. Whether it
+has won is in the results of the last smoke; those of the first two batches below have not run yet.
 
 ## Errands
 
@@ -17,7 +17,7 @@ has won is in the results of the last smoke; the eight scripts of the first batc
 | Leopoldine | The Milk Round Record | `end-the-milk-round-record` | - |
 | Leopoldine | Keys | `end-keys` | - |
 | Ingrith | Night Round | `end-night-round` | - |
-| Ingrith | One Look at the Sea | - | `people-ingrith` |
+| Ingrith | One Look at the Sea | `end-one-look-at-the-sea` | `people-ingrith` |
 | Juno | Deep End | `end-deep-end` | - |
 | Juno | Buoy, Oh Buoy | - | - |
 | Juno | Whose Bay | - | - |
@@ -26,22 +26,22 @@ has won is in the results of the last smoke; the eight scripts of the first batc
 | Pell | Deepest Sympathies | `end-pell-papers` | `people-pell` |
 | Pell | A Good Likeness | `end-a-good-likeness` | - |
 | Pell | Stop Press | `end-pell-papers` | - |
-| Hattie | Short Measure | - | `people-hattie` |
+| Hattie | Short Measure | `end-measure-and-hedge` | `people-hattie` |
 | Hattie | The Last Loaf | `end-the-last-loaf` | - |
 | Emeric | Return to Sender | `end-return-to-sender` | - |
-| Emeric | The Hedge Treaty | - | `people-emeric` |
-| Osric | Umbrella No. 114 | - | `people-osric` |
+| Emeric | The Hedge Treaty | `end-measure-and-hedge` | `people-emeric` |
+| Osric | Umbrella No. 114 | `end-umbrella-114` | `people-osric` |
 | Osric | The Man Who Loses Things | - | - |
 | Osric | Left Luggage | `end-left-luggage` | - |
-| Amadou | Frogs, Approximately | - | - |
+| Amadou | Frogs, Approximately | `end-frogs-approximately` | - |
 | Amadou | Boots in the Reeds | - | `people-amadou` |
 | Amadou | The Ninth | - | - |
-| Barnaby | Loose Ends | - | `people-barnaby` |
+| Barnaby | Loose Ends | `end-loose-ends` | `people-barnaby` |
 | Barnaby | The Bell | - | - |
 | Barnaby | What the Nephew Owes | - | - |
-| Dolores | The Ghost of Number Four | - | `people-dolores` |
+| Dolores | The Ghost of Number Four | `end-ghost-of-number-four` | `people-dolores` |
 | Dolores | Check-out | - | - |
-| Mina | If It Rattles | - | `people-mina` |
+| Mina | If It Rattles | `end-if-it-rattles` | `people-mina` |
 | Mina | Both Feet | - | - |
 
 ## Side stories and robberies
@@ -80,7 +80,7 @@ They have no end like a mission: one round, one fare or one sale is the whole of
 
 | Job | Script | What is still open |
 |---|---|---|
-| Corner Courier (Pax) | - (`side-strangers` only begins it) | One parcel by the keys, and the next one |
+| Corner Courier (Pax) | `end-corner-courier`: two envelopes, 115 and 120 | - |
 | Wren Cabs | - (`city-taxi` rides in one) | One fare |
 | Ambulance run, Fire run | - (`rescue`, `rescue-fire` only watch others at it) | One call each |
 | Survey Mile, Foundry Dash | - | One race each, won and lost |
@@ -112,3 +112,11 @@ They have no end like a mission: one round, one fare or one sale is the whole of
 | A Good Likeness | The ticket was from "Lake Road", but the stop to photograph is Ledger High; a tram ticket from a bus stop | Ledger High, a bus ticket |
 | A Good Likeness | "Photograph the stage on the plaza": it stands there on Friday nights only | "Where the stage stands on Fridays" |
 | A Hundred and Nine Steps, Fog Duty | "Up to the light" did not say how: the way up is a door at the foot of the tower | The goal names the door |
+| Short Measure, The Last Loaf, and Hattie at two times of her day | "Before the Kettle Corner Shop" was inside it, with the scale, the soup table and the new oven | On the forecourt. Her door stays free |
+| If It Rattles, two main missions | The boards of Brindle Fuel said "Lantern Fuel Stop"; those of the Kettle Corner Shop, "Driftwood Fuel & Go" | They say what everybody calls them |
+| If It Rattles | The crate "behind the pumps, down the road" stands before the shop, across the road | The goal and Mina say so |
+| Umbrella No. 114 | Two umbrellas leant round the corner from the shelters: who waited in the shelter, where the note sends them, found nothing | At the end of each shelter, and in reach from inside it |
+| Frogs, Approximately | "Take a picture of the frogs": there were none | Four on the leaves beside the boardwalk, and a leaf |
+
+That nobody stands indoors is a test for all of them now: `errands_and_side_stories_are_out_of_doors` in `src/join/rooms.rs` holds every
+place of the errands and side stories, everybody's day, and what quests leave in the street against the rooms of the city.

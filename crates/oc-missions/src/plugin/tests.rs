@@ -1273,6 +1273,8 @@ fn a_friend_is_struck_by_one_of_them_at_a_time() {
     assert_eq!((first.len(), first[0]), (3, 105.0), "{first:?}");
     assert!(first.windows(2).all(|t| t[1] - t[0] >= 5.0));
     assert_eq!(blows(1000, 1101, &mut blow_at), [155.0]);
+    // Of those few shots a pistol's is an aimed one; a bat and a shotgun are bad enough as they are.
+    assert_eq!([22.0, 12.0, 1.5].map(|reach| cast::aimed(reach, 0.3)), [1.0, 0.3, 0.3]);
 }
 
 mod asked;

@@ -1,5 +1,6 @@
 //! Saves, as small as GTA's: who and where he is, what he has, his cars, what he has done, and the time of day. Every other system
-//! may add a part of its own. One JSON file per slot, replaced in one step; a file that is not right is refused whole.
+//! may add a part of its own. One JSON file per slot, replaced in one step; a file that is not right is refused whole. The game writes on
+//! a thread of its own, as a disk may take half a second; whoever reads in the same folder waits for that.
 
 use crate::{garage::OwnedCar, money};
 use glam::Vec3;
@@ -9,6 +10,8 @@ use std::{
     fs,
     io::{self, Write},
     path::{Path, PathBuf},
+    sync::{Condvar, Mutex, MutexGuard, PoisonError, mpsc},
+    thread::{self, JoinHandle},
 };
 
 pub const SCHEMA: &str = "opencity-bevy.save";
@@ -113,6 +116,79 @@ fn in_world(p: Vec3) -> bool {
     p.is_finite() && p.x.abs() < 2000.0 && p.z.abs() < 2000.0 && (-20.0..500.0).contains(&p.y)
 }
 
+/// Who writes into which folder. There is one list for the whole game, because the menus have a [`Store`] of their own.
+static LINES: Mutex<Vec<Line>> = Mutex::new(Vec::new());
+static MOVED: Condvar = Condvar::new();
+
+/// The writes of one folder, one after the other.
+struct Line {
+    folder: PathBuf,
+    given: u64,
+    done: u64,
+}
+fn lines() -> MutexGuard<'static, Vec<Line>> {
+    LINES.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// A place in the line of a folder. The next one's turn comes when this is dropped, by a panic too.
+pub(crate) struct Turn {
+    folder: PathBuf,
+    number: u64,
+}
+impl Turn {
+    /// Does not wait.
+    pub(crate) fn take(folder: &Path) -> Turn {
+        let mut all = lines();
+        let found = all.iter().position(|l| l.folder == folder);
+        let at = found.unwrap_or_else(|| {
+            all.push(Line { folder: folder.into(), given: 0, done: 0 });
+            all.len() - 1
+        });
+        all[at].given += 1;
+        Turn { folder: folder.into(), number: all[at].given - 1 }
+    }
+    fn wait(&self) {
+        drop(MOVED.wait_while(lines(), |all| all.iter().any(|l| l.folder == self.folder && l.done < self.number)));
+    }
+}
+impl Drop for Turn {
+    fn drop(&mut self) {
+        if let Some(line) = lines().iter_mut().find(|l| l.folder == self.folder) {
+            line.done += 1;
+        }
+        MOVED.notify_all();
+    }
+}
+
+/// Waits until every file is written, before the game ends.
+pub fn finish() {
+    drop(MOVED.wait_while(lines(), |all| all.iter().any(|l| l.done < l.given)));
+}
+
+/// A file on its way to the disk, see [`Store::write_aside`].
+pub struct Writing {
+    folder: PathBuf,
+    number: u64,
+    end: End,
+}
+enum End {
+    Thread(JoinHandle<io::Result<()>>),
+    /// There was no thread for it, so it is written already.
+    Here(io::Result<()>),
+}
+impl Writing {
+    pub fn is_done(&self) -> bool {
+        lines().iter().any(|l| l.folder == self.folder && l.done > self.number)
+    }
+    /// What became of it, once it is done.
+    pub fn wait(self) -> io::Result<()> {
+        match self.end {
+            End::Thread(thread) => thread.join().unwrap_or_else(|_| Err(io::Error::other("the thread that writes panicked"))),
+            End::Here(end) => end,
+        }
+    }
+}
+
 /// The folder with the files.
 #[derive(Clone, Debug)]
 pub struct Store {
@@ -139,7 +215,18 @@ impl Store {
         self.folder.join(if slot == 0 { "auto.json".into() } else { format!("slot{slot}.json") })
     }
 
+    /// Whether a file of this folder is on its way to the disk.
+    pub fn is_writing(&self) -> bool {
+        lines().iter().any(|l| l.folder == self.folder && l.done < l.given)
+    }
+    /// Waits until no file of this folder is on its way.
+    pub fn wait(&self) {
+        drop(MOVED.wait_while(lines(), |all| all.iter().any(|l| l.folder == self.folder && l.done < l.given)));
+    }
+
+    /// Waits for a file on its way, so it is never the old one.
     pub fn read(&self, slot: u8) -> Result<SaveFile, Bad> {
+        self.wait();
         let path = self.path(slot);
         match fs::metadata(&path) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Err(Bad::Missing),
@@ -151,6 +238,32 @@ impl Store {
 
     /// Writes beside the old file and then takes its place, so a crash or a full disk leaves the old save as it was.
     pub fn write(&self, slot: u8, file: &SaveFile) -> io::Result<()> {
+        self.write_in_turn(slot, file, Turn::take(&self.folder))
+    }
+
+    /// The same on another thread. From now on whoever reads in this folder waits for the file, and the next write for its turn.
+    pub fn write_aside(&self, slot: u8, file: SaveFile) -> Writing {
+        let turn = Turn::take(&self.folder);
+        let (folder, number) = (self.folder.clone(), turn.number);
+        // The file goes there when the thread has started; without one it is still here to be written.
+        let (hand, take) = mpsc::channel::<(Store, SaveFile, Turn)>();
+        let started = thread::Builder::new().name("save".into()).spawn(move || match take.recv() {
+            Ok((store, file, turn)) => store.write_in_turn(slot, &file, turn),
+            Err(e) => Err(io::Error::other(e)),
+        });
+        let end = match started {
+            Ok(thread) => {
+                let _ = hand.send((self.clone(), file, turn));
+                End::Thread(thread)
+            }
+            Err(_) => End::Here(self.write_in_turn(slot, &file, turn)),
+        };
+        Writing { folder, number, end }
+    }
+
+    /// The turn is over when this is.
+    fn write_in_turn(&self, slot: u8, file: &SaveFile, turn: Turn) -> io::Result<()> {
+        turn.wait();
         file.check().map_err(io::Error::other)?;
         fs::create_dir_all(&self.folder)?;
         let path = self.path(slot);

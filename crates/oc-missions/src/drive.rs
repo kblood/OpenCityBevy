@@ -451,9 +451,10 @@ pub fn roll(pose: &mut Pose, feet: Feet, dt: f32) {
 /// How fast somebody drives away from the player, as a share of the speed limit, when the player is so many metres off. Not out of
 /// sight in the first minute: a chase needs somebody to chase, and who has just caught one thief on foot has yet to get into a car.
 /// **Who is only to be followed (`stay`) nearly waits for a player who is far behind:** that player still has to get into a car and
-/// round a corner, and is lost at 150 m.
+/// round a corner, and is lost at 150 m. Beyond 110 m they only roll, for whoever is held up in the traffic by then.
 pub fn runs_at(off: f32, stay: bool) -> f32 {
     match off {
+        o if o > 110.0 && stay => 0.1,
         o if o > 90.0 && stay => 0.3,
         o if o > 90.0 => 0.5,
         o if o > 60.0 => 0.75,
@@ -479,6 +480,14 @@ mod tests {
         }
         assert!(lost < 5.0 && ahead - behind < 65.0, "out of reach for {lost} s, and {} m behind", ahead - behind);
         assert!(runs_at(100.0, false) > runs_at(100.0, true) && runs_at(30.0, true) > 1.0);
+        // And whoever stands behind a queue for 25 s half way is not lost for it.
+        let (mut ahead, mut behind, mut most) = (80.0_f32, 0.0_f32, 0.0_f32);
+        for step in 0..1600 {
+            ahead += 11.2 * runs_at(ahead - behind, true) * 0.05;
+            behind += if step < 500 { 0.0 } else { 9.0 * 0.05 };
+            most = most.max(ahead - behind);
+        }
+        assert!(most < 145.0 && ahead - behind < 65.0, "{most} m off at most, and {} m in the end", ahead - behind);
     }
 
     #[test]

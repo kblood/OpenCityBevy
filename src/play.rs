@@ -45,22 +45,26 @@
 //! - `frames seconds name`: lets the frames run free and measures them, and tells where the processor's time went, on average and of
 //!   slow ones; looks once all round
 //! - `card`: from here on `frames` also tells what the graphics card takes for a picture, by its own clock, pass by pass
-//! - `memory [name]`: tells how much of it the game has, where the system says so, and how many entities, meshes and the like there
-//!   are; `memory every s`: tells it by itself from here on, by the game's clock
+//! - `memory [name]`: tells how much of it the game has, where the system says so, how many entities, meshes and the like there
+//!   are, and what of it is held and by whom, as far as that is known (`play/stock.rs`); `memory every s`: tells it by itself from
+//!   here on, by the game's clock
 //! - `hurry [off]`: the frames follow each other as fast as they come, each still one thirtieth of a second of the game: twenty
 //!   minutes are over in two
 //! - `costs seconds [crate] [most]`: tells what this crate's systems, or those of the eight dearest, use of a frame, in ms, and is
 //!   wrong when that is more than `most` on average; `costs begin` and `costs end name`: what all of them use during the steps in
 //!   between, every system of every crate, into `name.json` beside the pictures
-//! - `choose text`: moves to that row of the open menu and takes it
-//! - `reads seconds text`: waits for these words in the open menu, the hint line, or a message or spoken line of the last eight seconds
+//! - `choose text`: moves to that row of the open menu and takes it; also on the HUD's own pages (pause, settings, the map's list)
+//! - `page seconds title`: waits until this page of the HUD's own is open, such as `Paused`, `Settings` or `Map`; `none`: no such page
+//! - `reads seconds text`: waits for these words in the open menu or page (a row as `Text size Large`), the hint line, or a message
+//!   or spoken line of the last eight seconds
 //! - `creep x z`: rolls straight to a place as into a garage, and stops there
 //! - `follow seconds [skip]`: does what the map asks until the mission or the job is over; with `skip` the car is set down
 //!   shortly before each goal
 //! - `until what seconds`: `dead alive stars:N nostars menu nomenu goal nogoal setback foot car` ends the run's step early;
 //!   `until rescue s`: stands there until an ambulance, a fire engine or a tow truck is within 80 m, or stands
 //!   within 125 m, from where a crew walks
-//! - `prowl hideout/mark|x y z [run]`: through a hideout past the eyes of its guards, or running; `face x y z s`: looks at a place
+//! - `prowl hideout/mark|x y z [run|hush]`: through a hideout past the eyes of its guards, or running, or past the eyes and putting
+//!   those to sleep who stand with their back to it; `face x y z s`: looks at a place
 //! - `expect alarmed|calm|lift|ride|riders s`: waits for the people of the hideout; `put x y z [degrees]`
 //! - `expect passed x z [s]`: waits until one of them has stood there and gone on
 //! - `mission id [tag ..]`: straight to the start of a mission, with these choices made before, and starts it with E; `again`: the second
@@ -84,6 +88,8 @@
 //!   theirs when it falls back
 //! - `trail s metres text`: the same in a car with nothing but its keys, never set down, however far it falls back
 //! - `behind x z [s]`: waits until no one of the mission looks that way, and runs there
+//! - `hush x z [s]`: waits low until a guard of a hideout stands there with their back to the player, and puts them to sleep
+//! - `laps s speed x z x z ... | text`: by car round and round through these places until the goal says the text
 //! - `set person x z degrees`, `set car|driver x z degrees model`: somebody who stands there, a car, or a car with somebody at the
 //!   wheel, to be shot at; `sweep` takes them away again, `how` tells how they are; `fell`: the last of them dies, by nobody's hand, and is the city's;
 //!   `helped up|out s`: waits until medics have them on their feet or away, or out of the car, and fails if they vanish with nobody at work; `lay thing x y z [fuse]`: a grenade, a smoke can
@@ -127,6 +133,7 @@ mod pad;
 mod pilot;
 mod prowl;
 mod range;
+mod stock;
 mod story;
 
 use crate::{
@@ -140,7 +147,7 @@ use crate::{
     watch::{self, Meter, WatchPlugin},
 };
 use bevy::{
-    ecs::{entity::Entities, system::SystemParam},
+    ecs::system::SystemParam,
     input::{
         ButtonState,
         keyboard::KeyboardInput,
@@ -275,6 +282,11 @@ impl World<'_> {
     fn sees(&self, from: Vec3, to: Vec3) -> bool {
         let far = from.distance(to);
         far < 0.5 || self.game.solids.sweep(from, (to - from) / far, far, 0.1) > far - 0.4
+    }
+    /// A car or somebody on foot: where, and half how wide.
+    fn body(&self, id: Entity) -> Option<(Vec3, f32)> {
+        let car = self.cars.iter().find(|c| c.id == id).map(|c| (c.at, c.half.x));
+        car.or_else(|| self.people.iter().find(|m| m.id == id).map(|m| (m.at, 0.3)))
     }
     /// A car as the log names it: which one, whose, how far before the player's and to its right, and how fast.
     fn car_there(&self, id: Entity) -> String {
@@ -604,18 +616,18 @@ impl Play {
             .cars
             .iter()
             .filter(|c| c.id != car.id)
-            .map(|c| (c.at, c.half.x.max(0.9), Some(c)))
-            .chain(w.people.iter().filter(|m| m.seated.is_none() && !m.dead).map(|m| (m.at, 0.3, None)));
-        for (at, half, other) in bodies {
+            .map(|c| (c.at, c.half.x.max(0.9), c.id, false))
+            .chain(w.people.iter().filter(|m| m.seated.is_none() && !m.dead).map(|m| (m.at, 0.3, m.id, true)));
+        for (at, half, id, walks) in bodies {
             let d = flat(at) - pose.at;
             let along = d.dot(ahead);
             if along > 0.0 && (d - ahead * along).length() < car.half.x + half + 0.1 && (at.y - car.at.y).abs() < 2.0 {
                 let free = along - car.half.z - half;
-                if other.is_none() {
+                if walks {
                     soul = soul.min(free);
                 }
                 if free < gap {
-                    (gap, block) = (free, other.map(|c| (c.id, manned(c.id))));
+                    (gap, block) = (free, Some((id, walks, manned(id))));
                 }
             }
         }
@@ -629,16 +641,18 @@ impl Play {
         let flees = w.wanted.stars > 0 && police();
         let waits = gap < 4.5 && pose.speed.abs() < if flees { 1.5 } else { 0.6 };
         self.behind = if waits { self.behind + w.dt } else { (self.behind - w.dt).max(0.0) };
-        // Somebody stands in the road: the horn, now and then.
-        if soul < 4.5 && self.behind > 1.5 && self.behind % 3.0 < 0.2 {
+        // Somebody stands in the road: the horn, twice. Who hears it and stays is driven round, and an officer comes nearer at a third.
+        if soul < 4.5 && (1.5..7.0).contains(&self.behind) && self.behind % 3.0 < 0.2 {
             hands.keys.push(KeyCode::KeyH);
         }
         if self.round.is_none()
             && waits
-            && let Some((id, manned)) = block
+            && let Some((id, walks, manned)) = block
             && self.behind
                 > if flees {
                     0.6
+                } else if walks {
+                    8.0
                 } else if manned && w.goal.seconds_left.is_none() {
                     14.0
                 } else {
@@ -646,36 +660,39 @@ impl Play {
                 }
         {
             let late = self.behind > 30.0 || manned && self.behind > 20.0;
-            let side = w.cars.iter().find(|c| c.id == id).and_then(|c| {
+            let side = w.body(id).and_then(|(there, wide)| {
                 let others = w.cars.iter().filter(|o| o.id != id && o.id != car.id).map(|o| (o.at, o.half.x.max(0.9)));
-                let others = others.chain(w.people.iter().filter(|m| m.seated.is_none() && !m.dead).map(|m| (m.at, 0.3)));
+                let others = others.chain(w.people.iter().filter(|m| m.id != id && m.seated.is_none() && !m.dead).map(|m| (m.at, 0.3)));
                 let near: Vec<_> = others.filter(|o| (o.0.y - car.at.y).abs() < 2.0).map(|o| (flat(o.0), o.1)).collect();
                 let open = |to: Vec2| {
                     let (from, d) = (car.at + Vec3::Y * 0.9, to - pose.at);
                     let far = d.length();
                     w.game.solids.sweep(from, Vec3::new(d.x, 0.0, d.y) / far.max(0.1), far, car.half.x * 0.8) > far - 0.4
                 };
-                free_side(pose.at, ahead, car.half.x, (flat(c.at), c.half.x), &near, open)
+                free_side(pose.at, ahead, car.half.x, (flat(there), wide), &near, open)
             });
             // The same car again: further back, and round its other side.
             let again = self.tried.filter(|t| t.0 == id);
             let side = again.map_or(side.unwrap_or(if late { -1.0 } else { 1.0 }), |t| -t.2);
             self.tried = Some((id, again.map_or(1, |t| (t.1 + 1).min(3)), side));
             (self.round, self.behind) = (Some((id, side, 0.0)), 0.0);
-            self.say(w.clock.seconds, format!("round {}, on the {}", w.car_there(id), if side > 0.0 { "left" } else { "right" }));
+            let what = if walks { "somebody who stands there".into() } else { w.car_there(id) };
+            self.say(w.clock.seconds, format!("round {what}, on the {}", if side > 0.0 { "left" } else { "right" }));
         }
         let mut feet = None;
         let times = self.tried.map_or(1.0, |t| f32::from(t.1));
         if let Some((id, side, since)) = &mut self.round {
             *since += w.dt;
-            let other = w.cars.iter().find(|c| c.id == *id);
-            let along = other.map_or(-9.0, |c| (flat(c.at) - pose.at).dot(ahead));
+            let other = w.body(*id);
+            let along = other.map_or(-9.0, |(at, _)| (flat(at) - pose.at).dot(ahead));
+            // Whoever is driven round may be passed at arm's length; for anybody else one still brakes.
+            let shy = if w.cars.iter().any(|c| c.id == *id) { 5.0 } else { 1.0 };
             match other {
-                Some(c) if along > -1.0 && *since < 7.5 + 1.5 * times => {
+                Some((at, wide)) if along > -1.0 && *since < 7.5 + 1.5 * times => {
                     let left = Vec2::new(ahead.y, -ahead.x);
-                    let aim = flat(c.at) + left * *side * (c.half.x + car.half.x + ROOM) + ahead * 1.5;
+                    let aim = flat(at) + left * *side * (wide + car.half.x + ROOM) + ahead * 1.5;
                     let back = *since < 1.6 * times && gap < 2.0 + 3.0 * times;
-                    feet = Some(if soul < 5.0 && !back {
+                    feet = Some(if soul < shy && !back {
                         Pedals { drive: if pose.speed > 0.2 { -1.0 } else { 0.0 }, steer: 0.0, handbrake: pose.speed < 1.0 }
                     } else if back {
                         Pedals { drive: -0.7, steer: -0.6 * *side, handbrake: false }
@@ -1145,39 +1162,7 @@ struct Look<'w, 's> {
     feral: ResMut<'w, oc_wildlife::plugin::Wildlife>,
     card: Option<ResMut<'w, card::Card>>,
     eyes: pad::Eyes<'w, 's>,
-    stock: Stock<'w>,
-}
-
-/// What fills up when somebody forgets to tidy up.
-#[derive(SystemParam)]
-struct Stock<'w> {
-    entities: &'w Entities,
-    meshes: Option<Res<'w, Assets<Mesh>>>,
-    images: Option<Res<'w, Assets<Image>>>,
-    looks: Option<Res<'w, Assets<crate::look::Retro>>>,
-    sounds: Option<Res<'w, Assets<AudioSource>>>,
-}
-impl Stock<'_> {
-    fn tell(&self, name: &str) -> String {
-        fn count<A: Asset>(all: Option<&Assets<A>>) -> usize {
-            all.map_or(0, Assets::len)
-        }
-        // Linux tells it; elsewhere the line says so.
-        let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
-        let of = |what: &str| status.lines().find(|l| l.starts_with(what)).map_or("unknown", |l| l[what.len()..].trim());
-        format!(
-            "MEMORY {name}: {}, {} without files and the card, at most {}; {} entities in {} places, {} meshes, {} images, {} looks, {} sounds",
-            of("VmRSS:"),
-            of("RssAnon:"),
-            of("VmHWM:"),
-            self.entities.count_spawned(),
-            self.entities.len(),
-            count(self.meshes.as_deref()),
-            count(self.images.as_deref()),
-            count(self.looks.as_deref()),
-            count(self.sounds.as_deref())
-        )
-    }
+    stock: stock::Stock<'w>,
 }
 
 #[derive(SystemParam)]
@@ -1516,13 +1501,13 @@ fn act(
         }
         "prowl" => {
             let mut prowl = std::mem::take(&mut play.prowl);
-            let run = words.last() == Some(&"run");
-            let there = prowl::goal(&words).and_then(|to| prowl.go(play, &w, &look.folk, &mut hands, to, run));
+            let how = words.last().copied().unwrap_or("");
+            let there = prowl::goal(&words).and_then(|to| prowl.go(play, &w, &look.folk, &mut hands, to, how));
             play.prowl = prowl;
             done = match there {
                 Some(true) => Some(true),
                 None if t > 4.0 => Some(false),
-                _ => (t > 110.0).then_some(false),
+                _ => (t > if how == "hush" { 180.0 } else { 110.0 }).then_some(false),
             };
         }
         "face" => {
@@ -2188,16 +2173,23 @@ fn act(
         },
         "choose" => {
             let text = line.split_once(' ').map_or("", |x| x.1).to_lowercase();
-            let row = w.menu.rows.iter().position(|r| r.text.to_lowercase().contains(&text));
+            let page = &look.eyes.page;
+            let own = w.menu.owner.is_empty() && !page.title.is_empty();
+            let on = |s: &str| s.to_lowercase().contains(&text);
+            let (row, chosen) = if own {
+                (page.rows.iter().position(|r| on(&r.0)), page.chosen)
+            } else {
+                (w.menu.rows.iter().position(|r| on(&r.text)), w.menu.chosen)
+            };
             if t % 0.3 < 0.1 {
                 match row {
-                    Some(r) if r == w.menu.chosen => {
+                    Some(r) if r == chosen => {
                         if t > 0.3 {
                             hands.keys.push(KeyCode::Enter);
                             done = Some(true);
                         }
                     }
-                    Some(r) => hands.keys.push(if r > w.menu.chosen { KeyCode::ArrowDown } else { KeyCode::ArrowUp }),
+                    Some(r) => hands.keys.push(if r > chosen { KeyCode::ArrowDown } else { KeyCode::ArrowUp }),
                     // Somebody was just calling, and the phone opened on their page: back to its first one.
                     None if t > 0.6 && w.menu.owner == "phone" && w.menu.title.contains(" - ") => hands.keys.push(KeyCode::Backspace),
                     None => {}
@@ -2270,11 +2262,23 @@ fn act(
             let on = |s: &str| s.to_lowercase().contains(&text);
             let menu = !w.menu.owner.is_empty()
                 && (on(&w.menu.title) || on(&w.menu.note) || w.menu.rows.iter().any(|r| on(&format!("{} {}", r.text, r.right))));
+            let page = &look.eyes.page;
+            let page = on(&page.title) || on(&page.note) || page.rows.iter().any(|r| on(&format!("{} {}", r.0, r.1)));
             let heard = play.heard.iter().rev().take_while(|h| h.0 > w.clock.seconds - 8.0).any(|h| h.1.contains(&text));
             // The game writes `{interact}` where the picture shows the player's key.
             let prompt = format!("{} · {}", w.prompt.text, w.prompt.beside).replace("{interact}", "E");
-            done = if menu || heard || on(&prompt) { Some(true) } else { (t > number(1, 5.0)).then_some(false) };
+            done = if menu || page || heard || on(&prompt) { Some(true) } else { (t > number(1, 5.0)).then_some(false) };
             if done == Some(false) {
+                play.status(&w, look.wallet.cash);
+            }
+        }
+        "page" => {
+            let title = line.splitn(3, ' ').nth(2).unwrap_or("").trim();
+            let page = &look.eyes.page;
+            let open = if page.title.is_empty() { "none" } else { page.title.as_str() };
+            done = if open.eq_ignore_ascii_case(title) { Some(true) } else { (t > number(1, 3.0)).then_some(false) };
+            if done == Some(false) {
+                play.say(w.clock.seconds, format!("the page that is open: {open}"));
                 play.status(&w, look.wallet.cash);
             }
         }
@@ -2841,6 +2845,7 @@ impl Plugin for PlayPlugin {
                     begin_laps.in_set(RenderSystems::ExtractCommands),
                     lap("prepare").after(RenderSystems::PrepareBindGroups).before(RenderSystems::Render),
                     (lap("draw"), smoke::wait_for_gpu.run_if(there), lap("gpu")).chain().after(RenderSystems::Render),
+                    stock::drawn.after(RenderSystems::Cleanup),
                 ),
             );
         }

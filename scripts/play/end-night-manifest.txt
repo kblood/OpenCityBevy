@@ -12,6 +12,7 @@ reach 6 find the tolvan
 run 589.8 393.5 110
 reach 3 take the tolvan
 shot night-truck
+clear 60 40
 onto 60 drive the tolvan
 onto 187 stop the truck
 state
