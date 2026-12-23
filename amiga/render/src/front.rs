@@ -70,6 +70,9 @@ pub struct View {
     planes: [V3; 4],
 }
 
+/// All four planes.
+const ALL: u8 = 15;
+
 /// Nothing is farther than this.
 pub const FAR: Fx = metres(640);
 
@@ -98,12 +101,26 @@ impl View {
     }
 
     fn holds(&self, lo: V3, hi: V3) -> bool {
+        self.crosses(lo, hi, ALL, false).is_some()
+    }
+
+    /// `None` if a box lies wholly outside one of `planes`, a bit for each. With `tell` those of them that cut it: what lies in the box
+    /// needs to ask only those.
+    fn crosses(&self, lo: V3, hi: V3, planes: u8, tell: bool) -> Option<u8> {
         let e = self.eye.at;
         let [lo, hi] = [lo, hi].map(|p| V3 { x: p.x - e.x, y: p.y - e.y, z: p.z - e.z });
-        self.planes.iter().all(|p| {
+        let mut cut = planes;
+        for (i, p) in self.planes.iter().enumerate().filter(|(i, _)| planes >> i & 1 == 1) {
+            // The corner farthest inside, and the one farthest out.
             let far = |n: i32, lo: i32, hi: i32| mul_dir(if n >= 0 { hi } else { lo }, n);
-            far(p.x, lo.x, hi.x) + far(p.y, lo.y, hi.y) + far(p.z, lo.z, hi.z) >= 0
-        })
+            if far(p.x, lo.x, hi.x) + far(p.y, lo.y, hi.y) + far(p.z, lo.z, hi.z) < 0 {
+                return None;
+            }
+            if tell && far(p.x, hi.x, lo.x) + far(p.y, hi.y, lo.y) + far(p.z, hi.z, lo.z) >= 0 {
+                cut &= !(1 << i);
+            }
+        }
+        Some(cut)
     }
 
     /// How far a rectangle is along the nearer axis; cheap, and never more than the true distance.
@@ -201,28 +218,38 @@ impl Front {
             work.nodes += 9;
         }
         let e = view.eye.at;
-        let mut stack = [0i16; 64];
+        // With the planes that cut the node above: each lies in the one above it, so most need no question at all.
+        let mut stack = [(0i16, ALL); 64];
         let mut depth = 1;
         while depth > 0 {
             depth -= 1;
-            let at = stack[depth];
+            let (at, planes) = stack[depth];
             if at < 0 {
-                self.leaf(city, view, !at as usize, work);
+                self.leaf(city, view, !at as usize, planes, work);
                 continue;
             }
             let n: &Node = &city.nodes[at as usize];
             work.nodes += 1;
             work.multiplies += 9;
-            if view.reach(n.x0, n.z0, n.x1, n.z1) > view.detail.far || !view.sees(n.x0, n.z0, n.x1, n.z1, n.y1.max(lift)) {
+            if view.reach(n.x0, n.z0, n.x1, n.z1) > view.detail.far {
                 continue;
             }
+            let planes = if planes == 0 {
+                0
+            } else {
+                let top = n.y1.max(lift);
+                match view.crosses(V3 { x: n.x0, y: 0, z: n.z0 }, V3 { x: n.x1, y: top, z: n.z1 }, planes, true) {
+                    Some(planes) => planes,
+                    None => continue,
+                }
+            };
             let near_lo = (if n.along_z { e.z } else { e.x }) < n.split;
             let (near, far) = if near_lo { (n.lo, n.hi) } else { (n.hi, n.lo) };
             if depth + 2 > stack.len() {
                 continue; // the converter keeps trees far shallower than this
             }
-            stack[depth] = far;
-            stack[depth + 1] = near;
+            stack[depth] = (far, planes);
+            stack[depth + 1] = (near, planes);
             depth += 2;
         }
         // Seen from the city they are behind all of it, and a depth buffer needs no order.
@@ -238,7 +265,7 @@ impl Front {
         }
     }
 
-    fn leaf(&mut self, city: &City, view: &View, leaf: usize, work: &mut Work) {
+    fn leaf(&mut self, city: &City, view: &View, leaf: usize, planes: u8, work: &mut Work) {
         let e = view.eye.at;
         let object = city.leaves[leaf];
         let (mut foot, mut top) = (0, 0);
@@ -247,7 +274,8 @@ impl Front {
             work.multiplies += 9;
             foot = city.solids[o.first as usize].y0;
             top = city.solids[o.first as usize + o.count as usize - 1].y1;
-            view.reach(o.x0, o.z0, o.x1, o.z1) < view.detail.reach(o.far) && view.sees(o.x0, o.z0, o.x1, o.z1, top)
+            let (lo, hi) = (V3 { x: o.x0, y: 0, z: o.z0 }, V3 { x: o.x1, y: top, z: o.z1 });
+            view.reach(o.x0, o.z0, o.x1, o.z1) < view.detail.reach(o.far) && (planes == 0 || view.crosses(lo, hi, planes, false).is_some())
         };
         if self.first[leaf] == END {
             if shown {

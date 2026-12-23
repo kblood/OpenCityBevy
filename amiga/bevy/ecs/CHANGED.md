@@ -14,7 +14,7 @@ and writes every pair down, several times over: 180 MB for a moment and 42 MB fo
 | `src/schedule/schedule.rs`, `src/schedule/config.rs` | `schedule::leave_out` keeps systems out of every schedule by name, for things a slow machine does without. A tuple with nothing left in it is as good as not there, and a chain around it stays a chain. |
 | `src/schedule/config.rs`, `Cargo.toml` | With the feature `slim` the systems of eleven crates of the game are not in the program at all. The compiler works that out from their names, so nothing refers to their code any more. |
 | `src/schedule/executor/single_threaded.rs` | Works out once which sets with conditions a system is in, instead of going through the bits of all 900 sets for every system, and looks for put off work only in systems that can have any. |
-| `src/schedule/slow.rs`, `src/schedule/mod.rs`, `src/schedule/executor/single_threaded.rs` | New: notes which systems were running, and which files were opened, while a round took very long. |
+| `src/schedule/slow.rs`, `src/schedule/mod.rs`, `src/schedule/executor/single_threaded.rs` | New: notes which systems were running, and which files were opened, while a round took very long. With `--times` of the program it times every system. |
 | `src/system/watched.rs` | New: systems that take only resources and messages are left out while none of these changed. |
 | `src/system/idle.rs` | New: rules about somebody who is not there, by a list the program hands in, are left out while that is so. |
 | `src/message/message_writer.rs` | `write_batch` with an empty batch does not mark the messages as changed. |

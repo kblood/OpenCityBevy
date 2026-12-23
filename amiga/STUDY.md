@@ -773,6 +773,21 @@ Memory has two numbers from here on. "Held" is what the game asked for, as it co
 - **The building site.** Facing it cost 1,332 triangles more at 30 m. The converter cuts whatever overlaps in plan into columns, and the crane's arm lay over its mast and the scaffolding.
   With the arm beside the mast and fewer poles it is 542 more, 236 at 100 m, and looks the same.
 
+### The eighth round: less work
+
+BigMig keeps translated code in a small fast store, so much different code in one picture costs more than its instructions. That was part of what made the city of train 12 slower than the one before; the
+rest is simply more work, spread over many small rules. `--times` measures each of them on the machine itself. In one round (two pictures) the rules took 109 ms before and 146 ms after. About 18 of the 37 ms
+are rules that did not exist before (buses, rescue, errands, city life and more), 6 the ring where the police search on the little map, 5 the officers. The rest is spread thin.
+
+What this round leaves out changes nothing in the game, and with equal loading the three minutes of the trial give the same pictures:
+
+- The engine's own even steps ran 13 times in each round, and no rule of the game uses them.
+- The search ring on the little map is drawn in runs instead of dot by dot.
+- Boats too far apart to meet are sorted out once in a round instead of in every step, and boats beyond 200 m take steps twice as long (`--every-round` turns that off).
+- Free ground beside a walk line is looked at only where somebody asks, from the nearest place outwards.
+- A branch of the city's tree that lies wholly inside the picture is not asked about its edges again.
+- The clock is read after 64 rules instead of 16; one look costs 16 µs there.
+
 ## Changed in the game's own crates
 
 The branch stands on train 12 of main (`1d4789d1`). Without these resources the game does what it does in main:
@@ -792,6 +807,7 @@ The branch stands on train 12 of main (`1d4789d1`). Without these resources the 
 | `Settles` | `crates/oc-air/src/plugin.rs` | 1 s | 0.15 s |
 | `Longest` | `src/core.rs` | a step of the rules is at most 0.1 s | 0.2 s |
 | `Asleep::calm`, `decks` | `crates/oc-water/src/plugin.rs` | waves and decks everywhere | waves within 200 m, decks to stand on within 120 m |
+| `Asleep::slow` | `crates/oc-water/src/plugin.rs` | no longer steps | boats beyond 200 m move in steps of two ticks |
 | `HeadlessPlugin::brief` | `src/headless.rs` | the headless check counts every kind of message | it does not |
 | `Never` | `src/timetable.rs`, `src/start.rs` | not there: the game times its systems | there on both settings: it does not |
 
@@ -805,6 +821,10 @@ These changes hold for the desktop game too:
 - `crates/oc-sky/src/plugin.rs`: the signs' meshes are dropped when there is no renderer to take them.
 - `crates/oc-city/src/export.rs`: as many threads read the city's tiles as there are processors, at most six as before.
 - `src/car.rs`: cars too far apart to touch are not compared corner by corner. The same.
+- `crates/oc-hud/src/view.rs`: the search ring in runs, the same dots.
+- `crates/oc-water/src/plugin.rs`: which boats can meet is sorted out once in a frame.
+- `crates/oc-people/src/streets.rs`: free ground is looked at slot by slot, when asked. The same places come out.
+- `crates/oc-city/src/collide.rs`: the map of loose boxes in words of 32 bits. The same.
 - After a frame longer than 0.1 s the crowd follows the clock for up to a quarter of a second instead of a tenth.
 
 What earlier rounds changed besides (the police's searches, the lamps of crossings, sight lines, "Save game" in the pause menu, the four repairs of the costs lane) is in main since

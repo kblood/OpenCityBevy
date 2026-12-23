@@ -48,6 +48,9 @@ pub struct SingleThreadedExecutor {
     sleepers: Sleepers,
     /// CHANGED for the Amiga: and those that are left out while what they are about is not there.
     gates: Gates,
+    /// CHANGED for the Amiga: where its systems begin in the list of times.
+    #[cfg(feature = "std")]
+    first: usize,
     /// Setting when true applies deferred system buffers after all systems have run
     apply_final_deferred: bool,
 }
@@ -71,6 +74,10 @@ impl SystemExecutor for SingleThreadedExecutor {
         self.applying = FixedBitSet::with_capacity(sys_count);
         self.sleepers.clear();
         self.gates.clear();
+        #[cfg(feature = "std")]
+        {
+            self.first = crate::schedule::slow::enter(schedule.systems.iter().map(|s| &s.system));
+        }
         for (i, system) in schedule.systems.iter().enumerate() {
             let watched = system.system.watched();
             self.gates.push(&system.system.name(), watched.as_ref());
@@ -107,6 +114,8 @@ impl SystemExecutor for SingleThreadedExecutor {
             // CHANGED for the Amiga: notes what runs while a round takes long.
             #[cfg(feature = "std")]
             crate::schedule::slow::step(system);
+            #[cfg(feature = "std")]
+            let mut timer = crate::schedule::slow::timer(self.first + system_index);
 
             #[cfg(feature = "trace")]
             let name = system.name();
@@ -165,12 +174,21 @@ impl SystemExecutor for SingleThreadedExecutor {
             }
 
             if self.applying.contains(system_index) {
+                #[cfg(feature = "std")]
+                {
+                    timer.1 = true;
+                }
                 self.apply_deferred(schedule, world, error_handler);
                 continue;
             }
 
             if self.gates.rests(system_index, world) {
                 continue;
+            }
+
+            #[cfg(feature = "std")]
+            {
+                timer.1 = true;
             }
 
             let f = |system: &mut ScheduleSystem, world: &mut World| {
@@ -239,6 +257,8 @@ impl SingleThreadedExecutor {
             applying: FixedBitSet::new(),
             sleepers: Sleepers::new(),
             gates: Gates::new(),
+            #[cfg(feature = "std")]
+            first: 0,
             apply_final_deferred: true,
         }
     }

@@ -41,6 +41,8 @@ pub struct Progress {
     file: bool,
     /// `--at-once`: nothing waits, somebody reads along.
     at_once: bool,
+    /// `--times`: every system is timed from the third picture on.
+    times: bool,
     turns: u32,
     ready: bool,
     /// Pictures at the last word, and when that was.
@@ -51,7 +53,7 @@ pub struct Progress {
 }
 
 impl Progress {
-    pub fn new(file: bool, at_once: bool) -> Progress {
+    pub fn new(file: bool, at_once: bool, times: bool) -> Progress {
         let now = Instant::now();
         let before = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |panic| {
@@ -61,7 +63,7 @@ impl Progress {
                 write(file, &format!("{}{panic}\n", take(&mut *waiting)));
             }
         }));
-        Progress { began: now, file, at_once, turns: 0, ready: false, last: (0, now), round: now, long: Vec::new() }
+        Progress { began: now, file, at_once, times, turns: 0, ready: false, last: (0, now), round: now, long: Vec::new() }
     }
     pub fn say(&self, text: &str) {
         let (held, most) = held();
@@ -111,6 +113,9 @@ impl Drop for Progress {
         ));
         long.iter().for_each(|l| self.say(&format!("long: {l}")));
         if let Some(lines) = samples() {
+            self.say(&lines);
+        }
+        if let Some(lines) = slow::times() {
             self.say(&lines);
         }
         if let Ok(mut waiting) = WAITING.lock() {
@@ -193,6 +198,10 @@ pub fn watch(
     }
     let (frames, since) = (picture.frames(), p.last.1.elapsed().as_secs_f32());
     let new = frames - p.last.0;
+    if p.times && frames >= 3 {
+        p.times = false;
+        slow::count();
+    }
     if new > 0 && since > 5.0 {
         let each = since * 1000.0 / new as f32;
         p.say(&format!("{frames} pictures, {each:.0} ms each, {}; {:.1} MB", picture.lately(new), held().0 as f32 / 1048576.0));

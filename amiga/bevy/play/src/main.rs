@@ -5,7 +5,7 @@
 //! On an Amiga the picture is on a screen of its own, 640x480 through minigl.library, or with `--soft` or without that library
 //! 320x240 by the processor. `--low` is what it does without `--full`; Escape ends it. `--play` is for you instead of the bot,
 //! and `--type 10:44,20:11*25` presses keys for you. `--tell` writes down what the player does,
-//! and with `--at-once` nothing waits for the end of the game to be written.
+//! and with `--at-once` nothing waits for the end of the game to be written. `--times` times every system and tells at the end.
 //! `--fps` is how many pictures make a second of the game: 30, on an Amiga 10. With `--low` the rules take one step for two of
 //! them, and everything goes straight on in the picture between; `--whole` is a step for each picture.
 //!
@@ -21,7 +21,7 @@
 //!
 //! Systems of the game that would find nothing new and do nothing are left out of a round. `--sleepless` runs all of them, for
 //! comparison, and `--doubt` runs them too and says when one did do something. So it is with rules about somebody who is not there,
-//! by the list in `idle.rs`.
+//! by the list in `idle.rs`. `--every-round` takes no longer steps for what is far away.
 //!
 //! It says how far it has come; with `--log`, and always on an Amiga, also in `steps.txt`.
 //!
@@ -48,7 +48,12 @@ mod walks;
 mod weigh;
 
 use bevy::{
-    ecs::system::{Sleep, restless},
+    app::{MainScheduleOrder, RunFixedMainLoop},
+    ecs::{
+        message::{MessageRegistry, ShouldUpdateMessages},
+        schedule::ScheduleLabel,
+        system::{Sleep, restless},
+    },
     prelude::*,
 };
 use oc_air::plugin::Settles;
@@ -93,7 +98,7 @@ fn main() -> ExitCode {
         // Else the log keeps book of every system. No other thread is there yet.
         unsafe { std::env::set_var("RUST_LOG", format!("{},bevy_extract=off,bevy_ecs=warn", bevy::log::DEFAULT_FILTER)) };
     }
-    let progress = progress::Progress::new(flag("--log") || amiga, flag("--at-once"));
+    let progress = progress::Progress::new(flag("--log") || amiga, flag("--at-once"), flag("--times"));
     let low = flag("--low") || amiga && !flag("--full");
     let usual = if amiga && !flag("--soft") && !flag("--deep") { (640, 480) } else { (320, 240) };
     progress.say("begun");
@@ -201,6 +206,11 @@ fn main() -> ExitCode {
     start::add_game(&mut app, &assets, true, !own);
     plain::strip(app.world_mut());
     app.insert_resource(oc_hud::wants::AtTitle(false));
+    // Nothing in the game goes by the engine's own even steps, which else came round 13 times in each step of the rules.
+    let even = RunFixedMainLoop.intern();
+    app.world_mut().resource_mut::<MainScheduleOrder>().labels.retain(|l| *l != even);
+    // They also told that messages have been seen by all; now every round does.
+    app.world_mut().resource_mut::<MessageRegistry>().should_update = ShouldUpdateMessages::Always;
     // An Amiga takes as long as it takes.
     let at = value("--at").and_then(|v| v.split_once(',')).and_then(|(x, z)| Some(Vec2::new(x.parse().ok()?, z.parse().ok()?)));
     let limit = if amiga { 1e6 } else { 60.0 + seconds * 4.0 + counting };
@@ -265,7 +275,8 @@ fn main() -> ExitCode {
         let mut settings = app.world_mut().resource_mut::<oc_hud::wants::Settings>();
         (settings.auto, settings.quality, settings.snow) = (false, 0, 0);
         app.insert_resource(FilmsOff(true));
-        app.insert_resource(Asleep { moored: 40.0, coarse: 40.0, calm: 200.0, decks: 120.0 }).insert_resource(Settles(0.15));
+        let slow = if flag("--every-round") { f32::INFINITY } else { 200.0 };
+        app.insert_resource(Asleep { moored: 40.0, coarse: 40.0, calm: 200.0, slow, decks: 120.0 }).insert_resource(Settles(0.15));
         app.add_systems(First, patient.run_if(resource_added::<Town>));
     }
     // This renderer has its own people, and nothing is to be heard.
