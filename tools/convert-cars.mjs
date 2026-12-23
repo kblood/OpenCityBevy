@@ -8,24 +8,23 @@
 // are ray casts from outside onto the original model. The skin is one small image with a view from the side, from above, from the
 // front and from the back. Each piece of the hull has its place in the view it looks at most, and every texel there has the colour of
 // the original straight under that spot of the hull, so windows, lamps and shut lines meet at the corners. The rays bend with the
-// hull, so each pane then gets its outline drawn anew, without the black seal round it, and the dark openings lose their fringe (see
-// `glaze`). It is all CPU work and deterministic: the same file again, byte for byte.
-// Skin alpha is a code, not opacity: 255 plain, 128 body paint (tinted per car), 64 head lamp, 32 tail lamp.
+// hull, so what they find is drawn anew with clean outlines (lib/car-picture.mjs). It is all CPU work and deterministic: the same file
+// again, byte for byte. Skin alpha is a code, not opacity: see lib/skin.mjs.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { CLASS, drawView, finish } from './lib/car-picture.mjs';
 import { readGlb } from './lib/glb.mjs';
+import { patches, simplify } from './lib/outline.mjs';
 import { encodePng } from './lib/png.mjs';
+import { code, REGION, SIZE, Skin } from './lib/skin.mjs';
 
 const ROOT = resolve(fileURLToPath(new URL('../', import.meta.url)));
 const lock = JSON.parse(readFileSync(join(ROOT, 'assets.lock.json'), 'utf8'));
-const SIZE = 128, SS = 3;
-/** The skin's regions in texels: x, y, width, height. */
-const REGION = { side: [0, 0, 128, 42], top: [0, 42, 128, 42], front: [0, 84, 64, 44], back: [64, 84, 64, 44] };
+/** Rays to a texel, each way. */
+const SS = 3;
 
 // ---- materials -> skin classes ------------------------------------------------------------------------------------------
-const CLASS = { paint: [232, 232, 232, 128], skin: [214, 216, 212, 255], glass: [42, 54, 70, 255], trim: [30, 31, 35, 255], metal: [150, 154, 158, 255],
-  head: [246, 240, 214, 64], tail: [186, 26, 24, 32], amber: [226, 132, 34, 255], plate: [222, 222, 210, 255] };
 function classOf(material, path) {
   if (/Lamp_Head|Lamp_DRL|Lamp_Reverse/.test(path + material)) return 'head';
   if (/Lamp_Tail|Lamp_Brake/.test(path + material)) return 'tail';
@@ -43,9 +42,6 @@ function classOf(material, path) {
   if (/Chrome|Metal|Alloy|Alu|Steel|Bright/.test(material)) return 'metal';
   return 'trim';
 }
-
-/** The parts of the originals that open or come off: a shut line runs round each. */
-const PART = /^(Door_[FR][LR]|Hood|Hatch|Trunk|Tailgate|Bumper_(Front|Rear))$/;
 
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -109,126 +105,6 @@ function finder(triangles, z0, z1, first) {
     }
     return { near, far };
   };
-}
-
-const ROUND = [[-1, 0], [1, 0], [0, -1], [0, 1]];
-/** Calls `each` with the places of every patch of equal, true `of(place)` in a picture, and with the places round it. */
-function patches(w, h, of, each) {
-  const seen = new Set();
-  for (let start = 0; start < w * h; start++) {
-    if (!of(start) || seen.has(start)) continue;
-    const patch = [start], round = [];
-    seen.add(start);
-    for (let n = 0; n < patch.length; n++) for (const [ox, oy] of ROUND) {
-      const x = patch[n] % w + ox, y = Math.floor(patch[n] / w) + oy, j = y * w + x;
-      if (x < 0 || y < 0 || x >= w || y >= h) continue;
-      if (of(j) !== of(start)) round.push(j); else if (!seen.has(j)) { seen.add(j); patch.push(j); }
-    }
-    each(patch, round);
-  }
-}
-
-/** Takes crumbs out of a picture: they become what most of the texels round them are. Lamps may be smaller than trim and metal. */
-function tidy(cells, w, h) {
-  patches(w, h, i => cells[i]?.cls, (patch, round) => {
-    if (patch.length >= (['trim', 'metal'].includes(cells[patch[0]].cls) ? 7 : 3)) return;
-    const by = Object.values(Object.groupBy(round.filter(j => cells[j]), j => cells[j].cls)).sort((a, b) => b.length - a.length)[0];
-    if (by) for (const j of patch) cells[j] = cells[by[0]];
-  });
-}
-
-/** Ramer-Douglas-Peucker on [z, y] points. */
-function simplify(points, tolerance) {
-  if (points.length < 3) return points;
-  const [a, b] = [points[0], points.at(-1)], len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-  let worst = 0, at = 0;
-  points.forEach((p, i) => { const d = Math.abs((b[0] - a[0]) * (a[1] - p[1]) - (a[0] - p[0]) * (b[1] - a[1])) / len; if (d > worst) { worst = d; at = i; } });
-  return worst <= tolerance ? [a, b] : [...simplify(points.slice(0, at + 1), tolerance).slice(0, -1), ...simplify(points.slice(at), tolerance)];
-}
-
-/** The outline of a patch (a set of places in a picture `w` wide) as corners between its texels. The longest one: holes are not kept. */
-function outline(patch, w) {
-  const has = (x, y) => x >= 0 && x < w && patch.has(y * w + x), next = new Map();
-  for (const i of patch) {
-    const x = i % w, y = Math.floor(i / w), edge = (a, b, c, d) => { const k = `${a},${b}`; next.set(k, [...(next.get(k) ?? []), [c, d]]); };
-    if (!has(x, y - 1)) edge(x, y, x + 1, y);
-    if (!has(x + 1, y)) edge(x + 1, y, x + 1, y + 1);
-    if (!has(x, y + 1)) edge(x + 1, y + 1, x, y + 1);
-    if (!has(x - 1, y)) edge(x, y + 1, x, y);
-  }
-  let longest = [];
-  while (next.size) {
-    const loop = [];
-    for (let k = next.keys().next().value; next.has(k);) {
-      const ways = next.get(k), to = ways.pop();
-      if (!ways.length) next.delete(k);
-      loop.push(to);
-      k = to.join();
-    }
-    if (loop.length > longest.length) longest = loop;
-  }
-  return longest;
-}
-
-/** The same outline with as few corners as stay within `tolerance` of it. */
-function straightened(loop, tolerance) {
-  const far = from => loop.reduce((best, p, i) => { const d = Math.hypot(p[0] - from[0], p[1] - from[1]); return d > best[0] ? [d, i] : best; }, [-1, 0])[1];
-  const a = far(loop[0]), turned = [...loop.slice(a), ...loop.slice(0, a)], b = turned.reduce((best, p, i) => { const d = Math.hypot(p[0] - turned[0][0], p[1] - turned[0][1]); return d > best[0] ? [d, i] : best; }, [-1, 0])[1];
-  return [...simplify(turned.slice(0, b + 1), tolerance).slice(0, -1), ...simplify([...turned.slice(b), turned[0]], tolerance).slice(0, -1)];
-}
-
-/** The same patch without bays and noses narrower than about twice `r`: what is there in most of the places round each one. */
-function rounded(patch, w, h, r) {
-  let part = new Float32Array(w * h);
-  for (const i of patch) part[i] = 1;
-  const at = (x, y) => part[Math.max(0, Math.min(h - 1, y)) * w + Math.max(0, Math.min(w - 1, x))];
-  for (const [ox, oy] of [[1, 0], [0, 1], [1, 0], [0, 1]]) {
-    part = part.map((_, i) => { let sum = 0; for (let d = -r; d <= r; d++) sum += at(i % w + ox * d, Math.floor(i / w) + oy * d); return sum / (2 * r + 1); });
-  }
-  return new Set([...part.keys()].filter(i => part[i] > 0.5));
-}
-
-/** Gives every pane one clean outline. The rays that made the picture bend at each edge of the hull, which leaves a pane with a zigzag round
- *  it and with crumbs of its black seal. The seal becomes glass, but for a post between two panes, and then the outline is drawn anew with
- *  straight lines. `k` is the size of a texel in this picture. */
-function glaze(hit, w, h, k) {
-  // What nobody sees continues what is beside it, or the outline would turn at the end of what is seen.
-  const spread = (cells, from) => {
-    for (let n = 0; n < from.length; n++) for (const [ox, oy] of ROUND) {
-      const x = from[n] % w + ox, y = Math.floor(from[n] / w) + oy, j = y * w + x;
-      if (x >= 0 && y >= 0 && x < w && y < h && !cells[j]) { cells[j] = cells[from[n]]; from.push(j); }
-    }
-  };
-  const seen = hit.map(Boolean), all = [...hit], places = test => all.flatMap((t, i) => (t && test(t, i) ? [i] : []));
-  spread(all, places(() => true));
-  const glass = i => all[i]?.cls === 'glass', reach = 4 * k;
-  const beside = (cells, i, ox, oy) => { for (let d = 1; d <= reach; d++) { const x = i % w + ox * d, y = Math.floor(i / w) + oy * d; if (x < 0 || y < 0 || x >= w || y >= h) return false; if (cells[y * w + x]?.cls === 'glass') return true; } return false; };
-  // What is black beside a pane; a post has one on its left and one on its right.
-  const fringe = cells => cells.flatMap((t, i) => (t?.cls === 'trim' && !(beside(cells, i, 1, 0) && beside(cells, i, -1, 0)) && ROUND.some(([x, y]) => beside(cells, i, x, y)) ? [i] : []));
-  const seal = new Set(fringe(all));
-  const pane = i => glass(i) || seal.has(i), outside = [...all], panes = [];
-  patches(w, h, pane, patch => { for (const i of patch) outside[i] = null; if (patch.length >= 10 * k * k && patch.some(glass)) panes.push([straightened(outline(rounded(patch, w, h, 2 * k), w), k), all[patch.find(glass)]]); });
-  spread(outside, outside.flatMap((t, i) => (t ? [i] : [])));
-  // The large dark openings of a bumper and a side lose their fringe as well: only what is paint beside them changes.
-  const is = cls => i => outside[i]?.cls === cls, lost = [], dark = [];
-  patches(w, h, is('trim'), patch => {
-    if (patch.length < 30 * k * k || patch.some(i => ROUND.some(([x, y]) => beside(all, i, x, y)))) return;
-    const within = rounded(patch, w, h, 2 * k), of = outside[patch[0]];
-    lost.push(...patch.filter(i => !within.has(i)));
-    dark.push(...[...within].filter(is('paint')).map(i => [i, of]));
-  });
-  const paint = outside.map(t => (t?.cls === 'paint' ? t : null));
-  spread(paint, paint.flatMap((t, i) => (t ? [i] : [])));
-  for (const i of lost) outside[i] = paint[i] ?? outside[i];
-  for (const [i, of] of dark) outside[i] = of;
-  const made = hit.map((_, i) => {
-    const x = i % w + 0.5, y = Math.floor(i / w) + 0.5;
-    const within = ([loop]) => loop.reduce((is, a, n) => { const b = loop.at(n - 1); return a[1] > y !== b[1] > y && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0] ? !is : is; }, false);
-    return panes.find(within)?.[1] ?? outside[i];
-  });
-  // The panes have round corners now: a post ends where they do.
-  for (const i of fringe(made)) made[i] = paint[i] ?? made[i];
-  return made.map((t, i) => (seen[i] ? t : null));
 }
 
 function convert(id, source, data) {
@@ -354,9 +230,9 @@ function convert(id, source, data) {
   for (const f of faces) if (f.on) for (const p of f.p) normals.set(spot(p), (normals.get(spot(p)) ?? [0, 0, 0]).map((v, k) => v + f.c[k]));
   // The lining of the cabin comes through the roof where the original was made coarser: it is not seen from outside.
   const under = finder(shell.filter(t => !/^(Interior|Headliner|Carpet|Seat|Leather)/.test(t.material)), zl, zh, boxy);
-  const skin = new Uint8Array(SIZE * SIZE * 4);
+  const skin = new Skin();
   for (const [name, view] of Object.entries(views)) {
-    const [rx, ry, rw, rh] = REGION[name], w = rw * SS, h = rh * SS, hit = new Array(w * h).fill(null);
+    const [, , rw, rh] = REGION[name], w = rw * SS, h = rh * SS, hit = new Array(w * h).fill(null);
     // Both sides have one picture, the left one's.
     const mine = faces.filter(f => f.view === name && (name !== 'side' || f.n[0] > 0));
     for (const f of mine) f.corners = f.p.map(p => unit(normals.get(spot(p))));
@@ -379,39 +255,12 @@ function convert(id, source, data) {
       const { near, far } = hit[i];
       hit[i] = (wall.has(Math.floor(i / w / SS) * rw + Math.floor(i % w / SS)) ? far ?? near : near ?? far) ?? open;
     }
-    if (!boxy) hit.splice(0, hit.length, ...glaze(hit, w, h, SS));
-    const cells = [];
-    for (let y = 0; y < rh; y++) for (let x = 0; x < rw; x++) {
-      const votes = {}, parts = {};
-      for (let sy = 0; sy < SS; sy++) for (let sx = 0; sx < SS; sx++) {
-        const t = hit[(y * SS + sy) * w + x * SS + sx];
-        if (t === null) continue;
-        // Lamps and plates are small: they count more, so they survive in a skin this coarse.
-        votes[t.cls] = (votes[t.cls] ?? 0) + (['head', 'tail', 'amber', 'plate'].includes(t.cls) ? 1.7 : 1);
-        if (t.cls === 'paint') { const part = t.path.split('/').find(p => PART.test(p)) ?? 'Body'; parts[part] = (parts[part] ?? 0) + 1; }
-      }
-      const most = of => Object.entries(of).sort((a, b) => b[1] - a[1])[0]?.[0];
-      cells.push(votes && most(votes) ? { cls: most(votes), part: most(parts) } : null);
-    }
-    tidy(cells, rw, rh);
-    const colours = cells.map((cell, i) => {
-      if (!cell) return null;
-      // A shut line runs where two parts of the body meet, but for the slim posts between two windows.
-      const post = [-3, -2, -1, 1, 2, 3].some(d => cells[i + d * rw]?.cls === 'glass' || (i % rw + d >= 0 && i % rw + d < rw && cells[i + d]?.cls === 'glass'));
-      const meets = !post && [i % rw + 1 < rw && cells[i + 1], cells[i + rw]].some(o => o && o.cls === 'paint' && cell.cls === 'paint' && o.part !== cell.part);
-      return CLASS[cell.cls].map((v, k) => (meets && k < 3 ? Math.round(v * 0.7) : v));
-    });
-    for (let pass = 0; pass < 24; pass++) {
-      const before = [...colours];
-      for (let y = 0; y < rh; y++) for (let x = 0; x < rw; x++) if (!before[y * rw + x]) {
-        for (const [ox, oy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) { const nx = x + ox, ny = y + oy; if (nx >= 0 && ny >= 0 && nx < rw && ny < rh && before[ny * rw + nx]) { colours[y * rw + x] = before[ny * rw + nx]; break; } }
-      }
-    }
-    colours.forEach((c, i) => skin.set(c ?? CLASS.trim, ((ry + Math.floor(i / rw)) * SIZE + rx + (i % rw)) * 4));
+    drawView(skin, name, hit, w, h, SS, boxy);
   }
+  finish(skin, id);
   // One solid trim texel block for the parts without a view (in the bottom row of the back view, under the bumper).
   const TRIM = [SIZE - 2, SIZE - 2];
-  for (let y = SIZE - 4; y < SIZE; y++) for (let x = SIZE - 4; x < SIZE; x++) skin.set(CLASS.trim, (y * SIZE + x) * 4);
+  skin.block(SIZE - 4, SIZE - 4, 4, 4, CLASS.trim);
   const uvOf = name => {
     const [rx, ry, rw, rh] = REGION[name], clamp = (v, hi) => Math.min(hi - 0.5, Math.max(0.5, v));
     return q => { const [u, v] = views[name](q); return [(rx + clamp(u * rw, rw)) / SIZE, (ry + clamp(v * rh, rh)) / SIZE]; };
@@ -426,7 +275,7 @@ function convert(id, source, data) {
       'rearDrive', 'finalDrive', 'reverseRatio', 'efficiency', 'reverseLimitMps', 'ratios', 'torqueCurve', 'launchRpm', 'shiftUpRpm', 'shiftDownRpm'].map(k => [k, data.dynamics[k]])),
     vertices: mesh.flat(),
   };
-  return { out, skin, sourceTriangles: all.length, triangles: mesh.length, mesh };
+  return { out, skin: skin.encode(), sourceTriangles: all.length, triangles: mesh.length, mesh };
 }
 
 /** A contact sheet: the finished car, shaded, from two corners and the side. */
@@ -439,7 +288,7 @@ function preview(car) {
       return [n * 320 + 160 + x * s, 150 - (y * Math.cos(pitch) - z * Math.sin(pitch)) * -1 * -s, -(z * Math.cos(pitch) + y * Math.sin(pitch))]; };
     raster(car.mesh.map(t => ({ p: t.map(v => v.slice(0, 3)), t })), W, H, project, (i, { t }, u, v) => {
       const w = 1 - u - v, tx = Math.floor((t[0][6] * u + t[1][6] * v + t[2][6] * w) * SIZE), ty = Math.floor((t[0][7] * u + t[1][7] * v + t[2][7] * w) * SIZE);
-      const j = (Math.min(SIZE - 1, ty) * SIZE + Math.min(SIZE - 1, tx)) * 4, shade = 0.5 + 0.5 * Math.max(0, dot(t[0].slice(3, 6), light)), tint = car.skin[j + 3] === 128 ? [0.75, 0.25, 0.2] : [1, 1, 1];
+      const j = (Math.min(SIZE - 1, ty) * SIZE + Math.min(SIZE - 1, tx)) * 4, shade = 0.5 + 0.5 * Math.max(0, dot(t[0].slice(3, 6), light)), tint = code(car.skin[j + 3]) === 128 ? [0.75, 0.25, 0.2] : [1, 1, 1];
       image.set([0, 1, 2].map(k => car.skin[j + k] * shade * tint[k]).concat(255), i * 4);
     });
   });
