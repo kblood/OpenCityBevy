@@ -40,6 +40,7 @@ pub enum Do {
     /// The newest save.
     Continue,
     Load(String),
+    /// Opens the choice of slots, which is another system's menu.
     Save,
     ToTitle,
     Quit,
@@ -374,10 +375,7 @@ impl Pages {
                         self.close_all();
                         Some(Do::Resume)
                     }
-                    Item::Save => {
-                        self.note = "Saved.".into();
-                        Some(Do::Save)
-                    }
+                    Item::Save => Some(Do::Save),
                     Item::ToTitle => Some(Do::ToTitle),
                     Item::Slot(i) => Some(Do::Load(desk.saves[i].id.clone())),
                     Item::Back => self.back(),

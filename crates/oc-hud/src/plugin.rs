@@ -341,6 +341,8 @@ fn input(
                 hud.pages.map.centre = flat(body.at);
             }
         }
+        // The choice of slots comes this frame, over a game that is still paused.
+        let choosing = order == Some(Do::Save);
         if order == Some(Do::Changed) {
             settings.set_changed();
             bindings.set_changed();
@@ -348,7 +350,7 @@ fn input(
         } else if let Some(order) = order {
             carry_out(order, hud, &mut orders);
         }
-        if hud.pages.open().is_none() {
+        if hud.pages.open().is_none() && !choosing {
             pressed.focus = Focus::Game;
         }
         return;
@@ -465,6 +467,7 @@ fn carry_out(order: Do, hud: &mut Hud, orders: &mut Orders) {
         }
         Do::Save => {
             orders.save.write(SaveRequest { load: false });
+            hud.pages.close_all();
             false
         }
         Do::ToTitle => {
