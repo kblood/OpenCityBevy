@@ -20,6 +20,8 @@ pub enum Event {
     Button(u8, bool),
     /// To the right and down.
     Moved(i32, i32),
+    /// The joystick as `ReadJoyPort` tells it, only typed.
+    Stick(u32),
     /// Another window has the keys now. Only an Amiga tells it.
     #[cfg_attr(not(target_os = "amigaos"), allow(dead_code))]
     Left,
@@ -138,7 +140,8 @@ pub struct Hands {
 }
 impl Hands {
     /// `10:44,20:11*25,50:b0,60:m300/0`: at turn 10 Return, from turn 20 on W for 25 turns, then the left button, then the mouse
-    /// 300 to the right. Numbers of keys are hexadecimal.
+    /// 300 to the right. Numbers of keys are hexadecimal. `jur*30` is the joystick up and to the right for 30 turns: `u`, `d`,
+    /// `l`, `r`, `1` its red button and `2` the blue one.
     pub fn typing(list: &str) -> Option<Hands> {
         let one = |part: &str| -> Option<Typed> {
             let (at, what) = part.trim().split_once(':')?;
@@ -147,6 +150,9 @@ impl Hands {
                 Button(n.parse().ok()?, true)
             } else if let Some((x, y)) = what.strip_prefix('m').and_then(|m| m.split_once('/')) {
                 Moved(x.parse().ok()?, y.parse().ok()?)
+            } else if let Some(held) = what.strip_prefix('j') {
+                let bit = |c| Some(1 << [('r', 0), ('l', 1), ('d', 2), ('u', 3), ('1', 22), ('2', 23)].iter().find(|b| b.0 == c)?.1);
+                Event::Stick(held.chars().map(bit).sum::<Option<u32>>()?)
             } else {
                 Raw(u8::from_str_radix(what, 16).ok()?, true)
             };
@@ -155,11 +161,15 @@ impl Hands {
         Some(Hands { typed: list.split(',').map(one).collect::<Option<_>>()?, ..Hands::default() })
     }
 
-    fn typed(&mut self) -> Vec<Event> {
+    /// What is typed in this turn, and the joystick.
+    fn typed(&mut self) -> (Vec<Event>, u32) {
         self.turn += 1;
+        let mut stick = 0;
         let mut all = Vec::new();
         for t in &self.typed {
-            if self.turn == t.at || matches!(t.what, Moved(..)) && (t.at..t.at + t.long).contains(&self.turn) {
+            if let Event::Stick(held) = t.what {
+                stick |= if (t.at..t.at + t.long).contains(&self.turn) { held } else { 0 };
+            } else if self.turn == t.at || matches!(t.what, Moved(..)) && (t.at..t.at + t.long).contains(&self.turn) {
                 all.push(t.what);
             } else if self.turn == t.at + t.long {
                 match t.what {
@@ -169,7 +179,7 @@ impl Hands {
                 }
             }
         }
-        all
+        (all, stick)
     }
 }
 
@@ -204,8 +214,10 @@ pub fn hands(
     }
     // The left button of a joystick that nobody holds, and the like, say nothing.
     state &= 0x00FF_FFFF;
+    let (typed, held) = hands.typed();
+    state |= held;
     all.extend(hands.stick.read(state, pressed.focus != Focus::Game, !seated.is_empty()));
-    all.extend(hands.typed());
+    all.extend(typed);
 
     let window = Entity::PLACEHOLDER;
     let state = |down| if down { ButtonState::Pressed } else { ButtonState::Released };
@@ -224,6 +236,7 @@ pub fn hands(
                 let button = [MouseButton::Left, MouseButton::Right, MouseButton::Middle][n as usize % 3];
                 buttons.write(MouseButtonInput { button, state: state(down), window });
             }
+            Event::Stick(_) => {}
             Moved(x, y) => moved += Vec2::new(x as f32, y as f32),
             Event::Left => {
                 lost.write(KeyboardFocusLost);

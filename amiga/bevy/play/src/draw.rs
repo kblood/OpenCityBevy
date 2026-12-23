@@ -52,7 +52,7 @@ pub struct Settings {
 }
 
 /// So many steps of the rules run before the first picture: the first ones place everybody and cost seconds on an Amiga.
-const WARM: u32 = 5;
+const WARM: u32 = 3;
 /// Seconds an Amiga usually loads, for the bar.
 const LOADS: f32 = 72.0;
 
@@ -218,7 +218,12 @@ pub fn draw(
     let ready = game.is_some_and(|g| g.ready);
     if !ready || p.warm < WARM {
         p.warm += ready as u32;
-        return p.loading();
+        p.loading();
+        #[cfg(feature = "spans")]
+        if ready {
+            p.slow.warm(p.warm);
+        }
+        return;
     }
     if p.told.take().is_some() {
         p.overlay.wipe(p.overlay.whole());

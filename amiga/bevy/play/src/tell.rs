@@ -259,6 +259,17 @@ impl Slow {
         bevy::spans::take();
         self.began = bevy::spans::cycles();
     }
+    /// The turns between loading and the first picture: what took the longest in each.
+    pub fn warm(&mut self, turn: u32) {
+        let mut parts = bevy::spans::take();
+        if parts.is_empty() {
+            return;
+        }
+        let sum: f64 = parts.iter().map(|p| p.1).sum();
+        parts.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let parts: Vec<_> = parts.iter().take(12).map(|(name, s, _)| format!("{name} {:.1}", s * 1000.0)).collect();
+        println!("warm turn {turn}: {:.1} ms: {}", sum * 1000.0, parts.join(", "));
+    }
     pub fn look(&mut self, frame: usize, wall: std::time::Duration) {
         if self.began == 0 {
             return;

@@ -4,7 +4,7 @@
 //!
 //! On an Amiga the picture is on a screen of its own, 640x480 through minigl.library, or with `--soft` or without that library
 //! 320x240 by the processor. `--low` is what it does without `--full`; Escape ends it. `--play` is for you instead of the bot,
-//! and `--type 10:44,20:11*25` presses keys for you.
+//! and `--type 10:44,20:11*25` presses keys for you. `--tell` writes down what the player does.
 //! `--fps` is how many pictures make a second of the game: 30, on an Amiga 10. With `--low` the rules take one step for two of
 //! them, and everything goes straight on in the picture between; `--whole` is a step for each picture.
 //!
@@ -33,7 +33,7 @@ mod walks;
 
 use bevy::prelude::*;
 use oc_air::plugin::Settles;
-use oc_contract::Phase;
+use oc_contract::{Phase, Town};
 use oc_economy::plugin::MostParked;
 use oc_hud::{plugin::HudNotes, wants::HudPicture};
 use oc_people::plugin::MostPeople;
@@ -42,9 +42,18 @@ use oc_water::plugin::Asleep;
 use opencity_bevy::{
     bot,
     core::{Longest, Moves},
-    faults, game, headless, start,
+    faults,
+    game::{self, Game},
+    headless,
+    join::solids::edit,
+    start,
 };
 use std::{path::PathBuf, process::ExitCode};
+
+/// The police and the soldiers look for their ways a piece at a time: all of a long one takes most of a second here.
+fn patient(mut town: ResMut<Town>, mut game: ResMut<Game>) {
+    edit(&mut town, &mut game, |world| world.patience = Some(1000));
+}
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -145,6 +154,7 @@ fn main() -> ExitCode {
         // aircraft that stand sleep at once.
         app.world_mut().resource_mut::<Moves>().sim.coarse = true;
         app.insert_resource(Asleep { moored: 40.0, coarse: 40.0, calm: 200.0, decks: 120.0 }).insert_resource(Settles(0.15));
+        app.add_systems(First, patient.run_if(resource_added::<Town>));
     }
     // This renderer has its own people, and nothing is to be heard.
     app.insert_resource(oc_figures::wants::Unseen).insert_resource(oc_sound::wants::Unheard);
@@ -167,6 +177,9 @@ fn main() -> ExitCode {
     picture.loading();
     progress.say("the game is put together");
     app.insert_resource(progress).add_systems(Last, progress::watch.after(draw::draw));
+    if flag("--tell") {
+        app.add_systems(Last, progress::tell.before(progress::watch));
+    }
     progress::mark(&mut app);
     app.insert_resource(picture).add_systems(PostUpdate, gather::dress).add_systems(Last, draw::draw);
     match app.run() {
