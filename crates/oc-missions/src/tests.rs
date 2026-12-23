@@ -519,11 +519,26 @@ fn nobody_must_fight_a_gun_with_bare_hands() {
     }
 }
 
+/// Who is followed and does not know it stops at red; who flees or is raced does not.
+#[test]
+fn the_followed_cars_keep_to_the_lights() {
+    let mut lawful = Vec::new();
+    for (id, mission) in missions() {
+        for (at, goal) in mission.goals.iter().enumerate() {
+            if let What::Chase { who, stay, lawful: true, .. } = &goal.what {
+                assert!(*stay && mission.people[who].wheel(at).is_some(), "{id}: nobody follows a car there");
+                lawful.push(id.clone());
+            }
+        }
+    }
+    assert_eq!(lawful, ["exhibit-b", "keys"]);
+}
+
 /// A mistyped key of a goal would be ignored silently; and nobody's work may wait for itself.
 #[test]
 fn the_files_say_nothing_unknown_and_all_can_be_reached() {
     let known = "goal text says limit shape needs stars stars_again to radius car who hold seconds from hint at against \
-        with lines far thing hideout ask picks watchers secret when gives level rival height stay guards called_off fire unmarked";
+        with lines far thing hideout ask picks watchers secret when gives level rival height stay lawful guards called_off fire unmarked";
     let known: BTreeSet<&str> = known.split(' ').collect();
     for id in missions().keys() {
         let file: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(assets().join(format!("{id}.json"))).unwrap()).unwrap();

@@ -622,13 +622,13 @@ fn act(story: &Story, desk: &mut Desk, st: &mut Stage, hero: &Hero) {
                         car.hunt(st, map, hero);
                     }
                 }
-                (Does::Flees, What::Chase { who, .. }) if *who == id => {
+                (Does::Flees, What::Chase { who, lawful, .. }) if *who == id => {
                     let legs = run.spots();
                     let to = legs[car.leg.min(legs.len() - 1)];
                     let last = car.leg + 1 >= legs.len();
                     // Not out of sight in the first minute: a chase needs somebody to chase.
                     let pace = if hero.off(at) > 60.0 { 0.75 } else { 1.12 };
-                    car.rushes = true;
+                    car.rushes = !*lawful;
                     car.drive(st, map, to, pace, last);
                     if !last && st.at(car.entity).is_some_and(|p| p.distance(to) < 14.0) {
                         car.leg += 1;

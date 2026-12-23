@@ -36,7 +36,7 @@
       ] },
     { "goal": "enter", "car": "suv", "text": "Take Cordula's car, just round the corner to the north.",
       "says": ["Cordula: That's the engine! That's her! She's taken the keys from the biscuit tin!"] },
-    { "goal": "chase", "stay": true, "who": "racer", "radius": 75.0, "to": [[450.0, -301.7], [400.0, -207.5]],
+    { "goal": "chase", "stay": true, "lawful": true, "who": "racer", "radius": 75.0, "to": [[450.0, -301.7], [400.0, -207.5]],
       "text": "Stay with Leopoldine until she stops.",
       "says": [
         "Leopoldine: Is that you behind me? You're sitting up straight! Good!",

@@ -320,6 +320,9 @@ pub enum What {
         /// They are not to be caught or hurt: the player stays with them as far as they go.
         #[serde(default)]
         stay: bool,
+        /// They do not know that they are followed, so at the wheel they stop at red like everybody else.
+        #[serde(default)]
+        lawful: bool,
     },
     Eliminate {
         who: Vec<String>,

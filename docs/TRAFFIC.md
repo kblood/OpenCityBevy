@@ -59,9 +59,11 @@ The four that were left: two bicycles behind each other at a parked car, repaire
 ## Cars of the missions at the lights
 
 The cab the phone calls, whoever brings the player's car, the fire truck on its way home and every mission car whose job is over stop at
-red, wait for the arrow where there is one, and do not go round a queue before a red light. Through red go: cars that hunt the player,
-cars the player chases or stays with, the fire truck on a call, and the rivals of a street race, whose street is closed. Core copies the
+red, wait for the arrow where there is one, and do not go round a queue before a red light. So does a car that is followed and does not
+know it: `"lawful": true` in the goal, as for the grey car of `exhibit-b` and Leopoldine's in `keys`. Through red go: cars that hunt the
+player, all others the player chases, the fire truck on a call, and the rivals of a street race, whose street is closed. Core copies the
 lines from `Street::stop_lines` to `oc_missions::wants::StopLines` in `src/join/stops.rs`.
 
-No time limit of a mission depends on it: every car the player follows is one of a chase, and the rivals in `collect` goals drive boats.
+No time limit of a mission depends on it: the goals with a followed car have none, and the rivals in `collect` goals drive boats. Such a
+goal is lost by hitting that car at more than 7 m/s or falling far behind, not by standing close behind it at a red light.
 At the longest a light stays red for about 50 seconds. The cab starts some 130 m away, with one light or two on its way.
