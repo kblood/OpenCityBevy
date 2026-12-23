@@ -8,7 +8,7 @@ pub mod deals;
 pub mod dogs;
 pub mod street;
 
-use super::{CarSeen, Cop, Mark, Police, extras, know, observe, officers, units};
+use super::{BOAT, CRAFT, CarSeen, Cop, Mark, Police, extras, know, observe, officers, units};
 use crate::{
     ahead,
     describe::{self, Look, Word},
@@ -151,12 +151,20 @@ fn places(city: &City) -> Places {
     out
 }
 
+/// Whether somebody is seen in a boat, in an aircraft or on a horse.
+fn off_road(look: &Look) -> bool {
+    look.car.as_ref().is_some_and(|c| c.model.starts_with(BOAT) || c.model.starts_with(CRAFT))
+}
+
 /// What the radio says of a suspect.
-fn described(look: &Look) -> Option<String> {
+pub(super) fn described(look: &Look) -> Option<String> {
     if let Some(car) = &look.car {
-        // A boat or an aircraft is described well enough by being one.
+        if off_road(look) {
+            // An aircraft is described well enough by being one.
+            return car.model.starts_with(BOAT).then(|| "Suspect is in a boat.".into());
+        }
         let colour = describe::colour(car.paint);
-        return (car.model != "craft").then(|| format!("Suspect drives {} {colour} car.", article(colour)));
+        return Some(format!("Suspect drives {} {colour} car.", article(colour)));
     }
     let worn = look.clothes?;
     let (top, legs) = (describe::colour(worn.top.0), describe::colour(worn.legs.0));
@@ -232,7 +240,9 @@ fn begin(
     let since = t.word.since();
     if stars > 0 && t.said != since && now - since > DESCRIBES && now >= p.next_shout && now >= p.quiet_until {
         t.said = since;
-        if let Some(text) = t.word.look().and_then(described) {
+        // Nobody asks for the car they left when they are out on the water.
+        let told = t.word.look().filter(|l| l.car.is_none() || off_road(l) || !off_road(&t.worn));
+        if let Some(text) = told.and_then(described) {
             p.next_shout = now + 2.0;
             out.radio(&text);
         }
