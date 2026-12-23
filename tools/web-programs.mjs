@@ -15,7 +15,9 @@ if (!from) { console.error('web-programs: which folder?'); process.exit(2); }
 const LARGE = 12_000;
 const read = f => readFileSync(join(resolve(from), f), 'utf8');
 const programs = readdirSync(resolve(from)).filter(f => f.endsWith('.frag')).sort()
-  .map(f => ({ vert: read(f.replace(/frag$/, 'vert')), frag: read(f) })).filter(p => p.vert.length + p.frag.length > LARGE);
+  .map(f => ({ vert: read(f.replace(/frag$/, 'vert')), frag: read(f) })).filter(p => p.vert.length + p.frag.length > LARGE)
+  // The page's own, built ahead, and the game's of the same text are one.
+  .filter((p, i, all) => all.findIndex(q => q.vert === p.vert && q.frag === p.frag) === i);
 if (!programs.length) { console.error('web-programs: nothing there'); process.exit(1); }
 writeFileSync(new URL('../web/programs.json', import.meta.url), `${JSON.stringify(programs, null, 1)}\n`);
 console.log(`web-programs: ${programs.length} programs, ${programs.map(p => p.frag.length).join(', ')} letters`);

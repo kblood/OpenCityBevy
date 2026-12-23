@@ -55,6 +55,8 @@ start, each file when it is first wanted. Memory: expected 0.6 to 1 GB.
 On Windows a browser hands shaders to Direct3D's compiler, which is slow with large ones. Measured with an RTX 3080 Ti, Chrome held to half
 the cores: 21 to 31 of the 32 to 45 seconds to the title were spent on four programs, two of them `retro.wesl`, one after the other, with
 the page standing still. Built side by side they take 12 seconds, and a program that the browser has built once comes back in no time.
+With all that follows here the title is there after 12.3 and 12.6 seconds, in the same browser that has not seen the game before and with
+the files on the same machine: a download comes on top. The game itself then waits 0.1 seconds for its shaders.
 
 So the page has them built while the files are still coming (`buildAhead` in `web/boot.js`), and until then the game lays the city without
 drawing. The texts are in `web/programs.json`, just as wgpu hands them to the browser. **When a shader changes, that file is out of date.**
