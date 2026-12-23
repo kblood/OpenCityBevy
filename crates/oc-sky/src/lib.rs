@@ -1,8 +1,8 @@
 //! Time of day, weather, signs, signal lamps, short effects and the far view.
 //!
 //! Plain rules, without Bevy: [`look`] turns an hour and the air into colours, [`weather`] plans the air by a seed, [`fx`] keeps
-//! the pooled sprites, [`snow`] the tracks in it, [`signs`] and [`signals`] place boards and lamps, [`far`] is what stands beyond the streets, [`art`] draws
-//! every texture. `plugin` (feature `game`) only joins them to the contract; [`wants`] says what core has to do.
+//! the pooled sprites, [`snow`] the tracks in it, [`signs`] and [`signals`] place boards and lamps, [`far`] is what stands beyond the
+//! streets, [`art`] draws every texture. `plugin` (feature `game`) only joins them to the contract; [`wants`] says what core has to do.
 
 pub mod art;
 pub mod far;
