@@ -136,6 +136,7 @@ fn full(w: i32, h: i32, city_at: Vec2, route: &[Vec2]) -> Shown {
             who: "Mrs. Østergård".into(),
             text: "You are late. The car is round the corner, and the keys are in it. Drive carefully!".into(),
         },
+        low: false,
         dash: Some(Dash { speed: 128, gear: '3', shape: 55, fuel: Some(40) }),
         flight: Some(FlightShown { height: 1234, climb: -125, heading: 45, power: Some(58), word: "ENGINE OFF", alarm: true }),
         wheel: None,
@@ -192,6 +193,69 @@ fn no_part_draws_outside_its_place() {
         }
         alone!(map map, vitals vitals, stars stars, money money, gun gun, goal goal, notice notice, aim aim, tip tip, bar bar, prompt prompt, line lines, dash dash, flight flight);
     }
+}
+
+/// At a wheel the dials are where the bar and the prompt are otherwise: down to row 320 of 360, in the middle.
+#[test]
+fn before_dials_the_prompt_comes_down_and_leaves_nothing_behind() {
+    let city = small_city();
+    let said = ["", "Over here!", "You are late. The car is round the corner, and the keys are in it. Drive carefully!", LONG];
+    let lines = said.map(|t| LineShown { who: "Ann".into(), text: if t == LONG { LONG.repeat(3) } else { t.into() } });
+    let bar = |fill| Some(BarShown { text: "WATER IN THE BOAT".into(), fill, good: false });
+    let mut all = Vec::new();
+    for low in [true, false] {
+        for line in &lines {
+            for prompt in ["", "F  GET OFF", LONG] {
+                for bar in [None, bar(40)] {
+                    all.push(Shown { low, line: line.clone(), prompt: prompt.into(), bar, ..Default::default() });
+                }
+            }
+        }
+    }
+    for (w, h) in [(320, 180), (480, 270), (640, 360), (860, 360)] {
+        let p = Places::of(w, h);
+        for s in &all {
+            let places = p.words(s);
+            let there = [s.bar.is_some(), !s.prompt.is_empty(), !s.line.text.is_empty()];
+            for (i, a) in places.iter().enumerate().filter(|(i, _)| there[*i]) {
+                assert!(a.inside(&Area::new(p.lines.x, p.bar.y, p.lines.w, p.lines.y + p.lines.h - p.bar.y)), "{a:?} at {w}x{h}: {s:?}");
+                assert!(places[i + 1..].iter().all(|b| !a.meets(b)), "{places:?} at {w}x{h}");
+            }
+            if !s.low {
+                assert_eq!(places, [p.bar, p.prompt, p.lines]);
+            } else if h == 360 && s.line.text.len() < 100 && (s.bar.is_none() || s.prompt.len() < 20) {
+                let over = [0, 1].map(|i| if there[i] { places[i].y } else { h });
+                assert!(over.iter().all(|y| *y >= 318), "{over:?} over the dials: {s:?}");
+            }
+        }
+    }
+    // From each to each other: never anything else than what is drawn on an empty picture.
+    for (w, h) in [(320, 180), (640, 360)] {
+        let fresh: Vec<Canvas> = all
+            .iter()
+            .map(|s| {
+                let mut c = Canvas::new(w, h);
+                draw(&mut c, &city, s, None);
+                c
+            })
+            .collect();
+        for (i, from) in all.iter().enumerate() {
+            // Among those at the dials, and up from them and down again with the same words.
+            for (j, to) in all.iter().enumerate().filter(|(j, to)| from.low && to.low || i % 24 == j % 24) {
+                let mut c = fresh[i].clone();
+                draw(&mut c, &city, to, Some(from));
+                assert!(c.dots == fresh[j].dots, "{from:?} to {to:?} at {w}x{h}");
+            }
+        }
+    }
+    // Nothing is drawn again that stays as and where it is.
+    let first = Shown { bar: bar(40), ..all[8].clone() };
+    assert_eq!((first.low, first.prompt.as_str(), first.line.text.as_str()), (true, "F  GET OFF", said[1]));
+    let again = |to: Shown| draw(&mut Canvas::new(640, 360), &city, &to, Some(&first));
+    assert_eq!(again(Shown { bar: bar(41), ..first.clone() }), 1);
+    assert_eq!(again(Shown { line: LineShown { who: "Bo".into(), text: "No, here.".into() }, ..first.clone() }), 1);
+    assert_eq!(again(Shown { money: Money { cash: "$5".into(), ..Default::default() }, ..first.clone() }), 1);
+    assert_eq!(again(Shown { line: lines[2].clone(), ..first.clone() }), 3);
 }
 
 #[test]
@@ -564,7 +628,7 @@ fn pages_open_change_things_and_close() {
         };
     }
     pages.show(Page::Title);
-    assert_eq!(press!(Nav::Accept, &[]), None, "nothing to continue");
+    assert_eq!(press!(Nav::Accept, &[]), Some(Do::NewGame), "nothing to continue");
     assert_eq!(press!(Nav::Accept, &saves), Some(Do::Continue));
     assert_eq!(press!(Nav::Cancel, &saves), None, "the title stays");
     press!(Nav::Down, &saves);
@@ -597,6 +661,34 @@ fn pages_open_change_things_and_close() {
     let mut desk = Desk { settings: &mut settings, bindings: &mut bindings, saves: &saves, no_save: "" };
     assert_eq!(pages.caught(Caught::Chord(Chord::parse("I").unwrap()), &mut desk), Some(Do::Changed));
     assert_eq!((bindings.label("forward", Side::Keys), pages.capture.is_none()), ("I".into(), true));
+}
+
+#[test]
+fn a_page_opens_at_the_first_row_that_can_be_chosen() {
+    let (mut settings, mut bindings) = (Settings::default(), Bindings::default());
+    let [good, bad] = [true, false].map(|good| saves().into_iter().find(|s| s.good == good).unwrap());
+    let mut chosen = |saves: &[SaveSlot], page: Page, navs: &[Nav]| {
+        let mut desk = Desk { settings: &mut settings, bindings: &mut bindings, saves, no_save: "" };
+        let mut pages = Pages::default();
+        pages.show(page);
+        navs.iter().for_each(|n| _ = pages.press(*n, &mut desk));
+        let sheet = pages.sheet(&desk).unwrap();
+        assert!(!sheet.rows[sheet.chosen].greyed, "{page:?}");
+        sheet.rows[sheet.chosen].text.clone()
+    };
+    assert_eq!(chosen(&[], Page::Title, &[]), "New game");
+    assert_eq!(chosen(std::slice::from_ref(&bad), Page::Title, &[]), "New game");
+    assert_eq!(chosen(std::slice::from_ref(&good), Page::Title, &[]), "Continue");
+    // From there on, past what is greyed and round.
+    assert_eq!(chosen(&[], Page::Title, &[Nav::Down]), "Watch the intro");
+    assert_eq!(chosen(&[], Page::Title, &[Nav::Up]), "Quit");
+    assert_eq!(chosen(&[], Page::Title, &[Nav::Up, Nav::Down]), "New game");
+    assert_eq!(chosen(&[], Page::Title, &[Nav::PageDown, Nav::PageUp]), "New game");
+    // The newest save is damaged.
+    assert_eq!(chosen(&[bad, good.clone()], Page::Load, &[]), good.text);
+    for page in [Page::Pause, Page::Settings, Page::Controls, Page::Help].into_iter().chain(SECTIONS.map(Page::Section)) {
+        chosen(&[], page, &[]);
+    }
 }
 
 #[test]

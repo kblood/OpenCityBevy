@@ -127,7 +127,8 @@ fn sky(dir: vec3<f32>) -> vec3<f32> {
     var c = mix(haze(dir), look.zenith.rgb, pow(up, 0.62));
     if (look.glow.w > 0.0) {
         // Three bands round a low sun: gold on the horizon, orange, and rose over it.
-        let side = dot(normalize(dir.xz + 0.0001), normalize(look.disc.xz)) * 0.5 + 0.5;
+        // Straight opposite the sun rounding makes it a hair less than 0, and a power of that is no number: black points in the sky.
+        let side = max(dot(normalize(dir.xz + 0.0001), normalize(look.disc.xz)) * 0.5 + 0.5, 0.0);
         let low = 1.0 - up;
         c = mix(c, look.glow.rgb, look.glow.w * side * side * side * pow(low, 5.0));
         c = mix(c, vec3<f32>(0.80, 0.42, 0.50), look.glow.w * 0.6 * side * smoothstep(0.02, 0.16, up) * (1.0 - smoothstep(0.16, 0.46, up)));
@@ -616,7 +617,7 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
             let blends = look.beam_dir.w > 0.5 && look.wet.w < 0.5;
             hides = 0.5 * smoothstep(2.5, 5.0, distance);
             if (select(threshold > hides, hides <= 0.0, blends)) { discard; }
-            hides = select(1.0, hides * (1.0 + 0.7 * pow(1.0 - abs(dot(n, eye)), 3.0)), blends);
+            hides = select(1.0, hides * (1.0 + 0.7 * pow(max(1.0 - abs(dot(n, eye)), 0.0), 3.0)), blends);
         }
         base = texel.rgb;
         let a = u32(texel.a * 255.0 + 0.5);
@@ -683,7 +684,7 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     }
     if (shine > 0.0 && glow < 0.5) {
         let r = reflect(eye, n);
-        let fresnel = 0.25 + 0.75 * pow(1.0 - max(dot(-eye, n), 0.0), 3.0);
+        let fresnel = 0.25 + 0.75 * pow(1.0 - clamp(dot(-eye, n), 0.0, 1.0), 3.0);
         let sky_part = mix(look.fog.rgb, look.zenith.rgb, clamp(r.y, 0.0, 1.0));
         c = mix(c, mix(look.ambient_down.rgb * 0.55, sky_part, smoothstep(0.02, 0.16, r.y)), shine * fresnel * 0.75);
         c += look.sun_colour.rgb * pow(max(dot(r, look.sun.xyz), 0.0), 48.0) * shine * (1.0 - night);

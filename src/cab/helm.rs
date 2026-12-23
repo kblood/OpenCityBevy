@@ -12,7 +12,7 @@ use crate::{
 };
 use bevy::{mesh::MeshTag, prelude::*};
 use oc_air::plugin::Aircraft;
-use oc_cockpit::{BAR_DIALS, BAR_DIPS, Face, Parts, Rim, Style, bar, stick};
+use oc_cockpit::{BAR_DIALS, BAR_DIPS, Face, HELM_DIALS, Parts, Rim, Style, bar, post, stick};
 use oc_contract::{Body, Seated};
 use oc_figures::{
     figure::{RIM, WHEEL, WHEEL_LEANS, Wheel, eye_over_the_hips},
@@ -119,7 +119,11 @@ impl Held {
     fn dials(self, speed: Option<Face>) -> (Parts, Vec<Dial>) {
         match (self, speed) {
             (Held::Bar, Some(speed)) => two(BAR_DIALS.0, BAR_DIALS.1, BAR_DIALS.2, speed, Style::Work),
-            (Held::Wheel, Some(speed)) => two(Vec3::new(0.0, 0.022, 0.125), 0.038, 0.25, speed, Style::Work),
+            (Held::Wheel, Some(speed)) => {
+                let (mut parts, dials) = two(HELM_DIALS.0, HELM_DIALS.1, HELM_DIALS.2, speed, Style::Work);
+                parts.add(&post(), Quat::IDENTITY, Vec3::ZERO);
+                (parts, dials)
+            }
             _ => default(),
         }
     }
@@ -447,24 +451,34 @@ mod tests {
         assert!(water.contains(&format!("const OWN_HELM: f32 = {:?};", oc_water::boat::APART)) && water.contains("in.uv.x > OWN_HELM"));
     }
 
-    /// With an engine there are dials, in the picture and lower than the middle of the wheel's rim; without one there are none.
+    /// With an engine there are dials, under the way ahead and over the lines that are spoken; without one there are none.
     #[test]
-    fn the_dials_are_under_the_view() {
+    fn the_dials_are_between_the_road_and_the_lines() {
+        // Of the 360 rows of the picture two lines take those from here on, see `Places` in oc-hud.
+        const LINES: f32 = 333.0;
         let speed = Face::speed(40.0);
-        let eye = eye_over_the_hips(0.1);
-        for held in [Held::Wheel, Held::Bar] {
-            assert!(held.dials(None).1.is_empty());
-            let (at, ..) = held.raised(0.1, 0.0);
-            let still = Transform::from_translation(at.translation);
+        let row = |p: Vec3| {
+            let p = Quat::from_rotation_x(-RESTS) * p;
+            180.0 * (1.0 - p.y / p.z / 30f32.to_radians().tan())
+        };
+        let mut misses = Vec::new();
+        for (id, held, rides) in all() {
+            assert!(held.dials(None).1.is_empty(), "{id}");
+            if !matches!(held, Held::Wheel | Held::Bar) || BICYCLES.contains(&id.as_str()) {
+                continue;
+            }
             let (_, dials) = held.dials(Some(speed));
             assert_eq!(dials.iter().map(|d| d.face).collect::<Vec<_>>(), [speed, Face::Fuel]);
+            let middle = held.raised(rides.torso_lean, 0.0).0.translation - seen(&rides).1;
             for d in dials {
-                let p = still.transform_point(d.at) - eye;
-                assert!(in_the_picture(p), "{held:?}: a dial at {p} is not in the picture");
-                let top = p + Vec3::Y * d.r;
-                assert!(-top.y > top.z * 24f32.to_radians().tan(), "{held:?}: a dial at {p} is before the road");
+                let p = middle + d.at;
+                let (top, end) = (p + Vec3::Y * d.r, p - Vec3::Y * d.r);
+                if -top.y < top.z * 20f32.to_radians().tan() || row(end) > LINES {
+                    misses.push(format!("{id}: {:?} from row {} to {}", d.face, row(top), row(end)));
+                }
             }
         }
+        assert!(misses.is_empty(), "{} misses:\n{}", misses.len(), misses.join("\n"));
     }
 
     /// The hands are closed round what is there: the ways of both are along it, with the thumbs to the middle or up.

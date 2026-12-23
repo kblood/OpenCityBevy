@@ -25,6 +25,7 @@ than before.
 |---|---|---|---|---|
 | Neon signs, tubes and pools of light from signs and shop windows | `signs::city`, `dress::bake_signs`, binding 7 of `Retro` | 0 | 0 | 4 MB texture (1024 x 1024 RGBA) |
 | Cone and halo of a street lamp | `citymesh::lamp`, `CONE` and `HALO` in retro.wesl | 0 | 0 | 8 vertices in the one lamp mesh |
+| Beam of the police helicopter's searchlight | `citymesh::searchlight`, `SEARCH` in retro.wesl | 0 | 3 while it is lit, else 0 | 32 vertices |
 | Wet streets that mirror signs, lamps, cars and signals | `mirror()` in retro.wesl (1, 3 or 5 samples), streaks in sky.wesl | 0 | 0 | none; at most a few hundred quads in the frame's shapes |
 | Sky bands, round stars, sea haze, rays of a low sun (High) | `sky()`, `haze()` in the shared shader block | 0 | 0 | none |
 | Foam at walls and hulls, streaks of light on water | water.wesl | 0 | 0 | none |

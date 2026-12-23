@@ -19,29 +19,31 @@ steal parked
 wait 10
 stars 0
 nocuffs
-# From the far lane, for a wide turn: a lamp stands beside the gate.
+# From the far lane, for a wide turn: a tree stands beside the gate.
 park 262 377.9 270
 wait 1
-drive 243 377.9 6 through
-drive 234 379 3.5 through
-drive 229.5 386 3.5 through
-drive 229 394 4 through
+# By `taxi`, not `drive`: that one counts a place as reached from 9 m and cuts the corner, into the tree beside the gate.
+taxi 238 377.9 3 8
+taxi 230.5 381.5 2.5 4.5
+taxi 229 387 2 4.5
+taxi 229 395 2.5 4.5
 shot car-park-2-gate
-drive 222 402.3 4 through
-drive 209.5 405 4 through
-drive 209.5 415.5 4 through
+taxi 224.5 402 2.5 4.5
+taxi 213 402.5 3.5 5
+taxi 208.5 408 3 4.5
+taxi 208.5 413 3 4.5
+taxi 214 418.5 3 4.5
 shot car-park-3-round
-drive 216 418.5 4 through
-drive 242 418.5 5 through
-drive 248.8 414 4 through
-drive 248.8 406 4 through
-drive 241 402.5 4 through
-drive 231 400 4 through
-drive 229 393 4 through
+taxi 243 418.5 3.5 6
+taxi 249.5 413 3 4.5
+taxi 249.5 408 3 4.5
+taxi 244 402.5 3 4.5
+taxi 234 402 3 4.5
+taxi 229 395 2.5 4.5
 state
-drive 229 387 3.5 through
-drive 225 379.5 3.5 through
-drive 217 377.9 5 through
+taxi 229 387 2.5 4.5
+taxi 226.5 380.5 2.5 4.5
+taxi 217 377.9 3 6
 drive 190 377.9 9
 shot car-park-4-back-on-the-street
 state
@@ -49,22 +51,24 @@ state
 # ---- in and out at a gate that had a kerb parking place across it: 241 235.5, to the street at z 252.7
 park 205 254.4 90
 wait 1
-drive 226 254.4 6 through
-drive 236 253 3.5 through
-drive 240.5 246 3.5 through
-drive 241 238 4 through
-drive 239.5 229.5 4 through
+taxi 231 254.4 3 8
+taxi 239 251 2.5 4.5
+taxi 241 244 2 4.5
+taxi 241 236 2.5 4.5
 shot car-park-5-second-gate
-drive 233.5 226.5 4 through
-drive 232 219 4 through
-drive 234.5 211.8 4 through
-drive 247.5 211.5 4 through
-drive 250 218 4 through
-drive 247.5 226 4 through
-drive 242 229.5 4 through
-drive 241 238 4 through
-drive 241 245.5 3.5 through
-drive 245 252.8 3.5 through
-drive 254 254.4 5 through
+taxi 240 231 2.5 4.5
+taxi 235.5 227 3 4.5
+taxi 232 221 3 4.5
+taxi 232 216.5 3 4.5
+taxi 236.5 211.3 3 4.5
+taxi 245.5 211.3 3 4.5
+taxi 250 216.5 3 4.5
+taxi 250 221.5 3 4.5
+taxi 246 227 3 4.5
+taxi 241 233 2.5 4.5
+taxi 241 239 2.5 4.5
+taxi 241 245 2 4.5
+taxi 244 251.5 2.5 4.5
+taxi 254 254.4 3 6
 drive 285 254.4 9
 state

@@ -1,8 +1,9 @@
-# What a police helicopter in the air costs at night, its searchlight on the player: on a roof over the lamps of downtown, where no
-# officer comes in the way. First without it, then under it, then after it has gone home, in High, and under it once in Low.
-# `CARD` is the card's own clock, `PIECES` what the processor's two threads take. Without and after stand for how much the machine's
-# own pace wanders. The police's cars down in the street are in the numbers too, so the helicopter alone costs less than it says.
-# It measures frames: play it alone, it is not in list.txt. Two minutes.
+# What the light of a police helicopter costs at night, seen from below: on open ground at the airfield. Before each measurement one
+# turns round to the helicopter, so that it and the beam of its searchlight are in the picture. `without` and `after` are the same place
+# with no helicopter; they also show how much the machine's own pace wanders. In `CARD`, the card's own clock, the beam and the glare are
+# in `main_transparent_pass_3d`. Look at the pictures first: without the beam in them the numbers say nothing. The police's cars and
+# officers are in the numbers too, so the helicopter alone costs less than it says.
+# It measures frames: play it alone, it is not in list.txt. About two minutes.
 #   OPENCITY_SMOKE_ONLY=heli-cost node scripts/smoke.mjs --out test-results/heli-cost
 wait 2
 tap backspace 3
@@ -16,32 +17,32 @@ weather clear
 hour 22.5
 quality 2
 
-put 496 112.2 69 180
+place -738.6 -8 90
 wait 8
 frames 4 heli-without-1
 frames 4 heli-without-2
-frames 4 heli-without-3
 
 stars 3
-# Standing still, for the roof has an edge.
-reads 50 suspect in sight
-wait 6
-shot heli-cost-1-under-it
-costs begin
-frames 4 heli-under-1
-frames 4 heli-under-2
-frames 4 heli-under-3
-costs end heli-under
-shot heli-cost-2-under-it
+reads 60 suspect in sight
+wait 4
+air-unit -738.6 -8 25
+shot heli-cost-1-seen
+frames 2 heli-seen-1
+air-unit -738.6 -8 25
+shot heli-cost-2-seen
+frames 2 heli-seen-2
+air-unit -738.6 -8 25
+shot heli-cost-3-seen
+frames 2 heli-seen-3
 quality 0
 wait 3
-frames 4 heli-low-1
-shot heli-cost-3-low
+air-unit -738.6 -8 25
+shot heli-cost-4-low
+frames 2 heli-low
 quality 2
 
 stars 0
 wait 20
 frames 4 heli-after-1
 frames 4 heli-after-2
-frames 4 heli-after-3
 nocuffs off

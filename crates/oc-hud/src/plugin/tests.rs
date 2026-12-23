@@ -251,8 +251,10 @@ fn facts_show_and_only_changes_touch_the_picture() {
     app.world_mut().write_message(Setback { arrested: false });
     app.world_mut().resource_mut::<Wallet>().cash = 620;
     app.world_mut().resource_mut::<Wanted>().stars = 2;
+    app.world_mut().resource_mut::<LooksOut>().0 = true;
     assert!(changed(&mut app));
     let Screen::Play(shown) = screen(&app) else { panic!("not playing") };
+    assert!(shown.low);
     assert_eq!((shown.notice.text.as_str(), shown.money.change.as_str(), shown.stars.lit), ("Hello", "+$120", 2));
 
     app.world_mut().write_message(Setback { arrested: true });

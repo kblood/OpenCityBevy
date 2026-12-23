@@ -2,6 +2,7 @@
 # contrast, other colours, a toggle for crouching, saving and loading, and the page with the hints.
 #   node scripts/smoke.mjs --play scripts/play/hud.txt --out test-results/hud
 # The title page, with the number of this version at the bottom right.
+title on
 wait 2
 shot 00-title
 title off
