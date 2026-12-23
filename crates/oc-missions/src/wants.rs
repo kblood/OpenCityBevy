@@ -33,6 +33,20 @@ pub struct Douse {
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct FireServiceElsewhere(pub bool);
 
+/// The lines at the traffic lights and what they show now, for the cars of this crate that keep to them. **Core writes it.** Without
+/// it they drive as if there were no lights.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct StopLines(pub Vec<StopLine>);
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StopLine {
+    /// The middle of the lane at its line, and the way its cars drive.
+    pub at: Vec2,
+    pub way: Vec2,
+    /// May a car go straight on or to the right now, and to the left?
+    pub green: bool,
+    pub left: bool,
+}
+
 /// The street of the race that is on, from behind the grid to past the last gate; `None` without a race. **Traffic stays out of it.**
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct RaceStreet(pub Option<(Vec2, Vec2)>);

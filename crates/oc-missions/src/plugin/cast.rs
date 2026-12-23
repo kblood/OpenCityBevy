@@ -8,6 +8,7 @@ use crate::{
     drive::{Driver, Feet, HUNT_GONE, HUNT_PACE, HUNT_REPLAN, Hunt, kerb, pull_in, sail, sail_after},
     map::{Map, forward, heading, left, turn, way_round},
     sea,
+    wants::StopLine,
 };
 use bevy::prelude::*;
 use oc_contract::*;
@@ -84,6 +85,8 @@ pub struct Extra {
     lane: Option<(Vec2, Vec2)>,
     limit: f32,
     hunt: Hunt,
+    /// It drives through red: in a chase, in a race on a street that is closed, or on a call.
+    pub rushes: bool,
 }
 
 #[derive(Default)]
@@ -399,6 +402,7 @@ impl Extra {
             lane: None,
             limit: 11.2,
             hunt: Hunt::default(),
+            rushes: false,
         }
     }
 
@@ -568,8 +572,12 @@ impl Extra {
     /// Follows a line that is already set. True when it stands at the end.
     pub fn follow(&mut self, st: &mut Stage, pace: f32, stop: bool) -> bool {
         let Some(pose) = st.pose(self.entity) else { return false };
-        let (gap, block) = st.gap(self.entity, pose, &self.driver);
-        let half = st.bodies.get(self.entity).map_or(0.9, |b| b.1.half.x);
+        let (mut gap, block) = st.gap(self.entity, pose, &self.driver);
+        let (half, long) = st.bodies.get(self.entity).map_or((0.9, 2.2), |b| (b.1.half.x, b.1.half.z));
+        let lines: &[StopLine] = if self.rushes { &[] } else { &st.lines.0 };
+        if let Some(free) = self.driver.lights(pose, long, lines) {
+            gap = gap.min(free);
+        }
         let round = self.driver.round(pose, half, gap, block, st.dt());
         let feet = round.unwrap_or_else(|| self.driver.step(pose, pace, gap, stop, st.dt()));
         self.feet(st, feet);
@@ -626,6 +634,7 @@ impl Extra {
     pub fn hunt(&mut self, st: &mut Stage, map: &Map, hero: &Hero) {
         let Some(pose) = st.pose(self.entity) else { return };
         let dt = st.dt();
+        self.rushes = true;
         if self.boat {
             let turning = turn(self.yaw, pose.yaw) / dt.max(1e-3);
             self.yaw = pose.yaw;
@@ -660,6 +669,7 @@ impl Extra {
     /// Rolls on along the line it has, at an ordinary pace, or stands.
     fn drive_away(&mut self, st: &mut Stage) {
         let driven = st.vehicles.get(self.entity).is_ok_and(|v| v.seats[0].is_some_and(|d| !st.is_dead(d)));
+        self.rushes = false;
         if driven && self.driver.line.len() > 1 {
             self.follow(st, 9.0, true);
         } else if driven {
