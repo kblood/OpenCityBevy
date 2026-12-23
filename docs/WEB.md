@@ -57,8 +57,8 @@ start, each file when it is first wanted. Memory: expected 0.6 to 1 GB.
 On Windows a browser hands shaders to Direct3D's compiler, which is slow with large ones. Measured with an RTX 3080 Ti, Chrome held to half
 the cores: 21 to 31 of the 32 to 45 seconds to the title were spent on four programs, two of them `retro.wesl`, one after the other, with
 the page standing still. Built side by side they take 12 seconds, and a program that the browser has built once comes back in no time.
-With all that follows here the title is there after 12.3 and 12.6 seconds, in the same browser that has not seen the game before and with
-the files on the same machine: a download comes on top. The game itself then waits 0.1 seconds for its shaders.
+With all that follows here the title is there after 12.3 to 13.5 seconds in six runs out of seven and after 20.4 in one, in the same
+browser that has not seen the game before and with the files on the same machine: a download comes on top.
 
 So the page has them built while the files are still coming (`buildAhead` in `web/boot.js`), and until then the game lays the city without
 drawing. The texts are in `web/programs.json`, just as wgpu hands them to the browser. **When a shader changes, that file is out of date.**
@@ -80,6 +80,11 @@ Bevy's systems. Without storage buffers Bevy keeps the bounds of every mesh in a
 them again in every frame, drawn or not. Only packed vertices need those bounds, and we have none: `no_bounds` in `src/web.rs` takes them
 away before they reach the graphics card. Packed meshes keep theirs, for Bevy draws its sprites with one; but each costs time in every frame.
 All WebGL calls together were under 4 % of the time, so fewer draw calls would not have helped.
+
+Now, at 1920 by 1080 and with Chrome held to half the cores, a frame downtown comes every 17.5 ms with an RTX 3080 Ti, on foot and in a car
+(330 to 410 draw calls). On the notebook it is 33 to 39 ms. The module's memory is 596 MB.
+
+Whoever measures with a limit of 30 frames a second sees the quality go to Low by itself: the game takes the machine for a slow one.
 
 The game's own scripts (`--play`) run in a page too: `?--play&<file>&--draw`, where the file is one that the browser keeps for the page.
 `scripts/play/web-costs.txt` stands downtown and drives into the city, for measuring from outside.
