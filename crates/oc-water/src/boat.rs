@@ -180,6 +180,14 @@ fn grips(m: &Model) -> Vec<(usize, Vec3)> {
             "oar_right" => out.push(end(i, Vec3::X)),
             // A stick turns about the side axis and is held at its top.
             "handlebar" if part.axis.x.abs() > 0.7 => out.push(end(i, Vec3::Y)),
+            // A wheel is held a little over its middle, where the driver sees their hands.
+            "handlebar" if part.axis.z.abs() > part.axis.y.abs() => {
+                let up = part.axis.cross(Vec3::X).normalize() * part.axis.cross(Vec3::X).y.signum();
+                out.extend([Vec3::X, Vec3::NEG_X].map(|way| {
+                    let to = end(i, way).1 - part.pivot;
+                    (i, part.pivot + to * 0.92 + up * 0.4 * to.length())
+                }));
+            }
             "handlebar" => out.extend([end(i, Vec3::X), end(i, Vec3::NEG_X)]),
             _ => {}
         }

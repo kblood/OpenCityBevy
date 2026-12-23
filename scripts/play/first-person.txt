@@ -133,7 +133,8 @@ stars 0
 shot 30-on-foot-again
 state
 
-# ---- a tractor, which is open all round
+# ---- a tractor, which is open all round. In 31 and 32 both hands and the wheel are in sight, on a column that goes down to the bonnet;
+# there is one wheel and no second one under it. The same for the bus, 52 and 53.
 place -779.5 396.5 180
 wait 1
 board burdock_tractor 20
@@ -144,7 +145,7 @@ shot 32-tractor-drives w
 out
 stars 0
 
-# ---- a boat, and the water, which has a view of its own
+# ---- a boat, and the water, which has a view of its own. Under way (34, 35) one looks a little lower, and both hands are on the wheel.
 place 626.4 55 0
 wait 1
 board skerry_speedboat 30

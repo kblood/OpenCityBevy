@@ -29,14 +29,29 @@ const OPEN: &str = "marlow_cabrio";
 /// These have seats in their own shape.
 const SEATED: [&str; 2] = ["city_bus", OPEN];
 /// These have a wheel in their own shape, `make-vehicles.mjs` has it too: the driver's eye, and that wheel, in the frame of the model.
+/// It lies so low that whoever looks ahead sees neither it nor their hands: from within it is not drawn, and the usual one is.
 static WHEELED: [(&str, Vec3, Wheel); 3] = [
     (TRACTOR, Vec3::new(0.24, 1.85, -0.40), Wheel { middle: Vec3::new(0.235, 1.415, 0.015), rim: 0.185, leans: 0.785, hold: 1.9 }),
     ("city_bus", Vec3::new(0.70, 1.70, 4.96), Wheel { middle: Vec3::new(0.71, 1.145, 5.285), rim: 0.22, leans: 1.03, hold: 1.6 }),
     (OPEN, Vec3::new(0.36, 1.19, -0.22), Wheel { middle: Vec3::new(0.36, 0.77, 0.155), rim: 0.155, leans: 0.585, hold: 1.15 }),
 ];
 
-fn wheeled(model: &Model) -> Option<&'static (&'static str, Vec3, Wheel)> {
-    WHEELED.iter().find(|w| w.0 == model.id)
+fn wheeled(id: &str) -> Option<&'static (&'static str, Vec3, Wheel)> {
+    WHEELED.iter().find(|w| w.0 == id)
+}
+
+/// The corners of a car's own wheel have texture coordinates from here on. The skins repeat, so it looks the same, and the shader
+/// knows it apart: whoever looks out of the car does not see it.
+const APART: f32 = 1.5;
+
+/// Marks the wheel that a car has in its own shape, once when the model is read. Dents, cuts and coats of paint keep the mark.
+pub(crate) fn mark_wheel(id: &str, vertices: &mut [[f32; 8]]) {
+    let Some((_, _, wheel)) = wheeled(id) else { return };
+    for t in vertices.chunks_exact_mut(3) {
+        if t.iter().all(|v| wheel.middle.distance(Vec3::new(v[0], v[1], v[2])) < wheel.rim + 0.06) {
+            t.iter_mut().for_each(|v| v[6] += 2.0);
+        }
+    }
 }
 
 /// Hips, in the frame of the model.
@@ -56,7 +71,7 @@ pub fn eye(model: &Model, seat: u8) -> Option<Vec3> {
     if model.id == SHUT || model.bike.is_some() {
         return None;
     }
-    if let Some((_, eye, _)) = wheeled(model).filter(|_| seat == 0) {
+    if let Some((_, eye, _)) = wheeled(&model.id).filter(|_| seat == 0) {
         return Some(*eye);
     }
     if model.id == SCOUT.0 {
@@ -124,11 +139,6 @@ fn cut(shape: &[(Vec3, Vec2)], over: impl Fn(Vec3) -> f32) -> Vec<(Vec3, Vec2)> 
     left
 }
 
-/// The middle of the wheel from the driver's eye.
-pub fn wheel(model: &Model) -> Vec3 {
-    wheeled(model).map_or(WHEEL, |(_, eye, wheel)| wheel.middle - eye)
-}
-
 /// The room round a seat, for those who sit there: what is over their shoulders and under their feet, and the car's own wheel.
 pub fn cabin(model: &Model, seat: u8) -> Cabin {
     /// Half of a head to both sides, and what is lower than somebody's chin is no roof.
@@ -163,7 +173,7 @@ pub fn cabin(model: &Model, seat: u8) -> Cabin {
             }
         }
     }
-    let wheel = wheeled(model).filter(|_| seat == 0).map(|w| Wheel { middle: w.2.middle - hips, ..w.2 });
+    let wheel = wheeled(&model.id).filter(|_| seat == 0).map(|w| Wheel { middle: w.2.middle - hips, ..w.2 });
     // Behind the front seats there is less room to lie back.
     Cabin { roof, floor: belly, wheel, back: if seat < 2 { 0.61 } else { 0.36 } }
 }
@@ -274,6 +284,13 @@ fn inside(model: &Model, skin: usize) -> Option<Fit> {
     let frame = frame(model, eye);
     let back = if model.id == OPEN { frame.roof.z - 0.04 } else { eye.z - BEHIND };
     fit.frame(eye, &frame, back);
+    if let Some((_, _, own)) = wheeled(&model.id) {
+        // The usual wheel stands higher: its column goes on from where the car's own one is.
+        let (from, to) = (own.middle, eye + WHEEL);
+        let axes = Mat3::from_quat(Quat::from_rotation_arc(Vec3::Y, (to - from).normalize()));
+        let half = Vec3::new(0.022, from.distance(to) / 2.0, 0.022);
+        fit.0.cuboid((from + to) / 2.0, half, axes, 0x3f, Fit::paint(0x1d1e22), Fit::paint(0x1d1e22));
+    }
     if model.id == TRACTOR {
         // Its own shape has the rest.
         return Some(fit);
@@ -281,7 +298,7 @@ fn inside(model: &Model, skin: usize) -> Option<Fit> {
     // The skin from inside. Behind the driver the shader leaves its glass open; in front of that it goes up to the windows.
     let lining = Paint { colour: rgb(0x34363c), code: INSIDE, layer: Layer::Cars as u8 + skin as u8 };
     for t in model.vertices.chunks_exact(3) {
-        if model.id == SCOUT.0 && t[0][4] > 0.8 && t[0][5] > 0.4 {
+        if t[0][6] > APART || model.id == SCOUT.0 && t[0][4] > 0.8 && t[0][5] > 0.4 {
             continue;
         }
         let turned = [2, 1, 0].map(|i| (Vec3::new(t[i][0], t[i][1], t[i][2]), Vec2::new(t[i][6], t[i][7])));
@@ -364,8 +381,7 @@ pub(crate) struct Steers;
 pub(crate) struct Shown {
     car: Entity,
     shell: Entity,
-    /// None where the car's own shape has one.
-    wheel: Option<Entity>,
+    wheel: Entity,
 }
 
 /// Hangs the inside of the player's car on its body while they look out of it, and takes it away again.
@@ -382,7 +398,7 @@ pub(crate) fn show(
     let vehicle = game.driving.filter(|_| looks_out).map(|i| &game.vehicles[i]);
     let now = vehicle.map(|v| v.entity);
     if let Some(old) = shown.take_if(|s| Some(s.car) != now) {
-        for piece in [Some(old.shell), old.wheel].into_iter().flatten() {
+        for piece in [old.shell, old.wheel] {
             commands.entity(piece).try_despawn();
         }
     }
@@ -390,7 +406,7 @@ pub(crate) fn show(
     let model = &fleet.models[v.model];
     let turn = Quat::from_rotation_x(WHEEL_LEANS) * Quat::from_rotation_z(-turned(&v.car, model));
     if let Some(shown) = &*shown {
-        if let Some(Ok(mut at)) = shown.wheel.map(|w| wheels.get_mut(w))
+        if let Ok(mut at) = wheels.get_mut(shown.wheel)
             && at.rotation != turn
         {
             at.rotation = turn;
@@ -406,10 +422,8 @@ pub(crate) fn show(
     let mut piece =
         |drawn: &Drawn, at: Transform| commands.spawn((drawn.clone(), at, MeshTag::new(TAG_TINT | 0xff_ffff), ChildOf(parts.body))).id();
     let shell = piece(shell, Transform::IDENTITY);
-    let wheel = wheeled(model).is_none().then(|| piece(wheel_drawn, Transform::from_translation(eye + wheel(model)).with_rotation(turn)));
-    if let Some(wheel) = wheel {
-        commands.entity(wheel).insert(Steers);
-    }
+    let wheel = piece(wheel_drawn, Transform::from_translation(eye + WHEEL).with_rotation(turn));
+    commands.entity(wheel).insert(Steers);
     *shown = Some(Shown { car: v.entity, shell, wheel });
 }
 
@@ -445,13 +459,9 @@ mod tests {
             assert!(eye.x > 0.1 && eye.x < wide / 2.0 - 0.1, "{}: on the left, {eye}", model.id);
             assert!(eye.y > belt(&model).unwrap_or(1.0) + 0.1 && eye.y < high - 0.1, "{}: {eye} of {high}", model.id);
             assert!(eye.z > model.z[0] + 0.5 && eye.z < model.z[1] - 0.5, "{}: {eye}", model.id);
-            let wheel = wheel(&model);
-            // Room for it before the windscreen, unless it is the car's own.
-            if wheeled(&model).is_none() {
-                let ahead = free(&model.vertices, eye.with_y(eye.y + wheel.y), Vec3::Z, 9.0);
-                assert!(ahead > wheel.z - 0.05, "{}: {ahead} m", model.id);
-            }
-            assert!(wheel.z > 0.3 && wheel.z < 0.7 && wheel.y < -0.15, "{}: {wheel}", model.id);
+            // Room for the wheel before the windscreen.
+            let ahead = free(&model.vertices, eye.with_y(eye.y + WHEEL.y), Vec3::Z, 9.0);
+            assert!(ahead > WHEEL.z - 0.05, "{}: {ahead} m", model.id);
         }
         assert_eq!(seen, CARS.len() + ARMY.len() + TRANSIT.len() - 1);
     }
@@ -577,7 +587,7 @@ mod tests {
                     for (i, goal) in goals.into_iter().enumerate() {
                         let palm = palm(&figure, i);
                         let off = palm.distance(goal);
-                        let from_rim = wheeled(model).map_or(0.0, |(_, _, wheel)| palm.distance(wheel.middle) - wheel.rim);
+                        let from_rim = wheeled(&model.id).map_or(0.0, |(_, _, wheel)| palm.distance(wheel.middle) - wheel.rim);
                         if off >= 0.05 || from_rim.abs() >= 0.05 {
                             let who = format!("{}, size {}, turned {turned}, hand {i}", model.id, looks.size);
                             misses.push(format!("{who}: {off:.3} m off, {from_rim:.3} m from the rim"));
@@ -593,7 +603,7 @@ mod tests {
     #[test]
     fn the_wheels_of_the_table_are_in_the_shapes() {
         for model in all() {
-            let Some((_, eye, wheel)) = wheeled(&model) else { continue };
+            let Some((_, eye, wheel)) = wheeled(&model.id) else { continue };
             let near = |p: Vec3| model.vertices.iter().map(|v| p.distance(Vec3::new(v[0], v[1], v[2]))).fold(f32::MAX, f32::min);
             for turned in [0.0, 0.4, -0.4] {
                 for hand in wheel.hands(turned) {
@@ -604,27 +614,52 @@ mod tests {
         }
     }
 
-    /// The driver sees their hands on the wheel, and in a car with its own wheel these are where they are from outside.
+    /// Of a car's own wheel all is marked and nothing else, and the shader leaves out just that.
+    #[test]
+    fn the_own_wheel_is_told_apart() {
+        for model in all() {
+            let own: Vec<_> = model.vertices.chunks_exact(3).filter(|t| t[0][6] > APART).collect();
+            let Some((_, _, wheel)) = wheeled(&model.id) else {
+                assert!(own.is_empty(), "{}", model.id);
+                continue;
+            };
+            assert!((30..=48).contains(&own.len()), "{}: {} triangles", model.id, own.len());
+            assert!(own.iter().all(|t| t.iter().all(|v| v[6] > 2.0 && v[6] < 3.0)), "{}", model.id);
+            // The rest keeps away from the rim, or a piece of the wheel would be left in the air.
+            for v in model.vertices.iter().filter(|v| v[6] < APART) {
+                let far = Vec3::new(v[0], v[1], v[2]).distance(wheel.middle);
+                assert!((far - wheel.rim).abs() > 0.02, "{}: a corner {far} m from the middle of the wheel", model.id);
+            }
+        }
+        let shader = include_str!("../assets/sky/retro.wesl");
+        assert!(shader.contains(&format!("const OWN_WHEEL: f32 = {APART:?};")) && shader.contains("in.uv.x > OWN_WHEEL"));
+    }
+
+    /// The driver sees their hands on the wheel, both of them and most of it without looking down.
     #[test]
     fn the_player_sits_the_same_from_within() {
         let looks = Looks::new(Kind::Player, 0);
         for model in all().filter(|m| m.id != SHUT) {
             let (hips, cabin, eye) = (hips_in(&model, 0), cabin(&model, 0), eye(&model, 0).unwrap());
-            let middle = wheel(&model);
             let mut figure = Figure::new(looks, 0.0);
             sits(&mut figure, hips, Some(0.0), &cabin, None);
             let off = figure.eye().distance(eye);
             // In the scout one bends back to its panes.
             let most = if model.id == SCOUT.0 { 0.4 } else { 0.2 };
             assert!(off < most, "{}: the eye is {off} m from the one seen from outside", model.id);
-            let own = Own { eye, look: Quat::IDENTITY, room: 2.0, wheel: Some((middle, 0.0)) };
+            let own = Own { eye, look: Quat::IDENTITY, room: 2.0, wheel: Some((WHEEL, 0.0)) };
             let mut figure = Figure::new(looks, 0.0);
             sits(&mut figure, hips, Some(0.0), &cabin, Some(own));
-            let rim = wheeled(&model).map_or(oc_figures::figure::RIM, |w| w.2.rim);
+            // The picture ends 30 degrees under the way the driver looks, and they look a little down.
+            let lowest = 30f32.to_radians() + crate::game::RESTS;
             for i in 0..2 {
                 // As it is drawn, with the figure's eye in the camera.
-                let far = (palm(&figure, i) + eye - figure.eye()).distance(eye + middle);
-                assert!((far - rim).abs() < 0.08, "{}: hand {i} is {far} m from the middle of the wheel", model.id);
+                let palm = palm(&figure, i) - figure.eye();
+                let far = palm.distance(WHEEL);
+                assert!((far - oc_figures::figure::RIM).abs() < 0.08, "{}: hand {i} is {far} m from the middle of the wheel", model.id);
+                // The back of the hand.
+                let down = (-0.04 - palm.y).atan2(palm.z);
+                assert!(down < lowest, "{}: hand {i} is {down} under the eye, the picture ends at {lowest}", model.id);
             }
         }
     }

@@ -350,8 +350,12 @@ pub struct SeatEye {
     pub leans: f32,
     /// At the wheel of a car: its middle from the eye, in the frame of the seat, and how far it is turned to the left.
     pub wheel: Option<(Vec3, f32)>,
+    /// How far down they look when they look at nothing, radians: [`RESTS`], or lower where their hands are lower.
+    pub rests: f32,
 }
 
+/// So far down one looks who looks ahead from a seat.
+pub const RESTS: f32 = 0.05;
 /// The height of the eye over the feet, how much lower it is in a crouch, and how far ahead of the middle of the body.
 const EYES: f32 = 1.62;
 const CROUCHED: f32 = 0.42;
@@ -731,7 +735,7 @@ impl Game {
             let mut off = round(self.eye.yaw - yaw);
             if self.eye.idle > 1.1 && speed > 2.0 || self.eye.idle > 8.0 {
                 off *= 1.0 - ease(3.0);
-                self.eye.pitch += (0.05 - self.eye.pitch) * ease(2.0);
+                self.eye.pitch += (seat.rests - self.eye.pitch) * ease(2.0);
             }
             self.eye.yaw = yaw + off.clamp(-ROUND, ROUND);
             let level = seat.turn * Quat::from_rotation_y(-yaw);
@@ -1111,7 +1115,7 @@ mod tests {
         game.eye.in_car = OWN_IN_CAR;
         let seat = |yaw: f32, roll: f32| {
             let turn = Quat::from_rotation_y(yaw) * Quat::from_rotation_z(roll);
-            Some(SeatEye { at: Vec3::new(8.0, 1.2, 4.0), turn, leans: 1.0, wheel: None })
+            Some(SeatEye { at: Vec3::new(8.0, 1.2, 4.0), turn, leans: 1.0, wheel: None, rests: RESTS })
         };
         game.head.seat = seat(0.0, 0.0);
         settle(&mut game, false);
