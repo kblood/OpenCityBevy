@@ -115,7 +115,7 @@ grip aim
 wait 0.8
 shot 25-with-a-gun-out-of-it
 grip off
-swing -1.3 0.6
+swing -1.3 -0.6
 wait 0.1
 shot 26-down-at-the-seat
 shot 27-behind x
@@ -162,7 +162,8 @@ wait 1.5
 shot 36-swimming
 stars 0
 # Astride, with a bar.
-place 638 55.6 0
+# The one off the beach: at the pontoon the rowing boat is nearer.
+place 655 -300 90
 wait 1
 board gannet_jetski 25
 wait 1.5
@@ -182,17 +183,18 @@ shot 36-rib
 stars 0
 out
 # Standing, in the wheelhouse.
-place 636 -151 0
+# From the water on its free side.
+place 636 -138 180
 wait 1
 board cormorant_trawler 30
 wait 1.5
 shot 36-trawler
 hold w+d 2
 shot 36-trawler-turns w+d
-swing 0 0.6
+swing 0 -0.6
 wait 0.1
 shot 36-trawler-down
-swing 0 -0.6
+swing 0 0.6
 shot 36-trawler-behind x
 hold s 3
 out
@@ -271,10 +273,10 @@ shot 46-motorbike-drives w
 hold w+a 0.8
 shot 47-motorbike-leans w+a
 hold space 2
-swing 0 0.6
+swing 0 -0.6
 wait 0.1
 shot 47-motorbike-down
-swing 0 -0.6
+swing 0 0.6
 
 # ---- and back to the usual view, in vehicles only
 tap z
@@ -304,17 +306,19 @@ shot 51-truck-turns w+a
 hold space 2
 out
 stars 0
-place -36 550 0
-wait 2
-walk -42 551.5
-board city_bus
+sweep
+place 400 -300 0
+wait 1
+set car 404.5 -300 0 city_bus
+wait 1
+board city_bus 20
 wait 1
 shot 52-bus
 hold w+d 1.5
 shot 53-bus-turns w+d
 # Looking down there is one wheel, on a column, and no second one under it.
 hold space 2
-swing 0 0.6
+swing 0 -0.6
 wait 0.1
 shot 54-bus-down
-swing 0 -0.6
+swing 0 0.6

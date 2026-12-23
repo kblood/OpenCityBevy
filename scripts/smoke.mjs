@@ -48,6 +48,8 @@ const FARM_SECONDS = 850;
 const own = option('--exe') !== undefined;
 const env = { ...process.env, ...(own ? {} : { CARGO_MANIFEST_DIR: root }) };
 if (own) delete env.CARGO_MANIFEST_DIR;
+// This script is about the first start after a shader changed, so the driver may not bring anything it kept (Mesa, on Linux).
+const cold = name => (name === 'first-picture' ? { ...env, MESA_SHADER_CACHE_DISABLE: 'true' } : env);
 // How busy the whole PC was, the game included: frame times from a loaded PC say little about the game.
 const ticks = () => cpus().reduce((sum, { times: t }) => [sum[0] + t.idle, sum[1] + t.user + t.nice + t.sys + t.irq + t.idle], [0, 0]);
 const before = ticks();
@@ -193,7 +195,7 @@ function play({ file, seconds: limit, name }, mine) {
   const told = openSync(log, 'w');
   const from = Date.now();
   const game = spawn(exe, ['--play', join(root, 'scripts', file), '--draw', '--out', dir, '--limit', String(limit), '--size', option('--size', '1920x1080')], {
-    cwd: root, env, windowsHide: true, stdio: ['ignore', told, told],
+    cwd: root, env: cold(name), windowsHide: true, stdio: ['ignore', told, told],
   });
   const timer = stop(game, limit + 40);
   mine.game = game;
