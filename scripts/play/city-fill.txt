@@ -1,0 +1,88 @@
+# What stands on the blocks that were empty (docs/CITY-FILL.md) and what is on the walls away from the street: from the pavement and from
+# the air, by day and at night. The same places as in the review of the look. Played on a commit from before, it shows what was there.
+#   node scripts/smoke.mjs --play scripts/play/city-fill.txt --limit 260 --out test-results/city-fill
+wait 2
+tap backspace 3
+title off
+guard
+lines off
+size 2
+quality 2
+weather clear
+hour 13
+
+# ---- the street, by day
+place 13 100.5 128
+wait 3
+shot 01-playground
+place -466 -490 -123
+wait 3
+shot 02-park
+place -323 -337 -140
+wait 3
+shot 03-workshop
+place -18 -52 -72
+wait 3
+shot 04-car-park
+place 521 122 -136
+wait 3
+shot 05-tennis
+place 46 239 -144
+wait 3
+shot 06-building-site
+place 511.5 260 26
+wait 3
+shot 07-shop
+place 330 -595 13
+wait 3
+shot 08-garden
+place -510 -308 -128
+wait 3
+shot 09-lorries
+
+# ---- walls beside the player
+place 126 84 -90
+wait 3
+shot 10-wall
+place 250 260 90
+wait 3
+shot 11-wall
+place -219.6 163.2 270
+wait 3
+shot 12-wall
+
+# ---- from the air
+air kestrel_heli -400 85 -470 0 4
+turn 0 0.35
+wait 4
+shot 13-air-north-west
+air kestrel_heli 360 85 270 0 4
+turn 0 0.35
+wait 4
+shot 14-air-harbour
+air kestrel_heli -80 85 -590 0 4
+turn 0 0.35
+wait 4
+shot 15-air-north
+air off
+
+# ---- at night
+hour 22.5
+place -18 -52 -72
+wait 4
+shot 16-car-park-night
+place -466 -490 -123
+wait 3
+shot 17-park-night
+place 511.5 260 26
+wait 3
+shot 18-shop-night
+place 126 84 -90
+wait 3
+shot 19-wall-night
+air kestrel_heli 360 85 270 0 4
+turn 0 0.35
+wait 4
+shot 20-air-night
+air off
+state
