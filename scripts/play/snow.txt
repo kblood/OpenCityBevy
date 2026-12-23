@@ -27,6 +27,11 @@ quality 0
 wait 0.6
 shot snow-04-low
 quality 2
+# Close by: wool and a coat, also on whoever was there before it turned cold.
+meet 40
+shot snow-15-passer-by
+wait 1
+shot snow-16-passer-by-again
 
 # ---- five seconds on foot, and a look back: prints left and right behind the player, breath before the mouth
 place 73 70 0
@@ -34,7 +39,7 @@ wait 1
 hold w 5
 turn 180 0.35
 shot snow-05-footprints
-# Somebody who stands breathes out every 2.6 seconds, and one sees it for one.
+# Somebody who stands breathes out every 2.6 seconds, and one sees it for one and a half.
 turn 90 0.05
 wait 1
 shot snow-06-breath-1
