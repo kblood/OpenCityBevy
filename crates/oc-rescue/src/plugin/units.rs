@@ -775,10 +775,7 @@ pub fn roll(
         }
         if let Ok(mut cable) = cables.get_mut(tow.cable) {
             // From the tip of the crane to the nearer end, and to the hook once it hangs there.
-            let back = crate::ahead(truck.yaw) * -(truck.half.y - 0.25);
-            let tip = body.at + Vec3::new(back.x, 2.5, back.y);
-            let end = trailer::end(&now, if tow.settled { tow.nose() } else { trailer::nose_first(&now, truck.at + back) });
-            let to = Vec3::new(end.x, car.at.y + 0.55, end.y);
+            let [tip, to] = haul::cable(body.at, &truck, &now, car.at.y, tow.settled.then(|| tow.nose()));
             if (cable.from, cable.to) != (tip, to) {
                 (cable.from, cable.to) = (tip, to);
             }

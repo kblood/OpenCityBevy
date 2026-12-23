@@ -5,7 +5,7 @@ use crate::{
     Plan, ahead,
     calls::Need,
     flat, right, trailer,
-    wants::{Bar, RescueVehicle, Stuff},
+    wants::{Bar, RescueVehicle, StepAside, Stuff},
 };
 use bevy::prelude::*;
 use oc_city::collide::World as Solids;
@@ -16,8 +16,13 @@ pub(super) const REACH: f32 = 26.0;
 const PATIENCE: f64 = 22.0;
 /// Seconds to hook it up.
 const HOOKS: f64 = 3.0;
-/// The winch waits so long for whatever stands in the way.
+/// The winch waits so long for a car that stands in the way.
 const HELD: f32 = 25.0;
+/// And so long in all for people at the cable: a crowd never stops the job.
+const CLEARS: f32 = 6.0;
+/// Whoever is nearer to the cable than this is in its way, where it hangs lower than they are tall.
+const BESIDE: f32 = 0.7;
+const TALL: f32 = 1.9;
 /// The driver only speaks to a player this near.
 const HEARD: f32 = 40.0;
 
@@ -33,6 +38,40 @@ pub struct Haul {
     step: Step,
     since: f64,
     held: f32,
+    /// Seconds it has waited for people so far, and when they are asked again.
+    waited: f32,
+    ask_at: f64,
+}
+impl Haul {
+    /// Somebody stands at the cable: whether the driver waits for them a little longer. They are asked to step aside.
+    fn waits(&mut self, clock: &Clock, [from, to]: [Vec3; 2], out: &mut Out, heard: bool) -> bool {
+        if self.waited >= CLEARS {
+            return false;
+        }
+        if clock.seconds >= self.ask_at {
+            out.aside.write(StepAside { from, to });
+            if heard && self.waited == 0.0 {
+                out.says("Tow driver", "Stand clear there, please!");
+            }
+            self.ask_at = clock.seconds + 1.0;
+        }
+        self.waited += clock.dt;
+        true
+    }
+}
+
+/// The cable: from the tip of the crane of a truck that stands on `ground` to the nearer end of the car, or to the one that hangs there.
+pub(super) fn cable(ground: Vec3, truck: &Plan, car: &Plan, y: f32, hangs: Option<bool>) -> [Vec3; 2] {
+    let back = ahead(truck.yaw) * -(truck.half.y - 0.25);
+    let end = trailer::end(car, hangs.unwrap_or_else(|| trailer::nose_first(car, truck.at + back)));
+    [ground + Vec3::new(back.x, 2.5, back.y), Vec3::new(end.x, y + 0.55, end.y)]
+}
+
+/// Whether somebody who stands at `p` is touched by a cable.
+fn touches([from, to]: [Vec3; 2], p: Vec3) -> bool {
+    let way = flat(to - from);
+    let on = from.lerp(to, (flat(p - from).dot(way) / way.length_squared().max(1e-4)).clamp(0.0, 1.0));
+    flat(on - p).length() < BESIDE && (-0.5..TALL).contains(&(on.y - p.y))
 }
 
 pub fn work(
@@ -79,7 +118,7 @@ pub fn work(
                     }
                     continue;
                 };
-                Haul { car: job.who, step: Step::Walk, since: now, held: 0.0 }
+                Haul { car: job.who, step: Step::Walk, since: now, held: 0.0, waited: 0.0, ask_at: 0.0 }
             }
         };
         let Some(car) = r.car(h.car).copied().filter(|c| c.empty) else {
@@ -103,6 +142,12 @@ pub fn work(
         let end = trailer::end(&car.plan, nose);
         let stand = end + (end - car.plan.at).normalize_or(Vec2::Y) * 0.65;
         let far = spot(r, driver).map_or(f32::INFINITY, |p| p.distance(stand));
+        let line = cable(body.at, &truck, &car.plan, car.y, None);
+        // Anybody on foot at the cable, or at the end that is `pulled`; the player as well.
+        let people = |r: &Rescue, pulled: Option<Vec2>| {
+            let at = |p: Vec3| touches(line, p) || pulled.is_some_and(|e| flat(p).distance(e) < 1.2);
+            r.folk.iter().any(|f| f.car.is_none() && !f.limp && !f.dead && f.who != driver && at(f.at))
+        };
         match h.step {
             Step::Walk => {
                 order(Task::Go { to: stand, run: false });
@@ -116,7 +161,7 @@ pub fn work(
             }
             Step::Hook => {
                 order(Task::Kneel { to: stand, facing: car.plan.at });
-                if waited > HOOKS {
+                if waited > HOOKS && !(people(r, None) && h.waits(&clock, line, &mut out, heard)) {
                     let Some(winch) = winch(r, &town.solids, &truck, &car, unit_car(r, &truck), 0.0) else {
                         out.says("Tow driver", "No room to pull it round. Not today.");
                         not_today(r, unit, now, "there is no room to pull it round");
@@ -149,11 +194,12 @@ pub fn work(
                 let to = truck.at + right(truck.yaw) * side * (truck.half.x + 0.7) - ahead(truck.yaw) * 1.6;
                 order(Task::Handle { to, facing: truck.at - ahead(truck.yaw) * 2.0 });
                 // Nobody is pulled over, and no car is pushed: it waits a while for both.
-                let ahead_of = tow.end;
-                let people = r.folk.iter().any(|f| f.car.is_none() && !f.limp && flat(f.at).distance(ahead_of) < 1.2 && f.who != driver);
-                let cars = r.cars.iter().any(|c| c.who != h.car && c.plan.at != truck.at && c.plan.holds(ahead_of, 0.9));
-                tow.held = (people || cars) && h.held < HELD && !tow.winch.way.is_empty();
-                h.held += if tow.held { clock.dt } else { 0.0 };
+                let pulled = (!tow.winch.way.is_empty()).then_some(tow.end);
+                let car_there = |p: Vec2| r.cars.iter().any(|c| c.who != h.car && c.plan.at != truck.at && c.plan.holds(p, 0.9));
+                let cars = h.held < HELD && pulled.is_some_and(car_there);
+                h.held += if cars { clock.dt } else { 0.0 };
+                let people = !tow.settled && people(r, pulled) && h.waits(&clock, line, &mut out, heard);
+                tow.held = people || cars;
                 if tow.settled {
                     unit.job = None;
                     info!(
