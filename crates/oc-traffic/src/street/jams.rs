@@ -194,7 +194,10 @@ impl Street {
             (self.siren(c).is_some(), ", a siren comes"),
             (c.yielded > 0.0, ", it stood for a siren"),
         ];
-        let does: String = does.iter().filter(|d| d.0).map(|d| d.1).collect();
+        let mut does: String = does.iter().filter(|d| d.0).map(|d| d.1).collect();
+        if c.lean.abs() > 0.3 {
+            does += &format!(", {:.1} m to the right of its line", c.lean);
+        }
         match first.map(|a| (a.what, a.gap)) {
             Some((What::Car(j), gap)) => return format!("car {} is {gap:.1} m before it{does}", self.cars[j].id),
             Some((What::Thing(t), gap)) => {
@@ -312,6 +315,52 @@ mod tests {
             s.step(DT, &[Thing { siren: true, velocity: way * speed, ..thing(Kind::Car, place, way) }], &[]);
             seconds += DT;
             assert!(seconds < 40.0, "at {:.0} m, {:.1} s for sirens", s.cars[0].s, s.cars[0].yielded);
+        }
+    }
+
+    /// It leaned to the kerb for a siren, against a parked car, and stood there for ever with a queue behind it.
+    #[test]
+    fn a_car_makes_room_for_a_siren_beside_parked_cars_and_drives_on() {
+        for side in [2.6, 2.75, 2.9] {
+            let mut s = street(5);
+            let l = lane(&s, "lane:0,1>0,2:0");
+            s.add(0, l, 20.0, 0.6).unwrap();
+            let row = [20, 21, 22, 23].map(|id| {
+                let (at, way) = s.graph.edges[l].path.sample(6.0 * id as f32 - 94.0);
+                Thing { id, empty: true, ..thing(Kind::Car, at + right_of(way) * side, way) }
+            });
+            let (mut seconds, mut most) = (0.0, 0.0f32);
+            while s.cars[0].edge == l && s.cars[0].s < 60.0 {
+                let mut things = row.to_vec();
+                if seconds < 12.0 {
+                    let (at, way) = s.graph.edges[l].path.sample((s.cars[0].s - 12.0).max(1.0));
+                    things.push(Thing { siren: true, velocity: way * 5.0, ..thing(Kind::Car, at, way) });
+                }
+                s.step(DT, &things, &[]);
+                seconds += DT;
+                most = most.max(s.cars[0].lean);
+                let hits = row.iter().any(|t| overlap(plan(&s.cars[0]), (t.at, t.forward, t.half)) > 0.0);
+                assert!(!hits && seconds < 35.0, "row {side} m off, {seconds:.1} s, at {:.0} m, {most:.2} m aside", s.cars[0].s);
+            }
+        }
+    }
+
+    #[test]
+    fn a_car_that_stands_against_something_at_its_side_gets_away() {
+        // A car that somebody has parked there meanwhile, and somebody on foot who leans against the door.
+        for (kind, side, lean) in [(Kind::Car, 2.7, 0.9), (Kind::Walker, 1.2, 0.0)] {
+            let mut s = street(5);
+            let l = lane(&s, "lane:0,1>0,2:0");
+            s.add(0, l, 20.0, 0.0).unwrap();
+            let (at, way) = s.graph.edges[l].path.sample(20.5);
+            let by = Thing { empty: kind == Kind::Car, ..thing(kind, at + right_of(way) * side, way) };
+            s.cars[0].lean = lean;
+            beside(&mut s.cars[0], way, lean);
+            let steps = (0..200).take_while(|_| {
+                s.step(DT, &[by], &[]);
+                s.cars[0].s < 30.0
+            });
+            assert!(steps.count() < 200, "{kind:?}: at {:.1} m, {:.2} m aside", s.cars[0].s, s.cars[0].lean);
         }
     }
 
@@ -444,7 +493,7 @@ mod tests {
             let walks: Vec<(Vec2, Vec2)> = [2, 7, 12].map(|n| s.graph.edges[lanes[n]].path.sample(30.0)).to_vec();
             s.things = stays.clone();
             let mut others: Vec<Stranger> = (0..4).map(|n| Stranger::new(&s, &mut dice, near, n == 0)).collect();
-            let mut longest = (0.0, String::new());
+            let (mut longest, mut tale) = ((0.0, String::new()), vec![]);
             for step in 0..2400 {
                 if step % 8 == 0 {
                     s.populate(near, 26, if step < 80 { 26 } else { 3 }, &|p| p.distance(near) > 60.0 || step < 80);
@@ -476,9 +525,14 @@ mod tests {
                 s.step(DT, &things, &[]);
                 if let Some(c) = s.cars.iter().max_by(|a, b| a.idle.total_cmp(&b.idle)).filter(|c| c.idle > longest.0) {
                     longest = (c.idle, format!("car {} in {} at {:.0}", c.id, s.graph.edges[c.edge].id, c.s));
+                    if c.idle > 20.0 {
+                        let (time, siren, lamp) = (step as f32 * DT, s.siren(c), s.lamp(c.edge));
+                        let aside = (c.lean, c.kerb, c.yielded);
+                        tale.push(format!("{time:.0} s: {longest:?}, {:.1} m/s, siren {siren:?}, aside {aside:.1?}, {lamp:?}", c.speed));
+                    }
                 }
             }
-            assert!(longest.0 < 45.0, "round {near}: {longest:?}\n{}", s.jams.join("\n"));
+            assert!(longest.0 < 45.0, "round {near}: {longest:?}\n{}\n{}", s.jams.join("\n"), tale.join("\n"));
         }
     }
 
