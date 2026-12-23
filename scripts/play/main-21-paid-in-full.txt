@@ -1,0 +1,50 @@
+# Main mission 21, Paid in Full: Mara is paid, four plates, everybody at their table, and Tess is driven home.
+films off
+new-game
+wait 2
+weather clear
+cash 21490
+give bat 1
+give pistol 24
+give shotgun 12
+mission paid-in-full
+wait 2
+shot m21-start
+walk 101 144 20
+walk 102 147 10
+shot m21-mara
+wait 1
+tap e
+reach 8 carry the plates
+walk 103 147 10
+walk 102.6 151 10
+walk 98.6 151 15
+walk 99.4 147.2 15
+reach 5 sit down with odo
+shot m21-odo
+tap e
+reach 8 talk to pax
+walk 101.6 146.4 10
+wait 1
+tap e
+reach 8 talk to neri
+wait 1
+shot m21-door
+tap e
+reach 8 find tess
+wait 1
+tap e
+reach 8 drive tess home
+walk 101 144 15
+walk 101 138 15
+board mote_hatch 45
+# Until she sits too.
+wait 6
+shot m21-tess
+drive -300 314 18 to 170
+onto 60 look at the papers
+shot m21-papers
+won 60
+wait 3
+shot m21-paid
+state

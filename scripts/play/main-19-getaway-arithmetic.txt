@@ -1,0 +1,64 @@
+# Main mission 19, Getaway Arithmetic: the hatchback nose out in the yard, the keys from behind the boss of the Car Barn, and two drives against the clock.
+films off
+new-game
+wait 2
+weather clear
+cash 15140
+give bat 1
+give pistol 24
+give shotgun 12
+mission getaway-arithmetic
+wait 2
+shot m19-start
+tap e
+reach 20 park the hatchback
+board mote_hatch 30
+taxi 296 422 3 5
+taxi 289 430 3 5
+taxi 280 430 3 5
+taxi 276 423 3 4
+taxi 284 419 3 4
+hold space 2
+shot m19-yard
+reach 5 drive to the courtesy
+drive -589.1 -331 26 to 170
+reach 5 take the keys
+out
+run -583 -345 20
+run -576 -372 20
+# By day: past those who look the other way, and asleep with whoever stands in the way or sits before the keys.
+prowl car-barn/heart hush
+shot m19-office
+tap e
+reach 10 get into the black skarv
+state
+prowl car-barn/gate hush
+run -577 -372 20
+run -583 -345 20
+board skarv_gt 45
+reach 5 bring the skarv
+drive 596 100 22 to 200
+hold space 1
+onto 60 talk to pax
+state
+wait 1
+tap e
+reach 10 drive to the front
+board skarv_gt 30
+drive 89 131.5 24 through 120
+reach 5 from the bank
+drive 301.5 406 24 through 72
+taxi 292 418 4 8
+reach 5 from the yard
+shot m19-count
+taxi 286 418 3 6
+taxi 280 424 3 5
+taxi 286 430 3 5
+taxi 299 430 3 7
+drive 596 104 24 through 95
+reach 5 catch your breath
+shot m19-quay
+won 60
+wait 3
+shot m19-paid
+state

@@ -1,0 +1,59 @@
+# Main mission 28, Dead Air: three minutes before the transmitter with Pruitt's shotgun, and the people of the High Street.
+films off
+new-game
+wait 2
+weather clear
+cash 29350
+give bat 1
+give pistol 24
+give shotgun 12
+mission dead-air
+wait 2
+shot m28-start
+tap e
+reach 20 go to the transmitter
+run -318 -175 20
+run -320 -196 20
+run -326 -210 20
+run -334 -228 20
+prowl -379.2 0.16 -234.6 run
+reach 5 talk to pax
+wait 1
+shot m28-pax
+tap e
+reach 8 the first minute
+arm shotgun
+onto 110 the second minute
+shot m28-second
+state
+onto 110 the last minute
+state
+onto 110 drive to the high street
+shot m28-quiet
+state
+prowl sunray-motel/gate run
+run -326 -210 20
+run -320 -196 20
+run -318 -175 20
+board linden_saloon 40
+drive 92 131 22 to 170
+reach 10 talk to the people
+out
+walk 97 135 15
+shot m28-street
+wait 1
+tap e
+reach 10 alone
+run 113 137.5 20
+wait 1
+tap e
+until menu 40
+shot m28-choice
+choose come along
+reach 10 tell her
+reach 40 listen to the radio
+shot m28-lamps
+won 60
+wait 3
+shot m28-paid
+state

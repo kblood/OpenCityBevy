@@ -185,3 +185,8 @@ play/main-16-shallow-end.txt 420
 play/main-17-office-supplies.txt 420
 play/main-18-cleaning-rota.txt 560
 play/main-18-heavy-goods.txt 560
+play/main-19-getaway-arithmetic.txt 620
+play/main-21-paid-in-full.txt 420
+play/main-24-interview-room.txt 300
+play/main-25-stewardship.txt 620
+play/main-28-dead-air.txt 620
