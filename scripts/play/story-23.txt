@@ -22,10 +22,12 @@ guard off
 state
 wait 1
 shot run
+# The three stars come 25 s after the start of this step. The LAW lines tell how near the police on foot are.
 # Over the gangway and along the pontoon: in the water the speedboat lies in the way.
 run 605.3 415 60
 run 620 415 15
 run 637 415 15
+state
 board harbour_rib 30
 state
 shot boat

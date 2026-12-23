@@ -284,6 +284,8 @@ struct Unit {
     park_at: f64,
     noise_at: f64,
     free_since: f64,
+    /// It gets no further and drives to the kerb since then: only there its crew gets out.
+    aside: Option<f64>,
     /// Seconds it has stood on its way there.
     stood: f32,
     /// Seconds and metres driven since the log last looked how it gets on.
@@ -436,6 +438,7 @@ fn make_unit(commands: &mut Commands, out: &mut Out, r: &mut Rescue, kind: &'sta
         park_at: 0.0,
         noise_at: 0.0,
         free_since: f64::NEG_INFINITY,
+        aside: None,
         stood: 0.0,
         leg: (0.0, 0.0),
         shut: vec![],

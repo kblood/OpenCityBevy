@@ -34,6 +34,11 @@ const LONG_WAY: f32 = 40.0;
 const PEDESTRIANS: f32 = 10.0;
 /// After so many seconds in a queue they get out and run, if it is not too far.
 const QUEUES: f32 = 12.0;
+/// An ambulance that gets no further leaves the road to the others before its crew gets out, if it can within so many seconds. It looks
+/// for a place so far ahead of where it has backed to, and drives there slowly.
+const ASIDE: f64 = 14.0;
+const ASIDE_WITHIN: (f32, f32) = (2.0, 24.0);
+const ASIDE_PACE: f32 = 6.0;
 /// Stuck again and again they look for the way anew, and give up only after so many seconds under way.
 const GIVES_UP: f32 = 60.0;
 /// After every so many seconds of standing on the way there, the log says what is ahead.
@@ -230,7 +235,7 @@ fn leave(r: &mut Rescue, unit: &mut Unit, now: f64) {
     if let Some(job) = unit.job.take() {
         r.calls.give_up(job.who.to_bits(), unit.kind.need);
     }
-    (unit.park, unit.waits) = (None, false);
+    (unit.park, unit.waits, unit.aside) = (None, false, None);
     unit.shut.clear();
     unit.go.set(Path::default());
     unit.go.fresh();
@@ -238,8 +243,8 @@ fn leave(r: &mut Rescue, unit: &mut Unit, now: f64) {
     unit.set(Duty::Leave, now);
 }
 
-/// How far ahead a car stands or creeps at the kerb to let us by, when the road beside it is free.
-fn pulled_over(r: &Rescue, solids: &Solids, me: Entity, body: &Body, unit: &Unit) -> Option<f32> {
+/// How far ahead a car stands or creeps at the kerb to let us by, and on which side the road is free there, for [`drive::Follower::overtake`].
+fn pulled_over(r: &Rescue, solids: &Solids, me: Entity, body: &Body, unit: &Unit) -> Option<(f32, f32)> {
     let at = flat(body.at);
     let nose = crate::ahead(body.yaw);
     let place = |d: f32| unit.go.path.sample((unit.go.s + d).min(unit.go.path.length())).0;
@@ -249,7 +254,13 @@ fn pulled_over(r: &Rescue, solids: &Solids, me: Entity, body: &Body, unit: &Unit
     let slow = there.filter(|c| (8.0..40.0).contains(&far(c)) && c.plan.holds(place(far(c)), 1.1) && !across(unit, c, far(c)));
     let first = slow.min_by(|a, b| far(a).total_cmp(&far(b)))?;
     let beside = far(first) + 14.0;
-    open_beside(r, solids, me, body, unit, first.who, -2.7, beside).then_some(far(first))
+    let left = open_beside(r, solids, me, body, unit, first.who, -2.7, beside).then_some(-0.85);
+    left.or_else(|| between(r, solids, me, body, unit, beside)).map(|side| (far(first), side))
+}
+
+/// Whether there is room in the middle of the road, between those who have pulled over on both sides.
+fn between(r: &Rescue, solids: &Solids, me: Entity, body: &Body, unit: &Unit, until: f32) -> Option<f32> {
+    open_beside(r, solids, me, body, unit, me, -drive::PASS * drive::MIDDLE, until).then_some(-drive::MIDDLE)
 }
 
 /// Whether the road is free so far ahead, this much to the right of the path: no car, nobody on foot, no wall and no pavement. `first`
@@ -332,6 +343,7 @@ fn stands_behind(r: &Rescue, solids: &Solids, me: Entity, body: &Body, unit: &Un
     // One across the road takes up the room beside it, too.
     let past = if turns { me } else { first.who };
     let open = [-1.0, 1.0].into_iter().find(|s| open_beside(r, solids, me, body, unit, past, s * 2.7, far + 12.0));
+    let open = open.or_else(|| between(r, solids, me, body, unit, far + 12.0));
     let drives_on = first.keeper == Keeper::Civilian && !first.wreck && !first.lies && (first.owner == "traffic" || !first.empty);
     let queue = drives_on && open.is_none() && !(turns && unit.stood > TURNS);
     // To the left of its lane: it was passing something, cannot go on, and has to back up to where it turned out.
@@ -387,9 +399,12 @@ enum Held<'a> {
 
 /// How far the way ahead is free, along the path it is about to take, and what is there.
 fn room<'a>(r: &'a Rescue, solids: &Solids, me: Entity, body: &Body, unit: &Unit) -> (f32, Option<Held<'a>>) {
+    room_within(r, solids, me, body, unit, (8.0 + unit.speed.abs() * 2.2).min(45.0))
+}
+/// The same as far as `reach`.
+fn room_within<'a>(r: &'a Rescue, solids: &Solids, me: Entity, body: &Body, unit: &Unit, reach: f32) -> (f32, Option<Held<'a>>) {
     let (at, half) = (flat(body.at), body.half.z);
     let nose = crate::ahead(body.yaw);
-    let reach = (8.0 + unit.speed.abs() * 2.2).min(45.0);
     let around = reach + 8.0;
     let mine = |c: Entity| c == me || unit.tow.as_ref().is_some_and(|t| t.car == c);
     let cars: Vec<_> = r.cars.iter().filter(|c| !mine(c.who) && c.plan.at.distance(at) < around).collect();
@@ -416,6 +431,25 @@ fn room<'a>(r: &'a Rescue, solids: &Solids, me: Entity, body: &Body, unit: &Unit
         d += 1.8;
     }
     (reach, None)
+}
+
+/// The place at the kerb, near to where it cannot get on, at which others get past it best. Those who drive on in a moment shut no lane.
+fn stop_here(r: &Rescue, solids: &Solids, me: Entity, body: &Body, unit: &Unit) -> Option<park::Place> {
+    let (path, half, at) = (&unit.go.path, unit.kind.half, flat(body.at));
+    let near = r.cars.iter().filter(|c| c.who != me && c.plan.at.distance(at) < 50.0);
+    let standing: Vec<park::Stands> = near.map(|c| park::Stands { car: c.plan, stays: false }).collect();
+    let usable = |car: &Plan| {
+        r.folk.iter().all(|f| f.car.is_some() || !car.holds(flat(f.at), 0.6))
+            && solids.rect_contact(car.at, crate::ahead(car.yaw), half * 0.97, body.at.y + 0.35, body.at.y + 1.4).is_none()
+    };
+    let (from, to) = ASIDE_WITHIN;
+    let last = (unit.go.s + room_within(r, solids, me, body, unit, to).0 - 2.5).min(path.length());
+    let lanes = r.roads.around(at, 60.0);
+    let find = |well: u8| {
+        let good = |car: &Plan| park::passable(car, &lanes) >= well && usable(car);
+        park::find(path, (unit.go.s + from, last), half, &lanes, &r.strips, &standing, good)
+    };
+    find(2).or_else(|| find(1)).or_else(|| find(0))
 }
 
 /// Finds a place to stop on its path, at best `short` metres before the end.
@@ -507,6 +541,7 @@ pub fn plan(
                 }
                 let gone = unit.job.is_none_or(|j| r.calls.find(j.who.to_bits(), need).is_none());
                 unit.waits = danger.is_some();
+                unit.aside = unit.aside.filter(|_| !unit.waits);
                 let time = if unit.waits && unit.parked() { &mut unit.watch.waited } else { &mut unit.watch.driven };
                 *time += dt;
                 if gone || unit.watch.over() {
@@ -531,9 +566,22 @@ pub fn plan(
                         && r.person(job.who).is_some_and(|f| f.role != Role::Criminal)
                         && (unit.go.better_on_foot() || unit.go.queued > LONG_QUEUE);
                     let stuck = unit.go.tried() && far < near || stays && far < on_foot || afar;
-                    if unit.speed.abs() < 0.8 && (there || stuck) && aboard {
+                    // It has tried to get to the kerb: it is there, nobody finds a place, or that takes too long.
+                    let tried = unit.aside.is_some_and(|since| {
+                        let nowhere = unit.park.is_none() && !unit.go.backing() && unit.park_at > since;
+                        unit.parked() || nowhere || unit.go.tried() || now - since > ASIDE
+                    });
+                    if unit.speed.abs() < 0.8 && aboard && (tried || unit.aside.is_none() && (there || stuck && need != Need::Medic)) {
                         unit.go.fresh();
+                        unit.aside = None;
                         unit.set(Duty::Work, now);
+                    } else if unit.aside.is_some() {
+                        // On its way there.
+                    } else if unit.speed.abs() < 0.8 && stuck && aboard {
+                        let why = held_by(r, &town.solids, car, body, unit);
+                        info!("{now:.1} {} gets no further at {at:.0}, {far:.0} m from there, and pulls over: {why}", unit.kind.model);
+                        unit.go.give_up();
+                        (unit.aside, unit.park, unit.park_at) = (Some(now), None, now);
                     } else if short_of_it && ended && unit.speed.abs() < 0.8 {
                         info!("{now:.1} no street leads near enough to the car at {:.0} for the tow truck", flat(job.at));
                         r.calls.give_up_for_good(job.who.to_bits(), need);
@@ -620,7 +668,7 @@ pub fn plan(
             let goal = danger.unwrap_or(kerb(job.at));
             let moved = unit.goal.distance(goal) > 6.0 || unit.go.path.length() == 0.0;
             let stays = unit.waits && unit.parked() && r.danger.at(at).is_none();
-            if moved && !stays && now - unit.planned_at > REPLAN && !unit.go.backing() {
+            if moved && !stays && unit.aside.is_none() && now - unit.planned_at > REPLAN && !unit.go.backing() {
                 (unit.goal, unit.planned_at) = (goal, now + (unit.number % 5) as f64 * 0.05);
                 if let Some(way) = r.roads.way_past(at, body.yaw, goal, &unit.shut) {
                     unit.go.set(way);
@@ -633,14 +681,20 @@ pub fn plan(
                 r.cars.iter().any(|c| c.who != car && c.velocity.length() < 0.3 && park::meets(&q.car, &c.plan, 0.3, 0.3))
             };
             unit.park = unit.park.filter(|q| unit.parked() || !taken(q));
-            if unit.park.is_none() && now >= unit.park_at && unit.go.path.length() > 0.0 {
+            let aside = unit.aside.is_some();
+            if unit.park.is_none() && now >= unit.park_at && unit.go.path.length() > 0.0 && !(aside && unit.go.backing()) {
                 unit.park_at = now + PARK_AGAIN;
-                unit.park = stop_at(r, &town.solids, car, body, unit, short, &places);
+                unit.park = if aside {
+                    stop_here(r, &town.solids, car, body, unit)
+                } else {
+                    stop_at(r, &town.solids, car, body, unit, short, &places)
+                };
             }
             places.retain(|q| q.0 != car);
             places.extend(unit.park.map(|q| (car, q.car)));
             unit.go.kerb = unit.park.map(|q| (q.s, q.side));
-            (unit.kind.pace, unit.park.map_or(short, |q| unit.go.path.length() - q.s))
+            let pace = if aside { ASIDE_PACE } else { unit.kind.pace };
+            (pace, unit.park.map_or(short, |q| unit.go.path.length() - q.s))
         } else {
             (unit.park, unit.go.kerb) = (None, None);
             if unit.go.left() < 20.0 && now - unit.planned_at > REPLAN {
@@ -656,12 +710,13 @@ pub fn plan(
         if vehicle.siren
             && unit.go.side == 0.0
             && !unit.go.backing()
-            && let Some(far) = pulled_over(r, &town.solids, car, body, unit)
+            && unit.aside.is_none()
+            && let Some((far, side)) = pulled_over(r, &town.solids, car, body, unit)
         {
-            unit.go.overtake(far);
+            unit.go.overtake(far, side);
         }
         // One it gives room to it minds until that is gone, also while it backs off and rolls.
-        let slow = unit.duty == Duty::Go && (unit.speed.abs() < 0.8 || unit.go.gives) && unit.go.side == 0.0;
+        let slow = unit.duty == Duty::Go && unit.aside.is_none() && (unit.speed.abs() < 0.8 || unit.go.gives) && unit.go.side == 0.0;
         if !unit.go.backing() || !slow {
             (unit.go.queue, unit.go.gives, unit.go.open) =
                 if slow { stands_behind(r, &town.solids, car, body, unit) } else { (false, false, 0.0) };
@@ -675,7 +730,9 @@ pub fn plan(
             unit.go.stay_beside();
         }
         let free = room(r, &town.solids, car, body, unit).0;
-        let stands = unit.parked() && unit.duty == Duty::Go;
+        // Without a place at the kerb it does not drive on either.
+        let lost = unit.aside.is_some() && unit.park.is_none() && !unit.go.backing();
+        let stands = (unit.parked() || lost) && unit.duty == Duty::Go;
         unit.order = if stands { Order::default() } else { unit.go.steer(at, body.yaw, unit.speed, pace, short, free, dt) };
         if unit.duty == Duty::Go && !stands && !unit.waits {
             let was = unit.stood;
@@ -696,6 +753,9 @@ pub fn plan(
         }
         if unit.go.backing() && (unit.tow.is_some() || blocked(r, &town.solids, car, body)) {
             unit.order.speed = 0.0;
+            if unit.aside.is_some() {
+                unit.go.backed();
+            }
         }
         match *motion {
             Motion::Still => (*motion, unit.speed) = (Motion::Guided, 0.0),
