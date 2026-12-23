@@ -19,10 +19,10 @@ steal parked
 wait 10
 stars 0
 nocuffs
-# From the far lane, for a wide turn: a lamp stands beside the gate.
+# From the far lane, for a wide turn: a tree stands beside the gate.
 park 262 377.9 270
 wait 1
-# By `taxi`, not `drive`: that one counts a place as reached from 9 m and cuts the corner, into the lamp beside the gate.
+# By `taxi`, not `drive`: that one counts a place as reached from 9 m and cuts the corner, into the tree beside the gate.
 taxi 238 377.9 3 8
 taxi 230.5 381.5 2.5 4.5
 taxi 229 387 2 4.5
