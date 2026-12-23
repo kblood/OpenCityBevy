@@ -97,3 +97,25 @@ but it changes how well guards see and how the night plays, so it needs the owne
 Faces have two black squares for eyes and a grey bar for a mouth, hair is a cap (r4/camera/04-oneself); clothes are one flat colour;
 shelves in shops look like bookcases (r4/people-hattie/hattie-scene); strips of grass end like cut with a knife; country roads stop at a
 straight edge (b-2/wilds-road/05-village-yard).
+
+## What became of them
+
+"View" is the picture of `scripts/play/look-twelve.txt` that shows it.
+
+| Fault | View | What was done |
+|---|---|---|
+| 1 Shadows of what moves | 01, 08 | Repaired in Middle and High: the nearest 8 or 16 throw their own shape (`src/shade.rs`). Low keeps the round one. Not yet: shadows on people and cars themselves, of boats and aircraft, and by the light of lamps |
+| 2 Missing round shadow | 01 | Repaired where 1 is, as the ground itself is darkened. In Low it is as it was |
+| 3 Street lamps as grids | 10 | Repaired (`melted()`), the same amount of light |
+| 4 Wet streets as dotted rectangles | 11, 12 | Repaired the same way |
+| 5 Trees like cut stones | 07 | Repaired; round in every quality, leafy and frayed in Middle and High |
+| 6 Empty meadows | 02 | Repaired in Middle and High; still no plants with a shape of their own |
+| 7 Two-metre slabs | 03, 04 | Repaired: slabs of one metre, soft joints, narrow bands |
+| 8 Glass that mirrors nothing | 03, 04 | Repaired in Middle and High (`glazing()`). The glass of boats is as it was |
+| 9 Small animals | 02 | Better: a shadow, light on the fur, up to four tenths larger from 24 m on. Their coats are as true as before |
+| 10 Shallow water as a raster | 05, 06 | Better in Middle and High: the dots are still there, but close to the colour beside them |
+| 11 Cracks like black chips | 04 | Repaired: one connected, lighter line |
+| 12 Car bodies like folded paper | 09 | The normals are repaired; the jagged patches of the skins are open (large) |
+| 13 Shining edge of the lake | - | Was repaired in the water's own code before this round; the picture above is from an older version |
+| 14 Blank shelters and kiosks | - | Open (middle) |
+| 15 Dark rain and nights | - | Open; it changes how the night plays |
