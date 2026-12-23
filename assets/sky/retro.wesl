@@ -720,7 +720,7 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         // It is still seen a little beyond the fog's end, and `BEYOND` in src/join/lamplight.rs says how far.
         let ends = (1.0 - 0.8 * fog_at(distance)) * (1.0 - smoothstep(look.fog.w, look.fog.w + 70.0, distance));
         let bright = pow(max(1.0 - length(in.uv), 0.0), 1.5) * lamps_at(in.world.xz) * (0.25 + 0.65 * night) * ends;
-        if (BLENDED) { return vec4<f32>(finish(vec3<f32>(1.0, 0.82, 0.50), threshold).rgb, poured(bright)); }
+        if (BLENDED) { return vec4<f32>(finish(vec3<f32>(1.0, 0.82, 0.50), threshold).rgb, poured(bright * sqrt(bright))); }
         let cover = melted(bright);
         if (threshold > cover) { discard; }
         return finish(mix(haze(eye) + LAMP_LIGHT * 0.06, vec3<f32>(1.0, 0.82, 0.50), cover), threshold);
