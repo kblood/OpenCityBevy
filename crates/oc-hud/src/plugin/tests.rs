@@ -434,6 +434,123 @@ fn a_trigger_held_since_the_map_gives_no_gas() {
     assert!(app.world().resource::<Pressed>().now(Action::Horn));
 }
 
+/// Holds these buttons of a pad down from now on, and lets go of the others.
+fn hold(app: &mut App, pad: Entity, buttons: &[GamepadButton]) {
+    let mut there = app.world_mut().get_mut::<Gamepad>(pad).unwrap();
+    let old: Vec<_> = there.digital().get_pressed().copied().filter(|b| !buttons.contains(b)).collect();
+    there.digital_mut().clear();
+    old.into_iter().for_each(|b| there.digital_mut().release(b));
+    buttons.iter().for_each(|b| there.digital_mut().press(*b));
+    app.update();
+}
+
+/// The stick at once, as far as it goes.
+fn lean(app: &mut App, pad: Entity, axes: [GamepadAxis; 2], to: Vec2) {
+    let mut there = app.world_mut().get_mut::<Gamepad>(pad).unwrap();
+    there.analog_mut().set(GamepadInput::Axis(axes[0]), to.x);
+    there.analog_mut().set(GamepadInput::Axis(axes[1]), to.y);
+    app.update();
+}
+const LEFT: [GamepadAxis; 2] = [GamepadAxis::LeftStickX, GamepadAxis::LeftStickY];
+
+#[test]
+fn a_bicycle_and_a_horse_go_by_the_stick() {
+    let mut app = app();
+    let player = app.world_mut().query_filtered::<Entity, With<Player>>().single(app.world()).unwrap();
+    let bicycle = app.world_mut().spawn(Vehicle { model: "tallow_city".into(), ..Default::default() }).id();
+    let horse = app.world_mut().spawn((Vehicle::default(), OffRoad::Horse)).id();
+    let car = app.world_mut().spawn(Vehicle::default()).id();
+    let pad = app.world_mut().spawn(Gamepad::default()).id();
+    for (seat, goes) in [(bicycle, Vec2::ONE), (horse, Vec2::ONE), (car, Vec2::new(0.707, 0.0))] {
+        app.world_mut().entity_mut(player).insert(Seated { car: seat, seat: 0 });
+        lean(&mut app, pad, LEFT, Vec2::splat(0.8));
+        let step = app.world().resource::<Pressed>().step;
+        assert!(step.distance(goes) < 0.01, "{step}: a car only steers with it, and has its pedals under the triggers");
+        lean(&mut app, pad, LEFT, Vec2::ZERO);
+    }
+    app.world_mut().entity_mut(player).insert(Seated { car: bicycle, seat: 0 });
+    hold(&mut app, pad, &[GamepadButton::LeftTrigger, GamepadButton::RightTrigger2]);
+    let p = app.world().resource::<Pressed>();
+    assert!(p.is(Action::Run) && p.now(Action::Fire) && !p.is(Action::Aim) && p.step == Vec2::ZERO, "{p:?}");
+}
+
+#[test]
+fn the_shoulder_button_dives_and_only_in_the_water() {
+    let mut app = app();
+    let pad = app.world_mut().spawn(Gamepad::default()).id();
+    hold(&mut app, pad, &[GamepadButton::RightTrigger]);
+    let p = app.world().resource::<Pressed>();
+    assert!(p.is(Action::Block) && !p.is(Action::Crouch));
+    app.world_mut().resource_mut::<Swims>().0 = true;
+    hold(&mut app, pad, &[GamepadButton::RightTrigger]);
+    let p = app.world().resource::<Pressed>();
+    assert!(p.is(Action::Crouch) && !p.is(Action::Block));
+}
+
+#[test]
+fn gas_held_on_getting_out_is_no_shot() {
+    let mut app = app();
+    let player = app.world_mut().query_filtered::<Entity, With<Player>>().single(app.world()).unwrap();
+    let car = app.world_mut().spawn(Vehicle::default()).id();
+    app.world_mut().entity_mut(player).insert(Seated { car, seat: 0 });
+    let pad = app.world_mut().spawn(Gamepad::default()).id();
+    hold(&mut app, pad, &[GamepadButton::RightTrigger2]);
+    assert_eq!(app.world().resource::<Pressed>().step, Vec2::Y);
+    app.world_mut().entity_mut(player).remove::<Seated>();
+    for _ in 0..3 {
+        hold(&mut app, pad, &[GamepadButton::RightTrigger2]);
+        assert!(!app.world().resource::<Pressed>().is(Action::Fire));
+    }
+    hold(&mut app, pad, &[]);
+    hold(&mut app, pad, &[GamepadButton::RightTrigger2]);
+    assert!(app.world().resource::<Pressed>().now(Action::Fire), "let go and pulled again it is one");
+}
+
+#[test]
+fn a_script_leans_the_stick_as_far_as_the_view_shall_turn() {
+    let mut app = app();
+    let pad = app.world_mut().spawn(Gamepad::default()).id();
+    let settings = app.world().resource::<Settings>().clone();
+    for turn in [Vec2::new(0.05, -0.03), Vec2::new(-0.01, 0.0), Vec2::ZERO] {
+        lean(&mut app, pad, [GamepadAxis::RightStickX, GamepadAxis::RightStickY], lean_for(turn, &settings, 0.05));
+        let look = app.world().resource::<Pressed>().look;
+        assert!(look.distance(turn) < 1e-4, "{look} for {turn}");
+    }
+    assert!(lean_for(Vec2::splat(9.0), &settings, 0.05).length() <= RIM + 1e-4, "no further than it goes");
+}
+
+#[test]
+fn a_pad_alone_changes_a_button_and_it_is_kept() {
+    let mut app = app();
+    let path = std::env::temp_dir().join(format!("oc-hud-pad-{}", std::process::id())).join("settings.json");
+    app.insert_resource(SettingsFile(Some(path.clone())));
+    let pad = app.world_mut().spawn(Gamepad::default()).id();
+    tap(&mut app, pad, GamepadButton::Start);
+    app.world_mut().resource_mut::<Hud>().pages.show(Page::Controls);
+    app.update();
+    let sheet = |app: &App| {
+        let Screen::Sheet(sheet) = screen(app) else { panic!("no page") };
+        (sheet.rows[sheet.chosen].text.clone(), sheet.rows[sheet.chosen].third.clone(), sheet.note.clone())
+    };
+    // A page down and one row more.
+    tap(&mut app, pad, GamepadButton::RightTrigger);
+    tap(&mut app, pad, GamepadButton::DPadDown);
+    assert_eq!((sheet(&app).0.as_str(), sheet(&app).1.as_str()), ("Get in or out", "Y"));
+    tap(&mut app, pad, GamepadButton::South);
+    assert_eq!(sheet(&app).1, "press...");
+    tap(&mut app, pad, GamepadButton::RightTrigger);
+    let (_, button, note) = sheet(&app);
+    assert_eq!(button, "! RB");
+    assert!(note.starts_with("Also used for: ") && note.contains("Block") && note.contains("Dive"), "{note}");
+    tap(&mut app, pad, GamepadButton::East);
+    tap(&mut app, pad, GamepadButton::East);
+    hold(&mut app, pad, &[GamepadButton::RightTrigger]);
+    assert!(app.world().resource::<Pressed>().now(Action::EnterCar));
+    let (_, kept, problems) = settings::read(&path);
+    _ = std::fs::remove_dir_all(path.parent().unwrap());
+    assert_eq!((kept.label("enter", Side::Pad), problems.len()), ("RB".into(), 0), "{problems:?}");
+}
+
 #[test]
 fn only_the_last_station_is_told() {
     let mut app = app();

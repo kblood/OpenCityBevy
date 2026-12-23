@@ -9,8 +9,17 @@ pub const CAR: u8 = 2;
 pub const MENU: u8 = 4;
 /// At the controls of an aircraft.
 pub const AIR: u8 = 8;
-const PLAY: u8 = FOOT | CAR | AIR;
+/// On a bicycle or a horse: a pad works there as on foot, and the stick also gives the pace.
+pub const RIDE: u8 = 16;
+/// In the water without a boat.
+pub const SWIM: u8 = 32;
+/// The places outside the menus; exactly one of them holds at a time.
+pub const WAYS: [(u8, &str); 5] =
+    [(FOOT, "on foot"), (SWIM, "in the water"), (RIDE, "on a bicycle or horse"), (CAR, "in a car or boat"), (AIR, "in the air")];
+const PLAY: u8 = FOOT | CAR | AIR | RIDE | SWIM;
 const ALL: u8 = PLAY | MENU;
+/// Where the player has both hands free for a weapon.
+const HANDS: u8 = FOOT | RIDE | SWIM;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Side {
@@ -180,24 +189,26 @@ const fn menu(id: &'static str, name: &'static str, keys: &'static str, too: &'s
     Doing { keys_fixed: true, pad_fixed: true, ..act(id, name, MENU, keys, too, pad) }
 }
 
-pub const DOINGS: [Doing; 78] = [
+pub const DOINGS: [Doing; 82] = [
     stick("forward", "Forward", "W", "Up"),
     stick("back", "Backward", "S", "Down"),
     stick("left", "Left", "A", "Left"),
     stick("right", "Right", "D", "Right"),
-    act("run", "Run", FOOT, "Shift", "", "Pad.LB"),
-    act("jump", "Jump", FOOT, "Space", "", "Pad.South"),
+    act("run", "Run", FOOT | SWIM, "Shift", "", "Pad.LB"),
+    act("jump", "Jump, climb, rise", FOOT | SWIM, "Space", "", "Pad.South"),
     act("crouch", "Crouch", FOOT, "C", "", "Pad.L3"),
+    // The thumb that steers cannot hold its stick down as well.
+    act("dive", "Dive", SWIM, "C", "", "Pad.RB"),
     act("cover", "Take cover", FOOT, "Q", "", "Pad.Down"),
     act("enter", "Get in or out", PLAY, "F", "", "Pad.North"),
-    act("interact", "Use, talk", FOOT | CAR, "E", "", "Pad.East"),
-    act("aim", "Aim", FOOT, "Mouse.Right", "", "Pad.LT"),
-    act("fire", "Fire, hit", FOOT, "Mouse.Left", "", "Pad.RT"),
-    act("reload", "Reload", FOOT | CAR, "R", "", "Pad.West"),
-    act("melee", "Punch, swing", FOOT, "V", "", "Pad.R3"),
+    act("interact", "Use, talk", HANDS | CAR, "E", "", "Pad.East"),
+    act("aim", "Aim", HANDS, "Mouse.Right", "", "Pad.LT"),
+    act("fire", "Fire, hit", HANDS, "Mouse.Left", "", "Pad.RT"),
+    act("reload", "Reload", HANDS | CAR, "R", "", "Pad.West"),
+    act("melee", "Punch, swing", FOOT | SWIM, "V", "", "Pad.R3"),
     act("block", "Block", FOOT, "B", "", "Pad.RB"),
-    act("next-weapon", "Next weapon", FOOT, "Wheel.Down", "", "Pad.Right"),
-    act("last-weapon", "Last weapon", FOOT, "Wheel.Up", "", "Pad.Left"),
+    act("next-weapon", "Next weapon", HANDS, "Wheel.Down", "", "Pad.Right"),
+    act("last-weapon", "Last weapon", HANDS, "Wheel.Up", "", "Pad.Left"),
     act("wheel", "Weapon wheel", PLAY, "Tab", "", ""),
     // In the order of the wheel's fields. A pad has the wheel.
     act("weapon-1", "Bare hands", PLAY, "1", "", ""),
@@ -209,13 +220,13 @@ pub const DOINGS: [Doing; 78] = [
     act("weapon-7", "Heavy weapon", PLAY, "7", "", ""),
     act("weapon-8", "Thrown weapon", PLAY, "8", "", ""),
     act("weapon-9", "The weapon before", PLAY, "9", "", ""),
-    with_x(act("gun-lamp", "Lamp on the gun", FOOT, "L", "", ""), "Pad.Left"),
+    with_x(act("gun-lamp", "Lamp on the gun", FOOT | SWIM, "L", "", ""), "Pad.Left"),
     pedal("gas", "Throttle", "Pad.RT"),
     pedal("brake", "Brake, reverse", "Pad.LT"),
-    act("handbrake", "Handbrake", CAR, "Space", "", "Pad.South"),
-    with_x(act("sprint", "Bicycle: sprint", CAR, "Shift", "", ""), "Pad.South"),
-    act("horn", "Horn", CAR, "H", "", "Pad.L3"),
-    act("lights", "Headlights", CAR, "L", "", "Pad.Down"),
+    act("handbrake", "Handbrake, hop", CAR | RIDE, "Space", "", "Pad.South"),
+    act("sprint", "Bicycle: sprint", RIDE, "Shift", "", "Pad.LB"),
+    act("horn", "Horn", CAR | RIDE, "H", "", "Pad.L3"),
+    act("lights", "Headlights", CAR | RIDE, "L", "", "Pad.Down"),
     with_x(act("signal-left", "Indicate left", CAR, "Q", "", ""), "Pad.Left"),
     with_x(act("signal-right", "Indicate right", CAR, "C", "", ""), "Pad.Right"),
     with_x(act("hazards", "Hazard lights", CAR, "V", "", ""), "Pad.Down"),
@@ -225,7 +236,7 @@ pub const DOINGS: [Doing; 78] = [
     act("car-fire", "Fire from car", CAR, "Mouse.Left", "", "Pad.RB"),
     act("car-weapon", "Next weapon in car", CAR | AIR, "Wheel.Down", "", "Pad.Left"),
     act("car-last-weapon", "Last weapon in car", CAR | AIR, "Wheel.Up", "", ""),
-    with_x(act("look-behind", "Look behind", FOOT, "X", "", ""), "Pad.Down"),
+    with_x(act("look-behind", "Look behind", HANDS, "X", "", ""), "Pad.Down"),
     act("car-look-behind", "Look behind in car", CAR | AIR, "X", "", "Pad.R3"),
     with_x(act("camera", "Camera, shoulder", PLAY, "Z", "", ""), "Pad.Up"),
     act("fly-up", "Fly: up, throttle", AIR, "Space", "", "Pad.RT"),
@@ -237,9 +248,13 @@ pub const DOINGS: [Doing; 78] = [
     // E turns the craft there.
     act("air-interact", "Use in the air", AIR, "R", "", "Pad.East"),
     act("phone", "Phone", PLAY, "T", "", "Pad.Up"),
-    with_x(act("replay", "See it again", FOOT | CAR, "J", "", ""), "Pad.Select"),
+    with_x(act("replay", "See it again", HANDS | CAR, "J", "", ""), "Pad.Select"),
     act("map", "Map", ALL, "M", "", "Pad.Select"),
     Doing { pad_fixed: true, ..act("pause", "Pause", ALL, "P", "Escape", "Pad.Start") },
+    with_x(act("next-hour", "Noon, dusk, night", PLAY, "N", "", ""), "Pad.R3"),
+    with_x(act("unstick", "Back to the street", HANDS | CAR, "U", "", ""), "Pad.Start"),
+    // X aims up there, and Start must go on to pause.
+    act("air-unstick", "Down to the street", AIR, "U", "", ""),
     act("save", "Quick save", PLAY, "F5", "", ""),
     act("load", "Quick load", PLAY, "F9", "", ""),
     act("full-screen", "Full screen", ALL, "F11", "", ""),
@@ -262,6 +277,17 @@ pub const DOINGS: [Doing; 78] = [
     menu("mark-before", "Nearer mark", "Comma", "", "Pad.LB"),
     menu("mark-after", "Further mark", "Period", "", "Pad.RB"),
 ];
+
+/// Where something works, in words: `On foot, in the water.` Empty for what works everywhere.
+pub fn works_in(d: &Doing) -> String {
+    if d.place & PLAY == PLAY {
+        return String::new();
+    }
+    let words: Vec<&str> = WAYS.iter().filter(|w| d.place & w.0 != 0).map(|w| w.1).collect();
+    let text = words.join(", ");
+    let first = text.chars().next().map(|c| c.to_ascii_uppercase());
+    first.into_iter().chain(text.chars().skip(1)).chain(['.']).collect()
+}
 
 pub fn doing(id: &str) -> Option<&'static Doing> {
     DOINGS.iter().find(|d| d.id == id)
@@ -309,6 +335,33 @@ pub struct Bindings {
     pub brand: Brand,
 }
 
+/// The same deed under another name where something else is steered: whoever writes `{crouch}` means diving in the water.
+const KIN: [&[&str]; 9] = [
+    &["interact", "air-interact"],
+    &["aim", "car-aim", "air-aim"],
+    &["fire", "car-fire", "air-fire"],
+    &["crouch", "dive"],
+    &["run", "sprint"],
+    &["next-weapon", "car-weapon"],
+    &["last-weapon", "car-last-weapon"],
+    &["look-behind", "car-look-behind"],
+    &["unstick", "air-unstick"],
+];
+/// These had fixed keys once, which gave way to whatever the player put on them. They still do.
+const GIVE_WAY: [&str; 3] = ["next-hour", "unstick", "air-unstick"];
+
+/// What `id` is called in `place`.
+fn kin(id: &str, side: Side, place: u8) -> &str {
+    let here = |id: &str| doing(id).is_some_and(|d| d.place & place != 0);
+    match id {
+        // In a car the stick only steers.
+        "forward" if side == Side::Pad && place == CAR => "gas",
+        "back" if side == Side::Pad && place == CAR => "brake",
+        _ if here(id) => id,
+        _ => KIN.iter().find(|k| k.contains(&id)).and_then(|k| k.iter().find(|o| here(o))).copied().unwrap_or(id),
+    }
+}
+
 /// Words other systems write for a key they mean.
 const WORDS: [(&str, &str); 3] = [("CROUCH: ", "crouch"), ("RUN: ", "run"), ("JUMP: ", "jump")];
 /// What stands before a key in a hint.
@@ -345,7 +398,8 @@ impl Bindings {
     }
 
     /// Any name for what `id` is on, for a text: the four keys to move with, or the stick.
-    fn called(&self, id: &str, side: Side) -> String {
+    fn called(&self, id: &str, side: Side, place: u8) -> String {
+        let id = kin(id, side, place);
         let four = || ["forward", "left", "back", "right"].map(|id| self.label(id, Side::Keys));
         let fixed = match (id, side) {
             ("move", Side::Keys) if four().iter().all(|k| k.chars().count() == 1) => return four().concat(),
@@ -358,7 +412,7 @@ impl Bindings {
             ("left", Side::Pad) => "Stick left",
             ("right", Side::Pad) => "Stick right",
             // Without a button of its own it opens while the one for the next weapon is held.
-            ("wheel", Side::Pad) if self.get(id, side) == NONE => return self.label("next-weapon", side),
+            ("wheel", Side::Pad) if self.get(id, side) == NONE => return self.label(kin("next-weapon", side, place), side),
             _ => return self.label(id, side),
         };
         fixed.into()
@@ -367,15 +421,21 @@ impl Bindings {
     /// Puts key names into a text: `{enter}` becomes `F`, or `Y` for a player with a pad. `{move}` and `{look}` name what one walks
     /// and looks with.
     pub fn say(&self, text: &str, side: Side) -> String {
+        self.say_in(text, side, ALL)
+    }
+
+    /// The same for a text about what the player does right now, in `place`: gas is the trigger there and not the stick.
+    pub fn say_in(&self, text: &str, side: Side, place: u8) -> String {
         let mut out = String::new();
         let mut rest = text;
         while let Some((before, after)) = rest.split_once('{') {
             out += before;
             match after.split_once('}') {
                 Some((id, tail)) => {
-                    let mut label = self.called(id, side);
+                    let mut label = self.called(id, side, place);
                     if label.is_empty() {
-                        label = self.called(id, if side == Side::Keys { Side::Pad } else { Side::Keys });
+                        let other = if side == Side::Keys { Side::Pad } else { Side::Keys };
+                        label = self.called(id, other, place);
                     }
                     out += &label;
                     rest = tail;
@@ -393,7 +453,7 @@ impl Bindings {
     /// ALONG`. This puts the player's own keys there.
     pub fn rekey(&self, text: &str, side: Side, place: u8) -> String {
         if text.contains('{') {
-            return if place == AIR { self.say(&text.replace("{interact}", "{air-interact}"), side) } else { self.say(text, side) };
+            return self.say_in(text, side, place);
         }
         // Some write a second key behind a wide gap: `PRESS E FAST TO BREAK FREE  30 %     R  GIVE UP`.
         let parts = |half: &str| half.split(" · ").map(|part| self.rekey_part(part, side, place)).collect::<Vec<_>>().join(" · ");
@@ -401,7 +461,7 @@ impl Bindings {
     }
 
     fn rekey_part(&self, text: &str, side: Side, place: u8) -> String {
-        let name = |id: &str| self.say(&format!("{{{id}}}"), side);
+        let name = |id: &str| self.say_in(&format!("{{{id}}}"), side, place);
         if let Some((tail, id)) = WORDS.iter().find_map(|(word, id)| Some((text.strip_prefix(word)?, id))) {
             return format!("{}  {tail}", name(id).to_uppercase());
         }
@@ -421,10 +481,30 @@ impl Bindings {
         own("  ", true).or_else(|| if before.is_empty() { None } else { own(" ", false) }).unwrap_or_else(|| text.into())
     }
 
-    /// Whether something outside the menus is on this key, alone or together with another.
-    pub fn takes(&self, control: &str) -> bool {
-        let on = |c: Chord| c.control == control || c.with == control;
-        DOINGS.iter().filter(|d| d.place & PLAY != 0).any(|d| on(self.get(d.id, Side::Keys)) || on(d.keys_too))
+    /// What a key or mouse button does in `place`, and the pad's way to do the same: its buttons, or none for what lies on the stick.
+    /// For scripts that play with a pad.
+    pub fn on_pad(&self, control: &str, place: u8) -> Option<(&'static str, Chord)> {
+        let on = |d: &Doing| [self.get(d.id, Side::Keys), d.keys_too].iter().any(|c| c.control == control && c.with.is_empty());
+        // Escape pauses, but in a menu it goes back.
+        let d = DOINGS.iter().filter(|d| d.place & place != 0 && on(d)).max_by_key(|d| d.place == MENU)?;
+        let id = kin(d.id, Side::Pad, place);
+        let chord = self.get(id, Side::Pad);
+        // Held, the button for the next weapon opens the wheel.
+        if id == "wheel" && chord.is_none() {
+            return Some((id, self.get(kin("next-weapon", Side::Pad, place), Side::Pad)));
+        }
+        Some((id, chord))
+    }
+
+    /// Controls among `held` that would aim or shoot in the place `to`, and did something else in `from`: whoever gets out of a car
+    /// with the throttle still pulled does not mean to fire.
+    pub fn surprises(&self, held: &[&'static str], from: u8, to: u8) -> Vec<&'static str> {
+        let on = |ids: &[&str], place: u8, control: &str| {
+            let mut there = ids.iter().filter(|id| doing(id).is_some_and(|d| d.place & place != 0));
+            there.any(|id| SIDES.iter().any(|side| self.get(id, *side).control == control))
+        };
+        let arms = || KIN.iter().filter(|k| ["aim", "fire"].contains(&k[0]));
+        held.iter().filter(|c| arms().any(|ids| on(ids, to, c) && !on(ids, from, c))).copied().collect()
     }
 
     /// Other actions on the same control in a place both work. Two that are both fixed are meant that way.
@@ -509,6 +589,11 @@ impl Bindings {
                 }
             }
         }
+        for id in GIVE_WAY {
+            if !out.own[0].contains_key(id) && !out.clashes(id, Side::Keys).is_empty() {
+                out.set(id, Side::Keys, NONE);
+            }
+        }
         (out, problems)
     }
 }
@@ -544,7 +629,9 @@ impl Capture {
             return Caught::Cancelled;
         }
         let c = sides[self.side as usize];
-        for &control in &c.just {
+        // Of two that go down in the very same moment the one to hold comes first.
+        let holds = |x: &&&str| MODIFIERS.contains(x);
+        for &control in c.just.iter().filter(holds).chain(c.just.iter().filter(|x| !holds(x))) {
             match self.held {
                 None if MODIFIERS.contains(&control) => self.held = Some(control),
                 Some(with) if with == control => {}

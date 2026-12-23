@@ -7,6 +7,9 @@
 //!   where the time went, in ms
 //! - `grip key|aim|fire[+..]`: keeps these down through the steps that follow, until `grip off`; `swing right up`: one move of the
 //!   mouse, in radians, as for the weapon wheel; `wheel n`: so many notches of the mouse wheel, up or (`-n`) down
+//! - `pad on|off`: from here on the steps' keys, clicks and turns come from a gamepad, by the buttons that the player's settings have
+//!   for them; keys without a button do nothing then. `button south|lb|..[+..] [n]`: these buttons of the pad, together; `stick x y
+//!   [s]`: its left stick; `bound id X+A`: fails unless this action is on this button, by the names in the game's texts
 //! - `police s`: tells where the patrol cars and the nearest officers on foot are; `hound s metres`: waits until a police dog is this near
 //! - `walk x z [seconds]` (240 at most, or so many), `run x z [seconds]`, `sneak x z [seconds]` (crouching)
 //! - `chased s x z speed metres [text]`: drives there until a patrol car has stayed this near for three seconds and, with a text,
@@ -120,6 +123,7 @@ macro_rules! println {
 }
 
 mod card;
+mod pad;
 mod pilot;
 mod prowl;
 mod range;
@@ -324,6 +328,9 @@ struct Hands {
     buttons: Vec<MouseButton>,
     /// Yaw to the left and pitch down, in radians.
     turn: Vec2,
+    /// Buttons of a pad by their names in the settings file, and its left stick, y up.
+    pad: Vec<&'static str>,
+    stick: Vec2,
 }
 
 #[derive(Resource)]
@@ -335,6 +342,9 @@ struct Play {
     depth: Option<f32>,
     keys: Vec<KeyCode>,
     buttons: Vec<MouseButton>,
+    /// Those of them that are down on the keyboard and the mouse: none while a pad does it all.
+    typed: (Vec<KeyCode>, Vec<MouseButton>),
+    pad: pad::Pad,
     /// Kept down until `grip off`.
     grip: Vec<String>,
     map: Option<Map>,
@@ -1037,6 +1047,10 @@ fn key(name: &str) -> Option<KeyCode> {
     ];
     one.iter().find(|k| k.1 == name).map(|k| k.0)
 }
+/// `south`, `lb`, `up`: a button of a pad.
+fn pad_button(name: &str) -> Option<&'static str> {
+    oc_hud::devices::PAD.iter().map(|b| b.1).find(|b| b.strip_prefix("Pad.").is_some_and(|b| b.eq_ignore_ascii_case(name)))
+}
 fn role(name: &str) -> Role {
     match name {
         "officer" => Role::Officer,
@@ -1099,6 +1113,7 @@ struct Look<'w, 's> {
     films_off: ResMut<'w, FilmsOff>,
     feral: ResMut<'w, oc_wildlife::plugin::Wildlife>,
     card: Option<ResMut<'w, card::Card>>,
+    eyes: pad::Eyes<'w, 's>,
     stock: Stock<'w>,
 }
 
@@ -1156,6 +1171,7 @@ struct Send<'w> {
     gates: MessageWriter<'w, oc_zoo::wants::OpenGates>,
     roll: MessageWriter<'w, Roll>,
     new_game: MessageWriter<'w, NewGame>,
+    plug: pad::Plug<'w>,
 }
 
 fn act(
@@ -1399,6 +1415,28 @@ fn act(
         "grip" => {
             play.grip = word(1).split('+').filter(|k| *k != "off").map(String::from).collect();
             done = Some(true);
+        }
+        "pad" => {
+            // It takes a moment until a pad that was plugged in is there.
+            play.pad.on = word(1) != "off";
+            done = (t > 0.3).then_some(true);
+        }
+        "button" => {
+            let names: Vec<_> = word(1).split('+').filter_map(pad_button).collect();
+            let times = number(2, 1.0);
+            if t < 0.4 * times && t % 0.4 < 0.12 {
+                hands.pad.clone_from(&names);
+            }
+            done = if names.is_empty() { Some(false) } else { (t >= 0.4 * times).then_some(true) };
+        }
+        "stick" => {
+            hands.stick = to;
+            done = (t >= number(3, 1.0)).then_some(true);
+        }
+        "bound" => {
+            let called = look.eyes.called(word(1));
+            play.say(w.clock.seconds, format!("{} is on '{called}'", word(1)));
+            done = Some(called.eq_ignore_ascii_case(&words.get(2..).unwrap_or_default().join(" ")));
         }
         "wheel" => {
             // So many notches of the mouse wheel, up or (less than nothing) down: with the phone's camera in hand it zooms.
@@ -2521,19 +2559,21 @@ fn act(
         play.steps.pop_front();
         (play.t, play.first) = (0.0, true);
     }
+    play.pad.send(&hands, &look.eyes, &look.menu, dt, &mut send.plug, &mut commands);
     // Only changes are sent, as a keyboard does.
     let window = Entity::PLACEHOLDER;
-    let old = std::mem::replace(&mut play.keys, hands.keys.clone());
-    let changes = old.iter().filter(|k| !hands.keys.contains(k)).map(|k| (*k, ButtonState::Released));
-    for (key_code, state) in changes.chain(hands.keys.iter().filter(|k| !old.contains(k)).map(|k| (*k, ButtonState::Pressed))) {
+    (play.keys, play.buttons) = (hands.keys.clone(), hands.buttons.clone());
+    let (keys, buttons) = if play.pad.on { Default::default() } else { (hands.keys, hands.buttons) };
+    let old = std::mem::replace(&mut play.typed, (keys.clone(), buttons.clone()));
+    let changes = old.0.iter().filter(|k| !keys.contains(k)).map(|k| (*k, ButtonState::Released));
+    for (key_code, state) in changes.chain(keys.iter().filter(|k| !old.0.contains(k)).map(|k| (*k, ButtonState::Pressed))) {
         send.keys.write(KeyboardInput { key_code, logical_key: smoke::logical(key_code), state, text: None, repeat: false, window });
     }
-    let old = std::mem::replace(&mut play.buttons, hands.buttons.clone());
-    let changes = old.iter().filter(|b| !hands.buttons.contains(b)).map(|b| (*b, ButtonState::Released));
-    for (button, state) in changes.chain(hands.buttons.iter().filter(|b| !old.contains(b)).map(|b| (*b, ButtonState::Pressed))) {
+    let changes = old.1.iter().filter(|b| !buttons.contains(b)).map(|b| (*b, ButtonState::Released));
+    for (button, state) in changes.chain(buttons.iter().filter(|b| !old.1.contains(b)).map(|b| (*b, ButtonState::Pressed))) {
         send.buttons.write(MouseButtonInput { button, state, window });
     }
-    if hands.turn != Vec2::ZERO {
+    if hands.turn != Vec2::ZERO && !play.pad.on {
         send.mouse.write(MouseMotion { delta: Vec2::new(-hands.turn.x, hands.turn.y) / 0.0025 });
     }
 }
@@ -2684,6 +2724,8 @@ impl Plugin for PlayPlugin {
                 depth: None,
                 keys: Vec::new(),
                 buttons: Vec::new(),
+                typed: Default::default(),
+                pad: pad::Pad::default(),
                 grip: Vec::new(),
                 map: None,
                 feet: Feet::default(),
