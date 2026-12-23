@@ -65,5 +65,5 @@ taken for one with the street on both sides. That was so for 576 walls, 208 of t
 
 # Pictures and costs
 
-`scripts/play/city-fill.txt` takes the pictures, `scripts/play/fill-cost.txt` measures. The branch `port/city-fill-base` has the same scripts
-on the commit from before.
+`scripts/play/city-fill.txt` takes the pictures, `scripts/play/fill-police.txt` has the police among the pieces, `scripts/play/fill-cost.txt`
+measures. The branch `port/city-fill-base` has the first and the last of them on the commit from before.

@@ -7,7 +7,7 @@
 //!   where the time went, in ms
 //! - `grip key|aim|fire[+..]`: keeps these down through the steps that follow, until `grip off`; `swing right up`: one move of the
 //!   mouse, in radians, as for the weapon wheel; `wheel n`: so many notches of the mouse wheel, up or (`-n`) down
-//! - `police s`: tells where the patrol cars are; `hound s metres`: waits until a police dog is this near
+//! - `police s`: tells where the patrol cars and the nearest officers on foot are; `hound s metres`: waits until a police dog is this near
 //! - `walk x z [seconds]` (240 at most, or so many), `run x z [seconds]`, `sneak x z [seconds]` (crouching)
 //! - `chased s x z speed metres [text]`: drives there until a patrol car has stayed this near for three seconds and, with a text,
 //!   somebody has said it; tells where the patrol cars are, and fails when none stays near
@@ -1274,8 +1274,11 @@ fn act(
                     .map(|c| format!("{:.0} {:.0} m {:.0} m/s crew {} ", flat(c.at), far(c.at), c.velocity.length(), crew(c)))
                     .collect();
                 let foot = w.people.iter().filter(|p| p.role == Role::Officer && p.seated.is_none() && !p.dead);
-                let near = foot.map(|p| far(p.at)).fold(999.0, f32::min);
-                play.say(w.clock.seconds, format!("police {list:?}, on foot nearest {near:.0} m"));
+                let mut foot: Vec<(f32, String)> = foot.map(|p| (far(p.at), format!("{:.1}", flat(p.at)))).collect();
+                foot.sort_by(|a, b| a.0.total_cmp(&b.0));
+                let near = foot.first().map_or(999.0, |f| f.0);
+                let foot: Vec<String> = foot.into_iter().take(8).map(|f| f.1).collect();
+                play.say(w.clock.seconds, format!("police {list:?}, on foot nearest {near:.0} m, at {foot:?}"));
             }
             done = (t > number(1, 30.0)).then_some(true);
         }
