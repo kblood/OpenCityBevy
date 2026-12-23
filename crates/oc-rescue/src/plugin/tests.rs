@@ -530,6 +530,13 @@ fn jam(g: &mut Game, ahead: f32) -> Vec<Entity> {
     });
     cars.collect()
 }
+/// Nobody sits in them any more: no queue, but something to get past.
+fn left_there(g: &mut Game, cars: Vec<Entity>) {
+    for car in cars {
+        let mut vehicle = g.app.world_mut().get_mut::<Vehicle>(car).unwrap();
+        (vehicle.seats[0], vehicle.keeper) = (None, Keeper::Nobody);
+    }
+}
 fn fire_engine(g: &mut Game) -> Option<(Duty, Vec2)> {
     g.units().into_iter().find(|u| u.0 == Need::Fire).map(|u| (u.1, u.2))
 }
@@ -604,6 +611,64 @@ fn a_crew_stuck_in_a_queue_near_the_fire_gets_out_and_runs() {
     jam(&mut g, 36.0);
     let out = |g: &mut Game| g.app.world().resource::<Rescue>().blazes.get(&wreck).is_some_and(|b| b.out && b.wet > 5.0);
     assert!(g.until(70.0, out), "{:?}", g.units());
+}
+
+#[test]
+fn a_crew_that_finds_no_way_through_walks_the_rest_soon() {
+    let mut g = Game::new();
+    let fire = Vec2::new(30.0, -98.0);
+    g.parked(VEHICLES, fire.x, fire.y, 0.0);
+    g.put(Role::Civilian, 36.0, -90.0);
+    let close = |g: &mut Game| fire_engine(g).is_some_and(|u| (62.0..70.0).contains(&u.1.distance(fire)) && (u.1.y + 98.0).abs() < 6.0);
+    assert!(g.until(60.0, close), "{:?}", g.units());
+    let cars = jam(&mut g, 24.0);
+    left_there(&mut g, cars);
+    assert!(g.until(35.0, |g| fire_engine(g).is_some_and(|u| u.0 == Duty::Work)), "{:?}", g.units());
+}
+
+#[test]
+fn an_engine_takes_another_street_when_one_is_shut() {
+    let mut other = 0;
+    for seed in 0..6 {
+        let mut g = Game::new();
+        g.app.world_mut().resource_mut::<Rescue>().dice = Dice(seed);
+        let fire = Vec2::new(30.0, -98.0);
+        g.parked(VEHICLES, fire.x, fire.y, 0.0);
+        g.put(Role::Civilian, 36.0, -90.0);
+        assert!(g.until(20.0, |g| fire_engine(g).is_some()));
+        g.run(0.5);
+        let from = fire_engine(&mut g).unwrap().1;
+        let cars = jam(&mut g, 24.0);
+        left_there(&mut g, cars);
+        // From nearer they walk.
+        if from.distance(fire) < 100.0 {
+            continue;
+        }
+        other += 1;
+        let shut = |g: &mut Game| {
+            let world = g.app.world_mut();
+            world.query::<&Unit>().iter(world).any(|u| u.kind.need == Need::Fire && !u.shut.is_empty())
+        };
+        assert!(g.until(50.0, shut), "{seed}: {:?}", g.units());
+        assert!(g.until(30.0, |g| fire_engine(g).is_some_and(|u| u.1.distance(from) > 20.0)), "{seed}: {:?} from {from}", g.units());
+    }
+    assert!(other > 0);
+}
+
+#[test]
+fn nobody_has_an_ambulance_towed_away_while_its_medics_are_at_work() {
+    let mut g = Game::new();
+    g.body(Role::Civilian, 12.0, -93.0);
+    g.put(Role::Civilian, 22.0, -90.0);
+    assert!(g.until(90.0, |g| g.works()), "{:?}", g.units());
+    g.run(3.0);
+    let world = g.app.world_mut();
+    let (car, at) = world.query::<(Entity, &Unit, &Body)>().iter(world).map(|(e, _, b)| (e, flat(b.at))).next().unwrap();
+    // As if it had stood in the road for long.
+    let long = Standing { at, since: -1000.0, in_lane: Some(true), seen: world.resource::<Clock>().seconds };
+    world.resource_mut::<Rescue>().standing.insert(car, long);
+    g.run(1.5);
+    assert!(g.works() && g.app.world().resource::<Rescue>().calls.find(car.to_bits(), Need::Tow).is_none());
 }
 
 /// Where scripts/play/rescue-fire.txt burns a car: in a parking lot, about 20 m beside the street.
