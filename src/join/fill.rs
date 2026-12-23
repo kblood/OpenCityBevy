@@ -7,7 +7,7 @@ use crate::{
     export::City,
     join::water,
 };
-use bevy::math::{Vec2, Vec3};
+use bevy::math::{Vec2, Vec2Swizzles, Vec3};
 use oc_city::{fill, graph::read_anchors};
 use oc_economy::{
     dealer,
@@ -310,6 +310,15 @@ fn cars_park_in_the_bays_of_the_new_car_parks() {
     let new = SLOTS.iter().filter(|s| s.kind == parking::Kind::Lot && bays.iter().any(|b| Vec2::from(b.0).distance(s.at) < 0.1));
     let new = new.count();
     assert!(bays.len() > 900 && new > bays.len() / 3 && new < bays.len() * 3 / 5, "{new} of {}", bays.len());
+    // The longest car that parks, askew one way and the other, touches nothing in any of them.
+    let Some(map) = &*MAP else { return };
+    for (at, yaw) in bays {
+        for askew in [-0.05, 0.05] {
+            let ahead = Vec2::from_angle(yaw + askew).yx();
+            let wall = map.full.rect_contact(at.into(), ahead, Vec2::new(0.975, 2.8), KERB + 0.25, KERB + 1.8);
+            assert!(wall.is_none(), "a car in the bay at {at:?} stands in {wall:?}");
+        }
+    }
 }
 
 /// Behind a wall of a new building nobody is seen or shot.

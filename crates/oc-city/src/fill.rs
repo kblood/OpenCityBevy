@@ -131,6 +131,10 @@ const UPON: f32 = 0.182;
 /// Bays, and the lane between them.
 const BAY: f32 = 2.5;
 const BAY_LONG: f32 = 5.0;
+/// From the edge of a car park to the middle of its outer bays, and from its middle to those of the inner ones: the longest cars that
+/// park in the city are 5.6 m, and stand a little askew.
+const OUTER: f32 = 3.6;
+const INNER: f32 = 3.1;
 const GATE: f32 = 6.0;
 
 /// A stretch of bays beside each other: their middle line, from where to where, and the way their cars look.
@@ -160,12 +164,11 @@ fn rows(lot: &Lot) -> Vec<Row> {
         let half = (reach / BAY).floor() * BAY;
         Row { v, from: -half, to: half, yaw: if back { PI } else { 0.0 }, gap }
     };
-    let (half, edge) = (lot.wide / 2.0 - 0.9, lot.deep / 2.0 - 0.8 - BAY_LONG / 2.0);
+    let (half, edge) = (lot.wide / 2.0 - 0.9, lot.deep / 2.0 - OUTER);
     let mut all = vec![row(-edge, half, true, true), row(edge, half, false, false)];
     if lot.deep > 28.0 && half > 9.0 {
         // A strip of ground between them, for the trees.
-        let v = BAY_LONG / 2.0 + 0.25;
-        all.extend([row(-v, half - 6.0, false, false), row(v, half - 6.0, true, false)]);
+        all.extend([row(-INNER, half - 6.0, false, false), row(INNER, half - 6.0, true, false)]);
     }
     all
 }
@@ -428,7 +431,7 @@ impl Pen {
             self.lamp(rows[2].from - 0.4, 0.0, -1.0);
             self.lamp(rows[2].to + 0.4, 0.0, 1.0);
         } else {
-            self.lamp(0.0, v - 0.95, -1.0);
+            self.lamp(0.0, v - 0.4, -1.0);
         }
         // The arrow of the way in, and the machine for tickets.
         self.paint([-1.6, -v + 1.0, -1.45, -v + 3.4], WHITE);
@@ -1063,7 +1066,8 @@ mod tests {
         }
     }
 
-    /// Cars of 1.9 by 4.8 m stand in every bay, touch nothing, and the lane is free.
+    /// The longest and widest car that parks, 1.95 by 5.6 m, 0.12 m aside and 0.05 askew as `oc_economy::parking::plan` may put it,
+    /// stands in every bay and touches nothing.
     #[test]
     fn cars_fit_their_bays() {
         for lot in lots().into_iter().filter(|l| l.kind == Cars) {
@@ -1072,7 +1076,7 @@ mod tests {
             for (i, (at, yaw)) in bays.iter().enumerate() {
                 let along = Vec2::new(yaw.sin(), yaw.cos());
                 assert!(along.x.abs().min(along.y.abs()) < 1e-3);
-                let half = along.abs() * 2.4 + Vec2::new(along.y, along.x).abs() * 0.95;
+                let half = along.abs() * 2.846 + Vec2::new(along.y, along.x).abs() * 1.235;
                 let off = |x: f32, z: f32| (Vec2::new(x, z) - Vec2::from(*at)).abs();
                 for (b, _) in p.boxes.iter().filter(|b| b.0.flags & SOLID != 0) {
                     let over = off(b.centre[0], b.centre[2]) - half - Vec2::new(b.size[0], b.size[2]) / 2.0;
@@ -1080,7 +1084,7 @@ mod tests {
                 }
                 let posts = p.trees.iter().map(|t| (t.x, t.z)).chain(p.lamps.iter().map(|t| (t.x, t.z)));
                 for (x, z) in posts {
-                    assert!((off(x, z) - half - 0.17).max_element() > 0.0, "{lot:?}: a post at {x} {z} stands in bay {at:?}");
+                    assert!((off(x, z) - half - 0.24).max_element() > 0.0, "{lot:?}: a post at {x} {z} stands in bay {at:?}");
                 }
                 for (other, _) in &bays[..i] {
                     assert!((off(other[0], other[1]) - 2.0 * half).max_element() > 0.0, "{lot:?}: {at:?} and {other:?}");
