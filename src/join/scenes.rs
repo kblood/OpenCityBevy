@@ -633,8 +633,8 @@ fn movers(town: &Town, eye: Vec3, left: f32, city: &City) -> Movers {
 }
 
 /// What moves in the city stands still now, and would hang in the air or lie about in somebody else's scene.
-type Animals = Or<(With<BirdMesh>, With<WildlifeMesh>, With<SeaMesh>, With<FarmMesh>, With<ZooMesh>)>;
-type Movable = (Without<Cast>, Without<ChildOf>, Or<(With<Body>, With<Moves>, Animals)>);
+pub(super) type Animals = Or<(With<BirdMesh>, With<WildlifeMesh>, With<SeaMesh>, With<FarmMesh>, With<ZooMesh>)>;
+pub(super) type Movable = (Without<Cast>, Without<ChildOf>, Or<(With<Body>, With<Moves>, Animals)>);
 
 fn leave_out(filming: Res<Filming>, mut lent: ResMut<Lent>, mut all: Query<(Entity, &mut Visibility), Movable>) {
     if !filming.hides(false) {
@@ -695,6 +695,7 @@ fn show(showing: Res<Showing>, curtain: Res<Curtain>, mut film: ResMut<hud::Film
         bars: showing.picture.as_ref().map_or(0.0, |p| 1.0 - p.home),
         ring: showing.ring,
         hint: showing.hint,
+        tap: false,
     });
 }
 

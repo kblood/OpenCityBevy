@@ -69,7 +69,8 @@ wait 0.3
 tap enter
 wait 0.5
 shot keys-shelf
-tap escape 2
+# Once: a second one opens the pause menu, and all that follows stands still behind it.
+tap escape
 until nomenu 5
 holds rifle
 # By day: what is on the gun.

@@ -128,6 +128,38 @@ pub struct Shore {
     pub wheels: fn(Vec2, f32) -> Vec2,
 }
 
+/// Where on the map there are loose boxes at all, in squares of 64 m, a word for each row: nearly every question is asked where
+/// there is none, and then nobody goes through them all. What lies outside the map counts for its rim.
+#[derive(Clone)]
+struct Loose([u64; 64]);
+impl Default for Loose {
+    fn default() -> Loose {
+        Loose([0; 64])
+    }
+}
+impl Loose {
+    /// The rows that a rectangle touches, and its bits in each of them.
+    fn span(min: Vec2, max: Vec2) -> (std::ops::RangeInclusive<usize>, u64) {
+        let square = |v: f32| ((v + 2048.0) / 64.0).clamp(0.0, 63.0) as usize;
+        let (from, to) = (square(min.x), square(max.x));
+        (square(min.y)..=square(max.y), u64::MAX << from & u64::MAX >> (63 - to))
+    }
+    fn mark(&mut self, b: &Obb) {
+        let (rows, bits) = Loose::span(Vec2::new(b.min.x, b.min.z), Vec2::new(b.max.x, b.max.z));
+        self.0[rows].iter_mut().for_each(|row| *row |= bits);
+    }
+    fn any(&self, min: Vec2, max: Vec2) -> bool {
+        let (rows, bits) = Loose::span(min, max);
+        // A rectangle that is none, turned round or not a number, holds nothing.
+        self.0.get(rows).is_some_and(|rows| rows.iter().any(|row| row & bits != 0))
+    }
+    fn of(boxes: &[(u64, Obb)]) -> Loose {
+        let mut all = Loose::default();
+        boxes.iter().for_each(|(_, b)| all.mark(b));
+        all
+    }
+}
+
 /// The boxes that stay, and which of them lie in each cell.
 #[derive(Default)]
 struct Fixed {
@@ -176,6 +208,8 @@ pub struct World {
     gone: Vec<u64>,
     /// The few boxes that came later, by their owner's key.
     extra: Vec<(u64, Obb)>,
+    /// Where `extra` has any.
+    loose: Loose,
 }
 
 fn cell(v: f32, origin: f32, n: usize) -> usize {
@@ -332,6 +366,7 @@ impl World {
     /// Adds a box, or moves the one with this key. Meant for tens of them, not thousands.
     pub fn put(&mut self, key: u64, solid: Obb) {
         self.remove(key);
+        self.loose.mark(&solid);
         self.extra.push((key, solid));
     }
 
@@ -341,16 +376,22 @@ impl World {
     }
 
     pub fn remove(&mut self, key: u64) {
+        let before = self.extra.len();
         self.extra.retain(|(k, _)| *k != key);
+        if self.extra.len() < before {
+            self.loose = Loose::of(&self.extra);
+        }
     }
     /// For a copy of the world of one's own: without the boxes that came later and are farther than this from a place.
     pub fn forget_beyond(&mut self, at: Vec2, far: f32) {
         self.extra.retain(|(_, b)| Vec2::new(b.centre.x, b.centre.z).distance(at) < far + b.half.max_element());
+        self.loose = Loose::of(&self.extra);
     }
 
     /// Visits every box in the cells a rectangle touches; a box in several cells is visited once.
     fn near(&self, min: Vec2, max: Vec2, mut visit: impl FnMut(&Obb)) {
-        for (_, b) in &self.extra {
+        let extra = if self.loose.any(min, max) { &self.extra[..] } else { &[] };
+        for (_, b) in extra {
             if b.min.x <= max.x && b.max.x >= min.x && b.min.z <= max.y && b.max.z >= min.y {
                 visit(b);
             }
@@ -515,7 +556,8 @@ impl World {
         let (a, b) = (Vec2::new(origin.x, origin.z), Vec2::new(end.x, end.z));
         let (low, high) = (a.min(b) - radius, a.max(b) + radius);
         let mut best = max;
-        for (_, b) in &self.extra {
+        let extra = if self.loose.any(low, high) { &self.extra[..] } else { &[] };
+        for (_, b) in extra {
             if b.min.x <= high.x
                 && b.max.x >= low.x
                 && b.min.z <= high.y
@@ -694,6 +736,50 @@ mod tests {
         w.forget_beyond(Vec2::ZERO, 50.0);
         let keys = |w: &World| w.extras().iter().map(|(key, _)| *key).collect::<Vec<_>>();
         assert_eq!((keys(&w), keys(&all), w.len()), (vec![1, 3], vec![1, 2, 3], all.len()));
+    }
+
+    /// The squares only spare the walk through the loose boxes: every question finds the same ones in the same order.
+    #[test]
+    fn loose_boxes_are_found_wherever_they_lie() {
+        let mut seed = 11u64;
+        let mut random = move |low: f32, high: f32| {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            low + (high - low) * ((seed >> 40) as f32 / (1u64 << 24) as f32)
+        };
+        let mut w = World::default();
+        // Also far outside the map, and some as long as a street.
+        for key in 0..160 {
+            let long = if key % 9 == 0 { 300.0 } else { 6.0 };
+            let size = Vec3::new(random(0.1, long), 1.0, random(0.1, 6.0));
+            let centre = Vec3::new(random(-2600.0, 2600.0), 0.5, random(-2600.0, 2600.0));
+            w.put(key, Obb::new(centre, size, random(-3.0, 3.0), 0.0, Kind::Solid));
+        }
+        for round in 0..3 {
+            let mut found = 0;
+            for i in 0..4000 {
+                // Half of them beside a box, half anywhere.
+                let by = w.extra[i % w.extra.len()].1.centre;
+                let by = if i % 2 == 0 { Vec2::new(by.x, by.z) } else { Vec2::new(random(-2700.0, 2700.0), random(-2700.0, 2700.0)) };
+                let min = by + Vec2::new(random(-9.0, 3.0), random(-9.0, 3.0));
+                let max = min + Vec2::new(random(0.0, 90.0), random(0.0, 9.0));
+                let all = w.extra.iter().map(|e| &e.1);
+                let all = all.filter(|b| b.min.x <= max.x && b.max.x >= min.x && b.min.z <= max.y && b.max.z >= min.y);
+                let all: Vec<Vec3> = all.map(|b| b.centre).collect();
+                let mut near = Vec::new();
+                w.near(min, max, |b| near.push(b.centre));
+                assert_eq!(near, all, "round {round}: {min} {max}");
+                found += near.len();
+            }
+            assert!(found > 500, "{found}");
+            match round {
+                // Some move, some go.
+                0 => (0..40).for_each(|key| w.put(key, Obb::new(Vec3::new(key as f32 * 9.0, 0.5, 70.0), Vec3::ONE, 0.0, 0.0, Kind::Solid))),
+                1 => (20..90).for_each(|key| w.remove(key)),
+                _ => w.forget_beyond(Vec2::ZERO, 900.0),
+            }
+        }
+        assert!(!w.loose.any(Vec2::splat(-1990.0), Vec2::splat(-1980.0)), "nothing is left out there");
+        assert!(!w.loose.any(Vec2::splat(5.0), Vec2::splat(-500.0)) && !World::default().loose.any(Vec2::ZERO, Vec2::ZERO));
     }
 
     #[test]

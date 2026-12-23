@@ -78,6 +78,8 @@ pub struct People {
     crimes: Vec<Known>,
     count: u32,
     lamps: Vec<Option<[Lamp; 2]>>,
+    /// Some junction has no lights of the traffic, so its lamps change with the time alone.
+    own_lamps: bool,
     /// When to look round for trouble again, and where the player was the last time.
     watch: (f64, Vec2),
     /// How long the last frame of the crowd took, and this one until now.
@@ -135,6 +137,7 @@ fn open(town: Res<Town>, mut commands: Commands) {
         crimes: Vec::new(),
         count: 0,
         lamps: Vec::new(),
+        own_lamps: true,
         watch: (0.0, Vec2::ZERO),
         took: Duration::ZERO,
         taking: Duration::ZERO,
@@ -194,7 +197,11 @@ type OnMine = (&'static Body, &'static Owner, &'static mut Walk, &'static mut Ac
 fn think(around: Around, mut people: ResMut<People>, mut meeting: ResMut<Meeting>, mut mine: Query<OnMine>, mut out: Out) {
     let began = Instant::now();
     let (now, streets, solids) = (around.clock.seconds, &around.pavement.0, &*around.town.solids);
-    let Ok((hero, hero_body, hero_car, hero_dead)) = around.player.single() else { return };
+    let Ok((hero, hero_body, hero_car, hero_dead)) = around.player.single() else {
+        // The lights may change before there is a player again.
+        people.lamps.clear();
+        return;
+    };
     let people = &mut *people;
     people.took = std::mem::take(&mut people.taking);
     sync(people, &around, &mut mine, &mut out.commands, hero);
@@ -246,11 +253,21 @@ fn think(around: Around, mut people: ResMut<People>, mut meeting: ResMut<Meeting
             half: flat(body.half),
         })
         .collect();
-    people.lamps.clear();
-    people.lamps.extend(streets.crossings.iter().enumerate().map(|(i, c)| {
-        // All crossings of one junction are one entry, so they share a cycle.
-        c.signalled.then(|| around.lights.0.get(&c.id).copied().unwrap_or_else(|| own_cycle(i as u32, now)))
-    }));
+    // The traffic changes its lights now and then, and each crossing is looked up by name.
+    if people.own_lamps || people.lamps.len() != streets.crossings.len() || around.lights.is_changed() || around.pavement.is_changed() {
+        people.lamps.clear();
+        let mut own = false;
+        people.lamps.extend(streets.crossings.iter().enumerate().map(|(i, c)| {
+            // All crossings of one junction are one entry, so they share a cycle.
+            c.signalled.then(|| {
+                around.lights.0.get(&c.id).copied().unwrap_or_else(|| {
+                    own = true;
+                    own_cycle(i as u32, now)
+                })
+            })
+        }));
+        people.own_lamps = own;
+    }
     let scene = Scene {
         now,
         hour: around.clock.hour,
@@ -1030,6 +1047,46 @@ mod tests {
         (0..3).for_each(|_| app.update());
         assert!(!app.world().resource::<People>().crowd.has(taken.to_bits()));
         assert!(app.world().get::<Body>(taken).is_some() && app.world().get::<Mine>(taken).is_none());
+    }
+
+    #[test]
+    fn the_crowd_sees_every_change_of_the_lights() {
+        let (mut app, hero) = game();
+        let crossings = app.world().resource::<Pavement>().0.crossings.clone();
+        assert!(crossings.iter().any(|c| c.signalled));
+        let sees = |app: &App, lamp: Lamp| {
+            let lamps = &app.world().resource::<People>().lamps;
+            assert_eq!(lamps.len(), crossings.len());
+            lamps.iter().zip(&crossings).all(|(l, c)| *l == c.signalled.then_some([lamp, Lamp::Stop]))
+        };
+        let set = |app: &mut App, lamp: Lamp| {
+            let all = crossings.iter().map(|c| (c.id.clone(), [lamp, Lamp::Stop])).collect();
+            app.world_mut().resource_mut::<WalkLights>().0 = all;
+        };
+        for lamp in [Lamp::Walk, Lamp::Clear, Lamp::Stop] {
+            set(&mut app, lamp);
+            for _ in 0..3 {
+                app.update();
+                assert!(sees(&app, lamp), "{lamp:?}");
+            }
+        }
+        // They change while there is no player to look for.
+        app.world_mut().entity_mut(hero).remove::<Player>();
+        set(&mut app, Lamp::Walk);
+        app.update();
+        app.world_mut().entity_mut(hero).insert(Player);
+        app.update();
+        assert!(sees(&app, Lamp::Walk));
+        // Without the traffic's lights they go by their own, and those change with the time.
+        app.world_mut().resource_mut::<WalkLights>().0.clear();
+        for seconds in [100.0, 110.0, 125.0] {
+            app.world_mut().resource_mut::<Clock>().seconds = seconds;
+            app.update();
+            let now = app.world().resource::<Clock>().seconds;
+            let lamps = &app.world().resource::<People>().lamps;
+            let own = crossings.iter().enumerate().map(|(i, c)| c.signalled.then(|| own_cycle(i as u32, now)));
+            assert!(lamps.iter().copied().eq(own), "at {seconds}");
+        }
     }
 
     #[test]

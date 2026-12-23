@@ -37,6 +37,7 @@ mod places;
 pub mod plenty;
 pub mod replay;
 pub mod rescue;
+pub mod rewatch;
 pub mod rooms;
 pub mod rumble;
 pub mod saves;
@@ -174,5 +175,6 @@ impl Plugin for JoinPlugin {
         app.add_plugins(voices::VoicesJoin);
         app.add_plugins(stops::StopsJoin);
         app.add_plugins(replay::ReplayJoin);
+        app.add_plugins(rewatch::RewatchJoin);
     }
 }

@@ -8,7 +8,7 @@ use crate::{
     dice::Dice,
     fleet::{self, MODELS, PAINTS},
     getaway::{Getaway, Sight, Way, thanks},
-    graph::Graph,
+    graph::{Graph, right_of},
     law::Judge,
     pilot::{Pilot, Pose},
     signals::Pole,
@@ -223,6 +223,21 @@ impl Traffic {
     /// The cars that a thief drives, and whether that one is still on the run.
     pub fn stolen(&self) -> impl Iterator<Item = (Entity, bool)> {
         self.autos.iter().filter_map(|a| Some((a.car, !a.thief.as_ref()?.away())))
+    }
+    /// What one of these cars does now and what it waits for, in words: for the log.
+    pub fn does(&self, car: Entity) -> String {
+        let Some(a) = self.autos.iter().find(|a| a.car == car) else { return "is not in the traffic".into() };
+        match &a.state {
+            State::Lane(id) => self.street.car(*id).map_or("has lost its lane".into(), |c| {
+                let e = &self.street.graph.edges[c.edge];
+                let (left, held, flees) = (e.length() - c.s, c.held_up, self.street.flees(*id));
+                format!("drives in {} at {:.1} m/s, {left:.0} m to its end, held up for {held:.0} s, flees {flees}", e.id, c.speed)
+            }),
+            State::Back(pilot) => format!("is on its way to a lane: {pilot}"),
+            State::Loose(_) => "was hit or stopped".into(),
+            State::Left { .. } => "was left by its driver".into(),
+            _ => "has its driver beside it".into(),
+        }
     }
 }
 
@@ -701,20 +716,16 @@ fn think(
             }
             State::Back(pilot) => {
                 let (at, forward) = (flat(body.at), ahead(body.yaw));
-                let half = Vec2::new(body.half.x, body.half.z) + 0.15;
-                let me = a.car.to_bits();
-                let free = |p: Vec2| {
-                    let side = Vec2::new(forward.y, -forward.x);
-                    let plan = (p, side, forward, half);
-                    town.solids.rect_contact(p, forward, half, body.at.y + 0.35, body.at.y + 1.4).is_none()
-                        && !things.iter().filter(|o| o.id != me && o.at.distance_squared(p) < 144.0).any(|o| {
-                            let theirs = (o.at, Vec2::new(o.forward.y, -o.forward.x), o.forward, o.half);
-                            oc_city::collide::rects(plan, theirs).is_some()
-                        })
-                        && !street.cars.iter().filter(|o| o.at.distance_squared(p) < 144.0).any(|o| {
-                            let theirs = (o.at, Vec2::new(o.forward.y, -o.forward.x), o.forward, o.half);
-                            oc_city::collide::rects(plan, theirs).is_some()
-                        })
+                let (me, half) = (a.car.to_bits(), Vec2::new(body.half.x, body.half.z));
+                let plan = |at: Vec2, forward: Vec2, half: Vec2| (at, right_of(forward), forward, half);
+                let near = |p: Vec2| p.distance_squared(at) < 225.0;
+                let mut others: Vec<oc_city::collide::Plan> = vec![];
+                others.extend(things.iter().filter(|o| o.id != me && near(o.at)).map(|o| plan(o.at, o.forward, o.half)));
+                others.extend(street.cars.iter().filter(|o| near(o.at)).map(|o| plan(o.at, o.forward, o.half)));
+                let free = |p: Vec2, forward: Vec2, clear: f32| {
+                    let mine = plan(p, forward, half + clear);
+                    !others.iter().any(|o| oc_city::collide::rects(mine, *o).is_some())
+                        && town.solids.rect_contact(p, forward, mine.3, body.at.y + 0.35, body.at.y + 1.4).is_none()
                 };
                 let m = &MODELS[a.model];
                 let pose = Pose { at, forward, speed, half_length: m.half.1, wheelbase: m.wheelbase };
@@ -1675,6 +1686,8 @@ mod tests {
         assert_eq!(app.world().get::<Vehicle>(car).unwrap().keeper, Keeper::Nobody, "no crime to stop them");
         assert!(app.world().resource::<Blips>().0.contains_key(THIEF));
         assert_eq!(app.world().resource::<Traffic>().stolen().collect::<Vec<_>>(), [(car, true)]);
+        let does = app.world().resource::<Traffic>().does(car);
+        assert!(does.starts_with("drives in lane:") && does.ends_with("flees true"), "{does}");
         corner(&mut app, car);
         run(&mut app, 5.0);
         let a = find(&app, car);

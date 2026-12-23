@@ -250,7 +250,7 @@ fn show(
     mut commands: Commands,
     scene: Scene,
     mut people: Query<PersonRow, (Without<crate::wants::Inside>, Without<crate::wants::Unseen>)>,
-    cars: Query<(&Body, Option<&Pedals>), Without<Drawn>>,
+    cars: Query<(&Body, Option<&Pedals>, Has<Cast>), Without<Drawn>>,
     loose: Query<(&Loose, &Transform, Has<Airborne>)>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut drawn_on: Query<(&FigureMesh, &Mesh3d, &mut MeshTag)>,
@@ -338,7 +338,7 @@ fn show(
                     lean: r.torso_lean,
                     bows: 0.0,
                 }),
-                (_, Some((s, (_, pedals)))) if let Some(cabin) = cabin => {
+                (_, Some((s, (_, pedals, _)))) if let Some(cabin) = cabin => {
                     let steers = || match &sees {
                         Some(own) => own.wheel.map_or(0.0, |w| w.1),
                         None => pedals.map_or(0.0, |p| p.steer) * LOCK,
@@ -347,7 +347,7 @@ fn show(
                 }
                 (_, Some(_)) if let Some(sees) = &sees => Some(Seat::own_car(sees, figure.frame.size)),
                 // Core puts `Body.at` of a seated person at the hips.
-                (_, Some((s, (_, pedals)))) => Some(Seat::car(stands, turn, (s.seat == 0).then(|| pedals.map_or(0.0, |p| p.steer)))),
+                (_, Some((s, (_, pedals, _)))) => Some(Seat::car(stands, turn, (s.seat == 0).then(|| pedals.map_or(0.0, |p| p.steer)))),
                 _ if let Some(p) = posed => {
                     let to = |v: Vec3| stands + turn * v;
                     let (hands, feet) = (p.hands.map(|h| h.map(to)), p.feet.map(to));
@@ -359,10 +359,10 @@ fn show(
             near_cars.clear();
             if limp {
                 let all = bumpers.get_or_insert_with(|| {
-                    // Whatever has a body and is no person is a car.
+                    // Whatever has a body and is no person is a car, and what is not in the picture is in nobody's way.
                     cars.iter()
-                        .filter(|(b, _)| b.half != Vec3::ZERO)
-                        .map(|(b, _)| Bumper { at: b.at, yaw: b.yaw, half: b.half, velocity: b.velocity })
+                        .filter(|(b, _, cast)| b.half != Vec3::ZERO && !filming.hides(*cast))
+                        .map(|(b, ..)| Bumper { at: b.at, yaw: b.yaw, half: b.half, velocity: b.velocity })
                         .collect()
                 });
                 near_cars.extend(all.iter().filter(|c| c.at.distance_squared(at) < 49.0));

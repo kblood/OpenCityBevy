@@ -98,6 +98,10 @@ pub struct Tip {
 }
 
 impl Tip {
+    /// Only for a picture of a car that is off its wheels: it neither falls on nor rests.
+    pub fn shown(angle: f32) -> Tip {
+        Tip { angle, on: true, ..Tip::default() }
+    }
     pub fn on(&self) -> bool {
         self.on
     }

@@ -41,7 +41,8 @@
 //!   somebody says these words
 //! - `frames seconds name`: lets the frames run free and measures them, and of slow ones tells where the time went
 //! - `costs seconds [crate] [most]`: tells what this crate's systems, or those of the eight dearest, use of a frame, in ms, and is
-//!   wrong when that is more than `most` on average
+//!   wrong when that is more than `most` on average; `costs begin` and `costs end name`: what all of them use during the steps in
+//!   between, every system of every crate, into `name.json` beside the pictures
 //! - `choose text`: moves to that row of the open menu and takes it
 //! - `reads seconds text`: waits for these words in the open menu, the hint line, or a message or spoken line of the last eight seconds
 //! - `creep x z`: rolls straight to a place as into a garage, and stops there
@@ -58,8 +59,9 @@
 //!   `meet-event s [near] [run]`: up to what it has marked on the map, by foot or by car, with `hop` set down shortly before it in the
 //!   car; `over s`: waits for its end; `see-out s WORDS|WORDS`: runs after its mark until then, with E at each hint with such words;
 //!   `push s`: pushes the car of `stranded` from behind until it lives
-//! - `thief soon [s]`: somebody steals a car, as soon as there is one for it; `thief upto [s]`: runs up to them until the hint line offers to
-//!   step in; `thief look [s]`: looks at them or their car; `thief drives [s]`, `thief over [s]`: until they are on the run, and until that is over
+//! - `thief soon [s]`: somebody steals a car, as soon as there is one for it; `thief upto [s]`: runs up to them, from near by, until the
+//!   hint line offers to step in; `thief look [s]`: looks at them or their car; `thief drives [s]`, `thief over [s]`: until they are on
+//!   the run, and until that is over
 //! - `patrol [s]`: drives along the pavement before the eyes of a patrol car near by, until it says that one should pull over
 //! - `reach s text`: waits until the goal line has this text; `onto s text` does meanwhile what the map asks, and `hop s text` sets the
 //!   car down shortly before each goal; `alongside s text` is `onto` in a boat that comes to rest 15 m off
@@ -85,6 +87,7 @@
 //!   `park x z [degrees]` (sets down the car he sits in), `fuel share` (so much is in its tank, 0 to 1),
 //!   `films on|off` (sequences, off until then), `film id` (plays one), `new-game` (as from the title page), `until film s` and
 //!   `until nofilm s` (one has begun, or is over),
+//!   `until replay s` and `until noreplay s` (the same for a crash replay),
 //!   `ending signed|burnt` (the story is over, as after loading such a save), `size 0|1|2` (the picture's, 0 the smallest),
 //!   `quality 0|1|2` (the light's, the weather's and how full the city is, 0 the cheapest), `lines on|off` (outlines)
 
@@ -275,6 +278,8 @@ struct Play {
     flips: u32,
     /// Wounds close at once.
     guard: bool,
+    /// Between `costs begin` and `costs end`.
+    counts: bool,
     /// Seconds in the present part of a longer task.
     part: f32,
     quiet: f32,
@@ -862,6 +867,7 @@ fn key(name: &str) -> Option<KeyCode> {
         (KeyF, "f"),
         (KeyG, "g"),
         (KeyH, "h"),
+        (KeyJ, "j"),
         (KeyL, "l"),
         (KeyM, "m"),
         (KeyN, "n"),
@@ -958,6 +964,8 @@ struct Look<'w, 's> {
     folk: prowl::Folk<'w, 's>,
     tale: story::Tale<'w, 's>,
     showing: Res<'w, Showing>,
+    rewatch: Res<'w, oc_rewatch::wants::Showing>,
+    tape: Res<'w, oc_rewatch::wants::Taken>,
     films_off: ResMut<'w, FilmsOff>,
     feral: ResMut<'w, oc_wildlife::plugin::Wildlife>,
 }
@@ -1103,6 +1111,9 @@ fn act(
         }
         return;
     };
+    if let Some(table) = laps.2.as_mut().filter(|_| play.counts) {
+        table.close(now, true);
+    }
     let words: Vec<&str> = line.split_whitespace().collect();
     let number = |i: usize, otherwise: f32| words.get(i).and_then(|w| w.parse::<f32>().ok()).unwrap_or(otherwise);
     let word = |i: usize| words.get(i).copied().unwrap_or("");
@@ -1177,6 +1188,10 @@ fn act(
         }
         "state" => {
             play.status(&w, look.wallet.cash);
+            if let Some(each) = look.tape.took.checked_div(look.tape.frames) {
+                let (us, size) = (each.as_nanos() as f32 / 1000.0, look.tape.tape.size() / 1024);
+                play.say(w.clock.seconds, format!("TAPE {us:.1} us a frame over {} frames, {size} kB", look.tape.frames));
+            }
             done = Some(true);
         }
         "tap" => {
@@ -1843,6 +1858,25 @@ fn act(
             }
         }
         "costs" => match &mut laps.2 {
+            Some(table) if word(1) == "begin" => {
+                table.close(w.clock.seconds, false);
+                table.report();
+                play.counts = true;
+                done = Some(true);
+            }
+            Some(table) if word(1) == "end" => {
+                play.counts = false;
+                let mut report = table.report();
+                report["people"] = w.people.len().into();
+                report["cars"] = w.cars.len().into();
+                let told = std::fs::write(play.dir.join(format!("{}.json", word(2))), format!("{report:#}\n"));
+                let all = report["rows"].as_array().into_iter().flatten();
+                let all: f64 = all.filter_map(|r| r["ms"]["average"].as_f64()).sum();
+                let (people, cars) = (w.people.len(), w.cars.len());
+                let text = format!("COSTS of a frame of {}: {}, {all:.3} in all, {people} people, {cars} cars", report["frameMs"], word(2));
+                play.say(w.clock.seconds, text);
+                done = Some(told.is_ok());
+            }
             Some(table) => {
                 table.close(w.clock.seconds, !first);
                 if first || t > number(1, 6.0) {
@@ -1924,6 +1958,9 @@ fn act(
                 "stands" => w.cars.iter().any(|c| tipped == Some(c.id) && !c.lies),
                 "film" => look.showing.on,
                 "nofilm" => !look.showing.on,
+                // A crash replay has its picture, or is over.
+                "replay" => look.rewatch.picture.is_some(),
+                "noreplay" => !look.rewatch.on,
                 _ => true,
             };
             done = if so { Some(true) } else { (t > number(2, 30.0)).then_some(false) };
@@ -2388,6 +2425,7 @@ impl Plugin for PlayPlugin {
                 steer: 0.0,
                 behind: 0.0,
                 guard: false,
+                counts: false,
                 skip: false,
                 jump: None,
                 flips: 0,

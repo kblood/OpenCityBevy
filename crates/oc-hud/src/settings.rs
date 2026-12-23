@@ -95,6 +95,8 @@ pub struct Settings {
     pub fuel: bool,
     /// Index into [`SNOWS`].
     pub snow: usize,
+    /// After a crash or a jump the HUD says that it can be seen again. The key works without it too.
+    pub replays: bool,
     /// Kinds of marks the maps leave out, by their name in `view::ICONS`.
     pub hidden: Vec<String>,
     /// The places of the camera that were chosen last, of so many as [`VIEWS`] has.
@@ -141,6 +143,7 @@ impl Default for Settings {
             traffic_stops: true,
             fuel: true,
             snow: 1,
+            replays: true,
             hidden: Vec::new(),
             foot_view: 1,
             car_view: 1,
