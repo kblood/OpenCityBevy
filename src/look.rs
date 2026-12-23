@@ -1362,7 +1362,7 @@ mod tests {
         let snow = RETRO.split_once("fn snow_on(").unwrap().1;
         let crown = snow.split_once("if (code == CROWN) {").unwrap().1.split_once('}').unwrap().0;
         assert!(
-            !crown.contains("noise(")
+            !crown.contains("noise")
                 && !crown.contains("texture")
                 && snow.find("CROWN").unwrap() < snow.find("textureSampleLevel").unwrap()
         );

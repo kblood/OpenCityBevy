@@ -304,7 +304,7 @@ impl Looks {
         let wool = |k: usize| WOOL[(pick / 7 + k) % WOOL.len()];
         let hat = match self.hat {
             Some(h) if h.shape == HatShape::Beanie => Some(h),
-            _ if pick / 49 % 8 != 0 => Some(Hat { shape: HatShape::Beanie, colour: wool(0), band: wool(0) }),
+            _ if !(pick / 49).is_multiple_of(8) => Some(Hat { shape: HatShape::Beanie, colour: wool(0), band: wool(0) }),
             _ => None,
         };
         Looks {
@@ -315,7 +315,12 @@ impl Looks {
             trim: if thin { cloth } else { self.trim },
             legs: Legs::Trousers,
             leg_cloth: if self.legs == Legs::Trousers { self.leg_cloth } else { PLAINS[pick % PLAINS.len()] },
-            more: More { feet: Feet::default(), scarf: (pick / 11 % 4 != 0).then(|| wool(3)), gloves: Some(0x2a2b30), ..self.more },
+            more: More {
+                feet: Feet::default(),
+                scarf: (!(pick / 11).is_multiple_of(4)).then(|| wool(3)),
+                gloves: Some(0x2a2b30),
+                ..self.more
+            },
             ..self
         }
     }
