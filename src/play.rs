@@ -1056,7 +1056,10 @@ impl Play {
         if w.me.seated.is_some_and(|s| s.seat == 0) {
             // A gate is driven through, not to.
             let to = if gates { to + (to - w.at()).normalize_or_zero() * 25.0 } else { to };
-            if self.drive(w, hands, to, pace, !gates) {
+            // The street may end further from the place than a car can stand.
+            let ends = far < 110.0 && self.driver.line.last().is_some_and(|end| end.distance(w.at()) < 5.0);
+            let ends = ends && !gates && w.car().is_some_and(|c| c.velocity.length() < 0.5);
+            if self.drive(w, hands, to, pace, !gates) || ends {
                 self.quiet += w.dt;
                 if self.quiet > 4.0 {
                     // It stands as near as it can, and nothing happens: the rest on foot.

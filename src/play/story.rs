@@ -397,12 +397,25 @@ impl Told {
                     (off.dot(ahead), off.dot(right))
                 };
                 let on_foot = w.people.iter().filter(|p| !p.dead && p.seated.is_none()).map(place);
-                let crosses =
-                    on_foot.filter(|(along, side)| (0.0..9.0).contains(along) && side.abs() < 2.0).min_by(|a, b| a.0.total_cmp(&b.0));
+                let on_foot = on_foot.filter(|(along, side)| (0.0..9.0).contains(along) && side.abs() < 2.0);
+                // The same of a car that stands or drives right before the bumper, but not of the police.
+                let own = w.car().map(|c| (c.id, c.half));
+                let before = |c: &Wagon| {
+                    let (_, half) = own.filter(|(id, _)| *id != c.id && c.vehicle.keeper != Keeper::Police)?;
+                    let nose = Vec2::new(c.yaw.sin(), c.yaw.cos());
+                    let wide = |way: Vec2| nose.dot(way).abs() * c.half.z + nose.perp_dot(way).abs() * c.half.x;
+                    let off = flat(c.at - n.at);
+                    let (along, side) = (off.dot(ahead), off.dot(right));
+                    let near = along > 0.0 && along - wide(ahead) < half.z + 2.5 && side.abs() < wide(right) + half.x - 0.1;
+                    (near && (c.at.y - n.at.y).abs() < 2.0).then_some((along, side))
+                };
+                // Up to six seconds for whoever is in the way. Who sits or stands there for longer is passed: back a little, then round.
+                let passes = play.quiet > 6.0;
+                let manned = |c: &&Wagon| w.people.iter().any(|m| !m.dead && m.seated.is_some_and(|s| s.car == c.id));
+                let cars = w.cars.iter().filter(|c| passes || manned(c)).filter_map(before);
+                let crosses = on_foot.chain(cars).min_by(|a, b| a.0.total_cmp(&b.0));
                 let (goal, mut to) = (to, to);
                 if craft.is_none() && number(4, 5.0) < 10.0 {
-                    // Up to six seconds for whoever crosses. Who sits or stands there for longer is passed: back a little, then round.
-                    let passes = play.quiet > 6.0;
                     play.quiet = if passes || crosses.is_some() { play.quiet + w.dt } else { 0.0 };
                     match crosses {
                         Some(_) if !passes => {
@@ -446,9 +459,14 @@ impl Told {
                     } else {
                         play.part += w.dt;
                         if play.part > 4.0 {
+                            // An empty car is passed like one that waits for too long.
+                            let car = w.cars.iter().find(|c| before(c).is_some()).map(|c| c.id);
                             play.part = -2.0;
+                            if car.is_some() && number(4, 5.0) < 10.0 {
+                                (play.part, play.quiet) = (0.0, 6.1);
+                            }
                             let ahead = w.me.at + Vec3::new(ahead.x, 0.0, ahead.y) * 2.5;
-                            play.say(w.clock.seconds, format!("stands at {:.1} and backs off; {}", n.at.xz(), w.hit(None, ahead)));
+                            play.say(w.clock.seconds, format!("stands at {:.1} and backs off; {}", n.at.xz(), w.hit(car, ahead)));
                         }
                     }
                 }
