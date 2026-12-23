@@ -1,0 +1,242 @@
+# Every vehicle twice in one picture, from in front and from behind, by day: panes, posts, lamps, shut lines, stripes and what they mirror.
+# Then the motorcycles, and some at night with their lamps on. Under two minutes. docs/LOOK-REVIEW.md, "In other lanes' code".
+#   node scripts/smoke.mjs --play scripts/play/car-skins.txt --limit 200 --out test-results/car-skins
+wait 2
+tap backspace 3
+title off
+guard
+lines off
+size 2
+quality 2
+weather clear
+hour 13
+place -738.6 -8 90
+wait 3
+tap z
+reads 3 WIDE VIEW
+tap z
+reads 3 FIRST PERSON
+face -731.6 0.9 -8 1.5
+
+set car -732.4 -10.75 308 skarv_gt
+set car -732.4 -5.25 52 skarv_gt
+wait 0.5
+shot 01-skarv-gt
+sweep
+wait 0.2
+
+set car -732.4 -10.75 308 vireo_coupe
+set car -732.4 -5.25 52 vireo_coupe
+wait 0.5
+shot 02-vireo-coupe
+sweep
+wait 0.2
+
+set car -732.4 -10.75 308 mote_hatch
+set car -732.4 -5.25 52 mote_hatch
+wait 0.5
+shot 03-mote-hatch
+sweep
+wait 0.2
+
+set car -732.4 -10.75 308 linden_saloon
+set car -732.4 -5.25 52 linden_saloon
+wait 0.5
+shot 04-linden-saloon
+sweep
+wait 0.2
+
+set car -732.4 -10.75 308 halden_suv
+set car -732.4 -5.25 52 halden_suv
+wait 0.5
+shot 05-halden-suv
+sweep
+wait 0.2
+
+set car -730.1 -11.7 308 tolvan_box
+set car -730.1 -4.3 52 tolvan_box
+wait 0.5
+shot 06-tolvan-box
+sweep
+wait 0.2
+
+set car -732.4 -10.75 308 police_saloon
+set car -732.4 -5.25 52 police_saloon
+wait 0.5
+shot 07-police-saloon
+sweep
+wait 0.2
+
+set car -732.4 -10.75 308 city_taxi
+set car -732.4 -5.25 52 city_taxi
+wait 0.5
+shot 08-city-taxi
+sweep
+wait 0.2
+
+set car -730.1 -11.7 308 ambulance_van
+set car -730.1 -4.3 52 ambulance_van
+wait 0.5
+shot 09-ambulance-van
+sweep
+wait 0.2
+
+set car -728.1 -12.6 308 fire_engine
+set car -728.1 -3.4 52 fire_engine
+wait 0.5
+shot 10-fire-engine
+sweep
+wait 0.2
+
+set car -728.6 -12.2 308 tow_truck
+set car -728.6 -3.8 52 tow_truck
+wait 0.5
+shot 11-tow-truck
+sweep
+wait 0.2
+
+set car -725.1 -14.2 308 city_bus
+set car -725.1 -1.8 52 city_bus
+wait 0.5
+shot 12-city-bus
+sweep
+wait 0.2
+
+set car -730.6 -11.3 308 carter_van
+set car -730.6 -4.7 52 carter_van
+wait 0.5
+shot 13-carter-van
+sweep
+wait 0.2
+
+set car -729.1 -12.2 308 dray_box
+set car -729.1 -3.8 52 dray_box
+wait 0.5
+shot 14-dray-box
+sweep
+wait 0.2
+
+set car -732.4 -10.75 308 bobbin_city
+set car -732.4 -5.25 52 bobbin_city
+wait 0.5
+shot 15-bobbin-city
+sweep
+wait 0.2
+
+set car -732.4 -10.75 308 brannock_muscle
+set car -732.4 -5.25 52 brannock_muscle
+wait 0.5
+shot 16-brannock-muscle
+sweep
+wait 0.2
+
+set car -732.4 -10.75 308 merrow_sedan
+set car -732.4 -5.25 52 merrow_sedan
+wait 0.5
+shot 17-merrow-sedan
+sweep
+wait 0.2
+
+set car -732.4 -10.75 308 marlow_cabrio
+set car -732.4 -5.25 52 marlow_cabrio
+wait 0.5
+shot 18-marlow-cabrio
+sweep
+wait 0.2
+
+set car -732.4 -10.75 308 sirel_sport
+set car -732.4 -5.25 52 sirel_sport
+wait 0.5
+shot 19-sirel-sport
+sweep
+wait 0.2
+
+set car -732.4 -10.75 308 harrow_pickup
+set car -732.4 -5.25 52 harrow_pickup
+wait 0.5
+shot 20-harrow-pickup
+sweep
+wait 0.2
+
+set car -732.4 -10.75 308 tarn_offroad
+set car -732.4 -5.25 52 tarn_offroad
+wait 0.5
+shot 21-tarn-offroad
+sweep
+wait 0.2
+
+set car -731.1 -11.2 308 burdock_tractor
+set car -731.1 -4.8 52 burdock_tractor
+wait 0.5
+shot 22-burdock-tractor
+sweep
+wait 0.2
+
+set car -728.1 -12.4 308 army_truck
+set car -728.1 -3.6 52 army_truck
+wait 0.5
+shot 23-army-truck
+sweep
+wait 0.2
+
+set car -730.6 -11.3 308 army_scout
+set car -730.6 -4.7 52 army_scout
+wait 0.5
+shot 24-army-scout
+sweep
+wait 0.2
+
+set car -729.1 -12 308 army_tracked
+set car -729.1 -4 52 army_tracked
+wait 0.5
+shot 25-army-tracked
+sweep
+wait 0.2
+
+set car -733.0 -10.9 308 basalt_roadster
+set car -733.0 -9.0 52 drover_chopper
+set car -733.0 -7.0 308 pip_commuter
+set car -733.0 -5.1 52 wisp_scooter
+wait 0.5
+shot 26-motorcycles
+sweep
+wait 0.2
+
+# ---- at night, with somebody at the wheel
+hour 22.5
+set driver -732.4 -10.75 308 skarv_gt
+set driver -732.4 -5.25 52 skarv_gt
+wait 0.4
+shot 27-skarv-gt-night
+sweep
+wait 0.2
+
+set driver -732.4 -10.75 308 linden_saloon
+set driver -732.4 -5.25 52 linden_saloon
+wait 0.4
+shot 28-linden-saloon-night
+sweep
+wait 0.2
+
+set driver -732.4 -10.75 308 police_saloon
+set driver -732.4 -5.25 52 police_saloon
+wait 0.4
+shot 29-police-saloon-night
+sweep
+wait 0.2
+
+set driver -730.1 -11.7 308 ambulance_van
+set driver -730.1 -4.3 52 ambulance_van
+wait 0.4
+shot 30-ambulance-van-night
+sweep
+wait 0.2
+
+set driver -730.6 -11.3 308 carter_van
+set driver -730.6 -4.7 52 carter_van
+wait 0.4
+shot 31-carter-van-night
+sweep
+wait 0.2
+
+state

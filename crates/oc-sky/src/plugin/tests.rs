@@ -334,3 +334,74 @@ fn the_shader_of_the_sky_is_wanted_before_the_town_is_there() {
     let left: Vec<bool> = drawn.iter(world).map(|(_, warm)| warm).collect();
     assert_eq!(left, [false; 5], "the dome, the rain, the birds, what is far away and what moves");
 }
+
+/// Glows and streaks are blended with what lies behind them, letters and posts are not; in low quality and with outlines nothing is.
+#[test]
+fn what_shines_round_the_signs_is_blended_where_the_picture_may_cost_that() {
+    let mut app = app("sheer");
+    app.init_resource::<Assets<Mesh>>().init_resource::<Assets<Image>>().init_resource::<Assets<SkyMaterial>>().init_resource::<Live>();
+    let world = app.world_mut();
+    let mut streets = world.resource_mut::<Streets>();
+    let patches = &mut streets.signs.as_mut().unwrap().patches;
+    patches.at(Vec3::ONE).streak(Vec3::ONE, Vec3::X, 1.0, 3.0, [255, 0, 80]);
+    // Of each square: how many quads are solid and how many are not, and how far it reaches.
+    let squares: Vec<([usize; 2], Aabb)> = patches
+        .0
+        .values()
+        .map(|s| {
+            let sheer = s.colour.chunks(4).filter(|q| crate::mesh::code::SHEER.contains(&q[0][3])).count();
+            let (low, high) = s.bounds();
+            ([s.quads() - sheer, sheer], Aabb::from_min_max(low, high))
+        })
+        .collect();
+    let want = [0, 1].map(|k| squares.iter().map(|s| s.0[k]).sum::<usize>());
+    assert!(want.iter().all(|n| *n > 0), "{want:?}");
+    world.run_system_once(set_stage).unwrap();
+    let mut parts = world.query_filtered::<(&Mesh3d, &MeshMaterial3d<SkyMaterial>, &Aabb, Has<Sheer>), With<Patch>>();
+    let mut count = [0; 2];
+    for (drawn, _, bounds, sheer) in parts.iter(world) {
+        let mesh = world.resource::<Assets<Mesh>>().get(&drawn.0).unwrap();
+        count[sheer as usize] += mesh.indices().unwrap().len() / 6;
+        assert!(squares.iter().any(|s| s.1 == *bounds), "a streak itself has no size, so it goes by all of its square: {bounds:?}");
+    }
+    assert_eq!(count, want);
+    let filled = squares.iter().flat_map(|s| s.0).filter(|n| *n > 0).count();
+    assert_eq!(parts.iter(world).count(), filled, "one mesh for each part that has something");
+    let mut all = world.query_filtered::<Entity, With<Patch>>();
+    let mut tables: Vec<_> = all.iter(world).map(|e| world.entity(e).archetype().table_id()).collect();
+    tables.dedup();
+    assert_eq!(tables.len(), 1, "a table of its own for what is sheer would cost every frame");
+
+    for (quality, outline, soft) in [(2, false, true), (0, false, false), (1, false, true), (2, true, false)] {
+        world.insert_resource(Picture { quality, outline, ..default() });
+        world.run_system_once(draw).unwrap();
+        for (_, material, _, sheer) in parts.iter(world) {
+            let of = world.resource::<Assets<SkyMaterial>>().get(&material.0).unwrap();
+            assert_eq!(of.soft, sheer && soft, "quality {quality}, outlines {outline}");
+        }
+        let live = world.resource::<Live>();
+        assert_eq!([false, true].map(|soft| live.of(soft).rows[6].w), [0.0, 1.0], "the shader is told which of the two it is");
+        assert_eq!(live.of(true).rows[8].w, quality as f32, "and has the numbers of this frame");
+    }
+}
+
+/// Else the card would draw nothing with it.
+#[test]
+fn the_material_binds_what_the_shader_asks_for() {
+    let shader = include_str!("../../../../assets/sky/sky.wesl");
+    let entries = layout();
+    assert_eq!(shader.matches("@binding(").count(), entries.len());
+    for e in entries {
+        let asked = shader.split_once(&format!("@binding({})", e.binding)).expect("a binding too many").1;
+        let asked = asked.split(';').next().unwrap();
+        let fits = match e.ty {
+            BindingType::Buffer { min_binding_size, .. } => {
+                asked.contains("var<uniform>") && min_binding_size.map(|s| s.get()) == Some(BLOCK as u64 * 16)
+            }
+            BindingType::Texture { view_dimension: TextureViewDimension::D2, .. } => asked.contains("texture_2d<f32>"),
+            BindingType::Sampler(_) => asked.ends_with("sampler"),
+            _ => false,
+        };
+        assert!(fits, "{}: {asked}", e.binding);
+    }
+}

@@ -573,7 +573,7 @@ pub fn plan(
                     });
                     if unit.speed.abs() < 0.8 && aboard && (tried || unit.aside.is_none() && (there || stuck && need != Need::Medic)) {
                         unit.go.fresh();
-                        unit.aside = None;
+                        unit.on_foot = unit.aside.take().is_some();
                         unit.set(Duty::Work, now);
                     } else if unit.aside.is_some() {
                         // On its way there.

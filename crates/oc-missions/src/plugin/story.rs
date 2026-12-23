@@ -22,6 +22,9 @@ use std::{cmp::Ordering, collections::BTreeMap, sync::Arc};
 
 /// A failed mission waits this long to be tried again.
 const SECOND_CHANCE: f64 = 90.0;
+/// How often places at the kerb are looked after, and from how far. The city parks its cars from 150 m on.
+const PREPARES: f64 = 0.5;
+const PREPARES_FROM: f32 = 170.0;
 /// Below this speed a car may start a mission by standing in its ring.
 const SLOW: f32 = 4.0;
 /// A rival's boat leaves the player a chance.
@@ -368,7 +371,7 @@ fn enter(run: &Run, desk: &mut Desk, st: &mut Stage, hero: &Hero, check: Option<
         let (at, yaw) = if let Some(kept) = kept.filter(|_| driver.is_none()) {
             kept
         } else if let Some(at) = car.at.as_ref().and_then(|p| p.at(map)) {
-            (troupe.make_room(map, at, car.yaw, 5.0, st), car.yaw)
+            (troupe.make_room(map, at, car.yaw, st), car.yaw)
         } else if let Some(spot) = arrival(map, st, hero) {
             spot
         } else {
@@ -406,6 +409,33 @@ fn enter(run: &Run, desk: &mut Desk, st: &mut Stage, hero: &Hero, check: Option<
             let before = m.people.iter().take_while(|(other, _)| *other != id).filter(|(_, o)| o.aboard() == Some(car)).count();
             troupe.list.last_mut().expect("just made").seat = Some((entity, 1 + before as u8));
         }
+    }
+}
+
+/// The parked cars go that stand where cars of ours will: those of the missions that can be begun near by, of later goals of this one,
+/// and of the depots. From as far as cars are parked at all, so that the player hardly ever sees one go.
+pub fn prepare(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
+    if st.now() < desk.prepared {
+        return;
+    }
+    desk.prepared = st.now() + PREPARES;
+    let Desk { map, missions, done, shut, story, work, stands, troupe, .. } = desk;
+    let mut places: Vec<(Vec2, f32)> = Vec::new();
+    let mut add = |m: &Mission, from: &dyn Fn(usize) -> bool| {
+        let cars = m.cars.values().filter(|c| from(c.from));
+        places.extend(cars.filter_map(|c| Some((c.at.as_ref()?.at(map)?, c.yaw))));
+    };
+    if let Some(story) = story {
+        let goal = story.run.goal;
+        add(&story.run.mission, &|from| from > goal);
+    } else if work.is_none() {
+        let open = |m: &&Mission| !shut.contains(&m.id) && m.open(done);
+        let near = |m: &&Mission| m.start.at(map).is_some_and(|p| hero.off(p) < PREPARES_FROM);
+        missions.values().filter(near).filter(open).for_each(|m| add(m, &|from| from == 0));
+    }
+    places.extend(stands.iter().flat_map(|s| s.1.iter().copied().flatten()));
+    for (at, yaw) in places.into_iter().filter(|p| hero.off(p.0) < PREPARES_FROM) {
+        troupe.prepare(map, at, yaw, st);
     }
 }
 

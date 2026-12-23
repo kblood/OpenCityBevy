@@ -33,6 +33,8 @@ const PATIENCE: f64 = 8.0;
 /// Longer than anybody needs to get in, also past a driver who fights.
 const GRIP: f64 = 8.0;
 const WALK: f32 = 1.35;
+/// So long a parked car stays that has to make room while the player looks at it. Shorter than a mission waits for its cars.
+const LOOKS_AWAY: f64 = 3.0;
 /// So near its place a car looks whether the kerb is free there.
 const LOOKS: f32 = 35.0;
 
@@ -92,9 +94,16 @@ pub struct Extra {
 #[derive(Default)]
 pub struct Troupe {
     pub list: Vec<Extra>,
-    /// Parked cars we have asked for because one of ours comes in their place, and our cars that wait until they are gone.
-    giving_way: Vec<Entity>,
-    waiting: Vec<MakeCar>,
+    /// Parked cars that go because one of ours comes in their place; our cars that wait for it, and since when; and who sits in those.
+    giving_way: Vec<Parked>,
+    waiting: Vec<(f64, MakeCar)>,
+    with_them: Vec<MakePerson>,
+}
+struct Parked {
+    car: Entity,
+    since: f64,
+    /// We have asked core for it.
+    asked: bool,
 }
 
 pub struct NewPerson<'a> {
@@ -122,31 +131,77 @@ impl Troupe {
         let entity = st.commands.spawn_empty().id();
         let mut at = st.ground(new.at);
         at.y = new.height.unwrap_or(at.y);
-        st.make_person.write(MakePerson { entity, owner: MISSIONS, role: new.role, seed: new.seed, at, yaw: new.yaw });
+        let make = MakePerson { entity, owner: MISSIONS, role: new.role, seed: new.seed, at, yaw: new.yaw };
+        // Who drives a car of ours stands in its place for a moment.
+        if self.waiting.iter().any(|(_, car)| flat(car.at).distance(new.at) < 1.0) {
+            self.with_them.push(make);
+        } else {
+            st.make_person.write(make);
+        }
         let mut extra = Extra::new(entity, job, new.id, false, new.yaw, st.now());
         extra.weapon = new.weapon.map(Into::into);
         self.list.push(extra);
         entity
     }
 
-    /// Makes room for a new car at the kerb: at `p` itself, where the city's parked cars give way, or beside it when somebody else's car
-    /// stands within `metres`. By day a street is parked full, and there would be no place left but where roads cross.
-    pub fn make_room(&mut self, map: &Map, p: Vec2, yaw: f32, metres: f32, st: &mut Stage) -> Vec2 {
-        let way = forward(yaw);
-        let taken = |q: Vec2| st.vehicles_at().any(|(e, at)| at.distance(q) < metres && !st.parked(e));
-        let place = map.free_place(&st.town.solids, p, way, taken);
-        // Room for a truck, and for a car to pull out.
-        let in_it = |body: &Body| {
-            let (off, along) = (flat(body.at) - place, forward(body.yaw).dot(way).abs());
-            let across = (1.0 - along * along).max(0.0).sqrt();
-            let half = Vec2::new(body.half.z * along + body.half.x * across, body.half.x * along + body.half.z * across);
-            off.dot(way).abs() < 4.0 + half.x && off.perp_dot(way).abs() < 1.3 + half.y
-        };
-        let gone: Vec<Entity> = st.bodies.iter().filter(|b| st.parked(b.0) && in_it(b.1)).map(|b| b.0).collect();
-        // They have to be ours before we may take them away.
-        st.release.write_batch(gone.iter().map(|&entity| Release { entity, to: MISSIONS }));
-        self.giving_way.extend(gone);
+    /// Makes room for a new car at the kerb, and says where it is. What is in the way there goes in [`Troupe::make_way`].
+    pub fn make_room(&mut self, map: &Map, p: Vec2, yaw: f32, st: &mut Stage) -> Vec2 {
+        let (place, gone) = st.room(map, p, yaw);
+        self.giving_way.extend(gone.into_iter().map(|car| Parked { car, since: st.now(), asked: false }));
         place
+    }
+
+    /// The same for a car that comes later: only parked cars the player does not see go, and all of that is done long before.
+    pub fn prepare(&mut self, map: &Map, p: Vec2, yaw: f32, st: &mut Stage) {
+        let (place, gone) = st.room(map, p, yaw);
+        if place == p && !gone.iter().any(|car| st.sees_car(*car)) {
+            for car in gone {
+                st.release.write(Release { entity: car, to: MISSIONS });
+                self.giving_way.push(Parked { car, since: st.now(), asked: true });
+            }
+        }
+    }
+
+    /// Parked cars go when the player does not look, or after a moment all the same. They have to be ours before we may take them
+    /// away. Then our cars come that have waited for it, and whoever is with them.
+    fn make_way(&mut self, st: &mut Stage) {
+        let now = st.now();
+        self.giving_way.retain_mut(|p| {
+            let Some(owner) = st.bodies.get(p.car).ok().and_then(|b| b.5).map(|o| o.0) else { return false };
+            if p.asked && owner == MISSIONS {
+                st.commands.entity(p.car).try_despawn();
+                return false;
+            }
+            // Somebody has got into it.
+            if owner != PARKED || st.vehicles.get(p.car).is_ok_and(|v| v.seats.iter().any(Option::is_some)) {
+                return false;
+            }
+            if !p.asked && (now - p.since > LOOKS_AWAY || !st.sees_car(p.car)) {
+                p.asked = true;
+                st.release.write(Release { entity: p.car, to: MISSIONS });
+            }
+            true
+        });
+        // Ours come all the same when nobody hands a parked one over.
+        let late = self.waiting.iter().any(|(since, _)| now - since > LOOKS_AWAY + 1.0);
+        if self.waiting.is_empty() || !self.giving_way.is_empty() && !late {
+            return;
+        }
+        let coming = |entity: Entity| self.list.iter().any(|e| e.entity == entity && e.leaving.is_none());
+        self.waiting.retain(|(since, m)| {
+            if !coming(m.entity) {
+                return false;
+            }
+            // Not into somebody who has just stopped there.
+            let wait = now - since < LOOKS_AWAY + 1.0 && st.car_near(flat(m.at), 2.5);
+            if !wait {
+                st.make_car.write(m.clone());
+            }
+            wait
+        });
+        if self.waiting.is_empty() {
+            st.make_person.write_batch(self.with_them.drain(..).filter(|m| coming(m.entity)));
+        }
     }
 
     pub fn car(&mut self, job: Job, new: NewCar, st: &mut Stage) -> Entity {
@@ -178,7 +233,7 @@ impl Troupe {
         if self.giving_way.is_empty() {
             st.make_car.write(make);
         } else {
-            self.waiting.push(make);
+            self.waiting.push((st.now(), make));
         }
         let mut extra = Extra::new(entity, job, new.id, true, new.yaw, st.now());
         extra.boat = sea::is_boat(new.model);
@@ -263,18 +318,7 @@ impl Troupe {
                 (e.taken, e.gripped) = (Some(now), None);
             }
         }
-        self.giving_way.retain(|car| {
-            let owner = st.bodies.get(*car).ok().and_then(|b| b.5).map(|o| o.0);
-            if owner == Some(MISSIONS) {
-                st.commands.entity(*car).try_despawn();
-            }
-            // Core has not answered yet.
-            owner == Some(PARKED)
-        });
-        if self.giving_way.is_empty() {
-            let wanted = |m: &MakeCar| self.list.iter().any(|e| e.entity == m.entity);
-            st.make_car.write_batch(self.waiting.drain(..).filter(wanted));
-        }
+        self.make_way(st);
         let ours: Vec<Entity> = self.list.iter().map(|e| e.entity).collect();
         self.list.retain_mut(|e| {
             let Ok((_, body, _, seated, dead, owner, _)) = st.bodies.get(e.entity) else {

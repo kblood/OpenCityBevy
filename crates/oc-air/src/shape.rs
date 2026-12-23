@@ -75,6 +75,10 @@ impl Shape {
         }
     }
 
+    /// Whether one sees through some of it: glass, or turning blades.
+    pub fn is_sheer(&self) -> bool {
+        self.colour.iter().any(|c| matches!(c[3], PANE | DISC))
+    }
     pub fn bounds(&self) -> (Vec3, Vec3) {
         self.at.iter().fold((Vec3::MAX, Vec3::MIN), |(l, h), p| (l.min(Vec3::from(*p)), h.max(Vec3::from(*p))))
     }
@@ -349,6 +353,7 @@ mod tests {
                 let radius = p.vertices.iter().map(reach).fold(0.0, f32::max);
                 assert!(disc.iter().all(|i| (Vec3::from(s.at[*i]).length() - radius * 2f32.sqrt()).abs() < 0.1), "{id}");
             }
+            assert!(parts.iter().all(|p| p.shape(Some(15)).is_sheer() == (p.is_blur() || p.name == "glass")), "{id}");
             let s = parts[0].shape(Some(15));
             assert!(s.index.len() > 1000 && s.normal[0][3] == 15 && s.colour[0][3] == SKIN, "{id}");
             assert!(!stand_in(&spec)[0].vertices.is_empty());

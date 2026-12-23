@@ -476,6 +476,15 @@ impl Map {
             || self.bus_stops.iter().any(|s| s.distance(p) < 8.0)
     }
 
+    /// Where a new car comes to stand at the kerb, and which of `cars` have to go first: at `p` itself, where parked cars give way, or
+    /// beside it when somebody else's car stands there. By day a street may be parked full, with no place left but where roads cross.
+    pub fn room(&self, solids: &World, p: Vec2, way: Vec2, cars: &[Standing]) -> (Vec2, Vec<usize>) {
+        let place = self.free_place(solids, p, way, |q| cars.iter().any(|c| !c.parked && c.reaches(q, way, 2.8)));
+        // Room for a truck, and for a car to pull out.
+        let gone = cars.iter().enumerate().filter(|(_, c)| c.parked && c.reaches(place, way, 4.0));
+        (place, gone.map(|(i, _)| i).collect())
+    }
+
     /// A free place for a car near `p`: `p` itself, or the nearest one along `way` that `taken` leaves free, where no tree or lamp
     /// stands and where the car is not in the way. When there is none within 26 m, on along the same street up to 52 m, and then
     /// rather in the way than nowhere.
@@ -573,6 +582,27 @@ pub fn bus_stops(city: &City) -> Vec<Vec2> {
     let boxes = city.tiles.iter().flat_map(|t| &t.boxes);
     let roofs = boxes.filter(|b| is(b.size[0], 1.91) && is(b.size[1], 0.08) && is(b.size[2], 4.44) && b.centre[1] < 4.0);
     roofs.map(|b| Vec2::new(b.centre[0], b.centre[2])).collect()
+}
+
+/// A car that is there already.
+#[derive(Clone, Copy, Debug)]
+pub struct Standing {
+    pub at: Vec2,
+    /// Where its nose points.
+    pub way: Vec2,
+    /// Half its width and half its length.
+    pub half: Vec2,
+    /// One of the city's parked cars, which nobody has touched.
+    pub parked: bool,
+}
+impl Standing {
+    /// Whether it reaches into a place at the kerb, `long` metres before and behind its middle. What drives by in the lane does not.
+    fn reaches(&self, place: Vec2, way: Vec2, long: f32) -> bool {
+        let (off, along) = (self.at - place, self.way.dot(way).abs().min(1.0));
+        let across = (1.0 - along * along).sqrt();
+        off.dot(way).abs() < long + self.half.y * along + self.half.x * across
+            && off.perp_dot(way).abs() < 1.3 + self.half.x * along + self.half.y * across
+    }
 }
 
 /// Whether a car stands free at a place.

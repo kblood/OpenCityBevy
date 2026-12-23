@@ -391,9 +391,24 @@ fn what_is_blended_is_drawn_from_the_back_and_marks_first() {
         all
     };
     assert_eq!(whole(&out.index), whole(&before), "the same triangles");
-    // Every branch that lets something through asks the same two functions, and what the card blends is only what moves.
+    // Of what stays where it is the solid part is drawn as ever.
+    let mut patch = Shape::default();
+    for (x, code) in [(1.0, code::SIGN), (2.0, code::NIGHT), (3.0, code::LIT), (4.0, code::MIRROR), (5.0, code::PUFF)] {
+        patch.quad([Vec3::X * x; 4], Vec3::Y, [0.0; 4], Paint::new(0xffffff, code));
+    }
+    let sheer = patch.take_sheer();
+    for (shape, xs) in [(&patch, vec![1.0, 3.0]), (&sheer, vec![2.0, 4.0, 5.0])] {
+        assert_eq!(shape.at.chunks(4).map(|q| q[0][0]).collect::<Vec<_>>(), xs);
+        assert_eq!(shape.index, (0..xs.len() as u32).flat_map(|q| [0, 1, 2, 0, 2, 3].map(|k| 4 * q + k)).collect::<Vec<_>>());
+        assert!([shape.at.len(), shape.normal.len(), shape.uv.len(), shape.colour.len()] == [4 * xs.len(); 4]);
+    }
+    // Every branch that lets something through asks the same two functions, and has its code in the list.
     let body = SKY.split_once("@fragment").unwrap().1;
     assert_eq!((body.matches("if (left_out(").count(), body.matches("return sheer(").count()), (4, 4));
+    assert!(["MIRROR)", "GLOW || in.code == NIGHT)", "PUFF || in.code == MARK)", "MIST)"].iter().all(|c| {
+        let (_, branch) = body.split_once(&format!("    if (in.code == {c} {{\n")).unwrap();
+        branch.split_once("\n    }\n").unwrap().0.contains("return sheer(")
+    }));
     assert!(SKY.contains("select(threshold > cover, (cover < 0.004), (look.grid.w > 0.5))"));
 }
 
@@ -911,7 +926,7 @@ fn mirrored_signs_of_a_row_lie_side_by_side() {
     let streaks = SKY.split_once("if (in.code == MIRROR) {").unwrap().1.split_once("if (in.code == RAIN)").unwrap().0;
     assert!(streaks.contains("noise(in.world.xz") && streaks.find("if (water)").unwrap() < streaks.find("sin(").unwrap());
     let cone = RETRO.split_once("if (in.code == CONE) {").unwrap().1.split_once("if (in.code == HALO)").unwrap().0;
-    assert!(cone.contains("let near = smoothstep(6.0, 20.0, distance);") && cone.contains("* night * near;"));
+    assert!(cone.contains("let near = smoothstep(6.0, 20.0, distance);") && cone.contains("let bright = shaft * near;"));
 }
 
 #[test]
@@ -1073,7 +1088,7 @@ fn the_three_qualities_differ() {
     assert!(RETRO.contains("look.beam_dir.w > 0.5") && RETRO.contains("look.wet.w > 0.5") && SKY.contains("look.beam_dir.w > 1.5"));
     // The cheapest one has no light in the air, no cloud shadows on land or water and no uneven walls, and only grass is looked up
     // twice: that pays for the light of the signs, which it has too.
-    assert!(RETRO.contains("if (!stands || look.lamps.x <= 0.0 || look.beam_dir.w < 0.5) {"));
+    assert!(RETRO.contains("if (look.lamps.x <= 0.0 || look.beam_dir.w < 0.5) {"));
     assert!(RETRO.contains("look.disc.w > 0.0 && rich > 0.5") && WATER.contains("look.disc.w > 0.0 && look.beam_dir.w > 0.5"));
     let wall = RETRO.split_once("in.layer >= 5u && in.layer <= 7u").unwrap().1;
     assert!(wall.find("rich > 0.5").unwrap() < wall.find("noise(").unwrap());

@@ -425,18 +425,27 @@ mod tests {
     }
 
     /// How an officer on foot leaves the army's fight round `middle` with the suspect at `spot`: seconds until out, if ever, and
-    /// how much nearer to the middle the way led. `looks` at the ways first, or goes to any place where one can stand.
-    fn leaves(solids: &Solids, middle: Vec2, spot: Vec2, mut at: Vec2, looks: bool) -> (Option<f32>, f32) {
+    /// how much nearer to the middle the way led. `looks` at the ways first, or goes to any place where one can stand. `slides` along
+    /// walls with the walk that everybody in the game has, or stops dead at each corner that is touched.
+    fn leaves(solids: &Solids, middle: Vec2, spot: Vec2, mut at: Vec2, looks: bool, slides: bool) -> (Option<f32>, f32) {
         const DT: f32 = 1.0 / 15.0;
         let (start, mut deeper, mut walker) = (at.distance(middle), 0.0_f32, nav::Walker::default());
+        let mut legs = crate::player::Walker::new(Vec3::new(at.x, solids.ground(at, 0.6, 0.1), at.y), 0.0);
         for i in 0..225 {
-            let (feet, time) = (Vec3::new(at.x, 0.0, at.y), i as f32 * DT);
+            let (feet, time) = (if slides { legs.position } else { Vec3::new(at.x, 0.0, at.y) }, i as f32 * DT);
             let good = |q: Vec2| nav::stands(solids, 0.0, q, &[]);
             let to = force::make_way(&[(middle, 26.0)], at, spot, good, |q| looks && nav::clear(solids, feet, q, &[]));
             let Some(to) = to.filter(|to| *to != at) else { return (Some(time), deeper) };
             let way = walker.way(solids, &[], feet, solids.ashore(to), 10.0 + f64::from(time), DT, &mut 1);
-            let next = at + way * oc_police::officer::RUN * DT;
-            at = if good(next) { next } else { at };
+            let run = way * oc_police::officer::RUN;
+            if slides {
+                for _ in 0..2 {
+                    legs.go(run, None, false, solids.into(), DT / 2.0);
+                }
+                at = Vec2::new(legs.position.x, legs.position.z);
+            } else if good(at + run * DT) {
+                at += run * DT;
+            }
             deeper = deeper.max(start - at.distance(middle));
         }
         (None, deeper)
@@ -461,21 +470,22 @@ mod tests {
             let round = (0..10).map(|k| (middle, spot, middle + Vec2::from_angle(k as f32 * 2.4) * (5.0 + 2.0 * k as f32)));
             cases.extend(round.filter(|c| [c.1, c.2].iter().all(|q| nav::stands(&solids, 0.0, *q, &[]))));
         }
-        let [any, looks] = [false, true].map(|looks| {
-            let ways: Vec<_> = cases.iter().map(|(middle, spot, at)| leaves(&solids, *middle, *spot, *at, looks)).collect();
+        let [_, _, any, looks] = [(false, false), (true, false), (false, true), (true, true)].map(|(looks, slides)| {
+            let ways: Vec<_> = cases.iter().map(|(middle, spot, at)| leaves(&solids, *middle, *spot, *at, looks, slides)).collect();
             let (never, deep) = (ways.iter().filter(|w| w.0.is_none()).count(), ways.iter().filter(|w| w.1 > 5.0).count());
             let mean = ways.iter().filter_map(|w| w.0).sum::<f32>() / (ways.len() - never).max(1) as f32;
             // Past the test's own capture: the numbers belong into every log.
             let _ = writeln!(
                 std::io::stderr(),
-                "officers leave a fight, look first {looks}: {} of them, {deep} over 5 m deeper in, {never} not out after 15 s, mean \
-                 {mean:.1} s; the first three {:.1?}",
+                "officers leave a fight, look first {looks}, slide {slides}: {} of them, {deep} over 5 m deeper in, {never} not out \
+                 after 15 s, mean {mean:.1} s; the first three {:.1?}",
                 ways.len(),
                 &ways[..3]
             );
             (deep, never)
         });
         assert!(cases.len() > 100, "{} cases", cases.len());
+        // As everybody walks in the game. Those who stop dead at each corner are only for the log: most of them hang on to one.
         assert!(looks.0 < any.0 && looks.1 <= any.1, "{looks:?} instead of {any:?}");
     }
 }

@@ -2,7 +2,7 @@
 //! spike strips, and the rings of the missions.
 
 use super::{
-    copter,
+    copter, lamplight,
     scenes::Moves,
     solids::{Asked, Block, Hidden},
 };
@@ -76,13 +76,10 @@ fn street(
     }
 }
 
-/// How far the middle of a solid may be from the thing it stands for, in centimetres.
-const NEAR: i32 = 35;
-
 /// What lies broken is not drawn standing.
 fn break_things(hidden: Res<Hidden>, mut things: Query<(&Thing, &mut Patch)>) {
     for (thing, mut patch) in &mut things {
-        let gone = hidden.0.iter().any(|at| at.distance_squared(thing.0) < NEAR * NEAR);
+        let gone = hidden.has(thing.0);
         if patch.gone != gone {
             patch.gone = gone;
         }
@@ -278,6 +275,9 @@ impl Plugin for ShapesPlugin {
                 debris,
                 police,
                 (copter::pad, copter::draw),
+                (lamplight::hang, lamplight::go_out.run_if(resource_exists_and_changed::<Hidden>), lamplight::shine)
+                    .chain()
+                    .after(oc_sky::plugin::Lit),
                 rings.run_if(resource_exists::<Rings>),
             )
                 .in_set(Phase::Show)

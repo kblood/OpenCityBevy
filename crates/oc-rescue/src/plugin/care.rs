@@ -3,7 +3,8 @@
 use super::{Duty, Hand, Job, LENT, Out, PEOPLE, Rescue, Task, Unit, Work, spot, upon};
 use crate::{Plan, ahead, calls::Need, care, flat, right, wants::Stretcher, yaw_of};
 use bevy::prelude::*;
-use oc_contract::{Body, Clock, Dead, GetOut, Health, Release, Role, Town};
+use oc_city::collide::World as Solids;
+use oc_contract::{Body, Clock, Dead, GetOut, Health, Release, Role, Town, Walk};
 
 /// How many they take along.
 const BEDS: u8 = 2;
@@ -11,6 +12,8 @@ const BEDS: u8 = 2;
 const ROUND: f32 = 40.0;
 /// Nobody is pushed further than this on the stretcher: they are helped where they lie.
 const PUSHES: f32 = 60.0;
+/// Whoever has further to go takes the stretcher along at once, instead of coming back for it.
+const AFAR: f32 = 26.0;
 /// Seconds on their knees, to lift somebody over, and to push the stretcher in.
 const HELPS: f64 = 6.0;
 const LIFTS: f64 = 2.4;
@@ -19,6 +22,10 @@ const STOWS: f64 = 1.4;
 const PATIENCE: f64 = 18.0;
 /// The stretcher rolls this far ahead of whoever pushes it.
 const PUSHED: f32 = 1.45;
+/// It never moves faster than this, m/s, whatever they do.
+const ROLLS: f32 = 6.0;
+/// Seconds more for each metre they push it.
+const PER_METRE: f64 = 0.7;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Step {
@@ -30,6 +37,8 @@ enum Step {
     Bring,
     Lift,
     Carry,
+    /// Nobody lies on it, and it goes back into the ambulance.
+    Return,
     Stow,
     /// The patient is on their feet.
     Up,
@@ -48,7 +57,11 @@ pub struct Care {
     step: Step,
     since: f64,
     up: bool,
+    /// They still have to take the stretcher out before they go.
+    takes: bool,
     stretcher: Option<Entity>,
+    /// Somebody pushes it.
+    rolls: bool,
     /// Where the stretcher is.
     bed: (Vec2, f32),
 }
@@ -64,12 +77,34 @@ impl Care {
     fn next(&mut self, step: Step, now: f64) {
         (self.step, self.since) = (step, now);
     }
-    /// They have to leave it as it is.
-    pub fn stop(self, out: &mut Out, r: &mut Rescue) {
-        r.litter.extend(self.stretcher);
-        if self.ours && !matches!(self.step, Step::Carry | Step::Stow) {
+    fn let_go(&mut self, out: &mut Out) {
+        if std::mem::take(&mut self.ours) && !matches!(self.step, Step::Carry | Step::Stow) {
             out.release.write(Release { entity: self.patient, to: self.owner });
         }
+    }
+    /// They have to leave it as it is.
+    pub fn stop(mut self, out: &mut Out, r: &mut Rescue) {
+        r.litter.extend(self.stretcher);
+        self.let_go(out);
+    }
+    /// Nothing more to do for this patient. A stretcher that is still out there goes back first.
+    fn over(mut self, out: &mut Out, now: f64) -> Work {
+        self.let_go(out);
+        if self.stretcher.is_none() {
+            return Work::None;
+        }
+        self.rolls = true;
+        self.next(Step::Return, now);
+        Work::Care(self)
+    }
+    /// The stretcher comes out of the rear doors.
+    fn take_out(&mut self, commands: &mut Commands, out: &mut Out, solids: &Solids, van: &Plan, ground: f32) {
+        self.bed = (doors(van, 1.6), yaw_of(self.at - van.at));
+        let at = upon(solids, self.bed.0, ground);
+        let bed = Body { at, yaw: self.bed.1, velocity: Vec3::ZERO, half: Vec3::new(0.31, 0.45, 1.0) };
+        self.stretcher = Some(commands.spawn((bed, Stretcher::default())).id());
+        (self.takes, self.rolls) = (false, true);
+        out.noise("door", at);
     }
 }
 
@@ -101,15 +136,29 @@ fn begin(r: &mut Rescue, unit: &mut Unit, van: &Plan, hands: &Query<&mut Hand>, 
     unit.job = Some(Job { who: next, at: lies.at });
     let fallen = r.fallen.get(&next).copied();
     let (cause, long) = fallen.map_or((care::Cause::Shot, 60.0), |f| (f.cause, (now - f.since) as f32));
-    let far = van.at.distance(flat(lies.at)) > PUSHES;
-    let up = (care::gets_up(cause, long, r.dice.unit()) || far) && lies.role != Role::Criminal;
+    let far = van.at.distance(flat(lies.at));
+    let up = (care::gets_up(cause, long, r.dice.unit()) || far > PUSHES) && lies.role != Role::Criminal;
     // One of our own goes back to work: the crowd would only pull them the other way.
     let own = lies.role == Role::Medic || hands.contains(next);
     // Whoever drove or stood about for others walks on as one of the crowd.
     let owner = if (lies.owner == super::RESCUE || LENT.contains(&lies.owner)) && !own { PEOPLE } else { lies.owner };
     let bed = (doors(van, 1.4), van.yaw);
     let (at, sits) = (flat(lies.at), lies.car.is_some());
-    Some(Care { patient: next, at, owner, ours: false, sits, ask_at: now, step: Step::Walk, since: now, up, stretcher: None, bed })
+    Some(Care {
+        patient: next,
+        at,
+        owner,
+        ours: false,
+        sits,
+        ask_at: now,
+        step: Step::Walk,
+        since: now,
+        up,
+        takes: unit.on_foot || far > AFAR,
+        stretcher: None,
+        rolls: false,
+        bed,
+    })
 }
 
 pub fn work(
@@ -122,6 +171,7 @@ pub fn work(
     mut hands: Query<&mut Hand>,
     mut patients: Query<&mut Health>,
     mut beds: Query<(&mut Body, &mut Stretcher)>,
+    walks: Query<&Walk, With<Hand>>,
 ) {
     let r = &mut *rescue;
     let now = clock.seconds;
@@ -143,11 +193,11 @@ pub fn work(
             },
         };
         let lies = r.person(c.patient).copied();
-        let waiting = !matches!(c.step, Step::Carry | Step::Stow | Step::Up);
+        let waiting = !matches!(c.step, Step::Carry | Step::Return | Step::Stow | Step::Up);
         if waiting && lies.is_none_or(|f| !f.dead) {
             // Taken away or up again without us.
             unit.job = None;
-            c.stop(&mut out, r);
+            unit.work = c.over(&mut out, now);
             continue;
         }
         if let Some(f) = lies.filter(|_| c.step == Step::Walk) {
@@ -173,19 +223,42 @@ pub fn work(
         let across = right(yaw_of((c.at - van.at).normalize_or(Vec2::Y)));
         let sides = [c.at + across * 0.85, c.at - across * 0.85];
         let kneel = |i: usize| Task::Kneel { to: sides[i], facing: c.at };
+        // Whoever pushes the stretcher stops there with it.
+        let behind = sides[1] - across * 1.9;
         let ground = body.at.y;
         let mut done = false;
         match c.step {
             Step::Walk => {
-                order(lead, Task::Go { to: sides[0], run: true });
-                if other != lead {
-                    order(other, Task::Go { to: sides[1], run: true });
+                let back = doors(&van, 0.9);
+                if c.takes && far(other, back) < 1.3 {
+                    c.take_out(&mut commands, &mut out, &town.solids, &van, ground);
                 }
-                let near = far(lead, c.at) < 1.5 || other != lead && far(other, c.at) < 1.5;
+                // Without it, if they do not get there.
+                c.takes &= waited < PATIENCE;
+                let to = if c.takes {
+                    back
+                } else if c.rolls {
+                    behind
+                } else {
+                    sides[1]
+                };
+                // One alone does it all.
+                if other != lead || !c.takes && !c.rolls {
+                    order(lead, Task::Go { to: sides[0], run: true });
+                }
+                if other != lead || c.takes || c.rolls {
+                    order(other, Task::Go { to, run: true });
+                }
+                let near = far(lead, c.at) < 1.5 || far(other, c.at) < if c.rolls { 3.2 } else { 1.5 };
                 if near && !c.sits {
-                    c.ours = true;
+                    (c.ours, c.takes) = (true, false);
                     out.release.write(Release { entity: c.patient, to: super::RESCUE });
-                    out.says("Medic", if c.up { "Can you hear me? Stay with us." } else { "This one comes with us. Get the stretcher!" });
+                    let text = match (c.up, c.rolls) {
+                        (true, _) => "Can you hear me? Stay with us.",
+                        (false, true) => "This one comes with us. On the stretcher!",
+                        (false, false) => "This one comes with us. Get the stretcher!",
+                    };
+                    out.says("Medic", text);
                     c.next(Step::Help, now);
                 } else if waited > patience + van.at.distance(c.at) as f64 * 0.6 {
                     // Twice as long as they run, from where they got out: what is still to go shrinks faster than time passes.
@@ -199,7 +272,11 @@ pub fn work(
             }
             Step::Help => {
                 order(lead, kneel(0));
-                if other != lead {
+                // Until it stands beside them, it needs somebody.
+                c.rolls &= other != lead && far(other, behind) > 0.7;
+                if c.rolls {
+                    order(other, Task::Go { to: behind, run: true });
+                } else if other != lead {
                     order(other, kneel(1));
                 }
                 if c.up && waited > HELPS {
@@ -210,7 +287,7 @@ pub fn work(
                     out.says("Medic", "There you are. Slowly now.");
                     c.next(Step::Up, now);
                 } else if !c.up && waited > HELPS * 0.4 {
-                    c.next(Step::Fetch, now);
+                    c.next(if c.stretcher.is_some() { Step::Bring } else { Step::Fetch }, now);
                 }
             }
             Step::Up => {
@@ -227,12 +304,7 @@ pub fn work(
                 order(lead, kneel(0));
                 order(other, Task::Go { to, run: true });
                 if far(other, to) < 1.3 || waited > patience {
-                    c.bed = (doors(&van, 1.6), yaw_of(c.at - van.at));
-                    let at = upon(&town.solids, c.bed.0, ground);
-                    let half = Vec3::new(0.31, 0.45, 1.0);
-                    let bed = (Body { at, yaw: c.bed.1, velocity: Vec3::ZERO, half }, Stretcher::default());
-                    c.stretcher = Some(commands.spawn(bed).id());
-                    out.noise("door", at);
+                    c.take_out(&mut commands, &mut out, &town.solids, &van, ground);
                     c.next(Step::Bring, now);
                 }
             }
@@ -244,6 +316,7 @@ pub fn work(
                 let bed_there = c.bed.0.distance(c.at) < 1.9;
                 if far(other, to) < 0.7 || bed_there && far(other, c.at) < 2.4 || waited > patience + 10.0 {
                     c.bed = (c.at - across * 1.0, yaw_of(across) + std::f32::consts::FRAC_PI_2);
+                    c.rolls = false;
                     c.next(Step::Lift, now);
                 }
             }
@@ -261,17 +334,23 @@ pub fn work(
                     // From here on the patient is what lies on the stretcher.
                     commands.entity(c.patient).try_despawn();
                     unit.job = None;
+                    c.rolls = true;
                     c.next(Step::Carry, now);
                 }
             }
-            Step::Carry => {
+            Step::Carry | Step::Return => {
                 let to = doors(&van, 2.6);
-                order(other, Task::Go { to, run: false });
+                let run = c.step == Step::Return;
+                order(other, Task::Go { to, run });
                 if other != lead {
-                    order(lead, Task::Go { to: to + right(van.yaw) * 1.1, run: false });
+                    order(lead, Task::Go { to: to + right(van.yaw) * 1.1, run });
                 }
-                if far(other, to) < 0.8 || waited > patience + 14.0 {
+                let long = van.at.distance(c.at) as f64 * PER_METRE;
+                // With a car close behind the ambulance they get only so near.
+                let there = far(other, to) < if waited > 5.0 + long { 3.5 } else { 0.8 };
+                if there || waited > patience + 14.0 + long {
                     c.bed = (doors(&van, 1.05), van.yaw);
+                    c.rolls = false;
                     c.next(Step::Stow, now);
                 }
             }
@@ -279,29 +358,35 @@ pub fn work(
                 order(other, Task::Handle { to: doors(&van, 2.4), facing: van.at });
                 if waited > STOWS {
                     if let Some(bed) = c.stretcher.take() {
+                        unit.carried += u8::from(beds.get(bed).is_ok_and(|b| b.1.loaded));
                         commands.entity(bed).try_despawn();
                     }
                     out.noise("door", body.at);
-                    unit.carried += 1;
                     done = true;
                 }
             }
         }
         // Whoever pushes has the stretcher before them.
-        if matches!(c.step, Step::Bring | Step::Carry)
+        if c.rolls
             && let Some(p) = spot(r, other)
         {
-            let to = match c.step {
-                Step::Bring => c.at,
-                _ => van.at,
+            // What it points to in the end, and how near to where they stop it turns there.
+            let (to, stop, near) = match c.step {
+                Step::Carry | Step::Return => (van.at, doors(&van, 2.6), 2.0),
+                _ => (c.at, c.at, 4.0),
             };
-            let way = (to - p).normalize_or(ahead(c.bed.1));
+            let walk = walks.get(other).map_or(Vec2::ZERO, |w| w.way * w.speed);
+            // On a long way it goes round whatever they walk round.
+            let way = if walk.length() > 0.5 && p.distance(stop) > near { walk } else { to - p };
+            let way = way.normalize_or(ahead(c.bed.1));
             let place = p + way * PUSHED;
-            let k = (6.0 * clock.dt).min(1.0);
+            // It keeps up with them when they run.
+            let quick = if walk.length() > 2.0 { 14.0 } else { 6.0 };
+            let k = (quick * clock.dt).min(1.0);
             let turn = crate::wrap(yaw_of(way) - c.bed.1);
             // It leaves the van behind it, not through it.
-            if !van.holds(place, 0.4) {
-                c.bed.0 = c.bed.0.lerp(place, k);
+            if !van.holds(place, 0.3) {
+                c.bed.0 += ((place - c.bed.0) * k).clamp_length_max(ROLLS * clock.dt);
             }
             c.bed.1 += turn * k;
         }
@@ -316,7 +401,7 @@ pub fn work(
         if done {
             unit.job = None;
             // If they had to turn back, the patient is somebody else's again.
-            c.stop(&mut out, r);
+            unit.work = c.over(&mut out, now);
             for who in [lead, other] {
                 if let Ok(mut hand) = hands.get_mut(who) {
                     hand.task = Task::Stand;

@@ -15,12 +15,12 @@
   "start": [-387.0, 311.0],
   "people": {
     "tove": { "name": "Tove", "seed": 6514, "at": [-387.0, 308.0], "yaw": 0.0, "does": "waits" },
-    "mover": { "name": "the mover", "seed": 6112, "at": [-407.0, 326.0], "yaw": 0.0, "does": "watches",
-      "round": [[-407.0, 334.0], [-407.0, 324.0]] },
+    "mover": { "name": "the mover", "seed": 6112, "at": [-407.0, 335.0], "yaw": 0.0, "does": "watches",
+      "round": [[-407.0, 343.0], [-407.0, 333.0]] },
     "neighbour": { "name": "Tove", "seed": 6514, "at": [-216.0, 222.0], "yaw": 3.1416, "does": "waits", "from": 3 }
   },
   "cars": {
-    "van": { "name": "the clearing van", "model": "tolvan_box", "paint": "#87907c", "at": [-402.7, 322.0], "yaw": 0.0, "locked": true }
+    "van": { "name": "the clearing van", "model": "tolvan_box", "paint": "#87907c", "at": [-403.7, 331.0], "yaw": 0.0, "locked": true }
   },
   "goals": [
     { "goal": "talk", "with": ["tove"], "radius": 7.0, "text": "Talk to the woman with flour on her sleeves.",

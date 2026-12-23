@@ -735,28 +735,25 @@ fn a_depot_stands_where_it_would_if_it_were_looked_for_in_every_frame() {
     }
 }
 
+/// A car of the city or of somebody else at the kerb where the van of the job will stand.
+fn at_the_kerb(game: &mut Game, x: f32, z: f32, keeper: Keeper) -> Entity {
+    let body = Body { at: Vec3::new(x, 0.0, z), yaw: 1.57, half: Vec3::new(0.9, 0.7, 2.2), ..default() };
+    game.app.world_mut().spawn((body, Vehicle { keeper, shape: 1.0, ..default() }, Pedals::default(), Motion::Still, Owner("economy"))).id()
+}
+const VAN: Vec2 = Vec2::new(-40.0, -4.0);
+
 /// By day every parking place in a street may be taken, and the mission's car came to stand where roads cross.
 #[test]
 fn parked_cars_give_way_to_a_car_of_the_mission_and_others_do_not() {
-    let home = Vec2::new(-40.0, -4.0);
     let start = |whose: Keeper| {
         let mut game = Game::new();
-        let mut stand = |x: f32, z: f32, keeper: Keeper| {
-            let body = Body { at: Vec3::new(x, 0.0, z), yaw: 1.57, half: Vec3::new(0.9, 0.7, 2.2), ..default() };
-            let car = (body, Vehicle { keeper, shape: 1.0, ..default() }, Pedals::default(), Motion::Still, Owner("economy"));
-            game.app.world_mut().spawn(car).id()
-        };
         // One in its place, those before and behind it, the next one, and one across the street.
-        let row = [
-            stand(-40.0, -4.4, whose),
-            stand(-45.9, -4.0, Keeper::Civilian),
-            stand(-34.1, -4.0, Keeper::Civilian),
-            stand(-28.2, -4.0, Keeper::Civilian),
-            stand(-40.0, 4.0, Keeper::Civilian),
-        ];
+        let row = [(-40.0, -4.4, whose), (-45.9, -4.0, Keeper::Civilian), (-34.1, -4.0, Keeper::Civilian)];
+        let rest = [(-28.2, -4.0, Keeper::Civilian), (-40.0, 4.0, Keeper::Civilian)];
+        let cars: Vec<Entity> = row.into_iter().chain(rest).map(|(x, z, k)| at_the_kerb(&mut game, x, z, k)).collect();
         game.start();
-        let there = row.map(|car| game.app.world().get::<Body>(car).is_some());
-        (game.at(game.extra("van")).distance(home), there)
+        let there: Vec<bool> = cars.iter().map(|car| game.app.world().get::<Body>(*car).is_some()).collect();
+        (game.at(game.extra("van")).distance(VAN), there)
     };
     let (off, there) = start(Keeper::Civilian);
     assert!(off < 0.1, "{off} m from its place");
@@ -764,6 +761,43 @@ fn parked_cars_give_way_to_a_car_of_the_mission_and_others_do_not() {
     // One of the player's own cars stays where they left it.
     let (off, there) = start(Keeper::Player);
     assert!(off > 5.0 && there[0], "{off} m from its place, {there:?}");
+}
+
+#[test]
+fn a_parked_car_does_not_vanish_while_the_player_looks_at_it() {
+    let there = |g: &Game, car: Entity| g.app.world().get::<Body>(car).is_some();
+    let look =
+        |game: &mut Game, forward: Vec3| *game.app.world_mut().resource_mut::<View>() = View { eye: Vec3::new(-40.0, 1.5, 30.0), forward };
+
+    // It goes before the job is begun, once the player looks elsewhere.
+    let mut game = Game::new();
+    look(&mut game, Vec3::NEG_Z);
+    let car = at_the_kerb(&mut game, VAN.x, VAN.y, Keeper::Civilian);
+    game.wait(2.0);
+    assert!(there(&game, car), "it vanished before the player's eyes");
+    look(&mut game, Vec3::Z);
+    game.wait(1.0);
+    assert!(!there(&game, car), "it is still there");
+
+    // The job begins while they look: the van comes when they look away.
+    let mut game = Game::new();
+    look(&mut game, Vec3::NEG_Z);
+    let car = at_the_kerb(&mut game, VAN.x, VAN.y, Keeper::Civilian);
+    game.start_guest();
+    game.wait(1.0);
+    let van = game.extra("van");
+    assert!(there(&game, car) && !there(&game, van));
+    look(&mut game, Vec3::Z);
+    game.wait(0.3);
+    assert!(!there(&game, car) && there(&game, van) && game.at(van).distance(VAN) < 0.1);
+
+    // They never look away: it comes all the same, before the mission gives it up.
+    let mut game = Game::new();
+    look(&mut game, Vec3::NEG_Z);
+    let car = at_the_kerb(&mut game, VAN.x, VAN.y, Keeper::Civilian);
+    game.start_guest();
+    game.wait(3.5);
+    assert!(!there(&game, car) && there(&game, game.extra("van")) && game.res::<Log>().ended.is_empty());
 }
 
 /// From the shadow goal to the end: always twenty metres behind.

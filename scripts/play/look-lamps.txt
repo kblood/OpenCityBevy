@@ -1,0 +1,107 @@
+# Light and glass that are blended on Middle and High and drawn in dots on Low: street lamps from near, from far and from a roof, a lamp
+# that a car has knocked over, neon and what wet ground makes of it, aircraft with their blades turning and boats seen from outside.
+# With outlines all of it is dots again. Sixteen pictures, two and a half minutes. docs/LOOK-REVIEW.md, 1 and 10.
+#   node scripts/smoke.mjs --play scripts/play/look-lamps.txt --limit 210 --out test-results/look-lamps
+wait 2
+tap backspace 3
+title off
+guard
+unseen
+lines off
+size 2
+quality 2
+weather clear
+
+# ---- a street with lamps: from eighteen metres, from under it, and with the other qualities
+hour 22.5
+place 270 256.5 270
+wait 2
+turn 0 -0.12
+shot 01-lamps
+place 247 256 0
+wait 0.5
+face 252 5.3 259 1
+shot 02-from-below
+place 270 256.5 270
+wait 0.5
+turn 0 -0.12
+quality 1
+wait 0.6
+shot 03-middle
+quality 0
+wait 0.6
+shot 04-low
+quality 2
+lines on
+wait 0.6
+shot 05-outlines
+lines off
+
+# ---- a car goes through one: its light goes with it, and stays away
+set car 268 253 270 skarv_gt
+board skarv_gt 12
+park 274 259 270
+hold w 3
+hold space 1
+out
+sweep
+place 270 256.5 270
+wait 1
+turn 0 -0.12
+shot 06-one-less
+
+# ---- over the roofs: the light of the whole city
+put 496 112.2 69 180
+wait 2
+turn 0 0.35
+shot 07-from-the-roof
+turn 90 0.35
+shot 08-from-the-roof-west
+
+# ---- neon: over a row of shops, dry and wet, and a motel's
+place -236 -262 0
+wait 1.5
+turn 0 -0.12
+shot 09-neon
+quality 0
+wait 0.6
+shot 10-neon-low
+quality 2
+place -373.8 -150 180
+wait 1
+turn 0 -0.18
+shot 11-motel
+weather rain
+place -236 -262 0
+wait 4
+shot 12-neon-in-the-rain
+weather clear
+
+# ---- aircraft from outside: one that stands, and two in the air, against the city and against the sky
+hour 10
+place 592 -66 0
+wait 1
+face 585 1.5 -60 1
+shot 13-helicopter
+air kestrel_heli 560 40 -120 0 12
+wait 1
+turn 130 0.12
+shot 14-helicopter-flies
+turn 40 -0.35
+shot 14-from-below
+air plover_plane -700 120 60 90 35
+wait 1
+turn 150 0.1
+shot 15-plane
+air off
+
+# ---- a boat's windows from outside
+place 626.4 55 0
+wait 1
+boat heron_cruiser 645 100 0
+wait 3
+side 60 9
+wait 1
+shot 16-boat
+side off
+state

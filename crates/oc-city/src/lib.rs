@@ -2,6 +2,7 @@
 
 pub mod collide;
 pub mod export;
+pub mod fill;
 pub mod graph;
 pub mod outland;
 pub mod ways;
