@@ -1450,3 +1450,30 @@ fn a_contact_is_heard_out_on_the_phone() {
     }
     assert!(jobs > 30, "{jobs} jobs");
 }
+
+#[test]
+fn a_line_that_is_walked_in_part_has_the_same_dots() {
+    // Kept inside a small area, once walked whole and once only there.
+    let area = Area::new(20, 30, 50, 40);
+    let mut seed = 7u32;
+    let mut next = || {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        ((seed >> 8) % 14_400) as f32 / 16.0 - 400.0
+    };
+    for n in 0..3000 {
+        let (from, to) = ((next(), next()), (next(), next()));
+        let to = match n % 10 {
+            0 => (from.0, to.1),
+            1 => (to.0, from.1),
+            2 => from,
+            _ => to,
+        };
+        let thick = 1 + n % 6;
+        let [a, b] = [Area::new(-9000, -9000, 18_000, 18_000), area].map(|walked| {
+            let mut c = Canvas::new(100, 100);
+            c.line_in(walked, from, to, thick, [200, 100, 50, 90], |x, y| area.holds(x, y));
+            c.dots
+        });
+        assert!(a == b, "{from:?} to {to:?}, {thick} thick");
+    }
+}
