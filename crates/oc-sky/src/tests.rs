@@ -360,6 +360,21 @@ fn smoke_is_thin_before_the_camera_and_never_hides_most_of_the_picture() {
     }
 }
 
+/// Blended, every step in the picture of a glow is a step on the screen.
+#[test]
+fn a_glow_has_no_squares() {
+    let atlas = art::Faces::default().pack();
+    let [u0, v0, u1, v1] = atlas.sprite(art::Sprite::Halo);
+    let texel = |u: f32, v: f32| {
+        let (x, y) = ((u * atlas.width as f32) as usize, (v * atlas.height as f32) as usize);
+        atlas.levels[0][(y * atlas.width as usize + x) * 4 + 3] as i32
+    };
+    let wide = ((u1 - u0) * atlas.width as f32).round() as i32;
+    let across: Vec<i32> = (0..wide).map(|i| texel(u0 + (i as f32 + 0.5) / atlas.width as f32, (v0 + v1) / 2.0)).collect();
+    let step = across.windows(2).map(|w| (w[1] - w[0]).abs()).max().unwrap();
+    assert!(across.iter().any(|a| *a > 230) && step <= 16, "up to {step} of 255 from one texel to the next");
+}
+
 #[test]
 fn what_is_blended_is_drawn_from_the_back_and_marks_first() {
     let mut out = Shape::default();
