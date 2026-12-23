@@ -445,7 +445,53 @@ impl Map {
 
     /// A place on the streets around `p` for something that must arrive from out of sight: between `near` and `far` away,
     /// closest to `ideal`, and not in `seen`.
-    pub fn out_of_sight(&self, p: Vec2, near: f32, far: f32, ideal: f32, mut seen: impl FnMut(Vec2) -> bool) -> Option<Spot> {
+    pub fn out_of_sight(&self, p: Vec2, near: f32, far: f32, ideal: f32, seen: impl FnMut(Vec2) -> bool) -> Option<Spot> {
+        // One that drives towards `p` is better than one that drives away.
+        self.pick(p, near, far, seen, |s| (s.off - ideal).abs() + 20.0 * (1.0 - s.way.dot((p - s.at) / s.off)))
+    }
+
+    /// The same for a car that is to drive to `p`: `ideal` metres to go by road. On the wrong side of a street, or in the next one,
+    /// those can be six times the metres as the crow flies.
+    pub fn comes_from(&self, p: Vec2, near: f32, far: f32, ideal: f32, seen: impl FnMut(Vec2) -> bool) -> Option<Spot> {
+        let to = self.nearest_lane(p, None)?;
+        let rest = self.rest(to);
+        self.pick(p, near, far, seen, |s| (self.by_road(&rest, s, to) - ideal).abs())
+    }
+
+    /// Metres by road from the end of each lane to a place. A U-turn costs as much as in [`Map::road`].
+    pub fn rest(&self, to: Spot) -> Vec<f32> {
+        let mut before = vec![Vec::new(); self.lanes.len()];
+        for (i, lane) in self.lanes.iter().enumerate() {
+            lane.next.iter().for_each(|n| before[*n].push(i));
+        }
+        let mut rest = vec![f32::INFINITY; self.lanes.len()];
+        // Into the lane itself only the part up to the place counts, through any other one all of it.
+        let mut open = BinaryHeap::from([(Reverse(0), None)]);
+        while let Some((Reverse(c), i)) = open.pop() {
+            if i.is_some_and(|i: usize| c > order(rest[i])) {
+                continue;
+            }
+            let (lane, metres) = i.map_or((to.lane, to.along), |i| (i, rest[i] + self.lanes[i].length));
+            let metres = metres + if self.lanes[lane].u_turn { 120.0 } else { 0.0 };
+            for &i in &before[lane] {
+                if metres < rest[i] {
+                    rest[i] = metres;
+                    open.push((Reverse(order(metres)), Some(i)));
+                }
+            }
+        }
+        rest
+    }
+    /// Metres by road from one place to another, with what [`Map::rest`] says of that one.
+    pub fn by_road(&self, rest: &[f32], from: Spot, to: Spot) -> f32 {
+        if from.lane == to.lane && from.along <= to.along {
+            to.along - from.along
+        } else {
+            rest[from.lane] + self.lanes[from.lane].length - from.along
+        }
+    }
+
+    fn pick(&self, p: Vec2, near: f32, far: f32, mut seen: impl FnMut(Vec2) -> bool, cost: impl Fn(Spot) -> f32) -> Option<Spot> {
         let mut best: Option<(f32, Spot)> = None;
         for (i, lane) in self.lanes.iter().enumerate().filter(|(_, l)| !l.turn && l.length > 12.0) {
             let count = (lane.length / 12.0) as usize;
@@ -456,10 +502,10 @@ impl Map {
                 if off < near || off > far {
                     continue;
                 }
-                // One that drives towards `p` is better than one that drives away.
-                let cost = (off - ideal).abs() + 20.0 * (1.0 - way.dot((p - at) / off));
+                let spot = Spot { lane: i, along, at, way, off };
+                let cost = cost(spot);
                 if best.as_ref().is_none_or(|(c, _)| cost < *c) && !seen(at) {
-                    best = Some((cost, Spot { lane: i, along, at, way, off }));
+                    best = Some((cost, spot));
                 }
             }
         }
