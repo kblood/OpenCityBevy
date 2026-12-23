@@ -7,6 +7,11 @@ use bevy::{
         AssetReader, AssetReaderError, AssetSourceBuilder, AssetSourceId, PathStream, Reader, VecReader, wasm::HttpWasmAssetReader,
     },
     prelude::*,
+    render::{
+        ExtractSchedule, RenderApp,
+        mesh::{MeshMetadataFallbackMesh, RenderMesh},
+        render_asset::{AssetExtractionSystems, ExtractedAssets},
+    },
     winit::{UpdateMode, WinitSettings},
 };
 use oc_hud::wants::Loading;
@@ -91,6 +96,17 @@ fn tell(loading: Option<Res<Loading>>, loader: Option<Res<Loader>>, mut drawn: L
     }
 }
 
+/// Bevy keeps the bounds of every mesh on the graphics card, to unpack vertices that are stored packed. WebGL2 has no storage buffers, so
+/// each mesh gets a buffer for them and, in every frame, four bind groups anew, drawn or not: two thirds of the frame's time. None of our
+/// meshes is packed (`Mesh::compress_mesh`), so none needs its bounds there; all share those that Bevy has for meshes without any.
+fn no_bounds(mut meshes: ResMut<ExtractedAssets<RenderMesh>>, shared: Res<MeshMetadataFallbackMesh>) {
+    for (id, mesh) in &mut meshes.extracted {
+        if *id != shared.0.id() {
+            (mesh.final_aabb, mesh.final_uv_ranges) = (None, [None; 2]);
+        }
+    }
+}
+
 /// `App::run` has long returned when the game ends, so `main` cannot say anything about it.
 fn leave(mut exits: MessageReader<AppExit>) {
     match exits.read().next() {
@@ -119,5 +135,12 @@ impl Plugin for WebPlugin {
             .insert_resource(Gone)
             .add_systems(First, work::go_on)
             .add_systems(Last, (hold, tell, leave));
+    }
+
+    /// Bevy's own plugins have made the drawing side by now.
+    fn finish(&self, app: &mut App) {
+        if let Some(render) = app.get_sub_app_mut(RenderApp) {
+            render.add_systems(ExtractSchedule, no_bounds.after(AssetExtractionSystems));
+        }
     }
 }
