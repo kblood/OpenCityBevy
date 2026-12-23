@@ -8,7 +8,10 @@ fn area(a: canvas::Area) -> overlay::Area {
 }
 
 pub fn paint(notes: &mut HudNotes, on: &mut Overlay) {
-    for order in notes.orders.drain(..) {
+    // What comes before a wipe of everything is never seen.
+    let whole = |o: &Order| matches!(o, Order::Wipe(a) if a.w >= on.width && a.h >= on.height);
+    let from = notes.orders.iter().rposition(whole).unwrap_or(0);
+    for order in notes.orders.drain(..).skip(from) {
         match order {
             Order::Wipe(a) => on.wipe(area(a)),
             Order::Rect(a, ink) => on.rect(area(a), ink),

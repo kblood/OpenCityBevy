@@ -228,6 +228,13 @@ impl Drop for Tale {
     }
 }
 
+/// By system: ms on the wall, on the processor, and the most on the processor in one frame.
+#[cfg(feature = "spans")]
+type Sums = std::collections::BTreeMap<String, (f64, f64, f64)>;
+/// So many pictures get a table of their own.
+#[cfg(feature = "spans")]
+const FIRST: usize = 32;
+
 /// Finds out about slow frames: the systems that took the longest, by the wall and by the processor.
 #[cfg(feature = "spans")]
 #[derive(Default)]
@@ -236,7 +243,9 @@ pub struct Slow {
     /// Frame, wall and processor in ms, and the systems with the same two.
     frames: Vec<(usize, f64, f64, Vec<(String, f64, f64)>)>,
     /// Of all frames: every system's sums.
-    all: std::collections::BTreeMap<String, (f64, f64, f64)>,
+    all: Sums,
+    /// The same of the first pictures alone.
+    first: Sums,
     pace: Option<f64>,
 }
 #[cfg(feature = "spans")]
@@ -262,7 +271,7 @@ impl Slow {
         let cpu = (bevy::spans::cycles() - self.began) as f64 / pace;
         let mut parts: Vec<_> = bevy::spans::take().into_iter().map(|(n, s, c)| (n, s * 1000.0, c as f64 / pace)).collect();
         for (name, s, c) in &parts {
-            let sum = self.all.entry(name.clone()).or_default();
+            let sum = if frame < FIRST { &mut self.first } else { &mut self.all }.entry(name.clone()).or_default();
             *sum = (sum.0 + s, sum.1 + c, sum.2.max(*c));
         }
         parts.sort_by(|a, b| b.1.total_cmp(&a.1));
@@ -276,11 +285,14 @@ impl Drop for Slow {
         if self.frames.is_empty() {
             return;
         }
-        let n = self.frames.len() as f64;
+        let early = self.frames.len().min(FIRST);
+        let first: Vec<_> = std::mem::take(&mut self.first).into_iter().collect();
         let mut all: Vec<_> = std::mem::take(&mut self.all).into_iter().collect();
-        for (what, by) in [("processor in all", 1), ("processor in one frame", 2)] {
+        let late = self.frames.len() - early;
+        for (what, by) in [("processor in the first pictures", 0), ("processor in the later ones", 1), ("processor in one of these", 2)] {
+            let (all, n) = if by == 0 { (&mut first.clone(), early as f64) } else { (&mut all, late.max(1) as f64) };
             println!("\n| system, by {what} | ms a frame on the wall | on the processor | most on the processor |\n|---|---|---|---|");
-            all.sort_by(|a, b| if by == 1 { b.1.1.total_cmp(&a.1.1) } else { b.1.2.total_cmp(&a.1.2) });
+            all.sort_by(|a, b| if by < 2 { b.1.1.total_cmp(&a.1.1) } else { b.1.2.total_cmp(&a.1.2) });
             for (name, (s, c, most)) in all.iter().take(25) {
                 println!("| {name} | {:.3} | {:.3} | {most:.2} |", s / n, c / n);
             }

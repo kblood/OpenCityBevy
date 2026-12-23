@@ -3,12 +3,15 @@
 //! [--out <folder>] [--steps 900,1201] [--free]`. The bot plays; the camera is the game's own behind the player.
 //!
 //! On an Amiga the picture is on a screen of its own, 640x480 through minigl.library, or with `--soft` or without that library
-//! 320x240 by the processor. `--low` is what it does without `--full`; Escape ends it. `--play` is for you instead of the bot.
+//! 320x240 by the processor. `--low` is what it does without `--full`; Escape ends it. `--play` is for you instead of the bot,
+//! and `--type 10:44,20:11*25` presses keys for you.
 //! `--fps` is how many pictures make a second of the game: 30, on an Amiga 10. With `--low` the rules take one step for two of
 //! them, and everything goes straight on in the picture between; `--whole` is a step for each picture.
 //!
 //! `--walks data/walks.bin` finds out where people can walk in the hideouts, writes that down and ends. Needed again when the
 //! city or a hideout changes; without the file the game finds it out while playing, which stops an Amiga for many seconds.
+//!
+//! `--trial` leads the bot through three hard minutes: the busiest place by day, there with the police behind, there at night.
 //!
 //! It says how far it has come; with `--log`, and always on an Amiga, also in `steps.txt`.
 //!
@@ -20,10 +23,12 @@
 mod card;
 mod draw;
 mod gather;
+mod hands;
 mod lively;
 mod paint;
 mod progress;
 mod tell;
+mod trial;
 mod walks;
 
 use bevy::prelude::*;
@@ -78,8 +83,9 @@ fn main() -> ExitCode {
         every: number("--every", 2.0) as f64,
         out: value("--out").map(PathBuf::from),
         steps: value("--steps").unwrap_or("").split(',').filter_map(|n| n.parse().ok()).collect(),
+        typed: flag("--type"),
     };
-    let picture = match draw::Picture::new(settings) {
+    let mut picture = match draw::Picture::new(settings) {
         Ok(p) => p,
         Err(e) => {
             eprintln!("oc-amiga-play: {e}");
@@ -94,22 +100,42 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    picture.loading();
     progress.say(&format!("city file read; the game's files are in {}", assets.display()));
-    let (seconds, seed) = (number("--seconds", 60.0), number("--seed", 2.0) as u64);
+    let usual = if flag("--play") { 1e9 } else { [60.0, trial::LONG][flag("--trial") as usize] };
+    let (seconds, seed) = (number("--seconds", usual), number("--seed", 2.0) as u64);
     // A counted frame can take minutes.
     let counting = value("--steps").map_or(0, |s| s.split(',').count()) as f32 * 200.0;
     let mut app = App::new();
     app.set_error_handler(faults::handle);
     start::add_bare(&mut app, &assets, 1);
-    start::add_game(&mut app, &assets, true, true);
+    // By hand saves and settings lie beside the program. No title: a game begun there would place everybody once more.
+    let own = flag("--play");
+    if own {
+        for name in ["HOME", "APPDATA"] {
+            // The threads there are do not ask for it.
+            unsafe { std::env::set_var(name, progress::beside("player")) };
+        }
+        unsafe { std::env::remove_var("XDG_DATA_HOME") };
+        app.insert_resource(oc_sound::wants::Muted);
+    }
+    start::add_game(&mut app, &assets, true, !own);
+    app.insert_resource(oc_hud::wants::AtTitle(false));
     // An Amiga takes as long as it takes.
     let limit = if amiga { 1e6 } else { 60.0 + seconds * 4.0 + counting };
     app.add_plugins(headless::HeadlessPlugin { seconds, seed, fps: if between { fps / 2.0 } else { fps }, limit, out: None, brief: low });
-    if !flag("--play") {
+    if !own {
         app.add_plugins(bot::BotPlugin { seed });
     }
-    #[cfg(target_os = "amigaos")]
-    app.add_systems(First, card::hands);
+    if flag("--trial") {
+        app.init_resource::<trial::Trial>().add_systems(First, trial::lead);
+    }
+    let typed = value("--type").map_or_else(|| Some(default()), hands::Hands::typing);
+    let Some(typed) = typed else {
+        eprintln!("oc-amiga-play: --type takes for example 10:44,20:11*25,50:b0,60:m300/0");
+        return ExitCode::from(2);
+    };
+    app.insert_resource(typed).add_systems(First, hands::hands.before(bevy::ecs::message::message_update_system));
     if low {
         app.insert_resource(MostDriving(10)).insert_resource(MostParked(30)).insert_resource(MostPeople(32.0));
         if between {
@@ -138,6 +164,7 @@ fn main() -> ExitCode {
     app.world_mut().resource_mut::<HudPicture>().size = UVec2::from(picture.size().map(|n| n as u32));
     app.insert_resource(lively::Lively::new(low));
     app.add_systems(PostUpdate, (lively::boxes, lively::effects));
+    picture.loading();
     progress.say("the game is put together");
     app.insert_resource(progress).add_systems(Last, progress::watch.after(draw::draw));
     app.insert_resource(picture).add_systems(PostUpdate, gather::dress).add_systems(Last, draw::draw);

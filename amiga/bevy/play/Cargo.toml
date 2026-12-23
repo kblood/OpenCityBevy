@@ -20,6 +20,8 @@ oc-air = { path = "../same/oc-air" }
 oc-army = { path = "../same/oc-army" }
 oc-hud = { path = "../same/oc-hud" }
 oc-figures = { path = "../same/oc-figures" }
+oc-police = { path = "../same/oc-police" }
+oc-sky = { path = "../same/oc-sky" }
 oc-people = { path = "../same/oc-people" }
 oc-sound = { path = "../same/oc-sound" }
 oc-traffic = { path = "../same/oc-traffic" }

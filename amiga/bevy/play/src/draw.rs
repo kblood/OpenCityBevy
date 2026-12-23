@@ -17,7 +17,11 @@ use oc_amiga_render::{
     soft::{Format, Paint, Soft},
 };
 use oc_contract::{Clock, View};
-use oc_hud::{canvas::letter, plugin::HudNotes};
+use oc_hud::{
+    canvas::{Canvas as Paper, letter},
+    pages::draw_loading,
+    plugin::HudNotes,
+};
 use opencity_bevy::game::Game;
 use std::{
     fs::File,
@@ -43,7 +47,14 @@ pub struct Settings {
     pub every: f64,
     pub out: Option<PathBuf>,
     pub steps: Vec<usize>,
+    /// Somebody's keys are typed: pictures are kept by what was drawn and not by the game's clock.
+    pub typed: bool,
 }
+
+/// So many steps of the rules run before the first picture: the first ones place everybody and cost seconds on an Amiga.
+const WARM: u32 = 5;
+/// Seconds an Amiga usually loads, for the bar.
+const LOADS: f32 = 72.0;
 
 enum Canvas {
     Indexed(Soft),
@@ -73,6 +84,11 @@ pub struct Picture {
     scenes: Vec<Scene>,
     next: f64,
     began: Option<Instant>,
+    /// When the program began, and the loading picture last changed.
+    born: Instant,
+    told: Option<Instant>,
+    /// Steps of the rules so far without a picture.
+    warm: u32,
     /// When the last picture was done.
     done: Instant,
     stepping: bool,
@@ -176,6 +192,9 @@ impl Picture {
             scenes,
             next: 0.0,
             began: None,
+            born: Instant::now(),
+            told: None,
+            warm: 0,
             done: Instant::now(),
             stepping: false,
             #[cfg(feature = "spans")]
@@ -195,10 +214,15 @@ pub fn draw(
     lively: Res<Lively>,
     signals: Option<Res<oc_traffic::wants::Signals>>,
 ) {
-    if !game.is_some_and(|g| g.ready) {
-        return;
-    }
     let p = &mut *picture;
+    let ready = game.is_some_and(|g| g.ready);
+    if !ready || p.warm < WARM {
+        p.warm += ready as u32;
+        return p.loading();
+    }
+    if p.told.take().is_some() {
+        p.overlay.wipe(p.overlay.whole());
+    }
     let (counted, rules) = p.open();
     let begin = Instant::now();
     gather(&mut p.city.movers, &mut p.course, &clock, &mut people, &mut cars);
@@ -208,7 +232,9 @@ pub fn draw(
     p.course.see(&eye);
     p.eye = p.settings.between.then_some(eye);
     let times = [rules, begin.elapsed()];
-    p.picture(eye, counted, times, &mut notes, Some(clock.seconds));
+    // The game's clock stands still in a menu.
+    let seconds = if p.settings.typed { p.tale.frames() as f64 / p.settings.fps } else { clock.seconds };
+    p.picture(eye, counted, times, &mut notes, Some(seconds));
 }
 
 /// A picture in the middle of the rules' work: everything half a step further on its way than the last one showed it.
@@ -223,6 +249,49 @@ pub fn between(mut picture: ResMut<Picture>, mut notes: ResMut<HudNotes>) {
 }
 
 impl Picture {
+    /// The picture while the city is loaded. After the first time only its bar is painted, now and then.
+    pub fn loading(&mut self) {
+        let first = self.told.is_none();
+        if self.told.is_some_and(|t| t.elapsed().as_secs_f32() < 2.0) {
+            return;
+        }
+        self.told = Some(Instant::now());
+        let (w, h) = self.settings.size;
+        let mut paper = Paper::noting(w as usize, h as usize);
+        draw_loading(&mut paper, (self.born.elapsed().as_secs_f32() / LOADS).min(0.98));
+        let mut notes = HudNotes::default();
+        notes.orders = paper.orders.take().unwrap_or_default();
+        if !first {
+            notes.orders.drain(..notes.orders.len().saturating_sub(1));
+        }
+        paint(&mut notes, &mut self.overlay);
+        match &mut self.canvas {
+            Canvas::Indexed(soft) => {
+                let look = &self.city.looks[1];
+                let dark = |c: &[u8]| c[0] as u32 + c[1] as u32 + c[2] as u32;
+                let black = (0..look.palette.len() / 3).min_by_key(|i| dark(&look.palette[i * 3..][..3])).unwrap_or(0);
+                soft.pixels.fill(black as u8);
+                self.overlay.onto(&mut soft.pixels, w as usize, look, true);
+                #[cfg(target_os = "amigaos")]
+                if let Some(stage) = &self.stage {
+                    crate::card::show(stage, &soft.pixels, [w, h], &look.palette[..]);
+                }
+            }
+            Canvas::Deep(soft, _) => {
+                soft.pixels.fill(0);
+                self.overlay.onto_16(&mut soft.pixels, w as usize, Format::Rgb565);
+            }
+            #[cfg(target_os = "amigaos")]
+            Canvas::Card(card) => card.loading(&mut self.overlay),
+        }
+        if first
+            && !cfg!(target_os = "amigaos")
+            && let Err(e) = self.save(true, "loading")
+        {
+            eprintln!("oc-amiga-play: {e}");
+        }
+    }
+
     /// Rules: all since the last picture. With stepping, instructions take the place of time.
     fn open(&mut self) -> (Counted, Duration) {
         let (mut counted, rules) = (Counted::new(self.stepping), self.done.elapsed());

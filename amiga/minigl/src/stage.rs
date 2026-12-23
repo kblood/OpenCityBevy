@@ -52,6 +52,16 @@ unsafe extern "C" {
     fn next_message(port: Any, exec: Any) -> Any;
     #[link_name = "asm:jsr -378(%a6)|d0|a1,a6|d0,d1,a0,a1,fp0,fp1"]
     fn answer(message: Any, exec: Any);
+    #[link_name = "asm:jsr -198(%a6)|d0|d0,d1,a6|d0,d1,a0,a1,fp0,fp1"]
+    fn alloc(size: u32, kind: u32, exec: Any) -> Any;
+    #[link_name = "asm:jsr -210(%a6)|d0|a1,d0,a6|d0,d1,a0,a1,fp0,fp1"]
+    fn free(what: Any, size: u32, exec: Any);
+    // intuition.library again
+    #[link_name = "asm:jsr -270(%a6)|d0|a0,a1,d0,d1,d2,d3,a6|d0,d1,a0,a1,fp0,fp1"]
+    fn set_pointer(window: Any, dots: Any, height: u32, width: u32, x: i32, y: i32, intuition: Any);
+    // lowlevel.library
+    #[link_name = "asm:jsr -30(%a6)|d0|d0,a6|d0,d1,a0,a1,fp0,fp1"]
+    fn read_port(port: u32, lowlevel: Any) -> u32;
     // cybergraphics.library again
     #[link_name = "asm:jsr -198(%a6)|d0|a0,d0,d1,d2,a1,a2,d3,d4,d5,d6,d7,a6|d0,d1,a0,a1,fp0,fp1"]
     fn write_indexed(
@@ -204,8 +214,14 @@ pub struct Stage {
     screen: Any,
     intuition: Library,
     card: Option<Library>,
+    /// lowlevel.library, for the joystick.
+    sticks: Option<Library>,
+    /// A mouse pointer without a dot, in chip memory.
+    pointer: Any,
     input: bool,
 }
+/// Of the empty pointer: one row and what lies around it.
+const POINTER: u32 = 16;
 impl Drop for Stage {
     fn drop(&mut self) {
         unsafe {
@@ -216,6 +232,9 @@ impl Drop for Stage {
             if !self.screen.is_null() {
                 held::forget(What::Screen);
                 close_screen(self.screen, self.intuition.0);
+            }
+            if !self.pointer.is_null() {
+                free(self.pointer, POINTER, exec());
             }
         }
     }
@@ -282,7 +301,12 @@ pub fn report(width: i32, height: i32, depth: u32) {
 impl Stage {
     fn new(input: bool) -> Result<Stage, String> {
         let intuition = Library::open(c"intuition.library", 39).ok_or("intuition.library 39 is not there")?;
-        Ok(Stage { window: null_mut(), screen: null_mut(), intuition, card: Library::open(c"cybergraphics.library", 40), input })
+        let card = Library::open(c"cybergraphics.library", 40);
+        let sticks = if input { Library::open(c"lowlevel.library", 40) } else { None };
+        if input && sticks.is_none() {
+            step("lowlevel.library 40 is not there: no joystick");
+        }
+        Ok(Stage { window: null_mut(), screen: null_mut(), intuition, card, sticks, pointer: null_mut(), input })
     }
 
     /// Bits a pixel of a screen, 0 if it is not on the graphics card.
@@ -365,7 +389,23 @@ impl Stage {
             return Err("no window opens".into());
         }
         held::note(What::Window, self.window as u32);
+        if self.input && !self.screen.is_null() {
+            // Chip memory, cleared.
+            self.pointer = unsafe { alloc(POINTER, 2 | 1 << 16, exec()) };
+            if !self.pointer.is_null() {
+                unsafe { set_pointer(self.window, self.pointer, 1, 16, 0, 0, self.intuition.0) };
+            }
+        }
         Ok(self)
+    }
+
+    /// The joystick or pad in the second port, as `ReadJoyPort` tells it: right 0, left 1, down 2, up 3, buttons from bit 17 on,
+    /// the button of a joystick 22. 0 if there is none.
+    pub fn stick(&self) -> u32 {
+        let Some(library) = &self.sticks else { return 0 };
+        let state = unsafe { read_port(1, library.0) };
+        // A pad or a joystick; a mouse and unknown things are not.
+        if matches!(state >> 28, 1 | 3) { state & 0x00FF_FFFF } else { 0 }
     }
 
     /// Everything since the last call, if the window was opened with `input`.

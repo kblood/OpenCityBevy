@@ -2398,6 +2398,8 @@ dependencies = [
  "oc-hud",
  "oc-minigl",
  "oc-people",
+ "oc-police",
+ "oc-sky",
  "oc-sound",
  "oc-traffic",
  "oc-water",

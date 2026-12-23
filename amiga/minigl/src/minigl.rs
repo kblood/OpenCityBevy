@@ -167,6 +167,8 @@ pub struct MiniGl {
     vertices: Vec<Vertex>,
     placed: bool,
     laid: Vec<(u16, i32, i32)>,
+    /// So far, in dots, a tile's picture is shifted on the tile, for each dot to get its own colour. Found out by [`MiniGl::aim`].
+    nudge: [f32; 2],
     /// The corners of the tiles.
     corners: Vec<Vertex>,
     rgba: Vec<u8>,
@@ -225,6 +227,7 @@ impl MiniGl {
             vertices: Vec::new(),
             placed: false,
             laid: Vec::new(),
+            nudge: [0.0; 2],
             corners: Vec::new(),
             rgba: Vec::new(),
             dots: Vec::new(),
@@ -304,10 +307,76 @@ impl MiniGl {
         match gl.error() {
             0 => {
                 step("settings: done");
+                stage::step(&gl.aim());
                 Ok(gl)
             }
             e => Err(format!("the library reports error {e:#x} while it is set up")),
         }
+    }
+
+    /// Cards differ in where inside a dot they read its colour, and BigMig's rounds down at the left edge: every tile then lies a dot
+    /// too far right and loses its last column. So a tile that tells each dot's place is laid once with every shift, and read back.
+    fn aim(&mut self) -> String {
+        const TRIES: i32 = 12;
+        let across = self.width / TILE;
+        if across == 0 || (TRIES + across - 1) / across * TILE > self.height {
+            return "tiles: no room for a try".into();
+        }
+        let shift = |n: i32| (n - 4) as f32 / 8.0;
+        let pixels: Vec<u16> = (0..TILE * TILE)
+            .map(|i| (i % TILE, i / TILE))
+            .map(|(x, y)| (x & 15 | (y & 15) << 4 | (x >> 4 | (y >> 4) << 2) << 8) as u16)
+            .collect();
+        let pixels: Vec<u16> = pixels.iter().map(|p| p << 4 | 15).collect();
+        self.tile(0, &pixels);
+        let black = 0f32.to_bits();
+        call!(self, ClearColor, black, black, black, 1f32.to_bits());
+        call!(self, Clear, 0x4100);
+        for n in 0..TRIES {
+            self.nudge = [shift(n); 2];
+            self.laid.push((0, n % across * TILE, n / across * TILE));
+            self.lay();
+        }
+        let all = self.read();
+        self.nudge = [0.0; 2];
+        // Of each shift: how many dots are in the right column, and in the right row.
+        let right: Vec<[i32; 2]> = (0..TRIES)
+            .map(|n| {
+                let mut right = [0; 2];
+                for (x, y) in (0..TILE).flat_map(|y| (0..TILE).map(move |x| (x, y))) {
+                    let dot = all[((n / across * TILE + y) * self.width + n % across * TILE + x) as usize];
+                    let [r, g, b] = dot.map(|c| (c as i32 + 8) / 17);
+                    // As packed above: red is the highest.
+                    right[0] += (b == x & 15 && r & 3 == x >> 4) as i32;
+                    right[1] += (g == y & 15 && r >> 2 == y >> 4) as i32;
+                }
+                right
+            })
+            .collect();
+        for way in 0..2 {
+            // The middle of the longest stretch where all are right.
+            let (mut best, mut begun) = (0..0, 0);
+            for n in 0..=TRIES {
+                if n == TRIES || right[n as usize][way] < TILE * TILE {
+                    if n - begun > best.len() as i32 {
+                        best = begun..n;
+                    }
+                    begun = n + 1;
+                }
+            }
+            if !best.is_empty() {
+                self.nudge[way] = (shift(best.start) + shift(best.end - 1)) / 2.0;
+            }
+        }
+        format!("tiles: shifted by {:?} dots; right by eighths from -4 on: {right:?} of {}", self.nudge, TILE * TILE)
+    }
+
+    /// A picture of nothing, for tiles alone.
+    pub fn blank(&mut self) {
+        (self.fresh, self.spent) = (0, [Duration::ZERO; 3]);
+        let black = 0f32.to_bits();
+        call!(self, ClearColor, black, black, black, 1f32.to_bits());
+        call!(self, Clear, 0x4100);
     }
 
     /// Our window, if we opened it.
@@ -380,7 +449,8 @@ impl MiniGl {
         for &(_, x, y) in &laid {
             for (i, j) in [(0, 1), (1, 1), (1, 0), (0, 0)] {
                 let place = [((x + i * TILE) as f32).to_bits(), ((y + j * TILE) as f32).to_bits(), 0];
-                self.corners.push(Vertex { place, uv: [(i as f32).to_bits(), (j as f32).to_bits()], rgba: [255; 4] });
+                let uv = [(i, 0), (j, 1)].map(|(c, way)| (c as f32 + self.nudge[way] / TILE as f32).to_bits());
+                self.corners.push(Vertex { place, uv, rgba: [255; 4] });
             }
         }
         // Pixels from the top left.

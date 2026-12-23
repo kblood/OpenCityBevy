@@ -53,8 +53,9 @@ pub fn watch(mut p: ResMut<Progress>, loader: Option<Res<Loader>>, game: Option<
     }
     let (frames, since) = (picture.frames(), p.last.1.elapsed().as_secs_f32());
     let new = frames - p.last.0;
-    if p.ready && new > 0 && (frames <= 3 || since > 5.0) {
-        p.say(&format!("{frames} pictures, {:.0} ms each, {}", since * 1000.0 / new as f32, picture.lately(new)));
+    if p.ready && new > 0 && (frames == new || since > 5.0) {
+        let each = since * 1000.0 / new as f32;
+        p.say(&format!("{frames} pictures, {each:.0} ms each, {}; {:.1} MB", picture.lately(new), held().0 as f32 / 1048576.0));
         p.last = (frames, Instant::now());
     }
 }
