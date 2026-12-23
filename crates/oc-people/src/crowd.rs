@@ -25,6 +25,8 @@ pub struct Seen {
     pub talk: f32,
     /// Shots are heard, also behind a corner.
     pub loud: bool,
+    /// A stolen bicycle: only those near it look up, and half of them shrug.
+    pub trifle: bool,
 }
 
 /// The player holds somebody up.
@@ -72,6 +74,11 @@ impl Default for Luck {
 /// How far away the player can hold somebody up, and stop a call at gunpoint.
 const HOLD_UP: f32 = 10.0;
 const HUSH: f32 = 15.0;
+/// A horn moves whoever is this far before the middle of the car at most, and this far beside its way.
+const HONK_AHEAD: f32 = 16.0;
+const HONK_WIDE: f32 = 2.0;
+/// How near to something tight nobody stays.
+const ASIDE: f32 = 1.3;
 /// Witnesses look this far.
 const WITNESS: f32 = 30.0;
 /// The player runs into people faster than this, and this near.
@@ -79,6 +86,8 @@ const RUNS: f32 = 2.4;
 const BUMP: f32 = 0.95;
 /// Whoever is helped must see the player to thank him.
 const THANKS: f32 = 15.0;
+/// What a car's owner gives for that.
+const KEPT_WATCH: i64 = 25;
 /// This many people film one accident.
 const FILMERS: usize = 6;
 /// More phones than this about one culprit are no use to anybody.
@@ -164,6 +173,10 @@ impl Crowd {
             let p = s.player;
             let reach = if p.aim.is_some() { 20.0 } else { 10.0 };
             self.alarm(s.now, s.solids, streets, Fright::Weapon, p.at, p.y, Some(p.id), reach);
+        } else if s.player.masked && s.player.on_foot && s.now >= self.look_at {
+            self.look_at = s.now + 0.4;
+            let p = s.player;
+            self.alarm(s.now, s.solids, streets, Fright::Mask, p.at, p.y, Some(p.id), 9.0);
         }
         // Passers-by find the dead, one body at a time.
         if s.now >= self.body_at {
@@ -276,9 +289,9 @@ impl Crowd {
         }
     }
 
-    /// The mugger within reach of the player who has a passer-by in his hands.
+    /// The mugger within reach of the player who has a passer-by in his hands, or the thief at the lock of a car.
     pub fn mugger_near(&self, p: Vec2, reach: f32) -> Option<Id> {
-        let robs = |m: &&Mind| matches!(m.doing, Doing::Rob(v) if v != self.hero.0) && m.at.distance(p) < reach;
+        let robs = |m: &&Mind| (matches!(m.doing, Doing::Rob(v) if v != self.hero.0) || m.at_lock()) && m.at.distance(p) < reach;
         self.minds.iter().filter(robs).min_by(|a, b| a.at.distance(p).total_cmp(&b.at.distance(p))).map(|m| m.id)
     }
 
@@ -289,20 +302,29 @@ impl Crowd {
 
     /// The player steps in: the mugger turns on him or runs.
     pub fn step_in(&mut self, now: f64, streets: &Streets, p: &Player, mugger: Id) {
+        let at_lock = self.get(mugger).is_some_and(Mind::at_lock);
         self.saved(now, streets, mugger);
         let Some(m) = self.get_mut(mugger) else { return };
         let line = if m.nerve > 0.6 && !p.armed {
             m.start(Doing::Fight(p.id), now, 10.0);
-            Speech::StayOut
+            if at_lock { Speech::WalkOn } else { Speech::StayOut }
         } else {
             m.flee(p.at, streets, now);
-            Speech::NotWorthIt
+            if at_lock { Speech::WrongCar } else { Speech::NotWorthIt }
         };
         self.deeds.push(Deed::Says { who: mugger, line });
     }
 
     /// The player has taken a mugger off somebody, who is grateful for it. Whoever calls this decides what the mugger does.
     fn saved(&mut self, now: f64, streets: &Streets, mugger: Id) {
+        let (_, at) = self.hero;
+        if let Some(m) = self.get_mut(mugger).filter(|m| m.at_lock() && m.at.distance(at) < THANKS) {
+            // The owner has seen it from a window.
+            m.flee(at, streets, now);
+            self.deeds.push(Deed::Says { who: mugger, line: Speech::KeptWatch });
+            self.deeds.push(Deed::Rewards { amount: KEPT_WATCH });
+            return;
+        }
         let Some(Doing::Rob(victim)) = self.get(mugger).map(|m| m.doing) else { return };
         let (hero, at) = self.hero;
         let Some(m) = self.get_mut(victim).filter(|m| m.doing == Doing::HandsUp(mugger) && m.at.distance(at) < THANKS) else { return };
@@ -324,7 +346,8 @@ impl Crowd {
             self.last_alarm = Some((fright, at, now));
         }
         match fright {
-            Fright::Shot => self.trouble.note(now, at, SHOT),
+            // Nobody keeps away from a shot they could not have heard.
+            Fright::Shot => self.trouble.note(now, at, (SHOT.0.min(reach), SHOT.1)),
             Fright::Blast => self.trouble.note(now, at, BLAST),
             _ => {}
         }
@@ -377,6 +400,58 @@ impl Crowd {
         }
     }
 
+    /// A car that looks along `way` blows its horn: whoever stands or walks close before it steps out of its way, and one of them
+    /// may say what they think of it. Everybody else only hears it, see [`Crowd::alarm`].
+    pub fn honked(&mut self, now: f64, streets: &Streets, at: Vec2, way: Vec2) {
+        let side = right(way);
+        let mut word = None;
+        for m in &mut self.minds {
+            let to = m.at - at;
+            let (ahead, off) = (to.dot(way), to.dot(side));
+            if !(0.0..HONK_AHEAD).contains(&ahead) || off.abs() > HONK_WIDE || Reaction::BackOff as i32 <= m.doing.rank() {
+                continue;
+            }
+            if streets.on_road(m.at, 0.0) {
+                // Nobody stands about out here: they walk on, or off the road.
+                if m.doing != Doing::Walk {
+                    m.start(Doing::Walk, now, 0.0);
+                }
+                m.hurry_until = now + 8.0;
+            } else {
+                // Away from the middle of the car's way, to the side where they are.
+                let middle = at + way * ahead - side * 0.5f32.copysign(off);
+                m.frighten(Reaction::BackOff, middle, streets, now);
+            }
+            m.next = now + f64::from(m.luck.between(0.1, 0.4));
+            word = word.or(Some((m.id, Speech::Honked(m.seed))));
+        }
+        if let Some((who, line)) = word.filter(|_| now >= self.word_at) {
+            self.word_at = now + 6.0;
+            self.deeds.push(Deed::Says { who, line });
+        }
+    }
+
+    /// Whoever is at the line between these two points steps aside, each to their own side, as at a horn.
+    pub fn step_aside(&mut self, now: f64, streets: &Streets, from: Vec2, to: Vec2, y: f32) {
+        let way = to - from;
+        let side = right(way.normalize_or(Vec2::Y));
+        for m in &mut self.minds {
+            let on = from + way * ((m.at - from).dot(way) / way.length_squared().max(1e-4)).clamp(0.0, 1.0);
+            if m.at.distance(on) > ASIDE || (m.y - y).abs() > 2.5 || Reaction::BackOff as i32 <= m.doing.rank() {
+                continue;
+            }
+            if streets.on_road(m.at, 0.0) {
+                if m.doing != Doing::Walk {
+                    m.start(Doing::Walk, now, 0.0);
+                }
+                m.hurry_until = now + 8.0;
+            } else {
+                m.frighten(Reaction::BackOff, on - side * 0.5f32.copysign((m.at - on).dot(side)), streets, now);
+            }
+            m.next = now + f64::from(m.luck.between(0.1, 0.4));
+        }
+    }
+
     /// Somebody of ours was hurt by `by`; `armed` when it was more than a fist.
     pub fn hurt(&mut self, now: f64, streets: &Streets, id: Id, by: Option<Id>, armed: bool) {
         let from = by.and_then(|b| self.near.find(b)).map(|b| b.at);
@@ -407,7 +482,7 @@ impl Crowd {
 
     /// Dead. What they had on them falls to the ground when the player did it.
     pub fn died(&mut self, now: f64, streets: &Streets, id: Id, by_player: bool) {
-        if by_player {
+        if by_player && !self.get(id).is_some_and(Mind::at_lock) {
             self.saved(now, streets, id);
         }
         self.knock_down(now, id, 0.0);
@@ -461,10 +536,11 @@ impl Crowd {
         if busy >= CALLERS {
             return;
         }
+        let (reach, care) = if c.trifle { (WITNESS * 0.4, 0.5) } else { (WITNESS, 1.0) };
         let mut witnesses: Vec<(f32, usize, bool)> = Vec::new();
         for (i, m) in self.minds.iter().enumerate() {
             let distance = m.at.distance(c.at);
-            if distance > WITNESS || !able(m) || Some(m.id) == c.victim || matches!(m.doing, Doing::HandsUp(_) | Doing::Fight(_)) {
+            if distance > reach || !able(m) || Some(m.id) == c.victim || matches!(m.doing, Doing::HandsUp(_) | Doing::Fight(_)) {
                 continue;
             }
             let seen = sees(solids, m.at, m.y, c.at, c.y);
@@ -478,7 +554,7 @@ impl Crowd {
                 break;
             }
             let m = &mut self.minds[i];
-            if m.luck.unit() < m.sort.calls() {
+            if m.luck.unit() < m.sort.calls() * care {
                 let (a, b, far) = (m.luck.unit(), m.luck.unit(), distance / WITNESS);
                 let heard = if seen { 0.0 } else { 0.4 };
                 m.call = call(1.1 + 0.8 * a + far + heard, 1.4 + 0.6 * a + c.talk + 1.2 * b + 1.5 * far);
@@ -625,7 +701,7 @@ impl Crowd {
 
 /// Something that goes on being there: each person notices it once in a while, not every time it is reported.
 fn lasting(fright: Fright) -> bool {
-    matches!(fright, Fright::Weapon | Fright::Body)
+    matches!(fright, Fright::Weapon | Fright::Mask | Fright::Body)
 }
 
 /// Dollars on them.

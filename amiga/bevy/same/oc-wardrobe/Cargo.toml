@@ -1,0 +1,23 @@
+# The game's own source, unchanged, against the Bevy of this workspace.
+[package]
+name = "oc-wardrobe"
+version.workspace = true
+edition.workspace = true
+publish = false
+autobins = false
+
+[lib]
+path = "../../../../crates/oc-wardrobe/src/lib.rs"
+test = false
+doctest = false
+
+[features]
+default = ["game"]
+game = ["dep:bevy", "dep:oc-contract"]
+scene = ["bevy?/scene"]
+
+[dependencies]
+bevy = { path = "../../stand-in", optional = true }
+oc-contract = { path = "../oc-contract", optional = true }
+serde = { workspace = true, features = ["std"] }
+serde_json = { workspace = true, features = ["std"] }

@@ -1,0 +1,91 @@
+# A finished mission played again from the phone and left in the middle, and somebody who brings the player's own car to the kerb.
+#   node scripts/smoke.mjs --play scripts/play/mission-replay.txt --out test-results/mission-replay
+title off
+tap backspace
+guard
+weather clear
+hour 14
+cash 1000
+
+# ---- a car of their own
+place 212 268.5 -90
+wait 1.5
+walk 202.3 268.5
+tap e
+wait 0.3
+choose mote hatch
+tap enter
+wait 0.3
+tap backspace 2
+until nomenu 3
+
+# ---- the first mission is finished, the second one is not taken
+mission loose-pages
+wait 1
+tap t
+until menu 3
+choose abandon mission
+tap enter
+until nomenu 3
+
+# ---- the first one again
+place 150.6 160 0
+wait 2
+state
+tap t
+until menu 3
+choose play again
+wait 0.4
+shot replay-1-acts
+choose act 1
+wait 0.4
+choose final notice
+reads 2 it pays nothing
+shot replay-2-asks
+tap enter
+# It begins behind a dark picture.
+wait 1
+reach 10 listen to your boss
+wait 1
+shot replay-3-played
+tap t
+until menu 3
+choose leave the mission
+reads 2 you go back to where you were
+tap enter
+reads 10 you are back where you were
+wait 1
+state
+shot replay-4-back
+
+# ---- the car
+tap t
+until menu 3
+choose contacts
+wait 0.4
+choose ivo dunnet
+wait 0.4
+shot valet-1-page
+choose mote hatch
+until nomenu 3
+# He drives it here, or it stands round the corner at once when no way is free: both are right, and both say whose car it is.
+reads 3 your mote hatch
+wait 40
+near mote_hatch 6
+gaze mote_hatch 0.5
+shot valet-2-at-the-kerb
+state
+
+# ---- not on an island
+place 1060 760 100
+wait 1
+tap t
+until menu 3
+choose contacts
+wait 0.4
+choose ivo dunnet
+wait 0.4
+choose mote hatch
+reads 2 no road goes there
+shot valet-3-island
+tap backspace 3

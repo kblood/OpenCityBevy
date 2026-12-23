@@ -15,15 +15,23 @@ const UNSEEN: f32 = 3.0;
 const FAR: f32 = 40.0;
 /// Smoke and flames are only made this near.
 const EFFECTS: f32 = 130.0;
+/// The owner of the tow trucks.
+const RESCUE: &str = "rescue";
 
-/// New vehicles get their damage; a `shape` below 1 is a used car. Boats leak instead of burning, and see to it themselves.
-pub(super) fn fit(mut commands: Commands, mut cars: Query<(Entity, &mut Vehicle, Option<&OffRoad>), Without<Damage>>) {
-    for (id, mut car, _) in cars.iter_mut().filter(|c| c.2 != Some(&OffRoad::Boat)) {
+/// New vehicles get their damage; a `shape` below 1 is a used car. Boats leak instead of burning, and see to it themselves;
+/// horses do neither. On a bicycle there is nothing that burns, leaks or splinters: it has no damage, only a rider to lose.
+pub(super) fn fit(mut commands: Commands, mut cars: Query<(Entity, &mut Vehicle, Option<&OffRoad>), (Without<Damage>, Without<Track>)>) {
+    for (id, mut car, _) in cars.iter_mut().filter(|c| !matches!(c.2, Some(OffRoad::Boat | OffRoad::Horse))) {
         if car.shape <= 0.0 {
             car.shape = 1.0;
         }
+        let track = Track { shape: car.shape, ..default() };
+        if car.pedalled() {
+            commands.entity(id).try_insert((Handling::default(), track));
+            continue;
+        }
         let damage = Damage::used(facts::of(&car.model), car.shape);
-        commands.entity(id).try_insert((damage, Handling::default(), Track { shape: car.shape, ..default() }));
+        commands.entity(id).try_insert((damage, Handling::default(), track));
     }
 }
 
@@ -112,8 +120,10 @@ pub(super) fn blasts(
     town: Res<Town>,
     mut blasts: MessageReader<Blast>,
     mut of_cars: MessageReader<CarBlast>,
+    clock: Res<Clock>,
     mut cars: Cars,
     folk: Folk,
+    players: Query<(), With<Player>>,
     things: Option<ResMut<street::Things>>,
     mut out: Out,
     mut solids: MessageWriter<ChangeSolids>,
@@ -132,8 +142,12 @@ pub(super) fn blasts(
             let local = inside(body, b.at);
             let half = facts.half();
             let near = Vec3::new(local.x.clamp(-half.x, half.x), local.y, local.z.clamp(facts.z[0], facts.z[1]));
-            let f = blast::strength(local.distance(near), b.size);
-            if f <= 0.0 || damage.stage == Stage::Wreck || blast::sheltered(&town.solids, middle, body.at + Vec3::Y) {
+            let mut f = blast::strength(local.distance(near), b.size);
+            if f <= 0.0 || damage.stage == Stage::Wreck {
+                continue;
+            }
+            f *= blast::passes(&town.solids, middle, body.at + Vec3::Y, blast::sheltered);
+            if f <= 0.0 {
                 continue;
             }
             near_cars.push((id, local, f, damage.catches(facts, f)));
@@ -145,6 +159,8 @@ pub(super) fn blasts(
         let fires = limit.map_or(could, |n| could.min(n.into()));
         let left = limit.map_or(blast::SPARKS, |n| n - fires as u8);
         let mut lit = 0;
+        // What the player threw or fired at cars is a crime as shots at them are, one for each blast. A burning car's own is not.
+        let mut culprit = b.by.filter(|by| limit.is_none() && players.contains(*by));
         for (id, local, f, catches) in near_cars {
             let Ok((_, body, car, mut damage, mut track)) = cars.get_mut(id) else { continue };
             let facts = facts::of(&car.model);
@@ -161,12 +177,23 @@ pub(super) fn blasts(
             };
             tell(&news, body, &mut out);
             track.by = b.by.or(track.by);
+            if f >= blast::BREAKS
+                && car.keeper != Keeper::Player
+                && let Some(by) = culprit.take()
+            {
+                track.told_at = Some(clock.seconds);
+                out.crime.write(Crime { kind: CrimeKind::Damage, by, victim: car.seats[0], at: body.at });
+            }
             out.shove.write(Shove { who: id, change: blast::throw(b.at, body.at, f, Some(facts.mass)), spin: 0.0 });
         }
         for (who, body, player, seated) in &folk {
             let at = body.at + Vec3::Y;
             let mut f = blast::strength(at.distance(middle), b.size);
-            if f <= 0.0 || blast::sheltered(&town.solids, middle, at) {
+            if f <= 0.0 {
+                continue;
+            }
+            f *= blast::passes(&town.solids, middle, at, blast::covered);
+            if f <= 0.0 {
                 continue;
             }
             // The metal of a car takes half.
@@ -200,6 +227,10 @@ pub(super) fn falls(mut bikes: Query<(&Bike, &Body, &Vehicle, &mut Track)>, mut 
             }
         }
         track.thrown = bike.fall.is_some();
+        if car.pedalled() {
+            // The others hear of their speed with their damage.
+            track.speed = body.velocity.length();
+        }
     }
 }
 
@@ -290,7 +321,8 @@ pub(super) fn burn(
         if damage.dead() || track.left {
             // Wrecks are ours whoever made the car. A dead car goes only when it was traffic: others may still want theirs.
             let ours = damage.stage == Stage::Wreck || owner.0 == TRAFFIC;
-            if ours && owner.0 != VEHICLES {
+            // The tow truck keeps what hangs on its hook.
+            if ours && owner.0 != VEHICLES && owner.0 != RESCUE {
                 out.release.write(Release { entity: id, to: VEHICLES });
             }
             track.idle += dt;

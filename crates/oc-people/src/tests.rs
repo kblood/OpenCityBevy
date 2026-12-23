@@ -2,10 +2,11 @@ use crate::{
     crowd::{Crowd, Seen},
     lights::{Car, Lamp, may_cross, own_cycle},
     mind::*,
-    population::{Eye, FULL, Piles, Population, wanted},
+    population::{Birth, Eye, FULL, LEVELS, Piles, Population, wanted},
     streets::*,
     temper::*,
-    trouble::{BLOCK, SHOT, Trouble},
+    thief::{Prize, Thefts, gets_out},
+    trouble::{AIMED, BLOCK, IMPACT, MOST, SHOT, Trouble},
 };
 use glam::{Vec2, Vec3};
 use oc_city::collide::{Kind as Solid, Obb, World};
@@ -176,7 +177,7 @@ impl Sim {
         self.crowd.alarm(self.now, &self.solids, &self.streets, fright, at, 0.0, by, 80.0);
     }
     fn crime(&mut self, by: Id, victim: Option<Id>, at: Vec2, loud: bool) {
-        self.crowd.crime(self.now, &self.solids, &Seen { number: 1, by, victim, at, y: 0.0, grave: 5, talk: 3.6, loud });
+        self.crowd.crime(self.now, &self.solids, &Seen { number: 1, by, victim, at, y: 0.0, grave: 5, talk: 3.6, loud, trifle: false });
     }
     fn doing(&self, id: Id) -> Doing {
         self.crowd.get(id).unwrap().doing
@@ -235,6 +236,27 @@ fn ten_minutes_in_the_street() {
     assert!(least > 120.0, "somebody walked only {least} m");
     assert!(crossed > 60);
     assert!(sat > 0 && talked > 0, "nobody used the bench, or nobody talked");
+}
+
+/// A driver who left the car in the middle of the road, on the far side of it.
+#[test]
+fn somebody_in_the_road_walks_round_the_car_beside_them() {
+    for x in [34.2, 35.6] {
+        let mut s = Sim::new();
+        let car = Car { id: 77, at: Vec2::new(35.0, 3.0), way: Vec2::X, velocity: Vec2::ZERO, half: Vec2::new(1.0, 2.1) };
+        s.cars.push(car);
+        let id = s.add(Vec2::new(x, 1.6), |_| true, false);
+        for _ in 0..240 {
+            s.step(1.0 / 30.0);
+            // Core keeps people outside the metal.
+            let m = s.crowd.get_mut(id).unwrap();
+            let out = m.at - m.at.clamp(car.at - Vec2::new(2.1, 1.0), car.at + Vec2::new(2.1, 1.0));
+            if out.length() < RADIUS {
+                m.at += out.normalize_or(Vec2::NEG_Y) * (RADIUS - out.length());
+            }
+        }
+        assert!(!s.streets.on_road(s.at(id), 0.0), "from {x}: still at {}", s.at(id));
+    }
 }
 
 #[test]
@@ -310,6 +332,8 @@ fn tempers_differ() {
     assert_eq!(r(Sort::Commuter, Weapon, 8.0), BackOff);
     assert_eq!(r(Sort::Student, Weapon, 12.0), Look);
     assert_eq!(react(Sort::Regular, 0.9, Weapon, 8.0, 0.5), Look);
+    // A mask makes them wary; nobody runs.
+    assert_eq!([r(Sort::Shopper, Mask, 5.0), r(Sort::Regular, Mask, 5.0), r(Sort::Shopper, Mask, 9.5)], [BackOff, Look, Ignore]);
     for who in [Sort::Commuter, Sort::Student, Sort::Regular, Sort::Shopper] {
         assert_eq!(r(who, Shot, 20.0), Flee);
         assert_eq!(react(who, 0.5, Shot, 5.0, 0.01), Cower);
@@ -454,9 +478,18 @@ fn trouble_is_a_short_list() {
     for i in 0..100 {
         t.note(2.0 + f64::from(i), Vec2::Y * 60.0 * i as f32, SHOT);
     }
-    assert!(t.places.len() <= 16 && t.around(Vec2::Y * 60.0 * 99.0, 0.0).is_some());
+    assert!(t.places.len() <= MOST);
+    let open: Vec<_> = (0..100).filter(|&i| t.around(Vec2::Y * 60.0 * i as f32, 0.0).is_none()).collect();
+    assert!(open.is_empty(), "forgotten while they last: {open:?}");
     t.step(500.0);
     assert!(t.places.is_empty());
+    // A small one that is over sooner goes with the big one round it; one that lasts longer stays.
+    t.note(500.0, Vec2::X * 20.0, AIMED);
+    t.note(500.0, Vec2::ZERO, SHOT);
+    assert_eq!(t.places.len(), 1);
+    t.note(520.0, Vec2::X * 20.0, IMPACT);
+    t.note(521.0, Vec2::X * -20.0, AIMED);
+    assert_eq!(t.places.len(), 2, "{:?}", t.places);
 }
 
 #[test]
@@ -509,6 +542,25 @@ fn nobody_calls_about_what_nobody_saw() {
     }
     s.crime(HERO, None, Vec2::new(35.0, 11.5), false);
     assert_eq!(s.crowd.minds.iter().filter(|m| m.call.is_some()).count(), 2);
+}
+
+/// The same street, a bicycle and a car: whoever stands far off tells of the car only.
+#[test]
+fn few_people_call_about_a_bicycle() {
+    let (mut near, mut far, mut cars) = (0, 0, 0);
+    for seed in 0..40 {
+        for (x, trifle, calls) in [(43.0, true, &mut near), (52.0, true, &mut far), (43.0, false, &mut cars)] {
+            let mut s = Sim::new();
+            let id = s.add(Vec2::new(x, 9.5), |m| m.sort == Sort::Shopper, false);
+            s.crowd.get_mut(id).unwrap().luck = Luck(seed * 977 + 5);
+            let at = Vec2::new(35.0, 11.5);
+            let theft = Seen { number: 1, by: HERO, victim: None, at, y: 0.0, grave: 2, talk: 3.4, loud: false, trifle };
+            s.crowd.crime(s.now, &s.solids, &theft);
+            *calls += s.crowd.minds.iter().filter(|m| m.call.is_some()).count();
+        }
+    }
+    assert_eq!(far, 0);
+    assert!((8..=30).contains(&near) && cars > near, "{near} near, {cars} for a car");
 }
 
 #[test]
@@ -616,6 +668,55 @@ fn people_jump_aside_for_a_car() {
 }
 
 #[test]
+fn who_is_in_front_of_a_horn_steps_aside_and_others_stay() {
+    // A car on the pavement: two before it, then one across the road, one behind it and one far ahead.
+    let car = (Vec2::new(18.0, 8.5), Vec2::X);
+    let mut s = Sim::new();
+    let places = [Vec2::new(27.0, 9.1), Vec2::new(30.0, 7.9), Vec2::new(27.0, -8.5), Vec2::new(13.0, 8.5), Vec2::new(45.0, 8.5)];
+    let ids = places.map(|at| s.sort(at, Sort::Regular));
+    s.crowd.honked(s.now, &s.streets, car.0, car.1);
+    let steps = ids.map(|id| matches!(s.doing(id), Doing::BackOff(_)));
+    assert_eq!(steps, [true, true, false, false, false]);
+    let says = |s: &Sim| s.crowd.deeds.iter().filter(|d| matches!(d, Deed::Says { line: Speech::Honked(_), .. })).count();
+    assert_eq!(says(&s), 1, "one of them says something");
+    // Again at once: nobody begins anew, and nobody repeats themselves.
+    s.crowd.honked(s.now + 0.5, &s.streets, car.0, car.1);
+    assert_eq!(says(&s), 1);
+    s.run(1.8);
+    let (a, b) = (s.at(ids[0]), s.at(ids[1]));
+    assert!(a.y > 9.7 && b.y < 7.3, "each to their own side: {a} {b}");
+}
+
+#[test]
+fn who_stands_at_a_tight_cable_steps_aside_and_others_stay() {
+    // Along the pavement: two at the cable, one across the road, one beyond its end.
+    let (from, to) = (Vec2::new(20.0, 8.5), Vec2::new(31.0, 8.5));
+    let mut s = Sim::new();
+    let places = [Vec2::new(24.0, 8.9), Vec2::new(28.0, 8.1), Vec2::new(24.0, -8.5), Vec2::new(35.0, 8.5)];
+    let ids = places.map(|at| s.sort(at, Sort::Regular));
+    let steps = |s: &Sim| ids.map(|id| matches!(s.doing(id), Doing::BackOff(_)));
+    s.crowd.step_aside(s.now, &s.streets, from, to, 6.0);
+    assert_eq!(steps(&s), [false; 4], "it hangs on a bridge");
+    s.crowd.step_aside(s.now, &s.streets, from, to, 0.5);
+    assert_eq!(steps(&s), [true, true, false, false]);
+    s.run(1.8);
+    let (a, b) = (s.at(ids[0]), s.at(ids[1]));
+    assert!(a.y > 9.6 && b.y < 7.4, "each to their own side: {a} {b}");
+}
+
+#[test]
+fn who_stands_in_the_road_walks_off_it_at_a_horn() {
+    let mut s = Sim::new();
+    let id = s.sort(Vec2::new(30.0, 1.0), Sort::Regular);
+    let now = s.now;
+    s.crowd.get_mut(id).unwrap().start(Doing::Look(Vec2::new(18.0, 0.0)), now, 60.0);
+    s.crowd.honked(now, &s.streets, Vec2::new(18.0, 0.0), Vec2::X);
+    assert_eq!(s.doing(id), Doing::Walk);
+    s.run(4.0);
+    assert!(!s.streets.on_road(s.at(id), 0.0), "still at {}", s.at(id));
+}
+
+#[test]
 fn fewer_at_night_and_in_rain() {
     assert!(out_walking(12.0, 0.0) > 0.98);
     assert!((0..24).all(|h| out_walking(h as f32, 0.0) >= out_walking(2.0, 0.0) - 0.05));
@@ -666,6 +767,39 @@ fn people_come_and_go_unseen() {
         s.now += 0.5;
     }
     assert!(s.crowd.minds.len() < full * 3 / 4, "{} at night, {full} by day", s.crowd.minds.len());
+}
+
+/// A lower quality takes people away behind the player's back only, and a higher one brings them the same way.
+#[test]
+fn the_quality_changes_the_crowd_unseen() {
+    let mut s = Sim::new();
+    s.player = Player { at: Vec2::new(70.0, 8.5), on_foot: true, ..s.player };
+    let eye = Eye { at: Vec3::new(66.0, 2.0, 8.5), forward: Vec3::X };
+    let mut population = Population::new(5);
+    let mut run = |s: &mut Sim, full: f32, steps: u32, dt: f64, watched: bool| {
+        population.full = full;
+        for _ in 0..steps {
+            let before: Vec<(Id, Vec2, f32)> = s.crowd.minds.iter().map(|m| (m.id, m.at, m.y)).collect();
+            let scene =
+                Scene { now: s.now, hour: 12.0, rain: 0.0, solids: &s.solids, cars: &[], others: &[], player: s.player, lamps: &[] };
+            for b in population.step(&mut s.crowd, &scene, &s.streets, &eye) {
+                assert!(!watched || eye.misses(&s.solids, b.at, b.y), "{b:?} comes in sight");
+                let id = s.now.to_bits() ^ u64::from(b.seed);
+                s.crowd.add(Mind::new(id, b.seed, b.criminal, b.at, b.y, b.link, s.now));
+            }
+            for (id, at, y) in before {
+                let far = at.distance(s.player.at) > 40.0;
+                assert!(s.crowd.has(id) || far && eye.misses(&s.solids, at, y), "somebody at {at} goes in sight");
+            }
+            s.now += dt;
+        }
+        s.crowd.minds.iter().filter(|m| !m.criminal).count()
+    };
+    let usual = run(&mut s, FULL, 60, 1.0 / 30.0, false);
+    let low = run(&mut s, LEVELS[0], 60, 0.5, true);
+    let high = run(&mut s, LEVELS[2], 120, 0.5, true);
+    note(format!("{usual} people, {low} in low and {high} in high quality"));
+    assert!(usual > 75 && low as f32 <= LEVELS[0] * 1.1 + 1.0 && low > 40 && high > usual, "{usual}, {low}, {high}");
 }
 
 /// Newcomers appear outside of a fight, there are fewer of them, and the street fills again bit by bit.
@@ -1057,4 +1191,226 @@ fn some_eat_on_a_bench_at_noon() {
         })
     };
     assert!(eats(12.5, 300) && !eats(15.0, 60));
+}
+
+#[test]
+fn the_player_can_talk_overhear_and_be_noticed() {
+    use crate::meet::How;
+    let mut s = Sim::new();
+    let ids: Vec<Id> = [30.0, 31.2, 40.0].map(|x| s.sort(Vec2::new(x, -8.5), Sort::Commuter)).into();
+    s.player = Player { at: Vec2::new(30.0, -10.0), on_foot: true, ..s.player };
+    s.step(0.03);
+    for (who, with) in [(ids[0], ids[1]), (ids[1], ids[0])] {
+        s.crowd.get_mut(who).unwrap().start(Doing::Talk(with), s.now, 40.0);
+    }
+    let near = s.crowd.nearby(&s.player, Vec2::Y, &s.streets);
+    assert_eq!(near.facing.map(|m| m.id), Some(ids[0]));
+    assert_eq!(near.pair.map(|(a, b)| (a.id, b.id)), Some((ids[0], ids[1])));
+    assert_eq!((near.listens, near.ahead), (None, None));
+    // Not behind the player's back, and not from a car.
+    assert_eq!(s.crowd.nearby(&s.player, -Vec2::Y, &s.streets).facing, None);
+    let driving = Player { on_foot: false, ..s.player };
+    assert_eq!(s.crowd.nearby(&driving, Vec2::Y, &s.streets), Default::default());
+
+    // One turns to the player and stands; then goes on.
+    let hero = (HERO, s.player.at);
+    s.crowd.treat(s.now, &s.streets, hero, ids[0], How::Listen(20.0));
+    s.run(2.0);
+    assert_eq!(s.crowd.nearby(&s.player, Vec2::Y, &s.streets).listens, Some(ids[0]));
+    // Sirens go by, and they go on listening.
+    for _ in 0..20 {
+        s.alarm(Fright::Siren, s.player.at + Vec2::X * 20.0, None);
+        s.run(0.4);
+    }
+    assert_eq!(s.doing(ids[0]), Doing::Speak(HERO));
+    s.crowd.treat(s.now, &s.streets, hero, ids[0], How::Leave);
+    assert_eq!(s.doing(ids[0]), Doing::Walk);
+    // Rude words have their price, but not for somebody who is running already.
+    s.crowd.treat(s.now, &s.streets, hero, ids[0], How::ComeAt);
+    assert_eq!(s.doing(ids[0]), Doing::Fight(HERO));
+    s.crowd.treat(s.now, &s.streets, hero, ids[0], How::Leave);
+    assert_eq!(s.doing(ids[0]), Doing::Fight(HERO));
+
+    // Somebody who walks, with the player two metres behind at the same pace.
+    let m = s.crowd.get_mut(ids[2]).unwrap();
+    m.start(Doing::Walk, s.now, 0.0);
+    m.velocity = Vec2::X * 1.3;
+    let at = m.at;
+    let behind = Player { at: at - Vec2::X * 2.0, velocity: Vec2::X * 1.3, ..s.player };
+    assert_eq!(s.crowd.nearby(&behind, Vec2::X, &s.streets).ahead.map(|m| m.id), Some(ids[2]));
+    let stands = Player { velocity: Vec2::ZERO, ..behind };
+    assert_eq!(s.crowd.nearby(&stands, Vec2::X, &s.streets).ahead, None);
+}
+
+// ---- car thieves --------------------------------------------------------------------------------------------------------------
+
+const TAKEN: Id = 700;
+
+/// The player is in a car down the street, a thief on the pavement, and a car beside it.
+fn thief_and_car(z: f32) -> (Sim, Thefts, Id) {
+    let mut s = Sim::new();
+    s.player.at = Vec2::new(70.0, -8.5);
+    let id = s.add(Vec2::new(30.0, -8.5), |_| true, true);
+    s.cars.push(Car { id: TAKEN, at: Vec2::new(34.0, z), way: Vec2::X, velocity: Vec2::ZERO, half: Vec2::new(0.9, 2.2) });
+    let mut t = Thefts::new(5);
+    t.soon();
+    (s, t, id)
+}
+fn thieving(s: &mut Sim, t: &mut Thefts, quiet: bool, driven: bool, seconds: f32) -> Vec<Birth> {
+    let mut births = vec![];
+    for _ in 0..(seconds * 30.0) as i32 {
+        s.step(1.0 / 30.0);
+        let scene = Scene {
+            now: s.now,
+            hour: s.hour,
+            rain: s.rain,
+            solids: &s.solids,
+            cars: &s.cars,
+            others: &[],
+            player: s.player,
+            lamps: &s.lamps,
+        };
+        let prizes = || -> Vec<Prize> { s.cars.iter().map(|&car| Prize { car, driven }).collect() };
+        births.extend(t.step(&mut s.crowd, &scene, &s.streets, &Eye::default(), quiet, &prizes));
+    }
+    births
+}
+
+#[test]
+fn a_thief_looks_round_before_taking_a_parked_car() {
+    let (mut s, mut t, id) = thief_and_car(-4.9);
+    thieving(&mut s, &mut t, true, false, 0.5);
+    assert_eq!((s.doing(id), t.thief()), (Doing::Breaks(TAKEN), Some(id)));
+    let mut stood = 0.0;
+    for _ in 0..200 {
+        thieving(&mut s, &mut t, true, false, 0.1);
+        if s.doing(id) != Doing::Breaks(TAKEN) {
+            break;
+        }
+        stood += if s.crowd.get(id).unwrap().at_lock() { 0.1 } else { 0.0 };
+    }
+    assert_eq!(s.doing(id), Doing::GetsIn(TAKEN), "at {}", s.at(id));
+    assert!((3.0..5.0).contains(&stood) && s.cars[0].gap(s.at(id)) < 1.2, "{stood} s, at {}", s.at(id));
+    thieving(&mut s, &mut t, true, false, 0.1);
+    assert!(s.deeds.contains(&Deed::TakesCar { who: id, car: TAKEN }));
+    // Nobody lets them in: they run, and it is quiet for a while.
+    thieving(&mut s, &mut t, true, false, 9.5);
+    assert!(matches!(s.doing(id), Doing::Flee(_)) && t.thief().is_none(), "{:?}", s.doing(id));
+}
+
+#[test]
+fn no_car_is_stolen_while_the_player_has_other_things_to_do_or_there_is_trouble() {
+    let (mut s, mut t, id) = thief_and_car(-4.9);
+    thieving(&mut s, &mut t, false, false, 3.0);
+    assert_eq!(t.thief(), None);
+    t.soon();
+    thieving(&mut s, &mut t, true, false, 0.2);
+    assert_eq!(t.thief(), Some(id));
+    thieving(&mut s, &mut t, false, false, 0.2);
+    assert!(t.thief().is_none() && !matches!(s.doing(id), Doing::Breaks(_)));
+
+    let (mut s, mut t, _) = thief_and_car(-4.9);
+    s.crowd.trouble.note(s.now, Vec2::new(40.0, -8.5), SHOT);
+    thieving(&mut s, &mut t, true, false, 3.0);
+    assert_eq!(t.thief(), None);
+}
+
+#[test]
+fn nobody_steals_a_car_that_cannot_get_out_of_its_row() {
+    // Along +x, 4.4 m long, with one before and one behind it that have the same length.
+    let car = |id: u64, x: f32, z: f32| Car { id, at: Vec2::new(x, z), way: Vec2::X, velocity: Vec2::ZERO, half: Vec2::new(0.9, 2.2) };
+    let row = |before: f32, behind: f32| [car(1, 0.0, 0.0), car(2, 4.4 + before, 0.1), car(3, -4.4 - behind, -0.1)];
+    for (before, behind, out) in [(0.8, 0.8, true), (0.2, 1.5, true), (1.5, 0.2, true), (0.6, 0.6, false), (0.2, 0.9, false)] {
+        let row = row(before, behind);
+        assert_eq!(gets_out(&row[0], &row), out, "{before} m before and {behind} m behind");
+    }
+    // One in the lane beside it is in nobody's way for long.
+    assert!(gets_out(&car(1, 0.0, 0.0), &[car(2, 0.0, 3.0), car(3, 4.5, 0.0)]));
+}
+
+#[test]
+fn a_thief_walks_round_a_flower_box_and_leaves_a_car_alone_that_is_behind_a_long_one() {
+    let low = |at: Vec2, size: Vec2| Obb::new(Vec3::new(at.x, 0.3, at.y), Vec3::new(size.x, 0.6, size.y), 0.0, 0.0, Solid::Solid);
+    let (mut s, mut t, id) = thief_and_car(-4.9);
+    // Right on the straight line to the door.
+    s.solids.add([low(Vec2::new(32.0, -7.4), Vec2::ONE)]);
+    for _ in 0..150 {
+        thieving(&mut s, &mut t, true, false, 0.1);
+        if s.doing(id) == Doing::GetsIn(TAKEN) {
+            break;
+        }
+    }
+    assert_eq!(s.doing(id), Doing::GetsIn(TAKEN), "at {}, {}", s.at(id), t.tells(s.now));
+
+    let (mut s, mut t, _) = thief_and_car(-4.9);
+    s.solids.add([low(Vec2::new(34.0, -7.2), Vec2::new(8.0, 0.6))]);
+    thieving(&mut s, &mut t, true, false, 3.0);
+    assert_eq!(t.thief(), None);
+    assert!(t.tells(s.now).starts_with("nobody who can walk to a car; looked 2 times"), "{}", t.tells(s.now));
+}
+
+#[test]
+fn a_driver_in_a_queue_is_told_to_get_out() {
+    let (mut s, mut t, id) = thief_and_car(-3.0);
+    t.jacks = true;
+    s.cars[0].at.x = 31.0;
+    thieving(&mut s, &mut t, true, true, 0.3);
+    assert_eq!(s.doing(id), Doing::GetsIn(TAKEN));
+    assert!(s.deeds.contains(&Deed::TakesCar { who: id, car: TAKEN }));
+    assert!(s.deeds.contains(&Deed::Says { who: id, line: Speech::OutOfTheCar }));
+}
+
+#[test]
+fn a_player_who_steps_in_saves_the_car_and_its_owner_is_grateful() {
+    let (mut s, mut t, id) = thief_and_car(-4.9);
+    for _ in 0..150 {
+        thieving(&mut s, &mut t, true, false, 0.1);
+        if s.crowd.get(id).unwrap().at_lock() {
+            break;
+        }
+    }
+    s.player = Player { at: s.at(id) - Vec2::X * 2.0, on_foot: true, ..s.player };
+    thieving(&mut s, &mut t, true, false, 0.1);
+    assert_eq!(s.crowd.mugger_near(s.player.at, 4.0), Some(id));
+    s.crowd.step_in(s.now, &s.streets, &s.player, id);
+    let paid = s.crowd.deeds.iter().filter(|d| matches!(d, Deed::Rewards { amount } if *amount > 0)).count();
+    assert!(paid == 1 && matches!(s.doing(id), Doing::Flee(_) | Doing::Fight(HERO)), "{paid}, {:?}", s.doing(id));
+    assert_eq!(s.crowd.mugger_near(s.player.at, 4.0), None);
+}
+
+#[test]
+fn a_thief_comes_round_the_corner_when_none_is_in_the_street() {
+    let (mut s, mut t, id) = thief_and_car(-4.9);
+    s.crowd.remove(id);
+    s.player.at.x = 75.0;
+    let births = thieving(&mut s, &mut t, true, false, 20.0);
+    assert_eq!(births.len(), 1, "{births:?}");
+    let b = births[0];
+    assert!(
+        b.criminal && !s.streets.on_road(b.at, 0.0) && b.at.distance(s.cars[0].at) < 22.0 && b.at.distance(s.player.at) >= 30.0,
+        "{b:?}"
+    );
+}
+
+#[test]
+fn cars_are_stolen_seldom() {
+    let mut s = Sim::new();
+    let mut t = Thefts::new(9);
+    let mut times: Vec<f64> = vec![];
+    for second in 0..3600 {
+        let now = f64::from(second);
+        let scene = Scene { now, hour: 12.0, rain: 0.0, solids: &s.solids, cars: &[], others: &[], player: s.player, lamps: &[] };
+        let asked = std::cell::Cell::new(false);
+        let prizes = || -> Vec<Prize> {
+            asked.set(true);
+            vec![]
+        };
+        t.step(&mut s.crowd, &scene, &s.streets, &Eye::default(), true, &prizes);
+        if asked.get() {
+            times.push(now);
+            t.done(now);
+        }
+    }
+    assert!(times[0] >= 120.0 && (5..=13).contains(&times.len()), "{times:?}");
+    assert!(times.windows(2).all(|w| w[1] - w[0] >= 299.0), "{times:?}");
 }

@@ -1,0 +1,86 @@
+# Things to do for fun in the park, as the player meets them: ten balls on the court, the cabinet, the first holes of mini golf, and
+# a round at the air-gun range. Fishing has scripts of its own: leisure-fishing.txt and leisure-boat.txt.
+#   node scripts/smoke.mjs --play scripts/play/leisure.txt --out test-results/leisure
+title off
+tap backspace
+guard
+weather clear
+hour 13
+cash 200
+
+# ---- the court
+place 118 50 0
+wait 2
+shot leisure-01-the-park
+walk 112 43 20
+reads 5 SHOOT TEN BALLS
+tap e
+wait 1.5
+shot leisure-02-ready-to-throw
+hold space 0.6
+shot leisure-03-power space
+wait 0.25
+shot leisure-03b-the-ball-flies
+wait 2.5
+hold space 0.8
+wait 2.5
+tap e
+wait 0.5
+reads 5 SHOOT TEN BALLS
+state
+
+# ---- the cabinet
+place 84 63.5 180
+wait 2
+shot leisure-04-the-arcade
+walk 84 59.4 20
+reads 5 KEEPER'S LIGHT
+tap e
+wait 3
+shot leisure-05-keepers-light
+hold d 1.2
+hold space 1
+shot leisure-06-the-flare
+tap e
+wait 0.5
+
+# ---- mini golf
+place 51 70 180
+wait 3
+shot leisure-07-golf-from-the-gate
+walk 51 66.8 20
+reads 10 SIX HOLES
+tap e
+wait 2.5
+shot leisure-08-the-first-tee
+hold space 0.8
+shot leisure-08b-drawn-back space
+wait 1
+shot leisure-09-the-ball-rolls
+wait 5
+hold space 0.5
+wait 5
+shot leisure-10-second-stroke
+tap e
+wait 0.5
+
+# ---- the air guns
+place 70 220 180
+wait 3
+shot leisure-11-the-range
+walk 70 215.8 20
+reads 10 AIR-GUN RANGE
+tap e
+wait 4
+shot leisure-12-over-the-sights
+tap fire 3
+shot leisure-13-three-pellets
+tap e
+wait 0.5
+
+# ---- the park by night
+hour 23
+place 60 74 200
+wait 3
+shot leisure-14-the-park-by-night
+state

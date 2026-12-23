@@ -1,0 +1,540 @@
+//! Lends the games the player's keys, camera, purse and hands, and puts them into the city.
+//!
+//! While a game runs the keys are its own ([`Focus::Play`]): the city goes on, but nobody else hears the player. It ends with the
+//! same key that began it, and by itself when the player is hurt, wanted, carried off, or somebody opens a menu.
+//!
+//! Cost: far from every place only the distances to ten points are looked at. A game costs its own small step; at most
+//! [`MOST_PROPS`] things are drawn, and the cabinet's picture is painted thirty times a second only while it is played.
+
+mod games;
+mod keepers;
+mod stall;
+#[cfg(test)]
+mod tests;
+
+use crate::{
+    Chance, ahead, arcade, build,
+    fish::{Fishing, Waters},
+    flat,
+    golf::{self, Golf},
+    hoops::{self, Hoops},
+    places::{self, CABINETS, Fun, PIERS, PLAYS},
+    range::{self, Range, STAND},
+    records::{BOX, Book},
+    wants::{Blocks, Hips, Laden, Lamps, Picture, Playing, Prop},
+};
+use bevy::{ecs::system::SystemParam, prelude::*};
+use oc_contract::*;
+use std::f32::consts::{FRAC_PI_2, PI};
+
+/// Our key among the owners, menus and saves.
+pub const OWNER: &str = "leisure";
+/// Prompts of ours are over shop counters and below missions.
+const RANK: u8 = 18;
+/// Just over the boat's own "get off".
+const BOAT_RANK: u8 = 6;
+/// The boat with a sail: ahead and back are its sheet.
+const SLOOP: &str = "tern_sloop";
+pub const BAIT: i64 = 2;
+pub const ROD: i64 = 25;
+pub const COIN: i64 = 1;
+pub const FEE: i64 = 5;
+/// Within this of the park or the range its moving things are shown.
+const SEEN: f32 = 150.0;
+pub const MOST_PROPS: usize = 32;
+
+pub struct LeisurePlugin;
+impl Plugin for LeisurePlugin {
+    fn build(&self, app: &mut App) {
+        app.add_message::<Blocks>()
+            .init_resource::<Lamps>()
+            .init_resource::<Playing>()
+            .init_resource::<Laden>()
+            .init_resource::<Hips>()
+            .init_resource::<Leisure>()
+            .add_systems(Update, hold.after(Phase::Input).before(Phase::Think))
+            .add_systems(
+                Update,
+                (settle, keepers::work, offer, stall::serve, games::play).chain().in_set(Phase::Think).run_if(resource_exists::<Town>),
+            )
+            .add_systems(Update, stand.after(Phase::Think).before(Phase::Move).run_if(resource_exists::<Town>))
+            .add_systems(Update, (props, lamps, marks).in_set(Phase::React).run_if(resource_exists::<Town>))
+            // Saving also happens while the game is paused.
+            .add_systems(Update, (save, seen).chain().in_set(Phase::Show));
+    }
+}
+
+pub(crate) enum Game {
+    Fish(Fishing),
+    Hoops(Hoops),
+    Golf(Golf),
+    Range(Range),
+    Arcade(Box<arcade::Keeper>),
+}
+
+/// A game that runs.
+pub(crate) struct Session {
+    pub game: Game,
+    /// Where it began.
+    start: Vec3,
+    boat: Option<Entity>,
+    /// Turn the view first: the way, how far up, and the seconds left for it.
+    face: Option<(f32, f32, f32)>,
+    /// Where the player should stand, and the way they look.
+    spot: Option<(Vec2, f32)>,
+    /// The way somebody in a boat has turned on their seat.
+    faces: Option<f32>,
+    /// Seconds they have been on the way there.
+    waited: f32,
+    /// What the player's body does.
+    pose: Act,
+    word: Word,
+    /// What came of the whole game.
+    result: Option<String>,
+    /// When that was, on `time`.
+    ended: f32,
+    /// The best result before this game.
+    best: Option<u32>,
+    time: f32,
+    /// Seconds since the last throw, stroke or shot.
+    since: f32,
+    /// Until the reel clicks or the picture is painted again.
+    tick: f32,
+    sway: Vec2,
+    painted: u32,
+    /// The last fish went into the box.
+    kept: bool,
+}
+impl Session {
+    fn new(game: Game, start: Vec3, boat: Option<Entity>) -> Session {
+        Session {
+            game,
+            start,
+            boat,
+            face: None,
+            spot: None,
+            faces: None,
+            waited: 0.0,
+            pose: Act::Move,
+            word: Word::default(),
+            result: None,
+            ended: 0.0,
+            best: None,
+            time: 0.0,
+            since: 9.0,
+            tick: 0.0,
+            sway: Vec2::ZERO,
+            painted: 0,
+            kept: false,
+        }
+    }
+}
+
+/// A word on what just happened, and how long it still shows.
+#[derive(Default)]
+struct Word {
+    text: String,
+    left: f32,
+}
+impl Word {
+    fn say(&mut self, text: impl Into<String>) {
+        (self.text, self.left) = (text.into(), 2.2);
+    }
+}
+
+/// The pavement's height at our places, before anything of ours stood there.
+#[derive(Clone, Copy, Default)]
+struct Floors {
+    golf: f32,
+    arcade: f32,
+    court: f32,
+    range: f32,
+}
+
+#[derive(Resource)]
+pub struct Leisure {
+    pub book: Book,
+    pub(crate) session: Option<Session>,
+    chance: Chance,
+    floors: Floors,
+    /// Everything of ours that moves or shines, as of this frame.
+    scene: Vec<(Prop, Transform)>,
+    posts: [keepers::Post; places::KEEPERS.len()],
+    /// The fish buyer's menu is open, with its last word.
+    desk: Option<String>,
+    /// The prompt we asked for in this frame, and whether the last one was the one on the screen.
+    offered: String,
+    shown: bool,
+    /// The act we last put on the player.
+    posed: Option<Act>,
+    /// The cabinet's last picture.
+    picture: Option<Picture>,
+}
+impl Default for Leisure {
+    fn default() -> Self {
+        Leisure {
+            book: Book::default(),
+            session: None,
+            chance: Chance(0x1e15_07e5),
+            floors: Floors::default(),
+            scene: Vec::with_capacity(MOST_PROPS),
+            posts: Default::default(),
+            desk: None,
+            offered: String::new(),
+            shown: false,
+            posed: None,
+            picture: None,
+        }
+    }
+}
+impl Leisure {
+    fn show(&mut self, prop: Prop, at: Transform) {
+        if self.scene.len() < MOST_PROPS {
+            self.scene.push((prop, at));
+        }
+    }
+    fn ask(&mut self, prompt: &mut Prompt, rank: u8, text: impl Into<String>) {
+        self.offered = text.into();
+        prompt.offer(rank, self.offered.as_str());
+    }
+}
+
+/// Whether the player could read our prompt. Only then its key is ours: somebody more urgent may ask after us.
+fn seen(mut l: ResMut<Leisure>, prompt: Res<Prompt>) {
+    if l.shown || !l.offered.is_empty() {
+        l.shown = !l.offered.is_empty() && prompt.text == l.offered;
+        l.offered.clear();
+    }
+}
+
+/// The player, for everything here.
+type Hero = (Entity, &'static Body, &'static Act, Option<&'static Seated>, Has<Dead>);
+
+#[derive(SystemParam)]
+struct Out<'w> {
+    pay: MessageWriter<'w, Pay>,
+    notice: MessageWriter<'w, Notice>,
+    sound: MessageWriter<'w, PlaySound>,
+    effect: MessageWriter<'w, Effect>,
+    teleport: MessageWriter<'w, Teleport>,
+}
+impl Out<'_> {
+    fn play(&mut self, name: &str, at: Vec3, volume: f32, pitch: f32) {
+        self.sound.write(PlaySound { name: name.into(), at: Some(at), volume, pitch });
+    }
+    /// In the player's head.
+    fn tell(&mut self, name: &str, volume: f32, pitch: f32) {
+        self.sound.write(PlaySound { name: name.into(), at: None, volume, pitch });
+    }
+    fn pay(&mut self, amount: i64, why: &str) {
+        if amount != 0 {
+            self.pay.write(Pay { amount, why: why.into() });
+        }
+    }
+    fn note(&mut self, text: impl Into<String>) {
+        self.notice.write(Notice { text: text.into(), big: false, answer: true });
+    }
+}
+
+fn ground(town: &Town, p: Vec2) -> f32 {
+    town.solids.ground(p, 1.2, 0.05)
+}
+/// On the ground's plane, at a height.
+fn over(p: Vec2, y: f32) -> Vec3 {
+    Vec3::new(p.x, y, p.y)
+}
+fn caught(act: &Act) -> bool {
+    matches!(act, Act::HandsUp | Act::Cuffed | Act::Limp)
+}
+
+/// The keys belong to the running game, after a pause as before it. A menu of somebody else ends the game.
+fn hold(mut pressed: ResMut<Pressed>, menu: Res<Menu>, mut l: ResMut<Leisure>) {
+    if l.session.is_none() && pressed.focus != Focus::Play {
+        return;
+    }
+    let free = menu.owner.is_empty();
+    match pressed.focus {
+        // The HUD's pause page is open.
+        Focus::Paused => return,
+        Focus::Game | Focus::Play if free => {}
+        _ => l.session = None,
+    }
+    if l.session.is_some() {
+        pressed.focus = Focus::Play;
+    } else if pressed.focus == Focus::Play {
+        pressed.focus = if free { Focus::Game } else { Focus::Menu };
+        pressed.just.clear();
+    }
+}
+
+/// A new city gets its park, range, stall and signs.
+fn settle(mut l: ResMut<Leisure>, town: Res<Town>, mut blocks: MessageWriter<Blocks>) {
+    if !town.is_changed() {
+        return;
+    }
+    let floor = |p: Vec2| ground(&town, p);
+    // The same points as in `build::all`.
+    l.floors = Floors {
+        golf: floor(golf::COURSE),
+        arcade: floor(places::ARCADE),
+        court: floor(places::COURT),
+        range: floor(Vec2::new(STAND.x, STAND.z)),
+    };
+    l.session = None;
+    for (key, built) in build::all(floor) {
+        blocks.write(Blocks { key, blocks: built });
+    }
+}
+
+type Boats<'w, 's> = Query<'w, 's, (&'static Body, &'static OffRoad, &'static Vehicle), Without<Player>>;
+
+/// Tells what one can do here, and begins it.
+fn offer(
+    mut l: ResMut<Leisure>,
+    (mut pressed, mut prompt, mut menu): (ResMut<Pressed>, ResMut<Prompt>, ResMut<Menu>),
+    (town, wallet, wanted, held, laden): (Res<Town>, Res<Wallet>, Res<Wanted>, Res<Held>, Res<Laden>),
+    player: Query<Hero, With<Player>>,
+    boats: Boats,
+    mut out: Out,
+) {
+    if l.session.is_some() || l.desk.is_some() || pressed.focus != Focus::Game || !menu.owner.is_empty() || held.aiming || laden.0 {
+        return;
+    }
+    let Ok((me, body, act, seated, dead)) = player.single() else { return };
+    if dead || caught(act) {
+        return;
+    }
+    if let Some(seated) = seated {
+        let Ok((boat, OffRoad::Boat, vehicle)) = boats.get(seated.car) else { return };
+        let calm = seated.seat == 0 && boat.velocity.length() < 1.5 && wanted.stars == 0;
+        if !l.book.rod || !calm || places::water(&town.solids, flat(boat.at)).is_none() {
+            return;
+        }
+        let sheet = if vehicle.model == SLOOP { " · UP AND DOWN: THE SHEET" } else { "" };
+        l.ask(&mut prompt, BOAT_RANK, format!("{{reload}}  FISH · {{enter}}  GET OFF{sheet}"));
+        if l.shown && pressed.now(Action::Reload) {
+            let waters = if places::in_lake(flat(boat.at)) { Waters::Lake } else { Waters::Bay };
+            l.session = Some(Session::new(Game::Fish(Fishing::new(waters)), body.at, Some(seated.car)));
+            begin(&mut pressed);
+        }
+        return;
+    }
+
+    let Some((fun, _)) = places::near(body.at) else { return };
+    if wanted.stars > 0 {
+        l.ask(&mut prompt, RANK, "Not with the police after you");
+        return;
+    }
+    if !l.staffed(fun) {
+        l.ask(&mut prompt, RANK, "Nobody is here");
+        return;
+    }
+    let text = l.tells(fun);
+    l.ask(&mut prompt, RANK, text);
+    if !l.shown || !pressed.now(Action::Interact) {
+        return;
+    }
+    if fun == Fun::Stall {
+        l.desk = Some(String::new());
+        (menu.owner, pressed.focus) = (OWNER.into(), Focus::Menu);
+        pressed.just.clear();
+        return;
+    }
+    let price = l.price(fun);
+    if wallet.cash < price {
+        out.note(format!("You need ${price}"));
+        out.tell("menu-denied", 0.6, 1.0);
+        return;
+    }
+    out.pay(-price, why(fun));
+    let mut s = Session::new(l.fresh(fun), body.at, None);
+    let feet = flat(body.at);
+    match fun {
+        Fun::Hoops => s.face = Some((crate::yaw_of(flat(hoops::RIM) - hoops::SPOTS[0]), 0.0, 1.2)),
+        Fun::Arcade => {
+            let near = CABINETS.into_iter().min_by(|a, b| a.distance(feet).total_cmp(&b.distance(feet))).unwrap_or(CABINETS[1]);
+            s.spot = Some((near + Vec2::Y * PLAYS, PI));
+        }
+        Fun::Range => {
+            s.spot = Some((Vec2::new(STAND.x, STAND.z), PI));
+            s.face = Some((PI, 0.0, 1.5));
+        }
+        Fun::Golf => {
+            s.face = Some(games::TEE_VIEW);
+            out.teleport.write(games::to_tee(me, 0, l.floors.golf));
+        }
+        Fun::Pier(i) => {
+            s.spot = Some((flat(PIERS[i].at), PIERS[i].yaw));
+            s.face = Some((PIERS[i].yaw, -0.12, 1.2));
+        }
+        Fun::Stall => {}
+    }
+    l.session = Some(s);
+    begin(&mut pressed);
+}
+
+fn begin(pressed: &mut Pressed) {
+    pressed.focus = Focus::Play;
+    pressed.just.clear();
+}
+
+fn why(fun: Fun) -> &'static str {
+    match fun {
+        Fun::Hoops => "Basketball",
+        Fun::Arcade => "Arcade",
+        Fun::Range => "Air-gun range",
+        Fun::Golf => "Mini golf",
+        Fun::Pier(_) => "Bait and a lent rod",
+        Fun::Stall => "Fish",
+    }
+}
+
+impl Leisure {
+    fn price(&self, fun: Fun) -> i64 {
+        match fun {
+            Fun::Arcade => COIN,
+            Fun::Range | Fun::Golf => FEE,
+            Fun::Pier(_) if !self.book.rod => BAIT,
+            _ => 0,
+        }
+    }
+    fn fresh(&mut self, fun: Fun) -> Game {
+        match fun {
+            Fun::Hoops | Fun::Stall => Game::Hoops(Hoops::default()),
+            Fun::Arcade => Game::Arcade(Box::new(arcade::Keeper::new(self.chance.roll().into()))),
+            Fun::Range => Game::Range(Range::default()),
+            Fun::Golf => Game::Golf(Golf::default()),
+            Fun::Pier(i) => Game::Fish(Fishing::new(PIERS[i].waters)),
+        }
+    }
+    /// The one line before one begins.
+    fn tells(&self, fun: Fun) -> String {
+        let best = |game: &str| self.book.best(game).map_or(String::new(), |b| format!(" · best {b}"));
+        match fun {
+            Fun::Hoops => format!("{{interact}}  SHOOT TEN BALLS{}", best("hoops")),
+            Fun::Arcade => format!("{{interact}}  KEEPER'S LIGHT · ${COIN}{}", best("arcade")),
+            Fun::Range => format!("{{interact}}  AIR-GUN RANGE · ${FEE}{}", best("range")),
+            Fun::Golf => format!("{{interact}}  SIX HOLES · ${FEE}{}", best("golf")),
+            Fun::Pier(_) if self.book.basket.len() >= BOX => "{interact}  FISH · the box is full, sell on the quay".into(),
+            Fun::Pier(_) if self.book.rod => "{interact}  FISH".into(),
+            Fun::Pier(_) => format!("{{interact}}  FISH · bait and a lent rod ${BAIT}"),
+            Fun::Stall => "{interact}  FISH BUYER · rods".into(),
+        }
+    }
+}
+
+/// Moves the player's body to where the game wants it, and gives it the pose. Core has already set its own wish for this frame.
+/// A boat they fish from is held where it is: it drops anchor as soon as it is slow enough.
+fn stand(
+    mut l: ResMut<Leisure>,
+    mut player: Query<(&Body, &mut Walk, &mut Act, Has<Seated>), With<Player>>,
+    mut boats: Query<(&Body, &Vehicle, &mut Pedals), Without<Player>>,
+) {
+    if l.session.is_none() && l.posed.is_none() {
+        return;
+    }
+    if let Some((s, boat)) = l.session.as_ref().and_then(|s| Some((s, s.boat?)))
+        && let Ok((body, vehicle, mut pedals)) = boats.get_mut(boat)
+    {
+        // The sheet is let out first, or the sail pulls on.
+        let sails = vehicle.model == SLOOP && s.time < 1.3 && flat(body.velocity).length() > 0.3;
+        *pedals = Pedals { drive: if sails { -1.0 } else { 0.0 }, steer: 0.0, handbrake: true };
+    }
+    let Ok((body, mut walk, mut act, seated)) = player.single_mut() else { return };
+    let ours = l.posed == Some(*act);
+    let Some(s) = l.session.as_ref().filter(|_| !seated) else {
+        // Whoever changed the act meanwhile keeps it.
+        if ours && !seated {
+            *act = Act::Move;
+        }
+        l.posed = None;
+        return;
+    };
+    if let Some((spot, face)) = s.spot {
+        let way = spot - flat(body.at);
+        let far = way.length();
+        let speed = if far > 0.08 { (far * 5.0).min(if far > 2.0 { 4.2 } else { 2.4 }) } else { 0.0 };
+        *walk = Walk { way: way.normalize_or_zero(), speed, face: Some(face), jump: false };
+    }
+    let pose = s.pose;
+    if ours || *act == Act::Move {
+        if *act != pose {
+            *act = pose;
+        }
+        l.posed = Some(pose);
+    }
+}
+
+/// Moves our things to where the scene has them. An entity is kept for later when its thing is gone.
+fn props(
+    mut commands: Commands,
+    l: Res<Leisure>,
+    mut pool: Local<Vec<(Prop, Entity, bool)>>,
+    mut drawn: Query<(&mut Transform, &mut Visibility), With<Prop>>,
+) {
+    if pool.is_empty() && l.scene.is_empty() {
+        return;
+    }
+    pool.iter_mut().for_each(|p| p.2 = false);
+    for (prop, at) in &l.scene {
+        match pool.iter().position(|p| p.0 == *prop && !p.2) {
+            Some(i) => {
+                if let Ok((mut now, mut visible)) = drawn.get_mut(pool[i].1) {
+                    pool[i].2 = true;
+                    now.set_if_neq(*at);
+                    visible.set_if_neq(Visibility::Visible);
+                } else {
+                    // It went with an old city.
+                    pool.swap_remove(i);
+                }
+            }
+            None => pool.push((*prop, commands.spawn((*prop, *at, Visibility::Visible)).id(), true)),
+        }
+    }
+    for p in pool.iter().filter(|p| !p.2) {
+        if let Ok((_, mut visible)) = drawn.get_mut(p.1) {
+            visible.set_if_neq(Visibility::Hidden);
+        }
+    }
+}
+
+/// Whether the lamps burn, as the city's own do.
+fn is_dark(hour: f32) -> bool {
+    (hour - 12.0).abs() > 6.8
+}
+fn lamps(clock: Res<Clock>, town: Res<Town>, mut lamps: ResMut<Lamps>, mut were: Local<Option<bool>>) {
+    let dark = is_dark(clock.hour);
+    if *were == Some(dark) && !town.is_changed() {
+        return;
+    }
+    *were = Some(dark);
+    let hung = |(at, reach): (Vec3, f32)| (at + Vec3::Y * ground(&town, flat(at)), reach);
+    lamps.0 = if dark { places::lamps().into_iter().map(hung).collect() } else { Vec::new() };
+}
+
+/// Our places on the map. A loaded game may have cleared them.
+fn marks(mut blips: ResMut<Blips>) {
+    if blips.0.contains_key("leisure/golf") {
+        return;
+    }
+    blips.0.extend(places::marks().into_iter().map(|(key, at)| (key, Blip { at, icon: BlipIcon::Shop, far: false })));
+}
+
+fn save(
+    mut l: ResMut<Leisure>,
+    mut saving: MessageReader<Saving>,
+    mut restored: MessageReader<Restored>,
+    mut setback: MessageReader<Setback>,
+    mut parts: ResMut<SaveParts>,
+) {
+    if setback.read().count() > 0 {
+        l.session = None;
+    }
+    if saving.read().count() > 0 {
+        parts.0.insert(OWNER.into(), l.book.write());
+    }
+    if restored.read().count() > 0 {
+        l.book = parts.0.get(OWNER).map(Book::read).unwrap_or_default();
+        l.session = None;
+    }
+}

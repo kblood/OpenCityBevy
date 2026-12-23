@@ -9,6 +9,7 @@ use {
     oc_economy::wants as economy,
     oc_figures::wants as figures,
     oc_hideouts::wants as hideouts,
+    oc_horses::course::Event,
     oc_hud::wants as hud,
     oc_missions::wants as missions,
     oc_people::{lights, wants as people},
@@ -20,6 +21,7 @@ use {
         damage::{Damage, Stage},
         wants as vehicles,
     },
+    oc_water::swim::{Swimmer, Way},
 };
 
 // ---- the lights ---------------------------------------------------------------------------------------------------------
@@ -150,13 +152,17 @@ fn belongs_to_others(vehicle: &Vehicle, mine: bool) -> bool {
 /// The player sits behind the wheel of a car that is not theirs. Who sees it is up to the crowd.
 pub fn thefts(
     mut got_in: MessageReader<GotIn>,
-    player: Query<&Body, With<Player>>,
+    player: Query<(&Body, Option<&Seated>), With<Player>>,
     cars: Query<OthersCar>,
     mut crime: MessageWriter<Crime>,
     mut taken: ResMut<Taken>,
 ) {
     for g in got_in.read().filter(|g| g.seat == 0) {
-        let (Ok(body), Ok((vehicle, mine))) = (player.get(g.who), cars.get(g.car)) else { continue };
+        let (Ok((body, sits)), Ok((vehicle, mine))) = (player.get(g.who), cars.get(g.car)) else { continue };
+        // A boat and a seaplane side by side may both have taken them aboard: only one of the two is stolen.
+        if sits.is_some_and(|s| s.car != g.car) {
+            continue;
+        }
         if belongs_to_others(vehicle, mine) {
             let kind = if g.pulled_out.is_some() { CrimeKind::CarJacking } else { CrimeKind::CarTheft };
             crime.write(Crime { kind, by: g.who, victim: g.pulled_out, at: body.at });
@@ -169,14 +175,15 @@ pub fn thefts(
 #[derive(Resource, Default)]
 pub struct Taken(pub Vec<(Entity, Entity, u8)>);
 
-pub fn keepers(mut taken: ResMut<Taken>, mut cars: Query<&mut Vehicle>) {
+/// The water keeps and saves every boat of the player's own, the stable the one horse. A stolen one is only at hand, as a stolen car is.
+pub fn keepers(mut taken: ResMut<Taken>, mut cars: Query<(&mut Vehicle, Option<&OffRoad>)>) {
     taken.0.retain_mut(|(who, car, wait)| {
         *wait -= 1;
         if *wait == 0
-            && let Ok(mut v) = cars.get_mut(*car)
+            && let Ok((mut v, kind)) = cars.get_mut(*car)
             && v.seats[0] == Some(*who)
         {
-            v.keeper = Keeper::Player;
+            v.keeper = if matches!(kind, Some(OffRoad::Boat | OffRoad::Horse)) { Keeper::Nobody } else { Keeper::Player };
         }
         *wait > 0
     });
@@ -195,7 +202,8 @@ pub fn rams(
     mut last: Local<(f32, HashMap<Entity, f64>)>,
 ) {
     let (speed, told) = &mut *last;
-    let mine = game.at_wheel.and_then(|car| Some((car, cars.get(car).ok()?.0)));
+    let drives = |v: &Vehicle| v.seats[0] == Some(game.me);
+    let mine = game.at_wheel.and_then(|car| cars.get(car).ok().filter(|c| drives(c.1.0)).map(|c| (car, c.0)));
     for c in crashes.read() {
         let (Some((car, body)), Some(other)) = (mine, c.other) else { continue };
         let victim = if c.car == car { other } else { c.car };
@@ -226,6 +234,22 @@ pub fn shots(mut shot: MessageReader<combat::ShotCar>, mut hit: MessageWriter<ve
 /// No traffic comes through a race.
 pub fn race_street(race: Res<missions::RaceStreet>, mut closed: ResMut<traffic::ClosedStreet>) {
     closed.set_if_neq(traffic::ClosedStreet(race.0));
+}
+
+/// Nobody rings somebody who dives or races.
+pub fn occupied(
+    me: Query<&Swimmer, With<Player>>,
+    trials: Res<oc_finds::wants::Scene>,
+    stable: Res<oc_horses::plugin::Stable>,
+    zoo: Res<oc_zoo::plugin::Grounds>,
+    bus: Res<oc_transit::wants::Work>,
+    mut now: ResMut<missions::Occupied>,
+) {
+    // The trail knows no hurry.
+    let rides = matches!(stable.event, Event::Race(_) | Event::Course(_));
+    // Away from the zoo nobody looks for its animals.
+    let keeps = zoo.awake && zoo.zoo.as_ref().is_some_and(|z| z.tasks.round.is_some() || z.tasks.loose.is_some());
+    now.set_if_neq(missions::Occupied { dives: me.iter().any(|s| s.way == Way::Under), works: trials.trial || rides || keeps || bus.on });
 }
 
 pub fn spikes(mut spiked: MessageReader<police::Spiked>, mut cars: Query<&mut Damage>) {
@@ -338,9 +362,11 @@ pub fn car_aims(
     }
 }
 
-pub fn wields(mut commands: Commands, armed: Query<(Entity, &combat::Wields), Changed<combat::Wields>>) {
-    for (e, w) in &armed {
-        commands.entity(e).try_insert((figures::Wields(w.0), sound::Wields(w.0)));
+type Rearmed = Or<(Changed<combat::Wields>, Changed<combat::Fitted>)>;
+
+pub fn wields(mut commands: Commands, armed: Query<(Entity, &combat::Wields, &combat::Fitted), Rearmed>) {
+    for (e, w, shown) in &armed {
+        commands.entity(e).try_insert((figures::Wields(shown.0), sound::Wields(w.0)));
     }
 }
 
@@ -427,6 +453,28 @@ pub fn curtain(black: Res<combat::Blackout>, mut curtain: ResMut<hud::Curtain>) 
     }
 }
 
+/// The settings say how much of the city the camera shows, how still it stays, and how much lightning and sirens may flash.
+pub fn field_of_view(settings: Res<hud::Settings>, mut game: ResMut<Game>, mut flashes: ResMut<sky::Flashes>) {
+    if settings.is_changed() || game.is_added() {
+        game.eye.wider = settings.fov as f32 - oc_hud::settings::FOV as f32;
+        game.eye.steady = settings.calm;
+        flashes.0 = if settings.no_flash { 0.15 } else { 1.0 };
+    }
+}
+
+/// The places of the camera that the player chose last, on foot and on wheels, are there again next time.
+pub fn chosen_views(mut settings: ResMut<hud::Settings>, mut game: ResMut<Game>) {
+    let (said, shown) = ((settings.foot_view, settings.car_view), (game.eye.on_foot, game.eye.in_car));
+    if said == shown {
+        return;
+    }
+    if settings.is_changed() || game.is_added() {
+        (game.eye.on_foot, game.eye.in_car) = said;
+    } else {
+        (settings.foot_view, settings.car_view) = shown;
+    }
+}
+
 /// The settings say how loud; sound wants shares of one.
 pub fn volumes(settings: Res<hud::Settings>, mut volumes: ResMut<sound::Volumes>) {
     if !settings.is_changed() {
@@ -438,4 +486,73 @@ pub fn volumes(settings: Res<hud::Settings>, mut volumes: ResMut<sound::Volumes>
     volumes.voices = part(settings.voices);
     let effects = part(settings.effects);
     (volumes.effects, volumes.vehicles, volumes.city) = (0.9 * effects, 0.8 * effects, 0.7 * effects);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::ecs::system::RunSystemOnce;
+
+    #[test]
+    fn the_chosen_views_are_kept_and_come_back() {
+        let mut app = App::new();
+        app.insert_resource(hud::Settings { foot_view: 3, car_view: 4, ..default() }).insert_resource(Game::new(default()));
+        app.add_systems(Update, chosen_views);
+        let game = |app: &App| {
+            let eye = &app.world().resource::<Game>().eye;
+            (eye.on_foot, eye.in_car)
+        };
+        app.update();
+        assert_eq!(game(&app), (3, 4), "as they were last time");
+        app.world_mut().resource_mut::<Game>().eye.on_foot = 0;
+        app.update();
+        app.update();
+        let settings = app.world().resource::<hud::Settings>();
+        assert_eq!((settings.foot_view, settings.car_view, game(&app)), (0, 4, (0, 4)));
+    }
+
+    #[test]
+    fn nobody_rings_a_diver_or_a_racer() {
+        let mut app = App::new();
+        app.init_resource::<missions::Occupied>().init_resource::<oc_finds::wants::Scene>();
+        app.init_resource::<oc_horses::plugin::Stable>().init_resource::<oc_zoo::plugin::Grounds>();
+        app.init_resource::<oc_transit::wants::Work>();
+        let me = app.world_mut().spawn((Player, Swimmer::default())).id();
+        let mut now = |way, trial| {
+            app.world_mut().get_mut::<Swimmer>(me).unwrap().way = way;
+            app.world_mut().resource_mut::<oc_finds::wants::Scene>().trial = trial;
+            app.world_mut().run_system_once(occupied).unwrap();
+            let now = app.world().resource::<missions::Occupied>();
+            (now.dives, now.works)
+        };
+        assert_eq!(
+            [now(Way::Surface, false), now(Way::Under, false), now(Way::Surface, true)],
+            [(false, false), (true, false), (false, true)]
+        );
+    }
+
+    #[test]
+    fn one_theft_at_a_time_and_no_stolen_boat_is_owned() {
+        let mut app = App::new();
+        app.add_message::<GotIn>().add_message::<Crime>().init_resource::<Taken>();
+        let craft = |app: &mut App, kind: OffRoad| app.world_mut().spawn((Vehicle { keeper: Keeper::Civilian, ..default() }, kind)).id();
+        let [boat, plane] = [OffRoad::Boat, OffRoad::Aircraft].map(|kind| craft(&mut app, kind));
+        let car = app.world_mut().spawn(Vehicle { keeper: Keeper::Civilian, ..default() }).id();
+        let me = app.world_mut().spawn((Player, Body::default())).id();
+        for (at_once, sits, then) in [(vec![boat, plane], boat, Keeper::Nobody), (vec![car], car, Keeper::Player)] {
+            app.world_mut().entity_mut(me).insert(Seated { car: sits, seat: 0 });
+            app.world_mut().get_mut::<Vehicle>(sits).unwrap().seats[0] = Some(me);
+            for car in at_once {
+                app.world_mut().write_message(GotIn { who: me, car, seat: 0, pulled_out: None });
+            }
+            app.world_mut().run_system_once(thefts).unwrap();
+            app.world_mut().resource_mut::<Messages<GotIn>>().clear();
+            assert_eq!(app.world_mut().resource_mut::<Messages<Crime>>().drain().count(), 1);
+            for _ in 0..3 {
+                app.world_mut().run_system_once(keepers).unwrap();
+            }
+            assert_eq!(app.world().get::<Vehicle>(sits).unwrap().keeper, then);
+        }
+        assert_eq!(app.world().get::<Vehicle>(plane).unwrap().keeper, Keeper::Civilian);
+    }
 }

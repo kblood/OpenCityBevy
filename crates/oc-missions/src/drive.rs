@@ -29,7 +29,42 @@ pub struct Driver {
     stuck: f32,
     /// Backing out of something, for this long.
     back: f32,
+    /// How long a standing car has been in the way, and the way round it.
+    waited: f32,
+    round: Option<Round>,
+    tries: u32,
 }
+
+/// A car in front of the bumper.
+#[derive(Clone, Copy, Debug)]
+pub struct Block {
+    pub at: Vec2,
+    /// Half its width.
+    pub half: f32,
+    /// Somebody sits at its wheel, so it will most likely drive on.
+    pub manned: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Round {
+    block: Block,
+    /// How the car stood when it began, and 1 for by the left.
+    way: Vec2,
+    side: f32,
+    since: f32,
+    /// So long it still backs up, and so long it has stood still.
+    back: f32,
+    still: f32,
+}
+
+/// How long one waits behind a car that nobody drives, and behind one in traffic.
+const PARKED_SECONDS: f32 = 1.5;
+const TRAFFIC_SECONDS: f32 = 25.0;
+/// How long it backs up at a time, and when it gives a try up.
+const BACK_SECONDS: f32 = 1.6;
+const ROUND_SECONDS: f32 = 25.0;
+/// It stands as far out of the row as this before it straightens up, radians.
+const OUT: f32 = 0.6;
 
 /// Full lock of our cars at walking pace, a little less than the smallest.
 const LOCK: f32 = 0.6;
@@ -37,12 +72,30 @@ const LOCK: f32 = 0.6;
 const BEND: f32 = 3.4;
 const BRAKE: f32 = 4.5;
 pub const ARRIVED: f32 = 4.0;
+/// So far before its place at the kerb a car leaves the lane.
+const PULL_IN: f32 = 14.0;
+/// Whoever had to go round something at the very end stands behind their place, at most this far.
+const PAST: f32 = 15.0;
 
 /// How a boat is steered straight for a place over open water. `turning` is how fast it turns now, radians a second.
 pub fn sail(pose: Pose, turning: f32, to: Vec2, pace: f32) -> Feet {
     let off = turn(pose.yaw, heading(to - pose.at));
     let steer = (off * 1.6 - turning * 0.8).clamp(-1.0, 1.0);
     Feet { drive: pace * (1.0 - 0.45 * off.abs().min(1.0)), steer, handbrake: false }
+}
+
+/// A launch hits another boat no harder than this, metres a second: at full speed one blow would sink it.
+const KNOCK: f32 = 5.0;
+/// Between the middles of two boats that touch, and the speed a braking boat loses on each metre before that.
+const HULLS: f32 = 8.0;
+const SLOWS: f32 = 0.6;
+
+/// The same for a boat that hunts the player: as fast as it can, but it slows down before it hits them.
+pub fn sail_after(pose: Pose, turning: f32, player: Pose, pace: f32) -> Feet {
+    let feet = sail(pose, turning, player.at, pace);
+    let way = player.at - pose.at;
+    let nears = (forward(pose.yaw) * pose.speed - forward(player.yaw) * player.speed).dot(way.normalize_or_zero());
+    if nears > KNOCK + (way.length() - HULLS).max(0.0) * SLOWS { Feet { drive: 0.0, handbrake: true, ..feet } } else { feet }
 }
 
 impl Driver {
@@ -52,6 +105,9 @@ impl Driver {
 
     /// Metres of line in front of the car.
     pub fn left(&self, at: Vec2) -> f32 {
+        if self.past(at) > 0.0 {
+            return 0.0;
+        }
         match self.line.get(self.part + 1..) {
             Some(rest) if !rest.is_empty() => crate::map::length(rest) + at.distance(rest[0]),
             _ => 0.0,
@@ -61,7 +117,36 @@ impl Driver {
         self.line.last().copied()
     }
     pub fn arrived(&self, pose: Pose) -> bool {
-        self.end().is_none_or(|e| e.distance(pose.at) < ARRIVED + 1.0) && pose.speed.abs() < 0.5
+        let near = |e: Vec2| e.distance(pose.at) < if self.past(pose.at) > 0.0 { PAST } else { ARRIVED + 1.0 };
+        self.end().is_none_or(near) && pose.speed.abs() < 0.5
+    }
+    /// Metres beyond the end of the line, below 0 before it.
+    fn past(&self, at: Vec2) -> f32 {
+        match self.line.get(self.part..) {
+            Some(&[a, b]) => (at - b).dot((b - a).normalize_or_zero()),
+            _ => f32::NEG_INFINITY,
+        }
+    }
+    /// Another end for the same way.
+    pub fn end_at(&mut self, at: Vec2) {
+        if let Some(last) = self.line.last_mut() {
+            *last = at;
+        }
+    }
+    /// How far a place is beside the way the car is about to take, and where that goes there.
+    pub fn beside(&self, at: Vec2) -> Option<(f32, Vec2)> {
+        let rest = self.line.get(self.part..).filter(|r| r.len() > 1)?;
+        let mut best = (f32::INFINITY, Vec2::ZERO);
+        for (n, pair) in rest.windows(2).enumerate() {
+            let way = (pair[1] - pair[0]).normalize_or_zero();
+            // It may roll on over the end.
+            let to = if n + 2 == rest.len() { pair[1] + way * 50.0 } else { pair[1] };
+            let off = near(at, pair[0], to);
+            if off < best.0 {
+                best = (off, way);
+            }
+        }
+        Some(best)
     }
     /// Long enough against something that the caller should think of another way.
     pub fn is_stuck(&self) -> bool {
@@ -84,6 +169,58 @@ impl Driver {
             want = want.min((2.0 * BRAKE * 0.7 * (rest - ARRIVED * 0.6).max(0.0)).sqrt());
         }
         self.pedals(pose, aim, want, dt)
+    }
+
+    /// The car that is being passed, so that it does not count as something in front.
+    pub fn passes(&self) -> Option<Vec2> {
+        self.round.map(|r| r.block.at)
+    }
+
+    /// Nobody waits for ever behind a parked car: out round it, to and fro where it is tight, first on the left. `half` is half
+    /// the own width, `block` what `gap` ends at when that is a car. `None` when there is nothing to pass.
+    pub fn round(&mut self, pose: Pose, half: f32, gap: f32, block: Option<Block>, dt: f32) -> Option<Feet> {
+        let Some(mut r) = self.round else {
+            let block = block.filter(|_| gap < 4.5 && pose.speed.abs() < 0.6);
+            self.waited = if block.is_some() { self.waited + dt } else { (self.waited - dt).max(0.0) };
+            let block = block.filter(|b| self.waited > if b.manned { TRAFFIC_SECONDS } else { PARKED_SECONDS })?;
+            // Every third time by the kerb, should the left be shut.
+            let side = if self.tries % 3 == 2 { -1.0 } else { 1.0 };
+            self.round = Some(Round { block, way: forward(pose.yaw), side, since: 0.0, back: BACK_SECONDS, still: 0.0 });
+            (self.waited, self.stuck, self.back) = (0.0, 0.0, 0.0);
+            return Some(Feet::default());
+        };
+        r.since += dt;
+        let along = (r.block.at - pose.at).dot(r.way);
+        if along < -1.0 || r.since > ROUND_SECONDS {
+            self.tries = if along < -1.0 { 0 } else { self.tries + 1 };
+            (self.round, self.stuck, self.back) = (None, 0.0, 0.0);
+            return None;
+        }
+        r.still = if pose.speed.abs() < 0.3 { r.still + dt } else { 0.0 };
+        let touches = r.still > 0.6;
+        let out = left(r.way) * r.side;
+        let feet = if r.back > 0.0 {
+            r.back -= dt;
+            if touches {
+                (r.back, r.still) = (0.0, 0.0);
+            }
+            Feet { drive: -0.7, steer: -r.side, handbrake: false }
+        } else if gap < 2.5 {
+            // Something else comes by there.
+            r.still = 0.0;
+            Feet { drive: if pose.speed > 0.2 { -1.0 } else { 0.0 }, steer: 0.0, handbrake: pose.speed < 1.0 }
+        } else {
+            if touches {
+                (r.back, r.still) = (BACK_SECONDS, 0.0);
+            }
+            self.stuck = 0.0;
+            let feet = self.pedals(pose, r.block.at + out * (r.block.half + half + 0.9) + r.way * 1.5, 4.0, dt);
+            let clear = (pose.at - r.block.at).dot(out) > r.block.half + half + 0.2;
+            let turned = turn(crate::map::heading(r.way), pose.yaw) * r.side;
+            if clear || turned > OUT { feet } else { Feet { steer: r.side, ..feet } }
+        };
+        self.round = Some(r);
+        Some(feet)
     }
 
     /// Straight at a point, for the last metres of a hunt.
@@ -211,6 +348,17 @@ impl Hunt {
     }
 }
 
+/// Ends a way at a place beside its end. Until shortly before that it stays in the lane, clear of the cars that are parked on the way.
+pub fn pull_in(line: &mut Vec<Vec2>, place: Vec2) {
+    let end = line.pop();
+    if let (Some(end), Some(&before)) = (end, line.last())
+        && before.distance(end) > PULL_IN
+    {
+        line.push(end + (before - end).normalize_or_zero() * PULL_IN);
+    }
+    line.push(place);
+}
+
 /// The kerb side of a lane, where a car can stop out of the way.
 pub fn kerb(at: Vec2, way: Vec2) -> Vec2 {
     at - left(way) * 2.6
@@ -257,6 +405,26 @@ mod tests {
     }
 
     #[test]
+    fn a_driver_keeps_to_the_lane_until_shortly_before_the_kerb() {
+        // To the left of +z is +x.
+        let mut line = vec![Vec2::ZERO, Vec2::new(0.0, 100.0)];
+        pull_in(&mut line, kerb(Vec2::new(0.0, 100.0), Vec2::Y));
+        assert_eq!(line, [Vec2::ZERO, Vec2::new(0.0, 100.0 - PULL_IN), Vec2::new(-2.6, 100.0)]);
+        let driver = Driver::new(line);
+        let (off, way) = driver.beside(Vec2::new(-2.9, 50.0)).unwrap();
+        assert!((off - 2.9).abs() < 0.01 && way == Vec2::Y, "a parked car on the way is {off} m beside it");
+        // A short way has no room for that.
+        let mut short = vec![Vec2::ZERO, Vec2::new(0.0, 9.0)];
+        pull_in(&mut short, Vec2::new(-2.6, 9.0));
+        assert_eq!(short.len(), 2);
+        // Whoever comes to stand behind the place has arrived too.
+        let mut driver = Driver::new(vec![Vec2::ZERO, Vec2::new(0.0, 30.0)]);
+        let there = |z: f32| Pose { at: Vec2::new(0.0, z), ..Pose::default() };
+        assert!(driver.arrived(there(27.0)) && driver.arrived(there(38.0)) && !driver.arrived(there(20.0)) && !driver.arrived(there(50.0)));
+        assert!(driver.step(Pose { speed: 5.0, ..there(33.0) }, 11.0, 99.0, true, 0.05).drive < 0.0, "it brakes there");
+    }
+
+    #[test]
     fn a_driver_waits_behind_a_car_and_backs_out_of_a_wall() {
         let line = vec![Vec2::ZERO, Vec2::new(0.0, 100.0)];
         let mut driver = Driver::new(line);
@@ -269,6 +437,54 @@ mod tests {
         // A wall nobody told it about: it goes back a little and tries again.
         let backwards = (0..200).filter(|_| driver.step(Pose { speed: 0.0, ..pose }, 11.0, 99.0, true, 0.05).drive < 0.0).count();
         assert!(backwards > 10, "{backwards}");
+    }
+
+    /// Tess stood in a row of parked cars with her hatchback, and stayed there.
+    #[test]
+    fn a_driver_gets_out_of_a_row_of_parked_cars() {
+        let (half, long) = (0.9, 2.1);
+        for (before, behind) in [(1.2, 0.6), (1.6, 2.4), (2.4, 6.0), (4.0, 2.0)] {
+            // The lane is 3 m to the left of the row.
+            let line = vec![Vec2::new(3.0, 0.0), Vec2::new(3.0, 80.0)];
+            let row = [-2.0 * long - behind, 2.0 * long + before, 4.0 * long + before + 2.0].map(|z| Vec2::new(0.0, z));
+            let mut driver = Driver::new(line);
+            let mut pose = Pose::default();
+            let mut seconds = 0.0;
+            while pose.at.y < 60.0 && seconds < 60.0 {
+                let ahead = forward(pose.yaw);
+                let inside = |c: &&Vec2| (**c - pose.at).dot(ahead) > 0.0 && (**c - pose.at).perp_dot(ahead).abs() < 2.0;
+                let front = row.iter().filter(|c| driver.passes() != Some(**c)).filter(inside);
+                let next = front.min_by(|a, b| a.distance(pose.at).total_cmp(&b.distance(pose.at))).copied();
+                let gap = next.map_or(99.0, |c| (c - pose.at).dot(ahead) - 2.0 * long);
+                let block = next.map(|at| Block { at, half, manned: false });
+                let feet = driver.round(pose, half, gap, block, 0.05).unwrap_or_else(|| driver.step(pose, 11.0, gap, false, 0.05));
+                let old = pose;
+                roll(&mut pose, feet, 0.05);
+                // Metal stops it: no corner of one car inside the other.
+                let hits = |c: &Vec2| {
+                    let ahead = forward(pose.yaw);
+                    let corners = [(half, long), (-half, long), (half, -long), (-half, -long), (half, 0.0), (-half, 0.0)];
+                    corners.iter().any(|(x, z)| {
+                        let p = pose.at + left(ahead) * *x + ahead * *z - *c;
+                        let q = *c + Vec2::new(*x, *z) - pose.at;
+                        p.x.abs() < half && p.y.abs() < long || q.perp_dot(ahead).abs() < half && q.dot(ahead).abs() < long
+                    })
+                };
+                if row.iter().any(hits) {
+                    pose = Pose { speed: 0.0, ..old };
+                }
+                seconds += 0.05;
+            }
+            assert!(seconds < 45.0, "with {before} m before and {behind} m behind still at {} after a minute", pose.at);
+        }
+    }
+
+    #[test]
+    fn a_driver_does_not_pass_a_car_that_waits_in_traffic() {
+        let mut driver = Driver::new(vec![Vec2::ZERO, Vec2::new(0.0, 100.0)]);
+        let block = Some(Block { at: Vec2::new(0.0, 7.0), half: 0.9, manned: true });
+        let waits = (0..400).take_while(|_| driver.round(Pose::default(), 0.9, 3.0, block, 0.05).is_none()).count();
+        assert_eq!(waits, 400, "pulls out at a red light");
     }
 
     #[test]

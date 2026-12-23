@@ -1,0 +1,62 @@
+# For one's own eyes: the sight picture and the breath, and the gas of the police against somebody in cover at a house.
+#   node scripts/smoke.mjs --play scripts/play/arms-2.txt --out test-results/arms-2
+wait 2
+tap backspace 3
+hour 14
+weather clear
+guard
+# The glass: the camera at the eye, swaying, then with the breath held until it is spent.
+give marksman 20
+place 250 256 0
+wait 1
+grip tab
+swing -0.05 -0.25
+wait 0.2
+swing -0.25 -0.25
+wait 0.3
+grip off
+wait 1.2
+grip aim
+wait 1.2
+shot sight
+wait 0.7
+shot sight-sways
+grip aim+shift
+wait 1.5
+shot breath-held
+wait 3.5
+shot breath-spent
+grip off
+wait 0.6
+shot shoulder-again
+stars 0
+# The gas: three stars, in the open until an officer has the player in sight, or a dog comes along the trail and pulls them out of
+# cover; then into cover against the front of a shop, where they still see it. The gas drives one out; outside it passes.
+place 126 84 0
+wait 1
+stars 3
+# What is read may be eight seconds old, and meant for somebody else.
+wait 8
+reads 60 open fire
+place 108.5 99.8 0
+wait 0.3
+hold w 0.5
+tap q
+wait 1
+shot in-cover
+state
+reads 70 gas
+shot gas-shout
+wait 1.4
+shot gas-flies
+wait 4
+shot gas-cloud
+wait 3
+shot gas-in-the-eyes
+state
+tap q
+hold s 3
+wait 3
+shot gas-behind
+state
+stars 0

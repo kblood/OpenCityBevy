@@ -16,7 +16,11 @@ use crate::{
 use bevy::{ecs::system::SystemParam, pbr::PbrPlugin, prelude::*};
 use oc_city::collide::{Kind as Solidity, Obb};
 use oc_contract::*;
-use std::{collections::HashMap, path::PathBuf, sync::Arc};
+use std::{
+    collections::{BTreeMap, HashMap},
+    path::PathBuf,
+    sync::Arc,
+};
 
 mod around;
 mod draw;
@@ -224,25 +228,22 @@ fn land_of<'a>(town: &'a Town, weather: &Weather) -> Land<'a> {
 
 // ---- the player's hands -------------------------------------------------------------------------------------------------
 
-fn read_sticks(pressed: Res<Pressed>, keys: Option<Res<ButtonInput<KeyCode>>>, pads: Query<&Gamepad>, mut sticks: ResMut<Sticks>) {
+fn read_sticks(pressed: Res<Pressed>, pads: Query<&Gamepad>, mut sticks: ResMut<Sticks>) {
     let mut new = Sticks::default();
     if pressed.focus == Focus::Game {
         let both = |plus: bool, minus: bool| f32::from(plus) - f32::from(minus);
-        let key = |k: KeyCode| keys.as_ref().is_some_and(|i| i.pressed(k));
         new.main = pressed.step.clamp(Vec2::NEG_ONE, Vec2::ONE);
-        new.turn = both(key(KeyCode::KeyE), key(KeyCode::KeyQ));
-        // Who sits has no key for running, so Shift is read here.
-        let less = key(KeyCode::ShiftLeft) || key(KeyCode::ShiftRight) || pressed.is(Action::Run) || pressed.is(Action::Crouch);
-        new.power = both(pressed.is(Action::Jump) || pressed.is(Action::Handbrake), less);
-        for pad in &pads {
-            let depth = |b: GamepadButton| pad.get(b).unwrap_or(0.0);
-            let power = depth(GamepadButton::RightTrigger2) - depth(GamepadButton::LeftTrigger2);
-            let turn = both(pad.pressed(GamepadButton::RightTrigger), pad.pressed(GamepadButton::LeftTrigger));
-            let main = pad.left_stick();
-            if power.abs() > 0.05 || turn != 0.0 || main.length() > 0.1 {
-                new = Sticks { main, turn, power, fine: true };
-            }
-        }
+        new.turn = pressed.fly.x;
+        // Under a parachute the player is on foot, as far as the keys know.
+        let hands = both(pressed.is(Action::Jump) || pressed.is(Action::Handbrake), pressed.is(Action::Run) || pressed.is(Action::Crouch));
+        new.power = if pressed.fly.y == 0.0 { hands } else { pressed.fly.y };
+        // A thumb moves a stick with care; keys are all or nothing.
+        let depth = |pad: &Gamepad, b| pad.get(b).unwrap_or(0.0);
+        new.fine = pads.iter().any(|pad| {
+            pad.left_stick().length() > 0.1
+                || [GamepadButton::RightTrigger2, GamepadButton::LeftTrigger2].iter().any(|b| depth(pad, *b) > 0.05)
+                || pad.any_pressed([GamepadButton::RightTrigger, GamepadButton::LeftTrigger])
+        });
     }
     sticks.set_if_neq(new);
 }
@@ -577,7 +578,7 @@ fn fly(
             news.effect.write(Effect { kind, at, way: Vec3::Y * 2.0, size: (speed / 10.0).clamp(0.4, 1.5) });
         }
         if mine && blades > 0.0 && a.craft.blades <= 0.0 {
-            news.notice.write(Notice { text: "THE ROTOR IS GONE".into(), big: false });
+            news.notice.write(Notice { text: "THE ROTOR IS GONE".into(), big: false, answer: false });
         }
         if a.craft.soaked > 0.0 {
             if soaked == 0.0 {
@@ -585,7 +586,7 @@ fn fly(
                 news.effect.write(Effect { kind: Fx::Splash, at, way: Vec3::Y * 4.0, size: 2.0 });
                 news.sound.write(PlaySound { name: "splash".into(), at: Some(at), volume: 1.0, pitch: 0.7 });
                 if mine {
-                    news.notice.write(Notice { text: "IT IS SINKING · F  GET OUT".into(), big: false });
+                    news.notice.write(Notice { text: "IT IS SINKING · {enter}  GET OUT".into(), big: false, answer: false });
                 }
             }
             if a.craft.soaked > FLOODED {
@@ -612,7 +613,7 @@ fn fly(
 
 /// People aboard sit where the aircraft is.
 fn seat_riders(
-    hangar: Res<Hangar>,
+    (hangar, field): (Res<Hangar>, Res<Field>),
     crafts: Query<(&Aircraft, &Body), Without<Person>>,
     mut people: Query<(Entity, &Seated, &mut Body, &mut Act, Option<&mut Rider>, Has<Dead>), With<Person>>,
     left: Query<Entity, (With<Rider>, Without<Seated>)>,
@@ -622,8 +623,10 @@ fn seat_riders(
         let Ok((a, now)) = crafts.get(seated.car) else { continue };
         let seats = &hangar.spec(a.kind).seats;
         let seat = &seats[(seated.seat as usize).min(seats.len() - 1)];
-        let turn = a.craft.turn * Quat::from_rotation_y(seat.yaw);
-        let hip = now.at + a.craft.turn * seat.at;
+        // Turned as it is drawn between two steps, or the cabin would tremble round somebody who looks out of it.
+        let stands = a.craft.turn * Quat::from_scaled_axis(a.craft.spin * field.owed);
+        let turn = stands * Quat::from_rotation_y(seat.yaw);
+        let hip = now.at + stands * seat.at;
         // The feet are what `Body` means.
         (body.at, body.yaw, body.velocity) = (hip - a.craft.up() * 0.45, now.yaw + seat.yaw, now.velocity);
         if !dead && *act == Act::Move {
@@ -728,7 +731,7 @@ fn instruments(
 fn put_solids(
     hangar: Res<Hangar>,
     crafts: Query<(Entity, &Aircraft)>,
-    mut standing: Local<HashMap<Entity, (u64, u64)>>,
+    mut standing: Local<BTreeMap<Entity, (u64, u64)>>,
     mut serial: Local<u64>,
     mut out: MessageWriter<AirSolid>,
 ) {
@@ -829,13 +832,14 @@ fn hit_others(
 fn noise(
     (clock, town, weather, hangar): (Res<Clock>, Res<Town>, Res<Weather>, Res<Hangar>),
     crafts: Query<(Entity, Option<&Aircraft>, Option<&Visitor>, Option<&Drone>), Or<(With<Aircraft>, With<Visitor>)>>,
-    me: Me,
+    // The dead hear it too: an engine that stops after a crash falls silent.
+    me: Query<(&Body, Option<&Seated>), With<Player>>,
     mut field: ResMut<Field>,
     mut commands: Commands,
     mut effect: MessageWriter<Effect>,
     mut sound: MessageWriter<PlaySound>,
 ) {
-    let Ok((_, me, seated, _)) = me.single() else { return };
+    let Ok((me, seated)) = me.single() else { return };
     let beat = |every: f64| (clock.seconds / every).floor() != ((clock.seconds - clock.dt as f64) / every).floor();
     for (entity, aircraft, visitor, drone) in &crafts {
         let (kind, craft) = match (aircraft, visitor) {

@@ -11,6 +11,7 @@ use crate::{
     player::{HEIGHT, RADIUS},
     sim::Knocked,
     smoke,
+    timetable::{self, Timetable, spread},
 };
 use bevy::{prelude::*, time::TimeUpdateStrategy};
 use oc_contract::*;
@@ -52,6 +53,10 @@ struct Tally {
     hurts: HashMap<Entity, Hurts>,
     /// Vehicles that burnt out, and by what.
     wrecks: Vec<Value>,
+    /// Cars of traffic that stood for long without a reason that one can see.
+    jams: Value,
+    /// Where the player is to begin.
+    start: Option<Vec2>,
 }
 
 /// What a vehicle has been through, to tell why it is a wreck.
@@ -158,24 +163,32 @@ fn watch(
     people: Query<People>,
     cars: Query<(Entity, &Body, &Vehicle, &Motion, &Owner, &Built)>,
     vehicles: Query<&Vehicle>,
+    mut table: Option<ResMut<Timetable>>,
+    mut teleport: MessageWriter<Teleport>,
     mut exit: MessageWriter<AppExit>,
 ) {
     if tally.ended {
         return;
+    }
+    if let Some(table) = &mut table {
+        table.close(clock.seconds, tally.played.is_some());
     }
     let late = tally.started.elapsed().as_secs_f32() > tally.limit;
     let failed = loader.as_ref().is_some_and(|l| l.error.is_some());
     let (Some(game), Some(fleet), Some(town)) = (game, fleet, town) else {
         if late || failed || loader.is_none() {
             tally.problem("the city never loaded", String::new);
-            finish(&mut tally, &clock, json!({}), &mut exit);
+            finish(&mut tally, &clock, json!({}), Value::Null, &mut exit);
         }
         return;
     };
     tally.played.get_or_insert_with(Instant::now);
+    if let Some(at) = tally.start.take_if(|_| people.contains(game.me)) {
+        teleport.write(Teleport { who: game.me, at: Vec3::new(at.x, town.solids.ground(at, 1.0, 0.2), at.y), yaw: 0.0 });
+    }
     tally.frames += 1;
     tally.core.push(moves.took.as_secs_f32() * 1000.0);
-    tally.traffic.push(traffic.map_or(0.0, |t| t.took.as_secs_f32() * 1000.0));
+    tally.traffic.push(traffic.as_ref().map_or(0.0, |t| t.took.as_secs_f32() * 1000.0));
     tally.crowd.push(crowd.map_or(0.0, |c| c.took.as_secs_f32() * 1000.0));
     tally.stars = tally.stars.max(wanted.stars);
     if clock.seconds >= tally.next_look {
@@ -254,6 +267,7 @@ fn watch(
     }
     if late || clock.seconds >= tally.seconds {
         let player = people.get(game.me).ok();
+        let stood = traffic.map_or(Value::Null, |t| json!({ "times": t.jams.1, "first": t.jams.0 }));
         let end = json!({
             "people": people.iter().count(),
             "dead": people.iter().filter(|p| p.6).count(),
@@ -267,18 +281,15 @@ fn watch(
             "hits": game.hits,
             "bot": bot.map(|b| json!({ "did": b.did, "walkedM": b.walked.round(), "drivenM": b.driven.round() })),
         });
-        finish(&mut tally, &clock, end, &mut exit);
+        let table = table.map_or(Value::Null, |mut t| t.report());
+        tally.jams = stood;
+        finish(&mut tally, &clock, end, table, &mut exit);
     }
 }
 
-fn finish(tally: &mut Tally, clock: &Clock, end: Value, exit: &mut MessageWriter<AppExit>) {
+fn finish(tally: &mut Tally, clock: &Clock, end: Value, table: Value, exit: &mut MessageWriter<AppExit>) {
     tally.ended = true;
     let errors = smoke::errors();
-    let spread = |mut took: Vec<f32>| {
-        took.sort_by(f32::total_cmp);
-        let at = |q: f32| took.get((took.len().saturating_sub(1) as f32 * q) as usize).copied().map(round);
-        json!({ "average": round(took.iter().sum::<f32>() / took.len().max(1) as f32), "p95": at(0.95), "max": at(1.0) })
-    };
     let [core, traffic, crowd] = [&mut tally.core, &mut tally.traffic, &mut tally.crowd].map(|ms| spread(std::mem::take(ms)));
     let real = tally.played.map_or(0.0, |p| p.elapsed().as_secs_f32());
     let faults = faults::report();
@@ -297,11 +308,13 @@ fn finish(tally: &mut Tally, clock: &Clock, end: Value, exit: &mut MessageWriter
         "coreMs": core,
         "trafficMs": traffic,
         "peopleMs": crowd,
+        "timeTable": table,
         "messages": tally.messages,
         "crimes": tally.crimes,
         "mostStars": tally.stars,
         "most": tally.peak,
         "wrecks": tally.wrecks,
+        "stoodForLong": tally.jams,
         "end": end,
         "problems": problems,
         "errors": errors,
@@ -327,6 +340,8 @@ pub struct HeadlessPlugin {
     pub out: Option<PathBuf>,
     /// Does not count the messages, which takes a system for each kind of them.
     pub brief: bool,
+    /// Where the player begins instead of at home.
+    pub at: Option<Vec2>,
 }
 
 impl Plugin for HeadlessPlugin {
@@ -358,11 +373,14 @@ impl Plugin for HeadlessPlugin {
                 crowd: Vec::new(),
                 hurts: HashMap::new(),
                 wrecks: Vec::new(),
-            },
-        );
+                jams: Value::Null,
+                start: self.at,
+            });
         macro_rules! counters {
             ($($m:ident),*) => {{ $(app.add_systems(PostUpdate, count::<$m>);)* }};
         }
+        // The bot, if there is one. What only this report needs is not the game's.
+        timetable::claim(app, "bot");
         if !self.brief {
             contract_messages!(counters);
             app.add_systems(PostUpdate, (count_crimes, count_hurts));

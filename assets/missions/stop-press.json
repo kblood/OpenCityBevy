@@ -1,0 +1,53 @@
+{
+  "id": "stop-press",
+  "name": "Stop Press",
+  "giver": "Pell Marchetti",
+  "giver_seed": 7312,
+  "about": "My editor has cut the dead to six words each. \"To save space.\" I'd like him to find out how that feels.",
+  "asked_by": "pell",
+  "pays": 120,
+  "after": ["a-good-likeness"],
+  "start": [62.5, 95.0],
+  "people": {
+    "pell": { "name": "Pell", "seed": 7312, "at": [60.0, 95.0], "yaw": 1.5708, "does": "waits" },
+    "bloom": { "name": "Mr Bloom", "seed": 7417, "at": [130.0, 71.0], "yaw": 0.0, "does": "watches", "from": 1 },
+    "otto": { "name": "Otto", "seed": 7473, "at": [190.0, 95.0], "yaw": 3.1416, "does": "waits", "from": 2 },
+    "bloom_b": { "name": "Mr Bloom", "seed": 7417, "at": [105.0, 146.0], "yaw": 3.1416, "does": "waits", "from": 4 },
+    "pell_b": { "name": "Pell", "seed": 7312, "at": [102.5, 147.0], "yaw": 1.5708, "does": "waits", "from": 4 }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["pell"], "text": "Talk to Pell.",
+      "lines": [
+        "Pell: Six words! \"Baker. Father of four. Liked trains.\" He liked them for seventy years!",
+        "Remy: What do you want me to do?",
+        "Pell: Mr Bloom checks tomorrow's page in the open air. He puts it down behind him, always.",
+        "Pell: Take his, and bring mine to Otto at the press. Mine is about Mr Bloom. Six words.",
+        "Remy: Is he dead?",
+        "Pell: He's an editor. It's hard to tell."
+      ] },
+    { "goal": "take", "thing": "tomorrow's page", "at": [130.0, 61.0], "seconds": 4.0, "radius": 2.0, "watchers": ["bloom"], "secret": true,
+      "text": "Take the page from behind Mr Bloom without being seen. Hold {crouch}.",
+      "says": ["Mr Bloom: \"She loved the sea.\" Four words. Now that's a life."] },
+    { "goal": "go", "to": [190.0, 92.5], "radius": 6.0, "limit": 75.0, "text": "Run with Pell's page to Otto at the press, before it starts.",
+      "says": ["Pell: The press starts on the hour. Otto never waits. It's his only good side."] },
+    { "goal": "talk", "with": ["otto"], "radius": 7.0, "text": "Give Otto the page.",
+      "lines": [
+        "Otto: Is this right? \"Editor. Survived by a red pencil.\"",
+        "Remy: Six words.",
+        "Otto: Is he dead?",
+        "Remy: Does it matter to the press?",
+        "Otto: In thirty years that's the best question anybody asked me. Stand back. It's loud."
+      ] },
+    { "goal": "talk", "with": ["bloom_b", "pell_b"], "radius": 8.0, "text": "Meet Mr Bloom and Pell across from the Marrow Diner, over the morning paper.",
+      "lines": [
+        "Mr Bloom: My mother rang. She was crying. Then I answered, and she was angry.",
+        "Mr Bloom: A whole life, Pell. Thirty-one years at that desk. And it says: a red pencil.",
+        "Pell: You'd have liked more words.",
+        "Mr Bloom: I'd have liked my dog in it. ... How many did the baker have?",
+        "Pell: Four hundred and ten. I kept them.",
+        "Mr Bloom: Print them. And Pell? \"Survived by\" was good. I hate you. It was good."
+      ] }
+  ],
+  "thanks": "$n. If the police ever want you: ring. I'll print that you've passed away. Nobody chases the dead for long.",
+  "news": { "quiet-hours": "The newspaper regrets to announce that its editor is alive. From today, the dead may have as many words as they need." }
+}

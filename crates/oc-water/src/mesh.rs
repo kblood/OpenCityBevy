@@ -223,34 +223,34 @@ const YELLOW: u32 = 0xd8a62a;
 /// A strip under the edge of the land hides the hairlines where the two drawings meet.
 const HEM: f32 = -0.06;
 
-/// What never moves: beds, beach, headlands, jetties and the ladders the city does not have.
+/// What never moves: beds, beach, headlands, jetties and the ladders the city does not have. Not the wetland and the islands.
 pub fn land() -> Shape {
     let mut s = Shape::default();
     // The beach and the bed under it, close to the shore finer.
     let xs: Vec<f32> = [QUAY - 0.6].into_iter().chain(lines(QUAY, 672.0, 4.0)).chain([688.0, 720.0, 780.0, 900.0, 1300.0]).collect();
-    let zs: Vec<f32> = [-3700.0, -1800.0].into_iter().chain(lines(-1040.0, SOUTH, 40.0)).chain(lines(SOUTH, MOLE, 10.0).skip(1)).collect();
-    let sea = |p: Vec2| p.x > EDGE || p.y > SOUTH;
-    s.sheet(&xs, &zs, |p| if p.x < QUAY { HEM } else { bottom(p) }, sea, (SAND, BED));
+    let zs: Vec<f32> = [-3700.0, -1800.0].into_iter().chain(lines(-1040.0, NORTH, 40.0)).chain(lines(NORTH, MOLE, 10.0).skip(1)).collect();
+    let sea = |p: Vec2| p.x > EDGE || p.y > NORTH;
+    s.sheet(&xs, &zs, |p| if p.x < QUAY { HEM } else { bay_bed(p) }, sea, (SAND, BED));
     // The harbour's bed is mud and drops straight from the wall.
     let xs = [QUAY + 0.01, EDGE - 1.0, EDGE + 0.01, 672.0, 688.0, 720.0, 780.0, 900.0, HOLLOW.x - 78.0, HOLLOW.x + 78.0, 1300.0];
     let zs: Vec<f32> = [MOLE + 0.01]
         .into_iter()
         .chain(lines(MOLE + 10.0, MOLE + 40.0, 10.0))
-        .chain(lines(-90.0, NORTH, 26.0))
+        .chain(lines(-90.0, SOUTH, 26.0))
         .chain([700.0, 850.0, 1040.0, 1800.0, 3700.0])
         .collect();
     // The hollow is finer; its square lies on lines of the wide sheet, and the bed is even along its rim.
     let hollow = |p: Vec2| (p - HOLLOW).abs().max_element() < 78.0;
-    s.sheet(&xs, &zs, bottom, |p| (p.x > EDGE || p.y < NORTH) && !hollow(p), (MUD, BED));
+    s.sheet(&xs, &zs, bay_bed, |p| (p.x > EDGE || p.y < SOUTH) && !hollow(p), (MUD, BED));
     let fine = |c: f32| lines(c - 78.0, c + 78.0, 12.0).collect::<Vec<f32>>();
-    s.sheet(&fine(HOLLOW.x), &fine(HOLLOW.y), bottom, |_| true, (MUD, BED));
+    s.sheet(&fine(HOLLOW.x), &fine(HOLLOW.y), bay_bed, |_| true, (MUD, BED));
     let rings: Vec<f32> = lines(0.0, 0.2, 0.2).chain(lines(0.3, 1.0, 0.05)).chain([1.012]).collect();
     s.round(&rings, |p| if lake_ring(p) > 1.005 { HEM } else { bottom(p) }, (0x6d6a4c, BED));
     lakeside(&mut s);
 
-    // The corner north of the harbour, as far as the city goes; the open land beyond is the game's.
+    // The corner south of the harbour, as far as the city goes; the open land beyond is the game's.
     let up = |x: f32, z: f32| Vec3::new(x, -0.01, z);
-    let c = [up(QUAY, NORTH), up(QUAY, 657.0), up(EDGE, 657.0), up(EDGE, NORTH)];
+    let c = [up(QUAY, SOUTH), up(QUAY, 657.0), up(EDGE, 657.0), up(EDGE, SOUTH)];
     s.quad(c, c.map(flat), (0x8d8f87, PLAIN));
 
     for slab in &SLABS {

@@ -1,9 +1,11 @@
 //! Weather by a plan: a seed gives the same days at any frame rate. One kind follows another slowly; wind veers and gusts, the
-//! road gets wet in minutes and dries in quarters of an hour, and a storm throws lightning.
+//! road gets wet in minutes and dries in quarters of an hour, and a storm throws lightning. Snow is rain in the cold: the plan never
+//! asks for it by name, so without a winter a seed gives the days it always gave.
 
 use crate::{
     Roll,
     look::{Air, smooth},
+    wants::Season,
 };
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
@@ -18,12 +20,14 @@ pub enum Kind {
     Rain,
     Storm,
     Fog,
+    Snow,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Level {
     cloud: f32,
     rain: f32,
+    snow: f32,
     fog: f32,
     storm: f32,
     /// Mean wind, metres a second, and how gusty.
@@ -38,11 +42,33 @@ struct Rule {
     next: &'static [(Kind, f32)],
 }
 
+impl Air {
+    /// The settled weather of that name, for a sequence.
+    pub fn of(name: &str) -> Option<Air> {
+        let l = Kind::named(name)?.rule().level;
+        let (wet, puddles) = (l.rain.max(l.fog * 0.3), l.rain * 0.7);
+        let lies = if l.snow > 0.0 { 1.0 } else { 0.0 };
+        Some(Air {
+            cloud: l.cloud,
+            rain: l.rain,
+            fog: l.fog,
+            storm: l.storm,
+            wet,
+            puddles,
+            flash: 0.0,
+            wind: Vec2::new(0.6, 0.8) * l.wind,
+            snow: l.snow,
+            cover: lies,
+            cold: lies,
+        })
+    }
+}
+
 impl Kind {
-    pub const ALL: [Kind; 6] = [Kind::Clear, Kind::Cloudy, Kind::Overcast, Kind::Rain, Kind::Storm, Kind::Fog];
+    pub const ALL: [Kind; 7] = [Kind::Clear, Kind::Cloudy, Kind::Overcast, Kind::Rain, Kind::Storm, Kind::Fog, Kind::Snow];
 
     pub fn name(self) -> &'static str {
-        ["clear", "cloudy", "overcast", "rain", "storm", "fog"][self as usize]
+        ["clear", "cloudy", "overcast", "rain", "storm", "fog", "snow"][self as usize]
     }
     pub fn named(name: &str) -> Option<Kind> {
         Kind::ALL.into_iter().find(|k| k.name() == name)
@@ -50,7 +76,7 @@ impl Kind {
 
     fn rule(self) -> Rule {
         use Kind::*;
-        let l = |cloud, rain, fog, storm, wind, gust| Level { cloud, rain, fog, storm, wind, gust };
+        let l = |cloud, rain, fog, storm, wind, gust| Level { cloud, rain, snow: 0.0, fog, storm, wind, gust };
         match self {
             Clear => Rule {
                 level: l(0.06, 0.0, 0.0, 0.0, 2.5, 0.15),
@@ -82,6 +108,10 @@ impl Kind {
                 stays: (150.0, 360.0),
                 next: &[(Clear, 0.40), (Cloudy, 0.35), (Overcast, 0.20), (Rain, 0.05)],
             },
+            // It stays as long as rain does, and the same comes after it.
+            Snow => {
+                Rule { level: Level { snow: 0.7, ..l(0.92, 0.0, 0.08, 0.0, 4.0, 0.35) }, stays: Rain.rule().stays, next: Rain.rule().next }
+            }
         }
     }
 }
@@ -117,9 +147,18 @@ pub struct Saved {
     pub kind: Kind,
     pub wet: f32,
     pub puddles: f32,
+    /// Older saves know no snow.
+    #[serde(default)]
+    pub cover: f32,
 }
 
 const TICK: f32 = 0.25;
+/// In an ordinary year one rain in so many comes down as snow.
+const RARE: f32 = 1.0 / 8.0;
+/// While this much still lies it is cold, and all rain is snow.
+const LIES: f32 = 0.2;
+/// An order that takes no longer than this finds the snow already on the ground.
+const AT_ONCE: f32 = 0.5;
 
 #[derive(Clone, Debug)]
 pub struct Skies {
@@ -133,13 +172,16 @@ pub struct Skies {
     held: bool,
     wet: f32,
     puddles: f32,
+    cover: f32,
+    season: Season,
     heading: f32,
     goal: f32,
     phases: [f32; 4],
-    /// Three streams, so that one more gust never changes the plan.
+    /// Four streams, so that one more gust never changes the plan.
     plan: Roll,
     blow: Roll,
     bolts: Roll,
+    cold: Roll,
     next_bolt: Option<f32>,
     pub strikes: Vec<Strike>,
     seconds: f64,
@@ -162,12 +204,15 @@ impl Skies {
             held: false,
             wet: 0.0,
             puddles: 0.0,
+            cover: 0.0,
+            season: Season::Mild,
             heading,
             goal: heading,
             phases: std::array::from_fn(|_| blow.between(0.0, TAU)),
             plan,
             blow,
             bolts: Roll(seed ^ 0xB017_0000_B017_0000),
+            cold: Roll(seed ^ 0xC01D_0000_0000_C01D),
             next_bolt: None,
             strikes: Vec::new(),
             seconds: 0.0,
@@ -181,20 +226,36 @@ impl Skies {
         skies.from = saved.kind.rule().level;
         skies.wet = saved.wet.clamp(0.0, 1.0);
         skies.puddles = saved.puddles.clamp(0.0, 1.0);
+        skies.cover = saved.cover.clamp(0.0, 1.0);
         skies
     }
     pub fn saved(&self) -> Saved {
-        Saved { kind: self.kind, wet: self.wet, puddles: self.puddles }
+        Saved { kind: self.kind, wet: self.wet, puddles: self.puddles, cover: self.cover }
     }
 
     pub fn kind(&self) -> Kind {
         self.kind
     }
 
-    /// Turns to a kind within `seconds`; `hold` keeps it until the next order.
+    /// Turns to a kind within `seconds`; `hold` keeps it until the next order. Snow at once is snow that lies there already, and any
+    /// other weather at once finds none, nor a road wet from it.
     pub fn order(&mut self, kind: Kind, seconds: f32, hold: bool) {
         self.turn(kind, seconds.max(0.01));
         self.held = hold;
+        if seconds < AT_ONCE {
+            if kind == Kind::Snow {
+                self.cover = 1.0;
+            } else if self.cover > 0.0 {
+                (self.cover, self.wet, self.puddles) = (0.0, 0.0, 0.0);
+            }
+        }
+    }
+    /// How much winter the player wants. Whoever wants none sees the end of a snowfall soon, unless somebody ordered it.
+    pub fn set_season(&mut self, season: Season) {
+        self.season = season;
+        if season == Season::Mild && self.kind == Kind::Snow && !self.held {
+            self.turn(Kind::Overcast, 20.0);
+        }
     }
     /// Lets the plan go on.
     pub fn release(&mut self) {
@@ -222,6 +283,7 @@ impl Skies {
         Level {
             cloud: ease(a.cloud, b.cloud, whole, whole),
             rain: ease(a.rain, b.rain, (0.3, 1.0), (0.0, 0.7)),
+            snow: ease(a.snow, b.snow, (0.3, 1.0), (0.0, 0.7)),
             fog: ease(a.fog, b.fog, whole, whole),
             storm: ease(a.storm, b.storm, (0.5, 1.0), (0.0, 0.5)),
             wind: ease(a.wind, b.wind, whole, whole),
@@ -241,6 +303,20 @@ impl Skies {
         }
     }
 
+    /// What the plan wants, as snow if it is cold enough for that.
+    fn frozen(&mut self, kind: Kind) -> Kind {
+        if !matches!(kind, Kind::Rain | Kind::Storm) {
+            return kind;
+        }
+        let luck = self.cold.unit() < RARE;
+        let snows = match self.season {
+            Season::Mild => false,
+            Season::Rare => luck || self.kind == Kind::Snow || self.cover > LIES,
+            Season::Winter => true,
+        };
+        if snows { Kind::Snow } else { kind }
+    }
+
     fn tick(&mut self) {
         self.seconds += TICK as f64;
         self.turned += TICK;
@@ -258,11 +334,28 @@ impl Skies {
                     .unwrap_or(&next[0])
                     .0;
                 let seconds = self.plan.between(40.0, 80.0);
+                let kind = self.frozen(kind);
                 self.turn(kind, seconds);
             }
         }
         let now = self.level();
         self.heading += (self.goal - self.heading) * (1.0 - (-TICK / 45.0).exp());
+
+        // ---- the snow on everything: there in three or four minutes, gone in eight to twelve, and the road is wet from it
+        let melts = if now.snow > 0.02 {
+            self.cover += now.snow / 150.0 * TICK;
+            0.35
+        } else {
+            let warm = match self.season {
+                Season::Mild => 12.0,
+                Season::Rare => 1.0,
+                Season::Winter => 0.15,
+            };
+            self.cover -= (1.0 - 0.4 * now.cloud + 6.0 * now.rain) * warm / 480.0 * TICK;
+            0.6 * smooth(0.0, 0.3, self.cover)
+        };
+        self.cover = self.cover.clamp(0.0, 1.0);
+        self.wet += (melts - self.wet).max(0.0) * 0.08 * TICK;
 
         // ---- the road
         if now.rain < 0.05 {
@@ -320,6 +413,9 @@ impl Skies {
             puddles: self.puddles,
             flash: self.strikes.iter().map(|s| s.flash(t)).sum::<f32>().min(1.0),
             wind: Vec2::new(heading.sin(), heading.cos()) * speed,
+            snow: l.snow,
+            cover: self.cover,
+            cold: if self.season == Season::Winter { 1.0 } else { smooth(0.05, 0.3, l.snow.max(self.cover)) },
         }
     }
 }

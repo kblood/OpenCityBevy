@@ -1,0 +1,37 @@
+# Mission 32, Fine Print, from the street up, and the Ledger burns: down the lift, out, to the diner, and the last talk.
+wait 2
+tap backspace 3
+weather clear
+hour 14
+guard
+hour 5
+mission fine-print dead-air/tess completion-day/lobby
+wait 2
+prowl sawgrass-tower/lobby
+prowl sawgrass-tower/lift_hall
+prowl sawgrass-tower/office
+reach 10 last page
+until menu 70
+shot choice
+choose burn it
+reach 5 flower pot
+prowl sawgrass-tower/flower_pot
+wait 3
+shot burning
+reach 15 down to the street
+prowl sawgrass-tower/service_door run
+onto 30 away from the tower
+shot street
+board linden_saloon 30
+bring -560 -320 0
+until nostars 200
+reach 10 diner
+bring 60 131.5 90
+out
+hop 60 behind the counter
+walk 101 146
+shot diner
+won 90
+wait 3
+shot end
+state

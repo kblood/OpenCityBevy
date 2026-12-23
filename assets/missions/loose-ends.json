@@ -1,0 +1,59 @@
+{
+  "id": "loose-ends",
+  "name": "Loose Ends",
+  "giver": "Barnaby Skoll",
+  "giver_seed": 7223,
+  "about": "Every night somebody cuts a boat loose. Every morning I catch it. I'm not complaining. But I'd like to know whom to thank.",
+  "asked_by": "barnaby",
+  "pays": 100,
+  "start": [605.0, 78.0],
+  "people": {
+    "barnaby": { "name": "Barnaby", "seed": 7223, "at": [605.0, 75.0], "yaw": 1.5708, "does": "waits" },
+    "perpetua": { "name": "Perpetua", "seed": 7246, "at": [604.5, 148.5], "yaw": 3.1416, "does": "waits", "from": 2 },
+    "rollo": { "name": "Rollo", "seed": 7239, "at": [605.3, 187.0], "yaw": 0.0, "does": "waits", "from": 3 }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["barnaby"], "text": "Talk to Barnaby.",
+      "lines": [
+        "Barnaby: I took the ferry out for forty years. Then they built a road round the bay.",
+        "Barnaby: Now I fetch boats that come loose. Seven this month. All cut, all at night.",
+        "Remy: Who gains anything by that?",
+        "Barnaby: Nobody. That's what I don't like about it. I'd be happier with a thief.",
+        "Barnaby: The last rope is still on the pontoon. Look at the end of it. Ropes talk."
+      ] },
+    { "goal": "look", "at": [626.0, 55.6], "height": 0.4, "far": 12.0, "seconds": 3.0,
+      "text": "Look at the cut rope on the north pontoon.",
+      "says": ["Barnaby: They're good ropes. I spliced them myself. It hurts a bit, seeing them short."] },
+    { "goal": "talk", "with": ["perpetua"], "radius": 7.0,
+      "text": "Ask Perpetua, who sits by the benches down the quay until late.",
+      "says": ["Remy: Cut with a bread knife. By somebody who then tied a neat bow round the rest."],
+      "lines": [
+        "Perpetua: I sit here because of my hip. I see everything because of my hip.",
+        "Remy: Did you see somebody with a knife?",
+        "Perpetua: I saw somebody with a loaf. Every night at two. Who needs bread at two?",
+        "Perpetua: A young man. Good manners. He asked how my hip was, and then he went to his crime.",
+        "Perpetua: That's him over there, in fact. Don't point. I'll look at the sea for you."
+      ] },
+    { "goal": "shadow", "who": "rollo", "to": [[605.3, 204.0], [605.3, 226.0], [605.0, 300.0], [585.0, 300.0]], "far": 48.0,
+      "text": "Follow the young man with the loaf. Don't let him see you." },
+    { "goal": "talk", "with": ["rollo"], "radius": 7.0, "text": "Talk to him.",
+      "lines": [
+        "Remy: That's a lot of bread for one person.",
+        "Rollo: Oh no. Are you from the harbour office? I'm Rollo. He's my uncle. Please don't.",
+        "Rollo: When the ferry stopped, he sat at the window. A whole winter. He stopped shaving.",
+        "Rollo: Then a dinghy came loose. By itself, that one. He was out in five minutes.",
+        "Rollo: He came home soaking wet and ate three eggs.",
+        "Remy: So you cut another one.",
+        "Rollo: I tie a bow, so that nobody trips."
+      ] },
+    { "goal": "talk", "text": "Call Barnaby.",
+      "lines": [
+        "Barnaby: Well? Do I have an enemy?",
+        "Remy: No. Quite the opposite.",
+        "Barnaby: Hm. The boy bought bread again today. We don't eat bread.",
+        "Remy: You knew.",
+        "Barnaby: I spliced those ropes. I know a bow when I see one. Not a word to him."
+      ] }
+  ],
+  "thanks": "$n. I've told Rollo that the boats have stopped coming loose. Now he looks worried. It suits him."
+}

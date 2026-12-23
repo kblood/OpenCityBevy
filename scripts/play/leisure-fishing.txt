@@ -1,0 +1,81 @@
+# Fishing on foot: over the promenade's step onto the mole, a line into the harbour, one from its end, the fish buyer, a rod of
+# one's own, and the south pontoon.
+#   node scripts/smoke.mjs --play scripts/play/leisure-fishing.txt --out test-results/leisure-fishing
+title off
+tap backspace
+guard
+weather clear
+hour 13
+cash 200
+
+# ---- up onto the mole as everybody gets there
+place 607 -150 90
+wait 3
+shot fishing-01-the-mole
+walk 614 -150 20
+walk 618.6 -148.2 20
+turn 0
+reads 5 bait and a lent rod
+shot fishing-02-the-place
+tap e
+wait 1.5
+shot fishing-03-the-rod
+hold space 0.9
+shot fishing-04-drawn-back space
+wait 0.4
+shot fishing-05-the-line-flies
+wait 2
+shot fishing-06-the-float-lies
+# The angler goes on facing the float; only the view turns.
+turn 90
+wait 0.5
+shot fishing-06b-from-the-side
+turn 0
+wait 10
+shot fishing-07-after-the-bite
+tap e
+wait 0.5
+
+# ---- its end, set down on the stone
+put 640.5 0.65 -148.2 90
+wait 2
+shot fishing-08-the-end-of-the-mole
+walk 643.5 -148.1 20
+turn 75
+reads 5 bait and a lent rod
+tap e
+wait 1.5
+hold space 0.9
+wait 2.5
+shot fishing-09-out-to-sea
+tap e
+wait 0.5
+
+# ---- the fish buyer, and a rod of one's own
+place 604 76 90
+wait 3
+shot fishing-10-the-stall
+walk 606.6 76 20
+reads 10 FISH BUYER
+tap e
+wait 0.3
+choose rod of your own
+reads 3 Yours. No more bait
+shot fishing-11-his-menu
+tap backspace
+wait 0.5
+
+# ---- the south pontoon
+place 647 415 90
+wait 2
+walk 650.6 414.6 20
+turn 90
+reads 5 E  FISH
+tap e
+wait 1.5
+hold space 0.9
+wait 2.5
+shot fishing-12-on-the-pontoon
+tap e
+wait 0.5
+state

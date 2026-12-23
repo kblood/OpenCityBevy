@@ -103,12 +103,16 @@ pub struct Block {
     pub solid: bool,
 }
 
-/// What the economy, the hideouts and the army want built.
+/// What the economy, the hideouts, the army, the public transport, the places for fun and the animal shelter want built.
 #[derive(SystemParam)]
 pub struct Asked<'w, 's> {
     economy: MessageReader<'w, 's, oc_economy::wants::Blocks>,
     hideouts: MessageReader<'w, 's, oc_hideouts::wants::Blocks>,
     army: MessageReader<'w, 's, oc_army::wants::Blocks>,
+    transit: MessageReader<'w, 's, oc_transit::wants::Blocks>,
+    encounters: MessageReader<'w, 's, oc_encounters::wants::Blocks>,
+    animals: MessageReader<'w, 's, oc_animals::wants::Blocks>,
+    leisure: MessageReader<'w, 's, oc_leisure::wants::Blocks>,
 }
 impl Asked<'_, '_> {
     /// Each key with its boxes, in the order they were asked for.
@@ -126,6 +130,23 @@ impl Asked<'_, '_> {
         }
         for b in self.army.read() {
             let one = |b: &oc_army::wants::Block| Block { centre: b.centre, size: b.size, yaw: b.yaw, colour: b.colour, solid: b.solid };
+            all.push((b.key.clone(), b.blocks.iter().map(one).collect()));
+        }
+        for b in self.transit.read() {
+            let one = |b: &oc_transit::wants::Block| Block { centre: b.centre, size: b.size, yaw: b.yaw, colour: b.colour, solid: b.solid };
+            all.push((b.key.clone(), b.blocks.iter().map(one).collect()));
+        }
+        for b in self.encounters.read() {
+            let one =
+                |b: &oc_encounters::wants::Block| Block { centre: b.centre, size: b.size, yaw: b.yaw, colour: b.colour, solid: b.solid };
+            all.push((b.key.into(), b.blocks.iter().map(one).collect()));
+        }
+        for b in self.animals.read() {
+            let one = |b: &oc_animals::wants::Block| Block { centre: b.centre, size: b.size, yaw: b.yaw, colour: b.colour, solid: b.solid };
+            all.push((b.key.clone(), b.blocks.iter().map(one).collect()));
+        }
+        for b in self.leisure.read() {
+            let one = |b: &oc_leisure::build::Block| Block { centre: b.centre, size: b.size, yaw: b.yaw, colour: b.colour, solid: b.solid };
             all.push((b.key.clone(), b.blocks.iter().map(one).collect()));
         }
         all

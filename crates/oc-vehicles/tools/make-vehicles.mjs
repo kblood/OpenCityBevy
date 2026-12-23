@@ -4,20 +4,23 @@
 //   node crates/oc-vehicles/tools/make-vehicles.mjs [--preview <dir>]
 //
 // Cars have the format of assets/cars (tools/convert-cars.mjs): flat triangles and a 128 x 128 skin with a side, top, front and
-// back view, whose alpha is a code (255 plain, 128 body paint, 64 head lamp, 32 tail lamp). The bottom rows of the back view hold
+// back view, whose alpha is a code (255 plain, 128 body paint, 64 head lamp, 32 tail lamp, 200 a stripe from the works:
+// plain until a second colour covers it). The bottom rows of the back view hold
 // 4 x 4 swatches for parts that stick out. Motorbikes are three meshes (body, steered front, one wheel) coloured from a grid of
 // 16 x 16 swatches. All shapes and colours are our own; no real make, badge or police insignia. +x is the vehicle's left.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { encodePng } from '../../../tools/lib/png.mjs';
+import { makeBicycles } from './bicycles.mjs';
+import { moreBikes, moreCars } from './more-vehicles.mjs';
 
 const OUT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../assets/vehicles');
 const SIZE = 128;
 const REGION = { side: [0, 0, 128, 42], top: [0, 42, 128, 42], front: [0, 84, 64, 44], back: [64, 84, 64, 44] };
 const C = { paint: [232, 232, 232, 128], white: [222, 224, 220, 255], glass: [42, 54, 70, 255], trim: [30, 31, 35, 255], metal: [150, 154, 158, 255],
   head: [246, 240, 214, 64], tail: [186, 26, 24, 32], amber: [226, 132, 34, 255], plate: [222, 222, 210, 255], navy: [38, 53, 82, 255],
-  red: [176, 38, 32, 255], orange: [222, 92, 36, 255], yellow: [232, 178, 40, 255], blue: [52, 96, 196, 255], black: [24, 25, 28, 255], grey: [104, 108, 112, 255] };
+  red: [176, 38, 32, 255], orange: [222, 92, 36, 255], yellow: [232, 178, 40, 255], blue: [52, 96, 196, 255], black: [24, 25, 28, 255], stripe: [24, 25, 28, 200], grey: [104, 108, 112, 255] };
 const SWATCH = ['trim', 'metal', 'white', 'red', 'blue', 'amber', 'yellow', 'orange', 'grey', 'black', 'glass', 'navy', 'head', 'tail', 'paint', 'trim'];
 const shade = (c, k) => [...c.slice(0, 3).map(v => Math.min(255, Math.round(v * k))), c[3]];
 const sub = (a, b) => a.map((v, i) => v - b[i]);
@@ -87,14 +90,14 @@ function skinOf(car) {
   for (const v of ['side', 'front', 'back']) draw.rect(v, -99, -99, 99, 99, car.base);
   draw.rect('top', -99, -99, 99, 99, car.base);
   car.skin(draw, { zl, zh, yl, h, half });
-  // The dark lower edge, then the swatches.
-  SWATCH.forEach((name, k) => { for (let y = 124; y < 128; y++) for (let x = 0; x < 4; x++) skin.set(C[name], (y * SIZE + 64 + k * 4 + x) * 4); });
+  // The dark lower edge, then the swatches. The last one is a colour of the car's own, 'extra'.
+  SWATCH.forEach((name, k) => { for (let y = 124; y < 128; y++) for (let x = 0; x < 4; x++) skin.set(k === 15 && car.extra ? car.extra : C[name], (y * SIZE + 64 + k * 4 + x) * 4); });
   const views = {
     side: p => toView.side(p[2], p[1]), top: p => toView.top(p[2], p[0]), front: p => toView.front(p[0], p[1]), back: p => toView.back(p[0], p[1]),
   };
   const uv = (n, swatch) => {
     const at = swatch ?? (n[1] < -0.75 ? 'trim' : null);
-    if (at) { const k = SWATCH.indexOf(at); if (k < 0) throw new Error(at); return () => [(66 + k * 4) / SIZE, 126 / SIZE]; }
+    if (at) { const k = at === 'extra' ? 15 : SWATCH.indexOf(at); if (k < 0) throw new Error(at); return () => [(66 + k * 4) / SIZE, 126 / SIZE]; }
     const name = Math.abs(n[0]) > 0.62 ? 'side' : n[1] > 0.42 ? 'top' : n[2] > 0 ? 'front' : 'back';
     const [rx, ry, rw, rh] = REGION[name], hi = name === 'back' ? rh - 4 : rh, clamp = (v, m) => Math.min(m - 0.5, Math.max(0.5, v));
     return p => { const [u, v] = views[name](p); return [(rx + clamp(u * rw, rw)) / SIZE, (ry + clamp(v * rh, hi)) / SIZE]; };
@@ -295,7 +298,91 @@ const CARS = [
       ends(d, g, { headY: 0.9, tailY: 0.66, x0: 0.62, x1: 0.94, bumper: 0.2 }); d.rect('back', -0.26, 0.5, 0.26, 0.6, 'plate');
     },
   },
+  {
+    id: 'tow_truck', name: 'Tow Truck', size: [2.36, 2.7, 6.7], z: [-3.75, 2.95], belly: 0.32, wheelRadius: 0.42, track: 1.86, axles: [1.95, -2.0], base: 'yellow',
+    tuning: { massKg: 5200, wheelbaseM: 3.95, trackM: 1.86, centerM: [0, 0.95, 0.05], grip: 0.82, corneringStiffnessN: 100000, brakeN: 12200, handbrakeN: 12800, handbrakeGrip: 0.56, maxSteerRad: 0.66,
+      drag: 2.4, rollingN: 105, rearDrive: 1, finalDrive: 4.3, reverseRatio: 5.4, efficiency: 0.86, reverseLimitMps: 6, ratios: [5.8, 3.4, 2.15, 1.5, 1.12, 0.88],
+      torqueCurve: [[650, 320], [1300, 600], [2000, 610], [2800, 480], [3300, 0]], launchRpm: 1200, shiftUpRpm: 2900, shiftDownRpm: 1300 },
+    build(mesh) {
+      const s = (z, belt, top, width, roof, low = 0.38) => ({ z, low, mid: 0.7, belt, top, width, roof });
+      loft(mesh, this, [s(0.92, 1.4, 2.3, 1.05, 0.94), s(1.9, 1.38, 2.28, 1.05, 0.9), s(2.6, 1.3, 1.46, 1.03, 0.92), s(2.93, 1.02, 1.1, 0.98, 0.88, 0.44)]);
+      // The deck with lockers under it, and low sides.
+      mesh.box([-1.18, 0.9, -3.5], [1.18, 1.12, 0.8], null);
+      for (const [a, b] of [[-1.3, 0.8], [-3.5, -2.62]]) mesh.box([-1.12, 0.46, a], [1.12, 0.9, b], null, ['+y']);
+      for (const x of [-1, 1]) mesh.box([x > 0 ? 1.06 : -1.18, 1.12, -3.0], [x > 0 ? 1.18 : -1.06, 1.36, 0.8], null, ['-y']);
+      mesh.box([-0.42, 0.5, -2.62], [0.42, 0.9, -1.3], 'trim', ['+y']);
+      wells(mesh, this, 0.9);
+      // The crane: a post with the winch, the boom, its two struts, the rope and the hook.
+      mesh.box([-0.5, 1.12, -0.35], [0.5, 1.72, 0.35], 'grey', ['-y']); mesh.tube([-0.62, 1.5, 0], [0.62, 1.5, 0], 0.17, 0.17, 8, 'black');
+      mesh.tube([0, 1.5, -0.2], [0, 2.56, -3.4], 0.13, 0.1, 6, 'orange');
+      for (const x of [-0.62, 0.62]) mesh.tube([x, 1.12, -2.5], [0, 2.4, -2.95], 0.06, 0.05, 5, 'metal');
+      mesh.tube([-0.12, 2.56, -3.4], [0.12, 2.56, -3.4], 0.14, 0.14, 8, 'black');
+      mesh.tube([0, 2.5, -3.52], [0, 1.42, -3.52], 0.025, 0.025, 4, 'black'); mesh.box([-0.07, 1.22, -3.6], [0.07, 1.42, -3.45], 'metal');
+      // The fork that lifts the wheels.
+      mesh.box([-0.12, 0.42, -3.72], [0.12, 0.56, -3.4], 'grey'); mesh.box([-0.95, 0.4, -3.74], [0.95, 0.52, -3.6], 'grey');
+      // Amber lights on the roof and at the back.
+      mesh.box([-0.62, 2.28, 1.27], [0.62, 2.32, 1.53], 'black');
+      for (const x of [-1, 1]) { mesh.box([x > 0 ? 0.14 : -0.6, 2.32, 1.29], [x > 0 ? 0.6 : -0.14, 2.46, 1.51], 'amber', ['-y']); mesh.box([x * 1.1 - 0.08, 1.36, -3.0], [x * 1.1 + 0.08, 1.5, -2.84], 'amber', ['-y']); }
+      for (const x of [-1, 1]) mesh.box([x > 0 ? 1.05 : -1.26, 1.45, 2.1], [x > 0 ? 1.26 : -1.05, 1.9, 2.2], 'trim');
+    },
+    skin(d, g) {
+      // The cab takes the body paint; the deck is yellow with a band of black and yellow at its edge.
+      d.rect('side', 0.86, -9, 9, 9, 'paint'); d.rect('top', 0.86, -9, 9, 9, 'paint'); d.rect('front', -1.06, -9, 1.06, 9, 'paint');
+      d.rect('side', -9, g.yl - 1, 9, 0.5, 'trim'); d.rect('top', -3.4, -1.02, 0.78, 1.02, 'grey');
+      for (let i = 0; i < 9; i++) d.fill('side', [[-3.5 + i * 0.48, 0.9], [-3.26 + i * 0.48, 0.9], [-3.14 + i * 0.48, 1.12], [-3.38 + i * 0.48, 1.12]], 'black');
+      for (const [a, b] of [[-1.2, -0.3], [-0.22, 0.7]]) d.rect('side', a, 0.54, b, 0.84, 'metal');
+      window(d, [[2.46, 1.5], [1.94, 2.18], [1.26, 2.2], [1.26, 1.5]]);
+      d.rect('side', 1.135, 0.6, 1.185, 2.2, shade(C.paint, 0.55)); d.rect('side', 1.26, 1.24, 1.46, 1.29, 'trim');
+      d.rect('side', 2.72, 0.86, 9, 1.04, 'head'); d.fill('top', [[2.58, -0.9], [1.94, -0.86], [1.94, 0.86], [2.58, 0.9]], 'glass');
+      d.fill('front', [[-0.9, 1.48], [-0.86, 2.2], [0.86, 2.2], [0.9, 1.48]], 'glass');
+      d.pair('back', 0.1, 1.55, 0.78, 2.16, 'glass'); for (let i = 0; i < 8; i++) d.rect('back', -1.18 + i * 0.3, 0.92, -1.03 + i * 0.3, 1.1, 'black');
+      ends(d, g, { headY: 0.9, tailY: 0.72, x0: 0.7, x1: 1.02, bumper: 0.2 });
+    },
+  },
+  {
+    // The farm's: small wheels in front and big ones behind, each as large as its hub is high. The game draws all four.
+    id: 'burdock_tractor', name: 'Burdock Tractor', size: [2.1, 2.62, 4.3], z: [-2.6, 1.7], belly: 0.36, wheelRadius: 0.42, rearHub: 0.8, track: 1.56, axles: [1.15, -1.05], base: 'paint',
+    seats: [[0.24, 1.14, -0.8], [-0.28, 1.14, -0.8]],
+    tuning: { massKg: 2600, wheelbaseM: 2.2, trackM: 1.56, centerM: [0, 0.8, -0.2], grip: 0.92, corneringStiffnessN: 60000, brakeN: 9000, handbrakeN: 9000, handbrakeGrip: 0.6, maxSteerRad: 0.78,
+      drag: 5.5, rollingN: 110, rearDrive: 1, finalDrive: 6.4, reverseRatio: 6.0, efficiency: 0.84, reverseLimitMps: 4, ratios: [5.2, 3.5, 2.4, 1.7, 1.2],
+      torqueCurve: [[600, 210], [1100, 330], [1700, 330], [2200, 260], [2600, 0]], launchRpm: 1000, shiftUpRpm: 2150, shiftDownRpm: 1000 },
+    build(mesh) {
+      // Bonnet with a sloped nose, the engine under it, the axle in front.
+      mesh.box([-0.34, 0.86, 0.3], [0.34, 1.42, 1.3], null);
+      const nose = [[-0.34, 0.86, 1.3], [0.34, 0.86, 1.3], [0.34, 1.42, 1.3], [-0.34, 1.42, 1.3], [-0.3, 0.9, 1.68], [0.3, 0.9, 1.68], [0.3, 1.32, 1.68], [-0.3, 1.32, 1.68]];
+      for (const [a, b, c, d] of [[4, 5, 6, 7], [1, 2, 6, 5], [0, 4, 7, 3], [3, 7, 6, 2], [0, 1, 5, 4]]) mesh.quad(nose[a], nose[b], nose[c], nose[d]);
+      mesh.box([-0.24, 0.46, -1.2], [0.24, 0.86, 1.5], 'grey'); mesh.box([-0.66, 0.36, 1.06], [0.66, 0.5, 1.24], 'trim');
+      mesh.tube([-0.24, 1.42, 0.85], [-0.24, 2.05, 0.85], 0.045, 0.045, 6, 'metal'); mesh.tube([-0.24, 2.05, 0.85], [-0.24, 2.2, 0.8], 0.06, 0.05, 6, 'trim');
+      // The floor, the bench for two, the wheel, and a roof on four posts.
+      mesh.box([-0.56, 0.72, -1.35], [0.56, 0.86, 0.3], 'trim'); mesh.box([-0.5, 0.86, -1.1], [0.5, 1.1, -0.62], 'black'); mesh.box([-0.5, 1.1, -1.18], [0.5, 1.5, -1.06], 'black');
+      mesh.tube([0.24, 1.2, 0.3], [0.24, 1.42, 0.02], 0.03, 0.03, 5, 'trim'); mesh.tube([0.24, 1.4, 0.03], [0.24, 1.43, 0.0], 0.19, 0.19, 9, 'black');
+      for (const x of [-0.54, 0.54]) for (const z of [-1.22, 0.26]) mesh.box([x - 0.035, 0.86, z - 0.035], [x + 0.035, 2.5, z + 0.035], 'trim', ['+y', '-y']);
+      mesh.box([-0.68, 2.5, -1.36], [0.68, 2.62, 0.42], 'white');
+      mesh.box([-0.52, 1.42, 0.25], [0.52, 1.46, 0.3], 'trim'); mesh.box([-0.52, 0.86, -1.26], [0.52, 1.3, -1.2], null);
+      for (const x of [-1, 1]) {
+        const side = (a, b) => [Math.min(x * a, x * b), Math.max(x * a, x * b)];
+        // Mudguards with a lamp each, and a step.
+        const [m0, m1] = side(0.56, 1.03);
+        mesh.box([m0, 1.64, -1.5], [m1, 1.7, -0.6], null); mesh.quad([m0, 1.7, -0.6], [m0, 1.4, -0.24], [m1, 1.4, -0.24], [m1, 1.7, -0.6]); mesh.quad([m1, 1.64, -0.6], [m1, 1.34, -0.24], [m0, 1.34, -0.24], [m0, 1.64, -0.6], 'trim');
+        mesh.box([x * 0.92 - 0.08, 1.7, -0.7], [x * 0.92 + 0.08, 1.82, -0.6], 'amber'); mesh.box([x * 0.92 - 0.08, 1.54, -1.54], [x * 0.92 + 0.08, 1.64, -1.5], 'tail');
+        mesh.box([x * 0.22 - 0.07, 1.06, 1.66], [x * 0.22 + 0.07, 1.2, 1.7], 'head'); mesh.box([x * 0.42 - 0.12, 0.5, -0.1], [x * 0.42 + 0.12, 0.54, 0.16], 'trim');
+        mesh.box([x * 0.42 - 0.03, 0.5, -2.05], [x * 0.42 + 0.03, 0.56, -1.2], 'metal');
+      }
+      mesh.box([-0.2, 0.92, 1.66], [0.2, 1.02, 1.695], 'black'); mesh.box([-0.3, 1.24, 1.66], [0.3, 1.3, 1.7], 'metal');
+      // The harrow it carries: two beams and their teeth.
+      for (const z of [-2.02, -2.5]) { mesh.box([-1.02, 0.46, z - 0.05], [1.02, 0.56, z + 0.05], 'orange'); for (let i = 0; i < 8; i++) { const px = -0.96 + i * 0.274 + (z < -2.3 ? 0 : 0.03); mesh.tube([px, 0.48, z], [px, 0.1, z - 0.07], 0.035, 0.012, 3, 'metal', false); } }
+      for (const px of [-0.8, 0, 0.8]) mesh.box([px - 0.04, 0.47, -2.5], [px + 0.04, 0.55, -2.02], 'orange');
+      mesh.tube([0, 1.1, -1.24], [0, 0.56, -2.3], 0.03, 0.03, 4, 'metal');
+    },
+    skin(d) {
+      // A pale stripe along the bonnet, and slits for air.
+      d.rect('side', 0.3, 1.26, 9, 1.33, 'white'); for (let i = 0; i < 4; i++) d.rect('side', 0.5 + i * 0.18, 0.96, 0.6 + i * 0.18, 1.2, 'trim');
+      d.rect('front', -0.26, 0.92, 0.26, 1.28, 'trim'); d.rect('back', -0.2, 1.0, 0.2, 1.16, 'plate');
+    },
+  },
 ];
+
+CARS.push(...moreCars({ loft, wells, window, ends, shade, C }));
 
 function makeCar(car) {
   const { skin, uv } = skinOf(car), mesh = new Mesh(uv);
@@ -303,7 +390,7 @@ function makeCar(car) {
   const x = car.track / 2, r = car.wheelRadius, [f, b] = car.axles;
   return { skin, triangles: mesh.triangles, out: {
     schema: 'opencity-bevy.car.v1', id: car.id, name: car.name, source: { made: 'crates/oc-vehicles/tools/make-vehicles.mjs', licence: 'MIT' }, size: car.size, z: car.z, belly: car.belly,
-    wheelRadius: r, wheels: [[-x, r, f], [x, r, f], [-x, r, b], [x, r, b]], engineGain: 1, tuning: car.tuning, vertices: mesh.triangles.flat() } };
+    wheelRadius: r, wheels: [[-x, r, f], [x, r, f], [-x, car.rearHub ?? r, b], [x, car.rearHub ?? r, b]], engineGain: 1, tuning: car.tuning, ...(car.seats && { seats: car.seats }), vertices: mesh.triangles.flat() } };
 }
 
 // ---- motorbikes ---------------------------------------------------------------------------------------------------------
@@ -315,6 +402,8 @@ const BIKES = [
   { id: 'pip_commuter', wheelbase: 1.29, radius: [0.295, 0.295], tyre: [0.09, 0.11], top: [0, 0.9, 0.32], low: [0, 0.68, 0.425], grip: [0.32, 0.98, 0.27], lamp: [0, 0.9, 0.48], tail: [0, 0.76, -0.85],
     seat: 0.77, peg: [0.18, 0.31, -0.08], accent: [210, 206, 192, 255], big: 0.78 },
 ];
+
+BIKES.push(...moreBikes);
 
 function makeBike(b) {
   const colour = { paint: C.paint, accent: b.accent, black: C.black, metal: C.metal, grey: C.grey, seat: [44, 38, 36, 255], rubber: [34, 35, 38, 255], glass: C.glass, head: C.head, tail: C.tail, amber: C.amber, dark: [58, 60, 64, 255] };
@@ -356,9 +445,10 @@ function makeBike(b) {
   front.box([-0.13, b.low[1], b.low[2] - 0.05], [0.13, b.low[1] + 0.05, b.low[2] + 0.05], 'metal'); front.box([-0.13, b.top[1] - 0.01, b.top[2] - 0.05], [0.13, b.top[1] + 0.03, b.top[2] + 0.05], 'metal');
   front.tube(add(b.lamp, [0, 0, -0.14]), add(b.lamp, [0, 0, -0.03]), 0.05, 0.09 * k + 0.01, 8, 'black'); front.tube(add(b.lamp, [0, 0, -0.03]), b.lamp, 0.082 * k + 0.008, 0.075 * k + 0.008, 8, 'head');
   front.box([-0.07, b.lamp[1] + 0.07, b.lamp[2] - 0.14], [0.07, b.lamp[1] + 0.12, b.lamp[2] - 0.08], 'dark');
-  const arc = (r, a0, a1, w, sw) => { for (let i = 0; i < 4; i++) { const p = a => { const t = a0 + (a1 - a0) * a / 4; return [nose[1] + Math.sin(t) * r, nose[2] + Math.cos(t) * r]; }, [a, c] = [p(i), p(i + 1)];
-    front.quad([-w, ...a], [w, ...a], [w, ...c], [-w, ...c], sw); front.quad([w, ...a], [-w, ...a], [-w, ...c], [w, ...c], sw); } };
-  arc(b.radius[0] + 0.035, 0.55, 2.5, b.tyre[0] * 0.55, 'paint');
+  const arc = (r, a0, a1, w, sw, hub = nose, mesh = front) => { for (let i = 0; i < 4; i++) { const p = a => { const t = a0 + (a1 - a0) * a / 4; return [hub[1] + Math.sin(t) * r, hub[2] + Math.cos(t) * r]; }, [a, c] = [p(i), p(i + 1)];
+    mesh.quad([-w, ...a], [w, ...a], [w, ...c], [-w, ...c], sw); mesh.quad([w, ...a], [-w, ...a], [-w, ...c], [w, ...c], sw); } };
+  // Two-wheelers of another build have a body of their own; forks, bars and wheels are as here.
+  if (b.build) { body.triangles = []; b.build({ body, front, wedge, b, rear, nose, arc }); } else arc(b.radius[0] + 0.035, 0.55, 2.5, b.tyre[0] * 0.55, 'paint');
   // One wheel about the origin, axle along x.
   wheels.forEach((m, i) => {
     const r = b.radius[i], w = b.tyre[i] / 2, n = 14, at = (rr, j, x) => { const t = j / n * 2 * Math.PI; return [x, Math.cos(t) * rr, Math.sin(t) * rr]; };
@@ -409,7 +499,7 @@ function preview(items) {
 /** Plain wheels for the preview; the game draws its own. */
 function wheelsOf(car, skin) {
   const m = new Mesh((_, s) => () => [(66 + SWATCH.indexOf(s) * 4) / SIZE, 126 / SIZE]);
-  for (const [x, y, z] of car.wheels) { m.tube([x - 0.1, y, z], [x + 0.1, y, z], car.wheelRadius, car.wheelRadius, 12, 'black'); m.tube([x - 0.11, y, z], [x + 0.11, y, z], car.wheelRadius * 0.6, car.wheelRadius * 0.6, 10, 'metal'); }
+  for (const [x, y, z] of car.wheels) { m.tube([x - 0.1, y, z], [x + 0.1, y, z], y, y, 12, 'black'); m.tube([x - 0.11, y, z], [x + 0.11, y, z], y * 0.6, y * 0.6, 10, 'metal'); }
   return m.triangles;
 }
 /** Where drag and drive meet, m/s: the same sum the driving model makes. */
@@ -425,12 +515,13 @@ const write = (id, out, skin) => {
   writeFileSync(join(OUT, `${id}.json`), `${JSON.stringify(out).replace(/"(vertices|body|front|wheels)":\[\[/g, '\n"$1":[[')}\n`);
   writeFileSync(join(OUT, `${id}.png`), encodePng(SIZE, SIZE, skin));
 };
-const cars = CARS.map(makeCar), bikes = BIKES.map(makeBike);
+const cars = CARS.map(makeCar), bikes = BIKES.map(makeBike), bicycles = makeBicycles({ Mesh, C, SIZE, unit, sub, round });
 for (const c of cars) { write(c.out.id, c.out, c.skin); console.log(`${c.out.id}: ${c.triangles.length} triangles, top ${topSpeed(c.out)} m/s`); }
-for (const b of bikes) { write(b.out.id, b.out, b.skin); console.log(`${b.out.id}: ${b.triangles.length} triangles`); }
+for (const b of [...bikes, ...bicycles]) { write(b.out.id, b.out, b.skin); console.log(`${b.out.id}: ${b.triangles.length} triangles`); }
 const at = process.argv.indexOf('--preview');
 if (at > 0) {
   const dir = resolve(process.argv[at + 1]); mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, 'cars.png'), preview(cars.map(c => ({ skin: c.skin, tint: [0.3, 0.5, 0.75], length: c.out.size[2], height: c.out.size[1], triangles: [...c.triangles, ...wheelsOf(c.out, c.skin)] }))));
   writeFileSync(join(dir, 'bikes.png'), preview(bikes.map(b => ({ skin: b.skin, tint: [0.75, 0.3, 0.18], length: 2.1, height: 1.15, triangles: b.triangles }))));
+  writeFileSync(join(dir, 'bicycles.png'), preview(bicycles.map((b, i) => ({ skin: b.skin, tint: [[0.37, 0.5, 0.39], [0.72, 0.27, 0.23]][i], length: 1.8, height: 1.05, triangles: b.triangles }))));
 }

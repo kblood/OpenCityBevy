@@ -1,0 +1,55 @@
+{
+  "id": "a-hundred-and-nine-steps",
+  "name": "A Hundred and Nine Steps",
+  "giver": "Sunniva Drake",
+  "giver_seed": 7914,
+  "about": "That box holds a lens for the light on Gannet Light. Sixty kilos of glass, and it took four months to grind. I get seasick. Don't laugh.",
+  "asked_by": "sunniva",
+  "pays": 130,
+  "start": [602.5, 345.0],
+  "people": {
+    "sunniva": { "name": "Sunniva", "seed": 7914, "at": [605.0, 345.0], "yaw": -1.5708, "does": "waits" },
+    "sunniva_b": { "name": "Sunniva", "seed": 7914, "at": [1090.0, -635.5], "yaw": 1.5708, "does": "waits", "from": 4 }
+  },
+  "cars": {
+    "supply": { "name": "the supply boat", "model": "harbour_rib", "paint": "#c8502f", "at": [664.0, 330.0], "yaw": 3.1416 }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["sunniva"], "text": "Talk to Sunniva.",
+      "lines": [
+        "Sunniva: The old lens has a crack. From the sea it looks as if we were winking.",
+        "Remy: Is that bad?",
+        "Sunniva: Two captains have winked back. One came ashore with flowers. We'd like it to stop.",
+        "Sunniva: Take the supply boat, keep well out past the pier, and set it down like an egg.",
+        "Sunniva: I'll take the ferryman's boat behind you. I lie on the floor of it. Don't look."
+      ] },
+    { "goal": "enter", "car": "supply", "text": "Swim out to the supply boat. The lens is lashed down in it." },
+    { "goal": "go", "car": "supply", "to": [800.0, -150.0], "radius": 16.0, "text": "Take the boat well out, past the pier.",
+      "says": [
+        "Sunniva: Is it rocking? It's rocking. Talk to me about something flat.",
+        "Remy: Tables.",
+        "Sunniva: Go on."
+      ] },
+    { "goal": "deliver", "car": "supply", "to": [1012.0, -640.0], "radius": 12.0, "shape": ["supply", 0.6], "limit": 180.0,
+      "text": "Bring the lens to the dock of Gannet Light while the sea is calm. Like an egg.",
+      "says": ["Sunniva: It's a hundred and nine steps up. I've counted them every day for twenty years."] },
+    { "goal": "take", "thing": "the new lens", "at": [1094.0, -641.7], "seconds": 9.0, "radius": 3.0, "level": [20.0, 26.0],
+      "text": "Carry the lens up to the light and fit it.",
+      "says": [
+        "Sunniva: Three screws. The fourth one's in the sea. It was a windy day.",
+        "Remy: It fits.",
+        "Sunniva: Of course it fits. I've dreamt about it since spring."
+      ] },
+    { "goal": "talk", "with": ["sunniva_b"], "radius": 9.0, "text": "Go down and talk to Sunniva, at the foot of the light.",
+      "lines": [
+        "Remy: A hundred and ten.",
+        "Sunniva: What?",
+        "Remy: Steps. I counted. There are a hundred and ten.",
+        "Sunniva: A hundred and nine. Twenty years, twice a day, with a bucket.",
+        "Remy: Did you count the doorstep?",
+        "Sunniva: ... I've been one step higher than I thought. All this time."
+      ] }
+  ],
+  "thanks": "$n. She shines straight again. The captain with the flowers has written to ask what he did wrong.",
+  "news": { "quiet-hours": "To all ships: Gannet Light is no longer winking. It was never personal." }
+}

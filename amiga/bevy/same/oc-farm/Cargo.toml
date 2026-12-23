@@ -1,0 +1,24 @@
+# The game's own source, unchanged, against the Bevy of this workspace.
+[package]
+name = "oc-farm"
+version.workspace = true
+edition.workspace = true
+publish = false
+autobins = false
+
+[lib]
+path = "../../../../crates/oc-farm/src/lib.rs"
+test = false
+doctest = false
+
+[features]
+default = ["game"]
+game = ["dep:bevy", "dep:oc-contract", "dep:serde_json"]
+scene = ["bevy?/scene"]
+
+[dependencies]
+bevy = { path = "../../stand-in", optional = true }
+glam = { workspace = true, features = ["std"] }
+oc-city = { path = "../oc-city" }
+oc-contract = { path = "../oc-contract", optional = true }
+serde_json = { workspace = true, features = ["std"], optional = true }

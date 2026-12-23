@@ -1,0 +1,230 @@
+//! The rescue services in the joined game: who phones, what their water does, and their stretcher, hose and cable as one sees them.
+//! Their vehicles are cars like all others, and their crews people like all others.
+
+use super::{scenes::Moves, shapes::dress};
+use crate::{
+    core::Between,
+    look::*,
+    stage::{Drawn, Stage},
+};
+use bevy::{camera::primitives::Aabb, mesh::MeshTag, prelude::*};
+use oc_army::wants::ArmyFront;
+use oc_contract::{Body, Dead, Phase};
+use oc_rescue::{
+    shapes::{self, Block},
+    wants::{self as rescue, Bar, Kneels, Nozzle, Stretcher, Stuff},
+};
+use {
+    oc_figures::wants as figures,
+    oc_missions::wants as missions,
+    oc_people::wants as people,
+    oc_sound::wants::{Hum, RadioNews},
+    oc_vehicles::wants as vehicles,
+};
+
+pub struct RescueJoin;
+impl Plugin for RescueJoin {
+    fn build(&self, app: &mut App) {
+        // The city has a fire engine of its own now, the missions need not send one.
+        app.insert_resource(missions::FireServiceElsewhere(true))
+            .add_systems(Update, (calls, water, aside, news, fronts, bodies, knees, hiss).in_set(Between::Begin))
+            .add_systems(Update, ((dress_up, stand).chain(), bars).in_set(Phase::Show).run_if(resource_exists::<Stage>));
+    }
+}
+
+// ---- to and from the others ---------------------------------------------------------------------------------------------
+
+/// Whoever phones about an attack tells of those who lie there as well.
+fn calls(
+    mut seen: MessageReader<people::Witnessed>,
+    mut stopped: MessageReader<people::CallStopped>,
+    mut phoned: MessageWriter<rescue::Phoned>,
+    mut hung_up: MessageWriter<rescue::PhoneStopped>,
+) {
+    phoned.write_batch(seen.read().map(|w| rescue::Phoned { who: w.who, at: w.crime.at, in_seconds: w.calls_in_seconds }));
+    hung_up.write_batch(stopped.read().map(|s| rescue::PhoneStopped { who: s.who }));
+}
+
+/// Their water puts fires out and pushes people over.
+fn water(
+    mut poured: MessageReader<rescue::Water>,
+    mut pushed: MessageReader<rescue::Shove>,
+    mut douse: MessageWriter<missions::Douse>,
+    mut shove: MessageWriter<vehicles::Shove>,
+) {
+    douse.write_batch(poured.read().map(|w| missions::Douse { car: w.car, seconds: w.seconds, out: false }));
+    shove.write_batch(pushed.read().map(|s| vehicles::Shove { who: s.who, change: s.change, spin: 0.0 }));
+}
+
+/// Nobody stays where the cable of the tow truck is.
+fn aside(mut asked: MessageReader<rescue::StepAside>, mut tell: MessageWriter<people::StepAside>) {
+    tell.write_batch(asked.read().map(|a| people::StepAside { from: a.from, to: a.to }));
+}
+
+fn news(mut told: MessageReader<rescue::News>, mut tell: MessageWriter<RadioNews>) {
+    tell.write_batch(told.read().map(|n| RadioNews { station: "low-tide".into(), text: n.0.clone() }));
+}
+
+fn fronts(army: Res<ArmyFront>, mut ours: ResMut<rescue::Fronts>) {
+    if army.is_changed() {
+        ours.0.clone_from(&army.0);
+    }
+}
+
+/// A body slides away from where it was hit: the medics go to where one sees it.
+fn bodies(
+    mut commands: Commands,
+    lying: Query<(Entity, &figures::Lies), (With<Dead>, Or<(Changed<figures::Lies>, Added<Dead>)>)>,
+    mut up: RemovedComponents<figures::Lies>,
+) {
+    for who in up.read() {
+        if let Ok(mut who) = commands.get_entity(who) {
+            who.try_remove::<rescue::Lies>();
+        }
+    }
+    for (who, lies) in &lying {
+        commands.entity(who).try_insert(rescue::Lies(lies.at));
+    }
+}
+
+fn knees(mut commands: Commands, down: Query<Entity, Added<Kneels>>, mut up: RemovedComponents<Kneels>) {
+    for who in up.read() {
+        if let Ok(mut who) = commands.get_entity(who) {
+            who.try_remove::<figures::Stance>();
+        }
+    }
+    for who in &down {
+        commands.entity(who).try_insert(figures::Stance { crouch: true, lean: 0.0 });
+    }
+}
+
+/// One hears the water while it runs.
+fn hiss(mut commands: Commands, nozzles: Query<(Entity, &Nozzle), Changed<Nozzle>>) {
+    for (e, nozzle) in &nozzles {
+        if nozzle.open {
+            commands.entity(e).try_insert(Hum { sound: "hose", volume: 1.0, pitch: 1.0 });
+        } else {
+            commands.entity(e).try_remove::<Hum>();
+        }
+    }
+}
+
+// ---- the picture --------------------------------------------------------------------------------------------------------
+
+const WHITE: u32 = TAG_TINT | 0xff_ffff;
+
+fn colour(of: Stuff) -> u32 {
+    match of {
+        Stuff::Hose => 0x9a_3b2c,
+        Stuff::Water => 0xcf_e8f4,
+        Stuff::Cable => 0x3a_3c40,
+    }
+}
+
+fn boxes<'a>(blocks: impl IntoIterator<Item = &'a Block>) -> (Mesh, Aabb) {
+    let mut out = Builder::default();
+    for b in blocks {
+        out.block(b.at, b.size, Paint::new(b.colour, Layer::Plain));
+    }
+    out.finish()
+}
+const UNIT: Block = Block { at: Vec3::ZERO, size: Vec3::ONE, colour: 0xff_ffff };
+
+/// The four shapes, made when the first is needed.
+struct Shapes {
+    empty: Drawn,
+    loaded: Drawn,
+    nozzle: Drawn,
+    bar: Drawn,
+}
+
+/// New things get their shape, and the stretcher another when somebody lies on it.
+fn dress_up(
+    mut commands: Commands,
+    stage: Res<Stage>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut made: Local<Option<Shapes>>,
+    beds: Query<(Entity, &Stretcher), Changed<Stretcher>>,
+    nozzles: Query<Entity, Added<Nozzle>>,
+    bars: Query<(Entity, &Bar), Added<Bar>>,
+) {
+    if beds.is_empty() && nozzles.is_empty() && bars.is_empty() {
+        return;
+    }
+    let shapes = made.get_or_insert_with(|| {
+        let mut one = |blocks: &[Block]| dress(&stage, &mut meshes, boxes(blocks));
+        let loaded: Vec<Block> = shapes::STRETCHER.iter().chain(&shapes::PATIENT).copied().collect();
+        Shapes { empty: one(&shapes::STRETCHER), loaded: one(&loaded), nozzle: one(&shapes::NOZZLE), bar: one(&[UNIT]) }
+    });
+    for (e, bed) in &beds {
+        let drawn = if bed.loaded { &shapes.loaded } else { &shapes.empty };
+        commands.entity(e).try_insert((drawn.clone(), MeshTag::new(WHITE)));
+        commands.entity(e).try_insert_if_new((Transform::default(), Visibility::Hidden));
+    }
+    for e in &nozzles {
+        commands.entity(e).try_insert((shapes.nozzle.clone(), MeshTag::new(WHITE), Transform::default(), Visibility::Hidden));
+    }
+    for (e, bar) in &bars {
+        let tag = MeshTag::new(TAG_TINT | colour(bar.of));
+        commands.entity(e).try_insert((shapes.bar.clone(), tag, Transform::default(), Visibility::Hidden, Moves));
+    }
+}
+
+/// They are drawn where they are; hidden until then, so that nothing flashes up in the middle of the city.
+fn stand(mut things: Query<(&Body, Option<&Nozzle>, &mut Transform, &mut Visibility), Or<(With<Stretcher>, With<Nozzle>)>>) {
+    for (body, nozzle, mut at, mut visible) in &mut things {
+        let turn = Quat::from_rotation_y(body.yaw) * Quat::from_rotation_x(-nozzle.map_or(0.0, |n| n.up));
+        at.set_if_neq(Transform::from_translation(body.at).with_rotation(turn));
+        visible.set_if_neq(Visibility::Visible);
+    }
+}
+
+/// The unit box between the two ends of a bar; none when it has no length.
+fn along(bar: &Bar) -> Option<Transform> {
+    let way = bar.to - bar.from;
+    let long = way.length();
+    (long > 0.02).then(|| Transform {
+        translation: bar.from + way / 2.0,
+        rotation: Quat::from_rotation_arc(Vec3::Z, way / long),
+        scale: Vec3::new(bar.thick, bar.thick, long),
+    })
+}
+fn bars(mut bars: Query<(&Bar, &mut Transform, &mut Visibility), Or<(Changed<Bar>, Added<Transform>)>>) {
+    for (bar, mut at, mut visible) in &mut bars {
+        match along(bar) {
+            Some(place) => {
+                *at = place;
+                visible.set_if_neq(Visibility::Visible);
+            }
+            None => _ = visible.set_if_neq(Visibility::Hidden),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::CARS;
+    use oc_rescue::service::KINDS;
+
+    #[test]
+    fn their_vehicles_are_in_the_fleet_and_as_large_as_they_think() {
+        for kind in &KINDS {
+            assert!(CARS.contains(&kind.model), "{}", kind.model);
+            let facts = oc_vehicles::facts::of(kind.model);
+            assert_eq!(facts.id, kind.model);
+            let half = Vec2::new(facts.size.x, facts.size.z) / 2.0;
+            assert!((half - kind.half).abs().max_element() < 0.03, "{}: {half}", kind.model);
+            assert!(facts.seats.len() >= kind.crew as usize, "{}", kind.model);
+        }
+    }
+
+    #[test]
+    fn a_bar_reaches_from_one_end_to_the_other() {
+        let bar = Bar { from: Vec3::new(3.0, 1.0, -2.0), to: Vec3::new(3.0, 4.0, 2.0), thick: 0.1, of: Stuff::Water };
+        let at = along(&bar).unwrap();
+        let ends = [at.transform_point(Vec3::Z * -0.5), at.transform_point(Vec3::Z * 0.5)];
+        assert!(ends[0].distance(bar.from) < 1e-3 && ends[1].distance(bar.to) < 1e-3, "{ends:?}");
+        assert!(along(&Bar { to: bar.from, ..bar }).is_none());
+    }
+}

@@ -3,15 +3,18 @@
 //! One system thinks for the whole crate, in `Phase::Think`; what happened since is heard in `Phase::React`. Everybody and every
 //! car this crate makes is in one list, [`cast::Troupe`], and leaves the city through it.
 
+mod again;
 mod cast;
 mod den;
 mod desk;
 mod scene;
 mod stage;
 mod story;
+mod strangers;
 #[cfg(test)]
 mod tests;
 mod town;
+mod valet;
 mod work;
 
 use crate::{
@@ -59,14 +62,18 @@ impl Plugin for MissionsPlugin {
             .add_message::<HideoutNews>()
             .init_resource::<Hideouts>()
             .init_resource::<Noticed>()
-            .init_resource::<Unarmed>();
+            .init_resource::<Unarmed>()
+            .init_resource::<MapMark>();
         app.add_message::<DepotAlarm>().init_resource::<DepotRules>().init_resource::<StoryEnd>();
-        app.add_message::<StartAt>().init_resource::<Step>();
+        app.add_message::<StartAt>().add_message::<Begin>().init_resource::<Step>().add_message::<Film>();
+        app.add_message::<AppOpened>().add_message::<BackToPhone>().init_resource::<PhoneApps>().init_resource::<Occupied>();
+        app.add_message::<Memory>().init_resource::<Kept>();
+        app.add_message::<FetchCar>().add_message::<CarFetched>().init_resource::<OwnCars>();
         let waiting = |town: Option<Res<Town>>, desk: Option<Res<Desk>>| town.is_some() && desk.is_none();
         let ready = |town: Option<Res<Town>>, desk: Option<Res<Desk>>| town.is_some() && desk.is_some();
         app.add_systems(Update, open.in_set(Phase::Think).run_if(waiting));
         app.add_systems(Update, (think, race_street).chain().in_set(Phase::Think).run_if(ready));
-        app.add_systems(Update, (hear, save).in_set(Phase::React).run_if(ready));
+        app.add_systems(Update, (hear, desk::hint, save).in_set(Phase::React).run_if(ready));
     }
 }
 
@@ -113,20 +120,35 @@ pub struct Desk {
     pub tracked: Option<String>,
     pub phone: Phone,
     story: Option<story::Story>,
+    /// What somebody of the city has asked for, and when.
+    asked: Option<(Begin, f64)>,
     work: Option<work::Work>,
     /// Where the depots' vehicles stand, and in which city that was worked out: it takes a look at every kerb and lane there is.
     stands: Option<(Arc<City>, Vec<Option<(Vec2, f32)>>)>,
     /// The depot the player was sent to.
     sent: Option<usize>,
     cab: Option<town::Cab>,
+    /// One of the player's own cars is being brought.
+    valet: Option<valet::Valet>,
+    /// A finished mission is played once more, and nothing counts.
+    replay: Option<again::Replay>,
     /// Where a cab goes from here and for how much, worked out when the phone comes out.
     stops: Vec<(String, i64)>,
+    /// The player's mark on the map: a cab goes there too.
+    mark: Option<Vec2>,
     fire: crate::fire::Response,
     troupe: Troupe,
+    street: strangers::Street,
     heard: Heard,
     /// The player's health a moment ago; a hit puts the phone away.
     health: f32,
     since_ring: f32,
+    /// A call comes in, and the player is free to see it.
+    rings: bool,
+    /// When a hint other than that of a call was last on the screen.
+    hinted_at: f64,
+    /// Somebody else's work has shown its goal.
+    other_goal: bool,
 }
 
 /// What happened since the last thought.
@@ -136,16 +158,25 @@ struct Heard {
     setback: Option<bool>,
     restored: bool,
     start_at: Option<StartAt>,
-    /// Who, from, to.
-    shots: Vec<(Entity, Vec2, Vec2)>,
+    begin: Option<Begin>,
+    /// Who, from, to, and how far one hears it.
+    shots: Vec<(Entity, Vec2, Vec2, f32)>,
+    /// Whose, where, and how far it is heard.
+    blasts: Vec<(Entity, Vec2, f32)>,
     /// Hard knocks of cars.
     bumps: Vec<(Entity, f32)>,
+    /// Who hurt whom. A crash hurts everybody in the car, and nobody did it.
+    hurts: Vec<(Entity, Entity)>,
+    /// Which car ran into which, the faster one first, and how hard.
+    rams: Vec<(Entity, Entity, f32)>,
     /// Who got into which car, on which seat.
     entered: Vec<(Entity, Entity, u8)>,
     reserved: Vec<Reserved>,
     hideouts: Vec<HideoutNews>,
     /// The army's depot raised the alarm.
     depot: bool,
+    /// What came of asking for the player's own car.
+    fetched: Vec<CarFetched>,
 }
 
 fn flat(v: Vec3) -> Vec2 {
@@ -161,6 +192,15 @@ pub fn folder(city: &Path) -> Option<PathBuf> {
 }
 
 impl Desk {
+    /// A mission or a paid job is on, or a lost one may still be tried again.
+    pub fn is_busy(&self) -> bool {
+        self.story.is_some() || self.work.is_some() || self.asked.is_some() || self.replay.is_some()
+    }
+    /// Whether this mission could begin if nothing else were on.
+    pub fn offers(&self, id: &str) -> bool {
+        !self.shut.contains(id) && self.missions.get(id).is_some_and(|m| m.open(&self.done))
+    }
+
     pub fn read(city: &Path) -> Result<Desk, String> {
         let map = Map::read(city)?;
         let folder = folder(city).ok_or("no assets/missions folder")?;
@@ -202,10 +242,12 @@ fn open(town: Res<Town>, mut commands: Commands) {
     }));
 }
 
-fn think(mut desk: ResMut<Desk>, mut stage: Stage) {
+fn think(mut desk: ResMut<Desk>, mut stage: Stage, elsewhere: Option<Res<crate::wants::FireServiceElsewhere>>) {
     let desk = &mut *desk;
     stage.rings.0.clear();
     stage.blips.0.retain(|key, _| !key.starts_with(MISSIONS));
+    // Here it still is what the last frame showed. Our own work keeps callers away by itself.
+    desk.other_goal = !stage.goal.text.is_empty();
     *stage.goal = Goal::default();
     stage.noticed.0 = 0.0;
     if std::mem::take(&mut desk.heard.restored) {
@@ -219,45 +261,82 @@ fn think(mut desk: ResMut<Desk>, mut stage: Stage) {
         start_at(desk, &mut stage, &hero, &to);
     }
 
+    desk.mark = stage.map_mark.0;
     desk::think(desk, &mut stage, &hero);
+    if let Some(begin) = desk.heard.begin.take() {
+        desk.asked = Some((begin, stage.now()));
+    }
+    again::think(desk, &mut stage, &hero);
+    story::asked(desk, &mut stage, &hero);
     story::think(desk, &mut stage, &hero);
+    strangers::think(desk, &mut stage, &hero);
     let unarmed = Unarmed(desk.story.as_ref().is_some_and(|s| s.playing() && s.run.mission.unarmed));
     stage.unarmed.set_if_neq(unarmed);
     let guest = desk.story.as_ref().is_some_and(|s| s.playing() && s.run.mission.depot && !s.run.tags.contains(SEEN));
     stage.depot.set_if_neq(DepotRules { quiet: guest, guests: guest });
     stage.end.set_if_neq(match () {
+        () if again::reopens(desk) => StoryEnd::Open,
         () if desk.done.contains_key("fine-print/burn") => StoryEnd::Burnt,
         () if desk.done.contains_key("fine-print/sign") => StoryEnd::Signed,
         () => StoryEnd::Open,
     });
     let on = desk.story.as_ref().filter(|s| s.playing()).map(|s| &s.run);
     let step = on.map(|r| Step { mission: r.mission.id.clone(), goal: r.goal, of: r.mission.goals.len() });
-    stage.step.set_if_neq(step.unwrap_or_default());
+    let step = step.unwrap_or_default();
+    if let Some(run) = on.filter(|_| step.mission == stage.step.mission && step.goal != stage.step.goal) {
+        stage.film(&run.mission, &(step.goal + 1).to_string());
+    }
+    stage.step.set_if_neq(step);
     work::think(desk, &mut stage, &hero);
     town::cab(desk, &mut stage, &hero);
-    town::fire(desk, &mut stage, &hero);
+    valet::think(desk, &mut stage, &hero);
+    if !elsewhere.is_some_and(|e| e.0) {
+        town::fire(desk, &mut stage, &hero);
+    }
     desk.troupe.tidy(&mut stage, &hero, &desk.heard);
 
     let heard = &mut desk.heard;
     heard.setback = None;
     heard.shots.clear();
+    heard.blasts.clear();
     heard.bumps.clear();
+    heard.hurts.clear();
+    heard.rams.clear();
     heard.entered.clear();
     heard.reserved.clear();
     heard.hideouts.clear();
     heard.depot = false;
+    heard.fetched.clear();
 }
 
 /// A save was loaded: nothing of the old game stays, and only finished missions come back.
 fn restore(desk: &mut Desk, stage: &mut Stage) {
+    // Unless it is the game that was laid aside for a mission that was played again: then the phone has forgotten nothing.
+    let back = desk.replay.take_if(|r| r.comes_back()).map(|r| {
+        desk::close(&mut desk.phone, stage);
+        (std::mem::take(&mut desk.phone), r)
+    });
     drop_all(desk, stage);
+    if let Some((phone, r)) = back {
+        again::settle(desk, stage, phone, r);
+    }
     desk.done = stage.saves.0.get(MISSIONS).and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
     desk.done.retain(|id, times| desk.missions.contains_key(id.split('/').next().unwrap_or(id)) && *times > 0);
 }
 
 /// Whatever is on ends, and nobody and nothing of it stays.
 fn drop_all(desk: &mut Desk, stage: &mut Stage) {
+    if desk.replay.take().is_some() {
+        stage.memory.write(Memory::Drop);
+    }
+    sweep(desk, stage);
+    desk.phone.reset();
+}
+
+/// The same, but the phone keeps its messages.
+fn sweep(desk: &mut Desk, stage: &mut Stage) {
     desk.troupe.clear(None, stage);
+    strangers::reset(desk);
     if let Some(mut story) = desk.story.take()
         && story.close(stage)
     {
@@ -267,8 +346,8 @@ fn drop_all(desk: &mut Desk, stage: &mut Stage) {
         desk::close(&mut desk.phone, stage);
     }
     (desk.work, desk.sent, desk.cab, desk.tracked) = (None, None, None, None);
+    (desk.asked, desk.valet) = (None, None);
     desk.fire = default();
-    desk.phone.reset();
 }
 
 fn start_at(desk: &mut Desk, stage: &mut Stage, hero: &Hero, to: &StartAt) {
@@ -295,30 +374,42 @@ fn start_at(desk: &mut Desk, stage: &mut Stage, hero: &Hero, to: &StartAt) {
     let at = stage.ground(at);
     stage.heat.write(SetWanted { stars: 0, at });
     stage.teleport.write(Teleport { who: hero.id, at, yaw: 0.0 });
+    // Nobody asks for it in the middle of a script, so it begins as soon as the player is there.
+    if desk.missions[&to.id].asked_by.is_some() {
+        desk.asked = Some((Begin { id: to.id.clone(), who: None }, stage.now()));
+    }
 }
 
 fn hear(
     mut desk: ResMut<Desk>,
     mut setbacks: MessageReader<Setback>,
     mut restored: MessageReader<Restored>,
-    mut fired: MessageReader<Fired>,
-    mut crashes: MessageReader<Crash>,
+    (mut fired, mut alarms, quiet): (MessageReader<Fired>, MessageReader<Alarm>, Query<&Muffled>),
+    (mut crashes, mut hurts): (MessageReader<Crash>, MessageReader<Hurt>),
     mut entered: MessageReader<GotIn>,
-    mut reserved: MessageReader<Reserved>,
+    (mut reserved, mut fetched): (MessageReader<Reserved>, MessageReader<CarFetched>),
     mut hideouts: MessageReader<HideoutNews>,
-    (mut depot, mut starts): (MessageReader<DepotAlarm>, MessageReader<StartAt>),
+    (mut depot, mut starts, mut begins): (MessageReader<DepotAlarm>, MessageReader<StartAt>, MessageReader<Begin>),
 ) {
     let heard = &mut desk.heard;
     if let Some(s) = setbacks.read().last() {
         heard.setback = Some(s.arrested);
     }
     heard.restored |= restored.read().count() > 0;
-    heard.shots.extend(fired.read().map(|f| (f.by, flat(f.from), flat(f.to))));
-    heard.bumps.extend(crashes.read().map(|c| (c.car, c.speed)));
+    heard.shots.extend(fired.read().map(|f| (f.by, flat(f.from), flat(f.to), Muffled::reach(quiet.get(f.by).ok(), 40.0))));
+    let blasts = alarms.read().filter(|a| a.kind == AlarmKind::Blast);
+    heard.blasts.extend(blasts.filter_map(|a| Some((a.by?, flat(a.at), a.reach))));
+    for c in crashes.read() {
+        heard.bumps.push((c.car, c.speed));
+        heard.rams.extend(c.other.map(|other| (c.car, other, c.speed)));
+    }
+    heard.hurts.extend(hurts.read().filter_map(|h| Some((h.by?, h.who))));
     heard.entered.extend(entered.read().map(|g| (g.who, g.car, g.seat)));
     heard.reserved.extend(reserved.read().cloned());
     heard.hideouts.extend(hideouts.read().cloned());
+    heard.fetched.extend(fetched.read().copied());
     heard.depot |= depot.read().count() > 0;
+    heard.begin = begins.read().last().cloned().or(heard.begin.take());
     heard.start_at = starts.read().last().cloned().or(heard.start_at.take());
 }
 

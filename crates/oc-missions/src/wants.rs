@@ -28,6 +28,11 @@ pub struct Douse {
     pub out: bool,
 }
 
+/// Somebody else sends fire engines to the burning cars of the city: this crate then sends none of its own. The player's fire runs are
+/// not touched by it. **Core** sets it.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct FireServiceElsewhere(pub bool);
+
 /// The street of the race that is on, from behind the grid to past the last gate; `None` without a race. **Traffic stays out of it.**
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct RaceStreet(pub Option<(Vec2, Vec2)>);
@@ -72,6 +77,16 @@ pub struct StartAt {
     pub tags: Vec<String>,
 }
 
+/// Begins a mission that somebody of the city asks for (`asked_by` in its file), if nothing else is on, nobody is after the player
+/// and it is still to be had. `who` stands there already: they take part in it instead of a second one of them. Their owner sends
+/// `Release` to `"missions"` in the same frame, and gets them back the same way when their part is over. **This crate answers** with
+/// `MissionStarted`, or not at all.
+#[derive(Message, Clone, Debug, PartialEq)]
+pub struct Begin {
+    pub id: String,
+    pub who: Option<(Entity, &'static str)>,
+}
+
 /// Which goal of which mission is on, counted from 0. Written by this crate each frame, for play scripts; empty without a mission.
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct Step {
@@ -79,6 +94,11 @@ pub struct Step {
     pub goal: usize,
     pub of: usize,
 }
+
+/// The sequence that a mission has for this moment, by its file's name. **Core** plays it when it likes: no rule of a mission waits for
+/// it or knows whether it was seen.
+#[derive(Message, Clone, Debug, PartialEq)]
+pub struct Film(pub String);
 
 /// How the story ended, once it has: read from the finished missions, so it is there again after loading. Written by this crate.
 /// **The economy and core** may answer. `Burnt`: nobody owes rent, food at the diner is free, the bank stays shut. `Signed`: rent comes
@@ -183,3 +203,95 @@ pub struct SetTruce {
 /// **Core** fills it from the heart and the `marks` of the list that hideouts keep.
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct Hideouts(pub Vec<(String, Vec3)>);
+
+/// The mark the player has set on the map, or none: a taxi goes there too. **Core** writes it from the HUD's `Marker`.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct MapMark(pub Option<Vec2>);
+
+/// What keeps the player from answering the phone and only others know of: nobody rings meanwhile. What shows a [`Goal`], a film and
+/// the police are seen from here. **Core** writes it each frame.
+///
+/// [`Goal`]: oc_contract::Goal
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Occupied {
+    /// Under water.
+    pub dives: bool,
+    /// A round, a race or a trial that runs against the clock.
+    pub works: bool,
+}
+
+/// Rows that other systems put on the phone's first page, or among its jobs if the `id` begins with `work/`. **Core writes them**, from
+/// whoever has an app.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct PhoneApps(pub Vec<PhoneApp>);
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PhoneApp {
+    pub id: String,
+    pub name: String,
+    /// On the right of the row, such as `3 new`.
+    pub right: String,
+    pub note: String,
+    /// Why it cannot be opened now.
+    pub why: Option<String>,
+}
+
+/// The player chose one of the [`PhoneApps`]; the phone has just closed its menu. **Whoever has the app answers.**
+#[derive(Message, Clone, Debug, PartialEq)]
+pub struct AppOpened {
+    pub id: String,
+}
+
+/// An app is closed: the phone shows its first page again, with that app's row chosen. **This crate answers.**
+#[derive(Message, Clone, Debug, PartialEq)]
+pub struct BackToPhone {
+    pub id: String,
+}
+
+/// A finished mission is played once more, and nothing of it counts. **The economy answers**, which owns the saves: `Keep` lays the
+/// game aside in memory, and [`Kept`] tells that it is there; `Back` puts it back as if a save were loaded, with
+/// [`Restored`](oc_contract::Restored); `Drop` forgets it.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Memory {
+    Keep,
+    Back,
+    Drop,
+}
+
+/// The game lies aside. **Core copies it** from the economy; without anybody no mission can be played again.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Kept(pub bool);
+
+/// The player's own cars, for the phone. **Core copies them** from the economy, with the last ones that were wrecked.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct OwnCars(pub Vec<OwnCar>);
+#[derive(Clone, Debug, PartialEq)]
+pub struct OwnCar {
+    /// The economy's number; 0 for a wreck, which has none.
+    pub id: u32,
+    pub name: String,
+    pub stands: Stands,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Stands {
+    /// In the street or in a garage.
+    At(Vec2),
+    /// In the tow lot.
+    Towed,
+    Wrecked,
+}
+
+/// Set the player's own car with this number down here. **The economy answers** with [`CarFetched`]. When it is to be `driven` it is
+/// awake, and [`Owner`](oc_contract::Owner) is this crate until we release it.
+#[derive(Message, Clone, Copy, Debug, PartialEq)]
+pub struct FetchCar {
+    pub car: u32,
+    pub at: Vec3,
+    pub yaw: f32,
+    pub driven: bool,
+}
+/// Without a body it could not be.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CarFetched {
+    pub car: u32,
+    pub body: Option<Entity>,
+}

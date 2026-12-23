@@ -918,7 +918,7 @@ impl Squad {
         }
         (0..40).map(|_| s.nav.nodes[self.dice.roll() as usize % s.nav.nodes.len()].at).find(|p| {
             let far = flat(*p - around).length();
-            s.layout.holds(*p, -0.6) && far > 2.0 && far < 17.0 && (p.y - floor).abs() < 0.4
+            s.layout.holds(*p, -0.6) && !s.nav.on_pad(*p) && far > 2.0 && far < 17.0 && (p.y - floor).abs() < 0.4
         })
     }
 }

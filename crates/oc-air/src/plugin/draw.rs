@@ -109,28 +109,30 @@ type Shown<'w, 's> = Query<
         &'static Children,
         &'static mut Transform,
         &'static mut Visibility,
+        Has<Cast>,
     ),
     (With<Dressed>, Without<Piece>),
 >;
 
 fn pose(
-    (hangar, view, field): (Res<Hangar>, Res<View>, Res<Field>),
+    (hangar, view, field, filming): (Res<Hangar>, Res<View>, Res<Field>, Option<Res<Filming>>),
     mut crafts: Shown,
     mut pieces: Query<(&Piece, &mut Transform, &mut Visibility, &mut MeshTag)>,
 ) {
-    for (aircraft, visitor, vehicle, children, mut transform, mut visible) in &mut crafts {
+    let filming = filming.map_or_else(default, |f| *f);
+    for (aircraft, visitor, vehicle, children, mut transform, mut visible, cast) in &mut crafts {
         let (kind, craft, moving, paint) = match (aircraft, visitor) {
             (Some(a), _) => (a.kind, a.craft, a.moving, vehicle.map_or(0xff_ffff, |v| v.paint)),
             (_, Some(v)) => (v.kind, v.flight.craft(), v.moving, v.paint),
             _ => continue,
         };
-        let near = craft.at.distance(view.eye) < FAR;
+        let near = !filming.hides(cast) && craft.at.distance(view.eye) < FAR;
         visible.set_if_neq(if near { Visibility::Visible } else { Visibility::Hidden });
         if !near {
             continue;
         }
         // Between two steps, as its `Body`. A visitor is always exact.
-        let late = if aircraft.is_some() { field.owed } else { 0.0 };
+        let late = if aircraft.is_some() && !cast { field.owed } else { 0.0 };
         let turn = craft.turn * Quat::from_scaled_axis(craft.spin * late);
         transform.set_if_neq(Transform::from_translation(craft.at + craft.velocity * late).with_rotation(turn));
         let tag = MeshTag::new(TAG_TINT | paint & 0xff_ffff | if craft.engine { TAG_LAMPS } else { 0 });

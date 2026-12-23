@@ -1,13 +1,9 @@
 //! The car radio. Every station runs by the wall clock whether anyone listens or not: tune away and back, or quit the game and
-//! return, and its programme has gone on. After each track somebody says a line.
+//! return, and its programme has gone on. After each track its host speaks for a while: see [`crate::hosts`].
 
-use crate::synth;
 use crate::wants::RadioNews;
 use serde::Deserialize;
 use std::collections::VecDeque;
-
-/// A breath between the last word of a break and the next track, in seconds.
-const BREATH: f64 = 0.15;
 
 #[derive(Debug, Deserialize)]
 pub struct Station {
@@ -18,12 +14,11 @@ pub struct Station {
     pub colour: String,
     pub gain: f32,
     pub tracks: Vec<Track>,
-    /// Spoken lines, one a break in turn. `{title}` is the last track, `{next}` the coming one, `{time}` the game's clock and
-    /// `{sky}` its weather.
-    pub lines: Vec<String>,
-    /// How long the break after each track is, until tracks and lines meet in the same way again: as long as its words take.
+    /// The soft music under the host's words, in `assets/sound/radio/`.
+    pub bed: String,
+    /// How long the break after each track is, and its music.
     #[serde(skip)]
-    breaks: Vec<f64>,
+    pub pause: f64,
 }
 #[derive(Debug, Deserialize)]
 pub struct Track {
@@ -40,8 +35,8 @@ pub struct OnAir {
     pub part: u64,
     /// The track, or the one just before the break.
     pub track: usize,
-    /// The line spoken in the break, or `None` during a track.
-    pub line: Option<usize>,
+    /// The host speaks.
+    pub talk: bool,
     /// Seconds into this part, and until the next one.
     pub at: f64,
     pub left: f64,
@@ -50,19 +45,12 @@ pub struct OnAir {
 pub fn stations() -> Vec<Station> {
     #[derive(Deserialize)]
     struct File {
+        break_seconds: f64,
         stations: Vec<Station>,
     }
     let text = include_str!("../../../assets/sound/radio/stations.json");
-    let mut stations = serde_json::from_str::<File>(text).expect("our own stations.json is valid").stations;
-    for s in &mut stations {
-        let (tracks, lines) = (s.tracks.len(), s.lines.len().max(1));
-        let count = (1..=lines).map(|n| n * tracks).find(|n| n % lines == 0).expect("the last one always fits");
-        // The hour and the weather change the words a little; the longest ones decide.
-        let words =
-            |n: usize, sky: &str| s.words(&OnAir { part: 0, track: n % tracks, line: Some(n % lines), at: 0.0, left: 0.0 }, 23.99, sky);
-        let seconds = |n: usize| SKIES.iter().map(|sky| synth::talk_seconds(&words(n, sky))).fold(0.0, f64::max) + BREATH;
-        s.breaks = (0..count).map(seconds).collect();
-    }
+    let File { break_seconds, mut stations } = serde_json::from_str(text).expect("our own stations.json is valid");
+    stations.iter_mut().for_each(|s| s.pause = break_seconds);
     stations
 }
 
@@ -78,38 +66,29 @@ impl Station {
 
     /// The programme at `clock` seconds of wall time.
     pub fn on_air(&self, clock: f64) -> OnAir {
-        let count = self.tracks.len();
-        let programme = || self.breaks.iter().enumerate().map(move |(n, pause)| (n, n % count, *pause));
-        let cycle: f64 = programme().map(|(_, track, pause)| self.tracks[track].seconds + pause).sum();
+        let cycle: f64 = self.tracks.iter().map(|t| t.seconds + self.pause).sum();
         // Stations do not start their first tracks together.
         let t = clock + hash(&self.id) as f64 / 4_294_967_296.0 * cycle;
         let round = (t / cycle).floor();
         let mut at = t - round * cycle;
-        let first = round as u64 * self.breaks.len() as u64 * 2;
-        for (n, track, pause) in programme() {
-            let (part, seconds) = (first + n as u64 * 2, self.tracks[track].seconds);
-            if at < seconds {
-                return OnAir { part, track, line: None, at, left: seconds - at };
+        let first = round as u64 * self.tracks.len() as u64 * 2;
+        for (track, Track { seconds, .. }) in self.tracks.iter().enumerate() {
+            let part = first + track as u64 * 2;
+            if at < *seconds {
+                return OnAir { part, track, talk: false, at, left: seconds - at };
             }
             at -= seconds;
-            if at < pause || n + 1 == self.breaks.len() {
-                let line = Some(n % self.lines.len().max(1));
-                return OnAir { part: part + 1, track, line, at, left: (pause - at).max(1e-3) };
+            if at < self.pause || track + 1 == self.tracks.len() {
+                return OnAir { part: part + 1, track, talk: true, at, left: (self.pause - at).max(1e-3) };
             }
-            at -= pause;
+            at -= self.pause;
         }
         unreachable!("a station has tracks")
     }
 
-    /// The words of a break.
-    pub fn words(&self, air: &OnAir, hour: f32, sky: &str) -> String {
-        let next = (air.track + 1) % self.tracks.len();
-        let minutes = (hour.rem_euclid(24.0) * 60.0) as u32;
-        let line = air.line.and_then(|i| self.lines.get(i)).map_or("", String::as_str);
-        line.replace("{title}", &self.tracks[air.track].title)
-            .replace("{next}", &self.tracks[next].title)
-            .replace("{time}", &format!("{}:{:02}", minutes / 60, minutes % 60))
-            .replace("{sky}", sky)
+    /// The song after the one on the air.
+    pub fn next(&self, air: &OnAir) -> &Track {
+        &self.tracks[(air.track + 1) % self.tracks.len()]
     }
 }
 
@@ -193,25 +172,6 @@ impl News {
     }
 }
 
-/// The weather as it is said on the air.
-const SKIES: [&str; 5] = ["Heavy rain", "Light rain", "Fog", "Clouds", "Clear skies"];
-
-/// One word for the weather, said on the air.
-pub fn sky(rain: f32, fog: f32, cloud: f32) -> &'static str {
-    let which = if rain > 0.5 {
-        0
-    } else if rain > 0.05 {
-        1
-    } else if fog > 0.4 {
-        2
-    } else if cloud > 0.6 {
-        3
-    } else {
-        4
-    };
-    SKIES[which]
-}
-
 /// The dial is a ring: each station, then off.
 pub fn turn(dial: Option<usize>, stations: usize) -> Option<usize> {
     match dial {
@@ -221,9 +181,28 @@ pub fn turn(dial: Option<usize>, stations: usize) -> Option<usize> {
     }
 }
 
+/// The same ring the other way.
+pub fn turn_back(dial: Option<usize>, stations: usize) -> Option<usize> {
+    match dial {
+        None => stations.checked_sub(1),
+        Some(i) => i.checked_sub(1),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_dial_goes_round_both_ways() {
+        let mut dial = None;
+        for _ in 0..4 {
+            let next = turn(dial, 3);
+            assert_eq!(turn_back(next, 3), dial);
+            dial = next;
+        }
+        assert_eq!((dial, turn_back(None, 0), turn(None, 0)), (None, None, None));
+    }
 
     #[test]
     fn a_station_goes_on_by_the_clock_while_nobody_listens() {
@@ -238,36 +217,18 @@ mod tests {
                 } else {
                     // The next part, near its start; tracks and talk take turns.
                     assert_eq!(air.part, last.part + 1);
-                    assert!(air.at < 0.5 && air.line.is_some() != last.line.is_some());
-                    heard.extend(air.line);
+                    assert!(air.at < 0.5 && air.talk != last.talk);
+                    heard.push(air.track);
                 }
                 assert!(air.left > 0.0 && air.at >= 0.0);
                 last = air;
             }
-            assert!((0..s.lines.len()).all(|l| heard.contains(&l)), "{}: {heard:?}", s.name);
+            assert!(s.tracks.len() >= 4 && (0..s.tracks.len()).all(|t| heard.contains(&t)), "{}: {heard:?}", s.name);
+            assert!((8.0..20.0).contains(&s.pause) && s.colour() != 0xffffff);
+            assert_eq!(s.next(&last).title, s.tracks[(last.track + 1) % s.tracks.len()].title);
         }
         let (a, b) = (stations().remove(0), stations().remove(1));
         assert_ne!(a.on_air(0.0).at, b.on_air(0.0).at);
-    }
-
-    #[test]
-    fn a_break_ends_with_its_words() {
-        for s in stations() {
-            assert_ne!(s.colour(), 0xffffff);
-            assert!(s.breaks.len() % s.lines.len() == 0 && s.breaks.len() % s.tracks.len() == 0);
-            for (n, pause) in s.breaks.iter().enumerate() {
-                let air = OnAir { part: 1, track: n % s.tracks.len(), line: Some(n % s.lines.len()), at: 0.0, left: *pause };
-                for (hour, sky) in SKIES.iter().flat_map(|sky| [(0.5, sky), (23.99, sky)]) {
-                    let words = s.words(&air, hour, sky);
-                    assert!(!words.contains('{'), "{words}");
-                    // It was up to eight seconds when every break took eleven.
-                    let silence = pause - synth::talk_seconds(&words);
-                    assert!((0.1..0.7).contains(&silence) && *pause > 3.0, "{silence} s of {pause}: {words}");
-                }
-            }
-            let words = "Fog, and it is 9:05! Next up?";
-            assert!((synth::talk_seconds(words) - synth::talk(words, 1).len() as f64 / synth::RATE as f64).abs() < 1e-9);
-        }
     }
 
     #[test]

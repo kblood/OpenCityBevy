@@ -3,12 +3,16 @@
 use super::*;
 use crate::{
     buildings::kept_clear,
-    parking::{self, HYSTERESIS, NEAR, SLOTS},
+    parking::{self, HYSTERESIS, LEVELS, NEAR, SLOTS},
 };
 use std::collections::HashSet;
 
 const CHECK_EVERY: f64 = 0.5;
 const PER_CHECK: usize = 24;
+/// After the quality has changed, a quarter of the places is looked at in each check, and so many cars go in one, from so far on.
+const TURNS: usize = 4;
+const GO: usize = 3;
+const GO_FROM: f32 = 40.0;
 const ALARM: f64 = 20.0;
 /// An alarm gives up this long after the car was driven off.
 const DRIVEN: f64 = 4.0;
@@ -18,6 +22,8 @@ const DRIVEN: f64 = 4.0;
 pub struct Parked {
     pub locked: bool,
     pub alarmed: bool,
+    /// Its place among [`SLOTS`].
+    pub slot: usize,
 }
 #[derive(Component)]
 pub(super) struct Blare {
@@ -31,22 +37,41 @@ pub struct Kerbs {
     decided: HashSet<usize>,
     next: f64,
     clear: Vec<(Vec2, f32)>,
+    /// One of [`LEVELS`], and the places near the player that a higher one has added: their cars come unseen.
+    level: Option<(usize, f32)>,
+    waiting: HashSet<usize>,
+    turn: usize,
 }
 impl Default for Kerbs {
     fn default() -> Self {
-        Kerbs { decided: HashSet::new(), next: 0.0, clear: kept_clear() }
+        Kerbs { decided: HashSet::new(), next: 0.0, clear: kept_clear(), level: None, waiting: HashSet::new(), turn: 0 }
     }
 }
 
+/// A car there is outside of the picture, or behind something solid. Without a camera nobody sees anything.
+fn unseen(view: Option<&View>, town: &Town, at: Vec2) -> bool {
+    let Some(view) = view else { return true };
+    let to = grounded(town, at) + Vec3::Y * 1.2 - view.eye;
+    if to.normalize_or_zero().dot(view.forward) < 0.35 {
+        return true;
+    }
+    let aside = Vec3::new(-to.z, 0.0, to.x).normalize_or_zero() * 2.5;
+    [Vec3::ZERO, aside, -aside].into_iter().all(|p| {
+        let ray = to + p;
+        town.solids.sweep(view.eye, ray.normalize_or_zero(), ray.length(), 0.0) < ray.length() - 4.0
+    })
+}
+
 /// Its body comes a frame later than the entity.
-type Standing = (Entity, Option<(&'static Body, &'static Vehicle, &'static Owner)>);
+type Standing = (Entity, &'static Parked, Option<(&'static Body, &'static Vehicle, &'static Owner)>);
 
 pub(super) fn park(
     mut commands: Commands,
     mut kerbs: ResMut<Kerbs>,
-    (on, most, clock, town, garaged): (Res<ParkCars>, Res<MostParked>, Res<Clock>, Res<Town>, Res<Garaged>),
+    (on, clock, town, garaged): (Res<ParkCars>, Res<Clock>, Res<Town>, Res<Garaged>),
+    (view, plenty, fewer): (Option<Res<View>>, Option<Res<Plenty>>, Option<Res<MostParked>>),
     player: Query<&Body, With<Player>>,
-    parked: Query<Standing, (With<Parked>, Without<Blare>)>,
+    parked: Query<Standing, Without<Blare>>,
     cars: Query<&Body, With<Vehicle>>,
     mut make: MessageWriter<MakeCar>,
 ) {
@@ -56,24 +81,45 @@ pub(super) fn park(
     }
     kerbs.next = clock.seconds + CHECK_EVERY;
     let me = flat(me.at);
-    let mut count = 0;
-    for (entity, body) in &parked {
-        let far = body
-            .is_some_and(|(b, v, o)| flat(b.at).distance(me) > NEAR + HYSTERESIS && o.0 == OWNER && v.seats.iter().all(Option::is_none));
-        if far {
+    let kerbs = &mut *kerbs;
+    let (most, share) = plenty.as_deref().copied().unwrap_or_default().of(LEVELS);
+    let level @ (most, share) = (fewer.map_or(most, |f| f.0), share);
+    if kerbs.level.replace(level).is_some_and(|old| level > old) {
+        kerbs.waiting.extend(parking::near(me, NEAR).map(|(_, i)| i).filter(|i| !kerbs.decided.contains(i)));
+    }
+    kerbs.turn = (kerbs.turn + 1) % TURNS;
+    let (mut count, mut gone) = (0, 0);
+    for (entity, p, body) in &parked {
+        let away = body.filter(|(_, v, o)| o.0 == OWNER && v.seats.iter().all(Option::is_none)).map(|(b, ..)| flat(b.at));
+        let far = away.is_some_and(|at| at.distance(me) > NEAR + HYSTERESIS);
+        // The quality was lowered.
+        let spare = !far
+            && gone < GO
+            && p.slot % TURNS == kerbs.turn
+            && !parking::used(p.slot, share)
+            && away.is_some_and(|at| at.distance(me) > GO_FROM && unseen(view.as_deref(), &town, at));
+        if far || spare {
             commands.entity(entity).despawn();
-        } else {
+        }
+        if spare {
+            kerbs.decided.remove(&p.slot);
+            gone += 1;
+        } else if !far {
             count += 1;
         }
     }
     kerbs.decided.retain(|&i| SLOTS[i].at.distance(me) < NEAR + HYSTERESIS);
+    kerbs.waiting.retain(|&i| SLOTS[i].at.distance(me) < NEAR + HYSTERESIS);
 
-    let mut new: Vec<(f32, usize)> =
-        SLOTS.iter().enumerate().map(|(i, s)| (s.at.distance(me), i)).filter(|(d, i)| *d < NEAR && !kerbs.decided.contains(i)).collect();
+    let open = |i: usize| {
+        let waits = i % TURNS != kerbs.turn && kerbs.waiting.contains(&i);
+        !kerbs.decided.contains(&i) && parking::used(i, share) && !waits
+    };
+    let mut new: Vec<(f32, usize)> = parking::near(me, NEAR).filter(|(_, i)| open(*i)).collect();
     if new.is_empty() {
         return;
     }
-    new.sort_by(|a, b| a.0.total_cmp(&b.0));
+    new.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
     let mut standing: Vec<Vec2> = cars.iter().map(|b| flat(b.at)).collect();
     standing.extend(garaged.fleet.cars.iter().filter_map(|c| c.stands()).map(|(p, _)| p));
     let mut made = 0;
@@ -81,15 +127,19 @@ pub(super) fn park(
         if made == PER_CHECK {
             break;
         }
-        if count >= most.0 {
+        if count >= most {
             // Too late for this one: no car may appear before his eyes.
             if away < 60.0 {
                 kerbs.decided.insert(i);
             }
             continue;
         }
+        let car = parking::plan(&SLOTS[i], i, clock.day, clock.hour);
+        if car.is_some() && kerbs.waiting.contains(&i) && !(away > GO_FROM - 1.0 && unseen(view.as_deref(), &town, SLOTS[i].at)) {
+            continue;
+        }
         kerbs.decided.insert(i);
-        let Some(car) = parking::plan(&SLOTS[i], i, clock.day, clock.hour) else { continue };
+        let Some(car) = car else { continue };
         let free = away > 3.0
             && !blocked(&town, car.at, car.yaw)
             && standing.iter().all(|p| p.distance(car.at) > 4.5)
@@ -97,7 +147,7 @@ pub(super) fn park(
         if !free {
             continue;
         }
-        let entity = commands.spawn(Parked { locked: car.locked, alarmed: car.alarmed }).id();
+        let entity = commands.spawn(Parked { locked: car.locked, alarmed: car.alarmed, slot: i }).id();
         make.write(MakeCar {
             entity,
             owner: OWNER,

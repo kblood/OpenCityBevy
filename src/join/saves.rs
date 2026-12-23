@@ -9,7 +9,7 @@ use oc_economy::{
     save::{SLOTS, Store, save_refusal, title},
     wants as economy,
 };
-use oc_hud::wants::{LoadSlot, NewGame, SaveBook, SaveSlot};
+use oc_hud::wants::{Film, LoadSlot, NewGame, SaveBook, SaveSlot};
 
 /// The folder of the saved games.
 #[derive(Resource, Clone)]
@@ -106,7 +106,7 @@ pub fn book(
     mut started: MessageReader<MissionStarted>,
     mut ended: MessageReader<MissionEnded>,
     mut restored: MessageReader<Restored>,
-    (pressed, wanted): (Res<Pressed>, Res<Wanted>),
+    (pressed, wanted, film): (Res<Pressed>, Res<Wanted>, Res<Film>),
     dead: Query<(), (With<Player>, With<Dead>)>,
     // Frames until the files are read, whether the game was paused, and whether a mission runs.
     mut state: Local<(Option<u8>, bool, bool)>,
@@ -127,7 +127,8 @@ pub fn book(
     if ended.read().count() + restored.read().count() > 0 {
         *on_mission = false;
     }
-    let refuse = save_refusal(!dead.is_empty(), wanted.stars, *on_mission).unwrap_or("");
+    // Over a sequence the choice of slots would have no room: it would wait unseen until the sequence is over.
+    let refuse = save_refusal(!dead.is_empty() || film.on, wanted.stars, *on_mission).unwrap_or("");
     if book.refuse != refuse {
         book.refuse = refuse.into();
     }
@@ -159,4 +160,23 @@ pub fn read(store: &Store) -> Vec<SaveSlot> {
         .collect();
     found.sort_by_key(|(saved, _)| std::cmp::Reverse(*saved));
     found.into_iter().map(|(_, s)| s).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_paused_sequence_offers_no_saving() {
+        let mut app = App::new();
+        let nowhere = std::env::temp_dir().join(format!("opencity-no-saves-{}", std::process::id()));
+        app.insert_resource(Slots(Store::new(nowhere))).init_resource::<SaveBook>().init_resource::<Film>();
+        app.init_resource::<Pressed>().init_resource::<Wanted>().add_systems(Update, book);
+        app.add_message::<Saving>().add_message::<Restored>().add_message::<MissionStarted>().add_message::<MissionEnded>();
+        for on in [false, true, false] {
+            app.world_mut().resource_mut::<Film>().on = on;
+            app.update();
+            assert_eq!(app.world().resource::<SaveBook>().refuse.is_empty(), !on);
+        }
+    }
 }

@@ -41,7 +41,7 @@ pub const WARNING: &str =
 
 pub const PLAN: [Group; 6] = [
     Group { after: 28.0, task: Task::Chase, vehicles: &[(Kind::Truck, 4), (Kind::Truck, 4)], words: "Army trucks have left the depot." },
-    Group { after: 55.0, task: Task::Block, vehicles: &[(Kind::Truck, 2), (Kind::Truck, 2)], words: "Soldiers are closing a main road." },
+    Group { after: 55.0, task: Task::Block, vehicles: &[(Kind::Truck, 2), (Kind::Truck, 2)], words: "Soldiers are closing a road." },
     Group { after: 80.0, task: Task::Fly, vehicles: &[(Kind::Heli, 0)], words: "An army helicopter is in the air over the city." },
     Group { after: 105.0, task: Task::Chase, vehicles: &[(Kind::Scout, 3)], words: "An armoured car is on its way in." },
     Group { after: 160.0, task: Task::Chase, vehicles: &[(Kind::Truck, 4)], words: "The last platoon has left the depot." },

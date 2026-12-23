@@ -1,0 +1,68 @@
+{
+  "id": "a-pinch-of-salt",
+  "name": "A Pinch of Salt",
+  "giver": "Wendeline Moor",
+  "giver_seed": 6179,
+  "about": "I've promised rain. If you throw salt into a cloud, it has to. That's science. The plane is Birdie's. The salt is from the canteen.",
+  "call": [
+    "Wendeline: I've promised rain for tonight. On the air. With a number.",
+    "Remy: Will it rain?",
+    "Wendeline: If somebody puts forty kilos of salt into three clouds, it has no choice.",
+    "Wendeline: I'm at the airstrip, by the yellow plane. I said that I'm the weather. They saluted."
+  ],
+  "pays": 740,
+  "after": ["light-winds"],
+  "side": {},
+  "start": [-826.0, 30.0],
+  "people": {
+    "wendeline": { "name": "Wendeline", "seed": 6179, "at": [-826.0, 34.0], "yaw": 3.1416, "does": "waits" },
+    "runner": { "name": "the bookmaker's runner", "seed": 6132, "at": [-822.0, -20.0], "yaw": 3.1416, "does": "watches",
+      "round": [[-822.0, -32.0], [-822.0, -20.0]], "from": 4 }
+  },
+  "cars": {
+    "plover": { "name": "the yellow Plover", "model": "plover_plane", "paint": "#e8b84a", "at": [-835.0, 40.0], "yaw": -1.5708 }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["wendeline"], "radius": 7.0, "text": "Talk to Wendeline on the apron.",
+      "lines": [
+        "Wendeline: The sacks are on the back seat. When you're in the cloud, pull the string.",
+        "Remy: That's a tea towel.",
+        "Wendeline: It's tied to a string.",
+        "Remy: Does this work?",
+        "Wendeline: On paper it's lovely. Once, Remy. I'd like to be right just once."
+      ] },
+    { "goal": "enter", "car": "plover", "text": "Get into the yellow plane." },
+    { "goal": "collect", "car": "plover", "at": [[-420.0, 40.0], [-180.0, 330.0], [120.0, -60.0]], "radius": 110.0, "level": [80.0, 320.0],
+      "text": "Take off, climb, and salt the three clouds.",
+      "says": [
+        "Wendeline: Higher! Clouds don't come down to you! I've asked!",
+        "Remy: I'm in one. It's wet.",
+        "Wendeline: That's a good sign! Pull the string!"
+      ] },
+    { "goal": "deliver", "car": "plover", "to": [-900.0, 0.0], "radius": 190.0, "level": [-1.0, 5.0], "text": "Land on the runway and stop.",
+      "says": ["Wendeline: One drop! I felt one drop! It may have been the plane!"] },
+    { "goal": "talk", "with": ["wendeline"], "radius": 14.0, "text": "Walk back to Wendeline by the hangars.",
+      "lines": [
+        "Remy: And?",
+        "Wendeline: One drop. It's on my sleeve. I've put a glass over it.",
+        "Wendeline: But look down there. The young man with the notebook. He was counting.",
+        "Remy: Counting what?",
+        "Wendeline: Drops. When there was only one, he kissed the book. Nobody kisses a book about rain."
+      ] },
+    { "goal": "take", "thing": "the notebook", "at": [-818.0, -14.0], "seconds": 4.0, "radius": 2.0, "watchers": ["runner"], "secret": true,
+      "text": "He leaves his jacket when he paces. Take the notebook unseen. Hold {crouch}." },
+    { "goal": "talk", "text": "Call Wendeline from round the corner.",
+      "lines": [
+        "Remy: It's a betting book. The Courtesy takes bets on the weather.",
+        "Wendeline: How sweet. Who bets on me?",
+        "Remy: Nobody. They bet against you. The whole city does. Every day, for nineteen years.",
+        "Wendeline: That many people listen?",
+        "Remy: There's another thing. Every time you were nearly right, somebody rang the station.",
+        "Wendeline: My producer. \"Make it sunnier, Wendeline.\" He has a boat now.",
+        "Remy: So it was never the sky.",
+        "Wendeline: I have to apologise to it."
+      ] }
+  ],
+  "thanks": "$n. The drop has dried up. I've kept the glass.",
+  "news": { "low-tide": "It rained last night, says our weather. We have found nobody else who says so." }
+}

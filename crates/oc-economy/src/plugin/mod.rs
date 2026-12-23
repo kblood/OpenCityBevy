@@ -15,7 +15,7 @@ pub use saving::Disk;
 use crate::{
     buildings,
     dialog::{Answer, Dialog},
-    garage::{Fleet, GARAGES},
+    garage::{Fleet, GARAGES, Place},
     money,
     places::{Bay, flat},
     respray,
@@ -40,7 +40,7 @@ pub struct EconomyPlugin {
 #[derive(Resource, Clone, Copy, Debug)]
 pub struct ParkCars(pub bool);
 
-/// How many cars may stand parked near the player. A slow machine puts in fewer after this plugin.
+/// How many cars may stand parked near the player, whatever [`Plenty`] says. Only slow machines put it in.
 #[derive(Resource, Clone, Copy, Debug)]
 pub struct MostParked(pub usize);
 
@@ -49,18 +49,26 @@ impl Plugin for EconomyPlugin {
         app.add_message::<wants::Blocks>()
             .add_message::<wants::ClearWanted>()
             .add_message::<wants::Fix>()
+            .add_message::<wants::Workshop>()
             .add_message::<wants::SetClock>()
             .add_message::<wants::Witnessed>()
             .add_message::<wants::SaveSlot>()
+            .add_message::<wants::LayAside>()
+            .add_message::<wants::FetchCar>()
+            .add_message::<wants::CarFetched>()
+            .add_message::<wants::Dress>()
+            .init_resource::<wants::Masked>()
             .insert_resource(Wallet { cash: money::STARTING_CASH })
             .insert_resource(ParkCars(true))
-            .insert_resource(MostParked(crate::parking::MOST))
             .insert_resource(saving::Disk::new(self.saves.clone().unwrap_or_else(Store::usual)))
             .init_resource::<SaveParts>()
             .init_resource::<Garaged>()
             .init_resource::<Holdings>()
             .init_resource::<estate::Round>()
             .init_resource::<wants::StoryEnd>()
+            .init_resource::<wants::Stalls>()
+            .init_resource::<wants::GunParts>()
+            .init_resource::<wants::Rebate>()
             .init_resource::<Desk>()
             .init_resource::<Ferry>()
             .init_resource::<cars::Lot>()
@@ -80,6 +88,7 @@ impl Plugin for EconomyPlugin {
                     (counter::trade, cars::deal, estate::deals).chain(),
                     counter::show,
                     cars::fleet,
+                    cars::fetch,
                     estate::aircraft,
                     cars::lot,
                     cars::shutters,
@@ -104,6 +113,22 @@ impl Plugin for EconomyPlugin {
 pub struct Garaged {
     pub fleet: Fleet,
     out: std::collections::HashSet<u32>,
+    /// Somebody else left these at the kerb for him: they are not towed for that. Until he drives them.
+    brought: std::collections::HashSet<u32>,
+    /// The names of the last ones that were wrecked, and are his no more.
+    wrecks: Vec<String>,
+}
+impl Garaged {
+    /// The names of the last cars he has lost for good, the newest last.
+    pub fn wrecks(&self) -> &[String] {
+        &self.wrecks
+    }
+    /// Somebody gave him this car: from now on it is his like one he bought. The answer goes onto the car, and the car to [`OWNER`].
+    pub fn give(&mut self, v: &Vehicle, at: Vec3, yaw: f32) -> Mine {
+        let id = self.fleet.add(&v.model, v.paint, v.shape, Place::Street { at, yaw });
+        self.out.insert(id);
+        Mine(id)
+    }
 }
 
 /// This car is number N of the player's own.
@@ -123,11 +148,12 @@ struct Loose;
 #[derive(Resource, Default)]
 struct Ferry {
     to: Option<(Vec3, f32)>,
-    asked: bool,
+    /// How many frames ago he was asked to get out.
+    asked: Option<u8>,
 }
 impl Ferry {
     fn send(&mut self, at: Vec3, yaw: f32) {
-        *self = Ferry { to: Some((at, yaw)), asked: false };
+        *self = Ferry { to: Some((at, yaw)), asked: None };
     }
     fn busy(&self) -> bool {
         self.to.is_some()
@@ -227,7 +253,11 @@ struct Out<'w> {
 }
 impl Out<'_> {
     fn note(&mut self, text: impl Into<String>, big: bool) {
-        self.notice.write(Notice { text: text.into(), big });
+        self.notice.write(Notice { text: text.into(), big, answer: false });
+    }
+    /// What came of something the player just did.
+    fn answer(&mut self, text: impl Into<String>, big: bool) {
+        self.notice.write(Notice { text: text.into(), big, answer: true });
     }
     fn play(&mut self, name: &str, at: Vec3) {
         self.sound.write(PlaySound { name: name.into(), at: Some(at), volume: 1.0, pitch: 1.0 });
@@ -258,7 +288,7 @@ fn build(town: Res<Town>, mut done: Local<bool>, mut blocks: MessageWriter<wants
         blips.0.insert(format!("{OWNER}/{key}"), Blip { at: grounded(&town, p), icon, far: false });
     };
     for shop in &SHOPS {
-        if crate::estate::serves(shop) {
+        if crate::estate::serves(shop) && !shop.kind.is_stall() {
             mark(shop.id, shop.counter, BlipIcon::Shop);
         }
     }

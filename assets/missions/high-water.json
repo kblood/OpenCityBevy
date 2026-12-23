@@ -13,6 +13,7 @@
   "pays": 1250,
   "after": ["quiet-exit"],
   "start": [605.3, 44.0],
+  "films": { "start": "act-two" },
   "people": {
     "mara": { "name": "Mara", "seed": 4301, "at": [605.3, 47.0], "yaw": 3.1416, "does": "waits" },
     "rival": { "name": "the other boat", "seed": 5010, "drives": "green", "does": "waits", "from": 3 }
@@ -40,7 +41,7 @@
     { "goal": "collect", "car": "skerry", "rival": "rival", "at": [[820.0, 170.0], [900.0, 60.0], [960.0, -70.0]], "radius": 7.0,
       "text": "Fish out the three crates before the other boat does.",
       "says": [
-        "Mara: Good. Now the crates. South-east of you, three of them. And Remy, hurry.",
+        "Mara: Good. Now the crates. East of you, three of them. And Remy, hurry.",
         "Remy: There's another boat coming in.",
         "Mara: That's why I said it."
       ] },

@@ -3383,6 +3383,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "oc-animals"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-beasts",
+ "oc-city",
+ "oc-contract",
+ "serde_json",
+]
+
+[[package]]
 name = "oc-army"
 version = "0.1.0"
 dependencies = [
@@ -3395,12 +3407,91 @@ dependencies = [
 ]
 
 [[package]]
+name = "oc-beasts"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+]
+
+[[package]]
+name = "oc-birds"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+ "png",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "oc-bodywork"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-contract",
+ "png",
+ "serde_json",
+]
+
+[[package]]
+name = "oc-camera"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+ "png",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "oc-cash"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-cash",
+ "oc-city",
+ "oc-contract",
+ "serde_json",
+]
+
+[[package]]
+name = "oc-chat"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-contract",
+]
+
+[[package]]
 name = "oc-city"
 version = "0.1.0"
 dependencies = [
  "glam",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "oc-citylife"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-citylife",
+ "oc-contract",
 ]
 
 [[package]]
@@ -3427,6 +3518,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "oc-cycling"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+ "oc-cycling",
+]
+
+[[package]]
 name = "oc-economy"
 version = "0.1.0"
 dependencies = [
@@ -3439,6 +3541,43 @@ dependencies = [
 ]
 
 [[package]]
+name = "oc-encounters"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+ "oc-encounters",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "oc-errands"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+ "oc-errands",
+ "serde_json",
+]
+
+[[package]]
+name = "oc-farm"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+ "oc-farm",
+ "serde_json",
+]
+
+[[package]]
 name = "oc-figures"
 version = "0.1.0"
 dependencies = [
@@ -3446,6 +3585,45 @@ dependencies = [
  "glam",
  "oc-city",
  "oc-contract",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "oc-finds"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+ "oc-finds",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "oc-fuel"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+ "oc-fuel",
+ "serde_json",
+]
+
+[[package]]
+name = "oc-gators"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-beasts",
+ "oc-city",
+ "oc-contract",
+ "oc-gators",
  "serde",
  "serde_json",
 ]
@@ -3464,6 +3642,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "oc-horses"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-beasts",
+ "oc-city",
+ "oc-contract",
+ "png",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "oc-hud"
 version = "0.1.0"
 dependencies = [
@@ -3471,6 +3663,44 @@ dependencies = [
  "glam",
  "oc-city",
  "oc-contract",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "oc-hunting"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+ "oc-figures",
+ "png",
+ "serde_json",
+]
+
+[[package]]
+name = "oc-interiors"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "oc-city",
+ "oc-economy",
+ "oc-hideouts",
+ "oc-sky",
+ "serde_json",
+]
+
+[[package]]
+name = "oc-leisure"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+ "oc-leisure",
  "serde",
  "serde_json",
 ]
@@ -3512,6 +3742,54 @@ dependencies = [
 ]
 
 [[package]]
+name = "oc-rescue"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "oc-rewatch"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+ "oc-rewatch",
+]
+
+[[package]]
+name = "oc-scenes"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "oc-sealife"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+ "oc-sealife",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "oc-sky"
 version = "0.1.0"
 dependencies = [
@@ -3536,6 +3814,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "oc-tally"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "oc-city",
+ "oc-contract",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "oc-traffic"
 version = "0.1.0"
 dependencies = [
@@ -3543,6 +3832,19 @@ dependencies = [
  "glam",
  "oc-city",
  "oc-contract",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "oc-transit"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+ "oc-transit",
  "serde",
  "serde_json",
 ]
@@ -3560,6 +3862,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oc-wardrobe"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "oc-contract",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "oc-water"
 version = "0.1.0"
 dependencies = [
@@ -3568,6 +3880,57 @@ dependencies = [
  "naga",
  "oc-city",
  "oc-contract",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "oc-wildlife"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+ "png",
+ "serde_json",
+]
+
+[[package]]
+name = "oc-wilds"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+ "oc-wilds",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "oc-workshop"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+ "oc-workshop",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "oc-zoo"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+ "oc-zoo",
  "serde",
  "serde_json",
 ]
@@ -3610,26 +3973,57 @@ dependencies = [
  "bevy",
  "naga",
  "oc-air",
+ "oc-animals",
  "oc-army",
+ "oc-beasts",
+ "oc-birds",
+ "oc-bodywork",
+ "oc-camera",
+ "oc-cash",
+ "oc-chat",
  "oc-city",
+ "oc-citylife",
  "oc-combat",
  "oc-contract",
+ "oc-cycling",
  "oc-economy",
+ "oc-encounters",
+ "oc-errands",
+ "oc-farm",
  "oc-figures",
+ "oc-finds",
+ "oc-fuel",
+ "oc-gators",
  "oc-hideouts",
+ "oc-horses",
  "oc-hud",
+ "oc-hunting",
+ "oc-interiors",
+ "oc-leisure",
  "oc-missions",
  "oc-people",
  "oc-police",
+ "oc-rescue",
+ "oc-rewatch",
+ "oc-scenes",
+ "oc-sealife",
  "oc-sky",
  "oc-sound",
+ "oc-tally",
  "oc-traffic",
+ "oc-transit",
  "oc-vehicles",
+ "oc-wardrobe",
  "oc-water",
+ "oc-wildlife",
+ "oc-wilds",
+ "oc-workshop",
+ "oc-zoo",
  "png",
  "serde",
  "serde_json",
  "sha2",
+ "winit",
 ]
 
 [[package]]

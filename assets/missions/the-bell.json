@@ -1,0 +1,51 @@
+{
+  "id": "the-bell",
+  "name": "The Bell",
+  "giver": "Barnaby Skoll",
+  "giver_seed": 7223,
+  "about": "The old ferry lies out there with her bell. I rang it every day for forty years. I'd like to hear whether it remembers.",
+  "asked_by": "barnaby",
+  "pays": 140,
+  "after": ["loose-ends"],
+  "start": [605.0, 78.0],
+  "people": {
+    "barnaby": { "name": "Barnaby", "seed": 7223, "at": [605.0, 75.0], "yaw": 1.5708, "does": "waits" },
+    "barnaby_b": { "name": "Barnaby", "seed": 7223, "at": [605.0, 90.0], "yaw": 1.5708, "does": "waits", "from": 5 },
+    "rollo": { "name": "Rollo", "seed": 7239, "at": [605.0, 92.5], "yaw": 1.5708, "does": "waits", "from": 5 }
+  },
+  "cars": {
+    "patience": { "name": "the Patience", "model": "harbour_rib", "paint": "#2e5d73", "at": [660.0, 72.0], "yaw": 1.5708 }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["barnaby"], "text": "Talk to Barnaby.",
+      "lines": [
+        "Barnaby: They didn't scrap her. They let her sink, politely, one night in March.",
+        "Remy: Where?",
+        "Barnaby: A hundred and fifty metres off the pontoon. I was rowing round her for a week.",
+        "Barnaby: Take the Patience. I'll tell you where to look. My knees don't dive any more."
+      ] },
+    { "goal": "enter", "car": "patience", "text": "Take Barnaby's boat, the Patience, off the north pontoon." },
+    { "goal": "go", "car": "patience", "to": [800.0, 92.0], "radius": 12.0, "shape": ["patience", 0.3], "text": "Sail out to where the ferry went down.",
+      "says": ["Barnaby: She pulls to the left, like I do. Give her a minute and she'll forgive you."] },
+    { "goal": "collect", "at": [[806.0, 96.0]], "radius": 3.0, "level": [-10.6, -7.4],
+      "text": "Dive. Barnaby says the wheelhouse door lies nearest. Hold {crouch}.",
+      "says": ["Barnaby: You'll find the door first. She always did let people in before she let them out."] },
+    { "goal": "collect", "at": [[806.0, 122.0]], "radius": 3.0, "level": [-10.6, -7.4], "unmarked": true,
+      "text": "Find the bell: from the door, twenty-five metres south along the bottom. South is away from the beach.",
+      "says": [
+        "Remy: The door's here. There's a timetable on it. She was eleven minutes late.",
+        "Barnaby: She sank with her bow to the south. The bell hung at the bow. Do the sum."
+      ] },
+    { "goal": "talk", "with": ["barnaby_b", "rollo"], "radius": 8.0, "text": "Bring Barnaby the bell. He waits on the quay.",
+      "says": ["Remy: I've got it. It's green, and there was somebody living in it. He has moved out."],
+      "lines": [
+        "Barnaby: Give it here. No. You ring it, Rollo. I want to hear it from outside.",
+        "Rollo: Once?",
+        "Barnaby: Twice. Once for \"we're off\". Once for \"we're home\".",
+        "Rollo: There. Uncle? Are you all right?",
+        "Barnaby: It's half a tone lower than it was. So am I. Quite right too."
+      ] }
+  ],
+  "thanks": "$n. It hangs by the window now. Rollo rings it when the soup is ready. The neighbours have asked for a timetable.",
+  "news": { "low-tide": "At six this evening a ship's bell was heard on the quay. Several people looked at their watches and ran." }
+}

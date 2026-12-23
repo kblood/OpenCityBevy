@@ -1,0 +1,87 @@
+# The life in the sea but for the reef: the harbour's fish, the manatees, the beach, the lake, flying fish before the bow, and the
+# whales. The reef and the biologist are sealife-reef.txt, the trip with the whale boat is sealife-trip.txt. Under three minutes; a
+# step that fails does not stop the rest.
+#   node scripts/smoke.mjs --play scripts/play/sealife.txt --out test-results/sealife
+title off
+tap backspace
+guard
+hour 13
+weather clear
+# What all this costs in the middle of the city: 0.05 ms at most, as everywhere but at the reef and the whales
+place 300 0 90
+wait 1
+costs 5 sealife 0.05
+# The harbour's fish, by the quay
+place 640 80 90
+wait 4
+animal herring 2.5
+animal herring
+shot sealife-01-herring
+tap backspace
+animal flounder 2
+animal flounder
+shot sealife-02-flounder
+# The manatees' corner behind the mole, and their board
+place 607 -112 90
+wait 1
+shot sealife-03-board
+place 628 -106 150
+wait 1
+shot sealife-04-manatees-from-above
+swim manatee 3.5
+animal manatee
+shot sealife-05-manatee
+# The beach on the other side: crabs that run, and starfish where the water begins
+place 640 -200 90
+wait 1
+animal crab 2.5
+wait 0.3
+animal crab
+shot sealife-06-beach-crab
+hold w 0.7
+animal crab
+shot sealife-07-crabs-run
+animal starfish 2
+wait 0.3
+animal starfish
+shot sealife-08-starfish
+# The lake's fish
+place -190 600 90
+wait 4
+animal pike 3
+animal pike
+shot sealife-09-pike
+animal carp 3
+animal carp
+shot sealife-10-carp
+# Flying fish burst out before a fast bow on the open water
+place 628 55.4 0
+wait 1
+board skerry_speedboat 20
+sail 628 78 8
+sail 680 66 8
+grip w
+animal flyingfish
+shot sealife-11-flying-fish
+grip off
+stars 0
+state
+# The whales, from the surface beside them, and from under them
+place 1000 -60 90
+wait 1
+animal whale 24 top
+wait 0.5
+animal whale
+shot sealife-12-whale
+wait 5
+animal whale
+shot sealife-13-whale-later
+wait 6
+animal whale
+shot sealife-14-whale-again
+# 0.06 here and not 0.05: the great bodies are drawn close by, and only far out where little else is
+costs 5 sealife 0.06
+animal whale 13
+animal whale
+shot sealife-15-whale-under-water
+state

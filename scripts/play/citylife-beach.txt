@@ -1,0 +1,63 @@
+# The beach at noon and at the bonfire, and the club street at night.
+#   node scripts/smoke.mjs --play scripts/play/citylife-beach.txt --out test-results/citylife-beach
+title off
+tap backspace
+guard
+weather clear
+
+# ---- Monday: the beach at noon
+hour 12
+place 612 -222 90
+wait 4
+shot 01-beach
+walk 623 -232
+turn 95 0.05
+wait 1
+shot 02-volleyball
+walk 632 -212
+turn 90 0
+shot 03-lifeguard
+place 622 -262 90
+wait 3
+shot 04-towels
+# In the water with them: from the sand their heads are only dots.
+# They swim round a spot at 674 -262, a third of the way every 9 s; from here, breast-deep, all of it is within 12 m.
+place 666 -263 90
+wait 3
+shot 05-swimmers
+wait 9
+shot 05b-swimmers
+wait 9
+shot 05c-swimmers
+costs 6 citylife
+state
+
+# ---- the bonfire
+hour 20.2
+place 621 -289 55
+wait 5
+shot 06-bonfire
+state
+
+# ---- the club street
+hour 22.5
+place 546 -14 160
+wait 5
+shot 07-club-street
+place 552 -20.5 175
+wait 3
+shot 08-doorman
+walk 552.2 -25.5
+# Between the dance floor and the rail, then right up to the bar: it serves within 1.8 m.
+walk 563.6 -26
+walk 564.2 -31.6
+walk 565.8 -31.6
+turn 90 0
+reads 10 E  The Tin Gull
+shot 09-bar
+walk 563.6 -27
+turn 220 0
+wait 1
+shot 10-dancers
+costs 6 citylife
+state

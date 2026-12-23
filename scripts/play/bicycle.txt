@@ -1,0 +1,80 @@
+# Bicycles: a stand, a green one for everybody, the breath, a hop, the brakes, somebody's racer, a wall, a cyclist in the street.
+#   node scripts/smoke.mjs --play scripts/play/bicycle.txt --out test-results/bicycle
+title off
+tap backspace
+guard
+weather clear
+cash 200
+stars 0
+hour 14
+# Three on a stand round the corner from the start, two of them green, and their mark on the map
+place 233.5 261.5 45
+wait 3
+face 237 0.8 264.5 1.5
+shot 01-stand
+tap m
+wait 0.6
+shot 02-map
+tap m
+wait 0.6
+beside left tallow_city
+wait 1
+reads 4 GET ON THE TALLOW BICYCLE
+shot 03-green-one
+tap f
+until car 8
+wait 0.6
+shot 04-on-it
+# Pedals. On the square only straight ahead: `drive` follows the lanes, and from here that is through the lock-ups and the trees
+hold w 3
+shot 05-pedals w
+# Back along the square: a sprint until the bar is low, and a hop
+park 290 280 270
+hold w+shift 5
+shot 06-sprint w+shift
+tap space
+shot 07-hop w
+# In the street with the traffic: right at the crossing, the brakes, and off
+park 268 254.4 90
+drive 293 254.4 5 through 20
+drive 301.5 268 5 through 20
+shot 08-turns w
+drive 301.5 290 5 through 20
+hold s 1
+until slow 6
+out
+wait 2
+shot 09-left-standing
+state
+# The racer is somebody's
+blip cycling/start 5
+wait 2
+beside left tallow_sprint
+wait 1
+reads 4 STEAL THE TALLOW RACER
+shot 10-somebodys
+tap f
+until car 8
+shot 11-racer
+state
+# Into the wall of the house behind the square
+park 247 276 0
+hold w+shift 4
+until foot 6
+shot 12-thrown
+wait 3
+shot 13-lies
+state
+stars 0
+heal
+# Somebody who rides through the streets, and the stand by night
+near tallow_city 9 driven
+wait 0.3
+gaze tallow_city 1
+shot 14-cyclist
+hour 23
+place 233.5 261.5 45
+wait 3
+face 237 0.8 264.5 1.5
+shot 15-night
+state

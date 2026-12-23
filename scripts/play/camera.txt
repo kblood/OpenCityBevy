@@ -1,0 +1,154 @@
+# The phone's camera, the feed Windowsill and photo mode (crates/oc-camera): a picture of the street and of oneself, the album, a
+# post with hearts, strangers who film a crime, and the free camera with its hours and colours.
+#   node scripts/smoke.mjs --play scripts/play/camera.txt --out test-results/camera
+title off
+tap backspace
+guard
+weather clear
+hour 13
+
+# ---- the camera
+place 88.97 93 0
+wait 4
+tap t
+until menu 3
+shot 01-phone-with-apps
+choose camera
+until nomenu 3
+wait 0.6
+shot 02-camera-up
+tap fire
+wait 0.5
+shot 03-picture-kept
+# As steeply up as the phone goes, 75 degrees: sky, and at the lower edge at most a roof; no head, no hand, no phone.
+turn 0 -1.3
+wait 0.3
+shot 03-steeply-up
+turn 90 -0.1
+wait 0.3
+tap fire
+wait 0.8
+tap r
+wait 0.6
+shot 04-oneself
+tap fire
+wait 0.8
+hold w 1.5
+shot 05-walking-with-it w
+tap t
+until menu 3
+shot 06-back-on-the-phone
+
+# ---- the album
+choose pictures
+wait 0.5
+shot 07-pictures
+tap down
+wait 0.4
+tap enter
+wait 0.4
+shot 08-one-picture
+choose look at it
+wait 0.4
+shot 09-large
+tap backspace
+wait 0.3
+choose put it on
+wait 0.5
+shot 10-posted
+tap backspace
+wait 0.3
+tap backspace
+until menu 3
+tap backspace
+until nomenu 3
+
+# ---- something to talk about, and people who film it
+# On a square with many passers-by. The first street has few, and Pell Marchetti stands there behind a shop's wall.
+place 250 256 0
+wait 6
+strike civilian 1 30
+reads 5 somebody films you
+wait 0.5
+shot 11-somebody-films
+# Those who film may stand on any side.
+turn 120
+shot 11-to-the-left
+turn 240
+shot 11-to-the-right
+# By now the police have been called.
+wait 8
+shot 12-later
+stars 0
+place 88.97 93 0
+wait 40
+tap t
+until menu 3
+choose windowsill
+wait 0.5
+shot 13-feed
+tap down 2
+wait 0.4
+shot 14-feed-another
+tap enter
+wait 0.4
+shot 15-a-post
+tap backspace
+wait 0.3
+tap backspace
+wait 0.3
+tap backspace
+until nomenu 3
+
+# ---- photo mode
+place 88.97 93 0
+wait 3
+tap escape
+wait 0.4
+tap down 2
+shot 16-pause-menu
+tap enter
+wait 0.5
+shot 17-photo-mode
+hold q 0.5
+hold d 1
+hold s 1.5
+shot 18-moved
+# The hour, to the evening and into the night.
+hold right 2.2
+shot 19-another-hour
+tap down
+tap right 3
+shot 20-tilted
+tap down
+hold right 0.8
+shot 21-nearer
+tap down
+tap right
+shot 22-postcard
+tap right 4
+shot 23-neon
+tap right
+shot 24-four-greens
+tap right
+shot 25-newsprint
+tap right 2
+shot 26-blueprint
+tap h
+wait 0.3
+shot 27-no-hud
+tap space
+wait 2
+tap h
+wait 0.3
+shot 28-saved
+tap r
+wait 0.3
+tap escape
+wait 0.4
+shot 29-pause-again
+tap escape
+wait 1
+# The street looks as before: by day, level and in its own colours.
+shot 30-as-before
+state

@@ -1,6 +1,8 @@
 //! Sounds made from sums instead of recordings, all seeded, so they are the same in every run. Sirens, whistles, fire and blast
 //! follow the Unity version's recipes.
 
+pub mod things;
+
 use std::f32::consts::TAU;
 
 pub const RATE: u32 = 24_000;
@@ -325,6 +327,14 @@ pub fn won() -> Vec<f32> {
 pub fn lost() -> Vec<f32> {
     notes(1.6, 3.0, &[(0.0, 440.0), (0.25, 349.0), (0.5, 262.0), (0.5, 131.0)])
 }
+/// A clockwork cricket of tin: two quick trills and the spring's last tick.
+pub fn tin_cricket() -> Vec<f32> {
+    notes(
+        0.62,
+        34.0,
+        &[(0.0, 3136.0), (0.045, 3322.0), (0.09, 3136.0), (0.135, 3322.0), (0.3, 3136.0), (0.345, 3322.0), (0.39, 3136.0), (0.47, 1568.0)],
+    )
+}
 /// A weapon with nothing in it.
 pub fn dry_fire() -> Vec<f32> {
     notes(0.06, 90.0, &[(0.0, 2100.0), (0.02, 900.0)])
@@ -352,10 +362,14 @@ fn band(seed: u64, fast: f32, slow: f32) -> impl FnMut() -> f32 {
 }
 
 /// A loop without a seam: `at` gets the time and a noise that closes on itself. Its tones must run whole cycles in `seconds`.
-fn around(seconds: f32, mut noise: impl FnMut() -> f32, mut at: impl FnMut(f32, f32) -> f32) -> Vec<f32> {
+fn around(seconds: f32, noise: impl FnMut() -> f32, at: impl FnMut(f32, f32) -> f32) -> Vec<f32> {
+    around_uncut(seconds, noise, at).into_iter().map(|s| s.clamp(-1.0, 1.0)).collect()
+}
+/// The same for what [`lift`] brings down afterwards.
+fn around_uncut(seconds: f32, mut noise: impl FnMut() -> f32, mut at: impl FnMut(f32, f32) -> f32) -> Vec<f32> {
     const FADE: f32 = 0.25;
     let long = (0..((seconds + FADE) * R).round() as usize).map(|_| noise()).collect();
-    seam(long, FADE).into_iter().enumerate().map(|(i, n)| at(i as f32 / R, n).clamp(-1.0, 1.0)).collect()
+    seam(long, FADE).into_iter().enumerate().map(|(i, n)| at(i as f32 / R, n)).collect()
 }
 
 /// A tone with its overtones, each with its strength.
@@ -535,6 +549,14 @@ pub fn dive() -> Vec<f32> {
     make(1.2, |t| (deep() * 2.6 * (-t * 5.0).exp() + bubbles(t, &list) * 0.3) * envelope(t, 1.2, 0.02, 0.2))
 }
 
+/// The blood in the ears of somebody who holds their breath too long: two dull knocks.
+pub fn heartbeat() -> Vec<f32> {
+    let knock = |t: f32, hz: f32| {
+        if t < 0.0 { 0.0 } else { sine(hz * (1.0 - 0.25 * t.min(0.2) / 0.2), t) * (-t * 20.0).exp() * (t * 120.0).min(1.0) }
+    };
+    make(0.5, |t| (knock(t, 62.0) * 0.9 + knock(t - 0.18, 52.0) * 0.65) * envelope(t, 0.5, 0.004, 0.08))
+}
+
 /// One drop.
 pub fn drip() -> Vec<f32> {
     make(0.16, |t| bubbles(t, &[(0.0, 950.0), (0.05, 1300.0)]) * 0.5 * envelope(t, 0.16, 0.002, 0.03))
@@ -638,71 +660,6 @@ pub fn hull() -> Vec<f32> {
 /// The radio's news: a wire that ticks, then three notes.
 pub fn jingle() -> Vec<f32> {
     notes(1.6, 5.0, &[(0.0, 784.0), (0.1, 784.0), (0.2, 784.0), (0.34, 1175.0), (0.54, 988.0), (0.74, 1319.0), (0.74, 659.0)])
-}
-
-/// The station's notes before somebody talks, in seconds.
-const NOTES: f32 = 1.3;
-
-/// How long a letter sounds, and the two tones of its vowel; the first is 0 for noise and rests.
-fn letter(letter: char) -> (f32, f32, f32) {
-    match letter.to_ascii_lowercase() {
-        'a' => (0.075, 750.0, 1250.0),
-        'e' => (0.07, 530.0, 1850.0),
-        'i' | 'y' => (0.065, 320.0, 2250.0),
-        'o' => (0.08, 500.0, 950.0),
-        'u' | 'w' => (0.075, 330.0, 850.0),
-        'm' | 'n' | 'l' | 'r' => (0.045, 280.0, 1100.0),
-        ',' => (0.13, 0.0, 0.0),
-        '.' | '!' | '?' | ':' => (0.28, 0.0, 0.0),
-        ' ' => (0.03, 0.0, 0.0),
-        _ => (0.03, 0.0, 1.0),
-    }
-}
-
-/// How long [`talk`] takes, in seconds.
-pub fn talk_seconds(text: &str) -> f64 {
-    let samples = |seconds: f32| (seconds * R) as usize;
-    (samples(NOTES) + text.chars().map(|c| samples(letter(c).0)).sum::<usize>()) as f64 / RATE as f64
-}
-
-/// A station's four notes, then the wordless murmur of somebody reading `text`: a buzz through two vowel tones for each
-/// letter that sounds, and a rest for each space and full stop. The words themselves are shown as a subtitle.
-pub fn talk(text: &str, station: u32) -> Vec<f32> {
-    let mut dice = Chance(station as u64);
-    let scale = [392.0, 440.0, 523.0, 587.0, 659.0, 784.0];
-    let mut tune = [(0.0, 0.0); 4];
-    for (i, note) in tune.iter_mut().enumerate() {
-        *note = (i as f32 * 0.16, scale[dice.roll() as usize % scale.len()]);
-    }
-    let mut wave = notes(NOTES, 5.0, &tune);
-    let voice = 95.0 + 110.0 * dice.unit();
-    let count = text.chars().count().max(1) as f32;
-    let mut phase = 0.0f32;
-    for (i, c) in text.chars().enumerate() {
-        let (seconds, first, second) = letter(c);
-        // The voice falls through the line, with a little life in it.
-        let pitch = voice * (1.12 - 0.2 * i as f32 / count + 0.1 * dice.unit());
-        // Each harmonic's strength is the same for the whole letter.
-        let mut strength = [0.0f32; 16];
-        if first > 0.0 {
-            for (h, s) in strength.iter_mut().enumerate() {
-                let hz = pitch * (h + 1) as f32;
-                *s = ((-((hz - first) / 170.0).powi(2)).exp() + 0.6 * (-((hz - second) / 260.0).powi(2)).exp() + 0.02)
-                    / (1.0 + h as f32 * 0.25);
-            }
-        }
-        for k in 0..(seconds * R) as usize {
-            let t = k as f32 / R;
-            phase = (phase + pitch / R).fract();
-            let sound = if first > 0.0 {
-                strength.iter().enumerate().map(|(h, s)| (TAU * (phase * (h + 1) as f32).fract()).sin() * s).sum::<f32>() * 0.42
-            } else {
-                dice.noise() * second * 0.07
-            };
-            wave.push((sound * envelope(t, seconds, 0.012, 0.018)).clamp(-1.0, 1.0));
-        }
-    }
-    wave
 }
 
 // ---- rooms, street life and divers --------------------------------------------------------------------------------------
@@ -853,4 +810,71 @@ pub fn treasure() -> Vec<f32> {
         let up = bubbles(t, &[(0.3, 330.0), (0.38, 420.0), (0.49, 380.0), (0.63, 510.0)]) * 0.14;
         (notes * 0.26 + clink + up + sand() * 0.8 * (-t * 14.0).exp()) * envelope(t, 1.1, 0.004, 0.2)
     })
+}
+
+// ---- music of places ----------------------------------------------------------------------------------------------------
+
+/// The time since a note at `at` in a loop of `long` seconds, counted around its end, and a soft start for it.
+fn since(t: f32, at: f32, long: f32) -> (f32, f32) {
+    let local = (t - at).rem_euclid(long);
+    (local, (local * 400.0).min(1.0))
+}
+
+/// A big drum whose note falls: `t` seconds after the stroke.
+fn drum(t: f32) -> f32 {
+    (TAU * (48.0 * t + 2.2 * (1.0 - (-28.0 * t).exp()))).sin() * (-t * 9.0).exp()
+}
+
+/// Music to dance to, as a room gives it out: eight beats at 120 a minute.
+pub fn dance() -> Vec<f32> {
+    const LONG: f32 = 4.0;
+    const BASS: [f32; 8] = [55.0, 55.0, 65.41, 55.0, 43.65, 43.65, 49.0, 49.0];
+    const CHORDS: [[f32; 3]; 2] = [[220.0, 261.63, 329.63], [174.61, 220.0, 261.63]];
+    let wave = around(LONG, band(160, 0.95, 0.5), |t, n| {
+        let beat = ((t * 2.0) as usize).min(7);
+        let (on, _) = since(t, beat as f32 * 0.5, LONG);
+        let kick = drum(on) * 0.8;
+        // Everything else answers between the beats.
+        let (off, soft) = since(on, 0.25, 0.5);
+        let hat = n * (-off * 45.0).exp() * 0.22;
+        // Before the half beat the last one still sounds.
+        let from = if on < 0.25 { (beat + 7) % 8 } else { beat };
+        let bass = buzz(BASS[from], off, &[0.5, 0.3, 0.12]) * (-off * 7.0).exp() * soft * 0.8;
+        let chord: f32 = CHORDS[from / 4].iter().map(|hz| buzz(*hz, off, &[0.5, 0.25, 0.12]) * (-off * 11.0).exp()).sum();
+        let clap = if beat % 2 == 1 { n * (-on * 24.0).exp() * 0.3 } else { 0.0 };
+        kick + hat + bass + chord * soft * 0.2 + clap
+    });
+    lift(wave, 0.8)
+}
+
+/// A band on a stage: drums, a bass and strummed chords, eight beats at 100 a minute.
+pub fn band_plays() -> Vec<f32> {
+    const BEAT: f32 = 0.6;
+    const LONG: f32 = 8.0 * BEAT;
+    const ROOTS: [f32; 4] = [65.41, 49.0, 55.0, 43.65];
+    const CHORDS: [[f32; 3]; 4] = [[261.63, 329.63, 392.0], [246.94, 293.66, 392.0], [261.63, 329.63, 440.0], [261.63, 349.23, 440.0]];
+    // Half beats with a stroke over the strings, and how hard.
+    const STRUMS: [(f32, f32); 6] = [(0.0, 1.0), (1.0, 0.55), (1.5, 0.7), (2.0, 0.9), (3.0, 0.6), (3.5, 0.75)];
+    const TUNE: [(f32, f32); 7] = [(0.0, 659.26), (1.0, 587.33), (1.5, 523.25), (3.0, 587.33), (4.0, 523.25), (5.5, 440.0), (6.0, 523.25)];
+    let wave = around(LONG, band(161, 0.9, 0.3), |t, n| {
+        let mut sum = 0.0;
+        for (bar, (root, chord)) in ROOTS.iter().zip(&CHORDS).enumerate() {
+            let start = bar as f32 * 2.0 * BEAT;
+            let (local, soft) = since(t, start, LONG);
+            sum += drum(local) * 0.7 + buzz(*root, local, &[0.5, 0.35, 0.2]) * (-local * 3.2).exp() * soft * 0.5;
+            let (snare, _) = since(t, start + BEAT, LONG);
+            sum += (n * 0.45 + sine(190.0, snare) * 0.2) * (-snare * 18.0).exp() * (snare * 900.0).min(1.0);
+            for (half, hard) in STRUMS {
+                let (local, soft) = since(t, start + half * BEAT * 0.5, LONG);
+                let strings: f32 = chord.iter().map(|hz| buzz(*hz, local, &[0.4, 0.3, 0.18, 0.1])).sum();
+                sum += strings * (-local * 6.5).exp() * soft * hard * 0.16;
+            }
+        }
+        for (beat, hz) in TUNE {
+            let (local, soft) = since(t, beat * BEAT, LONG);
+            sum += buzz(hz, local, &[0.5, 0.2, 0.15]) * (-local * 4.0).exp() * soft * 0.3;
+        }
+        sum
+    });
+    lift(wave, 0.8)
 }

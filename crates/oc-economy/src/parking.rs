@@ -10,6 +10,8 @@ pub const SEED: u32 = 20_261_219;
 pub const NEAR: f32 = 150.0;
 pub const HYSTERESIS: f32 = 8.0;
 pub const MOST: usize = 160;
+/// The same for the low, the middle and the high quality, and the share of the places that may hold a car at all.
+pub const LEVELS: [(usize, f32); 3] = [(95, 0.55), (MOST, 1.0), (220, 1.0)];
 const MAX_RATE: f32 = 0.9;
 /// Drivers seldom lock up as well as the tables say.
 const UNLOCKED: f32 = 0.6;
@@ -38,6 +40,20 @@ pub struct Slot {
 
 /// Every parking place of the city: see `assets/economy/PROVENANCE.md`.
 pub static SLOTS: LazyLock<Vec<Slot>> = LazyLock::new(|| read(include_str!("../../../assets/economy/parking.txt")));
+
+/// Their numbers from west to east.
+static EASTWARD: LazyLock<Vec<usize>> = LazyLock::new(|| {
+    let mut all: Vec<usize> = (0..SLOTS.len()).collect();
+    all.sort_by(|a, b| SLOTS[*a].at.x.total_cmp(&SLOTS[*b].at.x));
+    all
+});
+
+/// The places nearer than `far`, in no order: how far, and which.
+pub fn near(at: Vec2, far: f32) -> impl Iterator<Item = (f32, usize)> {
+    let from = EASTWARD.partition_point(|i| SLOTS[*i].at.x < at.x - far);
+    let strip = EASTWARD[from..].iter().take_while(move |i| SLOTS[**i].at.x <= at.x + far);
+    strip.map(move |&i| (SLOTS[i].at.distance(at), i)).filter(move |(d, _)| *d < far)
+}
 
 /// One place a line: x and z in centimetres, yaw in thousandths, kind, district. Lines that make no sense are left out.
 pub fn read(text: &str) -> Vec<Slot> {
@@ -91,6 +107,11 @@ pub struct Parked {
     pub alarmed: bool,
 }
 
+/// This place is used when only `share` of them are: always the same ones, and with a larger share those and others.
+pub fn used(index: usize, share: f32) -> bool {
+    share >= 1.0 || chance(SEED, index as u32, 9) < share
+}
+
 /// The car in place `index`, if one stands there at this time.
 pub fn plan(slot: &Slot, index: usize, day: u32, hour: f32) -> Option<Parked> {
     let (seed, n) = (SEED ^ day.wrapping_mul(0x9e37_79b9), index as u32);
@@ -98,8 +119,30 @@ pub fn plan(slot: &Slot, index: usize, day: u32, hour: f32) -> Option<Parked> {
         return None;
     }
     let downtown = slot.district == District::Downtown;
-    let weights: [f32; 7] = if downtown { [36.0, 23.0, 18.0, 9.0, 7.0, 3.0, 4.0] } else { [43.0, 22.0, 19.0, 8.0, 1.0, 2.0, 5.0] };
-    let models = ["mote_hatch", "vireo_coupe", "halden_suv", "linden_saloon", "skarv_gt", "basalt_roadster", "pip_commuter"];
+    let weights: [f32; 17] = if downtown {
+        [36.0, 23.0, 18.0, 9.0, 7.0, 3.0, 4.0, 13.0, 3.0, 4.0, 3.0, 7.0, 3.0, 6.0, 4.0, 5.0, 1.0]
+    } else {
+        [43.0, 22.0, 19.0, 8.0, 1.0, 2.0, 5.0, 8.0, 10.0, 4.0, 5.0, 4.0, 7.0, 3.0, 1.0, 3.0, 2.0]
+    };
+    let models = [
+        "mote_hatch",
+        "vireo_coupe",
+        "halden_suv",
+        "linden_saloon",
+        "skarv_gt",
+        "basalt_roadster",
+        "pip_commuter",
+        "bobbin_city",
+        "harrow_pickup",
+        "marlow_cabrio",
+        "brannock_muscle",
+        "merrow_sedan",
+        "tarn_offroad",
+        "carter_van",
+        "sirel_sport",
+        "wisp_scooter",
+        "drover_chopper",
+    ];
     let mut left = chance(seed, n, 2) * weights.iter().sum::<f32>();
     let model = weights.iter().position(|w| {
         left -= w;

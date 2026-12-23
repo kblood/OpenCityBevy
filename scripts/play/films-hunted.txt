@@ -1,0 +1,39 @@
+# A sequence in the middle of a chase at night: the helicopter, the officers and their lights are gone from the picture, and when it
+# is over the hunt goes on where it was.
+#   node scripts/smoke.mjs --play scripts/play/films-hunted.txt --out test-results/films-hunted
+films on
+guard
+hour 21
+weather clear
+place 101 138.4 0
+wait 2
+stars 3
+roam 25
+shot 01-hunted
+state
+film lamps
+until film 12
+wait 5
+shot 02-nobody-hunts-here
+wait 7
+shot 03-only-lamps
+until nofilm 20
+shot 04-the-hunt-goes-on
+state
+wait 4
+shot 05-and-moves
+# At the wheel it ends at the wheel.
+stars 0
+hour 14
+place 101 134.9 90
+steal parked
+hold w 2
+film act-two
+until film 12
+wait 5
+shot 06-the-harbour
+hold space 0.8
+until nofilm 5
+shot 07-at-the-wheel
+hold w 2
+state

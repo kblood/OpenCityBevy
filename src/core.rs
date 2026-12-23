@@ -2,11 +2,13 @@
 //! once a frame, and tells who hit whom. Nothing here draws.
 
 use crate::{
+    blinkers, cab,
     car::{self, Car, Model, Worn, forward, left},
     collide::{World as Solids, rects},
     doors::{self, Entering},
-    game::Game,
-    join::water::Land,
+    game::{Game, Head, OWN_IN_CAR, SeatEye},
+    join::{tuned, water::Land},
+    passenger,
     player::{HEIGHT, RADIUS, RUN, STEP_UP, WALK, Walker},
     ride,
     sim::{Auto, Foot, Knocked, Sim},
@@ -14,10 +16,15 @@ use crate::{
 use bevy::prelude::*;
 use oc_combat::wants::{CarAim, InCover, TurnView};
 use oc_contract::*;
-use oc_figures::wants::Rides;
+use oc_figures::{
+    figure::WHEEL,
+    wants::{Afloat, Cabin, Dragged, Inside, OwnEyes, Posed, Rides, Stance},
+};
 use oc_missions::sea;
+use oc_traffic::wants::WaitThere;
 use oc_vehicles::{bike::Bike, damage::Handling, wants::Shove};
 use oc_water::wants::Footing;
+use oc_workshop::{tune::Drive, wants::Tuned};
 use std::{
     collections::HashMap,
     sync::Arc,
@@ -55,6 +62,7 @@ macro_rules! contract_messages {
             Hurt,
             Notice,
             Say,
+            Utter,
             PlaySound,
             Effect,
             SaveRequest,
@@ -65,6 +73,7 @@ macro_rules! contract_messages {
             Fired,
             Died,
             Alarm,
+            Whistled,
             Crime,
             Setback,
             MissionStarted,
@@ -156,14 +165,14 @@ fn person_defaults() -> impl Bundle {
 }
 
 /// The part that only bikes have.
-fn as_bike(e: &mut EntityCommands, fleet: &Fleet, model: usize, at: Vec3, yaw: f32) {
+pub(crate) fn as_bike(e: &mut EntityCommands, fleet: &Fleet, model: usize, at: Vec3, yaw: f32) {
     if fleet.models[model].bike.is_some() {
         e.try_insert(Bike::new(at, yaw));
     }
 }
 
 /// `at` is the middle of the car.
-fn car_bundle(
+pub(crate) fn car_bundle(
     fleet: &Fleet,
     model: usize,
     paint: u32,
@@ -214,13 +223,34 @@ fn answer_make(
     }
 }
 
-fn answer_release(mut asked: MessageReader<Release>, mut owners: Query<&mut Owner>) {
+fn answer_release(
+    mut asked: MessageReader<Release>,
+    mut owners: Query<(&mut Owner, Option<&Vehicle>)>,
+    game: Res<Game>,
+    lot: Option<ResMut<Lot>>,
+) {
+    let mut gifts = Vec::new();
     for r in asked.read() {
-        if let Ok(mut owner) = owners.get_mut(r.entity) {
+        if let Ok((mut owner, vehicle)) = owners.get_mut(r.entity) {
             owner.set_if_neq(Owner(r.to));
+            if r.to == CORE && vehicle.is_some_and(|v| v.keeper == Keeper::Player) && game.last_car != Some(r.entity) {
+                gifts.push(r.entity);
+            }
         }
     }
+    if let Some(mut lot) = lot.filter(|_| !gifts.is_empty()) {
+        lot.gifts.retain(|g| !gifts.contains(g));
+        lot.gifts.append(&mut gifts);
+        let old = lot.gifts.len().saturating_sub(GIFTS);
+        lot.gifts.drain(..old);
+    }
 }
+
+/// So many cars that were given to the player wait for them.
+const GIFTS: usize = 3;
+
+/// The way along the lane to where a car may be put instead when others stand at the place itself.
+const ASIDE: [f32; 7] = [0.0, 7.0, -7.0, 14.0, -14.0, 21.0, -21.0];
 
 type Moved<'w, 's> = Query<
     'w,
@@ -236,7 +266,7 @@ fn answer_teleport(
     fleet: Res<Fleet>,
     mut game: ResMut<Game>,
     mut people: Moved,
-    mut cars: Query<(&mut Body, &mut Car, &mut Built, Option<&mut Bike>), Without<Person>>,
+    mut cars: Query<(Entity, &mut Body, &mut Car, &mut Built, Option<&mut Bike>), Without<Person>>,
     mut told: MessageWriter<GotOut>,
 ) {
     let land = Land::new(&town.solids, footing.as_deref());
@@ -256,8 +286,30 @@ fn answer_teleport(
             if player {
                 (game.eye.yaw, game.walker) = (t.yaw, walker.clone());
             }
-        } else if let Ok((mut body, mut car, mut built, bike)) = cars.get_mut(t.who) {
-            let at = Vec3::new(t.at.x, town.solids.ground(flat(t.at), t.at.y + 0.6, 0.0), t.at.z);
+        } else if let Ok(built) = cars.get(t.who).map(|c| *c.3) {
+            let model = &fleet.models[built.model];
+            let others: Vec<_> = (cars.iter())
+                .filter(|c| c.0 != t.who && c.1.at.distance_squared(t.at) < 50.0 * 50.0)
+                .map(|c| (c.1.at.y - c.1.half.y, c.2.plan(&fleet.models[c.3.model])))
+                .collect();
+            let along = Vec3::new(t.yaw.sin(), 0.0, t.yaw.cos());
+            let spot = |aside: f32| {
+                let to = t.at + along * aside;
+                Vec3::new(to.x, town.solids.ground(flat(to), t.at.y + 0.6, 0.0), to.z)
+            };
+            let free = |aside: &f32| {
+                let at = spot(*aside);
+                let mut car = Car::new(at, t.yaw);
+                car.set_middle(model, at, t.yaw);
+                let mut plan = car.plan(model);
+                plan.3 += 0.2;
+                let stands = |o: &(f32, _)| (o.0 - at.y).abs() < 2.0 && rects(o.1, plan).is_some();
+                let wall = || town.solids.rect_contact(plan.0, plan.2, plan.3, at.y + 0.2, at.y + 2.5).is_some();
+                // Whoever asked for the place itself knows its walls.
+                !others.iter().any(stands) && (*aside == 0.0 || !wall())
+            };
+            let at = spot(ASIDE.into_iter().find(free).unwrap_or(0.0));
+            let Ok((_, mut body, mut car, mut built, bike)) = cars.get_mut(t.who) else { continue };
             *car = Car::new(at, t.yaw);
             car.set_middle(&fleet.models[built.model], at, t.yaw);
             (body.at, body.yaw, body.velocity) = (at, t.yaw, Vec3::ZERO);
@@ -291,6 +343,8 @@ pub struct Slot {
 pub struct Lot {
     pub slots: Vec<Slot>,
     wait: f32,
+    /// Cars that somebody gave to the player and that they have not driven yet.
+    gifts: Vec<Entity>,
 }
 
 /// One car of each of the first six models round the spawn, and between them the bikes, which are the last models.
@@ -400,13 +454,14 @@ fn keep_house(
             slot.car = Some(spawned.id());
         }
     }
+    lot.gifts.retain(|g| cars.contains(*g) && game.last_car != Some(*g));
     let unseen = |at: Vec3| {
         let d = at - view.eye;
         let far = d.length();
         far > 170.0 || far > 90.0 && d.dot(view.forward) < 0.0
     };
     for (e, body, owner, vehicle) in &cars {
-        let kept = game.last_car == Some(e) || lot.slots.iter().any(|s| s.car == Some(e));
+        let kept = game.last_car == Some(e) || lot.gifts.contains(&e) || lot.slots.iter().any(|s| s.car == Some(e));
         if owner.0 == CORE && !kept && vehicle.seats.iter().all(Option::is_none) && unseen(body.at) {
             commands.entity(e).try_despawn();
         }
@@ -445,6 +500,25 @@ fn begin(
     }
 }
 
+/// Walking against something that can be climbed.
+fn climb_hint(
+    (town, footing, moves): (Res<Town>, Option<Res<Footing>>, Res<Moves>),
+    player: Query<&Walker, (With<Player>, Without<Seated>, Without<Entering>, Without<Dead>)>,
+    mut prompt: ResMut<Prompt>,
+) {
+    if let Ok(walker) = player.single()
+        && walker.blocked
+        && walker.ledge(Land::new(&town.solids, footing.as_deref()).with(&moves.sim.tops)).is_some()
+    {
+        prompt.offer(2, "Space  CLIMB");
+    }
+}
+
+/// A horn is heard this far, as those of the traffic are, and taps nearer together than this are one.
+const HONK_REACH: f32 = 35.0;
+const BELL_REACH: f32 = 14.0;
+const HONK_PAUSE: f64 = 0.3;
+
 /// The player's keys become a wish to walk or the pedals of the car.
 fn player_wishes(
     pressed: Res<Pressed>,
@@ -452,33 +526,59 @@ fn player_wishes(
     clock: Res<Clock>,
     mut game: ResMut<Game>,
     mut player: Query<(&mut Walk, &Act, Option<&Seated>, Has<Dead>), With<Player>>,
-    mut cars: Query<(&mut Pedals, &mut Vehicle)>,
+    mut cars: Query<(&mut Pedals, &mut Vehicle, Option<&mut Bike>, &Body, Option<&OffRoad>)>,
     police: Option<Res<oc_police::wants::PlayerHeld>>,
     mut kicks: MessageReader<TurnView>,
+    (mut notice, mut alarm): (MessageWriter<Notice>, MessageWriter<Alarm>),
+    mut honked: Local<f64>,
 ) {
     let Ok((mut walk, act, seated, dead)) = player.single_mut() else { return };
     let caught = police.is_some_and(|p| p.by.is_some());
     let free = pressed.focus == Focus::Game;
-    let look = if free { pressed.look } else { Vec2::ZERO };
+    let look = if free || pressed.focus == Focus::Play { pressed.look } else { Vec2::ZERO };
     // The view turns first, so the walker follows it in the same frame.
     let flies = game.flight.is_some();
     game.eye.turn(look, seated.is_some(), flies, clock.dt);
     for k in kicks.read() {
         game.eye.yaw += k.yaw;
-        game.eye.pitch = (game.eye.pitch - k.pitch).clamp(-0.6, 0.95);
+        game.eye.pitch = (game.eye.pitch - k.pitch).clamp(-game.eye.most_up(), game.eye.most_down());
+    }
+    let aboard = flies || game.ride.is_some();
+    game.eye.behind = free && !flies && !held.aiming && pressed.is(Action::LookBehind);
+    if free && (seated.is_some() || !aboard) && pressed.now(Action::Camera) {
+        let bonnet = game.driving.is_some_and(|i| game.models[game.vehicles[i].model].bike.is_none());
+        let mut text = game.eye.next_view(seated.is_some(), bonnet, held.aiming);
+        if seated.is_some() && game.head.kept && game.eye.in_car == OWN_IN_CAR {
+            // There is nothing to see from in there.
+            text = game.eye.next_view(true, bonnet, false);
+        }
+        notice.write(Notice { text: text.into(), big: false, answer: true });
     }
     let able = free && !dead && !caught && !matches!(act, Act::Cuffed | Act::HandsUp | Act::Limp);
     let step = if able { pressed.step.clamp_length_max(1.0) } else { Vec2::ZERO };
     *walk = Walk::default();
     if let Some(seated) = seated {
-        if let Ok((mut pedals, mut vehicle)) = cars.get_mut(seated.car)
+        if let Ok((mut pedals, mut vehicle, bike, body, off_road)) = cars.get_mut(seated.car)
             && seated.seat == 0
         {
             let whole = if able { pressed.step.clamp(Vec2::NEG_ONE, Vec2::ONE) } else { Vec2::ZERO };
             *pedals = Pedals { drive: whole.y, steer: -whole.x, handbrake: able && pressed.is(Action::Handbrake) };
+            // On a bicycle one brakes with S, sprints with the key for running and hops with the one of the handbrake.
+            if let Some(mut bike) = bike.filter(|_| vehicle.pedalled()) {
+                pedals.handbrake = false;
+                bike.sprint = able && pressed.is(Action::Run);
+                bike.hop |= able && pressed.now(Action::Handbrake);
+            }
             let horn = able && pressed.is(Action::Horn);
             if vehicle.horn != horn {
                 vehicle.horn = horn;
+            }
+            // Everybody near is told once, however long it lasts. A horse rears instead, and one up in the air is too far away.
+            let loud = horn && pressed.now(Action::Horn) && !matches!(off_road, Some(OffRoad::Horse | OffRoad::Aircraft));
+            if loud && !(0.0..HONK_PAUSE).contains(&(clock.seconds - *honked)) {
+                *honked = clock.seconds;
+                let reach = if vehicle.pedalled() { BELL_REACH } else { HONK_REACH };
+                alarm.write(Alarm { at: body.at + Vec3::Y, kind: AlarmKind::Horn, by: Some(seated.car), reach });
             }
             if able && pressed.now(Action::Headlights) {
                 vehicle.lights = !vehicle.lights;
@@ -487,7 +587,9 @@ fn player_wishes(
         return;
     }
     let yaw = game.eye.yaw;
-    let speed = if held.aiming {
+    // From their own eyes the player looks where the picture does, and nobody runs backwards.
+    let own = game.eye.own.is_some();
+    let speed = if held.aiming || own && step.y < -0.1 && !pressed.is(Action::Crouch) {
         WALK
     } else if pressed.is(Action::Crouch) {
         1.2
@@ -498,7 +600,7 @@ fn player_wishes(
     };
     walk.way = forward(yaw) * step.y - left(yaw) * step.x;
     walk.speed = speed;
-    walk.face = held.aiming.then_some(yaw);
+    walk.face = (held.aiming || own).then_some(yaw);
     walk.jump = able && pressed.now(Action::Jump);
 }
 
@@ -513,6 +615,7 @@ type CarRow = (
     &'static Owner,
     Option<&'static Handling>,
     Option<&'static mut Bike>,
+    Option<&'static Tuned>,
 );
 type PersonRow = (
     Entity,
@@ -538,6 +641,7 @@ pub(crate) fn move_all(
     mut cars: Query<CarRow, Without<Person>>,
     mut people: Query<PersonRow, (With<Person>, Without<Seated>)>,
     dead: Query<(), With<Dead>>,
+    sitting: Query<&Act, With<Seated>>,
     mut shoves: MessageReader<Shove>,
 ) {
     let began = Instant::now();
@@ -548,10 +652,13 @@ pub(crate) fn move_all(
     }
     let sim = &mut moves.sim;
     sim.clear();
-    let grip = 1.0 - 0.3 * weather.wet.clamp(0.0, 1.0);
-    for (entity, body, motion, pedals, vehicle, built, mut car, owner, handling, mut bike) in &mut cars {
+    // Snow on the road is worse than water, and what helps against the one helps against the other.
+    let slippery = weather.wet.max(weather.cover).clamp(0.0, 1.0);
+    let grip = (1.0 - 0.3 * weather.wet.clamp(0.0, 1.0)).min(1.0 - 0.45 * weather.cover.clamp(0.0, 1.0));
+    for (entity, body, motion, pedals, vehicle, built, mut car, owner, handling, mut bike, tuned) in &mut cars {
         let model = &fleet.models[built.model];
-        if *motion == Motion::Guided {
+        // One that still rocks is nobody's to guide: it would stand upright at once.
+        if *motion == Motion::Guided && !car.tip.on() {
             car.follow(model, body.at, body.yaw, flat(body.velocity), clock.dt);
             if let (Some(bike), Some(parts)) = (&mut bike, &model.bike) {
                 ride::follow(&mut car, bike, parts.spec, clock.dt);
@@ -572,20 +679,37 @@ pub(crate) fn move_all(
         {
             bike.pick_up();
         }
+        // Nobody works the pedals while a stunned driver hangs in the seat; a handbrake that is on stays on.
+        let limp = vehicle.seats[0].is_some_and(|e| !dead.contains(e) && sitting.get(e).is_ok_and(|a| *a == Act::Limp));
+        let pedals = if limp { Pedals { handbrake: pedals.handbrake, ..default() } } else { *pedals };
         let runs = vehicle.shape > 0.0;
         let mut copy = car.clone();
-        copy.grip = grip * handling.map_or(1.0, |h| h.grip);
-        copy.worn = handling.map_or(Worn::default(), |h| Worn { power: h.power, top: h.top, pull: -h.pull, drag: h.drag });
-        let mut motion = *motion;
+        let fitted = tuned.map_or(Drive::default(), |t| t.0.drive(slippery, car.speed()));
+        copy.grip = grip * handling.map_or(1.0, |h| h.grip) * fitted.grip;
+        let worn = handling.map_or(Worn::default(), |h| Worn { power: h.power, top: h.top, pull: -h.pull, drag: h.drag, ..default() });
+        copy.worn = Worn {
+            power: worn.power * fitted.power,
+            bite: fitted.bite,
+            stiff: fitted.stiff,
+            lean: fitted.lean,
+            drop: tuned.map_or(0.0, |t| t.0.drop()),
+            ..worn
+        };
+        let mut motion = if copy.tip.on() && *motion == Motion::Guided { Motion::Free } else { *motion };
+        let mut ridden = bike.map(|b| b.clone());
         if let Some((change, spin)) = shoved.get(&entity) {
             copy.shove(*change, *spin);
+            if let Some(bike) = &mut ridden {
+                bike.lift(change.y.max(0.0));
+            }
+            copy.tilt(model, flat(*change));
             motion = Motion::Free;
         }
         sim.autos.push(Auto {
             entity,
             model: built.model,
             car: copy,
-            bike: bike.map(|b| b.clone()),
+            bike: ridden,
             pedals: car::Pedals { drive: if runs { pedals.drive } else { 0.0 }, steer: -pedals.steer, handbrake: pedals.handbrake },
             motion,
             driven: alive || vehicle.seats[0].is_none() && owner.0 != CORE,
@@ -638,7 +762,7 @@ pub(crate) fn move_all(
     sim.step(&fleet.models, Land::new(&town.solids, footing.as_deref()), flat(centre.0), clock.dt);
 
     for a in &sim.autos {
-        let Ok((_, mut body, mut motion, _, _, mut built, mut car, _, _, bike)) = cars.get_mut(a.entity) else { continue };
+        let Ok((_, mut body, mut motion, _, _, mut built, mut car, _, _, bike, _)) = cars.get_mut(a.entity) else { continue };
         if a.moved {
             let v = a.car.velocity;
             (body.at, body.yaw) = (a.car.middle(&fleet.models[a.model]), a.car.yaw);
@@ -687,21 +811,30 @@ pub(crate) fn move_all(
     moves.took = began.elapsed();
 }
 
-type Carried = (Entity, &'static Seated, &'static mut Body, &'static mut Walker, &'static mut Act, Option<&'static mut Rides>, Has<Dead>);
+type Carried = (
+    (Entity, &'static Seated),
+    &'static mut Body,
+    &'static mut Walker,
+    &'static mut Act,
+    Option<&'static mut Rides>,
+    Option<&'static mut Cabin>,
+    Has<Dead>,
+);
 
-/// People in cars go where the car goes, and on bikes hands and feet too.
+/// People in cars go where the car goes, and on bikes hands and feet too. The room round a seat is measured once for each model.
 pub(crate) fn carry_seated(
     mut commands: Commands,
     moves: Res<Moves>,
     fleet: Res<Fleet>,
     cars: Query<(&Car, &Built, &Motion, Option<&Bike>), Without<Person>>,
     mut people: Query<Carried, With<Person>>,
-    off: Query<Entity, (With<Rides>, Without<Seated>)>,
+    off: Query<Entity, (Or<(With<Rides>, With<Cabin>)>, Without<Seated>)>,
+    mut cabins: Local<HashMap<(usize, u8), Cabin>>,
 ) {
     for e in &off {
-        commands.entity(e).try_remove::<Rides>();
+        commands.entity(e).try_remove::<(Rides, Cabin)>();
     }
-    for (who, seated, mut body, mut walker, mut act, rides, dead) in &mut people {
+    for ((who, seated), mut body, mut walker, mut act, rides, cabin, dead) in &mut people {
         let Ok((car, built, motion, bike)) = cars.get(seated.car) else { continue };
         let model = &fleet.models[built.model];
         if let (Some(bike), Some(parts)) = (bike, &model.bike) {
@@ -711,8 +844,15 @@ pub(crate) fn carry_seated(
                 Some(mut old) => *old = now,
                 None => _ = commands.entity(who).try_insert(now),
             }
+        } else {
+            let now = *cabins.entry((built.model, seated.seat)).or_insert_with(|| cab::cabin(model, seated.seat));
+            match cabin {
+                Some(mut old) => _ = old.set_if_neq(now),
+                None => _ = commands.entity(who).try_insert(now),
+            }
         }
-        let place = car.middle(model) + Quat::from_rotation_y(car.yaw) * doors::seat_place(model, seated.seat);
+        let seat = oc_bodywork::tip::inside(doors::seat_place(model, seated.seat), car.tip.lie());
+        let place = car.middle(model) + Quat::from_rotation_y(car.yaw) * seat;
         if !same(body.at, place) || body.yaw != car.yaw || flat(body.velocity) != car.velocity {
             (body.at, body.yaw) = (place, car.yaw);
             body.velocity = Vec3::new(car.velocity.x, 0.0, car.velocity.y);
@@ -721,6 +861,33 @@ pub(crate) fn carry_seated(
         if !dead && matches!(*act, Act::Move | Act::GetIn | Act::GetOut) {
             *act = Act::Sit;
         }
+    }
+}
+
+type Eyed =
+    (Entity, &'static Act, Option<&'static Rides>, Option<&'static Stance>, Option<&'static Afloat>, (Has<Dead>, Has<Posed>, Has<Inside>));
+
+/// Falling faster than this, after 2.6 m or so, the player is watched and does not look for themselves.
+const WATCHED_FALL: f32 = 8.5;
+
+/// Where the eye of somebody in a car is by now, as [`place_transforms`] and the drawing of the car have it.
+fn eye_in_car(car: &Car, model: &Model, seat: u8, ahead: f32, drop: f32) -> Option<SeatEye> {
+    let eye = cab::eye(model, seat)?;
+    let low = tuned::settle(car.tip.offset(&model.hull), car.tip.angle, drop).1;
+    let level = Quat::from_rotation_y(car.yaw + car.yaw_rate * ahead);
+    let tilt = Quat::from_rotation_y(-car.yaw) * car.rotation();
+    let on = car.velocity * ahead;
+    let middle = (model.z[0] + model.z[1]) / 2.0;
+    let at = car.middle(model) + Vec3::new(on.x, 0.0, on.y) + level * (low.extend(-middle) + tilt * eye);
+    let wheel = (seat == 0).then(|| (WHEEL, cab::turned(car, model)));
+    Some(SeatEye { at, turn: level * tilt, leans: 1.0, wheel })
+}
+
+/// The figures draw the player for the camera that this frame ended up with, which may be lent to a film or a phone.
+fn lend_eyes(game: Res<Game>, eyes: Option<ResMut<OwnEyes>>) {
+    let now = game.own_eyes();
+    if let Some(mut eyes) = eyes.filter(|e| e.now != now) {
+        eyes.now = now;
     }
 }
 
@@ -733,9 +900,11 @@ pub(crate) fn follow_player(
     mut game: ResMut<Game>,
     mut centre: ResMut<Centre>,
     mut view: ResMut<View>,
-    player: Query<(&Body, &Walker, Option<&Seated>, Has<CarAim>), With<Player>>,
+    player: Query<(&Body, &Walker, Option<&Seated>, Has<CarAim>, Eyed), With<Player>>,
     cars: Query<(Entity, &Car, &Built, &Vehicle), Without<Person>>,
     fresh: Query<Entity, Added<Car>>,
+    (pressed, eyes, dragged): (Res<Pressed>, Option<Res<OwnEyes>>, Query<&Dragged>),
+    drawn: Query<(&Motion, tuned::Shown), With<Car>>,
 ) {
     let game = &mut *game;
     if !Arc::ptr_eq(&game.solids, &town.solids) {
@@ -754,7 +923,7 @@ pub(crate) fn follow_player(
             game.vehicles.push(crate::game::Vehicle { entity, car: car.clone(), model: built.model, paint: vehicle.paint });
         }
     }
-    let Ok((body, walker, seated, shoots)) = player.single() else { return };
+    let Ok((body, walker, seated, shoots, eyed)) = player.single() else { return };
     game.walker.clone_from(walker);
     let at_wheel = seated.map(|s| s.car);
     if at_wheel != game.at_wheel {
@@ -770,10 +939,35 @@ pub(crate) fn follow_player(
     if shoots {
         game.eye.idle = 0.0;
     }
-    game.look(clock.dt, moves.sim.ahead(), held.aiming, cover.and_then(|c| c.0));
-    let (sy, cy) = game.eye.yaw.sin_cos();
-    let (sp, cp) = game.eye.pitch.sin_cos();
-    *view = View { eye: game.eye.place, forward: Vec3::new(sy * cp, -sp, cy * cp) };
+    let (me, act, rides, stance, afloat, (dead, posed, inside)) = eyed;
+    let ahead = moves.sim.ahead();
+    let busy = match seated {
+        Some(_) => inside || matches!(act, Act::Cuffed | Act::HandsUp | Act::Limp | Act::GetIn | Act::GetOut),
+        None => {
+            let free = matches!(act, Act::Move | Act::Aim(_) | Act::Fire(_) | Act::Reload | Act::Punch(_) | Act::Swing(_))
+                || matches!(act, Act::Block | Act::Flinch | Act::Talk | Act::CallPhone);
+            !free || posed || afloat.is_some() || walker.climbs() || dragged.iter().any(|d| d.by == me)
+        }
+    };
+    let falls = seated.is_none() && !walker.grounded && (game.head.falls || walker.fall < -WATCHED_FALL);
+    let seat = seated.and_then(|s| {
+        let car = cars.get(s.car).ok().map(|c| (c.1, &game.models[c.2.model])).filter(|c| c.1.bike.is_none());
+        if let Some((car, model)) = car {
+            let (motion, fitted) = drawn.get(s.car).ok()?;
+            let ahead = if *motion == Motion::Guided { 0.0 } else { ahead };
+            return eye_in_car(car, model, s.seat, ahead, tuned::glass_and_drop(fitted).1);
+        }
+        let rides = rides?;
+        // Until the figures have told where the eye is, about where it is.
+        let up = eyes.as_ref().map(|e| e.eye).filter(|e| *e != Vec3::ZERO).unwrap_or(Vec3::new(0.0, 0.73, 0.05));
+        // An aircraft has an inside, which would roll in the picture otherwise.
+        let leans = if game.flight.is_some() { 1.0 } else { 0.5 };
+        Some(SeatEye { at: rides.root().transform_point3(up), turn: rides.turn, leans, wheel: None })
+    });
+    let crouch = stance.map_or_else(|| f32::from(u8::from(pressed.is(Action::Crouch))), |s| f32::from(u8::from(s.crouch)));
+    game.head = Head { kept: dead || busy || falls, falls, crouch, seat };
+    game.look(clock.dt, ahead, held.aiming, cover.and_then(|c| c.0));
+    *view = View { eye: game.eye.place, forward: game.forward() };
 }
 
 /// Tells about the contacts of this frame.
@@ -783,8 +977,15 @@ fn tell(
     walkers: Query<&Body>,
     mut crash: MessageWriter<Crash>,
     mut struck: MessageWriter<Struck>,
+    mut hurt: MessageWriter<Hurt>,
 ) {
     let sim = &moves.sim;
+    for (who, speed) in &sim.thrown {
+        // Off the roof of a car is like out of its door.
+        if let (Some((amount, _)), Ok(body)) = (oc_combat::health::bail_out(*speed), walkers.get(*who)) {
+            hurt.write(Hurt { who: *who, by: None, amount, how: Harm::Fall, at: body.at, push: Vec3::ZERO });
+        }
+    }
     let speed = |e: Entity| walkers.get(e).map_or(0.0, |b| b.velocity.length_squared());
     for h in &sim.hits {
         // The faster one is the one that crashed.
@@ -837,7 +1038,7 @@ impl Plugin for CorePlugin {
             ($($m:ident),*) => {{ $(app.add_message::<$m>();)* }};
         }
         contract_messages!(add);
-        add!(Shove, TurnView);
+        add!(Shove, TurnView, WaitThere);
         app.init_resource::<Clock>()
             .init_resource::<Weather>()
             .init_resource::<Pressed>()
@@ -853,7 +1054,8 @@ impl Plugin for CorePlugin {
             .init_resource::<Centre>()
             .init_resource::<Moves>()
             .init_resource::<Longest>()
-            .init_resource::<Lot>();
+            .init_resource::<Lot>()
+            .init_resource::<passenger::Key>();
         app.configure_sets(
             Update,
             (
@@ -876,8 +1078,11 @@ impl Plugin for CorePlugin {
         app.add_systems(
             Update,
             (
-                (open_town.run_if(resource_added::<Town>), begin).chain().in_set(Between::Begin).run_if(resource_exists::<Game>),
-                (player_wishes, doors::player_at_door).chain().in_set(Phase::Think),
+                (open_town.run_if(resource_added::<Town>), begin, passenger::takes_the_key)
+                    .chain()
+                    .in_set(Between::Begin)
+                    .run_if(resource_exists::<Game>),
+                (player_wishes, blinkers::blinkers, climb_hint, doors::player_at_door, passenger::rides_along).chain().in_set(Phase::Think),
                 (
                     answer_make,
                     answer_release,
@@ -893,6 +1098,8 @@ impl Plugin for CorePlugin {
                     .in_set(Between::Answer),
                 (move_all, carry_seated, follow_player, place_transforms).chain().in_set(Between::Drive),
                 tell.in_set(Phase::Contact),
+                passenger::sees_the_hint.in_set(Phase::Show),
+                lend_eyes.after(Phase::React).before(Phase::Show).run_if(resource_exists::<Game>),
             ),
         );
     }
@@ -904,7 +1111,7 @@ mod tests {
     use crate::{
         collide::{Kind, Obb},
         export::City,
-        game::{BIKES, CARS},
+        game::{BICYCLES, BIKES, CARS},
     };
     use bevy::time::TimeUpdateStrategy;
     use std::path::{Path, PathBuf};
@@ -921,6 +1128,7 @@ mod tests {
         let read = |id: &str| Model::read(&Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("assets/cars/{id}.json"))).unwrap();
         let bike = |id| ride::read(&Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("assets/vehicles/{id}.json"))).unwrap();
         let models = vec![read(CARS[0]), read(CARS[3]), read(CARS[5]), bike(BIKES[0]), bike(BIKES[1])];
+        let models = models.into_iter().chain(BICYCLES.map(bike)).collect::<Vec<_>>();
         let models = Arc::new(models);
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, CorePlugin))
@@ -929,7 +1137,10 @@ mod tests {
             .insert_resource(Fleet { models })
             .insert_resource(Town { city: Arc::new(City::default()), solids: Arc::new(Solids::from_boxes(boxes)), folder: PathBuf::new() })
             .init_resource::<Heard>()
-            .add_systems(Last, (hear::<GotIn>, hear::<GotOut>, hear::<Struck>, hear::<Hurt>, hear::<Crash>, hear::<Release>).chain());
+            .add_systems(
+                Last,
+                (hear::<GotIn>, hear::<GotOut>, hear::<Struck>, hear::<Hurt>, hear::<Crash>, hear::<Release>, hear::<Alarm>).chain(),
+            );
         app.update();
         app
     }
@@ -1047,6 +1258,201 @@ mod tests {
         }
     }
 
+    /// A bicycle to the right of the player, who gets on.
+    fn on_a_bicycle(boxes: Vec<Obb>, model: &str) -> (App, Entity, Entity) {
+        let mut app = plain(boxes);
+        let me = me(&app);
+        let entity = app.world_mut().spawn_empty().id();
+        let (at, motion, model) = (Vec3::new(1.2, 0.0, 0.0), Motion::Still, model.to_string());
+        send(&mut app, MakeCar { entity, owner: CORE, model, paint: 0xffffff, keeper: Keeper::Nobody, at, yaw: 0.0, motion });
+        run(&mut app, 0.2);
+        assert!(app.world().resource::<Prompt>().text.contains("GET ON"));
+        keys(&mut app, &[Action::EnterCar], Vec2::ZERO);
+        run(&mut app, 4.0);
+        assert_eq!(get::<Seated>(&app, me).car, entity);
+        (app, me, entity)
+    }
+
+    #[test]
+    fn a_player_pedals_sprints_hops_brakes_and_leaves_the_bicycle_standing() {
+        for model in BICYCLES {
+            let (mut app, me, entity) = on_a_bicycle(vec![], model);
+            let speed = |app: &App| get::<Body>(app, entity).velocity.length();
+            keys(&mut app, &[], Vec2::Y);
+            run(&mut app, 10.0);
+            let easy = speed(&app);
+            assert!((4.5..11.0).contains(&easy) && get::<Bike>(&app, entity).breath > 0.99, "{model}: {easy}");
+            keys(&mut app, &[Action::Run], Vec2::Y);
+            run(&mut app, 6.0);
+            assert!(speed(&app) > easy + 1.0 && get::<Bike>(&app, entity).breath < 0.9, "{model}: {} after {easy}", speed(&app));
+            keys(&mut app, &[Action::Handbrake], Vec2::Y);
+            run(&mut app, 0.2);
+            let up = get::<Body>(&app, entity).at.y;
+            assert!(up > 0.1, "{model}: hops {up} m");
+            // The key of the handbrake is no brake here.
+            assert!(speed(&app) > easy, "{model}: {}", speed(&app));
+            for _ in 0..80 {
+                if speed(&app) > 0.4 {
+                    keys(&mut app, &[], Vec2::NEG_Y);
+                    run(&mut app, 0.1);
+                }
+            }
+            keys(&mut app, &[], Vec2::ZERO);
+            run(&mut app, 1.0);
+            assert!(speed(&app) < 0.2 && app.world().get::<Seated>(me).is_some(), "{model}: {}", speed(&app));
+            keys(&mut app, &[Action::EnterCar], Vec2::ZERO);
+            run(&mut app, 3.0);
+            assert!(app.world().get::<Seated>(me).is_none(), "{model}: got off");
+            assert!(get::<Bike>(&app, entity).fall.is_none() && speed(&app) < 0.05, "{model}: on its stand");
+        }
+    }
+
+    #[test]
+    fn a_wall_throws_a_cyclist_off_and_the_bicycle_lies_there() {
+        let wall = Obb::new(Vec3::new(0.0, 2.0, 60.0), Vec3::new(40.0, 4.0, 1.0), 0.0, 0.0, Kind::Solid);
+        let (mut app, me, entity) = on_a_bicycle(vec![wall], BICYCLES[0]);
+        keys(&mut app, &[], Vec2::Y);
+        for _ in 0..200 {
+            if get::<Bike>(&app, entity).fall.is_none() {
+                run(&mut app, 0.1);
+            }
+        }
+        assert!(get::<Bike>(&app, entity).fall.is_some(), "{:?}", get::<Body>(&app, entity));
+        // `oc-vehicles` says so as soon as a bike falls.
+        send(&mut app, GetOut { who: me, dive: true });
+        run(&mut app, 0.1);
+        assert!(app.world().get::<Seated>(me).is_none());
+        assert_eq!((get::<Act>(&app, me), heard(&app, "GotOut")), (Act::Limp, 1));
+        keys(&mut app, &[], Vec2::ZERO);
+        run(&mut app, 7.0);
+        assert_eq!(get::<Act>(&app, me), Act::Move, "up again");
+        assert!(get::<Bike>(&app, entity).fall.is_some(), "it stays as it fell");
+    }
+
+    #[test]
+    fn a_green_bicycle_at_a_stand_is_for_everybody_and_another_is_somebodys() {
+        for (keeper, says) in [(Keeper::Nobody, "GET ON"), (Keeper::Civilian, "STEAL")] {
+            let mut app = plain(vec![]);
+            let entity = app.world_mut().spawn_empty().id();
+            let (at, model) = (Vec3::new(1.2, 0.0, 0.0), BICYCLES[0].to_string());
+            send(&mut app, MakeCar { entity, owner: "cycling", model, paint: 0, keeper, at, yaw: 0.0, motion: Motion::Still });
+            run(&mut app, 0.2);
+            let text = &app.world().resource::<Prompt>().text;
+            assert!(text.contains(says), "{keeper:?}: {text}");
+        }
+    }
+
+    #[test]
+    fn a_car_whose_driver_is_sent_elsewhere_stops_and_is_quiet() {
+        let mut app = plain(vec![]);
+        let me = me(&app);
+        let car = car(&mut app, CORE, Vec3::new(-2.6, 0.0, 0.0), 0.0, Motion::Free);
+        run(&mut app, 0.1);
+        keys(&mut app, &[Action::EnterCar], Vec2::ZERO);
+        run(&mut app, 4.0);
+        keys(&mut app, &[Action::Horn], Vec2::Y);
+        run(&mut app, 2.0);
+        assert!(get::<Vehicle>(&app, car).horn && get::<Body>(&app, car).velocity.length() > 3.0);
+        assert_eq!(heard(&app, "Alarm"), 1, "held down it is one blow of the horn");
+        keys(&mut app, &[], Vec2::ZERO);
+        run(&mut app, 0.1);
+        keys(&mut app, &[Action::Horn], Vec2::Y);
+        run(&mut app, 0.1);
+        assert_eq!(heard(&app, "Alarm"), 2);
+        // The keys stay down.
+        send(&mut app, Teleport { who: me, at: Vec3::new(60.0, 0.0, 0.0), yaw: 0.0 });
+        run(&mut app, 0.1);
+        assert!(!get::<Vehicle>(&app, car).horn && get::<Vehicle>(&app, car).seats[0].is_none());
+        run(&mut app, 6.0);
+        assert!(get::<Body>(&app, car).velocity.length() < 0.1);
+    }
+
+    #[test]
+    fn a_car_is_put_beside_the_one_that_stands_there() {
+        let mut app = plain(vec![]);
+        let place = Vec3::new(40.0, 0.0, 0.0);
+        let stands = car(&mut app, CORE, place, 0.0, Motion::Still);
+        let moved = car(&mut app, CORE, Vec3::new(40.0, 0.0, 60.0), 0.0, Motion::Still);
+        run(&mut app, 0.1);
+        send(&mut app, Teleport { who: moved, at: place, yaw: 0.0 });
+        run(&mut app, 0.1);
+        let [a, b] = [stands, moved].map(|e| get::<Body>(&app, e).at);
+        assert!(a.distance(place) < 0.5 && (6.0..8.0).contains(&a.distance(b)), "{a} {b}");
+        // Where nobody stands it comes to the place itself, also when that is its own.
+        for _ in 0..2 {
+            send(&mut app, Teleport { who: moved, at: place - Vec3::Z * 20.0, yaw: 0.0 });
+            run(&mut app, 0.1);
+            assert!(get::<Body>(&app, moved).at.distance(place - Vec3::Z * 20.0) < 0.5);
+        }
+    }
+
+    #[test]
+    fn a_car_given_to_the_player_waits_for_them() {
+        let mut app = plain(vec![]);
+        let [given, left] = [Keeper::Player, Keeper::Nobody].map(|keeper| {
+            let entity = app.world_mut().spawn_empty().id();
+            let at = Vec3::new(260.0, 0.0, if keeper == Keeper::Player { 0.0 } else { 20.0 });
+            send(
+                &mut app,
+                MakeCar { entity, owner: "hideouts", model: "mote_hatch".into(), paint: 0, keeper, at, yaw: 0.0, motion: Motion::Still },
+            );
+            entity
+        });
+        run(&mut app, 0.1);
+        for entity in [given, left] {
+            send(&mut app, Release { entity, to: CORE });
+        }
+        run(&mut app, 2.5);
+        assert!(app.world().get_entity(given).is_ok() && app.world().get_entity(left).is_err());
+    }
+
+    #[test]
+    fn an_arrest_ends_the_way_into_a_car() {
+        let mut app = plain(vec![]);
+        let me = me(&app);
+        let car = car(&mut app, CORE, Vec3::new(-2.6, 0.0, 0.0), 0.0, Motion::Still);
+        run(&mut app, 0.1);
+        keys(&mut app, &[Action::EnterCar], Vec2::ZERO);
+        run(&mut app, 0.2);
+        assert!(app.world().get::<Entering>(me).is_some());
+        app.insert_resource(oc_police::wants::PlayerHeld { by: Some(car), hands_up: false });
+        run(&mut app, 4.0);
+        assert!(app.world().get::<Entering>(me).is_none() && app.world().get::<Seated>(me).is_none());
+        assert!(get::<Vehicle>(&app, car).seats[0].is_none());
+    }
+
+    #[test]
+    fn whoever_two_took_aboard_sits_in_one() {
+        let mut app = plain(vec![]);
+        let me = me(&app);
+        let [a, b] = [-20.0, -40.0].map(|x| car(&mut app, CORE, Vec3::new(x, 0.0, 0.0), 0.0, Motion::Still));
+        run(&mut app, 0.1);
+        for car in [a, b] {
+            app.world_mut().get_mut::<Vehicle>(car).unwrap().seats[0] = Some(me);
+        }
+        app.world_mut().entity_mut(me).insert(Seated { car: b, seat: 0 });
+        run(&mut app, 0.1);
+        assert_eq!([a, b].map(|car| get::<Vehicle>(&app, car).seats[0]), [None, Some(me)]);
+        assert_eq!(get::<Seated>(&app, me).car, b);
+    }
+
+    #[test]
+    fn one_key_does_not_take_a_car_and_the_boat_beside_it() {
+        let mut app = plain(vec![]);
+        let me = me(&app);
+        let car = car(&mut app, CORE, Vec3::new(-2.6, 0.0, 0.0), 0.0, Motion::Still);
+        let boat = app.world_mut().spawn(OffRoad::Boat).id();
+        run(&mut app, 0.1);
+        for car in [car, boat] {
+            send(&mut app, GetIn { who: me, car, seat: 0, force: true });
+        }
+        run(&mut app, 0.1);
+        assert!(app.world().get::<Entering>(me).is_none());
+        send(&mut app, GetIn { who: me, car, seat: 0, force: true });
+        run(&mut app, 0.1);
+        assert!(app.world().get::<Entering>(me).is_some());
+    }
+
     #[test]
     fn getting_out_ends_and_leaves_the_hands_free() {
         let mut app = plain(vec![]);
@@ -1080,6 +1486,262 @@ mod tests {
         assert_eq!((get::<Owner>(&app, car).0, get::<Motion>(&app, car) == Motion::Guided), (CORE, false));
         assert!(app.world().get::<Seated>(driver).is_none());
         assert!(get::<Body>(&app, driver).at.distance(get::<Body>(&app, car).at) > 1.0);
+    }
+
+    #[test]
+    fn the_player_indicates_and_the_lamp_goes_out_after_the_turn() {
+        let mut app = plain(vec![]);
+        let car = car(&mut app, CORE, Vec3::new(2.6, 0.0, 0.0), 0.0, Motion::Still);
+        run(&mut app, 0.1);
+        keys(&mut app, &[Action::EnterCar], Vec2::ZERO);
+        run(&mut app, 4.0);
+        keys(&mut app, &[Action::SignalLeft], Vec2::Y);
+        run(&mut app, 2.0);
+        assert_eq!(get::<Vehicle>(&app, car).blinker, -1);
+        // To the left until it has turned enough, however long that takes, and then straight on.
+        for _ in 0..80 {
+            if get::<Body>(&app, car).yaw.abs() > 1.2 {
+                break;
+            }
+            keys(&mut app, &[], Vec2::new(-1.0, 0.4));
+            run(&mut app, 0.1);
+        }
+        assert_eq!(get::<Vehicle>(&app, car).blinker, -1, "still turning");
+        keys(&mut app, &[], Vec2::ZERO);
+        run(&mut app, 0.1);
+        assert_eq!(get::<Vehicle>(&app, car).blinker, 0);
+        keys(&mut app, &[Action::Hazards], Vec2::ZERO);
+        run(&mut app, 3.0);
+        assert_eq!(get::<Vehicle>(&app, car).blinker, 2);
+    }
+
+    #[test]
+    fn a_look_behind_turns_the_picture_and_not_the_walker() {
+        let mut app = plain(vec![]);
+        // A new player looks along -z.
+        let me = me(&app);
+        run(&mut app, 0.2);
+        keys(&mut app, &[Action::LookBehind], Vec2::Y);
+        run(&mut app, 1.0);
+        assert!(app.world().resource::<View>().forward.z > 0.8, "{:?}", app.world().resource::<View>());
+        assert!(get::<Body>(&app, me).at.z < -0.8, "walks on");
+        keys(&mut app, &[], Vec2::ZERO);
+        run(&mut app, 0.1);
+        assert!(app.world().resource::<View>().forward.z < -0.8);
+    }
+
+    #[test]
+    fn the_camera_has_five_places_in_a_car_and_two_shoulders() {
+        let mut app = plain(vec![]);
+        let entity = car(&mut app, CORE, Vec3::new(2.6, 0.0, 0.0), 0.0, Motion::Still);
+        run(&mut app, 0.1);
+        keys(&mut app, &[Action::EnterCar], Vec2::ZERO);
+        run(&mut app, 4.0);
+        let mut off = Vec::new();
+        for _ in 0..5 {
+            keys(&mut app, &[], Vec2::ZERO);
+            run(&mut app, 1.5);
+            off.push(app.world().resource::<View>().eye.z - get::<Body>(&app, entity).at.z);
+            keys(&mut app, &[Action::Camera], Vec2::ZERO);
+            run(&mut app, 0.1);
+        }
+        let [normal, wide, bonnet, own, close] = off[..] else { panic!() };
+        assert!(wide < normal - 1.0 && normal < close - 0.5 && close < 0.0 && bonnet > 0.8, "{off:?}");
+        assert!(own > close + 1.0 && own < bonnet - 0.3 && own.abs() < 1.0, "on the seat: {off:?}");
+        let eye = &mut app.world_mut().resource_mut::<Game>().eye;
+        assert_eq!((eye.next_view(false, false, true), eye.left), ("LEFT SHOULDER", true));
+        assert_eq!((eye.next_view(false, false, true), eye.left), ("RIGHT SHOULDER", false));
+    }
+
+    #[test]
+    fn the_players_own_eyes_go_where_the_player_goes() {
+        let mut app = plain(vec![]);
+        let me = me(&app);
+        app.world_mut().resource_mut::<Game>().eye.on_foot = crate::game::OWN_ON_FOOT;
+        run(&mut app, 0.5);
+        // Sideways: the body keeps looking where the picture does. A new player looks along -z.
+        keys(&mut app, &[], Vec2::X);
+        run(&mut app, 1.0);
+        let (body, view) = (get::<Body>(&app, me), *app.world().resource::<View>());
+        let off = view.eye - body.at;
+        assert!(flat(off).length() < 0.2 && (off.y - 1.62).abs() < 0.05, "{off}");
+        assert!(body.at.x.abs() > 0.7 && Vec2::from_angle(body.yaw).dot(Vec2::from_angle(std::f32::consts::PI)) > 0.95, "{body:?}");
+        // In a car another view is chosen, and then the same.
+        let car = car(&mut app, CORE, body.at + Vec3::X * 2.6, 0.0, Motion::Still);
+        keys(&mut app, &[], Vec2::ZERO);
+        run(&mut app, 0.2);
+        keys(&mut app, &[Action::EnterCar], Vec2::ZERO);
+        run(&mut app, 4.2);
+        assert_eq!(get::<Seated>(&app, me).car, car);
+        assert!(app.world().resource::<Game>().eye.own.is_none());
+        app.world_mut().resource_mut::<Game>().eye.in_car = OWN_IN_CAR;
+        keys(&mut app, &[], Vec2::new(-0.6, 1.0));
+        run(&mut app, 2.0);
+        let game = app.world().resource::<Game>();
+        let (own, at) = (game.own_eyes().expect("at the wheel"), get::<Body>(&app, car));
+        assert!(own.wheel.is_some_and(|w| w.1 > 0.1), "to the left: {own:?}");
+        let seat = Quat::from_rotation_y(-at.yaw) * (own.eye - at.at);
+        assert!(seat.x > 0.1 && seat.x < 0.8 && (0.8..1.6).contains(&seat.y) && seat.z.abs() < 1.2, "the driver sits left: {seat}");
+    }
+
+    /// Beside a car that waits, from its right; the driver answers by their seed.
+    fn at_a_window(seed: u32) -> (App, Entity, Entity) {
+        let mut app = plain(vec![]);
+        let car = car(&mut app, "traffic", Vec3::new(1.6, 0.0, 0.0), 0.0, Motion::Guided);
+        let driver = someone(&mut app, Vec3::new(1.6, 0.0, 0.0), seed);
+        send(&mut app, GetIn { who: driver, car, seat: 0, force: false });
+        run(&mut app, 0.1);
+        assert!(app.world().resource::<Prompt>().text.contains("E  RIDE ALONG"), "{}", app.world().resource::<Prompt>().text);
+        keys(&mut app, &[Action::Interact], Vec2::ZERO);
+        run(&mut app, 0.1);
+        keys(&mut app, &[], Vec2::ZERO);
+        (app, car, driver)
+    }
+
+    #[test]
+    fn a_driver_takes_the_player_along_and_the_wheel_can_be_taken_over() {
+        let seed = (0..99).find(|s| passenger::agrees(*s, 0)).unwrap();
+        let (mut app, car, driver) = at_a_window(seed);
+        let me = me(&app);
+        run(&mut app, 4.0);
+        assert_eq!((get::<Seated>(&app, me).car, get::<Seated>(&app, me).seat), (car, 1));
+        assert_eq!(get::<Vehicle>(&app, car).seats[0], Some(driver), "the driver stays");
+        assert_eq!((get::<Owner>(&app, car).0, get::<Motion>(&app, car)), ("traffic", Motion::Guided), "and drives on");
+        assert!(app.world().resource::<Prompt>().text.contains("ASK TO STOP"));
+
+        app.world_mut().get_mut::<Vehicle>(car).unwrap().seats[0] = None;
+        run(&mut app, 0.1);
+        assert!(app.world().resource::<Prompt>().text.contains("TAKE THE WHEEL"));
+        keys(&mut app, &[Action::Interact], Vec2::ZERO);
+        run(&mut app, 0.2);
+        assert_eq!((get::<Seated>(&app, me).seat, get::<Vehicle>(&app, car).seats), (0, [Some(me), None, None, None]));
+        assert_eq!((get::<Owner>(&app, car).0, get::<Motion>(&app, car)), (CORE, Motion::Free));
+    }
+
+    #[test]
+    fn a_passenger_takes_the_wheel_from_a_dead_driver() {
+        let seed = (0..99).find(|s| passenger::agrees(*s, 0)).unwrap();
+        let (mut app, car, driver) = at_a_window(seed);
+        let me = me(&app);
+        run(&mut app, 4.0);
+        app.world_mut().entity_mut(driver).insert(Dead { since: 0.0, by: None });
+        run(&mut app, 0.1);
+        assert!(app.world().resource::<Prompt>().text.contains("TAKE THE WHEEL"));
+        keys(&mut app, &[Action::Interact], Vec2::ZERO);
+        run(&mut app, 0.2);
+        assert!(app.world().get::<Seated>(driver).is_none(), "out on the street");
+        assert_eq!((get::<Seated>(&app, me).seat, get::<Vehicle>(&app, car).seats), (0, [Some(me), None, None, None]));
+        assert_eq!((get::<Owner>(&app, car).0, get::<Motion>(&app, car)), (CORE, Motion::Free));
+    }
+
+    #[test]
+    fn a_driver_who_was_frightened_can_be_asked_to_stop_again() {
+        let seed = (0..99).find(|s| passenger::agrees(*s, 0)).unwrap();
+        let (mut app, car, _) = at_a_window(seed);
+        let me = me(&app);
+        run(&mut app, 4.0);
+        // The traffic moves the car; here only its speed matters.
+        let goes = |app: &mut App, speed: f32| {
+            app.world_mut().get_mut::<Body>(car).unwrap().velocity = Vec3::Z * speed;
+            run(app, 0.1);
+            app.world().resource::<Prompt>().text.contains("ASK TO STOP")
+        };
+        assert!(goes(&mut app, 8.0));
+        keys(&mut app, &[Action::Interact], Vec2::ZERO);
+        assert!(!goes(&mut app, 8.0) && !goes(&mut app, 3.0), "about to stop");
+        keys(&mut app, &[], Vec2::ZERO);
+        assert!(goes(&mut app, 6.0), "a shot: off again, and the hint is back");
+        keys(&mut app, &[Action::Interact], Vec2::ZERO);
+        assert!(!goes(&mut app, 2.0));
+        goes(&mut app, 0.0);
+        run(&mut app, 1.0);
+        assert!(app.world().get::<Seated>(me).is_none());
+    }
+
+    #[test]
+    fn a_passenger_is_let_out_and_another_driver_says_no() {
+        let seed = (0..99).find(|s| passenger::agrees(*s, 0)).unwrap();
+        let (mut app, _, _) = at_a_window(seed);
+        let me = me(&app);
+        run(&mut app, 4.0);
+        keys(&mut app, &[Action::Interact], Vec2::ZERO);
+        run(&mut app, 1.0);
+        assert!(app.world().get::<Seated>(me).is_none(), "asked to stop, and out");
+
+        let seed = (0..99).find(|s| !passenger::agrees(*s, 0)).unwrap();
+        let (mut app, _, _) = at_a_window(seed);
+        let me = self::me(&app);
+        run(&mut app, 3.0);
+        assert!(app.world().get::<Seated>(me).is_none());
+        assert!(!app.world().resource::<Prompt>().text.contains("RIDE ALONG"), "asked once is enough");
+    }
+
+    #[test]
+    fn the_key_does_what_the_player_reads() {
+        /// Another hint for the same key, as a call that can be stopped has, and how often its owner heard the key.
+        #[derive(Resource)]
+        struct Other(bool, usize);
+        fn other(mut other: ResMut<Other>, pressed: Res<Pressed>, mut prompt: ResMut<Prompt>) {
+            if other.0 {
+                prompt.offer(60, "E  STOP CALL");
+            }
+            other.1 += pressed.now(Action::Interact) as usize;
+        }
+        let seed = (0..99).find(|s| passenger::agrees(*s, 0)).unwrap();
+        for shown in [true, false] {
+            let mut app = plain(vec![]);
+            app.insert_resource(Other(shown, 0)).add_systems(Update, other.in_set(Phase::Think));
+            let me = me(&app);
+            let car = car(&mut app, "traffic", Vec3::new(1.6, 0.0, 0.0), 0.0, Motion::Guided);
+            let driver = someone(&mut app, Vec3::new(1.6, 0.0, 0.0), seed);
+            send(&mut app, GetIn { who: driver, car, seat: 0, force: false });
+            run(&mut app, 0.1);
+            keys(&mut app, &[Action::Interact], Vec2::ZERO);
+            run(&mut app, 0.1);
+            keys(&mut app, &[], Vec2::ZERO);
+            run(&mut app, 4.0);
+            assert_eq!(app.world().get::<Seated>(me).is_none(), shown, "the other hint was shown: {shown}");
+            assert_eq!(app.world().resource::<Other>().1, shown as usize);
+        }
+    }
+
+    #[test]
+    fn only_a_driver_of_the_traffic_is_asked_to_stop() {
+        for (owner, asked) in [("missions", false), ("traffic", true)] {
+            let mut app = plain(vec![]);
+            let me = me(&app);
+            let cab = car(&mut app, owner, Vec3::new(1.6, 0.0, 0.0), 0.0, Motion::Free);
+            let driver = someone(&mut app, Vec3::new(1.6, 0.0, 0.0), 5);
+            send(&mut app, GetIn { who: driver, car: cab, seat: 0, force: false });
+            send(&mut app, GetIn { who: me, car: cab, seat: 1, force: false });
+            run(&mut app, 4.0);
+            assert_eq!(get::<Seated>(&app, me).car, cab);
+            assert_eq!(app.world().resource::<Prompt>().text.contains("ASK TO STOP"), asked, "{owner}");
+            keys(&mut app, &[Action::Interact], Vec2::ZERO);
+            run(&mut app, 1.0);
+            assert_eq!(app.world().get::<Seated>(me).is_none(), asked, "{owner}");
+        }
+    }
+
+    #[test]
+    fn a_stunned_driver_lets_go_of_the_pedals() {
+        let mut app = plain(vec![]);
+        let cab = car(&mut app, "police", Vec3::new(30.0, 0.0, 0.0), 0.0, Motion::Free);
+        let driver = someone(&mut app, Vec3::new(31.6, 0.0, 0.0), 5);
+        send(&mut app, GetIn { who: driver, car: cab, seat: 0, force: false });
+        run(&mut app, 4.0);
+        assert_eq!(get::<Seated>(&app, driver).car, cab);
+        app.world_mut().get_mut::<Pedals>(cab).unwrap().drive = 1.0;
+        let after = |app: &mut App, act: Act, seconds: f32| {
+            *app.world_mut().get_mut::<Act>(driver).unwrap() = act;
+            run(app, seconds);
+            assert_eq!(get::<Act>(app, driver), act);
+            get::<Body>(app, cab).velocity.length()
+        };
+        let drives = after(&mut app, Act::Sit, 3.0);
+        let rolls = after(&mut app, Act::Limp, 2.0);
+        let again = after(&mut app, Act::Sit, 2.0);
+        assert!(drives > 5.0 && rolls < drives && again > rolls + 1.0, "{drives} {rolls} {again}");
     }
 
     /// Every way a theft can end once the driver nobody had seen is out on the street.
@@ -1130,6 +1792,34 @@ mod tests {
         assert_eq!((get::<Vehicle>(&app, car).seats[0], people(&mut app)), (Some(driver), before));
         assert_eq!((get::<Owner>(&app, car).0, get::<Motion>(&app, car)), ("traffic", Motion::Guided));
         assert!(app.world().resource::<Heard>().0.iter().any(|h| h.starts_with("GotIn") && h.contains("pulled_out: None")));
+    }
+
+    /// The police ask with `force`, so that a dead colleague does not keep the wheel.
+    #[test]
+    fn an_officer_who_gets_back_in_does_not_take_the_car_from_the_police() {
+        for fallen in [false, true] {
+            let mut app = plain(vec![]);
+            let car = car(&mut app, "police", Vec3::new(10.0, 0.0, 10.0), 0.0, Motion::Guided);
+            let officer = |app: &mut App, x: f32| {
+                let (entity, at) = (app.world_mut().spawn_empty().id(), Vec3::new(x, 0.0, 10.0));
+                send(app, MakePerson { entity, owner: "police", role: Role::Officer, seed: 5, at, yaw: 0.0 });
+                entity
+            };
+            let me = officer(&mut app, 12.2);
+            run(&mut app, 0.1);
+            if fallen {
+                let mate = officer(&mut app, 10.0);
+                run(&mut app, 0.1);
+                send(&mut app, GetIn { who: mate, car, seat: 0, force: false });
+                run(&mut app, 0.1);
+                assert_eq!(get::<Vehicle>(&app, car).seats[0], Some(mate));
+                app.world_mut().entity_mut(mate).insert(Dead { since: 0.0, by: None });
+            }
+            send(&mut app, GetIn { who: me, car, seat: 0, force: true });
+            run(&mut app, 6.0);
+            assert_eq!(get::<Vehicle>(&app, car).seats[0], Some(me), "fallen: {fallen}");
+            assert_eq!((get::<Owner>(&app, car).0, get::<Motion>(&app, car)), ("police", Motion::Guided), "fallen: {fallen}");
+        }
     }
 
     #[test]

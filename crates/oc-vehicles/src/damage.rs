@@ -83,6 +83,8 @@ pub struct Damage {
     pub tyres: Tyres,
     /// Goes up when the car looks different: rebuild the mesh and the skin.
     pub version: u32,
+    /// Plates that the workshop fitted: what is left of the damage of a shot, a crash or a blast. 1 without.
+    pub plating: f32,
 }
 
 impl Default for Damage {
@@ -101,6 +103,7 @@ impl Default for Damage {
             lamps: [false; 4],
             tyres: Tyres::default(),
             version: 0,
+            plating: 1.0,
         }
     }
 }
@@ -235,6 +238,18 @@ impl Damage {
         self.ignite();
     }
 
+    /// Seconds until the blast, if it burns.
+    pub fn blows_up_in(&self) -> Option<f32> {
+        self.on_fire().then(|| (self.fuse - self.fire).max(0.0))
+    }
+
+    /// If it burns, the blast is at least so many seconds away from now on. A fire that has longer keeps its time.
+    pub fn hold_off(&mut self, seconds: f32) {
+        if self.on_fire() {
+            self.fuse = self.fuse.max(self.fire + seconds);
+        }
+    }
+
     /// Ran into something, or was run into: `way` points into the body, `speed` is the change of its own speed.
     pub fn crash(&mut self, facts: &Facts, at: Vec3, way: Vec3, speed: f32) -> Vec<News> {
         let mut news = Vec::new();
@@ -246,7 +261,7 @@ impl Damage {
             self.version += 1;
         }
         let side = side_of(way);
-        self.wear(side, crash_cost(speed) * facts.armour);
+        self.wear(side, crash_cost(speed) * facts.armour * self.plating);
         self.shatter(facts, side, at, &mut news);
         news
     }
@@ -340,7 +355,7 @@ impl Damage {
         dent::add(&mut self.dents, Dent::small(at, way, 0.012));
         self.version += 1;
         let before = self.stage;
-        self.wear(side, amount * SHOT_SCALE * facts.armour);
+        self.wear(side, amount * SHOT_SCALE * facts.armour * self.plating);
         if self.stage == Stage::Fire && before < Stage::Fire {
             self.sparks = SPARKS;
             news.push(News::Fire);
@@ -350,13 +365,13 @@ impl Damage {
 
     /// Would an explosion of this strength set it alight?
     pub fn catches(&self, facts: &Facts, strength: f32) -> bool {
-        self.stage < Stage::Fire && strength * facts.armour >= LIGHTS
+        self.stage < Stage::Fire && strength * facts.armour * self.plating >= LIGHTS
     }
 
     /// The blast of another car: as [`Damage::blast`], but it only lights the car when `lit` says how many sparks that one
     /// passes on. Otherwise the car is battered, still drives, and starts no chain of its own if it burns later.
     pub fn blast_of_car(&mut self, facts: &Facts, from: Vec3, strength: f32, lit: Option<u8>) -> Vec<News> {
-        let force = strength * facts.armour;
+        let force = strength * facts.armour * self.plating;
         if self.stage == Stage::Wreck || force <= 0.0 {
             return Vec::new();
         }
@@ -377,7 +392,7 @@ impl Damage {
 
     /// An explosion of this strength at the car, 0 to 1.
     pub fn blast(&mut self, facts: &Facts, from: Vec3, strength: f32) -> Vec<News> {
-        let strength = strength * facts.armour;
+        let strength = strength * facts.armour * self.plating;
         if self.stage == Stage::Wreck || strength <= 0.0 {
             return Vec::new();
         }
@@ -544,10 +559,16 @@ pub fn worn_skin(skin: &[u8], damage: &Damage) -> Vec<u8> {
                 });
             }
         }
-        if (p[3] == 64 || p[3] == 32) && view < 2 {
-            // Picture left is the vehicle's right.
-            let lamp = view * 2 + usize::from(u < 32);
-            if damage.lamps[lamp] {
+        if p[3] == 64 || p[3] == 32 {
+            // Lamps reach round the corners and on top of the wings. Picture left of an end is the vehicle's right; from above that is
+            // the upper half. In the picture of the sides the front is on the right.
+            let end = usize::from(u < 64) * 2;
+            let broken = match view {
+                4 => damage.lamps[end + usize::from(v < 21)],
+                2 => damage.lamps[end] || damage.lamps[end + 1],
+                _ => damage.lamps[view * 2 + usize::from(u < 32)],
+            };
+            if broken {
                 p.copy_from_slice(&[24, 24, 27, 255]);
             }
         }
@@ -605,6 +626,25 @@ mod tests {
         slow.ignite_for(28.0);
         let (quick, slow) = (burn(quick), burn(slow));
         assert!((quick - FUSE).abs() < 0.3 && (slow - 28.0).abs() < 0.3, "{quick} {slow}");
+    }
+
+    #[test]
+    fn a_fire_can_be_held_off_but_never_hurried() {
+        let car = facts::of("mote_hatch");
+        let mut d = Damage::default();
+        d.hold_off(6.0);
+        assert!(d == Damage::default() && d.blows_up_in().is_none(), "nothing burns");
+        d.ignite();
+        d.step(car, 0.0, FUSE - 0.5);
+        d.hold_off(6.0);
+        assert!((d.blows_up_in().unwrap() - 6.0).abs() < 1e-3, "{d:?}");
+        assert!(d.step(car, 0.0, 5.9).is_empty() && d.step(car, 0.0, 0.2).contains(&News::Exploded));
+        d.hold_off(6.0);
+        assert!(d.stage == Stage::Wreck && d.blows_up_in().is_none(), "too late");
+        let mut slow = Damage::default();
+        slow.ignite_for(28.0);
+        slow.hold_off(6.0);
+        assert_eq!(slow.blows_up_in(), Some(28.0));
     }
 
     #[test]
@@ -685,6 +725,12 @@ mod tests {
         for (x, y, p) in [(10, 100, [246, 240, 214, 64]), (54, 100, [246, 240, 214, 64]), (66, 12, [42, 54, 70, 255])] {
             skin[(y * 128 + x) * 4..][..4].copy_from_slice(&p);
         }
+        // The same lamps from above, where the vehicle's left is below, and one end each of a side.
+        for (x, y, p) in
+            [(120, 46, [246, 240, 214, 64]), (120, 80, [246, 240, 214, 64]), (126, 20, [246, 240, 214, 64]), (1, 20, [186, 26, 24, 32])]
+        {
+            skin[(y * 128 + x) * 4..][..4].copy_from_slice(&p);
+        }
         let mut d = Damage::default();
         assert_eq!(worn_skin(&skin, &d), skin);
         d.lamps[0] = true;
@@ -693,6 +739,7 @@ mod tests {
         let alpha = |x: usize, y: usize| worn[(y * 128 + x) * 4 + 3];
         // The vehicle's left is on the right of the front view.
         assert!(alpha(54, 100) == 255 && alpha(10, 100) == 64);
+        assert!(alpha(120, 80) == 255 && alpha(120, 46) == 64 && alpha(126, 20) == 255 && alpha(1, 20) == 32);
         assert_ne!(worn[(12 * 128 + 66) * 4], 42);
     }
 }

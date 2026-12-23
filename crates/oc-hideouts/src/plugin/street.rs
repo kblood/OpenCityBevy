@@ -12,6 +12,8 @@ const SETS_OUT: f64 = 75.0;
 const APPROACH: f32 = 40.0;
 /// Held up so long, for instance by a red light, they get out; within a few steps of the place sooner.
 const HELD_UP: (f32, f32) = (8.0, 2.0);
+/// Slower than this they are held up: far off, where they are faster on foot than in a queue, and near the place.
+const CRAWL: (f32, f32) = (2.0, 0.7);
 /// They sit in the car at most so long; then they walk.
 const PATIENCE: f64 = 45.0;
 /// The hunters give up after this many seconds, or metres.
@@ -22,7 +24,7 @@ fn help(group: &Group) -> (&'static str, u32, [&'static str; 3]) {
     match group.id {
         "tide" => ("tolvan_box", 0x2c3e5a, ["pistol", "smg", "knife"]),
         "stewards" => ("halden_suv", 0xe8e8e2, ["pistol", "pistol", "bat"]),
-        _ => ("linden_saloon", 0xc9b78f, ["bat", "pistol", "bat"]),
+        _ => ("linden_saloon", 0xc9b78f, ["crowbar", "revolver", "bat"]),
     }
 }
 
@@ -41,6 +43,20 @@ pub(super) fn starts(drive: &[Vec2]) -> Vec<(Vec2, f32, usize)> {
     }
     all.reverse();
     all
+}
+
+/// Whether a car at `other` leaves room in the lane for one that turns up at `spot`. Those parked at the kerb stand beside it.
+pub(super) fn leaves_room(spot: Vec2, yaw: f32, other: Vec2) -> bool {
+    let (d, ahead) = (other - spot, Vec2::new(yaw.sin(), yaw.cos()));
+    d.dot(ahead).abs() > 8.0 || d.perp_dot(ahead).abs() > 2.4
+}
+
+/// How long the car has been held up by now, and whether that is enough. A few metres on in a queue do not make up for the wait.
+pub(super) fn waits(so_far: f32, speed: f32, to_go: f32, dt: f32) -> (f32, bool) {
+    let (slow, enough) = if to_go < 30.0 { (CRAWL.1, HELD_UP.1) } else { (CRAWL.0, HELD_UP.0) };
+    let crawls = speed < slow;
+    let long = if crawls { so_far + dt } else { (so_far - dt).max(0.0) };
+    (long, crawls && long > enough)
 }
 
 /// So far ahead on its way the car looks, and so far to see a bend coming.
@@ -87,8 +103,8 @@ pub(crate) fn rides(mut gangs: ResMut<Gangs>, a: Around, mut cars: Cars, folk: Q
             } else if now > ride.at {
                 let on_road = |(p, yaw, leg): (Vec2, f32, usize)| (Vec3::new(p.x, a.solids().ground(p, 1.0, 0.0), p.y), yaw, leg);
                 let me = a.me.single().map_or(Vec3::MAX, |m| m.1.at);
-                let room = |p: Vec3| p.distance(me) > 30.0 && cars.iter().all(|c| flat(c.0.at - p).length() > 7.0);
-                let Some((spot, yaw, leg)) = starts(&l.drive).into_iter().map(on_road).find(|s| room(s.0) && a.hidden(s.0)) else {
+                let room = |p: Vec3, yaw: f32| p.distance(me) > 30.0 && cars.iter().all(|c| leaves_room(flat(p), yaw, flat(c.0.at)));
+                let Some((spot, yaw, leg)) = starts(&l.drive).into_iter().map(on_road).find(|s| room(s.0, s.1) && a.hidden(s.0)) else {
                     continue;
                 };
                 let entity = out.commands.spawn_empty().id();
@@ -141,10 +157,10 @@ pub(crate) fn rides(mut gangs: ResMut<Gangs>, a: Around, mut cars: Cars, folk: Q
         };
         let others = cars.iter().any(|c| blocks(c.0.at) && flat(c.0.at).distance(at) > 0.5);
         let blocked = others || a.me.single().is_ok_and(|m| blocks(m.1.at));
-        ride.held_up = if since > 5.0 && speed < 0.7 { ride.held_up + a.clock.dt } else { 0.0 };
+        let (held_up, enough) = if since > 5.0 { waits(ride.held_up, speed, at.distance(l.drive[last]), a.clock.dt) } else { (0.0, false) };
+        ride.held_up = held_up;
         let there = ride.leg == last && at.distance(l.drive[last]) < 3.0 && since > 1.0;
-        let enough = if at.distance(l.drive[last]) < 30.0 { HELD_UP.1 } else { HELD_UP.0 };
-        if gone || there || ride.held_up > enough || since > PATIENCE {
+        if gone || there || enough || since > PATIENCE {
             ride.out = true;
         }
         if let Ok((_, _, Some(mut pedals))) = cars.get_mut(car) {
@@ -209,6 +225,7 @@ pub(crate) fn hunt(mut gangs: ResMut<Gangs>, a: Around, mut folk: Query<Folk, (W
                 h.said = Some(now);
                 let text = pick(group.lines.hunt, g.dice.roll()).unwrap_or_default().into();
                 out.say.write(Say { who: group.name.into(), text, seconds: 3.0, kind: Spoken::Street });
+                out.voice(Some(soul.entity), Cue::Threat);
             }
             let reach = if gun(soul.weapon) { 17.0 } else { 1.9 };
             // A word first, so that the player can turn round.

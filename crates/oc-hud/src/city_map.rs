@@ -20,9 +20,11 @@ const HOUSE: u8 = 7;
 const ROAD: u8 = 8;
 const LINE: u8 = 12;
 const PAD: u8 = 13;
+/// Lines of public transport, drawn as strokes over everything.
+const BUS: u8 = 14;
 
 /// What the dots of a [`Level`] are painted with.
-pub const COLOURS: [Ink; 14] = [
+pub const COLOURS: [Ink; 17] = [
     [16, 22, 32, 255],
     [24, 58, 92, 255],
     [36, 52, 42, 255],
@@ -37,6 +39,9 @@ pub const COLOURS: [Ink; 14] = [
     [150, 170, 178, 255],
     [214, 220, 214, 255],
     PAD_INK,
+    [226, 150, 84, 255],
+    [92, 196, 204, 255],
+    [150, 178, 226, 255],
 ];
 pub const PAD_INK: Ink = [128, 206, 178, 255];
 /// Road classes of the export: arterial, downtown, collector, local, alley.
@@ -63,6 +68,10 @@ pub enum Ground {
     Line,
     /// Where helicopters land.
     Pad,
+    /// A bus line, the hanging tram and the way of the ferry.
+    Bus,
+    Rail,
+    Ferry,
 }
 impl Ground {
     fn kind(self) -> u8 {
@@ -77,6 +86,9 @@ impl Ground {
             Ground::Runway => ROAD + 2,
             Ground::Line => LINE,
             Ground::Pad => PAD,
+            Ground::Bus => BUS,
+            Ground::Rail => BUS + 1,
+            Ground::Ferry => BUS + 2,
         }
     }
 }

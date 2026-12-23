@@ -1,0 +1,23 @@
+# The police work together, by day: a marked car first, then the plain one.
+#   node scripts/smoke.mjs --play scripts/play/tactics.txt --out test-results/tactics
+# Look at: 1 the first car; 2 the plain grey one, without a mark on the map until its crew is out.
+# The others: tactics-night (torches), tactics-team (four stars), tactics-chase (boxed in and nudged), tactics-dog, tactics-guard.
+title off
+wait 2
+tap backspace 3
+hour 14
+weather clear
+guard
+place 250 256 0
+wait 2
+stars 2
+roam 75 police_saloon
+near police_saloon 9
+gaze police_saloon 1.5
+shot tactics-1-first-car
+place 250 256 0
+roam 75 police:linden_saloon
+near police:linden_saloon 9
+gaze police:linden_saloon 1.5
+shot tactics-2-plain-car
+state

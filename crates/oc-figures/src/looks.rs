@@ -1,6 +1,9 @@
 //! Who a person is to the eye: size, age, hair and clothes, all from the role and a seed. Soldiers and gangs bring their own colours.
 
-use crate::sculpt::{rgb, shade};
+use crate::{
+    more::{Feet, More},
+    sculpt::{rgb, shade},
+};
 
 /// The roles of the contract, as far as clothes know them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,6 +32,12 @@ pub enum Cut {
     Ponytail,
     Bun,
     Afro,
+    /// A crest from the brow to the neck.
+    Mohawk,
+    /// Shaved over one ear, long over the other.
+    Sidecut,
+    Braids,
+    Topknot,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,6 +50,11 @@ pub enum HatShape {
     /// Round and low over the ears, with a cloth cover and a band.
     Field,
     Sun,
+    Bucket,
+    /// Wide and flat with a short peak.
+    Flat,
+    /// Felt, with a brim all round.
+    Brimmed,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Hat {
@@ -52,6 +66,11 @@ pub struct Hat {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Top {
     Tee,
+    /// A tee with a collar.
+    Polo,
+    Sweater,
+    /// Thin and close, with long sleeves.
+    Swim,
     Tank,
     /// Tucked in, long sleeves, a collar.
     Shirt,
@@ -117,6 +136,7 @@ pub struct Looks {
     pub extra: Option<(Extra, u32)>,
     /// Steps a little longer or shorter than others.
     pub gait: f32,
+    pub more: More,
 }
 
 /// What a soldier wears, on whoever has it. All colours are `0xrrggbb`; there is no insignia, only a dash and a dot in `trim`.
@@ -267,6 +287,44 @@ impl Looks {
         }
     }
 
+    /// The same person dressed for snow: thin things and suits make room for a coat, a jacket, a hood or wool, nobody shows a leg, and
+    /// most have bright wool on the head and round the neck, which one sees from across the street.
+    pub fn in_winter_clothes(self) -> Looks {
+        const WOOL: [u32; 7] = [0xc23b32, 0xe0b23c, 0x2f7fa0, 0xe9e2cf, 0x3f8a55, 0x8a4a86, 0x2c323c];
+        const WARM: [u32; 8] = [0x8a6f4c, 0x46505c, 0x2c323c, 0x7a3b3b, 0x55614a, 0xc2b08c, 0x33405a, 0x9a3550];
+        let pick = (self.cloth ^ (self.cloth >> 9) ^ (self.leg_cloth >> 3)) as usize;
+        let thin = matches!(self.top, Top::Tee | Top::Polo | Top::Tank | Top::Swim | Top::Shirt | Top::Dress);
+        let top = match self.top {
+            _ if thin => [Top::Coat, Top::Jacket, Top::Coat, Top::Hoodie, Top::Sweater, Top::Coat, Top::Jacket][pick % 7],
+            Top::Suit => Top::Coat,
+            other => other,
+        };
+        // Wool and hoods come in the colour they had on; over a coat's collar that shows as the shirt.
+        let cloth = if thin && matches!(top, Top::Coat | Top::Jacket) { WARM[pick / 5 % WARM.len()] } else { self.cloth };
+        let wool = |k: usize| WOOL[(pick / 7 + k) % WOOL.len()];
+        let hat = match self.hat {
+            Some(h) if h.shape == HatShape::Beanie => Some(h),
+            _ if !(pick / 49).is_multiple_of(8) => Some(Hat { shape: HatShape::Beanie, colour: wool(0), band: wool(0) }),
+            _ => None,
+        };
+        Looks {
+            hat,
+            top,
+            cloth,
+            under: if thin { self.cloth } else { self.under },
+            trim: if thin { cloth } else { self.trim },
+            legs: Legs::Trousers,
+            leg_cloth: if self.legs == Legs::Trousers { self.leg_cloth } else { PLAINS[pick % PLAINS.len()] },
+            more: More {
+                feet: Feet::default(),
+                scarf: (!(pick / 11).is_multiple_of(4)).then(|| wool(3)),
+                gloves: Some(0x2a2b30),
+                ..self.more
+            },
+            ..self
+        }
+    }
+
     /// The same person in the colours of a gang, all of a gang alike: bare heads go with a jacket and tie, a bright hat is the cap
     /// to a work shirt, a dark one the beanie to a hood.
     pub fn in_colours(self, top: u32, legs: u32, hat: Option<u32>) -> Looks {
@@ -354,6 +412,7 @@ fn anybody(d: &mut Dice) -> Looks {
         sole: 0,
         extra: None,
         gait: d.between(0.94, 1.06),
+        more: More::default(),
     };
     (l.shoe, l.sole) = d.of(&SHOES);
     match top {
@@ -413,6 +472,7 @@ fn player(seed: u32, d: &mut Dice) -> Looks {
         sole: 0xd8d4c8,
         extra: None,
         gait: 1.0,
+        more: More::default(),
     };
     if seed != 0 {
         l.top = d.of(&[Top::Jacket, Top::Tee, Top::Hoodie, Top::Shirt, Top::Suit, Top::Vest, Top::Coat, Top::Tank]);

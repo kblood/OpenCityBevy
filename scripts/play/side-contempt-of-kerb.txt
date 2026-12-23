@@ -1,0 +1,24 @@
+# Honoria Thwaite 1, Contempt of Kerb: the coupe off the pavement, its owner behind, and to the police station.
+wait 2
+tap backspace 3
+weather clear
+hour 14
+guard
+mission contempt-of-kerb
+wait 2
+shot start
+onto 60 coupe off the pavement
+board vireo_coupe 40
+reach 10 shake off the owner
+wait 2
+shot owner-behind
+state
+# Set down before the car park, with the owner left behind in traffic.
+hop 90 hand in the coupe
+shot shaken-off
+hop 90 call the judge
+shot station
+won 90
+wait 3
+shot paid
+state

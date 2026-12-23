@@ -22,8 +22,8 @@ use crate::{
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_city::collide::World as Solids;
 use oc_contract::{
-    Act, Alarm, Attack, Body, Clock, Dead, Dice, Effect, Fired, Fx, GetIn, GetOut, GiveWeapon, Health, Hurt, Keeper, MakeCar, MakePerson,
-    Motion, Notice, Person, Phase, PlaySound, Player, Release, Role, Say, Seated, Spoken, Town, Vehicle,
+    Act, Alarm, Attack, Body, Clock, Cue, Dead, Dice, Effect, Fired, Fx, GetIn, GetOut, GiveWeapon, Health, Hurt, Keeper, MakeCar,
+    MakePerson, Motion, Notice, Person, Phase, PlaySound, Player, Release, Role, Say, Seated, Shines, Spoken, Town, Utter, Vehicle,
 };
 use std::collections::BTreeMap;
 
@@ -53,7 +53,10 @@ impl Plugin for ArmyPlugin {
         app.init_resource::<Army>()
             .init_resource::<ClosedLanes>()
             .init_resource::<DepotRules>()
+            .init_resource::<wants::Smokes>()
+            .init_resource::<wants::Concealed>()
             .init_resource::<wants::ArmyFront>()
+            .add_message::<Utter>()
             .add_message::<wants::SetStars>()
             .add_message::<wants::Spotted>()
             .add_message::<wants::Blocks>()
@@ -85,11 +88,18 @@ struct Mark {
     car: Option<Entity>,
     gave_up: bool,
     dead: bool,
+    hides: wants::Concealed,
+    /// The lamp on their gun burns.
+    shines: bool,
 }
 impl Mark {
     /// Where to aim.
     fn chest(&self) -> Vec3 {
         self.at + Vec3::Y * if self.car.is_some() { 0.9 } else { 1.15 }
+    }
+    /// Too deep under water for somebody who looks from `eye`.
+    fn sunk(&self, eye: Vec3) -> bool {
+        self.hides.under_water && eye.distance(self.chest()) > crate::UNDER
     }
 }
 #[derive(Clone, Copy, Debug)]
@@ -106,6 +116,7 @@ struct CarSeen {
     plan: Plan,
     velocity: Vec2,
     y: f32,
+    height: f32,
 }
 
 #[derive(Default)]
@@ -160,6 +171,8 @@ struct Army {
     block: Option<Standing>,
     /// Smoke: where, since when, how wide now.
     smokes: Vec<(Vec3, f64, f32)>,
+    /// Smoke of others: middle, radius.
+    haze: Vec<(Vec3, f32)>,
     /// Who takes aimed shots now, and when last.
     aimed: Vec<(Entity, f64)>,
     /// Damage to the helicopter since it last looked.
@@ -204,6 +217,7 @@ impl Default for Army {
             column: (0, None),
             block: None,
             smokes: vec![],
+            haze: vec![],
             aimed: vec![],
             heli_hurt: 0.0,
             boom: Boom::Shut,
@@ -242,11 +256,12 @@ impl Army {
     fn sight(&self, solids: &Solids, a: Vec3, b: Vec3) -> bool {
         let way = b - a;
         let far = way.length();
-        let clear = |c: &(Vec3, f64, f32)| {
-            let t = ((c.0 - a).dot(way) / way.length_squared().max(1e-3)).clamp(0.0, 1.0);
-            c.0.distance(a + way * t) > c.2 * 0.8
+        let clear = |at: Vec3, size: f32| {
+            let t = ((at - a).dot(way) / way.length_squared().max(1e-3)).clamp(0.0, 1.0);
+            at.distance(a + way * t) > size * 0.8
         };
-        self.smokes.iter().all(clear) && (far < 0.4 || solids.sweep(a, way / far, far, 0.05) >= far - 0.35)
+        let open = self.smokes.iter().all(|s| clear(s.0, s.2)) && self.haze.iter().all(|s| clear(s.0, s.1));
+        open && (far < 0.4 || solids.sweep(a, way / far, far, 0.05) >= far - 0.35)
     }
     /// Everybody on foot who is neither `me` nor the player.
     fn others(&self, me: Entity) -> impl Iterator<Item = Vec2> + '_ {
@@ -256,6 +271,11 @@ impl Army {
     /// Whether `me` may fire from `a` at `b`: nobody else in the line, and nobody who has hold of the target.
     fn free_line(&self, me: Entity, a: Vec2, b: Vec2, wide: f32, cone: f32) -> bool {
         guns::clear_of(a, b, self.others(me), wide, cone) && self.others(me).all(|o| o.distance(b) > guns::HOLD)
+    }
+    /// Whether no vehicle keeps a rifle's round on the way from `a` to `b`. The player's own does not count: its door is worth a shot.
+    fn past_cars(&self, a: Vec3, b: Vec3) -> bool {
+        let own = self.mark.and_then(|m| m.car);
+        !self.cars.iter().any(|c| Some(c.who) != own && guns::stops(&c.plan, c.y, c.height, a, b))
     }
     /// What a round can hit, but for the vehicle that fires it.
     fn targets(&self, me: Entity) -> Vec<guns::Mark<Entity>> {
@@ -330,6 +350,8 @@ struct Trooper {
     blocked: Option<f64>,
     aside_at: f64,
     holds: f64,
+    /// Where they last got on in a fight, and for how long they have tried to get further since.
+    tried: (Vec2, f32),
     /// Where to stand until the player is near.
     post: Option<Vec2>,
     /// Which point of a guard's round is next, and until when to stand there.
@@ -370,6 +392,7 @@ struct Out<'w> {
 }
 #[derive(SystemParam)]
 struct More<'w> {
+    utter: MessageWriter<'w, Utter>,
     hurt: MessageWriter<'w, Hurt>,
     fired: MessageWriter<'w, Fired>,
     effect: MessageWriter<'w, Effect>,
@@ -392,11 +415,22 @@ impl Out<'_> {
     fn warn(&mut self, who: &str, text: &str) {
         self.say.write(Say { who: who.into(), text: text.into(), seconds: 2.5, kind: Spoken::Warning });
     }
-    fn cry(&mut self, p: &mut Army, cry: Cry, now: f64) {
+    /// Whose voice the words beside it have. An aircraft speaks through its loudspeaker.
+    fn voice(&mut self, who: Option<Entity>, what: Cue) {
+        if let Some(who) = who {
+            self.more.utter.write(Utter { who, what });
+        }
+    }
+    fn cry(&mut self, p: &mut Army, who: Option<Entity>, cry: Cry, now: f64) {
         if now >= p.next_say || cry == Cry::Warn {
             p.next_say = now + 1.4;
-            let n = p.dice.roll();
-            if cry == Cry::Warn { self.warn("Soldier", cry.words(n)) } else { self.say("Soldier", cry.words(n)) }
+            let words = cry.words(p.dice.roll());
+            if cry == Cry::Warn {
+                self.warn("Soldier", words);
+                self.voice(who, if words.contains("or we") { Cue::LastWarning } else { Cue::Drop });
+            } else {
+                self.say("Soldier", words);
+            }
         }
     }
     fn noise(&mut self, name: &str, at: Vec3) {
@@ -445,6 +479,7 @@ fn make_soldier(
         blocked: None,
         aside_at: f64::NEG_INFINITY,
         holds: f64::NEG_INFINITY,
+        tried: (Vec2::ZERO, 0.0),
         post: None,
         leg: 0,
         wait: 0.0,
@@ -535,19 +570,30 @@ fn door(kind: Kind, plan: &Plan, seat: u8) -> Vec2 {
 
 /// Whether a vehicle fits there, free of walls and others, where the player cannot see it appear.
 fn vacant(p: &Army, solids: &Solids, view: (Vec3, Vec3), at: Vec2, yaw: f32, kind: Kind) -> bool {
-    let size = kind.facts().size;
-    !crate::in_picture(view.0, view.1, at, 300.0)
-        && p.cars.iter().all(|c| c.plan.at.distance(at) > 9.0)
-        && p.folk.iter().all(|f| f.car.is_some() || flat(f.at).distance(at) > 4.0)
-        && solids.rect_contact(at, crate::ahead(yaw), Vec2::new(size.x, size.z) / 2.0 + 0.1, 0.35, 1.5).is_none()
+    hindrance(p, solids, view, at, yaw, kind).is_none()
+}
+
+/// What keeps a vehicle from appearing there.
+fn hindrance(p: &Army, solids: &Solids, view: (Vec3, Vec3), at: Vec2, yaw: f32, kind: Kind) -> Option<&'static str> {
+    let half = Vec2::new(kind.facts().size.x, kind.facts().size.z) / 2.0 + 0.1;
+    if crate::in_picture(view.0, view.1, at, 300.0) {
+        Some("in the picture")
+    } else if p.cars.iter().any(|c| c.plan.at.distance(at) <= 9.0) {
+        Some("cars")
+    } else if p.folk.iter().any(|f| f.car.is_none() && flat(f.at).distance(at) <= 4.0) {
+        Some("people")
+    } else {
+        solids.rect_contact(at, crate::ahead(yaw), half, 0.35, 1.5).map(|_| "walls or trees")
+    }
 }
 
 /// Reads the graph once, and takes a picture of everybody for this frame's systems.
 fn observe(
     town: Res<Town>,
+    hides: Res<wants::Concealed>,
     mut army: ResMut<Army>,
     mut out: Out,
-    people: Query<(Entity, &Body, &Person, Has<Dead>, Option<&Seated>, Option<&Act>, Has<Player>)>,
+    people: Query<(Entity, &Body, &Person, Has<Dead>, Option<&Seated>, Option<&Act>, Has<Player>, Has<Shines>)>,
     cars: Query<(Entity, &Body), With<Vehicle>>,
 ) {
     let p = &mut *army;
@@ -569,17 +615,18 @@ fn observe(
         plan: Plan { at: flat(body.at), yaw: body.yaw, half: Vec2::new(body.half.x, body.half.z) },
         velocity: flat(body.velocity),
         y: body.at.y,
+        height: body.half.y * 2.0,
     }));
     p.folk.clear();
     p.mark = None;
-    for (who, body, person, dead, seated, act, player) in &people {
+    for (who, body, person, dead, seated, act, player, shines) in &people {
         // Somebody in a car is where the car is.
         let car = seated.map(|s| s.car);
         let ride = car.and_then(|c| cars.get(c).ok()).map_or(body, |c| c.1);
         p.folk.push(Folk { who, at: ride.at, role: person.role, dead, car });
         if player {
             let gave_up = act.is_some_and(|a| matches!(a, Act::HandsUp | Act::Cuffed));
-            p.mark = Some(Mark { who, at: ride.at, velocity: flat(ride.velocity), car, gave_up, dead });
+            p.mark = Some(Mark { who, at: ride.at, velocity: flat(ride.velocity), car, gave_up, dead, hides: *hides, shines });
         }
     }
 }

@@ -1,0 +1,95 @@
+# The birds of the streets, each from near through the phone's camera, and where it sits in sight; then somebody runs, shoots, and it rains. 2 to 3 minutes.
+#   node scripts/smoke.mjs --play scripts/play/birds-street.txt --limit 260 --out test-results/birds-street
+wait 2
+tap backspace 3
+title off
+weather clear
+guard
+hour 9
+cash 100
+# A street in the east with a cardinal, a hawk, parrots and sparrows in its trees.
+place 404.55 -198.3 0
+wait 3
+state
+# Somebody may be calling: that is turned down first.
+tap t
+until menu 3
+tap backspace 2
+until nomenu 3
+tap t
+until menu 3
+choose camera
+until nomenu 3
+wait 0.6
+wheel 4
+# The hawk first: after half a minute it goes up by itself.
+bird hawk sits 13
+shot 03-hawk
+bird cardinal sits 10
+shot 01-cardinal
+bird parrot sits 10
+shot 02-parrot
+# Another one, with jays, crows and starlings.
+place -180.8 -454.6 0
+wait 3
+bird jay 10
+tap t
+until menu 3
+tap backspace 2
+until nomenu 3
+tap t
+until menu 3
+choose camera
+until nomenu 3
+wait 0.6
+wheel 4
+bird jay sits 10
+shot 04-jay
+bird starling sits 11
+shot 05-starling-by-day
+bird sparrow sits 11
+shot 06-sparrow
+# By now the crows are done with chasing a hawk, if there was one.
+wait 6
+bird crow sits 11
+shot 07-crow
+tap t
+until menu 3
+tap backspace 2
+until nomenu 3
+# Older neighbours: the pigeons on the ground.
+animal pigeon 5
+wait 1
+animal pigeon
+shot 08-pigeon
+# They go up from somebody who runs, and come down again.
+bird sparrow 7
+wait 2
+bird sparrow
+shot 09-before-the-run
+hold w+shift 1.2
+bird sparrow
+shot 10-they-go-up
+wait 8
+bird sparrow sits 8
+shot 11-settled-again
+# A shot: everything up.
+bird crow 11
+wait 1.5
+bird crow
+give pistol 12
+fire 0.3
+wait 0.6
+bird crow
+shot 12-after-a-shot
+heal
+stars 0
+# Rain: they come down again after the shot, and sit with their feathers up.
+weather rain
+wait 7
+stars 0
+bird sparrow sits 8
+shot 13-rain
+weather clear
+frames 6 birds-street
+state

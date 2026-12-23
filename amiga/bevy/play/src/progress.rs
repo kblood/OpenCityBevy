@@ -28,7 +28,8 @@ impl Progress {
         Progress { began: now, file, turns: 0, ready: false, last: (0, now) }
     }
     pub fn say(&self, text: &str) {
-        let line = format!("{:7.1} s  {text}", self.began.elapsed().as_secs_f32());
+        let (held, most) = held();
+        let line = format!("{:7.1} s {:4} {:4} MB  {text}", self.began.elapsed().as_secs_f32(), held >> 20, most >> 20);
         eprintln!("{line}");
         if self.file
             && let Ok(mut f) = std::fs::OpenOptions::new().append(true).create(true).open(beside("steps.txt"))
@@ -49,13 +50,20 @@ pub fn mark(app: &mut App) {
 }
 
 /// Runs at the end of every turn of the game's loop.
-pub fn watch(mut p: ResMut<Progress>, loader: Option<Res<Loader>>, game: Option<Res<Game>>, picture: Res<Picture>) {
+pub fn watch(
+    mut p: ResMut<Progress>,
+    loader: Option<Res<Loader>>,
+    game: Option<Res<Game>>,
+    picture: Res<Picture>,
+    mut exit: MessageWriter<AppExit>,
+) {
     p.turns += 1;
     if p.turns == 1 {
         p.say("first turn done; the city is being read");
     }
     if let Some(error) = loader.and_then(|l| l.error.clone()) {
         p.say(&format!("the city cannot be read: {error}"));
+        exit.write(AppExit::error());
     }
     if !p.ready && game.is_some_and(|g| g.ready) {
         p.ready = true;

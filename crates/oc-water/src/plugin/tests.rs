@@ -20,6 +20,7 @@ struct Heard {
     pulled: usize,
     harm: f32,
     paid: i64,
+    beats: usize,
 }
 
 /// The player stands on the first pontoon beside their rowing boat.
@@ -61,8 +62,13 @@ fn app() -> (App, Entity) {
         .add_systems(Update, make.after(Phase::Think).before(Phase::Move))
         .add_systems(
             PostUpdate,
-            |mut i: MessageReader<GotIn>, mut h: MessageReader<Hurt>, mut p: MessageReader<Pay>, mut heard: ResMut<Heard>| {
+            |mut i: MessageReader<GotIn>,
+             mut h: MessageReader<Hurt>,
+             mut p: MessageReader<Pay>,
+             mut s: MessageReader<PlaySound>,
+             mut heard: ResMut<Heard>| {
                 heard.paid += p.read().map(|p| p.amount).sum::<i64>();
+                heard.beats += s.read().filter(|s| s.name == "heartbeat").count();
                 heard.pulled += i.read().filter(|g| g.pulled_out.is_some()).count();
                 heard.harm += h.read().map(|h| h.amount).sum::<f32>();
             },
@@ -143,6 +149,16 @@ fn a_skipper_gives_a_ride_and_is_thrown_out_and_swims_ashore() {
     // By the harbour wall, a short way from a ladder and clear of the pontoons: beside one the skipper only steps onto it.
     app.world_mut().write_message(Teleport { who: car, at: Vec3::new(622.0, SEA, 200.0), yaw: 0.0 });
     app.world_mut().get_mut::<Body>(me).unwrap().at = Vec3::new(619.5, SEA, 200.0);
+    // A public boat takes nobody along whom the police are after.
+    app.world_mut().entity_mut(car).insert(Lawful);
+    app.insert_resource(Wanted { stars: 1, ..default() });
+    // The boat is there after the first frame, and the hint looks before that.
+    run(&mut app, 2);
+    assert!(app.world().resource::<Prompt>().text.starts_with("F  TAKE OVER THE"));
+    press(&mut app, Action::Interact);
+    run(&mut app, 1);
+    assert!(app.world().get::<Seated>(me).is_none() && !app.world().resource::<Prompt>().text.contains("RIDE ALONG"));
+    app.insert_resource(Wanted::default());
     // First the ordinary way: a ride along, and the skipper stays at the helm.
     run(&mut app, 1);
     press(&mut app, Action::Interact);
@@ -158,6 +174,27 @@ fn a_skipper_gives_a_ride_and_is_thrown_out_and_swims_ashore() {
     assert!(app.world().get::<Swimmer>(skipper).is_none(), "still in the water at {}", body(&app, skipper).at);
     assert!(body(&app, skipper).at.y > -0.1);
     assert_eq!(app.world().resource::<Heard>().harm, 0.0);
+}
+
+#[test]
+fn a_boat_whose_skipper_is_shot_falls_silent_and_is_cleared_away_with_them() {
+    let (mut app, me) = app();
+    run(&mut app, 30 * 3);
+    let on_round = |b: &(Entity, Craft, Vehicle)| b.2.model == "cormorant_trawler" && b.1.course.is_some();
+    let (car, _, vehicle) = boats(&mut app).into_iter().find(on_round).unwrap();
+    let skipper = vehicle.seats[0].expect("a skipper");
+    assert!(app.world().get::<Drone>(car).is_some());
+
+    app.world_mut().get_mut::<Body>(me).unwrap().at = body(&app, car).at + Vec3::new(60.0, 30.0, 0.0);
+    app.world_mut().entity_mut(skipper).insert(Dead { since: 0.0, by: None });
+    run(&mut app, 45);
+    assert!(app.world().get::<Drone>(car).is_none(), "nobody holds the throttle");
+    assert_eq!(app.world().get::<Vehicle>(car).unwrap().seats[0], Some(skipper), "not taken away in view");
+
+    app.world_mut().get_mut::<Body>(me).unwrap().at = Vec3::new(-1500.0, 5.0, -1500.0);
+    run(&mut app, 30 * 6);
+    assert!(app.world().get_entity(car).is_err() && app.world().get_entity(skipper).is_err());
+    assert_eq!(boats(&mut app).iter().filter(|b| on_round(b)).count(), 1, "another sails the round");
 }
 
 #[test]
@@ -304,4 +341,62 @@ fn a_find_is_taken_with_a_key_paid_for_once_and_stays_away_after_loading() {
     app.world_mut().write_message(Restored);
     run(&mut app, 2);
     assert_eq!(*app.world().resource::<Dive>(), Dive::default());
+}
+
+/// The murk is laid on last, on top of what quality, outlines and the camera's filters have put into the same rows.
+#[test]
+fn the_murk_leaves_alone_what_is_not_its_own() {
+    let mut rows = [Vec4::splat(0.5); LOOK];
+    (rows[8].w, rows[15].w, rows[27].w, rows[2].w, rows[3].w) = (2.0, 1.0, 6.0, 77.0, 1.0);
+    let before = rows;
+    Murk::default().dim(&mut rows);
+    assert_eq!(rows, before, "in the air there is none");
+    Murk { deep: Some(6.0), lamp: Some((Vec3::ONE, Vec3::Z)), want: 0.0 }.dim(&mut rows);
+    let own = |rows: &[Vec4; LOOK]| [rows[8].w, rows[15].w, rows[27].w, rows[2].w, rows[3].w];
+    assert_eq!(own(&rows), own(&before), "the lamp shines, and the picture costs what it did");
+    assert!(rows[8].truncate() == Vec3::Z && rows[4].w <= CLEAR);
+    assert_eq!((rows[4].truncate(), rows[11].w), (rows[5].truncate(), 0.0), "one colour all round, no low sun in it");
+}
+
+#[test]
+fn the_free_camera_dives_and_comes_up_while_time_stands_still() {
+    let (mut app, _) = app();
+    // As core has it: in a pause only the start and the end of a frame run.
+    app.configure_sets(Update, Phase::React.run_if(|clock: Res<Clock>| clock.dt > 0.0));
+    app.world_mut().resource_mut::<Clock>().dt = 0.0;
+    for (y, under) in [(SEA + 6.0, false), (SEA - 3.0, true), (SEA + 6.0, false)] {
+        app.world_mut().resource_mut::<View>().eye = Vec3::new(900.0, y, 100.0);
+        app.update();
+        assert_eq!(app.world().resource::<Murk>().deep.is_some(), under, "at {y}");
+    }
+}
+
+#[test]
+fn the_last_breath_is_heard_and_seen_and_the_moray_bites() {
+    let (mut app, me) = app();
+    let below = |app: &mut App, at: Vec3, breath: f32| {
+        app.world_mut().get_mut::<Body>(me).unwrap().at = at;
+        app.world_mut().resource_mut::<View>().eye = at + Vec3::new(0.0, 1.6, -2.0);
+        app.world_mut().entity_mut(me).insert(Swimmer { way: Way::Under, breath, ..default() });
+        let before = app.world().resource::<below::Air>().bubbles.len();
+        run(app, 60);
+        let murk = *app.world().resource::<Murk>();
+        (app.world().resource::<below::Air>().bubbles.len() - before, app.world().resource::<Heard>().beats, murk.want)
+    };
+    app.world_mut().resource_mut::<Pressed>().down.push(Action::Crouch);
+    let bed = Vec3::new(850.0, bottom(Vec2::new(850.0, 100.0)) + 0.2, 100.0);
+    let (calm, none, light) = below(&mut app, bed, 1.0);
+    assert!((1..4).contains(&calm) && none == 0 && light == 0.0, "{calm} {none} {light}");
+    let (last, beats, dark) = below(&mut app, bed, 0.12);
+    assert!(last > 8 && (2..6).contains(&beats) && dark > 0.6, "{last} {beats} {dark}");
+    assert_eq!(app.world().resource::<Heard>().harm, 0.0);
+
+    // Beside its hole, with air enough. The prompt says so first.
+    let by = deep::WRECKS[0].place(crate::beasts::HOLE + Vec3::new(0.2, -0.4, 1.3));
+    app.world_mut().get_mut::<Body>(me).unwrap().at = by;
+    app.world_mut().entity_mut(me).insert(Swimmer { way: Way::Under, ..default() });
+    run(&mut app, 30);
+    assert!(app.world().resource::<Prompt>().text.starts_with("A MORAY"), "{:?}", app.world().resource::<Prompt>().text);
+    run(&mut app, 60);
+    assert!((5.0..12.0).contains(&app.world().resource::<Heard>().harm), "one bite: {}", app.world().resource::<Heard>().harm);
 }

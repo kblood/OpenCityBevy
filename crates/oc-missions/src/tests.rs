@@ -1,7 +1,7 @@
 //! The mission files themselves: each is played by a scripted player in a made-up world, and its places are looked up in the city.
 
 use crate::{
-    drive::{Pose, sail},
+    drive::{Pose, sail, sail_after},
     emergency, map,
     map::{Anchor, Map, heading},
     mission::{Ground, Mission, Place, What},
@@ -200,6 +200,94 @@ fn every_mission_can_be_won() {
     }
 }
 
+/// The police helicopter is faster than the jet ski and the seaplane: whoever does not lose it holds out, and Stroud sends it home.
+#[test]
+fn nobody_has_to_outrun_the_helicopter_after_the_regatta() {
+    let m = missions().remove("the-regatta").expect("the mission");
+    let flight = m.goals.iter().position(|g| matches!(g.what, What::LoseWanted { .. })).expect("the flight");
+    for way in [WAYS[0], WAYS[4]] {
+        let mut world = World::new(&m, way);
+        world.play_to(flight);
+        assert_eq!((world.run.goal, world.s.stars), (flight, 3));
+        let (mut seconds, mut said) = (0.0, vec![]);
+        while world.run.goal == flight && seconds < 60.0 {
+            said = world.step();
+            seconds += world.s.dt;
+        }
+        assert!((39.0..45.0).contains(&seconds) && world.s.stars == 0, "{seconds} s, {} stars", world.s.stars);
+        assert!(said.iter().any(|e| matches!(e, Event::Say(who, _) if who == "Stroud")), "{said:?}");
+    }
+}
+
+/// Whether somebody has a part from this goal on, whatever was chosen before it.
+fn has_part(runs: &mut [Run], id: &str, goal: usize) -> bool {
+    runs.iter_mut().any(|run| {
+        run.goal = goal;
+        run.needs_person(id)
+    })
+}
+
+/// Whoever has no part walks off when a goal begins: at once, before they have fired a shot, or in the middle of what they say.
+#[test]
+fn whoever_speaks_or_is_armed_has_a_part() {
+    let words = |name: &str| name.to_lowercase().split(' ').map(String::from).collect::<Vec<_>>();
+    let mut wrong = Vec::new();
+    for (id, m) in missions() {
+        let chosen: Vec<String> =
+            m.goals.iter().flat_map(|g| g.conditions()).filter(|c| !c.starts_with('!') && *c != SEEN).map(String::from).collect();
+        let map = made_up(&m);
+        let mut runs = [chosen, Vec::new()].map(|tags| Run::new(Arc::new(m.clone()), &map, tags).expect("all places"));
+        for (who, p) in &m.people {
+            if !has_part(&mut runs, who, p.from) {
+                wrong.push(format!("{id}: {who} ({:?}, armed with {:?}) comes for nothing", p.does, p.weapon));
+            }
+        }
+        for (n, g) in m.goals.iter().enumerate() {
+            let What::Talk { with, to, lines, .. } = &g.what else { continue };
+            // A talk with nobody, nowhere, is a call; only the side stories have scenes like that.
+            if with.is_empty() && to.is_none() && (m.side.is_none() || g.text.starts_with("Call ")) {
+                continue;
+            }
+            let said: Vec<(&str, &str)> = lines.iter().filter_map(|l| l.split_once(": ")).collect();
+            for who in said.iter().map(|l| l.0).collect::<BTreeSet<_>>() {
+                // Somebody may be on the phone in the middle of a scene, and says so.
+                if said.iter().any(|(name, line)| *name == who && line.contains("phone")) {
+                    continue;
+                }
+                let name = words(who).pop().unwrap_or_default();
+                let named = m.people.iter().filter(|(_, p)| p.from <= n && words(&p.name).contains(&name));
+                let there: Vec<&String> = named.map(|(id, _)| id).collect();
+                if !there.is_empty() && !there.iter().any(|id| has_part(&mut runs, id, n)) {
+                    wrong.push(format!("{id}: {who} speaks in goal {} and leaves", n + 1));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
+/// The two with the pistols in Low Season come with the run to the boat, come again with a second try, and are gone on the water.
+#[test]
+fn whoever_attacks_stays_for_the_goal_they_come_with() {
+    let m = missions().remove("low-season").expect("the mission");
+    let mut run = Run::new(Arc::new(m.clone()), &made_up(&m), Vec::new()).expect("all places");
+    let armed: Vec<&String> = m.people.iter().filter(|(_, p)| p.weapon.is_some()).map(|(id, _)| id).collect();
+    assert_eq!(armed, ["sash", "torch"]);
+    for (goal, there) in [(3, false), (4, true), (5, false)] {
+        run.goal = goal;
+        assert!(armed.iter().all(|id| run.needs_person(id) == there), "goal {}", goal + 1);
+    }
+}
+
+/// No boat outruns the helicopter, and its lamp finds one at night: Low Season asks to hold out, and then the police are sent home.
+#[test]
+fn the_helicopter_over_the_bay_is_sent_home() {
+    let m = missions().remove("low-season").expect("the mission");
+    let n = m.goals.iter().position(|g| matches!(g.what, What::Survive { .. })).expect("the flight from the helicopter");
+    assert_eq!((m.goals[n].stars_again, m.goals[n + 1].called_off), (3, true));
+    assert!(m.goals.iter().all(|g| !matches!(g.what, What::LoseWanted { .. })));
+}
+
 /// Every goal of every mission, lost in every way it can be, and won after a retry from that same goal.
 #[test]
 fn every_goal_can_be_lost_and_tried_again() {
@@ -298,6 +386,62 @@ fn every_goal_can_be_lost_and_tried_again() {
     }
 }
 
+/// Go here, go there, and then this goal with somebody who has been there from the start.
+fn after_two_walks(goal: &str) -> World {
+    let text = format!(
+        r#"{{"id":"x","name":"X","giver":"A","giver_seed":1,"about":"","pays":1,"start":[0,0],
+        "people":{{"bo":{{"name":"Bo","seed":2,"at":[60,0],"does":"waits"}}}},
+        "goals":[{{"goal":"go","to":[50,0],"text":"Go."}},{{"goal":"go","to":[90,0],"text":"Go on."}},{goal}]}}"#
+    );
+    let mut world = World::new(&Mission::parse(&text).unwrap(), WAYS[0]);
+    world.step();
+    assert!(world.s.people.contains_key("bo"));
+    world
+}
+
+#[test]
+fn whoever_is_needed_later_is_missed_at_once() {
+    let mut world = after_two_walks(r#"{"goal":"talk","with":["bo"],"lines":["Bo: Hello."],"text":"Talk."}"#);
+    world.play_to(1);
+    world.s.people.get_mut("bo").unwrap().dead = true;
+    assert_eq!(world.failed(1.0).as_deref(), Some("Bo is dead."));
+    // While there is still a retry that brings them back.
+    assert!(world.run.check.goal == 1 && world.run.check.people.contains_key("bo"));
+}
+
+#[test]
+fn whoever_was_left_far_behind_is_there_to_be_led_after_a_retry() {
+    let mut world = after_two_walks(r#"{"goal":"lead","who":["bo"],"to":[400,0],"text":"Bring Bo."}"#);
+    world.play_to(1);
+    world.s.people.get_mut("bo").unwrap().at = Vec2::new(-300.0, 0.0);
+    world.play_to(2);
+    assert_eq!(world.failed(10.0).as_deref(), Some("You left Bo behind."));
+    let check = world.run.check.clone();
+    assert!(check.people["bo"].distance(check.at) < 5.0, "{} and {}", check.people["bo"], check.at);
+    world.s.people.get_mut("bo").unwrap().at = check.people["bo"];
+    world.s.at = check.at;
+    world.run.retry(&world.s.clone());
+    assert_eq!(world.failed(10.0), None, "lost again without a step");
+    world.play_to(usize::MAX);
+    assert_eq!(world.run.state, State::Won);
+}
+
+#[test]
+fn whoever_fell_before_their_goal_stays_down_after_a_retry() {
+    let mut world = after_two_walks(r#"{"goal":"eliminate","who":["bo"],"text":"Take Bo down."}"#);
+    world.s.people.get_mut("bo").unwrap().dead = true;
+    world.play_to(1);
+    world.s.down = true;
+    assert_eq!(world.failed(1.0).as_deref(), Some(HOSPITAL));
+    // Nobody brings Bo back, so nobody can be asked to go for them.
+    let there = Sight { dt: 0.25, at: Vec2::new(90.0, 0.0), ..Sight::default() };
+    world.run.retry(&there);
+    for _ in 0..60 {
+        world.run.step(&there);
+    }
+    assert_eq!(world.run.state, State::Won);
+}
+
 #[test]
 fn too_far_away_is_a_warning_before_it_is_the_end() {
     let all = missions();
@@ -379,7 +523,7 @@ fn nobody_must_fight_a_gun_with_bare_hands() {
 #[test]
 fn the_files_say_nothing_unknown_and_all_can_be_reached() {
     let known = "goal text says limit shape needs stars stars_again to radius car who hold seconds from hint at against \
-        with lines far thing hideout ask picks watchers secret when gives level rival height stay guards called_off fire";
+        with lines far thing hideout ask picks watchers secret when gives level rival height stay guards called_off fire unmarked";
     let known: BTreeSet<&str> = known.split(' ').collect();
     for id in missions().keys() {
         let file: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(assets().join(format!("{id}.json"))).unwrap()).unwrap();
@@ -442,7 +586,7 @@ fn boats_have_room_and_a_rival_can_be_beaten() {
             last = spots.last().copied().or(last);
         }
     }
-    assert_eq!(rivals, 1);
+    assert_eq!(rivals, 2);
 }
 
 /// Steered as the plugin does it, a boat with a slow helm reaches one place after the other.
@@ -460,6 +604,34 @@ fn a_boat_is_steered_from_place_to_place() {
             assert!(time < 120.0, "still {} m from {to}", pose.at.distance(to));
         }
     }
+}
+
+/// Low Season's police launch from its place: seconds until it touches the player's boat, and how hard, if it does.
+fn launch_after(mut player: Pose) -> Option<(f32, f32)> {
+    let (mut pose, mut turning) = (Pose { at: Vec2::new(700.0, 560.0), yaw: 0.6, speed: 0.0 }, 0.0);
+    for step in 0..800 {
+        player.at += map::forward(player.yaw) * player.speed * 0.05;
+        let way = player.at - pose.at;
+        if way.length() < 7.5 {
+            let blow = (map::forward(pose.yaw) * pose.speed - map::forward(player.yaw) * player.speed).dot(way.normalize());
+            return Some((step as f32 * 0.05, blow));
+        }
+        let feet = sail_after(pose, turning, player, 0.8);
+        turning += (feet.steer * 0.7 - turning) * 0.09;
+        pose.yaw += turning * 0.05;
+        let brake = if feet.handbrake { 0.7 } else { 0.0 };
+        pose.speed += ((feet.drive * 21.0 - pose.speed) / 4.2 - pose.speed * brake) * 0.05;
+        pose.at += map::forward(pose.yaw) * pose.speed * 0.05;
+    }
+    None
+}
+
+#[test]
+fn a_launch_catches_a_boat_that_lies_still_and_does_not_sink_it_with_one_blow() {
+    let (seconds, blow) = launch_after(Pose { at: Vec2::new(641.3, 417.9), yaw: 1.57, speed: 0.0 }).expect("it comes");
+    assert!((10.0..25.0).contains(&seconds) && (2.0..6.5).contains(&blow), "{blow} m/s after {seconds} s");
+    // Who sails off is not caught at once.
+    assert_eq!(launch_after(Pose { at: Vec2::new(662.0, 436.0), yaw: 2.4, speed: 18.0 }), None);
 }
 
 /// Places that belong together: those who talk together, the stops of a round, and what is collected on one errand.
@@ -501,14 +673,42 @@ fn people_find_the_door() {
     assert_eq!(map::way_round(&shops(1.2), from, 0.0, from, 45.0), Some(vec![from]));
 }
 
-/// Needs the exported city, which is not in the repository: `OC_CITY`, or `assets/imported/city-export`.
+/// On the boards, the islands, the road or the track beyond the city, which its export knows nothing of. `src/join/wilds.rs` walks to
+/// these places.
+fn out_there(p: Vec2) -> bool {
+    use oc_city::outland::{ROAD, ROAD_HALF, nearest_on, wet};
+    wet(p) == Some(false) || p.y < -613.0 && nearest_on(&ROAD, p).distance(p) < ROAD_HALF + 2.0
+}
+
+/// The exported city, which is not in the repository: `OC_CITY`, or `assets/imported/city-export`.
+fn exported() -> Option<PathBuf> {
+    let folder = std::env::var_os("OC_CITY").map_or(assets().join("../imported/city-export"), PathBuf::from);
+    let there = folder.join("anchors.json").is_file();
+    if !there {
+        eprintln!("skipped: no city at {}", folder.display());
+    }
+    there.then_some(folder)
+}
+
+/// The nearest place out of sight was on the wrong side of the next street, 600 m away by road.
+#[test]
+fn a_cab_starts_where_the_way_is_short() {
+    let Some(folder) = exported() else { return };
+    let map = Map::read(&folder).unwrap();
+    // On the pavement downtown, looking up the street.
+    let hero = Vec2::new(161.0, 160.0);
+    let seen = |p: Vec2| (p.x - 152.0).abs() < 12.0 && p.y > hero.y;
+    let to = map.nearest_lane(hero, None).unwrap();
+    let from = map.comes_from(hero, 70.0, 220.0, 130.0, seen).unwrap();
+    let metres = map::length(&map.road(from, to).unwrap());
+    assert!((90.0..200.0).contains(&metres) && !seen(from.at), "{metres:.0} m from {}", from.at);
+    let told = map.by_road(&map.rest(to), from, to);
+    assert!((told - metres).abs() < 5.0, "{told:.0} m counted, {metres:.0} m driven");
+}
+
 #[test]
 fn every_place_exists_and_can_be_reached() {
-    let folder = std::env::var_os("OC_CITY").map_or(assets().join("../imported/city-export"), PathBuf::from);
-    if !folder.join("anchors.json").is_file() {
-        eprintln!("skipped: no city at {}", folder.display());
-        return;
-    }
+    let Some(folder) = exported() else { return };
     let map = Map::read(&folder).unwrap();
     let city = oc_city::export::City::read(&folder).unwrap();
     let solids = oc_city::collide::World::from_city(&city);
@@ -541,6 +741,7 @@ fn every_place_exists_and_can_be_reached() {
             };
             let there = match on {
                 Ground::Foot | Ground::Car | Ground::Air if sea::on_airfield(p) || sea::in_depot(p) => Ok(()),
+                Ground::Foot | Ground::Car if out_there(p) => Ok(()),
                 Ground::Car => map.by_car(&solids, p),
                 Ground::Foot if sea::on_pontoon(p) => Ok(()),
                 Ground::Foot => map.on_foot(&solids, p),
@@ -557,7 +758,7 @@ fn every_place_exists_and_can_be_reached() {
         for (what, a, b) in together(&m) {
             let (Some(a), Some(b)) = (a.at(&map), b.at(&map)) else { continue };
             let off = a.distance(b);
-            let ashore = |p: Vec2| !sea::floats(p) && !sea::on_pontoon(p) && !sea::on_airfield(p) && !sea::in_depot(p);
+            let ashore = |p: Vec2| !sea::floats(p) && !sea::on_pontoon(p) && !sea::on_airfield(p) && !sea::in_depot(p) && !out_there(p);
             if off < 40.0 && ashore(a) && ashore(b) && map::way_round(&solids, a, solids.ground(a, 1.0, 0.0), b, off * 1.3 + 4.0).is_none()
             {
                 check(format!("{id}, {what}, {a} and {b}"), Err("a wall is in between".into()));
@@ -611,3 +812,6 @@ fn every_place_exists_and_can_be_reached() {
     }
     assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
 }
+
+mod people;
+mod side;

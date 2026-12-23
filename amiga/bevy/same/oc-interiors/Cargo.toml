@@ -1,0 +1,20 @@
+# The game's own source, unchanged, against the Bevy of this workspace.
+[package]
+name = "oc-interiors"
+version.workspace = true
+edition.workspace = true
+publish = false
+autobins = false
+
+[lib]
+path = "../../../../crates/oc-interiors/src/lib.rs"
+test = false
+doctest = false
+
+[features]
+scene = []
+
+[dependencies]
+glam = { workspace = true, features = ["std"] }
+oc-city = { path = "../oc-city" }
+oc-sky = { path = "../oc-sky" }

@@ -10,10 +10,15 @@ use crate::{
     berths::BOATS,
     boat::{Boat, Model, Solid},
     deep::WRECKS,
-    water::{EDGE, LAKE, LAKE_RADII, MOLE, NORTH, QUAY, SEA, SLABS, SOUTH, Sea, Slab, bottom, bounds, flat, is_basin, push_out},
+    water::{
+        EDGE, LAKE, LAKE_RADII, MOLE, NORTH, QUAY, SEA, SLABS, SOUTH, Sea, Slab, Stuff, bottom, bounds, flat, is_basin, push_out, slabs,
+    },
 };
 use glam::{Quat, Vec2, Vec3};
-use oc_city::collide::{Kind, Obb, Shore};
+use oc_city::{
+    collide::{Kind, Obb, Shore},
+    outland,
+};
 use std::{f32::consts::FRAC_PI_2, sync::Arc};
 
 /// Whether a `Vehicle::model` is a boat. **Everybody who treats every `Vehicle` as a car** (damage, tyre sounds, skids, car
@@ -107,7 +112,7 @@ impl Footing {
     /// lies deeper than the street, and jetties and boats stand in it.
     pub fn ground(&self, street: f32, p: Vec2, reach: f32, margin: f32) -> f32 {
         let floor = if is_basin(p) && street == 0.0 { bottom(p) } else { street };
-        let slabs = SLABS.iter().filter(|s| s.over(p, margin)).map(|s| s.top(p.x)).filter(|y| *y <= reach);
+        let slabs = slabs(p).filter(|s| s.over(p, margin)).map(|s| s.top(p.x)).filter(|y| *y <= reach);
         let decks = self.decks.iter().filter_map(|d| d.top(p, reach, margin));
         slabs.chain(decks).fold(floor, f32::max)
     }
@@ -172,14 +177,17 @@ impl Footing {
 
 /// Replaces `stay_in_world` for cars and bikes: all the land, the headlands too, and the beach as far as the water's edge.
 pub fn keep_car(p: Vec2, radius: f32) -> Vec2 {
+    if let Some(p) = outland::wheels(p, radius) {
+        return p;
+    }
     let mut p = bounds(p, radius);
     let east = p.x - (QUAY - radius);
     if east > 0.0 {
-        let (a, b) = (SOUTH + radius, MOLE - 3.0 - radius);
+        let (a, b) = (NORTH + radius, MOLE - 3.0 - radius);
         let sand = Vec2::new(p.x.min(QUAY + 37.0), p.y.clamp(a, b));
         // How far it is over the edge of the nearer headland.
-        let over = if p.y > 0.0 { NORTH + radius - p.y } else { p.y - SOUTH + radius };
-        let upon = Vec2::new(p.x.min(EDGE - 1.0 - radius), if p.y > 0.0 { p.y.max(NORTH + radius) } else { p.y.min(SOUTH - radius) });
+        let over = if p.y > 0.0 { SOUTH + radius - p.y } else { p.y - NORTH + radius };
+        let upon = Vec2::new(p.x.min(EDGE - 1.0 - radius), if p.y > 0.0 { p.y.max(SOUTH + radius) } else { p.y.min(NORTH - radius) });
         p = if over <= 0.0 || over < radius && over < east {
             upon
         } else if (a..b).contains(&p.y) || east > 2.0 * radius && (a - 4.0..b + 4.0).contains(&p.y) {
@@ -213,12 +221,13 @@ pub fn solids() -> Vec<Obb> {
         Obb::new(top - up * THICK / 2.0, Vec3::new(size.z, THICK, size.x / pitch.cos()), FRAC_PI_2, pitch, Kind::Floor)
     };
     // The faces of the quay and the two headlands, a metre thick; their tops stay under the pavement.
-    const FACES: [[f32; 4]; 5] = [
-        [QUAY - 1.0, MOLE, QUAY, NORTH + 1.0],
-        [QUAY, NORTH, EDGE, NORTH + 1.0],
-        [EDGE - 1.0, NORTH, EDGE, 1050.0],
-        [QUAY, SOUTH - 1.0, EDGE, SOUTH],
-        [EDGE - 1.0, -1050.0, EDGE, SOUTH],
+    const FACES: [[f32; 4]; 6] = [
+        [QUAY - 1.0, MOLE, QUAY, SOUTH + 1.0],
+        [QUAY, SOUTH, EDGE, SOUTH + 1.0],
+        [EDGE - 1.0, SOUTH, EDGE, 1050.0],
+        [QUAY, NORTH - 1.0, EDGE, NORTH],
+        [EDGE - 1.0, -1050.0, EDGE, outland::MOUTH.0],
+        [EDGE - 1.0, outland::MOUTH.1, EDGE, NORTH],
     ];
     let face = |[x0, z0, x1, z1]: [f32; 4]| {
         let (low, high) = (Vec3::new(x0, SEA - 6.0, z0), Vec3::new(x1, -0.05, z1));
@@ -230,7 +239,8 @@ pub fn solids() -> Vec<Obb> {
             Obb::new(Vec3::new(h.at.x, middle, h.at.y), size, w.yaw, 0.0, Kind::Solid)
         })
     });
-    SLABS.iter().map(slab).chain(FACES.map(face)).chain(wrecks).collect()
+    let piers = outland::PIERS.map(|b| Slab { low: b.low, high: b.high, drop: b.drop, stuff: Stuff::Wood });
+    SLABS.iter().chain(&piers).map(slab).chain(FACES.map(face)).chain(wrecks).collect()
 }
 
 #[cfg(feature = "game")]
@@ -241,6 +251,10 @@ mod game {
     pub use crate::{boat::Rider, pilot::Sail, swim::Swimmer};
     use bevy::prelude::*;
 
+    /// On a boat for the public: its skipper takes nobody along whom the police are after. **Whoever sails it writes it.**
+    #[derive(Component, Clone, Copy, Debug, Default)]
+    pub struct Lawful;
+
     /// On everybody in deep water or falling into it, swimming, limp or dead, until they are out or seated. **Written here** in
     /// `Phase::Move`; **core** copies it to the figures' `Afloat`, with `way` and `stroke` of [`Swimmer`] and the `land` of
     /// `Swimmer::climbs`. The dead have no `Swimmer`; their `Body` is moved here too, along [`super::Footing::float`].
@@ -249,6 +263,11 @@ mod game {
         /// Height of the water there, waves and all.
         pub surface: f32,
     }
+
+    /// On whoever goes for a swim of their own will: in the water they follow their `Walk`, like the people of a story, instead of
+    /// making for the nearest way out. **Anyone** adds it.
+    #[derive(Component, Clone, Copy, Debug, Default)]
+    pub struct Bather;
 
     /// For the HUD: bars beside health while something is `Some`. **Written here** in `Phase::React`, read by the **HUD**.
     #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
@@ -307,14 +326,37 @@ mod game {
         }
     }
 
-    /// The camera is under water. **Written here** in `Phase::React`; **core** calls [`Murk::dim`] on its look before it gives it to
-    /// its materials, so that quay walls and boats fade in the same green, and lays `sound` over the sounds if it likes.
+    /// The shadows of people, animals and cars, for the sand, the jetties and the decks: the list that the city's shader has at its
+    /// binding 9. **Written by core** in `PostUpdate` before `plugin::Water::Shaded`. All 0 is none.
+    #[derive(Resource, Clone, Copy, Debug)]
+    pub struct Shades(pub [UVec4; SHADE_LIST]);
+    pub const SHADE_LIST: usize = 176;
+    impl Default for Shades {
+        fn default() -> Shades {
+            Shades([UVec4::ZERO; SHADE_LIST])
+        }
+    }
+
+    /// The player has learnt to hold their breath for twice as long. **Core** copies it from whoever teaches it.
+    #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Lungs(pub bool);
+
+    /// The boat whose own wheel, bar, stick or tiller is not drawn, because the player looks out of it and has one before their eyes that
+    /// is. **Core** writes it, before `Phase::Show`.
+    #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct OwnHelm(pub Option<Entity>);
+
+    /// The camera is under water. **Written here** just before `Phase::Show`, also in a pause; **core** calls [`Murk::dim`] on its
+    /// look before it gives it to its materials, so that quay walls and boats fade in the same green, and lays `sound` over the
+    /// sounds if it likes.
     #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
     pub struct Murk {
         /// Metres under the surface; `None` in the air.
         pub deep: Option<f32>,
         /// The player's lamp under water: where it is, and the way it points. It shines when it is dark there.
         pub lamp: Option<(Vec3, Vec3)>,
+        /// From 0 to 1 as the player's last air goes: it gets darker round them.
+        pub want: f32,
     }
     /// As far as one sees at noon just under the surface.
     pub const CLEAR: f32 = 34.0;
@@ -322,20 +364,24 @@ mod game {
         pub fn dim(&self, rows: &mut [Vec4; LOOK]) {
             let Some(deep) = self.deep else { return };
             let day = 1.0 - 0.85 * rows[1].w;
-            let light = day * (-deep * 0.075).exp();
+            let faint = 1.0 - 0.45 * self.want;
+            let light = day * (-deep * 0.075).exp() * faint;
             let colour = Vec3::new(0.12, 0.40, 0.42) * light + Vec3::new(0.01, 0.03, 0.04);
             // Colour and end, colour and start.
-            rows[4] = colour.extend(CLEAR - 8.0 * (1.0 - light));
+            rows[4] = colour.extend((CLEAR - 8.0 * (1.0 - light)) * (1.0 - 0.35 * self.want));
             rows[5] = colour.extend(2.0);
-            rows[0].w *= (-deep * 0.10).exp() * 0.85;
+            // The warm and cool haze of a low sun is above the water.
+            rows[11].w = 0.0;
+            rows[0].w *= (-deep * 0.10).exp() * 0.85 * faint;
             for row in &mut rows[1..4] {
                 let w = row.w;
-                *row = (row.truncate() * Vec3::new(0.68, 1.1, 1.12) * (0.65 + 0.35 * light)).extend(w);
+                *row = (row.truncate() * Vec3::new(0.68, 1.1, 1.12) * (0.65 + 0.35 * light) * faint).extend(w);
             }
             if let Some((at, way)) = self.lamp {
                 let dark = ((0.55 - light) / 0.35).clamp(0.0, 1.0);
                 rows[7] = at.extend(0.5 * dark);
-                rows[8] = way.extend(0.0);
+                // The last number is not the lamp's: it says how much the picture may cost.
+                rows[8] = way.extend(rows[8].w);
             }
         }
     }

@@ -6,14 +6,14 @@ use crate::{
     core::{self, Between},
     game::{Game, Ride},
     player::{RADIUS, Walker},
-    sim::Knocked,
+    sim::{Knocked, Top},
 };
 use bevy::prelude::*;
 use oc_combat::wants::HandsFull;
 use oc_contract::*;
 use oc_figures::{
     swim,
-    wants::{Afloat, Perch, Rides},
+    wants::{Afloat, Diver, Perch, Rides},
 };
 use oc_hideouts::wants::{Carries, LayBoat};
 use oc_hud::wants::{Bar, Bars, Swims};
@@ -37,6 +37,7 @@ impl Plugin for WaterJoin {
             (
                 (figures, hums, hands).after(Water::Moves).in_set(Phase::Move),
                 key_boat.in_set(Phase::Think),
+                diver.in_set(Phase::Think),
                 carried.before(core::move_all).in_set(Between::Drive),
                 (settle, deck, ride).chain().after(core::carry_seated).before(core::follow_player).in_set(Between::Drive),
                 dry_eye.after(core::follow_player).before(core::place_transforms).in_set(Between::Drive),
@@ -56,6 +57,7 @@ fn flat(v: Vec3) -> Vec2 {
 pub fn shore(world: &mut World) {
     world.shore = Some(SHORE);
     world.add(solids());
+    world.add(super::sealife::solids());
 }
 
 // ---- where people can go ------------------------------------------------------------------------------------------------
@@ -65,10 +67,12 @@ pub fn shore(world: &mut World) {
 pub struct Land<'a> {
     pub solids: &'a World,
     water: Option<&'a Footing>,
+    /// Cars near the player, to climb on.
+    cars: &'a [Top],
 }
 impl<'a> From<&'a World> for Land<'a> {
     fn from(solids: &'a World) -> Land<'a> {
-        Land { solids, water: None }
+        Land { solids, water: None, cars: &[] }
     }
 }
 impl Deref for Land<'_> {
@@ -79,13 +83,22 @@ impl Deref for Land<'_> {
 }
 impl<'a> Land<'a> {
     pub fn new(solids: &'a World, water: Option<&'a Footing>) -> Land<'a> {
-        Land { solids, water }
+        Land { solids, water, cars: &[] }
+    }
+    pub fn with(self, cars: &'a [Top]) -> Land<'a> {
+        Land { cars, ..self }
     }
 
-    /// Like [`World::ground`], decks included.
+    /// Like [`World::ground`], decks and cars included.
     pub fn ground(&self, p: Vec2, reach: f32, margin: f32) -> f32 {
         let street = self.solids.ground(p, reach, margin);
-        self.water.map_or(street, |w| w.ground(street, p, reach, margin))
+        let best = self.water.map_or(street, |w| w.ground(street, p, reach, margin));
+        self.cars.iter().filter_map(|c| c.ground(p, reach)).fold(best, f32::max)
+    }
+
+    /// Whether the ground at this height is the top of a car.
+    pub fn is_car(&self, p: Vec2, ground: f32) -> bool {
+        self.cars.iter().any(|c| c.ground(p, ground) == Some(ground))
     }
 
     /// Keeps a person with their feet at this height on the map, and out of quay walls and boats.
@@ -167,7 +180,7 @@ type Wet<'w, 's> = Query<
 >;
 
 /// Swimmers and riders, as the figures want them.
-fn figures(mut commands: Commands, mut wet: Wet, mut riders: Query<(Entity, &Rider, Option<&mut Rides>), With<Seated>>) {
+pub(super) fn figures(mut commands: Commands, mut wet: Wet, mut riders: Query<(Entity, &Rider, Option<&mut Rides>), With<Seated>>) {
     for (who, floats, swimmer, old) in &mut wet {
         let Some(floats) = floats else {
             commands.entity(who).try_remove::<Afloat>();
@@ -185,16 +198,32 @@ fn figures(mut commands: Commands, mut wet: Wet, mut riders: Query<(Entity, &Rid
         }
     }
     for (who, r, old) in &mut riders {
-        let pose = match r.pose {
-            Pose::Sit => Perch::Sit,
-            Pose::Astride => Perch::Astride,
-            Pose::Stand => Perch::Stand,
-            Pose::Row => Perch::Row,
-        };
-        let new = Rides { pose, seat: r.hip, turn: r.turn, hands: r.hands, feet: r.feet, torso_lean: r.lean };
+        let new = holds(r);
         match old {
             Some(mut old) => *old = new,
             None => _ = commands.entity(who).try_insert(new),
+        }
+    }
+}
+
+/// How somebody on a boat's seat sits and holds on.
+pub(crate) fn holds(r: &Rider) -> Rides {
+    let pose = match r.pose {
+        Pose::Sit => Perch::Sit,
+        Pose::Astride => Perch::Astride,
+        Pose::Stand => Perch::Stand,
+        Pose::Row => Perch::Row,
+    };
+    Rides { pose, seat: r.hip, turn: r.turn, hands: r.hands, feet: r.feet, torso_lean: r.lean }
+}
+
+/// The player wears the tank they have taken.
+fn diver(dive: Res<oc_water::deep::Dive>, me: Query<(Entity, Has<Diver>), With<Player>>, mut commands: Commands) {
+    for (who, wears) in &me {
+        match (dive.tank, wears) {
+            (true, false) => _ = commands.entity(who).try_insert(Diver),
+            (false, true) => _ = commands.entity(who).try_remove::<Diver>(),
+            _ => {}
         }
     }
 }
@@ -270,8 +299,8 @@ fn bars(gauges: Res<Gauges>, mut bars: ResMut<Bars>, mut swims: ResMut<Swims>) {
 
 // ---- the camera ---------------------------------------------------------------------------------------------------------
 
-/// The boat the player is in, for the camera.
-fn ride(mut game: ResMut<Game>, player: Query<&Seated, With<Player>>, boats: Query<(&Craft, &Body)>, yard: Res<Yard>) {
+/// The boat the player is in, for the camera. Whoever has the player ride on something else comes after it.
+pub(crate) fn ride(mut game: ResMut<Game>, player: Query<&Seated, With<Player>>, boats: Query<(&Craft, &Body)>, yard: Res<Yard>) {
     let own = player.single().ok().and_then(|s| boats.get(s.car).ok());
     game.ride = own.map(|(craft, body)| {
         let half = yard.0[craft.kind].model.half();
@@ -280,7 +309,7 @@ fn ride(mut game: ResMut<Game>, player: Query<&Seated, With<Player>>, boats: Que
 }
 
 /// Boats do not hide the player, waves do not wash over the camera, and a diver is not watched from the air.
-fn dry_eye(mut game: ResMut<Game>, mut view: ResMut<View>, footing: Res<Footing>, player: Query<Option<&Swimmer>, With<Player>>) {
+pub fn dry_eye(mut game: ResMut<Game>, mut view: ResMut<View>, footing: Res<Footing>, player: Query<Option<&Swimmer>, With<Player>>) {
     if game.ride.is_none() && game.driving.is_none() {
         let head = game.walker.position + Vec3::Y * 1.52;
         let sight = footing.sight(head, view.eye);
@@ -305,7 +334,14 @@ fn dry_eye(mut game: ResMut<Game>, mut view: ResMut<View>, footing: Res<Footing>
 fn veil(murk: Res<Murk>, mut veil: ResMut<Veil>) {
     if murk.is_changed() {
         let m = *murk;
-        veil.0 = m.deep.map(|_| Box::new(move |rows: &mut _| m.dim(rows)) as _);
+        veil.0 = m.deep.map(|_| {
+            // The light's own rows end with the room's, which the water does not know.
+            Box::new(move |rows: &mut [Vec4; oc_sky::wants::BLOCK]| {
+                if let Some(own) = rows.first_chunk_mut() {
+                    m.dim(own);
+                }
+            }) as _
+        });
     }
 }
 
@@ -331,6 +367,14 @@ mod tests {
             app.world_mut().resource_mut::<Dive>().tank = has;
             app.update();
             assert_eq!(app.world().resource::<Tank>().0, has);
+        }
+    }
+
+    #[test]
+    fn the_hints_at_a_boat_fit_the_smallest_picture() {
+        let room = oc_hud::view::Places::of(320, 180).prompt.w - 8;
+        for hint in [oc_water::plugin::RIDE_HINT, oc_water::plugin::SHEET_HINT] {
+            assert!(oc_hud::canvas::width(hint) <= room, "{hint}: {} of {room}", oc_hud::canvas::width(hint));
         }
     }
 

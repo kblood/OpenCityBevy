@@ -2,7 +2,7 @@
 //! All of it runs on background threads while the window is already up.
 
 use crate::{
-    collide::{EDGE, QUAY},
+    collide::{self, EDGE, Obb, QUAY},
     export::{BoxRow, CURB, City, HIDDEN, SLAB_MEDIAN, Tile, Tree},
     look::*,
 };
@@ -13,6 +13,8 @@ use bevy::{
     prelude::*,
     render::render_resource::{Extent3d, TextureDimension, TextureFormat},
 };
+use oc_city::outland;
+use oc_sky::signs::is_glass;
 use oc_water::water::without_lake;
 use std::collections::HashMap;
 
@@ -25,6 +27,9 @@ const MEDIAN: u32 = 0x9a958a;
 const GROUND: u32 = 0x6f705f;
 const GRASS: u32 = 0x6f8a52;
 const STEEL: u32 = 0x4a5054;
+
+/// The far and the near mesh of each chunk of a tile.
+pub type Parts = HashMap<(i32, i32), [Builder; 2]>;
 
 pub struct Chunk {
     pub centre: Vec2,
@@ -40,12 +45,12 @@ fn dark(hex: u32, by: f32) -> [u8; 3] {
 }
 
 /// Glass colours the export uses for panes and glass fronts.
-fn is_pane(colour: u32) -> bool {
+pub(crate) fn is_pane(colour: u32) -> bool {
     matches!(colour, 0x41575f | 0x4a6f7c | 0x3f6275 | 0x3d5568 | 0x26343b)
 }
 
 /// The paint of a box's sides and top.
-fn box_paint(b: &BoxRow, tile: &Tile) -> (Paint, Paint) {
+pub(crate) fn box_paint(b: &BoxRow, tile: &Tile) -> (Paint, Paint) {
     let c = b.centre.map(|v| (v * 4.0).round() as i32);
     let r = chance(c[0], c[1], c[2]);
     let facade = tile.facades.get(b.facade.max(0) as usize).filter(|_| b.facade >= 0);
@@ -114,14 +119,19 @@ fn add_tree(big: &mut Builder, t: &Tree) {
     let foot = Vec3::new(t.x, 0.1, t.z);
     let r = |k: i32| chance((t.x * 8.0) as i32, (t.z * 8.0) as i32, k);
     let bark = Paint::new(0x5c4a3a, Layer::Bark);
-    let leaf = |k: f32| Paint { colour: dark(t.crown, 1.15 * k), ..Paint::new(0, Layer::Leaf) };
+    let leaf = |k: f32| Paint { colour: dark(t.crown, 1.15 * k), ..Paint::new(0, Layer::Leaf).code(CROWN) };
     let trunk = 0.09 + 0.05 * t.scale;
+    if is_palm(t) {
+        return add_palm(big, t, foot, height, bark);
+    }
     big.trunk(foot, trunk * 1.25, trunk * 0.8, height * 0.45, 5, bark);
     if t.species == 1 {
         // A slim, stepped crown.
         for (k, (y, w)) in [(0.24, 0.17), (0.46, 0.14), (0.68, 0.10)].into_iter().enumerate() {
             let at = foot + Vec3::Y * height * y;
-            big.cone(at, height * w, height * w * 0.35, height * 0.32, 6, t.yaw + k as f32, leaf(0.86 + 0.12 * k as f32), true);
+            let bright = 0.86 + 0.12 * k as f32;
+            let rings = [[0.0, height * w, 0.72 * bright], [height * 0.32, height * w * 0.35, 1.12 * bright]];
+            big.leaves(at, t.yaw + k as f32, None, &rings, leaf);
         }
         return;
     }
@@ -133,9 +143,42 @@ fn add_tree(big: &mut Builder, t: &Tree) {
         let mid = foot + Vec3::new(a.sin() * off, height * (0.66 + 0.07 * (k as f32 - 1.0) * r(k + 5)), a.cos() * off);
         let shade = 0.88 + 0.16 * r(k + 9);
         let low = mid - Vec3::Y * w * 0.85;
-        big.cone(low, w * 0.45, w, w * 0.6, 6, a, leaf(shade * 0.8), false);
-        big.cone(low + Vec3::Y * w * 0.6, w, w * 0.82, w * 0.6, 6, a, leaf(shade), false);
-        big.cone(low + Vec3::Y * w * 1.2, w * 0.82, w * 0.25, w * 0.5, 6, a, leaf(shade * 1.08), true);
+        // Dark below, where no light comes through the leaves.
+        let rings = [[0.0, 0.45, 0.62], [0.6, 1.0, 0.86], [1.2, 0.82, 1.04], [1.7, 0.25, 1.14]].map(|[y, r, k]| [y * w, r * w, k * shade]);
+        big.leaves(low, a, Some(w * 0.85), &rings, leaf);
+    }
+}
+
+/// Palms grow along the water, and here and there in the town.
+pub fn is_palm(t: &Tree) -> bool {
+    t.x > 470.0 || chance((t.x * 8.0) as i32, (t.z * 8.0) as i32, 77) < 0.07
+}
+
+/// A slim trunk where any other tree has its own, and a head of long leaves that hang over.
+fn add_palm(big: &mut Builder, t: &Tree, foot: Vec3, height: f32, bark: Paint) {
+    const LEAVES: usize = 9;
+    let r = |k: usize| chance((t.x * 8.0) as i32, (t.z * 8.0) as i32, 20 + k as i32);
+    let top = foot + Vec3::Y * height * (0.82 + 0.12 * r(0));
+    big.trunk(foot, 0.10 + 0.045 * t.scale, 0.07 + 0.03 * t.scale, top.y - foot.y, 5, Paint { colour: rgb(0x86745c), ..bark });
+    big.cone(top - Vec3::Y * 0.35, 0.10 + 0.05 * t.scale, 0.05, 0.6, 5, t.yaw, Paint { colour: rgb(0x7a8a44), ..bark }, false);
+    for k in 0..LEAVES {
+        let turn = t.yaw + (k as f32 + 0.5 * r(k + 1)) / LEAVES as f32 * std::f32::consts::TAU;
+        let way = Vec3::new(turn.sin(), 0.0, turn.cos());
+        let side = Vec3::Y.cross(way);
+        let (long, high) = (height * (0.30 + 0.07 * r(k + 12)), 0.10 + 0.30 * r(k + 24));
+        let paint = Paint { colour: dark(0x6f8f45, 0.8 + 0.35 * r(k + 36)), ..Paint::new(0, Layer::Leaf) };
+        // It rises, bends over and hangs; widest a third of the way out.
+        let at = |s: f32| top + way * long * s + Vec3::Y * long * (high * s * 2.2 - 1.15 * s * s);
+        let wide = |s: f32| long * [0.05, 0.11, 0.09, 0.015][(s * 3.0).round() as usize];
+        for part in 0..3 {
+            let (s, u) = (part as f32 / 3.0, (part + 1) as f32 / 3.0);
+            let (a, b, wa, wb) = (at(s), at(u), side * wide(s), side * wide(u));
+            let corners = [a - wa, b - wb, b + wb, a + wa];
+            let uvs = [Vec2::new(0.0, s), Vec2::new(0.0, u), Vec2::new(0.12, u), Vec2::new(0.12, s)];
+            big.quad(corners, uvs, paint);
+            let [c0, c1, c2, c3] = corners;
+            big.quad([c3, c2, c1, c0], uvs, Paint { colour: paint.colour.map(|v| (v as f32 * 0.8) as u8), ..paint });
+        }
     }
 }
 
@@ -150,7 +193,14 @@ pub fn lamp(arm: f32, bulb: f32) -> (Mesh, Aabb) {
     b.cuboid(head, Vec3::new(0.13, 0.06, 0.32), Mat3::IDENTITY, 0x3f, steel, steel);
     let shine = Paint::new(0xfff0c8, Layer::Plain).code(LAMP);
     b.cuboid(head - Vec3::Y * 0.085, Vec3::new(0.11, 0.04, 0.27), Mat3::IDENTITY, 0x3f, shine, shine);
-    b.finish()
+    // Its light in the air: lines and points that the vertex shader spreads towards the eye, and hides by day.
+    let (low, high) = (head.with_y(0.05), head - Vec3::Y * 0.13);
+    let uvs = |x: f32, v0: f32, v1: f32| [Vec2::new(-x, v1), Vec2::new(x, v1), Vec2::new(x, v0), Vec2::new(-x, v0)];
+    b.quad([low, low, high, high], uvs(1.0, 0.0, 1.0), shine.code(CONE));
+    b.quad([high; 4], uvs(1.0, 1.0, -1.0), shine.code(HALO));
+    let (mesh, mut bounds) = b.finish();
+    bounds.half_extents += bevy::math::Vec3A::new(2.5, 0.5, 2.5);
+    (mesh, bounds)
 }
 
 /// A hydrant, bin or bench with its foot at the origin. `None` for what is not drawn as a thing of its own.
@@ -209,10 +259,10 @@ fn split(x0: f32, z0: f32, x1: f32, z1: f32, mut each: impl FnMut((i32, i32), [f
     }
 }
 
-/// Bare ground, cut out where the lake is.
-fn open_ground(b: &mut Builder, [x0, z0, x1, z1]: [f32; 4], y: f32, paint: Paint) {
-    let corners = [Vec2::new(x0, z0), Vec2::new(x0, z1), Vec2::new(x1, z1), Vec2::new(x1, z0)];
-    for piece in without_lake(&corners) {
+/// Bare ground, cut out where the lake and the wetland are.
+fn open_ground(b: &mut Builder, rect: [f32; 4], y: f32, paint: Paint) {
+    let corners = |[x0, z0, x1, z1]: [f32; 4]| [Vec2::new(x0, z0), Vec2::new(x0, z1), Vec2::new(x1, z1), Vec2::new(x1, z0)];
+    for piece in outland::without_marsh(rect).flat_map(|r| without_lake(&corners(r))) {
         for k in 1..piece.len() - 1 {
             let t = [piece[0], piece[k], piece[k + 1]];
             b.triangle(t.map(|p| Vec3::new(p.x, y, p.y)), t.map(|p| p / TILE), paint);
@@ -222,7 +272,7 @@ fn open_ground(b: &mut Builder, [x0, z0, x1, z1]: [f32; 4], y: f32, paint: Paint
 
 /// The meshes of one export tile.
 pub fn tile_chunks(tile: &Tile) -> Vec<Chunk> {
-    let mut parts: HashMap<(i32, i32), [Builder; 2]> = HashMap::new();
+    let mut parts = Parts::new();
     let key = |x: f32, z: f32| ((x / CHUNK).floor() as i32, (z / CHUNK).floor() as i32);
 
     let ground = Paint::new(GROUND, Layer::Ground);
@@ -261,8 +311,9 @@ pub fn tile_chunks(tile: &Tile) -> Vec<Chunk> {
         split(x0, z0, x1, z1, |k, r| parts.entry(k).or_default()[0].floor(r[0], r[1], r[2], r[3], f.y + lift, paint));
     }
     for b in &tile.boxes {
-        // Colliders without a colour are not drawn; hidden panes are (the export hides them for a glass pass we do not have).
-        if b.colour == 0 && b.flags & HIDDEN != 0 {
+        // Colliders without a colour are not drawn; hidden panes are (the export hides them for a glass pass we do not have), but for
+        // those of the bus shelters, which `oc_sky::signs` draws to be seen through.
+        if b.colour == 0 && b.flags & HIDDEN != 0 || is_glass(b) {
             continue;
         }
         add_box(&mut parts.entry(key(b.centre[0], b.centre[2])).or_default()[!is_big(b.size) as usize], b, tile);
@@ -271,6 +322,7 @@ pub fn tile_chunks(tile: &Tile) -> Vec<Chunk> {
     for t in tile.trees.iter().filter(|t| !is_thin(t)) {
         add_tree(&mut parts.entry(key(t.x, t.z)).or_default()[0], t);
     }
+    crate::dress::dress(tile, Some(&mut parts));
     let mut out = Vec::new();
     for ((i, j), pair) in parts {
         for (detail, part) in pair.into_iter().enumerate() {
@@ -315,9 +367,11 @@ pub fn surroundings() -> (Mesh, Aabb) {
                 open_ground(&mut b, [x, z, x1, z1], -0.12, paint);
             }
             if coast == cape {
-                // The city's own sea wall ends with the city.
-                let (at, half) = (Vec3::new(cape - 0.3, -0.8, (z + z1) / 2.0), Vec3::new(0.3, 1.4, (z1 - z) / 2.0));
-                b.cuboid(at, half, Mat3::IDENTITY, 0x37, stone, stone);
+                // The city's own sea wall ends with the city. Boats get into the wetland through a gap.
+                for (z, z1) in [(z, z1.min(outland::MOUTH.0)), (z.max(outland::MOUTH.1), z1)].into_iter().filter(|w| w.1 > w.0) {
+                    let (at, half) = (Vec3::new(cape - 0.3, -0.8, (z + z1) / 2.0), Vec3::new(0.3, 1.4, (z1 - z) / 2.0));
+                    b.cuboid(at, half, Mat3::IDENTITY, 0x37, stone, stone);
+                }
             }
         }
     }
@@ -413,7 +467,7 @@ pub fn bake(city: &City, size: usize) -> Vec<u8> {
             for b in &tile.boxes {
                 let mut s = b.size;
                 s.sort_by(f32::total_cmp);
-                if s[1] < 0.3 || b.centre[1] < 0.2 {
+                if s[1] < 0.3 || b.centre[1] < 0.2 || is_glass(b) {
                     continue;
                 }
                 let axes = Mat3::from_quat(Quat::from_rotation_y(b.yaw) * Quat::from_rotation_x(b.pitch));
@@ -487,9 +541,41 @@ pub fn bake(city: &City, size: usize) -> Vec<u8> {
     out
 }
 
+/// Heights in [`bake_roofs`] go up in steps of so many metres; the shader has the 255th.
+const ROOF_STEP: f32 = 0.2;
+
+/// How high the highest roof over each place is. No snow falls on what lies well below it: streets under bridges, pavements under
+/// awnings, floors under floors. `more` is what hangs there besides the city's own boxes.
+pub fn bake_roofs(city: &City, more: &[Obb], size: usize) -> Vec<u8> {
+    let scale = size as f32 / BAKE;
+    let mut out = vec![0u8; size * size];
+    let box_of = |b: &BoxRow| Obb::new(b.centre.into(), b.size.into(), b.yaw, b.pitch, collide::Kind::Solid);
+    for b in city.tiles.iter().flat_map(|t| &t.boxes).map(box_of).chain(more.iter().copied()) {
+        let up = b.axes.y_axis;
+        // Nothing is kept dry by a wall, a pole or a bench.
+        if up.y < 0.5 || b.half.x.min(b.half.z) < 0.3 || b.top() < 2.0 {
+            continue;
+        }
+        let (on, x, z) = (b.centre + up * b.half.y, b.axes.x_axis * b.half.x, b.axes.z_axis * b.half.z);
+        let corners = [on - x - z, on + x - z, on + x + z, on - x + z];
+        // A sloped roof counts as high as its eaves, or its lower half would lie dry under its ridge.
+        let eaves = corners.iter().fold(f32::MAX, |low, c| low.min(c.y));
+        let high = (eaves / ROOF_STEP).clamp(0.0, 255.0) as u8;
+        let mut points = corners.map(|c| c.xz() * scale + size as f32 / 2.0);
+        fill(&hull(&mut points), &mut out, size, 0, |v| *v = (*v).max(high));
+    }
+    out
+}
+
+/// One, two or four bytes a texel.
 pub fn bake_image(data: Vec<u8>, size: usize) -> Image {
     let extent = Extent3d { width: size as u32, height: size as u32, depth_or_array_layers: 1 };
-    let mut image = Image::new(extent, TextureDimension::D2, data, TextureFormat::Rg8Unorm, RenderAssetUsages::RENDER_WORLD);
+    let format = match data.len() / (size * size) {
+        1 => TextureFormat::R8Unorm,
+        4 => TextureFormat::Rgba8Unorm,
+        _ => TextureFormat::Rg8Unorm,
+    };
+    let mut image = Image::new(extent, TextureDimension::D2, data, format, RenderAssetUsages::RENDER_WORLD);
     image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
         address_mode_u: ImageAddressMode::ClampToEdge,
         address_mode_v: ImageAddressMode::ClampToEdge,
@@ -503,6 +589,81 @@ pub fn bake_image(data: Vec<u8>, size: usize) -> Image {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn palms_stand_by_the_sea_and_lamps_have_room_for_their_light() {
+        let palm = Tree { x: 600.0, z: 20.0, scale: 2.4, yaw: 1.0, species: 0, crown: 0x4f7a3a };
+        assert!(is_palm(&palm));
+        let mut b = Builder::default();
+        add_tree(&mut b, &palm);
+        assert!((100..160).contains(&b.triangles()), "{}", b.triangles());
+        let (_, bounds) = b.finish();
+        let (low, high) = (bounds.min(), bounds.max());
+        assert!(low.y > 0.0 && (9.0..13.0).contains(&high.y) && (high.x - low.x) < 9.0, "{low} {high}");
+        let (_, bounds) = lamp(2.5, 6.4);
+        assert!(bounds.max().x > 2.4 && bounds.max().z > 5.0 && bounds.min().y < 0.1);
+    }
+
+    /// Whether the way from one place to another goes through a triangle.
+    fn crosses(from: Vec3, to: Vec3, t: &[Vec3]) -> bool {
+        let (way, e, f, s) = (to - from, t[1] - t[0], t[2] - t[0], from - t[0]);
+        let (h, q) = (way.cross(f), s.cross(e));
+        let a = e.dot(h);
+        let (u, v, along) = (s.dot(h) / a, way.dot(q) / a, f.dot(q) / a);
+        a.abs() > 1e-6 && u >= 0.0 && v >= 0.0 && u + v <= 1.0 && (0.0..1.0).contains(&along)
+    }
+
+    #[test]
+    fn birds_sit_on_the_leaves_and_somebody_below_can_see_them() {
+        for (x, species) in [(600.0, 0), (31.0, 0), (45.5, 0), (12.0, 0), (31.0, 1)] {
+            let tree = Tree { x, z: 20.0, scale: 2.0, yaw: 0.7, species, crown: 0x4f7a3a };
+            assert_eq!(is_palm(&tree), x == 600.0);
+            let mut b = Builder::default();
+            add_tree(&mut b, &tree);
+            let mesh = b.finish().0;
+            let at = mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap();
+            let corners: Vec<Vec3> = mesh.indices().unwrap().iter().map(|i| Vec3::from(at[i])).collect();
+            let hits = |from: Vec3, to: Vec3| corners.chunks(3).any(|t| crosses(from, to, t));
+            let perches = oc_birds::places::crown(&tree);
+            assert!(perches.len() >= 6);
+            for p in perches {
+                let bird = p + Vec3::Y * 0.22;
+                let below = |i: i32| p + Vec3::new((i % 3) as f32 * 0.1 - 0.1, -0.3, (i / 3) as f32 * 0.1 - 0.1);
+                assert!((0..9).any(|i| hits(bird, below(i))), "in the air at {p}");
+                let eye = |i: i32| Vec3::new(x + 14.0 * (i as f32 * 0.393).sin(), 1.6, 20.0 + 14.0 * (i as f32 * 0.393).cos());
+                assert!((0..16).filter(|i| !hits(eye(*i), bird)).count() >= 2, "among the leaves at {p}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_bake_has_one_two_or_four_channels() {
+        let format = |bytes: usize| bake_image(vec![0; bytes], 4).texture_descriptor.format;
+        assert_eq!([format(16), format(32), format(64)], [TextureFormat::R8Unorm, TextureFormat::Rg8Unorm, TextureFormat::Rgba8Unorm]);
+    }
+
+    /// A petrol station's roof, a ramp, a thin wall and a bench.
+    #[test]
+    fn no_snow_falls_under_a_roof() {
+        let solid = |centre: Vec3, size: Vec3, pitch: f32| Obb::new(centre, size, 0.0, pitch, collide::Kind::Solid);
+        let more = [
+            solid(Vec3::new(0.0, 5.0, 0.0), Vec3::new(20.0, 0.4, 10.0), 0.0),
+            solid(Vec3::new(0.0, 6.0, 40.0), Vec3::new(20.0, 0.2, 20.0), 0.4),
+            solid(Vec3::new(60.0, 3.0, 0.0), Vec3::new(20.0, 6.0, 0.3), 0.0),
+            solid(Vec3::new(80.0, 0.3, 0.0), Vec3::new(8.0, 0.6, 8.0), 0.0),
+            solid(Vec3::new(0.0, 100.0, -60.0), Vec3::new(20.0, 1.0, 20.0), 0.0),
+        ];
+        const SIZE: usize = 680;
+        let city = City { tiles: Vec::new(), parking: Vec::new(), spawn: [0.0; 3], spawn_yaw: 0.0 };
+        let out = bake_roofs(&city, &more, SIZE);
+        let at = |x: f32, z: f32| out[((z + 680.0) / 2.0) as usize * SIZE + ((x + 680.0) / 2.0) as usize] as f32 * ROOF_STEP;
+        assert!((at(0.0, 0.0) - 5.2).abs() < 0.21 && at(0.0, 7.0) == 0.0 && at(13.0, 0.0) == 0.0);
+        // The ramp rises 3.9 m to either side of its middle; at its foot it is 2.2 m high, and snow lies all the way up.
+        assert!((at(0.0, 40.0) - 2.2).abs() < 0.3 && at(0.0, 47.0) == at(0.0, 33.0), "{}", at(0.0, 40.0));
+        assert_eq!((at(60.0, 0.0), at(80.0, 0.0)), (0.0, 0.0));
+        assert_eq!(at(0.0, -60.0), 51.0, "a tower's roof is as high as the map goes");
+        assert!(include_str!("../assets/sky/retro.wesl").contains("const ROOF_TOP: f32 = 51.0;"));
+    }
 
     #[test]
     fn hulls_and_fills_cover_the_right_texels() {

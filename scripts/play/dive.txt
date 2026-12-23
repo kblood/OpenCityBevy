@@ -7,7 +7,14 @@ place 609 138.7 90
 wait 1.5
 turn 90 0.6
 shot 01-bubbles-from-above
-place 649 54.2 180
+# Still, three seconds after the key is let go; then to the last of a held breath
+place 640 180 20
+hold c 2
+wait 3
+shot 01a-hovers
+hold c 23
+shot 01b-last-breath
+place 646.4 54.2 180
 turn 180 0.45
 wait 1
 shot 02-tank
@@ -15,6 +22,9 @@ tap e
 wait 0.5
 state
 shot 03-tank-taken
+turn 180 0.1
+wait 0.6
+shot 03a-tank-worn
 # The harbour's bed
 place 640 180 20
 hold c 2
@@ -25,8 +35,9 @@ shot 05-harbour-south
 place 613.8 134 45
 hold c 2
 shot 06-car
-place 648.4 236.4 200
-hold c 1.5
+place 648.6 238 200
+hold c 2
+swim 648.1 -6 235.6 0.5
 shot 07-dropped-bag
 tap e
 wait 0.6
@@ -50,6 +61,15 @@ tap e
 wait 0.6
 state
 shot 13-paid
+# By the moray's hole on the other side of the hold
+swim 927.6 -13 399 0.6
+turn 231 0.1
+wait 0.2
+shot 13a-moray
+wait 1
+shot 13b-moray-bites
+wait 9
+shot 13c-moray-again
 place 738 -404 0
 hold c 2
 shot 14-plane
@@ -58,15 +78,31 @@ hold c 2
 shot 15-open-sea
 hold w 3
 shot 16-fish
-# Ten metres down in the hollow, where one needs the tank
+# The shark comes round over the hollow
+place 1144 430 180
+hold c 7
+turn 180 0
+wait 9
+shot 16a-shark
+wait 5
+shot 16b-shark-nearer
+wait 4
+shot 16c-shark-near
+# Thirty metres down in the hollow, where one needs the tank
 place 1137 441 205
 hold c 12
 shot 17-hollow
-swim 1133.1 -26.5 434.1 1
-swim 1130.9 -26.5 429 1
+# Down between the containers, then in at the open doors
+swim 1132.6 -26 433.1 0.5
+hold c 4
+swim 1131.2 -30 429.9 0.5
 hold c 1
-shot 18-safe
 state
+shot 18-safe
+tap e
+wait 0.6
+state
+shot 18-safe-taken
 place -150 601 0
 hold c 2
 shot 19-lake

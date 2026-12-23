@@ -1,0 +1,97 @@
+# Twelve views of the same places, to lay one version of the look beside another: play this file on both and compare the pictures of the
+# same name. All in High. Three of the places come in Low as well, which must cost no more than before, and there the frames are measured.
+#   node scripts/smoke.mjs --play scripts/play/look-twelve.txt --limit 240 --out test-results/look-twelve
+# A version that does not have this file yet can be given the path of another copy. Under two and a half minutes. docs/LOOK-REVIEW.md
+# has the faults by their numbers. It measures frames, so it is not in list.txt: play it alone.
+wait 2
+tap backspace 3
+title off
+guard
+lines off
+size 2
+quality 2
+weather clear
+
+# ---- morning: shadows of people and hens in the farm yard (1, 2), a meadow with rabbits (6, 9)
+hour 9
+place -776 412 290
+wait 2.5
+shot 01-farm-yard
+place 340 -1300 180
+wait 1
+wildlife put rabbit 8
+wait 1.6
+wildlife rabbit
+shot 02-rabbits
+quality 0
+wait 0.6
+shot 02-low
+frames 4 meadow-low
+quality 2
+wait 0.6
+frames 4 meadow-high
+
+# ---- noon: shop fronts, windows and pavements (7, 8, 11), the shallows of the beach and of the wetland (10)
+hour 12
+place -252 -265 -20
+wait 2
+shot 03-shops
+quality 0
+wait 0.6
+shot 03-low
+frames 4 shops-low
+quality 2
+wait 0.6
+frames 4 shops-high
+place 226 136.6 0
+wait 2
+turn 0 -0.14
+shot 04-police-station
+place 641 -300 90
+wait 2
+turn 90 0.2
+shot 05-beach
+put 277.6 -0.9 -831 180
+wait 2
+turn 180 0.2
+shot 06-wetland
+
+# ---- afternoon: a street with its trees (5), and on the empty plaza two people and a car from near (1, 12)
+hour 16
+place 302 326 270
+wait 2
+shot 07-street
+place 73 70 0
+set person 71.2 73.5 160
+set person 75.4 75 230
+set car 73.4 79 60 skarv_gt
+wait 2
+turn 0 0.08
+shot 08-people-and-a-car
+place 69.8 78.2 90
+wait 1
+face 73.4 0.7 79 1
+shot 09-car
+sweep
+
+# ---- night: street lamps (3), and in the rain what the wet ground mirrors (4)
+hour 22.5
+place 250 256 270
+wait 2
+shot 10-lamps
+place -88 -440 180
+wait 2
+shot 11-station
+weather rain
+place -252 -265 -20
+wait 15
+shot 12-rain
+quality 0
+wait 0.6
+shot 12-low
+frames 4 rain-low
+quality 2
+wait 0.6
+frames 4 rain-high
+weather clear
+state

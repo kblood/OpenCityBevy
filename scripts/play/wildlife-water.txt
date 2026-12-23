@@ -1,0 +1,53 @@
+# Small wild animals, fourth part: the otters of the park lake, and the bear at the bins of the camp. 1.5 minutes.
+#   node scripts/smoke.mjs --play scripts/play/wildlife-water.txt --limit 240 --out test-results/wildlife-water
+wait 2
+tap backspace 3
+title off
+weather clear
+guard
+cash 500
+hour 9
+# The camera from the ranger at the end of the north avenue.
+place -23 -629.2 180
+wait 2
+reads 6 borrow
+tap e
+wait 1
+
+# The otters play, dive, and come up again.
+place -242 566 0
+wait 5
+wildlife otter
+shot 31-otters
+reads 8 photograph
+tap e
+wait 0.6
+shot 32-otter-on-the-roll
+wait 5
+wildlife otter
+shot 33-otters-again
+wait 4
+wildlife otter
+shot 34-otters-once-more
+# The camp in the wetland, in the evening.
+# It comes only where nobody looks from near: from the track, sixty metres off, and then nearer.
+hour 17.2
+place 112 -866 150
+wait 5
+wildlife bear 20
+wait 1
+wildlife bear
+shot 35-bear-at-the-bins
+reads 4 photograph
+tap e
+hold w 1.5
+wait 1.2
+wildlife bear
+shot 36-bear-stands-up
+wildlife bear 6
+wildlife bear
+shot 37-bear-near
+wait 6
+shot 38-after-the-bear
+state
+heal

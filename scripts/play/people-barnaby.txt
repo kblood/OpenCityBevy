@@ -1,0 +1,41 @@
+# Barnaby Skoll: his boat has been cut loose. Loose Ends, all of it: a rope, a witness, and a young man to follow unseen.
+wait 2
+tap backspace 3
+weather clear
+hour 9
+guard
+place 605 83 180
+wait 3
+shot barnaby-found
+mission loose-ends
+wait 2
+shot barnaby-scene
+tap e
+reach 6 cut rope
+place 617 55 90
+wait 1
+face 626 -1.05 55.6 5
+shot barnaby-rope
+reach 6 ask perpetua
+place 604.5 143 0
+wait 1.5
+shot barnaby-perpetua
+tap e
+reach 6 follow the young man
+tail 22 talk to him
+shot barnaby-followed
+onto 60 call barnaby
+shot barnaby-rollo
+tap e
+won 30
+wait 3
+shot barnaby-paid
+state
+# The benches his nephew mends, if one lets him. Another mission is only begun so that this choice counts as made.
+mission lesson-one what-the-nephew-owes/work
+wait 1
+place 602 290 60
+wait 3
+face 609 0.6 284 1
+shot barnaby-benches
+state

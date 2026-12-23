@@ -1,0 +1,27 @@
+{
+  "id": "applause",
+  "music": "score_dawn",
+  "cast": {
+    "yacht": { "boat": "heron_cruiser", "paint": "#f4f2ea" },
+    "one": { "boat": "tern_sloop", "paint": "#e8e4d8" },
+    "two": { "boat": "skerry_speedboat", "paint": "#eef0ea" },
+    "guard": { "seed": 5004, "top": "#f0f0ea" }
+  },
+  "shots": [
+    {
+      "seconds": 8, "fade": [0.8, 0],
+      "camera": { "orbit": [900, -1, 120], "radius": 23, "height": 2.6, "degrees": [40, 88], "look": [898, 1.5, 120], "lens": 42, "ease": "both" },
+      "act": [
+        { "who": "yacht", "at": [900, 120], "face": 90 },
+        { "who": "one", "path": [[866, 90], [884, 84]], "speed": 1.2 },
+        { "who": "two", "path": [[850, 150], [850, 100], [880, 60], [940, 60]], "speed": 7, "lights": true },
+        { "who": "guard", "in": "two" }
+      ],
+      "lines": [[1.6, "Fairweather: Friends! Is this on? It was on. Thank you for clapping."]]
+    },
+    {
+      "seconds": 6.5, "short": true,
+      "camera": { "from": [630, 8, 206], "to": [613, 3, 219], "look": [606, 2, 230], "look_to": [605.3, 1.5, 227.5], "lens": 48, "ease": "both", "home": 2 }
+    }
+  ]
+}

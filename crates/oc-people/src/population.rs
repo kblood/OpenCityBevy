@@ -3,7 +3,7 @@
 use crate::{
     crowd::Crowd,
     mind::{Deed, Doing, Id, Luck, Mind, Scene, WET},
-    streets::{Streets, in_solid, yaw_of},
+    streets::{Streets, WIDEST, in_solid, yaw_of},
     temper::{Sort, is_night, jogging, out_walking, playtime, seen},
     trouble::Trouble,
 };
@@ -12,12 +12,16 @@ use oc_city::collide::World;
 
 /// People round the player on a dry noon downtown.
 pub const FULL: f32 = 110.0;
+/// The same for the low, the middle and the high quality.
+pub const LEVELS: [f32; 3] = [60.0, FULL, 150.0];
 /// People appear this far off, and go when they are farther than [`GONE`].
 const RING: (f32, f32) = (30.0, 95.0);
 const GONE: f32 = 110.0;
 /// After a jump across the city there is no time to walk in from afar.
 const FILL: f32 = 12.0;
 const BODIES: usize = 8;
+/// A body goes after so many seconds, when nobody looks. An ambulance may need over two minutes to it.
+const LAIN: f64 = 180.0;
 /// Nobody appears this near to trouble, and with some this near to the player only half as many people are about.
 const SHY: f32 = 15.0;
 const UNEASY: f32 = 25.0;
@@ -81,6 +85,8 @@ pub struct Birth {
 }
 
 pub struct Population {
+    /// How many are about where and when it is fullest: one of [`LEVELS`].
+    pub full: f32,
     luck: Luck,
     next: f64,
     /// Fill the street at once until then.
@@ -93,12 +99,13 @@ pub struct Population {
     share: f32,
     shared: f64,
     music_at: f64,
-    /// How many there may be of the usual [`FULL`], 0 to 1.
-    pub part: f32,
+    /// They come one by one, for the sake of slow machines.
+    pub few: bool,
 }
 impl Population {
     pub fn new(seed: u64) -> Population {
         Population {
+            full: FULL,
             luck: Luck(seed),
             next: 0.0,
             fill: 0.0,
@@ -108,7 +115,7 @@ impl Population {
             share: 1.0,
             shared: 0.0,
             music_at: 0.0,
-            part: 1.0,
+            few: false,
         }
     }
 
@@ -123,12 +130,11 @@ impl Population {
             return Vec::new();
         }
         let filling = s.now < self.fill;
-        // Few people come one by one, for the sake of slow machines: the place for one is not found at once.
-        let few = self.part < 1.0;
+        // The place for one of a few is not found at once.
         self.next = s.now
             + if filling {
                 0.05
-            } else if few {
+            } else if self.few {
                 0.2
             } else {
                 0.5
@@ -137,18 +143,19 @@ impl Population {
         let target = self.open(streets, centre, &crowd.trouble);
         let risen = self.share + (s.now - self.shared) as f32 / RETURN;
         (self.share, self.shared) = (if filling { target } else { target.min(risen) }, s.now);
-        let want = (wanted(streets, centre, s.hour, s.rain) as f32 * self.share * self.part).round() as usize;
+        let usual = wanted(streets, centre, s.hour, s.rain) as f32 * self.share;
+        let want = (usual * self.full / FULL).round() as usize;
         self.leave(crowd, s, eye, want);
 
         let alive = |criminal: bool| crowd.minds.iter().filter(|m| m.criminal == criminal && !m.dead()).count();
         let (walkers, robbers) = (alive(false), alive(true));
-        let short = want.saturating_sub(walkers).min(match (filling, few) {
+        let short = want.saturating_sub(walkers).min(match (filling, self.few) {
             (true, false) => 14,
             (false, false) => 4,
             (true, true) => 5,
             (false, true) => 1,
         });
-        let rogue = robbers < criminals(s.hour, want);
+        let rogue = robbers < criminals(s.hour, usual.round() as usize);
         let mut births: Vec<Birth> = self.musician(crowd, s, streets, eye, filling).into_iter().collect();
         for i in 0..short + usize::from(rogue) {
             if let Some(b) = self.place(crowd, s, streets, eye, filling, &births) {
@@ -166,14 +173,15 @@ impl Population {
         dead.sort_by(|a, b| a.0.total_cmp(&b.0));
         let old = dead.len().saturating_sub(BODIES);
         for (i, (since, id)) in dead.into_iter().enumerate() {
-            let m = crowd.get(id).filter(|m| i < old || s.now - since > 90.0 || m.at.distance(s.player.at) > GONE);
+            let m = crowd.get(id).filter(|m| i < old || s.now - since > LAIN || m.at.distance(s.player.at) > GONE);
             gone.extend(m.filter(|m| hidden(m)).map(|m| m.id));
         }
         // Two at a time: nobody should turn round and find the street empty.
         let mut surplus = crowd.minds.iter().filter(|m| !m.dead() && !m.criminal).count().saturating_sub(want + want / 10).min(2);
         for m in crowd.minds.iter().filter(|m| !m.dead()) {
             let distance = m.at.distance(s.player.at);
-            let pinned = matches!(m.doing, Doing::Call | Doing::HandsUp(_) | Doing::Rob(_) | Doing::Fight(_) | Doing::Down);
+            let pinned = matches!(m.doing, Doing::Call | Doing::HandsUp(_) | Doing::Rob(_) | Doing::Fight(_) | Doing::Down)
+                || matches!(m.doing, Doing::Breaks(_) | Doing::GetsIn(_));
             let too_many = surplus > 0 && !m.criminal && m.plays.is_none() && distance > 40.0;
             let go = if pinned { distance > GONE * 1.6 } else { distance > GONE || m.stuck >= 8 || too_many };
             if go && (distance > GONE * 1.3 || hidden(m)) {
@@ -253,7 +261,7 @@ impl Population {
         if self.around.is_empty() {
             return None;
         }
-        for _ in 0..if self.part < 1.0 && !filling { 6 } else { 24 } {
+        for _ in 0..if self.few && !filling { 6 } else { 24 } {
             let pick = (self.luck.unit() * self.around.len() as f32) as usize;
             let id = self.around[pick.min(self.around.len() - 1)] ^ u32::from(self.luck.unit() < 0.5);
             let link = streets.link(id);
@@ -263,20 +271,26 @@ impl Population {
             }
             let along = self.luck.between(0.0, link.length);
             let side = self.luck.between(-1.0, 1.0) * link.half_at(along);
+            let ring = if filling { FILL } else { RING.0 }..=RING.1;
+            // The clear side is worked out for the whole pavement the first time: not for one that is out of the ring anyway.
+            let (middle, aside) = (link.point(along, 0.0).distance(centre), side.abs().max(WIDEST) + 0.1);
+            if middle - aside > *ring.end() || middle + aside < *ring.start() {
+                continue;
+            }
             let at = link.point(along, streets.clear_side(s.solids, id, along, side));
-            let distance = at.distance(centre);
-            let y = s.solids.ground(at, 1.0, 0.0);
+            // The cheap questions first; the sight lines cost the most.
             let crowded = |p: Vec2| p.distance_squared(at) < 2.4 * 2.4;
-            if distance > RING.1
-                || distance < if filling { FILL } else { RING.0 }
-                || crowd.trouble.around(at, SHY).is_some()
-                || streets.on_road(at, 0.3)
-                || in_solid(s.solids, at, y)
+            if !ring.contains(&at.distance(centre))
                 || crowd.minds.iter().any(|m| crowded(m.at))
                 || s.others.iter().any(|o| crowded(o.at))
                 || births.iter().any(|b| crowded(b.at))
-                || !filling && !eye.misses(s.solids, at, y)
+                || crowd.trouble.around(at, SHY).is_some()
+                || streets.on_road(at, 0.3)
             {
+                continue;
+            }
+            let y = s.solids.ground(at, 1.0, 0.0);
+            if in_solid(s.solids, at, y) || !filling && !eye.misses(s.solids, at, y) {
                 continue;
             }
             let district = streets.district(at);

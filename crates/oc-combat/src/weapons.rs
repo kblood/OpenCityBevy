@@ -1,5 +1,10 @@
 //! What the weapons are and how they fire: magazines, reloads, spread and recoil. Numbers from our own GameSystems weapon catalogue.
 
+use crate::{
+    arsenal::*,
+    parts::{self, Part, Parts},
+    throw::Thrown,
+};
 use glam::Vec3;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -50,6 +55,7 @@ pub struct Club {
 pub enum Kind {
     Gun(Gun),
     Club(Club),
+    Thrown(Thrown),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -66,14 +72,17 @@ impl Weapon {
     pub fn gun(&self) -> Option<&Gun> {
         match &self.kind {
             Kind::Gun(g) => Some(g),
-            Kind::Club(_) => None,
+            Kind::Club(_) | Kind::Thrown(_) => None,
         }
     }
     pub fn club(&self) -> Option<&Club> {
         match &self.kind {
             Kind::Club(c) => Some(c),
-            Kind::Gun(_) => None,
+            Kind::Gun(_) | Kind::Thrown(_) => None,
         }
+    }
+    pub fn thrown(&self) -> Option<&Thrown> {
+        if let Kind::Thrown(t) = &self.kind { Some(t) } else { None }
     }
     /// A gun for one hand, the only kind used in a car.
     pub fn one_handed(&self) -> bool {
@@ -82,7 +91,7 @@ impl Weapon {
 }
 
 /// In the order the player steps through them, after bare hands.
-pub static WEAPONS: [Weapon; 6] = [
+pub static WEAPONS: [Weapon; 20] = [
     Weapon {
         id: "knife",
         name: "Shear Field Knife",
@@ -97,6 +106,9 @@ pub static WEAPONS: [Weapon; 6] = [
         swap: 0.4,
         pace: 1.0,
     },
+    CROWBAR,
+    HAMMER,
+    GOLF,
     Weapon {
         id: "pistol",
         name: "Kestrel Service",
@@ -125,6 +137,8 @@ pub static WEAPONS: [Weapon; 6] = [
         swap: 0.32,
         pace: 1.0,
     },
+    REVOLVER,
+    TASER,
     Weapon {
         id: "smg",
         name: "Harrier SMG",
@@ -153,6 +167,7 @@ pub static WEAPONS: [Weapon; 6] = [
         swap: 0.42,
         pace: 0.98,
     },
+    SAWNOFF,
     Weapon {
         id: "shotgun",
         name: "Brant Pump",
@@ -209,6 +224,14 @@ pub static WEAPONS: [Weapon; 6] = [
         swap: 0.5,
         pace: 0.96,
     },
+    MARKSMAN,
+    CROSSBOW,
+    FLARE_GUN,
+    LAUNCHER,
+    GRENADE,
+    FIRE_BOTTLE,
+    SMOKE,
+    FLARE,
 ];
 
 /// By its id, or by the first word of its name in lower case.
@@ -355,7 +378,21 @@ pub fn scatter(way: Vec3, spread: f32, a: f32, b: f32) -> Vec3 {
 #[derive(Clone, Copy, Debug)]
 pub struct Carried {
     pub weapon: &'static Weapon,
+    /// Of a thrown weapon `loaded` is how many there are.
     pub rounds: Rounds,
+    pub parts: Parts,
+}
+impl Carried {
+    /// The gun with its parts on.
+    pub fn gun(&self) -> Option<&'static Gun> {
+        parts::fitted(self.weapon, self.parts)
+    }
+
+    /// How many more of a thrown weapon, or rounds for a gun, [`Arms::give`] would take.
+    pub fn room(&self) -> u32 {
+        let thrown = self.weapon.thrown().map_or(0, |t| t.most.saturating_sub(self.rounds.loaded));
+        self.gun().map_or(thrown, |g| g.most_spare().saturating_sub(self.rounds.spare))
+    }
 }
 
 /// Everything somebody carries, and what is in the hand.
@@ -377,8 +414,15 @@ impl Arms {
     pub fn held_mut(&mut self) -> Option<&mut Carried> {
         self.held.and_then(|id| self.carried.iter_mut().find(|c| c.weapon.id == id))
     }
+    /// What was in the hand before this.
+    pub fn last(&self) -> Option<&Carried> {
+        self.last.and_then(|id| self.carried.iter().find(|c| c.weapon.id == id))
+    }
     pub fn gun(&self) -> Option<&'static Gun> {
-        self.held().and_then(|c| c.weapon.gun())
+        self.held().and_then(Carried::gun)
+    }
+    pub fn thrown(&self) -> Option<&'static Thrown> {
+        self.held().and_then(|c| c.weapon.thrown())
     }
     pub fn club(&self) -> Option<&'static Club> {
         self.held().and_then(|c| c.weapon.club())
@@ -387,20 +431,74 @@ impl Arms {
     /// A gun that is carried already only gets the rounds. True when it is new. Zero rounds with a new gun mean one full magazine.
     pub fn give(&mut self, weapon: &'static Weapon, rounds: u32) -> bool {
         if let Some(have) = self.carried.iter_mut().find(|c| c.weapon.id == weapon.id) {
-            if let Some(gun) = weapon.gun() {
+            if let Some(gun) = have.gun() {
                 have.rounds.add(gun, rounds);
+            } else if let Some(t) = weapon.thrown() {
+                have.rounds.loaded = (have.rounds.loaded + rounds.max(1)).min(t.most);
             }
             return false;
         }
-        let rounds = weapon.gun().map(|g| Rounds::new(g, if rounds == 0 { g.magazine } else { rounds })).unwrap_or_default();
-        self.carried.push(Carried { weapon, rounds });
+        let rounds = match &weapon.kind {
+            Kind::Gun(g) => Rounds::new(g, if rounds == 0 { g.magazine } else { rounds }),
+            Kind::Thrown(t) => Rounds { loaded: rounds.clamp(1, t.most), ..Rounds::default() },
+            Kind::Club(_) => Rounds::default(),
+        };
+        self.carried.push(Carried { weapon, rounds, parts: Parts::default() });
         self.carried.sort_by_key(|c| place(c.weapon.id));
         true
     }
 
+    /// Gives one weapon away with its rounds. False when it was not there.
+    pub fn part_with(&mut self, id: &str) -> bool {
+        let before = self.carried.len();
+        self.carried.retain(|c| c.weapon.id != id);
+        self.held = self.held.filter(|h| *h != id);
+        self.last = self.last.filter(|l| *l != id);
+        self.carried.len() < before
+    }
+
+    /// The gun a new part goes on: the one in hand if it takes it, else the first that does.
+    pub fn wants(&self, part: Part) -> Option<&'static Weapon> {
+        let lacks = |c: &&Carried| parts::takes(c.weapon.id, part) && !c.parts.has(part);
+        self.held().filter(lacks).or_else(|| self.carried.iter().find(lacks)).map(|c| c.weapon)
+    }
+
+    /// Exactly so many rounds for a gun that is carried, as many of them loaded as go in with the parts that are on it.
+    pub fn load(&mut self, id: &str, rounds: u32) {
+        if let Some(c) = self.carried.iter_mut().find(|c| c.weapon.id == id)
+            && let Some(gun) = c.gun()
+        {
+            c.rounds = Rounds::new(gun, rounds);
+        }
+    }
+
+    /// Puts a part on a gun that is carried. False when it does not fit, or is on already.
+    pub fn fit(&mut self, id: &str, part: Part) -> bool {
+        let Some(c) = self.carried.iter_mut().find(|c| c.weapon.id == id) else { return false };
+        if !parts::takes(id, part) || c.parts.has(part) {
+            return false;
+        }
+        c.parts.add(part);
+        true
+    }
+
+    /// One of the thrown weapon in hand is gone. After the last one the hand is empty.
+    pub fn spend(&mut self) {
+        let Some(id) = self.held.filter(|_| self.thrown().is_some()) else { return };
+        self.carried.retain_mut(|c| {
+            if c.weapon.id == id {
+                c.rounds.loaded = c.rounds.loaded.saturating_sub(1);
+            }
+            c.weapon.id != id || c.rounds.loaded > 0
+        });
+        if self.held().is_none() {
+            self.held = None;
+        }
+    }
+
     /// Rounds for every gun, `rounds` each or one magazine for 0. Returns how many were taken.
     pub fn restock(&mut self, rounds: u32) -> u32 {
-        let add = |c: &mut Carried| c.weapon.gun().map_or(0, |g| c.rounds.add(g, if rounds == 0 { g.magazine } else { rounds }));
+        let add = |c: &mut Carried| c.gun().map_or(0, |g| c.rounds.add(g, if rounds == 0 { g.magazine } else { rounds }));
         self.carried.iter_mut().map(add).sum()
     }
 
@@ -439,6 +537,13 @@ impl Arms {
         if id.is_some() {
             self.draw(id, now);
         }
+    }
+
+    /// Gives this one away; what was in the hand is not in it any more.
+    pub fn lose(&mut self, id: &str) {
+        self.carried.retain(|c| c.weapon.id != id);
+        self.held = self.held.filter(|h| *h != id);
+        self.last = self.last.filter(|l| *l != id);
     }
 
     pub fn clear(&mut self) {
@@ -548,5 +653,28 @@ mod tests {
         arms.draw_gun(5.0);
         assert_eq!(arms.held().unwrap().rounds.spare, 10);
         assert_eq!(arms.ready_at, 5.5);
+    }
+
+    #[test]
+    fn thrown_things_are_counted_and_the_last_one_leaves_the_hand_empty() {
+        let mut arms = Arms::default();
+        arms.give(find("pistol").unwrap(), 0);
+        let grenade = find("grenade").unwrap();
+        assert!(arms.give(grenade, 0) && !arms.give(grenade, 1));
+        assert_eq!(arms.restock(5), 5, "a box of rounds has no grenades");
+        arms.draw(Some("grenade"), 0.0);
+        assert!(arms.gun().is_none() && arms.club().is_none() && arms.thrown().is_some());
+        assert_eq!(arms.held().unwrap().rounds.loaded, 2);
+        arms.spend();
+        assert_eq!(arms.held().unwrap().rounds.loaded, 1);
+        arms.spend();
+        assert!(arms.held().is_none() && arms.all().len() == 1);
+        arms.spend();
+        arms.draw_gun(1.0);
+        assert_eq!(arms.held().unwrap().weapon.id, "pistol", "aiming with empty hands takes the gun again");
+        for _ in 0..50 {
+            arms.give(grenade, 3);
+        }
+        assert_eq!(arms.all()[1].rounds.loaded, 6);
     }
 }

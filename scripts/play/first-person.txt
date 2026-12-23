@@ -1,0 +1,328 @@
+# From the player's own eyes: on foot with bare hands and with weapons, before a wall, in cars, on a tractor, in a boat, in aircraft,
+# on a horse and on a motorbike; what has a view of its own gives it back. No picture may show the player's own head or hair, the inside
+# of a wall, or a car's skin from within where a window should be.
+#   node scripts/smoke.mjs --play scripts/play/first-person.txt --out test-results/first-person
+title off
+tap backspace 3
+guard
+weather clear
+hour 13
+
+# ---- on foot
+place 88.97 93 0
+wait 3
+tap z
+reads 3 WIDE VIEW
+tap z
+reads 3 FIRST PERSON
+wait 1
+shot 01-bare-hands
+# One's own chest, legs and shoes, and no neck.
+turn 0 1.2
+wait 0.3
+shot 02-down-at-oneself
+turn 0 -1.1
+wait 0.3
+shot 03-steeply-up
+turn 0 0.05
+hold w+shift 1.2
+shot 04-running w+shift
+shot 05-behind x
+give pistol 24
+arm pistol
+wait 0.6
+shot 06-pistol
+grip aim
+wait 0.8
+shot 07-pistol-aimed
+tap fire
+shot 08-pistol-kicks
+wait 0.5
+grip off
+tap r
+wait 0.5
+shot 09-reloading
+wait 2
+stars 0
+# Crouched, and then right up against the side of a car: the gun goes up and is not in it.
+hold c 0.8
+shot 10-crouched c
+beside left
+wait 0.8
+hold w 0.6
+shot 11-before-a-car
+# The end of the street's pavement: some wall stands within these few seconds.
+turn 90 0.05
+hold w+shift 5
+shot 12-before-a-wall
+give marksman 20
+arm marksman
+wait 0.5
+shot 13-long-gun-before-the-wall
+place 88.97 93 0
+wait 1
+shot 14-long-gun
+grip aim
+wait 0.8
+shot 15-through-its-glass
+grip off
+wait 0.8
+shot 16-and-back
+tap t
+until menu 3
+choose camera
+until nomenu 3
+wait 0.6
+shot 17-phone-camera
+tap t
+until menu 3
+tap backspace
+until nomenu 3
+wait 0.5
+shot 18-back-from-the-phone
+# In a shop.
+place 102.97 102.9 0
+wait 1.5
+shot 19-in-a-room
+
+# ---- a car
+place 88.97 93 0
+wait 2
+steal parked
+wait 1.5
+stars 0
+# What was chosen on foot does not count in a car.
+shot 20-car-from-outside
+tap z
+reads 3 WIDE VIEW
+tap z
+reads 3 OVER THE BONNET
+tap z
+reads 3 FIRST PERSON
+wait 1
+shot 21-at-the-wheel
+hold w 1.5
+shot 22-driving w
+hold w+a 0.8
+shot 23-to-the-left w+a
+hold w+d 0.8
+shot 24-to-the-right w+d
+hold space 2
+swing 1.3 0
+wait 0.1
+shot 25-out-of-the-side-window
+grip aim
+wait 0.8
+shot 25-with-a-gun-out-of-it
+grip off
+swing -1.3 -0.6
+wait 0.1
+shot 26-down-at-the-seat
+shot 27-behind x
+hour 22
+wait 0.8
+shot 28-night
+hour 13
+weather rain
+wait 6
+shot 29-rain-outside
+weather clear
+out
+wait 2
+stars 0
+shot 30-on-foot-again
+state
+
+# ---- a tractor, which is open all round. In 31 and 32 both hands and the wheel are in sight, on a column that goes down to the bonnet;
+# there is one wheel and no second one under it. The same for the bus, 52 and 53.
+place -779.5 396.5 180
+wait 1
+board burdock_tractor 20
+wait 1
+shot 31-tractor
+hold w 2
+shot 32-tractor-drives w
+out
+stars 0
+
+# ---- a boat, and the water, which has a view of its own. In every boat both hands and one wheel or bar are low in the picture, the
+# horizon is a little above its middle, and whoever looks down sees no second one. From outside (36-trawler-behind) the real one is there.
+place 626.4 55 0
+wait 1
+board skerry_speedboat 30
+wait 1.5
+shot 33-boat
+hold w 2
+shot 34-boat-at-speed w
+hold w+a 1
+shot 35-boat-leans w+a
+hold s 3
+out
+wait 1.5
+shot 36-swimming
+stars 0
+# Astride, with a bar.
+# The one off the beach: at the pontoon the rowing boat is nearer.
+place 655 -300 90
+wait 1
+board gannet_jetski 25
+wait 1.5
+hold w 2
+shot 36-jetski w
+hold w+a 1
+shot 36-jetski-turns w+a
+hold s 3
+out
+stars 0
+# Astride, with a wheel.
+place 637 415 0
+wait 1
+board harbour_rib 30
+wait 1.5
+shot 36-rib
+stars 0
+out
+# Standing, in the wheelhouse.
+# From the water on its free side.
+place 636 -138 180
+wait 1
+board cormorant_trawler 30
+wait 1.5
+shot 36-trawler
+hold w+d 2
+shot 36-trawler-turns w+d
+swing 0 -0.6
+wait 0.1
+shot 36-trawler-down
+swing 0 0.6
+shot 36-trawler-behind x
+hold s 3
+out
+wait 1
+stars 0
+
+# ---- aircraft
+# The panel with its clocks is above the model's own, and both hands are on the yoke, which turns with the wings; in the helicopter the
+# right hand is on the stick and the left one on the lever beside it, both in the picture. Nothing of it may show outside or stay behind.
+place -826 49 -135
+wait 2
+board plover_plane 30
+wait 1
+shot 37-plane-stands
+air plover_plane -700 120 60 90 35
+wait 1.5
+shot 38-plane-flies
+hold a 0.8
+shot 39-plane-banks a
+air kestrel_heli -860 98 -110 0 18
+wait 1.5
+shot 40-helicopter
+turn 0 0.7
+shot 41-helicopter-down
+turn 0 0.05
+air drift_ultralight -700 120 60 90 16
+wait 1.5
+shot 41-ultralight-both-hands-on-its-bar
+air off
+
+# ---- a horse
+place -759.6 703.5 0
+wait 1
+heal
+cash 500
+walk -759.6 705.2
+face -761.6 1.5 705.4 0.6
+reads 6 Dot
+tap e
+reads 3 loose rein
+choose rent a horse
+reads 3 biscuit
+choose biscuit
+reads 3 rail in the yard
+tap backspace 2
+until nomenu 4
+place -746 696 -150
+face -750.4 1.4 688.3 24
+walk -749.2 688.6
+reads 8 ride biscuit
+face -750.4 1.4 688.3 0.6
+tap e
+tap f
+until car 6
+wait 1.5
+shot 42-on-horseback
+bring -860 940 90
+wait 0.5
+hold w 2
+shot 43-riding w
+hold w 3
+shot 44-gallop w
+hold s 3
+until slow 6
+out
+stars 0
+
+# ---- a motorbike: both hands on one bar, and looking down no second one
+mission three-tiers
+wait 1
+board pip_commuter 30
+wait 1.5
+shot 45-motorbike
+hold w 2
+shot 46-motorbike-drives w
+hold w+a 0.8
+shot 47-motorbike-leans w+a
+hold space 2
+# Somebody may have stood in the bend, and the rider lies beside it.
+board pip_commuter 15
+wait 0.5
+swing 0 -0.6
+wait 0.1
+shot 47-motorbike-down
+swing 0 0.6
+
+# ---- and back to the usual view, in vehicles only
+tap z
+reads 3 CLOSE VIEW
+wait 1
+shot 48-from-outside
+hold space 2
+out
+wait 2
+shot 49-on-foot-own-eyes-still
+state
+
+# ---- high up: a truck, and a bus, whose big wheel turns far
+# On the farm's own road, where no other car comes by that the key would be for.
+stars 0
+place -647 426.4 180
+wait 1
+set car -647 420.2 90 dray_box
+wait 1
+board dray_box 20
+# The view chosen in the last vehicle still holds; four times round is the same again, and says its name.
+tap z 4
+reads 3 FIRST PERSON
+wait 1
+shot 50-truck
+hold w+a 1.5
+shot 51-truck-turns w+a
+hold space 2
+out
+stars 0
+sweep
+place -680 426.4 180
+wait 1
+set car -680 420.2 90 city_bus
+wait 1
+board city_bus 20
+wait 1
+shot 52-bus
+hold w+d 1.5
+shot 53-bus-turns w+d
+# Looking down there is one wheel, on a column, and no second one under it.
+hold space 2
+swing 0 -0.6
+wait 0.1
+shot 54-bus-down
+swing 0 0.6

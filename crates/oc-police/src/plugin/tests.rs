@@ -1,17 +1,22 @@
 //! The whole plugin in a made-up city of one block, with a small stand-in for core.
 
+mod hide;
+mod stops;
+mod tactics;
+
 use super::*;
 use crate::{
     SEA,
     roads::tests::block,
-    wants::{Arrested, ClearStars, Cuffed, Helicopter, Report, ReportStopped, SetStars, SpikeStrip, Spotted},
+    wants::{Arrested, ClearStars, Cuffed, Helicopter, Learned, Report, ReportStopped, SetStars, SpikeStrip, Spotted},
 };
 use oc_city::{
     collide::{Kind, Obb},
     export::City,
 };
 use oc_contract::{
-    Blips, Crash, CrimeKind, Died, Fired, GotIn, GotOut, Health, OffRoad, Owner, Pedals, Prompt, Release, Restored, View, Walk, Weather,
+    AlarmKind, Blips, Crash, CrimeKind, Died, Fired, GotIn, GotOut, Health, OffRoad, Owner, Pedals, Prompt, Release, Restored, View, Walk,
+    Weather,
 };
 use std::sync::Arc;
 
@@ -51,12 +56,16 @@ fn stand_in(
     }
     for m in news.p2().read().copied().collect::<Vec<_>>() {
         if let Ok((_, mut car, ..)) = cars.get_mut(m.car)
-            && car.seats[m.seat as usize].is_none_or(|s| m.force || s == m.who)
+            && car.seats[m.seat as usize].is_none_or(|s| m.force || s == m.who || people.get(s).is_ok_and(|p| p.4))
         {
             if let Some(old) = car.seats[m.seat as usize].replace(m.who).filter(|old| *old != m.who) {
                 commands.entity(old).remove::<Seated>();
             }
             commands.entity(m.who).insert(Seated { car: m.car, seat: m.seat });
+            if m.force {
+                // As core does.
+                commands.entity(m.car).insert(Owner("core"));
+            }
         }
     }
     for m in news.p3().read().copied().collect::<Vec<_>>() {
@@ -240,8 +249,73 @@ fn a_call_brings_one_car_after_a_delay_and_the_officers_cuff_a_quiet_suspect() {
 }
 
 #[test]
+fn others_hear_of_small_things_too_but_only_once_somebody_has_told_the_police() {
+    // The crime, then a report or none, stopped or not: how often the police say that they know.
+    for (reports, stops, times) in [(false, false, 0), (true, true, 0), (true, false, 1)] {
+        let mut g = Game::new(vec![]);
+        let witness = Game::put(&mut g.app, Role::Civilian, Vec3::new(20.0, 0.0, -90.0), 0.0);
+        g.run(0.1);
+        let (crime, at) = (g.crime(CrimeKind::Damage, g.me), g.app.world().resource::<Clock>().seconds);
+        g.send(crime);
+        if reports {
+            g.send(Report { who: witness, crime, calls_in_seconds: 2.0 });
+        }
+        let mut known = vec![];
+        for i in 0..60 {
+            if stops && i == 20 {
+                g.send(ReportStopped { who: witness });
+            }
+            g.run(0.05);
+            known.extend(g.app.world_mut().resource_mut::<Messages<Learned>>().drain().map(|l| l.began));
+            assert!(i > 35 || known.is_empty(), "before the call was over");
+        }
+        assert!(known.len() == times && known.iter().all(|t| (t - at).abs() < 0.11), "{known:?} at {at}");
+        assert_eq!(g.stars(), 0);
+    }
+}
+
+/// Walls round the middle of the block, with an opening far to one side that only the yard knows of.
+#[test]
+fn officers_walk_through_the_gate_of_a_yard_no_street_leads_to() {
+    fn within(p: Vec2) -> bool {
+        p.abs().max_element() < 60.0
+    }
+    let wall = |x: f32, z: f32, w: f32, d: f32| Obb::new(Vec3::new(x, 2.0, z), Vec3::new(w, 4.0, d), 0.0, 0.0, Kind::Solid);
+    let front = [wall(-11.0, -60.0, 98.0, 0.5), wall(51.0, -60.0, 18.0, 0.5)];
+    let mut world = Solids::from_boxes(
+        [&front[..], &[wall(0.0, 60.0, 120.0, 0.5), wall(-60.0, 0.0, 0.5, 120.0), wall(60.0, 0.0, 0.5, 120.0)]].concat(),
+    );
+    world.yards.push(oc_city::collide::Yard {
+        stop: |p| within(p).then_some(Vec2::new(40.0, -97.0)),
+        next: |from, to| match (within(from), within(to)) {
+            (false, true) if (from.x - 40.0).abs() < 2.0 && from.y > -66.0 => Vec2::new(40.0, -55.0),
+            (false, true) => Vec2::new(40.0, -64.0),
+            _ => to,
+        },
+    });
+    let mut g = Game::new(vec![]);
+    g.app.world_mut().resource_mut::<Town>().solids = Arc::new(world);
+    g.place(g.me, Vec3::ZERO);
+    let witness = Game::put(&mut g.app, Role::Civilian, Vec3::new(20.0, 0.0, 5.0), 0.0);
+    let crime = g.crime(CrimeKind::Assault, g.me);
+    g.send(crime);
+    g.send(Report { who: witness, crime, calls_in_seconds: 2.0 });
+    let mut seconds = 0;
+    while g.cuffed == 0 && seconds < 150 {
+        g.run(1.0);
+        seconds += 1;
+    }
+    assert_eq!((g.cuffed, g.attacks), (1, 0), "nobody came in");
+}
+
+#[test]
 fn the_dispatcher_says_what_was_stolen() {
-    for (off_road, words) in [(None, "Stolen car"), (Some(OffRoad::Boat), "Stolen boat"), (Some(OffRoad::Aircraft), "Stolen aircraft")] {
+    for (off_road, words) in [
+        (None, "Stolen car"),
+        (Some(OffRoad::Boat), "Stolen boat"),
+        (Some(OffRoad::Aircraft), "Stolen aircraft"),
+        (Some(OffRoad::Horse), "Stolen horse"),
+    ] {
         let mut g = Game::new(vec![]);
         let witness = Game::put(&mut g.app, Role::Civilian, Vec3::new(20.0, 0.0, -90.0), 0.0);
         let car = g.app.world_mut().spawn_empty().id();
@@ -262,6 +336,25 @@ fn the_dispatcher_says_what_was_stolen() {
     }
 }
 
+/// Near by it is a star, and only one; from farther off, where a stolen car would be, nobody looks up.
+#[test]
+fn a_stolen_bicycle_is_noticed_less_but_counts() {
+    // The theft of what, how far from the officer, and the stars.
+    for (model, far, stars) in [("tallow_city", 8.0, 1), ("tallow_city", 30.0, 0), ("mote_hatch", 30.0, 1)] {
+        let mut g = Game::new(vec![]);
+        let at = Vec3::new(0.0, 0.0, -94.0 + far);
+        let officer = g.officer(at, std::f32::consts::PI);
+        g.app.world_mut().get_mut::<Cop>(officer).unwrap().post = Some(flat(at));
+        let car = g.app.world_mut().spawn(Vehicle { model: model.into(), shape: 1.0, ..default() }).id();
+        g.app.world_mut().entity_mut(g.me).insert(Seated { car, seat: 0 });
+        g.run(0.1);
+        let crime = g.crime(CrimeKind::CarTheft, g.me);
+        g.send(crime);
+        g.run(0.6);
+        assert_eq!(g.stars(), stars, "{model} at {far} m");
+    }
+}
+
 #[test]
 fn an_armed_suspect_is_shot_at_until_the_hands_go_up() {
     let mut g = Game::new(vec![]);
@@ -275,6 +368,40 @@ fn an_armed_suspect_is_shot_at_until_the_hands_go_up() {
     g.attacks = 0;
     g.run(20.0);
     assert_eq!((g.attacks, g.cuffed), (0, 1));
+}
+
+#[test]
+fn an_order_is_spoken_by_the_officer_who_gives_it() {
+    let mut g = Game::new(vec![]);
+    g.police().next_try = f64::INFINITY;
+    g.officer(Vec3::new(0.0, 0.0, -60.0), 0.0);
+    let near = g.officer(Vec3::new(0.0, 0.0, -82.0), std::f32::consts::PI);
+    g.send(SetStars { stars: 1 });
+    let mut first = None;
+    for _ in 0..300 {
+        g.run(0.051);
+        let world = g.app.world_mut();
+        let uttered: Vec<_> = world.resource_mut::<Messages<Utter>>().drain().map(|u| (u.who, u.what)).collect();
+        let mut said = world.resource_mut::<Messages<Say>>();
+        if let Some(order) = said.drain().find(|s| s.who == "Officer" && s.kind == Spoken::Warning) {
+            first = Some((order.text, uttered));
+            break;
+        }
+    }
+    assert_eq!(first, Some(("Police! Stop!".into(), vec![(near, Cue::Stop)])));
+}
+
+#[test]
+fn a_smoke_can_or_a_flare_in_the_hand_is_no_weapon_to_the_police() {
+    for (weapon, harmless) in [("smoke", true), ("flare", true), ("pistol", false), ("grenade", false)] {
+        let mut g = Game::new(vec![]);
+        g.police().next_try = f64::INFINITY;
+        *g.app.world_mut().resource_mut::<Held>() = Held { weapon: weapon.into(), ..Held::default() };
+        g.officer(Vec3::new(0.0, 0.0, -84.0), std::f32::consts::PI);
+        g.send(SetStars { stars: 2 });
+        g.run(15.0);
+        assert_eq!((g.attacks == 0, g.cuffed > 0), (harmless, harmless), "{weapon}: {} shots, {} cuffed", g.attacks, g.cuffed);
+    }
 }
 
 #[test]
@@ -295,6 +422,39 @@ fn an_officer_behind_somebody_never_fires_past_them_but_steps_aside_first() {
         assert!(g.shooters.contains(&behind), "silent for ever behind {before}");
         assert!(g.closest > 0.6, "{} m past {before}", g.closest);
     }
+}
+
+#[test]
+fn officers_make_way_for_the_army_and_come_back_for_somebody_who_gives_up() {
+    let mut g = Game::new(vec![]);
+    *g.app.world_mut().resource_mut::<Held>() = Held { weapon: "pistol".into(), aiming: true, ..Held::default() };
+    g.send(SetStars { stars: 3 });
+    let on_foot = |g: &mut Game| {
+        let world = g.app.world_mut();
+        let mut all = world.query_filtered::<&Body, (With<Cop>, Without<Seated>)>();
+        all.iter(world).map(|b| flat(b.at)).collect::<Vec<Vec2>>()
+    };
+    let mut seconds = 0;
+    while on_foot(&mut g).len() < 3 {
+        g.run(1.0);
+        seconds += 1;
+        assert!(seconds < 60, "nobody got out");
+    }
+    g.police().next_try = f64::INFINITY;
+    // One of them has lost the car.
+    g.officer(Vec3::new(3.0, 0.0, -86.0), 0.0);
+    let (here, units) = (flat(Vec3::new(0.0, 0.0, -94.0)), g.count::<Unit>());
+    g.app.world_mut().resource_mut::<wants::ArmyFront>().0 = vec![(here + Vec2::X * 10.0, 25.0)];
+    g.run(25.0);
+    let near = on_foot(&mut g);
+    assert!(!near.is_empty() && near.iter().all(|q| q.distance(here + Vec2::X * 10.0) > 25.0), "in the line of fire: {near:?}");
+    assert!(near.iter().all(|q| q.distance(here) > 20.0), "beside whom the army fights: {near:?}");
+    assert_eq!(g.count::<Unit>(), units, "a crew lost its car by getting into it");
+    g.send(Spotted);
+    g.app.world_mut().resource_mut::<Held>().aiming = false;
+    g.police().surrender = true;
+    g.run(60.0);
+    assert_eq!(g.cuffed, 1, "nobody came for them");
 }
 
 #[test]
@@ -354,6 +514,54 @@ fn nobody_offers_or_shouts_anything_right_after_the_hospital() {
 }
 
 #[test]
+fn a_horn_at_an_officer_earns_a_word_and_never_a_star() {
+    let mut g = Game::new(vec![]);
+    g.officer(Vec3::new(0.0, 0.0, -82.0), std::f32::consts::PI);
+    let car = g.make_car(Vec3::new(0.0, 0.0, -94.0), 0.0, 0);
+    g.send(GetIn { who: g.me, car, seat: 0, force: false });
+    g.run(0.5);
+    let blow = |g: &mut Game, by: Entity| {
+        g.send(Alarm { at: Vec3::new(0.0, 1.0, -94.0), kind: AlarmKind::Horn, by: Some(by), reach: 35.0 });
+        g.app.world_mut().resource_mut::<Messages<Say>>().clear();
+        g.run(0.05);
+        let said = g.app.world_mut().resource_mut::<Messages<Say>>().drain().filter(|s| s.who == "Officer").count();
+        g.run(0.5);
+        said
+    };
+    let stranger = g.app.world_mut().spawn_empty().id();
+    let strange: usize = (0..6).map(|_| blow(&mut g, stranger)).sum();
+    assert_eq!(strange, 0, "other people's horns are none of the player's");
+    let said: Vec<usize> = (0..12).map(|_| blow(&mut g, car)).collect();
+    // The third is one too many; then the officer has said it, for a while.
+    assert_eq!(said, [0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(g.stars(), 0);
+    // Once more after a while, but with a bell.
+    g.run(10.0);
+    g.app.world_mut().get_mut::<Vehicle>(car).unwrap().model = "tallow_city".into();
+    assert_eq!((0..4).map(|_| blow(&mut g, car)).sum::<usize>(), 0, "a bell is no nuisance");
+}
+
+#[test]
+fn a_car_left_far_behind_does_not_use_up_the_cars_that_may_come() {
+    let mut g = Game::new(vec![]);
+    let look = |g: &mut Game, z: f32, forward: Vec3| {
+        g.place(g.me, Vec3::new(0.0, 0.0, z));
+        g.app.insert_resource(View { eye: Vec3::new(0.0, 2.0, z - 3.0 * forward.z), forward });
+    };
+    g.send(SetStars { stars: 1 });
+    g.run(5.0);
+    assert_eq!((g.count::<Unit>(), g.police().force.cars_sent()), (1, 1));
+    look(&mut g, -1100.0, Vec3::NEG_Z);
+    g.run(0.2);
+    assert_eq!((g.count::<Unit>(), g.count::<Cop>(), g.police().force.cars_sent()), (0, 0, 0), "it was not beaten");
+    g.run(5.0);
+    assert_eq!((g.stars(), g.count::<Unit>()), (1, 0), "and none comes only to be taken back");
+    look(&mut g, -94.0, Vec3::Z);
+    g.run(1.0);
+    assert_eq!((g.count::<Unit>(), g.police().force.cars_sent()), (1, 1));
+}
+
+#[test]
 fn killing_officers_for_ever_does_not_bring_officers_for_ever() {
     let mut g = Game::new(vec![]);
     g.send(SetStars { stars: 5 });
@@ -393,7 +601,7 @@ fn five_stars_bring_a_roadblock_that_goes_when_it_is_over() {
     let now = g.app.world().resource::<Clock>().seconds;
     let mut police = g.app.world_mut().resource_mut::<Police>();
     let look = Some(CarLook { model: "mote_hatch".into(), paint: 1 });
-    police.level.identify(&Suspect { at, heading: Some(yaw), car: look }, now);
+    police.level.identify(&Suspect { at, heading: Some(yaw), car: look, wears: None }, now);
     g.run(1.0);
     assert_eq!(g.count::<SpikeStrip>(), 1);
     assert_eq!(g.app.world().resource::<RedLanes>().0.len(), 2);
@@ -454,7 +662,7 @@ fn a_helicopter_comes_at_three_stars_and_loses_whoever_changes_cars_under_a_roof
     g.send(GetIn { who: g.me, car: red, seat: 0, force: true });
     g.run(10.0);
     assert!(g.police().from_above, "but for the red one they do");
-    g.app.world_mut().insert_resource(crate::wants::Concealed { under_water: true, indoors: false });
+    g.app.world_mut().insert_resource(crate::wants::Concealed { under_water: true, ..default() });
     g.run(1.0);
     assert!(!g.police().from_above, "nor under water");
     g.send(ClearStars);
@@ -545,6 +753,18 @@ fn a_patrol_arrests_a_criminal_it_sees() {
 }
 
 #[test]
+fn an_officer_whom_medics_bring_round_is_not_cleared_away() {
+    let mut g = Game::new(vec![]);
+    let who = g.officer(Vec3::new(4.0, 0.0, -90.0), 0.0);
+    g.app.world_mut().entity_mut(who).insert(Dead { since: 0.0, by: None });
+    g.run(1.0);
+    assert!(g.app.world().get::<Cop>(who).unwrap().dead_since.is_some());
+    g.app.world_mut().entity_mut(who).remove::<Dead>();
+    g.run(0.1);
+    assert!(g.app.world().get::<Cop>(who).unwrap().dead_since.is_none());
+}
+
+#[test]
 fn when_the_driver_falls_the_other_takes_the_wheel_and_an_empty_crew_rolls_no_further() {
     let mut g = Game::new(vec![]);
     g.app.world_mut().resource_mut::<Police>().next_patrol = 0.0;
@@ -565,6 +785,45 @@ fn when_the_driver_falls_the_other_takes_the_wheel_and_an_empty_crew_rolls_no_fu
     g.run(4.0);
     assert!(g.app.world().get::<Body>(car).unwrap().velocity.length() < 0.1);
     assert!(g.count::<Cop>() <= 2, "nobody comes for the dead");
+}
+
+#[test]
+fn the_crew_of_a_tipped_car_waits_beside_it_and_drives_on_and_in_a_hunt_another_car_comes() {
+    let mut g = Game::new(vec![]);
+    g.police().next_patrol = 0.0;
+    g.run(4.0);
+    g.police().next_patrol = f64::INFINITY;
+    let world = g.app.world_mut();
+    let (car, crew) = {
+        let (car, unit) = world.query::<(Entity, &Unit)>().single(world).unwrap();
+        (car, unit.crew.clone())
+    };
+    // The player stands behind it and looks on.
+    let tip = |g: &mut Game| {
+        let body = *g.app.world().get::<Body>(car).unwrap();
+        let back = crate::ahead(body.yaw) * -25.0;
+        let at = body.at + Vec3::new(back.x, 0.0, back.y);
+        g.place(g.me, at);
+        g.app.world_mut().insert_resource(View { eye: at + Vec3::Y * 2.0, forward: -Vec3::new(back.x, 0.0, back.y).normalize() });
+        g.app.world_mut().entity_mut(car).insert(wants::Overturned);
+        g.run(5.0);
+    };
+    let aboard = |g: &Game| crew.iter().filter(|c| g.app.world().get::<Seated>(**c).is_some()).count();
+    let duty = |g: &Game| g.app.world().get::<Unit>(car).unwrap().duty;
+    tip(&mut g);
+    assert_eq!((aboard(&g), duty(&g)), (0, Duty::Lost));
+    g.run(15.0);
+    let at = g.app.world().get::<Body>(car).unwrap().at;
+    assert!(crew.iter().all(|c| g.app.world().get::<Body>(*c).unwrap().at.distance(at) < 6.5), "near enough to push it");
+    g.app.world_mut().entity_mut(car).remove::<wants::Overturned>();
+    g.run(12.0);
+    assert_eq!((aboard(&g), duty(&g), g.count::<Cop>()), (2, Duty::Patrol, 2), "the same two");
+    assert!(g.app.world().get::<Body>(car).unwrap().velocity.length() > 1.0);
+    // In a hunt it is missed, and its crew goes after the player on foot.
+    tip(&mut g);
+    g.send(SetStars { stars: 1 });
+    g.run(5.5);
+    assert_eq!((g.count::<Unit>(), duty(&g), aboard(&g)), (2, Duty::Lost, 0));
 }
 
 /// Boats go where they are told to. Everything beyond the quay is deep.

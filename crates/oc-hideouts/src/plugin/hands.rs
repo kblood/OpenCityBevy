@@ -14,6 +14,8 @@ const CRACK: (f32, f32) = (7.0, 3.0);
 const DIAL: f32 = 0.55;
 /// Walking with a box, and with somebody by the shoulders.
 const LADEN: (f32, f32) = (1.6, 1.0);
+/// Nobody drags somebody who is this far away.
+const TORN: f32 = 4.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Target {
@@ -111,7 +113,7 @@ pub(crate) fn hands(mut gangs: ResMut<Gangs>, a: Around, mut cars: Mine, mut pro
     let use_it = a.pressed.now(Action::Interact);
 
     if let Some(who) = g.dragged {
-        pull(g, who, body, a.solids(), &mut out);
+        pull(g, who, (me, body), a.solids(), &mut out);
         prompt.offer(RANK, "HOLD E  DRAG");
         return;
     }
@@ -216,7 +218,7 @@ fn take(g: &mut Gangs, i: usize, k: usize, me: Entity, now: f64, cars: &mut Mine
     let worth = if x.what == Kind::Safe { r.worth(x.worth, i as u64) } else { x.worth };
     let site = &mut g.sites[i];
     site.stale = true;
-    site.truce = false;
+    site.fall_out();
     // Before their eyes there is nothing to talk about.
     if site.squad.as_ref().is_some_and(|s| s.guards.iter().any(|q| q.up() && q.sees)) {
         site.hostile_until = now + 30.0;
@@ -231,7 +233,7 @@ fn take(g: &mut Gangs, i: usize, k: usize, me: Entity, now: f64, cars: &mut Mine
         Kind::Safe | Kind::Cash => out.pay(worth, format!("Taken from {}", l.group.name)),
         Kind::Goods => {
             let load = Load { name: x.name, worth };
-            out.notice(format!("SELL IT AT {}", stash::buyer(x.at).0.to_uppercase()));
+            out.answer(format!("SELL IT AT {}", stash::buyer(x.at).0.to_uppercase()));
             carry(g, me, load, out);
         }
         Kind::Arms => {
@@ -248,14 +250,14 @@ fn take(g: &mut Gangs, i: usize, k: usize, me: Entity, now: f64, cars: &mut Mine
             {
                 v.keeper = Keeper::Player;
                 out.release.write(Release { entity: car, to: "core" });
-                out.notice("THE KEY FITS THE RED CAR HERE. IT IS YOURS");
+                out.answer("THE KEY FITS THE RED CAR HERE. IT IS YOURS");
             }
         }
         Kind::Boat => {
             // Beside the quay, bow to the sea.
             let at = Vec3::new(614.5, 0.0, l.at.z + 10.0);
             out.boat.write(LayBoat { model: x.name, at, yaw: 0.0 });
-            out.notice("THE KEY FITS A BOAT AT THE QUAY. IT IS YOURS");
+            out.answer("THE KEY FITS A BOAT AT THE QUAY. IT IS YOURS");
         }
     }
 }
@@ -286,10 +288,11 @@ fn drop_body(g: &mut Gangs, me: Entity, out: &mut Out) {
 }
 
 /// The body follows on a short lead, never through a wall.
-fn pull(g: &mut Gangs, who: Entity, me: &Body, world: &Solids, out: &mut Out) {
+fn pull(g: &mut Gangs, who: Entity, (my, me): (Entity, &Body), world: &Solids, out: &mut Out) {
     let found = g.sites.iter().find_map(|s| s.squad.as_ref()?.guards.get(s.who(who)?));
-    let Some(d) = found.filter(|d| d.down.is_some()).map(|d| d.at) else {
-        g.dragged = None;
+    // Whoever wakes up, or is left behind when the police take the player along, is let go.
+    let Some(d) = found.filter(|d| d.down.is_some() && flat(d.at - me.at).length() < TORN).map(|d| d.at) else {
+        drop_body(g, my, out);
         return;
     };
     let lead = flat(d - me.at);
@@ -400,5 +403,5 @@ pub(crate) fn buyers(
         !sold
     });
     out.pay(sum, "Goods sold");
-    out.notice(format!("SOLD   +${sum}"));
+    out.answer(format!("SOLD   +${sum}"));
 }

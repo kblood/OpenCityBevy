@@ -2,6 +2,7 @@
 //! HUD come from their own systems and meet here. Nothing here changes the rules.
 
 use crate::{
+    cab,
     car::Car,
     citymesh,
     core::{Built, Fleet},
@@ -9,10 +10,13 @@ use crate::{
     join::{
         army,
         copter::{self, AIRCRAFT},
+        rooms::RoomsPlugin,
         shapes::ShapesPlugin,
         solids::Dark,
+        tuned,
     },
     look::*,
+    warm::{Shaders, Warm, WarmPlugin},
     window_check::FreeMouse,
 };
 use bevy::{
@@ -28,14 +32,15 @@ use bevy::{
     mesh::MeshTag,
     prelude::*,
     render::render_resource::TextureFormat,
+    sprite_render::{Material2dPlugin, MeshMaterial2d},
     window::{CursorGrabMode, CursorOptions, MonitorSelection, PrimaryWindow, WindowFocused, WindowMode},
 };
 use oc_air::wants::{AirMesh, Skins};
-use oc_contract::{Clock, Focus, Keeper, Phase, Pressed, Vehicle, View};
+use oc_contract::{Cast, Clock, Filming, Focus, Phase, Pressed, Vehicle, View};
 use oc_figures::wants::FigureMesh;
 use oc_hideouts::wants::Lamps;
 use oc_hud::{
-    settings::PICTURES,
+    settings::{PICTURES, TEXTS},
     wants::{HudPicture, Loading, Settings},
 };
 use oc_police::wants::Helicopter;
@@ -44,9 +49,10 @@ use oc_vehicles::{bike::Bike, damage::Damage, dent::dent};
 use oc_water::{plugin::Water, wants::Shine};
 use std::path::PathBuf;
 
-pub const DETAIL_DISTANCE: f32 = 125.0;
 /// Wheels turn only this near the camera, and dents show.
 const WHEELS: f32 = 70.0;
+/// Wheels larger than this are most of what is seen of a tractor: rounder, and drawn three times as far.
+const LARGE: f32 = 0.6;
 /// From this level of the street lamps on, driven cars have their lights on.
 const DARK: f32 = 0.35;
 
@@ -57,19 +63,31 @@ pub struct Output {
     pub image: Option<Handle<Image>>,
 }
 
-#[derive(Resource)]
+#[derive(Resource, Default)]
 pub struct Stage {
     pub retro: Handle<Retro>,
     scene: Handle<Image>,
-    built: (UVec2, usize),
+    /// The plate with outlines.
+    lines: Handle<Lines>,
+    built: (UVec2, usize, usize, bool),
     pub picture: UVec2,
     pub scale: u32,
+}
+
+impl Stage {
+    /// The small picture of the city, without the HUD. Another one after the picture's size has changed.
+    pub fn scene(&self) -> Handle<Image> {
+        self.scene.clone()
+    }
 }
 
 #[derive(Component)]
 pub struct SceneCamera;
 #[derive(Component)]
 struct ScenePlate;
+/// Lies there instead while outlines are on.
+#[derive(Component)]
+struct LinePlate;
 #[derive(Component)]
 struct HudPlate;
 /// A piece of the city that is drawn while the camera is near enough.
@@ -86,24 +104,69 @@ pub struct Patch {
 #[derive(Component)]
 pub struct CarParts {
     pub body: Entity,
-    /// Four wheels; of a bike the fork, then the front and the rear wheel.
-    wheels: Vec<Entity>,
-    blob: Entity,
+    /// Four wheels; of a bike the fork, then the front and the rear wheel, and the cranks, the pedals and the stand if it has any.
+    pub(crate) wheels: Vec<Entity>,
+    pub(crate) blob: Entity,
     /// The version of the damage the body shows.
-    worn: u32,
+    pub(crate) worn: u32,
 }
 #[derive(Component)]
-struct Piece;
+pub(crate) struct Piece;
+/// On a car whose body is drawn with openings by [`crate::join::bodywork`]; its dents are looked after there.
+#[derive(Component)]
+pub(crate) struct CutOpen;
 
 /// What an entity needs to be drawn with the game's one material.
 pub type Drawn = (Mesh3d, MeshMaterial3d<Retro>, Aabb, NoAutoAabb);
 
 #[derive(Resource)]
-struct Pieces {
-    bodies: Vec<Drawn>,
-    /// Right and left side; of a bike the fork and both wheels.
-    wheels: Vec<Vec<Drawn>>,
+pub(crate) struct Pieces {
+    pub(crate) bodies: Vec<Drawn>,
+    /// Right and left in front, then the same behind; of a bike the fork, both wheels, the cranks, the pedals and the stand.
+    pub(crate) wheels: Vec<Vec<Drawn>>,
     blob: Drawn,
+}
+
+impl Pieces {
+    /// The wheel number `k` of a car as the works made it.
+    pub(crate) fn wheel(&self, built: usize, k: usize, left: bool) -> &Drawn {
+        &self.wheels[built][(k >= 2) as usize * 2 + left as usize]
+    }
+
+    fn of(models: &[crate::car::Model], mut add: impl FnMut((Mesh, Aabb)) -> Drawn) -> Pieces {
+        Pieces {
+            bodies: models.iter().enumerate().map(|(i, m)| add(car_mesh(&m.vertices, i))).collect(),
+            wheels: (models.iter().enumerate())
+                .map(|(i, m)| match &m.bike {
+                    Some(b) => [&b.front, &b.wheels[0], &b.wheels[1]].into_iter().chain(&b.cranks).map(|v| add(car_mesh(v, i))).collect(),
+                    None => {
+                        let army = ARMY.contains(&m.id.as_str());
+                        let mut pair = |k: usize| [-1.0, 1.0].map(|side| add(wheel_mesh(m.radius(k), side, army)));
+                        let front = pair(0);
+                        let rear = if m.radius(0) == m.radius(2) { front.clone() } else { pair(2) };
+                        front.into_iter().chain(rear).collect()
+                    }
+                })
+                .collect(),
+            blob: add(blob_mesh()),
+        }
+    }
+}
+
+/// Draws the cars of a test, without a window or a picture.
+#[cfg(test)]
+pub(crate) fn draw_cars(app: &mut App) {
+    // In the game bevy's plugin for visibility does this.
+    app.register_required_components::<Mesh3d, Visibility>();
+    let models = app.world().resource::<Fleet>().models.clone();
+    let mut meshes = Assets::<Mesh>::default();
+    let add = |(mesh, bounds): (Mesh, Aabb)| (Mesh3d(meshes.add(mesh)), MeshMaterial3d(Handle::default()), bounds, NoAutoAabb);
+    let pieces = Pieces::of(&models, add);
+    app.insert_resource(Stage { picture: UVec2::new(320, 180), scale: 4, ..default() })
+        .insert_resource(pieces)
+        .insert_resource(meshes)
+        .init_resource::<sky::Light>()
+        .add_systems(Update, (dress_cars, dent_cars, tuned::dress, show_cars).chain().in_set(Phase::Show));
 }
 
 fn blank(size: UVec2, format: TextureFormat) -> Image {
@@ -112,26 +175,41 @@ fn blank(size: UVec2, format: TextureFormat) -> Image {
     image
 }
 
-fn car_mesh(vertices: &[[f32; 8]], skin: usize) -> (Mesh, Aabb) {
+pub(crate) fn car_mesh(vertices: &[[f32; 8]], skin: usize) -> (Mesh, Aabb) {
     let mut b = Builder::default();
     let paint = Paint { colour: [255; 3], code: CAR, layer: Layer::Cars as u8 + skin as u8 };
-    for t in vertices.chunks_exact(3) {
-        let at = |i: usize| Vec3::new(t[i][0], t[i][1], t[i][2]);
-        let uv = |i: usize| Vec2::new(t[i][6], t[i][7]);
-        b.triangle([at(0), at(1), at(2)], [uv(0), uv(1), uv(2)], paint);
+    // Faces that meet at less than 40 degrees shine as one panel and not as folded paper: at each corner they share the mean of their
+    // normals, in which large ones count more.
+    let at = |c: &[f32; 8]| Vec3::new(c[0], c[1], c[2]);
+    let place = |c: &[f32; 8]| (at(c) * 500.0).round().as_ivec3().to_array();
+    let faces: Vec<Vec3> = vertices.chunks_exact(3).map(|t| (at(&t[1]) - at(&t[0])).cross(at(&t[2]) - at(&t[0]))).collect();
+    let mut met: Vec<([i32; 3], usize)> = vertices[..faces.len() * 3].iter().enumerate().map(|(i, c)| (place(c), i / 3)).collect();
+    met.sort_unstable();
+    for (t, face) in vertices.chunks_exact(3).zip(&faces) {
+        let own = face.normalize_or(Vec3::Y);
+        let normal = |c: &[f32; 8]| {
+            let here = place(c);
+            let all = met[met.partition_point(|m| m.0 < here)..].iter().take_while(|m| m.0 == here).map(|m| faces[m.1]);
+            all.filter(|n| n.normalize_or_zero().dot(own) > 0.766).sum::<Vec3>().normalize_or(own)
+        };
+        b.rounded([0, 1, 2].map(|i| (at(&t[i]), normal(&t[i]), Vec2::new(t[i][6], t[i][7]))), paint);
     }
     b.finish()
 }
 
+/// Half the width of a tyre: lorries have broad ones, and a tractor's have to fit under its mudguards.
+pub(crate) fn tyre_half(radius: f32) -> f32 {
+    (radius * 0.5 - 0.1).clamp(0.105, 0.19)
+}
+
 fn wheel_mesh(radius: f32, outward: f32, army: bool) -> (Mesh, Aabb) {
     let mut b = Builder::default();
-    // Lorries have broad tyres.
-    let half = (radius * 0.5 - 0.1).max(0.105);
+    let half = tyre_half(radius);
     let tyre = Paint::new(0x232428, Layer::Plain);
     // The army has painted steel, others have spokes.
     let (rim, dark) = if army { (0x5c6344, 0x525a3d) } else { (0xb4b8bc, 0x4a4d52) };
     let (rim, dark) = (Paint::new(rim, Layer::Plain), Paint::new(dark, Layer::Plain));
-    let sides = 10;
+    let sides = if radius > LARGE { 16 } else { 10 };
     let at = |r: f32, i: usize, x: f32| {
         let a = i as f32 / sides as f32 * std::f32::consts::TAU;
         Vec3::new(x, a.cos() * r, a.sin() * r)
@@ -182,7 +260,7 @@ fn setup(
     hud: Res<HudPicture>,
     mut images: ResMut<Assets<Image>>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<Retro>>,
+    (mut materials, mut lines): (ResMut<Assets<Retro>>, ResMut<Assets<Lines>>),
     mut exit: MessageWriter<AppExit>,
 ) {
     let cars = fleet.models.iter().map(|m| car_file(&at.0, &m.id, "png"));
@@ -196,12 +274,12 @@ fn setup(
         }
     };
     let retro = materials.add(Retro {
-        look: Look::default(),
         skins: images.add(skins(&skin_data)),
         baked: images.add(citymesh::bake_image(vec![0; 2 * 4 * 4], 4)),
-        dark: [Vec4::splat(1e5); 2],
-        bulbs: [Vec4::ZERO; BULBS],
+        neon: images.add(citymesh::bake_image(vec![0; 4 * 4 * 4], 4)),
+        roofs: images.add(citymesh::bake_image(vec![0; 4 * 4], 4)),
     });
+    let plate_mesh = Mesh2d(meshes.add(Rectangle::new(1.0, 1.0)));
     let mut add = |(mesh, bounds): (Mesh, Aabb)| (Mesh3d(meshes.add(mesh)), MeshMaterial3d(retro.clone()), bounds, NoAutoAabb);
 
     // The land and water beyond the city.
@@ -223,16 +301,7 @@ fn setup(
             exit.write(AppExit::error());
         }
     }
-    commands.insert_resource(Pieces {
-        bodies: models.iter().enumerate().map(|(i, m)| add(car_mesh(&m.vertices, i))).collect(),
-        wheels: (models.iter().enumerate())
-            .map(|(i, m)| match &m.bike {
-                Some(b) => [&b.front, &b.wheels[0], &b.wheels[1]].map(|v| add(car_mesh(v, i))).into(),
-                None => [-1.0, 1.0].map(|side| add(wheel_mesh(m.wheel_radius, side, ARMY.contains(&m.id.as_str())))).into(),
-            })
-            .collect(),
-        blob: add(blob_mesh()),
-    });
+    commands.insert_resource(Pieces::of(models, add));
 
     // The picture is drawn small, then laid on the screen by a second camera with the HUD over it.
     let scene = images.add(blank(UVec2::new(320, 180), TextureFormat::Rgba8UnormSrgb));
@@ -256,9 +325,13 @@ fn setup(
     if let Some(image) = &output.image {
         plate.insert(RenderTarget::Image(image.clone().into()));
     }
-    commands.spawn((Sprite::from_image(scene.clone()), Transform::from_xyz(0.0, 0.0, 0.0), ScenePlate));
+    commands.spawn((Sprite::from_image(scene.clone()), Transform::from_xyz(0.0, 0.0, 0.0), Visibility::Inherited, ScenePlate));
+    let lines = lines.add(Lines { scene: scene.clone() });
+    // Behind everything, until the town opens: the outlines may be switched on at any time.
+    commands.spawn((plate_mesh.clone(), MeshMaterial2d(lines.clone()), Transform::from_xyz(0.0, 0.0, -1.0), Warm));
+    commands.spawn((plate_mesh, MeshMaterial2d(lines.clone()), Transform::default(), Visibility::Hidden, LinePlate));
     commands.spawn((Sprite::from_image(hud.image.clone()), Transform::from_xyz(0.0, 0.0, 5.0), HudPlate));
-    commands.insert_resource(Stage { retro, scene, built: (UVec2::ZERO, 9), picture: UVec2::new(320, 180), scale: 4 });
+    commands.insert_resource(Stage { retro, scene, lines, built: (UVec2::ZERO, 9, 9, false), picture: UVec2::new(320, 180), scale: 4 });
 }
 
 /// Puts the finished parts of the city on the graphics card, a few a frame.
@@ -274,10 +347,10 @@ fn take_city(
     if loader.done {
         return;
     }
-    if let Some(image) = arrived.baked.take() {
-        let image = images.add(image);
+    if let Some(pictures) = arrived.baked.take() {
+        let [baked, neon, roofs] = pictures.map(|p| images.add(p));
         if let Some(mut m) = materials.get_mut(&stage.retro) {
-            m.baked = image;
+            (m.baked, m.neon, m.roofs) = (baked, neon, roofs);
         }
         loader.baked = true;
     }
@@ -298,9 +371,13 @@ fn take_city(
     }
 }
 
-/// The HUD shows its loading screen until everything is on the graphics card.
-fn show_loading(game: Res<Game>, loader: Res<Loader>, mut loading: ResMut<Loading>) {
-    let now = if game.ready { 1.0 } else { (loader.percent() as f32 / 100.0).min(0.99) };
+/// The HUD shows its loading screen until everything is on the graphics card. The last part is for the shaders.
+fn show_loading(game: Res<Game>, loader: Res<Loader>, shaders: Option<Res<Shaders>>, mut loading: ResMut<Loading>) {
+    let now = match (loader.built, shaders) {
+        _ if game.ready => 1.0,
+        (Some(_), Some(shaders)) => 0.95 + 0.04 * shaders.part(),
+        _ => (loader.percent() as f32 / 100.0).min(0.99),
+    };
     if loading.0 != now {
         loading.0 = now;
     }
@@ -320,9 +397,14 @@ fn lit(vehicle: &Vehicle, players: bool, driven: bool, dark: bool) -> bool {
     if players { vehicle.lights != dark } else { vehicle.lights || driven && dark }
 }
 
-/// The lamps of the hideouts that the shader lights: the nearest ones not too far away.
-fn nearest(lamps: &Lamps, eye: Vec3) -> [Vec4; BULBS] {
-    let mut near: Vec<(f32, Vec4)> = lamps.0.iter().map(|l| (l.at.distance(eye), l.at.extend(l.reach))).filter(|l| l.0 < 150.0).collect();
+/// The lamps of the hideouts, of the places for fun, out in the wilds and in the zoo that the shader lights: the nearest ones, not
+/// too far away.
+fn nearest(lamps: &Lamps, fun: &oc_leisure::wants::Lamps, eye: Vec3, dark: bool) -> [Vec4; BULBS] {
+    let fun = fun.0.iter().map(|(at, reach)| at.extend(*reach));
+    let night = oc_wilds::lamps::near(eye).chain(oc_zoo::lamps::near(eye)).filter(|_| dark);
+    let all = lamps.0.iter().map(|l| l.at.extend(l.reach)).chain(fun).chain(night);
+    // One without a reach would end the shader's list.
+    let mut near: Vec<(f32, Vec4)> = all.filter(|l| l.w > 0.0).map(|l| (l.truncate().distance(eye), l)).filter(|l| l.0 < 150.0).collect();
     near.sort_by(|a, b| a.0.total_cmp(&b.0));
     let mut bulbs = [Vec4::ZERO; BULBS];
     for (to, from) in bulbs.iter_mut().zip(near) {
@@ -339,10 +421,10 @@ fn show_world(
     stage: Res<Stage>,
     (light, veil, mut shine): (Res<sky::Light>, Res<sky::Veil>, ResMut<Shine>),
     broken: Res<Dark>,
-    lamps: Res<Lamps>,
+    lamps: (Res<Lamps>, Res<oc_leisure::wants::Lamps>),
     settings: Res<Settings>,
     mut picture: ResMut<sky::Picture>,
-    mut materials: ResMut<Assets<Retro>>,
+    mut live: ResMut<Live>,
     mut camera: Single<(&mut Transform, &mut Projection), With<SceneCamera>>,
     cars: Query<&Vehicle>,
     helicopters: Query<&Helicopter>,
@@ -356,13 +438,19 @@ fn show_world(
 
     let snap = if settings.calm { 0.0 } else { [0.0, 1.0, 0.4][settings.wobble.min(2)] };
     let size = stage.picture.as_vec2();
-    picture.set_if_neq(sky::Picture { size, snap, dither: settings.dither });
+    picture.set_if_neq(sky::Picture {
+        size,
+        snap,
+        dither: settings.dither,
+        quality: settings.quality.min(2) as u8,
+        outline: settings.outline,
+    });
     let mut rows = light.block();
     rows[2].w = clock.seconds as f32;
     rows[3].w = settings.dither as u8 as f32;
-    let (from, to) = light.look.haze(eye.translation.y);
+    let (from, to) = picture.haze(&light.look, eye.translation.y);
     (rows[5].w, rows[4].w) = (from, to);
-    rows[6] = Vec4::new(size.x, size.y, snap, DETAIL_DISTANCE);
+    rows[6] = Vec4::new(size.x, size.y, snap, picture.detail());
     let dark = light.look.lamps > DARK;
     if let Some(v) = game.driving.map(|i| &game.vehicles[i])
         && cars.get(v.entity).is_ok_and(|vehicle| lit(vehicle, true, true, dark))
@@ -378,18 +466,19 @@ fn show_world(
         rows[last] = (h.beam + Vec3::Y * 2.5).extend(11.0);
         rows[last + 1] = Vec4::new(1.0, 1.0, 0.92, 0.0) * (0.25 + 1.3 * light.look.night);
     }
+    picture.mark(&mut rows);
     // The water dims its own.
-    shine.rows = rows;
+    let own = shine.rows.len();
+    shine.rows.copy_from_slice(&rows[..own]);
     veil.over(&mut rows);
     let at = Vec2::new(eye.translation.x, eye.translation.z);
-    if let Some(mut m) = materials.get_mut(&stage.retro) {
-        m.look.rows = rows;
-        m.dark = broken.nearest(at);
-        m.bulbs = nearest(&lamps, eye.translation);
-    }
+    // The rooms are written by their own system.
+    live.look.rows = rows;
+    live.dark = broken.nearest(at);
+    live.bulbs = nearest(&lamps.0, &lamps.1, eye.translation, dark);
     for (patch, mut visible) in &mut patches {
         // Buildings lean out of their chunk by up to half their size.
-        let reach = if patch.detail { DETAIL_DISTANCE + 46.0 } else { to + 75.0 };
+        let reach = if patch.detail { picture.detail() + 46.0 } else { to + 75.0 };
         let want = if !patch.gone && patch.centre.distance(at) < reach { Visibility::Visible } else { Visibility::Hidden };
         visible.set_if_neq(want);
     }
@@ -404,8 +493,8 @@ fn dress_cars(mut commands: Commands, pieces: Res<Pieces>, fleet: Res<Fleet>, ca
             body: piece(&pieces.bodies[built.model], TAG_TINT | vehicle.paint),
             wheels: match &model.bike {
                 Some(_) => pieces.wheels[built.model].iter().map(|p| piece(p, TAG_TINT | vehicle.paint)).collect(),
-                None => (model.wheels.iter())
-                    .map(|place| piece(&pieces.wheels[built.model][(place[0] > 0.0) as usize], TAG_TINT | 0xffffff))
+                None => (model.wheels.iter().enumerate())
+                    .map(|(k, place)| piece(pieces.wheel(built.model, k, place[0] > 0.0), TAG_TINT | 0xffffff))
                     .collect(),
             },
             blob: piece(&pieces.blob, 0),
@@ -423,7 +512,8 @@ fn dent_cars(
     stage: Res<Stage>,
     pieces: Res<Pieces>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut cars: Query<(&Car, &Built, &Damage, &mut CarParts)>,
+    // Open ones are drawn by the bodywork's join, tuned ones by the workshop's, dents and all.
+    mut cars: Query<(&Car, &Built, &Damage, &mut CarParts), (Without<CutOpen>, Without<tuned::Coated>)>,
 ) {
     let near = |c: &Car| c.position.distance_squared(view.eye) < WHEELS * WHEELS;
     for (_, built, damage, mut parts) in cars.iter_mut().filter(|(car, _, d, p)| d.version != p.worn && near(car)).take(2) {
@@ -440,41 +530,57 @@ fn dent_cars(
 }
 
 /// Paint under soot, 0 to 1.
-fn sooty(paint: u32, soot: f32) -> u32 {
+pub(crate) fn sooty(paint: u32, soot: f32) -> u32 {
     let mix = |shift: u32| (((paint >> shift & 0xff) as f32 * (1.0 - soot) + 26.0 * soot) as u32) << shift;
     mix(16) | mix(8) | mix(0)
 }
 
+type CarDrawn = (
+    Entity,
+    Ref<'static, Car>,
+    &'static Built,
+    &'static Vehicle,
+    Ref<'static, CarParts>,
+    Option<&'static Damage>,
+    Option<&'static Bike>,
+    &'static mut Visibility,
+    (tuned::Shown, Has<Cast>),
+);
 type PieceRow = (&'static mut Transform, &'static mut MeshTag, &'static mut Visibility);
 
-fn show_cars(
+pub(crate) fn show_cars(
     game: Res<Game>,
     view: Res<View>,
     fleet: Res<Fleet>,
     light: Res<sky::Light>,
-    mut cars: Query<(Entity, Ref<Car>, &Built, &Vehicle, Ref<CarParts>, Option<&Damage>, Option<&Bike>, &mut Visibility), Without<Piece>>,
+    filming: Option<Res<Filming>>,
+    mut cars: Query<CarDrawn, Without<Piece>>,
     mut pieces: Query<PieceRow, With<Piece>>,
 ) {
     let dark = light.look.lamps > DARK;
     let fog = light.look.haze(view.eye.y).1 + 10.0;
-    for (entity, car, built, vehicle, parts, damage, bike, mut visible) in &mut cars {
+    let filming = filming.map_or_else(default, |f| *f);
+    for (entity, car, built, vehicle, parts, damage, bike, mut visible, (fitted, cast)) in &mut cars {
         let distance = car.position.distance(view.eye);
-        if distance > fog {
+        if distance > fog || filming.hides(cast) {
             visible.set_if_neq(Visibility::Hidden);
             continue;
         }
         visible.set_if_neq(Visibility::Inherited);
         let model = &fleet.models[built.model];
         let middle = (model.z[0] + model.z[1]) / 2.0;
-        let driven = game.at_wheel == Some(entity) || vehicle.keeper != Keeper::Nobody && vehicle.seats[0].is_some();
+        let driven = game.at_wheel == Some(entity) || vehicle.seats[0].is_some();
         let players = game.at_wheel == Some(entity);
         let broken = damage.is_some_and(|d| d.lamps == [true; 4]);
-        let lamps = if lit(vehicle, players, driven, dark) && !broken { TAG_LAMPS } else { 0 };
-        let paint = damage.map_or(vehicle.paint, |d| sooty(vehicle.paint, d.soot()));
+        let lamps = if lit(vehicle, players, driven, dark) && !broken && !car.tip.over() { TAG_LAMPS } else { 0 };
+        let paint = tuned::paint(vehicle, fitted);
+        let paint = damage.map_or(paint, |d| sooty(paint, d.soot()));
+        let (shade, drop) = tuned::glass_and_drop(fitted);
         let brake = if driven && car.braking { TAG_BRAKE } else { 0 };
         let moved = car.is_changed() || parts.is_added();
+        let (off, low) = tuned::settle(car.tip.offset(&model.hull), car.tip.angle, drop);
         if let (Some(bike), Some(shape)) = (bike, &model.bike) {
-            let tags = MeshTag::new(TAG_TINT | paint & 0xff_ffff | lamps | brake);
+            let tags = TAG_TINT | paint & 0xff_ffff | lamps | brake;
             let level = Quat::from_rotation_y(-bike.yaw);
             let whole =
                 Transform::from_translation(level * (bike.point(shape.spec, Vec3::ZERO) - bike.at)).with_rotation(level * bike.turned());
@@ -482,11 +588,23 @@ fn show_cars(
             let front = whole * Transform::from_translation(shape.through - bars * shape.through).with_rotation(bars);
             let wheel = |i: usize| Transform::from_translation(shape.axles[i]).with_rotation(Quat::from_rotation_x(bike.turn[i]));
             let places = [whole, front, front * wheel(0), whole * wheel(1)];
-            for (entity, place) in std::iter::once(&parts.body).chain(&parts.wheels).zip(places) {
+            // The cranks turn with the chain; the pedals stay level; the stand is out while nobody is on.
+            let stands = bike.fall.is_none() && bike.foot_down && !players && vehicle.seats[0].is_none();
+            let stand = if stands { Quat::IDENTITY } else { Quat::from_rotation_y(0.36) * Quat::from_rotation_x(1.5) };
+            let turning = shape.spec.legs.as_ref().map(|legs| {
+                let [left, right] = bike.pedals(legs).map(|p| whole * Transform::from_translation(p));
+                let cranks = Transform::from_translation(legs.crank).with_rotation(Quat::from_rotation_x(bike.crank));
+                let stand = Transform::from_translation(legs.stand).with_rotation(stand);
+                [whole * cranks, left, right, whole * stand]
+            });
+            let places = places.into_iter().chain(turning.into_iter().flatten());
+            // Whoever rides it and looks out of their own eyes has raised bars before them, and does not see these.
+            let own = if players && game.eye.own.is_some() && vehicle.seats[0] == Some(game.me) { TAG_SEE_THROUGH } else { 0 };
+            for (k, (entity, place)) in std::iter::once(&parts.body).chain(&parts.wheels).zip(places).enumerate() {
                 if let Ok((mut at, mut tag, _)) = pieces.get_mut(*entity) {
-                    tag.set_if_neq(tags.clone());
-                    if moved {
-                        *at = place;
+                    tag.set_if_neq(MeshTag::new(if k == 1 { tags | own } else { tags }));
+                    if moved || shape.spec.legs.is_some() {
+                        at.set_if_neq(place);
                     }
                 }
             }
@@ -497,30 +615,37 @@ fn show_cars(
             continue;
         }
         if let Ok((mut at, mut tag, _)) = pieces.get_mut(parts.body) {
-            tag.set_if_neq(MeshTag::new(TAG_TINT | paint & 0xff_ffff | lamps | brake));
-            if moved {
+            // Whoever looks out of it sees through its glass.
+            let open = if players && game.eye.own.is_some() { TAG_SEE_THROUGH } else { 0 };
+            tag.set_if_neq(MeshTag::new(TAG_TINT | paint & 0xff_ffff | lamps | brake | shade | open));
+            let place = low.extend(-middle);
+            if moved || at.translation != place {
                 // The parent stands level; the body leans on it.
-                *at = Transform::from_xyz(0.0, 0.0, -middle).with_rotation(Quat::from_rotation_y(-car.yaw) * car.rotation());
+                *at = Transform::from_translation(place).with_rotation(Quat::from_rotation_y(-car.yaw) * car.rotation());
             }
         }
-        let near = distance < WHEELS;
         for (k, wheel) in parts.wheels.iter().enumerate() {
             let Ok((mut at, _, mut shown)) = pieces.get_mut(*wheel) else { continue };
+            let near = distance < if model.radius(k) > LARGE { 3.0 * WHEELS } else { WHEELS };
             let turned = shown.set_if_neq(if near { Visibility::Inherited } else { Visibility::Hidden });
             if near && (moved || turned) {
-                let [x, _, z] = model.wheels[k];
+                let [x, hub, z] = model.wheels[k];
                 let front = k < 2;
                 // Off the ground the wheels hang from the body.
-                let y = (car.wheel_height[k] - car.position.y).max(-0.12) + model.wheel_radius;
+                let y = (car.wheel_height[k] - car.position.y).max(-0.12) + hub;
                 let turn =
                     Quat::from_rotation_y(if front { car.steer } else { 0.0 }) * Quat::from_rotation_x(car.wheel_turn[!front as usize]);
                 *at = Transform::from_xyz(x, y, z - middle).with_rotation(turn);
+                if car.tip.on() {
+                    *at = Transform::from_translation(off.extend(0.0)).with_rotation(Quat::from_rotation_z(car.tip.angle)) * *at;
+                }
             }
         }
         if moved && let Ok((mut at, ..)) = pieces.get_mut(parts.blob) {
+            let wide = if car.tip.on() { car.tip.half(&model.hull) * 2.2 } else { model.size[0] * 1.25 };
             *at = Transform::from_xyz(0.0, 0.028, 0.0)
                 .with_rotation(Quat::from_euler(EulerRot::YXZ, 0.0, car.pitch, car.roll))
-                .with_scale(Vec3::new(model.size[0] * 1.25, 1.0, model.size[2] * 1.14));
+                .with_scale(Vec3::new(wide, 1.0, model.size[2] * 1.14));
         }
     }
 }
@@ -534,18 +659,24 @@ fn show_plates(
     mut images: ResMut<Assets<Image>>,
     window: Option<Single<&Window, With<PrimaryWindow>>>,
     mut target: Single<&mut RenderTarget, With<SceneCamera>>,
-    mut scene: Single<(&mut Sprite, &mut Transform), (With<ScenePlate>, Without<HudPlate>)>,
+    mut scene: Single<(&mut Sprite, &mut Transform, &mut Visibility), (With<ScenePlate>, Without<HudPlate>)>,
+    mut line_plate: Single<(&mut Transform, &mut Visibility), (With<LinePlate>, Without<ScenePlate>, Without<HudPlate>)>,
+    mut lines: ResMut<Assets<Lines>>,
     mut hud_plate: Single<(&mut Sprite, &mut Transform), (With<HudPlate>, Without<ScenePlate>)>,
 ) {
     if let Some(window) = window {
         output.size = window.physical_size();
     }
+    // Another size of it is another picture.
+    if hud_plate.0.image != hud.image {
+        hud_plate.0.image = hud.image.clone();
+    }
     let size = output.size;
     let wanted = settings.picture.min(PICTURES.len() - 1);
-    if size.x < 16 || size.y < 16 || stage.built == (size, wanted) {
+    if size.x < 16 || size.y < 16 || stage.built == (size, wanted, settings.text, settings.outline) {
         return; // minimised, or as it was
     }
-    stage.built = (size, wanted);
+    stage.built = (size, wanted, settings.text, settings.outline);
     // Whole-number scale nearest to the wanted height; the picture then fills the window, cut at the far edges.
     let scale = ((size.y as f32 / PICTURES[wanted] as f32).round() as u32).max(1);
     let picture = UVec2::new(size.x.div_ceil(scale), size.y.div_ceil(scale));
@@ -559,8 +690,16 @@ fn show_plates(
     scene.0.image = image;
     scene.0.custom_size = Some(big);
     scene.1.translation = corner(big, 0.0);
+    if let Some(mut m) = lines.get_mut(&stage.lines) {
+        m.scene = stage.scene.clone();
+    }
+    *line_plate.0 = Transform::from_translation(corner(big, 0.0)).with_scale(big.extend(1.0));
+    let shown = |yes: bool| if yes { Visibility::Inherited } else { Visibility::Hidden };
+    (*scene.2, *line_plate.1) = (shown(!settings.outline), shown(settings.outline));
 
-    let dot = ((size.y as f32 / 360.0).round() as u32).max(1);
+    // Larger text is a HUD of fewer dots, but always of enough for everything to have its place.
+    let tall = TEXTS[settings.text.min(TEXTS.len() - 1)] as f32;
+    let dot = ((size.y as f32 / tall).round() as u32).min(size.x / 320).min(size.y / 180).max(1);
     // The HUD never draws smaller than this; on a tiny window its far edges are cut.
     let dots = UVec2::new(size.x.div_ceil(dot), size.y.div_ceil(dot)).max(UVec2::new(320, 180));
     (hud.size, hud.dot) = (dots, dot as f32);
@@ -577,7 +716,7 @@ fn mind_window(
     mut focus: MessageReader<WindowFocused>,
     mut keys: MessageWriter<KeyboardInput>,
     mut pausing: Local<bool>,
-    free_mouse: Option<Res<FreeMouse>>,
+    (free_mouse, photo, film): (Option<Res<FreeMouse>>, Option<Res<oc_hud::wants::PhotoMode>>, Option<Res<oc_hud::wants::Film>>),
     window: Option<Single<(Entity, &mut Window, &mut CursorOptions), With<PrimaryWindow>>>,
 ) {
     let Some(window) = window else { return };
@@ -586,7 +725,9 @@ fn mind_window(
         let full = WindowMode::BorderlessFullscreen(MonitorSelection::Current);
         window.mode = if settings.full_screen { full } else { WindowMode::Windowed };
     }
-    let playing = game.ready && pressed.focus == Focus::Game;
+    // The free camera of photo mode is turned with the mouse too, and no pointer stands in a sequence.
+    let film = film.is_some_and(|f| f.on);
+    let playing = game.ready && (matches!(pressed.focus, Focus::Game | Focus::Play) || film || photo.is_some_and(|p| p.on));
     let left = focus.read().any(|f| !f.focused) && playing && free_mouse.is_none();
     if left || *pausing {
         let state = if left { ButtonState::Pressed } else { ButtonState::Released };
@@ -616,22 +757,154 @@ impl Plugin for StagePlugin {
             let mut images = app.world_mut().resource_mut::<Assets<Image>>();
             images.add(blank(self.output, TextureFormat::Rgba8UnormSrgb))
         });
-        app.add_plugins((MaterialPlugin::<Retro>::default(), ShapesPlugin))
+        app.add_plugins((crate::shade::ShadePlugin, WarmPlugin));
+        app.add_plugins((RetroPlugin, Material2dPlugin::<Lines>::default(), ShapesPlugin, RoomsPlugin))
             .insert_resource(AssetsAt(self.assets.clone()))
             .insert_resource(Output { size: self.output, image })
+            .init_resource::<cab::helm::Grasp>()
             .add_systems(Startup, setup.run_if(resource_exists::<Fleet>))
+            .add_systems(Update, cab::helm::hold.after(Phase::React).before(Phase::Show).run_if(resource_exists::<Stage>))
             .add_systems(
                 Update,
                 (
                     take_city.before(Phase::Input),
                     show_loading.before(Phase::Input),
                     (mind_window, show_plates, clothe).chain().in_set(Phase::Show),
-                    (show_world.before(Water::Drawn), dress_cars, dent_cars, show_cars)
+                    // The size, the quality and the outlines are the same for the plates, the city, the sky and the water: in one frame.
+                    (
+                        show_world.after(show_plates).before(Water::Drawn).before(oc_sky::plugin::Drawn),
+                        dress_cars,
+                        dent_cars,
+                        tuned::dress,
+                        show_cars,
+                        cab::show,
+                        cab::deck::show,
+                        cab::helm::show,
+                    )
                         .chain()
                         .in_set(Phase::Show)
                         .after(oc_sky::plugin::Lit),
                 )
                     .run_if(resource_exists::<Stage>),
             );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use oc_hideouts::wants::Lamp;
+
+    #[test]
+    fn panels_of_a_car_shine_as_one_and_its_edges_stay() {
+        // A roof of two faces with a bend of about 23 degrees, and a side that hangs straight down from it.
+        let (a, b, c, d) = ([0.0, 1.0, 0.0], [0.0, 1.0, 1.0], [1.0, 1.2, 1.0], [1.0, 1.2, 0.0]);
+        let (e, f, g, h) = ([2.0, 1.0, 1.0], [2.0, 1.0, 0.0], [2.0, 0.0, 1.0], [2.0, 0.0, 0.0]);
+        let quads = [[a, b, c, d], [d, c, e, f], [f, e, g, h]];
+        let corners = quads.iter().flat_map(|q| [0, 1, 2, 0, 2, 3].map(|i| q[i]));
+        let vertices: Vec<[f32; 8]> = corners.map(|p| [p[0], p[1], p[2], 0.0, 0.0, 0.0, 0.5, 0.5]).collect();
+        let mesh = car_mesh(&vertices, 0).0;
+        let at = mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap();
+        let Some(bevy::mesh::VertexAttributeValues::Snorm8x4(normals)) = mesh.attribute(crate::look::NORMAL_LAYER) else {
+            panic!("no normals")
+        };
+        let of = |p: [f32; 3], faces: std::ops::Range<usize>| -> Vec<Vec3> {
+            let all =
+                faces.filter(|i| at[*i] == p).map(|i| Vec3::new(normals[i][0] as f32, normals[i][1] as f32, normals[i][2] as f32) / 127.0);
+            all.collect()
+        };
+        assert_eq!(at.len(), 18, "as many corners as before");
+        // On the ridge both faces look nearly straight up; at the gutter the roof looks to the sky and the side to the side.
+        assert!(of(c, 0..12).iter().all(|n| n.abs_diff_eq(Vec3::Y, 0.08)), "{:?}", of(c, 0..12));
+        assert!(of(e, 6..12).iter().all(|n| n.y > 0.95) && of(e, 12..18).iter().all(|n| n.x > 0.99));
+        assert!(of(a, 0..6).iter().all(|n| n.x < -0.15 && n.y > 0.95));
+    }
+
+    /// Lamps and panes are where they belong on the body itself, not only in the picture; and the picture has no crumbs, which are the
+    /// jagged patches one saw at every edge. `tools/convert-cars.mjs` makes both.
+    #[test]
+    fn a_car_has_its_lamps_on_both_sides_and_no_crumbs_in_its_paint() {
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/cars");
+        for id in ["mote_hatch", "vireo_coupe", "halden_suv", "linden_saloon", "skarv_gt", "tolvan_box"] {
+            let car = crate::car::Model::read(&folder.join(format!("{id}.json"))).unwrap();
+            let skin = crate::look::read_skin(&folder.join(format!("{id}.png"))).unwrap();
+            let texel = |i: usize| [skin[i * 4], skin[i * 4 + 1], skin[i * 4 + 2], skin[i * 4 + 3]];
+
+            // Square metres of lamps (front left, front right, rear left, rear right) and of glass that looks ahead.
+            const N: usize = 12;
+            let (mut lamps, mut ahead) = ([0.0f32; 4], 0.0);
+            for t in car.vertices.chunks_exact(3) {
+                let p = [0, 1, 2].map(|k| Vec3::new(t[k][0], t[k][1], t[k][2]));
+                let piece = (p[1] - p[0]).cross(p[2] - p[0]).length() / (N * (N + 1)) as f32;
+                for (a, b) in (0..N).flat_map(|a| (0..N - a).map(move |b| (a, b))) {
+                    let (a, b) = ((a as f32 + 0.33) / N as f32, (b as f32 + 0.33) / N as f32);
+                    let mix = |k: usize| t[0][k] * a + t[1][k] * b + t[2][k] * (1.0 - a - b);
+                    let c = texel((mix(7) * 128.0) as usize * 128 + (mix(6) * 128.0) as usize);
+                    let (left, rear) = (mix(0) > 0.0, mix(2) < 0.0);
+                    if (c[3] == 64 && !rear) || (c[3] == 32 && rear) {
+                        lamps[usize::from(rear) * 2 + usize::from(!left)] += piece;
+                    }
+                    if c == [42, 54, 70, 255] && t[0][5] > 0.2 {
+                        ahead += piece;
+                    }
+                }
+            }
+            assert!(lamps.iter().all(|l| (0.02..0.3).contains(l)), "{id}: {lamps:?}");
+            let even = |a: f32, b: f32| (a - b).abs() < 0.2 * a.max(b);
+            assert!(even(lamps[0], lamps[1]) && even(lamps[2], lamps[3]), "{id}: {lamps:?}");
+            assert!(ahead > 0.7, "{id}: a windscreen of {ahead} square metres");
+
+            // Crumbs: patches of one or two texels.
+            let (mut seen, mut crumbs) = (vec![false; 128 * 128], 0);
+            for start in 0..128usize * 128 {
+                if std::mem::replace(&mut seen[start], true) {
+                    continue;
+                }
+                let (mut patch, mut next) = (vec![start], 0);
+                while let Some(&i) = patch.get(next) {
+                    next += 1;
+                    let (x, y) = (i % 128, i / 128);
+                    for (inside, j) in [(x > 0, i.wrapping_sub(1)), (x < 127, i + 1), (y > 0, i.wrapping_sub(128)), (y < 127, i + 128)] {
+                        if inside && !seen[j] && texel(j) == texel(i) {
+                            seen[j] = true;
+                            patch.push(j);
+                        }
+                    }
+                }
+                crumbs += usize::from(patch.len() < 3);
+            }
+            assert!(crumbs <= 16, "{id}: {crumbs} crumbs, and there were 35 to 121 of them");
+        }
+    }
+
+    #[test]
+    fn torches_and_lamps_together_never_are_too_many_for_the_shader() {
+        let lamp = |far: f32| Lamp { at: Vec3::X * far, reach: 5.0, colour: 0xffffff };
+        // As the police write them: four torches first. Then a hideout with more lamps than there is room for, and one far away.
+        let torches = [30.0, 10.0, 20.0, 40.0].map(lamp);
+        let theirs = [5.0, 15.0, 25.0, 35.0, 45.0, 55.0, 65.0, 75.0, 200.0].map(lamp);
+        let bulbs = nearest(&Lamps([&torches[..], &theirs].concat()), &default(), Vec3::ZERO, false);
+        assert_eq!(bulbs.map(|b| b.x), [5.0, 10.0, 15.0, 20.0, 25.0, 30.0, 35.0, 40.0]);
+        // Alone, the rest is dark: the shader stops at the first without a reach.
+        let bulbs = nearest(&Lamps(torches.to_vec()), &default(), Vec3::ZERO, false);
+        assert_eq!(bulbs.map(|b| b.w), [5.0, 5.0, 5.0, 5.0, 0.0, 0.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn the_shader_gets_the_nearest_lamps_and_a_list_that_ends() {
+        let lamp = |x: f32, reach: f32| Lamp { at: Vec3::new(x, 3.0, 0.0), reach, colour: 0 };
+        let none = oc_leisure::wants::Lamps::default();
+        let of = |all: Vec<Lamp>| nearest(&Lamps(all), &none, Vec3::new(0.0, 3.0, 0.0), true).map(|v| (v.x, v.w));
+        // Torches and hideouts together may be more than there is room for.
+        let many = of((1..=12).rev().map(|i| lamp(i as f32 * 5.0, 5.0)).collect());
+        assert_eq!(many, [5.0, 10.0, 15.0, 20.0, 25.0, 30.0, 35.0, 40.0].map(|x| (x, 5.0)));
+        let few = of(vec![lamp(200.0, 9.0), lamp(20.0, 6.0), lamp(10.0, 0.0)]);
+        assert!(
+            few[0] == (20.0, 6.0) && few[1..].iter().all(|v| v.1 == 0.0),
+            "the far one is not lit, the one that is out ends nothing: {few:?}"
+        );
+        let fun = oc_leisure::wants::Lamps(vec![(Vec3::new(3.0, 3.0, 0.0), 0.0), (Vec3::new(5.0, 3.0, 0.0), 4.0)]);
+        let both = nearest(&Lamps(vec![lamp(20.0, 6.0)]), &fun, Vec3::new(0.0, 3.0, 0.0), true).map(|v| (v.x, v.w));
+        assert!(both[..2] == [(5.0, 4.0), (20.0, 6.0)] && both[2].1 == 0.0, "those of the places for fun are in the same list: {both:?}");
     }
 }

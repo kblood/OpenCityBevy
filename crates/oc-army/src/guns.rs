@@ -190,6 +190,33 @@ fn enters(p: &Plan, from: Vec2, way: Vec2) -> Option<f32> {
     (near < far).then_some(near)
 }
 
+/// How high a rifle is held over the feet.
+pub const RIFLE: f32 = 1.4;
+
+/// Whether a vehicle keeps a rifle's round on the way from `a` to `b`: its metal, or its windows and roof, which are narrower and
+/// shorter. One shoots over a bonnet and past a windscreen, but not through a van. `plan` and `height` are of the whole vehicle, `y`
+/// is the road under it. The same shape as in `oc_combat::trace`, which decides where the round ends.
+pub fn stops(plan: &Plan, y: f32, height: f32, a: Vec3, b: Vec3) -> bool {
+    let bike = plan.half.x < 0.6;
+    let sill = height * if bike { 0.75 } else { 0.6 };
+    let part = |low: f32, high: f32, size: Vec2| {
+        // Only as much of the way as is between these heights.
+        let (mut from, mut to) = (0.0f32, 1.0f32);
+        let (low, high, rise) = (y + low - a.y, y + high - a.y, b.y - a.y);
+        if rise.abs() < 1e-5 {
+            if low > 0.0 || high < 0.0 {
+                return false;
+            }
+        } else {
+            let (p, q) = (low / rise, high / rise);
+            (from, to) = (from.max(p.min(q)), to.min(p.max(q)));
+        }
+        let at = |t: f32| flat(a.lerp(b, t));
+        from < to && Plan { half: plan.half * size, ..*plan }.cuts(at(from), at(to), 0.0)
+    };
+    part(0.22, sill, Vec2::ONE) || !bike && part(sill, height, Vec2::new(0.85, 0.55))
+}
+
 /// Whether all of these stay well off the line of fire from `a` to `b`, also behind the target. The line is `wide` at the gun and
 /// widens by `cone` a metre, as the rounds scatter.
 pub fn clear_of(a: Vec2, b: Vec2, others: impl Iterator<Item = Vec2>, wide: f32, cone: f32) -> bool {
@@ -253,6 +280,19 @@ mod tests {
         let car = Plan { at: Vec2::new(-20.0, 8.0), yaw: 0.0, half: Vec2::new(1.0, 2.2) };
         let car = Mark { who: 7, at: Vec3::new(-20.0, 0.0, 8.0), height: 1.6, plan: Some(car) };
         assert_eq!(trace(&world, &[person(0.0), car], from, way, RANGE).1, Some(7));
+    }
+
+    #[test]
+    fn a_round_goes_over_a_bonnet_but_not_through_a_van() {
+        let (a, b) = (Vec3::new(0.0, RIFLE, 0.0), Vec3::new(0.0, 1.15, -30.0));
+        let across = |x: f32, y: f32| Plan { at: Vec2::new(x, y), yaw: std::f32::consts::FRAC_PI_2, half: Vec2::new(0.9, 2.2) };
+        assert!(stops(&across(0.0, -10.0), 0.0, 1.4, a, b), "the windows");
+        assert!(!stops(&across(1.7, -10.0), 0.0, 1.4, a, b), "over the bonnet or the boot");
+        assert!(stops(&across(1.7, -10.0), 0.0, 2.6, a, b), "a van has metal there");
+        assert!(!stops(&across(0.0, 4.0), 0.0, 2.6, a, b) && !stops(&across(0.0, -34.0), 0.0, 2.6, a, b), "behind one of the two");
+        assert!(!stops(&across(0.0, -10.0), -4.0, 2.6, a, b), "on the road below a bridge");
+        let bike = Plan { half: Vec2::new(0.4, 1.0), ..across(0.0, -10.0) };
+        assert!(!stops(&bike, 0.0, 1.3, a, b));
     }
 
     #[test]

@@ -1,0 +1,67 @@
+# A horse of one's own: bought, named, ridden into the city; then the stable in the rain and by night.
+# About two minutes.
+#   node scripts/smoke.mjs --play scripts/play/horses-own.txt --out test-results/horses-own
+title off
+tap backspace 3
+guard
+weather clear
+hour 15
+cash 6000
+place -759.6 703.5 0
+walk -759.6 705.2
+face -761.6 1.5 705.4 0.6
+reads 6 Dot
+tap e
+choose buy a horse
+wait 0.5
+shot horses-own-01-for-sale
+choose crumb
+reads 4 yours now
+choose tax refund
+reads 3 painted
+shot horses-own-02-named
+tap backspace 2
+until nomenu 4
+state
+place -400 860 90
+hold c+r 0.4
+reads 25 ride tax refund
+shot horses-own-03-the-pony
+tap f
+until car 6
+
+# ---- into the city, along the road
+bring -650 531 90
+taxi -606 531 4 7
+shot horses-own-04-to-the-city w
+state
+hold s 2
+until slow 4
+tap f
+until foot 5
+frames 5 own-street
+
+# ---- rain
+weather rain
+place -752 716 -150
+wait 14
+face -815 1 700 1
+shot horses-own-05-paddock-in-the-rain
+weather clear
+
+# ---- night
+hour 23
+place -754 700 -90
+wait 3
+shot horses-own-06-yard-by-night
+place -768 700 -90
+wait 3
+shot horses-own-07-they-sleep
+place -742 742 -60
+wait 1
+shot horses-own-08-arena-by-night
+place -900 768 0
+wait 1
+shot horses-own-09-track-by-night
+frames 6 own-stable
+state

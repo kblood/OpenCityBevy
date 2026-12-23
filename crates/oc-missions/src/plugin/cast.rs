@@ -5,7 +5,7 @@ use super::{
     stage::{Hero, Stage},
 };
 use crate::{
-    drive::{Driver, Feet, HUNT_GONE, HUNT_PACE, HUNT_REPLAN, Hunt, kerb, sail},
+    drive::{Driver, Feet, HUNT_GONE, HUNT_PACE, HUNT_REPLAN, Hunt, kerb, pull_in, sail, sail_after},
     map::{Map, forward, heading, left, turn, way_round},
     sea,
 };
@@ -20,15 +20,20 @@ pub enum Job {
     Depot,
     Cab,
     Fire,
+    Street,
+    /// One of the player's own cars, and whoever brings it.
+    Valet,
 }
 
 /// Where cars go that somebody else sits in when their job is over: core keeps what is used and removes what nobody sees.
-const CORE: &str = "core";
+pub const CORE: &str = "core";
 /// A body that has not appeared after this long never will.
 const PATIENCE: f64 = 8.0;
 /// Longer than anybody needs to get in, also past a driver who fights.
 const GRIP: f64 = 8.0;
 const WALK: f32 = 1.35;
+/// So near its place a car looks whether the kerb is free there.
+const LOOKS: f32 = 35.0;
 
 pub struct Extra {
     pub entity: Entity,
@@ -40,6 +45,8 @@ pub struct Extra {
     pub boat: bool,
     /// A boat or an aircraft that was here before us and stays afterwards, and whose it was.
     borrowed: Option<Keeper>,
+    /// Somebody of the city who takes part, or one of the player's own cars, and who looks after them otherwise. They go back there.
+    lent: Option<&'static str>,
     since: f64,
     /// It has a body.
     pub there: bool,
@@ -56,17 +63,25 @@ pub struct Extra {
     pub yaw: f32,
     pub alarmed: bool,
     pub fleeing: bool,
+    /// By the player or their friends, and not by a crash of their own.
+    pub harmed: bool,
     /// Which place of a list they are going to.
     pub leg: usize,
     /// How long they have stood at it.
     pub pause: f32,
+    /// How often a car of ours was saved from burning out.
+    pub saved: u8,
     path: Vec<Vec2>,
     path_to: Vec2,
+    /// When they last looked whether that is still the way.
+    looked: f64,
     stood: f32,
     side: f32,
 
     pub driver: Driver,
     drive_to: Vec2,
+    /// The place in the lane beside the kerb it stops at, and the way there, until it has seen whether the kerb is free.
+    lane: Option<(Vec2, Vec2)>,
     limit: f32,
     hunt: Hunt,
 }
@@ -140,6 +155,30 @@ impl Troupe {
         entity
     }
 
+    /// Somebody who stands there already takes part under this name. They are ours by now.
+    pub fn adopt(&mut self, job: Job, id: &str, (entity, owner): (Entity, &'static str), yaw: f32, now: f64) {
+        let mut extra = Extra::new(entity, job, id, false, yaw, now);
+        (extra.lent, extra.there) = (Some(owner), true);
+        self.list.push(extra);
+    }
+
+    /// A car that is not ours to keep, and that is ours by now.
+    pub fn adopt_car(&mut self, job: Job, id: &str, (entity, owner): (Entity, &'static str), yaw: f32, now: f64) {
+        let mut extra = Extra::new(entity, job, id, true, yaw, now);
+        (extra.lent, extra.there) = (Some(owner), true);
+        self.list.push(extra);
+    }
+    /// It goes back to whoever it is lent by, unless somebody else has it already.
+    pub fn let_go(&mut self, job: Job, id: &str, st: &mut Stage) {
+        self.list.retain(|e| {
+            let it = e.job == job && e.id == id && e.lent.is_some();
+            if it {
+                e.go_back(st);
+            }
+            !it
+        });
+    }
+
     pub fn get(&self, job: Job, id: &str) -> Option<&Extra> {
         self.list.iter().find(|e| e.job == job && e.id == id && e.leaving.is_none())
     }
@@ -163,7 +202,7 @@ impl Troupe {
         }
     }
 
-    /// Takes them away this instant, all of them or one job. A car the player still sits in becomes core's.
+    /// Takes them away this instant, all of them or one job. A car the player still sits in becomes core's, and one of their own stays.
     pub fn clear(&mut self, job: Option<Job>, st: &mut Stage) {
         let me = st.player.single().ok();
         self.list.retain(|e| {
@@ -172,6 +211,8 @@ impl Troupe {
             }
             if let Some(whose) = e.borrowed {
                 give_back(e.entity, whose, st);
+            } else if e.car && e.lent.is_some() {
+                e.go_back(st);
             } else if e.car && me.is_some() && st.vehicles.get(e.entity).is_ok_and(|v| v.seats.contains(&me)) {
                 st.release.write(Release { entity: e.entity, to: CORE });
             } else {
@@ -202,6 +243,10 @@ impl Troupe {
                 return !lost;
             };
             let (at, seated, owner) = (flat(body.at), seated.copied(), owner.map_or("", |o| o.0));
+            if let Some(to) = e.lent.filter(|_| e.leaving.is_some()) {
+                st.release.write(Release { entity: e.entity, to });
+                return false;
+            }
             if !e.there {
                 (e.there, e.since) = (true, now);
             }
@@ -229,6 +274,9 @@ impl Troupe {
                     // A garage, a tow truck or anybody else has it now.
                     _ => return false,
                 }
+            } else if e.taken.is_some_and(|since| now - since >= 1.5) {
+                // Ours again. The next time the player comes to its door counts anew.
+                e.taken = None;
             }
             if e.leaving.is_none() {
                 if now - e.since > 0.3
@@ -302,6 +350,20 @@ fn calm(act: &mut Act, to: Act) {
     }
 }
 
+/// How often somebody looks whether they can go straight there by now.
+const LOOK_SECONDS: f64 = 1.5;
+/// On an airfield or a big yard the nearest pavement is farther off than this, and nobody goes there first.
+const OPEN: f32 = 12.0;
+
+/// How far the nearest pavement is.
+fn astray(map: &Map, p: Vec2) -> f32 {
+    map.pavement(p).map_or(f32::INFINITY, |n| n.0.distance(p))
+}
+/// Near by or in the open, with nothing in between.
+fn free_line(st: &Stage, map: &Map, from: Vec2, to: Vec2) -> bool {
+    (from.distance(to) < 16.0 || astray(map, from).min(astray(map, to)) > OPEN) && st.clear(from, to)
+}
+
 impl Extra {
     fn new(entity: Entity, job: Job, id: &str, car: bool, yaw: f32, now: f64) -> Extra {
         Extra {
@@ -311,6 +373,7 @@ impl Extra {
             car,
             boat: false,
             borrowed: None,
+            lent: None,
             since: now,
             there: false,
             leaving: None,
@@ -322,16 +385,28 @@ impl Extra {
             yaw,
             alarmed: false,
             fleeing: false,
+            harmed: false,
             leg: 0,
             pause: 0.0,
+            saved: 0,
             path: Vec::new(),
             path_to: Vec2::INFINITY,
+            looked: now,
             stood: 0.0,
             side: 1.0,
             driver: Driver::default(),
             drive_to: Vec2::INFINITY,
+            lane: None,
             limit: 11.2,
             hunt: Hunt::default(),
+        }
+    }
+
+    fn go_back(&self, st: &mut Stage) {
+        if let Some(to) = self.lent
+            && st.bodies.get(self.entity).is_ok_and(|b| b.5.is_some_and(|o| o.0 == MISSIONS))
+        {
+            st.release.write(Release { entity: self.entity, to });
         }
     }
 
@@ -361,9 +436,14 @@ impl Extra {
             self.stand(st, self.yaw, Act::Move);
             return true;
         }
-        if self.path.is_empty() || self.path_to.distance(to) > 2.5 {
+        // What stood in the way when it was thought out may be gone: a plane that has moved, a gate that has opened.
+        let look = self.path.len() > 1 && st.now() - self.looked > LOOK_SECONDS;
+        if look {
+            self.looked = st.now();
+        }
+        if self.path.is_empty() || self.path_to.distance(to) > 2.5 || look && free_line(st, map, pose.at, to) && st.no_step(pose.at, to) {
             self.path = self.way(st, map, pose.at, to);
-            self.path_to = to;
+            (self.path_to, self.looked) = (to, st.now());
         }
         if self.path.len() == 1 {
             self.path[0] = to;
@@ -379,6 +459,7 @@ impl Extra {
             way = (way * 0.3 + left(way) * self.side).normalize();
             if self.stood > 2.2 {
                 (self.stood, self.side) = (0.0, -self.side);
+                self.path.clear();
             }
         }
         if let Ok((mut walk, mut act)) = st.limbs.get_mut(self.entity) {
@@ -396,13 +477,20 @@ impl Extra {
         let floor = st.bodies.get(self.entity).map_or(0.0, |b| b.1.at.y);
         let round = |a: Vec2, b: Vec2, floor: f32| way_round(&st.town.solids, a, floor, b, (a.distance(b) * 3.0 + 12.0).min(DOORS));
         let off = from.distance(to);
-        if off < 16.0 && st.clear(from, to) {
+        if free_line(st, map, from, to) {
             return vec![to];
         }
-        if off < 16.0
+        let (a, b) = (astray(map, from), astray(map, to));
+        let direct = off < 16.0 || a.min(b) > OPEN;
+        if direct
+            && off < DOORS
             && let Some(way) = round(from, to, floor)
         {
             return way;
+        }
+        // A plane the player sat down in a moment ago still stands there as a wall of the city.
+        if direct && off < a + b {
+            return vec![to];
         }
         let (Some(mut way), Some(here), Some(there)) = (map.walk(from, to), map.pavement(from), map.pavement(to)) else {
             return vec![to];
@@ -480,8 +568,10 @@ impl Extra {
     /// Follows a line that is already set. True when it stands at the end.
     pub fn follow(&mut self, st: &mut Stage, pace: f32, stop: bool) -> bool {
         let Some(pose) = st.pose(self.entity) else { return false };
-        let gap = st.gap(self.entity, pose);
-        let feet = self.driver.step(pose, pace, gap, stop, st.dt());
+        let (gap, block) = st.gap(self.entity, pose, &self.driver);
+        let half = st.bodies.get(self.entity).map_or(0.9, |b| b.1.half.x);
+        let round = self.driver.round(pose, half, gap, block, st.dt());
+        let feet = round.unwrap_or_else(|| self.driver.step(pose, pace, gap, stop, st.dt()));
         self.feet(st, feet);
         stop && self.driver.arrived(pose)
     }
@@ -496,14 +586,24 @@ impl Extra {
             self.drive_to = to;
             let (Some(a), Some(b)) = (map.nearest_lane(pose.at, Some(pose.yaw)), map.nearest_lane(to, None)) else { return false };
             let mut line = map.road(a, b).unwrap_or_else(|| vec![pose.at, to]);
-            if stop && let Some(last) = line.last_mut() {
-                *last = kerb(b.at, b.way);
+            self.lane = stop.then_some((b.at, b.way));
+            if stop {
+                pull_in(&mut line, kerb(b.at, b.way));
             }
             if line.len() < 2 {
                 line.insert(0, pose.at);
             }
             self.limit = map.lanes[a.lane].limit;
             self.driver = Driver::new(line);
+        }
+        if let Some((at, way)) = self.lane
+            && self.driver.left(pose.at) < LOOKS
+        {
+            self.lane = None;
+            if st.row_taken(self.entity, kerb(at, way), way) {
+                // No place at the kerb: it stops in the lane.
+                self.driver.end_at(at);
+            }
         }
         self.follow(st, self.limit * pace, stop)
     }
@@ -527,7 +627,9 @@ impl Extra {
         let Some(pose) = st.pose(self.entity) else { return };
         let dt = st.dt();
         if self.boat {
-            self.sail(st, hero.at(), 0.8, false);
+            let turning = turn(self.yaw, pose.yaw) / dt.max(1e-3);
+            self.yaw = pose.yaw;
+            self.feet(st, sail_after(pose, turning, hero.pose, 0.8));
             return;
         }
         if self.hunt.is_close(hero.off(pose.at)) {

@@ -1,0 +1,104 @@
+# Fuel and cash machines: money into the bank and out of it, somebody who is robbed at the next machine, a car that is filled up, runs
+# dry and gets a can, and a pump that is shot.
+#   node scripts/smoke.mjs --play scripts/play/fuel-cash.txt --limit 300 --out test-results/fuel-cash
+title off
+wait 2
+tap backspace 3
+guard
+weather clear
+hour 14
+cash 700
+
+# ---- the machine at the bank
+place 87 133 0
+wait 1
+walk 87.02 139.5
+face 87.02 1.2 140.4 1
+reads 5 CASH MACHINE
+shot 01-cash-machine
+tap e
+reads 3 stays yours after an arrest
+choose pay in $500
+reads 3 $500 in the account
+shot 02-paid-in
+choose take out $100
+reads 3 $400 in the account
+choose take the card
+until nomenu 3
+
+# ---- somebody is robbed at one of the two on the quay, behind the player's back
+encounter cashpoint
+meet-event 60 9 run
+shot 03-hands-up
+# As with the purse: whoever is marked, and E, until it is over.
+meet-event 75 1.7 run
+tap e
+wait 1
+see-out 75 GRAB THE CASH|GIVE THE CASH BACK
+reads 3 every note!
+shot 04-given-back
+
+# ---- a stolen car at a pump of Brindle Petrol
+place 88.97 93 0
+wait 2
+steal parked
+stars 0
+bring -85.94 -31.2 0
+wait 1
+fuel 0.12
+reads 5 low on fuel
+reads 5 FILL UP
+shot 05-low-at-the-pump
+tap e
+reads 3 STOP
+wait 1
+shot 06-filling
+wait 10
+shot 07-full
+
+# ---- dry, a little farther on
+hold w 1.5
+fuel 0
+reads 3 out of fuel
+# A car without fuel rolls on, here down to the crossing: the brake still works.
+hold space 3
+until slow 5
+shot 08-dry
+out
+stars 0
+place -84.6 -27.06 90
+wait 1
+reads 5 BUY A CAN
+tap e
+wait 1
+shot 09-can
+# `boot` finds the car of the player; behind it E is for the boot, beside it for the can.
+boot
+beside left
+wait 0.5
+reads 5 POUR THE CAN IN
+hold e 1.5
+shot 10-pours e
+hold e 3.2
+reads 3 the can is empty
+wait 1
+
+# ---- a pump that is shot from beside the lot: a hole, a fire, a blast, and no more fuel here
+place -57.54 -27.06 -90
+give pistol 24
+wait 1
+grip aim
+face -71.54 1.16 -27.06 2
+tap fire 4
+grip off
+wait 1.5
+shot 11-burns
+wait 6
+shot 12-blast
+wait 12
+stars 0
+shot 13-soot
+place -84.6 -32.46 90
+reads 5 SHUT AFTER THE FIRE
+shot 14-shut
+state

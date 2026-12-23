@@ -1,0 +1,57 @@
+{
+  "id": "contempt-of-kerb",
+  "name": "Contempt of Kerb",
+  "giver": "Honoria Thwaite",
+  "giver_seed": 6434,
+  "about": "There is a coupe on the pavement of my street. I have found against it. All I need now is somebody who can drive.",
+  "pays": 340,
+  "after": ["light-fingers"],
+  "side": {
+    "who": "honoria",
+    "hails": ["Honoria: You. With the driving hands. Approach the bench."],
+    "radio": { "rustline": "Drivers in Ledger Heights report a retired judge with a pad of fines. She is said to be fair, and everywhere." }
+  },
+  "start": [438.0, 306.0],
+  "people": {
+    "honoria": { "name": "Honoria", "seed": 6434, "at": [438.0, 309.0], "yaw": 3.1416, "does": "waits" },
+    "owner": { "name": "the owner", "seed": 6222, "drives": "saloon", "does": "hunts", "from": 2 }
+  },
+  "cars": {
+    "coupe": { "name": "the coupe", "model": "vireo_coupe", "paint": "#b9472f", "at": [440.4, 319.0], "yaw": 0.0, "locked": true },
+    "saloon": { "name": "the owner's other car", "model": "linden_saloon", "paint": "#2c2f36", "from": 2 }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["honoria"], "radius": 7.0, "text": "Talk to the lady with the pad.",
+      "lines": [
+        "Honoria: Honoria Thwaite. Forty years on the bench. Now I have this one.",
+        "Honoria: Exhibit A. A coupe on a pavement. A man with a ladder had to walk in the road.",
+        "Remy: Did you call the police?",
+        "Honoria: They said that it was a pity. I've asked for that in writing.",
+        "Honoria: You have towed cars. One sees it in the shoulders. Take it to the police station.",
+        "Remy: Is that legal?",
+        "Honoria: Here is the order. I've just signed it.",
+        "Remy: This is a menu.",
+        "Honoria: Turn it over."
+      ] },
+    { "goal": "enter", "car": "coupe", "text": "Take the coupe off the pavement." },
+    { "goal": "escape", "from": "owner", "to": [303.198, 316.0], "radius": 60.0, "limit": 240.0, "shape": ["coupe", 0.4],
+      "text": "Shake off the owner. They have a second car, and it was parked badly too.",
+      "says": [
+        "Owner: That's my car! That's my pavement!",
+        "Honoria: The accused admits it. Do drive on."
+      ] },
+    { "goal": "deliver", "car": "coupe", "to": "police-station", "radius": 12.0, "shape": ["coupe", 0.3],
+      "text": "Hand in the coupe at the police station." },
+    { "goal": "talk", "text": "Call the judge.",
+      "lines": [
+        "Remy: It's in the yard. The sergeant asked who signed the order.",
+        "Honoria: And?",
+        "Remy: I said, a judge. He stood up.",
+        "Honoria: Did he?",
+        "Remy: Then he read the soup of the day, and sat down again.",
+        "Honoria: But he stood up. Thank you. Inside the lines on your way home, please."
+      ] }
+  ],
+  "thanks": "$n, costs awarded. He has appealed. I have heard the appeal. It was short.",
+  "news": { "rustline": "A coupe was towed in Ledger Heights today, by order of the soup of the day." }
+}

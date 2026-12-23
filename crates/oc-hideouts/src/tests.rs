@@ -19,7 +19,9 @@ use std::{
     sync::OnceLock,
 };
 
-fn city() -> Vec<Obb> {
+mod turf;
+
+fn city(text: &str) -> Vec<Obb> {
     let one = |line: &str| {
         let (kind, rest) = line.split_once(' ')?;
         let v: Vec<f32> = rest.split(' ').map(|n| n.parse().ok()).collect::<Option<_>>()?;
@@ -30,19 +32,25 @@ fn city() -> Vec<Obb> {
         };
         Some(Obb::new(Vec3::new(v[0], v[1], v[2]), Vec3::new(v[3], v[4], v[5]), v[6], v[7], kind))
     };
-    include_str!("../tests/around.txt").lines().map(|l| one(l).expect(l)).collect()
+    text.lines().map(|l| one(l).expect(l)).collect()
 }
 fn boxes(blocks: &[Block]) -> impl Iterator<Item = Obb> + '_ {
     blocks.iter().filter(|b| b.solid).map(|b| Obb::new(b.centre, b.size, b.yaw, 0.0, Kind::Solid))
 }
 /// The city with all hideouts in it, their safes shut and their loot in place.
 pub(crate) fn world() -> World {
-    let mut all = city();
+    let mut all = city(include_str!("../tests/around.txt"));
     for l in LAYOUTS.iter() {
         all.extend(boxes(&l.blocks));
         all.extend(boxes(&l.safe_blocks(false)));
         all.extend(boxes(&l.loot_blocks(|_| false)));
     }
+    World::from_boxes(all)
+}
+/// The city round the corners of the streets, with their walls.
+pub(crate) fn streets() -> World {
+    let mut all = city(include_str!("../tests/corners.txt"));
+    all.extend(crate::turf::CORNERS.iter().flat_map(|c| boxes(&c.wall_blocks()).collect::<Vec<_>>()));
     World::from_boxes(all)
 }
 
@@ -130,7 +138,7 @@ fn eight_places_for_three_groups_each_with_a_boss_a_safe_and_two_ways_in() {
 
 #[test]
 fn nothing_of_ours_stands_in_a_wall_of_the_city() {
-    let city = World::from_boxes(city());
+    let city = World::from_boxes(city(include_str!("../tests/around.txt")));
     for l in LAYOUTS.iter() {
         for b in l.blocks.iter().filter(|b| b.size.min_element() > 0.12) {
             let (half, y) = (b.size / 2.0 - 0.05, b.centre.y);
@@ -696,6 +704,19 @@ fn a_robbed_place_is_weak_then_stronger_then_as_before() {
 }
 
 #[test]
+fn the_safe_is_not_full_tomorrow_because_something_small_went_first() {
+    let l = &LAYOUTS[0];
+    let mut book = Ledger { day: 10, ..Default::default() };
+    book.leave(l, &Visit { worth: 100, ..Default::default() }, 10);
+    assert_eq!(book.of(l.id).back_on, Some(11));
+    book.leave(l, &Visit { safe: true, worth: 1000, ..Default::default() }, 10);
+    assert_eq!((book.of(l.id).back_on, book.of(l.id).robbed), (Some(10 + REFILL), 10));
+    // A look at the empty place changes nothing.
+    book.leave(l, &Visit { worth: 100, ..Default::default() }, 11);
+    assert_eq!(book.of(l.id).back_on, Some(10 + REFILL));
+}
+
+#[test]
 fn a_group_that_was_robbed_and_saw_who_did_it_sends_somebody() {
     let l = &LAYOUTS[0];
     let seen = Visit { seen: true, alarm: true, safe: true, worth: 1000, ..Default::default() };
@@ -714,4 +735,35 @@ fn a_group_that_was_robbed_and_saw_who_did_it_sends_somebody() {
 fn every_group_is_or_are_here() {
     let read = GROUPS.each_ref().map(|g| g.found_at("Net Shed"));
     assert_eq!(read, ["NET SHED: THE COURTESY IS HERE", "NET SHED: THE TIDE IS HERE", "NET SHED: THE CIVIC STEWARDS ARE HERE"]);
+}
+
+#[test]
+fn nobody_stands_or_walks_where_a_helicopter_lands() {
+    let mut play = Play::new("sawgrass-tower", 2);
+    let Place { l, nav, world } = play.p;
+    assert_eq!(l.pads, [(l.marks.iter().find(|m| m.0 == "helipad").unwrap().1, 7.0)]);
+    let (pad, far) = l.pads[0];
+    let gap = |p: Vec3| if (p.y - pad.y).abs() < 2.0 { flat(p - pad).length() } else { f32::MAX };
+    let stops: Vec<Vec3> = l.guards.iter().flat_map(|g| g.stops.iter().map(|s| s.at)).filter(|p| gap(*p) < f32::MAX).collect();
+    assert!(stops.len() > 5 && stops.iter().all(|p| gap(*p) > far + 1.0));
+    // From every post up there to every other, and in from the middle, where somebody may be after a fight.
+    for (a, b) in stops.iter().flat_map(|a| stops.iter().map(move |b| (*a, *b))) {
+        let way = nav.path(world, a, b, false).unwrap();
+        for w in way.windows(2) {
+            let near = (0..=10).map(|t| gap(w[0].lerp(w[1], t as f32 / 10.0))).fold(f32::MAX, f32::min);
+            assert!(near > far - 0.3, "{near} m from the middle, from {} to {}", a - l.at, b - l.at);
+        }
+    }
+    assert!(nav.path(world, pad, stops[0], false).is_some());
+    // Round after round, with the steps aside that they make for each other. The largest rotor reaches 5.4 m.
+    play.squad.guards.retain(|g| gap(g.at) < f32::MAX);
+    let mut met: HashSet<usize> = HashSet::new();
+    for _ in 0..1500 {
+        play.step(None, false);
+        for g in &play.squad.guards {
+            assert!(gap(g.at) > 6.3, "{} m from the middle", gap(g.at));
+            met.extend(stops.iter().position(|s| s.distance(g.at) < 0.6));
+        }
+    }
+    assert_eq!(met.len(), stops.len(), "they still go everywhere");
 }

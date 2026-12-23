@@ -1,0 +1,26 @@
+# The game's own source, unchanged, against the Bevy of this workspace.
+[package]
+name = "oc-camera"
+version.workspace = true
+edition.workspace = true
+publish = false
+autobins = false
+
+[lib]
+path = "../../../../crates/oc-camera/src/lib.rs"
+test = false
+doctest = false
+
+[features]
+default = ["game"]
+game = ["dep:bevy", "dep:oc-contract"]
+scene = ["bevy?/scene"]
+
+[dependencies]
+bevy = { path = "../../stand-in", optional = true }
+glam = { workspace = true, features = ["std"] }
+oc-city = { path = "../oc-city" }
+oc-contract = { path = "../oc-contract", optional = true }
+png = "0.18"
+serde = { workspace = true, features = ["std"] }
+serde_json = { workspace = true, features = ["std"] }

@@ -1,0 +1,95 @@
+//! What this crate offers and asks beyond the contract. Core copies it from and to the others, and draws what is marked so.
+
+pub use crate::{calls::Need, shapes};
+use bevy::prelude::*;
+
+/// On the vehicles that are on duty. **Written here.**
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RescueVehicle(pub Need);
+
+/// On a car that lies on its side or roof and does not roll any more, until it stands again. **Core writes it.** Such a vehicle of
+/// ours is lost: its crew gives up, and after a while another one is sent.
+#[derive(Component, Clone, Copy, Debug)]
+pub struct Overturned;
+
+/// On a medic, a firefighter or a driver who works on their knees. **Written here**; core gives it to the figures.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Kneels;
+
+/// Where a body really lies when that is not where its `Body` is. **Core** copies it from the figures; medics walk there.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct Lies(pub Vec3);
+
+/// A stretcher on an entity with a `Body` on the ground, its foot end ahead. **Core draws it** from [`shapes`].
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Stretcher {
+    /// Somebody lies on it under a blanket.
+    pub loaded: bool,
+}
+
+/// The nozzle of a fire hose, on an entity with a `Body` at its middle. **Core draws it**, and lets it be heard while it is open.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Nozzle {
+    pub open: bool,
+    /// Radians up.
+    pub up: f32,
+}
+
+/// A straight piece of something thin between two points in the world. **Core draws it.** One of no length is not seen.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct Bar {
+    pub from: Vec3,
+    pub to: Vec3,
+    pub thick: f32,
+    pub of: Stuff,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stuff {
+    Hose,
+    Water,
+    Cable,
+}
+
+/// Somebody phones the police about a crime, and will have said it all in so many seconds. **Core** copies it from the crowd: whoever
+/// calls about an attack also tells of those who lie there.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Phoned {
+    pub who: Entity,
+    pub at: Vec3,
+    pub in_seconds: f32,
+}
+/// That call was cut off.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct PhoneStopped {
+    pub who: Entity,
+}
+
+/// Water on a burning car that has not blown up yet. **Core** gives it to the vehicles, whose fire it is.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Water {
+    pub car: Entity,
+    pub seconds: f32,
+}
+
+/// Somebody stands in the jet. **Core** pushes them.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Shove {
+    pub who: Entity,
+    pub change: Vec3,
+}
+
+/// A cable is or will be tight between these two points: whoever stands there is asked to step aside. Written about once a second while
+/// somebody does. **Core** tells the crowd.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct StepAside {
+    pub from: Vec3,
+    pub to: Vec3,
+}
+
+/// Something for the radio to say.
+#[derive(Message, Clone, Debug)]
+pub struct News(pub String);
+
+/// Where soldiers or the police fight a battle, as circles: nobody of ours goes in. **Core** keeps it up to date.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct Fronts(pub Vec<(Vec2, f32)>);

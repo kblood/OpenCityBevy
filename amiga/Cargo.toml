@@ -1,7 +1,7 @@
 # Its own workspace: nothing here is part of the game. See STUDY.md.
 [workspace]
-members = ["render", "convert", "bevy/core-check", "bevy/cost", "bevy/stand-in", "bevy/stand-in/derive", "bevy/game", "bevy/play", "bevy/no-async-io", "bevy/same/*"]
-exclude = ["minigl"]
+members = ["render", "convert", "bevy/core-check", "bevy/cost", "bevy/stand-in", "bevy/stand-in/derive", "bevy/game", "bevy/play", "bevy/no-async-io", "bevy/no-winit", "bevy/same/*"]
+exclude = ["minigl", "bevy/ecs"]
 resolver = "3"
 
 [workspace.package]
@@ -20,6 +20,8 @@ serde_json = { version = "1", default-features = false, features = ["alloc"] }
 
 [patch.crates-io]
 async-io = { path = "bevy/no-async-io" }
+# Bevy's own, which sorts the systems with a hundredth of the memory. Its CHANGED.md tells what is changed.
+bevy_ecs = { path = "bevy/ecs" }
 
 [profile.dev]
 opt-level = 1

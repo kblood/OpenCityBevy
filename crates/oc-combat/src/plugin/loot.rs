@@ -2,15 +2,18 @@
 
 use super::*;
 use crate::{
-    health::{FULL, MOST_ARMOUR},
+    health::{FULL, MOST_ARMOUR, PLATES},
+    parts::{self, Part, Parts, QUIET},
     pickups::{self, Loot},
     wants::Pickup,
     weapons::Weapon,
 };
-use oc_contract::Owner;
+use oc_contract::{Owner, TakeWeapon};
 use serde::{Deserialize, Serialize};
 
 const NAME: &str = "combat";
+/// Behind the name of a gun with a silencer.
+const SILENCED: &str = ", silenced";
 
 /// Rounds, a vest or a weapon for somebody. True when they could use it.
 fn hand_over(p: &mut OneItem, loot: &Loot, now: f64) -> bool {
@@ -19,7 +22,7 @@ fn hand_over(p: &mut OneItem, loot: &Loot, now: f64) -> bool {
         Loot::Rounds(n) => p.fight.arms.restock(*n) > 0,
         Loot::Armour => {
             let better = p.health.armour < MOST_ARMOUR;
-            p.health.armour = MOST_ARMOUR;
+            p.health.armour = p.health.armour.max(MOST_ARMOUR);
             better
         }
         Loot::Weapon(id, rounds) => {
@@ -33,7 +36,8 @@ fn hand_over(p: &mut OneItem, loot: &Loot, now: f64) -> bool {
     }
 }
 
-/// Answers [`GiveWeapon`]. Besides the weapons it knows "ammo" (for every gun carried), "armour" and "medkit".
+/// Answers [`GiveWeapon`]. Besides the weapons it knows "ammo" (for every gun carried), "armour", "plates", "medkit", and
+/// the parts "silencer", "magazine", "sight" and "lamp", which go on the gun that [`Arms::wants`] names.
 pub fn give(clock: Res<Clock>, mut gifts: MessageReader<GiveWeapon>, mut folk: Folk) {
     for g in gifts.read() {
         let Ok(mut p) = folk.get_mut(g.who) else { continue };
@@ -42,14 +46,29 @@ pub fn give(clock: Res<Clock>, mut gifts: MessageReader<GiveWeapon>, mut folk: F
             "armour" | "vest" => {
                 hand_over(&mut p, &Loot::Armour, clock.seconds);
             }
+            "plates" => p.health.armour = PLATES,
             "ammo" => {
                 hand_over(&mut p, &Loot::Rounds(g.rounds), clock.seconds);
+            }
+            id if let Some(part) = parts::part(id) => {
+                if let Some(gun) = p.fight.arms.wants(part) {
+                    p.fight.arms.fit(gun.id, part);
+                }
             }
             weapon => {
                 if !hand_over(&mut p, &Loot::Weapon(weapon.into(), g.rounds), clock.seconds) && find(weapon).is_none() {
                     warn!("no weapon called {weapon}");
                 }
             }
+        }
+    }
+}
+
+/// Answers [`TakeWeapon`]: a loan goes back.
+pub fn take(mut back: MessageReader<TakeWeapon>, mut folk: Folk) {
+    for b in back.read() {
+        if let Ok(mut p) = folk.get_mut(b.who) {
+            p.fight.arms.part_with(b.weapon);
         }
     }
 }
@@ -62,7 +81,8 @@ pub fn lay_out(
     mut done: Local<bool>,
     mut died: MessageReader<Died>,
     folk: Folk,
-    old: Query<(Entity, &Pickup)>,
+    old: Query<(Entity, &Pickup, &Transform)>,
+    view: Option<Res<View>>,
     mut luck: ResMut<Luck>,
 ) {
     let mut put = |at: Vec3, loot: Loot, until: Option<f64>| {
@@ -81,7 +101,7 @@ pub fn lay_out(
     for d in died.read() {
         let Ok(p) = folk.get(d.who) else { continue };
         let (usual, rounds) = match p.person.role {
-            Role::Civilian | Role::Shopkeeper => (45.0, p.fight.arms.all().iter().any(|c| c.weapon.gun().is_some())),
+            Role::Civilian | Role::Shopkeeper => (45.0, p.fight.arms.all().iter().any(|c| c.gun().is_some())),
             Role::Criminal => (60.0, true),
             Role::Officer => (30.0, true),
             Role::Player | Role::Story | Role::Medic | Role::Firefighter => continue,
@@ -97,10 +117,13 @@ pub fn lay_out(
         }
     }
     // Too many: the oldest go.
-    let mut lying: Vec<(f64, Entity)> = old.iter().filter_map(|(e, p)| p.until.map(|t| (t, e))).collect();
+    let mut lying: Vec<(f64, Entity)> = old.iter().filter_map(|(e, p, _)| p.until.map(|t| (t, e))).collect();
     lying.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let seen = |e: Entity| {
+        old.get(e).is_ok_and(|(_, _, place)| view.as_ref().is_some_and(|v| pickups::watched(v.eye, v.forward, place.translation)))
+    };
     let extra = (lying.len() + dropped).saturating_sub(pickups::MOST);
-    for (_, e) in lying.iter().enumerate().filter(|(i, (t, _))| *i < extra || *t <= clock.seconds).map(|(_, l)| l) {
+    for (_, e) in lying.iter().enumerate().filter(|(i, (t, e))| *i < extra || *t <= clock.seconds && !seen(*e)).map(|(_, l)| l) {
         commands.entity(*e).try_despawn();
     }
 }
@@ -132,7 +155,7 @@ pub fn pick_up(
             Loot::Weapon(id, _) => find(id).map_or(id.clone(), |w| w.name.to_string()),
         };
         out.sound("pickup", at, 0.6);
-        notice.write(Notice { text, big: false });
+        notice.write(Notice { text, big: false, answer: true });
     }
 }
 
@@ -143,6 +166,9 @@ struct Saved {
     /// Weapon, loaded and spare rounds together.
     weapons: Vec<(String, u32)>,
     held: Option<String>,
+    /// The guns with something screwed on.
+    #[serde(default)]
+    parts: Vec<(String, Parts)>,
 }
 
 /// The player's health and weapons in the save.
@@ -161,9 +187,10 @@ pub fn save(
     if write {
         let weapons = p.fight.arms.all().iter().map(|c| (c.weapon.id.to_string(), c.rounds.loaded + c.rounds.spare)).collect();
         let held = p.fight.arms.held().map(|c| c.weapon.id).or(p.fight.stowed).map(String::from);
+        let fitted = p.fight.arms.all().iter().filter(|c| !c.parts.is_none()).map(|c| (c.weapon.id.to_string(), c.parts)).collect();
         // Nobody is saved dead.
         let health = if p.dead.is_some() { p.health.full } else { p.health.now };
-        if let Ok(part) = serde_json::to_value(Saved { health, armour: p.health.armour, weapons, held }) {
+        if let Ok(part) = serde_json::to_value(Saved { health, armour: p.health.armour, weapons, held, parts: fitted }) {
             parts.0.insert(NAME.into(), part);
         }
     }
@@ -171,36 +198,70 @@ pub fn save(
         let mut arms = Arms::default();
         for (weapon, rounds) in s.weapons.iter().filter_map(|(id, n)| find(id).map(|w: &'static Weapon| (w, *n))) {
             arms.give(weapon, rounds);
-            if rounds == 0
-                && let Some(gun) = weapon.gun()
-            {
-                // An empty gun is saved as an empty gun, not as the full one a new weapon would be.
-                arms.draw(Some(weapon.id), 0.0);
-                if let Some(c) = arms.held_mut() {
-                    c.rounds = crate::weapons::Rounds::new(gun, 0);
-                }
+        }
+        for (id, on) in &s.parts {
+            for (part, _) in parts::PARTS.iter().filter(|(part, _)| on.has(*part)) {
+                arms.fit(id, *part);
             }
+        }
+        // After the parts: a larger magazine has room for more. And an empty gun stays empty, where a new one would be full.
+        for (id, rounds) in &s.weapons {
+            arms.load(id, *rounds);
         }
         arms.draw(s.held.as_deref(), clock.seconds - 5.0);
         p.fight.arms = arms;
         p.health.now = s.health.clamp(1.0, FULL);
-        p.health.armour = s.armour.clamp(0.0, MOST_ARMOUR);
+        p.health.armour = s.armour.clamp(0.0, PLATES);
     }
 }
 
-/// [`Held`] for the player and [`Wields`] for everybody.
-pub fn show_hands(mut held: ResMut<Held>, mut hands: Query<(&Combatant, &mut Wields, Has<Player>)>) {
-    for (f, mut wields, player) in &mut hands {
+/// What the player learns when a lamp on a gun burns for the first time.
+const LAMP: (&str, &str, &str) = ("gun-lamp", "Lamp", "{gun-lamp}: lamp on or off. By night it shows where you are.");
+
+type Armed<'w, 's> = Query<
+    'w,
+    's,
+    (Entity, &'static Combatant, &'static mut Wields, &'static mut Fitted, Option<&'static Muffled>, Has<Player>, Has<Shines>, Has<Dead>),
+>;
+
+/// [`Held`], [`Fits`] and [`Shines`] for the player, [`Wields`], [`Fitted`] and [`Muffled`] for everybody.
+pub fn show_hands(mut commands: Commands, mut held: ResMut<Held>, mut fits: ResMut<Fits>, mut hint: MessageWriter<Hint>, mut hands: Armed) {
+    for (who, f, mut wields, mut fitted, muffled, player, shines, dead) in &mut hands {
         let now = f.arms.held();
+        fitted.set_if_neq(Fitted(now.map_or("", |c| parts::shown(c.weapon.id, c.parts))));
         wields.set_if_neq(Wields(now.map_or("", |c| c.weapon.id)));
+        let quiet = now.and_then(|c| c.gun()).filter(|g| g.loud < QUIET).map(|g| Muffled(g.loud));
+        if quiet != muffled.copied() {
+            match quiet {
+                Some(quiet) => _ = commands.entity(who).try_insert(quiet),
+                None => _ = commands.entity(who).try_remove::<Muffled>(),
+            }
+        }
         if !player {
             continue;
+        }
+        let burns = !dead && !f.sits && !f.lamp_off && now.is_some_and(|c| c.parts.lamp);
+        if burns && !shines {
+            commands.entity(who).try_insert(Shines);
+            let (id, title, text) = LAMP;
+            hint.write(Hint { id: id.into(), title: title.into(), text: text.into() });
+        } else if shines && !burns {
+            commands.entity(who).try_remove::<Shines>();
         }
         let (id, name) = now.map_or(("", ""), |c| (c.weapon.id, c.weapon.name));
         let (loaded, spare) = now.map_or((0, 0), |c| (c.rounds.loaded, c.rounds.spare));
         let aiming = f.raised > 0.5;
-        if (held.weapon.as_str(), held.loaded, held.spare, held.aiming) != (id, loaded, spare, aiming) {
-            *held = Held { weapon: id.into(), name: name.into(), loaded, spare, aiming };
+        let silenced = now.is_some_and(|c| c.parts.silencer);
+        if (held.weapon.as_str(), held.loaded, held.spare, held.aiming, held.name.ends_with(SILENCED))
+            != (id, loaded, spare, aiming, silenced)
+        {
+            let name = if silenced { format!("{name}{SILENCED}") } else { name.into() };
+            *held = Held { weapon: id.into(), name, loaded, spare, aiming };
         }
+        let wants = |part: Part| f.arms.wants(part).map(|w| w.name);
+        let mut room = [None; 24];
+        room.iter_mut().zip(f.arms.all()).for_each(|(to, c)| *to = Some((c.weapon.id, c.room())));
+        let [silencer, magazine, sight, lamp] = [Part::Silencer, Part::Magazine, Part::Sight, Part::Lamp].map(wants);
+        fits.set_if_neq(Fits { silencer, magazine, sight, lamp, room });
     }
 }

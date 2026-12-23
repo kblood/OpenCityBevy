@@ -1,0 +1,50 @@
+# Emeric Stout: The Hedge Treaty: purple spots, a coat, berries and stumps found by what is said, and peace between two neighbours.
+wait 2
+tap backspace 3
+weather clear
+hour 9
+guard
+place -300 310 -90
+wait 3
+shot emeric-found
+mission the-hedge-treaty
+wait 2
+shot emeric-scene
+tap e
+reach 6 mrs olander's washing
+place -269 336 0
+face -270 1.4 344 5
+shot emeric-washing
+reach 6 put on emeric's coat
+place -320 328.5 0
+reach 10 find what's purple
+wait 1
+shot emeric-coat
+place -350 327.5 0
+wait 1
+shot emeric-berries
+walk -350 329
+reach 12 starlings used to sit
+place -248 300 90
+wait 1
+shot emeric-stumps
+walk -241 300
+reach 8 show mrs olander
+place -269 336.5 -10
+wait 1.5
+tap e
+until menu 12
+shot emeric-choice
+choose a bench between
+reach 8 listen to the two
+wait 1.5
+shot emeric-both
+tap e
+won 20
+wait 3
+# The bench and the young hedge, from now on.
+place -268 336 -30
+wait 3
+face -272 0.8 342 1
+shot emeric-bench
+state

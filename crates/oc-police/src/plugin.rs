@@ -8,6 +8,8 @@ mod boats;
 mod extras;
 mod know;
 mod officers;
+mod stops;
+mod tactics;
 #[cfg(test)]
 mod tests;
 mod units;
@@ -17,7 +19,7 @@ use crate::{
     crimes::Loot,
     drive, flat,
     force::{self, Dispatcher},
-    nav, officer, park, roadblock, roads,
+    hide, nav, officer, park, perch, roadblock, roads,
     sight::{Crowns, Eye, Sighting},
     wanted::{CarLook, Level, Suspect},
     wants::{self, PlayerHeld, RedLanes},
@@ -25,9 +27,9 @@ use crate::{
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_city::collide::{QUAY, World as Solids};
 use oc_contract::{
-    Act, Alarm, Attack, Body, Clock, Crime, Dead, Dice, Effect, Fired, Fx, GetIn, GetOut, GiveWeapon, Held, Hurt, Keeper, MakeCar,
-    MakePerson, Motion, Notice, OffRoad, Person, Phase, PlaySound, Player, Pressed, Role, Say, Seated, Setback, Spoken, Teleport, Town,
-    Vehicle, Wanted,
+    Act, Alarm, Attack, Body, Clock, Crime, Cue, Dead, Dice, Effect, Fired, Fx, GetIn, GetOut, GiveWeapon, Held, Hint, Hurt, Keeper,
+    MakeCar, MakePerson, Motion, Notice, OffRoad, Pay, Person, Phase, PlaySound, Player, Pressed, Role, Say, Seated, Setback, Shines,
+    Spoken, Teleport, Town, Utter, Vehicle, Wanted,
 };
 
 /// The name in `Owner`.
@@ -46,6 +48,7 @@ impl Plugin for PolicePlugin {
             know::callers,
             know::look,
             know::tick,
+            stops::stops,
             units::dispatch,
             units::plan,
             officers::act,
@@ -59,10 +62,19 @@ impl Plugin for PolicePlugin {
             .init_resource::<PlayerHeld>()
             .init_resource::<RedLanes>()
             .init_resource::<wants::Concealed>()
+            .init_resource::<wants::Appearance>()
             .init_resource::<wants::ArmyFront>()
             .init_resource::<wants::Smokes>()
             .init_resource::<Police>()
             .init_resource::<wants::Watch>()
+            .init_resource::<wants::NoStops>()
+            .init_resource::<wants::HandsOff>()
+            .init_resource::<wants::Unseen>()
+            .init_resource::<wants::StopLines>()
+            .add_message::<Utter>()
+            .add_message::<wants::BrokeRule>()
+            .add_message::<Pay>()
+            .add_message::<Hint>()
             .add_message::<wants::Report>()
             .add_message::<wants::ReportStopped>()
             .add_message::<wants::ClearStars>()
@@ -70,6 +82,7 @@ impl Plugin for PolicePlugin {
             .add_message::<wants::Spotted>()
             .add_message::<wants::Cuffed>()
             .add_message::<wants::Arrested>()
+            .add_message::<wants::Learned>()
             .add_message::<wants::Spiked>()
             .add_message::<wants::HitCar>()
             .add_systems(
@@ -82,6 +95,7 @@ impl Plugin for PolicePlugin {
                 )
                     .run_if(resource_exists::<Town>),
             );
+        app.add_plugins(tactics::TacticsPlugin);
     }
 }
 
@@ -100,9 +114,13 @@ struct Mark {
     /// High over the ground, or on or in water too deep to stand in.
     flies: bool,
     swims: bool,
-    /// Hidden from everybody, and hidden from those outside.
+    /// Under water, and in a house, if it is one with a door for officers.
     dives: bool,
     indoors: bool,
+    house: Option<hide::House>,
+    wears: Option<wants::Clothes>,
+    /// The lamp on their gun burns.
+    shines: bool,
 }
 impl Mark {
     /// A driver on the road, for roadblocks and spikes.
@@ -110,8 +128,10 @@ impl Mark {
         self.car.is_some() && !self.flies && !self.swims
     }
     fn suspect(&self) -> Suspect {
+        // Through a car's window nobody sees what somebody wears.
+        let wears = self.wears.filter(|_| self.car.is_none());
         let heading = (self.velocity.length() > 1.5).then(|| crate::yaw_of(self.velocity));
-        Suspect { at: self.at, heading, car: self.look.clone() }
+        Suspect { at: self.at, heading, car: self.look.clone(), wears }
     }
 }
 
@@ -144,6 +164,11 @@ struct Case {
     at: Vec3,
     seen_at: f64,
     shot_at: f64,
+    /// Since when officers near them tell them to stop, and what they called last.
+    ordered: Option<f64>,
+    told: &'static str,
+    /// They stand still with their hands up.
+    gave_up: bool,
     /// Who is cuffing them, and since when.
     cuffs: Option<(Entity, f64)>,
 }
@@ -185,16 +210,24 @@ struct Police {
     /// What the suspect stole last.
     loot: Loot,
     surrender: bool,
+    /// They gave up out of reach and are coming down.
+    descent: Option<perch::Descent>,
     arrest: Option<Arrest>,
     /// Since when the cuffs are on.
     busted: Option<f64>,
     no_grab_until: f64,
+    /// As `HandsOff` was set in this frame.
+    hands_off: bool,
     /// The player was just dead or in cuffs: nobody shouts at them or offers anything.
     quiet_until: f64,
+    honks: know::Honks,
     cases: Vec<Case>,
     tips: Vec<Tip>,
     /// Criminals in cuffs.
     jailed: Vec<Entity>,
+    /// The suspect stands out of reach, and who climbs up to them.
+    perch: perch::Perch,
+    climber: Option<Entity>,
     /// Where officers step aside to, so that no two go to the same place.
     asides: Vec<(Entity, Vec2)>,
     block: Option<Standing>,
@@ -213,6 +246,7 @@ struct Police {
     crowns: Crowns,
     /// Until then the word of others counts that they see the suspect.
     told_until: f64,
+    hiding: hide::Hiding,
     /// Where soldiers fight.
     fronts: Vec<(Vec2, f32)>,
     smokes: Vec<(Vec3, f32)>,
@@ -223,6 +257,8 @@ struct Police {
     /// Numbers for units and officers.
     units: u32,
     count: u32,
+    tactics: tactics::Tactics,
+    stops: stops::Stops,
 }
 impl Default for Police {
     fn default() -> Police {
@@ -240,13 +276,18 @@ impl Default for Police {
             shot_at: f64::NEG_INFINITY,
             loot: Loot::Car,
             surrender: false,
+            descent: None,
             arrest: None,
             busted: None,
             no_grab_until: 0.0,
+            hands_off: false,
             quiet_until: 0.0,
+            honks: know::Honks::default(),
             cases: vec![],
             tips: vec![],
             jailed: vec![],
+            perch: perch::Perch::default(),
+            climber: None,
             asides: vec![],
             block: None,
             blocks_made: 0,
@@ -259,6 +300,7 @@ impl Default for Police {
             from_above: false,
             crowns: Crowns::default(),
             told_until: 0.0,
+            hiding: hide::Hiding::default(),
             fronts: vec![],
             smokes: vec![],
             spiked: vec![],
@@ -267,6 +309,8 @@ impl Default for Police {
             next_shout: 0.0,
             units: 0,
             count: 0,
+            tactics: tactics::Tactics::default(),
+            stops: stops::Stops::default(),
         }
     }
 }
@@ -287,6 +331,9 @@ impl Police {
         (self.blocks_made, self.helis, self.heli_at, self.from_above) = (0, 0, None, false);
         (self.boats, self.boat_at) = (0, None);
         self.spiked.clear();
+        (self.perch, self.climber, self.descent) = (perch::Perch::default(), None, None);
+        self.hiding = hide::Hiding::default();
+        self.tactics.stand_down();
     }
 }
 
@@ -297,6 +344,8 @@ enum Duty {
     Respond,
     /// After a criminal.
     Case(Entity),
+    /// Stops the player for how they drove; see `stops`.
+    Stop,
     /// Stands across the road.
     Block,
     /// Done: the crew gets in and the car drives away.
@@ -317,6 +366,8 @@ struct Unit {
     speed: f32,
     /// The crew is, or should be, out on foot.
     out: bool,
+    /// Lost only because it lies on its side or roof: with the same crew it works again when it stands.
+    tipped: bool,
     /// When `out` last changed.
     since: f64,
     goal: Vec2,
@@ -334,6 +385,8 @@ struct Unit {
     clear: bool,
     look_at: f64,
     noise_at: f64,
+    /// Seconds it has waited at a green light for room in the junction.
+    held: f32,
     free_since: f64,
 }
 
@@ -410,6 +463,7 @@ struct Out<'w> {
     give: MessageWriter<'w, GiveWeapon>,
     attack: MessageWriter<'w, Attack>,
     say: MessageWriter<'w, Say>,
+    utter: MessageWriter<'w, Utter>,
     sound: MessageWriter<'w, PlaySound>,
     notice: MessageWriter<'w, Notice>,
     alarm: MessageWriter<'w, Alarm>,
@@ -417,6 +471,7 @@ struct Out<'w> {
     setback: MessageWriter<'w, Setback>,
     cuffed: MessageWriter<'w, wants::Cuffed>,
     arrested: MessageWriter<'w, wants::Arrested>,
+    learned: MessageWriter<'w, wants::Learned>,
     spiked: MessageWriter<'w, wants::Spiked>,
     hit_car: MessageWriter<'w, wants::HitCar>,
     hurt: MessageWriter<'w, Hurt>,
@@ -431,9 +486,21 @@ impl Out<'_> {
     fn shout(&mut self, text: &str) {
         self.say.write(Say { who: "Officer".into(), text: text.into(), seconds: 2.0, kind: Spoken::Street });
     }
+    /// Whose voice the words beside it have. A car or a boat speaks through its loudspeaker.
+    fn voice(&mut self, who: Entity, what: Cue) {
+        self.utter.write(Utter { who, what });
+    }
     /// What the suspect has to do at once, or is shot at.
     fn order(&mut self, text: &str) {
         self.say.write(Say { who: "Officer".into(), text: text.into(), seconds: 2.0, kind: Spoken::Warning });
+    }
+    /// To somebody else than the player, who must not take it for theirs.
+    fn order_crook(&mut self, text: &str) {
+        self.shout(&format!("[To a crook] {text}"));
+    }
+    /// The last word before force.
+    fn threat(&mut self, text: &str) {
+        self.say.write(Say { who: "Officer".into(), text: text.into(), seconds: 2.4, kind: Spoken::Force });
     }
     /// Over the radio of the helicopter.
     fn air(&mut self, text: impl Into<String>) {
@@ -480,17 +547,8 @@ fn make_unit(
     let number = p.units;
     let motion = if duty == Duty::Block { Motion::Still } else { Motion::Guided };
     let place = Vec3::new(at.x, 0.0, at.y);
-    let model = if heavy { HEAVY_CAR } else { CAR };
-    out.make_car.write(MakeCar {
-        entity: car,
-        owner: POLICE,
-        model: model.into(),
-        paint: PAINT,
-        keeper: Keeper::Police,
-        at: place,
-        yaw,
-        motion,
-    });
+    let (model, paint) = tactics::crews::livery(commands, p, car, duty).unwrap_or((if heavy { HEAVY_CAR } else { CAR }, PAINT));
+    out.make_car.write(MakeCar { entity: car, owner: POLICE, model: model.into(), paint, keeper: Keeper::Police, at: place, yaw, motion });
     let mut people = vec![];
     for seat in 0..crew.min(4) {
         let who = commands.spawn_empty().id();
@@ -511,6 +569,7 @@ fn make_unit(
         order: drive::Order::default(),
         speed: 0.0,
         out: duty == Duty::Block,
+        tipped: false,
         since: now,
         goal: at,
         planned_at: 0.0,
@@ -523,6 +582,7 @@ fn make_unit(
         clear: false,
         look_at: 0.0,
         noise_at: 0.0,
+        held: 0.0,
         free_since: f64::NEG_INFINITY,
     });
     car
@@ -535,21 +595,33 @@ fn vacant(cars: &[CarSeen], solids: &Solids, eye: Vec3, forward: Vec3, at: Vec2,
         && solids.rect_contact(at, crate::ahead(yaw), Vec2::new(1.2, 2.5), 0.3, 1.5).is_none()
 }
 
+/// Faster than this somebody who was knocked down still rolls, and only after so long at rest do they lie still.
+const ROLLS: f32 = 0.6;
+const LIES: f64 = 0.6;
+
 /// Reads the graph once, and takes a picture of everybody for this frame's systems.
 fn observe(
+    clock: Res<Clock>,
     town: Res<Town>,
     held: Option<Res<Held>>,
     pressed: Option<Res<Pressed>>,
     mut police: ResMut<Police>,
-    people: Query<(Entity, &Body, &Person, Has<Dead>, Option<&Seated>, Option<&Act>, Has<Player>)>,
+    people: Query<(Entity, &Body, &Person, Has<Dead>, Option<&Seated>, Option<&Act>, Has<Player>, Has<Shines>)>,
     cars: Query<(Entity, &Body, &Vehicle)>,
     off_road: Query<(), With<OffRoad>>,
     crafts: Query<&Body, (Without<Person>, Without<Vehicle>)>,
     concealed: Res<wants::Concealed>,
     army: Res<wants::ArmyFront>,
     smokes: Res<wants::Smokes>,
+    appearance: Res<wants::Appearance>,
+    hands_off: Res<wants::HandsOff>,
 ) {
     let p = &mut *police;
+    p.hands_off = hands_off.0;
+    if p.hands_off {
+        // Over with the first frame in which it is not set.
+        p.no_grab_until = p.no_grab_until.max(clock.seconds + 0.001);
+    }
     p.fronts.clone_from(&army.0);
     p.smokes.clone_from(&smokes.0);
     if p.crowns.is_empty() {
@@ -577,7 +649,7 @@ fn observe(
     }));
     p.folk.clear();
     p.mark = None;
-    for (who, body, person, dead, seated, act, player) in &people {
+    for (who, body, person, dead, seated, act, player, shines) in &people {
         let car = seated.map(|s| s.car);
         // Somebody in a car, a boat or an aircraft is where that is.
         let ride = car.and_then(|c| cars.get(c).ok());
@@ -587,10 +659,23 @@ fn observe(
         if !player {
             continue;
         }
-        if let Some(pressed) = &pressed
-            && (pressed.step.length() > 0.1 || pressed.is(oc_contract::Action::Fire) || pressed.is(oc_contract::Action::Aim))
-        {
+        let steps = pressed.as_deref().is_some_and(|k| k.step.length() > 0.1);
+        let threatens = |k: &Pressed| k.is(oc_contract::Action::Fire) || k.is(oc_contract::Action::Aim);
+        p.descent = p.descent.filter(|d| d.lasts(flat(at), clock.seconds));
+        if pressed.as_deref().is_some_and(threatens) {
+            (p.surrender, p.descent) = (false, None);
+        } else if steps {
+            if p.surrender && p.perch.up() {
+                p.descent = Some(perch::Descent::new(flat(at), clock.seconds));
+            }
             p.surrender = false;
+        } else if p.descent.is_some() && !p.perch.up() && velocity.length() < ROLLS {
+            // Down, and there they stand: the hands go up again.
+            (p.surrender, p.descent) = (true, None);
+        }
+        if act == Some(&Act::Limp) && velocity.length() > ROLLS {
+            // Nobody puts handcuffs on somebody who still falls or rolls.
+            p.no_grab_until = p.no_grab_until.max(clock.seconds + LIES);
         }
         let up = p.surrender || act.is_some_and(|a| matches!(a, Act::HandsUp | Act::Cuffed));
         let look = match (ride, car) {
@@ -605,15 +690,22 @@ fn observe(
             velocity: flat(velocity),
             car,
             look,
-            armed: held.as_ref().is_some_and(|h| !h.weapon.is_empty()),
-            aiming: held.as_ref().is_some_and(|h| h.aiming && !h.weapon.is_empty()),
-            gave_up: up || p.busted.is_some(),
+            armed: held.as_ref().is_some_and(|h| h.harms()),
+            aiming: held.as_ref().is_some_and(|h| h.threatens()),
+            gave_up: up || p.busted.is_some() || p.descent.is_some(),
             dead,
             flies: at.y - town.solids.ground(flat(at), at.y + 0.5, 0.0).max(crate::SEA) > 5.0,
             swims: swims(&town.solids, at),
             dives: concealed.under_water,
             indoors: concealed.indoors,
+            house: concealed.house,
+            wears: appearance.0,
+            shines,
         });
+    }
+    if let Some(mark) = p.mark.as_ref().filter(|m| m.gave_up) {
+        // The soldiers hold their fire, and somebody has to bring the handcuffs.
+        p.fronts.retain(|(c, r)| c.distance(flat(mark.at)) >= *r);
     }
 }
 

@@ -1,0 +1,82 @@
+# The concert on Friday, the market and the fireworks on Saturday, and what rain and a shot do to a full beach on Sunday.
+# The game begins on a Monday, and an hour that is already past means tomorrow: that is how the days go by.
+#   node scripts/smoke.mjs --play scripts/play/citylife-week.txt --out test-results/citylife-week
+title off
+tap backspace
+guard
+weather clear
+
+# ---- Friday: the concert
+hour 3.5
+wait 0.5
+hour 3
+wait 0.5
+hour 2.5
+wait 0.5
+hour 2
+wait 0.5
+hour 20
+place 88 47 180
+wait 6
+shot 28-concert
+walk 88 40.5
+wait 1
+shot 29-band
+state
+
+# ---- Saturday: the market, then the fireworks
+hour 10
+place 94 60 190
+wait 6
+shot 30-market
+costs 6 citylife
+place 84 51 180
+walk 80 46.2
+turn 180 0
+reads 10 E  Saturday Greens
+shot 31-greens
+tap m
+wait 1
+shot 32-on-the-map
+tap m
+hour 21.05
+place 628 -182 20
+wait 8
+shot 33-fireworks
+# They burst high over the mole: from farther back, looking up.
+place 618 -246 8
+wait 2
+turn 8 -0.5
+shot 34-fireworks
+wait 0.7
+shot 34b-fireworks
+# The sand under them, in their light.
+place 616 -275 6
+wait 2
+turn 6 -0.28
+shot 34c-fireworks-beach
+wait 0.7
+shot 34d-fireworks-beach
+costs 6 citylife
+state
+
+# ---- Sunday: rain, and later a shot
+hour 13
+place 612 -222 90
+wait 4
+weather rain
+wait 25
+shot 35-they-leave
+state
+weather clear
+wait 20
+hour 12
+place 612 -222 90
+wait 5
+give pistol 20
+fire 1
+wait 2
+shot 36-they-run
+wait 15
+shot 37-empty
+state

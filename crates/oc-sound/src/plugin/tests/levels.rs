@@ -1,6 +1,7 @@
 //! How loud things really are: scenes through the whole plugin and the real desk, measured and never played.
 
 use super::*;
+use crate::radio::Station;
 use std::{f32::consts::TAU, path::Path, sync::OnceLock};
 
 /// Six blocks of the desk.
@@ -215,8 +216,9 @@ fn own_steps_are_just_heard_in_a_quiet_street_and_drown_in_traffic() {
     assert!(busy < -3.0 && busy_run < 1.0, "{busy} walking, {busy_run} running in traffic");
 }
 
-/// A radio in a parked car whose songs are one steady tone, so that every change of level is the radio's own doing.
-fn radio(wall: impl Fn(&Station) -> f64, seconds: f32, news: Option<&str>) -> (Wave, f32, f64) {
+/// A radio in a parked car whose songs are one steady tone, so that every change of level is the radio's own doing. The host is a
+/// second tone, and the music under the words a soft one.
+fn listen(wall: impl Fn(&Station) -> f64, seconds: f32, news: Option<&str>) -> (Wave, f32, f64) {
     let (mut booth, me) = Booth::new(12.0, |v| (v.city, v.vehicles) = (0.0, 0.0));
     let car = booth.game.car("mote_hatch", HERE);
     booth.game.enter(me, car);
@@ -224,23 +226,23 @@ fn radio(wall: impl Fn(&Station) -> f64, seconds: f32, news: Option<&str>) -> (W
     let name = booth.game.0.world().resource::<RadioNow>().station.clone();
     let station = radio::stations().into_iter().find(|s| s.name == name).unwrap();
     let start = wall(&station);
-    let tone = (0..8000 * 125).map(|i| (TAU * (i as f32 * 0.0625).fract()).sin() * 0.3);
-    let tone = Arc::new(Clip::new(tone, 1, 8000));
+    let tone = |loud: f32, seconds: usize| {
+        let wave = (0..8000 * seconds).map(move |i| (TAU * (i as f32 * 0.0625).fract()).sin() * loud);
+        Arc::new(Clip::new(wave, 1, 8000))
+    };
+    let (song, bed) = (tone(0.3, 125), tone(0.08, 16));
+    // The strip of a host is read at its own rate.
+    let strip = (0..hosts::rate() as usize * 260).map(|i| (TAU * (i as f32 * 0.02).fract()).sin() * 0.3);
+    let strip = Arc::new(Clip::new(strip, 1, hosts::rate()));
     let next = station.on_air(start + station.on_air(start).left + 0.01);
-    let talk = next.line.map(|_| {
-        let words = station.words(&next, 12.0, radio::sky(0.0, 0.0, 0.0));
-        let clip = Arc::new(Clip::new(synth::talk(&words, radio::hash(&station.id)), 1, synth::RATE));
-        (format!("talk/{}/{}", station.id, next.part), clip)
-    });
     let feed = |game: &mut Game, t: f32| {
         let mut studio = game.0.world_mut().resource_mut::<Studio>();
         studio.wall = Some(start + t as f64);
         for track in &station.tracks {
-            studio.bank.put(&format!("radio/{}", track.file), tone.clone());
+            studio.bank.put(&format!("radio/{}", track.file), song.clone());
         }
-        if let Some((key, clip)) = &talk {
-            studio.bank.put(key, clip.clone());
-        }
+        studio.bank.put(&format!("radio/{}", station.bed), bed.clone());
+        studio.bank.put(&format!("radio/{}", hosts::host(&station.id).unwrap().file), strip.clone());
     };
     // The hiss of tuning in.
     booth.run(2.0, |game, _| feed(game, 0.0));
@@ -259,9 +261,8 @@ fn radio(wall: impl Fn(&Station) -> f64, seconds: f32, news: Option<&str>) -> (W
 
 #[test]
 fn news_only_duck_the_music_and_only_while_they_are_shown() {
-    let calm =
-        |s: &Station| (0..9000).map(|i| 1.798e9 + i as f64).find(|t| s.on_air(*t).line.is_none() && s.on_air(*t).left > 60.0).unwrap();
-    let (wave, shown, _) = radio(calm, 12.0, Some("The diner got a letter today."));
+    let calm = |s: &Station| (0..9000).map(|i| 1.798e9 + i as f64).find(|t| !s.on_air(*t).talk && s.on_air(*t).left > 60.0).unwrap();
+    let (wave, shown, _) = listen(calm, 12.0, Some("The diner got a letter today."));
     let levels = level(&wave);
     let at = |t: f32| levels[(t * 100.0) as usize];
     let normal = at(shown - 0.3);
@@ -274,23 +275,28 @@ fn news_only_duck_the_music_and_only_while_they_are_shown() {
 }
 
 #[test]
-fn the_next_song_starts_when_the_host_has_spoken() {
+fn the_host_speaks_over_soft_music_and_then_the_next_song_starts() {
     // Three seconds before the end of a song.
     let end = |s: &Station| {
-        let now = (0..9000).map(|i| 1.798e9 + i as f64).find(|t| s.on_air(*t).line.is_none() && s.on_air(*t).left > 5.0).unwrap();
+        let now = (0..9000).map(|i| 1.798e9 + i as f64).find(|t| !s.on_air(*t).talk && s.on_air(*t).left > 5.0).unwrap();
         now + s.on_air(now).left - 3.0
     };
-    let (wave, shown, pause) = radio(end, 16.0, None);
-    assert!((3.0..11.0).contains(&pause) && (3.5..5.0).contains(&shown), "{pause} {shown}");
+    let (wave, shown, pause) = listen(end, 22.0, None);
+    // The first words come a second into the break.
+    assert!((14.0..16.0).contains(&pause) && (3.7..4.4).contains(&shown), "{pause} {shown}");
     let levels = level(&wave);
-    let song = levels[100];
+    let (song, over) = (levels[100], 3.0 + pause as f32);
+    let part = |from: f32, to: f32| &levels[(from * 100.0) as usize..(to * 100.0) as usize];
     let (mut silent, mut longest) = (0, 0);
-    for l in &levels[..((3.0 + pause as f32 + 2.0) * 100.0) as usize] {
-        silent = if *l < -65.0 { silent + 1 } else { 0 };
+    for l in part(0.2, over + 2.0) {
+        silent = if *l < song - 25.0 { silent + 1 } else { 0 };
         longest = longest.max(silent);
     }
-    assert!(longest < 90, "{longest} hundredths of a second without a sound");
-    let next = levels[((3.0 + pause as f32 + 0.6) * 100.0) as usize];
+    assert!(longest < 20, "{longest} hundredths of a second with next to nothing");
+    // The host is as loud as the songs, and is heard for a good part of the break.
+    let spoken = part(3.7, over).iter().filter(|l| (**l - song).abs() < 3.0).count() as f32 / 100.0;
+    assert!(spoken > pause as f32 * 0.4, "{spoken} s of words");
+    let next = levels[((over + 0.7) * 100.0) as usize];
     assert!((next - song).abs() < 0.5, "the next song: {next} dB, the last: {song} dB");
 }
 
@@ -394,7 +400,7 @@ fn rooms_and_water_keep_the_street_out() {
     let outside = middle(&street(None, |_| {}));
     for kind in ["Diner", "Bank", "Barber", "Garage", "Pawn"] {
         let inside = middle(&street(Some(kind), |_| {}));
-        assert!((4.0..16.0).contains(&(outside - inside)), "{outside} dB outside, {inside} in the {kind}");
+        assert!((6.0..20.0).contains(&(outside - inside)), "{outside} dB outside, {inside} in the {kind}");
         // With the traffic gone one hears the room itself, softly.
         let tone = street(Some(kind), |v| v.vehicles = 0.0);
         let (quiet, clear) = (middle(&tone), over(&tone, &[-60.0; 13]));
@@ -471,4 +477,153 @@ fn everything_at_once_does_not_clip() {
     });
     let peak = wave.iter().flatten().fold(0.0f32, |p, s| p.max(s.abs()));
     assert!((0.5..0.9995).contains(&peak), "{peak}");
+}
+
+/// How far each sound stands over the city at noon, `far` metres down the street.
+fn over_noon(list: &[(&'static str, f32)]) -> Vec<(&'static str, f32)> {
+    static NOON: OnceLock<Vec<f32>> = OnceLock::new();
+    let noon = NOON.get_or_init(|| city(12.0));
+    let one = |&(name, far): &(&'static str, f32)| {
+        let (mut booth, _) = Booth::new(12.0, alone);
+        let at = HERE + Vec3::Z * far;
+        if table::sound(name).unwrap().looped {
+            booth.game.0.world_mut().spawn((Transform::from_translation(at), Hum { sound: name, volume: 1.0, pitch: 1.0 }));
+        } else {
+            booth.game.tell(PlaySound { name: name.into(), at: Some(at), volume: 1.0, pitch: 1.0 });
+        }
+        // What comes from far away needs its time.
+        (name, over(&booth.run(1.3 + far / mix::SPEED_OF_SOUND, |_, _| {}), noon))
+    };
+    list.iter().map(one).collect()
+}
+
+/// Clear where one stands when it happens, and nothing that hurts.
+const CLEAR: std::ops::Range<f32> = 3.0..38.0;
+
+#[test]
+fn weapons_rescue_and_the_table_are_heard_where_one_stands() {
+    let heard = over_noon(&[
+        ("flare", 6.0),
+        ("fuse", 6.0),
+        ("hose", 12.0),
+        ("clang", 8.0),
+        ("winch", 10.0),
+        ("medkit", 1.5),
+        ("pickup", 1.0),
+        ("cuffs", 1.5),
+        ("rustle", 1.5),
+        ("camera_shutter", 0.0),
+        ("meal", 1.5),
+    ]);
+    assert!(heard.iter().all(|(_, over)| CLEAR.contains(over)), "{heard:?}");
+}
+
+#[test]
+fn games_are_heard_where_one_stands() {
+    let heard = over_noon(&[
+        ("cast", 1.0),
+        ("plop", 12.0),
+        ("reel", 1.0),
+        ("ball", 6.0),
+        ("rim", 6.0),
+        ("net", 5.0),
+        ("putt", 1.0),
+        ("cup", 5.0),
+        ("air_rifle", 1.0),
+        ("plate", 20.0),
+        ("arcade_good", 0.5),
+        ("arcade_bad", 0.5),
+        ("arcade_level", 0.5),
+        ("arcade_crash", 0.5),
+    ]);
+    assert!(heard.iter().all(|(_, over)| CLEAR.contains(over)), "{heard:?}");
+}
+
+#[test]
+fn the_beach_the_buses_and_the_reeds_are_heard_where_one_stands() {
+    let heard = over_noon(&[
+        ("volley", 10.0),
+        ("rocket", 60.0),
+        ("firework", 120.0),
+        ("big_wheel", 12.0),
+        ("bus_door", 6.0),
+        ("bus_bell", 2.0),
+        ("tram", 15.0),
+        ("tram_door", 5.0),
+        ("ferry_horn", 60.0),
+        ("frogs", 12.0),
+    ]);
+    assert!(heard.iter().all(|(_, over)| CLEAR.contains(over)), "{heard:?}");
+    // A firework is seen first and heard later, and it is still there on the other side of the bay.
+    let far = over_noon(&[("firework", 400.0)])[0].1;
+    assert!(far > 0.0 && far < heard[2].1, "{far} at 400 m");
+}
+
+#[test]
+fn a_silencer_a_stun_gun_and_a_flare_gun_are_not_a_pistol() {
+    let day = city(12.0);
+    let own = |weapon: &str, quiet: bool| {
+        let (mut booth, me) = Booth::new(12.0, alone);
+        booth.game.0.world_mut().resource_mut::<Held>().weapon = weapon.into();
+        if quiet {
+            booth.game.0.world_mut().entity_mut(me).insert(Muffled(9.0));
+        }
+        booth.game.tell(Fired { by: me, from: HERE + Vec3::Y, to: HERE + Vec3::Z * 300.0, hit: None });
+        over(&booth.run(1.0, |_, _| {}), &day)
+    };
+    let (pistol, silenced) = (own("pistol", false), own("pistol", true));
+    let (stun, flare) = (own("taser", false), own("flaregun", false));
+    assert!(silenced > 6.0 && pistol - silenced > 6.0, "pistol {pistol}, silenced {silenced}");
+    assert!(stun > 6.0 && stun < pistol && flare > 6.0 && flare < pistol, "pistol {pistol}, stun gun {stun}, flare {flare}");
+}
+
+#[test]
+fn an_ambulance_and_a_fire_engine_are_noticed_two_blocks_away() {
+    let day = city(12.0);
+    let siren = |model: &str, at: Vec3| {
+        let (mut booth, _) = Booth::new(12.0, alone);
+        let car = booth.game.car(model, at);
+        booth.game.0.world_mut().get_mut::<Vehicle>(car).unwrap().siren = true;
+        over(&booth.run(2.0, |_, _| {}), &day)
+    };
+    for model in ["ambulance_van", "fire_engine"] {
+        let (near, two) = (siren(model, HERE + Vec3::Z * 50.0), siren(model, round_the_corner(200.0)));
+        assert!(two > 4.0 && near - two > 6.0, "{model}: {near} at 50 m, {two} at 200 m");
+    }
+    // The beeper of a tow truck stays in its street.
+    let (near, two) = (siren("tow_truck", HERE + Vec3::Z * 12.0), siren("tow_truck", round_the_corner(200.0)));
+    assert!(near > 3.0 && two < -20.0, "{near} at 12 m, {two} at 200 m");
+}
+
+#[test]
+fn an_order_is_understood_across_the_street_and_dull_from_inside() {
+    let order = |indoors: bool| {
+        let (mut booth, _) = Booth::new(12.0, |v| (v.music, v.effects, v.vehicles, v.city) = (0.0, 0.0, 0.0, 0.0));
+        let file = "voices/police_m_loud.ogg";
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/sound").join(file);
+        let strip = bank::decode(&AudioSource { bytes: std::fs::read(path).unwrap().into() });
+        let world = booth.game.0.world_mut();
+        world.resource_mut::<Studio>().bank.put(file, Arc::new(strip));
+        let looks = crate::wants::Speaks { woman: false, old: false, build: 0.4, size: 1.0 };
+        let person = Person { role: Role::Officer, seed: 3 };
+        world.spawn((Body { at: HERE + Vec3::Z * 20.0, ..default() }, person, Act::Move, Owner("police"), looks));
+        if indoors {
+            world.insert_resource(Inside { kind: Room::Shop, low: HERE - Vec3::splat(4.0), high: HERE + Vec3::splat(4.0) });
+        }
+        let mut said = false;
+        let wave = booth.run(5.0, |game, t| {
+            // The room needs a moment.
+            if t > 2.0 && !std::mem::replace(&mut said, true) {
+                let text = "Drop the weapon!".into();
+                game.tell(Say { who: "Officer".into(), text, seconds: 2.0, kind: Spoken::Warning });
+            }
+        });
+        let (before, after) = wave.split_at(wave.len() * 2 / 5);
+        let loudest = |wave: &[[f32; 2]]| level(wave).into_iter().fold(-140.0, f32::max);
+        assert!(loudest(before) < -90.0, "nobody has spoken yet: {}", loudest(before));
+        loudest(after)
+    };
+    let (street, inside) = (order(false), order(true));
+    assert!((-32.0..-12.0).contains(&street), "{street} dB");
+    assert!(inside < street - 5.0 && inside > -50.0, "{inside} dB inside, {street} dB outside");
 }

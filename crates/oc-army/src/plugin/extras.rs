@@ -1,8 +1,8 @@
 //! The roadblock, the depot, the guns on vehicles, the helicopter, smoke, and the marks on the map.
 
 use super::{
-    ARMY, Army, Boom, Doing, GUARDS, Out, Parked, Ride, Standing, Team, Trooper, make_ride, make_soldier, piece, soldiers::round_ends,
-    vacant,
+    ARMY, Army, Boom, Doing, GUARDS, Out, Parked, Ride, Standing, Team, Trooper, hindrance, make_ride, make_soldier, piece,
+    soldiers::round_ends,
 };
 use crate::{
     ahead, block,
@@ -13,10 +13,11 @@ use crate::{
     heli::{self, Cue, Heli, Stage},
     squad::{Cry, SMOKE_RADIUS, SMOKE_TIME, WARNED},
     uniform,
-    wants::{ArmyVehicle, Blast, Block, ClosedLanes, DepotEvent, DepotRules, Gunship, SetStars, SmokeCloud},
+    wants::{ArmyVehicle, Blast, Block, ClosedLanes, DepotEvent, DepotRules, Gunship, SetStars, SmokeCloud, Smokes},
 };
 use bevy::prelude::*;
 use oc_city::collide::World as Solids;
+use oc_contract::Cue as Voice;
 use oc_contract::{
     Alarm, AlarmKind, Blip, BlipIcon, Blips, Body, Clock, Crash, Dead, Fx, Keeper, MakeCar, Motion, Notice, Owner, Release, Town, Vehicle,
     View,
@@ -37,7 +38,7 @@ fn level(p: Vec2) -> Vec3 {
 
 // ---- roadblock ----------------------------------------------------------------------------------------------------------
 
-/// Puts a roadblock on a main road. False when there is no place for it now.
+/// Puts a roadblock on a road away from the player, or says why there is no place for it now.
 pub fn block_road(
     commands: &mut Commands,
     out: &mut Out,
@@ -46,13 +47,17 @@ pub fn block_road(
     view: (Vec3, Vec3),
     trucks: &[(Kind, u8)],
     now: f64,
-) -> bool {
+) -> Result<(), String> {
     let heading = (p.going.length() > 3.0).then(|| crate::yaw_of(p.going));
+    let why = std::cell::RefCell::new(std::collections::BTreeMap::<&str, u32>::new());
     let usable = |b: &block::Block| {
-        b.trucks.iter().all(|(at, yaw)| vacant(p, solids, view, *at, *yaw, Kind::Truck))
-            && p.cars.iter().all(|c| b.barriers.iter().all(|q| !c.plan.holds(q.0, 1.6)))
+        let truck = b.trucks.iter().find_map(|(at, yaw)| hindrance(p, solids, view, *at, *yaw, Kind::Truck));
+        let car = || p.cars.iter().any(|c| b.barriers.iter().any(|q| c.plan.holds(q.0, 1.6))).then_some("cars");
+        let not = truck.or_else(car);
+        not.inspect(|w| *why.borrow_mut().entry(*w).or_default() += 1).is_none()
     };
-    let Some(mut plan) = block::plan(&p.roads, flat(p.spot), heading, usable) else { return false };
+    let plan = block::plan(&p.roads, flat(p.spot), heading, usable);
+    let mut plan = plan.map_err(|all| format!("{all} places near {:.0}, not free: {:?}", flat(p.spot), why.borrow()))?;
     // A tree or a lamp on the median closes its place by itself.
     let half = Vec2::new(block::BARRIER.x, block::BARRIER.z) / 2.0;
     plan.barriers.retain(|(at, yaw)| solids.rect_contact(*at, ahead(*yaw), half, 0.35, 1.5).is_none());
@@ -71,7 +76,7 @@ pub fn block_road(
     };
     out.blocks("shutter/block", plan.barriers.iter().map(concrete));
     p.block = Some(Standing { plan, since: now });
-    true
+    Ok(())
 }
 
 /// Closes its lanes, and takes it away when it is of no more use.
@@ -168,9 +173,10 @@ pub fn depot(
     p.watch.rules(rules.quiet, rules.guests);
     let mut took = None;
     for (car, _, vehicle, bay, owner) in &parked {
-        if vehicle.seats[0] == Some(mark.who) && owner.0 == ARMY {
+        // Core takes a vehicle over as soon as the player opens its door, so whose it is says nothing yet.
+        if vehicle.seats[0] == Some(mark.who) {
             took = Some((car, bay));
-        } else if owner.0 != ARMY {
+        } else if owner.0 != ARMY && vehicle.seats[0].is_some() {
             commands.entity(car).remove::<Parked>();
         }
     }
@@ -188,9 +194,16 @@ pub fn depot(
     let seen = seen && !mark.dead;
     let notice = depot::Notice { now, at: here, seen, noise: std::mem::take(&mut p.noise), took: took.map(|t| t.0.to_bits()) };
     let siren = Vec3::new(p.depot.middle().x, 6.0, p.depot.middle().y);
+    let guard = || {
+        let up = guards.iter().filter(|g| g.2.guard.is_some() && !g.3).map(|g| (g.0, flat(g.1.at).distance(here)));
+        up.min_by(|a, b| a.1.total_cmp(&b.1)).map(|g| g.0)
+    };
     for news in p.watch.step(&p.depot, &notice) {
         match news {
-            News::Call => out.warn("Guard", "Coastal Reserve ground. Turn round and walk away."),
+            News::Call => {
+                out.warn("Guard", "Coastal Reserve ground. Turn round and walk away.");
+                out.voice(guard(), Voice::MoveAlong);
+            }
             News::Entered => {
                 out.more.depot.write(DepotEvent::Entered);
             }
@@ -199,13 +212,15 @@ pub fn depot(
                 out.more.stars.write(SetStars { stars });
                 out.more.depot.write(DepotEvent::Alarm);
                 out.say("Guard", "Intruder in the depot! Alarm!");
-                out.notice.write(Notice { text: "MILITARY AREA".into(), big: false });
+                out.voice(guard(), Voice::Threat);
+                out.notice.write(Notice { text: "MILITARY AREA".into(), big: false, answer: false });
                 out.alarm.write(Alarm { at: siren, kind: AlarmKind::Siren, by: None, reach: 150.0 });
                 out.noise("scanner", siren);
             }
             News::Stolen(_) => {
                 let Some((car, bay)) = took else { continue };
                 p.taken[bay.bay] = now;
+                commands.entity(car).remove::<Parked>();
                 out.more.depot.write(DepotEvent::Stolen { car, model: bay.model });
                 out.release.write(Release { entity: car, to: "core" });
             }
@@ -287,7 +302,7 @@ pub fn gunners(
         let far = body.at.distance(target);
         if ride.warned.is_none() && ride.sees && far < 80.0 {
             ride.warned = Some(now);
-            out.cry(p, Cry::Warn, now);
+            out.cry(p, Some(gunner), Cry::Warn, now);
         }
         let may = ride.warned.is_some_and(|t| now - t > WARNED) && !mark.gave_up;
         let (from, way) = ride.aim.muzzle(&gun, body.at, body.yaw);
@@ -343,17 +358,17 @@ pub fn gunners(
 pub struct Ship(pub Heli, Option<f64>, f64);
 
 /// Off the pad of the depot when nobody is near to see it appear, else in from outside.
-pub fn take_off(commands: &mut Commands, p: &mut Army, view: (Vec3, Vec3), here: Vec2) {
+pub fn take_off(commands: &mut Commands, p: &mut Army, solids: &Solids, view: (Vec3, Vec3), here: Vec2) {
     let pad = p.depot.pad;
     let goal = flat(p.spot);
     let hidden = pad.distance(here) > 200.0 && !crate::in_picture(view.0, view.1, pad, 300.0);
     let at = if p.has_depot && hidden && !p.watch.alarm {
         Vec3::new(pad.x, 0.0, pad.y)
     } else {
-        // Behind the camera.
+        // Behind the camera, wherever they look for the player, and never in a tower.
         let back = -flat(view.1).normalize_or(Vec2::Y);
-        let q = goal + back * heli::COMES_FROM;
-        Vec3::new(q.x, 85.0, q.y)
+        let q = here + back * heli::COMES_FROM;
+        Vec3::new(q.x, solids.ground(q, 500.0, 6.0).max(60.0) + 25.0, q.y)
     };
     let h = Heli::new(at, goal);
     let body = Body { at: h.at, yaw: h.yaw, velocity: Vec3::ZERO, half: Vec3::new(1.4, 1.6, 5.0) };
@@ -413,11 +428,12 @@ pub fn helicopter(
         match cue {
             Some(Cue::Warn) => {
                 out.warn("Loudspeaker", "This is the Coastal Reserve. Drop your weapon and lie down, or we open fire!");
-                super::soldiers::clear_street(p, &mut out, goal, now);
+                out.voice(Some(me), Voice::LastWarning);
+                super::soldiers::clear_street(p, &mut out, None, goal, now);
             }
             Some(Cue::Attack) => {
                 out.warn("Loudspeaker", "Attack run! Clear the street!");
-                super::soldiers::clear_street(p, &mut out, goal, now);
+                super::soldiers::clear_street(p, &mut out, None, goal, now);
             }
             Some(Cue::Round(to)) => {
                 let to = Vec3::new(to.x, p.spot.y + 0.1, to.y);
@@ -476,10 +492,12 @@ pub fn helicopter(
 const STEEP: f32 = 0.3;
 const GLIMPSE: f64 = 0.7;
 
-/// The crew looks down: roofs and smoke hide the player.
-fn heli_sees(p: &mut Army, solids: &Solids, at: Vec3, mark: &super::Mark, now: f64) -> bool {
+/// The crew looks down: roofs, water and smoke hide the player.
+pub(super) fn heli_sees(p: &mut Army, solids: &Solids, at: Vec3, mark: &super::Mark, now: f64) -> bool {
     let steep = at.y - mark.at.y > flat(at).distance(flat(mark.at)) * STEEP;
-    let view = p.hunt.on() && !mark.dead && steep && at.distance(mark.at) < 130.0 && p.sight(solids, at + Vec3::Y * 0.8, mark.chest());
+    let hidden = mark.hides.under_water || mark.hides.indoors;
+    let view =
+        p.hunt.on() && !mark.dead && !hidden && steep && at.distance(mark.at) < 130.0 && p.sight(solids, at + Vec3::Y * 0.8, mark.chest());
     p.ship_since = if view { p.ship_since.or(Some(now)) } else { None };
     // A glimpse between two roofs is not enough.
     let sees = p.ship_since.is_some_and(|t| now - t > GLIMPSE);
@@ -499,8 +517,12 @@ pub fn smoke(
     mut out: Out,
     mut puff: Local<f64>,
     mut clouds: Query<(Entity, &Body, &mut SmokeCloud)>,
+    others: Res<Smokes>,
 ) {
     let p = &mut *army;
+    if others.is_changed() {
+        p.haze.clone_from(&others.0);
+    }
     let now = clock.seconds;
     for s in &mut p.smokes {
         let age = (now - s.1) as f32;

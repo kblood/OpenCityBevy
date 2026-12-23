@@ -66,6 +66,8 @@ pub struct Player {
     pub on_foot: bool,
     pub armed: bool,
     pub long_gun: bool,
+    /// The face is hidden.
+    pub masked: bool,
     /// The line of the aim: the eye and the way it looks.
     pub aim: Option<(Vec3, Vec3)>,
     pub cash: i64,
@@ -209,6 +211,10 @@ pub enum Doing {
     /// A criminal on the way to a victim, then holding them up.
     Stalk(Id),
     Rob(Id),
+    /// Walks to a parked car, looks round and sees to its lock.
+    Breaks(Id),
+    /// Gets into somebody else's car: core moves the body there.
+    GetsIn(Id),
     /// On the ground.
     Down,
 }
@@ -216,13 +222,14 @@ impl Doing {
     /// Which frights still get through: only stronger ones than what they are doing about already.
     pub fn rank(self) -> i32 {
         match self {
-            Doing::Look(_) | Doing::Film(_) => Reaction::Look as i32,
+            // Whoever talks with the player does not turn away for a horn or a siren.
+            Doing::Look(_) | Doing::Film(_) | Doing::Speak(_) => Reaction::Look as i32,
             Doing::BackOff(_) => Reaction::BackOff as i32,
             Doing::Cower => Reaction::Cower as i32,
             Doing::Flee(_) => Reaction::Flee as i32,
             // Someone on the phone or in a mugger's hands goes on until it gets really dangerous.
-            Doing::HandsUp(_) | Doing::Call | Doing::Stalk(_) | Doing::Rob(_) => Reaction::BackOff as i32,
-            Doing::Fight(_) | Doing::Down => i32::MAX,
+            Doing::HandsUp(_) | Doing::Call | Doing::Stalk(_) | Doing::Rob(_) | Doing::Breaks(_) => Reaction::BackOff as i32,
+            Doing::Fight(_) | Doing::GetsIn(_) | Doing::Down => i32::MAX,
             _ => 0,
         }
     }
@@ -301,6 +308,11 @@ pub enum Deed {
     Arms {
         who: Id,
     },
+    /// Gets in at the wheel of a car that is not theirs, over the driver if there is one.
+    TakesCar {
+        who: Id,
+        car: Id,
+    },
     /// Far away, or one too many: take them out of the world.
     Leaves {
         who: Id,
@@ -323,8 +335,17 @@ pub enum Speech {
     /// A mugger the player disturbs: he fights, or he runs.
     StayOut,
     NotWorthIt,
+    /// Somebody at the lock of a car whom the player disturbs, in the same two ways; and the car's owner after that.
+    WalkOn,
+    WrongCar,
+    KeptWatch,
+    /// To a driver, and what the owner of a stolen car shouts. Which of the lines it is comes from the seed.
+    OutOfTheCar,
+    MyCar(u32),
     /// The player ran into them. Which of the lines it is comes from the seed.
     Hey(u32),
+    /// A car behind them blew its horn. The line comes from the seed.
+    Honked(u32),
     ComeHere,
     KeepRunning,
     /// Beside an accident.
@@ -379,6 +400,9 @@ pub struct Mind {
     pub until: f64,
     /// A spot off the line to stand in.
     spot: Option<Vec2>,
+    /// On the way to a car they go by here first, and why they last left one alone.
+    via: Option<Vec2>,
+    pub(crate) gave_up: &'static str,
     /// Which side they pass others on, kept for a moment so that nobody dithers.
     pass: f32,
     pass_until: f64,
@@ -463,6 +487,8 @@ impl Mind {
             since: now,
             until: 0.0,
             spot: None,
+            via: None,
+            gave_up: "",
             pass: 1.0,
             pass_until: 0.0,
             late: false,
@@ -679,6 +705,14 @@ impl Mind {
             }
             return;
         }
+        if let Doing::GetsIn(car) = self.doing {
+            if now >= self.until {
+                // Nothing came of it.
+                let from = c.scene.cars.iter().find(|o| o.id == car).map_or(self.at + Vec2::X, |o| o.at);
+                self.flee(from, c.streets, now);
+            }
+            return;
+        }
         if !matches!(self.doing, Doing::Sit { .. })
             && let Some(leap) = self.dodge(c)
         {
@@ -783,6 +817,8 @@ impl Mind {
             }
             Doing::Stalk(whom) => self.stalk(c, whom, over),
             Doing::Rob(whom) => self.rob(c, whom),
+            Doing::Breaks(car) => self.break_in(c, car, over),
+            Doing::GetsIn(_) => {}
         }
         if self.criminal && matches!(self.doing, Doing::Walk | Doing::Idle | Doing::Wait) {
             self.prowl(c);
@@ -793,7 +829,8 @@ impl Mind {
     /// Someone who wants to move but gets nowhere takes the other side, then another way.
     fn watch_progress(&mut self, c: &Ctx) {
         let now = c.scene.now;
-        let moving = matches!(self.doing, Doing::Walk | Doing::Flee(_));
+        let to_car = matches!(self.doing, Doing::Breaks(_)) && !self.told;
+        let moving = to_car || matches!(self.doing, Doing::Walk | Doing::Flee(_));
         if !moving || self.at.distance(self.anchor) > 1.0 {
             (self.anchor, self.anchor_at) = (self.at, now);
             if moving {
@@ -809,6 +846,11 @@ impl Mind {
         self.pass = -self.pass;
         self.pass_until = now + 2.0;
         self.side = -self.side;
+        if to_car {
+            // The other way round it, and then straight for the car.
+            self.via = self.via.filter(|_| self.stuck < 2);
+            return;
+        }
         if self.stuck.is_multiple_of(2) {
             // Never back over a road whose light has changed: out there they just go on.
             if !c.streets.on_road(self.at, 0.0) {
@@ -950,11 +992,25 @@ impl Mind {
         Some((on - self.at).normalize_or_zero() * 2.4)
     }
 
+    /// The same walk, but along a car that stands in the way instead of against its side, to the nearer end.
+    fn round_cars(&self, c: &Ctx, wish: Vec2) -> Vec2 {
+        let ahead = self.at + wish.normalize_or_zero() * 0.5;
+        let near = |car: &&Car| car.at.distance_squared(self.at) < 64.0 && car.gap(ahead) < (RADIUS + 0.06).min(car.gap(self.at));
+        let Some(car) = c.scene.cars.iter().find(near) else { return wish };
+        let (side, on) = (right(car.way), car.local(self.at));
+        let along = if wish.dot(side).abs() > wish.dot(car.way).abs() {
+            car.way * if on.y < 0.0 { -1.0 } else { 1.0 }
+        } else {
+            side * if on.x < 0.0 { -1.0 } else { 1.0 }
+        };
+        along * wish.length()
+    }
+
     /// Walks along the route, `haste` times as fast as usual.
     fn stroll(&mut self, c: &mut Ctx, haste: f32) {
         let now = c.scene.now;
         if let Some(back) = self.back_to_pavement(c) {
-            self.orders.velocity = back;
+            self.orders.velocity = self.round_cars(c, back);
             return;
         }
         let fleeing = matches!(self.doing, Doing::Flee(_));
@@ -1265,9 +1321,69 @@ impl Mind {
 
     /// Clear sight and no road between here and `p`.
     fn open_way(&self, c: &Ctx, p: Vec2) -> bool {
-        let steps = (p.distance(self.at) / 1.5).ceil().max(1.0) as i32;
-        (0..=steps).all(|i| !c.streets.on_road(self.at.lerp(p, i as f32 / steps as f32), 0.1))
-            && sees(c.scene.solids, self.at, self.y, p, self.y)
+        way_open(c.streets, c.scene.solids, self.at, self.y, p)
+    }
+
+    /// Off to a parked car: to the spot beside it, by way of the other one if there is something between.
+    pub(crate) fn go_for(&mut self, car: Id, (spot, via): (Vec2, Option<Vec2>), now: f64) {
+        self.start(Doing::Breaks(car), now, 24.0);
+        (self.spot, self.via, self.stuck) = (Some(spot), via, 0);
+        self.gave_up = "was disturbed";
+    }
+
+    /// Core has a few seconds to put them into it.
+    pub(crate) fn get_in(&mut self, car: Id, now: f64) {
+        self.start(Doing::GetsIn(car), now, 9.0);
+        self.gave_up = "did not get into the car";
+    }
+
+    /// Stands at the car already.
+    pub(crate) fn at_lock(&self) -> bool {
+        matches!(self.doing, Doing::Breaks(_)) && self.told
+    }
+
+    /// To the car, a look up and down the street, and then in.
+    fn break_in(&mut self, c: &mut Ctx, car: Id, over: bool) {
+        let now = c.scene.now;
+        let there = c.scene.cars.iter().find(|o| o.id == car && o.velocity.length() < 0.5);
+        let police = c.near.all.iter().find(|s| s.kind == Kind::Officer && s.at.distance(self.at) < 30.0);
+        let (Some(it), None, false) = (there, police, over) else {
+            // Gone, or not now.
+            self.ready_at = now + 20.0;
+            self.gave_up = match (there, police) {
+                (None, _) => "the car was gone",
+                (_, Some(_)) => "an officer was near",
+                _ => "did not get to the car in time",
+            };
+            let from = police.map_or(self.at, |p| p.at);
+            return if police.is_some() { self.walk_away(from, c) } else { self.start(Doing::Walk, now, 0.0) };
+        };
+        if !self.told {
+            if self.via.is_some_and(|p| p.distance(self.at) < 0.6) {
+                self.via = None;
+            }
+            let to = self.via.or(self.spot).unwrap_or(self.at) - self.at;
+            // Who gets no nearer to the door than this breaks in from there.
+            let will_do = self.stuck > 1 && it.gap(self.at) < 1.3;
+            if to.length() > 0.45 && !will_do {
+                self.orders.velocity = self.steer(c, to.normalize_or_zero() * self.pace.max(1.4).min(to.length() * 3.0));
+                return;
+            }
+            (self.told, self.since, self.until) = (true, now, now + 20.0);
+            self.hot_until = now + 90.0;
+        }
+        let held = (now - self.since) as f32;
+        // With the player near it takes a little longer: time to step in.
+        let p = &c.scene.player;
+        let enough = if p.on_foot && p.at.distance(self.at) < 40.0 { 6.0 } else { 3.5 };
+        let to_car = yaw_of(it.at - self.at);
+        // Left, right, left, and then the lock.
+        let glance = if held < enough - 1.8 { [1.3, -1.3][(held / 0.9) as usize % 2] } else { 0.0 };
+        self.orders.face = Some(to_car + glance);
+        if held > enough {
+            self.get_in(car, now);
+            c.deeds.push(Deed::TakesCar { who: self.id, car });
+        }
     }
 
     fn stalk(&mut self, c: &mut Ctx, whom: Id, over: bool) {
@@ -1339,6 +1455,22 @@ impl Mind {
             self.flee(player.at, c.streets, now);
         }
     }
+}
+
+/// Whether somebody can walk straight from `a` to `b`: past everything low as well, and past the cars.
+pub(crate) fn walkable(streets: &Streets, s: &Scene, a: Vec2, y: f32, b: Vec2) -> bool {
+    let steps = (b.distance(a) / 0.4).ceil().max(1.0) as i32;
+    way_open(streets, s.solids, a, y, b)
+        && (1..=steps).all(|i| {
+            let p = a.lerp(b, i as f32 / steps as f32);
+            depth(s.solids, p, y) <= 0.01 && s.cars.iter().all(|c| c.at.distance_squared(p) > 36.0 || c.gap(p) > RADIUS)
+        })
+}
+
+/// Clear sight and no road between two places on foot.
+pub(crate) fn way_open(streets: &Streets, solids: &World, a: Vec2, y: f32, b: Vec2) -> bool {
+    let steps = (b.distance(a) / 1.5).ceil().max(1.0) as i32;
+    (0..=steps).all(|i| !streets.on_road(a.lerp(b, i as f32 / steps as f32), 0.1)) && sees(solids, a, y, b, y)
 }
 
 fn barred(c: &Ctx, link: u32) -> bool {

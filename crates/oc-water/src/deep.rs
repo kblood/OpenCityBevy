@@ -105,7 +105,7 @@ const fn lies(what: Wreck, x: f32, z: f32, yaw: f32) -> Lies {
 pub const WRECKS: [Lies; 5] = [
     lies(Wreck::Coaster, 930.0, 400.0, 0.7),
     lies(Wreck::Plane, 738.0, -390.0, 2.2),
-    // Off the quay's edge, and off the northern headland.
+    // Off the quay's edge, and off the southern headland.
     lies(Wreck::Car, 618.5, 140.0, 1.2),
     lies(Wreck::Car, 672.0, 655.0, -2.4),
     lies(Wreck::Containers, HOLLOW.x, HOLLOW.y, 0.4),
@@ -117,6 +117,10 @@ impl Lies {
     }
     pub fn place(&self, local: Vec3) -> Vec3 {
         Vec3::new(self.at.x, self.floor(), self.at.y) + Quat::from_rotation_y(self.yaw) * local
+    }
+    /// The other way round.
+    pub fn local(&self, p: Vec3) -> Vec3 {
+        Quat::from_rotation_y(-self.yaw) * (p - Vec3::new(self.at.x, self.floor(), self.at.y))
     }
     pub fn solids(&self) -> impl Iterator<Item = Hull> {
         let (lies, floor) = (*self, self.floor());
@@ -160,6 +164,8 @@ pub struct Piece {
 
 /// There is at most one piece in each cell of this many metres.
 pub const CELL: f32 = 3.0;
+/// The divers' reef, and how far round its middle no kelp grows: it would hide who lives there.
+const REEF: (Vec2, f32) = (Vec2::new(790.0, 150.0), 34.0);
 /// The drawers of the mission "Breathing Room" lie here.
 const KEPT_FREE: [Vec2; 3] = [Vec2::new(684.0, -205.0), Vec2::new(700.0, -235.0), Vec2::new(716.0, -190.0)];
 
@@ -176,7 +182,7 @@ pub fn piece(cell: IVec2) -> Option<Piece> {
     let p = (cell.as_vec2() + 0.15 + 0.7 * Vec2::new(any(cell, 3), any(cell, 4))) * CELL;
     let (level, bed) = (still(p)?, bottom(p));
     let (deep, roll) = (level - bed, any(cell, 5));
-    let harbour = level == SEA && p.x < EDGE + 6.0 && (MOLE..NORTH).contains(&p.y);
+    let harbour = level == SEA && p.x < EDGE + 6.0 && (MOLE..SOUTH).contains(&p.y);
     let list: &[(f32, Kind)] = if harbour {
         &[(0.12, Kind::Tyre), (0.19, Kind::Crate), (0.24, Kind::Bollard), (0.31, Kind::Drum), (0.52, Kind::Rock), (0.78, Kind::Weed)]
     } else if level == POND {
@@ -185,6 +191,7 @@ pub fn piece(cell: IVec2) -> Option<Piece> {
         &[(0.13, Kind::Boulder), (0.32, Kind::Rock), (0.52, Kind::Kelp), (0.72, Kind::Weed), (0.79, Kind::Star)]
     };
     let kind = list.iter().find(|(most, _)| roll < *most).map_or(Kind::Grass, |l| l.1);
+    let kind = if kind == Kind::Kelp && p.distance(REEF.0) < REEF.1 { Kind::Grass } else { kind };
     let needs = match kind {
         Kind::Weed | Kind::Grass | Kind::Star => 1.0,
         Kind::Kelp => 4.5,
@@ -285,11 +292,11 @@ impl Find {
     }
 }
 
-/// From the chest of a swimmer.
-const REACH: f32 = 1.7;
+/// From the nearest part of a swimmer, between feet and shoulders: who floats upright beside a thing on the bed can take it.
+const REACH: f32 = 1.5;
 
-/// The tank lies here until the player takes it: at the end of the pontoon where their boat is.
-pub const TANK: Vec3 = Vec3::new(650.1, SEA + 0.55, PONTOONS[0] - 0.7);
+/// The tank lies here until the player takes it: on the pontoon where their boat is, a few steps from its end, where people fish.
+pub const TANK: Vec3 = Vec3::new(647.4, SEA + 0.55, PONTOONS[0] - 0.7);
 /// So many times as long the breath lasts with it.
 pub const TANK_AIR: f32 = 4.0;
 
@@ -312,8 +319,11 @@ impl Dive {
     }
     /// The find within reach of somebody in the water whose feet are at `at`.
     pub fn near(&self, at: Vec3, day: u32) -> Option<usize> {
-        let chest = at + Vec3::Y * 1.2;
-        (0..FINDS.len()).find(|k| FINDS[*k].at().distance(chest) < REACH && self.lies(*k, day))
+        let within = |k: &usize| {
+            let find = FINDS[*k].at();
+            find.distance(at.with_y(find.y.clamp(at.y, at.y + 1.2))) < REACH
+        };
+        (0..FINDS.len()).find(|k| within(k) && self.lies(*k, day))
     }
 }
 

@@ -51,6 +51,11 @@ fn roof(town: &Town, p: Vec2) -> f32 {
     town.solids.ground(p, 400.0, 2.0).max(crate::SEA)
 }
 
+/// The same with the trees, for whoever flies on.
+fn over(town: &Town, p: Vec2) -> f32 {
+    roof(town, p).max(town.solids.treetop(p, 2.0))
+}
+
 fn manner(mark: &Mark) -> &'static str {
     match () {
         _ if mark.flies && mark.car.is_some() => "in the air",
@@ -95,7 +100,7 @@ pub fn helicopter(
             }
             _ => Task::Follow { at: lead, velocity: Vec2::ZERO },
         });
-        pilot.heli.step(dt, stars, task, pad, |q| roof(&town, q));
+        pilot.heli.step(dt, stars, task, pad, |q| roof(&town, q), |q| over(&town, q));
         let h = pilot.heli;
         *body = Body { at: h.at, yaw: h.yaw, velocity: h.velocity, half: body.half };
         let (turns, wreck) = (matches!(h.state, State::Flying | State::Falling(_)), matches!(h.state, State::Down(_)));
@@ -286,9 +291,12 @@ pub fn hits(
             }
             let weapon = held.as_ref().filter(|_| shot.by == mark.who).map_or("", |h| h.weapon.as_str());
             let amount = match weapon {
-                "shotgun" => 15.0,
+                "shotgun" | "sawnoff" => 15.0,
                 "smg" => 30.0,
                 "rifle" => 47.0,
+                "marksman" => 95.0,
+                // Its wires do not reach so far, and do nothing to a machine.
+                "taser" => continue,
                 _ => 38.0,
             };
             out.fx(Fx::Spark, h.at + (shot.from - h.at).normalize_or(Vec3::NEG_Y) * 1.1, Vec3::NEG_Y, 0.8);
@@ -309,7 +317,7 @@ pub fn hits(
                 Hit::DrivenOff => out.air("We are hit! Returning to base."),
                 Hit::Down => {
                     let people: Vec<Vec2> = p.folk.iter().filter(|f| !f.dead).map(|f| flat(f.at)).collect();
-                    pilot.heli.state = State::Falling(heli::landing(h.at, &people, |q| roof(&town, q)));
+                    pilot.heli.state = State::Falling(heli::landing(h.at, &people, |q| over(&town, q)));
                     out.air("Mayday, mayday! We are going down!");
                 }
             }

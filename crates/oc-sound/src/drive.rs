@@ -12,17 +12,21 @@ pub enum Make {
     /// These two have no wheels to hear; their engines come as a `Hum`.
     Boat,
     Aircraft,
+    /// Its steps come from its own system.
+    Horse,
 }
 impl Make {
     pub fn of(model: &str) -> Make {
         let is = |words: &[&str]| words.iter().any(|w| model.contains(w));
-        if is(&["boat", "jetski", "harbour_", "trawler", "sloop", "heron_cruiser"]) {
+        if model.starts_with("horse") {
+            Make::Horse
+        } else if is(&["boat", "jetski", "harbour_", "trawler", "sloop", "heron_cruiser"]) {
             Make::Boat
         } else if is(&["_heli", "plane", "swift_stunt", "courier_twin", "ultralight"]) {
             Make::Aircraft
         } else if is(&["tallow", "bicycle"]) {
             Make::Bicycle
-        } else if is(&["basalt", "motorcycle", "motorbike", "scooter", "roadster"]) {
+        } else if is(&["basalt", "motorcycle", "motorbike", "scooter", "roadster", "chopper"]) {
             Make::Motorcycle
         } else {
             Make::Car
@@ -39,7 +43,7 @@ pub fn starts(model: &str) -> bool {
     match Make::of(model) {
         Make::Car | Make::Motorcycle => true,
         Make::Boat => !model.contains("sloop") && !model.contains("rowboat"),
-        Make::Bicycle | Make::Aircraft => false,
+        Make::Bicycle | Make::Aircraft | Make::Horse => false,
     }
 }
 
@@ -214,9 +218,16 @@ fn voice_of(model: &str) -> ((&'static str, f32), f32) {
         "halden_suv" | "linden_saloon" => (a, 0.9),
         "vireo_coupe" => (b, 1.0),
         "skarv_gt" => (b, 1.1),
+        "sirel_sport" => (b, 1.18),
+        "marlow_cabrio" => (b, 0.94),
+        "bobbin_city" => (a, 1.2),
+        "harrow_pickup" | "merrow_sedan" | "carter_van" | "tarn_offroad" => (a, 0.86),
+        "brannock_muscle" => (a, 0.76),
         "tolvan_box" | "army_scout" => (a, 0.8),
-        "army_truck" => (a, 0.72),
-        "army_tracked" => (a, 0.62),
+        "army_truck" | "city_bus" => (a, 0.72),
+        "army_tracked" | "burdock_tractor" => (a, 0.62),
+        "ambulance_van" | "tow_truck" => (a, 0.82),
+        "fire_engine" => (a, 0.7),
         _ => (a, 1.0),
     }
 }
@@ -262,8 +273,11 @@ pub fn car_layers(model: &str, rpm: f32, load: f32) -> [Layer; 7] {
 pub fn heavy_layer(model: &str, rpm: f32) -> Option<Layer> {
     let deep = match model {
         "army_truck" => 1.0,
+        "city_bus" => 0.95,
         "army_scout" => 1.15,
         "army_tracked" => 0.8,
+        "fire_engine" | "burdock_tractor" => 0.9,
+        "tow_truck" => 1.1,
         _ => return None,
     };
     let revs = ((rpm - CAR.idle) / (CAR.top - CAR.idle)).clamp(0.0, 1.0);
@@ -341,13 +355,18 @@ pub fn skid(velocity: Vec3, yaw: f32, drive: f32, handbrake: bool, wet: f32) -> 
 
 /// The horn of a model: name, pitch and strength.
 pub fn horn(model: &str) -> (&'static str, f32, f32) {
+    if Make::of(model) == Make::Bicycle {
+        return ("bike_bell", if model.ends_with("sprint") { 1.12 } else { 1.0 }, 0.8);
+    }
     match model.rsplit('_').next().unwrap_or_default() {
-        "hatch" | "roadster" => ("horn_high", 1.0, 0.85),
-        "coupe" | "gt" => ("horn_dual", 1.0, 0.9),
-        "suv" => ("horn_deep", 1.0, 1.0),
+        "hatch" | "roadster" | "city" | "scooter" => ("horn_high", 1.0, 0.85),
+        "coupe" | "gt" | "cabrio" | "sport" => ("horn_dual", 1.0, 0.9),
+        "suv" | "sedan" | "pickup" | "offroad" => ("horn_deep", 1.0, 1.0),
         "van" => ("horn_deep", 0.9, 1.0),
         "truck" | "box" | "bus" | "scout" | "tracked" => ("horn_deep", 0.82, 1.0),
         "trawler" | "cruiser" | "patrol" => ("horn_deep", 0.7, 1.0),
+        // A fire engine.
+        "engine" => ("horn_deep", 0.62, 1.0),
         _ => ("horn_dual", 0.94, 0.9),
     }
 }
@@ -366,6 +385,20 @@ pub fn siren_sweep(t: f64) -> f32 {
     (sweep / 1.18) as f32
 }
 
+/// What a tow truck has instead of a siren.
+pub const BEEPER: &str = "beeper";
+
+/// The siren of a model at `t` seconds: its sound and pitch.
+pub fn siren(model: &str, t: f64) -> (&'static str, f32) {
+    match model {
+        "ambulance_van" => ("siren_hospital", 1.0),
+        // Up and down once in five seconds.
+        "fire_engine" => ("siren_fire", 1.0 + 0.3 * (t * std::f64::consts::TAU / 5.0).sin() as f32),
+        "tow_truck" => (BEEPER, 1.0),
+        _ => ("siren", siren_sweep(t)),
+    }
+}
+
 /// The sounds of a crash at `speed` metres a second into the obstacle, each with its strength and pitch.
 pub fn crash(speed: f32, make: Make) -> Vec<(&'static str, f32, f32)> {
     let gain = (speed / 12.0).min(1.0) * 0.9 + 0.1;
@@ -374,6 +407,7 @@ pub fn crash(speed: f32, make: Make) -> Vec<(&'static str, f32, f32)> {
     }
     match (make, speed) {
         (Make::Motorcycle | Make::Bicycle, _) => vec![("bike_crash", gain, 1.0)],
+        (Make::Horse, _) => vec![("body", gain, 0.8)],
         (Make::Boat, ..8.0) => vec![("hull", gain, 1.0)],
         (Make::Boat, _) => vec![("hull", gain, 0.85), ("crunch", gain * 0.6, 1.1)],
         (_, ..5.0) => vec![("metal_light", gain, 0.8), ("crunch", gain * 0.4, 1.3)],
@@ -452,10 +486,23 @@ mod tests {
         }
         assert!(starts("harbour_rib") && !starts("tern_sloop") && !starts("bicycle"));
         assert_eq!((Make::of("army_scout"), Make::of("police_saloon")), (Make::Car, Make::Car));
+        assert!(Make::of("horse_pony") == Make::Horse && !starts("horse_pony") && !has_radio("horse_pony"));
         assert!(has_radio("mote_hatch") && !has_radio("army_truck"));
         assert_eq!((roll("army_tracked", 5.0).name, roll("army_truck", 5.0).name), ("tracks", "tyre_roll"));
         assert!(heavy_layer("army_scout", 3000.0).unwrap().pitch > heavy_layer("army_tracked", 3000.0).unwrap().pitch);
         assert_eq!((far_share(20.0), far_share(300.0)), (0.0, 1.0));
+    }
+
+    #[test]
+    fn the_rescue_services_are_told_apart_by_ear() {
+        let names = ["police_saloon", "ambulance_van", "fire_engine", "tow_truck"].map(|m| siren(m, 1.0).0);
+        assert_eq!(names, ["siren", "siren_hospital", "siren_fire", BEEPER]);
+        let fire: Vec<f32> = (0..50).map(|i| siren("fire_engine", i as f64 * 0.1).1).collect();
+        assert!(fire.iter().all(|p| (0.69..=1.31).contains(p)) && fire.iter().any(|p| *p > 1.25) && fire.iter().any(|p| *p < 0.75));
+        assert!(heavy_layer("fire_engine", 2000.0).unwrap().pitch < heavy_layer("tow_truck", 2000.0).unwrap().pitch);
+        assert!(heavy_layer("ambulance_van", 2000.0).is_none());
+        assert_eq!((horn("fire_engine"), horn("tow_truck").0), (("horn_deep", 0.62, 1.0), "horn_deep"));
+        assert_eq!([horn("tallow_city").0, horn("tallow_sprint").0, horn("bobbin_city").0], ["bike_bell", "bike_bell", "horn_high"]);
     }
 
     #[test]

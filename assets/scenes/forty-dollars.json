@@ -1,0 +1,25 @@
+{
+  "id": "forty-dollars",
+  "hour": 22.3, "weather": "clear",
+  "music": "score_low",
+  "cast": {
+    "remy": "you",
+    "tess": { "seed": 4501, "coat": "#c9972e" },
+    "hatch": { "car": "mote_hatch", "paint": "#b5563c" }
+  },
+  "shots": [
+    {
+      "seconds": 6.5, "fade": [1, 0],
+      "camera": { "from": [-306, 1.5, 326.6], "to": [-307.4, 1.5, 327], "look": [-330, 1.4, 331.4], "lens": 34 },
+      "act": [{ "who": "tess", "path": [[-314, 329.6], [-334, 332]], "speed": 1.5 }]
+    },
+    {
+      "seconds": 8, "short": true, "fade": [0, 1.6],
+      "camera": { "from": [-298.4, 1.7, 324.4], "to": [-283, 8, 333], "watch": "remy", "rise": 1.3, "lens": 40, "lens_to": 52, "ease": "both" },
+      "act": [
+        { "who": "remy", "at": [-302, 325.6], "face": 60, "does": "phone" },
+        { "who": "hatch", "at": [-304, 319.4], "face": 90, "lights": true }
+      ]
+    }
+  ]
+}

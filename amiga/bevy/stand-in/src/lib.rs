@@ -22,6 +22,8 @@ pub mod shader;
 pub mod spans;
 #[cfg(feature = "scene")]
 pub mod sprite;
+#[cfg(feature = "scene")]
+pub mod sprite_render;
 #[cfg(all(feature = "measure", windows, target_arch = "x86_64"))]
 pub mod steps;
 /// Counting instructions one by one is only for a PC with Windows; elsewhere nothing is counted.

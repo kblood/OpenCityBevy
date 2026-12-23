@@ -5,6 +5,7 @@ use crate::{
     faults,
     game::{Game, HOURS, Loader},
     stage::{Output, Stage},
+    warm::Shaders,
 };
 use bevy::{
     input::{
@@ -149,6 +150,8 @@ enum Do {
         at: Vec3,
         yaw: f32,
     },
+    /// Takes it away again, or it hangs in every later picture of that street.
+    CopterAway,
     /// A camera position behind and beside a car.
     Beside(usize),
     Tap(KeyCode),
@@ -165,8 +168,12 @@ enum Do {
 }
 const SPEED_SECONDS: f32 = 4.0;
 /// One drive, and standing in it for a light or a car.
-const DRIVE_SECONDS: f32 = 40.0;
-const WAIT_SECONDS: f32 = 22.0;
+const DRIVE_SECONDS: f32 = 70.0;
+const WAIT_SECONDS: f32 = 40.0;
+/// A driver's patience with a car that stands before no light: then it goes round, as a player would.
+const PATIENCE: f32 = 12.0;
+/// The same in a queue before a crossing: who turns left there waits for a gap, and beside the queue comes the oncoming traffic.
+const QUEUE_PATIENCE: f32 = 34.0;
 /// Real seconds for getting out and measuring the speed at the end of the route.
 const LAST_SECONDS: f32 = 50.0;
 
@@ -261,10 +268,12 @@ fn route() -> Vec<Do> {
         GetOut,
         Wait(0.4),
         Shot("30-off-the-bike-360"),
-        Copter { at: Vec3::new(251.0, 6.5, 258.0), yaw: 0.9 },
-        stand(238.0, 260.6, 95.0, -0.12),
+        // Over the middle of the street, its tail in the gap between two trees.
+        Copter { at: Vec3::new(248.0, 6.8, 252.7), yaw: 0.48 },
+        stand(234.0, 252.7, 90.0, -0.12),
         Wait(0.5),
         Shot("31-helicopter-360"),
+        CopterAway,
         // Between two trees of the pavement, with the entrance and the blue board in front.
         stand(226.0, 136.6, 0.0, -0.14),
         Wait(1.0),
@@ -326,6 +335,8 @@ pub struct Smoke {
     stuck: f32,
     /// Seconds behind a light or a car.
     waited: f32,
+    /// Cars that stood too long with somebody at the wheel, and count as parked.
+    parked: Vec<Entity>,
     round: Round,
     checks: Vec<Value>,
     failed: bool,
@@ -344,6 +355,7 @@ pub struct Smoke {
     cars: Vec<Entity>,
     /// Which of the [`HOURS`] it is.
     hour: usize,
+    copter: Option<Entity>,
 }
 
 impl Smoke {
@@ -401,26 +413,56 @@ impl Stand {
     }
 }
 
-/// The city has traffic of its own: why the driver must stop, for a light or for somebody in front.
-fn must_wait(me: &Stand, others: &[Stand], signals: &Signals) -> Option<String> {
+/// Free metres the driver needs before the nose at this speed.
+fn room(me: &Stand) -> f32 {
+    let speed = me.velocity.dot(crate::car::forward(me.yaw)).max(0.0);
+    speed * speed / 12.0 + 1.5
+}
+
+/// The driven car we must not run into.
+fn in_front<'a>(me: &Stand, others: &'a [Stand]) -> Option<&'a Stand> {
     let face = crate::car::forward(me.yaw);
-    let speed = me.velocity.dot(face).max(0.0);
-    let room = speed * speed / 12.0 + 1.5;
-    let blocked = others.iter().find(|o| {
+    let (speed, room) = (me.velocity.dot(face).max(0.0), room(me));
+    others.iter().find(|o| {
         let (d, moves) = (o.at - me.at, o.velocity.length() > 0.5);
         let far = d.dot(face);
         (o.manned || moves) && far > 0.0 && far < room + 6.0 && d.perp_dot(face).abs() < 1.9 && o.velocity.dot(face) < speed.max(1.0)
-    });
-    if let Some(o) = blocked {
+    })
+}
+
+/// The city has traffic of its own: why the driver must stop, for a light or for somebody in front.
+fn must_wait(me: &Stand, others: &[Stand], signals: &Signals) -> Option<String> {
+    let room = room(me);
+    if let Some(o) = in_front(me, others) {
         return Some(format!("car {} at {:.1}", o.id, o.at));
     }
     // The stop line is some 13 m before the middle.
-    let light = signals.junctions.iter().find(|j| {
-        let d = j.at - me.at;
+    light_ahead(me, signals, 14.0 + room + 1.0).map(|at| format!("the light at {at:.1}"))
+}
+
+/// The lights within `reach` metres: where, and whether it is green for the driver.
+fn lights<'a>(me: &Stand, signals: &'a Signals, reach: f32) -> impl Iterator<Item = (Vec2, bool)> + 'a {
+    let (face, from) = (crate::car::forward(me.yaw), me.at);
+    signals.junctions.iter().filter_map(move |j| {
+        let d = j.at - from;
         let far = d.dot(face);
-        d.perp_dot(face).abs() < 8.0 && far > 14.0 && far < 14.0 + room + 1.0 && j.lamps[Approach::of(face).index()] != Lamp::Green
-    });
-    light.map(|j| format!("the light at {:.1}", j.at))
+        let ahead = d.perp_dot(face).abs() < 8.0 && far > 14.0 && far < reach;
+        ahead.then(|| (j.at, j.lamps[Approach::of(face).index()] == Lamp::Green))
+    })
+}
+
+/// The next junction within `reach` metres whose light is not green.
+fn light_ahead(me: &Stand, signals: &Signals, reach: f32) -> Option<Vec2> {
+    lights(me, signals, reach).find(|l| !l.1).map(|l| l.0)
+}
+
+/// Who has stood before us for too long: a queue at a light goes on, this one does not.
+fn stands_for_good(me: &Stand, others: &[Stand], signals: &Signals, waited: f32) -> Option<Entity> {
+    let patience = if lights(me, signals, 70.0).next().is_some() { QUEUE_PATIENCE } else { PATIENCE };
+    if waited < patience || light_ahead(me, signals, 70.0).is_some() {
+        return None;
+    }
+    in_front(me, others).filter(|o| o.velocity.length() < 0.5).map(|o| o.id)
 }
 
 /// Round cars that nobody drives. Those wait for ever, so the driver backs a little when too close and pulls out to the left.
@@ -497,7 +539,7 @@ fn wheel(car: &crate::car::Car, lean: Option<f32>, to: Vec2) -> f32 {
 fn hands(
     mut smoke: ResMut<Smoke>,
     game: Option<ResMut<Game>>,
-    loader: Option<Res<Loader>>,
+    (loader, shaders): (Option<Res<Loader>>, Option<Res<Shaders>>),
     stage: Option<Res<Stage>>,
     output: Res<Output>,
     adapter: Option<Res<RenderAdapterInfo>>,
@@ -522,14 +564,14 @@ fn hands(
     let late = spent > smoke.limit;
     let (Some(mut game), Some(loader), Some(stage)) = (game, loader, stage) else {
         if late {
-            finish(smoke, None, adapter.as_deref(), None, &mut exit);
+            finish(smoke, None, shaders.as_deref(), adapter.as_deref(), None, &mut exit);
         }
         return;
     };
     if late || loader.error.is_some() {
         let step = format!("{:?}", smoke.steps.front());
         smoke.check("time limit", false, format!("stopped at {step} after {:.0} s and {} frames", smoke.limit, smoke.settled));
-        finish(smoke, Some(&loader), adapter.as_deref(), Some(&game), &mut exit);
+        finish(smoke, Some(&loader), shaders.as_deref(), adapter.as_deref(), Some(&game), &mut exit);
         return;
     }
     if !game.ready {
@@ -558,7 +600,7 @@ fn hands(
     let dt = FRAME.as_secs_f32();
     let Some(step) = smoke.steps.front().cloned() else {
         if smoke.pending.load(Ordering::SeqCst) == 0 {
-            finish(smoke, Some(&loader), adapter.as_deref(), Some(&game), &mut exit);
+            finish(smoke, Some(&loader), shaders.as_deref(), adapter.as_deref(), Some(&game), &mut exit);
         }
         return;
     };
@@ -691,7 +733,8 @@ fn hands(
                 yaw: v.car.yaw,
                 half: game.models[v.model].half(),
                 velocity: v.car.velocity,
-                manned: seats.get(v.entity).is_ok_and(|(v, motion, _)| v.seats[0].is_some() || *motion == oc_contract::Motion::Guided),
+                manned: !smoke.parked.contains(&v.entity)
+                    && seats.get(v.entity).is_ok_and(|(v, motion, _)| v.seats[0].is_some() || *motion == oc_contract::Motion::Guided),
             };
             if first {
                 (smoke.round, smoke.waited) = (Round::default(), 0.0);
@@ -700,7 +743,13 @@ fn hands(
             if let Some(i) = game.driving {
                 let me = stand(&game.vehicles[i]);
                 let near = |v: &&crate::game::Vehicle| v.entity != me.id && flat(v.car.position).distance(me.at) < 40.0;
-                let others: Vec<Stand> = game.vehicles.iter().filter(near).map(stand).collect();
+                let mut others: Vec<Stand> = game.vehicles.iter().filter(near).map(stand).collect();
+                if let Some(id) = stands_for_good(&me, &others, &signals, smoke.waited) {
+                    let what = seats.get(id).map(|(v, motion, _)| format!("{motion:?}, driver {:?}, blinker {}", v.seats[0], v.blinker));
+                    info!("goes round car {id}, which stood for {:.0} s: {}", smoke.waited, what.unwrap_or_default());
+                    smoke.parked.push(id);
+                    others.iter_mut().filter(|o| o.id == id).for_each(|o| o.manned = false);
+                }
                 let (aim, pace, back) = smoke.round.step(&me, to, &others, smoke.stuck, dt);
                 backs = back;
                 waits = must_wait(&me, &others, &signals).filter(|_| !back);
@@ -787,9 +836,16 @@ fn hands(
         Do::Copter { at, yaw } => {
             if first {
                 let body = oc_contract::Body { at: *at, yaw: *yaw, ..default() };
-                commands.spawn((body, oc_police::wants::Helicopter { roll: 0.12, turns: true, ..default() }));
+                let shown = oc_police::wants::Helicopter { roll: 0.12, turns: true, ..default() };
+                smoke.copter = Some(commands.spawn((body, shown)).id());
             }
             done = t > 0.3;
+        }
+        Do::CopterAway => {
+            if let Some(it) = smoke.copter.take() {
+                commands.entity(it).try_despawn();
+            }
+            done = true;
         }
         Do::Beside(i) => {
             done = true;
@@ -918,6 +974,7 @@ pub(crate) fn statistics(times: &[f32]) -> Value {
 fn finish(
     smoke: &mut Smoke,
     loader: Option<&Loader>,
+    shaders: Option<&Shaders>,
     adapter: Option<&RenderAdapterInfo>,
     game: Option<&Game>,
     exit: &mut MessageWriter<AppExit>,
@@ -926,6 +983,10 @@ fn finish(
     let shots = smoke.shots.lock().unwrap().clone();
     let bad: Vec<String> = shots.iter().filter(|s| s["ok"] != true).map(|s| s["file"].to_string()).collect();
     smoke.check("pictures", bad.is_empty() && !shots.is_empty(), format!("{} taken, bad: {bad:?}", shots.len()));
+    if let Some(shaders) = shaders {
+        let faults = shaders.faults();
+        smoke.check("shaders", faults.is_empty(), format!("built before the first picture, but for {faults:?}"));
+    }
     let errors = errors();
     smoke.check("errors", errors.is_empty(), format!("{} logged", errors.len()));
     let faults = faults::all();
@@ -956,6 +1017,7 @@ fn finish(
         "frameTimes": slow,
         "frameTimesByPlace": by_place,
         "load": loader.map(|l| json!({ "seconds": l.seconds, "chunks": l.chunks, "triangles": l.triangles })),
+        "shaders": shaders.map(Shaders::report),
         "solids": game.map(|g| g.solids.len()),
         "cars": game.map(|g| g.vehicles.len()),
         "checks": smoke.checks,
@@ -1006,6 +1068,7 @@ impl Plugin for SmokePlugin {
                 waypoint: 0,
                 stuck: 0.0,
                 waited: 0.0,
+                parked: Vec::new(),
                 round: Round::default(),
                 checks: Vec::new(),
                 failed: false,
@@ -1020,6 +1083,7 @@ impl Plugin for SmokePlugin {
                 finished: false,
                 cars: Vec::new(),
                 hour: 0,
+                copter: None,
             })
             .add_plugins(PacePlugin)
             .add_systems(First, hands);
@@ -1137,6 +1201,46 @@ mod tests {
         let me = car(1, 0.0, true);
         assert!(must_wait(&me, &[car(2, 6.0, false)], &Signals::default()).is_none());
         assert!(must_wait(&me, &[car(2, 6.0, true)], &Signals::default()).is_some_and(|w| w.contains("car")));
+    }
+
+    /// As in the runs of 22 December: a car stood askew between a parked one and the lane, somebody at the wheel, for good.
+    #[test]
+    fn the_driver_goes_round_a_car_that_never_drives_on_but_not_round_a_queue() {
+        let car = |n: u32, x: f32, z: f32, manned: bool| Stand {
+            id: Entity::from_raw_u32(n).unwrap(),
+            at: Vec2::new(x, z),
+            yaw: std::f32::consts::FRAC_PI_2,
+            half: Vec2::new(0.95, 2.2),
+            velocity: Vec2::ZERO,
+            manned,
+        };
+        let me = car(1, 252.15, 255.93, true);
+        let mut others = [car(2, 257.6, 255.1, true), car(3, 257.5, 256.9, false)];
+        let none = Signals::default();
+        assert!(must_wait(&me, &others, &none).is_some());
+        assert_eq!(stands_for_good(&me, &others, &none, PATIENCE - 1.0), None);
+        assert_eq!(stands_for_good(&me, &others, &none, PATIENCE + 0.1), Some(others[0].id));
+        let face = crate::car::forward(me.yaw);
+        let mut red = Signals::default();
+        let (at, lamps) = (me.at + face * 40.0, [Lamp::Red; 4]);
+        red.junctions.push(oc_traffic::wants::Junction { id: "j".into(), at, lamps, walk: default() });
+        assert_eq!(stands_for_good(&me, &others, &red, QUEUE_PATIENCE + 0.1), None);
+        let mut green = red;
+        green.junctions[0].lamps = [Lamp::Green; 4];
+        assert_eq!(stands_for_good(&me, &others, &green, PATIENCE + 0.1), None, "the first of the queue waits for a gap");
+        assert_eq!(stands_for_good(&me, &others, &green, QUEUE_PATIENCE + 0.1), Some(others[0].id));
+        others[0].manned = false;
+        assert!(must_wait(&me, &others, &none).is_none());
+        let (.., back) = Round::default().step(&me, Vec2::new(268.0, 254.2), &others, 0.0, 0.03);
+        assert!(back, "it makes room first");
+    }
+
+    #[test]
+    fn the_helicopter_of_the_picture_is_gone_before_the_next_one() {
+        let steps = route();
+        let hangs = steps.iter().position(|s| matches!(s, Do::Copter { .. })).unwrap();
+        let away = steps.iter().position(|s| matches!(s, Do::CopterAway)).unwrap();
+        assert_eq!(steps[hangs..away].iter().filter(|s| matches!(s, Do::Shot(_))).count(), 1);
     }
 
     #[test]

@@ -3,7 +3,7 @@
 //! Boats and aircraft need nothing new: `MakeCar` with a boat's model is **the water's** to answer, with an aircraft's **the air's**,
 //! and **core** must make no car of them. The water keeps and saves every boat with `Keeper::Player`; our aircraft are in our part.
 
-use crate::{buildings::Block, estate::End};
+use crate::{buildings::Block, estate::End, goods::Fits};
 use bevy::prelude::*;
 use oc_contract::Crime;
 
@@ -28,6 +28,14 @@ pub struct Fix {
     pub paint: Option<u32>,
 }
 
+/// He asked for tuning in the respray bay: our menu is shut, open the workshop's page for the car he sits in. **The workshop
+/// answers.** This crate answers the menu itself again as soon as he leaves that page.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Workshop {
+    pub car: Entity,
+    pub place: &'static str,
+}
+
 /// It is this day and hour now, after loading. **The weather system answers**, as it owns both.
 #[derive(Message, Clone, Copy, Debug)]
 pub struct SetClock {
@@ -44,10 +52,40 @@ pub struct Witnessed {
     pub calls_in_seconds: f32,
 }
 
+/// Somebody wants to change clothes or hair, at a counter or at home. **The wardrobe answers** with its page; our menu is shut by then.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dress {
+    /// The clothes shop.
+    Clothes,
+    Barber,
+    /// What is in the wardrobe at home, or in the boot.
+    Home,
+    /// No page: the mask goes into the pocket, as no shop serves one.
+    Unmask,
+}
+
+/// The player's face is hidden: nobody serves them. **Core copies it** from the wardrobe.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Masked(pub bool);
+
 /// How the story ended. **Core copies it** from the missions' own `StoryEnd`, which knows it from the finished missions; until then
 /// the story is open. After `Signed`, core also tells the hideouts that the guards of the tower take the player for a guest.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct StoryEnd(pub End);
+
+/// The stalls that stand open now, by the id of their shop: one of `Kind::is_stall` serves only while it is in here. **Whoever builds
+/// them writes it**; without anybody they do not exist, not on the map either.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct Stalls(pub Vec<&'static str>);
+
+/// What fits on the guns the player carries. **Core copies it** from combat, which also answers `GiveWeapon` with "silencer",
+/// "magazine", "sight", "lamp" and "plates".
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct GunParts(pub Fits);
+
+/// So many of a hundred dollars come back at every counter, for a friend of the trade. **Core copies it** from whoever arranged it.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Rebate(pub i64);
 
 /// Save to or load from one slot: 0 the autosave, 1 to 3 the player's. **This crate answers**; the pause menu may send it. A
 /// `SaveRequest` without a slot opens our slot menu while the game is paused, and otherwise autosaves or loads the newest save.
@@ -55,4 +93,33 @@ pub struct StoryEnd(pub End);
 pub struct SaveSlot {
     pub slot: u8,
     pub load: bool,
+}
+
+/// Something is played that shall not count, such as a finished mission once more. **This crate answers**: `Keep` lays the game aside
+/// in memory as a save would, when a save would be allowed; `Disk::laid_aside` tells that it is there, and nothing is saved from then
+/// on. `Back` puts it back as if a save were loaded, with [`Restored`](oc_contract::Restored), as soon as the player can be moved.
+/// `Drop` forgets it, and what is played counts again.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LayAside {
+    Keep,
+    Back,
+    Drop,
+}
+
+/// Set one of the player's own cars down here, by its number in the fleet. **This crate answers** with [`CarFetched`]. With `to` it is
+/// for somebody of that system who drives it, awake and theirs until they release it; without, it stands there and is ours. It is not
+/// towed from there, until he has driven it himself.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct FetchCar {
+    pub id: u32,
+    pub at: Vec3,
+    pub yaw: f32,
+    pub to: Option<&'static str>,
+}
+
+/// The answer to [`FetchCar`]. Without a body it could not be: it is in the tow lot, or somebody sits in it, or it is his no more.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct CarFetched {
+    pub id: u32,
+    pub body: Option<Entity>,
 }

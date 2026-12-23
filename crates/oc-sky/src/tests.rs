@@ -4,20 +4,25 @@ use crate::{
     Roll, art, far,
     fx::{self, BITS, Burst, CarLamps, LIGHTS, MARKS, Pool, Spot},
     look::{self, Air, look},
-    mesh::{Shape, code, facing},
+    mesh::{Shape, code, facing, rgb},
     roads::{Arm, Link, Roads, street_name},
     signals::{self, Shows},
     signs,
-    wants::{BLOCK, Junction, Lamp, Light, SPOTS, Walk},
-    weather::{Kind, Skies},
+    snow::{PRINTS, RUTS, Tracks},
+    wants::{BLOCK, Beam, Junction, Lamp, Light, Picture, SPOTS, Season, Walk},
+    weather::{Kind, Saved, Skies},
 };
 use glam::{Vec2, Vec3, Vec4};
-use oc_city::{collide::World, export::City};
+use oc_city::{
+    collide::World,
+    export::{BoxRow, City},
+};
 use std::path::Path;
 
 const SIGNS: &str = include_str!("../../../assets/sky/signs.json");
 const RETRO: &str = include_str!("../../../assets/sky/retro.wesl");
 const SKY: &str = include_str!("../../../assets/sky/sky.wesl");
+const WATER: &str = include_str!("../../../assets/water/water.wesl");
 
 fn close(a: Vec3, b: [f32; 3], by: f32) -> bool {
     (a - Vec3::from(b)).abs().max_element() < by
@@ -28,13 +33,14 @@ fn close(a: Vec3, b: [f32; 3], by: f32) -> bool {
 #[test]
 fn the_look_never_jumps_midnight_included() {
     let rain = Air { cloud: 0.9, rain: 0.6, wet: 1.0, puddles: 0.5, ..Air::default() };
+    let snow = Air { cloud: 0.9, snow: 0.7, cover: 1.0, cold: 1.0, ..Air::default() };
     let rows = |hour: f32, air: &Air| {
         let mut rows = look(hour, air).rows();
         // Metres and colours have different measures.
         (rows[4].w, rows[5].w) = (rows[4].w / 500.0, rows[5].w / 100.0);
         rows
     };
-    for air in [Air::default(), Air { cloud: 0.5, ..Air::default() }, rain, Air { fog: 1.0, cloud: 0.55, ..Air::default() }] {
+    for air in [Air::default(), Air { cloud: 0.5, ..Air::default() }, rain, snow, Air { fog: 1.0, cloud: 0.55, ..Air::default() }] {
         // 0.6 real seconds.
         const STEP: f32 = 0.005;
         let mut last = rows(24.0 - STEP, &air);
@@ -77,6 +83,8 @@ fn lamps_windows_and_shops_keep_their_hours() {
     assert_eq!((at(12.0).lamps, at(22.0).lamps), (0.0, 1.0));
     let storm = Air { cloud: 1.0, rain: 1.0, storm: 1.0, ..Air::default() };
     assert!(look(13.0, &storm).lamps > 0.9, "a storm at noon turns the lamps on");
+    assert!(look(13.0, &Air::of("snow").unwrap()).lamps > 0.9, "and so does snow");
+    assert_eq!(look(13.0, &Air { cover: 1.0, cold: 1.0, ..Air::default() }).lamps, 0.0, "not when it only lies there");
     assert!(at(3.0).windows < 0.5 * at(20.0).windows);
     // 9 to 21, 6 to 1, 9 to 17 and 11 to 24.
     assert_eq!(at(12.0).shops, [1.0; 4]);
@@ -105,30 +113,119 @@ fn a_seed_gives_the_same_weather_at_any_frame_rate() {
 
 #[test]
 fn every_weather_comes_and_changes_slowly() {
-    let mut skies = Skies::new(1704);
-    let mut seen = Vec::new();
-    let mut last = skies.air();
-    // Ten hours of play.
-    for _ in 0..10 * 3600 * 4 {
-        skies.advance(0.25, &mut Vec::new());
-        let air = skies.air();
-        for (a, b) in [
-            (last.cloud, air.cloud),
-            (last.rain, air.rain),
-            (last.fog, air.fog),
-            (last.storm, air.storm),
-            (last.wet, air.wet),
-            (last.puddles, air.puddles),
-        ] {
-            assert!((0.0..=1.0).contains(&b) && (a - b).abs() < 0.03, "{a} to {b}");
+    // Without a winter there is no snow, and in one there is nothing else to fall.
+    for (season, never) in [(Season::Mild, &[Kind::Snow][..]), (Season::Winter, &[Kind::Rain, Kind::Storm][..])] {
+        let mut skies = Skies::new(1704);
+        skies.set_season(season);
+        let mut seen = Vec::new();
+        let mut last = skies.air();
+        // Ten hours of play.
+        for _ in 0..10 * 3600 * 4 {
+            skies.advance(0.25, &mut Vec::new());
+            let air = skies.air();
+            for (a, b) in [
+                (last.cloud, air.cloud),
+                (last.rain, air.rain),
+                (last.fog, air.fog),
+                (last.storm, air.storm),
+                (last.wet, air.wet),
+                (last.puddles, air.puddles),
+                (last.snow, air.snow),
+                (last.cover, air.cover),
+                (last.cold, air.cold),
+            ] {
+                assert!((0.0..=1.0).contains(&b) && (a - b).abs() < 0.03, "{a} to {b}");
+            }
+            assert!(air.wind.length() < 35.0 && (0.0..=1.0).contains(&air.flash));
+            if !seen.contains(&skies.kind()) {
+                seen.push(skies.kind());
+            }
+            last = air;
         }
-        assert!(air.wind.length() < 35.0 && (0.0..=1.0).contains(&air.flash));
-        if !seen.contains(&skies.kind()) {
-            seen.push(skies.kind());
-        }
-        last = air;
+        assert!(seen.len() == Kind::ALL.len() - never.len() && never.iter().all(|k| !seen.contains(k)), "{season:?}: {seen:?}");
     }
-    assert_eq!(seen.len(), Kind::ALL.len(), "only {seen:?}");
+}
+
+/// Lets so many seconds pass.
+fn wait(skies: &mut Skies, seconds: u32) {
+    (0..seconds * 4).for_each(|_| skies.advance(0.25, &mut Vec::new()));
+}
+
+#[test]
+fn snow_comes_seldom_by_itself_and_takes_the_place_of_rain() {
+    // A day and an hour of play in each season, and how often it began to rain and to snow in them.
+    let falls = |season: Season| {
+        let mut skies = Skies::new(9);
+        skies.set_season(season);
+        let (mut rains, mut snows, mut last) = (0, 0, skies.kind());
+        for _ in 0..25 * 1200 {
+            wait(&mut skies, 3);
+            let now = skies.kind();
+            if now != last {
+                rains += matches!(now, Kind::Rain | Kind::Storm) as u32;
+                snows += (now == Kind::Snow) as u32;
+            }
+            last = now;
+        }
+        (rains, snows)
+    };
+    let (mild, rare, winter) = (falls(Season::Mild), falls(Season::Rare), falls(Season::Winter));
+    assert!(mild.0 > 30 && mild.1 == 0, "{mild:?}");
+    assert!((2..=8).contains(&rare.1) && rare.1 * 3 < rare.0, "{rare:?}");
+    assert!(winter.0 == 0 && winter.1 > 20, "{winter:?}");
+}
+
+#[test]
+fn snow_settles_slowly_and_melts_into_a_wet_road() {
+    let mut skies = Skies::new(3);
+    skies.set_season(Season::Rare);
+    skies.order(Kind::Snow, 30.0, true);
+    wait(&mut skies, 60);
+    let soon = skies.air();
+    assert!(soon.snow == 0.7 && soon.rain == 0.0 && soon.cold == 1.0 && (0.05..0.4).contains(&soon.cover), "{soon:?}");
+    wait(&mut skies, 240);
+    assert_eq!(skies.air().cover, 1.0);
+
+    // Under a clear sky it is gone in ten minutes or so.
+    skies.order(Kind::Clear, 30.0, true);
+    wait(&mut skies, 240);
+    let half = skies.air();
+    assert!((0.3..0.8).contains(&half.cover) && half.snow == 0.0 && half.wet > 0.3, "{half:?}");
+    wait(&mut skies, 420);
+    assert_eq!((skies.air().cover, skies.air().cold), (0.0, 0.0));
+
+    // In a winter it stays for the next one.
+    skies.set_season(Season::Winter);
+    skies.order(Kind::Snow, 0.0, true);
+    assert_eq!(skies.air().cover, 1.0, "at once is at once");
+    skies.order(Kind::Clear, 30.0, true);
+    wait(&mut skies, 900);
+    assert!(skies.air().cover > 0.6 && skies.air().cold == 1.0);
+    // Unless it is ordered away: then the road is dry as well.
+    assert!(skies.air().wet > 0.3);
+    skies.order(Kind::Clear, 0.0, true);
+    assert_eq!((skies.air().cover, skies.air().wet, skies.air().puddles), (0.0, 0.0, 0.0));
+}
+
+#[test]
+fn whoever_wants_no_snow_gets_none_but_what_was_ordered() {
+    let lies = Saved { kind: Kind::Snow, wet: 0.3, puddles: 0.0, cover: 0.8 };
+    let mut skies = Skies::resume(5, lies);
+    assert_eq!(skies.saved(), lies);
+    assert!(skies.air().snow > 0.6 && skies.air().cover == 0.8, "a save brings its snow back");
+    skies.set_season(Season::Mild);
+    wait(&mut skies, 60);
+    assert!(skies.kind() == Kind::Overcast && skies.air().snow == 0.0);
+    wait(&mut skies, 60);
+    assert_eq!(skies.air().cover, 0.0, "and it is soon gone");
+    // A mission has its own reasons.
+    skies.order(Kind::Snow, 5.0, true);
+    skies.set_season(Season::Mild);
+    wait(&mut skies, 30);
+    assert_eq!(skies.kind(), Kind::Snow);
+
+    let old: Saved = serde_json::from_str(r#"{"kind": "rain", "wet": 0.5, "puddles": 0.1}"#).unwrap();
+    assert_eq!(old.cover, 0.0, "a save from before there was snow");
 }
 
 #[test]
@@ -183,6 +280,36 @@ fn the_pool_keeps_its_caps_and_empties() {
         pool.step(0.1, Vec2::ONE);
     }
     assert_eq!((pool.bits(), pool.lights(), draw(&pool).quads()), (0, 0, 0), "nothing stays for ever");
+}
+
+#[test]
+fn a_firework_is_a_wide_ball_that_lights_the_beach_and_costs_less_in_the_smallest_picture() {
+    let atlas = art::Faces::default().pack();
+    let (at, eye) = (Vec3::Y * 90.0, Vec3::new(0.0, 1.5, 100.0));
+    for (fine, bits, most) in [(true, 72, 256), (false, 30, 100)] {
+        let mut pool = Pool::default();
+        pool.firework(at, 0x62b8ff, 1.0, fine, 1.0);
+        assert_eq!((pool.bits(), pool.lights()), (bits, 1));
+        let [place, light] = pool.spots(eye, &[])[0];
+        assert!(place.w > at.distance(eye) + 50.0 && light.z > 0.8 && light.z > 2.0 * light.x, "blue, as far as the beach");
+        // Its stars fly about twenty metres in that time, and the shine round them is gone.
+        (0..84).for_each(|_| pool.step(1.0 / 60.0, Vec2::ZERO));
+        let mut out = Shape::default();
+        pool.draw(eye, [Vec3::X, Vec3::Y], &atlas, &mut out);
+        let (low, high) = out.bounds();
+        assert!((26.0..52.0).contains(&(high.x - low.x)) && low.y > 55.0 && high.y < 120.0, "{low} {high}");
+        // A whole evening of them, one every 0.9 seconds.
+        for i in 0..600 {
+            if i % 54 == 0 {
+                pool.firework(at, 0xff5a4a, 1.8, fine, 1.0);
+            }
+            pool.step(1.0 / 60.0, Vec2::ZERO);
+            assert!(pool.bits() <= most && pool.lights() <= 2);
+        }
+    }
+    let mut pool = Pool::default();
+    pool.firework(at, 0xffffff, 0.12, true, 1.0);
+    assert_eq!((pool.bits(), pool.lights()), (1, 0), "the spark that climbs");
 }
 
 #[test]
@@ -257,6 +384,44 @@ fn a_tracer_ends_where_the_shot_did_and_rubber_fades() {
 }
 
 #[test]
+fn tracks_in_the_snow_keep_their_caps_and_close() {
+    let atlas = art::Faces::default().pack();
+    let seen = |tracks: &Tracks, eye: Vec3, cover: f32| {
+        let mut out = Shape::default();
+        tracks.draw(eye, cover, &atlas, &mut out);
+        out
+    };
+    let mut tracks = Tracks::default();
+    for i in 0..500 {
+        let at = Vec3::Z * (i as f32 * 0.1);
+        tracks.rut(at, at + Vec3::Z * 3.0, 0.11);
+        tracks.print(at, Vec3::Z, i % 2 == 0);
+    }
+    assert_eq!(tracks.count(), [RUTS, PRINTS], "the oldest made room");
+    let eye = Vec3::new(0.0, 1.7, 45.0);
+    let (much, little) = (seen(&tracks, eye, 1.0), seen(&tracks, eye, 0.4));
+    assert!(much.quads() == RUTS + PRINTS && much.normal[0][3] > little.normal[0][3], "{} quads", much.quads());
+    assert_eq!((seen(&tracks, eye, 0.2).quads(), seen(&tracks, eye + Vec3::X * 200.0, 1.0).quads()), (0, 0));
+    // Lying snow keeps them for minutes, falling snow closes them soon.
+    let after = |seconds: u32, snow: f32| {
+        let mut tracks = tracks.clone();
+        (0..seconds * 10).for_each(|_| tracks.step(0.1, snow));
+        seen(&tracks, eye, 1.0).quads()
+    };
+    assert!(after(100, 0.0) > 0 && after(100, 0.7) == 0 && after(250, 0.0) == 0);
+
+    // Left and right of the way, as long as a shoe, with the toe in front.
+    let mut two = Tracks::default();
+    two.print(Vec3::ZERO, Vec3::Z * 0.7, true);
+    two.print(Vec3::Z * 0.7, Vec3::Z * 0.7, false);
+    let out = seen(&two, eye.with_z(0.0), 1.0);
+    let middle = |i: usize| out.at[i * 4..][..4].iter().map(|p| Vec3::from(*p)).sum::<Vec3>() / 4.0;
+    // Who looks along Z has X on the left.
+    assert!((middle(0).x - 0.1).abs() < 0.01 && (middle(1).x + 0.1).abs() < 0.01, "{} {}", middle(0), middle(1));
+    assert!(out.at[2][2] - out.at[0][2] > 0.25 && out.uv[2][1] < out.uv[0][1]);
+}
+
+#[test]
 fn rain_splashes_outside_only_and_the_best_lights_are_kept() {
     let mut pool = Pool::default();
     pool.rain(Vec3::Y, Vec3::Z, 1.0, 0.05, |_| None);
@@ -267,6 +432,26 @@ fn rain_splashes_outside_only_and_the_best_lights_are_kept() {
     let many: Vec<Spot> = (1..12).map(|i| Spot::now(Vec3::X * i as f32 * 10.0, 8.0, Vec3::ONE)).collect();
     let kept = pool.spots(Vec3::ZERO, &many);
     assert_eq!(kept.map(|s| s[0].x), [10.0, 20.0, 30.0, 40.0]);
+}
+
+#[test]
+fn a_beam_is_seen_from_the_side_and_flashes_only_into_the_eye() {
+    let atlas = art::Faces::default().pack();
+    let beam = Beam { at: Vec3::Y * 24.0, glass: 1.5, way: Vec3::X, long: 130.0, colour: 0xfff2c4 };
+    let seen = |eye: Vec3| {
+        let mut out = Shape::default();
+        fx::beam(&mut out, eye, &beam, 1.0, [Vec3::X, Vec3::Y], &atlas);
+        out
+    };
+    let beside = seen(Vec3::new(0.0, 2.0, 60.0));
+    // It begins at the glass and ends where it is no longer seen.
+    let along = |f: fn(f32, f32) -> f32, from: f32| beside.at.iter().map(|p| p[0]).fold(from, f);
+    assert!((along(f32::min, 999.0) - 1.5).abs() < 0.1 && (along(f32::max, 0.0) - 131.5).abs() < 0.1);
+    assert!(beside.at.iter().all(|p| (p[1] - 24.0).abs() < 8.0));
+    // One picture more where it points at somebody, and none that hides the view there.
+    let into = seen(Vec3::new(90.0, 20.0, 0.0));
+    assert_eq!(into.quads(), beside.quads() + 1);
+    assert_eq!((fx::dazzles(&beam, Vec3::new(0.0, 2.0, 60.0)), fx::dazzles(&beam, Vec3::new(90.0, 24.0, 0.0))), (0.0, 1.0));
 }
 
 #[test]
@@ -354,10 +539,196 @@ fn no_post_stands_on_a_road_of_the_city() {
     }
 }
 
+/// The camera behind somebody who walks there came so close to one that its bare back hid a third of the street.
+#[test]
+fn no_sign_hangs_in_the_way_of_the_camera() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/imported/city-export");
+    if !folder.join("graph.json").exists() {
+        eprintln!("SKIPPED: no {}", folder.display());
+        return;
+    }
+    let (city, roads) = (City::read(&folder).unwrap(), Roads::read(&folder).unwrap());
+    let world = World::from_city(&city);
+    let signs = signs::build(&city, &world, &roads, &[], &signals::layout(&city, &roads));
+    let mut seen = 0;
+    for shape in signs.patches.0.values() {
+        for (at, colour) in shape.at.chunks(4).zip(shape.colour.chunks(4)).filter(|(_, c)| c[0][3] == code::CUT) {
+            let low = Vec3::from(at[0]).min(Vec3::from(at[2]));
+            let over = low.y - world.ground(Vec2::new(low.x, low.z), 0.6, 0.0);
+            assert!(over > signs::CLEAR - 0.2, "a sign {over} m over the ground at {low}");
+            assert_eq!(colour[0][..3], [255; 3], "its picture has the colours, on the back too");
+            seen += 1;
+        }
+    }
+    assert!(seen > 2 * signs.count[2], "{seen}");
+}
+
+#[test]
+fn every_bus_shelter_has_a_poster_on_both_sides_of_its_panel() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/imported/city-export");
+    if !folder.join("graph.json").exists() {
+        eprintln!("SKIPPED: no {}", folder.display());
+        return;
+    }
+    let (city, roads) = (City::read(&folder).unwrap(), Roads::read(&folder).unwrap());
+    let signs = signs::build(&city, &World::from_city(&city), &roads, &[], &signals::layout(&city, &roads));
+    let quads = signs.patches.0.values().flat_map(|s| s.at.chunks(4).zip(s.uv.chunks(4)).zip(s.colour.chunks(4)));
+    let quads: Vec<_> = quads.filter(|(_, c)| c[0][3] == code::SIGN).map(|((at, uv), _)| (at, uv[0])).collect();
+    let panels: Vec<_> = city.tiles.iter().flat_map(|t| &t.boxes).filter(|b| signs::is_panel(b)).collect();
+    assert!(panels.len() > 15, "{}", panels.len());
+    for b in panels {
+        // Where each poster on it is in the panel's own frame: sideways, up, and before or behind it.
+        let (ahead, middle) = (facing(b.yaw), Vec3::from(b.centre));
+        let local = |p: &[f32; 3]| {
+            let d = Vec3::from(*p) - middle;
+            Vec3::new(d.dot(Vec3::new(ahead.z, 0.0, -ahead.x)), d.y, d.dot(ahead))
+        };
+        let on: Vec<_> = quads.iter().filter(|(at, _)| at.iter().all(|p| local(p).length() < 1.3)).collect();
+        assert_eq!(on.len(), 2, "at {middle}");
+        assert!(on[0].1 != on[1].1, "the same picture on both sides at {middle}");
+        assert!(local(&on[0].0[0]).z * local(&on[1].0[0]).z < 0.0, "both on one side at {middle}");
+        let size = Vec3::from(b.size) / 2.0;
+        assert!(on.iter().flat_map(|(at, _)| at.iter()).all(|p| {
+            let p = local(p).abs();
+            p.x < size.x && p.y < size.y && (0.005..0.03).contains(&(p.z - size.z))
+        }));
+    }
+}
+
+#[test]
+fn one_sees_through_a_bus_shelter_and_reads_when_the_bus_comes() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/imported/city-export");
+    if !folder.join("graph.json").exists() {
+        eprintln!("SKIPPED: no {}", folder.display());
+        return;
+    }
+    let (city, roads) = (City::read(&folder).unwrap(), Roads::read(&folder).unwrap());
+    let signs = signs::build(&city, &World::from_city(&city), &roads, &[], &signals::layout(&city, &roads));
+    // The middle, the width and the height of all upright pictures of a kind.
+    let flat = |kind: u8| -> Vec<(Vec3, f32, f32)> {
+        let quads = signs.patches.0.values().flat_map(|s| s.at.chunks(4).zip(s.colour.chunks(4)));
+        let quads = quads.filter(|(_, c)| c[0][3] == kind).map(|(at, _)| [0, 1, 2, 3].map(|i| Vec3::from(at[i])));
+        quads.map(|q| ((q[0] + q[2]) / 2.0, q[0].distance(q[1]), q[0].distance(q[3]))).collect()
+    };
+    let (panes, pictures) = (flat(code::PUFF), flat(code::SIGN));
+    let boxes = || city.tiles.iter().flat_map(|t| &t.boxes);
+    let mut walls: Vec<&BoxRow> = Vec::new();
+    for b in boxes().filter(|b| signs::is_glass(b)) {
+        if walls.iter().all(|w| Vec3::from(w.centre).distance(b.centre.into()) > 0.5) {
+            walls.push(b);
+        }
+    }
+    assert!(walls.len() > 30 && walls.len().is_multiple_of(2), "a back and an end each: {}", walls.len());
+    for b in &walls {
+        let (middle, back) = (Vec3::from(b.centre), b.size[2] > b.size[0]);
+        let (sin, cos) = b.yaw.sin_cos();
+        let local = |p: Vec3| {
+            let d = p - middle;
+            Vec3::new(d.x * cos - d.z * sin, d.y, d.x * sin + d.z * cos)
+        };
+        let half = Vec3::from(b.size) / 2.0;
+        // Panes cover each wall, and no part of it twice, not even where the export has the stop twice.
+        let own = panes.iter().filter(|p| local(p.0).abs().cmple(half).all());
+        let area: f32 = own.map(|(_, w, h)| w * h).sum();
+        assert!((area / (b.size[1] * b.size[0].max(b.size[2])) - 1.0).abs() < 0.01, "{area} m2 of glass at {middle}");
+        if !back {
+            continue;
+        }
+        let on = |width: f32| -> Vec<Vec3> {
+            let near =
+                pictures.iter().map(|p| (local(p.0), p.1)).filter(|(p, w)| p.abs().cmple(half + 0.1).all() && (w - width).abs() < 0.01);
+            near.map(|p| p.0).collect()
+        };
+        let (map, times) = (on(1.2), on(0.5));
+        assert!(map.len() == 1 && times.len() == 1, "at {middle}: {map:?} {times:?}");
+        // Both look to the road, where the coloured strip is, and the panel does not hide them.
+        let line = |b: &&BoxRow| art::street::LINES.iter().any(|l| l.0 == b.colour) && b.size[0] < 0.02;
+        let strip = boxes().filter(line).map(|b| local(b.centre.into())).find(|p| p.length() < 2.6).unwrap();
+        assert!(map[0].x * strip.x > 0.0 && times[0].x * strip.x > 0.0, "behind the glass at {middle}");
+        let panel = boxes().filter(|b| signs::is_panel(b)).map(|b| local(b.centre.into())).find(|p| p.length() < 2.6).unwrap();
+        assert!(panel.z * times[0].z < 0.0 && map[0].z.abs() < 0.01, "{panel} {times:?}");
+    }
+    // Each stop has a pole with a case, and the times are on both sides of it.
+    let cases = pictures.iter().filter(|p| (p.1 - 0.28).abs() < 0.005 && (p.2 - 0.37).abs() < 0.005).count();
+    assert_eq!(cases, walls.len());
+
+    let booths = signs::booths(boxes());
+    assert_eq!(booths.len(), 2);
+    for (back, yaw) in booths {
+        let (front, right, ground) = (facing(yaw), facing(yaw + std::f32::consts::FRAC_PI_2), back.y - 1.3);
+        let local = |p: Vec3| Vec3::new((p - back).dot(right), p.y - ground, (p - back).dot(front));
+        let before = |p: Vec3| p.x.abs() < 1.2 && p.z > 0.0 && p.z < 3.5;
+        let own: Vec<_> = signs.solids.iter().map(|o| (local(o.centre), o.half)).filter(|o| before(o.0)).collect();
+        assert_eq!(own.len(), 2, "a machine and the awning at {back}: {own:?}");
+        for (p, half) in own {
+            if p.y > 2.0 {
+                assert!(p.y - half.y > 2.2, "one hits one's head at {}", p.y - half.y);
+            } else {
+                // The cash machine is 0.45 m to either side of the middle and 0.54 m deep, and one stands before it.
+                assert!(p.x.abs() - half.x > 0.455 && p.x.abs() + half.x < 1.01, "{p} {half} is in the wall or in the cash machine");
+                assert!(p.z - half.z > 0.06 && p.z + half.z < 0.54, "{p} {half} is in the way");
+            }
+        }
+        let posters: Vec<_> =
+            pictures.iter().filter(|p| (p.1 - 1.18).abs() < 0.005).map(|p| local(p.0)).filter(|p| p.length() < 2.2).collect();
+        assert_eq!(posters.len(), 3, "one on each wall at {back}: {posters:?}");
+        assert!(posters.iter().all(|p| p.x.abs() > 1.11 || p.z < -0.06), "inside: {posters:?}");
+    }
+}
+
+#[test]
+fn a_booth_is_open_where_its_side_walls_are() {
+    let wall = |centre: [f32; 3], size: [f32; 3]| BoxRow { centre, size, yaw: 0.0, pitch: 0.0, colour: 0x2f3d3b, flags: 1, facade: -1 };
+    let booth = |ahead: f32| {
+        let sides = [-1.06, 1.06].map(|x| wall([10.0 + x, 1.46, 5.0 + 1.05 * ahead], [0.1, 2.6, 2.2]));
+        [wall([10.0, 1.46, 5.0], [2.2, 2.6, 0.12]), sides[0], sides[1]]
+    };
+    for ahead in [-1.0, 1.0] {
+        let found = signs::booths(booth(ahead).iter());
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].0, Vec3::new(10.0, 1.46, 5.0));
+        assert!((facing(found[0].1).z - ahead).abs() < 1e-5, "{}", found[0].1);
+    }
+    assert!(signs::booths(booth(1.0)[..2].iter()).is_empty(), "a corner is no booth");
+}
+
+#[test]
+fn glass_is_mostly_not_there_and_papers_glow_but_a_little() {
+    use art::street;
+    let pane = street::pane();
+    let there = pane.px.iter().map(|p| p[3] as u32).sum::<u32>() / pane.px.len() as u32;
+    assert!((15..70).contains(&there), "{there} of 255");
+    for (number, colour) in street::LINES.map(|l| (l.1, l.0)) {
+        let sheet = street::times(number, colour);
+        assert_eq!((sheet.w, sheet.h, sheet.px.len()), (50, 66, 50 * 66));
+        assert!(art::width(number) * 2 < 26, "{number} runs into the word beside it");
+        assert_eq!(sheet.px[3 * 50 + 26][..3], rgb(colour), "the line's own colour is at its head");
+    }
+    // Its letters glow, the case does not.
+    let c = street::drinks();
+    assert!(c.px.iter().any(|p| p[3] > 200) && c.px[0][3] < 60 && c.px.len() == 27 * 92);
+    assert!(art::writable("CASH & DRINKS") && art::writable("COLD") && art::writable("LINES"));
+}
+
+#[test]
+fn the_back_of_a_sign_shows_how_it_is_held() {
+    for front in [art::stop(), art::give_way(), art::speed_limit(25)] {
+        let back = art::back(&front);
+        let cut = |c: &art::Canvas| c.px.iter().map(|p| p[3] > 127).collect::<Vec<_>>();
+        assert!(cut(&front) == cut(&back), "another outline");
+        let mut tones: Vec<_> = back.px.iter().filter(|p| p[3] > 127).collect();
+        let bright = tones.iter().filter(|p| p[1] > 0xa0).count();
+        assert!(bright * 2 > tones.len(), "dark metal is a hole in the sky");
+        tones.sort();
+        tones.dedup();
+        assert_eq!(tones.len(), 4, "metal, rim, rails and their shadow");
+    }
+}
+
 #[test]
 fn every_sign_can_be_written() {
     let boards = signs::read(SIGNS).unwrap();
-    assert_eq!(boards.len(), 488);
+    assert_eq!(boards.len(), 493);
     for b in &boards {
         assert!(art::writable(&b.text.to_uppercase()), "{}", b.text);
         assert!(b.size.min_element() > 0.1 && b.at.is_finite());
@@ -369,6 +740,252 @@ fn every_sign_can_be_written() {
     assert!(streets.iter().all(|s| art::writable(s)));
 }
 
+#[test]
+fn almost_half_of_the_low_signs_that_never_go_out_are_neon() {
+    let (city, again) = (signs::city().unwrap(), signs::city().unwrap());
+    assert_eq!(city.len(), signs::read(SIGNS).unwrap().len());
+    let low: Vec<_> = city.iter().filter(|b| b.group == 0 && signs::is_low(b)).collect();
+    let neon = low.iter().filter(|b| b.neon).count();
+    assert!((90..=170).contains(&neon), "{neon} of {}", low.len());
+    assert!(city.iter().zip(&again).all(|(a, b)| (a.neon, a.ink, a.at) == (b.neon, b.ink, b.at)), "the same ones each time");
+}
+
+#[test]
+fn a_bullet_mark_lies_on_its_wall_and_fades() {
+    let atlas = art::Faces::default().pack();
+    let at = Vec3::new(4.0, 1.5, 9.0);
+    for normal in [Vec3::X, Vec3::NEG_Z, Vec3::Y] {
+        let mut pool = Pool::default();
+        pool.hole(at, normal);
+        let draw = |pool: &Pool| {
+            let mut out = Shape::default();
+            pool.draw(at + normal * 5.0, [Vec3::X, Vec3::Y], &atlas, &mut out);
+            out
+        };
+        let new = draw(&pool);
+        assert_eq!(new.quads(), 1);
+        for p in &new.at {
+            let off = Vec3::from(*p) - at;
+            assert!((off.dot(normal) - 0.025).abs() < 1e-3 && off.length() < 0.13, "{off} on {normal}");
+        }
+        (0..61).for_each(|_| pool.step(1.0, Vec2::ZERO));
+        assert_eq!(draw(&pool).quads(), 0);
+    }
+}
+
+#[test]
+fn what_wheels_and_wind_throw_is_little() {
+    let bits = |kind: Burst, size: f32| {
+        let mut pool = Pool::default();
+        pool.burst(kind, Vec3::Y, Vec3::Y, size);
+        (pool.bits(), pool.lights())
+    };
+    // Six cars throw at most three of these seven times a second each.
+    assert_eq!([Burst::Exhaust, Burst::Dirt, Burst::Leaf].map(|k| bits(k, 1.4)), [(1, 0); 3]);
+    assert_eq!((bits(Burst::Spray, 0.6), bits(Burst::Spray, 1.5)), ((1, 0), (8, 0)));
+}
+
+#[test]
+fn spray_of_a_wave_falls_back() {
+    let atlas = art::Faces::default().pack();
+    let mut pool = Pool::default();
+    pool.burst(Burst::Spray, Vec3::ZERO, Vec3::Y * 3.0, 1.5);
+    let mut high = |steps: u32| {
+        (0..steps).for_each(|_| pool.step(0.05, Vec2::ZERO));
+        let mut out = Shape::default();
+        pool.draw(Vec3::Z * 20.0, [Vec3::X, Vec3::Y], &atlas, &mut out);
+        // The three clouds, not the drops.
+        let clouds: Vec<f32> = out
+            .at
+            .chunks(4)
+            .filter(|q| Vec3::from(q[0]).distance(Vec3::from(q[2])) > 0.4)
+            .map(|q| q.iter().map(|p| p[1]).sum::<f32>() / 4.0)
+            .collect();
+        assert_eq!(clouds.len(), 3);
+        clouds.iter().sum::<f32>() / 3.0
+    };
+    let (middle, late) = (high(8), high(7));
+    assert!(late < middle - 0.1, "{middle} then {late}");
+}
+
+#[test]
+fn wet_streets_mirror_lamps_from_the_right_side() {
+    let mut out = Shape::default();
+    out.streak(Vec3::ZERO, Vec3::Z, 0.2, 0.0, [255; 3]);
+    assert_eq!(out.quads(), 0, "nothing high, nothing to mirror");
+    let mut car = CarLamps {
+        at: Vec3::new(5.0, 0.0, 0.0),
+        yaw: 0.0,
+        half: Vec3::new(0.9, 0.7, 2.2),
+        on: true,
+        brake: false,
+        blinker: 0,
+        siren: false,
+        sign: false,
+        beam: false,
+        own: 1,
+    };
+    let count = |car: &CarLamps| {
+        let mut out = Shape::default();
+        car.mirrors(0.0, Vec3::new(0.0, 1.7, 20.0), &mut out);
+        out.quads()
+    };
+    assert_eq!(count(&car), 4, "two in front, two behind");
+    car.beam = true;
+    assert_eq!(count(&car), 2, "the driver does not see his own");
+    (car.on, car.brake) = (false, false);
+    assert_eq!(count(&car), 0);
+}
+
+#[test]
+fn mirrored_signs_of_a_row_lie_side_by_side() {
+    // As `mirror_at` lays them: where a streak begins and ends on the way from the foot to the eye, and half its width there.
+    let ends = |far: f32, high: f32, half: f32, eye: f32| {
+        let middle = far * high / (high + eye);
+        let long = (0.5 + far * 0.15).min(middle * 0.8).min((far - middle) * 0.9);
+        [middle - long, middle + long].map(|on| (on / far, half * (1.0 - on / far) + 0.05))
+    };
+    for line in [
+        "let middle = far * high / (high + eye.y - foot.y);",
+        "let half = min(min(0.5 + far * 0.15, middle * 0.8), (far - middle) * 0.9);",
+        "let wide = abs(size.x) * select(1.0 - on / far, 1.0, water) + select(0.05, 0.0, water);",
+        "let side = in.uv.x / max(in.normal.x, 0.001);",
+        "far > STREAK_END",
+    ] {
+        assert!(SKY.contains(line), "{line}");
+    }
+    // Two shops 6.6 m apart with signs of 5.8 m, from the lot in front of them: the middles come nearer towards the eye just as fast.
+    for far in [4.0, 9.0, 18.0, 40.0] {
+        for eye in [1.2, 2.4, 6.0] {
+            for (share, wide) in ends(far, 4.3, 2.9, eye) {
+                assert!((0.0..1.0).contains(&share), "{far} {eye}: not behind the eye");
+                assert!(2.0 * wide <= 6.6 * (1.0 - share) + 0.1, "{far} {eye}: {wide} at {share}");
+            }
+        }
+    }
+    // Dry pieces between them have no common pattern, and what stands close to the eye is no wall of dots.
+    let streaks = SKY.split_once("if (in.code == MIRROR) {").unwrap().1.split_once("if (in.code == RAIN)").unwrap().0;
+    assert!(streaks.contains("noise(in.world.xz") && streaks.find("if (water)").unwrap() < streaks.find("sin(").unwrap());
+    let cone = RETRO.split_once("if (in.code == CONE) {").unwrap().1.split_once("if (in.code == HALO)").unwrap().0;
+    assert!(cone.contains("let near = smoothstep(6.0, 20.0, distance);") && cone.contains("* night * near;"));
+}
+
+#[test]
+fn many_lights_on_one_spot_do_not_burn_it_out_at_night() {
+    let text = "light *= mix(1.0, (1.15 - 0.15 * exp(1.0 - peak)) / peak, night);";
+    let (before, after) = RETRO.split_once(text).expect("the limit");
+    assert!(before.contains("light += spots(in.world, n);") && after.contains("var c = base * mix(light"), "after the last light");
+    // The same sum: it begins where the light did, always grows, and ends below what makes the paving white.
+    let limit = |peak: f32| 1.15 - 0.15 * (1.0 - peak).exp();
+    assert!((limit(1.0) - 1.0).abs() < 1e-6 && limit(2.0) > limit(1.5) && limit(9.0) <= 1.15);
+}
+
+#[test]
+fn snow_keeps_its_shades_in_the_sun_and_under_lamps() {
+    for (name, shader) in [("city", RETRO), ("water", WATER)] {
+        for text in [
+            "let knee = mix(0.80, 0.50, night);",
+            "let rest = mix(0.17, 0.26, night);",
+            "knee + rest * (1.0 - exp((knee - top) / rest))",
+            "* (1.0 + 0.30 * look.cloud_top.w * (1.0 - night))",
+        ] {
+            assert!(shader.contains(text), "{name}: {text}");
+        }
+    }
+    assert!(RETRO.contains("let lit = mix(mix(0.35, 0.10, snowed), 1.0, night);"));
+    // The same sums, for flat ground that is all white.
+    let mix = |a: f32, b: f32, t: f32| a + (b - a) * t;
+    let seen = |light: Vec3, l: &look::Look| {
+        let c = Vec3::new(0.92, 0.95, 1.0) * (1.0 + 0.30 * l.cloud * (1.0 - l.night)) * light;
+        let (top, knee, rest) = (c.max_element(), mix(0.80, 0.50, l.night), mix(0.17, 0.26, l.night));
+        if top > knee { c * (knee + rest * (1.0 - ((knee - top) / rest).exp())) / top } else { c }
+    };
+    // Right under a street lamp; the light in all is held at night.
+    let lamp = |l: &look::Look| Vec3::new(1.0, 0.74, 0.42) * 1.61 * mix(0.10, 1.0, l.night);
+    let falls = Air { cloud: 0.9, snow: 0.7, cover: 1.0, cold: 1.0, ..Air::default() };
+    // The grain takes or gives seven hundredths.
+    let grain = 1.07;
+    for hour in [8.0, 10.0, 12.0, 15.0] {
+        let clear = look(hour, &Air { cover: 1.0, cold: 1.0, ..Air::default() });
+        let (sun, shade) = (seen(clear.ambient_up + clear.light * 0.9, &clear), seen(clear.ambient_up, &clear));
+        assert!(sun.max_element() * grain < 1.01 && sun.y > shade.y + 0.15 && sun.y > 0.88, "{hour}: {sun} {shade}");
+    }
+    let day = look(12.0, &falls);
+    let (under, beside) = (day.ambient_up + day.light * 0.8 + lamp(&day), day.ambient_up + day.light * 0.8);
+    let (under, beside) = (seen(under, &day), seen(beside, &day));
+    assert!(under.max_element() * grain < 0.95 && under.y > beside.y + 0.02 && beside.y > 0.6, "{under} {beside}");
+    assert!((under.x - under.z).abs() < 0.08, "{under}: by day a lamp does not dye it");
+    let night = look(23.0, &falls);
+    let light = night.ambient_up + lamp(&night);
+    let light = light / light.max_element() * 1.15;
+    let (under, beside) = (seen(light, &night), seen(night.ambient_up, &night));
+    assert!(under.max_element() * grain < 0.85 && under.x > 2.0 * beside.x, "{under} {beside}");
+    // Breath is brighter than the snow behind it at any hour, away from the lamps too; its picture is 0.8 bright and counts for 0.4.
+    let mist = SKY.split_once("if (in.code == MIST) {").unwrap().1.split_once("\n    }").unwrap().0;
+    for text in [
+        "(look.ambient_up.rgb + look.sun_colour.rgb * look.sun.y) * (1.1 + 0.33 * look.cloud_top.w * (1.0 - night)) + 0.08;",
+        "mix(vec3<f32>(1.0), texel.rgb, 0.4)",
+    ] {
+        assert!(mist.contains(text), "{text}");
+    }
+    for hour in (0..24).map(|h| h as f32) {
+        for air in [falls, Air { cover: 1.0, cold: 1.0, ..Air::default() }] {
+            let l = look(hour, &air);
+            let light = l.ambient_up + l.light * l.light_way.y;
+            let breath = (light * (1.1 + 0.33 * l.cloud * (1.0 - l.night)) + 0.08) * 0.92 * 0.96;
+            let (breath, snow) = (breath.min(Vec3::ONE), seen(light, &l));
+            assert!(breath.y > snow.y + 0.05, "{hour}: {breath} {snow}");
+        }
+    }
+}
+
+#[test]
+fn a_breath_is_one_sprite_and_never_before_the_eye() {
+    let atlas = art::Faces::default().pack();
+    let draw = |far: f32| {
+        let (mut pool, mut out) = (Pool::default(), Shape::default());
+        pool.burst(Burst::Breath, Vec3::new(0.0, 0.0, far), Vec3::ZERO, 1.0);
+        (0..18).for_each(|_| pool.step(1.0 / 30.0, Vec2::ZERO));
+        // `axes` that look along +z.
+        pool.draw(Vec3::ZERO, [Vec3::NEG_X, Vec3::Y], &atlas, &mut out);
+        out.colour.iter().map(|c| c[3]).collect::<Vec<_>>()
+    };
+    assert_eq!(draw(5.0), [code::MIST; 4]);
+    assert!(draw(0.1).is_empty(), "nothing where the camera is inside it");
+}
+
+#[test]
+fn thick_snow_costs_no_noise_that_nobody_sees() {
+    // The wear of paving under it, the meadow and the puddles, and its own patches: on asphalt only, once all of it has fallen.
+    assert_eq!(RETRO.matches("snowed < 0.97").count(), 3);
+    assert!(RETRO.contains("if (look.beam_dir.w > 0.5 && lies < 1.0) {"));
+    assert!(RETRO.contains("select(select(1.15, 1.04, layer == 2u || layer == 3u), 0.72, layer == 1u || code == DECAL)"));
+}
+
+#[test]
+fn the_three_qualities_differ() {
+    let (day, of) = (look(12.0, &Air::default()), |quality: u8| Picture { quality, ..Picture::default() });
+    let ends = [0, 1, 2].map(|q| of(q).haze(&day, 1.7).1);
+    assert!(ends[0] < 0.75 * ends[1] && ends[1] == ends[2], "{ends:?}");
+    let detail = [0, 1, 2, 9].map(|q| of(q).detail());
+    assert!(detail[0] < detail[1] && detail[1] < detail[2] && detail[2] == detail[3]);
+    // The streaks of signs and quay lamps lie in meshes that are always there, so the shader leaves them out in low quality.
+    let streak = SKY.split_once("fn mirror_at(").unwrap().1.split_once("\n}").unwrap().0;
+    assert!(streak.contains("if (look.beam_dir.w < 0.5 || "));
+    let mut rows = Light::default().block();
+    Picture { quality: 2, outline: true, ..Picture::default() }.mark(&mut rows);
+    assert_eq!((rows[8].w, rows[15].w), (2.0, 1.0));
+    // What costs most is asked for in the shaders themselves.
+    assert!(RETRO.contains("look.beam_dir.w > 0.5") && RETRO.contains("look.wet.w > 0.5") && SKY.contains("look.beam_dir.w > 1.5"));
+    // The cheapest one has no light in the air, no cloud shadows on land or water and no uneven walls, and only grass is looked up
+    // twice: that pays for the light of the signs, which it has too.
+    assert!(RETRO.contains("if (!stands || look.lamps.x <= 0.0 || look.beam_dir.w < 0.5) {"));
+    assert!(RETRO.contains("look.disc.w > 0.0 && rich > 0.5") && WATER.contains("look.disc.w > 0.0 && look.beam_dir.w > 0.5"));
+    let wall = RETRO.split_once("in.layer >= 5u && in.layer <= 7u").unwrap().1;
+    assert!(wall.find("rich > 0.5").unwrap() < wall.find("noise(").unwrap());
+    assert_eq!((RETRO.matches("textureSample(").count(), RETRO.matches("textureSampleGrad(").count()), (1, 1));
+}
+
 // ---- shaders ------------------------------------------------------------------------------------------------------------
 
 #[test]
@@ -378,6 +995,13 @@ fn both_shaders_agree_with_each_other_and_with_the_rules() {
         &text[from..text.find("// ---- ... to here").unwrap()]
     };
     assert!(shared(RETRO) == shared(SKY), "the shared lines differ");
+    // The water has its own rows after these, and does without the rooms, which come last, and the street lamps.
+    let rows = shared(SKY).split_once("struct Look {").unwrap().1.split_once("    room: vec4<f32>,").unwrap().0;
+    assert!(WATER.contains(rows), "the water reads other rows");
+    for function in shared(SKY).split("\nfn ").skip(1).filter(|f| !f.starts_with("lamps_at")) {
+        let whole = &function[..function.find("\n}").unwrap()];
+        assert!(WATER.contains(whole), "the water has another {}", whole.lines().next().unwrap());
+    }
     let body = shared(SKY);
     let body = &body[body.find("struct Look {").unwrap()..];
     let body = &body[..body.find("};").unwrap()];
@@ -397,24 +1021,31 @@ fn both_shaders_agree_with_each_other_and_with_the_rules() {
         ("MARK", code::MARK),
         ("NIGHT", code::NIGHT),
         ("BIRD", code::BIRD),
+        ("MIRROR", code::MIRROR),
+        ("MIST", code::MIST),
     ] {
         assert!(SKY.contains(&format!("const {name}: u32 = {number}u;")), "{name}");
     }
     let b = far::RAIN_BOX;
     assert!(SKY.contains(&format!("RAIN_BOX: vec3<f32> = vec3<f32>({:?}, {:?}, {:?});", b.x, b.y, b.z)));
+    assert!(SKY.contains(&format!("SNOW_BOX: f32 = {:?};", far::SNOW_BOX)));
     assert!(SKY.contains(&format!("BIRD_BOX: f32 = {:?};", far::BIRD_BOX)));
 }
 
 #[test]
 fn the_block_has_everything_in_its_place() {
-    let mut light = Light { drift: Vec4::splat(5.0), drops: Vec4::splat(6.0), fall: Vec3::splat(7.0), ..Light::default() };
+    let mut light =
+        Light { drift: Vec4::splat(5.0), drops: Vec4::splat(6.0), fall: Vec3::splat(7.0), room: Vec4::splat(3.0), ..Light::default() };
     light.look = look(0.0, &Air::default());
     light.spots[2] = [Vec4::splat(8.0), Vec4::splat(9.0)];
     let block = light.block();
-    assert_eq!(BLOCK, 28);
+    assert_eq!(BLOCK, 29);
     assert_eq!((block[16], block[22], block[23]), (light.drift, Vec4::splat(8.0), Vec4::splat(9.0)));
     assert_eq!((block[26], block[27]), (light.drops, Vec4::new(7.0, 7.0, 7.0, 0.0)));
+    assert_eq!(block[28], light.room);
     assert_eq!((block[4].w, block[1].w, block[14].x), (light.look.fog_end, 1.0, 1.0));
+    light.filter = 6;
+    assert_eq!(light.block()[27].w, 6.0);
     // By day the same fire hardly lights the street.
     light.look = look(12.0, &Air::default());
     assert!(light.block()[23].x < 0.3 * 9.0);

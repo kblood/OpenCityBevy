@@ -1,0 +1,65 @@
+{
+  "id": "if-it-rattles",
+  "name": "If It Rattles",
+  "giver": "Mina Takko",
+  "giver_seed": 7514,
+  "about": "The yellow one has a rattle at the front. The part is out of stock, and has been since before I was born. So we'll improvise.",
+  "asked_by": "mina",
+  "pays": 110,
+  "start": [-803.5, 14.0],
+  "people": {
+    "mina": { "name": "Mina", "seed": 7514, "at": [-806.0, 14.0], "yaw": 1.5708, "does": "waits" }
+  },
+  "cars": {
+    "truck": { "name": "Mina's pickup", "model": "harrow_pickup", "paint": "#4f7a8a", "at": [-815.0, -2.0], "yaw": 1.5708 },
+    "plover": { "name": "the yellow Plover", "model": "plover_plane", "paint": "#e8b84a", "at": [-835.0, 40.0], "yaw": -1.5708 }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["mina"], "text": "Talk to Mina.",
+      "lines": [
+        "Mina: Hear that? Tk, tk, tk. That's an engine asking a question.",
+        "Remy: What's the answer?",
+        "Mina: A bedspring and a hose clamp. An aeroplane is only a lorry with ambitions.",
+        "Mina: Not a new spring. One that somebody has slept badly on. They're harder.",
+        "Mina: The Ledger Motor Inn throws out its beds. The clamp you'll find at Brindle Fuel."
+      ] },
+    { "goal": "enter", "car": "truck", "text": "Take Mina's pickup." },
+    { "goal": "take", "thing": "a bedspring", "at": [-90.0, -178.0], "seconds": 5.0, "radius": 2.6,
+      "text": "Take a spring from the old beds beside the Ledger Motor Inn.",
+      "says": [
+        "Mina: You have me on the radio! Don't take a quiet one! It should complain!",
+        "Remy: They all complain, Mina. It's a motel."
+      ] },
+    { "goal": "take", "thing": "a hose clamp", "at": [-85.0, -120.0], "seconds": 4.0, "radius": 2.6, "unmarked": true,
+      "text": "Find a hose clamp: in the blue crate behind the pumps of Brindle Fuel, just down the road.",
+      "says": ["Mina: Blue crate! Behind the pumps! Take the ugly one, the ugly one holds!"] },
+    { "goal": "take", "thing": "the rattle", "at": [-839.0, 36.0], "seconds": 10.0, "radius": 3.2,
+      "text": "Back to the airfield: fit the spring and the clamp under the yellow plane's nose.",
+      "says": [
+        "Mina: Spring first. Then the clamp. Then you say something kind to it.",
+        "Mina: Not that. Something you'd say to a cow.",
+        "Remy: ... Good girl?",
+        "Mina: There. It stopped asking."
+      ] },
+    { "goal": "go", "car": "plover", "to": [-868.0, 120.0], "radius": 12.0, "level": [-1.0, 3.0],
+      "text": "Taxi the plane to the far end of the taxiway. On its wheels, please.",
+      "says": [
+        "Mina: Take her for a walk! A walk! If I see air under a wheel I'll have to sit down!",
+        "Remy: You could come with me.",
+        "Mina: I hear better from here."
+      ] },
+    { "goal": "deliver", "car": "plover", "to": [-846.0, 24.0], "radius": 12.0, "level": [-1.0, 3.0], "shape": ["plover", 0.6],
+      "text": "Bring her back to the apron and stop.",
+      "says": ["Mina: Nothing! I hear nothing! That's the most beautiful thing I ever heard!"] },
+    { "goal": "talk", "with": ["mina"], "radius": 9.0, "text": "Get out and talk to Mina.",
+      "lines": [
+        "Mina: Nineteen years I've been sending them up, and they've all come down the right way.",
+        "Remy: What's it like up there?",
+        "Mina: I wouldn't know.",
+        "Remy: You've never flown?",
+        "Mina: I know what holds a wing on, Remy. It's four bolts. Would you sit on four bolts?",
+        "Mina: ... People have started to ask. Come back when I've thought about it."
+      ] }
+  ],
+  "thanks": "$n. If your car makes a noise, any noise: ring me, and hold the phone to it. I'll know."
+}

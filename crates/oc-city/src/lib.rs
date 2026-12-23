@@ -3,4 +3,5 @@
 pub mod collide;
 pub mod export;
 pub mod graph;
+pub mod outland;
 pub mod ways;

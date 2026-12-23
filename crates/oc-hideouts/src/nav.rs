@@ -1,7 +1,10 @@
 //! Where one can walk in a hideout, on several floors: a grid of half metres, found out from the solids themselves with the same
 //! numbers as the walker, so that it is right for whatever stands there.
 
-use crate::{layout::Layout, sense::clear};
+use crate::{
+    layout::Layout,
+    sense::{clear, flat},
+};
 use glam::{Vec2, Vec3};
 use oc_city::collide::{QUAY, World};
 use std::{
@@ -18,6 +21,8 @@ const EDGE: f32 = 0.14;
 /// A jump gets the player this high, and a deeper drop hurts.
 const JUMP: f32 = 0.82;
 const DROP: f32 = 3.05;
+/// A metre over a landing pad is as long as so many beside it.
+const PAD: f32 = 12.0;
 /// How far outside the fence it goes.
 const MARGIN: f32 = 7.0;
 
@@ -52,6 +57,8 @@ pub struct Nav {
     size: (i32, i32),
     cells: HashMap<(i32, i32), Vec<u32>>,
     grown: usize,
+    /// Where helicopters land; ways on foot lead around.
+    pads: Vec<(Vec3, f32)>,
     /// Which nodes hang together on foot, once all are there.
     part: Vec<u32>,
 }
@@ -68,6 +75,7 @@ impl Nav {
             size: (size.x + 1, size.y + 1),
             cells: HashMap::new(),
             grown: 0,
+            pads: layout.pads.clone(),
             part: Vec::new(),
         };
         // The first that can be stood on: by the safe, or where a guard stands.
@@ -296,13 +304,29 @@ impl Nav {
         let mut i = 0;
         while i + 1 < points.len() {
             let mut far = i + 1;
-            while far + 1 < points.len() && far - i < 24 && straight(world, points[i], points[far + 1]) {
+            while far + 1 < points.len() && far - i < 24 && self.short_cut(world, points[i], points[far + 1]) {
                 far += 1;
             }
             out.push(points[far]);
             i = far;
         }
         Some(out)
+    }
+
+    pub fn on_pad(&self, p: Vec3) -> bool {
+        self.pads.iter().any(|(at, far)| (p.y - at.y).abs() < 2.0 && flat(p - *at).length() < *far)
+    }
+
+    /// Straight on, and no nearer to the middle of a pad than one is at either end.
+    fn short_cut(&self, world: &World, a: Vec3, b: Vec3) -> bool {
+        let (from, way) = (flat(a), flat(b - a));
+        let around = self.pads.iter().filter(|(at, _)| (a.y - at.y).abs() < 2.0).all(|(at, far)| {
+            let middle = flat(*at);
+            let t = ((middle - from).dot(way) / way.length_squared().max(0.01)).clamp(0.0, 1.0);
+            let ends = middle.distance(from).min(middle.distance(from + way));
+            middle.distance(from + way * t) > ends.min(*far) - 0.05
+        });
+        around && straight(world, a, b)
     }
 
     /// The lift to take from `from` to `to`, when they are on different floors that one joins: its door here, and the place and the
@@ -371,7 +395,9 @@ impl Nav {
                 if step != Move::Walk && !climb {
                     continue;
                 }
-                let more = cost + (self.nodes[n as usize].at.distance(self.nodes[m as usize].at) * 100.0) as u32 + 1;
+                let to = self.nodes[m as usize].at;
+                let dear = if !climb && self.on_pad(to) { PAD } else { 1.0 };
+                let more = cost + (self.nodes[n as usize].at.distance(to) * dear * 100.0) as u32 + 1;
                 if came.get(&m).is_none_or(|c| more < c.0) {
                     came.insert(m, (more, n));
                     open.push(Reverse((more + far(m), m)));

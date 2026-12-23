@@ -1,0 +1,308 @@
+{
+  "_comment": "What the hosts of the radio say between two songs. All our own. `after` and `next` belong to a song, `hour` to hours of the day (from, to), `sky` to a weather, `deed` to something the player has just done. Keep each under six seconds; a line that begins with `es:` is read in Spanish. After a change run tools/hosts/make.py.",
+  "chrome-hours": {
+    "voice": {"mix": {"af_nova": 0.5, "af_bella": 0.5}, "speed": 0.96, "pitch": 0.97},
+    "after": {
+      "Night Lane": "That was Night Lane. Keep yours clear.",
+      "Afterglow District": "Afterglow District. You have probably parked there.",
+      "Carbon Skyline": "Carbon Skyline, for everybody with a window seat.",
+      "Static Hearts": "You heard Static Hearts. Mine is only humming."
+    },
+    "next": {
+      "Night Lane": "Next, Night Lane. Take it all the way.",
+      "Afterglow District": "Coming up, Afterglow District.",
+      "Carbon Skyline": "Now look up. This is Carbon Skyline.",
+      "Static Hearts": "Hands on the wheel. Static Hearts."
+    },
+    "ident": [
+      "Chrome Hours, one oh seven point three.",
+      "One oh seven point three. Keep your lights low.",
+      "You are on Chrome Hours, and Chrome Hours is on you."
+    ],
+    "chat": [
+      "Mote. Small car, big evening. Try one at your dealer today.",
+      "Traffic is thin on the ring road. Whoever is racing there, we heard you.",
+      "Somebody asked if I am real. I asked the synthesizer. It would not say.",
+      "Every signal turns green if you are patient. Or if you are not.",
+      "A listener writes: more bass. Dear listener, there is no more. We used it.",
+      "If you see your own face in the bonnet, the wash was worth it."
+    ],
+    "hour": [
+      [0, 5, "You are the only one awake. You, me, and the synthesizer."],
+      [0, 5, "It is so late that it is nobody's day yet."],
+      [5, 10, "Good morning. The neon is going to bed, and so should I."],
+      [5, 10, "Sunrise. All that chrome, and nobody up to see it."],
+      [10, 14, "It is the middle of the day. Close your eyes and pretend. Not while driving."],
+      [10, 14, "Noon. The shortest shadows, the longest queue at the lights."],
+      [14, 18, "Afternoon. The city is only warming up."],
+      [14, 18, "A few hours yet until the lights come on. We will wait here together."],
+      [18, 22, "Evening. The street lamps are on, and we are in tune with them."],
+      [18, 22, "The sun is leaving. Good. It never understood this music."],
+      [22, 24, "Nearly midnight, and the city hums in A minor."],
+      [22, 24, "Late now. The best part of the road is yours."]
+    ],
+    "sky": {
+      "storm": ["Heavy rain out there. Every lamp has a twin in the road.", "It is pouring. Let the wipers keep the beat."],
+      "rain": ["A little rain. The road shines, and so do you.", "Light rain on the glass. We could not have mixed it better."],
+      "fog": ["Fog tonight or fog today, I cannot tell. That is fog for you.", "Fog. The skyline has been switched off for repairs."],
+      "cloud": ["Clouds above. Fine. We bring our own light.", "Grey sky, purple music."],
+      "clear": ["Clear skies. You can see all the way to the next song.", "Not a cloud. Even the satellites are listening."]
+    },
+    "deed": {
+      "lost_police": ["Somebody just made a whole row of police cars disappear. In the mirror, at least.", "To the driver the police cannot find: nice line through that last corner."],
+      "chase": ["I count a great many blue lights from this window. They almost keep time.", "There is a chase going on. If it is you, this next one is yours."],
+      "arrested": ["One of our listeners was driven home by the police. Well. Not home.", "Fresh out of the station? Welcome back. We kept your song."],
+      "hospital": ["Somebody left the hospital today and went straight to a car radio. Good choice.", "Get well soon to a certain driver. Slowly this time."],
+      "job_done": ["Word is that a job got done today, and done well. We saw nothing.", "Somebody finished what they started. That deserves a synthesizer."],
+      "job_lost": ["Not every plan works out. That is what the second half of the tape is for.", "Bad day at work? Same time tomorrow, then."],
+      "crashes": ["A driver out there is collecting dents. Friend, the walls have right of way.", "That sound was not in the song. Somebody check their bumper."],
+      "blast": ["Something went bang downtown. It was a little ahead of the beat.", "That flash was not our light show. Ours is purple."],
+      "car_taken": ["A car changed owners today. Nobody signed anything.", "If your car is missing, listen. Perhaps it is playing us."],
+      "robbery": ["A till was emptied today. The shopkeeper says the taste in music was excellent.", "Somebody has money they did not have this morning. Spend it on speakers."]
+    }
+  },
+  "low-tide": {
+    "voice": {"mix": {"am_michael": 0.6, "am_echo": 0.4}, "speed": 0.9, "pitch": 0.97},
+    "after": {
+      "Red Light Rain": "Red Light Rain, for the slow lane.",
+      "Corner Store Sunrise": "That was Corner Store Sunrise. They open at six.",
+      "Paper Lanterns": "Paper Lanterns. Mind the wind.",
+      "Second Cup": "That was Second Cup. I am on my third."
+    },
+    "next": {
+      "Red Light Rain": "Red Light Rain is coming in. So is the tide.",
+      "Corner Store Sunrise": "Next, Corner Store Sunrise.",
+      "Paper Lanterns": "Somebody light the Paper Lanterns.",
+      "Second Cup": "Put the kettle on. Second Cup."
+    },
+    "ident": [
+      "Low Tide, ninety three point nine.",
+      "This is Low Tide. No hurry today.",
+      "Ninety three point nine. We are still here. So are you."
+    ],
+    "chat": [
+      "The corner store asks who left one shoe there. They will keep it a week.",
+      "Homework, dishes, long drives. We have a beat for each of them.",
+      "Breathe in. Breathe out. Signal before you turn.",
+      "My plant has a new leaf. That was the news from my side.",
+      "If you missed your exit, there will be another. There is always another exit.",
+      "Somebody returned a library book today. After nine years. Respect."
+    ],
+    "hour": [
+      [0, 5, "Still up? Me too. We do not have to talk about it."],
+      [0, 5, "It is the small hours. Small steps, small sips."],
+      [5, 10, "Morning. Put the kettle on, the day can wait at the door."],
+      [5, 10, "Good morning. One sock at a time."],
+      [10, 14, "Around noon. Did you eat something? Eat something."],
+      [10, 14, "Midday. Half of it is done, and you did fine."],
+      [14, 18, "The afternoon is long and warm, like an old jumper."],
+      [14, 18, "Afternoon. If you were going to do something today, this is a good song to put it off."],
+      [18, 22, "Evening. Somebody is cooking with the window open. Drive slowly past it."],
+      [18, 22, "The day is folding itself up. Leave the rest for tomorrow."],
+      [22, 24, "It is late. Turn it down a little, the neighbours are dreaming."],
+      [22, 24, "Nearly tomorrow. No need to rush there."]
+    ],
+    "sky": {
+      "storm": ["Heavy rain over the bay. The best drummer in town.", "It is coming down hard. Stay in, if in is an option."],
+      "rain": ["A soft rain. We left some room for it in the music.", "Light rain. Somewhere a cat is judging it from a window."],
+      "fog": ["Fog over the bay. The boats are feeling their way home.", "Fog. Everything is a little further away today. Nice, really."],
+      "cloud": ["Clouds over the bay. A good day for a blanket.", "Cloudy. The sky is thinking about something."],
+      "clear": ["Clear skies over the bay. Look up for a second. Then back at the road.", "Not a cloud. I checked twice, I had the time."]
+    },
+    "deed": {
+      "lost_police": ["Somebody was in a great hurry, and the police with them. It is quiet again now.", "The sirens have stopped. Whoever that was: breathe out."],
+      "chase": ["Lots of sirens out there. We will just play a little softer.", "If that is you with all the police behind you, maybe try a slower song."],
+      "arrested": ["Somebody spent some time at the police station. The benches are hard, I hear.", "Out again? Good. New day. Softer choices."],
+      "hospital": ["Somebody had a visit to the hospital. Drink water. Rest that arm.", "Back on your feet? Take the small steps first."],
+      "job_done": ["I hear you got it done. Go on, sit down for a minute.", "A good piece of work out there today. Quietly noticed."],
+      "job_lost": ["So it did not work out. The tide went out. It comes back, that is all it does.", "Some days you try again tomorrow. That counts too."],
+      "crashes": ["Somebody keeps bumping into things. There is no prize for that. Slow down a little.", "Was that your headlight? It is fine. You have two."],
+      "blast": ["A loud bang in town just now. The cat is under the sofa.", "Whatever that explosion was, it was not on our playlist."],
+      "car_taken": ["Somebody borrowed a car without asking. At least put the seat back after.", "New car? It suits you. I did not ask."],
+      "robbery": ["The shop on the corner was robbed. They were nice people. Just saying.", "Quick money today, somebody. It never stays long, does it."]
+    }
+  },
+  "rustline": {
+    "voice": {"mix": {"am_puck": 0.5, "am_fenrir": 0.5}, "speed": 1.08, "pitch": 0.93},
+    "after": {
+      "Last Bus Home": "Last Bus Home! It was late. We wrote a song about it.",
+      "Highway Nine": "Highway Nine! Did your mirrors survive?",
+      "Burnt Toast": "Burnt Toast! Breakfast, the hard way!",
+      "Fence Season": "That was Fence Season. You know who you are."
+    },
+    "next": {
+      "Last Bus Home": "Run for it! Last Bus Home!",
+      "Highway Nine": "Here is Highway Nine. Turn it up until something rattles!",
+      "Burnt Toast": "Open a window! Burnt Toast!",
+      "Fence Season": "This one is for our neighbours. Fence Season!"
+    },
+    "ident": [
+      "Rustline, eighty nine point five!",
+      "Eighty nine point five, Rustline. It is supposed to sound like that!",
+      "This is Rustline! If it does not rattle, it is not ours!"
+    ],
+    "chat": [
+      "Tolvan Box. It carries your band, your amps, and your regrets.",
+      "Somebody drove into our fence. Friend, that takes style.",
+      "Our drummer needs a new stool. Also a new drummer. Call us.",
+      "We were asked to play quieter. We asked them to speak up.",
+      "Win a T-shirt! It has been worn, but by somebody famous. Well. By Dave.",
+      "The coffee machine is broken again. It now plays bass."
+    ],
+    "hour": [
+      [0, 5, "It is the middle of the night, and we are louder than your neighbours!"],
+      [0, 5, "Everybody else is asleep. Let us fix that!"],
+      [5, 10, "Good morning! That noise is not your alarm. It is worse!"],
+      [5, 10, "Morning! Coffee first, guitars second. Or both!"],
+      [10, 14, "Lunch break! Eat fast, the solo is coming!"],
+      [10, 14, "It is noon, and the band has just got up!"],
+      [14, 18, "Afternoon! Two more hours and you can shout at your boss. Kidding. Now!"],
+      [14, 18, "The afternoon drags. We have a tow rope!"],
+      [18, 22, "Evening! The amplifiers are warm, the beer is not!"],
+      [18, 22, "Work is over! Roll that window down and scare a pigeon!"],
+      [22, 24, "It is late, the police asked us to turn it down, and we asked for a request!"],
+      [22, 24, "Nearly midnight! One more! There is always one more!"]
+    ],
+    "sky": {
+      "storm": ["It is pouring! We play louder than that!", "Heavy rain! Free car wash, everybody!"],
+      "rain": ["Bit of rain. Good. It keeps the rust growing!", "Light rain! Real guitars do not mind!"],
+      "fog": ["Fog! Follow the noise, that is us!", "Cannot see a thing out there. Honk if you are a wall!"],
+      "cloud": ["Grey sky, like the inside of our van!", "Clouds! The smoke machine got out again!"],
+      "clear": ["Clear skies! No excuse to stay in!", "Not a cloud up there! Somebody complain!"]
+    },
+    "deed": {
+      "lost_police": ["Somebody just shook off half the police force! We want you in the band!", "The police lost somebody! Have they looked behind our fence?"],
+      "chase": ["There is a chase on! Stay on the road, both of you!", "Sirens everywhere! They are in the wrong key, but I like the energy!"],
+      "arrested": ["They got you, did they? The food is terrible, the echo is great!", "Somebody is fresh out of the cells! This riff is on us!"],
+      "hospital": ["Somebody got patched up today! Scars are just stickers for grown-ups!", "Out of the hospital already? That is the spirit! Seat belt!"],
+      "job_done": ["Job done! Nobody saw it, everybody heard it! Well played!", "I hear somebody pulled it off today! Drinks are on somebody else!"],
+      "job_lost": ["So it went wrong! Every good song starts that way!", "Bad luck today, friend! Hit something! A drum, I mean a drum!"],
+      "crashes": ["Somebody is driving by ear! Bang, that was a lamp post!", "Dents are fine! Dents are character! That is enough character!"],
+      "blast": ["What a bang! Finally somebody louder than our drummer!", "Something blew up! It was not our amplifier. This time!"],
+      "car_taken": ["Somebody is driving a car that is not theirs! Bring it back with a full tank!", "Stolen car on the road! If it is a van with drums in it, that is ours!"],
+      "robbery": ["Somebody robbed a shop! Hey! That is where we buy strings!", "Cash gone from a till today! It was not the band. We cannot run!"]
+    }
+  },
+  "sol-y-asfalto": {
+    "voice": {"mix": {"em_alex": 1.0}, "speed": 1.03, "pitch": 1.0},
+    "after": {
+      "Calle Verano": "es:Eso fue Calle Verano. ¡Qué calor!",
+      "Malecon Nocturno": "es:Malecón Nocturno, para los que no duermen.",
+      "Plaza Siete": "es:¡Plaza Siete! Nos vemos en la fuente.",
+      "Ventana Abierta": "es:Eso fue Ventana Abierta. Déjala así."
+    },
+    "next": {
+      "Calle Verano": "es:Ahora viene Calle Verano. ¡Arriba!",
+      "Malecon Nocturno": "es:Bajamos al mar. Malecón Nocturno.",
+      "Plaza Siete": "es:¡Todos a bailar! Plaza Siete.",
+      "Ventana Abierta": "es:Baja el cristal. Ventana Abierta."
+    },
+    "ident": [
+      "es:Sol y Asfalto, noventa y siete punto siete.",
+      "es:¡Sol y Asfalto! La calle es la fiesta.",
+      "Ninety seven point seven. Windows down, volume up."
+    ],
+    "chat": [
+      "Tacos on the quay, all night. Bring friends, bring napkins.",
+      "To the driver with the loud horn: you were almost on the beat.",
+      "My aunt says I talk too much on the radio. Hello, aunt!",
+      "Somebody was dancing on the crossing. The whole street waited. Beautiful.",
+      "If your hips do not move, check the volume. Then check the hips.",
+      "Domino tournament on Sunday. Last year's winner is still smiling."
+    ],
+    "hour": [
+      [0, 5, "It is very late, and the party has only moved to the kitchen."],
+      [0, 5, "es:Es de madrugada, familia. Una más y nos vamos."],
+      [5, 10, "es:¡Buenos días! Café, pan y música."],
+      [5, 10, "Good morning! The sun is up, what is your excuse?"],
+      [10, 14, "es:Es mediodía. Busca la sombra y sube el volumen."],
+      [10, 14, "Lunch time! Whoever is cooking, we can smell it from here."],
+      [14, 18, "The afternoon is hot, slow and golden. Do not wake it up."],
+      [14, 18, "es:Buenas tardes. La siesta terminó."],
+      [18, 22, "es:Buenas noches, ciudad. Empieza lo bueno."],
+      [18, 22, "The evening is here. Good shoes, please."],
+      [22, 24, "It is late for some people, and early for us!"],
+      [22, 24, "es:Casi medianoche, y nadie quiere irse a casa."]
+    ],
+    "sky": {
+      "storm": ["Heavy rain on the promenade, and still we dance.", "es:¡Cómo llueve! Baila debajo del balcón."],
+      "rain": ["A few drops. That is only the sky, clapping.", "es:Llueve un poquito. No pasa nada."],
+      "fog": ["Fog on the promenade. Dance closer together.", "es:Hay niebla. Sigue la música."],
+      "cloud": ["The sun has gone behind the clouds to change its shirt.", "es:Está nublado. El sol lo ponemos nosotros."],
+      "clear": ["es:Cielo despejado. ¡A la calle!", "Clear skies, warm street. What else do you need?"]
+    },
+    "deed": {
+      "lost_police": ["Somebody danced right past the police. What footwork!", "The police are looking for a driver. The driver is looking for a parking space."],
+      "chase": ["Sirens, sirens! It is a parade, and nobody told me!", "Whoever is in that chase: breathe with the bass."],
+      "arrested": ["Somebody was a guest of the police today. No music there. A crime!", "You are out! Come, there is still food."],
+      "hospital": ["One of us was in the hospital. Soup, sleep, and then salsa. In that order.", "Back from the doctor? Dance carefully with that knee."],
+      "job_done": ["es:¡Bien hecho! Hoy invitas tú.", "Somebody had a very good day at work. The first round is yours!"],
+      "job_lost": ["It went wrong today? Come here. Eat something. Tell me everything.", "es:No salió bien. Mañana será otro día."],
+      "crashes": ["You parked in a wall, my friend. It was already taken.", "Whoever is hitting those cars: that is not the percussion we meant."],
+      "blast": ["Boom! Too early, friends. The fireworks are on Saturday.", "What an explosion! My coffee jumped out of the cup."],
+      "car_taken": ["Somebody took a car that was not theirs. At least they left the radio on.", "A stolen car, and it is playing us. I am flattered. Give it back."],
+      "robbery": ["Somebody robbed a shop today. My cousin works there! Apologise to my cousin!", "All that money in a bag, and no dancing shoes. Think about it."]
+    }
+  },
+  "quiet-hours": {
+    "voice": {"mix": {"af_nicole": 0.7, "af_heart": 0.3}, "speed": 0.94, "pitch": 0.98},
+    "after": {
+      "Empty Overpass": "You heard Empty Overpass.",
+      "Harbour Haze": "That was Harbour Haze. Or it still is.",
+      "Low Clouds": "Those were Low Clouds.",
+      "Night Ferry": "The Night Ferry has landed. Nobody got off."
+    },
+    "next": {
+      "Empty Overpass": "After this, Empty Overpass. And then, nothing much.",
+      "Harbour Haze": "Harbour Haze comes next. Let it.",
+      "Low Clouds": "Now, some Low Clouds.",
+      "Night Ferry": "Here comes the Night Ferry. It knows the way."
+    },
+    "ident": [
+      "Quiet Hours. One oh five point nine.",
+      "One oh five point nine. We will not keep you.",
+      "This is Quiet Hours. You can hardly hear us. That is right."
+    ],
+    "chat": [
+      "The lighthouse keeper called. There is no lighthouse. We talked for an hour.",
+      "If you are tired, stop for a while. The city will wait.",
+      "This was the news. Nobody needs it at this hour.",
+      "A lamp on the pier has gone out. The dark there looks well rested.",
+      "Somebody asked for silence. We are playing around it.",
+      "I counted the windows across the street. There is one more than yesterday."
+    ],
+    "hour": [
+      [0, 5, "It is deep in the night. Even the clocks are whispering."],
+      [0, 5, "Nobody expects anything of you at this hour."],
+      [5, 10, "The morning is coming in without knocking."],
+      [5, 10, "Good morning. Quietly."],
+      [10, 14, "It is the middle of the day. There is a calm place in it. Here."],
+      [10, 14, "Noon. Even the shadows are taking a rest."],
+      [14, 18, "The afternoon is long. You need not fill it."],
+      [14, 18, "Afternoon light, on an empty chair."],
+      [18, 22, "It is evening. You can put the day down now."],
+      [18, 22, "The street lamps are coming on, one after the other."],
+      [22, 24, "It is late. The city is turning over in its sleep."],
+      [22, 24, "Nearly midnight. Nothing begins. It only goes on."]
+    ],
+    "sky": {
+      "storm": ["Heavy rain above the harbour. It asks nothing of you.", "Listen to that rain. We will stay out of its way."],
+      "rain": ["A little rain. It has come a long way.", "Light rain, on roofs you will never see."],
+      "fog": ["Fog above the harbour. Things are there all the same.", "There is fog. The world has moved a little closer."],
+      "cloud": ["Clouds above the harbour. They are not going anywhere either.", "The sky is grey, and in no hurry."],
+      "clear": ["A clear sky above the harbour. So much of it.", "No clouds. You can see how far away everything is."]
+    },
+    "deed": {
+      "lost_police": ["There were many sirens. Now there are none. Somebody is sitting very still.", "Whoever was running can stop now."],
+      "chase": ["Somebody is being followed by a great deal of light.", "You are driving very fast. The quiet will still be here later."],
+      "arrested": ["A door closed behind somebody today. And then it opened again.", "You were in a small room. This one has no walls."],
+      "hospital": ["Somebody woke up in a white room today. Welcome back.", "Be gentle with yourself. You were only just mended."],
+      "job_done": ["Something was finished today. You can let go of it now.", "It is done. How quiet it is afterwards."],
+      "job_lost": ["It did not work. The water does not mind.", "Something was lost today. It leaves some room."],
+      "crashes": ["You keep meeting things. They were standing still.", "The walls send their regards."],
+      "blast": ["There was a loud noise. It is over. Listen how it is over.", "Something burst downtown. The echo is still looking for a place to sit."],
+      "car_taken": ["You are sitting in somebody else's seat. It remembers them.", "A parking space is empty tonight. Somebody will stand in it, and wonder."],
+      "robbery": ["Money moved from one place to another. The shop light is still on.", "Somebody took what was in the till. Was it lighter than they thought?"]
+    }
+  }
+}

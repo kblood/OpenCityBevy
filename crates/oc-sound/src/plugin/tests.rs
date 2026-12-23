@@ -1,9 +1,12 @@
 use super::*;
+use crate::hosts::{self, About};
+use crate::radio;
 use bevy::time::TimeUpdateStrategy;
 use oc_city::collide::{Kind, Obb, World as Solids};
 use oc_city::export::{Bounds, City, Rect, Tile};
 
 mod levels;
+mod voices;
 
 /// A game without a window, a graphics card or a sound device: only our plugin, muted, in an empty town with one long wall.
 struct Game(App);
@@ -36,7 +39,7 @@ fn calm() -> f64 {
     static CALM: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
     *CALM.get_or_init(|| {
         let stations = radio::stations();
-        let sings = |t: &f64| stations.iter().map(|s| s.on_air(*t)).all(|air| air.line.is_none() && air.left > 30.0);
+        let sings = |t: &f64| stations.iter().map(|s| s.on_air(*t)).all(|air| !air.talk && air.left > 30.0);
         (0..5000).map(|i| 1.798e9 + i as f64 * 10.0).find(sings).unwrap()
     })
 }
@@ -49,6 +52,7 @@ impl Game {
         app.add_message::<Alarm>().add_message::<Pay>().add_message::<Notice>().add_message::<Say>();
         app.add_message::<MissionStarted>().add_message::<MissionEnded>().add_message::<Setback>();
         app.add_message::<GotIn>().add_message::<GotOut>().add_message::<Crash>();
+        app.add_message::<Hurt>().add_message::<Died>().add_message::<Crime>();
         app.init_resource::<Pressed>().init_resource::<Held>().init_resource::<Menu>().init_resource::<Wanted>();
         app.insert_resource(Clock { dt: 0.02, hour: 12.0, ..default() }).init_resource::<Weather>();
         app.insert_resource(View { eye: Vec3::ZERO, forward: Vec3::NEG_Z });
@@ -227,7 +231,7 @@ fn news_wait_for_all_lines_of_a_mission() {
     let mut game = Game::new();
     let (me, car) = (game.player(), game.car("mote_hatch", Vec3::X * -2.0));
     let stations = radio::stations();
-    let calm = |t: &f64| stations.iter().map(|s| s.on_air(*t)).all(|air| air.line.is_none() && air.left > 40.0);
+    let calm = |t: &f64| stations.iter().map(|s| s.on_air(*t)).all(|air| !air.talk && air.left > 40.0);
     game.0.world_mut().resource_mut::<Studio>().wall = (0..5000).map(|i| 1.798e9 + i as f64 * 10.0).find(calm);
     game.tell(RadioNews { station: "low-tide".into(), text: "The diner got a letter today.".into() });
     game.enter(me, car);
@@ -259,6 +263,79 @@ fn news_come_when_a_radio_is_heard() {
     let shown = game.0.world().resource::<RadioNow>();
     let station = stations.iter().find(|s| s.name == shown.station).unwrap();
     assert_eq!(shown.title, station.tracks[station.on_air(now).track].title);
+}
+
+/// The next break of the station on the radio, a tenth of a second before it begins, and how long it lasts.
+fn before_a_break(game: &Game, now: f64) -> f64 {
+    let name = &game.0.world().resource::<RadioNow>().station;
+    let station = radio::stations().into_iter().find(|s| s.name == *name).unwrap();
+    let air = station.on_air(now);
+    now + air.left + if air.talk { station.on_air(now + air.left + 0.1).left + 0.1 } else { 0.0 } - 0.1
+}
+
+#[test]
+fn a_host_speaks_between_two_songs_and_has_heard_what_the_player_did() {
+    let mut game = Game::new();
+    let (me, car) = (game.player(), game.car("mote_hatch", Vec3::X * -2.0));
+    game.enter(me, car);
+    assert!(!game.hear(60).contains("host"));
+    // Bumps of other cars, and small ones, are nothing.
+    let other = game.car("mote_hatch", Vec3::X * 9.0);
+    for (car, speed) in [(car, 9.0), (car, 9.0), (car, 2.0), (other, 9.0)] {
+        game.tell(Crash { car, other: None, speed, at: Vec3::X * 30.0 });
+    }
+    game.tell(Crime { kind: CrimeKind::CarTheft, by: other, victim: None, at: Vec3::ZERO });
+    game.hear(2);
+    let mut wall = calm();
+    // The lines of a break as they come on the screen, with what they are about.
+    let mut listen = |game: &mut Game| {
+        wall = before_a_break(game, wall);
+        game.0.world_mut().resource_mut::<Said>().0.clear();
+        let mut heard = HashSet::new();
+        for _ in 0..160 {
+            wall += 0.1;
+            game.0.world_mut().resource_mut::<Studio>().wall = Some(wall);
+            heard.extend(game.hear(1));
+        }
+        assert!(heard.contains("host") && heard.contains("radio") && !heard.contains("jingle"), "{heard:?}");
+        let texts = game.0.world().resource::<Said>().0.clone();
+        let lines = radio::stations().into_iter().flat_map(|s| &hosts::host(&s.id).unwrap().lines).collect::<Vec<_>>();
+        let about = |t: &String| lines.iter().find(|l| l.text == *t).map(|l| (l.about, l.of.clone())).expect("a line of a host");
+        (texts.iter().map(about).collect::<Vec<_>>(), texts)
+    };
+    let (about, first) = listen(&mut game);
+    assert!(about.len() >= 3 && about.iter().all(|(a, _)| *a != About::Deed), "{first:?}");
+    assert!(about.contains(&(About::Sky, "clear".into())), "{first:?}");
+    // The third one of the player's own is worth a word, once.
+    game.tell(Crash { car, other: None, speed: 9.0, at: Vec3::X * 30.0 });
+    let (about, second) = listen(&mut game);
+    assert!(about.contains(&(About::Deed, "crashes".into())), "{second:?}");
+    game.0.world_mut().resource_mut::<Weather>().rain = 0.9;
+    let (about, third) = listen(&mut game);
+    assert!(about.contains(&(About::Sky, "storm".into())) && about.iter().all(|(a, _)| *a != About::Deed), "{third:?}");
+    assert!(second.iter().all(|t| !first.contains(t) && !third.contains(t)));
+}
+
+#[test]
+fn the_stations_hear_of_stars_jobs_and_arrests() {
+    let mut game = Game::new();
+    let me = game.player();
+    game.hear(1);
+    game.0.world_mut().resource_mut::<Wanted>().stars = 3;
+    game.tell(Crime { kind: CrimeKind::Robbery, by: me, victim: None, at: Vec3::ZERO });
+    game.hear(1);
+    game.tell(MissionEnded { id: "a".into(), won: true });
+    game.tell(Alarm { at: Vec3::X * 60.0, kind: AlarmKind::Blast, by: None, reach: 300.0 });
+    game.tell(Alarm { at: Vec3::X * 60.0, kind: AlarmKind::Gunshot, by: None, reach: 300.0 });
+    game.hear(1);
+    let known = |game: &Game| game.0.world().resource::<super::radio::Gossips>().0.known();
+    use hosts::Deed::*;
+    assert_eq!(known(&game), [Robbery, Chase, Blast, JobDone]);
+    game.tell(Setback { arrested: true });
+    game.hear(2);
+    game.0.world_mut().resource_mut::<Wanted>().stars = 0;
+    game.hear(2);
+    assert_eq!(known(&game), [Robbery, Blast, JobDone, Arrested]);
 }
 
 #[test]
@@ -406,4 +483,189 @@ fn rooms_tanks_finds_and_umbrellas_are_heard() {
     game.tell(pay());
     let heard = game.hear(20);
     assert!(heard.contains("breath_tank") && heard.contains("treasure") && !heard.contains("cash"), "{heard:?}");
+}
+
+#[test]
+fn flares_and_plops_leave_room_for_others() {
+    let mut game = Game::new();
+    game.player();
+    // Six flares without a body, and one that nobody can hear, which came first.
+    let flare = |game: &mut Game, z: f32| {
+        let hum = Hum { sound: "flare", volume: 1.0, pitch: 1.0 };
+        game.0.world_mut().spawn((Transform::from_xyz(0.0, 0.0, z), hum)).id()
+    };
+    flare(&mut game, 90.0);
+    let near: Vec<Entity> = (0..6).map(|i| flare(&mut game, 5.0 + i as f32 * 4.0)).collect();
+    let count = |game: &Game, name: &str| game.0.world().resource::<Studio>().stage.count(name);
+    assert!(game.hear(5).contains("flare"));
+    assert_eq!(count(&game, "flare"), 3);
+    // The nearest four burn out: the two behind them are heard instead.
+    for e in &near[..4] {
+        game.0.world_mut().despawn(*e);
+    }
+    game.hear(5);
+    assert_eq!(count(&game, "flare"), 2);
+    for i in 0..8 {
+        game.tell(PlaySound { name: "plop".into(), at: Some(Vec3::new(i as f32 * 4.0 - 16.0, 0.0, 6.0)), volume: 1.0, pitch: 1.0 });
+    }
+    assert!(game.hear(1).contains("plop"));
+    assert_eq!(count(&game, "plop"), 3);
+}
+
+#[test]
+fn every_service_has_its_own_siren_and_the_police_are_always_heard() {
+    let mut game = Game::new();
+    game.player();
+    let send = |game: &mut Game, model: &str, z: f32| {
+        let car = game.car(model, Vec3::Z * z);
+        game.0.world_mut().get_mut::<Vehicle>(car).unwrap().siren = true;
+    };
+    send(&mut game, "ambulance_van", 20.0);
+    send(&mut game, "fire_engine", 30.0);
+    send(&mut game, "tow_truck", 25.0);
+    for z in [40.0, 50.0, 60.0] {
+        send(&mut game, "police_saloon", z);
+    }
+    let heard = game.hear(5);
+    assert!(["siren_hospital", "siren_fire", "beeper"].into_iter().all(|n| heard.contains(n)), "{heard:?}");
+    assert_eq!(game.0.world().resource::<Studio>().stage.count("siren"), 2, "a third police car is one too many");
+}
+
+#[test]
+fn some_cars_howl_for_their_owner_and_a_roof_is_metal() {
+    let mut game = Game::new();
+    game.player();
+    let cars: Vec<_> = (0..12).map(|i| game.car("saloon", Vec3::new(-12.0 + 2.0 * i as f32, 0.0, -6.0))).collect();
+    assert!(!game.hear(3).contains("car_alarm"));
+    for car in &cars {
+        let mut v = game.0.world_mut().get_mut::<Vehicle>(*car).unwrap();
+        (v.horn, v.blinker) = (true, 2);
+    }
+    let heard = game.hear(3);
+    assert!(heard.contains("car_alarm") && heard.contains("horn_dual"), "{heard:?}");
+    // The horn beats; the alarm goes on until the beats stop.
+    cars.iter().for_each(|car| game.0.world_mut().get_mut::<Vehicle>(*car).unwrap().horn = false);
+    assert!(game.hear(25).contains("car_alarm"));
+    game.hear(40);
+    assert!(!game.hear(2).contains("car_alarm"));
+
+    let walker = game.person(Vec3::new(-12.0, 1.4, -6.0));
+    game.0.world_mut().get_mut::<Body>(walker).unwrap().velocity = Vec3::Z * 1.4;
+    let heard = game.hear(40);
+    assert!(heard.contains("step_metal") && !heard.contains("step_stone"), "{heard:?}");
+}
+
+#[test]
+fn a_wrecked_car_does_not_howl() {
+    let mut game = Game::new();
+    game.player();
+    let car = game.car("police_saloon", Vec3::Z * 20.0);
+    game.0.world_mut().get_mut::<Vehicle>(car).unwrap().siren = true;
+    assert!(game.hear(3).contains("siren"));
+    // A story that goes on switching the lights of its cars does not know that this one has blown up.
+    game.0.world_mut().get_mut::<Vehicle>(car).unwrap().shape = 0.0;
+    game.hear(1);
+    assert!(!game.hear(3).contains("siren"));
+}
+
+#[test]
+fn the_nearest_few_hum_and_a_burning_car_has_its_place() {
+    let mut game = Game::new();
+    game.player();
+    let hum = |sound| Hum { sound, volume: 1.0, pitch: 1.0 };
+    let held = |game: &Game, e: Entity, part: u8| game.0.world().resource::<Studio>().stage.holds((e.to_bits(), part));
+    for i in 0..3 {
+        game.0.world_mut().spawn((Transform::from_xyz(0.0, 0.0, 25.0 + i as f32), hum("flare")));
+    }
+    game.hear(3);
+    // One falls at the player's feet: it is that one they hear.
+    let here = game.0.world_mut().spawn((Transform::from_xyz(1.0, 0.0, 0.0), hum("flare"))).id();
+    game.hear(3);
+    assert!(held(&game, here, part::HUM));
+    assert_eq!(game.0.world().resource::<Studio>().stage.count("flare"), 3);
+
+    // Six fires on the ground, then a car beside them catches fire, and one far away that nobody hears.
+    for i in 0..6 {
+        game.0.world_mut().spawn((Body { at: Vec3::new(-10.0, 0.0, i as f32), ..default() }, hum("fire")));
+    }
+    game.hear(3);
+    let burning = [8.0, 150.0].map(|z| game.car("mote_hatch", Vec3::Z * z));
+    for car in burning {
+        game.0.world_mut().get_mut::<Vehicle>(car).unwrap().on_fire = true;
+    }
+    game.hear(3);
+    assert!(held(&game, burning[0], part::FIRE) && !held(&game, burning[1], part::FIRE));
+    assert_eq!(game.0.world().resource::<Studio>().stage.count("fire"), 6);
+}
+
+#[test]
+fn a_part_of_something_hums_where_it_is_in_the_world() {
+    let mut game = Game::new();
+    game.player();
+    let whole = game.0.world_mut().spawn(Transform::from_xyz(0.0, 0.0, 500.0)).id();
+    let hum = Hum { sound: "tram", volume: 1.0, pitch: 1.0 };
+    let world = GlobalTransform::from_xyz(0.0, 2.0, 500.0);
+    let cabin = game.0.world_mut().spawn((Transform::from_xyz(0.0, 2.0, 0.0), world, hum, ChildOf(whole))).id();
+    assert!(!game.hear(3).contains("tram"));
+    game.0.world_mut().entity_mut(cabin).insert(GlobalTransform::from_xyz(0.0, 2.0, 20.0));
+    assert!(game.hear(3).contains("tram"));
+}
+
+/// Measured and written past the test's own capture, so that it stands in the log of the farm. The bounds are wide: other tests run
+/// at the same time.
+#[test]
+fn what_making_and_humming_cost() {
+    use std::{io::Write, time::Instant};
+    let mut rows: Vec<(f32, usize, &str)> = vec![];
+    // The music of a sequence is not there all the time.
+    for s in table::SOUNDS.iter().filter(|s| !s.name.starts_with(crate::score::KIND)) {
+        let Takes::Made(make) = s.takes else { continue };
+        let start = Instant::now();
+        let clip = Clip::new(make(), 1, synth::RATE);
+        rows.push((start.elapsed().as_secs_f32() * 1e3, clip.samples.len() * 2, s.name));
+    }
+    let place = |name| rows.iter().position(|r| r.2 == name).unwrap();
+    let new = rows[place("silenced")..=place("frogs")].iter().map(|r| r.0).sum::<f32>();
+    let (all, bytes) = rows.iter().fold((0.0, 0), |sum, r| (sum.0 + r.0, sum.1 + r.1));
+    rows.sort_by(|a, b| b.0.total_cmp(&a.0));
+
+    let frame = |hums: usize| {
+        let mut game = Game::new();
+        game.player();
+        for i in 0..hums {
+            let sound = ["fire", "flare", "frogs", "rotor"][i % 4];
+            game.0.world_mut().spawn((Transform::from_xyz(0.0, 0.0, 3.0 + i as f32 * 0.3), Hum { sound, volume: 1.0, pitch: 1.0 }));
+        }
+        game.hear(20);
+        let start = Instant::now();
+        (0..300).for_each(|_| game.0.update());
+        start.elapsed().as_secs_f32() * 1e6 / 300.0
+    };
+    let (none, many) = (frame(0), frame(60));
+    let _ = writeln!(
+        std::io::stderr(),
+        "[sound] {} made sounds: {all:.0} ms on one thread, {new:.0} ms of it the new ones, {} kB, slowest {:?}; a frame {none:.1} us, with 60 hums {many:.1} us",
+        rows.len(),
+        bytes / 1000,
+        &rows[..4]
+    );
+    assert!(bytes < 20_000_000 && all < 5_000.0 && many - none < 1_000.0, "{all} ms, {bytes} bytes, {none} to {many} us");
+}
+
+#[test]
+fn a_meal_is_heard_at_the_next_table_only() {
+    let mut game = Game::new();
+    game.player();
+    let eat = |game: &mut Game, z: f32, act: Act| {
+        let guest = game.person(Vec3::Z * z);
+        game.0.world_mut().entity_mut(guest).insert((act, Pastime::Meal { table: true }));
+    };
+    eat(&mut game, 30.0, Act::Sit);
+    eat(&mut game, 2.0, Act::Move);
+    assert!(!game.hear(5).contains("meal"));
+    for z in [2.0, 3.0, 4.0] {
+        eat(&mut game, z, Act::Sit);
+    }
+    assert!(game.hear(5).contains("meal"));
+    assert_eq!(game.0.world().resource::<Studio>().stage.count("meal"), 2);
 }

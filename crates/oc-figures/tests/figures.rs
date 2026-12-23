@@ -5,9 +5,9 @@ use oc_city::collide::{Kind as Solid, Obb, World};
 use oc_figures::{
     acts::Doing,
     body,
-    figure::{Carries, Figure, Load, Now, Perch, Seat},
+    figure::{Cabin, Carries, Figure, Holds, Load, Now, Own, Perch, RIM, Seat, WHEEL},
     limp::{Bumper, Limp},
-    looks::{FieldDress, Kind, Looks},
+    looks::{FieldDress, HatShape, Kind, Legs, Looks, Top},
     pastime::{self, HELD, LIPS, Meal, TABLE, UMBRELLAS},
     rig::*,
     sculpt::{Batch, rgb},
@@ -32,6 +32,7 @@ fn now(solids: &World) -> Now<'_> {
         load: None,
         pulled: None,
         target: None,
+        own: None,
         dt: DT,
         solids,
         cars: &[],
@@ -79,11 +80,34 @@ fn everybody_is_made_of_few_triangles() {
         let mut all = Kind::ALL.map(|kind| Looks::new(kind, seed)).to_vec();
         all.extend([soldier(seed), Looks::new(Kind::Criminal, seed).in_colours(0xc9b78f, 0x5b4c3c, gang)]);
         all.push(Looks::new(Kind::Civilian, seed).in_running_clothes());
+        all.push(Looks::new(Kind::Civilian, seed).in_winter_clothes());
         for looks in all {
             let [near, far] = Figure::new(looks, 0.0).triangles();
             assert!((250..=620).contains(&near), "{seed}, {:?}: {near} near", looks.top);
             assert!((40..=90).contains(&far), "{seed}, {:?}: {far} far", looks.top);
         }
+    }
+}
+
+#[test]
+fn nobody_goes_thinly_dressed_in_the_snow() {
+    let crowd: Vec<Looks> = (0..80).map(|seed| Looks::new(Kind::Civilian, seed)).collect();
+    let warm: Vec<Looks> = crowd.iter().map(|l| l.in_winter_clothes()).collect();
+    for (before, l) in crowd.iter().zip(&warm) {
+        assert!(!matches!(l.top, Top::Tee | Top::Polo | Top::Tank | Top::Shirt | Top::Dress) && l.legs == Legs::Trousers, "{l:?}");
+        assert!(l.top != Top::Suit && l.hat.is_none_or(|h| h.shape == HatShape::Beanie) && l.more.gloves.is_some());
+        assert!((l.size, l.skin, l.hair, l.cut, l.woman) == (before.size, before.skin, before.hair, before.cut, before.woman));
+    }
+    // Not all alike, and nearly all with wool on the head or round the neck, in many colours.
+    let hats: Vec<u32> = warm.iter().filter_map(|l| l.hat).map(|h| h.colour).collect();
+    let scarves: Vec<u32> = warm.iter().filter_map(|l| l.more.scarf).collect();
+    assert!((60..80).contains(&hats.len()) && (50..75).contains(&scarves.len()), "{} hats, {} scarves", hats.len(), scarves.len());
+    for all in [&hats, &scarves] {
+        assert!(all.iter().collect::<std::collections::HashSet<_>>().len() >= 5);
+    }
+    assert!(warm.iter().filter(|l| l.hat.is_none() && l.more.scarf.is_none()).count() < 6);
+    for top in [Top::Coat, Top::Jacket, Top::Hoodie, Top::Sweater] {
+        assert!(warm.iter().filter(|l| l.top == top).count() > 1, "{top:?}");
     }
 }
 
@@ -229,18 +253,19 @@ fn feet_that_are_down_do_not_slide() {
 
 #[test]
 fn stairs_are_climbed_on_the_steps() {
-    for up in [true, false] {
+    for (up, speed) in [(true, 1.4), (false, 1.4), (false, 3.2)] {
         let solids = stairs(up);
-        let (mut z, mut y) = (-0.5, solids.ground(Vec2::new(0.0, -0.5), 9.0, 0.0));
-        let mut f = person(6);
+        let mut z = if up { -0.5 } else { 0.95 };
+        let mut y = solids.ground(Vec2::new(0.0, z), 9.0, 0.0);
+        let (start, mut f) = (y, person(6));
         let [slid, under, _] = walk(&mut f, &solids, 5.5, |t| {
-            z += along(t, 1.4, 6.0) * DT;
+            z += along(t, speed, 6.0) * DT;
             // As core lifts a body onto a step.
             y += (solids.ground(Vec2::new(0.0, z), y + 0.45, 0.14) - y) * (1.0 - (-22.0 * DT).exp());
             (Vec3::new(0.0, y, z), 0.0, Doing::Move)
         });
-        assert!(z > 5.0);
-        assert!(slid < 0.02 && under < 0.05, "up {up}: slid {slid}, {under} in a step");
+        assert!((y - start).abs() > 3.0);
+        assert!(slid < 0.02 && under < 0.05, "up {up}, {speed} m/s: slid {slid}, {under} in a step");
     }
 }
 
@@ -262,6 +287,49 @@ fn soles_lie_on_a_slope() {
                 let off = p.y - hill.ground(p.xz(), p.y + 0.2, 0.0);
                 assert!(off.abs() < 0.02, "looking to {yaw}, foot {i}: {off} at {x}, {z}");
             }
+        }
+    }
+}
+
+/// The jetty ends between the feet, and the water is deep: the body stays up all the same.
+#[test]
+fn whoever_is_put_on_an_edge_stands_on_it() {
+    let jetty = World::from_boxes(vec![Obb::new(Vec3::new(5.0, 2.5, 0.0), Vec3::new(10.0, 5.0, 4.0), 0.0, 0.0, Solid::Floor)]);
+    // Put there, and come down on it from a jump.
+    for drop in [0.0, 1.0] {
+        let mut f = person(1);
+        for i in 0..60 {
+            let y = 5.0 + (drop - 7.0 * (i as f32 * DT).powi(2)).max(0.0);
+            f.update(&Now { at: Vec3::new(0.02, y, 0.0), ..now(&jetty) });
+            let low = LEG.map(|leg| f.bones[leg + 2].translation.y).into_iter().fold(f.bones[HIPS].translation.y - 0.7, f32::min);
+            assert!((5.0..5.4 + drop).contains(&low), "from {drop} m, frame {i}: {low}");
+        }
+    }
+}
+
+/// Up to the edge of a quay people go as on any ground: the foot that steps out over it does not reach for the bottom.
+#[test]
+fn nobody_sinks_before_an_edge() {
+    // The lowest hips and ankles over the ground, on the way to z = 0.
+    let lowest = |solids: &World, high: f32, speed: f32, mut z: f32| {
+        let (mut f, mut low) = (person(6), [f32::MAX; 2]);
+        while z < 0.0 {
+            f.update(&Now { at: Vec3::new(0.0, high, z), ..now(solids) });
+            let y = |bone: usize| f.bones[bone].translation.y - high;
+            low = [low[0].min(y(HIPS)), low[1].min(y(LEG[0] + 2)).min(y(LEG[1] + 2))];
+            z += speed * DT;
+        }
+        low
+    };
+    for (speed, high) in [(1.4, 1.2), (1.4, 5.0), (3.6, 1.2), (3.6, 5.0), (5.5, 5.0)] {
+        let middle = Vec3::new(0.0, high / 2.0, -10.0);
+        let quay = World::from_boxes(vec![Obb::new(middle, Vec3::new(8.0, high, 20.0), 0.0, 0.0, Solid::Floor)]);
+        for from in [-6.0, -6.2, -6.4, -6.6, -6.8, -7.0] {
+            let (flat, edge) = (lowest(&World::default(), 0.0, speed, from), lowest(&quay, high, speed, from));
+            assert!(
+                edge[0] > flat[0] - 0.08 && edge[1] > flat[1] - 0.04,
+                "{speed} m/s, {high} m, from {from}: {edge:?}, on flat ground {flat:?}"
+            );
         }
     }
 }
@@ -431,6 +499,7 @@ fn drivers_and_riders_hold_on() {
         hands: Some([1.0f32, -1.0].map(|s| Vec3::new(5.0, 0.86, 0.0) + turn * Vec3::new(0.31 * s, 0.17, 0.52))),
         feet: [1.0f32, -1.0].map(|s| Vec3::new(5.0, 0.86, 0.0) + turn * Vec3::new(0.16 * s, -0.55, 0.12)),
         lean: 0.35,
+        bows: 0.0,
     };
     for seat in [Seat::car(Vec3::new(5.0, 0.55, 0.0), turn, Some(0.6)), Seat::car(Vec3::new(5.0, 0.55, 0.0), turn, Some(-1.0)), bike] {
         let mut f = Figure::new(Looks::new(Kind::Player, 0), 0.0);
@@ -445,6 +514,111 @@ fn drivers_and_riders_hold_on() {
             assert!(foot.distance(seat.feet[i]) < 0.05, "foot {i}: {}", foot.distance(seat.feet[i]));
         }
     }
+}
+
+#[test]
+fn hands_go_round_with_the_wheel() {
+    // To the left the rim comes down where the left hand is, and goes up at the right one.
+    let height = |steer: f32| Seat::car(Vec3::ZERO, Quat::IDENTITY, Some(steer)).hands.unwrap().map(|h| h.y);
+    let ([left, right], [low, high]) = (height(0.0), height(0.7));
+    assert!((left - right).abs() < 1e-5 && low < left - 0.05 && high > right + 0.05, "{left} to {low}, {right} to {high}");
+    let [high, low] = height(-0.7);
+    assert!(low < right - 0.05 && high > left + 0.05, "{left} to {high}, {right} to {low}");
+    // Its top leans away from the driver: a hand that goes up goes ahead too.
+    let hands = Seat::car(Vec3::ZERO, Quat::IDENTITY, Some(0.7)).hands.unwrap();
+    assert!(hands[1].y > hands[0].y && hands[1].z > hands[0].z + 0.02, "{hands:?}");
+}
+
+/// Upright where there is room; under a low roof first further back, then lower, and nobody is made smaller for it.
+#[test]
+fn a_low_roof_puts_the_back_down() {
+    let seat = |size: f32, roof: f32| {
+        let mut f = Figure::new(Looks { size, ..Looks::new(Kind::Player, 0) }, 0.0);
+        let cabin = Cabin { roof: [roof; Cabin::ROWS], floor: -0.35, wheel: None, back: 0.61 };
+        let seat = f.in_cabin(Vec3::ZERO, Quat::IDENTITY, Some(0.0), &cabin, None);
+        assert_eq!(f.frame.size, size);
+        assert!(seat.feet.iter().all(|foot| foot.y > cabin.floor), "{:?}", seat.feet);
+        (seat.lean, seat.hips.y, seat.bows)
+    };
+    assert_eq!(seat(1.065, Cabin::SKY), (-0.16, 0.0, 0.0));
+    assert_eq!(seat(0.88, 0.9), (-0.16, 0.0, 0.0));
+    let (tall, lower) = (seat(1.065, 0.93), seat(1.065, 0.80));
+    assert!(tall.0 < -0.2 && tall.1 > -0.1, "{tall:?}");
+    assert!(lower.0 <= tall.0 && lower.1 < tall.1 - 0.05, "{lower:?} under a lower roof than {tall:?}");
+}
+
+/// The player with this in the hand, as they see themselves: they look to 0.7 and `up`, with this much room before the eye.
+fn own_view(wields: &'static str, up: f32, room: f32, aims: bool) -> (Figure, Own, Batch) {
+    let flat = World::default();
+    let look = Quat::from_rotation_y(0.7) * Quat::from_rotation_x(-up);
+    let own = Own { eye: Vec3::new(4.0, 1.62, 1.0), look, room, wheel: None };
+    let mut f = Figure::new(Looks::new(Kind::Player, 0), 0.0);
+    let doing = if aims { Doing::Aim(up) } else { Doing::Move };
+    for _ in 0..60 {
+        f.update(&Now { at: Vec3::new(4.0, 0.0, 1.0), yaw: 0.7, doing, wields, own: Some(own), ..now(&flat) });
+    }
+    let mut b = Batch::default();
+    f.draw(true, &mut b);
+    (f, own, b)
+}
+
+#[test]
+fn nobody_sees_the_inside_of_their_own_head() {
+    let usual = {
+        let mut b = Batch::default();
+        Figure::new(Looks::new(Kind::Player, 0), 0.0).draw(true, &mut b);
+        b.positions.len()
+    };
+    for (wields, up) in [("", 0.0), ("", -1.2), ("kestrel", 0.0), ("kestrel", -1.0), ("harrier", 0.0), ("harrier", 0.9)] {
+        for aims in [false, !wields.is_empty()] {
+            let (_, own, b) = own_view(wields, up, 2.0, aims);
+            assert!(!wields.is_empty() || b.positions.len() < usual, "without a head");
+            // What is beside or behind the eye is not in the picture.
+            let seen = |to: &Vec3| to.angle_between(own.look * Vec3::Z) < 0.7;
+            let near = b.positions.iter().map(|p| Vec3::from(*p) - own.eye).filter(seen).map(Vec3::length).fold(f32::MAX, f32::min);
+            assert!(near > 0.09, "{wields} {up} {aims}: something {near} m before the eye");
+        }
+    }
+}
+
+#[test]
+fn the_gun_is_before_the_eye_and_not_in_the_wall() {
+    for wields in ["kestrel", "harrier"] {
+        for up in [-0.6f32, 0.0, 0.6] {
+            let (f, own, _) = own_view(wields, up, 2.0, true);
+            let to = f.muzzle().unwrap() - own.eye;
+            let way = own.look * Vec3::Z;
+            assert!(to.length() > 0.3 && to.angle_between(way) < 0.25, "{wields} {up}: {to} along {way}");
+        }
+        for aims in [false, true] {
+            let (f, own, _) = own_view(wields, 0.0, 0.4, aims);
+            let ahead = (f.muzzle().unwrap() - own.eye).dot(own.look * Vec3::Z);
+            assert!(ahead < 0.46, "{wields}: {ahead} m with 0.4 m of room");
+        }
+    }
+}
+
+#[test]
+fn the_driver_sees_their_hands_go_round_with_the_wheel() {
+    let flat = World::default();
+    let hands = |turned: f32| {
+        let own = Own { eye: Vec3::new(4.0, 1.2, 1.0), look: Quat::from_rotation_y(0.4), room: 2.0, wheel: Some((WHEEL, turned)) };
+        let mut f = Figure::new(Looks::new(Kind::Player, 0), 0.0);
+        let seat = Seat::own_car(&own, f.frame.size);
+        for _ in 0..40 {
+            f.update(&Now { at: seat.hips, yaw: 0.4, seat: Some(seat), own: Some(own), ..now(&flat) });
+        }
+        assert!(f.eye().distance(own.eye) < 0.06, "the eye is {} off", f.eye() - own.eye);
+        let middle = own.eye + own.look * WHEEL;
+        [0, 1].map(|i| {
+            let palm = palm(&f, i) + own.eye - f.eye();
+            assert!((palm.distance(middle) - RIM).abs() < 0.07, "hand {i}: {} m from the middle", palm.distance(middle));
+            palm
+        })
+    };
+    let (straight, left) = (hands(0.0), hands(0.6));
+    assert!((straight[0].y - straight[1].y).abs() < 0.03, "{straight:?}");
+    assert!(left[0].y < straight[0].y - 0.03 && left[1].y > straight[1].y + 0.03, "to the left the left hand goes down: {left:?}");
 }
 
 /// The middle of the fist.
@@ -504,7 +678,7 @@ fn rowers_keep_hold_and_helms_stand_upright_on_a_rolling_boat() {
         // The grips of the oars, as they go round.
         let hands = SIDE.map(|s| Vec3::new(0.2 * s, 0.24 - 0.06 * a.sin(), 0.40 + 0.17 * a.cos()));
         let feet = SIDE.map(|s| Vec3::new(0.12 * s, -0.28, 0.62));
-        let seat = Seat { perch: Perch::Row, hips: Vec3::ZERO, turn: Quat::IDENTITY, hands: Some(hands), feet, lean: 0.0 };
+        let seat = Seat { perch: Perch::Row, hips: Vec3::ZERO, turn: Quat::IDENTITY, hands: Some(hands), feet, lean: 0.0, bows: 0.0 };
         f.update(&Now { doing: Doing::Sit, seat: Some(seat), ..now(&flat) });
         if i > 30 {
             let off = (0..2).map(|k| palm(&f, k).distance(hands[k])).fold(0.0, f32::max);
@@ -519,7 +693,7 @@ fn rowers_keep_hold_and_helms_stand_upright_on_a_rolling_boat() {
         let turn = Quat::from_rotation_z(roll);
         let feet = SIDE.map(|s| turn * Vec3::new(0.14 * s, 0.6, 0.0));
         let hands = SIDE.map(|s| turn * Vec3::new(0.18 * s, 1.70, 0.40));
-        let seat = Seat { perch: Perch::Stand, hips: turn * Vec3::Y * 1.53, turn, hands: Some(hands), feet, lean: 0.0 };
+        let seat = Seat { perch: Perch::Stand, hips: turn * Vec3::Y * 1.53, turn, hands: Some(hands), feet, lean: 0.0, bows: 0.0 };
         let mut f = person(1);
         for _ in 0..30 {
             f.update(&Now { doing: Doing::Sit, seat: Some(seat), ..now(&flat) });
@@ -706,6 +880,28 @@ fn swimmers_keep_their_heads_out_and_divers_lead_with_them() {
         let ahead = s.joint(HEAD) - s.joint(HIPS);
         assert!(ahead.angle_between(velocity) < 0.45, "{velocity}: the head is {ahead} from the hips");
     }
+}
+
+/// Straight down and then nothing: the water slows a diver the way the water crate does it.
+#[test]
+fn a_diver_who_stops_levels_out_within_a_second() {
+    let mut s = Swims::new(Vec3::Y * (TREADING - 3.0));
+    let lean = |s: &Swims| (s.joint(HEAD) - s.joint(HIPS)).angle_between(Vec3::Y);
+    s.swim(Way::Under, Vec3::Y * -1.25, 1.5);
+    let down = lean(&s);
+    assert!((2.0..2.75).contains(&down), "on the way down, but not upside down: {down}");
+    let mut speed = -1.25;
+    for _ in 0..(1.0 / DT) as usize {
+        speed += (0.12 - speed) * (1.0 - (-3.0 * DT).exp());
+        s.step(&World::default(), Some(Way::Under), Vec3::Y * speed);
+    }
+    let mut least = f32::MAX;
+    for _ in 0..(3.0 / DT) as usize {
+        s.step(&World::default(), Some(Way::Under), Vec3::Y * 0.12);
+        assert!((0.4..1.35).contains(&lean(&s)), "hovers at {}", lean(&s));
+        least = least.min((s.joint(LEG[0] + 2).y - s.joint(HEAD).y).abs());
+    }
+    assert!(s.leap < 0.22 && least > 0.5, "leaps {}, feet {least} from the head's height", s.leap);
 }
 
 /// Off the quay, about in the water, down, up again, up the ladder and away on foot.
@@ -986,6 +1182,52 @@ fn both_hands_stay_on_a_box() {
             let chest = turned_to(Vec3::from(f.bones[CHEST].translation)).z.abs() - half.z;
             assert!(chest > 0.08, "{seed}, {t:.2} s: the box {chest} from the back");
         }
+    }
+}
+
+/// The hands are where a rod, a ball and a club are, also while those move; and the way there has no leaps.
+#[test]
+fn hands_are_on_what_they_hold() {
+    let flat = World::default();
+    let holds = |hands: [[f32; 3]; 2], fists, bent| Holds { hands: hands.map(Vec3::from), fists, bent };
+    let rod = |w: f32| {
+        let (from, up) = (Vec3::new(-0.09, 1.10, 0.31).lerp(Vec3::new(-0.17, 1.30, 0.31), w), 0.9 + 1.1 * w);
+        Holds { hands: [-0.08, 0.14].map(|d: f32| from + Vec3::new(0.0, up.sin(), up.cos()) * d), fists: true, bent: false }
+    };
+    let ball = |y: f32| holds([[0.125, y, 0.34], [-0.125, y, 0.34]], false, false);
+    let club = |x: f32| holds([[x, 0.88, 0.345], [x, 0.80, 0.37]], true, true);
+    for seed in 0..3 {
+        let mut f = Figure::new(Looks::new(Kind::Player, seed), seed as f32);
+        let mut old: Option<Vec<Vec3>> = None;
+        for i in 0..480 {
+            let t = i as f32 * DT;
+            let part = (t % 1.0 * 1.5).min(1.0);
+            let h = match t {
+                ..1.0 => None,
+                1.0..3.0 => Some(rod(part)),
+                3.0..5.0 => Some(ball(1.32 - 0.25 * part)),
+                5.0..7.0 => Some(club(0.12 * part - 0.1)),
+                _ => None,
+            };
+            f.update(&Now { yaw: 0.7, load: h.map(Load::Thing), ..now(&flat) });
+            let joints: Vec<Vec3> = f.bones.iter().map(|b| Vec3::from(b.translation)).collect();
+            if let Some(old) = old.filter(|_| t % 1.0 > 1.5 * DT) {
+                let leap = joints.iter().zip(old).map(|(a, b)| a.distance(b)).fold(0.0, f32::max);
+                assert!(leap < 0.17, "{seed}, {t:.2} s: a joint leaps {leap}");
+            }
+            old = Some(joints);
+            // Whoever takes something up needs a moment for it.
+            let Some(h) = h.filter(|_| t % 2.0 >= 1.5 || t % 2.0 < 1.0 && t % 1.0 > 0.6) else { continue };
+            for (k, goal) in h.hands.into_iter().enumerate() {
+                let deep = f.frame.palm * if h.fists { 0.62 } else { 1.0 };
+                let palm = f.bones[ARM[k] + 2].transform_point3(Vec3::NEG_Y * deep);
+                let off = palm.distance(Quat::from_rotation_y(0.7) * goal);
+                assert!(off < 0.05, "{seed}, {t:.2} s: hand {k} is {off} off");
+            }
+            let head = f.bones[HEAD].translation.y;
+            assert!(if h.bent { head < 1.5 } else { head > 1.3 }, "{seed}, {t:.2} s: the head at {head}");
+        }
+        assert!(f.bones[ARM[1] + 2].translation.y < 1.0, "{seed}: the arms hang again");
     }
 }
 

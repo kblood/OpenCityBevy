@@ -1,0 +1,122 @@
+# The animals: birds in the streets and on the harbour, strays and dogs on a lead, the lake, the bay with its shark.
+#   node scripts/smoke.mjs --play scripts/play/animals.txt --out test-results/animals
+wait 2
+tap backspace 3
+title off
+hour 13
+weather clear
+# The dolphins' board on the quay: first, because a call on the phone hides its words later
+place 606 60 90
+wait 1
+reads 8 dolphins
+shot 09-board
+place 261 358 0
+# In the streets: whoever is near the start
+wait 4
+animal pigeon 5
+wait 1.5
+animal pigeon
+shot 01-pigeons
+state
+# They go up from somebody who runs
+hold w+shift 1.2
+shot 02-pigeons-go-up
+wait 1.5
+shot 03-pigeons-in-the-air
+animal dog 4
+wait 1
+animal dog
+shot 04-dog
+animal cat 4
+wait 1
+animal cat
+shot 05-cat
+# A shot in the street: all birds up, strays gone
+give pistol 12
+animal pigeon 9
+wait 1
+animal pigeon
+fire 0.3
+wait 0.6
+shot 06-after-a-shot
+heal
+stars 0
+# The harbour: gulls, and pelicans on the piles
+place 640 61 180
+wait 3
+animal pelican
+shot 07-pelicans
+animal gull
+shot 08-gulls
+# The mole
+put 630 0.65 -150 90
+wait 3
+animal gull
+shot 10-mole
+# The lake: the east bank with an alligator, its board, turtles and a heron
+place -52 612 260
+wait 2
+shot 11-lake-bank
+animal alligator 6
+wait 0.6
+animal alligator
+shot 12-alligator-warns
+reads 4 step back
+hold w 1.2
+wait 1.6
+shot 13-alligator-snaps
+state
+heal
+animal alligator 9
+wait 1
+animal alligator
+fire 0.3
+wait 3
+shot 14-alligator-slides
+animal heron
+shot 15-heron
+animal turtle
+shot 16-turtle
+# In a fast boat from the north pontoon out of the harbour: dolphins come along
+place 626.4 55 0
+wait 1
+board skerry_speedboat 30
+stars 0
+sail 760 100 12
+hold w 5
+animal dolphin
+shot 17-dolphins
+sail 900 60 20
+animal dolphin
+shot 18-dolphins-again
+out
+wait 1
+stars 0
+# Swimming far out: the shark swims rounds, warns, and bites who stays
+place 800 40 90
+hold c 1.5
+animal manta
+shot 19-manta
+wait 6
+reads 20 circles
+animal shark
+shot 20-shark-circles
+reads 30 closer
+animal shark
+shot 21-shark-closer
+wait 14
+state
+shot 22-after-the-bite
+heal
+# The same by night
+hour 23
+# From the edge of the lake, ten metres from where it floats.
+place -96.3 614.1 210
+wait 3
+animal alligator
+shot 23-alligator-night
+place 640 61 180
+wait 3
+animal pelican
+shot 24-harbour-night
+frames 6 animals

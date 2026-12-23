@@ -1,0 +1,60 @@
+# Hiding: under water from a patrol boat and a helicopter, then in a house, first unseen, then with officers at the player's heels.
+#   node scripts/smoke.mjs --play scripts/play/tactics-hide.txt --out test-results/tactics-hide
+# Look at: 1 the boat comes near; 2 from below, and the log has "Lost sight of the suspect" while the stars stay; 3 up again some way
+# off, and they come; 4 in the bank with one star and no officer in there, "stars 1" in the log before and after; 5 officers in the
+# bank, in at its door; 6 the arrest or the officers beside the player. Nobody shoots at somebody they cannot see.
+title off
+wait 2
+hour 14
+weather clear
+guard
+# In the bay.
+place 700 300 90
+wait 1
+stars 3
+reads 50 swim to the boat
+gaze harbour_patrol 1
+shot tactics-hide-1-boat
+state
+# The helicopter can only lose somebody it has seen. Whoever lies still meanwhile is pulled into the boat.
+# `guard` shakes off the cuffs of its crew, and then the stars may climb.
+roam 45 says suspect in sight
+hold c 3
+reads 10 lost sight
+swim 712 -9 310 3
+shot tactics-hide-2-below
+state
+hold space 5
+wait 3
+gaze harbour_patrol 1
+shot tactics-hide-3-seen-again
+state
+stars 0
+wait 1
+# Into the bank before anybody comes.
+place 89.97 134 0
+wait 1
+stars 1
+state
+run 89.97 142 10
+run 87.97 148.9 10
+run 88.77 153.3 10
+wait 20
+shot tactics-hide-4-nobody-comes-in
+state
+stars 0
+wait 1
+# The same with officers who see it.
+place 89.97 134 0
+wait 1
+stars 2
+reads 45 get on the ground
+run 89.97 142 10
+run 87.97 148.9 10
+run 88.77 153.3 10
+turn 180 0.05
+wait 5
+shot tactics-hide-5-they-come-in
+reads 15 hands behind your back
+shot tactics-hide-6-found
+state

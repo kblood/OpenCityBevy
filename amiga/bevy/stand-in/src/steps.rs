@@ -316,8 +316,8 @@ pub fn end() {
     }
     let mut functions: Vec<_> = functions.into_iter().collect();
     functions.sort_by_key(|c| std::cmp::Reverse(c.1.0));
-    for (name, (n, f)) in functions.iter().take(60) {
-        let short: String = name.chars().take(150).collect();
+    for (name, (n, f)) in functions.iter().take(400) {
+        let short: String = name.chars().take(400).collect();
         println!("      {:.0} ({:.0}) {short}", *n as f64 / 1e3, *f as f64 / 1e3);
     }
     // How often each piece of a function ran tells what its loops go through.

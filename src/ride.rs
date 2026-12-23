@@ -1,7 +1,8 @@
-//! Motorbikes in core. `oc-vehicles` rides them; here a bike's file becomes a [`Model`] like any car's, one step of a bike is taken
+//! Motorbikes and bicycles in core. `oc-vehicles` rides them; here a bike's file becomes a [`Model`] like any car's, one step of a bike is taken
 //! beside its [`Car`], which carries the numbers that everybody else reads, and the riders' hands and feet are found.
 
 use crate::{
+    boom,
     car::{self, Car, Model, Pedals, Tuning},
     collide::World,
 };
@@ -30,6 +31,9 @@ pub struct BikeParts {
     /// Front and rear, each about its own axle.
     pub wheels: [Vec<[f32; 8]>; 2],
     pub axles: [Vec3; 2],
+    /// Of a bicycle the cranks, about their axle, the left and the right pedal about theirs, and the stand about its hinge; otherwise
+    /// nothing.
+    pub cranks: Vec<Vec<[f32; 8]>>,
 }
 
 #[derive(Deserialize)]
@@ -46,15 +50,25 @@ struct File {
     body: Vec<[f32; 8]>,
     front: Vec<[f32; 8]>,
     wheels: [Vec<[f32; 8]>; 2],
+    #[serde(default)]
+    cranks: Vec<Vec<[f32; 8]>>,
 }
 
 pub fn read(path: &Path) -> Result<Model, String> {
     let text = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let file: File = serde_json::from_slice(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut file: File = serde_json::from_slice(&text).map_err(|e| format!("{}: {e}", path.display()))?;
     let spec = bikes::find(&file.id).filter(|_| file.schema == "opencity-bevy.bike.v1");
     let spec = spec.ok_or_else(|| format!("{}: not a bike of this version", path.display()))?;
+    crate::cab::helm::mark_bars(&mut file.front, file.steer.through[1]);
     let [front, rear] = file.axles;
+    let mut metal = [car::triangles(&file.body), car::triangles(&file.front)].concat();
+    for (wheel, axle) in file.wheels.iter().zip(file.axles) {
+        metal.extend(car::triangles(wheel).into_iter().map(|t| t.map(|p| p + Vec3::from(axle))));
+    }
     Ok(Model {
+        parts: boom::parts(&metal),
+        hull: Default::default(),
+        roof: Default::default(),
         schema: file.schema,
         id: file.id,
         name: spec.name.into(),
@@ -96,6 +110,7 @@ pub fn read(path: &Path) -> Result<Model, String> {
             axis: Vec3::from(file.steer.axis).normalize(),
             wheels: file.wheels,
             axles: [front.into(), rear.into()],
+            cranks: file.cranks,
         }),
     })
 }
@@ -112,6 +127,15 @@ pub fn step(car: &mut Car, bike: &mut Bike, spec: &BikeSpec, pedals: Pedals, rid
     if !rider && (coasting || blow > TOPPLE) {
         bike.lay_down();
     }
+    // The throttle ends at full: what the workshop added is in the engine and the brakes.
+    let more = car.worn.power.max(1.0);
+    let tuned = (more > 1.0 || car.worn.bite != 1.0).then(|| BikeSpec {
+        peak_power: spec.peak_power * more,
+        peak_torque: spec.peak_torque * more,
+        brakes: spec.brakes.map(|b| b * car.worn.bite),
+        ..spec.clone()
+    });
+    let spec = tuned.as_ref().unwrap_or(spec);
     let mut lost = 0.0f32;
     let steps = (h / car::STEP).round().max(1.0) as usize;
     for _ in 0..steps {
@@ -122,7 +146,7 @@ pub fn step(car: &mut Car, bike: &mut Bike, spec: &BikeSpec, pedals: Pedals, rid
             } else if speed > car.worn.top {
                 0.0
             } else {
-                car.worn.power
+                car.worn.power.min(1.0)
             };
             let ride = Ride::from_pedals(pedals.drive * push, -pedals.steer, pedals.handbrake, speed);
             // At a walking pace without the pedals the feet stop it.

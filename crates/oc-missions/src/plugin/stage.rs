@@ -2,14 +2,14 @@
 
 use super::{MISSIONS, flat};
 use crate::{
-    drive::Pose,
+    drive::{Block, Driver, Pose},
     map::forward,
-    mission::Place,
+    mission::{Mission, Place},
     run::{line_seconds, parts},
     sea,
     wants::{
-        DepotRules, Douse, Hideouts, Ignite, Noticed, PlaceThing, RadioNews, Reserve, Ring, Rings, SetAlarm, SetTruce, SetWanted, Step,
-        StoryEnd, Unarmed, Unreserve,
+        AppOpened, BackToPhone, DepotRules, Douse, FetchCar, Film, Hideouts, Ignite, Kept, MapMark, Memory, Noticed, Occupied, OwnCars,
+        PhoneApps, PlaceThing, RadioNews, Reserve, Ring, Rings, SetAlarm, SetTruce, SetWanted, Step, StoryEnd, Unarmed, Unreserve,
     },
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
@@ -40,9 +40,16 @@ pub struct Stage<'w, 's> {
     pub end: ResMut<'w, StoryEnd>,
     pub step: ResMut<'w, Step>,
     pub hideouts: Res<'w, Hideouts>,
+    pub map_mark: Res<'w, MapMark>,
+    pub apps: Res<'w, PhoneApps>,
+    pub occupied: Res<'w, Occupied>,
+    pub filming: Option<Res<'w, Filming>>,
+    pub kept: Res<'w, Kept>,
+    pub own_cars: Res<'w, OwnCars>,
 
     pub bodies: Query<'w, 's, Bodies>,
     pub vehicles: Query<'w, 's, &'static mut Vehicle>,
+    pub off_road: Query<'w, 's, &'static OffRoad>,
     pub limbs: Query<'w, 's, (&'static mut Walk, &'static mut Act)>,
     pub pedals: Query<'w, 's, &'static mut Pedals>,
     pub player: Query<'w, 's, Entity, With<Player>>,
@@ -62,6 +69,8 @@ pub struct Stage<'w, 's> {
     pub effect: MessageWriter<'w, Effect>,
     pub crime: MessageWriter<'w, Crime>,
     pub save: MessageWriter<'w, SaveRequest>,
+    pub opened: MessageWriter<'w, AppOpened>,
+    pub back: MessageReader<'w, 's, BackToPhone>,
     pub started: MessageWriter<'w, MissionStarted>,
     pub ended: MessageWriter<'w, MissionEnded>,
     pub heat: MessageWriter<'w, SetWanted>,
@@ -70,9 +79,12 @@ pub struct Stage<'w, 's> {
     pub news: MessageWriter<'w, RadioNews>,
     pub reserve: MessageWriter<'w, Reserve>,
     pub unreserve: MessageWriter<'w, Unreserve>,
+    pub films: MessageWriter<'w, Film>,
     pub place: MessageWriter<'w, PlaceThing>,
     pub set_alarm: MessageWriter<'w, SetAlarm>,
     pub set_truce: MessageWriter<'w, SetTruce>,
+    pub memory: MessageWriter<'w, Memory>,
+    pub fetch: MessageWriter<'w, FetchCar>,
 }
 
 /// The player in this frame.
@@ -117,7 +129,8 @@ impl Stage<'_, '_> {
         let car = seated.filter(|s| self.bodies.contains(s.car));
         let pose =
             car.and_then(|s| self.pose(s.car)).unwrap_or(Pose { at: flat(body.at), yaw: body.yaw, speed: flat(body.velocity).length() });
-        let drives = car.is_some_and(|s| s.seat == 0);
+        // A horse is ridden, not driven: no fares, no street races.
+        let drives = car.is_some_and(|s| s.seat == 0 && !matches!(self.off_road.get(s.car), Ok(OffRoad::Horse)));
         Some(Hero { id, pose, car: car.map(|s| s.car), drives, dead, health: health.map_or(100.0, |h| h.now) })
     }
 
@@ -148,7 +161,10 @@ impl Stage<'_, '_> {
     /// The street, or the water where it is lower.
     pub fn ground(&self, p: Vec2) -> Vec3 {
         let street = self.town.solids.ground(p, 1.2, 0.0);
-        Vec3::new(p.x, if street > 0.0 { street } else { sea::still(p).unwrap_or(0.0) }, p.y)
+        let water = sea::still(p).unwrap_or(if street < 0.0 { sea::SEA } else { 0.0 });
+        // Beaches, boards and docks lie lower than the street and higher than the water; 0 may also be a town that knows of no sea.
+        let dry = street > 0.0 || street < 0.0 && street > water;
+        Vec3::new(p.x, if dry { street } else { water }, p.y)
     }
 
     /// How high the floor of a named place in a hideout is.
@@ -184,25 +200,52 @@ impl Stage<'_, '_> {
         off < 0.5 || self.town.solids.sweep(a, (b - a) / off, off, 0.1) > off - 0.4
     }
 
-    /// Free metres in front of a car: other cars, and people on their feet.
-    pub fn gap(&self, me: Entity, pose: Pose) -> f32 {
+    /// Nor anything low to walk against, such as a counter or a crate.
+    pub fn no_step(&self, from: Vec2, to: Vec2) -> bool {
+        let (a, b) = (self.ground(from) + Vec3::Y * 0.6, self.ground(to) + Vec3::Y * 0.6);
+        let off = a.distance(b);
+        off < 0.5 || self.town.solids.sweep(a, (b - a) / off, off, 0.3) > off - 0.4
+    }
+
+    /// Free metres in front of a car: other cars, and people on their feet. In a bend the nose points at the cars that wait beside
+    /// the way: those do not count.
+    pub fn gap(&self, me: Entity, pose: Pose, driver: &Driver) -> (f32, Option<Block>) {
+        let passes = driver.passes();
         let way = forward(pose.yaw);
         let mine = self.bodies.get(me).map_or(2.2, |b| b.1.half.z);
-        let mut best = 99.0f32;
+        let mut best = (99.0f32, None);
         for (e, body, person, seated, dead, ..) in &self.bodies {
             if e == me || seated.is_some() || (dead && person.is_some()) {
                 continue;
             }
-            let to = flat(body.at) - pose.at;
+            let at = flat(body.at);
+            if passes.is_some_and(|p| p.distance(at) < 1.0) {
+                continue;
+            }
+            let to = at - pose.at;
             let along = to.dot(way);
             let reach = if person.is_some() { 0.4 } else { body.half.z.min(1.8) };
             if (0.0..45.0).contains(&along) && (to - way * along).length() < 1.1 + body.half.x {
-                best = best.min(along - mine - reach);
+                let free = along - mine - reach;
+                let clear = |(off, way): (f32, Vec2)| {
+                    let across = forward(body.yaw).perp_dot(way).abs();
+                    let wide = if person.is_some() { body.half.x } else { body.half.x + (body.half.z - body.half.x) * across };
+                    off > 1.5 + wide
+                };
+                if free < best.0 && !(free > 1.0 && passes.is_none() && driver.beside(at).is_some_and(clear)) {
+                    let manned = |v: &Vehicle| v.seats[0].is_some_and(|d| !self.is_dead(d));
+                    let block = self.vehicles.get(e).ok().map(|v| Block { at, half: body.half.x, manned: manned(v) });
+                    best = (free, block);
+                }
             }
         }
         best
     }
 
+    /// Whether a car stands at the kerb where another is to pull in and stop, on the way in or at the place itself.
+    pub fn row_taken(&self, me: Entity, at: Vec2, way: Vec2) -> bool {
+        self.vehicles_at().any(|(e, p)| e != me && (-13.0..6.5).contains(&(p - at).dot(way)) && (p - at).perp_dot(way).abs() < 1.5)
+    }
     /// A car stands within `metres` of this place.
     pub fn car_near(&self, p: Vec2, metres: f32) -> bool {
         self.vehicles_at().any(|(_, at)| at.distance(p) < metres)
@@ -226,8 +269,19 @@ impl Stage<'_, '_> {
         self.ring(at, radius, GOAL);
     }
 
+    /// The sequence that a mission has for this moment, if it has one.
+    pub fn film(&mut self, mission: &Mission, moment: &str) {
+        if let Some(id) = mission.films.get(moment) {
+            self.films.write(Film(id.clone()));
+        }
+    }
+
     pub fn tell(&mut self, text: impl Into<String>, big: bool) {
-        self.notice.write(Notice { text: text.into(), big });
+        self.notice.write(Notice { text: text.into(), big, answer: false });
+    }
+    /// What came of something the player just did.
+    pub fn answer(&mut self, text: impl Into<String>, big: bool) {
+        self.notice.write(Notice { text: text.into(), big, answer: true });
     }
     pub fn speak(&mut self, who: &str, text: &str) {
         // As one line, so that nothing comes between its parts. The HUD splits it again.

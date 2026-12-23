@@ -33,6 +33,9 @@ copyFileSync(exe, join(out, program));
 for (const f of readdirSync(join(ROOT, 'assets')).filter(f => f !== 'imported')) cpSync(join(ROOT, 'assets', f), join(out, 'assets', f), { recursive: true });
 cpSync(join(ROOT, 'assets/imported/city-export'), join(out, 'assets/city'), { recursive: true });
 for (const f of ['LICENSE-MIT', 'LICENSE-APACHE', 'PROVENANCE.md']) copyFileSync(join(ROOT, f), join(out, f));
+// The icon, for a shortcut; the Windows program has it inside as well.
+const [icon, named] = linux ? ['opencity-512.png', 'OpenCity.png'] : ['opencity.ico', 'OpenCity.ico'];
+copyFileSync(join(ROOT, 'art/icon', icon), join(out, named));
 
 // The licences of the crates inside the program.
 const meta = JSON.parse(execFileSync('cargo', ['metadata', '--format-version', '1', '--locked', '--filter-platform', linux ? 'x86_64-unknown-linux-gnu' : 'x86_64-pc-windows-msvc'],

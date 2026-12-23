@@ -1,11 +1,14 @@
 //! The phone in the player's hand: keys in, the [`Menu`] out, and what was chosen done.
 
 use super::{
-    Desk, PHONE,
+    Desk, PHONE, again,
     stage::{Hero, Stage},
-    story, town, work,
+    story, town, valet, work,
 };
-use crate::phone::{Facts, Key, Order, Phone};
+use crate::{
+    phone::{App, Facts, Key, Order, Phone},
+    wants::AppOpened,
+};
 use bevy::prelude::*;
 use oc_contract::*;
 
@@ -31,24 +34,28 @@ pub fn think(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
         if phone.ring(&facts(desk, st, hero, false), since) {
             st.play("phone");
         }
+        if let Some(who) = phone.missed.take() {
+            st.tell(format!("Missed call from {who}. Ring back from the phone, under Messages."), false);
+        }
         desk.phone = phone;
     }
-    if let Some(call) = &desk.phone.call {
-        // Every few seconds, for whoever missed the first ring.
-        let text = format!("{} is calling - take out your phone", call.from);
-        st.prompt.offer(4, text);
-        if (st.now() / 4.0).floor() != ((st.now() - f64::from(st.dt())) / 4.0).floor() {
-            st.play("phone");
-        }
+    desk.rings = desk.phone.call.is_some() && !engaged(desk, st);
+    // Every few seconds, for whoever missed the first ring. The hint comes when everybody else has offered theirs, see `hint`.
+    if desk.rings && (st.now() / 4.0).floor() != ((st.now() - f64::from(st.dt())) / 4.0).floor() {
+        st.play("phone");
     }
 
     if !desk.phone.open {
-        if st.pressed(Action::Phone) && st.menu.owner.is_empty() && !hero.dead && !st.held.aiming {
+        let back = st.back.read().last().map(|b| b.id.clone());
+        if (back.is_some() || st.pressed(Action::Phone)) && st.menu.owner.is_empty() && !hero.dead && !st.held.aiming {
             desk.stops = town::stops(desk, hero);
             let mut phone = std::mem::take(&mut desk.phone);
             let facts = facts(desk, st, hero, true);
             for (who, text) in phone.take_out(&facts) {
                 st.speak(&who, &text);
+            }
+            if let Some(app) = facts.apps.iter().find(|a| Some(&a.id) == back.as_ref()) {
+                phone.point(&app.name);
             }
             st.pressed.focus = Focus::Menu;
             // The press that opened it chooses nothing.
@@ -71,6 +78,9 @@ pub fn think(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
     let mut phone = std::mem::take(&mut desk.phone);
     let facts = facts(desk, st, hero, true);
     let order = key.and_then(|key| phone.key(key, &facts));
+    for (who, text) in std::mem::take(&mut phone.said) {
+        st.speak(&who, &text);
+    }
     if key.is_some() {
         st.play("click");
         st.pressed.just.clear();
@@ -85,6 +95,25 @@ pub fn think(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
     } else if !open {
         close(&mut desk.phone, st);
     }
+}
+
+/// By now everybody has offered what they have to offer in this frame, and a call covers nothing of it.
+pub fn hint(mut desk: ResMut<Desk>, mut prompt: ResMut<Prompt>, clock: Res<Clock>) {
+    if !prompt.text.is_empty() {
+        desk.hinted_at = clock.seconds;
+    } else if desk.rings
+        && let Some(call) = &desk.phone.call
+    {
+        prompt.offer(0, format!("{} is calling - take out your phone", call.from));
+    }
+}
+
+/// The player cannot well answer, for a reason that the phone's pages do not know.
+fn engaged(desk: &Desk, st: &Stage) -> bool {
+    let film = st.filming.as_ref().is_some_and(|f| f.on);
+    // The phone itself has the keys while it is out.
+    let keys = st.pressed.focus != Focus::Game && st.menu.owner != PHONE;
+    film || keys || desk.other_goal || st.occupied.dives || st.occupied.works
 }
 
 pub fn close(phone: &mut Phone, st: &mut Stage) {
@@ -116,6 +145,9 @@ fn facts<'a>(desk: &'a Desk, st: &Stage, hero: &Hero, all: bool) -> Facts<'a> {
         driving: hero.drives,
         cash: st.wallet.cash,
         cab_called: desk.cab.is_some(),
+        engaged: engaged(desk, st),
+        hinted: st.now() - desk.hinted_at < f64::from(LISTEN),
+        replay: desk.replay.as_ref().and_then(|r| desk.missions.get(&r.id)).map(|m| m.name.clone()),
         ..default()
     };
     if all {
@@ -124,6 +156,23 @@ fn facts<'a>(desk: &'a Desk, st: &Stage, hero: &Hero, all: bool) -> Facts<'a> {
         facts.races = desk.jobs.races.iter().map(|r| (r.name.clone(), r.fee, r.prize)).collect();
         facts.services = desk.jobs.depots.iter().map(|d| (d.service, d.name.clone())).collect();
         facts.cab = desk.stops.clone();
+        // A goal that only shows the way to a job of ours is left at any time.
+        let works = st.occupied.dives || st.occupied.works || desk.other_goal && desk.tracked.is_none() && desk.sent.is_none();
+        facts.tied = match () {
+            () if hero.car.is_some() => Some("Get out first.".into()),
+            () if works => Some("Finish what you are doing first.".into()),
+            () => None,
+        };
+        facts.cars = valet::rides(desk, st, hero);
+        facts.no_cars = valet::refusal(desk, st, hero);
+        let app = |a: &crate::wants::PhoneApp| App {
+            id: a.id.clone(),
+            name: a.name.clone(),
+            right: a.right.clone(),
+            note: a.note.clone(),
+            why: a.why.clone(),
+        };
+        facts.apps = st.apps.0.iter().map(app).collect();
     }
     facts
 }
@@ -143,6 +192,9 @@ fn carry_out(desk: &mut Desk, st: &mut Stage, hero: &Hero, order: Order) {
         Order::Abandon => story::abandon(desk, st),
         Order::Cab(n) => town::call(desk, st, hero, n),
         Order::SendCabAway => town::send_away(desk, st),
+        Order::App(id) => _ = st.opened.write(AppOpened { id }),
+        Order::PlayAgain(id) => again::start(desk, st, hero, id),
+        Order::Bring(car) => valet::call(desk, st, hero, car),
         Order::Save => {
             st.save.write(SaveRequest { load: false });
         }

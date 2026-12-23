@@ -26,10 +26,13 @@ mod gather;
 mod hands;
 mod lively;
 mod paint;
+mod plain;
 mod progress;
 mod tell;
 mod trial;
 mod walks;
+#[cfg(feature = "spans")]
+mod weigh;
 
 use bevy::prelude::*;
 use oc_air::plugin::Settles;
@@ -45,8 +48,8 @@ use opencity_bevy::{
     faults,
     game::{self, Game},
     headless,
-    join::solids::edit,
-    start,
+    join::{scenes::FilmsOff, solids::edit},
+    start, timetable,
 };
 use std::{path::PathBuf, process::ExitCode};
 
@@ -115,6 +118,10 @@ fn main() -> ExitCode {
     let (seconds, seed) = (number("--seconds", usual), number("--seed", 2.0) as u64);
     // A counted frame can take minutes.
     let counting = value("--steps").map_or(0, |s| s.split(',').count()) as f32 * 200.0;
+    if low {
+        plain::OWN.store(flag("--play"), std::sync::atomic::Ordering::Relaxed);
+        bevy::ecs::schedule::leave_out(plain::out);
+    }
     let mut app = App::new();
     app.set_error_handler(faults::handle);
     start::add_bare(&mut app, &assets, 1);
@@ -128,11 +135,22 @@ fn main() -> ExitCode {
         unsafe { std::env::remove_var("XDG_DATA_HOME") };
         app.insert_resource(oc_sound::wants::Muted);
     }
+    app.insert_resource(timetable::Never);
     start::add_game(&mut app, &assets, true, !own);
+    plain::strip(app.world_mut());
     app.insert_resource(oc_hud::wants::AtTitle(false));
     // An Amiga takes as long as it takes.
+    let at = value("--at").and_then(|v| v.split_once(',')).and_then(|(x, z)| Some(Vec2::new(x.parse().ok()?, z.parse().ok()?)));
     let limit = if amiga { 1e6 } else { 60.0 + seconds * 4.0 + counting };
-    app.add_plugins(headless::HeadlessPlugin { seconds, seed, fps: if between { fps / 2.0 } else { fps }, limit, out: None, brief: low });
+    app.add_plugins(headless::HeadlessPlugin {
+        seconds,
+        seed,
+        fps: if between { fps / 2.0 } else { fps },
+        limit,
+        out: None,
+        brief: low,
+        at,
+    });
     if !own {
         app.add_plugins(bot::BotPlugin { seed });
     }
@@ -158,11 +176,15 @@ fn main() -> ExitCode {
         // Everybody but the player moves in longer steps. Boats at their lines lie still until the player is close, and
         // aircraft that stand sleep at once.
         app.world_mut().resource_mut::<Moves>().sim.coarse = true;
+        // The emptiest city the settings offer, and never snow, whatever the file says. No sequences: they are made for the other renderer.
+        let mut settings = app.world_mut().resource_mut::<oc_hud::wants::Settings>();
+        (settings.auto, settings.quality, settings.snow) = (false, 0, 0);
+        app.insert_resource(FilmsOff(true));
         app.insert_resource(Asleep { moored: 40.0, coarse: 40.0, calm: 200.0, decks: 120.0 }).insert_resource(Settles(0.15));
         app.add_systems(First, patient.run_if(resource_added::<Town>));
     }
     // This renderer has its own people, and nothing is to be heard.
-    app.insert_resource(oc_figures::wants::Unseen).insert_resource(oc_sound::wants::Unheard);
+    app.insert_resource(oc_figures::wants::NoFigures).insert_resource(oc_sound::wants::Unheard);
     // The game then notes down what to paint instead of keeping a picture of its own. On low the map and the texts change
     // only every quarter of a second, as each change is painted and sent to the 3D card.
     let mut notes = HudNotes::default();
@@ -187,6 +209,11 @@ fn main() -> ExitCode {
     }
     progress::mark(&mut app);
     app.insert_resource(picture).add_systems(PostUpdate, gather::dress).add_systems(Last, draw::draw);
+    #[cfg(feature = "spans")]
+    if flag("--weigh") {
+        weigh::weigh(&mut app);
+        return ExitCode::SUCCESS;
+    }
     match app.run() {
         AppExit::Success => ExitCode::SUCCESS,
         AppExit::Error(code) => ExitCode::from(code.get()),

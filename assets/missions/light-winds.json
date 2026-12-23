@@ -1,0 +1,53 @@
+{
+  "id": "light-winds",
+  "name": "Light Winds",
+  "giver": "Wendeline Moor",
+  "giver_seed": 6179,
+  "about": "My instruments have gone out to sea. I forecast that they would stay on the quay. That should have warned me.",
+  "pays": 420,
+  "after": ["ground-school"],
+  "side": {
+    "who": "wendeline",
+    "hails": ["Wendeline: Excuse me! Is that wind? I need a second opinion!"],
+    "radio": { "low-tide": "Our weather is late today. Wendeline Moor is on the south quay, looking at the sea. It is winning." }
+  },
+  "start": [605.3, 400.0],
+  "people": {
+    "wendeline": { "name": "Wendeline", "seed": 6179, "at": [605.3, 403.0], "yaw": 1.5708, "does": "waits" }
+  },
+  "cars": {
+    "ski": { "name": "the jet ski", "model": "gannet_jetski", "paint": "#e2b93b", "at": [649.0, 412.6], "yaw": 1.5708 }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["wendeline"], "radius": 7.0, "text": "Talk to the woman with the wind sock.",
+      "lines": [
+        "Wendeline: Wendeline Moor. The weather, on the radio.",
+        "Remy: You said that it would be calm.",
+        "Wendeline: I say many things. I've been wrong for nineteen years. People set their watch by it.",
+        "Wendeline: Four instruments on corks. I tied them up in the calm. They're over there now.",
+        "Remy: Are they worth much?",
+        "Wendeline: They're the only ones who ever agreed with me."
+      ] },
+    { "goal": "enter", "car": "ski", "text": "Take the jet ski at the pontoon.",
+      "says": ["Wendeline: The jet ski belongs to the station! It's for the summer! They said I'd know when!"] },
+    { "goal": "collect", "car": "ski", "at": [[705.0, 380.0], [775.0, 330.0], [850.0, 390.0], [930.0, 330.0]], "radius": 7.0, "limit": 110.0,
+      "text": "Fish out the four instruments before the current has them.",
+      "says": [
+        "Wendeline: The red one first! That's pressure! I have enough of that!",
+        "Wendeline: They drift to the east! Or the west! No, east! I'm nearly sure!"
+      ] },
+    { "goal": "deliver", "car": "ski", "to": [661.0, 402.0], "radius": 10.0, "text": "Bring the instruments back to the pontoon." },
+    { "goal": "talk", "with": ["wendeline"], "radius": 7.0, "text": "Give Wendeline her instruments.",
+      "lines": [
+        "Wendeline: Four! And they all say the same thing!",
+        "Remy: Which is?",
+        "Wendeline: Wind. From the west. Since this morning.",
+        "Remy: So the instruments were right.",
+        "Wendeline: They always are. Then I go on the air, and by lunch it's different.",
+        "Remy: How does that happen?",
+        "Wendeline: I used to think that it was the sky. Now I think that it's personal."
+      ] }
+  ],
+  "thanks": "$n. I said on the air that you'd drown. You see? It works for people as well.",
+  "news": { "low-tide": "The weather found her instruments again. She promises rain. Bring the washing out." }
+}

@@ -15,6 +15,8 @@
   "after": ["completion-day"],
   "next": "fine-print",
   "start": [456.2, 92.0],
+  "no_cars": true,
+  "films": { "start": "nearly-six" },
   "people": {
     "neri": { "name": "Neri", "seed": 4201, "at": [456.2, 88.0], "yaw": 0.0, "does": "waits" },
     "tess": { "name": "Tess", "seed": 4501, "at": "hideout/sawgrass-tower/last door", "yaw": 3.1416, "does": "waits", "from": 7 },
@@ -102,7 +104,7 @@
         "Fairweather: Where to? It's all mine. Or it's all yours. That's what you have there.",
         "Fairweather: I had a speech for six o'clock. I'd rather give you this.",
         "Remy: It's a pen.",
-        "Fairweather: It's *the* pen. Do read the last page first. People never do."
+        "Fairweather: It's THE pen. Do read the last page first. People never do."
       ] }
   ],
   "thanks": "Take $n from the drawer, it's what we saved for lawyers. Now read the last page. Slowly.",

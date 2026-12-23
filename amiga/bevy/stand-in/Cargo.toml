@@ -9,7 +9,7 @@ publish = false
 [features]
 # Bevy's own meshes, images, asset handles, cameras and windows, which are data types and need no graphics card.
 scene = [
-    "dep:derive", "dep:wgpu-types", "real/std", "real/bevy_asset", "real/bevy_mesh", "real/bevy_image", "real/bevy_camera", "real/bevy_window", "real/bevy_log", "real/gamepad",
+    "dep:derive", "dep:wgpu-types", "dep:winit", "real/std", "real/bevy_asset", "real/bevy_mesh", "real/bevy_image", "real/bevy_camera", "real/bevy_window", "real/bevy_log", "real/gamepad",
 ]
 # Tells memory, time and geometry while the game runs.
 measure = ["scene", "real/debug"]
@@ -23,4 +23,5 @@ derive = { package = "bevy-stand-in-derive", path = "derive", optional = true }
 # Bevy's own `trace` wants a crate more; its systems tell all that is needed.
 bevy_ecs = { version = "=0.20.1", default-features = false, features = ["trace"], optional = true }
 tracing = { version = "0.1", default-features = false, features = ["std"], optional = true }
+winit = { path = "../no-winit", optional = true }
 wgpu-types = { version = "30", default-features = false, optional = true }

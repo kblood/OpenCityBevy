@@ -46,18 +46,23 @@ pub fn order(desk: &mut Desk, st: &mut Stage, hero: &Hero, order: &Order) {
         Order::TaxiShift => {
             if let Some(car) = hero.wheel() {
                 desk.work = Some(Work::Taxi { shift: Shift::new(desk.fares.clone()), car });
-                st.tell("Taxi shift", true);
+                st.answer("Taxi shift", true);
             }
         }
         Order::Race(n) => {
             let race = desk.jobs.races.get(*n).and_then(|c| Race::new(c.clone(), &desk.map));
             match race {
                 Some(race) => desk.work = Some(Work::Race { race, car: None, made: false }),
-                None => st.tell("The race is off tonight.", false),
+                None => st.answer("The race is off tonight.", false),
             }
         }
         Order::Service(service) => desk.sent = desk.jobs.depots.iter().position(|d| d.service == *service),
-        Order::StopWork => stop(desk, st, "You called it a day."),
+        Order::StopWork => {
+            if desk.work.is_some() {
+                st.answer("You called it a day.", false);
+            }
+            stop(desk, st, "");
+        }
         _ => {}
     }
 }
@@ -65,7 +70,9 @@ pub fn order(desk: &mut Desk, st: &mut Stage, hero: &Hero, order: &Order) {
 /// The one way out of side work.
 pub fn stop(desk: &mut Desk, st: &mut Stage, why: &str) {
     if desk.work.take().is_some() {
-        st.tell(why, false);
+        if !why.is_empty() {
+            st.tell(why, false);
+        }
         desk.troupe.dismiss(Job::Work, st.now());
     }
 }
@@ -193,7 +200,7 @@ fn race_on(desk: &mut Desk, st: &mut Stage, hero: &Hero, mut race: Race, mut car
     match race.step(sight) {
         Some(race::Event::Lined) => {
             if st.wallet.cash < race.course.fee {
-                st.tell(format!("The fee is ${}. Come back with money.", race.course.fee), true);
+                st.answer(format!("The fee is ${}. Come back with money.", race.course.fee), true);
                 return;
             }
             st.give(-race.course.fee, format!("{} entry", race.course.name));
@@ -307,7 +314,7 @@ fn depots(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
             desk.troupe.car(Job::Depot, new, st);
         }
 
-        let busy = desk.work.is_some() || desk.story.is_some();
+        let busy = desk.work.is_some() || desk.story.is_some() || desk.replay.is_some();
         let sent = desk.sent == Some(n);
         if busy {
             desk.sent = None;

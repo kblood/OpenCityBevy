@@ -1,0 +1,44 @@
+# House Contents by the front door, with Bastian and by road: the movers' van, the wire, the sideboard, the Skarv.
+wait 2
+tap backspace 3
+weather clear
+hour 14
+guard
+mission house-contents contents-insured/front hired-hands/bastian the-way-home/road
+wait 2
+shot start
+tap e
+onto 60 movers' van
+board dray_box 40
+onto 60 walk in at the front
+out
+# The map of the house knows nothing of the van, which stands between.
+place 81 -409 180
+shot front
+prowl show-home/heart run
+tap e
+reach 20 wire behind the painting
+shot painting
+prowl show-home/gate run
+onto 40 meet bastian
+onto 40 decide about the sideboard
+until menu 40
+shot bastian
+choose take the other end
+reach 5 other end of the sideboard
+walk 106 -409
+wait 8
+shot sideboard
+until nostars 200
+onto 60 get to the skarv
+board skarv_gt 40
+reach 10 shake off the guards
+shot guards-behind
+# Set down before the Corridor, with the guards' car left behind in Alderbank.
+hop 90 crane's garage
+hop 60 call crane
+shot garage
+won 90
+wait 3
+shot paid
+state

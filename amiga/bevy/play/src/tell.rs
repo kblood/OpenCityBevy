@@ -269,6 +269,13 @@ impl Slow {
         parts.sort_by(|a, b| b.1.total_cmp(&a.1));
         let parts: Vec<_> = parts.iter().take(12).map(|(name, s, _)| format!("{name} {:.1}", s * 1000.0)).collect();
         println!("warm turn {turn}: {:.1} ms: {}", sum * 1000.0, parts.join(", "));
+        let mut kept = bevy::spans::kept();
+        for (what, by) in [("kept", 0), ("rose the most by", 1)] {
+            kept.sort_by_key(|k| std::cmp::Reverse(if by == 0 { k.1 } else { k.2 as isize }));
+            let some: Vec<_> =
+                kept.iter().take(30).map(|k| format!("{} {}", k.0, if by == 0 { k.1 } else { k.2 as isize } / 1024)).collect();
+            println!("  KB {what}: {}", some.join(", "));
+        }
     }
     pub fn look(&mut self, frame: usize, wall: std::time::Duration) {
         if self.began == 0 {
@@ -306,7 +313,7 @@ impl Drop for Slow {
             let (all, n) = if by == 0 { (&mut first.clone(), early as f64) } else { (&mut all, late.max(1) as f64) };
             println!("\n| system, by {what} | ms a frame on the wall | on the processor | most on the processor |\n|---|---|---|---|");
             all.sort_by(|a, b| if by < 2 { b.1.1.total_cmp(&a.1.1) } else { b.1.2.total_cmp(&a.1.2) });
-            for (name, (s, c, most)) in all.iter().take(25) {
+            for (name, (s, c, most)) in all.iter().take(if cfg!(windows) { 2000 } else { 40 }) {
                 println!("| {name} | {:.3} | {:.3} | {most:.2} |", s / n, c / n);
             }
         }

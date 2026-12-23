@@ -1,7 +1,7 @@
 //! Draws the figures to PNG on the CPU, in the light of the game's midday, to judge shapes and poses without a window.
 //!
 //! `cargo run -p oc-figures --example sheet -- <picture> <out.png>`, where `<picture>` is one of `looks`, `close`, `acts`, `fights`, `walk`,
-//! `stairs`, `falls`, `rise`, `props`, `rides`, `driveby`, `water`, `boats`, `slopes`, `uniforms`, `pastimes`, `street`, `pavement`; or
+//! `stairs`, `falls`, `rise`, `props`, `rides`, `driveby`, `water`, `boats`, `slopes`, `uniforms`, `pastimes`, `street`, `pavement`, `wardrobe`, `faces`; or
 //! `bench` for the time 150 people take. `boats` puts them in the models of `assets/boats`, or of another folder named last, as
 //! far as they are there.
 
@@ -9,8 +9,11 @@ use glam::{Affine3A, Quat, Vec2, Vec3, Vec3Swizzles};
 use oc_city::collide::{Kind as Solid, Obb, World};
 use oc_figures::{
     acts::Doing,
+    body::near,
     figure::{Carries, Figure, Load, Now, Perch, Seat},
-    looks::{FieldDress, Kind, Looks},
+    looks::{Cut, FieldDress, Hat, HatShape, Kind, Legs, Looks, Top},
+    mirror::{View, picture},
+    more::{Beard, Feet, Frames, Mask, More, Tattoo},
     props::{IDS, prop},
     rig::{HIPS, SIDE, smooth},
     sculpt::{Batch, Sculpt, Shape, Skin},
@@ -232,6 +235,7 @@ impl Actor {
             load: self.load,
             pulled: self.pulled,
             target: self.target,
+            own: None,
             dt: DT,
             solids,
             cars: &[],
@@ -280,6 +284,58 @@ fn looks() -> Picture {
         g.put((i % 14) as usize, (i / 14) as usize, &a.batch(), Vec3::Y * 0.92, 4.0, if i % 3 == 2 { 2.6 } else { 0.55 });
     }
     g.picture
+}
+
+/// What only the player's wardrobe has, as its page shows it.
+fn wardrobe(view: View) -> Picture {
+    let base = Looks { hat: None, more: More::default(), ..Looks::new(Kind::Player, 0) };
+    let tee = Looks { top: Top::Tee, cloth: 0xc9ccd0, trim: 0xc9ccd0, ..base };
+    let hat = |shape| Some(Hat { shape, colour: 0x7a6a50, band: 0x2c323c });
+    let shirts = [
+        Looks {
+            more: More { tattoos: [Some(Tattoo::Bands), Some(Tattoo::Waves)], frames: Some((Frames::Round, 0x1c1c20)), ..tee.more },
+            ..tee
+        },
+        Looks {
+            top: Top::Tank,
+            more: More { tattoos: [Some(Tattoo::Full), Some(Tattoo::Vine)], frames: Some((Frames::Dark, 0x1c1c20)), ..tee.more },
+            ..tee
+        },
+        Looks { top: Top::Polo, cut: Cut::Mohawk, more: More { tattoos: [Some(Tattoo::Checks); 2], feet: Feet::High, ..tee.more }, ..tee },
+        Looks { top: Top::Sweater, cut: Cut::Sidecut, more: More { stripes: Some(0x2c5a7a), feet: Feet::Boots, ..tee.more }, ..tee },
+        Looks {
+            cut: Cut::Braids,
+            more: More { bib: true, feet: Feet::Sandals, frames: Some((Frames::Reading, 0x5a2a20)), ..tee.more },
+            ..tee
+        },
+        Looks {
+            cut: Cut::Topknot,
+            legs: Legs::Skirt,
+            more: More { long: true, frames: Some((Frames::Wide, 0x2f7f6b)), ..tee.more },
+            ..tee
+        },
+        Looks { top: Top::Swim, legs: Legs::Shorts, more: More { feet: Feet::Sandals, stripes: Some(0xe2c04c), ..tee.more }, ..tee },
+        Looks { hat: hat(HatShape::Bucket), more: More { pockets: true, beard: Some(Beard::Stubble), ..tee.more }, ..tee },
+        Looks { hat: hat(HatShape::Flat), more: More { beard: Some(Beard::Goatee), ..tee.more }, ..base },
+        Looks { hat: hat(HatShape::Brimmed), beard: true, more: More { beard: Some(Beard::Long), ..tee.more }, ..base },
+        Looks { more: More { mask: Some((Mask::Cloth, 0x9a3550)), beard: Some(Beard::Moustache), ..tee.more }, ..base },
+        Looks { cut: Cut::Bald, more: More { mask: Some((Mask::Knitted, 0x2c323c)), ..tee.more }, ..base },
+        Looks { more: More { mask: Some((Mask::Painted, 0xe9e2cf)), ..tee.more }, ..base },
+        Looks { more: More { beard: Some(Beard::Moustache), ..tee.more }, ..base },
+    ];
+    let (wide, high) = (112, 200);
+    let mut out = Picture::new(shirts.len() / 2 * wide * 2, high * 2, PAPER * 0.4);
+    for (i, looks) in shirts.iter().enumerate() {
+        for (k, yaw) in [0.45, if view == View::Head { 1.45 } else { 2.6 }].into_iter().enumerate() {
+            let dots = picture(&near(looks), yaw, wide, high, view);
+            let corner = (i % 7 * 2 + k, i / 7);
+            for (d, dot) in dots.chunks(4).enumerate().filter(|d| d.1[3] > 0) {
+                let at = (corner.1 * high + d / wide) * out.wide + corner.0 * wide + d % wide;
+                out.pixels[at] = Vec3::new(f32::from(dot[0]), f32::from(dot[1]), f32::from(dot[2])) / 255.0;
+            }
+        }
+    }
+    out
 }
 
 /// Four people large, from three sides.
@@ -820,7 +876,7 @@ fn boats(folder: &str) -> Picture {
                 a.at = hips;
                 a.doing = Doing::Sit;
                 let lean = if perch == Perch::Astride { 0.22 } else { 0.0 };
-                a.seat = Some(Seat { perch, hips, turn: own, hands: Some(hands), feet: feet.map(|f| hips + own * f), lean });
+                a.seat = Some(Seat { perch, hips, turn: own, hands: Some(hands), feet: feet.map(|f| hips + own * f), lean, bows: 0.0 });
                 a.step(&flat);
             }
         }
@@ -934,7 +990,7 @@ fn rides() -> Picture {
             let feet = [foot, to(peg * Vec3::new(-1.0, 1.0, 1.0))];
             let mut a = Actor::new(if column % 2 == 0 { Kind::Player } else { Kind::Criminal }, column as u32);
             let hands = [hand(1.0), hand(-1.0)];
-            a.seat = Some(Seat { perch: Perch::Sit, hips: to(seat), turn, hands: Some(hands), feet, lean });
+            a.seat = Some(Seat { perch: Perch::Sit, hips: to(seat), turn, hands: Some(hands), feet, lean, bows: 0.0 });
             a.play(0.6, &flat);
             let mut b = a.batch();
             bar(&mut b, hands[0], hands[1], 0.02);
@@ -1098,21 +1154,21 @@ fn pavement() -> Picture {
     // What, where, looking where to, how fast.
     let all = [
         (film(true), 2.0, 2.4, 0.5, 0.0),
-        (film(false), -2.1, 3.0, 2.3, 0.0),
+        (film(false), -3.6, 3.0, 2.3, 0.0),
         (Doing::Umbrella(3), 0.2, 4.6, 3.0, 1.3),
         (Doing::Umbrella(0), -1.6, 6.5, 0.2, 1.3),
-        (Doing::Guitar, 3.6, 6.2, 2.6, 0.0),
-        (film(true), 5.0, 8.5, 2.9, 0.0),
+        (Doing::Guitar, 5.2, 6.2, 2.6, 0.0),
+        (film(true), 2.6, 8.5, 2.9, 0.0),
         (Doing::Jog, 1.2, 8.0, 3.1, 2.8),
-        (Doing::Jog, -3.4, 10.0, 0.1, 2.8),
+        (Doing::Jog, -8.9, 10.0, 0.1, 2.8),
         (Doing::Move, 0.0, 10.5, 3.3, 3.7),
         (Doing::Umbrella(1), 2.6, 13.0, 3.1, 1.2),
         (Doing::Umbrella(2), -5.5, 15.0, 1.5, 0.0),
         (film(false), 6.0, 15.0, 3.6, 0.0),
         (Doing::Umbrella(3), -3.0, 43.0, 3.1, 1.3),
-        (Doing::Umbrella(2), 4.0, 48.0, 0.1, 1.3),
+        (Doing::Umbrella(2), -0.6, 48.0, 0.1, 1.3),
         (Doing::Move, 1.0, 46.0, 0.1, 1.3),
-        (Doing::Umbrella(1), 9.0, 60.0, 0.1, 0.0),
+        (Doing::Umbrella(1), 20.0, 60.0, 3.1, 0.0),
     ];
     for (i, (doing, x, z, yaw, speed)) in all.into_iter().enumerate() {
         let mut a = if doing == Doing::Jog { jogger(i as u32) } else { Actor::new(Kind::Civilian, i as u32 + 100) };
@@ -1282,6 +1338,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         "pastimes" => pastimes(),
         "street" => street(),
         "pavement" => pavement(),
+        "wardrobe" => wardrobe(View::Whole),
+        "faces" => wardrobe(View::Head),
         "bench" => {
             bench();
             return Ok(());

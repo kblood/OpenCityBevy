@@ -1,0 +1,159 @@
+# The look
+
+One small picture (180, 270 or 360 lines), 5 bits a colour, a 4 x 4 dither, corners that snap a little. All of that stays. This page
+says what was weak in it, what was added, and what each addition costs.
+
+## The ten weakest points before this round
+
+1. Night was one flat navy; the street lamps gave no pools and their bulbs no shine.
+2. No coloured light at night: twelve neon signs in the whole city, all on tower tops, and nothing glowed onto the street.
+3. Huge blank walls right beside the player.
+4. The ground was the same everywhere: empty squares, pavements and car parks without a lid, a drain or a stain.
+5. Rain only turned everything grey; no street looked wet or mirrored anything.
+6. Dusk was one pink wash without warm against cool.
+7. The day sky was flat, far towers were pale slabs, and there was hardly any haze over the sea.
+8. Water had scraps of foam strewn evenly, none at the quay, the piles or along hulls; at night it was black.
+9. Trees were the same still lumps; there was not one palm, and no wind.
+10. Roofs seen from the air were empty beige plates.
+
+## What there is now, and what it costs
+
+No render pass was added. "Draws" are draw calls more than before.
+
+| Addition | Where | Passes | Draws | Memory |
+|---|---|---|---|---|
+| Neon signs, tubes and pools of light from signs and shop windows | `signs::city`, `dress::bake_signs`, binding 7 of `Retro` | 0 | 0 | 4 MB texture (1024 x 1024 RGBA) |
+| Cone and halo of a street lamp | `citymesh::lamp`, `CONE` and `HALO` in retro.wesl | 0 | 0 | 8 vertices in the one lamp mesh |
+| Wet streets that mirror signs, lamps, cars and signals | `mirror()` in retro.wesl (1, 3 or 5 samples), streaks in sky.wesl | 0 | 0 | none; at most a few hundred quads in the frame's shapes |
+| Sky bands, round stars, sea haze, rays of a low sun (High) | `sky()`, `haze()` in the shared shader block | 0 | 0 | none |
+| Foam at walls and hulls, streaks of light on water | water.wesl | 0 | 0 | none |
+| Posters, paintings, pipes, fans, cables, awnings, roof machines, lids, stains, leaves | `src/dress.rs`, in the meshes of the chunks | 0 | 0 | three texture layers, 262 KB with mips; small things at most 420 faces (34 KB) a chunk |
+| Palms by the water and here and there | `citymesh::add_palm` | 0 | 0 | about 130 triangles each, in place of a tree |
+| Bullet marks | `Pool::hole`, shares the 320 marks | 0 | 0 | none; at most 4 a frame |
+| Exhaust, dust, spray, leaves | `wheels`, `wind`, share the 512 bits | 0 | 0 | a list of the crowns, 26 KB, and a map of the paving, 130 KB |
+| Shadows of people, animals and cars | `src/shade.rs`, `moving_shade()` in retro.wesl, binding 9 of `Retro`; the same in water.wesl, binding 3, for sand, jetties and decks | 0 | 0 | twice 2.8 KB sent a frame: 16 shapes of 32 x 32 bits |
+| Round, leafy tree crowns | `Builder::leaves`, `CROWN` in retro.wesl | 0 | 0 | 165 vertices a tree less than before |
+| Meadows: green and dry stretches, worn spots, flowers, blades that stand up (High) | `meadow()` in retro.wesl | 0 | 0 | none |
+| Glass that mirrors a street and the sky | `glazing()` in retro.wesl | 0 | 0 | none |
+| The bottom shining through shallow water | `bed_through()` in water.wesl | 0 | 0 | none |
+| Light on fur and feathers, small animals drawn larger far away | `look::furred`, `TAG_FUR`; `oc_wildlife::batch::grown` | 0 | 0 | none |
+| Panes of the bus shelters, timetables, a map; the two booths on the plaza with a machine for drinks, a board and an awning; bills on lock-ups | `oc_sky::signs::stops`, `art::street`, `join::shapes::bills` | 0 | 0 | none to speak of: the atlas of the signs now ends where it is used, about 1030 rows of 1024 |
+| Outlines (setting) | assets/sky/lines.wesl on the plate that lays the picture on the window | 0 | 0 | none: it stands in for the plain plate; five texel reads a window pixel |
+| Snow that falls | the mesh of the rain, `rain_at` in sky.wesl; `Kind::Snow` in `weather.rs` | 0 | 0 | none |
+| Snow that lies on ground, roofs, trees, parked cars and piers | `snow_on()` in retro.wesl, `citymesh::bake_roofs`, binding 10 of `Retro`; water.wesl | 0 | 0 | 4 MB texture (2048 x 2048 R8): how high the highest roof over a place is, so that none lies under it |
+| Tracks of wheels and feet in it, breath | `crates/oc-sky/src/snow.rs`, `winter` in its plugin, `MIST` in sky.wesl | 0 | 0 | 400 marks at most, in the frame's shapes |
+| Winter clothes | `Looks::in_winter_clothes` in `crates/oc-figures/src/looks.rs` | 0 | 0 | none: up to 10 triangles more a person |
+
+Bounds of the work each frame on the CPU: `wheels` runs seven times a second for the six nearest cars (two in Low); `wind` looks at
+96 trees ten times a second and only in wind; `holes` casts at most 12 rays a frame, and only when somebody shoots; `shade::cast` lays
+at most 16 things within 48 m on the ground, the nearest three every frame and a quarter of the others. `winter` runs ten times a second
+and only in the cold, for the seven nearest people and the three nearest cars; the marks they leave are drawn within 30 and 80 m.
+
+At night light brighter than 1 is toned down, so that lamps and torches on one spot do not burn the paving out. The dark under a thing
+that moves comes after that: before it, a street lamp took it away again.
+
+Without snow a pixel pays one comparison for it. Where it lies, a pixel that looks up reads one texel more and at most two noises, none
+where it lies thick on roofs, grass and pavements, and does without the meadow, the wear of the paving, the puddles and the mirror of a
+wet street, which it covers. The crown of a tree reads nothing for it: it is white by which way its leaves look.
+`scripts/play/snow-cost.txt` measures it. On High an RX 7900 XTX works 0.47 ms on a picture of the same street under a clear sky, 0.45 ms
+while it snows and 0.48 ms when snow lies (three runs of three readings each).
+
+Snow is nearly as bright as a picture can be, so its light is held back at the end: up to 0.80 (0.50 at night) it is as the sums say, and
+above that it comes near 0.97 (0.76) without reaching it. Its grain goes on it after that and is seen in full sun too. Street lamps burn
+by day while it snows; on snow they count a tenth then, on anything else a third.
+
+Civilians who come in the cold are dressed for it. Those who are there already change, and back after the thaw, one a frame, only when they
+are out of the picture or 80 m away.
+
+Light that lies on the picture as dots (`CONE`, `HALO`, the streaks of a wet street) goes through one rule, `melted()`: more dots, each
+less bright, with the same sum. Without blending a few full dots look like a grid.
+
+### The first picture
+
+A shader is built for the graphics card when something is first drawn with it, on a thread beside the game; until then Bevy leaves out
+what wears it. The driver keeps what it built, so this happens once, on the first start of a version that changed one. The game has
+four: `retro.wesl` for the city, people and cars, `sky.wesl`, `water.wesl` and `lines.wesl`. The loading screen stays until all are built
+(`src/warm.rs`), and at most 30 seconds after the city itself is there. So that they are asked for at once, something of each is drawn
+while the city loads: the land beyond the city, a quad without a size in the crates of the sky and the water, one dot behind the HUD.
+
+Rain, snow and the night are numbers for these four, so nothing is built when they come. A new material belongs into `WANTED` in
+`src/warm.rs` and needs something that is drawn from the start. What is built later all the same stands in the log ("a shader is built
+while the game runs") and in `smoke.json` under `shaders`; for one of the four the smoke run fails. `scripts/play/first-picture.txt`
+takes the very first picture; with `MESA_SHADER_CACHE_DISABLE=true` every start on Linux is a first one. After the start this costs a
+look at the length of a list for each picture.
+
+## The three quality steps
+
+| | Low | Middle | High |
+|---|---|---|---|
+| Fog and with it the city drawn | 70 % as far | normal | normal |
+| Small things seen to | 80 m | 125 m | 160 m |
+| Samples of a wet street's mirror | 1 | 3 | 5 |
+| Streaks of car lamps, signals, signs and quay lamps on wet ground and water | none | yes | yes |
+| Light in the air under street lamps and round their bulbs, glow of signs in the mirror | no | yes | yes |
+| Shadows of the clouds on land and water, uneven walls and pavements | no | yes | yes |
+| Leaves and crowns in the wind, finer waves | no | yes | yes |
+| Rays of a low sun | no | no | yes |
+| Things with a shadow of their own shape; the others have the round one | none | the nearest 8 | the nearest 16 |
+| Tufts and frayed edges of tree crowns; a street and the sky in glass; the bottom in the pixels of shallow water; light on fur | no | yes | yes |
+| Meadows with dry and worn stretches and flowers | no | yes | yes, and close by the grass stands up |
+| Cars that throw dust and spray | 2 | 6 | 6 |
+| Flakes of snow | 40 % | 70 % | all |
+| Edge of the snow that lies | by the grain of the picture under it | patches | patches |
+| Tracks in the snow, breath in the cold | no | yes | yes |
+| People in the street downtown at noon | 60 | 110 | 150 |
+| Cars that drive | 16 | 26 | 34 |
+| Parked cars at most; places in use | 95; about half | 160; all | 220; all |
+| Guests of beach, club, market and fair, in all and at one | 18, 12 | 30, 20 | 40, 26 |
+| Wild animals: groups, heads | 4, 17 | 6, 26 | 8, 34 |
+| Flocks that sit in trees and on wires | 3 | 6 | 8 |
+| Flocks of pigeons, gulls and herons in the city | 1 each | 3, 2, 2 | 3, 2, 2 |
+| Schools and single fish in open water | 2, 3 | 3, 4 | 4, 5 |
+
+The counts come from `oc_contract::Plenty`, which core copies from the settings. People of missions, side stories, police, rescue and
+army are never fewer. When the level falls, people and cars go only behind the camera or behind something solid, a few at a time and
+from 40 m on; guests of a place walk away; animals stay until the player is far off. When it rises, newcomers appear unseen too.
+
+**Auto** is the first choice of the quality in the settings and the one a new player has. It starts from Middle and goes by the time of
+the frames (`oc_hud::auto`): five seconds in a row on average 9 ms longer than wanted, and it goes one step down; forty in a row less
+than 4 ms longer, and it goes one step up. Wanted are 60 frames a second, or the player's own limit when that is lower. After a step
+eight seconds do not count, and a step up that has to be taken back within 90 s is tried again only after four times as long. The row
+in the settings says what it has come to, such as `Auto: Low`, and the next session starts there. Nothing changes in a menu, a film or
+behind another window, and never when the player has chosen a level. A settings file from before Auto keeps its level. Scripts, bots
+and smokes never change it by themselves. `scripts/play/quality.txt` compares the steps in one place.
+
+Outlines and dithering are settings of their own. A script sets them with `quality 0|1|2` and `lines on|off`.
+
+Streaks on wet ground end 45 m from the eye and get narrower towards it, so the signs of a row lie side by side; streaks on water go on.
+The cone of a street lamp fades nearer than 20 m and is gone at 6 m.
+
+Low pays for the one thing it has more than before, the light of signs on the ground, by looking up only grass twice.
+
+### Measured
+
+RX 7900 XTX, picture 640 x 360, the mean of five places (rain and night at the shops and in the street, day at the bay), in ms:
+
+| | Low | Middle | High | Middle with outlines | main before this round |
+|---|---|---|---|---|---|
+| Whole frame | 3.99 | 4.18 | 3.92 | 3.87 | 4.73 |
+| The card's part | 0.98 | 1.02 | 1.06 | 1.03 | 1.06 |
+
+The steps lie closer together than two runs of the same step do, so on this card their cost cannot be told apart: the processor sets the
+pace. main had other content and another load on the machine; the numbers say that this round is not slower, not that it is faster. What
+the steps save on a small card is still to be measured there.
+
+## The order in which the picture is made
+
+Everything reads one block of 29 rows (`oc_sky::wants::BLOCK`; the water the first 28); the last numbers of some rows are switches: `beam_dir.w` quality,
+`wet.w` outlines, `fall.w` the colour of photo mode. Whoever writes a row leaves the switch in it alone.
+
+1. The hour and the weather fill the rows, then the head lamps, the search light and the settings (`stage::show_world`).
+2. The murk under water goes over them last (`Veil::over` for the city and the sky, `Murk::dim` for the water).
+3. Each shader works out the light and the fog, then `finish()`: the colour of photo mode, then five bits with the dither.
+4. The outlines are drawn on the finished picture, on the window by `lines.wesl` and in a photo by `look::draw_lines`.
+
+With a switch at 0 its step returns the picture as it got it.
+
+`scripts/play/look-twelve.txt` takes twelve views and three of them in Low as well, to lay two versions side by side; what they are to
+show is in `docs/LOOK-REVIEW.md`. `scripts/play/look.txt` shows every weather at three hours in the same three places, each quality step and the outlines there with
+their frame times, telling places, the colours of photo mode, and what could be in somebody's way.

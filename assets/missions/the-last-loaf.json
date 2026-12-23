@@ -1,0 +1,79 @@
+{
+  "id": "the-last-loaf",
+  "name": "The Last Loaf",
+  "giver": "Hattie Quince",
+  "giver_seed": 8212,
+  "about": "On Fridays I cook for four people who don't get out. The boy who drives has fallen in love, and forgot what day it was. The soup won't wait.",
+  "asked_by": "hattie",
+  "pays": 90,
+  "after": ["short-measure"],
+  "start": [-482.5, -555.0],
+  "people": {
+    "hattie": { "name": "Hattie", "seed": 8212, "at": [-485.0, -555.0], "yaw": 1.5708, "does": "waits" },
+    "petty": { "name": "Nan Petty", "seed": 8270, "at": [-276.0, -309.0], "yaw": 0.0, "does": "waits", "from": 3 }
+  },
+  "cars": {
+    "van": { "name": "Hattie's van", "model": "carter_van", "paint": "#e8dcc0", "at": [-494.8, -590.2], "yaw": 1.5708 }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["hattie"], "text": "Talk to Hattie.",
+      "lines": [
+        "Hattie: Four dinners. Leek soup, and a loaf each. It's hot now. It won't be hot later.",
+        "Remy: Who gets them?",
+        "Hattie: The two brothers, the lady with the parrot, the man who says he isn't hungry. He is.",
+        "Hattie: And Nan Petty comes last. She'll want to pay. Let her.",
+        "Hattie: Not round the corners like that boy! He once delivered soup to the roof."
+      ] },
+    { "goal": "enter", "car": "van", "text": "Get into Hattie's van." },
+    { "goal": "collect", "car": "van", "at": [[-297.6, -540.0], [-330.0, -448.2], [-297.6, -372.0]], "radius": 9.0, "limit": 165.0, "shape": ["van", 0.5],
+      "text": "Bring three dinners to three doors while the soup's hot. No bumps.",
+      "says": [
+        "Hattie: The brothers don't speak to each other. Two spoons, one bowl. It's helping.",
+        "Hattie: If the parrot says something about me, it's not true."
+      ] },
+    { "goal": "talk", "with": ["petty"], "radius": 12.0, "text": "Bring the last dinner to Nan Petty, at her door across the Corridor.",
+      "lines": [
+        "Nan Petty: What do I owe? I pay for what I eat.",
+        "Remy: What do you usually pay?",
+        "Nan Petty: Four buttons. Here. That one's mother-of-pearl, so I want change.",
+        "Nan Petty: She puts them in the till, you know. I've seen her. She counts them, and nods."
+      ] },
+    { "goal": "take", "thing": "the tab book", "at": [-482.0, -553.0], "seconds": 4.0, "radius": 2.6,
+      "text": "Back to the shop. Hattie has left her tab book out, under the scale.",
+      "says": [
+        "Remy: Hattie. This goes back thirty years. Half the street's in here.",
+        "Hattie: Don't read it out. Some of them have gone up in the world."
+      ] },
+    { "goal": "talk", "with": ["hattie"], "radius": 7.0, "text": "Talk to Hattie about the book.",
+      "lines": [
+        "Hattie: Nine thousand, two hundred, and a jar of buttons. And the oven's dying.",
+        "Remy: Would they pay, if you asked?",
+        "Hattie: Some of them could. They've forgotten, that's all. It's easy to forget a loaf.",
+        "Hattie: Or it goes into the oven, while there's one. Walter would have. He'd have laughed.",
+        "Hattie: I can't do either by myself. I've stood here since four."
+      ] },
+    { "goal": "choice", "ask": "What becomes of the tab book?", "text": "Decide with Hattie.",
+      "picks": [
+        { "text": "Into the oven. Nobody owes you anything", "tag": "forgiven", "note": "There's a table before the shop now, and nobody pays for the soup.",
+          "news": { "low-tide": "The Kettle Corner Shop has burnt its tab book. By noon there were eleven cakes on the step, and a new oven door." } },
+        { "text": "Ask those who can. Politely. And buy an oven", "tag": "collected", "pays": 50, "note": "The street has paid for an oven. There are flowers on it.",
+          "news": { "low-tide": "If you once had a loaf from Hattie Quince and forgot to pay: she remembers, she isn't cross, and the oven costs nine thousand." } }
+      ] },
+    { "goal": "talk", "when": "forgiven", "with": ["hattie"], "radius": 7.0, "text": "Talk to Hattie.",
+      "lines": [
+        "Hattie: There. It burns well. It's all that butter on the pages.",
+        "Remy: How is it?",
+        "Hattie: Light. As if I'd put down a sack. I'd like to pick it up again, to be sure.",
+        "Hattie: Keep the buttons out. I'm fond of the buttons."
+      ] },
+    { "goal": "talk", "when": "collected", "with": ["hattie"], "radius": 7.0, "text": "Talk to Hattie.",
+      "lines": [
+        "Hattie: \"Dear Sir. In the wet winter you had bread.\" Is that polite?",
+        "Remy: Very.",
+        "Hattie: \"You had it for five months. I hope that it did you good.\"",
+        "Remy: They'll pay.",
+        "Hattie: And Nan Petty I'll cross out. She's paid. In mother-of-pearl."
+      ] }
+  ],
+  "thanks": "$n. And from now on you pay what I pay, here and wherever they know me. That's nearly everywhere there's flour."
+}

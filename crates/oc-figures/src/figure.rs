@@ -18,6 +18,11 @@ use glam::{Affine3A, Mat3, Quat, Vec2, Vec3, Vec3Swizzles};
 use oc_city::collide::World;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
+mod cabin;
+mod own;
+pub use cabin::{Cabin, LOCK, Wheel};
+pub use own::{EYE_IN_A_CAR, Own, RIM, WHEEL, WHEEL_LEANS, eye_over_the_hips};
+
 /// How somebody is on their seat. The names are those of the boat files.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Perch {
@@ -45,20 +50,21 @@ pub struct Seat {
     pub feet: [Vec3; 2],
     /// How far the back leans forward.
     pub lean: f32,
+    /// How far the head is bowed.
+    pub bows: f32,
+}
+
+/// How far somebody who sits bows their head by themselves.
+fn nods(lean: f32) -> f32 {
+    0.03 + 0.25 * lean.max(0.0)
 }
 
 impl Seat {
     /// In a car. `steer` is 1 for the wheel fully to the left, for the driver.
     pub fn car(hips: Vec3, turn: Quat, steer: Option<f32>) -> Seat {
         let to = |v: Vec3| hips + turn * v;
-        let hands = steer.map(|steer| {
-            SIDE.map(|side| {
-                let a = side * 1.15 - steer * 1.2;
-                let up = Quat::from_rotation_x(-0.5) * Vec3::Y;
-                to(Vec3::new(0.0, 0.29, 0.40) + (Vec3::X * a.sin() + up * a.cos()) * 0.17)
-            })
-        });
-        Seat { perch: Perch::Sit, hips, turn, hands, feet: SIDE.map(|s| to(Vec3::new(s * 0.12, -0.32, 0.52))), lean: -0.16 }
+        let hands = steer.map(|steer| cabin::USUAL.hands(steer * LOCK).map(to));
+        Seat { perch: Perch::Sit, hips, turn, hands, feet: SIDE.map(|s| to(Vec3::new(s * 0.12, -0.32, 0.52))), lean: -0.16, bows: 0.0 }
     }
 
     /// On a bench or a chair, with the feet on the ground at `at`.
@@ -66,11 +72,11 @@ impl Seat {
         let turn = Quat::from_rotation_y(yaw);
         let to = |v: Vec3| at + turn * v * size;
         let feet = SIDE.map(|s| to(Vec3::new(s * 0.12, 0.0, 0.40)));
-        Seat { perch: Perch::Sit, hips: to(Vec3::Y * BENCH), turn, hands: None, feet, lean: 0.02 }
+        Seat { perch: Perch::Sit, hips: to(Vec3::Y * BENCH), turn, hands: None, feet, lean: 0.02, bows: 0.0 }
     }
 
     /// Where the hips of this body are, and how it is turned. Those who stand stay upright while the boat rolls under them.
-    fn root(&self, size: f32) -> Affine3A {
+    pub fn root(&self, size: f32) -> Affine3A {
         if self.perch != Perch::Stand {
             return Affine3A::from_rotation_translation(self.turn, self.hips);
         }
@@ -100,6 +106,18 @@ fn box_grip(size: Vec3) -> Vec3 {
     Vec3::new(0.0, 0.1 * size.y, (0.15 - size.z / 2.0).min(0.0))
 }
 
+/// Both hands on something that somebody else draws: a fishing rod, a ball, a golf club, the stick of a machine.
+#[cfg_attr(feature = "game", derive(bevy::prelude::Component))]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Holds {
+    /// Where the left and the right palm are, from the feet: to the left, up and ahead, in metres.
+    pub hands: [Vec3; 2],
+    /// Closed round it, or flat against its sides.
+    pub fists: bool,
+    /// Bent over it, as with a golf club.
+    pub bent: bool,
+}
+
 /// Whether there are hands for a load meanwhile. It comes before any pastime.
 pub fn bears(doing: Doing) -> bool {
     doing.free() || matches!(doing, Doing::Talk | Doing::Flinch)
@@ -114,6 +132,7 @@ pub enum Load {
         middle: Vec3,
         hands: [Vec3; 2],
     },
+    Thing(Holds),
 }
 
 /// What the world says about a person right now.
@@ -137,6 +156,8 @@ pub struct Now<'a> {
     pub pulled: Option<[Vec3; 2]>,
     /// The feet of the person a blow is for.
     pub target: Option<Vec3>,
+    /// The picture is from their own eyes.
+    pub own: Option<Own>,
     pub dt: f32,
     pub solids: &'a World,
     /// Cars near a limp body.
@@ -222,6 +243,8 @@ pub struct Figure {
     armed: usize,
     crouch: f32,
     lean: f32,
+    /// How they sit in the car they are in: worked out once.
+    fits: Option<((Cabin, bool), cabin::Fit)>,
     lean_ahead: f32,
     lean_side: f32,
     last_yaw: f32,
@@ -242,6 +265,15 @@ pub struct Figure {
     shown: bool,
     life: f32,
     floor: f32,
+    /// A diver's tank and mask, over water and under it.
+    gear: Option<[Shape; 2]>,
+    /// The picture is from their own eyes: how, and the near shape for it.
+    own: Option<Own>,
+    headless: Option<Shape>,
+    /// 0 with the gun at ease, 1 with the eye behind it; and the room it has.
+    sights: f32,
+    room: f32,
+    leans_out: bool,
 }
 
 /// The names of the blows, in the order the fists and the tools know them.
@@ -306,6 +338,7 @@ impl Figure {
             armed: 1,
             crouch: 0.0,
             lean: 0.0,
+            fits: None,
             lean_ahead: 0.0,
             lean_side: 0.0,
             last_yaw: 0.0,
@@ -322,12 +355,27 @@ impl Figure {
             shown: false,
             life,
             floor: 0.0,
+            gear: None,
+            own: None,
+            headless: None,
+            sights: 0.0,
+            room: f32::INFINITY,
+            leans_out: false,
         }
     }
 
     /// New clothes on the same body in the same pose.
     pub fn dress(&mut self, looks: Looks) {
         (self.near, self.far, self.frame, self.looks) = (body::near(&looks), body::far(&looks), body::frame(&looks), looks);
+        self.gear = self.gear.take().map(|_| body::gear(&self.looks));
+        (self.headless, self.fits) = (None, None);
+    }
+
+    /// Puts the diving gear on, or takes it off.
+    pub fn dives(&mut self, on: bool) {
+        if on != self.gear.is_some() {
+            self.gear = on.then(|| body::gear(&self.looks));
+        }
     }
 
     pub fn triangles(&self) -> [usize; 2] {
@@ -356,6 +404,7 @@ impl Figure {
     pub fn update(&mut self, n: &Now) {
         self.life += n.dt;
         self.take_tool(n);
+        self.see(n);
         if n.doing == Doing::Limp && n.seat.is_none() {
             self.fall(n);
             return;
@@ -381,6 +430,7 @@ impl Figure {
         let at = n.at + self.shift * (1.0 - rise);
         let load = self.load(n);
         let ahead = if place == Place::Ground { self.face(n, load) } else { n.yaw };
+        let ahead = self.own_heading(n, load).unwrap_or(ahead);
         let yaw = ahead + self.twist * (1.0 - rise);
         let root = match n.seat {
             Some(seat) => seat.root(self.frame.size),
@@ -715,6 +765,8 @@ impl Figure {
             _ if let Some(load) = self.load(n) => match load {
                 Load::Box(_) => "bear",
                 Load::Body { .. } => "haul",
+                Load::Thing(h) if h.bent => "putt",
+                Load::Thing(_) => "bear",
             },
             _ if let Some(up) = self.rising.filter(|_| n.doing.free()) => up,
             Doing::Aim(_) | Doing::Fire(_) | Doing::Reload if n.seat.is_some() => "stand",
@@ -764,6 +816,9 @@ impl Figure {
         if let Some(up) = n.doing.aim() {
             self.aim_up += (up - self.aim_up) * if self.doing.aim().is_some() { ease(26.0, dt) } else { 1.0 };
         }
+        if let Some(up) = self.own_up(n) {
+            self.aim_up = up;
+        }
         if let (Some((from, way)), Some(seat)) = (n.gun, n.seat) {
             let back = seat.turn.inverse();
             let way = back * way;
@@ -795,10 +850,11 @@ impl Figure {
         let fist = poses().get(self.clip).hit.is_some() || self.clip.starts_with("guard");
         let holds = self.hold().is_some();
         let two = matches!(self.hold(), Some(Hold::Long | Hold::Bat));
-        let flat = matches!(load, Some(Load::Box(_))) || self.rising.is_some() || n.water.is_some();
+        let round = |fists: bool| matches!(load, Some(Load::Thing(h)) if h.fists == fists);
+        let flat = matches!(load, Some(Load::Box(_))) || round(false) || self.rising.is_some() || n.water.is_some();
         let open = flat || matches!(n.doing, Doing::HandsUp | Doing::Cower | Doing::Talk);
         for (i, g) in self.grip.iter_mut().enumerate() {
-            let grips = n.seat.is_some_and(|s| s.hands.is_some()) || matches!(load, Some(Load::Body { .. }));
+            let grips = n.seat.is_some_and(|s| s.hands.is_some()) || matches!(load, Some(Load::Body { .. })) || round(true);
             let closed = fist || grips || busy.grips(i) || if i == self.armed { holds } else { two || holds && n.doing.aim().is_some() };
             *g += (if closed {
                 1.0
@@ -819,8 +875,9 @@ impl Figure {
         let walk = smooth(speed / 1.3) * (1.0 - g.air);
         let (run, crouch) = (g.run * (1.0 - g.air), self.crouch);
         let jog = g.jog * run;
-        let aim = n.doing.aim().map(|_| self.aim_up);
         let load = self.load(n);
+        let own = self.holds_before_the_eye(n, load);
+        let aim = (own || n.doing.aim().is_some()).then_some(self.aim_up);
         let calm = (1.0 - walk) * (1.0 - g.air);
         let breath = (self.life * 1.7).sin() * 0.010;
         // A look about now and then.
@@ -879,7 +936,14 @@ impl Figure {
         let ride = |v: Vec3| at + carry * (v * f.size - from);
 
         let shoulder = |i: usize| at + whole[CHEST] * f.joint[ARM[i]];
-        let arms = if let Some(up) = aim {
+        // The same arms as their owner sees them come with a share of their own.
+        let mut shares = [0, 1].map(|i| k(acts::ARMS + i).clamp(0.0, 1.0));
+        let arms = if own {
+            let eye = at + whole[CHEST] * f.joint[HEAD] + whole[HEAD] * own::EYE * f.size;
+            let [left, right] = self.own_arms(n, eye, [shoulder(0), shoulder(1)], walk, run);
+            shares = [left.1, right.1];
+            [left.0, right.0]
+        } else if let Some(up) = aim {
             self.aim(up, &whole, at, [shoulder(0), shoulder(1)])
         } else if let Some(load) = load {
             let palms = match load {
@@ -893,15 +957,19 @@ impl Figure {
                     let down = smooth(1.0 - (self.takes - 1.0).abs());
                     [0, 1].map(|i| inverse.transform_point3(before[i].lerp(hands[i], down)))
                 }
+                Load::Thing(h) => h.hands,
             };
             [0, 1].map(|i| {
-                // The hand lies along the side of a box, and in one line with the arm that pulls.
+                // The hand lies along the side of a box or a ball, and in one line with the arm that pulls or holds on.
                 let (elbow, way) = match load {
                     Load::Box(_) => (Vec3::new(1.0, -0.2, -0.3), Vec3::new(0.0, -0.3, 1.0)),
                     Load::Body { .. } => (Vec3::new(0.6, -0.4, -1.0), palms[i] - shoulder(i)),
+                    Load::Thing(h) if h.fists => (Vec3::new(0.5, -1.0, -0.2), palms[i] - shoulder(i)),
+                    Load::Thing(_) => (Vec3::new(0.8, -1.0, -0.2), Vec3::new(0.0, 0.6, 1.0)),
                 };
                 let way = way.normalize_or(Vec3::Z);
-                let arm = self.arm(i, shoulder(i), palms[i] - way * f.palm, elbow * Vec3::new(SIDE[i], 1.0, 1.0), 0.0);
+                let deep = if matches!(load, Load::Thing(_)) { self.grasp(i) } else { f.palm };
+                let arm = self.arm(i, shoulder(i), palms[i] - way * deep, elbow * Vec3::new(SIDE[i], 1.0, 1.0), 0.0);
                 Arm { hand: Quat::from_rotation_arc(arm.lower * Vec3::NEG_Y, way) * arm.lower, ..arm }
             })
         } else if self.busy == Doing::Guitar {
@@ -947,7 +1015,7 @@ impl Figure {
         };
         for (i, arm) in arms.into_iter().enumerate() {
             let swung = self.swing(i, walk, run, &whole[CHEST]);
-            let share = k(acts::ARMS + i).clamp(0.0, 1.0);
+            let share = shares[i];
             let mix = |a: Quat, b: Quat| if share >= 1.0 { b } else { a.slerp(b, share) };
             whole[ARM[i]] = mix(swung.upper, arm.upper);
             whole[ARM[i] + 1] = mix(swung.lower, arm.lower);
@@ -996,7 +1064,7 @@ impl Figure {
             // The stock against the shoulder, the barrel under the eye.
             shoulder[1] + whole[CHEST] * Vec3::new(0.055, 0.015, 0.065) * s + ahead * (prop.stock - kick * 0.12) - over * 0.045
         } else {
-            let eye = chest + whole[CHEST] * f.joint[HEAD] + whole[HEAD] * Vec3::new(0.0, 0.165, 0.09) * s;
+            let eye = chest + whole[CHEST] * f.joint[HEAD] + whole[HEAD] * own::EYE * s;
             eye - Vec3::X * 0.035 * s + ahead * (0.37 * s - kick * 0.16) - over * 0.075
         };
         let gun = pointing(ahead, over);
@@ -1167,7 +1235,7 @@ impl Figure {
         let banks = if seat.perch == Perch::Astride { self.lean_side } else { 0.0 };
         whole[HIPS] = turned(lean * 0.7, 0.0, 0.4 * banks);
         whole[CHEST] = turned(lean + breath + slump + back, 0.0, side + 0.4 * slump + banks);
-        whole[HEAD] = turned(if limp { 0.95 } else { 0.03 + 0.25 * lean.max(0.0) + nod }, 0.6 * banks, 0.4 * slump + 0.3 * banks);
+        whole[HEAD] = turned(if limp { 0.95 } else { nods(lean) + seat.bows + nod }, 0.6 * banks, 0.4 * slump + 0.3 * banks);
 
         let gun = n.gun.filter(|_| self.hold().is_some_and(Hold::gun)).map(|(from, _)| (to(from), self.aim_way));
         if let Some((from, way)) = gun
@@ -1178,7 +1246,9 @@ impl Figure {
             let out = if from.x.abs() > 0.3 { -0.26 * from.x.signum() } else { 0.0 };
             let aside = Quat::from_rotation_z(out);
             whole[HIPS] = Quat::from_rotation_z(0.4 * out) * turned(lean * 0.7, 0.20 * turn, 0.0);
-            whole[CHEST] = aside * turned(0.04 + back - 0.25 * up, (0.45 * turn).clamp(-0.95, 0.95), side);
+            // Those who lie back under a low roof stay there.
+            let low = (lean + 0.16).min(0.0);
+            whole[CHEST] = aside * turned(0.04 + low + back - 0.25 * up, (0.45 * turn).clamp(-0.95, 0.95), side);
             whole[HEAD] = aside.slerp(Quat::IDENTITY, 0.6) * turned(-up, (0.95 * turn).clamp(-1.75, 1.75), 0.0);
         }
         whole[SPINE] = whole[HIPS].slerp(whole[CHEST], 0.5);
@@ -1276,11 +1346,13 @@ impl Figure {
     /// The end of the barrel in the world, for the flash.
     pub fn muzzle(&self) -> Option<Vec3> {
         let (_, prop) = self.tool.as_ref()?;
-        prop.hold.gun().then(|| self.tool_place().transform_point3(prop.tip))
+        prop.hold.gun().then(|| self.tool_place().transform_point3(prop.tip) + self.moved_to_the_eye())
     }
 
     pub fn draw(&self, near: bool, out: &mut Batch) {
-        let shape = if near { &self.near } else { &self.far };
+        let own = self.own.and(self.headless.as_ref());
+        let shape = own.unwrap_or(if near { &self.near } else { &self.far });
+        let first = out.positions.len();
         let mut skin: [Affine3A; BONES] = std::array::from_fn(|i| self.bones[i] * Affine3A::from_translation(-self.frame.rest[i]));
         if near {
             for (arm, g) in ARM.into_iter().zip(self.grip) {
@@ -1291,6 +1363,12 @@ impl Figure {
             }
         }
         out.skinned(shape, &skin);
+        if near
+            && own.is_none()
+            && let Some(gear) = &self.gear
+        {
+            out.skinned(&gear[usize::from(self.swim.under())], &skin);
+        }
         if near && let Some((_, prop)) = &self.tool {
             out.stiff(&prop.shape, &self.tool_place());
         }
@@ -1302,6 +1380,10 @@ impl Figure {
         }
         if let Some((c, shape)) = &self.parcel {
             out.stiff(shape, &self.parcel_place(c.size));
+        }
+        if own.is_some() {
+            let by = self.moved_to_the_eye();
+            out.positions[first..].iter_mut().for_each(|p| *p = (Vec3::from(*p) + by).to_array());
         }
         if self.floor > f32::MIN {
             let (at, ahead, half) = match &self.limp {

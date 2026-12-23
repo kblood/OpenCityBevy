@@ -13,6 +13,63 @@ pub const BLUE: Ink = [110, 160, 255, 255];
 pub const PANEL: Ink = [12, 14, 24, 205];
 pub const DARK: Ink = [10, 11, 18, 255];
 
+/// How the player wants to see things. Another manner needs the whole picture drawn anew.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Manner {
+    /// Bright letters, dark panels, a white edge round marks.
+    pub contrast: bool,
+    /// 0 as they are, 1 for eyes that mix up red and green, 2 for those that mix up blue and yellow.
+    pub colours: usize,
+    /// Behind spoken lines: 0 nothing, 1 the usual panel, 2 a solid one.
+    pub back: usize,
+}
+impl Default for Manner {
+    fn default() -> Manner {
+        Manner { contrast: false, colours: 0, back: 1 }
+    }
+}
+
+/// Colours that mean something and what they become for both kinds of colour-blind eyes: they differ in lightness, too.
+const FOR_EYES: [([u8; 3], [u8; 3], [u8; 3]); 10] = [
+    ([239, 84, 74], [240, 90, 0], [226, 32, 62]),
+    ([126, 224, 140], [104, 214, 240], [184, 255, 178]),
+    ([110, 160, 255], [84, 110, 255], [60, 120, 226]),
+    ([255, 190, 74], [255, 232, 112], [255, 158, 70]),
+    // The marks: enemy, shop, garage, mission, car, find.
+    ([252, 80, 80], [240, 90, 0], [226, 32, 62]),
+    ([143, 209, 106], [104, 214, 240], [184, 255, 178]),
+    ([242, 79, 208], [226, 160, 226], [242, 79, 208]),
+    ([239, 188, 101], [255, 232, 112], [255, 158, 70]),
+    ([79, 209, 255], [150, 170, 255], [60, 120, 226]),
+    ([72, 214, 178], [214, 240, 255], [120, 214, 140]),
+];
+
+impl Manner {
+    fn ink(&self, ink: Ink) -> Ink {
+        let [r, g, b, cover] = ink;
+        let rgb = [r, g, b];
+        if self.contrast {
+            let to = |v: u8, cover| [v, v, v, cover];
+            if rgb == [PANEL[0], PANEL[1], PANEL[2]] {
+                return to(0, 255);
+            }
+            if ink == DIM {
+                return WHITE;
+            }
+            if ink == FAINT {
+                return to(170, 255);
+            }
+        }
+        if self.colours > 0
+            && let Some(row) = FOR_EYES.iter().find(|row| row.0 == rgb)
+        {
+            let [r, g, b] = if self.colours == 1 { row.1 } else { row.2 };
+            return [r, g, b, cover];
+        }
+        ink
+    }
+}
+
 /// From one line of text to the next.
 pub const LINE: i32 = 10;
 
@@ -272,13 +329,22 @@ pub struct Canvas {
     pub dirty: Option<(usize, usize)>,
     /// Nothing is drawn outside this area.
     pub within: Option<Area>,
+    pub manner: Manner,
     /// When there, everything is noted here and nothing painted.
     pub orders: Option<Vec<Order>>,
 }
 
 impl Canvas {
     pub fn new(width: usize, height: usize) -> Canvas {
-        Canvas { width, height, dots: vec![0; width * height * 4], dirty: Some((0, height)), within: None, orders: None }
+        Canvas {
+            width,
+            height,
+            dots: vec![0; width * height * 4],
+            dirty: Some((0, height)),
+            within: None,
+            manner: Manner::default(),
+            orders: None,
+        }
     }
 
     /// One without dots, which only notes what to paint.
@@ -343,19 +409,47 @@ impl Canvas {
         if ink[3] == 0 {
             return;
         }
+        let ink = if self.manner == Manner::default() { ink } else { self.manner.ink(ink) };
         if let Some((x0, x1, y0, y1)) = self.clip(a) {
-            if let Some(orders) = &mut self.orders {
-                let a = Area::new(x0 as i32, y0 as i32, (x1 - x0) as i32, (y1 - y0) as i32);
-                match orders.last_mut() {
-                    // Drawings come dot by dot.
-                    Some(Order::Rect(l, i)) if *i == ink && (l.y, l.h, l.x + l.w) == (a.y, a.h, a.x) => l.w += a.w,
-                    _ => orders.push(Order::Rect(a, ink)),
-                }
+            if self.orders.is_some() {
+                self.note(Area::new(x0 as i32, y0 as i32, (x1 - x0) as i32, (y1 - y0) as i32), ink);
                 return;
             }
             for y in y0..y1 {
                 for d in self.dots[(y * self.width + x0) * 4..(y * self.width + x1) * 4].chunks_exact_mut(4) {
                     Canvas::blend(d, ink);
+                }
+            }
+        }
+    }
+
+    fn note(&mut self, a: Area, ink: Ink) {
+        let Some(orders) = &mut self.orders else { return };
+        match orders.last_mut() {
+            // Drawings come dot by dot.
+            Some(Order::Rect(l, i)) if *i == ink && (l.y, l.h, l.x + l.w) == (a.y, a.h, a.x) => l.w += a.w,
+            _ => orders.push(Order::Rect(a, ink)),
+        }
+    }
+
+    /// Puts a dot of a picture where [`Canvas::touch`] was before, whatever is there.
+    pub fn put(&mut self, x: usize, y: usize, ink: Ink) {
+        if self.orders.is_some() {
+            self.note(Area::new(x as i32, y as i32, 1, 1), ink);
+            return;
+        }
+        let to = (y * self.width + x) * 4;
+        self.dots[to..to + 4].copy_from_slice(&ink);
+    }
+
+    /// Copies a picture; its see-through dots leave what is there.
+    pub fn picture(&mut self, x: i32, y: i32, m: &crate::pages::Picture) {
+        let Some((x0, x1, y0, y1)) = self.clip(Area::new(x, y, m.wide as i32, m.high as i32)) else { return };
+        for row in y0..y1 {
+            for column in x0..x1 {
+                let from = ((row as i32 - y) as usize * m.wide + (column as i32 - x) as usize) * 4;
+                if let Some(&[r, g, b, cover]) = m.dots.get(from..from + 4).filter(|d| d[3] > 0) {
+                    self.put(column, row, [r, g, b, cover]);
                 }
             }
         }
@@ -371,6 +465,7 @@ impl Canvas {
     fn write(&mut self, x: i32, y: i32, text: &str, scale: i32, ink: Ink, grow: i32) {
         let room = self.within.unwrap_or(self.whole());
         if let Some(orders) = &mut self.orders {
+            let ink = self.manner.ink(ink);
             orders.push(Order::Text { x, y, text: text.into(), scale, ink, grow, room });
             return;
         }

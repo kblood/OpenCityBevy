@@ -1,0 +1,50 @@
+{
+  "id": "soft-landing",
+  "name": "Soft Landing",
+  "giver": "Philippa Crane",
+  "giver_seed": 6204,
+  "about": "There's a helicopter on the apron, and a white van like all white vans. One of them gets us home. I've been told to choose bravely. So you do it.",
+  "call": [
+    "Crane: Have you ever flown a helicopter?",
+    "Remy: I've flown a plane.",
+    "Crane: I'm told that it's the same, only in every direction.",
+    "Crane: The airstrip, on the apron. I'm the one who isn't standing under it."
+  ],
+  "pays": 320,
+  "after": ["second-chair"],
+  "side": {},
+  "start": [-812.0, 24.0],
+  "people": {
+    "crane": { "name": "Crane", "seed": 6204, "at": [-809.0, 24.0], "yaw": -1.5708, "does": "waits" }
+  },
+  "cars": {
+    "kestrel": { "name": "the grey helicopter", "model": "kestrel_heli", "paint": "#8c9298", "at": [-820.0, 0.0], "yaw": -1.5708 },
+    "van": { "name": "the white van", "model": "tolvan_box", "paint": "#e9e9e4", "at": [-716.0, -18.0], "yaw": 1.5708, "spare": true }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["crane"], "radius": 7.0, "text": "Talk to Crane on the apron.",
+      "lines": [
+        "Crane: It belongs to a dentist. A real one, this time. He flies on Sundays.",
+        "Remy: What does he pay for the insurance?",
+        "Crane: Everything he earns. I wrote the policy. I wrote it about people like us.",
+        "Crane: Take it up once, and put it down where it was. Gently. He has a drill."
+      ] },
+    { "goal": "enter", "car": "kestrel", "text": "Get into the grey helicopter." },
+    { "goal": "go", "car": "kestrel", "to": [-420.0, 0.0], "radius": 110.0, "level": [35.0, 320.0], "text": "Fly it to the edge of the city.",
+      "says": ["Crane: Up! That's up! Well done! Now some of the other directions!"] },
+    { "goal": "deliver", "car": "kestrel", "to": [-820.0, 0.0], "radius": 30.0, "level": [-1.0, 4.0], "shape": ["kestrel", 0.4], "text": "Put the helicopter down on the apron again.",
+      "says": ["Crane: And now down. Slowly. I'm looking through my fingers."] },
+    { "goal": "choice", "ask": "The way home with the wages", "text": "Decide how to get away.",
+      "picks": [
+        { "text": "By air", "tag": "air", "note": "Over everything, in two minutes. If you can put it down on the pad by the bay." },
+        { "text": "In the white van", "tag": "road", "note": "Slow, dull, and right across the city. Nobody can fall off it." }
+      ] },
+    { "goal": "talk", "with": ["crane"], "radius": 30.0, "text": "Talk to Crane.",
+      "lines": [
+        "Crane: Good. Then it's settled. I've made us sandwiches for the day.",
+        "Remy: For a robbery?",
+        "Crane: In nine hundred reports, nobody ever had lunch. I think that's where it goes wrong."
+      ] }
+  ],
+  "thanks": "$n. The dentist says that the seat is lower than before. I have opened a file."
+}

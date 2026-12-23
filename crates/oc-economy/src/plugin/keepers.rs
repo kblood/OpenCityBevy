@@ -32,6 +32,31 @@ impl Default for Staff {
     }
 }
 
+/// Whether the player came all at once: by a cab, a loaded game or a sleep. For a moment then people may simply be there.
+#[derive(Default)]
+pub(super) struct Arrival {
+    at: Vec2,
+    hour: f32,
+    until: f64,
+}
+impl Arrival {
+    fn sudden(&mut self, at: Vec2, clock: &Clock) -> bool {
+        let slept = (0.3..23.9).contains(&(clock.hour - self.hour).rem_euclid(24.0));
+        if slept || self.at.distance(at) > 20.0 {
+            // The stalls are looked over only twice a second.
+            self.until = clock.seconds + 2.0;
+        }
+        (self.at, self.hour) = (at, clock.hour);
+        clock.seconds < self.until
+    }
+}
+
+/// Whether that is well behind the camera.
+fn unseen(view: &View, at: Vec2) -> bool {
+    let to = at - flat(view.eye);
+    to.length() > 4.0 && to.normalize().dot(flat(view.forward).normalize_or_zero()) < 0.4
+}
+
 fn seed(shop: usize, count: u32) -> u32 {
     (shop as u32 + 1).wrapping_mul(7_919).wrapping_add(count.wrapping_mul(104_729))
 }
@@ -40,15 +65,22 @@ fn seed(shop: usize, count: u32) -> u32 {
 pub(super) fn staff(
     mut commands: Commands,
     mut staff: ResMut<Staff>,
-    (clock, town, end): (Res<Clock>, Res<Town>, Res<wants::StoryEnd>),
+    (clock, town, view, end, stalls): (Res<Clock>, Res<Town>, Res<View>, Res<wants::StoryEnd>, Res<wants::Stalls>),
     player: Query<&Body, With<Player>>,
     owners: Query<(&Owner, Has<Dead>)>,
     mut make: MessageWriter<MakePerson>,
+    mut arrival: Local<Arrival>,
 ) {
     let Ok(me) = player.single() else { return };
+    let sudden = arrival.sudden(flat(me.at), &clock);
     for (i, (shop, post)) in SHOPS.iter().zip(&mut staff.posts).enumerate() {
         let d = shop.counter.distance(flat(me.at));
-        let open = shop.open(clock.hour) && end.0.shuts(shop.kind).is_none();
+        let stall = shop.kind.is_stall();
+        let open = shop.open(clock.hour) && end.0.shuts(shop.kind).is_none() && (!stall || stalls.0.contains(&shop.id));
+        // Nobody appears at a stall in front of the player: one sees it from far away.
+        let (near, comes, leaves) = if stall { (18.0, 130.0, 160.0) } else { (0.0, COMES, LEAVES) };
+        // Nor vanishes there when it closes.
+        let shuts = if stall { 60.0 } else { 25.0 };
         if let Some(keeper) = post.keeper {
             match owners.get(keeper) {
                 // Just asked for, core has not made them yet; or gone without us.
@@ -63,7 +95,7 @@ pub(super) fn staff(
                     }
                     let ours = owner.0 == OWNER;
                     let busy = post.stickup.unfinished() && !dead;
-                    if d > LEAVES && !busy || d > TOO_FAR || (!open && d > 25.0 && !busy && !dead) {
+                    if d > leaves && !busy || d > TOO_FAR || (!open && d > shuts && !busy && !dead) {
                         if ours {
                             commands.entity(keeper).despawn();
                         }
@@ -75,12 +107,12 @@ pub(super) fn staff(
         }
         post.stickup.wait(clock.dt, shop.kind.till());
         if let Some(since) = post.dead_since {
-            if clock.seconds - since < MOURNING || d < COMES {
+            if clock.seconds - since < MOURNING || d < comes {
                 continue;
             }
             *post = Post { count: post.count + 1, stickup: post.stickup.again(), ..default() };
         }
-        if open && d < COMES {
+        if open && d < comes && (d >= near || sudden || d > 3.0 && unseen(&view, shop.keeper)) {
             let entity = commands.spawn_empty().id();
             let (at, yaw) = (grounded(&town, shop.keeper), shop.keeper_yaw());
             make.write(MakePerson { entity, owner: OWNER, role: Role::Shopkeeper, seed: seed(i, post.count), at, yaw });
@@ -102,13 +134,14 @@ pub(super) fn stickups(
     mut out: Out,
 ) {
     let Ok((me, body, _, _, seated, down)) = player.single() else { return };
-    let shots: Vec<Vec3> = alarms.read().filter(|a| matches!(a.kind, AlarmKind::Gunshot | AlarmKind::Blast)).map(|a| a.at).collect();
-    let threat = held.aiming && !held.weapon.is_empty() && seated.is_none() && !down && pressed.focus == Focus::Game;
+    let shots: Vec<(Vec3, f32)> =
+        alarms.read().filter(|a| matches!(a.kind, AlarmKind::Gunshot | AlarmKind::Blast)).map(|a| (a.at, a.reach.min(20.0))).collect();
+    let threat = held.threatens() && seated.is_none() && !down && pressed.focus == Focus::Game;
     for (i, (shop, post)) in SHOPS.iter().zip(&mut staff.posts).enumerate() {
         let Some(keeper) = post.keeper else { continue };
         let Ok((keeper_body, mut act, mut walk, dead)) = keepers.get_mut(keeper) else { continue };
         let distance = shop.counter.distance(flat(body.at));
-        if shots.iter().any(|s| s.distance(keeper_body.at) < 20.0) {
+        if shots.iter().any(|s| s.0.distance(keeper_body.at) < s.1) {
             post.scared_until = clock.seconds + SCARED;
         }
         let chest = keeper_body.at + Vec3::Y * 1.35;

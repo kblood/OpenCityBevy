@@ -1,0 +1,93 @@
+# Sorrel End Farm to look at: the way in, how the wheels of six ordinary cars stand on the road, and each kind of animal from near.
+# The work is in farm-work, farm-sheep, farm-field and farm-milk, the evening and the angry ones in farm-night.
+#   node scripts/smoke.mjs --play scripts/play/farm.txt --out test-results/farm
+hour 9
+weather clear
+# The road from the city, with its sign
+place -600 420.2 270
+wait 2
+shot 01-sign
+place -690 420.2 270
+wait 2
+shot 02-arch
+place -711 416.8 180
+reads 4 read the board
+tap e
+reads 4 work for anybody
+shot 03-board
+place -776 412 290
+wait 2
+shot 04-yard
+state
+
+# Six ordinary cars in a row on the farm's road: no tyre in the ground, none above it
+set car -625 420.2 90 mote_hatch
+set car -636 420.2 90 halden_suv
+set car -647 420.2 90 skarv_gt
+set car -658 420.2 90 harrow_pickup
+set car -669 420.2 90 dray_box
+set car -680 420.2 90 fire_engine
+wait 2
+place -625 425.2 180
+face -625 0.4 420.2 1
+shot 10-wheels-mote-hatch
+place -636 425.2 180
+face -636 0.4 420.2 1
+shot 11-wheels-halden-suv
+place -647 425.2 180
+face -647 0.4 420.2 1
+shot 12-wheels-skarv-gt
+place -658 425.2 180
+face -658 0.4 420.2 1
+shot 13-wheels-harrow-pickup
+place -669 426.4 180
+face -669 0.4 420.2 1
+shot 14-wheels-dray-box
+place -680 426.4 180
+face -680 0.4 420.2 1
+shot 15-wheels-fire-engine
+sweep
+
+# Each kind from near. The geese come for whoever stands there, the bull is last
+animal cow 4.5
+animal cow
+shot 20-cow
+animal calf 3.5
+animal calf
+shot 21-calf
+animal donkey 4
+animal donkey
+shot 22-donkey
+animal goat 3
+animal goat
+shot 23-goat
+animal pig 3
+animal pig
+shot 24-pig
+animal sheep 3
+animal sheep
+shot 25-sheep
+animal dog 2.6
+animal dog
+shot 26-dog
+animal cat 2.2
+animal cat
+shot 27-cat
+animal hen 2.2
+animal hen
+shot 28-hen
+animal rooster 2.2
+animal rooster
+shot 29-rooster
+animal duck 3
+animal duck
+shot 30-duck
+animal goose 3
+animal goose
+shot 31-goose
+animal bull 7
+animal bull
+shot 32-bull
+place -776 412 290
+heal
+state

@@ -36,6 +36,31 @@ pub struct Shape {
     pub faces: Vec<[u16; 3]>,
 }
 
+impl Shape {
+    /// The same without the faces that hang on this bone, even by one corner.
+    pub fn without(&self, bone: usize) -> Shape {
+        let on = |i: u16| {
+            let Skin { a, b, w } = self.verts[usize::from(i)].skin;
+            usize::from(if w < 0.5 { a } else { b }) == bone
+        };
+        let faces: Vec<[u16; 3]> = self.faces.iter().filter(|f| !f.iter().any(|i| on(*i))).copied().collect();
+        let mut place = vec![u16::MAX; self.verts.len()];
+        let mut verts = Vec::new();
+        let faces = faces.into_iter().map(|f| {
+            f.map(|i| {
+                let to = &mut place[usize::from(i)];
+                if *to == u16::MAX {
+                    *to = verts.len() as u16;
+                    verts.push(self.verts[usize::from(i)]);
+                }
+                *to
+            })
+        });
+        let faces = faces.collect();
+        Shape { verts, faces }
+    }
+}
+
 /// One slice of a tube: its middle, half width and half depth, and how it hangs on the bones.
 #[derive(Clone, Copy, Debug)]
 pub struct Ring {

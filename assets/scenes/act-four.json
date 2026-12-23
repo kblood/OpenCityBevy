@@ -1,0 +1,51 @@
+{
+  "id": "act-four",
+  "music": "score_low",
+  "cast": {
+    "first": { "car": "army_scout", "paint": "#7d866a" },
+    "truck": { "car": "army_truck", "paint": "#7d866a" },
+    "tracked": { "car": "army_tracked", "paint": "#7d866a" },
+    "last": { "car": "army_truck", "paint": "#7d866a" },
+    "left": { "car": "army_truck", "paint": "#7d866a" },
+    "right": { "car": "army_truck", "paint": "#7d866a" },
+    "captain": { "seed": 5603, "coat": "#5f6b4a", "legs": "#4c563c", "hat": "#4c563c" },
+    "a": { "seed": 5611, "coat": "#5f6b4a", "legs": "#4c563c", "hat": "#4c563c" },
+    "b": { "seed": 5612, "coat": "#5f6b4a", "legs": "#4c563c", "hat": "#4c563c" },
+    "c": { "seed": 5613, "coat": "#5f6b4a", "legs": "#4c563c", "hat": "#4c563c" },
+    "d": { "seed": 5614, "coat": "#5f6b4a", "legs": "#4c563c", "hat": "#4c563c" },
+    "fairweather": { "seed": 4803, "coat": "#f2f0ea", "top": "#2f8f4f", "legs": "#f2f0ea", "hat": "#ffffff" }
+  },
+  "shots": [
+    {
+      "seconds": 8, "hour": 19.4, "weather": "cloudy", "fade": [1.2, 0],
+      "camera": { "from": [8.6, 0.8, 521], "to": [8.8, 1.3, 518], "look": [3.6, 1.8, 550], "look_to": [3.4, 1.7, 536], "lens": 34, "ease": "both" },
+      "act": [
+        { "who": "first", "path": [[4, 566], [4, 440]], "speed": 9, "lights": true },
+        { "who": "truck", "path": [[4, 579], [4, 440]], "speed": 9, "lights": true },
+        { "who": "tracked", "path": [[4, 593], [4, 440]], "speed": 9, "lights": true },
+        { "who": "last", "path": [[4, 606], [4, 440]], "speed": 9, "lights": true }
+      ],
+      "lines": [[2.4, "Captain: We have been asked to guard a signature. Nobody said whose."]]
+    },
+    {
+      "seconds": 8, "hour": 20.6, "weather": "cloudy",
+      "camera": { "from": [500.6, 1.3, 14.6], "to": [498.6, 1.5, 15.4], "look": [489, 2.2, 22], "lens": 36, "ease": "both" },
+      "act": [
+        { "who": "a", "at": [485, 21.4], "face": 180 },
+        { "who": "b", "at": [487.4, 21.4], "face": 180 },
+        { "who": "c", "at": [489.8, 21.4], "face": 180 },
+        { "who": "d", "at": [492.2, 21.4], "face": 180 },
+        { "who": "captain", "at": [494.4, 19.6], "face": "fairweather" },
+        { "who": "fairweather", "path": [[484, 18.6], [492.6, 18.8]], "speed": 1.2, "face": "captain" },
+        { "who": "left", "at": [474, 21], "face": 90 },
+        { "who": "right", "at": [510, 21], "face": 270 }
+      ],
+      "lines": [[2.0, "Fairweather: Closer together, please. People like to see what they paid for."]]
+    },
+    {
+      "seconds": 8, "short": true,
+      "camera": { "from": [6, 9, 588], "to": [-6.8, 2.6, 572.5], "look": [-14, 3, 560], "look_to": [-13.7, 1.6, 566], "lens": 50, "ease": "both", "home": 2.2 },
+      "card": { "text": "ACT FOUR", "under": "Foreclosure", "at": 0.6, "seconds": 5 }
+    }
+  ]
+}

@@ -1,8 +1,8 @@
 //! One mission being played: which goal is on, whether it is reached or lost, and what a retry goes back to.
 
 use crate::{
-    map::Map,
-    mission::{ESCAPE_RADIUS, FOLLOW_RADIUS, Goal, Guards, Mission, STOPPED, What, holds},
+    map::{Map, forward},
+    mission::{Does, ESCAPE_RADIUS, FOLLOW_RADIUS, Goal, Guards, Mission, STOPPED, What, holds},
     stealth::{Pace, notices, suspicion},
 };
 use glam::Vec2;
@@ -206,7 +206,7 @@ impl Run {
                     Some(vec![to.at(map)?])
                 }
                 What::Lead { to, .. } | What::Look { at: to, .. } => Some(vec![to.at(map)?]),
-                What::LoseWanted { hint: Some(to) } => Some(vec![to.at(map)?]),
+                What::LoseWanted { hint: Some(to), .. } => Some(vec![to.at(map)?]),
                 What::Talk { to: Some(to), .. } | What::Take { at: to, .. } => Some(vec![to.at(map)?]),
                 What::Chase { to, .. } | What::Collect { at: to, .. } | What::Shadow { to, .. } => to.iter().map(|p| p.at(map)).collect(),
                 _ => Some(Vec::new()),
@@ -252,7 +252,7 @@ impl Run {
 
     pub fn seconds_left(&self) -> Option<f32> {
         let whole = match &self.now().what {
-            What::Survive { seconds } | What::Protect { seconds, .. } => Some(*seconds),
+            What::Survive { seconds } | What::Protect { seconds, .. } | What::LoseWanted { seconds: Some(seconds), .. } => Some(*seconds),
             What::Take { seconds, .. } | What::Look { seconds, .. } if self.held > 0.0 => return Some((seconds - self.held).max(0.0)),
             _ => self.now().limit,
         };
@@ -288,7 +288,15 @@ impl Run {
     /// What is paid beside the mission's own payment, for the picks and for not being seen.
     pub fn bonus(&self) -> i64 {
         let picked: i64 = self.mission.picks().filter(|p| self.tags.contains(&p.tag)).map(|p| p.pays).sum();
-        picked + if self.tags.contains(SEEN) { 0 } else { self.mission.quiet }
+        picked + if self.unseen() { self.mission.quiet } else { 0 }
+    }
+    /// Whether the player came by somebody without being noticed. Where nobody watches, or the alarm goes in any case, that is
+    /// nothing to be paid for.
+    fn unseen(&self) -> bool {
+        let m = &self.mission;
+        let any = |so: fn(&Goal) -> bool| m.goals.iter().any(|g| g.fits(&self.tags) && so(g));
+        let watched = m.hideout.is_some() || m.depot || any(|g| !g.watchers.is_empty() || matches!(g.what, What::Shadow { .. }));
+        watched && !self.tags.contains(SEEN) && !any(|g| g.guards == Some(Guards::Alarm))
     }
     /// Everybody who can notice the player during the present goal.
     pub fn watchers(&self) -> impl Iterator<Item = &String> {
@@ -305,6 +313,10 @@ impl Run {
     pub fn needs_person(&self, id: &str) -> bool {
         if self.hideout && self.mission.people.get(id).is_some_and(|p| p.stand_in) {
             return false;
+        }
+        // Whoever comes to attack does so for the goal they come with, named there or not.
+        if self.mission.people.get(id).is_some_and(|p| p.does == Does::Attacks && p.from == self.goal) {
+            return true;
         }
         self.ahead().any(|g| {
             g.needs.iter().chain(&g.watchers).any(|n| n == id)
@@ -436,7 +448,9 @@ impl Run {
             self.tags = self.check.tags.clone();
             // Whoever comes back is alive again; who fell for an earlier goal stays down.
             self.met.clear();
-            self.fallen.clear();
+            let mut fallen = std::mem::take(&mut self.fallen);
+            fallen.retain(|id| self.stays_down(id));
+            self.fallen = fallen;
         } else if !s.flying {
             self.keep(s);
         }
@@ -458,9 +472,20 @@ impl Run {
         }
     }
 
+    /// Whether a retry does without this one, who was there before the goal and did not live to see it.
+    fn stays_down(&self, id: &str) -> bool {
+        let person = &self.mission.people[id];
+        let came_before = person.from < self.goal && self.mission.goals[person.from..self.goal].iter().any(|g| g.fits(&self.tags));
+        came_before && person.drives.is_none() && !self.check.people.contains_key(id)
+    }
+
     fn keep(&mut self, s: &Sight) {
         let cars = s.cars.iter().map(|(id, c)| (id.clone(), (c.at, c.yaw))).collect();
-        let people = s.people.iter().filter(|(_, p)| !p.dead).map(|(id, p)| (id.clone(), p.at)).collect();
+        // Whoever is to come along is beside the player after a retry, however far away they were left.
+        let brought = if let What::Lead { who, .. } = &self.now().what { who.as_slice() } else { &[] };
+        let behind = s.at - forward(s.yaw) * if s.driving.is_some() { 3.5 } else { 1.0 };
+        let place = |id: &String, at: Vec2| if brought.contains(id) && at.distance(s.at) > LOSE_LEAST { behind } else { at };
+        let people = s.people.iter().filter(|(_, p)| !p.dead).map(|(id, p)| (id.clone(), place(id, p.at))).collect();
         let (driving, tags) = (s.driving.clone(), self.tags.clone());
         self.check = Check { goal: self.goal, at: s.at, height: s.height, yaw: s.yaw, driving, cars, people, tags };
     }
@@ -599,7 +624,9 @@ impl Run {
             What::Escape { from, radius, .. } => {
                 s.at.distance(spot) <= ESCAPE_RADIUS && at(from).is_none_or(|p| p.distance(s.at) > *radius)
             }
-            What::LoseWanted { .. } => s.stars == 0 && (self.heat_seen || self.spent > QUIET_SECONDS),
+            What::LoseWanted { seconds, .. } => {
+                s.stars == 0 && (self.heat_seen || self.spent > QUIET_SECONDS) || seconds.is_some_and(|t| self.spent >= t)
+            }
             What::Collect { radius, car, .. } => {
                 let able = drives(car) && self.high_enough(s);
                 for n in 0..self.places[self.goal].len() {
@@ -670,24 +697,18 @@ impl Run {
             return Some(format!("{} took too much damage.", capital(&mission.cars[id].name)));
         }
 
-        let needed: Vec<&String> = match &goal.what {
-            What::Follow { who, .. } | What::Protect { who, .. } | What::Shadow { who, .. } => goal.needs.iter().chain([who]).collect(),
-            What::Talk { with, .. } | What::Lead { who: with, .. } => goal.needs.iter().chain(with).collect(),
-            What::Chase { who, stay: true, .. } => {
-                if s.people.get(who).is_some_and(|p| p.hurt && !p.dead) {
-                    return Some(format!("You hurt {}.", capital(&mission.people[who].name)));
-                }
-                goal.needs.iter().chain([who]).collect()
-            }
-            _ => goal.needs.iter().collect(),
-        };
-        for id in needed {
-            match s.people.get(id) {
-                Some(p) if p.dead => return Some(format!("{} is dead.", capital(&mission.people[id].name))),
-                Some(_) => {}
-                None => gone = true,
+        if let What::Chase { who, stay: true, .. } = &goal.what
+            && s.people.get(who).is_some_and(|p| p.hurt && !p.dead)
+        {
+            return Some(format!("You hurt {}.", capital(&mission.people[who].name)));
+        }
+        // Whoever a later goal needs is missed at once: at that goal it would be too late, a retry brings back only the living.
+        for id in self.ahead().flat_map(friends) {
+            if s.people.get(id).is_some_and(|p| p.dead) {
+                return Some(format!("{} is dead.", capital(&mission.people[id].name)));
             }
         }
+        gone |= friends(goal).any(|id| !s.people.contains_key(id));
         // Somebody to go for who never came. One who has been met and is gone was taken away after the fight.
         let targets: Vec<&String> = match &goal.what {
             What::Eliminate { who } | What::Protect { against: who, .. } => who.iter().collect(),
@@ -778,6 +799,18 @@ impl Run {
         }
         None
     }
+}
+
+/// Those without whom a goal cannot be done.
+fn friends(goal: &Goal) -> impl Iterator<Item = &String> {
+    let who = match &goal.what {
+        What::Follow { who, .. } | What::Protect { who, .. } | What::Shadow { who, .. } | What::Chase { who, stay: true, .. } => {
+            std::slice::from_ref(who)
+        }
+        What::Talk { with, .. } | What::Lead { who: with, .. } => with.as_slice(),
+        _ => &[],
+    };
+    goal.needs.iter().chain(who)
 }
 
 fn got_away(name: &str) -> String {

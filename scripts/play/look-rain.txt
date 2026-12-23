@@ -1,0 +1,54 @@
+# What was repaired after the first pictures of the look: the streaks of signs on wet ground, the light under a lamp close to the
+# camera, and the spray of a storm at the quay. Twelve pictures, under two minutes.
+#   node scripts/smoke.mjs --play scripts/play/look-rain.txt --limit 200 --out test-results/look-rain
+wait 2
+tap backspace 3
+title off
+guard
+quality 1
+lines off
+
+# ---- rain at night: each sign has its own streak below it, the same in the first two pictures; no fan of stripes over the lot
+weather rain
+hour 22.5
+place -252 -265 -20
+wait 15
+shot 1-shops
+wait 0.3
+shot 2-shops-the-same
+hold w 0.6
+wait 0.3
+shot 3-shops-nearer
+# Low has no streaks on the ground; the light of the signs on the pavement stays.
+quality 0
+wait 0.5
+shot 4-shops-low
+quality 2
+wait 0.5
+shot 5-shops-high
+quality 1
+# A lamp stands close to the camera on the left: no wall of dots.
+place 250 256 270
+wait 2
+shot 6-street
+place -88 -440 180
+wait 2
+shot 7-station
+# From the sand: no light of the town's signs lies on it.
+place 640 -260 290
+wait 2
+shot 8-beach
+
+# ---- storm: waves break at the quay, rise a man's height over its edge and fall back
+weather storm
+place 606 90 20
+wait 6
+shot 9-quay-night
+wait 0.4
+shot 10-quay-night-later
+hour 12
+wait 2
+shot 11-quay-day
+wait 0.4
+shot 12-quay-day-later
+state

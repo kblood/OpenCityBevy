@@ -1,0 +1,65 @@
+{
+  "id": "end-burn",
+  "music": "score_end",
+  "cast": {
+    "stroud": { "seed": 4801, "coat": "#30303a" },
+    "fairweather": { "seed": 4803, "coat": "#f2f0ea", "top": "#2f8f4f", "legs": "#f2f0ea", "hat": "#ffffff" },
+    "white": { "car": "halden_suv", "paint": "#f0f0ea" },
+    "police": { "car": "police_saloon" },
+    "loom": { "seed": 4901 },
+    "first": { "seed": 7760, "top": "#3f6b8f" },
+    "second": { "seed": 5506 },
+    "third": { "seed": 5505 },
+    "remy": "you",
+    "odo": { "seed": 4701 },
+    "lem": { "seed": 4702 },
+    "neri": { "seed": 4201 },
+    "pax": { "seed": 4401, "hat": "#e07020" },
+    "birdie": { "seed": 4403 },
+    "ada": { "seed": 5501 },
+    "otto": { "seed": 5502 }
+  },
+  "shots": [
+    {
+      "seconds": 8.6, "hour": 8.3, "weather": "clear", "fade": [1.2, 0],
+      "camera": { "from": [483.6, 1.6, 12.8], "to": [482.8, 1.6, 13.6], "look": [478.4, 1.4, 18.6], "lens": 40, "ease": "both" },
+      "act": [
+        { "who": "stroud", "at": [480.6, 18], "face": "fairweather" },
+        { "who": "fairweather", "at": [478.9, 17.2], "face": "stroud" },
+        { "who": "white", "at": [474.6, 20.4], "face": 62 },
+        { "who": "police", "at": [470, 7.3], "face": 90, "lights": true }
+      ],
+      "lines": [[0.9, "Stroud: Two bays, Mr Fairweather."], [4.3, "Stroud: I have waited eleven years for the second one."]]
+    },
+    {
+      "seconds": 7.5, "hour": 12.1, "weather": "clear", "crowd": [4, 5],
+      "camera": { "from": [85.8, 1.6, 132.6], "to": [86.6, 1.6, 133.4], "look": [90.6, 1.3, 138.6], "lens": 40, "ease": "both" },
+      "act": [
+        { "who": "loom", "at": [90, 139.6], "face": 180 },
+        { "who": "first", "at": [89, 137.6], "face": "loom" },
+        { "who": "second", "at": [90.6, 137.2], "face": "loom" },
+        { "who": "third", "at": [92.6, 137.8], "face": "loom" }
+      ],
+      "lines": [[1.4, "Loom: We are closed for lunch. Please come back when something is true again."]]
+    },
+    {
+      "seconds": 8, "hour": 19.3, "weather": "clear", "short": true, "crowd": [6, 24],
+      "camera": { "from": [-296.5, 2, 331], "to": [-284, 30, 296], "look": [-306, 3, 338], "look_to": [-340, 8, 352], "lens": 50, "ease": "both" }
+    },
+    {
+      "seconds": 10, "hour": 20.6, "weather": "clear", "short": true, "fade": [0, 1.8],
+      "camera": { "from": [101, 1.6, 150.4], "to": [101, 1.9, 143], "look": [101, 1.35, 156], "lens": 42, "lens_to": 54, "ease": "both" },
+      "act": [
+        { "who": "remy", "at": [101, 155.5], "face": 180 },
+        { "who": "odo", "at": [97, 147.3], "face": "lem", "does": "talk" },
+        { "who": "lem", "at": [97, 148.6], "face": "odo" },
+        { "who": "neri", "at": [103.2, 152.6], "face": "remy" },
+        { "who": "pax", "at": [104.2, 146.4], "face": "birdie", "does": "talk" },
+        { "who": "birdie", "at": [104.4, 147.8], "face": "pax" },
+        { "who": "ada", "at": [98.9, 152.4], "face": "remy" },
+        { "who": "otto", "at": [98, 151.6], "face": "ada" }
+      ],
+      "card": { "text": "THE END", "under": "Fine Print", "at": 2.4, "seconds": 5.6 }
+    }
+  ]
+}

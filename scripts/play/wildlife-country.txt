@@ -1,0 +1,64 @@
+# Small wild animals, second part: the fields before the evening, with the camera. Deer, boar, ponies, and what they cost. 1.5 minutes.
+#   node scripts/smoke.mjs --play scripts/play/wildlife-country.txt --limit 240 --out test-results/wildlife-country
+wait 2
+tap backspace 3
+title off
+weather clear
+guard
+cash 500
+hour 16.9
+# The camera from the ranger at the end of the north avenue.
+place -23 -629.2 180
+wait 2
+reads 6 borrow
+tap e
+wait 1
+
+# Deer look up, are photographed, and run.
+place -60 -1100 180
+wait 1
+wildlife put deer 20
+wait 1.6
+wildlife deer
+shot 11-deer-look-up
+reads 5 photograph
+tap e
+wait 0.6
+shot 12-deer-on-the-roll
+hold c+w 1.5
+wildlife deer 6
+wildlife deer
+shot 13-deer-near
+hold w+shift 1.5
+wildlife deer
+shot 14-deer-flee
+# A boar means it: the bluff, then the charge. Nobody is hurt badly.
+place -60 -1300 180
+wait 1
+wildlife put boar 14
+wait 1.6
+wildlife boar
+shot 15-boar-and-striped-young
+hold w 2.2
+wildlife boar
+shot 16-boar-bluffs
+wildlife boar 5
+wildlife boar
+shot 17-boar-near
+wait 5
+shot 18-after-the-boar
+state
+heal
+# Ponies get used to somebody who walks.
+place -500 -1200 180
+wait 1
+wildlife put pony 14
+wait 1.6
+wildlife pony
+shot 19-ponies
+hold c+w 3
+wait 4
+wildlife pony 4
+wildlife pony
+shot 20-pony-near
+costs 5 wildlife 0.065

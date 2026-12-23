@@ -22,6 +22,8 @@ const PORTAL: f32 = 0.6;
 const STEP: f32 = 1.0;
 const SLOT: f32 = 0.2;
 const SLOTS: i32 = 15;
+/// No free ground is looked for farther aside than this.
+pub const WIDEST: f32 = SLOTS as f32 * SLOT;
 
 /// The right-hand side of a direction (y up, right-handed).
 pub fn right(way: Vec2) -> Vec2 {
@@ -69,8 +71,6 @@ pub struct Crossing {
     /// The junction's id, or the export's id of a crossing between junctions.
     pub id: String,
     pub signalled: bool,
-    /// Somewhere on it.
-    pub at: Vec2,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -282,7 +282,7 @@ impl Streets {
             let crossing = (line.kind == LineKind::Crossing || over()).then(|| {
                 *named.entry(line.id.clone()).or_insert_with(|| {
                     let signalled = signals.contains(&line.id);
-                    s.crossings.push(Crossing { id: line.id.clone(), signalled, at: a.lerp(b, 0.5) });
+                    s.crossings.push(Crossing { id: line.id.clone(), signalled });
                     s.crossings.len() as u32 - 1
                 })
             });

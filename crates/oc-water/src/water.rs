@@ -1,21 +1,21 @@
 //! The water: where it is, how deep, how it moves, what stands in it, and where a person gets out.
 //!
-//! The bay lies east of the quay: a harbour behind the mole, a long beach south of it, the open sea beyond. The lake is in the
+//! The bay lies east of the quay: a harbour behind the mole, a long beach north of it, the open sea beyond. The lake is in the
 //! park. The quay walls, the mole and most ladders are in the city export already; what is new stands in [`SLABS`].
 
 use glam::{Vec2, Vec3, Vec4};
-use oc_city::collide::stay_on_land;
-use std::f32::consts::TAU;
+use oc_city::{collide::stay_on_land, outland};
+use std::{f32::consts::TAU, sync::LazyLock};
 
 /// Still water in the bay and in the lake. Streets are at 0.
 pub const SEA: f32 = -2.0;
 pub const POND: f32 = -0.25;
 
-/// The quay's face, the outer face of the two headlands, and where the headlands begin.
+/// The quay's face, the outer face of the two headlands, and where the headlands begin. North is -z.
 pub const QUAY: f32 = 612.0;
 pub const EDGE: f32 = 659.0;
-pub const NORTH: f32 = 612.0;
-pub const SOUTH: f32 = -659.0;
+pub const SOUTH: f32 = 612.0;
+pub const NORTH: f32 = -659.0;
 /// The mole's middle, half width and end.
 pub const MOLE: f32 = -150.0;
 const MOLE_HALF: f32 = 3.0;
@@ -55,8 +55,9 @@ pub fn lake_ring(p: Vec2) -> f32 {
     ((p - LAKE) / LAKE_RADII).length()
 }
 
+/// The bay, the open sea, and the wetland north of the city, whose channels are full of the sea.
 fn in_bay(p: Vec2) -> bool {
-    p.x > QUAY && (p.x > EDGE || (SOUTH..NORTH).contains(&p.y))
+    p.x > QUAY && (p.x > EDGE || (NORTH..SOUTH).contains(&p.y)) || outland::marsh(p)
 }
 
 /// Where the ground is lower than the street: the water, its beach and its banks.
@@ -75,16 +76,21 @@ pub fn still(p: Vec2) -> Option<f32> {
     }
 }
 
-/// The ground under the water, the beach and the lake's bank; 0 on dry land.
+/// The ground under the water, the beach and the lake's bank, the wetland and the islands; 0 on dry land.
 pub fn bottom(p: Vec2) -> f32 {
-    if in_bay(p) {
+    if outland::marsh(p) { outland::lay(p) } else { outland::bed(p, bay_bed(p)) }
+}
+
+/// The same without the wetland and the islands, which are drawn by themselves.
+pub(crate) fn bay_bed(p: Vec2) -> f32 {
+    if p.x > QUAY && in_bay(p) {
         let sand = (-BEACH_SLOPE * (p.x - QUAY)).min(SEA - DROP_DEPTH - DROP_SLOPE * (p.x - DROP_X));
         let hollow = if p.x > 1000.0 { HOLLOW_DEPTH * (1.0 - smooth(12.0, HOLLOW_RIM, p.distance(HOLLOW))) } else { 0.0 };
         let shelf = HARBOUR_BED - 0.0185 * (p.x - EDGE).max(0.0) - hollow;
         if p.x <= EDGE {
             if p.y < MOLE { sand.max(HARBOUR_BED) } else { HARBOUR_BED }
         } else {
-            // The beach runs out under the open sea, but only south of the mole.
+            // The beach runs out under the open sea, but only north of the mole.
             shelf + (sand.max(shelf) - shelf) * (1.0 - smooth(MOLE, MOLE + 30.0, p.y))
         }
     } else {
@@ -95,7 +101,7 @@ pub fn bottom(p: Vec2) -> f32 {
 
 /// What one can stand on at a place, no higher than `reach`: slabs and jetties, the street, the beach, and the ground under water.
 pub fn dry(p: Vec2, reach: f32) -> Option<f32> {
-    let slabs = SLABS.iter().filter(|s| s.over(p, 0.0)).map(|s| s.top(p.x));
+    let slabs = slabs(p).filter(|s| s.over(p, 0.0)).map(|s| s.top(p.x));
     slabs.chain([bottom(p)]).filter(|y| *y <= reach).max_by(f32::total_cmp)
 }
 
@@ -116,8 +122,11 @@ pub fn exposure(p: Vec2) -> f32 {
     if level == POND {
         return 0.13 * deep;
     }
+    if outland::marsh(p) {
+        return outland::laps(p);
+    }
     // The harbour is calm at the quays and opens towards its mouth.
-    let along = smooth(MOLE - 6.0, MOLE + 14.0, p.y) * (1.0 - smooth(NORTH, NORTH + 40.0, p.y));
+    let along = smooth(MOLE - 6.0, MOLE + 14.0, p.y) * (1.0 - smooth(SOUTH, SOUTH + 40.0, p.y));
     let inside = along * (1.0 - smooth(MOLE_END - 25.0, EDGE + 40.0, p.x));
     (1.0 - 0.76 * inside) * deep
 }
@@ -286,14 +295,29 @@ pub const SLABS: [Slab; 25] = [
     pile(LAKE.x + 1.35, 572.0, POND - LAKE_DEPTH, 0.75),
 ];
 
+/// The piers of the wetland and the islands, which this crate does not draw.
+static PIERS: LazyLock<Vec<Slab>> =
+    LazyLock::new(|| outland::PIERS.iter().map(|b| Slab { low: b.low, high: b.high, drop: b.drop, stuff: Stuff::Wood }).collect());
+
+/// All slabs somebody at a place could touch.
+pub fn slabs(p: Vec2) -> impl Iterator<Item = &'static Slab> {
+    static OURS: [Slab; SLABS.len()] = SLABS;
+    let more: &'static [Slab] = if outland::piers(p).is_empty() { &[] } else { &PIERS };
+    OURS.iter().chain(more)
+}
+
 /// The land that stands in the water: the quay, the two headlands and the mole. Seen from above: least and greatest corner, top.
-const SHORES: [(Vec2, Vec2, f32); 5] = [
-    (Vec2::new(400.0, MOLE), Vec2::new(QUAY, NORTH), 0.0),
-    (Vec2::new(400.0, NORTH), Vec2::new(EDGE, 1400.0), 0.0),
-    (Vec2::new(400.0, -1400.0), Vec2::new(EDGE, SOUTH), 0.0),
+const SHORES: [(Vec2, Vec2, f32); 8] = [
+    (Vec2::new(400.0, MOLE), Vec2::new(QUAY, SOUTH), 0.0),
+    (Vec2::new(400.0, SOUTH), Vec2::new(EDGE, 1400.0), 0.0),
+    // The northern headland, round the wetland and its mouth.
+    (Vec2::new(400.0, outland::MARSH.1.y), Vec2::new(EDGE, NORTH), 0.0),
+    (Vec2::new(400.0, -1400.0), Vec2::new(EDGE, outland::MARSH.0.y), 0.0),
+    (Vec2::new(EDGE - 3.0, outland::MARSH.0.y), Vec2::new(EDGE, outland::MOUTH.0), 0.0),
+    (Vec2::new(EDGE - 3.0, outland::MOUTH.1), Vec2::new(EDGE, outland::MARSH.1.y), 0.0),
     (Vec2::new(QUAY, MOLE - MOLE_HALF), Vec2::new(MOLE_END, MOLE + MOLE_HALF), MOLE_TOP),
     // The last metre of the beach, so that nobody swims under the street.
-    (Vec2::new(400.0, SOUTH), Vec2::new(QUAY - 0.5, MOLE), 0.0),
+    (Vec2::new(400.0, NORTH), Vec2::new(QUAY - 0.5, MOLE), 0.0),
 ];
 
 /// A solid seen from above, for boats: least and greatest corner.
@@ -303,7 +327,7 @@ pub type Plot = (Vec2, Vec2);
 pub fn walls(p: Vec2, reach: f32, low: f32, high: f32) -> impl Iterator<Item = Plot> {
     let near = move |a: Vec2, b: Vec2| p.x > a.x - reach && p.x < b.x + reach && p.y > a.y - reach && p.y < b.y + reach;
     let land = SHORES.iter().filter(move |s| s.2 > low && near(s.0, s.1)).map(|s| (s.0, s.1));
-    let slabs = SLABS.iter().filter_map(move |s| {
+    let slabs = slabs(p).filter_map(move |s| {
         let (a, b) = (flat(s.low), flat(s.high));
         (near(a, b) && s.top(p.x) > low && s.low.y < high).then_some((a, b))
     });
@@ -352,7 +376,7 @@ pub struct Ladder {
 pub fn ladders() -> impl Iterator<Item = Ladder> {
     let quay = (0..25).map(|k| Ladder { at: Vec2::new(QUAY, -140.0 + 30.0 * k as f32), out: Vec2::X, top: 0.0 });
     quay.chain([
-        Ladder { at: Vec2::new(640.0, NORTH), out: Vec2::NEG_Y, top: 0.0 },
+        Ladder { at: Vec2::new(640.0, SOUTH), out: Vec2::NEG_Y, top: 0.0 },
         Ladder { at: Vec2::new(626.0, MOLE + MOLE_HALF), out: Vec2::Y, top: MOLE_TOP },
         Ladder { at: Vec2::new(626.0, MOLE - MOLE_HALF), out: Vec2::NEG_Y, top: MOLE_TOP },
         Ladder { at: Vec2::new(EDGE, 640.0), out: Vec2::X, top: 0.0 },
@@ -378,7 +402,7 @@ pub fn hold(p: Vec2) -> Option<WayOut> {
         let land = l.at - l.out * 0.55;
         WayOut { water: l.at + l.out * 0.45, land: Vec3::new(land.x, l.top, land.y), ladder: true }
     });
-    let edge = SLABS.iter().filter(|s| s.stuff == Stuff::Wood && s.high.y - level < 0.8).filter_map(|s| {
+    let edge = slabs(p).filter(|s| s.stuff == Stuff::Wood && s.high.y - level < 0.8).filter_map(|s| {
         let (a, b) = (flat(s.low), flat(s.high));
         let q = p.clamp(a, b);
         let gap = p - q;
@@ -399,7 +423,11 @@ pub fn way_out(p: Vec2) -> Option<WayOut> {
         let bank = lake_rim(0.86).min_by(|a, b| a.distance_squared(p).total_cmp(&b.distance_squared(p)))?;
         return Some(shallow(POND, bank));
     }
-    let beach = shallow(SEA, Vec2::new(DROP_X + 1.0, p.y.clamp(SOUTH + 6.0, MOLE - 8.0)));
+    let outside = outland::shallow(p).map(|q| shallow(SEA, q));
+    if outland::marsh(p) {
+        return outside;
+    }
+    let beach = shallow(SEA, Vec2::new(DROP_X + 1.0, p.y.clamp(NORTH + 6.0, MOLE - 8.0)));
     let ladder = ladders().map(|l| {
         let land = l.at - l.out * 0.55;
         WayOut { water: l.at + l.out * 0.45, land: Vec3::new(land.x, l.top, land.y), ladder: true }
@@ -413,7 +441,7 @@ pub fn way_out(p: Vec2) -> Option<WayOut> {
     // What the mole or a headland hides counts as farther away.
     let north = p.y > MOLE;
     let cost = |w: &WayOut| w.water.distance(p) + if (w.water.y > MOLE) != north && p.x < EDGE { 80.0 } else { 0.0 };
-    ladder.chain(pontoon).chain([beach]).min_by(|a, b| cost(a).total_cmp(&cost(b)))
+    ladder.chain(pontoon).chain([beach]).chain(outside).min_by(|a, b| cost(a).total_cmp(&cost(b)))
 }
 
 /// Corners of the lake's outline, or of a ring inside it.

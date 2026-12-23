@@ -1,0 +1,26 @@
+[package]
+name = "oc-rewatch"
+description = "The last seconds before a hard crash or a big jump, seen again from good places"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[features]
+# The Bevy plugin. Without it the crate is plain rules, quick to test.
+game = ["dep:bevy", "dep:oc-contract"]
+
+[dependencies]
+bevy = { workspace = true, optional = true }
+glam.workspace = true
+oc-city.workspace = true
+oc-contract = { workspace = true, optional = true }
+
+[dev-dependencies]
+# Tests the plugin too, as long as the game does not use this crate and switch it on.
+oc-rewatch = { path = ".", features = ["game"] }
+
+[lints]
+workspace = true

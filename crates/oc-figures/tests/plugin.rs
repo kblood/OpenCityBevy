@@ -8,9 +8,9 @@ use oc_city::{
 };
 use oc_contract::*;
 use oc_figures::{
-    looks::{HatShape, Legs, Top},
+    looks::{HatShape, Kind as Dress, Legs, Looks, Top},
     plugin::{Drawn, FiguresPlugin},
-    wants::{Afloat, CarAim, Carries, Colours, Dragged, FieldDress, FigureMesh, Lies, Loose, Muzzle, Perch, Rides, Wields},
+    wants::{Afloat, CarAim, Carries, Colours, Diver, Dragged, FieldDress, FigureMesh, Lies, Loose, Muzzle, Perch, Rides, Wields},
 };
 use std::{path::PathBuf, sync::Arc};
 
@@ -196,7 +196,7 @@ fn pastimes_show_until_the_act_wants_the_hands() {
     app.world_mut().entity_mut(who).insert(Act::Move).remove::<Pastime>();
     run(&mut app, 8);
     let bare = triangles(&mut app, FigureMesh::Crowd);
-    for (pastime, more) in [(Pastime::Guitar, 0), (Pastime::Umbrella { colour: 1 }, 8)] {
+    for (pastime, more) in [(Pastime::Guitar, 0), (Pastime::Umbrella { colour: 1 }, 14)] {
         app.world_mut().entity_mut(who).insert(pastime);
         run(&mut app, 8);
         assert_eq!(triangles(&mut app, FigureMesh::Crowd), bare + more, "{pastime:?} from afar");
@@ -220,6 +220,74 @@ fn who_comes_to_jog_is_dressed_for_it() {
     }
     run(&mut app, 2);
     assert!(looks(&app, jogger).legs == Legs::Shorts && looks(&app, late) == before);
+}
+
+#[test]
+fn who_comes_in_the_cold_is_dressed_for_it() {
+    let mut app = game();
+    let looks = |app: &App, who: Entity| *app.world().get::<Drawn>(who).unwrap().looks();
+    // Somebody in a skirt or in shorts.
+    let seed = (0..40).find(|&s| Looks::new(Dress::Civilian, s).legs != Legs::Trousers).unwrap();
+    let comes = |app: &mut App, role: Role, x: f32| {
+        let who = person(app, role, Vec3::X * x, Act::Move);
+        app.world_mut().get_mut::<Person>(who).unwrap().seed = seed;
+        who
+    };
+    let early = comes(&mut app, Role::Civilian, 0.0);
+    run(&mut app, 2);
+    let summer = looks(&app, early);
+    app.insert_resource(Weather { cold: 1.0, ..default() });
+    let [late, player, story] = [(Role::Civilian, 1.0), (Role::Player, 2.0), (Role::Story, 3.0)].map(|(role, x)| comes(&mut app, role, x));
+    app.world_mut().get_mut::<Person>(early).unwrap().set_changed();
+    run(&mut app, 2);
+    assert!(looks(&app, early) == summer, "nobody changes before the player's eyes");
+    assert!(looks(&app, late) == summer.in_winter_clothes() && looks(&app, late).legs == Legs::Trousers);
+    // The story's people are known by what they wear, and the player dresses as they like.
+    let same = |app: &App| looks(app, story) == summer && looks(app, player) == Looks::new(Dress::Player, seed);
+    assert!(same(&app));
+    // Behind the player's back who was there already does, and back again when it has thawed.
+    app.world_mut().resource_mut::<View>().forward = Vec3::NEG_Z;
+    run(&mut app, 2);
+    assert!(looks(&app, early) == summer.in_winter_clothes() && same(&app));
+    app.insert_resource(Weather::default());
+    app.world_mut().resource_mut::<View>().forward = Vec3::Z;
+    run(&mut app, 2);
+    assert!(looks(&app, early) == summer.in_winter_clothes() && looks(&app, late) == summer.in_winter_clothes());
+    app.world_mut().resource_mut::<View>().forward = Vec3::NEG_Z;
+    run(&mut app, 2);
+    assert!(looks(&app, early) == summer && looks(&app, late) == summer && same(&app));
+}
+
+#[test]
+fn passers_by_change_for_the_weather_where_nobody_sees_it() {
+    let mut app = game();
+    // Somebody in a skirt or in shorts, five times.
+    let seed = (0..40).find(|&s| Looks::new(Dress::Civilian, s).legs != Legs::Trousers).unwrap();
+    let mut comes = |role: Role, z: f32| {
+        let who = person(&mut app, role, Vec3::Z * z, Act::Move);
+        app.world_mut().get_mut::<Person>(who).unwrap().seed = seed;
+        who
+    };
+    // The camera is at z -6 and looks along z: ahead and still to be seen, just behind it, farther behind it, and a few dots ahead.
+    let [ahead, close, behind, far] = [50.0, -20.0, -40.0, 90.0].map(|z| comes(Role::Civilian, z));
+    let story = comes(Role::Story, -41.0);
+    let warm =
+        |app: &App| [ahead, close, behind, far, story].map(|who| app.world().get::<Drawn>(who).unwrap().looks().legs == Legs::Trousers);
+    run(&mut app, 2);
+    assert_eq!(warm(&app), [false; 5]);
+    app.insert_resource(Weather { cold: 1.0, ..default() });
+    run(&mut app, 1);
+    assert_eq!(warm(&app).iter().filter(|w| **w).count(), 1, "one a frame");
+    run(&mut app, 5);
+    assert_eq!(warm(&app), [false, true, true, true, false]);
+    // Whoever is looked at keeps them on when it gets warm, until one looks away.
+    app.world_mut().resource_mut::<View>().forward = Vec3::NEG_Z;
+    app.insert_resource(Weather::default());
+    run(&mut app, 5);
+    assert_eq!(warm(&app), [false, true, true, false, false]);
+    app.world_mut().resource_mut::<View>().forward = Vec3::Z;
+    run(&mut app, 5);
+    assert_eq!(warm(&app), [false; 5]);
 }
 
 #[test]
@@ -247,4 +315,29 @@ fn boxes_are_carried_and_the_limp_dragged() {
     app.world_mut().entity_mut(body).remove::<Dragged>();
     run(&mut app, 300);
     assert!(app.world().get::<Lies>(body).unwrap().asleep);
+}
+
+#[test]
+fn a_diver_wears_the_tank_everywhere_but_in_cars() {
+    let mut app = game();
+    let who = person(&mut app, Role::Player, Vec3::ZERO, Act::Move);
+    app.world_mut().entity_mut(who).insert(Player);
+    run(&mut app, 3);
+    let bare = triangles(&mut app, FigureMesh::Player);
+    // A shadow on the ground comes and goes with less.
+    let worn = |app: &mut App| {
+        run(app, 3);
+        (bare + 100..bare + 400).contains(&triangles(app, FigureMesh::Player))
+    };
+    assert!(!worn(&mut app));
+    app.world_mut().entity_mut(who).insert(Diver);
+    assert!(worn(&mut app));
+    let car = app.world_mut().spawn(Body { half: Vec3::new(0.95, 0.7, 2.2), ..default() }).id();
+    app.world_mut().entity_mut(who).insert(Seated { car, seat: 0 });
+    assert!(!worn(&mut app), "no room in a car");
+    app.world_mut().entity_mut(who).remove::<Seated>();
+    *app.world_mut().get_mut::<Act>(who).unwrap() = Act::Limp;
+    assert!(worn(&mut app), "it stays on whoever falls");
+    app.world_mut().entity_mut(who).remove::<Diver>();
+    assert!(!worn(&mut app));
 }

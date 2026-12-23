@@ -1,0 +1,79 @@
+{
+  "id": "partly-true",
+  "name": "Partly True",
+  "giver": "Wendeline Moor",
+  "giver_seed": 6179,
+  "about": "Tonight I know what the weather will be. So does the man who takes the bets. He's in a hurry, and I'm in a car without a driver.",
+  "call": [
+    "Wendeline: I'm sitting in a car in Alderbank. On the wrong side. I don't drive.",
+    "Remy: Why are you there?",
+    "Wendeline: The bookmaker lives here. He's got tonight's slips, all of them. And a name.",
+    "Wendeline: I'm on the air soon. Come and be quick. It'll be dry, by the way. I'm sure!"
+  ],
+  "pays": 820,
+  "after": ["a-pinch-of-salt"],
+  "side": {},
+  "start": [226.0, -392.0],
+  "people": {
+    "wendeline": { "name": "Wendeline", "seed": 6179, "rides": "linden", "does": "waits" },
+    "bookie": { "name": "the bookmaker", "seed": 6186, "drives": "roadster", "does": "flees", "from": 1 }
+  },
+  "cars": {
+    "linden": { "name": "the station's Linden", "model": "linden_saloon", "paint": "#7fa7b8", "at": [220.0, -397.9], "yaw": 1.5708 },
+    "roadster": { "name": "the bookmaker's car", "model": "basalt_roadster", "paint": "#23252b", "at": [244.0, -397.9], "yaw": 1.5708, "from": 1 }
+  },
+  "goals": [
+    { "goal": "enter", "car": "linden", "text": "Get in beside Wendeline." },
+    { "goal": "chase", "who": "bookie", "radius": 14.0, "hold": 4.0, "needs": ["wendeline"], "shape": ["linden", 0.15],
+      "to": [[272.55, -400.15], [272.55, -302.155], [527.75, -302.155], [527.75, -204.964], [272.55, -204.964], [272.55, -400.15], [527.75, -400.15]],
+      "text": "Stay on the bookmaker until he stops.",
+      "says": [
+        "Wendeline: There! The black one! He's seen us!",
+        "Remy: Hold on to something.",
+        "Wendeline: I'm holding on to the forecast!"
+      ] },
+    { "goal": "talk", "with": ["wendeline", "bookie"], "radius": 9.0, "text": "Look at the slips with Wendeline.",
+      "lines": [
+        "Bookmaker: Take them! Take them all! She's never right! It was a business!",
+        "Wendeline: Here he is. My producer. Fifty dollars, every Friday. On rain.",
+        "Remy: Are you all right?",
+        "Wendeline: Fifty dollars! I'd have thought that I was worth a hundred.",
+        "Wendeline: Drive, please. I've got a microphone in two minutes and I'm dressed for it."
+      ] },
+    { "goal": "deliver", "car": "linden", "to": [57.0, 131.5], "radius": 10.0, "limit": 190.0, "needs": ["wendeline"],
+      "text": "Bring Wendeline to the studio over Volt & Wire before she is on the air.",
+      "says": [
+        "Wendeline: It's going to be dry. I've read it four times. Dry, light wind, stars.",
+        "Remy: Then say that.",
+        "Wendeline: But they're used to me! There's a school that plans its trips by me!",
+        "Remy: How?",
+        "Wendeline: They wait until I say that it'll pour."
+      ] },
+    { "goal": "choice", "ask": "The weather for tonight", "text": "Decide what Wendeline should say.",
+      "picks": [
+        { "text": "\"Say what you know\"", "tag": "true", "note": "Right, for the first time. The city will need a while.",
+          "news": { "low-tide": "Dry, light wind, stars, said Wendeline Moor. Two thousand umbrellas went out. There were stars." } },
+        { "text": "\"Say the opposite, as always\"", "tag": "wrong", "note": "The city can rely on her. You also know how to bet now.", "pays": 300,
+          "news": { "low-tide": "Storm and hail, says Wendeline Moor. So everybody went to the beach. It was lovely." } }
+      ] },
+    { "goal": "talk", "when": "true", "with": ["wendeline"], "radius": 12.0, "text": "Listen to Wendeline.",
+      "lines": [
+        "Wendeline: I said it. I said \"dry\", and then I just sat there.",
+        "Remy: And?",
+        "Wendeline: A man rang. He'd taken his umbrella along because of me. He was furious.",
+        "Remy: Because you were right?",
+        "Wendeline: He said, \"what are we supposed to go by now?\"",
+        "Wendeline: By me, I said. Oh, Remy. By me."
+      ] },
+    { "goal": "talk", "when": "wrong", "with": ["wendeline"], "radius": 12.0, "text": "Listen to Wendeline.",
+      "lines": [
+        "Wendeline: Storm and hail. I gave them everything. I did the voice.",
+        "Remy: And now they're all at the beach.",
+        "Wendeline: With baskets! The school as well! And I knew it. All the time I knew it.",
+        "Remy: Nobody else does.",
+        "Wendeline: You do. And the sky.",
+        "Wendeline: Nineteen years by accident. From today on it's a skill."
+      ] }
+  ],
+  "thanks": "$n. My producer has resigned. He said that he didn't see it coming."
+}

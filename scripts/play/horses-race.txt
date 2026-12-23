@@ -1,0 +1,69 @@
+# The race at The Loose Rein, on a rented horse: to the line, three rivals, two laps, and what it brought.
+# About two and a half minutes, more than half of it the race.
+#   node scripts/smoke.mjs --play scripts/play/horses-race.txt --out test-results/horses-race
+title off
+tap backspace 3
+guard
+weather clear
+hour 11
+cash 1000
+place -759.6 703.5 0
+walk -759.6 705.2
+face -761.6 1.5 705.4 0.6
+reads 6 Dot
+tap e
+choose rent a horse
+choose biscuit
+tap backspace 2
+until nomenu 4
+place -400 860 90
+hold c+r 0.4
+reads 22 ride biscuit
+tap f
+until car 6
+
+# ---- on the line, before the others
+bring -893 783.9 -90
+reads 4 3 rivals
+tap e
+reads 3 to the start line
+reads 26 steady now
+shot horses-race-01-on-the-line
+# Only GO says this.
+reads 8 they are off
+shot horses-race-02-off-they-go w
+state
+
+# ---- two laps
+# Straight from point to point, so four to a bend, or the horse ends at the inner rail. From 10 on nobody is waited for.
+taxi -958 781 6 10
+shot horses-race-03-first-bend w
+taxi -979 798 6 10
+taxi -983 826 6 10
+taxi -966 847 6 10
+taxi -940 852 6 10
+shot horses-race-04-back-straight w
+taxi -846 852 6 10
+taxi -834 851 6 10
+taxi -813 834 6 10
+taxi -809 806 6 10
+taxi -826 785 6 10
+taxi -852 780 6 10
+shot horses-race-05-second-lap w
+state
+taxi -958 781 6 10
+taxi -979 798 6 10
+taxi -983 826 6 10
+taxi -966 847 6 10
+taxi -940 852 6 10
+taxi -846 852 6 10
+taxi -834 851 6 10
+taxi -813 834 6 10
+taxi -809 806 6 10
+taxi -826 785 6 10
+taxi -852 780 6 10
+taxi -906 780 5 10
+# Only who has crossed the line twice reads this.
+reads 6 for 2 laps
+shot horses-race-06-finish
+state

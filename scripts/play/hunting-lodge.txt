@@ -1,0 +1,72 @@
+# Hunting, first part: the lodge north of town, its counter, the licence, the loan, the board. 1.5 minutes.
+#   node scripts/smoke.mjs --play scripts/play/hunting-lodge.txt --limit 240 --out test-results/hunting-lodge
+wait 2
+tap backspace 3
+title off
+weather clear
+guard
+cash 1500
+hour 9
+# From the road: the house, its sign, the porch.
+place 50 -735 180
+wait 2.5
+shot 01-lodge-from-the-road
+place 53 -752 200
+wait 1
+shot 02-porch
+state
+place 48.8 -759.9 180
+wait 2
+reads 6 marten
+tap e
+wait 0.6
+reads 3 hunters' lodge
+shot 03-counter
+# Nothing is shot without it.
+choose hunting licence
+reads 3 licence for
+shot 04-licence
+choose borrow the crossbow
+wait 0.6
+choose deer and boar call
+wait 0.4
+choose a bag of maize
+choose a bag of maize
+wait 0.4
+shot 05-counter-after
+tap backspace
+wait 0.5
+reads 6 high seat
+state
+# The board of records, still empty.
+place 55.2 -759.2 180
+wait 1
+reads 3 board of records
+tap e
+reads 3 your best
+shot 06-board
+# The map shows the lodge and the first task.
+tap m
+wait 1
+shot 07-map
+tap m
+wait 0.5
+# Back at the counter: what was lent goes back.
+place 48.8 -759.9 180
+wait 2
+reads 6 marten
+tap e
+wait 0.6
+choose hand back the crossbow
+wait 1
+reads 3 borrow the crossbow
+state
+tap backspace
+# By night a lantern, and nobody behind the counter.
+hour 23
+place 300 -300 180
+wait 1
+place 50 -748 180
+wait 2.5
+shot 08-lodge-by-night
+state

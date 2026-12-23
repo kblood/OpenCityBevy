@@ -57,6 +57,35 @@ pub struct Weather {
     /// How wet the road is, 0 to 1. Core lowers tyre grip by it.
     pub wet: f32,
     pub wind: Vec2,
+    /// How hard it snows. There is no `rain` then, so nothing patters and no fire goes out.
+    pub snow: f32,
+    /// How much snow lies on everything, 0 to 1. Core lowers tyre grip by it.
+    pub cover: f32,
+    /// So cold that one sees people's breath, and that they dress for it.
+    pub cold: f32,
+}
+impl Weather {
+    /// How little one wants to sit outside: in rain, in falling snow and between heaps of it.
+    pub fn foul(&self) -> f32 {
+        self.rain.max(self.snow).max(self.cover * 0.6)
+    }
+}
+
+/// How full the city may be: 0 low, 1 middle, 2 high. Core copies the quality from the settings, and it can change at any time.
+/// Whoever fills the streets, the sky or the sea keeps to it, and lets the ones too many go where nobody looks. People of missions
+/// and side stories, police, rescuers and soldiers are never fewer.
+#[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Plenty(pub u8);
+impl Default for Plenty {
+    fn default() -> Plenty {
+        Plenty(1)
+    }
+}
+impl Plenty {
+    /// The one for this level, of low, middle and high.
+    pub fn of<T: Copy>(self, each: [T; 3]) -> T {
+        each[self.0.min(2) as usize]
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -87,6 +116,22 @@ pub enum Action {
     Accept,
     Back,
     Pause,
+    /// Held: the picture shows what is behind.
+    LookBehind,
+    /// The next camera distance; the other shoulder while aiming.
+    Camera,
+    /// The indicators and hazard lights of the player's car.
+    SignalLeft,
+    SignalRight,
+    Hazards,
+    /// The station before this one.
+    RadioLast,
+    /// Held: the weapon wheel is open.
+    Wheel,
+    /// See the last crash or jump again.
+    Replay,
+    /// A number key: 1 to 8 are the fields of the weapon wheel in their order, 9 is what was in the hand before.
+    Weapon(u8),
 }
 
 /// The player's input this frame, written in `Phase::Input` by the bindings.
@@ -98,6 +143,8 @@ pub struct Pressed {
     /// x to the right, y forward.
     pub step: Vec2,
     pub look: Vec2,
+    /// In an aircraft: x turns it to the right, y is up or more throttle, each from -1 to 1. Zero everywhere else.
+    pub fly: Vec2,
     /// Who has the keys. While it is not `Game`, core ignores steps and systems ignore game actions.
     pub focus: Focus,
 }
@@ -113,6 +160,8 @@ impl Pressed {
 pub enum Focus {
     #[default]
     Game,
+    /// A game within the game has the keys, such as a throw at the hoop. The view still turns, and the city goes on.
+    Play,
     /// A shop, the phone or another menu is open.
     Menu,
     Paused,
@@ -124,6 +173,25 @@ pub struct View {
     pub eye: Vec3,
     pub forward: Vec3,
 }
+
+/// A sequence has the picture. Written by the sequences (`oc-scenes`), read by whoever draws or sounds: the game stands still then,
+/// and what the city has of its own is left out of the picture, so that nobody walks through it.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Filming {
+    pub on: bool,
+    /// The last shot of a film that ends in the game: everybody is in it.
+    pub live: bool,
+}
+impl Filming {
+    /// Is somebody not in the picture? `cast` says whether they carry [`Cast`].
+    pub fn hides(&self, cast: bool) -> bool {
+        self.on && !self.live && !cast
+    }
+}
+
+/// On the people, cars, boats and aircraft of a sequence. They are there only for the picture, and no rule minds them.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct Cast;
 
 /// Written by the wanted system.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
@@ -138,11 +206,15 @@ pub struct Wanted {
     pub cooling: f32,
 }
 
-/// Written by the economy, in whole dollars. Others send [`Pay`].
+/// Written by the economy, in whole dollars, and by the cash machines, together with [`Savings`]. Others send [`Pay`].
 #[derive(Resource, Clone, Copy, Debug, Default, Serialize, Deserialize)]
 pub struct Wallet {
     pub cash: i64,
 }
+/// What the player has in the bank, in whole dollars, written by the cash machines (`oc-cash`), which move it from and to the
+/// [`Wallet`]. No arrest and no hospital takes anything from it.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Savings(pub i64);
 
 /// What the player holds, written by weapons.
 #[derive(Resource, Clone, Debug, Default)]
@@ -153,6 +225,16 @@ pub struct Held {
     pub loaded: u32,
     pub spare: u32,
     pub aiming: bool,
+}
+impl Held {
+    /// Something that hurts. A smoke can or a road flare in the hand is no more than empty hands.
+    pub fn harms(&self) -> bool {
+        !matches!(self.weapon.as_str(), "" | "smoke" | "flare")
+    }
+    /// Is somebody held at the point of it? Nobody puts their hands up for a smoke can or a road flare.
+    pub fn threatens(&self) -> bool {
+        self.aiming && self.harms()
+    }
 }
 
 /// Marks on the map. Each system replaces its own key and removes it when done.
@@ -176,19 +258,79 @@ pub enum BlipIcon {
     Car,
     /// Something that flies stands there.
     Air,
+    /// Something goes on there now that is worth a visit: a market, a concert, a fair.
+    Event,
+    /// A stop of a bus line, or a bus.
+    Bus,
+    /// Something hidden that the player has found, or knows of.
+    Find,
+    /// Where the player lives.
+    Home,
+    /// Where one can work.
+    Work,
+    /// A ramp to jump, or the start or next gate of a time trial.
+    Sport,
+    /// Bicycles for everybody stand there.
+    Bicycle,
+    /// A filling station.
+    Fuel,
+    /// A cash machine.
+    Cash,
 }
 
 /// The one-line hint ("F  GET IN"). Rebuilt each frame: cleared by core before `Think`; the highest rank is shown.
+/// What the use key does and what F does need not fight: when the best line of each stands before everything else, `text` is the
+/// one of the use key, whatever the ranks of the two, and F's stands `beside` it.
 #[derive(Resource, Clone, Debug, Default)]
 pub struct Prompt {
     pub text: String,
     pub rank: u8,
+    /// F's line, where `text` is one of the use key.
+    pub beside: String,
+    /// The best offer so far of each kind, see [`Prompt::kind`], and the kind of the best of all.
+    pub best: [Option<(u8, String)>; 3],
+    pub top: usize,
 }
 impl Prompt {
-    pub fn offer(&mut self, rank: u8, text: impl Into<String>) {
-        if self.text.is_empty() || rank > self.rank {
-            (self.text, self.rank) = (text.into(), rank);
+    /// 0: only the use key, 1: only F, 2: both, another key, or none at all.
+    fn kind(text: &str) -> usize {
+        let begins = |keys: [&str; 2]| keys.iter().any(|k| text.strip_prefix("HOLD ").unwrap_or(text).starts_with(k));
+        if begins(["E  ", "{interact}  "]) && !text.contains(" · F  ") && !text.contains("{enter}") {
+            0
+        } else if begins(["F  ", "{enter}  "]) && !text.contains(" · E  ") && !text.contains("{interact}") {
+            1
+        } else {
+            2
         }
+    }
+    pub fn offer(&mut self, rank: u8, text: impl Into<String>) {
+        let text = text.into();
+        let kind = Self::kind(&text);
+        if text.is_empty() || self.best[kind].as_ref().is_some_and(|b| rank <= b.0) {
+            return;
+        }
+        if self.best[self.top].as_ref().is_none_or(|b| rank > b.0) {
+            self.top = kind;
+        }
+        self.best[kind] = Some((rank, text));
+        let both = self.top < 2 && self.best[0].is_some() && self.best[1].is_some();
+        let shown = if both { 0 } else { self.top };
+        // What somebody has added behind the line since stays there.
+        if let Some((rank, text)) = &self.best[shown]
+            && (self.rank != *rank || !self.text.starts_with(text.as_str()))
+        {
+            self.rank = *rank;
+            self.text.clone_from(text);
+        }
+        self.beside = self.best[1].as_ref().filter(|_| both).map_or_else(String::new, |b| b.1.clone());
+    }
+    /// As the player reads it. Beside another line the car's name is left out: `E  TALK · F  STEAL`.
+    pub fn line(&self) -> String {
+        if self.beside.is_empty() {
+            return self.text.clone();
+        }
+        let does = self.beside.split_once(" THE ").map_or(self.beside.as_str(), |b| b.0);
+        format!("{} · {does}", self.text)
     }
 }
 
@@ -209,6 +351,10 @@ pub struct Menu {
     pub rows: Vec<MenuRow>,
     pub chosen: usize,
     pub note: String,
+}
+impl Menu {
+    /// The owner of a menu that cannot be left without choosing.
+    pub const MUST_CHOOSE: &str = "choice";
 }
 #[derive(Clone, Debug, Default)]
 pub struct MenuRow {
@@ -353,12 +499,26 @@ pub struct Vehicle {
     /// -1 left, 1 right, 2 hazard.
     pub blinker: i8,
 }
+impl Vehicle {
+    /// A taxi with nobody in it but the driver: its sign is lit.
+    pub fn for_hire(&self) -> bool {
+        self.model == "city_taxi" && self.shape > 0.0 && self.seats[0].is_some() && self.seats[1..].iter().all(Option::is_none)
+    }
+    /// A bicycle: no engine, no fuel, no plate.
+    pub fn pedalled(&self) -> bool {
+        self.model.starts_with("tallow_")
+    }
+}
 /// On a [`Vehicle`] that is neither a car nor a bike. Its own system moves it, and answers who gets in and out.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OffRoad {
     Boat,
     Aircraft,
+    Horse,
 }
+/// On a car whose engine does not run just now because it has no fuel. Written by the fuel system; it rolls, and is quiet.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct Stalled;
 /// In a query of vehicles: only those on wheels, for engines, tyres, skids and lamps.
 pub type OnRoad = Without<OffRoad>;
 
@@ -455,6 +615,12 @@ pub struct GiveWeapon {
     pub weapon: String,
     pub rounds: u32,
 }
+/// What was lent goes back, with whatever is left in it. Answered by weapons.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct TakeWeapon {
+    pub who: Entity,
+    pub weapon: &'static str,
+}
 /// A person wants to use what it holds at `target`. Answered by weapons and melee.
 #[derive(Message, Clone, Copy, Debug)]
 pub struct Attack {
@@ -489,6 +655,19 @@ pub enum Harm {
 pub struct Notice {
     pub text: String,
     pub big: bool,
+    /// The answer to what the player just did, such as saving or buying: shown at once, in place of the one on the screen.
+    /// Others wait for their turn.
+    pub answer: bool,
+}
+/// A short lesson for a new player, for when something happens for the first time. The HUD shows each `id` once in a saved game, when
+/// there is room, and keeps it to be read again under Help. Write it whenever it fits; it is no trouble to write it again.
+#[derive(Message, Clone, Debug)]
+pub struct Hint {
+    pub id: String,
+    /// One or two words.
+    pub title: String,
+    /// At most about sixty letters. `{interact}` stands for the player's own key; the names are in `oc-hud`'s `DOINGS`.
+    pub text: String,
 }
 /// A spoken line, shown as a subtitle.
 #[derive(Message, Clone, Debug)]
@@ -503,10 +682,72 @@ pub struct Say {
 pub enum Spoken {
     /// Part of a mission or a job: always shown, in the order it was sent.
     Mission,
+    /// The last word before force, such as "Come down! Stunner!": shown before every other order, and none takes its place.
+    Force,
     /// The player has to act on it at once, such as "Stop or we open fire": shown before `Street`, forgotten when late.
     Warning,
     /// Everybody else, and the radio: forgotten when late.
     Street,
+}
+/// Somebody says something with their voice. Answered by sound, which has a few recorded lines for each [`Cue`] and picks one that
+/// the person has not just said; what cannot be heard is left out. A caption, if there is to be one, is a [`Say`] beside it in the
+/// same frame. Without this message sound looks for the speaker of a `Say` by itself, and may take the wrong one of two. A vehicle or
+/// an aircraft speaks through its loudspeaker.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Utter {
+    pub who: Entity,
+    pub what: Cue,
+}
+/// What a voice means to say.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Cue {
+    // Calm.
+    Hello,
+    ShopHello,
+    /// To somebody who begins to talk: "Yes? What is it?"
+    Yes,
+    Rain,
+    Thanks,
+    NoIdea,
+    /// Does not want to talk.
+    Refuses,
+    Goodbye,
+    /// Goes, and not as a friend.
+    Leaves,
+    Insulted,
+    /// "What are you looking at?"
+    Stare,
+    /// "Are you following me?"
+    Followed,
+    /// "Aren't you the one they're looking for?"
+    Wanted,
+    CallsPolice,
+    // Loud.
+    Bumped,
+    /// A car has just missed them.
+    NearMiss,
+    /// Sees a weapon in somebody's hand.
+    Armed,
+    /// Has seen a crime.
+    Shocked,
+    Threat,
+    Defies,
+    /// Gives what is asked for.
+    Surrenders,
+    LeaveMe,
+    Help,
+    Panic,
+    Carjacked,
+    Pain,
+    // Orders.
+    MoveAlong,
+    Stop,
+    Hands,
+    Ground,
+    Drop,
+    Arrest,
+    LastWarning,
+    OfficerDown,
 }
 /// Answered by sound. `at` is `None` for sounds in the player's head, such as menu clicks.
 #[derive(Message, Clone, Debug)]
@@ -537,7 +778,7 @@ pub enum Fx {
     Skid,
     Blast,
 }
-/// Save now, or load. Answered by saves with [`Saving`] or [`Restored`].
+/// The player wants to save now, or to load. Saves after a mission come by themselves. Answered by saves with [`Saving`] or [`Restored`].
 #[derive(Message, Clone, Copy, Debug)]
 pub struct SaveRequest {
     pub load: bool,
@@ -607,7 +848,16 @@ pub enum AlarmKind {
     Body,
     Blast,
     Siren,
+    /// Once for each time a horn is blown. For one at the wheel `by` is the car, not the driver.
     Horn,
+}
+/// The player whistled, on foot. A dog or a horse of theirs comes, others look up. From the game, once for each whistle.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Whistled {
+    pub by: Entity,
+    pub at: Vec3,
+    /// Heard this far.
+    pub reach: f32,
 }
 /// Somebody broke the law. The police system decides whether anyone saw it; a crime nobody saw gives no stars.
 #[derive(Message, Clone, Copy, Debug)]
@@ -651,6 +901,81 @@ pub struct Saving;
 #[derive(Message, Clone, Copy, Debug, Default)]
 pub struct Restored;
 
+/// On a person whose shots are quiet, such as those through a silencer: they are heard this far, in metres, instead of as far as
+/// a shot usually is. Written by weapons beside every change of what is in hand. Whoever reads [`Fired`] and has a hearing distance
+/// of its own takes the smaller one.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct Muffled(pub f32);
+impl Muffled {
+    /// How far a shot is heard that would usually carry `usual` metres.
+    pub fn reach(quiet: Option<&Muffled>, usual: f32) -> f32 {
+        quiet.map_or(usual, |q| usual.min(q.0))
+    }
+}
+
+/// On the player while the lamp on their gun burns. Whoever sees less far by night sees them as by day. Written by weapons.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Shines;
+
+/// Which big game the player may shoot just now, by [`Quarry::kind`]: with a licence, and below the limit. Written by hunting. While
+/// a kind is not in it, a shot only drives such an animal off. Whoever wants it inserts it with `init_resource`.
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+pub struct Season(pub Vec<&'static str>);
+impl Season {
+    pub fn is_open(&self, kind: &str) -> bool {
+        self.0.contains(&kind)
+    }
+}
+/// Something happened to big game that one system moves and another counts. `Hit` and `Dead` come from the animal's own system,
+/// `Taken` from hunting: then the animal's system takes the body away.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Quarry {
+    /// Such as `alligator`, or `crocodile`, which is protected.
+    pub kind: &'static str,
+    /// The same animal has the same number for as long as it lives.
+    pub id: u32,
+    /// Its length in metres.
+    pub size: f32,
+    pub at: Vec3,
+    pub by: Option<Entity>,
+    pub state: Bag,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Bag {
+    Hit,
+    Dead,
+    Taken,
+}
+
+/// What a weapon id stands for, for everybody who has to look at somebody's hands without knowing the weapons.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hands {
+    Empty,
+    /// Struck or stabbed with.
+    Melee,
+    /// A gun for one hand.
+    Short,
+    /// A gun for two hands.
+    Long,
+    /// Grenades and the like: nobody waits until it flies.
+    Thrown,
+}
+impl Hands {
+    /// An id nobody knows is a gun for one hand, to be careful.
+    pub fn of(weapon: &str) -> Hands {
+        match weapon {
+            "" => Hands::Empty,
+            "knife" | "bat" | "crowbar" | "hammer" | "golf" => Hands::Melee,
+            "shotgun" | "rifle" | "marksman" | "launcher" | "crossbow" => Hands::Long,
+            "grenade" | "firebottle" | "smoke" | "flare" => Hands::Thrown,
+            _ => Hands::Short,
+        }
+    }
+    pub fn is_gun(self) -> bool {
+        matches!(self, Hands::Short | Hands::Long)
+    }
+}
+
 /// Small seeded chance, so that a run can be repeated. Not for secrets.
 #[derive(Clone, Copy, Debug)]
 pub struct Dice(pub u64);
@@ -672,6 +997,73 @@ impl Dice {
     }
 }
 
+// ---- hunting ------------------------------------------------------------------------------------------------------------
+
+/// What the hunting system tells those who own wild animals, beside [`Season`]. It writes this before `Phase::Think`; they read it
+/// when their animals look, listen and smell. Without it nothing is different from a walk in the country.
+#[derive(Resource, Clone, Debug)]
+pub struct Hunt {
+    /// The way the player's smell drifts with the wind, as long as it is far, in metres.
+    pub scent: Vec2,
+    /// How much of the player there is to see: 1 in the open, little in a blind or up in a high seat.
+    pub shown: f32,
+    /// Calls and feed: who is calm and near enough comes to have a look.
+    pub lures: Vec<Lure>,
+    /// Single animals for a task. The owner of the kind keeps each of them near its place for as long as it stands here.
+    pub special: Vec<Special>,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lure {
+    pub kinds: &'static [&'static str],
+    pub at: Vec3,
+    pub reach: f32,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Special {
+    pub kind: &'static str,
+    /// Comes back as [`Quarry::id`]; ordinary animals have numbers from 1000 on.
+    pub id: u32,
+    /// 1 is an ordinary one.
+    pub scale: f32,
+    pub at: Vec3,
+}
+impl Default for Hunt {
+    fn default() -> Hunt {
+        Hunt { scent: Vec2::ZERO, shown: 1.0, lures: Vec::new(), special: Vec::new() }
+    }
+}
+impl Hunt {
+    /// How strongly somebody at `at` smells to a nose at `nose`, 0 to 1. It drifts in a cone with the wind.
+    pub fn smells(&self, at: Vec2, nose: Vec2) -> f32 {
+        let (far, to) = (self.scent.length(), nose - at);
+        let long = to.length();
+        if far < 1.0 || long >= far || to.dot(self.scent) < 0.86 * long * far { 0.0 } else { 1.0 - long / far }
+    }
+}
+
+/// Dead game is dragged, carried or lies in a car: from hunting, whenever it moves. The animal's system draws it there, limp, until
+/// it is [`Bag::Taken`]; `hidden` is in a boot with the lid shut.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct DeadGame {
+    pub kind: &'static str,
+    pub id: u32,
+    pub at: Vec3,
+    pub yaw: f32,
+    pub hidden: bool,
+}
+
+/// An animal set its feet there: every few metres, by its owner, near the player only. Hunting draws the tracks and lets them fade.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Trod {
+    pub kind: &'static str,
+    pub at: Vec3,
+    pub yaw: f32,
+    /// It was hit, and will fall before long.
+    pub hurt: bool,
+    /// So many seconds ago: 0, or more for the tracks somebody finds who comes there later.
+    pub age: f32,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -687,11 +1079,61 @@ mod tests {
     }
 
     #[test]
+    fn only_what_does_harm_threatens() {
+        let held = |weapon: &str, aiming| Held { weapon: weapon.into(), aiming, ..Held::default() };
+        assert!(["pistol", "flaregun", "taser", "knife", "grenade", "firebottle"].iter().all(|w| held(w, true).threatens()));
+        assert!(["", "smoke", "flare"].iter().all(|w| !held(w, true).threatens()));
+        assert!(!held("pistol", false).threatens() && held("pistol", false).harms() && !held("flare", false).harms());
+    }
+
+    #[test]
     fn the_highest_prompt_wins() {
         let mut p = Prompt::default();
         p.offer(1, "low");
         p.offer(5, "high");
         p.offer(3, "middle");
         assert_eq!(p.text, "high");
+    }
+
+    #[test]
+    fn a_car_at_hand_does_not_take_the_use_key_away() {
+        let shown = |offers: &[(u8, &str)]| {
+            let mut p = Prompt::default();
+            offers.iter().for_each(|o| p.offer(o.0, o.1));
+            (p.rank, p.text.clone(), p.line())
+        };
+        let is = |rank: u8, text: &str, line: &str| (rank, text.to_string(), line.to_string());
+        let (talk, car) = ((1, "E  TALK TO PELL"), (20, "F  STEAL THE HALDEN SUV"));
+        let both = is(1, "E  TALK TO PELL", "E  TALK TO PELL · F  STEAL");
+        assert_eq!(shown(&[talk, car]), both);
+        assert_eq!(shown(&[car, talk]), both);
+        assert_eq!(shown(&[car]), is(20, car.1, car.1));
+        // The better one of the use key's stands, and what is not on a key only hides both when it ranks before both.
+        assert_eq!(shown(&[talk, car, (5, "E  SHOP")]), is(5, "E  SHOP", "E  SHOP · F  STEAL"));
+        assert_eq!(
+            shown(&[(4, "Bertrand is calling"), talk, (20, "HOLD F  JACK THE VAN")]),
+            is(1, talk.1, "E  TALK TO PELL · HOLD F  JACK")
+        );
+        let cuffs = "PRESS E FAST TO BREAK FREE  0 %";
+        assert_eq!(shown(&[talk, (90, cuffs), car]), is(90, cuffs, cuffs));
+        // Whoever needs both keys stands alone.
+        let along = "F  STEAL · E  RIDE ALONG";
+        assert_eq!(shown(&[car, (21, along), talk]), is(21, along, along));
+        // The wardrobe adds its key to the line of the boot, before or after the car's own door offers.
+        let mut p = Prompt::default();
+        p.offer(22, "E  OPEN THE BOOT");
+        p.text.push_str(" · R  CLOTHES");
+        p.offer(20, "F  GET IN THE HALDEN SUV");
+        assert_eq!(p.line(), "E  OPEN THE BOOT · R  CLOTHES · F  GET IN");
+    }
+
+    #[test]
+    fn smell_goes_with_the_wind_and_no_farther() {
+        let hunt = Hunt { scent: Vec2::new(0.0, 60.0), ..Hunt::default() };
+        let smells = |x: f32, z: f32| hunt.smells(Vec2::ZERO, Vec2::new(x, z));
+        assert!(smells(0.0, 10.0) > smells(0.0, 40.0) && smells(0.0, 40.0) > 0.0);
+        // Against the wind, across it, and too far off.
+        assert_eq!([smells(0.0, -5.0), smells(20.0, 0.0), smells(0.0, 61.0)], [0.0; 3]);
+        assert_eq!(Hunt::default().smells(Vec2::ZERO, Vec2::Y), 0.0);
     }
 }

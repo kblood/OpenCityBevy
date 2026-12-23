@@ -1,0 +1,19 @@
+# What is changed here
+
+This is `bevy_ecs` 0.20.1 as published (MIT or Apache-2.0, see the two licence files), without its examples and its
+packages for tests. `amiga/Cargo.toml` puts it in the place of the published one for the Amiga alone; the game on a PC uses Bevy's own.
+
+Why: the game has about a thousand systems in `Update`. Before the first turn Bevy works out which of them must run before which,
+and writes every pair down, several times over: 180 MB for a moment and 42 MB for good, on a machine with 256 MB.
+
+| File | Change |
+|---|---|
+| `src/schedule/graph/dag.rs` | `DagAnalysis` holds one bit for each pair of nodes. The pairs are read from the bits when somebody asks. |
+| `src/schedule/graph/mod.rs` | `index` and `row_col` had no more use. |
+| `src/schedule/schedule.rs` | Reads the bits. Systems that get in each other's way are only listed if the schedule wants to be told of them. |
+| `src/schedule/schedule.rs`, `src/schedule/config.rs` | `schedule::leave_out` keeps systems out of every schedule by name, for things a slow machine does without. A tuple with nothing left in it is as good as not there, and a chain around it stays a chain. |
+| `src/schedule/executor/single_threaded.rs` | Works out once which sets with conditions a system is in, instead of going through the bits of all 900 sets for every system, and looks for put off work only in systems that can have any. |
+| `src/schedule/node.rs` | Goes through the pairs instead of a list of them. |
+
+The order in which the systems run is the same as Bevy's. On 400 random graphs both give the same order, the same reduced graph
+with its edges in the same order, and the same connected and unconnected pairs.

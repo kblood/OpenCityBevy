@@ -3,7 +3,7 @@
 //! Sizes and masses repeat the model files (a test compares them), so that rules need no file. Points are in the vehicle's own
 //! frame: +z forward, +x **left**, y from the road.
 
-use crate::bikes::{BIKES, BikeSpec};
+use crate::bikes::{BICYCLES, BIKES, BikeSpec};
 use glam::{Vec2, Vec3};
 use std::sync::LazyLock;
 
@@ -16,6 +16,7 @@ pub enum Use {
     Police,
     Ambulance,
     Fire,
+    Tow,
     Army,
 }
 
@@ -94,7 +95,7 @@ struct Row {
     rear_door: Option<f32>,
 }
 
-const ROWS: [Row; 11] = [
+const ROWS: [Row; 21] = [
     Row {
         id: "mote_hatch",
         name: "Mote Hatch",
@@ -304,6 +305,196 @@ const ROWS: [Row; 11] = [
         door: [2.4, 1.16],
         rear_door: None,
     },
+    Row {
+        id: "bobbin_city",
+        name: "Bobbin",
+        used_for: Use::Private,
+        size: [1.6, 1.56, 3.0],
+        z: [-1.46, 1.54],
+        belly: 0.17,
+        belt: 0.95,
+        radius: 0.27,
+        track: [0.68, 0.68],
+        axles: [0.99, -0.98],
+        mass: 780.0,
+        top: 45.0,
+        price: 190,
+        front: [0.32, 0.46, -0.12],
+        back: None,
+        door: [0.7, -0.36],
+        rear_door: None,
+    },
+    Row {
+        id: "harrow_pickup",
+        name: "Harrow Pickup",
+        used_for: Use::Private,
+        size: [1.98, 1.86, 5.3],
+        z: [-2.68, 2.62],
+        belly: 0.3,
+        belt: 1.14,
+        radius: 0.385,
+        track: [0.84, 0.84],
+        axles: [1.72, -1.6],
+        mass: 1780.0,
+        top: 52.0,
+        price: 610,
+        front: [0.4, 0.72, 0.14],
+        back: None,
+        door: [0.92, -0.32],
+        rear_door: None,
+    },
+    Row {
+        id: "marlow_cabrio",
+        name: "Marlow Tideway",
+        used_for: Use::Private,
+        size: [1.84, 1.3, 4.28],
+        z: [-2.14, 2.14],
+        belly: 0.17,
+        belt: 0.9,
+        radius: 0.32,
+        track: [0.76, 0.76],
+        axles: [1.32, -1.28],
+        mass: 1220.0,
+        top: 59.0,
+        price: 690,
+        front: [0.36, 0.5, -0.34],
+        back: None,
+        door: [0.4, -0.72],
+        rear_door: None,
+    },
+    Row {
+        id: "brannock_muscle",
+        name: "Brannock 400",
+        used_for: Use::Private,
+        size: [1.96, 1.38, 4.84],
+        z: [-2.38, 2.46],
+        belly: 0.18,
+        belt: 0.98,
+        radius: 0.35,
+        track: [0.81, 0.81],
+        axles: [1.5, -1.36],
+        mass: 1690.0,
+        top: 62.5,
+        price: 840,
+        front: [0.38, 0.42, -0.42],
+        back: Some([0.34, 0.46, -1.08]),
+        door: [0.5, -0.6],
+        rear_door: None,
+    },
+    Row {
+        id: "merrow_sedan",
+        name: "Merrow Grand",
+        used_for: Use::Private,
+        size: [2.06, 1.54, 5.6],
+        z: [-2.86, 2.74],
+        belly: 0.2,
+        belt: 1.03,
+        radius: 0.355,
+        track: [0.83, 0.83],
+        axles: [1.66, -1.62],
+        mass: 2080.0,
+        top: 61.5,
+        price: 880,
+        front: [0.42, 0.54, -0.08],
+        back: Some([0.44, 0.56, -0.98]),
+        door: [0.76, -0.35],
+        rear_door: Some(-1.3),
+    },
+    Row {
+        id: "tarn_offroad",
+        name: "Tarn Fellrunner",
+        used_for: Use::Private,
+        size: [2.02, 2.1, 4.3],
+        z: [-2.24, 2.06],
+        belly: 0.44,
+        belt: 1.26,
+        radius: 0.44,
+        track: [0.82, 0.82],
+        axles: [1.3, -1.3],
+        mass: 1920.0,
+        top: 47.0,
+        price: 790,
+        front: [0.4, 0.96, -0.06],
+        back: Some([0.42, 0.98, -0.92]),
+        door: [0.5, -0.36],
+        rear_door: Some(-1.17),
+    },
+    Row {
+        id: "carter_van",
+        name: "Carter Parcel Van",
+        used_for: Use::Goods,
+        size: [2.12, 2.64, 5.6],
+        z: [-3.12, 2.48],
+        belly: 0.27,
+        belt: 1.3,
+        radius: 0.36,
+        track: [0.85, 0.85],
+        axles: [1.62, -1.8],
+        mass: 2450.0,
+        top: 36.8,
+        price: 760,
+        front: [0.46, 0.98, 0.72],
+        back: None,
+        door: [1.62, 0.4],
+        rear_door: None,
+    },
+    Row {
+        id: "sirel_sport",
+        name: "Sirel S2",
+        used_for: Use::Private,
+        size: [1.96, 1.18, 4.3],
+        z: [-2.14, 2.16],
+        belly: 0.14,
+        belt: 0.84,
+        radius: 0.325,
+        track: [0.82, 0.82],
+        axles: [1.32, -1.24],
+        mass: 1180.0,
+        top: 80.0,
+        price: 1090,
+        front: [0.36, 0.34, 0.0],
+        back: None,
+        door: [0.66, -0.56],
+        rear_door: None,
+    },
+    Row {
+        id: "city_bus",
+        name: "City Bus",
+        used_for: Use::Goods,
+        size: [2.55, 3.1, 12.0],
+        z: [-6.0, 6.0],
+        belly: 0.28,
+        belt: 1.35,
+        radius: 0.48,
+        track: [1.08, 1.08],
+        axles: [3.4, -2.5],
+        mass: 11600.0,
+        top: 24.0,
+        price: 2600,
+        front: [0.7, 0.98, 4.62],
+        back: None,
+        door: [5.36, 4.14],
+        rear_door: None,
+    },
+    Row {
+        id: "tow_truck",
+        name: "Tow Truck",
+        used_for: Use::Tow,
+        size: [2.36, 2.7, 6.7],
+        z: [-3.75, 2.95],
+        belly: 0.32,
+        belt: 1.5,
+        radius: 0.42,
+        track: [0.93, 0.93],
+        axles: [1.95, -2.0],
+        mass: 5200.0,
+        top: 32.5,
+        price: 980,
+        front: [0.55, 1.1, 1.55],
+        back: None,
+        door: [2.4, 1.16],
+        rear_door: None,
+    },
 ];
 
 fn mirrored(v: Vec3) -> Vec3 {
@@ -315,7 +506,11 @@ impl Row {
         let size = Vec3::from(self.size);
         let (length, height) = (size.z, size.y);
         let (front, back) = (Vec3::from(self.front), self.back.map(Vec3::from));
-        let seats = [Some(front), Some(mirrored(front)), back, back.map(mirrored)].into_iter().flatten().collect();
+        let seats = match self.id {
+            // Behind the front door, and two across the aisle.
+            "city_bus" => vec![front, Vec3::new(-0.8, 0.92, 1.86), Vec3::new(0.8, 0.92, 1.0), Vec3::new(0.8, 0.92, -1.0)],
+            _ => [Some(front), Some(mirrored(front)), back, back.map(mirrored)].into_iter().flatten().collect(),
+        };
         let x = self.track[0] + 0.08;
         let mut doors = Vec::new();
         let mut hang = |seat: u8, hinge: f32, handle: f32, y: f32| {
@@ -336,9 +531,11 @@ impl Row {
         let engine = match self.id {
             // The engine is behind the seats, and under the cab.
             "skarv_gt" => Vec3::new(0.0, 0.72, -0.96),
+            "sirel_sport" => Vec3::new(0.0, 0.7, -1.0),
             "tolvan_box" => Vec3::new(0.0, 1.72, 2.36),
             "fire_engine" => Vec3::new(0.0, 1.5, 3.7),
-            "ambulance_van" | "dray_box" => Vec3::new(0.0, 1.1, self.z[1] - 0.45),
+            "city_bus" => Vec3::new(0.0, 1.1, -5.2),
+            "ambulance_van" | "dray_box" | "tow_truck" | "carter_van" => Vec3::new(0.0, 1.1, self.z[1] - 0.45),
             _ => Vec3::new(0.0, 0.6 * height - 0.14, 0.3 * length),
         };
         let tank = match self.id {
@@ -360,6 +557,11 @@ impl Row {
             Use::Fire => {
                 flash(0.55, 2.98, 2.9);
                 flash(1.08, 2.79, -4.16);
+            }
+            Use::Tow => {
+                flash(0.37, 2.39, 1.4);
+                flash(1.1, 1.43, -2.92);
+                beacons.iter_mut().for_each(|b| b.colour = 0xFF9A20);
             }
             _ => {}
         }
@@ -403,12 +605,20 @@ fn bike(spec: &BikeSpec) -> Facts {
         wheel_radius: spec.radius[1],
         wheels: [front, front, rear, rear],
         mass: spec.mass,
-        top_speed: if spec.peak_power > 30_000.0 { 55.0 } else { 29.0 },
+        top_speed: match spec.id {
+            "drover_chopper" => 46.0,
+            "wisp_scooter" => 26.0,
+            "tallow_city" => 10.0,
+            "tallow_sprint" => 14.0,
+            _ if spec.peak_power > 30_000.0 => 55.0,
+            _ => 29.0,
+        },
         price: spec.price,
-        seats: vec![spec.seat, spec.seat - Vec3::new(0.0, -0.04, 0.32)],
+        // Nobody sits behind a cyclist.
+        seats: if spec.legs.is_some() { vec![spec.seat] } else { vec![spec.seat, spec.seat - Vec3::new(0.0, -0.04, 0.32)] },
         doors: Vec::new(),
         engine: Vec3::new(0.0, 0.5, 0.1),
-        tank: Vec3::new(0.0, spec.seat.y + 0.05, 0.2),
+        tank: Vec3::new(0.0, (spec.seat.y + 0.05).min(size.y - 0.1), 0.2),
         beacons: Vec::new(),
         armour: 1.0,
     }
@@ -474,9 +684,39 @@ fn army_vehicles() -> [Facts; 3] {
     ]
 }
 
+/// The farm's tractor: its wheels behind are about twice as large as the ones in front.
+fn tractor() -> Facts {
+    let wheel = |i: usize| {
+        let (y, z) = if i < 2 { (0.42, 1.15) } else { (0.8, -1.05) };
+        Vec3::new(if i.is_multiple_of(2) { -0.78 } else { 0.78 }, y, z)
+    };
+    Facts {
+        id: "burdock_tractor",
+        name: "Burdock Tractor",
+        used_for: Use::Goods,
+        size: Vec3::new(2.1, 2.62, 4.3),
+        z: [-2.6, 1.7],
+        belly: 0.36,
+        // Nothing but a roof on posts above the bonnet.
+        belt: 1.46,
+        wheel_radius: 0.42,
+        wheels: std::array::from_fn(wheel),
+        mass: 2600.0,
+        top_speed: 13.7,
+        price: 380,
+        seats: vec![Vec3::new(0.24, 1.14, -0.8), Vec3::new(-0.28, 1.14, -0.8)],
+        doors: Vec::new(),
+        engine: Vec3::new(0.0, 1.1, 1.0),
+        tank: Vec3::new(0.0, 0.7, -0.9),
+        beacons: Vec::new(),
+        armour: 1.0,
+    }
+}
+
 /// Every model this crate knows.
-pub static MODELS: LazyLock<Vec<Facts>> =
-    LazyLock::new(|| ROWS.iter().map(Row::facts).chain(BIKES.iter().map(bike)).chain(army_vehicles()).collect());
+pub static MODELS: LazyLock<Vec<Facts>> = LazyLock::new(|| {
+    ROWS.iter().map(Row::facts).chain(BIKES.iter().chain(&BICYCLES).map(bike)).chain(army_vehicles()).chain([tractor()]).collect()
+});
 
 pub fn find(id: &str) -> Option<&'static Facts> {
     MODELS.iter().find(|m| m.id == id)
@@ -501,9 +741,9 @@ impl Facts {
         let ahead = crate::forward(yaw);
         (Vec2::new(at.x, at.z) + ahead * self.middle(), crate::left(yaw), ahead, Vec2::new(self.size.x, self.size.z) / 2.0)
     }
-    /// Has a siren: police, ambulance and fire engine.
+    /// Has a siren and beacons: police, ambulance, fire engine and tow truck.
     pub fn siren(&self) -> bool {
-        matches!(self.used_for, Use::Police | Use::Ambulance | Use::Fire)
+        matches!(self.used_for, Use::Police | Use::Ambulance | Use::Fire | Use::Tow)
     }
 }
 
@@ -557,10 +797,12 @@ mod tests {
         for m in MODELS.iter() {
             let half = m.half();
             let fits = |p: Vec3| p.x.abs() < half.x + 0.05 && p.y > 0.2 && p.y < m.size.y && p.z > m.z[0] - 0.05 && p.z < m.z[1] + 0.05;
-            assert!(m.seats.len() >= 2 && m.seats.iter().all(|s| fits(*s)), "{}", m.id);
+            let pedalled = BICYCLES.iter().any(|b| b.id == m.id);
+            assert!(m.seats.len() >= if pedalled { 1 } else { 2 } && m.seats.iter().all(|s| fits(*s)), "{}", m.id);
             assert!(m.used_for == Use::Bike || m.seats[0].x > 0.2 && m.seats[1].x < -0.2, "{}: the driver sits on the left", m.id);
+            assert!(m.used_for == Use::Bike || m.seats[0].distance(m.seats[1]) > 0.5, "{}: room for two side by side", m.id);
             assert!(m.doors.iter().all(|d| fits(d.hinge) && d.hinge.z > d.handle.z && usize::from(d.seat) < m.seats.len()), "{}", m.id);
-            assert!(fits(m.engine) && fits(m.tank) && m.price > 0 && m.top_speed > 12.0, "{}", m.id);
+            assert!(fits(m.engine) && fits(m.tank) && m.price > 0 && m.top_speed > if pedalled { 9.0 } else { 12.0 }, "{}", m.id);
             assert_eq!(m.siren(), !m.beacons.is_empty());
             // Red and blue take turns.
             for i in 0..60 {

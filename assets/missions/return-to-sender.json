@@ -1,0 +1,63 @@
+{
+  "id": "return-to-sender",
+  "name": "Return to Sender",
+  "giver": "Emeric Stout",
+  "giver_seed": 8145,
+  "about": "The young postman says that a moped is quicker than a pigeon. I've bet him a supper. You ride. The Duchess flies. She hasn't lost since the bridge was opened.",
+  "asked_by": "emeric",
+  "pays": 90,
+  "start": [-304.5, 310.0],
+  "people": {
+    "emeric": { "name": "Emeric", "seed": 8145, "at": [-307.0, 310.0], "yaw": 1.5708, "does": "waits" },
+    "linus": { "name": "Linus", "seed": 8172, "at": [548.0, 370.0], "yaw": 0.0, "does": "waits", "from": 1 },
+    "linus_b": { "name": "Linus", "seed": 8172, "at": [-304.0, 308.5], "yaw": 1.5708, "does": "waits", "from": 5 }
+  },
+  "cars": {
+    "moped": { "name": "the post's moped", "model": "wisp_scooter", "paint": "#d8a030", "at": [-300.0, 310.9], "yaw": -1.5708 }
+  },
+  "goals": [
+    { "goal": "talk", "with": ["emeric"], "text": "Talk to Emeric.",
+      "lines": [
+        "Emeric: That's the Duchess. Don't stare, she's had a prize.",
+        "Emeric: Take her to the quay in a basket. Linus lets her go, and you race her home.",
+        "Remy: And if I win?",
+        "Emeric: Nobody has asked that yet.",
+        "Emeric: The letter on her leg is for him, not for you. He's to read it here, at the end."
+      ] },
+    { "goal": "enter", "car": "moped", "text": "Take the moped. The basket's on the back." },
+    { "goal": "go", "car": "moped", "to": [540.0, 377.9], "radius": 12.0, "text": "Take the Duchess to Linus, on the street by the quay.",
+      "says": [
+        "Emeric: Don't sing to her. The last one did, and she moved to Lakeside for a week.",
+        "Remy: She's looking at me.",
+        "Emeric: She's learning the way. You might do the same."
+      ] },
+    { "goal": "talk", "with": ["linus"], "radius": 14.0, "text": "Talk to Linus.",
+      "lines": [
+        "Linus: You're the moped? I'd have ridden myself, but he said I'd cheat.",
+        "Remy: Would you?",
+        "Linus: I'm new here. Nobody's played anything with me yet. I'd have cheated a lot.",
+        "Linus: Right! Duchess! On three! One ... she's gone. She's gone on one! GO!"
+      ] },
+    { "goal": "go", "car": "moped", "to": [-300.0, 314.3], "radius": 12.0, "limit": 115.0, "text": "Beat the Duchess back to Midrise!",
+      "says": [
+        "Linus: She's over the bank already! She isn't even flapping!",
+        "Emeric: I can see the sky from here. It's full of Duchess.",
+        "Remy: That's a gull, Emeric.",
+        "Emeric: ... Then where is she?"
+      ] },
+    { "goal": "look", "at": [-250.0, 325.5], "height": 0.4, "far": 12.0, "seconds": 3.0, "unmarked": true,
+      "text": "Find the Duchess. Emeric says: \"She'd only ever stop for bread. Somebody drops some, east of the loft.\"",
+      "says": ["Remy: She's sitting in half a loaf. She's looking at me as if I were late."] },
+    { "goal": "talk", "with": ["emeric", "linus_b"], "radius": 9.0, "text": "Tell Emeric. Linus has come on the bus.",
+      "lines": [
+        "Emeric: Stopped for lunch. The Duchess! I'll never hear the end of it from the others.",
+        "Linus: So the post won! What does the letter say?",
+        "Remy: It's for you. Read it.",
+        "Linus: \"Supper at seven. There's always too much. Bring nothing. E.\"",
+        "Linus: But you wrote this before anybody had won.",
+        "Emeric: Seven o'clock. Wipe your feet. The pigeons don't, and look at the place."
+      ] }
+  ],
+  "thanks": "$n. He came at seven. He came at half past six. He ate like a postman, and he knows how to hold a bird.",
+  "news": { "rustline": "Pigeon against post: the post won by the length of half a loaf. The pigeon has asked for a second race, and butter." }
+}

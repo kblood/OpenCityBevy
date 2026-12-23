@@ -66,7 +66,9 @@ pub struct SetAlarm {
 }
 
 /// The people there let the player come and go, as guests do: they see and hear nothing until it is off again. It ends by itself
-/// with [`Unreserve`], with an alarm, and when the player hurts one of them or takes what is theirs. **This crate answers.**
+/// with an alarm and when the player hurts one of them or takes what is theirs. In a reserved hideout [`Unreserve`] ends it too; one
+/// that was given while nobody had reserved the place, as in a building of the player's own, holds again then. While it lasts the map
+/// shows no enemy there. **This crate answers.**
 #[derive(Message, Clone, Debug, PartialEq)]
 pub struct SetTruce {
     pub hideout: String,
@@ -264,6 +266,66 @@ pub struct LayBoat {
     pub yaw: f32,
 }
 
+/// The player wears the colours of a gang: how much of them, 0 to 1. Its guards take them for one of their own from further off, as
+/// long as nothing has made them look twice. **The wardrobe writes it**, by way of core.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Disguise(pub Option<(&'static str, f32)>);
+
 /// Clouds of smoke (middle, radius) nobody sees through. **Core writes it** from the army's grenades.
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct Smokes(pub Vec<(Vec3, f32)>);
+
+// ---- the streets ------------------------------------------------------------------------------------------------------
+
+/// The ground round each corner of the streets that the groups hold, for the map. Always the same corners in the same order. Written
+/// by this crate when one changes hands. **Core** passes it on to the HUD.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct Grounds(pub Vec<Ground>);
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ground {
+    pub name: &'static str,
+    /// The name of the group that holds it, or `nobody`.
+    pub group: &'static str,
+    pub at: Vec3,
+    pub radius: f32,
+    /// `0xrrggbb`
+    pub colour: u32,
+}
+
+/// The work that the player does for a group. **Core** shows it as the goal while no mission has one, word for word: this crate knows
+/// its own goal by its text. Without it the work is only a mark on the map.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct Work(pub Option<Aim>);
+#[derive(Clone, Debug, PartialEq)]
+pub struct Aim {
+    pub text: String,
+    /// Seconds.
+    pub left: f32,
+    pub at: Vec3,
+}
+
+// ---- boxes in cars -----------------------------------------------------------------------------------------------------
+
+/// A box of goods changes its place. Anyone writes it, **this crate answers** in `Phase::React`: it keeps all boxes that a buyer
+/// takes.
+#[derive(Message, Clone, Debug, PartialEq)]
+pub enum Haul {
+    /// Out of the player's arms into this car.
+    Into(Entity),
+    /// The last one put into this car, into the player's empty arms.
+    OutOf(Entity),
+    /// A new one, in this car or in the player's arms. Without a car it stays away when the arms are full.
+    New { car: Option<Entity>, name: String, worth: i64 },
+}
+
+/// All boxes in the player's arms and in cars: name and worth. Written by this crate each frame.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct Boxes {
+    pub carried: Option<(String, i64)>,
+    pub stowed: Vec<(Entity, String, i64)>,
+}
+
+/// What the use key does in the player's hands, in `Phase::Think`. Whoever offers a higher prompt before this keeps a carried box
+/// from being put down by the same key.
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Hands;

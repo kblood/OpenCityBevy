@@ -1,0 +1,22 @@
+# The game's own source, unchanged, against the Bevy of this workspace.
+[package]
+name = "oc-chat"
+version.workspace = true
+edition.workspace = true
+publish = false
+autobins = false
+
+[lib]
+path = "../../../../crates/oc-chat/src/lib.rs"
+test = false
+doctest = false
+
+[features]
+default = ["game"]
+game = ["dep:bevy", "dep:oc-contract"]
+scene = ["bevy?/scene"]
+
+[dependencies]
+bevy = { path = "../../stand-in", optional = true }
+glam = { workspace = true, features = ["std"] }
+oc-contract = { path = "../oc-contract", optional = true }

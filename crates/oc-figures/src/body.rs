@@ -2,10 +2,13 @@
 
 use crate::{
     looks::{Cut, Extra, Hat, HatShape, Legs, Looks, Top},
+    more::{Beard, Feet, Mask, mix},
     rig::{ARM, CHEST, Frame, HEAD, HIPS, LEG, SIDE, SPINE},
     sculpt::*,
 };
 use glam::{Quat, Vec2, Vec3};
+
+mod more;
 
 /// Height, half width, half depth, how far forward.
 type Outline = [(f32, f32, f32, f32)];
@@ -115,6 +118,9 @@ fn wear(l: &Looks) -> Wear {
     let dark = shade(l.leg_cloth, 0.6);
     let mut w = match l.top {
         Top::Tee => Wear { hem: 0.905, sleeve: 1.21, ..plain },
+        Top::Polo => Wear { hem: 0.905, sleeve: 1.21, collar: Some(shade(l.cloth, 0.86)), ..plain },
+        Top::Sweater => Wear { hem: 0.905, collar: Some(shade(l.cloth, 0.88)), thick: 0.013, ..plain },
+        Top::Swim => Wear { hem: 0.905, thick: 0.002, ..plain },
         Top::Tank => Wear { hem: 0.905, sleeve: 2.0, thick: 0.0, ..plain },
         Top::Shirt => Wear { hem: 0.97, belt: Some(dark), collar: Some(shade(l.cloth, 1.12)), ..plain },
         Top::Jacket => Wear { hem: 0.905, open: Some(l.under), collar: Some(shade(l.cloth, 0.8)), thick: 0.016, ..plain },
@@ -129,6 +135,9 @@ fn wear(l: &Looks) -> Wear {
     };
     if l.legs == Legs::Skirt && w.skirt.is_none() {
         w.skirt = Some(0.60);
+    }
+    if l.more.long && w.skirt.is_some() && l.top != Top::Coat {
+        w.skirt = Some(0.38);
     }
     w
 }
@@ -273,7 +282,7 @@ impl Tailor<'_> {
             );
             // A mitten with a thumb; the grip is made by squeezing its bone.
             let (side, hand) = (SIDE[i], Skin::on(ARM[i] + 2));
-            let glove = if l.top == Top::Turnout { 0x2a2b30 } else { l.skin };
+            let glove = l.more.gloves.unwrap_or(if l.top == Top::Turnout { 0x2a2b30 } else { l.skin });
             let wrist = Vec3::new(side * self.shoulders, 0.892, -0.005);
             let k = if l.woman { 0.88 } else { 1.0 };
             let (low, high) = (Vec2::new(0.034, 0.066) * k, Vec2::new(0.044, 0.072) * k);
@@ -319,9 +328,10 @@ impl Tailor<'_> {
             let (foot, at) = (Skin::on(LEG[i] + 2), Vec3::new(side * self.hips, 0.0, 0.052));
             let k = if l.woman { 0.90 } else { 1.0 };
             let sole = Vec2::new(0.098, 0.275) * k;
+            let shoe = if l.more.feet == Feet::Sandals { l.skin } else { l.shoe };
             self.s.block(at, sole, sole, 0.026, 0.0, Quat::IDENTITY, foot, ALL & !TOP, l.sole);
             let toe = at + Vec3::Y * 0.026;
-            self.s.block(toe, sole * 0.97, Vec2::new(0.074, 0.130) * k, 0.084, -0.052, Quat::IDENTITY, foot, ALL & !UNDER, l.shoe);
+            self.s.block(toe, sole * 0.97, Vec2::new(0.074, 0.130) * k, 0.084, -0.052, Quat::IDENTITY, foot, ALL & !UNDER, shoe);
         }
     }
 
@@ -363,23 +373,37 @@ impl Tailor<'_> {
             let r = if l.woman { r * 0.85 } else { r };
             Ring::new(Vec3::new(0.0, y, -0.006), r, r, Skin::on(bone))
         });
-        self.s.tube(&neck, 5, 1.0, |_, _| Some(shade(l.skin, 0.90)));
+        if let Some(colour) = l.more.scarf {
+            let ahead = self.torso(1.49).2;
+            let k = if l.woman { 0.90 } else { 1.0 };
+            let ring = |y: f32, r: f32, skin: Skin| Ring::new(Vec3::new(0.0, y, ahead), r * k, r * k, skin);
+            let low = Skin::between(CHEST, HEAD, 0.3);
+            let wool = [ring(1.455, 0.104, low), ring(1.522, 0.108, low), ring(1.575, 0.062, on)];
+            self.s.tube(&wool, 6, 1.0, |i, _| Some(if i == 0 { shade(colour, 0.88) } else { colour }));
+        } else {
+            self.s.tube(&neck, 5, 1.0, |_, _| Some(shade(l.skin, 0.90)));
+        }
 
-        let bare = matches!(l.cut, Cut::Bald | Cut::Buzz) && l.hat.is_none();
+        let bare = matches!(l.cut, Cut::Bald | Cut::Buzz | Cut::Mohawk) && l.hat.is_none();
         let cuts: &[f32] = if bare { &[1.533, 1.575, 1.640, 1.700, 1.760, 1.790] } else { &[1.533, 1.575, 1.640, 1.712] };
         let rings: Vec<Ring> = cuts.iter().map(|&y| self.skull(y, 0.0)).collect();
         let stubble = shade(l.hair, 1.15);
+        let beard = if l.beard { Some(l.hair) } else { (l.more.beard == Some(Beard::Stubble)).then(|| mix(l.skin, l.hair, 0.38)) };
         self.s.tube(&rings, 8, HEAD_BOXY, |i, k| {
             let ahead = matches!(k, 0 | 1 | 7);
             Some(match i {
-                0 if l.beard && ahead => l.hair,
-                1 if l.beard && matches!(k, 1 | 7) => l.hair,
+                0 if ahead && let Some(beard) = beard => beard,
+                1 if matches!(k, 1 | 7)
+                    && let Some(beard) = beard =>
+                {
+                    beard
+                }
                 2 if l.cut == Cut::Buzz && !ahead => stubble,
                 3 | 4 if l.cut == Cut::Buzz => stubble,
                 _ => l.skin,
             })
         });
-        self.s.lid(&rings[0], 8, HEAD_BOXY, false, if l.beard { l.hair } else { shade(l.skin, 0.9) });
+        self.s.lid(&rings[0], 8, HEAD_BOXY, false, beard.unwrap_or(shade(l.skin, 0.9)));
         if bare {
             self.s.lid(&rings[5], 8, HEAD_BOXY, true, if l.cut == Cut::Buzz { stubble } else { l.skin });
         }
@@ -388,7 +412,7 @@ impl Tailor<'_> {
             let size = Vec2::new(0.138, 0.046);
             self.s.block(at, size, size * 0.96, 0.042, 0.0, Quat::IDENTITY, on, FRONT | LEFT | RIGHT | UNDER, glass);
         }
-        let covered = l.hat.is_some_and(|h| h.shape == HatShape::Field);
+        let covered = l.hat.is_some_and(|h| h.shape == HatShape::Field) || l.more.mask.is_some_and(|m| m.0 == Mask::Knitted);
         for side in SIDE.into_iter().filter(|_| l.goggles.is_none()) {
             let eye = self.face(side * 0.029, 1.662, 0.002);
             match l.glasses {
@@ -397,7 +421,7 @@ impl Tailor<'_> {
             }
             let brow = self.face(side * 0.029, 1.690, 0.003);
             self.s.plate(brow, Vec3::X * 0.016, Vec3::Y * 0.0045, on, shade(l.hair, 0.9));
-            if !covered && matches!(l.cut, Cut::Bald | Cut::Buzz | Cut::Short | Cut::Quiff) {
+            if !covered && matches!(l.cut, Cut::Bald | Cut::Buzz | Cut::Short | Cut::Quiff | Cut::Mohawk | Cut::Topknot) {
                 let ear = self.skull(1.655, 0.0);
                 let at = Vec3::new(side * (ear.half.x * 0.96), ear.at.y - 0.028, ear.at.z - 0.004);
                 let faces = FRONT | BACK | if side > 0.0 { LEFT } else { RIGHT };
@@ -449,7 +473,30 @@ impl Tailor<'_> {
         let hidden = l.hat.is_some();
         match l.cut {
             Cut::Bald | Cut::Buzz => {}
-            Cut::Short | Cut::Quiff | Cut::Bun | Cut::Ponytail => {
+            Cut::Mohawk if hidden => {}
+            Cut::Mohawk => {
+                // Round the crown, from the brow to the neck.
+                for turn in [0.95f32, 0.38, -0.20, -0.80, -1.40] {
+                    let way = Quat::from_rotation_x(turn);
+                    let foot = Vec3::new(0.0, 1.715, -0.006) + way * Vec3::Y * 0.088;
+                    self.s.block(foot, Vec2::new(0.040, 0.070), Vec2::new(0.018, 0.092), 0.060, 0.0, way, on, ALL & !UNDER, hair);
+                }
+            }
+            Cut::Sidecut => {
+                let shell: &[(f32, f32)] = if hidden {
+                    &[(1.575, 0.012), (1.712, 0.013)]
+                } else {
+                    &[(1.575, 0.012), (1.712, 0.016), (1.768, 0.018), (1.800, 0.008)]
+                };
+                // Long over the left ear, short on the right.
+                self.shell(shell, !hidden, |i, k| match (i, k) {
+                    (0, 2..=4) => Some(low),
+                    (0, 5 | 6) => Some(mix(l.skin, hair, 0.45)),
+                    (0, _) => None,
+                    _ => Some(hair),
+                });
+            }
+            Cut::Short | Cut::Quiff | Cut::Bun | Cut::Ponytail | Cut::Braids | Cut::Topknot => {
                 let side = if l.woman { 1.590 } else { 1.612 };
                 let shell: &[(f32, f32)] = if hidden {
                     &[(side, 0.008), (1.712, 0.012)]
@@ -476,6 +523,16 @@ impl Tailor<'_> {
                             ALL & !UNDER,
                             hair,
                         );
+                    }
+                    Cut::Topknot if !hidden => {
+                        self.s.cube(Vec3::new(0.0, at.y + 0.128, -0.030), Vec3::new(0.070, 0.062, 0.070), on, low);
+                    }
+                    Cut::Braids => {
+                        for side in SIDE {
+                            let foot = at + Vec3::new(side * 0.060, -0.290, 0.006);
+                            let (thin, thick) = (Vec2::splat(0.022), Vec2::splat(0.042));
+                            self.s.block(foot, thin, thick, 0.270, 0.004, Quat::from_rotation_x(0.10), on, ALL, low);
+                        }
                     }
                     Cut::Bun => self.s.cube(at + Vec3::new(0.0, 0.035, -0.025), Vec3::new(0.085, 0.080, 0.075), on, low),
                     Cut::Ponytail => {
@@ -568,6 +625,20 @@ impl Tailor<'_> {
                     _ => Some(colour),
                 });
             }
+            HatShape::Bucket => {
+                self.shell(&[(1.672, 0.058), (1.704, 0.017), (1.728, 0.018), (1.780, 0.026), (1.806, 0.024)], true, |i, _| {
+                    Some(if i == 1 { band } else { colour })
+                });
+            }
+            HatShape::Flat => {
+                self.shell(&[(1.698, 0.014), (1.728, 0.030), (1.772, 0.040), (1.800, 0.022)], true, |_, _| Some(colour));
+                peak(self, 1.704, 0.085, shade(colour, 0.8));
+            }
+            HatShape::Brimmed => {
+                self.shell(&[(1.684, 0.082), (1.704, 0.014), (1.732, 0.016), (1.782, 0.024), (1.826, 0.026)], true, |i, _| {
+                    Some(if i == 1 { band } else { colour })
+                });
+            }
             HatShape::Sun => {
                 self.shell(&[(1.676, 0.110), (1.702, 0.014), (1.728, 0.016), (1.800, 0.006)], true, |i, _| {
                     Some(if i == 1 { band } else { colour })
@@ -578,7 +649,9 @@ impl Tailor<'_> {
 
     fn details(&mut self) {
         let l = self.l;
-        if let Some(colour) = self.w.collar {
+        if let Some(colour) = l.more.scarf {
+            self.strip(false, 0.045, 0.030, &[1.16, 1.30, 1.46], 0.014, shade(colour, 0.94));
+        } else if let Some(colour) = self.w.collar {
             let (_, _, ahead) = self.torso(1.49);
             let ring = |y: f32, r: f32| Ring::new(Vec3::new(0.0, y, ahead), r, r, Skin::between(CHEST, HEAD, 0.3));
             let r = if l.woman { 0.062 } else { 0.072 } + self.w.thick;
@@ -722,6 +795,7 @@ pub fn near(l: &Looks) -> Shape {
     t.hair();
     t.hat();
     t.details();
+    t.more();
     finish(t)
 }
 
@@ -784,3 +858,6 @@ pub fn far(l: &Looks) -> Shape {
     }
     finish(t)
 }
+
+mod gear;
+pub use gear::gear;

@@ -23,9 +23,14 @@ pub enum Group {
     Effects,
     Vehicles,
     City,
-    /// Police radio and whistles.
+    /// What people say, and nothing else: whoever wants to read only the captions turns this down.
     Voices,
 }
+
+/// The music of a sequence: its name in the table, and how many seconds of it have been. Nothing outside of one. **Written by core.**
+#[cfg_attr(feature = "game", derive(Resource))]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Score(pub Option<(&'static str, f32)>);
 
 /// The player's volumes, 0 to 1. The settings menu changes and stores them; sound only reads them.
 #[cfg_attr(feature = "game", derive(Resource))]
@@ -120,8 +125,21 @@ pub struct Lightning {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Wields(pub &'static str);
 
-/// Put this on an entity with a `Body` and it hums until the component goes: `"rotor"` on a helicopter, `"propeller"` on an
-/// aeroplane, `"klaxon"` where an alarm goes on, `"car_alarm"` on a car that was broken into. Boats get the engine of their model
+/// How somebody looks, as far as it is heard in their voice. **Core writes it** on everybody whose figure is there; for others sound
+/// guesses. The first line a person says decides on their voice.
+#[cfg_attr(feature = "game", derive(Component))]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Speaks {
+    pub woman: bool,
+    pub old: bool,
+    /// 0 thin, 0.4 ordinary, 1 heavy.
+    pub build: f32,
+    /// 1 is 1.78 m.
+    pub size: f32,
+}
+
+/// Put this on an entity with a `Body`, or with only a `Transform`, and it hums until the component goes: `"rotor"` on a helicopter, `"propeller"` on an
+/// aeroplane, `"klaxon"` where an alarm goes on. Boats get the engine of their model
 /// whatever they ask for, so core can copy the `Drone` of the water and air crates as it is.
 #[cfg_attr(feature = "game", derive(Component))]
 #[derive(Clone, Copy, Debug)]
@@ -130,6 +148,17 @@ pub struct Hum {
     pub sound: &'static str,
     pub volume: f32,
     pub pitch: f32,
+}
+
+/// A horn that the works did not fit. **Core writes it.** While it is `sounding` it is heard without the button.
+#[cfg_attr(feature = "game", derive(Component))]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OwnHorn {
+    /// `"horn_high"`, `"horn_dual"` or `"horn_deep"`.
+    pub sound: &'static str,
+    pub pitch: f32,
+    pub volume: f32,
+    pub sounding: bool,
 }
 
 /// How a room sounds when nobody does anything in it.

@@ -1,4 +1,5 @@
 use crate::{
+    beasts::{Beast, HOLE, Kind as Animal},
     berths::*,
     boat::{self, *},
     deep::{self, *},
@@ -293,6 +294,33 @@ fn every_berth_is_free_water_and_one_steps_ashore_there() {
 }
 
 #[test]
+fn no_mission_puts_its_boat_into_the_berth_of_another() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/missions");
+    let mut boats = 0;
+    for file in fs::read_dir(folder).unwrap().map(|f| f.unwrap().path()).filter(|f| f.extension().is_some_and(|e| e == "json")) {
+        let mission: serde_json::Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        for (name, car) in mission["cars"].as_object().into_iter().flatten() {
+            let (Some(id), Some(at)) = (car["model"].as_str(), car["at"].as_array()) else { continue };
+            if !BOATS.contains(&id) {
+                continue;
+            }
+            boats += 1;
+            let (m, yaw) = (model(id), car["yaw"].as_f64().unwrap() as f32);
+            let at = Vec2::new(at[0].as_f64().unwrap() as f32, at[1].as_f64().unwrap() as f32);
+            assert!(floats_at(&calm(), at, m), "{name} of {} lies dry", file.display());
+            // At a berth of its own kind it is the boat that lies there.
+            for berth in BERTHS.iter().filter(|b| b.boat != id) {
+                let mo = model(berth.boat);
+                let (mut a, mut b) = (Boat::new(at, yaw, &calm()), Boat::new(berth.place(mo), berth.yaw, &calm()));
+                let touch = collide(&mut a, m, &mut b, mo, [&mut Vec::new(), &mut Vec::new()]);
+                assert!(!touch, "{name} of {} lies in the {}", file.display(), mo.id);
+            }
+        }
+    }
+    assert!(boats > 10);
+}
+
+#[test]
 fn the_traffic_sails_its_rounds_and_touches_nothing() {
     let mut fleet: Vec<(Boat, &Model, usize, usize)> = ROUTES
         .iter()
@@ -501,6 +529,102 @@ fn position_world_to_clip(p: vec3<f32>) -> vec4<f32> { return vec4<f32>(p, 1.0);
     assert_eq!(module.entry_points.len(), 2);
 }
 
+/// The city leaves out the round shadow of whatever has a real one, so sand and jetties have to show that, and the same one.
+#[test]
+fn the_beach_takes_the_shadows_of_what_moves() {
+    let (city, water) = (include_str!("../../../assets/sky/retro.wesl"), include_str!("../../../assets/water/water.wesl"));
+    for name in ["shade_cell", "from_middle", "moving_shade"] {
+        let from = city.find(&format!("\nfn {name}(")).unwrap();
+        let whole = &city[from..from + city[from..].find("\n}").unwrap()];
+        assert!(water.contains(whole), "the water has another {name}");
+    }
+    assert!(water.contains(&format!("@binding(3) var<uniform> shades: array<vec4<u32>, {SHADE_LIST}>;")));
+    // On the ground, in Middle and High only: in Low all keep their round ones.
+    let (dry, light) = (water.find("if (look.beam_dir.w > 0.5 && in.code != FOAM").unwrap(), water.find("moving_shade(in.world)").unwrap());
+    assert!(dry < light && !water[dry..light].contains("BED"));
+}
+
+#[test]
+fn the_shader_has_the_same_islands_and_the_same_wetland() {
+    use oc_city::outland::{ISLES, LIGHTHOUSE, MARSH, MOUTH};
+    let source = include_str!("../../../assets/water/water.wesl");
+    let has = |text: String| assert!(source.contains(&text), "the shader has no {text}");
+    for i in ISLES {
+        has(format!("(p - vec2<f32>({:?}, {:?})) / vec2<f32>({:?}, {:?})", i.at.x, i.at.y, i.radii.x, i.radii.y));
+        has(format!("* {:?}, {:?}, {:?});", i.radii.min_element(), i.slope, i.top));
+    }
+    has(format!("p.x >= {:?} && p.x <= EDGE && p.y >= {:?} && p.y <= {:?}", MARSH.0.x, MARSH.0.y, MARSH.1.y));
+    has(format!("abs(z + {:?})", -(MOUTH.0 + MOUTH.1) / 2.0));
+    // Nothing washes up a wall there, or all the water between the old quay and the sea is white.
+    has(format!("if (marsh(p) || abs(p.y + {:?}) < {:?}) {{ return 9.0; }}", -(MOUTH.0 + MOUTH.1) / 2.0, (MOUTH.1 - MOUTH.0) / 2.0));
+    // The waves do not jump at the mouth, and the open sea does not feel the islands from afar.
+    let (inside, outside) = (exposure(Vec2::new(658.9, -935.0)), exposure(Vec2::new(659.1, -935.0)));
+    assert!((inside - outside).abs() < 0.03 && exposure(Vec2::new(400.0, -900.0)) < 0.1, "{inside} {outside}");
+    assert_eq!(exposure(LIGHTHOUSE.at), 0.0);
+}
+
+#[test]
+fn the_lake_has_no_surf_but_a_thin_line_along_its_shore() {
+    let source = include_str!("../../../assets/water/water.wesl");
+    let has = |text: String| assert!(source.contains(&text), "the shader has no {text}");
+    let (squares, deeper) = (LAKE_RADII * LAKE_RADII, 3.73);
+    has(format!("(p - vec2<f32>({:?}, {:?})) / vec2<f32>({:?}, {:?}));", LAKE.x, LAKE.y, squares.x, squares.y));
+    has(format!("depth * lake_ring(p) / ({deeper:?} * max(steepest, 0.0001))"));
+    has("smoothstep(0.05, 0.40, lake_shore(p, depth))".into());
+    // The same sum as there, on the lake's real bed: right at the waterline, and past the foam half a metre out.
+    let shore = |p: Vec2| (POND - bottom(p)) * lake_ring(p) / (deeper * ((p - LAKE) / squares).length());
+    for i in 0..72 {
+        let way = Vec2::from_angle(i as f32 * 5f32.to_radians()) * LAKE_RADII;
+        let (mut wet, mut dry) = (0.5, 1.0);
+        for _ in 0..30 {
+            let mid = (wet + dry) / 2.0;
+            if bottom(LAKE + way * mid) < POND { wet = mid } else { dry = mid }
+        }
+        let rim = LAKE + way * wet;
+        let out = -((rim - LAKE) / squares).normalize();
+        let (at, near) = (shore(rim), shore(rim + out * 0.5));
+        assert!(at.abs() < 0.05 && (0.4..0.7).contains(&near), "{at} and {near} at {rim}");
+        // By depth alone, all of this was foam.
+        assert!(POND - bottom(rim + out * 0.5) < 0.1);
+    }
+}
+
+#[test]
+fn shallow_water_has_the_colour_of_the_bottom_under_it() {
+    let source = include_str!("../../../assets/water/water.wesl");
+    assert!(source.contains("if (look.beam_dir.w > 0.5) { base = mix(base, bed_through("), "Low has its cheap water");
+    let land = mesh::land();
+    let drawn = |near: Vec2, within: f32| {
+        let is = |i: &usize| land.colour[*i][3] == mesh::BED && Vec2::new(land.at[*i][0], land.at[*i][2]).distance(near) < within;
+        let [r, g, b, _] = land.colour[(0..land.at.len()).find(is).unwrap()].map(|c| c as f32 / 255.0);
+        format!("vec3<f32>({r:.2}, {g:.2}, {b:.2})")
+    };
+    let (lake, beach) = (drawn(LAKE, 20.0), drawn(Vec2::new(630.0, -400.0), 45.0));
+    assert!(source.contains(&format!("var floor_colour = {lake};")), "the lake's bed is {lake}");
+    assert!(source.contains(&format!("floor_colour = mix({beach}, ")), "the beach is {beach}");
+}
+
+#[test]
+fn an_airboat_crosses_the_wetland_and_a_swimmer_wades_out_of_its_channels() {
+    let m = model("reed_airboat");
+    let mut b = Boat::new(Vec2::new(520.0, -870.0), 0.0, &calm());
+    run(&mut b, m, full(0.0), 8.0, |_| calm());
+    assert!(b.at.z > -830.0 && b.aground < 0.5, "it lies at {}", b.at);
+    // A big boat stays in the channels; between them there is a foot of water.
+    assert!(!floats_at(&calm(), Vec2::new(600.0, -870.0), model("cormorant_trawler")));
+    assert!(floats_at(&calm(), Vec2::new(600.0, -932.5), model("skerry_speedboat")));
+    let mut at = Vec3::new(330.0, SEA - TREAD, -880.0);
+    let (mut s, mut yaw, mut news, mut t) = (Swimmer::default(), 0.0, Vec::new(), 0.0f64);
+    while !news.contains(&swim::News::Out) {
+        t += 0.05;
+        assert!(t < 40.0, "still swimming at {at}");
+        let wish = escape(at);
+        s.advance(&mut at, &mut yaw, &wish, &calm(), &[], 0.05, &mut news);
+    }
+    // Up onto the village's landing stage, which only a hand's reach over the water is.
+    assert!(hold(Vec2::new(243.6, -830.0)).is_some_and(|w| !w.ladder && (w.land.y - oc_city::outland::STAGE).abs() < 1e-3));
+}
+
 // ---- the sea floor ------------------------------------------------------------------------------------------------------
 
 /// Dives at `from` for a find and comes up again the same way. The breath that is left, if it was reached without harm.
@@ -536,7 +660,9 @@ fn dive_for(find: usize, from: Vec2, air: f32) -> Option<f32> {
 fn every_find_can_be_brought_up_on_one_breath_and_the_deepest_only_with_the_tank() {
     // Straight down if that will do, or from one of the sides. Who has to look for it needs a few seconds more.
     let best = |k: usize, air: f32| {
-        let round = (0..16).map(|i| Vec2::from_angle(i as f32 * std::f32::consts::TAU / 16.0) * 5.5);
+        // The nearer ones come down between the containers, in front of the open doors.
+        let round =
+            [5.5, 4.4].into_iter().flat_map(|far| (0..16).map(move |i| Vec2::from_angle(i as f32 * std::f32::consts::TAU / 16.0) * far));
         let mut tries = [Vec2::ZERO].into_iter().chain(round).filter_map(|by| dive_for(k, flat(FINDS[k].at()) + by, air));
         tries.find(|left| *left > 0.2)
     };
@@ -630,6 +756,8 @@ fn a_find_comes_back_after_its_days_and_the_save_is_small() {
     let k = 10;
     let at = FINDS[k].at() - Vec3::Y;
     assert_eq!(dive.near(at, 5), Some(k));
+    // Upright beside it is near enough, two metres over it is not.
+    assert_eq!((dive.near(at + Vec3::new(1.2, 1.2, 0.0), 5), dive.near(at + Vec3::Y * 3.0, 5)), (Some(k), None));
     dive.take(k, 5);
     dive.tank = true;
     let text = serde_json::to_string(&dive).unwrap();
@@ -659,6 +787,71 @@ fn fish_flee_from_a_diver_and_come_back() {
     assert!(shoal.fright < 0.01 && shoal.at.distance(home) < 7.0, "{shoal:?}");
 }
 
+/// Seconds until it bites a diver whose chest is at `at(t)`, if it does within `most`, and how angry it was a second before that.
+fn bitten(kind: Animal, rate: f32, most: f32, at: impl Fn(f32) -> Vec3) -> Option<(f32, f32)> {
+    let mut b = Beast::new(kind);
+    let mut anger = std::collections::VecDeque::new();
+    for i in 0..(most * rate) as u32 {
+        let (t, dt) = (i as f32 / rate, 1.0 / rate);
+        assert!(b.wakes(at(t)));
+        if b.step(dt, Some(at(t))) {
+            assert!(!b.step(dt, Some(at(t))) && b.anger == 0.0, "one bite is enough");
+            return Some((t, anger[0]));
+        }
+        anger.push_back(b.anger);
+        if anger.len() > rate as usize {
+            anger.pop_front();
+        }
+        assert!(b.at.is_finite() && b.way.is_normalized());
+    }
+    None
+}
+
+#[test]
+fn the_moray_warns_and_bites_only_who_stays_by_its_hole() {
+    let inside = |x: f32, y: f32, z: f32| WRECKS[0].place(Vec3::new(x, y, z));
+    let near = inside(HOLE.x + 0.3, 1.4, HOLE.z + 1.4);
+    let times = [20.0, 60.0, 144.0].map(|rate| bitten(Animal::Moray, rate, 5.0, |_| near).expect("bitten"));
+    for (t, warned) in times {
+        assert!((1.3..2.4).contains(&t) && warned > 0.1 && (t - times[1].0).abs() < 0.15, "{times:?}");
+    }
+    // Past it and on, the hand on the strongbox, and on the other side of the ship's wall.
+    let past = |t: f32| inside(HOLE.x + 0.8, 1.4, HOLE.z + 0.4 + 1.3 * t);
+    assert_eq!(bitten(Animal::Moray, 60.0, 6.0, past), None);
+    let taking = FINDS[10].at() + (inside(0.9, 0.0, -2.8) - inside(1.1, 0.0, -3.7)) + Vec3::Y;
+    assert!(Dive::default().near(taking - Vec3::Y * 1.2, 0) == Some(10));
+    assert_eq!(bitten(Animal::Moray, 60.0, 30.0, |_| taking), None);
+    assert_eq!(bitten(Animal::Moray, 60.0, 30.0, |_| inside(-3.2, 0.9, HOLE.z + 0.3)), None);
+}
+
+#[test]
+fn the_shark_is_slower_than_a_diver_and_does_not_come_to_the_bed() {
+    let still = Vec3::new(HOLLOW.x + 17.0, SEA - 9.0, HOLLOW.y);
+    let (t, warned) = bitten(Animal::Shark, 30.0, 90.0, |_| still).expect("whoever waits long enough");
+    assert!(t > 12.0 && warned > 1.0, "{t} {warned}");
+    // They swim off once it comes nearer; the slowest a rested diver swims.
+    let away = |t0: f32| move |t: f32| still + Vec3::X * 1.3 * (t - t0).max(0.0);
+    assert_eq!(bitten(Animal::Shark, 30.0, 40.0, away(t - 5.0)), None);
+    let bed = Vec3::new(still.x, bottom(flat(still)) + 1.2, still.z);
+    assert_eq!(bitten(Animal::Shark, 30.0, 150.0, |_| bed), None);
+}
+
+#[test]
+fn the_last_air_is_felt_with_and_without_a_tank() {
+    for (air, seconds) in [(1.0, 32.0), (TANK_AIR, 128.0)] {
+        let left = |s: f32| Swimmer { breath: s / seconds, air, ..Default::default() }.want();
+        assert!(left(seconds) == 0.0 && left(12.0) == 0.0 && (0.4..0.6).contains(&left(5.5)) && left(0.0) == 1.0, "{air}");
+    }
+    // Darker, but one still sees.
+    let look = |want: f32| {
+        let mut rows = Shine::default().rows;
+        Murk { deep: Some(4.0), lamp: None, want }.dim(&mut rows);
+        (rows[2].y, rows[4].w)
+    };
+    let (calm, last) = (look(0.0), look(1.0));
+    assert!((0.4..0.7).contains(&(last.0 / calm.0)) && (0.5..0.8).contains(&(last.1 / calm.1)), "{calm:?} {last:?}");
+}
+
 #[test]
 fn the_sea_floor_is_drawn() {
     let mut all: Vec<(String, mesh::Shape)> = WRECKS.iter().map(|w| (format!("{:?}", w.what), seabed::wreck(w))).collect();
@@ -680,10 +873,26 @@ fn the_sea_floor_is_drawn() {
     }
     seabed::shafts(&mut moving, eye, Vec3::new(0.4, 0.8, 0.3));
     (0..60).filter_map(|i| Shoal::of(IVec2::new(33 + i, 5))).for_each(|s| seabed::shoal(&mut moving, &s, 12.0));
+    for kind in [Animal::Moray, Animal::Shark] {
+        let mut s = mesh::Shape::default();
+        let b = Beast::new(kind);
+        seabed::beast(&mut s, &b, 12.0);
+        let (low, high) = s.bounds();
+        assert!(b.at.cmpge(low - 0.1).all() && b.at.cmple(high + 0.1).all() && low.distance(high) < 4.5, "{kind:?}: {low} {high}");
+        all.push((format!("{kind:?}"), s));
+    }
     all.extend([("strewn".into(), strewn), ("moving".into(), moving), ("tank".into(), seabed::tank())]);
     for (name, s) in &all {
         let n = s.at.len();
         assert!(n > 60 && n < 40_000 && s.normal.len() == n && s.uv.len() == n && s.colour.len() == n, "{name}: {n}");
         assert!(s.index.iter().all(|i| (*i as usize) < n) && s.at.iter().flatten().all(|v| v.is_finite()), "{name}");
     }
+}
+
+#[test]
+fn no_kelp_hides_the_reef() {
+    let reef = Vec2::new(790.0, 150.0);
+    let kelp = |p: Vec2| deep::pieces(p, 30.0).filter(|q| q.kind == deep::Kind::Kelp && flat(q.at).distance(p) < 30.0).count();
+    assert_eq!(kelp(reef), 0);
+    assert!(kelp(reef + Vec2::X * 80.0) > 0, "it grows elsewhere");
 }

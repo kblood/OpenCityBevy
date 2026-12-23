@@ -1,0 +1,22 @@
+# The game's own source, unchanged, against the Bevy of this workspace.
+[package]
+name = "oc-beasts"
+version.workspace = true
+edition.workspace = true
+publish = false
+autobins = false
+
+[lib]
+path = "../../../../crates/oc-beasts/src/lib.rs"
+test = false
+doctest = false
+
+[features]
+default = ["game"]
+game = ["dep:bevy"]
+scene = ["bevy?/scene"]
+
+[dependencies]
+bevy = { path = "../../stand-in", optional = true }
+glam = { workspace = true, features = ["std"] }
+oc-city = { path = "../oc-city" }

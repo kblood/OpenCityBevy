@@ -1,0 +1,100 @@
+# The wheel, the silenced pistol, and the stunner: on somebody in the street, through a side window, and through the windscreen of a
+# car in the traffic. What is thrown, and the launcher: arms-thrown.txt.
+#   node scripts/smoke.mjs --play scripts/play/arms-3.txt --out test-results/arms-3
+wait 2
+tap backspace 3
+hour 14
+weather clear
+guard
+give pistol 48
+give silencer
+give taser 20
+give launcher 3
+give grenade 3
+give firebottle 2
+give smoke 2
+give flare 2
+give bat 1
+give shotgun 12
+give rifle 60
+# The wheel, full. Most of this is on the open square before the gun shop: nothing within thirty metres, and few officers.
+place 126 84 -90
+wait 1
+grip tab
+wait 0.4
+shot wheel
+swing 0.25 0
+wait 0.3
+shot wheel-handguns
+swing -0.5 0.25
+wait 0.3
+shot wheel-thrown
+grip off
+wait 0.8
+# The silenced pistol, from the shoulder, and as it goes off.
+arm pistol
+grip aim
+wait 0.8
+shot pistol-aimed
+grip aim+fire
+shot pistol-fires
+wait 0.1
+shot pistol-fired
+grip off
+wait 0.5
+state
+# The stunner on somebody who stands there: aimed at, hit, on the ground, up again after six seconds.
+stars 0
+place 126 84 -90
+set person 121 84 90
+arm taser
+stun set 12
+shot stunned-hit
+wait 0.5
+shot stunned-falls
+wait 1.5
+regard 0.6
+shot stunned-lies
+how
+wait 5.5
+shot stunned-up
+how
+sweep
+stars 0
+# Somebody at the wheel, through the side window.
+place 118 80 180
+set driver 118 76.7 90 linden_saloon
+arm taser
+stun set 12
+shot window-hit
+wait 0.6
+regard 0.5
+shot window-slumped
+how
+upto 1.0
+wait 0.4
+regard 0.6
+shot window-close
+wait 5
+regard 0.3
+shot window-awake
+how
+sweep
+stars 0
+# A driver in the traffic, who stops for somebody in the lane with the stunner lowered: through the windscreen. The car stands
+# until the driver wakes.
+place 262 254.4 -90
+arm taser
+stun driver 70
+shot traffic-hit
+wait 0.6
+upto 1.4
+wait 0.4
+regard 0.8
+shot traffic-slumped
+wait 2
+regard 0.3
+shot traffic-stands
+wait 5
+shot traffic-later
+stars 0

@@ -38,7 +38,7 @@ pub struct Stands {
 }
 
 /// How far a car reaches to the sides and to the ends as seen along `yaw`.
-fn reach(car: &Plan, yaw: f32) -> Vec2 {
+pub(crate) fn reach(car: &Plan, yaw: f32) -> Vec2 {
     let turn = ahead(car.yaw - yaw).abs();
     Vec2::new(car.half.x * turn.y + car.half.y * turn.x, car.half.x * turn.x + car.half.y * turn.y)
 }

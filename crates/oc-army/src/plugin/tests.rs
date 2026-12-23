@@ -199,6 +199,23 @@ fn five_stars_bring_trucks_late_and_the_soldiers_warn_before_they_shoot() {
 }
 
 #[test]
+fn a_soldier_of_the_team_speaks_the_warning() {
+    let mut g = Game::new(STREET, 5);
+    g.wanted(5, true);
+    for _ in 0..2400 {
+        g.run(0.05);
+        let warns = |u: &Utter| matches!(u.what, Cue::Drop | Cue::LastWarning);
+        if let Some(u) = g.take::<Utter>().into_iter().find(warns) {
+            let what = if g.said.iter().any(|s| s.contains("Weapon down")) { Cue::Drop } else { Cue::LastWarning };
+            assert_eq!(u.what, what, "{:?}", g.said);
+            assert!(g.all::<Trooper>().contains(&u.who));
+            return;
+        }
+    }
+    panic!("nobody warns: {:?}", g.said);
+}
+
+#[test]
 fn soldiers_step_aside_for_a_clear_shot_past_somebody_who_cowers_in_the_street() {
     let mut g = Game::new(STREET, 5);
     g.wanted(5, true);
@@ -242,6 +259,93 @@ fn soldiers_step_aside_for_a_clear_shot_past_somebody_who_cowers_in_the_street()
     }
     let [a, b] = [0, 1].map(|i| place(&g, left[i].0));
     assert!(fired.len() == 2 && a.distance(b) > 1.4, "{} fired, at {a} and {b}", fired.len());
+}
+
+#[test]
+fn a_soldier_steps_aside_from_behind_a_van() {
+    let mut g = Game::new(STREET, 5);
+    g.wanted(5, true);
+    let one = loop {
+        g.run(0.25);
+        let world = g.app.world_mut();
+        let out = world.query_filtered::<(Entity, &Trooper), Without<Seated>>().iter(world).find(|t| t.1.post.is_none()).map(|t| t.0);
+        if let Some(one) = out.filter(|_| g.attacks > 0) {
+            break one;
+        }
+        assert!(g.app.world().resource::<Clock>().seconds < 120.0, "nobody came");
+    };
+    for who in g.all::<Trooper>().into_iter().filter(|w| *w != one) {
+        g.kill(who);
+    }
+    // Two metres before them, across the line, and too high to shoot over.
+    let at = STREET + Vec3::new(0.0, 0.0, -30.0);
+    let half = Vec3::new(1.0, 1.3, 2.6);
+    let van = Body { at: at + Vec3::Z * 2.5, yaw: std::f32::consts::FRAC_PI_2, half, ..Body::default() };
+    let kind = Vehicle { model: "mote_hatch".into(), shape: 1.0, ..Vehicle::default() };
+    g.app.world_mut().spawn((van, kind, Motion::Still, Pedals::default(), Owner("traffic")));
+    let now = g.app.world().resource::<Clock>().seconds;
+    let mut e = g.app.world_mut().entity_mut(one);
+    e.get_mut::<Body>().unwrap().at = at;
+    let mut t = e.get_mut::<Trooper>().unwrap();
+    let hide = flat(at);
+    (t.cover, t.cover_for, t.cover_at) = (Some(cover::Spot { hide, peek: hide }), flat(STREET), now);
+    g.app.update();
+    g.take::<Attack>();
+    let plan = crate::Plan { at: flat(van.at), yaw: van.yaw, half: Vec2::new(half.x, half.z) };
+    let mut fired = 0;
+    for _ in 0..15 * 20 {
+        g.app.update();
+        for _ in g.take::<Attack>().iter().filter(|a| a.who == one) {
+            let from = g.app.world().get::<Body>(one).unwrap().at;
+            assert!(!guns::stops(&plan, van.at.y, half.y * 2.0, from + Vec3::Y * guns::RIFLE, STREET + Vec3::Y), "at the van from {from}");
+            fired += 1;
+        }
+    }
+    let stands = g.app.world().get::<Body>(one).unwrap().at;
+    assert!(fired > 5, "{fired} rounds, at {stands}");
+}
+
+#[test]
+fn whoever_is_hemmed_in_between_cars_fights_from_there() {
+    let mut g = Game::new(STREET, 5);
+    g.wanted(5, true);
+    let one = loop {
+        g.run(0.25);
+        let world = g.app.world_mut();
+        let out = world.query_filtered::<(Entity, &Trooper), Without<Seated>>().iter(world).find(|t| t.1.post.is_none()).map(|t| t.0);
+        if let Some(one) = out.filter(|_| g.attacks > 0) {
+            break one;
+        }
+        assert!(g.app.world().resource::<Clock>().seconds < 120.0, "nobody came");
+    };
+    for who in g.all::<Trooper>().into_iter().filter(|w| *w != one) {
+        g.kill(who);
+    }
+    // Cars on all four sides, so near that nobody gets out between them, and the cover is behind them.
+    let at = STREET + Vec3::new(0.0, 0.0, -36.0);
+    let half = Vec3::new(0.9, 0.5, 2.2);
+    for side in 0..4 {
+        let yaw = side as f32 * std::f32::consts::FRAC_PI_2;
+        let to = crate::right(yaw) * 1.25;
+        let body = Body { at: at + Vec3::new(to.x, 0.0, to.y), yaw, half, ..Body::default() };
+        let car = Vehicle { model: "mote_hatch".into(), shape: 1.0, ..Vehicle::default() };
+        g.app.world_mut().spawn((body, car, Motion::Still, Pedals::default(), Owner("traffic")));
+    }
+    let now = g.app.world().resource::<Clock>().seconds;
+    let mut e = g.app.world_mut().entity_mut(one);
+    e.get_mut::<Body>().unwrap().at = at;
+    let mut t = e.get_mut::<Trooper>().unwrap();
+    let hide = flat(at) + Vec2::new(12.0, 0.0);
+    (t.cover, t.cover_for, t.cover_at) = (Some(cover::Spot { hide, peek: hide }), flat(STREET), now);
+    g.app.update();
+    g.take::<Attack>();
+    let mut fired = 0;
+    for _ in 0..15 * 20 {
+        g.app.update();
+        fired += g.take::<Attack>().iter().filter(|a| a.who == one).count();
+    }
+    let stands = g.app.world().get::<Body>(one).unwrap().at;
+    assert!(stands.distance(at) < 0.5 && fired > 5, "{fired} rounds, at {stands} and not {at}");
 }
 
 #[test]
@@ -355,6 +459,59 @@ fn nobody_blocks_a_road_against_a_swimmer() {
 }
 
 #[test]
+fn a_diver_is_seen_from_near_only_and_nobody_in_a_house_from_the_air() {
+    let mut g = Game::new(STREET, 5);
+    g.wanted(5, true);
+    // Until somebody is out on foot.
+    let mut foot: Vec<Entity> = vec![];
+    for _ in 0..400 {
+        g.run(0.25);
+        let world = g.app.world_mut();
+        foot = world.query_filtered::<Entity, (With<Trooper>, Without<Seated>)>().iter(world).collect();
+        if !foot.is_empty() {
+            break;
+        }
+    }
+    let one = foot[0];
+    let (under, house) = (wants::Concealed { under_water: true, ..default() }, wants::Concealed { indoors: true, ..default() });
+    // One frame with that soldier so far off and the eyes on the player.
+    let mut sees = |far: f32, how: wants::Concealed| {
+        g.app.insert_resource(how);
+        let mut body = g.app.world_mut().get_mut::<Body>(one).unwrap();
+        (body.at, body.yaw) = (STREET + Vec3::X * far, crate::yaw_of(Vec2::NEG_X));
+        g.app.world_mut().get_mut::<Trooper>(one).unwrap().look_at = 0.0;
+        g.app.update();
+        g.app.world().get::<Trooper>(one).unwrap().sees
+    };
+    assert!(sees(20.0, default()) && !sees(20.0, under) && sees(5.0, under) && !sees(7.0, under));
+    assert!(sees(20.0, house), "through the open door as ever");
+    // By night so far off only somebody with a lamp burning.
+    let mut by_night = |lamp: bool| {
+        let me = g.me;
+        g.app.world_mut().resource_mut::<Clock>().hour = 23.0;
+        g.app.insert_resource(wants::Concealed::default());
+        if lamp {
+            g.app.world_mut().entity_mut(me).insert(Shines);
+        }
+        let mut body = g.app.world_mut().get_mut::<Body>(one).unwrap();
+        (body.at, body.yaw) = (STREET + Vec3::X * 70.0, crate::yaw_of(Vec2::NEG_X));
+        g.app.world_mut().get_mut::<Trooper>(one).unwrap().look_at = 0.0;
+        g.app.update();
+        g.app.world().get::<Trooper>(one).unwrap().sees
+    };
+    assert_eq!([by_night(false), by_night(true)], [false, true]);
+    // The helicopter right above them, after a second look.
+    let mut above = |how: wants::Concealed| {
+        let mut army = g.app.world_mut().resource_mut::<Army>();
+        let mark = Mark { hides: how, ..army.mark.unwrap() };
+        army.ship_since = None;
+        let solids = Solids::from_boxes(vec![]);
+        [0.0, 1.0].map(|now| extras::heli_sees(&mut army, &solids, STREET + Vec3::Y * 30.0, &mark, now))[1]
+    };
+    assert!(above(default()) && !above(under) && !above(house));
+}
+
+#[test]
 fn unhurt_soldiers_get_back_in_and_drive_home_when_the_stars_drop() {
     let mut g = Game::new(STREET, 5);
     g.wanted(5, true);
@@ -413,6 +570,27 @@ fn a_guest_goes_in_through_the_open_barrier_until_a_shot_falls() {
     rule(&mut g, false);
     g.run(0.2);
     assert_eq!((g.stars.clone(), g.depot.len()), (vec![4, 4], 3));
+}
+
+#[test]
+fn a_vehicle_is_stolen_although_core_has_it_since_the_door_opened() {
+    let mut g = Game::new(Vec3::new(0.0, 0.0, 400.0), 0);
+    g.app.world_mut().resource_mut::<Army>().has_depot = true;
+    g.run(1.0);
+    g.app.world_mut().get_mut::<Body>(g.me).unwrap().at = Vec3::new(58.0, 0.0, 612.0);
+    g.run(0.5);
+    let world = g.app.world_mut();
+    let (car, bay) = world.query::<(Entity, &Parked)>().iter(world).find(|c| c.1.model == "army_truck").map(|c| (c.0, c.1.bay)).unwrap();
+    world.entity_mut(car).insert(Owner("core"));
+    // Climbing in takes a while.
+    g.run(0.5);
+    g.send(GetIn { who: g.me, car, seat: 0, force: false });
+    g.run(0.5);
+    assert_eq!((g.stars.clone(), g.depot[2]), (vec![4, 5], DepotEvent::Stolen { car, model: "army_truck" }));
+    let world = g.app.world();
+    assert!(world.get::<Parked>(car).is_none());
+    let army = world.resource::<Army>();
+    assert!(world.resource::<Clock>().seconds - army.taken[bay] < 1.0, "its bay stays empty for a while");
 }
 
 #[test]

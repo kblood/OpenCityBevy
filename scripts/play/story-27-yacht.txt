@@ -1,0 +1,50 @@
+# Mission 27, The Regatta: Fairweather is still aboard when Mara looks at the skipper, and says his line. The ways are cut short;
+# story-27.txt goes all of them.
+wait 2
+tap backspace 3
+weather clear
+hour 21
+guard
+mission the-regatta guest-list/below
+wait 2
+tap e
+reach 30 swim out
+place 655 226 90
+board gannet_jetski 40
+reach 5 ride out to the party
+bring 850 150 110
+hold space 1
+# On the jet ski the line reads "Dive. Hold ..." by now.
+reach 10 dive
+out
+wait 1
+swim 866 -7 141 2
+swim 884 -7 130 2
+reach 5 climb aboard
+swim 893 -3.3 124 3
+board heron_cruiser 40
+reach 10 look patient
+wait 1
+tap e
+reach 30 three buoys
+# Beside each buoy, while Fairweather speaks.
+bring 1000 71 180
+wait 5
+shot yacht-speech
+bring 1010 -99 180
+wait 5
+bring 860 -109 0
+wait 5
+reach 5 where it lay
+bring 880 120 90
+hold space 1
+reach 10 empty the jacket
+reach 30 mara is looking
+state
+reads 15 gone quite still
+wait 2
+shot yacht-fairweather
+turn 200 0.1
+shot yacht-fairweather-side
+reach 20 over the side
+state

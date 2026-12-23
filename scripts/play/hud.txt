@@ -1,0 +1,154 @@
+# The HUD's screens and settings: hints, the map with its list of marks and a marker, the settings by section, larger text, strong
+# contrast, other colours, a toggle for crouching, saving and loading, and the page with the hints.
+#   node scripts/smoke.mjs --play scripts/play/hud.txt --out test-results/hud
+title off
+guard
+weather clear
+hour 13
+place 88.97 93 0
+wait 5
+shot 01-first-hint
+tap backspace
+
+# ---- the map: the list of marks, a kind hidden and shown, a marker on a near mark
+tap m
+wait 0.4
+shot 02-map
+tap tab
+tap down
+wait 0.3
+shot 03-map-list
+tap enter
+wait 0.3
+shot 04-map-one-hidden
+tap delete
+tap tab
+wait 0.3
+tap period 2
+wait 0.3
+tap enter
+wait 0.6
+shot 05-map-marked
+hold e 1
+wait 0.3
+shot 06-map-near
+tap m
+wait 1
+shot 07-route-on-the-street
+state
+
+# ---- settings, one section after the other
+tap escape
+wait 0.4
+shot 08-pause
+tap up 6
+tap enter
+wait 0.4
+shot 09-settings
+tap down 2
+tap enter
+wait 0.4
+shot 10-hands
+tap down 7
+tap right
+wait 0.3
+shot 11-crouch-toggles
+tap escape
+tap down
+tap enter
+wait 0.4
+shot 12-comfort
+tap right
+wait 0.8
+shot 13-larger-text
+tap right
+wait 0.8
+shot 14-largest-text
+tap down 4
+tap right
+wait 0.4
+tap down
+tap right
+wait 0.4
+shot 15-contrast-and-colours
+tap p
+wait 0.8
+shot 16-play-largest-contrast
+tap c
+wait 1
+shot 17-crouches-without-a-key
+tap c
+stars 2
+wait 1.5
+shot 18-stars
+stars 0
+
+# ---- back to normal
+tap escape
+wait 0.3
+tap up 6
+tap enter
+tap down 4
+tap enter
+wait 0.8
+shot 19-all-back-to-normal
+tap escape
+
+# ---- "Save game" in the pause menu shows the slots at once, and what was saved comes back. The money tells: $1000 more after saving is
+# gone after loading. Somebody who is wanted cannot save, so the stars need a moment to go before the pause.
+tap p
+wait 2
+purse 350
+tap escape
+wait 0.4
+tap down 3
+wait 0.3
+shot 20-save-game
+tap enter
+reads 3 Slot 1
+shot 21-slots
+choose slot 1
+wait 0.3
+tap enter
+reads 5 Game saved
+shot 22-saved
+cash 1000
+purse 1350
+tap escape
+wait 0.4
+tap down 4
+tap enter
+wait 0.4
+shot 23-load-game
+tap enter
+reads 8 Loaded
+purse 350
+shot 24-loaded
+
+# ---- the same with the keys for it, without a menu; the words of the first time must be forgotten by then
+wait 9
+cash 70
+purse 420
+tap f5
+reads 5 Game saved
+wait 2
+cash 1000
+purse 1420
+tap f9
+reads 8 Loaded
+purse 420
+shot 25-quick-loaded
+
+# ---- the hints are read again
+wait 1
+tap escape
+wait 0.4
+tap up 3
+tap enter
+wait 0.4
+tap down
+wait 0.3
+shot 26-hints-again
+tap p
+wait 0.4
+state

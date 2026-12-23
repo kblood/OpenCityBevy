@@ -1,6 +1,7 @@
 //! What this crate needs or offers that `oc-contract` does not have yet, and who answers it.
 
 use crate::shapes;
+pub use crate::{hide::House, likeness::Clothes, stops::Fault};
 use bevy::prelude::*;
 use oc_contract::Crime;
 use std::collections::HashSet;
@@ -13,6 +14,36 @@ pub struct Report {
     pub crime: Crime,
     pub calls_in_seconds: f32,
 }
+
+/// What the player looks like at this moment, for descriptions. **The wardrobe writes it**, by way of core. Nothing means that nobody
+/// goes by clothes.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Appearance(pub Option<Clothes>);
+
+/// The player's car was driven like that. **This crate answers**, and only when a patrol sees it. Core turns the `BrokeRule` of traffic
+/// into this.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct BrokeRule {
+    pub car: Entity,
+    pub fault: Fault,
+}
+
+/// The lines at the traffic lights. **Core writes it.** A crew without a siren waits there at red, and at green while there is no room
+/// in the junction.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct StopLines(pub Vec<StopLine>);
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StopLine {
+    /// The middle of the lane, and the way its cars drive.
+    pub at: Vec2,
+    pub way: Vec2,
+    pub green: bool,
+}
+
+/// No patrol stops the player for how they drive: the player has switched it off, works against the clock, or drives a vehicle with a
+/// siren. **Core writes it.** A mission is seen from its `Goal`.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct NoStops(pub bool);
 
 /// The caller was hurt or fled before the call was over. **This crate answers.** Core turns the `CallStopped` of people into this. The crowd shows the prompt and the mark on the map for it.
 #[derive(Message, Clone, Copy, Debug)]
@@ -35,6 +66,11 @@ pub struct SetStars {
 #[derive(Message, Clone, Copy, Debug)]
 pub struct Spotted;
 
+/// On a car that lies on its side or roof and does not roll any more, until it stands again. **Core writes it.** The crew of such a
+/// police car leaves it, and it counts as lost for as long as it lies.
+#[derive(Component, Clone, Copy, Debug)]
+pub struct Overturned;
+
 /// The handcuffs are on the player. **Combat answers** (its message of the same name) with the way to the station and `Setback`.
 /// If no `Setback` comes within ten seconds, this crate sends it and moves the player to [`STATION`] itself.
 #[derive(Message, Clone, Copy, Debug)]
@@ -48,6 +84,13 @@ pub struct Cuffed {
 pub struct Arrested {
     pub who: Entity,
     pub by: Entity,
+}
+
+/// The police have just learned of something the player did, by a call or from an officer: of the act that began then, by
+/// `Clock::seconds`. It is sent for small things as well, which give no star. **Hunting** takes the licence for it.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Learned {
+    pub began: f64,
 }
 
 /// This car drove over a spike strip: its tyres are flat. **Vehicles answer** with less grip and speed. Sent once for each car.
@@ -114,10 +157,15 @@ pub const LAMP: Vec3 = Vec3::new(0.5, 0.36, 1.78);
 pub const PAD: (Vec2, f32) = (Vec2::new(227.7, 155.2), std::f32::consts::FRAC_PI_2);
 
 /// What hides the player from the police besides walls. **Core writes it** from water (diving) and from houses one can go into.
-#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// Under water only somebody close by still sees them. Indoors the helicopter does not; for all others the walls and the open door
+/// decide. If somebody sees them go there, the police know the place.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct Concealed {
+    /// The head is below the surface.
     pub under_water: bool,
     pub indoors: bool,
+    /// The house they are in, where officers can follow through its door.
+    pub house: Option<House>,
 }
 
 /// Where soldiers fight, as circles (middle, radius); empty without them. **Core writes it** from the army. The police wait outside,
@@ -128,6 +176,10 @@ pub struct ArmyFront(pub Vec<(Vec2, f32)>);
 /// Clouds of smoke (middle, radius) nobody sees through. **Core writes it** from the army's grenades.
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct Smokes(pub Vec<(Vec3, f32)>);
+
+/// The same of the tactical team's own smoke, which is not among [`Smokes`]. Core shows it to whoever else must not see through it.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct TeamSmoke(pub Vec<(Vec3, f32)>);
 
 /// A round from the police helicopter hit the car, boat or aircraft somebody sits in. **Vehicles, boats and aircraft answer**; core
 /// passes it on as their own message for a shot. `amount` is on the scale of a person's health.
@@ -163,3 +215,74 @@ pub struct SpikeStrip {
 
 /// In front of the police station downtown, where somebody arrested comes out, and the heading there.
 pub const STATION: (Vec3, f32) = (Vec3::new(227.72, 0.16, 137.64), std::f32::consts::PI);
+
+/// On a police car in plain paint, and on its crew: from two stars on one car of the hunt comes like that. **Core** dresses the crew
+/// in ordinary clothes, and puts a blue lamp on the car's roof once it is `shown`.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PlainClothes {
+    /// It has given itself away: siren, lamp and mark on the map. Always false on people.
+    pub shown: bool,
+}
+
+/// On the car of the tactical team and on its crew, from four stars on. **Core** gives them helmets and vests, without any insignia.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct Tactical;
+
+/// On officers who hold a torch: on foot in the dark. **Core draws** its light. Whoever is in it is seen as by day.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct Torch;
+
+/// On an officer who kneels beside another one. **Core** lets the figure crouch.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct Kneels;
+
+/// The police dog, next to its `Body` (at its feet). **Core draws it.**
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Dog {
+    /// Metres a second, for the legs.
+    pub speed: f32,
+    /// It has the player by the sleeve.
+    pub holds: bool,
+}
+
+/// The player gave up of their own will and is treated better for it. Written here once the cuffs are on. **Combat** (its own resource
+/// of this name, through core) leaves them their weapons and takes half the bail.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Lenient(pub bool);
+
+/// Stinging gas is in the air or about to be thrown. **Core writes it** from combat. The tactical team then goes without its smoke:
+/// whoever sits in both sees nothing at all and has no way out.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct GasOut(pub bool);
+
+/// The player stands where no officer reaches them and stayed there in spite of all orders. Written here; **core** hands it to combat,
+/// where an officer with a clear line then uses the stunner.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct OutOfReach(pub bool);
+
+/// While this is set officers do all they always do, but nobody puts handcuffs on the player or pulls them
+/// out of a car. Never in the game itself: **the play
+/// scripts** set it to look at what comes before or after an arrest.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HandsOff(pub bool);
+
+/// While this is set no officer, car, boat or helicopter sees the player, as if there were a wall between them. Dogs smell them all the
+/// same. Never in the game itself: **the play scripts** set it where a hunt has to begin with a search, whoever comes past.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Unseen(pub bool);
+
+/// The tactical team's smoke is out or on its way. Written here; **core** hands it to combat, whose police keep their gas meanwhile.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SmokeOut(pub bool);
+
+/// Places with walls and ways in, where somebody may hide. **Core writes it** from the hideouts and whatever other rooms there are.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct Rooms(pub Vec<Room>);
+#[derive(Clone, Debug, PartialEq)]
+pub struct Room {
+    /// The middle, on the floor, and how far it reaches.
+    pub at: Vec3,
+    pub radius: f32,
+    /// Just outside each way in.
+    pub doors: Vec<Vec3>,
+}

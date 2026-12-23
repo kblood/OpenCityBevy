@@ -11,8 +11,8 @@ use crate::{
 use bevy::prelude::*;
 use oc_city::collide::World as Solids;
 use oc_contract::{
-    Act, Alarm, AlarmKind, Attack, Body, Clock, Dead, Fired, Fx, GetIn, GetOut, GiveWeapon, Health, Restored, Role, Seated, Setback, Town,
-    Walk,
+    Act, Alarm, AlarmKind, Attack, Body, Clock, Cue, Dead, Fired, Fx, GetIn, GetOut, GiveWeapon, Health, Muffled, Restored, Role, Seated,
+    Setback, Town, Walk,
 };
 
 /// Seconds between two looks of one soldier.
@@ -29,6 +29,8 @@ const COVER_REACH: f32 = 15.0;
 const BLOCKED: f64 = 0.6;
 const ASIDE: (f64, f64) = (1.5, 8.0);
 const APART: f32 = 1.6;
+/// Whoever has not got a metre further for so long, between cars for instance, fights from there, as long as those who step aside.
+const HEMMED: f32 = 3.0;
 /// Beyond the first distance they come nearer, up to the second.
 const COME: (f32, f32) = (60.0, 42.0);
 /// Soldiers of a roadblock stay behind it until the player is this near.
@@ -55,7 +57,8 @@ pub fn look(
     let p = &mut *army;
     let now = clock.seconds;
     let Some(mark) = p.mark.filter(|m| !m.dead) else { return };
-    let far = SIGHT * (1.0 - 0.45 * dark(&clock));
+    // A lamp of one's own is seen as far as anybody by day.
+    let far = SIGHT * (1.0 - if mark.shines { 0.0 } else { 0.45 * dark(&clock) });
     // Put somewhere else at once: what they saw a moment ago says nothing about the new place.
     let jumped = std::mem::replace(&mut p.before, mark.at).distance(mark.at) > 12.0;
     let mut any = (now - p.ship_saw < 0.5).then(|| ships.iter().next().map_or(Vec3::ZERO, |b| b.at));
@@ -75,15 +78,17 @@ pub fn look(
                     && to.dot(ahead(body.yaw)) > d * wide
                     && p.sight(&town.solids, body.at + Vec3::Y * 1.6, mark.at + Vec3::Y * if mark.car.is_some() { 1.0 } else { 1.3 });
         }
+        t.sees &= !mark.sunk(body.at + Vec3::Y * 1.6);
         any = any.or(t.sees.then_some(body.at));
     }
     for (body, mut ride) in &mut rides {
         let manned = ride.crew.iter().any(|c| p.person(*c).is_some_and(|f| !f.dead && f.car.is_some()));
+        let top = body.at + Vec3::Y * (ride.kind.facts().size.y - 0.3);
         if now >= ride.look_at || jumped {
             ride.look_at = now + LOOK;
-            let top = body.at + Vec3::Y * (ride.kind.facts().size.y - 0.3);
             ride.sees = manned && top.distance(mark.at) < far * 1.1 && p.sight(&town.solids, top, mark.chest());
         }
+        ride.sees &= !mark.sunk(top);
         any = any.or(ride.sees.then_some(body.at));
     }
     if let Some(from) = any {
@@ -105,6 +110,7 @@ pub fn hear(
     mut restored: MessageReader<Restored>,
     ships: Query<&Body, With<super::extras::Ship>>,
     mut troops: Query<(Entity, &Body, &mut Trooper, &Health), Without<Dead>>,
+    quiet: Query<&Muffled>,
 ) {
     let p = &mut *army;
     let now = clock.seconds;
@@ -124,9 +130,10 @@ pub fn hear(
             continue;
         }
         let way = f.to - f.from;
+        let heard = Muffled::reach(quiet.get(f.by).ok(), 110.0);
         for (who, body, mut t, _) in &mut troops {
             let chest = body.at + Vec3::Y * 1.2;
-            if chest.distance(f.from) > 110.0 {
+            if chest.distance(f.from) > heard && f.hit != Some(who) {
                 continue;
             }
             // They hear where it came from; a shot at one of them is answered.
@@ -163,7 +170,12 @@ fn fights(p: &Army, guard: bool, now: f64) -> bool {
     }
 }
 
-pub fn squads(clock: Res<Clock>, mut army: ResMut<Army>, mut out: Out, troops: Query<(&Body, &Trooper), (Without<Dead>, Without<Seated>)>) {
+pub fn squads(
+    clock: Res<Clock>,
+    mut army: ResMut<Army>,
+    mut out: Out,
+    troops: Query<(Entity, &Body, &Trooper), (Without<Dead>, Without<Seated>)>,
+) {
     let p = &mut *army;
     let now = clock.seconds;
     let Some(mark) = p.mark else { return };
@@ -173,7 +185,7 @@ pub fn squads(clock: Res<Clock>, mut army: ResMut<Army>, mut out: Out, troops: Q
     let ids: Vec<u32> = p.teams.keys().copied().collect();
     for id in ids {
         let members: Vec<Member> =
-            troops.iter().filter(|(_, t)| t.team == id).map(|(b, t)| Member { id: t.number as u64, at: flat(b.at) }).collect();
+            troops.iter().filter(|(.., t)| t.team == id).map(|(_, b, t)| Member { id: t.number as u64, at: flat(b.at) }).collect();
         let on = fights(p, id == GUARDS, now);
         let near = members.iter().map(|m| m.at.distance(spot)).fold(f32::INFINITY, f32::min);
         let Some(mut team) = p.teams.remove(&id) else { continue };
@@ -184,9 +196,13 @@ pub fn squads(clock: Res<Clock>, mut army: ResMut<Army>, mut out: Out, troops: Q
             let (jobs, cry, smoke) = team.squad.step(now, &members, spot, fast);
             team.jobs = jobs;
             if let Some(cry) = cry {
-                out.cry(p, cry, now);
+                // The nearest to the player shouts at them, the next one at everybody else.
+                let mut near: Vec<(f32, Entity)> =
+                    troops.iter().filter(|(.., t)| t.team == id).map(|(who, b, _)| (flat(b.at).distance(spot), who)).collect();
+                near.sort_by(|a, b| a.0.total_cmp(&b.0));
+                out.cry(p, near.first().map(|n| n.1), cry, now);
                 if cry == Cry::Warn {
-                    clear_street(p, &mut out, members[0].at, now);
+                    clear_street(p, &mut out, near.get(1).map(|n| n.1), members[0].at, now);
                 }
             }
             if let Some(smoke) = smoke {
@@ -231,14 +247,15 @@ pub fn fronts(
     front.set_if_neq(next);
 }
 
-/// They want everybody else out of the way.
-pub fn clear_street(p: &mut Army, out: &mut Out, at: Vec2, now: f64) {
+/// They want everybody else out of the way. `who` says so.
+pub fn clear_street(p: &mut Army, out: &mut Out, who: Option<Entity>, at: Vec2, now: f64) {
     let at = Vec3::new(at.x, p.spot.y, at.y);
     out.alarm.write(Alarm { at, kind: AlarmKind::WeaponDrawn, by: None, reach: 45.0 });
     if now >= p.next_people && p.folk.iter().any(|f| f.role == Role::Civilian && !f.dead && f.at.distance(at) < 40.0) {
         p.next_people = now + PEOPLE_AGAIN;
         let n = p.dice.roll() as usize % PEOPLE.len();
         out.say("Soldier", PEOPLE[n]);
+        out.voice(who, Cue::MoveAlong);
     }
 }
 
@@ -374,7 +391,9 @@ fn fight(
         taken.retain(|o| o.0 != t.number);
         taken.extend(t.cover.map(|c| (t.number, c.hide)));
     }
-    let clear = p.free_line(me, at, spot, 0.6, guns::scatter(far));
+    let chest = if t.sees { mark.chest() } else { enemy + Vec3::Y };
+    let rifle = |q: Vec2| Vec3::new(q.x, body.at.y + guns::RIFLE, q.y);
+    let clear = p.free_line(me, at, spot, 0.6, guns::scatter(far)) && p.past_cars(rifle(at), chest);
     let mut sense = Sense {
         now,
         distance: far,
@@ -402,7 +421,8 @@ fn fight(
                 // Nor into the line of another soldier.
                 && others().all(|o| guns::clear_of(o, spot, [q].into_iter(), 0.6, guns::scatter(o.distance(spot))))
                 && crate::nav::stands(f.solids, body.at.y, q, &f.cars)
-                && cover::sees(f.solids, &f.cars, body.at, q, enemy)
+                && cover::sees(f.solids, &[], body.at, q, enemy)
+                && p.past_cars(rifle(q), chest)
         };
         if let Some(q) = guns::aside(at, spot, squad::KEEP + 2.0, t.number.is_multiple_of(2), good) {
             (t.cover, t.cover_for, t.cover_at) = (Some(cover::Spot { hide: q, peek: q }), spot, now);
@@ -412,6 +432,19 @@ fn fight(
             taken.retain(|o| o.0 != t.number);
             taken.push((t.number, q));
         }
+    }
+    let there = match sense.job {
+        Job::Suppress => sense.placed,
+        Job::Flank(to) => at.distance(to) < 1.0,
+    };
+    t.tried = if there || at.distance(t.tried.0) > 1.0 { (at, 0.0) } else { (t.tried.0, t.tried.1 + f.dt) };
+    if t.tried.1 > HEMMED {
+        (t.cover, t.cover_for, t.cover_at) = (Some(cover::Spot { hide: at, peek: at }), spot, now);
+        (t.holds, t.tried) = (now + ASIDE.1, (at, 0.0));
+        t.brain.ready(now);
+        (sense.job, sense.placed) = (Job::Suppress, true);
+        taken.retain(|o| o.0 != t.number);
+        taken.push((t.number, at));
     }
     let (step, fire) = t.brain.step(&sense);
     let mut there = true;
@@ -429,7 +462,6 @@ fn fight(
     }
     let low = step == Move::Cover && there && t.cover.is_some();
     walk.face = (fire != Fire::No || there).then_some(face);
-    let chest = if t.sees { mark.chest() } else { enemy + Vec3::Y };
     let pitch = (chest.y - body.at.y - 1.45).atan2(far.max(0.5));
     // Bursts, each soldier in a time of their own.
     let burst = (now + t.number as f64 * 0.41) % 1.7 < 0.9;

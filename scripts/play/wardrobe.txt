@@ -1,0 +1,144 @@
+# The player's look: a cap, a hoodie and a mask from the shop, a mohawk and a tattoo from the barber, a keeper who serves no masks,
+# and other clothes from the boot of a car while the police look for the old ones.
+#   node scripts/smoke.mjs --play scripts/play/wardrobe.txt --out test-results/wardrobe
+title off
+tap backspace
+guard
+weather clear
+hour 12
+cash 1000
+
+# ---- the clothes shop
+place 60.92 93 0
+wait 2
+walk 60.92 103.4
+turn 0 0.1
+reads 20 E  Thread & Tack
+shot 01-clothes-shop
+tap e
+wait 0.3
+choose try on
+reads 3 Swimwear and work clothes
+wait 1
+shot 02-page-and-mirror
+choose hats
+wait 0.5
+choose cap
+reads 2 for $12?
+shot 03-a-cap-from-near
+tap enter
+reads 3 in every colour
+tap right
+reads 2 red
+tap backspace
+choose tops
+choose hoodie
+reads 2 for $28?
+tap right
+reads 2 for $28?
+tap enter
+reads 3 in every colour
+shot 04-hoodie-tried-on
+tap backspace
+choose trousers
+choose work trousers
+reads 2 for $28?
+tap enter
+reads 3 in every colour
+wait 2
+shot 05-another-side
+tap backspace
+choose swimwear
+tap down 2
+wait 1.5
+shot 06-swimwear
+tap backspace
+choose masks
+choose folded scarf
+reads 2 for $8?
+tap enter
+reads 3 Wrapped up
+shot 07-mask
+tap backspace 2
+until nomenu 3
+turn 180 0.1
+wait 1
+shot 08-in-the-shop
+
+# ---- the barber
+place 88.97 93 0
+wait 2
+walk 88.97 103.0
+turn 0 0.1
+reads 20 E  
+tap e
+wait 0.3
+choose hair, beard
+reads 3 Haircut
+choose haircut
+choose mohawk
+reads 2 for $15?
+shot 09-mohawk
+tap enter
+reads 3 Done
+tap backspace
+choose right arm
+choose vine
+reads 2 for $45?
+shot 10-tattoo
+wait 2
+shot 10b-tattoo-from-another-side
+tap enter
+reads 3 Done
+tap backspace 2
+until nomenu 3
+
+# ---- looked for in one set of clothes, and changed into another behind the car
+# Only a car that is really the player's holds their clothes, so one is bought; those that stand where the game begins are nobody's.
+place 212 268.5 -90
+wait 1.5
+walk 202.3 268.5
+tap e
+wait 0.3
+choose order brannock
+reads 2 for $840?
+tap enter
+reads 3 stands in the yard
+tap backspace
+wait 1
+boot
+wait 1
+turn 90 0.2
+reads 5 CHANGE CLOTHES
+shot 11-behind-the-car
+tap r
+reads 3 Wardrobe
+choose jackets
+choose nothing
+tap backspace
+choose masks
+choose folded scarf
+tap backspace
+shot 12-from-the-boot
+tap backspace
+until nomenu 3
+wait 1
+turn 270 0.1
+wait 1
+shot 13-masked-in-the-street
+state
+
+# ---- no masks here
+place 60.92 93 0
+wait 2
+walk 60.92 103.4
+turn 0 0.1
+reads 20 serves no masks
+shot 14-no-masks
+tap e
+reads 3 in your pocket
+reads 5 E  Thread & Tack
+hour 22
+place 60 92 180
+wait 2
+shot 15-at-night

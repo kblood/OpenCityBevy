@@ -382,6 +382,14 @@ impl Frame<'_> {
                     + self.beam(world, Vec3::Y) * 0.6;
                 return Some((t.colour * texel * light).lerp(k.fog, fog));
             }
+            code::MIST => {
+                let light = (k.ambient_up + k.light * k.light_way.y) * (1.1 + 0.33 * k.cloud * (1.0 - k.night))
+                    + 0.08
+                    + LAMP_LIGHT * 0.3 * lamps * k.night
+                    + self.spots(world, Vec3::Y)
+                    + self.beam(world, Vec3::Y) * 0.6;
+                return (threshold <= alpha * solid).then(|| (t.colour * Vec3::ONE.lerp(texel, 0.4) * light).lerp(k.fog, fog));
+            }
             code::BIRD => return Some((t.colour * light).lerp(k.fog, fog * 0.8)),
             _ => {}
         }
@@ -770,7 +778,9 @@ fn main() {
             drift: Vec4::new(3.7, 1.9, 0.0, 0.0),
             drops: Vec3::new(0.2, 0.6, 0.1).extend(look.rain),
             fall: Vec3::new(shot.air.wind.x, -12.0, shot.air.wind.y),
+            filter: 0,
             look,
+            room: Vec4::ZERO,
         };
         let axes = [cam.right, cam.up];
         let mut moving = Shape::default();
@@ -828,7 +838,7 @@ fn cost(layout: &signals::Layout, atlas: &Atlas) {
     let (eye, axes) = (Vec3::new(140.0, 2.0, 120.0), [Vec3::X, Vec3::Y]);
     for i in 0..400 {
         let way = Vec3::new(0.3, 0.0, 0.8);
-        pool.burst(Burst::ALL[i % 11], eye + Vec3::new((i % 20) as f32 - 10.0, 0.0, 12.0), way, 1.0);
+        pool.burst(Burst::ALL[i % Burst::ALL.len()], eye + Vec3::new((i % 20) as f32 - 10.0, 0.0, 12.0), way, 1.0);
         pool.skid(eye + way * i as f32 * 0.1, eye + way * (i + 1) as f32 * 0.1, 0.11, 0.8);
     }
     let cars = [CarLamps { siren: true, brake: true, blinker: 2, ..car(eye + Vec3::Z * 20.0, 0.3) }; 40];

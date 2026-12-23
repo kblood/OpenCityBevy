@@ -52,12 +52,38 @@ pub struct Mission {
     /// The player's weapons stay where they are while it is on.
     #[serde(default)]
     pub unarmed: bool,
+    /// Nobody brings the player's own car while it is on.
+    #[serde(default)]
+    pub no_cars: bool,
     /// The army's depot takes the player for a guest until somebody notices them.
     #[serde(default)]
     pub depot: bool,
     /// The mission that goes on where this one ends, without a ring and whoever is after the player.
     #[serde(default)]
     pub next: Option<String>,
+    /// Set for what stands beside the main story, see `docs/SIDESTORIES.md`.
+    #[serde(default)]
+    pub side: Option<Side>,
+    /// Sequences of `assets/scenes`, by the moment they are for: `start`, `end`, `end/<tag>` instead of it after that choice, or the
+    /// number of a goal, from 1. See `docs/SEQUENCES.md`.
+    #[serde(default)]
+    pub films: BTreeMap<String, String>,
+    /// One of its `people`: a resident of the city, who asks for it in a talk. It has no mark, no ring and no call, and it begins
+    /// with [`Begin`](crate::wants::Begin). See `docs/PEOPLE.md`.
+    #[serde(default)]
+    pub asked_by: Option<String>,
+}
+
+/// How a side story is found. Without `who` its giver rings, after everybody of the main story.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Side {
+    /// One of its `people`, who stands in the street and never rings.
+    pub who: Option<String>,
+    /// What they call out when the player comes near.
+    pub hails: Vec<String>,
+    /// What a radio station says once while they wait, by the station's id.
+    pub radio: BTreeMap<String, String>,
 }
 
 /// What the guards of the hideout are told when a goal starts. It holds until another goal says something else.
@@ -161,6 +187,9 @@ pub struct Car {
     /// Only there in case the player wants it; no goal asks for it.
     #[serde(default)]
     pub spare: bool,
+    /// How many times it is saved from burning out: with four stars a tank is hit within seconds.
+    #[serde(default)]
+    pub tough: u8,
 }
 impl Car {
     pub fn colour(&self) -> u32 {
@@ -214,6 +243,9 @@ pub struct Goal {
     /// Something burns at its place while the player is there.
     #[serde(default)]
     pub fire: bool,
+    /// Neither the map nor a ring on the ground shows where it is: the lines and the goal's text tell.
+    #[serde(default)]
+    pub unmarked: bool,
 }
 impl Goal {
     /// What has to be true for it: `"loud"`, `"!seen"`.
@@ -301,9 +333,13 @@ pub enum What {
         to: Place,
         radius: f32,
     },
+    /// No stars any more; or so many `seconds` have gone, where a helicopter may come that nobody can outrun. The goal after it says
+    /// who calls the police off.
     LoseWanted {
         #[serde(default)]
         hint: Option<Place>,
+        #[serde(default)]
+        seconds: Option<f32>,
     },
     Collect {
         at: Vec<Place>,
@@ -458,6 +494,11 @@ impl Mission {
         self.goals.iter().flat_map(|g| if let What::Choice { picks, .. } = &g.what { picks.as_slice() } else { &[] })
     }
 
+    /// Whether its giver waits in the street instead of ringing.
+    pub fn in_the_street(&self) -> bool {
+        self.side.as_ref().is_some_and(|s| s.who.is_some())
+    }
+
     /// Whether the giver has it to offer.
     pub fn open(&self, done: &BTreeMap<String, u32>) -> bool {
         (self.again || !done.contains_key(&self.id)) && self.after.iter().all(|a| a.split('|').any(|id| done.contains_key(id)))
@@ -492,6 +533,21 @@ impl Mission {
             }
         }
         self.people.values().filter_map(|p| p.rides.as_ref()).try_for_each(car)?;
+        if let Some(who) = self.side.as_ref().and_then(|s| s.who.as_ref()) {
+            person(who)?;
+            if self.people[who].at.is_none() || self.people[who].from > 0 {
+                return Err(format!("{who} cannot stand in the street from the start"));
+            }
+        }
+        if let Some(who) = &self.asked_by {
+            person(who)?;
+            if self.people[who].at.is_none() || self.people[who].from > 0 || self.side.is_some() {
+                return Err(format!("{who} cannot ask for it"));
+            }
+        }
+        if let Some(line) = self.side.iter().flat_map(|s| &s.hails).find(|l| !l.contains(": ")) {
+            return Err(format!("nobody calls out \"{line}\""));
+        }
         for (n, goal) in self.goals.iter().enumerate() {
             let wrong = |why: String| format!("goal {}: {why}", n + 1);
             if goal.text.is_empty() || goal.limit.is_some_and(|l| l < 5.0) {
@@ -536,7 +592,9 @@ impl Mission {
                 }
             }
             match &goal.what {
-                What::Survive { seconds } | What::Protect { seconds, .. } if *seconds <= 0.0 => {
+                What::Survive { seconds } | What::Protect { seconds, .. } | What::LoseWanted { seconds: Some(seconds), .. }
+                    if *seconds <= 0.0 =>
+                {
                     return Err(wrong("needs seconds".into()));
                 }
                 What::Collect { at, .. } if at.is_empty() => return Err(wrong("nothing to collect".into())),
@@ -583,7 +641,7 @@ impl Mission {
                 What::Lead { to, .. } | What::Take { at: to, .. } if sail(to) => all.push((name, to, Ground::Boat)),
                 What::Follow { to, .. } | What::Lead { to, .. } => all.push((name, to, foot)),
                 What::Escape { to, from, .. } => all.push((name, to, driven(from, n).unwrap_or(Ground::Car))),
-                What::LoseWanted { hint: Some(to) } => all.push((name, to, Ground::Car)),
+                What::LoseWanted { hint: Some(to), .. } => all.push((name, to, Ground::Car)),
                 What::Chase { to, who, .. } => {
                     let on = driven(who, n).unwrap_or(foot);
                     all.extend(to.iter().map(|p| (name.clone(), p, on)));

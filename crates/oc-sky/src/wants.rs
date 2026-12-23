@@ -1,7 +1,7 @@
 //! What core has to join, because core owns the game's material, the city's mesh and the solids. In order of worth:
 //!
 //! 1. **Light** ([`Light`], written here at the start of `Phase::Show`). Each frame copy [`Light::block`] into the `Retro` uniform
-//!    (28 vectors, one after another) and fill in what only core knows: row 2 w = seconds, row 3 w = dither, row 6 = picture size,
+//!    (29 vectors, one after another) and fill in what only core knows: row 2 w = seconds, row 3 w = dither, row 6 = picture size,
 //!    snap, detail distance, rows 7 and 8 = the driven car's beam (on when `look.lamps` is over 0). Rows 0 to 8 are the old `Look` in
 //!    the old order. It replaces `look::hour()` and its three keys; the hour key can send [`SkyOrder`] instead. The end of the fog is
 //!    `light.look.fog_end` and decides, as before, which patches are drawn. Read it after `plugin::Lit`.
@@ -30,14 +30,43 @@ pub const SPOTS: usize = 4;
 #[cfg_attr(feature = "game", derive(bevy::prelude::Resource))]
 pub struct Light {
     pub look: Look,
-    /// Clouds moved so far (x, y); z is 1 while the camera is under a roof, so no rain is drawn close by.
+    /// Clouds moved so far (x, y); z is 1 while the camera is under a roof, so no rain is drawn close by; w is how much snow lies.
     pub drift: Vec4,
     /// Fires, muzzles, blasts and sirens: position and reach, then colour times strength.
     pub spots: [[Vec4; 2]; SPOTS],
-    /// How far the rain has come in its box, and how much of it falls.
+    /// How far the rain has come in its box, and how much of it falls; below 0 it is snow.
     pub drops: Vec4,
-    /// The rain's velocity.
+    /// The rain's or the snow's velocity.
     pub fall: Vec3,
+    /// The colour filter of photo mode, 0 for none; `grade` in the shaders has them. **Written by core**, kept here.
+    pub filter: u8,
+    /// From [`Indoors`].
+    pub room: Vec4,
+}
+
+/// The walls (x, z, x, z) of the closed room nearest to the camera, or 0: no rain falls in it. **Written by core.**
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "game", derive(bevy::prelude::Resource))]
+pub struct Indoors(pub Vec4);
+
+/// The weather of a sequence, by its name in the weather's list; nothing outside of one. It changes the picture and not the weather
+/// itself, which waits. **Written by core.**
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "game", derive(bevy::prelude::Resource))]
+pub struct SceneAir(pub Option<&'static str>);
+
+/// How much winter there is. **Written by core** from the player's settings; as long as nobody has, no snow comes by itself, and what
+/// a save brings goes on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "game", derive(bevy::prelude::Resource))]
+pub enum Season {
+    /// Snow only by order.
+    #[default]
+    Mild,
+    /// Now and then rain comes down as snow, and lies for a while.
+    Rare,
+    /// All rain does, and it hardly melts.
+    Winter,
 }
 
 /// Small lamps that shine far at night: along a runway, on a pad. Where, and in which colour. **Core copies them** from whoever
@@ -46,8 +75,46 @@ pub struct Light {
 #[cfg_attr(feature = "game", derive(bevy::prelude::Resource))]
 pub struct Beacons(pub Vec<(Vec3, u32)>);
 
+/// A strong light that shines one way through the night air, as of a lighthouse.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Beam {
+    /// The middle of its lamp, and how far out from there the glass ends.
+    pub at: Vec3,
+    pub glass: f32,
+    /// Where it shines, of length 1, and how far one sees it in the air.
+    pub way: Vec3,
+    pub long: f32,
+    pub colour: u32,
+}
+/// **Core writes them** for whoever has some.
+#[derive(Clone, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "game", derive(bevy::prelude::Resource))]
+pub struct Beams(pub Vec<Beam>);
+
+/// How strongly lightning lights the whole picture, 0 to 1; sirens throw their light on the street from a half upwards. The lamps
+/// themselves always flash. **Written by core** from the player's settings.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "game", derive(bevy::prelude::Resource))]
+pub struct Flashes(pub f32);
+impl Default for Flashes {
+    fn default() -> Self {
+        Flashes(1.0)
+    }
+}
+
+/// A firework shell bursts there; with a `size` under 0.3 it is the spark that climbs. 1 is about 45 metres across. **Whoever lights
+/// one sends it**; this crate draws it, however far away it is, and lets it light the ground.
+#[derive(Clone, Copy, Debug)]
+#[cfg_attr(feature = "game", derive(bevy::prelude::Message))]
+pub struct Firework {
+    pub at: Vec3,
+    /// `0xrrggbb`
+    pub colour: u32,
+    pub size: f32,
+}
+
 /// How many vectors [`Light::block`] gives.
-pub const BLOCK: usize = ROWS + 2 * SPOTS + 2;
+pub const BLOCK: usize = ROWS + 2 * SPOTS + 3;
 impl Light {
     /// The spots as the eye has them: by day a fire hardly lights the street.
     pub fn seen_spots(&self) -> [[Vec4; 2]; SPOTS] {
@@ -59,8 +126,9 @@ impl Light {
         out[..ROWS].copy_from_slice(&self.look.rows());
         out[16] = self.drift;
         out[ROWS..ROWS + 2 * SPOTS].copy_from_slice(self.seen_spots().as_flattened());
-        out[BLOCK - 2] = self.drops;
-        out[BLOCK - 1] = self.fall.extend(0.0);
+        out[BLOCK - 3] = self.drops;
+        out[BLOCK - 2] = self.fall.extend(self.filter as f32);
+        out[BLOCK - 1] = self.room;
         out
     }
 }
@@ -72,6 +140,8 @@ impl Default for Light {
             spots: [[Vec4::ZERO; 2]; SPOTS],
             drops: Vec4::ZERO,
             fall: Vec3::NEG_Y,
+            filter: 0,
+            room: Vec4::ZERO,
         }
     }
 }
@@ -84,10 +154,30 @@ pub struct Picture {
     /// Vertex wobble, as in `Look::grid.z`.
     pub snap: f32,
     pub dither: bool,
+    /// What the picture may cost: 0 low, 1 middle, 2 high.
+    pub quality: u8,
+    /// Every shader leaves in alpha what the line drawer (`assets/sky/lines.wesl`) needs.
+    pub outline: bool,
+}
+impl Picture {
+    /// Where the fog begins and ends for an eye at this height. Low quality has it nearer, and with it less of the city.
+    pub fn haze(&self, look: &Look, height: f32) -> (f32, f32) {
+        let (from, to) = look.haze(height);
+        if self.quality == 0 { (from * 0.7, to * 0.7) } else { (from, to) }
+    }
+    /// How far small things are drawn.
+    pub fn detail(&self) -> f32 {
+        [80.0, 125.0, 160.0][self.quality.min(2) as usize]
+    }
+    /// Quality and outlines, in the two places of the block that are free.
+    pub fn mark(&self, rows: &mut [Vec4; BLOCK]) {
+        rows[8].w = self.quality.min(2) as f32;
+        rows[15].w = self.outline as u8 as f32;
+    }
 }
 impl Default for Picture {
     fn default() -> Picture {
-        Picture { size: Vec2::new(320.0, 180.0), snap: 1.0, dither: true }
+        Picture { size: Vec2::new(320.0, 180.0), snap: 1.0, dither: true, quality: 1, outline: false }
     }
 }
 
@@ -152,15 +242,24 @@ pub struct Posts(pub Vec<Obb>);
 #[cfg_attr(feature = "game", derive(bevy::prelude::Resource))]
 pub struct Here(pub String);
 
+/// On a car whose tyres smoke in a colour of their own. **Core writes it**; this crate draws it when the car slides, and all the
+/// time while it is `shown`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "game", derive(bevy::prelude::Component))]
+pub struct TyreSmoke {
+    pub colour: u32,
+    pub shown: bool,
+}
+
 /// Set the hour or the weather. **Answered by this crate**; missions, debug keys and sleeping in a safe house may send it.
 #[derive(Clone, Debug, Default)]
 #[cfg_attr(feature = "game", derive(bevy::prelude::Message))]
 pub struct SkyOrder {
     /// 0 to 24. An hour that is already past means tomorrow.
     pub hour: Option<f32>,
-    /// `clear`, `cloudy`, `overcast`, `rain`, `storm` or `fog`; `plan` lets the weather go its own way again.
+    /// `clear`, `cloudy`, `overcast`, `rain`, `storm`, `fog` or `snow`; `plan` lets the weather go its own way again.
     pub weather: Option<String>,
-    /// How long the weather takes to change.
+    /// How long the weather takes to change. Snow at once finds everything white already, and any other weather at once nothing.
     pub seconds: f32,
 }
 

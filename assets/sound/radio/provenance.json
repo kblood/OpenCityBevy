@@ -1,4 +1,5 @@
 {
+ "about": "Only the tracks listed here. The others are our own notes and synthesis, CC0-1.0: tools/songs.",
  "licence": "Apache-2.0",
  "generated_with": "ACE-Step v1 (3.5B) via tools/radio-music/generate.py",
  "model_licence": "Apache-2.0 (repo LICENSE + HF model card metadata, checked 2026-12-05)",

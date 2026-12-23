@@ -26,6 +26,7 @@ oc-city = { path = "crates/oc-city" }
 oc-contract = { path = "crates/oc-contract" }
 oc-traffic = { path = "crates/oc-traffic", features = ["game"] }
 oc-people = { path = "crates/oc-people", features = ["game"] }
+oc-chat = { path = "crates/oc-chat", features = ["game"] }
 oc-police = { path = "crates/oc-police", features = ["game"] }
 oc-combat = { path = "crates/oc-combat", features = ["game"] }
 oc-vehicles = { path = "crates/oc-vehicles", features = ["game"] }
@@ -36,9 +37,38 @@ oc-sound = { path = "crates/oc-sound", features = ["game"] }
 oc-figures = { path = "crates/oc-figures", features = ["game"] }
 oc-sky = { path = "crates/oc-sky", features = ["game"] }
 oc-hideouts = { path = "crates/oc-hideouts", features = ["game"] }
+oc-horses = { path = "crates/oc-horses", features = ["game"] }
+oc-citylife = { path = "crates/oc-citylife", features = ["game"] }
 oc-air = { path = "crates/oc-air", features = ["game"] }
+oc-beasts = { path = "crates/oc-beasts", features = ["game"] }
+oc-gators = { path = "crates/oc-gators", features = ["game"] }
+oc-animals = { path = "crates/oc-animals", features = ["game"] }
+oc-wildlife = { path = "crates/oc-wildlife", features = ["game"] }
+oc-hunting = { path = "crates/oc-hunting", features = ["game"] }
+oc-sealife = { path = "crates/oc-sealife", features = ["game"] }
+oc-encounters = { path = "crates/oc-encounters", features = ["game"] }
+oc-cycling = { path = "crates/oc-cycling", features = ["game"] }
+oc-errands = { path = "crates/oc-errands", features = ["game"] }
+oc-fuel = { path = "crates/oc-fuel", features = ["game"] }
+oc-cash = { path = "crates/oc-cash", features = ["game"] }
 oc-army = { path = "crates/oc-army", features = ["game"] }
+oc-birds = { path = "crates/oc-birds", features = ["game"] }
+oc-bodywork = { path = "crates/oc-bodywork", features = ["game"] }
+oc-transit = { path = "crates/oc-transit", features = ["game"] }
+oc-tally = { path = "crates/oc-tally", features = ["game"] }
+oc-wardrobe = { path = "crates/oc-wardrobe", features = ["game"] }
+oc-leisure = { path = "crates/oc-leisure", features = ["game"] }
 oc-water = { path = "crates/oc-water", features = ["game"] }
+oc-workshop = { path = "crates/oc-workshop", features = ["game"] }
+oc-finds = { path = "crates/oc-finds", features = ["game"] }
+oc-rescue = { path = "crates/oc-rescue", features = ["game"] }
+oc-rewatch = { path = "crates/oc-rewatch", features = ["game"] }
+oc-wilds = { path = "crates/oc-wilds", features = ["game"] }
+oc-camera = { path = "crates/oc-camera", features = ["game"] }
+oc-zoo = { path = "crates/oc-zoo", features = ["game"] }
+oc-interiors = { path = "crates/oc-interiors" }
+oc-farm = { path = "crates/oc-farm", features = ["game"] }
+oc-scenes = { path = "crates/oc-scenes", features = ["game"] }
 
 [workspace.lints.clippy]
 # Bevy systems take what they need as arguments, and `chunks_exact(4)` reads better than `as_chunks::<4>().0`.
@@ -70,6 +100,8 @@ oc-city.workspace = true
 oc-contract.workspace = true
 oc-traffic.workspace = true
 oc-people.workspace = true
+oc-chat.workspace = true
+oc-tally.workspace = true
 oc-police.workspace = true
 oc-combat.workspace = true
 oc-vehicles.workspace = true
@@ -80,13 +112,43 @@ oc-sound.workspace = true
 oc-figures.workspace = true
 oc-sky.workspace = true
 oc-hideouts.workspace = true
+oc-horses.workspace = true
+oc-citylife.workspace = true
 oc-air.workspace = true
+oc-animals.workspace = true
+oc-beasts.workspace = true
+oc-gators.workspace = true
+oc-wildlife.workspace = true
+oc-hunting.workspace = true
+oc-sealife.workspace = true
+oc-encounters.workspace = true
+oc-errands.workspace = true
+oc-cycling.workspace = true
+oc-fuel.workspace = true
+oc-cash.workspace = true
 oc-army.workspace = true
+oc-birds.workspace = true
+oc-bodywork.workspace = true
+oc-transit.workspace = true
+oc-wardrobe.workspace = true
+oc-leisure.workspace = true
 oc-water.workspace = true
+oc-workshop.workspace = true
+oc-finds.workspace = true
+oc-rescue.workspace = true
+oc-rewatch.workspace = true
+oc-wilds.workspace = true
+oc-camera.workspace = true
+oc-zoo.workspace = true
+oc-interiors.workspace = true
+oc-farm.workspace = true
+oc-scenes.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.10"
 png = "0.18"
+# The version Bevy has; only for the icon of the window.
+winit = { version = "0.30", default-features = false }
 
 [dev-dependencies]
 # The shader compiler Bevy uses, for checking our shader without a graphics card.

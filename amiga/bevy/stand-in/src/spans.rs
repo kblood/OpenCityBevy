@@ -41,6 +41,10 @@ struct Open {
     began: (Instant, u64),
     /// What spans inside this one took.
     inner: Took,
+    /// Bytes held when it began, and what spans inside kept.
+    held: usize,
+    most: usize,
+    kept: isize,
 }
 #[derive(Default)]
 struct Book {
@@ -48,8 +52,10 @@ struct Book {
     open: Vec<Open>,
     /// Since `take`, without what lies inside.
     took: BTreeMap<u64, Took>,
+    /// Since the start: the bytes a span kept, without what lies inside, and how far above its beginning the most ever held rose in it.
+    kept: BTreeMap<u64, (isize, usize)>,
 }
-static BOOK: Mutex<Book> = Mutex::new(Book { names: Vec::new(), open: Vec::new(), took: BTreeMap::new() });
+static BOOK: Mutex<Book> = Mutex::new(Book { names: Vec::new(), open: Vec::new(), took: BTreeMap::new(), kept: BTreeMap::new() });
 
 struct Name(String);
 impl Visit for Name {
@@ -80,7 +86,15 @@ impl Subscriber for Spans {
     fn record_follows_from(&self, _: &Id, _: &Id) {}
     fn event(&self, _: &Event<'_>) {}
     fn enter(&self, id: &Id) {
-        BOOK.lock().unwrap().open.push(Open { span: id.into_u64(), began: (Instant::now(), cycles()), inner: (0.0, 0) });
+        let (held, most) = crate::measure::held();
+        BOOK.lock().unwrap().open.push(Open {
+            span: id.into_u64(),
+            began: (Instant::now(), cycles()),
+            inner: (0.0, 0),
+            held,
+            most,
+            kept: 0,
+        });
     }
     fn exit(&self, _: &Id) {
         let mut book = BOOK.lock().unwrap();
@@ -88,7 +102,12 @@ impl Subscriber for Spans {
         let whole = (o.began.0.elapsed().as_secs_f64(), cycles() - o.began.1);
         let took = book.took.entry(o.span).or_default();
         *took = (took.0 + whole.0 - o.inner.0, took.1 + whole.1 - o.inner.1);
+        let (held, most) = crate::measure::held();
+        let kept = held as isize - o.held as isize;
+        let sum = book.kept.entry(o.span).or_default();
+        *sum = (sum.0 + kept - o.kept, sum.1.max(if most > o.most { most - o.held } else { 0 }));
         if let Some(outer) = book.open.last_mut() {
+            outer.kept += kept;
             outer.inner = (outer.inner.0 + whole.0, outer.inner.1 + whole.1);
         }
     }
@@ -109,4 +128,10 @@ pub fn take() -> Vec<(String, f64, u64)> {
     let mut book = BOOK.lock().unwrap();
     let took = std::mem::take(&mut book.took);
     took.into_iter().map(|(id, (s, c))| (book.names[id as usize - 1].clone(), s, c)).collect()
+}
+
+/// Every system's and schedule's bytes kept since the start, and how far the most ever held rose above what was held as it began.
+pub fn kept() -> Vec<(String, isize, usize)> {
+    let book = BOOK.lock().unwrap();
+    book.kept.iter().map(|(id, (kept, most))| (book.names[*id as usize - 1].clone(), *kept, *most)).collect()
 }

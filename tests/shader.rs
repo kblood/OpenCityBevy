@@ -18,6 +18,60 @@ fn the_shaders_compile() {
     compile(include_str!("../assets/sky/sky.wesl"));
 }
 
+/// All that are built are parsed and checked by a test: these three here, that of the water in its own crate. A name the language keeps for
+/// itself would once have left the city undrawn: the game is built with it all the same.
+#[test]
+fn no_shader_goes_without_a_test() {
+    let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
+    let (mut folders, mut found) = (vec![assets.clone()], Vec::new());
+    while let Some(folder) = folders.pop() {
+        for path in std::fs::read_dir(folder).unwrap().map(|e| e.unwrap().path()) {
+            if path.is_dir() {
+                folders.push(path);
+            } else if path.extension().is_some_and(|e| e == "wesl" || e == "wgsl") {
+                found.push(path.strip_prefix(&assets).unwrap().to_string_lossy().replace('\\', "/"));
+            }
+        }
+    }
+    found.sort();
+    assert_eq!(found, ["sky/lines.wesl", "sky/retro.wesl", "sky/sky.wesl", "water/water.wesl"], "a new one wants a test as well");
+}
+
+/// The outlines, for a window that wants light in gamma space and for one that does not.
+#[test]
+fn the_outline_shader_compiles_both_ways() {
+    const BEVY_2D: &str = "
+struct VertexOutput {
+    @builtin(position) position: vec4<f32>, @location(0) world_position: vec4<f32>, @location(1) world_normal: vec3<f32>,
+    @location(2) uv: vec2<f32>,
+};
+fn linear_to_srgb(c: vec3<f32>) -> vec3<f32> { return c; }
+";
+    let source = include_str!("../assets/sky/lines.wesl").replace("constants::MATERIAL_BIND_GROUP", "2");
+    for srgb in [false, true] {
+        let mut text = BEVY_2D.to_owned();
+        let mut skip = false;
+        for line in source.lines() {
+            // It only stands before single lines here.
+            if line.trim_start().starts_with("@if(SRGB_OUTPUT)") {
+                skip = !srgb;
+            } else {
+                if !skip && !line.starts_with("import ") {
+                    text += line;
+                }
+                text += "\n";
+                skip = false;
+            }
+        }
+        assert_eq!(text.matches("linear_to_srgb").count(), 1 + srgb as usize);
+        let module = naga::front::wgsl::parse_str(&text).unwrap_or_else(|e| panic!("{}", e.emit_to_string(&text)));
+        Validator::new(ValidationFlags::all(), Capabilities::all())
+            .validate(&module)
+            .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&text)));
+        assert_eq!(module.entry_points.len(), 1);
+    }
+}
+
 fn compile(source: &str) {
     let ours: String = source.lines().filter(|l| !l.starts_with("import ")).map(|l| format!("{l}\n")).collect();
     let text = format!("{BEVY}{}", ours.replace("constants::MATERIAL_BIND_GROUP", "3"));
