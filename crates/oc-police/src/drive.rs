@@ -52,6 +52,8 @@ pub struct Follower {
     /// Metres still to drive beside the path.
     beside: f32,
     waiting: f32,
+    /// How long it waits behind something before it backs off, where that is longer than usual. Without end at a red light.
+    pub patience: f32,
     backing: f32,
     passes: u32,
     turn: Option<Turn>,
@@ -165,8 +167,8 @@ impl Follower {
         let open = want;
         want = want.min(stopping(room - GAP));
         if open > 1.0 && want < 0.6 && speed.abs() < 0.6 {
-            self.waiting += dt;
-            if self.waiting > STUCK {
+            self.waiting = if self.patience.is_finite() { self.waiting + dt } else { 0.0 };
+            if self.waiting > STUCK.max(self.patience) {
                 self.pass();
             }
         } else if speed.abs() > 2.0 {
@@ -276,6 +278,21 @@ mod tests {
             }
             assert!((at - Vec2::new(-side, 80.0)).length() < 0.7 && yaw.abs() < 0.2, "at {at}, heading {yaw}");
         }
+    }
+
+    #[test]
+    fn it_does_not_push_past_a_queue() {
+        // Seconds until it backs off behind something that stands right before it.
+        let gives_up = |patience: f32| {
+            let mut car = Follower { patience, ..Follower::default() };
+            car.set(Path::new([Vec2::ZERO, Vec2::new(0.0, 200.0)]));
+            let waits = (0..60 * 40).take_while(|_| {
+                car.steer(Vec2::ZERO, 0.0, 0.0, 9.0, 0.0, 2.0, 1.0 / 60.0);
+                !car.backing()
+            });
+            waits.count() as f32 / 60.0
+        };
+        assert!(gives_up(0.0) < 2.0 && (29.0..31.0).contains(&gives_up(30.0)) && gives_up(f32::INFINITY) > 39.0);
     }
 
     #[test]

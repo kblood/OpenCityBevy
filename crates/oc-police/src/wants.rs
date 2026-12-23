@@ -28,6 +28,18 @@ pub struct BrokeRule {
     pub fault: Fault,
 }
 
+/// The lines at the traffic lights. **Core writes it.** A crew without a siren waits there at red, and at green while there is no room
+/// in the junction.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct StopLines(pub Vec<StopLine>);
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StopLine {
+    /// The middle of the lane, and the way its cars drive.
+    pub at: Vec2,
+    pub way: Vec2,
+    pub green: bool,
+}
+
 /// No patrol stops the player for how they drive: the player has switched it off, works against the clock, or drives a vehicle with a
 /// siren. **Core writes it.** A mission is seen from its `Goal`.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
