@@ -116,6 +116,7 @@ struct CarSeen {
     plan: Plan,
     velocity: Vec2,
     y: f32,
+    height: f32,
 }
 
 #[derive(Default)]
@@ -271,6 +272,11 @@ impl Army {
     fn free_line(&self, me: Entity, a: Vec2, b: Vec2, wide: f32, cone: f32) -> bool {
         guns::clear_of(a, b, self.others(me), wide, cone) && self.others(me).all(|o| o.distance(b) > guns::HOLD)
     }
+    /// Whether no vehicle keeps a rifle's round on the way from `a` to `b`. The player's own does not count: its door is worth a shot.
+    fn past_cars(&self, a: Vec3, b: Vec3) -> bool {
+        let own = self.mark.and_then(|m| m.car);
+        !self.cars.iter().any(|c| Some(c.who) != own && guns::stops(&c.plan, c.y, c.height, a, b))
+    }
     /// What a round can hit, but for the vehicle that fires it.
     fn targets(&self, me: Entity) -> Vec<guns::Mark<Entity>> {
         let people = self.folk.iter().filter(|f| !f.dead && f.car.is_none());
@@ -344,6 +350,8 @@ struct Trooper {
     blocked: Option<f64>,
     aside_at: f64,
     holds: f64,
+    /// Where they last got on in a fight, and for how long they have tried to get further since.
+    tried: (Vec2, f32),
     /// Where to stand until the player is near.
     post: Option<Vec2>,
     /// Which point of a guard's round is next, and until when to stand there.
@@ -471,6 +479,7 @@ fn make_soldier(
         blocked: None,
         aside_at: f64::NEG_INFINITY,
         holds: f64::NEG_INFINITY,
+        tried: (Vec2::ZERO, 0.0),
         post: None,
         leg: 0,
         wait: 0.0,
@@ -606,6 +615,7 @@ fn observe(
         plan: Plan { at: flat(body.at), yaw: body.yaw, half: Vec2::new(body.half.x, body.half.z) },
         velocity: flat(body.velocity),
         y: body.at.y,
+        height: body.half.y * 2.0,
     }));
     p.folk.clear();
     p.mark = None;

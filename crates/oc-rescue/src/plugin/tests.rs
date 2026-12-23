@@ -3,7 +3,7 @@
 use super::*;
 use crate::{
     roads::tests::block,
-    wants::{Bar, Kneels, Nozzle, Overturned, Shove, Stretcher},
+    wants::{Bar, Kneels, Nozzle, Overturned, Shove, StepAside, Stretcher},
 };
 use oc_city::export::City;
 use oc_contract::{
@@ -351,6 +351,98 @@ fn a_car_left_in_a_lane_is_in_the_way_but_one_beside_the_road_is_not() {
     assert!(calls.find(inside.to_bits(), Need::Tow).is_some_and(|i| i.known) && calls.find(beside.to_bits(), Need::Tow).is_none());
     assert!(calls.find(over.to_bits(), Need::Tow).is_none());
     assert_eq!(g.units().len(), 1);
+}
+
+/// Who stands at the cable: how far along it, from the crane to the car, and whether they step aside when they are asked.
+#[derive(Clone, Copy)]
+struct Crowd<'a> {
+    places: &'a [f32],
+    polite: bool,
+    /// The player stands with them, at this place.
+    me: Option<f32>,
+    /// They only come when the winch pulls already.
+    late: bool,
+}
+const NOBODY: Crowd = Crowd { places: &[], polite: false, me: None, late: false };
+
+/// Seconds from when the driver kneels down until the winch starts, from then until the car hangs, and how often people were asked.
+fn tows(crowd: Crowd) -> (f32, f32, usize) {
+    let mut g = Game::new();
+    let left = g.parked("core", 30.0, -98.0, 1.0);
+    let caller = g.put(Role::Civilian, 36.0, -90.0);
+    truck_from_the_west(&mut g);
+    let kneels = |g: &mut Game| {
+        let world = g.app.world_mut();
+        world.query::<&Hand>().iter(world).any(|h| matches!(h.task, Task::Kneel { .. }))
+    };
+    assert!((0..1800).any(|_| {
+        g.run(0.05);
+        kneels(&mut g)
+    }));
+    g.app.world_mut().despawn(caller);
+    g.app.world_mut().get_mut::<Body>(g.me).unwrap().at = Vec3::new(0.0, 0.0, -60.0);
+    let mut asked = g.app.world().resource::<Messages<StepAside>>().get_cursor_current();
+    let (mut folk, mut came, mut asks) = (vec![], false, 0);
+    let (mut start, mut pull) = (0.0, 0.0);
+    for _ in 0..1600 {
+        let world = g.app.world_mut();
+        let (truck, tow) = world.query::<(&Body, &Unit)>().iter(world).map(|(b, u)| (*b, u.tow.clone())).next().unwrap();
+        if tow.as_ref().is_some_and(|t| t.settled) {
+            break;
+        }
+        *(if tow.is_some() { &mut pull } else { &mut start }) += 0.05;
+        let car = *world.get::<Body>(left).unwrap();
+        let plan = |b: &Body| Plan { at: flat(b.at), yaw: b.yaw, half: Vec2::new(b.half.x, b.half.z) };
+        let [from, to] = haul::cable(truck.at, &plan(&truck), &plan(&car), car.at.y, None);
+        let at = |t: f32| from.lerp(to, t).with_y(0.0);
+        if !came && crowd.late == tow.is_some() {
+            came = true;
+            if let Some(t) = crowd.me {
+                g.app.world_mut().get_mut::<Body>(g.me).unwrap().at = at(t);
+            }
+            folk = crowd.places.iter().map(|t| g.put(Role::Civilian, at(*t).x, at(*t).z)).collect();
+        }
+        g.run(0.05);
+        let now = asked.read(g.app.world().resource()).count();
+        asks += now;
+        if now > 0 && crowd.polite {
+            for who in &folk {
+                let way = flat(to - from).perp().normalize();
+                *g.app.world_mut().get_mut::<Walk>(*who).unwrap() = Walk { way, speed: 1.1, ..Walk::default() };
+            }
+        }
+    }
+    assert!(pull > 1.0 && pull < 79.0, "it never hangs: {start} s, {pull} s");
+    assert!(g.shoved.is_empty());
+    (start, pull, asks)
+}
+
+#[test]
+fn a_tow_driver_does_not_wait_at_a_clear_cable() {
+    let (start, _, asks) = tows(NOBODY);
+    assert!((2.9..3.3).contains(&start) && asks == 0, "{start} s, asked {asks} times");
+    // Right under the crane it is above everybody's head.
+    let (start, _, asks) = tows(Crowd { places: &[0.1], ..NOBODY });
+    assert!((2.9..3.3).contains(&start) && asks == 0, "{start} s, asked {asks} times");
+}
+
+#[test]
+fn a_tow_driver_waits_until_somebody_has_stepped_away_from_the_cable() {
+    let (start, _, asks) = tows(Crowd { places: &[0.7], polite: true, ..NOBODY });
+    assert!((3.4..5.0).contains(&start) && (1..3).contains(&asks), "{start} s, asked {asks} times");
+}
+
+#[test]
+fn a_crowd_that_stays_at_the_cable_does_not_stop_the_tow_truck() {
+    let (clear, pulls, _) = tows(NOBODY);
+    let crowd = Crowd { places: &[0.5, 0.6, 0.7, 0.8, 0.9], ..NOBODY };
+    // Neither before the winch starts nor while it pulls, and the player alone counts as well.
+    for crowd in [crowd, Crowd { late: true, ..crowd }, Crowd { places: &[], me: Some(0.7), ..crowd }] {
+        let (start, pull, asks) = tows(crowd);
+        let (before, during) = (start - clear, pull - pulls);
+        assert!((5.8..6.3).contains(&(before + during)), "it waits {before} s and {during} s");
+        assert!((if crowd.late { before } else { during }).abs() < 0.2 && (6..8).contains(&asks), "{before} s, {during} s, {asks}");
+    }
 }
 
 /// Waits for the tow truck and sets it down in the lane to the east, 60 m before the middle of the block.

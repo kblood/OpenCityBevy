@@ -27,7 +27,7 @@ impl Plugin for RescueJoin {
     fn build(&self, app: &mut App) {
         // The city has a fire engine of its own now, the missions need not send one.
         app.insert_resource(missions::FireServiceElsewhere(true))
-            .add_systems(Update, (calls, water, news, fronts, bodies, knees, hiss).in_set(Between::Begin))
+            .add_systems(Update, (calls, water, aside, news, fronts, bodies, knees, hiss).in_set(Between::Begin))
             .add_systems(Update, ((dress_up, stand).chain(), bars).in_set(Phase::Show).run_if(resource_exists::<Stage>));
     }
 }
@@ -54,6 +54,11 @@ fn water(
 ) {
     douse.write_batch(poured.read().map(|w| missions::Douse { car: w.car, seconds: w.seconds, out: false }));
     shove.write_batch(pushed.read().map(|s| vehicles::Shove { who: s.who, change: s.change, spin: 0.0 }));
+}
+
+/// Nobody stays where the cable of the tow truck is.
+fn aside(mut asked: MessageReader<rescue::StepAside>, mut tell: MessageWriter<people::StepAside>) {
+    tell.write_batch(asked.read().map(|a| people::StepAside { from: a.from, to: a.to }));
 }
 
 fn news(mut told: MessageReader<rescue::News>, mut tell: MessageWriter<RadioNews>) {

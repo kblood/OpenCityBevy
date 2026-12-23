@@ -29,6 +29,8 @@ const COVER_REACH: f32 = 15.0;
 const BLOCKED: f64 = 0.6;
 const ASIDE: (f64, f64) = (1.5, 8.0);
 const APART: f32 = 1.6;
+/// Whoever has not got a metre further for so long, between cars for instance, fights from there, as long as those who step aside.
+const HEMMED: f32 = 3.0;
 /// Beyond the first distance they come nearer, up to the second.
 const COME: (f32, f32) = (60.0, 42.0);
 /// Soldiers of a roadblock stay behind it until the player is this near.
@@ -389,7 +391,9 @@ fn fight(
         taken.retain(|o| o.0 != t.number);
         taken.extend(t.cover.map(|c| (t.number, c.hide)));
     }
-    let clear = p.free_line(me, at, spot, 0.6, guns::scatter(far));
+    let chest = if t.sees { mark.chest() } else { enemy + Vec3::Y };
+    let rifle = |q: Vec2| Vec3::new(q.x, body.at.y + guns::RIFLE, q.y);
+    let clear = p.free_line(me, at, spot, 0.6, guns::scatter(far)) && p.past_cars(rifle(at), chest);
     let mut sense = Sense {
         now,
         distance: far,
@@ -417,7 +421,8 @@ fn fight(
                 // Nor into the line of another soldier.
                 && others().all(|o| guns::clear_of(o, spot, [q].into_iter(), 0.6, guns::scatter(o.distance(spot))))
                 && crate::nav::stands(f.solids, body.at.y, q, &f.cars)
-                && cover::sees(f.solids, &f.cars, body.at, q, enemy)
+                && cover::sees(f.solids, &[], body.at, q, enemy)
+                && p.past_cars(rifle(q), chest)
         };
         if let Some(q) = guns::aside(at, spot, squad::KEEP + 2.0, t.number.is_multiple_of(2), good) {
             (t.cover, t.cover_for, t.cover_at) = (Some(cover::Spot { hide: q, peek: q }), spot, now);
@@ -427,6 +432,19 @@ fn fight(
             taken.retain(|o| o.0 != t.number);
             taken.push((t.number, q));
         }
+    }
+    let there = match sense.job {
+        Job::Suppress => sense.placed,
+        Job::Flank(to) => at.distance(to) < 1.0,
+    };
+    t.tried = if there || at.distance(t.tried.0) > 1.0 { (at, 0.0) } else { (t.tried.0, t.tried.1 + f.dt) };
+    if t.tried.1 > HEMMED {
+        (t.cover, t.cover_for, t.cover_at) = (Some(cover::Spot { hide: at, peek: at }), spot, now);
+        (t.holds, t.tried) = (now + ASIDE.1, (at, 0.0));
+        t.brain.ready(now);
+        (sense.job, sense.placed) = (Job::Suppress, true);
+        taken.retain(|o| o.0 != t.number);
+        taken.push((t.number, at));
     }
     let (step, fire) = t.brain.step(&sense);
     let mut there = true;
@@ -444,7 +462,6 @@ fn fight(
     }
     let low = step == Move::Cover && there && t.cover.is_some();
     walk.face = (fire != Fire::No || there).then_some(face);
-    let chest = if t.sees { mark.chest() } else { enemy + Vec3::Y };
     let pitch = (chest.y - body.at.y - 1.45).atan2(far.max(0.5));
     // Bursts, each soldier in a time of their own.
     let burst = (now + t.number as f64 * 0.41) % 1.7 < 0.9;

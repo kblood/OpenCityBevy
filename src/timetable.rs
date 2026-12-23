@@ -358,7 +358,8 @@ mod tests {
         // All of them in one list, with the worst frame of each.
         let dearest = &report["systems"][0];
         assert!(dearest[0] == "slow" && dearest[1] == 1, "{report:#}");
-        assert!(dearest[3].as_f64().unwrap() >= dearest[2].as_f64().unwrap() && dearest[4].as_f64().unwrap() >= 2.0, "{report:#}");
+        // The worst is told to a thousandth, the average finer: of frames that all took as long it may look the longer one.
+        assert!(dearest[3].as_f64().unwrap() > dearest[2].as_f64().unwrap() - 0.001 && dearest[4].as_f64().unwrap() >= 2.0, "{report:#}");
         // The next report begins anew, the worst included.
         app.world_mut().resource_mut::<Timetable>().close(9.0, true);
         let report = app.world_mut().resource_mut::<Timetable>().report();
