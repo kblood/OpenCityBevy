@@ -76,6 +76,23 @@ impl Obb {
         (Vec2::new(self.centre.x, self.centre.z), Vec2::new(x.x, x.z), Vec2::new(z.x, z.z))
     }
 
+    /// Its least and greatest corner from above.
+    pub fn outline(&self) -> (Vec2, Vec2) {
+        (Vec2::new(self.min.x, self.min.z), Vec2::new(self.max.x, self.max.z))
+    }
+
+    /// Whether [`World::slide`] would push a round thing at `p` out of it.
+    pub fn touches(&self, p: Vec2, radius: f32) -> bool {
+        let (c, ax, az) = self.plan();
+        let d = p - c;
+        let local = Vec2::new(d.dot(ax), d.dot(az));
+        let half = Vec2::new(self.half.x, self.half.z);
+        let gap = local - local.clamp(-half, half);
+        let far = gap.length_squared();
+        // The root is only for the last millimetre.
+        far < radius * radius && (far < (radius - 1e-3).max(0.0).powi(2) || radius - far.sqrt() > 1e-4)
+    }
+
     /// Distance along a ray to the box grown by `grow`. A ray that starts inside does not hit.
     fn cast(&self, origin: Vec3, dir: Vec3, max: f32, grow: f32) -> Option<f32> {
         let d = self.centre - origin;
@@ -163,6 +180,8 @@ impl Loose {
 pub struct World {
     /// Without it everything is flat, and [`stay_in_world`] keeps all from the water.
     pub shore: Option<Shore>,
+    /// So many squares of a search for a way are looked at in one step, for a slow machine. None: all of them at once.
+    pub patience: Option<u32>,
     boxes: Vec<Obb>,
     starts: Vec<u32>,
     items: Vec<u32>,
@@ -179,14 +198,16 @@ fn cell(v: f32, origin: f32, n: usize) -> usize {
     (((v - origin) * (1.0 / CELL)) as usize).min(n - 1)
 }
 
+/// The cells a box touches.
+fn cells(b: &Obb) -> impl Iterator<Item = usize> {
+    let (x0, x1) = (cell(b.min.x, ORIGIN.x, NX), cell(b.max.x, ORIGIN.x, NX));
+    let (z0, z1) = (cell(b.min.z, ORIGIN.y, NZ), cell(b.max.z, ORIGIN.y, NZ));
+    (z0..=z1).flat_map(move |z| (x0..=x1).map(move |x| z * NX + x))
+}
+
 impl World {
     pub fn from_boxes(boxes: Vec<Obb>) -> World {
         // Two passes: count each cell's boxes, then fill one flat list.
-        let cells = |b: &Obb| {
-            let (x0, x1) = (cell(b.min.x, ORIGIN.x, NX), cell(b.max.x, ORIGIN.x, NX));
-            let (z0, z1) = (cell(b.min.z, ORIGIN.y, NZ), cell(b.max.z, ORIGIN.y, NZ));
-            (z0..=z1).flat_map(move |z| (x0..=x1).map(move |x| z * NX + x))
-        };
         let mut starts = vec![0u32; NX * NZ + 1];
         for b in &boxes {
             for c in cells(b) {
@@ -207,12 +228,31 @@ impl World {
         World { boxes, starts, items, ..Default::default() }
     }
 
-    /// Adds many boxes that stay, such as the posts of signs. It sorts everything anew, so do it once.
+    /// Adds many boxes that stay, such as the posts of signs. It moves the lists of all cells, so do it once.
     pub fn add(&mut self, more: impl IntoIterator<Item = Obb>) {
-        let mut boxes = std::mem::take(&mut self.boxes);
-        boxes.extend(more);
-        let World { starts, items, boxes, .. } = World::from_boxes(boxes);
-        (self.starts, self.items, self.boxes) = (starts, items, boxes);
+        let old = self.boxes.len();
+        self.boxes.extend(more);
+        self.starts.resize(NX * NZ + 1, 0);
+        let mut new: Vec<(u32, u32)> =
+            (old..self.boxes.len()).flat_map(|i| cells(&self.boxes[i]).map(move |c| (c as u32, i as u32))).collect();
+        new.sort_unstable();
+        let (mut from, mut to) = (self.items.len(), self.items.len() + new.len());
+        self.items.resize(to, 0);
+        // From the last cell to the first, so that nothing is written over before it has moved. The new ones come last in their
+        // cell, as they do in `from_boxes`.
+        let mut above = NX * NZ;
+        while let Some(&(c, _)) = new.last() {
+            let c = c as usize;
+            // The cells above this one move as they are.
+            let start = self.starts[c + 1] as usize;
+            self.items.copy_within(start..from, start + new.len());
+            self.starts[c + 1..=above].iter_mut().for_each(|s| *s += new.len() as u32);
+            (from, to, above) = (start, start + new.len(), c);
+            while let Some((_, i)) = new.pop_if(|n| n.0 as usize == c) {
+                to -= 1;
+                self.items[to] = i;
+            }
+        }
     }
 
     pub fn from_city(city: &City) -> World {
@@ -361,6 +401,15 @@ impl World {
                 }
             }
         }
+    }
+
+    /// Visits every solid box that touches a rectangle between two heights.
+    pub fn solids_between(&self, min: Vec2, max: Vec2, low: f32, high: f32, mut visit: impl FnMut(&Obb)) {
+        self.near(min, max, |b| {
+            if b.kind == Kind::Solid && b.max.y > low && b.min.y < high {
+                visit(b);
+            }
+        });
     }
 
     /// The bare ground, without anything on it.
@@ -592,6 +641,21 @@ mod tests {
             Obb::new(Vec3::new(-40.0, 1.0, 0.0), Vec3::new(4.0, 0.2, 10.0), 0.0, 0.2, Kind::Floor),
             Obb::new(Vec3::new(20.0, 1.0, 20.0), Vec3::new(4.0, 2.0, 1.0), 0.6, 0.0, Kind::Solid),
         ])
+    }
+
+    #[test]
+    fn boxes_added_later_lie_in_the_same_lists() {
+        let post = |n: i32| {
+            let at = Vec3::new((n * 37 % 400 - 200) as f32, 1.0, (n * 91 % 300 - 150) as f32);
+            Obb::new(at, Vec3::new((n % 50) as f32, 2.0, (n % 7) as f32), n as f32, 0.0, Kind::Solid)
+        };
+        let boxes: Vec<Obb> = (1..400).map(post).collect();
+        let whole = World::from_boxes(boxes.clone());
+        for parts in [vec![0, 399], vec![150, 399], vec![398, 399], vec![100, 101, 300, 399]] {
+            let mut w = if parts[0] == 0 { World::default() } else { World::from_boxes(boxes[..parts[0]].to_vec()) };
+            parts.windows(2).for_each(|p| w.add(boxes[p[0]..p[1]].iter().copied()));
+            assert_eq!((&w.starts, &w.items, w.len()), (&whole.starts, &whole.items, whole.len()));
+        }
     }
 
     #[test]
