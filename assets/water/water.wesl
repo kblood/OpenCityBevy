@@ -608,8 +608,8 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         n = vec3<f32>(0.0, 1.0, 0.0);
     } else if (in.code == SKIN || in.code == GLASS) {
         if ((in.tag & TAG_OWN) != 0u && in.uv.x > OWN_HELM) { discard; }
-        // Every other pixel of glass is open.
-        if (in.code == GLASS && ((u32(in.clip.x) + u32(in.clip.y)) & 1u) == 1u) { discard; }
+        // Every other pixel of glass is open, and right before the eye all are.
+        if (in.code == GLASS && threshold > 0.5 * smoothstep(1.0, 3.5, distance)) { discard; }
         base = texel.rgb;
         let a = u32(texel.a * 255.0 + 0.5);
         if (a > 100u && a < 160u) {

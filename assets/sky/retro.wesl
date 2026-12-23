@@ -729,13 +729,15 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         base *= 1.55 - 1.1 * tuft;
         n = normalize(n + vec3<f32>(0.0, (0.5 - tuft) * 1.6, 0.0));
     }
-    if (in.code == PANE && threshold > 0.5) { discard; }
+    // Who sits right behind it looks through it, and not at a grid; so it is with the blades below.
+    if (in.code == PANE && threshold > 0.5 * smoothstep(1.0, 3.5, distance)) { discard; }
     if (in.code == DISC) {
         // Turning blades: mostly air, a little more of it to the outside, and two faint arms that go round. Texture coordinates run
         // from -1 to 1 across, the colour says where on the skin the tip of a blade is, the tag how fast it turns.
         let r = length(in.uv);
         let arms = in.uv.x * in.uv.y / max(r * r, 0.01);
-        if (r > 1.0 || threshold > f32(in.tag & 255u) / 255.0 * (0.30 - 0.13 * r + 0.16 * arms)) { discard; }
+        let there = f32(in.tag & 255u) / 255.0 * smoothstep(1.0, 8.0, distance);
+        if (r > 1.0 || threshold > there * (0.30 - 0.13 * r + 0.16 * arms)) { discard; }
         let tip = textureSampleLevel(skins, skins_sampler, in.colour.rg, in.layer, 0.0).rgb;
         base = mix(vec3<f32>(0.24, 0.25, 0.27), tip, 0.6 * step(0.955, r));
     } else if (in.code == CAR || in.code == PANE || in.code == COAT) {
