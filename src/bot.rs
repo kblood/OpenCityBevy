@@ -39,6 +39,8 @@ pub struct Bot {
     stuck: u32,
     back_off: f32,
     odd: f32,
+    /// Only drives, from one car into the next, and presses no odd keys.
+    pub tour: bool,
     /// What it did, for the report.
     pub did: BTreeMap<&'static str, u32>,
     pub walked: f32,
@@ -58,6 +60,7 @@ impl Bot {
             stuck: 0,
             back_off: 0.0,
             odd: 3.0,
+            tour: false,
             did: BTreeMap::new(),
             walked: 0.0,
             driven: 0.0,
@@ -200,7 +203,7 @@ fn play(
     } else if let Some(seated) = seated {
         bot.driven += gone;
         if !matches!(bot.plan, Plan::Drive { .. } | Plan::Leave { .. }) {
-            let until = bot.dice.between(15.0, 50.0);
+            let until = if bot.tour { f32::INFINITY } else { bot.dice.between(15.0, 50.0) };
             bot.start(Plan::Drive { until });
             bot.lane = None;
         }
@@ -307,8 +310,8 @@ fn play(
                 .min_by(|a, b| a.car.position.distance(body.at).total_cmp(&b.car.position.distance(body.at)));
             let person = others.iter().filter(|o| o.1.at.distance(body.at) < 35.0).min_by(|a, b| a.0.cmp(&b.0));
             let plan = match (car, person) {
-                (Some(v), _) if dice < 0.6 => Plan::Steal(v.entity),
-                (_, Some(o)) if dice < 0.8 => Plan::Fight(o.0),
+                (Some(v), _) if dice < 0.6 || bot.tour => Plan::Steal(v.entity),
+                (_, Some(o)) if dice < 0.8 && !bot.tour => Plan::Fight(o.0),
                 _ => {
                     let way = Vec2::from_angle(bot.dice.between(0.0, 2.0 * PI)) * bot.dice.between(15.0, 45.0);
                     // To the nearest street, or it would spend its life in front of a wall.
@@ -321,7 +324,7 @@ fn play(
 
     // Odd keys now and then.
     bot.odd -= dt;
-    if bot.odd < 0.0 {
+    if bot.odd < 0.0 && !bot.tour {
         if bot.odd < -0.1 {
             bot.odd = bot.dice.between(2.0, 6.0);
         }

@@ -7,7 +7,7 @@ use glam::Vec2;
 use oc_city::export::{Bounds, BoxRow, City, Rect, Tile};
 use oc_hud::{
     bindings::{AIR, Bindings, Brand, CAR, Capture, Caught, Chord, Controls, DOINGS, Did, FOOT, MENU, SIDES, Side},
-    canvas::{AMBER, Area, BLUE, Canvas, GREEN, LINE, Manner, PANEL, RED, WHITE, letter, width, wrap},
+    canvas::{AMBER, Area, BLUE, Canvas, GREEN, LINE, Manner, Order, PANEL, RED, WHITE, letter, width, wrap},
     city_map::{Chart, CityMap, District, Flat, Ground, NORTH, PAD_INK, Patch},
     feed::{Feed, Rank},
     finder::FinderShown,
@@ -300,6 +300,29 @@ fn only_what_changed_is_drawn_again() {
     assert_eq!(draw(&mut c, &city, &next, Some(&first)), 1);
     let place = Places::of(640, 360).money;
     assert_eq!(c.dirty, Some((place.y as usize, (place.y + place.h) as usize)));
+}
+
+/// A machine that paints by itself gets a line in few pieces, but the same dots.
+#[test]
+fn a_noted_line_has_the_dots_of_a_painted_one() {
+    let (w, h) = (90, 70);
+    let keep = |x: i32, y: i32| (x - 45).pow(2) + (y - 35).pow(2) < 900 || x > 80;
+    for i in 0..60 {
+        let a = Vec2::new(45.0, 35.0) + Vec2::from_angle(i as f32 * 0.7) * (i % 9) as f32 * 6.0;
+        let b = a + Vec2::from_angle(i as f32 * 0.31) * i as f32 * 1.7;
+        let thick = 1 + i % 5;
+        let (mut own, mut noting) = (Canvas::new(w, h), Canvas::noting(w, h));
+        own.line(a.into(), b.into(), thick, AMBER, keep);
+        noting.line(a.into(), b.into(), thick, AMBER, keep);
+        let orders = noting.orders.unwrap_or_default();
+        let mut again = Canvas::new(w, h);
+        for o in &orders {
+            let Order::Rect(a, ink) = o else { panic!("a line of {o:?}") };
+            again.rect(*a, *ink);
+        }
+        assert!(own.dots == again.dots, "line {i}, {thick} thick");
+        assert!(orders.len() as i32 <= 2 * thick + 5 * (i + 2), "line {i} in {} pieces", orders.len());
+    }
 }
 
 #[test]

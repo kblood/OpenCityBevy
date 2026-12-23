@@ -2,7 +2,7 @@
 
 use crate::{bindings::Bindings, view};
 use serde::{Deserialize, Serialize};
-use std::{fs, io, path::Path};
+use std::{fs, io, path::Path, sync::OnceLock};
 
 /// Heights of the low-resolution picture.
 pub const PICTURES: [u32; 3] = [180, 270, 360];
@@ -16,6 +16,9 @@ pub const COLOURS: [&str; 3] = ["Normal", "Red-green", "Blue-yellow"];
 pub const DEAD: f32 = 0.04;
 /// The most frames a second; 0 follows the screen.
 pub const LIMITS: [u32; 3] = [0, 60, 30];
+/// What a slow machine offers in place of [`LIMITS`], set before the game begins: so many frames a second, steadily, or as many as
+/// it can.
+pub static STEADY: OnceLock<u32> = OnceLock::new();
 /// The usual field of view, and the least and the most.
 pub const FOV: u8 = 60;
 pub const FOVS: (u8, u8) = (45, 85);

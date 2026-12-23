@@ -502,13 +502,46 @@ impl Canvas {
         self.edged(mid - width(text) * scale / 2, y, text, scale, ink);
     }
 
+    /// The pieces of a row or column of dots that `keep` holds.
+    fn kept(&mut self, a: Area, ink: Ink, keep: impl Fn(i32, i32) -> bool) {
+        let (across, up) = ((a.w > 1) as i32, (a.w <= 1) as i32);
+        let long = a.w.max(a.h);
+        let mut from = None;
+        for i in 0..=long {
+            if i < long && keep(a.x + i * across, a.y + i * up) {
+                from.get_or_insert(i);
+            } else if let Some(f) = from.take() {
+                let n = i - f;
+                self.rect(Area::new(a.x + f * across, a.y + f * up, if up == 1 { 1 } else { n }, if up == 1 { n } else { 1 }), ink);
+            }
+        }
+    }
+
     /// A line one dot wide, or `thick`. Dots outside `keep` are left out.
     pub fn line(&mut self, from: (f32, f32), to: (f32, f32), thick: i32, ink: Ink, keep: impl Fn(i32, i32) -> bool) {
         let (dx, dy) = (to.0 - from.0, to.1 - from.1);
         let steps = dx.abs().max(dy.abs()).ceil().max(1.0) as i32;
+        // Where it is only noted, each dot once: of every square what sticks out of the one before.
+        let edges = self.orders.is_some() && ink[3] == 255;
+        let mut last: Option<(i32, i32)> = None;
         for i in 0..=steps {
             let t = i as f32 / steps as f32;
             let (x, y) = ((from.0 + dx * t).round() as i32, (from.1 + dy * t).round() as i32);
+            if edges {
+                let (left, top) = (x - (thick - 1) / 2, y - (thick - 1) / 2);
+                match last.replace((left, top)) {
+                    Some((l, t)) if (left - l).abs() <= 1 && (top - t).abs() <= 1 => {
+                        if left != l {
+                            self.kept(Area::new(if left > l { left + thick - 1 } else { left }, top, 1, thick), ink, &keep);
+                        }
+                        if top != t {
+                            self.kept(Area::new(left, if top > t { top + thick - 1 } else { top }, thick, 1), ink, &keep);
+                        }
+                    }
+                    _ => (0..thick).for_each(|k| self.kept(Area::new(left, top + k, thick, 1), ink, &keep)),
+                }
+                continue;
+            }
             for j in 0..thick {
                 for k in 0..thick {
                     let (px, py) = (x + j - (thick - 1) / 2, y + k - (thick - 1) / 2);
