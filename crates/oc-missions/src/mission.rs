@@ -440,7 +440,9 @@ pub const STOPPED: f32 = 2.0;
 /// A place of an escape or a followed walk counts as reached within this.
 pub const ESCAPE_RADIUS: f32 = 18.0;
 pub const FOLLOW_RADIUS: f32 = 2.0;
-const AGAIN_BONUS: i64 = 35;
+/// What a repeated errand brings more each time, and how often that is added. The top stays under twice the first pay: a bigger one made
+/// an errand of two minutes without any risk the best paid work of the city.
+const AGAIN_BONUS: i64 = 5;
 const AGAIN_MOST: u32 = 20;
 
 impl Mission {
