@@ -122,6 +122,87 @@ fn a_game_starts_at_ten_with_signs_and_follows_orders() {
 }
 
 #[test]
+fn snow_falls_and_lies_for_everybody_who_asks_the_weather() {
+    let mut app = app("snow");
+    // This player wants none; an order counts all the same.
+    app.insert_resource(Season::Mild);
+    app.world_mut().write_message(SkyOrder { hour: Some(12.0), weather: Some("snow".into()), seconds: 0.0 });
+    run(&mut app, 4, 0.25);
+    let world = app.world();
+    let (weather, light) = (world.resource::<Weather>(), world.resource::<Light>());
+    assert!(weather.snow > 0.6 && weather.rain == 0.0 && weather.cover > 0.99 && weather.cold > 0.99, "{weather:?}");
+    // The shaders take less than nothing for flakes.
+    assert!(light.drops.w < -0.6 && light.drift.w > 0.99 && light.look.lamps > 0.9);
+
+    // Flakes sink far slower than drops: in a tenth of a second not a fiftieth of their box.
+    let before = world.resource::<Light>().drops.y;
+    run(&mut app, 1, 0.1);
+    let sunk = (before - app.world().resource::<Light>().drops.y).rem_euclid(1.0);
+    assert!((0.005..0.02).contains(&sunk), "{sunk}");
+
+    app.world_mut().write_message(SkyOrder { hour: None, weather: Some("clear".into()), seconds: 1.0 });
+    run(&mut app, 600, 0.1);
+    let weather = app.world().resource::<Weather>();
+    assert!(weather.snow == 0.0 && weather.cover < 0.1 && weather.wet > 0.1, "{weather:?}");
+}
+
+#[test]
+fn feet_and_wheels_leave_tracks_where_snow_lies() {
+    let walk = |app: &mut App, z: f32| {
+        // Twelve metres on foot and forty by car, side by side past the camera.
+        app.world_mut().resource_mut::<Snowed>().0 = Tracks::default();
+        let half = Vec3::new(0.28, 0.9, 0.28);
+        let person = Person { role: oc_contract::Role::Civilian, seed: 1 };
+        let on_foot =
+            app.world_mut().spawn((person, Body { at: Vec3::new(-56.0, 0.0, z), half, velocity: Vec3::X * 1.5, ..default() })).id();
+        let yaw = std::f32::consts::FRAC_PI_2;
+        let body = Body { at: Vec3::new(-70.0, 0.0, z + 3.0), yaw, velocity: Vec3::X * 5.0, half: Vec3::new(0.9, 0.7, 2.2) };
+        let car = app.world_mut().spawn((body, Vehicle::default(), Pedals::default())).id();
+        for _ in 0..80 {
+            app.world_mut().get_mut::<Body>(on_foot).unwrap().at.x += 0.15;
+            app.world_mut().get_mut::<Body>(car).unwrap().at.x += 0.5;
+            run(app, 1, 0.1);
+        }
+        for id in [on_foot, car] {
+            app.world_mut().despawn(id);
+        }
+        app.world().resource::<Snowed>().0.count()
+    };
+    let mut app = app("tracks");
+    let roof = Obb::new(Vec3::new(-50.0, 6.0, 40.0), Vec3::new(80.0, 0.4, 20.0), 0.0, 0.0, Kind::Solid);
+    app.world_mut().resource_mut::<Town>().solids = Arc::new(Solids::from_boxes(vec![roof]));
+    assert_eq!(walk(&mut app, 0.0), [0, 0], "no snow");
+    let snow = SkyOrder { hour: None, weather: Some("snow".into()), seconds: 0.0 };
+    app.world_mut().write_message(snow);
+    run(&mut app, 2, 0.1);
+    let [ruts, prints] = walk(&mut app, 0.0);
+    assert!((20..=32).contains(&ruts) && (12..=17).contains(&prints), "{ruts} ruts, {prints} prints");
+    app.world_mut().resource_mut::<View>().eye.z = 40.0;
+    assert_eq!(walk(&mut app, 40.0), [0, 0], "under a roof");
+    app.world_mut().resource_mut::<View>().eye.z = 3.0;
+    app.world_mut().resource_mut::<Picture>().quality = 0;
+    assert_eq!(walk(&mut app, 0.0), [0, 0], "the smallest picture has none");
+}
+
+#[test]
+fn breath_is_seen_only_in_the_cold() {
+    let mut app = app("breath");
+    let person = Person { role: oc_contract::Role::Civilian, seed: 1 };
+    app.world_mut().spawn((person, Body { at: Vec3::new(-46.0, 0.0, 3.0), half: Vec3::new(0.28, 0.9, 0.28), ..default() }));
+    let mut most = |weather: &str| {
+        app.world_mut().write_message(SkyOrder { hour: None, weather: Some(weather.into()), seconds: 0.0 });
+        let mut bits = 0;
+        for _ in 0..40 {
+            run(&mut app, 1, 0.1);
+            bits = bits.max(app.world().resource::<Effects>().0.bits());
+        }
+        bits
+    };
+    assert_eq!(most("clear"), 0);
+    assert!((1..=2).contains(&most("snow")));
+}
+
+#[test]
 fn the_save_brings_hour_and_weather_back() {
     let mut app = app("save");
     order(&mut app, 20.5, "rain");

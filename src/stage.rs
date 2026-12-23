@@ -276,6 +276,7 @@ fn setup(
         skins: images.add(skins(&skin_data)),
         baked: images.add(citymesh::bake_image(vec![0; 2 * 4 * 4], 4)),
         neon: images.add(citymesh::bake_image(vec![0; 4 * 4 * 4], 4)),
+        roofs: images.add(citymesh::bake_image(vec![0; 4 * 4], 4)),
     });
     let plate_mesh = Mesh2d(meshes.add(Rectangle::new(1.0, 1.0)));
     let mut add = |(mesh, bounds): (Mesh, Aabb)| (Mesh3d(meshes.add(mesh)), MeshMaterial3d(retro.clone()), bounds, NoAutoAabb);
@@ -343,10 +344,10 @@ fn take_city(
     if loader.done {
         return;
     }
-    if let Some([baked, neon]) = arrived.baked.take() {
-        let (baked, neon) = (images.add(baked), images.add(neon));
+    if let Some(pictures) = arrived.baked.take() {
+        let [baked, neon, roofs] = pictures.map(|p| images.add(p));
         if let Some(mut m) = materials.get_mut(&stage.retro) {
-            (m.baked, m.neon) = (baked, neon);
+            (m.baked, m.neon, m.roofs) = (baked, neon, roofs);
         }
         loader.baked = true;
     }

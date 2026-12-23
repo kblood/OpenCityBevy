@@ -23,10 +23,10 @@ struct Look {
     cloud_low: vec4<f32>,    // w: how dark the baked shadows are
     lamps: vec4<f32>,        // street lamps, share of lit windows, stars, lightning
     wet: vec4<f32>,          // wet, puddles, rain, w: outlines on
-    drift: vec4<f32>,        // the clouds' way so far, z: the camera is under a roof
+    drift: vec4<f32>,        // the clouds' way so far, z: the camera is under a roof, w: how much snow lies
     shops: vec4<f32>,        // how open each opening-hours group is
     spots: array<vec4<f32>, 8>, // four lights: position and reach, colour
-    drops: vec4<f32>,        // how far the rain has come in its box, w: how much of it falls
+    drops: vec4<f32>,        // how far the rain has come in its box, w: how much of it falls; below 0 it is snow
     fall: vec4<f32>,         // the rain's velocity; x and z are the wind, w: the colour filter of photo mode
     room: vec4<f32>,         // the walls (x, z, x, z) of the closed room nearest to the camera, or 0
 };
@@ -205,6 +205,9 @@ fn fog_at(distance: f32) -> f32 {
 // thing stands and how strong its shadow is, 0 ends the list; one over the half axes of the round shade under it; and of the picture
 // of its shadow the corner and how many cells a metre has. Then the picture, 32 rows of 32 bits.
 @group(constants::MATERIAL_BIND_GROUP) @binding(9) var<uniform> shades: array<vec4<u32>, 176>;
+// How high the highest roof over each place is, 0 to 51 metres: `citymesh::bake_roofs`. Only snow asks for it.
+@group(constants::MATERIAL_BIND_GROUP) @binding(10) var roofs: texture_2d<f32>;
+const ROOF_TOP: f32 = 51.0;
 const SHADES_END: u32 = 176u;
 const SHADE_ROWS: u32 = 11u;
 
@@ -546,6 +549,29 @@ fn meadow(grass: vec3<f32>, grain: f32, at: vec2<f32>, eye: vec3<f32>, distance:
     return c;
 }
 
+// How white snow makes this place. It lies on the city, its trees and what stands there, and on cars; not on people, animals and
+// moving parts, which carry a colour of their own, nor on lamps and glass. Grass and roofs go first and the asphalt last; at the
+// beginning and the end it is patchy, and well below a roof there is none. `grain` is the texel. Low has no noise here.
+fn snow_on(at: vec3<f32>, n: vec3<f32>, code: u32, layer: u32, tag: u32, grain: f32, distance: f32) -> f32 {
+    let car = code == CAR || code == COAT;
+    let still = (tag & (TAG_TINT | TAG_ROOM)) == 0u && tag != TAG_FUR && (code == 0u || code == TRUNK || code == CROWN || code == DECAL);
+    // An aircraft has none up there.
+    if (n.y < 0.35 || !(still || (car && at.y < 6.0))) { return 0.0; }
+    let roof = textureSampleLevel(roofs, baked_sampler, at.xz / 1360.0 + 0.5, 0.0).r * ROOF_TOP;
+    let open = 1.0 - smoothstep(1.2, 2.2, roof - at.y);
+    if (car) {
+        // One with its lamps on drives, and has lost most of it.
+        let left = look.drift.w * select(1.0, 0.55, (tag & TAG_LAMPS) != 0u);
+        return smoothstep(grain * 0.5, grain * 0.5 + 0.4, left) * smoothstep(0.75, 0.95, n.y) * open;
+    }
+    var patches = 0.25 + 0.5 * grain;
+    if (look.beam_dir.w > 0.5) {
+        patches = mix(noise(at.xz * 0.27 + 5.0) * 0.6 + noise(at.xz * 1.4) * 0.4, 0.5, smoothstep(40.0, 130.0, distance));
+    }
+    let own = select(select(1.15, 0.92, layer == 2u || layer == 3u), 0.72, layer == 1u || code == DECAL);
+    return smoothstep(patches * 0.6, patches * 0.6 + 0.4, look.drift.w * own) * smoothstep(0.35, 0.75, n.y) * open;
+}
+
 // What the line drawer (assets/sky/lines.wesl) wants to know of a pixel: which way its face looks and how far it is, in 8 bits.
 fn edge_id(n: vec3<f32>, distance: f32, thing: bool, leaf: bool) -> f32 {
     var kind = 1u;
@@ -736,6 +762,9 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         base *= select(0.22, 1.0, lamp == now);
     }
 
+    var snowed = 0.0;
+    if (look.drift.w > 0.0 && !indoors) { snowed = snow_on(in.world, n, in.code, in.layer, in.tag, texel.g, distance); }
+
     // ---- wear: walls are dark at the foot and streaked by the rain, wide pavements and streets are uneven
     if (in.layer >= 5u && in.layer <= 7u && abs(n.y) < 0.3) {
         let along = dot(in.world.xz, abs(n.zx));
@@ -752,7 +781,7 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
             let band = abs(fract(in.world.xz / 8.0) - 0.5);
             base *= 1.0 - 0.07 * step(0.4845, max(band.x, band.y)) * (1.0 - smoothstep(40.0, 90.0, distance));
         }
-    } else if (in.layer == GRASS && n.y > 0.7 && rich > 0.5) {
+    } else if (snowed < 0.97 && in.layer == GRASS && n.y > 0.7 && rich > 0.5) {
         base = meadow(base, texel.g, in.world.xz, eye, distance);
     }
 
@@ -765,7 +794,7 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     if (look.wet.x > 0.0 && !indoors && n.y > 0.7 && (in.tag & TAG_TINT) == 0u && in.code != CAR && in.code != COAT) {
         let street = (in.layer >= 1u && in.layer <= 3u) || in.code == DECAL;
         base *= 1.0 - look.wet.x * select(0.14, 0.40, street);
-        if (street && flat_ground) {
+        if (street && flat_ground && snowed < 0.97) {
             let hollow = noise(in.world.xz * 0.21) * 0.68 + noise(in.world.xz * 0.83) * 0.32;
             let edge = mix(1.02, 0.50, look.wet.y) + select(0.0, 0.08, in.layer != 1u);
             soft = smoothstep(16.0, 75.0, distance);
@@ -775,6 +804,15 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
             if (look.wet.z > 0.0 && distance < 26.0) { tilt += ripples(in.world.xz * 1.7, seconds) * look.wet.z * mix(0.05, 0.22, puddle); }
             reflects = look.wet.x * mix(0.10 + 0.52 * steep, 0.24 + 0.70 * steep, puddle) * (1.0 - smoothstep(120.0, 240.0, distance));
         }
+    }
+
+    if (snowed > 0.0) {
+        // Under clouds it is as bright as they are, or it would look grey. On the street it is dirty.
+        let dirty = select(1.0, 0.84, in.layer == 1u || in.code == DECAL);
+        let white = vec3<f32>(0.92, 0.95, 1.0) * dirty * (0.93 + 0.14 * texel.g) * (1.0 + 0.30 * look.cloud_top.w * (1.0 - night));
+        base = mix(base, white, snowed);
+        reflects *= 1.0 - snowed;
+        shine *= 1.0 - snowed;
     }
 
     // ---- light

@@ -30,13 +30,13 @@ pub const SPOTS: usize = 4;
 #[cfg_attr(feature = "game", derive(bevy::prelude::Resource))]
 pub struct Light {
     pub look: Look,
-    /// Clouds moved so far (x, y); z is 1 while the camera is under a roof, so no rain is drawn close by.
+    /// Clouds moved so far (x, y); z is 1 while the camera is under a roof, so no rain is drawn close by; w is how much snow lies.
     pub drift: Vec4,
     /// Fires, muzzles, blasts and sirens: position and reach, then colour times strength.
     pub spots: [[Vec4; 2]; SPOTS],
-    /// How far the rain has come in its box, and how much of it falls.
+    /// How far the rain has come in its box, and how much of it falls; below 0 it is snow.
     pub drops: Vec4,
-    /// The rain's velocity.
+    /// The rain's or the snow's velocity.
     pub fall: Vec3,
     /// The colour filter of photo mode, 0 for none; `grade` in the shaders has them. **Written by core**, kept here.
     pub filter: u8,
@@ -54,6 +54,20 @@ pub struct Indoors(pub Vec4);
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 #[cfg_attr(feature = "game", derive(bevy::prelude::Resource))]
 pub struct SceneAir(pub Option<&'static str>);
+
+/// How much winter there is. **Written by core** from the player's settings; as long as nobody has, no snow comes by itself, and what
+/// a save brings goes on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "game", derive(bevy::prelude::Resource))]
+pub enum Season {
+    /// Snow only by order.
+    #[default]
+    Mild,
+    /// Now and then rain comes down as snow, and lies for a while.
+    Rare,
+    /// All rain does, and it hardly melts.
+    Winter,
+}
 
 /// Small lamps that shine far at night: along a runway, on a pad. Where, and in which colour. **Core copies them** from whoever
 /// has some.
@@ -243,9 +257,9 @@ pub struct TyreSmoke {
 pub struct SkyOrder {
     /// 0 to 24. An hour that is already past means tomorrow.
     pub hour: Option<f32>,
-    /// `clear`, `cloudy`, `overcast`, `rain`, `storm` or `fog`; `plan` lets the weather go its own way again.
+    /// `clear`, `cloudy`, `overcast`, `rain`, `storm`, `fog` or `snow`; `plan` lets the weather go its own way again.
     pub weather: Option<String>,
-    /// How long the weather takes to change.
+    /// How long the weather takes to change. Snow at once finds everything white already.
     pub seconds: f32,
 }
 

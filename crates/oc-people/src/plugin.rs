@@ -271,7 +271,8 @@ fn think(around: Around, mut people: ResMut<People>, mut meeting: ResMut<Meeting
     let scene = Scene {
         now,
         hour: around.clock.hour,
-        rain: around.weather.as_deref().map_or(0.0, |w| w.rain),
+        // Falling snow drives them off the benches and opens umbrellas, but nobody runs from it.
+        rain: around.weather.as_deref().map_or(0.0, |w| w.rain.max(w.snow * 0.45)),
         solids,
         cars: &cars,
         others: &others,

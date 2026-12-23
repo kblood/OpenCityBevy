@@ -1,0 +1,86 @@
+# Snow: how it comes, the same street white, footprints, wheel tracks and breath, roofs from above under a clear sky, the edge of a
+# roof with bare ground below it, the beach, and the road when it melts. It is ordered here; by itself it comes seldom, or never when
+# "Snow" is off in the settings. About two and a half minutes.
+#   node scripts/smoke.mjs --play scripts/play/snow.txt --limit 240 --out test-results/snow
+wait 2
+tap backspace 3
+title off
+guard
+lines off
+size 2
+quality 2
+weather clear
+hour 11
+
+# ---- before, while it comes (large flakes, lamps on, the ground hardly white yet), and white
+place 250 256 270
+wait 2
+shot snow-01-before
+weather snow 12
+wait 25
+shot snow-02-it-comes
+weather snow
+wait 1.5
+shot snow-03-white
+# Low: the same white ground and fewer flakes.
+quality 0
+wait 0.6
+shot snow-04-low
+quality 2
+
+# ---- five seconds on foot, and a look back: prints left and right behind the player, breath before the mouth
+place 73 70 0
+wait 1
+hold w 5
+turn 180 0.35
+shot snow-05-footprints
+# Somebody who stands breathes out every 2.6 seconds, and one sees it for one.
+turn 90 0.05
+wait 1
+shot snow-06-breath-1
+wait 0.8
+shot snow-06-breath-2
+wait 0.8
+shot snow-06-breath-3
+
+# ---- a car leaves two tracks and slides longer than on a dry road; people who came meanwhile wear coats and hats
+place 153 60 0
+steal parked
+stars 0
+drive 240 -301.7 9 through 12
+hold s 2
+shot snow-07-car s
+out
+wait 1
+state
+shot snow-08-tracks
+
+# ---- the shops in the evening: white under the signs, no snow under the awnings
+hour 18.6
+place -252 -265 -20
+wait 2
+shot snow-09-shops
+hour 22.5
+wait 1
+shot snow-10-shops-night
+
+# ---- it stops: white roofs far around, then the beach
+hour 10
+weather clear 4
+put 203.5 107.4 315.5 0
+wait 6
+turn 200 0.3
+shot snow-11-roofs
+turn 20 0.15
+shot snow-12-roofs
+place 640 -260 290
+wait 1.5
+turn 90 0.15
+shot snow-13-beach
+
+# ---- rain takes it away: patches after three quarters of a minute, and the road is wet from it
+weather storm 2
+place 250 256 270
+wait 45
+shot snow-14-melts
+state

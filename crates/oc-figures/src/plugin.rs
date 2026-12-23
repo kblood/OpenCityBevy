@@ -4,7 +4,7 @@ use crate::{
     acts::Doing,
     figure::{Cabin, Figure, LOCK, Load, Now, Seat, bears},
     limp::Bumper,
-    looks::{Kind, Looks},
+    looks::{Kind, Looks, Top},
     props::{Prop, prop},
     sculpt::Batch,
     wants::{
@@ -22,7 +22,7 @@ use bevy::{
 use glam::Affine3A;
 use oc_contract::{
     Act, Action, Attack, Body, Cast, Clock, Filming, Fired, Held, Hurt, Pastime, Pedals, Person, Phase, Player, Pressed, Role, Seated,
-    Town, View,
+    Town, View, Weather,
 };
 use std::collections::HashMap;
 
@@ -62,6 +62,8 @@ pub struct Drawn {
     target: Option<(Vec3, f64)>,
     /// Came in running clothes, and keeps them on.
     runs: bool,
+    /// Came in the cold, dressed for it. Nobody changes in the street.
+    warm: bool,
 }
 
 impl Drawn {
@@ -146,7 +148,8 @@ type Dressed = (
 );
 
 /// A body for everybody new, and new clothes when the seed or the colours change.
-fn dress(mut commands: Commands, mut people: Query<Dressed>) {
+fn dress(mut commands: Commands, mut people: Query<Dressed>, weather: Option<Res<Weather>>) {
+    let cold = weather.is_some_and(|w| w.cold > 0.5);
     for (entity, person, colours, field, wears, pastime, drawn) in &mut people {
         let other = colours.as_ref().is_some_and(|c| c.is_changed())
             || field.as_ref().is_some_and(|f| f.is_changed())
@@ -155,12 +158,15 @@ fn dress(mut commands: Commands, mut people: Query<Dressed>) {
             continue;
         }
         let runs = drawn.as_ref().map_or(pastime == Some(&Pastime::Jog), |d| d.runs);
+        let warm = drawn.as_ref().map_or(cold && person.role == Role::Civilian, |d| d.warm);
         let looks = Looks::new(kind(person.role), person.seed);
         let looks = match (field, colours) {
             _ if let Some(w) = &wears => w.0,
             (Some(f), _) => looks.in_field_dress(&f),
             (_, Some(c)) => looks.in_colours(c.top, c.legs, c.hat),
+            _ if runs && warm => Looks { top: Top::Hoodie, ..looks.in_running_clothes().in_winter_clothes() },
             _ if runs => looks.in_running_clothes(),
+            _ if warm => looks.in_winter_clothes(),
             _ => looks,
         };
         match drawn {
@@ -168,7 +174,7 @@ fn dress(mut commands: Commands, mut people: Query<Dressed>) {
             Some(_) => {}
             None => {
                 let figure = Box::new(Figure::new(looks, (person.seed % 1000) as f32 * 0.31));
-                commands.entity(entity).try_insert(Drawn { figure, owed: 0.0, seed: entity.index_u32(), target: None, runs });
+                commands.entity(entity).try_insert(Drawn { figure, owed: 0.0, seed: entity.index_u32(), target: None, runs, warm });
             }
         }
     }

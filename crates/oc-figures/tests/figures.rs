@@ -7,7 +7,7 @@ use oc_figures::{
     body,
     figure::{Cabin, Carries, Figure, Holds, Load, Now, Own, Perch, RIM, Seat, WHEEL},
     limp::{Bumper, Limp},
-    looks::{FieldDress, Kind, Looks},
+    looks::{FieldDress, HatShape, Kind, Legs, Looks, Top},
     pastime::{self, HELD, LIPS, Meal, TABLE, UMBRELLAS},
     rig::*,
     sculpt::{Batch, rgb},
@@ -80,11 +80,29 @@ fn everybody_is_made_of_few_triangles() {
         let mut all = Kind::ALL.map(|kind| Looks::new(kind, seed)).to_vec();
         all.extend([soldier(seed), Looks::new(Kind::Criminal, seed).in_colours(0xc9b78f, 0x5b4c3c, gang)]);
         all.push(Looks::new(Kind::Civilian, seed).in_running_clothes());
+        all.push(Looks::new(Kind::Civilian, seed).in_winter_clothes());
         for looks in all {
             let [near, far] = Figure::new(looks, 0.0).triangles();
             assert!((250..=620).contains(&near), "{seed}, {:?}: {near} near", looks.top);
             assert!((40..=90).contains(&far), "{seed}, {:?}: {far} far", looks.top);
         }
+    }
+}
+
+#[test]
+fn nobody_goes_thinly_dressed_in_the_snow() {
+    let crowd: Vec<Looks> = (0..80).map(|seed| Looks::new(Kind::Civilian, seed)).collect();
+    let warm: Vec<Looks> = crowd.iter().map(|l| l.in_winter_clothes()).collect();
+    for (before, l) in crowd.iter().zip(&warm) {
+        assert!(!matches!(l.top, Top::Tee | Top::Polo | Top::Tank | Top::Shirt | Top::Dress) && l.legs == Legs::Trousers, "{l:?}");
+        assert!(l.hat.is_none_or(|h| h.shape != HatShape::Sun));
+        assert!((l.size, l.skin, l.hair, l.cut, l.woman) == (before.size, before.skin, before.hair, before.cut, before.woman));
+    }
+    // Not all alike, and most with something on the head.
+    let hats = warm.iter().filter(|l| l.hat.is_some()).count();
+    assert!((30..=70).contains(&hats), "{hats} hats");
+    for top in [Top::Coat, Top::Jacket, Top::Hoodie, Top::Sweater] {
+        assert!(warm.iter().filter(|l| l.top == top).count() > 3, "{top:?}");
     }
 }
 

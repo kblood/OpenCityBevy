@@ -57,6 +57,18 @@ pub struct Weather {
     /// How wet the road is, 0 to 1. Core lowers tyre grip by it.
     pub wet: f32,
     pub wind: Vec2,
+    /// How hard it snows. There is no `rain` then, so nothing patters and no fire goes out.
+    pub snow: f32,
+    /// How much snow lies on everything, 0 to 1. Core lowers tyre grip by it.
+    pub cover: f32,
+    /// So cold that one sees people's breath, and that they dress for it.
+    pub cold: f32,
+}
+impl Weather {
+    /// How little one wants to sit outside: in rain, in falling snow and between heaps of it.
+    pub fn foul(&self) -> f32 {
+        self.rain.max(self.snow).max(self.cover * 0.6)
+    }
 }
 
 /// How full the city may be: 0 low, 1 middle, 2 high. Core copies the quality from the settings, and it can change at any time.
