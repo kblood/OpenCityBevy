@@ -1,41 +1,44 @@
-# What snow costs: the same street clear, in rain, in snow and white under a clear sky, in High, and clear and in snow in Low, with what
-# the sky's systems take of the processor. In High the card may take half a millisecond more than under a clear sky. It measures frames:
-# play it alone, it is not in list.txt. Under two minutes.
+# What snow costs: the same street clear, while it snows, and white under a clear sky, in High, the first and the last of them twice; then
+# clear and in snow in Low. `CARD` is the card's own clock: in High it may take half a millisecond more than under a clear sky. `FRAMES` is
+# all of a frame, the game's work and the waiting too, and `COSTS` the systems that take the most of the processor. It measures frames:
+# play it alone, it is not in list.txt. Two minutes.
 #   node scripts/smoke.mjs --play scripts/play/snow-cost.txt --limit 200 --out test-results/snow-cost
 wait 2
 tap backspace 3
 title off
 guard
 lines off
+card
 size 2
+quality 2
 hour 12
 weather clear
-quality 0
 place 250 256 270
-wait 6
-frames 6 clear-low
-quality 2
-place -252 -265 -20
-wait 1
-place 250 256 270
-wait 6
+wait 7
 frames 6 clear-high
-costs 4 sky
-weather rain
-wait 12
-frames 6 rain-high
-costs 4 sky
+costs 3
 weather snow
 wait 6
 frames 6 snow-high
-costs 4 sky
+costs 3
 # It lies and no longer falls.
 weather clear 1
-wait 3
+wait 4
 frames 6 white-high
-costs 4 sky
+costs 3
+weather clear
+wait 5
+frames 6 clear-high-again
 weather snow
+wait 1
+weather clear 1
+wait 4
+frames 6 white-high-again
 quality 0
+weather clear
 wait 6
+frames 6 clear-low
+weather snow
+wait 5
 frames 6 snow-low
 state

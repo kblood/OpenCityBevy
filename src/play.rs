@@ -39,7 +39,8 @@
 //!   soldier, and never gives up instead
 //! - `outrun seconds words`: waits for the police and runs from whoever comes within seven metres, never far from the place, until
 //!   somebody says these words
-//! - `frames seconds name`: lets the frames run free and measures them, and of slow ones tells where the time went
+//! - `frames seconds name`: lets the frames run free and measures them, and of slow ones tells where the time went; looks once all round
+//! - `card`: from here on `frames` also tells what the graphics card takes for a picture, by its own clock, pass by pass
 //! - `costs seconds [crate] [most]`: tells what this crate's systems, or those of the eight dearest, use of a frame, in ms, and is
 //!   wrong when that is more than `most` on average; `costs begin` and `costs end name`: what all of them use during the steps in
 //!   between, every system of every crate, into `name.json` beside the pictures
@@ -94,6 +95,7 @@
 //!   `quality 0|1|2` (the light's, the weather's and how full the city is, 0 the cheapest), `lines on|off` (outlines),
 //!   `shaders` (fails if one of the game's own was built only after the first picture)
 
+mod card;
 mod pilot;
 mod prowl;
 mod range;
@@ -972,6 +974,7 @@ struct Look<'w, 's> {
     tape: Res<'w, oc_rewatch::wants::Taken>,
     films_off: ResMut<'w, FilmsOff>,
     feral: ResMut<'w, oc_wildlife::plugin::Wildlife>,
+    card: Option<ResMut<'w, card::Card>>,
 }
 
 #[derive(SystemParam)]
@@ -1851,15 +1854,28 @@ fn act(
         "frames" => {
             if first {
                 meter.name = Some(word(2).into());
-            } else if let Some(ms) = meter.slow() {
-                tell_slow(w.clock.seconds, ms, &laps.0, &laps.1.0);
+                play.part = 0.0;
+                if let Some(card) = &mut look.card {
+                    card.begin();
+                }
+            } else {
+                if let Some(ms) = meter.slow() {
+                    tell_slow(w.clock.seconds, ms, &laps.0, &laps.1.0);
+                }
+                // Once round, by the clock: slow frames shall see the same street as fast ones.
+                hands.turn = Vec2::new(std::f32::consts::TAU * (meter.seconds - play.part) / number(1, 6.0), 0.0);
+                play.part = meter.seconds;
             }
-            // Slowly round once.
-            hands.turn = Vec2::new(std::f32::consts::TAU / number(1, 6.0) * 0.004, 0.0);
             if !first && meter.seconds > number(1, 6.0) {
                 play.say(w.clock.seconds, meter.stop());
+                if let Some(card) = &mut look.card {
+                    play.say(w.clock.seconds, card.stop(word(2)));
+                }
                 done = Some(true);
             }
+        }
+        "card" => {
+            done = Some(look.card.is_some());
         }
         "costs" => match &mut laps.2 {
             Some(table) if word(1) == "begin" => {
@@ -2488,6 +2504,9 @@ impl Plugin for PlayPlugin {
                 ),
             )
             .add_systems(Last, (lap("rest"), listen).chain());
+        if script.lines().any(|l| l.trim() == "card") {
+            card::add(app);
+        }
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             let there = resource_exists::<RenderDevice>;
             render.insert_resource(drawing).add_systems(
