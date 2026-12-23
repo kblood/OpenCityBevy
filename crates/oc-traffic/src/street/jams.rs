@@ -181,7 +181,7 @@ impl Street {
                     c.s,
                     e.length()
                 );
-                let thing = match self.before(head) {
+                let thing = match self.next_ahead(head) {
                     Some(Ahead { what: What::Thing(t), .. }) => Some(self.things[t].id),
                     _ => None,
                 };
@@ -191,7 +191,7 @@ impl Street {
         }
     }
     /// What is right before a car.
-    fn before(&self, i: usize) -> Option<Ahead> {
+    fn next_ahead(&self, i: usize) -> Option<Ahead> {
         let near = self.in_way(i, &self.route(i, 40.0), 30.0).into_iter().filter(|a| a.gap < 11.0);
         near.min_by(|a, b| a.gap.total_cmp(&b.gap))
     }
@@ -204,7 +204,7 @@ impl Street {
         if c.stops.is_some() || c.shy {
             return "danger ahead".into();
         }
-        let first = self.before(i);
+        let first = self.next_ahead(i);
         let does = [
             (c.passing, " while it passes"),
             (c.stuck, ", stuck"),
