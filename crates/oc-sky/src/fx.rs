@@ -355,13 +355,13 @@ impl Pool {
                 self.puff(at, way, 0x9a9ca2, (0.05 * size, 0.26 * size), 0.9, 0.34);
             }
             Burst::Breath => {
-                let (sprite, life) = (self.one(PUFFS), 1.5 * self.roll.between(0.85, 1.2));
-                let size = (0.05 * size, 0.27 * size);
+                let (sprite, life) = (self.one(PUFFS), 1.4 * self.roll.between(0.85, 1.2));
+                let size = (0.04 * size, 0.17 * size);
                 self.add(Bit {
                     velocity: way,
                     life,
                     size,
-                    solid: 0.75,
+                    solid: 0.68,
                     drag: 1.6,
                     fall: -0.35,
                     code: code::MIST,
