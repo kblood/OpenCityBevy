@@ -92,7 +92,8 @@ impl Told {
         }
     }
 
-    /// Every second who of the story is on their feet near by and which way they look, for steps that must stay unseen.
+    /// Every second who of the story is on their feet near by and which way they look, for steps that must stay unseen;
+    /// and the nearest officer on foot.
     pub fn eyes(&self, w: &World) {
         if self.step.mission.is_empty() || w.clock.seconds % 1.0 >= f64::from(w.dt) {
             return;
@@ -101,6 +102,12 @@ impl Told {
         let told: Vec<_> = w.people.iter().filter(near).map(|p| format!("{:.0} looks {:.0}", flat(p.at), p.yaw.to_degrees())).collect();
         if !told.is_empty() {
             println!("{:7.1}  EYES me {:.0}, {}", w.clock.seconds, w.at(), told.join(", "));
+        }
+        // And how much room there is to the police on foot, who can put the cuffs on.
+        let foot = w.people.iter().filter(|p| p.role == Role::Officer && !p.dead && p.seated.is_none()).map(|p| flat(p.at));
+        let far: Vec<_> = foot.map(|at| (at.distance(w.at()), at)).filter(|f| f.0 < 100.0).collect();
+        if let Some((m, at)) = far.iter().min_by(|a, b| a.0.total_cmp(&b.0)).filter(|_| w.wanted.stars > 0) {
+            println!("{:7.1}  LAW {m:.1} m off at {at:.0}, {} on foot", w.clock.seconds, far.len());
         }
     }
 
