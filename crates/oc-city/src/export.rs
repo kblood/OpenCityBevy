@@ -291,7 +291,15 @@ fn read_tile(dir: &Path, key: &str) -> Result<Tile, String> {
 }
 
 impl City {
+    /// The export, with [`crate::fill`] on the ground it leaves bare.
     pub fn read(dir: &Path) -> Result<City, String> {
+        let mut city = City::read_bare(dir)?;
+        crate::fill::fill(&mut city);
+        Ok(city)
+    }
+
+    /// Only what the export holds.
+    pub fn read_bare(dir: &Path) -> Result<City, String> {
         let layout: Layout = json(&dir.join("layout.json"))?;
         if layout.schema != SCHEMA {
             return Err(format!("{}: schema {}, expected {SCHEMA}", dir.display(), layout.schema));

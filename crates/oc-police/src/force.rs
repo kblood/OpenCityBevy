@@ -80,6 +80,9 @@ impl Dispatcher {
 const CORDON: f32 = 14.0;
 /// And how far from whom the army fights, who may be at the edge of the circle: bullets go past them.
 const ASIDE: f32 = 20.0;
+/// The ways out of a circle are so far apart, and always the same: were they to turn with whoever walks, they would lead elsewhere
+/// at every step, and between obstacles nobody would come to a decision.
+const WAY_OUT: f32 = std::f32::consts::TAU / 18.0;
 
 /// Where soldiers fight the police stay out: the place to wait instead of `to`, on the side where `at` is. `fronts` are circles.
 pub fn hold_back(fronts: &[(Vec2, f32)], at: Vec2, to: Vec2) -> Option<Vec2> {
@@ -99,9 +102,9 @@ pub fn make_way(fronts: &[(Vec2, f32)], at: Vec2, spot: Vec2, good: impl Fn(Vec2
     let target = fronts.iter().any(|(c, r)| c.distance(spot) < *r).then_some((spot, ASIDE));
     let inside = |p: Vec2, more: f32| fronts.iter().copied().chain(target).find(|(c, r)| c.distance(p) < r + more);
     let Some((middle, radius)) = inside(at, CORDON * 0.5) else { return target.map(|_| at) };
-    let from = crate::yaw_of((at - middle).normalize_or(Vec2::Y));
-    let out = |turn: f32| middle + crate::ahead(from + turn) * (radius + CORDON);
-    let mut ways = (0..=8).flat_map(|i| [1.0, -1.0].map(|side| out(i as f32 * 0.35 * side)));
+    let nearest = (crate::yaw_of((at - middle).normalize_or(Vec2::Y)) / WAY_OUT).round();
+    let out = |turn: f32| middle + crate::ahead((nearest + turn) * WAY_OUT) * (radius + CORDON);
+    let mut ways = (0..=8).flat_map(|i| [1.0, -1.0].map(|side| out(i as f32 * side)));
     let fine = |q: &Vec2| inside(*q, CORDON * 0.5).is_none() && good(*q);
     let straight = ways.clone().find(|q| (*q - at).dot(at - middle) >= 0.0 && fine(q) && open(*q));
     Some(straight.or_else(|| ways.find(fine)).unwrap_or(out(0.0)))
@@ -233,5 +236,33 @@ mod tests {
         // No open way at all: some way is better than none.
         assert!(make_way(&fronts, at, Vec2::ZERO, |_| true, |_| false).unwrap().distance(fronts[0].0) > 30.0);
         assert_eq!((units(5), crew(5), reserves(5)), (units(4), crew(4), reserves(4)), "the army comes instead of more police");
+    }
+
+    #[test]
+    fn two_officers_who_leave_a_fight_come_to_rest() {
+        // A house on the one side and a wall on the other, as `good` and `open` tell of them.
+        let good = |q: Vec2| !(q.x > 20.0 && q.y.abs() < 12.0);
+        let open = |at: Vec2, q: Vec2| good(q) && (at.x > -9.0) == (q.x > -9.0);
+        let spot = Vec2::new(-4.0, 6.0);
+        for (middle, radius) in [(Vec2::ZERO, 26.0), (Vec2::new(18.0, 4.0), 24.0)] {
+            let fronts = [(middle, radius)];
+            for i in 0..90 {
+                // Side by side, and across the fight from each other, where the ways of the two cross.
+                let start = middle + Vec2::from_angle(i as f32 * 2.4) * (1.0 + 0.25 * i as f32);
+                let mut pair = [start, if i % 2 == 0 { start + Vec2::X * 0.7 } else { 2.0 * middle - start }];
+                let mut rests = 0;
+                for _ in 0..600 {
+                    let before = pair;
+                    for at in &mut pair {
+                        if let Some(to) = make_way(&fronts, *at, spot, good, |q| open(*at, q)) {
+                            *at += (to - *at).clamp_length_max(0.3);
+                        }
+                    }
+                    rests = if pair == before { rests + 1 } else { 0 };
+                }
+                assert!(rests > 300, "from {start}: still on the way, {pair:?}");
+                assert!(pair.iter().all(|at| !embattled(&fronts, *at)), "from {start}: {pair:?}");
+            }
+        }
     }
 }

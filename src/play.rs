@@ -7,7 +7,7 @@
 //!   where the time went, in ms
 //! - `grip key|aim|fire[+..]`: keeps these down through the steps that follow, until `grip off`; `swing right up`: one move of the
 //!   mouse, in radians, as for the weapon wheel; `wheel n`: so many notches of the mouse wheel, up or (`-n`) down
-//! - `police s`: tells where the patrol cars are; `hound s metres`: waits until a police dog is this near
+//! - `police s`: tells where the patrol cars and the nearest officers on foot are; `hound s metres`: waits until a police dog is this near
 //! - `walk x z [seconds]` (240 at most, or so many), `run x z [seconds]`, `sneak x z [seconds]` (crouching)
 //! - `chased s x z speed metres [text]`: drives there until a patrol car has stayed this near for three seconds and, with a text,
 //!   somebody has said it; tells where the patrol cars are, and fails when none stays near
@@ -41,6 +41,7 @@
 //!   somebody says these words
 //! - `frames seconds name`: lets the frames run free and measures them, and of slow ones tells where the time went; looks once all round
 //! - `card`: from here on `frames` also tells what the graphics card takes for a picture, by its own clock, pass by pass
+//! - `memory`: tells how much of it the game has, where the system says so
 //! - `costs seconds [crate] [most]`: tells what this crate's systems, or those of the eight dearest, use of a frame, in ms, and is
 //!   wrong when that is more than `most` on average; `costs begin` and `costs end name`: what all of them use during the steps in
 //!   between, every system of every crate, into `name.json` beside the pictures
@@ -1275,8 +1276,11 @@ fn act(
                     .map(|c| format!("{:.0} {:.0} m {:.0} m/s crew {} ", flat(c.at), far(c.at), c.velocity.length(), crew(c)))
                     .collect();
                 let foot = w.people.iter().filter(|p| p.role == Role::Officer && p.seated.is_none() && !p.dead);
-                let near = foot.map(|p| far(p.at)).fold(999.0, f32::min);
-                play.say(w.clock.seconds, format!("police {list:?}, on foot nearest {near:.0} m"));
+                let mut foot: Vec<(f32, String)> = foot.map(|p| (far(p.at), format!("{:.1}", flat(p.at)))).collect();
+                foot.sort_by(|a, b| a.0.total_cmp(&b.0));
+                let near = foot.first().map_or(999.0, |f| f.0);
+                let foot: Vec<String> = foot.into_iter().take(8).map(|f| f.1).collect();
+                play.say(w.clock.seconds, format!("police {list:?}, on foot nearest {near:.0} m, at {foot:?}"));
             }
             done = (t > number(1, 30.0)).then_some(true);
         }
@@ -1975,6 +1979,13 @@ fn act(
         }
         "card" => {
             done = Some(look.card.is_some());
+        }
+        "memory" => {
+            // Linux tells it; elsewhere the line says so.
+            let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+            let of = |what: &str| status.lines().find(|l| l.starts_with(what)).map_or("unknown", |l| l[what.len()..].trim());
+            play.say(w.clock.seconds, format!("MEMORY now {}, at most {}", of("VmRSS:"), of("VmHWM:")));
+            done = Some(true);
         }
         "costs" => match &mut laps.2 {
             Some(table) if word(1) == "begin" => {

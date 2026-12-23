@@ -1,0 +1,52 @@
+# The police among the things on the blocks: a fight on foot between a car park, a grove and a yard, the army there, and a chase round them.
+#   node scripts/smoke.mjs --play scripts/play/fill-police.txt --limit 330 --out test-results/fill-police
+# `police` tells every four seconds where the cars and the officers on foot are. Wrong is: an officer or a car with a goal that stays in
+# the same place at a hedge or a fence while the others move on; somebody or something in a hedge; a crew that never gets out. Look at: 1
+# officers come through the gaps of the hedges; 2 they follow through the grove; 3 the soldiers fight and the police are outside of it;
+# 4 and 5 patrol cars behind the player's; 6 they stop at the block, not in its hedges.
+title off
+wait 2
+tap backspace 3
+hour 14
+weather clear
+guard
+place 258 222 180
+stars 3
+until seen:1 60
+police 14
+shot fill-police-1-officers
+place 274.5 196 0
+police 20
+shot fill-police-2-grove
+roam 15
+state
+
+stars 0
+place 258 222 0
+wait 1
+stars 5
+roam 120 soldier
+police 20
+near soldier 16
+gaze soldier 1
+shot fill-police-3-army
+police 12
+state
+
+stars 0
+place 153 60 0
+wait 2
+steal parked
+wait 1
+park 190 252.7 90
+wait 1
+stars 3
+until seen:2 40
+drive 330 252.7 11 through 9
+shot fill-police-4-chase
+drive 303 330 11 through 14
+shot fill-police-5-chase
+drive 258 240 7 to 25
+police 20
+shot fill-police-6-block
+state

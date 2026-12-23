@@ -26,6 +26,8 @@ pub mod errands;
 pub mod estate;
 pub mod farm;
 pub mod fight;
+#[cfg(test)]
+mod fill;
 pub mod finds;
 pub mod fuel;
 pub mod gators;

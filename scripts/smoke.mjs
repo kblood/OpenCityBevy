@@ -132,7 +132,7 @@ async function further() {
   const listed = readFileSync(join(root, 'scripts/play/list.txt'), 'utf8').split('\n').map(line => line.replace(/#.*/, '').trim()).filter(Boolean)
     .map(line => { const [file, seconds] = line.split(/\s+/); return { file, seconds: Number(seconds), name: basename(file, extname(file)) }; });
   const speed = ['water-speed.play', 'play/army-speed.txt', '../tests/play/flight-speed.txt'].map(file => ({ file, seconds: 240, name: basename(file, extname(file)) }));
-  for (const [name, seconds] of [['costs', 300], ['look-twelve', 240], ['snow-cost', 200], ['snow-cost-2', 200], ['snow-cost-3', 200], ['look-cost', 220], ['country-cost', 200]]) {
+  for (const [name, seconds] of [['costs', 300], ['look-twelve', 240], ['snow-cost', 200], ['snow-cost-2', 200], ['snow-cost-3', 200], ['look-cost', 220], ['country-cost', 200], ['fill-cost', 220], ['fill-cost-2', 220]]) {
     if (only.includes(name)) speed.push({ file: `play/${name.replace(/-\d$/, '')}.txt`, seconds, name });
   }
   // The same twice (docs/LOOK.md): one run is not certain.

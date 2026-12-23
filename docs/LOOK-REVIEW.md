@@ -194,7 +194,7 @@ from outside middle, for `oc-air` and `oc-water` would have to give the glass a 
 | `oc-air`, `oc-water` | Glass and turning blades seen from outside are dots | A2/side-wages/pad | middle |
 | `oc-sound`, `steps.rs`, `ground()` | Steps on lawns and on the grass inside a block sound like pavement; they did on lawns before | - | small |
 | `oc-missions`, the side stories' houses | Rooms with bare walls and the paving of the street for a floor | A2/side-house-front/painting | middle |
-| city export, `oc-city` | Nothing stands on the empty blocks (2), and walls have openings to the street only (3) | see there | large |
+| city export, `oc-city` | Nothing stood on the empty blocks (2), and walls had openings to the street only (3): done since, `docs/CITY-FILL.md` | see there | large |
 | `oc-wilds` | The country ends in a straight line | A/first-person/44-gallop | middle |
 
 ## What became of them
@@ -205,8 +205,8 @@ of 9, which cost nothing.
 | Fault | What was done |
 |---|---|
 | 1 Light and smoke as dots | Mostly repaired: smoke, fire, light on the road, the glow of cars and signals, streaks and tyre marks are blended by the card, sorted from the back. With outlines on, and in Low, they are dots as before, as the outlines need to know what each pixel is. **Still dots: the shine and the cone of light at street lamps** (`lamp()` in `src/citymesh.rs`) **and the glow round neon signs** (`signs.rs` in `oc-sky`): both lie in meshes that are not blended and need one of their own. Size: middle |
-| 2 Paved emptiness | The ground only: 4 m of pavement round each block, inside it grass in the suburb and worn asphalt in the harbour quarter. The south keeps its paving, and so do the pictures of the plaza above; A/look-street/1-stop shows the change. What should stand there is still missing |
-| 3 Blank walls | Open |
+| 2 Paved emptiness | The ground only: 4 m of pavement round each block, inside it grass in the suburb and worn asphalt in the harbour quarter. The south keeps its paving, and so do the pictures of the plaza above; A/look-street/1-stop shows the change. What stands there since is in `docs/CITY-FILL.md`: 199 car parks, parks, courts, yards, workshops and the like |
+| 3 Blank walls | Repaired: doors, windows, pipes, ladders, stains and painted walls on the sides away from the street, see `docs/CITY-FILL.md` |
 | 4 Shallow water | Repaired: the sea and the lake are blended |
 | 5 Bare land | Repaired: dust, dry and green weeds, earth |
 | 6 Lawns and yards | Repaired in every quality |
