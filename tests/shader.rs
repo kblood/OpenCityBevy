@@ -18,6 +18,25 @@ fn the_shaders_compile() {
     compile(include_str!("../assets/sky/sky.wesl"));
 }
 
+/// All that are built are parsed and checked by a test: these three here, that of the water in its own crate. A name the language keeps for
+/// itself would once have left the city undrawn: the game is built with it all the same.
+#[test]
+fn no_shader_goes_without_a_test() {
+    let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
+    let (mut folders, mut found) = (vec![assets.clone()], Vec::new());
+    while let Some(folder) = folders.pop() {
+        for path in std::fs::read_dir(folder).unwrap().map(|e| e.unwrap().path()) {
+            if path.is_dir() {
+                folders.push(path);
+            } else if path.extension().is_some_and(|e| e == "wesl" || e == "wgsl") {
+                found.push(path.strip_prefix(&assets).unwrap().to_string_lossy().replace('\\', "/"));
+            }
+        }
+    }
+    found.sort();
+    assert_eq!(found, ["sky/lines.wesl", "sky/retro.wesl", "sky/sky.wesl", "water/water.wesl"], "a new one wants a test as well");
+}
+
 /// The outlines, for a window that wants light in gamma space and for one that does not.
 #[test]
 fn the_outline_shader_compiles_both_ways() {
