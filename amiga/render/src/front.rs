@@ -44,6 +44,8 @@ impl Detail {
     pub const FULL: Detail = Detail { far: FAR, small: 8, haze: 6, tiny: UNIT / 228 };
     /// For slow machines: half as far, in haze twice as thick, and four pixels.
     pub const LOW: Detail = Detail { far: metres(320), small: 4, haze: 5, tiny: UNIT / 114 };
+    /// Through water one sees no farther.
+    pub const UNDER: Detail = Detail { far: metres(48), small: 8, haze: 2, tiny: UNIT / 114 };
 
     pub(crate) fn reach(&self, usual: Fx) -> Fx {
         ((usual >> 3) * self.small).min(self.far)
@@ -53,6 +55,8 @@ impl Detail {
 pub struct View {
     pub eye: Eye,
     pub detail: Detail,
+    /// The colour of the water, if the eye is under it.
+    pub under: Option<[u8; 3]>,
     pub width: i32,
     pub height: i32,
     /// Pixels to a unit of slope.
@@ -85,7 +89,7 @@ impl View {
             z: mul_dir(ahead.z, slope) + sign * axis.z,
         };
         let planes = [plane(right, 1, sx), plane(right, -1, sx), plane(up, 1, sv), plane(up, -1, sv)];
-        View { eye, detail: Detail::FULL, width, height, focal, pixel: UNIT / focal, right, up, ahead, planes }
+        View { eye, detail: Detail::FULL, under: None, width, height, focal, pixel: UNIT / focal, right, up, ahead, planes }
     }
 
     /// Whether an upright box from the ground to `y1` may be on screen. Twelve multiplies at most.

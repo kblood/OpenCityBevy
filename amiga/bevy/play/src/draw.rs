@@ -23,6 +23,7 @@ use oc_hud::{
     plugin::HudNotes,
     wants::Settings as Chosen,
 };
+use oc_water::water::{flat, still};
 use opencity_bevy::game::Game;
 use std::{
     fs::File,
@@ -61,6 +62,9 @@ const STEPS: [f64; 2] = [0.2, 1.0 / 60.0];
 /// Seconds an Amiga usually loads, for the bar.
 const LOADS: f32 = 72.0;
 
+/// What everything under water goes over into, by day and by night.
+const WATER: [[u8; 3]; 2] = [[44, 88, 108], [10, 20, 28]];
+
 enum Canvas {
     Indexed(Soft),
     Deep(Soft<u16>, [Paint; 2]),
@@ -83,6 +87,9 @@ pub struct Picture {
     /// Since the last step, and where the eye was then; none once the picture between is done.
     course: Course,
     eye: Option<Eye>,
+    /// The colour of the water while the eye is under it, and in 16 bits all colours as they are there, by night or not.
+    under: Option<[u8; 3]>,
+    sunk: Option<(bool, Paint)>,
     /// The last step's picture went to disk.
     kept: bool,
     /// What a 3D library would get, for counting only: day and night. None with a real one.
@@ -204,6 +211,8 @@ impl Picture {
             reciprocals: Reciprocals::default(),
             course: Course::default(),
             eye: None,
+            under: None,
+            sunk: None,
             kept: false,
             scenes,
             next: 0.0,
@@ -256,6 +265,7 @@ pub fn draw(
     let (f, night) = (view.forward, !(6.2..20.0).contains(&clock.hour));
     let eye = Eye { at: place(view.eye), yaw: turn(f.x.atan2(f.z)), pitch: turn((-f.y).clamp(-1.0, 1.0).asin()), night };
     p.course.see(&eye);
+    p.under = still(flat(view.eye)).filter(|&level| view.eye.y < level).map(|_| WATER[night as usize]);
     p.eye = p.settings.between.then_some(eye);
     let times = [rules, begin.elapsed()];
     // The game's clock stands still in a menu.
@@ -363,6 +373,9 @@ impl Picture {
         if p.settings.low {
             sight.detail = Detail::LOW;
         }
+        if p.under.is_some() {
+            (sight.under, sight.detail) = (p.under, Detail::UNDER);
+        }
         let mut work = Work::default();
         p.front.look(&p.city, &sight, &mut work);
         let found = begin.elapsed();
@@ -376,7 +389,18 @@ impl Picture {
             }
             Canvas::Deep(soft, paints) => {
                 (soft.work, soft.clock) = (work, Some(clock_of));
-                soft.draw_16(&paints[night as usize], &p.city, &sight, &p.front, &p.reciprocals, &p.sines);
+                let paint = match p.under {
+                    Some(colour) => {
+                        let kept = p.sunk.take().filter(|s| s.0 == night);
+                        &p.sunk
+                            .insert(
+                                kept.unwrap_or_else(|| (night, Paint::new(&p.city.looks[night as usize].under(colour), Format::Rgb565))),
+                            )
+                            .1
+                    }
+                    None => &paints[night as usize],
+                };
+                soft.draw_16(paint, &p.city, &sight, &p.front, &p.reciprocals, &p.sines);
                 (soft.work, soft.spent)
             }
             // Drawn below, with the texts.

@@ -180,10 +180,9 @@ fn main() -> ExitCode {
     if flag("--unseen") {
         app.add_systems(Last, unseen::tell);
     }
-    #[cfg(feature = "spans")]
     if let Some(from) = value("--from") {
         let n: Vec<f32> = from.split([',', ':']).filter_map(|n| n.parse().ok()).collect();
-        app.insert_resource(unseen::From(n)).add_systems(First, unseen::from);
+        app.insert_resource(trial::From(n)).add_systems(First, trial::from);
     }
     let typed = value("--type").map_or_else(|| Some(default()), hands::Hands::typing);
     let Some(typed) = typed else {

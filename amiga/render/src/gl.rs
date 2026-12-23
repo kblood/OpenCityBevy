@@ -433,13 +433,16 @@ impl Scene {
 
     /// One picture. The front half has already found the movers; chunks are found the same way.
     pub fn draw(&mut self, city: &City, view: &View, front: &Front, sines: &Sines, over: Option<&mut Overlay>, gl: &mut impl Gl) {
-        gl.begin(&projection(view), &camera(view), &Fog::of(self.haze, view));
+        gl.begin(&projection(view), &camera(view), &Fog::of(view.under.unwrap_or(self.haze), view));
         gl.depth(false);
         gl.skin(WHITE);
-        gl.model(Some(&hung(view)));
-        let (first, count) = bands(view);
-        gl.quads(self.sky + first * 4, count * 4);
-        gl.model(None);
+        // Under water there is no sky, only the colour that everything goes over into.
+        if view.under.is_none() {
+            gl.model(Some(&hung(view)));
+            let (first, count) = bands(view);
+            gl.quads(self.sky + first * 4, count * 4);
+            gl.model(None);
+        }
         // Bottom to top.
         let list = &mut self.lists[WHITE as usize];
         // Seen from the height h, an area A at the distance d covers A h / d^3 of slope squared.

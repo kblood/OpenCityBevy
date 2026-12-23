@@ -141,6 +141,29 @@ pub struct Look {
     /// `[material][light 0..4][haze 0..8][texel 0..64]`, one palette index each. One run of pixels stays within 64 bytes.
     pub shades: Vec<u8>,
 }
+impl Look {
+    /// The same seen through water of a colour: everything two thirds of the way there, as near as the palette has it.
+    pub fn under(&self, colour: [u8; 3]) -> Look {
+        let of = |i: usize| [0, 1, 2].map(|k| self.palette[i * 3 + k] as i32);
+        let map: [u8; 256] = core::array::from_fn(|i| {
+            let c = of(i);
+            let want = [0, 1, 2].map(|k| (c[k] + colour[k] as i32 * 2) / 3);
+            let away = |&j: &usize| {
+                let c = of(j);
+                (0..3).map(|k| (c[k] - want[k]).pow(2) * [3, 4, 2][k]).sum::<i32>()
+            };
+            (0..256).min_by_key(away).unwrap_or(i) as u8
+        });
+        Look {
+            palette: self.palette.clone(),
+            sky: self.sky.map(|i| map[i as usize]),
+            light: self.light,
+            base: self.base,
+            rgb: self.rgb.clone(),
+            shades: self.shades.iter().map(|&i| map[i as usize]).collect(),
+        }
+    }
+}
 
 pub struct Texture {
     pub u_scale: i32,

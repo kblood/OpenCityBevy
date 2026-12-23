@@ -7,7 +7,7 @@
 
 use crate::{draw::Picture, progress::Progress};
 use bevy::{measure::held, prelude::*};
-use oc_contract::{Body, Clock, Health, Player, Teleport, Wanted};
+use oc_contract::{Body, Clock, Health, Player, Teleport, Town, Wanted};
 use oc_police::wants::SetStars;
 use oc_sky::wants::SkyOrder;
 use opencity_bevy::{bot::Bot, game::Game};
@@ -139,4 +139,27 @@ pub fn tour(
         ));
         tour.told = (picture.frames(), bot.driven, backed);
     }
+}
+
+/// `--from 88,30,88,44:5,10`: where the player stands, where he looks, and if wanted the day (Saturday is 5) and the hour at which
+/// it begins, to see what is there only at times.
+#[derive(Resource)]
+pub struct From(pub Vec<f32>);
+
+pub fn from(
+    mut from: ResMut<From>,
+    mut clock: ResMut<Clock>,
+    (game, town): (Option<Res<Game>>, Option<Res<Town>>),
+    mut teleport: MessageWriter<Teleport>,
+) {
+    let (Some(game), Some(town), &[x, z, to_x, to_z, ref when @ ..]) = (game, town, &from.0[..]) else { return };
+    if clock.seconds < 0.5 {
+        return;
+    }
+    if let &[day, hour] = when {
+        (clock.day, clock.hour) = (day as u32, hour);
+    }
+    let at = Vec3::new(x, town.solids.ground(Vec2::new(x, z), 3.0, 0.2), z);
+    teleport.write(Teleport { who: game.me, at, yaw: (to_x - x).atan2(to_z - z) });
+    from.0.clear();
 }

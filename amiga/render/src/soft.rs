@@ -80,6 +80,8 @@ pub struct Soft<P = u8> {
     /// Turning, clipping and finding edges; then filling pixels.
     pub spent: [u32; 2],
     rows: Rows,
+    /// By night or not and in which colour the look under water was made; kept while the eye is there. Only for 256 colours.
+    sunk: Option<(bool, [u8; 3], Look)>,
 }
 
 #[derive(Clone, Copy)]
@@ -140,9 +142,8 @@ impl Soft {
 
     /// Draws what `front` found into `pixels`.
     pub fn draw(&mut self, city: &City, view: &View, front: &Front, r: &Reciprocals, sines: &Sines) {
-        let look = &city.looks[view.eye.night as usize];
         let mut pixels = core::mem::take(&mut self.pixels);
-        self.paint(&Frame { city, view, r, sines, look, shades: &look.shades, sky: &look.sky }, front, &mut pixels, self.width as usize);
+        self.draw_to(&mut pixels, self.width as usize, city, view, front, r, sines);
         self.pixels = pixels;
     }
 
@@ -150,8 +151,14 @@ impl Soft {
     /// read, so slow video memory does no harm.
     #[allow(clippy::too_many_arguments)]
     pub fn draw_to(&mut self, out: &mut [u8], stride: usize, city: &City, view: &View, front: &Front, r: &Reciprocals, sines: &Sines) {
-        let look = &city.looks[view.eye.night as usize];
+        let night = view.eye.night;
+        let sunk = view.under.map(|colour| match self.sunk.take() {
+            Some(s) if (s.0, s.1) == (night, colour) => s,
+            _ => (night, colour, city.looks[night as usize].under(colour)),
+        });
+        let look = sunk.as_ref().map_or(&city.looks[night as usize], |s| &s.2);
         self.paint(&Frame { city, view, r, sines, look, shades: &look.shades, sky: &look.sky }, front, out, stride);
+        self.sunk = sunk;
     }
 }
 
@@ -160,7 +167,7 @@ impl Soft<u16> {
         Soft::sized(width, height, vec![0; (width * height) as usize])
     }
 
-    /// `paint` belongs to the look of `view.eye.night`.
+    /// `paint` belongs to the look of `view.eye.night`, under water to [`Look::under`] of it.
     #[allow(clippy::too_many_arguments)]
     pub fn draw_16(&mut self, paint: &Paint, city: &City, view: &View, front: &Front, r: &Reciprocals, sines: &Sines) {
         let mut pixels = core::mem::take(&mut self.pixels);
@@ -193,7 +200,7 @@ impl<P: Pixel> Soft<P> {
             *p = 65536 / n as i32;
         }
         let rows = Rows { gaps: vec![[(0, 0); GAPS]; rows], open: vec![0; rows], left: vec![0; rows], right: vec![0; rows], part };
-        Soft { width, height, pixels, work: Work::default(), clock: None, spent: [0; 2], rows }
+        Soft { width, height, pixels, work: Work::default(), clock: None, spent: [0; 2], rows, sunk: None }
     }
 
     fn paint(&mut self, f: &Frame<P>, front: &Front, pixels: &mut [P], stride: usize) {
@@ -238,7 +245,8 @@ impl<P: Pixel> Pen<'_, P> {
             }
             let g = &f.city.groups[g as usize];
             for g in &f.city.grounds[g.first as usize..][..g.count as usize] {
-                if f.view.sees(g.x0, g.z0, g.x1, g.z1, 0) {
+                // Ground and water are seen from above only.
+                if g.y < f.view.eye.at.y && f.view.sees(g.x0, g.z0, g.x1, g.z1, 0) {
                     self.floor(f, [g.x0, g.z0, g.x1, g.z1], g.y, f.shades(g.material, f.look.light[4]));
                 }
             }
@@ -802,7 +810,9 @@ impl<P: Pixel> Pen<'_, P> {
             }
             let slope = row_slope(f.view, y);
             // Every other row is half a step on, which hides the bands.
-            let colour = if slope >= 0 {
+            let colour = if f.view.under.is_some() && slope < 0 {
+                f.sky[0]
+            } else if slope >= 0 {
                 f.sky[((slope + ((y as i32 & 1) << 18)) >> 19).clamp(0, 31) as usize]
             } else {
                 f.shades(f.look.base, f.look.light[4])[f.haze(f.r.div(below, -slope, 24)) * 64]
