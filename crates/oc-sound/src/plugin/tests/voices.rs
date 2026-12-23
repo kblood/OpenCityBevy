@@ -73,6 +73,54 @@ fn pain_comes_from_whoever_is_hurt_and_the_dead_say_no_more() {
 }
 
 #[test]
+fn whoever_is_named_has_the_caption_beside_it_and_all_its_weight() {
+    let ranks = |game: &Game| {
+        let speeches = &game.0.world().resource::<Talk>().floor.speeches;
+        speeches.iter().map(|s| (Entity::from_bits(s.wish.who), s.wish.cue, s.wish.rank)).collect::<Vec<_>>()
+    };
+    let mut game = Game::new();
+    game.player();
+    let (_, far) = (uniform(&mut game, Vec3::Z * 5.0, "police"), uniform(&mut game, Vec3::Z * 15.0, "police"));
+    // To a crook: it does not drown what is meant for the player.
+    say(&mut game, "Officer", "[To a crook] Get on the ground!", Spoken::Street);
+    game.tell(Utter { who: far, what: Cue::Ground });
+    game.hear(2);
+    assert_eq!(ranks(&game), [(far, Cue::Ground, Rank::Shout)]);
+    game.hear(300);
+    say(&mut game, "Officer", "Stop running! Stunner!", Spoken::Force);
+    game.tell(Utter { who: far, what: Cue::Stop });
+    game.hear(2);
+    assert_eq!(ranks(&game), [(far, Cue::Stop, Rank::Force)]);
+    game.hear(300);
+    // A patrol car has a voice, and nobody guesses at one when it says nothing.
+    let car = game.car("police_saloon", Vec3::X * 12.0);
+    say(&mut game, "Patrol", "For the last time: stop the car!", Spoken::Warning);
+    game.hear(2);
+    assert!(ranks(&game).is_empty());
+    say(&mut game, "Patrol", "You in the car in front: to the side, please!", Spoken::Warning);
+    game.tell(Utter { who: car, what: Cue::Stop });
+    game.hear(2);
+    assert_eq!(ranks(&game), [(car, Cue::Stop, Rank::Order)]);
+    assert!(game.0.world().resource::<Talk>().floor.speeches[0].wish.loudspeaker);
+}
+
+#[test]
+fn a_friend_of_a_group_is_greeted_and_not_threatened() {
+    let mut game = Game::new();
+    game.player();
+    let mut guard = |at: Vec3| {
+        let who = game.person(at);
+        game.0.world_mut().entity_mut(who).insert((Person { role: Role::Criminal, seed: 1 }, Owner("hideouts")));
+        who
+    };
+    let (_, first) = (guard(Vec3::Z * 4.0), guard(Vec3::Z * 6.0));
+    say(&mut game, "The Courtesy", "Our favourite customer!", Spoken::Street);
+    game.tell(Utter { who: first, what: Cue::Hello });
+    game.hear(2);
+    assert_eq!(speaking(&game).iter().map(|s| (s.0, s.2)).collect::<Vec<_>>(), [(first, Cue::Hello)]);
+}
+
+#[test]
 fn films_are_silent_and_on_the_phone_only_orders_are_heard() {
     let mut game = Game::new();
     game.player();
@@ -189,4 +237,21 @@ fn the_slider_for_voices_turns_down_nothing_else() {
     assert!(heard.contains("scanner") && heard.contains("police_whistle") && !heard.contains("Drop the weapon!"), "{heard:?}");
     game.0.insert_resource(Volumes { effects: 0.0, ..default() });
     assert!(game.hear(1).contains("Drop the weapon!"));
+}
+
+#[test]
+fn a_car_thief_speaks_and_the_owner_at_the_window_is_only_read() {
+    let mut game = Game::new();
+    game.player();
+    let (near, thief) = (game.person(Vec3::Z * 4.0), game.person(Vec3::Z * 9.0));
+    let guard = game.person(Vec3::Z * 5.0);
+    game.0.world_mut().entity_mut(guard).insert((Person { role: Role::Criminal, seed: 1 }, Owner("hideouts")));
+    say(&mut game, "Car owner", "Hey! Come back with my car!", Spoken::Street);
+    game.hear(2);
+    assert!(speaking(&game).is_empty(), "{:?}", speaking(&game));
+    say(&mut game, "Car thief", "Walk on. This is not your car.", Spoken::Street);
+    game.tell(Utter { who: thief, what: Cue::Threat });
+    game.hear(2);
+    let heard: Vec<_> = speaking(&game).iter().map(|s| (s.0, s.2)).collect();
+    assert_eq!(heard, [(thief, Cue::Threat)], "{near} and {guard} said nothing");
 }

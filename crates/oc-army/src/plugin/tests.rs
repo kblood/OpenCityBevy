@@ -199,6 +199,23 @@ fn five_stars_bring_trucks_late_and_the_soldiers_warn_before_they_shoot() {
 }
 
 #[test]
+fn a_soldier_of_the_team_speaks_the_warning() {
+    let mut g = Game::new(STREET, 5);
+    g.wanted(5, true);
+    for _ in 0..2400 {
+        g.run(0.05);
+        let warns = |u: &Utter| matches!(u.what, Cue::Drop | Cue::LastWarning);
+        if let Some(u) = g.take::<Utter>().into_iter().find(warns) {
+            let what = if g.said.iter().any(|s| s.contains("Weapon down")) { Cue::Drop } else { Cue::LastWarning };
+            assert_eq!(u.what, what, "{:?}", g.said);
+            assert!(g.all::<Trooper>().contains(&u.who));
+            return;
+        }
+    }
+    panic!("nobody warns: {:?}", g.said);
+}
+
+#[test]
 fn soldiers_step_aside_for_a_clear_shot_past_somebody_who_cowers_in_the_street() {
     let mut g = Game::new(STREET, 5);
     g.wanted(5, true);

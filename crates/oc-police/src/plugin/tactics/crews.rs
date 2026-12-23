@@ -10,7 +10,7 @@ use crate::{
     yaw_of,
 };
 use bevy::prelude::*;
-use oc_contract::{Act, Body, Clock, Dead, Fx, Health, Seated, Town, Walk};
+use oc_contract::{Act, Body, Clock, Cue, Dead, Fx, Health, Seated, Town, Walk};
 
 /// Model and paint of the plain car and of the team's.
 const PLAIN: (&str, u32) = ("linden_saloon", 0x4A5058);
@@ -121,6 +121,9 @@ pub fn plain(mut police: ResMut<Police>, mut out: Out, mut cars: Query<(Entity, 
             p.tactics.crews.shown = true;
             if found && p.level.stars() > 0 {
                 out.order(if mark.car.is_some() { "Police! Pull over!" } else { "Police! Stay where you are!" });
+                if let Some(who) = unit.crew.iter().find(|c| p.alive(**c)) {
+                    out.voice(*who, Cue::Stop);
+                }
             }
             out.noise("police_whistle", body.at);
         }

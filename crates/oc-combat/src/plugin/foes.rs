@@ -114,7 +114,7 @@ pub fn plan(
     mut restored: MessageReader<Restored>,
     cars: Cars,
     mut luck: ResMut<Luck>,
-    mut say: MessageWriter<Say>,
+    (mut say, mut utter): (MessageWriter<Say>, MessageWriter<Utter>),
     mut out: Out,
 ) {
     let (now, dt) = (clock.seconds, clock.dt);
@@ -289,6 +289,15 @@ pub fn plan(
         (f.order, f.trigger, f.wind, f.raised) = (None, None, None, 0.0);
         let shout = ploy.shouts[usize::from(luck.0.unit() < 0.5)];
         say.write(Say { who: ploy.who.into(), text: shout.into(), seconds: 2.4, kind: Spoken::Warning });
+        // No recording warns of a grenade: that is only read.
+        let what = match side {
+            Side::Police => Some(Cue::LastWarning),
+            Side::Gang => Some(Cue::Threat),
+            Side::Army => None,
+        };
+        if let Some(what) = what {
+            utter.write(Utter { who: who.id, what });
+        }
         out.sound("metal_light", who.at, 0.8);
         siege.done(&ploy, now, luck.0.unit());
         foes.works.push(Work { who: who.id, side, had, at: now + rules::WARNING, doing: Doing::Throw { ploy, from, velocity, to } });
@@ -321,6 +330,7 @@ pub fn plan(
     f.raised = 0.0;
     let text = if up { "Come down! Stunner!" } else { "Stop running! Stunner!" };
     say.write(Say { who: "Officer".into(), text: text.into(), seconds: rules::STUN_WARNING as f32, kind: Spoken::Force });
+    utter.write(Utter { who: who.id, what: if up { Cue::LastWarning } else { Cue::Stop } });
     out.sound("weapon_draw", who.at, 0.8);
     foes.stun_at = now + rules::STUN_AGAIN;
     let doing = Doing::Stun { fired: false, still: 0.0, up };

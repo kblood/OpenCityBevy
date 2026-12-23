@@ -40,7 +40,7 @@ impl Plugin for HideoutsPlugin {
         app.add_message::<Reserve>().add_message::<Reserved>().add_message::<Unreserve>().add_message::<PlaceThing>();
         app.add_message::<SetAlarm>().add_message::<HideoutNews>().add_message::<Blocks>().add_message::<Sleep>();
         app.add_message::<SetTruce>().add_message::<Rumour>().add_message::<LayBoat>();
-        app.add_message::<Haul>().init_resource::<Boxes>();
+        app.add_message::<Utter>().add_message::<Haul>().init_resource::<Boxes>();
         app.init_resource::<Gangs>().init_resource::<Lamps>().init_resource::<Noticed>().insert_resource(news::list());
         app.init_resource::<Smokes>().init_resource::<Disguise>();
         app.add_message::<Hint>().add_message::<TakeWeapon>().init_resource::<Grounds>().init_resource::<Work>();
@@ -229,6 +229,7 @@ pub(crate) struct Out<'w, 's> {
     pay: MessageWriter<'w, Pay>,
     notice: MessageWriter<'w, Notice>,
     say: MessageWriter<'w, Say>,
+    utter: MessageWriter<'w, Utter>,
     sound: MessageWriter<'w, PlaySound>,
     blocks: MessageWriter<'w, Blocks>,
     rumour: MessageWriter<'w, Rumour>,
@@ -260,6 +261,12 @@ impl Out<'_, '_> {
     fn speak(&mut self, group: usize, text: Option<&str>, kind: Spoken) {
         if let Some(text) = text {
             self.say.write(Say { who: GROUPS[group].name.into(), text: text.into(), seconds: 2.8, kind });
+        }
+    }
+    /// Whose voice the words beside it have.
+    fn voice(&mut self, who: Option<Entity>, what: Cue) {
+        if let Some(who) = who {
+            self.utter.write(Utter { who, what });
         }
     }
     /// How to get along with those at the corners. The HUD shows it once.
@@ -606,6 +613,13 @@ fn squads(mut gangs: ResMut<Gangs>, a: Around, mut folk: Query<Folk, (With<Unifo
                     let near = me.is_some_and(|m| m.1.at.distance(squad.guards[k].at) < 28.0);
                     if near {
                         out.say.write(Say { who: l.group.name.into(), text: line.into(), seconds: 2.6, kind: Spoken::Street });
+                        // Whether they are sure or only wonder is heard; what they mutter is only read.
+                        let who = site.souls.get(k).map(|s| s.entity);
+                        match line.chars().next_back() {
+                            Some('!') => out.voice(who, Cue::Threat),
+                            Some('?') => out.voice(who, Cue::Stare),
+                            _ => {}
+                        }
                     }
                 }
                 News::Called if site.ride.is_none() => {

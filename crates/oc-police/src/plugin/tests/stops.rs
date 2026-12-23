@@ -80,6 +80,19 @@ fn a_driver_who_stops_pays_a_fine_and_the_officers_drive_on() {
 }
 
 #[test]
+fn a_patrol_speaks_through_the_loudspeaker_of_its_own_car() {
+    let (mut g, car, unit) = street(0.0, Vec2::new(-25.0, -98.0), FRAC_PI_2);
+    drive(&mut g, car, 8.0);
+    g.send(BrokeRule { car, fault: Fault::Speeding });
+    let mut uttered = vec![];
+    for _ in 0..20 {
+        g.run(0.051);
+        uttered.extend(g.app.world_mut().resource_mut::<Messages<Utter>>().drain().map(|u| (u.who, u.what)));
+    }
+    assert_eq!(uttered, [(unit, Cue::Stop)]);
+}
+
+#[test]
 fn whoever_drives_on_after_a_clear_chance_gets_one_star() {
     let (mut g, car, unit) = street(-60.0, Vec2::new(-84.0, -98.0), FRAC_PI_2);
     drive(&mut g, car, 6.0);

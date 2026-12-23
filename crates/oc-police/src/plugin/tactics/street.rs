@@ -8,7 +8,7 @@ use crate::{
 };
 use bevy::prelude::*;
 use oc_city::collide::clouded;
-use oc_contract::{Act, Body, Clock, Dead, Owner, Player, Release, Role, Say, Seated, Spoken, Town, Walk};
+use oc_contract::{Act, Body, Clock, Cue, Dead, Owner, Player, Release, Role, Say, Seated, Spoken, Town, Walk};
 
 /// The system that has the people of the street.
 const PEOPLE: &str = "people";
@@ -304,6 +304,7 @@ fn stand(p: &Police, mut h: Hinder, out: &mut Out, cops: &mut Cops, people: &mut
             h.said = true;
             out.say.write(Say { who: "Passer-by".into(), text: "Hey, leave them alone!".into(), seconds: 2.0, kind: Spoken::Street });
             out.shout("Step back, please!");
+            out.voice(h.officer, Cue::MoveAlong);
         }
     }
     Some(h)

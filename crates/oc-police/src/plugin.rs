@@ -27,9 +27,9 @@ use crate::{
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_city::collide::{QUAY, World as Solids};
 use oc_contract::{
-    Act, Alarm, Attack, Body, Clock, Crime, Dead, Dice, Effect, Fired, Fx, GetIn, GetOut, GiveWeapon, Held, Hint, Hurt, Keeper, MakeCar,
-    MakePerson, Motion, Notice, OffRoad, Pay, Person, Phase, PlaySound, Player, Pressed, Role, Say, Seated, Setback, Shines, Spoken,
-    Teleport, Town, Vehicle, Wanted,
+    Act, Alarm, Attack, Body, Clock, Crime, Cue, Dead, Dice, Effect, Fired, Fx, GetIn, GetOut, GiveWeapon, Held, Hint, Hurt, Keeper,
+    MakeCar, MakePerson, Motion, Notice, OffRoad, Pay, Person, Phase, PlaySound, Player, Pressed, Role, Say, Seated, Setback, Shines,
+    Spoken, Teleport, Town, Utter, Vehicle, Wanted,
 };
 
 /// The name in `Owner`.
@@ -68,6 +68,7 @@ impl Plugin for PolicePlugin {
             .init_resource::<Police>()
             .init_resource::<wants::Watch>()
             .init_resource::<wants::NoStops>()
+            .add_message::<Utter>()
             .add_message::<wants::BrokeRule>()
             .add_message::<Pay>()
             .add_message::<Hint>()
@@ -451,6 +452,7 @@ struct Out<'w> {
     give: MessageWriter<'w, GiveWeapon>,
     attack: MessageWriter<'w, Attack>,
     say: MessageWriter<'w, Say>,
+    utter: MessageWriter<'w, Utter>,
     sound: MessageWriter<'w, PlaySound>,
     notice: MessageWriter<'w, Notice>,
     alarm: MessageWriter<'w, Alarm>,
@@ -472,6 +474,10 @@ impl Out<'_> {
     }
     fn shout(&mut self, text: &str) {
         self.say.write(Say { who: "Officer".into(), text: text.into(), seconds: 2.0, kind: Spoken::Street });
+    }
+    /// Whose voice the words beside it have. A car or a boat speaks through its loudspeaker.
+    fn voice(&mut self, who: Entity, what: Cue) {
+        self.utter.write(Utter { who, what });
     }
     /// What the suspect has to do at once, or is shot at.
     fn order(&mut self, text: &str) {
