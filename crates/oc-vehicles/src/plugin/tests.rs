@@ -151,6 +151,36 @@ fn a_shot_car_burns_its_driver_leaves_and_the_blast_reaches_others() {
     assert!(app.world().get_entity(burning).is_err());
 }
 
+/// It was tidied away right before the tow truck that came for it, because the player looked elsewhere.
+#[test]
+fn a_wreck_stays_as_long_as_somebody_comes_for_it_and_no_longer() {
+    let (mut app, player) = game();
+    let wrecks = [0.0, -30.0].map(|x| (x, car(&mut app, "core", Vec3::new(x, 0.0, 20.0), Vec3::ZERO, None)));
+    app.update();
+    for (x, car) in wrecks {
+        for _ in 0..2 {
+            app.world_mut().write_message(HitCar { car, by: Some(player), amount: 40.0, at: Vec3::new(x, 0.7, 18.03), way: Vec3::Z });
+            app.update();
+        }
+    }
+    run(&mut app, 6.0);
+    let [(_, fetched), (_, other)] = wrecks;
+    assert!([fetched, other].iter().all(|c| app.world().get::<Damage>(*c).unwrap().stage == Stage::Wreck));
+    app.world_mut().get_mut::<Body>(player).unwrap().at = Vec3::new(0.0, 0.0, -300.0);
+    app.world_mut().resource_mut::<View>().eye = Vec3::new(0.0, 2.0, -304.0);
+    for _ in 0..1400 {
+        app.world_mut().write_message(Fetched { car: fetched });
+        app.update();
+    }
+    let there = |app: &App, car: Entity| app.world().get_entity(car).is_ok();
+    assert!(there(&app, fetched) && !there(&app, other));
+    // Nobody comes any more.
+    run(&mut app, 2.5);
+    assert!(there(&app, fetched));
+    run(&mut app, 1.5);
+    assert!(!there(&app, fetched));
+}
+
 #[test]
 fn a_car_takes_the_lamp_down_and_a_repair_makes_it_whole() {
     let (mut app, player) = game();
