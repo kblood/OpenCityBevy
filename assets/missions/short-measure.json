@@ -6,9 +6,9 @@
   "about": "People say I cheat. Me! The bread's got smaller, they say, and the flour's got lighter. Forty years, and since Tuesday I'm a crook.",
   "asked_by": "hattie",
   "pays": 80,
-  "start": [-482.5, -555.0],
+  "start": [-482.5, -562.0],
   "people": {
-    "hattie": { "name": "Hattie", "seed": 8212, "at": [-485.0, -555.0], "yaw": 1.5708, "does": "waits" },
+    "hattie": { "name": "Hattie", "seed": 8212, "at": [-485.0, -562.0], "yaw": 1.5708, "does": "waits" },
     "petty": { "name": "Nan Petty", "seed": 8270, "at": [-465.0, -555.0], "yaw": -1.5708, "does": "waits", "from": 1 },
     "lacey": { "name": "Mr Lacey", "seed": 8267, "at": [-440.0, -552.0], "yaw": 1.5708, "does": "waits", "from": 3 }
   },
@@ -20,7 +20,7 @@
         "Hattie: It's the customers who are wrong! ... It's thirty grams. I weighed the sugar.",
         "Hattie: Look at it. And ask Nan Petty, over there. She'd tell you what I weigh."
       ] },
-    { "goal": "look", "at": [-479.0, -551.6], "height": 1.0, "far": 10.0, "seconds": 3.0, "text": "Take a picture of the scale outside the shop.",
+    { "goal": "look", "at": [-479.0, -558.6], "height": 1.0, "far": 10.0, "seconds": 3.0, "text": "Take a picture of the scale outside the shop.",
       "says": [
         "Remy: The screw underneath is shiny. The rest is forty years old.",
         "Hattie: Somebody's been at it! At Walter's scale!"
@@ -43,7 +43,7 @@
         "Mr Lacey: For forty years! I worked it out. That's eleven tons of flour, given away.",
         "Mr Lacey: I've never seen anything like it. I had to sit down on that bench."
       ] },
-    { "goal": "take", "thing": "the shiny screw", "at": [-482.0, -553.0], "seconds": 8.0, "radius": 2.6, "text": "Back at the shop: turn the shiny screw until the scale is wrong again.",
+    { "goal": "take", "thing": "the shiny screw", "at": [-482.0, -560.0], "seconds": 8.0, "radius": 2.6, "text": "Back at the shop: turn the shiny screw until the scale is wrong again.",
       "says": [
         "Remy: Mr Lacey, are you looking?",
         "Mr Lacey: I'm looking at the sky. I'm measuring it. It will take a few minutes."

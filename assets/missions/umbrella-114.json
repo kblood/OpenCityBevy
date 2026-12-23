@@ -22,16 +22,16 @@
         "Remy: Where was the umbrella found?",
         "Osric: On line twenty. They were all found on line twenty, now that you ask."
       ] },
-    { "goal": "take", "thing": "a second umbrella", "at": [292.0, 303.0], "seconds": 4.0, "radius": 3.0, "unmarked": true,
+    { "goal": "take", "thing": "a second umbrella", "at": [295.2, 301.4], "seconds": 4.0, "radius": 3.6, "unmarked": true,
       "text": "Find the second note: at the stop of line 20 \"where one must declare everything\".",
       "says": ["Osric: Customs, I'd say. One declares things at customs. But I don't hold with riddles."] },
-    { "goal": "take", "thing": "a third umbrella", "at": [227.0, 369.0], "seconds": 4.0, "radius": 3.0, "unmarked": true,
+    { "goal": "take", "thing": "a third umbrella", "at": [226.6, 371.4], "seconds": 4.0, "radius": 3.6, "unmarked": true,
       "text": "Find the third: \"I hold a ship in any storm. I'd hold you, too. I have a street.\"",
       "says": [
         "Remy: It says: \"I hold a ship in any storm. I'd hold you, too.\"",
         "Osric: An anchor. Line twenty stops at Anchor Street. ... Why is it warm in here?"
       ] },
-    { "goal": "go", "to": [574.0, 366.5], "radius": 6.0, "unmarked": true,
+    { "goal": "go", "to": [574.0, 366.5], "radius": 9.0, "unmarked": true,
       "text": "Go where the last note says: \"The last stop before the water. I'll be there on Fridays.\"",
       "says": [
         "Remy: \"The last stop before the water. I'll be there on Fridays.\"",

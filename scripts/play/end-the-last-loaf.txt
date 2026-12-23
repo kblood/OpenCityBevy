@@ -24,7 +24,7 @@ tap e
 reach 8 back to the shop
 drive -482 -593.1 14 to 200
 out
-run -482.3 -554 40
+run -482.3 -561 40
 reach 10 talk to hattie about the book
 wait 1
 shot loaf-book

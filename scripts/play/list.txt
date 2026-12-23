@@ -200,3 +200,11 @@ play/main-21-paid-in-full.txt 420
 play/main-24-interview-room.txt 300
 play/main-25-stewardship.txt 620
 play/main-28-dead-air.txt 620
+play/end-measure-and-hedge.txt 600
+play/end-umbrella-114.txt 600
+play/end-if-it-rattles.txt 600
+play/end-loose-ends.txt 440
+play/end-frogs-approximately.txt 440
+play/end-ghost-of-number-four.txt 440
+play/end-one-look-at-the-sea.txt 440
+play/end-corner-courier.txt 440

@@ -12,15 +12,15 @@ wait 2
 shot osric-scene
 tap e
 reach 6 second note
-place 292 300.5 0
+place 295.2 305 180
 wait 1
 shot osric-second
-walk 292 302
+walk 295.2 302
 reach 10 find the third
-place 224 369 90
+place 231 371 -90
 wait 1
 shot osric-third
-walk 226 369
+walk 227.2 371.2
 reach 10 go where the last note
 place 563 368 90
 walk 571 367.5

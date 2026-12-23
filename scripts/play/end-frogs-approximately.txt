@@ -1,0 +1,52 @@
+# Frogs, Approximately on foot: along the boardwalk to the frogs and to the hide, back, and out on the village's deck.
+wait 2
+tap backspace 3
+weather clear
+hour 17
+guard
+mission frogs-approximately
+wait 2
+shot frogs-start
+tap e
+reach 6 picture of the frogs
+run 219.5 -755.2 20
+run 230 -756 20
+run 250 -756 20
+face 250 -1.8 -746 6
+shot frogs-boardwalk
+reach 6 record the choir
+run 262.8 -756 20
+run 263.2 -735 20
+run 265 -733.2 20
+run 290 -733.2 20
+run 316 -733.2 20
+walk 321.3 -732.8 20
+shot frogs-hide
+reach 20 look under the village
+run 316 -733.2 20
+run 290 -733.2 20
+run 265 -733.2 20
+run 263.2 -735 20
+run 262.8 -756 20
+run 240 -756 20
+run 219.5 -755.2 20
+run 206 -764 20
+run 204 -786 20
+run 205 -806 20
+run 216 -815.6 20
+walk 225 -815.6 20
+run 243 -815.4 20
+run 262 -815.4 20
+shot frogs-village
+reach 6 dunning is waiting
+run 243 -815.4 20
+run 225 -815.6 20
+walk 217 -815.6 20
+run 213.6 -808.6 20
+wait 1
+shot frogs-dunning
+tap e
+won 40
+wait 3
+shot frogs-paid
+state

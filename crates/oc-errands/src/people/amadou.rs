@@ -4,6 +4,8 @@ use super::{Does::*, *};
 use crate::scenes::{When::*, *};
 
 const REED: u32 = 0x6b7a45;
+const LEAF: u32 = 0x3f6b3a;
+const FROG: u32 = 0x7fae4a;
 const TIN: u32 = 0xa8b0b4;
 const RED: u32 = 0xb8432f;
 const MUD: u32 = 0x3b3226;
@@ -92,6 +94,28 @@ pub static AMADOU: Person = Person {
 };
 
 pub static SCENES: &[Scene] = &[
+    // Five leaves on the water beside the boardwalk, and on four of them somebody sits.
+    Scene {
+        id: "four-frogs-and-a-leaf",
+        when: During("frogs-approximately", 0, 1),
+        at: [250.0, -746.0],
+        bricks: &[
+            brick(250.0, -746.0, 0.0, [0.7, 0.03, 0.7], LEAF).airy(),
+            brick(250.0, -746.0, 0.03, [0.2, 0.13, 0.26], FROG).airy(),
+            brick(250.0, -746.1, 0.16, [0.18, 0.05, 0.08], FROG).airy(),
+            brick(248.7, -747.2, 0.0, [0.6, 0.03, 0.6], LEAF).airy().turned(0.4),
+            brick(248.7, -747.2, 0.03, [0.18, 0.11, 0.24], FROG).airy().turned(0.6),
+            brick(248.6, -747.3, 0.14, [0.16, 0.05, 0.07], FROG).airy().turned(0.6),
+            brick(251.4, -747.0, 0.0, [0.65, 0.03, 0.65], LEAF).airy().turned(0.2),
+            brick(251.4, -747.0, 0.03, [0.18, 0.12, 0.24], FROG).airy().turned(-0.5),
+            brick(251.5, -747.1, 0.15, [0.16, 0.05, 0.07], FROG).airy().turned(-0.5),
+            brick(250.6, -744.6, 0.0, [0.55, 0.03, 0.55], LEAF).airy().turned(0.7),
+            brick(250.6, -744.6, 0.03, [0.16, 0.1, 0.22], FROG).airy(),
+            brick(249.2, -744.9, 0.0, [0.5, 0.03, 0.5], LEAF).airy(),
+            brick(249.2, -744.9, 0.03, [0.14, 0.1, 0.24], LEAF).airy().turned(0.9),
+        ],
+        folk: &[],
+    },
     Scene {
         id: "derby-poster",
         when: During("boots-in-the-reeds", 0, 1),
