@@ -375,6 +375,15 @@ impl Pages {
     }
 
     fn items(&self, page: Page, desk: &Desk) -> Vec<Item> {
+        let mut items = self.all_items(page, desk);
+        // A browser's tab is closed by the browser.
+        if cfg!(target_arch = "wasm32") {
+            items.retain(|i| *i != Item::Quit);
+        }
+        items
+    }
+
+    fn all_items(&self, page: Page, desk: &Desk) -> Vec<Item> {
         match page {
             Page::Title => {
                 vec![Item::Continue, Item::NewGame, Item::Load, Item::Intro, Item::Settings, Item::Controls, Item::Quit]
