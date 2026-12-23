@@ -158,11 +158,31 @@ struct Builder<'a> {
     count: [usize; 4],
 }
 
+/// What of the signs is solid, and how many there are, for a game without a renderer: no picture is painted, which would take ten
+/// megabytes for a moment.
+pub fn posts(city: &City, world: &World, roads: &Roads, boards: &[Board], signals: &Layout) -> (Vec<Obb>, [usize; 4]) {
+    let b = put_up(city, world, roads, boards, signals, true);
+    (b.solids, b.count)
+}
+
 pub fn build(city: &City, world: &World, roads: &Roads, boards: &[Board], signals: &Layout) -> Signs {
+    let Builder { faces, flats, mut patches, solids, count, .. } = put_up(city, world, roads, boards, signals, false);
+    let atlas = faces.pack();
+    for f in flats {
+        let uv = match f.face {
+            Face::Drawn(i) => atlas.face(i),
+            Face::Small(s) => atlas.sprite(s),
+        };
+        patches.at(f.at).board(f.at, f.yaw, f.size, uv, f.paint);
+    }
+    Signs { atlas, patches, solids, count }
+}
+
+fn put_up<'a>(city: &City, world: &'a World, roads: &'a Roads, boards: &[Board], signals: &Layout, blank: bool) -> Builder<'a> {
     let mut b = Builder {
         world,
         roads,
-        faces: Faces::default(),
+        faces: Faces::new(blank),
         flats: Vec::new(),
         patches: Patches::default(),
         solids: Vec::new(),
@@ -181,16 +201,7 @@ pub fn build(city: &City, world: &World, roads: &Roads, boards: &[Board], signal
     b.posters(city);
     b.stops(city);
     b.booths(city);
-    let Builder { faces, flats, mut patches, solids, count, .. } = b;
-    let atlas = faces.pack();
-    for f in flats {
-        let uv = match f.face {
-            Face::Drawn(i) => atlas.face(i),
-            Face::Small(s) => atlas.sprite(s),
-        };
-        patches.at(f.at).board(f.at, f.yaw, f.size, uv, f.paint);
-    }
-    Signs { atlas, patches, solids, count }
+    b
 }
 
 const WHITE: u32 = 0xffffff;

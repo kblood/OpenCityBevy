@@ -647,12 +647,18 @@ impl Atlas {
 pub struct Faces {
     named: HashMap<String, usize>,
     all: Vec<Canvas>,
+    /// Nobody will look at them: nothing is painted, and each is one clear texel.
+    blank: bool,
 }
 impl Faces {
+    /// With `blank` nothing is painted.
+    pub fn new(blank: bool) -> Faces {
+        Faces { blank, ..Faces::default() }
+    }
     /// The number of a face; `draw` runs only the first time a name comes.
     pub fn add(&mut self, name: String, draw: impl FnOnce() -> Canvas) -> usize {
         *self.named.entry(name).or_insert_with(|| {
-            self.all.push(draw());
+            self.all.push(if self.blank { Canvas::new(1, 1, CLEAR) } else { draw() });
             self.all.len() - 1
         })
     }

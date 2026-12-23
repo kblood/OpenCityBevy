@@ -526,6 +526,10 @@ fn no_post_stands_on_a_road_of_the_city() {
     let (city, roads) = (City::read(&folder).unwrap(), Roads::read(&folder).unwrap());
     let signs = signs::build(&city, &World::from_city(&city), &roads, &[], &signals::layout(&city, &roads));
     assert!(signs.count[2] > 100, "{:?}", signs.count);
+    // Without pictures the same posts stand at the same places.
+    let (bare, count) = signs::posts(&city, &World::from_city(&city), &roads, &[], &signals::layout(&city, &roads));
+    let places = |all: &[oc_city::collide::Obb]| all.iter().map(|o| (o.centre, o.half)).collect::<Vec<_>>();
+    assert!(count == signs.count && places(&bare) == places(&signs.solids));
     for post in &signs.solids {
         let p = Vec2::new(post.centre.x, post.centre.z);
         for link in &roads.links {

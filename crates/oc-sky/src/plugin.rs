@@ -669,12 +669,19 @@ fn open_town(town: Res<Town>, mut streets: ResMut<Streets>, mut posts: ResMut<Po
         Vec::new()
     }));
     let layout = signals::layout(&town.city, &roads);
-    let mut signs = signs::build(&town.city, &town.solids, &roads, &boards, &layout);
-    let [boards, names, traffic, billboards] = signs.count;
-    info!("signs: {boards} boards, {names} street names, {traffic} traffic signs, {billboards} billboards");
-    posts.0 = std::mem::take(&mut signs.solids);
     // Without a renderer nobody asks for the meshes and the picture on them, eight megabytes.
-    let signs = materials.is_some().then_some(signs);
+    let (signs, count) = if materials.is_some() {
+        let mut signs = signs::build(&town.city, &town.solids, &roads, &boards, &layout);
+        posts.0 = std::mem::take(&mut signs.solids);
+        let count = signs.count;
+        (Some(signs), count)
+    } else {
+        let (solids, count) = signs::posts(&town.city, &town.solids, &roads, &boards, &layout);
+        posts.0 = solids;
+        (None, count)
+    };
+    let [boards, names, traffic, billboards] = count;
+    info!("signs: {boards} boards, {names} street names, {traffic} traffic signs, {billboards} billboards");
     *streets = Streets { roads, layout, signs, paved: Paved::plan(&town.city) };
 }
 
