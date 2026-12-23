@@ -54,8 +54,8 @@ fn pictures_stay_on_their_wall_and_every_group_has_its_own() {
 #[test]
 fn every_corner_has_a_rival_and_every_hideout_a_corner() {
     let streets = Streets::default();
-    for i in 0..CORNERS.len() {
-        assert!(streets.rival(i).is_some_and(|r| r != CORNERS[i].home), "{}", CORNERS[i].id);
+    for (i, corner) in CORNERS.iter().enumerate() {
+        assert!(streets.rival(i).is_some_and(|r| r != corner.home), "{}", corner.id);
     }
     for l in LAYOUTS.iter() {
         let mut streets = Streets::default();
@@ -179,14 +179,14 @@ fn friends_may_carry_what_they_like_and_enemies_nothing_at_all() {
 fn work_leads_to_another_corner_in_time_and_pays() {
     let mut dice = Dice(6);
     let mut kinds = [0; 2];
-    for from in 0..CORNERS.len() {
+    for (from, corner) in CORNERS.iter().enumerate() {
         for _ in 0..30 {
             let s = Streets::default();
             let job = s.job(from, 100.0, &mut dice).unwrap();
             let holder = s.holder(job.to);
             let own = holder == Some(job.group);
-            assert!(job.to != from && job.group == CORNERS[from].home && own == (job.task == Task::Carry), "{job:?}");
-            let far = CORNERS[from].wall.distance(CORNERS[job.to].wall);
+            assert!(job.to != from && job.group == corner.home && own == (job.task == Task::Carry), "{job:?}");
+            let far = corner.wall.distance(CORNERS[job.to].wall);
             assert!(f64::from(far) / (job.until - 100.0) < 2.5, "nobody runs {far} m that fast");
             assert!((40..=300).contains(&job.pays) && job.pays % 10 == 0 && job.text().contains(CORNERS[job.to].name), "{job:?}");
             kinds[usize::from(own)] += 1;
