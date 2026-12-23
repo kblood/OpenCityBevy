@@ -137,6 +137,9 @@ pub struct Hands {
     typed: Vec<Typed>,
     turn: u32,
     stick: Stick,
+    /// What is in the joystick port, as last told.
+    #[cfg(target_os = "amigaos")]
+    kind: u32,
 }
 impl Hands {
     /// `10:44,20:11*25,50:b0,60:m300/0`: at turn 10 Return, from turn 20 on W for 25 turns, then the left button, then the mouse
@@ -200,7 +203,13 @@ pub fn hands(
     #[cfg(target_os = "amigaos")]
     if let Some(stage) = picture.stage() {
         all.extend(crate::card::events(stage));
-        state = stage.stick();
+        let kind;
+        (state, kind) = stage.stick();
+        if kind != hands.kind {
+            hands.kind = kind;
+            progress
+                .say(&format!("joystick port: {}", ["nothing", "a pad", "a mouse", "a joystick"].get(kind as usize).unwrap_or(&"unknown")));
+        }
     }
     let loaded = game.is_some_and(|g| g.ready);
     if bot.is_some() || !loaded {
