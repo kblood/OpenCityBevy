@@ -65,7 +65,8 @@ taken for one with the street on both sides. That was so for 576 walls, 208 of t
 
 # Pictures and costs
 
-`scripts/play/city-fill.txt` takes the pictures, `scripts/play/fill-police.txt` has the police among the pieces, `scripts/play/fill-cost.txt`
+`scripts/play/city-fill.txt` takes the pictures, `scripts/play/fill-police.txt` has the police among the pieces, `scripts/play/car-park.txt`
+drives through a car park and out again, `scripts/play/fill-cost.txt`
 measures. The branch `port/city-fill-base` has the first and the last of them on the commit from before.
 
 Measured back to back on one machine (Radeon RX 7900 XTX, 1920x1080), means in milliseconds. Before is two rounds of two readings, after one
