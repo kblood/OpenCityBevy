@@ -865,8 +865,8 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     if (snowed > 0.0) {
         // Snow in the sun, or under a lamp at night, comes near white and never gets there, or its shades and its grain would be gone.
         let top = max(max(c.r, max(c.g, c.b)), 0.001);
-        let knee = mix(0.74, 0.50, night);
-        let rest = mix(0.20, 0.26, night);
+        let knee = mix(0.80, 0.50, night);
+        let rest = mix(0.17, 0.26, night);
         let held = select(top, knee + rest * (1.0 - exp((knee - top) / rest)), top > knee);
         c *= mix(1.0, held / top * (0.93 + 0.14 * texel.g), snowed);
     }

@@ -292,6 +292,33 @@ pub fn cut(text: &str, room: i32) -> String {
     out.trim_end().to_owned() + "…"
 }
 
+/// One step of painting, for a machine that paints the picture its own way. Areas are cut to the picture already.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Order {
+    Wipe(Area),
+    Rect(Area, Ink),
+    /// Every dot is `grow` larger to all sides; nothing goes outside `room`.
+    Text {
+        x: i32,
+        y: i32,
+        text: String,
+        scale: i32,
+        ink: Ink,
+        grow: i32,
+        room: Area,
+    },
+    /// Dots `from..to` of row `y` out of a copy of the city map: the place under the first dot and the way to the next, in
+    /// 65536ths of a dot of that copy. Past its edges the outermost dots go on.
+    Plan {
+        y: i32,
+        from: i32,
+        to: i32,
+        copy: u8,
+        at: [i32; 2],
+        step: [i32; 2],
+    },
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Canvas {
     pub width: usize,
@@ -303,11 +330,26 @@ pub struct Canvas {
     /// Nothing is drawn outside this area.
     pub within: Option<Area>,
     pub manner: Manner,
+    /// When there, everything is noted here and nothing painted.
+    pub orders: Option<Vec<Order>>,
 }
 
 impl Canvas {
     pub fn new(width: usize, height: usize) -> Canvas {
-        Canvas { width, height, dots: vec![0; width * height * 4], dirty: Some((0, height)), within: None, manner: Manner::default() }
+        Canvas {
+            width,
+            height,
+            dots: vec![0; width * height * 4],
+            dirty: Some((0, height)),
+            within: None,
+            manner: Manner::default(),
+            orders: None,
+        }
+    }
+
+    /// One without dots, which only notes what to paint.
+    pub fn noting(width: usize, height: usize) -> Canvas {
+        Canvas { width, height, orders: Some(Vec::new()), ..Canvas::default() }
     }
 
     pub fn whole(&self) -> Area {
@@ -335,6 +377,10 @@ impl Canvas {
     /// Back to see-through.
     pub fn wipe(&mut self, a: Area) {
         if let Some((x0, x1, y0, y1)) = self.clip(a) {
+            if let Some(orders) = &mut self.orders {
+                orders.push(Order::Wipe(Area::new(x0 as i32, y0 as i32, (x1 - x0) as i32, (y1 - y0) as i32)));
+                return;
+            }
             for y in y0..y1 {
                 self.dots[(y * self.width + x0) * 4..(y * self.width + x1) * 4].fill(0);
             }
@@ -365,6 +411,10 @@ impl Canvas {
         }
         let ink = if self.manner == Manner::default() { ink } else { self.manner.ink(ink) };
         if let Some((x0, x1, y0, y1)) = self.clip(a) {
+            if self.orders.is_some() {
+                self.note(Area::new(x0 as i32, y0 as i32, (x1 - x0) as i32, (y1 - y0) as i32), ink);
+                return;
+            }
             for y in y0..y1 {
                 for d in self.dots[(y * self.width + x0) * 4..(y * self.width + x1) * 4].chunks_exact_mut(4) {
                     Canvas::blend(d, ink);
@@ -373,15 +423,33 @@ impl Canvas {
         }
     }
 
+    fn note(&mut self, a: Area, ink: Ink) {
+        let Some(orders) = &mut self.orders else { return };
+        match orders.last_mut() {
+            // Drawings come dot by dot.
+            Some(Order::Rect(l, i)) if *i == ink && (l.y, l.h, l.x + l.w) == (a.y, a.h, a.x) => l.w += a.w,
+            _ => orders.push(Order::Rect(a, ink)),
+        }
+    }
+
+    /// Puts a dot of a picture where [`Canvas::touch`] was before, whatever is there.
+    pub fn put(&mut self, x: usize, y: usize, ink: Ink) {
+        if self.orders.is_some() {
+            self.note(Area::new(x as i32, y as i32, 1, 1), ink);
+            return;
+        }
+        let to = (y * self.width + x) * 4;
+        self.dots[to..to + 4].copy_from_slice(&ink);
+    }
+
     /// Copies a picture; its see-through dots leave what is there.
     pub fn picture(&mut self, x: i32, y: i32, m: &crate::pages::Picture) {
         let Some((x0, x1, y0, y1)) = self.clip(Area::new(x, y, m.wide as i32, m.high as i32)) else { return };
         for row in y0..y1 {
             for column in x0..x1 {
                 let from = ((row as i32 - y) as usize * m.wide + (column as i32 - x) as usize) * 4;
-                if let Some(dot) = m.dots.get(from..from + 4).filter(|d| d[3] > 0) {
-                    let to = (row * self.width + column) * 4;
-                    self.dots[to..to + 4].copy_from_slice(dot);
+                if let Some(&[r, g, b, cover]) = m.dots.get(from..from + 4).filter(|d| d[3] > 0) {
+                    self.put(column, row, [r, g, b, cover]);
                 }
             }
         }
@@ -395,6 +463,12 @@ impl Canvas {
     }
 
     fn write(&mut self, x: i32, y: i32, text: &str, scale: i32, ink: Ink, grow: i32) {
+        let room = self.within.unwrap_or(self.whole());
+        if let Some(orders) = &mut self.orders {
+            let ink = self.manner.ink(ink);
+            orders.push(Order::Text { x, y, text: text.into(), scale, ink, grow, room });
+            return;
+        }
         let mut pen = x;
         for c in text.chars() {
             let (rows, left, wide) = shape(c);

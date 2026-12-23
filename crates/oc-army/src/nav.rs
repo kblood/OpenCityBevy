@@ -1,19 +1,14 @@
 //! Walking: straight there when nothing is in the way, else round it on a small grid. The same rules as the police use.
 
-use crate::Plan;
+use crate::{Plan, ahead, right};
 use glam::{Vec2, Vec3};
-use oc_city::collide::World;
-use std::{cmp::Reverse, collections::BinaryHeap};
+use oc_city::{
+    collide::World,
+    ways::{HIGH, LOW, Outline, RADIUS, REACH, Search},
+};
 
-const RADIUS: f32 = 0.38;
 /// Whoever leans on a car is nearer to it than that. They may walk along it this near, but not through it.
 const LEANS: f32 = 0.2;
-/// The heights a person needs free above their feet.
-const LOW: f32 = 0.5;
-const HIGH: f32 = 1.5;
-const CELL: f32 = 0.75;
-const HALF: i32 = 40;
-const SIDE: i32 = HALF * 2 + 1;
 const REPLAN: f64 = 1.5;
 
 pub fn stands(world: &World, feet: f32, p: Vec2, cars: &[Plan]) -> bool {
@@ -44,79 +39,31 @@ pub fn clear(world: &World, from: Vec3, to: Vec2, cars: &[Plan]) -> bool {
         })
 }
 
+fn near(from: Vec3, cars: &[Plan]) -> impl Iterator<Item = &Plan> {
+    cars.iter().filter(move |c| c.at.distance(Vec2::new(from.x, from.z)) < REACH)
+}
+fn begin(world: &World, from: Vec3, to: Vec2, cars: &[Plan]) -> Search {
+    let outline = |c: &Plan| Outline { at: c.at, right: right(c.yaw), ahead: ahead(c.yaw), half: c.half };
+    Search::new(world, from, to, near(from, cars).map(outline).collect())
+}
+fn corners(search: &Search, world: &World, cars: &[Plan]) -> Vec<Vec2> {
+    let near: Vec<Plan> = near(search.from, cars).copied().collect();
+    search.corners(|a, b| clear(world, Vec3::new(a.x, search.from.y, a.y), b, &near))
+}
+
 /// A way round what is between. If `to` cannot be reached, it leads to the reachable place nearest to it.
 pub fn find(world: &World, from: Vec3, to: Vec2, cars: &[Plan]) -> Vec<Vec2> {
-    let origin = Vec2::new(from.x, from.z);
-    let place = |i: i32| origin + Vec2::new((i % SIDE - HALF) as f32, (i / SIDE - HALF) as f32) * CELL;
-    let near: Vec<Plan> = cars.iter().copied().filter(|c| c.at.distance(origin) < HALF as f32 * CELL + 6.0).collect();
-    let start = HALF * SIDE + HALF;
-    let count = (SIDE * SIDE) as usize;
-    let mut free: Vec<Option<bool>> = vec![None; count];
-    let mut cost = vec![f32::INFINITY; count];
-    let mut came = vec![-1i32; count];
-    let mut open = BinaryHeap::new();
-    // Costs as whole centimetres, which order cleanly.
-    let cm = |m: f32| (m * 100.0) as u32;
-    cost[start as usize] = 0.0;
-    free[start as usize] = Some(true);
-    open.push(Reverse((cm(origin.distance(to)), start)));
-    let mut best = (origin.distance(to), start);
-    while let Some(Reverse((_, i))) = open.pop() {
-        let left = place(i).distance(to);
-        if left < best.0 {
-            best = (left, i);
-        }
-        if left < CELL {
-            break;
-        }
-        let (x, z) = (i % SIDE, i / SIDE);
-        let mut can = |x: i32, z: i32| {
-            let inside = (0..SIDE).contains(&x) && (0..SIDE).contains(&z);
-            inside && *free[(z * SIDE + x) as usize].get_or_insert_with(|| stands(world, from.y, place(z * SIDE + x), &near))
-        };
-        for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)] {
-            // No cutting of corners.
-            if !can(x + dx, z + dz) || (dx != 0 && dz != 0 && !(can(x + dx, z) && can(x, z + dz))) {
-                continue;
-            }
-            let j = (z + dz) * SIDE + x + dx;
-            let c = cost[i as usize] + if dx != 0 && dz != 0 { 1.414 } else { 1.0 } * CELL;
-            if c + 1e-4 < cost[j as usize] {
-                (cost[j as usize], came[j as usize]) = (c, i);
-                open.push(Reverse((cm(c + place(j).distance(to)), j)));
-            }
-        }
-    }
-    let mut cells = vec![];
-    let mut i = best.1;
-    while i != start {
-        cells.push(place(i));
-        i = came[i as usize];
-    }
-    cells.reverse();
-    if best.0 < CELL {
-        cells.push(to);
-    }
-    // Keep only the corners.
-    let (mut way, mut at, mut n) = (vec![], origin, 0);
-    while n < cells.len() {
-        let mut far = n;
-        let mut step = 1;
-        while n + step < cells.len() && clear(world, Vec3::new(at.x, from.y, at.y), cells[n + step], &near) {
-            far = n + step;
-            step += 3;
-        }
-        at = cells[far];
-        way.push(at);
-        n = far + 1;
-    }
-    way
+    let mut search = begin(world, from, to, cars);
+    search.go_on(world, u32::MAX);
+    corners(&search, world, cars)
 }
 
 /// One person's way to a goal that may move.
 #[derive(Clone, Debug, Default)]
 pub struct Walker {
     way: Vec<Vec2>,
+    /// The next way, while it is looked for: more than one step only with [`World::patience`].
+    search: Option<Box<Search>>,
     goal: Vec2,
     looked_at: f64,
     planned_at: f64,
@@ -125,11 +72,12 @@ pub struct Walker {
     stuck: f32,
 }
 impl Walker {
-    /// The direction to walk now, of length 1, or zero when there. `plans` is how many searches may still be made this frame.
+    /// The direction to walk now, of length 1, or zero when there. `plans` is how many searches, or pieces of them, may
+    /// still be made this frame.
     pub fn way(&mut self, world: &World, cars: &[Plan], at: Vec3, to: Vec2, now: f64, dt: f32, plans: &mut u32) -> Vec2 {
         let p = Vec2::new(at.x, at.z);
         if p.distance(to) < 0.25 {
-            self.way.clear();
+            (self.way, self.search) = (vec![], None);
             return Vec2::ZERO;
         }
         self.stuck = if p.distance(self.last) < 0.5 * dt { self.stuck + dt } else { (self.stuck - dt).max(0.0) };
@@ -139,14 +87,26 @@ impl Walker {
             (self.straight, self.looked_at) = (clear(world, at, to, cars), now);
         }
         if self.straight && self.stuck < 0.6 {
-            (self.goal, self.way) = (to, vec![]);
+            (self.goal, self.way, self.search) = (to, vec![], None);
             return (to - p).normalize_or_zero();
         }
         let stale = now - self.planned_at > REPLAN;
-        if (self.way.is_empty() || moved && stale || self.stuck > 0.6 || now - self.planned_at > 6.0) && stale && *plans > 0 {
-            *plans -= 1;
-            self.way = find(world, at, to, cars);
+        let wanted = self.search.is_none() && stale;
+        if (self.way.is_empty() || moved && stale || self.stuck > 0.6 || now - self.planned_at > 6.0) && wanted && *plans > 0 {
+            self.search = Some(Box::new(begin(world, at, to, cars)));
             (self.goal, self.planned_at, self.stuck) = (to, now, 0.0);
+        }
+        if let Some(search) = self.search.as_mut().filter(|_| *plans > 0) {
+            *plans -= 1;
+            if search.go_on(world, world.patience.unwrap_or(u32::MAX)) {
+                self.way = corners(search, world, cars);
+                // Whoever has walked on since it began may have to go back to where it begins.
+                let begins = search.from;
+                if begins != at && self.way.first().is_some_and(|q| !clear(world, at, *q, cars)) {
+                    self.way.insert(0, Vec2::new(begins.x, begins.z));
+                }
+                (self.search, self.stuck) = (None, 0.0);
+            }
         }
         while self.way.first().is_some_and(|q| q.distance(p) < 0.15) {
             self.way.remove(0);

@@ -69,6 +69,7 @@ impl Plugin for PolicePlugin {
             .init_resource::<wants::Watch>()
             .init_resource::<wants::NoStops>()
             .init_resource::<wants::HandsOff>()
+            .init_resource::<wants::Unseen>()
             .init_resource::<wants::StopLines>()
             .add_message::<Utter>()
             .add_message::<wants::BrokeRule>()
@@ -209,10 +210,14 @@ struct Police {
     /// What the suspect stole last.
     loot: Loot,
     surrender: bool,
+    /// They gave up out of reach and are coming down.
+    descent: Option<perch::Descent>,
     arrest: Option<Arrest>,
     /// Since when the cuffs are on.
     busted: Option<f64>,
     no_grab_until: f64,
+    /// As `HandsOff` was set in this frame.
+    hands_off: bool,
     /// The player was just dead or in cuffs: nobody shouts at them or offers anything.
     quiet_until: f64,
     honks: know::Honks,
@@ -271,9 +276,11 @@ impl Default for Police {
             shot_at: f64::NEG_INFINITY,
             loot: Loot::Car,
             surrender: false,
+            descent: None,
             arrest: None,
             busted: None,
             no_grab_until: 0.0,
+            hands_off: false,
             quiet_until: 0.0,
             honks: know::Honks::default(),
             cases: vec![],
@@ -324,7 +331,7 @@ impl Police {
         (self.blocks_made, self.helis, self.heli_at, self.from_above) = (0, 0, None, false);
         (self.boats, self.boat_at) = (0, None);
         self.spiked.clear();
-        (self.perch, self.climber) = (perch::Perch::default(), None);
+        (self.perch, self.climber, self.descent) = (perch::Perch::default(), None, None);
         self.hiding = hide::Hiding::default();
         self.tactics.stand_down();
     }
@@ -610,7 +617,8 @@ fn observe(
     hands_off: Res<wants::HandsOff>,
 ) {
     let p = &mut *police;
-    if hands_off.0 {
+    p.hands_off = hands_off.0;
+    if p.hands_off {
         // Over with the first frame in which it is not set.
         p.no_grab_until = p.no_grab_until.max(clock.seconds + 0.001);
     }
@@ -651,10 +659,19 @@ fn observe(
         if !player {
             continue;
         }
-        if let Some(pressed) = &pressed
-            && (pressed.step.length() > 0.1 || pressed.is(oc_contract::Action::Fire) || pressed.is(oc_contract::Action::Aim))
-        {
+        let steps = pressed.as_deref().is_some_and(|k| k.step.length() > 0.1);
+        let threatens = |k: &Pressed| k.is(oc_contract::Action::Fire) || k.is(oc_contract::Action::Aim);
+        p.descent = p.descent.filter(|d| d.lasts(flat(at), clock.seconds));
+        if pressed.as_deref().is_some_and(threatens) {
+            (p.surrender, p.descent) = (false, None);
+        } else if steps {
+            if p.surrender && p.perch.up() {
+                p.descent = Some(perch::Descent::new(flat(at), clock.seconds));
+            }
             p.surrender = false;
+        } else if p.descent.is_some() && !p.perch.up() && velocity.length() < ROLLS {
+            // Down, and there they stand: the hands go up again.
+            (p.surrender, p.descent) = (true, None);
         }
         if act == Some(&Act::Limp) && velocity.length() > ROLLS {
             // Nobody puts handcuffs on somebody who still falls or rolls.
@@ -675,7 +692,7 @@ fn observe(
             look,
             armed: held.as_ref().is_some_and(|h| h.harms()),
             aiming: held.as_ref().is_some_and(|h| h.threatens()),
-            gave_up: up || p.busted.is_some(),
+            gave_up: up || p.busted.is_some() || p.descent.is_some(),
             dead,
             flies: at.y - town.solids.ground(flat(at), at.y + 0.5, 0.0).max(crate::SEA) > 5.0,
             swims: swims(&town.solids, at),

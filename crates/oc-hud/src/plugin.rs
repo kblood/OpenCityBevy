@@ -2,8 +2,8 @@
 
 use crate::{
     bindings::{AIR, Bindings, CAR, Chord, Did, FOOT, MENU, Side},
-    canvas::{AMBER, Area, BLUE, Canvas, DIM, FAINT, LINE, Manner, RED, WHITE},
-    city_map::{CityMap, NORTH},
+    canvas::{AMBER, Area, BLUE, Canvas, DIM, FAINT, LINE, Manner, Order, RED, WHITE},
+    city_map::{CityMap, Level, NORTH},
     devices::Devices,
     feed::{Feed, Rank, Repeat},
     film::{CardShown, FilmShown, RING},
@@ -28,7 +28,7 @@ use bevy::{
     window::PrimaryWindow,
 };
 use oc_contract::*;
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, sync::Arc};
 
 /// Add it after Bevy's own plugins (it makes an image) and after core has registered the contract's messages.
 pub struct HudPlugin;
@@ -101,6 +101,18 @@ fn blank(size: UVec2) -> Image {
     image
 }
 
+/// For a renderer that paints the head-up display itself: insert this before the first frame. The display then keeps no picture
+/// of its own, and leaves here what to paint, only where something changed. Whoever paints it empties `orders`.
+#[derive(Resource, Default)]
+pub struct HudNotes {
+    pub orders: Vec<Order>,
+    /// The maps `Order::Plan` means, painted with `city_map::COLOURS`.
+    pub levels: Arc<Vec<Level>>,
+    /// Seconds that what is shown in play stands still between two changes. 0 changes it in every frame.
+    pub pause: f32,
+    waited: f32,
+}
+
 /// What the picture shows at the moment.
 #[derive(Debug, PartialEq)]
 enum Screen {
@@ -151,6 +163,8 @@ struct Hud {
 
     canvas: Canvas,
     screen: Option<Screen>,
+    /// Somebody else paints, on a machine that may be slow.
+    coarse: bool,
 
     /// Weapons that had rounds at some time; the others show no count.
     guns: BTreeSet<String>,
@@ -165,6 +179,12 @@ struct Hud {
     /// For so long yet the hint about saving, and the one about the phone, fits.
     saved: f32,
     rings: f32,
+}
+impl Hud {
+    /// Longer frames than this count as if they had not been: a tenth of a second, or a quarter on a slow machine.
+    fn step(&self, seconds: f32) -> f32 {
+        seconds.min(if self.coarse { 0.25 } else { 0.1 })
+    }
 }
 /// How long a hint may come after what it is about.
 const FRESH: f32 = 20.0;
@@ -235,7 +255,7 @@ fn input(
 ) {
     let hud = &mut *hud;
     // The game's own time stands still in a pause, and held keys must not.
-    let dt = orders.real.delta_secs().min(0.1);
+    let dt = hud.step(orders.real.delta_secs());
     let dead_zone = settings.dead as f32 * settings::DEAD;
     let used = hud.devices.read(&hands.keys, &hands.buttons, hands.motion.delta, hands.scroll.delta.y, hands.pads.iter(), dead_zone);
     if let Some(side) = used {
@@ -878,12 +898,15 @@ fn menu_sheet(menu: &Menu, wallet: Option<&Wallet>, picture: &MenuPicture, mirro
 
 // ---- facts --------------------------------------------------------------------------------------------------------------
 
-fn load_city(town: Res<Town>, chart: Res<Chart>, mut hud: ResMut<Hud>) {
+fn load_city(town: Res<Town>, chart: Res<Chart>, mut hud: ResMut<Hud>, notes: Option<ResMut<HudNotes>>) {
     if !town.is_changed() && !chart.is_changed() {
         return;
     }
     hud.city = CityMap::of(&town.city, &chart);
     hud.city.read_districts(&town.folder);
+    if let Some(mut notes) = notes {
+        notes.levels = hud.city.levels.clone();
+    }
     hud.roads = Roads::read(&town.folder).unwrap_or_else(|e| {
         warn!("no route lines: {e}");
         Roads::default()
@@ -908,7 +931,7 @@ fn listen(
     mut hud: ResMut<Hud>,
 ) {
     let hud = &mut *hud;
-    let dt = time.delta_secs().min(0.1);
+    let dt = hud.step(time.delta_secs());
     for left in [&mut hud.hit, &mut hud.kill, &mut hud.flash, &mut hud.arrested] {
         *left = (*left - dt).max(0.0);
     }
@@ -1068,14 +1091,27 @@ fn show(
     mut images: ResMut<Assets<Image>>,
     mut hud: ResMut<Hud>,
     mut marker: ResMut<Marker>,
+    mut notes: Option<ResMut<HudNotes>>,
 ) {
     let hud = &mut *hud;
     marker.set_if_neq(Marker(hud.gps.marker));
+    hud.coarse = notes.is_some();
+    let mut dt = hud.step(time.delta_secs());
+    if let Some(n) = &mut notes {
+        n.waited += dt;
+        let playing = matches!(hud.screen, Some(Screen::Play(_))) && hud.pages.open().is_none() && game.menu.owner.is_empty();
+        if playing && n.waited < n.pause {
+            return;
+        }
+        dt = std::mem::take(&mut n.waited);
+    }
     let size = picture.size.max(UVec2::new(320, 180));
     if (hud.canvas.width, hud.canvas.height) != (size.x as usize, size.y as usize) {
-        hud.canvas = Canvas::new(size.x as usize, size.y as usize);
+        let new = if notes.is_some() { Canvas::noting } else { Canvas::new };
+        hud.canvas = new(size.x as usize, size.y as usize);
         hud.screen = None;
         // A new one, as the graphics card would go on showing the old size under the same handle.
+        let size = if notes.is_some() { UVec2::ONE } else { size };
         if images.get(&picture.image).is_none_or(|i| i.size() != size) {
             picture.image = images.add(blank(size));
         }
@@ -1085,7 +1121,6 @@ fn show(
         hud.canvas.manner = manner;
         hud.screen = None;
     }
-    let dt = time.delta_secs().min(0.1);
     let now = time.elapsed_secs_f64();
     let side = if game.pad.0 { Side::Pad } else { Side::Keys };
 
@@ -1157,6 +1192,10 @@ fn show(
         }
     }
     hud.screen = Some(next);
+    if let (Some(mut notes), Some(orders)) = (notes, &mut c.orders) {
+        notes.orders.append(orders);
+        return;
+    }
     if let Some((from, to)) = c.dirty.take()
         && let Some(mut image) = images.get_mut(&picture.image)
         && let Some(data) = &mut image.data
@@ -1218,9 +1257,8 @@ fn draw_cabinet(c: &mut Canvas, d: &Drawing, [title, text, hint]: &[String; 3]) 
     for y in seen.y..seen.y + seen.h {
         for x in seen.x..seen.x + seen.w {
             let from = (((y - area.y) / scale * wide + (x - area.x) / scale) * 4) as usize;
-            let to = (y as usize * c.width + x as usize) * 4;
-            if let Some(ink) = d.dots.get(from..from + 4) {
-                c.dots[to..to + 4].copy_from_slice(ink);
+            if let Some(&[r, g, b, cover]) = d.dots.get(from..from + 4) {
+                c.put(x as usize, y as usize, [r, g, b, cover]);
             }
         }
     }

@@ -51,14 +51,17 @@ shot tow-truck-arrives
 place 227.7 284 180
 # What hangs on the cable is one of theirs as long as it does: no other car of this kind is, and without it these steps fail.
 reads 40 Mind the cable
-wait 3
-near rescue:mote_hatch 12
+# Through the player's own eyes: a burnt car is dark, and behind the player's back it could not be made out.
+tap z 2
+reads 3 FIRST PERSON
+wait 2
+near rescue:mote_hatch 11
 gaze rescue:mote_hatch 1
 shot winch
 stars 0
 place 227.7 284 180
 reads 50 It hangs
-near rescue:mote_hatch 12
+near rescue:mote_hatch 9
 gaze rescue:mote_hatch 1
 shot wreck-on-the-hook
 state

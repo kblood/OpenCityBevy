@@ -78,6 +78,14 @@ pub struct Shove {
     pub change: Vec3,
 }
 
+/// A cable is or will be tight between these two points: whoever stands there is asked to step aside. Written about once a second while
+/// somebody does. **Core** tells the crowd.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct StepAside {
+    pub from: Vec3,
+    pub to: Vec3,
+}
+
 /// Something for the radio to say.
 #[derive(Message, Clone, Debug)]
 pub struct News(pub String);

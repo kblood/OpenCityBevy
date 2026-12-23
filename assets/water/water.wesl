@@ -656,8 +656,8 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     if (snowed > 0.0) {
         // Never quite white, as in the city.
         let top = max(max(c.r, max(c.g, c.b)), 0.001);
-        let knee = mix(0.74, 0.50, night);
-        let rest = mix(0.20, 0.26, night);
+        let knee = mix(0.80, 0.50, night);
+        let rest = mix(0.17, 0.26, night);
         c *= mix(1.0, select(top, knee + rest * (1.0 - exp((knee - top) / rest)), top > knee) / top, snowed);
     }
     if (shine > 0.0 && glow < 0.5) {

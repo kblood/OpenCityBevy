@@ -260,10 +260,16 @@ pub struct GasOut(pub bool);
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OutOfReach(pub bool);
 
-/// While this is set officers do all they always do, but nobody puts handcuffs on the player. Never in the game itself: **the play
+/// While this is set officers do all they always do, but nobody puts handcuffs on the player or pulls them
+/// out of a car. Never in the game itself: **the play
 /// scripts** set it to look at what comes before or after an arrest.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct HandsOff(pub bool);
+
+/// While this is set no officer, car, boat or helicopter sees the player, as if there were a wall between them. Dogs smell them all the
+/// same. Never in the game itself: **the play scripts** set it where a hunt has to begin with a search, whoever comes past.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Unseen(pub bool);
 
 /// The tactical team's smoke is out or on its way. Written here; **core** hands it to combat, whose police keep their gas meanwhile.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]

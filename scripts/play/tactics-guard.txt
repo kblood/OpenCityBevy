@@ -1,9 +1,8 @@
 # Whoever gives up to the police dog is guarded by it, and has it on them again as soon as they run.
 #   node scripts/smoke.mjs --play scripts/play/tactics-guard.txt --out test-results/tactics-guard
-# The player waits behind the big bin of tactics-dog, out of sight of the street, and is there before the first car: the dog is only
-# let out for somebody whom no officer has had in sight for 5 s. Look at: 1 the dog holds the player; 2 it has let go and stands
-# guard; 3 it is after them again. Officers who are there stand by: `nocuffs`, because `guard` breaks free of every arrest, and each
-# time is one more star.
+# The player waits behind the big bin of tactics-dog, and until the dog has them only the dog finds them: `unseen`, as there. From
+# then on the officers see them as well. Look at: 1 the dog holds the player; 2 it has let go and stands guard; 3 it is after them
+# again. Officers who are there stand by: `nocuffs`, because `guard` breaks free of every arrest, and each time is one more star.
 title off
 wait 2
 tap backspace 3
@@ -11,6 +10,7 @@ hour 14
 weather clear
 guard
 nocuffs
+unseen
 place -213.4 148 0
 wait 1
 stars 2
@@ -25,6 +25,7 @@ hound 40 13
 reads 20 let the dog go
 reads 12 shake off the dog
 shot tactics-guard-1-holds
+unseen off
 tap r
 reads 3 the dog guards you
 wait 1

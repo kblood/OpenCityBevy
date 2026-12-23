@@ -77,6 +77,8 @@ const HUSH: f32 = 15.0;
 /// A horn moves whoever is this far before the middle of the car at most, and this far beside its way.
 const HONK_AHEAD: f32 = 16.0;
 const HONK_WIDE: f32 = 2.0;
+/// How near to something tight nobody stays.
+const ASIDE: f32 = 1.3;
 /// Witnesses look this far.
 const WITNESS: f32 = 30.0;
 /// The player runs into people faster than this, and this near.
@@ -426,6 +428,27 @@ impl Crowd {
         if let Some((who, line)) = word.filter(|_| now >= self.word_at) {
             self.word_at = now + 6.0;
             self.deeds.push(Deed::Says { who, line });
+        }
+    }
+
+    /// Whoever is at the line between these two points steps aside, each to their own side, as at a horn.
+    pub fn step_aside(&mut self, now: f64, streets: &Streets, from: Vec2, to: Vec2, y: f32) {
+        let way = to - from;
+        let side = right(way.normalize_or(Vec2::Y));
+        for m in &mut self.minds {
+            let on = from + way * ((m.at - from).dot(way) / way.length_squared().max(1e-4)).clamp(0.0, 1.0);
+            if m.at.distance(on) > ASIDE || (m.y - y).abs() > 2.5 || Reaction::BackOff as i32 <= m.doing.rank() {
+                continue;
+            }
+            if streets.on_road(m.at, 0.0) {
+                if m.doing != Doing::Walk {
+                    m.start(Doing::Walk, now, 0.0);
+                }
+                m.hurry_until = now + 8.0;
+            } else {
+                m.frighten(Reaction::BackOff, on - side * 0.5f32.copysign((m.at - on).dot(side)), streets, now);
+            }
+            m.next = now + f64::from(m.luck.between(0.1, 0.4));
         }
     }
 

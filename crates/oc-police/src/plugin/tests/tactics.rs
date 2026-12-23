@@ -8,6 +8,7 @@ use crate::{
     plugin::tactics::{cars::box_in, torchlit},
     wants::{
         Appearance, ArmyFront, Clothes, Dog, HandsOff, Kneels, Lenient, OutOfReach, PlainClothes, Room, Rooms, Tactical, TeamSmoke, Torch,
+        Unseen,
     },
 };
 use bevy::ecs::system::RunSystemOnce;
@@ -982,6 +983,60 @@ fn from_the_ground_they_hold_somebody_on_a_step_or_a_car() {
 }
 
 #[test]
+fn whoever_gives_up_on_a_box_is_told_to_come_down_and_arrested_below_without_a_shot() {
+    let mut g = up_there(1.96, 1.0);
+    g.until(Step::Stun);
+    g.run(0.1);
+    assert!(g.stunner());
+    g.police().surrender = true;
+    g.run(0.1);
+    assert!(!g.stunner(), "at raised hands");
+    let (said, _) = g.listen(12.0);
+    assert!(said.contains("Come down slowly!"), "{said}");
+    // They run off the edge, which would get anybody else shot at.
+    g.app.world_mut().resource_mut::<Pressed>().step = Vec2::Y;
+    for i in 1..=20 {
+        let far = i as f32 * 0.2;
+        let mut body = g.app.world_mut().get_mut::<Body>(g.me).unwrap();
+        body.at = Vec3::new(0.0, (1.96 - (far - 1.2).max(0.0) * 1.5).max(0.0), -94.0 + far);
+        body.velocity = Vec3::Z * 4.0;
+        g.run(0.051);
+        assert!(!g.stunner() && g.police().mark.as_ref().unwrap().gave_up, "after {far} m");
+    }
+    g.app.world_mut().resource_mut::<Pressed>().step = Vec2::ZERO;
+    g.app.world_mut().get_mut::<Body>(g.me).unwrap().velocity = Vec3::ZERO;
+    for _ in 0..40 {
+        if g.cuffed == 0 {
+            g.run(0.5);
+        }
+    }
+    g.run(0.1);
+    assert_eq!((g.cuffed, g.attacks, g.stars()), (1, 0, 2));
+    assert!(g.app.world().resource::<Lenient>().0, "they gave up");
+}
+
+#[test]
+fn whoever_only_says_they_come_down_and_runs_or_aims_has_not_given_up() {
+    for aims in [false, true] {
+        let mut g = up_there(1.96, 1.0);
+        g.until(Step::Stun);
+        g.police().surrender = true;
+        g.run(0.1);
+        g.app.world_mut().resource_mut::<Pressed>().step = Vec2::Y;
+        g.run(0.1);
+        let gave_up = |g: &mut Game| g.police().mark.as_ref().unwrap().gave_up;
+        assert!(gave_up(&mut g));
+        if aims {
+            g.app.world_mut().resource_mut::<Pressed>().down = vec![Action::Aim];
+        } else {
+            g.place(g.me, Vec3::new(7.0, 0.0, -94.0));
+        }
+        g.run(0.1);
+        assert!(!gave_up(&mut g), "aims: {aims}");
+    }
+}
+
+#[test]
 fn an_officer_on_the_same_box_holds_them() {
     let mut g = up_there(1.96, 1.0);
     g.run(5.0);
@@ -1003,6 +1058,66 @@ fn a_play_script_can_keep_their_hands_off_and_it_costs_no_star() {
     g.app.world_mut().resource_mut::<HandsOff>().0 = false;
     g.run(8.0);
     assert_eq!(g.cuffed, 1, "and afterwards all is as ever");
+}
+
+#[test]
+fn nor_do_they_pull_the_player_out_of_a_car_then() {
+    let mut g = up_there(0.1, 0.1);
+    let car = g.make_car(Vec3::new(0.0, 0.0, -94.0), 0.0, 0);
+    g.send(GetIn { who: g.me, car, seat: 0, force: true });
+    g.app.world_mut().resource_mut::<HandsOff>().0 = true;
+    g.run(15.0);
+    assert!(g.app.world().get::<Seated>(g.me).is_some());
+    g.app.world_mut().resource_mut::<HandsOff>().0 = false;
+    g.run(8.0);
+    assert!(g.app.world().get::<Seated>(g.me).is_none(), "and afterwards all is as ever");
+}
+
+#[test]
+fn a_play_script_can_hide_the_player_from_everybody_but_the_dog() {
+    let mut g = Game::hunt(2);
+    g.app.world_mut().resource_mut::<Unseen>().0 = true;
+    let car = g.car_of_the_hunt(Vec2::new(0.0, -74.0), 0.0);
+    g.run(0.1);
+    g.gets_out(car);
+    // Along an open street, before everybody's eyes.
+    let mut said = String::new();
+    for i in 1..=40 {
+        g.place(g.me, Vec3::new(i as f32, 0.0, -94.0));
+        said += &g.listen(0.2).0;
+    }
+    assert_eq!(g.count::<Dog>(), 1, "{said}");
+    for _ in 0..60 {
+        if g.holder().is_none() {
+            said += &g.listen(0.5).0;
+        }
+    }
+    assert!(g.holder().is_some() && said.contains("let the dog go"), "{said}");
+    assert!(!said.contains("Get on the ground!") && !g.app.world().resource::<Wanted>().seen, "{said}");
+    g.app.world_mut().resource_mut::<Unseen>().0 = false;
+    g.run(3.0);
+    assert!(g.app.world().resource::<Wanted>().seen, "and afterwards all is as ever");
+}
+
+#[test]
+fn whoever_stands_still_between_a_wall_and_a_bin_is_arrested_after_a_few_orders() {
+    let mut g = Game::hunt(2);
+    let block = |at: Vec3, size: Vec3| Obb::new(at.with_y(size.y / 2.0), size, 0.0, 0.0, Kind::Solid);
+    let house = block(Vec3::new(0.0, 0.0, -97.0), Vec3::new(30.0, 9.0, 3.0));
+    let bin = block(Vec3::new(2.75, 0.0, -93.4), Vec3::new(4.0, 1.96, 1.9));
+    g.app.world_mut().resource_mut::<Town>().solids = Arc::new(Solids::from_boxes(vec![house, bin]));
+    let crews = [0.0, 8.0].map(|x| g.car_of_the_hunt(Vec2::new(x, -80.0), 0.0));
+    g.run(0.1);
+    crews.iter().for_each(|c| g.gets_out(*c));
+    let mut said = String::new();
+    for _ in 0..40 {
+        if g.cuffed == 0 {
+            said += &g.listen(0.5).0;
+        }
+    }
+    assert_eq!((g.cuffed, g.attacks, g.stars()), (1, 0, 2), "{said}");
+    let orders = said.matches("Get on the ground!").count();
+    assert!((1..=6).contains(&orders), "{orders} times: {said}");
 }
 
 #[test]

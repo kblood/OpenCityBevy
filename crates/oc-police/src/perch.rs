@@ -28,6 +28,30 @@ pub fn holds(officer: Vec3, there: Vec3) -> bool {
     officer.distance(there) < HOLDS && there.y - officer.y < HANDS
 }
 
+/// Seconds in which somebody who gave up out of reach may come down, and how far that may lead them.
+const COMES_DOWN: f64 = 8.0;
+const LEADS: f32 = 6.0;
+
+/// Whether somebody who gave up there has to come down for the cuffs: nobody reaches them or climbs up to them.
+pub fn comes_down(officer: Vec3, there: Vec3) -> bool {
+    there.y - officer.y > CLIMBS.1
+}
+
+/// Somebody who gave up out of reach and is on the way down. As long as that lasts they count as having given up.
+#[derive(Clone, Copy, Debug)]
+pub struct Descent {
+    from: Vec2,
+    until: f64,
+}
+impl Descent {
+    pub fn new(from: Vec2, now: f64) -> Descent {
+        Descent { from, until: now + COMES_DOWN }
+    }
+    pub fn lasts(&self, at: Vec2, now: f64) -> bool {
+        now < self.until && self.from.distance(at) < LEADS
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Step {
     /// They do what they always do.
@@ -51,6 +75,10 @@ impl Perch {
     pub fn now(&self) -> Step {
         self.step
     }
+    /// Whether somebody stands out of reach at all.
+    pub fn up(&self) -> bool {
+        self.from.is_some()
+    }
     /// `up` is where they stand and how high over the officers, or nothing when somebody can walk up to them. Whether to ask for help.
     pub fn step(&mut self, up: Option<(Vec2, f32)>, gave_up: bool, now: f64) -> bool {
         let Some((at, high)) = up else {
@@ -60,11 +88,11 @@ impl Perch {
         if self.from.is_none_or(|f| f.distance(at) > MOVED) {
             *self = Perch { from: Some(at), step: Step::Order, until: now + ORDERS };
         }
-        if now < self.until {
+        // Nobody stuns raised hands, not even when it was their turn.
+        if now < self.until && !(gave_up && self.step == Step::Stun) {
             return false;
         }
         let (step, lasts) = match self.step {
-            // Nobody stuns raised hands.
             Step::Order if high <= STUN_HIGH && !gave_up => (Step::Stun, STUNS),
             Step::Order | Step::Stun if high <= CLIMBS.1 => (Step::Climb, CLIMBS_FOR),
             Step::Wait => (Step::Order, ORDERS),
@@ -122,6 +150,17 @@ mod tests {
             let ends = holds(Vec3::ZERO, Vec3::new(1.2, high, 0.0)) || tried.contains(&Step::Climb);
             assert!(ends || high > CLIMBS.1 && tried.contains(&Step::Wait), "{high} m");
         }
+    }
+
+    #[test]
+    fn raised_hands_end_the_turn_of_the_stunner_at_once() {
+        let mut perch = Perch::default();
+        for now in [0.0, ORDERS] {
+            perch.step(Some((Vec2::ZERO, 1.96)), false, now);
+        }
+        assert_eq!(perch.now(), Step::Stun);
+        perch.step(Some((Vec2::ZERO, 1.96)), true, ORDERS + 0.1);
+        assert_eq!(perch.now(), Step::Wait);
     }
 
     #[test]

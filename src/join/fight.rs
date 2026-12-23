@@ -4,6 +4,7 @@ use crate::car::left;
 use bevy::{platform::collections::HashMap, prelude::*};
 use oc_combat::{
     driveby::{self, Duel, Reply, Seat, Temper},
+    trace,
     wants::{InCover, Wields},
     weapons,
 };
@@ -89,6 +90,14 @@ pub fn fire_back(
             let together = p.4.is_some_and(|s| s.car == seated.car || foe_seat.is_some_and(|f| f.car == s.car));
             p.0 != foe && !together && !p.6 && beside(from, to, chest(p.2, p.4.is_some())) < LINE
         };
+        // The bullets stop at other vehicles, so nobody aims at one for minutes.
+        let past_cars = || {
+            let (own, theirs) = (seated.car, foe_seat.map(|s| s.car));
+            let others = cars.iter().filter(|c| c.0 != own && Some(c.0) != theirs);
+            let mut metal = others.map(|(id, b)| trace::Car { id, at: b.at, yaw: b.yaw, half: b.half });
+            let (dir, far) = (way.normalize_or_zero(), way.length());
+            !metal.any(|c| c.reach(from, dir).is_some_and(|d| d < far))
+        };
         let duel = Duel {
             temper: if officer {
                 Temper::Police { stars: wanted.stars }
@@ -103,7 +112,7 @@ pub fn fire_back(
             health: health.now / health.full.max(1.0),
             foe: to,
             sees: town.solids.sweep(from, way.normalize_or_zero(), way.length(), 0.03) > way.length() - 0.4,
-            clear: !people.iter().any(in_line),
+            clear: !people.iter().any(in_line) && past_cars(),
             under_fire,
             seed: person.seed,
         };
@@ -154,6 +163,22 @@ mod tests {
             app.update();
             let orders = app.world_mut().resource_mut::<Messages<Attack>>().drain().count();
             assert_eq!(orders > 0, shoots, "{stars} stars, seen: {seen}");
+        }
+        // Another car between them: over its bonnet, but not through its windows, nor through a van.
+        let across = std::f32::consts::FRAC_PI_2;
+        let other = app.world_mut().spawn((Vehicle::default(), Body { yaw: across, ..body(8.0, Vec3::ONE) })).id();
+        for (i, (x, high, shoots)) in [(0.0, 1.5, false), (1.5, 1.5, true), (1.5, 2.6, false)].into_iter().enumerate() {
+            let mut car = app.world_mut().get_mut::<Body>(other).unwrap();
+            (car.at.x, car.half) = (x, Vec3::new(0.9, high / 2.0, 2.2));
+            // One order at a time: they shoot in a rhythm of their own.
+            let mut orders = 0;
+            for step in 0..20 {
+                let seconds = 10.0 * (i + 1) as f64 + step as f64 * 0.25;
+                app.insert_resource(Clock { seconds, dt: 0.02, ..default() });
+                app.update();
+                orders += app.world_mut().resource_mut::<Messages<Attack>>().drain().count();
+            }
+            assert_eq!(orders > 0, shoots, "{high} m high, {x} m to the side");
         }
     }
 }

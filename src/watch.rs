@@ -64,6 +64,16 @@ pub fn place_from(solids: &Solids, body: &Body, ground: f32, far: f32, clear: im
     places.find(|(at, way)| clear(*at) && free(*at, *way)).map(|(at, way)| (at, (-way.x).atan2(-way.z)))
 }
 
+/// Whether somebody stands between `from` and `to`, or right behind `from` where the camera is. Those close to it belong in the picture.
+pub fn hidden_by(mut people: impl Iterator<Item = Vec2>, from: Vec2, to: Vec2) -> bool {
+    let way = to - from;
+    let ahead = way.normalize_or_zero();
+    people.any(|p| {
+        let d = p - from;
+        (-5.0..way.length() - 3.0).contains(&d.dot(ahead)) && d.perp_dot(ahead).abs() < 0.9
+    })
+}
+
 /// Metres up for each metre away, for one who can look up by `most` radians: a little less than that.
 fn steep(most: f32) -> f32 {
     most.tan() * 0.87
@@ -330,6 +340,12 @@ mod tests {
         assert!((at.length() - 4.0).abs() < 0.01 && Vec2::new(yaw.sin(), yaw.cos()).dot(-at) > 3.9);
         let (other, _) = place_from(&solids, &body, 0.0, 4.0, |p| p.distance(at) > 2.0).unwrap();
         assert!(other.distance(at) > 2.0);
+    }
+    #[test]
+    fn whoever_stands_in_the_way_hides_it_but_not_whoever_works_at_it() {
+        let hidden = |x: f32, z: f32| hidden_by([Vec2::new(x, z)].into_iter(), Vec2::ZERO, Vec2::new(0.0, 10.0));
+        assert!(hidden(0.3, 4.0) && hidden(-0.5, -3.0));
+        assert!(!hidden(0.0, 8.5) && !hidden(1.5, 4.0) && !hidden(0.0, -7.0));
     }
     #[test]
     fn a_bird_on_a_crown_is_seen_from_some_sides_and_not_from_others() {
