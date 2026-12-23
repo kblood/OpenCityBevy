@@ -538,7 +538,9 @@ pub fn worn_skin(skin: &[u8], damage: &Damage) -> Vec<u8> {
             (..64, _) => (0, x, y - 84),
             _ => (1, x - 64, y - 84),
         };
-        let glass = p[3] == 255 && p[2] > p[0] + 12 && p[2] < 110 && p[0] < 80;
+        // The three lowest bits say how much of a second colour a texel has (tools/lib/skin.mjs).
+        let code = if p[3] >= 248 { 255 } else { p[3] & 248 };
+        let glass = code == 255 && p[2] > p[0] + 12 && p[2] < 110 && p[0] < 80;
         if glass {
             let broken = match view {
                 4 => damage.glass[if u >= 64 { 0 } else { 1 }],
@@ -559,7 +561,7 @@ pub fn worn_skin(skin: &[u8], damage: &Damage) -> Vec<u8> {
                 });
             }
         }
-        if p[3] == 64 || p[3] == 32 {
+        if code == 64 || code == 32 {
             // Lamps reach round the corners and on top of the wings. Picture left of an end is the vehicle's right; from above that is
             // the upper half. In the picture of the sides the front is on the right.
             let end = usize::from(u < 64) * 2;
@@ -575,7 +577,7 @@ pub fn worn_skin(skin: &[u8], damage: &Damage) -> Vec<u8> {
         if soot > 0.0 {
             let patch = 0.72 + 0.28 * (((x * 7 + y * 13) % 11) as f32 / 10.0);
             let k = soot * patch;
-            let base = if p[3] == 128 { [120.0; 3] } else { [p[0], p[1], p[2]].map(f32::from) };
+            let base = if code == 128 { [120.0; 3] } else { [p[0], p[1], p[2]].map(f32::from) };
             let burnt = [30.0, 27.0, 25.0];
             for c in 0..3 {
                 p[c] = (base[c] + (burnt[c] - base[c]) * k) as u8;
@@ -722,7 +724,7 @@ mod tests {
     fn the_skin_shows_what_broke() {
         let mut skin = vec![0u8; 128 * 128 * 4];
         // One lamp on each side of the front view, one pane on the side view.
-        for (x, y, p) in [(10, 100, [246, 240, 214, 64]), (54, 100, [246, 240, 214, 64]), (66, 12, [42, 54, 70, 255])] {
+        for (x, y, p) in [(10, 100, [246, 240, 214, 64]), (54, 100, [246, 240, 214, 69]), (66, 12, [42, 54, 70, 250])] {
             skin[(y * 128 + x) * 4..][..4].copy_from_slice(&p);
         }
         // The same lamps from above, where the vehicle's left is below, and one end each of a side.

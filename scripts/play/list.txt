@@ -12,6 +12,7 @@ play/interiors.txt 420
 play/hud.txt 300
 play/wardrobe.txt 360
 play/faces-cars.txt 240
+play/car-skins.txt 200
 play/rescue.txt 400
 play/rescue-fire.txt 300
 play/animals.txt 360
