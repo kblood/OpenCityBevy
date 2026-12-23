@@ -46,6 +46,7 @@ Saves lie in the folder "player" beside the program.
 
 Joystick or pad in the joystick port
 ------------------------------------
+Not tried on an Amiga yet.
   stick up, down      walk or drive forward and back
   stick left, right   turn; in a car steer
   button (red)        hit, fire; in a car handbrake

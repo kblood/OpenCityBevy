@@ -621,10 +621,18 @@ were not copied from. Their published figures and ideas are only cited.
 
 ### The fourth round: long and hard runs, and playing by hand
 
-So far on the PC only, unless it says BigMig.
+Measured on BigMig at 640x480, low, with a package whose repairs below were not in it yet: 97 ms a picture on average and 80 in the middle, before 117 and 81. Loading takes
+64 s. The three hard minutes ran through without an error.
 
 - **Texts.** On BigMig the first and last strokes of some texts were missing. The card takes a texture's colour from the lower left edge of a dot and rounds down; the PC's
-  picture takes it from the middle. The 3D side now lays a test pattern when it starts, reads it back and shifts the texts by what it finds.
+  picture takes it from the middle. The 3D side now lays a test pattern when it starts, reads it back and shifts the texts by what it finds. On BigMig that is half a dot to the right and a quarter up, and all strokes are there.
+- **Half see-through tiles.** MiniGL looks at a texture's picture to choose how to keep it. After a picture that is solid all over, or has only solid and empty dots, the
+  texture's dots are only there or not, whatever comes later, and it takes no other format. So such a picture gets one dot with a cover of 238 of 255, which nobody sees. The
+  start tries this and two other remedies, reads them back and takes the quickest. On BigMig all three are right.
+- **A darkening picture.** After an arrest all 80 tiles went to the card again at each of 12 steps, 3.8 ms each, and a picture took 200 ms for some seconds. A tile of one
+  colour is now a square without a texture, and nothing is sent.
+- **Nightfall.** It built a second city beside the first: 36 MB more, 133.9 MB at most, and a stop of 3.4 s. Now each quad notes its material and light in two bytes, and
+  colours and skins change where they are, over about 130 pictures. The pictures are the same to the byte as those of a new city, on the PC and on BigMig.
 - **The first pictures.** The first five steps of the rules, in which everybody gets a place, run behind the loading picture, which is there from the start with a bar.
 - **`--trial`** leads the bot through three hard minutes: the place with the most buildings by day, there with three stars, there at night. The slowest step was
   3.2 ms. The police's search for a way was the cause: when the goal lay in a car or a wall it went over all 6561 squares. It now stops at the nearest free square, and so
@@ -673,8 +681,9 @@ These changes hold for the desktop game too:
 
 ## Not proven
 
-- The fourth round on BigMig: the shifted texts, the first pictures, the three hard minutes, the memory over a long time.
-- Whether a person at the machine can play it. Keys have only been typed by the program itself, on the PC; the joystick has never been read. Effects of the MiniGL
+- The repairs of the fourth round in the game on BigMig; there they have only been tried in the small test `oc-minigl`.
+- Why one start of six on BigMig ended in a restart of the machine during the first turn, with a tool of the test bench beside it.
+- Whether a person at the machine can play it. On BigMig walking, looking round and the menu work with keys and a mouse from the system's input; the joystick has never been read. Effects of the MiniGL
   picture have not been seen there.
 - The renderer's 16-bit order of bytes on a real graphics card. BigMig's 16-bit modes have the bytes swapped; 8 and 32 bits are proven there.
 - Memory with sounds loaded.
