@@ -477,6 +477,9 @@ impl Told {
             "board" => self.board(play, w, hands, word(1), number(2, 45.0)),
             // After somebody who may not notice: near enough not to lose them, too far off to be seen.
             "tail" => {
+                if first {
+                    play.trace.clear();
+                }
                 let marks = w.blips.0.iter().filter(|(k, _)| k.starts_with("missions/goal")).map(|(_, b)| flat(b.at));
                 let next = marks.min_by(|a, b| a.distance(w.at()).total_cmp(&b.distance(w.at())));
                 let far = next.map_or(0.0, |m| m.distance(w.at()));
@@ -492,9 +495,6 @@ impl Told {
                     (Some(_), _) if now.is_some() => hands.keys.push(KeyCode::Space),
                     // On foot in their steps, for they may cut across where the pavements go round the block.
                     (Some(them), _) => {
-                        if first {
-                            play.trace.clear();
-                        }
                         if play.trace.back().is_none_or(|last| last.distance(them) > 4.0) {
                             play.trace.push_back(them);
                         }
