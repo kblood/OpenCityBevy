@@ -17,22 +17,23 @@ run -190 569 20
 run -190 576 10
 board reed_airboat 30
 shot m16-jetty
-sail -190 591 5
-sail -225 598 6
-sail -245 600 4
-sail -262 593 4
-sail -240 612 4
+# Past the end of the jetty, and slowly: the boat slides a long way, and steers only while the propeller blows.
+sail -187.6 592 3 5
+sail -240 612 6.5 6
+sail -262 593 6.5 5
+sail -245 600 6.5 5
 reach 5 marker poles
-sail -215 592 3
+sail -215 592 4.5 5
 shot m16-poles
-sail -160 590 3
-sail -130 592 3
-sail -122 610 3
+sail -160 590 4.5 6
+sail -130 592 4.5 5
+sail -122 610 4.5 3
 reach 5 last reeds
-sail -104 600 4
+sail -104 600 5.5 3
 reach 5 bring the radios
-sail -150 596 6
-sail -183 591 4 stop
+sail -150 598 10 6
+sail -187 588 8 5
+hold space 3
 reach 8 go to lem
 shot m16-radios
 out

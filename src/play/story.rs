@@ -353,6 +353,8 @@ impl Told {
             "won" => self.end.or((t > number(1, 30.0)).then_some(false)),
             "lost" => self.end.map(|won| !won).or((t > number(1, 30.0)).then_some(false)),
             "sail" => match &now {
+                // With a pace for the airboat, which slides.
+                Some(n) if boat.is_some() && number(4, 0.0) > 0.0 => steer(pilot::slide(n, to, number(3, 5.0), number(4, 5.0)), 60.0),
                 Some(n) if boat.is_some() => steer(pilot::sail(n, to, number(3, 5.0), word(4) == "stop"), 150.0),
                 _ => Some(false),
             },
@@ -374,20 +376,69 @@ impl Told {
             "taxi" => now.map_or(Some(false), |n| {
                 // Not over those who cross in front of it, but nobody stops for soldiers who shoot.
                 let ahead = Vec2::new(n.yaw.sin(), n.yaw.cos());
-                let crosses = |p: &Man| {
+                let right = Vec2::new(-ahead.y, ahead.x);
+                // How far before it and to its right somebody on foot is.
+                let place = |p: &Man| {
                     let off = flat(p.at - n.at);
-                    let along = off.dot(ahead);
-                    !p.dead && p.seated.is_none() && (0.0..9.0).contains(&along) && (off - ahead * along).length() < 2.0
+                    (off.dot(ahead), off.dot(right))
                 };
-                if craft.is_none() && number(4, 5.0) < 10.0 && w.people.iter().any(crosses) {
-                    // The horn now and then, or somebody who stands about there would keep it for ever.
-                    let mut keys = vec![KeyCode::Space];
-                    if t % 3.0 > 2.8 {
-                        keys.push(KeyCode::KeyH);
+                let on_foot = w.people.iter().filter(|p| !p.dead && p.seated.is_none()).map(place);
+                let crosses =
+                    on_foot.filter(|(along, side)| (0.0..9.0).contains(along) && side.abs() < 2.0).min_by(|a, b| a.0.total_cmp(&b.0));
+                let (goal, mut to) = (to, to);
+                if craft.is_none() && number(4, 5.0) < 10.0 {
+                    // Up to six seconds for whoever crosses. Who sits or stands there for longer is passed: back a little, then round.
+                    let passes = play.quiet > 6.0;
+                    play.quiet = if passes || crosses.is_some() { play.quiet + w.dt } else { 0.0 };
+                    match crosses {
+                        Some(_) if !passes => {
+                            // The horn now and then.
+                            let mut keys = vec![KeyCode::Space];
+                            if t % 3.0 > 2.8 {
+                                keys.push(KeyCode::KeyH);
+                            }
+                            return steer((keys, false), 90.0);
+                        }
+                        _ if passes && play.quiet < 8.0 => return steer((vec![KeyCode::KeyS], false), 90.0),
+                        Some((along, side)) => {
+                            if along < w.car().map_or(2.4, |c| c.half.z) + 1.6 && side.abs() < 1.2 {
+                                // Still right before the bumper: back once more.
+                                play.quiet = 6.5;
+                                return steer((vec![KeyCode::Space], false), 90.0);
+                            }
+                            to = n.at.xz() + ahead * along + right * (side - 2.8 * if side < 0.0 { -1.0 } else { 1.0 });
+                        }
+                        None if play.quiet > 9.0 => play.quiet = 0.0,
+                        None => {}
                     }
-                    return steer((keys, false), 90.0);
                 }
-                steer(pilot::taxi(craft.is_some(), &n, to, number(3, 4.0), number(4, 5.0)), 90.0)
+                let (mut keys, mut there) = pilot::taxi(craft.is_some(), &n, to, number(3, 4.0), number(4, 5.0));
+                // Beside somebody is not where it was to go.
+                if to != goal {
+                    there = n.at.xz().distance(goal) < number(3, 4.0);
+                }
+                if craft.is_none() && !there {
+                    // Up against something it backs off for a moment, with the wheel the other way, and tries again.
+                    if play.part < 0.0 {
+                        play.part += w.dt;
+                        let turned = |k: &KeyCode| match k {
+                            KeyCode::KeyA => Some(KeyCode::KeyD),
+                            KeyCode::KeyD => Some(KeyCode::KeyA),
+                            _ => None,
+                        };
+                        keys = keys.iter().filter_map(turned).chain([KeyCode::KeyS]).collect();
+                    } else if n.along().abs() > 0.3 {
+                        play.part = 0.0;
+                    } else {
+                        play.part += w.dt;
+                        if play.part > 4.0 {
+                            play.part = -2.0;
+                            let ahead = w.me.at + Vec3::new(ahead.x, 0.0, ahead.y) * 2.5;
+                            play.say(w.clock.seconds, format!("stands at {:.1} and backs off; {}", n.at.xz(), w.hit(None, ahead)));
+                        }
+                    }
+                }
+                steer((keys, there), 90.0)
             }),
             "fly" | "land" => match (&now, craft) {
                 (Some(n), Some(c)) => {
@@ -426,6 +477,9 @@ impl Told {
             "board" => self.board(play, w, hands, word(1), number(2, 45.0)),
             // After somebody who may not notice: near enough not to lose them, too far off to be seen.
             "tail" => {
+                if first {
+                    play.trace.clear();
+                }
                 let marks = w.blips.0.iter().filter(|(k, _)| k.starts_with("missions/goal")).map(|(_, b)| flat(b.at));
                 let next = marks.min_by(|a, b| a.distance(w.at()).total_cmp(&b.distance(w.at())));
                 let far = next.map_or(0.0, |m| m.distance(w.at()));
@@ -439,8 +493,18 @@ impl Told {
                         play.drive(w, hands, them, 11.0, false);
                     }
                     (Some(_), _) if now.is_some() => hands.keys.push(KeyCode::Space),
-                    (Some(them), _) if far > number(1, 24.0) => {
-                        play.walk(w, hands, them, false, 1.0);
+                    // On foot in their steps, for they may cut across where the pavements go round the block.
+                    (Some(them), _) => {
+                        if play.trace.back().is_none_or(|last| last.distance(them) > 4.0) {
+                            play.trace.push_back(them);
+                        }
+                        if let Some(here) = play.trace.iter().rposition(|step| step.distance(w.at()) < 2.0) {
+                            play.trace.drain(..=here);
+                        }
+                        if far > number(1, 24.0) {
+                            let next = play.trace.front().copied().unwrap_or(them);
+                            play.walk(w, hands, next, far > number(1, 24.0) + 12.0, 1.0);
+                        }
                     }
                     _ => {}
                 }
@@ -465,21 +529,22 @@ impl Told {
             // Low behind somebody who comes to stand at this place, and asleep with them: `hush x z s`.
             "hush" => {
                 let guard = |p: &&Man| p.role == Role::Criminal && !p.dead;
+                let turned = |p: &&Man| {
+                    let off = w.at() - flat(p.at);
+                    Vec2::new(p.yaw.sin(), p.yaw.cos()).dot(off) < -0.55 * off.length()
+                };
                 if play.target.is_none() {
                     // Not before they have turned their back.
-                    let turned = |p: &&Man| {
-                        let off = w.at() - flat(p.at);
-                        Vec2::new(p.yaw.sin(), p.yaw.cos()).dot(off) < -0.5 * off.length()
-                    };
                     let mut there = w.people.iter().filter(guard).filter(|p| flat(p.at).distance(to) < 0.8);
                     play.target = there.find(turned).map(|p| p.id);
                 }
                 hands.keys.push(KeyCode::KeyC);
                 let them = w.people.iter().find(|p| Some(p.id) == play.target);
                 if let Some(them) = them.filter(|p| p.act != Act::Limp)
-                    && play.walk(w, hands, flat(them.at), false, 1.3)
+                    && play.walk(w, hands, flat(them.at), false, 1.45)
                     && play.look(w, hands, them.at + Vec3::Y * 1.2) < 0.3
-                    && t % 0.8 < 0.12
+                    && turned(&them)
+                    && t % 0.4 < 0.1
                 {
                     hands.keys.push(KeyCode::KeyV);
                 }

@@ -56,7 +56,7 @@
       "picks": [
         { "text": "Into the oven. Nobody owes you anything", "tag": "forgiven", "note": "There's a table before the shop now, and nobody pays for the soup.",
           "news": { "low-tide": "The Kettle Corner Shop has burnt its tab book. By noon there were eleven cakes on the step, and a new oven door." } },
-        { "text": "Ask those who can. Politely. And buy an oven", "tag": "collected", "pays": 50, "note": "The street has paid for an oven. There are flowers on it.",
+        { "text": "Ask those who can. And buy an oven", "tag": "collected", "pays": 50, "note": "The street has paid for an oven. There are flowers on it.",
           "news": { "low-tide": "If you once had a loaf from Hattie Quince and forgot to pay: she remembers, she isn't cross, and the oven costs nine thousand." } }
       ] },
     { "goal": "talk", "when": "forgiven", "with": ["hattie"], "radius": 7.0, "text": "Talk to Hattie.",

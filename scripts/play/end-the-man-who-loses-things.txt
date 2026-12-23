@@ -1,0 +1,45 @@
+# The Man Who Loses Things on foot: a grey hat to follow unseen along the avenue, and a teapot that nobody lost by mistake.
+wait 2
+tap backspace 3
+weather clear
+hour 15
+guard
+mission the-man-who-loses-things
+wait 2
+shot loses-start
+tap e
+reach 6 pavement on the avenue
+run 242.5 14 10
+run 215 14 20
+run 160 16 30
+run 148 17 15
+reach 6 follow the gentleman
+tail 22 put down behind him
+walk 62 17 30
+walk 61 28 20
+face 47 0.8 27.6 6
+shot loses-teapot
+reach 8 talk to the gentleman
+walk 51 26 20
+wait 1
+shot loses-tobin
+tap e
+reach 8 tell osric
+run 62 17 20
+run 160 16 40
+run 215 14 30
+run 236 14 20
+walk 238 16 10
+wait 1
+tap e
+until menu 30
+shot loses-choice
+choose chairs on
+reach 8 come for his teapot
+wait 1.5
+shot loses-tobin-came
+tap e
+won 35
+wait 3
+shot loses-paid
+state

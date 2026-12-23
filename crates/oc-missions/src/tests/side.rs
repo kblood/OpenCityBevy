@@ -287,3 +287,39 @@ fn a_stranger_who_cannot_stand_there_is_an_error() {
         assert!(file(side, person).is_err(), "{side} {person}");
     }
 }
+
+/// Sunniva stands at the foot of the light, and the talk with her was over while the player was still up in the lantern.
+#[test]
+fn nobody_is_talked_to_through_a_tower() {
+    let all = missions();
+    for (id, talk) in [("a-hundred-and-nine-steps", 5), ("fog-duty", 5)] {
+        let mut world = World::new(&all[id], WAYS[0]);
+        world.play_to(talk);
+        assert_eq!(world.run.goal, talk, "{id}");
+        world.play();
+        for skip in [false, true] {
+            (world.s.height, world.s.skip) = (22.9, skip);
+            for _ in 0..400 {
+                world.step();
+            }
+            assert_eq!(world.run.goal, talk, "{id}: from the lantern");
+            assert!(!world.run.in_scene(world.s.at), "{id}: and nothing to skip");
+        }
+        // The foot of the light lies a little higher than the street.
+        world.s.height = 2.6;
+        world.step();
+        world.step();
+        assert!(world.run.goal > talk || world.run.state == State::Won, "{id}: at the foot of it");
+    }
+}
+
+/// The ward's little car, the cake car and the bookmaker's car were motorbikes.
+#[test]
+fn what_is_called_a_car_has_four_wheels() {
+    const BIKES: [&str; 4] = ["basalt_roadster", "pip_commuter", "wisp_scooter", "drover_chopper"];
+    for (id, m) in missions() {
+        for c in m.cars.values().filter(|c| c.name.split(' ').any(|w| w == "car" || w == "van")) {
+            assert!(!BIKES.contains(&c.model.as_str()), "{id}: {} is a {}", c.name, c.model);
+        }
+    }
+}

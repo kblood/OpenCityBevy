@@ -23,8 +23,11 @@ shot m18b-truck
 laps 230 22 304.9 471 380 381.3 447 440 380 504 | hide the truck
 shot m18b-gone
 state
-drive 304.9 428 12 through 60
-taxi 290 420 4 6
+# In by the north side of the yard: people sit on the bench in the middle of its mouth.
+drive 304.9 415 12 through 60
+taxi 296 413 3 6
+taxi 285 413 4 6
+taxi 262 420 4 6
 taxi 246 424 4 6
 taxi 246 431.5 2 2.5
 hold space 2

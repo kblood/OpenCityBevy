@@ -1,0 +1,58 @@
+# The Bell: out in Barnaby's boat to where the old ferry lies, down to her door, along her side to the bow, and home with it.
+wait 2
+tap backspace 3
+weather clear
+hour 11
+guard
+mission the-bell
+wait 2
+shot bell-start
+tap e
+reach 6 take barnaby's boat
+run 608.5 68 20
+run 608.5 55.2 20
+run 648 55 25
+swim 655 0 67 4 40
+board harbour_rib 60
+reach 6 sail out
+sail 786 92 14
+sail 800 92 5 stop
+reach 10 dive. barnaby
+state
+out
+swim 806 -9.1 96 2 40
+wait 0.5
+shot bell-door
+reach 4 find the bell
+state
+# Up for air in between: it is twenty-five metres, and quick swimming takes more of it.
+hold space 6
+swim 806 0 118 2.5 40
+wait 3
+swim 806 -9.1 121 2 40
+wait 0.5
+shot bell-found
+reach 4 bring barnaby the bell
+hold space 6
+state
+swim 802 0 95 4 60
+board harbour_rib 60
+sail 676 74 12
+sail 660 66 6 stop
+out
+swim 647.5 0 57.4 1.2 40
+hold space 1.5
+wait 2
+state
+walk 645 55 15
+run 612 55 20
+run 608.5 57 15
+run 608.5 68 20
+run 607.8 83 20
+wait 1
+shot bell-quay
+tap e
+won 40
+wait 3
+shot bell-paid
+state

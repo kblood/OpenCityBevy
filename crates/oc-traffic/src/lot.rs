@@ -160,15 +160,22 @@ pub struct Bay {
     off: f32,
 }
 
+/// Why no car drives into a car park: nothing leads in from a street, no lane with room to slow down runs past its front, or it is
+/// too small for the bends to a bay.
+pub const NO_WAY_IN: &str = "no way in";
+pub const NO_LANE: &str = "no lane at its front";
+pub const NO_BAY: &str = "no bay that one bend leads into";
+
 /// The car parks of the city that cars can use.
 pub fn places(graph: &Graph) -> Vec<Place> {
-    oc_city::fill::lots().iter().filter_map(|l| Place::new(l, graph)).collect()
+    oc_city::fill::lots().iter().filter_map(|l| Place::new(l, graph).ok()).collect()
 }
 
 impl Place {
-    pub fn new(lot: &Lot, graph: &Graph) -> Option<Place> {
+    /// An error says why no car can use it.
+    pub fn new(lot: &Lot, graph: &Graph) -> Result<Place, &'static str> {
         if lot.kind != Cars || lot.drive <= 0.0 {
-            return None;
+            return Err(NO_WAY_IN);
         }
         let at = |u: f32, v: f32| Vec2::from(lot.at(u, v));
         let (mouth, into) = (at(0.0, -lot.deep / 2.0), at(0.0, 1.0) - at(0.0, 0.0));
@@ -185,7 +192,7 @@ impl Place {
             (straight && fits).then_some((d, n, s, way))
         };
         let near = graph.edges.iter().enumerate().filter_map(lane).min_by(|a, b| a.0.total_cmp(&b.0));
-        let (d, lane, s, way) = near?;
+        let (d, lane, s, way) = near.ok_or(NO_LANE)?;
         let (middle, right) = (at(0.0, 0.0), at(1.0, 0.0) - at(0.0, 0.0));
         let bays = lot.bays().into_iter().map(|(p, _)| {
             let to = Vec2::from(p) - middle;
@@ -194,7 +201,7 @@ impl Place {
         let aisle = lot.lanes()[0];
         let bays: Vec<Vec2> = bays.filter(|b| (b.y - aisle).abs() < 7.0 && b.x.abs() >= 2.0 * TIGHT).collect();
         let place = Place { lot: *lot, lane, s, corner: mouth - into * d, way, into, pavement: d - lot.drive, bays };
-        (!place.bays.is_empty()).then_some(place)
+        if place.bays.is_empty() { Err(NO_BAY) } else { Ok(place) }
     }
     /// Somebody who drives there may still make up their mind to turn in.
     pub fn comes(&self, lane: usize, s: f32) -> bool {

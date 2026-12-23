@@ -32,8 +32,9 @@ tap e
 wait 1
 shot fog-lamp
 reach 22 go down to sunniva
+# By the stairs: from up here nobody can be talked to.
 tap e
-wait 1.5
+wait 1
 walk 1090.5 -638 15
 wait 1
 shot fog-foot

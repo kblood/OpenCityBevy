@@ -20,7 +20,7 @@
     "groom": { "name": "the groom", "seed": 6198, "at": [116.0, -409.0], "yaw": 1.5708, "does": "flees", "from": 3 }
   },
   "cars": {
-    "pip": { "name": "the cake car", "model": "pip_commuter", "paint": "#f0d9c8", "at": [-226.0, 215.6], "yaw": 1.5708 }
+    "pip": { "name": "the cake car", "model": "bobbin_city", "paint": "#f0d9c8", "at": [-226.0, 215.6], "yaw": 1.5708 }
   },
   "goals": [
     { "goal": "enter", "car": "pip", "needs": ["tove"], "text": "Get into the cake car. The cake is already in." },

@@ -335,20 +335,22 @@ pub(super) fn burn(
     }
 }
 
-/// Takes wrecks and empty broken cars away while nobody looks.
+/// Takes wrecks and empty broken cars away while nobody looks and no tow truck comes for them.
 pub(super) fn tow(
     mut commands: Commands,
     clock: Res<Clock>,
     view: Option<Res<View>>,
     player: Query<&Body, With<Player>>,
+    mut fetched: MessageReader<Fetched>,
     mut cars: Query<(Entity, &Body, &Vehicle, &Damage, &mut Track, &Owner)>,
 ) {
+    let fetched: Vec<Entity> = fetched.read().map(|f| f.car).collect();
     let (Some(view), Ok(player)) = (view, player.single()) else { return };
     for (id, body, car, damage, mut track, owner) in &mut cars {
         if owner.0 != VEHICLES || !(track.left || damage.dead()) {
             continue;
         }
-        track.unseen = if seen(&view, body.at) { 0.0 } else { track.unseen + clock.dt };
+        track.unseen = if seen(&view, body.at) || fetched.contains(&id) { 0.0 } else { track.unseen + clock.dt };
         let stays = if damage.stage == Stage::Wreck { WRECK_STAYS } else { CAR_STAYS };
         let empty = car.seats.iter().all(Option::is_none);
         let kept = damage.stage != Stage::Wreck && matches!(car.keeper, Keeper::Player | Keeper::Story);

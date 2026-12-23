@@ -19,9 +19,8 @@ walk -358 -208 20
 grip c
 walk -375.2 -208 40
 walk -375.2 -211 10
-walk -378 -210.8 10
 shot m15-yard
-# He comes out to telephone with his back to the fence.
+# He comes out to telephone with his back to the fence, for a quarter of a minute.
 hush -371.2 -211.7 120
 shot m15-asleep
 grip off

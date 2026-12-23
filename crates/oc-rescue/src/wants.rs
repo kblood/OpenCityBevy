@@ -86,6 +86,13 @@ pub struct StepAside {
     pub to: Vec3,
 }
 
+/// A tow truck is on its way to this car or at work on it. Written in every frame until the car hangs on it, or the truck gives up, is
+/// lost, or takes too long. **Core** tells the vehicles, which leave the car there meanwhile.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Fetches {
+    pub car: Entity,
+}
+
 /// Something for the radio to say.
 #[derive(Message, Clone, Debug)]
 pub struct News(pub String);

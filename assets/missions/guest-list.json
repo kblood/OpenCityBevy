@@ -58,7 +58,7 @@
         "Remy: Forty-one guests, on that?",
         "Iona: Most of them are only invited so that they can be told it's full."
       ] },
-    { "goal": "choice", "ask": "How do you come aboard, and get off again?", "text": "Decide how you come aboard.",
+    { "goal": "choice", "ask": "How do you come aboard?", "text": "Decide how you come aboard.",
       "picks": [
         { "text": "From below", "tag": "below", "note": "Out on a jet ski, and under the lights with one breath." },
         { "text": "From above", "tag": "above", "pays": -150, "note": "Birdie's seaplane lands beside the party. Her fuel is on your invoice." }

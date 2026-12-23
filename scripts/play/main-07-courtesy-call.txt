@@ -10,7 +10,11 @@ wait 2
 shot m07-start
 tap e
 reach 6 take the bag
-run -150.2 -77.5 90
+# Over the open ground behind the lock-ups: the pavements lead a long way round the block.
+run -112 -118 30
+run -134 -117 30
+run -142 -97 30
+run -150.2 -77.5 30
 shot m07-gap
 prowl lock-ups/heart
 shot m07-bag

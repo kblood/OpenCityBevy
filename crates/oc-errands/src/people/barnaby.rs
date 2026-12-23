@@ -103,6 +103,42 @@ pub static SCENES: &[Scene] = &[
         ],
         folk: &[],
     },
+    // The old ferry on the bed of the bay, her bow to the south, sunk in to the waterline. The divers' way leads along her side.
+    Scene {
+        id: "old-ferry",
+        when: During("the-bell", 2, 5),
+        at: [808.0, 108.0],
+        bricks: &[
+            brick(809.5, 98.0, -8.4, [4.0, 1.8, 9.0], FERRY).airy(),
+            brick(809.5, 107.0, -8.4, [4.0, 1.8, 9.0], FERRY).airy(),
+            brick(809.5, 116.0, -8.4, [4.0, 1.8, 9.0], FERRY).airy(),
+            brick(809.5, 120.5, -8.4, [2.82, 1.78, 2.82], FERRY).airy().turned(std::f32::consts::FRAC_PI_4),
+            // The wheelhouse: the timetable on its door, a window beside it, the funnel behind.
+            brick(809.4, 96.0, -6.6, [3.4, 2.3, 3.6], PALE).airy(),
+            brick(809.4, 96.0, -4.3, [3.8, 0.15, 4.0], DARK).airy(),
+            brick(807.68, 96.0, -6.6, [0.08, 1.95, 0.9], WOOD).airy(),
+            brick(807.62, 96.0, -5.6, [0.05, 0.6, 0.45], PALE).airy(),
+            brick(807.68, 97.2, -5.6, [0.06, 0.7, 0.8], DARK).airy(),
+            brick(809.5, 99.6, -6.6, [1.1, 2.2, 1.1], ROPE).airy(),
+            // A rail, and what the bell hangs from.
+            brick(807.6, 107.0, -5.7, [0.08, 0.08, 9.0], STEEL).airy(),
+            brick(807.6, 102.6, -6.6, [0.08, 0.9, 0.08], STEEL).airy(),
+            brick(807.6, 111.4, -6.6, [0.08, 0.9, 0.08], STEEL).airy(),
+            brick(808.6, 121.0, -6.6, [0.16, 1.9, 0.16], WOOD).airy(),
+            brick(807.7, 121.0, -4.7, [2.0, 0.14, 0.16], WOOD).airy(),
+        ],
+        folk: &[],
+    },
+    Scene {
+        id: "ferry-bell",
+        when: During("the-bell", 2, 4),
+        at: [806.9, 121.0],
+        bricks: &[
+            brick(806.9, 121.0, -5.22, [0.42, 0.52, 0.42], 0x5f8f74).airy(),
+            brick(806.9, 121.0, -5.34, [0.56, 0.12, 0.56], 0x5f8f74).airy(),
+        ],
+        folk: &[],
+    },
     Scene {
         id: "the-bell",
         when: After("the-bell"),

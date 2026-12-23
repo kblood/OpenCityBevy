@@ -50,6 +50,7 @@ impl Plugin for RescuePlugin {
             units::dispatch,
             units::plan,
             (care::work, hose::work, haul::work),
+            haul::fetches,
             crew::act,
             crew::duty_medic,
             crew::treat,
@@ -64,6 +65,7 @@ impl Plugin for RescuePlugin {
             .add_message::<wants::Water>()
             .add_message::<wants::Shove>()
             .add_message::<wants::StepAside>()
+            .add_message::<wants::Fetches>()
             .add_message::<wants::News>()
             .add_systems(
                 Update,

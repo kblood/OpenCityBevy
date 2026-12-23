@@ -17,7 +17,7 @@
 //! - `drive x z [speed] [through] [s at most]`, `steal parked|driven|model [n]`, `out`, `dive`
 //! - `meet [s]`: up to the nearest person in the street, until E would speak to them; `hitch [s]`: asks drivers who stand for a
 //!   ride until one takes the player along
-//! - `fight role n seconds`, `fire seconds [left|right|ahead]`
+//! - `fight role n seconds [marked]` (only those whom the map marks as enemies), `fire seconds [left|right|ahead]`
 //! - `near model metres [parked|driven]`: sets the player down with a look at the nearest of these vehicles (`army_heli`, `roadblock` and `soldier` too,
 //!   `police:model` only if it is theirs, and `rescue:model` only if it was sent to help), `gaze model
 //!   seconds`: keeps looking at it, `flee metres`: sets the player down that far off or further, under a roof
@@ -81,11 +81,12 @@
 //!   front; with `on` it is also well when the time is over
 //! - `reach s text`: waits until the goal line has this text; `onto s text` does meanwhile what the map asks, and `hop s text` sets the
 //!   car down shortly before each goal; `alongside s text` is `onto` in a boat that comes to rest 15 m off
-//! - `board model [s]`: up to that car, boat or aircraft and in; `sail x z [near] [stop]`; `air-unit x z [s]`: sails on towards there
-//!   and looks round at the police's helicopter until it is in the picture; `swim x y z [near]`, `y` under -4 dives
+//! - `board model [s]`: up to that car, boat or aircraft and in; `sail x z [near] [stop|speed]`, with a speed for the airboat, which
+//!   slides; `air-unit x z [s]`: sails on towards there and looks round at the police's helicopter until it is in the picture;
+//!   `swim x y z [near]`, `y` under -4 dives
 //! - `taxi x z [near] [speed]` (cars too, where no road goes), `fly x y z [near]` (takes off by itself), `land x z degrees`: a plane or a helicopter with the keys
-//! - `tail metres text`: that far behind the one of the present goal, until the goal says the text; in a car it is set down behind
-//!   theirs when it falls back
+//! - `tail metres text`: that far behind the one of the present goal, until the goal says the text, on foot in their steps; in a car it
+//!   is set down behind theirs when it falls back
 //! - `trail s metres text`: the same in a car with nothing but its keys, never set down, however far it falls back
 //! - `behind x z [s]`: waits until no one of the mission looks that way, and runs there
 //! - `hush x z [s]`: waits low until a guard of a hideout stands there with their back to the player, and puts them to sleep
@@ -252,6 +253,14 @@ fn free_side(at: Vec2, ahead: Vec2, half: f32, block: (Vec2, f32), others: &[(Ve
     })
 }
 
+/// What a driver makes of a parked car they would only just touch: nothing to wait for, but this much to keep to the other side, + is to
+/// the right. `None` when it is well clear, or so much in the way that one has to go round it. `aside` is how far to the right it stands,
+/// `sum` half of both cars' widths.
+fn squeeze(aside: f32, sum: f32) -> Option<f32> {
+    let over = sum + 0.35 - aside.abs();
+    (over > 0.0 && over < 0.7).then_some(-over * aside.signum())
+}
+
 struct World<'a> {
     game: &'a Game,
     clock: Clock,
@@ -377,9 +386,14 @@ struct Play {
     round: Option<(Entity, f32, f32)>,
     /// Which car it tried to get round last, how many times on end, and on which side.
     tried: Option<(Entity, u8, f32)>,
+    /// The bike of the present step, its speed, and how often one came off it; and whether one is off it now.
+    ride: Option<(Entity, f32, u8)>,
+    off: bool,
     /// What the player's car has just run into, and where: the log tells more about it a moment later.
     crash: Option<(Option<Entity>, Vec3)>,
     target: Option<Entity>,
+    /// Where somebody went whom `tail` follows on foot.
+    trace: VecDeque<Vec2>,
     /// What `tip` hit last: `tipped` in `near`, `gaze`, `beside` and `tip`.
     tipped: Option<Entity>,
     /// Set down before a goal instead of driving all the way, and where to.
@@ -612,6 +626,8 @@ impl Play {
         // The nearest person in the way; for them one always brakes.
         let mut soul = 99.0f32;
         let manned = |car: Entity| w.people.iter().any(|m| !m.dead && m.seated.is_some_and(|s| s.car == car));
+        // How far to keep to the left and to the right of the lane's middle for parked cars that one would scrape along.
+        let (mut to_left, mut to_right) = (0.0f32, 0.0f32);
         let bodies = w
             .cars
             .iter()
@@ -621,6 +637,17 @@ impl Play {
         for (at, half, id, walks) in bodies {
             let d = flat(at) - pose.at;
             let along = d.dot(ahead);
+            if !walks && along > -half && along < 18.0 && (at.y - car.at.y).abs() < 2.0 {
+                let parked = w.cars.iter().any(|c| c.id == id && c.velocity.length() < 0.3 && c.motion != Motion::Guided) && !manned(id);
+                let keep = squeeze(d.dot(Vec2::new(-ahead.y, ahead.x)), car.half.x + half).filter(|_| parked);
+                if let Some(keep) = keep {
+                    (to_left, to_right) = (to_left.min(keep), to_right.max(keep));
+                    // Close by and still in the way, it is one to go round like any other.
+                    if keep.abs() < 0.4 || along - car.half.z - half > 2.0 {
+                        continue;
+                    }
+                }
+            }
             if along > 0.0 && (d - ahead * along).length() < car.half.x + half + 0.1 && (at.y - car.at.y).abs() < 2.0 {
                 let free = along - car.half.z - half;
                 if walks {
@@ -703,7 +730,11 @@ impl Play {
                 _ => self.round = None,
             }
         }
-        let feet = feet.unwrap_or_else(|| self.driver.step(pose, pace, gap, stop, w.dt));
+        // Who takes themselves to be too far to one side steers to the other.
+        let keep = to_left + to_right;
+        let aside = Pose { at: pose.at - Vec2::new(-ahead.y, ahead.x) * keep, ..pose };
+        let pace = if keep.abs() > 0.4 { pace.min(9.0) } else { pace };
+        let feet = feet.unwrap_or_else(|| self.driver.step(aside, pace, gap, stop, w.dt));
         // Keys are down or up: what the pedals want in between becomes short presses.
         self.steer = (self.steer + feet.steer).clamp(-1.0, 1.0);
         self.gas = (self.gas + feet.drive).clamp(-1.0, 1.0);
@@ -719,6 +750,34 @@ impl Play {
             hands.keys.push(KeyCode::Space);
         }
         false
+    }
+
+    /// Whoever comes off a bike gets up and on it again, as a player does, up to three times in a step. True while they do.
+    fn mounts(&mut self, w: &World, hands: &mut Hands) -> bool {
+        if let Some(car) = w.car() {
+            let (was, times) = self.ride.map_or((0.0, 0), |r| (r.1, r.2));
+            // The bike itself may stand still a moment before its rider is off it.
+            let speed = car.velocity.length().max(was - 8.0 * w.dt);
+            self.ride = (car.half.x < 0.6).then_some((car.id, speed, times));
+            self.off = false;
+            return false;
+        }
+        let there = |id: Entity| w.cars.iter().any(|c| c.id == id);
+        let Some((bike, speed, times)) = self.ride.filter(|r| w.me.health > 0.0 && self.setbacks == self.before && there(r.0)) else {
+            self.off = false;
+            return false;
+        };
+        // Who gets off by themselves has stopped before.
+        if !self.off && speed > 2.5 && times < 3 {
+            (self.off, self.ride) = (true, Some((bike, 0.0, times + 1)));
+            let far = |c: &Wagon| c.at.distance(w.me.at);
+            let by = w.cars.iter().filter(|c| c.id != bike && far(c) < 5.0).min_by(|a, b| far(a).total_cmp(&far(b)));
+            self.say(w.clock.seconds, format!("came off the bike at {:.0}; {}", w.at(), w.hit(by.map(|c| c.id), w.me.at)));
+        }
+        if self.off {
+            self.enter(w, hands, bike);
+        }
+        self.off
     }
 
     /// Walks to a car and gets in; true when inside.
@@ -761,6 +820,20 @@ impl Play {
             hands.keys.push(KeyCode::KeyF);
         }
         false
+    }
+
+    /// How far to the right of the line to a foe somebody stands who has nothing to do with it: Pruitt's people beside the transmitter,
+    /// of whom one pellet makes five enemies.
+    fn stands_by(w: &World, foe: &Man) -> Option<f32> {
+        let way = flat(foe.at) - w.at();
+        let (far, ahead) = (way.length(), way.normalize_or(Vec2::Y));
+        let place = |p: &Man| {
+            let off = flat(p.at) - w.at();
+            (off.dot(ahead), off.dot(Vec2::new(-ahead.y, ahead.x)))
+        };
+        let ours = w.people.iter().filter(|p| p.role == Role::Criminal && !p.dead).map(place);
+        let near = ours.filter(|(along, side)| (0.3..far + 8.0).contains(along) && side.abs() < 0.7 + along * 0.08);
+        near.min_by(|a, b| a.0.total_cmp(&b.0)).map(|p| p.1)
     }
 
     /// Aims at somebody and shoots; goes nearer when the line is not free. True when they are down for good.
@@ -809,6 +882,17 @@ impl Play {
             );
         }
         hands.buttons.push(MouseButton::Right);
+        if w.goal.text.contains("transmitter")
+            && let Some(side) = Play::stands_by(w, foe)
+        {
+            // A step aside until the line is free, and past them when there is no room for it.
+            if self.t % 6.0 < 4.0 {
+                hands.keys.push(if side > 0.0 { KeyCode::KeyA } else { KeyCode::KeyD });
+            } else {
+                self.walk(w, hands, flat(foe.at), true, 1.0);
+            }
+            return false;
+        }
         if off < 0.02 + 0.25 / far.max(1.0) && w.held.aiming && (w.held.weapon == "smg" || self.t % 0.3 < 0.1) {
             hands.buttons.push(MouseButton::Left);
         }
@@ -875,6 +959,20 @@ impl Play {
             if self.t % 4.0 < w.dt {
                 let them = w.people.iter().find(|p| Some(p.id) == who);
                 self.say(w.clock.seconds, format!("foe at {foe:.0}: {:?}", them.map(|p| (flat(p.at).round(), p.act, p.health))));
+            }
+            // Beside whom it keeps from harm there, until somebody comes near or takes aim: nobody runs out among the others for it.
+            if let Some(mark) = place.filter(|_| says(&["transmitter"])) {
+                let them = w.people.iter().find(|p| Some(p.id) == who);
+                let far =
+                    them.is_none_or(|p| flat(p.at).distance(mark) > 16.0 && !matches!(p.act, Act::Aim(_) | Act::Fire(_) | Act::Reload));
+                if far {
+                    if self.walk(w, hands, mark, true, 2.5)
+                        && let Some(them) = them
+                    {
+                        self.look(w, hands, them.at + Vec3::Y * 1.2);
+                    }
+                    return;
+                }
             }
             match who {
                 Some(who) if w.at().distance(foe) < 55.0 => _ = self.attack(w, hands, who),
@@ -1326,6 +1424,7 @@ fn act(
         play.say(now, format!("> {line}"));
         (play.part, play.quiet, play.target, play.line, play.before) = (0.0, 0.0, None, Vec::new(), play.setbacks);
         play.driver = Driver::default();
+        (play.ride, play.off) = (None, false);
         play.since = now;
     }
     let dt = play.step;
@@ -1372,7 +1471,11 @@ fn act(
     let to = Vec2::new(number(1, 0.0), number(2, 0.0));
     let tipped = play.tipped;
     let named = |c: &Wagon, name: &str| if name == "tipped" { tipped == Some(c.id) } else { c.is(name) };
+    let drives = matches!(word(0), "drive" | "taxi" | "tail" | "trail" | "laps" | "onto" | "hop");
+    let mounts = drives && play.mounts(&w, &mut hands);
     match word(0) {
+        // For as long as a drive may take.
+        _ if mounts => done = (t > 300.0).then_some(false),
         "" | "#" => done = Some(true),
         "wait" => done = (t >= number(1, 1.0)).then_some(true),
         "log" => done = Some(true),
@@ -1517,6 +1620,9 @@ fn act(
             done = (t > number(4, 1.0)).then_some(true);
         }
         "expect" => {
+            if first {
+                play.part = 0.0;
+            }
             let (so, most) = if word(1) == "passed" {
                 let near = prowl::stands(&look.folk, Vec2::new(number(2, 0.0), number(3, 0.0)));
                 if near {
@@ -1696,7 +1802,9 @@ fn act(
                 if play.target.take().is_some() {
                     play.part += 1.0;
                 }
-                let near = w.people.iter().filter(|p| p.role == wanted && !p.dead && p.seated.is_none());
+                let foes = || w.blips.0.values().filter(|b| b.icon == BlipIcon::Enemy);
+                let marked = |p: &&Man| word(4) != "marked" || foes().any(|b| flat(b.at).distance(flat(p.at)) < 1.5);
+                let near = w.people.iter().filter(|p| p.role == wanted && !p.dead && p.seated.is_none()).filter(marked);
                 play.target = near.min_by(|a, b| a.at.distance(w.me.at).total_cmp(&b.at.distance(w.me.at))).map(|p| p.id);
             }
             if let Some(who) = play.target {
@@ -2771,6 +2879,8 @@ impl Plugin for PlayPlugin {
                 road_at: 0.0,
                 held_up: (Vec2::ZERO, 0.0),
                 tried: None,
+                ride: None,
+                off: false,
                 steer: 0.0,
                 behind: 0.0,
                 crash: None,
@@ -2783,6 +2893,7 @@ impl Plugin for PlayPlugin {
                 round: None,
                 gas: 0.0,
                 target: None,
+                trace: VecDeque::new(),
                 tipped: None,
                 part: 0.0,
                 quiet: 0.0,
@@ -2882,6 +2993,14 @@ mod tests {
         laps.0.lock().unwrap().now = vec![("think", 1.0), ("show", 2.0)];
         laps.begin();
         assert_eq!(laps.mean(), " think 2.000 show 1.000");
+    }
+
+    #[test]
+    fn a_parked_car_is_passed_with_a_little_more_room() {
+        assert_eq!((squeeze(2.4, 1.9), squeeze(-2.4, 1.9)), (None, None), "well clear");
+        assert!(squeeze(2.0, 1.9).is_some_and(|k| (k + 0.25).abs() < 0.01), "to the left of one at the right");
+        assert!(squeeze(-1.7, 1.9).is_some_and(|k| (k - 0.55).abs() < 0.01), "and the other way about");
+        assert_eq!(squeeze(0.5, 1.9), None, "in the middle of the road one goes round it");
     }
 
     #[test]

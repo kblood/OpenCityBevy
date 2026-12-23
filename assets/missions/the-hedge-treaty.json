@@ -47,11 +47,11 @@
         "Remy: What do you want to do?",
         "Mrs Olander: I should like it to be last year. ... Fetch him. No. He's coming. How's my hair?"
       ] },
-    { "goal": "choice", "ask": "How shall they live side by side?", "text": "Emeric and Mrs Olander both look at you.",
+    { "goal": "choice", "ask": "How do they live side by side?", "text": "Emeric and Mrs Olander both look at you.",
       "picks": [
-        { "text": "A bench between them, and a new hedge behind it", "tag": "bench", "note": "There's a bench between the two houses, and somebody's planted something.",
+        { "text": "A bench between them, and a new hedge", "tag": "bench", "note": "There's a bench between the two houses, and somebody's planted something.",
           "news": { "rustline": "In Midrise two neighbours have planted a hedge for two hundred starlings. The starlings have been to look at it. They have notes." } },
-        { "text": "A good high fence, with a small door in it", "tag": "fence", "note": "There's a new fence in Midrise. The door in it is never shut.",
+        { "text": "A high fence, with a small door in it", "tag": "fence", "note": "There's a new fence in Midrise. The door in it is never shut.",
           "news": { "rustline": "A new fence in Midrise keeps two neighbours properly apart. They were seen painting it, both on the same side." } }
       ] },
     { "goal": "talk", "when": "bench", "with": ["emeric_b", "olander"], "radius": 8.0, "text": "Listen to the two of them.",

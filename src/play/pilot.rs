@@ -27,7 +27,7 @@ impl Now {
     fn left(&self) -> Vec2 {
         Vec2::new(self.yaw.cos(), -self.yaw.sin())
     }
-    fn along(&self) -> f32 {
+    pub(super) fn along(&self) -> f32 {
         self.velocity.xz().dot(self.ahead())
     }
     /// How far to the left a way lies.
@@ -67,6 +67,24 @@ pub fn sail(n: &Now, to: Vec2, near: f32, stop: bool) -> (Keys, bool) {
     // Slower round sharp corners, and in time before the end.
     let most = if off.abs() > 0.9 { 4.0 } else { 40.0f32 }.min(if stop { (2.4 * (far - near * 0.4).max(0.0)).sqrt() + 0.8 } else { 40.0 });
     hold(&mut keys, along, most, 0.6, KeyCode::KeyW, KeyCode::KeyS);
+    (keys, false)
+}
+
+/// There at a pace by a boat that slides, as the airboat does: it steers only while its propeller blows, and goes on sideways for a
+/// long time. So the bow points to where the push has to go, and not to the place itself.
+pub fn slide(n: &Now, to: Vec2, near: f32, pace: f32) -> (Keys, bool) {
+    let mut keys = Keys::new();
+    let way = to - n.at.xz();
+    if way.length() < near {
+        return (keys, true);
+    }
+    let way = way.normalize();
+    let lacks = way * pace - n.velocity.xz();
+    let off = n.off(lacks + way * 6.0);
+    hold(&mut keys, 0.0, off, 0.05, KeyCode::KeyA, KeyCode::KeyD);
+    if lacks.dot(n.ahead()) > 0.5 || off.abs() > 1.0 {
+        keys.push(KeyCode::KeyW);
+    }
     (keys, false)
 }
 
@@ -259,6 +277,48 @@ mod tests {
         assert!(f.slowest > 11.5, "slowest {}", f.slowest);
         assert!((c.at.x + 900.0).abs() < 9.0 && c.at.z.abs() < 190.0, "stands at {}", c.at);
         assert!(f.t < 330.0, "{} s", f.t);
+    }
+
+    /// Mission 16 with the keys, by the script's own places and paces.
+    #[test]
+    fn the_airboat_stays_on_the_lake() {
+        use oc_water::{
+            boat::{self, Boat, Helm, Model},
+            water::{LAKE, LAKE_RADII, Sea},
+        };
+        let m = Model::read(include_str!("../../assets/boats/reed_airboat.json")).unwrap();
+        let wind = Vec2::new(2.0, 1.0);
+        let mut b = Boat::new(Vec2::new(-187.6, 577.2), 0.0, &Sea::new(0.0, wind, 0.0));
+        let (mut steps, mut news) = (0u32, Vec::new());
+        let script = include_str!("../../scripts/play/main-16-shallow-end.txt");
+        let ways: Vec<Vec<f32>> = script
+            .lines()
+            .filter_map(|l| l.strip_prefix("sail "))
+            .map(|l| l.split_whitespace().map(|n| n.parse().unwrap()).collect())
+            .collect();
+        assert_eq!(ways.len(), 11);
+        for way in ways {
+            let end = steps + 40 * 120;
+            loop {
+                let (at, velocity) = (b.at, b.velocity);
+                let (keys, there) =
+                    slide(&Now { at, yaw: b.yaw, velocity, height: 0.0, roll: 0.0, lift: 0.0 }, Vec2::new(way[0], way[1]), way[2], way[3]);
+                if there {
+                    break;
+                }
+                assert!(steps < end, "not at {way:?}: {at}, {velocity}");
+                let both = |a: KeyCode, b: KeyCode| f32::from(keys.contains(&a)) - f32::from(keys.contains(&b));
+                let helm = Helm { drive: both(KeyCode::KeyW, KeyCode::KeyS), steer: both(KeyCode::KeyA, KeyCode::KeyD), brake: false };
+                for _ in 0..4 {
+                    let sea = Sea::new(f64::from(steps) * f64::from(boat::STEP), wind, 0.0);
+                    b.step(&m, &helm, [true, false, false, false], &sea, &mut news);
+                    steps += 1;
+                }
+                let part = (b.at.xz() - LAKE) / LAKE_RADII;
+                assert!(part.length() < 1.0, "ashore at {} on the way to {way:?}", b.at);
+            }
+        }
+        assert!(b.velocity.length() < 8.0 && steps < 130 * 120, "{} m/s after {steps} steps", b.velocity.length());
     }
 
     #[test]

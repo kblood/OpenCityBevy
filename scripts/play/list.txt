@@ -208,3 +208,10 @@ play/end-frogs-approximately.txt 440
 play/end-ghost-of-number-four.txt 440
 play/end-one-look-at-the-sea.txt 440
 play/end-corner-courier.txt 440
+play/end-buoy-and-bay.txt 600
+play/end-the-man-who-loses-things.txt 440
+play/end-boots-and-ninth.txt 600
+play/end-the-bell.txt 440
+play/end-what-the-nephew-owes.txt 440
+play/end-check-out.txt 440
+play/end-both-feet.txt 600

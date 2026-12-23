@@ -10,14 +10,14 @@ The parks, courts and car parks of [CITY-FILL.md](CITY-FILL.md) are used by the 
 | Games on the courts by day | The places of `oc-citylife`: a cap for all of them together, the nearest first, passers-by join in, rain empties them. Its beach volleyball follows from the time alone. | The courts near the player as places, with a tennis rally, shots at the hoop and a kick-about told by the time in the same way. |
 | Cars turn into the car parks and out | The traffic of `oc-traffic`: a car that its driver left stays until nobody looks, and at most six of them. The parked cars of `oc-economy` keep 4.5 m from any car that stands. | A car on the way past turns right into the car park, takes a free bay, and its driver walks off. Another comes out of a bay that nobody sees and joins the lane. |
 
-26 of the 37 car parks have a lane at their mouth, all of them on the right hand, so nobody crosses the oncoming traffic. The others lie
-behind houses or yards and keep only their parked cars.
+Cars drive into 19 of the 37 car parks and out again, always to the right, so nobody crosses the oncoming traffic. The other 18 keep only
+their parked cars; [The car parks](#the-car-parks) says why.
 
 ## The walks
 
 `oc_city::fill::walks` gives the paths of the parks, woods and gardens and the lanes of the car parks that have a way in. `tie` in
 `oc-people` joins each mouth to the nearest pavement it reaches in a straight line without a road, a fence or a tree between; a path that
-reaches none is left out. 29 of the 40 parks, woods and gardens and 25 of the 29 car parks with a lane are joined. The others lie
+reaches none is left out. 29 of the 40 parks, woods and gardens and 25 of the 29 car parks with a way in are joined. The others lie
 behind houses.
 
 ## The games
@@ -45,9 +45,19 @@ down for a metre of its lane, and `lane_free` tells whether somebody may come in
   bicycles, thieves and cars with somebody beside the driver do not park.
 - **Sirens.** A car that hears one forgets the car park and lets it past like any other. Nobody drives out while one is within 90 m.
 - **Bays.** Only those that one bend leads into from the first lane inside. Those next to the way in are too near for that, and in the
-  smallest car parks that is all of them.
+  car parks 20 m wide that is all of them.
+
+| Car parks | How many | Which are left out there (x, z), and why |
+| --- | --- | --- |
+| All | 37 | |
+| With a way in from a street or a yard | 29 | 8 lie shut in behind houses: -530,-547; -123,-490; -222,-366; -166,-61; 377,454; 540,153; 549,479; -450,-353 |
+| At a lane with room to slow down | 24 | 4 open onto a yard inside their block: -242,268; 310,-251; 375,-255; 358,312. The way into -571,-26 is 13 m behind a junction, and a car needs 20 m |
+| With a bay that a car can reach and leave | 19 | 5 are only 20 m wide: -424,-473; -37,-47; 132,47; 70,233; -336,-390 |
+
+In three of the 19, all 22.5 m wide, only the smallest car gets round the bend to a bay: -329,-322; -371,235; 185,150. The larger ones
+that stand there at first can leave. This is as it is meant to be: a car drives in only where it touches no hedge on the way. The test `cars_use_these_car_parks` in `src/join/fill.rs` counts all this with the game's own rule.
 
 A car that stands for 30 s on its way writes a line like those of the street, so `stoodForLong` counts it. The log also has a line for
-each car that has parked, each that has come out, and each that gave up turning in, with the reason. A car needs some 40 m of its lane
-to make up its mind and slow down, so nobody turns in at 185,150, whose way in is 26 m behind a junction, and only slow cars do at
-132,47, 266,102 and 180,216.
+each car that has parked, each that has come out, and each that gave up turning in, with the reason. One that found no gap and drove back
+to its bay has a line as parked too. A car needs some 40 m of its lane to make up its mind and slow down, so hardly anybody turns in at
+185,150, whose way in is 26 m behind a junction, and only slow cars do at 266,102 and 180,216.

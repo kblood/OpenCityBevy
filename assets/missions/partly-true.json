@@ -20,7 +20,7 @@
   },
   "cars": {
     "linden": { "name": "the station's Linden", "model": "linden_saloon", "paint": "#7fa7b8", "at": [220.0, -397.9], "yaw": 1.5708 },
-    "roadster": { "name": "the bookmaker's car", "model": "basalt_roadster", "paint": "#23252b", "at": [244.0, -397.9], "yaw": 1.5708, "from": 1 }
+    "roadster": { "name": "the bookmaker's car", "model": "merrow_sedan", "paint": "#23252b", "at": [244.0, -397.9], "yaw": 1.5708, "from": 1 }
   },
   "goals": [
     { "goal": "enter", "car": "linden", "text": "Get in beside Wendeline." },
