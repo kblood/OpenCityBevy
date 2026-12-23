@@ -13,15 +13,18 @@ use crate::{
     front::*,
     horizon::Horizon,
     models::{BOX, LETTERS, MODELS, OWN, PUFF, bounds},
-    overlay::Overlay,
+    overlay::{Dots, Overlay, TILE},
 };
 use alloc::{vec, vec::Vec};
+use core::ops::Range;
 
 pub trait Gl {
     /// One size of a texture in RGB565; level 0 is the largest.
     fn texture(&mut self, id: u16, level: u8, size: u16, pixels: &[u16]);
     /// The one array everything is drawn from; the back end keeps it as long as it draws.
     fn vertices(&mut self, all: Vec<Vertex>);
+    /// New colours for the quads from number `first` on, one for all four corners of each.
+    fn repaint(&mut self, first: u32, colours: &[[u8; 4]]);
     /// Wipes the picture with the colour of the fog, and the depth.
     fn begin(&mut self, projection: &Matrix, view: &Matrix, fog: &Fog);
     /// The ground is painted bottom to top without depth, everything else with it.
@@ -36,6 +39,11 @@ pub trait Gl {
     fn tile(&mut self, id: u16, pixels: &[u16]);
     /// Lays piece `id` over the picture with its top left at a pixel. Nothing else follows but more of them.
     fn flat(&mut self, id: u16, x: i32, y: i32);
+    /// Where piece `id` would lie, a square of one colour, packed as in `tile`. A card can do without a texture for that.
+    fn even(&mut self, id: u16, colour: u16, x: i32, y: i32) {
+        self.tile(id, &[colour; (TILE * TILE) as usize]);
+        self.flat(id, x, y);
+    }
     fn end(&mut self);
 }
 
@@ -107,6 +115,49 @@ impl Face {
     }
 }
 
+/// What a quad is painted with, whatever the time of day: the material, or `NONE` under a skin, and how it is lit:
+/// the number of a side as in [`Look::light`], as day and night have another bright side, or `LIT` and one of the four lights.
+type Paint = [u8; 2];
+const LIT: u8 = 5;
+
+fn shade(look: &Look, night: bool, [material, light]: Paint) -> [u8; 4] {
+    let bare = material == NONE;
+    let rgb = if bare { [255; 3] } else { look.rgb[material as usize] };
+    // The night's colours are already dark; a skin at night has its light baked in.
+    let light = look.light.get(light as usize).copied().unwrap_or(light.wrapping_sub(LIT));
+    let light = if night && bare { 256 } else { LIGHTS[light as usize] };
+    let c = rgb.map(|c| ((c as i32 * light) >> 8).min(255) as u8);
+    [c[0], c[1], c[2], 255]
+}
+
+/// Hands over some sizes of a skin: a texture as it looks on a material.
+fn dress(city: &City, night: bool, id: u16, (texture, material): (u8, u8), levels: Range<usize>, gl: &mut impl Gl) {
+    let look = &city.looks[night as usize];
+    let shades = &look.shades[material as usize * 2048 + if night { 1024 } else { 0 }..][..64];
+    let texels = &city.textures[texture as usize].texels;
+    for level in levels {
+        let size = 128usize >> level;
+        let pixels: Vec<u16> = texels[MIP_AT[level]..][..size * size]
+            .iter()
+            .map(|&t| rgb565(&look.palette[shades[(t & 63) as usize] as usize * 3..][..3]))
+            .collect();
+        gl.texture(id, level as u8, size as u16, &pixels);
+    }
+}
+
+/// How many quads the city makes, or a few more: an array that grows step by step would take twice the memory in the end.
+fn quads(city: &City, materials: usize) -> usize {
+    let solid = |s: &Solid| {
+        let split = s.texture != SIGN && s.shop != NONE && s.texture != NONE && s.y1 - s.y0 > SHOP;
+        let walls = (s.faces & (WEST | EAST | NORTH | SOUTH)).count_ones() << split as u32;
+        (walls + (s.faces & (TOP | BOTTOM)).count_ones()) as usize
+    };
+    let model = |m: &Mover| MODELS.get(m.kind as usize).map_or(0, |m| m.hulls.len() * 5 + m.patches.len());
+    let solids = city.objects.iter().flat_map(|o| &city.solids[o.first as usize..][..o.count as usize]).map(solid).sum::<usize>();
+    let grounds = city.groups.iter().map(|g| g.count as usize).sum::<usize>();
+    grounds + solids + materials * 8 + city.movers.iter().map(model).sum::<usize>() + 32
+}
+
 /// The city as the library sees it.
 pub struct Scene {
     /// The first quad of each group of ground.
@@ -133,6 +184,13 @@ pub struct Scene {
     haze: [u8; 3],
     /// First vertex of the sky's bands.
     sky: u32,
+    /// Of all quads before the sky's.
+    paints: Vec<Paint>,
+    /// Texture and material of each skin from 1 on.
+    dresses: Vec<(u8, u8)>,
+    night: bool,
+    /// Steps of the change between day and night done, see [`Scene::turn`].
+    turned: u32,
     pub skins: u32,
     pub texture_bytes: u32,
     pub vertices: u32,
@@ -153,6 +211,7 @@ struct Builder<'a> {
     look: &'a Look,
     night: bool,
     all: Vec<Vertex>,
+    paints: Vec<Paint>,
     skins: Vec<(u8, u8)>,
 }
 
@@ -166,28 +225,15 @@ impl Builder<'_> {
         }
         self.skins.push((texture, material));
         let id = self.skins.len() as u16;
-        let shades = &self.look.shades[material as usize * 2048 + if self.night { 1024 } else { 0 }..][..64];
-        let texels = &self.city.textures[texture as usize].texels;
-        for (level, &at) in MIP_AT.iter().enumerate() {
-            let size = 128usize >> level;
-            let pixels: Vec<u16> = texels[at..][..size * size]
-                .iter()
-                .map(|&t| rgb565(&self.look.palette[shades[(t & 63) as usize] as usize * 3..][..3]))
-                .collect();
-            gl.texture(id, level as u8, size as u16, &pixels);
-        }
+        dress(self.city, self.night, id, (texture, material), 0..MIP_AT.len(), gl);
         id
     }
 
-    fn colour(&self, material: Option<u8>, light: u8) -> [u8; 4] {
-        let rgb = material.map_or([255; 3], |m| self.look.rgb[m as usize]);
-        // The night's colours are already dark; a skin at night has its light baked in.
-        let light = match (self.night, material) {
-            (true, None) => 256,
-            _ => LIGHTS[light as usize],
-        };
-        let c = rgb.map(|c| ((c as i32 * light) >> 8).min(255) as u8);
-        [c[0], c[1], c[2], 255]
+    /// Of the next quad: to be asked once for each, as it is noted for the change between day and night.
+    fn colour(&mut self, material: Option<u8>, light: u8) -> [u8; 4] {
+        let paint = [material.unwrap_or(NONE), light];
+        self.paints.push(paint);
+        shade(self.look, self.night, paint)
     }
 
     fn push(&mut self, p: V3, uv: (i32, i32), rgba: [u8; 4]) {
@@ -227,8 +273,7 @@ impl Builder<'_> {
             let whole = [(s.y0, s.y1, skin, s.texture), (0, 0, 0, NONE)];
             let parts = [(s.y0, s.y0 + SHOP, shop, s.shop), (s.y0 + SHOP, s.y1, skin, s.texture)];
             for &(foot, head, skin, map) in if split { &parts[..] } else { &whole[..1] } {
-                let light = self.look.light[i];
-                let c = self.colour((skin == WHITE).then_some(s.wall), light);
+                let c = self.colour((skin == WHITE).then_some(s.wall), i as u8);
                 // Texels in 65536ths of the texture. The corners already run from left to right as one sees them.
                 let ([u0, v0], [u, v]) = match sign {
                     Some(s) => ([s.u, s.v].map(|n| (n as i32) << 9), [s.u + s.width, s.v + s.height].map(|n| (n as i32) << 9)),
@@ -245,14 +290,14 @@ impl Builder<'_> {
             }
         }
         if s.faces & TOP != 0 {
-            let c = self.colour(Some(s.roof), self.look.light[4]);
+            let c = self.colour(Some(s.roof), 4);
             for (x, z) in [(s.x0, s.z0), (s.x0, s.z1), (s.x1, s.z1), (s.x1, s.z0)] {
                 self.push(V3 { x, y: s.y1, z }, (0, 0), c);
             }
             push(self, 4, s.y1, WHITE, square(s.x1 - s.x0, s.z1 - s.z0));
         }
         if s.faces & BOTTOM != 0 {
-            let c = self.colour(Some(s.wall), 3);
+            let c = self.colour(Some(s.wall), LIT + 3);
             for (x, z) in [(s.x0, s.z1), (s.x0, s.z0), (s.x1, s.z0), (s.x1, s.z1)] {
                 self.push(V3 { x, y: s.y0, z }, (0, 0), c);
             }
@@ -267,7 +312,9 @@ impl Scene {
     /// Hands everything to the library. Needs no floating point and about a second on the slowest machine.
     pub fn new(city: &City, night: bool, gl: &mut impl Gl) -> Scene {
         let look = &city.looks[night as usize];
-        let mut b = Builder { city, look, night, all: Vec::new(), skins: Vec::new() };
+        let most = quads(city, look.rgb.len());
+        let (all, paints) = (Vec::with_capacity(most * 4), Vec::with_capacity(most));
+        let mut b = Builder { city, look, night, all, paints, skins: Vec::new() };
         gl.texture(WHITE, 0, 8, &[0xFFFF; 64]);
         let mut ground = Vec::with_capacity(city.groups.len());
         let mut reaches = Vec::new();
@@ -275,13 +322,13 @@ impl Scene {
             ground.push(b.all.len() as u32 / 4);
             for g in &city.grounds[g.first as usize..][..g.count as usize] {
                 reaches.push(cube_root(((g.x1 - g.x0) as i64 * (g.z1 - g.z0) as i64 >> 16).min(i32::MAX as i64) as i32));
-                let c = b.colour(Some(g.material), look.light[4]);
+                let c = b.colour(Some(g.material), 4);
                 for (x, z) in [(g.x0, g.z0), (g.x0, g.z1), (g.x1, g.z1), (g.x1, g.z0)] {
                     b.push(V3 { x, y: g.y, z }, (0, 0), c);
                 }
             }
         }
-        let (mut sides, mut objects) = (Vec::new(), Vec::with_capacity(city.objects.len() + 1));
+        let (mut sides, mut objects) = (Vec::with_capacity(most - b.paints.len()), Vec::with_capacity(city.objects.len() + 1));
         for o in &city.objects {
             objects.push(sides.len() as u32);
             for s in &city.solids[o.first as usize..][..o.count as usize] {
@@ -315,16 +362,16 @@ impl Scene {
         }
         // The sky: one band for each of its colours, a slope of 1 high in all, the last one going on.
         let sky = b.all.len() as u32;
-        for (i, &colour) in look.sky.iter().enumerate() {
-            let c = &look.palette[colour as usize * 3..];
+        debug_assert_eq!(sky as usize, b.paints.len() * 4);
+        for i in 0..32 {
             let low = ONE / 32 * i as i32;
             let high = if i == 31 { ONE * 16 } else { low + ONE / 32 };
             for (x, y) in [(-ONE, low), (ONE, low), (ONE, high), (-ONE, high)] {
-                b.push(V3 { x, y, z: 0 }, (0, 0), [c[0], c[1], c[2], 255]);
+                b.push(V3 { x, y, z: 0 }, (0, 0), band(look, i));
             }
         }
-        let mut haze = [0; 3];
-        haze.copy_from_slice(&look.palette[look.sky[0] as usize * 3..][..3]);
+        let [r, g, blue, _] = band(look, 0);
+        let haze = [r, g, blue];
         let (skins, vertices) = (b.skins.len() as u32, b.all.len() as u32);
         gl.vertices(b.all);
         Scene {
@@ -343,10 +390,45 @@ impl Scene {
             materials,
             haze,
             sky,
+            paints: b.paints,
+            dresses: b.skins,
+            night,
+            turned: u32::MAX,
             skins,
             texture_bytes: skins * TEXTURE_BYTES as u32 * 2,
             vertices,
         }
+    }
+
+    /// Makes day or night of it, one step with each call: to be asked before every picture. All at once would stop the slowest
+    /// machine for seconds, so the houses change one after the other while the sky goes over evenly. Returns whether all is done.
+    pub fn turn(&mut self, city: &City, night: bool, gl: &mut impl Gl) -> bool {
+        if core::mem::replace(&mut self.night, night) != night {
+            self.turned = 0;
+        }
+        // The largest size of a skin is most of the work, so the others make a step of their own.
+        let steps = (self.skins * 2).max(1);
+        if self.turned >= steps {
+            return true;
+        }
+        let step = self.turned as usize;
+        self.turned += 1;
+        if let Some(&skin) = self.dresses.get(step / 2) {
+            let levels = if step % 2 == 0 { 0..1 } else { 1..MIP_AT.len() };
+            dress(city, night, step as u16 / 2 + 1, skin, levels, gl);
+        }
+        let [old, look] = [!night, night].map(|n| &city.looks[n as usize]);
+        let at = |step: usize| self.paints.len() * step / steps as usize;
+        let colours: Vec<[u8; 4]> = self.paints[at(step)..at(step + 1)].iter().map(|p| shade(look, night, *p)).collect();
+        gl.repaint(at(step) as u32, &colours);
+        let part = self.turned as i32;
+        let sky: [[u8; 4]; 32] = core::array::from_fn(|i| {
+            let (a, b) = (band(old, i), band(look, i));
+            core::array::from_fn(|k| (a[k] as i32 + (b[k] as i32 - a[k] as i32) * part / steps as i32) as u8)
+        });
+        gl.repaint(self.sky / 4, &sky);
+        self.haze.copy_from_slice(&sky[0][..3]);
+        self.turned >= steps
     }
 
     /// One picture. The front half has already found the movers; chunks are found the same way.
@@ -466,15 +548,28 @@ impl Scene {
         }
         gl.model(None);
         if let Some(over) = over {
-            over.tiles(|id, x, y, pixels| {
-                if let Some(pixels) = pixels {
-                    gl.tile(id, pixels);
-                }
-                gl.flat(id, x, y);
-            });
+            lay(over, gl);
         }
         gl.end();
     }
+}
+
+/// Texts and map over the picture.
+pub fn lay(over: &mut Overlay, gl: &mut impl Gl) {
+    over.tiles(|id, x, y, dots| {
+        match dots {
+            Dots::Same => {}
+            Dots::New(pixels) => gl.tile(id, pixels),
+            Dots::Even(colour) => return gl.even(id, colour, x, y),
+        }
+        gl.flat(id, x, y);
+    });
+}
+
+/// The colour of one of the sky's bands.
+fn band(look: &Look, i: usize) -> [u8; 4] {
+    let c = &look.palette[look.sky[i] as usize * 3..];
+    [c[0], c[1], c[2], 255]
 }
 
 /// Places the unit cube or the unit puff, as large as the mover says.
@@ -546,7 +641,7 @@ impl Builder<'_> {
     fn cube(&mut self, material: u8) {
         let c = [(-1, 0, -1), (1, 0, -1), (1, 0, 1), (-1, 0, 1), (-1, 1, -1), (1, 1, -1), (1, 1, 1), (-1, 1, 1)];
         for (q, light) in [([3, 0, 4, 7], 2), ([1, 2, 6, 5], 1), ([0, 1, 5, 4], 2), ([2, 3, 7, 6], 1), ([4, 5, 6, 7], 0)] {
-            let colour = self.colour(Some(material), light);
+            let colour = self.colour(Some(material), LIT + light);
             for k in q {
                 let (x, y, z): (i32, i32, i32) = c[k];
                 self.push(V3 { x: x * ONE, y: y * ONE, z: z * ONE }, (0, 0), colour);
@@ -560,7 +655,7 @@ impl Builder<'_> {
         for (light, (y1, wide1), (y0, wide0)) in
             [(0, (ONE, near), (near, ONE)), (1, (near, ONE), (-near, ONE)), (2, (-near, ONE), (-ONE, near))]
         {
-            let colour = self.colour(Some(material), light);
+            let colour = self.colour(Some(material), LIT + light);
             for (x, y) in [(-wide0, y0), (wide0, y0), (wide1, y1), (-wide1, y1)] {
                 self.push(V3 { x, y, z: 0 }, (0, 0), colour);
             }
@@ -572,7 +667,7 @@ impl Builder<'_> {
         let pick = |m: u8| if m == OWN { own } else { m };
         let quad = |b: &mut Self, faces: &mut Vec<Face>, p: [(i32, i32, i32); 4], material: u8, light: u8| {
             faces.push(Face::new(b.all.len() as u32 / 4, p.map(|(x, y, z)| [x, y, z])));
-            let c = b.colour(Some(pick(material)), light);
+            let c = b.colour(Some(pick(material)), LIT + light);
             for (x, y, z) in p {
                 b.push(V3 { x: x << 8, y: y << 8, z: z << 8 }, (0, 0), c);
             }

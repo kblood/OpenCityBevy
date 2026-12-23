@@ -38,6 +38,17 @@ type Shape = ([u8; 9], u8, u8);
 struct Tile {
     changed: bool,
     empty: bool,
+    /// The only ink on it, if there is just one.
+    even: Option<u8>,
+}
+
+/// What there is to know about a tile, for a 3D card. Colours are 4-4-4-4 bits, red highest, cover lowest.
+pub enum Dots<'a> {
+    /// As at the last call.
+    Same,
+    New(&'a [u16]),
+    /// One colour all over, so that nothing has to be sent: veils over the whole picture are like that.
+    Even(u16),
 }
 
 /// Dots `from..to` of a row: solid ones of any ink, or see-through ones of the ink `through`.
@@ -98,7 +109,7 @@ impl Overlay {
     /// `letter` gives a letter's rows from the top, each a digit in base 32 with the leftmost dot highest, five dots wide.
     pub fn new(width: i32, height: i32, letter: fn(char) -> &'static str) -> Overlay {
         let across = (width + TILE - 1) / TILE;
-        let tiles = (0..across * ((height + TILE - 1) / TILE)).map(|_| Tile { changed: false, empty: true }).collect();
+        let tiles = (0..across * ((height + TILE - 1) / TILE)).map(|_| Tile { changed: false, empty: true, even: None }).collect();
         Overlay {
             width,
             height,
@@ -357,9 +368,8 @@ impl Overlay {
         self.inks[self.dots[(y * self.width + x) as usize] as usize]
     }
 
-    /// Hands out the tiles for a 3D card: every one that is not empty, with its number and place, and its dots as 4-4-4-4 bits
-    /// (red highest, cover lowest) if they changed since the last call.
-    pub fn tiles(&mut self, mut each: impl FnMut(u16, i32, i32, Option<&[u16]>)) {
+    /// Hands out the tiles for a 3D card: every one that is not empty, with its number and place.
+    pub fn tiles(&mut self, mut each: impl FnMut(u16, i32, i32, Dots)) {
         let across = (self.width + TILE - 1) / TILE;
         let mut inks = [0u16; 256];
         for (n, i) in inks.iter_mut().zip(&self.inks) {
@@ -370,20 +380,27 @@ impl Overlay {
             let (x, y) = (n as i32 % across * TILE, n as i32 / across * TILE);
             let changed = core::mem::take(&mut tile.changed);
             if changed {
-                let mut any = 0;
                 let (wide, high) = ((self.width - x).min(TILE) as usize, (self.height - y).min(TILE) as usize);
-                pixels.fill(0);
-                for (j, out) in pixels.chunks_exact_mut(TILE as usize).enumerate().take(high) {
-                    let row = &self.dots[((y + j as i32) * self.width + x) as usize..][..wide];
-                    for (o, d) in out.iter_mut().zip(row) {
-                        any |= *d;
-                        *o = inks[*d as usize];
+                let row = |j: usize| &self.dots[((y + j as i32) * self.width + x) as usize..][..wide];
+                let first = row(0)[0];
+                tile.even = (0..high).all(|j| row(j).iter().all(|d| *d == first)).then_some(first);
+                tile.empty = tile.even == Some(0);
+                if tile.even.is_none() {
+                    pixels.fill(0);
+                    for (j, out) in pixels.chunks_exact_mut(TILE as usize).enumerate().take(high) {
+                        for (o, d) in out.iter_mut().zip(row(j)) {
+                            *o = inks[*d as usize];
+                        }
                     }
                 }
-                tile.empty = any == 0;
             }
             if !tile.empty {
-                each(n as u16, x, y, changed.then_some(&pixels[..]));
+                let dots = match tile.even {
+                    Some(ink) => Dots::Even(inks[ink as usize]),
+                    None if changed => Dots::New(&pixels),
+                    None => Dots::Same,
+                };
+                each(n as u16, x, y, dots);
             }
         }
     }

@@ -67,6 +67,7 @@ impl GlCount {
 impl Gl for GlCount {
     fn texture(&mut self, _: u16, _: u8, _: u16, _: &[u16]) {}
     fn vertices(&mut self, _: Vec<Vertex>) {}
+    fn repaint(&mut self, _: u32, _: &[[u8; 4]]) {}
     fn begin(&mut self, _: &Matrix, _: &Matrix, _: &Fog) {}
     fn depth(&mut self, _: bool) {
         self.calls += 1;
@@ -87,6 +88,7 @@ impl Gl for GlCount {
     }
     fn tile(&mut self, _: u16, _: &[u16]) {}
     fn flat(&mut self, _: u16, _: i32, _: i32) {}
+    fn even(&mut self, _: u16, _: u16, _: i32, _: i32) {}
     fn end(&mut self) {}
 }
 

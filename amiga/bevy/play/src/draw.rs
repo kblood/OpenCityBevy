@@ -13,7 +13,7 @@ use oc_amiga_render::{
     front::{Detail, Eye, Front, View as Sight, Work},
     gl::Scene,
     models::KINDS,
-    overlay::Overlay,
+    overlay::{Dots, Overlay},
     soft::{Format, Paint, Soft},
 };
 use oc_contract::{Clock, View};
@@ -372,7 +372,7 @@ impl Picture {
             p.stepping = false;
         } else if p.began.is_some() {
             let times = [rules, gathered, drawn - fill, fill, painted, laid].map(|d| d.as_secs_f32() * 1000.0);
-            p.overlay.tiles(|_, _, _, new| tiles = [tiles[0] + 1, tiles[1] + new.is_some() as u32]);
+            p.overlay.tiles(|_, _, _, dots| tiles = [tiles[0] + 1, tiles[1] + matches!(dots, Dots::New(_)) as u32]);
             p.tale.frame(Frame { times, work, movers: p.city.movers.len() as u32, tiles, covered: p.overlay.covered(), card_times });
         }
         let began = *p.began.get_or_insert_with(Instant::now);

@@ -104,6 +104,11 @@ impl Gl for Plain {
     fn vertices(&mut self, all: Vec<Vertex>) {
         self.all = all;
     }
+    fn repaint(&mut self, first: u32, colours: &[[u8; 4]]) {
+        for (quad, c) in self.all[first as usize * 4..].chunks_exact_mut(4).zip(colours) {
+            quad.iter_mut().for_each(|v| v.rgba = *c);
+        }
+    }
     fn begin(&mut self, projection: &Matrix, view: &Matrix, fog: &Fog) {
         (self.projection, self.view) = (projection.map(f32::from_bits), view.map(f32::from_bits));
         self.fog = (fog.colour.map(|c| c as f32 / 255.0), f32::from_bits(fog.start), f32::from_bits(fog.end));

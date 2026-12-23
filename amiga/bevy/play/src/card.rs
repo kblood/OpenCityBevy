@@ -7,7 +7,7 @@ use oc_amiga_render::{
     fixed::Sines,
     front,
     front::Front,
-    gl::{Gl, Scene},
+    gl::{Gl, Scene, lay},
     overlay::Overlay,
 };
 use oc_minigl::{
@@ -17,42 +17,32 @@ use oc_minigl::{
 
 pub struct Card {
     pub gl: MiniGl,
-    /// Of the city, by day or by night.
     scene: Scene,
-    night: bool,
-}
-
-fn scene(city: &mut City, night: bool, gl: &mut MiniGl) -> Scene {
-    let all = every_model(city);
-    let now = std::mem::replace(&mut city.movers, all);
-    let scene = Scene::new(city, night, gl);
-    city.movers = now;
-    scene
+    /// Nothing of the city has been shown yet.
+    new: bool,
 }
 
 impl Card {
     pub fn open([width, height]: [i32; 2], city: &mut City) -> Result<Card, String> {
         let mut gl = MiniGl::open(&Wish { width, height, depth: 16, way: Way::Ours, window: false, wait: 0, input: true })?;
-        Ok(Card { scene: scene(city, false, &mut gl), gl, night: false })
+        let all = every_model(city);
+        let now = std::mem::replace(&mut city.movers, all);
+        let scene = Scene::new(city, false, &mut gl);
+        city.movers = now;
+        Ok(Card { scene, gl, new: true })
     }
 
     /// Only texts, on black.
     pub fn loading(&mut self, over: &mut Overlay) {
         self.gl.blank();
-        over.tiles(|id, x, y, pixels| {
-            if let Some(pixels) = pixels {
-                self.gl.tile(id, pixels);
-            }
-            self.gl.flat(id, x, y);
-        });
+        lay(over, &mut self.gl);
         self.gl.end();
     }
 
     pub fn draw(&mut self, city: &mut City, view: &front::View, front: &Front, sines: &Sines, over: &mut Overlay) {
-        let night = view.eye.night;
-        if std::mem::replace(&mut self.night, night) != night {
-            self.scene = scene(city, night, &mut self.gl);
-        }
+        // Behind the loading picture there is time for all of it.
+        while !self.scene.turn(city, view.eye.night, &mut self.gl) && self.new {}
+        self.new = false;
         self.scene.draw(city, view, front, sines, Some(over), &mut self.gl);
     }
 }

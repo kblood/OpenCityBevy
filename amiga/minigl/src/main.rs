@@ -18,6 +18,7 @@ const HELP: &str = "options: [card | plain | sums | costs | report] [WIDTHxHEIGH
   report    only says what the graphics card and Warp3D offer
   plain     the same calls worked out dot by dot; slow
   sums      only the checksums
+  anew      hands over a second city for the night instead of turning the first one
   save      writes each picture as view-N.ppm
   hold=2    leaves each picture that long on the screen
   times=20  draws each picture so often to measure it
@@ -65,6 +66,7 @@ struct Nothing;
 impl Gl for Nothing {
     fn texture(&mut self, _: u16, _: u8, _: u16, _: &[u16]) {}
     fn vertices(&mut self, _: Vec<Vertex>) {}
+    fn repaint(&mut self, _: u32, _: &[[u8; 4]]) {}
     fn begin(&mut self, _: &Matrix, _: &Matrix, _: &Fog) {}
     fn depth(&mut self, _: bool) {}
     fn skin(&mut self, _: u16) {}
@@ -113,6 +115,10 @@ impl<G: Card> Gl for Watch<G> {
         })));
         self.card.vertices(all);
     }
+    fn repaint(&mut self, first: u32, colours: &[[u8; 4]]) {
+        self.note([12, first].into_iter().chain(colours.iter().map(|c| u32::from_be_bytes(*c))));
+        self.card.repaint(first, colours);
+    }
     fn begin(&mut self, projection: &Matrix, view: &Matrix, fog: &Fog) {
         let [r, g, b] = fog.colour.map(|c| c as u32);
         self.note([3].into_iter().chain(*projection).chain(*view).chain([r, g, b, fog.start, fog.end]));
@@ -148,6 +154,10 @@ impl<G: Card> Gl for Watch<G> {
         self.note([9, id as u32, x as u32, y as u32]);
         self.card.flat(id, x, y);
     }
+    fn even(&mut self, id: u16, colour: u16, x: i32, y: i32) {
+        self.note([13, id as u32, colour as u32, x as u32, y as u32]);
+        self.card.even(id, colour, x, y);
+    }
     fn end(&mut self) {
         self.note([10]);
         if self.looks {
@@ -182,6 +192,8 @@ fn paint(over: &mut Overlay, n: usize) {
     let all = over.whole();
     over.wipe(all);
     over.rect(Area::new(8, 8, 90, 24), [0, 0, 0, 144]);
+    // A veil that fills whole tiles and parts of others.
+    over.rect(Area::new(100, 64, 150, 70), [10, 12, 24, 130]);
     over.text(14, 13, &format!("VIEW {n}"), 2, [255, 255, 255, 255], 0, all);
     over.rect(Area::new(all.w - 74, all.h - 18, 66, 10), [0, 0, 0, 255]);
     over.rect(Area::new(all.w - 72, all.h - 16, 8 * (n as i32 + 1).min(8) - 2, 6), [220, 60, 40, 255]);
@@ -215,6 +227,7 @@ struct Options {
     how: &'static str,
     size: (i32, i32),
     low: bool,
+    anew: bool,
     window: bool,
     save: bool,
     hold: u64,
@@ -228,7 +241,8 @@ fn options() -> Options {
     let amiga = cfg!(target_os = "amigaos");
     let file = if amiga { "PROGDIR:downtown.oca" } else { "downtown.oca" }.to_string();
     let how = if amiga { "card" } else { "plain" };
-    let mut o = Options { how, size: (320, 240), low: false, window: false, save: false, hold: 0, times: 1, ask: (1, 16, 0), file };
+    let mut o =
+        Options { how, size: (320, 240), low: false, anew: false, window: false, save: false, hold: 0, times: 1, ask: (1, 16, 0), file };
     for a in std::env::args().skip(1) {
         let size = a.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
         let number = a.split_once('=').and_then(|(name, n)| Some((name, n.parse::<u32>().ok()?)));
@@ -239,6 +253,7 @@ fn options() -> Options {
             ("report", ..) => o.how = "report",
             ("costs", ..) => o.how = "costs",
             ("low", ..) => o.low = true,
+            ("anew", ..) => o.anew = true,
             ("window", ..) => o.window = true,
             ("save", ..) => o.save = true,
             (_, Some(("hold", n)), _) => o.hold = n as u64,
@@ -273,11 +288,20 @@ fn run<G: Card>(o: &Options, card: G) -> Result<(), Box<dyn Error>> {
     let mut watch = Watch { card, looks: true, sum: 0, calls: 0, triangles: 0, picture: Vec::new() };
     let mut whole = 0u32;
     println!("view  checksum  calls  triangles    ms  apart  squares apart");
+    let mut made = None;
     for night in [false, true] {
         watch.afresh();
         watch.looks = true;
         let t = Instant::now();
-        let mut scene = Scene::new(&city, night, &mut watch);
+        // By night the same scene is turned; `anew` makes another one, which must look the same.
+        let scene = match made.take().filter(|_| !o.anew) {
+            None => Scene::new(&city, night, &mut watch),
+            Some(mut scene) => {
+                while !Scene::turn(&mut scene, &city, night, &mut watch) {}
+                scene
+            }
+        };
+        let scene = made.insert(scene);
         println!(
             "city  {:08x}  {} skins, {} vertices, {} ms{}",
             watch.sum,
