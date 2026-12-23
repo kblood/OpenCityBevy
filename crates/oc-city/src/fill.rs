@@ -289,7 +289,9 @@ impl Pen {
     }
     fn hedge(&mut self, line: [f32; 4], gaps: &[(f32, f32)]) {
         let (high, across) = (0.75 + 0.35 * self.roll(), if line[0] == line[2] { line[0] } else { line[1] });
+        // In beds with room between them: whoever is on foot is never shut in.
         self.run(line, gaps, |p, at, long, along| {
+            let long = if long > 3.0 { long - 1.4 } else { long };
             let (at, size) = if along { ([at, 0.1, across], [long, high, 0.7]) } else { ([across, 0.1, at], [0.7, high, long]) };
             p.skinned(at, size, HEDGE, "leaf");
         });
@@ -422,7 +424,10 @@ impl Pen {
         }
         // Both ends of each lane are open.
         let lanes = if two { vec![(-8.0, 5.0), (8.0, 5.0)] } else { vec![(0.0, 6.0)] };
-        self.round(0.4, [&[(0.0, GATE)], &[], &lanes, &lanes], |p, line, gaps| p.hedge(line, gaps));
+        // On foot one gets in and out at every corner too.
+        let u = self.lot.wide / 2.0;
+        let ends = [(-u + 1.0, 2.0), (0.0, GATE), (u - 1.0, 2.0)];
+        self.round(0.4, [&ends, &[ends[0], ends[2]], &lanes, &lanes], |p, line, gaps| p.hedge(line, gaps));
         if two {
             self.paint([rows[2].from, -0.05, rows[2].to, 0.05], WHITE);
             for i in 0..(rows[2].count() / 4).max(1) {
@@ -491,7 +496,12 @@ impl Pen {
             self.bed(-u * 0.62, -2.2, 4.0, 1.3);
             self.bed(u * 0.62, 2.2, 4.0, 1.3);
         }
-        self.round(0.6, [&[(cross, 4.0)], &[(cross, 4.0)], &[(0.0, 4.0)], &[(0.0, 4.0)]], |p, line, gaps| p.hedge(line, gaps));
+        let ends = [(-u + 1.2, 2.4), (u - 1.2, 2.4)];
+        self.round(
+            0.6,
+            [&[ends[0], (cross, 4.0), ends[1]], &[ends[0], (cross, 4.0), ends[1]], &[(0.0, 4.0)], &[(0.0, 4.0)]],
+            |p, line, gaps| p.hedge(line, gaps),
+        );
         self.wood(8.5, 0.8, 1.8, |a, b| {
             b.abs() > 3.4 && (a - cross).abs() > 2.2 && ((a - cross).abs() > place + 1.0 || b.abs() > place + 1.0)
         });
@@ -651,7 +661,9 @@ impl Pen {
         let ground = self.pick(&[WORN, 0x7a766c, TAR]);
         self.surface(ground, 2);
         let sheet = self.pick(&[0x7b8488, 0x5d7568, 0x8a6a4c, 0x68707c]);
-        self.round(0.2, [&[(0.0, GATE)], &[(u * 0.6, 1.6)], &[], &[]], |p, line, gaps| p.fence(line, gaps, 2.1, sheet));
+        self.round(0.2, [&[(0.0, GATE)], &[(u * 0.6, 1.6)], &[(-v + 3.0, 2.0)], &[(-v + 3.0, 2.0)]], |p, line, gaps| {
+            p.fence(line, gaps, 2.1, sheet)
+        });
         // The gate stands open.
         for side in [-1.0f32, 1.0] {
             self.skinned([side * (GATE / 2.0 + 0.1), 0.1, -v + 1.7], [0.08, 2.0, 2.8], sheet, "boards");

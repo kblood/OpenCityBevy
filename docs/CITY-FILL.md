@@ -11,8 +11,8 @@ different place gives different ones. Nothing is saved.
 | Kind | Pieces | What is there |
 |---|---|---|
 | `cars`, `cars2` | 37 | Car parks with marked bays (2.5 by 5.0 m, with room for the 5.6 m of the longest cars) along one lane or two. 457 of the 1,020 bays are in `assets/economy/parking.txt`, so cars stand in them |
-| `yard`, `lorries` | 34 | Storage yards behind fences, with containers, pallets and pipes; trailers |
-| `park`, `grove`, `play`, `garden`, `plots` | 67 | Paths, trees, benches and lamps; groves; playgrounds; gardens; allotments with sheds |
+| `yard`, `lorries` | 33 | Storage yards behind fences, with containers, pallets and pipes; trailers |
+| `park`, `grove`, `play`, `garden`, `plots` | 68 | Paths, trees, benches and lamps; groves; playgrounds; gardens; allotments with sheds |
 | `tennis`, `five`, `court2`, `hoops` | 24 | Courts with lines, nets, goals and fences of the real sizes |
 | `lockups`, `works` | 28 | Rows of lock-ups and workshops |
 | `shop`, `site` | 9 | Corner shops without fuel; building sites |
