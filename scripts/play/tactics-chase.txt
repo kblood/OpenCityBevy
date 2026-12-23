@@ -2,7 +2,8 @@
 #   node scripts/smoke.mjs --play scripts/play/tactics-chase.txt --out test-results/tactics-chase
 # The police know only what somebody saw. Whoever drives off before a patrol comes is rightly looked for where they were, so the player
 # waits at the kerb until a crew has them in sight, and only then drives. After twelve seconds on the road somebody must still be near.
-# They pull out into the lane first: cars are parked along that kerb, and straight at a far place is straight into those.
+# The kerb is free for the first 90 m: there they get up to speed, for whoever pulls out slowly is boxed in and pulled out at once. Then
+# they change into the lane, before the first car that is parked there.
 # Each `chased` fails when no patrol car stays near, and the log has where they are. Look at: 1 and 2 a patrol car behind the player's
 # car, or two; 3 back, after "Stop the car, or we push you off the road!", which is at least three seconds before the first nudge; 4 and
 # 5 cars before, beside and behind, never through a wall or over somebody on foot.
@@ -19,7 +20,8 @@ park -560 -295.9 90
 wait 1
 stars 3
 until seen:2 40
-drive -528 -301.7 9 through 6
+drive -508 -296.3 11 through 8
+drive -478 -301.7 11 through 6
 drive 240 -301.7 11 through 12
 chased 48 240 -301.7 9 28
 shot tactics-chase-1-ahead
