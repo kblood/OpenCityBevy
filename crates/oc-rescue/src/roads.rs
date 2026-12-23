@@ -33,6 +33,9 @@ pub struct Edge {
 pub struct Path {
     pts: Vec<Vec2>,
     at: Vec<f32>,
+    /// The corners of the box round it.
+    low: Vec2,
+    high: Vec2,
 }
 impl Path {
     pub fn new(points: impl IntoIterator<Item = Vec2>) -> Path {
@@ -41,6 +44,7 @@ impl Path {
         p
     }
     fn push(&mut self, q: Vec2) {
+        (self.low, self.high) = if self.pts.is_empty() { (q, q) } else { (self.low.min(q), self.high.max(q)) };
         match self.pts.last() {
             Some(last) if last.distance(q) < 0.05 => {}
             Some(last) => {
@@ -75,21 +79,28 @@ impl Path {
     /// The nearest place on the path between `from` and `to` metres: how far along, and how far off.
     pub fn project(&self, p: Vec2, from: f32, to: f32) -> (f32, f32) {
         let mut best = (from.clamp(0.0, self.length()), f32::INFINITY);
-        for i in 1..self.pts.len() {
-            if self.at[i] < from || self.at[i - 1] > to {
-                continue;
+        let first = if from > 0.0 { self.at.partition_point(|a| *a < from) } else { 0 };
+        for i in first.max(1)..self.pts.len() {
+            if self.at[i - 1] > to {
+                break;
             }
             let (a, d) = (self.pts[i - 1], self.pts[i] - self.pts[i - 1]);
             let t = ((p - a).dot(d) / d.length_squared()).clamp(0.0, 1.0);
-            let off = p.distance(a + d * t);
+            let off = p.distance_squared(a + d * t);
             if off < best.1 {
                 best = (self.at[i - 1] + (self.at[i] - self.at[i - 1]) * t, off);
             }
         }
-        best
+        (best.0, best.1.sqrt())
     }
     pub fn nearest(&self, p: Vec2) -> (f32, f32) {
         self.project(p, 0.0, f32::INFINITY)
+    }
+    /// Whether it can come within `reach` of `p`: quick, and never wrong when it says no.
+    fn may_reach(&self, p: Vec2, reach: f32) -> bool {
+        let out = (self.low - p).max(p - self.high).max(Vec2::ZERO);
+        let reach = reach + 0.01;
+        out.length_squared() <= reach * reach
     }
     fn append(&mut self, edge: &Path, from: f32, to: f32) {
         let steps = ((to - from).abs() / SPACING).ceil().max(1.0) as u32;
@@ -205,8 +216,7 @@ impl Roads {
     pub fn nearest(&self, p: Vec2, yaw: Option<f32>, lanes_only: bool) -> Option<Spot> {
         let mut best: Option<Spot> = None;
         for (i, e) in self.edges.iter().enumerate().filter(|(_, e)| e.lane || !lanes_only) {
-            let reach = best.map_or(f32::INFINITY, |b| b.off) + e.path.length();
-            if e.path.points()[0].distance_squared(p) > reach * reach {
+            if best.is_some_and(|b| !e.path.may_reach(p, b.off)) {
                 continue;
             }
             let (s, off) = e.path.nearest(p);
@@ -219,15 +229,18 @@ impl Roads {
 
     /// All lanes that come within `reach` of `p`.
     pub fn around(&self, p: Vec2, reach: f32) -> Vec<&Path> {
-        self.edges.iter().filter(|e| e.lane && e.path.nearest(p).1 < reach).map(|e| &e.path).collect()
+        self.edges.iter().filter(|e| e.lane && e.path.may_reach(p, reach) && e.path.nearest(p).1 < reach).map(|e| &e.path).collect()
     }
 
     /// The lanes of the road nearest to `p`, on both sides.
     fn beside(&self, p: Vec2) -> Vec<Spot> {
         let Some(near) = self.nearest(p, None, true) else { return vec![] };
         let spot = |(i, e): (usize, &Edge)| {
+            if !e.lane || !e.path.may_reach(p, near.off + 8.0) {
+                return None;
+            }
             let (s, off) = e.path.nearest(p);
-            (e.lane && off <= near.off + 8.0).then_some(Spot { edge: i, s, off })
+            (off <= near.off + 8.0).then_some(Spot { edge: i, s, off })
         };
         self.edges.iter().enumerate().filter_map(spot).collect()
     }

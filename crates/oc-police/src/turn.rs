@@ -55,7 +55,8 @@ impl<W: Fn(&Plan) -> bool> Around<'_, W> {
         }
         let (long, wide) = (ahead(car.yaw) * car.half.y, crate::right(car.yaw) * car.half.x);
         let corners = [long + wide, long - wide, wide - long, -long - wide].map(|d| car.at + d);
-        let off = |p: Vec2| self.lanes.iter().map(|l| l.nearest(p).1).fold(f32::INFINITY, f32::min);
+        let nearer = |p: Vec2, best: f32, l: &Path| if l.may_reach(p, best) { best.min(l.nearest(p).1) } else { best };
+        let off = |p: Vec2| self.lanes.iter().fold(f32::INFINITY, |best, l| nearer(p, best, l));
         corners.into_iter().map(off).fold(0.0, f32::max)
     }
     /// How far the car gets forward (1) or back (-1) on that curve, up to `reach` metres.
