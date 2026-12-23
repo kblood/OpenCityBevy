@@ -20,5 +20,9 @@ oc-contract = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 
+[dev-dependencies]
+# How full the city parks its streets, without the plugin.
+oc-economy = { path = "../oc-economy" }
+
 [lints]
 workspace = true

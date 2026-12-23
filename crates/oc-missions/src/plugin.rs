@@ -138,6 +138,8 @@ pub struct Desk {
     mark: Option<Vec2>,
     fire: crate::fire::Response,
     troupe: Troupe,
+    /// When the places of cars to come are looked after again.
+    prepared: f64,
     street: strangers::Street,
     heard: Heard,
     /// The player's health a moment ago; a hit puts the phone away.
@@ -295,6 +297,7 @@ fn think(mut desk: ResMut<Desk>, mut stage: Stage, elsewhere: Option<Res<crate::
     if !elsewhere.is_some_and(|e| e.0) {
         town::fire(desk, &mut stage, &hero);
     }
+    story::prepare(desk, &mut stage, &hero);
     desk.troupe.tidy(&mut stage, &hero, &desk.heard);
 
     let heard = &mut desk.heard;

@@ -16,7 +16,7 @@
     "cordula_b": { "name": "Cordula", "seed": 7435, "at": [402.5, -296.5], "yaw": 3.1416, "does": "waits", "from": 5 }
   },
   "cars": {
-    "red": { "name": "the red Skarv", "model": "skarv_gt", "paint": "#a8232b", "at": [357.7, -299.1], "yaw": 1.5708, "from": 2 },
+    "red": { "name": "the red Skarv", "model": "skarv_gt", "paint": "#a8232b", "at": [350.7, -299.1], "yaw": 1.5708, "from": 2 },
     "suv": { "name": "Cordula's car", "model": "halden_suv", "paint": "#7c8590", "at": [269.5, -358.0], "yaw": 0.0 }
   },
   "goals": [

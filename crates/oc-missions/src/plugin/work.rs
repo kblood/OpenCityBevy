@@ -301,7 +301,7 @@ fn depots(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
                 desk.troupe.dismiss_one(Job::Depot, id, st.now());
             }
         } else if off < NEAR && (off > 40.0 || !st.sees(at) || desk.sent == Some(n)) {
-            let place = desk.troupe.make_room(&desk.map, at, yaw, 6.5, st);
+            let place = desk.troupe.make_room(&desk.map, at, yaw, st);
             let new = NewCar {
                 id,
                 model: &depot.model,
@@ -381,7 +381,7 @@ fn service(desk: &mut Desk, st: &mut Stage, hero: &Hero, mut run: emergency::Run
                 desk.troupe.person(Job::Work, new, st);
             } else {
                 let model = ["mote_hatch", "linden_saloon", "vireo_coupe"][run.level as usize % 3];
-                let at = desk.troupe.make_room(&desk.map, run.site, yaw, 5.5, st);
+                let at = desk.troupe.make_room(&desk.map, run.site, yaw, st);
                 run.site = at;
                 let new = NewCar { id: "burning", model, paint: 0x6b_70_78, keeper: Keeper::Story, at, yaw, motion: Motion::Still };
                 desk.troupe.car(Job::Work, new, st);
