@@ -15,7 +15,7 @@ stars 3
 until seen:1 60
 police 14
 shot fill-police-1-officers
-place 276 191 0
+place 274.5 196 0
 police 20
 shot fill-police-2-grove
 roam 15
