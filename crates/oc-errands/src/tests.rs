@@ -431,6 +431,30 @@ fn no_quest_car_stands_in_a_driveway_or_car_park() {
     }
 }
 
+/// Exactly in one of the city's places it fits between its neighbours, and only the one car there has to go.
+#[test]
+fn a_car_that_somebody_lends_stands_in_a_place_at_the_kerb() {
+    let places: Vec<Vec<f32>> = include_str!("../../../assets/economy/parking.txt")
+        .lines()
+        .map(|l| l.split_whitespace().map_while(|w| w.parse().ok()).collect())
+        .filter(|n: &Vec<f32>| n.len() == 5 && n[3] == 0.0)
+        .collect();
+    let boat = |model: &str| model.ends_with("boat") || model.ends_with("_rib");
+    let mut cars = 0;
+    for p in everybody() {
+        let Favour::Lend(model, _, at, yaw) = p.favour else { continue };
+        if boat(model) {
+            continue;
+        }
+        cars += 1;
+        let at = glam::Vec2::from(at);
+        let place = places.iter().find(|n| glam::Vec2::new(n[0], n[1]).distance(at * 100.0) < 5.0);
+        let place = place.unwrap_or_else(|| panic!("{}: {at} is not one of them", p.id));
+        assert!((place[2] / 1000.0 - yaw).abs() < 0.01, "{}: it stands across", p.id);
+    }
+    assert_eq!(cars, 1);
+}
+
 #[test]
 fn nobody_stands_there_and_eats_while_they_sleep() {
     // The night's place is for standing or a word on the phone: nobody plays the guitar at three in the morning.
