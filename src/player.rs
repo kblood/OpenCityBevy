@@ -292,6 +292,28 @@ mod tests {
     }
 
     #[test]
+    fn whoever_is_stunned_on_a_big_bin_always_falls_off_it() {
+        let block = |z: f32, size: Vec3| Obb::new(Vec3::new(0.0, size.y / 2.0, z), size, 0.0, 0.0, Kind::Solid);
+        // In an alley: 4 m long, with a house close behind it.
+        let world = World::from_boxes(vec![block(0.0, Vec3::new(4.0, 1.96, 1.4)), block(1.2, Vec3::new(30.0, 9.0, 0.6))]);
+        for (x, z) in [(-1.7, 0.3), (0.0, 0.0), (0.0, 0.4), (0.6, -0.4), (1.8, 0.2)] {
+            for eighth in 0..8 {
+                let at = Vec3::new(x, 1.96, z);
+                let towards = Vec2::from_angle(eighth as f32 * std::f32::consts::FRAC_PI_4);
+                let push = oc_combat::foes::topple(&world, at, towards);
+                let mut w = Walker::new(at, 0.0);
+                w.velocity = Vec2::new(push.x, push.z) / 4.0;
+                // One slow frame in which they still try to stand.
+                w.go(Vec2::ZERO, None, false, (&world).into(), 0.04);
+                for _ in 0..(oc_combat::foes::PLAYER_LIES * 60.0) as u32 {
+                    w.slump((&world).into(), 1.0 / 60.0);
+                }
+                assert!(w.position.y < 0.01 && w.landed < 9.0, "from {at} with the officer {towards}: {}", w.position);
+            }
+        }
+    }
+
+    #[test]
     fn climbs_what_is_low_enough_and_jumps_before_the_rest() {
         let wall = |high: f32, thick: f32| {
             World::from_boxes(vec![Obb::new(Vec3::new(0.0, high / 2.0, 2.0), Vec3::new(20.0, high, thick), 0.0, 0.0, Kind::Solid)])

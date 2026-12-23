@@ -947,6 +947,60 @@ fn from_the_ground_they_hold_somebody_on_a_step_or_a_car() {
 }
 
 #[test]
+fn whoever_gives_up_on_a_box_is_told_to_come_down_and_arrested_below_without_a_shot() {
+    let mut g = up_there(1.96, 1.0);
+    g.until(Step::Stun);
+    g.run(0.1);
+    assert!(g.stunner());
+    g.police().surrender = true;
+    g.run(0.1);
+    assert!(!g.stunner(), "at raised hands");
+    let (said, _) = g.listen(12.0);
+    assert!(said.contains("Come down slowly!"), "{said}");
+    // They run off the edge, which would get anybody else shot at.
+    g.app.world_mut().resource_mut::<Pressed>().step = Vec2::Y;
+    for i in 1..=20 {
+        let far = i as f32 * 0.2;
+        let mut body = g.app.world_mut().get_mut::<Body>(g.me).unwrap();
+        body.at = Vec3::new(0.0, (1.96 - (far - 1.2).max(0.0) * 1.5).max(0.0), -94.0 + far);
+        body.velocity = Vec3::Z * 4.0;
+        g.run(0.051);
+        assert!(!g.stunner() && g.police().mark.as_ref().unwrap().gave_up, "after {far} m");
+    }
+    g.app.world_mut().resource_mut::<Pressed>().step = Vec2::ZERO;
+    g.app.world_mut().get_mut::<Body>(g.me).unwrap().velocity = Vec3::ZERO;
+    for _ in 0..40 {
+        if g.cuffed == 0 {
+            g.run(0.5);
+        }
+    }
+    g.run(0.1);
+    assert_eq!((g.cuffed, g.attacks, g.stars()), (1, 0, 2));
+    assert!(g.app.world().resource::<Lenient>().0, "they gave up");
+}
+
+#[test]
+fn whoever_only_says_they_come_down_and_runs_or_aims_has_not_given_up() {
+    for aims in [false, true] {
+        let mut g = up_there(1.96, 1.0);
+        g.until(Step::Stun);
+        g.police().surrender = true;
+        g.run(0.1);
+        g.app.world_mut().resource_mut::<Pressed>().step = Vec2::Y;
+        g.run(0.1);
+        let gave_up = |g: &mut Game| g.police().mark.as_ref().unwrap().gave_up;
+        assert!(gave_up(&mut g));
+        if aims {
+            g.app.world_mut().resource_mut::<Pressed>().down = vec![Action::Aim];
+        } else {
+            g.place(g.me, Vec3::new(7.0, 0.0, -94.0));
+        }
+        g.run(0.1);
+        assert!(!gave_up(&mut g), "aims: {aims}");
+    }
+}
+
+#[test]
 fn an_officer_on_the_same_box_holds_them() {
     let mut g = up_there(1.96, 1.0);
     g.run(5.0);
