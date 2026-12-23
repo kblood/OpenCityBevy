@@ -250,7 +250,8 @@ wait 1
 set car 404 -300 0 dray_box
 wait 1
 board dray_box 20
-tap z 3
+# The view chosen in the last vehicle still holds; four times round is the same again, and says its name.
+tap z 4
 reads 3 FIRST PERSON
 wait 1
 shot 50-truck
