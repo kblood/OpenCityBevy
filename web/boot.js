@@ -78,7 +78,13 @@ const bytes = async (stream) => new Uint8Array(await new Response(stream).arrayB
 let building = false;
 /** Longer than this the game does not wait: it then builds what is missing itself. */
 const PATIENCE = 90_000;
+/** What the game's graphics library (glow) switches on. A browser only takes a shader again that was built with the same things switched on. */
+const EXTENSIONS = ['EXT_color_buffer_float', 'EXT_color_buffer_half_float', 'EXT_disjoint_timer_query_webgl2', 'EXT_float_blend', 'EXT_texture_compression_bptc',
+  'EXT_texture_compression_rgtc', 'EXT_texture_filter_anisotropic', 'OES_texture_float_linear', 'OES_texture_half_float_linear', 'OVR_multiview2',
+  'WEBGL_compressed_texture_astc', 'WEBGL_compressed_texture_etc', 'WEBGL_compressed_texture_etc1', 'WEBGL_compressed_texture_pvrtc',
+  'WEBGL_compressed_texture_s3tc', 'WEBGL_compressed_texture_s3tc_srgb', 'WEBGL_debug_renderer_info', 'WEBGL_debug_shaders', 'WEBGL_lose_context'];
 async function buildAhead(gl, programs) {
+  for (const name of EXTENSIONS) gl.getExtension(name);
   const side = gl.getExtension('KHR_parallel_shader_compile');
   // Without it the browser would stand still here instead of there.
   if (!side) return;
@@ -202,7 +208,7 @@ document.addEventListener('fullscreenchange', () => { if (!document.fullscreenEl
 document.addEventListener('visibilitychange', () => { if (document.hidden) ears?.suspend().catch(() => {}); else if (ears) listen(); });
 
 /** For the shaders, and to see whether there is any. On a canvas of its own: the first request decides what the game's own can do. */
-const gl = document.createElement('canvas').getContext('webgl2');
+const gl = document.createElement('canvas').getContext('webgl2', { antialias: false });
 function missing() {
   const lacks = [];
   if (typeof WebAssembly !== 'object') lacks.push('WebAssembly');
