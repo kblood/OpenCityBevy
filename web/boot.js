@@ -262,9 +262,9 @@ async function start() {
   const packs = Promise.all(list.packs.map(async (p) => [p.under, await bytes(await fetched(p))]));
   // Compiled while it still comes.
   const module = fetched(list.module).then((s) => WebAssembly.compileStreaming(new Response(s, { headers: { 'content-type': 'application/wasm' } })));
-  const [{ default: init }, compiled, loaded, kept] = await Promise.all([import(`./${list.script}`), module, packs, saves]);
+  const [{ default: init }, compiled, loaded, files] = await Promise.all([import(`./${list.script}`), module, packs, saves]);
 
-  let ready = [...loaded, ['', packed(kept)]];
+  let ready = [...loaded, ['', packed(files)]];
   globalThis.opencity = {
     takePacks: () => { const all = ready; ready = []; return all; },
     keep,
