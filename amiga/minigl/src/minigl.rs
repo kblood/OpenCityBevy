@@ -113,35 +113,17 @@ const CLAMP: u32 = 0x2900;
 /// So many vertices at most in one call; the library is asked for a buffer of that size, and cuts off what is longer.
 const PIECE: u32 = 1024;
 
-/// How tiles are handed over. The library chooses by itself how it keeps a texture, and may choose one where a dot is either there or
-/// not; [`MiniGl::choose`] finds a form in which half see-through ones stay so.
-#[derive(Clone, Copy, Debug)]
-struct Form {
-    /// What the library is asked to keep.
-    inner: u32,
-    /// Dots go as they are, in 16 bits, and not as a byte for each colour.
-    short: bool,
-    /// The first picture of a texture holds every cover there is; the wanted one follows.
-    primed: bool,
-    /// Every picture makes the texture anew.
-    whole: bool,
+/// How tiles are handed over. The library looks at a picture to choose how it keeps it, and once a texture was solid all over, its dots
+/// are only there or not, whatever comes later. [`MiniGl::choose`] finds out what helps.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Form {
+    /// Nothing is done about it.
+    Bare,
+    /// A picture without half see-through dots gets one: its first, with this cover in place of 255, or as far from 0.
+    Speck(u8),
+    /// The texture is made anew when the first half see-through dots come after a picture without any.
+    Anew,
 }
-const FORMS: [Form; 8] = {
-    const RGBA4: u32 = 0x8056;
-    const fn form(inner: u32, short: bool, primed: bool, whole: bool) -> Form {
-        Form { inner, short, primed, whole }
-    }
-    [
-        form(RGBA, false, false, false),
-        form(RGBA, false, true, false),
-        form(RGBA4, false, false, false),
-        form(RGBA4, false, true, false),
-        form(RGBA, true, true, false),
-        form(RGBA4, true, true, false),
-        form(RGBA, false, false, true),
-        form(RGBA4, true, false, true),
-    ]
-};
 
 /// How the library comes to something to draw in.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -194,6 +176,8 @@ pub struct MiniGl {
     height: i32,
     skins: Vec<u32>,
     tiles: Vec<u32>,
+    /// Which of them once had a picture without half see-through dots.
+    hard: Vec<bool>,
     vertices: Vec<Vertex>,
     placed: bool,
     laid: Vec<(u16, i32, i32)>,
@@ -257,11 +241,12 @@ impl MiniGl {
             height,
             skins: Vec::new(),
             tiles: Vec::new(),
+            hard: Vec::new(),
             vertices: Vec::new(),
             placed: false,
             laid: Vec::new(),
             evens: Vec::new(),
-            form: FORMS[0],
+            form: Form::Bare,
             nudge: [0.0; 2],
             corners: Vec::new(),
             rgba: Vec::new(),
@@ -352,56 +337,63 @@ impl MiniGl {
         }
     }
 
-    /// Tries every form: a solid tile is replaced by one that is solid, half see-through and empty in turn, laid over white and
-    /// read back. Takes the quickest of those that come out right.
+    /// Tries every form with pictures that have no half see-through dots and one that has, lays the last one over white and reads it
+    /// back. Takes the quickest form that comes out right.
     fn choose(&mut self) {
-        const TIMES: u32 = 4;
+        const PART: usize = (TILE * TILE / 4) as usize;
+        let rows = |of: [u16; 4]| of.into_iter().flat_map(|p| [p; PART]).collect::<Vec<u16>>();
+        // From the top: black, black at 8 of 15, nothing, red.
+        let (parts, solid, holes) = (rows([0x000F, 0x0008, 0x0000, 0xF00F]), rows([0x000F; 4]), rows([0x000F, 0, 0, 0x000F]));
+        let worst = [&solid, &parts, &holes, &parts, &solid, &parts];
+        // The first two only tell what the library does: a new tile, and one after the other.
+        let tries: [(Form, &[&Vec<u16>]); 6] = [
+            (Form::Bare, &worst[5..]),
+            (Form::Bare, &worst),
+            (Form::Bare, &worst[2..4]),
+            (Form::Speck(254), &worst),
+            (Form::Speck(238), &worst),
+            (Form::Anew, &worst),
+        ];
         let across = self.width / TILE;
-        if across == 0 || (FORMS.len() as i32 + across - 1) / across * TILE > self.height {
+        if across == 0 || (tries.len() as i32 + across - 1) / across * TILE > self.height {
+            self.form = Form::Anew;
             return stage::step("tiles: no room to try their forms");
         }
         let one = 1f32.to_bits();
         call!(self, ClearColor, one, one, one, one);
         call!(self, Clear, 0x4100);
-        const PART: usize = (TILE * TILE / 4) as usize;
-        // From the top: black, black at 8 of 15, nothing, red.
-        let parts: Vec<u16> = [0x000F, 0x0008, 0x0000, 0xF00F].into_iter().flat_map(|p| [p; PART]).collect();
-        let solid = vec![0x000Fu16; PART * 4];
-        let mut tried = Vec::new();
-        for (n, form) in FORMS.into_iter().enumerate() {
-            stage::step(&format!("next: tiles in form {n}"));
-            self.form = form;
-            self.tile(n as u16, &solid);
+        let mut took = Vec::new();
+        for (n, (form, pictures)) in tries.iter().enumerate() {
+            self.form = *form;
             call!(self, Finish);
             let begun = Instant::now();
-            for i in 0..TIMES {
-                self.tile(n as u16, if i % 2 == 0 { &solid } else { &parts });
+            for picture in *pictures {
+                self.tile(n as u16, picture);
             }
             self.laid.push((n as u16, n as i32 % across * TILE, n as i32 / across * TILE));
             self.lay();
             call!(self, Finish);
-            tried.push((begun.elapsed().as_secs_f32() * 1000.0 / TIMES as f32, self.error()));
+            took.push((begun.elapsed().as_secs_f32() * 1000.0 / pictures.len() as f32, self.error()));
         }
         let all = self.read();
-        let mut best: Option<(usize, f32)> = None;
-        for (n, &(ms, error)) in tried.iter().enumerate() {
+        self.form = Form::Anew;
+        let mut best = f32::MAX;
+        for (n, ((form, pictures), (ms, error))) in tries.iter().zip(took).enumerate() {
             let place = |part: i32| (n as i32 / across * TILE + part * TILE / 4 + 8) * self.width + n as i32 % across * TILE + TILE / 2;
             let seen = [0, 1, 2, 3].map(|part| all[place(part) as usize]);
             let near = |a: [u8; 3], b: [u8; 3]| a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 40);
             let right = error == 0 && seen.iter().zip([[0; 3], [119; 3], [255; 3], [255, 0, 0]]).all(|(a, b)| near(*a, b));
-            stage::step(&format!(
-                "tiles in form {n}: {ms:.2} ms each, error {error:#x}, {}, {seen:?}",
-                if right { "right" } else { "wrong" }
-            ));
-            if right && best.is_none_or(|b| ms < b.1) {
-                best = Some((n, ms));
+            let word = if right { "right" } else { "wrong" };
+            stage::step(&format!("tiles, {form:?}, {} pictures: {ms:.2} ms each, error {error:#x}, {word}, {seen:?}", pictures.len()));
+            if right && *form != Form::Bare && ms < best {
+                (self.form, best) = (*form, ms);
             }
         }
-        self.form = FORMS[best.map_or(0, |b| b.0)];
-        stage::step(&format!("tiles: {:?}", best.map(|b| self.form).ok_or("no form is right")));
+        stage::step(&format!("tiles: {:?}{}", self.form, if best == f32::MAX { ", though none is right" } else { "" }));
         for name in std::mem::take(&mut self.tiles) {
             call!(self, DeleteTextures, 1, &raw const name);
         }
+        self.hard.clear();
     }
 
     /// Cards differ in where inside a dot they read its colour, and BigMig's rounds down at the left edge: every tile then lies a dot
@@ -529,30 +521,23 @@ impl MiniGl {
         call!(self, TexImage2D, TEXTURE_2D, level, RGBA, size, size, 0, RGBA, BYTES, self.rgba.as_ptr());
     }
 
-    /// A byte for each colour of each dot into `dots`, if the form wants that.
-    fn widen(&mut self, pixels: &[u16]) {
+    /// A byte for each colour of each dot into `dots`. Returns whether any of them is half see-through.
+    fn widen(&mut self, pixels: &[u16]) -> bool {
         self.dots.clear();
-        if self.form.short {
-            return;
-        }
         // Whole words, and neighbours are mostly alike: a map that turns comes through here again and again.
-        let mut last = (0, 0u32);
+        let (mut last, mut soft) = ((0, 0u32), false);
         self.dots.extend(pixels.iter().map(|&p| {
             if p != last.0 {
                 last = (p, u32::from_ne_bytes([p >> 12, p >> 8 & 15, p >> 4 & 15, p & 15].map(|c| c as u8 * 17)));
+                soft |= !matches!(p & 15, 0 | 15);
             }
             last.1
         }));
+        soft
     }
 
-    /// The picture of the tile that is bound, from `dots` or as it came.
-    fn fill(&self, pixels: &[u16], anew: bool) {
-        let (kind, from) = if self.form.short { (0x8033, pixels.as_ptr() as u32) } else { (BYTES, self.dots.as_ptr() as u32) };
-        if anew {
-            call!(self, TexImage2D, TEXTURE_2D, 0, self.form.inner, TILE, TILE, 0, RGBA, kind, from);
-        } else {
-            call!(self, TexSubImage2D, TEXTURE_2D, 0, 0, 0, TILE, TILE, RGBA, kind, from);
-        }
+    fn send(&self, high: i32) {
+        call!(self, TexSubImage2D, TEXTURE_2D, 0, 0, 0, TILE, high, RGBA, BYTES, self.dots.as_ptr());
     }
 
     /// Lays the tiles over the picture.
@@ -709,20 +694,30 @@ impl Gl for MiniGl {
 
     fn tile(&mut self, id: u16, pixels: &[u16]) {
         let begun = Instant::now();
-        let fresh = self.bind(true, id);
-        if fresh {
+        let soft = self.widen(pixels);
+        if let (Form::Speck(cover), false) = (self.form, soft) {
+            let mut dot = self.dots[0].to_ne_bytes();
+            dot[3] = if dot[3] == 0 { 255 - cover } else { cover };
+            self.dots[0] = u32::from_ne_bytes(dot);
+        }
+        let at = id as usize;
+        if self.hard.len() <= at {
+            self.hard.resize(at + 1, false);
+        }
+        if self.form == Form::Anew && soft && self.hard[at] {
+            let name = std::mem::take(&mut self.tiles[at]);
+            call!(self, DeleteTextures, 1, &raw const name);
+            self.hard[at] = false;
+        }
+        self.hard[at] |= !soft;
+        if self.bind(true, id) {
             for (what, how) in [(0x2802, CLAMP), (0x2803, CLAMP), (0x2800, NEAREST), (0x2801, NEAREST)] {
                 call!(self, TexParameteri, TEXTURE_2D, what, how);
             }
+            call!(self, TexImage2D, TEXTURE_2D, 0, RGBA, TILE, TILE, 0, RGBA, BYTES, self.dots.as_ptr());
+        } else {
+            self.send(TILE);
         }
-        let primed = fresh && self.form.primed;
-        if primed {
-            let every: Vec<u16> = (0..(TILE * TILE) as u16).collect();
-            self.widen(&every);
-            self.fill(&every, true);
-        }
-        self.widen(pixels);
-        self.fill(pixels, fresh && !primed || self.form.whole);
         self.fresh += 1;
         self.spent[0] += begun.elapsed();
     }
