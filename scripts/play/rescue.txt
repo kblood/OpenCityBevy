@@ -36,17 +36,18 @@ reads 70 with us
 shot medics-kneel
 wait 8
 shot stretcher-or-up
-# On their feet again, or on the way to the hospital; nobody may just vanish. An ambulance that gets no further stands up to 120 m off,
-# and one of them walks back there for the stretcher.
+# On their feet again, or on the way to the hospital; nobody may just vanish. Those who come from far off have the stretcher with them:
+# this is over in some 15 s then. Look in the log for "drives past ambulance_van" and "has waited 15 s behind ambulance_van".
 helped up 100
 near rescue:ambulance_van 14
 gaze rescue:ambulance_van 1
 shot ambulance-packs
 # Out of their sight, so that they drive home and another can be sent. They still take the patient to the ambulance and get in, which
-# is over after 31 s at the latest: with the first one still here, the pictures below would show that one.
+# is over after 60 s at the latest, if they push the stretcher for 60 m: with the first one still here, the pictures below would show
+# that one.
 hour 21
 place 60 17 270
-wait 36
+wait 62
 # At night a driver dies at the wheel, in the wide gap between the parked cars. Somebody stands by and phones.
 place 227.7 271 180
 wait 3
