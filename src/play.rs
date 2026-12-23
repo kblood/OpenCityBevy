@@ -45,8 +45,9 @@
 //! - `frames seconds name`: lets the frames run free and measures them, and tells where the processor's time went, on average and of
 //!   slow ones; looks once all round
 //! - `card`: from here on `frames` also tells what the graphics card takes for a picture, by its own clock, pass by pass
-//! - `memory [name]`: tells how much of it the game has, where the system says so, and how many entities, meshes and the like there
-//!   are; `memory every s`: tells it by itself from here on, by the game's clock
+//! - `memory [name]`: tells how much of it the game has, where the system says so, how many entities, meshes and the like there
+//!   are, and what of it is held and by whom, as far as that is known (`play/stock.rs`); `memory every s`: tells it by itself from
+//!   here on, by the game's clock
 //! - `hurry [off]`: the frames follow each other as fast as they come, each still one thirtieth of a second of the game: twenty
 //!   minutes are over in two
 //! - `costs seconds [crate] [most]`: tells what this crate's systems, or those of the eight dearest, use of a frame, in ms, and is
@@ -132,6 +133,7 @@ mod pad;
 mod pilot;
 mod prowl;
 mod range;
+mod stock;
 mod story;
 
 use crate::{
@@ -145,7 +147,7 @@ use crate::{
     watch::{self, Meter, WatchPlugin},
 };
 use bevy::{
-    ecs::{entity::Entities, system::SystemParam},
+    ecs::system::SystemParam,
     input::{
         ButtonState,
         keyboard::KeyboardInput,
@@ -1150,39 +1152,7 @@ struct Look<'w, 's> {
     feral: ResMut<'w, oc_wildlife::plugin::Wildlife>,
     card: Option<ResMut<'w, card::Card>>,
     eyes: pad::Eyes<'w, 's>,
-    stock: Stock<'w>,
-}
-
-/// What fills up when somebody forgets to tidy up.
-#[derive(SystemParam)]
-struct Stock<'w> {
-    entities: &'w Entities,
-    meshes: Option<Res<'w, Assets<Mesh>>>,
-    images: Option<Res<'w, Assets<Image>>>,
-    looks: Option<Res<'w, Assets<crate::look::Retro>>>,
-    sounds: Option<Res<'w, Assets<AudioSource>>>,
-}
-impl Stock<'_> {
-    fn tell(&self, name: &str) -> String {
-        fn count<A: Asset>(all: Option<&Assets<A>>) -> usize {
-            all.map_or(0, Assets::len)
-        }
-        // Linux tells it; elsewhere the line says so.
-        let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
-        let of = |what: &str| status.lines().find(|l| l.starts_with(what)).map_or("unknown", |l| l[what.len()..].trim());
-        format!(
-            "MEMORY {name}: {}, {} without files and the card, at most {}; {} entities in {} places, {} meshes, {} images, {} looks, {} sounds",
-            of("VmRSS:"),
-            of("RssAnon:"),
-            of("VmHWM:"),
-            self.entities.count_spawned(),
-            self.entities.len(),
-            count(self.meshes.as_deref()),
-            count(self.images.as_deref()),
-            count(self.looks.as_deref()),
-            count(self.sounds.as_deref())
-        )
-    }
+    stock: stock::Stock<'w>,
 }
 
 #[derive(SystemParam)]
@@ -2865,6 +2835,7 @@ impl Plugin for PlayPlugin {
                     begin_laps.in_set(RenderSystems::ExtractCommands),
                     lap("prepare").after(RenderSystems::PrepareBindGroups).before(RenderSystems::Render),
                     (lap("draw"), smoke::wait_for_gpu.run_if(there), lap("gpu")).chain().after(RenderSystems::Render),
+                    stock::drawn.after(RenderSystems::Cleanup),
                 ),
             );
         }
