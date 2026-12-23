@@ -145,8 +145,8 @@ out
 stars 0
 
 # ---- a boat, and the water, which has a view of its own
-place 645.4 56 -90
-wait 2
+place 626.4 55 0
+wait 1
 board skerry_speedboat 30
 wait 1.5
 shot 33-boat

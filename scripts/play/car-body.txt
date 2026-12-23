@@ -152,7 +152,10 @@ shot 24-boot-the-next-day
 tap e
 wait 0.5
 place 400 -300 0
-wait 4
+wait 1
+# Hands free: with something in them the boot only asks for that.
+tap e
+wait 3
 place 88.97 93 0
 wait 3
 place 90 121 0
