@@ -5,7 +5,7 @@ use glam::Vec2;
 use oc_city::{
     collide::World,
     export::{BoxRow, City},
-    fill::{Walk, walks},
+    fill::{self, walks},
     graph::read_anchors,
 };
 use serde::Deserialize;
@@ -499,7 +499,7 @@ const BESIDE: [f32; 9] = [0.0, 1.0, -1.0, 2.0, -2.0, 3.5, -3.5, 5.0, -5.0];
 
 /// Ties the paths of a park, a wood or a car park to the pavements beside it. A path that ends at a wall or far from any pavement is
 /// left out, and so is a park that nobody gets to.
-pub fn tie(nodes: &mut Vec<Vec2>, lines: &mut Vec<Line>, walk: &Walk, free: &dyn Fn(Vec2, Vec2) -> bool) {
+pub fn tie(nodes: &mut Vec<Vec2>, lines: &mut Vec<Line>, walk: &fill::Walk, free: &dyn Fn(Vec2, Vec2) -> bool) {
     let places: Vec<Vec2> = walk.places.iter().map(|p| Vec2::from(*p)).collect();
     let mut ways = walk.ways.clone();
     // Where each mouth comes to a pavement: before anything is changed, so that two mouths may come to the same one.

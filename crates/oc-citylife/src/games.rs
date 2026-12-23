@@ -168,7 +168,7 @@ pub fn posture(game: Game, own: u64, who: usize, t: f64) -> Option<Posture> {
         Hoops => {
             let (k, now) = step(t, SHOT);
             let holds = match who {
-                0 => now < 0.35 || now > CAUGHT - 0.15,
+                0 => !(0.35..=CAUGHT - 0.15).contains(&now),
                 _ => (HELD - 0.15..PASSED + 0.1).contains(&now),
             };
             if !holds {
