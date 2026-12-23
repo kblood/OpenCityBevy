@@ -148,32 +148,30 @@ type Dressed = (
     Option<&'static mut Drawn>,
 );
 
-/// So many a frame change for the cold or the thaw; each is a body sewn anew.
-const CHANGES: usize = 2;
-
 /// Out of the picture, a little beside it included, or where a person is a few dots.
 fn unseen(at: Vec3, view: &View) -> bool {
     let to = at + Vec3::Y - view.eye;
     let away = to.length();
-    away > FAR || to.dot(view.forward) < 0.35 * away - 1.0
+    away > DIM || to.dot(view.forward) < 0.35 * away - 1.0
 }
 
-/// A body for everybody new, and new clothes when the seed or the colours change, or when it turns cold or mild and nobody looks.
+/// A body for everybody new, and new clothes when the seed or the colours change. Passers-by who are not dressed for the weather change as
+/// soon as nobody sees them, one a frame, for each is a body sewn anew.
 fn dress(mut commands: Commands, mut people: Query<Dressed>, weather: Option<Res<Weather>>, view: Res<View>) {
     let cold = weather.is_some_and(|w| w.cold > 0.5);
-    let mut left = CHANGES;
+    let mut waits = true;
     for (entity, person, body, colours, field, wears, pastime, drawn) in &mut people {
         let other = colours.as_ref().is_some_and(|c| c.is_changed())
             || field.as_ref().is_some_and(|f| f.is_changed())
             || wears.as_ref().is_some_and(|w| w.is_changed());
-        let changes = left > 0
+        let changes = waits
             && person.role == Role::Civilian
             && drawn.as_ref().is_some_and(|d| d.warm != cold)
             && body.is_some_and(|b| unseen(b.at, &view));
+        waits &= !changes;
         if !person.is_changed() && !other && !changes && drawn.is_some() {
             continue;
         }
-        left -= usize::from(changes);
         let runs = drawn.as_ref().map_or(pastime == Some(&Pastime::Jog), |d| d.runs);
         let warm = drawn.as_ref().filter(|_| !changes).map_or(cold && person.role == Role::Civilian, |d| d.warm);
         let looks = Looks::new(kind(person.role), person.seed);

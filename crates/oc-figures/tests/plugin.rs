@@ -259,6 +259,38 @@ fn who_comes_in_the_cold_is_dressed_for_it() {
 }
 
 #[test]
+fn passers_by_change_for_the_weather_where_nobody_sees_it() {
+    let mut app = game();
+    // Somebody in a skirt or in shorts, five times.
+    let seed = (0..40).find(|&s| Looks::new(Dress::Civilian, s).legs != Legs::Trousers).unwrap();
+    let mut comes = |role: Role, z: f32| {
+        let who = person(&mut app, role, Vec3::Z * z, Act::Move);
+        app.world_mut().get_mut::<Person>(who).unwrap().seed = seed;
+        who
+    };
+    // The camera is at z -6 and looks along z: ahead and still to be seen, just behind it, farther behind it, and a few dots ahead.
+    let [ahead, close, behind, far] = [50.0, -20.0, -40.0, 90.0].map(|z| comes(Role::Civilian, z));
+    let story = comes(Role::Story, -41.0);
+    let warm =
+        |app: &App| [ahead, close, behind, far, story].map(|who| app.world().get::<Drawn>(who).unwrap().looks().legs == Legs::Trousers);
+    run(&mut app, 2);
+    assert_eq!(warm(&app), [false; 5]);
+    app.insert_resource(Weather { cold: 1.0, ..default() });
+    run(&mut app, 1);
+    assert_eq!(warm(&app).iter().filter(|w| **w).count(), 1, "one a frame");
+    run(&mut app, 5);
+    assert_eq!(warm(&app), [false, true, true, true, false]);
+    // Whoever is looked at keeps them on when it gets warm, until one looks away.
+    app.world_mut().resource_mut::<View>().forward = Vec3::NEG_Z;
+    app.insert_resource(Weather::default());
+    run(&mut app, 5);
+    assert_eq!(warm(&app), [false, true, true, false, false]);
+    app.world_mut().resource_mut::<View>().forward = Vec3::Z;
+    run(&mut app, 5);
+    assert_eq!(warm(&app), [false; 5]);
+}
+
+#[test]
 fn boxes_are_carried_and_the_limp_dragged() {
     let mut app = game();
     let player = person(&mut app, Role::Player, Vec3::ZERO, Act::Move);
