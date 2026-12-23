@@ -45,8 +45,12 @@ stars 0
 # Now the wreck is only in the way. Somebody phones about that too.
 roam 90 rescue:tow_truck
 stars 0
+# The truck may still be 60 m off. A wreck that nobody has looked at for 3 s goes by itself once the player is more than 40 m away, and
+# the truck turns back: so a look at the wreck first, and only a short one at the truck.
+place 227.7 284 180
+wait 1
 near rescue:tow_truck 16
-gaze rescue:tow_truck 2
+gaze rescue:tow_truck 1
 shot tow-truck-arrives
 place 227.7 284 180
 # What hangs on the cable is one of theirs as long as it does: no other car of this kind is, and without it these steps fail.
