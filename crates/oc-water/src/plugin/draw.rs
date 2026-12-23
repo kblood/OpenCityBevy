@@ -497,7 +497,7 @@ mod tests {
         let all: Vec<_> = drawn.iter(&world).map(|(material, warm)| (material.0.clone(), warm)).collect();
         // Once with dots and once blended, for these are two programs.
         let [(hard, true), (soft, true)] = &all[..] else { panic!("{all:?}") };
-        let of = |h| world.resource::<Assets<WaterMaterial>>().get(h).unwrap().clone();
+        let of = |h: &Handle<WaterMaterial>| world.resource::<Assets<WaterMaterial>>().get(h).unwrap().clone();
         assert_eq!([hard, soft].map(|h| of(h).alpha_mode()), [AlphaMode::Opaque, AlphaMode::Blend]);
         let skins = of(hard).skins;
         let layers = world.resource::<Assets<Image>>().get(&skins).unwrap().texture_descriptor.size.depth_or_array_layers;

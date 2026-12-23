@@ -119,3 +119,98 @@ straight edge (b-2/wilds-road/05-village-yard).
 | 13 Shining edge of the lake | - | Was repaired in the water's own code before this round; the picture above is from an older version |
 | 14 Blank shelters and kiosks | look-street/1 to 4 | Repaired: one sees through the panes of a shelter, a map and the times hang in it, and the times on the pole. The dark booths on the plaza have a lamp, a board, an awning, posters and a machine for drinks, which sells nothing; the middle of the back wall is free for the cash machines of `oc-cash`. Lock-ups have bills and dirt on their blank walls |
 | 15 Dark rain and nights | - | Open; it changes how the night plays |
+
+# Second round
+
+782 pictures of the play runs of train 11, looked at as a player sees them: city, beach, harbour, country, rooms, night, people, cars,
+animals, first person and menus. Below are the ten faults that hurt most, the worst first. Dark rainy nights (15 above) are left out: they
+wait for the owner's word. Sizes and "Cause" are meant as above.
+
+| Run | Folder |
+|---|---|
+| A | `79b6743e8d-mint-t11a/smoke` |
+| A2 | `79b6743e8d-mint-t11a-2/smoke` |
+| A3 | `79b6743e8d-mint-t11a-3/smoke` |
+| S | `bddce2971b-mint-t11s/smoke`, the route and the first minutes once more |
+
+## The ten
+
+**1. Light and smoke are grids of dots.** Before every car at night lies a carpet of white dots; exhaust, smoke and fire are a raster over
+everything behind them. It is in nearly every picture of a street at night, and right before the player.
+Pictures: A/arms/wheel-heavy, A2/tactics-night/tactics-night-3-street, A2/street-groups/10-night, A3/snow/snow-14-melts,
+A3/crash-replay/07-back-in-the-game.
+Cause: `sky.wesl` leaves pixels out, because nothing in the picture was ever blended; and the light on the road had the colour of the lamp
+and not that of a lit road. Size: middle.
+
+**2. Paved emptiness from the player to the horizon.** The blocks of the harbour quarter and the south-east are one pavement from street to
+street, often with a single car on it.
+Pictures: A/10-plaza-360, A/look-street/5-mote, A/first-person/05-behind, A3/quality/quality-7-behind, A2/side-contempt-of-kerb/start.
+Cause: the export has a slab for each block and too little on it; `citymesh` drew all of a slab as pavement. Size: small for the ground,
+large for what should stand there.
+
+**3. Blank house walls.** Whole sides of houses beside the player without a door, a window, a pipe or a stain.
+Pictures: A/encounters-street/06-shakedown, A2/encounters-late/17-van, A2/car-body/01-boot-hint, A2/tactics-box/tactics-box-1-orders,
+A3/crash-replay/07-back-in-the-game.
+Cause: the export has openings on the street side only, and `src/dress.rs` dresses what it finds room for within its cap of faces a chunk.
+Size: middle.
+
+**4. Shallow water is a raster.** The marsh and the lake's edge are half water dots and half bed dots.
+Pictures: A2/gators/gators-04-nest, A2/gators/gators-07-it-hisses, A2/gators/gators-10-crocodile.
+Cause: number 10 above was only softened: `water()` still left pixels out. Size: small.
+
+**5. Bare land is one khaki plain.** Outside the blocks lies a single colour with a fine grain, for hundreds of metres.
+Pictures: A/15-quay-180, A3/crash-replay/11-ended-at-once, A/story-29-loud/start, A2/side-wages/pad.
+Cause: `Layer::Ground` has one texture of 8 m, and the shader did nothing with it. Size: small.
+
+**6. Lawns are green felt and yards are roofs.** The lawns of 324 gardens are flat green boards beside a verge with grass on it; 134 yards
+have the seams of roofing felt.
+Pictures: A3/side-look/look-partly-true-wendeline, A2/side-house-front/bastian, A2/tactics-box/tactics-box-1-orders.
+Cause: they are low boxes, and `box_paint` took every wide low box for a roof. Size: small.
+
+**7. Lit windows are slabs of orange and pale blue.** At night the towers look like boards with squares painted on.
+Pictures: A/arms/launcher, A/city-taxi/taxi-2-night-later, A2/rescue/ambulance-at-night, A2/street-groups/10-night.
+Cause: `CURTAIN` and `LIT_WARM` in `retro.wesl` give a room one flat colour. Size: small.
+
+**8. Far towers are white ghosts.** By day they stand lighter than the sky behind them.
+Pictures: A/33-hideout-360, A/look-street/5-mote, A/city-taxi/taxi-3-day, A/story-29-quiet/both-passes.
+Cause: things fade into the colour of the horizon at every height, but the sky behind a tower is already blue. Size: small.
+
+**9. Cracks are black scribbles, leaves and litter coloured squares.** They are what one sees first on a pavement.
+Pictures: A2/citylife-work/14-promenade, A2/citylife-work/16-painters, A2/street-groups/02-ask, A/32-police-station-360, A/transit-bus/1-stop.
+Cause: `look::decal` draws them with too much contrast, and in texels as large as tiles. Size: small.
+
+**10. Pilots and skippers look through a grid.** The glass and the propeller before their eyes are dots over the whole picture.
+Pictures: A/first-person/38-plane-flies, A/first-person/33-boat, A2/side-wages/pad, A/estate/04-in-the-air.
+Cause: `PANE` and `DISC` in `retro.wesl` and `GLASS` in `water.wesl` leave out half of the pixels at any distance. Size: small from inside;
+from outside middle, for `oc-air` and `oc-water` would have to give the glass a mesh of its own that is blended.
+
+## In other lanes' code, not touched
+
+| Where | What | Picture | Size |
+|---|---|---|---|
+| `oc-wilds`, `plants.rs`, `mangrove()` | The marsh's trees are bare poles under a flat umbrella | A2/gators/gators-04-nest | small |
+| `oc-bodywork` and the car skins | Jagged black patches where glass meets the bonnet, most on the Skarv GT | A2/street-groups/10-night, A/look-rain/6-street | middle |
+| `oc-figures` | Close up, eyes are black squares and faces have no nose | A2/citylife-work/16-painters | middle |
+| `oc-air`, `oc-water` | Glass and turning blades seen from outside are dots | A2/side-wages/pad | middle |
+| `oc-sound`, `steps.rs`, `ground()` | Steps on lawns and on the grass inside a block sound like pavement; they did on lawns before | - | small |
+| `oc-missions` and the side stories' houses | Rooms with bare walls, one colour and nothing on them | A2/side-house-front/bastian | middle |
+| city export, `oc-city` | Nothing stands on the empty blocks (2), and walls have openings to the street only (3) | see there | large |
+| `oc-wilds` | The country ends in a straight line | A/first-person/44-gallop | middle |
+
+## What became of them
+
+All of it is for Middle and High unless it says otherwise; Low draws what it drew, but for the ground of 2 and 6 and the small pictures
+of 9, which cost nothing.
+
+| Fault | What was done |
+|---|---|
+| 1 Light and smoke as dots | Repaired: smoke, light on the road, halos, streaks and tyre marks are blended by the card, sorted from the back. With outlines on, and in Low, they are dots as before, as the outlines need to know what each pixel is |
+| 2 Paved emptiness | The ground only: 4 m of pavement round each block, inside it grass in the suburb and worn asphalt in the harbour quarter. The south keeps its paving. What should stand there is still missing |
+| 3 Blank walls | Open |
+| 4 Shallow water | Repaired: the sea and the lake are blended |
+| 5 Bare land | Repaired: dust, dry and green weeds, earth |
+| 6 Lawns and yards | Repaired in every quality |
+| 7 Lit windows | Repaired: a lamp, walls, floor, curtains or a blind, a cupboard, now and then somebody at the window |
+| 8 White towers | Repaired: they fade into the sky behind them |
+| 9 Cracks, leaves, litter | Repaired in every quality |
+| 10 Grid before the eye | Repaired from inside |

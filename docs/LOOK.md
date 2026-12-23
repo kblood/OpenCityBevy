@@ -18,7 +18,8 @@ says what was weak in it, what was added, and what each addition costs.
 
 ## What there is now, and what it costs
 
-No render pass was added. "Draws" are draw calls more than before.
+Middle and High draw in one render pass more than Low, Bevy's own for what is blended: water, smoke and light. "Draws" are draw calls more
+than before.
 
 | Addition | Where | Passes | Draws | Memory |
 |---|---|---|---|---|
@@ -38,6 +39,11 @@ No render pass was added. "Draws" are draw calls more than before.
 | The bottom shining through shallow water | `bed_through()` in water.wesl | 0 | 0 | none |
 | Light on fur and feathers, small animals drawn larger far away | `look::furred`, `TAG_FUR`; `oc_wildlife::batch::grown` | 0 | 0 | none |
 | Panes of the bus shelters, timetables, a map; the two booths on the plaza with a machine for drinks, a board and an awning; bills on lock-ups | `oc_sky::signs::stops`, `art::street`, `join::shapes::bills` | 0 | 0 | none to speak of: the atlas of the signs now ends where it is used, about 1030 rows of 1024 |
+| Smoke, light on the road, halos, streaks and marks that are blended, not dotted | `SkyMaterial::soft`, `Shape::sort`, `sheer()` in sky.wesl | 1, with the next | 0 | a second copy of the uniform |
+| Water one sees through | `WaterMaterial::soft`, `sheer()` in the water's draw.rs | see above | 0 | a second copy of the uniform |
+| Rooms behind lit windows | `chamber()` in retro.wesl: one ray through a box, for lit panes only | 0 | 0 | none |
+| Bare land with dust and weeds | `waste()` in retro.wesl | 0 | 0 | none |
+| Far things that fade into the sky behind them | `far_air()` in the shared shader block | 0 | 0 | none |
 | Outlines (setting) | assets/sky/lines.wesl on the plate that lays the picture on the window | 0 | 0 | none: it stands in for the plain plate; five texel reads a window pixel |
 | Snow that falls | the mesh of the rain, `rain_at` in sky.wesl; `Kind::Snow` in `weather.rs` | 0 | 0 | none |
 | Snow that lies on ground, roofs, trees, parked cars and piers | `snow_on()` in retro.wesl, `citymesh::bake_roofs`, binding 10 of `Retro`; water.wesl | 0 | 0 | 4 MB texture (2048 x 2048 R8): how high the highest roof over a place is, so that none lies under it |
@@ -68,6 +74,12 @@ are out of the picture or 80 m away.
 Light that lies on the picture as dots (`CONE`, `HALO`, the streaks of a wet street) goes through one rule, `melted()`: more dots, each
 less bright, with the same sum. Without blending a few full dots look like a grid.
 
+What the card blends is the frame's own mesh of the sky crate, and the sea and the lake; nothing else. The water is drawn first and writes
+its depth, then the quads of the frame from the farthest to the nearest, marks on the ground before all others. Each has two materials,
+one blended and one with dots, and takes the second in Low and with outlines, whose lines need to know from alpha what every pixel is.
+Blended puffs hide more together than dots do, for those of two puffs are the same pixels; `Pool::veil` reckons with that, and smoke never
+hides more of the picture than it did.
+
 ### The first picture
 
 A shader is built for the graphics card when something is first drawn with it, on a thread beside the game; until then Bevy leaves out
@@ -95,6 +107,8 @@ look at the length of a list for each picture.
 | Leaves and crowns in the wind, finer waves | no | yes | yes |
 | Rays of a low sun | no | no | yes |
 | Things with a shadow of their own shape; the others have the round one | none | the nearest 8 | the nearest 16 |
+| Smoke, light and shallow water blended; else dots | no | yes, without outlines | yes, without outlines |
+| Rooms behind lit windows, weeds and dust on bare land, far towers in the colour of the sky behind them | no | yes | yes |
 | Tufts and frayed edges of tree crowns; a street and the sky in glass; the bottom in the pixels of shallow water; light on fur | no | yes | yes |
 | Meadows with dry and worn stretches and flowers | no | yes | yes, and close by the grass stands up |
 | Cars that throw dust and spray | 2 | 6 | 6 |
