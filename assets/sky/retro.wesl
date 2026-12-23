@@ -117,6 +117,13 @@ fn haze(dir: vec3<f32>) -> vec3<f32> {
     return mix(look.fog.rgb, mix(cool, warm, smoothstep(0.05, 0.80, side)), min(look.glow.w * 1.5, 1.0));
 }
 
+// What far things fade into: in Middle and High the sky they stand before, which is bluer higher up. In haze of one colour a tower would
+// be a white ghost on it. Under thick clouds the haze is all there is.
+fn far_air(dir: vec3<f32>) -> vec3<f32> {
+    if (look.beam_dir.w < 0.5 || dir.y <= 0.0) { return haze(dir); }
+    return mix(haze(dir), look.zenith.rgb, pow(min(dir.y, 1.0), 0.62) * (1.0 - 0.8 * smoothstep(0.45, 0.85, look.cloud_top.w)));
+}
+
 fn sky(dir: vec3<f32>) -> vec3<f32> {
     let up = clamp(dir.y, 0.0, 1.0);
     let cover = look.cloud_top.w;
@@ -954,7 +961,7 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     // ---- fog, thinner higher up; lamps shine through it a little further
     var fog = select(fog_at(distance), 0.0, indoors);
     fog *= 1.0 - 0.28 * smoothstep(8.0, 60.0, in.world.y) * (1.0 - fog);
-    let out = finish(mix(c, haze(eye), mix(fog, fog * fog, glow)), threshold);
+    let out = finish(mix(c, far_air(eye), mix(fog, fog * fog, glow)), threshold);
     if (look.wet.w > 0.5) {
         let thing = (in.tag & TAG_TINT) != 0u || in.code == CAR || in.code == COAT || in.code == PANE;
         return vec4<f32>(out.rgb, edge_id(n, distance, thing, in.layer == LEAF));

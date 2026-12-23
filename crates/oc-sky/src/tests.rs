@@ -991,6 +991,21 @@ fn thick_snow_costs_no_noise_that_nobody_sees() {
     assert!(RETRO.contains("select(select(1.15, 1.04, layer == 2u || layer == 3u), 0.72, layer == 1u || code == DECAL)"));
 }
 
+/// The haze has the colour of the horizon, and a tower does not stand before the horizon only.
+#[test]
+fn far_towers_fade_into_the_sky_behind_them() {
+    // The same mixture as in `sky`, and for all of the city.
+    let part = |from: &str| RETRO[RETRO.find(from).unwrap()..].split("\n}").next().unwrap();
+    let power = "look.zenith.rgb, pow(";
+    assert!(part("\nfn far_air(").contains(&format!("mix(haze(dir), {power}min(dir.y, 1.0), 0.62)")));
+    assert!(part("\nfn sky(").contains(&format!("mix(haze(dir), {power}up, 0.62))")));
+    assert!(RETRO.contains("let out = finish(mix(c, far_air(eye), "));
+    // Twenty degrees up at noon the haze is far too pale, or none of this would be needed.
+    let day = look(12.0, &Air::default());
+    let behind = day.fog.lerp(day.zenith, 0.34f32.powf(0.62));
+    assert!((day.fog - behind).max_element() > 0.2, "{} {behind}", day.fog);
+}
+
 #[test]
 fn the_three_qualities_differ() {
     let (day, of) = (look(12.0, &Air::default()), |quality: u8| Picture { quality, ..Picture::default() });
