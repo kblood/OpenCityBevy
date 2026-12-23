@@ -448,10 +448,36 @@ pub fn roll(pose: &mut Pose, feet: Feet, dt: f32) {
     pose.at += forward(pose.yaw) * pose.speed * dt;
 }
 
+/// How fast somebody drives away from the player, as a share of the speed limit, when the player is so many metres off. Not out of
+/// sight in the first minute: a chase needs somebody to chase. **Who is only to be followed (`stay`) nearly waits for a player who is
+/// far behind:** that player still has to get into a car and round a corner, and is lost at 150 m.
+pub fn runs_at(off: f32, stay: bool) -> f32 {
+    match off {
+        o if o > 90.0 && stay => 0.3,
+        o if o > 60.0 => 0.75,
+        _ => 1.12,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::map::small;
+
+    /// Leopoldine starts 100 m ahead, and Cordula's car stands in another street.
+    #[test]
+    fn who_is_followed_can_be_caught_up_with() {
+        // Ten seconds late, over a way 60 m longer, and at 32 km/h all the way.
+        let (mut ahead, mut behind, mut lost) = (100.0_f32, -60.0_f32, 0.0);
+        for step in 0..1600 {
+            let off = ahead - behind.max(0.0);
+            ahead += 11.2 * runs_at(off, true) * 0.05;
+            behind += if step < 200 { 0.0 } else { 9.0 * 0.05 };
+            lost += if off > 150.0 { 0.05 } else { 0.0 };
+        }
+        assert!(lost < 5.0 && ahead - behind < 65.0, "out of reach for {lost} s, and {} m behind", ahead - behind);
+        assert!(runs_at(100.0, false) > runs_at(100.0, true) && runs_at(30.0, true) > 1.0);
+    }
 
     #[test]
     fn a_driver_takes_a_corner_and_stops_at_the_end() {

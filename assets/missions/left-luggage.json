@@ -10,7 +10,7 @@
   "start": [242.5, 19.0],
   "people": {
     "osric": { "name": "Osric", "seed": 7602, "at": [240.0, 19.0], "yaw": 3.1416, "does": "waits" },
-    "ansgar": { "name": "Ansgar", "seed": 7703, "at": [17.0, -572.0], "yaw": 3.1416, "does": "waits", "from": 6 }
+    "ansgar": { "name": "Ansgar", "seed": 7703, "at": [13.7, -585.0], "yaw": 3.1416, "does": "waits", "from": 6 }
   },
   "cars": {
     "bobbin": { "name": "the lost property car", "model": "bobbin_city", "paint": "#7c9a8a", "at": [235.0, 10.1], "yaw": 1.5708 }
