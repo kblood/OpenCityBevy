@@ -569,7 +569,7 @@ handing over, before the hidden was left out:
 The rest of step 6 can go on now on the PC, without any toolchain. If step 1 or 2 fails, the renderer in
 [`render`](render/src) still works for a small separate program. It uses no floats and only `core` and `alloc`.
 
-**What to do next for BigMig, in this order:** try the fourth round there; then the pictures between the third and the 32nd, the pieces of texts and map sent to the card
+**What to do next for BigMig, in this order:** the police's `officers::act` with its rare steps of 200 to 800 ms; the first two pictures; the pictures between the third and the 32nd, the pieces of texts and map sent to the card
 (45 ms in one picture of twenty) and Bevy's scheduler. If there is room above 10 pictures
 a second, give it back in this order: end of the view from 320 to 480 m, small things at 6 instead of 4 eighths of their distance, more people. Each
 is one or two numbers of the setting `Detail` or of the limits, and none needs new art.
@@ -622,7 +622,18 @@ were not copied from. Their published figures and ideas are only cited.
 ### The fourth round: long and hard runs, and playing by hand
 
 Measured on BigMig at 640x480, low, with a package whose repairs below were not in it yet: 97 ms a picture on average and 80 in the middle, before 117 and 81. Loading takes
-64 s. The three hard minutes ran through without an error.
+64 s. The three hard minutes ran through without an error. With the repairs, in the same three minutes:
+
+| BigMig, `--trial` | before | with the repairs |
+|---|---|---|
+| memory at most | 133.9 MB | 86.3 MB |
+| a picture, average and middle | 90.7, 60.4 ms | 82.3, 61.8 ms |
+| drawing while the picture darkens after an arrest | 106 to 182 ms | 37 to 56 ms |
+| a picture in the five seconds around nightfall | 387 ms | 106 ms |
+
+All nine starts of that package came through, and by hand a picture takes about 77 ms. `--spans` itself makes the rules slower and takes 15 MB in three minutes. With it the
+slowest picture was 1195 ms, of which `oc_police`'s `officers::act` 794 and `oc_people`'s `think` 236: the next things to look at. The first two pictures after loading
+still take 3 s each.
 
 - **Texts.** On BigMig the first and last strokes of some texts were missing. The card takes a texture's colour from the lower left edge of a dot and rounds down; the PC's
   picture takes it from the middle. The 3D side now lays a test pattern when it starts, reads it back and shifts the texts by what it finds. On BigMig that is half a dot to the right and a quarter up, and all strokes are there.
@@ -681,8 +692,8 @@ These changes hold for the desktop game too:
 
 ## Not proven
 
-- The repairs of the fourth round in the game on BigMig; there they have only been tried in the small test `oc-minigl`.
-- Why one start of sixteen on BigMig ended in a restart of the machine during the first turn. A tool of the test bench that changed `lowlevel.library` ran beside it.
+- How large a single piece of memory the game needs since the city's corners are measured first; START.txt still asks for the 29 MB of before.
+- Why one start of seventeen on BigMig ended in a restart of the machine during the first turn. A tool of the test bench that changed `lowlevel.library` ran beside it; the 19 starts since then without that tool all went well.
 - Whether a person at the machine can play it. On BigMig walking, the car, the menu and leaving the game work by keys and mouse and by a pad with two buttons, all pressed by a program through the MiSTer's input. The other buttons of a CD32 pad were never tried. Effects of the MiniGL
   picture have not been seen there.
 - The renderer's 16-bit order of bytes on a real graphics card. BigMig's 16-bit modes have the bytes swapped; 8 and 32 bits are proven there.
