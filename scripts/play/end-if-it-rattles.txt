@@ -35,9 +35,14 @@ run -838.6 33.6 30
 shot rattle-nose
 reach 16 yellow plover
 board plover_plane 40
+# Round the floodlight at the corner of the apron, there and back.
+taxi -872 62 6
+taxi -872 96 6
 taxi -868 120 6
 shot rattle-taxiway
 reach 6 bring her back
+taxi -873 92 7
+taxi -871 58 6
 taxi -846 24 6
 hold shift 4
 reach 8 get out and talk
