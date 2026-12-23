@@ -61,6 +61,8 @@ pub const LINING: u8 = 66;
 pub const INSIDE: u8 = 67;
 /// Leaves of a tree, see [`Builder::leaves`]: the shader draws tufts on them and frays the outline.
 pub const CROWN: u8 = 68;
+/// An eye of a person, see [`oc_figures::eyes`].
+pub const EYE: u8 = oc_figures::eyes::EYE;
 
 // ---- mesh tags ----------------------------------------------------------------------------------------------------------
 pub const TAG_DETAIL: u32 = 0x0100_0000;
@@ -1235,6 +1237,7 @@ mod tests {
             ("LINING", LINING),
             ("INSIDE", INSIDE),
             ("CROWN", CROWN),
+            ("EYE", EYE),
             ("DECAL", DECAL),
             ("CABLE", CABLE),
             ("LAMP", LAMP),
@@ -1243,6 +1246,13 @@ mod tests {
             assert!(RETRO.contains(&format!("const {name}: u32 = {code}u;")), "{name}");
         }
         assert!(RETRO.contains(&format!("const LEAF: u32 = {}u;", Layer::Leaf as u8)));
+        // Eyes are drawn twice, here and for the menus: in the same colours.
+        let eye = RETRO.split_once("fn eye_at(").unwrap().1.split_once("\n}").unwrap().0;
+        for [r, g, b] in oc_figures::eyes::IRISES.map(rgb) {
+            assert!(eye.contains(&format!("vec3<f32>({r}.0, {g}.0, {b}.0)")), "{r} {g} {b}");
+        }
+        assert_eq!(eye.matches("0.8333").count(), 2);
+        assert!((oc_figures::eyes::HALF.y / oc_figures::eyes::HALF.x - 0.8333).abs() < 1e-3);
         assert!(RETRO.contains(&format!("const TAG_FUR: u32 = {TAG_FUR}u;")) && RETRO.contains("in.tag == TAG_FUR && rich > 0.5"));
         assert!(DRAWN.iter().enumerate().all(|(i, l)| *l as usize == i), "the drawn layers are in the order of their numbers");
     }

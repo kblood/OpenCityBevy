@@ -5,9 +5,11 @@ use oc_city::collide::{Kind as Solid, Obb, World};
 use oc_figures::{
     acts::Doing,
     body,
+    eyes::{self, EYE, HALF},
     figure::{Cabin, Carries, Figure, Holds, Load, Now, Own, Perch, RIM, Seat, WHEEL},
     limp::{Bumper, Limp},
     looks::{FieldDress, HatShape, Kind, Legs, Looks, Top},
+    more::{Frames, More},
     pastime::{self, HELD, LIPS, Meal, TABLE, UMBRELLAS},
     rig::*,
     sculpt::{Batch, rgb},
@@ -109,6 +111,81 @@ fn nobody_goes_thinly_dressed_in_the_snow() {
     for top in [Top::Coat, Top::Jacket, Top::Hoodie, Top::Sweater] {
         assert!(warm.iter().filter(|l| l.top == top).count() > 1, "{top:?}");
     }
+}
+
+/// Who has them open: nothing dark or painted before them. From afar, and from their own eyes, there are none.
+#[test]
+fn whoever_shows_their_eyes_has_two_with_an_iris() {
+    let mut colours = std::collections::HashSet::new();
+    for seed in 0..80 {
+        let looks = Looks::new(Kind::Civilian, seed);
+        let eyes = body::near(&looks).eyes;
+        let open = if looks.glasses.is_none() && looks.goggles.is_none() { 8 } else { 0 };
+        assert_eq!(eyes.len(), open, "{seed}: four corners each");
+        assert!(eyes.iter().all(|(_, [x, y])| (x - 4.0 * eyes::iris(&looks) as f32).abs() == 1.0 && y.abs() == 1.0));
+        colours.insert(eyes::iris(&looks));
+        assert_eq!(eyes::iris(&looks), eyes::iris(&looks.in_winter_clothes()), "new clothes, the same eyes");
+        assert!(body::far(&looks).eyes.is_empty());
+        let mut b = Batch::default();
+        person(seed).draw(true, &mut b);
+        assert_eq!(b.colours.iter().filter(|c| c[3] == EYE).count(), open);
+        assert!(b.colours.iter().zip(&b.uvs).all(|(c, uv)| c[3] != EYE || uv[1].abs() >= 1.0), "drawn where they are on the eye");
+    }
+    assert_eq!(colours.len(), eyes::IRISES.len(), "{colours:?}");
+    let of = |more| body::near(&Looks { hat: None, more, ..Looks::new(Kind::Player, 0) }).eyes.len();
+    let frames = |f| More { frames: Some((f, 0x1c1c20)), ..More::default() };
+    assert_eq!([of(More::default()), of(frames(Frames::Dark)), of(frames(Frames::Reading))], [8, 8, 16]);
+    assert!(own_view("", 0.0, 2.0, false).2.colours.iter().all(|c| c[3] != EYE));
+}
+
+#[test]
+fn an_eye_is_white_round_a_dark_middle_and_from_afar_the_spot_it_was() {
+    let lid = Vec3::new(0.7, 0.5, 0.4);
+    let at = |x: f32, y: f32, iris: f32, lids: f32, dots: f32| {
+        eyes::eye(Vec2::new(x + 4.0 * iris, y + 4.0 * lids), Vec2::new(2.0 / dots, 2.0 / dots * HALF.x / HALF.y), lid)
+    };
+    // From a metre away: ten dots and more.
+    for dots in [6.0, 10.0, 40.0] {
+        let bright = |c: Option<Vec3>| c.map_or(-1.0, |c| c.element_sum() / 3.0);
+        let (pupil, left, right) =
+            (bright(at(0.0, 0.0, 4.0, 0.0, dots)), bright(at(-0.7, 0.0, 4.0, 0.0, dots)), bright(at(0.7, 0.0, 4.0, 0.0, dots)));
+        assert!(pupil < 0.25 && left > 0.55 && (left - right).abs() < 0.01, "{dots}: {pupil} {left} {right}");
+        assert!(at(0.0, 0.0, 4.0, 2.0, dots).unwrap().abs_diff_eq(lid, 0.12), "shut there is only the lid");
+        assert!(at(0.95, 0.9, 4.0, 0.0, dots).is_none() && at(0.0, -0.95, 4.0, 0.0, dots).is_none(), "round, not a square");
+    }
+    let iris = |i: f32| at(0.33, 0.0, i, 0.0, 40.0).unwrap();
+    assert!(iris(4.0).z > iris(4.0).x + 0.2 && iris(0.0).x > iris(0.0).z + 0.1, "blue and brown");
+    // Two dots: 23 by 25 millimetres of nearly black, whatever the lids do.
+    for (x, y, lids) in [(0.0, 0.0, 0.0), (0.74, 0.95, 0.0), (-0.74, -0.95, 2.0)] {
+        assert!(at(x, y, 3.0, lids, 2.0).unwrap().max_element() < 0.12);
+    }
+    assert!(at(0.8, 0.0, 3.0, 0.0, 2.0).is_none());
+}
+
+#[test]
+fn people_blink_now_and_then_and_shut_their_eyes_when_they_are_out() {
+    let (mut shut, mut blinks, mut longest, mut now_shut) = (0, 0, 0, 0);
+    for frame in 0..60 * 120 {
+        let down = eyes::lids(frame as f32 * DT + 90.0) > 1.0;
+        shut += u32::from(down);
+        blinks += u32::from(down && now_shut == 0);
+        now_shut = if down { now_shut + 1 } else { 0 };
+        longest = longest.max(now_shut);
+    }
+    assert!((25..=40).contains(&blinks) && longest <= 8 && shut >= 2 * blinks, "{blinks} times in two minutes, {longest} frames");
+    let flat = World::default();
+    let mut f = Figure::new(Looks::new(Kind::Player, 0), 0.0);
+    let lids = |f: &Figure| {
+        let mut b = Batch::default();
+        f.draw(true, &mut b);
+        b.colours.iter().zip(&b.uvs).filter(|v| v.0[3] == EYE).map(|v| ((v.1[1] + 2.0) / 4.0).floor()).fold(0.0, f32::max)
+    };
+    let mut open = 0;
+    for frame in 0..300 {
+        f.update(&Now { doing: Doing::Limp, ..now(&flat) });
+        open += u32::from(frame >= 120 && lids(&f) < 2.0);
+    }
+    assert_eq!(open, 0);
 }
 
 /// At 40 m a person is a few pixels: the colour of the whole far shape has to tell soldiers, who are green, from police, who are blue.

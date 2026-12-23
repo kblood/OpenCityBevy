@@ -135,6 +135,8 @@ async function further() {
   for (const [name, seconds] of [['costs', 300], ['look-twelve', 240], ['snow-cost', 200], ['snow-cost-2', 200], ['snow-cost-3', 200], ['look-cost', 220], ['country-cost', 200]]) {
     if (only.includes(name)) speed.push({ file: `play/${name.replace(/-\d$/, '')}.txt`, seconds, name });
   }
+  // The same twice (docs/LOOK.md): one run is not certain.
+  for (const name of ['crowd-cost', 'crowd-cost-2']) if (only.includes(name)) speed.push({ file: 'play/crowd-cost.txt', seconds: 150, name });
   const fits = ({ seconds }) => !farm || stepAge() + seconds + 45 < FARM_SECONDS;
   // The longest first, or the others would wait for them at the end.
   for (const list of [listed, speed]) list.splice(0, list.length, ...list.filter(s => wanted(s.name)));
