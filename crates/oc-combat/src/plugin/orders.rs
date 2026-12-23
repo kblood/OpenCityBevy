@@ -387,7 +387,7 @@ pub fn steer(clock: Res<Clock>, away: Res<trip::Away>, mut folk: Folk, cars: Car
             } else {
                 Act::Punch(swing.blow.number())
             })
-        } else if f.wind.is_some() || now < f.threw + 0.3 {
+        } else if f.wind.is_some() || f.threw > 0.0 && now < f.threw + 0.3 {
             Some(Act::Swing(2))
         } else if f.fighter.guard {
             Some(Act::Block)
