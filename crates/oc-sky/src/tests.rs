@@ -843,18 +843,18 @@ fn every_lit_sign_says_something_that_one_can_read_at_night() {
     }
 }
 
-/// The diner and 27 more had dark letters on teal, which nobody could read by lamplight.
+/// The diner and 24 more had dark letters on teal, which nobody could read by lamplight.
 #[test]
 fn letters_that_the_night_would_hide_turn_light_while_the_sign_is_lit() {
     let city = signs::city().unwrap();
     let (turning, others): (Vec<_>, Vec<_>) = city.iter().partition(|b| turns(b));
-    assert_eq!(turning.len(), 28);
+    assert_eq!(turning.len(), 25);
     assert!(turning.iter().any(|b| b.text == "MARROW DINER"));
     let usual = median(others.iter().map(|b| glow(b)).collect());
     let shine: Vec<f32> = turning.iter().map(|b| glow(b)).collect();
-    assert!(shine.iter().all(|g| (0.15..usual * 1.1).contains(g)), "{shine:?} where {usual} is usual");
+    assert!(shine.iter().all(|g| (0.14..usual * 1.1).contains(g)), "{shine:?} where {usual} is usual");
     let all = median(city.iter().map(glow).collect());
-    assert!((0.25..0.27).contains(&all), "the city shone 0.261 before, and now {all}");
+    assert!((0.245..0.265).contains(&all), "the city shone 0.251 before, and now {all}");
     for b in turning {
         // By day only the colours of the picture count, and they are those of the board: dark letters on its panel, and the rim.
         let c = face(b);

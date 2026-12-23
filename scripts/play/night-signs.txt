@@ -1,6 +1,6 @@
-# Signs with dark letters on teal: dark letters by day, light ones while the sign is lit. The diner by day, at dusk and at night, the
-# shops of the strip, a block of flats, the fuel station, and the neon sign behind the cash booth on the quay. Thirteen pictures, a
-# minute and a half. 05 stands where 34-street-night of interiors stands.
+# Signs with dark letters on teal: dark letters by day, light ones while the sign is lit. The diner by day, at dusk and at night, a
+# shop of the strip, a block of flats, the fuel station, and the neon sign behind the cash booth on the quay. Twelve pictures, a
+# minute. 05 stands where 34-street-night of interiors stands.
 #   node scripts/smoke.mjs --play scripts/play/night-signs.txt --limit 160 --out test-results/night-signs
 wait 2
 tap backspace 3
@@ -37,35 +37,31 @@ wait 1
 face 55.47 4.2 99.4 1
 shot 06-thread-and-tack
 
-# ---- the strip: pharmacy, laundry, barber, mini mart
+# ---- the strip: the shop with the phones, at its right end
 hour 13
-place -78 -331 180
+place -25 -331 180
 wait 4
-face -81.2 5.5 -347.8 1
-shot 07-strip-by-day
+face -22.4 5.5 -347.8 1
+shot 07-phones-by-day
 hour 22.5
 wait 2
-shot 08-pharmacy-and-laundry-at-night
-place -45 -331 180
-wait 1
-face -47.6 5.5 -347.8 1
-shot 09-barber-and-mini-mart-at-night
+shot 08-phones-at-night
 weather rain
 wait 9
-shot 10-the-same-in-the-rain
+shot 09-phones-in-the-rain
 weather clear
 
 # ---- high on a wall, and a fuel station
 place -47 115.6 180
 wait 4
 face -45.4 19 81.5 1
-shot 11-sunfish-apartments
+shot 10-sunfish-apartments
 place -98 -145 0
 wait 4
 face -100 5.5 -135.6 1
-shot 12-brindle-fuel
+shot 11-brindle-fuel
 place -27 -290 180
 wait 4
 face -24.2 10 -311.7 1
-shot 13-seagrape-plaza
+shot 12-seagrape-plaza
 state
