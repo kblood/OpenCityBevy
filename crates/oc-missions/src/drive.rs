@@ -1,6 +1,9 @@
 //! Driving for story cars, race rivals, cabs and the fire truck: follow a line of points with the pedals a player has.
 
-use crate::map::{forward, heading, left, turn};
+use crate::{
+    map::{forward, heading, left, turn},
+    wants::StopLine,
+};
 use glam::Vec2;
 
 /// What a driver does with the pedals. `steer` 1 is left.
@@ -33,6 +36,9 @@ pub struct Driver {
     waited: f32,
     round: Option<Round>,
     tries: u32,
+    /// There is a red light on its way within sight, and the line it has made up its mind to stop at.
+    red: bool,
+    stops: Option<Vec2>,
 }
 
 /// A car in front of the bumper.
@@ -76,6 +82,16 @@ pub const ARRIVED: f32 = 4.0;
 const PULL_IN: f32 = 14.0;
 /// Whoever had to go round something at the very end stands behind their place, at most this far.
 const PAST: f32 = 15.0;
+
+/// How far ahead a driver sees the lights: a queue before a red one is no longer than this.
+const SEES: f32 = 60.0;
+/// It stops this far before the line. With the nose this far over it, it has passed.
+const BEFORE: f32 = 2.0;
+const OVER: f32 = 0.5;
+/// Who would have to brake harder than this when the light changes drives on, m/s².
+const FIRM: f32 = 6.0;
+/// So far behind the line, and so far to the side by then, it has turned left.
+const TURNED: (f32, f32) = (25.0, 6.0);
 
 /// How a boat is steered straight for a place over open water. `turning` is how fast it turns now, radians a second.
 pub fn sail(pose: Pose, turning: f32, to: Vec2, pace: f32) -> Feet {
@@ -171,15 +187,69 @@ impl Driver {
         self.pedals(pose, aim, want, dt)
     }
 
+    /// Whether it stands or comes before a red light, by what [`Driver::lights`] saw last.
+    pub fn at_red(&self) -> bool {
+        self.red
+    }
+
+    /// The free metres in front of the bumper that the lights leave, as `gap` in [`Driver::step`] counts them. `long` is half the
+    /// car's length. `None` when it may go, or can no longer stop.
+    pub fn lights(&mut self, pose: Pose, long: f32, lines: &[StopLine]) -> Option<f32> {
+        self.red = false;
+        let stops = self.stops.take();
+        if self.line.len() < 2 || lines.is_empty() {
+            return None;
+        }
+        self.advance(pose.at);
+        let near = lines.iter().filter(|l| l.at.distance_squared(pose.at) < SEES * SEES);
+        let red = near.filter_map(|l| {
+            let metres = self.metres_to(pose.at, l)?;
+            let aside = left(l.way).dot(self.ahead(pose.at, metres + TURNED.0) - l.at);
+            let open = if aside > TURNED.1 { l.left } else { l.green };
+            (!open && metres - long > -OVER).then_some((metres - long, l.at))
+        });
+        let (far, at) = red.min_by(|a, b| a.0.total_cmp(&b.0))?;
+        self.red = true;
+        // Whoever has begun to brake for it does not change their mind.
+        if stops != Some(at) && pose.speed * pose.speed > 2.0 * FIRM * far.max(0.1) {
+            return None;
+        }
+        self.stops = Some(at);
+        Some(far + 2.5 - BEFORE)
+    }
+
+    /// Metres along its way to a line across the lane it is on by then.
+    fn metres_to(&self, at: Vec2, l: &StopLine) -> Option<f32> {
+        let mut from = self.ahead(at, 0.0);
+        let mut metres = 0.0;
+        for &next in &self.line[self.part + 1..] {
+            let (way, length) = ((next - from).normalize_or_zero(), from.distance(next));
+            let to = l.at - from;
+            if way.dot(l.way) > 0.8 && to.perp_dot(way).abs() < 2.2 && (-0.5..length + 0.5).contains(&to.dot(way)) {
+                return Some(metres + to.dot(way));
+            }
+            metres += length;
+            if metres > SEES * 1.5 {
+                break;
+            }
+            from = next;
+        }
+        None
+    }
+
     /// The car that is being passed, so that it does not count as something in front.
     pub fn passes(&self) -> Option<Vec2> {
         self.round.map(|r| r.block.at)
     }
 
     /// Nobody waits for ever behind a parked car: out round it, to and fro where it is tight, first on the left. `half` is half
-    /// the own width, `block` what `gap` ends at when that is a car. `None` when there is nothing to pass.
+    /// the own width, `block` what `gap` ends at when that is a car. `None` when there is nothing to pass. What stands before a red
+    /// light is a queue: the time there does not count.
     pub fn round(&mut self, pose: Pose, half: f32, gap: f32, block: Option<Block>, dt: f32) -> Option<Feet> {
         let Some(mut r) = self.round else {
+            if self.red {
+                return None;
+            }
             let block = block.filter(|_| gap < 4.5 && pose.speed.abs() < 0.6);
             self.waited = if block.is_some() { self.waited + dt } else { (self.waited - dt).max(0.0) };
             let block = block.filter(|b| self.waited > if b.manned { TRAFFIC_SECONDS } else { PARKED_SECONDS })?;
@@ -485,6 +555,59 @@ mod tests {
         let block = Some(Block { at: Vec2::new(0.0, 7.0), half: 0.9, manned: true });
         let waits = (0..400).take_while(|_| driver.round(Pose::default(), 0.9, 3.0, block, 0.05).is_none()).count();
         assert_eq!(waits, 400, "pulls out at a red light");
+    }
+
+    /// Straight on along +z with a light at 60 m, and the speed when it changes to red at `changes` m.
+    fn at_the_light(line: Vec<Vec2>, light: [bool; 2], changes: f32) -> (Driver, Pose) {
+        let mut driver = Driver::new(line);
+        let mut pose = Pose { speed: 11.0, ..Pose::default() };
+        for _ in 0..400 {
+            let [green, left] = if pose.at.y < changes { [true; 2] } else { light };
+            let lines = [
+                StopLine { at: Vec2::new(0.0, 60.0), way: Vec2::Y, green, left },
+                // Of the lane beside it, and of the street that crosses.
+                StopLine { at: Vec2::new(3.3, 60.0), way: Vec2::Y, green: false, left: false },
+                StopLine { at: Vec2::new(0.0, 66.0), way: Vec2::X, green: false, left: false },
+            ];
+            let gap = driver.lights(pose, 2.2, &lines).unwrap_or(99.0);
+            let feet = driver.step(pose, 11.0, gap, false, 0.05);
+            roll(&mut pose, feet, 0.05);
+        }
+        (driver, pose)
+    }
+
+    #[test]
+    fn a_driver_stops_at_a_red_light_and_not_at_a_green_one() {
+        let straight = || vec![Vec2::ZERO, Vec2::new(0.0, 60.0), Vec2::new(0.0, 900.0)];
+        for changes in [0.0, 30.0, 45.0] {
+            let (driver, pose) = at_the_light(straight(), [false, false], changes);
+            let nose = pose.at.y + 2.2;
+            assert!((55.5..60.0).contains(&nose) && pose.speed.abs() < 0.3, "red at {changes} m: the nose is at {nose:.1} m");
+            assert!(driver.at_red() && !driver.is_stuck());
+        }
+        // Too late to brake.
+        assert!(at_the_light(straight(), [false, false], 54.0).1.at.y > 100.0);
+        assert!(at_the_light(straight(), [true, false], 0.0).1.at.y > 100.0, "the arrow is for those who turn");
+        let turns = || vec![Vec2::ZERO, Vec2::new(0.0, 60.0), Vec2::new(12.0, 72.0), Vec2::new(900.0, 72.0)];
+        assert!(at_the_light(turns(), [true, false], 0.0).1.at.y < 60.0, "to the left it waits for the arrow");
+        assert!(at_the_light(turns(), [false, true], 0.0).1.at.x > 50.0, "and goes with it");
+    }
+
+    #[test]
+    fn a_driver_does_not_go_round_a_queue_while_the_light_is_red() {
+        let mut driver = Driver::new(vec![Vec2::ZERO, Vec2::new(0.0, 40.0), Vec2::new(0.0, 100.0)]);
+        let line = |green| [StopLine { at: Vec2::new(0.0, 40.0), way: Vec2::Y, green, left: green }];
+        let mut waits = |green: bool, manned: bool, seconds: f32| {
+            let block = Some(Block { at: Vec2::new(0.0, 7.0), half: 0.9, manned });
+            (0..(seconds / 0.05) as usize).all(|_| {
+                driver.lights(Pose::default(), 2.2, &line(green));
+                driver.round(Pose::default(), 0.9, 3.0, block, 0.05).is_none()
+            })
+        };
+        assert!(waits(false, true, 120.0) && waits(false, false, 60.0), "goes round a queue at red");
+        // Green, and the one in front stays where it is. The red in between neither counts nor lets it begin anew.
+        assert!(waits(true, true, 15.0) && waits(false, true, 60.0));
+        assert!(!waits(true, true, 12.0), "stands behind it for ever");
     }
 
     #[test]

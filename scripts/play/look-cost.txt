@@ -1,0 +1,72 @@
+# What the card takes where the shaders have the most to do: a street under lit windows at night, the bare land west of the city, the
+# shore of the lake, and the street of snow-cost.txt by day; each in High and in Low, twice in turn. `CARD` is the card's own clock; the
+# transparent pass there is water, smoke and light, which Low does not blend. It measures frames: play it alone, it is not in list.txt.
+#   node scripts/smoke.mjs --play scripts/play/look-cost.txt --limit 200 --out test-results/look-cost
+wait 2
+tap backspace 3
+title off
+guard
+lines off
+card
+size 2
+weather clear
+
+hour 22.5
+place 150.6 160 0
+quality 2
+wait 7
+frames 5 windows-high-1
+quality 0
+wait 4
+frames 5 windows-low-1
+quality 2
+wait 4
+frames 5 windows-high-2
+quality 0
+wait 4
+frames 5 windows-low-2
+
+hour 14
+place -742 -8 90
+quality 2
+wait 7
+frames 5 land-high-1
+quality 0
+wait 4
+frames 5 land-low-1
+quality 2
+wait 4
+frames 5 land-high-2
+quality 0
+wait 4
+frames 5 land-low-2
+
+place -190 560 0
+quality 2
+wait 7
+frames 5 lake-high-1
+quality 0
+wait 4
+frames 5 lake-low-1
+quality 2
+wait 4
+frames 5 lake-high-2
+quality 0
+wait 4
+frames 5 lake-low-2
+
+hour 12
+place 250 256 270
+quality 2
+wait 7
+frames 5 street-high-1
+quality 0
+wait 4
+frames 5 street-low-1
+quality 2
+wait 4
+frames 5 street-high-2
+quality 0
+wait 4
+frames 5 street-low-2
+state

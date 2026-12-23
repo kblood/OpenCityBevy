@@ -31,6 +31,8 @@ hour 23
 wait 0.6
 shot 01-bobbin-night
 hour 10
+# Somebody may step before the car on the drive, and nobody trades with the wanted.
+stars 0
 park 228 271.5 0
 reads 5 Sell the
 choose sell the
@@ -62,6 +64,7 @@ hour 23
 wait 0.6
 shot 02-harrow-night
 hour 10
+stars 0
 park 228 271.5 0
 reads 5 Sell the
 choose sell the
@@ -93,6 +96,7 @@ hour 23
 wait 0.6
 shot 03-marlow-night
 hour 10
+stars 0
 park 228 271.5 0
 reads 5 Sell the
 choose sell the
@@ -124,6 +128,7 @@ hour 23
 wait 0.6
 shot 04-carter-night
 hour 10
+stars 0
 park 228 271.5 0
 reads 5 Sell the
 choose sell the
@@ -155,6 +160,7 @@ hour 23
 wait 0.6
 shot 05-tarn-night
 hour 10
+stars 0
 park 228 271.5 0
 reads 5 Sell the
 choose sell the
@@ -186,6 +192,7 @@ hour 23
 wait 0.6
 shot 06-merrow-night
 hour 10
+stars 0
 park 228 271.5 0
 reads 5 Sell the
 choose sell the
@@ -217,6 +224,7 @@ hour 23
 wait 0.6
 shot 07-sirel-night
 hour 10
+stars 0
 park 228 271.5 0
 reads 5 Sell the
 choose sell the
@@ -249,6 +257,7 @@ hour 23
 wait 0.6
 shot 08-grelmoor-night
 hour 10
+stars 0
 park 228 271.5 0
 reads 5 Sell the
 choose sell the

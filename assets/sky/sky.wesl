@@ -97,6 +97,8 @@ fn wobble(clip: vec4<f32>, height: f32) -> vec4<f32> {
 
 // How lit the street lamps, signs and windows round a place are: one part of the city after another.
 fn lamps_at(at: vec2<f32>) -> f32 {
+    // By day, and when all of them are on, it is the same everywhere.
+    if (look.lamps.x <= 0.0 || look.lamps.x >= 1.0) { return step(0.5, look.lamps.x); }
     return clamp((look.lamps.x - 0.75 * noise(at * 0.021)) / 0.25, 0.0, 1.0);
 }
 
@@ -115,6 +117,14 @@ fn haze(dir: vec3<f32>) -> vec3<f32> {
     let cool = dot(look.fog.rgb, vec3<f32>(0.30, 0.55, 0.15)) * vec3<f32>(0.80, 0.86, 1.18);
     let warm = look.fog.rgb * vec3<f32>(1.07, 1.0, 0.90);
     return mix(look.fog.rgb, mix(cool, warm, smoothstep(0.05, 0.80, side)), min(look.glow.w * 1.5, 1.0));
+}
+
+// What far things fade into: in Middle and High the sky they stand before, which is bluer higher up. In haze of one colour a tower would
+// be a white ghost on it. Under thick clouds the haze is all there is.
+fn far_air(dir: vec3<f32>) -> vec3<f32> {
+    let low = haze(dir);
+    if (look.beam_dir.w < 0.5) { return low; }
+    return mix(low, look.zenith.rgb, pow(clamp(dir.y, 0.0, 1.0), 0.62) * (1.0 - 0.8 * smoothstep(0.45, 0.85, look.cloud_top.w)));
 }
 
 fn sky(dir: vec3<f32>) -> vec3<f32> {
@@ -370,6 +380,15 @@ fn picture(uv: vec2<f32>) -> vec4<f32> {
     return textureSampleGrad(atlas, atlas_sampler, sharp / size, dpdx(uv) * 0.7, dpdy(uv) * 0.7);
 }
 
+// Smoke, shine and marks let through what lies behind them. Where the card blends them (`look.grid.w`, only what `SkyMaterial::soft`
+// draws) each covers every pixel by its share; else it covers that share of the pixels, and the rest are left out.
+fn left_out(cover: f32, threshold: f32) -> bool {
+    return select(threshold > cover, (cover < 0.004), (look.grid.w > 0.5));
+}
+fn sheer(c: vec3<f32>, cover: f32, threshold: f32) -> vec4<f32> {
+    return vec4<f32>(finish(c, threshold).rgb, select(1.0, min(cover, 1.0), look.grid.w > 0.5));
+}
+
 @fragment
 fn fragment(in: Varying) -> @location(0) vec4<f32> {
     let threshold = bayer(in.clip.xy);
@@ -394,7 +413,7 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         // For the line drawer the sky is 0, and what this shader draws else is left alone.
         return vec4<f32>(c.rgb, select(1.0, 0.0, look.wet.w > 0.5));
     }
-    let far_haze = haze(-to_eye / max(distance, 0.001));
+    let far_haze = far_air(-to_eye / max(distance, 0.001));
     if (in.code == MIRROR) {
         let water = in.normal.y > 0.5;
         let side = in.uv.x / max(in.normal.x, 0.001);
@@ -408,9 +427,9 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         let wet = look.wet.x * 0.5 * (1.0 - 0.9 * look.drift.w);
         var cover = sqrt(max(bright * select(wet, 0.75, water) * (1.0 - fog), 0.0));
         cover *= smoothstep(0.06, 0.20, cover);
-        if (threshold > cover) { discard; }
+        if (left_out(cover, threshold)) { discard; }
         let behind = select(look.ambient_up.rgb * 0.16, far_haze * 0.7, water);
-        return finish(mix(behind, in.colour * select(0.75, 1.0, water), cover), threshold);
+        return sheer(mix(behind, in.colour * select(0.75, 1.0, water), cover), cover, threshold);
     }
     if (in.code == RAIN) {
         let shine = LAMP_LIGHT * 0.16 * look.lamps.x * night + spots(in.world, vec3<f32>(0.0, 1.0, 0.0)) * 0.5;
@@ -446,25 +465,28 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     }
     if (in.code == GLOW || in.code == NIGHT) {
         let on = select(1.0, in.lamps, in.code == NIGHT);
-        if (threshold > texel.a * solid * on * (1.0 - 0.85 * fog)) { discard; }
-        return finish(in.colour * texel.rgb, threshold);
+        // Where light is blended a thin rest of it is still seen: the glow has to end softer than dots do, or it has a rim.
+        let ends = select(1.0, texel.a, look.grid.w > 0.5);
+        let cover = texel.a * ends * solid * on * (1.0 - 0.85 * fog);
+        if (left_out(cover, threshold)) { discard; }
+        return sheer(in.colour * texel.rgb, cover, threshold);
     }
 
     let up = vec3<f32>(0.0, 1.0, 0.0);
     // The baked lamp light is not at hand here, so everything low gets some.
     light += LAMP_LIGHT * 0.26 * in.lamps * (0.35 + 0.65 * night) * clamp(1.15 - in.world.y / 6.5, 0.0, 1.0);
     if (in.code == PUFF || in.code == MARK) {
-        if (threshold > texel.a * solid) { discard; }
+        if (left_out(texel.a * solid, threshold)) { discard; }
         light = mix(look.ambient_down.rgb, look.ambient_up.rgb, 0.75) + look.sun_colour.rgb * 0.42 + spots(in.world, up)
             + LAMP_LIGHT * 0.2 * in.lamps * night + beam(in.world, up) * 0.6;
-        return finish(mix(in.colour * texel.rgb * light, far_haze, fog), threshold);
+        return sheer(mix(in.colour * texel.rgb * light, far_haze, fog), texel.a * solid, threshold);
     }
     if (in.code == MIST) {
         // Lit as the snow it is seen against, and somewhat more, at any hour: lit like smoke it would be a dark spot there.
-        if (threshold > texel.a * solid) { discard; }
+        if (left_out(texel.a * solid, threshold)) { discard; }
         light = (look.ambient_up.rgb + look.sun_colour.rgb * look.sun.y) * (1.1 + 0.33 * look.cloud_top.w * (1.0 - night)) + 0.08;
         light += LAMP_LIGHT * 0.3 * in.lamps * night + spots(in.world, up) + beam(in.world, up) * 0.6;
-        return finish(mix(in.colour * mix(vec3<f32>(1.0), texel.rgb, 0.4) * light, far_haze, fog), threshold);
+        return sheer(mix(in.colour * mix(vec3<f32>(1.0), texel.rgb, 0.4) * light, far_haze, fog), texel.a * solid, threshold);
     }
     if (in.code == BIRD) {
         if (night > 0.75 || look.drops.w > 0.75) { discard; }

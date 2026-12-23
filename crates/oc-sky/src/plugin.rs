@@ -22,14 +22,14 @@ use bevy::{
     image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor},
     math::{DVec2, DVec3},
     mesh::{Indices, MeshVertexAttribute, MeshVertexBufferLayoutRef, PrimitiveTopology, VertexAttributeValues},
-    pbr::{MaterialPipeline, MaterialPipelineKey, PbrPlugin},
+    pbr::{MaterialPipeline, MaterialPipelineKey, MeshPipelineKey, PbrPlugin},
     prelude::*,
     reflect::TypePath,
     render::{
         RenderApp,
         render_resource::{
-            AsBindGroup, Extent3d, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError, TextureDimension, TextureFormat,
-            TextureUsages, VertexFormat,
+            AsBindGroup, BlendComponent, BlendFactor, BlendOperation, BlendState, Extent3d, RenderPipelineDescriptor, ShaderType,
+            SpecializedMeshPipelineError, TextureDimension, TextureFormat, TextureUsages, VertexFormat,
         },
     },
     shader::ShaderRef,
@@ -781,6 +781,8 @@ struct SkyMaterial {
     #[texture(1)]
     #[sampler(2)]
     atlas: Handle<Image>,
+    /// The card blends what it draws; else some of its pixels are left out.
+    soft: bool,
 }
 
 // The same ids as the game's other material has.
@@ -794,6 +796,13 @@ impl Material for SkyMaterial {
     fn fragment_shader() -> ShaderRef {
         "sky/sky.wesl".into()
     }
+    fn alpha_mode(&self) -> AlphaMode {
+        if self.soft { AlphaMode::Blend } else { AlphaMode::Opaque }
+    }
+    /// After everything else that is blended.
+    fn depth_bias(&self) -> f32 {
+        if self.soft { 1e6 } else { 0.0 }
+    }
     fn enable_prepass() -> bool {
         false
     }
@@ -804,8 +813,15 @@ impl Material for SkyMaterial {
         _: &MaterialPipeline,
         descriptor: &mut RenderPipelineDescriptor,
         layout: &MeshVertexBufferLayoutRef,
-        _: MaterialPipelineKey<Self>,
+        key: MaterialPipelineKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
+        if key.mesh_key.intersection(MeshPipelineKey::BLEND_RESERVED_BITS) == MeshPipelineKey::BLEND_ALPHA
+            && let Some(target) = descriptor.fragment.as_mut().and_then(|f| f.targets.first_mut()?.as_mut())
+        {
+            // Alpha says what a pixel is, for the lines and for photos: it stays at 255.
+            let alpha = BlendComponent { src_factor: BlendFactor::One, dst_factor: BlendFactor::One, operation: BlendOperation::Add };
+            target.blend = Some(BlendState { alpha, ..BlendState::ALPHA_BLENDING });
+        }
         descriptor.vertex.buffers = vec![layout.0.get_layout(&[
             Mesh::ATTRIBUTE_POSITION.at_shader_location(0),
             NORMAL_EXTRA.at_shader_location(1),
@@ -836,8 +852,11 @@ struct Patch(Vec2);
 #[derive(Resource)]
 struct Stage {
     material: Handle<SkyMaterial>,
+    /// The same one, blended, for what moves; not in low quality, and not with outlines, which want to know of each pixel what it is.
+    soft: Handle<SkyMaterial>,
     moving: Handle<Mesh>,
     shape: Shape,
+    order: Vec<(f32, u32)>,
 }
 
 /// Quads in the moving mesh, at most.
@@ -875,8 +894,12 @@ fn warm_up(
 ) {
     let (one, fixed) = (Extent3d { width: 1, height: 1, depth_or_array_layers: 1 }, RenderAssetUsages::RENDER_WORLD);
     let atlas = images.add(Image::new_fill(one, TextureDimension::D2, &[255; 4], TextureFormat::Rgba8Unorm, fixed));
-    let material = materials.add(SkyMaterial { block: Block { rows: Light::default().block() }, atlas });
-    commands.spawn((Mesh3d(meshes.add(mesh(nothing(), fixed))), MeshMaterial3d(material), NoFrustumCulling, Warm));
+    let quad = meshes.add(mesh(nothing(), fixed));
+    // What is blended is a program of its own.
+    for soft in [false, true] {
+        let material = materials.add(SkyMaterial { block: Block { rows: Light::default().block() }, atlas: atlas.clone(), soft });
+        commands.spawn((Mesh3d(quad.clone()), MeshMaterial3d(material), NoFrustumCulling, Warm));
+    }
 }
 
 /// Puts everything that is made once on the stage.
@@ -909,7 +932,9 @@ fn set_stage(
         mipmap_filter: ImageFilterMode::Linear,
         ..default()
     });
-    let material = materials.add(SkyMaterial { block: Block { rows: Light::default().block() }, atlas: images.add(image) });
+    let hard = SkyMaterial { block: Block { rows: Light::default().block() }, atlas: images.add(image), soft: false };
+    let soft = materials.add(SkyMaterial { soft: true, ..hard.clone() });
+    let material = materials.add(hard);
 
     let fixed = RenderAssetUsages::RENDER_WORLD;
     for (_, shape) in std::mem::take(&mut signs.patches).0 {
@@ -935,7 +960,7 @@ fn set_stage(
     ] {
         commands.spawn((Mesh3d(handle), MeshMaterial3d(material.clone()), NoFrustumCulling, part));
     }
-    commands.insert_resource(Stage { material, moving, shape: Shape::default() });
+    commands.insert_resource(Stage { material, soft, moving, shape: Shape::default(), order: Vec::new() });
 }
 
 #[allow(clippy::type_complexity)]
@@ -948,7 +973,7 @@ fn draw(
     mut materials: ResMut<Assets<SkyMaterial>>,
     (cars, filming): (Cars, Option<Res<Filming>>),
     player: Query<Entity, With<Player>>,
-    mut parts: Query<(&Part, &mut Transform, &mut Visibility), Without<Patch>>,
+    mut parts: Query<(&Part, &mut Transform, &mut Visibility, &mut MeshMaterial3d<SkyMaterial>), Without<Patch>>,
     mut patches: Query<(&Patch, &mut Visibility)>,
 ) {
     let (Some(mut stage), Some(signs)) = (stage, &streets.signs) else { return };
@@ -972,6 +997,7 @@ fn draw(
     // ---- what is new each frame
     let mut shape = std::mem::take(&mut stage.shape);
     shape.clear();
+    shape.soft = picture.quality > 0 && !picture.outline;
     let dark = look.night.max(look.lamps * 0.5);
     for (_, car) in &near {
         car.draw(seconds, dark, eye, axes, &signs.atlas, &mut shape);
@@ -1011,6 +1037,9 @@ fn draw(
         tracks.0.draw(eye, look.cover, &signs.atlas, &mut shape);
     }
     shape.cut(MOVING);
+    if shape.soft {
+        shape.sort(eye, &mut stage.order);
+    }
     let anything = shape.quads() > 0;
     if let Some(mut m) = meshes.get_mut(&stage.moving).filter(|_| anything) {
         m.insert_attribute(Mesh::ATTRIBUTE_POSITION, shape.at.clone());
@@ -1019,30 +1048,36 @@ fn draw(
         m.insert_attribute(COLOUR_CODE, VertexAttributeValues::Unorm8x4(shape.colour.clone()));
         m.insert_indices(Indices::U32(shape.index.clone()));
     }
+    let soft = shape.soft;
     stage.shape = shape;
 
     // ---- the light
-    if let Some(mut m) = materials.get_mut(&stage.material) {
-        let rows = &mut m.block.rows;
-        *rows = light.block();
-        (rows[5].w, rows[4].w) = haze;
-        rows[2].w = (seconds % 3600.0) as f32;
-        rows[3].w = picture.dither as u8 as f32;
-        rows[6] = picture.size.extend(picture.snap).extend(0.0);
-        if let Some((_, car)) = near.iter().find(|(_, c)| c.beam && c.on) {
-            let ahead = car.way();
-            rows[7] = (car.at + ahead * car.half.z + Vec3::Y * 0.7).extend(dark);
-            rows[8] = (ahead - Vec3::Y * 0.1).normalize().extend(0.0);
+    let mut rows = light.block();
+    (rows[5].w, rows[4].w) = haze;
+    rows[2].w = (seconds % 3600.0) as f32;
+    rows[3].w = picture.dither as u8 as f32;
+    if let Some((_, car)) = near.iter().find(|(_, c)| c.beam && c.on) {
+        let ahead = car.way();
+        rows[7] = (car.at + ahead * car.half.z + Vec3::Y * 0.7).extend(dark);
+        rows[8] = (ahead - Vec3::Y * 0.1).normalize().extend(0.0);
+    }
+    picture.mark(&mut rows);
+    veil.over(&mut rows);
+    // The last number tells the shader whether the card blends.
+    for (blends, material) in [(0.0, Some(&stage.material)), (1.0, soft.then_some(&stage.soft))] {
+        if let Some(mut m) = material.and_then(|material| materials.get_mut(material)) {
+            rows[6] = picture.size.extend(picture.snap).extend(blends);
+            m.block.rows = rows;
         }
-        picture.mark(rows);
-        veil.over(rows);
     }
 
     // ---- what is seen at all
     let shown = |yes: bool| if yes { Visibility::Inherited } else { Visibility::Hidden };
-    for (part, mut place, mut visible) in &mut parts {
+    for (part, mut place, mut visible, mut material) in &mut parts {
         if *part == Part::Dome {
             place.translation = eye;
+        } else if *part == Part::Moving {
+            material.set_if_neq(MeshMaterial3d(if soft { &stage.soft } else { &stage.material }.clone()));
         }
         visible.set_if_neq(shown(match part {
             Part::Dome | Part::Far => true,

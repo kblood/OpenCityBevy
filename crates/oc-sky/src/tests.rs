@@ -4,7 +4,7 @@ use crate::{
     Roll, art, far,
     fx::{self, BITS, Burst, CarLamps, LIGHTS, MARKS, Pool, Spot},
     look::{self, Air, look},
-    mesh::{Shape, code, facing, rgb},
+    mesh::{Paint, Shape, code, facing, rgb},
     roads::{Arm, Link, Roads, street_name},
     signals::{self, Shows},
     signs,
@@ -317,20 +317,22 @@ fn smoke_is_thin_before_the_camera_and_never_hides_most_of_the_picture() {
     let atlas = art::Faces::default().pack();
     // The camera looks along -Z.
     let eye = Vec3::Y * 1.7;
-    let draw = |pool: &Pool| {
-        let mut out = Shape::default();
+    let draw = |pool: &Pool, soft: bool| {
+        let mut out = Shape { soft, ..Shape::default() };
         pool.draw(eye, [Vec3::X, Vec3::Y], &atlas, &mut out);
         out
     };
-    let solid = |deep: f32| {
-        let mut pool = Pool::default();
-        pool.burst(Burst::Smoke, eye - Vec3::Z * deep, Vec3::Y * 0.2, 2.0);
-        pool.step(1.0, Vec2::ZERO);
-        draw(&pool).normal.first().map_or(0, |n| n[3])
-    };
-    assert_eq!((solid(-3.0), solid(1.0)), (0, 0), "none behind the camera or at it");
-    assert!(solid(3.0) > 0 && solid(3.0) * 2 < solid(5.0) && solid(5.0) < solid(8.0), "{} {} {}", solid(3.0), solid(5.0), solid(8.0));
-    assert!(solid(8.0) > 80, "smoke farther off stays thick");
+    for soft in [false, true] {
+        let solid = |deep: f32| {
+            let mut pool = Pool::default();
+            pool.burst(Burst::Smoke, eye - Vec3::Z * deep, Vec3::Y * 0.2, 2.0);
+            pool.step(1.0, Vec2::ZERO);
+            draw(&pool, soft).normal.first().map_or(0, |n| n[3])
+        };
+        assert_eq!((solid(-3.0), solid(1.0)), (0, 0), "none behind the camera or at it");
+        assert!(solid(3.0) > 0 && solid(3.0) * 2 < solid(5.0) && solid(5.0) < solid(8.0), "{} {} {}", solid(3.0), solid(5.0), solid(8.0));
+        assert!(solid(8.0) > 80, "smoke farther off stays thick");
+    }
 
     // In the middle of the blackest cloud.
     let (mut pool, mut roll) = (Pool::default(), Roll(3));
@@ -339,18 +341,60 @@ fn smoke_is_thin_before_the_camera_and_never_hides_most_of_the_picture() {
         pool.burst(Burst::Smoke, eye + off, Vec3::Y * 0.2, 4.0);
     }
     pool.step(1.5, Vec2::ZERO);
-    let cloud = draw(&pool);
-    let mut hidden = 0.0;
-    for i in 0..32 * 18 {
-        let ray = Vec2::new(((i % 32) as f32 - 15.5) / 9.0, ((i / 32) as f32 - 8.5) / 9.0) * 0.57;
-        let covers = cloud.at.chunks(4).zip(cloud.normal.chunks(4)).filter(|(at, _)| {
-            let (a, c) = (Vec3::from(at[0]), Vec3::from(at[2]));
-            let (middle, half) = (a.midpoint(c) - eye, (c.x - a.x) / 2.0);
-            (ray * -middle.z).distance(middle.truncate()) < half * 0.9
-        });
-        hidden += covers.map(|(_, n)| n[0][3] as f32 / 127.0).fold(0.0, f32::max) / (32.0 * 18.0);
+    for soft in [false, true] {
+        let cloud = draw(&pool, soft);
+        let mut hidden = 0.0;
+        for i in 0..32 * 18 {
+            let ray = Vec2::new(((i % 32) as f32 - 15.5) / 9.0, ((i / 32) as f32 - 8.5) / 9.0) * 0.57;
+            let covers = cloud.at.chunks(4).zip(cloud.normal.chunks(4)).filter(|(at, _)| {
+                let (a, c) = (Vec3::from(at[0]), Vec3::from(at[2]));
+                let (middle, half) = (a.midpoint(c) - eye, (c.x - a.x) / 2.0);
+                (ray * -middle.z).distance(middle.truncate()) < half * 0.9
+            });
+            // The dots of all puffs are the same pixels; blended ones each hide a share of what the last one left.
+            let all = covers.map(|(_, n)| n[0][3] as f32 / 127.0);
+            let one = if soft { 1.0 - all.map(|a| 1.0 - a).product::<f32>() } else { all.fold(0.0, f32::max) };
+            hidden += one / (32.0 * 18.0);
+        }
+        assert!((0.3..0.45).contains(&hidden), "soft {soft}: {hidden}");
     }
-    assert!((0.3..0.45).contains(&hidden), "{hidden}");
+}
+
+/// Blended, every step in the picture of a glow is a step on the screen.
+#[test]
+fn a_glow_has_no_squares() {
+    let atlas = art::Faces::default().pack();
+    let [u0, v0, u1, v1] = atlas.sprite(art::Sprite::Halo);
+    let texel = |u: f32, v: f32| {
+        let (x, y) = ((u * atlas.width as f32) as usize, (v * atlas.height as f32) as usize);
+        atlas.levels[0][(y * atlas.width as usize + x) * 4 + 3] as i32
+    };
+    let wide = ((u1 - u0) * atlas.width as f32).round() as i32;
+    let across: Vec<i32> = (0..wide).map(|i| texel(u0 + (i as f32 + 0.5) / atlas.width as f32, (v0 + v1) / 2.0)).collect();
+    let step = across.windows(2).map(|w| (w[1] - w[0]).abs()).max().unwrap();
+    assert!(across.iter().any(|a| *a > 230) && step <= 16, "up to {step} of 255 from one texel to the next");
+}
+
+#[test]
+fn what_is_blended_is_drawn_from_the_back_and_marks_first() {
+    let mut out = Shape::default();
+    for (z, code) in [(3.0, code::GLOW), (9.0, code::PUFF), (1.0, code::MARK), (6.0, code::PUFF), (4.0, code::MARK)] {
+        out.quad([Vec3::Z * z; 4], Vec3::Y, [0.0; 4], Paint::new(0xffffff, code));
+    }
+    let (before, mut order) = (out.index.clone(), Vec::new());
+    out.sort(Vec3::ZERO, &mut order);
+    let quads: Vec<u32> = out.index.chunks(6).map(|q| q[0] / 4).collect();
+    assert_eq!(quads, [2, 4, 1, 3, 0]);
+    let whole = |index: &[u32]| {
+        let mut all: Vec<Vec<u32>> = index.chunks(6).map(<[u32]>::to_vec).collect();
+        all.sort();
+        all
+    };
+    assert_eq!(whole(&out.index), whole(&before), "the same triangles");
+    // Every branch that lets something through asks the same two functions, and what the card blends is only what moves.
+    let body = SKY.split_once("@fragment").unwrap().1;
+    assert_eq!((body.matches("if (left_out(").count(), body.matches("return sheer(").count()), (4, 4));
+    assert!(SKY.contains("select(threshold > cover, (cover < 0.004), (look.grid.w > 0.5))"));
 }
 
 #[test]
@@ -956,10 +1000,30 @@ fn a_breath_is_one_sprite_and_never_before_the_eye() {
 
 #[test]
 fn thick_snow_costs_no_noise_that_nobody_sees() {
-    // The wear of paving under it, the meadow and the puddles, and its own patches: on asphalt only, once all of it has fallen.
-    assert_eq!(RETRO.matches("snowed < 0.97").count(), 3);
+    // The wear of paving under it, the meadow, the bare land and the puddles, and its own patches: on asphalt only, once all has fallen.
+    // The quality is the same for the whole picture, so it is asked first: Low is through with one question.
+    let ground = RETRO.split_once("} else if (rich > 0.5 && snowed < 0.97 && n.y > 0.7) {").unwrap().1.split_once("\n    }\n").unwrap().0;
+    assert!(["noise(in.world.xz * 0.085)", "= meadow(", "= waste("].iter().all(|what| ground.contains(what)), "{ground}");
+    assert_eq!((RETRO.matches(" meadow(").count(), RETRO.matches(" waste(").count()), (2, 2), "made once and used once");
+    assert!(RETRO.contains("if (street && flat_ground && snowed < 0.97) {"));
     assert!(RETRO.contains("if (look.beam_dir.w > 0.5 && lies < 1.0) {"));
     assert!(RETRO.contains("select(select(1.15, 1.04, layer == 2u || layer == 3u), 0.72, layer == 1u || code == DECAL)"));
+}
+
+/// The haze has the colour of the horizon, and a tower does not stand before the horizon only.
+#[test]
+fn far_towers_fade_into_the_sky_behind_them() {
+    // The same mixture as in `sky`, and for all of the city.
+    let part = |from: &str| RETRO[RETRO.find(from).unwrap()..].split("\n}").next().unwrap();
+    let power = "look.zenith.rgb, pow(";
+    let air = part("\nfn far_air(");
+    assert!(air.contains("let low = haze(dir);") && air.contains(&format!("mix(low, {power}clamp(dir.y, 0.0, 1.0), 0.62)")));
+    assert!(part("\nfn sky(").contains(&format!("mix(haze(dir), {power}up, 0.62))")));
+    assert!(RETRO.contains("let out = finish(mix(c, far_air(eye), "));
+    // Twenty degrees up at noon the haze is far too pale, or none of this would be needed.
+    let day = look(12.0, &Air::default());
+    let behind = day.fog.lerp(day.zenith, 0.34f32.powf(0.62));
+    assert!((day.fog - behind).max_element() > 0.2, "{} {behind}", day.fog);
 }
 
 #[test]
@@ -984,6 +1048,9 @@ fn the_three_qualities_differ() {
     let wall = RETRO.split_once("in.layer >= 5u && in.layer <= 7u").unwrap().1;
     assert!(wall.find("rich > 0.5").unwrap() < wall.find("noise(").unwrap());
     assert_eq!((RETRO.matches("textureSample(").count(), RETRO.matches("textureSampleGrad(").count()), (1, 1));
+    // By day no pixel asks for the noise by which the lamps go on.
+    let lamps = RETRO.split_once("fn lamps_at(").unwrap().1.split_once("\n}").unwrap().0;
+    assert!(lamps.find("if (look.lamps.x <= 0.0 || ").unwrap() < lamps.find("noise(").unwrap());
 }
 
 // ---- shaders ------------------------------------------------------------------------------------------------------------

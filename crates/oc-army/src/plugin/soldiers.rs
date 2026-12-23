@@ -29,8 +29,10 @@ const COVER_REACH: f32 = 15.0;
 const BLOCKED: f64 = 0.6;
 const ASIDE: (f64, f64) = (1.5, 8.0);
 const APART: f32 = 1.6;
-/// Whoever has not got a metre further for so long, between cars for instance, fights from there, as long as those who step aside.
+/// Whoever has not got a metre further for so long, between cars for instance, fights from there, at least as long as those who step
+/// aside. If the player cannot be hit from there they look for another cover, and for so long not for the one they did not get to.
 const HEMMED: f32 = 3.0;
+const SHUNNED: f64 = 10.0;
 /// Beyond the first distance they come nearer, up to the second.
 const COME: (f32, f32) = (60.0, 42.0);
 /// Soldiers of a roadblock stay behind it until the player is this near.
@@ -380,11 +382,13 @@ fn fight(
         act.set_if_neq(Act::Move);
         return;
     }
-    let stale = t.cover.is_none_or(|_| t.cover_for.distance(spot) > 8.0);
+    let lost = t.stuck && !t.sees && now >= t.holds;
+    let stale = lost || t.cover.is_none_or(|_| t.cover_for.distance(spot) > 8.0);
     if job == Job::Suppress && stale && now - t.cover_at > 2.5 && f.covers > 0 {
         f.covers -= 1;
-        (t.cover_at, t.cover_for) = (now, spot);
-        let others: Vec<Vec2> = taken.iter().filter(|o| o.0 != t.number).map(|o| o.1).collect();
+        (t.cover_at, t.cover_for, t.stuck) = (now, spot, false);
+        t.shunned.retain(|s| now < s.1);
+        let others: Vec<Vec2> = taken.iter().filter(|o| o.0 != t.number).map(|o| o.1).chain(t.shunned.iter().map(|s| s.0)).collect();
         // The player's own car is no cover from the player.
         let cars: Vec<Plan> = f.cars.iter().copied().filter(|c| !c.holds(spot, 0.5)).collect();
         t.cover = cover::find(f.solids, &cars, body.at, enemy, COVER_REACH, &others);
@@ -417,6 +421,7 @@ fn fight(
         let others = || taken.iter().filter(move |o| o.0 != number).map(|o| o.1);
         let good = |q: Vec2| {
             others().all(|o| o.distance(q) > APART)
+                && t.shunned.iter().all(|s| now >= s.1 || s.0.distance(q) > APART)
                 && p.free_line(me, q, spot, 0.9, guns::scatter(q.distance(spot)))
                 // Nor into the line of another soldier.
                 && others().all(|o| guns::clear_of(o, spot, [q].into_iter(), 0.6, guns::scatter(o.distance(spot))))
@@ -425,7 +430,7 @@ fn fight(
                 && p.past_cars(rifle(q), chest)
         };
         if let Some(q) = guns::aside(at, spot, squad::KEEP + 2.0, t.number.is_multiple_of(2), good) {
-            (t.cover, t.cover_for, t.cover_at) = (Some(cover::Spot { hide: q, peek: q }), spot, now);
+            (t.cover, t.cover_for, t.cover_at, t.stuck) = (Some(cover::Spot { hide: q, peek: q }), spot, now, false);
             (t.blocked, t.holds) = (None, now + ASIDE.1);
             t.brain.ready(now);
             (sense.job, sense.placed) = (Job::Suppress, false);
@@ -439,12 +444,20 @@ fn fight(
     };
     t.tried = if there || at.distance(t.tried.0) > 1.0 { (at, 0.0) } else { (t.tried.0, t.tried.1 + f.dt) };
     if t.tried.1 > HEMMED {
-        (t.cover, t.cover_for, t.cover_at) = (Some(cover::Spot { hide: at, peek: at }), spot, now);
-        (t.holds, t.tried) = (now + ASIDE.1, (at, 0.0));
-        t.brain.ready(now);
-        (sense.job, sense.placed) = (Job::Suppress, true);
         taken.retain(|o| o.0 != t.number);
-        taken.push((t.number, at));
+        let missed = t.cover.take().filter(|_| sense.job == Job::Suppress);
+        if cover::sees(f.solids, &[], body.at, at, enemy) && p.past_cars(rifle(at), chest) {
+            (t.cover, t.cover_for, t.cover_at, t.stuck) = (Some(cover::Spot { hide: at, peek: at }), spot, now, true);
+            t.brain.ready(now);
+            taken.push((t.number, at));
+        } else {
+            // Nothing to be done from here: another cover, in the next frame.
+            t.shunned.retain(|s| now < s.1);
+            t.shunned.extend(missed.map(|c| (c.hide, now + SHUNNED)));
+            t.cover_at = f64::NEG_INFINITY;
+        }
+        (t.holds, t.tried) = (now + ASIDE.1, (at, 0.0));
+        (sense.job, sense.placed) = (Job::Suppress, true);
     }
     let (step, fire) = t.brain.step(&sense);
     let mut there = true;

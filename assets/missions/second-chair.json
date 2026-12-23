@@ -30,7 +30,7 @@
         "Gus: I drive ahead, same car as yours, and they come after me. Half of them, anyway.",
         "Gus: But show me first that you can do it. Take the yellow one. I'll read you the road."
       ] },
-    { "goal": "lead", "who": ["gus"], "to": [-206.0, 212.1], "radius": 12.0, "limit": 90.0, "text": "Drive Gus across Midrise before he runs out of corners.",
+    { "goal": "lead", "who": ["gus"], "to": [-201.3, 191.0], "radius": 9.0, "limit": 90.0, "text": "Drive Gus across Midrise before he runs out of corners.",
       "says": [
         "Gus: Right, sixty, don't cut! Left, eighty, tightens! Bus!",
         "Remy: Is \"bus\" a corner?",

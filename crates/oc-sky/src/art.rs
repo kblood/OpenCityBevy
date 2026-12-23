@@ -581,7 +581,8 @@ impl Sprite {
             })
         };
         match self {
-            Sprite::Halo => Canvas::draw(16, 16, |x, y| white((1.0 - Vec2::new(x, y).length()).max(0.0).powf(1.6))),
+            // Fine enough that no squares show where it is blended before the eye.
+            Sprite::Halo => Canvas::draw(64, 64, |x, y| white((1.0 - Vec2::new(x, y).length()).max(0.0).powf(1.6))),
             Sprite::Star => Canvas::draw(16, 16, |x, y| {
                 let (d, thin) = (Vec2::new(x, y).length(), x.abs().min(y.abs()));
                 match () {

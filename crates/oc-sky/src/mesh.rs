@@ -64,6 +64,8 @@ pub struct Shape {
     /// The colour, and the code.
     pub colour: Vec<[u8; 4]>,
     pub index: Vec<u32>,
+    /// It is blended: what lies over something else hides a share of that, and does not fall on the same pixels.
+    pub soft: bool,
 }
 
 impl Shape {
@@ -93,6 +95,18 @@ impl Shape {
         self.normal.truncate(quads * 4);
         self.uv.truncate(quads * 4);
         self.colour.truncate(quads * 4);
+    }
+    /// The farthest first, and marks on the ground before all else, for what is blended goes over what was drawn before it.
+    /// `order` is only there to be used again.
+    pub fn sort(&mut self, eye: Vec3, order: &mut Vec<(f32, u32)>) {
+        order.clear();
+        order.extend(self.at.chunks_exact(4).zip(self.colour.chunks_exact(4)).zip(0..).map(|((at, colour), quad)| {
+            let middle = Vec3::from(at[0]).midpoint(Vec3::from(at[2]));
+            (if colour[0][3] == code::MARK { f32::INFINITY } else { middle.distance_squared(eye) }, quad)
+        }));
+        order.sort_unstable_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+        self.index.clear();
+        self.index.extend(order.iter().flat_map(|(_, quad)| [0, 1, 2, 0, 2, 3].map(|k| quad * 4 + k)));
     }
     pub fn bounds(&self) -> (Vec3, Vec3) {
         let all = || self.at.iter().map(|p| Vec3::from(*p));

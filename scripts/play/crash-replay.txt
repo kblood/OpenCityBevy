@@ -108,7 +108,8 @@ reads 1 get out
 shot 13-get-out
 wait 1.5
 out
-run -15 236 8
+# The car may blow up behind them, and then they lie for a moment on the way.
+run -15 236 14
 until alive 1
 shot 14-from-a-distance
 stars 0

@@ -22,6 +22,8 @@ const FACES: usize = 420;
 /// The export's colour of the city's flat roofs.
 const FLAT_ROOF: u32 = 0xa9a69d;
 const WHITE: u32 = 0xffffff;
+/// How high the small pictures lie on blocks and pavements.
+const ON_PAVING: f32 = CURB + 0.016;
 
 fn boards() -> &'static [Board] {
     static BOARDS: OnceLock<Vec<Board>> = OnceLock::new();
@@ -525,7 +527,10 @@ impl<'a> Plan<'a> {
         uvs.rotate_left(quarters % 4);
         if let Some(m) = self.mesh(at, far, 1) {
             let p = [(-half.x, -half.y), (-half.x, half.y), (half.x, half.y), (half.x, -half.y)];
-            m.quad(p.map(|(x, z)| at + Vec3::new(x, 0.0, z)), uvs, Paint::new(WHITE, Layer::Decal).code(DECAL));
+            // Cracks are pale in paving, and dark in roads and yards.
+            let dark = which == cell::CRACK && at.y != ON_PAVING;
+            let paint = Paint::new(if dark { CRACK_IN_ASPHALT } else { WHITE }, Layer::Decal).code(DECAL);
+            m.quad(p.map(|(x, z)| at + Vec3::new(x, 0.0, z)), uvs, paint);
         }
     }
 
@@ -571,14 +576,14 @@ impl<'a> Plan<'a> {
                         r if r < 0.42 => (cell::OIL, 0.45),
                         r if r < 0.52 => (cell::MANHOLE, 0.33),
                         r if r < 0.60 => (cell::RUST, 0.6),
-                        r if r < 0.72 => (cell::CRACK, 1.0),
+                        r if r < 0.70 => (cell::CRACK, 0.8),
                         _ => continue,
                     };
                     let off = (1.1 + 1.9 * roll(1)).min(w.min(d) / 2.0);
                     let along = (i as f32 + 0.15 + 0.7 * roll(2)) * 8.0;
                     let (x, z) =
                         [(s.x0 + along, s.z0 + off), (s.x0 + along, s.z1 - off), (s.x0 + off, s.z0 + along), (s.x1 - off, s.z0 + along)][k];
-                    self.lay(Vec3::new(x, CURB + 0.016, z), Vec2::splat(half), which, (roll(3) * 3.99) as usize, false);
+                    self.lay(Vec3::new(x, ON_PAVING, z), Vec2::splat(half), which, (roll(3) * 3.99) as usize, false);
                 }
             }
         }

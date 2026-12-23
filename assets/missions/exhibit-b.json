@@ -33,7 +33,7 @@
         "Honoria: Certainly not. One does not stop evidence. One goes behind it, at a decent distance.",
         "Honoria: Take the Halden. It was my husband's. He never got a ticket either. I looked."
       ] },
-    { "goal": "chase", "stay": true, "who": "clerk", "radius": 45.0,
+    { "goal": "chase", "stay": true, "lawful": true, "who": "clerk", "radius": 45.0,
       "to": [[152.24, 379.579], [152.24, 252.679], [303.198, 252.679], [303.198, 129.791], [448.433, 129.791], [448.433, 60.0]],
       "text": "Stay behind the grey car, and don't touch it.",
       "says": [

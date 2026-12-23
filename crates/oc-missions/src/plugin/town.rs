@@ -148,8 +148,9 @@ pub fn cab(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
             {
                 cab.meet = spot.at;
             }
-            // In a queue round the corner the player walks the rest.
-            let stands = seated && at.distance(cab.meet) < NEARLY.0 && st.pose(car).is_some_and(|p| p.speed.abs() < 0.5);
+            // In a queue round the corner the player walks the rest. One before a red light moves on.
+            let stands =
+                seated && !e.driver.at_red() && at.distance(cab.meet) < NEARLY.0 && st.pose(car).is_some_and(|p| p.speed.abs() < 0.5);
             *stood = if stands { *stood + st.dt() } else { 0.0 };
             let nearly = *stood > NEARLY.1;
             let arrived = seated && e.drive(st, map, cab.meet, 1.0, true) || nearly;
@@ -164,9 +165,10 @@ pub fn cab(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
                 let before =
                     block.map_or("nothing".into(), |b| format!("a car{} at {:.0}", if b.manned { " with a driver" } else { "" }, b.at));
                 info!(
-                    "{now:.1} the cab {what} after {:.0} s: at {at:.0}, {:.1} m/s, {left:.0} m to go, {gap:.0} m free, before it {before}",
+                    "{now:.1} the cab {what} after {:.0} s: at {at:.0}, {:.1} m/s, {left:.0} m to go, {gap:.0} m free, before it {before}{}",
                     now - since,
-                    pose.speed
+                    pose.speed,
+                    if e.driver.at_red() { ", the light is red" } else { "" }
                 );
             }
             if arrived {
@@ -305,6 +307,7 @@ pub fn fire(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
     if !driver.is_some_and(|d| e.has_driver(st, d)) {
         return;
     }
+    e.rushes = stage == fire::Stage::Responding;
     match stage {
         fire::Stage::Responding => {
             e.lights(st, true, 0);

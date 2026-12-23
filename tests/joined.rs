@@ -169,6 +169,10 @@ fn life(app: &mut App) {
 
     // Crossings in the crowd's list follow the lights of the traffic.
     assert!(!app.world().resource::<oc_people::wants::WalkLights>().0.is_empty(), "nobody knows the lights");
+    // And so do the cars of the missions, as the patrols.
+    let (story, patrols) = (app.world().resource::<oc_missions::wants::StopLines>(), app.world().resource::<oc_police::wants::StopLines>());
+    assert!(!story.0.is_empty(), "no car of a mission sees a light");
+    assert!(story.0.iter().map(|l| (l.at, l.way, l.green)).eq(patrols.0.iter().map(|l| (l.at, l.way, l.green))));
 
     // Somebody else's car: one crime, not two, however many systems have an opinion.
     let world = app.world_mut();

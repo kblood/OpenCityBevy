@@ -4,7 +4,7 @@ use crate::core::Between;
 use bevy::prelude::*;
 use oc_contract::*;
 use oc_hud::wants::Settings;
-use oc_missions::wants::Occupied;
+use oc_missions::wants::{self as missions, Occupied};
 use oc_police::wants as police;
 use oc_traffic::{plugin::Traffic, wants as traffic};
 
@@ -27,16 +27,26 @@ fn faults(mut broke: MessageReader<traffic::BrokeRule>, mut tell: MessageWriter<
     }
 }
 
-/// What patrols see of the traffic lights, four times a second.
-fn lines(traffic: Option<Res<Traffic>>, clock: Res<Clock>, mut lines: ResMut<police::StopLines>, mut next: Local<f64>) {
+/// What patrols and the cars of the missions see of the traffic lights, four times a second.
+fn lines(
+    traffic: Option<Res<Traffic>>,
+    clock: Res<Clock>,
+    mut patrols: ResMut<police::StopLines>,
+    mut story: ResMut<missions::StopLines>,
+    mut next: Local<f64>,
+) {
     let Some(traffic) = traffic else { return };
     // After loading another game the clock may be behind.
     if (*next - 0.25..*next).contains(&clock.seconds) {
         return;
     }
     *next = clock.seconds + 0.25;
-    lines.0.clear();
-    lines.0.extend(traffic.street.stop_lines().map(|(at, way, green)| police::StopLine { at, way, green }));
+    patrols.0.clear();
+    story.0.clear();
+    for (at, way, [green, left]) in traffic.street.stop_lines() {
+        patrols.0.push(police::StopLine { at, way, green });
+        story.0.push(missions::StopLine { at, way, green, left });
+    }
 }
 
 /// Whom no patrol stops: a player who has switched it off, works against the clock, or drives something with a siren.
@@ -56,6 +66,8 @@ fn spared(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use oc_traffic::{graph::Graph, signals::Demand};
+    use serde_json::json;
 
     #[test]
     fn work_a_siren_and_the_setting_spare_the_player_and_a_fault_reaches_the_police() {
@@ -82,5 +94,55 @@ mod tests {
         app.update();
         let told: Vec<_> = app.world_mut().resource_mut::<Messages<police::BrokeRule>>().drain().map(|b| (b.car, b.fault)).collect();
         assert_eq!(told, [(car, police::Fault::WrongWay)]);
+    }
+
+    #[test]
+    fn patrols_and_the_cars_of_the_missions_see_what_the_lights_show() {
+        // A street along z with lights, where one side waits for an arrow to turn left, and one along x that is a one-way street.
+        let lane = |id: &str, limit: f32, line: [[f32; 2]; 2]| {
+            let (from, to) = (format!("{id}0"), format!("{id}1"));
+            json!({ "id": id, "kind": "lane", "from": from, "to": to, "path": line, "speedLimit": limit })
+        };
+        let over = |a: &str, b: &str, turn: &str| {
+            let (from, to) = (format!("{a}1"), format!("{b}0"));
+            json!({ "id": format!("{a}>{b}"), "kind": "connector", "from": from, "to": to, "turn": turn, "speedLimit": 11.0 })
+        };
+        let graph = json!({
+            "lanes": [
+                lane("a", 11.0, [[0.0, -60.0], [0.0, -10.0]]), lane("out", 11.0, [[0.0, 10.0], [0.0, 60.0]]),
+                lane("b", 17.9, [[4.0, 60.0], [4.0, 10.0]]),
+                lane("c", 11.0, [[-60.0, 0.0], [-10.0, 0.0]]), lane("on", 11.0, [[10.0, 0.0], [60.0, 0.0]]),
+                over("a", "out", "straight"), over("a", "on", "left"), over("b", "on", "right"), over("c", "on", "straight"),
+                over("out", "a", "straight"), over("on", "c", "straight")
+            ],
+            "intersections": [
+                { "id": "lights", "x": 0.0, "z": 0.0, "incoming": ["a", "b", "c"], "mode": "signal" },
+                { "id": "far", "x": 200.0, "z": 200.0, "incoming": ["out", "on"], "mode": "yield" }
+            ]
+        });
+        let traffic = Traffic::new(Graph::read(&graph.to_string()).unwrap(), &[], 7);
+        let busy = vec![Demand { ahead: [true; 4], left: [true; 4], ..Demand::default() }; traffic.street.graph.clusters.len()];
+        let mut app = App::new();
+        app.init_resource::<Clock>().init_resource::<police::StopLines>().init_resource::<missions::StopLines>();
+        app.add_systems(Update, lines).insert_resource(traffic);
+        // What the lane with the arrow has shown.
+        let mut seen = std::collections::BTreeSet::new();
+        for n in 0..400 {
+            let world = app.world_mut();
+            world.resource_mut::<Traffic>().street.lights.step(0.25, &busy);
+            // Another game is loaded, in which it is earlier.
+            let mut clock = world.resource_mut::<Clock>();
+            clock.seconds = if n == 200 { 1.0 } else { clock.seconds + 0.25 };
+            app.update();
+            let world = app.world();
+            let now: Vec<_> = world.resource::<Traffic>().street.stop_lines().collect();
+            let story: Vec<_> = world.resource::<missions::StopLines>().0.iter().map(|l| (l.at, l.way, [l.green, l.left])).collect();
+            assert_eq!(story, now, "step {n}");
+            let patrols = world.resource::<police::StopLines>().0.iter().map(|l| (l.at, l.way, l.green));
+            assert!(patrols.eq(now.iter().map(|l| (l.0, l.1, l.2[0]))), "step {n}");
+            assert_eq!(now.len(), 3);
+            seen.extend(now.iter().filter(|l| l.0.distance(Vec2::new(0.0, -10.0)) < 0.1).map(|l| l.2));
+        }
+        assert_eq!(seen.into_iter().collect::<Vec<_>>(), [[false, false], [false, true], [true, false]]);
     }
 }
