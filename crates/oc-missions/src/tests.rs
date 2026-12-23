@@ -4,7 +4,7 @@ use crate::{
     drive::{Pose, sail, sail_after},
     emergency, map,
     map::{Anchor, Map, heading},
-    mission::{Ground, Mission, Place, What},
+    mission::{Goal, Ground, Mission, Place, What},
     race::{Course, Race},
     run::*,
     sea, taxi,
@@ -826,6 +826,46 @@ fn every_place_exists_and_can_be_reached() {
         check(format!("a fare waits at {}", f.hailer), map.on_foot(&solids, f.hailer));
     }
     assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
+/// Whoever gets out in the middle of a junction with lights leaves the car standing in everybody's way. To drive through one is fine.
+#[test]
+fn nobody_has_to_stop_in_a_junction_with_lights() {
+    let Some(folder) = exported() else { return };
+    let map = Map::read(&folder).unwrap();
+    let graph: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(folder.join("graph.json")).unwrap()).unwrap();
+    let number = |j: &serde_json::Value, key: &str| j[key].as_f64().unwrap() as f32;
+    let lit: Vec<(Vec2, f32)> = graph["intersections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|j| j["mode"] == "signal")
+        .map(|j| (Vec2::new(number(j, "x"), number(j, "z")), number(j, "standoff")))
+        .collect();
+    let (mut wrong, mut stops) = (Vec::new(), 0);
+    for (id, m) in missions() {
+        for (n, g) in m.goals.iter().enumerate() {
+            let places = match &g.what {
+                What::Go { to, .. } => {
+                    // A checkpoint, when the way goes on from there.
+                    let on = |g: &Goal| matches!(g.what, What::Go { .. } | What::Deliver { .. } | What::Chase { .. } | What::Escape { .. });
+                    if m.goals.get(n + 1).is_some_and(on) { vec![] } else { vec![to] }
+                }
+                What::Deliver { to, .. } | What::Lead { to, .. } => vec![to],
+                What::Take { at, .. } => vec![at],
+                What::Collect { at, .. } => at.iter().collect(),
+                _ => vec![],
+            };
+            for p in places.into_iter().filter_map(|p| p.at(&map)) {
+                stops += 1;
+                if lit.iter().any(|(middle, half)| (p - *middle).abs().max_element() < *half) {
+                    wrong.push(format!("{id}, goal {} at {p}", n + 1));
+                }
+            }
+        }
+    }
+    assert!(lit.len() > 20 && stops > 50, "{} junctions with lights, {stops} stops", lit.len());
+    assert!(wrong.is_empty(), "in a junction with lights:\n{}", wrong.join("\n"));
 }
 
 mod people;
