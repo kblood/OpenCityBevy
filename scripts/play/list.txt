@@ -139,6 +139,7 @@ play/acts.txt 300
 play/car-thieves.txt 300
 play/traffic-stops.txt 300
 play/traffic-stops-flight.txt 300
+play/street-groups.txt 240
 play/bicycle.txt 300
 play/mission-replay.txt 300
 play/bus-shift.txt 300
