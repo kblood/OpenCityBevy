@@ -30,6 +30,7 @@ use oc_hideouts::{
 };
 use oc_leisure::places::{CABINETS, GOLF_DESK, KEEPERS, RANGE_DESK, STALL};
 use std::{
+    collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
     sync::LazyLock,
 };
@@ -376,6 +377,48 @@ fn nothing_stands_in_a_gate() {
         }
     }
     assert!(streets > 55 && wrong.is_empty(), "{streets} gates at a street; {wrong:#?}");
+}
+
+/// Which car parks the traffic drives into and out of again, by its own rule, between all that stands in the city. The figures are
+/// those of `docs/CITY-FILL-LIFE.md`.
+#[test]
+fn cars_use_these_car_parks() {
+    use oc_traffic::{fleet, graph::Graph, lot};
+    let Some(map) = &*MAP else { return };
+    let graph = Graph::read(&std::fs::read_to_string(map.folder.join("graph.json")).unwrap()).unwrap();
+    let (mut all, mut found) = (0, BTreeMap::<&str, BTreeSet<String>>::new());
+    for l in fill::lots().iter().filter(|l| l.kind == fill::Kind::Cars) {
+        all += 1;
+        let how = lot::Place::new(l, &graph).map(|place| {
+            let bays = |size: lot::Size, out: bool| -> Vec<Vec2> {
+                let some = |roll| place.choose(size, out, roll, &map.full, &[]);
+                (0..32).filter_map(some).map(|bay| place.bay(bay)).collect()
+            };
+            // The same bay both ways, for a car of this model.
+            let used = |model: usize| {
+                let size = lot::fits(model).expect("a car that parks");
+                let ways_in = bays(size, false);
+                bays(size, true).iter().any(|bay| ways_in.contains(bay))
+            };
+            if used(fleet::find("mote_hatch")) {
+                "used"
+            } else if used(fleet::find("bobbin_city")) {
+                "used by the smallest car alone"
+            } else {
+                "something stands in the way"
+            }
+        });
+        let (Ok(how) | Err(how)) = how;
+        found.entry(how).or_default().insert(format!("{} {}", l.x, l.z));
+    }
+    let count = |how: &str| found.get(how).map_or(0, BTreeSet::len);
+    let way_in = all - count(lot::NO_WAY_IN);
+    let lane = way_in - count(lot::NO_LANE);
+    let used = count("used") + count("used by the smallest car alone");
+    println!("{all} car parks, {way_in} with a way in, {lane} of them at a lane, {used} used: {found:#?}");
+    assert_eq!((all, way_in, lane, used), (37, 29, 24, 19), "{found:#?}");
+    let small = ["-329.5 -322.5", "-371.5 235.5", "185.5 150"];
+    assert!(small.iter().all(|s| found["used by the smallest car alone"].contains(*s)), "{found:#?}");
 }
 
 /// Behind a wall of a new building nobody is seen or shot.
