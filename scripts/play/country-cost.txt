@@ -1,0 +1,65 @@
+# What the edge of the country costs: a field west of the city, a place at the edge itself, and the air above it, in High three times in
+# turn and in Low once; `CARD` is the card's own clock, and `frames` looks once round. Then what the systems of the small wild animals and
+# of the wilds take, in a meadow with rabbits. Play it twice, without a change and with it, one straight after the other, and see first how
+# far those of the same name lie apart. It measures frames: play it alone, it is not in list.txt. Two minutes.
+#   node scripts/smoke.mjs --play scripts/play/country-cost.txt --limit 200 --out test-results/country-cost
+wait 2
+tap backspace 3
+title off
+guard
+lines off
+card
+size 2
+weather clear
+hour 14
+quality 2
+
+place -860 940 90
+wait 6
+frames 5 field-high-1
+place -1840 900 270
+wait 3
+frames 5 edge-high-1
+air kestrel_heli -1600 150 900 270 0
+wait 2
+frames 5 air-high-1
+air off
+
+place -860 940 90
+wait 3
+frames 5 field-high-2
+place -1840 900 270
+wait 3
+frames 5 edge-high-2
+air kestrel_heli -1600 150 900 270 0
+wait 2
+frames 5 air-high-2
+air off
+
+place -860 940 90
+wait 3
+frames 5 field-high-3
+place -1840 900 270
+wait 3
+frames 5 edge-high-3
+air kestrel_heli -1600 150 900 270 0
+wait 2
+frames 5 air-high-3
+air off
+
+quality 0
+place -860 940 90
+wait 4
+frames 5 field-low
+place -1840 900 270
+wait 3
+frames 5 edge-low
+quality 2
+
+place 340 -1300 180
+wait 2
+wildlife put rabbit 8
+wait 1.6
+costs 8 wildlife
+costs 8 wilds
+state

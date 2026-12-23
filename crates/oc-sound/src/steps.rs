@@ -2,7 +2,10 @@
 
 use crate::ambience::{POND, SHORE, water_level};
 use glam::{Vec3, Vec3Swizzles};
-use oc_city::{export::City, outland};
+use oc_city::{
+    export::{City, Tile},
+    outland,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ground {
@@ -17,6 +20,11 @@ pub enum Ground {
 
 /// The export's colour of grass; other flats of its kind are tree pits and parking lots.
 const GRASS: u32 = 0x6f8a52;
+/// A lawn in a garden: a low slab on the ground of its block.
+const LAWN: u32 = 0x6f8f54;
+/// So wide is the pavement round a block, whose slab is of this kind.
+const RIM: f32 = 4.0;
+const BLOCK: u8 = 0;
 
 /// Feet this far under the water mean swimming.
 pub const SWIMS: f32 = 1.0;
@@ -45,6 +53,27 @@ fn shore(at: Vec3) -> Option<Ground> {
     })
 }
 
+/// On the slab of a block or a traffic island. The topmost low box under the feet counts: a lawn, a drive on it, the floor of a house.
+/// Where nothing lies, gardens go on behind the pavement in the suburb, as they are drawn.
+fn on_slab(tile: &Tile, at: Vec3) -> Ground {
+    let lies = tile.boxes.iter().filter(|b| {
+        let ([x, y, z], [w, h, d]) = (b.centre, b.size);
+        let (dx, dz) = (at.x - x, at.z - z);
+        if h > 0.7 || b.pitch != 0.0 || y + h / 2.0 > at.y + 0.2 || dx.abs().max(dz.abs()) > w + d {
+            return false;
+        }
+        let (sin, cos) = b.yaw.sin_cos();
+        (dx * cos - dz * sin).abs() <= w / 2.0 && (dx * sin + dz * cos).abs() <= d / 2.0
+    });
+    let top = lies.max_by(|a, b| (a.centre[1] + a.size[1] / 2.0).total_cmp(&(b.centre[1] + b.size[1] / 2.0)));
+    let garden = |s: &oc_city::export::Rect| {
+        let inner = at.x > s.x0 + RIM && at.x < s.x1 - RIM && at.z > s.z0 + RIM && at.z < s.z1 - RIM;
+        s.kind == BLOCK && inner && s.x0 > 0.0 && s.z1 < 0.0
+    };
+    let grass = top.map_or_else(|| tile.slabs.iter().any(garden), |b| b.colour == LAWN);
+    if grass { Ground::Grass } else { Ground::Pavement }
+}
+
 /// What lies under a point. Anything above the kerb is a floor or a roof.
 pub fn ground(city: &City, at: Vec3) -> Ground {
     if at.y > 0.6 {
@@ -62,7 +91,10 @@ pub fn ground(city: &City, at: Vec3) -> Ground {
             }
         }
         if tile.slabs.iter().any(|s| inside(s.x0, s.z0, s.x1, s.z1)) {
-            found = Ground::Pavement;
+            found = on_slab(tile, at);
+            if found == Ground::Grass {
+                return found;
+            }
         } else if found == Ground::Grass && tile.roads.iter().any(|r| inside(r.x0, r.z0, r.x1, r.z1)) {
             found = Ground::Road;
         }
@@ -138,6 +170,63 @@ mod tests {
         assert_eq!(ground(640.0, -1.5, 60.0), Ground::Wood);
         assert_eq!(ground(630.0, 0.6, -150.0), Ground::Pavement);
         assert!(depth(Vec3::new(700.0, -3.46, 0.0)) > SWIMS && depth(Vec3::ZERO) < 0.0);
+    }
+
+    #[test]
+    fn a_garden_is_grass_but_its_drive_the_house_and_the_pavement_are_not() {
+        use oc_city::export::{Bounds, BoxRow, Rect};
+        let slab = |x0: f32, z0: f32, kind| Rect { x0, z0, x1: x0 + 200.0, z1: z0 + 90.0, kind };
+        let low = |x: f32, z: f32, top: f32, size: [f32; 2], yaw: f32, colour| BoxRow {
+            centre: [x, top - 0.1, z],
+            size: [size[0], 0.2, size[1]],
+            yaw,
+            pitch: 0.0,
+            colour,
+            flags: 4,
+            facade: -1,
+        };
+        let tile = Tile {
+            key: String::new(),
+            bounds: Bounds { min_x: -500.0, max_x: 500.0, min_z: -500.0, max_z: 500.0 },
+            roads: vec![],
+            slabs: vec![slab(20.0, -200.0, 0), slab(-300.0, -200.0, 0), slab(20.0, 100.0, 0), slab(300.0, -200.0, 1)],
+            flats: vec![],
+            boxes: vec![
+                low(60.0, -150.0, 0.17, [20.0, 38.0], std::f32::consts::PI, LAWN),
+                low(60.0, -150.0, 0.21, [17.0, 12.0], 0.0, 0xd9d3c4),
+                low(60.0, -165.0, 0.18, [3.0, 8.0], 0.0, 0xb7b3a8),
+                // A lawn in the paved south, a quarter turn round.
+                low(60.0, 150.0, 0.17, [10.0, 30.0], std::f32::consts::FRAC_PI_2, LAWN),
+                // The roof of a porch, high over the lawn.
+                BoxRow { centre: [66.0, 3.0, -140.0], ..low(0.0, 0.0, 0.0, [4.0, 4.0], 0.0, 0xb5603f) },
+            ],
+            trees: vec![],
+            facades: vec![],
+            sites: 0,
+            props: vec![],
+            lamps: vec![],
+            signal_poles: vec![],
+        };
+        let city = City { tiles: vec![tile], parking: vec![], spawn: [0.0; 3], spawn_yaw: 0.0 };
+        let ground = |x, z| ground(&city, Vec3::new(x, 0.17, z));
+        for (x, z, want) in [
+            (52.0, -135.0, Ground::Grass),
+            (66.0, -140.0, Ground::Grass),
+            (60.0, -150.0, Ground::Pavement),
+            (60.0, -165.0, Ground::Pavement),
+            // Behind the pavement of a block, and on it.
+            (120.0, -150.0, Ground::Grass),
+            (22.0, -150.0, Ground::Pavement),
+            (120.0, -112.0, Ground::Pavement),
+            // The harbour quarter, the south but for its lawn, and a slab that is only a pavement.
+            (-200.0, -150.0, Ground::Pavement),
+            (120.0, 150.0, Ground::Pavement),
+            (72.0, 150.0, Ground::Grass),
+            (60.0, 162.0, Ground::Pavement),
+            (400.0, -150.0, Ground::Pavement),
+        ] {
+            assert_eq!(ground(x, z), want, "at {x} {z}");
+        }
     }
 
     #[test]
