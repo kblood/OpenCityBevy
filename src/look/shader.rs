@@ -9,6 +9,9 @@ const INSTEAD: [(&str, &str); 2] = [
         "= vec2<i32>(select(vec2<f32>(-1.0), vec2<f32>(1.0), f >= vec2<f32>(0.0)));",
     ),
 ];
+/// What tells the program for blended things from the other. Here it is one program, and `live.soft` tells, see `joined.rs`.
+const TWO: &str = "@if(SOFT) const BLENDED: bool = true;\n@if(!SOFT) const BLENDED: bool = false;\n";
+
 /// What `pack4x8unorm` does; the shader compiler has the way back for WebGL2, but not this.
 const PACKED: &str = "
 fn packed_4x8(c: vec4<f32>) -> u32 {
@@ -53,11 +56,12 @@ pub fn joined(source: &str) -> String {
     for (theirs, ours) in INSTEAD {
         text = text.replace(theirs, ours);
     }
+    text = text.replace(TWO, "").replace("BLENDED", "(live.soft.x > 0.5)");
     text = text + PACKED + "\nstruct Live {\n";
     for (name, kind) in &uniforms {
         text += &format!("    {name}: {kind},\n");
     }
-    text + "};\n@group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> live: Live;\n"
+    text + "    soft: vec4<f32>,\n};\n@group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> live: Live;\n"
 }
 
 #[cfg(test)]
@@ -82,8 +86,12 @@ mod tests {
             assert_eq!([source, &web].map(|s| (s.matches(theirs).count(), s.matches(ours).count())), [(1, 0), (0, 1)], "{theirs}");
         }
         // The order is that of the struct in `joined.rs`.
-        let fields = "struct Live {\n    look: Look,\n    dark: array<vec4<f32>, 2>,\n    bulbs: array<vec4<f32>, 8>,\n    rooms: array<vec4<f32>, 9>,\n    shades: array<vec4<u32>, 176>,\n};";
+        let fields = "struct Live {\n    look: Look,\n    dark: array<vec4<f32>, 2>,\n    bulbs: array<vec4<f32>, 8>,\n    rooms: array<vec4<f32>, 9>,\n    shades: array<vec4<u32>, 176>,\n    soft: vec4<f32>,\n};";
         assert!(web.contains(fields), "{}", &web[web.len() - 400..]);
+        // And one program for both materials.
+        assert_eq!(source.matches(TWO).count(), 1);
+        assert!(!web.contains("SOFT") && !web.contains("BLENDED"));
+        assert_eq!(web.matches("(live.soft.x > 0.5)").count(), source.matches("BLENDED").count() - 2);
         // Nothing names a uniform on its own, where this would miss it: code words are followed by a point or a bracket.
         for (word, after) in [("look", '.'), ("bulbs", '['), ("rooms", '['), ("shades", '[')] {
             for line in source.lines().filter(|l| declared(l).is_none()).map(|l| l.split("//").next().unwrap()) {

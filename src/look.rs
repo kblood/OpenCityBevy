@@ -245,7 +245,7 @@ impl AsBindGroup for Retro {
         let baked = images.get(&self.baked).ok_or_else(later)?;
         let neon = images.get(&self.neon).ok_or_else(later)?;
         let roofs = images.get(&self.roofs).ok_or_else(later)?;
-        let live = live.bound().ok_or_else(later)?;
+        let live = live.bound(self.soft).ok_or_else(later)?;
         let to = &mut output.binding_resources;
         to.extend(live.map(|(at, buffer)| (at, UnpreparedBindingResource::Buffer(buffer.clone()))));
         to.push((1, UnpreparedBindingResource::TextureView(TextureViewDimension::D2Array, skins.texture_view.clone())));
@@ -310,9 +310,11 @@ impl Material for Retro {
     ) -> Result<(), SpecializedMeshPipelineError> {
         if key.mesh_key.intersection(MeshPipelineKey::BLEND_RESERVED_BITS) == MeshPipelineKey::BLEND_ALPHA {
             // A program of its own, so that the walls and streets do not pay for it.
-            descriptor.vertex.shader_defs.push("SOFT".into());
+            // In a browser it is the same one, see `look/joined.rs`.
+            let own = (!cfg!(target_arch = "wasm32")).then(|| "SOFT".into());
+            descriptor.vertex.shader_defs.extend(own.clone());
             if let Some(fragment) = descriptor.fragment.as_mut() {
-                fragment.shader_defs.push("SOFT".into());
+                fragment.shader_defs.extend(own);
                 if let Some(Some(target)) = fragment.targets.first_mut() {
                     // Alpha stays at 255, as everywhere in the picture.
                     let alpha =

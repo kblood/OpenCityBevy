@@ -41,8 +41,8 @@ impl LiveBuffers {
         self.shades.write_buffer(device, queue);
     }
 
-    /// Each with its number in the shader, when they are there.
-    pub(super) fn bound(&self) -> Option<[(u32, &Buffer); 5]> {
+    /// Each with its number in the shader, when they are there: the same for both materials.
+    pub(super) fn bound(&self, _soft: bool) -> Option<[(u32, &Buffer); 5]> {
         Some([
             (0, self.look.buffer()?),
             (5, self.dark.buffer()?),
