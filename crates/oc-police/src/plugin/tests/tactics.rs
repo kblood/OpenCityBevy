@@ -802,6 +802,41 @@ fn whoever_drove_out_of_sight_is_looked_for_further_along_the_road_and_not_on_fo
 }
 
 #[test]
+fn only_a_driver_whom_a_crew_saw_leave_is_followed() {
+    let from = Vec3::new(-60.0, 0.0, -98.0);
+    for waits in [true, false] {
+        let mut g = Game::new(vec![]);
+        g.police().next_try = f64::INFINITY;
+        let suspect = g.drives(from, PI / 2.0);
+        g.send(SetStars { stars: 3 });
+        g.run(0.1);
+        let car = g.car_of_the_hunt(Vec2::new(60.0, -102.0), -PI / 2.0);
+        let lead = |g: &mut Game| g.police().level.last_known().unwrap();
+        if waits {
+            for _ in 0..150 {
+                if !g.police().level.identified() {
+                    g.run(0.1);
+                }
+            }
+            assert!(g.police().level.identified(), "the crew finds them where they were reported");
+            g.app.world_mut().get_mut::<Body>(suspect).unwrap().velocity = Vec3::X * 11.0;
+            g.run(3.0);
+            let (lead, goal) = (lead(&mut g), g.app.world().get::<Unit>(car).unwrap().goal);
+            assert!(lead.x > from.x + 15.0 && goal.x > from.x + 10.0, "last known at {lead}, the car goes to {goal}");
+            continue;
+        }
+        // Gone before anybody came: nobody can know where to.
+        g.place(suspect, Vec3::new(0.0, 0.0, 300.0));
+        g.run(12.0);
+        assert!(lead(&mut g).distance(from) < 1.0 && g.police().tactics.pack.trail().is_none());
+        let at = g.app.world().get::<Body>(car).unwrap().at;
+        assert!(at.distance(from) < 35.0, "they look where the call was from, not at {at}");
+        g.run(60.0);
+        assert_eq!(g.stars(), 0, "and lose them");
+    }
+}
+
+#[test]
 fn whoever_goes_backwards_is_followed_from_the_other_side_and_soldiers_are_left_to_it() {
     let mut g = Game::hunt(2);
     let suspect = g.drives(Vec3::ZERO, 0.0);
