@@ -71,12 +71,22 @@ by day while it snows; on snow they count a tenth then, on anything else a third
 Civilians who come in the cold are dressed for it. Those who are there already change, and back after the thaw, one a frame, only when they
 are out of the picture or 80 m away.
 
-Light that lies on the picture as dots (`CONE`, `HALO`, the streaks of a wet street) goes through one rule, `melted()`: more dots, each
-less bright, with the same sum. Without blending a few full dots look like a grid.
+Where light lies on the picture as dots (`CONE`, `HALO`, the streaks of a wet street) it goes through one rule, `melted()`: more dots, each
+less bright, with the same sum. A few full dots look like a grid.
 
-What the card blends is the frame's own mesh of the sky crate, and the sea and the lake; nothing else. The water is drawn first and writes
-its depth, then the quads of the frame from the farthest to the nearest, marks on the ground before all others. Each has two materials,
-one blended and one with dots, and takes the second in Low and with outlines, whose lines need to know from alpha what every pixel is.
+The card blends what one sees through, on Middle and High and without outlines, whose lines need to know from alpha what every pixel is;
+else it is drawn in dots, by `Picture::blends`. In this order:
+
+1. The sea and the lake, which write their depth.
+2. The light in the air of the street lamps, the glass and turning blades of aircraft and the glass of boats, the farthest mesh first.
+   The lamps of a square of 320 m are one mesh (`src/join/lamplight.rs`), sixteen for the city; by day and beyond the fog a square is
+   not drawn, and one is made anew when a lamp in it falls. All but the boats wear `Stage::sheer`, whose `soft` asks for the blended
+   program of `retro.wesl` (`@if(SOFT)`), so walls and streets pay nothing for it.
+3. The glow round neon signs, their streaks on wet ground and the panes of bus shelters: of each square of signs what is sheer is a mesh
+   of its own (`Shape::take_sheer` in `oc-sky`).
+4. Smoke, fire, sparks and the light of cars and signals, the frame's own mesh of the sky crate: its quads from the farthest to the
+   nearest, marks on the ground before all others.
+
 Blended puffs hide more together than dots do, for those of two puffs are the same pixels; `Pool::veil` reckons with that, and smoke never
 hides more of the picture than it did.
 
@@ -86,7 +96,8 @@ A shader is built for the graphics card when something is first drawn with it, o
 what wears it. The driver keeps what it built, so this happens once, on the first start of a version that changed one. The game has
 four: `retro.wesl` for the city, people and cars, `sky.wesl`, `water.wesl` and `lines.wesl`. The loading screen stays until all are built
 (`src/warm.rs`), and at most 30 seconds after the city itself is there. So that they are asked for at once, something of each is drawn
-while the city loads: the land beyond the city, a quad without a size in the crates of the sky and the water, one dot behind the HUD.
+while the city loads: the land beyond the city, a street lamp's light, a quad without a size in the crates of the sky and the water, one
+dot behind the HUD. What is blended is a program of its own and is asked for in the same way.
 
 Rain, snow and the night are numbers for these four, so nothing is built when they come. A new material belongs into `WANTED` in
 `src/warm.rs` and needs something that is drawn from the start. What is built later all the same stands in the log ("a shader is built
@@ -107,7 +118,7 @@ look at the length of a list for each picture.
 | Leaves and crowns in the wind, finer waves | no | yes | yes |
 | Rays of a low sun | no | no | yes |
 | Things with a shadow of their own shape; the others have the round one | none | the nearest 8 | the nearest 16 |
-| Smoke, fire, light of cars and signals and shallow water blended; else dots, as street lamps and neon signs are everywhere | no | yes, without outlines | yes, without outlines |
+| Smoke, fire, light of cars, signals, street lamps and neon signs, shallow water, glass and turning blades blended; else dots | no | yes, without outlines | yes, without outlines |
 | Rooms behind lit windows, weeds and dust on bare land, far towers in the colour of the sky behind them | no | yes | yes |
 | Tufts and frayed edges of tree crowns; a street and the sky in glass; the bottom in the pixels of shallow water; light on fur | no | yes | yes |
 | Meadows with dry and worn stretches and flowers | no | yes | yes, and close by the grass stands up |
