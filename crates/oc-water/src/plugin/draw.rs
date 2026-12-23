@@ -105,6 +105,8 @@ impl Material for WaterMaterial {
 // The bits of a boat's `MeshTag`; the low 24 are its paint.
 const TAG_BRAKE: u32 = 0x0200_0000;
 const TAG_LAMPS: u32 = 0x0400_0000;
+/// Without what the skipper holds.
+const TAG_OWN: u32 = 0x0800_0000;
 
 #[derive(Resource)]
 struct Stage {
@@ -245,7 +247,7 @@ type Pieces<'w, 's> = Query<'w, 's, (&'static mut Transform, &'static mut Visibi
 
 fn fleet(
     stage: Option<Res<Stage>>,
-    (clock, view, yard): (Res<Clock>, Res<View>, Res<Yard>),
+    (clock, view, yard, helm): (Res<Clock>, Res<View>, Res<Yard>, Res<OwnHelm>),
     boats: Query<(Entity, &Craft, &Body, &Vehicle, &Pedals, Has<Cast>)>,
     filming: Option<Res<Filming>>,
     mut fleet: ResMut<Fleet>,
@@ -269,6 +271,9 @@ fn fleet(
         }
         if pedals.handbrake {
             tag |= TAG_BRAKE;
+        }
+        if helm.0 == Some(entity) {
+            tag |= TAG_OWN;
         }
         let shown = fleet.0.entry(entity).or_insert_with(|| {
             let root = commands.spawn((Transform::from_translation(body.at), Visibility::default())).id();

@@ -16,7 +16,10 @@ use crate::{
 use bevy::prelude::*;
 use oc_combat::wants::{CarAim, InCover, TurnView};
 use oc_contract::*;
-use oc_figures::wants::{Afloat, Cabin, Dragged, Inside, OwnEyes, Posed, Rides, Stance};
+use oc_figures::{
+    figure::WHEEL,
+    wants::{Afloat, Cabin, Dragged, Inside, OwnEyes, Posed, Rides, Stance},
+};
 use oc_missions::sea;
 use oc_traffic::wants::WaitThere;
 use oc_vehicles::{bike::Bike, damage::Handling, wants::Shove};
@@ -865,7 +868,7 @@ fn eye_in_car(car: &Car, model: &Model, seat: u8, ahead: f32, drop: f32) -> Opti
     let on = car.velocity * ahead;
     let middle = (model.z[0] + model.z[1]) / 2.0;
     let at = car.middle(model) + Vec3::new(on.x, 0.0, on.y) + level * (low.extend(-middle) + tilt * eye);
-    let wheel = (seat == 0).then(|| (cab::wheel(model), cab::turned(car, model)));
+    let wheel = (seat == 0).then(|| (WHEEL, cab::turned(car, model)));
     Some(SeatEye { at, turn: level * tilt, leans: 1.0, wheel })
 }
 
@@ -948,7 +951,7 @@ pub(crate) fn follow_player(
         let up = eyes.as_ref().map(|e| e.eye).filter(|e| *e != Vec3::ZERO).unwrap_or(Vec3::new(0.0, 0.73, 0.05));
         // An aircraft has an inside, which would roll in the picture otherwise.
         let leans = if game.flight.is_some() { 1.0 } else { 0.5 };
-        Some(SeatEye { at: rides.seat + rides.turn * up, turn: rides.turn, leans, wheel: None })
+        Some(SeatEye { at: rides.root().transform_point3(up), turn: rides.turn, leans, wheel: None })
     });
     let crouch = stance.map_or_else(|| f32::from(u8::from(pressed.is(Action::Crouch))), |s| f32::from(u8::from(s.crouch)));
     game.head = Head { kept: dead || busy || falls, falls, crouch, seat };

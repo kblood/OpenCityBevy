@@ -323,15 +323,7 @@ fn show(
             let posed = posed.filter(|_| seated.is_none() && afloat.is_none() && matches!(*act, Act::Move | Act::Sit | Act::Talk));
             let sees = eyes.now.filter(|_| player);
             let seat = match (rides, car) {
-                (Some(r), _) if seated.is_some() => Some(Seat {
-                    perch: r.pose,
-                    hips: r.seat,
-                    turn: r.turn,
-                    hands: Some(r.hands),
-                    feet: r.feet,
-                    lean: r.torso_lean,
-                    bows: 0.0,
-                }),
+                (Some(r), _) if seated.is_some() => Some(r.sat()),
                 (_, Some((s, (_, pedals, _)))) if let Some(cabin) = cabin => {
                     let steers = || match &sees {
                         Some(own) => own.wheel.map_or(0.0, |w| w.1),

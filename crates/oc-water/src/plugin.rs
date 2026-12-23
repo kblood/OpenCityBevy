@@ -55,6 +55,7 @@ impl Plugin for WaterPlugin {
             .init_resource::<Shine>()
             .init_resource::<Shades>()
             .init_resource::<Murk>()
+            .init_resource::<OwnHelm>()
             .init_resource::<Rings>()
             .init_resource::<Dive>()
             .init_resource::<Lungs>()

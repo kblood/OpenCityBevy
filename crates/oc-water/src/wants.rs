@@ -341,6 +341,11 @@ mod game {
     #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct Lungs(pub bool);
 
+    /// The boat whose own wheel, bar, stick or tiller is not drawn, because the player looks out of it and has one before their eyes that
+    /// is. **Core** writes it, before `Phase::Show`.
+    #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct OwnHelm(pub Option<Entity>);
+
     /// The camera is under water. **Written here** just before `Phase::Show`, also in a pause; **core** calls [`Murk::dim`] on its
     /// look before it gives it to its materials, so that quay walls and boats fade in the same green, and lays `sound` over the
     /// sounds if it likes.

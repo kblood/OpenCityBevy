@@ -572,7 +572,7 @@ pub(crate) fn show_cars(
         let moved = car.is_changed() || parts.is_added();
         let (off, low) = tuned::settle(car.tip.offset(&model.hull), car.tip.angle, drop);
         if let (Some(bike), Some(shape)) = (bike, &model.bike) {
-            let tags = MeshTag::new(TAG_TINT | paint & 0xff_ffff | lamps | brake);
+            let tags = TAG_TINT | paint & 0xff_ffff | lamps | brake;
             let level = Quat::from_rotation_y(-bike.yaw);
             let whole =
                 Transform::from_translation(level * (bike.point(shape.spec, Vec3::ZERO) - bike.at)).with_rotation(level * bike.turned());
@@ -590,9 +590,11 @@ pub(crate) fn show_cars(
                 [whole * cranks, left, right, whole * stand]
             });
             let places = places.into_iter().chain(turning.into_iter().flatten());
-            for (entity, place) in std::iter::once(&parts.body).chain(&parts.wheels).zip(places) {
+            // Whoever rides it and looks out of their own eyes has raised bars before them, and does not see these.
+            let own = if players && game.eye.own.is_some() && vehicle.seats[0] == Some(game.me) { TAG_SEE_THROUGH } else { 0 };
+            for (k, (entity, place)) in std::iter::once(&parts.body).chain(&parts.wheels).zip(places).enumerate() {
                 if let Ok((mut at, mut tag, _)) = pieces.get_mut(*entity) {
-                    tag.set_if_neq(tags.clone());
+                    tag.set_if_neq(MeshTag::new(if k == 1 { tags | own } else { tags }));
                     if moved || shape.spec.legs.is_some() {
                         at.set_if_neq(place);
                     }
@@ -751,7 +753,9 @@ impl Plugin for StagePlugin {
         app.add_plugins((RetroPlugin, Material2dPlugin::<Lines>::default(), ShapesPlugin, RoomsPlugin))
             .insert_resource(AssetsAt(self.assets.clone()))
             .insert_resource(Output { size: self.output, image })
+            .init_resource::<cab::helm::Grasp>()
             .add_systems(Startup, setup.run_if(resource_exists::<Fleet>))
+            .add_systems(Update, cab::helm::hold.after(Phase::React).before(Phase::Show).run_if(resource_exists::<Stage>))
             .add_systems(
                 Update,
                 (
@@ -767,6 +771,7 @@ impl Plugin for StagePlugin {
                         show_cars,
                         cab::show,
                         cab::deck::show,
+                        cab::helm::show,
                     )
                         .chain()
                         .in_set(Phase::Show)
