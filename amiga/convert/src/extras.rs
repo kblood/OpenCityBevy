@@ -1,7 +1,7 @@
 //! What the game's own crates build on top of the city: garages and gates, hideouts, the army depot, piers, and small street things.
 
 use crate::{Materials, R4, hex, stand::Add};
-use glam::{Vec2, Vec3};
+use glam::{EulerRot, Mat3, Vec2, Vec3};
 use oc_city::{collide::World, export::Tile};
 use oc_sky::signals;
 use oc_water::water::{SLABS, Stuff, still};
@@ -33,6 +33,69 @@ impl Extras {
         let large = size.max_element();
         let far = far.min(if large < 0.5 { 45.0 } else { 60.0 + 22.0 * large });
         self.adds.push(Add { rect, y, material, sign: None, far });
+    }
+
+    /// A box at any angle, as steps along the axes. What lies on the ground is painted, and what is too small to be missed is not there.
+    fn turned(&mut self, materials: &mut Materials, at: Vec3, size: Vec3, yaw: f32, colour: u32, solid: bool) {
+        let mut sides = size.to_array();
+        sides.sort_by(f32::total_cmp);
+        if sides[1] < if solid { 0.2 } else { 1.0 } {
+            return;
+        }
+        let colour = materials.like(colour);
+        let quarter = yaw / std::f32::consts::FRAC_PI_2;
+        if (quarter - quarter.round()).abs() <= 0.03 || size.x.max(size.z) < 0.6 {
+            return self.block(materials, at, size, quarter.round() * std::f32::consts::FRAC_PI_2, colour, solid, 260.0);
+        }
+        // Its half sides on the plan. Cut across the axis along which it is longest.
+        let (long, wide) = (Vec2::new(yaw.cos(), -yaw.sin()) * size.x / 2.0, Vec2::new(yaw.sin(), yaw.cos()) * size.z / 2.0);
+        let corners = [long + wide, long - wide, -long - wide, wide - long];
+        let reach = corners.iter().fold(Vec2::ZERO, |m, c| m.max(c.abs()));
+        let along = |p: Vec2| if reach.x >= reach.y { p } else { p.perp() };
+        let end = reach.max_element();
+        let steps = (end * 2.0 / 1.5).ceil().clamp(2.0, 10.0) as i32;
+        for i in 0..steps {
+            let (from, to) = (end * (2.0 * i as f32 / steps as f32 - 1.0), end * (2.0 * (i + 1) as f32 / steps as f32 - 1.0));
+            let middle = (from + to) / 2.0;
+            let (mut low, mut high) = (f32::MAX, f32::MIN);
+            for k in 0..4 {
+                let (a, b) = (along(corners[k]), along(corners[(k + 1) % 4]));
+                if (a.x - middle) * (b.x - middle) <= 0.0 && (a.x - b.x).abs() > 1e-4 {
+                    let across = a.y + (b.y - a.y) * (middle - a.x) / (b.x - a.x);
+                    (low, high) = (low.min(across), high.max(across));
+                }
+            }
+            if high - low < 0.02 {
+                continue;
+            }
+            // Back from `perp`.
+            let (off, span) = (Vec2::new(middle, (low + high) / 2.0), Vec2::new(to - from, high - low));
+            let (off, span) = if reach.x >= reach.y { (off, span) } else { (Vec2::new(off.y, -off.x), Vec2::new(span.y, span.x)) };
+            self.block(materials, at + Vec3::new(off.x, 0.0, off.y), Vec3::new(span.x, size.y, span.y), 0.0, colour, solid, 260.0);
+        }
+    }
+
+    /// The same for a box that may lean: then it is short pieces along its length, each as large as the box round it.
+    fn leaning(&mut self, materials: &mut Materials, at: Vec3, size: Vec3, [yaw, pitch, roll]: [f32; 3], colour: u32, solid: bool) {
+        if pitch.abs().max(roll.abs()) < 0.05 {
+            return self.turned(materials, at, size, yaw, colour, solid);
+        }
+        let turn = Mat3::from_euler(EulerRot::YXZ, yaw, pitch, roll);
+        let along = if size.x >= size.y.max(size.z) {
+            Vec3::X
+        } else if size.y >= size.z {
+            Vec3::Y
+        } else {
+            Vec3::Z
+        };
+        let long = size.dot(along);
+        let steps = (long / 1.5).ceil().clamp(1.0, 10.0);
+        let piece = size * (Vec3::ONE - along) + along * long / steps;
+        let round = turn.x_axis.abs() * piece.x + turn.y_axis.abs() * piece.y + turn.z_axis.abs() * piece.z;
+        for i in 0..steps as i32 {
+            let middle = at + turn * along * long * ((i as f32 + 0.5) / steps - 0.5);
+            self.turned(materials, middle, round, 0.0, colour, solid);
+        }
     }
 
     fn report(&mut self, what: &str, before: (usize, usize)) {
@@ -85,6 +148,15 @@ pub fn extras(tiles: &[&Tile], world: &World, signals: &signals::Layout, houses:
         e.block(materials, b.at, b.size, b.yaw, b.colour, b.solid, 300.0);
     }
     close(&mut e, "army depot");
+    // What lives by the hour in the city, as far as it always stands there, and the villages outside.
+    for p in oc_citylife::shapes::sets(&|p| world.ground(p, 1.0, 0.0)).iter().filter(|s| s.always).flat_map(|s| &s.parts) {
+        e.leaning(materials, p.at, p.size, [p.yaw, p.pitch, p.roll], p.colour, p.solid);
+    }
+    close(&mut e, "places that live by the hour");
+    for b in oc_wilds::places::PLACES.iter().flat_map(|p| &p.shape.bricks).filter(|b| b.seen) {
+        e.leaning(materials, b.at, b.size, [b.yaw, b.pitch, 0.0], b.colour, b.solid);
+    }
+    close(&mut e, "what is built in the wilds");
     for s in SLABS.iter() {
         let colour = match s.stuff {
             Stuff::Wood => 0x8a7354,

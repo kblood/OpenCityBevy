@@ -78,6 +78,16 @@ impl Materials {
         self.0[i].textured |= textured;
         i as u8
     }
+    /// The colour that is there already and most like this one, if it is like enough: 256 colours have to do for all.
+    fn like(&self, colour: u32) -> u32 {
+        let want = hex(colour);
+        let off = |m: &&Material| (0..3).map(|i| (m.rgb[i] - want[i]).powi(2)).sum::<f32>();
+        let plain = self.0.iter().filter(|m| !m.glows && m.inks.is_empty());
+        match plain.min_by(|a, b| off(a).total_cmp(&off(b))) {
+            Some(m) if off(&m) < 45.0 * 45.0 => m.rgb.iter().fold(0, |c, v| c << 8 | v.round().clamp(0.0, 255.0) as u32),
+            _ => colour,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]

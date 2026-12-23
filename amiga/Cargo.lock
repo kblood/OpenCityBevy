@@ -2375,10 +2375,12 @@ dependencies = [
  "oc-amiga-render",
  "oc-army",
  "oc-city",
+ "oc-citylife",
  "oc-economy",
  "oc-hideouts",
  "oc-sky",
  "oc-water",
+ "oc-wilds",
 ]
 
 [[package]]
