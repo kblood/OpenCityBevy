@@ -59,10 +59,12 @@ the cores: 21 to 31 of the 32 to 45 seconds to the title were spent on four prog
 the page standing still. Built side by side they take 12 seconds, and a program that the browser has built once comes back in no time.
 With all that follows here the title is there after 12.3 to 13.5 seconds in six runs out of seven and after 20.4 in one, in the same
 browser that has not seen the game before and with the files on the same machine: a download comes on top.
+With play-32 it is 13.7 to 15.2 seconds in three runs, and 14.6 in one with the files coming at 50 Mbit/s: the shaders are built while
+they come. A second start in the same browser takes 7 to 8.
 
 So the page has them built while the files are still coming (`buildAhead` in `web/boot.js`), and until then the game lays the city without
 drawing. The texts are in `web/programs.json`, just as wgpu hands them to the browser. **When a shader changes, that file is out of date.**
-Nothing breaks, the start is only slow again. `tools/web-programs.mjs` makes it anew from a look into the running game.
+Nothing breaks, the start is only slow again: one changed shader of play-32 cost 13.5 seconds. `tools/web-programs.mjs` makes it anew from a look into the running game.
 
 Chrome only takes a program back if the same WebGL extensions are switched on as when it was built. So `EXTENSIONS` in `web/boot.js` is the
 list that the crate `glow` switches on; when that crate changes, look there.
