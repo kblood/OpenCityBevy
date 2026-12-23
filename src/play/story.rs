@@ -403,21 +403,39 @@ impl Told {
                     && let Some(graph) = graph
                     && !told
                 {
-                    if t % 10.0 < w.dt {
-                        let police = w.cars.iter().filter(|p| p.vehicle.keeper == Keeper::Police && p.vehicle.seats[0].is_some());
-                        let all: Vec<String> =
-                            police.map(|p| format!("{:.0} m off at {:.0} m/s", p.at.distance(c.at), p.velocity.length())).collect();
-                        println!("{:7.1}  PATROL cars with a driver: {all:?}", w.clock.seconds);
+                    let (nose, speed) = (Vec2::new(c.yaw.sin(), c.yaw.cos()), c.velocity.length());
+                    if t % 2.0 < w.dt {
+                        let tell = |p: &Wagon| {
+                            let driver = if p.vehicle.seats[0].is_some() { "" } else { ", nobody at the wheel" };
+                            let siren = if p.vehicle.siren { ", siren" } else { "" };
+                            let (far, pace) = (p.at.distance(c.at), p.velocity.length());
+                            format!("{:.0}, {far:.0} m off, {pace:.0} m/s{driver}{siren}", flat(p.at))
+                        };
+                        let near = w.cars.iter().filter(|p| p.vehicle.keeper == Keeper::Police && p.at.distance(c.at) < 300.0);
+                        let all: Vec<String> = near.map(tell).collect();
+                        println!("{:7.1}  PATROL me {:.0} at {speed:.0} m/s, police cars {all:?}", w.clock.seconds, flat(c.at));
                     }
+                    // Not into anybody, and not on where no patrol is left to see it.
+                    let reach = c.half.z + 1.5 + speed * speed / 12.0;
+                    let chest = |on: f32| c.at.with_y(c.at.y + 0.6) + Vec3::new(nose.x, 0.0, nose.y) * on;
+                    let clear = free_ahead(w, c.id, flat(c.at), nose, (0.0, reach)) && w.sees(chest(0.0), chest(reach + 0.5));
+                    let drives = clear && w.cars.iter().any(|p| on_its_round(&p) && p.at.distance(c.at) < 70.0);
                     if play.part <= 0.0
                         && let Some((at, way)) = before_a_patrol(w, graph)
                     {
                         println!("{:7.1}  PATROL sees the player at {at:.0}", w.clock.seconds);
                         send.teleport.write(Teleport { who: c.id, at: Vec3::new(at.x, 0.3, at.y), yaw: way.x.atan2(way.y) });
                         // If nobody says a word in this time, once more somewhere else.
-                        play.part = 6.0;
-                    } else if play.part > 0.0 && play.part < 5.8 && c.velocity.length() < 9.0 {
-                        hands.keys.push(KeyCode::KeyW);
+                        play.part = 5.0;
+                    } else if play.part > 0.6 && play.part < 4.8 && drives {
+                        if speed < 6.5 {
+                            hands.keys.push(KeyCode::KeyW);
+                        }
+                    } else {
+                        hands.keys.push(KeyCode::Space);
+                        if play.part < 4.8 {
+                            play.part = play.part.min(0.6);
+                        }
                     }
                 }
                 if told { Some(true) } else { (t > number(1, 90.0) || own.is_none()).then_some(false) }
@@ -562,13 +580,17 @@ fn free_lane(w: &World, graph: &oc_traffic::graph::Graph, own: &Wagon) -> Option
     spots.filter(fits).min_by(|a, b| a.0.distance(me).total_cmp(&b.0.distance(me)))
 }
 
+/// A police car with somebody at the wheel who is not on a call.
+fn on_its_round(c: &&Wagon) -> bool {
+    c.vehicle.keeper == Keeper::Police && c.vehicle.seats[0].is_some() && !c.vehicle.siren
+}
+
 /// A free piece of pavement some way ahead of a patrol car that drives along a street, and which way it goes.
 fn before_a_patrol(w: &World, graph: &oc_traffic::graph::Graph) -> Option<(Vec2, Vec2)> {
     /// So far ahead of the patrol, wherever there is room first, and so long.
     const AHEAD: [f32; 4] = [28.0, 22.0, 35.0, 42.0];
     const LONG: f32 = 20.0;
-    let driven = |c: &&Wagon| c.vehicle.keeper == Keeper::Police && c.vehicle.seats[0].is_some() && c.velocity.length() > 3.0;
-    w.cars.iter().filter(driven).find_map(|c| {
+    w.cars.iter().filter(|c| on_its_round(c) && c.velocity.length() > 3.0).find_map(|c| {
         let (lane, s, _) = graph.nearest(flat(c.at), Some(Vec2::new(c.yaw.sin(), c.yaw.cos())), 3.0)?;
         let lane = &graph.edges[lane];
         AHEAD.into_iter().filter(|ahead| lane.lane && lane.length() > s + ahead + LONG + 10.0).find_map(|ahead| {
