@@ -275,11 +275,18 @@ impl SmallMap {
         draw_route(c, &self.route, self.route_ink, keep);
         if round {
             for y in a.y..a.y + a.h {
-                for x in a.x..a.x + a.w {
+                let mut x = a.x;
+                while x < a.x + a.w {
                     let d = from_middle(x, y);
-                    if d >= (half - 1.6).powi(2) && d < half * half {
+                    if d < (half - 1.6).powi(2) {
+                        // Inside the rim: on to where the row meets it again, just as far from the other end.
+                        x = (2 * a.x + a.w - x).max(x + 1);
+                        continue;
+                    }
+                    if d < half * half {
                         c.dot(x, y, DARK);
                     }
+                    x += 1;
                 }
             }
         } else {
