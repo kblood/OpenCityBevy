@@ -47,7 +47,7 @@ shot 10-wall
 place 243 292.6 49
 wait 3
 shot 11-wall
-place 530.4 184.2 -41
+place 472 292.6 49
 wait 3
 shot 12-wall
 
