@@ -25,18 +25,21 @@ tap f
 until car 8
 wait 0.6
 shot 04-on-it
-# Pedals, turns, and across the square
+# Pedals. On the square only straight ahead: `drive` follows the lanes, and from here that is through the lock-ups and the trees
 hold w 3
 shot 05-pedals w
-drive 252 284 5 through 20
-shot 06-turns w
-drive 290 282 7 through 20
 # Back along the square: a sprint until the bar is low, and a hop
-drive 272 278 4 through 20
+park 290 280 270
 hold w+shift 5
-shot 07-sprint w+shift
+shot 06-sprint w+shift
 tap space
-shot 08-hop w
+shot 07-hop w
+# In the street with the traffic: right at the crossing, the brakes, and off
+park 268 254.4 90
+drive 293 254.4 5 through 20
+drive 301.5 268 5 through 20
+shot 08-turns w
+drive 301.5 290 5 through 20
 hold s 1
 until slow 6
 out
@@ -55,8 +58,7 @@ until car 8
 shot 11-racer
 state
 # Into the wall of the house behind the square
-drive 247 278 5 through 15
-drive 247 284 5 through 15
+park 247 276 0
 hold w+shift 4
 until foot 6
 shot 12-thrown
