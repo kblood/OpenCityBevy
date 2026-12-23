@@ -105,31 +105,28 @@ The next ones wait for the first plays of these three: 4. Quill, Vesper and Moor
 
 ## The side stories, read and not played
 
-All 24 without a script by the keys were read against the rules, the roads and the walls. None is plainly unwinnable, so nothing has been
-changed yet. What looks doubtful, worst first; the times are reckoned, not measured:
+All 24 without a script by the keys were read against the rules, the roads and the walls. None is plainly unwinnable. What still looks
+doubtful, worst first; the times are reckoned, not measured:
 
 | Mission | Doubt | What would settle or mend it |
 |---|---|---|
-| Opening Day | Tove has to be kept alive for 40 s against three who start only 20 to 28 m away, on two sides. Somebody guarded takes a blow in full: three of the bat, about four seconds, and it is lost. They turn on the player only once they are hurt | A play. If lost: let the third come later, or from farther off |
-| Curtain | The same with Ottoline: 35 s, from 44, 43 and 24 m | The same |
-| A Light and Somebody | The same with Halvard: 30 s, from 32 to 37 m, a pair on one side and one on the other | The same |
-| Second Chair | "Drive Gus across Midrise" has 90 s. The 515 m take 79 s by the rule for limits, and the walk to the hatch and his getting in come out of the same clock: about 87 s | 110 s |
 | Three Tiers, Hired Hands | Runners on foot make 3.9 m/s, the player 4.55. A start of 10 to 14 m takes 60 to 100 m to make up, of a way of about 150. Who waits a few seconds has lost. The last leg of the groom and one of Ines's brush walls | A play. If lost: a longer way round for the runner |
 | The Way Home | 95 s for 582 m, and 88 by the rule. It is meant as a race, in a sports car | A play |
-| Dead Weight | The wages car starts 45 m ahead while one still has to get into the Linden. It is lost at 150 m | A play. If lost: it leaves when the player drives |
 | Second-Hand Brass | The dealer's round brushes walls at two places, and what one takes lies 7 m from a van. Whoever crouches is seen from 8 m only, so it can be done | A play, to see that the dealer does not stick |
-| Curtain | The straight way of the two walkers runs through two walls; they have to find a way round | The same play |
+| Curtain | The straight way of the two walkers runs through two walls; they have to find a way round | A play |
 | Proof | 100 s, and 80 by the rule: enough, but not generous, with a van that must keep 60 % of its shape | A play |
 
-What the texts get wrong:
+No longer in doubt, by two rules that `port/story-1-to-8` brings (train 20), read but not played:
 
-| Mission | Text | Against it |
-|---|---|---|
-| Nothing to Keep, The Night Boat | "There's no lighthouse", and "Port Wren has a lighthouse keeper again" | Gannet Light stands in the bay, and Sunniva keeps it. The joke still holds if Remy says that the lighthouse has a keeper already, and that it is not him |
-| Time Served | "The judge's Halden" | The judge says that she does not drive |
+- **Opening Day, Curtain, A Light and Somebody:** three attackers come for somebody whom two or three blows of the bat bring down. Now
+  they threaten for five seconds once the first is there, and then share one blow every five seconds. In Opening Day, where they start
+  only 20 to 28 m away, the first blow falls after about 10 s and the second after 15. By then the player has to have hit each of them
+  once: whoever is hurt turns on the player.
+- **Dead Weight:** the wages car starts 45 m ahead while one still has to get into the Linden, and is lost at 150 m. Now it drives at
+  half its pace beyond 90 m.
 
-Read without a doubt: Contempt of Kerb, Dead Centre, A Speaking Part, Light Winds, A Pinch of Salt, Partly True, Bread and Water, Contents
-Insured, House Contents, Flight Plan and Soft Landing.
+Read without a doubt: Nothing to Keep, The Night Boat, Contempt of Kerb, Time Served, Dead Centre, A Speaking Part, Light Winds, A Pinch
+of Salt, Partly True, Bread and Water, Contents Insured, House Contents, Flight Plan and Soft Landing.
 
 ## What was found and mended
 
@@ -150,6 +147,8 @@ Insured, House Contents, Flight Plan and Soft Landing.
 | Frogs, Approximately | "Take a picture of the frogs": there were none | Four on the leaves beside the boardwalk, and a leaf |
 | The Bell | The old ferry on the bed of the bay was not there: one dived to a ring on bare sand | A wreck with a wheelhouse, a door and the bell, while the errand lasts |
 | Check-out | Mr Pike looked straight at the stairs one has to come up, and heard the first step | He stands before the door of number four, with his back to the yard |
+| Second Chair | "Drive Gus across Midrise" had 90 s. The 515 m take 79 s by the rule for limits, and the walk to the hatch and his getting in come out of the same clock: about 87 s | 110 s |
+| Nothing to Keep, The Night Boat | "There's no lighthouse", "Port Wren has a lighthouse keeper again": Gannet Light stands in the bay, and Sunniva keeps it | The lighthouse has a keeper, Halvard has no lighthouse, and it is the harbour that has a keeper again, as in his father's time |
 
 That nobody stands indoors is a test for all of them now: `errands_and_side_stories_are_out_of_doors` in `src/join/rooms.rs` holds every
 place of the errands and side stories, everybody's day, and what quests leave in the street against the rooms of the city.

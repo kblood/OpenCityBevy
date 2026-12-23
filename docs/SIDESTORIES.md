@@ -15,7 +15,7 @@ Everything is our own invention.
 
 | Who | Wants | Changes from … to | Remy decides |
 |---|---|---|---|
-| **Halvard Quill**, 71, on the quay. Rings the radio every night as "the lighthouse keeper". There is no lighthouse | To be needed by a ship, once | a lonely caller with a story → somebody a crew steers by | Whether the harbour office learns of him: a post with a cap, or a light that nobody signs for |
+| **Halvard Quill**, 71, on the quay. Rings the radio every night as "the lighthouse keeper". He has no lighthouse: the one in the bay is Sunniva's | To be needed by a ship, once | a lonely caller with a story → somebody a crew steers by | Whether the harbour office learns of him: a post with a cap, or a light that nobody signs for |
 | **Honoria Thwaite**, 78, retired judge. Fines cars by hand | Justice, in a size she can lift | a comic terror of the kerb → somebody who names her own verdict | Whether she goes to the station with her confession, or serves her sentence on her own street |
 | **Ottoline Vesper**, 58, actress. Forty-one roles, all of them dead | To say one line and be heard | lying still for a living → standing up | The well-paid forty-second corpse, or eleven people and a line of her own |
 | **Wendeline Moor**, 49, weather on the radio. Wrong for nineteen years | To be right, once | blames the sky → learns who bet on it | Tell the truth on the air, or stay wrong on purpose, because the whole city plans by it |

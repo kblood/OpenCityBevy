@@ -424,7 +424,7 @@ parking judge among them, is in [SIDESTORIES.md](SIDESTORIES.md). The twelve peo
 
 | Who | Where | Story |
 |---|---|---|
-| **The lighthouse keeper** | The quay | Calls Quiet Hours every night. There is no lighthouse. Bring lamps, and in the end there is one. |
+| **The lighthouse keeper** | The quay | Calls Quiet Hours every night. He has no lighthouse. Bring lamps, and in the end he has one. |
 | **One shoe** | Kettle Corner Shop | A shoe was left behind and the shop will keep it a week. Find the owner by asking badly dressed people. |
 | **The queue** | Quay Credit Bank | A man has waited in line since spring. Keep his place while he does one errand. After the heist he is first. |
 | **Vacancy** | Sunray Motel | A guest complains to the Courtesy about the Courtesy. Help him write the letter; he gets an apology and a bat. |

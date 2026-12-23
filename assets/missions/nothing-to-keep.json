@@ -22,7 +22,7 @@
     { "goal": "talk", "with": ["halvard"], "radius": 7.0, "text": "Talk to the old man on the quay.",
       "lines": [
         "Halvard: Halvard Quill. I'm the lighthouse keeper.",
-        "Remy: There's no lighthouse.",
+        "Remy: The lighthouse has a keeper.",
         "Halvard: That is the difficult part of the job.",
         "Halvard: A barge lost a ship's lamp out there. Brass, with a glass like a wedding cake.",
         "Remy: And you want it.",
