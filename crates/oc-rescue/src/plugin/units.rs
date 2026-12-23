@@ -1,6 +1,6 @@
 //! Our vehicles: who is sent, where they drive and stop, and when they are gone again.
 
-use super::{Duty, Hand, Job, Out, RESCUE, Rescue, Unit, Work, drop_work, haul, make_unit, unhook};
+use super::{Duty, Hand, Job, Out, RESCUE, Rescue, Unit, Work, drop_work, haul, make_unit, passers, unhook};
 use crate::{
     Plan,
     calls::Need,
@@ -39,6 +39,9 @@ const QUEUES: f32 = 12.0;
 const ASIDE: f64 = 14.0;
 const ASIDE_WITHIN: (f32, f32) = (2.0, 24.0);
 const ASIDE_PACE: f32 = 6.0;
+/// In a junction nobody gets out: it drives on into the next lane, and has so long for it. Only then its crew has waited enough.
+const CROSSES: f64 = 30.0;
+const CROSSES_WITHIN: f32 = 40.0;
 /// Stuck again and again they look for the way anew, and give up only after so many seconds under way.
 const GIVES_UP: f32 = 60.0;
 /// After every so many seconds of standing on the way there, the log says what is ahead.
@@ -110,6 +113,7 @@ pub fn dispatch(
         if unit.duty == Duty::Lost && !ours && (driver.is_none() || unit.tow.is_none()) {
             // Whoever took it has it. What hung on it stays where they left it.
             unhook(&mut commands, &mut out, r, unit);
+            passers::sum_up(unit, now);
             commands.entity(car).remove::<(Unit, RescueVehicle)>();
             continue;
         }
@@ -129,6 +133,7 @@ pub fn dispatch(
                 commands.entity(tow.cable).try_despawn();
                 commands.entity(tow.car).try_despawn();
             }
+            passers::sum_up(unit, now);
             commands.entity(car).try_despawn();
             // Whoever is inside goes too; those outside are looked after below.
             gone.extend(vehicle.seats.iter().flatten());
@@ -434,7 +439,7 @@ fn room_within<'a>(r: &'a Rescue, solids: &Solids, me: Entity, body: &Body, unit
 }
 
 /// The place at the kerb, near to where it cannot get on, at which others get past it best. Those who drive on in a moment shut no lane.
-fn stop_here(r: &Rescue, solids: &Solids, me: Entity, body: &Body, unit: &Unit) -> Option<park::Place> {
+fn stop_here(r: &Rescue, solids: &Solids, me: Entity, body: &Body, unit: &Unit, crossing: bool) -> Option<park::Place> {
     let (path, half, at) = (&unit.go.path, unit.kind.half, flat(body.at));
     let near = r.cars.iter().filter(|c| c.who != me && c.plan.at.distance(at) < 50.0);
     let standing: Vec<park::Stands> = near.map(|c| park::Stands { car: c.plan, stays: false }).collect();
@@ -442,14 +447,15 @@ fn stop_here(r: &Rescue, solids: &Solids, me: Entity, body: &Body, unit: &Unit) 
         r.folk.iter().all(|f| f.car.is_some() || !car.holds(flat(f.at), 0.6))
             && solids.rect_contact(car.at, crate::ahead(car.yaw), half * 0.97, body.at.y + 0.35, body.at.y + 1.4).is_none()
     };
-    let (from, to) = ASIDE_WITHIN;
+    let (from, to) = (ASIDE_WITHIN.0, if crossing { CROSSES_WITHIN } else { ASIDE_WITHIN.1 });
     let last = (unit.go.s + room_within(r, solids, me, body, unit, to).0 - 2.5).min(path.length());
     let lanes = r.roads.around(at, 60.0);
     let find = |well: u8| {
         let good = |car: &Plan| park::passable(car, &lanes) >= well && usable(car);
         park::find(path, (unit.go.s + from, last), half, &lanes, &r.strips, &standing, good)
     };
-    find(2).or_else(|| find(1)).or_else(|| find(0))
+    // Out of a junction it looks for a good one, not for the first beyond it.
+    find(2).or_else(|| find(1)).or_else(|| if crossing { None } else { find(0) })
 }
 
 /// Finds a place to stop on its path, at best `short` metres before the end.
@@ -533,6 +539,15 @@ pub fn plan(
         let danger = unit.job.and_then(|j| r.danger.wait_for(at, flat(j.at)));
         let aboard = unit.crew.iter().filter(|c| r.alive(**c)).all(|c| r.person(*c).is_some_and(|f| f.car == Some(car)));
         let driver = vehicle.seats[0].is_some_and(|d| r.alive(d) && unit.crew.contains(&d));
+        let crossing = unit.aside.is_some() && {
+            let van = Plan { at, yaw: body.yaw, half: unit.kind.half };
+            park::crossing(&van, &r.roads.around(at, 12.0))
+        };
+        if crossing && !unit.crosses && unit.aside.is_some_and(|since| now - since > 0.5) {
+            // It backs off from whatever it is stuck behind, but not into the junction.
+            unit.go.backed();
+        }
+        unit.crosses |= crossing;
         match unit.duty {
             Duty::Go => {
                 if !aboard && now - unit.since > BOARDS {
@@ -567,9 +582,10 @@ pub fn plan(
                         && (unit.go.better_on_foot() || unit.go.queued > LONG_QUEUE);
                     let stuck = unit.go.tried() && far < near || stays && far < on_foot || afar;
                     // It has tried to get to the kerb: it is there, nobody finds a place, or that takes too long.
+                    let time = if unit.crosses { CROSSES } else { ASIDE };
                     let tried = unit.aside.is_some_and(|since| {
                         let nowhere = unit.park.is_none() && !unit.go.backing() && unit.park_at > since;
-                        unit.parked() || nowhere || unit.go.tried() || now - since > ASIDE
+                        unit.parked() || !crossing && (nowhere || unit.go.tried()) || now - since > time
                     });
                     if unit.speed.abs() < 0.8 && aboard && (tried || unit.aside.is_none() && (there || stuck && need != Need::Medic)) {
                         unit.go.fresh();
@@ -581,7 +597,7 @@ pub fn plan(
                         let why = held_by(r, &town.solids, car, body, unit);
                         info!("{now:.1} {} gets no further at {at:.0}, {far:.0} m from there, and pulls over: {why}", unit.kind.model);
                         unit.go.give_up();
-                        (unit.aside, unit.park, unit.park_at) = (Some(now), None, now);
+                        (unit.aside, unit.crosses, unit.park, unit.park_at) = (Some(now), false, None, now);
                     } else if short_of_it && ended && unit.speed.abs() < 0.8 {
                         info!("{now:.1} no street leads near enough to the car at {:.0} for the tow truck", flat(job.at));
                         r.calls.give_up_for_good(job.who.to_bits(), need);
@@ -685,7 +701,12 @@ pub fn plan(
             if unit.park.is_none() && now >= unit.park_at && unit.go.path.length() > 0.0 && !(aside && unit.go.backing()) {
                 unit.park_at = now + PARK_AGAIN;
                 unit.park = if aside {
-                    stop_here(r, &town.solids, car, body, unit)
+                    let place = stop_here(r, &town.solids, car, body, unit, crossing);
+                    if place.is_some() && crossing {
+                        // What it tried in the junction does not count beyond it.
+                        unit.go.fresh();
+                    }
+                    place
                 } else {
                     stop_at(r, &town.solids, car, body, unit, short, &places)
                 };
@@ -730,8 +751,8 @@ pub fn plan(
             unit.go.stay_beside();
         }
         let free = room(r, &town.solids, car, body, unit).0;
-        // Without a place at the kerb it does not drive on either.
-        let lost = unit.aside.is_some() && unit.park.is_none() && !unit.go.backing();
+        // Without a place at the kerb it does not drive on either, unless it is in a junction.
+        let lost = unit.aside.is_some() && unit.park.is_none() && !unit.go.backing() && !crossing;
         let stands = (unit.parked() || lost) && unit.duty == Duty::Go;
         unit.order = if stands { Order::default() } else { unit.go.steer(at, body.yaw, unit.speed, pace, short, free, dt) };
         if unit.duty == Duty::Go && !stands && !unit.waits {
