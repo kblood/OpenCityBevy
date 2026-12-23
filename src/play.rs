@@ -386,8 +386,8 @@ struct Play {
     round: Option<(Entity, f32, f32)>,
     /// Which car it tried to get round last, how many times on end, and on which side.
     tried: Option<(Entity, u8, f32)>,
-    /// The bike of the present drive and how often one came off it; and whether one is off it now.
-    ride: Option<(Entity, u8)>,
+    /// The bike of the present step, its speed, and how often one came off it; and whether one is off it now.
+    ride: Option<(Entity, f32, u8)>,
     off: bool,
     /// What the player's car has just run into, and where: the log tells more about it a moment later.
     crash: Option<(Option<Entity>, Vec3)>,
@@ -750,6 +750,34 @@ impl Play {
             hands.keys.push(KeyCode::Space);
         }
         false
+    }
+
+    /// Whoever comes off a bike gets up and on it again, as a player does, up to three times in a step. True while they do.
+    fn mounts(&mut self, w: &World, hands: &mut Hands) -> bool {
+        if let Some(car) = w.car() {
+            let (was, times) = self.ride.map_or((0.0, 0), |r| (r.1, r.2));
+            // The bike itself may stand still a moment before its rider is off it.
+            let speed = car.velocity.length().max(was - 8.0 * w.dt);
+            self.ride = (car.half.x < 0.6).then_some((car.id, speed, times));
+            self.off = false;
+            return false;
+        }
+        let there = |id: Entity| w.cars.iter().any(|c| c.id == id);
+        let Some((bike, speed, times)) = self.ride.filter(|r| w.me.health > 0.0 && self.setbacks == self.before && there(r.0)) else {
+            self.off = false;
+            return false;
+        };
+        // Who gets off by themselves has stopped before.
+        if !self.off && speed > 2.5 && times < 3 {
+            (self.off, self.ride) = (true, Some((bike, 0.0, times + 1)));
+            let far = |c: &Wagon| c.at.distance(w.me.at);
+            let by = w.cars.iter().filter(|c| c.id != bike && far(c) < 5.0).min_by(|a, b| far(a).total_cmp(&far(b)));
+            self.say(w.clock.seconds, format!("came off the bike at {:.0}; {}", w.at(), w.hit(by.map(|c| c.id), w.me.at)));
+        }
+        if self.off {
+            self.enter(w, hands, bike);
+        }
+        self.off
     }
 
     /// Walks to a car and gets in; true when inside.
@@ -1443,7 +1471,11 @@ fn act(
     let to = Vec2::new(number(1, 0.0), number(2, 0.0));
     let tipped = play.tipped;
     let named = |c: &Wagon, name: &str| if name == "tipped" { tipped == Some(c.id) } else { c.is(name) };
+    let drives = matches!(word(0), "drive" | "taxi" | "tail" | "trail" | "laps" | "onto" | "hop");
+    let mounts = drives && play.mounts(&w, &mut hands);
     match word(0) {
+        // For as long as a drive may take.
+        _ if mounts => done = (t > 300.0).then_some(false),
         "" | "#" => done = Some(true),
         "wait" => done = (t >= number(1, 1.0)).then_some(true),
         "log" => done = Some(true),
@@ -1622,29 +1654,10 @@ fn act(
                     format!("at {:.0}, {speed:.1} m/s, waits {:.0}, round {:?}, keys {:?}", w.at(), play.behind, play.round, play.keys),
                 );
             }
-            if let Some(car) = w.car() {
-                play.ride = (car.half.x < 0.6).then_some((car.id, play.ride.map_or(0, |r| r.1)));
-            }
-            // Whoever comes off a bike gets up and on it again, as a player does; three times is enough.
-            let off =
-                play.ride.filter(|r| (r.1 < 3 || play.off) && w.me.seated.is_none() && w.me.health > 0.0 && play.setbacks == play.before);
-            let off = off.filter(|r| t < 300.0 && w.cars.iter().any(|c| c.id == r.0));
-            if let Some((bike, times)) = off {
-                if !play.off {
-                    play.ride = Some((bike, times + 1));
-                    let by =
-                        w.cars.iter().filter(|c| c.id != bike).min_by(|a, b| a.at.distance(w.me.at).total_cmp(&b.at.distance(w.me.at)));
-                    let by = by.filter(|c| c.at.distance(w.me.at) < 5.0).map(|c| c.id);
-                    play.say(w.clock.seconds, format!("came off the bike at {:.0}; {}", w.at(), w.hit(by, w.me.at)));
-                }
-                play.enter(&w, &mut hands, bike);
-            } else {
-                let there = play.drive(&w, &mut hands, to, number(3, 14.0), word(4) != "through");
-                // Somebody who is boxed in gets no further: with a time of its own the step is over then.
-                let over = there || t > number(5, f32::MAX);
-                done = if over { Some(true) } else { (t > 300.0 || w.me.seated.is_none()).then_some(false) };
-            }
-            play.off = off.is_some();
+            let there = play.drive(&w, &mut hands, to, number(3, 14.0), word(4) != "through");
+            // Somebody who is boxed in gets no further: with a time of its own the step is over then.
+            let over = there || t > number(5, f32::MAX);
+            done = if over { Some(true) } else { (t > 300.0 || w.me.seated.is_none()).then_some(false) };
         }
         "hound" => {
             let dog = look.hounds.iter().map(|b| (b.at.distance(w.me.at), b.at)).min_by(|a, b| a.0.total_cmp(&b.0));
