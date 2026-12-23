@@ -896,7 +896,7 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     var hides = 1.0;
     if (in.code == PANE) {
         hides = 0.5 * smoothstep(1.0, 3.5, distance);
-        if (BLENDED) { hides *= 1.0 + 0.7 * pow(1.0 - abs(dot(n, eye)), 3.0); }
+        if (BLENDED) { hides *= 1.0 + 0.7 * pow(max(1.0 - abs(dot(n, eye)), 0.0), 3.0); }
         if (left_out(hides, threshold)) { discard; }
     }
     if (in.code == DISC) {
@@ -1129,7 +1129,7 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         c = mix(c, mirror(in.world, eye, normalize(vec3<f32>(tilt.x, 1.0, tilt.y)), soft), reflects);
     } else if (shine > 0.0 && glow < 0.5 && !indoors) {
         let r = reflect(eye, n);
-        let aslant = pow(1.0 - max(dot(-eye, n), 0.0), 3.0);
+        let aslant = pow(1.0 - clamp(dot(-eye, n), 0.0, 1.0), 3.0);
         if (rich > 0.5) {
             c = mix(c, glazing(in.world, eye, n, still), shine * (0.93 + 0.57 * aslant));
         } else {
