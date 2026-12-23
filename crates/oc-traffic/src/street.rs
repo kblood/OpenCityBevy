@@ -1852,6 +1852,9 @@ impl Street {
         let enough = sides.iter().map(least).fold(TURN_OUT, f32::min) + 0.2 - first.gap;
         sides.retain(|by| first.gap > least(by));
         if sides.is_empty() {
+            if old() {
+                return Passing::Never;
+            }
             let room = self.room_behind(i) - 1.0;
             if back_to && room > enough {
                 self.cars[i].back = need.min(room);
@@ -1875,7 +1878,7 @@ impl Street {
         let clear = asides.find(|a| self.clear_beside(i, &route, a, seconds));
         let Some(aside) = clear.filter(|_| !crosses || self.cars[i].go || self.grant(i)) else {
             let c = &self.cars[i];
-            let asks = crosses && c.held_up > c.nerve && self.now >= c.claims.1;
+            let asks = !old() && crosses && c.held_up > c.nerve && self.now >= c.claims.1;
             if asks && self.open(c.edge, self.next_turn(c)) && !self.claimed(c) {
                 self.cars[i].claims = (self.now + CLAIMS.0, self.now + CLAIMS.1);
             }
