@@ -10,6 +10,7 @@ pub mod danger;
 pub mod drive;
 pub mod nav;
 pub mod park;
+pub mod passing;
 pub mod roads;
 pub mod service;
 pub mod shapes;
