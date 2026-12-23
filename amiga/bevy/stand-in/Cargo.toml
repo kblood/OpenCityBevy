@@ -20,7 +20,8 @@ spans = ["measure", "dep:bevy_ecs", "bevy_ecs/trace", "dep:tracing"]
 slim = ["dep:bevy_ecs", "bevy_ecs/slim"]
 
 [dependencies]
-real = { package = "bevy", version = "=0.20.1", default-features = false, features = ["libm", "bevy_color", "bevy_state", "keyboard", "mouse"] }
+# Not `libm`: that works out every square root step by step, where the processor has an instruction for it.
+real = { package = "bevy", version = "=0.20.1", default-features = false, features = ["std", "bevy_color", "bevy_state", "keyboard", "mouse"] }
 log = { version = "0.4", default-features = false }
 derive = { package = "bevy-stand-in-derive", path = "derive", optional = true }
 # Bevy's own `trace` wants a crate more; its systems tell all that is needed.
