@@ -1,5 +1,8 @@
 //! What a script needs to play a mission from its start to its end: straight to any mission, every step told with its time, and boats,
 //! aircraft and the water with real keys.
+//!
+//! `clear metres s`: stands there until no officer has been this near for two seconds, and goes on after so many in any case, as one
+//! who is about to take a car looks round first.
 
 use super::{
     pilot::{self, Now},
@@ -482,7 +485,19 @@ impl Told {
                 let next = marks.min_by(|a, b| a.distance(w.at()).total_cmp(&b.distance(w.at())));
                 let over = next.map_or(0.0, |m| m.distance(w.at()) - number(2, 16.0));
                 match next {
-                    Some(them) if own.is_some() && over > 0.0 => _ = play.drive(w, hands, them, (4.0 + over * 0.7).min(19.0), false),
+                    Some(them)
+                        if over > 0.0
+                            && let Some(c) = w.car() =>
+                    {
+                        // To where they were, until they are well on from there, and while it stands or backs out not even then: with a
+                        // new place at every moment the driver would begin anew each time, and never find out that it is stuck.
+                        let old = play.road_to;
+                        let left = old.distance(w.at());
+                        let rolls = c.velocity.dot(Vec3::new(c.yaw.sin(), 0.0, c.yaw.cos())) > 1.0;
+                        let moved = old.distance(them) > 25.0 || left < 25.0;
+                        let stale = left < 10.0 || moved && (rolls || w.clock.seconds - play.road_at > 8.0);
+                        play.drive(w, hands, if stale { them } else { old }, (4.0 + over * 0.7).min(19.0), false);
+                    }
                     _ if own.is_some() => hands.keys.push(KeyCode::Space),
                     _ => {}
                 }
@@ -492,6 +507,16 @@ impl Told {
                 let text = line.splitn(4, ' ').nth(3).unwrap_or("").to_lowercase();
                 let there = w.goal.text.to_lowercase().contains(&text);
                 if there || self.end == Some(false) { Some(there) } else { (t > number(1, 120.0)).then_some(false) }
+            }
+            "clear" => {
+                let near = |p: &&Man| p.role == Role::Officer && !p.dead && p.at.distance(w.me.at) < number(1, 60.0);
+                let some = w.people.iter().filter(near).count();
+                play.part = if first || some > 0 { 0.0 } else { play.part + w.dt };
+                let over = t > number(2, 40.0);
+                if over {
+                    play.say(w.clock.seconds, format!("{some} officers still near, and on it goes"));
+                }
+                (over || play.part > 2.0).then_some(true)
             }
             "behind" => {
                 // In when nobody who watches looks that way, and not into their arms: who runs is heard at 7 m.

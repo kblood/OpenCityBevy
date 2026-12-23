@@ -10,7 +10,7 @@ shot exhibit-start
 tap e
 reach 6 stay behind the grey car
 board halden_suv 25
-trail 200 16 take a good look
+trail 240 16 take a good look
 shot exhibit-stopped
 out
 run 456.2 62 30

@@ -14,12 +14,15 @@ reach 3 take down the guard
 # With what Iona sends: a new game begins with empty hands, and only a script starts with a pistol.
 arm bat
 shot glass-guard
+# Not before the eyes of a patrol.
+clear 60 60
 fight story 1 45
 reach 4 break into the blue
+clear 60 40
 onto 40 take the coupe
 shot glass-coupe
 state
-onto 140 stop the coupe
+onto 180 stop the coupe
 state
 onto 130 look in the glove box
 shot glass-drop
