@@ -28,7 +28,7 @@
     { "goal": "take", "thing": "the ticking suitcase", "at": [235.5, 17.5], "seconds": 4.0, "radius": 2.4, "text": "Pick up the brown suitcase. Gently.",
       "says": ["Osric: Both hands! And think of something soft!"] },
     { "goal": "enter", "car": "bobbin", "text": "Put it into Osric's little car." },
-    { "goal": "deliver", "car": "bobbin", "to": [4.1, -598.6], "radius": 9.0, "limit": 170.0, "shape": ["bobbin", 0.7],
+    { "goal": "deliver", "car": "bobbin", "to": [9.5, -551.0], "radius": 7.0, "limit": 170.0, "shape": ["bobbin", 0.7],
       "text": "Drive it to the empty end of the north road, before it stops ticking. No bumps.",
       "says": [
         "Osric: Don't brake! Don't not brake! Oh, I can't listen. I'll listen.",
@@ -37,7 +37,7 @@
       ] },
     { "goal": "go", "to": [17.0, -573.0], "radius": 6.0, "limit": 30.0, "text": "Get out and get away from it: to the trees by the pavement.",
       "says": ["Osric: Leave the car! I'll write it off! I've always wanted to write something off!"] },
-    { "goal": "look", "at": [4.1, -598.6], "height": 1.0, "far": 45.0, "seconds": 7.0, "text": "Watch the car from here.",
+    { "goal": "look", "at": [9.5, -551.0], "height": 1.0, "far": 45.0, "seconds": 7.0, "text": "Watch the car from here.",
       "says": [
         "Osric: What's it doing?",
         "Remy: It's ... ringing.",
