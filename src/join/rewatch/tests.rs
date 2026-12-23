@@ -58,7 +58,8 @@ fn a_bike_from_the_tape_leans_as_it_leaned() {
 #[test]
 fn dents_come_one_after_another() {
     let dent = oc_vehicles::dent::Dent::small(Vec3::ZERO, Vec3::Z, 0.1);
-    let hurt = Damage { dents: vec![dent; 3], version: 9, ..default() };
+    let mut hurt = Damage::default();
+    (hurt.dents, hurt.version) = (vec![dent; 3], 9);
     let then = [0, 2, 3].map(|n| dented(&hurt, n));
     assert_eq!(then.each_ref().map(|d| d.dents.len()), [0, 2, 3]);
     // Whoever draws them builds the body again when the number changes, and none is how it comes from the works.

@@ -40,7 +40,7 @@ impl Game {
         app.world_mut().resource_mut::<Clock>().seconds = 100.0;
         Game { app, me, car }
     }
-    fn get<R: Resource>(&mut self) -> Mut<'_, R> {
+    fn get<R: Resource<Mutability = bevy::ecs::component::Mutable>>(&mut self) -> Mut<'_, R> {
         self.app.world_mut().resource_mut::<R>()
     }
     /// As core and the HUD do it: while there is a picture, the game stands still.
