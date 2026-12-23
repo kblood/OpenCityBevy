@@ -1312,6 +1312,27 @@ fn nobody_steals_a_car_that_cannot_get_out_of_its_row() {
 }
 
 #[test]
+fn a_thief_walks_round_a_flower_box_and_leaves_a_car_alone_that_is_behind_a_long_one() {
+    let low = |at: Vec2, size: Vec2| Obb::new(Vec3::new(at.x, 0.3, at.y), Vec3::new(size.x, 0.6, size.y), 0.0, 0.0, Solid::Solid);
+    let (mut s, mut t, id) = thief_and_car(-4.9);
+    // Right on the straight line to the door.
+    s.solids.add([low(Vec2::new(32.0, -7.4), Vec2::ONE)]);
+    for _ in 0..150 {
+        thieving(&mut s, &mut t, true, false, 0.1);
+        if s.doing(id) == Doing::GetsIn(TAKEN) {
+            break;
+        }
+    }
+    assert_eq!(s.doing(id), Doing::GetsIn(TAKEN), "at {}, {}", s.at(id), t.tells(s.now));
+
+    let (mut s, mut t, _) = thief_and_car(-4.9);
+    s.solids.add([low(Vec2::new(34.0, -7.2), Vec2::new(8.0, 0.6))]);
+    thieving(&mut s, &mut t, true, false, 3.0);
+    assert_eq!(t.thief(), None);
+    assert!(t.tells(s.now).starts_with("nobody who can walk to a car; looked 2 times"), "{}", t.tells(s.now));
+}
+
+#[test]
 fn a_driver_in_a_queue_is_told_to_get_out() {
     let (mut s, mut t, id) = thief_and_car(-3.0);
     t.jacks = true;
