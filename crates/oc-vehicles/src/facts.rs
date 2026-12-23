@@ -704,7 +704,7 @@ fn tractor() -> Facts {
         mass: 2600.0,
         top_speed: 13.7,
         price: 380,
-        seats: vec![Vec3::new(0.24, 1.14, -0.8), Vec3::new(-0.24, 1.14, -0.8)],
+        seats: vec![Vec3::new(0.24, 1.14, -0.8), Vec3::new(-0.28, 1.14, -0.8)],
         doors: Vec::new(),
         engine: Vec3::new(0.0, 1.1, 1.0),
         tank: Vec3::new(0.0, 0.7, -0.9),
@@ -800,6 +800,7 @@ mod tests {
             let pedalled = BICYCLES.iter().any(|b| b.id == m.id);
             assert!(m.seats.len() >= if pedalled { 1 } else { 2 } && m.seats.iter().all(|s| fits(*s)), "{}", m.id);
             assert!(m.used_for == Use::Bike || m.seats[0].x > 0.2 && m.seats[1].x < -0.2, "{}: the driver sits on the left", m.id);
+            assert!(m.used_for == Use::Bike || m.seats[0].distance(m.seats[1]) > 0.5, "{}: room for two side by side", m.id);
             assert!(m.doors.iter().all(|d| fits(d.hinge) && d.hinge.z > d.handle.z && usize::from(d.seat) < m.seats.len()), "{}", m.id);
             assert!(fits(m.engine) && fits(m.tank) && m.price > 0 && m.top_speed > if pedalled { 9.0 } else { 12.0 }, "{}", m.id);
             assert_eq!(m.siren(), !m.beacons.is_empty());

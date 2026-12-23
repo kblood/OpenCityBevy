@@ -876,7 +876,7 @@ fn boats(folder: &str) -> Picture {
                 a.at = hips;
                 a.doing = Doing::Sit;
                 let lean = if perch == Perch::Astride { 0.22 } else { 0.0 };
-                a.seat = Some(Seat { perch, hips, turn: own, hands: Some(hands), feet: feet.map(|f| hips + own * f), lean });
+                a.seat = Some(Seat { perch, hips, turn: own, hands: Some(hands), feet: feet.map(|f| hips + own * f), lean, bows: 0.0 });
                 a.step(&flat);
             }
         }
@@ -990,7 +990,7 @@ fn rides() -> Picture {
             let feet = [foot, to(peg * Vec3::new(-1.0, 1.0, 1.0))];
             let mut a = Actor::new(if column % 2 == 0 { Kind::Player } else { Kind::Criminal }, column as u32);
             let hands = [hand(1.0), hand(-1.0)];
-            a.seat = Some(Seat { perch: Perch::Sit, hips: to(seat), turn, hands: Some(hands), feet, lean });
+            a.seat = Some(Seat { perch: Perch::Sit, hips: to(seat), turn, hands: Some(hands), feet, lean, bows: 0.0 });
             a.play(0.6, &flat);
             let mut b = a.batch();
             bar(&mut b, hands[0], hands[1], 0.02);

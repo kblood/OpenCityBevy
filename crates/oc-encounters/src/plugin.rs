@@ -245,7 +245,12 @@ fn search(g: &mut Street, st: &mut Stage, ways: &Ways, me: &Me, around: &crate::
         if forced.is_none() && !rule.in_district(ways.district(spot.at)) {
             continue;
         }
-        let near = if rule.needs == Needs::ShopDoor { 1.0 } else { CLEAR };
+        let near = match rule.needs {
+            Needs::ShopDoor => 1.0,
+            // The machine is itself a mark on the map.
+            Needs::Machine => 0.0,
+            _ => CLEAR,
+        };
         if st.marked(spot.at, near) {
             g.why.marked += 1;
             continue;

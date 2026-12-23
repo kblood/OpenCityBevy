@@ -66,7 +66,7 @@ pub const CROWN: u8 = 68;
 pub const TAG_DETAIL: u32 = 0x0100_0000;
 pub const TAG_BRAKE: u32 = 0x0200_0000;
 pub const TAG_LAMPS: u32 = 0x0400_0000;
-/// Thin when it is near; of the body of a car the glass is open, and nothing else changes.
+/// Thin when it is near; of the body of a car the glass is open, and what stands before the driver's eyes is not drawn.
 pub const TAG_SEE_THROUGH: u32 = 0x0800_0000;
 /// The low 24 bits are a colour; the object also takes the baked ground shadow.
 pub const TAG_TINT: u32 = 0x1000_0000;
@@ -979,6 +979,15 @@ impl Builder {
     }
     pub fn triangles(&self) -> usize {
         self.indices.len() / 3
+    }
+
+    /// Corners, texture coordinates and layer of every triangle.
+    #[cfg(test)]
+    pub fn faces(&self) -> impl Iterator<Item = ([Vec3; 3], [Vec2; 3], u8)> + '_ {
+        self.indices.chunks_exact(3).map(|t| {
+            let of = [0, 1, 2].map(|i| t[i] as usize);
+            (of.map(|i| Vec3::from(self.positions[i])), of.map(|i| Vec2::from(self.uvs[i])), self.normals[of[0]][3] as u8)
+        })
     }
 
     pub fn vertex(&mut self, p: Vec3, n: Vec3, uv: Vec2, paint: Paint) -> u32 {

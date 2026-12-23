@@ -1,5 +1,7 @@
 //! The plugin among the city's real walls, with a few lines of core and combat.
 
+mod corners;
+
 use super::*;
 use crate::layout::What as Kind;
 use bevy::ecs::message::Messages;
@@ -23,6 +25,9 @@ struct Heard {
     blocks: Vec<String>,
     rumours: usize,
     sounds: Vec<String>,
+    said: Vec<String>,
+    read: Vec<String>,
+    released: Vec<(Entity, &'static str)>,
 }
 
 type Movers = (Entity, &'static mut Body, &'static Walk, Has<Seated>);
@@ -96,7 +101,11 @@ fn hear(
     mut blocks: MessageReader<Blocks>,
     mut rumours: MessageReader<Rumour>,
     mut sounds: MessageReader<PlaySound>,
+    (mut said, mut read, mut released): (MessageReader<Say>, MessageReader<Notice>, MessageReader<Release>),
 ) {
+    h.said.extend(said.read().map(|s| s.text.clone()));
+    h.read.extend(read.read().map(|n| n.text.clone()));
+    h.released.extend(released.read().map(|r| (r.entity, r.to)));
     h.sounds.extend(sounds.read().map(|s| s.name.clone()));
     h.news.extend(news.read().cloned());
     h.paid += pay.read().map(|p| p.amount).sum::<i64>();
@@ -113,7 +122,15 @@ macro_rules! messages {
 }
 
 impl Game {
+    /// Among the hideouts, with nobody at the corners of the streets.
     fn new(at: Vec3) -> Game {
+        let mut ledger = Ledger { day: 2, ..default() };
+        for i in 0..crate::turf::CORNERS.len() {
+            ledger.streets.give(i, None);
+        }
+        Game::made(at, crate::tests::world(), ledger)
+    }
+    fn made(at: Vec3, solids: Solids, ledger: Ledger) -> Game {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins);
         messages!(app: MakePerson, MakeCar, Release, GetIn, GetOut, Teleport, Pay, GiveWeapon, Attack, Hurt, Notice, Say, PlaySound);
@@ -124,8 +141,9 @@ impl Game {
         app.init_resource::<Blips>().init_resource::<SaveParts>().init_resource::<Heard>().init_resource::<Goal>();
         app.insert_resource(Clock { seconds: 0.0, dt: DT, day: 2, hour: 23.0 });
         let city = City { tiles: Vec::new(), parking: Vec::new(), spawn: [0.0; 3], spawn_yaw: 0.0 };
-        app.insert_resource(Town { city: Arc::new(city), solids: Arc::new(crate::tests::world()), folder: "".into() });
+        app.insert_resource(Town { city: Arc::new(city), solids: Arc::new(solids), folder: "".into() });
         app.add_plugins(HideoutsPlugin);
+        app.world_mut().resource_mut::<Gangs>().ledger = ledger;
         app.add_systems(Update, (small_core.in_set(Move), hear.in_set(Show)));
         let tick = |mut p: ResMut<Prompt>, mut c: ResMut<Clock>| {
             *p = Prompt::default();
@@ -199,7 +217,10 @@ fn guards_come_with_the_player_and_go_again() {
     let mut game = Game::new(l.at + Vec3::X * 150.0);
     game.run(1.0);
     assert_eq!((game.heard().people, game.hideout(i).guards), (0, 4), "nobody is made far away");
-    assert!(game.heard().blocks.contains(&"hideouts/lock-ups".into()) && game.heard().blocks.len() == 3 * LAYOUTS.len());
+    assert!(
+        game.heard().blocks.contains(&"hideouts/lock-ups".into())
+            && game.heard().blocks.iter().filter(|b| !b.starts_with("hideouts/turf/")).count() == 3 * LAYOUTS.len()
+    );
     game.go(l.at + Vec3::X * 100.0);
     game.wait(i);
     assert_eq!((game.heard().people, game.heard().weapons), (4, 4));
@@ -236,6 +257,7 @@ fn a_silent_robbery_from_the_first_step_to_the_reward_and_the_save() {
     let news = game.news();
     let at = |w: &What| news.iter().position(|n| n == w).unwrap_or_else(|| panic!("{w:?} in {news:?}"));
     let left = What::Left { unseen: true, cleared: true, looted: true, alive: true };
+    assert_eq!(game.gangs().ledger.streets.standing, [-8.0, 0.0, 0.0], "but something is missing");
     assert!(at(&What::Cleared) < at(&What::Entered) && at(&What::Discovered) <= at(&What::Entered));
     assert!(at(&What::Looted { loot: "safe".into(), worth: safe }) < at(&left));
     assert!(game.hideout(i).back_on == Some(5) && game.app.world().resource::<Blips>().0.contains_key("hideouts/lock-ups"));

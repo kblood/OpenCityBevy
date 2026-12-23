@@ -19,7 +19,9 @@ use std::{
     sync::OnceLock,
 };
 
-fn city() -> Vec<Obb> {
+mod turf;
+
+fn city(text: &str) -> Vec<Obb> {
     let one = |line: &str| {
         let (kind, rest) = line.split_once(' ')?;
         let v: Vec<f32> = rest.split(' ').map(|n| n.parse().ok()).collect::<Option<_>>()?;
@@ -30,19 +32,25 @@ fn city() -> Vec<Obb> {
         };
         Some(Obb::new(Vec3::new(v[0], v[1], v[2]), Vec3::new(v[3], v[4], v[5]), v[6], v[7], kind))
     };
-    include_str!("../tests/around.txt").lines().map(|l| one(l).expect(l)).collect()
+    text.lines().map(|l| one(l).expect(l)).collect()
 }
 fn boxes(blocks: &[Block]) -> impl Iterator<Item = Obb> + '_ {
     blocks.iter().filter(|b| b.solid).map(|b| Obb::new(b.centre, b.size, b.yaw, 0.0, Kind::Solid))
 }
 /// The city with all hideouts in it, their safes shut and their loot in place.
 pub(crate) fn world() -> World {
-    let mut all = city();
+    let mut all = city(include_str!("../tests/around.txt"));
     for l in LAYOUTS.iter() {
         all.extend(boxes(&l.blocks));
         all.extend(boxes(&l.safe_blocks(false)));
         all.extend(boxes(&l.loot_blocks(|_| false)));
     }
+    World::from_boxes(all)
+}
+/// The city round the corners of the streets, with their walls.
+pub(crate) fn streets() -> World {
+    let mut all = city(include_str!("../tests/corners.txt"));
+    all.extend(crate::turf::CORNERS.iter().flat_map(|c| boxes(&c.wall_blocks()).collect::<Vec<_>>()));
     World::from_boxes(all)
 }
 
@@ -130,7 +138,7 @@ fn eight_places_for_three_groups_each_with_a_boss_a_safe_and_two_ways_in() {
 
 #[test]
 fn nothing_of_ours_stands_in_a_wall_of_the_city() {
-    let city = World::from_boxes(city());
+    let city = World::from_boxes(city(include_str!("../tests/around.txt")));
     for l in LAYOUTS.iter() {
         for b in l.blocks.iter().filter(|b| b.size.min_element() > 0.12) {
             let (half, y) = (b.size / 2.0 - 0.05, b.centre.y);

@@ -83,8 +83,8 @@ fn homes(holdings: Res<Holdings>, end: Res<StoryEnd>, mut doors: ResMut<HomeDoor
     }
 }
 
-/// A dog sits this much higher than the place of a person's hips.
-const UP: f32 = 0.28;
+/// A dog stands on the cushion, which is so far from the place of a person's hips.
+const UP: f32 = -0.05;
 
 /// A free seat in the car of the player; there is none on a bike, a boat or in the air.
 fn seat(fleet: Res<Fleet>, me: Query<&Seated, With<Player>>, cars: Query<(&Built, &Vehicle), Without<OffRoad>>, mut seat: ResMut<Seat>) {

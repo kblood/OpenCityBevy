@@ -14,6 +14,7 @@ pub mod beasts;
 pub mod birds;
 pub mod bodywork;
 pub mod camera;
+pub mod cash;
 pub mod chart;
 pub mod chat;
 pub mod citylife;
@@ -26,6 +27,7 @@ pub mod estate;
 pub mod farm;
 pub mod fight;
 pub mod finds;
+pub mod fuel;
 pub mod gators;
 pub mod horses;
 pub mod hunting;
@@ -42,12 +44,14 @@ pub mod scenes;
 pub mod sealife;
 pub mod shapes;
 pub mod solids;
+pub mod stops;
 pub mod tactics;
 pub mod talk;
 pub mod tally;
 pub mod taxi;
 pub mod transit;
 pub mod tuned;
+pub mod turf;
 pub mod voices;
 pub mod wardrobe;
 pub mod water;
@@ -78,6 +82,8 @@ impl Plugin for JoinPlugin {
         app.add_plugins(gators::GatorsJoin);
         app.add_plugins(sealife::SealifeJoin);
         app.add_plugins(plenty::PlentyJoin);
+        app.add_plugins(turf::TurfJoin);
+        app.add_plugins((fuel::FuelJoin, cash::CashJoin));
         app.add_plugins((water::WaterJoin, army::ArmyJoin, bay::BayJoin))
             .insert_resource(chart::chart())
             .insert_resource(saves::Slots(self.saves.clone()))
@@ -164,6 +170,7 @@ impl Plugin for JoinPlugin {
         app.add_plugins(zoo::ZooJoin);
         app.add_plugins(taxi::TaxiJoin);
         app.add_plugins(voices::VoicesJoin);
+        app.add_plugins(stops::StopsJoin);
         app.add_plugins(replay::ReplayJoin);
     }
 }

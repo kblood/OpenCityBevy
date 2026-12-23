@@ -48,7 +48,7 @@
 //! - `follow seconds [skip]`: does what the map asks until the mission or the job is over; with `skip` the car is set down
 //!   shortly before each goal
 //! - `until what seconds`: `dead alive stars:N nostars menu nomenu goal nogoal setback foot car` ends the run's step early;
-//!   `until rescue s`: stands there until an ambulance, a fire engine or a tow truck is within 60 m
+//!   `until rescue s`: stands there until an ambulance, a fire engine or a tow truck is within 80 m, from where a crew walks
 //! - `prowl hideout/mark|x y z [run]`: through a hideout past the eyes of its guards, or running; `face x y z s`: looks at a place
 //! - `expect alarmed|calm|lift|ride|riders s`: waits for the people of the hideout; `put x y z [degrees]`
 //! - `expect passed x z [s]`: waits until one of them has stood there and gone on
@@ -58,6 +58,9 @@
 //!   `meet-event s [near] [run]`: up to what it has marked on the map, by foot or by car, with `hop` set down shortly before it in the
 //!   car; `over s`: waits for its end; `see-out s WORDS|WORDS`: runs after its mark until then, with E at each hint with such words;
 //!   `push s`: pushes the car of `stranded` from behind until it lives
+//! - `thief soon [s]`: somebody steals a car, as soon as there is one for it; `thief upto [s]`: runs up to them until the hint line offers to
+//!   step in; `thief look [s]`: looks at them or their car; `thief drives [s]`, `thief over [s]`: until they are on the run, and until that is over
+//! - `patrol [s]`: drives along the pavement before the eyes of a patrol car near by, until it says that one should pull over
 //! - `reach s text`: waits until the goal line has this text; `onto s text` does meanwhile what the map asks, and `hop s text` sets the
 //!   car down shortly before each goal; `alongside s text` is `onto` in a boat that comes to rest 15 m off
 //! - `board model [s]`: up to that car, boat or aircraft and in; `sail x z [near] [stop]`; `swim x y z [near]`, `y` under -4 dives
@@ -79,7 +82,7 @@
 //!   `strike role n [metres]` (the nearest die), `tip [m/s] [model]` (hits the nearest car so hard in the side), `beside back|front|left|right
 //!   [model]` (sets the player down at that side of the nearest car; for a model, there and in `near` and `gaze`, also `driven`, one of
 //!   the traffic, and `tipped`, the one that `tip` hit last; `until lies s` and `until stands s` wait for that one),
-//!   `park x z [degrees]` (sets down the car he sits in),
+//!   `park x z [degrees]` (sets down the car he sits in), `fuel share` (so much is in its tank, 0 to 1),
 //!   `films on|off` (sequences, off until then), `film id` (plays one), `new-game` (as from the title page), `until film s` and
 //!   `until nofilm s` (one has begun, or is over),
 //!   `ending signed|burnt` (the story is over, as after loading such a save), `size 0|1|2` (the picture's, 0 the smallest),
@@ -1916,7 +1919,7 @@ fn act(
                 "foot" => w.me.seated.is_none(),
                 "car" => w.me.seated.is_some(),
                 "slow" => w.velocity.length() < 0.5,
-                "rescue" => w.cars.iter().any(|c| c.sent && c.at.distance(w.me.at) < 60.0),
+                "rescue" => w.cars.iter().any(|c| c.sent && c.at.distance(w.me.at) < 80.0),
                 "lies" => w.cars.iter().any(|c| tipped == Some(c.id) && c.lies),
                 "stands" => w.cars.iter().any(|c| tipped == Some(c.id) && !c.lies),
                 "film" => look.showing.on,
@@ -1966,6 +1969,17 @@ fn act(
         "park" => {
             if let Some(seat) = seated {
                 send.teleport.write(Teleport { who: seat.car, at: Vec3::new(to.x, 0.2, to.y), yaw: number(3, 0.0).to_radians() });
+            }
+            done = Some(seated.is_some());
+        }
+        "fuel" => {
+            let share = number(1, 0.1).clamp(0.0, 1.0);
+            if let Some(car) = seated.map(|s| s.car) {
+                commands.queue(move |world: &mut bevy::prelude::World| {
+                    if let Some(mut tank) = world.get_mut::<oc_fuel::plugin::Tank>(car) {
+                        tank.litres = tank.full * share;
+                    }
+                });
             }
             done = Some(seated.is_some());
         }

@@ -1,7 +1,7 @@
 //! Answers: who fell, what missions want, the save, and how everything is doing.
 
 use super::*;
-use crate::build::Block;
+use crate::{build::Block, turf::CORNERS};
 use serde::Deserialize;
 
 /// The list of all hideouts as others see it.
@@ -88,6 +88,7 @@ pub(crate) fn falls(
                 && !std::mem::replace(&mut visit.known.cleared, true)
             {
                 g.told.push((i, What::Cleared));
+                g.turf.emptied.push(i);
             }
         }
     }
@@ -262,6 +263,7 @@ pub(crate) fn saves(
     if let Some(h) = g.hunt.take() {
         h.go_home(&mut out);
     }
+    g.turf.go_home(&mut out);
     if let Ok(me) = me.single() {
         out.commands.entity(me).try_remove::<Carries>();
     }
@@ -334,10 +336,12 @@ pub(crate) fn tell(
     noticed.set_if_neq(eye);
 
     let dark = a.day() < 0.6;
-    let on: Vec<bool> = g.sites.iter().map(|s| dark && !s.lights_out).collect();
+    // Last the corners of the streets, all together.
+    let on: Vec<bool> = g.sites.iter().map(|s| dark && !s.lights_out).chain([dark]).collect();
     if *lit != on {
         let bulbs = LAYOUTS.iter().zip(&on).filter(|(_, on)| **on).flat_map(|(l, _)| &l.bulbs);
-        lamps.0 = bulbs.map(|b| Lamp { at: b.at, reach: b.reach, colour: 0xffe2a8 }).collect();
+        let corners = CORNERS.iter().filter(|_| dark).map(|c| (c.bulb(), 6.0));
+        lamps.0 = bulbs.map(|b| (b.at, b.reach)).chain(corners).map(|(at, reach)| Lamp { at, reach, colour: 0xffe2a8 }).collect();
         *lit = on;
     }
 }

@@ -41,6 +41,7 @@ in play. Everything in the second is a constant in `crates/oc-economy`, or for c
 | Clothes | $8–160 a piece, in all its colours | up to a tenth |
 | Haircut, hair colour, beard, tattoo | $15, $20, $8, $45 (bare arm again $30) | |
 | Repair, respray, tow lot | $90, $120, $150 | |
+| Fuel | $0.54–0.64 a litre at twelve filling stations: $22–42 a full car, $108–128 the fire engine; $12 a can of 10 litres | up to a tenth |
 | Bait and a lent rod, a rod of one's own | $2, $25 | |
 | Hospital, bail | $75, $150 | |
 | Cars and bikes | $180–1,150 | up to a half |
@@ -107,12 +108,18 @@ sum. What the works fitted costs nothing, so that every part can be taken off ag
   looks up.
 * Eight stalls sell only while their place is open: the beach kiosk, two on the promenade, the bakers' table until eleven, two at the
   Saturday market, one at the funfair and the bar of The Tin Gull. They are on the map while they are. A turn on the wheel costs $5.
+* A full tank lasts more than an hour of driving at 45 km/h; only what the player drives uses fuel, and nothing during a mission. The
+  setting "Cars need fuel" turns it off. The table is in `crates/oc-fuel/src/tank.rs`; `a_full_tank_lasts_a_long_evening` keeps it.
+* Twelve cash machines take money into an account and give it back, without a fee and without interest. Bail and the hospital take
+  only what the player has in the pocket.
 
 ## In the save
 
 The part `estate`: homes, businesses with the money that waits there, rent, aircraft, and how many stolen cars were sold today; less
 than 500 bytes with everything owned. Boats are in the water's part, cars in the list of cars. The part `workshop`: what is fitted, by
 the car's number; cars as the works made them have no line.
+
+The part `fuel`: the litres in the player's own cars, by the car's number. The part `cash`: the account.
 
 The part `zoo`: the season ticket or else the photo card's bits, and three days as long as they are today: of the ticket, of being barred,
 of the open gates. How many feeding rounds were paid today is not saved.

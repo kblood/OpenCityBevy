@@ -1,4 +1,6 @@
 use super::*;
+use crate::hosts::{self, About};
+use crate::radio;
 use bevy::time::TimeUpdateStrategy;
 use oc_city::collide::{Kind, Obb, World as Solids};
 use oc_city::export::{Bounds, City, Rect, Tile};
@@ -37,7 +39,7 @@ fn calm() -> f64 {
     static CALM: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
     *CALM.get_or_init(|| {
         let stations = radio::stations();
-        let sings = |t: &f64| stations.iter().map(|s| s.on_air(*t)).all(|air| air.line.is_none() && air.left > 30.0);
+        let sings = |t: &f64| stations.iter().map(|s| s.on_air(*t)).all(|air| !air.talk && air.left > 30.0);
         (0..5000).map(|i| 1.798e9 + i as f64 * 10.0).find(sings).unwrap()
     })
 }
@@ -229,7 +231,7 @@ fn news_wait_for_all_lines_of_a_mission() {
     let mut game = Game::new();
     let (me, car) = (game.player(), game.car("mote_hatch", Vec3::X * -2.0));
     let stations = radio::stations();
-    let calm = |t: &f64| stations.iter().map(|s| s.on_air(*t)).all(|air| air.line.is_none() && air.left > 40.0);
+    let calm = |t: &f64| stations.iter().map(|s| s.on_air(*t)).all(|air| !air.talk && air.left > 40.0);
     game.0.world_mut().resource_mut::<Studio>().wall = (0..5000).map(|i| 1.798e9 + i as f64 * 10.0).find(calm);
     game.tell(RadioNews { station: "low-tide".into(), text: "The diner got a letter today.".into() });
     game.enter(me, car);
@@ -261,6 +263,79 @@ fn news_come_when_a_radio_is_heard() {
     let shown = game.0.world().resource::<RadioNow>();
     let station = stations.iter().find(|s| s.name == shown.station).unwrap();
     assert_eq!(shown.title, station.tracks[station.on_air(now).track].title);
+}
+
+/// The next break of the station on the radio, a tenth of a second before it begins, and how long it lasts.
+fn before_a_break(game: &Game, now: f64) -> f64 {
+    let name = &game.0.world().resource::<RadioNow>().station;
+    let station = radio::stations().into_iter().find(|s| s.name == *name).unwrap();
+    let air = station.on_air(now);
+    now + air.left + if air.talk { station.on_air(now + air.left + 0.1).left + 0.1 } else { 0.0 } - 0.1
+}
+
+#[test]
+fn a_host_speaks_between_two_songs_and_has_heard_what_the_player_did() {
+    let mut game = Game::new();
+    let (me, car) = (game.player(), game.car("mote_hatch", Vec3::X * -2.0));
+    game.enter(me, car);
+    assert!(!game.hear(60).contains("host"));
+    // Bumps of other cars, and small ones, are nothing.
+    let other = game.car("mote_hatch", Vec3::X * 9.0);
+    for (car, speed) in [(car, 9.0), (car, 9.0), (car, 2.0), (other, 9.0)] {
+        game.tell(Crash { car, other: None, speed, at: Vec3::X * 30.0 });
+    }
+    game.tell(Crime { kind: CrimeKind::CarTheft, by: other, victim: None, at: Vec3::ZERO });
+    game.hear(2);
+    let mut wall = calm();
+    // The lines of a break as they come on the screen, with what they are about.
+    let mut listen = |game: &mut Game| {
+        wall = before_a_break(game, wall);
+        game.0.world_mut().resource_mut::<Said>().0.clear();
+        let mut heard = HashSet::new();
+        for _ in 0..160 {
+            wall += 0.1;
+            game.0.world_mut().resource_mut::<Studio>().wall = Some(wall);
+            heard.extend(game.hear(1));
+        }
+        assert!(heard.contains("host") && heard.contains("radio") && !heard.contains("jingle"), "{heard:?}");
+        let texts = game.0.world().resource::<Said>().0.clone();
+        let lines = radio::stations().into_iter().flat_map(|s| &hosts::host(&s.id).unwrap().lines).collect::<Vec<_>>();
+        let about = |t: &String| lines.iter().find(|l| l.text == *t).map(|l| (l.about, l.of.clone())).expect("a line of a host");
+        (texts.iter().map(about).collect::<Vec<_>>(), texts)
+    };
+    let (about, first) = listen(&mut game);
+    assert!(about.len() >= 3 && about.iter().all(|(a, _)| *a != About::Deed), "{first:?}");
+    assert!(about.contains(&(About::Sky, "clear".into())), "{first:?}");
+    // The third one of the player's own is worth a word, once.
+    game.tell(Crash { car, other: None, speed: 9.0, at: Vec3::X * 30.0 });
+    let (about, second) = listen(&mut game);
+    assert!(about.contains(&(About::Deed, "crashes".into())), "{second:?}");
+    game.0.world_mut().resource_mut::<Weather>().rain = 0.9;
+    let (about, third) = listen(&mut game);
+    assert!(about.contains(&(About::Sky, "storm".into())) && about.iter().all(|(a, _)| *a != About::Deed), "{third:?}");
+    assert!(second.iter().all(|t| !first.contains(t) && !third.contains(t)));
+}
+
+#[test]
+fn the_stations_hear_of_stars_jobs_and_arrests() {
+    let mut game = Game::new();
+    let me = game.player();
+    game.hear(1);
+    game.0.world_mut().resource_mut::<Wanted>().stars = 3;
+    game.tell(Crime { kind: CrimeKind::Robbery, by: me, victim: None, at: Vec3::ZERO });
+    game.hear(1);
+    game.tell(MissionEnded { id: "a".into(), won: true });
+    game.tell(Alarm { at: Vec3::X * 60.0, kind: AlarmKind::Blast, by: None, reach: 300.0 });
+    game.tell(Alarm { at: Vec3::X * 60.0, kind: AlarmKind::Gunshot, by: None, reach: 300.0 });
+    game.hear(1);
+    let known = |game: &Game| game.0.world().resource::<super::radio::Gossips>().0.known();
+    use hosts::Deed::*;
+    assert_eq!(known(&game), [Robbery, Chase, Blast, JobDone]);
+    game.tell(Setback { arrested: true });
+    game.hear(2);
+    game.0.world_mut().resource_mut::<Wanted>().stars = 0;
+    game.hear(2);
+    assert_eq!(known(&game), [Robbery, Blast, JobDone, Arrested]);
 }
 
 #[test]

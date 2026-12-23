@@ -1,0 +1,38 @@
+# Car thieves: somebody at the lock of a car by the kerb. The first time the player steps in and the owner is grateful; the second time
+# the player only looks on: alarm, a shout, and the thief drives off through the traffic until they are away or stopped.
+#   node scripts/smoke.mjs --play scripts/play/car-thieves.txt --limit 300 --out test-results/car-thieves
+title off
+wait 2
+tap backspace 3
+guard
+weather clear
+hour 14
+cash 500
+
+# ---- the player steps in. Whoever they surprise runs or puts up their fists, and the owner has seen it from a window.
+place 250 260 90
+wait 6
+thief soon 30
+thief look 5
+shot 01-goes-to-it
+thief upto 25
+shot 02-at-the-lock
+tap e
+reads 4 thanks for watching my car
+shot 03-owner
+state
+
+# ---- the player looks on, from the next street: no stars for somebody else's theft
+place 200 245 -90
+wait 6
+thief soon 30
+thief drives 40
+thief look 3
+shot 04-drives-off
+wait 6
+thief look 3
+shot 05-on-the-run
+state
+# A chase with police cars takes up to 140 s.
+thief over 170
+state

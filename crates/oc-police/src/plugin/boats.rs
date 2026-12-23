@@ -15,7 +15,7 @@ use crate::{
 use bevy::prelude::*;
 use oc_city::collide::{QUAY, World as Solids};
 use oc_contract::{
-    Alarm, AlarmKind, Body, Clock, GetIn, GetOut, GiveWeapon, Keeper, MakeCar, MakePerson, Motion, Owner, Role, Town, Vehicle, View,
+    Alarm, AlarmKind, Body, Clock, Cue, GetIn, GetOut, GiveWeapon, Keeper, MakeCar, MakePerson, Motion, Owner, Role, Town, Vehicle, View,
 };
 use std::f32::consts::TAU;
 
@@ -371,4 +371,5 @@ fn haul(p: &mut Police, boat: &mut Launch, alive: &[Entity], me: Entity, mark: &
     let Some(by) = hand.filter(|_| p.arrest.is_none() && now >= p.no_grab_until) else { return };
     p.arrest = Some(Arrest { by, struggle: officer::Struggle::default() });
     out.shout("Got you! Hands behind your back!");
+    out.voice(by, Cue::Arrest);
 }

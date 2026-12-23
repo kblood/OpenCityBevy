@@ -225,6 +225,7 @@ pub(crate) fn hunt(mut gangs: ResMut<Gangs>, a: Around, mut folk: Query<Folk, (W
                 h.said = Some(now);
                 let text = pick(group.lines.hunt, g.dice.roll()).unwrap_or_default().into();
                 out.say.write(Say { who: group.name.into(), text, seconds: 3.0, kind: Spoken::Street });
+                out.voice(Some(soul.entity), Cue::Threat);
             }
             let reach = if gun(soul.weapon) { 17.0 } else { 1.9 };
             // A word first, so that the player can turn round.

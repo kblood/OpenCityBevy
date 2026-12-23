@@ -134,6 +134,10 @@ pub struct Bar {
     pub good: bool,
 }
 
+/// How full the tank of what the player drives is, 0 to 1; `None` when it has none. Written by **fuel**, through core.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct FuelGauge(pub Option<f32>);
+
 /// The gear a car is in: -1 reverse, 0 neutral. **Core** may put it on the player's car; without it the HUD guesses by the speed.
 #[derive(Component, Clone, Copy, Debug)]
 pub struct Gear(pub i8);
@@ -166,6 +170,18 @@ pub struct MapLine {
     pub path: Vec<Vec2>,
 }
 pub const MOST_LINES: usize = 12;
+
+/// Ground that belongs to somebody, tinted on both maps, such as the streets that a group holds. Whoever knows it writes it.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct MapGrounds(pub Vec<MapGround>);
+#[derive(Clone, Debug)]
+pub struct MapGround {
+    /// `Quay Corner: The Tide`, shown on the big map when the player points at it.
+    pub name: String,
+    pub at: Vec2,
+    pub radius: f32,
+    pub ink: [u8; 3],
+}
 
 /// The player swims. **Core** writes it; other tips fit then.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]

@@ -31,6 +31,25 @@ const SHORES: [(Vec2, Vec2, Vec2); 3] = [
     (Vec2::new(606.0, 228.0), Vec2::new(684.0, 258.0), Vec2::new(633.0, 236.0)),
     (Vec2::new(604.0, -236.0), Vec2::new(700.0, -228.0), Vec2::new(656.0, -216.0)),
 ];
+/// Where one stands to use each cash machine, and which way along z its wall looks. They are the places of the crate that hangs
+/// them there; the joined game checks that.
+const MACHINES: [(Vec2, f32); 12] = [
+    (Vec2::new(52.97, 91.9), -1.0),
+    (Vec2::new(104.97, 91.9), -1.0),
+    (Vec2::new(87.02, 139.62), -1.0),
+    (Vec2::new(198.58, 357.42), 1.0),
+    (Vec2::new(487.13, 27.86), -1.0),
+    (Vec2::new(-366.57, -541.7), -1.0),
+    (Vec2::new(-536.31, -244.54), -1.0),
+    (Vec2::new(-235.0, -58.86), 1.0),
+    (Vec2::new(-92.39, -115.76), -1.0),
+    (Vec2::new(-251.48, -406.86), -1.0),
+    (Vec2::new(-540.32, -42.38), 1.0),
+    (Vec2::new(-368.97, -261.02), -1.0),
+];
+pub fn machines() -> impl Iterator<Item = (Vec2, f32)> {
+    MACHINES.into_iter()
+}
 /// Where those who miss a boat stand.
 pub fn owners() -> impl Iterator<Item = Vec2> {
     SHORES.iter().map(|s| s.0)
@@ -121,6 +140,17 @@ pub fn find(ways: &Ways, needs: Needs, wide: f32, hero: Vec2, ahead: Option<Vec2
             }
             let (at, boat, home) = best?;
             Some(Spot { at, way: Vec2::Y, road: Vec2::X, walk: at, water: Some((boat, home)) })
+        }
+        Needs::Machine => {
+            for (at, out) in MACHINES {
+                if draw.takes(at) {
+                    found = Some((at, Vec2::Y * out));
+                }
+            }
+            let (at, road) = found?;
+            // Trouble comes from either side.
+            let way = left(road) * if draw.dice.chance(0.5) { 1.0 } else { -1.0 };
+            Some(Spot { at, way, road, walk: at, water: None })
         }
     }
 }

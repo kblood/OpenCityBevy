@@ -1,7 +1,7 @@
 //! What this crate needs or offers that `oc-contract` does not have yet, and who answers it.
 
 use crate::shapes;
-pub use crate::{hide::House, likeness::Clothes};
+pub use crate::{hide::House, likeness::Clothes, stops::Fault};
 use bevy::prelude::*;
 use oc_contract::Crime;
 use std::collections::HashSet;
@@ -19,6 +19,19 @@ pub struct Report {
 /// goes by clothes.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Appearance(pub Option<Clothes>);
+
+/// The player's car was driven like that. **This crate answers**, and only when a patrol sees it. Core turns the `BrokeRule` of traffic
+/// into this.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct BrokeRule {
+    pub car: Entity,
+    pub fault: Fault,
+}
+
+/// No patrol stops the player for how they drive: the player has switched it off, works against the clock, or drives a vehicle with a
+/// siren. **Core writes it.** A mission is seen from its `Goal`.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct NoStops(pub bool);
 
 /// The caller was hurt or fled before the call was over. **This crate answers.** Core turns the `CallStopped` of people into this. The crowd shows the prompt and the mark on the map for it.
 #[derive(Message, Clone, Copy, Debug)]

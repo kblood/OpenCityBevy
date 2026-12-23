@@ -1,0 +1,20 @@
+# A patrol tells the player to pull over, and the player drives on: three calls, a clear chance, then one star and no more.
+#   node scripts/smoke.mjs --play scripts/play/traffic-stops-flight.txt --limit 300 --out test-results/traffic-stops-flight
+title off
+wait 2
+tap backspace 3
+guard
+weather clear
+hour 14
+place 153 60 0
+steal parked
+wait 1
+stars 0
+patrol 90
+drive 240 -301.7 9 through 13
+shot traffic-stops-4-still-a-chance
+state
+drive 240 -301.7 9 through 14
+until stars:1 5
+shot traffic-stops-5-chase
+state
