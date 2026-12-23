@@ -620,7 +620,7 @@ impl Street {
                 continue;
             }
             let Some(mut span) = self.span(route, t.at, t.forward, t.half) else { continue };
-            if t.person() && span.near - c.half.y < -0.5 {
+            if !old() && t.person() && span.near - c.half.y < -0.5 {
                 // Who touches the side of the car is not before it, and waits for it as it did for them.
                 (span.left, span.right) = (span.left + t.half.x, span.right - t.half.x);
             }
@@ -1365,6 +1365,15 @@ impl Street {
             };
             lean = self.free_aside(c, want);
             kerb = lean;
+            if old() {
+                let parked = |t: &Thing| {
+                    let to = t.at - c.at;
+                    let (ahead, side) = (to.dot(c.forward), to.dot(right_of(c.forward)));
+                    ahead > -6.0 && ahead < 24.0 && side > 0.5 && side < far + c.half.x + t.half.x.max(t.half.y * 0.5) + 0.3
+                };
+                let wide = !e.way && e.right.is_none() && far > 0.9;
+                (lean, kerb) = (if wide && !self.things.iter().any(parked) { far } else { 0.9 }, 0.9);
+            }
         } else if let Some(t) = self.player
             && c.speed < 6.0
         {
@@ -1377,7 +1386,7 @@ impl Street {
         // The wheels must roll to move the car aside.
         let mut most = c.speed.abs() * if c.cycle() { 0.2 } else { 0.15 } * dt;
         // But one that stands against something at the kerb would never roll again.
-        if !c.cycle() && c.held_up > 5.0 && lean.abs() < c.lean.abs() {
+        if !old() && !c.cycle() && c.held_up > 5.0 && lean.abs() < c.lean.abs() {
             most = most.max(0.1 * dt);
         }
         let c = &mut self.cars[i];
@@ -1397,6 +1406,9 @@ impl Street {
     /// How far a car can go to the right of its lane's middle, up to `want`, without coming to stand against a parked car or somebody
     /// at the kerb.
     fn free_aside(&self, c: &Car, want: f32) -> f32 {
+        if old() {
+            return want;
+        }
         let path = &self.graph.edges[c.edge].path;
         // It has to roll some way to get out again.
         let reach = c.half.y + 3.0 + want / 0.15;
@@ -1487,7 +1499,7 @@ impl Street {
     }
     fn siren_near(&self, c: &Car, t: &Thing) -> bool {
         let to = c.at - t.at;
-        let halts = !t.empty && self.still[&t.id] < HALTS && t.velocity.length() < 0.5 && t.forward.dot(to) > 0.0;
+        let halts = !old() && !t.empty && self.still[&t.id] < HALTS && t.velocity.length() < 0.5 && t.forward.dot(to) > 0.0;
         to.length() < 60.0 && (t.velocity.dot(to) > 0.0 || halts) && t.forward.dot(c.forward).abs() > 0.5
     }
 
