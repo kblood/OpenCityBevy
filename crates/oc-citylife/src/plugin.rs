@@ -54,7 +54,7 @@ impl Plugin for CitylifePlugin {
         app.add_systems(Update, think.in_set(Phase::Think).run_if(resource_exists::<Town>));
         // All others offer what a key does while they think: only then is it known whether the key is free.
         app.add_systems(Update, (ride::board, ride::turn, chat).chain().in_set(Phase::Move).run_if(resource_exists::<Town>));
-        let show = (show::people, show::tools, show::ball, show::wheel, show::sparks).chain();
+        let show = (show::people, show::tools, show::ball, show::courts, show::wheel, show::sparks).chain();
         app.add_systems(Update, show.in_set(Phase::Show).in_set(Shown).run_if(resource_exists::<Town>).run_if(no_film));
     }
 }
@@ -94,6 +94,8 @@ struct Live {
     /// How many have been here, for their looks.
     visits: u64,
     here: usize,
+    /// All who play on the court are at their places.
+    playing: bool,
     called: f64,
     music: Option<Entity>,
 }
@@ -166,6 +168,7 @@ fn open(town: Res<Town>, mut places: ResMut<Places>, mut built: ResMut<Built>) {
         next: 0.0,
         visits: 0,
         here: 0,
+        playing: false,
         called: f64::MIN,
         music: None,
     });
@@ -234,9 +237,13 @@ fn tend(
         places.leapt = now;
     }
 
-    places.live.iter_mut().for_each(|l| l.here = 0);
+    places.live.iter_mut().for_each(|l| (l.here, l.playing) = (0, false));
     for g in &guests {
         places.live[g.venue].here += 1;
+    }
+    // A game goes on while everybody is there: known with the look round, and only asked where somebody is.
+    for (i, l) in places.live.iter_mut().enumerate().filter(|(_, l)| l.here > 0 && l.venue.court().is_some()) {
+        l.playing = guests.iter().filter(|g| g.venue == i && g.state == State::There).count() == l.venue.spots.len();
     }
     let mut asks = Vec::with_capacity(4);
     let (mut lamps, mut stalls) = (Vec::new(), Vec::new());

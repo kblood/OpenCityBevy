@@ -155,6 +155,7 @@ play/snow.txt 300
 play/first-picture.txt 120
 play/crash-replay.txt 300
 play/city-fill.txt 260
+play/city-fill-life.txt 260
 play/fill-police.txt 330
 play/car-park.txt 150
 play/country-edge.txt 300

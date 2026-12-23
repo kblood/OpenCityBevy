@@ -188,7 +188,8 @@ fn places(folder: &Path) -> Vec<(&'static str, Vec3)> {
     });
     put("the run of a jump", clear.filter(|p| p.x.abs() < 640.0 && p.y.abs() < 640.0).collect());
     // Whoever stands about, plays, waits or has lost something.
-    let venues = oc_citylife::places::venues();
+    // Those who play on the courts belong there.
+    let venues: Vec<_> = oc_citylife::places::venues().into_iter().filter(|v| v.court().is_none()).collect();
     put("a place of the city life", venues.iter().flat_map(|v| v.spots.iter().map(|s| s.at).chain([v.gate])).collect());
     let stops = oc_transit::lines::Place::all().flat_map(|q| (0..5).flat_map(move |n| [q.stop().queue(n), q.stop().off(n)]));
     put("a bus stop", stops.collect());

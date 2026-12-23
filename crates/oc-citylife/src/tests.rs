@@ -3,6 +3,7 @@
 use crate::{
     crowd::{AT_ONE, CAP, Eye, LEVELS, LOOK, Progress, clear, shares, steer},
     fireworks::{self, CLIMB, RACK, shell},
+    games::{self, Court, Game},
     hours::{Days, When, wet},
     places::*,
     poses, shapes, volley, wheel,
@@ -339,6 +340,27 @@ fn whoever_stands_or_walks_there_has_room() {
     }
 }
 
+/// By these places, each to be passed that near, as their minds walk it; where somebody ends who does not get through.
+fn walk(world: &World, from: Vec2, way: &[(Vec2, f32)]) -> Result<(), (Vec2, Vec2)> {
+    let slide = |p: Vec2| world.slide(p, 0.28, 0.35, 1.7).0;
+    let (mut p, mut side) = (slide(from), 0.0);
+    for (to, near) in way {
+        let mut left = (p.distance(*to) / 1.35 * 2.0 + 10.0) / 0.2;
+        while p.distance(*to) > *near {
+            let want = (*to - p).normalize();
+            let look = LOOK.min(p.distance(*to));
+            let found = steer(want, &mut side, |w| clear(world, Vec3::new(p.x, 0.0, p.y), w, look));
+            let way = if found == Vec2::ZERO { want } else { found };
+            (0..4).for_each(|_| p = slide(p + way * 1.35 * 0.05));
+            left -= 1.0;
+            if left < 0.0 {
+                return Err((*to, p));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Everybody's way in from the gate and out again, as their minds walk it, with everything set up that can be there then.
 #[test]
 fn everybody_finds_the_way_in_and_out() {
@@ -346,25 +368,6 @@ fn everybody_finds_the_way_in_and_out() {
     for v in venues() {
         let world = beside(&v);
         let slide = |p: Vec2| world.slide(p, 0.28, 0.35, 1.7).0;
-        // Where somebody ends who does not get through.
-        let walk = |from: Vec2, way: &[(Vec2, f32)]| {
-            let (mut p, mut side) = (slide(from), 0.0);
-            for (to, near) in way {
-                let mut left = (p.distance(*to) / 1.35 * 2.0 + 10.0) / 0.2;
-                while p.distance(*to) > *near {
-                    let want = (*to - p).normalize();
-                    let look = LOOK.min(p.distance(*to));
-                    let found = steer(want, &mut side, |w| clear(&world, Vec3::new(p.x, 0.0, p.y), w, look));
-                    let way = if found == Vec2::ZERO { want } else { found };
-                    (0..4).for_each(|_| p = slide(p + way * 1.35 * 0.05));
-                    left -= 1.0;
-                    if left < 0.0 {
-                        return Err((*to, p));
-                    }
-                }
-            }
-            Ok(())
-        };
         for (i, s) in v.spots.iter().enumerate().filter(|(_, s)| !matches!(s.does, Does::Cabin(_))) {
             assert_eq!(s.by.iter().take_while(|p| p.is_some()).count(), s.legs());
             assert!(s.by.iter().flatten().all(|p| slide(*p).distance(*p) < 0.05), "{} spot {i} goes through something", v.id);
@@ -372,13 +375,13 @@ fn everybody_finds_the_way_in_and_out() {
             let inward: Vec<_> = by().chain([(s.at, if s.does.fixed() { 1.0 } else { 0.7 })]).collect();
             let outward: Vec<_> = by().rev().chain([(v.gate, 1.5)]).collect();
             if !s.stays
-                && let Err(at) = walk(v.gate, &inward)
+                && let Err(at) = walk(&world, v.gate, &inward)
             {
                 stuck.push(format!("{} spot {i} on the way in: {at:?}", v.id));
             }
             // A stage and a tower are left over their edge, which this flat walk does not know.
             if s.up < 0.5
-                && let Err(at) = walk(s.at, &outward)
+                && let Err(at) = walk(&world, s.at, &outward)
             {
                 stuck.push(format!("{} spot {i} on the way out: {at:?}", v.id));
             }
@@ -406,6 +409,11 @@ fn hands_stay_within_reach_and_tools_on_the_ground() {
         fits(&sweeps, "Sweep");
         fits(&poses::skating(t), "Skate");
         fits(&poses::reaching((t * 0.3).fract()), "Volley");
+        let p = (t * 0.4).sin();
+        fits(&poses::swinging(p), "a stroke");
+        fits(&poses::kicking(p), "a kick");
+        fits(&poses::dribbling(p.abs()), "a bounce");
+        fits(&poses::ready(), "between strokes");
         for (does, p) in [(Sweep { to: Vec2::ZERO }, sweeps), (Hoe, hoes)] {
             let (_, top, turn) = poses::tool(does, &p).unwrap();
             let end = top + turn * Vec3::NEG_Y * 1.38;
@@ -439,4 +447,108 @@ fn everything_stands_on_free_ground_in_the_real_city() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// The games on the courts: the ball never jumps, stays on the court and over the ground, and whoever plays it next gets there at the
+/// speed of the game.
+#[test]
+fn players_get_to_the_ball_and_it_stays_on_the_court() {
+    const DT: f32 = 0.05;
+    for (game, wide, long) in [(Game::Tennis, 4.2, 12.2), (Game::Football, 8.5, 15.5), (Game::Hoops, 5.0, 6.0)] {
+        for own in 0..8 {
+            let court = Court { game, at: Vec2::new(40.0, -30.0), yaw: 0.0, own };
+            let mut at: Vec<Vec2> = (0..games::players(game) as u8).map(|who| court.stand(who, 0.0)).collect();
+            let (mut last, mut hits, mut held) = (court.ball(0.0), court.hits(0.0), 0);
+            for i in 1..4000 {
+                let now = i as f64 * DT as f64;
+                let ball = court.ball(now);
+                assert!(ball.distance(last) < 1.0 && ball.y > 0.04, "{game:?} {own} at {now}: {last} to {ball}");
+                assert!((ball.x - 40.0).abs() < wide && (ball.z + 30.0).abs() < long, "{game:?} {own} at {now}: {ball} is off");
+                last = ball;
+                for (who, p) in at.iter_mut().enumerate() {
+                    let to = court.stand(who as u8, now) - *p;
+                    let speed = (to.length() * 3.0).min(games::PACE);
+                    *p += to.normalize_or_zero() * if speed < 0.5 { 0.0 } else { speed } * DT;
+                }
+                // At each stroke and each kick somebody is where they can reach it.
+                if std::mem::replace(&mut hits, court.hits(now)) != hits && now > 20.0 && game != Game::Hoops {
+                    let near = at.iter().map(|p| p.distance(Vec2::new(ball.x, ball.z))).fold(f32::MAX, f32::min);
+                    assert!(near < if game == Game::Tennis { 2.0 } else { 1.4 }, "{game:?} {own} at {now}: nobody within {near}");
+                    held += 1;
+                }
+                // Whoever has the ball in their hands has it before them.
+                for (who, p) in at.iter().enumerate().filter(|_| game == Game::Hoops && now > 20.0) {
+                    if court.posture(who as u8, now).is_some_and(|p| p.hands.unwrap()[0].y < 1.9) {
+                        let near = p.distance(Vec2::new(ball.x, ball.z));
+                        // Or is about to catch it.
+                        assert!(near < 1.5, "{own} at {now}: number {who} holds a ball that is {near} m away");
+                        held += 1;
+                    }
+                }
+            }
+            assert!(held > 100, "{game:?} {own}: {held}");
+        }
+    }
+}
+
+#[test]
+fn a_rally_goes_over_the_net_and_meets_the_racket() {
+    let court = Court { game: Game::Tennis, at: Vec2::ZERO, yaw: 0.0, own: 0 };
+    let mut over = 0;
+    let mut last = court.ball(0.0);
+    for i in 1..30_000 {
+        let ball = court.ball(i as f64 * 0.01);
+        if ball.z * last.z < 0.0 {
+            assert!(ball.y > 1.4, "{ball} is in the net");
+            over += 1;
+        }
+        last = ball;
+    }
+    assert!(over > 180, "{over}");
+    let stroke = poses::swinging(0.0);
+    let does = Does::Play { who: 0, on: court };
+    let (gear, hand, turn) = poses::tool(does, &stroke).unwrap();
+    let head = hand + turn * Vec3::NEG_Y * 0.46;
+    let ball = Vec3::new(-games::RACKET.x, games::RACKET.y, games::RACKET.z);
+    assert!(gear == poses::Gear::Racket && head.distance(ball) < 0.08, "{head}");
+    // A ball goes in through the ring now and then, and now and then it does not.
+    let hoop = Court { game: Game::Hoops, ..court };
+    let shots: Vec<f32> = (0..60).map(|k| hoop.ball((k as f32 * games::SHOT + 1.05) as f64)).map(|b| b.x.hypot(b.z)).collect();
+    assert!(shots.iter().all(|far| *far < 0.4), "{shots:?}");
+    assert!((20..50).contains(&shots.iter().filter(|far| **far < 0.05).count()), "{shots:?}");
+}
+
+/// Against the real city: through the door in the fence, round the net, and out again.
+#[test]
+fn everybody_gets_to_their_court_in_the_real_city() {
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/imported/city-export");
+    if !folder.join("layout.json").exists() {
+        return println!("SKIPPED: no city export in {}", folder.display());
+    }
+    let world = World::from_city(&oc_city::export::City::read(&folder).unwrap());
+    let courts: Vec<Venue> = venues().into_iter().filter(|v| v.court().is_some()).collect();
+    assert_eq!(courts.len(), 24);
+    let mut stuck = Vec::new();
+    for v in &courts {
+        for (i, s) in v.spots.iter().enumerate() {
+            let by = || s.by.iter().flatten().map(|p| (*p, 0.7));
+            let inward: Vec<_> = by().chain([(s.at, 0.7)]).collect();
+            let outward: Vec<_> = by().rev().chain([(v.gate, 0.7)]).collect();
+            for (from, way) in [(v.gate, &inward), (s.at, &outward)] {
+                if let Err(at) = walk(&world, from, way) {
+                    stuck.push(format!("{} {} spot {i}: {at:?}", v.id, v.middle));
+                }
+            }
+            // Wherever the ball leads them there is room.
+            let on = v.court().unwrap();
+            for p in (0..400).map(|k| on.stand(i as u8, k as f64 * 0.7)) {
+                let moved = world.slide(p, 0.28, 0.35, 1.7).0.distance(p);
+                if moved > 0.05 {
+                    stuck.push(format!("{} {} spot {i} plays in something at {p}", v.id, v.middle));
+                    break;
+                }
+            }
+        }
+    }
+    assert!(stuck.is_empty(), "{stuck:#?}");
 }

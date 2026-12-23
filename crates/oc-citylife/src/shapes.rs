@@ -700,10 +700,34 @@ pub fn gear(gear: Gear) -> Vec<Part> {
             s.block(Vec3::ZERO, vec3(0.225, 0.15, 0.15), 0x3a8fc0);
             s.block(Vec3::ZERO, vec3(0.15, 0.15, 0.225), WHITE);
         }
+        // The strings are as good as solid from here.
+        Gear::Racket => {
+            s.block(vec3(0.0, -0.10, 0.0), vec3(0.035, 0.30, 0.03), DARK);
+            s.block(vec3(0.0, -0.46, 0.0), vec3(0.21, 0.31, 0.008), 0xd8dcc8);
+            for x in [-0.12, 0.12] {
+                s.block(vec3(x, -0.46, 0.0), vec3(0.025, 0.28, 0.025), 0xb0302a);
+            }
+            for y in [-0.29, -0.63] {
+                s.block(vec3(0.0, y, 0.0), vec3(0.19, 0.025, 0.025), 0xb0302a);
+            }
+        }
+        // A little larger than life, or nobody could follow it.
+        Gear::TennisBall => ball(s, 0.10, 0xd6e04a, 0xd6e04a),
+        Gear::Football => ball(s, 0.22, WHITE, 0x2c2f33),
+        Gear::Basketball => ball(s, 0.24, 0xc8672a, 0xb85a22),
         Gear::Rim => rim(s),
         Gear::Cabin => cabin(s),
     }
     site.parts
+}
+
+/// Rounded off with three boxes, as large as `wide`.
+fn ball(s: &mut Site, wide: f32, colour: u32, spots: u32) {
+    let (long, short) = (wide, wide * 0.68);
+    s.block(Vec3::ZERO, Vec3::splat(wide * 0.84), colour);
+    s.block(Vec3::ZERO, vec3(short, long, short), spots);
+    s.block(Vec3::ZERO, vec3(long, short, short), spots);
+    s.block(Vec3::ZERO, vec3(short, short, long), spots);
 }
 
 /// Round its axle; the first cabin hangs at the bottom.

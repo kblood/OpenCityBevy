@@ -500,3 +500,47 @@ fn fireworks_go_up_on_saturday_at_nine() {
     let blips = &g.app.world().resource::<Blips>().0;
     assert_eq!(blips.get("citylife/fireworks").map(|b| b.icon), Some(BlipIcon::Event));
 }
+
+#[test]
+fn two_play_tennis_until_it_rains_and_leave_by_the_door() {
+    let mut g = Game::new(Vec2::new(181.0, 384.0), 0, 12.0);
+    let eye = Vec3::new(181.0, 2.0, 380.0);
+    g.app.insert_resource(View { eye, forward: Vec3::NEG_Z });
+    g.run(4.0);
+    let world = g.app.world_mut();
+    let live = &world.resource::<Places>().live;
+    let court = live.iter().position(|l| l.venue.middle == Vec2::new(181.0, 399.0)).unwrap();
+    assert!(live[court].playing);
+    let door = live[court].venue.spots[0].by[0].unwrap();
+    let players: Vec<Entity> = world.query::<(Entity, &Guest)>().iter(world).filter(|(_, g)| g.venue == court).map(|g| g.0).collect();
+    assert_eq!(players.len(), 2);
+    let things = |g: &mut Game, gear: Gear| {
+        let world = g.app.world_mut();
+        world.query::<&Thing>().iter(world).filter(|t| t.0 == gear).count()
+    };
+    assert_eq!((things(&mut g, Gear::Racket), things(&mut g, Gear::TennisBall)), (2, 1));
+    // They run for the ball.
+    let before: Vec<Vec3> = players.iter().map(|e| g.at(*e)).collect();
+    let mut moved = [0.0f32; 2];
+    for _ in 0..200 {
+        g.app.update();
+        for (i, e) in players.iter().enumerate() {
+            moved[i] = moved[i].max(g.at(*e).distance(before[i]));
+        }
+    }
+    assert!(moved.iter().all(|m| (0.8..9.0).contains(m)), "{moved:?}");
+    // In the rain, with the player looking on, they go out by the door and then with the crowd.
+    g.app.insert_resource(View { eye, forward: Vec3::Z });
+    g.app.world_mut().resource_mut::<Weather>().rain = 0.8;
+    let mut left = [None; 2];
+    for _ in 0..800 {
+        g.app.update();
+        for (i, e) in players.iter().enumerate() {
+            if left[i].is_none() && g.app.world().get::<Owner>(*e) == Some(&Owner(PEOPLE)) {
+                left[i] = Some(flat(g.at(*e)).distance(door));
+            }
+        }
+    }
+    assert!(left.iter().all(|far| far.is_some_and(|far| far < 1.0)), "from the door: {left:?}");
+    assert_eq!((things(&mut g, Gear::Racket), things(&mut g, Gear::TennisBall)), (0, 0));
+}
