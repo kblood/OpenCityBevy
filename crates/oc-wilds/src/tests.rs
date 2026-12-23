@@ -49,8 +49,30 @@ fn the_wood_goes_round_the_country_and_nobody_can_touch_it() {
             let t = i as f32 / 100.0;
             let x = low.x + (high.x - 40.0 - low.x) * t;
             for p in [Vec2::new(low.x, low.y + (high.y - low.y) * t), Vec2::new(x, low.y), Vec2::new(x, high.y)] {
-                assert!(at.iter().any(|a| a.distance(p) < 48.0), "bare at {p}");
+                assert!(at.iter().any(|a| a.distance(p) < 58.0), "bare at {p}");
             }
+        }
+    }
+}
+
+/// The trees stand at the front of what is painted on the ground behind them, and that front is no line along a ruler.
+#[test]
+fn the_painted_woods_begin_where_the_trees_stand() {
+    const RETRO: &str = include_str!("../../../assets/sky/retro.wesl");
+    let (low, high) = oc_city::collide::LAND;
+    let has = |text: String| assert!(RETRO.contains(&text), "the shader has no {text}");
+    has(format!("const LAND_ENDS: vec3<f32> = vec3<f32>({:?}, {:?}, {:?});", low.x, low.y, high.y));
+    has(format!("const RIM_CORNER: f32 = {:?};", rim::DEEP));
+    rim::WAVES.iter().for_each(|[tall, turns, next]| has(format!("{tall:?} * (1.0 + sin(along * {turns:?} + side * {next:?}))")));
+    let body = RETRO.split_once("fn woodland(").unwrap().1.split_once("\n}").unwrap().0;
+    assert!(body.find("<= 0.0) { return vec4<f32>(0.0); }").unwrap() < body.find("noise(").unwrap(), "in the country it costs nothing");
+    assert!(RETRO.find("base = woods.rgb;").unwrap() < RETRO.find("base = meadow(").unwrap(), "one of the two is enough");
+    for side in 0..3 {
+        // In every 400 metres it goes in and out by 20 m at least, and nowhere by more than 40.
+        for from in (0..2800).step_by(200) {
+            let all: Vec<f32> = (0..100).map(|i| rim::bay(side, (from + i * 4) as f32)).collect();
+            let (least, most) = all.iter().fold((f32::MAX, f32::MIN), |(l, m), b| (l.min(*b), m.max(*b)));
+            assert!(least >= 0.0 && most <= 40.0 && most - least > 20.0, "side {side} at {from}: {least} to {most}");
         }
     }
 }
