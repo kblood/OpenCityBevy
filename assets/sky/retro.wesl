@@ -513,6 +513,8 @@ fn mirror(at: vec3<f32>, eye: vec3<f32>, n: vec3<f32>, soft: f32) -> vec3<f32> {
 
 // What a pane mirrors in Middle and High: a street 24 metres wide, a row of houses of uneven heights on its other side, each with
 // windows, and the sky over them. Nothing is traced. Panes that stand still do not lie in quite the same plane.
+// A vehicle mirrors the same street without its houses one by one: a dark band that goes over into the sky and the road. A bonnet
+// or a windscreen shows so little of the street that a window over there was a dark square on it.
 fn glazing(at: vec3<f32>, eye: vec3<f32>, n: vec3<f32>, still: bool) -> vec3<f32> {
     var r = reflect(eye, n);
     if (still) {
@@ -520,13 +522,20 @@ fn glazing(at: vec3<f32>, eye: vec3<f32>, n: vec3<f32>, still: bool) -> vec3<f32
         r = normalize(r + pane * 0.05 * vec3<f32>(abs(n.z), 1.0, abs(n.x)));
     }
     let hit = at + r * (24.0 / max(length(r.xz), 0.06));
-    let own = hash(floor(hit.xz / 17.0));
-    let roof = 6.0 + 17.0 * own * own;
-    var house = look.ambient_up.rgb * vec3<f32>(1.04, 1.0, 0.94) * (0.42 + 0.38 * fract(own * 7.3));
-    if (fract(hit.y / 3.2) > 0.45 && fract((hit.x + hit.z) / 2.6) > 0.5) { house *= 0.62; }
-    house = mix(look.ambient_down.rgb * 0.62, house, smoothstep(-0.4, 0.4, hit.y));
-    if (hit.y < roof - 0.35) { return house; }
-    return mix(house, sky(normalize(vec3<f32>(r.x, max(r.y, 0.015), r.z))), smoothstep(-0.35, 0.35, hit.y - roof));
+    var roof = 11.0 + 2.5 * sin(hit.x * 0.13) + 2.5 * sin(hit.z * 0.11);
+    var bright = 0.56;
+    var soft = 5.0;
+    if (still) {
+        let own = hash(floor(hit.xz / 17.0));
+        roof = 6.0 + 17.0 * own * own;
+        bright = 0.42 + 0.38 * fract(own * 7.3);
+        if (fract(hit.y / 3.2) > 0.45 && fract((hit.x + hit.z) / 2.6) > 0.5) { bright *= 0.62; }
+        soft = 0.4;
+    }
+    var house = look.ambient_up.rgb * vec3<f32>(1.04, 1.0, 0.94) * bright;
+    house = mix(look.ambient_down.rgb * 0.62, house, smoothstep(-soft, soft, hit.y));
+    if (hit.y < roof - soft) { return house; }
+    return mix(house, sky(normalize(vec3<f32>(r.x, max(r.y, 0.015), r.z))), smoothstep(-soft, soft, hit.y - roof));
 }
 
 // Grass in Middle and High: greener and drier stretches, tussocks, worn spots and flowers, from the place in the world, so that nothing
@@ -658,24 +667,31 @@ fn is_glass(t: vec4<f32>) -> bool {
     return t.a > 0.9 && ((blue > 0.066 && blue < 0.145) || (blue > 0.24 && blue < 0.32));
 }
 
-// One number for a texel of a skin: two that look the same have the same.
-fn skin_key(x: i32, y: i32, layer: u32) -> f32 {
-    return dot(textureLoad(skins, vec2<i32>(x, y), layer, 0), vec4<f32>(1.0, 7.31, 53.7, 391.0));
+// The texel of a skin as one number, red lowest. The three lowest bits of its alpha say how much of a second colour the texel has: here
+// from 0 for none to 7 for half of it with every code, in the picture 255 to 248 for a plain one. `Skin` in tools/lib/skin.mjs writes them.
+fn skin_key(x: i32, y: i32, layer: u32) -> u32 {
+    let key = pack4x8unorm(textureLoad(skins, vec2<i32>(x, y), layer, 0));
+    return select(key, key ^ 0x07000000u, key >= 0xf8000000u);
+}
+
+// How much three texels count that lie `x` to the side: less with more of a second colour in them.
+fn sure(keys: vec3<u32>, x: vec3<f32>) -> vec3<f32> {
+    return x * (7.0 - vec3<f32>((keys >> vec3<u32>(24u)) & vec3<u32>(7u)));
 }
 
 // How much of the nine texels, three rows of them, is like `key`.
-fn alike(key: f32, a: vec3<f32>, b: vec3<f32>, c: vec3<f32>, x: vec3<f32>, y: vec3<f32>) -> f32 {
+fn alike(key: u32, a: vec3<u32>, b: vec3<u32>, c: vec3<u32>, x: vec3<f32>, y: vec3<f32>, z: vec3<f32>) -> f32 {
     let none = vec3<f32>(0.0);
-    let own = vec3<f32>(key);
-    return dot(y, vec3<f32>(dot(select(none, x, a == own), vec3<f32>(1.0)), dot(select(none, x, b == own), vec3<f32>(1.0)),
-        dot(select(none, x, c == own), vec3<f32>(1.0))));
+    let own = vec3<u32>(key);
+    return dot(select(none, x, a == own) + select(none, y, b == own) + select(none, z, c == own), vec3<f32>(1.0));
 }
 
 // Close by a texel of a car's skin is bigger than a dot, and where the body slopes it is drawn out long: the edges of panes and lamps would
-// be stairs. Of the nine texels round a place that one wins which has most of them on its side, the nearest counting most. This rounds
-// the stairs off and makes no colour the skin has not got, for its alpha is a code and glass is known by its colour.
-// Only the texel itself and the three at the nearest corner can win: the other five together count less than it does. There is no array
-// here on purpose. One made every dot of the picture dearer, also those that never come here, by the registers it took.
+// be stairs. Of the nine texels round a place that one wins which has most of them on its side, the nearest counting most, and those
+// that are wholly of their colour more than those an edge goes through. So a slanting edge is a line, and there is no colour the skin
+// has not got, for its alpha is a code and glass is known by its colour.
+// Only the texel itself and the three at the nearest corner can win: the other five hardly ever would. There is no array here on purpose.
+// One made every dot of the picture dearer, also those that never come here, by the registers it took.
 fn voted(uv: vec2<f32>, layer: u32) -> vec4<f32> {
     let size = vec2<i32>(textureDimensions(skins));
     let at = fract(uv) * vec2<f32>(size);
@@ -684,20 +700,26 @@ fn voted(uv: vec2<f32>, layer: u32) -> vec4<f32> {
     let side = select(vec2<i32>(-1), vec2<i32>(1), f >= vec2<f32>(0.0));
     let far = clamp(own - side, vec2<i32>(0), size - 1);
     let near = clamp(own + side, vec2<i32>(0), size - 1);
-    let a = vec3<f32>(skin_key(far.x, far.y, layer), skin_key(own.x, far.y, layer), skin_key(near.x, far.y, layer));
-    let b = vec3<f32>(skin_key(far.x, own.y, layer), skin_key(own.x, own.y, layer), skin_key(near.x, own.y, layer));
-    let c = vec3<f32>(skin_key(far.x, near.y, layer), skin_key(own.x, near.y, layer), skin_key(near.x, near.y, layer));
+    var a = vec3<u32>(skin_key(far.x, far.y, layer), skin_key(own.x, far.y, layer), skin_key(near.x, far.y, layer));
+    var b = vec3<u32>(skin_key(far.x, own.y, layer), skin_key(own.x, own.y, layer), skin_key(near.x, own.y, layer));
+    var c = vec3<u32>(skin_key(far.x, near.y, layer), skin_key(own.x, near.y, layer), skin_key(near.x, near.y, layer));
+    let look_alike = vec3<u32>(0xf8ffffffu);
     var place = own;
-    if (any(a != b.yyy) || any(b != b.yyy) || any(c != b.yyy)) {
+    if (any((((a ^ b.yyy) | (b ^ b.yyy) | (c ^ b.yyy)) & look_alike) != vec3<u32>(0u))) {
         let off = abs(f);
-        let x = vec3<f32>(0.5 * (0.5 - off.x) * (0.5 - off.x), 0.75 - off.x * off.x, 0.5 * (0.5 + off.x) * (0.5 + off.x));
-        let y = vec3<f32>(0.5 * (0.5 - off.y) * (0.5 - off.y), 0.75 - off.y * off.y, 0.5 * (0.5 + off.y) * (0.5 + off.y));
-        var most = alike(b.y, a, b, c, x, y);
-        let beside = alike(b.z, a, b, c, x, y);
+        let across = vec3<f32>(0.5 * (0.5 - off.x) * (0.5 - off.x), 0.75 - off.x * off.x, 0.5 * (0.5 + off.x) * (0.5 + off.x));
+        let x = sure(a, across) * 0.5 * (0.5 - off.y) * (0.5 - off.y);
+        let y = sure(b, across) * (0.75 - off.y * off.y);
+        let z = sure(c, across) * 0.5 * (0.5 + off.y) * (0.5 + off.y);
+        a &= look_alike;
+        b &= look_alike;
+        c &= look_alike;
+        var most = alike(b.y, a, b, c, x, y, z);
+        let beside = alike(b.z, a, b, c, x, y, z);
         if (beside > most) { most = beside; place = vec2<i32>(near.x, own.y); }
-        let above = alike(c.y, a, b, c, x, y);
+        let above = alike(c.y, a, b, c, x, y, z);
         if (above > most) { most = above; place = vec2<i32>(own.x, near.y); }
-        if (alike(c.z, a, b, c, x, y) > most) { place = near; }
+        if (alike(c.z, a, b, c, x, y, z) > most) { place = near; }
     }
     return textureLoad(skins, place, layer, 0);
 }

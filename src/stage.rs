@@ -828,7 +828,7 @@ mod tests {
         for id in ["mote_hatch", "vireo_coupe", "halden_suv", "linden_saloon", "skarv_gt", "tolvan_box"] {
             let car = crate::car::Model::read(&folder.join(format!("{id}.json"))).unwrap();
             let skin = crate::look::read_skin(&folder.join(format!("{id}.png"))).unwrap();
-            let texel = |i: usize| [skin[i * 4], skin[i * 4 + 1], skin[i * 4 + 2], skin[i * 4 + 3]];
+            let texel = |i: usize| [skin[i * 4], skin[i * 4 + 1], skin[i * 4 + 2], crate::look::skin_code(skin[i * 4 + 3])];
 
             // Square metres of lamps (front left, front right, rear left, rear right) and of glass that looks ahead.
             const N: usize = 12;

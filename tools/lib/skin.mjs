@@ -6,7 +6,7 @@
 // count by that when it draws the edges, and so a straight line is straight again.
 //
 // Alpha is a code, not opacity: 255 plain, 128 body paint, 64 head lamp, 32 tail lamp, 200 a stripe from the works. The three bits are
-// taken off 255 and added to the others. `code` in crates/oc-vehicles reads it the same way: whoever changes one changes the other.
+// taken off 255 and added to the others. `skin_code` in src/look.rs and `skin_key` in the shader read it: whoever changes one changes all.
 import { away, patches } from './outline.mjs';
 
 export const SIZE = 128;

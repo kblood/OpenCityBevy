@@ -875,6 +875,12 @@ const DRAWN: [Layer; Layer::Cars as usize] = [
     Layer::Mural,
 ];
 
+/// The code in the alpha of a vehicle's skin, without its three lowest bits: they say how much of a second colour the texel has, are taken
+/// off 255 and added to the other codes. `Skin` in tools/lib/skin.mjs writes them, `skin_key` in assets/sky/retro.wesl reads them.
+pub fn skin_code(alpha: u8) -> u8 {
+    if alpha >= 248 { 255 } else { alpha & 248 }
+}
+
 /// Half-size copy. Codes in alpha survive because a mip texel is one of its four sources there, and their mean in colour.
 fn halve(from: &[u8], size: usize, pick: bool) -> Vec<u8> {
     let half = size / 2;
@@ -885,9 +891,9 @@ fn halve(from: &[u8], size: usize, pick: bool) -> Vec<u8> {
             let four = [at(0, 0), at(1, 0), at(0, 1), at(1, 1)];
             if pick {
                 // The commonest code wins, ties go to the first; then the mean of the texels that have it.
-                let count = |code: u8| four.iter().filter(|&&i| from[i + 3] == code).count();
-                let code = four.iter().map(|&i| from[i + 3]).max_by_key(|&c| (count(c), c)).unwrap();
-                let same: Vec<usize> = four.into_iter().filter(|&i| from[i + 3] == code).collect();
+                let count = |code: u8| four.iter().filter(|&&i| skin_code(from[i + 3]) == code).count();
+                let code = four.iter().map(|&i| skin_code(from[i + 3])).max_by_key(|&c| (count(c), c)).unwrap();
+                let same: Vec<usize> = four.into_iter().filter(|&i| skin_code(from[i + 3]) == code).collect();
                 for k in 0..3 {
                     out.push((same.iter().map(|&i| from[i + k] as usize).sum::<usize>() / same.len()) as u8);
                 }
@@ -1385,6 +1391,88 @@ mod tests {
         // 0.45 is the most any pane shines.
         assert!(share(most) * 0.45 < 0.7 && (share(low) - 0.75).abs() < 1e-3, "{} {}", share(most), share(low));
         assert!(!low.split_once("c += look.sun_colour").unwrap().0.contains("sky("));
+    }
+
+    /// The windows of the houses over there were dark squares on every bonnet. A vehicle mirrors the street without them.
+    #[test]
+    fn a_vehicle_mirrors_no_windows() {
+        let glass = RETRO.split_once("fn glazing(").unwrap().1.split_once("\n}").unwrap().0;
+        let (before, houses) = glass.split_once("var soft = 5.0;\n    if (still) {").unwrap();
+        let (houses, after) = houses.split_once("\n    }\n").unwrap();
+        assert!(houses.contains("fract(hit.y / 3.2) > 0.45") && houses.contains("hash(floor(hit.xz") && houses.contains("soft = 0.4;"));
+        let every = before.split_once("let hit =").unwrap().1;
+        assert!([every, after].iter().all(|text| ["floor(", "fract(", "hash("].iter().all(|hard| !text.contains(hard))), "{glass}");
+    }
+
+    /// The alpha of a vehicle's skin says what a texel is and how much of a second colour it has. The second never changes the first, and
+    /// the small copies have the first alone.
+    #[test]
+    fn how_sure_a_texel_is_does_not_change_what_it_is() {
+        for (code, all) in [(255, 248..=255), (200, 200..=207), (128, 128..=135), (64, 64..=71), (32, 32..=39)] {
+            assert!(all.into_iter().all(|a: u8| skin_code(a) == code), "{code}");
+        }
+        assert_eq!(skin_code(0), 0, "a curtain has only 0 and 255");
+        let four = [[10, 10, 10, 251], [20, 20, 20, 255], [200, 0, 0, 67], [30, 30, 30, 248]].concat();
+        assert_eq!(halve(&four, 2, true), [20, 20, 20, 255]);
+
+        let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
+        let mut drawn = 0;
+        for folder in ["cars", "vehicles", "army"] {
+            for file in std::fs::read_dir(assets.join(folder)).unwrap().map(|f| f.unwrap().path()) {
+                if file.extension().is_none_or(|e| e != "png") {
+                    continue;
+                }
+                let skin = read_skin(&file).unwrap();
+                let odd = skin.chunks_exact(4).find(|t| ![255, 200, 128, 64, 32].contains(&skin_code(t[3])));
+                assert!(odd.is_none(), "{}: {odd:?}", file.display());
+                drawn += usize::from(skin.chunks_exact(4).any(|t| t[3] != skin_code(t[3])));
+            }
+        }
+        assert!(drawn >= 24, "only {drawn} skins say where an edge goes through a texel");
+    }
+
+    /// What `voted` in the shader does with a slanting edge that `Skin` in tools/lib/skin.mjs has drawn: with the lowest bits of alpha it is a
+    /// line, without them it is a stair.
+    #[test]
+    fn a_slanting_edge_is_a_line() {
+        let voted = RETRO.split_once("fn skin_key(").unwrap().1.split_once("// An eye of a person").unwrap().0;
+        for same in
+            ["key ^ 0x07000000u, key >= 0xf8000000u", "x * (7.0 - vec3<f32>((keys >> ", "vec3<u32>(0xf8ffffffu)", "0.75 - off.x * off.x"]
+        {
+            assert!(voted.contains(same), "{same}");
+        }
+        // How far from the true line the drawn edge gets, in texels.
+        let worst = |rise: f32, bits: bool| {
+            let line = |x: f32| 8.13 + rise * (x - 8.0);
+            let texel = |x: i32, y: i32| {
+                let inside = (0..64).filter(|i| y as f32 + ((i / 8) as f32 + 0.5) / 8.0 > line(x as f32 + ((i % 8) as f32 + 0.5) / 8.0));
+                let share = inside.count() as f32 / 64.0;
+                let lead = (share - 0.5).abs();
+                let doubt = ((1.0 - lead / (0.75 - lead * lead)) * 7.0).round();
+                (share > 0.5, if bits { 1.0 - doubt / 7.0 } else { 1.0 })
+            };
+            let weight = |off: f32| if off.abs() < 0.5 { 0.75 - off * off } else { 0.5 * (1.5 - off.abs()).powi(2) };
+            let mut far = 0.0f32;
+            for (px, py) in (0..80 * 80).map(|i| (4.0 + (i % 80) as f32 * 0.1, 4.03 + (i / 80) as f32 * 0.1)) {
+                let (x, y) = (px as i32, py as i32);
+                let sum: f32 = (0..9)
+                    .map(|i| (x + i % 3 - 1, y + i / 3 - 1))
+                    .map(|(x, y)| {
+                        let (under, sure) = texel(x, y);
+                        let w = weight(px - x as f32 - 0.5) * weight(py - y as f32 - 0.5) * sure;
+                        if under { w } else { -w }
+                    })
+                    .sum();
+                if (sum > 0.0) != (py > line(px)) {
+                    far = far.max((py - line(px)).abs() / (1.0 + rise * rise).sqrt());
+                }
+            }
+            far
+        };
+        for rise in [0.12, 0.3, 0.55, 0.9] {
+            let (with, without) = (worst(rise, true), worst(rise, false));
+            assert!(with < 0.15 && without > 0.3, "{rise}: {with} texels off the line, {without} without the bits");
+        }
     }
 
     /// Leaves look outwards like a ball, all faces from outside, and cost no more than the flat cones they were.
