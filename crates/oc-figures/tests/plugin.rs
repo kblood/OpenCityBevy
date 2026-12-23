@@ -240,10 +240,22 @@ fn who_comes_in_the_cold_is_dressed_for_it() {
     let [late, player, story] = [(Role::Civilian, 1.0), (Role::Player, 2.0), (Role::Story, 3.0)].map(|(role, x)| comes(&mut app, role, x));
     app.world_mut().get_mut::<Person>(early).unwrap().set_changed();
     run(&mut app, 2);
-    assert!(looks(&app, early) == summer, "nobody changes in the street");
+    assert!(looks(&app, early) == summer, "nobody changes before the player's eyes");
     assert!(looks(&app, late) == summer.in_winter_clothes() && looks(&app, late).legs == Legs::Trousers);
     // The story's people are known by what they wear, and the player dresses as they like.
-    assert!(looks(&app, story) == summer && looks(&app, player) == Looks::new(Dress::Player, seed));
+    let same = |app: &App| looks(app, story) == summer && looks(app, player) == Looks::new(Dress::Player, seed);
+    assert!(same(&app));
+    // Behind the player's back who was there already does, and back again when it has thawed.
+    app.world_mut().resource_mut::<View>().forward = Vec3::NEG_Z;
+    run(&mut app, 2);
+    assert!(looks(&app, early) == summer.in_winter_clothes() && same(&app));
+    app.insert_resource(Weather::default());
+    app.world_mut().resource_mut::<View>().forward = Vec3::Z;
+    run(&mut app, 2);
+    assert!(looks(&app, early) == summer.in_winter_clothes() && looks(&app, late) == summer.in_winter_clothes());
+    app.world_mut().resource_mut::<View>().forward = Vec3::NEG_Z;
+    run(&mut app, 2);
+    assert!(looks(&app, early) == summer && looks(&app, late) == summer && same(&app));
 }
 
 #[test]

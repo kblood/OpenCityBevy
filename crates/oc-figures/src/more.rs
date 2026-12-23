@@ -1,5 +1,5 @@
 //! What only some people wear or have: masks, frames, other shoes, beards, tattoos on the arms and trimmings. The player's
-//! wardrobe uses it; everybody else has none of it. `body/more.rs` sews it.
+//! wardrobe uses it; everybody else has none of it but scarf and gloves in the snow. `body/more.rs` sews it.
 
 use crate::sculpt::rgb;
 
@@ -88,6 +88,9 @@ pub struct More {
     pub pockets: bool,
     /// Bib and braces, in the legs' cloth.
     pub bib: bool,
+    /// Wool round the neck, up to the chin, and one end of it down the chest.
+    pub scarf: Option<u32>,
+    pub gloves: Option<u32>,
 }
 
 /// Between two colours.

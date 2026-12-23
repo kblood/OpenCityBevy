@@ -62,7 +62,7 @@ pub struct Drawn {
     target: Option<(Vec3, f64)>,
     /// Came in running clothes, and keeps them on.
     runs: bool,
-    /// Came in the cold, dressed for it. Nobody changes in the street.
+    /// Dressed for the cold. Nobody changes where the player sees it.
     warm: bool,
 }
 
@@ -140,6 +140,7 @@ fn mesh_of(mut b: Batch) -> Mesh {
 type Dressed = (
     Entity,
     Ref<'static, Person>,
+    Option<&'static Body>,
     Option<Ref<'static, Colours>>,
     Option<Ref<'static, FieldDress>>,
     Option<Ref<'static, Wears>>,
@@ -147,18 +148,34 @@ type Dressed = (
     Option<&'static mut Drawn>,
 );
 
-/// A body for everybody new, and new clothes when the seed or the colours change.
-fn dress(mut commands: Commands, mut people: Query<Dressed>, weather: Option<Res<Weather>>) {
+/// So many a frame change for the cold or the thaw; each is a body sewn anew.
+const CHANGES: usize = 2;
+
+/// Out of the picture, a little beside it included, or where a person is a few dots.
+fn unseen(at: Vec3, view: &View) -> bool {
+    let to = at + Vec3::Y - view.eye;
+    let away = to.length();
+    away > FAR || to.dot(view.forward) < 0.35 * away - 1.0
+}
+
+/// A body for everybody new, and new clothes when the seed or the colours change, or when it turns cold or mild and nobody looks.
+fn dress(mut commands: Commands, mut people: Query<Dressed>, weather: Option<Res<Weather>>, view: Res<View>) {
     let cold = weather.is_some_and(|w| w.cold > 0.5);
-    for (entity, person, colours, field, wears, pastime, drawn) in &mut people {
+    let mut left = CHANGES;
+    for (entity, person, body, colours, field, wears, pastime, drawn) in &mut people {
         let other = colours.as_ref().is_some_and(|c| c.is_changed())
             || field.as_ref().is_some_and(|f| f.is_changed())
             || wears.as_ref().is_some_and(|w| w.is_changed());
-        if !person.is_changed() && !other && drawn.is_some() {
+        let changes = left > 0
+            && person.role == Role::Civilian
+            && drawn.as_ref().is_some_and(|d| d.warm != cold)
+            && body.is_some_and(|b| unseen(b.at, &view));
+        if !person.is_changed() && !other && !changes && drawn.is_some() {
             continue;
         }
+        left -= usize::from(changes);
         let runs = drawn.as_ref().map_or(pastime == Some(&Pastime::Jog), |d| d.runs);
-        let warm = drawn.as_ref().map_or(cold && person.role == Role::Civilian, |d| d.warm);
+        let warm = drawn.as_ref().filter(|_| !changes).map_or(cold && person.role == Role::Civilian, |d| d.warm);
         let looks = Looks::new(kind(person.role), person.seed);
         let looks = match (field, colours) {
             _ if let Some(w) = &wears => w.0,
@@ -170,8 +187,14 @@ fn dress(mut commands: Commands, mut people: Query<Dressed>, weather: Option<Res
             _ => looks,
         };
         match drawn {
-            Some(mut drawn) if drawn.figure.looks != looks => drawn.figure.dress(looks),
-            Some(_) => {}
+            Some(mut drawn) => {
+                if changes {
+                    drawn.warm = warm;
+                }
+                if drawn.figure.looks != looks {
+                    drawn.figure.dress(looks);
+                }
+            }
             None => {
                 let figure = Box::new(Figure::new(looks, (person.seed % 1000) as f32 * 0.31));
                 commands.entity(entity).try_insert(Drawn { figure, owed: 0.0, seed: entity.index_u32(), target: None, runs, warm });
