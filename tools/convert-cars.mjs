@@ -8,8 +8,8 @@
 // are ray casts from outside onto the original model. The skin is one small image with a view from the side, from above, from the
 // front and from the back. Each piece of the hull has its place in the view it looks at most, and every texel there has the colour of
 // the original straight under that spot of the hull, so windows, lamps and shut lines meet at the corners. The rays bend with the
-// hull, so each pane then gets its outline drawn anew, without the black seal round it (see `glaze`). It is all CPU work and
-// deterministic: the same file again, byte for byte.
+// hull, so each pane then gets its outline drawn anew, without the black seal round it, and the dark openings lose their fringe (see
+// `glaze`). It is all CPU work and deterministic: the same file again, byte for byte.
 // Skin alpha is a code, not opacity: 255 plain, 128 body paint (tinted per car), 64 head lamp, 32 tail lamp.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -177,6 +177,17 @@ function straightened(loop, tolerance) {
   return [...simplify(turned.slice(0, b + 1), tolerance).slice(0, -1), ...simplify([...turned.slice(b), turned[0]], tolerance).slice(0, -1)];
 }
 
+/** The same patch without bays and noses narrower than about twice `r`: what is there in most of the places round each one. */
+function rounded(patch, w, h, r) {
+  let part = new Float32Array(w * h);
+  for (const i of patch) part[i] = 1;
+  const at = (x, y) => part[Math.max(0, Math.min(h - 1, y)) * w + Math.max(0, Math.min(w - 1, x))];
+  for (const [ox, oy] of [[1, 0], [0, 1], [1, 0], [0, 1]]) {
+    part = part.map((_, i) => { let sum = 0; for (let d = -r; d <= r; d++) sum += at(i % w + ox * d, Math.floor(i / w) + oy * d); return sum / (2 * r + 1); });
+  }
+  return new Set([...part.keys()].filter(i => part[i] > 0.5));
+}
+
 /** Gives every pane one clean outline. The rays that made the picture bend at each edge of the hull, which leaves a pane with a zigzag round
  *  it and with crumbs of its black seal. The seal becomes glass, but for a post between two panes, and then the outline is drawn anew with
  *  straight lines. `k` is the size of a texel in this picture. */
@@ -191,17 +202,33 @@ function glaze(hit, w, h, k) {
   const seen = hit.map(Boolean), all = [...hit], places = test => all.flatMap((t, i) => (t && test(t, i) ? [i] : []));
   spread(all, places(() => true));
   const glass = i => all[i]?.cls === 'glass', reach = 4 * k;
-  const beside = (i, ox, oy) => { for (let d = 1; d <= reach; d++) { const x = i % w + ox * d, y = Math.floor(i / w) + oy * d; if (x < 0 || y < 0 || x >= w || y >= h) return false; if (glass(y * w + x)) return true; } return false; };
-  const seal = new Set(places((t, i) => t.cls === 'trim' && !(beside(i, 1, 0) && beside(i, -1, 0)) && ROUND.some(([x, y]) => beside(i, x, y))));
+  const beside = (cells, i, ox, oy) => { for (let d = 1; d <= reach; d++) { const x = i % w + ox * d, y = Math.floor(i / w) + oy * d; if (x < 0 || y < 0 || x >= w || y >= h) return false; if (cells[y * w + x]?.cls === 'glass') return true; } return false; };
+  // What is black beside a pane; a post has one on its left and one on its right.
+  const fringe = cells => cells.flatMap((t, i) => (t?.cls === 'trim' && !(beside(cells, i, 1, 0) && beside(cells, i, -1, 0)) && ROUND.some(([x, y]) => beside(cells, i, x, y)) ? [i] : []));
+  const seal = new Set(fringe(all));
   const pane = i => glass(i) || seal.has(i), outside = [...all], panes = [];
-  patches(w, h, pane, patch => { for (const i of patch) outside[i] = null; if (patch.length >= 10 * k * k && patch.some(glass)) panes.push([straightened(outline(new Set(patch), w), 1.25 * k), all[patch.find(glass)]]); });
+  patches(w, h, pane, patch => { for (const i of patch) outside[i] = null; if (patch.length >= 10 * k * k && patch.some(glass)) panes.push([straightened(outline(rounded(patch, w, h, 2 * k), w), k), all[patch.find(glass)]]); });
   spread(outside, outside.flatMap((t, i) => (t ? [i] : [])));
-  return hit.map((_, i) => {
-    if (!seen[i]) return null;
+  // The large dark openings of a bumper and a side lose their fringe as well: only what is paint beside them changes.
+  const is = cls => i => outside[i]?.cls === cls, lost = [], dark = [];
+  patches(w, h, is('trim'), patch => {
+    if (patch.length < 30 * k * k || patch.some(i => ROUND.some(([x, y]) => beside(all, i, x, y)))) return;
+    const within = rounded(patch, w, h, 2 * k), of = outside[patch[0]];
+    lost.push(...patch.filter(i => !within.has(i)));
+    dark.push(...[...within].filter(is('paint')).map(i => [i, of]));
+  });
+  const paint = outside.map(t => (t?.cls === 'paint' ? t : null));
+  spread(paint, paint.flatMap((t, i) => (t ? [i] : [])));
+  for (const i of lost) outside[i] = paint[i] ?? outside[i];
+  for (const [i, of] of dark) outside[i] = of;
+  const made = hit.map((_, i) => {
     const x = i % w + 0.5, y = Math.floor(i / w) + 0.5;
     const within = ([loop]) => loop.reduce((is, a, n) => { const b = loop.at(n - 1); return a[1] > y !== b[1] > y && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0] ? !is : is; }, false);
     return panes.find(within)?.[1] ?? outside[i];
   });
+  // The panes have round corners now: a post ends where they do.
+  for (const i of fringe(made)) made[i] = paint[i] ?? made[i];
+  return made.map((t, i) => (seen[i] ? t : null));
 }
 
 function convert(id, source, data) {
