@@ -380,7 +380,7 @@ fn picture(uv: vec2<f32>) -> vec4<f32> {
 // Smoke, shine and marks let through what lies behind them. Where the card blends them (`look.grid.w`, only what `SkyMaterial::soft`
 // draws) each covers every pixel by its share; else it covers that share of the pixels, and the rest are left out.
 fn left_out(cover: f32, threshold: f32) -> bool {
-    return select(threshold > cover, cover < 0.004, look.grid.w > 0.5);
+    return select(threshold > cover, (cover < 0.004), (look.grid.w > 0.5));
 }
 fn sheer(c: vec3<f32>, cover: f32, threshold: f32) -> vec4<f32> {
     return vec4<f32>(finish(c, threshold).rgb, select(1.0, min(cover, 1.0), look.grid.w > 0.5));

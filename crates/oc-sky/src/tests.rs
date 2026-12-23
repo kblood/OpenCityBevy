@@ -379,7 +379,7 @@ fn what_is_blended_is_drawn_from_the_back_and_marks_first() {
     // Every branch that lets something through asks the same two functions, and what the card blends is only what moves.
     let body = SKY.split_once("@fragment").unwrap().1;
     assert_eq!((body.matches("if (left_out(").count(), body.matches("return sheer(").count()), (4, 4));
-    assert!(SKY.contains("select(threshold > cover, cover < 0.004, look.grid.w > 0.5)"));
+    assert!(SKY.contains("select(threshold > cover, (cover < 0.004), (look.grid.w > 0.5))"));
 }
 
 #[test]
