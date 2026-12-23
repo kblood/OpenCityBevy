@@ -2115,7 +2115,7 @@ fn act(
             done = Some(true);
         }
         "weather" => {
-            // Snow that comes at once lies there already; with some seconds one sees it come.
+            // Snow at once lies there already, and other weather at once finds none; with some seconds one sees it come and go.
             send.sky.write(SkyOrder { hour: None, weather: Some(word(1).into()), seconds: number(2, 0.0) });
             done = Some(true);
         }

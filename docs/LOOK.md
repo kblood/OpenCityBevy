@@ -48,11 +48,17 @@ Bounds of the work each frame on the CPU: `wheels` runs seven times a second for
 at most 16 things within 48 m on the ground, the nearest three every frame and a quarter of the others. `winter` runs ten times a second
 and only in the cold, for the seven nearest people and the three nearest cars; the marks they leave are drawn within 30 and 80 m.
 
+Snow is nearly white, so by day a lamp or a shop window throws less than half as much light on it as on paving, and what comes near to
+white is bent off below it (`not_burnt()` in retro.wesl and water.wesl): under a lamp and in the sun its shapes stay to be seen. Breath
+is as white as the flakes (`MIST` in sky.wesl); lit like smoke it was darker than the snow behind it.
+
 At night light brighter than 1 is toned down, so that lamps and torches on one spot do not burn the paving out. The dark under a thing
 that moves comes after that: before it, a street lamp took it away again.
 
-Without snow a pixel pays one comparison for it. Where it lies, a pixel that looks up reads one texel more and at most two noises, and
-does without the meadow, the puddles and the mirror of a wet street, which it covers.
+Without snow a pixel pays one comparison for it. Where it lies, a pixel that looks up reads one texel more and at most two noises, none
+where it lies thick on roofs, grass and pavements, and does without the wear of the paving, the meadow, the puddles and the mirror of a
+wet street, which it covers. `scripts/play/snow-cost.txt` measures it. The first run said 0.4 ms more in falling snow and 0.8 ms more in
+lying snow, but also 0.3 ms more in Low, where it is one texel: one run cannot tell that. Since then the script takes turns.
 
 Light that lies on the picture as dots (`CONE`, `HALO`, the streaks of a wet street) goes through one rule, `melted()`: more dots, each
 less bright, with the same sum. Without blending a few full dots look like a grid.

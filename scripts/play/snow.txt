@@ -1,6 +1,6 @@
-# Snow: how it comes, the same street white, footprints, wheel tracks and breath, roofs from above under a clear sky, the edge of a
-# roof with bare ground below it, the beach, and the road when it melts. It is ordered here; by itself it comes seldom, or never when
-# "Snow" is off in the settings. About two and a half minutes.
+# Snow: how it comes, the same street white, footprints, wheel tracks and breath, strangers in winter clothes from close by, roofs from
+# above under a clear sky, the edge of a roof with bare ground below it, the beach, and the road when it melts. It is ordered here; by
+# itself it comes seldom, or never when "Snow" is off in the settings. About two and a half minutes.
 #   node scripts/smoke.mjs --play scripts/play/snow.txt --limit 240 --out test-results/snow
 wait 2
 tap backspace 3
@@ -34,7 +34,7 @@ wait 1
 hold w 5
 turn 180 0.35
 shot snow-05-footprints
-# Somebody who stands breathes out every 2.6 seconds, and one sees it for one.
+# Somebody who stands breathes out every 2.6 seconds, and one sees it for one: in one of the three at least.
 turn 90 0.05
 wait 1
 shot snow-06-breath-1
@@ -43,7 +43,31 @@ shot snow-06-breath-2
 wait 0.8
 shot snow-06-breath-3
 
-# ---- a car leaves two tracks and slides longer than on a dry road; people who came meanwhile wear coats and hats
+# ---- five strangers who came in the cold, from close by and through the player's own eyes: coats, jackets, hoods or wool, long
+# trousers, no sun hat, and breath before one or another of them
+place 73 76 0
+set person 71.1 78.7 180
+set person 72.05 78.5 180
+set person 73 78.4 180
+set person 73.95 78.5 180
+set person 74.9 78.7 180
+tap z
+reads 3 WIDE VIEW
+tap z
+reads 3 FIRST PERSON
+turn 0 0.02
+wait 1
+shot snow-06-winter-clothes-1
+wait 0.6
+shot snow-06-winter-clothes-2
+wait 0.6
+shot snow-06-winter-clothes-3
+tap z
+reads 3 CLOSE VIEW
+sweep
+
+# ---- a car leaves two tracks and slides longer than on a dry road; whoever was in the city before the snow and out of sight has
+# changed by now, too: nobody in a skirt, in shorts or with a sun hat
 place 153 60 0
 steal parked
 stars 0
