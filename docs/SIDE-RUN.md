@@ -6,8 +6,8 @@ The second point of 0.7 in [ROADMAP.md](ROADMAP.md). The main missions are in [S
 (no `place`, `put`, `hop` or `bring`). "With places" is an older one that also gets paid, but is set down before some goals: it shows
 that the goals work, not that the ways between them can be done in time.
 
-**Now:** 21 of 30 errands and 1 of 25 side stories have a script by the keys. The table says that a script exists. Whether it
-has won is in the results of the last smoke; those of the first two batches below have not run yet.
+**Now:** all 30 errands and 1 of 25 side stories have a script by the keys. The table says that a script exists. Whether it
+has won is in the results of the last smoke; those of the first three batches below have not run yet.
 
 ## Errands
 
@@ -19,8 +19,8 @@ has won is in the results of the last smoke; those of the first two batches belo
 | Ingrith | Night Round | `end-night-round` | - |
 | Ingrith | One Look at the Sea | `end-one-look-at-the-sea` | `people-ingrith` |
 | Juno | Deep End | `end-deep-end` | - |
-| Juno | Buoy, Oh Buoy | - | - |
-| Juno | Whose Bay | - | - |
+| Juno | Buoy, Oh Buoy | `end-buoy-and-bay` | - |
+| Juno | Whose Bay | `end-buoy-and-bay` | - |
 | Sunniva | A Hundred and Nine Steps | `end-a-hundred-and-nine-steps` | `people-sunniva` |
 | Sunniva | Fog Duty | `end-fog-duty` | - |
 | Pell | Deepest Sympathies | `end-pell-papers` | `people-pell` |
@@ -31,18 +31,18 @@ has won is in the results of the last smoke; those of the first two batches belo
 | Emeric | Return to Sender | `end-return-to-sender` | - |
 | Emeric | The Hedge Treaty | `end-measure-and-hedge` | `people-emeric` |
 | Osric | Umbrella No. 114 | `end-umbrella-114` | `people-osric` |
-| Osric | The Man Who Loses Things | - | - |
+| Osric | The Man Who Loses Things | `end-the-man-who-loses-things` | - |
 | Osric | Left Luggage | `end-left-luggage` | - |
 | Amadou | Frogs, Approximately | `end-frogs-approximately` | - |
-| Amadou | Boots in the Reeds | - | `people-amadou` |
-| Amadou | The Ninth | - | - |
+| Amadou | Boots in the Reeds | `end-boots-and-ninth` | `people-amadou` |
+| Amadou | The Ninth | `end-boots-and-ninth` | - |
 | Barnaby | Loose Ends | `end-loose-ends` | `people-barnaby` |
-| Barnaby | The Bell | - | - |
-| Barnaby | What the Nephew Owes | - | - |
+| Barnaby | The Bell | `end-the-bell` | - |
+| Barnaby | What the Nephew Owes | `end-what-the-nephew-owes` | - |
 | Dolores | The Ghost of Number Four | `end-ghost-of-number-four` | `people-dolores` |
-| Dolores | Check-out | - | - |
+| Dolores | Check-out | `end-check-out` | - |
 | Mina | If It Rattles | `end-if-it-rattles` | `people-mina` |
-| Mina | Both Feet | - | - |
+| Mina | Both Feet | `end-both-feet` | - |
 
 ## Side stories and robberies
 
@@ -98,7 +98,38 @@ They have no end like a mission: one round, one fare or one sale is the whole of
    Hundred and Nine Steps, Fog Duty, A Good Likeness, Deepest Sympathies and Stop Press.
 2. Errands with an old script or none that can be done early: Short Measure, Umbrella No. 114, If It Rattles, Loose Ends, Frogs
    Approximately, The Ghost of Number Four, The Hedge Treaty, One Look at the Sea, and Corner Courier.
-3. The other errands. 4. Quill, Vesper and Moor. 5. Thwaite, Brannock and Crane. 6. The jobs.
+3. The other errands: Buoy, Oh Buoy, Whose Bay, The Man Who Loses Things, Boots in the Reeds, The Ninth, The Bell, What the Nephew
+   Owes, Check-out and Both Feet.
+
+The next ones wait for the first plays of these three: 4. Quill, Vesper and Moor. 5. Thwaite, Brannock and Crane. 6. The jobs.
+
+## The side stories, read and not played
+
+All 24 without a script by the keys were read against the rules, the roads and the walls. None is plainly unwinnable, so nothing has been
+changed yet. What looks doubtful, worst first; the times are reckoned, not measured:
+
+| Mission | Doubt | What would settle or mend it |
+|---|---|---|
+| Opening Day | Tove has to be kept alive for 40 s against three who start only 20 to 28 m away, on two sides. Somebody guarded takes a blow in full: three of the bat, about four seconds, and it is lost. They turn on the player only once they are hurt | A play. If lost: let the third come later, or from farther off |
+| Curtain | The same with Ottoline: 35 s, from 44, 43 and 24 m | The same |
+| A Light and Somebody | The same with Halvard: 30 s, from 32 to 37 m, a pair on one side and one on the other | The same |
+| Second Chair | "Drive Gus across Midrise" has 90 s. The 515 m take 79 s by the rule for limits, and the walk to the hatch and his getting in come out of the same clock: about 87 s | 110 s |
+| Three Tiers, Hired Hands | Runners on foot make 3.9 m/s, the player 4.55. A start of 10 to 14 m takes 60 to 100 m to make up, of a way of about 150. Who waits a few seconds has lost. The last leg of the groom and one of Ines's brush walls | A play. If lost: a longer way round for the runner |
+| The Way Home | 95 s for 582 m, and 88 by the rule. It is meant as a race, in a sports car | A play |
+| Dead Weight | The wages car starts 45 m ahead while one still has to get into the Linden. It is lost at 150 m | A play. If lost: it leaves when the player drives |
+| Second-Hand Brass | The dealer's round brushes walls at two places, and what one takes lies 7 m from a van. Whoever crouches is seen from 8 m only, so it can be done | A play, to see that the dealer does not stick |
+| Curtain | The straight way of the two walkers runs through two walls; they have to find a way round | The same play |
+| Proof | 100 s, and 80 by the rule: enough, but not generous, with a van that must keep 60 % of its shape | A play |
+
+What the texts get wrong:
+
+| Mission | Text | Against it |
+|---|---|---|
+| Nothing to Keep, The Night Boat | "There's no lighthouse", and "Port Wren has a lighthouse keeper again" | Gannet Light stands in the bay, and Sunniva keeps it. The joke still holds if Remy says that the lighthouse has a keeper already, and that it is not him |
+| Time Served | "The judge's Halden" | The judge says that she does not drive |
+
+Read without a doubt: Contempt of Kerb, Dead Centre, A Speaking Part, Light Winds, A Pinch of Salt, Partly True, Bread and Water, Contents
+Insured, House Contents, Flight Plan and Soft Landing.
 
 ## What was found and mended
 
@@ -117,6 +148,8 @@ They have no end like a mission: one round, one fare or one sale is the whole of
 | If It Rattles | The crate "behind the pumps, down the road" stands before the shop, across the road | The goal and Mina say so |
 | Umbrella No. 114 | Two umbrellas leant round the corner from the shelters: who waited in the shelter, where the note sends them, found nothing | At the end of each shelter, and in reach from inside it |
 | Frogs, Approximately | "Take a picture of the frogs": there were none | Four on the leaves beside the boardwalk, and a leaf |
+| The Bell | The old ferry on the bed of the bay was not there: one dived to a ring on bare sand | A wreck with a wheelhouse, a door and the bell, while the errand lasts |
+| Check-out | Mr Pike looked straight at the stairs one has to come up, and heard the first step | He stands before the door of number four, with his back to the yard |
 
 That nobody stands indoors is a test for all of them now: `errands_and_side_stories_are_out_of_doors` in `src/join/rooms.rs` holds every
 place of the errands and side stories, everybody's day, and what quests leave in the street against the rooms of the city.
