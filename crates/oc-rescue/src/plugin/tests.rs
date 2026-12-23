@@ -801,6 +801,59 @@ fn medics_run_a_long_way_when_their_ambulance_is_stuck() {
     }
 }
 
+/// The ambulance comes to a stand in the street here, between cars so many metres before it and behind it, and is to pull over.
+fn stuck_at(g: &mut Game, x: f32, cars: &[f32]) -> Vec<Entity> {
+    g.body(Role::Civilian, 45.0, -93.0);
+    g.put(Role::Civilian, 52.0, -90.0);
+    from_the_west(g, Need::Medic);
+    let me = g.me;
+    let world = g.app.world_mut();
+    let mut vans = world.query_filtered::<&mut Body, With<Unit>>();
+    let mut body = vans.single_mut(world).unwrap();
+    body.at.x = x;
+    let mut others = vec![];
+    for far in cars {
+        let half = Vec2::new(0.95, 2.2);
+        let auto = car("mote_hatch", TRAFFIC, Keeper::Civilian, Vec3::new(x + far, 0.0, -98.0), EAST, half, 1.0, Motion::Guided);
+        let auto = world.spawn(auto).id();
+        world.get_mut::<Vehicle>(auto).unwrap().seats[0] = Some(me);
+        others.push(auto);
+    }
+    // It looks for its way from there.
+    g.run(0.2);
+    let world = g.app.world_mut();
+    let now = world.resource::<Clock>().seconds;
+    let mut units = world.query::<&mut Unit>();
+    let mut unit = units.single_mut(world).unwrap();
+    assert!(unit.go.path.length() > 100.0 && unit.duty == Duty::Go);
+    unit.go.give_up();
+    (unit.aside, unit.park, unit.park_at) = (Some(now), None, now);
+    others
+}
+
+/// It stood across the end of a street for a minute while its crew was away. The lanes of this one begin at -90.
+#[test]
+fn an_ambulance_that_is_stuck_in_a_junction_drives_out_of_it_first() {
+    let mut g = Game::new();
+    let cars = stuck_at(&mut g, -95.0, &[5.2, -6.5]);
+    g.run(4.0);
+    assert!(!g.works(), "in the junction: {:?}", van(&mut g));
+    g.app.world_mut().despawn(cars[0]);
+    assert!(g.until(25.0, Game::works), "{:?}", van(&mut g));
+    let at = van(&mut g).at;
+    // Far enough into the street for others to turn in behind it.
+    assert!(at.x > -78.0 && (at.z + 98.0).abs() < 3.0, "{at}");
+}
+
+#[test]
+fn nor_does_it_back_into_one() {
+    let mut g = Game::new();
+    stuck_at(&mut g, -84.0, &[8.0]);
+    assert!(g.until(13.0, Game::works), "{:?}", van(&mut g));
+    let at = van(&mut g).at;
+    assert!(at.x > -87.8, "{at}");
+}
+
 fn stretcher(g: &mut Game) -> Option<(Vec2, bool)> {
     let world = g.app.world_mut();
     world.query::<(&Body, &Stretcher)>().iter(world).map(|(b, s)| (flat(b.at), s.loaded)).next()

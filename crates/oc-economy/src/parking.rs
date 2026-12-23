@@ -3,6 +3,7 @@
 
 use crate::{between, chance, dealer};
 use glam::Vec2;
+use oc_city::fill;
 use std::sync::LazyLock;
 
 pub const SEED: u32 = 20_261_219;
@@ -21,6 +22,8 @@ pub enum Kind {
     Kerb,
     Driveway,
     Lot,
+    /// At the kerb before the gate of a piece of ground, see [`before_a_gate`]. Nobody parks there.
+    Gate,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum District {
@@ -39,7 +42,27 @@ pub struct Slot {
 }
 
 /// Every parking place of the city: see `assets/economy/PROVENANCE.md`.
-pub static SLOTS: LazyLock<Vec<Slot>> = LazyLock::new(|| read(include_str!("../../../assets/economy/parking.txt")));
+///
+/// Which car stands in a place follows from its number, so the places before the gates keep theirs and stay empty.
+pub static SLOTS: LazyLock<Vec<Slot>> = LazyLock::new(|| {
+    let mut slots = read(include_str!("../../../assets/economy/parking.txt"));
+    let gates: Vec<_> = fill::lots().into_iter().filter(|l| l.drive > 0.0).collect();
+    for s in slots.iter_mut().filter(|s| s.kind == Kind::Kerb && gates.iter().any(|g| before_a_gate(g, s.at))) {
+        s.kind = Kind::Gate;
+    }
+    slots
+});
+
+/// So far from the middle of a gate the kerb on its side of the street is kept free: half the gate, half of the longest car that
+/// parks, and a little over two metres for one that turns.
+const GATE_FREE: f32 = fill::GATE / 2.0 + 2.8 + 2.2;
+
+/// A car whose middle is there would stand in the way of those who drive through the gate of this piece of ground.
+pub fn before_a_gate(lot: &fill::Lot, at: Vec2) -> bool {
+    let [aside, out] = lot.before(at.into());
+    // The pavement is 4 m wide and the parked cars stand beside it; what comes after 8 m is on the other side of the street.
+    lot.drive > 0.0 && aside.abs() < GATE_FREE && (0.0..lot.drive + 8.0).contains(&out)
+}
 
 /// One place a line: x and z in centimetres, yaw in thousandths, kind, district. Lines that make no sense are left out.
 pub fn read(text: &str) -> Vec<Slot> {
@@ -70,6 +93,7 @@ fn curve(table: &[f32; 7], hour: f32) -> f32 {
 /// The share of such places taken at an hour.
 pub fn rate(kind: Kind, district: District, hour: f32) -> f32 {
     let base = match (kind, district) {
+        (Kind::Gate, _) => 0.0,
         (Kind::Driveway, _) => 0.62,
         (Kind::Lot, _) => 0.58,
         (_, District::Downtown) => 0.72,

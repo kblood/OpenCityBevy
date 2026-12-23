@@ -214,7 +214,8 @@ fn crew(p: &mut Police, pilot: &mut Pilot, me: Entity, mark: &Mark, stars: u8, o
     let far = pilot.heli.at.distance(target);
     let mut others = p.folk.iter().filter(|f| f.who != mark.who && !f.dead && (f.car.is_none() || f.car != mark.car));
     let clear = far < 95.0 && others.all(|f| f.at.distance(mark.at) > BESIDE);
-    let may = stars >= heli::GUNS_FROM && !calm && hold_back(&p.fronts, flat(pilot.heli.at), flat(mark.at)).is_none();
+    let burns = mark.car.and_then(|c| p.car(c)).is_some_and(|c| c.burns);
+    let may = stars >= heli::GUNS_FROM && !calm && !burns && hold_back(&p.fronts, flat(pilot.heli.at), flat(mark.at)).is_none();
     match pilot.gunner.think(now, may, sees, clear) {
         Gun::Warn => {
             pilot.next_hail = now + HAIL;

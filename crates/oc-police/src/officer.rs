@@ -14,6 +14,9 @@ pub const ORDER_RANGE: f32 = 12.0;
 pub const WARNING: f64 = 5.0;
 /// Shooting officers keep this far away.
 pub const ENGAGE_RANGE: f32 = 20.0;
+/// So far they stay from a car on fire, and what they call to whoever sits in it.
+pub const FIRE_RANGE: f32 = 12.0;
+pub const BURNS: &str = "Get out, it is burning!";
 /// Faster than this on foot, or in a car, is running from an order.
 const FLEE: (f32, f32) = (2.6, 3.0);
 pub const GRAB_RANGE: f32 = 1.25;
@@ -61,6 +64,8 @@ pub struct Sense {
     pub speed: f32,
     /// Hands up, or cuffed: nobody shoots.
     pub gave_up: bool,
+    /// Sits in a car on fire: nobody shoots at it or goes near it.
+    pub burns: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -124,9 +129,13 @@ impl Brain {
         }
         let watched = self.seen_since.map_or(0.0, |t| s.now - t);
         let ready = s.sees && watched >= REACTION;
-        let can_cuff = s.gave_up || (!s.fighting && !(s.armed && s.aiming) && (!s.driving || s.speed < CAR_STOPPED));
+        let can_cuff = !s.burns && (s.gave_up || (!s.fighting && !(s.armed && s.aiming) && (!s.driving || s.speed < CAR_STOPPED)));
         let mut plan = Plan { close_to: Some(0.0), ..Plan::default() };
         let (line, shoot) = match stance {
+            _ if s.burns => {
+                plan.close_to = Some(FIRE_RANGE);
+                (BURNS, false)
+            }
             _ if s.gave_up => {
                 plan.drawn = stance != Stance::Arrest && ready;
                 plan.aim = plan.drawn;
@@ -263,6 +272,7 @@ mod tests {
         assert!(run(20.0, Sense { stars: 1, hostile: true, ..s }).0 > 0, "an attacked force shoots");
         assert_eq!(run(20.0, Sense { stars: 5, clear_shot: false, ..s }).0, 0, "not through a wall or a colleague");
         assert_eq!(run(20.0, Sense { stars: 5, gave_up: true, ..s }).0, 0, "not at raised hands");
+        assert_eq!(run(20.0, Sense { stars: 5, burns: true, ..s }).0, 0, "nor into a fire");
     }
 
     #[test]
@@ -273,6 +283,7 @@ mod tests {
         assert!(!run(1.0, Sense { fighting: true, ..s }).2);
         assert!(!run(1.0, Sense { driving: true, speed: 5.0, ..s }).2);
         assert!(run(1.0, Sense { stars: 4, gave_up: true, armed: true, ..s }).2);
+        assert!(!run(1.0, Sense { driving: true, burns: true, gave_up: true, ..s }).2, "not out of a fire");
     }
 
     #[test]

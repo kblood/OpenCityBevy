@@ -87,7 +87,13 @@ pub fn steer(side: Side, me: &Plan, speed: f32, suspect: &Plan, velocity: Vec2, 
     let from = me.at - suspect.at;
     let (mine, beside) = (from.dot(f), from.dot(r));
     // Whoever goes ahead comes past on the left and turns in only when clear of its nose.
-    let lane = if side == Side::Ahead && mine < long + 0.8 { -wide - GAP.1 - 0.3 } else { across };
+    let past = wide + GAP.1 + 0.3;
+    let lane = match side {
+        Side::Ahead if mine < long + 0.8 => -past,
+        // Whoever has to fall in behind but is still beside or before it lets it by first, and turns in only when clear of its tail.
+        Side::Behind if !push && mine > -long - 0.8 => past.copysign(if beside > wide * 0.5 { 1.0 } else { -1.0 }),
+        _ => across,
+    };
     let missing = along - mine;
     let mut want = going + (missing * 0.8).clamp(-4.0, 8.0);
     if push {
@@ -278,6 +284,15 @@ mod tests {
         assert!((front - Vec2::new(0.0, 7.8)).length() < 1.0, "{front}");
         let (behind, _) = drive(Side::Behind, Vec2::new(0.0, -25.0), 15.0);
         assert!((behind - Vec2::new(0.0, -7.8)).length() < 1.2, "{behind}");
+    }
+
+    #[test]
+    fn whoever_is_still_beside_or_before_the_suspect_lets_them_pass_and_then_falls_in_behind() {
+        // To the left is where x grows. The last two come from half in the lane, further on.
+        for from in [Vec2::new(2.7, 0.0), Vec2::new(-2.7, 1.0), Vec2::new(2.4, 6.0), Vec2::new(1.4, 14.0), Vec2::new(-1.4, 14.0)] {
+            let (behind, _) = drive(Side::Behind, from, 15.0);
+            assert!((behind - Vec2::new(0.0, -7.8)).length() < 1.2, "{behind} from {from}");
+        }
     }
 
     #[test]

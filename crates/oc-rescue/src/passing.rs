@@ -54,10 +54,12 @@ pub struct Stood {
     pub elsewhere: u32,
     /// The longest anybody waited.
     pub longest: f64,
+    /// Seconds with any car near it: without one this says nothing about the lane.
+    pub about: f64,
 }
 impl Stood {
     pub fn new(van: Plan, now: f64) -> Stood {
-        Stood { van, since: now, now, behind: vec![], past: 0, waited: 0, elsewhere: 0, longest: 0.0 }
+        Stood { van, since: now, now, behind: vec![], past: 0, waited: 0, elsewhere: 0, longest: 0.0, about: 0.0 }
     }
 
     /// Called a few times a second with every car that is driven, but for the vehicle itself.
@@ -74,6 +76,9 @@ impl Stood {
             *elsewhere += u32::from(!here && b.shut);
             here
         });
+        if !seen.is_empty() {
+            self.about += dt;
+        }
         let mut news = vec![];
         for &(car, q) in &seen {
             let who = car.who;
@@ -188,8 +193,10 @@ mod tests {
             assert!((gap - if who == 1 { 2.0 } else { 9.0 }).abs() < 0.01, "{gap}");
         }
         assert_eq!((s.waited, s.longest), (2, 20.0));
-        // One turns round and is gone.
+        // One turns round and is gone, and then the other.
         s.step(20.5, [car(1, 0.0, -7.35, 0.0)]);
         assert_eq!((s.past, s.elsewhere), (0, 1));
+        s.step(21.0, []);
+        assert_eq!((s.elsewhere, s.about), (2, 20.5));
     }
 }
