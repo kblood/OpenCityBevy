@@ -351,15 +351,15 @@ mod tests {
         // Each system by itself: the only one of a crate has used all of it.
         let (slow, quick) = (&rows[0], rows.iter().find(|r| r["crate"] == "quick").unwrap());
         assert!(slow["each"][0][0] == 1 && quick["each"].as_array().unwrap().len() == 3, "{report:#}");
-        // But for the two clocks, which a busy computer may interrupt between one another.
-        let (alone, all) = (slow["each"][0][1].as_f64().unwrap(), slow["ms"]["average"].as_f64().unwrap());
-        assert!((alone - all).abs() < all * 0.1, "{report:#}");
+        let off = slow["each"][0][1].as_f64().unwrap() - slow["ms"]["average"].as_f64().unwrap();
+        assert!(off.abs() < 0.005, "{report:#}");
         let slowest = report["slowestFrames"].as_array().unwrap();
         assert!(slowest.len() == 2 && slowest[0]["most"][0][0] == "slow", "{report:#}");
         // All of them in one list, with the worst frame of each.
         let dearest = &report["systems"][0];
         assert!(dearest[0] == "slow" && dearest[1] == 1, "{report:#}");
-        assert!(dearest[3].as_f64().unwrap() >= dearest[2].as_f64().unwrap() && dearest[4].as_f64().unwrap() >= 2.0, "{report:#}");
+        // The worst is told to a thousandth, the average finer: of frames that all took as long it may look the longer one.
+        assert!(dearest[3].as_f64().unwrap() > dearest[2].as_f64().unwrap() - 0.001 && dearest[4].as_f64().unwrap() >= 2.0, "{report:#}");
         // The next report begins anew, the worst included.
         app.world_mut().resource_mut::<Timetable>().close(9.0, true);
         let report = app.world_mut().resource_mut::<Timetable>().report();
