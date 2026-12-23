@@ -16,7 +16,7 @@
   "start": [-300.0, 410.0],
   "people": {
     "gus": { "name": "Gus", "seed": 6217, "at": [-303.0, 410.0], "yaw": 1.5708, "does": "waits" },
-    "dot": { "name": "Dot", "seed": 6302, "at": [-196.0, 222.0], "yaw": -1.5708, "does": "waits", "from": 2 }
+    "dot": { "name": "Dot", "seed": 6302, "at": [-197.5, 195.0], "yaw": -1.5708, "does": "waits", "from": 1 }
   },
   "cars": {
     "hatch": { "name": "Gus's hatchback", "model": "mote_hatch", "paint": "#d6cf4c", "at": [-309.0, 416.7], "yaw": -1.5708, "spare": true }

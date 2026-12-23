@@ -52,6 +52,7 @@ pub struct Stage<'w, 's> {
     pub bodies: Query<'w, 's, Bodies>,
     pub vehicles: Query<'w, 's, &'static mut Vehicle>,
     pub off_road: Query<'w, 's, &'static OffRoad>,
+    pub motions: Query<'w, 's, &'static Motion>,
     pub limbs: Query<'w, 's, (&'static mut Walk, &'static mut Act)>,
     pub pedals: Query<'w, 's, &'static mut Pedals>,
     pub player: Query<'w, 's, Entity, With<Player>>,
@@ -116,6 +117,9 @@ impl Hero {
 
 pub const GOAL: u32 = 0xf2_c1_4e;
 pub const START: u32 = 0x5e_b8_ff;
+
+/// Who the cars belong to that stand parked all over the city.
+pub const PARKED: &str = "economy";
 
 impl Stage<'_, '_> {
     pub fn now(&self) -> f64 {
@@ -251,6 +255,13 @@ impl Stage<'_, '_> {
     /// A car stands within `metres` of this place.
     pub fn car_near(&self, p: Vec2, metres: f32) -> bool {
         self.vehicles_at().any(|(_, at)| at.distance(p) < metres)
+    }
+    /// One of the city's parked cars, which nobody has touched.
+    pub fn parked(&self, car: Entity) -> bool {
+        let untouched = |v: &Vehicle| v.keeper == Keeper::Civilian && v.seats.iter().all(Option::is_none);
+        self.bodies.get(car).is_ok_and(|b| b.5.is_some_and(|o| o.0 == PARKED))
+            && self.motions.get(car).is_ok_and(|m| *m == Motion::Still)
+            && self.vehicles.get(car).is_ok_and(untouched)
     }
     pub fn vehicles_at(&self) -> impl Iterator<Item = (Entity, Vec2)> {
         self.bodies.iter().filter(|b| b.2.is_none() && self.vehicles.contains(b.0)).map(|b| (b.0, flat(b.1.at)))

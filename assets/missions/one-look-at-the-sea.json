@@ -12,7 +12,7 @@
     "ingrith": { "name": "Ingrith", "seed": 7701, "at": [36.0, 24.0], "yaw": 3.1416, "does": "waits" },
     "bram": { "name": "Bram", "seed": 7426, "at": [22.0, 28.0], "yaw": 0.0, "does": "watches", "from": 1 },
     "casimir": { "name": "Casimir", "seed": 7762, "at": [46.0, 26.0], "yaw": 3.1416, "does": "waits", "from": 1 },
-    "marguerite": { "name": "Marguerite", "seed": 7819, "at": [606.0, 250.0], "yaw": -1.5708, "does": "waits", "from": 5 }
+    "marguerite": { "name": "Marguerite", "seed": 7819, "at": [606.0, 240.0], "yaw": -1.5708, "does": "waits", "from": 5 }
   },
   "cars": {
     "sedan": { "name": "Ingrith's own car", "model": "merrow_sedan", "paint": "#5f7f9a", "at": [30.0, 10.9], "yaw": 1.5708 }
@@ -32,7 +32,7 @@
     { "goal": "lead", "who": ["casimir"], "to": [33.0, 14.5], "radius": 6.0, "text": "Fetch Casimir, and walk him to Ingrith's car.",
       "says": ["Casimir: Are we escaping? I've put on my good slippers."] },
     { "goal": "enter", "car": "sedan", "needs": ["casimir"], "text": "Get into Ingrith's car. Casimir sits in front." },
-    { "goal": "go", "car": "sedan", "to": [599.4, 248.0], "radius": 12.0, "needs": ["casimir"], "limit": 150.0,
+    { "goal": "go", "car": "sedan", "to": [602.0, 235.0], "radius": 8.0, "needs": ["casimir"], "limit": 150.0,
       "text": "Drive Casimir to the quay while there's still light on the water.",
       "says": [
         "Casimir: That engine wants oil. No, don't stop! It can want it for another hour.",

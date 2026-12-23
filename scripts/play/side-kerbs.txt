@@ -1,0 +1,54 @@
+# Where the player stops at the kerb, not where roads cross: Neri's rendezvous, and Gus and his brother's crossing.
+wait 2
+tap backspace 3
+weather clear
+hour 14
+guard
+unseen
+mission last-address
+wait 1
+tap e
+reach 40 follow neri
+onto 60 behind the wheel
+# At the kerb between parked cars, not where the roads cross.
+shot kerbs-halden
+# Into the one the map marks: others of its kind may be parked closer.
+onto 60 stay alive
+reach 40 put distance
+# Right at the mark (it counts within 18 m of it), far from the rival.
+bring 596 14 0
+onto 60 lose the police
+stars 0
+reach 20 rendezvous
+bring 596 290 0
+onto 60 hear neri out
+shot kerbs-rendezvous
+state
+tap e
+won 60
+wait 2
+out
+# The bags from the apron as in side-wages, then Gus.
+mission dead-weight flight-plan/apron second-chair/gus soft-landing/road
+wait 2
+onto 60 four bags
+place -835 -38 0
+wait 1
+behind -828 -22 90
+reach 20 lose the other half
+stars 0
+reach 20 fetch gus
+place -728 -16 180
+board linden_saloon 40
+bring -589.1 -200 180
+onto 60 drive gus to the kerb
+hold space 3
+face -583.3 1.5 -271 1
+shot kerbs-gus
+wait 5
+state
+bring -595.5 -235 0
+wait 1
+onto 60 white van
+shot kerbs-brother
+state

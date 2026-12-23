@@ -874,6 +874,18 @@ mod tests {
                 crumbs += usize::from(patch.len() < 3);
             }
             assert!(crumbs <= 16, "{id}: {crumbs} crumbs, and there were 35 to 121 of them");
+
+            // The black seal of a pane, but for a post, which has glass on its left and its right.
+            let glass = |x: i32, y: i32| (0..128).contains(&x) && texel((y * 128 + x) as usize) == [42, 54, 70, 255];
+            let view = |y: i32| [42, 84, 128].iter().position(|end| y < *end);
+            let seal = (0..128 * 128).filter(|i| texel(*i as usize) == [30, 31, 35, 255]).filter(|i| {
+                let (x, y) = (i % 128, i / 128);
+                let above = [y - 1, y + 1].iter().any(|to| *to >= 0 && view(*to) == view(y) && glass(x, *to));
+                let beside = |way: i32, far: i32| (1..=far).any(|d| glass(x + way * d, y));
+                (above || beside(-1, 1) || beside(1, 1)) && !(beside(-1, 5) && beside(1, 5))
+            });
+            let seal = seal.count();
+            assert!(seal <= 8, "{id}: {seal} black texels round its panes, and there were 27 to 131 of them");
         }
     }
 
