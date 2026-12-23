@@ -911,7 +911,7 @@ fn mirrored_signs_of_a_row_lie_side_by_side() {
     let streaks = SKY.split_once("if (in.code == MIRROR) {").unwrap().1.split_once("if (in.code == RAIN)").unwrap().0;
     assert!(streaks.contains("noise(in.world.xz") && streaks.find("if (water)").unwrap() < streaks.find("sin(").unwrap());
     let cone = RETRO.split_once("if (in.code == CONE) {").unwrap().1.split_once("if (in.code == HALO)").unwrap().0;
-    assert!(cone.contains("let near = smoothstep(6.0, 20.0, distance);") && cone.contains("* night * near;"));
+    assert!(cone.contains("let near = smoothstep(6.0, 20.0, distance);") && cone.contains("let bright = shaft * near;"));
 }
 
 #[test]
@@ -1043,7 +1043,7 @@ fn the_three_qualities_differ() {
     assert!(RETRO.contains("look.beam_dir.w > 0.5") && RETRO.contains("look.wet.w > 0.5") && SKY.contains("look.beam_dir.w > 1.5"));
     // The cheapest one has no light in the air, no cloud shadows on land or water and no uneven walls, and only grass is looked up
     // twice: that pays for the light of the signs, which it has too.
-    assert!(RETRO.contains("if (!stands || look.lamps.x <= 0.0 || look.beam_dir.w < 0.5) {"));
+    assert!(RETRO.contains("if (look.lamps.x <= 0.0 || look.beam_dir.w < 0.5) {"));
     assert!(RETRO.contains("look.disc.w > 0.0 && rich > 0.5") && WATER.contains("look.disc.w > 0.0 && look.beam_dir.w > 0.5"));
     let wall = RETRO.split_once("in.layer >= 5u && in.layer <= 7u").unwrap().1;
     assert!(wall.find("rich > 0.5").unwrap() < wall.find("noise(").unwrap());

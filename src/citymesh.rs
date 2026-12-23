@@ -223,13 +223,23 @@ pub fn lamp(arm: f32, bulb: f32) -> (Mesh, Aabb) {
     b.cuboid(head, Vec3::new(0.13, 0.06, 0.32), Mat3::IDENTITY, 0x3f, steel, steel);
     let shine = Paint::new(0xfff0c8, Layer::Plain).code(LAMP);
     b.cuboid(head - Vec3::Y * 0.085, Vec3::new(0.11, 0.04, 0.27), Mat3::IDENTITY, 0x3f, shine, shine);
-    // Its light in the air: lines and points that the vertex shader spreads towards the eye, and hides by day.
-    let (low, high) = (head.with_y(0.05), head - Vec3::Y * 0.13);
+    b.finish()
+}
+
+/// The light in the air under street lamps with these bulbs, and round the bulbs: lines and points that the vertex shader spreads towards
+/// the eye.
+pub fn lamp_light(bulbs: &[Vec3]) -> (Mesh, Aabb) {
+    let mut b = Builder::default();
+    let shine = Paint::new(0xfff0c8, Layer::Plain);
     let uvs = |x: f32, v0: f32, v1: f32| [Vec2::new(-x, v1), Vec2::new(x, v1), Vec2::new(x, v0), Vec2::new(-x, v0)];
-    b.quad([low, low, high, high], uvs(1.0, 0.0, 1.0), shine.code(CONE));
-    b.quad([high; 4], uvs(1.0, 1.0, -1.0), shine.code(HALO));
+    for bulb in bulbs {
+        let (low, high) = (bulb.with_y(0.05), bulb - Vec3::Y * 0.04);
+        b.quad([low, low, high, high], uvs(1.0, 0.0, 1.0), shine.code(CONE));
+        b.quad([high; 4], uvs(1.0, 1.0, -1.0), shine.code(HALO));
+    }
     let (mesh, mut bounds) = b.finish();
-    bounds.half_extents += bevy::math::Vec3A::new(2.5, 0.5, 2.5);
+    // So wide at the ground, and so large far away.
+    bounds.half_extents += bevy::math::Vec3A::new(4.5, 4.0, 4.5);
     (mesh, bounds)
 }
 
@@ -648,8 +658,10 @@ mod tests {
         let (_, bounds) = b.finish();
         let (low, high) = (bounds.min(), bounds.max());
         assert!(low.y > 0.0 && (9.0..13.0).contains(&high.y) && (high.x - low.x) < 9.0, "{low} {high}");
-        let (_, bounds) = lamp(2.5, 6.4);
-        assert!(bounds.max().x > 2.4 && bounds.max().z > 5.0 && bounds.min().y < 0.1);
+        // The post itself is thin; its light is as wide as the shader makes it, and hangs where the bulb is.
+        let (post, light) = (lamp(2.5, 6.4).1, lamp_light(&[Vec3::new(100.0, 6.4, 52.5)]).1);
+        assert!(post.max().x < 0.3 && (2.5..3.0).contains(&post.max().z));
+        assert!(light.max().x > 102.4 && light.min().z < 50.1 && light.min().y < 0.1 && light.max().y > 7.0);
     }
 
     /// Whether the way from one place to another goes through a triangle.

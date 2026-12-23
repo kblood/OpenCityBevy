@@ -66,6 +66,8 @@ pub struct Output {
 #[derive(Resource, Default)]
 pub struct Stage {
     pub retro: Handle<Retro>,
+    /// The same for what shines in the air and for what one sees through: the card blends it where the picture may cost that.
+    pub sheer: Handle<Retro>,
     scene: Handle<Image>,
     /// The plate with outlines.
     lines: Handle<Lines>,
@@ -273,12 +275,18 @@ fn setup(
             return;
         }
     };
-    let retro = materials.add(Retro {
+    let hard = Retro {
         skins: images.add(skins(&skin_data)),
         baked: images.add(citymesh::bake_image(vec![0; 2 * 4 * 4], 4)),
         neon: images.add(citymesh::bake_image(vec![0; 4 * 4 * 4], 4)),
         roofs: images.add(citymesh::bake_image(vec![0; 4 * 4], 4)),
-    });
+        soft: false,
+    };
+    // What is blended is a program of its own, and that is built while the city loads.
+    let (light, _) = citymesh::lamp_light(&[Vec3::ZERO]);
+    let soft = MeshMaterial3d(materials.add(Retro { soft: true, ..hard.clone() }));
+    commands.spawn((Mesh3d(meshes.add(light)), soft, NoFrustumCulling, Warm));
+    let (retro, sheer) = (materials.add(hard.clone()), materials.add(hard));
     let plate_mesh = Mesh2d(meshes.add(Rectangle::new(1.0, 1.0)));
     let mut add = |(mesh, bounds): (Mesh, Aabb)| (Mesh3d(meshes.add(mesh)), MeshMaterial3d(retro.clone()), bounds, NoAutoAabb);
 
@@ -331,7 +339,8 @@ fn setup(
     commands.spawn((plate_mesh.clone(), MeshMaterial2d(lines.clone()), Transform::from_xyz(0.0, 0.0, -1.0), Warm));
     commands.spawn((plate_mesh, MeshMaterial2d(lines.clone()), Transform::default(), Visibility::Hidden, LinePlate));
     commands.spawn((Sprite::from_image(hud.image.clone()), Transform::from_xyz(0.0, 0.0, 5.0), HudPlate));
-    commands.insert_resource(Stage { retro, scene, lines, built: (UVec2::ZERO, 9, 9, false), picture: UVec2::new(320, 180), scale: 4 });
+    let (built, picture) = ((UVec2::ZERO, 9, 9, false), UVec2::new(320, 180));
+    commands.insert_resource(Stage { retro, sheer, scene, lines, built, picture, scale: 4 });
 }
 
 /// Puts the finished parts of the city on the graphics card, a few a frame.
@@ -349,8 +358,10 @@ fn take_city(
     }
     if let Some(pictures) = arrived.baked.take() {
         let [baked, neon, roofs] = pictures.map(|p| images.add(p));
-        if let Some(mut m) = materials.get_mut(&stage.retro) {
-            (m.baked, m.neon, m.roofs) = (baked, neon, roofs);
+        for of in [&stage.retro, &stage.sheer] {
+            if let Some(mut m) = materials.get_mut(of) {
+                (m.baked, m.neon, m.roofs) = (baked.clone(), neon.clone(), roofs.clone());
+            }
         }
         loader.baked = true;
     }
@@ -481,6 +492,16 @@ fn show_world(
         let reach = if patch.detail { picture.detail() + 46.0 } else { to + 75.0 };
         let want = if !patch.gone && patch.centre.distance(at) < reach { Visibility::Visible } else { Visibility::Hidden };
         visible.set_if_neq(want);
+    }
+}
+
+/// Whether the card blends what is sheer. Everything that wears it follows, so nothing has to change its clothes.
+fn thin(stage: Res<Stage>, picture: Res<sky::Picture>, mut materials: ResMut<Assets<Retro>>) {
+    let soft = picture.blends();
+    if materials.get(&stage.sheer).is_some_and(|m| m.soft != soft)
+        && let Some(mut m) = materials.get_mut(&stage.sheer)
+    {
+        m.soft = soft;
     }
 }
 
@@ -773,6 +794,7 @@ impl Plugin for StagePlugin {
                     // The size, the quality and the outlines are the same for the plates, the city, the sky and the water: in one frame.
                     (
                         show_world.after(show_plates).before(Water::Drawn).before(oc_sky::plugin::Drawn),
+                        thin,
                         dress_cars,
                         dent_cars,
                         tuned::dress,

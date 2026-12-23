@@ -169,6 +169,11 @@ impl Picture {
     pub fn detail(&self) -> f32 {
         [80.0, 125.0, 160.0][self.quality.min(2) as usize]
     }
+    /// Whether the card blends smoke, light in the air, water and glass with what lies behind them. Else they are drawn in dots: a share
+    /// of their pixels. The lines need to know what each pixel is, and of a mixture nobody does.
+    pub fn blends(&self) -> bool {
+        self.quality > 0 && !self.outline
+    }
     /// Quality and outlines, in the two places of the block that are free.
     pub fn mark(&self, rows: &mut [Vec4; BLOCK]) {
         rows[8].w = self.quality.min(2) as f32;

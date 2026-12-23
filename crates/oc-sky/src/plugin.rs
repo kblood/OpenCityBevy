@@ -997,7 +997,7 @@ fn draw(
     // ---- what is new each frame
     let mut shape = std::mem::take(&mut stage.shape);
     shape.clear();
-    shape.soft = picture.quality > 0 && !picture.outline;
+    shape.soft = picture.blends();
     let dark = look.night.max(look.lamps * 0.5);
     for (_, car) in &near {
         car.draw(seconds, dark, eye, axes, &signs.atlas, &mut shape);

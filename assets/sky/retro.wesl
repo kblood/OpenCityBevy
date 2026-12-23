@@ -290,12 +290,22 @@ struct Varying {
     @location(7) own: vec2<f32>,
 };
 
-// Light in the air cannot be blended, so some pixels are drawn and some are not. Few bright ones look like a grid; so there are more of
-// them, each as much darker: `melted(b)` of the pixels in a colour `melted(b)` of the way from what lies behind to the lamp add up to
+// Whether the card blends this with what lies behind it, as `Retro::soft` says: light in the air, glass, turning blades. Low quality and
+// the outlines have dots instead: a share of the pixels.
+@if(SOFT) const BLENDED: bool = true;
+@if(!SOFT) const BLENDED: bool = false;
+
+// Of light in the air some pixels are drawn and some are not. Few bright ones look like a grid; so there are more of them, each as much
+// darker: `melted(b)` of the pixels in a colour `melted(b)` of the way from what lies behind to the lamp add up to
 // `b`. The last few that would stand alone are left out.
 fn melted(bright: f32) -> f32 {
     let cover = sqrt(max(bright, 0.0));
     return cover * smoothstep(0.06, 0.20, cover);
+}
+
+// The share of a lamp's colour that looks the same where it is blended, which is done in linear light. It ends without a rim.
+fn poured(bright: f32) -> f32 {
+    return pow(clamp(bright, 0.0, 1.0), 1.6);
 }
 
 // Half the width of the light under a street lamp, from the bulb (0) to the ground (1).
@@ -318,9 +328,8 @@ fn vertex(v: Vertex) -> Varying {
         let more = pixel * 0.55 - select(0.1, 0.014, code == CABLE);
         world = vec4<f32>(world.xyz + mesh_normal_local_to_world(v.normal.xyz, v.instance) * max(more, 0.0), 1.0);
     } else if (code == CONE || code == HALO) {
-        // The light in the air under a lamp and round its bulb. Both turn to the eye, and are gone by day and when the lamp lies.
-        let stands = mesh_normal_local_to_world(v.normal.xyz, v.instance).y > 0.95;
-        if (!stands || look.lamps.x <= 0.0 || look.beam_dir.w < 0.5) {
+        // The light in the air under a lamp and round its bulb. Both turn to the eye, and are gone by day and in low quality.
+        if (look.lamps.x <= 0.0 || look.beam_dir.w < 0.5) {
             world = vec4<f32>(view.world_position.xyz - vec3<f32>(0.0, 500.0, 0.0), 1.0);
         } else if (code == CONE) {
             let right = normalize(vec3<f32>(to_eye.z, 0.0, -to_eye.x) + vec3<f32>(0.0001, 0.0, 0.0));
@@ -330,7 +339,8 @@ fn vertex(v: Vertex) -> Varying {
             let far = max(length(to_eye), 0.01);
             let back = to_eye / far;
             let right = normalize(vec3<f32>(back.z, 0.0, -back.x) + vec3<f32>(0.0001, 0.0, 0.0));
-            let half = 0.5 + 0.006 * far;
+            // Blended, its thin rest is seen as well, so there is more of it.
+            let half = (0.5 + 0.006 * far) * select(1.0, 1.6, BLENDED);
             world = vec4<f32>(world.xyz + (right * v.uv.x + cross(back, right) * v.uv.y) * half + back * 0.25, 1.0);
         }
     } else if (layer == LEAF && look.beam_dir.w > 0.5) {
@@ -686,18 +696,27 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     if (in.code == CONE) {
         let across = in.uv.x / cone_width(in.uv.y);
         let air = 0.17 + 0.16 * look.wet.z + 0.20 * (1.0 - smoothstep(110.0, 420.0, look.fog.w));
+        let down = pow(clamp(1.0 - in.uv.y, 0.0, 1.0), 1.5);
+        let shaft = max(1.0 - across * across, 0.0) * down * air * 1.5 * lamps_at(in.world.xz) * night;
+        if (BLENDED) {
+            // Who stands in it sees none of it, and far away the glow round the bulb is enough.
+            let seen = smoothstep(1.5, 9.0, distance) * (1.0 - smoothstep(90.0, 190.0, distance)) * (1.0 - fog_at(distance));
+            return vec4<f32>(finish(LAMP_LIGHT * 0.85, threshold).rgb, poured(shaft) * seen);
+        }
         // Close by it would be a wall of dots before everything.
         let near = smoothstep(6.0, 20.0, distance);
-        let down = pow(clamp(1.0 - in.uv.y, 0.0, 1.0), 1.5);
-        let bright = max(1.0 - across * across, 0.0) * down * air * 1.5 * lamps_at(in.world.xz) * night * near;
+        let bright = shaft * near;
         let cover = melted(bright * (1.0 - smoothstep(55.0, 110.0, distance)));
         if (threshold > cover) { discard; }
         let behind = haze(eye) + LAMP_LIGHT * (0.04 + 0.10 * in.uv.y);
         return finish(mix(mix(behind, LAMP_LIGHT * 0.85, cover), haze(eye), fog_at(distance)), threshold);
     }
     if (in.code == HALO) {
-        let bright = pow(max(1.0 - length(in.uv), 0.0), 1.5) * lamps_at(in.world.xz) * (0.25 + 0.65 * night);
-        let cover = melted(bright * (1.0 - 0.8 * fog_at(distance)));
+        // It is still seen a little beyond the fog's end, and `BEYOND` in src/join/lamplight.rs says how far.
+        let ends = (1.0 - 0.8 * fog_at(distance)) * (1.0 - smoothstep(look.fog.w, look.fog.w + 70.0, distance));
+        let bright = pow(max(1.0 - length(in.uv), 0.0), 1.5) * lamps_at(in.world.xz) * (0.25 + 0.65 * night) * ends;
+        if (BLENDED) { return vec4<f32>(finish(vec3<f32>(1.0, 0.82, 0.50), threshold).rgb, poured(bright)); }
+        let cover = melted(bright);
         if (threshold > cover) { discard; }
         return finish(mix(haze(eye) + LAMP_LIGHT * 0.06, vec3<f32>(1.0, 0.82, 0.50), cover), threshold);
     }
