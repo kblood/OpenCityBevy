@@ -629,7 +629,9 @@ impl Capture {
             return Caught::Cancelled;
         }
         let c = sides[self.side as usize];
-        for &control in &c.just {
+        // Of two that go down in the very same moment the one to hold comes first.
+        let holds = |x: &&&str| MODIFIERS.contains(x);
+        for &control in c.just.iter().filter(holds).chain(c.just.iter().filter(|x| !holds(x))) {
             match self.held {
                 None if MODIFIERS.contains(&control) => self.held = Some(control),
                 Some(with) if with == control => {}

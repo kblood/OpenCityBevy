@@ -6,7 +6,9 @@
 use glam::Vec2;
 use oc_city::export::{Bounds, BoxRow, City, Rect, Tile};
 use oc_hud::{
-    bindings::{AIR, Bindings, Brand, CAR, Capture, Caught, Chord, Controls, DOINGS, Did, FOOT, MENU, SIDES, Side},
+    bindings::{
+        AIR, Bindings, Brand, CAR, Capture, Caught, Chord, Controls, DOINGS, Did, FOOT, MENU, NONE, RIDE, SIDES, SWIM, Side, WAYS, works_in,
+    },
     canvas::{AMBER, Area, BLUE, Canvas, GREEN, LINE, Manner, PANEL, RED, WHITE, letter, width, wrap},
     city_map::{Chart, CityMap, District, Flat, Ground, NORTH, PAD_INK, Patch},
     feed::{Feed, Rank},
@@ -408,11 +410,121 @@ fn the_first_keys_do_not_clash_and_can_be_read() {
     assert_eq!(did.just, ["gas"]);
     b.read(MENU, [&held(&["Escape"], &["Escape"], &[]), &Controls::default()], &mut did);
     assert!(did.now("cancel") && did.now("pause") && !did.is("enter"));
-    // Shift runs on foot and sprints on a bicycle; on a pad that is X and A together, which does not hop.
-    b.read(CAR, [&held(&["Shift"], &["Shift"], &[]), &Controls::default()], &mut did);
-    assert_eq!(did.down, ["sprint"]);
-    b.read(CAR, [&Controls::default(), &held(&["Pad.West", "Pad.South"], &["Pad.South"], &[])], &mut did);
-    assert!(did.is("sprint") && !did.is("handbrake"), "{did:?}");
+    // Shift runs on foot, sprints on a bicycle, and does nothing in a car.
+    let none = Controls::default();
+    for (place, does) in [(FOOT, "run"), (SWIM, "run"), (RIDE, "sprint"), (CAR, "")] {
+        b.read(place, [&held(&["Shift"], &["Shift"], &[]), &none], &mut did);
+        assert_eq!(did.down.join(" "), does);
+    }
+    b.read(RIDE, [&none, &held(&["Pad.LB", "Pad.South"], &["Pad.South"], &[])], &mut did);
+    assert!(did.is("sprint") && did.now("handbrake"), "it hops in a sprint: {did:?}");
+    // Two at once: the lamp's button does not change the weapon, and Start with X does not pause.
+    b.read(SWIM, [&none, &held(&["Pad.West", "Pad.Left"], &["Pad.Left"], &[])], &mut did);
+    assert_eq!(did.just, ["gun-lamp"]);
+    b.read(CAR, [&none, &held(&["Pad.West", "Pad.Start"], &["Pad.Start"], &[])], &mut did);
+    assert_eq!(did.just, ["unstick"]);
+}
+
+/// What a pad has no button for, and how its player gets there all the same.
+const NO_BUTTON: [(&str, &str); 17] = [
+    ("forward", "stick"),
+    ("back", "stick"),
+    ("left", "stick"),
+    ("right", "stick"),
+    ("wheel", "the button for the next weapon, held"),
+    ("weapon-1", "wheel"),
+    ("weapon-2", "wheel"),
+    ("weapon-3", "wheel"),
+    ("weapon-4", "wheel"),
+    ("weapon-5", "wheel"),
+    ("weapon-6", "wheel"),
+    ("weapon-7", "wheel"),
+    ("weapon-8", "wheel"),
+    ("weapon-9", "wheel"),
+    ("car-last-weapon", "wheel"),
+    ("save", "pause menu"),
+    ("load", "pause menu"),
+];
+/// These are left to the keyboard: comfort, and nothing one needs.
+const KEYS_ONLY: [&str; 6] = ["air-unstick", "full-screen", "hide-tip", "wheel-up", "wheel-down", "click"];
+
+#[test]
+fn everything_has_a_key_and_a_way_on_a_pad() {
+    for d in &DOINGS {
+        let pedal = ["gas", "brake"].contains(&d.id);
+        assert_eq!(d.first(Side::Keys).is_none(), pedal, "{}: the pedals are the keys to go forward and back", d.id);
+        let without = NO_BUTTON.iter().any(|n| n.0 == d.id) || KEYS_ONLY.contains(&d.id);
+        assert_eq!(d.first(Side::Pad).is_none(), without, "{}", d.id);
+    }
+    assert!(NO_BUTTON.iter().map(|n| n.0).chain(KEYS_ONLY).all(|id| DOINGS.iter().any(|d| d.id == id)));
+    // Whatever one does with the hands on foot can be done in all three places where they are free, or it is meant that way.
+    let only_on_foot: Vec<_> = DOINGS.iter().filter(|d| d.place == FOOT).map(|d| d.id).collect();
+    assert_eq!(only_on_foot, ["crouch", "cover", "block"]);
+}
+
+#[test]
+fn a_way_of_moving_has_words() {
+    let of = |id: &str| works_in(DOINGS.iter().find(|d| d.id == id).unwrap());
+    assert_eq!(of("cover"), "On foot.");
+    assert_eq!(of("horn"), "On a bicycle or horse, in a car or boat.");
+    assert_eq!((of("phone"), of("map")), (String::new(), String::new()), "everywhere needs no words");
+    // One bit each, and none of them the menus.
+    assert_eq!(WAYS.iter().fold(MENU, |all, w| all + w.0), MENU | FOOT | CAR | AIR | RIDE | SWIM);
+}
+
+/// `docs/CONTROLS.md` lists every doing under the name of the controls page, with its first key and button.
+#[test]
+fn the_list_of_controls_is_whole() {
+    let doc = include_str!("../../../docs/CONTROLS.md");
+    let rows: Vec<Vec<&str>> = doc.lines().filter(|l| l.starts_with('|')).map(|l| l.split('|').map(str::trim).collect()).collect();
+    let mut missing = Vec::new();
+    for d in &DOINGS {
+        let named = |label: String, cell: &str| label.is_empty() || cell.contains(&label);
+        let [key, pad] = SIDES.map(|s| d.first(s).label());
+        let told = |r: &Vec<&str>| r.len() > 4 && r[1] == d.name && named(key.clone(), r[2]) && named(pad.clone(), r[3]);
+        if !rows.iter().any(told) {
+            missing.push(format!("| {} | {key} | {pad} |", d.name));
+        }
+    }
+    assert!(missing.is_empty(), "docs/CONTROLS.md lacks\n{}", missing.join("\n"));
+}
+
+#[test]
+fn a_trigger_held_on_getting_out_does_not_shoot() {
+    let mut b = Bindings::default();
+    let held = ["Pad.RT", "Pad.LT", "Pad.LB", "W"];
+    assert_eq!(b.surprises(&held, CAR, FOOT), ["Pad.RT", "Pad.LT"], "gas and brake would fire and aim");
+    assert_eq!(b.surprises(&held, FOOT, CAR), ["Pad.LB"], "running would aim out of the window");
+    assert_eq!(b.surprises(&held, FOOT, SWIM), Vec::<&str>::new(), "the same there");
+    assert_eq!(b.surprises(&["Mouse.Left", "Mouse.Right"], CAR, AIR), Vec::<&str>::new(), "they fire everywhere");
+    b.set("fire", Side::Keys, Chord::parse("W").unwrap());
+    assert_eq!(b.surprises(&["W"], CAR, FOOT), ["W"], "by the player's own keys");
+}
+
+#[test]
+fn a_switch_gives_way_to_the_players_key() {
+    let of = |keys: serde_json::Value| Bindings::from_json(&serde_json::json!({ "keys": keys })).0;
+    let b = of(serde_json::json!({ "phone": "N" }));
+    assert_eq!((b.get("next-hour", Side::Keys), b.label("unstick", Side::Keys)), (NONE, "U".into()));
+    // On foot only: up in the air the key is still free.
+    let b = of(serde_json::json!({ "cover": "U" }));
+    assert_eq!((b.get("unstick", Side::Keys), b.label("air-unstick", Side::Keys)), (NONE, "U".into()));
+    let b = of(serde_json::json!({ "phone": "N", "next-hour": "T" }));
+    assert_eq!(b.label("next-hour", Side::Keys), "T", "one that was put elsewhere stays there");
+}
+
+#[test]
+fn own_keys_and_buttons_come_back_from_the_file() {
+    let path = std::env::temp_dir().join(format!("oc-hud-{}", std::process::id())).join("settings.json");
+    let mut own = Bindings::default();
+    own.set("enter", Side::Keys, Chord::parse("G").unwrap());
+    own.set("enter", Side::Pad, Chord::parse("Pad.West+Pad.South").unwrap());
+    own.set("gas", Side::Pad, Chord::parse("Pad.RB").unwrap());
+    own.set("horn", Side::Pad, NONE);
+    settings::write(&path, &Settings::default(), &own).unwrap();
+    let (_, back, problems) = settings::read(&path);
+    _ = std::fs::remove_dir_all(path.parent().unwrap());
+    assert_eq!((back, problems.len()), (own, 0), "{problems:?}");
 }
 
 #[test]
@@ -447,6 +559,14 @@ fn a_new_key_is_caught() {
     assert_eq!(c.step([&none, &held(&["Pad.South"], &["Pad.South"], &[])]), Caught::Waiting);
     assert_eq!(c.step([&held(&["Shift"], &["Shift"], &[]), &none]), Caught::Waiting);
     assert_eq!(c.step([&held(&["Shift", "G"], &["G"], &[]), &none]), Caught::Chord(Chord::parse("Shift+G").unwrap()));
+    // Both at once, in whatever order the pad tells them.
+    let both = held(&["Pad.South", "Pad.West"], &["Pad.South", "Pad.West"], &[]);
+    let mut c = Capture::new("horn", Side::Pad);
+    assert_eq!(c.step([&none, &both]), Caught::Chord(Chord::parse("Pad.West+Pad.South").unwrap()));
+    // One of those that are held for others counts when it is let go alone.
+    let mut c = Capture::new("horn", Side::Pad);
+    assert_eq!(c.step([&none, &held(&["Pad.RB"], &["Pad.RB"], &[])]), Caught::Waiting);
+    assert_eq!(c.step([&none, &held(&[], &[], &["Pad.RB"])]), Caught::Chord(Chord::parse("Pad.RB").unwrap()));
     let mut c = Capture::new("horn", Side::Pad);
     assert_eq!(c.step([&held(&["Escape"], &["Escape"], &[]), &none]), Caught::Cancelled);
 }
@@ -467,11 +587,30 @@ fn hints_name_the_players_own_keys() {
     assert_eq!(b.rekey(dog, Side::Pad, FOOT), "PRESS B FAST TO SHAKE OFF THE DOG  30 %     X  GIVE UP");
     assert_eq!((b.rekey("E  SKIP", Side::Keys, AIR), b.rekey("E  SKIP", Side::Pad, AIR)), ("R  SKIP".into(), "B  SKIP".into()));
     assert_eq!(b.rekey("{interact}  TALK · {enter}  GET OUT", Side::Pad, AIR), "B  TALK · Y  GET OUT");
-    assert!(b.takes("G") && b.takes("Up") && !b.takes("N") && !b.takes("Enter"), "no menu keys");
-    b.set("phone", Side::Keys, Chord::parse("Ctrl+N").unwrap());
-    assert!(b.takes("N") && b.takes("Ctrl"));
     assert_eq!(b.say("{enter} and {save}{", Side::Pad), "Y and F5{", "no pad button: the key is named");
     assert_eq!(b.say("Hold {wheel}", Side::Pad), "Hold Pad right", "held, the button for the next weapon opens the wheel");
+}
+
+#[test]
+fn a_text_means_what_the_player_does_now() {
+    let b = Bindings::default();
+    let says = |text: &str, side: Side, place: u8| b.say_in(text, side, place);
+    let on_a_pad = [
+        ("{forward} and {back}", FOOT, "Stick up and Stick down"),
+        ("{forward} and {back}", CAR, "RT and LT"),
+        ("{forward} and {back}", RIDE, "Stick up and Stick down"),
+        ("{crouch} dives", SWIM, "RB dives"),
+        ("{crouch}", FOOT, "L3"),
+        ("{run}, {aim}, {fire}", RIDE, "LB, LT, RT"),
+        ("{aim}, {fire}, {interact}", AIR, "X, A, B"),
+        ("Hold {wheel}", CAR, "Hold Pad left"),
+        ("{look-behind}", CAR, "R3"),
+    ];
+    for (text, place, shown) in on_a_pad {
+        assert_eq!(says(text, Side::Pad, place), shown, "{text} in {place}");
+    }
+    assert_eq!(says("{forward}, {crouch}", Side::Keys, SWIM), "W, C");
+    assert_eq!(b.rekey("F  GET OFF · SPACE  JUMP", Side::Pad, RIDE), "Y  GET OFF · A  JUMP");
 }
 
 #[test]
@@ -521,6 +660,9 @@ fn one_press_runs_aims_and_crouches_until_the_next() {
     assert!(step(&["air-aim"], air, [true; 3]).is("air-aim") && step(&[], air, [true; 3]).is("air-aim"));
     assert!(!step(&["air-aim"], air, [true; 3]).is("air-aim"));
     assert!(!step(&[], foot, [true; 3]).is("aim"), "getting out ends it");
+    let ride = Way { place: RIDE, ..foot };
+    assert!(step(&["sprint"], ride, [true; 3]).is("sprint") && step(&[], ride, [true; 3]).is("sprint"), "on a bicycle too");
+    assert!(!step(&[], foot, [true; 3]).is("run"), "but not on the feet after it");
     assert!(step(&["run"], foot, [false; 3]).is("run") && !step(&[], foot, [false; 3]).is("run"), "held as usual");
 }
 
@@ -729,6 +871,17 @@ fn the_controls_page_tells_of_clashes_on_both_sides() {
     assert_eq!(pages.sheet(&desk).unwrap().note, "On the keys also: Headlights.");
     pages.point(at, Some(0));
     assert_eq!(pages.sheet(&desk).unwrap().note, "Also used for: Headlights.");
+    pages.point(at + 1, Some(0));
+    let sheet = pages.sheet(&desk).unwrap();
+    assert_eq!((sheet.rows[at + 1].text.as_str(), sheet.note.as_str()), ("Headlights", "Also used for: Horn."));
+    // The line at the end sets it all back, and is grey once there is nothing to set back.
+    let back = sheet.rows.iter().position(|r| r.text == "All back to normal").unwrap();
+    pages.point(back, None);
+    assert_eq!(pages.press(Nav::Accept, &mut desk), Some(Do::Changed));
+    let sheet = pages.sheet(&desk).unwrap();
+    assert!(sheet.rows[back].greyed && !sheet.rows.iter().any(|r| r.warn) && !desk.bindings.changed());
+    pages.point(at, Some(0));
+    assert_eq!(pages.sheet(&desk).unwrap().note, "On a bicycle or horse, in a car or boat.");
     pages.point(0, None);
     pages.press(Nav::PageDown, &mut desk);
     assert_eq!(pages.sheet(&desk).unwrap().chosen, 8);
