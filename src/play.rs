@@ -2073,7 +2073,8 @@ fn act(
             done = Some(true);
         }
         "weather" => {
-            send.sky.write(SkyOrder { hour: None, weather: Some(word(1).into()), seconds: 0.0 });
+            // Snow that comes at once lies there already; with some seconds one sees it come.
+            send.sky.write(SkyOrder { hour: None, weather: Some(word(1).into()), seconds: number(2, 0.0) });
             done = Some(true);
         }
         "give" => {

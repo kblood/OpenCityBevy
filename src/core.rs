@@ -640,7 +640,9 @@ pub(crate) fn move_all(
     }
     let sim = &mut moves.sim;
     sim.clear();
-    let grip = 1.0 - 0.3 * weather.wet.clamp(0.0, 1.0);
+    // Snow on the road is worse than water, and what helps against the one helps against the other.
+    let slippery = weather.wet.max(weather.cover).clamp(0.0, 1.0);
+    let grip = (1.0 - 0.3 * weather.wet.clamp(0.0, 1.0)).min(1.0 - 0.45 * weather.cover.clamp(0.0, 1.0));
     for (entity, body, motion, pedals, vehicle, built, mut car, owner, handling, mut bike, tuned) in &mut cars {
         let model = &fleet.models[built.model];
         // One that still rocks is nobody's to guide: it would stand upright at once.
@@ -670,7 +672,7 @@ pub(crate) fn move_all(
         let pedals = if limp { Pedals { handbrake: pedals.handbrake, ..default() } } else { *pedals };
         let runs = vehicle.shape > 0.0;
         let mut copy = car.clone();
-        let fitted = tuned.map_or(Drive::default(), |t| t.0.drive(weather.wet, car.speed()));
+        let fitted = tuned.map_or(Drive::default(), |t| t.0.drive(slippery, car.speed()));
         copy.grip = grip * handling.map_or(1.0, |h| h.grip) * fitted.grip;
         let worn = handling.map_or(Worn::default(), |h| Worn { power: h.power, top: h.top, pull: -h.pull, drag: h.drag, ..default() });
         copy.worn = Worn {

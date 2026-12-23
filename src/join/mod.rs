@@ -58,6 +58,7 @@ pub mod water;
 pub mod whistle;
 pub mod wildlife;
 pub mod wilds;
+pub mod winter;
 pub mod workshop;
 pub mod zoo;
 
@@ -82,6 +83,7 @@ impl Plugin for JoinPlugin {
         app.add_plugins(gators::GatorsJoin);
         app.add_plugins(sealife::SealifeJoin);
         app.add_plugins(plenty::PlentyJoin);
+        app.add_plugins(winter::WinterJoin);
         app.add_plugins(turf::TurfJoin);
         app.add_plugins((fuel::FuelJoin, cash::CashJoin));
         app.add_plugins((water::WaterJoin, army::ArmyJoin, bay::BayJoin))
