@@ -51,6 +51,8 @@ pub struct Thing {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Seen {
     pub at: Vec2,
+    /// Of their feet.
+    pub height: f32,
     pub yaw: f32,
     /// Nothing solid between them and the player. Only filled in for whoever could notice the player.
     pub clear: bool,
@@ -181,6 +183,8 @@ const CLEAR_SECONDS: f32 = 0.1;
 const CAST_GRACE: f32 = 6.0;
 const LOSE_SECONDS: f32 = 8.0;
 const LOSE_LEAST: f32 = 45.0;
+/// Metres up or down from which nobody can be talked to any more: two floors.
+const FLOORS: f32 = 6.0;
 /// A rival's boat has one of the things when it is this near.
 const RIVAL_REACH: f32 = 6.0;
 const VICTIM_AWAY: f32 = 95.0;
@@ -560,7 +564,9 @@ impl Run {
     /// Says the lines of a scene, one after the other, while the player is near.
     fn scene(&mut self, s: &Sight, out: &mut Vec<Event>) {
         let What::Talk { with, radius, lines, .. } = &self.mission.goals[self.goal].what else { return };
-        let who = with.first().map(|id| s.people.get(id).map_or(Vec2::INFINITY, |p| p.at));
+        // Nobody is heard through a tower: who stands far above or below is not there yet.
+        let hears = |p: &&Seen| (p.height - s.height).abs() < FLOORS;
+        let who = with.first().map(|id| s.people.get(id).filter(hears).map_or(Vec2::INFINITY, |p| p.at));
         self.scene_at = who.or(self.spots().first().copied()).map(|p| (p, *radius));
         if !self.in_scene(s.at) {
             return;

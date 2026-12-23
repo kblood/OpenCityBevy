@@ -31,8 +31,9 @@ tap e
 wait 1
 shot steps-light
 reach 16 go down
+# By the stairs: from up here nobody can be talked to.
 tap e
-wait 1.5
+wait 1
 walk 1090.5 -638 15
 wait 1
 shot steps-foot

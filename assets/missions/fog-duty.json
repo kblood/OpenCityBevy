@@ -54,7 +54,7 @@
       ] },
     { "goal": "choice", "ask": "Who should look after the light?", "text": "Decide with Sunniva.",
       "picks": [
-        { "text": "The machine. Sunniva gets her nights back", "tag": "machine", "note": "There's a new mast by the light. In the evenings Sunniva sits on the quay.",
+        { "text": "The machine. She gets her nights back", "tag": "machine", "note": "There's a new mast by the light. In the evenings Sunniva sits on the quay.",
           "news": { "quiet-hours": "Gannet Light now turns by itself. If you see its keeper on the quay at night: she's not lost. She's sitting." } },
         { "text": "People. The boats take turns with her", "tag": "by-hand", "note": "The skippers keep watch at the light, with a list and a stove.",
           "news": { "quiet-hours": "Gannet Light is turned by hand, and by a different hand each night. On Thursdays it goes a little fast. That's Hob." } }

@@ -132,8 +132,11 @@ of Salt, Partly True, Bread and Water, Contents Insured, House Contents, Flight 
 
 | Where | Fault | Now |
 |---|---|---|
-| The Milk Round Record | 125 s for 1160 m of streets. The van must be fast, but a careful driver could not do it | 160 s. It is still a race |
+| The Milk Round Record | 125 s for 1160 m of streets. The van must be fast, but a careful driver could not do it | 200 s: the first play lost half a minute at the start and still needed about 170 without its crashes. The van stands five metres farther from the corner, where people wait to cross |
 | Night Round | The clock ran while one walks from the street to the pharmacy and back to the car | 215 s there, 240 s for the three doors |
+| Night Round, Three Tiers, Partly True | "The ward's little car", "the cake car" and "the bookmaker's car" were motorbikes | A Bobbin, the small car, for the first two, and a Merrow |
+| A Hundred and Nine Steps, Fog Duty | One talked to Sunniva from up in the lantern, through 23 m of tower. It was so in every mission: only the way over the ground counted | Who stands six metres higher or lower is not there yet |
+| Fog Duty, Check-out, The Hedge Treaty, The Man Who Loses Things | Seven answers were wider than the menu, which cut them off | Shorter |
 | Deepest Sympathies, Stop Press | "Across from the Marrow Diner" was inside the diner; the chair and the bench that stay there stood in the burger shop | On the pavement across the street |
 | Deepest Sympathies, A Good Likeness, and Pell at noon | "Near the Wren Corner Market" was inside the weapon shop | On the plaza, before the row |
 | Stop Press | Mr Bloom stood exactly where Abel sits for good after Deepest Sympathies | Seven metres beside him |
