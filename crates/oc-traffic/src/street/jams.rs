@@ -141,6 +141,23 @@ impl Street {
         }
         head
     }
+    /// Does it stand at a red light, right at the line or behind somebody else who waits there?
+    fn at_red(&self, i: usize) -> bool {
+        let c = &self.cars[i];
+        let far = self.to_line(c);
+        if self.graph.edges[c.edge].way || far > 25.0 || self.open(c.edge, self.next_turn(c)) {
+            return false;
+        }
+        let first = || self.in_way(i, &self.route(i, 40.0), 25.0).into_iter().min_by(|a, b| a.gap.total_cmp(&b.gap));
+        far < CLOSE
+            || first().is_some_and(|a| match a.what {
+                What::Car(_) => false,
+                What::Thing(t) => {
+                    let t = &self.things[t];
+                    matches!(t.kind, Kind::Car | Kind::PlayerCar) && !t.empty && self.in_queue(c.edge, t)
+                }
+            })
+    }
     /// Counts how long each car has stood without a red light before it, or another reason that one can see, and tells of it.
     pub(super) fn count_idle(&mut self) {
         for i in 0..self.cars.len() {
@@ -151,9 +168,12 @@ impl Street {
                 self.cars[i].idle = 0.0;
                 continue;
             }
-            let h = &self.cars[self.head(i)];
-            let red = !self.graph.edges[h.edge].way && self.to_line(h) < CLOSE && !self.open(h.edge, self.next_turn(h));
-            if c.speed.abs() >= STANDING || red || h.turn.is_some() || self.now < h.halt_until {
+            if c.speed.abs() >= STANDING {
+                continue;
+            }
+            let head = self.head(i);
+            let h = &self.cars[head];
+            if self.at_red(head) || h.turn.is_some() || self.now < h.halt_until {
                 continue;
             }
             let idle = c.idle + COUNTS;
@@ -190,6 +210,7 @@ impl Street {
         let does = [
             (c.passing, " while it passes"),
             (c.stuck, ", stuck"),
+            (self.now < c.retry_at, ", waits for a gap"),
             (self.graph.edges[c.edge].way, ", in a junction"),
             (self.siren(c).is_some(), ", a siren comes"),
             (c.yielded > 0.0, ", it stood for a siren"),
@@ -361,6 +382,26 @@ mod tests {
                 s.cars[0].s < 30.0
             });
             assert!(steps.count() < 200, "{kind:?}: at {:.1} m, {:.2} m aside", s.cars[0].s, s.cars[0].lean);
+        }
+    }
+
+    /// It turned out past them, leaned back towards them, and stood there with a queue behind it.
+    #[test]
+    fn a_car_gets_past_the_player_who_stands_in_the_road() {
+        for side in [-0.6, 0.0, 0.6] {
+            let mut s = street(5);
+            let l = lane(&s, "lane:0,1>0,2:0");
+            s.add(0, l, 20.0, 0.6).unwrap();
+            let (at, way) = s.graph.edges[l].path.sample(45.0);
+            let player = thing(Kind::Player, at + right_of(way) * side, way);
+            let mut seconds = 0.0;
+            while s.cars[0].edge == l && s.cars[0].s < 60.0 {
+                s.step(DT, &[player], &[]);
+                seconds += DT;
+                let c = &s.cars[0];
+                assert!(overlap(plan(c), (player.at, way, player.half)) <= 0.0, "{side}: after {seconds:.1} s");
+                assert!(seconds < 45.0, "{side}: at {:.1} m, {:.2} m aside, {}", c.s, c.off_line(), c.passing);
+            }
         }
     }
 
