@@ -368,7 +368,7 @@ fn enter(run: &Run, desk: &mut Desk, st: &mut Stage, hero: &Hero, check: Option<
         let (at, yaw) = if let Some(kept) = kept.filter(|_| driver.is_none()) {
             kept
         } else if let Some(at) = car.at.as_ref().and_then(|p| p.at(map)) {
-            (Map::free_place(at, forward(car.yaw), |p| st.car_near(p, 5.0)), car.yaw)
+            (map.free_place(&st.town.solids, at, forward(car.yaw), |p| st.car_near(p, 5.0)), car.yaw)
         } else if let Some(spot) = arrival(map, st, hero) {
             spot
         } else {

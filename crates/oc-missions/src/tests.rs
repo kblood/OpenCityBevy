@@ -818,16 +818,6 @@ fn every_place_exists_and_can_be_reached() {
 fn nobody_has_to_stop_where_roads_cross() {
     let Some(folder) = exported() else { return };
     let map = Map::read(&folder).unwrap();
-    let graph: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(folder.join("graph.json")).unwrap()).unwrap();
-    let number = |j: &serde_json::Value, key: &str| j[key].as_f64().unwrap() as f32;
-    // With one arm or two it is a turning place or a bend.
-    let crossings: Vec<(Vec2, f32)> = graph["intersections"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|j| number(j, "arms") > 2.0)
-        .map(|j| (Vec2::new(number(j, "x"), number(j, "z")), number(j, "standoff")))
-        .collect();
     let mut stops: Vec<(String, Vec2)> = Vec::new();
     for (id, m) in missions() {
         stops.extend(m.start.at(&map).map(|p| (format!("{id}, start"), p)));
@@ -857,10 +847,51 @@ fn nobody_has_to_stop_where_roads_cross() {
         let at = map.anchors[stop[1].as_str().unwrap()].at();
         stops.push((format!("the cab to {}", stop[0]), map.nearest_lane(at, None).unwrap().at));
     }
-    let inside = |p: Vec2| crossings.iter().any(|(middle, half)| (p - *middle).abs().max_element() < *half);
-    let wrong: Vec<String> = stops.iter().filter(|s| inside(s.1)).map(|(what, p)| format!("{what} at {p}")).collect();
-    assert!(crossings.len() > 60 && of_missions > 100, "{} crossings, {of_missions} places of missions", crossings.len());
+    let wrong: Vec<String> = stops.iter().filter(|s| map.in_junction(s.1)).map(|(what, p)| format!("{what} at {p}")).collect();
+    assert!(map.in_junction(Vec2::new(152.0, 253.0)) && of_missions > 100, "{of_missions} places of missions");
     assert!(wrong.is_empty(), "where roads cross:\n{}", wrong.join("\n"));
+}
+
+/// A full kerb sent the Halden of Last Known Address 26 m down the street, to where two streets cross.
+#[test]
+fn a_full_kerb_sends_no_car_where_it_is_in_the_way() {
+    let Some(folder) = exported() else { return };
+    let mut map = Map::read(&folder).unwrap();
+    let city = oc_city::export::City::read(&folder).unwrap();
+    let solids = oc_city::collide::World::from_city(&city);
+    map.bus_stops = map::bus_stops(&city);
+    assert!(map.bus_stops.len() >= 15, "{} bus stops", map.bus_stops.len());
+
+    let (halden, north) = (Vec2::new(156.79, 279.0), Vec2::NEG_Y);
+    assert!(map.in_the_way(halden + north * 26.0), "the old place");
+    let beside = |metres: f32| map.free_place(&solids, halden, north, |p| p.distance(halden) < metres);
+    assert_eq!(beside(0.0), halden);
+    assert!(beside(25.0).distance(halden - north * 26.0) < 0.1, "{}", beside(25.0));
+    // Everything taken as far as it used to look: on past the crossing roads, along the same street.
+    assert!(beside(26.1).distance(halden + north * 45.5) < 0.1, "{}", beside(26.1));
+    // Everything taken: it still comes.
+    assert_eq!(beside(1000.0), halden);
+
+    let (mut wrong, mut count) = (Vec::new(), 0);
+    for (id, m) in missions() {
+        for (car, c) in &m.cars {
+            let way = map::forward(c.yaw);
+            let Some(at) = c.at.as_ref().and_then(|p| p.at(&map)) else { continue };
+            // Boats, planes and yards: there is no street to look along.
+            if map.nearest_lane(at, Some(c.yaw)).unwrap().off >= 9.0 {
+                continue;
+            }
+            count += 1;
+            for full in [6.0, 25.0, 26.1] {
+                let p = map.free_place(&solids, at, way, |p| p.distance(at) < full);
+                if p.distance(at) < full || map.in_the_way(p) || map::fits(&solids, p, c.yaw).is_err() {
+                    wrong.push(format!("{id}, {car} from {at} to {p} with {full} m full"));
+                }
+            }
+        }
+    }
+    assert!(count > 30, "{count} cars on a street");
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
 }
 
 mod people;

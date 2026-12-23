@@ -236,10 +236,12 @@ impl Desk {
 }
 
 fn open(town: Res<Town>, mut commands: Commands) {
-    commands.insert_resource(Desk::read(&town.folder).unwrap_or_else(|why| {
+    let mut desk = Desk::read(&town.folder).unwrap_or_else(|why| {
         error!("no missions: {why}");
         Desk::default()
-    }));
+    });
+    desk.map.bus_stops = crate::map::bus_stops(&town.city);
+    commands.insert_resource(desk);
 }
 
 fn think(mut desk: ResMut<Desk>, mut stage: Stage, elsewhere: Option<Res<crate::wants::FireServiceElsewhere>>) {
