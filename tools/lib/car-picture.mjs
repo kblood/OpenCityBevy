@@ -108,6 +108,8 @@ const FINISH = {
     d.fill('back', [[0, 0], [64, 0], [64, 17], [0, 17]], CLASS.paint, [CLASS.line]);
     d.pair('back', [[17, 17], [17, 20], [5, 22.6], [9, 17]], CLASS.tail);
     d.fill('side', [[0, 17.4], [8.8, 17.8], [7.6, 20.6], [0, 21.2]], CLASS.tail);
+    d.pair('front', [[0, 16], [20, 16], [20, 24], [0, 24]], CLASS.paint, [CLASS.line]);
+    d.fill('side', [[114, 16], [128, 16], [128, 23], [114, 23]], CLASS.paint, [CLASS.line]);
     d.pair('front', [[4, 22.4], [11.6, 21.6], [18.6, 24.4], [17, 26], [4, 26]], CLASS.head);
     d.fill('side', [[116.8, 22.4], [119, 21.2], [128, 21.4], [128, 24.8], [119, 24.6]], CLASS.head);
   },
@@ -117,7 +119,10 @@ const FINISH = {
     d.fill('side', [[90, 24], [116, 24], [116, 42], [90, 42]], CLASS.paint, [CLASS.trim]);
     d.fill('side', [[0, 35], [9, 35], [9, 42], [0, 42]], CLASS.trim);
     d.pair('front', [[0, 30], [7, 30], [7, 40], [0, 40]], CLASS.paint, [CLASS.trim]);
+    d.fill('front', [[0, 0], [64, 0], [64, 27], [0, 27]], CLASS.paint, [CLASS.line]);
     d.fill('front', [[22, 23], [42, 23], [41, 25], [23, 25]], CLASS.trim);
+    d.pair('front', [[5, 24], [18, 23.4], [21, 24], [21, 25.4], [14, 26.6], [5, 26.6]], CLASS.head);
+    d.fill('side', [[119, 23], [124, 22.6], [124, 26], [119, 25.6]], CLASS.head);
   },
   halden_suv: d => {
     d.pair('front', [[0, 20], [10, 20], [10, 36], [0, 36]], CLASS.paint, [CLASS.trim]);

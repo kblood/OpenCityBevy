@@ -195,6 +195,8 @@ function convert(id, source, data) {
     if (r.over || axleZ !== undefined) {
       const edge = Math.min(r.over ? archTop : KNEE[1], top - 0.045);
       for (const k of [2, 3]) { const y = lerp(edge, top, (k - 1) / 3); r.ring[k] = [Math.max(reach(y, r.z, [1, 0]), k < 3 ? cover : 0), y]; }
+      // A wing that ends right over the wheel has only a narrow lip there: it is rolled in evenly, or every strip of it would catch the light.
+      if (top - edge < 0.08) { const x = r.ring[1][0], most = Math.min(r.ring[4][0], x - 0.035); [[2, 0.12], [3, 0.45], [4, 1]].forEach(([k, t]) => { r.ring[k][0] = lerp(x, most, t); }); }
       if (r.over) r.ring[0] = r.ring[1] = [r.ring[1][0], edge]; else r.ring[1] = [r.ring[1][0], edge, axleZ + Math.sign(r.z - axleZ) * KNEE[0]];
     }
   });
@@ -210,21 +212,35 @@ function convert(id, source, data) {
     const foot = Math.max(...[0, 0.25, 0.5, 0.7].map(x => near(x * wide, 0.12)[0])), brow = x => near(x, 0.14).at(-1);
     // The two corners in the line that follows the plan best. The plan is the middle one of five heights: at one of them there may be a duct.
     const plan = Array.from({ length: 41 }, (_, i) => { const x = i * wide / 40; return [x, i < 40 ? [0.1, 0.3, 0.5, 0.65, 0.8].map(t => Math.max(from, out(x, lerp(foot, brow(0), t)))).sort((a, b) => a - b)[2] : from]; });
-    let best = Infinity, inner = 0, outer = 0;
-    for (let i = 16; i < 32; i++) for (let j = i + 8; j < 38; j++) {
-      const line = [0, i, j, 40]; let off = 0;
-      for (let n = 0; n < 3; n++) for (let m = line[n]; m <= line[n + 1]; m++) off = Math.max(off, Math.abs(lerp(plan[line[n]][1], plan[line[n + 1]][1], (m - line[n]) / (line[n + 1] - line[n])) - plan[m][1]));
-      if (off < best) { best = off; [inner, outer] = [i, j]; }
-    }
     // The surface at a height, found along a slant through a corner: straight from ahead it is too steep to be read there.
     const point = ([x, z], y, slant) => { const v = Math.max(y, foot + 0.03); let t = slant ? 0.3 : 0; if (slant) while (t > -0.3 && out(x + t, v) < z + t) t -= 0.005; return slant ? [x + t, y, Math.max(from + 0.04, z + t) * dir] : [x, y, out(x, v) * dir]; };
     // A corner next to an arch shares out its height half as the arch does: else the side would be twisted between the two.
     const level = [0, 0.28, 0.54, 0.78, 1], beside = level.map((t, k) => (t + (last.ring[k][1] - last.ring[0][1]) / (last.ring[4][1] - last.ring[0][1])) / 2);
-    const column = (at, slant) => { const top = brow(at[0]); return (slant ? beside : level).map(t => point(at, lerp(foot, top, t), slant)); };
-    const front = column(plan[inner]), side = column(plan[outer], true);
-    // It may lean in towards the foot, but not so far that the side looks down.
-    for (let k = 3; k-- > 0;) { const over = side[k + 1][0] - side[k][0] - (side[k + 1][1] - side[k][1]) / 2; if (over > 0) { side[k][0] += over; side[k][2] += over * dir; } }
-    const mid = column([0, 0]), edge = [point([plan[inner][0] / 2, 0], brow(plan[inner][0] / 2)), mid[4]], z = (from * dir + mid[4][2]) / 2;
+    const column = (at, slant) => {
+      const top = brow(at[0]), all = (slant ? beside : level).map(t => point(at, lerp(foot, top, t), slant));
+      // It may lean in towards the foot, but not so far that the side looks down.
+      if (slant) for (let k = 3; k-- > 0;) { const over = all[k + 1][0] - all[k][0] - (all[k + 1][1] - all[k][1]) / 2; if (over > 0) { all[k][0] += over; all[k][2] += over * dir; } }
+      return all;
+    };
+    // The game draws a fold of less than 40 degrees round. A corner that is no harder than that may be a finger's breadth off the plan.
+    const inners = plan.map(p => column(p)), outers = plan.map((p, j) => (j > 23 && j < 38 ? column(p, true) : null));
+    const heading = (a, b) => Math.atan2((a[2] - b[2]) * dir, b[0] - a[0]) * 180 / Math.PI;
+    const trimmed = ([x, y, z], by) => [x - by, y, z - by * dir];
+    const hard = (i, j, by = 0) => Math.max(0, ...[1, 2, 3].flatMap(k => {
+      const [mid, one, two] = [inners[0][k], inners[i][k], trimmed(outers[j][k], by)], [a, b, c] = [heading(mid, one), heading(one, two), heading(two, [last.ring[k][0], 0, last.z])];
+      return [b - a, c - b, 90 - c];
+    }).map(v => v - 38));
+    let best = Infinity, inner = 0, outer = 0;
+    for (let i = 16; i < 32; i++) for (let j = i + 8; j < 38; j++) {
+      const line = [0, i, j, 40]; let off = 0.003 * hard(i, j);
+      for (let n = 0; n < 3; n++) for (let m = line[n]; m <= line[n + 1]; m++) off = Math.max(off, Math.abs(lerp(plan[line[n]][1], plan[line[n + 1]][1], (m - line[n]) / (line[n + 1] - line[n])) - plan[m][1]) + 0.003 * hard(i, j));
+      if (off < best) { best = off; [inner, outer] = [i, j]; }
+    }
+    // What is still a hard edge is filed off, up to 4 cm to either side.
+    let by = 0;
+    for (let v = 0.005; v < 0.041; v += 0.005) if (hard(inner, outer, v) < hard(inner, outer, by) - 0.5) by = v;
+    const front = inners[inner], side = outers[outer].map(p => trimmed(p, by));
+    const mid = inners[0], edge = [point([plan[inner][0] / 2, 0], brow(plan[inner][0] / 2)), mid[4]], z = (from * dir + mid[4][2]) / 2;
     const above = x => { const d = [1, -1].map(s => cast(shell, [x * s + 0.013, 10, z], [0, -1, 0])).filter(v => v < 10); return d.length ? 10 - Math.min(...d) : last.high; };
     const lid = [(last.ring[5][0] + edge[0][0]) / 2, 0].map(x => [x, above(x), z]);
     const pair = [{ z, high: lid[1][1], ring: [...side, ...lid] }, { z: mid[4][2], high: mid[4][1], ring: [...front, ...edge], mid }];
@@ -292,7 +308,11 @@ function convert(id, source, data) {
   const best = (p, of = Object.keys(looks)) => [...of].sort((a, b) => looks[b](p.n) - looks[a](p.n))[0];
   for (const p of panels) p.view ??= best(p);
   // The corner itself shows what the end does, a lamp or a duct, even where it looks a little more to the side.
-  for (const p of panels) for (const [i, dir, view] of [[0, -1, 'back'], [rings.length - 2, 1, 'front']]) if (p.i === i && round.includes(dir) && p.view === 'side' && looks[view](p.n) > 0.7 * looks.side(p.n)) p.view = view;
+  for (const p of panels) for (const [i, dir, view] of [[0, -1, 'back'], [rings.length - 2, 1, 'front']]) if (p.i === i && round.includes(dir)) {
+    if (p.view === 'side' && looks[view](p.n) > 0.7 * looks.side(p.n)) p.view = view;
+    // Below the edge of the lid what is steep is not looked at from above, or a lamp would have a step there.
+    if (p.k < 4 && Math.max(looks.side(p.n), looks[view](p.n)) > 0.75 * looks.top(p.n)) { p.end = view; if (p.view === 'top') p.view = best(p, ['side', view]); }
+  }
   const hull = panels.filter(p => p.i >= 0);
   for (let pass = 0; pass < 3; pass++) for (const p of hull) {
     const near = hull.filter(q => Math.abs(q.i - p.i) + Math.abs(q.k - p.k) === 1).map(q => q.view);
@@ -304,7 +324,7 @@ function convert(id, source, data) {
   const roofs = faces.filter(f => f.on && f.n[1] > 0.05).map(f => ({ p: f.p, e1: sub(f.p[1], f.p[0]), e2: sub(f.p[2], f.p[0]) }));
   for (const f of faces) if (f.on) {
     const own = { n: [Math.abs(f.n[0]), f.n[1], f.n[2]] }, middle = [0, 1, 2].map(k => (f.p[0][k] + f.p[1][k] + f.p[2][k]) / 3);
-    f.view = looks[f.on.view](own.n) < 0.45 ? best(own) : f.on.view;
+    f.view = looks[f.on.view](own.n) < (f.on.end ? 0.3 : 0.45) ? best(own, f.on.end && ['side', f.on.end]) : f.on.view;
     if (f.view === 'top' && cast(roofs, [middle[0], middle[1] + 0.02, middle[2]], [0, 1, 0]) < Infinity) f.view = best(own, ['side', 'front', 'back']);
   }
   const flipU = z => (z - zl) / (zh - zl);
