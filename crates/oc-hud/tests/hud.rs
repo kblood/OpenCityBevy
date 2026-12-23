@@ -112,6 +112,7 @@ fn full(w: i32, h: i32, city_at: Vec2, route: &[Vec2]) -> Shown {
                 radius: map_radius(12.0, city_at, Some(search)),
                 round: true,
                 turning: true,
+                contrast: false,
                 marks: &marks,
                 route: &mut route.iter().copied(),
                 route_ink: ROUTE_GOAL,
@@ -325,6 +326,50 @@ fn the_sight_is_round_and_the_gas_lies_under_everything() {
 }
 
 #[test]
+fn with_high_contrast_no_mark_covers_the_player_the_goal_or_the_marker() {
+    let at = Vec2::new(500.0, 300.0);
+    let mark = |x: f32, z: f32, icon: Icon| Mark { at: at + Vec2::new(x, z), icon, far: icon.stays() };
+    // A street full of shops, and the player stands on the goal with the marker beside it.
+    let mut marks: Vec<Mark> = (0..121).map(|i| mark((i % 11 - 5) as f32 * 9.0, (i / 11 - 5) as f32 * 9.0, Icon::Shop)).collect();
+    marks.extend([mark(1.0, -2.0, Icon::Marker), mark(0.0, 0.0, Icon::Goal)]);
+    let clear = |a: (i32, i32), b: (i32, i32)| (a.0 - b.0).abs() >= 9 || (a.1 - b.1).abs() >= 9;
+    for ((w, h), round) in SIZES.into_iter().flat_map(|size| [(size, true), (size, false)]) {
+        let place = Places::of(w, h).map;
+        let me = (place.x + place.w / 2, place.y + place.h / 2);
+        let shown = |contrast: bool| {
+            let input = SmallMapInput {
+                at,
+                look: NORTH,
+                face: NORTH,
+                radius: 52.0,
+                round,
+                turning: false,
+                contrast,
+                marks: &marks,
+                route: &mut std::iter::empty(),
+                route_ink: ROUTE_GOAL,
+                search: None,
+                grounds: &[],
+            };
+            SmallMap::new(place, input).marks().to_vec()
+        };
+        let edged = shown(true);
+        let first: Vec<Icon> = edged.iter().rev().map(|m| m.2).take(3).collect();
+        assert_eq!(first, [Icon::Goal, Icon::Marker, Icon::Shop], "{w}x{h}");
+        for (i, (x, y, icon)) in edged.iter().copied().enumerate() {
+            assert!(clear((x, y), me), "{w}x{h}: {icon:?} is on the player");
+            assert!(edged[..i].iter().all(|o| clear((x, y), (o.0, o.1))), "{w}x{h}: {icon:?} is on another");
+            assert!(place.holds(x - 3, y - 3) && place.holds(x + 3, y + 3), "{w}x{h}: {icon:?} at {x}, {y}");
+        }
+        let goal = edged[edged.len() - 1];
+        assert!((goal.0 - me.0).abs().max((goal.1 - me.1).abs()) <= 9, "no further off than it must be: {goal:?}");
+        let plain = shown(false);
+        let goal = plain[plain.len() - 1];
+        assert!(goal.2 == Icon::Goal && !clear((goal.0, goal.1), me), "without the white edges it is where it is");
+    }
+}
+
+#[test]
 fn ground_that_belongs_to_somebody_is_tinted_on_the_small_map() {
     let city = small_city();
     let drawn = |grounds: &[Search]| {
@@ -335,6 +380,7 @@ fn ground_that_belongs_to_somebody_is_tinted_on_the_small_map() {
             radius: 60.0,
             round: true,
             turning: false,
+            contrast: false,
             marks: &[],
             route: &mut std::iter::empty(),
             route_ink: ROUTE_GOAL,
@@ -1704,6 +1750,7 @@ fn every_screen_is_drawn_quickly_enough() {
                         radius: 70.0,
                         round: true,
                         turning: true,
+                        contrast: false,
                         marks: &[],
                         route: &mut line.iter().copied(),
                         route_ink: ROUTE_MARKER,
