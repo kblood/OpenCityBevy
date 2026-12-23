@@ -5,10 +5,15 @@ const $ = (id) => document.getElementById(id);
 
 // ---- what is shown ------------------------------------------------------------------------------------------------------
 
-function bar(part, words) {
-  $('bar').firstElementChild.style.width = `${Math.round(part * 100)}%`;
-  $('bar').ariaValueNow = Math.round(part * 100);
-  if (words) $('words').textContent = words;
+/** The three things that go on beside each other at the start, each 0 to 1, and how much of the bar each is. */
+const SHARES = { files: 0.3, shaders: 0.3, city: 0.4 };
+const parts = { files: 0, shaders: 0, city: 0 };
+function bar(which, part) {
+  parts[which] = Math.max(parts[which], Math.min(part, 1));
+  const all = Object.entries(SHARES).reduce((sum, [name, share]) => sum + share * parts[name], 0);
+  $('bar').style.setProperty('--part', all);
+  $('bar').ariaValueNow = Math.round(all * 100);
+  $('words').textContent = parts.files < 1 ? 'Fetching the game' : parts.city < 1 ? 'Building the city' : 'Preparing the graphics';
 }
 let over = false;
 /** The game is not going on. The first reason stays: later ones only follow from it. */
@@ -57,13 +62,47 @@ async function fetched({ file, size }) {
   const count = new TransformStream({
     transform(part, on) {
       came += part.byteLength;
-      bar(Math.min(came / whole, 1) * 0.5);
+      bar('files', (came / whole) * 0.95);
       on.enqueue(part);
     },
   });
   return answer.body.pipeThrough(count).pipeThrough(new DecompressionStream('gzip'));
 }
 const bytes = async (stream) => new Uint8Array(await new Response(stream).arrayBuffer());
+
+// ---- the shaders ---------------------------------------------------------------------------------------------------------
+// On Windows a browser needs many seconds for our larger shaders. The game asks for one after the other and everything stands still
+// meanwhile. But the browser remembers what it has built, whoever asked for it. So the page asks for all of them at once while the files
+// are still coming, and the game draws nothing before they are there. web/programs.json is made by tools/web-programs.mjs.
+
+let building = false;
+/** Longer than this the game does not wait: it then builds what is missing itself. */
+const PATIENCE = 90_000;
+async function buildAhead(gl, programs) {
+  const side = gl.getExtension('KHR_parallel_shader_compile');
+  // Without it the browser would stand still here instead of there.
+  if (!side) return;
+  const since = performance.now();
+  const going = programs.map(({ vert, frag }) => {
+    const program = gl.createProgram();
+    for (const [kind, text] of [[gl.VERTEX_SHADER, vert], [gl.FRAGMENT_SHADER, frag]]) {
+      const shader = gl.createShader(kind);
+      gl.shaderSource(shader, text);
+      gl.compileShader(shader);
+      gl.attachShader(program, shader);
+    }
+    gl.linkProgram(program);
+    return program;
+  });
+  for (;;) {
+    const done = going.filter((program) => gl.getProgramParameter(program, side.COMPLETION_STATUS_KHR)).length;
+    const took = performance.now() - since;
+    if (done === going.length || gl.isContextLost() || took > PATIENCE) return;
+    // Nobody says how far one is, so the bar goes by the time, ever slower, and by those that are finished.
+    bar('shaders', Math.max(done / going.length, 0.95 * (1 - Math.exp(-took / 8000))));
+    await new Promise((on) => setTimeout(on, 100));
+  }
+}
 
 // ---- sound --------------------------------------------------------------------------------------------------------------
 // The game mixes everything itself and hands over what is wanted after each picture. No page may make a sound before the first click or key.
@@ -162,14 +201,13 @@ document.addEventListener('pointerlockchange', () => {
 document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) wish.screen = false; });
 document.addEventListener('visibilitychange', () => { if (document.hidden) ears?.suspend().catch(() => {}); else if (ears) listen(); });
 
+/** For the shaders, and to see whether there is any. On a canvas of its own: the first request decides what the game's own can do. */
+const gl = document.createElement('canvas').getContext('webgl2');
 function missing() {
   const lacks = [];
   if (typeof WebAssembly !== 'object') lacks.push('WebAssembly');
   if (typeof DecompressionStream !== 'function') lacks.push('DecompressionStream');
-  // Asked on another canvas: the first request decides what the game's own can do.
-  const gl = document.createElement('canvas').getContext('webgl2');
   if (!gl) lacks.push('WebGL 2 (is hardware acceleration switched off?)');
-  gl?.getExtension('WEBGL_lose_context')?.loseContext();
   return lacks;
 }
 
@@ -181,7 +219,12 @@ async function start() {
   const lacks = missing();
   if (lacks.length) return stop(`This browser cannot run the game. It lacks: ${lacks.join(', ')}.\n\nA current Chrome, Edge or Firefox on a PC can.`);
   const list = await (await fetch('files.json', { cache: 'no-cache' })).json();
-  whole = [list.module, ...list.packs].reduce((sum, f) => sum + f.size, 0);
+  whole = [list.module, ...list.packs, ...(list.programs ? [list.programs] : [])].reduce((sum, f) => sum + f.size, 0);
+  if (list.programs) {
+    building = true;
+    fetched(list.programs).then((s) => new Response(s).json()).then((programs) => buildAhead(gl, programs))
+      .catch((e) => console.warn(`No shaders ahead: ${e}`)).finally(() => { building = false; bar('shaders', 1); });
+  } else bar('shaders', 1);
   const saves = openShelf().catch((e) => (console.warn(`Nothing will be kept: ${e}`), []));
   const packs = Promise.all(list.packs.map(async (p) => [p.under, await bytes(await fetched(p))]));
   // Compiled while it still comes.
@@ -200,10 +243,11 @@ async function start() {
     variable: (name) => variables.get(name),
     stopped: stop,
     left: () => stop('Thank you for playing.'),
-    loading: (part) => bar(0.5 + part * 0.5, 'Building the city'),
-    drawing: () => { $('page').hidden = true; $('city').focus(); },
+    building: () => building,
+    loading: (part) => bar('city', part),
+    drawing: () => { $('page').hidden = true; $('city').focus(); gl.getExtension('WEBGL_lose_context')?.loseContext(); },
   };
-  bar(0.5, 'Building the city');
+  bar('files', 1);
   // The bar is drawn before the game takes the browser's time.
   await new Promise((on) => setTimeout(on, 50));
   await init({ module_or_path: compiled });

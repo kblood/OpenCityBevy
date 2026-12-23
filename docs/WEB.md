@@ -50,6 +50,16 @@ All of it is behind one small crate, `oc-platform`. On the desktop that crate on
 Everything but the sound is expected at 10 to 15 MB, so the game can be played well under the goal of 25 MB. Sound comes after the
 start, each file when it is first wanted. Memory: expected 0.6 to 1 GB.
 
+## The start
+
+On Windows a browser hands shaders to Direct3D's compiler, which is slow with large ones. Measured with an RTX 3080 Ti, Chrome held to half
+the cores: 21 to 31 of the 32 to 45 seconds to the title were spent on four programs, two of them `retro.wesl`, one after the other, with
+the page standing still. Built side by side they take 12 seconds, and a program that the browser has built once comes back in no time.
+
+So the page has them built while the files are still coming (`buildAhead` in `web/boot.js`), and until then the game lays the city without
+drawing. The texts are in `web/programs.json`, just as wgpu hands them to the browser. **When a shader changes, that file is out of date.**
+Nothing breaks, the start is only slow again. `tools/web-programs.mjs` makes it anew from a look into the running game.
+
 ## Building and serving
 
 `tools/build-web.mjs` makes the folder; the README has the commands. Program and packs are gzip files that the page unpacks itself, so they

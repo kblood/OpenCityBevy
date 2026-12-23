@@ -44,6 +44,9 @@ pub mod page {
         /// How far the loading is, 0 to 1.
         #[wasm_bindgen(js_namespace = opencity)]
         pub fn loading(part: f32);
+        /// Whether the page still has shaders built. What the game asks for meanwhile would be built twice, and everything waits for it.
+        #[wasm_bindgen(js_namespace = opencity)]
+        pub fn building() -> bool;
         /// How many frames of sound the page wants now, at 48 kHz; nothing while nobody can hear it.
         #[wasm_bindgen(js_namespace = opencity, js_name = soundWanted)]
         pub fn sound_wanted() -> Option<u32>;

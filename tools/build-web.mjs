@@ -81,6 +81,9 @@ const packs = [
   { under: 'assets', ...squeeze('packs/game.pack.gz', read(own, all.filter(f => !heard(f)))) },
   { under: 'assets/city', ...squeeze('packs/city.pack.gz', read(city, files(city))) },
 ];
+// What the page has built ahead. The game runs without it too.
+const ahead = join(ROOT, 'web/programs.json');
+const programs = existsSync(ahead) ? squeeze('game/programs.json.gz', readFileSync(ahead)) : undefined;
 // Sounds are fetched one by one while the game runs.
 let sound = 0;
 for (const f of all.filter(heard)) { cpSync(join(own, f), join(out, 'assets', f)); sound += statSync(join(own, f)).size; }
@@ -88,7 +91,7 @@ for (const f of all.filter(heard)) { cpSync(join(own, f), join(out, 'assets', f)
 for (const f of ['index.html', 'page.css', 'boot.js']) cpSync(join(ROOT, 'web', f), join(out, f));
 for (const f of ['LICENSE-MIT', 'LICENSE-APACHE', 'PROVENANCE.md']) cpSync(join(ROOT, f), join(out, f));
 writeFileSync(join(out, 'THIRD-PARTY.txt'), licences(ROOT, 'wasm32-unknown-unknown', 'The Rust crates in game/game.wasm.gz'));
-writeFileSync(join(out, 'files.json'), `${JSON.stringify({ script: 'game/game.js', module, packs }, null, 1)}\n`);
+writeFileSync(join(out, 'files.json'), `${JSON.stringify({ script: 'game/game.js', module, packs, programs }, null, 1)}\n`);
 
 let commit = 'unknown';
 try { commit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: ROOT, encoding: 'utf8', windowsHide: true }).trim(); } catch { /* no checkout */ }

@@ -66,6 +66,17 @@ pub(crate) fn keep_pace(pace: Res<Pace>, mut winit: ResMut<WinitSettings>) {
     }
 }
 
+/// Nothing is drawn while the page has the shaders built (`buildAhead` in `web/boot.js`): the first picture asks for all of them.
+fn hold(mut cameras: Query<&mut Camera>, mut open: Local<bool>) {
+    if *open {
+        return;
+    }
+    *open = !page::building();
+    for mut camera in &mut cameras {
+        camera.is_active = *open;
+    }
+}
+
 /// The page shows how far it is, until the game can.
 fn tell(loading: Option<Res<Loading>>, loader: Option<Res<Loader>>, mut drawn: Local<bool>) {
     if *drawn {
@@ -74,7 +85,7 @@ fn tell(loading: Option<Res<Loading>>, loader: Option<Res<Loader>>, mut drawn: L
     if let Some(loading) = loading.filter(|l| l.is_changed()) {
         page::loading(loading.0);
     }
-    if loader.is_some_and(|l| l.done) {
+    if loader.is_some_and(|l| l.done) && !page::building() {
         *drawn = true;
         page::drawing();
     }
@@ -107,6 +118,6 @@ impl Plugin for WebPlugin {
         app.register_asset_source(AssetSourceId::Default, files)
             .insert_resource(Gone)
             .add_systems(First, work::go_on)
-            .add_systems(Last, (tell, leave));
+            .add_systems(Last, (hold, tell, leave));
     }
 }
