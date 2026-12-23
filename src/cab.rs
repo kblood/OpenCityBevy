@@ -12,11 +12,14 @@ use crate::{
     stage::{CarParts, Drawn, Stage},
 };
 use bevy::{camera::primitives::Aabb, mesh::MeshTag, prelude::*};
-use oc_figures::figure::{Cabin, EYE_IN_A_CAR, LOCK, WHEEL, WHEEL_LEANS, Wheel};
+use dials::Dial;
+use oc_cockpit::{Dash, Face, Parts, Rim, Style, mirror, pod, wheel};
+use oc_figures::figure::{Cabin, EYE_IN_A_CAR, LOCK, RIM, WHEEL, WHEEL_LEANS, Wheel};
 use oc_vehicles::facts::{self, Use};
-use std::{collections::HashMap, f32::consts::TAU};
+use std::collections::HashMap;
 
 pub mod deck;
+pub mod dials;
 pub mod helm;
 
 /// An open one with a seat, a wheel and instruments of its own.
@@ -251,16 +254,11 @@ impl Fit {
             self.0.quad([low + a, low - a, high - b, high + b], uv, Fit::paint(0x2b2d32));
         }
     }
-    /// A round dial, lit from behind.
-    fn dial(&mut self, middle: Vec3, r: f32) {
-        const SIDES: usize = 10;
-        let at = |i: usize| {
-            let (s, c) = (i as f32 / SIDES as f32 * TAU).sin_cos();
-            middle + Vec3::new(s, c, 0.0) * r
-        };
-        let paint = Paint::new(0xd8d2b8, Layer::Plain).code(GLOW);
-        for i in 0..SIDES {
-            self.0.triangle([middle, at(i), at(i + 1)], [Vec2::ZERO; 3], paint);
+    /// Something of the kit, where it is.
+    fn add(&mut self, parts: &Parts) {
+        for t in &parts.0 {
+            let paint = Paint::new(t.colour, Layer::Plain).code(if t.lit { GLOW } else { INSIDE });
+            self.0.triangle(t.at, [Vec2::ZERO; 3], paint);
         }
     }
     /// `lift` is the height of the hips. The driver sees no more of their own seat than its back.
@@ -287,13 +285,14 @@ fn inside(model: &Model, skin: usize) -> Option<Fit> {
     fit.frame(eye, &frame, back);
     if let Some((_, _, own)) = wheeled(&model.id) {
         // The usual wheel stands higher: its column goes on from where the car's own one is.
-        let (from, to) = (own.middle, eye + WHEEL);
+        let (from, to) = (own.middle, eye + wheel_from_the_eye(model));
         let axes = Mat3::from_quat(Quat::from_rotation_arc(Vec3::Y, (to - from).normalize()));
         let half = Vec3::new(0.022, from.distance(to) / 2.0, 0.022);
         fit.0.cuboid((from + to) / 2.0, half, axes, 0x3f, Fit::paint(0x1d1e22), Fit::paint(0x1d1e22));
     }
     if model.id == TRACTOR {
         // Its own shape has the rest.
+        fit.add(&clocks(eye, model).0);
         return Some(fit);
     }
     // The skin from inside. Behind the driver the shader leaves its glass open; in front of that it goes up to the windows.
@@ -307,27 +306,9 @@ fn inside(model: &Model, skin: usize) -> Option<Fit> {
         fit.flat(&cut(&cut(&turned, |p| eye.z - BEHIND - p.z), |p| p.y - frame.sill), Fit::paint(0x34363c));
     }
 
-    // The dashboard reaches to the windscreen and from door to door.
-    let top = (eye.y - 0.25).min(belt(model).map_or(f32::MAX, |b| b + 0.02));
-    let near = eye.z + 0.56;
-    let far = [-0.6, -0.3, 0.0, 0.3, 0.6].into_iter().fold(0.6f32, |far, x| {
-        let from = Vec3::new(x * model.size[0] / 2.0, top - 0.02, near);
-        far.min(skin_of(from, Vec3::Z, 0.62) - 0.04)
-    });
-    let far = near + far;
-    let middle = Vec3::new(0.0, top - 0.06, near + 0.05);
-    let wide = skin_of(middle, Vec3::X, 1.4).min(skin_of(middle, Vec3::NEG_X, 1.4));
-    let wide = wide.min(skin_of(Vec3::new(0.0, top - 0.02, far - 0.05), Vec3::X, 1.4)) - 0.015;
-    if far > near + 0.03 && wide > 0.0 {
-        fit.block(Vec3::new(-wide, top - 0.22, near), Vec3::new(wide, top, far), 0x2b2d32, 0x3a3c42);
+    if let Some(dash) = dash(model, eye) {
+        fit.add(&dash.parts());
     }
-    // Two clocks under a lid, and the radio.
-    fit.block(Vec3::new(eye.x - 0.18, top + 0.045, near - 0.03), Vec3::new(eye.x + 0.18, top + 0.07, near + 0.16), 0x1d1e22, 0x1d1e22);
-    fit.plate(Vec3::new(eye.x, top - 0.0225, near - 0.004), Vec2::new(0.15, 0.0675), 0x0c0d10);
-    for x in [0.075, -0.075] {
-        fit.dial(Vec3::new(eye.x + x, top - 0.01, near - 0.008), 0.05);
-    }
-    fit.plate(Vec3::new(0.0, top - 0.095, near - 0.005), Vec2::new(0.13, 0.035), 0x37506a);
 
     if !SEATED.contains(&model.id.as_str()) {
         let lift = eye.y - EYE_IN_A_CAR.y;
@@ -340,39 +321,73 @@ fn inside(model: &Model, skin: usize) -> Option<Fit> {
             fit.block(Vec3::new(-wide, lift, back.z - 0.27), Vec3::new(wide, lift + 0.46, back.z - 0.14), 0x403e42, 0x403e42);
         }
     }
-    // The mirror hangs from the front edge of the roof as the driver sees it, or as high as they still see it.
+    // The mirror hangs right under the front edge of the roof as the driver sees it: not over the traffic lights and not out of sight.
     let ahead = 0.6;
-    let y = eye.y + ((frame.roof.y - eye.y) * ahead / (frame.roof.z - eye.z)).min(0.26);
-    let z = eye.z + ahead;
-    fit.plate(Vec3::new(0.0, y - 0.025, z), Vec2::new(0.08, 0.025), 0x17181b);
-    fit.plate(Vec3::new(0.0, y - 0.025, z - 0.004), Vec2::new(0.072, 0.019), 0x8fa3b4);
+    let y = ((frame.roof.y - 0.025 - eye.y) * ahead / (frame.roof.z - eye.z)).clamp(0.213, 0.245);
+    fit.add(&mirror(Vec3::new(0.0, eye.y + y, eye.z + ahead), MIRROR.x, MIRROR.y));
     Some(fit)
 }
 
+/// The mirror inside: its width and height.
+const MIRROR: Vec2 = Vec2::new(0.17, 0.045);
+
+/// What kind of dashboard and wheel it has.
+fn style(id: &str) -> Style {
+    match (id, facts::of(id).used_for) {
+        ("vireo_coupe" | "skarv_gt" | "sirel_sport", _) => Style::Sport,
+        (OPEN | "brannock_muscle" | "harrow_pickup" | "tarn_offroad" | TRACTOR, _) => Style::Classic,
+        ("carter_van" | "city_bus", _) | (_, Use::Goods | Use::Ambulance | Use::Fire | Use::Tow) => Style::Work,
+        (_, Use::Army) => Style::Army,
+        _ => Style::Family,
+    }
+}
+
+/// The dashboard reaches to the windscreen and from door to door. The tractor has one in its own shape.
+fn dash(model: &Model, eye: Vec3) -> Option<Dash> {
+    if model.id == TRACTOR {
+        return None;
+    }
+    let skin_of = |from: Vec3, way: Vec3, most: f32| free(&model.vertices, from, way, most);
+    let top = (eye.y - LOW).min(belt(model).map_or(f32::MAX, |b| b + 0.02));
+    let near = eye.z + 0.56;
+    let deep = [-0.6, -0.3, 0.0, 0.3, 0.6].into_iter().fold(0.6f32, |far, x| {
+        let from = Vec3::new(x * model.size[0] / 2.0, top - 0.02, near);
+        far.min(skin_of(from, Vec3::Z, 0.62) - 0.04)
+    });
+    let far = near + deep.max(0.03);
+    let middle = Vec3::new(0.0, top - 0.06, near + 0.05);
+    let wide = skin_of(middle, Vec3::X, 1.4).min(skin_of(middle, Vec3::NEG_X, 1.4));
+    let wide = wide.min(skin_of(Vec3::new(0.0, top - 0.02, far - 0.05), Vec3::X, 1.4)) - 0.015;
+    // Where it lies low the dials stand up from it, but never over its far edge as the driver sees that.
+    let edge = (eye.y - top) / (far - eye.z);
+    let room = eye.y - top - Dash::HIGH - edge * (near - Dash::BEFORE - eye.z);
+    let lift = (eye.y - LOW - top).clamp(0.0, room.max(0.0));
+    let speed = Face::speed(facts::of(&model.id).top_speed);
+    (wide > 0.3).then(|| Dash { eye: eye.x, top, near, far, wide, lift, style: style(&model.id), speed })
+}
+
+/// How much higher than [`WHEEL`] the wheel can be for whoever looks out, with its rim no higher in the picture than the far edge of
+/// the dashboard: so more of it and of the hands is in the picture, and no more of the road is behind it.
+pub(crate) fn raised(model: &Model) -> f32 {
+    const MOST: f32 = 0.045;
+    let Some(eye) = eye(model, 0) else { return 0.0 };
+    let Some(dash) = dash(model, eye) else { return 0.0 };
+    let turn = Quat::from_rotation_x(WHEEL_LEANS);
+    let rim = WHEEL + turn * Vec3::Y * (RIM + 0.013);
+    let edge = (eye.y - dash.top) / (dash.far - eye.z);
+    (-rim.y - edge * rim.z).clamp(0.0, MOST)
+}
+
+/// The middle of the wheel from the driver's eye.
+pub(crate) fn wheel_from_the_eye(model: &Model) -> Vec3 {
+    WHEEL + Vec3::Y * model.raised
+}
+
 /// The wheel round its own middle, z to the windscreen.
-fn wheel_mesh() -> (Mesh, Aabb) {
-    const SIDES: usize = 14;
-    const RIM: (f32, f32, f32) = (0.182, 0.158, 0.012);
-    let mut b = Builder::default();
-    let uv = [Vec2::ZERO; 4];
-    let at = |a: f32, r: f32, z: f32| Vec3::new(a.sin() * r, a.cos() * r, z);
-    let (out, hollow, half) = RIM;
-    for i in 0..SIDES {
-        let [a, c] = [i, i + 1].map(|i| i as f32 / SIDES as f32 * TAU);
-        b.quad([at(a, hollow, -half), at(a, out, -half), at(c, out, -half), at(c, hollow, -half)], uv, Fit::paint(0x17181b));
-        b.quad([at(a, out, -half), at(a, out, half), at(c, out, half), at(c, out, -half)], uv, Fit::paint(0x101113));
-        b.quad([at(c, hollow, -half), at(c, hollow, half), at(a, hollow, half), at(a, hollow, -half)], uv, Fit::paint(0x24262b));
-    }
-    for a in [0.25 * TAU, -0.25 * TAU, 0.5 * TAU] {
-        let across = Vec3::new(a.cos(), -a.sin(), 0.0) * 0.016;
-        let (from, to) = (at(a, 0.03, -0.006), at(a, 0.16, -0.006));
-        b.quad([from - across, to - across, to + across, from + across], uv, Fit::paint(0x34363c));
-    }
-    for i in 0..8 {
-        let [a, c] = [i, i + 1].map(|i| i as f32 / 8.0 * TAU);
-        b.triangle([Vec3::NEG_Z * 0.014, at(a, 0.045, -0.014), at(c, 0.045, -0.014)], [Vec2::ZERO; 3], Fit::paint(0x3c3f46));
-    }
-    b.finish()
+fn wheel_mesh(rim: Rim) -> (Mesh, Aabb) {
+    let mut fit = Fit(default());
+    fit.add(&wheel(rim));
+    fit.0.finish()
 }
 
 #[derive(Component)]
@@ -385,6 +400,29 @@ pub(crate) struct Shown {
     wheel: Entity,
 }
 
+/// The shell and the wheel of a model, and where its needles are. `None` where nobody looks out.
+type Made = Option<([Drawn; 2], Vec<Dial>)>;
+
+fn dials_of(model: &Model, eye: Vec3) -> Vec<Dial> {
+    if model.id == TRACTOR {
+        return clocks(eye, model).1;
+    }
+    let all = dash(model, eye).map(|d| d.dials()).into_iter().flatten();
+    all.map(|(at, r, face)| Dial { at, leans: Quat::IDENTITY, r, face }).collect()
+}
+
+/// The tractor's two, in a box of their own behind the wheel.
+fn clocks(eye: Vec3, model: &Model) -> (Parts, Vec<Dial>) {
+    two(eye + Vec3::new(0.0, -0.285, 0.54), 0.036, 0.35, Face::speed(facts::of(&model.id).top_speed), Style::Classic)
+}
+
+/// Speed and fuel in one box.
+fn two(at: Vec3, r: f32, leans: f32, speed: Face, style: Style) -> (Parts, Vec<Dial>) {
+    let faces = [speed, Face::Fuel];
+    let (box_of, middles, turn) = pod(at, r, leans, faces, style);
+    (box_of, middles.into_iter().zip(faces).map(|(at, face)| Dial { at, leans: turn, r, face }).collect())
+}
+
 /// Hangs the inside of the player's car on its body while they look out of it, and takes it away again.
 pub(crate) fn show(
     mut commands: Commands,
@@ -392,7 +430,7 @@ pub(crate) fn show(
     mut meshes: ResMut<Assets<Mesh>>,
     cars: Query<&CarParts>,
     mut wheels: Query<&mut Transform, With<Steers>>,
-    mut made: Local<HashMap<usize, Option<[Drawn; 2]>>>,
+    (mut made, mut needle): (Local<HashMap<usize, Made>>, Local<Option<Drawn>>),
     mut shown: Local<Option<Shown>>,
 ) {
     let looks_out = game.eye.own.is_some_and(|o| o.seat.is_some());
@@ -417,14 +455,16 @@ pub(crate) fn show(
     let (Ok(parts), Some(eye)) = (cars.get(v.entity), eye(model, 0)) else { return };
     let drawn = made.entry(v.model).or_insert_with(|| {
         let shell = inside(model, v.model)?.0.finish();
-        Some([shell, wheel_mesh()].map(|m| shapes::dress(&stage, &mut meshes, m)))
+        let drawn = [shell, wheel_mesh(style(&model.id).rim())].map(|m| shapes::dress(&stage, &mut meshes, m));
+        Some((drawn, dials_of(model, eye)))
     });
-    let Some([shell, wheel_drawn]) = &*drawn else { return };
+    let Some(([shell, wheel_drawn], dials)) = &*drawn else { return };
     let mut piece =
         |drawn: &Drawn, at: Transform| commands.spawn((drawn.clone(), at, MeshTag::new(TAG_TINT | 0xff_ffff), ChildOf(parts.body))).id();
     let shell = piece(shell, Transform::IDENTITY);
-    let wheel = piece(wheel_drawn, Transform::from_translation(eye + WHEEL).with_rotation(turn));
+    let wheel = piece(wheel_drawn, Transform::from_translation(eye + wheel_from_the_eye(model)).with_rotation(turn));
     commands.entity(wheel).insert(Steers);
+    dials::add(&mut commands, (&stage, &mut *meshes), &mut needle, shell, dials);
     *shown = Some(Shown { car: v.entity, shell, wheel });
 }
 
@@ -652,7 +692,8 @@ mod tests {
             // In the scout one bends back to its panes.
             let most = if model.id == SCOUT.0 { 0.4 } else { 0.2 };
             assert!(off < most, "{}: the eye is {off} m from the one seen from outside", model.id);
-            let own = Own { eye, look: Quat::IDENTITY, room: 2.0, wheel: Some((WHEEL, 0.0)) };
+            let wheel = wheel_from_the_eye(&model);
+            let own = Own { eye, look: Quat::IDENTITY, room: 2.0, wheel: Some((wheel, 0.0)) };
             let mut figure = Figure::new(looks, 0.0);
             sits(&mut figure, hips, Some(0.0), &cabin, Some(own));
             // The picture ends 30 degrees under the way the driver looks, and they look a little down.
@@ -660,7 +701,7 @@ mod tests {
             for i in 0..2 {
                 // As it is drawn, with the figure's eye in the camera.
                 let palm = palm(&figure, i) - figure.eye();
-                let far = palm.distance(WHEEL);
+                let far = palm.distance(wheel);
                 assert!((far - oc_figures::figure::RIM).abs() < 0.08, "{}: hand {i} is {far} m from the middle of the wheel", model.id);
                 // The back of the hand.
                 let down = (-0.04 - palm.y).atan2(palm.z);
@@ -677,9 +718,45 @@ mod tests {
                 continue;
             };
             let (all, skin) = (fit.0.triangles(), model.vertices.len() / 3);
-            assert!(all >= 8 && all < skin + 360, "{}: {all} triangles for {skin}", model.id);
+            assert!(all >= 8 && all < skin + 900, "{}: {all} triangles for {skin}", model.id);
         }
-        assert!(wheel_mesh().1.half_extents.x < 0.2);
+        assert!(Rim::ALL.into_iter().all(|rim| wheel_mesh(rim).1.half_extents.x < 0.2));
+    }
+
+    /// The dials are in the picture between the hands, and neither they nor the wheel take more of the road than the edge of the
+    /// dashboard, or than the lid that was there before.
+    #[test]
+    fn every_dashboard_shows_its_dials_and_hides_no_more_of_the_road() {
+        /// How far under the way ahead something is seen.
+        let under = |p: Vec3, eye: Vec3| (eye.y - p.y).atan2(p.z - eye.z).to_degrees();
+        let lowest = 30.0 + crate::game::RESTS.to_degrees();
+        let mut raised_some = 0;
+        for model in all() {
+            let Some(eye) = eye(&model, 0) else { continue };
+            let dials = dials_of(&model, eye);
+            assert_eq!(dials.len(), 2, "{}", model.id);
+            for d in &dials {
+                assert!(under(d.at, eye) < lowest - 1.5, "{}: {:?} is {} degrees down", model.id, d.face, under(d.at, eye));
+                assert!(under(d.at + Vec3::Y * d.r, eye) > 17.0, "{}: {:?} stands before the road", model.id, d.face);
+                assert!((d.at.x - eye.x).abs() < 0.08, "{}", model.id);
+            }
+            let Some(dash) = dash(&model, eye) else {
+                assert!(model.id == TRACTOR && model.raised == 0.0);
+                continue;
+            };
+            let edge = under(Vec3::new(eye.x, dash.top, dash.far), eye);
+            let lid = under(Vec3::new(eye.x, dash.top + dash.lift + Dash::HIGH, dash.near - Dash::BEFORE), eye);
+            let old = ((eye.y - dash.top - 0.07) / 0.53).atan().to_degrees();
+            assert!(lid > edge.min(old) - 0.1, "{}: the lid {lid}, the edge {edge}, before {old}", model.id);
+            // Raised or not, the rim is no higher than the edge, unless it was before.
+            assert!((0.0..=0.045).contains(&model.raised), "{}", model.id);
+            if model.raised > 0.0 {
+                raised_some += 1;
+                let top = wheel_from_the_eye(&model) + Quat::from_rotation_x(WHEEL_LEANS) * Vec3::Y * (RIM + 0.013);
+                assert!(under(eye + top, eye) > edge - 0.1, "{}: the wheel covers the road", model.id);
+            }
+        }
+        assert!(raised_some >= 8, "{raised_some}");
     }
 
     /// What the shader leaves out of the car's own body, `up` over the eye and `on` ahead of it: mirrors, posts and high scoops.

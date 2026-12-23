@@ -16,10 +16,7 @@ use crate::{
 use bevy::prelude::*;
 use oc_combat::wants::{CarAim, InCover, TurnView};
 use oc_contract::*;
-use oc_figures::{
-    figure::WHEEL,
-    wants::{Afloat, Cabin, Dragged, Inside, OwnEyes, Posed, Rides, Stance},
-};
+use oc_figures::wants::{Afloat, Cabin, Dragged, Inside, OwnEyes, Posed, Rides, Stance};
 use oc_missions::sea;
 use oc_traffic::wants::WaitThere;
 use oc_vehicles::{bike::Bike, damage::Handling, wants::Shove};
@@ -870,7 +867,7 @@ fn eye_in_car(car: &Car, model: &Model, seat: u8, ahead: f32, drop: f32) -> Opti
     let on = car.velocity * ahead;
     let middle = (model.z[0] + model.z[1]) / 2.0;
     let at = car.middle(model) + Vec3::new(on.x, 0.0, on.y) + level * (low.extend(-middle) + tilt * eye);
-    let wheel = (seat == 0).then(|| (WHEEL, cab::turned(car, model)));
+    let wheel = (seat == 0).then(|| (cab::wheel_from_the_eye(model), cab::turned(car, model)));
     Some(SeatEye { at, turn: level * tilt, leans: 1.0, wheel })
 }
 

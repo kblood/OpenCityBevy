@@ -2,7 +2,7 @@
 //! their own; here come the instruments above that panel and the upper part of the stick or the yoke, which moves, with their hands on
 //! it. Like the inside of a car: built once for each model, on the player's craft only, and only while they look out of it.
 
-use super::Fit;
+use super::{Fit, dials, dials::Dial};
 use crate::{
     game::Game,
     join::shapes,
@@ -14,6 +14,7 @@ use oc_air::{
     plugin::{Aircraft, Hangar},
     shape::Moving,
 };
+use oc_cockpit::{Face, Parts, stick};
 use std::collections::HashMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -84,6 +85,17 @@ pub fn hands(kind: usize, m: &Moving) -> [Vec3; 2] {
     }
 }
 
+/// The way of what each hand is closed round, to its thumb, in the same frame.
+pub fn along(kind: usize, m: &Moving) -> [Vec3; 2] {
+    let deck = &DECKS[kind];
+    let (column, yoke) = deck.turns(m);
+    match deck.held {
+        Held::Stick => [(LEVER[1] - LEVER[0]).normalize(), column * (deck.top() - deck.foot).normalize()],
+        Held::Yoke => [column * yoke * Vec3::Y; 2],
+        Held::Bar => [Vec3::NEG_X, Vec3::X],
+    }
+}
+
 /// As [`super::dry`], in an aircraft with a cabin.
 pub fn dry(game: &Game, crafts: &Query<&Aircraft>) -> Option<Vec4> {
     game.eye.own.filter(|o| o.seat.is_some())?;
@@ -98,23 +110,27 @@ pub(super) fn rod(fit: &mut Fit, from: Vec3, to: Vec3, half: f32, hex: u32) {
     fit.0.cuboid((from + to) / 2.0, Vec3::new(half, along.length() / 2.0, half), axes, 0x3f, Fit::paint(hex), Fit::paint(hex));
 }
 
-/// The instruments and the lever, in the frame of the model. `hips` are the pilot's.
-fn panel(deck: &Deck, hips: Vec3) -> Fit {
+/// Where the dials are, in the frame of the model. `hips` are the pilot's, and `speed` is its scale.
+fn clocks(deck: &Deck, hips: Vec3, speed: Face) -> Vec<Dial> {
+    let [low, high] = deck.panel;
+    let small = high.x - low.x < 0.4;
+    let middle = if small { (low.x + high.x) / 2.0 } else { hips.x.clamp(low.x + 0.17, high.x - 0.17) };
+    let row =
+        if small { vec![(0.062, speed), (-0.062, Face::Height)] } else { vec![(0.11, speed), (0.0, Face::Height), (-0.11, Face::Climb)] };
+    let at = |x: f32| Vec3::new(middle + x, high.y - 0.064, low.z - 0.004);
+    row.into_iter().map(|(x, face)| Dial { at: at(x), leans: Quat::IDENTITY, r: 0.048, face }).collect()
+}
+
+/// The instruments and the lever, in the frame of the model.
+fn panel(deck: &Deck, hips: Vec3, speed: Face) -> Fit {
     let mut fit = Fit(default());
     let [low, high] = deck.panel;
-    fit.block(low, high, 0x2b2d32, 0x3a3c42);
-    // A lid against the sun.
-    fit.block(Vec3::new(low.x - 0.01, high.y, low.z - 0.04), high + Vec3::new(0.01, 0.015, 0.0), 0x1d1e22, 0x1d1e22);
-    let half = (high.x - low.x) / 2.0;
-    let clocks: &[f32] = if half < 0.2 { &[0.075, -0.075] } else { &[0.11, 0.0, -0.11] };
-    let middle = if half < 0.2 { (low.x + high.x) / 2.0 } else { hips.x.clamp(low.x + 0.16, high.x - 0.16) };
-    for x in clocks {
-        fit.dial(Vec3::new(middle + x, high.y - 0.065, low.z - 0.004), 0.045);
-    }
+    let row: Vec<(Vec3, Face)> = clocks(deck, hips, speed).iter().map(|d| (d.at, d.face)).collect();
+    fit.add(&oc_cockpit::panel(low, high, &row, 0.048));
     if deck.held == Held::Stick {
         let [foot, grip] = LEVER.map(|p| hips + p);
-        rod(&mut fit, foot, grip, 0.014, 0x34363c);
-        rod(&mut fit, foot.lerp(grip, 0.75), foot.lerp(grip, 1.1), 0.02, 0x17181b);
+        rod(&mut fit, foot, grip, 0.011, 0x7a7e88);
+        fit.grip(grip, grip - foot, 0.055);
     }
     fit
 }
@@ -124,24 +140,24 @@ fn column(deck: &Deck) -> Fit {
     let mut fit = Fit(default());
     let top = deck.top() - deck.foot;
     let way = top.normalize();
-    rod(&mut fit, way * -0.02, top, 0.014, 0x34363c);
+    rod(&mut fit, way * -0.02, top, 0.012, 0x7a7e88);
     if deck.held == Held::Stick {
-        rod(&mut fit, top - way * 0.06, top + way * 0.06, 0.021, 0x17181b);
+        fit.grip(top, way, 0.055);
     }
     fit
 }
 fn yoke() -> Fit {
     let mut fit = Fit(default());
-    fit.block(Vec3::new(-0.045, -0.03, -0.02), Vec3::new(0.045, 0.03, 0.02), 0x24262b, 0x3c3f46);
-    for s in [1.0, -1.0] {
-        let mut block = |a: Vec3, b: Vec3| {
-            let (a, b) = (a * Vec3::new(s, 1.0, 1.0), b * Vec3::new(s, 1.0, 1.0));
-            fit.block(a.min(b), a.max(b), 0x17181b, 0x24262b);
-        };
-        block(Vec3::new(0.04, -0.018, -0.013), Vec3::new(0.15, 0.012, 0.013));
-        block(Vec3::new(HORN.x - 0.016, -0.018, -0.015), Vec3::new(HORN.x + 0.016, 0.10, 0.015));
-    }
+    fit.add(&oc_cockpit::yoke(HORN));
     fit
+}
+impl Fit {
+    /// The grip of a stick round this place, along that way.
+    fn grip(&mut self, at: Vec3, along: Vec3, half: f32) {
+        let mut parts = Parts::default();
+        parts.add(&stick(half), Quat::from_rotation_arc(Vec3::Y, along.normalize()), at);
+        self.add(&parts);
+    }
 }
 
 /// The meshes of one model: the panel, and what moves.
@@ -162,7 +178,7 @@ pub(crate) fn show(
     mut meshes: ResMut<Assets<Mesh>>,
     crafts: Query<&Aircraft>,
     mut moves: Query<&mut Transform, With<super::Steers>>,
-    mut made: Local<HashMap<usize, Made>>,
+    (mut made, mut needle): (Local<HashMap<usize, Made>>, Local<Option<Drawn>>),
     mut shown: Local<Option<Shown>>,
 ) {
     let looks_out = game.eye.own.is_some_and(|o| o.seat.is_some());
@@ -187,14 +203,15 @@ pub(crate) fn show(
         }
         return;
     }
-    let hips = hangar.0[a.kind].spec.seats[0].at;
+    let spec = &hangar.0[a.kind].spec;
+    let (hips, speed) = (spec.seats[0].at, Face::speed(spec.top_speed));
     let (panel_drawn, column_drawn, yoke_drawn) = made.entry(a.kind).or_insert_with(|| {
         let mut dress = |fit: Fit| -> Drawn {
             let mesh: (Mesh, Aabb) = fit.0.finish();
             shapes::dress(&stage, &mut meshes, mesh)
         };
         let moving = (deck.held != Held::Bar).then(|| dress(column(deck)));
-        (dress(panel(deck, hips)), moving, (deck.held == Held::Yoke).then(|| dress(yoke())))
+        (dress(panel(deck, hips, speed)), moving, (deck.held == Held::Yoke).then(|| dress(yoke())))
     });
     let mut piece = |drawn: &Drawn, at: Transform, on: Entity| {
         commands.spawn((drawn.clone(), at, MeshTag::new(TAG_TINT | 0xff_ffff), super::Steers, ChildOf(on))).id()
@@ -204,6 +221,7 @@ pub(crate) fn show(
     let column = column_drawn.as_ref().map(|d| piece(d, foot, craft));
     let middle = Transform::from_translation(deck.top() - deck.foot).with_rotation(yoke_turns);
     let yoke = column.zip(yoke_drawn.as_ref()).map(|(on, d)| piece(d, middle, on));
+    dials::add(&mut commands, (&stage, &mut *meshes), &mut needle, panel, &clocks(deck, hips, speed));
     *shown = Some(Shown { craft, panel, column, yoke });
 }
 
@@ -277,8 +295,21 @@ mod tests {
     fn it_is_a_little_furniture() {
         for (id, i, model) in all() {
             let deck = &DECKS[i];
-            let count = panel(deck, model.spec.seats[0].at).0.triangles() + column(deck).0.triangles() + yoke().0.triangles();
-            assert!((60..200).contains(&count), "{id}: {count} triangles");
+            let count = panel(deck, model.spec.seats[0].at, Face::speed(model.spec.top_speed)).0.triangles()
+                + column(deck).0.triangles()
+                + yoke().0.triangles();
+            assert!((300..1300).contains(&count), "{id}: {count} triangles");
+            // Each has its dials on the panel, one beside the other.
+            let dials = clocks(deck, model.spec.seats[0].at, Face::speed(model.spec.top_speed));
+            assert!(matches!(dials[0].face, Face::Speed(_)) && dials[1].face == Face::Height, "{id}");
+            for d in &dials {
+                let [low, high] = deck.panel;
+                assert!(d.at.x - d.r > low.x && d.at.x + d.r < high.x && d.at.y - d.r > low.y && d.at.y + d.r < high.y, "{id}: {d:?}");
+            }
+            assert!(dials.windows(2).all(|d| d[0].at.x - d[1].at.x > d[0].r + d[1].r), "{id}");
+            // The hands lie along the sticks and the horns, the thumbs up; on the bar of the ultralight inwards.
+            let ways = along(i, &default());
+            assert!(if deck.held == Held::Bar { ways == [Vec3::NEG_X, Vec3::X] } else { ways.iter().all(|w| w.y > 0.8) }, "{id}: {ways:?}");
         }
     }
 }

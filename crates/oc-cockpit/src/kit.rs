@@ -79,6 +79,18 @@ impl Parts {
         }
     }
 
+    /// The same with a lid on both ends.
+    pub fn stub(&mut self, from: Vec3, to: Vec3, r: f32, sides: usize, colour: u32) {
+        self.rod(from, to, r, sides, colour);
+        let turn = Quat::from_rotation_arc(Vec3::Y, (to - from).normalize_or(Vec3::Y));
+        let lid = |at: Vec3, way: f32| -> Vec<Vec3> {
+            let ring = (0..sides).map(|i| (way * i as f32 / sides as f32 * TAU).sin_cos());
+            ring.map(|(s, c)| at + turn * Vec3::new(s * r, 0.0, c * r)).collect()
+        };
+        self.face(&lid(to, 1.0), colour);
+        self.face(&lid(from, -1.0), colour);
+    }
+
     /// A disc that looks at the driver.
     pub fn disc(&mut self, middle: Vec3, r: f32, sides: usize, colour: u32, lit: bool) {
         let shape: Vec<Vec3> = (0..sides).map(|i| middle + round(-(i as f32 + 0.5) / sides as f32 * TAU, r)).collect();

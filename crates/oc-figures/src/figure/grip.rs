@@ -169,6 +169,7 @@ impl Figure {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::looks::Kind;
 
     /// The nearest that any of the faces with this many of the first corners comes to the rod's middle line, and the farthest corner.
     fn round_the_rod(shape: &Shape) -> (f32, f32) {
@@ -207,5 +208,47 @@ mod tests {
         };
         let [left, right] = SIDE.map(|side| volume(&fist(side, 0xc0_9070, false)));
         assert!(left > 1e-4 && (left - right).abs() < 1e-6, "{left} {right}");
+    }
+
+    /// However the wheel is turned and whoever holds it: no arm is too short for the hand before the eye, or there would be air
+    /// between it and its sleeve.
+    #[test]
+    fn the_sleeves_reach_the_fists() {
+        let flat = oc_city::collide::World::default();
+        for size in [0.88, 1.0, 1.065] {
+            for (raised, turned) in [(0.0, 0.0), (0.045, 0.0), (0.0, 1.2), (0.045, -1.2), (0.0, -0.4)] {
+                let mut figure = Figure::new(Looks { size, ..Looks::new(Kind::Player, 0) }, 0.0);
+                let own = Own { eye: Vec3::Y, look: Quat::IDENTITY, room: 2.0, wheel: Some((own::WHEEL + Vec3::Y * raised, turned)) };
+                let seat = Seat::own_car(&own, size);
+                for _ in 0..30 {
+                    figure.update(&Now {
+                        at: seat.hips,
+                        yaw: 0.0,
+                        velocity: Vec3::ZERO,
+                        doing: Doing::Move,
+                        wields: "",
+                        crouch: false,
+                        lean: 0.0,
+                        seat: Some(seat),
+                        gun: None,
+                        water: None,
+                        load: None,
+                        pulled: None,
+                        target: None,
+                        own: Some(own),
+                        dt: 1.0 / 60.0,
+                        solids: &flat,
+                        cars: &[],
+                    });
+                }
+                let (_, fists) = figure.closed().expect("both hands are closed");
+                for (i, (_, at)) in fists.into_iter().enumerate() {
+                    assert!(Vec3::from(at.translation).distance(seat.hands.unwrap()[i]) < 1e-4);
+                    let wrist = at.transform_point3(WRIST * Vec3::new(SIDE[i], 1.0, 1.0));
+                    let sleeve = Vec3::from(figure.bones[ARM[i] + 2].translation) + figure.moved_to_the_eye();
+                    assert!(wrist.distance(sleeve) < 0.01, "size {size}, turned {turned}, hand {i}: {} m", wrist.distance(sleeve));
+                }
+            }
+        }
     }
 }

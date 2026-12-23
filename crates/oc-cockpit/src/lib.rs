@@ -6,11 +6,13 @@
 
 mod dash;
 mod dial;
+mod grips;
 mod kit;
 mod wheel;
 
 pub use dash::{Dash, mirror};
 pub use dial::{DIAL_TURNS, Face, dial, needle, pod};
+pub use grips::{BAR_DIALS, BAR_DIPS, bar, panel, stick, yoke};
 pub use kit::{Parts, Triangle, shade};
 pub use wheel::{Rim, wheel};
 

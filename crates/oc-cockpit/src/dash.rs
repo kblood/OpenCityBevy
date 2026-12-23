@@ -17,6 +17,8 @@ pub struct Dash {
     pub near: f32,
     pub far: f32,
     pub wide: f32,
+    /// The dials stand up so much from it.
+    pub lift: f32,
     pub style: Style,
     /// Of the speedometer.
     pub speed: Face,
@@ -26,9 +28,13 @@ const VENT: u32 = 0x15161a;
 const SCREEN: u32 = 0x86c4b4;
 
 impl Dash {
+    /// The lid of the dials is so much higher than [`Dash::top`] without a lift, and so much nearer to the driver than the edge.
+    pub const HIGH: f32 = 0.066;
+    pub const BEFORE: f32 = 0.032;
+
     /// Speed and fuel: the middle of the dial and how large it is.
     pub fn dials(&self) -> [(Vec3, f32, Face); 2] {
-        let at = |x: f32, y: f32| Vec3::new(self.eye + x, self.top + y, self.near - 0.010);
+        let at = |x: f32, y: f32| Vec3::new(self.eye + x, self.top + self.lift + y, self.near - 0.010);
         [(at(0.056, 0.004), 0.050, self.speed), (at(-0.056, -0.004), 0.040, Face::Fuel)]
     }
 
@@ -56,7 +62,7 @@ impl Dash {
             self.vent(&mut p, Vec3::new(x, self.top - 0.046, self.near), 0.050);
         }
         let z = self.near - 0.001;
-        let (from, to) = (-0.20f32, -self.wide + 0.14);
+        let (from, to) = (self.centre() - 0.20, -self.wide + 0.14);
         if from > to {
             let (middle, wide) = ((from + to) / 2.0, from - to);
             for y in [-0.074, -0.200] {
@@ -101,20 +107,21 @@ impl Dash {
     fn hood(&self, p: &mut Parts) {
         const STEPS: usize = 8;
         const HALF: f32 = 0.128;
-        const HIGH: f32 = 0.066;
+        const HIGH: f32 = Dash::HIGH;
         const EDGE: f32 = 0.009;
         let tone = self.style.tone();
-        let (front, back) = (self.near - 0.032, (self.near + 0.16).min(self.far));
+        let (front, back) = (self.near - Dash::BEFORE, (self.near + 0.16).min(self.far));
+        let over = self.top + self.lift;
         // Boxy in those that work, round in the others.
         let boxy = if matches!(self.style, Style::Work | Style::Army) { 0.45 } else { 0.72 };
         let at = |i: usize, less: f32, z: f32| {
             let c = round((i as f32 / STEPS as f32 - 0.5) * std::f32::consts::PI, 1.0);
             let full = |v: f32| v.signum() * v.abs().powf(boxy);
-            Vec3::new(self.eye + full(c.x) * (HALF - less), self.top + full(c.y.max(0.0)) * (HIGH - less), z)
+            Vec3::new(self.eye + full(c.x) * (HALF - less), over + full(c.y.max(0.0)) * (HIGH - less), z)
         };
         // Behind the dials it is dark, and the arch is closed below them.
         let z = self.near - 0.006;
-        let foot = |x: f32, y: f32, z: f32| Vec3::new(self.eye + x, self.top + y, z);
+        let foot = |x: f32, y: f32, z: f32| Vec3::new(self.eye + x, over + y, z);
         let (side, low) = (HALF - EDGE, -0.060);
         let mut wall = vec![foot(side, low, z), foot(-side, low, z)];
         wall.extend((0..=STEPS).rev().map(|i| at(i, EDGE, z)));
@@ -124,24 +131,30 @@ impl Dash {
         }
         p.face(&[foot(HALF, low - EDGE, front), foot(-HALF, low - EDGE, front), foot(-HALF, low, front), foot(HALF, low, front)], tone.lip);
         p.face(&[foot(side, low, front), foot(-side, low, front), foot(-side, low, z), foot(side, low, z)], 0x2a2b31);
+        // Its sides, down to the dashboard.
+        for x in [1.0, -1.0] {
+            let c = [(low - EDGE, back), (low - EDGE, front), (0.0, front), (-self.lift, back)].map(|(y, z)| foot(HALF * x, y, z));
+            p.face(&if x > 0.0 { c } else { [c[1], c[0], c[3], c[2]] }, shade(tone.top, 0.9));
+        }
         for i in 0..STEPS {
             let (a, b) = (i, i + 1);
             p.face(&[at(a, EDGE, front), at(b, EDGE, front), at(b, 0.0, front), at(a, 0.0, front)], tone.lip);
             p.flat(&[at(a, EDGE, z), at(b, EDGE, z), at(b, EDGE, front), at(a, EDGE, front)], 0x202126, false);
-            let down = |i: usize| at(i, 0.0, back).with_y(self.top);
+            let down = |i: usize| at(i, 0.0, back).with_y(self.top.min(over));
             p.face(&[at(a, 0.0, front), at(b, 0.0, front), down(b), down(a)], shade(tone.top, 0.9));
         }
     }
 
-    /// Between the seats: air, and what somebody listens to or works with.
+    /// Between the seats, or within reach of a driver who sits far from the middle: beside the dials in any case.
+    fn centre(&self) -> f32 {
+        self.eye - 0.36f32.max(self.eye.min(0.42))
+    }
+
+    /// What is there: air, and what somebody listens to or works with.
     fn middle(&self, p: &mut Parts) {
         let tone = self.style.tone();
-        let at = |x: f32, y: f32, z: f32| Vec3::new(x, self.top + y, self.near + z);
-        // Not over the dials of a driver who sits near the middle.
-        let half = 0.150f32.min(self.eye - 0.140);
-        if half < 0.05 {
-            return;
-        }
+        let at = |x: f32, y: f32, z: f32| Vec3::new(self.centre() + x, self.top + y, self.near + z);
+        let half = 0.150;
         p.wedge(at(-half, -0.23, -0.014), at(half, -0.010, 0.01), 0.006, if self.style == Style::Classic { tone.trim } else { 0x34363c });
         let z = -0.014;
         for side in [1.0, -1.0] {

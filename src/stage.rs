@@ -811,6 +811,7 @@ impl Plugin for StagePlugin {
                         cab::show,
                         cab::deck::show,
                         cab::helm::show,
+                        cab::dials::turn,
                     )
                         .chain()
                         .in_set(Phase::Show)
