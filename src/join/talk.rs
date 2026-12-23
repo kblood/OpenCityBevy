@@ -137,6 +137,11 @@ pub fn stars(
     }
 }
 
+/// The helicopter that a mission sends for.
+pub fn air_unit(asked: Res<missions::AirUnit>, mut send: ResMut<police::SendAir>) {
+    send.set_if_neq(police::SendAir(asked.0.map(|c| police::AirCall { at: c.at, velocity: c.velocity })));
+}
+
 /// Combat takes the arrested player to the station; the police only do so when nobody else does.
 pub fn cuffs(mut cuffed: MessageReader<police::Cuffed>, mut tell: MessageWriter<combat::Cuffed>) {
     for c in cuffed.read() {
@@ -509,6 +514,19 @@ mod tests {
         app.update();
         let settings = app.world().resource::<hud::Settings>();
         assert_eq!((settings.foot_view, settings.car_view, game(&app)), (0, 4, (0, 4)));
+    }
+
+    #[test]
+    fn the_police_hear_where_a_mission_sends_the_helicopter_and_when_no_longer() {
+        let mut app = App::new();
+        app.init_resource::<missions::AirUnit>().init_resource::<police::SendAir>().add_systems(Update, air_unit);
+        let (at, velocity) = (Vec2::new(980.0, -26.0), Vec2::X * 19.0);
+        for call in [Some(missions::AirCall { at, velocity }), None] {
+            app.world_mut().resource_mut::<missions::AirUnit>().0 = call;
+            app.update();
+            let sent = app.world().resource::<police::SendAir>().0;
+            assert_eq!(sent, call.map(|_| police::AirCall { at, velocity }));
+        }
     }
 
     #[test]

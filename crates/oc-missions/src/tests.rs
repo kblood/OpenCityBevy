@@ -344,6 +344,18 @@ fn nobody_holds_out_under_an_empty_sky() {
     assert_eq!((world.run.goal, world.s.stars), (n + 1, 0), "sent home");
 }
 
+/// The step says that there is a helicopter, so one is called; and in no other step of any mission, unless its author means it.
+#[test]
+fn the_air_unit_is_called_for_the_step_that_speaks_of_it() {
+    let all = missions();
+    let calls = all.iter().flat_map(|(id, m)| m.goals.iter().filter(|g| g.air).map(move |g| (id.as_str(), g)));
+    let calls: Vec<_> = calls.collect();
+    assert!(matches!(calls[..], [("low-season", g)] if g.text.contains("helicopter") && matches!(g.what, What::Survive { .. })));
+    let file = std::fs::read_to_string(assets().join("low-season.json")).unwrap();
+    let few = file.replace(r#""stars": 3, "stars_again": 3, "air""#, r#""stars": 2, "stars_again": 2, "air""#);
+    assert!(few != file && Mission::parse(&few).is_err_and(|e| e.contains("three stars")));
+}
+
 /// Every goal of every mission, lost in every way it can be, and won after a retry from that same goal.
 #[test]
 fn every_goal_can_be_lost_and_tried_again() {
@@ -594,7 +606,7 @@ fn the_followed_cars_keep_to_the_lights() {
 #[test]
 fn the_files_say_nothing_unknown_and_all_can_be_reached() {
     let known = "goal text says limit shape needs stars stars_again to radius car who hold seconds from hint at against \
-        stars_in with lines far thing hideout ask picks watchers secret when gives level rival height stay lawful guards called_off fire unmarked";
+        stars_in with lines far thing hideout ask picks watchers secret when gives level rival height stay lawful guards called_off fire unmarked air";
     let known: BTreeSet<&str> = known.split(' ').collect();
     for id in missions().keys() {
         let file: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(assets().join(format!("{id}.json"))).unwrap()).unwrap();

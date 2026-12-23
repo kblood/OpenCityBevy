@@ -48,6 +48,8 @@ impl Plugin for HudPlugin {
         };
         let size = UVec2::new(640, 360);
         let image = app.world_mut().resource_mut::<Assets<Image>>().add(blank(size));
+        let mut hud = Hud::default();
+        hud.pages.version = app.world().get_resource::<GameVersion>().map(|v| v.0.clone()).unwrap_or_default();
         app.insert_resource(settings)
             .insert_resource(bindings)
             .insert_resource(HudPicture { image, size, dot: 1.0 })
@@ -77,7 +79,7 @@ impl Plugin for HudPlugin {
             .init_resource::<PhotoMode>()
             .init_resource::<Film>()
             .init_resource::<FilmKeys>()
-            .init_resource::<Hud>()
+            .insert_resource(hud)
             .add_message::<NewGame>()
             .add_message::<WatchIntro>()
             .add_message::<LoadSlot>()

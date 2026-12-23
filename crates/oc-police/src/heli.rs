@@ -27,6 +27,8 @@ const ACCEL: f32 = 9.0;
 const CLIMB: f32 = 9.0;
 /// Radius of its circle over somebody on the ground and round an aircraft, and how fast it goes round.
 const ORBIT: (f32, f32, f32) = (26.0, 45.0, 0.11);
+/// Radius and height when a story has called it: far enough off and low enough to be in the picture of whoever flees from it.
+const CALLED: (f32, f32) = (58.0, 30.0);
 const LINGER: f32 = 8.0;
 /// From the middle of the cabin down to the skids.
 pub const SKID: f32 = 1.31;
@@ -90,6 +92,8 @@ pub struct Heli {
     pub state: State,
     /// On the way home.
     pub leaving: bool,
+    /// Called by a story.
+    pub called: bool,
     angle: f32,
     low: f32,
     time: f32,
@@ -107,6 +111,7 @@ impl Heli {
             health: HEALTH,
             state: State::Flying,
             leaving: false,
+            called: false,
             angle: 0.0,
             low: 0.0,
             time: 0.0,
@@ -119,6 +124,10 @@ impl Heli {
     pub fn works(&self) -> bool {
         self.state == State::Flying && !self.leaving
     }
+    /// Whether it is still fit for a hunt.
+    pub fn fit(&self) -> bool {
+        self.health >= HEALTH * DRIVEN_OFF
+    }
     pub fn lights(&self, p: Vec3) -> bool {
         self.lit && p.distance(self.beam) <= BEAM_RADIUS
     }
@@ -128,7 +137,7 @@ impl Heli {
     pub fn step(&mut self, dt: f32, stars: u8, task: Option<Task>, pad: Vec3, roof: impl Fn(Vec2) -> f32, over: impl Fn(Vec2) -> f32) {
         self.time += dt;
         self.low = if stars >= STAYS_TO { 0.0 } else { self.low + dt };
-        let task = task.filter(|_| self.low < LINGER && self.health >= HEALTH * DRIVEN_OFF);
+        let task = task.filter(|_| self.low < LINGER && self.fit());
         match self.state {
             State::Falling(to) => return self.fall(dt, to, roof),
             State::Down(t) => {
@@ -149,7 +158,11 @@ impl Heli {
         match task {
             Some(Task::Follow { at, velocity }) => {
                 let centre = flat(at);
-                let radius = if at.y > ALTITUDE * 0.5 { ORBIT.1 } else { ORBIT.0 };
+                let (radius, least) = match () {
+                    _ if at.y > ALTITUDE * 0.5 => (ORBIT.1, ALTITUDE),
+                    _ if self.called => CALLED,
+                    _ => (ORBIT.0, ALTITUDE),
+                };
                 if me.distance(centre) > radius * 2.0 {
                     self.angle = yaw_of(me - centre);
                 }
@@ -157,8 +170,10 @@ impl Heli {
                 let way = centre + ahead(self.angle) * radius - me;
                 want = velocity + way * 0.5;
                 reach = way.length() + velocity.length() * 2.0 + 15.0;
-                height = ALTITUDE.max(at.y + OVER_TARGET);
-                (look, spot, slew) = (Some(centre), Some(at), SLEW + velocity.length());
+                height = least.max(at.y + OVER_TARGET);
+                // Called to somebody, the light goes straight to them.
+                let turn = if self.called { SLEW * 2.0 } else { SLEW };
+                (look, spot, slew) = (Some(centre), Some(at), turn + velocity.length());
             }
             Some(Task::Search { at, yaw }) => {
                 let way = at - ahead(yaw) * 14.0 - me;
@@ -450,6 +465,18 @@ mod tests {
                 assert!(i < 30 * 25 || h.lights(at) && h.at.distance(at) < 80.0, "{speed}: {h:?} {at}");
             }
             assert!(h.at.y > height + 10.0);
+        }
+    }
+
+    #[test]
+    fn called_by_a_story_it_stays_where_whoever_flees_from_it_sees_it() {
+        let mut at = Vec3::new(0.0, crate::SEA, 100.0);
+        let mut h = Heli { called: true, ..Heli::new(Vec3::new(0.0, 71.0, -100.0), 0.0) };
+        for i in 0..30 * 50 {
+            at.z += 17.0 * DT;
+            h.step(DT, 3, Some(Task::Follow { at, velocity: Vec2::new(0.0, 17.0) }), PAD, |_| 0.0, |_| 0.0);
+            let (far, up) = (flat(h.at).distance(flat(at)), h.at.y - at.y);
+            assert!(i < 30 * 14 || h.lights(at) && (40.0..75.0).contains(&far) && (25.0..40.0).contains(&up), "{far} {up} {h:?}");
         }
     }
 

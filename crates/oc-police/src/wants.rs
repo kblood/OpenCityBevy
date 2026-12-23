@@ -45,6 +45,18 @@ pub struct StopLine {
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct NoStops(pub bool);
 
+/// A story sends the air unit to this place, as long as it says so; `None` whenever no story does. **Core writes it** each frame, from the
+/// missions. From three stars on a helicopter is there within some ten seconds, circles in the player's sight, and flies home when this
+/// ends, whatever the stars say then. It adds no stars and changes nothing else: what it does up there is what every other one does.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct SendAir(pub Option<AirCall>);
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AirCall {
+    pub at: Vec2,
+    /// Of whoever is there.
+    pub velocity: Vec2,
+}
+
 /// The caller was hurt or fled before the call was over. **This crate answers.** Core turns the `CallStopped` of people into this. The crowd shows the prompt and the mark on the map for it.
 #[derive(Message, Clone, Copy, Debug)]
 pub struct ReportStopped {
@@ -142,6 +154,8 @@ pub struct Helicopter {
     pub turns: bool,
     /// Shot down and lying there: **core makes it solid** while it does. This crate removes it later, when nobody looks.
     pub wreck: bool,
+    /// Its crew sees the player and knows them.
+    pub sees: bool,
 }
 impl Helicopter {
     /// The turn of the big rotor at a time, in radians.

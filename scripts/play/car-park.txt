@@ -14,13 +14,17 @@ hour 13
 place 229 402 180
 wait 2
 shot car-park-1-on-foot
+# Somebody reports the car some seconds later, and no police are wanted here.
 steal parked
+wait 10
 stars 0
 nocuffs
-park 196 381.2 90
+# From the far lane, for a wide turn: a lamp stands beside the gate.
+park 262 377.9 270
 wait 1
-drive 214 381.2 7 through
-drive 225 383.5 4 through
+drive 243 377.9 6 through
+drive 234 379 3.5 through
+drive 229.5 386 3.5 through
 drive 229 394 4 through
 shot car-park-2-gate
 drive 222 402.3 4 through
@@ -35,17 +39,20 @@ drive 241 402.5 4 through
 drive 231 400 4 through
 drive 229 393 4 through
 state
-drive 233 384 4 through
-drive 262 381.2 9
+drive 229 387 3.5 through
+drive 225 379.5 3.5 through
+drive 217 377.9 5 through
+drive 190 377.9 9
 shot car-park-4-back-on-the-street
 state
 
 # ---- in and out at a gate that had a kerb parking place across it: 241 235.5, to the street at z 252.7
-park 285 251 270
+park 205 254.4 90
 wait 1
-drive 253 251 9 through
-drive 243 247 5 through
-drive 241 238 5 through
+drive 226 254.4 6 through
+drive 236 253 3.5 through
+drive 240.5 246 3.5 through
+drive 241 238 4 through
 drive 239.5 229.5 4 through
 shot car-park-5-second-gate
 drive 233.5 226.5 4 through
@@ -55,8 +62,9 @@ drive 247.5 211.5 4 through
 drive 250 218 4 through
 drive 247.5 226 4 through
 drive 242 229.5 4 through
-drive 241 238 5 through
-drive 239 246.5 5 through
-drive 232 251 6 through
-drive 200 251 9
+drive 241 238 4 through
+drive 241 245.5 3.5 through
+drive 245 252.8 3.5 through
+drive 254 254.4 5 through
+drive 285 254.4 9
 state
