@@ -499,7 +499,7 @@ impl Pen {
         self.surface(GRASS, 1);
         let way = self.between(-0.3, 0.3) * v;
         self.floor([-u, way - 0.8, u, way + 0.8], UPON, 0x94896f, 1);
-        self.wood(6.0, 0.85, 1.2, |_, b| (b - way).abs() > 1.6);
+        self.wood(4.8, 0.8, 1.2, |_, b| (b - way).abs() > 1.6);
         for _ in 0..((u * v / 45.0) as usize).clamp(2, 7) {
             let (a, b, w) = (self.between(-0.85, 0.85) * u, self.between(-0.85, 0.85) * v, self.between(1.0, 2.0));
             if (b - way).abs() > 2.2 {
@@ -1010,4 +1010,99 @@ fn build(lot: &Lot) -> Pen {
         Garden => p.garden(),
     }
     p
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glam::Vec2;
+
+    fn gap(a: &Lot, b: &Lot) -> f32 {
+        let ([ax0, az0, ax1, az1], [bx0, bz0, bx1, bz1]) = (a.rect(), b.rect());
+        Vec2::new((ax0 - bx1).max(bx0 - ax1).max(0.0), (az0 - bz1).max(bz0 - az1).max(0.0)).length()
+    }
+
+    #[test]
+    fn every_line_is_a_lot_and_no_two_of_a_kind_are_neighbours() {
+        let lots = lots();
+        assert_eq!(lots.len(), include_str!("lots.txt").lines().filter(|l| !l.starts_with('#') && !l.is_empty()).count());
+        assert!(lots.len() > 150);
+        for (i, a) in lots.iter().enumerate() {
+            for b in &lots[..i] {
+                let far = gap(a, b);
+                assert!(far > 2.9 && (a.kind != b.kind || far > 29.0), "{a:?} and {b:?}: {far}");
+            }
+        }
+        for (_, kind) in NAMES {
+            assert!(lots.iter().any(|l| l.kind == kind), "nowhere: {kind:?}");
+        }
+    }
+
+    #[test]
+    fn a_lot_is_always_the_same_and_keeps_to_its_ground() {
+        for lot in lots() {
+            let (p, again) = (build(&lot), build(&lot));
+            let centres = |p: &Pen| p.boxes.iter().map(|b| (b.0.centre, b.0.size, b.0.colour)).collect::<Vec<_>>();
+            assert_eq!(centres(&p), centres(&again));
+            let [x0, z0, x1, z1] = lot.rect();
+            let inside = |[x, z]: [f32; 2], what: &str| {
+                let over = (x0 - x).max(x - x1).max(z0 - z).max(z - z1);
+                assert!(over < 0.1, "{lot:?}: {what} at {x} {z}, {over} m outside");
+            };
+            for (b, _) in &p.boxes {
+                assert!(b.size.iter().all(|s| *s > 0.0) && b.centre[1] - b.size[1] / 2.0 > -0.6 && b.centre[1] < 9.0, "{lot:?}: {b:?}");
+                inside([b.centre[0], b.centre[2]], "a box");
+                if b.flags & SOLID != 0 && b.yaw == 0.0 {
+                    inside([b.centre[0] - b.size[0] / 2.0 + 0.3, b.centre[2] - b.size[2] / 2.0 + 0.3], "the edge of a box");
+                    inside([b.centre[0] + b.size[0] / 2.0 - 0.3, b.centre[2] + b.size[2] / 2.0 - 0.3], "the edge of a box");
+                }
+            }
+            p.trees.iter().for_each(|t| inside([t.x, t.z], "a tree"));
+            p.props.iter().for_each(|t| inside([t.x, t.z], "a bench or bin"));
+            p.lamps.iter().for_each(|t| inside([t.x, t.z], "a lamp"));
+        }
+    }
+
+    /// Cars of 1.9 by 4.8 m stand in every bay, touch nothing, and the lane is free.
+    #[test]
+    fn cars_fit_their_bays() {
+        for lot in lots().into_iter().filter(|l| l.kind == Cars) {
+            let (p, bays) = (build(&lot), lot.bays());
+            assert!(bays.len() >= 8, "{lot:?}: {}", bays.len());
+            for (i, (at, yaw)) in bays.iter().enumerate() {
+                let along = Vec2::new(yaw.sin(), yaw.cos());
+                assert!(along.x.abs().min(along.y.abs()) < 1e-3);
+                let half = along.abs() * 2.4 + along.yx().abs() * 0.95;
+                let off = |x: f32, z: f32| (Vec2::new(x, z) - Vec2::from(*at)).abs();
+                for (b, _) in p.boxes.iter().filter(|b| b.0.flags & SOLID != 0) {
+                    let over = off(b.centre[0], b.centre[2]) - half - Vec2::new(b.size[0], b.size[2]) / 2.0;
+                    assert!(over.max_element() > 0.0, "{lot:?}: {b:?} stands in bay {at:?}");
+                }
+                let posts = p.trees.iter().map(|t| (t.x, t.z)).chain(p.lamps.iter().map(|t| (t.x, t.z)));
+                for (x, z) in posts {
+                    assert!((off(x, z) - half - 0.17).max_element() > 0.0, "{lot:?}: a post at {x} {z} stands in bay {at:?}");
+                }
+                for (other, _) in &bays[..i] {
+                    assert!((off(other[0], other[1]) - 2.0 * half).max_element() > 0.0, "{lot:?}: {at:?} and {other:?}");
+                }
+            }
+        }
+    }
+
+    /// The Amiga and whoever else is short of memory may leave it out with `City::read_bare`; this is what it costs the others.
+    #[test]
+    fn it_all_takes_less_than_three_megabytes() {
+        let all: Vec<Pen> = lots().iter().map(build).collect();
+        let sum = |f: fn(&Pen) -> usize| all.iter().map(f).sum::<usize>();
+        let solids = sum(|p| p.boxes.iter().filter(|b| b.0.flags & SOLID != 0).count() + p.trees.len() + p.props.len() + p.lamps.len());
+        let city = sum(|p| p.boxes.len()) * size_of::<BoxRow>()
+            + sum(|p| p.flats.len()) * size_of::<Flat>()
+            + sum(|p| p.trees.len()) * size_of::<Tree>()
+            + sum(|p| p.props.len()) * (size_of::<Prop>() + 8)
+            + sum(|p| p.lamps.len()) * size_of::<Lamp>();
+        // Each solid is in a list, and in about two squares of the grid.
+        let world = solids * (size_of::<crate::collide::Obb>() + 8);
+        println!("{} lots, {city} bytes in the city, {world} in the solids", all.len());
+        assert!(city + world < 3_000_000, "{city} and {world}");
+    }
 }

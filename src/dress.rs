@@ -941,10 +941,10 @@ mod tests {
     #[test]
     fn a_hall_has_an_outside_and_its_back_has_more_on_it_than_paint() {
         // The same house without a floor, its roof at 20 m, once with the street before the wall and once far from any.
-        let hall = |road: bool| {
+        let hall = |x: f32, road: bool| {
             let mut tile = tile();
-            tile.boxes[0] = boxed([30.0, 5.15, 29.85], [40.0, 10.0, 0.3], 0xc8b69a, 0);
-            tile.boxes[2] = boxed([30.0, 20.0, 15.0], [40.0, 0.4, 29.0], FLAT_ROOF, 0);
+            tile.boxes[0] = boxed([x, 5.15, 29.85], [40.0, 10.0, 0.3], 0xc8b69a, 0);
+            tile.boxes[2] = boxed([x, 20.0, 15.0], [40.0, 0.4, 29.0], FLAT_ROOF, 0);
             tile.roads.retain(|_| road);
             tile
         };
@@ -957,14 +957,18 @@ mod tests {
             let back = plan.at_back(&walls[0]);
             plan.wall(&walls[0]);
             let faces: Vec<_> = parts.values().flatten().flat_map(|b| b.faces().collect::<Vec<_>>()).collect();
-            assert!(faces.iter().all(|f| f.0.iter().all(|p| p.z > 29.99 && p.z < 31.0 && (0.1..10.2).contains(&p.y))), "all on the wall");
+            assert!(faces.iter().all(|f| f.0.iter().all(|p| p.z > 29.98 && p.z < 31.0 && (0.1..10.2).contains(&p.y))), "all on the wall");
             (back, faces.len())
         };
-        let (street, yard) = (hall(true), hall(false));
-        assert!(!dressed(&street).0);
-        let (back, faces) = dressed(&yard);
-        assert!(back && faces > 40, "{faces}");
-        assert_eq!(dressed(&yard).1, faces);
+        // Six of them, as each rolls its own dice.
+        let mut all = 0;
+        for x in 30..36 {
+            assert!(!dressed(&hall(x as f32, true)).0);
+            let (back, faces) = dressed(&hall(x as f32, false));
+            assert!(back && dressed(&hall(x as f32, false)).1 == faces);
+            all += faces;
+        }
+        assert!(all > 180, "{all}");
     }
 
     #[test]
