@@ -111,6 +111,7 @@ fn go_on(
     mut sky: ResMut<Sky>,
     mut clock: ResMut<Clock>,
     mut weather: ResMut<Weather>,
+    season: Option<Res<Season>>,
     mut orders: MessageReader<SkyOrder>,
     mut lightning: MessageWriter<Lightning>,
     mut new: Local<Vec<Strike>>,
@@ -135,6 +136,10 @@ fn go_on(
             },
         }
     }
+    // Nobody has said yet how much winter there is: a day of snow from a save waits for that.
+    if let Some(season) = season {
+        sky.skies.set_season(*season);
+    }
     let dt = clock.dt;
     let Clock { day, hour, .. } = &mut *clock;
     look::tick(day, hour, dt);
@@ -144,10 +149,19 @@ fn go_on(
     lightning.write_batch(new.iter().map(|s| Lightning { distance: s.distance, strength: s.power }));
 
     let air = sky.skies.air();
-    *weather = Weather { rain: air.rain, fog: air.fog, cloud: air.cloud, wet: air.wet, wind: air.wind };
+    *weather = Weather {
+        rain: air.rain,
+        fog: air.fog,
+        cloud: air.cloud,
+        wet: air.wet,
+        wind: air.wind,
+        snow: air.snow,
+        cover: air.cover,
+        cold: air.cold,
+    };
     sky.drift += air.wind.as_dvec2() * 0.0014 * dt as f64;
     sky.fall = fall(&air);
-    let come = sky.drops + sky.fall.as_dvec3() / far::RAIN_BOX.as_dvec3() * dt as f64;
+    let come = sky.drops + come(&air) * dt as f64;
     sky.drops = come - come.floor();
 }
 
@@ -541,6 +555,15 @@ fn street_name(view: Res<View>, time: Res<Time>, streets: Res<Streets>, mut here
 fn fall(air: &Air) -> Vec3 {
     Vec3::new(air.wind.x, -10.0 - 4.0 * air.rain, air.wind.y)
 }
+/// How much of their box the drops cross in a second, or the flakes: those sink slowly, and between houses the wind takes them only
+/// half as far.
+fn come(air: &Air) -> DVec3 {
+    if air.snow > air.rain {
+        (Vec3::new(air.wind.x * 0.45, -1.3 - 0.6 * air.snow, air.wind.y * 0.45) / (far::RAIN_BOX * far::SNOW_BOX)).as_dvec3()
+    } else {
+        fall(air).as_dvec3() / far::RAIN_BOX.as_dvec3()
+    }
+}
 
 // ---- light --------------------------------------------------------------------------------------------------------------
 
@@ -585,9 +608,8 @@ fn show_light(
     let look = look::look(clock.hour, &air);
     // In a sequence the game's sky waits; its rain still falls, by the sequence's own clock.
     let (fall, drops) = if filming.on {
-        let fall = fall(&air);
-        let come = fall.as_dvec3() / far::RAIN_BOX.as_dvec3() * clock.seconds;
-        (fall, come - come.floor())
+        let come = come(&air) * clock.seconds;
+        (fall(&air), come - come.floor())
     } else {
         (sky.fall, sky.drops)
     };
@@ -598,10 +620,10 @@ fn show_light(
         .collect();
     *light = Light {
         look,
-        drift: Vec4::new(sky.drift.x as f32, sky.drift.y as f32, sky.roof as u8 as f32, 0.0),
+        drift: Vec4::new(sky.drift.x as f32, sky.drift.y as f32, sky.roof as u8 as f32, look.cover),
         // The city's own smoke, fire and sparks stand still in a sequence and are left out, with the light they throw.
         spots: if filming.hides(false) { fx::brightest(sirens.iter(), view.eye) } else { pool.0.spots(view.eye, &sirens) },
-        drops: drops.as_vec3().extend(look.rain),
+        drops: drops.as_vec3().extend(look.rain - look.snow),
         fall,
         filter: light.filter,
         room: room.0,
@@ -860,7 +882,7 @@ fn draw(
         }
         visible.set_if_neq(shown(match part {
             Part::Dome | Part::Far => true,
-            Part::Rain => look.rain > 0.01,
+            Part::Rain => look.rain.max(look.snow) > 0.01,
             Part::Birds => look.night < 0.75 && look.rain < 0.75 && look.fog_end > 200.0,
             Part::Moving => anything,
         }));

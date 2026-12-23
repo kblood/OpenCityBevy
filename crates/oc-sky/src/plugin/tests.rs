@@ -122,6 +122,31 @@ fn a_game_starts_at_ten_with_signs_and_follows_orders() {
 }
 
 #[test]
+fn snow_falls_and_lies_for_everybody_who_asks_the_weather() {
+    let mut app = app("snow");
+    // This player wants none; an order counts all the same.
+    app.insert_resource(Season::Mild);
+    app.world_mut().write_message(SkyOrder { hour: Some(12.0), weather: Some("snow".into()), seconds: 0.0 });
+    run(&mut app, 4, 0.25);
+    let world = app.world();
+    let (weather, light) = (world.resource::<Weather>(), world.resource::<Light>());
+    assert!(weather.snow > 0.6 && weather.rain == 0.0 && weather.cover > 0.99 && weather.cold > 0.99, "{weather:?}");
+    // The shaders take less than nothing for flakes.
+    assert!(light.drops.w < -0.6 && light.drift.w > 0.99 && light.look.lamps > 0.9);
+
+    // Flakes sink far slower than drops: in a tenth of a second not a fiftieth of their box.
+    let before = world.resource::<Light>().drops.y;
+    run(&mut app, 1, 0.1);
+    let sunk = (before - app.world().resource::<Light>().drops.y).rem_euclid(1.0);
+    assert!((0.005..0.02).contains(&sunk), "{sunk}");
+
+    app.world_mut().write_message(SkyOrder { hour: None, weather: Some("clear".into()), seconds: 1.0 });
+    run(&mut app, 600, 0.1);
+    let weather = app.world().resource::<Weather>();
+    assert!(weather.snow == 0.0 && weather.cover < 0.1 && weather.wet > 0.1, "{weather:?}");
+}
+
+#[test]
 fn the_save_brings_hour_and_weather_back() {
     let mut app = app("save");
     order(&mut app, 20.5, "rain");

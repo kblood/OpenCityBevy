@@ -581,7 +581,8 @@ fn lend(
     clock.seconds = if picture.live { own.clock.seconds - picture.left as f64 } else { own.clock.seconds + showing.t as f64 };
     clock.hour = picture.hour.unwrap_or(clock.hour);
     if let Some(a) = named.and_then(|k| Air::of(k.name())) {
-        *weather = Weather { rain: a.rain, fog: a.fog, cloud: a.cloud, wet: a.wet, wind: a.wind };
+        let (rain, fog, cloud, wet, wind) = (a.rain, a.fog, a.cloud, a.wet, a.wind);
+        *weather = Weather { rain, fog, cloud, wet, wind, snow: a.snow, cover: a.cover, cold: a.cold };
     }
     if let Some(town) = town.filter(|_| picture.live) {
         // They arrive where they really are when the game goes on.
