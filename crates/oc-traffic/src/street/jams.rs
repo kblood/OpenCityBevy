@@ -214,6 +214,7 @@ impl Street {
             (self.graph.edges[c.edge].way, ", in a junction"),
             (self.siren(c).is_some(), ", a siren comes"),
             (c.yielded > 0.0, ", it stood for a siren"),
+            (self.now < c.lets_at + 1.0, ", lets somebody past who is out in its lane"),
         ];
         let mut does: String = does.iter().filter(|d| d.0).map(|d| d.1).collect();
         if c.lean.abs() > 0.3 {

@@ -859,6 +859,28 @@ fn stretcher(g: &mut Game) -> Option<(Vec2, bool)> {
     world.query::<(&Body, &Stretcher)>().iter(world).map(|(b, s)| (flat(b.at), s.loaded)).next()
 }
 
+/// Beside somebody who lay in the lane it stood in the way of those who wanted to drive past.
+#[test]
+fn the_stretcher_comes_to_the_pavement_side_of_somebody_who_lies_in_the_lane() {
+    let mut g = Game::new();
+    let hurt = g.body(Role::Criminal, 30.0, -98.0);
+    g.put(Role::Civilian, 38.0, -90.0);
+    from_the_west(&mut g, Need::Medic);
+    let (mut out, mut beside) = (f32::INFINITY, false);
+    let taken = g.until(90.0, |g| {
+        let near = |at: Vec2| at.distance(Vec2::new(30.0, -98.0)) < 3.0;
+        beside |= stretcher(g).is_some_and(|s| near(s.0));
+        let world = g.app.world_mut();
+        for body in world.query_filtered::<&Body, With<Hand>>().iter(world).filter(|b| near(flat(b.at))) {
+            out = out.min(body.at.z);
+        }
+        world.get_entity(hurt).is_err()
+    });
+    assert!(taken && beside, "{:?}", g.units());
+    // The other lane begins at -100.
+    assert!(out > -99.4, "somebody stood at {out}");
+}
+
 /// The medic ran the whole way back for it: somebody lay there for 50 s with a medic beside them.
 #[test]
 fn medics_far_from_their_ambulance_have_the_stretcher_with_them() {

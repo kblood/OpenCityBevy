@@ -65,6 +65,13 @@ impl Shape {
         let eyes = self.eyes.iter().map(|e| (place[usize::from(e.0)], e.1)).filter(|e| e.0 != u16::MAX).collect();
         Shape { verts, faces, eyes }
     }
+
+    /// Takes over all of another one that has no eyes.
+    pub fn join(&mut self, other: &Shape) {
+        let first = self.verts.len() as u16;
+        self.verts.extend(&other.verts);
+        self.faces.extend(other.faces.iter().map(|f| f.map(|i| first + i)));
+    }
 }
 
 /// One slice of a tube: its middle, half width and half depth, and how it hangs on the bones.

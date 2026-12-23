@@ -115,6 +115,21 @@ fn the_player_aims_shoots_and_answers_for_it() {
     assert!(s.app.world().get::<Dead>(victim).is_some() && *s.app.world().get::<Act>(victim).unwrap() == Act::Limp);
 }
 
+/// The time of the last throw is 0 for whoever has not thrown yet, which is no throw at the first second.
+#[test]
+fn nobody_throws_when_the_game_begins() {
+    let mut s = Street::new(vec![]);
+    s.app.world_mut().resource_mut::<Clock>().seconds = 0.0;
+    let passer = s.person(Role::Civilian, 12.0, 0.0);
+    for _ in 0..12 {
+        s.run(0.02);
+        for who in [s.player, passer] {
+            let act = *s.app.world().get::<Act>(who).unwrap();
+            assert!(!matches!(act, Act::Swing(_) | Act::Punch(_)), "{act:?} with nothing pressed");
+        }
+    }
+}
+
 #[test]
 fn an_officer_holds_fire_behind_a_wall_and_then_hits() {
     let wall = Obb::new(Vec3::new(0.0, 2.0, 5.0), Vec3::new(4.0, 4.0, 0.3), 0.0, 0.0, Kind::Solid);

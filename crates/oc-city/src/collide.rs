@@ -145,30 +145,33 @@ pub struct Shore {
     pub wheels: fn(Vec2, f32) -> Vec2,
 }
 
-/// Where on the map there are loose boxes at all, in squares of 64 m, a word for each row: nearly every question is asked where
-/// there is none, and then nobody goes through them all. What lies outside the map counts for its rim.
-#[derive(Clone)]
-struct Loose([u64; 64]);
-impl Default for Loose {
-    fn default() -> Loose {
-        Loose([0; 64])
-    }
-}
+/// Where on the map there are loose boxes at all, in squares of 16 m, a bit for each and four words for a row: nearly every question
+/// is asked where there is none, and then nobody goes through them all. What lies outside the map counts for its rim.
+#[derive(Clone, Default)]
+struct Loose(Vec<[u64; 4]>);
 impl Loose {
     /// The rows that a rectangle touches, and its bits in each of them.
-    fn span(min: Vec2, max: Vec2) -> (std::ops::RangeInclusive<usize>, u64) {
-        let square = |v: f32| ((v + 2048.0) / 64.0).clamp(0.0, 63.0) as usize;
+    fn span(min: Vec2, max: Vec2) -> (std::ops::RangeInclusive<usize>, [u64; 4]) {
+        let square = |v: f32| ((v + 2048.0) / 16.0).clamp(0.0, 255.0) as usize;
         let (from, to) = (square(min.x), square(max.x));
-        (square(min.y)..=square(max.y), u64::MAX << from & u64::MAX >> (63 - to))
+        let mut bits = [0; 4];
+        for (n, word) in bits.iter_mut().enumerate().take(to / 64 + 1).skip(from / 64) {
+            *word = u64::MAX << from.saturating_sub(n * 64) & u64::MAX >> (63 - (to - n * 64).min(63));
+        }
+        (square(min.y)..=square(max.y), bits)
     }
     fn mark(&mut self, b: &Obb) {
         let (rows, bits) = Loose::span(Vec2::new(b.min.x, b.min.z), Vec2::new(b.max.x, b.max.z));
-        self.0[rows].iter_mut().for_each(|row| *row |= bits);
+        self.0.resize(256, [0; 4]);
+        self.0[rows].iter_mut().for_each(|row| row.iter_mut().zip(bits).for_each(|(word, bits)| *word |= bits));
     }
     fn any(&self, min: Vec2, max: Vec2) -> bool {
+        if self.0.is_empty() {
+            return false;
+        }
         let (rows, bits) = Loose::span(min, max);
         // A rectangle that is none, turned round or not a number, holds nothing.
-        self.0.get(rows).is_some_and(|rows| rows.iter().any(|row| row & bits != 0))
+        self.0.get(rows).is_some_and(|rows| rows.iter().any(|row| row.iter().zip(bits).any(|(word, bits)| word & bits != 0)))
     }
     fn of(boxes: &[(u64, Obb)]) -> Loose {
         let mut all = Loose::default();
@@ -232,7 +235,8 @@ pub struct World {
 }
 
 fn cell(v: f32, origin: f32, n: usize) -> usize {
-    (((v - origin) / CELL).floor().max(0.0) as usize).min(n - 1)
+    // To a whole number downwards, as below 0 all is 0.
+    (((v - origin) / CELL).max(0.0) as usize).min(n - 1)
 }
 
 /// The cells a box touches.
@@ -359,8 +363,10 @@ impl World {
 
     /// A box that stays, unless it is gone for now.
     fn there(&self, i: u32) -> Option<&Obb> {
-        let gone = self.gone.get(i as usize / 64).is_some_and(|w| (w >> (i % 64)) & 1 != 0);
-        if gone { None } else { Some(&self.fixed.boxes[i as usize]) }
+        if self.is_gone(i) { None } else { Some(&self.fixed.boxes[i as usize]) }
+    }
+    fn is_gone(&self, i: u32) -> bool {
+        self.gone.get(i as usize / 64).is_some_and(|w| (w >> (i % 64)) & 1 != 0)
     }
 
     /// The numbers of the boxes in a cell.
@@ -430,8 +436,10 @@ impl World {
         self.loose = Loose::of(&self.extra);
     }
 
-    /// Visits every box in the cells a rectangle touches; a box in several cells is visited once.
+    /// Visits every box whose outline touches a rectangle, give or take a millimetre; a box in several cells is visited once.
     fn near(&self, min: Vec2, max: Vec2, mut visit: impl FnMut(&Obb)) {
+        let (least, most) = (min - 1e-3, max + 1e-3);
+        let beside = |b: &Obb| b.min.x > most.x || b.max.x < least.x || b.min.z > most.y || b.max.z < least.y;
         let extra = if self.loose.any(min, max) { &self.extra[..] } else { &[] };
         for (_, b) in extra {
             if b.min.x <= max.x && b.max.x >= min.x && b.min.z <= max.y && b.max.z >= min.y {
@@ -443,11 +451,16 @@ impl World {
         }
         let (x0, x1) = (cell(min.x, ORIGIN.x, NX), cell(max.x, ORIGIN.x, NX));
         let (z0, z1) = (cell(min.y, ORIGIN.y, NZ), cell(max.y, ORIGIN.y, NZ));
+        let one = (x0, z0) == (x1, z1);
         for z in z0..=z1 {
             for x in x0..=x1 {
-                for b in self.held(x, z).iter().filter_map(|&i| self.there(i)) {
+                for &i in self.held(x, z) {
+                    let b = &self.fixed.boxes[i as usize];
+                    if beside(b) || self.is_gone(i) {
+                        continue;
+                    }
                     // Only the first shared cell reports the box.
-                    if x == cell(b.min.x, ORIGIN.x, NX).max(x0) && z == cell(b.min.z, ORIGIN.y, NZ).max(z0) {
+                    if one || x == cell(b.min.x, ORIGIN.x, NX).max(x0) && z == cell(b.min.z, ORIGIN.y, NZ).max(z0) {
                         visit(b);
                     }
                 }
@@ -605,7 +618,9 @@ impl World {
     fn first_box_past(&self, origin: Vec3, dir: Vec3, max: f32, radius: f32, past: impl Fn(&Obb) -> bool) -> f32 {
         let end = origin + dir * max;
         let (a, b) = (Vec2::new(origin.x, origin.z), Vec2::new(end.x, end.z));
-        let (low, high) = (a.min(b) - radius, a.max(b) + radius);
+        // A turned box grown along its own axes reaches at most the root of three times as far along the grid's.
+        let wide = radius * 1.75 + 0.01;
+        let (low, high) = (a.min(b) - wide, a.max(b) + wide);
         let mut best = max;
         let extra = if self.loose.any(low, high) { &self.extra[..] } else { &[] };
         for (_, b) in extra {
@@ -622,8 +637,6 @@ impl World {
         if self.is_empty() {
             return best;
         }
-        // A turned box grown along its own axes reaches at most the root of three times as far along the grid's.
-        let wide = radius * 1.75 + 0.01;
         // When the ray enters and leaves one strip of cells; the outermost strips go on for ever.
         let cross = |from: f32, way: f32, strip: usize, first: f32, count: usize| {
             if way.abs() < 1e-6 {
@@ -931,8 +944,10 @@ mod tests {
             let (max, radius) = (random(1.0, 110.0), [0.0, 0.05, 0.3, 1.5][i / 10 % 4]);
             let end = origin + dir * max;
             let (a, b) = (Vec2::new(origin.x, origin.z), Vec2::new(end.x, end.z));
+            // Farther out than any box that it could touch: `cast` grows a turned box along its own axes.
+            let wide = radius * 1.75 + 0.01;
             let mut best = max;
-            w.near(a.min(b) - radius, a.max(b) + radius, |b| {
+            w.near(a.min(b) - wide, a.max(b) + wide, |b| {
                 if let Some(t) = b.cast(origin, dir, best, radius) {
                     best = best.min(t);
                 }

@@ -14,7 +14,7 @@ use crate::{
     run::{Check, Event, Mark, Run, SEEN, Seen, SeenCar, Sight, State, capital, line_seconds},
     sea,
     stealth::{Pace, RUNNING},
-    wants::{RadioNews, SetWanted},
+    wants::{AirCall, RadioNews, SetWanted},
 };
 use bevy::prelude::*;
 use oc_contract::*;
@@ -116,6 +116,9 @@ pub fn think(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
             }
             act(&story, desk, st, hero);
             show(&mut story, st, &sight);
+            if story.run.now().air {
+                st.air.0 = Some(AirCall { at: hero.at(), velocity: crate::map::forward(hero.pose.yaw) * hero.pose.speed });
+            }
             desk.story = Some(story);
         }
         State::Failed(why) => {

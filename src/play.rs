@@ -71,7 +71,8 @@
 //!   front; with `on` it is also well when the time is over
 //! - `reach s text`: waits until the goal line has this text; `onto s text` does meanwhile what the map asks, and `hop s text` sets the
 //!   car down shortly before each goal; `alongside s text` is `onto` in a boat that comes to rest 15 m off
-//! - `board model [s]`: up to that car, boat or aircraft and in; `sail x z [near] [stop]`; `swim x y z [near]`, `y` under -4 dives
+//! - `board model [s]`: up to that car, boat or aircraft and in; `sail x z [near] [stop]`; `air-unit x z [s]`: sails on towards there
+//!   and looks round at the police's helicopter until it is in the picture; `swim x y z [near]`, `y` under -4 dives
 //! - `taxi x z [near] [speed]` (cars too, where no road goes), `fly x y z [near]` (takes off by itself), `land x z degrees`: a plane or a helicopter with the keys
 //! - `tail metres text`: that far behind the one of the present goal, until the goal says the text; in a car it is set down behind
 //!   theirs when it falls back
@@ -1211,6 +1212,7 @@ fn act(
     play.prowl.watch(&mut look.folk, me.at, now);
     play.range.watch(&people);
     play.told.watch(&mut look.tale, &look.goal, now);
+    play.told.air(&mut look.tale, me.at, look.wanted.stars, now);
 
     let Some(line) = play.steps.front().cloned() else {
         if play.pending.load(Ordering::SeqCst) == 0 {
@@ -1982,8 +1984,9 @@ fn act(
                 if let Some(ms) = meter.slow() {
                     tell_slow(w.clock.seconds, ms, &laps.0, &laps.1.0);
                 }
-                // Once round, by the clock: slow frames shall see the same street as fast ones.
-                hands.turn = Vec2::new(std::f32::consts::TAU * (meter.seconds - play.part) / number(1, 6.0), 0.0);
+                // Once round, by the clock: slow frames shall see the same street as fast ones. With `still` as its last word, not at all.
+                let round = if word(3) == "still" { 0.0 } else { std::f32::consts::TAU };
+                hands.turn = Vec2::new(round * (meter.seconds - play.part) / number(1, 6.0), 0.0);
                 play.part = meter.seconds;
             }
             if !first && meter.seconds > number(1, 6.0) {

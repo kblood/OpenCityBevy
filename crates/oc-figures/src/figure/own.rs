@@ -36,7 +36,9 @@ pub struct Own {
 impl Seat {
     /// In a car, seen from the eye of whoever sits there: that is where `own` says, whatever their size.
     pub fn own_car(own: &Own, size: f32) -> Seat {
-        let hands = own.wheel.map(|(middle, turned)| Wheel { middle, ..cabin::USUAL }.hands(turned).map(|h| own.eye + own.look * h));
+        let hands = own
+            .wheel
+            .map(|(middle, turned)| Wheel { middle, ..cabin::USUAL }.hands(Wheel::follows(turned)).map(|h| own.eye + own.look * h));
         Seat { hands, ..Seat::car(own.eye - own.look * (EYE_IN_A_CAR * size), own.look, None) }
     }
 }

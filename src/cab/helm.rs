@@ -2,21 +2,23 @@
 //! sees neither it nor their hands, as in the cars of `WHEELED`. From within it is not drawn, but a raised one is, with both hands on
 //! it and a stem down to where the real one is. Seen from outside nothing changes.
 
-use super::{Fit, Steers, deck::rod, wheel_mesh};
+use super::{Fit, Steers, deck, deck::rod, dials, dials::Dial, two, wheel_mesh};
 use crate::{
     core::{Built, Fleet},
-    game::Game,
+    game::{BICYCLES, Game},
     join::shapes,
     look::TAG_TINT,
     stage::{Drawn, Stage},
 };
 use bevy::{mesh::MeshTag, prelude::*};
+use oc_air::plugin::Aircraft;
+use oc_cockpit::{BAR_DIALS, BAR_DIPS, Face, Parts, Rim, Style, bar, stick};
 use oc_contract::{Body, Seated};
 use oc_figures::{
     figure::{RIM, WHEEL, WHEEL_LEANS, Wheel, eye_over_the_hips},
-    wants::Rides,
+    wants::{OwnEyes, Rides},
 };
-use oc_vehicles::bike::Bike;
+use oc_vehicles::{bike::Bike, facts};
 use oc_water::{
     boat::Model as BoatModel,
     plugin::{Craft, Yard},
@@ -44,6 +46,8 @@ const WHEEL_TURNS: f32 = 0.9;
 const BAR_TURNS: f32 = 0.18;
 const STICK_LEANS: f32 = 0.15;
 const TILLER_GOES: f32 = 0.05;
+/// Of two hands on one stick each is this far from the middle between them.
+const APART: f32 = 0.052;
 
 impl Held {
     /// What the skipper of a boat holds. The rower has two oars, which go round and stay where they are.
@@ -57,66 +61,74 @@ impl Held {
         })
     }
 
-    /// Where it is and how it is turned, and the left and the right hand on it, all from the hips of somebody who leans ahead so far.
-    /// `helm` is 1 for fully to the left.
-    fn raised(self, lean: f32, helm: f32) -> (Transform, [Vec3; 2]) {
+    /// Where it is and how it is turned, the left and the right hand on it, and the way of what each is closed round, to the thumb. All
+    /// from the hips of somebody who leans ahead so far. `helm` is 1 for fully to the left.
+    fn raised(self, lean: f32, helm: f32) -> (Transform, [Vec3; 2], [Vec3; 2]) {
         let eye = eye_over_the_hips(lean);
         // Whoever lies over the tank has the shoulders far behind the eye.
         let near = 1.0 - 0.25 * (lean - 0.2).max(0.0);
         let helm = helm.clamp(-1.0, 1.0);
         let on = |at: Transform, hand: Vec3| [1.0, -1.0].map(|side| at.transform_point(hand * side));
+        // To the other hand, or up.
+        let across = |at: &Transform| [at.rotation * Vec3::NEG_X, at.rotation * Vec3::X];
         match self {
             Held::Wheel => {
                 let wheel = Wheel { middle: eye + WHEEL * near, rim: RIM, leans: WHEEL_LEANS, hold: 1.15 };
                 let turn = Quat::from_rotation_x(WHEEL_LEANS) * Quat::from_rotation_z(-helm * WHEEL_TURNS);
-                (Transform::from_translation(wheel.middle).with_rotation(turn), wheel.hands(helm * WHEEL_TURNS))
+                let goes = Wheel::follows(helm * WHEEL_TURNS);
+                (Transform::from_translation(wheel.middle).with_rotation(turn), wheel.hands(goes), wheel.along(goes))
             }
             Held::Bar => {
                 let turn = Quat::from_axis_angle(Vec3::new(0.0, 0.906, -0.423).normalize(), helm * BAR_TURNS);
                 let at = Transform::from_translation(eye + BAR * near).with_rotation(turn);
-                (at, on(at, Vec3::X * GRIP))
+                (at, on(at, Vec3::X * GRIP), across(&at))
             }
             Held::Stick => {
                 let turn = Quat::from_rotation_x(helm * STICK_LEANS);
                 let foot = eye + STICK - Vec3::Y * 0.3;
                 let at = Transform::from_translation(foot + turn * Vec3::Y * 0.3).with_rotation(turn);
-                (at, on(at, Vec3::Y * 0.045))
+                (at, on(at, Vec3::Y * APART), [turn * Vec3::Y; 2])
             }
             Held::Tiller => {
                 let at = Transform::from_translation(eye + TILLER + Vec3::Z * helm * TILLER_GOES);
-                (at, on(at, Vec3::X * 0.13))
+                (at, on(at, Vec3::X * 0.13), across(&at))
             }
         }
     }
 
-    /// Round its own middle.
-    fn fit(self) -> Fit {
-        const STEEL: u32 = 0x8c9098;
-        const RUBBER: u32 = 0x17181b;
+    /// Round its own middle. With an engine a bar has dials.
+    fn fit(self, speed: Option<Face>) -> Fit {
         let mut fit = Fit(default());
         match self {
             // That of a car, which has a mesh of its own.
             Held::Wheel => {}
             Held::Bar => {
-                rod(&mut fit, Vec3::X * -0.17, Vec3::X * 0.17, 0.012, STEEL);
-                for side in [1.0, -1.0] {
-                    rod(&mut fit, Vec3::X * 0.16 * side, Vec3::X * 0.33 * side, 0.018, RUBBER);
-                }
-                fit.block(Vec3::new(-0.035, -0.022, -0.02), Vec3::new(0.035, 0.018, 0.02), 0x2b2d32, 0x3a3c42);
+                fit.add(&bar(speed.is_some()));
+                fit.add(&self.dials(speed).0);
             }
             Held::Stick => {
-                rod(&mut fit, Vec3::Y * -0.3, Vec3::Y * -0.08, 0.014, STEEL);
-                rod(&mut fit, Vec3::Y * -0.1, Vec3::Y * 0.1, 0.02, RUBBER);
+                rod(&mut fit, Vec3::Y * -0.3, Vec3::Y * -0.1, 0.010, 0x9a9ea8);
+                fit.add(&stick(0.1));
             }
-            Held::Tiller => rod(&mut fit, Vec3::X * -1.5, Vec3::X * 0.22, 0.02, 0x8a5f38),
+            Held::Tiller => rod(&mut fit, Vec3::X * -1.5, Vec3::X * 0.22, 0.014, 0x8a5f38),
         }
         fit
+    }
+
+    /// Two dials in a box: on the bar, and from the middle of the wheel for those who stand at one.
+    fn dials(self, speed: Option<Face>) -> (Parts, Vec<Dial>) {
+        match (self, speed) {
+            (Held::Bar, Some(speed)) => two(BAR_DIALS.0, BAR_DIALS.1, BAR_DIALS.2, speed, Style::Work),
+            (Held::Wheel, Some(speed)) => two(Vec3::new(0.0, 0.022, 0.125), 0.038, 0.25, speed, Style::Work),
+            _ => default(),
+        }
     }
 
     /// Where its stem begins, from its middle.
     fn end(self) -> Option<Vec3> {
         match self {
-            Held::Wheel | Held::Bar => Some(Vec3::ZERO),
+            Held::Wheel => Some(Vec3::ZERO),
+            Held::Bar => Some(BAR_DIPS),
             Held::Stick => Some(Vec3::Y * -0.29),
             Held::Tiller => None,
         }
@@ -162,8 +174,11 @@ pub(crate) struct Grasp(Option<Raised>);
 struct Raised {
     craft: Entity,
     held: Held,
-    /// In the world, and where the real one's stem comes out.
+    /// The scale of its speedometer, if there is an engine.
+    speed: Option<Face>,
+    /// In the world, how it stands when it is not turned, and where the real one's stem comes out.
     at: Transform,
+    upright: Quat,
     foot: Vec3,
 }
 
@@ -172,40 +187,64 @@ pub(crate) fn hold(
     (game, fleet, yard): (Res<Game>, Res<Fleet>, Option<Res<Yard>>),
     boats: Query<(&Craft, &Body)>,
     bikes: Query<(&Built, &Bike)>,
+    crafts: Query<&Aircraft>,
     mut people: Query<(&Seated, &mut Rides)>,
     mut grasp: ResMut<Grasp>,
     hidden: Option<ResMut<OwnHelm>>,
+    eyes: Option<ResMut<OwnEyes>>,
 ) {
-    let mut boat = None;
+    let (mut boat, mut rods) = (None, None);
     let looks_out = game.eye.own.is_some_and(|o| o.seat.is_some());
     let me = people.get_mut(game.me).ok().filter(|(seated, _)| looks_out && seated.seat == 0);
     let now = me.and_then(|(seated, mut rides)| {
         let craft = seated.car;
-        let (held, helm, foot) = if let Ok((c, body)) = boats.get(craft) {
+        if let Ok(a) = crafts.get(craft) {
+            // Those are where they are for everybody.
+            rods = Some(deck::along(a.kind, &a.moving).map(|way| rides.turn * way));
+            return None;
+        }
+        let (held, helm, foot, speed) = if let Ok((c, body)) = boats.get(craft) {
             let model = &yard.as_ref()?.0[c.kind].model;
             let held = Held::aboard(model)?;
             boat = Some(craft);
             let mut drawn = c.boat;
             (drawn.at, drawn.yaw) = (body.at, body.yaw);
-            (held, drawn.helm, drawn.place(model.hub().unwrap_or_default()))
+            let engine = matches!(held, Held::Wheel | Held::Bar);
+            (held, drawn.helm, drawn.place(model.hub().unwrap_or_default()), engine.then(|| Face::speed(model.top_speed)))
         } else {
             let (built, bike) = bikes.get(craft).ok()?;
             let parts = fleet.models[built.model].bike.as_ref()?;
-            (Held::Bar, bike.steer / BAR_TURNS, rides.seat + rides.turn * (parts.through - parts.spec.seat))
+            let id = &fleet.models[built.model].id;
+            let engine = !BICYCLES.contains(&id.as_str());
+            let foot = rides.seat + rides.turn * (parts.through - parts.spec.seat);
+            (Held::Bar, bike.steer / BAR_TURNS, foot, engine.then(|| Face::speed(facts::of(id).top_speed)))
         };
         let root = rides.root();
-        let (at, hands) = held.raised(rides.torso_lean, helm);
+        let (at, hands, along) = held.raised(rides.torso_lean, helm);
         rides.hands = hands.map(|h| root.transform_point3(h));
-        Some(Raised { craft, held, at: Transform::from_matrix(root.into()) * at, foot })
+        rods = Some(along.map(|way| root.transform_vector3(way)));
+        let root = Transform::from_matrix(root.into());
+        Some(Raised { craft, held, speed, at: root * at, upright: root.rotation, foot })
     });
+    if let Some(mut eyes) = eyes.filter(|e| e.rods != rods) {
+        eyes.rods = rods;
+    }
     grasp.set_if_neq(Grasp(now));
     if let Some(mut hidden) = hidden {
         hidden.set_if_neq(OwnHelm(boat));
     }
 }
 
-/// The craft it was made for, the thing itself and its stem.
-pub(crate) struct Shown(Entity, Entity, Option<Entity>);
+/// The craft it was made for, the thing itself, and what else there is: its stem, and the dials of those who stand at a wheel.
+pub(crate) struct Shown(Entity, Entity, [Option<Entity>; 2]);
+
+/// One mesh for each of these.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum Piece {
+    Held(Held, Option<Face>),
+    Stem,
+    Dials(Face),
+}
 
 /// Draws it, and takes it away again.
 pub(crate) fn show(
@@ -213,15 +252,15 @@ pub(crate) fn show(
     (grasp, stage): (Res<Grasp>, Res<Stage>),
     mut meshes: ResMut<Assets<Mesh>>,
     mut places: Query<&mut Transform, With<Steers>>,
-    mut made: Local<HashMap<Option<Held>, Drawn>>,
+    (mut made, mut needle): (Local<HashMap<Piece, Drawn>>, Local<Option<Drawn>>),
     mut shown: Local<Option<Shown>>,
 ) {
-    if let Some(Shown(_, thing, stem)) = shown.take_if(|s| Some(s.0) != grasp.0.map(|g| g.craft)) {
-        for piece in [Some(thing), stem].into_iter().flatten() {
+    if let Some(Shown(_, thing, more)) = shown.take_if(|s| Some(s.0) != grasp.0.map(|g| g.craft)) {
+        for piece in more.into_iter().chain([Some(thing)]).flatten() {
             commands.entity(piece).try_despawn();
         }
     }
-    let Some(Raised { craft, held, at, foot }) = grasp.0 else { return };
+    let Some(Raised { craft, held, speed, at, upright, foot }) = grasp.0 else { return };
     // A rod of one metre, as long as it has to be.
     let stem = held.end().map(|end| {
         let from = at.transform_point(end);
@@ -229,8 +268,10 @@ pub(crate) fn show(
         let turn = Quat::from_rotation_arc(Vec3::Y, way.normalize_or(Vec3::Y));
         Transform::from_translation((from + foot) / 2.0).with_rotation(turn).with_scale(Vec3::new(1.0, way.length().max(0.01), 1.0))
     });
-    if let Some(Shown(_, thing, old)) = &*shown {
-        for (piece, to) in [(Some(*thing), Some(at)), (*old, stem)] {
+    // The dials of a wheel stay where they are while it turns.
+    let still = speed.filter(|_| held == Held::Wheel).map(|speed| (speed, at.with_rotation(upright)));
+    if let Some(Shown(_, thing, [old, dials])) = &*shown {
+        for (piece, to) in [(Some(*thing), Some(at)), (*old, stem), (*dials, still.map(|s| s.1))] {
             if let (Some(piece), Some(to)) = (piece, to)
                 && let Ok(mut place) = places.get_mut(piece)
             {
@@ -239,14 +280,19 @@ pub(crate) fn show(
         }
         return;
     }
-    let mut piece = |what: Option<Held>, at: Transform| {
+    let mut piece = |what: Piece, at: Transform| {
         let drawn = made.entry(what).or_insert_with(|| {
             let mesh = match what {
-                Some(Held::Wheel) => wheel_mesh(),
-                Some(held) => held.fit().0.finish(),
-                None => {
+                Piece::Held(Held::Wheel, _) => wheel_mesh(Rim::Helm),
+                Piece::Held(held, speed) => held.fit(speed).0.finish(),
+                Piece::Stem => {
                     let mut fit = Fit(default());
-                    rod(&mut fit, Vec3::Y * -0.5, Vec3::Y * 0.5, 0.02, 0x1d1e22);
+                    rod(&mut fit, Vec3::Y * -0.5, Vec3::Y * 0.5, 0.02, 0x3a3c43);
+                    fit.0.finish()
+                }
+                Piece::Dials(speed) => {
+                    let mut fit = Fit(default());
+                    fit.add(&Held::Wheel.dials(Some(speed)).0);
                     fit.0.finish()
                 }
             };
@@ -254,9 +300,11 @@ pub(crate) fn show(
         });
         commands.spawn((drawn.clone(), at, MeshTag::new(TAG_TINT | 0xff_ffff), Steers)).id()
     };
-    let thing = piece(Some(held), at);
-    let stem = stem.map(|at| piece(None, at));
-    *shown = Some(Shown(craft, thing, stem));
+    let thing = piece(Piece::Held(held, speed.filter(|_| held == Held::Bar)), at);
+    let stem = stem.map(|at| piece(Piece::Stem, at));
+    let apart = still.map(|(speed, at)| piece(Piece::Dials(speed), at));
+    dials::add(&mut commands, (&stage, &mut *meshes), &mut needle, apart.unwrap_or(thing), &held.dials(speed).1);
+    *shown = Some(Shown(craft, thing, [stem, apart]));
 }
 
 #[cfg(test)]
@@ -324,7 +372,7 @@ mod tests {
         for (id, held, mut rides) in all() {
             let root = rides.root();
             for helm in [0.0, 1.0, -1.0] {
-                let (at, hands) = held.raised(rides.torso_lean, helm);
+                let (at, hands, _) = held.raised(rides.torso_lean, helm);
                 rides.hands = hands.map(|h| root.transform_point3(h));
                 let (palms, up) = seen(&rides);
                 for (i, palm) in palms.into_iter().enumerate() {
@@ -399,6 +447,43 @@ mod tests {
         assert!(water.contains(&format!("const OWN_HELM: f32 = {:?};", oc_water::boat::APART)) && water.contains("in.uv.x > OWN_HELM"));
     }
 
+    /// With an engine there are dials, in the picture and lower than the middle of the wheel's rim; without one there are none.
+    #[test]
+    fn the_dials_are_under_the_view() {
+        let speed = Face::speed(40.0);
+        let eye = eye_over_the_hips(0.1);
+        for held in [Held::Wheel, Held::Bar] {
+            assert!(held.dials(None).1.is_empty());
+            let (at, ..) = held.raised(0.1, 0.0);
+            let still = Transform::from_translation(at.translation);
+            let (_, dials) = held.dials(Some(speed));
+            assert_eq!(dials.iter().map(|d| d.face).collect::<Vec<_>>(), [speed, Face::Fuel]);
+            for d in dials {
+                let p = still.transform_point(d.at) - eye;
+                assert!(in_the_picture(p), "{held:?}: a dial at {p} is not in the picture");
+                let top = p + Vec3::Y * d.r;
+                assert!(-top.y > top.z * 24f32.to_radians().tan(), "{held:?}: a dial at {p} is before the road");
+            }
+        }
+    }
+
+    /// The hands are closed round what is there: the ways of both are along it, with the thumbs to the middle or up.
+    #[test]
+    fn the_thumbs_are_where_they_belong() {
+        for helm in [0.0, 1.0, -1.0] {
+            for held in [Held::Bar, Held::Tiller] {
+                let (_, [left, right], [l, r]) = held.raised(0.2, helm);
+                assert!(l.dot((right - left).normalize()) > 0.99 && r.dot((left - right).normalize()) > 0.99, "{held:?}");
+            }
+            let (_, _, up) = Held::Stick.raised(0.2, helm);
+            assert!(up.iter().all(|u| u.y > 0.95));
+            let (at, hands, along) = Held::Wheel.raised(0.0, helm);
+            for (hand, way) in hands.into_iter().zip(along) {
+                assert!(way.y > 0.2 && way.dot((hand - at.translation).normalize()).abs() < 0.01, "helm {helm}: {way}");
+            }
+        }
+    }
+
     #[test]
     fn it_turns_the_way_the_craft_turns() {
         for held in [Held::Wheel, Held::Bar] {
@@ -408,7 +493,7 @@ mod tests {
             assert!(if held == Held::Wheel { sinks > 0.1 } else { comes > 0.05 }, "{held:?}: {left:?} {right:?}");
         }
         for held in [Held::Bar, Held::Stick, Held::Tiller] {
-            assert!((10..120).contains(&held.fit().0.triangles()), "{held:?}");
+            assert!((10..300).contains(&held.fit(None).0.triangles()), "{held:?}");
         }
     }
 }

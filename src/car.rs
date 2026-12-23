@@ -101,6 +101,9 @@ pub struct Model {
     /// What the camera of somebody on foot keeps out of.
     #[serde(skip)]
     pub parts: Vec<boom::Part>,
+    /// How much higher than usual the wheel is for whoever looks out from behind it.
+    #[serde(skip)]
+    pub raised: f32,
 }
 
 /// The corners of a mesh, three by three.
@@ -121,6 +124,7 @@ impl Model {
         model.roof = Profile::of(&model.vertices, model.z, model.size[0]);
         model.hull = Hull::of(points, Vec3::from(model.size), wheel, model.tuning.centre[1]);
         model.parts = boom::parts(&triangles(&model.vertices));
+        model.raised = crate::cab::raised(&model);
         Ok(model)
     }
 

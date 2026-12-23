@@ -12,6 +12,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { between } from '../../../tools/lib/arch.mjs';
+import { plateHeight } from '../../../tools/lib/plate.mjs';
 import { encodePng } from '../../../tools/lib/png.mjs';
 import { code, REGION, SIZE, Skin } from '../../../tools/lib/skin.mjs';
 import { makeBicycles } from './bicycles.mjs';
@@ -403,7 +404,8 @@ function makeCar(car) {
   const x = car.track / 2, r = car.wheelRadius, [f, b] = car.axles;
   return { skin, triangles: mesh.triangles, out: {
     schema: 'opencity-bevy.car.v1', id: car.id, name: car.name, source: { made: 'crates/oc-vehicles/tools/make-vehicles.mjs', licence: 'MIT' }, size: car.size, z: car.z, belly: car.belly,
-    wheelRadius: r, wheels: [[-x, r, f], [x, r, f], [-x, car.rearHub ?? r, b], [x, car.rearHub ?? r, b]], engineGain: 1, tuning: car.tuning, ...(car.seats && { seats: car.seats }), vertices: mesh.triangles.flat() } };
+    wheelRadius: r, wheels: [[-x, r, f], [x, r, f], [-x, car.rearHub ?? r, b], [x, car.rearHub ?? r, b]], engineGain: 1, tuning: car.tuning, ...(car.seats && { seats: car.seats }),
+    plates: [1, -1].map(end => plateHeight(mesh.triangles, skin, end)), vertices: mesh.triangles.flat() } };
 }
 
 // ---- motorbikes ---------------------------------------------------------------------------------------------------------

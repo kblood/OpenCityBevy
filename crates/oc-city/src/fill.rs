@@ -230,6 +230,67 @@ pub fn fill(city: &mut City) {
     for lot in lots() {
         build(&lot).into_tiles(&mut city.tiles, matches!(lot.kind, Shop | Works | Lockups).then_some([lot.x, lot.z]));
     }
+    clear_gates(&mut city.tiles, &lots());
+}
+
+/// So far to each side of the middle of a gate nothing of the street may stand.
+const GATE_CLEAR: f32 = GATE / 2.0 + 1.0;
+
+/// The export put trees, lamps, hydrants, bins and benches along the pavement before there were gates. Those that stand in one move
+/// along the pavement to beside it.
+fn clear_gates(tiles: &mut [Tile], lots: &[Lot]) {
+    let gates: Vec<&Lot> = lots.iter().filter(|l| l.drive > 0.0).collect();
+    let within = |g: &Lot, p: [f32; 2]| {
+        let [aside, out] = g.before(p);
+        aside.abs() < GATE_CLEAR && (0.0..g.drive + 5.0).contains(&out)
+    };
+    // A lamp is in two lists, at the same place.
+    let mut all: Vec<[f32; 2]> = Vec::new();
+    for t in tiles.iter() {
+        all.extend(t.trees.iter().map(|t| [t.x, t.z]).chain(t.props.iter().map(|p| [p.x, p.z])).chain(t.lamps.iter().map(|l| [l.x, l.z])));
+    }
+    for g in &gates {
+        let mut here: Vec<[f32; 2]> = all.iter().copied().filter(|p| within(g, *p)).collect();
+        here.dedup();
+        for from in here {
+            if !all.contains(&from) {
+                continue;
+            }
+            let [aside, out] = g.before(from);
+            let near = if aside < 0.0 { -1.0 } else { 1.0 };
+            let sides = [4.6, 5.8, 7.2, 8.8].into_iter().flat_map(|u| [u * near, -u * near]);
+            let mut beside = sides.map(|u| g.at(u, -g.deep / 2.0 - out));
+            let free = |to: &[f32; 2]| {
+                let apart = |p: &[f32; 2]| *p == from || (p[0] - to[0]).hypot(p[1] - to[1]) > 1.5;
+                all.iter().all(apart) && !gates.iter().any(|g| within(g, *to)) && !tiles.iter().any(|t| built(t, *to))
+            };
+            let Some(to) = beside.find(free) else { continue };
+            all.iter_mut().filter(|p| **p == from).for_each(|p| *p = to);
+            let by = [to[0] - from[0], to[1] - from[1]];
+            for t in tiles.iter_mut() {
+                t.trees.iter_mut().filter(|t| [t.x, t.z] == from).for_each(|t| [t.x, t.z] = to);
+                t.props.iter_mut().filter(|p| [p.x, p.z] == from).for_each(|p| [p.x, p.z] = to);
+                for l in t.lamps.iter_mut().filter(|l| [l.x, l.z] == from) {
+                    [l.x, l.z] = to;
+                    l.bulb = [l.bulb[0] + by[0], l.bulb[1], l.bulb[2] + by[1]];
+                }
+            }
+        }
+    }
+}
+
+/// Whether a wall or a fence stands within a metre of a place.
+fn built(t: &Tile, [x, z]: [f32; 2]) -> bool {
+    let b = &t.bounds;
+    if x < b.min_x - 9.0 || x > b.max_x + 9.0 || z < b.min_z - 9.0 || z > b.max_z + 9.0 {
+        return false;
+    }
+    t.boxes.iter().any(|b| {
+        let ((sin, cos), (dx, dz)) = (b.yaw.sin_cos(), (x - b.centre[0], z - b.centre[2]));
+        let (low, high) = (b.centre[1] - b.size[1] / 2.0, b.centre[1] + b.size[1] / 2.0);
+        let beside = (dx * cos - dz * sin).abs() - b.size[0] / 2.0;
+        b.flags & SOLID != 0 && high > 0.45 && low < 2.0 && beside < 1.0 && (dx * sin + dz * cos).abs() - b.size[2] / 2.0 < 1.0
+    })
 }
 
 const GRASS: u32 = 0x6f8a52;
@@ -1159,6 +1220,7 @@ fn build(lot: &Lot) -> Pen {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::export::Bounds;
     use glam::Vec2;
 
     fn gap(a: &Lot, b: &Lot) -> f32 {
@@ -1215,6 +1277,46 @@ mod tests {
             let lot = Lot { kind: Cars, x: 241.0, z: 219.0, wide: 38.0, deep: 33.0, turn, drive: 0.8 };
             let [aside, out] = lot.before(lot.at(2.5, -16.5 - 5.0));
             assert!((aside - 2.5).abs() < 1e-3 && (out - 5.0).abs() < 1e-3, "{turn}: {aside} {out}");
+        }
+    }
+
+    #[test]
+    fn what_stands_in_a_gate_moves_beside_it() {
+        for turn in 0..4 {
+            let lot = Lot { kind: Cars, x: 30.0, z: 30.0, wide: 20.0, deep: 18.0, turn, drive: 0.8 };
+            let on = |u: f32, out: f32| lot.at(u, -9.0 - out);
+            let tree = |[x, z]: [f32; 2]| Tree { x, z, scale: 2.0, yaw: 0.0, species: 0, crown: 0 };
+            let prop = |kind: &str, [x, z]: [f32; 2]| Prop { kind: kind.into(), x, y: 0.0, z, yaw: 0.0 };
+            let [x, z] = on(0.4, 4.0);
+            let mut tiles = [Tile {
+                key: "t".into(),
+                bounds: Bounds { min_x: 0.0, min_z: 0.0, max_x: 60.0, max_z: 60.0 },
+                roads: Vec::new(),
+                slabs: Vec::new(),
+                flats: Vec::new(),
+                boxes: Vec::new(),
+                // One in the way, one well beside it, one on the lot itself.
+                trees: vec![tree(on(1.0, 4.2)), tree(on(9.0, 4.2)), tree(on(0.0, -3.0))],
+                facades: Vec::new(),
+                sites: 0,
+                props: vec![prop("lamp", [x, z]), prop("bench", on(-2.0, 3.5))],
+                lamps: vec![Lamp { x, z, bulb: [x + 1.0, 5.3, z] }],
+                signal_poles: Vec::new(),
+            }];
+            clear_gates(&mut tiles, &[lot]);
+            let t = &tiles[0];
+            let moved: Vec<[f32; 2]> = [&t.trees[0]].map(|t| [t.x, t.z]).into_iter().chain(t.props.iter().map(|p| [p.x, p.z])).collect();
+            for (i, p) in moved.iter().enumerate() {
+                let [aside, out] = lot.before(*p);
+                assert!((GATE_CLEAR..7.5).contains(&aside.abs()) && (3.0..4.5).contains(&out), "{turn}: {i} at {aside} {out}");
+                let near = |q: &[f32; 2]| (p[0] - q[0]).hypot(p[1] - q[1]) < 1.4;
+                assert_eq!(moved.iter().filter(|q| near(q)).count(), 1, "{turn}: {moved:?}");
+            }
+            // What was not in the way stays, and a lamp takes its light along.
+            assert_eq!([[t.trees[1].x, t.trees[1].z], [t.trees[2].x, t.trees[2].z]], [on(9.0, 4.2), on(0.0, -3.0)]);
+            let l = &t.lamps[0];
+            assert_eq!([l.x, l.z], [t.props[0].x, t.props[0].z]);
+            assert!((l.bulb[0] - l.x - 1.0).abs() < 1e-3 && (l.bulb[2] - l.z).abs() < 1e-3);
         }
     }
 

@@ -35,6 +35,7 @@ oc-economy = { path = "crates/oc-economy", features = ["game"] }
 oc-hud = { path = "crates/oc-hud", features = ["game"] }
 oc-sound = { path = "crates/oc-sound", features = ["game"] }
 oc-figures = { path = "crates/oc-figures", features = ["game"] }
+oc-cockpit = { path = "crates/oc-cockpit" }
 oc-sky = { path = "crates/oc-sky", features = ["game"] }
 oc-hideouts = { path = "crates/oc-hideouts", features = ["game"] }
 oc-horses = { path = "crates/oc-horses", features = ["game"] }
@@ -79,7 +80,7 @@ chunks_exact_to_as_chunks = "allow"
 [package]
 name = "opencity-bevy"
 description = "Our open city in Rust and Bevy, in a pixelated low-resolution 3D style"
-version.workspace = true
+version = "0.5.28" # 0.<milestone>.<build>, see docs/ROADMAP.md
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -110,6 +111,7 @@ oc-economy.workspace = true
 oc-hud.workspace = true
 oc-sound.workspace = true
 oc-figures.workspace = true
+oc-cockpit.workspace = true
 oc-sky.workspace = true
 oc-hideouts.workspace = true
 oc-horses.workspace = true

@@ -16,6 +16,7 @@ pub struct SystemsPlugin {
 impl Plugin for SystemsPlugin {
     fn build(&self, app: &mut App) {
         timetable::claim(app, "core");
+        app.insert_resource(oc_hud::wants::GameVersion(env!("CARGO_PKG_VERSION").into()));
         // One plugin after the other, so that the time table knows whose systems are whose. Brackets may group them as in Bevy.
         macro_rules! add {
             ($(,)?) => {};

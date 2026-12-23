@@ -8,7 +8,7 @@ use super::*;
 use crate::{
     SEA,
     roads::tests::block,
-    wants::{Arrested, ClearStars, Cuffed, Helicopter, Learned, Report, ReportStopped, SetStars, SpikeStrip, Spotted},
+    wants::{AirCall, Arrested, ClearStars, Cuffed, Helicopter, Learned, Report, ReportStopped, SendAir, SetStars, SpikeStrip, Spotted},
 };
 use oc_city::{
     collide::{Kind, Obb},
@@ -669,6 +669,79 @@ fn a_helicopter_comes_at_three_stars_and_loses_whoever_changes_cars_under_a_roof
     g.app.world_mut().insert_resource(View { eye: street, forward: Vec3::NEG_Z });
     g.run(60.0);
     assert_eq!(g.helis().len(), 0, "home again");
+}
+
+/// As the car rolls, for so long, with a story that sends the air unit to it or none. Gives the helicopters that were there at each
+/// step, how far off, and whether their crew sees the player.
+fn flees(g: &mut Game, car: Entity, seconds: f32, story: bool) -> Vec<Vec<(Entity, f32, bool)>> {
+    let step = |g: &mut Game| {
+        let body = *g.app.world().get::<Body>(car).unwrap();
+        let call = AirCall { at: flat(body.at), velocity: flat(body.velocity) };
+        g.app.insert_resource(SendAir(story.then_some(call)));
+        g.app.insert_resource(View { eye: body.at + Vec3::new(0.0, 4.0, -8.0), forward: Vec3::Z });
+        g.run(0.05);
+        let world = g.app.world_mut();
+        world.query::<(Entity, &Body, &Helicopter)>().iter(world).map(|(e, b, h)| (e, b.at.distance(body.at), h.sees)).collect()
+    };
+    (0..(seconds / 0.05) as usize).map(|_| step(g)).collect()
+}
+/// By night at 15 m/s down the road.
+fn flight() -> (Game, Entity) {
+    let mut g = hunted_from_above(vec![]);
+    g.app.world_mut().resource_mut::<Clock>().hour = 22.0;
+    let car = g.make_car(Vec3::new(0.0, 0.0, -94.0), 0.0, 1);
+    g.send(GetIn { who: g.me, car, seat: 0, force: true });
+    g.run(0.1);
+    g.app.world_mut().get_mut::<Body>(car).unwrap().velocity = Vec3::Z * 15.0;
+    (g, car)
+}
+
+/// Won, the stars are cleared; lost or left, they stay for the police to see to. Home it flies in any case.
+#[test]
+fn a_story_calls_the_air_unit_which_holds_the_stars_by_sight_and_goes_home_with_the_story() {
+    for won in [true, false] {
+        let (mut g, car) = flight();
+        g.send(SetStars { stars: 3 });
+        let seen = flees(&mut g, car, 50.0, true);
+        let first = seen.iter().position(|s| !s.is_empty()).unwrap();
+        let (it, far, _) = seen[first][0];
+        assert!(first < 10 && far > 150.0, "at once, but not out of nothing: {first}, {far} m");
+        let there = seen.iter().position(|s| s.iter().any(|h| h.2)).expect("never saw the player");
+        assert!(there < 200, "{} s", there as f32 * 0.05);
+        assert!(seen[there..].iter().all(|s| s.len() == 1 && s[0].0 == it && s[0].2 && s[0].1 < 100.0), "always one, and with them");
+        assert_eq!((g.stars(), g.police().level.identified(), g.police().level.cooling()), (3, true, 0.0));
+        assert_eq!((g.rounds, g.police().helis), (0, 0), "no shot, and the hunt has its own ones still");
+        if won {
+            g.send(ClearStars);
+        }
+        g.run(0.1);
+        let after = flees(&mut g, car, 20.0, false);
+        assert!(after[5..].iter().flatten().all(|h| h.0 != it || !h.2), "it still looks for them");
+        assert!(after.last().unwrap().iter().all(|h| h.0 != it || h.1 > 250.0), "it stays");
+        g.app.world_mut().get_mut::<Body>(car).unwrap().velocity = Vec3::ZERO;
+        g.app.insert_resource(View { eye: Vec3::new(0.0, 2.0, 1500.0), forward: Vec3::Z });
+        g.run(90.0);
+        assert!(g.helis().iter().all(|h| h.0 != it), "won {won}: home again");
+    }
+}
+
+#[test]
+fn one_that_is_near_answers_the_story_and_one_at_the_other_end_of_the_city_is_no_use() {
+    for (wait, same) in [(13.5, false), (45.0, true)] {
+        let (mut g, car) = flight();
+        g.app.world_mut().get_mut::<Body>(car).unwrap().velocity = Vec3::ZERO;
+        g.send(SetStars { stars: 3 });
+        let before = flees(&mut g, car, wait, false).pop().unwrap();
+        assert_eq!(before.len(), 1, "after {wait} s, at {before:?}");
+        let after = flees(&mut g, car, 12.0, true);
+        assert!(after.iter().all(|s| s.len() <= 1), "never two");
+        let now = after.last().unwrap()[0];
+        assert_eq!((now.0 == before[0].0, now.2, g.police().helis), (same, true, 1), "{before:?} {now:?}");
+    }
+    // The story asks for no more than there is: at two stars nobody comes.
+    let (mut g, car) = flight();
+    g.send(SetStars { stars: 2 });
+    assert!(flees(&mut g, car, 10.0, true).iter().all(Vec::is_empty));
 }
 
 #[test]

@@ -88,7 +88,7 @@ export function moreCars({ loft, wells, window, ends, shade, C }) {
       ends(d, g, { headY: 0.64, tailY: 0.78, x0: 0.5, x1: 0.8, bumper: 0.24 });
       // The nose is one dark mouth with four round lamps in it.
       d.rect('front', -0.86, 0.54, 0.86, 0.755, 'black'); discs(d, 'front', 0.73, 0.65, 0.09, 'head'); discs(d, 'front', 0.5, 0.65, 0.09, 'head');
-      d.rect('back', -0.84, 0.7, 0.84, 0.9, 'black'); d.pair('back', 0.34, 0.75, 0.8, 0.85, 'tail'); d.rect('back', -0.24, 0.46, 0.24, 0.6, 'plate');
+      d.rect('back', -0.84, 0.7, 0.84, 0.9, 'black'); d.pair('back', 0.34, 0.75, 0.8, 0.85, 'tail'); d.rect('back', -0.26, 0.6, 0.26, 0.7, 'paint'); d.rect('back', -0.24, 0.46, 0.24, 0.6, 'plate');
     },
   };
 
@@ -226,7 +226,7 @@ export function moreCars({ loft, wells, window, ends, shade, C }) {
       d.fill('top', [[1.0, -0.76], [0.46, -0.7], [0.46, 0.7], [1.0, 0.76]], 'glass'); d.rect('top', -9, -9, -0.44, 9, shade(C.metal, 0.72)); for (let x = -0.7; x < 0.75; x += 0.28) d.rect('top', -9, x, -0.44, x + 0.1, 'grey');
       d.fill('front', [[-0.76, 1.16], [-0.68, 1.74], [0.68, 1.74], [0.76, 1.16]], 'glass'); d.rect('back', -0.6, 1.2, 0.6, 1.7, 'glass');
       ends(d, g, { headY: 0.82, tailY: 0.86, x0: 0.6, x1: 0.86, bumper: 0.18 });
-      d.rect('front', -0.56, 0.68, 0.56, 0.94, 'black'); d.rect('front', -0.56, 0.79, 0.56, 0.83, 'metal'); d.rect('back', -0.22, 0.6, 0.22, 0.72, 'plate'); d.pair('back', 0.74, 0.7, 0.9, 1.0, 'tail');
+      d.rect('front', -0.56, 0.68, 0.56, 0.94, 'black'); d.rect('front', -0.56, 0.79, 0.56, 0.83, 'metal'); d.rect('back', -0.26, 0.7, 0.26, 0.84, 'paint'); d.rect('back', -0.22, 0.6, 0.22, 0.72, 'plate'); d.pair('back', 0.59, 0.76, 0.75, 0.97, 'paint'); d.pair('back', 0.75, 0.7, 0.9, 1.0, 'tail');
     },
   };
 
