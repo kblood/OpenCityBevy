@@ -896,8 +896,15 @@ fn between_the_parked_cars_of_an_afternoon_every_car_gets_its_place() {
         cars.map(|c| Standing { at: c.at, way: map::forward(c.yaw), half, parked }).collect()
     };
 
+    let all = on_the_street(&map);
+    // Those of the residents' quests too: `oc-errands` has them stand at the kerb because of this.
+    let missions = missions();
+    let resident = |who: &str| who.split_once(", ").is_some_and(|(id, _)| missions[id].asked_by.is_some());
+    let theirs = all.iter().filter(|(who, ..)| resident(who)).count();
+    assert!(theirs >= 9, "{theirs} cars of residents' quests");
+
     let mut gave_way = 0;
-    for (who, at, yaw) in on_the_street(&map) {
+    for (who, at, yaw) in all {
         for day in 0..4 {
             let cars = street(at, day, true);
             let (place, gone) = map.room(&solids, at, map::forward(yaw), &cars);
