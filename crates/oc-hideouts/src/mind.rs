@@ -233,6 +233,8 @@ pub struct Squad {
     paths: u32,
     /// Who thinks first this time.
     first: usize,
+    /// Whom the player is taking hold of from behind. The step that takes is no warning to them.
+    pub grabbed: Option<usize>,
 }
 
 impl Squad {
@@ -252,6 +254,7 @@ impl Squad {
             dice: Dice(seed),
             paths: 0,
             first: 0,
+            grabbed: None,
         }
     }
 
@@ -358,11 +361,13 @@ impl Squad {
     }
 
     pub fn hear(&mut self, s: &Scene, noise: &Noise, news: &mut Vec<News>) {
+        // Whoever knows already goes by every sound.
+        let deaf = self.grabbed.filter(|_| noise.kind == NoiseKind::Step && !self.alarm);
         let mut ears: Vec<(f32, usize)> = self
             .guards
             .iter()
             .enumerate()
-            .filter(|(_, g)| g.up() && hears(s.world, g.at, noise))
+            .filter(|(i, g)| g.up() && (deaf != Some(*i) || g.sees) && hears(s.world, g.at, noise))
             .map(|(i, g)| (g.at.distance(noise.at), i))
             .collect();
         ears.sort_by(|a, b| a.0.total_cmp(&b.0));

@@ -2375,7 +2375,7 @@ fn act(
             let page = on(&page.title) || on(&page.note) || page.rows.iter().any(|r| on(&format!("{} {}", r.0, r.1)));
             let heard = play.heard.iter().rev().take_while(|h| h.0 > w.clock.seconds - 8.0).any(|h| h.1.contains(&text));
             // The game writes `{interact}` where the picture shows the player's key.
-            let prompt = format!("{} · {}", w.prompt.text, w.prompt.beside).replace("{interact}", "E");
+            let prompt = format!("{} · {} · {}", w.prompt.text, w.prompt.beside, w.prompt.line()).replace("{interact}", "E");
             done = if menu || page || heard || on(&prompt) { Some(true) } else { (t > number(1, 5.0)).then_some(false) };
             if done == Some(false) {
                 play.status(&w, look.wallet.cash);

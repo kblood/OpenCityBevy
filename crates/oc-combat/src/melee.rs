@@ -125,6 +125,11 @@ impl Fighter {
         [Blow::Jab, Blow::Cross, Blow::Hook][if now < self.combo_until { usize::from(self.combo) } else { 0 }]
     }
 
+    /// Whether a blow would start now.
+    pub fn ready(&self, blow: Blow, now: f64) -> bool {
+        now >= self.open_until && !self.dodging(now) && self.swing.is_none() && self.wind >= blow.with(None).cost * 0.5
+    }
+
     /// Starts a blow, or remembers it when the last one is nearly over. True when it starts now.
     pub fn strike(&mut self, blow: Blow, club: Option<&Club>, now: f64) -> bool {
         if now < self.open_until || self.dodging(now) {
@@ -243,6 +248,11 @@ pub fn target_cost(from: Vec3, way: Vec2, at: Vec3) -> Option<f32> {
 pub fn behind(from: Vec3, at: Vec3, yaw: f32) -> bool {
     let to = Vec2::new(from.x - at.x, from.z - at.z).normalize_or_zero();
     to.dot(Vec2::new(yaw.sin(), yaw.cos())) < -0.5
+}
+
+/// Is somebody who knows nothing in place for the hold: standing at `at`, with the back to `from` and near?
+pub fn holds(from: Vec3, at: Vec3, yaw: f32) -> bool {
+    Vec2::new(at.x - from.x, at.z - from.z).length() < 1.6 && behind(from, at, yaw)
 }
 
 /// Group manners: only one at a time strikes the same person, with a breath between them.

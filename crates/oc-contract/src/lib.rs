@@ -284,7 +284,8 @@ pub enum BlipIcon {
 
 /// The one-line hint ("F  GET IN"). Rebuilt each frame: cleared by core before `Think`; the highest rank is shown.
 /// What the use key does and what F does need not fight: when the best line of each stands before everything else, `text` is the
-/// one of the use key, whatever the ranks of the two, and F's stands `beside` it.
+/// one of the use key, whatever the ranks of the two, and F's stands `beside` it. What a blow would do (V) takes nobody's place: it
+/// stands behind whatever else there is, and alone only where there is nothing else.
 #[derive(Resource, Clone, Debug, Default)]
 pub struct Prompt {
     pub text: String,
@@ -294,8 +295,13 @@ pub struct Prompt {
     /// The best offer so far of each kind, see [`Prompt::kind`], and the kind of the best of all.
     pub best: [Option<(u8, String)>; 3],
     pub top: usize,
+    /// The best line of the key for a blow.
+    pub blow: Option<(u8, String)>,
 }
 impl Prompt {
+    /// The key for a blow, as it stands before what it does.
+    const BLOW: &str = "V  ";
+
     /// 0: only the use key, 1: only F, 2: both, another key, or none at all.
     fn kind(text: &str) -> usize {
         let begins = |keys: [&str; 2]| keys.iter().any(|k| text.strip_prefix("HOLD ").unwrap_or(text).starts_with(k));
@@ -309,6 +315,15 @@ impl Prompt {
     }
     pub fn offer(&mut self, rank: u8, text: impl Into<String>) {
         let text = text.into();
+        if text.starts_with(Self::BLOW) {
+            if self.blow.as_ref().is_none_or(|b| rank > b.0) {
+                if self.best.iter().all(Option::is_none) {
+                    (self.rank, self.text) = (rank, text.clone());
+                }
+                self.blow = Some((rank, text));
+            }
+            return;
+        }
         let kind = Self::kind(&text);
         if text.is_empty() || self.best[kind].as_ref().is_some_and(|b| rank <= b.0) {
             return;
@@ -330,12 +345,27 @@ impl Prompt {
     }
     /// As the player reads it. Beside another line the car's name is left out: `E  TALK · F  STEAL`.
     pub fn line(&self) -> String {
-        if self.beside.is_empty() {
-            return self.text.clone();
+        let mut line = self.text.clone();
+        if !self.beside.is_empty() {
+            line.push_str(" · ");
+            line.push_str(self.beside.split_once(" THE ").map_or(self.beside.as_str(), |b| b.0));
         }
-        let does = self.beside.split_once(" THE ").map_or(self.beside.as_str(), |b| b.0);
-        format!("{} · {does}", self.text)
+        if let Some((_, blow)) = self.blow.as_ref().filter(|b| !self.text.starts_with(b.1.as_str())) {
+            line.push_str(" · ");
+            line.push_str(blow);
+        }
+        line
     }
+}
+
+/// The hold from behind that puts somebody to sleep. Written by combat, which alone decides about it; whoever shows a hint or has
+/// people that listen goes by this.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Takedown {
+    /// Whom the key for a blow would take hold of now.
+    pub would: Option<Entity>,
+    /// Whom the player is taking hold of, until that is over.
+    pub on: Option<Entity>,
 }
 
 /// The current goal, written by missions; empty when there is none.
@@ -1129,6 +1159,25 @@ mod tests {
         p.text.push_str(" · R  CLOTHES");
         p.offer(20, "F  GET IN THE HALDEN SUV");
         assert_eq!(p.line(), "E  OPEN THE BOOT · R  CLOTHES · F  GET IN");
+    }
+
+    #[test]
+    fn a_takedown_stands_beside_what_the_other_keys_do() {
+        let blow = (6, "V  TAKE DOWN");
+        let shown = |offers: &[(u8, &str)]| {
+            let mut p = Prompt::default();
+            offers.iter().for_each(|o| p.offer(o.0, o.1));
+            (p.rank, p.line())
+        };
+        assert_eq!(shown(&[blow]), (6, blow.1.to_string()));
+        // Better or worse, sooner or later: both are there, and the use key's line keeps its own rank.
+        for (rank, line) in [(7, "E  TAKE THE LEDGER"), (1, "E  TALK"), (20, "F  STEAL THE VAN"), (7, "CRACKING THE SAFE  40 %")] {
+            let both = (rank, format!("{line} · V  TAKE DOWN"));
+            assert_eq!(shown(&[blow, (rank, line)]), both);
+            assert_eq!(shown(&[(rank, line), blow]), both);
+        }
+        let all = "E  TALK · F  STEAL · V  TAKE DOWN";
+        assert_eq!(shown(&[(20, "F  STEAL THE VAN"), blow, (1, "E  TALK")]), (1, all.to_string()));
     }
 
     #[test]

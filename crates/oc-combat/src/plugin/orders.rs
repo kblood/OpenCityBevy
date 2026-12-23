@@ -123,11 +123,12 @@ pub fn player(
     mut folk: Folk,
     cars: Cars,
     mut luck: ResMut<Luck>,
-    (mut in_cover, mut hand): (ResMut<InCover>, ResMut<super::wheel::Hand>),
+    (mut in_cover, mut hand, mut takedown): (ResMut<InCover>, ResMut<super::wheel::Hand>, ResMut<Takedown>),
     mut out: Out,
 ) {
     let (now, dt) = (clock.seconds, clock.dt);
     hand.drag = 1.0;
+    *takedown = Takedown::default();
     let Some(id) = folk.iter().find(|p| p.player).map(|p| p.id) else { return };
     // Only a car that stands still is cover.
     let resting: Vec<Entity> = cars.iter().filter(|(_, b, _)| b.velocity.length() < 0.5).map(|(id, ..)| id).collect();
@@ -142,14 +143,17 @@ pub fn player(
     let look = flat(view.forward).normalize_or(flat(forward(me.body.yaw)));
     let at = me.body.at;
     let striking = keys.focus == Focus::Game && (keys.now(Action::Melee) || keys.now(Action::Fire));
-    let target = striking
-        .then(|| {
-            let cost = |s: &Someone<Entity>| melee::target_cost(at, look, s.at).filter(|_| s.id != id && s.car.is_none()).map(|c| (c, *s));
-            let alive = |s: &&Someone<Entity>| folk.get(s.id).is_ok_and(|v| v.dead.is_none());
-            people.iter().filter(alive).filter_map(cost).min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, s)| s)
-        })
-        .flatten();
-    let surprised = target.is_some_and(|t| t.pose == Pose::Standing && !wary(t.id, &folk) && melee::behind(at, t.at, t.yaw));
+    let cost = |s: &Someone<Entity>| melee::target_cost(at, look, s.at).filter(|_| s.id != id && s.car.is_none()).map(|c| (c, *s));
+    let alive = |s: &(f32, Someone<Entity>)| folk.get(s.1.id).is_ok_and(|v| v.dead.is_none());
+    let nearest = people.iter().filter_map(cost).filter(alive).min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, s)| s);
+    let target = nearest.filter(|_| striking);
+    // Whom the hold would take, also while no key is pressed: the hint goes by the same answer.
+    let open = |t: &Someone<Entity>| {
+        let (hand, bare) = (Vec3::Y * Blow::Hold.with(None).height, Scene { solids: &town.solids, people: &[], cars: &cars });
+        bare.clear(&[], at + hand, t.at + hand, None)
+    };
+    let unaware =
+        nearest.filter(|t| t.pose == Pose::Standing && !wary(t.id, &folk) && melee::holds(at, t.at, t.yaw) && open(t)).map(|t| t.id);
 
     let Ok(mut p) = folk.get_mut(id) else { return };
     let f = &mut *p.fight;
@@ -284,7 +288,7 @@ pub fn player(
     if wants_blow && steady && now >= f.arms.ready_at {
         let blow = match target {
             Some(t) if t.pose == Pose::Lying => Blow::Finish,
-            Some(t) if surprised && flat(t.at - at).length() < 1.6 => Blow::Hold,
+            Some(t) if unaware == Some(t.id) => Blow::Hold,
             _ if gun.is_some() => Blow::Butt,
             _ if held(Action::Aim) => Blow::Kick,
             _ => f.fighter.light(now),
@@ -314,6 +318,10 @@ pub fn player(
         p.walk.speed = p.walk.speed.min(1.3);
         p.walk.jump = false;
     }
+
+    let free = playing && steady && now >= f.arms.ready_at && f.fighter.ready(Blow::Hold, now);
+    takedown.would = unaware.filter(|_| free);
+    takedown.on = f.foe.filter(|_| f.fighter.swing().is_some_and(|s| s.blow == Blow::Hold));
 
     f.show_gun(id, at, &people, now, &mut out);
 

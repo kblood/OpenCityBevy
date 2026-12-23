@@ -42,7 +42,7 @@ impl Plugin for HideoutsPlugin {
         app.add_message::<SetTruce>().add_message::<Rumour>().add_message::<LayBoat>();
         app.add_message::<Utter>().add_message::<Haul>().init_resource::<Boxes>();
         app.init_resource::<Gangs>().init_resource::<Lamps>().init_resource::<Noticed>().insert_resource(news::list());
-        app.init_resource::<Smokes>().init_resource::<Disguise>();
+        app.init_resource::<Smokes>().init_resource::<Disguise>().init_resource::<Takedown>();
         app.add_message::<Hint>().add_message::<TakeWeapon>().init_resource::<Grounds>().init_resource::<Work>();
         let think = (tend, listen, hands::hands, hands::buyers, street::rides, squads, street::hunt, corners::corners).chain();
         app.add_systems(Update, think.in_set(Hands).in_set(Phase::Think).run_if(resource_exists::<Town>));
@@ -188,6 +188,7 @@ pub(crate) struct Around<'w, 's> {
     goal: Option<Res<'w, Goal>>,
     wanted: Option<Res<'w, Wanted>>,
     plenty: Option<Res<'w, Plenty>>,
+    takedown: Res<'w, Takedown>,
     me: Query<'w, 's, Me, With<Player>>,
     /// The lamp on the player's gun burns.
     shines: Query<'w, 's, (), (With<Player>, With<Shines>)>,
@@ -591,6 +592,7 @@ fn squads(mut gangs: ResMut<Gangs>, a: Around, mut folk: Query<Folk, (With<Unifo
                 fog: a.weather.as_ref().map_or(0.0, |w| w.fog),
                 smokes: &a.smokes.0,
             };
+            squad.grabbed = a.takedown.on.and_then(|who| site.who(who));
             noises.iter().filter(|_| !site.truce).for_each(|n| squad.hear(&scene, n, &mut news));
             for t in (0..ticks).rev() {
                 scene.now = now - f64::from(t as f32 * TICK);
