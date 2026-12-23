@@ -1,0 +1,81 @@
+# What the light in the air costs at night: among the lamps of downtown on foot, from a roof over all of them, and a street in the rain full
+# of smoke. High and Low, twice in turn; with outlines High draws the same light in dots and sorts none of it. `CARD` is the card's own
+# clock, `PIECES` what the processor's two threads take: `show` is where smoke and light are put together and sorted, `prepare` and `draw`
+# where the renderer sorts what is blended and tells the card. `smoke-*.json` beside the pictures have every system by itself, the sorting
+# among them. It measures frames: play it alone, it is not in list.txt. Two and a half minutes.
+#   node scripts/smoke.mjs --play scripts/play/lamp-cost.txt --limit 200 --out test-results/lamp-cost
+wait 2
+tap backspace 3
+title off
+guard
+unseen
+lines off
+card
+size 2
+weather clear
+hour 22.5
+
+place 150.6 84 0
+quality 2
+wait 7
+frames 5 street-high-1
+quality 0
+wait 3
+frames 5 street-low-1
+quality 2
+wait 3
+frames 5 street-high-2
+quality 0
+wait 3
+frames 5 street-low-2
+
+put 496 112.2 69 180
+quality 2
+wait 6
+shot 1-from-the-roof
+frames 5 roof-high-1
+quality 0
+wait 3
+frames 5 roof-low-1
+quality 2
+wait 3
+frames 5 roof-high-2
+quality 0
+wait 3
+frames 5 roof-low-2
+
+quality 2
+weather rain
+place 250 256 270
+wait 5
+lay smoke 240 0.5 256
+lay smoke 236 0.5 252
+lay smoke 260 0.5 256
+lay smoke 250 0.5 246
+wait 4
+shot 2-smoke
+costs begin
+frames 5 smoke-high-1
+costs end smoke-high-1
+lines on
+wait 1
+costs begin
+frames 5 smoke-dots-1
+costs end smoke-dots-1
+lines off
+lay smoke 240 0.5 256
+lay smoke 236 0.5 252
+lay smoke 260 0.5 256
+lay smoke 250 0.5 246
+wait 4
+costs begin
+frames 5 smoke-high-2
+costs end smoke-high-2
+lines on
+wait 1
+costs begin
+frames 5 smoke-dots-2
+costs end smoke-dots-2
+lines off
+shot 3-smoke-later
+state
