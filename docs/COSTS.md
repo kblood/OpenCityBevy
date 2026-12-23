@@ -19,6 +19,25 @@ All figures here are from one machine of the farm (Radeon RX 7900 XTX, release b
   the systems nobody touched took 30 % more at night than in the first.
 - There is no single dear system left. Of 904 systems about 400 take less than a thousandth of a millisecond, and the dearest takes 4 % of the whole.
 
+## Before you add meshes
+
+A mesh costs the processor a little in every frame and in every quality, also when nobody sees it.
+
+1. **Leave a material as it was made.** Whoever writes to it through `Assets::get_mut`, even the value it has already, makes Bevy look
+   through, check and bind again every mesh that wears it, in that frame. A number that differs from frame to frame (the hour, the weather,
+   the wind) goes into the resource `Live` of the crate and from there into a buffer that the material holds: see `src/look.rs`, the sky's
+   `plugin.rs` and the water's `draw.rs`. The drawing thread got 0.04 to 0.05 ms cheaper by this, in Low too.
+2. **A marker on some of the meshes of a material lies beside Bevy's tables:** `#[component(storage = "SparseSet")]`, as `Sheer` in
+   `src/stage.rs`. The same holds for any component that only some of them have. Else these get a table of their own, and the systems that
+   look for changed meshes in every frame start tasks for each table by itself: with two of about the same size they took 1.3 to 1.8 times
+   as long, 0.08 ms together, in Low too.
+3. **Wear a material that is there.** Each new one brings its own checks (see "The dearest of Bevy") and its own program, which has to be
+   named in `WANTED` in `src/warm.rs`.
+4. **What stands still and is seen together is one mesh,** a square of the city each, as the lamps in `src/join/lamplight.rs`.
+5. **Measure both threads and each system,** the version before and yours in one job, one after the other. `frames` in a play script writes
+   `PIECES`, the average of each thread. A machine's pace changes by more than what you look for, so compare the same system in both
+   versions, and not only the sum.
+
 ## All systems together
 
 | | street | driving | three stars | beach | night | mean |

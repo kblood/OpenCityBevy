@@ -230,3 +230,21 @@ The pass that blends takes 0.03 ms more on High. It is paid for by what the city
 lamps go on one after another, and on Low what kind of ground it is. No pixel of a picture on Low changed by that. The time of the whole
 frame scatters more than that and tells nothing. `scripts/play/look-cost.txt` measures the lit rooms, the bare land, the lake and the
 streets by themselves; it has no numbers from before this round.
+
+### The round after it: lamps, neon and the glass of aircraft, boats and bus shelters
+
+`scripts/play/look-lamps.txt` shows them, `scripts/play/lamp-cost.txt` measures them. The version before and this one one after the other on
+the same card, the card's own clock in ms:
+
+| | Before | With |
+|---|---|---|
+| High, a street at night | 0.488 | 0.493 |
+| High, from a roof | 0.468 | 0.472 |
+| High, smoke | 0.514 | 0.508 |
+| Low, a street at night | 0.389 | 0.390 |
+| Low, from a roof | 0.451 | 0.447 |
+
+On the processor, with the machine's pace taken out: the game's thread 0.01 ms more on High and 0.02 ms on Low, each give or take 0.03, and
+the drawing thread 0.04 ms less on High and 0.05 ms less on Low, give or take 0.02. The plain averages of the game's thread were 0.08 and
+0.21 ms more on High in two comparisons, and 0.03 and 0.08 ms less on Low; the machine was slower in some of them. All this was measured
+before `Sheer` and `Clear` were laid beside the tables, which should help the game's thread and has not been measured.
