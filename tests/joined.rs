@@ -660,11 +660,38 @@ fn count_shots(
     }
 }
 
-/// Whether a soldier on foot could fire at the player now: near, and with no wall, no smoke and nobody else in the line.
+/// Soldiers judge a line of fire past vehicles as the bullets do. If they did not, they would aim at a van for ever.
+#[test]
+fn soldiers_and_bullets_agree_about_vehicles() {
+    use oc_combat::trace::{Car, Scene};
+    let (solids, mut dice) = (oc_city::collide::World::from_boxes(vec![]), Dice(7));
+    let (mut stopped, mut tries) = (0, 0);
+    let sizes = [Vec3::new(0.9, 0.7, 2.2), Vec3::new(1.0, 1.25, 2.6), Vec3::new(0.35, 0.6, 1.0), Vec3::new(1.25, 1.6, 5.5)];
+    for i in 0..4000 {
+        let half = sizes[i % sizes.len()];
+        let at = Vec3::new(dice.between(-4.0, 4.0), dice.between(-0.5, 0.5), dice.between(-20.0, 20.0));
+        let car = Car { id: 1, at, yaw: dice.between(-3.0, 3.0), half };
+        let (a, b) = (Vec3::new(0.0, 1.4, -30.0), Vec3::new(0.0, dice.between(0.9, 2.4), 30.0));
+        let plan = oc_army::Plan { at: Vec2::new(at.x, at.z), yaw: car.yaw, half: Vec2::new(half.x, half.z) };
+        let bullet = !Scene { solids: &solids, people: &[], cars: &[car] }.clear(&[], a, b, None);
+        assert_eq!(oc_army::guns::stops(&plan, at.y, half.y * 2.0, a, b), bullet, "{car:?} from {a} to {b}");
+        (stopped, tries) = (stopped + bullet as u32, tries + 1);
+    }
+    assert!(stopped > tries / 5 && stopped < tries * 4 / 5, "{stopped} of {tries}");
+}
+
+/// Whether a soldier on foot could fire at the player now: near, and with no wall, no vehicle, no smoke and nobody else in the line.
 fn a_soldier_could_fire(app: &mut App, me: Entity) -> bool {
     use oc_army::{flat, guns};
     let world = app.world_mut();
     let solids = world.resource::<Town>().solids.clone();
+    let own = world.get::<Seated>(me).map(|s| s.car);
+    let cars: Vec<Body> =
+        world.query_filtered::<(Entity, &Body), With<Vehicle>>().iter(world).filter(|c| Some(c.0) != own).map(|c| *c.1).collect();
+    let stops = |c: &Body, a: Vec3, b: Vec3| {
+        let plan = oc_army::Plan { at: flat(c.at), yaw: c.yaw, half: Vec2::new(c.half.x, c.half.z) };
+        guns::stops(&plan, c.at.y, c.half.y * 2.0, a, b)
+    };
     let clouds: Vec<Vec3> = world.query_filtered::<&Body, With<oc_army::wants::SmokeCloud>>().iter(world).map(|b| b.at).collect();
     let mut people =
         world.query_filtered::<(Entity, &Body, Has<oc_army::wants::Soldier>), (With<Person>, Without<Dead>, Without<Seated>)>();
@@ -678,6 +705,7 @@ fn a_soldier_could_fire(app: &mut App, me: Entity) -> bool {
             && others().all(|o| o.distance(flat(there)) > guns::HOLD)
             && clouds.iter().all(|c| c.distance(gun + way * (*c - gun).dot(way).clamp(0.0, far)) > 5.0)
             && solids.sweep(gun, way, far, 0.05) >= far - 0.35
+            && !cars.iter().any(|c| stops(c, gun, chest))
     })
 }
 
