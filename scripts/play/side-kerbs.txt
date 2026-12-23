@@ -10,8 +10,8 @@ wait 1
 tap e
 reach 40 follow neri
 onto 60 behind the wheel
-board halden_suv 40
-reach 5 stay alive
+# Into the one the map marks: others of its kind may be parked closer.
+onto 60 stay alive
 reach 40 put distance
 # On the quay road, far from the rival.
 bring 596 40 0
