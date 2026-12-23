@@ -288,6 +288,41 @@ fn the_helicopter_over_the_bay_is_sent_home() {
     assert!(m.goals.iter().all(|g| !matches!(g.what, What::LoseWanted { .. })));
 }
 
+/// The run to the orange boat takes half a minute, and a police car can come up in front of the pontoon: the police come later, but
+/// they come, also to whoever is quicker, and the same again after a retry.
+#[test]
+fn the_run_to_the_orange_boat_has_a_head_start() {
+    let m = missions().remove("low-season").expect("the mission");
+    let n = m.goals.iter().position(|g| g.stars > 0).expect("the run");
+    let head_start = |world: &mut World| {
+        assert_eq!((world.run.goal, world.s.stars), (n, 0));
+        let mut seconds = 0.0;
+        while world.s.stars == 0 && seconds < 60.0 {
+            world.step();
+            seconds += world.s.dt;
+        }
+        assert_eq!((world.run.goal, world.s.stars), (n, 3));
+        seconds
+    };
+    let mut world = World::new(&m, WAYS[0]);
+    world.play_to(n);
+    let first = head_start(&mut world);
+    assert!((20.0..30.0).contains(&first), "{first} s");
+
+    world.s.arrested = true;
+    assert_eq!(world.failed(1.0).as_deref(), Some(ARRESTED));
+    world.s = Sight { dt: 0.25, at: world.run.check.at, ..Sight::default() };
+    world.cast(n);
+    let events = world.run.retry(&world.s.clone());
+    world.hear(&events);
+    assert_eq!(head_start(&mut world), first, "again");
+
+    let mut quick = World::new(&m, WAYS[0]);
+    quick.play_to(n);
+    quick.play_to(n + 1);
+    assert_eq!((quick.run.goal, quick.s.stars), (n + 1, 3), "in the boat at once");
+}
+
 /// Every goal of every mission, lost in every way it can be, and won after a retry from that same goal.
 #[test]
 fn every_goal_can_be_lost_and_tried_again() {
@@ -538,7 +573,7 @@ fn the_followed_cars_keep_to_the_lights() {
 #[test]
 fn the_files_say_nothing_unknown_and_all_can_be_reached() {
     let known = "goal text says limit shape needs stars stars_again to radius car who hold seconds from hint at against \
-        with lines far thing hideout ask picks watchers secret when gives level rival height stay lawful guards called_off fire unmarked";
+        stars_in with lines far thing hideout ask picks watchers secret when gives level rival height stay lawful guards called_off fire unmarked";
     let known: BTreeSet<&str> = known.split(' ').collect();
     for id in missions().keys() {
         let file: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(assets().join(format!("{id}.json"))).unwrap()).unwrap();
