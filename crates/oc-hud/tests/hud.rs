@@ -1808,6 +1808,43 @@ fn a_contact_is_heard_out_on_the_phone() {
 }
 
 #[test]
+fn every_answer_in_the_stories_fits_the_menu() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/missions");
+    // Rich players see as much as the others.
+    let cash = "$9,999,999";
+    let (mut answers, mut cut_off) = (0, Vec::new());
+    for file in std::fs::read_dir(folder).unwrap().map(|f| f.unwrap().path()) {
+        if file.extension().is_none_or(|e| e != "json") {
+            continue;
+        }
+        let mission: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        for goal in mission["goals"].as_array().into_iter().flatten().filter(|g| g["goal"] == "choice") {
+            let title = goal["ask"].as_str().unwrap().to_owned();
+            let picks = goal["picks"].as_array().unwrap();
+            let rows: Vec<Row> = picks.iter().map(|p| Row { text: p["text"].as_str().unwrap().into(), ..Default::default() }).collect();
+            for pick in picks {
+                answers += 1;
+                let (text, note) = (pick["text"].as_str().unwrap(), pick["note"].as_str().unwrap_or(""));
+                let sheet = Sheet { title: title.clone(), cash: cash.into(), rows: rows.clone(), note: note.into(), ..Default::default() };
+                for (w, h) in SIZES {
+                    let p = sheet.places(w, h);
+                    let fits = [
+                        (text, width(text) <= p.text_room()),
+                        (title.as_str(), width(&title) <= p.title.w - width(cash) - 10),
+                        (note, wrap(note, p.note.w).len() as i32 * LINE <= p.note.h),
+                        ("a row", p.rows.len() == rows.len()),
+                    ];
+                    let short = fits.into_iter().filter(|f| !f.1);
+                    cut_off.extend(short.map(|(what, _)| format!("{} at {w} x {h}: {what}", mission["id"])));
+                }
+            }
+        }
+    }
+    assert!(cut_off.is_empty(), "cut off:\n{}", cut_off.join("\n"));
+    assert!(answers > 60, "{answers} answers");
+}
+
+#[test]
 fn a_line_that_is_walked_in_part_has_the_same_dots() {
     // Kept inside a small area, once walked whole and once only there.
     let area = Area::new(20, 30, 50, 40);

@@ -47,7 +47,7 @@
         "Remy: What do you want to do?",
         "Mrs Olander: I should like it to be last year. ... Fetch him. No. He's coming. How's my hair?"
       ] },
-    { "goal": "choice", "ask": "How shall they live side by side?", "text": "Emeric and Mrs Olander both look at you.",
+    { "goal": "choice", "ask": "How do they live side by side?", "text": "Emeric and Mrs Olander both look at you.",
       "picks": [
         { "text": "A bench between them, and a new hedge", "tag": "bench", "note": "There's a bench between the two houses, and somebody's planted something.",
           "news": { "rustline": "In Midrise two neighbours have planted a hedge for two hundred starlings. The starlings have been to look at it. They have notes." } },
