@@ -12,8 +12,8 @@ in play. Everything in the second is a constant in `crates/oc-economy`, or for c
 | Races | $150 and $205 after the fee | about $450 | Only when won |
 | Horse race, jumping course | $220, 100, 50 after a fee of $50; $140, 70, 30 after $20 | about $290, once a day | Again on the same day it pays a third and at most the fee: $50, 30, 15 and $20, 20, 10. *Times are reckoned, not yet played* |
 | Corner Courier | $115, each time $5 more up to $215 | about $450, in the end $900 | No risk, as often as one likes. *Was $35 more each time, up to $815: over $3,000 in ten minutes without an end.* The way is reckoned on the real streets, not played |
-| Fire engine | $115, each call $32 more up to the ninth | about $900 | Without a break; the start counts again after a stop |
-| Ambulance | $135, the same way | about $1,000 | |
+| Fire engine | $115, each call $8 more up to the ninth ($179) | about $1,500 | Without a break; the start counts again after a stop. *Was $32 more: $2,900 in the first ten minutes, then $3,350 without an end* |
+| Ambulance | $135, each call $32 more up to the ninth ($391) | about $1,500 | The same way, but the last calls leave little time. Both are reckoned on the real streets at 12 m/s, not played |
 | Story | $60–1,300 in Act 1, up to $5,200 later | about $1,900 | 32 missions, about $38,400 in all; signing brings $41,200 more |
 | Side stories | $340–880 a stranger's mission; a robbery $4,080–5,480 with its preparation | about $1,000; a robbery about $1,900 | 25 missions, once each, about $18,800 in all and up to $4,000 for what one chooses and for staying unseen ([SIDESTORIES.md](SIDESTORIES.md)). *Times are estimated, not yet played* |
 | People of the city | $70–170 a quest | about $200 | 30 quests, once each, $3,180 in all, and a favour from each of the twelve ([PEOPLE.md](PEOPLE.md)). *Times are estimated, not yet played* |
