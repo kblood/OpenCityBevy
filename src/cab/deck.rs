@@ -14,7 +14,7 @@ use oc_air::{
     plugin::{Aircraft, Hangar},
     shape::Moving,
 };
-use oc_cockpit::{Face, Parts, stick};
+use oc_cockpit::{Face, Parts, YOKE_DIPS, stick};
 use std::collections::HashMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -140,7 +140,8 @@ fn column(deck: &Deck) -> Fit {
     let mut fit = Fit(default());
     let top = deck.top() - deck.foot;
     let way = top.normalize();
-    rod(&mut fit, way * -0.02, top, 0.012, 0x7a7e88);
+    let end = if deck.held == Held::Yoke { top - Vec3::Y * YOKE_DIPS } else { top };
+    rod(&mut fit, way * -0.02, end, 0.012, 0x7a7e88);
     if deck.held == Held::Stick {
         fit.grip(top, way, 0.055);
     }

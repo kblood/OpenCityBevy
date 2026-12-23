@@ -57,17 +57,22 @@ pub fn stick(half: f32) -> Parts {
     p
 }
 
+/// So far under its middle the yoke has its hub, where the column ends: the dials are seen over it.
+pub const YOKE_DIPS: f32 = 0.040;
+
 /// The yoke of a plane: two horns, bent in one with the bar between them. `horn` is where the left hand is.
 pub fn yoke(horn: Vec3) -> Parts {
     let mut p = Parts::default();
-    p.wedge(Vec3::new(-0.052, -0.030, -0.026), Vec3::new(0.052, 0.028, 0.022), 0.008, BLACK);
-    p.plate(Vec3::new(0.0, -0.001, -0.027), 0.044, 0.022, 0xb9bdc6, false);
-    p.plate(Vec3::new(0.0, -0.001, -0.028), 0.036, 0.014, shade(BLACK, 0.6), false);
+    let hub = Vec3::NEG_Y * YOKE_DIPS;
+    p.wedge(hub + Vec3::new(-0.052, -0.030, -0.026), hub + Vec3::new(0.052, 0.028, 0.022), 0.008, BLACK);
+    p.plate(hub + Vec3::new(0.0, -0.001, -0.027), 0.044, 0.022, 0xb9bdc6, false);
+    p.plate(hub + Vec3::new(0.0, -0.001, -0.028), 0.036, 0.014, shade(BLACK, 0.6), false);
     for side in [1.0, -1.0] {
         let to = |v: Vec3| v * Vec3::new(side, 1.0, 1.0);
         let (low, high) = (horn - Vec3::Y * 0.052, horn + Vec3::Y * 0.052);
-        p.rod(to(Vec3::new(0.045, -0.004, 0.0)), to(Vec3::new(horn.x - 0.026, -0.010, 0.0)), 0.0125, 6, BLACK);
-        p.rod(to(Vec3::new(horn.x - 0.026, -0.010, 0.0)), to(low), 0.0130, 6, BLACK);
+        let bend = Vec3::new(horn.x - 0.022, -YOKE_DIPS + 0.004, 0.0);
+        p.rod(to(hub + Vec3::new(0.045, -0.004, 0.0)), to(bend), 0.0125, 6, BLACK);
+        p.rod(to(bend), to(low), 0.0130, 6, BLACK);
         p.stub(to(low), to(high), GRIP, 7, RUBBER);
         p.stub(to(high), to(high + Vec3::new(-0.006, 0.020, 0.0)), GRIP * 1.15, 7, BLACK);
         p.disc(to(high + Vec3::new(-0.004, 0.008, 0.0)) - Vec3::Z * 0.0175, 0.0055, 6, 0xc8402f, false);
