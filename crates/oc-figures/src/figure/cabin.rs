@@ -128,8 +128,8 @@ impl Figure {
         let off = Vec3::new(0.0, -fit.sinks, fit.ahead);
         let hands = turned.map(|turned| {
             let hands = match wheel {
-                // Held at the near side, where a hand does not go over the top.
-                Some(wheel) => wheel.hands(if wheel.hold > 1.5 { 0.5 } else { 1.0 } * turned),
+                // Held at its sides, where no hand goes over the top, and the lower one stays over the thigh.
+                Some(wheel) => wheel.hands(if wheel.hold > 1.5 { 0.4 } else { 1.0 } * turned),
                 None => {
                     let (chest, leant) = self.leant(fit.lean);
                     let chest = off + chest + leant * self.frame.joint[ARM[0]].with_x(0.0);

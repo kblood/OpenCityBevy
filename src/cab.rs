@@ -31,7 +31,7 @@ const SEATED: [&str; 2] = ["city_bus", OPEN];
 /// These have a wheel in their own shape, `make-vehicles.mjs` has it too: the driver's eye, and that wheel, in the frame of the model.
 static WHEELED: [(&str, Vec3, Wheel); 3] = [
     (TRACTOR, Vec3::new(0.24, 1.85, -0.40), Wheel { middle: Vec3::new(0.235, 1.415, 0.015), rim: 0.185, leans: 0.785, hold: 1.9 }),
-    ("city_bus", Vec3::new(0.70, 1.70, 4.96), Wheel { middle: Vec3::new(0.71, 1.145, 5.285), rim: 0.22, leans: 1.03, hold: 1.9 }),
+    ("city_bus", Vec3::new(0.70, 1.70, 4.96), Wheel { middle: Vec3::new(0.71, 1.145, 5.285), rim: 0.22, leans: 1.03, hold: 1.6 }),
     (OPEN, Vec3::new(0.36, 1.19, -0.22), Wheel { middle: Vec3::new(0.36, 0.77, 0.155), rim: 0.155, leans: 0.585, hold: 1.15 }),
 ];
 
@@ -481,6 +481,7 @@ mod tests {
     #[test]
     fn the_hands_of_every_driver_reach_the_wheel() {
         let open: Vec<Model> = all().filter(|m| m.id != SHUT).collect();
+        let mut misses = Vec::new();
         for looks in folk().into_iter().take(3) {
             for model in &open {
                 let (hips, cabin) = (hips_in(model, 0), cabin(model, 0));
@@ -490,15 +491,16 @@ mod tests {
                     for (i, goal) in goals.into_iter().enumerate() {
                         let palm = palm(&figure, i);
                         let off = palm.distance(goal);
-                        assert!(off < 0.05, "{}, size {}, turned {turned}: hand {i} is {off} m off", model.id, looks.size);
-                        if let Some((_, _, wheel)) = wheeled(model) {
-                            let rim = palm.distance(wheel.middle);
-                            assert!((rim - wheel.rim).abs() < 0.05, "{}: hand {i} is {rim} m from the middle", model.id);
+                        let from_rim = wheeled(model).map_or(0.0, |(_, _, wheel)| palm.distance(wheel.middle) - wheel.rim);
+                        if off >= 0.05 || from_rim.abs() >= 0.05 {
+                            let who = format!("{}, size {}, turned {turned}, hand {i}", model.id, looks.size);
+                            misses.push(format!("{who}: {off:.3} m off, {from_rim:.3} m from the rim"));
                         }
                     }
                 }
             }
         }
+        assert!(misses.is_empty(), "{} misses:\n{}", misses.len(), misses.join("\n"));
     }
 
     /// The car's own wheels are where the table says: something of the shape is all round the rim.
