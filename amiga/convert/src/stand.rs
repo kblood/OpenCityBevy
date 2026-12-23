@@ -13,9 +13,12 @@ pub struct Add {
     pub material: u8,
     /// Which picture is on it, and on which sides.
     pub sign: Option<(u16, u8)>,
+    /// The sides that are drawn, [`ALL`] or some of them.
+    pub faces: u8,
     /// Drawn this far, in metres.
     pub far: f32,
 }
+pub const ALL: u8 = WEST | EAST | NORTH | SOUTH | TOP | BOTTOM;
 
 /// The whole of a lettered board, from which a piece may be cut.
 #[derive(Clone, Copy, Debug)]
@@ -38,6 +41,7 @@ struct Part {
     y: [i32; 2],
     block: Block,
     far: f32,
+    faces: u8,
     /// Parts of one kind may grow together. Buildings and signs are alone in theirs.
     kind: usize,
     built: bool,
@@ -89,7 +93,7 @@ pub fn stand(things: Vec<Thing>, adds: Vec<Add>) -> Vec<Thing> {
             if let Some(t) = things.get(i) {
                 for b in &t.blocks {
                     let y = [snap(b.y0), snap(b.y1)];
-                    parts.push(Part { at: b.rect.map(snap), y, block: b.clone(), far: t.far, kind: parts.len(), built: true });
+                    parts.push(Part { at: b.rect.map(snap), y, block: b.clone(), far: t.far, faces: ALL, kind: parts.len(), built: true });
                 }
                 continue;
             }
@@ -107,9 +111,9 @@ pub fn stand(things: Vec<Thing>, adds: Vec<Add>) -> Vec<Thing> {
                 faces: 0,
                 sign,
             };
-            let same = |p: &Part| !p.built && p.block.sign.is_none() && p.block.wall == a.material && p.far == a.far;
+            let same = |p: &Part| !p.built && p.block.sign.is_none() && p.block.wall == a.material && p.far == a.far && p.faces == a.faces;
             let kind = parts.iter().position(same).filter(|_| sign.is_none()).unwrap_or(parts.len());
-            parts.push(Part { at: rects[i].map(snap), y, block, far: a.far, kind, built: false });
+            parts.push(Part { at: rects[i].map(snap), y, block, far: a.far, faces: a.faces, kind, built: false });
         }
         cut(&parts, &mut out);
     }
@@ -206,6 +210,7 @@ fn cut(parts: &[Part], out: &mut Vec<Thing>) {
             if y0 > 4 && (n == 0 || column[n - 1].1 < y0) {
                 faces |= BOTTOM;
             }
+            faces &= p.faces;
             if faces != 0 {
                 blocks.push(Block { rect, y0: metres(y0), y1: metres(y1), faces, ..p.block.clone() });
             }

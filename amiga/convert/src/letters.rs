@@ -1,6 +1,6 @@
 //! The game's signs: their pictures packed into textures of 128 by 128 texels that share 64 colours, and the boards they are on.
 
-use crate::{Materials, R4, Rgb, Thing, overlap, palette, stand::Add};
+use crate::{Materials, R4, Rgb, Thing, overlap, palette, stand::{ALL, Add}};
 use oc_amiga_render::city::{EAST, NORTH, SOUTH, Sign, WEST};
 use oc_sky::{mesh::code, signs::Signs};
 use std::collections::HashMap;
@@ -216,7 +216,7 @@ pub fn letters(signs: &Signs, houses: &[Thing], area: &R4, materials: &mut Mater
         .into_iter()
         .map(|(rect, y, picture, sides)| {
             let large = (rect[2] - rect[0]).max(rect[3] - rect[1]);
-            Add { rect, y, material: steel, sign: Some((picture, sides)), far: (60.0 + 34.0 * large).clamp(90.0, 400.0) }
+            Add { rect, y, material: steel, sign: Some((picture, sides)), faces: ALL, far: (60.0 + 34.0 * large).clamp(90.0, 400.0) }
         })
         .collect();
     Letters { inks, sheets, signs: places, adds }

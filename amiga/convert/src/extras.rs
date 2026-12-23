@@ -1,7 +1,11 @@
 //! What the game's own crates build on top of the city: garages and gates, hideouts, the army depot, piers, and small street things.
 
-use crate::{Materials, R4, hex, stand::Add};
+use crate::{
+    Materials, R4, hex,
+    stand::{ALL, Add},
+};
 use glam::{EulerRot, Mat3, Vec2, Vec3};
+use oc_amiga_render::city::{EAST, NORTH, SOUTH, WEST};
 use oc_city::{
     collide::World,
     export::{SOLID, Tile},
@@ -35,7 +39,7 @@ impl Extras {
         // The small things of a room are seen from inside it, its walls from the street.
         let large = size.max_element();
         let far = far.min(if large < 0.5 { 45.0 } else { 60.0 + 22.0 * large });
-        self.adds.push(Add { rect, y, material, sign: None, far });
+        self.adds.push(Add { rect, y, material, sign: None, faces: ALL, far });
     }
 
     /// A box at any angle, as steps along the axes. What lies on the ground is painted, and what is too small to be missed is not there.
@@ -119,7 +123,7 @@ impl Extras {
     fn bar(&mut self, materials: &mut Materials, at: Vec3, size: Vec3, colour: u32, far: f32) {
         let (low, high) = (at - size / 2.0, at + size / 2.0);
         let material = materials.get(hex(materials.like(colour)), false);
-        self.adds.push(Add { rect: [low.x, low.z, high.x, high.z], y: [low.y, high.y], material, sign: None, far });
+        self.adds.push(Add { rect: [low.x, low.z, high.x, high.z], y: [low.y, high.y], material, sign: None, faces: ALL, far });
     }
 
     /// The two rims of the big wheel, which look the same however it is turned, and its legs. The cabins and the lamps on the
@@ -153,43 +157,62 @@ impl Extras {
         self.bar(materials, hub, Vec3::new(1.0, 1.0, 1.6), 0xc8402e, 260.0);
     }
 
+    /// A thin bar of which only the sides along its length are drawn: nobody misses its ends, or its top and underside.
+    fn rung(&mut self, materials: &mut Materials, at: Vec3, size: Vec3, colour: u32, far: f32) {
+        self.bar(materials, at, size, colour, far);
+        if let Some(a) = self.adds.last_mut() {
+            a.faces = match (size.x > size.y, size.z > size.y) {
+                (true, _) => NORTH | SOUTH,
+                (_, true) => WEST | EAST,
+                _ => WEST | EAST | NORTH | SOUTH,
+            };
+        }
+    }
+
     /// A crane over the building site, for its outline: the game has none. Its mast stands round a lamp post that is solid.
+    /// No part lies over another: what overlaps from above is cut into columns, and each piece is seen as far as the largest.
     fn crane(&mut self, materials: &mut Materials, foot: Vec3) {
         const HIGH: f32 = 24.0;
         const COLOUR: u32 = 0xe0a028;
         for (x, z) in [(-0.6, -0.6), (0.6, -0.6), (-0.6, 0.6), (0.6, 0.6)] {
-            self.bar(materials, foot + Vec3::new(x, HIGH / 2.0, z), Vec3::new(0.16, HIGH, 0.16), COLOUR, 420.0);
+            self.rung(materials, foot + Vec3::new(x, HIGH / 2.0 + 1.0, z), Vec3::new(0.16, HIGH + 2.0, 0.16), COLOUR, 420.0);
         }
         for i in 1..=8 {
             let y = HIGH * i as f32 / 8.0;
             for side in [-0.6, 0.6] {
-                self.bar(materials, foot + Vec3::new(0.0, y, side), Vec3::new(1.04, 0.14, 0.1), COLOUR, 160.0);
-                self.bar(materials, foot + Vec3::new(side, y, 0.0), Vec3::new(0.1, 0.14, 1.04), COLOUR, 160.0);
+                self.rung(materials, foot + Vec3::new(0.0, y, side), Vec3::new(1.04, 0.14, 0.1), COLOUR, 160.0);
+                self.rung(materials, foot + Vec3::new(side, y, 0.0), Vec3::new(0.1, 0.14, 1.04), COLOUR, 160.0);
             }
         }
-        // The arm with its struts, the weight behind, the cab under it and a load on the rope.
+        // The arm: a rail on each side of the mast and one above, with its struts. Then the weight behind, the cab under it and
+        // a load on the rope.
         let top = foot + Vec3::Y * (HIGH + 0.3);
-        self.bar(materials, top + Vec3::new(6.5, 0.0, 0.0), Vec3::new(29.0, 0.3, 0.7), COLOUR, 420.0);
-        self.bar(materials, top + Vec3::new(6.5, 1.5, 0.0), Vec3::new(23.0, 0.2, 0.2), COLOUR, 420.0);
-        for i in 0..11 {
-            self.bar(materials, top + Vec3::new(-4.0 + 2.1 * i as f32, 0.78, 0.0), Vec3::new(0.16, 1.24, 0.16), COLOUR, 200.0);
+        for side in [-0.78, 0.78] {
+            self.bar(materials, top + Vec3::new(side, 0.0, 6.5), Vec3::new(0.16, 0.3, 29.0), COLOUR, 420.0);
         }
-        self.bar(materials, top + Vec3::new(-6.6, -0.8, 0.0), Vec3::new(2.4, 1.5, 1.3), 0x8d949b, 420.0);
-        self.bar(materials, top + Vec3::new(0.0, -1.3, 1.5), Vec3::new(1.5, 1.9, 1.5), 0xf0ede4, 300.0);
-        self.bar(materials, top + Vec3::new(15.0, -6.0, 0.0), Vec3::new(0.1, 11.7, 0.1), 0x2b2d33, 200.0);
-        self.bar(materials, top + Vec3::new(15.0, -12.1, 0.0), Vec3::new(3.2, 0.5, 1.0), 0xd0a868, 300.0);
+        for (from, to) in [(-5.0, -0.7), (0.7, 13.2)] {
+            self.rung(materials, top + Vec3::new(0.0, 1.5, (from + to) / 2.0), Vec3::new(0.2, 0.2, to - from), COLOUR, 420.0);
+        }
+        for z in [-4.9, -2.8, 2.8, 4.9, 7.0, 9.1, 11.2, 13.1] {
+            self.rung(materials, top + Vec3::new(0.0, 0.7, z), Vec3::new(0.2, 1.4, 0.16), COLOUR, 200.0);
+        }
+        self.bar(materials, top + Vec3::new(0.0, -0.4, -6.8), Vec3::new(1.36, 1.5, 2.4), 0x8d949b, 420.0);
+        self.bar(materials, top + Vec3::new(1.65, -1.3, 0.0), Vec3::new(1.5, 1.9, 1.5), 0xf0ede4, 296.0);
+        self.rung(materials, top + Vec3::new(0.0, -5.9, 15.0), Vec3::new(0.1, 11.7, 0.1), 0x2b2d33, 200.0);
+        self.bar(materials, top + Vec3::new(0.0, -12.1, 15.0), Vec3::new(1.0, 0.5, 3.2), 0xd0a868, 296.0);
     }
 
     /// Poles and two decks of boards behind a wall that is being put up.
-    fn scaffold(&mut self, materials: &mut Materials, at: Vec3) {
-        for i in 0..5 {
+    fn scaffold(&mut self, materials: &mut Materials, at: Vec3, poles: i32) {
+        let long = (poles - 1) as f32 * 1.7;
+        for i in 0..poles {
             for z in [-0.5, 0.5] {
-                self.bar(materials, at + Vec3::new((i as f32 - 2.0) * 1.7, 2.6, z), Vec3::new(0.09, 5.2, 0.09), 0x8d949b, 160.0);
+                self.rung(materials, at + Vec3::new(i as f32 * 1.7 - long / 2.0, 2.6, z), Vec3::new(0.09, 5.2, 0.09), 0x8d949b, 160.0);
             }
         }
         for y in [2.3, 4.3] {
-            self.bar(materials, at + Vec3::Y * y, Vec3::new(7.2, 0.1, 0.86), 0x9a7448, 260.0);
-            self.bar(materials, at + Vec3::new(0.0, y + 0.85, -0.5), Vec3::new(6.8, 0.08, 0.06), 0x8d949b, 160.0);
+            self.bar(materials, at + Vec3::Y * y, Vec3::new(long + 0.4, 0.1, 0.86), 0x9a7448, 260.0);
+            self.rung(materials, at + Vec3::new(0.0, y + 0.85, -0.6), Vec3::new(long, 0.08, 0.06), 0x8d949b, 160.0);
         }
     }
 
@@ -291,8 +314,9 @@ pub fn extras(tiles: &[&Tile], world: &World, signals: &signals::Layout, houses:
     let ground = |p: Vec2| Vec3::new(p.x, world.ground(p, 1.0, 0.0), p.y);
     e.wheel(materials, ground(oc_citylife::wheel::FOOT));
     e.crane(materials, ground(oc_citylife::places::SITE + Vec2::new(-9.0, -8.0)));
-    for at in [Vec2::new(263.0, 51.9), Vec2::new(276.0, 48.6)] {
-        e.scaffold(materials, ground(at));
+    // The first ends where the mast of the crane stands.
+    for (at, poles) in [(Vec2::new(264.75, 51.9), 4), (Vec2::new(276.0, 48.6), 5)] {
+        e.scaffold(materials, ground(at), poles);
     }
     close(&mut e, "wheel, crane and scaffolding");
     // Rails, barrels and the well have finer shapes in the game; here they are the boxes that stop one there.
@@ -337,7 +361,7 @@ pub fn extras(tiles: &[&Tile], world: &World, signals: &signals::Layout, houses:
             if y1 > y0 + 0.03 {
                 let material = materials.get(hex(colour), false);
                 let far = if x1 - x0 < 0.5 { 120.0 } else { 400.0 };
-                e.adds.push(Add { rect: [x0, s.low.z, x1, s.high.z], y: [y0, y1], material, sign: None, far });
+                e.adds.push(Add { rect: [x0, s.low.z, x1, s.high.z], y: [y0, y1], material, sign: None, faces: ALL, far });
             }
         }
     }
@@ -358,14 +382,21 @@ pub fn extras(tiles: &[&Tile], world: &World, signals: &signals::Layout, houses:
     let upright = |at: Vec2, half: f32| [at.x - half, at.y - half, at.x + half, at.y + half];
     for p in &signals.poles {
         let high = if signals.masts.iter().any(|m| m.foot == *p) { 5.45 } else { 3.6 };
-        e.adds.push(Add { rect: upright(Vec2::new(p.x, p.z), 0.0625), y: [0.0, high], material: steel, sign: None, far: 150.0 });
+        e.adds.push(Add {
+            rect: upright(Vec2::new(p.x, p.z), 0.0625),
+            y: [0.0, high],
+            material: steel,
+            sign: None,
+            faces: ALL,
+            far: 150.0,
+        });
     }
     for m in &signals.masts {
         let from = Vec2::new(m.foot.x, m.foot.z);
         let to = from + m.way * m.reach;
         let (low, high) = (from.min(to) - 0.0625, from.max(to) + 0.0625);
-        e.adds.push(Add { rect: [low.x, low.y, high.x, high.y], y: [5.3, 5.42], material: steel, sign: None, far: 150.0 });
-        e.adds.push(Add { rect: upright(to, 0.17), y: [4.5, 5.5], material: black, sign: None, far: 150.0 });
+        e.adds.push(Add { rect: [low.x, low.y, high.x, high.y], y: [5.3, 5.42], material: steel, sign: None, faces: ALL, far: 150.0 });
+        e.adds.push(Add { rect: upright(to, 0.17), y: [4.5, 5.5], material: black, sign: None, faces: ALL, far: 150.0 });
     }
     close(&mut e, "signal posts and arms");
     e

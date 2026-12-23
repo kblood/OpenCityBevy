@@ -764,7 +764,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             let far = if h.x > 0.1 { 260.0 } else { 90.0 };
             let half = h.x.max(0.0625);
             let rect = [c.x - half, c.z - half, c.x + half, c.z + half];
-            extra.adds.push(stand::Add { rect, y: [c.y - h.y, c.y + h.y], material: steel, sign: None, far });
+            extra.adds.push(stand::Add { rect, y: [c.y - h.y, c.y + h.y], material: steel, sign: None, faces: stand::ALL, far });
         }
     }
     extra.adds.extend(std::mem::take(&mut letters.adds));
