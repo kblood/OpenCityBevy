@@ -41,7 +41,8 @@
 //!   somebody says these words
 //! - `frames seconds name`: lets the frames run free and measures them, and of slow ones tells where the time went
 //! - `costs seconds [crate] [most]`: tells what this crate's systems, or those of the eight dearest, use of a frame, in ms, and is
-//!   wrong when that is more than `most` on average
+//!   wrong when that is more than `most` on average; `costs begin` and `costs end name`: what all of them use during the steps in
+//!   between, every system of every crate, into `name.json` beside the pictures
 //! - `choose text`: moves to that row of the open menu and takes it
 //! - `reads seconds text`: waits for these words in the open menu, the hint line, or a message or spoken line of the last eight seconds
 //! - `creep x z`: rolls straight to a place as into a garage, and stops there
@@ -277,6 +278,8 @@ struct Play {
     flips: u32,
     /// Wounds close at once.
     guard: bool,
+    /// Between `costs begin` and `costs end`.
+    counts: bool,
     /// Seconds in the present part of a longer task.
     part: f32,
     quiet: f32,
@@ -1108,6 +1111,9 @@ fn act(
         }
         return;
     };
+    if let Some(table) = laps.2.as_mut().filter(|_| play.counts) {
+        table.close(now, true);
+    }
     let words: Vec<&str> = line.split_whitespace().collect();
     let number = |i: usize, otherwise: f32| words.get(i).and_then(|w| w.parse::<f32>().ok()).unwrap_or(otherwise);
     let word = |i: usize| words.get(i).copied().unwrap_or("");
@@ -1852,6 +1858,25 @@ fn act(
             }
         }
         "costs" => match &mut laps.2 {
+            Some(table) if word(1) == "begin" => {
+                table.close(w.clock.seconds, false);
+                table.report();
+                play.counts = true;
+                done = Some(true);
+            }
+            Some(table) if word(1) == "end" => {
+                play.counts = false;
+                let mut report = table.report();
+                report["people"] = w.people.len().into();
+                report["cars"] = w.cars.len().into();
+                let told = std::fs::write(play.dir.join(format!("{}.json", word(2))), format!("{report:#}\n"));
+                let all = report["rows"].as_array().into_iter().flatten();
+                let all: f64 = all.filter_map(|r| r["ms"]["average"].as_f64()).sum();
+                let (people, cars) = (w.people.len(), w.cars.len());
+                let text = format!("COSTS of a frame of {}: {}, {all:.3} in all, {people} people, {cars} cars", report["frameMs"], word(2));
+                play.say(w.clock.seconds, text);
+                done = Some(told.is_ok());
+            }
             Some(table) => {
                 table.close(w.clock.seconds, !first);
                 if first || t > number(1, 6.0) {
@@ -2399,6 +2424,7 @@ impl Plugin for PlayPlugin {
                 steer: 0.0,
                 behind: 0.0,
                 guard: false,
+                counts: false,
                 skip: false,
                 jump: None,
                 flips: 0,

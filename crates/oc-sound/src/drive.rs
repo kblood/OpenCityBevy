@@ -3,8 +3,9 @@
 use glam::Vec3;
 use std::f32::consts::{FRAC_PI_2, PI};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Make {
+    #[default]
     Car,
     Motorcycle,
     Bicycle,
