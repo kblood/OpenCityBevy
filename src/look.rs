@@ -1356,6 +1356,34 @@ mod tests {
         }
     }
 
+    /// Snow lies on the upper half of a crown and leaves the lower one green; it comes from the top, and costs less than on the ground.
+    #[test]
+    fn a_crown_is_white_above_and_green_below() {
+        let snow = RETRO.split_once("fn snow_on(").unwrap().1;
+        let crown = snow.split_once("if (code == CROWN) {").unwrap().1.split_once('}').unwrap().0;
+        assert!(
+            !crown.contains("noise(")
+                && !crown.contains("texture")
+                && snow.find("CROWN").unwrap() < snow.find("textureSampleLevel").unwrap()
+        );
+        for text in [
+            "let from = mix(1.4, -0.10, min(look.drift.w * 1.15, 1.0));",
+            "smoothstep(from, from + 0.42, n.y + 0.7 * (grain - 0.5)) * 0.92",
+        ] {
+            assert!(crown.contains(text), "{text}");
+        }
+        let white = |lies: f32, up: f32| {
+            let from = 1.4 - 1.5 * (lies * 1.15f32).min(1.0);
+            let t = ((up - from) / 0.42).clamp(0.0, 1.0);
+            t * t * (3.0 - 2.0 * t)
+        };
+        assert!(white(0.0, 1.0) == 0.0 && white(0.45, 1.0) > 0.5 && white(0.45, 0.4) == 0.0);
+        // The four rings of a clump, as they lie round its middle.
+        let ring = |y: f32, r: f32| Vec2::new(r, y - 0.85).normalize().y;
+        let [foot, belly, shoulder, top] = [[0.0, 0.45], [0.6, 1.0], [1.2, 0.82], [1.7, 0.25]].map(|[y, r]| white(1.0, ring(y, r)));
+        assert!(foot == 0.0 && belly == 0.0 && shoulder > 0.9 && top == 1.0, "{foot} {belly} {shoulder} {top}");
+    }
+
     #[test]
     fn a_cable_hangs_through() {
         let mut b = Builder::default();

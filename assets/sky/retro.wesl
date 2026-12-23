@@ -551,10 +551,15 @@ fn meadow(grass: vec3<f32>, grain: f32, at: vec2<f32>, eye: vec3<f32>, distance:
 
 // How white snow makes this place. It lies on the city, its trees and what stands there, and on cars; not on people, animals and
 // moving parts, which carry a colour of their own, nor on lamps and glass. Grass and roofs go first and the asphalt last; at the
-// beginning and the end it is patchy, and well below a roof there is none. `grain` is the texel. Low has no noise here.
+// beginning and the end it is patchy, and well below a roof there is none. `grain` is the texel. Low has no noise here. A crown gets
+// it from the top down and stays dark below; its tufts lean `n` to and fro, which leaves leaves between the white.
 fn snow_on(at: vec3<f32>, n: vec3<f32>, code: u32, layer: u32, tag: u32, grain: f32, distance: f32) -> f32 {
     let car = code == CAR || code == COAT;
-    let still = (tag & (TAG_TINT | TAG_ROOM)) == 0u && tag != TAG_FUR && (code == 0u || code == TRUNK || code == CROWN || code == DECAL);
+    let still = (tag & (TAG_TINT | TAG_ROOM)) == 0u && tag != TAG_FUR && (code == 0u || code == TRUNK || code == DECAL);
+    if (code == CROWN) {
+        let from = mix(1.4, -0.10, min(look.drift.w * 1.15, 1.0));
+        return smoothstep(from, from + 0.42, n.y + 0.7 * (grain - 0.5)) * 0.92;
+    }
     // An aircraft has none up there.
     if (n.y < 0.35 || !(still || (car && at.y < 6.0))) { return 0.0; }
     let roof = textureSampleLevel(roofs, baked_sampler, at.xz / 1360.0 + 0.5, 0.0).r * ROOF_TOP;
