@@ -20,6 +20,8 @@ pub struct Frame {
     pub bike: bool,
     /// Without a painted roof: the second colour goes on all that faces up.
     pub open: bool,
+    /// How high the plates in front and behind sit, where that is known: over one that is drawn on the body.
+    pub plates: [Option<f32>; 2],
 }
 
 /// A flat piece, counter-clockwise from outside.
@@ -150,6 +152,11 @@ pub fn plate_place(body: &[Corner], frame: &Frame, end: f32) -> Option<Vec3> {
     } else {
         let h = board(frame);
         let points = [Vec2::ZERO, Vec2::new(-h.x, -h.y), Vec2::new(h.x, -h.y), Vec2::new(-h.x, h.y), Vec2::new(h.x, h.y)];
+        if let Some(y) = frame.plates[usize::from(end < 0.0)]
+            && let Some((far, _)) = look(&points, y)
+        {
+            return Some(Vec3::new(0.0, y, far * end));
+        }
         let low = (frame.belly + 0.1).max(0.28);
         let high = (frame.belt - 0.08).max(low + 0.1);
         let tip = if end > 0.0 { frame.z[1] } else { -frame.z[0] };

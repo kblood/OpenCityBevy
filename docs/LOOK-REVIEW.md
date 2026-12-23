@@ -261,9 +261,11 @@ streets by themselves; it has no numbers from before this round.
   Panel and picture of the drawn cars now share their points, and the lamps of the Mote and the Linden are drawn round the corner.
 - **Holes beside the tyres.** Arches have six corners instead of four and lie closer to the tyre, and the lockers beside the wheels of the
   fire engine and the tow truck are dark on the side towards the wheel: of the ring round their tyres 29 and 32 % are open, not 53 and 54 %.
+- **Two plates on one car.** A plate of the workshop goes where the body is flattest, which was seldom where the skin has one. A converted
+  car now says how high the drawn one is (`plates` in its file), and the new one covers it.
 - All that is paid for elsewhere on the same car: nineteen of the 21 have as many triangles as before or fewer, the fire engine has 4 more
   and the bus 24 (2 %). There are no simpler bodies for far away, now or before. The army's are untouched.
-- `src/car/bodies.rs` checks all four of these, `scripts/play/car-bodies.txt` shows them, with the seat, the workshop, a crash and the
+- `src/car/bodies.rs` checks all of these, `scripts/play/car-bodies.txt` shows them, with the seat, the workshop, a crash and the
   army's vehicles.
 
 ### Eyes, and the glass of the cars

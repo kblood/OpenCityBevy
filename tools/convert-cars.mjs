@@ -27,6 +27,9 @@ const SS = 3;
 /** The ends of a car whose corners are round: 1 ahead, -1 behind. The others end square, or in a tailgate that the usual sections follow. */
 const ROUND = { skarv_gt: [1, -1], linden_saloon: [1, -1], vireo_coupe: [1, -1], mote_hatch: [1], halden_suv: [1] };
 
+/** Where the workshop's plate goes at the front and at the rear when the skin has none drawn there; elsewhere it finds a flat place. */
+const PLATES = { vireo_coupe: [0.48, null] };
+
 // ---- materials -> skin classes ------------------------------------------------------------------------------------------
 function classOf(material, path) {
   if (/Lamp_Head|Lamp_DRL|Lamp_Reverse/.test(path + material)) return 'head';
@@ -381,15 +384,43 @@ function convert(id, source, data) {
   };
   const mesh = faces.map(f => { const view = f.view ?? (f.lip ? 'side' : null), uv = view ? uvOf(view) : () => TRIM.map(v => v / SIZE); return f.p.map(p => [...p, ...f.n, ...uv(p)].map(v => +v.toFixed(4))); });
 
+  const pixels = skin.encode();
   const out = {
     schema: 'opencity-bevy.car.v1', id, name: data.name, source: { ...data.source, model: `export/vehicles/${id}_lod2.glb`, sha256: lock.vehicles.files[`${id}_lod2.glb`] },
     size: [+(2 * half).toFixed(3), +yh.toFixed(3), +(zh - zl).toFixed(3)], z: [+zl.toFixed(3), +zh.toFixed(3)], belly: +belly.toFixed(3),
+    plates: [1, -1].map((end, i) => plateHeight(mesh, pixels, end) ?? PLATES[id]?.[i] ?? null),
     wheelRadius: radius, wheels: wheels.map(w => w.map(v => +v.toFixed(3))), engineGain: data.engineGain ?? 1,
     tuning: Object.fromEntries(['massKg', 'wheelbaseM', 'trackM', 'centerM', 'grip', 'corneringStiffnessN', 'brakeN', 'handbrakeN', 'handbrakeGrip', 'maxSteerRad', 'drag', 'rollingN',
       'rearDrive', 'finalDrive', 'reverseRatio', 'efficiency', 'reverseLimitMps', 'ratios', 'torqueCurve', 'launchRpm', 'shiftUpRpm', 'shiftDownRpm'].map(k => [k, data.dynamics[k]])),
     vertices: mesh.flat(),
   };
-  return { out, skin: skin.encode(), sourceTriangles: all.length, triangles: mesh.length, mesh };
+  return { out, skin: pixels, sourceTriangles: all.length, triangles: mesh.length, mesh };
+}
+
+/** The height at which a plate of the workshop covers the one that is drawn at an end, as near to its middle as the body holds it
+ *  (`plate_place` in crates/oc-workshop/src/shape.rs), or null when none is drawn. */
+function plateHeight(mesh, pixels, end) {
+  const touch = (x, y) => {
+    let best = null;
+    for (const [a, b, c] of mesh) {
+      const area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+      if (Math.abs(area) < 1e-9) continue;
+      const u = ((x - a[0]) * (c[1] - a[1]) - (y - a[1]) * (c[0] - a[0])) / area, v = ((b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0])) / area;
+      if (u < 0 || v < 0 || u + v > 1) continue;
+      const mix = k => a[k] + u * (b[k] - a[k]) + v * (c[k] - a[k]);
+      if (!best || mix(2) * end > best[0]) best = [mix(2) * end, (Math.floor(mix(7) * SIZE) * SIZE + Math.floor(mix(6) * SIZE)) * 4];
+    }
+    return best;
+  };
+  const drawn = [];
+  for (let y = 0.2; y < 1.3; y += 0.005) if ([-0.15, 0, 0.15].every(x => { const t = touch(x, y); return t && CLASS.plate.every((v, k) => Math.abs(v - pixels[t[1] + k]) < 8); })) drawn.push(y);
+  if (!drawn.length) return null;
+  const middle = (drawn[0] + drawn.at(-1)) / 2;
+  for (let off = 0; off < 0.06; off += 0.005) for (const y of [middle + off, middle - off]) {
+    const deep = [[0, 0], [-0.26, -0.075], [0.26, -0.075], [-0.26, 0.075], [0.26, 0.075]].map(p => touch(p[0], y + p[1])?.[0] ?? -Infinity);
+    if (Math.max(...deep) - Math.min(...deep) < 0.07) return +y.toFixed(3);
+  }
+  return null;
 }
 
 /** A contact sheet: the finished car, shaded, from two corners and the side. */

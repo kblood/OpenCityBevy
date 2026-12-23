@@ -188,7 +188,12 @@ choose number plates
 tap left
 wait 1.5
 shot 24-plate
-tap left 5
+choose make
+tap enter
+reads 3 Fitted
+tap backspace
+# Half round the car.
+tap left 6
 wait 1.5
 shot 25-front
 tap backspace 4

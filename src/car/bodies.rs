@@ -2,6 +2,8 @@
 
 use super::Model;
 use bevy::prelude::*;
+use oc_vehicles::facts;
+use oc_workshop::shape::{Frame, plate_place};
 use std::path::{Path, PathBuf};
 
 /// Every body with four wheels, and how many triangles it had when its corners were still folded.
@@ -143,5 +145,29 @@ fn there_is_no_hole_between_a_tyre_and_the_body() {
             let (open, most) = (open as f32 / all as f32, if ["dray_box", "skarv_gt"].contains(&id) { 0.5 } else { 0.35 });
             assert!(all == 528 && open < most, "{id}, side {side}: {open} of the ring round its tyres is open");
         }
+    }
+}
+
+/// A plate from the workshop covers the one that is drawn, or a car would have two. `convert-cars.mjs` says where that is.
+#[test]
+fn a_plate_of_the_workshop_covers_the_one_in_the_skin() {
+    for (id, end) in ["mote_hatch", "linden_saloon", "skarv_gt"].iter().flat_map(|id| [(id, 1.0), (id, -1.0)]) {
+        let model = Model::read(&file(id, "json")).unwrap();
+        let skin = crate::look::read_skin(&file(id, "png")).unwrap();
+        let faces = model.vertices.as_chunks::<3>().0;
+        let f = facts::of(id);
+        let (size, z) = (Vec3::from(model.size), model.z);
+        let frame = Frame { size, z, belly: f.belly, belt: f.belt, bike: false, open: false, plates: model.plates };
+        let back = plate_place(&model.vertices, &frame, end).unwrap();
+        let drawn = |y: &f32| {
+            first(faces, Vec3::new(0.1, *y, end * 9.0), Vec3::NEG_Z * end).is_some_and(|(_, i, at)| {
+                let f = &faces[i];
+                let [x, y] = [6, 7].map(|k| f[0][k] * (1.0 - at.x - at.y) + f[1][k] * at.x + f[2][k] * at.y);
+                let texel = (((y * 128.0) as usize).min(127) * 128 + ((x * 128.0) as usize).min(127)) * 4;
+                skin[texel..texel + 3] == [222, 222, 210]
+            })
+        };
+        let rows: Vec<f32> = (20..130).map(|y| y as f32 / 100.0).filter(drawn).collect();
+        assert!(rows.len() > 1 && rows.iter().all(|y| (y - back.y).abs() < 0.085), "{id}, end {end}: {back} covers not all of {rows:?}");
     }
 }

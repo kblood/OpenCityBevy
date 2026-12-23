@@ -78,6 +78,7 @@ pub fn read(path: &Path) -> Result<Model, String> {
         wheels: [front, front, rear, rear],
         engine_gain: 1.0,
         seats: Vec::new(),
+        plates: [None; 2],
         // Only the mass and the wheelbase are used: a bike never drives as a car.
         tuning: Tuning {
             mass: spec.all_up(),
