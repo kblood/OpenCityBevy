@@ -108,12 +108,12 @@ pub fn helicopter(
             }
         }
         // It came for the story and goes with it.
-        let over = pilot.called && asked.0.is_none();
-        pilot.heli.called = pilot.called && !over;
+        let done = pilot.called && asked.0.is_none();
+        pilot.heli.called = pilot.called && !done;
         // Where the story sends it, until its crew sees for itself.
         let sent = call.filter(|_| pilot.called);
         let sent = sent.map(|c| Task::Follow { at: Vec3::new(c.at.x, roof(&town, c.at), c.at.y), velocity: c.velocity });
-        let lead = p.level.last_known().filter(|_| stars > 0 && !over);
+        let lead = p.level.last_known().filter(|_| stars > 0 && !done);
         let task = lead.map(|lead| match (p.level.area(), sent) {
             _ if p.level.identified() => Task::Follow { at: mark.at, velocity: mark.velocity },
             (_, Some(sent)) => sent,
