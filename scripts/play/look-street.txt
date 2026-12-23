@@ -22,7 +22,7 @@ hour 22.5
 wait 1
 shot 3-stop-at-night
 
-# ---- a machine for cash and one for snacks under an awning; bills and dirt on the blank wall of Seagrape End
+# ---- a booth with a board, an awning and a machine for drinks beside the one for cash; bills and dirt on the blank wall of Seagrape End
 hour 15
 place 103.8 86 8
 wait 2

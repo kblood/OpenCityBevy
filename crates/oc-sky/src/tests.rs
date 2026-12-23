@@ -528,12 +528,14 @@ fn one_sees_through_a_bus_shelter_and_reads_when_the_bus_comes() {
         let local = |p: Vec3| Vec3::new((p - back).dot(right), p.y - ground, (p - back).dot(front));
         let before = |p: Vec3| p.x.abs() < 1.2 && p.z > 0.0 && p.z < 3.5;
         let own: Vec<_> = signs.solids.iter().map(|o| (local(o.centre), o.half)).filter(|o| before(o.0)).collect();
-        assert_eq!(own.len(), 3, "two machines and the awning at {back}: {own:?}");
+        assert_eq!(own.len(), 2, "a machine and the awning at {back}: {own:?}");
         for (p, half) in own {
             if p.y > 2.0 {
                 assert!(p.y - half.y > 2.2, "one hits one's head at {}", p.y - half.y);
             } else {
-                assert!(p.x.abs() + half.x < 1.0 && p.z - half.z > 0.06 && p.z + half.z < 1.0, "{p} {half} is not in the booth");
+                // The cash machine is 0.45 m to either side of the middle and 0.54 m deep, and one stands before it.
+                assert!(p.x.abs() - half.x > 0.455 && p.x.abs() + half.x < 1.01, "{p} {half} is in the wall or in the cash machine");
+                assert!(p.z - half.z > 0.06 && p.z + half.z < 0.54, "{p} {half} is in the way");
             }
         }
         let posters: Vec<_> =
@@ -571,11 +573,10 @@ fn glass_is_mostly_not_there_and_papers_glow_but_a_little() {
         assert!(art::width(number) * 2 < 26, "{number} runs into the word beside it");
         assert_eq!(sheet.px[3 * 50 + 26][..3], rgb(colour), "the line's own colour is at its head");
     }
-    // Letters and screens glow, the case does not.
-    for c in [street::cash(), street::snacks()] {
-        assert!(c.px.iter().any(|p| p[3] > 200) && c.px[0][3] < 60, "{} wide", c.w);
-    }
-    assert!(art::writable("CASH & SNACKS") && art::writable("LINES"));
+    // Its letters glow, the case does not.
+    let c = street::drinks();
+    assert!(c.px.iter().any(|p| p[3] > 200) && c.px[0][3] < 60 && c.px.len() == 27 * 92);
+    assert!(art::writable("CASH & DRINKS") && art::writable("COLD") && art::writable("LINES"));
 }
 
 #[test]

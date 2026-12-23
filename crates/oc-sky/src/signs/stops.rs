@@ -1,5 +1,6 @@
 //! What the export leaves bare beside the pavement: the glass of the bus shelters, their timetables and a map, and on the plaza two
-//! booths that are open and empty, which get a cash machine, a machine with snacks and an awning. No clerk is needed for either.
+//! booths that are open and empty, which get a machine with drinks, a board and an awning. The middle of their back walls is kept free:
+//! there the cash machines hang that one can use, 0.9 m wide, from a crate of their own.
 
 use super::*;
 use crate::art::street;
@@ -90,21 +91,19 @@ impl Builder<'_> {
     }
 
     pub(super) fn booths(&mut self, city: &City) {
-        let machines = [self.faces.add("cash".into(), street::cash), self.faces.add("snacks".into(), street::snacks)];
+        let drinks = self.faces.add("drinks".into(), street::drinks);
         for (i, (back, yaw)) in booths(city.tiles.iter().flat_map(|t| &t.boxes)).into_iter().enumerate() {
             let (front, right) = (facing(yaw), facing(yaw + FRAC_PI_2));
             // So far to the right for whoever stands before it, up from the pavement, and out of the back wall's middle.
             let at = |r: f32, up: f32, f: f32| back + right * r + Vec3::Y * (up - 1.3) + front * f;
             let (lit, night) = (|hex: u32| Paint::new(hex, code::LIT), |hex: u32| Paint::new(hex, code::SIGN).extra(0));
 
-            for (r, size, case, face) in
-                [(-0.5, Vec3::new(0.86, 1.72, 0.5), 0x33495b, machines[0]), (0.48, Vec3::new(0.92, 1.84, 0.7), 0x6b2329, machines[1])]
-            {
-                let middle = at(r, 0.04 + size.y / 2.0, 0.07 + size.z / 2.0);
-                self.patches.at(middle).block(middle, yaw, size, 4 | 8 | 16, lit(case));
-                self.flat(middle + front * size.z / 2.0, yaw, size.truncate(), face, night(WHITE));
-                self.solids.push(Obb::new(middle, size, yaw, 0.0, Kind::Solid));
-            }
+            // Between the cash machine and the side wall, and no deeper than that one.
+            let size = Vec3::new(0.54, 1.84, 0.46);
+            let middle = at(0.735, 0.04 + size.y / 2.0, 0.07 + size.z / 2.0);
+            self.patches.at(middle).block(middle, yaw, size, 4 | 8 | 16, lit(0x6b2329));
+            self.flat(middle + front * size.z / 2.0, yaw, size.truncate(), drinks, night(WHITE));
+            self.solids.push(Obb::new(middle, size, yaw, 0.0, Kind::Solid));
             // A lamp under the roof.
             let lamp = at(0.0, 2.58, 1.2);
             self.patches.at(lamp).block(lamp, yaw, Vec3::new(1.3, 0.05, 0.2), 47, night(0xfff0d0));
@@ -112,7 +111,7 @@ impl Builder<'_> {
             // On the roof what there is to have, with a back for whoever comes from behind.
             let (size, over) = (Vec2::new(2.2, 0.42), at(0.0, 3.09, 2.3));
             self.board(&Board {
-                text: "CASH & SNACKS".into(),
+                text: "CASH & DRINKS".into(),
                 at: over,
                 size,
                 yaw,
