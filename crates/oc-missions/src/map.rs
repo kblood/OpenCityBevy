@@ -4,7 +4,7 @@
 
 use crate::drive::near;
 use glam::Vec2;
-use oc_city::collide::World;
+use oc_city::{collide::World, export::City};
 use serde::Deserialize;
 use std::{
     cmp::Reverse,
@@ -93,6 +93,12 @@ pub struct Map {
     /// For each pavement corner: the neighbour and the metres to it.
     steps: Vec<Vec<(usize, f32)>>,
     districts: Vec<(String, Vec<Vec2>)>,
+    /// Where roads cross, with lights or without: the middle, and from there to where cars wait.
+    junctions: Vec<(Vec2, f32)>,
+    /// Pedestrian crossings, from kerb to kerb.
+    crossings: Vec<(Vec2, Vec2)>,
+    /// From [`bus_stops`]; the files read here do not name them all.
+    pub bus_stops: Vec<Vec2>,
 }
 
 #[derive(Deserialize)]
@@ -139,6 +145,15 @@ struct WalkNode {
 struct WalkEdge {
     a: String,
     b: String,
+    #[serde(default)]
+    kind: String,
+}
+#[derive(Deserialize)]
+struct Junction {
+    x: f32,
+    z: f32,
+    arms: u32,
+    standoff: f32,
 }
 #[derive(Deserialize)]
 struct Walks {
@@ -149,6 +164,8 @@ struct Walks {
 struct GraphFile {
     lanes: Vec<LaneRow>,
     walk: Walks,
+    #[serde(default)]
+    intersections: Vec<Junction>,
 }
 #[derive(Deserialize)]
 struct District {
@@ -200,6 +217,7 @@ impl Map {
         let index: HashMap<&str, usize> = graph.walk.nodes.iter().enumerate().map(|(i, n)| (n.id.as_str(), i)).collect();
         let walks: Vec<Vec2> = graph.walk.nodes.iter().map(|n| Vec2::new(n.x, n.z)).collect();
         let mut steps = vec![Vec::new(); walks.len()];
+        let mut crossings = Vec::new();
         for edge in &graph.walk.edges {
             let (Some(&a), Some(&b)) = (index.get(edge.a.as_str()), index.get(edge.b.as_str())) else {
                 return Err(format!("graph.json: no pavement corner {} or {}", edge.a, edge.b));
@@ -207,13 +225,21 @@ impl Map {
             let metres = walks[a].distance(walks[b]);
             steps[a].push((b, metres));
             steps[b].push((a, metres));
+            if edge.kind == "crossing" {
+                crossings.push((walks[a], walks[b]));
+            }
         }
+        // With one arm or two it is a turning place or a bend.
+        let junctions = graph.intersections.iter().filter(|j| j.arms > 2);
         Ok(Map {
             anchors: anchors.anchors.into_iter().map(|a| (a.name.clone(), a)).collect(),
             lanes,
             walks,
             steps,
             districts: layout.districts.into_iter().map(|d| (d.id, d.polygon.iter().map(|p| Vec2::from(*p)).collect())).collect(),
+            junctions: junctions.map(|j| (Vec2::new(j.x, j.z), j.standoff)).collect(),
+            crossings,
+            bus_stops: Vec::new(),
         })
     }
 
@@ -438,9 +464,37 @@ impl Map {
         if self.way_out(solids, p, 1.2) { Ok(()) } else { Err("no way out to a road".into()) }
     }
 
-    /// A free place for a car near `p`: `p` itself, or the nearest one along `way` that `taken` leaves free.
-    pub fn free_place(p: Vec2, way: Vec2, mut taken: impl FnMut(Vec2) -> bool) -> Vec2 {
-        [0.0, 6.5, -6.5, 13.0, -13.0, 19.5, -19.5, 26.0, -26.0].iter().map(|d| p + way * *d).find(|q| !taken(*q)).unwrap_or(p)
+    /// Inside a place where roads cross.
+    pub fn in_junction(&self, p: Vec2) -> bool {
+        self.junctions.iter().any(|(middle, half)| (p - *middle).abs().max_element() < *half)
+    }
+
+    /// Where a car left standing is in the way: where roads cross, less than 5 m from a crossing, or at a bus stop.
+    pub fn in_the_way(&self, p: Vec2) -> bool {
+        self.in_junction(p)
+            || self.crossings.iter().any(|(a, b)| near(p, *a, *b) < 5.0)
+            || self.bus_stops.iter().any(|s| s.distance(p) < 8.0)
+    }
+
+    /// A free place for a car near `p`: `p` itself, or the nearest one along `way` that `taken` leaves free, where no tree or lamp
+    /// stands and where the car is not in the way. When there is none within 26 m, on along the same street up to 52 m, and then
+    /// rather in the way than nowhere.
+    pub fn free_place(&self, solids: &World, p: Vec2, way: Vec2, taken: impl Fn(Vec2) -> bool) -> Vec2 {
+        if !taken(p) {
+            return p;
+        }
+        let free = |q: &Vec2| !taken(*q) && fits(solids, *q, heading(way)).is_ok();
+        // No farther than 52 m: the depots take a car away that is too far from the player, and would bring it again at once.
+        let places = |from: i32, to: i32| (from..=to).flat_map(move |n| [n, -n]).map(move |n| p + way * (6.5 * n as f32));
+        let street = |q: Vec2| self.nearest_lane(q, Some(heading(way))).map(|s| (self.lanes[s.lane].street.as_str(), s.off));
+        // Off the street there may be a wall farther on.
+        let here = street(p).filter(|s| s.1 < 9.0);
+        let same = |q: Vec2| here.zip(street(q)).is_some_and(|(a, b)| a.0 == b.0 && (a.1 - b.1).abs() < 1.0);
+        places(1, 4)
+            .find(|q| free(q) && !self.in_the_way(*q))
+            .or_else(|| places(5, 8).find(|q| free(q) && !self.in_the_way(*q) && same(*q)))
+            .or_else(|| places(1, 4).find(free))
+            .unwrap_or(p)
     }
 
     /// A place on the streets around `p` for something that must arrive from out of sight: between `near` and `far` away,
@@ -511,6 +565,14 @@ impl Map {
         }
         best.map(|(_, s)| s)
     }
+}
+
+/// Every bus stop has the same roof, 1.91 m by 4.44 m.
+pub fn bus_stops(city: &City) -> Vec<Vec2> {
+    let is = |a: f32, b: f32| (a - b).abs() < 0.02;
+    let boxes = city.tiles.iter().flat_map(|t| &t.boxes);
+    let roofs = boxes.filter(|b| is(b.size[0], 1.91) && is(b.size[1], 0.08) && is(b.size[2], 4.44) && b.centre[1] < 4.0);
+    roofs.map(|b| Vec2::new(b.centre[0], b.centre[2])).collect()
 }
 
 /// Whether a car stands free at a place.
