@@ -100,7 +100,8 @@ impl Plugin for EconomyPlugin {
             )
             .add_systems(Update, (pay, estate::save, saving::watch, parked::broken_into, cars::taken).in_set(Phase::React))
             // These run while the game is paused, too.
-            .add_systems(Update, (saving::requests, counter::slots).chain().in_set(Phase::Show));
+            .add_systems(Update, (saving::requests, counter::slots).chain().in_set(Phase::Show))
+            .add_systems(Last, saving::leave);
     }
 }
 

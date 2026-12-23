@@ -118,7 +118,7 @@ pub fn book(
     }
     *was_paused = paused;
     if saving.read().count() > 0 {
-        // The file is written one frame after the parts.
+        // The file goes to the disk one frame after the parts.
         *wait = Some(2);
     }
     if started.read().count() > 0 {
@@ -134,6 +134,8 @@ pub fn book(
     }
     match wait {
         None => {}
+        // While somebody plays, no frame waits for the disk.
+        Some(0) if !paused && slots.0.is_writing() => {}
         Some(0) => {
             *wait = None;
             book.slots = read(&slots.0);
