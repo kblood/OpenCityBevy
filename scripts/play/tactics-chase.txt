@@ -1,5 +1,7 @@
 # Police cars box in a fleeing driver at two stars, and nudge the car at three, on the long straight road in the west.
 #   node scripts/smoke.mjs --play scripts/play/tactics-chase.txt --out test-results/tactics-chase
+# The police know only what somebody saw. Whoever drives off before a patrol comes is rightly looked for where they were, so the player
+# waits at the kerb until a crew has them in sight, and only then drives. After twelve seconds on the road somebody must still be near.
 # Each `chased` fails when no patrol car stays near, and the log has where they are. Look at: 1 and 2 a patrol car behind the player's
 # car, or two; 3 back, after "Stop the car, or we push you off the road!", which is at least three seconds before the first nudge; 4 and
 # 5 cars before, beside and behind, never through a wall or over somebody on foot.
@@ -15,6 +17,8 @@ wait 1
 park -560 -295.9 90
 wait 1
 stars 3
+until seen:2 40
+drive 240 -301.7 11 through 12
 chased 48 240 -301.7 9 28
 shot tactics-chase-1-ahead
 grip x

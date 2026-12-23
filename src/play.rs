@@ -91,6 +91,7 @@
 //!   `films on|off` (sequences, off until then), `film id` (plays one), `new-game` (as from the title page), `until film s` and
 //!   `until nofilm s` (one has begun, or is over),
 //!   `until replay s` and `until noreplay s` (the same for a crash replay),
+//!   `until seen:n s` (the police have had the player in sight for `n` seconds on end; two are enough to know them),
 //!   `ending signed|burnt` (the story is over, as after loading such a save), `size 0|1|2` (the picture's, 0 the smallest),
 //!   `quality 0|1|2` (the light's, the weather's and how full the city is, 0 the cheapest), `lines on|off` (outlines),
 //!   `shaders` (fails if one of the game's own was built only after the first picture)
@@ -1950,6 +1951,10 @@ fn act(
                 "alive" => !w.me.dead,
                 "stars" => w.wanted.stars >= n,
                 "nostars" => w.wanted.stars == 0,
+                "seen" => {
+                    play.part = if w.wanted.seen { play.part + dt } else { 0.0 };
+                    play.part > f32::from(n)
+                }
                 "menu" => !w.menu.owner.is_empty(),
                 "nomenu" => w.menu.owner.is_empty(),
                 "goal" => !w.goal.text.is_empty(),
