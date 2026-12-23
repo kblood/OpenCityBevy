@@ -151,6 +151,11 @@ choose lagoon
 tap enter
 wait 0.5
 tap backspace
+choose second colour
+choose chalk
+tap enter
+wait 0.5
+tap backspace
 choose pattern
 choose stripes
 tap enter
