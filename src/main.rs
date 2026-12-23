@@ -1,8 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 //! OpenCityBevy. Without arguments it opens a window; `--smoke [--out <dir>] [--size <w>x<h>] [--limit <seconds>]` plays a fixed
 //! route with no window at all. `--headless --seconds <n> [--seed <n>] [--bot] [--fps <n>] [--threads <n>] [--limit <seconds>]
-//! [--out <file>]` plays without drawing and prints a JSON summary. `--play <script> [--draw] [--out <dir>]` plays a written script.
-//! `--bot` lets the wandering bot play, also in a window.
+//! [--at <x>,<z>] [--out <file>]` plays without drawing and prints a JSON summary. `--play <script> [--draw] [--out <dir>]` plays a
+//! written script. `--bot` lets the wandering bot play, also in a window.
 
 use bevy::{
     app::ScheduleRunnerPlugin,
@@ -111,6 +111,7 @@ fn main() -> ExitCode {
             fps: number("--fps", 30.0),
             limit: number("--limit", 60.0 + seconds * 2.0),
             out: value("--out").map(PathBuf::from),
+            at: value("--at").and_then(|v| v.split_once(',')).and_then(|(x, z)| Some(Vec2::new(x.parse().ok()?, z.parse().ok()?))),
         });
     } else if offscreen {
         let dir = out("test-results/smoke");

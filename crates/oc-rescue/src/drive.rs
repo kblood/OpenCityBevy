@@ -16,7 +16,9 @@ const ROOM_TO_TURN: f32 = 8.0;
 const TOO_NEAR: f32 = 5.0;
 /// Seconds of wanting to go and standing before it backs off, and for how long it does.
 const STUCK: f32 = 1.8;
-const BACK_OFF: f32 = 2.6;
+const BACK_OFF: f32 = 3.2;
+/// m/s when it backs off or turns round on the spot: people beside it are touched at most, not run over.
+const WALKING: f32 = 2.4;
 /// How far beside the path it passes things.
 const PASS: f32 = 3.2;
 const PASS_LENGTH: f32 = 22.0;
@@ -118,7 +120,7 @@ impl Follower {
             // Straight back along the path: turning on the way back would swing the tail to the wrong side.
             // Backwards with the wheel to the left turns the nose to the right.
             let askew = wrap(yaw - self.path.sample(self.s).1);
-            return Order { speed: -3.0, curve: (askew * 0.2).clamp(-tightest, tightest) };
+            return Order { speed: -WALKING, curve: (askew * 0.2).clamp(-tightest, tightest) };
         }
         let left = self.left() - short;
         // Going round something it turns out sooner.
@@ -132,6 +134,9 @@ impl Follower {
         let curve = curve.clamp(-tightest, tightest);
 
         let mut want = cruise.min(stopping(left)).min((GRIP / curve.abs().max(1e-3)).sqrt());
+        if turn.abs() > 1.2 {
+            want = want.min(WALKING);
+        }
         let mut d = 0.0;
         while d < 45.0 && self.s + d + 6.0 < self.path.length() {
             let bend = wrap(self.path.sample(self.s + d + 6.0).1 - self.path.sample(self.s + d).1).abs() / 6.0;
@@ -305,15 +310,40 @@ mod tests {
             }
             seconds += 1.0 / 60.0;
         }
-        assert!(car.hopeless() && seconds < 50.0 && fastest > 7.0, "{seconds} s, {fastest} m/s");
+        assert!(car.hopeless() && seconds < 55.0 && fastest > 7.0, "{seconds} s, {fastest} m/s");
         // Far from there it is another matter.
         car.steer(at + Vec2::new(0.0, 80.0), yaw, speed, 15.0, 5.0, 100.0, 1.0 / 60.0);
         assert!(!car.tried());
         // Without a path it is ready for a new one soon.
         car.pass();
         car.set(Path::default());
-        (0..180).for_each(|_| _ = car.steer(at, yaw, 0.0, 15.0, 5.0, 100.0, 1.0 / 60.0));
+        (0..240).for_each(|_| _ = car.steer(at, yaw, 0.0, 15.0, 5.0, 100.0, 1.0 / 60.0));
         assert!(!car.backing());
+    }
+
+    /// Three people lay at a corner where an ambulance had turned round and backed off.
+    #[test]
+    fn it_backs_off_and_turns_round_no_faster_than_people_walk() {
+        let mut car = Follower::default();
+        car.set(Path::new([Vec2::ZERO, Vec2::new(0.0, 500.0)]));
+        let (mut at, mut yaw, mut speed, mut turned) = (Vec2::new(0.0, 50.0), std::f32::consts::PI, 0.0f32, 0.0);
+        for _ in 0..60 * 20 {
+            let askew = wrap(yaw).abs();
+            let order = car.steer(at, yaw, speed, 17.0, 5.0, 100.0, 1.0 / 60.0);
+            (at, yaw, speed) = roll(at, yaw, speed, order, 1.0 / 60.0);
+            assert!(askew < 1.5 || speed <= WALKING + 0.01, "{speed} m/s, {askew} from its way");
+            turned += if askew > 1.5 { 1.0 / 60.0 } else { 0.0 };
+        }
+        assert!(wrap(yaw).abs() < 0.2 && speed > 10.0 && turned < 8.0, "{turned} s");
+        let from = at;
+        (speed, car.open) = (0.0, -1.0);
+        car.pass();
+        while car.backing() {
+            let order = car.steer(at, yaw, speed, 17.0, 5.0, 0.0, 1.0 / 60.0);
+            (at, yaw, speed) = roll(at, yaw, speed, order, 1.0 / 60.0);
+            assert!(speed >= -WALKING - 0.01);
+        }
+        assert!((6.5..9.0).contains(&at.distance(from)), "{} m", at.distance(from));
     }
 
     #[test]

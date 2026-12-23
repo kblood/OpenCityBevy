@@ -37,6 +37,8 @@ pub enum Water {
     Moves,
     /// In `Phase::Show`: after core has written [`Shine`].
     Drawn,
+    /// In `PostUpdate`: after core has written [`Shades`].
+    Shaded,
 }
 
 pub struct WaterPlugin {
@@ -51,7 +53,9 @@ impl Plugin for WaterPlugin {
             .init_resource::<Footing>()
             .init_resource::<Gauges>()
             .init_resource::<Shine>()
+            .init_resource::<Shades>()
             .init_resource::<Murk>()
+            .init_resource::<OwnHelm>()
             .init_resource::<Rings>()
             .init_resource::<Dive>()
             .init_resource::<Lungs>()

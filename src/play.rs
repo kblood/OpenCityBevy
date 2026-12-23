@@ -62,7 +62,9 @@
 //! - `thief soon [s]`: somebody steals a car, as soon as there is one for it; `thief upto [s]`: runs up to them, from near by, until the
 //!   hint line offers to step in; `thief look [s]`: looks at them or their car; `thief drives [s]`, `thief over [s]`: until they are on
 //!   the run, and until that is over
-//! - `patrol [s]`: drives along the pavement before the eyes of a patrol car near by, until it says that one should pull over
+//! - `patrol [s]`: drives along the pavement before the eyes of a patrol car near by, until it says that one should pull over;
+//!   `drive-on [s] [on]`: drives on in spite of it until there is a star, set down on a free piece of lane near by whenever something is in
+//!   front; with `on` it is also well when the time is over
 //! - `reach s text`: waits until the goal line has this text; `onto s text` does meanwhile what the map asks, and `hop s text` sets the
 //!   car down shortly before each goal; `alongside s text` is `onto` in a boat that comes to rest 15 m off
 //! - `board model [s]`: up to that car, boat or aircraft and in; `sail x z [near] [stop]`; `swim x y z [near]`, `y` under -4 dives
@@ -76,7 +78,7 @@
 //!   or another thrown thing lies there lit; `arm weapon`: through the weapons with the mouse until it is in the hand; `stun set|driver s`:
 //!   aims at the nearest of them, or of the drivers whose car stands, until one is down; `upto [metres]`, `regard s`: to them, looks at them
 //! - `bring x z [degrees]`: sets down what the player drives; `die`: the player dies
-//! - helps that a player does not have: `place x z [degrees]`, `hour h`, `weather w`, `give weapon n`, `cash n`, `heal`, `stars n`
+//! - helps that a player does not have: `place x z [degrees]`, `hour h`, `weather w [s]` (at once, or within so long), `give weapon n`, `cash n`, `heal`, `stars n`
 //!   (at least so many; 0 ends the hunt),
 //!   `air model x y z degrees speed` (flying one), `air off` (back on foot, then `place`), `boat model x z [degrees]` (with
 //!   somebody in every seat; the one before is gone), `side degrees [metres]` (looks at its people from so far round from the bow
@@ -89,7 +91,8 @@
 //!   `until nofilm s` (one has begun, or is over),
 //!   `until replay s` and `until noreplay s` (the same for a crash replay),
 //!   `ending signed|burnt` (the story is over, as after loading such a save), `size 0|1|2` (the picture's, 0 the smallest),
-//!   `quality 0|1|2` (the light's, the weather's and how full the city is, 0 the cheapest), `lines on|off` (outlines)
+//!   `quality 0|1|2` (the light's, the weather's and how full the city is, 0 the cheapest), `lines on|off` (outlines),
+//!   `shaders` (fails if one of the game's own was built only after the first picture)
 
 mod pilot;
 mod prowl;
@@ -925,6 +928,7 @@ type Machine = (Entity, &'static Body, &'static Vehicle, Option<&'static Motion>
 struct Look<'w, 's> {
     game: Option<ResMut<'w, Game>>,
     loader: Option<Res<'w, Loader>>,
+    shaders: Option<Res<'w, crate::warm::Shaders>>,
     town: Option<Res<'w, Town>>,
     clock: Res<'w, Clock>,
     view: Res<'w, View>,
@@ -2039,6 +2043,7 @@ fn act(
             commands.queue(move |world: &mut bevy::prelude::World| world.resource_mut::<oc_hud::wants::Settings>().outline = on);
             done = Some(true);
         }
+        "shaders" => done = Some(look.shaders.as_deref().is_none_or(|s| s.faults().is_empty())),
         "ending" => {
             // Every system writes down what it knows, and reads it again with the end of the story in it.
             if first {
@@ -2110,7 +2115,8 @@ fn act(
             done = Some(true);
         }
         "weather" => {
-            send.sky.write(SkyOrder { hour: None, weather: Some(word(1).into()), seconds: 0.0 });
+            // Snow that comes at once lies there already; with some seconds one sees it come.
+            send.sky.write(SkyOrder { hour: None, weather: Some(word(1).into()), seconds: number(2, 0.0) });
             done = Some(true);
         }
         "give" => {

@@ -30,9 +30,20 @@ pub fn hook(truck: &Plan) -> Vec2 {
     truck.at - ahead(truck.yaw) * (truck.half.y + GAP)
 }
 
+/// Whether two cars are in each other's place, by more than a hand's breadth.
+fn overlaps(a: &Plan, b: &Plan) -> bool {
+    let corners = |p: &Plan, q: &Plan| {
+        [(-1.0, -1.0), (-1.0, 1.0), (1.0, 1.0), (1.0, -1.0), (1.0, 0.0), (-1.0, 0.0)]
+            .iter()
+            .any(|(x, y)| q.holds(p.at + right(p.yaw) * p.half.x * *x + ahead(p.yaw) * p.half.y * *y, -0.05))
+    };
+    corners(a, b) || corners(b, a)
+}
+
 /// How a car gets from where it lies to a place behind the truck, on one `side` (1 right, -1 left): the points for the end that is
-/// pulled. At the last one it lies behind the truck with its other end at the hook.
-fn way_round(truck: &Plan, car: &Plan, side: f32) -> Vec<Vec2> {
+/// pulled. At the last one it lies behind the truck with its other end at the hook. `out`: first straight out to that side, from between
+/// trees or parked cars, if it lies further ahead than the truck reaches.
+fn way_round(truck: &Plan, car: &Plan, side: f32, out: bool) -> Vec<Vec2> {
     let world = |x: f32, y: f32| truck.at + right(truck.yaw) * x + ahead(truck.yaw) * y;
     let there = truck.local(car.at);
     let beside = (truck.half.x + car.half.x + CLEAR) * side;
@@ -41,7 +52,11 @@ fn way_round(truck: &Plan, car: &Plan, side: f32) -> Vec<Vec2> {
     let last = world(0.0, rear - length);
     // Out to the side before the bumper, not through it; then past the rear with its whole length before it swings in.
     let first = if there.y > front - 1.0 { front } else { there.y };
-    vec![world(beside, first), world(beside, rear - length - 0.8), last]
+    let mut way = vec![world(beside, first), world(beside, rear - length - 0.8), last];
+    if out && there.y > front {
+        way.insert(0, world(beside, there.y));
+    }
+    way
 }
 
 /// A car on its way behind the truck.
@@ -60,8 +75,8 @@ impl Winch {
         }
         let own = truck.local(car.at).x;
         let first = if own < 0.0 { -1.0 } else { 1.0 };
-        [first, -first].into_iter().find_map(|side| {
-            let way = way_round(truck, car, side);
+        [(first, false), (-first, false), (first, true), (-first, true)].into_iter().find_map(|(side, out)| {
+            let way = way_round(truck, car, side, out);
             let nose = nose_first(car, way[0]);
             // Along the whole way, in steps of a metre.
             let (mut at, mut ghost, mut left) = (end(car, nose), *car, Winch { way: way.clone(), nose });
@@ -71,7 +86,7 @@ impl Winch {
                 }
                 at = left.step(at, 1.0);
                 ghost = follow(&ghost, at, nose);
-                if ghost.at.distance(car.at) > 1.0 && !free(&ghost) {
+                if overlaps(&ghost, truck) || ghost.at.distance(car.at) > 1.0 && !free(&ghost) {
                     return None;
                 }
             }
@@ -109,15 +124,6 @@ mod tests {
 
     const TRUCK: Plan = Plan { at: Vec2::ZERO, yaw: 0.0, half: Vec2::new(1.18, 3.35) };
 
-    fn overlaps(a: &Plan, b: &Plan) -> bool {
-        let corners = |p: &Plan, q: &Plan| {
-            [(-1.0, -1.0), (-1.0, 1.0), (1.0, 1.0), (1.0, -1.0), (1.0, 0.0), (-1.0, 0.0)]
-                .iter()
-                .any(|(x, y)| q.holds(p.at + right(p.yaw) * p.half.x * *x + ahead(p.yaw) * p.half.y * *y, -0.05))
-        };
-        corners(a, b) || corners(b, a)
-    }
-
     #[test]
     fn a_wreck_is_pulled_round_the_truck_and_ends_behind_it() {
         for (x, y, yaw) in [(0.0, 9.0, 0.0), (-1.5, 8.0, 2.0), (2.0, 10.0, -1.6), (0.5, -9.0, 0.4), (3.5, 1.0, 0.0)] {
@@ -148,6 +154,19 @@ mod tests {
         assert!(round(|_| true).unwrap() < 0.0);
         assert!(round(|p| p.at.x > -1.8).unwrap() > 0.0);
         assert!(round(|p| p.at.x.abs() < 1.8).is_none());
+    }
+
+    /// The truck stood in the gap beside a wreck, and there was no room to pull that round it.
+    #[test]
+    fn a_car_between_two_trees_is_pulled_straight_out_but_not_through_the_truck() {
+        let round = |y: f32| {
+            let car = Plan { at: Vec2::new(-5.9, y), yaw: 0.0, half: Vec2::new(0.95, 2.2) };
+            let trees = [y - 5.0, y + 5.0].map(|y| Vec2::new(-3.8, y));
+            Winch::plan(&TRUCK, &car, |p| trees.iter().all(|t| !p.holds(*t, 0.35)))
+        };
+        let winch = round(8.5).unwrap();
+        assert!(winch.way.len() == 4 && (winch.way[0].y - 8.5).abs() < 0.01, "{:?}", winch.way);
+        assert!(round(0.0).is_none());
     }
 
     #[test]

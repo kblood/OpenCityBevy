@@ -523,9 +523,11 @@ pub enum Sprite {
     /// Rubber on the road.
     Skid,
     Scorch,
+    /// A shoe in the snow, its toe up.
+    Step,
 }
 impl Sprite {
-    pub const ALL: [Sprite; 17] = [
+    pub const ALL: [Sprite; 18] = [
         Sprite::Halo,
         Sprite::Star,
         Sprite::PuffA,
@@ -543,6 +545,7 @@ impl Sprite {
         Sprite::Walker,
         Sprite::Skid,
         Sprite::Scorch,
+        Sprite::Step,
     ];
 
     fn draw(self) -> Canvas {
@@ -612,6 +615,10 @@ impl Sprite {
             Sprite::Scorch => Canvas::draw(16, 16, |x, y| {
                 let d = Vec2::new(x, y).length() + 0.3 * grain(x, y, 5.0);
                 white(1.15 - d)
+            }),
+            Sprite::Step => Canvas::draw(8, 16, |x, y| {
+                let (sole, heel) = (Vec2::new(x / 0.9, (y + 0.36) / 0.64).length(), Vec2::new(x / 0.7, (y - 0.68) / 0.32).length());
+                white(if sole.min(heel) < 1.0 { 0.95 } else { 0.0 })
             }),
         }
     }

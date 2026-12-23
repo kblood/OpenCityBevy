@@ -27,7 +27,7 @@ state
 place 200 245 -90
 wait 6
 thief soon 30
-thief drives 40
+thief drives 60
 thief look 3
 shot 04-drives-off
 wait 6

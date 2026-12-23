@@ -5,6 +5,7 @@ use crate::{
     faults,
     game::{Game, HOURS, Loader},
     stage::{Output, Stage},
+    warm::Shaders,
 };
 use bevy::{
     input::{
@@ -538,7 +539,7 @@ fn wheel(car: &crate::car::Car, lean: Option<f32>, to: Vec2) -> f32 {
 fn hands(
     mut smoke: ResMut<Smoke>,
     game: Option<ResMut<Game>>,
-    loader: Option<Res<Loader>>,
+    (loader, shaders): (Option<Res<Loader>>, Option<Res<Shaders>>),
     stage: Option<Res<Stage>>,
     output: Res<Output>,
     adapter: Option<Res<RenderAdapterInfo>>,
@@ -563,14 +564,14 @@ fn hands(
     let late = spent > smoke.limit;
     let (Some(mut game), Some(loader), Some(stage)) = (game, loader, stage) else {
         if late {
-            finish(smoke, None, adapter.as_deref(), None, &mut exit);
+            finish(smoke, None, shaders.as_deref(), adapter.as_deref(), None, &mut exit);
         }
         return;
     };
     if late || loader.error.is_some() {
         let step = format!("{:?}", smoke.steps.front());
         smoke.check("time limit", false, format!("stopped at {step} after {:.0} s and {} frames", smoke.limit, smoke.settled));
-        finish(smoke, Some(&loader), adapter.as_deref(), Some(&game), &mut exit);
+        finish(smoke, Some(&loader), shaders.as_deref(), adapter.as_deref(), Some(&game), &mut exit);
         return;
     }
     if !game.ready {
@@ -599,7 +600,7 @@ fn hands(
     let dt = FRAME.as_secs_f32();
     let Some(step) = smoke.steps.front().cloned() else {
         if smoke.pending.load(Ordering::SeqCst) == 0 {
-            finish(smoke, Some(&loader), adapter.as_deref(), Some(&game), &mut exit);
+            finish(smoke, Some(&loader), shaders.as_deref(), adapter.as_deref(), Some(&game), &mut exit);
         }
         return;
     };
@@ -973,6 +974,7 @@ pub(crate) fn statistics(times: &[f32]) -> Value {
 fn finish(
     smoke: &mut Smoke,
     loader: Option<&Loader>,
+    shaders: Option<&Shaders>,
     adapter: Option<&RenderAdapterInfo>,
     game: Option<&Game>,
     exit: &mut MessageWriter<AppExit>,
@@ -981,6 +983,10 @@ fn finish(
     let shots = smoke.shots.lock().unwrap().clone();
     let bad: Vec<String> = shots.iter().filter(|s| s["ok"] != true).map(|s| s["file"].to_string()).collect();
     smoke.check("pictures", bad.is_empty() && !shots.is_empty(), format!("{} taken, bad: {bad:?}", shots.len()));
+    if let Some(shaders) = shaders {
+        let faults = shaders.faults();
+        smoke.check("shaders", faults.is_empty(), format!("built before the first picture, but for {faults:?}"));
+    }
     let errors = errors();
     smoke.check("errors", errors.is_empty(), format!("{} logged", errors.len()));
     let faults = faults::all();
@@ -1011,6 +1017,7 @@ fn finish(
         "frameTimes": slow,
         "frameTimesByPlace": by_place,
         "load": loader.map(|l| json!({ "seconds": l.seconds, "chunks": l.chunks, "triangles": l.triangles })),
+        "shaders": shaders.map(Shaders::report),
         "solids": game.map(|g| g.solids.len()),
         "cars": game.map(|g| g.vehicles.len()),
         "checks": smoke.checks,

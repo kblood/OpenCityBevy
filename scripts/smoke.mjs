@@ -11,7 +11,7 @@
 // step plays what fits and the next one goes on from there; only the last one's exit code tells how all of it went.
 // OPENCITY_SMOKE_SKIP=<name>,<name> leaves out scripts that another job has played, and "route" the route.
 // OPENCITY_SMOKE_ONLY=<name>,<name> plays only these, and the route only when it is among them. In both, `zoo*` is all whose name begins so.
-// `costs` (what every system of every crate takes, for docs/COSTS.md) is played only when it is named there.
+// `costs` (what every system takes, docs/COSTS.md), `look-twelve` and `snow-cost` (docs/LOOK.md) are played only when named there, alone.
 // With --play <script> it plays that script instead (src/play.rs), and play.log beside the pictures holds what happened.
 // Without --exe it takes the release build from cargo's target folder. Exit 0 only when every check passed.
 import { execFileSync, spawn } from 'node:child_process';
@@ -48,6 +48,9 @@ const FARM_SECONDS = 850;
 const own = option('--exe') !== undefined;
 const env = { ...process.env, ...(own ? {} : { CARGO_MANIFEST_DIR: root }) };
 if (own) delete env.CARGO_MANIFEST_DIR;
+// As on the first start after a shader changed: the driver may not bring anything it kept (Mesa, on Linux). That is what the script
+// first-picture is about; OPENCITY_SMOKE_COLD=1 does it for the route and for every script.
+const cold = name => (name === 'first-picture' || process.env.OPENCITY_SMOKE_COLD === '1' ? { ...env, MESA_SHADER_CACHE_DISABLE: 'true' } : env);
 // How busy the whole PC was, the game included: frame times from a loaded PC say little about the game.
 const ticks = () => cpus().reduce((sum, { times: t }) => [sum[0] + t.idle, sum[1] + t.user + t.nice + t.sys + t.irq + t.idle], [0, 0]);
 const before = ticks();
@@ -89,7 +92,7 @@ let child;
 const watch = setInterval(() => child && taken(child, started), 2000);
 if (past.route !== null) await further();
 child = spawn(exe, [...(script ? ['--play', resolve(script), '--draw'] : ['--smoke']), '--out', out, '--limit', String(limit), '--size', option('--size', '1920x1080')], {
-  cwd: own ? dirname(exe) : root, env, windowsHide: true, stdio: ['ignore', script ? 'pipe' : 'inherit', 'inherit'],
+  cwd: own ? dirname(exe) : root, env: cold('route'), windowsHide: true, stdio: ['ignore', script ? 'pipe' : 'inherit', 'inherit'],
 });
 let told = '';
 child.stdout?.on('data', data => { told += data; process.stdout.write(data); });
@@ -128,7 +131,7 @@ async function further() {
   const listed = readFileSync(join(root, 'scripts/play/list.txt'), 'utf8').split('\n').map(line => line.replace(/#.*/, '').trim()).filter(Boolean)
     .map(line => { const [file, seconds] = line.split(/\s+/); return { file, seconds: Number(seconds), name: basename(file, extname(file)) }; });
   const speed = ['water-speed.play', 'play/army-speed.txt', '../tests/play/flight-speed.txt'].map(file => ({ file, seconds: 240, name: basename(file, extname(file)) }));
-  if (only.includes('costs')) speed.push({ file: 'play/costs.txt', seconds: 300, name: 'costs' });
+  for (const [name, seconds] of [['costs', 300], ['look-twelve', 240], ['snow-cost', 200]]) if (only.includes(name)) speed.push({ file: `play/${name}.txt`, seconds, name });
   const fits = ({ seconds }) => !farm || stepAge() + seconds + 45 < FARM_SECONDS;
   // The longest first, or the others would wait for them at the end.
   for (const list of [listed, speed]) list.splice(0, list.length, ...list.filter(s => wanted(s.name)));
@@ -193,7 +196,7 @@ function play({ file, seconds: limit, name }, mine) {
   const told = openSync(log, 'w');
   const from = Date.now();
   const game = spawn(exe, ['--play', join(root, 'scripts', file), '--draw', '--out', dir, '--limit', String(limit), '--size', option('--size', '1920x1080')], {
-    cwd: root, env, windowsHide: true, stdio: ['ignore', told, told],
+    cwd: root, env: cold(name), windowsHide: true, stdio: ['ignore', told, told],
   });
   const timer = stop(game, limit + 40);
   mine.game = game;

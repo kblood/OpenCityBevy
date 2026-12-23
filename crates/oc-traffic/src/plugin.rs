@@ -34,6 +34,8 @@ const ANGRY_SECONDS: f64 = 4.5;
 /// How long a car in a lane waits for a driver who does not get in.
 const ALONE: f32 = 8.0;
 const MAX_LEFT: usize = 6;
+/// So many lines about standing cars are kept.
+const TELLS: usize = 60;
 /// Hands stay up this long at most, however near the player stays.
 const HANDS_UP: f64 = 25.0;
 /// Core takes the wheel away for a thief. If the driver still sits there after so long, nothing came of it.
@@ -153,6 +155,8 @@ pub struct Traffic {
     on_foot: bool,
     /// Cars the player has got back from a thief this frame: where, and how whole.
     saved: Vec<(Vec3, f32)>,
+    /// What the log has said about cars that stood for long without a reason that one can see: the first of them, and how many.
+    pub jams: (Vec<String>, usize),
     /// How long the last frame of traffic took, and this one until now.
     pub took: Duration,
     taking: Duration,
@@ -188,6 +192,7 @@ impl Traffic {
             player: None,
             on_foot: true,
             saved: vec![],
+            jams: (vec![], 0),
             took: Duration::ZERO,
             taking: Duration::ZERO,
         }
@@ -481,6 +486,13 @@ fn think(
     for line in t.street.before_sirens(dt) {
         info!("{now:.1} {line}");
     }
+    for line in std::mem::take(&mut t.street.jams) {
+        info!("{now:.1} {line}");
+        t.jams.1 += 1;
+        if t.jams.0.len() < TELLS {
+            t.jams.0.push(format!("{now:.0} s: {line}"));
+        }
+    }
     for (shown, new) in signals.bypass_change_detection().junctions.iter_mut().zip(&t.street.lights.shown.junctions) {
         (shown.lamps, shown.walk) = (new.lamps, new.walk);
     }
@@ -505,7 +517,7 @@ fn think(
         }
     }
 
-    let dark = clock.hour < 6.5 || clock.hour > 19.0 || weather.is_some_and(|w| w.rain > 0.3 || w.fog > 0.4);
+    let dark = clock.hour < 6.5 || clock.hour > 19.0 || weather.is_some_and(|w| w.rain > 0.3 || w.snow > 0.2 || w.fog > 0.4);
     let player = t.player;
     let mut out_now =
         t.autos.iter().filter(|a| matches!(a.state, State::Angry { .. } | State::Looks { .. } | State::GetsIn { .. })).count();

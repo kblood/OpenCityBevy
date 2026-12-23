@@ -31,6 +31,10 @@ pub struct Air {
     /// A lightning flash right now.
     pub flash: f32,
     pub wind: Vec2,
+    /// How hard it snows, how much of it lies on everything, and how cold it is.
+    pub snow: f32,
+    pub cover: f32,
+    pub cold: f32,
 }
 
 /// Everything the shaders need to know about a moment. Colours are display values.
@@ -69,6 +73,8 @@ pub struct Look {
     pub wet: f32,
     pub puddles: f32,
     pub rain: f32,
+    pub snow: f32,
+    pub cover: f32,
     /// How open the shops of each opening-hours group are; see [`HOURS`].
     pub shops: [f32; 4],
 }
@@ -259,7 +265,7 @@ pub fn look(hour: f32, air: &Air) -> Look {
     // ---- the air greys and darkens it
     let cover = smooth(0.30, 0.92, air.cloud);
     let day = 1.0 - key.night;
-    let dark = (0.12 * cover + 0.16 * air.rain + 0.22 * air.storm) * (0.15 + 0.85 * day);
+    let dark = (0.12 * cover + 0.16 * air.rain + 0.22 * air.storm + 0.03 * air.snow) * (0.15 + 0.85 * day);
     let grey = |c: Vec3, much: f32| {
         let l = c.dot(Vec3::new(0.30, 0.55, 0.15));
         c.lerp(Vec3::new(0.95, 1.0, 1.06) * l, cover * much) * (1.0 - dark)
@@ -268,16 +274,18 @@ pub fn look(hour: f32, air: &Air) -> Look {
     let by_moon = mix(1.0, mix(0.4, 1.0, smooth(0.0, 0.4, moon.y)), smooth(-0.02, -0.26, high));
     let flash = Vec3::new(0.62, 0.68, 0.86) * air.flash;
     let mist = Vec3::splat(key.fog.dot(Vec3::new(0.30, 0.55, 0.15))) * Vec3::new(0.98, 1.0, 1.03);
-    let fog = grey(key.fog, 0.9).lerp(mist, air.fog * 0.85);
+    let fog = grey(key.fog, 0.9).lerp(mist, (air.fog * 0.85).max(air.snow * 0.7));
 
     let mut fog_end = mix(key.end, 320.0, air.rain);
     fog_end = mix(fog_end, 230.0, air.storm);
+    fog_end = mix(fog_end, 200.0, air.snow);
     fog_end = mix(fog_end, 105.0, air.fog);
-    let mut fog_start = mix(key.start, 34.0, air.rain.max(air.storm));
+    let mut fog_start = mix(key.start, 34.0, air.rain.max(air.storm).max(air.snow));
     fog_start = mix(fog_start, 3.0, air.fog);
 
-    // Lamps go on with the falling sun, and by day in rain, thick fog and storms.
-    let gloom = smooth(0.08, 0.35, air.rain).max(smooth(0.35, 0.75, air.fog)).max(smooth(0.15, 0.45, air.storm));
+    // Lamps go on with the falling sun, and by day in rain, snow, thick fog and storms.
+    let falls = smooth(0.08, 0.35, air.rain).max(smooth(0.15, 0.45, air.snow));
+    let gloom = falls.max(smooth(0.35, 0.75, air.fog)).max(smooth(0.15, 0.45, air.storm));
     let clear = 1.0 - cover;
     let warm = smooth(-0.24, -0.02, high) * (1.0 - smooth(0.12, 0.5, high));
     let white = c(0.97, 0.95, 0.92).lerp(c(1.0, 0.66, 0.50), warm).lerp(c(0.11, 0.13, 0.22), key.night * (1.0 - warm * 0.7));
@@ -293,7 +301,8 @@ pub fn look(hour: f32, air: &Air) -> Look {
         light: key.light * shine * by_moon + flash * 0.5,
         shadow: 0.92 * (1.0 - 0.85 * cover) * (1.0 - 0.8 * air.fog) * mix(0.45, 1.0, smooth(-0.05, 0.22, high)),
         ambient_up: grey(key.up, 0.7) + flash * 0.55,
-        ambient_down: grey(key.down, 0.6) + flash * 0.3,
+        // White ground throws more light back up.
+        ambient_down: grey(key.down, 0.6) * (1.0 + 0.4 * air.cover) + flash * 0.3,
         fog: fog + flash * 0.35,
         fog_start,
         fog_end,
@@ -315,6 +324,8 @@ pub fn look(hour: f32, air: &Air) -> Look {
         wet: air.wet,
         puddles: air.puddles,
         rain: air.rain,
+        snow: air.snow,
+        cover: air.cover,
         shops: HOURS.map(|[open, close]| late(hour, open, open + 0.1, close, close + 0.1)),
     }
 }

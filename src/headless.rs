@@ -53,6 +53,10 @@ struct Tally {
     hurts: HashMap<Entity, Hurts>,
     /// Vehicles that burnt out, and by what.
     wrecks: Vec<Value>,
+    /// Cars of traffic that stood for long without a reason that one can see.
+    jams: Value,
+    /// Where the player is to begin.
+    start: Option<Vec2>,
 }
 
 /// What a vehicle has been through, to tell why it is a wreck.
@@ -160,6 +164,7 @@ fn watch(
     cars: Query<(Entity, &Body, &Vehicle, &Motion, &Owner, &Built)>,
     vehicles: Query<&Vehicle>,
     mut table: Option<ResMut<Timetable>>,
+    mut teleport: MessageWriter<Teleport>,
     mut exit: MessageWriter<AppExit>,
 ) {
     if tally.ended {
@@ -178,9 +183,12 @@ fn watch(
         return;
     };
     tally.played.get_or_insert_with(Instant::now);
+    if let Some(at) = tally.start.take_if(|_| people.contains(game.me)) {
+        teleport.write(Teleport { who: game.me, at: Vec3::new(at.x, town.solids.ground(at, 1.0, 0.2), at.y), yaw: 0.0 });
+    }
     tally.frames += 1;
     tally.core.push(moves.took.as_secs_f32() * 1000.0);
-    tally.traffic.push(traffic.map_or(0.0, |t| t.took.as_secs_f32() * 1000.0));
+    tally.traffic.push(traffic.as_ref().map_or(0.0, |t| t.took.as_secs_f32() * 1000.0));
     tally.crowd.push(crowd.map_or(0.0, |c| c.took.as_secs_f32() * 1000.0));
     tally.stars = tally.stars.max(wanted.stars);
     if clock.seconds >= tally.next_look {
@@ -259,6 +267,7 @@ fn watch(
     }
     if late || clock.seconds >= tally.seconds {
         let player = people.get(game.me).ok();
+        let stood = traffic.map_or(Value::Null, |t| json!({ "times": t.jams.1, "first": t.jams.0 }));
         let end = json!({
             "people": people.iter().count(),
             "dead": people.iter().filter(|p| p.6).count(),
@@ -273,6 +282,7 @@ fn watch(
             "bot": bot.map(|b| json!({ "did": b.did, "walkedM": b.walked.round(), "drivenM": b.driven.round() })),
         });
         let table = table.map_or(Value::Null, |mut t| t.report());
+        tally.jams = stood;
         finish(&mut tally, &clock, end, table, &mut exit);
     }
 }
@@ -304,6 +314,7 @@ fn finish(tally: &mut Tally, clock: &Clock, end: Value, table: Value, exit: &mut
         "mostStars": tally.stars,
         "most": tally.peak,
         "wrecks": tally.wrecks,
+        "stoodForLong": tally.jams,
         "end": end,
         "problems": problems,
         "errors": errors,
@@ -327,6 +338,8 @@ pub struct HeadlessPlugin {
     /// Real seconds before it gives up.
     pub limit: f32,
     pub out: Option<PathBuf>,
+    /// Where the player begins instead of at home.
+    pub at: Option<Vec2>,
 }
 
 impl Plugin for HeadlessPlugin {
@@ -358,6 +371,8 @@ impl Plugin for HeadlessPlugin {
                 crowd: Vec::new(),
                 hurts: HashMap::new(),
                 wrecks: Vec::new(),
+                jams: Value::Null,
+                start: self.at,
             });
         macro_rules! counters {
             ($($m:ident),*) => {{ $(app.add_systems(PostUpdate, count::<$m>);)* }};

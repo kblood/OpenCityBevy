@@ -11,10 +11,9 @@ hour 7
 place 250 260 90
 steal parked
 patrol 90
-drive 240 -301.7 9 through 13
+drive-on 8 on
 shot traffic-stops-4-still-a-chance
 state
-drive 240 -301.7 9 through 20
-until stars:1 10
+drive-on 45
 shot traffic-stops-5-chase
 state

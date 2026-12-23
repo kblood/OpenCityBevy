@@ -16,6 +16,7 @@ use crate::{
         tuned,
     },
     look::*,
+    warm::{Shaders, Warm, WarmPlugin},
     window_check::FreeMouse,
 };
 use bevy::{
@@ -276,6 +277,7 @@ fn setup(
         skins: images.add(skins(&skin_data)),
         baked: images.add(citymesh::bake_image(vec![0; 2 * 4 * 4], 4)),
         neon: images.add(citymesh::bake_image(vec![0; 4 * 4 * 4], 4)),
+        roofs: images.add(citymesh::bake_image(vec![0; 4 * 4], 4)),
     });
     let plate_mesh = Mesh2d(meshes.add(Rectangle::new(1.0, 1.0)));
     let mut add = |(mesh, bounds): (Mesh, Aabb)| (Mesh3d(meshes.add(mesh)), MeshMaterial3d(retro.clone()), bounds, NoAutoAabb);
@@ -325,6 +327,8 @@ fn setup(
     }
     commands.spawn((Sprite::from_image(scene.clone()), Transform::from_xyz(0.0, 0.0, 0.0), Visibility::Inherited, ScenePlate));
     let lines = lines.add(Lines { scene: scene.clone() });
+    // Behind everything, until the town opens: the outlines may be switched on at any time.
+    commands.spawn((plate_mesh.clone(), MeshMaterial2d(lines.clone()), Transform::from_xyz(0.0, 0.0, -1.0), Warm));
     commands.spawn((plate_mesh, MeshMaterial2d(lines.clone()), Transform::default(), Visibility::Hidden, LinePlate));
     commands.spawn((Sprite::from_image(hud.image.clone()), Transform::from_xyz(0.0, 0.0, 5.0), HudPlate));
     commands.insert_resource(Stage { retro, scene, lines, built: (UVec2::ZERO, 9, 9, false), picture: UVec2::new(320, 180), scale: 4 });
@@ -343,10 +347,10 @@ fn take_city(
     if loader.done {
         return;
     }
-    if let Some([baked, neon]) = arrived.baked.take() {
-        let (baked, neon) = (images.add(baked), images.add(neon));
+    if let Some(pictures) = arrived.baked.take() {
+        let [baked, neon, roofs] = pictures.map(|p| images.add(p));
         if let Some(mut m) = materials.get_mut(&stage.retro) {
-            (m.baked, m.neon) = (baked, neon);
+            (m.baked, m.neon, m.roofs) = (baked, neon, roofs);
         }
         loader.baked = true;
     }
@@ -367,9 +371,13 @@ fn take_city(
     }
 }
 
-/// The HUD shows its loading screen until everything is on the graphics card.
-fn show_loading(game: Res<Game>, loader: Res<Loader>, mut loading: ResMut<Loading>) {
-    let now = if game.ready { 1.0 } else { (loader.percent() as f32 / 100.0).min(0.99) };
+/// The HUD shows its loading screen until everything is on the graphics card. The last part is for the shaders.
+fn show_loading(game: Res<Game>, loader: Res<Loader>, shaders: Option<Res<Shaders>>, mut loading: ResMut<Loading>) {
+    let now = match (loader.built, shaders) {
+        _ if game.ready => 1.0,
+        (Some(_), Some(shaders)) => 0.95 + 0.04 * shaders.part(),
+        _ => (loader.percent() as f32 / 100.0).min(0.99),
+    };
     if loading.0 != now {
         loading.0 = now;
     }
@@ -572,7 +580,7 @@ pub(crate) fn show_cars(
         let moved = car.is_changed() || parts.is_added();
         let (off, low) = tuned::settle(car.tip.offset(&model.hull), car.tip.angle, drop);
         if let (Some(bike), Some(shape)) = (bike, &model.bike) {
-            let tags = MeshTag::new(TAG_TINT | paint & 0xff_ffff | lamps | brake);
+            let tags = TAG_TINT | paint & 0xff_ffff | lamps | brake;
             let level = Quat::from_rotation_y(-bike.yaw);
             let whole =
                 Transform::from_translation(level * (bike.point(shape.spec, Vec3::ZERO) - bike.at)).with_rotation(level * bike.turned());
@@ -590,9 +598,11 @@ pub(crate) fn show_cars(
                 [whole * cranks, left, right, whole * stand]
             });
             let places = places.into_iter().chain(turning.into_iter().flatten());
-            for (entity, place) in std::iter::once(&parts.body).chain(&parts.wheels).zip(places) {
+            // Whoever rides it and looks out of their own eyes has raised bars before them, and does not see these.
+            let own = if players && game.eye.own.is_some() && vehicle.seats[0] == Some(game.me) { TAG_SEE_THROUGH } else { 0 };
+            for (k, (entity, place)) in std::iter::once(&parts.body).chain(&parts.wheels).zip(places).enumerate() {
                 if let Ok((mut at, mut tag, _)) = pieces.get_mut(*entity) {
-                    tag.set_if_neq(tags.clone());
+                    tag.set_if_neq(MeshTag::new(if k == 1 { tags | own } else { tags }));
                     if moved || shape.spec.legs.is_some() {
                         at.set_if_neq(place);
                     }
@@ -747,11 +757,13 @@ impl Plugin for StagePlugin {
             let mut images = app.world_mut().resource_mut::<Assets<Image>>();
             images.add(blank(self.output, TextureFormat::Rgba8UnormSrgb))
         });
-        app.add_plugins(crate::shade::ShadePlugin);
+        app.add_plugins((crate::shade::ShadePlugin, WarmPlugin));
         app.add_plugins((RetroPlugin, Material2dPlugin::<Lines>::default(), ShapesPlugin, RoomsPlugin))
             .insert_resource(AssetsAt(self.assets.clone()))
             .insert_resource(Output { size: self.output, image })
+            .init_resource::<cab::helm::Grasp>()
             .add_systems(Startup, setup.run_if(resource_exists::<Fleet>))
+            .add_systems(Update, cab::helm::hold.after(Phase::React).before(Phase::Show).run_if(resource_exists::<Stage>))
             .add_systems(
                 Update,
                 (
@@ -767,6 +779,7 @@ impl Plugin for StagePlugin {
                         show_cars,
                         cab::show,
                         cab::deck::show,
+                        cab::helm::show,
                     )
                         .chain()
                         .in_set(Phase::Show)
