@@ -1072,7 +1072,7 @@ mod tests {
             for (i, (at, yaw)) in bays.iter().enumerate() {
                 let along = Vec2::new(yaw.sin(), yaw.cos());
                 assert!(along.x.abs().min(along.y.abs()) < 1e-3);
-                let half = along.abs() * 2.4 + along.yx().abs() * 0.95;
+                let half = along.abs() * 2.4 + Vec2::new(along.y, along.x).abs() * 0.95;
                 let off = |x: f32, z: f32| (Vec2::new(x, z) - Vec2::from(*at)).abs();
                 for (b, _) in p.boxes.iter().filter(|b| b.0.flags & SOLID != 0) {
                     let over = off(b.centre[0], b.centre[2]) - half - Vec2::new(b.size[0], b.size[2]) / 2.0;

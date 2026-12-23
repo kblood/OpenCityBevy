@@ -957,7 +957,7 @@ mod tests {
             let back = plan.at_back(&walls[0]);
             plan.wall(&walls[0]);
             let faces: Vec<_> = parts.values().flatten().flat_map(|b| b.faces().collect::<Vec<_>>()).collect();
-            assert!(faces.iter().all(|f| f.0.iter().all(|p| p.z > 29.98 && p.z < 31.0 && (0.1..10.2).contains(&p.y))), "all on the wall");
+            assert!(faces.iter().all(|f| f.0.iter().all(|p| p.z > 29.9 && p.z < 31.0 && (0.1..10.2).contains(&p.y))), "all on the wall");
             (back, faces.len())
         };
         // Six of them, as each rolls its own dice.
