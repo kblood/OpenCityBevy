@@ -43,8 +43,31 @@ pub enum Move {
 #[derive(Clone, Debug)]
 pub struct Node {
     pub at: Vec3,
-    pub next: Vec<(u32, Move)>,
-    cell: (i32, i32),
+    cell: (u16, u16),
+    /// The next place in the same cell, on another floor.
+    other: u32,
+    /// Where one gets from here, but for the lifts: the number of the place, and how in the two highest bits. A city has a hundred
+    /// thousand places, so nothing of its own is asked for each.
+    next: [u32; SIDES.len()],
+}
+/// No place, or no step.
+const NONE: u32 = u32::MAX;
+/// Places of a hideout at most: above are the bits for the kind of the step.
+const PLACES: u32 = 1 << 30;
+
+impl Node {
+    fn new(at: Vec3, cell: (i32, i32)) -> Node {
+        Node { at, cell: (cell.0 as u16, cell.1 as u16), other: NONE, next: [NONE; SIDES.len()] }
+    }
+    fn cell(&self) -> (i32, i32) {
+        (self.cell.0 as i32, self.cell.1 as i32)
+    }
+    /// False if there is no room for it, or no such place.
+    fn add(&mut self, (to, step): (u32, Move)) -> bool {
+        let Some(free) = self.next.iter_mut().find(|n| **n == NONE).filter(|_| to < PLACES) else { return false };
+        *free = to | (step as u32) << 30;
+        true
+    }
 }
 
 /// Grown bit by bit with [`Nav::grow`].
@@ -55,7 +78,10 @@ pub struct Nav {
     low: f32,
     high: f32,
     size: (i32, i32),
-    cells: HashMap<(i32, i32), Vec<u32>>,
+    /// The first place of every cell, row by row.
+    cells: Vec<u32>,
+    /// From where to where, both ways.
+    lifts: Vec<(u32, u32)>,
     grown: usize,
     /// Where helicopters land; ways on foot lead around.
     pads: Vec<(Vec3, f32)>,
@@ -67,13 +93,15 @@ impl Nav {
     pub fn new(layout: &Layout, world: &World) -> Nav {
         let corner = Vec2::new(layout.at.x, layout.at.z) - layout.half - MARGIN;
         let size = ((layout.half + MARGIN) * 2.0 / CELL).as_ivec2();
+        let size = (size.x + 1, size.y + 1);
         let mut nav = Nav {
             nodes: Vec::new(),
             corner,
             low: layout.at.y - 3.6,
             high: layout.top() + 7.0,
-            size: (size.x + 1, size.y + 1),
-            cells: HashMap::new(),
+            size,
+            cells: vec![NONE; (size.0 * size.1) as usize],
+            lifts: Vec::new(),
             grown: 0,
             pads: layout.pads.clone(),
             part: Vec::new(),
@@ -87,8 +115,7 @@ impl Nav {
         }
         for lift in &layout.lifts {
             if let [Some(a), Some(b)] = lift.ends.map(|end| nav.seed(world, end.1)) {
-                nav.nodes[a as usize].next.push((b, Move::Lift));
-                nav.nodes[b as usize].next.push((a, Move::Lift));
+                nav.lifts.extend([(a, b), (b, a)]);
             }
         }
         nav
@@ -98,9 +125,30 @@ impl Nav {
     fn seed(&mut self, world: &World, at: Vec3) -> Option<u32> {
         let c = self.cell(at);
         let around = (-2..=2).flat_map(|x| (-2..=2).map(move |z| (c.0 + x, c.1 + z)));
-        let all = around.filter_map(|here| Some((here, self.stand(world, here, at.y + 0.3).filter(|p| (p.y - at.y).abs() < 0.4)?)));
+        let all = around
+            .filter(|here| self.index(*here).is_some())
+            .filter_map(|here| Some((here, self.stand(world, here, at.y + 0.3).filter(|p| (p.y - at.y).abs() < 0.4)?)));
         let (here, p) = all.min_by(|a, b| a.1.distance(at).total_cmp(&b.1.distance(at)))?;
         Some(self.node(here, p))
+    }
+
+    /// Where a cell is in `cells`; none outside.
+    fn index(&self, cell: (i32, i32)) -> Option<usize> {
+        let inside = (0..self.size.0).contains(&cell.0) && (0..self.size.1).contains(&cell.1);
+        inside.then(|| (cell.1 * self.size.0 + cell.0) as usize)
+    }
+
+    /// The places in a cell, in the order they were found.
+    fn places(&self, cell: (i32, i32)) -> impl Iterator<Item = u32> {
+        let first = self.index(cell).map(|i| self.cells[i]).filter(|n| *n != NONE);
+        std::iter::successors(first, |n| Some(self.nodes[*n as usize].other).filter(|n| *n != NONE))
+    }
+
+    /// Where one gets from a place, and how.
+    pub fn next(&self, n: u32) -> impl Iterator<Item = (u32, Move)> {
+        let lifts = self.lifts.iter().filter(move |l| l.0 == n).map(|l| (l.1, Move::Lift));
+        let steps = self.nodes[n as usize].next.iter().take_while(|n| **n != NONE);
+        lifts.chain(steps.map(|n| (n & (PLACES - 1), [Move::Walk, Move::Climb, Move::Lift][(n >> 30).min(2) as usize])))
     }
 
     fn cell(&self, p: Vec3) -> (i32, i32) {
@@ -125,13 +173,21 @@ impl Nav {
     }
 
     fn node(&mut self, cell: (i32, i32), at: Vec3) -> u32 {
-        let here = self.cells.entry(cell).or_default();
-        if let Some(&n) = here.iter().find(|n| (self.nodes[**n as usize].at.y - at.y).abs() < 0.12) {
+        if let Some(n) = self.places(cell).find(|n| (self.nodes[*n as usize].at.y - at.y).abs() < 0.12) {
             return n;
         }
+        self.push(Node::new(at, cell))
+    }
+
+    /// A new place, the last in its cell.
+    fn push(&mut self, node: Node) -> u32 {
         let n = self.nodes.len() as u32;
-        here.push(n);
-        self.nodes.push(Node { at, next: Vec::new(), cell });
+        match (self.places(node.cell()).last(), self.index(node.cell())) {
+            (Some(last), _) => self.nodes[last as usize].other = n,
+            (None, Some(i)) => self.cells[i] = n,
+            (None, None) => {}
+        }
+        self.nodes.push(node);
         n
     }
 
@@ -147,10 +203,10 @@ impl Nav {
             }
             let i = self.grown;
             self.grown += 1;
-            let (from, cell) = (self.nodes[i].at, self.nodes[i].cell);
+            let (from, cell) = (self.nodes[i].at, self.nodes[i].cell());
             for (dx, dz) in SIDES {
                 let to = (cell.0 + dx, cell.1 + dz);
-                if to.0 < 0 || to.1 < 0 || to.0 >= self.size.0 || to.1 >= self.size.1 {
+                if self.index(to).is_none() {
                     continue;
                 }
                 let found = self.stand(world, to, from.y + JUMP).filter(|p| p.y <= from.y + JUMP + 0.01 && p.y >= from.y - DROP);
@@ -160,7 +216,7 @@ impl Nav {
                 let Some(at) = found.or_else(low) else { continue };
                 let step = if (at.y - from.y).abs() <= STEP_UP { Move::Walk } else { Move::Climb };
                 let n = self.node(to, at);
-                self.nodes[i].next.push((n, step));
+                self.nodes[i].add((n, step));
             }
         }
         if self.done() && self.part.len() < self.nodes.len() {
@@ -178,9 +234,9 @@ impl Nav {
             }
             n
         }
-        for (i, node) in self.nodes.iter().enumerate() {
-            for (m, _) in node.next.iter().filter(|m| m.1 == Move::Walk) {
-                let (a, b) = (root(&mut part, i as u32), root(&mut part, *m));
+        for n in 0..self.nodes.len() as u32 {
+            for (m, _) in self.next(n).filter(|m| m.1 == Move::Walk) {
+                let (a, b) = (root(&mut part, n), root(&mut part, m));
                 part[a as usize] = b;
             }
         }
@@ -193,22 +249,26 @@ impl Nav {
         for v in [self.corner.x, self.corner.y, self.low, self.high] {
             out.extend(v.to_le_bytes());
         }
-        for v in [self.size.0 as u32, self.size.1 as u32, self.nodes.len() as u32] {
+        for v in [self.size.0 as u32, self.size.1 as u32, self.nodes.len() as u32, self.pads.len() as u32] {
             out.extend(v.to_le_bytes());
         }
-        for n in &self.nodes {
+        for v in self.pads.iter().flat_map(|(at, far)| [at.x, at.y, at.z, *far]) {
+            out.extend(v.to_le_bytes());
+        }
+        for (i, n) in self.nodes.iter().enumerate() {
             for v in n.at.to_array() {
                 out.extend(v.to_le_bytes());
             }
-            out.extend((n.cell.0 as u16).to_le_bytes());
-            out.extend((n.cell.1 as u16).to_le_bytes());
-            out.push(n.next.len() as u8);
+            out.extend(n.cell.0.to_le_bytes());
+            out.extend(n.cell.1.to_le_bytes());
+            out.push(self.next(i as u32).count() as u8);
         }
-        for n in &self.nodes {
-            for &(to, step) in &n.next {
-                let cell = self.nodes[to as usize].cell;
-                let side = SIDES.iter().position(|s| (n.cell.0 + s.0, n.cell.1 + s.1) == cell);
-                let nth = self.cells[&cell].iter().position(|m| *m == to).filter(|n| *n < 15);
+        for (i, n) in self.nodes.iter().enumerate() {
+            let here = n.cell();
+            for (to, step) in self.next(i as u32) {
+                let cell = self.nodes[to as usize].cell();
+                let side = SIDES.iter().position(|s| (here.0 + s.0, here.1 + s.1) == cell);
+                let nth = self.places(cell).position(|m| m == to).filter(|n| *n < 15);
                 match (side, nth, step) {
                     (Some(side), Some(nth), Move::Walk | Move::Climb) => {
                         out.push((nth << 4) as u8 | ((step == Move::Climb) as u8) << 3 | side as u8);
@@ -235,18 +295,27 @@ impl Nav {
         let mut float = || four(b).map(f32::from_le_bytes);
         let (corner, low, high) = (Vec2::new(float()?, float()?), float()?, float()?);
         let mut number = || four(b).map(u32::from_le_bytes);
-        let (size, count) = ((number()? as i32, number()? as i32), number()? as usize);
-        let mut nav = Nav { nodes: Vec::new(), corner, low, high, size, cells: HashMap::new(), grown: count, part: Vec::new() };
+        let (size, count, landings) = ((number()? as i32, number()? as i32), number()? as usize, number()?);
+        let mut pads = Vec::new();
+        for _ in 0..landings {
+            let mut float = || four(b).map(f32::from_le_bytes);
+            pads.push((Vec3::new(float()?, float()?, float()?), float()?));
+        }
+        if !(1..=1 << 12).contains(&size.0) || !(1..=1 << 12).contains(&size.1) {
+            return None;
+        }
+        let (cells, lifts) = (vec![NONE; (size.0 * size.1) as usize], Vec::new());
+        let mut nav = Nav { nodes: Vec::new(), corner, low, high, size, cells, lifts, grown: count, pads, part: Vec::new() };
         let (places, mut steps) = b.split_at_checked(count.checked_mul(PLACE)?)?;
         nav.nodes.reserve_exact(count);
-        for (i, p) in places.chunks_exact(PLACE).enumerate() {
+        for p in places.chunks_exact(PLACE) {
             let float = |k: usize| f32::from_le_bytes([p[k], p[k + 1], p[k + 2], p[k + 3]]);
             let cell = (u16::from_le_bytes([p[12], p[13]]) as i32, u16::from_le_bytes([p[14], p[15]]) as i32);
-            nav.cells.entry(cell).or_default().push(i as u32);
-            nav.nodes.push(Node { at: Vec3::new(float(0), float(4), float(8)), next: Vec::with_capacity(p[16] as usize), cell });
+            nav.index(cell)?;
+            nav.push(Node::new(Vec3::new(float(0), float(4), float(8)), cell));
         }
         for (i, p) in places.chunks_exact(PLACE).enumerate() {
-            let cell = nav.nodes[i].cell;
+            let cell = nav.nodes[i].cell();
             for _ in 0..p[16] {
                 let (&step, rest) = steps.split_first()?;
                 steps = rest;
@@ -255,13 +324,17 @@ impl Nav {
                     (to, [Move::Walk, Move::Climb, Move::Lift][(step & 3).min(2) as usize])
                 } else {
                     let side = SIDES[(step & 7) as usize];
-                    let to = *nav.cells.get(&(cell.0 + side.0, cell.1 + side.1))?.get((step >> 4) as usize)?;
+                    let to = nav.places((cell.0 + side.0, cell.1 + side.1)).nth((step >> 4) as usize)?;
                     (to, if step & 8 != 0 { Move::Climb } else { Move::Walk })
                 };
                 if next.0 as usize >= count {
                     return None;
                 }
-                nav.nodes[i].next.push(next);
+                if next.1 == Move::Lift {
+                    nav.lifts.push((i as u32, next.0));
+                } else if !nav.nodes[i].add(next) {
+                    return None;
+                }
             }
         }
         if !steps.is_empty() {
@@ -276,7 +349,7 @@ impl Nav {
         let r = (within / CELL).ceil() as i32;
         let mut best: Option<(f32, u32)> = None;
         for (dx, dz) in (-r..=r).flat_map(|x| (-r..=r).map(move |z| (x, z))) {
-            for &n in self.cells.get(&(c.0 + dx, c.1 + dz)).into_iter().flatten() {
+            for n in self.places((c.0 + dx, c.1 + dz)) {
                 let d = self.nodes[n as usize].at - at;
                 let far = Vec2::new(d.x, d.z).length() + (d.y.abs() - 0.3).max(0.0) * 2.0;
                 if far <= within && best.is_none_or(|b| far < b.0) {
@@ -391,7 +464,7 @@ impl Nav {
             if guess > cost + far(n) {
                 continue;
             }
-            for &(m, step) in &self.nodes[n as usize].next {
+            for (m, step) in self.next(n) {
                 if step != Move::Walk && !climb {
                     continue;
                 }

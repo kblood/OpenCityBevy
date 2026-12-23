@@ -9,7 +9,7 @@ use oc_hideouts::{layout::LAYOUTS, nav::Nav, plugin::Walks};
 use opencity_bevy::game::Game;
 use std::{path::PathBuf, sync::Arc};
 
-const MARK: &[u8; 4] = b"OCW1";
+const MARK: &[u8; 4] = b"OCW2";
 
 pub fn read() -> Result<Walks, String> {
     let path = beside("data/walks.bin");
@@ -53,8 +53,8 @@ pub fn write(
     let mut out = MARK.to_vec();
     for (name, nav) in &found {
         let bytes = nav.pack();
-        let back = Nav::unpack(&bytes).map(|n| n.nodes.iter().map(|n| (n.at, n.next.clone())).collect::<Vec<_>>());
-        let same = back.is_some_and(|b| b == nav.nodes.iter().map(|n| (n.at, n.next.clone())).collect::<Vec<_>>());
+        let all = |nav: &Nav| (0..).zip(&nav.nodes).map(|(i, n)| (n.at, nav.next(i).collect())).collect::<Vec<(Vec3, Vec<_>)>>();
+        let same = Nav::unpack(&bytes).is_some_and(|back| all(&back) == all(nav));
         println!(
             "{name}: {} places, {} bytes, {}",
             nav.nodes.len(),

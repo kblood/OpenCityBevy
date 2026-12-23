@@ -155,14 +155,14 @@ fn nothing_of_ours_stands_in_a_wall_of_the_city() {
 fn reach(nav: &Nav, from: impl IntoIterator<Item = u32>, back: bool) -> HashSet<u32> {
     let mut before: Vec<Vec<u32>> = vec![Vec::new(); nav.nodes.len()];
     if back {
-        for (i, n) in nav.nodes.iter().enumerate() {
-            n.next.iter().for_each(|(m, _)| before[*m as usize].push(i as u32));
+        for n in 0..nav.nodes.len() as u32 {
+            nav.next(n).for_each(|(m, _)| before[m as usize].push(n));
         }
     }
     let mut open: Vec<u32> = from.into_iter().collect();
     let mut seen: HashSet<u32> = open.iter().copied().collect();
     while let Some(n) = open.pop() {
-        let next: Vec<u32> = if back { before[n as usize].clone() } else { nav.nodes[n as usize].next.iter().map(|x| x.0).collect() };
+        let next: Vec<u32> = if back { before[n as usize].clone() } else { nav.next(n).map(|x| x.0).collect() };
         open.extend(next.into_iter().filter(|m| seen.insert(*m)));
     }
     seen
@@ -271,12 +271,12 @@ impl Sneak<'_> {
     }
     /// The first way through time and place on which nobody sees anything. It ends with `stay` half seconds at the goal.
     fn way(&mut self, start: (u32, u32), goal: Vec3, near: f32, stay: u32) -> Option<Vec<(u32, u32)>> {
-        let (nodes, world) = (&self.p.nav.nodes, &self.p.world);
+        let (nav, nodes, world) = (&self.p.nav, &self.p.nav.nodes, &self.p.world);
         // Straight steps of half a metre at a crouch; climbing takes longer, and so does the lift.
         let steps = |n: u32| {
             let here = nodes[n as usize].at;
-            let near = move |m: &&(u32, Move)| m.1 == Move::Lift || flat(nodes[m.0 as usize].at - here).length() < 0.62;
-            nodes[n as usize].next.iter().filter(near).map(|&(m, how)| match how {
+            let near = move |m: &(u32, Move)| m.1 == Move::Lift || flat(nodes[m.0 as usize].at - here).length() < 0.62;
+            nav.next(n).filter(near).map(|(m, how)| match how {
                 Move::Walk => (m, 1),
                 Move::Climb => (m, 2),
                 Move::Lift => (m, 4),

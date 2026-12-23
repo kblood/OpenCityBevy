@@ -178,7 +178,7 @@ impl Prowl {
                 if cost > came[&n].0 {
                     continue;
                 }
-                for &(m, step) in &nav.nodes[n as usize].next {
+                for (m, step) in nav.next(n) {
                     let far = if step == Move::Lift { 5.0 } else { nav.nodes[n as usize].at.distance(nav.nodes[m as usize].at) };
                     let risk = if run { 0.0 } else { *risk.entry(m).or_insert_with(|| danger(m)) };
                     let more = far * if step == Move::Climb { 6.0 } else { 1.0 } * (1.0 + risk * 40.0);
