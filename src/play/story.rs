@@ -353,6 +353,8 @@ impl Told {
             "won" => self.end.or((t > number(1, 30.0)).then_some(false)),
             "lost" => self.end.map(|won| !won).or((t > number(1, 30.0)).then_some(false)),
             "sail" => match &now {
+                // With a pace for the airboat, which slides.
+                Some(n) if boat.is_some() && number(4, 0.0) > 0.0 => steer(pilot::slide(n, to, number(3, 5.0), number(4, 5.0)), 60.0),
                 Some(n) if boat.is_some() => steer(pilot::sail(n, to, number(3, 5.0), word(4) == "stop"), 150.0),
                 _ => Some(false),
             },
@@ -488,8 +490,21 @@ impl Told {
                         play.drive(w, hands, them, 11.0, false);
                     }
                     (Some(_), _) if now.is_some() => hands.keys.push(KeyCode::Space),
-                    (Some(them), _) if far > number(1, 24.0) => {
-                        play.walk(w, hands, them, false, 1.0);
+                    // On foot in their steps, for they may cut across where the pavements go round the block.
+                    (Some(them), _) => {
+                        if first {
+                            play.trace.clear();
+                        }
+                        if play.trace.back().is_none_or(|last| last.distance(them) > 4.0) {
+                            play.trace.push_back(them);
+                        }
+                        if let Some(here) = play.trace.iter().rposition(|step| step.distance(w.at()) < 2.0) {
+                            play.trace.drain(..=here);
+                        }
+                        if far > number(1, 24.0) {
+                            let next = play.trace.front().copied().unwrap_or(them);
+                            play.walk(w, hands, next, far > number(1, 24.0) + 12.0, 1.0);
+                        }
                     }
                     _ => {}
                 }
@@ -514,21 +529,22 @@ impl Told {
             // Low behind somebody who comes to stand at this place, and asleep with them: `hush x z s`.
             "hush" => {
                 let guard = |p: &&Man| p.role == Role::Criminal && !p.dead;
+                let turned = |p: &&Man| {
+                    let off = w.at() - flat(p.at);
+                    Vec2::new(p.yaw.sin(), p.yaw.cos()).dot(off) < -0.55 * off.length()
+                };
                 if play.target.is_none() {
                     // Not before they have turned their back.
-                    let turned = |p: &&Man| {
-                        let off = w.at() - flat(p.at);
-                        Vec2::new(p.yaw.sin(), p.yaw.cos()).dot(off) < -0.5 * off.length()
-                    };
                     let mut there = w.people.iter().filter(guard).filter(|p| flat(p.at).distance(to) < 0.8);
                     play.target = there.find(turned).map(|p| p.id);
                 }
                 hands.keys.push(KeyCode::KeyC);
                 let them = w.people.iter().find(|p| Some(p.id) == play.target);
                 if let Some(them) = them.filter(|p| p.act != Act::Limp)
-                    && play.walk(w, hands, flat(them.at), false, 1.3)
+                    && play.walk(w, hands, flat(them.at), false, 1.45)
                     && play.look(w, hands, them.at + Vec3::Y * 1.2) < 0.3
-                    && t % 0.8 < 0.12
+                    && turned(&them)
+                    && t % 0.4 < 0.1
                 {
                     hands.keys.push(KeyCode::KeyV);
                 }

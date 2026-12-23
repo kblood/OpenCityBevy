@@ -176,11 +176,11 @@ impl Prowl {
         hands.keys.push(KeyCode::KeyC);
         let off = play.look(w, hands, body.at + Vec3::Y * 1.2);
         // Steps are heard at 1.2 m.
-        if far(body) > 1.35 {
+        if far(body) > 1.45 {
             if off < 0.4 {
                 hands.keys.push(KeyCode::KeyW);
             }
-        } else if off < 0.3 && play.t % 0.8 < 0.12 {
+        } else if off < 0.3 && play.t % 0.4 < 0.1 {
             hands.keys.push(KeyCode::KeyV);
         }
         true
