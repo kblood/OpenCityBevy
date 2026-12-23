@@ -1,0 +1,117 @@
+# What the game costs
+
+What every system of every crate takes on the processor, in milliseconds of one frame, in five usual moments of 20 seconds each:
+a busy street at noon on foot, driving fast, the same road with three stars, the beach at noon, and the club street at night.
+
+    OPENCITY_SMOKE_ONLY=costs node scripts/smoke.mjs --out test-results/costs
+
+plays `scripts/play/costs.txt` and writes `costs/street.json` and four more. `systems` in them has a row for each system: crate, number,
+average, worst, and the second of the game in which the worst was. The numbers count the systems of a crate in the order in which they are
+added; a release build does not know their names, so the names below were found by counting in the code.
+
+All figures here are from one machine of the farm (Radeon RX 7900 XTX, release build, 30 frames a second), one run each.
+
+## In short
+
+- The systems that were repaired take **0.52 ms before and 0.44 ms after** (0.42 ms in a run in between): about a sixth less.
+- **The whole frame is not measurably cheaper.** All systems together took 3.58 ms before, 3.48 ms in the run in between and 3.62 ms after.
+  What was saved, about 8 hundredths of a millisecond, is less than the difference between two runs: in the last run the night was slower by a third in systems nobody touched.
+- There is no single dear system left. Of 904 systems about 400 take less than a thousandth of a millisecond, and the dearest takes 4 % of the whole.
+
+## All systems together
+
+| | street | driving | three stars | beach | night | mean |
+|---|--:|--:|--:|--:|--:|--:|
+| Everything, before | 3.64 | 3.49 | 3.59 | 3.56 | 3.65 | 3.58 |
+| Everything, between | 3.58 | 3.32 | 3.47 | 3.49 | 3.56 | 3.48 |
+| Everything, after | 3.75 | 3.16 | 3.78 | 3.34 | 4.06 | 3.62 |
+| Repaired systems, before | 0.65 | 0.47 | 0.52 | 0.45 | 0.52 | 0.52 |
+| Repaired systems, between | 0.51 | 0.36 | 0.40 | 0.38 | 0.44 | 0.42 |
+| Repaired systems, after | 0.53 | 0.34 | 0.44 | 0.38 | 0.49 | 0.44 |
+| Other systems of the game, before | 1.81 | 1.64 | 1.82 | 1.86 | 1.80 | 1.79 |
+| Other systems of the game, between | 1.77 | 1.83 | 1.86 | 1.77 | 2.01 | 1.85 |
+| Other systems of the game, after | 1.91 | 1.71 | 2.12 | 1.72 | 2.34 | 1.96 |
+| Bevy, with its checks for our materials, before | 1.17 | 1.38 | 1.25 | 1.26 | 1.32 | 1.28 |
+| Bevy, with its checks for our materials, between | 1.31 | 1.13 | 1.21 | 1.34 | 1.11 | 1.22 |
+| Bevy, with its checks for our materials, after | 1.31 | 1.10 | 1.23 | 1.23 | 1.23 | 1.22 |
+
+Before is commit `7d95be5e`, between is `f22c02e6`, after is `0f326e38`.
+
+## The twenty dearest of the game
+
+Average of the five moments, and the worst frame of all of them. The place is that among all systems, Bevy's included. A worst frame above
+one millisecond came in one run and not in the others, unless the last column says why.
+
+| place | system | average before | after | worst before | after | why |
+|--:|---|--:|--:|--:|--:|---|
+| 1 | `game::move_all` | 0.149 | 0.134 | 0.47 | 0.43 | **Repaired.** Every car, bicycle and walker is moved twice a frame, and each step asks the solids and everybody near. Boxes that belong to no chunk were compared with every question. |
+| 2 | `figures::show` | 0.143 | 0.146 | 0.46 | 0.49 | Two meshes with everybody in sight are built anew and sent to the card in every frame. |
+| 3 | `traffic::think` | 0.124 | 0.116 | 0.37 | 0.34 | **Repaired in part.** Every car looks at all cars and all bodies, and measured each against every stretch of its way ahead. |
+| 8 | `people::think` | 0.080 | 0.076 | 1.11 | 0.46 | **Repaired in part.** The list of everybody near is made anew; every crossing of the city looked up its lights by name. The spikes are the frames in which people are put into the street. |
+| 11 | `sound::cars` | 0.069 | 0.051 | 0.19 | 0.11 | **Repaired.** What a car sounds like was read out of the name of its model, for every car in every frame. |
+| 13 | `hud::show` | 0.060 | 0.060 | 0.27 | 0.28 | The texts are put together in every frame, and the small map is drawn again whenever the player moves or turns. |
+| 19 | `missions::think` | 0.044 | 0.028 | 0.13 | 0.26 | **Repaired.** Where the two depots stand was looked for along every kerb and every lane of the city, in every frame. |
+| 21 | `animals::think` | 0.042 | 0.042 | 1.05 | 0.17 | Flocks, pets and those who walk them look at everybody and every car near them. |
+| 24 | `figures::dress` | 0.030 | 0.030 | 0.94 | 1.04 | Asks everybody whether their clothes changed. A new person gets a whole figure in the frame in which they come: the spikes. |
+| 27 | `loot::show_hands` | 0.029 | 0.029 | 0.09 | 0.09 | Compares what everybody holds with what is shown. It cannot ask who changed, because `orders::steer` touches every fighter in every frame. |
+| 29 | `water::move_boats` | 0.027 | 0.029 | 0.11 | 0.09 | Boats that are awake step four times a frame, and each pair is compared. |
+| 30 | `water::foam` | 0.024 | 0.024 | 0.26 | 0.06 | The mesh of all wakes and rings is built anew in every frame. |
+| 32 | `birds::think` | 0.023 | 0.023 | 0.07 | 0.07 | Lists everybody, every car and every aircraft near, and the birds look at them. |
+| 33 | `stage::show_cars` | 0.023 | 0.026 | 0.26 | 0.07 | Four wheels, a body and a shadow for every car within sight. |
+| 34 | `sky::draw` | 0.023 | 0.025 | 0.06 | 1.09 | The mesh of all lamps, halos, rain and smoke is built anew in every frame. |
+| 35 | `animals::show` | 0.022 | 0.023 | 0.11 | 0.09 | One mesh of all animals near is built anew in every frame. |
+| 36 | `stage::show_world` | 0.022 | 0.022 | 0.17 | 0.05 | Measures how far every piece of the city is. |
+| 37 | `hunting::think` | 0.021 | 0.013 | 0.07 | 0.06 | **Repaired.** For every car near it looked through the name of the model for what fits into its boot, also with nothing to load. |
+| 39 | `hunting::tell_animals` | 0.020 | 0.011 | 0.14 | 0.05 | **Repaired.** The same look round. |
+| 40 | `traffic::see` | 0.019 | 0.021 | 0.13 | 2.04 | Lists all bodies within 220 m, and looks for each among all cars of the traffic. |
+
+`hunting::show` was repaired along with the other two of that crate: 0.014 before, 0.007 after.
+
+## The dearest of Bevy
+
+| place | system | average before | after | worst before | after |
+|--:|---|--:|--:|--:|--:|
+| 4 | number 57, name not found out | 0.111 | 0.100 | 0.34 | 0.39 |
+| 5 | number 28, name not found out | 0.106 | 0.104 | 0.60 | 1.00 |
+| 6 | check of the `Retro` material (stage 28) | 0.101 | 0.088 | 0.46 | 0.36 |
+| 7 | number 38, name not found out | 0.091 | 0.084 | 0.51 | 0.46 |
+| 9 | check of the `WaterMaterial` (water 39) | 0.071 | 0.064 | 0.36 | 0.33 |
+| 10 | check of the `SkyMaterial` (sky 18) | 0.069 | 0.061 | 1.15 | 0.34 |
+| 12 | number 53, name not found out | 0.064 | 0.056 | 0.36 | 0.34 |
+| 14 | number 51, name not found out | 0.054 | 0.049 | 3.47 | 0.16 |
+| 15 | number 56, name not found out | 0.048 | 0.044 | 0.28 | 0.34 |
+| 16 | number 59, name not found out | 0.048 | 0.041 | 0.31 | 0.34 |
+| 17 | number 83, name not found out | 0.046 | 0.040 | 0.41 | 0.37 |
+| 18 | number 77, name not found out | 0.045 | 0.042 | 3.45 | 0.41 |
+| 20 | mark for `Retro` (stage 27) | 0.043 | 0.039 | 0.31 | 0.56 |
+| 22 | number 40, name not found out | 0.030 | 0.027 | 0.25 | 0.09 |
+
+The checks are `check_entities_needing_specialization` and `mark_meshes_as_changed_if_their_materials_changed`, which every material brings
+along. As soon as one mesh changes in a frame, and those of the figures always do, they look up every mesh of their material. They work on
+several threads, and while such a system waits its thread may do the work of others, which is then counted here. That is why the check
+for the sky seems dear though it has hardly anything to look at. Taking such checks away would gain less than the table says.
+
+## What was repaired
+
+| what | before | after |
+|---|--:|--:|
+| The depots of a city are looked for once (`missions` 2) | 0.044 | 0.028 |
+| A car's sort of sound is kept, until its model changes (`sound` 3) | 0.069 | 0.051 |
+| What fits into a car is asked only with something to load (`hunting` 5) | 0.021 | 0.013 |
+| The same (`hunting` 3) | 0.020 | 0.011 |
+| Loose boxes are looked through only where there are some (`core` 18) | 0.149 | 0.134 |
+| Bodies far from a lane are passed over before it is measured (`traffic` 3) | 0.124 | 0.116 |
+| Lamps of crossings are looked up when the lights change (`people` 2) | 0.080 | 0.076 |
+
+The first four are far beyond the difference between two runs. `move_all` was cheaper in both later runs. For traffic and people the gain is
+so small that it may be chance.
+
+Tried and taken back: finding the facts of a vehicle by a hash instead of comparing the names one after another. It was no faster.
+
+## What is left
+
+- `figures::show`, and the meshes of animals, birds, foam and lamps, are built anew in every frame because everything in them moves. To save
+  there, the card would have to move them.
+- `traffic::think` still compares every car with every other one. A grid of cars, as `move_all` has it, would help with many more cars than today.
+- `traffic::see` looks for every body among all cars; a set of those entities would do.
+- `figures::dress` could spread new people over several frames, if they may be missing for that long.
