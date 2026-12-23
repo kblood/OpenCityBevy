@@ -1128,7 +1128,8 @@ pub fn draw_loading(c: &mut Canvas, part: f32) {
     skyline(c);
     let (w, h) = (c.width as i32, c.height as i32);
     c.edged_mid(w / 2, h * 16 / 100, "OPENCITY", if h < 240 { 4 } else { 6 }, AMBER);
-    c.edged_mid(w / 2, h * 72 / 100, "Building the city", 1, WHITE);
+    let doing = if part < 0.95 { "Building the city" } else { "Getting the graphics card ready" };
+    c.edged_mid(w / 2, h * 72 / 100, doing, 1, WHITE);
     let bar = Area::new(w / 2 - 82, h * 80 / 100, 164, 7);
     c.rect(bar, DARK);
     c.frame(bar, DIM);

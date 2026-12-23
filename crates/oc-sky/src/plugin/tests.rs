@@ -1,6 +1,7 @@
 //! The plugin in a small app without a renderer, in a made-up town of two junctions.
 
 use super::*;
+use bevy::ecs::system::RunSystemOnce;
 use oc_city::{
     collide::{Kind, Obb, World as Solids},
     export::{Bounds, City, SignalPole, Tile},
@@ -310,4 +311,23 @@ fn the_free_camera_finds_a_roof_while_time_stands_still() {
         run(&mut app, 1, 0.0);
         assert_eq!(app.world().resource::<Light>().drift.z, under, "at {x}");
     }
+}
+
+/// Its shader is built when it is first drawn, so something of it is drawn while the city loads, and only then.
+#[test]
+fn the_shader_of_the_sky_is_wanted_before_the_town_is_there() {
+    let mut app = app("warm");
+    app.init_resource::<Assets<Mesh>>().init_resource::<Assets<Image>>().init_resource::<Assets<SkyMaterial>>();
+    let world = app.world_mut();
+    let mut drawn = world.query_filtered::<(&Mesh3d, Has<Warm>), (With<MeshMaterial3d<SkyMaterial>>, With<NoFrustumCulling>)>();
+    world.run_system_once(warm_up).unwrap();
+    let all: Vec<_> = drawn.iter(world).map(|(mesh, warm)| (mesh.0.clone(), warm)).collect();
+    let [(mesh, true)] = &all[..] else { panic!("{all:?}") };
+    let mesh = world.resource::<Assets<Mesh>>().get(mesh).unwrap();
+    let corners = mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap();
+    assert!(corners.len() == 4 && corners.iter().all(|c| *c == [0.0; 3]), "nobody sees it");
+
+    world.run_system_once(set_stage).unwrap();
+    let left: Vec<bool> = drawn.iter(world).map(|(_, warm)| warm).collect();
+    assert_eq!(left, [false; 5], "the dome, the rain, the birds, what is far away and what moves");
 }

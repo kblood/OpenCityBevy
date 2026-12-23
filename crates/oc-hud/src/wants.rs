@@ -27,7 +27,8 @@ pub struct HudPicture {
 #[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
 pub struct Mirror(pub Option<std::sync::Arc<crate::pages::Picture>>);
 
-/// How far the city's loading is, 0 to 1. **Core** writes it; the HUD draws the loading screen until it is 1. It starts at 1.
+/// How far the city's loading is, 0 to 1. **Core** writes it; the HUD draws the loading screen until it is 1. It starts at 1. From 0.95
+/// on the city is there and the shaders are still being built.
 #[derive(Resource, Clone, Copy, Debug)]
 pub struct Loading(pub f32);
 impl Default for Loading {
