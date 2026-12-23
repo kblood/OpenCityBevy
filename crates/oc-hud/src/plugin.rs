@@ -1210,6 +1210,7 @@ fn show(
     if let Ok((body, ..)) = game.player.single() {
         let facing = car.map(|((b, ..), _)| Vec2::new(b.yaw.sin(), b.yaw.cos()));
         let mission = game.blips.iter().flat_map(|b| b.0.values()).find(|b| b.icon == BlipIcon::Goal).map(|b| flat(b.at));
+        hud.gps.on_map = hud.pages.open() == Some(Page::Map);
         if hud.gps.step(&hud.roads, flat(body.at), facing, mission, now) {
             hud.feed.notice("You reached your marker", false);
         }

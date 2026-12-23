@@ -15,7 +15,7 @@ walk 88.97 103 20
 run 88.97 95 20
 shot gamepad-01-walked
 
-# ---- the phone, and the map with a mark of one's own
+# ---- the phone, and the map with a mark of one's own on the nearest garage, the third kind in the list
 button up
 until menu 3
 shot gamepad-02-phone
@@ -23,9 +23,15 @@ button east
 until nomenu 3
 button select
 page 3 map
+button north
+reads 3 garage shown
+button down 2
 button rb
+button north
+wait 0.3
 button south
 reads 3 marker,
+reads 1 0 m
 shot gamepad-03-map
 button select
 page 3 none
