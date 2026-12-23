@@ -116,6 +116,15 @@ fn same(a: Vec3, b: Vec3) -> bool {
     a.distance_squared(b) < 1e-7
 }
 
+/// The longest step of the rules in seconds; a longer frame slows the game down instead.
+#[derive(Resource)]
+pub struct Longest(pub f32);
+impl Default for Longest {
+    fn default() -> Longest {
+        Longest(0.1)
+    }
+}
+
 /// The game is loaded and not paused.
 pub fn playing(town: Option<Res<Town>>, pressed: Res<Pressed>) -> bool {
     town.is_some() && pressed.focus != Focus::Paused
@@ -414,7 +423,7 @@ fn keep_house(
 fn begin(
     time: Res<Time>,
     mut running: ResMut<Time<Virtual>>,
-    town: Option<Res<Town>>,
+    (town, longest): (Option<Res<Town>>, Res<Longest>),
     pressed: Res<Pressed>,
     mut clock: ResMut<Clock>,
     mut prompt: ResMut<Prompt>,
@@ -429,7 +438,7 @@ fn begin(
     } else {
         running.unpause();
     }
-    clock.dt = if play { time.delta_secs().min(0.1) } else { 0.0 };
+    clock.dt = if play { time.delta_secs().min(longest.0) } else { 0.0 };
     clock.seconds += clock.dt as f64;
     if play && let Some((at, yaw)) = game.sent.take() {
         teleport.write(Teleport { who: game.me, at, yaw });
@@ -843,6 +852,7 @@ impl Plugin for CorePlugin {
             .init_resource::<SaveParts>()
             .init_resource::<Centre>()
             .init_resource::<Moves>()
+            .init_resource::<Longest>()
             .init_resource::<Lot>();
         app.configure_sets(
             Update,

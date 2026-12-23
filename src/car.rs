@@ -521,6 +521,12 @@ impl Car {
         if (self.position.y - other.position.y).abs() > 1.5 {
             return None;
         }
+        // Too far apart however they are turned: that saves the turning.
+        let round = |m: &Model| Car::ahead(m).abs() + m.half().length();
+        let gap = Vec2::new(self.position.x - other.position.x, self.position.z - other.position.z);
+        if gap.length_squared() > (round(model) + round(other_model) + 0.01).powi(2) {
+            return None;
+        }
         rects(self.plan(model), other.plan(other_model))
     }
 

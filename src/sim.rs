@@ -107,7 +107,8 @@ pub struct Grid {
 
 impl Grid {
     fn column(&self, v: f32) -> u32 {
-        ((v / self.size).floor() + 32768.0).clamp(0.0, 65535.0) as u32
+        // The cast cuts down to a whole number and holds it at zero.
+        ((v / self.size + 32768.0) as u32).min(65535)
     }
 
     pub fn fill(&mut self, size: f32, points: impl Iterator<Item = Vec2>) {
@@ -140,7 +141,7 @@ pub struct Sim {
     pub strikes: Vec<Strike>,
     /// Falls that hurt: who, and the speed.
     pub falls: Vec<(Entity, f32)>,
-    /// For slow machines: everybody but the player moves in longer steps, and touching is looked for in every second tick.
+    /// For slow machines: everybody but the player moves in longer steps, and touching is looked for in every fourth tick.
     pub coarse: bool,
     /// Time of past frames that did not fill a tick.
     owed: f32,
@@ -183,11 +184,16 @@ impl Sim {
         self.owed += dt;
         let ticks = (self.owed / TICK + 1e-3).floor().clamp(0.0, 12.0);
         self.owed = (self.owed - ticks * TICK).min(TICK);
-        for _ in 0..ticks as usize {
+        for n in 0..ticks as usize {
             self.tick = self.tick.wrapping_add(1);
-            self.car_grid.fill(12.0, self.autos.iter().map(|a| flat(a.car.position)));
+            // Nothing comes far enough in four ticks to matter to this rough sorting.
+            if !self.coarse || n % 4 == 0 {
+                self.car_grid.fill(12.0, self.autos.iter().map(|a| flat(a.car.position)));
+            }
             self.drive(models, land.solids, focus);
-            self.guided(models);
+            if !self.coarse || self.tick.is_multiple_of(2) {
+                self.guided(models);
+            }
             self.walk(models, land, focus);
             for a in &mut self.autos {
                 if a.motion == Motion::Free && !a.driven && a.pedals.drive == 0.0 && a.resting() {
@@ -399,7 +405,7 @@ impl Sim {
             }
             f.moved = true;
         }
-        let touch = !self.coarse || self.tick.is_multiple_of(2);
+        let touch = !self.coarse || self.tick.is_multiple_of(4);
         if touch {
             self.crowd(land.solids);
         }

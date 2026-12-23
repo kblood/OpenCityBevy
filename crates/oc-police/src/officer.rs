@@ -222,8 +222,8 @@ pub struct Struggle {
 }
 impl Struggle {
     pub fn step(&mut self, dt: f32, presses: u32) -> Cuffs {
-        self.done += dt.min(0.1) / CUFF_SECONDS;
-        self.free = (self.free + MASH * presses as f32 - DRAIN * dt.min(0.1)).max(0.0);
+        self.done += dt / CUFF_SECONDS;
+        self.free = (self.free + MASH * presses as f32 - DRAIN * dt).max(0.0);
         match () {
             _ if self.free >= 1.0 => Cuffs::Broken,
             _ if self.done >= 1.0 => Cuffs::Closed,

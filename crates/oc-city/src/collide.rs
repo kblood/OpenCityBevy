@@ -138,7 +138,8 @@ pub struct World {
 }
 
 fn cell(v: f32, origin: f32, n: usize) -> usize {
-    (((v - origin) / CELL).floor().max(0.0) as usize).min(n - 1)
+    // The cast cuts towards zero, and all below that becomes zero too.
+    (((v - origin) * (1.0 / CELL)) as usize).min(n - 1)
 }
 
 impl World {
@@ -283,8 +284,9 @@ impl World {
         self.extra.retain(|(k, _)| *k != key);
     }
 
-    /// Visits every box in the cells a rectangle touches; a box in several cells is visited once.
+    /// Visits every box whose outline touches a rectangle, give or take a millimetre; a box in several cells is visited once.
     fn near(&self, min: Vec2, max: Vec2, mut visit: impl FnMut(&Obb)) {
+        let (least, most) = (min - 1e-3, max + 1e-3);
         for (_, b) in &self.extra {
             if b.min.x <= max.x && b.max.x >= min.x && b.min.z <= max.y && b.max.z >= min.y {
                 visit(b);
@@ -295,13 +297,17 @@ impl World {
         }
         let (x0, x1) = (cell(min.x, ORIGIN.x, NX), cell(max.x, ORIGIN.x, NX));
         let (z0, z1) = (cell(min.y, ORIGIN.y, NZ), cell(max.y, ORIGIN.y, NZ));
+        let one = x0 == x1 && z0 == z1;
         for z in z0..=z1 {
             for x in x0..=x1 {
                 let c = z * NX + x;
                 for &i in &self.items[self.starts[c] as usize..self.starts[c + 1] as usize] {
                     let b = &self.boxes[i as usize];
+                    if b.min.x > most.x || b.max.x < least.x || b.min.z > most.y || b.max.z < least.y {
+                        continue;
+                    }
                     // Only the first shared cell reports the box.
-                    if x == cell(b.min.x, ORIGIN.x, NX).max(x0) && z == cell(b.min.z, ORIGIN.y, NZ).max(z0) {
+                    if one || x == cell(b.min.x, ORIGIN.x, NX).max(x0) && z == cell(b.min.z, ORIGIN.y, NZ).max(z0) {
                         visit(b);
                     }
                 }
@@ -425,8 +431,12 @@ impl World {
         let end = origin + dir * max;
         let (a, b) = (Vec2::new(origin.x, origin.z), Vec2::new(end.x, end.z));
         let mut best = max;
+        let (low, high) = (origin.y.min(end.y) - radius - 1e-3, origin.y.max(end.y) + radius + 1e-3);
         self.near(a.min(b) - radius, a.max(b) + radius, |b| {
-            if let Some(t) = b.cast(origin, dir, best, radius) {
+            if b.max.y >= low
+                && b.min.y <= high
+                && let Some(t) = b.cast(origin, dir, best, radius)
+            {
                 best = best.min(t);
             }
         });

@@ -197,7 +197,7 @@ fn input(
     mut hud: ResMut<Hud>,
 ) {
     let hud = &mut *hud;
-    let dt = time.delta_secs().min(0.1);
+    let dt = time.delta_secs().min(0.25);
     if let Some(side) = hud.devices.read(&hands.keys, &hands.buttons, hands.motion.delta, hands.scroll.delta.y, hands.pads.iter()) {
         pad.set_if_neq(OnPad(side == Side::Pad));
     }
@@ -573,7 +573,7 @@ fn listen(
     mut hud: ResMut<Hud>,
 ) {
     let hud = &mut *hud;
-    let dt = time.delta_secs().min(0.1);
+    let dt = time.delta_secs().min(0.25);
     for left in [&mut hud.hit, &mut hud.kill, &mut hud.flash, &mut hud.arrested] {
         *left = (*left - dt).max(0.0);
     }
@@ -684,7 +684,7 @@ fn show(
     mut notes: Option<ResMut<HudNotes>>,
 ) {
     let hud = &mut *hud;
-    let mut dt = time.delta_secs().min(0.1);
+    let mut dt = time.delta_secs().min(0.25);
     if let Some(n) = &mut notes {
         n.waited += dt;
         let playing = matches!(hud.screen, Some(Screen::Play(_))) && hud.pages.open().is_none() && game.menu.owner.is_empty();

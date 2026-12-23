@@ -166,12 +166,17 @@ impl Sea {
         Sea { waves, wind, foam: smooth(6.0, 18.0, force) }
     }
 
+    /// The same without waves, for boats far away: they need not be worked out.
+    pub fn flat(&self) -> Sea {
+        Sea { waves: self.waves.map(|w| w.with_w(0.0)), ..*self }
+    }
+
     /// The one water surface: its height, slope and rise; `None` where there is no water basin.
     pub fn surface(&self, p: Vec2) -> Option<Surface> {
         let level = still(p)?;
         let open = exposure(p);
         let mut s = Surface { height: level, ..Default::default() };
-        for w in &self.waves {
+        for w in self.waves.iter().filter(|w| w.w != 0.0) {
             let number = Vec2::new(w.x, w.y);
             let (sin, cos) = (number.dot(p) - w.z).sin_cos();
             let height = w.w * open;

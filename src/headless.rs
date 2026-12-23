@@ -325,6 +325,8 @@ pub struct HeadlessPlugin {
     /// Real seconds before it gives up.
     pub limit: f32,
     pub out: Option<PathBuf>,
+    /// Does not count the messages, which takes a system for each kind of them.
+    pub brief: bool,
 }
 
 impl Plugin for HeadlessPlugin {
@@ -335,8 +337,8 @@ impl Plugin for HeadlessPlugin {
             eprintln!("headless: hung, giving up after {hard:?}");
             std::process::exit(3);
         });
-        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(1.0 / self.fps.clamp(10.0, 240.0))))
-            .insert_resource(Tally {
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(1.0 / self.fps.clamp(5.0, 240.0)))).insert_resource(
+            Tally {
                 seconds: self.seconds as f64,
                 limit: self.limit,
                 seed: self.seed,
@@ -356,11 +358,15 @@ impl Plugin for HeadlessPlugin {
                 crowd: Vec::new(),
                 hurts: HashMap::new(),
                 wrecks: Vec::new(),
-            });
+            },
+        );
         macro_rules! counters {
             ($($m:ident),*) => {{ $(app.add_systems(PostUpdate, count::<$m>);)* }};
         }
-        contract_messages!(counters);
-        app.add_systems(PostUpdate, (count_crimes, count_hurts)).add_systems(Last, watch);
+        if !self.brief {
+            contract_messages!(counters);
+            app.add_systems(PostUpdate, (count_crimes, count_hurts));
+        }
+        app.add_systems(Last, watch);
     }
 }

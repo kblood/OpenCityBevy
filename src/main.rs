@@ -93,6 +93,7 @@ fn main() -> ExitCode {
             fps: number("--fps", 30.0),
             limit: number("--limit", 60.0 + seconds * 2.0),
             out: value("--out").map(PathBuf::from),
+            brief: false,
         });
     } else if offscreen {
         let dir = out("test-results/smoke");

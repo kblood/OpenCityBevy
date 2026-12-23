@@ -42,10 +42,14 @@ pub struct Asleep {
     pub moored: f32,
     /// Beyond this, all others move in steps twice as long.
     pub coarse: f32,
+    /// Beyond this, those float on a sea without waves.
+    pub calm: f32,
+    /// Beyond this, nobody can stand on them.
+    pub decks: f32,
 }
 impl Default for Asleep {
     fn default() -> Asleep {
-        Asleep { moored: 150.0, coarse: f32::INFINITY }
+        Asleep { moored: 150.0, coarse: f32::INFINITY, calm: f32::INFINITY, decks: f32::INFINITY }
     }
 }
 
@@ -627,6 +631,7 @@ struct Run {
     riders: [bool; 4],
     awake: bool,
     coarse: bool,
+    calm: bool,
     news: Vec<boat::News>,
 }
 
@@ -656,7 +661,7 @@ fn move_boats(
         boat.shape = vehicle.shape;
         let empty = vehicle.seats.iter().all(Option::is_none);
         let awake = !(empty && boat.tied.is_some() && eye.is_none_or(|e| e.distance(boat.at) > asleep.moored));
-        let coarse = eye.is_none_or(|e| e.distance(boat.at) > asleep.coarse);
+        let [coarse, calm] = [asleep.coarse, asleep.calm].map(|far| eye.is_none_or(|e| e.distance(boat.at) > far) && far.is_finite());
         let helm = if vehicle.seats[0].is_some() {
             Helm { drive: pedals.drive, steer: pedals.steer, brake: pedals.handbrake }
         } else {
@@ -669,17 +674,18 @@ fn move_boats(
             boat.tied = Some((flat(boat.at), boat.yaw));
         }
         let riders = vehicle.seats.map(|s| s.is_some());
-        runs.push(Run { entity, kind: craft.kind, boat, helm, riders, awake, coarse, news: Vec::new() });
+        runs.push(Run { entity, kind: craft.kind, boat, helm, riders, awake, coarse, calm, news: Vec::new() });
     }
 
     while bay.owed > TICK - 1e-6 {
         bay.owed -= TICK;
         let sea = Sea::new(clock.seconds - bay.owed as f64, weather.wind, weather.rain);
+        let flat = sea.flat();
         for r in runs.iter_mut().filter(|r| r.awake) {
             let m = &yard.0[r.kind].model;
             let (steps, long) = if r.coarse { (1, TICK) } else { (2, boat::STEP) };
             for _ in 0..steps {
-                r.boat.step_by(long, m, &r.helm, r.riders, &sea, &mut r.news);
+                r.boat.step_by(long, m, &r.helm, r.riders, if r.calm { &flat } else { &sea }, &mut r.news);
             }
         }
         for i in 1..runs.len() {
@@ -764,10 +770,18 @@ fn seat_riders(
     }
 }
 
-fn set_footing(sea: Res<Sea>, yard: Res<Yard>, boats: Query<&Craft>, mut footing: ResMut<Footing>) {
+fn set_footing(
+    (sea, asleep): (Res<Sea>, Res<Asleep>),
+    yard: Res<Yard>,
+    boats: Query<&Craft>,
+    player: Query<&Body, With<Player>>,
+    mut footing: ResMut<Footing>,
+) {
+    let eye = player.iter().next().map(|b| b.at);
+    let near = |at: Vec3| eye.is_none_or(|e| e.distance(at) <= asleep.decks);
     footing.sea = *sea;
     footing.decks.clear();
-    footing.decks.extend(boats.iter().filter(|c| c.boat.flood < 0.6).map(|c| {
+    footing.decks.extend(boats.iter().filter(|c| c.boat.flood < 0.6 && near(c.boat.at)).map(|c| {
         let kind = &yard.0[c.kind];
         Deck::of(&c.boat, &kind.model, kind.solids.clone())
     }));

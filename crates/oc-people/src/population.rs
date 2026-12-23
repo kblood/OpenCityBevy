@@ -123,7 +123,16 @@ impl Population {
             return Vec::new();
         }
         let filling = s.now < self.fill;
-        self.next = s.now + if filling { 0.05 } else { 0.5 };
+        // Few people come one by one, for the sake of slow machines: the place for one is not found at once.
+        let few = self.part < 1.0;
+        self.next = s.now
+            + if filling {
+                0.05
+            } else if few {
+                0.2
+            } else {
+                0.5
+            };
         self.list(streets, centre);
         let target = self.open(streets, centre, &crowd.trouble);
         let risen = self.share + (s.now - self.shared) as f32 / RETURN;
@@ -133,7 +142,12 @@ impl Population {
 
         let alive = |criminal: bool| crowd.minds.iter().filter(|m| m.criminal == criminal && !m.dead()).count();
         let (walkers, robbers) = (alive(false), alive(true));
-        let short = want.saturating_sub(walkers).min(if filling { 14 } else { 4 });
+        let short = want.saturating_sub(walkers).min(match (filling, few) {
+            (true, false) => 14,
+            (false, false) => 4,
+            (true, true) => 5,
+            (false, true) => 1,
+        });
         let rogue = robbers < criminals(s.hour, want);
         let mut births: Vec<Birth> = self.musician(crowd, s, streets, eye, filling).into_iter().collect();
         for i in 0..short + usize::from(rogue) {
@@ -239,7 +253,7 @@ impl Population {
         if self.around.is_empty() {
             return None;
         }
-        for _ in 0..24 {
+        for _ in 0..if self.part < 1.0 && !filling { 6 } else { 24 } {
             let pick = (self.luck.unit() * self.around.len() as f32) as usize;
             let id = self.around[pick.min(self.around.len() - 1)] ^ u32::from(self.luck.unit() < 0.5);
             let link = streets.link(id);

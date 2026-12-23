@@ -526,7 +526,7 @@ impl Crowd {
     }
 
     fn player_aims(&mut self, s: &Scene, streets: &Streets) {
-        let dt = (s.now - self.last).clamp(0.0, 0.1);
+        let dt = (s.now - self.last).clamp(0.0, 0.25);
         let target = self.aimed_at(s);
         if let Some(id) = target
             && self.get(id).is_some_and(|m| m.doing == Doing::Call)
