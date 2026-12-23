@@ -363,7 +363,8 @@ impl Told {
                     let (way, ahead) = (at - w.view.eye, w.view.forward);
                     let across = way.xz().length();
                     // From a boat nobody looks up any further.
-                    across < 90.0 && way.y < across * 0.5 && way.xz().dot(ahead.xz().normalize_or_zero()) > across * 0.97
+                    let steep = if boat.is_some() { 0.5 } else { 3.0 };
+                    across < 90.0 && way.y < across * steep && way.xz().dot(ahead.xz().normalize_or_zero()) > across * 0.97
                 });
                 if there { Some(true) } else { (t > number(3, 20.0)).then_some(false) }
             }
