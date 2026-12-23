@@ -5,7 +5,7 @@
 
 use crate::bikes::{BICYCLES, BIKES, BikeSpec};
 use glam::{Vec2, Vec3};
-use std::{collections::HashMap, sync::LazyLock};
+use std::sync::LazyLock;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Use {
@@ -718,11 +718,8 @@ pub static MODELS: LazyLock<Vec<Facts>> = LazyLock::new(|| {
     ROWS.iter().map(Row::facts).chain(BIKES.iter().chain(&BICYCLES).map(bike)).chain(army_vehicles()).chain([tractor()]).collect()
 });
 
-/// Every car asks for its own in every frame. Of two with one name the first counts.
-static BY_ID: LazyLock<HashMap<&'static str, &'static Facts>> = LazyLock::new(|| MODELS.iter().rev().map(|m| (m.id, m)).collect());
-
 pub fn find(id: &str) -> Option<&'static Facts> {
-    BY_ID.get(id).copied()
+    MODELS.iter().find(|m| m.id == id)
 }
 
 /// The facts of a model; an unknown one counts as the small hatchback.
@@ -762,15 +759,6 @@ impl Beacon {
 mod tests {
     use super::*;
     use std::path::Path;
-
-    #[test]
-    fn a_model_is_found_as_if_the_list_were_read_from_the_front() {
-        for m in MODELS.iter() {
-            let first = MODELS.iter().find(|o| o.id == m.id).unwrap();
-            assert!(std::ptr::eq(of(m.id), first), "{}", m.id);
-        }
-        assert!(find("no_such_car").is_none() && std::ptr::eq(of("no_such_car"), &MODELS[0]));
-    }
 
     #[test]
     fn the_numbers_are_those_of_the_model_files() {
