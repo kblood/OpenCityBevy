@@ -16,7 +16,7 @@ use bevy::{
             AsBindGroup, AsBindGroupError, BindGroupBuilder, BindGroupLayout, BindGroupLayoutEntry, BindingType, BlendComponent,
             BlendFactor, BlendOperation, BlendState, BufferBindingType, Extent3d, RenderPipelineDescriptor, SamplerBindingType,
             ShaderStages, ShaderType, SpecializedMeshPipelineError, TextureDimension, TextureFormat, TextureSampleType, TextureUsages,
-            TextureViewDimension, UniformBuffer, UnpreparedBindingResource, VertexFormat,
+            TextureViewDimension, UnpreparedBindingResource, VertexFormat,
         },
         renderer::{RenderDevice, RenderQueue},
         texture::GpuImage,
@@ -24,6 +24,12 @@ use bevy::{
     shader::ShaderRef,
     sprite_render::Material2d,
 };
+
+#[cfg_attr(target_arch = "wasm32", path = "look/joined.rs")]
+mod buffers;
+pub use buffers::LiveBuffers;
+#[cfg(any(test, target_arch = "wasm32"))]
+pub(crate) mod shader;
 
 // ---- vertex codes (assets/sky/retro.wesl has the same list) --------------------------------------------------------
 pub const PLAIN: u8 = 0;
@@ -184,37 +190,13 @@ impl Default for Live {
     }
 }
 
-/// [`Live`] on the graphics card.
-#[derive(Resource)]
-pub struct LiveBuffers {
-    look: UniformBuffer<Look>,
-    dark: UniformBuffer<[Vec4; 2]>,
-    bulbs: UniformBuffer<[Vec4; BULBS]>,
-    rooms: UniformBuffer<[Vec4; 3 * ROOMS]>,
-    shades: UniformBuffer<[UVec4; SHADES * SHADE_ROWS]>,
-}
-impl Default for LiveBuffers {
-    fn default() -> LiveBuffers {
-        let Live { look, dark, bulbs, rooms, shades } = Live::default();
-        LiveBuffers { look: look.into(), dark: dark.into(), bulbs: bulbs.into(), rooms: rooms.into(), shades: shades.into() }
-    }
-}
-
 fn extract_live(live: Extract<Res<Live>>, mut buffers: ResMut<LiveBuffers>) {
-    buffers.look.set(live.look);
-    buffers.dark.set(live.dark);
-    buffers.bulbs.set(live.bulbs);
-    buffers.rooms.set(live.rooms);
-    buffers.shades.set(live.shades);
+    buffers.set(&live);
 }
 
 /// The first time this makes the buffers, so it runs before the material asks for them; later it writes into them.
 fn write_live(mut buffers: ResMut<LiveBuffers>, device: Res<RenderDevice>, queue: Res<RenderQueue>) {
-    buffers.look.write_buffer(&device, &queue);
-    buffers.dark.write_buffer(&device, &queue);
-    buffers.bulbs.write_buffer(&device, &queue);
-    buffers.rooms.write_buffer(&device, &queue);
-    buffers.shades.write_buffer(&device, &queue);
+    buffers.write(&device, &queue);
 }
 
 /// The one material for the meshes of small animals.
@@ -263,22 +245,14 @@ impl AsBindGroup for Retro {
         let baked = images.get(&self.baked).ok_or_else(later)?;
         let neon = images.get(&self.neon).ok_or_else(later)?;
         let roofs = images.get(&self.roofs).ok_or_else(later)?;
-        let look = live.look.buffer().ok_or_else(later)?;
-        let dark = live.dark.buffer().ok_or_else(later)?;
-        let bulbs = live.bulbs.buffer().ok_or_else(later)?;
-        let rooms = live.rooms.buffer().ok_or_else(later)?;
-        let shades = live.shades.buffer().ok_or_else(later)?;
+        let live = live.bound().ok_or_else(later)?;
         let to = &mut output.binding_resources;
-        to.push((0, UnpreparedBindingResource::Buffer(look.clone())));
+        to.extend(live.map(|(at, buffer)| (at, UnpreparedBindingResource::Buffer(buffer.clone()))));
         to.push((1, UnpreparedBindingResource::TextureView(TextureViewDimension::D2Array, skins.texture_view.clone())));
         to.push((2, UnpreparedBindingResource::Sampler(SamplerBindingType::Filtering, skins.sampler.clone())));
         to.push((3, UnpreparedBindingResource::TextureView(TextureViewDimension::D2, baked.texture_view.clone())));
         to.push((4, UnpreparedBindingResource::Sampler(SamplerBindingType::Filtering, baked.sampler.clone())));
-        to.push((5, UnpreparedBindingResource::Buffer(dark.clone())));
-        to.push((6, UnpreparedBindingResource::Buffer(bulbs.clone())));
-        to.push((7, UnpreparedBindingResource::Buffer(rooms.clone())));
         to.push((8, UnpreparedBindingResource::TextureView(TextureViewDimension::D2, neon.texture_view.clone())));
-        to.push((9, UnpreparedBindingResource::Buffer(shades.clone())));
         to.push((10, UnpreparedBindingResource::TextureView(TextureViewDimension::D2, roofs.texture_view.clone())));
         Ok(())
     }
@@ -297,19 +271,16 @@ fn layout() -> Vec<BindGroupLayoutEntry> {
         view_dimension,
     };
     let sampler = BindingType::Sampler(SamplerBindingType::Filtering);
-    vec![
-        entry(0, uniform(Look::min_size())),
+    let mut all: Vec<_> = LiveBuffers::sizes().map(|(at, size)| entry(at, uniform(size))).into();
+    all.extend([
         entry(1, texture(TextureViewDimension::D2Array)),
         entry(2, sampler),
         entry(3, texture(TextureViewDimension::D2)),
         entry(4, sampler),
-        entry(5, uniform(<[Vec4; 2]>::min_size())),
-        entry(6, uniform(<[Vec4; BULBS]>::min_size())),
-        entry(7, uniform(<[Vec4; 3 * ROOMS]>::min_size())),
         entry(8, texture(TextureViewDimension::D2)),
-        entry(9, uniform(<[UVec4; SHADES * SHADE_ROWS]>::min_size())),
         entry(10, texture(TextureViewDimension::D2)),
-    ]
+    ]);
+    all
 }
 
 pub(crate) const NORMAL_LAYER: MeshVertexAttribute = MeshVertexAttribute::new("NormalLayer", 7_304_188_201, VertexFormat::Snorm8x4);
@@ -972,7 +943,7 @@ pub fn skins(cars: &[Vec<u8>]) -> Image {
 
 /// Reads a car skin.
 pub fn read_skin(path: &std::path::Path) -> Result<Vec<u8>, String> {
-    let file = std::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let file = oc_platform::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut reader = png::Decoder::new(std::io::BufReader::new(file)).read_info().map_err(|e| format!("{}: {e}", path.display()))?;
     let mut data = vec![0; reader.output_buffer_size().unwrap_or(0)];
     let info = reader.next_frame(&mut data).map_err(|e| format!("{}: {e}", path.display()))?;

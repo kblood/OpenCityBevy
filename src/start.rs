@@ -54,7 +54,7 @@ pub fn add_game(app: &mut App, assets: &Path, bare: bool, automatic: bool) {
     }
     let mut saves = None;
     if automatic {
-        saves = Some(Store::new(std::env::temp_dir().join(format!("opencity-bevy-{}", std::process::id()))));
+        saves = Some(Store::new(oc_platform::env::temp_dir().join(format!("opencity-bevy-{}", oc_platform::process::id()))));
         app.insert_resource(oc_sound::wants::Muted).insert_resource(SettingsFile(None)).insert_resource(FilmsOff(true));
     }
     app.insert_resource(oc_scenes::plugin::SceneFolder(assets.join("scenes")));

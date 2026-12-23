@@ -879,7 +879,7 @@ mod tests {
             let way = Vec2::from_angle(n as f32) * 1.4;
             sim.feet.push(foot(n + 100, (n % 15) as f32 * 12.0 - 93.0, (n / 15) as f32 * 24.0 - 108.0, way));
         }
-        let began = std::time::Instant::now();
+        let began = oc_platform::time::Instant::now();
         for _ in 0..240 {
             sim.step(&m, &world, Vec2::ZERO, DT);
         }

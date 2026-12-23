@@ -1,0 +1,24 @@
+[package]
+name = "oc-platform"
+description = "Files, clock, threads and arguments under the names of the standard library, for machines that lack them"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[features]
+# Work beside a Bevy game, that is waited for later.
+task = ["dep:bevy_tasks"]
+
+[dependencies]
+bevy_tasks = { version = "=0.20.1", default-features = false, features = ["std", "async_executor"], optional = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys = "0.3"
+wasm-bindgen = "0.2"
+web-time = "1.1"
+
+[lints]
+workspace = true

@@ -1,0 +1,68 @@
+//! What the game asks of the machine: files, a clock, threads, arguments. The names are those of the standard library, so whoever
+//! uses it writes `use oc_platform::fs` instead of `use std::fs` and nothing else.
+//!
+//! - **On a desktop** these *are* the standard library's own, passed on. Nothing is added and nothing costs anything.
+//! - **In a browser** (`wasm32-unknown-unknown`, where the standard library's own fail) files are in memory ([`store`]), the clock is the
+//!   browser's, and a thread's work is done at once by whoever starts it.
+//!
+//! Another machine without a full standard library gets a module of its own beside `web`, with the same names. The crate depends on
+//! nothing of the game, and on Bevy's tasks only with the feature `task`.
+
+#[cfg(any(test, target_arch = "wasm32"))]
+pub mod store;
+
+#[cfg(target_arch = "wasm32")]
+mod web;
+#[cfg(target_arch = "wasm32")]
+pub use web::{env, fs, page, process, thread, time};
+
+#[cfg(not(target_arch = "wasm32"))]
+pub use std::{env, process, thread, time};
+
+#[cfg(not(target_arch = "wasm32"))]
+pub mod fs {
+    pub use std::fs::*;
+
+    /// Whether there is a folder of this name. (`Path::is_dir` asks the standard library, which sees nothing in a browser.)
+    pub fn is_dir(path: impl AsRef<std::path::Path>) -> bool {
+        path.as_ref().is_dir()
+    }
+}
+
+/// Whether there is a file or folder of this name; as `Path::exists`, on every machine.
+pub fn exists(path: impl AsRef<std::path::Path>) -> bool {
+    fs::exists(path).unwrap_or(false)
+}
+
+/// Work that is done beside the game and waited for later.
+#[cfg(feature = "task")]
+pub mod task {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub use bevy_tasks::Task;
+    use bevy_tasks::block_on;
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn begin<T: Send + 'static>(work: impl Future<Output = T> + Send + 'static) -> Task<T> {
+        bevy_tasks::AsyncComputeTaskPool::get().spawn(work)
+    }
+
+    /// Stands still until the work is done.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn wait<T>(work: Task<T>) -> T {
+        block_on(work)
+    }
+
+    /// With one thread nobody could do the work while the game waits for it, so it is done when it begins.
+    #[cfg(target_arch = "wasm32")]
+    pub struct Task<T>(T);
+
+    #[cfg(target_arch = "wasm32")]
+    pub fn begin<T>(work: impl Future<Output = T>) -> Task<T> {
+        Task(block_on(work))
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub fn wait<T>(work: Task<T>) -> T {
+        work.0
+    }
+}

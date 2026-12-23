@@ -7,10 +7,8 @@ use crate::{
     save::{Bad, Hero as SavedHero, SCHEMA, SLOTS, SaveFile, VERSION, save_refusal, title},
     shops,
 };
-use std::{
-    collections::BTreeSet,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use oc_platform::time::{SystemTime, UNIX_EPOCH};
+use std::collections::BTreeSet;
 
 /// The slot without a file: the game is laid aside in memory, while something is played that shall not count.
 const ASIDE: u8 = u8::MAX;

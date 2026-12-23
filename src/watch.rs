@@ -5,7 +5,8 @@ use crate::{collide::World as Solids, export::Tree, look::chance, smoke};
 use bevy::{prelude::*, time::TimeUpdateStrategy};
 use oc_army::wants::{ArmyVehicle, DepotEvent, Gunship, HuntEvent, SetStars, Soldier, Spotted};
 use oc_contract::*;
-use std::{collections::HashMap, time::Instant};
+use oc_platform::time::Instant;
+use std::collections::HashMap;
 
 /// It has arrived, this near.
 const HERE: f32 = 45.0;

@@ -21,15 +21,12 @@ use oc_figures::{
     wants::{Afloat, Cabin, Dragged, Inside, OwnEyes, Posed, Rides, Stance},
 };
 use oc_missions::sea;
+use oc_platform::time::Instant;
 use oc_traffic::wants::WaitThere;
 use oc_vehicles::{bike::Bike, damage::Handling, wants::Shove};
 use oc_water::wants::Footing;
 use oc_workshop::{tune::Drive, wants::Tuned};
-use std::{
-    collections::HashMap,
-    sync::Arc,
-    time::{Duration, Instant},
-};
+use std::{collections::HashMap, sync::Arc, time::Duration};
 
 /// Owner of the player, of parked cars and of everything nobody wants any more. What core owns and nobody sees is removed.
 pub const CORE: &str = "core";

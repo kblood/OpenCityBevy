@@ -2,7 +2,8 @@
 //! would just be gone. The same text is left in `last-fault.txt` beside the settings.
 
 use crate::{faults, smoke};
-use std::{fs, panic::PanicHookInfo, path::Path, sync::Mutex, sync::PoisonError};
+use oc_platform::fs;
+use std::{panic::PanicHookInfo, path::Path, sync::Mutex, sync::PoisonError};
 
 /// Where the first panic was. Later ones only follow from it.
 static PLACE: Mutex<Option<String>> = Mutex::new(None);
@@ -15,7 +16,11 @@ pub fn listen() {
         if place.is_none() {
             let what = info.payload_as_str().unwrap_or("no words");
             let at = info.location().map_or(String::new(), |l| format!(" ({}:{})", l.file().replace('\\', "/"), l.line()));
-            *place = Some(format!("{what}{at}"));
+            let text = format!("{what}{at}");
+            // Nothing runs after a panic in a browser, so the page has to know now.
+            #[cfg(target_arch = "wasm32")]
+            show(&format!("The game had to stop.\n\n{text}"));
+            *place = Some(text);
         }
         // Bevy's answer may take its time and may panic itself.
         drop(place);
@@ -71,7 +76,11 @@ pub fn show(text: &str) {
     // SAFETY: both texts end with a zero and live until the box is closed; no window owns it.
     unsafe { MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), ERROR_IN_FRONT) };
 }
-#[cfg(not(windows))]
+#[cfg(target_arch = "wasm32")]
+pub fn show(text: &str) {
+    oc_platform::page::stopped(text);
+}
+#[cfg(not(any(windows, target_arch = "wasm32")))]
 pub fn show(text: &str) {
     eprintln!("OpenCityBevy: {text}");
 }

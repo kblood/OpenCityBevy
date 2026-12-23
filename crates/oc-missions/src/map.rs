@@ -179,7 +179,7 @@ struct LayoutFile {
 
 impl Map {
     pub fn read(folder: &Path) -> Result<Map, String> {
-        let text = |name: &str| std::fs::read_to_string(folder.join(name)).map_err(|e| format!("{name}: {e}"));
+        let text = |name: &str| oc_platform::fs::read_to_string(folder.join(name)).map_err(|e| format!("{name}: {e}"));
         Map::parse(&text("anchors.json")?, &text("graph.json")?, &text("layout.json")?)
     }
 

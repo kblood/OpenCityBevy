@@ -13,7 +13,8 @@ use crate::{
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_contract::*;
-use std::time::{Duration, Instant};
+use oc_platform::time::Instant;
+use std::time::Duration;
 
 /// Our name in [`Owner`] and [`Release`]. Whoever is released to it walks on as one of the crowd, in a hurry to get away.
 pub const PEOPLE: &str = "people";

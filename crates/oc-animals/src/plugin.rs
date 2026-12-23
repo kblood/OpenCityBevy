@@ -15,10 +15,10 @@ use bevy::{
     ecs::system::SystemParam,
     mesh::{Indices, MeshTag, MeshVertexAttribute, PrimitiveTopology, VertexAttributeValues, VertexFormat},
     prelude::*,
-    tasks::{AsyncComputeTaskPool, Task, block_on},
 };
 use oc_city::collide::{Obb, QUAY};
 use oc_contract::*;
+use oc_platform::task;
 
 /// The owner of the people who walk dogs.
 const US: &str = "animals";
@@ -78,7 +78,7 @@ pub struct Zoo {
     /// `None` until the first step in a city.
     pub fauna: Option<Fauna>,
     /// Is being made, away from the game's own thread.
-    coming: Option<Task<Fauna>>,
+    coming: Option<task::Task<Fauna>>,
     walkers: Vec<Walker>,
     /// Who and what is near the camera, and the player: as of this frame.
     pub(crate) movers: Vec<Mover>,
@@ -102,7 +102,7 @@ fn look_up(town: Res<Town>, mut zoo: ResMut<Zoo>) {
     let work = async move { Fauna::new(SEED, Places::find(&city, &solids), Vec::new(), signs::plan(&solids)) };
     // Whoever walks here goes on with the crowd's rules: the next plan lets them go.
     let walkers = std::mem::take(&mut zoo.walkers);
-    *zoo = Zoo { coming: Some(AsyncComputeTaskPool::get().spawn(work)), walkers, mission: zoo.mission, ..default() };
+    *zoo = Zoo { coming: Some(task::begin(work)), walkers, mission: zoo.mission, ..default() };
 }
 
 /// Also while the game stands still: a mission may end in the menu, when another game is loaded.
@@ -116,7 +116,7 @@ fn missions(mut started: MessageReader<MissionStarted>, mut ended: MessageReader
 /// The animals are there from the first step on: how fast the computer finds the places must not decide who is seen where.
 /// The pavements come a frame or more after the city; without them nobody walks a dog.
 fn settle(lanes: Res<Lanes>, mut zoo: ResMut<Zoo>) {
-    let new = zoo.coming.take().map(block_on);
+    let new = zoo.coming.take().map(task::wait);
     let came = new.is_some();
     if came {
         zoo.fauna = new;

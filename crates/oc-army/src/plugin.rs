@@ -604,7 +604,7 @@ fn observe(
     let p = &mut *army;
     if !p.loaded {
         p.loaded = true;
-        let text = std::fs::read_to_string(town.folder.join("graph.json")).map_err(|e| e.to_string());
+        let text = oc_platform::fs::read_to_string(town.folder.join("graph.json")).map_err(|e| e.to_string());
         match text.and_then(|t| roads::Roads::parse(&t)) {
             Ok(roads) => p.roads = roads,
             Err(e) => warn!("no roads for the army: {e}"),

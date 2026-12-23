@@ -10,7 +10,7 @@ publish = false
 
 [features]
 # The Bevy plugin. Without it the crate is plain rules, quick to test.
-game = ["dep:bevy", "dep:oc-contract", "dep:serde_json", "oc-beasts/game"]
+game = ["dep:bevy", "dep:oc-contract", "dep:serde_json", "oc-beasts/game", "dep:oc-platform"]
 
 [dependencies]
 bevy = { workspace = true, optional = true }
@@ -19,6 +19,7 @@ glam.workspace = true
 oc-beasts = { path = "../oc-beasts" }
 oc-city.workspace = true
 oc-contract = { workspace = true, optional = true }
+oc-platform = { workspace = true, features = ["task"], optional = true }
 serde_json = { workspace = true, optional = true }
 
 [lints]

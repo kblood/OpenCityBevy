@@ -1,0 +1,76 @@
+//! `assets/sky/retro.wesl` for a browser: the same shader with all its uniforms in one, see `joined.rs`. It is written anew when it is
+//! read, so that there is one source for all machines.
+
+fn is_letter(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_'
+}
+
+/// The name and the type of a uniform, if the line declares one.
+fn declared(line: &str) -> Option<(&str, &str)> {
+    let (_, rest) = line.strip_prefix("@group(")?.split_once("var<uniform> ")?;
+    rest.trim_end().strip_suffix(';')?.split_once(": ")
+}
+
+/// `name` becomes `live.name` wherever the uniform is meant: a word of its own that is followed by `after`. A local variable of the same
+/// name is not indexed.
+fn through_live(source: &str, name: &str, after: char) -> String {
+    let (mut out, mut rest) = (String::with_capacity(source.len() + 4096), source);
+    while let Some(at) = rest.find(name) {
+        let end = at + name.len();
+        let alone = !rest[..at].chars().next_back().or(out.chars().next_back()).is_some_and(|c| is_letter(c) || c == '.');
+        out += &rest[..at];
+        if alone && rest[end..].starts_with(after) {
+            out += "live.";
+        }
+        out += name;
+        rest = &rest[end..];
+    }
+    out + rest
+}
+
+pub fn joined(source: &str) -> String {
+    let uniforms: Vec<(&str, &str)> = source.lines().filter_map(declared).collect();
+    let mut text: String = source.lines().filter(|l| declared(l).is_none()).flat_map(|l| [l, "\n"]).collect();
+    for (name, kind) in &uniforms {
+        text = through_live(&text, name, if kind.starts_with("array") { '[' } else { '.' });
+    }
+    text += "\nstruct Live {\n";
+    for (name, kind) in &uniforms {
+        text += &format!("    {name}: {kind},\n");
+    }
+    text + "};\n@group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> live: Live;\n"
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_word_is_only_changed_where_it_is_the_uniform() {
+        assert_eq!(
+            through_live("dark[1] a.dark[2] (dark, dark_[0]) x+dark[i] adark[1]", "dark", '['),
+            "live.dark[1] a.dark[2] (dark, dark_[0]) x+live.dark[i] adark[1]"
+        );
+    }
+
+    #[test]
+    fn the_browser_gets_one_uniform_with_all_that_is_in_five() {
+        let source = include_str!("../../assets/sky/retro.wesl");
+        let web = joined(source);
+        assert_eq!(source.matches("var<uniform>").count(), 5);
+        assert_eq!(web.matches("var<uniform>").count(), 1);
+        // The order is that of the struct in `joined.rs`.
+        let fields = "struct Live {\n    look: Look,\n    dark: array<vec4<f32>, 2>,\n    bulbs: array<vec4<f32>, 8>,\n    rooms: array<vec4<f32>, 9>,\n    shades: array<vec4<u32>, 176>,\n};";
+        assert!(web.contains(fields), "{}", &web[web.len() - 400..]);
+        // Nothing names a uniform on its own, where this would miss it: code words are followed by a point or a bracket.
+        for (word, after) in [("look", '.'), ("bulbs", '['), ("rooms", '['), ("shades", '[')] {
+            for line in source.lines().filter(|l| declared(l).is_none()).map(|l| l.split("//").next().unwrap()) {
+                for (at, _) in line.match_indices(word) {
+                    let (before, next) = (line[..at].chars().next_back(), line[at + word.len()..].chars().next());
+                    let whole = !before.is_some_and(is_letter) && !next.is_some_and(is_letter);
+                    assert!(!whole || next == Some(after), "{line}");
+                }
+            }
+        }
+    }
+}

@@ -13,6 +13,7 @@ use bevy::{
     prelude::*,
     utils::prelude::DebugName,
 };
+use oc_platform::time::Instant;
 use serde_json::{Value, json};
 use std::{
     any::TypeId,
@@ -21,7 +22,6 @@ use std::{
         Arc,
         atomic::{AtomicU64, Ordering::Relaxed},
     },
-    time::Instant,
 };
 
 /// What one crate has used of the frame until now.

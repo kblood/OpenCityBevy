@@ -64,8 +64,8 @@ impl Plugin for SoundPlugin {
 /// Whether this run may not make a sound: tests, smokes, or when asked.
 fn quiet(world: &World) -> bool {
     world.contains_resource::<Muted>()
-        || std::env::var_os("OPENCITY_MUTE").is_some_and(|v| !v.is_empty() && v != "0")
-        || std::env::args().any(|a| plays_by_itself(&a))
+        || oc_platform::env::var_os("OPENCITY_MUTE").is_some_and(|v| !v.is_empty() && v != "0")
+        || oc_platform::env::args().any(|a| plays_by_itself(&a))
 }
 
 /// The arguments of runs without a person at the keys.
@@ -1079,7 +1079,7 @@ fn city(
     let kept = mix::walls(studio.ear.house) * (1.0 - 0.6 * under);
     let districts = &*air.districts.get_or_insert_with(|| {
         let file = town.folder.join("layout.json");
-        let read = std::fs::read(&file).map_err(|e| e.to_string()).and_then(|t| Districts::read(&t).map_err(|e| e.to_string()));
+        let read = oc_platform::fs::read(&file).map_err(|e| e.to_string()).and_then(|t| Districts::read(&t).map_err(|e| e.to_string()));
         read.unwrap_or_else(|e| {
             warn!("no districts, the whole city sounds like downtown: {e}");
             Districts::default()

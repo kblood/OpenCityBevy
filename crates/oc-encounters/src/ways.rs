@@ -3,11 +3,11 @@
 use crate::{forward, left, turn};
 use glam::Vec2;
 use oc_city::graph::{Lane, read_anchors, read_lanes};
+use oc_platform::fs;
 use serde::Deserialize;
 use std::{
     cmp::Reverse,
     collections::{BinaryHeap, HashMap},
-    fs,
     path::Path,
 };
 

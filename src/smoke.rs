@@ -64,12 +64,17 @@ impl Pace {
         Some(due)
     }
 }
+#[cfg(not(target_arch = "wasm32"))]
 fn keep_pace(mut pace: ResMut<Pace>) {
     let now = Instant::now();
     if let Some(due) = pace.next(now) {
         std::thread::sleep(due - now);
     }
 }
+
+/// A browser must not be kept waiting: it is told when it should ask for the next frame.
+#[cfg(target_arch = "wasm32")]
+use crate::web::keep_pace;
 
 /// For every run that plays by itself and draws.
 pub struct PacePlugin;

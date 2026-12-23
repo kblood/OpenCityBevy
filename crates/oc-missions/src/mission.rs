@@ -450,13 +450,13 @@ impl Mission {
     /// All missions of a folder, by id. A broken file is an error with its name.
     pub fn read_all(folder: &Path) -> Result<BTreeMap<String, Mission>, String> {
         let mut all = BTreeMap::new();
-        for entry in std::fs::read_dir(folder).map_err(|e| format!("{}: {e}", folder.display()))?.flatten() {
+        for entry in oc_platform::fs::read_dir(folder).map_err(|e| format!("{}: {e}", folder.display()))?.flatten() {
             let path = entry.path();
             if path.extension().is_none_or(|e| e != "json") {
                 continue;
             }
             let name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-            let text = std::fs::read_to_string(&path).map_err(|e| format!("{name}: {e}"))?;
+            let text = oc_platform::fs::read_to_string(&path).map_err(|e| format!("{name}: {e}"))?;
             let mission = Mission::parse(&text).map_err(|e| format!("{name}: {e}"))?;
             if mission.id != name {
                 return Err(format!("{name}: the id is {}", mission.id));

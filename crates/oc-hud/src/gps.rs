@@ -2,11 +2,11 @@
 //! along the line it gives.
 
 use glam::Vec2;
+use oc_platform::fs;
 use serde::Deserialize;
 use std::{
     cmp::Reverse,
     collections::{BinaryHeap, HashMap},
-    fs,
     path::Path,
 };
 

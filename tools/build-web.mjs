@@ -1,0 +1,93 @@
+#!/usr/bin/env node
+// Makes a folder of static files that runs the game in a browser. docs/WEB.md says how to serve it.
+//
+//   node tools/build-web.mjs --out <dir> [--fast] [--program <file.wasm>] [--compile]
+//
+//   --fast      without wasm-opt: made sooner, larger to fetch
+//   --program   takes this program instead of building one
+//   --compile   only compiles, for a machine that does it in several goes
+//
+// It needs the Rust target (`rustup target add wasm32-unknown-unknown`), wasm-bindgen of the version in Cargo.lock
+// (`cargo install wasm-bindgen-cli --version <that> --locked`), wasm-opt from binaryen, and the city export (tools/fetch-assets.mjs).
+import { execFileSync, spawnSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, join, relative, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
+import { pack } from './lib/pack.mjs';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const argv = process.argv.slice(2);
+const value = name => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : undefined; };
+const fail = message => { console.error(`build-web: ${message}`); process.exit(2); };
+if (!value('--out')) fail('--out <dir> is needed');
+const out = resolve(value('--out')), fast = argv.includes('--fast');
+const run = (command, args) => {
+  const r = spawnSync(command, args, { cwd: ROOT, stdio: 'inherit', windowsHide: true });
+  if (r.status !== 0) fail(`${command} failed (${r.error?.message ?? `exit ${r.status}`})`);
+};
+const files = (dir, from = dir) => readdirSync(dir, { withFileTypes: true }).flatMap(e => (e.isDirectory() ? files(join(dir, e.name), from) : [relative(from, join(dir, e.name)).split(sep).join('/')])).sort();
+const mb = bytes => `${(bytes / 1e6).toFixed(2)} MB`;
+
+const wanted = /name = "wasm-bindgen"\r?\nversion = "([^"]+)"/.exec(readFileSync(join(ROOT, 'Cargo.lock'), 'utf8'))[1];
+const has = spawnSync('wasm-bindgen', ['--version'], { encoding: 'utf8', windowsHide: true }).stdout?.trim().split(' ')[1];
+if (has !== wanted) fail(`wasm-bindgen ${wanted} is needed, here is ${has ?? 'none'}: cargo install wasm-bindgen-cli --version ${wanted} --locked`);
+if (!fast && spawnSync('wasm-opt', ['--version'], { windowsHide: true }).status !== 0) fail('wasm-opt is needed (binaryen); or --fast');
+const city = join(ROOT, 'assets/imported/city-export');
+if (!existsSync(join(city, 'layout.json'))) fail('the city is missing: node tools/fetch-assets.mjs');
+
+// ---- the program --------------------------------------------------------------------------------------------------------
+const target = process.env.CARGO_TARGET_DIR ?? join(ROOT, 'target');
+let program = value('--program');
+if (!program) {
+  // Panic messages carry source paths; the names of this machine's folders do not go into them. As in build-release.mjs.
+  const names = [[homedir(), 'home'], [process.env.RUSTUP_HOME ?? join(homedir(), '.rustup'), 'rust'], [process.env.CARGO_HOME ?? join(homedir(), '.cargo'), 'cargo'], [ROOT, 'opencity-bevy']];
+  const config = `target.wasm32-unknown-unknown.rustflags=${JSON.stringify(names.map(([from, to]) => `--remap-path-prefix=${from}=${to}`))}`;
+  run('cargo', ['build', '--locked', '--profile', 'web', '--target', 'wasm32-unknown-unknown', '--bin', 'OpenCityBevy', '--config', config]);
+  if (argv.includes('--compile')) process.exit(0);
+  program = join(target, 'wasm32-unknown-unknown/web/OpenCityBevy.wasm');
+}
+// Only what this made before is taken away.
+for (const f of ['game', 'packs', 'assets']) rmSync(join(out, f), { recursive: true, force: true });
+mkdirSync(join(out, 'game'), { recursive: true });
+mkdirSync(join(out, 'packs'), { recursive: true });
+run('wasm-bindgen', ['--target', 'web', '--no-typescript', '--out-dir', join(out, 'game'), '--out-name', 'game', program]);
+const raw = join(out, 'game/game_bg.wasm');
+if (!fast) run('wasm-opt', ['-O3', '--all-features', '--strip-debug', '--strip-producers', raw, '-o', raw]);
+
+// ---- its files ----------------------------------------------------------------------------------------------------------
+const sizes = [];
+/** Packed with gzip here, and unpacked by the page: small from any server, whatever that does by itself. */
+function squeeze(name, bytes) {
+  const small = gzipSync(bytes, { level: 9 });
+  writeFileSync(join(out, name), small);
+  const brotli = brotliCompressSync(bytes, { params: { [constants.BROTLI_PARAM_QUALITY]: 9, [constants.BROTLI_PARAM_SIZE_HINT]: bytes.length } }).length;
+  sizes.push({ name, raw: bytes.length, gzip: small.length, brotli });
+  return { file: name, size: small.length };
+}
+const module = squeeze('game/game.wasm.gz', readFileSync(raw));
+rmSync(raw);
+
+const own = join(ROOT, 'assets');
+const all = files(own).filter(f => !f.startsWith('imported/') && !f.endsWith('.md'));
+const heard = f => /\.(ogg|wav)$/.test(f);
+const read = (dir, names) => pack(names.map(f => [f, readFileSync(join(dir, f))]));
+const packs = [
+  { under: 'assets', ...squeeze('packs/game.pack.gz', read(own, all.filter(f => !heard(f)))) },
+  { under: 'assets/city', ...squeeze('packs/city.pack.gz', read(city, files(city))) },
+];
+// Sounds are fetched one by one while the game runs.
+let sound = 0;
+for (const f of all.filter(heard)) { cpSync(join(own, f), join(out, 'assets', f)); sound += statSync(join(own, f)).size; }
+
+for (const f of ['index.html', 'page.css', 'boot.js']) cpSync(join(ROOT, 'web', f), join(out, f));
+for (const f of ['LICENSE-MIT', 'LICENSE-APACHE', 'PROVENANCE.md']) cpSync(join(ROOT, f), join(out, f));
+writeFileSync(join(out, 'files.json'), `${JSON.stringify({ script: 'game/game.js', module, packs }, null, 1)}\n`);
+
+let commit = 'unknown';
+try { commit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: ROOT, encoding: 'utf8', windowsHide: true }).trim(); } catch { /* no checkout */ }
+const start = sizes.reduce((sum, s) => sum + s.gzip, 0) + statSync(join(out, 'game/game.js')).size;
+writeFileSync(join(out, 'sizes.json'), `${JSON.stringify({ commit, fast, start, sound, parts: sizes }, null, 1)}\n`);
+for (const s of sizes) console.log(`build-web: ${s.name}: ${mb(s.raw)}, gzip ${mb(s.gzip)}, brotli ${mb(s.brotli)}`);
+console.log(`build-web: ${out}: ${mb(start)} before the game begins, ${mb(sound)} of sound while it runs`);

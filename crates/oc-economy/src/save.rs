@@ -3,10 +3,10 @@
 
 use crate::{garage::OwnedCar, money};
 use glam::Vec3;
+use oc_platform::{env, fs};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
-    fs,
     io::{self, Write},
     path::{Path, PathBuf},
 };
@@ -124,7 +124,7 @@ impl Store {
     }
     /// The user's normal data folder on this platform.
     pub fn usual() -> Store {
-        let var = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
+        let var = |name: &str| env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
         let base = if cfg!(windows) {
             var("APPDATA")
         } else if cfg!(target_os = "macos") {
@@ -132,7 +132,7 @@ impl Store {
         } else {
             var("XDG_DATA_HOME").filter(|p| p.is_absolute()).or_else(|| var("HOME").map(|h| h.join(".local/share")))
         };
-        Store::new(base.unwrap_or_else(std::env::temp_dir).join("OpenCityBevy").join("saves"))
+        Store::new(base.unwrap_or_else(env::temp_dir).join("OpenCityBevy").join("saves"))
     }
 
     pub fn path(&self, slot: u8) -> PathBuf {

@@ -28,6 +28,8 @@ pub mod systems;
 pub mod timetable;
 pub mod warm;
 pub mod watch;
+#[cfg(target_arch = "wasm32")]
+pub mod web;
 pub mod window_check;
 
 pub use oc_city::{collide, export};

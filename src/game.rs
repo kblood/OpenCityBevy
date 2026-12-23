@@ -18,6 +18,7 @@ use bevy::prelude::*;
 use oc_combat::wants::CoverView;
 use oc_contract::{Act, Clock, Dead, Focus, Notice, OffRoad, Pressed, Teleport, Town};
 use oc_hud::bindings::Bindings;
+use oc_platform::exists;
 use oc_police::wants::PlayerHeld;
 use oc_sky::wants::SkyOrder;
 use std::{
@@ -64,7 +65,7 @@ pub fn car_file(assets: &Path, id: &str, kind: &str) -> PathBuf {
     ["cars", "vehicles", "army"]
         .map(|folder| assets.join(format!("{folder}/{id}.{kind}")))
         .into_iter()
-        .find(|p| p.exists())
+        .find(|p| exists(p))
         .unwrap_or_default()
 }
 const BAKE_SIZE: usize = 4096;
@@ -75,13 +76,13 @@ const ROOF_SIZE: usize = 2048;
 
 /// Where the assets are: next to the program (a play folder), or in the source tree under `cargo run`.
 pub fn find_assets() -> Result<PathBuf, String> {
-    let exe = std::env::current_exe().ok().and_then(|p| Some(p.parent()?.join("assets")));
-    let tree = std::env::var_os("CARGO_MANIFEST_DIR").map(|p| PathBuf::from(p).join("assets"));
-    let here = std::env::current_dir().ok().map(|p| p.join("assets"));
+    let exe = oc_platform::env::current_exe().ok().and_then(|p| Some(p.parent()?.join("assets")));
+    let tree = oc_platform::env::var_os("CARGO_MANIFEST_DIR").map(|p| PathBuf::from(p).join("assets"));
+    let here = oc_platform::env::current_dir().ok().map(|p| p.join("assets"));
     [exe, tree, here]
         .into_iter()
         .flatten()
-        .find(|p| p.join("sky/retro.wesl").exists())
+        .find(|p| exists(p.join("sky/retro.wesl")))
         .ok_or("cannot find the assets folder next to the program".into())
 }
 
@@ -90,7 +91,7 @@ fn city_folder(assets: &Path) -> Result<PathBuf, String> {
     ["city", "imported/city-export"]
         .iter()
         .map(|p| assets.join(p))
-        .find(|p| p.join("layout.json").exists())
+        .find(|p| exists(p.join("layout.json")))
         .ok_or("the city is missing: run `node tools/fetch-assets.mjs` first".into())
 }
 
@@ -133,7 +134,7 @@ pub struct Loader {
     pub(crate) parts: usize,
     pub(crate) baked: bool,
     pub done: bool,
-    started: std::time::Instant,
+    started: oc_platform::time::Instant,
     /// Real seconds until the city itself was there. The town opens when the graphics card can draw it.
     pub(crate) built: Option<f32>,
     /// Real seconds until the city was ready; the game clock is not real in a smoke run.
@@ -143,10 +144,34 @@ pub struct Loader {
     pub error: Option<String>,
 }
 
-/// Reads the city on its own threads. With `bare`, only what the rules need.
-pub fn load_in_background(folder: PathBuf, bare: bool) -> Loader {
-    let (send, from) = mpsc::channel();
-    let source = folder.clone();
+impl Places {
+    fn of(city: &City) -> Places {
+        Places {
+            spawn: city.spawn.into(),
+            spawn_yaw: city.spawn_yaw,
+            parking: city.parking.iter().filter(|p| p.length > 9.0).map(|p| (p.from.into(), p.to.into())).collect(),
+            tiles: city.tiles.len(),
+        }
+    }
+}
+
+fn solids(city: &City) -> Box<Solids> {
+    let mut solids = Box::new(Solids::from_city(city));
+    water::shore(&mut solids);
+    solids.add(dress::solids(city));
+    solids
+}
+
+/// The three pictures of [`Loaded::Baked`], each a piece of work of its own.
+const BAKES: [fn(&City) -> Image; 3] = [
+    |city| citymesh::bake_image(citymesh::bake(city, BAKE_SIZE), BAKE_SIZE),
+    |city| citymesh::bake_image(dress::bake_signs(city, NEON_SIZE), NEON_SIZE),
+    |city| citymesh::bake_image(citymesh::bake_roofs(city, &dress::solids(city), ROOF_SIZE), ROOF_SIZE),
+];
+
+/// On its own threads.
+#[cfg(not(target_arch = "wasm32"))]
+fn begin(source: PathBuf, bare: bool, send: mpsc::Sender<Loaded>) {
     std::thread::spawn(move || {
         let city = match City::read(&source) {
             Ok(city) => Arc::new(city),
@@ -155,28 +180,16 @@ pub fn load_in_background(folder: PathBuf, bare: bool) -> Loader {
                 return;
             }
         };
-        let places = Places {
-            spawn: city.spawn.into(),
-            spawn_yaw: city.spawn_yaw,
-            parking: city.parking.iter().filter(|p| p.length > 9.0).map(|p| (p.from.into(), p.to.into())).collect(),
-            tiles: city.tiles.len(),
-        };
         std::thread::scope(|s| {
             let (whole, city, send) = (&city, &*city, &send);
             s.spawn(move || {
-                let mut solids = Box::new(Solids::from_city(city));
-                water::shore(&mut solids);
-                solids.add(dress::solids(city));
-                let _ = send.send(Loaded::City { city: whole.clone(), solids, places });
+                let _ = send.send(Loaded::City { city: whole.clone(), solids: solids(city), places: Places::of(city) });
             });
             if bare {
                 return;
             }
             s.spawn(move || {
-                let ground = citymesh::bake_image(citymesh::bake(city, BAKE_SIZE), BAKE_SIZE);
-                let neon = citymesh::bake_image(dress::bake_signs(city, NEON_SIZE), NEON_SIZE);
-                let roofs = citymesh::bake_image(citymesh::bake_roofs(city, &dress::solids(city), ROOF_SIZE), ROOF_SIZE);
-                let _ = send.send(Loaded::Baked(Box::new([ground, neon, roofs])));
+                let _ = send.send(Loaded::Baked(Box::new(BAKES.map(|bake| bake(city)))));
             });
             for part in city.tiles.chunks(city.tiles.len().div_ceil(6).max(1)) {
                 s.spawn(move || {
@@ -187,6 +200,51 @@ pub fn load_in_background(folder: PathBuf, bare: bool) -> Loader {
             }
         });
     });
+}
+
+/// In pieces between the frames, as a browser has one thread for all: [`crate::web::work`].
+#[cfg(target_arch = "wasm32")]
+fn begin(source: PathBuf, bare: bool, send: mpsc::Sender<Loaded>) {
+    use crate::web::work::later;
+    later("the city's files", move || {
+        let city = match City::read(&source) {
+            Ok(city) => Arc::new(city),
+            Err(e) => {
+                let _ = send.send(Loaded::Failed(e));
+                return;
+            }
+        };
+        let (whole, to) = (city.clone(), send.clone());
+        later("walls", move || {
+            let _ = to.send(Loaded::City { solids: solids(&whole), places: Places::of(&whole), city: whole });
+        });
+        if bare {
+            return;
+        }
+        for k in 0..city.tiles.len() {
+            let (city, to) = (city.clone(), send.clone());
+            later("a tile", move || {
+                let _ = to.send(Loaded::Chunks(citymesh::tile_chunks(&city.tiles[k])));
+            });
+        }
+        let done = Arc::new(Mutex::new(Vec::new()));
+        for (name, bake) in ["the light of the ground", "the light of signs", "the roofs"].into_iter().zip(BAKES) {
+            let (city, done, to) = (city.clone(), done.clone(), send.clone());
+            later(name, move || {
+                let mut done = done.lock().unwrap_or_else(PoisonError::into_inner);
+                done.push(bake(&city));
+                if let Ok(all) = <[Image; 3]>::try_from(std::mem::take(&mut *done)).map_err(|part| *done = part) {
+                    let _ = to.send(Loaded::Baked(Box::new(all)));
+                }
+            });
+        }
+    });
+}
+
+/// Reads the city beside the game. With `bare`, only what the rules need.
+pub fn load_in_background(folder: PathBuf, bare: bool) -> Loader {
+    let (send, from) = mpsc::channel();
+    begin(folder.clone(), bare, send);
     Loader {
         from: Mutex::new(from),
         folder,
@@ -197,7 +255,7 @@ pub fn load_in_background(folder: PathBuf, bare: bool) -> Loader {
         parts: 0,
         baked: bare,
         done: false,
-        started: std::time::Instant::now(),
+        started: oc_platform::time::Instant::now(),
         built: None,
         seconds: 0.0,
         triangles: 0,
@@ -1007,7 +1065,7 @@ mod tests {
             parts: 0,
             baked: bare,
             done: false,
-            started: std::time::Instant::now(),
+            started: oc_platform::time::Instant::now(),
             built: None,
             seconds: 0.0,
             triangles: 0,

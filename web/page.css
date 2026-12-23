@@ -1,0 +1,11 @@
+html, body { margin: 0; height: 100%; background: #000; color: #d8d4c4; font: 16px/1.5 ui-monospace, Consolas, monospace; overflow: hidden; }
+#stage { position: fixed; inset: 0; }
+#city { display: block; width: 100%; height: 100%; outline: none; image-rendering: pixelated; }
+#page { position: fixed; inset: 0; display: grid; align-content: center; justify-items: center; gap: 1rem; padding: 2rem; background: #000; }
+#page[hidden] { display: none; }
+h1 { margin: 0; font-size: 1.6rem; font-weight: 600; letter-spacing: .08em; }
+#bar { width: min(28rem, 80vw); height: .6rem; border: 1px solid #6b675a; }
+#bar i { display: block; height: 100%; width: 0; background: #d9a441; }
+#words { margin: 0; max-width: 44rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.stopped #bar { display: none; }
+button { font: inherit; color: #000; background: #d9a441; border: 0; padding: .5rem 1.4rem; cursor: pointer; }

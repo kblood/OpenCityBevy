@@ -4,8 +4,9 @@
 use crate::canvas::{Area, Canvas, Ink, Order};
 use glam::Vec2;
 use oc_city::export::{BoxRow, City};
+use oc_platform::fs;
 use serde::Deserialize;
-use std::{fs, path::Path, sync::Arc};
+use std::{path::Path, sync::Arc};
 
 /// What a dot shows. In the smaller copies the highest wins, so roads never break up.
 const OUTSIDE: u8 = 0;

@@ -9,11 +9,8 @@ use crate::synth::Chance;
 use crate::wants::{Group, RadioNews, RadioNow};
 use bevy::prelude::*;
 use oc_contract::*;
-use std::{
-    collections::HashMap,
-    sync::Arc,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use oc_platform::time::{SystemTime, UNIX_EPOCH};
+use std::{collections::HashMap, sync::Arc};
 
 /// A blast further from the player than this is somebody else's news, and a bump slower than this is none.
 const BLAST: f32 = 250.0;

@@ -39,7 +39,7 @@ fn boards() -> &'static [Board] {
 /// The solids of what stands on roofs and hangs over pavements, for the city's world.
 pub fn solids(city: &City) -> Vec<Obb> {
     let part = |tiles: &[Tile]| tiles.iter().flat_map(|t| dress(t, None)).collect::<Vec<_>>();
-    std::thread::scope(|s| {
+    oc_platform::thread::scope(|s| {
         let work: Vec<_> = city.tiles.chunks(city.tiles.len().div_ceil(6).max(1)).map(|t| s.spawn(move || part(t))).collect();
         work.into_iter().flat_map(|w| w.join().expect("dressing the city panicked")).collect()
     })
