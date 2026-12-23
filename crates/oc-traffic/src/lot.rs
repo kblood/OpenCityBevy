@@ -618,6 +618,33 @@ mod tests {
     }
 
     #[test]
+    fn a_wreck_before_the_turn_is_passed_as_ever() {
+        let (mut s, place) = town();
+        let (id, mut parks) = comes(&mut s, &place);
+        let (_, size) = hatch();
+        let (at, way) = s.graph.edges[place.lane].path.sample(place.turns_at(size).1 - 20.0);
+        let wreck = [thing(Kind::Car, at, way, Vec2::new(1.0, 2.1))];
+        let mut told = false;
+        for _ in 0..(60.0 / DT) as usize {
+            s.step(DT, &wreck, &[]);
+            told = told || matches!(parks.step(&mut s, id, &place, &wreck, 1, DT), Turning::Not);
+        }
+        assert!(told, "it still means to turn in");
+        let past = |c: &Car| c.edge != place.lane || (c.at - at).dot(way) > 5.0;
+        assert!(s.car(id).is_none_or(past), "it stands at {} m", s.car(id).unwrap().s);
+    }
+
+    #[test]
+    fn who_is_asked_to_wait_does_not_turn_in() {
+        let (mut s, place) = town();
+        let (id, mut parks) = comes(&mut s, &place);
+        s.step(DT, &[], &[]);
+        s.halt(id, 4.0);
+        s.step(DT, &[], &[]);
+        assert!(matches!(parks.step(&mut s, id, &place, &[], 1, DT), Turning::Not));
+    }
+
+    #[test]
     fn a_siren_makes_it_drive_on() {
         let (mut s, place) = town();
         let (id, mut parks) = comes(&mut s, &place);

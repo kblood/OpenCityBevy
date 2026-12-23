@@ -428,7 +428,8 @@ impl Street {
     }
     /// Asks a car to slow down to `pace` for the metre `s` of its lane, because it turns off the street there, with its lamp on.
     /// Whoever asks takes it out there; until then it is in the street like any other. False when it has something else to do, or
-    /// too little road. It forgets this when it flees, a siren comes, or it is in that lane no more.
+    /// too little road. It forgets this when it flees or is asked to wait, when a siren comes, when it has stood for six seconds, and
+    /// when it is in that lane no more.
     pub fn leave_at(&mut self, id: u32, lane: usize, s: f32, pace: f32) -> bool {
         let Some(c) = self.car(id).filter(|c| c.edge == lane && !c.cycle()) else { return false };
         let room = (c.speed * c.speed - pace * pace).max(0.0) / 3.8 + 5.0;
@@ -444,7 +445,7 @@ impl Street {
     }
     /// Does it still mean to leave its lane?
     pub fn leaves(&self, id: u32) -> bool {
-        self.car(id).is_some_and(|c| c.leaves.is_some())
+        self.car(id).is_some_and(|c| c.turn.is_none() && c.leaves.is_some_and(|l| l.0 == c.edge))
     }
     /// How fast it is to be where it leaves: 0 lets it wait there.
     pub fn leaves_at_pace(&mut self, id: u32, pace: f32) {
@@ -800,7 +801,7 @@ impl Street {
             let e = &self.graph.edges[c.edge];
             let j = &self.graph.junctions[e.junction];
             let d = self.to_line(c);
-            if e.way || j.rule != Rule::Signal || d > 70.0 {
+            if e.way || c.leaves.is_some() || j.rule != Rule::Signal || d > 70.0 {
                 continue;
             }
             let Some(control) = &self.lights.controllers[j.cluster] else { continue };
@@ -812,8 +813,8 @@ impl Street {
             } else {
                 want.ahead[a] = true;
                 // Cars stuck behind one that waits for its arrow do not hold the green.
-                let stuck =
-                    self.cars.iter().any(|o| o.edge == c.edge && o.s > c.s && self.next_turn(o) == Turn::Left && !control.gap_left[a]);
+                let waits = |o: &Car| o.leaves.is_none() && self.next_turn(o) == Turn::Left && !control.gap_left[a];
+                let stuck = self.cars.iter().any(|o| o.edge == c.edge && o.s > c.s && waits(o));
                 want.ahead_near[a] |= near && !stuck;
             }
         }
@@ -1213,7 +1214,9 @@ impl Street {
         self.keep_aside(i, dt);
         if let Some((lane, s, _)) = self.cars[i].leaves {
             let c = &self.cars[i];
-            if c.edge != lane || c.s > s + 3.0 || now < c.flee_until || self.siren(c).is_some() {
+            // Whatever holds it up is dealt with as ever: a car that means to leave does not turn out past anything.
+            let other = c.still > 6.0 || c.back > 0.0 || c.stops.is_some() || now < c.halt_until.max(c.flee_until);
+            if c.edge != lane || c.s > s + 3.0 || other || self.siren(c).is_some() {
                 self.cars[i].leaves = None;
             }
         }
@@ -1374,7 +1377,7 @@ impl Street {
         let c = &mut self.cars[i];
         (c.turn, c.edge, c.s, c.lean) = (Some(turn), to, s, 0.0);
         (c.go, c.gate, c.waited, c.held_up, c.still, c.stuck, c.shy) = (false, None, 0.0, 0.0, 0.0, false, false);
-        (c.faces, c.stops, c.front_car) = (None, None, None);
+        (c.faces, c.stops, c.front_car, c.leaves) = (None, None, None, None);
         c.held.clear();
         c.ahead.clear();
         self.plan(i);
