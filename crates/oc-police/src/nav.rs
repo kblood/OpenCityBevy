@@ -38,6 +38,34 @@ pub fn clear(world: &World, from: Vec3, to: Vec2, cars: &[Plan]) -> bool {
         })
 }
 
+/// How far the free square nearest to `to` is from it. 0 if there is none for some metres around.
+fn nearest(origin: Vec2, to: Vec2, mut free: impl FnMut(i32) -> bool) -> f32 {
+    const REACH: i32 = 8;
+    let most = HALF as f32 * CELL;
+    let on = (to - origin).clamp(Vec2::splat(-most), Vec2::splat(most));
+    let beyond = (origin + on).distance_squared(to);
+    let middle = (on / CELL).round().as_ivec2();
+    let mut best = f32::INFINITY;
+    for ring in 0..=REACH {
+        // No square of this ring or of those outside it is nearer than this.
+        let least = (ring as f32 - 0.5).max(0.0) * CELL;
+        if best * best <= least * least + beyond {
+            break;
+        }
+        for z in -ring..=ring {
+            let step = if z.abs() == ring || ring == 0 { 1 } else { ring * 2 };
+            for x in (-ring..=ring).step_by(step as usize) {
+                let c = middle + glam::IVec2::new(x, z);
+                let far = (origin + c.as_vec2() * CELL).distance(to);
+                if c.abs().max_element() <= HALF && far < best && free((c.y + HALF) * SIDE + c.x + HALF) {
+                    best = far;
+                }
+            }
+        }
+    }
+    if best.is_finite() { best } else { 0.0 }
+}
+
 /// A way round what is between. If `to` cannot be reached, it leads to the reachable place nearest to it.
 pub fn find(world: &World, from: Vec3, to: Vec2, cars: &[Plan]) -> Vec<Vec2> {
     let origin = Vec2::new(from.x, from.z);
@@ -55,12 +83,15 @@ pub fn find(world: &World, from: Vec3, to: Vec2, cars: &[Plan]) -> Vec<Vec2> {
     free[start as usize] = Some(true);
     open.push(Reverse((cm(origin.distance(to)), start)));
     let mut best = (origin.distance(to), start);
+    // Nobody can stand in the square nearest to `to` if that lies in a car, a wall or outside the grid. The free one nearest to it
+    // is then the end of the search, which would else go through the whole grid.
+    let enough = nearest(origin, to, |i| *free[i as usize].get_or_insert_with(|| stands(world, from.y, place(i), &near)));
     while let Some(Reverse((_, i))) = open.pop() {
         let left = place(i).distance(to);
         if left < best.0 {
             best = (left, i);
         }
-        if left < CELL {
+        if left < CELL || left <= enough {
             break;
         }
         let (x, z) = (i % SIDE, i / SIDE);
