@@ -119,6 +119,29 @@ fn keys_fill_pressed_and_the_pause_menu_takes_them() {
 }
 
 #[test]
+fn save_game_leaves_the_screen_to_the_choice_of_slots() {
+    let mut app = app();
+    press(&mut app, KeyCode::KeyP);
+    change(&mut app, |k| k.release(KeyCode::KeyP));
+    let Screen::Sheet(sheet) = screen(&app) else { panic!("no pause menu") };
+    let save = sheet.rows.iter().position(|r| r.text == "Save game").unwrap();
+    app.world_mut().resource_mut::<Hud>().pages.point(save, None);
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.world().resource::<Messages<SaveRequest>>().len(), 1);
+    assert_eq!(app.world().resource::<Pressed>().focus, Focus::Paused, "the economy opens the choice only in a pause");
+
+    // What the economy does in the same frame.
+    let menu = Menu { owner: "economy".into(), title: "Save game".into(), rows: vec![MenuRow::default()], ..Default::default() };
+    *app.world_mut().resource_mut::<Menu>() = menu;
+    app.update();
+    let Screen::Sheet(sheet) = screen(&app) else { panic!("no choice") };
+    assert_eq!((sheet.title.as_str(), app.world().resource::<Pressed>().just.len()), ("Save game", 0), "Enter is still held");
+    change(&mut app, |k| k.release(KeyCode::Enter));
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.world().resource::<Pressed>().just, [Action::Accept]);
+}
+
+#[test]
 fn a_stick_that_leans_when_the_menu_opens_moves_nothing() {
     let mut app = app();
     let pad = app.world_mut().spawn(Gamepad::default()).id();
