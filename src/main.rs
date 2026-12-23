@@ -27,6 +27,8 @@ fn main() -> ExitCode {
     let script = value("--play").map(PathBuf::from);
     let (bare, offscreen) =
         (flag("--headless") || script.is_some() && !flag("--draw"), flag("--smoke") || script.is_some() && flag("--draw"));
+    // In a page a script is played before everybody's eyes.
+    let offscreen = offscreen && !cfg!(target_arch = "wasm32");
     let out = |name: &str| value("--out").map_or_else(|| PathBuf::from(name), PathBuf::from);
     let mut hidden = None;
     if flag("--window-check") {
@@ -40,7 +42,7 @@ fn main() -> ExitCode {
         let _ = oc_platform::fs::create_dir_all(out("test-results/window"));
     }
     // Nobody sits at a run that plays by itself.
-    let automatic = bare || offscreen || hidden.is_some() || flag("--bot");
+    let automatic = bare || offscreen || script.is_some() || hidden.is_some() || flag("--bot");
     // Nor, perhaps, at a silent one: no box may wait there for somebody to close it.
     let alone = automatic || oc_platform::env::var_os("OPENCITY_MUTE").is_some_and(|v| !v.is_empty() && v != "0");
     let assets = match game::find_assets() {

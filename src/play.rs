@@ -105,6 +105,12 @@
 //!   `quality 0|1|2` (the light's, the weather's and how full the city is, 0 the cheapest), `lines on|off` (outlines),
 //!   `shaders` (fails if one of the game's own was built only after the first picture)
 
+/// A browser throws away what a program prints, but shows what it logs.
+#[cfg(target_arch = "wasm32")]
+macro_rules! println {
+    ($($what:tt)*) => { bevy::log::info!($($what)*) };
+}
+
 mod card;
 mod pilot;
 mod prowl;
@@ -143,6 +149,7 @@ use oc_missions::{
     drive::{Driver, Feet as Pedals, Pose},
     map::Map,
 };
+use oc_platform::{fs, time::Instant};
 use oc_police::{Plan, nav::Walker as Feet};
 use oc_scenes::wants::{Roll, Showing};
 use oc_sky::wants::SkyOrder;
@@ -154,7 +161,7 @@ use std::{
         Arc, Mutex,
         atomic::{AtomicUsize, Ordering},
     },
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 /// Somebody or a car, as this frame has them.
@@ -2001,7 +2008,7 @@ fn act(
         }
         "memory" => {
             // Linux tells it; elsewhere the line says so.
-            let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+            let status = fs::read_to_string("/proc/self/status").unwrap_or_default();
             let of = |what: &str| status.lines().find(|l| l.starts_with(what)).map_or("unknown", |l| l[what.len()..].trim());
             play.say(w.clock.seconds, format!("MEMORY now {}, at most {}", of("VmRSS:"), of("VmHWM:")));
             done = Some(true);
@@ -2018,7 +2025,7 @@ fn act(
                 let mut report = table.report();
                 report["people"] = w.people.len().into();
                 report["cars"] = w.cars.len().into();
-                let told = std::fs::write(play.dir.join(format!("{}.json", word(2))), format!("{report:#}\n"));
+                let told = fs::write(play.dir.join(format!("{}.json", word(2))), format!("{report:#}\n"));
                 let all = report["rows"].as_array().into_iter().flatten();
                 let all: f64 = all.filter_map(|r| r["ms"]["average"].as_f64()).sum();
                 let (people, cars) = (w.people.len(), w.cars.len());
@@ -2588,9 +2595,12 @@ pub struct PlayPlugin {
 
 impl Plugin for PlayPlugin {
     fn build(&self, app: &mut App) {
-        std::fs::create_dir_all(&self.dir).expect("cannot make the output folder");
-        let script = std::fs::read_to_string(&self.script).unwrap_or_else(|e| panic!("{}: {e}", self.script.display()));
+        fs::create_dir_all(&self.dir).expect("cannot make the output folder");
+        let script = fs::read_to_string(&self.script).unwrap_or_else(|e| panic!("{}: {e}", self.script.display()));
+        // In a page nothing goes on beside the game, and whoever looks on can close it.
+        #[cfg(not(target_arch = "wasm32"))]
         let hard = Duration::from_secs_f32(self.limit + 20.0);
+        #[cfg(not(target_arch = "wasm32"))]
         std::thread::spawn(move || {
             std::thread::sleep(hard);
             eprintln!("play: hung, giving up after {hard:?}");
