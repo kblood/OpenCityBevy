@@ -809,7 +809,7 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     if (snowed > 0.0) {
         // Under clouds it is as bright as they are, or it would look grey. On the street it is dirty.
         let dirty = select(1.0, 0.84, in.layer == 1u || in.code == DECAL);
-        let white = vec3<f32>(0.92, 0.95, 1.0) * dirty * (0.93 + 0.14 * texel.g) * (1.0 + 0.30 * look.cloud_top.w * (1.0 - night));
+        let white = vec3<f32>(0.92, 0.95, 1.0) * dirty * (1.0 + 0.30 * look.cloud_top.w * (1.0 - night));
         base = mix(base, white, snowed);
         reflects *= 1.0 - snowed;
         shine *= 1.0 - snowed;
@@ -832,13 +832,15 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     let facing = select(max(dot(n, look.sun.xyz), 0.0), 0.0, in.code == INSIDE);
     var light = mix(look.ambient_down.rgb, look.ambient_up.rgb, n.y * 0.5 + 0.5);
     light += look.sun_colour.rgb * facing * shadow * look.sun.w;
+    // By day the lamps count little, and least on snow, which is nearly as bright as they are.
+    let lit = mix(mix(0.35, 0.10, snowed), 1.0, night);
     if (lamps > 0.0) {
         // Bright right under the lamp and soon less: a pool, not a carpet.
         let low = clamp(1.15 - in.world.y / 6.5, 0.0, 1.0) * (0.62 + 0.38 * max(n.y, 0.0));
         let pool = ground.y * (0.45 + 0.95 * ground.y) * low;
-        light += (LAMP_LIGHT * pool * 1.15 + neon_light(in.world.xz) * low * 1.05) * lamps * (0.35 + 0.65 * night);
+        light += (LAMP_LIGHT * pool * 1.15 + neon_light(in.world.xz) * low * 1.05) * lamps * lit;
     }
-    light += beam(in.world, n) + LAMP_LIGHT * bulb_light(in.world, n) * 0.85 * (0.35 + 0.65 * night);
+    light += beam(in.world, n) + LAMP_LIGHT * bulb_light(in.world, n) * 0.85 * lit;
     if (indoors) { light = room_light(room, in.world, n); }
     light += spots(in.world, n);
     // Searchlight, street lamps and torches on one spot do not burn it out at night: the paving stays to be seen.
@@ -853,6 +855,14 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         light = light * (1.0 + 0.3 * lift) + look.ambient_up.rgb * edge * edge * (0.25 + 0.55 * lift);
     }
     var c = base * mix(light, vec3<f32>(1.0), glow);
+    if (snowed > 0.0) {
+        // Snow in the sun, or under a lamp at night, comes near white and never gets there, or its shades and its grain would be gone.
+        let top = max(max(c.r, max(c.g, c.b)), 0.001);
+        let knee = mix(0.74, 0.50, night);
+        let rest = mix(0.20, 0.26, night);
+        let held = select(top, knee + rest * (1.0 - exp((knee - top) / rest)), top > knee);
+        c *= mix(1.0, held / top * (0.93 + 0.14 * texel.g), snowed);
+    }
 
     if (reflects > 0.0) {
         c = mix(c, mirror(in.world, eye, normalize(vec3<f32>(tilt.x, 1.0, tilt.y)), soft), reflects);
