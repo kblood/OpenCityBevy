@@ -117,8 +117,12 @@ pub fn bounds(p: Vec2, radius: f32) -> Vec2 {
 
 /// How much of the open sea's waves reach a place: little in the harbour and on the lake, less where it is shallow.
 pub fn exposure(p: Vec2) -> f32 {
-    let Some(level) = still(p) else { return 0.0 };
-    let deep = smooth(0.0, 2.2, level - bottom(p));
+    still(p).map_or(0.0, |level| exposed(p, level, bottom(p)))
+}
+
+/// The same where the still water and the ground are known already.
+fn exposed(p: Vec2, level: f32, bed: f32) -> f32 {
+    let deep = smooth(0.0, 2.2, level - bed);
     if level == POND {
         return 0.13 * deep;
     }
@@ -182,9 +186,24 @@ impl Sea {
 
     /// The one water surface: its height, slope and rise; `None` where there is no water basin.
     pub fn surface(&self, p: Vec2) -> Option<Surface> {
+        if self.is_flat() {
+            return still(p).map(|height| Surface { height, ..Default::default() });
+        }
+        still(p).and_then(|_| self.surface_over(p, bottom(p)))
+    }
+
+    fn is_flat(&self) -> bool {
+        self.waves.iter().all(|w| w.w == 0.0)
+    }
+
+    /// The same for who knows the ground there, which is [`bottom`], already.
+    pub fn surface_over(&self, p: Vec2, bed: f32) -> Option<Surface> {
         let level = still(p)?;
-        let open = exposure(p);
         let mut s = Surface { height: level, ..Default::default() };
+        if self.is_flat() {
+            return Some(s);
+        }
+        let open = exposed(p, level, bed);
         for w in self.waves.iter().filter(|w| w.w != 0.0) {
             let number = Vec2::new(w.x, w.y);
             let (sin, cos) = (number.dot(p) - w.z).sin_cos();
@@ -299,11 +318,16 @@ pub const SLABS: [Slab; 25] = [
 static PIERS: LazyLock<Vec<Slab>> =
     LazyLock::new(|| outland::PIERS.iter().map(|b| Slab { low: b.low, high: b.high, drop: b.drop, stuff: Stuff::Wood }).collect());
 
+/// Nobody who asks for slabs reaches farther than this, ships included.
+const AWAY: f32 = 60.0;
+
 /// All slabs somebody at a place could touch.
 pub fn slabs(p: Vec2) -> impl Iterator<Item = &'static Slab> {
     static OURS: [Slab; SLABS.len()] = SLABS;
+    // Most people walk in the city, far from all of it.
+    let ours: &'static [Slab] = if p.x > QUAY - AWAY || (p - LAKE).abs().cmplt(LAKE_RADII + AWAY).all() { &OURS } else { &[] };
     let more: &'static [Slab] = if outland::piers(p).is_empty() { &[] } else { &PIERS };
-    OURS.iter().chain(more)
+    ours.iter().chain(more)
 }
 
 /// The land that stands in the water: the quay, the two headlands and the mole. Seen from above: least and greatest corner, top.

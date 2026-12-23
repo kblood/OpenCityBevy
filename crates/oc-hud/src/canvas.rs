@@ -334,6 +334,25 @@ pub struct Canvas {
     pub orders: Option<Vec<Order>>,
 }
 
+/// The first and the last step of a line that can touch `area`, with a dot or two to spare.
+fn steps_in(area: Area, from: (f32, f32), way: (f32, f32), steps: i32, thick: i32) -> Option<(i32, i32)> {
+    let spare = thick as f32 + 2.0;
+    let (mut low, mut high) = (0.0f32, 1.0f32);
+    for (from, way, start, long) in [(from.0, way.0, area.x, area.w), (from.1, way.1, area.y, area.h)] {
+        let (a, b) = (start as f32 - spare - from, (start + long) as f32 + spare - from);
+        if way.abs() < 1e-6 {
+            if a > 0.0 || b < 0.0 {
+                return None;
+            }
+        } else {
+            let (a, b) = (a / way, b / way);
+            (low, high) = (low.max(a.min(b)), high.min(a.max(b)));
+        }
+    }
+    let n = steps as f32;
+    (low <= high).then(|| (((low * n) as i32 - 1).max(0), ((high * n) as i32 + 2).min(steps)))
+}
+
 impl Canvas {
     pub fn new(width: usize, height: usize) -> Canvas {
         Canvas {
@@ -519,12 +538,18 @@ impl Canvas {
 
     /// A line one dot wide, or `thick`. Dots outside `keep` are left out.
     pub fn line(&mut self, from: (f32, f32), to: (f32, f32), thick: i32, ink: Ink, keep: impl Fn(i32, i32) -> bool) {
+        self.line_in(Area::new(0, 0, self.width as i32, self.height as i32), from, to, thick, ink, keep);
+    }
+
+    /// The same where nothing outside `area` is kept: the way there is not walked.
+    pub fn line_in(&mut self, area: Area, from: (f32, f32), to: (f32, f32), thick: i32, ink: Ink, keep: impl Fn(i32, i32) -> bool) {
         let (dx, dy) = (to.0 - from.0, to.1 - from.1);
         let steps = dx.abs().max(dy.abs()).ceil().max(1.0) as i32;
         // Where it is only noted, each dot once: of every square what sticks out of the one before.
         let edges = self.orders.is_some() && ink[3] == 255;
         let mut last: Option<(i32, i32)> = None;
-        for i in 0..=steps {
+        let Some((first, end)) = steps_in(area, from, (dx, dy), steps, thick) else { return };
+        for i in first..=end {
             let t = i as f32 / steps as f32;
             let (x, y) = ((from.0 + dx * t).round() as i32, (from.1 + dy * t).round() as i32);
             if edges {

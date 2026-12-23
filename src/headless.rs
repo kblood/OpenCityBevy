@@ -44,6 +44,7 @@ struct Tally {
     peak: BTreeMap<String, usize>,
     stars: u8,
     next_look: f64,
+    blind: bool,
     ended: bool,
     /// Milliseconds of traffic, one per frame.
     traffic: Vec<f32>,
@@ -191,7 +192,7 @@ fn watch(
     tally.traffic.push(traffic.as_ref().map_or(0.0, |t| t.took.as_secs_f32() * 1000.0));
     tally.crowd.push(crowd.map_or(0.0, |c| c.took.as_secs_f32() * 1000.0));
     tally.stars = tally.stars.max(wanted.stars);
-    if clock.seconds >= tally.next_look {
+    if !tally.blind && clock.seconds >= tally.next_look {
         tally.next_look = clock.seconds + 0.5;
         let mut now: BTreeMap<String, usize> = BTreeMap::new();
         for (entity, (person, act), body, owner, knocked, seated, dead, entering) in &people {
@@ -340,6 +341,8 @@ pub struct HeadlessPlugin {
     pub out: Option<PathBuf>,
     /// Does not count the messages, which takes a system for each kind of them.
     pub brief: bool,
+    /// Does not look for what is wrong twice a second either: somebody plays, and nobody reads the report.
+    pub blind: bool,
     /// Where the player begins instead of at home.
     pub at: Option<Vec2>,
 }
@@ -368,6 +371,7 @@ impl Plugin for HeadlessPlugin {
                 peak: BTreeMap::new(),
                 stars: 0,
                 next_look: 0.0,
+                blind: self.blind,
                 ended: false,
                 traffic: Vec::new(),
                 crowd: Vec::new(),

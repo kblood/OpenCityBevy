@@ -112,6 +112,7 @@ fn main() -> ExitCode {
             limit: number("--limit", 60.0 + seconds * 2.0),
             out: value("--out").map(PathBuf::from),
             brief: false,
+            blind: false,
             at: value("--at").and_then(|v| v.split_once(',')).and_then(|(x, z)| Some(Vec2::new(x.parse().ok()?, z.parse().ok()?))),
         });
     } else if offscreen {

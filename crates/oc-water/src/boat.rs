@@ -448,7 +448,8 @@ impl Boat {
             let speed = self.velocity.y + p.z * self.tip.x + p.x * self.tip.y;
             let arm = Vec2::new(p.z - f.middle.y, p.x - f.middle.x);
             let mut push = 0.0;
-            if let Some(s) = sea.surface(q) {
+            let ground_here = bottom(q);
+            if let Some(s) = sea.surface_over(q, ground_here) {
                 let deep = s.height - y;
                 clear = clear.min(-deep);
                 if deep > 0.0 {
@@ -456,7 +457,7 @@ impl Boat {
                     push += f.lift * holds * deep.min(m.size.y) - damp * (speed - s.rise);
                 }
             }
-            let bed = bottom(q) - y;
+            let bed = ground_here - y;
             if bed > 0.0 {
                 ground += 1.0;
                 push += (90.0 * bed - 9.0 * speed).max(0.0) / n * 2.0;

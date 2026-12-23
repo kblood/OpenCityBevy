@@ -352,7 +352,7 @@ impl CityMap {
             let (x, y) = (area.x as f32, area.y as f32);
             if high.x > x && high.y > y && low.x < x + area.w as f32 && low.y < y + area.h as f32 {
                 let ink = COLOURS[s.ground.kind() as usize];
-                c.line(a.into(), b.into(), thick as i32, ink, |x, y| area.holds(x, y) && keep(x, y));
+                c.line_in(area, a.into(), b.into(), thick as i32, ink, |x, y| area.holds(x, y) && keep(x, y));
             }
         }
     }
