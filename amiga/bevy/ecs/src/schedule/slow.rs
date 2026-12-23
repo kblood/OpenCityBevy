@@ -71,7 +71,8 @@ pub fn file(name: &'static str) {
     }
 }
 
-/// What was noted since the last call.
+/// What was noted since the last call. The stretch that runs now ends here: else what a round does last would count to the next one.
 pub fn round() -> Round {
+    look(DebugName::borrowed("the end of the round"));
     ROUND.lock().map(|mut r| take(&mut *r)).unwrap_or_default()
 }
