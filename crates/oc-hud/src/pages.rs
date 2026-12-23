@@ -2,7 +2,7 @@
 //! Which one is open and what a press does is decided here; the plugin carries it out.
 
 use crate::{
-    bindings::{Bindings, Capture, Caught, Chord, DOINGS, Doing, NONE, SIDES, Side},
+    bindings::{Bindings, Capture, Caught, Chord, DOINGS, Doing, NONE, SIDES, Side, works_in},
     canvas::{AMBER, Area, Canvas, DARK, DIM, FAINT, Ink, LINE, PANEL, RED, WHITE, cut, width, wrap},
     city_map::{CityMap, Flat, NORTH},
     settings::{BACKS, COLOURS, FILMS, FOVS, LIMITS, PICTURES, QUALITIES, SNOWS, Settings, TEXT_SIZES, TEXTS, WOBBLES},
@@ -464,10 +464,14 @@ impl Pages {
                         }
                     }
                 };
-                let fixed_keys = d.fixed(Side::Keys);
                 Row {
                     text: d.name.into(),
-                    right: if fixed_keys { "W, S".into() } else { cell(Side::Keys) },
+                    // Gas and brake lie on the keys one walks with.
+                    right: match d.id {
+                        "gas" => desk.bindings.label("forward", Side::Keys),
+                        "brake" => desk.bindings.label("back", Side::Keys),
+                        _ => cell(Side::Keys),
+                    },
                     third: cell(Side::Pad),
                     warn: SIDES.iter().any(|s| !desk.bindings.clashes(d.id, *s).is_empty()),
                     ..Default::default()
@@ -497,7 +501,7 @@ impl Pages {
                     .into_iter()
                     .map(|(column, what)| (what, desk.bindings.clashes(DOINGS[*i].id, SIDES[column])))
                     .find(|(_, clash)| !clash.is_empty())
-                    .map_or(String::new(), |(what, clash)| format!("{what}: {}.", clash.join(", ")))
+                    .map_or_else(|| bind_note(&DOINGS[*i]), |(what, clash)| format!("{what}: {}.", clash.join(", ")))
             }
             _ => String::new(),
         }
@@ -722,6 +726,16 @@ impl Pages {
 /// Menu keys are the same for everybody and are not listed.
 fn on_page(d: &Doing) -> bool {
     !(d.fixed(Side::Keys) && d.fixed(Side::Pad))
+}
+
+/// Where a key works, or how a pad does without a button for it.
+fn bind_note(d: &Doing) -> String {
+    match d.id {
+        "wheel" => "On a pad: hold the button for the next weapon.".into(),
+        "save" | "load" => "The pause menu does the same.".into(),
+        "full-screen" => "Also under Settings, Picture.".into(),
+        _ => works_in(d),
+    }
 }
 
 fn set_note(set: Set) -> &'static str {

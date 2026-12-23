@@ -1,12 +1,12 @@
 //! For players who cannot or will not keep a key held: one press starts running, aiming or crouching, the next one ends it.
 
-use crate::bindings::{AIR, CAR, Did, FOOT};
+use crate::bindings::{AIR, CAR, Did, FOOT, RIDE};
 
 const RUN: usize = 0;
 const AIM: usize = 1;
 const CROUCH: usize = 2;
 /// What each latch stands for.
-const DOES: [&[&str]; 3] = [&["run"], &["aim", "car-aim", "air-aim"], &["crouch"]];
+const DOES: [&[&str]; 3] = [&["run", "sprint"], &["aim", "car-aim", "air-aim"], &["crouch"]];
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Latches {
@@ -19,7 +19,7 @@ pub struct Latches {
 /// What goes on, as far as the latches care.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Way {
-    /// `FOOT`, `CAR` or `AIR`.
+    /// One of `bindings::WAYS`.
     pub place: u8,
     pub moves: bool,
     /// Under water the keys mean diving and rising: they are held there. The dead let go of everything.
@@ -37,7 +37,7 @@ impl Latches {
         }
         let pressed = DOES.map(|ids| ids.iter().any(|id| did.now(id)));
         for (k, ids) in DOES.into_iter().enumerate() {
-            let works = wants[k] && (way.place == FOOT || k == AIM);
+            let works = wants[k] && (way.place == FOOT || k == AIM || k == RUN && way.place == RIDE);
             if !works {
                 self.on[k] = false;
                 continue;
@@ -57,9 +57,10 @@ impl Latches {
             }
             did.down.retain(|d| !ids.contains(d));
             if self.on[k] {
-                did.down.push(match way.place {
-                    CAR => "car-aim",
-                    AIR => "air-aim",
+                did.down.push(match (k, way.place) {
+                    (AIM, CAR) => "car-aim",
+                    (AIM, AIR) => "air-aim",
+                    (RUN, RIDE) => "sprint",
                     _ => ids[0],
                 });
             } else {
