@@ -10,7 +10,8 @@ use oc_air::{
     spec::{IDS, Spec},
     wants::FlightNow,
 };
-use oc_missions::wants::{StartAt, Step};
+use oc_missions::wants::{AirUnit, SetWanted, StartAt, Step};
+use oc_police::wants::Helicopter;
 
 #[derive(SystemParam)]
 pub(super) struct Tale<'w, 's> {
@@ -24,6 +25,17 @@ pub(super) struct Tale<'w, 's> {
     met: MessageReader<'w, 's, oc_encounters::wants::EncounterNews>,
     folk: Option<ResMut<'w, oc_people::plugin::People>>,
     traffic: Option<Res<'w, oc_traffic::plugin::Traffic>>,
+    copters: Query<'w, 's, (&'static Body, &'static Helicopter)>,
+    /// The mission sends for one.
+    air: Res<'w, AirUnit>,
+    heat: MessageReader<'w, 's, SetWanted>,
+}
+impl Tale<'_, '_> {
+    /// The nearest helicopter of the police that is no wreck.
+    fn copter(&self, me: Vec3) -> Option<(Vec3, Helicopter)> {
+        let up = self.copters.iter().filter(|h| !h.1.wreck).map(|(b, h)| (b.at, *h));
+        up.min_by(|a, b| a.0.distance(me).total_cmp(&b.0.distance(me)))
+    }
 }
 
 #[derive(Default)]
@@ -47,6 +59,12 @@ pub(super) struct Told {
     wrong: usize,
     /// It plays a mission. Every other script goes on whatever went wrong.
     story: bool,
+    /// When the next word about the helicopter is due, and whether its crew saw the player last.
+    air_at: f64,
+    air_saw: bool,
+    /// There were stars in this step, and then none any more.
+    had_stars: bool,
+    lost_stars: bool,
 }
 
 impl Told {
@@ -74,6 +92,7 @@ impl Told {
             }
             self.step.clone_from(&tale.step);
             self.since = now;
+            (self.had_stars, self.lost_stars) = (false, false);
             if !self.step.mission.is_empty() {
                 println!("{now:7.1}  STEP {} of {} of {} begins", self.step.goal + 1, self.step.of, self.step.mission);
             }
@@ -90,6 +109,37 @@ impl Told {
             self.end = Some(e.won);
             println!("{now:7.1}  the lines were at most {:.0} s behind", std::mem::take(&mut self.behind));
         }
+    }
+
+    /// During a mission: every two seconds how far off the helicopter is, at once when its crew sees the player or no longer does, and
+    /// whenever the story asks for stars, above all when it has to put them back because the police lost the player.
+    pub fn air(&mut self, tale: &mut Tale, me: Vec3, stars: u8, now: f64) {
+        self.lost_stars |= self.had_stars && stars == 0;
+        self.had_stars |= stars > 0;
+        for s in tale.heat.read() {
+            let into = now - self.since;
+            if s.stars > 0 && std::mem::take(&mut self.lost_stars) {
+                println!("{now:7.1}  AIR {into:.1} s into the step the story puts {} stars back", s.stars);
+            } else {
+                println!("{now:7.1}  AIR {into:.1} s into the step the story asks for {} stars", s.stars);
+            }
+        }
+        let copter = tale.copter(me);
+        let sees = copter.is_some_and(|c| c.1.sees);
+        if self.step.mission.is_empty() || now < self.air_at && sees == self.air_saw || copter.is_none() && tale.air.0.is_none() {
+            self.air_saw = sees;
+            return;
+        }
+        (self.air_at, self.air_saw) = (now + 2.0, sees);
+        let called = if tale.air.0.is_some() { "called" } else { "not called" };
+        let Some((at, h)) = copter else {
+            println!("{now:7.1}  AIR {called}, none there, {stars} stars");
+            return;
+        };
+        let (across, up) = (flat(at).distance(flat(me)), at.y - me.y);
+        let light = if h.lit { format!("light {:.0} m off", h.beam.distance(me)) } else { "no light".into() };
+        let sight = if sees { "sees the player" } else { "does not see the player" };
+        println!("{now:7.1}  AIR {called}, {:.0} m off ({across:.0} across, {up:.0} up), {light}, {sight}, {stars} stars", at.distance(me));
     }
 
     /// Every second who of the story is on their feet near by and which way they look, for steps that must stay unseen;
@@ -299,6 +349,20 @@ impl Told {
                 Some(n) if boat.is_some() => steer(pilot::sail(n, to, number(3, 5.0), word(4) == "stop"), 150.0),
                 _ => Some(false),
             },
+            // On under way, and looks round at the helicopter until it is in the picture.
+            "air-unit" => {
+                if let Some(n) = now.as_ref().filter(|_| boat.is_some()) {
+                    hands.keys.extend(pilot::sail(n, to, 5.0, false).0);
+                }
+                let there = tale.copter(w.me.at).is_some_and(|(at, _)| {
+                    play.look(w, hands, at);
+                    let (way, ahead) = (at - w.view.eye, w.view.forward);
+                    let across = way.xz().length();
+                    // From a boat nobody looks up any further.
+                    across < 90.0 && way.y < across * 0.5 && way.xz().dot(ahead.xz().normalize_or_zero()) > across * 0.97
+                });
+                if there { Some(true) } else { (t > number(3, 20.0)).then_some(false) }
+            }
             "taxi" => now.map_or(Some(false), |n| {
                 // Not over those who cross in front of it, but nobody stops for soldiers who shoot.
                 let ahead = Vec2::new(n.yaw.sin(), n.yaw.cos());

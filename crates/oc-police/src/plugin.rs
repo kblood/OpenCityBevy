@@ -68,6 +68,7 @@ impl Plugin for PolicePlugin {
             .init_resource::<Police>()
             .init_resource::<wants::Watch>()
             .init_resource::<wants::NoStops>()
+            .init_resource::<wants::SendAir>()
             .init_resource::<wants::HandsOff>()
             .init_resource::<wants::Unseen>()
             .init_resource::<wants::StopLines>()
@@ -236,6 +237,8 @@ struct Police {
     /// Helicopters that came in this hunt, and when the next one may.
     helis: u32,
     heli_at: Option<f64>,
+    /// The one that a story called is there or on its way.
+    air_came: bool,
     /// Patrol boats that came in this hunt, and when the next one may.
     boats: u32,
     boat_at: Option<f64>,
@@ -294,6 +297,7 @@ impl Default for Police {
             next_block: 0.0,
             helis: 0,
             heli_at: None,
+            air_came: false,
             boats: 0,
             boat_at: None,
             alongside: false,

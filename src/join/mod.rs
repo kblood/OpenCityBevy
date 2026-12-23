@@ -106,6 +106,7 @@ impl Plugin for JoinPlugin {
                         talk::shots,
                         talk::reports,
                         talk::stars,
+                        talk::air_unit,
                         talk::cuffs,
                         talk::spikes,
                         talk::fires,

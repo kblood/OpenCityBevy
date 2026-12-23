@@ -10,7 +10,7 @@ use crate::{
     over_water, right,
     sight::{Eye, Sighting},
     wanted::OFFICER_CALL,
-    wants::{Helicopter, HitCar, PAD},
+    wants::{Helicopter, HitCar, PAD, SendAir},
     yaw_of,
 };
 use bevy::prelude::*;
@@ -27,6 +27,8 @@ const BESIDE: f32 = 3.0;
 const WRECK: f32 = 45.0;
 /// From the pad if nobody looks there; else it comes from this far outside.
 const FROM_AFAR: f32 = 340.0;
+/// One that a story calls comes from this far, and one that flies already is good enough within it.
+const FROM_NEAR: f32 = 200.0;
 const CRASH_REACH: f32 = 6.0;
 
 /// The helicopter's own state.
@@ -38,6 +40,8 @@ pub struct Pilot {
     pub look_at: f64,
     sweep: Sweep,
     gunner: Gunner,
+    /// A story called it.
+    called: bool,
     /// Whether the crew had the suspect in view a moment ago.
     had: bool,
     next_hail: f64,
@@ -71,11 +75,13 @@ pub fn helicopter(
     clock: Res<Clock>,
     town: Res<Town>,
     view: Option<Res<View>>,
+    asked: Res<SendAir>,
     mut police: ResMut<Police>,
     mut out: Out,
     mut helis: Query<(Entity, &mut Body, &mut Pilot, &mut Helicopter)>,
 ) {
     let p = &mut *police;
+    p.air_came &= asked.0.is_some();
     let Some(mark) = p.mark.clone() else { return };
     let (now, dt) = (clock.seconds, clock.dt);
     let here = flat(mark.at);
@@ -83,15 +89,36 @@ pub fn helicopter(
     let unseen = |q: Vec2| q.distance(here) > 70.0 && !in_picture(eye, forward, q, 600.0);
     let stars = if p.busted.is_some() { 0 } else { p.level.stars() };
     let pad = Vec3::new(PAD.0.x, town.solids.ground(PAD.0, 400.0, 0.0), PAD.0.y);
+    let call = asked.0.filter(|_| stars >= heli::FROM_STARS);
     let mut flying = false;
     for (it, mut body, mut pilot, mut shown) in &mut helis {
         let pilot = &mut *pilot;
         let was = pilot.heli.state;
-        let lead = p.level.last_known().filter(|_| stars > 0);
-        let task = lead.map(|lead| match p.level.area() {
+        if let Some(call) = call
+            && !p.air_came
+            && matches!(was, State::Flying | State::Landed)
+        {
+            let q = flat(body.at);
+            if pilot.heli.fit() && (q.distance(call.at) < FROM_NEAR || !unseen(q)) {
+                (p.air_came, pilot.called, pilot.next_report) = (true, true, now);
+            } else if unseen(q) {
+                // At the other end of the city: another one is nearer.
+                commands.entity(it).try_despawn();
+                continue;
+            }
+        }
+        // It came for the story and goes with it.
+        let over = pilot.called && asked.0.is_none();
+        pilot.heli.called = pilot.called && !over;
+        // Where the story sends it, until its crew sees for itself.
+        let sent = call.filter(|_| pilot.called);
+        let sent = sent.map(|c| Task::Follow { at: Vec3::new(c.at.x, roof(&town, c.at), c.at.y), velocity: c.velocity });
+        let lead = p.level.last_known().filter(|_| stars > 0 && !over);
+        let task = lead.map(|lead| match (p.level.area(), sent) {
             _ if p.level.identified() => Task::Follow { at: mark.at, velocity: mark.velocity },
+            (_, Some(sent)) => sent,
             // Just gone: the light stays there for a moment.
-            Some((_, reach)) if !pilot.eye.knows => {
+            (Some((_, reach)), _) if !pilot.eye.knows => {
                 let mut dice = p.dice;
                 let from = (flat(lead), p.level.heading());
                 let (at, yaw) = pilot.sweep.step(dt, &p.roads, flat(body.at), from, reach, |n| dice.roll() as usize % n);
@@ -104,7 +131,8 @@ pub fn helicopter(
         let h = pilot.heli;
         *body = Body { at: h.at, yaw: h.yaw, velocity: h.velocity, half: body.half };
         let (turns, wreck) = (matches!(h.state, State::Flying | State::Falling(_)), matches!(h.state, State::Down(_)));
-        shown.set_if_neq(Helicopter { beam: h.beam, lit: h.lit, pitch: h.pitch, roll: h.roll, turns, wreck });
+        let sees = h.works() && pilot.clear && pilot.eye.knows;
+        shown.set_if_neq(Helicopter { beam: h.beam, lit: h.lit, pitch: h.pitch, roll: h.roll, turns, wreck, sees });
         flying |= matches!(h.state, State::Flying | State::Landed);
         smoke(pilot, &mut out, now);
         match h.state {
@@ -120,26 +148,36 @@ pub fn helicopter(
         }
     }
     // One at a time, and only so many in a hunt.
-    if stars < heli::FROM_STARS || flying || p.helis >= heli::PER_HUNT || p.level.last_known().is_none() {
+    let called = call.is_some() && !p.air_came;
+    if stars < heli::FROM_STARS || flying || !called && (p.helis >= heli::PER_HUNT || p.level.last_known().is_none()) {
         p.heli_at = None;
         return;
     }
-    if p.heli_at.is_none() {
-        out.radio("Air unit requested.");
+    if !called {
+        if p.heli_at.is_none() {
+            out.radio("Air unit requested.");
+        }
+        let due = *p.heli_at.get_or_insert(now + if p.helis == 0 { heli::CALL } else { heli::AGAIN });
+        if now < due {
+            return;
+        }
     }
-    let due = *p.heli_at.get_or_insert(now + if p.helis == 0 { heli::CALL } else { heli::AGAIN });
-    if now < due {
-        return;
-    }
-    let h = if unseen(PAD.0) {
+    let mut h = if !called && unseen(PAD.0) {
         Heli::on_pad(pad, PAD.1)
     } else {
         // Behind the player's back, far outside.
         let from = yaw_of(-flat(forward)) + p.dice.between(-0.5, 0.5);
-        let q = here + ahead(from) * FROM_AFAR;
+        let q = here + ahead(from) * if called { FROM_NEAR } else { FROM_AFAR };
         Heli::new(Vec3::new(q.x, roof(&town, q).max(heli::ALTITUDE) + 25.0, q.y), from + std::f32::consts::PI)
     };
-    (p.helis, p.heli_at) = (p.helis + 1, None);
+    p.heli_at = None;
+    if called {
+        // It has been under way for a while, and is not one of those that a hunt has anyway.
+        let way = ahead(h.yaw) * 30.0;
+        (p.air_came, h.velocity) = (true, Vec3::new(way.x, 0.0, way.y));
+    } else {
+        p.helis += 1;
+    }
     let body = Body { at: h.at, yaw: h.yaw, velocity: Vec3::ZERO, half: Vec3::new(0.9, 1.4, 4.0) };
     let pilot = Pilot {
         heli: h,
@@ -148,6 +186,7 @@ pub fn helicopter(
         look_at: 0.0,
         sweep: Sweep::default(),
         gunner: Gunner::default(),
+        called,
         had: false,
         next_hail: 0.0,
         next_report: 0.0,
