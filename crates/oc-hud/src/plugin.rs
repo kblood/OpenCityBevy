@@ -318,6 +318,9 @@ fn input(
     }
     if orders.title.0 && ready && hud.pages.open().is_none() {
         hud.pages.show(Page::Title);
+    } else if !orders.title.0 && hud.pages.open() == Some(Page::Title) {
+        // Whoever wrote that the title is over, as a script does, closes its page too.
+        hud.pages.close_all();
     }
     if orders.photo.on && ready && !orders.title.0 {
         let photo = aim_photo(hud, &hands, &settings, dt);

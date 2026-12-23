@@ -380,7 +380,12 @@ impl Told {
                     !p.dead && p.seated.is_none() && (0.0..9.0).contains(&along) && (off - ahead * along).length() < 2.0
                 };
                 if craft.is_none() && number(4, 5.0) < 10.0 && w.people.iter().any(crosses) {
-                    return steer((vec![KeyCode::Space], false), 90.0);
+                    // The horn now and then, or somebody who stands about there would keep it for ever.
+                    let mut keys = vec![KeyCode::Space];
+                    if t % 3.0 > 2.8 {
+                        keys.push(KeyCode::KeyH);
+                    }
+                    return steer((keys, false), 90.0);
                 }
                 steer(pilot::taxi(craft.is_some(), &n, to, number(3, 4.0), number(4, 5.0)), 90.0)
             }),
