@@ -67,6 +67,7 @@ impl Gl for Nothing {
     fn texture(&mut self, _: u16, _: u8, _: u16, _: &[u16]) {}
     fn vertices(&mut self, _: Vec<Vertex>) {}
     fn repaint(&mut self, _: u32, _: &[[u8; 4]]) {}
+    fn replace(&mut self, _: u32, _: &[Vertex]) {}
     fn begin(&mut self, _: &Matrix, _: &Matrix, _: &Fog) {}
     fn depth(&mut self, _: bool) {}
     fn skin(&mut self, _: u16) {}
@@ -118,6 +119,9 @@ impl<G: Card> Gl for Watch<G> {
     fn repaint(&mut self, first: u32, colours: &[[u8; 4]]) {
         self.note([12, first].into_iter().chain(colours.iter().map(|c| u32::from_be_bytes(*c))));
         self.card.repaint(first, colours);
+    }
+    fn replace(&mut self, first: u32, with: &[Vertex]) {
+        self.card.replace(first, with);
     }
     fn begin(&mut self, projection: &Matrix, view: &Matrix, fog: &Fog) {
         let [r, g, b] = fog.colour.map(|c| c as u32);

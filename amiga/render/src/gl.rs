@@ -25,6 +25,8 @@ pub trait Gl {
     fn vertices(&mut self, all: Vec<Vertex>);
     /// New colours for the quads from number `first` on, one for all four corners of each.
     fn repaint(&mut self, first: u32, colours: &[[u8; 4]]);
+    /// Other corners for the quads from number `first` on.
+    fn replace(&mut self, first: u32, with: &[Vertex]);
     /// Wipes the picture with the colour of the fog, and the depth.
     fn begin(&mut self, projection: &Matrix, view: &Matrix, fog: &Fog);
     /// The ground is painted bottom to top without depth, everything else with it.
@@ -90,7 +92,6 @@ struct Side {
 /// One face of a model, in the model's own 1/256 metre.
 #[derive(Clone, Copy)]
 struct Face {
-    quad: u32,
     /// As with [`Side`], of the largest face of the same hull.
     size: Fx,
     /// Outwards, at most 4096 long along each axis, and how far out along it the face lies.
@@ -98,7 +99,7 @@ struct Face {
     out: i32,
 }
 impl Face {
-    fn new(quad: u32, p: [[i32; 3]; 4]) -> Face {
+    fn new(p: [[i32; 3]; 4]) -> Face {
         // The product of the diagonals: twice the area, and right for faces that narrow towards one end too. The other way round than
         // usual, because right, up and ahead are a left-handed set.
         let line = |a: [i32; 3], b: [i32; 3]| [0, 1, 2].map(|k| (b[k] - a[k]) as i64);
@@ -107,7 +108,7 @@ impl Face {
         let most = n.iter().map(|n| n.abs()).max().unwrap_or(0).max(1);
         let normal = n.map(|n| (n * 4096 / most) as i32);
         let area = (n.iter().map(|n| (n * n) as u64).sum::<u64>()).isqrt() / 2;
-        Face { quad, size: (area.isqrt() as i32) << 8, normal, out: (0..3).map(|k| normal[k] * p[0][k]).sum() }
+        Face { size: (area.isqrt() as i32) << 8, normal, out: (0..3).map(|k| normal[k] * p[0][k]).sum() }
     }
     /// Whether it turns its front to an eye there.
     fn towards(&self, eye: [i32; 3]) -> bool {
@@ -145,6 +146,11 @@ fn dress(city: &City, night: bool, id: u16, (texture, material): (u8, u8), level
     }
 }
 
+/// So many quads are kept for the models of cars and people. One is made in a colour when it is first seen in it: all of them in
+/// all colours would take 3 MB. A picture begins with at least `SPARE` of them free.
+const ROOM: usize = 4096;
+const SPARE: usize = 2048;
+
 /// How many quads the city makes, or a few more: an array that grows step by step would take twice the memory in the end.
 fn quads(city: &City, materials: usize) -> usize {
     let solid = |s: &Solid| {
@@ -152,10 +158,9 @@ fn quads(city: &City, materials: usize) -> usize {
         let walls = (s.faces & (WEST | EAST | NORTH | SOUTH)).count_ones() << split as u32;
         (walls + (s.faces & (TOP | BOTTOM)).count_ones()) as usize
     };
-    let model = |m: &Mover| MODELS.get(m.kind as usize).map_or(0, |m| m.hulls.len() * 5 + m.patches.len());
     let solids = city.objects.iter().flat_map(|o| &city.solids[o.first as usize..][..o.count as usize]).map(solid).sum::<usize>();
     let grounds = city.groups.iter().map(|g| g.count as usize).sum::<usize>();
-    grounds + solids + materials * 8 + city.movers.iter().map(model).sum::<usize>() + 32
+    grounds + solids + materials * 8 + ROOM + 32
 }
 
 /// The city as the library sees it.
@@ -173,11 +178,16 @@ pub struct Scene {
     /// The movers that nothing hides.
     seen: Vec<u16>,
     horizon: Horizon,
-    /// First vertex and count of each model in each colour.
+    /// First vertex and count of each model in each colour; none of those that are not there now.
     movers: Vec<(u32, u32)>,
-    /// The faces of the models, in the order of the quads from `models` on.
+    /// The faces of the models, the same in every colour, and where those of each begin; one more at the end.
     faces: Vec<Face>,
+    kinds: [u32; MODELS.len() + 1],
+    /// The first quad of the room for models, and how much of it is taken.
     models: u32,
+    taken: usize,
+    /// A model on its way there.
+    fresh: Vec<Vertex>,
     /// Those of one mover that are seen.
     shown: Vec<u32>,
     materials: usize,
@@ -336,8 +346,7 @@ impl Scene {
             }
         }
         objects.push(sides.len() as u32);
-        // Every model in every colour it is used in: `city.movers` must hold each pair once when the scene is made. Boxes and
-        // puffs are there in all colours.
+        // Boxes and puffs are there in all colours, models as they are needed.
         let materials = look.rgb.len();
         let mut movers = vec![(0, 0); (PUFF as usize + 1) * materials];
         for kind in [BOX, PUFF] {
@@ -351,14 +360,13 @@ impl Scene {
                 movers[kind as usize * materials + material] = (first, b.all.len() as u32 - first);
             }
         }
-        let (models, mut faces) = (b.all.len() as u32 / 4, Vec::new());
-        for m in &city.movers {
-            let slot = m.kind as usize * materials + m.material as usize;
-            if movers[slot].1 == 0 {
-                let first = b.all.len() as u32;
-                b.model(m.kind, m.material, &mut faces);
-                movers[slot] = (first, b.all.len() as u32 - first);
-            }
+        let models = b.all.len() as u32 / 4;
+        b.all.resize(b.all.len() + ROOM * 4, Vertex { place: [0; 3], uv: [0; 2], rgba: [0; 4] });
+        b.paints.resize(b.paints.len() + ROOM, [NONE, LIT]);
+        let (mut faces, mut kinds) = (Vec::new(), [0; MODELS.len() + 1]);
+        for (kind, end) in kinds[1..].iter_mut().enumerate() {
+            add_faces(kind, &mut faces);
+            *end = faces.len() as u32;
         }
         // The sky: one band for each of its colours, a slope of 1 high in all, the last one going on.
         let sky = b.all.len() as u32;
@@ -385,7 +393,10 @@ impl Scene {
             horizon: Horizon::default(),
             movers,
             faces,
+            kinds,
             models,
+            taken: 0,
+            fresh: Vec::new(),
             shown: Vec::new(),
             materials,
             haze,
@@ -431,8 +442,43 @@ impl Scene {
         self.turned >= steps
     }
 
+    /// Makes a model in a colour, unless it is there. Nothing of the same picture is overwritten, for the library may read late.
+    fn make(&mut self, look: &Look, m: &Mover, gl: &mut impl Gl) {
+        let slot = m.kind as usize * self.materials + m.material as usize;
+        if self.movers[slot].1 != 0 {
+            return;
+        }
+        let quads = (self.kinds[m.kind as usize + 1] - self.kinds[m.kind as usize]) as usize;
+        if self.taken + quads > ROOM {
+            // More than `SPARE` in one picture: better a wrong colour in it than a stop.
+            self.forget_models();
+        }
+        let first = self.models as usize + self.taken;
+        self.taken += quads;
+        self.fresh.clear();
+        let mut paints = self.paints[first..].iter_mut();
+        each_face(m.kind as usize, &mut |p, material, light| {
+            let paint = [if material == OWN { m.material } else { material }, LIT + light];
+            if let Some(p) = paints.next() {
+                *p = paint;
+            }
+            let rgba = shade(look, self.night, paint);
+            self.fresh.extend(p.map(|p| Vertex { place: p.map(|v| float_bits(v << 8, 16)), uv: [float_bits(0, 16); 2], rgba }));
+        });
+        gl.replace(first as u32, &self.fresh);
+        self.movers[slot] = (first as u32 * 4, quads as u32 * 4);
+    }
+
+    fn forget_models(&mut self) {
+        self.taken = 0;
+        self.movers[..MODELS.len() * self.materials].fill((0, 0));
+    }
+
     /// One picture. The front half has already found the movers; chunks are found the same way.
     pub fn draw(&mut self, city: &City, view: &View, front: &Front, sines: &Sines, over: Option<&mut Overlay>, gl: &mut impl Gl) {
+        if self.taken + SPARE > ROOM {
+            self.forget_models();
+        }
         gl.begin(&projection(view), &camera(view), &Fog::of(view.under.unwrap_or(self.haze), view));
         gl.depth(false);
         gl.skin(WHITE);
@@ -467,6 +513,7 @@ impl Scene {
         // Nearest first: the depth test then saves texturing what they cover, and the horizon knows what hides the next.
         let e = view.eye.at;
         let eye = [-e.x, e.x, -e.z, e.z, e.y, -e.y];
+        let look = &city.looks[self.night as usize];
         self.horizon.clear();
         self.seen.clear();
         for &item in &front.items {
@@ -496,6 +543,9 @@ impl Scene {
                     let r = radius << 8;
                     if !self.horizon.hides(view, [m.x - r, m.z - r, m.x + r, m.z + r], m.y + (height << 8)) {
                         self.seen.push(i);
+                        if (m.kind as usize) < MODELS.len() {
+                            self.make(look, m, gl);
+                        }
                     }
                 }
             }
@@ -522,8 +572,8 @@ impl Scene {
             // Half as strict as with houses, or people far off would lose their shirts before their legs.
             let least = mul_dir(x.abs().max(z.abs()), tiny / 2);
             self.shown.clear();
-            let faces = &self.faces[(first / 4 - self.models) as usize..][..count as usize / 4];
-            self.shown.extend(faces.iter().filter(|f| f.size >= least && f.towards(eye)).map(|f| f.quad));
+            let faces = &self.faces[self.kinds[m.kind as usize] as usize..][..count as usize / 4];
+            self.shown.extend((first / 4..).zip(faces).filter(|(_, f)| f.size >= least && f.towards(eye)).map(|(quad, _)| quad));
             if self.shown.is_empty() {
                 continue;
             }
@@ -664,41 +714,40 @@ impl Builder<'_> {
             }
         }
     }
+}
 
-    fn model(&mut self, kind: u8, own: u8, faces: &mut Vec<Face>) {
-        let model = &MODELS[kind as usize];
-        let pick = |m: u8| if m == OWN { own } else { m };
-        let quad = |b: &mut Self, faces: &mut Vec<Face>, p: [(i32, i32, i32); 4], material: u8, light: u8| {
-            faces.push(Face::new(b.all.len() as u32 / 4, p.map(|(x, y, z)| [x, y, z])));
-            let c = b.colour(Some(pick(material)), LIT + light);
-            for (x, y, z) in p {
-                b.push(V3 { x: x << 8, y: y << 8, z: z << 8 }, (0, 0), c);
-            }
-        };
-        // One goes behind people and cars most of the time, so their backs are the bright side.
-        const SIDES: [u8; 5] = [2, 1, 1, 2, 0];
-        for h in model.hulls {
-            let (b, t) = (h.bottom, h.top);
-            let c = [
-                (b[0], h.y0, b[1]),
-                (b[2], h.y0, b[1]),
-                (b[2], h.y0, b[3]),
-                (b[0], h.y0, b[3]),
-                (t[0], h.y1, t[1]),
-                (t[2], h.y1, t[1]),
-                (t[2], h.y1, t[3]),
-                (t[0], h.y1, t[3]),
-            ];
-            for (i, q) in [[3, 0, 4, 7], [1, 2, 6, 5], [0, 1, 5, 4], [2, 3, 7, 6], [4, 5, 6, 7]].into_iter().enumerate() {
-                quad(self, faces, q.map(|k: usize| c[k]), h.materials[i], SIDES[i]);
-            }
-            let hull = faces.len() - 5..;
-            let most = faces[hull.clone()].iter().map(|f| f.size).max().unwrap_or(0);
-            faces[hull].iter_mut().for_each(|f| f.size = most);
+/// The faces of a model with their materials and lights, those of a hull five by five and the patches after them.
+fn each_face(kind: usize, to: &mut dyn FnMut([[i32; 3]; 4], u8, u8)) {
+    let model = &MODELS[kind];
+    // One goes behind people and cars most of the time, so their backs are the bright side.
+    const SIDES: [u8; 5] = [2, 1, 1, 2, 0];
+    for h in model.hulls {
+        let (b, t) = (h.bottom, h.top);
+        let c = [
+            [b[0], h.y0, b[1]],
+            [b[2], h.y0, b[1]],
+            [b[2], h.y0, b[3]],
+            [b[0], h.y0, b[3]],
+            [t[0], h.y1, t[1]],
+            [t[2], h.y1, t[1]],
+            [t[2], h.y1, t[3]],
+            [t[0], h.y1, t[3]],
+        ];
+        for (i, q) in [[3, 0, 4, 7], [1, 2, 6, 5], [0, 1, 5, 4], [2, 3, 7, 6], [4, 5, 6, 7]].into_iter().enumerate() {
+            to(q.map(|k: usize| c[k]), h.materials[i], SIDES[i]);
         }
-        for p in model.patches {
-            quad(self, faces, p.corners(&model.hulls[0]), p.material, SIDES[p.side as usize]);
-        }
+    }
+    for p in model.patches {
+        to(p.corners(&model.hulls[0]).map(|(x, y, z)| [x, y, z]), p.material, SIDES[p.side as usize]);
+    }
+}
+
+fn add_faces(kind: usize, faces: &mut Vec<Face>) {
+    let start = faces.len();
+    each_face(kind, &mut |p, _, _| faces.push(Face::new(p)));
+    for hull in faces[start..][..MODELS[kind].hulls.len() * 5].chunks_exact_mut(5) {
+        let most = hull.iter().map(|f| f.size).max().unwrap_or(0);
+        hull.iter_mut().for_each(|f| f.size = most);
     }
 }
 

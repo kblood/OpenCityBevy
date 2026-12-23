@@ -17,20 +17,57 @@ struct Counted;
 static HELD: AtomicUsize = AtomicUsize::new(0);
 static MOST: AtomicUsize = AtomicUsize::new(0);
 static CALLS: AtomicUsize = AtomicUsize::new(0);
+impl Counted {
+    fn add(p: *mut u8, size: usize) {
+        MOST.fetch_max(HELD.fetch_add(size, Relaxed) + size, Relaxed);
+        CALLS.fetch_add(1, Relaxed);
+        #[cfg(feature = "spans")]
+        crate::heap::add(size);
+        #[cfg(all(feature = "spans", windows, target_arch = "x86_64"))]
+        crate::holders::add(p, size);
+        let _ = p;
+    }
+    fn gone(p: *mut u8, size: usize) {
+        HELD.fetch_sub(size, Relaxed);
+        #[cfg(feature = "spans")]
+        crate::heap::gone(size);
+        #[cfg(all(feature = "spans", windows, target_arch = "x86_64"))]
+        crate::holders::gone(p, size);
+        let _ = p;
+    }
+}
 unsafe impl GlobalAlloc for Counted {
     unsafe fn alloc(&self, l: Layout) -> *mut u8 {
-        MOST.fetch_max(HELD.fetch_add(l.size(), Relaxed) + l.size(), Relaxed);
-        CALLS.fetch_add(1, Relaxed);
         let p = unsafe { System.alloc(l) };
-        #[cfg(all(feature = "spans", windows, target_arch = "x86_64"))]
-        crate::holders::add(p, l.size());
+        Self::add(p, l.size());
+        p
+    }
+    unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
+        let p = unsafe { System.alloc_zeroed(l) };
+        Self::add(p, l.size());
         p
     }
     unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
-        HELD.fetch_sub(l.size(), Relaxed);
+        Self::gone(p, l.size());
+        unsafe { System.dealloc(p, l) }
+    }
+    /// The system's own may leave the block where it is.
+    unsafe fn realloc(&self, p: *mut u8, l: Layout, new: usize) -> *mut u8 {
+        // Counted as if both were there for a moment, which is so when the block moves.
         #[cfg(all(feature = "spans", windows, target_arch = "x86_64"))]
         crate::holders::gone(p, l.size());
-        unsafe { System.dealloc(p, l) }
+        let q = unsafe { System.realloc(p, l, new) };
+        if q.is_null() {
+            return q;
+        }
+        #[cfg(feature = "spans")]
+        crate::heap::moved(l.size(), new);
+        #[cfg(all(feature = "spans", windows, target_arch = "x86_64"))]
+        crate::holders::add(q, new);
+        MOST.fetch_max(HELD.fetch_add(new, Relaxed) + new, Relaxed);
+        HELD.fetch_sub(l.size(), Relaxed);
+        CALLS.fetch_add(1, Relaxed);
+        q
     }
 }
 #[global_allocator]
@@ -39,6 +76,12 @@ static MEMORY: Counted = Counted;
 /// Bytes the program holds, and the most it ever held.
 pub fn held() -> (usize, usize) {
     (HELD.load(Relaxed), MOST.load(Relaxed))
+}
+
+/// At the very start of a program: with `HOLDERS=0,900` everything held at picture 900 is told, not only what came later.
+#[cfg(all(feature = "spans", windows, target_arch = "x86_64"))]
+pub fn begin() {
+    crate::holders::frame(0);
 }
 
 #[derive(Resource)]

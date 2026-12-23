@@ -71,6 +71,8 @@ fn main() -> ExitCode {
         // Threads get 256 KB there; those that load the city go deep. No other thread is there yet.
         unsafe { std::env::set_var("RUST_MIN_STACK", "2097152") };
     }
+    #[cfg(all(feature = "spans", windows, target_arch = "x86_64"))]
+    bevy::measure::begin();
     #[cfg(feature = "spans")]
     if flag("--spans") {
         bevy::spans::begin();
@@ -98,6 +100,7 @@ fn main() -> ExitCode {
         every: number("--every", 2.0) as f64,
         out: value("--out").map(PathBuf::from),
         steps: value("--steps").unwrap_or("").split(',').filter_map(|n| n.parse().ok()).collect(),
+        own: flag("--play"),
         typed: flag("--type"),
     };
     let mut picture = match draw::Picture::new(settings) {
@@ -132,7 +135,8 @@ fn main() -> ExitCode {
     // A counted frame can take minutes.
     let counting = value("--steps").map_or(0, |s| s.split(',').count()) as f32 * 200.0;
     if low {
-        plain::OWN.store(flag("--play"), std::sync::atomic::Ordering::Relaxed);
+        // With a time to end at, the rule that ends the game stays.
+        plain::OWN.store(flag("--play") && value("--seconds").is_none(), std::sync::atomic::Ordering::Relaxed);
         bevy::ecs::schedule::leave_out(plain::out);
     }
     let mut app = App::new();
@@ -235,6 +239,7 @@ fn main() -> ExitCode {
         app.add_systems(Last, progress::tell.before(progress::watch));
     }
     progress::mark(&mut app);
+    app.add_systems(Last, plain::forget.run_if(resource_exists::<Town>));
     app.insert_resource(picture).add_systems(PostUpdate, gather::dress).add_systems(Last, draw::draw);
     #[cfg(feature = "spans")]
     if flag("--weigh") {

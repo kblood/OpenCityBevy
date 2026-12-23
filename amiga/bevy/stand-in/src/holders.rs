@@ -1,5 +1,5 @@
 //! Who holds the memory. With `HOLDERS=600,18000` in the environment it notes at picture 600 what is held, and tells at picture 18000
-//! by whom the rest was asked for that is held by then. Only for a PC with Windows, only with the feature `spans`.
+//! by whom the rest was asked for that is held by then. `HOLDERS_MB=78` tells it as soon as so much is held. Only for a PC with Windows, only with the feature `spans`.
 use crate::steps::Names;
 use std::{
     alloc::{GlobalAlloc, Layout, System},
@@ -7,7 +7,7 @@ use std::{
     ffi::c_void,
     sync::{
         Mutex,
-        atomic::{AtomicBool, Ordering::Relaxed},
+        atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed},
     },
 };
 
@@ -25,6 +25,8 @@ struct Slot {
 }
 struct Table(*mut Slot);
 unsafe impl Send for Table {}
+/// So many bytes held are told at once.
+static LIMIT: AtomicUsize = AtomicUsize::new(usize::MAX);
 static ON: AtomicBool = AtomicBool::new(false);
 static TABLE: Mutex<Table> = Mutex::new(Table(std::ptr::null_mut()));
 
@@ -50,6 +52,10 @@ pub fn add(at: *mut u8, size: usize) {
             i = (i + 1) % SLOTS;
         }
         *table.0.add(i) = Slot { at: at as usize, size, stack };
+    }
+    drop(table);
+    if crate::measure::held().0 > LIMIT.load(Relaxed) && ON.swap(false, Relaxed) {
+        tell(0, 0);
     }
 }
 
@@ -79,12 +85,16 @@ pub fn frame(n: u32) {
         // What is held already is not in the table, so all in it is new.
         let table = unsafe { System.alloc_zeroed(Layout::array::<Slot>(SLOTS).unwrap()) };
         TABLE.lock().unwrap().0 = table.cast();
+        let limit = std::env::var("HOLDERS_MB").ok().and_then(|n| n.parse::<usize>().ok());
+        LIMIT.store(limit.map_or(usize::MAX, |n| n << 20), Relaxed);
         ON.store(true, Relaxed);
     }
-    if n != to || to == 0 {
-        return;
+    if n == to && to != 0 && ON.swap(false, Relaxed) {
+        tell(from, to);
     }
-    ON.store(false, Relaxed);
+}
+
+fn tell(from: u32, to: u32) {
     let table = TABLE.lock().unwrap();
     let mut by: HashMap<[usize; DEEP], (usize, usize)> = HashMap::new();
     for i in 0..SLOTS {

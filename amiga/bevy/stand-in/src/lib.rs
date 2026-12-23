@@ -10,6 +10,8 @@ pub use real::*;
 pub mod audio;
 #[cfg(feature = "scene")]
 pub mod core_pipeline;
+#[cfg(feature = "spans")]
+pub mod heap;
 #[cfg(all(feature = "spans", windows, target_arch = "x86_64"))]
 mod holders;
 #[cfg(feature = "measure")]

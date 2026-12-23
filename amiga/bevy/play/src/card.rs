@@ -1,7 +1,7 @@
 //! The picture on the screen of an Amiga: drawn by a 3D card through minigl.library, or by the processor if there is none.
 //! Keys and mouse come from the same window.
 
-use crate::{draw::every_model, hands};
+use crate::hands;
 use oc_amiga_render::{
     city::City,
     fixed::Sines,
@@ -23,12 +23,9 @@ pub struct Card {
 }
 
 impl Card {
-    pub fn open([width, height]: [i32; 2], city: &mut City) -> Result<Card, String> {
+    pub fn open([width, height]: [i32; 2], city: &City) -> Result<Card, String> {
         let mut gl = MiniGl::open(&Wish { width, height, depth: 16, way: Way::Ours, window: false, wait: 0, input: true })?;
-        let all = every_model(city);
-        let now = std::mem::replace(&mut city.movers, all);
         let scene = Scene::new(city, false, &mut gl);
-        city.movers = now;
         Ok(Card { scene, gl, new: true })
     }
 

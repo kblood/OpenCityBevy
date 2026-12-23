@@ -106,6 +106,8 @@ pub fn watch(
     if new > 0 && since > 5.0 {
         let each = since * 1000.0 / new as f32;
         p.say(&format!("{frames} pictures, {each:.0} ms each, {}; {:.1} MB", picture.lately(new), held().0 as f32 / 1048576.0));
+        #[cfg(feature = "spans")]
+        p.say(&bevy::heap::tell());
         p.last = (frames, Instant::now());
     }
 }

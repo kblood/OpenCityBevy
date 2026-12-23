@@ -109,6 +109,9 @@ impl Gl for Plain {
             quad.iter_mut().for_each(|v| v.rgba = *c);
         }
     }
+    fn replace(&mut self, first: u32, with: &[Vertex]) {
+        self.all[first as usize * 4..][..with.len()].copy_from_slice(with);
+    }
     fn begin(&mut self, projection: &Matrix, view: &Matrix, fog: &Fog) {
         (self.projection, self.view) = (projection.map(f32::from_bits), view.map(f32::from_bits));
         self.fog = (fog.colour.map(|c| c as f32 / 255.0), f32::from_bits(fog.start), f32::from_bits(fog.end));

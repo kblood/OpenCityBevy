@@ -104,6 +104,9 @@ impl Gl for Counter {
         self.all = all;
     }
     fn repaint(&mut self, _: u32, _: &[[u8; 4]]) {}
+    fn replace(&mut self, first: u32, with: &[Vertex]) {
+        self.all[first as usize * 4..][..with.len()].copy_from_slice(with);
+    }
     fn begin(&mut self, projection: &Matrix, view: &Matrix, _: &Fog) {
         (self.projection, self.view) = (floats(projection), floats(view));
         self.buffer = vec![f32::MAX; (self.size.0 * self.size.1) as usize];
@@ -224,6 +227,7 @@ impl Gl for Nothing {
     fn texture(&mut self, _: u16, _: u8, _: u16, _: &[u16]) {}
     fn vertices(&mut self, _: Vec<Vertex>) {}
     fn repaint(&mut self, _: u32, _: &[[u8; 4]]) {}
+    fn replace(&mut self, _: u32, _: &[Vertex]) {}
     fn begin(&mut self, _: &Matrix, _: &Matrix, _: &Fog) {}
     fn depth(&mut self, _: bool) {}
     fn skin(&mut self, _: u16) {}

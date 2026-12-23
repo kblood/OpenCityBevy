@@ -218,7 +218,12 @@ impl<'a> Reader<'a> {
         Ok((self.u16()? as i16 as i32) << 12)
     }
     fn many<T>(&mut self, n: usize, mut one: impl FnMut(&mut Self) -> Result<T, Fault>) -> Result<Vec<T>, Fault> {
-        (0..n).map(|_| one(self)).collect()
+        // With its size from the start nothing is left over at the end.
+        let mut all = Vec::with_capacity(n);
+        for _ in 0..n {
+            all.push(one(self)?);
+        }
+        Ok(all)
     }
 }
 

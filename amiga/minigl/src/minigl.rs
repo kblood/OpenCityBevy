@@ -634,6 +634,9 @@ impl Gl for MiniGl {
             quad.iter_mut().for_each(|v| v.rgba = *c);
         }
     }
+    fn replace(&mut self, first: u32, with: &[Vertex]) {
+        self.vertices[first as usize * 4..][..with.len()].copy_from_slice(with);
+    }
 
     fn begin(&mut self, projection: &Matrix, view: &Matrix, fog: &Fog) {
         self.sent = [0; 2];

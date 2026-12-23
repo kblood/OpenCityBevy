@@ -4,7 +4,7 @@ OPENCITY FOR THE AMIGA - HOW TO START
 What it needs
 -------------
   BigMig (the Amiga core with the 3D card), AmigaOS 3.1 or later
-  160 MB of free memory, 60 MB of it in one piece
+  180 MB of free memory, 60 MB of it in one piece
   minigl.library 29 and Warp3D 4 with the driver of the card
   lowlevel.library 40, only for a joystick or pad
 None of these are in this package.

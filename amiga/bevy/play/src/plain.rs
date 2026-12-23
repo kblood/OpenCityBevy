@@ -3,6 +3,7 @@
 
 use bevy::prelude::*;
 use oc_air::plugin::Hangar;
+use oc_contract::Town;
 use oc_water::plugin::Yard;
 use std::sync::{
     Arc,
@@ -39,5 +40,21 @@ pub fn strip(world: &mut World) {
             kind.skin = Vec::new();
             kind.model.parts.iter_mut().for_each(|p| p.vertices = Vec::new());
         }
+    }
+}
+
+/// The boxes of the houses as they were exported, 12 MB: the walls and the maps are made of them in the first turn of a new city,
+/// and nobody looks at them again.
+pub fn forget(mut town: ResMut<Town>, mut turns: Local<u32>) {
+    if town.is_changed() {
+        *turns = 0;
+    }
+    *turns = turns.saturating_add(1);
+    // While somebody still holds the city it is tried again.
+    if (4..u32::MAX).contains(&*turns)
+        && let Some(city) = Arc::get_mut(&mut town.bypass_change_detection().city)
+    {
+        city.tiles.iter_mut().for_each(|t| t.boxes = Vec::new());
+        *turns = u32::MAX;
     }
 }

@@ -8,11 +8,10 @@ use crate::{
 };
 use bevy::{measure::held, prelude::*, time::TimeUpdateStrategy};
 use oc_amiga_render::{
-    city::{City, Mover},
+    city::City,
     fixed::{Reciprocals, Sines},
     front::{Detail, Eye, Front, View as Sight, Work},
     gl::Scene,
-    models::KINDS,
     overlay::{Dots, Overlay},
     soft::{Format, Paint, Soft},
 };
@@ -49,6 +48,8 @@ pub struct Settings {
     pub every: f64,
     pub out: Option<PathBuf>,
     pub steps: Vec<usize>,
+    /// Somebody plays, and nobody measures.
+    pub own: bool,
     /// Somebody's keys are typed: pictures are kept by what was drawn and not by the game's clock.
     pub typed: bool,
 }
@@ -123,14 +124,6 @@ unsafe impl Send for Picture {}
 #[cfg(target_os = "amigaos")]
 unsafe impl Sync for Picture {}
 
-/// Every model in every colour, as the 3D library's side wants to know them beforehand.
-pub fn every_model(city: &City) -> Vec<Mover> {
-    let materials = city.looks[0].rgb.len() as u8;
-    (0..KINDS)
-        .flat_map(|kind| (0..materials).map(move |material| Mover { x: 0, z: 0, y: 0, yaw: 0, kind, material, size: [0; 3] }))
-        .collect()
-}
-
 impl Picture {
     /// The window with the keys and the mouse.
     #[cfg(target_os = "amigaos")]
@@ -164,7 +157,7 @@ impl Picture {
         let card = if settings.soft || settings.deep {
             None
         } else {
-            match crate::card::Card::open(settings.size.into(), &mut city) {
+            match crate::card::Card::open(settings.size.into(), &city) {
                 Ok(card) => Some(Canvas::Card(Box::new(card))),
                 Err(e) => {
                     oc_minigl::stage::step(&format!("no 3D library: {e}"));
@@ -187,7 +180,6 @@ impl Picture {
         let own = held().0 - before;
         let mut scenes = Vec::new();
         if !carded && settings.out.is_some() {
-            city.movers = every_model(&city);
             scenes.extend([false, true].map(|night| Scene::new(&city, night, &mut GlCount::default())));
         }
         city.movers.clear();
@@ -447,7 +439,10 @@ impl Picture {
         } else if p.begun {
             let times = [rules, gathered, drawn - fill, fill, painted, laid].map(|d| d.as_secs_f32() * 1000.0);
             p.overlay.tiles(|_, _, _, dots| tiles = [tiles[0] + 1, tiles[1] + matches!(dots, Dots::New(_)) as u32]);
-            p.tale.frame(Frame { times, work, movers: p.city.movers.len() as u32, tiles, covered: p.overlay.covered(), card_times });
+            // A card needs no runs of dots, and to make them only for this row costs it two milliseconds.
+            let carded = cfg!(target_os = "amigaos") && !matches!(p.canvas, Canvas::Indexed(_) | Canvas::Deep(..));
+            let covered = if carded { (0, 0) } else { p.overlay.covered() };
+            p.tale.frame(Frame { times, work, movers: p.city.movers.len() as u32, tiles, covered, card_times });
         }
         p.begun = true;
         p.kept = keep && seconds.is_some();

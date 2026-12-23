@@ -68,6 +68,7 @@ impl Gl for GlCount {
     fn texture(&mut self, _: u16, _: u8, _: u16, _: &[u16]) {}
     fn vertices(&mut self, _: Vec<Vertex>) {}
     fn repaint(&mut self, _: u32, _: &[[u8; 4]]) {}
+    fn replace(&mut self, _: u32, _: &[Vertex]) {}
     fn begin(&mut self, _: &Matrix, _: &Matrix, _: &Fog) {}
     fn depth(&mut self, _: bool) {
         self.calls += 1;
@@ -114,13 +115,14 @@ pub struct Tale {
     /// The last ones; `gone` came before them.
     frames: Vec<Frame>,
     gone: usize,
+    kept: usize,
     gl: Vec<[u32; 2]>,
     counted: Vec<Counted>,
 }
 
 const MB: f32 = 1048576.0;
-/// More pictures than these are not remembered, however long somebody plays: 900 KB.
-const KEPT: usize = 8000;
+/// More pictures than these are not remembered: 900 KB, and 70 KB when somebody plays, who seldom reads the figures at the end.
+const KEPT: [usize; 2] = [8000, 600];
 
 impl Tale {
     /// `own` is what the renderer holds, in bytes.
@@ -140,8 +142,9 @@ impl Tale {
                 let (textures, vertices) = (s.texture_bytes as f32 / MB, s.vertices as f32 * 24.0 / MB);
                 format!("{} skins, {textures:.2} MB of textures, {vertices:.2} MB of vertices", s.skins)
             }),
-            frames: Vec::with_capacity(KEPT),
+            frames: Vec::with_capacity(KEPT[s.own as usize]),
             gone: 0,
+            kept: KEPT[s.own as usize],
             gl: Vec::new(),
             counted: Vec::new(),
         }
@@ -150,8 +153,8 @@ impl Tale {
         self.gone + self.frames.len()
     }
     pub fn frame(&mut self, f: Frame) {
-        if self.frames.len() == KEPT {
-            self.gone += self.frames.drain(..KEPT / 2).count();
+        if self.frames.len() == self.kept {
+            self.gone += self.frames.drain(..self.kept / 2).count();
         }
         self.frames.push(f);
     }
@@ -173,8 +176,8 @@ impl Tale {
         )
     }
     pub fn library(&mut self, sent: [u32; 2]) {
-        if self.gl.len() == KEPT {
-            self.gl.drain(..KEPT / 2);
+        if self.gl.len() == self.kept {
+            self.gl.drain(..self.kept / 2);
         }
         self.gl.push(sent);
     }
