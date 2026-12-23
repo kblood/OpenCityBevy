@@ -50,8 +50,10 @@ Not tried on an Amiga yet.
   stick up, down      walk or drive forward and back
   stick left, right   turn; in a car steer
   button (red)        hit, fire; in a car handbrake
-A pad with more buttons has besides:
-  blue     into a car and out       green    use, talk
+  second (blue)       into a car and out
+BigMig passes on these two buttons only; the menu is Escape on the keyboard.
+A CD32 pad has besides:
+  green    use, talk
   yellow   jump; in a car horn      play     menu
   forward  run; in a car fire       back     aim
 In menus: the stick, red chooses, blue goes back.
