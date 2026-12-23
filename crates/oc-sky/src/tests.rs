@@ -317,20 +317,22 @@ fn smoke_is_thin_before_the_camera_and_never_hides_most_of_the_picture() {
     let atlas = art::Faces::default().pack();
     // The camera looks along -Z.
     let eye = Vec3::Y * 1.7;
-    let draw = |pool: &Pool| {
-        let mut out = Shape::default();
+    let draw = |pool: &Pool, soft: bool| {
+        let mut out = Shape { soft, ..Shape::default() };
         pool.draw(eye, [Vec3::X, Vec3::Y], &atlas, &mut out);
         out
     };
-    let solid = |deep: f32| {
-        let mut pool = Pool::default();
-        pool.burst(Burst::Smoke, eye - Vec3::Z * deep, Vec3::Y * 0.2, 2.0);
-        pool.step(1.0, Vec2::ZERO);
-        draw(&pool).normal.first().map_or(0, |n| n[3])
-    };
-    assert_eq!((solid(-3.0), solid(1.0)), (0, 0), "none behind the camera or at it");
-    assert!(solid(3.0) > 0 && solid(3.0) * 2 < solid(5.0) && solid(5.0) < solid(8.0), "{} {} {}", solid(3.0), solid(5.0), solid(8.0));
-    assert!(solid(8.0) > 80, "smoke farther off stays thick");
+    for soft in [false, true] {
+        let solid = |deep: f32| {
+            let mut pool = Pool::default();
+            pool.burst(Burst::Smoke, eye - Vec3::Z * deep, Vec3::Y * 0.2, 2.0);
+            pool.step(1.0, Vec2::ZERO);
+            draw(&pool, soft).normal.first().map_or(0, |n| n[3])
+        };
+        assert_eq!((solid(-3.0), solid(1.0)), (0, 0), "none behind the camera or at it");
+        assert!(solid(3.0) > 0 && solid(3.0) * 2 < solid(5.0) && solid(5.0) < solid(8.0), "{} {} {}", solid(3.0), solid(5.0), solid(8.0));
+        assert!(solid(8.0) > 80, "smoke farther off stays thick");
+    }
 
     // In the middle of the blackest cloud.
     let (mut pool, mut roll) = (Pool::default(), Roll(3));
@@ -339,18 +341,45 @@ fn smoke_is_thin_before_the_camera_and_never_hides_most_of_the_picture() {
         pool.burst(Burst::Smoke, eye + off, Vec3::Y * 0.2, 4.0);
     }
     pool.step(1.5, Vec2::ZERO);
-    let cloud = draw(&pool);
-    let mut hidden = 0.0;
-    for i in 0..32 * 18 {
-        let ray = Vec2::new(((i % 32) as f32 - 15.5) / 9.0, ((i / 32) as f32 - 8.5) / 9.0) * 0.57;
-        let covers = cloud.at.chunks(4).zip(cloud.normal.chunks(4)).filter(|(at, _)| {
-            let (a, c) = (Vec3::from(at[0]), Vec3::from(at[2]));
-            let (middle, half) = (a.midpoint(c) - eye, (c.x - a.x) / 2.0);
-            (ray * -middle.z).distance(middle.truncate()) < half * 0.9
-        });
-        hidden += covers.map(|(_, n)| n[0][3] as f32 / 127.0).fold(0.0, f32::max) / (32.0 * 18.0);
+    for soft in [false, true] {
+        let cloud = draw(&pool, soft);
+        let mut hidden = 0.0;
+        for i in 0..32 * 18 {
+            let ray = Vec2::new(((i % 32) as f32 - 15.5) / 9.0, ((i / 32) as f32 - 8.5) / 9.0) * 0.57;
+            let covers = cloud.at.chunks(4).zip(cloud.normal.chunks(4)).filter(|(at, _)| {
+                let (a, c) = (Vec3::from(at[0]), Vec3::from(at[2]));
+                let (middle, half) = (a.midpoint(c) - eye, (c.x - a.x) / 2.0);
+                (ray * -middle.z).distance(middle.truncate()) < half * 0.9
+            });
+            // The dots of all puffs are the same pixels; blended ones each hide a share of what the last one left.
+            let all = covers.map(|(_, n)| n[0][3] as f32 / 127.0);
+            let one = if soft { 1.0 - all.map(|a| 1.0 - a).product::<f32>() } else { all.fold(0.0, f32::max) };
+            hidden += one / (32.0 * 18.0);
+        }
+        assert!((0.3..0.45).contains(&hidden), "soft {soft}: {hidden}");
     }
-    assert!((0.3..0.45).contains(&hidden), "{hidden}");
+}
+
+#[test]
+fn what_is_blended_is_drawn_from_the_back_and_marks_first() {
+    let mut out = Shape::default();
+    for (z, code) in [(3.0, code::GLOW), (9.0, code::PUFF), (1.0, code::MARK), (6.0, code::PUFF), (4.0, code::MARK)] {
+        out.quad([Vec3::Z * z; 4], Vec3::Y, [0.0; 4], Paint::new(0xffffff, code));
+    }
+    let (before, mut order) = (out.index.clone(), Vec::new());
+    out.sort(Vec3::ZERO, &mut order);
+    let quads: Vec<u32> = out.index.chunks(6).map(|q| q[0] / 4).collect();
+    assert_eq!(quads, [2, 4, 1, 3, 0]);
+    let whole = |index: &[u32]| {
+        let mut all: Vec<Vec<u32>> = index.chunks(6).map(<[u32]>::to_vec).collect();
+        all.sort();
+        all
+    };
+    assert_eq!(whole(&out.index), whole(&before), "the same triangles");
+    // Every branch that lets something through asks the same two functions, and what the card blends is only what moves.
+    let body = SKY.split_once("@fragment").unwrap().1;
+    assert_eq!((body.matches("if (left_out(").count(), body.matches("return sheer(").count()), (4, 4));
+    assert!(SKY.contains("select(threshold > cover, cover < 0.004, look.grid.w > 0.5)"));
 }
 
 #[test]

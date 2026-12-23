@@ -531,11 +531,12 @@ impl Pool {
             let corners = [m.from - side + up, m.from + side + up, m.to + side + up, m.to - side + up];
             out.quad(corners, m.normal, atlas.sprite(m.sprite), Paint::new(0x17171a, code::MARK).solid(m.solid * left));
         }
-        let (ahead, veil) = (axes[1].cross(axes[0]), self.veil(eye, axes));
+        let (ahead, veil) = (axes[1].cross(axes[0]), self.veil(eye, axes, out.soft));
         for b in &self.bits {
             let (half, mut solid) = b.now();
             if b.is_puff() {
-                solid *= thin((b.at - eye).dot(ahead), half) * veil;
+                solid *= thin((b.at - eye).dot(ahead), half);
+                solid = if out.soft { 1.0 - (-veil * thick(solid)).exp() } else { solid * veil };
             }
             let paint = Paint { colour: b.colour, code: b.code, extra: 0 }.solid(solid);
             if paint.extra == 0 {
@@ -553,8 +554,8 @@ impl Pool {
     }
 
     /// What all puffs have to be thinned by so that they hide no more than [`VEIL`] of the picture. The dither is the same for all of
-    /// them, so where two overlap only the more solid one counts.
-    fn veil(&self, eye: Vec3, [right, up]: [Vec3; 2]) -> f32 {
+    /// them, so where two overlap only the more solid one counts. Blended ones hide more together, and it is [`thick`] that is thinned.
+    fn veil(&self, eye: Vec3, [right, up]: [Vec3; 2], soft: bool) -> f32 {
         let (wide, high) = SQUARES;
         let mut squares = [0.0f32; SQUARES.0 * SQUARES.1];
         let ahead = up.cross(right);
@@ -578,10 +579,23 @@ impl Pool {
                 for i in span(x, wide) {
                     if (i as f32 - x).powi(2) + (j as f32 - y).powi(2) <= reach * reach {
                         let s = &mut squares[j * wide + i];
-                        *s = s.max(solid);
+                        *s = if soft { *s + thick(solid) } else { s.max(solid) };
                     }
                 }
             }
+        }
+        if soft {
+            let hidden = |part: f32| squares.iter().map(|s| 1.0 - (-part * s).exp()).sum::<f32>() / squares.len() as f32;
+            if hidden(1.0) <= VEIL {
+                return 1.0;
+            }
+            // Halved until it is near enough.
+            let (mut low, mut high) = (0.0, 1.0);
+            for _ in 0..10 {
+                let middle = (low + high) / 2.0;
+                if hidden(middle) > VEIL { high = middle } else { low = middle }
+            }
+            return low;
         }
         let hidden = squares.iter().sum::<f32>() / squares.len() as f32;
         if hidden > VEIL { VEIL / hidden } else { 1.0 }
@@ -617,6 +631,11 @@ pub fn thin(deep: f32, half: f32) -> f32 {
     let outside = smooth(1.0, 3.5, deep / half.max(0.01));
     let big = smooth(0.3, 0.8, half);
     outside * (1.0 - big * (1.0 - smooth(1.5, 6.0, deep)))
+}
+
+/// How much smoke it takes to hide this share of what is behind it; that of two puffs, one before the other, adds up.
+fn thick(solid: f32) -> f32 {
+    -(1.0 - solid.min(0.98)).ln()
 }
 
 /// Smoke and flames go the way they are given, or straight up.
@@ -711,11 +730,11 @@ pub fn beam(out: &mut Shape, eye: Vec3, beam: &Beam, solid: f32, axes: [Vec3; 2]
     }
 }
 
-/// The light a car's lamps throw on the road ahead of it.
+/// The light a car's lamps throw on the road ahead of it: the colour of lit asphalt, not that of the lamp.
 pub fn road_light(out: &mut Shape, nose: Vec3, way: Vec3, solid: f32, atlas: &Atlas) {
     let side = way.cross(Vec3::Y) * 3.0;
     let (a, b) = (nose + way * 0.6 + Vec3::Y * 0.03, nose + way * 15.0 + Vec3::Y * 0.03);
-    let paint = Paint::new(0xfff0c8, code::GLOW).solid(solid);
+    let paint = Paint::new(0xa89e86, code::GLOW).solid(solid);
     out.quad([a - side * 0.6, a + side * 0.6, b + side, b - side], Vec3::Y, atlas.sprite(Sprite::Halo), paint);
 }
 
@@ -846,7 +865,7 @@ impl CarLamps {
             halo(out, eye, at, 0.42 + far * 0.004, rgb(0xffd488), 0.7 * dark, axes, atlas);
         }
         if self.on && !self.beam && far < 80.0 {
-            road_light(out, place(1.0, 0.0, 0.0), ahead, 0.42 * dark, atlas);
+            road_light(out, place(1.0, 0.0, 0.0), ahead, 0.55 * dark, atlas);
         }
     }
 }
