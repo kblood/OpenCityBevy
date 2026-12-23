@@ -341,6 +341,12 @@ impl Game {
         world.query::<&Owner>().iter(world).filter(|o| o.0 == MISSIONS).count()
     }
 
+    /// The lights of the junction, the same for all four arms.
+    fn lamps(&mut self, green: bool) {
+        let line = |way: Vec2| StopLine { at: way * 8.0 + crate::map::left(way) * 1.675, way: -way, green, left: green };
+        self.app.insert_resource(StopLines([Vec2::X, Vec2::Y, -Vec2::X, -Vec2::Y].map(line).to_vec()));
+    }
+
     /// Into the ring, and the van and both people are there.
     fn start(&mut self) {
         let hero = self.hero;
@@ -636,6 +642,20 @@ fn a_cab_drives_past_the_parked_cars_and_stops_beside_them() {
 }
 
 #[test]
+fn a_cab_waits_at_a_red_light() {
+    let mut game = Game::new();
+    game.put(game.hero, -60.0, -7.0);
+    game.lamps(false);
+    game.press(&[Action::Phone, Action::Down, Action::Down, Action::Down, Action::Accept, Action::Accept]);
+    assert!(!game.until(60.0, |g| g.told("Your cab is here")), "over the red light");
+    let cab = game.at(game.extra("cab"));
+    let off = cab.abs().max_element();
+    assert!((10.2..14.0).contains(&off), "with its nose at the line, not at {cab}");
+    game.lamps(true);
+    assert!(game.until(30.0, |g| g.told("Your cab is here")), "it stands at {}", game.at(game.extra("cab")));
+}
+
+#[test]
 fn a_cab_goes_to_the_mark_on_the_map() {
     let mut game = Game::new();
     let hero = game.hero;
@@ -860,6 +880,8 @@ fn a_runner_changes_cars_and_must_not_be_hurt() {
     game.put(hero, 7.0, -50.0);
     game.wait(2.0);
     assert_eq!(seat(&game, cy), Some((hatch, 0)));
+    // Whoever is chased does not wait for the lights.
+    game.lamps(false);
     assert!(game.until(60.0, |g| g.res::<Goal>().text == "Listen."), "the hatchback is at {}", game.at(hatch));
     assert!(game.until(2.0, |g| seat(g, cy).is_none()), "out again");
 

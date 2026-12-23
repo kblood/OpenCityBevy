@@ -9,7 +9,8 @@ use crate::{
     sea,
     wants::{
         AppOpened, BackToPhone, DepotRules, Douse, FetchCar, Film, Hideouts, Ignite, Kept, MapMark, Memory, Noticed, Occupied, OwnCars,
-        PhoneApps, PlaceThing, RadioNews, Reserve, Ring, Rings, SetAlarm, SetTruce, SetWanted, Step, StoryEnd, Unarmed, Unreserve,
+        PhoneApps, PlaceThing, RadioNews, Reserve, Ring, Rings, SetAlarm, SetTruce, SetWanted, Step, StopLines, StoryEnd, Unarmed,
+        Unreserve,
     },
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
@@ -43,6 +44,7 @@ pub struct Stage<'w, 's> {
     pub map_mark: Res<'w, MapMark>,
     pub apps: Res<'w, PhoneApps>,
     pub occupied: Res<'w, Occupied>,
+    pub lines: Res<'w, StopLines>,
     pub filming: Option<Res<'w, Filming>>,
     pub kept: Res<'w, Kept>,
     pub own_cars: Res<'w, OwnCars>,

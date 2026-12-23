@@ -4,7 +4,7 @@ use crate::core::Between;
 use bevy::prelude::*;
 use oc_contract::*;
 use oc_hud::wants::Settings;
-use oc_missions::wants::Occupied;
+use oc_missions::wants::{self as missions, Occupied};
 use oc_police::wants as police;
 use oc_traffic::{plugin::Traffic, wants as traffic};
 
@@ -27,16 +27,26 @@ fn faults(mut broke: MessageReader<traffic::BrokeRule>, mut tell: MessageWriter<
     }
 }
 
-/// What patrols see of the traffic lights, four times a second.
-fn lines(traffic: Option<Res<Traffic>>, clock: Res<Clock>, mut lines: ResMut<police::StopLines>, mut next: Local<f64>) {
+/// What patrols and the cars of the missions see of the traffic lights, four times a second.
+fn lines(
+    traffic: Option<Res<Traffic>>,
+    clock: Res<Clock>,
+    mut patrols: ResMut<police::StopLines>,
+    mut story: ResMut<missions::StopLines>,
+    mut next: Local<f64>,
+) {
     let Some(traffic) = traffic else { return };
     // After loading another game the clock may be behind.
     if (*next - 0.25..*next).contains(&clock.seconds) {
         return;
     }
     *next = clock.seconds + 0.25;
-    lines.0.clear();
-    lines.0.extend(traffic.street.stop_lines().map(|(at, way, green)| police::StopLine { at, way, green }));
+    patrols.0.clear();
+    story.0.clear();
+    for (at, way, [green, left]) in traffic.street.stop_lines() {
+        patrols.0.push(police::StopLine { at, way, green });
+        story.0.push(missions::StopLine { at, way, green, left });
+    }
 }
 
 /// Whom no patrol stops: a player who has switched it off, works against the clock, or drives something with a siren.

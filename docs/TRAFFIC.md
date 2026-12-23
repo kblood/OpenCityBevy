@@ -55,3 +55,13 @@ one, nothing else that anybody would see. Each step is a measurement of its own 
 
 The four that were left: two bicycles behind each other at a parked car, repaired afterwards and not measured again; one car that waited
 32.5 s for a gap past a police car; one behind a police car that crept in its queue.
+
+## Cars of the missions at the lights
+
+The cab the phone calls, whoever brings the player's car, the fire truck on its way home and every mission car whose job is over stop at
+red, wait for the arrow where there is one, and do not go round a queue before a red light. Through red go: cars that hunt the player,
+cars the player chases or stays with, the fire truck on a call, and the rivals of a street race, whose street is closed. Core copies the
+lines from `Street::stop_lines` to `oc_missions::wants::StopLines` in `src/join/stops.rs`.
+
+No time limit of a mission depends on it: every car the player follows is one of a chase, and the rivals in `collect` goals drive boats.
+At the longest a light stays red for about 50 seconds. The cab starts some 130 m away, with one light or two on its way.

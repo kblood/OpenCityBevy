@@ -721,12 +721,14 @@ impl Street {
     fn to_line(&self, c: &Car) -> f32 {
         self.graph.edges[c.edge].length() - c.s - c.half.y - LINE_MARGIN
     }
-    /// The lines at the lights: the middle of the lane there, the way its cars drive, and may they go straight on?
-    pub fn stop_lines(&self) -> impl Iterator<Item = (Vec2, Vec2, bool)> {
+    /// The lines at the lights: the middle of the lane there, the way its cars drive, and may they go straight on, and to the left?
+    pub fn stop_lines(&self) -> impl Iterator<Item = (Vec2, Vec2, [bool; 2])> {
         self.graph.edges.iter().enumerate().filter_map(move |(lane, e)| {
-            let lamp = self.lamp(lane)?;
+            let green = self.lamp(lane)? == Lamp::Green;
             let (at, way) = e.path.sample(e.length());
-            Some((at, way, lamp == Lamp::Green))
+            // Where the traffic does not turn left there is no arrow to wait for.
+            let turns = e.next.iter().any(|&n| self.graph.edges[n].turn == Turn::Left);
+            Some((at, way, [green, if turns { self.open(lane, Turn::Left) } else { green }]))
         })
     }
     /// The light at the end of this lane.
@@ -2947,6 +2949,30 @@ mod tests {
         // One that stands there for long has arrived.
         s.still.get_mut(&9).unwrap().0 = SIREN_STANDS;
         assert!(!comes(&mut s, l, 8.0, true));
+    }
+
+    #[test]
+    fn the_lines_at_the_lights_tell_of_the_arrows() {
+        let mut s = street(3);
+        let busy = Demand { ahead: [true; 4], left: [true; 4], left_near: [true; 4], ..Demand::default() };
+        let demand = vec![busy; s.graph.clusters.len()];
+        // Of one lane on the main road and one on the side street: nothing, straight on, to the left, both.
+        let mut seen = [[0; 4]; 2];
+        let of = ["lane:1,0>1,1:0", "lane:0,1>1,1:0"].map(|id| {
+            let e = &s.graph.edges[lane(&s, id)];
+            e.path.sample(e.length()).0
+        });
+        for _ in 0..1500 {
+            s.lights.step(0.1, &demand);
+            for (at, _, [ahead, left]) in s.stop_lines() {
+                if let Some(n) = of.iter().position(|p| p.distance(at) < 0.1) {
+                    seen[n][usize::from(ahead) + 2 * usize::from(left)] += 1;
+                }
+            }
+        }
+        let [main, side] = seen;
+        assert!(main[0] > 0 && main[1] > 0 && main[2] > 0 && main[3] == 0, "the main road has an arrow: {main:?}");
+        assert!(side[0] > 0 && side[1] == 0 && side[2] == 0 && side[3] > 0, "on the side street they wait for a gap: {side:?}");
     }
 
     #[test]
