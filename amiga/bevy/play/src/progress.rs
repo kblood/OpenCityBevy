@@ -6,7 +6,13 @@ use crate::draw::Picture;
 use bevy::{ecs::schedule::slow, measure::held, prelude::*};
 use oc_contract::{Act, Body, Clock, Crash, Fired, GotIn, GotOut, Hurt, Player, Seated, Struck, Vehicle};
 use opencity_bevy::game::{Game, Loader};
-use std::{io::Write, mem::take, path::PathBuf, sync::Mutex, time::Instant};
+use std::{
+    io::Write,
+    mem::take,
+    path::PathBuf,
+    sync::Mutex,
+    time::{Duration, Instant},
+};
 
 /// A round longer than this many seconds is noted, and at most so many of them.
 const LONG: f32 = 0.5;
@@ -122,7 +128,7 @@ pub fn sample() {
     let began = Instant::now();
     std::thread::spawn(move || {
         loop {
-            std::thread::sleep(std::time::Duration::from_millis(500));
+            std::thread::sleep(Duration::from_millis(500));
             #[cfg(target_os = "amigaos")]
             let free = oc_minigl::minigl::free();
             #[cfg(not(target_os = "amigaos"))]
@@ -164,6 +170,11 @@ pub fn watch(
     p.round();
     if p.turns == 1 {
         p.say("first turn done; the city is being read");
+    }
+    // Until the city is read there is nothing to play, and an Amiga shares its one processor evenly between this loop and the
+    // thread that reads: left alone, thousands of empty turns take half of it.
+    if p.last.0 == 0 && loader.as_ref().is_some_and(|l| !l.done && l.error.is_none()) {
+        std::thread::sleep(Duration::from_millis(if cfg!(target_os = "amigaos") { 200 } else { 20 }));
     }
     if let Some(error) = loader.and_then(|l| l.error.clone()) {
         p.say(&format!("the city cannot be read: {error}"));
