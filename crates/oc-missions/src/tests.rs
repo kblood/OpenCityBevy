@@ -288,6 +288,62 @@ fn the_helicopter_over_the_bay_is_sent_home() {
     assert!(m.goals.iter().all(|g| !matches!(g.what, What::LoseWanted { .. })));
 }
 
+/// The run to the orange boat takes some 42 seconds, and any patrol may stand by the pontoon at its end: the police come later, but
+/// they come, also to whoever is quicker, and the same again after a retry.
+#[test]
+fn the_run_to_the_orange_boat_has_a_head_start() {
+    let m = missions().remove("low-season").expect("the mission");
+    let n = m.goals.iter().position(|g| g.stars > 0).expect("the run");
+    let head_start = |world: &mut World| {
+        assert_eq!((world.run.goal, world.s.stars), (n, 0));
+        let mut seconds = 0.0;
+        while world.s.stars == 0 && seconds < 60.0 {
+            world.step();
+            seconds += world.s.dt;
+        }
+        assert_eq!((world.run.goal, world.s.stars), (n, 3));
+        seconds
+    };
+    let mut world = World::new(&m, WAYS[0]);
+    world.play_to(n);
+    let first = head_start(&mut world);
+    assert!((42.0..50.0).contains(&first), "{first} s, and the run takes about 42");
+
+    world.s.arrested = true;
+    assert_eq!(world.failed(1.0).as_deref(), Some(ARRESTED));
+    world.s = Sight { dt: 0.25, at: world.run.check.at, ..Sight::default() };
+    world.cast(n);
+    let events = world.run.retry(&world.s.clone());
+    world.hear(&events);
+    assert_eq!(head_start(&mut world), first, "again");
+
+    let mut quick = World::new(&m, WAYS[0]);
+    quick.play_to(n);
+    quick.play_to(n + 1);
+    assert_eq!((quick.run.goal, quick.s.stars), (n + 1, 3), "in the boat at once");
+}
+
+/// The police may lose the boat on the way out, and even in the middle of it: the helicopter comes all the same, once for each time.
+#[test]
+fn nobody_holds_out_under_an_empty_sky() {
+    let m = missions().remove("low-season").expect("the mission");
+    let n = m.goals.iter().position(|g| matches!(g.what, What::Survive { .. })).expect("the flight from the helicopter");
+    let mut world = World::new(&m, WAYS[0]);
+    world.play_to(n - 1);
+    world.s.stars = 0;
+    world.play_to(n);
+    assert_eq!((world.run.goal, world.s.stars), (n, 3), "lost on the way out");
+    world.step();
+    world.s.stars = 0;
+    let calls = |events: Vec<Event>| events.iter().filter(|e| matches!(e, Event::Stars(3))).count();
+    assert_eq!(calls(world.step()), 1, "lost under way");
+    // Until the police have answered nobody asks them twice.
+    world.s.stars = 0;
+    assert_eq!((calls(world.step()), calls(world.step())), (0, 0));
+    world.play_to(n + 1);
+    assert_eq!((world.run.goal, world.s.stars), (n + 1, 0), "sent home");
+}
+
 /// Every goal of every mission, lost in every way it can be, and won after a retry from that same goal.
 #[test]
 fn every_goal_can_be_lost_and_tried_again() {
@@ -519,11 +575,26 @@ fn nobody_must_fight_a_gun_with_bare_hands() {
     }
 }
 
+/// Who is followed and does not know it stops at red; who flees or is raced does not.
+#[test]
+fn the_followed_cars_keep_to_the_lights() {
+    let mut lawful = Vec::new();
+    for (id, mission) in missions() {
+        for (at, goal) in mission.goals.iter().enumerate() {
+            if let What::Chase { who, stay, lawful: true, .. } = &goal.what {
+                assert!(*stay && mission.people[who].wheel(at).is_some(), "{id}: nobody follows a car there");
+                lawful.push(id.clone());
+            }
+        }
+    }
+    assert_eq!(lawful, ["exhibit-b", "keys"]);
+}
+
 /// A mistyped key of a goal would be ignored silently; and nobody's work may wait for itself.
 #[test]
 fn the_files_say_nothing_unknown_and_all_can_be_reached() {
     let known = "goal text says limit shape needs stars stars_again to radius car who hold seconds from hint at against \
-        with lines far thing hideout ask picks watchers secret when gives level rival height stay guards called_off fire unmarked";
+        stars_in with lines far thing hideout ask picks watchers secret when gives level rival height stay lawful guards called_off fire unmarked";
     let known: BTreeSet<&str> = known.split(' ').collect();
     for id in missions().keys() {
         let file: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(assets().join(format!("{id}.json"))).unwrap()).unwrap();

@@ -1,6 +1,7 @@
 //! Sews a person: a near body of a few hundred triangles and a far one of about seventy. Written for a body of 1.78 m and scaled.
 
 use crate::{
+    eyes,
     looks::{Cut, Extra, Hat, HatShape, Legs, Looks, Top},
     more::{Beard, Feet, Mask, mix},
     rig::{ARM, CHEST, Frame, HEAD, HIPS, LEG, SIDE, SPINE},
@@ -417,7 +418,7 @@ impl Tailor<'_> {
             let eye = self.face(side * 0.029, 1.662, 0.002);
             match l.glasses {
                 Some(dark) => self.s.plate(eye + Vec3::Z * 0.006, Vec3::X * 0.021, Vec3::Y * 0.014, on, dark),
-                None => self.s.plate(eye, Vec3::X * 0.0115, Vec3::Y * 0.0125, on, 0x17181c),
+                None => self.s.eye(eye, 1.0, on, shade(l.skin, 0.80), eyes::iris(l)),
             }
             let brow = self.face(side * 0.029, 1.690, 0.003);
             self.s.plate(brow, Vec3::X * 0.016, Vec3::Y * 0.0045, on, shade(l.hair, 0.9));

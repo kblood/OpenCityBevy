@@ -141,6 +141,8 @@ pub struct Run {
     /// How long somebody who should be there has been missing.
     missing: f32,
     heat_seen: bool,
+    /// Stars of the present goal that are still to come.
+    due: Option<u8>,
     met: BTreeSet<String>,
     fallen: BTreeSet<String>,
     taken: Vec<bool>,
@@ -233,6 +235,7 @@ impl Run {
             held: 0.0,
             missing: 0.0,
             heat_seen: false,
+            due: None,
             met: BTreeSet::new(),
             fallen: BTreeSet::new(),
             taken: Vec::new(),
@@ -404,6 +407,15 @@ impl Run {
         }
 
         self.spent += s.dt;
+        if self.spent >= self.now().stars_in {
+            out.extend(self.due.take().map(Event::Stars));
+        }
+        // To hold out against nobody is no feat: whoever shakes the police off is found again.
+        let holds_out = matches!(self.now().what, What::Survive { .. }) && self.now().stars > 0;
+        if holds_out && self.heat_seen && s.stars == 0 {
+            self.heat_seen = false;
+            out.push(Event::Stars(self.now().stars));
+        }
         self.scene(s, &mut out);
         self.roll(s);
         self.level_hint(s);
@@ -414,6 +426,8 @@ impl Run {
                 self.state = State::Won;
                 out.push(Event::Won);
             } else {
+                // Whoever was quicker than the police has them after them all the same.
+                out.extend(self.due.take().map(Event::Stars));
                 self.begin(s, false, &mut out);
             }
         } else if self.now().limit.is_some_and(|l| self.spent >= l) && self.clear_for == 0.0 {
@@ -466,9 +480,14 @@ impl Run {
             out.push(Event::Stars(0));
         }
         let stars = if again { goal.stars.max(goal.stars_again) } else { goal.stars };
+        self.due = None;
         if stars > 0 {
             self.heat_seen = false;
-            out.push(Event::Stars(stars));
+            if goal.stars_in > 0.0 {
+                self.due = Some(stars);
+            } else {
+                out.push(Event::Stars(stars));
+            }
         }
     }
 

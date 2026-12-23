@@ -529,6 +529,16 @@ fn position_world_to_clip(p: vec3<f32>) -> vec4<f32> { return vec4<f32>(p, 1.0);
     assert_eq!(module.entry_points.len(), 2);
 }
 
+/// Whoever sits right behind a pane looks through it, in a boat as in a plane.
+#[test]
+fn glass_before_the_eye_is_no_grid() {
+    let (city, water) = (include_str!("../../../assets/sky/retro.wesl"), include_str!("../../../assets/water/water.wesl"));
+    // The screen of an open boat stands farther from the eye than that of a car.
+    assert!(city.contains("        hides = 0.5 * smoothstep(1.0, 3.5, distance);"));
+    assert!(water.contains("            hides = 0.5 * smoothstep(2.5, 5.0, distance);"));
+    assert!(city.contains("smoothstep(1.0, 8.0, distance);"), "and the blades turn before it");
+}
+
 /// The city leaves out the round shadow of whatever has a real one, so sand and jetties have to show that, and the same one.
 #[test]
 fn the_beach_takes_the_shadows_of_what_moves() {

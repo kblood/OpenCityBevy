@@ -27,12 +27,30 @@ fn lock() -> serde_json::Value {
 #[test]
 fn counts_match_the_lock() {
     let Some(dir) = export() else { return };
-    let city = City::read(&dir).unwrap();
+    let city = City::read_bare(&dir).unwrap();
     let expected: Counts = serde_json::from_value(lock()["city"]["counts"].clone()).unwrap();
     assert_eq!(city.counts(), expected);
     assert_eq!(expected.boxes, 272_881);
     assert_eq!(city.parking.len(), 180);
     assert_eq!(city.spawn, [227.719, 0.16, 260.279]);
+}
+
+/// The car parks, parks and yards of `oc_city::fill` come on top of it, all of them inside the blocks.
+#[test]
+fn what_fills_the_blocks_stays_off_the_roads() {
+    let Some(dir) = export() else { return };
+    let (bare, full) = (City::read_bare(&dir).unwrap(), City::read(&dir).unwrap());
+    let (a, b) = (bare.counts(), full.counts());
+    assert!(b.boxes > a.boxes + 8_000 && b.flats > a.flats + 1_500 && b.trees > a.trees + 200, "{b:?}");
+    let roads: Vec<_> = bare.tiles.iter().flat_map(|t| &t.roads).collect();
+    for (old, new) in bare.tiles.iter().zip(&full.tiles) {
+        let boxes = new.boxes[old.boxes.len()..].iter().map(|b| (b.centre[0], b.centre[2], b.size[0], b.size[2]));
+        let flats = new.flats[old.flats.len()..].iter().map(|f| (f.x, f.z, f.width, f.depth));
+        for (x, z, w, d) in boxes.chain(flats) {
+            let on = roads.iter().find(|r| x - w / 2.0 < r.x1 && x + w / 2.0 > r.x0 && z - d / 2.0 < r.z1 && z + d / 2.0 > r.z0);
+            assert!(on.is_none(), "{x} {z} is on the road {on:?}");
+        }
+    }
 }
 
 #[test]

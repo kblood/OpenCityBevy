@@ -268,7 +268,7 @@ mod tests {
     use super::*;
     use crate::{
         dice::Dice,
-        graph::{Graph, right_of},
+        graph::{Class, Graph, right_of},
     };
     use glam::Vec2;
 
@@ -622,6 +622,41 @@ mod tests {
             s.cars[0].edge == l && s.cars[0].ahead.front() == Some(&way)
         });
         assert!(back, "{:?}", s.cars.iter().map(|c| (c.edge == l, c.s, c.still, c.back)).collect::<Vec<_>>());
+    }
+
+    /// Somebody got out in the middle of the lights, and the next one stood right over the line for as long as that car was there.
+    #[test]
+    fn a_car_right_over_the_line_gets_past_an_empty_one_in_the_middle_of_the_junction() {
+        let mut s = street(8);
+        let (l, way) = (lane(&s, "lane:0,1>1,1:0"), lane(&s, "turn:lane:0,1>1,1:0:lane:1,1>2,1:0"));
+        // A street with parked cars, as in the middle of the city.
+        for e in [l, way, s.graph.edges[way].next[0]] {
+            s.graph.edges[e].class = Class::Downtown;
+        }
+        s.add(0, l, s.graph.edges[l].length() - 4.0, 0.0).unwrap();
+        let c = &mut s.cars[0];
+        (c.ahead, c.go, c.gate) = ([way].into(), true, Some(l));
+        c.held.push(Held { edge: way, left_at: None });
+        // Only until it is over the line.
+        c.reckless_until = 1e9;
+        s.plan(0);
+        let there = (0..200).any(|_| {
+            s.step(DT, &[], &[]);
+            s.cars[0].edge == way && s.cars[0].s > 1.0
+        });
+        assert!(there);
+        (s.cars[0].speed, s.cars[0].reckless_until) = (0.0, 0.0);
+        let (at, along) = s.graph.edges[way].path.sample(s.cars[0].s + 8.1);
+        let forward = along * 0.3 - right_of(along) * 0.954;
+        let left = Thing { empty: true, ..thing(Kind::Car, at - right_of(along) * 1.85, forward) };
+        let mut seconds = 0.0;
+        while [l, way].contains(&s.cars[0].edge) || s.cars[0].s < 8.0 {
+            s.step(DT, &[left], &[]);
+            seconds += DT;
+            let c = &s.cars[0];
+            assert!(overlap(plan(c), (left.at, left.forward, left.half)) <= 0.0, "after {seconds:.1} s");
+            assert!(seconds < 60.0, "at {:.1} m, {:.1} s, {:.1}, {}, {}", c.s, c.held_up, c.back, c.passing, c.stuck);
+        }
     }
 
     #[test]

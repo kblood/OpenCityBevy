@@ -7,24 +7,24 @@
 // How: the hull is a loft. Cross sections are taken where the roof line bends and round the wheel arches; each section's points
 // are ray casts from outside onto the original model. The skin is one small image with a view from the side, from above, from the
 // front and from the back. Each piece of the hull has its place in the view it looks at most, and every texel there has the colour of
-// the original straight under that spot of the hull, so windows, lamps and shut lines meet at the corners. It is all CPU work and
-// deterministic: the same file again, byte for byte.
-// Skin alpha is a code, not opacity: 255 plain, 128 body paint (tinted per car), 64 head lamp, 32 tail lamp.
+// the original straight under that spot of the hull, so windows, lamps and shut lines meet at the corners. The rays bend with the
+// hull, so what they find is drawn anew with clean outlines (lib/car-picture.mjs). It is all CPU work and deterministic: the same file
+// again, byte for byte. Skin alpha is a code, not opacity: see lib/skin.mjs.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { CLASS, drawView, finish } from './lib/car-picture.mjs';
 import { readGlb } from './lib/glb.mjs';
+import { patches, simplify } from './lib/outline.mjs';
 import { encodePng } from './lib/png.mjs';
+import { code, REGION, SIZE, Skin } from './lib/skin.mjs';
 
 const ROOT = resolve(fileURLToPath(new URL('../', import.meta.url)));
 const lock = JSON.parse(readFileSync(join(ROOT, 'assets.lock.json'), 'utf8'));
-const SIZE = 128, SS = 3;
-/** The skin's regions in texels: x, y, width, height. */
-const REGION = { side: [0, 0, 128, 42], top: [0, 42, 128, 42], front: [0, 84, 64, 44], back: [64, 84, 64, 44] };
+/** Rays to a texel, each way. */
+const SS = 3;
 
 // ---- materials -> skin classes ------------------------------------------------------------------------------------------
-const CLASS = { paint: [232, 232, 232, 128], skin: [214, 216, 212, 255], glass: [42, 54, 70, 255], trim: [30, 31, 35, 255], metal: [150, 154, 158, 255],
-  head: [246, 240, 214, 64], tail: [186, 26, 24, 32], amber: [226, 132, 34, 255], plate: [222, 222, 210, 255] };
 function classOf(material, path) {
   if (/Lamp_Head|Lamp_DRL|Lamp_Reverse/.test(path + material)) return 'head';
   if (/Lamp_Tail|Lamp_Brake/.test(path + material)) return 'tail';
@@ -42,9 +42,6 @@ function classOf(material, path) {
   if (/Chrome|Metal|Alloy|Alu|Steel|Bright/.test(material)) return 'metal';
   return 'trim';
 }
-
-/** The parts of the originals that open or come off: a shut line runs round each. */
-const PART = /^(Door_[FR][LR]|Hood|Hatch|Trunk|Tailgate|Bumper_(Front|Rear))$/;
 
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -110,41 +107,6 @@ function finder(triangles, z0, z1, first) {
   };
 }
 
-const ROUND = [[-1, 0], [1, 0], [0, -1], [0, 1]];
-/** Calls `each` with the places of every patch of equal, true `of(place)` in a picture, and with the places round it. */
-function patches(w, h, of, each) {
-  const seen = new Set();
-  for (let start = 0; start < w * h; start++) {
-    if (!of(start) || seen.has(start)) continue;
-    const patch = [start], round = [];
-    seen.add(start);
-    for (let n = 0; n < patch.length; n++) for (const [ox, oy] of ROUND) {
-      const x = patch[n] % w + ox, y = Math.floor(patch[n] / w) + oy, j = y * w + x;
-      if (x < 0 || y < 0 || x >= w || y >= h) continue;
-      if (of(j) !== of(start)) round.push(j); else if (!seen.has(j)) { seen.add(j); patch.push(j); }
-    }
-    each(patch, round);
-  }
-}
-
-/** Takes crumbs out of a picture: they become what most of the texels round them are. Lamps may be smaller than trim and metal. */
-function tidy(cells, w, h) {
-  patches(w, h, i => cells[i]?.cls, (patch, round) => {
-    if (patch.length >= (['trim', 'metal'].includes(cells[patch[0]].cls) ? 7 : 3)) return;
-    const by = Object.values(Object.groupBy(round.filter(j => cells[j]), j => cells[j].cls)).sort((a, b) => b.length - a.length)[0];
-    if (by) for (const j of patch) cells[j] = cells[by[0]];
-  });
-}
-
-/** Ramer-Douglas-Peucker on [z, y] points. */
-function simplify(points, tolerance) {
-  if (points.length < 3) return points;
-  const [a, b] = [points[0], points.at(-1)], len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-  let worst = 0, at = 0;
-  points.forEach((p, i) => { const d = Math.abs((b[0] - a[0]) * (a[1] - p[1]) - (a[0] - p[0]) * (b[1] - a[1])) / len; if (d > worst) { worst = d; at = i; } });
-  return worst <= tolerance ? [a, b] : [...simplify(points.slice(0, at + 1), tolerance).slice(0, -1), ...simplify(points.slice(at), tolerance)];
-}
-
 function convert(id, source, data) {
   const { triangles: all, nodes } = readGlb(source);
   const isWheel = path => /\/(Wheel|Steer|Tire)_/.test(path);
@@ -203,11 +165,19 @@ function convert(id, source, data) {
   const face = (points, on) => {
     const c = cross(sub(points[1], points[0]), sub(points[2], points[0])), n = unit(c);
     if (Number.isNaN(n[0]) || Math.hypot(...c) < 1e-5) return;
+    // What looks down is the dark underside. Only the lip over a wheel is a part of the side: dark, it would be specks along the arch.
+    const lip = on !== null && n[1] < -0.75 && Math.min(...points.map(p => p[1])) > axle + radius * 0.4;
     if (on && n[1] < -0.75) on = null;
     if (on) on.n = [on.n[0] + Math.abs(c[0]), on.n[1] + c[1], on.n[2] + c[2]];
-    faces.push({ p: points, n, c, on });
+    faces.push({ p: points, n, c, on, lip });
   };
-  const quad = (a, b, c, d, on) => { face([a, b, c], on); face([a, c, d], on); };
+  // Of its two diagonals a piece of the hull has the usual one, unless that folds it sharply and the other does not: one half would be a
+  // splinter which catches the light alone.
+  const flat = (a, b, c, d, e, f) => dot(unit(cross(sub(b, a), sub(c, a))), unit(cross(sub(e, d), sub(f, d))));
+  const quad = (a, b, c, d, on) => {
+    const usual = flat(a, b, c, a, c, d);
+    if (on && usual < 0.5 && flat(a, b, d, b, c, d) > usual + 0.4) { face([a, b, d], on); face([b, c, d], on); } else { face([a, b, c], on); face([a, c, d], on); }
+  };
   const at = (r, k, side) => [r.ring[k][0] * side, r.ring[k][1], r.z];
   for (let i = 0; i + 1 < rings.length; i++) {
     const r = rings[i], s = rings[i + 1];
@@ -268,9 +238,9 @@ function convert(id, source, data) {
   for (const f of faces) if (f.on) for (const p of f.p) normals.set(spot(p), (normals.get(spot(p)) ?? [0, 0, 0]).map((v, k) => v + f.c[k]));
   // The lining of the cabin comes through the roof where the original was made coarser: it is not seen from outside.
   const under = finder(shell.filter(t => !/^(Interior|Headliner|Carpet|Seat|Leather)/.test(t.material)), zl, zh, boxy);
-  const skin = new Uint8Array(SIZE * SIZE * 4);
+  const skin = new Skin();
   for (const [name, view] of Object.entries(views)) {
-    const [rx, ry, rw, rh] = REGION[name], w = rw * SS, h = rh * SS, hit = new Array(w * h).fill(null);
+    const [, , rw, rh] = REGION[name], w = rw * SS, h = rh * SS, hit = new Array(w * h).fill(null);
     // Both sides have one picture, the left one's.
     const mine = faces.filter(f => f.view === name && (name !== 'side' || f.n[0] > 0));
     for (const f of mine) f.corners = f.p.map(p => unit(normals.get(spot(p))));
@@ -293,43 +263,17 @@ function convert(id, source, data) {
       const { near, far } = hit[i];
       hit[i] = (wall.has(Math.floor(i / w / SS) * rw + Math.floor(i % w / SS)) ? far ?? near : near ?? far) ?? open;
     }
-    const cells = [];
-    for (let y = 0; y < rh; y++) for (let x = 0; x < rw; x++) {
-      const votes = {}, parts = {};
-      for (let sy = 0; sy < SS; sy++) for (let sx = 0; sx < SS; sx++) {
-        const t = hit[(y * SS + sy) * w + x * SS + sx];
-        if (t === null) continue;
-        // Lamps and plates are small: they count more, so they survive in a skin this coarse.
-        votes[t.cls] = (votes[t.cls] ?? 0) + (['head', 'tail', 'amber', 'plate'].includes(t.cls) ? 1.7 : 1);
-        if (t.cls === 'paint') { const part = t.path.split('/').find(p => PART.test(p)) ?? 'Body'; parts[part] = (parts[part] ?? 0) + 1; }
-      }
-      const most = of => Object.entries(of).sort((a, b) => b[1] - a[1])[0]?.[0];
-      cells.push(votes && most(votes) ? { cls: most(votes), part: most(parts) } : null);
-    }
-    tidy(cells, rw, rh);
-    const colours = cells.map((cell, i) => {
-      if (!cell) return null;
-      // A shut line runs where two parts of the body meet, but for the slim posts between two windows.
-      const post = [-3, -2, -1, 1, 2, 3].some(d => cells[i + d * rw]?.cls === 'glass' || (i % rw + d >= 0 && i % rw + d < rw && cells[i + d]?.cls === 'glass'));
-      const meets = !post && [i % rw + 1 < rw && cells[i + 1], cells[i + rw]].some(o => o && o.cls === 'paint' && cell.cls === 'paint' && o.part !== cell.part);
-      return CLASS[cell.cls].map((v, k) => (meets && k < 3 ? Math.round(v * 0.7) : v));
-    });
-    for (let pass = 0; pass < 24; pass++) {
-      const before = [...colours];
-      for (let y = 0; y < rh; y++) for (let x = 0; x < rw; x++) if (!before[y * rw + x]) {
-        for (const [ox, oy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) { const nx = x + ox, ny = y + oy; if (nx >= 0 && ny >= 0 && nx < rw && ny < rh && before[ny * rw + nx]) { colours[y * rw + x] = before[ny * rw + nx]; break; } }
-      }
-    }
-    colours.forEach((c, i) => skin.set(c ?? CLASS.trim, ((ry + Math.floor(i / rw)) * SIZE + rx + (i % rw)) * 4));
+    drawView(skin, name, hit, w, h, SS, boxy);
   }
+  finish(skin, id);
   // One solid trim texel block for the parts without a view (in the bottom row of the back view, under the bumper).
   const TRIM = [SIZE - 2, SIZE - 2];
-  for (let y = SIZE - 4; y < SIZE; y++) for (let x = SIZE - 4; x < SIZE; x++) skin.set(CLASS.trim, (y * SIZE + x) * 4);
+  skin.block(SIZE - 4, SIZE - 4, 4, 4, CLASS.trim);
   const uvOf = name => {
     const [rx, ry, rw, rh] = REGION[name], clamp = (v, hi) => Math.min(hi - 0.5, Math.max(0.5, v));
     return q => { const [u, v] = views[name](q); return [(rx + clamp(u * rw, rw)) / SIZE, (ry + clamp(v * rh, rh)) / SIZE]; };
   };
-  const mesh = faces.map(f => { const uv = f.view ? uvOf(f.view) : () => TRIM.map(v => v / SIZE); return f.p.map(p => [...p, ...f.n, ...uv(p)].map(v => +v.toFixed(4))); });
+  const mesh = faces.map(f => { const view = f.view ?? (f.lip ? 'side' : null), uv = view ? uvOf(view) : () => TRIM.map(v => v / SIZE); return f.p.map(p => [...p, ...f.n, ...uv(p)].map(v => +v.toFixed(4))); });
 
   const out = {
     schema: 'opencity-bevy.car.v1', id, name: data.name, source: { ...data.source, model: `export/vehicles/${id}_lod2.glb`, sha256: lock.vehicles.files[`${id}_lod2.glb`] },
@@ -339,7 +283,7 @@ function convert(id, source, data) {
       'rearDrive', 'finalDrive', 'reverseRatio', 'efficiency', 'reverseLimitMps', 'ratios', 'torqueCurve', 'launchRpm', 'shiftUpRpm', 'shiftDownRpm'].map(k => [k, data.dynamics[k]])),
     vertices: mesh.flat(),
   };
-  return { out, skin, sourceTriangles: all.length, triangles: mesh.length, mesh };
+  return { out, skin: skin.encode(), sourceTriangles: all.length, triangles: mesh.length, mesh };
 }
 
 /** A contact sheet: the finished car, shaded, from two corners and the side. */
@@ -352,7 +296,7 @@ function preview(car) {
       return [n * 320 + 160 + x * s, 150 - (y * Math.cos(pitch) - z * Math.sin(pitch)) * -1 * -s, -(z * Math.cos(pitch) + y * Math.sin(pitch))]; };
     raster(car.mesh.map(t => ({ p: t.map(v => v.slice(0, 3)), t })), W, H, project, (i, { t }, u, v) => {
       const w = 1 - u - v, tx = Math.floor((t[0][6] * u + t[1][6] * v + t[2][6] * w) * SIZE), ty = Math.floor((t[0][7] * u + t[1][7] * v + t[2][7] * w) * SIZE);
-      const j = (Math.min(SIZE - 1, ty) * SIZE + Math.min(SIZE - 1, tx)) * 4, shade = 0.5 + 0.5 * Math.max(0, dot(t[0].slice(3, 6), light)), tint = car.skin[j + 3] === 128 ? [0.75, 0.25, 0.2] : [1, 1, 1];
+      const j = (Math.min(SIZE - 1, ty) * SIZE + Math.min(SIZE - 1, tx)) * 4, shade = 0.5 + 0.5 * Math.max(0, dot(t[0].slice(3, 6), light)), tint = code(car.skin[j + 3]) === 128 ? [0.75, 0.25, 0.2] : [1, 1, 1];
       image.set([0, 1, 2].map(k => car.skin[j + k] * shade * tint[k]).concat(255), i * 4);
     });
   });

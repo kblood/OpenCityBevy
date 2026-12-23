@@ -6,17 +6,17 @@ use bevy::{
     ecs::system::{SystemParamItem, lifetimeless::SRes},
     image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor},
     mesh::{Indices, MeshTag, MeshVertexAttribute, MeshVertexBufferLayoutRef, PrimitiveTopology, VertexAttributeValues},
-    pbr::{MaterialPipeline, MaterialPipelineKey},
+    pbr::{MaterialPipeline, MaterialPipelineKey, MeshPipelineKey},
     prelude::*,
     reflect::TypePath,
     render::{
         Extract, ExtractSchedule, Render, RenderApp, RenderSystems,
         render_asset::RenderAssets,
         render_resource::{
-            AsBindGroup, AsBindGroupError, BindGroupBuilder, BindGroupLayout, BindGroupLayoutEntry, BindingType, BufferBindingType,
-            Extent3d, RenderPipelineDescriptor, SamplerBindingType, ShaderStages, ShaderType, SpecializedMeshPipelineError,
-            TextureDimension, TextureFormat, TextureSampleType, TextureUsages, TextureViewDimension, UniformBuffer,
-            UnpreparedBindingResource, VertexFormat,
+            AsBindGroup, AsBindGroupError, BindGroupBuilder, BindGroupLayout, BindGroupLayoutEntry, BindingType, BlendComponent,
+            BlendFactor, BlendOperation, BlendState, BufferBindingType, Extent3d, RenderPipelineDescriptor, SamplerBindingType,
+            ShaderStages, ShaderType, SpecializedMeshPipelineError, TextureDimension, TextureFormat, TextureSampleType, TextureUsages,
+            TextureViewDimension, UniformBuffer, UnpreparedBindingResource, VertexFormat,
         },
         renderer::{RenderDevice, RenderQueue},
         texture::GpuImage,
@@ -61,6 +61,8 @@ pub const LINING: u8 = 66;
 pub const INSIDE: u8 = 67;
 /// Leaves of a tree, see [`Builder::leaves`]: the shader draws tufts on them and frays the outline.
 pub const CROWN: u8 = 68;
+/// An eye of a person, see [`oc_figures::eyes`].
+pub const EYE: u8 = oc_figures::eyes::EYE;
 
 // ---- mesh tags ----------------------------------------------------------------------------------------------------------
 pub const TAG_DETAIL: u32 = 0x0100_0000;
@@ -146,6 +148,8 @@ pub struct Retro {
     pub neon: Handle<Image>,
     /// How high the highest roof over each place is, for the snow.
     pub roofs: Handle<Image>,
+    /// The card blends it with what lies behind: light in the air, glass, turning blades. Else some of its pixels are left out.
+    pub soft: bool,
 }
 pub const BULBS: usize = 8;
 /// So many rooms are drawn and lit at once.
@@ -318,6 +322,9 @@ impl Material for Retro {
     fn fragment_shader() -> ShaderRef {
         "sky/retro.wesl".into()
     }
+    fn alpha_mode(&self) -> AlphaMode {
+        if self.soft { AlphaMode::Blend } else { AlphaMode::Opaque }
+    }
     fn enable_prepass() -> bool {
         false
     }
@@ -328,8 +335,21 @@ impl Material for Retro {
         _: &MaterialPipeline,
         descriptor: &mut RenderPipelineDescriptor,
         layout: &MeshVertexBufferLayoutRef,
-        _: MaterialPipelineKey<Self>,
+        key: MaterialPipelineKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
+        if key.mesh_key.intersection(MeshPipelineKey::BLEND_RESERVED_BITS) == MeshPipelineKey::BLEND_ALPHA {
+            // A program of its own, so that the walls and streets do not pay for it.
+            descriptor.vertex.shader_defs.push("SOFT".into());
+            if let Some(fragment) = descriptor.fragment.as_mut() {
+                fragment.shader_defs.push("SOFT".into());
+                if let Some(Some(target)) = fragment.targets.first_mut() {
+                    // Alpha stays at 255, as everywhere in the picture.
+                    let alpha =
+                        BlendComponent { src_factor: BlendFactor::One, dst_factor: BlendFactor::One, operation: BlendOperation::Add };
+                    target.blend = Some(BlendState { alpha, ..BlendState::ALPHA_BLENDING });
+                }
+            }
+        }
         descriptor.vertex.buffers = vec![layout.0.get_layout(&[
             Mesh::ATTRIBUTE_POSITION.at_shader_location(0),
             NORMAL_LAYER.at_shader_location(1),
@@ -591,6 +611,9 @@ pub fn cell_uvs(cell: usize) -> [Vec2; 4] {
     [Vec2::new(u0, v1), Vec2::new(u1, v1), Vec2::new(u1, v0), Vec2::new(u0, v0)]
 }
 
+/// The paint that darkens [`cell::CRACK`] on a road.
+pub const CRACK_IN_ASPHALT: u32 = 0x585858;
+
 /// A colour as a skin keeps it: 0.5 is full.
 fn ink(hex: u32, solid: f32) -> [f32; 4] {
     let [r, g, b] = rgb(hex).map(|v| v as f32 / 510.0);
@@ -648,22 +671,34 @@ fn decal(which: usize, x: usize, y: usize) -> [f32; 4] {
         cell::CRACK => {
             // Each row reaches as far aside as the next one begins, or the line would fall apart into chips.
             let line = |k: i32, at: f32| {
-                let bend = |y: usize| at + (cloud(y * 4, 0, 8, k) - 0.5) * 16.0 + (cloud(y * 4, 0, 32, k + 1) - 0.5) * 2.5;
+                let bend = |y: usize| at + (cloud(y * 4, 0, 8, k) - 0.5) * 9.0 + (cloud(y * 4, 0, 32, k + 1) - 0.5) * 2.5;
                 let (a, b) = (bend(y), bend(y + 1));
                 (a.min(b) - 0.5..=a.max(b) + 0.5).contains(&u)
             };
             let side = line(63, 5.0) && y > 14;
-            ink(0x2a2a29, if line(61, -2.0) || side { 1.0 } else { 0.0 })
+            // Full of dust on pale paving; [`CRACK_IN_ASPHALT`] over it makes it the dark line of a road.
+            ink(0x7c776b, if line(61, -2.0) || side { 1.0 } else { 0.0 })
         }
         cell::LEAVES => {
-            let (i, j) = (xi / 2, yi / 2);
-            let hex = [0x8a7a3c, 0x6f7f3f, 0x9a6a34][(chance(i, j, 71) * 2.99) as usize];
-            ink(hex, if chance(i, j, 70) > 0.62 + r * 0.021 { 1.0 } else { 0.0 })
+            // One in a square of four texels, two texels long, its stalk end darker, and it lies in any of four ways.
+            let (i, j) = (xi / 4, yi / 4);
+            let roll = |k: i32| chance(i, j, 70 + k);
+            let (a, b) = (xi % 4 - (roll(1) * 2.99) as i32, yi % 4 - (roll(2) * 2.99) as i32);
+            let end = [(1, 0), (1, 1), (0, 1), (1, -1)][(roll(3) * 3.99) as usize];
+            let there = (a, b) == (0, 0) || (a, b) == end;
+            let hex = [0x7b6c3c, 0x66703c, 0x835f36][(roll(4) * 2.99) as usize];
+            shaded(hex, if (a, b) == end { 0.78 } else { 1.0 }, (there && roll(0) > 0.12 + r * 0.030) as u8 as f32)
         }
         cell::LITTER => {
-            let (i, j) = (xi / 3, yi / 3);
-            let hex = [0xd8d4c6, 0xc8b98c, 0xb8574a, 0x8fa9b8][(chance(i, j, 73) * 3.99) as usize];
-            ink(hex, if chance(i, j, 72) > 0.93 && r < 14.0 { 1.0 } else { 0.0 })
+            // A few scraps of paper and card, none like the next, each with a fold in it.
+            let (i, j) = (xi / 5, yi / 5);
+            let roll = |k: i32| chance(i, j, 80 + k);
+            let (wide, high) = (2 + (roll(1) * 1.99) as i32, 1 + (roll(2) * 1.99) as i32);
+            let (a, b) = (xi % 5 - (roll(3) * 1.99) as i32, yi % 5 - (roll(4) * 2.99) as i32);
+            // A corner is torn off.
+            let there = (0..wide).contains(&a) && (0..high).contains(&b) && !(a == wide - 1 && b == 0 && high > 1);
+            let hex = [0xc9c4b5, 0xb3a27c, 0xa39f94, 0x93604f][(roll(5) * 3.99) as usize];
+            shaded(hex, if a == 1 { 0.82 } else { 1.0 }, (there && roll(0) > 0.80 && r < 14.0) as u8 as f32)
         }
         cell::STREAK => {
             let run = cloud(x * 4, 0, 16, 74);
@@ -858,6 +893,12 @@ const DRAWN: [Layer; Layer::Cars as usize] = [
     Layer::Mural,
 ];
 
+/// The code in the alpha of a vehicle's skin, without its three lowest bits: they say how much of a second colour the texel has, are taken
+/// off 255 and added to the other codes. `Skin` in tools/lib/skin.mjs writes them, `skin_key` in assets/sky/retro.wesl reads them.
+pub fn skin_code(alpha: u8) -> u8 {
+    if alpha >= 248 { 255 } else { alpha & 248 }
+}
+
 /// Half-size copy. Codes in alpha survive because a mip texel is one of its four sources there, and their mean in colour.
 fn halve(from: &[u8], size: usize, pick: bool) -> Vec<u8> {
     let half = size / 2;
@@ -868,9 +909,9 @@ fn halve(from: &[u8], size: usize, pick: bool) -> Vec<u8> {
             let four = [at(0, 0), at(1, 0), at(0, 1), at(1, 1)];
             if pick {
                 // The commonest code wins, ties go to the first; then the mean of the texels that have it.
-                let count = |code: u8| four.iter().filter(|&&i| from[i + 3] == code).count();
-                let code = four.iter().map(|&i| from[i + 3]).max_by_key(|&c| (count(c), c)).unwrap();
-                let same: Vec<usize> = four.into_iter().filter(|&i| from[i + 3] == code).collect();
+                let count = |code: u8| four.iter().filter(|&&i| skin_code(from[i + 3]) == code).count();
+                let code = four.iter().map(|&i| skin_code(from[i + 3])).max_by_key(|&c| (count(c), c)).unwrap();
+                let same: Vec<usize> = four.into_iter().filter(|&i| skin_code(from[i + 3]) == code).collect();
                 for k in 0..3 {
                     out.push((same.iter().map(|&i| from[i + k] as usize).sum::<usize>() / same.len()) as u8);
                 }
@@ -1220,6 +1261,7 @@ mod tests {
             ("LINING", LINING),
             ("INSIDE", INSIDE),
             ("CROWN", CROWN),
+            ("EYE", EYE),
             ("DECAL", DECAL),
             ("CABLE", CABLE),
             ("LAMP", LAMP),
@@ -1228,6 +1270,13 @@ mod tests {
             assert!(RETRO.contains(&format!("const {name}: u32 = {code}u;")), "{name}");
         }
         assert!(RETRO.contains(&format!("const LEAF: u32 = {}u;", Layer::Leaf as u8)));
+        // Eyes are drawn twice, here and for the menus: in the same colours.
+        let eye = RETRO.split_once("fn eye_at(").unwrap().1.split_once("\n}").unwrap().0;
+        for [r, g, b] in oc_figures::eyes::IRISES.map(rgb) {
+            assert!(eye.contains(&format!("vec3<f32>({r}.0, {g}.0, {b}.0)")), "{r} {g} {b}");
+        }
+        assert_eq!(eye.matches("0.8333").count(), 2);
+        assert!((oc_figures::eyes::HALF.y / oc_figures::eyes::HALF.x - 0.8333).abs() < 1e-3);
         assert!(RETRO.contains(&format!("const TAG_FUR: u32 = {TAG_FUR}u;")) && RETRO.contains("in.tag == TAG_FUR && rich > 0.5"));
         assert!(DRAWN.iter().enumerate().all(|(i, l)| *l as usize == i), "the drawn layers are in the order of their numbers");
     }
@@ -1257,9 +1306,42 @@ mod tests {
     }
 
     #[test]
+    fn leaves_and_litter_are_small_and_lie_apart() {
+        // How many texels hang together, side by side or at a corner.
+        let pieces = |which: usize| {
+            let mut left: Vec<(i32, i32)> = (0..32 * 32).map(|i| (i % 32, i / 32)).collect();
+            left.retain(|(x, y)| decal(which, *x as usize, *y as usize)[3] > 0.5);
+            let (all, mut sizes) = (left.len(), Vec::new());
+            while let Some(first) = left.pop() {
+                let mut piece = vec![first];
+                let mut k = 0;
+                while k < piece.len() {
+                    let (x, y) = piece[k];
+                    let (near, far) = left.iter().partition(|p| (p.0 - x).abs() <= 1 && (p.1 - y).abs() <= 1);
+                    left = far;
+                    piece.extend::<Vec<(i32, i32)>>(near);
+                    k += 1;
+                }
+                sizes.push(piece.len());
+            }
+            (all, sizes)
+        };
+        for (which, many, texels, largest) in [(cell::LEAVES, 10, 30..160, 14), (cell::LITTER, 3, 8..60, 8)] {
+            let (all, sizes) = pieces(which);
+            assert!(sizes.len() >= many && texels.contains(&all) && sizes.iter().max() <= Some(&largest), "{which}: {all} in {sizes:?}");
+        }
+        // On pale paving a crack is a shade darker, on asphalt a dark line.
+        let crack = (0..32 * 32).map(|i| decal(cell::CRACK, i % 32, i / 32)).find(|t| t[3] > 0.5).unwrap()[0] * 2.0;
+        let on_road = crack * f32::from(rgb(CRACK_IN_ASPHALT)[0]) / 255.0;
+        assert!((0.45..0.55).contains(&crack) && on_road < 0.19, "{crack} {on_road}");
+    }
+
+    #[test]
     fn lawns_stand_up_only_in_high_and_low_has_none_of_it() {
         let lawn = RETRO.split_once("fn meadow(").unwrap().1.split_once("\n}").unwrap().0;
-        assert!(RETRO.contains("in.layer == GRASS && n.y > 0.7 && rich > 0.5) {") && lawn.matches("for (").count() == 1);
+        let ground =
+            RETRO.split_once("} else if (rich > 0.5 && snowed < 0.97 && n.y > 0.7) {").unwrap().1.split_once("\n    }\n").unwrap().0;
+        assert!(ground.contains("if (in.layer == GRASS) {\n            base = meadow(") && lawn.matches("for (").count() == 1);
         assert!(lawn.find("look.beam_dir.w > 1.5").unwrap() < lawn.find("for (").unwrap());
         // A slab is a metre, and the whole tile has a round number of them.
         let light = |x: usize| (0..N).map(|y| texel(Layer::Pavement, x, y)[0]).sum::<f32>();
@@ -1327,6 +1409,91 @@ mod tests {
         // 0.45 is the most any pane shines.
         assert!(share(most) * 0.45 < 0.7 && (share(low) - 0.75).abs() < 1e-3, "{} {}", share(most), share(low));
         assert!(!low.split_once("c += look.sun_colour").unwrap().0.contains("sky("));
+    }
+
+    /// The windows of the houses over there were dark squares on every bonnet. A vehicle mirrors the street without them.
+    #[test]
+    fn a_vehicle_mirrors_no_windows() {
+        let glass = RETRO.split_once("fn glazing(").unwrap().1.split_once("\n}").unwrap().0;
+        let (before, houses) = glass.split_once("var soft = 5.0;\n    if (still) {").unwrap();
+        let (houses, after) = houses.split_once("\n    }\n").unwrap();
+        assert!(houses.contains("fract(hit.y / 3.2) > 0.45") && houses.contains("hash(floor(hit.xz") && houses.contains("soft = 0.4;"));
+        let every = before.split_once("let hit =").unwrap().1;
+        assert!([every, after].iter().all(|text| ["floor(", "fract(", "hash("].iter().all(|hard| !text.contains(hard))), "{glass}");
+    }
+
+    /// The alpha of a vehicle's skin says what a texel is and how much of a second colour it has. The second never changes the first, and
+    /// the small copies have the first alone.
+    #[test]
+    fn how_sure_a_texel_is_does_not_change_what_it_is() {
+        for (code, all) in [(255, 248..=255), (200, 200..=207), (128, 128..=135), (64, 64..=71), (32, 32..=39)] {
+            assert!(all.into_iter().all(|a: u8| skin_code(a) == code), "{code}");
+        }
+        assert_eq!(skin_code(0), 0, "a curtain has only 0 and 255");
+        let four = [[10, 10, 10, 251], [20, 20, 20, 255], [200, 0, 0, 67], [30, 30, 30, 248]].concat();
+        assert_eq!(halve(&four, 2, true), [20, 20, 20, 255]);
+
+        let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
+        let mut drawn = 0;
+        for folder in ["cars", "vehicles", "army"] {
+            for file in std::fs::read_dir(assets.join(folder)).unwrap().map(|f| f.unwrap().path()) {
+                if file.extension().is_none_or(|e| e != "png") {
+                    continue;
+                }
+                let skin = read_skin(&file).unwrap();
+                let odd = skin.chunks_exact(4).find(|t| ![255, 200, 128, 64, 32].contains(&skin_code(t[3])));
+                assert!(odd.is_none(), "{}: {odd:?}", file.display());
+                drawn += usize::from(skin.chunks_exact(4).any(|t| t[3] != skin_code(t[3])));
+            }
+        }
+        assert!(drawn >= 24, "only {drawn} skins say where an edge goes through a texel");
+    }
+
+    /// What `voted` in the shader does with a slanting edge that `Skin` in tools/lib/skin.mjs has drawn: with the lowest bits of alpha it is a
+    /// line, without them it is a stair.
+    #[test]
+    fn a_slanting_edge_is_a_line() {
+        let voted = RETRO.split_once("fn skin_key(").unwrap().1.split_once("// An eye of a person").unwrap().0;
+        for same in [
+            "key ^ 0x07000000u, key >= 0xf8000000u",
+            "weight * (7.0 - f32((key >> 24u) & 7u))",
+            "vec4<u32>(0xf8ffffffu)",
+            "0.75 - off * off",
+        ] {
+            assert!(voted.contains(same), "{same}");
+        }
+        // How far from the true line the drawn edge gets, in texels.
+        let worst = |rise: f32, bits: bool| {
+            let line = |x: f32| 8.13 + rise * (x - 8.0);
+            let texel = |x: i32, y: i32| {
+                let inside = (0..64).filter(|i| y as f32 + ((i / 8) as f32 + 0.5) / 8.0 > line(x as f32 + ((i % 8) as f32 + 0.5) / 8.0));
+                let share = inside.count() as f32 / 64.0;
+                let lead = (share - 0.5).abs();
+                let doubt = ((1.0 - lead / (0.75 - lead * lead)) * 7.0).round();
+                (share > 0.5, if bits { 1.0 - doubt / 7.0 } else { 1.0 })
+            };
+            let weight = |off: f32| if off.abs() < 0.5 { 0.75 - off * off } else { 0.5 * (1.5 - off.abs()).powi(2) };
+            let mut far = 0.0f32;
+            for (px, py) in (0..80 * 80).map(|i| (4.0 + (i % 80) as f32 * 0.1, 4.03 + (i / 80) as f32 * 0.1)) {
+                let (x, y) = (px as i32, py as i32);
+                let sum: f32 = (0..9)
+                    .map(|i| (x + i % 3 - 1, y + i / 3 - 1))
+                    .map(|(x, y)| {
+                        let (under, sure) = texel(x, y);
+                        let w = weight(px - x as f32 - 0.5) * weight(py - y as f32 - 0.5) * sure;
+                        if under { w } else { -w }
+                    })
+                    .sum();
+                if (sum > 0.0) != (py > line(px)) {
+                    far = far.max((py - line(px)).abs() / (1.0 + rise * rise).sqrt());
+                }
+            }
+            far
+        };
+        for rise in [0.12, 0.3, 0.55, 0.9] {
+            let (with, without) = (worst(rise, true), worst(rise, false));
+            assert!(with < 0.15 && without > 0.3, "{rise}: {with} texels off the line, {without} without the bits");
+        }
     }
 
     /// Leaves look outwards like a ball, all faces from outside, and cost no more than the flat cones they were.

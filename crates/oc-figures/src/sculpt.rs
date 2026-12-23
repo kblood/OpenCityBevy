@@ -1,6 +1,9 @@
 //! A small modelling kit: tubes, blocks and plates that hang on one or two bones, and the finished shape.
 
-use crate::rig::BONES;
+use crate::{
+    eyes::{self, EYE},
+    rig::BONES,
+};
 use glam::{Affine3A, Quat, Vec2, Vec3, Vec3A};
 use std::collections::HashMap;
 
@@ -34,6 +37,8 @@ pub struct Vert {
 pub struct Shape {
     pub verts: Vec<Vert>,
     pub faces: Vec<[u16; 3]>,
+    /// The corners of eyes: which vertex, and where on the eye it is. See [`crate::eyes`].
+    pub eyes: Vec<(u16, [f32; 2])>,
 }
 
 impl Shape {
@@ -57,7 +62,8 @@ impl Shape {
             })
         });
         let faces = faces.collect();
-        Shape { verts, faces }
+        let eyes = self.eyes.iter().map(|e| (place[usize::from(e.0)], e.1)).filter(|e| e.0 != u16::MAX).collect();
+        Shape { verts, faces, eyes }
     }
 }
 
@@ -114,6 +120,8 @@ pub const ALL: u8 = 63;
 pub struct Sculpt {
     corners: Vec<Corner>,
     faces: Vec<Face>,
+    /// The first of the four corners of each eye, and the colour of its iris.
+    eyes: Vec<(u32, usize)>,
 }
 
 impl Sculpt {
@@ -213,6 +221,12 @@ impl Sculpt {
         self.quad(c, rgb(colour), false);
     }
 
+    /// An eye that looks forward, `size` times as large as they are; the colours are of its lid and one of [`eyes::IRISES`].
+    pub fn eye(&mut self, middle: Vec3, size: f32, skin: Skin, lid: u32, iris: usize) {
+        self.eyes.push((self.corners.len() as u32, iris));
+        self.plate(middle, Vec3::X * eyes::HALF.x * size, Vec3::Y * eyes::HALF.y * size, skin, lid);
+    }
+
     pub fn finish(self) -> Shape {
         let normal = |f: &Face| {
             let [a, b, c] = f.at.map(|i| self.corners[i as usize].at);
@@ -237,8 +251,15 @@ impl Sculpt {
                 *known.entry((i, f.colour, [q.x as i8, q.y as i8, q.z as i8])).or_insert_with(|| {
                     let c = &self.corners[i as usize];
                     let [r, g, b] = f.colour;
-                    shape.verts.push(Vert { at: c.at.into(), normal: n.into(), skin: c.skin, colour: [r, g, b, 0] });
-                    shape.verts.len() as u16 - 1
+                    let new = shape.verts.len() as u16;
+                    let eye = self.eyes.iter().find(|e| (e.0..e.0 + 4).contains(&i));
+                    if let Some(&(first, iris)) = eye {
+                        let [x, y] = [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]][(i - first) as usize];
+                        shape.eyes.push((new, [x + 4.0 * iris as f32, y]));
+                    }
+                    let code = if eye.is_some() { EYE } else { 0 };
+                    shape.verts.push(Vert { at: c.at.into(), normal: n.into(), skin: c.skin, colour: [r, g, b, code] });
+                    new
                 })
             });
             shape.faces.push(face);

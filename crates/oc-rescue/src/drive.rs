@@ -17,11 +17,15 @@ const TOO_NEAR: f32 = 5.0;
 /// Seconds of wanting to go and standing before it backs off, and for how long it does.
 const STUCK: f32 = 1.8;
 const BACK_OFF: f32 = 3.2;
+/// The same to get back to the kerb of its own side, which takes a longer run-up.
+const TO_THE_KERB: f32 = 5.0;
 /// m/s when it backs off or turns round on the spot: people beside it are touched at most, not run over.
 const WALKING: f32 = 2.4;
 /// How far beside the path it passes things.
-const PASS: f32 = 3.2;
+pub const PASS: f32 = 3.2;
 const PASS_LENGTH: f32 = 22.0;
+/// Between two that have both pulled over it drives in the middle: this part of [`PASS`].
+pub const MIDDLE: f32 = 0.62;
 /// It pulls in to the kerb over this distance.
 const PULL_IN: f32 = 12.0;
 /// It has got past whatever it was when it is so far from there.
@@ -61,7 +65,7 @@ pub struct Follower {
     pub gives: bool,
     /// Seconds it has stood like that, less those it rolled on a little.
     pub queued: f32,
-    /// Where there is room to get past what stands ahead: 1 on the right, -1 on the left, 0 if nobody knows.
+    /// Where there is room to get past what stands ahead: 1 on the right, -1 on the left, -[`MIDDLE`] between the rows, 0 if nobody knows.
     pub open: f32,
 }
 
@@ -183,9 +187,18 @@ impl Follower {
         self.beside = PASS_LENGTH;
         self.passes += 1;
     }
-    /// Goes round a car that has pulled over `far` metres ahead, without stopping first.
-    pub fn overtake(&mut self, far: f32) {
-        (self.side, self.beside) = (-PASS * 0.85, far + 12.0);
+    /// Goes round a car that has pulled over `far` metres ahead, without stopping first; `side` as part of [`PASS`].
+    pub fn overtake(&mut self, far: f32, side: f32) {
+        (self.side, self.beside) = (PASS * side, far + 12.0);
+    }
+    /// It gets no further: back, and from there to the kerb.
+    pub fn give_up(&mut self) {
+        self.fresh();
+        self.backing = TO_THE_KERB;
+    }
+    /// There is no more room behind it.
+    pub fn backed(&mut self) {
+        self.backing = 0.0;
     }
     /// It goes on beside its lane as long as others stand in there.
     pub fn stay_beside(&mut self) {

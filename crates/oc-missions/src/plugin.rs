@@ -54,7 +54,8 @@ impl Plugin for MissionsPlugin {
             .add_message::<Douse>()
             .init_resource::<Rings>()
             .init_resource::<Goal>()
-            .init_resource::<RaceStreet>();
+            .init_resource::<RaceStreet>()
+            .init_resource::<StopLines>();
         app.add_message::<RadioNews>().add_message::<Reserve>().add_message::<Reserved>().add_message::<Unreserve>();
         app.add_message::<PlaceThing>()
             .add_message::<SetAlarm>()

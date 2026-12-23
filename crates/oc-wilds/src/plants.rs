@@ -75,28 +75,65 @@ pub static MANGROVES: LazyLock<Vec<Tree>> = LazyLock::new(|| {
     out
 });
 
+#[cfg(test)]
+pub(crate) fn is_leaves(colour: u32) -> bool {
+    // Green is the strongest of its three parts, which bark is not.
+    let [r, g, b] = [16, 8, 0].map(|shift| colour >> shift & 255);
+    g > r && g > b
+}
+
+/// Leaves in a lump: `wide` to its sides, `high` up and down from its middle, dark below, no two alike. A round one has two rings
+/// between its points and four triangles a side, any other one ring and two.
+pub(crate) fn clump(out: &mut Shape, middle: Vec3, [wide, high]: [f32; 2], sides: usize, seed: i32, colour: u32, round: bool) {
+    let rings: &[(f32, f32)] = if round { &[(1.0, -0.25), (0.8, 0.48)] } else { &[(1.0, -0.1)] };
+    let spot = |ring: usize, i: usize| {
+        let (r, y) = rings[ring];
+        let (i, own) = (i % sides, ring as i32 * 16);
+        let a = (i as f32 + 0.4 * chance(seed, i as i32, 41 + own)) / sides as f32 * std::f32::consts::TAU;
+        let r = wide * r * (0.8 + 0.4 * chance(seed, i as i32, 42 + own));
+        middle + Vec3::new(a.sin() * r, high * (y + 0.24 * (chance(seed, i as i32, 43 + own) - 0.5)), a.cos() * r)
+    };
+    let (foot, top) = (middle - Vec3::Y * high * 0.65, middle + Vec3::new(0.2 * wide * (chance(seed, 0, 40) - 0.5), high, 0.0));
+    let last = rings.len() - 1;
+    for i in 0..sides {
+        let light = |by: f32| shade(colour, by * (0.92 + 0.16 * chance(seed, i as i32, 44)));
+        out.tri([foot, spot(0, i + 1), spot(0, i)], light(0.7), Look::Leaf);
+        if round {
+            out.quad([spot(0, i), spot(0, i + 1), spot(1, i + 1), spot(1, i)], light(0.95), Look::Leaf);
+        }
+        out.tri([spot(last, i), spot(last, i + 1), top], light(1.12), Look::Leaf);
+    }
+}
+
 pub fn mangrove(out: &mut Shape, t: &Tree, near: bool) {
     let leaves = shade(LEAVES[(chance(t.seed, 1, 0) * 3.0) as usize], 0.9 + 0.2 * chance(t.seed, 2, 0));
     let (s, up) = (t.size, |y: f32| t.foot + Vec3::Y * y * t.size);
-    let sides = if near { 6 } else { 4 };
     let wood = (ROOT, Look::Wood, PLAIN);
-    out.cone(up(-0.2), [0.24 * s, 0.13 * s], 2.6 * s, if near { 5 } else { 3 }, wood, false);
-    let leaf = (leaves, Look::Leaf, PLAIN);
-    out.cone(up(1.7), [0.5 * s, 2.3 * s], 0.9 * s, sides, leaf, false);
-    out.cone(up(2.6), [2.3 * s, 0.4 * s], 1.7 * s, sides, leaf, true);
+    let turn = chance(t.seed, 4, 0) * std::f32::consts::TAU;
+    // A lump of the crown beside its middle: the way, how far out and how high.
+    let beside = |a: f32, r: f32, y: f32| up(y) + Vec3::new(a.sin(), 0.0, a.cos()) * r * s;
+    clump(out, up(2.85), [1.8 * s, 1.6 * s], if near { 5 } else { 4 }, t.seed, leaves, true);
     if !near {
+        // From far the roots are one foot, wide below.
+        out.cone(up(-0.35), [0.75 * s, 0.13 * s], 2.6 * s, 3, wood, false);
+        out.cone(beside(turn, 1.5, 1.95), [1.2 * s, 0.0], 1.4 * s, 3, (shade(leaves, 1.1), Look::Leaf, PLAIN), false);
         return;
     }
-    // Roots like stilts, and a second, smaller crown to one side.
+    clump(out, beside(turn, 1.55, 2.35), [1.2 * s, 0.95 * s], 4, t.seed ^ 0x51, shade(leaves, 1.1), false);
+    let other = turn + 2.2 + chance(t.seed, 5, 0) * 1.6;
+    clump(out, beside(other, 1.15, 3.35), [1.1 * s, 1.05 * s], 3, t.seed ^ 0xA3, shade(leaves, 0.92), false);
+    // The trunk stands on roots like stilts, which bend at the knee.
+    out.cone(up(0.75), [0.2 * s, 0.13 * s], 1.7 * s, 3, wood, false);
     for k in 0..5 {
-        let way = Vec2::from_angle((k as f32 + chance(t.seed, 3, k)) * std::f32::consts::TAU / 5.0);
-        let (away, side) = (Vec3::new(way.x, 0.0, way.y) * s, Vec3::new(-way.y, 0.0, way.x) * 0.09 * s);
-        let (foot, knee) = (up(-0.35) + away * 1.2, up(1.0) + away * 0.1);
-        out.leaf([foot, knee - side, knee + side], shade(ROOT, 0.9));
+        let way = Vec2::from_angle((k as f32 + 0.8 * chance(t.seed, 3, k)) * std::f32::consts::TAU / 5.0);
+        let away = Vec3::new(way.x, 0.0, way.y) * s;
+        // Aslant, so that no side sees only the edge.
+        let thick = (Vec3::new(-way.y, 0.0, way.x) * 0.12 + Vec3::Y * 0.09) * s;
+        let (top, knee, foot) = (up(1.4), up(0.85) + away * 0.72, up(-0.35) + away * (1.1 + 0.3 * chance(t.seed, 6, k)));
+        let colour = shade(ROOT, 0.85 + 0.3 * chance(t.seed, 7, k));
+        out.leaf([top, knee - thick, knee + thick], colour);
+        out.leaf([foot, knee + thick, knee - thick], colour);
     }
-    let way = Vec2::from_angle(chance(t.seed, 4, 0) * std::f32::consts::TAU) * 1.5 * s;
-    let side = up(2.2) + Vec3::new(way.x, 0.0, way.y);
-    out.cone(side, [1.3 * s, 0.2 * s], 1.3 * s, 5, (shade(leaves, 1.1), Look::Leaf, PLAIN), false);
 }
 
 /// A trunk that stops boats, cars and people. Its feet are `t.foot`.

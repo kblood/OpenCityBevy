@@ -66,6 +66,8 @@ pub struct Output {
 #[derive(Resource, Default)]
 pub struct Stage {
     pub retro: Handle<Retro>,
+    /// The same, but blended: see [`Sheer`].
+    blended: Handle<Retro>,
     scene: Handle<Image>,
     /// The plate with outlines.
     lines: Handle<Lines>,
@@ -115,6 +117,12 @@ pub(crate) struct Piece;
 /// On a car whose body is drawn with openings by [`crate::join::bodywork`]; its dents are looked after there.
 #[derive(Component)]
 pub(crate) struct CutOpen;
+
+/// On what shines in the air and on what one sees through: the card blends it where the picture may cost that, see [`thin`].
+/// It is kept beside the tables: with one more table of meshes Bevy starts more tasks in every frame to look through them.
+#[derive(Component)]
+#[component(storage = "SparseSet")]
+pub struct Sheer;
 
 /// What an entity needs to be drawn with the game's one material.
 pub type Drawn = (Mesh3d, MeshMaterial3d<Retro>, Aabb, NoAutoAabb);
@@ -273,12 +281,17 @@ fn setup(
             return;
         }
     };
-    let retro = materials.add(Retro {
+    let hard = Retro {
         skins: images.add(skins(&skin_data)),
         baked: images.add(citymesh::bake_image(vec![0; 2 * 4 * 4], 4)),
         neon: images.add(citymesh::bake_image(vec![0; 4 * 4 * 4], 4)),
         roofs: images.add(citymesh::bake_image(vec![0; 4 * 4], 4)),
-    });
+        soft: false,
+    };
+    let (blended, retro) = (materials.add(Retro { soft: true, ..hard.clone() }), materials.add(hard));
+    // What is blended is a program of its own, and that is built while the city loads.
+    let (light, _) = citymesh::lamp_light(&[Vec3::ZERO]);
+    commands.spawn((Mesh3d(meshes.add(light)), MeshMaterial3d(blended.clone()), NoFrustumCulling, Warm));
     let plate_mesh = Mesh2d(meshes.add(Rectangle::new(1.0, 1.0)));
     let mut add = |(mesh, bounds): (Mesh, Aabb)| (Mesh3d(meshes.add(mesh)), MeshMaterial3d(retro.clone()), bounds, NoAutoAabb);
 
@@ -331,7 +344,8 @@ fn setup(
     commands.spawn((plate_mesh.clone(), MeshMaterial2d(lines.clone()), Transform::from_xyz(0.0, 0.0, -1.0), Warm));
     commands.spawn((plate_mesh, MeshMaterial2d(lines.clone()), Transform::default(), Visibility::Hidden, LinePlate));
     commands.spawn((Sprite::from_image(hud.image.clone()), Transform::from_xyz(0.0, 0.0, 5.0), HudPlate));
-    commands.insert_resource(Stage { retro, scene, lines, built: (UVec2::ZERO, 9, 9, false), picture: UVec2::new(320, 180), scale: 4 });
+    let (built, picture) = ((UVec2::ZERO, 9, 9, false), UVec2::new(320, 180));
+    commands.insert_resource(Stage { retro, blended, scene, lines, built, picture, scale: 4 });
 }
 
 /// Puts the finished parts of the city on the graphics card, a few a frame.
@@ -349,8 +363,10 @@ fn take_city(
     }
     if let Some(pictures) = arrived.baked.take() {
         let [baked, neon, roofs] = pictures.map(|p| images.add(p));
-        if let Some(mut m) = materials.get_mut(&stage.retro) {
-            (m.baked, m.neon, m.roofs) = (baked, neon, roofs);
+        for of in [&stage.retro, &stage.blended] {
+            if let Some(mut m) = materials.get_mut(of) {
+                (m.baked, m.neon, m.roofs) = (baked.clone(), neon.clone(), roofs.clone());
+            }
         }
         loader.baked = true;
     }
@@ -386,9 +402,12 @@ fn show_loading(game: Res<Game>, loader: Res<Loader>, shaders: Option<Res<Shader
 type Naked = (Or<(With<FigureMesh>, With<AirMesh>)>, Without<MeshMaterial3d<Retro>>);
 
 /// The crowd and the player are two meshes that the figures fill; they and the aircraft wear the city's material.
-fn clothe(mut commands: Commands, stage: Res<Stage>, figures: Query<Entity, Naked>) {
-    for e in &figures {
+fn clothe(mut commands: Commands, stage: Res<Stage>, figures: Query<(Entity, Option<&AirMesh>), Naked>) {
+    for (e, air) in &figures {
         commands.entity(e).try_insert(MeshMaterial3d(stage.retro.clone()));
+        if air.is_some_and(|a| a.sheer) {
+            commands.entity(e).try_insert(Sheer);
+        }
     }
 }
 
@@ -481,6 +500,17 @@ fn show_world(
         let reach = if patch.detail { picture.detail() + 46.0 } else { to + 75.0 };
         let want = if !patch.gone && patch.centre.distance(at) < reach { Visibility::Visible } else { Visibility::Hidden };
         visible.set_if_neq(want);
+    }
+}
+
+/// Has the card blend what is sheer. Where it may not, that wears the very material of the city: one that were only equal to it would
+/// make the card begin anew for it, and that is dear in Low.
+fn thin(stage: Res<Stage>, picture: Res<sky::Picture>, mut all: Query<&mut MeshMaterial3d<Retro>, With<Sheer>>) {
+    let wanted = if picture.blends() { &stage.blended } else { &stage.retro };
+    for mut material in &mut all {
+        if material.0 != *wanted {
+            material.0 = wanted.clone();
+        }
     }
 }
 
@@ -773,6 +803,7 @@ impl Plugin for StagePlugin {
                     // The size, the quality and the outlines are the same for the plates, the city, the sky and the water: in one frame.
                     (
                         show_world.after(show_plates).before(Water::Drawn).before(oc_sky::plugin::Drawn),
+                        thin,
                         dress_cars,
                         dent_cars,
                         tuned::dress,
@@ -793,7 +824,27 @@ impl Plugin for StagePlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::ecs::system::RunSystemOnce;
     use oc_hideouts::wants::Lamp;
+
+    /// A second material would cost the card a second batch, and Low may not be dearer for what it does not show.
+    #[test]
+    fn what_is_sheer_wears_the_citys_own_material_where_nothing_is_blended() {
+        let materials = Assets::<Retro>::default();
+        let (retro, blended) = (materials.reserve_handle(), materials.reserve_handle());
+        let mut world = World::new();
+        world.insert_resource(Stage { retro: retro.clone(), blended: blended.clone(), ..default() });
+        let glass = world.spawn((MeshMaterial3d(retro.clone()), Sheer)).id();
+        let wall = world.spawn(MeshMaterial3d(retro.clone())).id();
+        let [one, other] = [glass, wall].map(|e| world.entity(e).archetype().table_id());
+        assert_eq!(one, other, "a table of its own would cost every frame");
+        for (quality, outline, wanted) in [(2, false, &blended), (1, false, &blended), (0, false, &retro), (2, true, &retro)] {
+            world.insert_resource(sky::Picture { quality, outline, ..default() });
+            world.run_system_once(thin).unwrap();
+            let worn = [glass, wall].map(|e| world.get::<MeshMaterial3d<Retro>>(e).unwrap().0.clone());
+            assert_eq!(worn, [wanted.clone(), retro.clone()], "quality {quality}, outlines {outline}");
+        }
+    }
 
     #[test]
     fn panels_of_a_car_shine_as_one_and_its_edges_stay() {
@@ -828,7 +879,7 @@ mod tests {
         for id in ["mote_hatch", "vireo_coupe", "halden_suv", "linden_saloon", "skarv_gt", "tolvan_box"] {
             let car = crate::car::Model::read(&folder.join(format!("{id}.json"))).unwrap();
             let skin = crate::look::read_skin(&folder.join(format!("{id}.png"))).unwrap();
-            let texel = |i: usize| [skin[i * 4], skin[i * 4 + 1], skin[i * 4 + 2], skin[i * 4 + 3]];
+            let texel = |i: usize| [skin[i * 4], skin[i * 4 + 1], skin[i * 4 + 2], crate::look::skin_code(skin[i * 4 + 3])];
 
             // Square metres of lamps (front left, front right, rear left, rear right) and of glass that looks ahead.
             const N: usize = 12;
@@ -874,6 +925,18 @@ mod tests {
                 crumbs += usize::from(patch.len() < 3);
             }
             assert!(crumbs <= 16, "{id}: {crumbs} crumbs, and there were 35 to 121 of them");
+
+            // The black seal of a pane, but for a post, which has glass on its left and its right.
+            let glass = |x: i32, y: i32| (0..128).contains(&x) && texel((y * 128 + x) as usize) == [42, 54, 70, 255];
+            let view = |y: i32| [42, 84, 128].iter().position(|end| y < *end);
+            let seal = (0..128 * 128).filter(|i| texel(*i as usize) == [30, 31, 35, 255]).filter(|i| {
+                let (x, y) = (i % 128, i / 128);
+                let above = [y - 1, y + 1].iter().any(|to| *to >= 0 && view(*to) == view(y) && glass(x, *to));
+                let beside = |way: i32, far: i32| (1..=far).any(|d| glass(x + way * d, y));
+                (above || beside(-1, 1) || beside(1, 1)) && !(beside(-1, 5) && beside(1, 5))
+            });
+            let seal = seal.count();
+            assert!(seal <= 8, "{id}: {seal} black texels round its panes, and there were 27 to 131 of them");
         }
     }
 

@@ -2,12 +2,13 @@
 //! spike strips, and the rings of the missions.
 
 use super::{
-    copter,
+    copter, lamplight,
     scenes::Moves,
     solids::{Asked, Block, Hidden},
 };
 use crate::{
-    citymesh,
+    citymesh::{self, PAVEMENT},
+    export::CURB,
     look::*,
     stage::{Drawn, Patch, Stage},
 };
@@ -75,13 +76,10 @@ fn street(
     }
 }
 
-/// How far the middle of a solid may be from the thing it stands for, in centimetres.
-const NEAR: i32 = 35;
-
 /// What lies broken is not drawn standing.
 fn break_things(hidden: Res<Hidden>, mut things: Query<(&Thing, &mut Patch)>) {
     for (thing, mut patch) in &mut things {
-        let gone = hidden.0.iter().any(|at| at.distance_squared(thing.0) < NEAR * NEAR);
+        let gone = hidden.has(thing.0);
         if patch.gone != gone {
             patch.gone = gone;
         }
@@ -115,9 +113,26 @@ fn blocks(
         if key.contains("/garage/") {
             bills(&mut out, &blocks, middle);
         }
+        floors(&mut out, &blocks);
         let entity = *built.entry(key).or_insert_with(|| commands.spawn((Transform::IDENTITY, Visibility::Hidden)).id());
         let patch = Patch { centre: Vec2::new(middle.x, middle.z), detail: false, gone: false };
         commands.entity(entity).try_insert((dress(&stage, &mut meshes, out.finish()), MeshTag::new(0), patch));
+    }
+}
+
+/// What stands on a block has the block's own ground for a floor, and that may be grass: under a low roof it is paved.
+fn floors(out: &mut Builder, blocks: &[Block]) {
+    let foot = |b: &Block| b.centre.y - b.size.y / 2.0 - CURB;
+    if !blocks.iter().any(|b| foot(b).abs() < 0.05) {
+        return;
+    }
+    for b in blocks.iter().filter(|b| b.size.y < 0.6 && b.size.x.min(b.size.z) > 2.0 && (2.0..5.5).contains(&foot(b))) {
+        let axes = Mat3::from_rotation_y(b.yaw);
+        let (x, z) = (axes.x_axis * b.size.x / 2.0, axes.z_axis * b.size.z / 2.0);
+        let at = b.centre.with_y(CURB + 0.015);
+        let corners = [at - x + z, at + x + z, at + x - z, at - x - z];
+        // Counted over the whole city, so that a floor under two roofs is the same twice.
+        out.quad(corners, corners.map(|p| Vec2::new(p.x, p.z) / TILE), Paint::new(PAVEMENT, Layer::Pavement));
     }
 }
 
@@ -260,6 +275,9 @@ impl Plugin for ShapesPlugin {
                 debris,
                 police,
                 (copter::pad, copter::draw),
+                (lamplight::hang, lamplight::go_out.run_if(resource_exists_and_changed::<Hidden>), lamplight::shine)
+                    .chain()
+                    .after(oc_sky::plugin::Lit),
                 rings.run_if(resource_exists::<Rings>),
             )
                 .in_set(Phase::Show)
@@ -276,6 +294,27 @@ mod tests {
     fn a_ring_faces_up_and_out() {
         let (_, bounds) = ring_mesh();
         assert!((bounds.half_extents.x - 1.0).abs() < 0.02 && bounds.half_extents.y < 0.3);
+    }
+
+    #[test]
+    fn a_house_on_a_block_has_a_floor_under_its_roof() {
+        let block = |y: f32, size: Vec3| Block { centre: Vec3::new(5.0, y, 3.0), size, yaw: 0.0, colour: 0x9e998f, solid: true };
+        let (wall, roof) = (block(CURB + 1.5, Vec3::new(0.2, 3.0, 6.0)), block(CURB + 3.1, Vec3::new(6.0, 0.2, 8.0)));
+        let laid = |blocks: &[Block]| {
+            let mut out = Builder::default();
+            floors(&mut out, blocks);
+            (out.triangles(), out)
+        };
+        let (triangles, out) = laid(&[wall, roof]);
+        assert_eq!(triangles, 2);
+        let (mesh, bounds) = out.finish();
+        assert!(Vec3::from(bounds.center).abs_diff_eq(Vec3::new(5.0, CURB + 0.015, 3.0), 1e-3));
+        assert!((bounds.half_extents.x - 3.0).abs() < 0.02 && (bounds.half_extents.z - 4.0).abs() < 0.02);
+        let Some(bevy::mesh::VertexAttributeValues::Snorm8x4(normal)) = mesh.attribute(NORMAL_LAYER) else { panic!() };
+        assert!(normal.iter().all(|n| n[1] == 127 && n[3] as u8 == Layer::Pavement as u8), "it faces up");
+        // A shelf, a floor high up, and what stands on the sand or on a roof have none.
+        assert_eq!(laid(&[wall, block(CURB + 1.0, Vec3::new(6.0, 0.2, 8.0)), block(20.0, Vec3::new(6.0, 0.2, 8.0))]).0, 0);
+        assert_eq!(laid(&[block(1.5, Vec3::new(0.2, 3.0, 6.0)), roof]).0, 0);
     }
 
     #[test]

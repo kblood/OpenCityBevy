@@ -19,18 +19,24 @@ use bevy::{
         primitives::Aabb,
         visibility::{NoAutoAabb, NoFrustumCulling},
     },
+    ecs::system::{SystemParamItem, lifetimeless::SRes},
     image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor},
     math::{DVec2, DVec3},
     mesh::{Indices, MeshVertexAttribute, MeshVertexBufferLayoutRef, PrimitiveTopology, VertexAttributeValues},
-    pbr::{MaterialPipeline, MaterialPipelineKey, PbrPlugin},
+    pbr::{MaterialPipeline, MaterialPipelineKey, MeshPipelineKey, PbrPlugin},
     prelude::*,
     reflect::TypePath,
     render::{
-        RenderApp,
+        Extract, ExtractSchedule, Render, RenderApp, RenderSystems,
+        render_asset::RenderAssets,
         render_resource::{
-            AsBindGroup, Extent3d, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError, TextureDimension, TextureFormat,
-            TextureUsages, VertexFormat,
+            AsBindGroup, AsBindGroupError, BindGroupBuilder, BindGroupLayout, BindGroupLayoutEntry, BindingType, BlendComponent,
+            BlendFactor, BlendOperation, BlendState, BufferBindingType, Extent3d, RenderPipelineDescriptor, SamplerBindingType,
+            ShaderStages, ShaderType, SpecializedMeshPipelineError, TextureDimension, TextureFormat, TextureSampleType, TextureUsages,
+            TextureViewDimension, UniformBuffer, UnpreparedBindingResource, VertexFormat,
         },
+        renderer::{RenderDevice, RenderQueue},
+        texture::GpuImage,
     },
     shader::ShaderRef,
 };
@@ -82,12 +88,16 @@ impl Plugin for SkyPlugin {
             );
         // Without a renderer only the rules run.
         if app.is_plugin_added::<PbrPlugin>() {
-            app.add_plugins(MaterialPlugin::<SkyMaterial>::default()).add_systems(
+            app.init_resource::<Live>().add_plugins(MaterialPlugin::<SkyMaterial>::default()).add_systems(
                 Update,
                 (set_stage.run_if(resource_added::<Town>), draw.in_set(Drawn)).chain().after(street_name).after(Lit).in_set(Phase::Show),
             );
             // Without a graphics card there is nothing to build.
-            if app.get_sub_app(RenderApp).is_some() {
+            if let Some(render) = app.get_sub_app_mut(RenderApp) {
+                render
+                    .init_resource::<LiveBuffers>()
+                    .add_systems(ExtractSchedule, extract_live)
+                    .add_systems(Render, write_live.before(RenderSystems::PrepareAssets));
                 app.add_systems(Startup, warm_up);
             }
         }
@@ -773,14 +783,104 @@ struct Block {
     rows: [Vec4; BLOCK],
 }
 
-/// One material for all this crate draws.
-#[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
+/// One material for all this crate draws. It only names its picture: a material that changes makes Bevy extract and check every mesh
+/// that wears it again. What changes from frame to frame is in [`Live`].
+#[derive(Asset, TypePath, Debug, Clone)]
 struct SkyMaterial {
-    #[uniform(0)]
-    block: Block,
-    #[texture(1)]
-    #[sampler(2)]
     atlas: Handle<Image>,
+    /// The card blends what it draws; else some of its pixels are left out.
+    soft: bool,
+}
+
+/// The numbers of the shader for this frame. They go straight into buffers that the materials already hold.
+#[derive(Resource, Clone, Copy, Debug)]
+struct Live(Block);
+impl Default for Live {
+    fn default() -> Live {
+        Live(Block { rows: Light::default().block() })
+    }
+}
+impl Live {
+    /// The last number of a row tells the shader whether the card blends.
+    fn of(&self, soft: bool) -> Block {
+        let Live(mut block) = *self;
+        block.rows[6].w = soft as u8 as f32;
+        block
+    }
+}
+
+/// [`Live`] on the graphics card: for what has dots, and for what is blended.
+#[derive(Resource)]
+struct LiveBuffers([UniformBuffer<Block>; 2]);
+impl Default for LiveBuffers {
+    fn default() -> LiveBuffers {
+        LiveBuffers([false, true].map(|soft| Live::default().of(soft).into()))
+    }
+}
+
+fn extract_live(live: Extract<Res<Live>>, mut buffers: ResMut<LiveBuffers>) {
+    for (buffer, soft) in buffers.0.iter_mut().zip([false, true]) {
+        buffer.set(live.of(soft));
+    }
+}
+
+/// The first time this makes the buffers, so it runs before the materials ask for them; later it writes into them.
+fn write_live(mut buffers: ResMut<LiveBuffers>, device: Res<RenderDevice>, queue: Res<RenderQueue>) {
+    buffers.0.iter_mut().for_each(|b| b.write_buffer(&device, &queue));
+}
+
+/// What `derive(AsBindGroup)` writes, but for the buffer, which is not made anew. The numbers are those of `assets/sky/sky.wesl`.
+impl AsBindGroup for SkyMaterial {
+    type Data = ();
+    type Param = (SRes<RenderAssets<GpuImage>>, SRes<LiveBuffers>);
+
+    fn label() -> &'static str {
+        "SkyMaterial"
+    }
+
+    fn bind_group_data(&self) -> Self::Data {}
+
+    fn build_bind_group(
+        &self,
+        _: &BindGroupLayout,
+        _: &RenderDevice,
+        (images, live): &mut SystemParamItem<'_, '_, Self::Param>,
+        _: bool,
+        output: &mut BindGroupBuilder,
+    ) -> Result<(), AsBindGroupError> {
+        // Both are looked up before anything is handed over: the picture may not be there yet.
+        let later = || AsBindGroupError::RetryNextUpdate;
+        let atlas = images.get(&self.atlas).ok_or_else(later)?;
+        let block = live.0[self.soft as usize].buffer().ok_or_else(later)?;
+        let to = &mut output.binding_resources;
+        to.push((0, UnpreparedBindingResource::Buffer(block.clone())));
+        to.push((1, UnpreparedBindingResource::TextureView(TextureViewDimension::D2, atlas.texture_view.clone())));
+        to.push((2, UnpreparedBindingResource::Sampler(SamplerBindingType::Filtering, atlas.sampler.clone())));
+        Ok(())
+    }
+
+    fn bind_group_layout_entries(_: &RenderDevice, _: bool) -> Vec<BindGroupLayoutEntry> {
+        layout()
+    }
+}
+
+fn layout() -> Vec<BindGroupLayoutEntry> {
+    let entry = |binding, ty| BindGroupLayoutEntry { binding, visibility: ShaderStages::VERTEX_FRAGMENT, ty, count: None };
+    vec![
+        entry(
+            0,
+            BindingType::Buffer { ty: BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: Some(Block::min_size()) },
+        ),
+        entry(
+            1,
+            BindingType::Texture {
+                multisampled: false,
+                sample_type: TextureSampleType::Float { filterable: true },
+                view_dimension: TextureViewDimension::D2,
+            },
+        ),
+        entry(2, BindingType::Sampler(SamplerBindingType::Filtering)),
+    ]
 }
 
 // The same ids as the game's other material has.
@@ -794,6 +894,13 @@ impl Material for SkyMaterial {
     fn fragment_shader() -> ShaderRef {
         "sky/sky.wesl".into()
     }
+    fn alpha_mode(&self) -> AlphaMode {
+        if self.soft { AlphaMode::Blend } else { AlphaMode::Opaque }
+    }
+    /// After everything else that is blended.
+    fn depth_bias(&self) -> f32 {
+        if self.soft { 1e6 } else { 0.0 }
+    }
     fn enable_prepass() -> bool {
         false
     }
@@ -804,8 +911,15 @@ impl Material for SkyMaterial {
         _: &MaterialPipeline,
         descriptor: &mut RenderPipelineDescriptor,
         layout: &MeshVertexBufferLayoutRef,
-        _: MaterialPipelineKey<Self>,
+        key: MaterialPipelineKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
+        if key.mesh_key.intersection(MeshPipelineKey::BLEND_RESERVED_BITS) == MeshPipelineKey::BLEND_ALPHA
+            && let Some(target) = descriptor.fragment.as_mut().and_then(|f| f.targets.first_mut()?.as_mut())
+        {
+            // Alpha says what a pixel is, for the lines and for photos: it stays at 255.
+            let alpha = BlendComponent { src_factor: BlendFactor::One, dst_factor: BlendFactor::One, operation: BlendOperation::Add };
+            target.blend = Some(BlendState { alpha, ..BlendState::ALPHA_BLENDING });
+        }
         descriptor.vertex.buffers = vec![layout.0.get_layout(&[
             Mesh::ATTRIBUTE_POSITION.at_shader_location(0),
             NORMAL_EXTRA.at_shader_location(1),
@@ -832,12 +946,21 @@ enum Part {
 /// Signs and poles in one square of the ground.
 #[derive(Component)]
 struct Patch(Vec2);
+/// On that part of a patch which the card blends where it may: glows, streaks on wet ground and panes.
+/// It is kept beside the tables: with one more table of meshes Bevy starts more tasks in every frame to look through them.
+#[derive(Component)]
+#[component(storage = "SparseSet")]
+struct Sheer;
 
 #[derive(Resource)]
 struct Stage {
     material: Handle<SkyMaterial>,
+    /// The same one, blended, for what moves and what is [`Sheer`]; not in low quality, and not with outlines, which want to know of each
+    /// pixel what it is.
+    soft: Handle<SkyMaterial>,
     moving: Handle<Mesh>,
     shape: Shape,
+    order: Vec<(f32, u32)>,
 }
 
 /// Quads in the moving mesh, at most.
@@ -875,8 +998,12 @@ fn warm_up(
 ) {
     let (one, fixed) = (Extent3d { width: 1, height: 1, depth_or_array_layers: 1 }, RenderAssetUsages::RENDER_WORLD);
     let atlas = images.add(Image::new_fill(one, TextureDimension::D2, &[255; 4], TextureFormat::Rgba8Unorm, fixed));
-    let material = materials.add(SkyMaterial { block: Block { rows: Light::default().block() }, atlas });
-    commands.spawn((Mesh3d(meshes.add(mesh(nothing(), fixed))), MeshMaterial3d(material), NoFrustumCulling, Warm));
+    let quad = meshes.add(mesh(nothing(), fixed));
+    // What is blended is a program of its own.
+    for soft in [false, true] {
+        let material = materials.add(SkyMaterial { atlas: atlas.clone(), soft });
+        commands.spawn((Mesh3d(quad.clone()), MeshMaterial3d(material), NoFrustumCulling, Warm));
+    }
 }
 
 /// Puts everything that is made once on the stage.
@@ -909,19 +1036,27 @@ fn set_stage(
         mipmap_filter: ImageFilterMode::Linear,
         ..default()
     });
-    let material = materials.add(SkyMaterial { block: Block { rows: Light::default().block() }, atlas: images.add(image) });
+    let atlas = images.add(image);
+    let soft = materials.add(SkyMaterial { atlas: atlas.clone(), soft: true });
+    let material = materials.add(SkyMaterial { atlas, soft: false });
 
     let fixed = RenderAssetUsages::RENDER_WORLD;
-    for (_, shape) in std::mem::take(&mut signs.patches).0 {
-        let (low, high) = shape.bounds();
+    for (_, mut solid) in std::mem::take(&mut signs.patches).0 {
+        // A streak has no size here, as it lies between its foot and the eye. So both parts count as in sight when any of the patch is.
+        let (low, high) = solid.bounds();
         let middle = (low + high) / 2.0;
-        commands.spawn((
-            Mesh3d(meshes.add(mesh(shape, fixed))),
-            MeshMaterial3d(material.clone()),
-            Aabb::from_min_max(low, high),
-            NoAutoAabb,
-            Patch(Vec2::new(middle.x, middle.z)),
-        ));
+        let sheer = solid.take_sheer();
+        for (shape, is_sheer) in [(solid, false), (sheer, true)] {
+            if shape.quads() == 0 {
+                continue;
+            }
+            let looks = (Mesh3d(meshes.add(mesh(shape, fixed))), MeshMaterial3d(material.clone()));
+            let patch = Patch(Vec2::new(middle.x, middle.z));
+            let mut part = commands.spawn((looks, Aabb::from_min_max(low, high), NoAutoAabb, patch));
+            if is_sheer {
+                part.insert(Sheer);
+            }
+        }
     }
     let mut boats = far::skyline(&town.city);
     boats.add(far::sea_things());
@@ -935,7 +1070,7 @@ fn set_stage(
     ] {
         commands.spawn((Mesh3d(handle), MeshMaterial3d(material.clone()), NoFrustumCulling, part));
     }
-    commands.insert_resource(Stage { material, moving, shape: Shape::default() });
+    commands.insert_resource(Stage { material, soft, moving, shape: Shape::default(), order: Vec::new() });
 }
 
 #[allow(clippy::type_complexity)]
@@ -944,12 +1079,11 @@ fn draw(
     (sky, streets, signals, pool, tracks): (Res<Sky>, Res<Streets>, Res<Signals>, Res<Effects>, Res<Snowed>),
     (beacons, beams): (Res<Beacons>, Res<Beams>),
     stage: Option<ResMut<Stage>>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<SkyMaterial>>,
+    (mut meshes, mut live): (ResMut<Assets<Mesh>>, ResMut<Live>),
     (cars, filming): (Cars, Option<Res<Filming>>),
     player: Query<Entity, With<Player>>,
-    mut parts: Query<(&Part, &mut Transform, &mut Visibility), Without<Patch>>,
-    mut patches: Query<(&Patch, &mut Visibility)>,
+    mut parts: Query<(&Part, &mut Transform, &mut Visibility, &mut MeshMaterial3d<SkyMaterial>), Without<Patch>>,
+    (mut patches, mut sheer): (Query<(&Patch, &mut Visibility)>, Query<&mut MeshMaterial3d<SkyMaterial>, (With<Patch>, With<Sheer>)>),
 ) {
     let (Some(mut stage), Some(signs)) = (stage, &streets.signs) else { return };
     let (eye, seconds, look) = (view.eye, clock.seconds, &light.look);
@@ -972,6 +1106,7 @@ fn draw(
     // ---- what is new each frame
     let mut shape = std::mem::take(&mut stage.shape);
     shape.clear();
+    shape.soft = picture.blends();
     let dark = look.night.max(look.lamps * 0.5);
     for (_, car) in &near {
         car.draw(seconds, dark, eye, axes, &signs.atlas, &mut shape);
@@ -1011,6 +1146,9 @@ fn draw(
         tracks.0.draw(eye, look.cover, &signs.atlas, &mut shape);
     }
     shape.cut(MOVING);
+    if shape.soft {
+        shape.sort(eye, &mut stage.order);
+    }
     let anything = shape.quads() > 0;
     if let Some(mut m) = meshes.get_mut(&stage.moving).filter(|_| anything) {
         m.insert_attribute(Mesh::ATTRIBUTE_POSITION, shape.at.clone());
@@ -1019,30 +1157,32 @@ fn draw(
         m.insert_attribute(COLOUR_CODE, VertexAttributeValues::Unorm8x4(shape.colour.clone()));
         m.insert_indices(Indices::U32(shape.index.clone()));
     }
+    let soft = shape.soft;
     stage.shape = shape;
 
     // ---- the light
-    if let Some(mut m) = materials.get_mut(&stage.material) {
-        let rows = &mut m.block.rows;
-        *rows = light.block();
-        (rows[5].w, rows[4].w) = haze;
-        rows[2].w = (seconds % 3600.0) as f32;
-        rows[3].w = picture.dither as u8 as f32;
-        rows[6] = picture.size.extend(picture.snap).extend(0.0);
-        if let Some((_, car)) = near.iter().find(|(_, c)| c.beam && c.on) {
-            let ahead = car.way();
-            rows[7] = (car.at + ahead * car.half.z + Vec3::Y * 0.7).extend(dark);
-            rows[8] = (ahead - Vec3::Y * 0.1).normalize().extend(0.0);
-        }
-        picture.mark(rows);
-        veil.over(rows);
+    let mut rows = light.block();
+    (rows[5].w, rows[4].w) = haze;
+    rows[2].w = (seconds % 3600.0) as f32;
+    rows[3].w = picture.dither as u8 as f32;
+    if let Some((_, car)) = near.iter().find(|(_, c)| c.beam && c.on) {
+        let ahead = car.way();
+        rows[7] = (car.at + ahead * car.half.z + Vec3::Y * 0.7).extend(dark);
+        rows[8] = (ahead - Vec3::Y * 0.1).normalize().extend(0.0);
     }
+    picture.mark(&mut rows);
+    veil.over(&mut rows);
+    rows[6] = picture.size.extend(picture.snap).extend(0.0);
+    live.0.rows = rows;
 
     // ---- what is seen at all
     let shown = |yes: bool| if yes { Visibility::Inherited } else { Visibility::Hidden };
-    for (part, mut place, mut visible) in &mut parts {
+    let blended = if soft { &stage.soft } else { &stage.material };
+    for (part, mut place, mut visible, mut material) in &mut parts {
         if *part == Part::Dome {
             place.translation = eye;
+        } else if *part == Part::Moving {
+            material.set_if_neq(MeshMaterial3d(blended.clone()));
         }
         visible.set_if_neq(shown(match part {
             Part::Dome | Part::Far => true,
@@ -1050,6 +1190,11 @@ fn draw(
             Part::Birds => look.night < 0.75 && look.rain < 0.75 && look.fog_end > 200.0,
             Part::Moving => anything,
         }));
+    }
+    for mut material in &mut sheer {
+        if material.0 != *blended {
+            material.0 = blended.clone();
+        }
     }
     let reach = haze.1.min(look.fog_end).min(430.0) + 115.0;
     for (patch, mut visible) in &mut patches {

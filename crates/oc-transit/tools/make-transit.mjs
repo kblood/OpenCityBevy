@@ -10,10 +10,10 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { encodePng } from '../../../tools/lib/png.mjs';
+import { code, REGION, SIZE, Skin } from '../../../tools/lib/skin.mjs';
 
 const OUT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../assets/vehicles');
-const SIZE = 128, PAINT = 0x1f8a86;
-const REGION = { side: [0, 0, 128, 42], top: [0, 42, 128, 42], front: [0, 84, 64, 44], back: [64, 84, 64, 44] };
+const PAINT = 0x1f8a86;
 const C = { paint: [236, 236, 236, 128], dark: [176, 176, 176, 128], cream: [236, 226, 200, 255], black: [22, 23, 25, 255], frame: [44, 47, 50, 255], rubber: [34, 34, 36, 255], metal: [150, 154, 154, 255], steel: [70, 73, 75, 255],
   floor: [92, 94, 98, 255], lining: [206, 204, 194, 255], seat: [52, 78, 120, 255], seatback: [66, 96, 142, 255], rail: [232, 178, 52, 255], head: [250, 246, 226, 64], tail: [186, 26, 24, 32], amber: [226, 132, 34, 255] };
 const SWATCH = ['paint', 'dark', 'cream', 'black', 'frame', 'rubber', 'metal', 'steel', 'floor', 'lining', 'seat', 'seatback', 'rail', 'head', 'tail', 'amber'];
@@ -112,23 +112,19 @@ const BUS = {
 };
 
 function skinOf(car) {
-  const [w, h] = car.size, [zl, zh] = car.z, yl = car.belly, skin = new Uint8Array(SIZE * SIZE * 4);
+  const [w, h] = car.size, [zl, zh] = car.z, yl = car.belly, skin = new Skin();
   const up = b => 1 - (b - yl) / (h - yl), along = a => (a - zl) / (zh - zl);
   const toView = { side: (a, b) => [along(a), up(b)], top: (a, b) => [along(a), 0.5 + b / w], front: (a, b) => [0.5 + a / w, up(b)], back: (a, b) => [0.5 + a / w, up(b)] };
   /** Fills a polygon given in metres: (z, y) on the side, (z, x) on top, (x, y) at the ends. */
   const fill = (view, points, colour) => {
-    const [rx, ry, rw, rh] = REGION[view], c = C[colour], p = points.map(([a, b]) => { const [u, v] = toView[view](a, b); return [u * rw, v * rh]; });
-    for (let y = 0; y < rh; y++) for (let x = 0; x < rw; x++) {
-      const px = x + 0.5, py = y + 0.5; let inside = false;
-      for (let i = 0, j = p.length - 1; i < p.length; j = i++) if (p[i][1] > py !== p[j][1] > py && px < (p[j][0] - p[i][0]) * (py - p[i][1]) / (p[j][1] - p[i][1]) + p[i][0]) inside = !inside;
-      if (inside) skin.set(c, ((ry + y) * SIZE + rx + x) * 4);
-    }
+    const [, , rw, rh] = REGION[view], c = C[colour], p = points.map(([a, b]) => { const [u, v] = toView[view](a, b); return [u * rw, v * rh]; });
+    skin.polygon(REGION[view], p, c);
   };
   const rect = (view, a0, b0, a1, b1, c) => fill(view, [[a0, b0], [a1, b0], [a1, b1], [a0, b1]], c);
   const d = { fill, rect, pair: (view, x0, y0, x1, y1, c) => { rect(view, x0, y0, x1, y1, c); rect(view, -x1, y0, -x0, y1, c); } };
   for (const v of ['side', 'front', 'back', 'top']) rect(v, -99, -99, 99, 99, 'paint');
   car.skin(d);
-  SWATCH.forEach((name, k) => { for (let y = 124; y < 128; y++) for (let x = 0; x < 4; x++) skin.set(C[name], (y * SIZE + 64 + k * 4 + x) * 4); });
+  SWATCH.forEach((name, k) => skin.block(64 + k * 4, 124, 4, 4, C[name]));
   const views = { side: p => toView.side(p[2], p[1]), top: p => toView.top(p[2], p[0]), front: p => toView.front(p[0], p[1]), back: p => toView.back(p[0], p[1]) };
   const uv = (n, swatch) => {
     if (swatch) { const k = SWATCH.indexOf(swatch); if (k < 0) throw new Error(swatch); return () => [(66 + k * 4) / SIZE, 126 / SIZE]; }
@@ -136,7 +132,7 @@ function skinOf(car) {
     const [rx, ry, rw, rh] = REGION[name], hi = name === 'back' ? rh - 4 : rh, clamp = (v, m) => Math.min(m - 0.5, Math.max(0.5, v));
     return p => { const [u, v] = views[name](p); return [(rx + clamp(u * rw, rw)) / SIZE, (ry + clamp(v * rh, hi)) / SIZE]; };
   };
-  return { skin, uv };
+  return { skin: skin.encode(), uv };
 }
 
 // ---- pictures -----------------------------------------------------------------------------------------------------------
@@ -155,7 +151,7 @@ function draw(image, depth, W, H, [ox, oy, w, h], centre, scale, yaw, pitch, lis
       const d = u * a[2] + v * b[2] + m * c[2], i = y * W + x;
       if (d >= depth[i]) continue;
       depth[i] = d; const j = (texel(u, v, m, 7) * SIZE + texel(u, v, m, 6)) * 4;
-      image.set([...[0, 1, 2].map(q => Math.min(255, k * skin[j + q] * (skin[j + 3] === 128 ? tint[q] / 255 : 1))), 255], i * 4);
+      image.set([...[0, 1, 2].map(q => Math.min(255, k * skin[j + q] * (code(skin[j + 3]) === 128 ? tint[q] / 255 : 1))), 255], i * 4);
     }
   }
 }

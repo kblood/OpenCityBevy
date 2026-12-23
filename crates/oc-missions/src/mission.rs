@@ -214,12 +214,15 @@ pub struct Goal {
     /// People who must stay alive and near.
     #[serde(default)]
     pub needs: Vec<String>,
-    /// The police come when this goal starts: so many stars.
+    /// The police come when this goal starts: so many stars. While the player is to hold out, they come again if they lose them.
     #[serde(default)]
     pub stars: u8,
     /// Those stars when the goal is tried again; the first time they are left from the goal before.
     #[serde(default)]
     pub stars_again: u8,
+    /// A head start: the stars come only so many seconds after the goal began, or when it is done, if that is sooner.
+    #[serde(default)]
+    pub stars_in: f32,
     /// Who can notice the player now. Then the tag `seen` is set and they fight.
     #[serde(default)]
     pub watchers: Vec<String>,
@@ -320,6 +323,9 @@ pub enum What {
         /// They are not to be caught or hurt: the player stays with them as far as they go.
         #[serde(default)]
         stay: bool,
+        /// They do not know that they are followed, so at the wheel they stop at red like everybody else.
+        #[serde(default)]
+        lawful: bool,
     },
     Eliminate {
         who: Vec<String>,
@@ -552,6 +558,11 @@ impl Mission {
             let wrong = |why: String| format!("goal {}: {why}", n + 1);
             if goal.text.is_empty() || goal.limit.is_some_and(|l| l < 5.0) {
                 return Err(wrong("needs a text and at least 5 seconds".into()));
+            }
+            let late = goal.stars_in != 0.0;
+            let sense = goal.stars_in > 0.0 && goal.stars.max(goal.stars_again) > 0 && !matches!(goal.what, What::LoseWanted { .. });
+            if late && !sense {
+                return Err(wrong("a head start needs seconds and stars, and something else to do than to lose them".into()));
             }
             let lines: &[String] = if let What::Talk { lines, .. } = &goal.what { lines } else { &[] };
             if let Some(line) = goal.says.iter().chain(lines).find(|l| !l.contains(": ")) {

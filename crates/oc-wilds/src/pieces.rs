@@ -1,10 +1,11 @@
 //! Everything out here as meshes, each with the distances between which it is drawn: the wetland in 18 squares with a fine and a
-//! coarse step, and each place as one.
+//! coarse step, each place as one, and the wood round the country in stretches.
 
 use crate::{
     land::{self, CUT},
     places::PLACES,
     plants::{self, MANGROVES},
+    rim,
     shape::Shape,
 };
 use glam::Vec2;
@@ -62,5 +63,6 @@ pub fn pieces() -> Vec<Piece> {
         add(s);
     }
     PLACES.iter().for_each(|p| add(p.shape.clone()));
+    out.extend(rim::woods());
     out
 }

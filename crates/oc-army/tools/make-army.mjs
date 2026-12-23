@@ -11,11 +11,11 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { encodePng } from '../../../tools/lib/png.mjs';
+import { code, REGION, SIZE, Skin } from '../../../tools/lib/skin.mjs';
 
 const OUT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../assets/army');
 const MADE = { made: 'crates/oc-army/tools/make-army.mjs', licence: 'MIT' };
-const SIZE = 128, PAINT = 0x7d875a;
-const REGION = { side: [0, 0, 128, 42], top: [0, 42, 128, 42], front: [0, 84, 64, 44], back: [64, 84, 64, 44] };
+const PAINT = 0x7d875a;
 // Greys with alpha 128 are multiplied with the paint of the vehicle.
 const C = { paint: [232, 232, 232, 128], dark: [184, 184, 184, 128], deep: [138, 138, 138, 128], canvas: [134, 128, 94, 255], fold: [112, 108, 80, 255], sand: [196, 180, 134, 255],
   glass: [38, 52, 58, 255], black: [22, 23, 24, 255], rubber: [34, 34, 36, 255], metal: [118, 122, 120, 255], steel: [66, 68, 66, 255], track: [46, 46, 46, 255],
@@ -78,17 +78,13 @@ class Mesh {
 }
 
 function skinOf(car) {
-  const [w, h] = car.size, half = w / 2, [zl, zh] = car.z, yl = car.belly, skin = new Uint8Array(SIZE * SIZE * 4);
+  const [w, h] = car.size, half = w / 2, [zl, zh] = car.z, yl = car.belly, skin = new Skin();
   const toView = { side: (a, b) => [(a - zl) / (zh - zl), 1 - (b - yl) / (h - yl)], top: (a, b) => [(a - zl) / (zh - zl), 0.5 + b / w],
     front: (a, b) => [0.5 + a / w, 1 - (b - yl) / (h - yl)], back: (a, b) => [0.5 + a / w, 1 - (b - yl) / (h - yl)] };
   /** Fills a polygon given in metres: (z, y) on the side, (z, x) on top, (x, y) at the ends. */
   const fill = (view, points, colour) => {
-    const [rx, ry, rw, rh] = REGION[view], c = C[colour], p = points.map(([a, b]) => { const [u, v] = toView[view](a, b); return [u * rw, v * rh]; });
-    for (let y = 0; y < rh; y++) for (let x = 0; x < rw; x++) {
-      const px = x + 0.5, py = y + 0.5; let inside = false;
-      for (let i = 0, j = p.length - 1; i < p.length; j = i++) if (p[i][1] > py !== p[j][1] > py && px < (p[j][0] - p[i][0]) * (py - p[i][1]) / (p[j][1] - p[i][1]) + p[i][0]) inside = !inside;
-      if (inside) skin.set(c, ((ry + y) * SIZE + rx + x) * 4);
-    }
+    const [, , rw, rh] = REGION[view], c = C[colour], p = points.map(([a, b]) => { const [u, v] = toView[view](a, b); return [u * rw, v * rh]; });
+    skin.polygon(REGION[view], p, c);
   };
   const rect = (view, a0, b0, a1, b1, c) => fill(view, [[a0, b0], [a1, b0], [a1, b1], [a0, b1]], c);
   const d = { fill, rect, pair: (view, x0, y0, x1, y1, c) => { rect(view, x0, y0, x1, y1, c); rect(view, -x1, y0, -x0, y1, c); },
@@ -97,13 +93,13 @@ function skinOf(car) {
   for (const v of ['side', 'front', 'back', 'top']) rect(v, -99, -99, 99, 99, 'paint');
   // Two tones of paint in slanting patches: the same pattern on every vehicle, scaled to it.
   const patch = (view, u, v, su, sv, c) => {
-    const [rx, ry, rw, rh] = REGION[view];
-    for (let y = 0; y < rh; y++) for (let x = 0; x < rw; x++) { const a = (x / rw - u) / su, b = (y / rh - v) / sv; if (Math.abs(a + b * 0.35) + Math.abs(b) * 0.7 + 0.16 * Math.sin(a * 5 + b * 3) < 1) skin.set(C[c], ((ry + y) * SIZE + rx + x) * 4); }
+    const [, , rw, rh] = REGION[view];
+    skin.where(REGION[view], (x, y) => { const a = ((x - 0.5) / rw - u) / su, b = ((y - 0.5) / rh - v) / sv; return Math.abs(a + b * 0.35) + Math.abs(b) * 0.7 + 0.16 * Math.sin(a * 5 + b * 3) < 1; }, C[c]);
   };
   for (const [v, list] of Object.entries({ side: [[0.13, 0.35, 0.1, 0.5], [0.4, 0.75, 0.13, 0.42], [0.66, 0.2, 0.12, 0.36], [0.9, 0.62, 0.09, 0.5]], top: [[0.1, 0.7, 0.1, 0.4], [0.35, 0.2, 0.13, 0.35], [0.58, 0.8, 0.12, 0.3], [0.85, 0.35, 0.1, 0.4]], front: [[0.2, 0.3, 0.2, 0.3], [0.75, 0.7, 0.24, 0.3]], back: [[0.3, 0.6, 0.22, 0.4], [0.85, 0.25, 0.16, 0.3]] }))
     list.forEach((p, i) => patch(v, ...p, i % 2 ? 'dark' : 'deep'));
   car.skin(d, { zl, zh, yl, h, half });
-  SWATCH.forEach((name, k) => { for (let y = 124; y < 128; y++) for (let x = 0; x < 4; x++) skin.set(C[name], (y * SIZE + 64 + k * 4 + x) * 4); });
+  SWATCH.forEach((name, k) => skin.block(64 + k * 4, 124, 4, 4, C[name]));
   const views = { side: p => toView.side(p[2], p[1]), top: p => toView.top(p[2], p[0]), front: p => toView.front(p[0], p[1]), back: p => toView.back(p[0], p[1]) };
   const uv = (n, swatch) => {
     const at = swatch ?? (n[1] < -0.75 ? 'steel' : null);
@@ -112,7 +108,7 @@ function skinOf(car) {
     const [rx, ry, rw, rh] = REGION[name], hi = name === 'back' ? rh - 4 : rh, clamp = (v, m) => Math.min(m - 0.5, Math.max(0.5, v));
     return p => { const [u, v] = views[name](p); return [(rx + clamp(u * rw, rw)) / SIZE, (ry + clamp(v * rh, hi)) / SIZE]; };
   };
-  return { skin, uv };
+  return { skin: skin.encode(), uv };
 }
 
 const tuning = (mass, base, track, height, more) => ({ massKg: mass, wheelbaseM: base, trackM: track, centerM: [0, height, 0], grip: 0.84, corneringStiffnessN: mass * 21, brakeN: mass * 2, handbrakeN: mass * 2.2,
@@ -340,7 +336,7 @@ const canvas = (W, H) => { const image = new Uint8Array(W * H * 4); for (let i =
 const rgb = c => [c >> 16, (c >> 8) & 255, c & 255];
 const skinned = skin => (t, u, v, w) => {
   const at = k => Math.min(127, Math.floor((t[0][k] * u + t[1][k] * v + t[2][k] * w) * SIZE)), j = (at(7) * SIZE + at(6)) * 4;
-  return [0, 1, 2].map(q => skin[j + q] * (skin[j + 3] === 128 ? rgb(PAINT)[q] / 255 : 1));
+  return [0, 1, 2].map(q => skin[j + q] * (code(skin[j + 3]) === 128 ? rgb(PAINT)[q] / 255 : 1));
 };
 function pictures(made) {
   const [cw, ch] = [420, 300], W = cw * 4, H = ch * made.length, [image, depth] = canvas(W, H);

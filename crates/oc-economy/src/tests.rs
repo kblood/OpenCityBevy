@@ -298,8 +298,8 @@ fn one_stop_in_a_bay_counts_once() {
 
 #[test]
 fn parked_cars_follow_the_hour_and_the_district() {
-    assert_eq!(SLOTS.len(), 5469);
-    assert_eq!(SLOTS.iter().filter(|s| s.kind == SlotKind::Lot).count(), 1662);
+    assert_eq!(SLOTS.len(), 5926);
+    assert_eq!(SLOTS.iter().filter(|s| s.kind == SlotKind::Lot).count(), 2119);
     let share = |kind, district, hour| {
         let of: Vec<_> = SLOTS.iter().enumerate().filter(|(_, s)| s.kind == kind && s.district == district).collect();
         of.iter().filter(|(i, s)| parking::plan(s, *i, 3, hour).is_some()).count() as f32 / of.len() as f32
@@ -323,7 +323,7 @@ fn parked_cars_follow_the_hour_and_the_district() {
     // A low quality uses about half of them, the others all.
     let [low, usual, high] = parking::LEVELS;
     let used = |share| (0..SLOTS.len()).filter(|i| parking::used(*i, share)).count();
-    assert!((2700..3300).contains(&used(low.1)) && used(usual.1) == SLOTS.len() && used(high.1) == SLOTS.len());
+    assert!((2900..3600).contains(&used(low.1)) && used(usual.1) == SLOTS.len() && used(high.1) == SLOTS.len());
     assert!(low.0 < usual.0 && usual.0 < high.0);
 }
 

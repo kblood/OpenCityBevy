@@ -97,6 +97,8 @@ fn wobble(clip: vec4<f32>, height: f32) -> vec4<f32> {
 
 // How lit the street lamps, signs and windows round a place are: one part of the city after another.
 fn lamps_at(at: vec2<f32>) -> f32 {
+    // By day, and when all of them are on, it is the same everywhere.
+    if (look.lamps.x <= 0.0 || look.lamps.x >= 1.0) { return step(0.5, look.lamps.x); }
     return clamp((look.lamps.x - 0.75 * noise(at * 0.021)) / 0.25, 0.0, 1.0);
 }
 
@@ -115,6 +117,14 @@ fn haze(dir: vec3<f32>) -> vec3<f32> {
     let cool = dot(look.fog.rgb, vec3<f32>(0.30, 0.55, 0.15)) * vec3<f32>(0.80, 0.86, 1.18);
     let warm = look.fog.rgb * vec3<f32>(1.07, 1.0, 0.90);
     return mix(look.fog.rgb, mix(cool, warm, smoothstep(0.05, 0.80, side)), min(look.glow.w * 1.5, 1.0));
+}
+
+// What far things fade into: in Middle and High the sky they stand before, which is bluer higher up. In haze of one colour a tower would
+// be a white ghost on it. Under thick clouds the haze is all there is.
+fn far_air(dir: vec3<f32>) -> vec3<f32> {
+    let low = haze(dir);
+    if (look.beam_dir.w < 0.5) { return low; }
+    return mix(low, look.zenith.rgb, pow(clamp(dir.y, 0.0, 1.0), 0.62) * (1.0 - 0.8 * smoothstep(0.45, 0.85, look.cloud_top.w)));
 }
 
 fn sky(dir: vec3<f32>) -> vec3<f32> {
@@ -335,11 +345,53 @@ fn vertex(v: Vertex) -> Varying {
     return out;
 }
 
-// Hills on the land side, with the lamps of other towns by night.
-fn horizon(dir: vec3<f32>, clear: f32) -> vec3<f32> {
+// The coast: east of it, and nowhere else, the horizon is the sea's.
+const COAST: f32 = 659.0;
+
+// Out in the west the land goes on towards the east for longer than anybody sees.
+fn inland(dir: vec3<f32>) -> f32 {
+    let shore = (COAST - view.world_position.x) / max(dir.x, 0.001);
+    return smoothstep(1.8, 2.8, shore / look.fog.w);
+}
+fn high_up() -> f32 { return smoothstep(8.0, 40.0, view.world_position.y); }
+
+// Hills on the land side, with the lamps of other towns by night, and before them the woods in which the fields end.
+fn hills(dir: vec3<f32>, behind: vec3<f32>, clear: f32, lamps: f32) -> vec3<f32> {
+    if (dir.y > 0.09) { return behind; }
+    let land = max(smoothstep(-0.30, 0.15, -dir.x), inland(dir));
     let round = atan2(dir.z, -dir.x);
-    let land = smoothstep(-0.30, 0.15, -dir.x);
-    let height = land * (0.016 + 0.052 * noise(vec2<f32>(round * 4.0 + 20.0, 1.0)) + 0.016 * noise(vec2<f32>(round * 15.0 + 60.0, 5.0)));
+    let way = normalize(dir.xz + 0.0001);
+    // The angle has a seam in the east, where the hills go by the way itself.
+    let east = smoothstep(0.30, 0.60, dir.x);
+    let ridge = mix(noise(vec2<f32>(round * 4.0 + 20.0, 1.0)), noise(way * 4.0 + 31.0), east);
+    let knobs = mix(noise(vec2<f32>(round * 15.0 + 60.0, 5.0)), noise(way * 15.0 + 47.0), east);
+    let height = land * (0.016 + 0.052 * ridge + 0.016 * knobs);
+    // Below the horizon lies haze, up to where land that is drawn ends; it has no edge against the sky.
+    let ground = haze(dir);
+    var c = mix(ground, behind, smoothstep(-0.05, 0.0, dir.y));
+    if (dir.y < height) {
+        let deep = mix(ground, look.zenith.rgb * 0.55 + look.fog.rgb * 0.2, 0.34 * clear);
+        c = mix(mix(c, ground, land), deep, smoothstep(-0.012, 0.012, dir.y) * smoothstep(0.0, 0.25, land));
+        let cell = floor(vec2<f32>(round * 210.0, dir.y * 230.0));
+        let lit = step(0.955, hash(cell + 400.0)) * step(0.0, dir.y) * smoothstep(height, height * 0.4, dir.y);
+        c += LAMP_LIGHT * lit * lamps * look.sun_colour.w * clear * 0.6;
+    }
+    // Who stands on the ground sees woods where the fields end, some near, some far, with gaps. From higher up one looks over them.
+    let low = (1.0 - high_up()) * smoothstep(0.5, 0.9, land);
+    if (low > 0.0 && dir.y < 0.03) {
+        let far = noise(way * 6.0 + 11.0);
+        let crowns = 0.55 * noise(way * 34.0 + 90.0) + 0.45 * noise(way * 120.0 + 200.0);
+        let tops = low * (0.003 + smoothstep(0.25, 0.75, far) * (0.004 + 0.016 * crowns));
+        if (dir.y < tops) {
+            // Darker than the haze they stand in, by day and by night, and greener; it is thickest at their feet.
+            let thin = 0.4 + 0.6 * smoothstep(0.0, 0.007, dir.y);
+            c = mix(ground, ground * vec3<f32>(0.44, 0.55, 0.42), clear * thin * (0.42 + 0.33 * far));
+        }
+    }
+    return c;
+}
+
+fn horizon(dir: vec3<f32>, clear: f32) -> vec3<f32> {
     var c = sky(dir);
     if (look.beam_dir.w > 1.5 && look.glow.w > 0.02 && look.disc.w > 0.05 && dir.y > 0.0) {
         // Rays between the clouds round a low sun: one noise by the angle round it, on the dome only.
@@ -350,15 +402,10 @@ fn horizon(dir: vec3<f32>, clear: f32) -> vec3<f32> {
     }
     // Over the sea a pale layer of haze lies on the horizon.
     let over = smoothstep(0.1, 0.8, dir.x) * pow(1.0 - clamp(dir.y, 0.0, 1.0), 16.0) * (1.0 - 0.8 * look.sun_colour.w);
-    c = mix(c, haze(dir) * 1.05 + 0.02, over * 0.7);
-    if (dir.y < height) {
-        let deep = mix(haze(dir), look.zenith.rgb * 0.55 + look.fog.rgb * 0.2, 0.34 * clear);
-        c = mix(haze(dir), deep, smoothstep(-0.012, 0.012, dir.y));
-        let cell = floor(vec2<f32>(round * 210.0, dir.y * 230.0));
-        let lit = step(0.955, hash(cell + 400.0)) * step(0.0, dir.y) * smoothstep(height, height * 0.4, dir.y);
-        c += LAMP_LIGHT * lit * look.lamps.x * look.sun_colour.w * clear * 0.6;
-    }
-    return c;
+    // High up one sees the haze the sea ends in, which must meet the sky without an edge.
+    let pale = over * mix(1.0, smoothstep(0.0, 0.08, dir.y), high_up());
+    c = mix(c, haze(dir) * 1.05 + 0.02, pale * 0.7 * (1.0 - inland(dir)));
+    return hills(dir, c, clear, look.lamps.x);
 }
 
 // Letters stay readable at any size: sharp edges between the texels near by, the mean of what a pixel covers far away.
@@ -368,6 +415,15 @@ fn picture(uv: vec2<f32>) -> vec4<f32> {
     let seam = floor(at + 0.5);
     let sharp = seam + clamp((at - seam) / max(fwidth(at), vec2<f32>(0.001)), vec2<f32>(-0.5), vec2<f32>(0.5));
     return textureSampleGrad(atlas, atlas_sampler, sharp / size, dpdx(uv) * 0.7, dpdy(uv) * 0.7);
+}
+
+// Smoke, shine and marks let through what lies behind them. Where the card blends them (`look.grid.w`, only what `SkyMaterial::soft`
+// draws) each covers every pixel by its share; else it covers that share of the pixels, and the rest are left out.
+fn left_out(cover: f32, threshold: f32) -> bool {
+    return select(threshold > cover, (cover < 0.004), (look.grid.w > 0.5));
+}
+fn sheer(c: vec3<f32>, cover: f32, threshold: f32) -> vec4<f32> {
+    return vec4<f32>(finish(c, threshold).rgb, select(1.0, min(cover, 1.0), look.grid.w > 0.5));
 }
 
 @fragment
@@ -394,7 +450,7 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         // For the line drawer the sky is 0, and what this shader draws else is left alone.
         return vec4<f32>(c.rgb, select(1.0, 0.0, look.wet.w > 0.5));
     }
-    let far_haze = haze(-to_eye / max(distance, 0.001));
+    let far_haze = far_air(-to_eye / max(distance, 0.001));
     if (in.code == MIRROR) {
         let water = in.normal.y > 0.5;
         let side = in.uv.x / max(in.normal.x, 0.001);
@@ -408,9 +464,9 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         let wet = look.wet.x * 0.5 * (1.0 - 0.9 * look.drift.w);
         var cover = sqrt(max(bright * select(wet, 0.75, water) * (1.0 - fog), 0.0));
         cover *= smoothstep(0.06, 0.20, cover);
-        if (threshold > cover) { discard; }
+        if (left_out(cover, threshold)) { discard; }
         let behind = select(look.ambient_up.rgb * 0.16, far_haze * 0.7, water);
-        return finish(mix(behind, in.colour * select(0.75, 1.0, water), cover), threshold);
+        return sheer(mix(behind, in.colour * select(0.75, 1.0, water), cover), cover, threshold);
     }
     if (in.code == RAIN) {
         let shine = LAMP_LIGHT * 0.16 * look.lamps.x * night + spots(in.world, vec3<f32>(0.0, 1.0, 0.0)) * 0.5;
@@ -433,7 +489,12 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         if (distance < 150.0) { discard; }
         // The haze lies thickest on the ground, so no foot is seen.
         let low = smoothstep(-6.0, 42.0, in.world.y);
-        var c = mix(far_haze, in.colour * light, clear * low * mix(0.46, 0.16, smoothstep(250.0, 850.0, distance)));
+        // From the edge of the country they are lost in the hills behind them, or they would be paler than those. Nearer the line of the
+        // hills would be seen through the walls.
+        var behind = far_haze;
+        let lost = smoothstep(1300.0, 1900.0, distance);
+        if (lost > 0.0) { behind = mix(behind, hills(-to_eye / distance, far_haze, clear, 0.0), lost); }
+        var c = mix(behind, in.colour * light, clear * low * mix(0.46, 0.16, smoothstep(250.0, 850.0, distance)));
         // Rows of windows; far away each fills its whole place, or they would flicker.
         let place = in.world / vec3<f32>(3.8, 3.5, 3.8) * (1.0 - abs(n)) + n * 7.0;
         let cell = floor(place);
@@ -446,25 +507,29 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     }
     if (in.code == GLOW || in.code == NIGHT) {
         let on = select(1.0, in.lamps, in.code == NIGHT);
-        if (threshold > texel.a * solid * on * (1.0 - 0.85 * fog)) { discard; }
-        return finish(in.colour * texel.rgb, threshold);
+        // Where light is blended a thin rest of it is still seen: the glow has to end softer than dots do, or it has a rim.
+        // The board hides the brightest part of the glow round neon letters, so that has to be strong at the board's rim.
+        let ends = select(1.0, texel.a * select(1.0, 2.5, in.code == NIGHT), look.grid.w > 0.5);
+        let cover = texel.a * ends * solid * on * (1.0 - 0.85 * fog);
+        if (left_out(cover, threshold)) { discard; }
+        return sheer(in.colour * texel.rgb, cover, threshold);
     }
 
     let up = vec3<f32>(0.0, 1.0, 0.0);
     // The baked lamp light is not at hand here, so everything low gets some.
     light += LAMP_LIGHT * 0.26 * in.lamps * (0.35 + 0.65 * night) * clamp(1.15 - in.world.y / 6.5, 0.0, 1.0);
     if (in.code == PUFF || in.code == MARK) {
-        if (threshold > texel.a * solid) { discard; }
+        if (left_out(texel.a * solid, threshold)) { discard; }
         light = mix(look.ambient_down.rgb, look.ambient_up.rgb, 0.75) + look.sun_colour.rgb * 0.42 + spots(in.world, up)
             + LAMP_LIGHT * 0.2 * in.lamps * night + beam(in.world, up) * 0.6;
-        return finish(mix(in.colour * texel.rgb * light, far_haze, fog), threshold);
+        return sheer(mix(in.colour * texel.rgb * light, far_haze, fog), texel.a * solid, threshold);
     }
     if (in.code == MIST) {
         // Lit as the snow it is seen against, and somewhat more, at any hour: lit like smoke it would be a dark spot there.
-        if (threshold > texel.a * solid) { discard; }
+        if (left_out(texel.a * solid, threshold)) { discard; }
         light = (look.ambient_up.rgb + look.sun_colour.rgb * look.sun.y) * (1.1 + 0.33 * look.cloud_top.w * (1.0 - night)) + 0.08;
         light += LAMP_LIGHT * 0.3 * in.lamps * night + spots(in.world, up) + beam(in.world, up) * 0.6;
-        return finish(mix(in.colour * mix(vec3<f32>(1.0), texel.rgb, 0.4) * light, far_haze, fog), threshold);
+        return sheer(mix(in.colour * mix(vec3<f32>(1.0), texel.rgb, 0.4) * light, far_haze, fog), texel.a * solid, threshold);
     }
     if (in.code == BIRD) {
         if (night > 0.75 || look.drops.w > 0.75) { discard; }

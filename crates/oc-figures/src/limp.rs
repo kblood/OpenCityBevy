@@ -272,6 +272,11 @@ impl Limp {
         Axes::new(self.at[SHOULDER[0]], self.at[SHOULDER[1]], self.at[NECK] - self.at[WAIST])
     }
 
+    /// Their eyes are shut: soon after the fall, and as long as they lie or are pulled.
+    pub fn faints(&self) -> bool {
+        self.asleep || self.age > 1.2
+    }
+
     /// `water` is the height of its surface, for bodies in it: they float.
     pub fn step(&mut self, dt: f32, solids: &World, cars: &[Bumper], water: Option<f32>) {
         if self.asleep {

@@ -5,19 +5,18 @@
 //
 // Cars have the format of assets/cars (tools/convert-cars.mjs): flat triangles and a 128 x 128 skin with a side, top, front and
 // back view, whose alpha is a code (255 plain, 128 body paint, 64 head lamp, 32 tail lamp, 200 a stripe from the works:
-// plain until a second colour covers it). The bottom rows of the back view hold
+// plain until a second colour covers it; its lowest bits are explained in tools/lib/skin.mjs). The bottom rows of the back view hold
 // 4 x 4 swatches for parts that stick out. Motorbikes are three meshes (body, steered front, one wheel) coloured from a grid of
 // 16 x 16 swatches. All shapes and colours are our own; no real make, badge or police insignia. +x is the vehicle's left.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { encodePng } from '../../../tools/lib/png.mjs';
+import { code, REGION, SIZE, Skin } from '../../../tools/lib/skin.mjs';
 import { makeBicycles } from './bicycles.mjs';
 import { moreBikes, moreCars } from './more-vehicles.mjs';
 
 const OUT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../assets/vehicles');
-const SIZE = 128;
-const REGION = { side: [0, 0, 128, 42], top: [0, 42, 128, 42], front: [0, 84, 64, 44], back: [64, 84, 64, 44] };
 const C = { paint: [232, 232, 232, 128], white: [222, 224, 220, 255], glass: [42, 54, 70, 255], trim: [30, 31, 35, 255], metal: [150, 154, 158, 255],
   head: [246, 240, 214, 64], tail: [186, 26, 24, 32], amber: [226, 132, 34, 255], plate: [222, 222, 210, 255], navy: [38, 53, 82, 255],
   red: [176, 38, 32, 255], orange: [222, 92, 36, 255], yellow: [232, 178, 40, 255], blue: [52, 96, 196, 255], black: [24, 25, 28, 255], stripe: [24, 25, 28, 200], grey: [104, 108, 112, 255] };
@@ -66,7 +65,7 @@ class Mesh {
 
 function skinOf(car) {
   const [w, h] = car.size, half = w / 2, [zl, zh] = car.z, yl = car.belly;
-  const skin = new Uint8Array(SIZE * SIZE * 4);
+  const skin = new Skin();
   const toView = {
     side: (a, b) => [(a - zl) / (zh - zl), 1 - (b - yl) / (h - yl)],
     top: (a, b) => [(a - zl) / (zh - zl), 0.5 + b / w],
@@ -75,23 +74,21 @@ function skinOf(car) {
   };
   /** Fills a polygon given in metres: (z, y) on the side, (z, x) on top, (x, y) at the ends. */
   const fill = (view, points, colour) => {
-    const [rx, ry, rw, rh] = REGION[view], c = typeof colour === 'string' ? C[colour] : colour;
+    const [, , rw, rh] = REGION[view], c = typeof colour === 'string' ? C[colour] : colour;
     const p = points.map(([a, b]) => { const [u, v] = toView[view](a, b); return [u * rw, v * rh]; });
-    for (let y = 0; y < rh; y++) for (let x = 0; x < rw; x++) {
-      const px = x + 0.5, py = y + 0.5;
-      let inside = false;
-      for (let i = 0, j = p.length - 1; i < p.length; j = i++) if (p[i][1] > py !== p[j][1] > py && px < (p[j][0] - p[i][0]) * (py - p[i][1]) / (p[j][1] - p[i][1]) + p[i][0]) inside = !inside;
-      if (inside) skin.set(c, ((ry + y) * SIZE + rx + x) * 4);
-    }
+    skin.polygon(REGION[view], p, c);
   };
   const draw = { fill, rect: (view, a0, b0, a1, b1, c) => fill(view, [[a0, b0], [a1, b0], [a1, b1], [a0, b1]], c),
     /** Both ends mirrored about the middle. */
-    pair: (view, x0, y0, x1, y1, c) => { draw.rect(view, x0, y0, x1, y1, c); draw.rect(view, -x1, y0, -x0, y1, c); } };
+    pair: (view, x0, y0, x1, y1, c) => { draw.rect(view, x0, y0, x1, y1, c); draw.rect(view, -x1, y0, -x0, y1, c); },
+    /** Two rows of `n` checks from (z, y) on, each 6 x 3 whole texels: `colour(i)` is that of the i-th. */
+    checks: (z, y, n, colour) => { const [, , rw, rh] = REGION.side, [u, v] = toView.side(z, y), x0 = Math.round(u * rw), y0 = Math.round(v * rh);
+      for (let i = 0; i < n; i++) { const [x, down] = [x0 + i * 6, y0 - 3 - (i % 2) * 3]; skin.polygon(REGION.side, [[x, down], [x + 6, down], [x + 6, down + 3], [x, down + 3]], C[colour(i)]); } } };
   for (const v of ['side', 'front', 'back']) draw.rect(v, -99, -99, 99, 99, car.base);
   draw.rect('top', -99, -99, 99, 99, car.base);
   car.skin(draw, { zl, zh, yl, h, half });
   // The dark lower edge, then the swatches. The last one is a colour of the car's own, 'extra'.
-  SWATCH.forEach((name, k) => { for (let y = 124; y < 128; y++) for (let x = 0; x < 4; x++) skin.set(k === 15 && car.extra ? car.extra : C[name], (y * SIZE + 64 + k * 4 + x) * 4); });
+  SWATCH.forEach((name, k) => skin.block(64 + k * 4, 124, 4, 4, k === 15 && car.extra ? car.extra : C[name]));
   const views = {
     side: p => toView.side(p[2], p[1]), top: p => toView.top(p[2], p[0]), front: p => toView.front(p[0], p[1]), back: p => toView.back(p[0], p[1]),
   };
@@ -102,7 +99,7 @@ function skinOf(car) {
     const [rx, ry, rw, rh] = REGION[name], hi = name === 'back' ? rh - 4 : rh, clamp = (v, m) => Math.min(m - 0.5, Math.max(0.5, v));
     return p => { const [u, v] = views[name](p); return [(rx + clamp(u * rw, rw)) / SIZE, (ry + clamp(v * rh, hi)) / SIZE]; };
   };
-  return { skin, uv };
+  return { skin: skin.encode(), uv };
 }
 
 /** A hull through cross sections. Each is { z, low, mid, belt, top, width, roof } : the sides go up from `low` to `belt` at full
@@ -199,14 +196,14 @@ const CARS = [
     livery(d) {
       d.rect('side', -1.0, 0.32, 0.86, 1.6, 'white'); d.rect('top', -0.88, -0.62, 0.36, 0.62, 'white');
       // A band of checks along the side, ours alone.
-      for (let i = 0; i < 24; i++) for (let k = 0; k < 2; k++) if ((i + k) % 2 === 0) d.rect('side', -2.3 + i * 0.19, 0.62 + k * 0.08, -2.11 + i * 0.19, 0.7 + k * 0.08, i > 6 && i < 17 ? 'navy' : 'white');
+      d.checks(-2.3, 0.62, 20, i => (i > 5 && i < 14 ? 'navy' : 'white'));
     },
     extra(mesh) { bar(mesh, 1.46, -0.1, 0.6); for (const x of [-0.28, 0.28]) mesh.box([x - 0.03, 0.4, 2.36], [x + 0.03, 0.82, 2.46], 'black'); mesh.box([-0.42, 0.52, 2.42], [0.42, 0.58, 2.47], 'black'); },
   }),
   saloon('city_taxi', 'City Taxi', {
     base: 'yellow', top: 1.62, mass: 1560, grip: 0.96, brake: 5600, reverse: 9, final: 3.7, shut: C.yellow,
     torque: [[800, 130], [1600, 195], [3000, 230], [4600, 220], [5800, 180], [6400, 0]],
-    livery(d) { for (let i = 0; i < 26; i++) for (let k = 0; k < 2; k++) if ((i + k) % 2 === 0) d.rect('side', -2.0 + i * 0.15, 0.68 + k * 0.07, -1.85 + i * 0.15, 0.75 + k * 0.07, 'black'); },
+    livery(d) { d.checks(-2.0, 0.68, 17, () => 'black'); },
     extra(mesh) { mesh.box([-0.3, 1.45, -0.18], [0.3, 1.48, 0.06], 'black'); mesh.box([-0.27, 1.48, -0.15], [0.27, 1.62, 0.03], 'white', ['-y']); },
   }),
   {
@@ -489,7 +486,7 @@ function preview(items) {
         if (d >= depth[i]) continue;
         depth[i] = d;
         const tx = Math.min(127, Math.floor((t[0][6] * u + t[1][6] * v + t[2][6] * w) * SIZE)), ty = Math.min(127, Math.floor((t[0][7] * u + t[1][7] * v + t[2][7] * w) * SIZE)), j = (ty * SIZE + tx) * 4;
-        const k = 0.5 + 0.5 * Math.max(0, dot(t[0].slice(3, 6), light)), tint = item.skin[j + 3] === 128 ? item.tint : [1, 1, 1];
+        const k = 0.5 + 0.5 * Math.max(0, dot(t[0].slice(3, 6), light)), tint = code(item.skin[j + 3]) === 128 ? item.tint : [1, 1, 1];
         image.set([0, 1, 2].map(q => item.skin[j + q] * k * tint[q]).concat(255), i * 4);
       }
     }

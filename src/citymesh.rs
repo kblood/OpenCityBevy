@@ -3,7 +3,7 @@
 
 use crate::{
     collide::{self, EDGE, Obb, QUAY},
-    export::{BoxRow, CURB, City, HIDDEN, SLAB_MEDIAN, Tile, Tree},
+    export::{BoxRow, CURB, City, HIDDEN, Rect, SLAB_MEDIAN, Tile, Tree},
     look::*,
 };
 use bevy::{
@@ -21,12 +21,21 @@ use std::collections::HashMap;
 pub const CHUNK: f32 = 64.0;
 
 const ROAD: u32 = 0x3b3e41;
-const PAVEMENT: u32 = 0xb7b1a2;
+pub(crate) const PAVEMENT: u32 = 0xb7b1a2;
 const KERB: u32 = 0xa29d90;
 const MEDIAN: u32 = 0x9a958a;
 const GROUND: u32 = 0x6f705f;
 const GRASS: u32 = 0x6f8a52;
 const STEEL: u32 = 0x4a5054;
+/// What the export lays on the ground as low boxes: lawns, dark yards, pale yards and drives.
+const LAWN: u32 = 0x6f8f54;
+const YARD: u32 = 0x3a4044;
+const DRIVES: [u32; 2] = [0xb3ae9f, 0xb7b3a8];
+/// The worn lots of the harbour quarter, and how wide the pavement round a block is.
+const LOT: u32 = 0x85827a;
+const RIM: f32 = 4.0;
+/// The slab of a whole block, in the export's `kind`.
+const SLAB_BLOCK: u8 = 0;
 
 /// The far and the near mesh of each chunk of a tile.
 pub type Parts = HashMap<(i32, i32), [Builder; 2]>;
@@ -79,13 +88,16 @@ pub(crate) fn box_paint(b: &BoxRow, tile: &Tile) -> (Paint, Paint) {
         } else {
             Layer::Plain
         };
-        let top = if h < 0.7 && w.min(d) > 2.0 && b.pitch == 0.0 { Layer::Membrane } else { layer };
-        return (Paint::new(b.colour, layer), Paint::new(b.colour, top));
+        let top = if h < 0.7 && w.min(d) > 2.0 && b.pitch == 0.0 { low_top(b) } else { Paint::new(b.colour, layer) };
+        return (Paint::new(b.colour, layer), top);
     };
     let layer = match f.layer.as_str() {
         "stucco" => Layer::Stucco,
         "block" => Layer::Block,
         "membrane" => Layer::Membrane,
+        // Hedges, and fences of boards or sheets: what `oc_city::fill` stands on bare ground.
+        "leaf" => Layer::Leaf,
+        "boards" => Layer::Boards,
         _ => Layer::Concrete,
     };
     let side = Paint::new(b.colour, layer);
@@ -96,6 +108,27 @@ pub(crate) fn box_paint(b: &BoxRow, tile: &Tile) -> (Paint, Paint) {
         _ => side,
     };
     (side, top)
+}
+
+/// A wide low box is a roof, or it lies on the ground as a lawn or a yard.
+fn low_top(b: &BoxRow) -> Paint {
+    match b.colour {
+        _ if b.centre[1] > 1.0 => Paint::new(b.colour, Layer::Membrane),
+        LAWN => Paint::new(GRASS, Layer::Grass),
+        YARD => Paint::new(b.colour, Layer::Asphalt),
+        c if DRIVES.contains(&c) => Paint::new(c, Layer::Pavement),
+        c => Paint::new(c, Layer::Membrane),
+    }
+}
+
+/// The ground inside a block, behind its pavement: gardens go on in the suburb, the harbour quarter has old lots, and the two
+/// quarters in the south are paved from street to street.
+fn inside(slab: &Rect) -> Paint {
+    match (slab.x0 > 0.0, slab.z1 < 0.0) {
+        (true, true) => Paint::new(GRASS, Layer::Grass),
+        (false, true) => Paint::new(LOT, Layer::Asphalt),
+        _ => Paint::new(PAVEMENT, Layer::Pavement),
+    }
 }
 
 /// Seen from across the district, or only from the street in front of it?
@@ -193,13 +226,23 @@ pub fn lamp(arm: f32, bulb: f32) -> (Mesh, Aabb) {
     b.cuboid(head, Vec3::new(0.13, 0.06, 0.32), Mat3::IDENTITY, 0x3f, steel, steel);
     let shine = Paint::new(0xfff0c8, Layer::Plain).code(LAMP);
     b.cuboid(head - Vec3::Y * 0.085, Vec3::new(0.11, 0.04, 0.27), Mat3::IDENTITY, 0x3f, shine, shine);
-    // Its light in the air: lines and points that the vertex shader spreads towards the eye, and hides by day.
-    let (low, high) = (head.with_y(0.05), head - Vec3::Y * 0.13);
+    b.finish()
+}
+
+/// The light in the air under street lamps with these bulbs, and round the bulbs: lines and points that the vertex shader spreads towards
+/// the eye.
+pub fn lamp_light(bulbs: &[Vec3]) -> (Mesh, Aabb) {
+    let mut b = Builder::default();
+    let shine = Paint::new(0xfff0c8, Layer::Plain);
     let uvs = |x: f32, v0: f32, v1: f32| [Vec2::new(-x, v1), Vec2::new(x, v1), Vec2::new(x, v0), Vec2::new(-x, v0)];
-    b.quad([low, low, high, high], uvs(1.0, 0.0, 1.0), shine.code(CONE));
-    b.quad([high; 4], uvs(1.0, 1.0, -1.0), shine.code(HALO));
+    for bulb in bulbs {
+        let (low, high) = (bulb.with_y(0.05), bulb - Vec3::Y * 0.04);
+        b.quad([low, low, high, high], uvs(1.0, 0.0, 1.0), shine.code(CONE));
+        b.quad([high; 4], uvs(1.0, 1.0, -1.0), shine.code(HALO));
+    }
     let (mesh, mut bounds) = b.finish();
-    bounds.half_extents += bevy::math::Vec3A::new(2.5, 0.5, 2.5);
+    // So wide at the ground, and so large far away.
+    bounds.half_extents += bevy::math::Vec3A::new(4.5, 4.0, 4.5);
     (mesh, bounds)
 }
 
@@ -292,7 +335,23 @@ pub fn tile_chunks(tile: &Tile) -> Vec<Chunk> {
         let kerb = Paint::new(KERB, Layer::Kerb);
         split(s.x0, s.z0, s.x1, s.z1, |k, r| {
             let out = &mut parts.entry(k).or_default()[0];
-            out.floor(r[0], r[1], r[2], r[3], CURB, paint);
+            let yard = [r[0].max(s.x0 + RIM), r[1].max(s.z0 + RIM), r[2].min(s.x1 - RIM), r[3].min(s.z1 - RIM)];
+            if s.kind == SLAB_BLOCK && yard[0] < yard[2] && yard[1] < yard[3] {
+                out.floor(yard[0], yard[1], yard[2], yard[3], CURB, inside(s));
+                // What is left of this square is up to four strips round it.
+                for [x0, z0, x1, z1] in [
+                    [r[0], r[1], r[2], yard[1]],
+                    [r[0], yard[3], r[2], r[3]],
+                    [r[0], yard[1], yard[0], yard[3]],
+                    [yard[2], yard[1], r[2], yard[3]],
+                ] {
+                    if x0 < x1 && z0 < z1 {
+                        out.floor(x0, z0, x1, z1, CURB, paint);
+                    }
+                }
+            } else {
+                out.floor(r[0], r[1], r[2], r[3], CURB, paint);
+            }
             // Kerb faces, only on the slab's real edges.
             let faces = [(r[2] == s.x1, 1u8), (r[0] == s.x0, 2), (r[3] == s.z1, 16), (r[1] == s.z0, 32)];
             let faces = faces.iter().filter(|(edge, _)| *edge).map(|(_, bit)| bit).sum();
@@ -589,6 +648,8 @@ pub fn bake_image(data: Vec<u8>, size: usize) -> Image {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::mesh::VertexAttributeValues;
+    use oc_city::export::Bounds;
 
     #[test]
     fn palms_stand_by_the_sea_and_lamps_have_room_for_their_light() {
@@ -600,8 +661,10 @@ mod tests {
         let (_, bounds) = b.finish();
         let (low, high) = (bounds.min(), bounds.max());
         assert!(low.y > 0.0 && (9.0..13.0).contains(&high.y) && (high.x - low.x) < 9.0, "{low} {high}");
-        let (_, bounds) = lamp(2.5, 6.4);
-        assert!(bounds.max().x > 2.4 && bounds.max().z > 5.0 && bounds.min().y < 0.1);
+        // The post itself is thin; its light is as wide as the shader makes it, and hangs where the bulb is.
+        let (post, light) = (lamp(2.5, 6.4).1, lamp_light(&[Vec3::new(100.0, 6.4, 52.5)]).1);
+        assert!(post.max().x < 0.3 && (2.5..3.0).contains(&post.max().z));
+        assert!(light.max().x > 102.4 && light.min().z < 50.1 && light.min().y < 0.1 && light.max().y > 7.0);
     }
 
     /// Whether the way from one place to another goes through a triangle.
@@ -679,6 +742,118 @@ mod tests {
         fill(&h, &mut a, 8, 0, |v| *v += 1);
         fill(&h, &mut b, 8, 2, |v| *v += 1);
         assert_eq!([a, b].concat(), out);
+    }
+
+    fn empty() -> Tile {
+        Tile {
+            key: "0,0".into(),
+            bounds: Bounds { min_x: QUAY, min_z: 0.0, max_x: QUAY, max_z: 0.0 },
+            roads: vec![],
+            slabs: vec![],
+            flats: vec![],
+            boxes: vec![],
+            trees: vec![],
+            facades: vec![],
+            sites: 0,
+            props: vec![],
+            lamps: vec![],
+            signal_poles: vec![],
+        }
+    }
+    fn low(colour: u32, y: f32) -> BoxRow {
+        BoxRow { centre: [0.0, y, 0.0], size: [20.0, 0.22, 30.0], yaw: 0.0, pitch: 0.0, colour, flags: 0, facade: -1 }
+    }
+
+    #[test]
+    fn the_shader_knows_bare_land_and_the_rooms_behind_a_glass_front() {
+        let retro = include_str!("../assets/sky/retro.wesl");
+        let has = |text: String| assert!(retro.contains(&text), "the shader has no {text}");
+        let [r, g, b] = rgb(GROUND);
+        has(format!("const WASTE: vec3<f32> = vec3<f32>({r}.0, {g}.0, {b}.0) / 255.0;"));
+        has(format!("const EARTH: u32 = {}u;", Layer::Ground as u8));
+        // Two by two rooms on a tile of the glass front, see `Layer::Curtain`.
+        let room = TILE / 2.0;
+        has(format!("eye.xz, vec2<f32>(n.z, -n.x)) / {room:?}, eye.y / {room:?}, "));
+        has(format!("(in.world.y - {CURB:?}) / 3.2)"));
+    }
+
+    #[test]
+    fn a_lawn_is_grass_and_a_yard_is_no_roof() {
+        let tile = empty();
+        let top = |b: &BoxRow| {
+            let top = box_paint(b, &tile).1;
+            (top.layer, top.colour)
+        };
+        assert_eq!(top(&low(LAWN, 0.07)), (Layer::Grass as u8, rgb(GRASS)), "like the verge beside it");
+        assert_eq!(top(&low(YARD, 0.07)).0, Layer::Asphalt as u8);
+        assert!(DRIVES.iter().all(|c| top(&low(*c, 0.07)).0 == Layer::Pavement as u8));
+        // The same colours on a house, and any other low box, are roofs.
+        assert!([LAWN, YARD].iter().all(|c| top(&low(*c, 7.0)).0 == Layer::Membrane as u8));
+        assert_eq!(top(&low(0xa9a69d, 0.07)).0, Layer::Membrane as u8);
+    }
+
+    #[test]
+    fn a_block_has_pavement_all_round_and_its_own_ground_inside() {
+        // Area by layer of what lies at the kerb's height.
+        let floors = |x0: f32, z0: f32, kind: u8| {
+            let mut tile = empty();
+            tile.slabs = vec![Rect { x0, z0, x1: x0 + 250.0, z1: z0 + 90.0, kind }];
+            let mut area = HashMap::<u8, f32>::new();
+            for chunk in tile_chunks(&tile) {
+                let at = chunk.mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap();
+                let Some(VertexAttributeValues::Snorm8x4(normal)) = chunk.mesh.attribute(NORMAL_LAYER) else { panic!() };
+                let all: Vec<usize> = chunk.mesh.indices().unwrap().iter().collect();
+                for t in all.chunks_exact(3).filter(|t| normal[t[0]][1] == 127 && t.iter().all(|i| at[*i][1] == CURB)) {
+                    let [a, b, c] = [0, 1, 2].map(|k| Vec3::from(at[t[k]]));
+                    *area.entry(normal[t[0]][3] as u8).or_default() += (b - a).cross(c - a).length() / 2.0;
+                }
+            }
+            area
+        };
+        let whole = 250.0 * 90.0;
+        let rim = whole - (250.0 - 2.0 * RIM) * (90.0 - 2.0 * RIM);
+        for (x0, z0, own) in [(20.0, -200.0, Layer::Grass), (-300.0, -200.0, Layer::Asphalt)] {
+            let area = floors(x0, z0, SLAB_BLOCK);
+            let [paved, inner] = [Layer::Pavement, own].map(|l| area.get(&(l as u8)).copied().unwrap_or(0.0));
+            assert!((paved - rim).abs() < 1.0 && (inner - (whole - rim)).abs() < 2.0, "{own:?}: {area:?}");
+        }
+        // The south is paved throughout, and so is a pavement that is only that.
+        for (x0, z0, kind) in [(20.0, 100.0, SLAB_BLOCK), (20.0, -200.0, 1)] {
+            let area = floors(x0, z0, kind);
+            assert!(area.len() == 1 && (area[&(Layer::Pavement as u8)] - whole).abs() < 2.0, "{area:?}");
+        }
+    }
+
+    /// Feet hear the ground that eyes see: `oc_sound::steps` has the same rule in its own words.
+    #[test]
+    fn grass_sounds_like_grass_where_it_is_drawn() {
+        use oc_sound::steps::{Ground, ground};
+        let mut tile = empty();
+        tile.bounds = Bounds { min_x: -500.0, max_x: 500.0, min_z: -500.0, max_z: 500.0 };
+        tile.slabs = [(20.0, -200.0, 0), (-300.0, -200.0, 0), (20.0, 100.0, 0), (300.0, -200.0, 1)]
+            .map(|(x0, z0, kind)| Rect { x0, z0, x1: x0 + 150.0, z1: z0 + 90.0, kind })
+            .to_vec();
+        let slabs = tile.slabs.clone();
+        let city = City { tiles: vec![tile], parking: vec![], spawn: [0.0; 3], spawn_yaw: 0.0 };
+        for s in &slabs {
+            let rim = |p: f32| if s.kind == SLAB_BLOCK { p } else { 0.0 };
+            for (x, inner) in [(s.x0 + RIM - 0.2, false), (s.x0 + RIM + 0.2, rim(1.0) > 0.0), (s.x1 - RIM + 0.2, false)] {
+                let drawn = inner && inside(s).layer == Layer::Grass as u8;
+                let heard = ground(&city, Vec3::new(x, CURB, s.z0 + 40.0)) == Ground::Grass;
+                assert_eq!(heard, drawn, "at {x} on {s:?}");
+            }
+        }
+        for colour in [LAWN, YARD, DRIVES[0], DRIVES[1], 0xa9a69d] {
+            let mut tile = empty();
+            tile.bounds = Bounds { min_x: -500.0, max_x: 500.0, min_z: -500.0, max_z: 500.0 };
+            tile.slabs = vec![Rect { x0: 100.0, z0: 100.0, x1: 300.0, z1: 200.0, kind: 0 }];
+            let mut b = low(colour, 0.07);
+            (b.centre[0], b.centre[2]) = (200.0, 150.0);
+            let drawn = box_paint(&b, &tile).1.layer == Layer::Grass as u8;
+            tile.boxes = vec![b];
+            let city = City { tiles: vec![tile], parking: vec![], spawn: [0.0; 3], spawn_yaw: 0.0 };
+            assert_eq!(ground(&city, Vec3::new(200.0, 0.2, 150.0)) == Ground::Grass, drawn, "{colour:x}");
+        }
     }
 
     #[test]

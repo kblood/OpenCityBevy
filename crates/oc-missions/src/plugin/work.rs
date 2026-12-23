@@ -235,6 +235,7 @@ fn race_on(desk: &mut Desk, st: &mut Stage, hero: &Hero, mut race: Race, mut car
     for (n, rival) in race.course.rivals.iter().enumerate().take(2) {
         if let Some(e) = desk.troupe.get_mut(Job::Work, &format!("rival{n}")).filter(|e| e.there) {
             if race.stage == race::Stage::Racing {
+                e.rushes = true;
                 e.follow(st, limit * rival.pace, true);
             } else {
                 e.brake(st);

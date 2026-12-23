@@ -4,6 +4,7 @@ mod care;
 mod crew;
 mod haul;
 mod hose;
+mod passers;
 mod see;
 #[cfg(test)]
 mod tests;
@@ -14,7 +15,7 @@ use crate::{
     calls::{Calls, Need},
     care::Cause,
     danger::Danger,
-    drive, flat, nav, park, roads,
+    drive, flat, nav, park, passing, roads,
     service::{Kind, Service, Watch},
     trailer,
     wants::{self, RescueVehicle},
@@ -69,7 +70,7 @@ impl Plugin for RescuePlugin {
                 (
                     think.chain().in_set(Phase::Think),
                     units::roll.in_set(Phase::Move),
-                    (see::hear, see::callers).in_set(Phase::React),
+                    (see::hear, see::callers, passers::watch).in_set(Phase::React),
                     see::fires.in_set(Phase::Show),
                 )
                     .run_if(resource_exists::<Town>),
@@ -284,6 +285,12 @@ struct Unit {
     park_at: f64,
     noise_at: f64,
     free_since: f64,
+    /// It gets no further and drives to the kerb since then: only there its crew gets out.
+    aside: Option<f64>,
+    /// Its crew got out where it could not get on, not where it wanted to stop.
+    on_foot: bool,
+    /// Who gets past it while it stands.
+    others: Option<passing::Stood>,
     /// Seconds it has stood on its way there.
     stood: f32,
     /// Seconds and metres driven since the log last looked how it gets on.
@@ -436,6 +443,9 @@ fn make_unit(commands: &mut Commands, out: &mut Out, r: &mut Rescue, kind: &'sta
         park_at: 0.0,
         noise_at: 0.0,
         free_since: f64::NEG_INFINITY,
+        aside: None,
+        on_foot: false,
+        others: None,
         stood: 0.0,
         leg: (0.0, 0.0),
         shut: vec![],

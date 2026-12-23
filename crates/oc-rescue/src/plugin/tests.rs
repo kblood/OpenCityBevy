@@ -784,13 +784,130 @@ fn medics_run_a_long_way_when_their_ambulance_is_stuck() {
             continue;
         }
         assert!(out && far > 75.0, "{far} m: {:?}", g.units());
+        // On its own side of the road, not where it tried to get past them.
+        let van = van(&mut g);
+        assert!(van.at.z > -98.9 && crate::wrap(van.yaw - EAST).abs() < 0.35, "{van:?}");
         assert!(g.until(50.0, |g| g.app.world().get::<Dead>(hurt).is_none()), "{:?}", g.units());
-        assert_eq!(g.count::<Stretcher>(), 0);
+        // They had the stretcher with them, and it goes back into the ambulance empty.
+        let bed = stretcher(&mut g).expect("it is still in the ambulance").0;
+        assert!(bed.distance(Vec2::new(45.0, -93.0)) < 4.0, "{bed}");
+        assert!(g.until(50.0, |g| stretcher(g).is_none()), "{:?}", stretcher(&mut g));
+        let world = g.app.world_mut();
+        assert_eq!((world.query::<&Unit>().single(world).unwrap().carried, world.resource::<Rescue>().litter.len()), (0, 0));
         // And it waits until both are back.
         assert!(g.until(60.0, |g| g.units()[0].1 == Duty::Leave), "{:?}", g.units());
         let world = g.app.world_mut();
         assert_eq!(world.query::<&Unit>().single(world).unwrap().crew.len(), 2);
     }
+}
+
+fn stretcher(g: &mut Game) -> Option<(Vec2, bool)> {
+    let world = g.app.world_mut();
+    world.query::<(&Body, &Stretcher)>().iter(world).map(|(b, s)| (flat(b.at), s.loaded)).next()
+}
+
+/// The medic ran the whole way back for it: somebody lay there for 50 s with a medic beside them.
+#[test]
+fn medics_far_from_their_ambulance_have_the_stretcher_with_them() {
+    let mut g = Game::new();
+    let hurt = g.body(Role::Criminal, 8.0, -93.0);
+    g.put(Role::Civilian, 16.0, -90.0);
+    from_the_west(&mut g, Need::Medic);
+    g.run(1.0);
+    let cars = jam(&mut g, 24.0);
+    left_there(&mut g, cars);
+    assert!(g.until(40.0, Game::works), "{:?}", g.units());
+    let far = van(&mut g).at.distance(Vec3::new(8.0, 0.0, -93.0));
+    assert!((40.0..72.0).contains(&far), "{far}");
+    assert!(g.until(40.0, |g| g.count::<Kneels>() > 0), "{:?}", g.units());
+    assert!(g.until(12.0, |g| !g.there(hurt)), "{:?}", stretcher(&mut g));
+    // Pushed all the way to the ambulance: it does not leap there.
+    let (mut last, loaded) = stretcher(&mut g).unwrap();
+    assert!(loaded);
+    let mut leaps = 0.0f32;
+    let gone = g.until(70.0, |g| {
+        let Some((at, _)) = stretcher(g) else { return true };
+        leaps = leaps.max(at.distance(last));
+        last = at;
+        false
+    });
+    assert!(gone && leaps < 2.5, "{leaps} m at once, now at {last}");
+    let world = g.app.world_mut();
+    assert_eq!(world.query::<&Unit>().single(world).unwrap().carried, 1);
+}
+
+#[test]
+fn it_is_known_who_gets_past_an_ambulance_that_stands() {
+    let mut g = Game::new();
+    g.body(Role::Civilian, 12.0, -93.0);
+    g.put(Role::Civilian, 22.0, -90.0);
+    assert!(g.until(60.0, both_kneel), "{:?}", g.units());
+    let van = van(&mut g);
+    let (on, left) = (crate::ahead(van.yaw), -crate::right(van.yaw));
+    let place = |to: Vec2| van.at + Vec3::new(to.x, 0.0, to.y);
+    let half = Vec2::new(0.95, 2.2);
+    let auto = car("mote_hatch", TRAFFIC, Keeper::Civilian, place(on * -9.0), van.yaw, half, 1.0, Motion::Guided);
+    let auto = g.app.world_mut().spawn(auto).id();
+    g.app.world_mut().get_mut::<Vehicle>(auto).unwrap().seats[0] = Some(g.me);
+    let seen = |g: &mut Game| {
+        let world = g.app.world_mut();
+        world.query::<&Unit>().single(world).unwrap().others.as_ref().map(|s| (s.past, s.longest > 1.0))
+    };
+    g.run(3.0);
+    assert_eq!(seen(&mut g), Some((0, true)));
+    g.app.world_mut().get_mut::<Body>(auto).unwrap().at = place(on * 9.0 + left * 3.3);
+    g.run(1.0);
+    assert_eq!(seen(&mut g), Some((1, true)));
+    assert!(g.until(60.0, |g| g.units()[0].1 == Duty::Leave), "{:?}", g.units());
+    g.run(1.0);
+    assert_eq!(seen(&mut g), None);
+}
+
+fn van(g: &mut Game) -> Body {
+    let world = g.app.world_mut();
+    *world.query_filtered::<&Body, With<Unit>>().single(world).unwrap()
+}
+
+/// It stood in the middle of the road for a minute, and three cars behind and before it.
+#[test]
+fn an_ambulance_whose_crew_walks_on_leaves_the_road_to_the_others() {
+    let mut g = Game::new();
+    g.app.world_mut().resource_mut::<Rescue>().strips = vec![(Vec2::new(-80.0, -95.1), Vec2::new(80.0, -95.1))];
+    g.body(Role::Civilian, 45.0, -93.0);
+    g.put(Role::Civilian, 52.0, -90.0);
+    from_the_west(&mut g, Need::Medic);
+    g.run(1.0);
+    let cars = jam(&mut g, 24.0);
+    left_there(&mut g, cars);
+    let gives_up = |g: &mut Game| {
+        let world = g.app.world_mut();
+        world.query::<&Unit>().single(world).unwrap().aside.is_some()
+    };
+    assert!(g.until(40.0, gives_up), "{:?}", g.units());
+    // As far out as when it tried to get past them on the left.
+    let world = g.app.world_mut();
+    world.query_filtered::<&mut Body, With<Unit>>().single_mut(world).unwrap().at.z = -100.2;
+    assert!(g.until(16.0, Game::works), "{:?}", g.units());
+    // Most of it stands in the parking strip: further in than the kerb without one.
+    let van = van(&mut g);
+    assert!(van.at.z > -97.2 && crate::wrap(van.yaw - EAST).abs() < 0.6, "{van:?}");
+}
+
+/// Cars on both sides had pulled over for it, and it stopped before them.
+#[test]
+fn an_ambulance_drives_through_between_two_rows_that_have_pulled_over() {
+    let mut g = Game::new();
+    g.body(Role::Civilian, 45.0, -93.0);
+    g.put(Role::Civilian, 52.0, -90.0);
+    from_the_west(&mut g, Need::Medic);
+    let me = g.me;
+    for (x, z, yaw) in [(-22.0, -97.1, EAST), (-19.0, -102.7, -EAST), (-12.0, -102.7, -EAST)] {
+        let half = Vec2::new(0.95, 2.2);
+        let car = car("mote_hatch", "traffic", Keeper::Civilian, Vec3::new(x, 0.0, z), yaw, half, 1.0, Motion::Guided);
+        let car = g.app.world_mut().spawn(car).id();
+        g.app.world_mut().get_mut::<Vehicle>(car).unwrap().seats[0] = Some(me);
+    }
+    assert!(g.until(14.0, |g| van(g).at.x > 0.0), "{:?}", van(&mut g));
 }
 
 #[test]

@@ -305,8 +305,9 @@ fn a_soldier_steps_aside_from_behind_a_van() {
     assert!(fired > 5, "{fired} rounds, at {stands}");
 }
 
-#[test]
-fn whoever_is_hemmed_in_between_cars_fights_from_there() {
+/// One soldier, `at` in the street, on the way to a cover behind the cars that stand on all four sides, so near that nobody gets out
+/// between them. The first of them, towards the player, is a truck if so wished.
+fn hemmed_in(at: Vec3, truck: bool) -> (Game, Entity, Vec<Entity>) {
     let mut g = Game::new(STREET, 5);
     g.wanted(5, true);
     let one = loop {
@@ -321,16 +322,16 @@ fn whoever_is_hemmed_in_between_cars_fights_from_there() {
     for who in g.all::<Trooper>().into_iter().filter(|w| *w != one) {
         g.kill(who);
     }
-    // Cars on all four sides, so near that nobody gets out between them, and the cover is behind them.
-    let at = STREET + Vec3::new(0.0, 0.0, -36.0);
-    let half = Vec3::new(0.9, 0.5, 2.2);
-    for side in 0..4 {
-        let yaw = side as f32 * std::f32::consts::FRAC_PI_2;
-        let to = crate::right(yaw) * 1.25;
-        let body = Body { at: at + Vec3::new(to.x, 0.0, to.y), yaw, half, ..Body::default() };
+    let first = crate::yaw_of(flat(STREET - at));
+    let cars = (0..4).map(|side| {
+        let half = if truck && side == 0 { Vec3::new(1.25, 1.5, 3.65) } else { Vec3::new(0.9, 0.5, 2.2) };
+        let way = first + side as f32 * std::f32::consts::FRAC_PI_2;
+        let to = crate::ahead(way) * (half.x + 0.35);
+        let body = Body { at: at + Vec3::new(to.x, 0.0, to.y), yaw: way + std::f32::consts::FRAC_PI_2, half, ..Body::default() };
         let car = Vehicle { model: "mote_hatch".into(), shape: 1.0, ..Vehicle::default() };
-        g.app.world_mut().spawn((body, car, Motion::Still, Pedals::default(), Owner("traffic")));
-    }
+        g.app.world_mut().spawn((body, car, Motion::Still, Pedals::default(), Owner("traffic"))).id()
+    });
+    let cars = cars.collect();
     let now = g.app.world().resource::<Clock>().seconds;
     let mut e = g.app.world_mut().entity_mut(one);
     e.get_mut::<Body>().unwrap().at = at;
@@ -339,6 +340,13 @@ fn whoever_is_hemmed_in_between_cars_fights_from_there() {
     (t.cover, t.cover_for, t.cover_at) = (Some(cover::Spot { hide, peek: hide }), flat(STREET), now);
     g.app.update();
     g.take::<Attack>();
+    (g, one, cars)
+}
+
+#[test]
+fn whoever_is_hemmed_in_between_cars_fights_from_there() {
+    let at = STREET + Vec3::new(0.0, 0.0, -36.0);
+    let (mut g, one, _) = hemmed_in(at, false);
     let mut fired = 0;
     for _ in 0..15 * 20 {
         g.app.update();
@@ -346,6 +354,33 @@ fn whoever_is_hemmed_in_between_cars_fights_from_there() {
     }
     let stands = g.app.world().get::<Body>(one).unwrap().at;
     assert!(stands.distance(at) < 0.5 && fired > 5, "{fired} rounds, at {stands} and not {at}");
+}
+
+#[test]
+fn whoever_is_hemmed_in_behind_a_truck_looks_for_another_place_and_does_not_fire_into_it() {
+    let at = STREET + Vec3::new(0.0, 0.0, -36.0);
+    let (mut g, one, cars) = hemmed_in(at, true);
+    let truck = *g.app.world().get::<Body>(cars[0]).unwrap();
+    let plan = Plan { at: flat(truck.at), yaw: truck.yaw, half: Vec2::new(truck.half.x, truck.half.z) };
+    // The rounds past the truck, and those into it.
+    let rounds = |g: &mut Game, seconds: u32| {
+        let mut count = [0, 0];
+        for _ in 0..seconds * 20 {
+            g.app.update();
+            for _ in g.take::<Attack>().iter().filter(|a| a.who == one) {
+                let from = g.app.world().get::<Body>(one).unwrap().at + Vec3::Y * guns::RIFLE;
+                count[usize::from(guns::stops(&plan, 0.0, truck.half.y * 2.0, from, STREET + Vec3::Y))] += 1;
+            }
+        }
+        count
+    };
+    assert_eq!(rounds(&mut g, 12), [0, 0]);
+    let t = g.app.world().get::<Trooper>(one).unwrap();
+    assert!(!t.stuck && !t.shunned.is_empty(), "stuck {}, tried {:?}", t.stuck, t.shunned);
+    // The other cars drive off, and the way round the truck is free.
+    cars[1..].iter().for_each(|c| g.app.world_mut().entity_mut(*c).despawn());
+    let [past, into] = rounds(&mut g, 25);
+    assert!(past > 5 && into == 0, "{past} rounds past the truck, {into} into it");
 }
 
 #[test]

@@ -2,7 +2,8 @@
 //! bay. The ground itself, the road and the piers are numbers in [`oc_city::outland`], because everybody asks about ground.
 //!
 //! The rules are plain Rust and know nothing of Bevy: [`places`] says what is built, [`land`] and [`plants`] what the country looks
-//! like, [`pieces`] cuts all of it into meshes with distance steps, [`people`] says who lives here. `plugin` joins them to the game.
+//! like, [`rim`] is the wood where it ends, [`pieces`] cuts all of it into meshes with distance steps, [`people`] says who lives here.
+//! `plugin` joins them to the game.
 
 pub mod lamps;
 pub mod land;
@@ -12,6 +13,7 @@ pub mod places;
 pub mod plants;
 #[cfg(feature = "game")]
 pub mod plugin;
+pub mod rim;
 pub mod shape;
 pub mod spots;
 

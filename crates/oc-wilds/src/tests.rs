@@ -6,6 +6,7 @@ use crate::{
     pieces::{NEAR, pieces},
     places::{self, LIGHT, PLACES, STAIRS},
     plants::{self, MANGROVES},
+    rim,
     shape::{Look, Shape},
     spots::{self, Kind, SPOTS},
 };
@@ -16,7 +17,8 @@ use oc_city::outland::{CAMP, CHANNELS, ISLES, PIERS, ROAD, SEA, nearest_on};
 fn every_piece_is_cheap_and_has_its_step() {
     let all = pieces();
     // Squares in two steps, roads, islands and places.
-    assert!(all.len() > 50 && all.len() < 80, "{}", all.len());
+    let rim = rim::woods().len();
+    assert!((50..80).contains(&(all.len() - rim)) && rim < 90, "{} and {rim}", all.len());
     let squares = land::CUT.0 * land::CUT.1 * 2;
     for (i, p) in all.iter().enumerate() {
         let most = if i >= squares { 8_000 } else { [9_000, 1_500][i % 2] };
@@ -24,6 +26,81 @@ fn every_piece_is_cheap_and_has_its_step() {
         assert!(n > 0 && n < most, "piece {i} at {} has {n} triangles", p.low);
         assert!(p.low.cmplt(p.high).all() && p.from < p.until);
         assert!(i >= squares || (p.from, p.until) == [(0.0, NEAR), (NEAR, f32::MAX)][i % 2]);
+    }
+}
+
+#[test]
+fn the_wood_goes_round_the_country_and_nobody_can_touch_it() {
+    let (low, high) = oc_city::collide::LAND;
+    let all = rim::woods();
+    let (near, far): (Vec<_>, Vec<_>) = all.iter().partition(|p| p.from == 0.0);
+    assert!(near.len() == far.len() && far.iter().all(|p| (p.from, p.until) == (rim::NEAR, f32::MAX)));
+    let sum = |all: &[&crate::pieces::Piece]| all.iter().map(|p| p.shape.triangles()).sum::<usize>();
+    assert!(sum(&near) < 75_000 && sum(&far) < 20_000, "{} {}", sum(&near), sum(&far));
+    let most = near.iter().map(|p| p.shape.triangles()).max().unwrap();
+    assert!(most < 2_600, "{most} in one stretch");
+    for step in [near, far] {
+        let at: Vec<Vec2> = step.iter().flat_map(|p| &p.shape.faces).map(|f| crate::flat(f.corners[0])).collect();
+        // Whoever stands at the edge can put a hand out, and no more; and the sea keeps its shore.
+        assert!(at.iter().all(|p| p.distance(p.clamp(low, high)) > 1.0 && p.x < high.x - 5.0));
+        assert!(at.iter().all(|p| p.distance(p.clamp(low, high)) < rim::DEEP * 1.5));
+        // No gap through which the bare fields could be seen going on.
+        for i in 0..=100 {
+            let t = i as f32 / 100.0;
+            let x = low.x + (high.x - 40.0 - low.x) * t;
+            for p in [Vec2::new(low.x, low.y + (high.y - low.y) * t), Vec2::new(x, low.y), Vec2::new(x, high.y)] {
+                assert!(at.iter().any(|a| a.distance(p) < 58.0), "bare at {p}");
+            }
+        }
+    }
+}
+
+/// The trees stand at the front of what is painted on the ground behind them, and that front is no line along a ruler.
+#[test]
+fn the_painted_woods_begin_where_the_trees_stand() {
+    const RETRO: &str = include_str!("../../../assets/sky/retro.wesl");
+    let (low, high) = oc_city::collide::LAND;
+    let has = |text: String| assert!(RETRO.contains(&text), "the shader has no {text}");
+    has(format!("const LAND_ENDS: vec3<f32> = vec3<f32>({:?}, {:?}, {:?});", low.x, low.y, high.y));
+    has(format!("const RIM_CORNER: f32 = {:?};", rim::DEEP));
+    rim::WAVES.iter().for_each(|[tall, turns, next]| has(format!("{tall:?} * (1.0 + sin(along * {turns:?} + side * {next:?}))")));
+    let body = RETRO.split_once("fn woodland(").unwrap().1.split_once("\n}").unwrap().0;
+    assert!(body.find("<= 0.0) { return vec4<f32>(0.0); }").unwrap() < body.find("noise(").unwrap(), "in the country it costs nothing");
+    assert!(RETRO.find("base = woods.rgb;").unwrap() < RETRO.find("base = meadow(").unwrap(), "one of the two is enough");
+    for side in 0..3 {
+        // In every 400 metres it goes in and out by 20 m at least, and nowhere by more than 40.
+        for from in (0..2800).step_by(200) {
+            let all: Vec<f32> = (0..100).map(|i| rim::bay(side, (from + i * 4) as f32)).collect();
+            let (least, most) = all.iter().fold((f32::MAX, f32::MIN), |(l, m), b| (l.min(*b), m.max(*b)));
+            assert!(least >= 0.0 && most <= 40.0 && most - least > 20.0, "side {side} at {from}: {least} to {most}");
+        }
+    }
+}
+
+#[test]
+fn a_mangrove_has_a_round_broken_crown_on_stilts_and_costs_what_it_did() {
+    for (i, t) in MANGROVES.iter().enumerate().step_by(7) {
+        let draw = |near| {
+            let mut s = Shape::default();
+            plants::mangrove(&mut s, t, near);
+            s
+        };
+        let (near, far) = (draw(true), draw(false));
+        assert!(near.triangles() <= 60 && far.triangles() <= 26, "{} {}", near.triangles(), far.triangles());
+        let leaves = plants::is_leaves;
+        let ends = |s: &Shape, crown: bool| {
+            let all = s.faces.iter().filter(|f| leaves(f.colour) == crown).flat_map(|f| f.corners);
+            let (low, high) = all.fold((Vec3::MAX, Vec3::MIN), |(l, h), c| (l.min(c), h.max(c)));
+            ((low - t.foot) / t.size, (high - t.foot) / t.size)
+        };
+        for s in [&near, &far] {
+            let (low, high) = ends(s, true);
+            let size = high - low;
+            assert!(size.y > 0.45 * size.x.max(size.z) && low.y > 1.3 && high.y < 5.0, "crown {i}: {low} {high}");
+        }
+        // Stilts: wide apart at the foot, in the mud, and they meet above a man's knee.
+        let (low, high) = ends(&near, false);
+        assert!(low.y < -0.3 && (high - low).x.min((high - low).z) > 1.6, "roots {i}: {low} {high}");
     }
 }
 
