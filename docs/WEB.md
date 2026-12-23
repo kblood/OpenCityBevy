@@ -64,7 +64,16 @@ they come. A second start in the same browser takes 7 to 8.
 
 So the page has them built while the files are still coming (`buildAhead` in `web/boot.js`), and until then the game lays the city without
 drawing. The texts are in `web/programs.json`, just as wgpu hands them to the browser. **When a shader changes, that file is out of date.**
-Nothing breaks, the start is only slow again: one changed shader of play-32 cost 13.5 seconds. `tools/web-programs.mjs` makes it anew from a look into the running game.
+Nothing breaks, the start is only slow again: one changed shader of play-32 cost 13.5 seconds.
+
+`web/programs.from.json` says what the list was made from, and `tools/build-web.mjs` compares. If a shader has changed since, the build
+for players stops and names the file; a build with `--names` or `--fast` only warns. No desktop check asks for it. To make the list again:
+
+1. `node tools/build-web.mjs --names --out <folder>`
+2. Run that folder in a desktop Chrome and save every text the game gives to `shaderSource`, by program, as `NN.vert` and `NN.frag`.
+3. `node tools/web-programs.mjs <the folder with those texts> <folder>`, and commit both files.
+
+It does not see a change of the settings that a material asks Bevy for (`specialize` in `src/look.rs`). There the start tells.
 
 Chrome only takes a program back if the same WebGL extensions are switched on as when it was built. So `EXTENSIONS` in `web/boot.js` is the
 list that the crate `glow` switches on; when that crate changes, look there.

@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // Makes a folder of static files that runs the game in a browser. docs/WEB.md says how to serve it.
 //
-//   node tools/build-web.mjs --out <dir> [--fast] [--program <file.wasm>] [--compile] [--names]
+//   node tools/build-web.mjs --out <dir> [--fast] [--program <file.wasm>] [--compile] [--names] [--stale-shaders]
 //
 //   --fast      without wasm-opt: made sooner, larger to fetch
 //   --program   takes this program instead of building one
 //   --compile   only compiles, for a machine that does it in several goes
 //   --names     keeps the names of the functions, for a browser's profiler
+//   --stale-shaders   makes the folder although web/programs.json is older than the shaders: the game then starts some 15 s later
 //
 // It needs the Rust target (`rustup target add wasm32-unknown-unknown`), wasm-bindgen of the version in Cargo.lock
 // (`cargo install wasm-bindgen-cli --version <that> --locked`), wasm-opt from binaryen, and the city export (tools/fetch-assets.mjs).
@@ -18,6 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
 import { licences } from './lib/licences.mjs';
 import { pack } from './lib/pack.mjs';
+import { outOfDate, shaderSources } from './lib/shader-sources.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const argv = process.argv.slice(2);
@@ -31,6 +33,13 @@ const run = (command, args) => {
 };
 const files = (dir, from = dir) => readdirSync(dir, { withFileTypes: true }).flatMap(e => (e.isDirectory() ? files(join(dir, e.name), from) : [relative(from, join(dir, e.name)).split(sep).join('/')])).sort();
 const mb = bytes => `${(bytes / 1e6).toFixed(2)} MB`;
+
+// A build with names or a fast one may be older in this, since a new list is made from a look into such a build.
+const stale = outOfDate(ROOT);
+const old = `web/programs.json is OUT OF DATE, the game would start some 15 seconds later.\n  Changed since it was made: ${stale.join(', ')}\n  Make web/programs.json again, see "The start" in docs/WEB.md.`;
+const warn = () => { if (stale.length) console.warn(`\nbuild-web: WARNING: ${old}\n`); };
+if (stale.length && !fast && !['--names', '--compile', '--stale-shaders'].some(o => argv.includes(o))) fail(old);
+warn();
 
 const wanted = /name = "wasm-bindgen"\r?\nversion = "([^"]+)"/.exec(readFileSync(join(ROOT, 'Cargo.lock'), 'utf8'))[1];
 const has = spawnSync('wasm-bindgen', ['--version'], { encoding: 'utf8', windowsHide: true }).stdout?.trim().split(' ')[1];
@@ -96,6 +105,7 @@ writeFileSync(join(out, 'files.json'), `${JSON.stringify({ script: 'game/game.js
 let commit = 'unknown';
 try { commit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: ROOT, encoding: 'utf8', windowsHide: true }).trim(); } catch { /* no checkout */ }
 const start = sizes.reduce((sum, s) => sum + s.gzip, 0) + statSync(join(out, 'game/game.js')).size;
-writeFileSync(join(out, 'sizes.json'), `${JSON.stringify({ commit, fast, start, sound, parts: sizes }, null, 1)}\n`);
+writeFileSync(join(out, 'sizes.json'), `${JSON.stringify({ commit, fast, start, sound, parts: sizes, shaders: shaderSources(ROOT) }, null, 1)}\n`);
 for (const s of sizes) console.log(`build-web: ${s.name}: ${mb(s.raw)}, gzip ${mb(s.gzip)}, brotli ${mb(s.brotli)}`);
 console.log(`build-web: ${out}: ${mb(start)} before the game begins, ${mb(sound)} of sound while it runs`);
+warn();
