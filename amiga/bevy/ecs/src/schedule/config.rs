@@ -705,6 +705,39 @@ impl<T: Schedulable<Metadata = GraphInfo, GroupMetadata = Chain>> IntoScheduleCo
     }
 }
 
+/// ADDED for the Amiga: the systems of these crates are not even in the program, for 9 MB of its code were theirs. The compiler
+/// knows the name and works this out itself, so that nothing refers to them any more. That is why it is no list to go through.
+#[cfg(feature = "slim")]
+#[inline(always)]
+fn gone(name: &'static str) -> bool {
+    name.starts_with("oc_animals::")
+        || name.starts_with("opencity_bevy::join::animals::")
+        || name.starts_with("oc_birds::")
+        || name.starts_with("opencity_bevy::join::birds::")
+        || name.starts_with("oc_farm::")
+        || name.starts_with("opencity_bevy::join::farm::")
+        || name.starts_with("oc_gators::")
+        || name.starts_with("opencity_bevy::join::gators::")
+        || name.starts_with("oc_horses::")
+        || name.starts_with("opencity_bevy::join::horses::")
+        || name.starts_with("oc_hunting::")
+        || name.starts_with("opencity_bevy::join::hunting::")
+        || name.starts_with("oc_rewatch::")
+        || name.starts_with("opencity_bevy::join::rewatch::")
+        || name.starts_with("oc_scenes::")
+        || name.starts_with("opencity_bevy::join::scenes::")
+        || name.starts_with("oc_sealife::")
+        || name.starts_with("opencity_bevy::join::sealife::")
+        || name.starts_with("oc_wildlife::")
+        || name.starts_with("opencity_bevy::join::wildlife::")
+        || name.starts_with("oc_zoo::")
+        || name.starts_with("opencity_bevy::join::zoo::")
+}
+#[cfg(not(feature = "slim"))]
+fn gone(_: &'static str) -> bool {
+    false
+}
+
 static LEFT_OUT: bevy_platform::sync::OnceLock<fn(&'static str) -> bool> = bevy_platform::sync::OnceLock::new();
 
 /// ADDED for the Amiga: from now on, systems for whose type's name `out` is true are not put into any schedule, as if the line that
@@ -719,7 +752,7 @@ where
 {
     fn into_configs(self) -> ScheduleConfigs<ScheduleSystem> {
         // CHANGED for the Amiga: see `leave_out`.
-        if LEFT_OUT.get().is_some_and(|out| out(core::any::type_name::<F>())) {
+        if gone(core::any::type_name::<F>()) || LEFT_OUT.get().is_some_and(|out| out(core::any::type_name::<F>())) {
             return ScheduleConfigs::Configs {
                 configs: Vec::new(),
                 collective_conditions: Vec::new(),

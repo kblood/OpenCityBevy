@@ -51,6 +51,8 @@ async_executor = [
 ]
 backtrace = ["std"]
 bevy_debug_stepping = []
+# ADDED for the Amiga, see CHANGED.md.
+slim = []
 bevy_reflect = ["dep:bevy_reflect"]
 critical-section = [
     "bevy_platform/critical-section",

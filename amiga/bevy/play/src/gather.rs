@@ -9,6 +9,7 @@ use oc_amiga_render::{
 };
 use oc_contract::{Act, Body, Clock, Dead, Person, Role, Seated, Vehicle};
 use oc_figures::looks::{Kind, Looks};
+use oc_water::water::{flat, still};
 use std::f32::consts::TAU;
 
 /// What somebody or something looks like in the renderer, chosen once.
@@ -113,7 +114,15 @@ pub fn gather(movers: &mut Vec<Mover>, course: &mut Course, clock: &Clock, peopl
     movers.clear();
     course.ways.clear();
     let mut push = |body: &Body, kind: u8, shown: &mut Shown| {
-        let (V3 { x, y, z }, yaw) = (place(body.at), turn(body.yaw));
+        let (mut at, mut kind) = (body.at, kind);
+        // The water is drawn before whoever is in it, so that a swimmer's body has to be left out; a diver is seen through it.
+        if at.y < -1.0
+            && let Some(level) = still(flat(at)).filter(|level| level - at.y > 1.0)
+            && matches!(kind, PERSON | STRIDE)
+        {
+            (at.y, kind) = if level - at.y < 1.8 { (level, SWIMMER) } else { (at.y, LYING) };
+        }
+        let (V3 { x, y, z }, yaw) = (place(at), turn(body.yaw));
         let now = [x, y, z, yaw as i32];
         course.ways.push(shown.last.map_or([0; 4], |last| way(last, now)));
         shown.last = Some(now);

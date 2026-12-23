@@ -1,0 +1,12 @@
+# `bevy_reflect` lets every type of Bevy that can describe itself put itself on a list before `main`, by this crate. The list is
+# read by `register_derived_types`, which is only called with Bevy's feature `reflect_auto_register`. That is off here, but the
+# list alone keeps some 11 MB of code in a program for BigMig. Here it stays empty; what is registered by hand still is.
+[package]
+name = "inventory"
+version = "0.3.27"
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+path = "lib.rs"

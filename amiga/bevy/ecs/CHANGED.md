@@ -12,6 +12,7 @@ and writes every pair down, several times over: 180 MB for a moment and 42 MB fo
 | `src/schedule/graph/mod.rs` | `index` and `row_col` had no more use. |
 | `src/schedule/schedule.rs` | Reads the bits. Systems that get in each other's way are only listed if the schedule wants to be told of them. |
 | `src/schedule/schedule.rs`, `src/schedule/config.rs` | `schedule::leave_out` keeps systems out of every schedule by name, for things a slow machine does without. A tuple with nothing left in it is as good as not there, and a chain around it stays a chain. |
+| `src/schedule/config.rs`, `Cargo.toml` | With the feature `slim` the systems of eleven crates of the game are not in the program at all. The compiler works that out from their names, so nothing refers to their code any more. |
 | `src/schedule/executor/single_threaded.rs` | Works out once which sets with conditions a system is in, instead of going through the bits of all 900 sets for every system, and looks for put off work only in systems that can have any. |
 | `src/schedule/node.rs` | Goes through the pairs instead of a list of them. |
 | `src/archetype.rs` | `Edges` lists only the bundles that were put on or taken off that archetype, sorted. It was an array over all bundles in each of 880 archetypes. |

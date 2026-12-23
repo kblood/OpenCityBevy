@@ -8,6 +8,8 @@ publish = false
 
 [features]
 spans = ["bevy/spans"]
+# For BigMig: the program without the crates that `plain.rs` leaves out; `--full` misses them too.
+slim = ["bevy/slim"]
 
 [dependencies]
 bevy = { path = "../stand-in", features = ["scene", "measure"] }

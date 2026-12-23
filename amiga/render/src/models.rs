@@ -34,11 +34,13 @@ pub const TRUCK: u8 = 7;
 pub const BOAT: u8 = 8;
 pub const PLANE: u8 = 9;
 pub const HELICOPTER: u8 = 10;
-pub const KINDS: u8 = 11;
+/// What the water leaves to be seen of somebody who swims; its place is the water's level, not the foot.
+pub const SWIMMER: u8 = 11;
+pub const KINDS: u8 = 12;
 /// A plain box of any size, for shutters, barriers and crates; `Mover::size` says how large.
-pub const BOX: u8 = 11;
+pub const BOX: u8 = 12;
 /// A ball of smoke, dust or fire around its place, always turned to the eye.
-pub const PUFF: u8 = 12;
+pub const PUFF: u8 = 13;
 /// How far boxes and puffs are drawn, in metres.
 pub const FAR_BOX: i32 = 200;
 pub const FAR_PUFF: i32 = 240;
@@ -270,5 +272,16 @@ pub static MODELS: [Model; KINDS as usize] = [
         height: 530,
         radius: 1450,
         far: 600,
+    },
+    Model {
+        hulls: &[
+            Hull { y0: 0, y1: 14, bottom: [-95, 10, 95, 70], top: [-85, 20, 85, 62], materials: [SKIN; 5] },
+            Hull { y0: 0, y1: 26, bottom: [-64, -40, 64, 24], top: [-54, -26, 54, 20], materials: [OWN; 5] },
+            Hull { y0: 26, y1: 98, bottom: [-24, -26, 24, 30], top: [-26, -26, 26, 28], materials: [SKIN, SKIN, HAIR, SKIN, HAIR] },
+        ],
+        patches: &[],
+        height: 98,
+        radius: 120,
+        far: 110,
     },
 ];

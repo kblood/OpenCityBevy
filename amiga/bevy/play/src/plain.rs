@@ -9,7 +9,8 @@ use std::sync::{
     atomic::{AtomicBool, Ordering::Relaxed},
 };
 
-/// Whole crates, and what joins them to the game.
+/// Whole crates, and what joins them to the game. With the feature `slim` they are not in the program either: `gone` in
+/// `bevy/ecs/src/schedule/config.rs` has the same list.
 const CRATES: [&str; 11] = ["animals", "birds", "farm", "gators", "horses", "hunting", "rewatch", "scenes", "sealife", "wildlife", "zoo"];
 
 /// Set before the game is put together when you play yourself: nobody then asks for the statistics of the tests.
