@@ -591,6 +591,9 @@ pub fn cell_uvs(cell: usize) -> [Vec2; 4] {
     [Vec2::new(u0, v1), Vec2::new(u1, v1), Vec2::new(u1, v0), Vec2::new(u0, v0)]
 }
 
+/// The paint that darkens [`cell::CRACK`] on a road.
+pub const CRACK_IN_ASPHALT: u32 = 0x585858;
+
 /// A colour as a skin keeps it: 0.5 is full.
 fn ink(hex: u32, solid: f32) -> [f32; 4] {
     let [r, g, b] = rgb(hex).map(|v| v as f32 / 510.0);
@@ -648,22 +651,34 @@ fn decal(which: usize, x: usize, y: usize) -> [f32; 4] {
         cell::CRACK => {
             // Each row reaches as far aside as the next one begins, or the line would fall apart into chips.
             let line = |k: i32, at: f32| {
-                let bend = |y: usize| at + (cloud(y * 4, 0, 8, k) - 0.5) * 16.0 + (cloud(y * 4, 0, 32, k + 1) - 0.5) * 2.5;
+                let bend = |y: usize| at + (cloud(y * 4, 0, 8, k) - 0.5) * 9.0 + (cloud(y * 4, 0, 32, k + 1) - 0.5) * 2.5;
                 let (a, b) = (bend(y), bend(y + 1));
                 (a.min(b) - 0.5..=a.max(b) + 0.5).contains(&u)
             };
             let side = line(63, 5.0) && y > 14;
-            ink(0x2a2a29, if line(61, -2.0) || side { 1.0 } else { 0.0 })
+            // Full of dust on pale paving; [`CRACK_IN_ASPHALT`] over it makes it the dark line of a road.
+            ink(0x7c776b, if line(61, -2.0) || side { 1.0 } else { 0.0 })
         }
         cell::LEAVES => {
-            let (i, j) = (xi / 2, yi / 2);
-            let hex = [0x8a7a3c, 0x6f7f3f, 0x9a6a34][(chance(i, j, 71) * 2.99) as usize];
-            ink(hex, if chance(i, j, 70) > 0.62 + r * 0.021 { 1.0 } else { 0.0 })
+            // One in a square of four texels, two texels long, its stalk end darker, and it lies in any of four ways.
+            let (i, j) = (xi / 4, yi / 4);
+            let roll = |k: i32| chance(i, j, 70 + k);
+            let (a, b) = (xi % 4 - (roll(1) * 2.99) as i32, yi % 4 - (roll(2) * 2.99) as i32);
+            let end = [(1, 0), (1, 1), (0, 1), (1, -1)][(roll(3) * 3.99) as usize];
+            let there = (a, b) == (0, 0) || (a, b) == end;
+            let hex = [0x7b6c3c, 0x66703c, 0x835f36][(roll(4) * 2.99) as usize];
+            shaded(hex, if (a, b) == end { 0.78 } else { 1.0 }, (there && roll(0) > 0.12 + r * 0.030) as u8 as f32)
         }
         cell::LITTER => {
-            let (i, j) = (xi / 3, yi / 3);
-            let hex = [0xd8d4c6, 0xc8b98c, 0xb8574a, 0x8fa9b8][(chance(i, j, 73) * 3.99) as usize];
-            ink(hex, if chance(i, j, 72) > 0.93 && r < 14.0 { 1.0 } else { 0.0 })
+            // A few scraps of paper and card, none like the next, each with a fold in it.
+            let (i, j) = (xi / 5, yi / 5);
+            let roll = |k: i32| chance(i, j, 80 + k);
+            let (wide, high) = (2 + (roll(1) * 1.99) as i32, 1 + (roll(2) * 1.99) as i32);
+            let (a, b) = (xi % 5 - (roll(3) * 1.99) as i32, yi % 5 - (roll(4) * 2.99) as i32);
+            // A corner is torn off.
+            let there = (0..wide).contains(&a) && (0..high).contains(&b) && !(a == wide - 1 && b == 0 && high > 1);
+            let hex = [0xc9c4b5, 0xb3a27c, 0xa39f94, 0x93604f][(roll(5) * 3.99) as usize];
+            shaded(hex, if a == 1 { 0.82 } else { 1.0 }, (there && roll(0) > 0.80 && r < 14.0) as u8 as f32)
         }
         cell::STREAK => {
             let run = cloud(x * 4, 0, 16, 74);
@@ -1254,6 +1269,37 @@ mod tests {
             assert!((1..14).contains(&here.len()), "{y}: {here:?}");
             assert!(here.iter().any(|a| next.iter().any(|b| a.abs_diff(*b) <= 1)), "{y}: {here:?} {next:?}");
         }
+    }
+
+    #[test]
+    fn leaves_and_litter_are_small_and_lie_apart() {
+        // How many texels hang together, side by side or at a corner.
+        let pieces = |which: usize| {
+            let mut left: Vec<(i32, i32)> = (0..32 * 32).map(|i| (i % 32, i / 32)).collect();
+            left.retain(|(x, y)| decal(which, *x as usize, *y as usize)[3] > 0.5);
+            let (all, mut sizes) = (left.len(), Vec::new());
+            while let Some(first) = left.pop() {
+                let mut piece = vec![first];
+                let mut k = 0;
+                while k < piece.len() {
+                    let (x, y) = piece[k];
+                    let (near, far) = left.iter().partition(|p| (p.0 - x).abs() <= 1 && (p.1 - y).abs() <= 1);
+                    left = far;
+                    piece.extend::<Vec<(i32, i32)>>(near);
+                    k += 1;
+                }
+                sizes.push(piece.len());
+            }
+            (all, sizes)
+        };
+        for (which, many, texels, largest) in [(cell::LEAVES, 10, 30..160, 14), (cell::LITTER, 3, 8..60, 8)] {
+            let (all, sizes) = pieces(which);
+            assert!(sizes.len() >= many && texels.contains(&all) && sizes.iter().max() <= Some(&largest), "{which}: {all} in {sizes:?}");
+        }
+        // On pale paving a crack is a shade darker, on asphalt a dark line.
+        let crack = (0..32 * 32).map(|i| decal(cell::CRACK, i % 32, i / 32)).find(|t| t[3] > 0.5).unwrap()[0] * 2.0;
+        let on_road = crack * f32::from(rgb(CRACK_IN_ASPHALT)[0]) / 255.0;
+        assert!((0.45..0.55).contains(&crack) && on_road < 0.19, "{crack} {on_road}");
     }
 
     #[test]
