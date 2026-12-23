@@ -1,0 +1,62 @@
+# Boards that shine have letters: the bar and the bait shop of the wetland's village at dusk, at night and in the rain, the kiosk on
+# the beach, and two cash machines. Eleven pictures, a minute and a half. The first two stand where end-frogs-approximately and
+# wilds-night take theirs.
+#   node scripts/smoke.mjs --play scripts/play/marsh-sign.txt --limit 160 --out test-results/marsh-sign
+wait 2
+tap backspace 3
+title off
+weather clear
+guard
+unseen
+
+# ---- dusk
+hour 18.7
+put 262 -0.9 -815.4 90
+wait 4
+shot 01-bar-from-the-deck-at-dusk
+put 265.5 -0.9 -817 0
+wait 0.5
+face 265.5 2.4 -810.8 1
+shot 02-bar-at-dusk
+put 243.5 -0.9 -817 0
+wait 0.5
+face 243.5 2.2 -810.8 1
+shot 03-bait-shop-at-dusk
+
+# ---- night
+hour 23
+put 224 -0.4 -815.6 90
+wait 2
+shot 04-village-at-night
+put 262 -0.9 -815.4 90
+wait 1
+shot 05-bar-from-the-deck-at-night
+put 265.5 -0.9 -817 0
+wait 0.5
+face 265.5 2.4 -810.8 1
+shot 06-bar-at-night
+put 243.5 -0.9 -817 0
+wait 0.5
+face 243.5 2.2 -810.8 1
+shot 07-bait-shop-at-night
+weather rain
+wait 9
+shot 08-bait-shop-in-the-rain
+weather clear
+
+# ---- the beach, and the machines on the quay and at the grocer's
+hour 22
+# The kiosk looks at the sea.
+place 624 -203 -90
+wait 4
+face 617.5 2.2 -203 1
+shot 09-kiosk
+place 52.97 90 0
+wait 4
+face 52.97 1.6 92.6 1
+shot 10-cash-machine
+place -235 -57 180
+wait 4
+face -235 1.6 -59.6 1
+shot 11-cash-machine-at-the-grocer
+state

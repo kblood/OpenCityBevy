@@ -90,10 +90,8 @@ pub fn blocks(m: &Machine) -> Vec<Block> {
         block(m, [0.0, 0.7, 0.03], Vec3::new(0.34, 0.05, 0.03), DARK, false),
     ]
 }
-/// What shines on it by day and by night: the screen, and the sign above. The joined game draws them as lamps.
-pub fn lit(m: &Machine) -> [Block; 2] {
-    [
-        block(m, [-0.08, 1.26, 0.035], Vec3::new(0.42, 0.3, 0.02), 0x8fd8e8, false),
-        block(m, [0.0, 1.6, 0.02], Vec3::new(0.78, 0.2, 0.04), 0xf2c14e, false),
-    ]
+/// What shines on it by day and by night: the screen. The joined game draws it as a lamp. The sign above it has letters, and is one of
+/// `assets/sky/signs-places.json`.
+pub fn lit(m: &Machine) -> Block {
+    block(m, [-0.08, 1.26, 0.035], Vec3::new(0.42, 0.3, 0.02), 0x8fd8e8, false)
 }

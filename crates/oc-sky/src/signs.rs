@@ -76,6 +76,12 @@ pub fn city() -> Result<Vec<Board>, String> {
     Ok(boards)
 }
 
+/// Those outside the city's own houses: in the wetland's village, on the beach and over the cash machines. What they hang on is built by
+/// the crates of those places, as plain boxes; `src/join/signs.rs` of the game holds both against each other.
+pub fn places() -> Result<Vec<Board>, String> {
+    read(include_str!("../../../assets/sky/signs-places.json"))
+}
+
 /// Over the pavement, where it lights the street and wet ground mirrors it.
 pub fn is_low(b: &Board) -> bool {
     b.at.y < 9.0 && b.size.x > 1.6
