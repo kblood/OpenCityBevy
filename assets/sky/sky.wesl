@@ -462,7 +462,9 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     }
     if (in.code == GLOW || in.code == NIGHT) {
         let on = select(1.0, in.lamps, in.code == NIGHT);
-        let cover = texel.a * solid * on * (1.0 - 0.85 * fog);
+        // Where light is blended a thin rest of it is still seen: the glow has to end softer than dots do, or it has a rim.
+        let ends = select(1.0, texel.a, look.grid.w > 0.5);
+        let cover = texel.a * ends * solid * on * (1.0 - 0.85 * fog);
         if (left_out(cover, threshold)) { discard; }
         return sheer(in.colour * texel.rgb, cover, threshold);
     }
