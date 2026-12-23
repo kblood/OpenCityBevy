@@ -13,7 +13,7 @@ publish = false
 task = ["dep:bevy_tasks"]
 
 [dependencies]
-bevy_tasks = { version = "=0.20.1", default-features = false, features = ["std", "async_executor"], optional = true }
+bevy_tasks = { version = "=0.20.1", default-features = false, features = ["async_executor"], optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 js-sys = "0.3"
