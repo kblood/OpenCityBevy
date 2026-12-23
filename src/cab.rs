@@ -727,7 +727,7 @@ mod tests {
     /// dashboard, or than the lid that was there before.
     #[test]
     fn every_dashboard_shows_its_dials_and_hides_no_more_of_the_road() {
-        /// How far under the way ahead something is seen.
+        // How far under the way ahead something is seen.
         let under = |p: Vec3, eye: Vec3| (eye.y - p.y).atan2(p.z - eye.z).to_degrees();
         let lowest = 30.0 + crate::game::RESTS.to_degrees();
         let mut raised_some = 0;
