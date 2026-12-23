@@ -68,6 +68,7 @@ impl Plugin for PolicePlugin {
             .init_resource::<Police>()
             .init_resource::<wants::Watch>()
             .init_resource::<wants::NoStops>()
+            .init_resource::<wants::StopLines>()
             .add_message::<Utter>()
             .add_message::<wants::BrokeRule>()
             .add_message::<Pay>()
@@ -376,6 +377,8 @@ struct Unit {
     clear: bool,
     look_at: f64,
     noise_at: f64,
+    /// Seconds it has waited at a green light for room in the junction.
+    held: f32,
     free_since: f64,
 }
 
@@ -571,6 +574,7 @@ fn make_unit(
         clear: false,
         look_at: 0.0,
         noise_at: 0.0,
+        held: 0.0,
         free_since: f64::NEG_INFINITY,
     });
     car

@@ -6,12 +6,12 @@ use oc_contract::*;
 use oc_hud::wants::Settings;
 use oc_missions::wants::Occupied;
 use oc_police::wants as police;
-use oc_traffic::wants as traffic;
+use oc_traffic::{plugin::Traffic, wants as traffic};
 
 pub struct StopsJoin;
 impl Plugin for StopsJoin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (faults, spared).in_set(Between::Begin));
+        app.add_systems(Update, (faults, spared, lines).in_set(Between::Begin));
     }
 }
 
@@ -25,6 +25,18 @@ fn faults(mut broke: MessageReader<traffic::BrokeRule>, mut tell: MessageWriter<
         };
         tell.write(police::BrokeRule { car: b.car, fault });
     }
+}
+
+/// What patrols see of the traffic lights, four times a second.
+fn lines(traffic: Option<Res<Traffic>>, clock: Res<Clock>, mut lines: ResMut<police::StopLines>, mut next: Local<f64>) {
+    let Some(traffic) = traffic else { return };
+    // After loading another game the clock may be behind.
+    if (*next - 0.25..*next).contains(&clock.seconds) {
+        return;
+    }
+    *next = clock.seconds + 0.25;
+    lines.0.clear();
+    lines.0.extend(traffic.street.stop_lines().map(|(at, way, green)| police::StopLine { at, way, green }));
 }
 
 /// Whom no patrol stops: a player who has switched it off, works against the clock, or drives something with a siren.
