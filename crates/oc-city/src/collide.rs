@@ -618,7 +618,9 @@ impl World {
     fn first_box_past(&self, origin: Vec3, dir: Vec3, max: f32, radius: f32, past: impl Fn(&Obb) -> bool) -> f32 {
         let end = origin + dir * max;
         let (a, b) = (Vec2::new(origin.x, origin.z), Vec2::new(end.x, end.z));
-        let (low, high) = (a.min(b) - radius, a.max(b) + radius);
+        // A turned box grown along its own axes reaches at most the root of three times as far along the grid's.
+        let wide = radius * 1.75 + 0.01;
+        let (low, high) = (a.min(b) - wide, a.max(b) + wide);
         let mut best = max;
         let extra = if self.loose.any(low, high) { &self.extra[..] } else { &[] };
         for (_, b) in extra {
@@ -635,8 +637,6 @@ impl World {
         if self.is_empty() {
             return best;
         }
-        // A turned box grown along its own axes reaches at most the root of three times as far along the grid's.
-        let wide = radius * 1.75 + 0.01;
         // When the ray enters and leaves one strip of cells; the outermost strips go on for ever.
         let cross = |from: f32, way: f32, strip: usize, first: f32, count: usize| {
             if way.abs() < 1e-6 {
@@ -944,8 +944,10 @@ mod tests {
             let (max, radius) = (random(1.0, 110.0), [0.0, 0.05, 0.3, 1.5][i / 10 % 4]);
             let end = origin + dir * max;
             let (a, b) = (Vec2::new(origin.x, origin.z), Vec2::new(end.x, end.z));
+            // Farther out than any box that it could touch: `cast` grows a turned box along its own axes.
+            let wide = radius * 1.75 + 0.01;
             let mut best = max;
-            w.near(a.min(b) - radius, a.max(b) + radius, |b| {
+            w.near(a.min(b) - wide, a.max(b) + wide, |b| {
                 if let Some(t) = b.cast(origin, dir, best, radius) {
                     best = best.min(t);
                 }
