@@ -33,7 +33,7 @@ web paths with `public/` or `docs/` start at its root.
 | Rooms to walk into | yes: `buildings/index.js` | no | yes: `crates/oc-interiors/src/rooms.rs`, `play/interiors.txt` |
 | Drive a bus as work | yes: `transit/shifts.js` | no | no: only rides, `play/transit-rides.txt` |
 | Finished missions again | only the courier job: `missions/data.js` | only the courier job: `Missions/Runtime/MissionDirector.cs` | only the courier job: `open()` in `crates/oc-missions/src/mission.rs` |
-| Crash replay | yes: `replay/viewer.js` | no | no |
+| Crash replay | yes: `replay/viewer.js` | no | yes: `crates/oc-rewatch`, `play/crash-replay.txt` |
 | Fuel, cash machines | yes: `business/index.js` | no | yes: `crates/oc-fuel`, `crates/oc-cash`, `play/fuel-cash.txt` |
 | Snow | yes: `time-weather.js` | no | no |
 
@@ -56,7 +56,7 @@ In the order in which a player would notice them. Small, medium and large compar
 | 11 | *Done:* **Traffic offences**: a patrol that sees a red light run or wild speeding stops the player for a fine; driving on gives a star | `oc-police`, `oc-contract`, `oc-traffic` | medium |
 | 12 | **Work as a bus driver**: stops, timetable, passengers and pay on the lines that exist | `oc-transit`, `oc-missions` | medium |
 
-Next in line: crash replay (large), sights and lamps for guns (medium; now only silencer and larger magazine, `crates/oc-combat/src/parts.rs`),
+Next in line: sights and lamps for guns (medium; now only silencer and larger magazine, `crates/oc-combat/src/parts.rs`),
 snow (large).
 
 ## Looked for, and not missing

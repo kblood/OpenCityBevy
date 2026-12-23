@@ -116,6 +116,8 @@ pub enum Action {
     RadioLast,
     /// Held: the weapon wheel is open.
     Wheel,
+    /// See the last crash or jump again.
+    Replay,
     /// A number key: 1 to 8 are the fields of the weapon wheel in their order, 9 is what was in the hand before.
     Weapon(u8),
 }

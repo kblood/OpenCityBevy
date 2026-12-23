@@ -517,7 +517,7 @@ fn input(
 }
 
 /// Pause and the map are answered here and not passed on.
-const ACTIONS: [(&str, Action); 44] = [
+const ACTIONS: [(&str, Action); 45] = [
     ("enter", Action::EnterCar),
     ("interact", Action::Interact),
     ("jump", Action::Jump),
@@ -552,6 +552,7 @@ const ACTIONS: [(&str, Action); 44] = [
     ("car-look-behind", Action::LookBehind),
     ("camera", Action::Camera),
     ("wheel", Action::Wheel),
+    ("replay", Action::Replay),
     ("weapon-1", Action::Weapon(1)),
     ("weapon-2", Action::Weapon(2)),
     ("weapon-3", Action::Weapon(3)),
@@ -1175,7 +1176,11 @@ fn film_shown(film: &Film, settings: &Settings, bindings: &Bindings, side: Side)
             there: part(c.there, 16),
         }),
         ring: part(film.ring, RING),
-        hint: if film.hint { format!("Hold {key} to skip") } else { String::new() },
+        hint: match (film.hint, film.tap) {
+            (false, _) => String::new(),
+            (true, false) => format!("Hold {key} to skip"),
+            (true, true) => format!("{key}: back to the game"),
+        },
     }
 }
 

@@ -86,6 +86,7 @@
 //!   `park x z [degrees]` (sets down the car he sits in), `fuel share` (so much is in its tank, 0 to 1),
 //!   `films on|off` (sequences, off until then), `film id` (plays one), `new-game` (as from the title page), `until film s` and
 //!   `until nofilm s` (one has begun, or is over),
+//!   `until replay s` and `until noreplay s` (the same for a crash replay),
 //!   `ending signed|burnt` (the story is over, as after loading such a save), `size 0|1|2` (the picture's, 0 the smallest),
 //!   `quality 0|1|2` (the light's, the weather's and how full the city is, 0 the cheapest), `lines on|off` (outlines)
 
@@ -863,6 +864,7 @@ fn key(name: &str) -> Option<KeyCode> {
         (KeyF, "f"),
         (KeyG, "g"),
         (KeyH, "h"),
+        (KeyJ, "j"),
         (KeyL, "l"),
         (KeyM, "m"),
         (KeyN, "n"),
@@ -959,6 +961,8 @@ struct Look<'w, 's> {
     folk: prowl::Folk<'w, 's>,
     tale: story::Tale<'w, 's>,
     showing: Res<'w, Showing>,
+    rewatch: Res<'w, oc_rewatch::wants::Showing>,
+    tape: Res<'w, oc_rewatch::wants::Taken>,
     films_off: ResMut<'w, FilmsOff>,
     feral: ResMut<'w, oc_wildlife::plugin::Wildlife>,
 }
@@ -1178,6 +1182,10 @@ fn act(
         }
         "state" => {
             play.status(&w, look.wallet.cash);
+            if let Some(each) = look.tape.took.checked_div(look.tape.frames) {
+                let (us, size) = (each.as_nanos() as f32 / 1000.0, look.tape.tape.size() / 1024);
+                play.say(w.clock.seconds, format!("TAPE {us:.1} us a frame over {} frames, {size} kB", look.tape.frames));
+            }
             done = Some(true);
         }
         "tap" => {
@@ -1925,6 +1933,9 @@ fn act(
                 "stands" => w.cars.iter().any(|c| tipped == Some(c.id) && !c.lies),
                 "film" => look.showing.on,
                 "nofilm" => !look.showing.on,
+                // A crash replay has its picture, or is over.
+                "replay" => look.rewatch.picture.is_some(),
+                "noreplay" => !look.rewatch.on,
                 _ => true,
             };
             done = if so { Some(true) } else { (t > number(2, 30.0)).then_some(false) };

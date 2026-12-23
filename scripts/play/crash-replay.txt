@@ -1,0 +1,83 @@
+# Crash replay: a hard crash into a wall seen again to the end, driving on, a big jump seen again and left in the middle of it, and
+# no offer while the police are after the player.
+#   node scripts/smoke.mjs --play scripts/play/crash-replay.txt --limit 180 --out test-results/crash-replay
+title off
+wait 2
+tap backspace 3
+guard
+weather clear
+hour 14
+
+# ---- straight into the wall at the end of a street
+place 88.97 93 0
+wait 2
+steal parked
+stars 0
+park 45 252.7 -90
+wait 1
+ram -40 252.7 7
+stars 0
+reads 6 see it again
+shot 01-offered
+state
+tap j
+until replay 6
+wait 1.5
+shot 02-past-the-roadside
+wait 1.8
+shot 03-shortly-before
+wait 1.2
+shot 04-the-hit-from-near
+wait 2.5
+shot 05-slowly
+wait 3
+shot 06-from-above
+until noreplay 12
+wait 0.3
+# The car, the place and the money are as before it.
+state
+shot 07-back-in-the-game
+hold s 2
+state
+
+# ---- with a whole car a big jump at Long Weeds, and one press ends it
+out
+place 207 244.6 0
+wait 1
+steal parked
+stars 0
+wait 1
+park -495 570 90
+wait 1
+hold w 5.6
+reads 8 see it again
+shot 08-offered-after-a-jump
+tap j
+until replay 6
+wait 1.5
+shot 09-the-take-off
+wait 2.5
+shot 10-through-the-air
+tap space
+until noreplay 1
+wait 0.3
+shot 11-ended-at-once
+state
+
+# ---- in a chase nobody offers it, and the key does nothing
+out
+place 88.97 93 0
+wait 2
+steal parked
+stars 0
+park 45 252.7 -90
+wait 1
+ram -40 252.7 7
+stars 2
+wait 0.5
+tap j
+wait 1
+until noreplay 1
+shot 12-not-in-a-chase
+stars 0
+state
