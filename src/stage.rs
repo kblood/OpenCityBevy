@@ -807,6 +807,63 @@ mod tests {
         assert!(of(a, 0..6).iter().all(|n| n.x < -0.15 && n.y > 0.95));
     }
 
+    /// Lamps and panes are where they belong on the body itself, not only in the picture; and the picture has no crumbs, which are the
+    /// jagged patches one saw at every edge. `tools/convert-cars.mjs` makes both.
+    #[test]
+    fn a_car_has_its_lamps_on_both_sides_and_no_crumbs_in_its_paint() {
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/cars");
+        for id in ["mote_hatch", "vireo_coupe", "halden_suv", "linden_saloon", "skarv_gt", "tolvan_box"] {
+            let car = crate::car::Model::read(&folder.join(format!("{id}.json"))).unwrap();
+            let skin = crate::look::read_skin(&folder.join(format!("{id}.png"))).unwrap();
+            let texel = |i: usize| [skin[i * 4], skin[i * 4 + 1], skin[i * 4 + 2], skin[i * 4 + 3]];
+
+            // Square metres of lamps (front left, front right, rear left, rear right) and of glass that looks ahead.
+            const N: usize = 12;
+            let (mut lamps, mut ahead) = ([0.0f32; 4], 0.0);
+            for t in car.vertices.chunks_exact(3) {
+                let p = [0, 1, 2].map(|k| Vec3::new(t[k][0], t[k][1], t[k][2]));
+                let piece = (p[1] - p[0]).cross(p[2] - p[0]).length() / (N * (N + 1)) as f32;
+                for (a, b) in (0..N).flat_map(|a| (0..N - a).map(move |b| (a, b))) {
+                    let (a, b) = ((a as f32 + 0.33) / N as f32, (b as f32 + 0.33) / N as f32);
+                    let mix = |k: usize| t[0][k] * a + t[1][k] * b + t[2][k] * (1.0 - a - b);
+                    let c = texel((mix(7) * 128.0) as usize * 128 + (mix(6) * 128.0) as usize);
+                    let (left, rear) = (mix(0) > 0.0, mix(2) < 0.0);
+                    if (c[3] == 64 && !rear) || (c[3] == 32 && rear) {
+                        lamps[usize::from(rear) * 2 + usize::from(!left)] += piece;
+                    }
+                    if c == [42, 54, 70, 255] && t[0][5] > 0.2 {
+                        ahead += piece;
+                    }
+                }
+            }
+            assert!(lamps.iter().all(|l| (0.02..0.3).contains(l)), "{id}: {lamps:?}");
+            let even = |a: f32, b: f32| (a - b).abs() < 0.2 * a.max(b);
+            assert!(even(lamps[0], lamps[1]) && even(lamps[2], lamps[3]), "{id}: {lamps:?}");
+            assert!(ahead > 0.7, "{id}: a windscreen of {ahead} square metres");
+
+            // Crumbs: patches of one or two texels.
+            let (mut seen, mut crumbs) = (vec![false; 128 * 128], 0);
+            for start in 0..128usize * 128 {
+                if std::mem::replace(&mut seen[start], true) {
+                    continue;
+                }
+                let (mut patch, mut next) = (vec![start], 0);
+                while let Some(&i) = patch.get(next) {
+                    next += 1;
+                    let (x, y) = (i % 128, i / 128);
+                    for (inside, j) in [(x > 0, i.wrapping_sub(1)), (x < 127, i + 1), (y > 0, i.wrapping_sub(128)), (y < 127, i + 128)] {
+                        if inside && !seen[j] && texel(j) == texel(i) {
+                            seen[j] = true;
+                            patch.push(j);
+                        }
+                    }
+                }
+                crumbs += usize::from(patch.len() < 3);
+            }
+            assert!(crumbs <= 16, "{id}: {crumbs} crumbs, and there were 35 to 121 of them");
+        }
+    }
+
     #[test]
     fn torches_and_lamps_together_never_are_too_many_for_the_shader() {
         let lamp = |far: f32| Lamp { at: Vec3::X * far, reach: 5.0, colour: 0xffffff };

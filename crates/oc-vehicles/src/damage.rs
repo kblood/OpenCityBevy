@@ -547,10 +547,16 @@ pub fn worn_skin(skin: &[u8], damage: &Damage) -> Vec<u8> {
                 });
             }
         }
-        if (p[3] == 64 || p[3] == 32) && view < 2 {
-            // Picture left is the vehicle's right.
-            let lamp = view * 2 + usize::from(u < 32);
-            if damage.lamps[lamp] {
+        if p[3] == 64 || p[3] == 32 {
+            // Lamps reach round the corners and on top of the wings. Picture left of an end is the vehicle's right; from above that is
+            // the upper half. In the picture of the sides the front is on the right.
+            let end = usize::from(u < 64) * 2;
+            let broken = match view {
+                4 => damage.lamps[end + usize::from(v < 21)],
+                2 => damage.lamps[end] || damage.lamps[end + 1],
+                _ => damage.lamps[view * 2 + usize::from(u < 32)],
+            };
+            if broken {
                 p.copy_from_slice(&[24, 24, 27, 255]);
             }
         }
@@ -688,6 +694,12 @@ mod tests {
         for (x, y, p) in [(10, 100, [246, 240, 214, 64]), (54, 100, [246, 240, 214, 64]), (66, 12, [42, 54, 70, 255])] {
             skin[(y * 128 + x) * 4..][..4].copy_from_slice(&p);
         }
+        // The same lamps from above, where the vehicle's left is below, and one end each of a side.
+        for (x, y, p) in
+            [(120, 46, [246, 240, 214, 64]), (120, 80, [246, 240, 214, 64]), (126, 20, [246, 240, 214, 64]), (1, 20, [186, 26, 24, 32])]
+        {
+            skin[(y * 128 + x) * 4..][..4].copy_from_slice(&p);
+        }
         let mut d = Damage::default();
         assert_eq!(worn_skin(&skin, &d), skin);
         d.lamps[0] = true;
@@ -696,6 +708,7 @@ mod tests {
         let alpha = |x: usize, y: usize| worn[(y * 128 + x) * 4 + 3];
         // The vehicle's left is on the right of the front view.
         assert!(alpha(54, 100) == 255 && alpha(10, 100) == 64);
+        assert!(alpha(120, 80) == 255 && alpha(120, 46) == 64 && alpha(126, 20) == 255 && alpha(1, 20) == 32);
         assert_ne!(worn[(12 * 128 + 66) * 4], 42);
     }
 }

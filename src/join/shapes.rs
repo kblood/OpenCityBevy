@@ -4,7 +4,7 @@
 use super::{
     copter,
     scenes::Moves,
-    solids::{Asked, Hidden},
+    solids::{Asked, Block, Hidden},
 };
 use crate::{
     citymesh,
@@ -112,9 +112,43 @@ fn blocks(
             out.cuboid(block.centre, block.size / 2.0, Mat3::from_rotation_y(block.yaw), 0x3f, paint, paint);
             middle += block.centre / blocks.len() as f32;
         }
+        if key.contains("/garage/") {
+            bills(&mut out, &blocks, middle);
+        }
         let entity = *built.entry(key).or_insert_with(|| commands.spawn((Transform::IDENTITY, Visibility::Hidden)).id());
         let patch = Patch { centre: Vec2::new(middle.x, middle.z), detail: false, gone: false };
         commands.entity(entity).try_insert((dress(&stage, &mut meshes, out.finish()), MeshTag::new(0), patch));
+    }
+}
+
+/// Bills and dirt on the outside of the blank walls of a lock-up: two flat pictures for every 1.3 m of wall at most, in its own mesh.
+fn bills(out: &mut Builder, blocks: &[Block], middle: Vec3) {
+    for b in blocks.iter().filter(|b| b.size.y > 2.0 && b.size.x.max(b.size.z) > 3.0) {
+        let axes = Mat3::from_rotation_y(b.yaw);
+        let (n, deep, long) = if b.size.x < b.size.z { (axes.x_axis, b.size.x, b.size.z) } else { (axes.z_axis, b.size.z, b.size.x) };
+        let n = if n.dot(b.centre - middle) < 0.0 { -n } else { n };
+        let along = Vec3::Y.cross(n);
+        let foot = b.centre + n * deep / 2.0 - Vec3::Y * b.size.y / 2.0;
+        // From the left end and up from the foot to a middle; how wide and high.
+        let mut stick = |s: f32, y: f32, size: Vec2, off: f32, uvs: [Vec2; 4], layer: Layer| {
+            let at = foot + along * (s - long / 2.0) + Vec3::Y * y + n * off;
+            let (r, u) = (along * size.x / 2.0, Vec3::Y * size.y / 2.0);
+            out.quad([at - r - u, at + r - u, at + r + u, at - r + u], uvs, Paint::new(0xffffff, layer).code(DECAL));
+        };
+        let slots = (long / 1.3) as i32;
+        let place = (b.centre * 4.0).round().as_ivec3();
+        let first = (chance(place.x, place.z, 1) * 15.99) as usize;
+        for i in 0..slots {
+            let roll = |k: i32| chance(place.x + i * 31, place.z, k);
+            let s = (i as f32 + 0.5) * long / slots as f32;
+            if roll(2) < 0.7 {
+                stick(s, b.size.y - 0.75, Vec2::new(1.0, 1.5), 0.012, cell_uvs(cell::STREAK), Layer::Decal);
+            }
+            if roll(3) < 0.55 {
+                // The same one twice, then another, as they are pasted.
+                stick(s, 1.55 + 0.1 * roll(4), Vec2::new(1.02, 1.46), 0.02, cell_uvs((first + i as usize / 2 * 5) % 16), Layer::Poster);
+            }
+        }
     }
 }
 
@@ -242,5 +276,34 @@ mod tests {
     fn a_ring_faces_up_and_out() {
         let (_, bounds) = ring_mesh();
         assert!((bounds.half_extents.x - 1.0).abs() < 0.02 && bounds.half_extents.y < 0.3);
+    }
+
+    #[test]
+    fn bills_hang_on_the_outside_of_a_lock_up_and_nowhere_else() {
+        // Three walls round a floor, open to -z, and a roof.
+        let block =
+            |x: f32, y: f32, z: f32, size: Vec3| Block { centre: Vec3::new(x, y, z), size, yaw: 0.0, colour: 0x9e998f, solid: true };
+        let walls = [
+            block(-3.0, 1.5, 3.0, Vec3::new(0.2, 3.0, 6.0)),
+            block(3.0, 1.5, 3.0, Vec3::new(0.2, 3.0, 6.0)),
+            block(0.0, 1.5, 6.0, Vec3::new(5.8, 3.0, 0.2)),
+            block(0.0, 3.1, 3.0, Vec3::new(6.2, 0.2, 6.2)),
+        ];
+        let drawn = |walls: &[Block]| {
+            let mut out = Builder::default();
+            bills(&mut out, walls, Vec3::new(0.0, 2.3, 3.75));
+            (out.triangles(), out.finish().1)
+        };
+        for (i, wall) in walls[..3].iter().enumerate() {
+            let (triangles, bounds) = drawn(std::slice::from_ref(wall));
+            assert!((4..=4 * 4).contains(&triangles), "{triangles} on wall {i}");
+            let (low, high) = (Vec3::from(bounds.min()), Vec3::from(bounds.max()));
+            assert!(low.y > 0.1 && high.y <= 3.001, "{low} {high}");
+            // All of them lie flat before its outer face.
+            let (near, far) = [(-high.x, -low.x), (low.x, high.x), (low.z, high.z)][i];
+            let face = [3.1, 3.1, 6.1][i];
+            assert!(near > face + 0.005 && far < face + 0.03, "wall {i}: {near} to {far}");
+        }
+        assert_eq!(drawn(&walls[3..]).0, 0, "none on the roof");
     }
 }

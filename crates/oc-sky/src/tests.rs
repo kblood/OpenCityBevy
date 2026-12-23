@@ -4,7 +4,7 @@ use crate::{
     Roll, art, far,
     fx::{self, BITS, Burst, CarLamps, LIGHTS, MARKS, Pool, Spot},
     look::{self, Air, look},
-    mesh::{Shape, code, facing},
+    mesh::{Shape, code, facing, rgb},
     roads::{Arm, Link, Roads, street_name},
     signals::{self, Shows},
     signs,
@@ -12,7 +12,10 @@ use crate::{
     weather::{Kind, Skies},
 };
 use glam::{Vec2, Vec3, Vec4};
-use oc_city::{collide::World, export::City};
+use oc_city::{
+    collide::World,
+    export::{BoxRow, City},
+};
 use std::path::Path;
 
 const SIGNS: &str = include_str!("../../../assets/sky/signs.json");
@@ -459,6 +462,121 @@ fn every_bus_shelter_has_a_poster_on_both_sides_of_its_panel() {
             p.x < size.x && p.y < size.y && (0.005..0.03).contains(&(p.z - size.z))
         }));
     }
+}
+
+#[test]
+fn one_sees_through_a_bus_shelter_and_reads_when_the_bus_comes() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/imported/city-export");
+    if !folder.join("graph.json").exists() {
+        eprintln!("SKIPPED: no {}", folder.display());
+        return;
+    }
+    let (city, roads) = (City::read(&folder).unwrap(), Roads::read(&folder).unwrap());
+    let signs = signs::build(&city, &World::from_city(&city), &roads, &[], &signals::layout(&city, &roads));
+    // The middle, the width and the height of all upright pictures of a kind.
+    let flat = |kind: u8| -> Vec<(Vec3, f32, f32)> {
+        let quads = signs.patches.0.values().flat_map(|s| s.at.chunks(4).zip(s.colour.chunks(4)));
+        let quads = quads.filter(|(_, c)| c[0][3] == kind).map(|(at, _)| [0, 1, 2, 3].map(|i| Vec3::from(at[i])));
+        quads.map(|q| ((q[0] + q[2]) / 2.0, q[0].distance(q[1]), q[0].distance(q[3]))).collect()
+    };
+    let (panes, pictures) = (flat(code::PUFF), flat(code::SIGN));
+    let boxes = || city.tiles.iter().flat_map(|t| &t.boxes);
+    let mut walls: Vec<&BoxRow> = Vec::new();
+    for b in boxes().filter(|b| signs::is_glass(b)) {
+        if walls.iter().all(|w| Vec3::from(w.centre).distance(b.centre.into()) > 0.5) {
+            walls.push(b);
+        }
+    }
+    assert!(walls.len() > 30 && walls.len().is_multiple_of(2), "a back and an end each: {}", walls.len());
+    for b in &walls {
+        let (middle, back) = (Vec3::from(b.centre), b.size[2] > b.size[0]);
+        let (sin, cos) = b.yaw.sin_cos();
+        let local = |p: Vec3| {
+            let d = p - middle;
+            Vec3::new(d.x * cos - d.z * sin, d.y, d.x * sin + d.z * cos)
+        };
+        let half = Vec3::from(b.size) / 2.0;
+        // Panes cover each wall, and no part of it twice, not even where the export has the stop twice.
+        let own = panes.iter().filter(|p| local(p.0).abs().cmple(half).all());
+        let area: f32 = own.map(|(_, w, h)| w * h).sum();
+        assert!((area / (b.size[1] * b.size[0].max(b.size[2])) - 1.0).abs() < 0.01, "{area} m2 of glass at {middle}");
+        if !back {
+            continue;
+        }
+        let on = |width: f32| -> Vec<Vec3> {
+            let near =
+                pictures.iter().map(|p| (local(p.0), p.1)).filter(|(p, w)| p.abs().cmple(half + 0.1).all() && (w - width).abs() < 0.01);
+            near.map(|p| p.0).collect()
+        };
+        let (map, times) = (on(1.2), on(0.5));
+        assert!(map.len() == 1 && times.len() == 1, "at {middle}: {map:?} {times:?}");
+        // Both look to the road, where the coloured strip is, and the panel does not hide them.
+        let line = |b: &&BoxRow| art::street::LINES.iter().any(|l| l.0 == b.colour) && b.size[0] < 0.02;
+        let strip = boxes().filter(line).map(|b| local(b.centre.into())).find(|p| p.length() < 2.6).unwrap();
+        assert!(map[0].x * strip.x > 0.0 && times[0].x * strip.x > 0.0, "behind the glass at {middle}");
+        let panel = boxes().filter(|b| signs::is_panel(b)).map(|b| local(b.centre.into())).find(|p| p.length() < 2.6).unwrap();
+        assert!(panel.z * times[0].z < 0.0 && map[0].z.abs() < 0.01, "{panel} {times:?}");
+    }
+    // Each stop has a pole with a case, and the times are on both sides of it.
+    let cases = pictures.iter().filter(|p| (p.1 - 0.28).abs() < 0.005 && (p.2 - 0.37).abs() < 0.005).count();
+    assert_eq!(cases, walls.len());
+
+    let booths = signs::booths(boxes());
+    assert_eq!(booths.len(), 2);
+    for (back, yaw) in booths {
+        let (front, right, ground) = (facing(yaw), facing(yaw + std::f32::consts::FRAC_PI_2), back.y - 1.3);
+        let local = |p: Vec3| Vec3::new((p - back).dot(right), p.y - ground, (p - back).dot(front));
+        let before = |p: Vec3| p.x.abs() < 1.2 && p.z > 0.0 && p.z < 3.5;
+        let own: Vec<_> = signs.solids.iter().map(|o| (local(o.centre), o.half)).filter(|o| before(o.0)).collect();
+        assert_eq!(own.len(), 2, "a machine and the awning at {back}: {own:?}");
+        for (p, half) in own {
+            if p.y > 2.0 {
+                assert!(p.y - half.y > 2.2, "one hits one's head at {}", p.y - half.y);
+            } else {
+                // The cash machine is 0.45 m to either side of the middle and 0.54 m deep, and one stands before it.
+                assert!(p.x.abs() - half.x > 0.455 && p.x.abs() + half.x < 1.01, "{p} {half} is in the wall or in the cash machine");
+                assert!(p.z - half.z > 0.06 && p.z + half.z < 0.54, "{p} {half} is in the way");
+            }
+        }
+        let posters: Vec<_> =
+            pictures.iter().filter(|p| (p.1 - 1.18).abs() < 0.005).map(|p| local(p.0)).filter(|p| p.length() < 2.2).collect();
+        assert_eq!(posters.len(), 3, "one on each wall at {back}: {posters:?}");
+        assert!(posters.iter().all(|p| p.x.abs() > 1.11 || p.z < -0.06), "inside: {posters:?}");
+    }
+}
+
+#[test]
+fn a_booth_is_open_where_its_side_walls_are() {
+    let wall = |centre: [f32; 3], size: [f32; 3]| BoxRow { centre, size, yaw: 0.0, pitch: 0.0, colour: 0x2f3d3b, flags: 1, facade: -1 };
+    let booth = |ahead: f32| {
+        let sides = [-1.06, 1.06].map(|x| wall([10.0 + x, 1.46, 5.0 + 1.05 * ahead], [0.1, 2.6, 2.2]));
+        [wall([10.0, 1.46, 5.0], [2.2, 2.6, 0.12]), sides[0], sides[1]]
+    };
+    for ahead in [-1.0, 1.0] {
+        let found = signs::booths(booth(ahead).iter());
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].0, Vec3::new(10.0, 1.46, 5.0));
+        assert!((facing(found[0].1).z - ahead).abs() < 1e-5, "{}", found[0].1);
+    }
+    assert!(signs::booths(booth(1.0)[..2].iter()).is_empty(), "a corner is no booth");
+}
+
+#[test]
+fn glass_is_mostly_not_there_and_papers_glow_but_a_little() {
+    use art::street;
+    let pane = street::pane();
+    let there = pane.px.iter().map(|p| p[3] as u32).sum::<u32>() / pane.px.len() as u32;
+    assert!((15..70).contains(&there), "{there} of 255");
+    for (number, colour) in street::LINES.map(|l| (l.1, l.0)) {
+        let sheet = street::times(number, colour);
+        assert_eq!((sheet.w, sheet.h, sheet.px.len()), (50, 66, 50 * 66));
+        assert!(art::width(number) * 2 < 26, "{number} runs into the word beside it");
+        assert_eq!(sheet.px[3 * 50 + 26][..3], rgb(colour), "the line's own colour is at its head");
+    }
+    // Its letters glow, the case does not.
+    let c = street::drinks();
+    assert!(c.px.iter().any(|p| p[3] > 200) && c.px[0][3] < 60 && c.px.len() == 27 * 92);
+    assert!(art::writable("CASH & DRINKS") && art::writable("COLD") && art::writable("LINES"));
 }
 
 #[test]
