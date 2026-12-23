@@ -67,3 +67,19 @@ taken for one with the street on both sides. That was so for 576 walls, 208 of t
 
 `scripts/play/city-fill.txt` takes the pictures, `scripts/play/fill-police.txt` has the police among the pieces, `scripts/play/fill-cost.txt`
 measures. The branch `port/city-fill-base` has the first and the last of them on the commit from before.
+
+Measured back to back on one machine (Radeon RX 7900 XTX, 1920x1080), means in milliseconds. Before is two rounds of two readings, after one
+round of two:
+
+| Place, tier | Card before | Card after | Frame before | Frame after |
+|---|---|---|---|---|
+| Works, High | 0.438 to 0.446 | 0.446 to 0.447 | 2.42 to 2.49 | 3.76, 2.53 |
+| Works, Low | 0.356 to 0.362 | 0.364 to 0.366 | 2.19 to 2.72 | 2.30, 2.44 |
+| Courts, High | 0.482 to 0.492 | 0.500 | 2.59 to 2.68 | 2.59, 2.66 |
+| Courts, Low | 0.392 to 0.397 | 0.403 | 2.47 to 2.65 | 2.42, 2.57 |
+| Street, High | 0.512 to 0.517 | 0.515 to 0.517 | 2.58 to 2.90 | 2.60, 2.90 |
+| Street, Low | 0.408 to 0.411 | 0.415 to 0.416 | 2.35 to 2.54 | 2.37, 2.42 |
+
+So up to about 0.015 ms on the card. The frame shows no rise but for one reading of 3.76 ms, which did not come back in the reading after it
+and has no explanation yet. The memory of the whole game was 753 to 808 MB before and 795 MB after, which is within the spread. The city has
+1,589 chunks instead of 1,570, 3.68 million triangles instead of 3.50 and 135,578 solids instead of 127,999.
