@@ -97,6 +97,8 @@ fn wobble(clip: vec4<f32>, height: f32) -> vec4<f32> {
 
 // How lit the street lamps, signs and windows round a place are: one part of the city after another.
 fn lamps_at(at: vec2<f32>) -> f32 {
+    // By day, and when all of them are on, it is the same everywhere.
+    if (look.lamps.x <= 0.0 || look.lamps.x >= 1.0) { return step(0.5, look.lamps.x); }
     return clamp((look.lamps.x - 0.75 * noise(at * 0.021)) / 0.25, 0.0, 1.0);
 }
 
@@ -120,8 +122,9 @@ fn haze(dir: vec3<f32>) -> vec3<f32> {
 // What far things fade into: in Middle and High the sky they stand before, which is bluer higher up. In haze of one colour a tower would
 // be a white ghost on it. Under thick clouds the haze is all there is.
 fn far_air(dir: vec3<f32>) -> vec3<f32> {
-    if (look.beam_dir.w < 0.5 || dir.y <= 0.0) { return haze(dir); }
-    return mix(haze(dir), look.zenith.rgb, pow(min(dir.y, 1.0), 0.62) * (1.0 - 0.8 * smoothstep(0.45, 0.85, look.cloud_top.w)));
+    let low = haze(dir);
+    if (look.beam_dir.w < 0.5) { return low; }
+    return mix(low, look.zenith.rgb, pow(clamp(dir.y, 0.0, 1.0), 0.62) * (1.0 - 0.8 * smoothstep(0.45, 0.85, look.cloud_top.w)));
 }
 
 fn sky(dir: vec3<f32>) -> vec3<f32> {
@@ -853,17 +856,19 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
             base *= 0.90 + 0.17 * noise(vec2<f32>(along * 1.1, in.world.y * 0.10 + 7.0));
         }
         base *= mix(0.72, 1.0, smoothstep(0.0, 1.8, in.world.y + 0.5 * uneven));
-    } else if (snowed < 0.97 && in.layer >= 1u && in.layer <= 2u && n.y > 0.7 && rich > 0.5) {
-        base *= 0.83 + 0.22 * noise(in.world.xz * 0.085) + 0.11 * noise(in.world.xz * 0.77 + 4.0);
-        if (in.layer == 2u) {
-            // Narrow bands of darker stone every eight metres.
-            let band = abs(fract(in.world.xz / 8.0) - 0.5);
-            base *= 1.0 - 0.07 * step(0.4845, max(band.x, band.y)) * (1.0 - smoothstep(40.0, 90.0, distance));
+    } else if (rich > 0.5 && snowed < 0.97 && n.y > 0.7) {
+        if (in.layer >= 1u && in.layer <= 2u) {
+            base *= 0.83 + 0.22 * noise(in.world.xz * 0.085) + 0.11 * noise(in.world.xz * 0.77 + 4.0);
+            if (in.layer == 2u) {
+                // Narrow bands of darker stone every eight metres.
+                let band = abs(fract(in.world.xz / 8.0) - 0.5);
+                base *= 1.0 - 0.07 * step(0.4845, max(band.x, band.y)) * (1.0 - smoothstep(40.0, 90.0, distance));
+            }
+        } else if (in.layer == GRASS) {
+            base = meadow(base, texel.g, in.world.xz, eye, distance);
+        } else if (in.layer == EARTH && all(abs(in.colour - WASTE) < vec3<f32>(0.004))) {
+            base = waste(base, texel.g, in.world.xz, distance);
         }
-    } else if (snowed < 0.97 && in.layer == GRASS && n.y > 0.7 && rich > 0.5) {
-        base = meadow(base, texel.g, in.world.xz, eye, distance);
-    } else if (snowed < 0.97 && in.layer == EARTH && n.y > 0.7 && rich > 0.5 && all(abs(in.colour - WASTE) < vec3<f32>(0.004))) {
-        base = waste(base, texel.g, in.world.xz, distance);
     }
 
     // ---- what is wet mirrors `reflects` of what stands over it
@@ -871,7 +876,6 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     var tilt = vec2<f32>(0.0);
     var reflects = 0.0;
     var soft = 0.0;
-    let steep = pow(1.0 - clamp(-eye.y, 0.0, 1.0), 3.0);
     if (look.wet.x > 0.0 && !indoors && n.y > 0.7 && (in.tag & TAG_TINT) == 0u && in.code != CAR && in.code != COAT) {
         let street = (in.layer >= 1u && in.layer <= 3u) || in.code == DECAL;
         base *= 1.0 - look.wet.x * select(0.14, 0.40, street);
@@ -883,6 +887,7 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
             let rough = vec2<f32>(noise(in.world.xz * 3.3), noise(in.world.zx * 3.7 + 9.0)) - 0.5;
             tilt = rough * mix(0.16, 0.015, puddle) / (1.0 + distance * 0.06);
             if (look.wet.z > 0.0 && distance < 26.0) { tilt += ripples(in.world.xz * 1.7, seconds) * look.wet.z * mix(0.05, 0.22, puddle); }
+            let steep = pow(1.0 - clamp(-eye.y, 0.0, 1.0), 3.0);
             reflects = look.wet.x * mix(0.10 + 0.52 * steep, 0.24 + 0.70 * steep, puddle) * (1.0 - smoothstep(120.0, 240.0, distance));
         }
     }

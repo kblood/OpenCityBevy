@@ -115,8 +115,9 @@ fn haze(dir: vec3<f32>) -> vec3<f32> {
 // What far things fade into: in Middle and High the sky they stand before, which is bluer higher up. In haze of one colour a tower would
 // be a white ghost on it. Under thick clouds the haze is all there is.
 fn far_air(dir: vec3<f32>) -> vec3<f32> {
-    if (look.beam_dir.w < 0.5 || dir.y <= 0.0) { return haze(dir); }
-    return mix(haze(dir), look.zenith.rgb, pow(min(dir.y, 1.0), 0.62) * (1.0 - 0.8 * smoothstep(0.45, 0.85, look.cloud_top.w)));
+    let low = haze(dir);
+    if (look.beam_dir.w < 0.5) { return low; }
+    return mix(low, look.zenith.rgb, pow(clamp(dir.y, 0.0, 1.0), 0.62) * (1.0 - 0.8 * smoothstep(0.45, 0.85, look.cloud_top.w)));
 }
 
 fn sky(dir: vec3<f32>) -> vec3<f32> {
