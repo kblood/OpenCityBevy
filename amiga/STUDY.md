@@ -655,6 +655,29 @@ still take 3 s each.
 - **A package.** [`pack.py`](bevy/play/pack.py) puts together what an Amiga needs: 75 MB, without the sounds and the desktop's car models. The PC draws the same 13 pairs of pictures with
   and without them.
 
+### The fifth round: the police's searches, the first pictures, driving
+
+Measured on BigMig at 640x480, low:
+
+| BigMig | before | now |
+|---|---|---|
+| slowest step of `oc_police`'s `officers::act`, `--trial --spans` | 794 ms | 145 ms, once; 0.7 ms on average |
+| slowest picture, `--trial --spans` | 1195 ms | 482 ms |
+| from "loaded" to the first picture | about 6.5 s | 5.5 s in the trial, 4.0 to 4.2 s by hand |
+| memory at most, without `--spans` | 86.3 MB | 86.2 to 86.5 MB |
+
+- **Ways on foot.** The police and the army now share one search, `oc_city::ways`. It finds out what stands in blocks of nine by nine squares at once and leaves out squares
+  that are reached already. 96 ways of the trial compared side by side: all the same, in 57 % of the time on the PC. On low a search looks at 1000 squares a step and
+  goes on in the next one (`World::patience`); until it is done, the old way is followed. Who has no old way stands still for up to about a second.
+- **The first pictures.** The "first two pictures, 3 s each" were mostly a wrong count: it took in the steps that place everybody while the loading picture still stands.
+  Now three such steps run instead of five, and the count starts at the first real picture. Boxes that join the city later (`World::add`) no longer sort all 128,000 anew.
+- **By hand.** With a pad on BigMig: 155 s of driving in one go, steering and backing out, up to 69 km/h. The red button strikes on foot and brakes in the car, for
+  example 56, 40, 23 km/h a second apart. Two pictures of it on BigMig: [driving](shots/bigmig/by-hand-1.png), [a junction](shots/bigmig/by-hand-2.png). 17 of 20 presses on foot struck. The three others all came in one start before the stick was first moved. The likely cause is that
+  `lowlevel.library` can take a joystick for a mouse until then, and the game ignored mice there; it now takes their two buttons.
+- **`--tell`** writes into `steps.txt` what the player does, and `--type` also moves a joystick: `142:jul*4` is up and to the left for four turns from turn 142.
+- **Seen, not repaired.** With the player's car on a crossing the cross traffic can jam for a minute or more. This branch is older than the traffic's repairs for that in train 11.
+  The slowest step is now `oc_people`'s `think`, 250 to 270 ms when many people take fright at once.
+
 ## Changed in the game's own crates
 
 Two commits from main, the lane search `39f643a8` and `1830caba`, unchanged. And three of our own: `135fa89` for the limits, `b9b59aa` for the notes of the screen's texts, `1dba8d6` for what nobody sees or hears. Without these resources being changed, the game
