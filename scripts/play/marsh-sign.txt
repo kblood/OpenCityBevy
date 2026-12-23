@@ -46,9 +46,10 @@ weather clear
 
 # ---- the beach, and the machines on the quay and at the grocer's
 hour 22
-place 610 -203 90
+# The kiosk looks at the sea.
+place 624 -203 -90
 wait 4
-face 616.4 2.2 -203 1
+face 617.5 2.2 -203 1
 shot 09-kiosk
 place 52.97 90 0
 wait 4
