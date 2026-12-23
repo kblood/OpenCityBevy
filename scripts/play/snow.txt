@@ -43,14 +43,17 @@ wait 1
 hold w 5
 turn 180 0.35
 shot snow-05-footprints
-# Somebody who stands breathes out every 2.6 seconds, and one sees it for one and a half.
+# Somebody who stands breathes out every 2.6 seconds, and one sees it well for less than one. Four pictures over that time: one of
+# them has it in the middle, whenever it began.
 turn 90 0.05
 wait 1
 shot snow-06-breath-1
-wait 0.8
+wait 0.65
 shot snow-06-breath-2
-wait 0.8
+wait 0.65
 shot snow-06-breath-3
+wait 0.65
+shot snow-06-breath-4
 
 # ---- five strangers who came in the cold, from close by and through the player's own eyes: coats, jackets, hoods or wool, long
 # trousers, no sun hat, and breath before one or another of them
