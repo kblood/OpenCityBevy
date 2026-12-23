@@ -252,6 +252,14 @@ fn free_side(at: Vec2, ahead: Vec2, half: f32, block: (Vec2, f32), others: &[(Ve
     })
 }
 
+/// What a driver makes of a parked car they would only just touch: nothing to wait for, but this much to keep to the other side, + is to
+/// the right. `None` when it is well clear, or so much in the way that one has to go round it. `aside` is how far to the right it stands,
+/// `sum` half of both cars' widths.
+fn squeeze(aside: f32, sum: f32) -> Option<f32> {
+    let over = sum + 0.35 - aside.abs();
+    (over > 0.0 && over < 0.7).then_some(-over * aside.signum())
+}
+
 struct World<'a> {
     game: &'a Game,
     clock: Clock,
@@ -377,6 +385,9 @@ struct Play {
     round: Option<(Entity, f32, f32)>,
     /// Which car it tried to get round last, how many times on end, and on which side.
     tried: Option<(Entity, u8, f32)>,
+    /// The bike of the present drive and how often one came off it; and whether one is off it now.
+    ride: Option<(Entity, u8)>,
+    off: bool,
     /// What the player's car has just run into, and where: the log tells more about it a moment later.
     crash: Option<(Option<Entity>, Vec3)>,
     target: Option<Entity>,
@@ -612,6 +623,8 @@ impl Play {
         // The nearest person in the way; for them one always brakes.
         let mut soul = 99.0f32;
         let manned = |car: Entity| w.people.iter().any(|m| !m.dead && m.seated.is_some_and(|s| s.car == car));
+        // How far to keep to the left and to the right of the lane's middle for parked cars that one would scrape along.
+        let (mut to_left, mut to_right) = (0.0f32, 0.0f32);
         let bodies = w
             .cars
             .iter()
@@ -621,6 +634,17 @@ impl Play {
         for (at, half, id, walks) in bodies {
             let d = flat(at) - pose.at;
             let along = d.dot(ahead);
+            if !walks && along > -half && along < 18.0 && (at.y - car.at.y).abs() < 2.0 {
+                let parked = w.cars.iter().any(|c| c.id == id && c.velocity.length() < 0.3 && c.motion != Motion::Guided) && !manned(id);
+                let keep = squeeze(d.dot(Vec2::new(-ahead.y, ahead.x)), car.half.x + half).filter(|_| parked);
+                if let Some(keep) = keep {
+                    (to_left, to_right) = (to_left.min(keep), to_right.max(keep));
+                    // Close by and still in the way, it is one to go round like any other.
+                    if keep.abs() < 0.4 || along - car.half.z - half > 2.0 {
+                        continue;
+                    }
+                }
+            }
             if along > 0.0 && (d - ahead * along).length() < car.half.x + half + 0.1 && (at.y - car.at.y).abs() < 2.0 {
                 let free = along - car.half.z - half;
                 if walks {
@@ -703,7 +727,11 @@ impl Play {
                 _ => self.round = None,
             }
         }
-        let feet = feet.unwrap_or_else(|| self.driver.step(pose, pace, gap, stop, w.dt));
+        // Who takes themselves to be too far to one side steers to the other.
+        let keep = to_left + to_right;
+        let aside = Pose { at: pose.at - Vec2::new(-ahead.y, ahead.x) * keep, ..pose };
+        let pace = if keep.abs() > 0.4 { pace.min(9.0) } else { pace };
+        let feet = feet.unwrap_or_else(|| self.driver.step(aside, pace, gap, stop, w.dt));
         // Keys are down or up: what the pedals want in between becomes short presses.
         self.steer = (self.steer + feet.steer).clamp(-1.0, 1.0);
         self.gas = (self.gas + feet.drive).clamp(-1.0, 1.0);
@@ -1326,6 +1354,7 @@ fn act(
         play.say(now, format!("> {line}"));
         (play.part, play.quiet, play.target, play.line, play.before) = (0.0, 0.0, None, Vec::new(), play.setbacks);
         play.driver = Driver::default();
+        (play.ride, play.off) = (None, false);
         play.since = now;
     }
     let dt = play.step;
@@ -1548,10 +1577,29 @@ fn act(
                     format!("at {:.0}, {speed:.1} m/s, waits {:.0}, round {:?}, keys {:?}", w.at(), play.behind, play.round, play.keys),
                 );
             }
-            let there = play.drive(&w, &mut hands, to, number(3, 14.0), word(4) != "through");
-            // Somebody who is boxed in gets no further: with a time of its own the step is over then.
-            let over = there || t > number(5, f32::MAX);
-            done = if over { Some(true) } else { (t > 300.0 || w.me.seated.is_none()).then_some(false) };
+            if let Some(car) = w.car() {
+                play.ride = (car.half.x < 0.6).then_some((car.id, play.ride.map_or(0, |r| r.1)));
+            }
+            // Whoever comes off a bike gets up and on it again, as a player does; three times is enough.
+            let off =
+                play.ride.filter(|r| (r.1 < 3 || play.off) && w.me.seated.is_none() && w.me.health > 0.0 && play.setbacks == play.before);
+            let off = off.filter(|r| t < 300.0 && w.cars.iter().any(|c| c.id == r.0));
+            if let Some((bike, times)) = off {
+                if !play.off {
+                    play.ride = Some((bike, times + 1));
+                    let by =
+                        w.cars.iter().filter(|c| c.id != bike).min_by(|a, b| a.at.distance(w.me.at).total_cmp(&b.at.distance(w.me.at)));
+                    let by = by.filter(|c| c.at.distance(w.me.at) < 5.0).map(|c| c.id);
+                    play.say(w.clock.seconds, format!("came off the bike at {:.0}; {}", w.at(), w.hit(by, w.me.at)));
+                }
+                play.enter(&w, &mut hands, bike);
+            } else {
+                let there = play.drive(&w, &mut hands, to, number(3, 14.0), word(4) != "through");
+                // Somebody who is boxed in gets no further: with a time of its own the step is over then.
+                let over = there || t > number(5, f32::MAX);
+                done = if over { Some(true) } else { (t > 300.0 || w.me.seated.is_none()).then_some(false) };
+            }
+            play.off = off.is_some();
         }
         "hound" => {
             let dog = look.hounds.iter().map(|b| (b.at.distance(w.me.at), b.at)).min_by(|a, b| a.0.total_cmp(&b.0));
@@ -2773,6 +2821,8 @@ impl Plugin for PlayPlugin {
                 road_at: 0.0,
                 held_up: (Vec2::ZERO, 0.0),
                 tried: None,
+                ride: None,
+                off: false,
                 steer: 0.0,
                 behind: 0.0,
                 crash: None,
@@ -2884,6 +2934,14 @@ mod tests {
         laps.0.lock().unwrap().now = vec![("think", 1.0), ("show", 2.0)];
         laps.begin();
         assert_eq!(laps.mean(), " think 2.000 show 1.000");
+    }
+
+    #[test]
+    fn a_parked_car_is_passed_with_a_little_more_room() {
+        assert_eq!((squeeze(2.4, 1.9), squeeze(-2.4, 1.9)), (None, None), "well clear");
+        assert!(squeeze(2.0, 1.9).is_some_and(|k| (k + 0.25).abs() < 0.01), "to the left of one at the right");
+        assert!(squeeze(-1.7, 1.9).is_some_and(|k| (k - 0.55).abs() < 0.01), "and the other way about");
+        assert_eq!(squeeze(0.5, 1.9), None, "in the middle of the road one goes round it");
     }
 
     #[test]

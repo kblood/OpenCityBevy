@@ -112,7 +112,7 @@ pub static SCENES: &[Scene] = &[
             brick(809.5, 98.0, -8.4, [4.0, 1.8, 9.0], FERRY).airy(),
             brick(809.5, 107.0, -8.4, [4.0, 1.8, 9.0], FERRY).airy(),
             brick(809.5, 116.0, -8.4, [4.0, 1.8, 9.0], FERRY).airy(),
-            brick(809.5, 120.5, -8.4, [2.82, 1.78, 2.82], FERRY).airy().turned(0.7854),
+            brick(809.5, 120.5, -8.4, [2.82, 1.78, 2.82], FERRY).airy().turned(std::f32::consts::FRAC_PI_4),
             // The wheelhouse: the timetable on its door, a window beside it, the funnel behind.
             brick(809.4, 96.0, -6.6, [3.4, 2.3, 3.6], PALE).airy(),
             brick(809.4, 96.0, -4.3, [3.8, 0.15, 4.0], DARK).airy(),
