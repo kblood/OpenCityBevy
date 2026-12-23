@@ -8,7 +8,15 @@ use oc_city::{
     graph::read_anchors,
 };
 use serde::Deserialize;
-use std::{collections::HashMap, fs, path::Path, sync::OnceLock};
+use std::{
+    collections::HashMap,
+    fs,
+    path::Path,
+    sync::{
+        OnceLock,
+        atomic::{AtomicU32, Ordering::Relaxed},
+    },
+};
 
 /// The road class of an alley. Its mouth is a driveway that the pavement runs straight across, so it counts as no street.
 const ALLEY: u8 = 4;
@@ -22,6 +30,8 @@ const PORTAL: f32 = 0.6;
 const STEP: f32 = 1.0;
 const SLOT: f32 = 0.2;
 const SLOTS: i32 = 15;
+/// Marks a row that has been looked at; the slots take the bits below it.
+const KNOWN: u32 = 1 << 31;
 /// No free ground is looked for farther aside than this.
 pub const WIDEST: f32 = SLOTS as f32 * SLOT;
 
@@ -147,8 +157,9 @@ pub struct Streets {
     roads: Vec<Strip>,
     road_cells: HashMap<(i32, i32), Vec<u32>>,
     districts: Vec<(String, Vec2, Vec2)>,
-    /// Free ground beside each line, found when somebody first walks it.
-    free: Vec<OnceLock<Box<[u32]>>>,
+    /// Free ground beside each line, a row for every metre. A row is looked at when somebody first comes to it: a whole line at
+    /// once is some two thousand looks, and in a fright many people turn into new lines together.
+    free: Vec<OnceLock<Box<[AtomicU32]>>>,
 }
 
 const CELL: f32 = 16.0;
@@ -395,22 +406,27 @@ impl Streets {
         let link = &self.links[id as usize];
         // Kept for the first link of the pair; its twin reads it backwards.
         let reverse = id & 1 == 1;
-        let rows = self.free[id as usize / 2].get_or_init(|| {
-            let link = &self.links[(id & !1) as usize];
-            (0..=(link.length / STEP).ceil() as i32)
-                .map(|row| {
-                    (-SLOTS..=SLOTS).fold(0u32, |bits, slot| {
-                        let p = link.point((row as f32 * STEP).min(link.length), slot as f32 * SLOT);
-                        let open = !in_solid(solids, p, 0.0) && (link.crossing.is_some() || !self.on_road(p, 0.3));
-                        bits | (u32::from(open) << (slot + SLOTS))
-                    })
-                })
-                .collect()
-        });
+        let first = &self.links[(id & !1) as usize];
+        let rows = self.free[id as usize / 2]
+            .get_or_init(|| (0..=(first.length / STEP).ceil() as i32).map(|_| AtomicU32::new(0)).collect());
+        let look = |row: usize| {
+            (-SLOTS..=SLOTS).fold(KNOWN, |bits, slot| {
+                let p = first.point((row as f32 * STEP).min(first.length), slot as f32 * SLOT);
+                let open = !in_solid(solids, p, 0.0) && (first.crossing.is_some() || !self.on_road(p, 0.3));
+                bits | (u32::from(open) << (slot + SLOTS))
+            })
+        };
         let (from, sign) = if reverse { (link.length - along, -1) } else { (along, 1) };
         let row = |ahead: f32| {
             let at = ((from + ahead * sign as f32) / STEP).round() as i32;
-            rows[at.clamp(0, rows.len() as i32 - 1) as usize]
+            let at = at.clamp(0, rows.len() as i32 - 1) as usize;
+            let known = rows[at].load(Relaxed);
+            if known != 0 {
+                return known;
+            }
+            let found = look(at);
+            rows[at].store(found, Relaxed);
+            found
         };
         for reach in [&[0.0f32, 1.0, 2.0, 3.0][..], &[0.0, 1.0, 2.0], &[1.0, 2.0], &[1.0]] {
             let open = reach.iter().filter(|&&r| along + r < link.length + 0.5).fold(u32::MAX, |bits, &r| bits & row(r));
