@@ -43,6 +43,8 @@ choose final notice
 reads 2 it pays nothing
 shot replay-2-asks
 tap enter
+# It begins behind a dark picture.
+wait 1
 reach 10 listen to your boss
 wait 1
 shot replay-3-played

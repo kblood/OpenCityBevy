@@ -164,7 +164,8 @@ impl Population {
         let mut surplus = crowd.minds.iter().filter(|m| !m.dead() && !m.criminal).count().saturating_sub(want + want / 10).min(2);
         for m in crowd.minds.iter().filter(|m| !m.dead()) {
             let distance = m.at.distance(s.player.at);
-            let pinned = matches!(m.doing, Doing::Call | Doing::HandsUp(_) | Doing::Rob(_) | Doing::Fight(_) | Doing::Down);
+            let pinned = matches!(m.doing, Doing::Call | Doing::HandsUp(_) | Doing::Rob(_) | Doing::Fight(_) | Doing::Down)
+                || matches!(m.doing, Doing::Breaks(_) | Doing::GetsIn(_));
             let too_many = surplus > 0 && !m.criminal && m.plays.is_none() && distance > 40.0;
             let go = if pinned { distance > GONE * 1.6 } else { distance > GONE || m.stuck >= 8 || too_many };
             if go && (distance > GONE * 1.3 || hidden(m)) {

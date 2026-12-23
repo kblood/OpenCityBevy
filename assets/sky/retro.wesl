@@ -235,6 +235,13 @@ const TAG_TINT: u32 = 0x10000000u;
 const SHADE_SHIFT: u32 = 29u;
 const TAG_ROOM: u32 = 0x80000000u;
 
+// What the car the player looks out of does not show of its own body: from so far ahead of the eye on, up to so far ahead, what is
+// higher over the eye than this. Mirrors, posts and the windscreen's frame near by, high scoops farther on. src/cab.rs draws a slim
+// frame instead and counts with the same numbers.
+const OWN_FROM: f32 = 0.25;
+const OWN_NEAR: vec2<f32> = vec2<f32>(1.1, -0.25);
+const OWN_FAR: vec2<f32> = vec2<f32>(2.0, -0.13);
+
 struct Vertex {
     @builtin(instance_index) instance: u32,
     @location(0) position: vec3<f32>,
@@ -252,6 +259,8 @@ struct Varying {
     @location(4) @interpolate(flat) code: u32,
     @location(5) @interpolate(flat) layer: u32,
     @location(6) @interpolate(flat) tag: u32,
+    // Of the car the player looks out of: how far over the eye it is and how far ahead, along the car's own axes.
+    @location(7) own: vec2<f32>,
 };
 
 // Half the width of the light under a street lamp, from the bulb (0) to the ground (1).
@@ -307,6 +316,10 @@ fn vertex(v: Vertex) -> Varying {
     out.code = code;
     out.layer = layer;
     out.tag = get_tag(v.instance);
+    out.own = vec2<f32>(0.0);
+    if ((out.tag & TAG_SEE_THROUGH) != 0u) {
+        out.own = vec2<f32>(dot(-to_eye, normalize(world_from_local[1].xyz)), dot(-to_eye, normalize(world_from_local[2].xyz)));
+    }
     return out;
 }
 
@@ -468,6 +481,10 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     }
     if (in.code == DECAL && threshold > texel.a) { discard; }
     if ((in.tag & TAG_DETAIL) != 0u && threshold < smoothstep(look.grid.w * 0.8, look.grid.w, distance)) { discard; }
+    let car = in.code == CAR || in.code == COAT || in.code == LINING;
+    if (car && (in.tag & TAG_SEE_THROUGH) != 0u && in.own.y > OWN_FROM && in.own.y < OWN_FAR.x) {
+        if (in.own.x > select(OWN_FAR.y, OWN_NEAR.y, in.own.y < OWN_NEAR.x)) { discard; }
+    }
     // The player looks out of this car: its glass is open, from both sides.
     if ((in.code == INSIDE || ((in.tag & TAG_SEE_THROUGH) != 0u && (in.code == CAR || in.code == COAT))) && is_glass(texel)) { discard; }
     if ((in.tag & TAG_SEE_THROUGH) != 0u && in.code != CAR && in.code != COAT && threshold > distance * 1.1 - 0.35) { discard; }

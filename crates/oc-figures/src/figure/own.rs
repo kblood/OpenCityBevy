@@ -8,10 +8,10 @@ pub(super) const EYE: Vec3 = Vec3::new(0.0, 0.165, 0.09);
 /// The eye from the hips of somebody who sits in a car, for a body of size 1.
 pub const EYE_IN_A_CAR: Vec3 = Vec3::new(0.0, 0.721, 0.013);
 /// The usual middle of the wheel from the driver's eye. It stands higher than seen from outside, or the driver would not see their hands.
-pub const WHEEL: Vec3 = Vec3::new(0.0, -0.31, 0.47);
-/// How far the hands are from its middle, and how far the wheel leans to the driver.
+pub const WHEEL: Vec3 = Vec3::new(0.0, -0.31, 0.42);
+/// How far the hands are from its middle, and how far its top leans away from the driver.
 pub const RIM: f32 = 0.17;
-pub const WHEEL_LEANS: f32 = -0.5;
+pub const WHEEL_LEANS: f32 = 0.3;
 
 /// From whose eyes the picture is, and how much room there is.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -29,13 +29,7 @@ pub struct Own {
 impl Seat {
     /// In a car, seen from the eye of whoever sits there: that is where `own` says, whatever their size.
     pub fn own_car(own: &Own, size: f32) -> Seat {
-        let hands = own.wheel.map(|(middle, turned)| {
-            SIDE.map(|side| {
-                let a = side * 1.15 + turned;
-                let up = Quat::from_rotation_x(WHEEL_LEANS) * Vec3::Y;
-                own.eye + own.look * (middle + (Vec3::X * a.sin() + up * a.cos()) * RIM)
-            })
-        });
+        let hands = own.wheel.map(|(middle, turned)| Wheel { middle, ..cabin::USUAL }.hands(turned).map(|h| own.eye + own.look * h));
         Seat { hands, ..Seat::car(own.eye - own.look * (EYE_IN_A_CAR * size), own.look, None) }
     }
 }

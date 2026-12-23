@@ -114,6 +114,7 @@ fn full(w: i32, h: i32, city_at: Vec2, route: &[Vec2]) -> Shown {
                 route: &mut route.iter().copied(),
                 route_ink: ROUTE_GOAL,
                 search: Some(search),
+                grounds: &[],
             },
         )),
         vitals: Some(Vitals { health: 64, armour: 45, flash: false }),
@@ -255,6 +256,35 @@ fn the_sight_is_round_and_the_gas_lies_under_everything() {
     let mut whole = Canvas::new(w, h);
     draw(&mut whole, &city, &gas(5, "$9"), None);
     assert!(c.dots == whole.dots);
+}
+
+#[test]
+fn ground_that_belongs_to_somebody_is_tinted_on_the_small_map() {
+    let city = small_city();
+    let drawn = |grounds: &[Search]| {
+        let map = SmallMapInput {
+            at: Vec2::ZERO,
+            look: Vec2::NEG_Y,
+            face: Vec2::NEG_Y,
+            radius: 60.0,
+            round: true,
+            turning: false,
+            marks: &[],
+            route: &mut std::iter::empty(),
+            route_ink: ROUTE_GOAL,
+            search: None,
+            grounds,
+        };
+        let mut c = Canvas::new(640, 360);
+        let map = Some(SmallMap::new(Places::of(640, 360).map, map));
+        draw(&mut c, &city, &Shown { map, ..full(640, 360, Vec2::ZERO, &[]) }, None);
+        c.dots
+    };
+    let bare = drawn(&[]);
+    let ground = |x: f32| Search { at: Vec2::new(x, 0.0), radius: 40.0, ink: BLUE };
+    let tinted = drawn(&[ground(20.0)]).iter().zip(&bare).filter(|(a, b)| a != b).count();
+    assert!(tinted > 100, "{tinted}");
+    assert!(drawn(&[ground(900.0)]) == bare, "far away");
 }
 
 #[test]
@@ -1301,6 +1331,7 @@ fn every_screen_is_drawn_quickly_enough() {
                         route: &mut line.iter().copied(),
                         route_ink: ROUTE_MARKER,
                         search: Some(Search { at: route.path[0], radius: 50.0, ink: BLUE }),
+                        grounds: &[],
                     },
                 )),
                 dash: Some(Dash { speed: i as u32, gear: '2', shape: 80 }),
@@ -1371,6 +1402,7 @@ fn every_screen_is_drawn_quickly_enough() {
                 route: line.clone(),
                 route_ink: ROUTE_MARKER,
                 search: Some(Search { at: route.path[0] + 50.0, radius: 80.0, ink: BLUE }),
+                grounds: Vec::new(),
                 status: "Downtown  -  Marker, 640 m".into(),
                 hint: Bindings::default().say("Click: mark  Wheel: zoom  {legend}: list  {map}: back", Side::Keys),
             };

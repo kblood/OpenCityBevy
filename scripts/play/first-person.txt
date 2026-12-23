@@ -145,8 +145,8 @@ out
 stars 0
 
 # ---- a boat, and the water, which has a view of its own
-place 645.4 56 -90
-wait 2
+place 626.4 55 0
+wait 1
 board skerry_speedboat 30
 wait 1.5
 shot 33-boat
@@ -161,6 +161,8 @@ shot 36-swimming
 stars 0
 
 # ---- aircraft
+# The panel with its clocks is above the model's own, and both hands are on the yoke, which turns with the wings; in the helicopter the
+# right hand is on the stick and the left one on the lever beside the seat. Nothing of it may show outside or stay behind.
 place -826 49 -135
 wait 2
 board plover_plane 30
@@ -176,6 +178,10 @@ wait 1.5
 shot 40-helicopter
 turn 0 0.7
 shot 41-helicopter-down
+turn 0 0.05
+air drift_ultralight -700 120 60 90 16
+wait 1.5
+shot 41-ultralight-both-hands-on-its-bar
 air off
 
 # ---- a horse
@@ -236,3 +242,28 @@ out
 wait 2
 shot 49-on-foot-own-eyes-still
 state
+
+# ---- high up: a truck, and the bus at the depot, whose big wheel turns far
+stars 0
+place 400 -300 0
+wait 1
+set car 404 -300 0 dray_box
+wait 1
+board dray_box 20
+tap z 3
+reads 3 FIRST PERSON
+wait 1
+shot 50-truck
+hold w+a 1.5
+shot 51-truck-turns w+a
+hold space 2
+out
+stars 0
+place -36 550 0
+wait 2
+walk -42 551.5
+board city_bus
+wait 1
+shot 52-bus
+hold w+d 1.5
+shot 53-bus-turns w+d

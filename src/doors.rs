@@ -12,6 +12,7 @@ use crate::{
 };
 use bevy::prelude::*;
 use oc_contract::*;
+use oc_vehicles::facts;
 use oc_water::wants::Footing;
 
 // ---- rules --------------------------------------------------------------------------------------------------------------
@@ -76,7 +77,7 @@ fn side_of(seat: u8) -> f32 {
     if seat.is_multiple_of(2) { 1.0 } else { -1.0 }
 }
 
-/// Where a seat's floor is, from the middle of the car at road height: x to the left, y up, z ahead.
+/// Where the hips of whoever sits there are, from the middle of the car at road height: x to the left, y up, z ahead.
 pub fn seat_place(model: &Model, seat: u8) -> Vec3 {
     if let Some(b) = &model.bike {
         return Vec3::new(0.0, 0.1, b.spec.seat.z - if seat > 0 { 0.34 } else { 0.0 });
@@ -85,16 +86,28 @@ pub fn seat_place(model: &Model, seat: u8) -> Vec3 {
     if let Some([x, y, z]) = model.seats.get(seat as usize) {
         return Vec3::new(*x, *y, z - middle);
     }
-    let tall = model.size[1] > 2.4;
-    let front = model.wheels[0][2] - middle + if tall { 0.35 } else { -1.05 };
     let back = if seat >= 2 { 0.85 } else { 0.0 };
-    Vec3::new(side_of(seat) * model.size[0] * 0.19, if tall { 0.85 } else { 0.24 }, front - back)
+    // Some cabs stand over the front axle and some behind it: the facts know.
+    if let Some(facts) = facts::find(&model.id) {
+        let own = facts.seats.get(seat as usize).copied();
+        return own.unwrap_or(facts.seats[seat as usize % 2] - Vec3::Z * back) - Vec3::Z * middle;
+    }
+    Vec3::new(side_of(seat) * model.size[0] * 0.19, 0.5, abreast(model, seat))
+}
+
+/// How far ahead of the car's middle the door of a seat is. In a low car one gets in before the seat, not beside it.
+fn abreast(model: &Model, seat: u8) -> f32 {
+    let high = model.size[1] > 2.4 && facts::find(&model.id).is_some();
+    if high || model.bike.is_some() || model.seats.get(seat as usize).is_some() {
+        return seat_place(model, seat).z;
+    }
+    model.wheels[0][2] - (model.z[0] + model.z[1]) / 2.0 - 1.05 - if seat >= 2 { 0.85 } else { 0.0 }
 }
 
 /// Where to stand at a seat's door, in the ground plane.
 fn door(car: &Car, model: &Model, seat: u8, side: f32) -> Vec2 {
     let (centre, l, f, half) = car.plan(model);
-    centre + l * side * (half.x + RADIUS + 0.1) + f * seat_place(model, seat).z
+    centre + l * side * (half.x + RADIUS + 0.1) + f * abreast(model, seat)
 }
 
 /// A car as something in the way.
@@ -168,7 +181,7 @@ fn standing(land: Land, blocks: &[Block], from: Vec3, p: Vec2) -> Option<Vec3> {
 /// car, and the feet. The same place serves for getting in and for getting out.
 fn at_door(land: Land, blocks: &[Block], car: &Car, model: &Model, seat: u8, side: f32) -> Option<(f32, Vec3)> {
     let (centre, _, f, _) = car.plan(model);
-    let from = centre + f * seat_place(model, seat).z;
+    let from = centre + f * abreast(model, seat);
     let (from, place) = (Vec3::new(from.x, car.position.y, from.y), door(car, model, seat, side));
     [0.0, -0.4, 0.4].into_iter().find_map(|along| standing(land, blocks, from, place + f * along).map(|feet| (along, feet)))
 }

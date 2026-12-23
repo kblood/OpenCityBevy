@@ -84,14 +84,15 @@ fn show(
     mut built: Local<Vec<(usize, Entity)>>,
     mut shown: Local<Vec<usize>>,
     mut seen: Query<&mut Visibility>,
+    crafts: Query<&oc_air::plugin::Aircraft>,
 ) {
     let near = nearest(&rooms.0, game.eye_transform().translation);
     if let Some(&i) = near.iter().find(|i| built.iter().all(|b| b.0 != **i)) {
         let drawn: Drawn = dress(&stage, &mut meshes, build(&oc_interiors::pieces(&rooms.0[i])).finish());
         built.push((i, commands.spawn((drawn, MeshTag::new(TAG_ROOM), Transform::IDENTITY, Visibility::Visible)).id()));
     }
-    // It does not rain in the car either that the player looks out of.
-    let dry = cab::dry(&game).or_else(|| near.first().map(|i| rooms.0[*i].light()[0]));
+    // It does not rain in the car or the aircraft either that the player looks out of.
+    let dry = cab::dry(&game).or_else(|| cab::deck::dry(&game, &crafts)).or_else(|| near.first().map(|i| rooms.0[*i].light()[0]));
     indoors.set_if_neq(Indoors(dry.unwrap_or(Vec4::ZERO)));
     if near == *shown {
         return;

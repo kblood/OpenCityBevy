@@ -150,6 +150,25 @@ pub struct WaitThere {
 #[derive(bevy::prelude::Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct ClosedStreet(pub Option<(Vec2, Vec2)>);
 
+/// What a driver did against the rules of the road, by a wide margin; see [`crate::law`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fault {
+    RedLight,
+    Speeding,
+    /// Along the street on its pavement.
+    Pavement,
+    WrongWay,
+}
+
+/// The player's car was driven like that. Written by traffic in `Phase::React`, and again each second as long as it goes on. Core tells
+/// the **police**, who only mind it when a patrol sees it.
+#[cfg(feature = "game")]
+#[derive(bevy::prelude::Message, Clone, Copy, Debug)]
+pub struct BrokeRule {
+    pub car: bevy::prelude::Entity,
+    pub fault: Fault,
+}
+
 /// Owner names in `Release`. A driver who runs from the car goes to **people** (`oc-people` should use this name and take
 /// the person over, fleeing); a car released to `TRAFFIC` drives on in the lanes.
 pub const TRAFFIC: &str = "traffic";

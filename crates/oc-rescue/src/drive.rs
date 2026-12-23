@@ -22,6 +22,8 @@ const PASS: f32 = 3.2;
 const PASS_LENGTH: f32 = 22.0;
 /// It pulls in to the kerb over this distance.
 const PULL_IN: f32 = 12.0;
+/// It has got past whatever it was when it is so far from there.
+const PAST: f32 = 35.0;
 /// More seconds in a queue than this are not counted.
 const QUEUED: f32 = 20.0;
 
@@ -47,7 +49,10 @@ pub struct Follower {
     pub wide: f32,
     waiting: f32,
     backing: f32,
+    /// How often it has tried to get past something, and where it did so first.
     passes: u32,
+    stuck_at: Vec2,
+    at: Vec2,
     /// It stands behind others who drive on in a while, with no room beside them: it waits like them.
     pub queue: bool,
     /// What it stands behind is a car across the road: that one gets the room it needs to turn.
@@ -85,15 +90,26 @@ impl Follower {
     pub fn tried(&self) -> bool {
         self.passes > 0
     }
+    /// Has tried it on both sides, or as often where there is room.
+    pub fn better_on_foot(&self) -> bool {
+        self.passes >= 3
+    }
     /// Has been stuck several times on the way.
     pub fn hopeless(&self) -> bool {
-        self.passes >= 6
+        self.passes >= 5
     }
 
     /// `room` is the free road ahead of the bumper. The car stops `short` metres before the end of the path.
     pub fn steer(&mut self, at: Vec2, yaw: f32, speed: f32, cruise: f32, short: f32, room: f32, dt: f32) -> Order {
         if self.path.points().len() < 2 {
+            // Nobody finds it a new path before it has done with this.
+            self.backing = (self.backing - dt).max(0.0);
             return Order::default();
+        }
+        self.at = at;
+        // Not as soon as it is fast again: between two tries it is, too.
+        if self.passes > 0 && at.distance(self.stuck_at) > PAST {
+            self.passes = 0;
         }
         let tightest = 1.0 / (TURN_RADIUS + self.wide);
         (self.s, _) = self.path.project(at, self.s - 4.0, self.s + 14.0);
@@ -139,7 +155,7 @@ impl Follower {
             // A queue that moves up a few metres now and then is still one.
             (self.waiting, self.queued) = (0.0, (self.queued - dt).max(0.0));
             if speed > 7.0 {
-                (self.passes, self.queued) = (0, 0.0);
+                self.queued = 0.0;
             }
         }
         if self.side != 0.0 {
@@ -154,6 +170,9 @@ impl Follower {
     /// Back off and go round: where there is room, else twice on the right, then twice on the left.
     pub fn pass(&mut self) {
         (self.waiting, self.backing) = (0.0, BACK_OFF);
+        if self.passes == 0 {
+            self.stuck_at = self.at;
+        }
         let turns = if self.passes % 4 < 2 { 1.0 } else { -1.0 };
         self.side = PASS * if self.open == 0.0 { turns } else { self.open };
         self.beside = PASS_LENGTH;
@@ -267,6 +286,34 @@ mod tests {
             assert!(if gives { room > 7.0 && room < 13.0 } else { room < 3.5 }, "{gives}: {room} m left");
             assert!(!car.tried() && car.queued > 10.0);
         }
+    }
+
+    /// A tow truck went back and forth before the same cars for 100 s, each time fast enough to begin counting anew.
+    #[test]
+    fn it_does_not_try_the_same_place_for_ever() {
+        let mut car = Follower::default();
+        car.set(Path::new([Vec2::ZERO, Vec2::new(0.0, 200.0)]));
+        let (mut at, mut yaw, mut speed, mut fastest, mut seconds) = (Vec2::ZERO, 0.0f32, 0.0f32, 0.0f32, 0.0);
+        while !car.hopeless() && seconds < 90.0 {
+            // A wall across the whole street.
+            let order = car.steer(at, yaw, speed, 15.0, 5.0, 60.0 - at.y, 1.0 / 60.0);
+            (at, yaw, speed) = roll(at, yaw, speed, order, 1.0 / 60.0);
+            if car.tried() {
+                // Every time it comes back as if from far.
+                at.y = at.y.min(if car.backing() { 35.0 } else { 60.0 });
+                fastest = fastest.max(speed);
+            }
+            seconds += 1.0 / 60.0;
+        }
+        assert!(car.hopeless() && seconds < 50.0 && fastest > 7.0, "{seconds} s, {fastest} m/s");
+        // Far from there it is another matter.
+        car.steer(at + Vec2::new(0.0, 80.0), yaw, speed, 15.0, 5.0, 100.0, 1.0 / 60.0);
+        assert!(!car.tried());
+        // Without a path it is ready for a new one soon.
+        car.pass();
+        car.set(Path::default());
+        (0..180).for_each(|_| _ = car.steer(at, yaw, 0.0, 15.0, 5.0, 100.0, 1.0 / 60.0));
+        assert!(!car.backing());
     }
 
     #[test]

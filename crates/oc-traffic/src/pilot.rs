@@ -10,6 +10,8 @@ const REVERSE: f32 = 1.8;
 pub struct Pilot {
     /// Seconds on the way.
     pub time: f32,
+    /// So much faster than usual, in m/s.
+    pub haste: f32,
     /// Seconds left in reverse.
     reverse: f32,
     blocked: f32,
@@ -32,6 +34,11 @@ pub struct Pose {
 }
 
 impl Pilot {
+    /// Somebody who must get away.
+    pub fn hasty() -> Pilot {
+        Pilot { haste: 2.5, ..Pilot::default() }
+    }
+
     /// `free(p)`: could the car stand with its middle at `p`, turned as it is now?
     pub fn step(&mut self, graph: &Graph, car: Pose, dt: f32, free: &dyn Fn(Vec2) -> bool) -> Controls {
         self.time += dt;
@@ -63,12 +70,13 @@ impl Pilot {
         }
         self.blocked = 0.0;
         let steer = (2.0 * car.wheelbase * angle.sin() / to.length().max(2.0)).atan() / most;
-        let drive = if car.speed > PACE + 1.0 {
+        let pace = PACE + self.haste;
+        let drive = if car.speed > pace + 1.0 {
             -0.4
-        } else if car.speed > PACE {
+        } else if car.speed > pace {
             0.0
         } else {
-            0.4
+            0.4 + self.haste * 0.1
         };
         Controls { drive, steer: steer.clamp(-1.0, 1.0), handbrake: false }
     }

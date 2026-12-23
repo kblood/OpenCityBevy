@@ -155,6 +155,11 @@ pub fn act(
             board(p, &town.solids, &outlines, me, body, cop, &mut walk, &mut out, now, dt, &mut plans, unit);
             continue;
         }
+        if duty == Duty::Stop {
+            *act = Act::Move;
+            talk_at_window(p, &town.solids, &outlines, me, body, cop, &mut walk, &mut act, now, dt, &mut plans, unit);
+            continue;
+        }
         // Whoever has no car to leave in gets out of the soldiers' line of fire on foot.
         if matches!(duty, Duty::Lost | Duty::Block)
             && let Some(spot) = p.mark.as_ref().map(|m| flat(m.at))
@@ -183,6 +188,47 @@ pub fn act(
             continue;
         };
         engage(p, &town.solids, &outlines, me, body, cop, &mut walk, &mut act, &mut out, now, dt, &mut plans, &t);
+    }
+}
+
+/// One officer goes to the window of the driver they stopped, or to the driver, and the other waits behind that car at the kerb.
+fn talk_at_window(
+    p: &mut Police,
+    solids: &Solids,
+    cars: &[Plan],
+    me: Entity,
+    body: &Body,
+    cop: &mut Cop,
+    walk: &mut Walk,
+    act: &mut Act,
+    now: f64,
+    dt: f32,
+    plans: &mut u32,
+    unit: Option<&Unit>,
+) {
+    let (Some(mark), Some(unit)) = (p.mark.as_ref(), unit) else { return };
+    let at = flat(body.at);
+    let driver = flat(mark.at);
+    let speaks = unit.crew.iter().find(|c| p.alive(**c)) == Some(&me);
+    let car = mark.car.and_then(|c| p.car(c)).map(|c| c.plan);
+    let to = match car {
+        Some(car) => {
+            let beside = |side: f32, along: f32| car.at + right(car.yaw) * side * (car.half.x + 0.7) + ahead(car.yaw) * along;
+            // The driver sits on the left; where that is walled in, they come from the other side.
+            let places = if speaks { [beside(-1.0, 0.3), beside(1.0, 0.3)] } else { [1.0, -1.0].map(|s| beside(s, -car.half.y)) };
+            places.into_iter().find(|q| nav::stands(solids, body.at.y, *q, cars)).unwrap_or(places[0])
+        }
+        None => driver + (at - driver).normalize_or(Vec2::Y) * if speaks { 1.3 } else { 3.0 },
+    };
+    let there = at.distance(to) < 1.0;
+    if !there {
+        go(solids, cars, body, cop, walk, to, officer::DRAWN_WALK, now, dt, plans);
+        return;
+    }
+    walk.face = Some(yaw_of(car.map_or(driver, |c| c.at) - at));
+    if speaks {
+        *act = Act::Talk;
+        p.stops.met = true;
     }
 }
 

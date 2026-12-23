@@ -51,7 +51,7 @@ wait 0.5
 holds pistol
 tap 6
 holds rifle
-# In the shop the numbers do nothing, and both parts go on the rifle in hand.
+# In the shop the numbers do nothing, and both parts go on the rifle in hand; the shop asks once more before it sells.
 place 102.97 102.9 0
 wait 1.5
 tap e
@@ -61,8 +61,12 @@ tap 3
 holds rifle
 reads 5 Red dot sight
 choose Red dot sight
+wait 0.3
+tap enter
 wait 0.5
 choose Gun lamp
+wait 0.3
+tap enter
 wait 0.5
 shot keys-shelf
 tap escape 2

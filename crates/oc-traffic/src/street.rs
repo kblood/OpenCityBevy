@@ -1275,7 +1275,8 @@ impl Street {
         let mut lean = 0.0;
         if c.cycle() {
             lean = self.kerbside(c);
-        } else if siren {
+        // Who passes something, or somebody, would lean against them, stop there, and shut the way for the siren.
+        } else if siren && !c.passing && c.past.is_none() {
             // Right up to the kerb where nothing is parked.
             let far = self.graph.edges[c.edge].kerbs().1 - c.half.x - 0.25;
             let parked = |t: &Thing| {
@@ -1767,7 +1768,7 @@ impl Street {
         let siren = if flees { None } else { self.siren(c) };
         // Who cannot let one that comes from behind get past, or has tried for long enough, does not creep on before it.
         let here = &self.graph.edges[c.edge];
-        let room = !here.way && !c.go && here.right.is_none() && c.yielded < YIELDS;
+        let room = !here.way && !c.go && here.right.is_none() && c.yielded < YIELDS && !c.passing && c.past.is_none();
         if siren.is_some() && (room || !self.siren_behind(c)) {
             pace *= 0.53;
         }
@@ -2594,6 +2595,33 @@ mod tests {
             fastest = if stood { fastest.max(c.speed) } else { 0.0 };
         }
         assert!(stood && fastest > limit * 0.65, "{stood}, {fastest} m/s of {limit}");
+    }
+
+    /// A fire engine once waited 45 s behind such a car: it leaned to the kerb for the siren, against what it was just passing.
+    #[test]
+    fn a_car_that_passes_something_gets_past_it_with_a_siren_behind() {
+        for seed in 0..6 {
+            let mut s = street(seed);
+            let l = lane(&s, "lane:0,1>0,2:0");
+            let id = s.add(0, l, 12.0, 0.8).unwrap();
+            let (there, way) = s.graph.edges[l].path.sample(55.0);
+            let parked = Thing { id: 10, empty: true, ..thing(Kind::Car, there, way) };
+            let (mut at, mut comes, mut seconds) = (0.0f32, false, 0.0);
+            while seconds < 45.0 {
+                let Some(c) = s.car(id).filter(|c| c.edge == l && c.s < 70.0) else { break };
+                comes |= c.passing() && c.off_line() < -1.0;
+                // From behind, up to 7 m before the middle of the car, and there it stands.
+                let from = if comes && at == 0.0 { c.s - 14.0 } else { at };
+                let to = (from + 10.0 * DT).min(c.s - 7.0).max(from);
+                at = if comes { to } else { 0.0 };
+                let place = s.graph.edges[l].path.sample(at.max(0.0));
+                let siren = Thing { siren: true, velocity: way * (to - from) / DT, ..thing(Kind::Car, place.0, way) };
+                s.step(DT, &[parked, siren][..if comes { 2 } else { 1 }], &[]);
+                seconds += if comes { DT } else { DT / 4.0 };
+            }
+            let c = s.car(id).map(|c| (c.s, c.off_line(), c.still));
+            assert!(comes && seconds < 20.0, "{seed}: {comes}, after {seconds:.0} s at {c:?}");
+        }
     }
 
     #[test]
