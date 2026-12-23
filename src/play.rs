@@ -613,7 +613,7 @@ impl Play {
             }
         }
         let feet = feet.unwrap_or_else(|| self.driver.step(pose, pace, gap, stop, w.dt));
-        if flees && w.clock.seconds % 0.2 < w.dt {
+        if flees && w.clock.seconds % 0.2 < f64::from(w.dt) {
             let front = block.map_or(String::new(), |b| w.car_there(b.0));
             let near = w.cars.iter().filter(|c| c.id != car.id && flat(c.at).distance(pose.at) < 16.0);
             let near: Vec<String> = near.map(|c| w.car_there(c.id)).collect();
