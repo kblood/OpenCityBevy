@@ -26,9 +26,12 @@ out
 wait 2
 board linden_saloon 60
 # From the kerb over to the inner lane, slowly: at full pace it swings out as far as the tram pillars in the middle of the road.
-drive 480 -4.1 7 through
+drive 480 -4.1 5 through
 # Down the street west of the tower, and over the open ground behind it.
-drive 446 92 12
+drive 446 80 12 through
+# Slowly by then, and in over the kerb between the two trees there, at 84 and at 94.
+taxi 450.3 87 3 5
+taxi 464 90.5 4 5
 taxi 480 93 5 5
 hold space 2
 onto 20 call the diner

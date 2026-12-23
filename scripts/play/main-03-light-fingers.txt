@@ -9,7 +9,13 @@ wait 1
 shot m03-start
 onto 60 stay on the partner
 shot m03-thief
-board bobbin_city 40
+# Round the corner to Tess's own Bobbin before the bank: on the long way by the crossing somebody else's stands nearer, and that is a theft.
+run 100 98 20
+run 113.6 99.6 20
+run 113.5 119 20
+run 108.5 128 20
+run 93 131.3 20
+board bobbin_city 20
 shot m03-bobbin
 trail 260 9 bring the cash box
 shot m03-caught
