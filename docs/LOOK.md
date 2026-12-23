@@ -161,6 +161,9 @@ Outlines and dithering are settings of their own. A script sets them with `quali
 Streaks on wet ground end 45 m from the eye and get narrower towards it, so the signs of a row lie side by side; streaks on water go on.
 The cone of a street lamp fades nearer than 20 m and is gone at 6 m.
 
+A box with the code `LAMP` glows all over, so it is a lamp and never a sign. A sign is a plain board, and its letters are a row of
+`assets/sky/signs-places.json`: at night they shine and their panel a little. `src/join/signs.rs` finds boards that shine and say nothing.
+
 Low pays for the one thing it has more than before, the light of signs on the ground, by looking up only grass twice.
 
 ### Measured

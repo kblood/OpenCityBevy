@@ -799,6 +799,47 @@ fn every_sign_can_be_written() {
     assert!(streets.iter().all(|s| art::writable(s)));
 }
 
+/// Every lettered board that the game hangs up.
+fn boards() -> Vec<signs::Board> {
+    let transit = signs::read(include_str!("../../../assets/transit/signs.json")).unwrap();
+    [signs::city().unwrap(), transit, signs::places().unwrap()].concat()
+}
+fn face(b: &signs::Board) -> art::Canvas {
+    art::sign(&b.text, b.size, b.ink, b.back, b.neon)
+}
+
+/// The bar in the wetland had a board of light, six metres wide, that said nothing.
+#[test]
+fn every_lit_sign_says_something_that_one_can_read_at_night() {
+    for b in boards() {
+        let c = face(&b);
+        let letters = b.text.chars().filter(|l| l.is_alphanumeric()).count();
+        let ink = c.px.iter().filter(|p| p[3] == 255 && p[..3] == b.ink).count();
+        assert!(art::writable(&b.text) && letters > 0 && ink >= 9 * letters, "{}: {ink} texels for {letters} letters", b.text);
+        // As `sky.wesl` mixes it, under a sky that gives a tenth of the light of day. Beside the frame lies the bare panel.
+        let shade = |[r, g, b, a]: [u8; 4]| Vec3::new(r as f32, g as f32, b as f32) / 255.0 * (0.1 + 0.96 * a as f32 / 255.0);
+        let apart = (shade([b.ink[0], b.ink[1], b.ink[2], 255]) - shade(c.px[c.w + 1])).abs().max_element();
+        assert!(apart > 0.1, "{}: its letters are only {apart} apart from the panel", b.text);
+    }
+}
+
+#[test]
+fn signs_of_small_places_are_no_brighter_than_those_of_the_city() {
+    // Letters and panel together, 0 to 1. A plate that shines all over, as those places had, comes to 0.7 to 0.9.
+    let glow = |b: &signs::Board| {
+        let c = face(b);
+        let light = |p: &[u8; 4]| (0.2126 * p[0] as f32 + 0.7152 * p[1] as f32 + 0.0722 * p[2] as f32) * p[3] as f32 / 255.0 / 255.0;
+        c.px.iter().map(light).sum::<f32>() / c.px.len() as f32
+    };
+    let mut city: Vec<f32> = signs::read(SIGNS).unwrap().iter().map(glow).collect();
+    city.sort_by(f32::total_cmp);
+    let usual = city[city.len() / 2];
+    assert!((0.2..0.3).contains(&usual), "{usual}");
+    for b in signs::places().unwrap() {
+        assert!(glow(&b) < usual && !b.neon && b.size.x <= 5.0, "{} shines {} where {usual} is usual", b.text, glow(&b));
+    }
+}
+
 #[test]
 fn almost_half_of_the_low_signs_that_never_go_out_are_neon() {
     let (city, again) = (signs::city().unwrap(), signs::city().unwrap());
