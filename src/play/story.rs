@@ -387,7 +387,29 @@ impl Told {
                     }
                     return steer((keys, false), 90.0);
                 }
-                steer(pilot::taxi(craft.is_some(), &n, to, number(3, 4.0), number(4, 5.0)), 90.0)
+                let (mut keys, there) = pilot::taxi(craft.is_some(), &n, to, number(3, 4.0), number(4, 5.0));
+                if craft.is_none() && !there {
+                    // Up against something it backs off for a moment, with the wheel the other way, and tries again.
+                    if play.part < 0.0 {
+                        play.part += w.dt;
+                        let turned = |k: &KeyCode| match k {
+                            KeyCode::KeyA => Some(KeyCode::KeyD),
+                            KeyCode::KeyD => Some(KeyCode::KeyA),
+                            _ => None,
+                        };
+                        keys = keys.iter().filter_map(turned).chain([KeyCode::KeyS]).collect();
+                    } else if n.along().abs() > 0.3 {
+                        play.part = 0.0;
+                    } else {
+                        play.part += w.dt;
+                        if play.part > 4.0 {
+                            play.part = -2.0;
+                            let ahead = w.me.at + Vec3::new(ahead.x, 0.0, ahead.y) * 2.5;
+                            play.say(w.clock.seconds, format!("stands at {:.1} and backs off; {}", n.at.xz(), w.hit(None, ahead)));
+                        }
+                    }
+                }
+                steer((keys, there), 90.0)
             }),
             "fly" | "land" => match (&now, craft) {
                 (Some(n), Some(c)) => {
