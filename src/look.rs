@@ -1305,7 +1305,9 @@ mod tests {
     #[test]
     fn lawns_stand_up_only_in_high_and_low_has_none_of_it() {
         let lawn = RETRO.split_once("fn meadow(").unwrap().1.split_once("\n}").unwrap().0;
-        assert!(RETRO.contains("in.layer == GRASS && n.y > 0.7 && rich > 0.5) {") && lawn.matches("for (").count() == 1);
+        let ground =
+            RETRO.split_once("} else if (rich > 0.5 && snowed < 0.97 && n.y > 0.7) {").unwrap().1.split_once("\n    }\n").unwrap().0;
+        assert!(ground.contains("if (in.layer == GRASS) {\n            base = meadow(") && lawn.matches("for (").count() == 1);
         assert!(lawn.find("look.beam_dir.w > 1.5").unwrap() < lawn.find("for (").unwrap());
         // A slab is a metre, and the whole tile has a round number of them.
         let light = |x: usize| (0..N).map(|y| texel(Layer::Pavement, x, y)[0]).sum::<f32>();

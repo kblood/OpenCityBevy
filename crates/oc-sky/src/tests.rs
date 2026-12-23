@@ -1001,7 +1001,11 @@ fn a_breath_is_one_sprite_and_never_before_the_eye() {
 #[test]
 fn thick_snow_costs_no_noise_that_nobody_sees() {
     // The wear of paving under it, the meadow, the bare land and the puddles, and its own patches: on asphalt only, once all has fallen.
-    assert_eq!(RETRO.matches("snowed < 0.97").count(), 4);
+    // The quality is the same for the whole picture, so it is asked first: Low is through with one question.
+    let ground = RETRO.split_once("} else if (rich > 0.5 && snowed < 0.97 && n.y > 0.7) {").unwrap().1.split_once("\n    }\n").unwrap().0;
+    assert!(["noise(in.world.xz * 0.085)", "= meadow(", "= waste("].iter().all(|what| ground.contains(what)), "{ground}");
+    assert_eq!((RETRO.matches(" meadow(").count(), RETRO.matches(" waste(").count()), (2, 2), "made once and used once");
+    assert!(RETRO.contains("if (street && flat_ground && snowed < 0.97) {"));
     assert!(RETRO.contains("if (look.beam_dir.w > 0.5 && lies < 1.0) {"));
     assert!(RETRO.contains("select(select(1.15, 1.04, layer == 2u || layer == 3u), 0.72, layer == 1u || code == DECAL)"));
 }
@@ -1012,7 +1016,8 @@ fn far_towers_fade_into_the_sky_behind_them() {
     // The same mixture as in `sky`, and for all of the city.
     let part = |from: &str| RETRO[RETRO.find(from).unwrap()..].split("\n}").next().unwrap();
     let power = "look.zenith.rgb, pow(";
-    assert!(part("\nfn far_air(").contains(&format!("mix(haze(dir), {power}min(dir.y, 1.0), 0.62)")));
+    let air = part("\nfn far_air(");
+    assert!(air.contains("let low = haze(dir);") && air.contains(&format!("mix(low, {power}clamp(dir.y, 0.0, 1.0), 0.62)")));
     assert!(part("\nfn sky(").contains(&format!("mix(haze(dir), {power}up, 0.62))")));
     assert!(RETRO.contains("let out = finish(mix(c, far_air(eye), "));
     // Twenty degrees up at noon the haze is far too pale, or none of this would be needed.
@@ -1043,6 +1048,9 @@ fn the_three_qualities_differ() {
     let wall = RETRO.split_once("in.layer >= 5u && in.layer <= 7u").unwrap().1;
     assert!(wall.find("rich > 0.5").unwrap() < wall.find("noise(").unwrap());
     assert_eq!((RETRO.matches("textureSample(").count(), RETRO.matches("textureSampleGrad(").count()), (1, 1));
+    // By day no pixel asks for the noise by which the lamps go on.
+    let lamps = RETRO.split_once("fn lamps_at(").unwrap().1.split_once("\n}").unwrap().0;
+    assert!(lamps.find("if (look.lamps.x <= 0.0 || ").unwrap() < lamps.find("noise(").unwrap());
 }
 
 // ---- shaders ------------------------------------------------------------------------------------------------------------
