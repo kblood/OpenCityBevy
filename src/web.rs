@@ -89,11 +89,24 @@ fn leave(mut exits: MessageReader<AppExit>) {
     }
 }
 
+/// The graphics' own errors end the game after the last system has run. All goes away then, and so does this: the page keeps to the first
+/// reason it is given, so it says nothing more after [`leave`].
+#[derive(Resource)]
+struct Gone;
+impl Drop for Gone {
+    fn drop(&mut self) {
+        crate::farewell::say_why(None, true);
+    }
+}
+
 /// To be added before Bevy's own plugins, which ask for the files' source.
 pub struct WebPlugin;
 impl Plugin for WebPlugin {
     fn build(&self, app: &mut App) {
         let files = AssetSourceBuilder::new(|| Box::new(Files(HttpWasmAssetReader::new(ASSETS))));
-        app.register_asset_source(AssetSourceId::Default, files).add_systems(First, work::go_on).add_systems(Last, (tell, leave));
+        app.register_asset_source(AssetSourceId::Default, files)
+            .insert_resource(Gone)
+            .add_systems(First, work::go_on)
+            .add_systems(Last, (tell, leave));
     }
 }

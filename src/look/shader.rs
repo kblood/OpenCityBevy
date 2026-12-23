@@ -1,5 +1,21 @@
-//! `assets/sky/retro.wesl` for a browser: the same shader with all its uniforms in one, see `joined.rs`. It is written anew when it is
-//! read, so that there is one source for all machines.
+//! `assets/sky/retro.wesl` for a browser: the same shader with all its uniforms in one, see `joined.rs`, and without what
+//! WebGL2 has not got. It is written anew when it is read, so that there is one source for all machines.
+
+/// What there is in no WebGL2, and what stands for it: the packing of a colour, and choosing between whole numbers several at a time.
+const INSTEAD: [(&str, &str); 2] = [
+    ("= pack4x8unorm(", "= packed_4x8("),
+    (
+        "= select(vec2<i32>(-1), vec2<i32>(1), f >= vec2<f32>(0.0));",
+        "= vec2<i32>(select(vec2<f32>(-1.0), vec2<f32>(1.0), f >= vec2<f32>(0.0)));",
+    ),
+];
+/// What `pack4x8unorm` does; the shader compiler has the way back for WebGL2, but not this.
+const PACKED: &str = "
+fn packed_4x8(c: vec4<f32>) -> u32 {
+    let b = vec4<u32>(floor(clamp(c, vec4<f32>(0.0), vec4<f32>(1.0)) * 255.0 + 0.5));
+    return b.x | (b.y << 8u) | (b.z << 16u) | (b.w << 24u);
+}
+";
 
 fn is_letter(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '_'
@@ -34,7 +50,10 @@ pub fn joined(source: &str) -> String {
     for (name, kind) in &uniforms {
         text = through_live(&text, name, if kind.starts_with("array") { '[' } else { '.' });
     }
-    text += "\nstruct Live {\n";
+    for (theirs, ours) in INSTEAD {
+        text = text.replace(theirs, ours);
+    }
+    text = text + PACKED + "\nstruct Live {\n";
     for (name, kind) in &uniforms {
         text += &format!("    {name}: {kind},\n");
     }
@@ -59,6 +78,9 @@ mod tests {
         let web = joined(source);
         assert_eq!(source.matches("var<uniform>").count(), 5);
         assert_eq!(web.matches("var<uniform>").count(), 1);
+        for (theirs, ours) in INSTEAD {
+            assert_eq!([source, &web].map(|s| (s.matches(theirs).count(), s.matches(ours).count())), [(1, 0), (0, 1)], "{theirs}");
+        }
         // The order is that of the struct in `joined.rs`.
         let fields = "struct Live {\n    look: Look,\n    dark: array<vec4<f32>, 2>,\n    bulbs: array<vec4<f32>, 8>,\n    rooms: array<vec4<f32>, 9>,\n    shades: array<vec4<u32>, 176>,\n};";
         assert!(web.contains(fields), "{}", &web[web.len() - 400..]);

@@ -157,7 +157,7 @@ bevy = { workspace = true, features = ["webgl2", "web"] }
 
 [dev-dependencies]
 # The shader compiler Bevy uses, for checking our shader without a graphics card.
-naga = { version = "30.0.2", features = ["wgsl-in"] }
+naga = { version = "30.0.2", features = ["wgsl-in", "glsl-out"] }
 
 [profile.dev]
 opt-level = 1
