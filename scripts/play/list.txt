@@ -76,6 +76,7 @@ play/story-22.txt 480
 play/story-27-yacht.txt 300
 play/story-27.txt 420
 play/story-30-diner.txt 300
+play/story-30-roof.txt 480
 play/story-29-quiet.txt 560
 play/story-29-loud.txt 560
 play/farm.txt 300
