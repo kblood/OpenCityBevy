@@ -23,6 +23,8 @@ FLAGS = """-m68040 -mhard-float -ffreestanding -fwrapv -fno-strict-aliasing -fno
 
 def plain(name):
     name = re.sub(r"Cs[0-9A-Za-z]{5,13}_", "", name.removeprefix("ir2c.").removeprefix("f_").replace(".", "_"))
+    # Of the blocks of functions of a type Rust gives the number, which another block before it changes.
+    name = re.sub(r"(?<=[Nn][Cv][MX])s[0-9A-Za-z]*_|(?<=v[MX])s[0-9A-Za-z]*_", "", name)
     return re.sub(r"(_llvm_\d+|_\d+|_(part|isra|constprop|cold)_\d+)+$", "", name)
 
 
@@ -53,7 +55,7 @@ def run(*args, ok=True, env=None, **more):
 
 def link(bitcode, hot_file, out, jobs):
     llvm, gcc, ld = Path(os.environ["AMIGA_LLVM_BIN"]), os.environ["AMIGA_GCC"], os.environ["AMIGA_LD"]
-    begun, names = time.time(), set(Path(hot_file).read_text("utf8").split())
+    begun, names = time.time(), {plain(n) for n in Path(hot_file).read_text("utf8").split()}
     fast = lambda name: plain(name) in names or DRAWING.search(name)
     tell = lambda what: print(f"{time.time() - begun:5.0f} s  {what}", flush=True)
     work = Path(f"{out}.tune")
