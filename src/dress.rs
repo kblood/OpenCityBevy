@@ -19,7 +19,7 @@ use std::{
 
 /// Faces of small things added to one chunk, at most. Awnings and machines on roofs come on top: they are solid, so none may be left
 /// out, and there is one a window and seven a roof at most.
-const FACES: usize = 640;
+const FACES: usize = 768;
 /// The export's colour of the city's flat roofs.
 const FLAT_ROOF: u32 = 0xa9a69d;
 const WHITE: u32 = 0xffffff;
@@ -89,6 +89,17 @@ impl Wall {
 }
 /// Left, right, low and high edge on a wall, as [`Wall::at`] counts.
 type Spot = [f32; 4];
+
+/// Takes a place on a wall, if it is on it and nothing else is there.
+fn take(w: &Wall, taken: &mut Vec<Spot>, spot: Spot) -> bool {
+    let edge = w.long / 2.0;
+    let ok = spot[0] > -edge + 0.1 && spot[1] < edge - 0.1 && spot[3] < w.high - 0.05;
+    let ok = ok && taken.iter().all(|t| spot[1] + 0.1 < t[0] || t[1] + 0.1 < spot[0] || spot[3] < t[2] || t[3] < spot[2]);
+    if ok {
+        taken.push(spot);
+    }
+    ok
+}
 
 struct Plan<'a> {
     tile: &'a Tile,
@@ -226,16 +237,11 @@ impl<'a> Plan<'a> {
     }
 
     fn wall(&mut self, w: &Wall) {
-        let mut taken = self.taken(w, 0.9);
+        let mut held = self.taken(w, 0.9);
+        // The ground at its foot keeps nothing from standing on it: with it no door and no pipe found a place.
+        held.retain(|t| t[3] > 0.2);
         let edge = w.long / 2.0;
-        let mut take = |spot: Spot| {
-            let ok = spot[0] > -edge + 0.1 && spot[1] < edge - 0.1 && spot[3] < w.high - 0.05;
-            let ok = ok && taken.iter().all(|t| spot[1] + 0.1 < t[0] || t[1] + 0.1 < spot[0] || spot[3] < t[2] || t[3] < spot[2]);
-            if ok {
-                taken.push(spot);
-            }
-            ok
-        };
+        let mut take = |spot: Spot| take(w, &mut held, spot);
         let decal = |hex: u32| Paint::new(hex, Layer::Decal).code(DECAL);
         let street = w.foot.y < 0.6;
         let back = self.at_back(w);
@@ -344,6 +350,70 @@ impl<'a> Plan<'a> {
             if let Some(m) = self.mesh(w.foot, false, 18) {
                 m.cable(from, to, 0.12, Paint::new(0x26272a, Layer::Plain));
             }
+        }
+        if street {
+            self.gaps(w, back, &mut held);
+        }
+    }
+
+    /// Where the dice left a long stretch with nothing at the height of the eyes: doors, pipes to the ground, grilles, cupboards for
+    /// wires, posters.
+    fn gaps(&mut self, w: &Wall, back: bool, held: &mut Vec<Spot>) {
+        let decal = |hex: u32| Paint::new(hex, Layer::Decal).code(DECAL);
+        let steel = Paint::new(0x5d6266, Layer::Plain);
+        let edge = w.long / 2.0;
+        let mut low: Vec<[f32; 2]> = held.iter().filter(|t| t[2] < 1.8 && t[3] > 0.9).map(|t| [t[0], t[1]]).collect();
+        low.push([edge, edge]);
+        low.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        let (mut from, mut n) = (-edge, 0);
+        for [left, right] in low {
+            let gap = left.min(edge) - from;
+            let count = if gap > 6.0 { (gap / 5.0) as i32 } else { 0 };
+            for i in 0..count {
+                let roll = move |k: i32| w.roll(400 + n * 8 + k);
+                n += 1;
+                let s = from + (i as f32 + 0.5) * gap / count as f32 + roll(1) - 0.5;
+                let kind = roll(0);
+                if kind < 0.22 && take(w, held, [s - 0.6, s + 0.6, 0.0, 2.5]) {
+                    let hex = [0xffffff, 0xd8b0a0, 0xb0c4d8, 0xb8d0b0][(roll(2) * 3.99) as usize];
+                    self.stick(w, [s - 0.55, s + 0.55, 0.0, 2.15], 0.02, cell_uvs(cell::DOOR), decal(hex), false);
+                    self.boxed(w, [s, 2.4, 0.25], [0.65, 0.03, 0.25], 0x1c, steel);
+                    continue;
+                }
+                let top = 2.6 + 0.6 * roll(2);
+                if back && (0.22..0.42).contains(&kind) && take(w, held, [s - 0.3, s + 0.3, 0.0, top + 0.1]) {
+                    // It comes out of the wall and goes down.
+                    let pipe = Paint::new([0x7d7a72, 0x6f4f3c][(roll(4) * 1.99) as usize], Layer::Plain);
+                    self.boxed(w, [s, top / 2.0, 0.08], [0.055, top / 2.0, 0.055], 0x13, pipe);
+                    self.boxed(w, [s, top, 0.075], [0.08, 0.08, 0.075], 0x1f, pipe);
+                    self.stick(w, [s - 0.3, s + 0.3, 0.0, 0.6], 0.013, cell_uvs(cell::RUST), decal(WHITE), false);
+                    continue;
+                }
+                if (0.42..0.60).contains(&kind) && take(w, held, [s - 0.65, s + 0.65, 0.2, 1.75]) {
+                    self.stick(w, [s - 0.55, s + 0.55, 0.2, 0.9], 0.012, cell_uvs(cell::STREAK), decal(WHITE), false);
+                    self.stick(w, [s - 0.6, s + 0.6, 0.85, 1.65], 0.02, cell_uvs(cell::GRILLE), decal(WHITE), false);
+                    self.boxed(w, [s, 1.69, 0.04], [0.65, 0.04, 0.05], 0x14, steel);
+                    continue;
+                }
+                if back && (0.60..0.78).contains(&kind) && take(w, held, [s - 0.45, s + 0.45, 0.0, 1.85]) {
+                    let hex = [0x8b9094, 0x6f8578, 0x9a9484][(roll(2) * 2.99) as usize];
+                    self.boxed(w, [s, 0.85, 0.12], [0.42, 0.8, 0.12], 0x17, Paint::new(hex, Layer::Plain));
+                    self.stick(w, [s - 0.01, s + 0.01, 0.1, 1.6], 0.245, [Vec2::ZERO; 4], steel, false);
+                    self.stick(w, [s - 0.3, s - 0.1, 1.2, 1.4], 0.245, [Vec2::ZERO; 4], Paint::new(0xd9b13c, Layer::Plain), false);
+                    continue;
+                }
+                let (first, posters) = ((roll(3) * 15.99) as usize, 1 + (roll(4) * 2.99) as usize);
+                for k in 0..posters {
+                    let left = s + (k as f32 - posters as f32 / 2.0) * 1.2;
+                    let y = 0.85 + 0.12 * roll(5 + k as i32);
+                    let spot = [left, left + 1.08, y, y + 1.55];
+                    if take(w, held, spot) {
+                        let uvs = cell_uvs((first + k / 2 * 5) % 16);
+                        self.stick(w, spot, 0.02, uvs, Paint::new(WHITE, Layer::Poster).code(DECAL), false);
+                    }
+                }
+            }
+            from = from.max(right);
         }
     }
 
@@ -969,6 +1039,41 @@ mod tests {
             all += faces;
         }
         assert!(all > 180, "{all}");
+    }
+
+    #[test]
+    fn doors_and_pipes_stand_on_the_ground_and_no_long_stretch_is_left_bare() {
+        // A hall of 56 m with the slab of its block under it, as in the export; away from the street and at it.
+        let (mut doors, mut longest) = (0, 0.0_f32);
+        for (x, road) in (30..50).flat_map(|x| [(x as f32, false), (x as f32, true)]) {
+            let mut tile = tile();
+            tile.boxes[0] = boxed([x, 2.91, 29.85], [56.0, 5.5, 0.3], 0xc8b69a, 0);
+            tile.boxes[2] = boxed([x, 20.0, 15.0], [56.0, 0.4, 29.0], FLAT_ROOF, 0);
+            tile.boxes.push(boxed([x, 0.07, 20.0], [64.0, 0.21, 40.0], 0x3a4044, -1));
+            tile.roads.retain(|_| road);
+            let mut parts = Parts::default();
+            let mut plan = Plan::new(&tile, Some(&mut parts));
+            let w = plan.walls()[0];
+            plan.wall(&w);
+            let faces: Vec<_> = parts.values().flatten().flat_map(|b| b.faces().collect::<Vec<_>>()).collect();
+            let mut at_eye = vec![[x + 28.0; 2]];
+            for f in &faces {
+                let of = |k: usize| f.0.iter().map(move |p| p[k]);
+                let (low, top) = (of(1).fold(f32::MAX, f32::min), of(1).fold(f32::MIN, f32::max));
+                doors += (low < 0.17 && top > 2.2) as usize;
+                if low < 1.9 && top > 1.1 {
+                    at_eye.push([of(0).fold(f32::MAX, f32::min), of(0).fold(f32::MIN, f32::max)]);
+                }
+            }
+            at_eye.sort_by(|a, b| a[0].total_cmp(&b[0]));
+            let mut from = x - 28.0;
+            for [left, right] in at_eye {
+                longest = longest.max(left - from);
+                from = from.max(right);
+            }
+        }
+        assert!(doors > 80, "{doors} faces of doors and pipes reach the ground");
+        assert!(longest < 9.5, "{longest} m of a wall with nothing on it");
     }
 
     #[test]

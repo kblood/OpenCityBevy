@@ -79,6 +79,17 @@ impl Lot {
         };
         [self.x + u, self.z + v]
     }
+    /// How far a place lies to the right of the middle of the front, where the gate is, and how far before the front.
+    pub fn before(&self, [x, z]: [f32; 2]) -> [f32; 2] {
+        let (x, z) = (x - self.x, z - self.z);
+        let [u, v] = match self.turn % 4 {
+            0 => [x, z],
+            1 => [-z, x],
+            2 => [-x, -z],
+            _ => [z, -x],
+        };
+        [u, -v - self.deep / 2.0]
+    }
     fn yaw(&self) -> f32 {
         self.turn as f32 * FRAC_PI_2
     }
@@ -135,7 +146,7 @@ const BAY_LONG: f32 = 5.0;
 /// park in the city are 5.6 m, and stand a little askew.
 const OUTER: f32 = 3.6;
 const INNER: f32 = 3.1;
-const GATE: f32 = 6.0;
+pub const GATE: f32 = 6.0;
 
 /// A stretch of bays beside each other: their middle line, from where to where, and the way their cars look.
 struct Row {
@@ -1080,6 +1091,15 @@ mod tests {
 
     /// The longest and widest car that parks, 1.95 by 5.6 m, 0.12 m aside and 0.05 askew as `oc_economy::parking::plan` may put it,
     /// stands in every bay and touches nothing.
+    #[test]
+    fn one_knows_what_lies_before_a_gate() {
+        for turn in 0..4 {
+            let lot = Lot { kind: Cars, x: 241.0, z: 219.0, wide: 38.0, deep: 33.0, turn, drive: 0.8 };
+            let [aside, out] = lot.before(lot.at(2.5, -16.5 - 5.0));
+            assert!((aside - 2.5).abs() < 1e-3 && (out - 5.0).abs() < 1e-3, "{turn}: {aside} {out}");
+        }
+    }
+
     #[test]
     fn cars_fit_their_bays() {
         for lot in lots().into_iter().filter(|l| l.kind == Cars) {
