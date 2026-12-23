@@ -512,10 +512,47 @@ fn there_are_never_more_than_one_of_each() {
         g.run(3.0);
         let units = g.units();
         for need in Need::ALL {
-            assert!(units.iter().filter(|u| u.0 == need && u.1 != Duty::Lost).count() <= 1, "{units:?}");
+            let count = |home: bool| units.iter().filter(|u| u.0 == need && u.1 != Duty::Lost && (u.1 == Duty::Leave) == home).count();
+            assert!(count(false) <= 1 && count(true) <= 2, "{units:?}");
         }
     }
     assert!(!g.units().is_empty());
+}
+
+/// The next one was only sent when the last was out of sight: 59 s after the call.
+#[test]
+fn an_ambulance_that_only_drives_home_holds_no_other_up() {
+    let mut g = Game::new();
+    g.body(Role::Civilian, 12.0, -93.0);
+    g.put(Role::Civilian, 22.0, -90.0);
+    assert!(g.until(60.0, both_kneel), "{:?}", g.units());
+    assert!(g.until(60.0, |g| g.units()[0].1 == Duty::Leave), "{:?}", g.units());
+    g.body(Role::Civilian, 12.0, -90.0);
+    // The player stays near the first, so that it does not vanish.
+    let follow = |g: &mut Game| {
+        let first = g.units().iter().find(|u| u.1 == Duty::Leave).map(|u| u.2).expect("it vanished before the player's eyes");
+        let me = g.me;
+        g.app.world_mut().get_mut::<Body>(me).unwrap().at = Vec3::new(first.x, 0.0, first.y + 25.0);
+        g.units().iter().any(|u| u.1 == Duty::Go)
+    };
+    assert!(!g.until(12.0, follow), "a pause there is: {:?}", g.units());
+    assert!(g.until(12.0, follow), "{:?}", g.units());
+}
+
+/// A car stood right beside the passenger's door: the medic never got there, and the ambulance waited its full 22 s.
+#[test]
+fn a_medic_gets_in_on_the_other_side_when_a_car_stands_beside_the_door() {
+    let mut g = Game::new();
+    g.body(Role::Civilian, 12.0, -89.0);
+    g.put(Role::Civilian, 22.0, -90.0);
+    assert!(g.until(60.0, both_kneel), "{:?}", g.units());
+    let world = g.app.world_mut();
+    let van = *world.query_filtered::<&Body, With<Unit>>().single(world).unwrap();
+    let car = flat(van.at) + crate::right(van.yaw) * 2.35 + crate::ahead(van.yaw) * 1.75;
+    g.parked(VEHICLES, car.x, car.y, 1.0);
+    assert!(g.until(60.0, |g| g.units()[0].1 == Duty::Pack), "{:?}", g.units());
+    assert!(g.until(14.0, |g| g.units()[0].1 == Duty::Leave), "{:?}", g.units());
+    assert_eq!(g.count::<Seated>(), 2, "nobody is left behind");
 }
 
 /// Three cars one behind the other from `ahead` metres before the engine, in its lane and on both sides of it. Somebody sits in each.
