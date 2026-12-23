@@ -20,6 +20,10 @@ weather snow 12
 wait 25
 shot snow-02-it-comes
 weather snow
+# Whoever stands in the picture keeps on what they wear. One look the other way, as anybody does who plays, and they have changed.
+turn 90 0.05
+wait 1
+place 250 256 270
 wait 1.5
 shot snow-03-white
 # Low: the same white ground and fewer flakes.
@@ -27,7 +31,7 @@ quality 0
 wait 0.6
 shot snow-04-low
 quality 2
-# Close by: wool and a coat, also on whoever was there before it turned cold.
+# Close by: wool and a coat.
 meet 40
 shot snow-15-passer-by
 wait 1
