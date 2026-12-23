@@ -48,7 +48,32 @@ shot snow-06-breath-2
 wait 0.8
 shot snow-06-breath-3
 
-# ---- a car leaves two tracks and slides longer than on a dry road; people who came meanwhile wear coats and hats
+# ---- five strangers who came in the cold, from close by and through the player's own eyes: coats, jackets, hoods or wool, long
+# trousers, no sun hat, and breath before one or another of them
+place 73 76 0
+set person 71.1 78.7 180
+set person 72.05 78.5 180
+set person 73 78.4 180
+set person 73.95 78.5 180
+set person 74.9 78.7 180
+tap z
+reads 3 WIDE VIEW
+tap z
+reads 3 FIRST PERSON
+turn 0 0.02
+wait 1
+shot snow-17-winter-clothes-1
+wait 0.6
+shot snow-17-winter-clothes-2
+wait 0.6
+shot snow-17-winter-clothes-3
+tap z
+reads 3 CLOSE VIEW
+tap z
+reads 3 NORMAL VIEW
+sweep
+
+# ---- a car leaves two tracks and slides longer than on a dry road; nobody in a skirt, in shorts or with a sun hat any more
 place 153 60 0
 steal parked
 stars 0
