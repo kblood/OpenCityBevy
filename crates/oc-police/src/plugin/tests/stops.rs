@@ -3,7 +3,7 @@
 use super::*;
 use crate::{
     stops::{CHANCE, Fault, fine},
-    wants::{BrokeRule, NoStops},
+    wants::{BrokeRule, NoStops, StopLine, StopLines},
 };
 use bevy::ecs::system::RunSystemOnce;
 use oc_contract::{Goal, Wallet};
@@ -77,6 +77,25 @@ fn a_driver_who_stops_pays_a_fine_and_the_officers_drive_on() {
         }
     }
     assert_eq!((aboard(&mut g, unit), duty(&g, unit), g.stars(), g.attacks), (2, Duty::Patrol, 0, 0));
+}
+
+#[test]
+fn a_patrol_waits_at_a_red_light() {
+    let (mut g, _, unit) = street(60.0, Vec2::new(-80.0, -98.0), FRAC_PI_2);
+    let light = |g: &mut Game, green| {
+        g.app.insert_resource(StopLines(vec![StopLine { at: Vec2::new(-40.0, -98.0), way: Vec2::X, green }]));
+    };
+    let at = |g: &Game| g.app.world().get::<Body>(unit).unwrap().at.x;
+    light(&mut g, false);
+    g.run(14.0);
+    // Its nose is right before the line, and stays there.
+    let stood = at(&g);
+    assert!((-45.0..-42.3).contains(&stood), "at {stood}");
+    g.run(6.0);
+    assert!((at(&g) - stood).abs() < 0.1, "from {stood} to {}", at(&g));
+    light(&mut g, true);
+    g.run(5.0);
+    assert!(at(&g) > -30.0, "at {}", at(&g));
 }
 
 #[test]

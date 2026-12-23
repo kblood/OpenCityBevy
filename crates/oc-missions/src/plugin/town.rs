@@ -27,6 +27,8 @@ pub struct Cab {
 enum Stand {
     Coming {
         since: f64,
+        /// Seconds it has not got on.
+        stood: f32,
     },
     Waiting {
         since: f64,
@@ -45,6 +47,8 @@ enum Stand {
 pub const MARK: &str = "Your map mark";
 const COMES: f64 = 120.0;
 const WAITS: f64 = 75.0;
+/// So near the meeting place, standing for so many seconds, it does not try to get any nearer.
+const NEARLY: (f32, f32) = (35.0, 12.0);
 /// So near the cab's side one can get in.
 const REACH: f32 = 4.5;
 
@@ -81,7 +85,7 @@ pub fn call(desk: &mut Desk, st: &mut Stage, hero: &Hero, n: usize) {
     desk.troupe.person(Job::Cab, NewPerson { id: "cabbie", role: Role::Story, seed, at, height: None, yaw, weapon: None }, st);
     desk.troupe.list.last_mut().expect("just made").seat = Some((cab, 0));
     st.answer(format!("{}: a cab is on its way", firm.name), false);
-    desk.cab = Some(Cab { to, name, price, meet, stage: Stand::Coming { since: st.now() } });
+    desk.cab = Some(Cab { to, name, price, meet, stage: Stand::Coming { since: st.now(), stood: 0.0 } });
 }
 
 pub fn send_away(desk: &mut Desk, st: &mut Stage) {
@@ -129,14 +133,18 @@ pub fn cab(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
     let seated = driver.is_some_and(|d| e.has_driver(st, d));
 
     match cab.stage {
-        Stand::Coming { since } => {
+        Stand::Coming { since, ref mut stood } => {
             // The player walks on: so does the meeting place.
             if hero.off(cab.meet) > 45.0
                 && let Some(spot) = map.nearest_lane(hero.at(), None)
             {
                 cab.meet = spot.at;
             }
-            let arrived = seated && e.drive(st, map, cab.meet, 1.0, true);
+            // In a queue round the corner the player walks the rest.
+            let stands = seated && at.distance(cab.meet) < NEARLY.0 && st.pose(car).is_some_and(|p| p.speed.abs() < 0.5);
+            *stood = if stands { *stood + st.dt() } else { 0.0 };
+            let nearly = *stood > NEARLY.1;
+            let arrived = seated && e.drive(st, map, cab.meet, 1.0, true) || nearly;
             st.blip("cab", at, BlipIcon::Car, true);
             if arrived {
                 cab.stage = Stand::Waiting { since: now };
