@@ -1473,17 +1473,24 @@ fn cockpit() -> Picture {
     let at = eye + WHEEL;
     let held = Wheel { middle: at, rim: 0.17, leans: WHEEL_LEANS, hold: 1.15 };
     fitted(&mut b, &wheel(oc_cockpit::Rim::Helm), Quat::from_rotation_x(WHEEL_LEANS) * Quat::from_rotation_z(-0.3), at);
-    clocks(&mut b, (Vec3::new(0.0, 0.022, 0.125), 0.038, 0.25), Style::Work, at);
+    fitted(&mut b, &oc_cockpit::post(), Quat::IDENTITY, at);
+    clocks(&mut b, oc_cockpit::HELM_DIALS, Style::Work, at);
     rides(held.hands(0.3), held.along(0.3), &mut b);
     show(&mut b, eye);
 
     let mut fly = |low: Vec3, high: Vec3, yoke: bool| {
         let mut b = Batch::default();
-        let row = [(0.11, OnDial::speed(70.0), 0.6), (0.0, OnDial::Height, 0.3), (-0.11, OnDial::Climb, 0.6)]
-            .map(|(x, face, value)| (eye + Vec3::new(x, high.y - 0.064, low.z - 0.004), face, value));
-        fitted(&mut b, &oc_cockpit::panel(eye + low, eye + high, &row.map(|r| (r.0, r.1)), 0.048), Quat::IDENTITY, Vec3::ZERO);
+        let on = |x: f32, hand: f32| (hips.x + x) * (low.z - 0.004) / (hips.z + hand - eye.z);
+        let (left, right) = if yoke { (on(0.095, 0.47), on(-0.095, 0.47)) } else { (on(0.24, 0.46), on(0.045, 0.46)) };
+        let (r, middles) = oc_cockpit::row(left.min(high.x - 0.012), right.max(low.x + 0.012), 3, 0.048);
+        let y = high.y - oc_cockpit::PANEL_TOP.0 * r - oc_cockpit::PANEL_TOP.1;
+        let faces = [(OnDial::speed(70.0), 0.6), (OnDial::Height, 0.3), (OnDial::Climb, 0.6)];
+        let row: Vec<_> =
+            middles.into_iter().zip(faces).map(|(x, (face, value))| (eye + Vec3::new(x, y, low.z - 0.004), face, value)).collect();
+        let dials: Vec<_> = row.iter().map(|d| (d.0, d.1)).collect();
+        fitted(&mut b, &oc_cockpit::panel(eye + low, eye + high, &dials, r), Quat::IDENTITY, Vec3::ZERO);
         for (at, face, value) in row {
-            fitted(&mut b, &needle(0.048), Quat::from_rotation_z(face.turn(value)), at);
+            fitted(&mut b, &needle(r), Quat::from_rotation_z(face.turn(value)), at);
         }
         if yoke {
             let at = hips + Vec3::new(0.0, 0.45, 0.47);
@@ -1491,7 +1498,7 @@ fn cockpit() -> Picture {
             fitted(&mut b, &oc_cockpit::yoke(horn), Quat::IDENTITY, at);
             rides([at + horn, at + horn * Vec3::new(-1.0, 1.0, 1.0)], [Vec3::Y; 2], &mut b);
         } else {
-            let (lever, right) = ([Vec3::new(0.26, -0.12, 0.06), Vec3::new(0.25, 0.49, 0.46)], Vec3::new(0.0, 0.50, 0.46));
+            let (lever, right) = ([Vec3::new(0.295, -0.12, 0.06), Vec3::new(0.285, 0.49, 0.46)], Vec3::new(0.0, 0.50, 0.46));
             let ways = [lever[1] - lever[0], right - Vec3::new(0.0, 0.17, 0.36)].map(Vec3::normalize);
             for (at, way) in [lever[1], right].into_iter().zip(ways) {
                 fitted(&mut b, &oc_cockpit::stick(0.055), Quat::from_rotation_arc(Vec3::Y, way), hips + at);
@@ -1500,8 +1507,9 @@ fn cockpit() -> Picture {
         }
         show(&mut b, eye);
     };
-    fly(Vec3::new(-0.40, -0.36, 0.72), Vec3::new(0.30, -0.20, 0.86), false);
-    fly(Vec3::new(-0.72, -0.38, 0.66), Vec3::new(0.30, -0.19, 0.78), true);
+    // Those of the small helicopter and of the high-wing plane.
+    fly(Vec3::new(0.04, -0.437, 0.57), Vec3::new(0.60, -0.277, 0.745), false);
+    fly(Vec3::new(-0.62, -0.457, 0.50), Vec3::new(0.10, -0.255, 0.605), true);
     sheet
 }
 

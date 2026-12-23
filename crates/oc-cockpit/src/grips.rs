@@ -16,8 +16,11 @@ const GRIP: f32 = 0.014;
 
 /// How the bar goes down between the hands: its lowest part, from the middle of both grips.
 pub const BAR_DIPS: Vec3 = Vec3::new(0.0, -0.048, 0.030);
-/// The dials of a motorcycle, from the same middle: where they are, how large, and how they lean.
-pub const BAR_DIALS: (Vec3, f32, f32) = (Vec3::new(0.0, -0.046, 0.060), 0.029, 0.5);
+/// The dials of a motorcycle, from the same middle: where they are, how large, and how they lean. They stand on the lowest part of the
+/// bar, over the lines that are spoken.
+pub const BAR_DIALS: (Vec3, f32, f32) = (Vec3::new(0.0, -0.004, 0.060), 0.029, 0.5);
+/// The same for whoever stands or sits at the wheel of a boat, from its middle: right under the rim, as in a car.
+pub const HELM_DIALS: (Vec3, f32, f32) = (Vec3::new(0.0, 0.057, 0.125), 0.038, 0.25);
 
 /// The bar of a bike or a jet ski, with a grip and a lever for each hand. With an engine there are switches too.
 pub fn bar(engine: bool) -> Parts {
@@ -38,12 +41,23 @@ pub fn bar(engine: bool) -> Parts {
         p.rod(to(inner), to(outer), 0.0052, 5, STEEL);
         p.rod(to(Vec3::X * 0.152), to(inner), 0.008, 5, BLACK);
         if engine {
+            // The dials stand on the bar.
+            let foot = Vec3::new(0.030, BAR_DIPS.y, BAR_DIPS.z);
+            p.rod(to(foot), to(Vec3::new(foot.x, BAR_DIALS.0.y - BAR_DIALS.1 * 0.9, BAR_DIALS.0.z)), 0.007, 5, BLACK);
             let (a, b) = (to(Vec3::new(0.128, -0.018, -0.018)), to(Vec3::new(0.156, 0.016, 0.014)));
             p.wedge(a, b, 0.004, BLACK);
             let lamp = if side > 0.0 { 0xe0a030 } else { 0xc84a34 };
             p.plate(to(Vec3::new(0.142, 0.003, -0.0185)), 0.010, 0.007, lamp, true);
         }
     }
+    p
+}
+
+/// What the dials of a boat stand on, from the middle of its wheel.
+pub fn post() -> Parts {
+    let mut p = Parts::default();
+    let top = HELM_DIALS.0 - Vec3::Y * HELM_DIALS.1;
+    p.rod(top - Vec3::Y * 0.16, top + Vec3::Z * 0.012, 0.018, 6, BLACK);
     p
 }
 
@@ -80,6 +94,9 @@ pub fn yoke(horn: Vec3) -> Parts {
     p
 }
 
+/// How far under the lid of a panel the middle of its dials is, for each metre of their half and besides.
+pub const PANEL_TOP: (f32, f32) = (1.225, 0.005);
+
 /// The instruments of an aircraft between two corners: a box with a lid against the sun, dials and a row of lamps and switches below
 /// them. `dials` are the places from left to right, each a half `r` and what it tells, all in one row.
 pub fn panel(low: Vec3, high: Vec3, dials: &[(Vec3, Face)], r: f32) -> Parts {
@@ -92,7 +109,7 @@ pub fn panel(low: Vec3, high: Vec3, dials: &[(Vec3, Face)], r: f32) -> Parts {
     if let (Some((first, _)), Some((last, _))) = (dials.first(), dials.last()) {
         // A darker plate behind them, with a screw at each of its corners.
         let (middle, wide) = ((first.x + last.x) / 2.0, (first.x - last.x).abs() + r * 2.7);
-        p.plate(Vec3::new(middle, first.y, z), wide, r * 2.45, 0x2c2e34, false);
+        p.plate(Vec3::new(middle, first.y, z), wide, r * PANEL_TOP.0 * 2.0, 0x2c2e34, false);
         for (x, y) in [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)] {
             p.disc(Vec3::new(middle + x * (wide / 2.0 - 0.007), first.y + y * r * 1.10, z - 0.001), 0.0032, 6, tone.lip, false);
         }

@@ -194,6 +194,11 @@ pub struct MapGround {
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct Swims(pub bool);
 
+/// The player looks out of a vehicle with their own eyes, or from the back of a horse. **Core** writes it: hints and bars then stand
+/// lower, clear of the dials.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct LooksOut(pub bool);
+
 /// The instruments of whatever the player flies, or of the parachute over them. **Core** passes them on from the aircraft (`FlightNow`).
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct Flight(pub Option<Instruments>);

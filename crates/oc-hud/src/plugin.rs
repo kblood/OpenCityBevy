@@ -65,6 +65,7 @@ impl Plugin for HudPlugin {
             .init_resource::<OnPad>()
             .init_resource::<Marker>()
             .init_resource::<Swims>()
+            .init_resource::<LooksOut>()
             .init_resource::<Record>()
             .init_resource::<Wheel>()
             .init_resource::<Scope>()
@@ -1070,6 +1071,7 @@ struct Around<'w, 's> {
     book: Res<'w, SaveBook>,
     pad: Res<'w, OnPad>,
     swims: Res<'w, Swims>,
+    looks_out: Res<'w, LooksOut>,
     lines: Res<'w, MapLines>,
     grounds: Res<'w, MapGrounds>,
     wheel: Res<'w, Wheel>,
@@ -1524,6 +1526,7 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
         }),
         prompt,
         line: hud.feed.first_line(),
+        low: game.looks_out.0,
         dash: car.map(|((b, v, gear, off_road), _)| Dash {
             speed: (speed * 3.6).round() as u32,
             gear: if off_road { ' ' } else { gear_letter(gear.map_or_else(|| guess_gear(flat(b.velocity).dot(face)), |g| g.0)) },

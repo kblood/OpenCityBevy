@@ -40,6 +40,20 @@ fn a_speedometer_goes_a_little_over_the_top_speed() {
     }
 }
 
+/// Rings and all, whatever the room is, and no larger than they may be where there is much of it.
+#[test]
+fn a_row_of_dials_stays_in_its_place() {
+    for count in [2, 3] {
+        for (left, right) in [(0.21, 0.05), (0.02, -0.25), (0.9, -0.9)] {
+            let (r, at) = row(left, right, count, 0.048);
+            assert!(at.len() == count && r > 0.02 && r <= 0.048);
+            assert!(at[0] + r * 1.07 < left + 1e-5 && at[count - 1] - r * 1.07 > right - 1e-5, "{at:?}, half {r}");
+            assert!(at.windows(2).all(|m| m[0] - m[1] > r * 2.2) && (at[0] + at[count - 1] - left - right).abs() < 1e-5);
+        }
+    }
+    assert_eq!(row(0.9, -0.9, 3, 0.048).0, 0.048);
+}
+
 /// Whoever sits before it sees the front of the dials, and nothing of the dashboard is before them.
 #[test]
 fn the_dials_are_in_sight() {

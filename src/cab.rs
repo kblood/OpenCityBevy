@@ -321,15 +321,20 @@ fn inside(model: &Model, skin: usize) -> Option<Fit> {
             fit.block(Vec3::new(-wide, lift, back.z - 0.27), Vec3::new(wide, lift + 0.46, back.z - 0.14), 0x403e42, 0x403e42);
         }
     }
-    // The mirror hangs right under the front edge of the roof as the driver sees it: not over the traffic lights and not out of sight.
-    let ahead = 0.6;
-    let y = ((frame.roof.y - 0.025 - eye.y) * ahead / (frame.roof.z - eye.z)).clamp(0.213, 0.245);
-    fit.add(&mirror(Vec3::new(0.0, eye.y + y, eye.z + ahead), MIRROR.x, MIRROR.y));
+    fit.add(&mirror(mirror_at(eye, &frame), MIRROR.x, MIRROR.y));
     Some(fit)
 }
 
 /// The mirror inside: its width and height.
 const MIRROR: Vec2 = Vec2::new(0.17, 0.045);
+
+/// It hangs right under the front edge of the roof as the driver sees it: not over the traffic lights and not out of sight. In a wide
+/// cabin, whose middle is not in the picture, it is nearer to the driver.
+fn mirror_at(eye: Vec3, frame: &Frame) -> Vec3 {
+    let ahead = 0.6;
+    let y = ((frame.roof.y - 0.025 - eye.y) * ahead / (frame.roof.z - eye.z)).clamp(0.213, 0.245);
+    Vec3::new((eye.x - 0.45).max(0.0), eye.y + y, eye.z + ahead)
+}
 
 /// What kind of dashboard and wheel it has.
 fn style(id: &str) -> Style {
@@ -719,6 +724,11 @@ mod tests {
             };
             let (all, skin) = (fit.0.triangles(), model.vertices.len() / 3);
             assert!(all >= 8 && all < skin + 900, "{}: {all} triangles for {skin}", model.id);
+            // All of the mirror is in the picture of whoever looks ahead, which is 16:9 and 60 degrees high.
+            let eye = eye(&model, 0).unwrap();
+            let to = mirror_at(eye, &frame(&model, eye)) - eye;
+            let half = to.z * 30f32.to_radians().tan();
+            assert!(to.x.abs() + MIRROR.x / 2.0 < half * 16.0 / 9.0 && to.y < half - to.z * crate::game::RESTS, "{}: {to}", model.id);
         }
         assert!(Rim::ALL.into_iter().all(|rim| wheel_mesh(rim).1.half_extents.x < 0.2));
     }

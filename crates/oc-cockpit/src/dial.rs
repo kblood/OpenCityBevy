@@ -167,6 +167,18 @@ pub fn needle(r: f32) -> Parts {
     p
 }
 
+/// So far a ring goes out from the middle of its dial, and so far apart two dials of a row are, both for each metre of its half.
+const RING: f32 = 1.07;
+const APART: f32 = 2.3;
+
+/// A row of dials between two places on a panel, `left` and `right`, as large as they fit there but no larger than `most`: the half of
+/// one, and where their middles are, from left to right.
+pub fn row(left: f32, right: f32, count: usize, most: f32) -> (f32, Vec<f32>) {
+    let gaps = count as f32 - 1.0;
+    let r = ((left - right) / (gaps * APART + 2.0 * RING)).min(most);
+    (r, (0..count).map(|i| (left + right) / 2.0 + (gaps / 2.0 - i as f32) * APART * r).collect())
+}
+
 /// Two dials in a box of their own, speed on the left: for boats, and on the bar of a motorcycle. It leans back to whoever looks down
 /// on it. Also gives where the middles of the two are, for the needles, and how they are turned.
 pub fn pod(at: Vec3, r: f32, leans: f32, faces: [Face; 2], style: Style) -> (Parts, [Vec3; 2], Quat) {

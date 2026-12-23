@@ -284,6 +284,13 @@ streets by themselves; it has no numbers from before this round.
 - `scripts/play/car-cockpit.txt` and `first-person.txt` show them, `cockpit-cost.txt` measures: the same place from the seat and over the bonnet,
   where nothing of all this is drawn, twice in turn on a Radeon RX 7900 XTX. The whole inside of the Linden with the player's arms and hands
   takes 0.027 ms on the card by day and 0.022 by night on High, and 0.023 on Low. Outside first person there is nothing of it.
+- **Dials where they are seen.** In an aircraft they fill what the pilot sees of the panel between their hands (`clocks` in
+  `src/cab/deck.rs`), so none is behind a hand while the sticks are at rest. On motorcycles, the jet ski and boats they end above two
+  spoken lines. In cabins so wide that their middle is out of the picture the mirror hangs nearer to the driver.
+- **Hints clear of the dials.** While the player looks out of a vehicle, or from a horse, a hint such as `F  GET OFF` and a bar such as the
+  one for filling up stand at the lower edge of the picture, or right on top of the words that somebody speaks just then (`Places::words` in
+  `crates/oc-hud/src/view.rs`), side by side when both are there. On foot and in the other views nothing moved. What still lies on the lower
+  part of the dials: a hint on top of three or four spoken lines, a bar on top of a long hint, and with large letters a hint on top of two.
 - **Left over from the bodies:** the drawn cars say too where their plate is (`tools/lib/plate.mjs`), so a bought one covers it on the taxi, the
   police saloon and the fire engine. The Harrow and the Brannock had two plates painted over each other, and the Harrow two tail lamps
   a side. The dark strip under the Mote's bumper is one straight line to the wheel.
