@@ -204,7 +204,13 @@ struct Mounted {
 struct Mount;
 
 /// `ship_skin` is the helicopter's place in the texture array, that of a vehicle is its place in the fleet.
-pub fn read(assets: &Path, fleet: &[Model], ship_skin: usize, mut add: impl FnMut((Mesh, Aabb)) -> Drawn) -> Result<Kit, String> {
+pub fn read(
+    assets: &Path,
+    fleet: &[Model],
+    ship_skin: usize,
+    sheer: &Handle<Retro>,
+    mut add: impl FnMut((Mesh, Aabb)) -> Drawn,
+) -> Result<Kit, String> {
     let folder = assets.join("army");
     let mut guns = Vec::new();
     for kind in [Kind::Scout, Kind::Tracked] {
@@ -224,7 +230,7 @@ pub fn read(assets: &Path, fleet: &[Model], ship_skin: usize, mut add: impl FnMu
             "rotor_blur" => Turns::Blur,
             _ => Turns::Never,
         };
-        (add(p.mesh(ship_skin)), Vec3::from(p.pivot), Vec3::from(p.axis), turns)
+        (p.drawn(ship_skin, sheer, &mut add), Vec3::from(p.pivot), Vec3::from(p.axis), turns)
     });
     let ship = ship.collect();
     Ok(Kit { guns, ship })
@@ -324,7 +330,8 @@ mod tests {
         let fleet: Vec<Model> = ARMY.iter().map(|id| Model::read(&car_file(&assets, id, "json")).unwrap()).collect();
         let blank = || (Mesh3d::default(), MeshMaterial3d::default(), Aabb::default(), bevy::camera::visibility::NoAutoAabb);
         let mut meshes = 0;
-        let kit = read(&assets, &fleet, 0, |(mesh, bounds)| {
+        let sheer = Assets::<Retro>::default().reserve_handle();
+        let kit = read(&assets, &fleet, 0, &sheer, |(mesh, bounds)| {
             assert!(mesh.count_vertices() > 0);
             // About its own pivot: nothing hangs far below it, as it did when the pivot was taken off twice.
             assert!(bounds.center.y - bounds.half_extents.y > -1.0, "{bounds:?}");
@@ -333,6 +340,8 @@ mod tests {
         });
         let kit = kit.unwrap();
         assert_eq!((meshes, kit.ship.len()), (10, 6));
+        // One sees through its glass and its turning blades, and through nothing else.
+        assert_eq!(kit.ship.iter().filter(|part| part.0.1.0 == sheer).count(), 2);
         for (kind, [turret, gun]) in &kit.guns {
             let facts = kind.facts().turret.unwrap();
             assert_eq!((turret.1, gun.1), (facts.turret, facts.gun));

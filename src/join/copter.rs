@@ -7,7 +7,7 @@ use crate::{
     look::*,
     stage::{Drawn, Stage},
 };
-use bevy::{mesh::MeshTag, prelude::*};
+use bevy::{camera::primitives::Aabb, mesh::MeshTag, prelude::*};
 use oc_air::shape::Swept;
 use oc_contract::{Body, Clock, Town};
 use oc_police::{
@@ -46,7 +46,7 @@ impl Part {
         Ok(file.parts)
     }
     /// Its mesh about its pivot, with a skin of the texture array.
-    pub fn mesh(&self, skin: usize) -> (Mesh, bevy::camera::primitives::Aabb) {
+    pub fn mesh(&self, skin: usize) -> (Mesh, Aabb) {
         let mut b = Builder::default();
         let code = if self.name == "glass" { PANE } else { CAR };
         let paint = Paint { colour: [255; 3], code, layer: Layer::Cars as u8 + skin as u8 };
@@ -66,6 +66,14 @@ impl Part {
         }
         b.finish()
     }
+    /// The same, ready to be put on something: glass and turning blades wear what the card blends.
+    pub fn drawn(&self, skin: usize, sheer: &Handle<Retro>, add: &mut impl FnMut((Mesh, Aabb)) -> Drawn) -> Drawn {
+        let mut drawn = add(self.mesh(skin));
+        if ["glass", "rotor_blur"].contains(&self.name.as_str()) {
+            drawn.1 = MeshMaterial3d(sheer.clone());
+        }
+        drawn
+    }
 }
 #[derive(Deserialize)]
 struct File {
@@ -84,11 +92,7 @@ pub struct Turning {
     turns: Option<bool>,
 }
 
-pub fn read(
-    assets: &Path,
-    first_skin: usize,
-    mut add: impl FnMut((Mesh, bevy::camera::primitives::Aabb)) -> Drawn,
-) -> Result<Copter, String> {
+pub fn read(assets: &Path, first_skin: usize, sheer: &Handle<Retro>, mut add: impl FnMut((Mesh, Aabb)) -> Drawn) -> Result<Copter, String> {
     let path = assets.join(format!("aircraft/{HELICOPTER_MODEL}.json"));
     let skin = AIRCRAFT.iter().position(|a| *a == HELICOPTER_MODEL).unwrap_or(0) + first_skin;
     let parts = Part::read(&path)?.into_iter().map(|p| {
@@ -97,7 +101,7 @@ pub fn read(
             "main_rotor" | "tail_rotor" => Some(false),
             _ => None,
         };
-        (add(p.mesh(skin)), Turning { pivot: Vec3::from(p.pivot), axis: Vec3::from(p.axis), turns })
+        (p.drawn(skin, sheer, &mut add), Turning { pivot: Vec3::from(p.pivot), axis: Vec3::from(p.axis), turns })
     });
     Ok(Copter(parts.collect()))
 }

@@ -294,7 +294,7 @@ fn setup(
     commands.spawn((add(citymesh::surroundings()), NoFrustumCulling));
 
     let models = &fleet.models;
-    match copter::read(&at.0, models.len(), &mut add) {
+    match copter::read(&at.0, models.len(), &sheer, &mut add) {
         Ok(copter) => commands.insert_resource(copter),
         Err(e) => {
             error!("{e}");
@@ -302,7 +302,7 @@ fn setup(
         }
     }
     commands.insert_resource(Skins { first: Layer::Cars as u8 + models.len() as u8 });
-    match army::read(&at.0, models, models.len() + AIRCRAFT.len(), &mut add) {
+    match army::read(&at.0, models, models.len() + AIRCRAFT.len(), &sheer, &mut add) {
         Ok(army) => commands.insert_resource(army),
         Err(e) => {
             error!("{e}");
@@ -397,9 +397,10 @@ fn show_loading(game: Res<Game>, loader: Res<Loader>, shaders: Option<Res<Shader
 type Naked = (Or<(With<FigureMesh>, With<AirMesh>)>, Without<MeshMaterial3d<Retro>>);
 
 /// The crowd and the player are two meshes that the figures fill; they and the aircraft wear the city's material.
-fn clothe(mut commands: Commands, stage: Res<Stage>, figures: Query<Entity, Naked>) {
-    for e in &figures {
-        commands.entity(e).try_insert(MeshMaterial3d(stage.retro.clone()));
+fn clothe(mut commands: Commands, stage: Res<Stage>, figures: Query<(Entity, Option<&AirMesh>), Naked>) {
+    for (e, air) in &figures {
+        let material = if air.is_some_and(|a| a.sheer) { &stage.sheer } else { &stage.retro };
+        commands.entity(e).try_insert(MeshMaterial3d(material.clone()));
     }
 }
 

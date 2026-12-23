@@ -308,6 +308,11 @@ fn poured(bright: f32) -> f32 {
     return pow(clamp(bright, 0.0, 1.0), 1.6);
 }
 
+// Whether nothing of a sheer thing is drawn here, of which that share is seen: glass and turning blades.
+fn left_out(share: f32, threshold: f32) -> bool {
+    return select(threshold > share, share <= 0.0, BLENDED);
+}
+
 // Half the width of the light under a street lamp, from the bulb (0) to the ground (1).
 fn cone_width(down: f32) -> f32 {
     return mix(0.16, 2.5, down);
@@ -751,15 +756,22 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         base *= 1.55 - 1.1 * tuft;
         n = normalize(n + vec3<f32>(0.0, (0.5 - tuft) * 1.6, 0.0));
     }
-    // Who sits right behind it looks through it, and not at a grid; so it is with the blades below.
-    if (in.code == PANE && threshold > 0.5 * smoothstep(1.0, 3.5, distance)) { discard; }
+    // How much of what lies behind it a sheer thing hides. Who sits right behind glass looks through it, and not at a grid; so it is with
+    // the blades below. The flatter one looks at glass, the more of the sky is in it and the less of what is inside.
+    var hides = 1.0;
+    if (in.code == PANE) {
+        hides = 0.5 * smoothstep(1.0, 3.5, distance);
+        if (BLENDED) { hides *= 1.0 + 0.7 * pow(1.0 - abs(dot(n, eye)), 3.0); }
+        if (left_out(hides, threshold)) { discard; }
+    }
     if (in.code == DISC) {
         // Turning blades: mostly air, a little more of it to the outside, and two faint arms that go round. Texture coordinates run
         // from -1 to 1 across, the colour says where on the skin the tip of a blade is, the tag how fast it turns.
         let r = length(in.uv);
         let arms = in.uv.x * in.uv.y / max(r * r, 0.01);
         let there = f32(in.tag & 255u) / 255.0 * smoothstep(1.0, 8.0, distance);
-        if (r > 1.0 || threshold > there * (0.30 - 0.13 * r + 0.16 * arms)) { discard; }
+        hides = select(there * (0.30 - 0.13 * r + 0.16 * arms), 0.0, r > 1.0);
+        if (left_out(hides, threshold)) { discard; }
         let tip = textureSampleLevel(skins, skins_sampler, in.colour.rg, in.layer, 0.0).rgb;
         base = mix(vec3<f32>(0.24, 0.25, 0.27), tip, 0.6 * step(0.955, r));
     } else if (in.code == CAR || in.code == PANE || in.code == COAT) {
@@ -988,6 +1000,7 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     var fog = select(fog_at(distance), 0.0, indoors);
     fog *= 1.0 - 0.28 * smoothstep(8.0, 60.0, in.world.y) * (1.0 - fog);
     let out = finish(mix(c, far_air(eye), mix(fog, fog * fog, glow)), threshold);
+    if (BLENDED) { return vec4<f32>(out.rgb, hides); }
     if (look.wet.w > 0.5) {
         let thing = (in.tag & TAG_TINT) != 0u || in.code == CAR || in.code == COAT || in.code == PANE;
         return vec4<f32>(out.rgb, edge_id(n, distance, thing, in.layer == LEAF));
