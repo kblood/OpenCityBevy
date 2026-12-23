@@ -12,6 +12,8 @@ fn store() -> MutexGuard<'static, Store> {
 
 /// What the player keeps lies under this folder. It goes to the browser's storage too.
 const KEPT: &str = "save";
+/// What is written into this folder is for the player's own use, outside the game: the browser hands it over as a download.
+const GIVEN: &str = "/pictures/";
 
 /// What the page does for the game, and what it tells it.
 pub mod page {
@@ -26,6 +28,12 @@ pub mod page {
         /// Writes one of the player's files into the browser's storage; without bytes it is taken out.
         #[wasm_bindgen(js_namespace = opencity)]
         pub(super) fn keep(name: &str, bytes: Option<&[u8]>);
+        /// What became of that: nothing while the browser is at it, no text if it is stored, otherwise why it is not.
+        #[wasm_bindgen(js_namespace = opencity)]
+        pub(super) fn kept(name: &str) -> Option<String>;
+        /// Gives the player a file as a download.
+        #[wasm_bindgen(js_namespace = opencity)]
+        pub(super) fn give(name: &str, bytes: &[u8]);
         /// The game's arguments.
         #[wasm_bindgen(js_namespace = opencity)]
         pub(super) fn arguments() -> Vec<String>;
@@ -115,6 +123,7 @@ pub mod page {
 pub mod fs {
     use super::*;
     use std::{
+        cell::Cell,
         ffi::OsString,
         io::{Cursor, Error, ErrorKind, Read, Result, Seek, SeekFrom, Write},
         path::{Path, PathBuf},
@@ -123,10 +132,22 @@ pub mod fs {
     fn missing() -> Error {
         Error::new(ErrorKind::NotFound, "there is no such file")
     }
+    /// The browser stores a file whole or not at all, so one that is only to take another's place later is not worth storing.
     fn mirror(name: &str, bytes: Option<&[u8]>) {
-        if name.starts_with(KEPT) {
-            page::keep(name, bytes);
+        if !name.starts_with(KEPT) || [".tmp", ".part"].iter().any(|end| name.ends_with(end)) {
+            return;
         }
+        match (name.split_once(GIVEN), bytes) {
+            (Some((_, file)), Some(bytes)) => page::give(file, bytes),
+            (Some(_), None) => {}
+            (None, bytes) => page::keep(name, bytes),
+        }
+    }
+
+    /// What became of the last file written under this name, once it is known: the game goes on while the browser stores it.
+    pub fn kept(path: impl AsRef<Path>) -> Option<Result<()>> {
+        let end = page::kept(&name(path.as_ref()))?;
+        Some(if end.is_empty() { Ok(()) } else { Err(Error::other(end)) })
     }
 
     pub fn read(path: impl AsRef<Path>) -> Result<Vec<u8>> {
@@ -196,16 +217,19 @@ pub mod fs {
     pub struct File {
         at: Option<PathBuf>,
         bytes: Cursor<Vec<u8>>,
+        /// There is something in it that is not kept yet.
+        fresh: Cell<bool>,
     }
     impl File {
         pub fn open(path: impl AsRef<Path>) -> Result<File> {
-            Ok(File { at: None, bytes: Cursor::new(read(path)?) })
+            Ok(File { at: None, bytes: Cursor::new(read(path)?), fresh: Cell::new(false) })
         }
         pub fn create(path: impl AsRef<Path>) -> Result<File> {
-            Ok(File { at: Some(path.as_ref().into()), bytes: Cursor::default() })
+            Ok(File { at: Some(path.as_ref().into()), bytes: Cursor::default(), fresh: Cell::new(true) })
         }
         pub fn sync_all(&self) -> Result<()> {
-            self.at.as_ref().map_or(Ok(()), |at| write(at, self.bytes.get_ref()))
+            let fresh = self.fresh.replace(false);
+            self.at.as_ref().filter(|_| fresh).map_or(Ok(()), |at| write(at, self.bytes.get_ref()))
         }
     }
     impl Drop for File {
@@ -220,6 +244,7 @@ pub mod fs {
     }
     impl Write for File {
         fn write(&mut self, from: &[u8]) -> Result<usize> {
+            self.fresh.set(true);
             self.bytes.write(from)
         }
         fn flush(&mut self) -> Result<()> {

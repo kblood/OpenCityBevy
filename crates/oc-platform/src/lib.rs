@@ -19,6 +19,10 @@ pub use web::{env, fs, page, process, thread, time};
 #[cfg(not(target_arch = "wasm32"))]
 pub use std::{env, process, thread, time};
 
+/// Whether work can go on beside the game. Where it cannot, whoever starts a thread that waits for the starter waits for ever, and so
+/// does whoever stands still until something is finished: ask again in the next frame.
+pub const THREADS: bool = cfg!(not(target_arch = "wasm32"));
+
 #[cfg(not(target_arch = "wasm32"))]
 pub mod fs {
     pub use std::fs::*;
@@ -26,6 +30,11 @@ pub mod fs {
     /// Whether there is a folder of this name. (`Path::is_dir` asks the standard library, which sees nothing in a browser.)
     pub fn is_dir(path: impl AsRef<std::path::Path>) -> bool {
         path.as_ref().is_dir()
+    }
+
+    /// What became of the last file written under this name, once it is known. Here whoever wrote it knows already.
+    pub fn kept(_: impl AsRef<std::path::Path>) -> Option<std::io::Result<()>> {
+        Some(Ok(()))
     }
 }
 

@@ -432,6 +432,7 @@ pub fn develop(
         && let Some(job) = desk.writing.take()
     {
         let text = match job.join() {
+            Ok(Ok(file)) if cfg!(target_arch = "wasm32") => format!("Saved as {file}, with your downloads."),
             Ok(Ok(file)) => format!("Saved as pictures/{file}, beside your saved games."),
             Ok(Err(e)) => format!("Not saved: {e}"),
             Err(_) => "Not saved.".into(),

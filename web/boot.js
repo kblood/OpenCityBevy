@@ -39,16 +39,43 @@ async function openShelf() {
   const open = indexedDB.open('OpenCityBevy', 1);
   open.onupgradeneeded = () => open.result.createObjectStore('files');
   shelf = await asked(open);
+  shelf.onclose = () => { shelf = null; };
   const files = () => shelf.transaction('files').objectStore('files');
   const [names, bodies] = await Promise.all([asked(files().getAllKeys()), asked(files().getAll())]);
   return names.map((name, i) => [name, bodies[i]]);
 }
+/** By name what became of the last thing done with a file: null while it goes on, no text if it is stored, otherwise why it is not. */
+const fates = new Map();
+let turns = 0;
 function keep(name, bytes) {
-  if (!shelf) return;
-  const to = shelf.transaction('files', 'readwrite').objectStore('files');
-  // The bytes lie in the game's own memory, which goes on without waiting.
-  const done = bytes ? to.put(bytes.slice(), name) : to.delete(name);
-  done.onerror = () => console.warn(`${name} is not kept: ${done.error}`);
+  const mine = ++turns;
+  const end = (why) => {
+    if (why) console.warn(`${name} is not kept: ${why}`);
+    // A later one under the same name speaks for itself.
+    if (fates.get(name)?.turn === mine) fates.set(name, { turn: mine, end: why });
+  };
+  fates.set(name, { turn: mine, end: null });
+  if (!shelf) return end('this browser stores nothing for this page');
+  try {
+    // Stored is what lies on the disk, not what the browser only means to write.
+    const all = shelf.transaction('files', 'readwrite', { durability: 'strict' });
+    all.oncomplete = () => end('');
+    all.onabort = () => end(String(all.error ?? 'the browser gave up'));
+    // The bytes lie in the game's own memory, which goes on without waiting.
+    if (bytes) all.objectStore('files').put(bytes.slice(), name);
+    else all.objectStore('files').delete(name);
+  } catch (e) {
+    end(String(e));
+  }
+}
+const kept = (name) => (fates.has(name) ? fates.get(name).end ?? undefined : '');
+/** A picture that the player has taken for their own use. */
+function give(name, bytes) {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([bytes.slice()]));
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
 }
 
 // ---- fetching -----------------------------------------------------------------------------------------------------------
@@ -241,6 +268,8 @@ async function start() {
   globalThis.opencity = {
     takePacks: () => { const all = ready; ready = []; return all; },
     keep,
+    kept,
+    give,
     soundWanted,
     sound,
     decode,
