@@ -59,6 +59,9 @@ A material must stay as it was made. When one changes, Bevy extracts, checks and
 So the numbers that differ from frame to frame are not in the materials but in a resource `Live`, one each in `src/look.rs`, the sky's
 `plugin.rs` and the water's `draw.rs`, and go from there straight into buffers that the materials hold.
 
+A marker on some of the meshes that wear a material belongs beside Bevy's tables (`#[component(storage = "SparseSet")]`, as `Sheer`). In a
+table it makes a second one of them, and the systems that look for changed meshes every frame start tasks for each table by itself.
+
 At night light brighter than 1 is toned down, so that lamps and torches on one spot do not burn the paving out. The dark under a thing
 that moves comes after that: before it, a street lamp took it away again.
 

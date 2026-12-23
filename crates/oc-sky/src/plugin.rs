@@ -947,7 +947,9 @@ enum Part {
 #[derive(Component)]
 struct Patch(Vec2);
 /// On that part of a patch which the card blends where it may: glows, streaks on wet ground and panes.
+/// It is kept beside the tables: with one more table of meshes Bevy starts more tasks in every frame to look through them.
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct Sheer;
 
 #[derive(Resource)]

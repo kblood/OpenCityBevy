@@ -119,7 +119,9 @@ pub(crate) struct Piece;
 pub(crate) struct CutOpen;
 
 /// On what shines in the air and on what one sees through: the card blends it where the picture may cost that, see [`thin`].
+/// It is kept beside the tables: with one more table of meshes Bevy starts more tasks in every frame to look through them.
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub struct Sheer;
 
 /// What an entity needs to be drawn with the game's one material.
@@ -834,6 +836,8 @@ mod tests {
         world.insert_resource(Stage { retro: retro.clone(), blended: blended.clone(), ..default() });
         let glass = world.spawn((MeshMaterial3d(retro.clone()), Sheer)).id();
         let wall = world.spawn(MeshMaterial3d(retro.clone())).id();
+        let [one, other] = [glass, wall].map(|e| world.entity(e).archetype().table_id());
+        assert_eq!(one, other, "a table of its own would cost every frame");
         for (quality, outline, wanted) in [(2, false, &blended), (1, false, &blended), (0, false, &retro), (2, true, &retro)] {
             world.insert_resource(sky::Picture { quality, outline, ..default() });
             world.run_system_once(thin).unwrap();

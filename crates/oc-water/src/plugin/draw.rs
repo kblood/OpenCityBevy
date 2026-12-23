@@ -264,8 +264,10 @@ struct Stage {
 /// The sea's grid, which follows the camera.
 #[derive(Component)]
 struct Grid;
-/// One sees through it.
+/// One sees through it. It is kept beside the tables: with one more table of meshes Bevy starts more tasks in every frame to look through
+/// them.
 #[derive(Component, Clone, Copy, PartialEq)]
+#[component(storage = "SparseSet")]
 enum Clear {
     /// The sea and the lake.
     Water,
@@ -639,6 +641,12 @@ mod tests {
         world.init_resource::<Live>();
         world.insert_resource(View { eye: Vec3::new(650.0, 2.0, 0.0), ..default() });
         world.run_system_once(set_stage).unwrap();
+        world.run_system_once(fleet).unwrap();
+        let mut pieces = world.query_filtered::<Entity, With<MeshTag>>();
+        let mut tables: Vec<_> = pieces.iter(&world).map(|e| world.entity(e).archetype().table_id()).collect();
+        assert!(tables.len() > 1, "a boat has a hull and glass");
+        tables.dedup();
+        assert_eq!(tables.len(), 1, "a table of its own for glass would cost every frame");
         for (quality, outline, blended) in [(0.0, 0.0, 0), (1.0, 0.0, 1), (2.0, 0.0, 1), (2.0, 1.0, 0)] {
             let mut shine = world.resource_mut::<Shine>();
             (shine.rows[8].w, shine.rows[15].w) = (quality, outline);

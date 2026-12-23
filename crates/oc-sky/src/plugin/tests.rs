@@ -367,6 +367,10 @@ fn what_shines_round_the_signs_is_blended_where_the_picture_may_cost_that() {
     assert_eq!(count, want);
     let filled = squares.iter().flat_map(|s| s.0).filter(|n| *n > 0).count();
     assert_eq!(parts.iter(world).count(), filled, "one mesh for each part that has something");
+    let mut all = world.query_filtered::<Entity, With<Patch>>();
+    let mut tables: Vec<_> = all.iter(world).map(|e| world.entity(e).archetype().table_id()).collect();
+    tables.dedup();
+    assert_eq!(tables.len(), 1, "a table of its own for what is sheer would cost every frame");
 
     for (quality, outline, soft) in [(2, false, true), (0, false, false), (1, false, true), (2, true, false)] {
         world.insert_resource(Picture { quality, outline, ..default() });
