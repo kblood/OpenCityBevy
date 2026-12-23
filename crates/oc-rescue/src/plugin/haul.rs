@@ -5,7 +5,7 @@ use crate::{
     Plan, ahead,
     calls::Need,
     flat, right, trailer,
-    wants::{Bar, RescueVehicle, StepAside, Stuff},
+    wants::{Bar, Fetches, RescueVehicle, StepAside, Stuff},
 };
 use bevy::prelude::*;
 use oc_city::collide::World as Solids;
@@ -218,6 +218,13 @@ pub fn work(
         }
         unit.work = Work::Haul(h);
     }
+}
+
+/// Which cars the trucks come for. A truck that turns away or is lost has no job any more, and none keeps one for longer than its
+/// [`crate::service::Watch`] allows.
+pub fn fetches(units: Query<&Unit>, mut out: MessageWriter<Fetches>) {
+    let jobs = units.iter().filter(|u| u.kind.need == Need::Tow).filter_map(|u| u.job);
+    out.write_batch(jobs.map(|j| Fetches { car: j.who }));
 }
 
 /// How a truck that stands at `truck` pulls the car round itself, with so much to `spare` on all sides.

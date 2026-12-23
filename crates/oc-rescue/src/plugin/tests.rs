@@ -3,7 +3,7 @@
 use super::*;
 use crate::{
     roads::tests::block,
-    wants::{Bar, Kneels, Nozzle, Overturned, Shove, StepAside, Stretcher},
+    wants::{Bar, Fetches, Kneels, Nozzle, Overturned, Shove, StepAside, Stretcher},
 };
 use oc_city::export::City;
 use oc_contract::{
@@ -460,6 +460,47 @@ fn from_the_west(g: &mut Game, need: Need) {
     (body.at, body.yaw) = (Vec3::new(-60.0, 0.0, -98.0), EAST);
     (unit.park, unit.planned_at, unit.speed) = (None, 0.0, 0.0);
     unit.go.set(crate::roads::Path::default());
+}
+
+/// In how many frames of so many seconds it is said that a truck comes for this car.
+fn fetched(g: &mut Game, car: Entity, seconds: f32) -> usize {
+    let said = |_: &u32| {
+        g.run(0.05);
+        g.app.world_mut().resource_mut::<Messages<Fetches>>().drain().any(|f| f.car == car)
+    };
+    (0..(seconds * 20.0) as u32).filter(said).count()
+}
+
+/// The vehicles took a wreck away before the truck was there. It stays until it hangs on the truck, but not for one that never comes.
+#[test]
+fn it_is_known_which_car_a_tow_truck_comes_for_until_it_gives_up() {
+    for end in ["hangs", "too long", "wrecked", "far away"] {
+        let mut g = Game::new();
+        let left = g.parked("core", 30.0, -98.0, 1.0);
+        g.put(Role::Civilian, 36.0, -90.0);
+        assert_eq!(fetched(&mut g, left, 1.0), 0, "nobody comes yet");
+        truck_from_the_west(&mut g);
+        assert_eq!(fetched(&mut g, left, 2.0), 40);
+        let me = g.me;
+        let world = g.app.world_mut();
+        match end {
+            "too long" => world.query::<&mut Unit>().single_mut(world).unwrap().watch.driven = 1000.0,
+            "wrecked" => world.query_filtered::<&mut Vehicle, With<Unit>>().single_mut(world).unwrap().shape = 0.0,
+            "far away" => world.get_mut::<Body>(me).unwrap().at.z = -700.0,
+            _ => {
+                let hangs = |g: &Game| g.app.world().get::<Owner>(left).unwrap().0 == RESCUE;
+                let mut frames = 0;
+                while !hangs(&g) && frames < 3400 {
+                    assert_eq!(fetched(&mut g, left, 0.05), 1, "after {frames} frames: {:?}", g.units());
+                    frames += 1;
+                }
+                assert!(hangs(&g), "{:?}", g.units());
+                continue;
+            }
+        }
+        g.run(4.0);
+        assert_eq!(fetched(&mut g, left, 4.0), 0, "{end}: {:?}", g.units());
+    }
 }
 
 /// Both lanes are taken there, and the first free place at the kerb is further away than the cable reaches.

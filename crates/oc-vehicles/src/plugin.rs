@@ -7,7 +7,7 @@ mod wear;
 use crate::{
     damage::{Damage, Handling},
     facts,
-    wants::{AddBreakable, Blast, ChangeSolids, HitCar, Hurry, Shove, TrafficMinds},
+    wants::{AddBreakable, Blast, ChangeSolids, Fetched, HitCar, Hurry, Shove, TrafficMinds},
 };
 use bevy::{
     ecs::{message::MessageId, system::SystemParam},
@@ -30,7 +30,8 @@ impl Plugin for VehiclesPlugin {
             .add_message::<HitCar>()
             .add_message::<Blast>()
             .add_message::<CarBlast>()
-            .add_message::<Hurry>();
+            .add_message::<Hurry>()
+            .add_message::<Fetched>();
         app.add_systems(
             Update,
             (

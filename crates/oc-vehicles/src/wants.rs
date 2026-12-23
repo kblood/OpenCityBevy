@@ -137,6 +137,14 @@ pub struct Hurry {
     pub seconds: f32,
 }
 
+/// Somebody comes for this car, or is at work on it: a tow truck. **Core** writes it in every frame as long as that lasts. A wreck or a
+/// broken car that is spoken of here counts as looked at, so it is not tidied away; 3 s after the last word the usual rule holds again.
+#[cfg(feature = "game")]
+#[derive(bevy::prelude::Message, Clone, Copy, Debug)]
+pub struct Fetched {
+    pub car: bevy::prelude::Entity,
+}
+
 /// While this is there, traffic itself frightens the drivers of its cars, and this crate leaves them alone. **Core** inserts it when
 /// both crates are in the game.
 #[cfg(feature = "game")]
