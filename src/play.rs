@@ -79,7 +79,8 @@
 //!   or another thrown thing lies there lit; `arm weapon`: through the weapons with the mouse until it is in the hand; `stun set|driver s`:
 //!   aims at the nearest of them, or of the drivers whose car stands, until one is down; `upto [metres]`, `regard s`: to them, looks at them
 //! - `bring x z [degrees]`: sets down what the player drives; `die`: the player dies
-//! - helps that a player does not have: `place x z [degrees]`, `hour h`, `weather w [s]` (at once, or within so long), `give weapon n`, `cash n`, `heal`, `stars n`
+//! - helps that a player does not have: `place x z [degrees]`, `hour h`, `weather w [s]` (at once, or within so long), `give weapon n`,
+//!   `cash n` (so much more), `purse n [s]` (fails when the player does not have exactly so much within s seconds), `heal`, `stars n`
 //!   (at least so many; 0 ends the hunt),
 //!   `air model x y z degrees speed` (flying one), `air off` (back on foot, then `place`), `boat model x z [degrees]` (with
 //!   somebody in every seat; the one before is gone), `side degrees [metres]` (looks at its people from so far round from the bow
@@ -2167,6 +2168,13 @@ fn act(
         "cash" => {
             send.pay.write(Pay { amount: number(1, 0.0) as i64, why: "script".into() });
             done = Some(true);
+        }
+        "purse" => {
+            let cash = look.wallet.cash;
+            done = if cash == number(1, 0.0) as i64 { Some(true) } else { (t > number(2, 5.0)).then_some(false) };
+            if done == Some(false) {
+                play.status(&w, cash);
+            }
         }
         "stars" => {
             // `SetStars` only ever adds some.
