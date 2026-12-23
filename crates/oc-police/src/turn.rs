@@ -2,7 +2,7 @@
 //! with the whole car, so the tail does not swing into a parked car or into somebody on foot either.
 
 use crate::{
-    Plan, ahead,
+    Plan,
     drive::{Order, TURN_RADIUS, stopping},
     park::reach,
     roads::Path,
