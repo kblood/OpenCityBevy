@@ -288,6 +288,7 @@ pub fn end() {
     unsafe { SymInitialize(process, std::ptr::null(), 1) };
     let mut crates: BTreeMap<String, (u64, u64)> = BTreeMap::new();
     let mut functions: HashMap<String, (u64, u64)> = HashMap::new();
+    let mut pieces: HashMap<String, Vec<u32>> = HashMap::new();
     let mut name_at = |within: usize| {
         let (mut off, address) = (0, BASE.load(Relaxed) + within);
         if unsafe { SymFromAddr(process, address as u64, &mut off, &mut *symbol) } != 0 {
@@ -302,6 +303,7 @@ pub fn end() {
     }
     for (i, n) in spans.iter().enumerate().filter(|s| *s.1 > 0) {
         let name = name_at(i * 16 + 8);
+        pieces.entry(name.clone()).or_default().push(*n);
         for f in [crates.entry(whose(&name)).or_default(), functions.entry(name).or_default()] {
             f.0 += *n as u64;
             f.1 += floats[i] as u64;
@@ -317,6 +319,13 @@ pub fn end() {
     for (name, (n, f)) in functions.iter().take(60) {
         let short: String = name.chars().take(150).collect();
         println!("      {:.0} ({:.0}) {short}", *n as f64 / 1e3, *f as f64 / 1e3);
+    }
+    // How often each piece of a function ran tells what its loops go through.
+    println!("    the dearest of the game's own rules, every 16 bytes of them with how often it ran:");
+    let own = |name: &&(String, (u64, u64))| !whose(&name.0).starts_with("oc_amiga") && whose(&name.0).starts_with("oc_");
+    for (name, _) in functions.iter().filter(own).take(6) {
+        let ran = pieces.get(name).into_iter().flatten().map(|n| n.to_string()).collect::<Vec<_>>();
+        println!("      {name:.120}: {}", ran.join(" "));
     }
     println!("    who calls the first of these, and how often:");
     for (name, _) in functions.iter().take(40) {

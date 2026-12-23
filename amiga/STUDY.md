@@ -21,8 +21,8 @@ Figures of other projects are their authors' own claims.*
 - **The whole game plays on BigMig**, drawn by its 3D card at 640x480: one program of 30.5 MB, through rust-amiga (LLVM's code turned into C, then GCC). All of
   Bevy it needs, our 17 crates and the main program compile for the 68k with no line changed for it. The bot walks to a car, gets in and drives; the headless check says
   `pass: true` and no problems; 85 MB of memory at most. Pictures: [on foot](shots/bigmig/02.png), [driving](shots/bigmig/06.png).
-- **It is at 5 to 5.6 pictures a second there, the goal is 10:** 194 ms a picture (middle), of it 129 the rules, 60 the drawing with the texts laid over. It loads for 63 s,
-  and has stood still for 20 to 40 s where a hideout comes near. What is done about each is [below](#the-game-on-bigmig-measured).
+- **It is at 6.1 to 7.1 pictures a second there, the goal is 10:** 133 ms a picture (middle), of it 97 the rules. It loads for 68 s, and the first three pictures take
+  over 6 s together. A third round of cuts, with the rules five times a second, has only run on the PC so far. All of it is [below](#the-game-on-bigmig-measured).
 
 So it need not be a separate game. It is the same rules, with a second, much simpler way to draw.
 
@@ -417,6 +417,28 @@ System by system over 200 pictures, in ms a picture. The time keeping itself add
 
 The first three pictures still take 4.3, 1.6 and 0.5 s: everybody gets a place at once.
 
+**The third round, not yet run on BigMig:**
+
+- On low the rules go five times a second in steps of 0.2 s. In the middle of each step, after everybody has thought and before anybody moves, a second picture
+  is drawn, with everything half a step farther on its way ([one pair](shots/between/)). So each step's work is shared by two pictures. `--whole` draws one a step, for comparison.
+- The boxes that are added to the city's solids later (shutters, parked aircraft, loose parts) are gone through only by those within 16 m of one. About ninety
+  stand around the place where the player begins. Counted: the height of the ground under wheels and feet took 373,000 instructions a step, now 225,000.
+- The rim of the round map is drawn without testing every dot inside it.
+- Sight lines pass over what is above or below them, cars too far apart are not compared, waves without height are not worked out. On low cars are sorted every fourth
+  tick of the movement and touching is looked for in every fourth; newcomers come one by one.
+- From the costs lane: loose boxes, depots, the sort of a car's sound and bodies far from a lane.
+
+On the PC, 60 game seconds, all with `pass: true`; ms of rules a picture, average and middle:
+
+| Build | Rules | Pictures |
+|---|---|---|
+| Longer steps, a picture between | 0.63, 0.58 | |
+| Sight lines, waves, newcomers, coarser touching | 0.42, 0.37 | |
+| With the costs lane's repairs and the finer squares | 0.35, 0.30 | all 61 the same, dot for dot, as those of the row above |
+
+A step now takes 2.0 to 2.6 million PC instructions, a picture half of that. Tried and taken back: a small outline of every box beside the lists of the cells. It saved
+nothing, because a cell of the city holds only 1.7 boxes on average.
+
 **A fault of the compiler to know about:** GCC 15.1 for the 68k sometimes loses the lower half of a 64-bit product in large functions, without a word. Our renderer is
 full of such products. The test program was right all the same, before and after; in the first build of the game the player's legs were too short, and are as on the PC
 since the toolchain avoids the fault (rust-amiga `5ba3376`).
@@ -604,12 +626,24 @@ does what it did before:
 | `Sim::coarse` | `src/sim.rs` | false | true |
 | `Asleep` | `crates/oc-water/src/plugin.rs`, `boat.rs` | moored boats lie still beyond 150 m, no longer steps | both beyond 40 m |
 | `Settles` | `crates/oc-air/src/plugin.rs` | 1 s | 0.15 s |
+| `Longest` | `src/core.rs` | a step of the rules is at most 0.1 s | 0.2 s |
+| `Asleep::calm`, `decks` | `crates/oc-water/src/plugin.rs` | waves and decks everywhere | waves within 200 m, decks to stand on within 120 m |
+| `HeadlessPlugin::brief` | `src/headless.rs` | the headless check counts every kind of message | it does not |
 
-One change holds for the desktop game too: `crates/oc-people` reads the lamps of crossings only within 250 m of the player. Nobody of the crowd walks that far away.
+Fewer people than usual (`MostPeople`) now also means that they come one by one, with fewer tries for a place each.
+
+These changes hold for the desktop game too:
+
+- `crates/oc-people` reads the lamps of crossings only within 250 m of the player. Nobody of the crowd walks that far away.
+- `crates/oc-city/src/collide.rs`: sight lines pass over what is above or below, and the squares of the costs lane that say where loose boxes are have 16 m instead of 64.
+- `src/car.rs`: cars too far apart to touch are not compared corner by corner. The same.
+- After a frame longer than 0.1 s the crowd, handcuffs and the screen's texts follow the clock for up to a quarter of a second instead of a tenth.
+- Four repairs of the costs lane, unchanged but for conflicts: `941974a2`, `616a50bf`, `eb7fdc47`, `f22c02e6`. Its fifth, `8b8f2ceb` about lamps of crossings, is left out: somewhere in
+  the city a lamp changes in nearly every step, and ours only reads the near ones.
 
 ## Not proven
 
-- 10 pictures a second on BigMig. It is at 5 to 5.6; the cuts in [the table](#the-game-on-bigmig-measured) have not run there.
+- 10 pictures a second on BigMig. It is at 6.1 to 7.1; the [third round of cuts](#the-game-on-bigmig-measured) has not run there.
 - Whether a person at the machine can play it: keys and mouse are connected, but only the bot has played there. Effects of the MiniGL picture have not been seen there.
 - The renderer's 16-bit order of bytes on a real graphics card. BigMig's 16-bit modes have the bytes swapped; 8 and 32 bits are proven there.
 - Memory with sounds loaded.
