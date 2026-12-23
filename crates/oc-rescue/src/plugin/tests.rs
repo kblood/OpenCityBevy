@@ -313,6 +313,8 @@ fn a_fire_engine_puts_out_a_wreck_and_a_tow_truck_takes_it_away() {
         world.query::<&Unit>().iter(world).any(|u| u.tow.as_ref().is_some_and(|t| t.car == wreck && t.settled))
     };
     assert!(g.until(150.0, hooked), "{:?}", g.units());
+    // The play script finds what hangs there by this.
+    assert_eq!(g.app.world().get::<Owner>(wreck).unwrap().0, RESCUE);
     assert!(g.until(150.0, |g| !g.there(wreck)), "{:?}", g.units());
     assert!(g.until(150.0, |g| g.units().is_empty()) && g.count::<Bar>() == 0 && g.count::<Hand>() == 0);
 }
