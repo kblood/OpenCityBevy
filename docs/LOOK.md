@@ -39,8 +39,8 @@ than before.
 | The bottom shining through shallow water | `bed_through()` in water.wesl | 0 | 0 | none |
 | Light on fur and feathers, small animals drawn larger far away | `look::furred`, `TAG_FUR`; `oc_wildlife::batch::grown` | 0 | 0 | none |
 | Panes of the bus shelters, timetables, a map; the two booths on the plaza with a machine for drinks, a board and an awning; bills on lock-ups | `oc_sky::signs::stops`, `art::street`, `join::shapes::bills` | 0 | 0 | none to speak of: the atlas of the signs now ends where it is used, about 1030 rows of 1024 |
-| Smoke, fire, light on the road, glow of cars and signals, streaks and marks that are blended, not dotted | `SkyMaterial::soft`, `Shape::sort`, `sheer()` in sky.wesl | 1, with the next | 0 | a second copy of the uniform |
-| Water one sees through | `WaterMaterial::soft`, `sheer()` in the water's draw.rs | see above | 0 | a second copy of the uniform |
+| Smoke, fire, light on the road, glow of cars and signals, streaks and marks that are blended, not dotted | `SkyMaterial::soft`, `Shape::sort`, `sheer()` in sky.wesl | 1, with the next | 0 | a second copy of the uniform, half a KB |
+| Water one sees through | `WaterMaterial::sheer`, `sheer()` in the water's draw.rs | see above | 0 | none |
 | Rooms behind lit windows | `chamber()` in retro.wesl: one ray through a box, for lit panes only | 0 | 0 | none |
 | Bare land with dust and weeds | `waste()` in retro.wesl | 0 | 0 | none |
 | Far things that fade into the sky behind them | `far_air()` in the shared shader block | 0 | 0 | none |
@@ -54,6 +54,10 @@ Bounds of the work each frame on the CPU: `wheels` runs seven times a second for
 96 trees ten times a second and only in wind; `holes` casts at most 12 rays a frame, and only when somebody shoots; `shade::cast` lays
 at most 16 things within 48 m on the ground, the nearest three every frame and a quarter of the others. `winter` runs ten times a second
 and only in the cold, for the seven nearest people and the three nearest cars; the marks they leave are drawn within 30 and 80 m.
+
+A material must stay as it was made. When one changes, Bevy extracts, checks and binds every mesh that wears it again, in that frame.
+So the numbers that differ from frame to frame are not in the materials but in a resource `Live`, one each in `src/look.rs`, the sky's
+`plugin.rs` and the water's `draw.rs`, and go from there straight into buffers that the materials hold.
 
 At night light brighter than 1 is toned down, so that lamps and torches on one spot do not burn the paving out. The dark under a thing
 that moves comes after that: before it, a street lamp took it away again.
