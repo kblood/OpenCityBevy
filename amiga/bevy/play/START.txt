@@ -1,0 +1,65 @@
+OPENCITY FOR THE AMIGA - HOW TO START
+=====================================
+
+What it needs
+-------------
+  BigMig (the Amiga core with the 3D card), AmigaOS 3.1 or later
+  100 MB of free memory, 29 MB of it in one piece
+  minigl.library 29 and Warp3D 4 with the driver of the card
+  lowlevel.library 40, only for a joystick or pad
+None of these are in this package.
+
+Without minigl.library, or with --soft, the game draws with the processor:
+320x240, and slower.
+
+Start
+-----
+Copy the whole folder to a hard disk, 80 MB. Open a Shell and type:
+
+  cd <the folder>
+  oc-amiga-play --play
+
+The city takes a little over a minute to load; Escape stops that. Then you
+stand on the pavement. There is no sound yet.
+
+To leave the game: Escape, then Quit.
+
+Keys
+----
+  W A S D        walk, drive and steer
+  mouse          look round
+  F              into a car and out again
+  E              use, talk
+  left button    hit, fire          right button   aim
+  F1 F2          last, next weapon  R              reload
+  Space          jump; handbrake    Shift          run
+  C              crouch             Q              take cover
+  H              horn               L              headlights
+  T              phone              M              map
+  P or Escape    menu: save, load, settings, all keys, quit
+  F5 F9          save and load quickly
+  Backspace      hide a tip
+
+In menus: arrow keys, Return, Escape.
+To save: Escape, Save game, choose a slot, press Return a second time.
+Saves lie in the folder "player" beside the program.
+
+Joystick or pad in the joystick port
+------------------------------------
+  stick up, down      walk or drive forward and back
+  stick left, right   turn; in a car steer
+  button (red)        hit, fire; in a car handbrake
+A pad with more buttons has besides:
+  blue     into a car and out       green    use, talk
+  yellow   jump; in a car horn      play     menu
+  forward  run; in a car fire       back     aim
+In menus: the stick, red chooses, blue goes back.
+
+If something goes wrong
+-----------------------
+steps.txt beside the program tells how far it came.
+
+  oc-amiga-play                the computer plays for a minute
+  oc-amiga-play --trial        it plays three hard minutes: the busiest
+                               streets, a chase, night
+  oc-amiga-play --play --soft  without the 3D card

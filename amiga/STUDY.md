@@ -21,8 +21,8 @@ Figures of other projects are their authors' own claims.*
 - **The whole game plays on BigMig**, drawn by its 3D card at 640x480: one program of 30.5 MB, through rust-amiga (LLVM's code turned into C, then GCC). All of
   Bevy it needs, our 17 crates and the main program compile for the 68k with no line changed for it. The bot walks to a car, gets in and drives; the headless check says
   `pass: true` and no problems; 85 MB of memory at most. Pictures: [on foot](shots/bigmig/02.png), [driving](shots/bigmig/06.png).
-- **It is at 6.1 to 7.1 pictures a second there, the goal is 10:** 133 ms a picture (middle), of it 97 the rules. It loads for 68 s, and the first three pictures take
-  over 6 s together. A third round of cuts, with the rules five times a second, has only run on the PC so far. All of it is [below](#the-game-on-bigmig-measured).
+- **It reaches the goal of 10 pictures a second there:** 9.8 to 11.6 from the 33rd picture on, 640x480, on low; 81 ms a picture (middle), of it 54 the rules, which go five
+  times a second. It loads for 66 s, and the first two pictures take 3 s together. All of it is [below](#the-game-on-bigmig-measured).
 
 So it need not be a separate game. It is the same rules, with a second, much simpler way to draw.
 
@@ -417,7 +417,18 @@ System by system over 200 pictures, in ms a picture. The time keeping itself add
 
 The first three pictures still take 4.3, 1.6 and 0.5 s: everybody gets a place at once.
 
-**The third round, not yet run on BigMig:**
+**The third round, 9.8 to 11.6 pictures a second.** The run of 20 game seconds took 24.0 s, with `pass: true` and 95 MB at most. In ms a picture:
+
+| Part | Average | Middle | 95 of 100 below | Most |
+|---|---|---|---|---|
+| Rules, one step shared by two pictures | 83 | 54 | 156 | 2446 |
+| Painting texts and map | 2 | 0 | 7 | 16 |
+| 3D scene, texts and map onto the picture | 27 | 18 | 68 | 125 |
+| **Whole picture** | **117** | **81** | **190** | **2470** |
+
+With a picture for each step (`--whole`) the same build shows 7.6 to 8.1. Loading takes 66 s. The first two pictures took 1.5 s each and the next thirty 167 ms; from
+the 33rd on it is 86 to 102 ms. What was changed for it:
+
 
 - On low the rules go five times a second in steps of 0.2 s. In the middle of each step, after everybody has thought and before anybody moves, a second picture
   is drawn, with everything half a step farther on its way ([one pair](shots/between/)). So each step's work is shared by two pictures. `--whole` draws one a step, for comparison.
@@ -552,14 +563,14 @@ handing over, before the hidden was left out:
 | 5 | In the game crates, good for every version: nearest lane by cells is **in**, not counted again. The low setting is **done**: 7 M a frame | 5 M instructions a frame, counted with the tool here | fewer people may feel empty |
 | 6 | The drawing plugin is **done** for software, with texts, map, signs, gates, piers, hideouts and effects. MiniGL draws right pictures on BigMig, and the game runs with it there | `minigl` shows the same as its [`plain` picture](shots/3d/expected-320.png) | MiniGL differs between machines |
 | 7 | **Done on the PC:** the whole city as one big-endian file of 2.5 MB, no streaming needed; coarse cars and people | 2.8 MB textures, about 117 MB RAM | sounds come on top |
-| 8 | Sound through AHI, keys and mouse, saves | playable | - |
+| 8 | Keys, mouse, joystick and saves are **done**, to be tried on BigMig. Sound through AHI | playable | - |
 | 9 | Later: ogles3 for Pi 4 and CM4 | - | - |
 
 The rest of step 6 can go on now on the PC, without any toolchain. If step 1 or 2 fails, the renderer in
 [`render`](render/src) still works for a small separate program. It uses no floats and only `core` and `alloc`.
 
-**What to do next for BigMig, in this order:** measure the running game there, system by system (`--spans`); then the mission marks (number 5 of the five
-systems); traffic by distance; the walking maps of the hideouts baked. The measurement may change that order. If there is room above 10 pictures
+**What to do next for BigMig, in this order:** try the fourth round there; then the pictures between the third and the 32nd, the pieces of texts and map sent to the card
+(45 ms in one picture of twenty) and Bevy's scheduler. If there is room above 10 pictures
 a second, give it back in this order: end of the view from 320 to 480 m, small things at 6 instead of 4 eighths of their distance, more people. Each
 is one or two numbers of the setting `Detail` or of the limits, and none needs new art.
 
@@ -608,6 +619,23 @@ Left out for licence reasons: vasm, vlink and vbcc (not open source).
 No code. The renderer, the converter and the stand-in are our own work. The city is our own data. Projects under the GPL and reVC
 were not copied from. Their published figures and ideas are only cited.
 
+### The fourth round: long and hard runs, and playing by hand
+
+So far on the PC only, unless it says BigMig.
+
+- **Texts.** On BigMig the first and last strokes of some texts were missing. The card takes a texture's colour from the lower left edge of a dot and rounds down; the PC's
+  picture takes it from the middle. The 3D side now lays a test pattern when it starts, reads it back and shifts the texts by what it finds.
+- **The first pictures.** The first five steps of the rules, in which everybody gets a place, run behind the loading picture, which is there from the start with a bar.
+- **`--trial`** leads the bot through three hard minutes: the place with the most buildings by day, there with three stars, there at night. The slowest step was
+  3.2 ms. The police's search for a way was the cause: when the goal lay in a car or a wall it went over all 6561 squares. It now stops at the nearest free square, and so
+  does the army's. Of 157 ways compared side by side all came out the same, in 0.08 instead of 0.34 ms on average. The slowest step is now 1.6 ms. Five of the searches still take
+  about 1 ms, because their goal cannot be reached at all; that may be 200 ms on BigMig.
+- **Memory.** 15 game minutes of the trial: 77 MB held at the start, 80 after three minutes, 82 to 83 at the end, 84 at most. It levels off.
+- **By hand.** `--play` has no bot: keyboard, mouse and a joystick or pad, with saves beside the program ([how to start](bevy/play/START.txt)). `--type` presses keys for a
+  test. Walking, turning, driving, shooting, the map, the phone, the menu, saving and quitting were tried that way and looked at in pictures.
+- **A package.** [`pack.py`](bevy/play/pack.py) puts together what an Amiga needs: 75 MB, without the sounds and the desktop's car models. The PC draws the same 13 pairs of pictures with
+  and without them.
+
 ## Changed in the game's own crates
 
 Two commits from main, the lane search `39f643a8` and `1830caba`, unchanged. And three of our own: `135fa89` for the limits, `b9b59aa` for the notes of the screen's texts, `1dba8d6` for what nobody sees or hears. Without these resources being changed, the game
@@ -640,11 +668,14 @@ These changes hold for the desktop game too:
 - After a frame longer than 0.1 s the crowd, handcuffs and the screen's texts follow the clock for up to a quarter of a second instead of a tenth.
 - Four repairs of the costs lane, unchanged but for conflicts: `941974a2`, `616a50bf`, `eb7fdc47`, `f22c02e6`. Its fifth, `8b8f2ceb` about lamps of crossings, is left out: somewhere in
   the city a lamp changes in nearly every step, and ours only reads the near ones.
+- `crates/oc-police/src/nav.rs`, `crates/oc-army/src/nav.rs`: a way to a place nobody can stand on ends at the nearest free square, see the fourth round.
+- `crates/oc-hud`: "Save game" in the pause menu shows the choice of slots at once. It said "Saved." while the choice waited unseen behind the menu and nothing was written.
 
 ## Not proven
 
-- 10 pictures a second on BigMig. It is at 6.1 to 7.1; the [third round of cuts](#the-game-on-bigmig-measured) has not run there.
-- Whether a person at the machine can play it: keys and mouse are connected, but only the bot has played there. Effects of the MiniGL picture have not been seen there.
+- The fourth round on BigMig: the shifted texts, the first pictures, the three hard minutes, the memory over a long time.
+- Whether a person at the machine can play it. Keys have only been typed by the program itself, on the PC; the joystick has never been read. Effects of the MiniGL
+  picture have not been seen there.
 - The renderer's 16-bit order of bytes on a real graphics card. BigMig's 16-bit modes have the bytes swapped; 8 and 32 bits are proven there.
 - Memory with sounds loaded.
 - The three limits and the screen's notes in the normal game. They compile here; the main workspace was not built or tested on this PC.
