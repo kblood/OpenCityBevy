@@ -1,7 +1,7 @@
 //! Nobody stands for ever: cars that block each other, cars that need room to get back, and a word in the log about whoever stands
 //! for long without a reason that one can see.
 
-use super::{Car, Hold, Kind, STANDING, Street, What};
+use super::{Ahead, Car, Hold, Kind, STANDING, Street, What};
 use crate::graph::Turn;
 
 /// Cars that wait for each other do so for this long, and then one of them goes back so far.
@@ -173,17 +173,27 @@ impl Street {
                 let e = &self.graph.edges[c.edge];
                 let (first, why) = (h.id, self.reason(self.head(i), true));
                 let row = if first == c.id { String::new() } else { format!("behind car {first}, ") };
-                self.jams.push(format!(
+                let line = format!(
                     "car {} stands for {idle:.0} s at {:.0} in {} at {:.0} of {:.0} m: {row}{why}",
                     c.id,
                     c.at,
                     e.id,
                     c.s,
                     e.length()
-                ));
+                );
+                let thing = match self.before(head) {
+                    Some(Ahead { what: What::Thing(t), .. }) => Some(self.things[t].id),
+                    _ => None,
+                };
+                self.jams.push((line, thing));
             }
             self.cars[i].idle = idle;
         }
+    }
+    /// What is right before a car.
+    fn before(&self, i: usize) -> Option<Ahead> {
+        let near = self.in_way(i, &self.route(i, 40.0), 30.0).into_iter().filter(|a| a.gap < 11.0);
+        near.min_by(|a, b| a.gap.total_cmp(&b.gap))
     }
     /// Why the car at the head of a row stands.
     fn reason(&self, i: usize, further: bool) -> String {
@@ -194,11 +204,11 @@ impl Street {
         if c.stops.is_some() || c.shy {
             return "danger ahead".into();
         }
-        let route = self.route(i, 40.0);
-        let first = self.in_way(i, &route, 30.0).into_iter().filter(|a| a.gap < 11.0).min_by(|a, b| a.gap.total_cmp(&b.gap));
+        let first = self.before(i);
         let does = [
             (c.passing, " while it passes"),
             (c.stuck, ", stuck"),
+            (c.aside.is_some() && !c.passing, ", not yet in the middle of its lane"),
             (self.now < c.retry_at, ", waits for a gap"),
             (self.graph.edges[c.edge].way, ", in a junction"),
             (self.siren(c).is_some(), ", a siren comes"),
@@ -458,6 +468,24 @@ mod tests {
         }
     }
 
+    /// The driver had got out for a look at a police car that stood there. Back in the lane the car had yet to come to its middle,
+    /// could not, and never thought of anything else: whole rows waited behind it for minutes.
+    #[test]
+    fn a_car_that_comes_back_into_its_lane_right_behind_something_passes_it() {
+        let mut s = street(5);
+        let l = lane(&s, "lane:0,1>0,2:0");
+        let (at, way) = s.graph.edges[l].path.sample(24.0);
+        let stands = Thing { siren: true, ..thing(Kind::Car, s.graph.edges[l].path.sample(38.0).0, way) };
+        let id = s.put(0, at + right_of(way) * 0.6, way, 0.0).unwrap();
+        let past = (0..600).any(|_| {
+            s.step(DT, &[stands], &[]);
+            assert!(overlap(plan(&s.cars[0]), (stands.at, way, stands.half)) <= 0.0);
+            s.car(id).is_some_and(|c| c.edge == l && c.s > 52.0)
+        });
+        let c = &s.cars[0];
+        assert!(past, "{:.1} m, {:.1} beside, {:?}, held up {:.0} s", c.s, c.lean, c.aside, c.held_up);
+    }
+
     #[test]
     fn who_waits_for_a_gap_and_cannot_use_it_does_not_hold_up_the_others_for_ever() {
         let mut s = street(5);
@@ -555,7 +583,7 @@ mod tests {
             s.cars[0].half.y = 3.1;
             s.step(DT, &[wall], &[]);
         }
-        assert!(s.jams.len() == 1 && s.jams[0].contains("Junk") && s.jams[0].contains("lane:0,1>0,2:0"), "{:?}", s.jams);
+        assert!(s.jams.len() == 1 && s.jams[0].0.contains("Junk") && s.jams[0].0.contains("lane:0,1>0,2:0"), "{:?}", s.jams);
         s.jams.clear();
         s.halt(id, 60.0);
         s.cars[0].idle = 0.0;
@@ -675,7 +703,7 @@ mod tests {
                     }
                 }
             }
-            assert!(longest.0 < 45.0, "round {near}: {longest:?}\n{}\n{}", s.jams.join("\n"), tale.join("\n"));
+            assert!(longest.0 < 45.0, "round {near}: {longest:?}\n{:#?}\n{}", s.jams, tale.join("\n"));
         }
     }
 }

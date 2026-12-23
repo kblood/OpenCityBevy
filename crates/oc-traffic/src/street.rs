@@ -43,6 +43,9 @@ const STAYS: f32 = 20.0;
 /// A car that leans against something reports a speed all the time. Whoever stays within so many metres for so many seconds stands.
 const WEDGED: (f32, f32) = (0.5, 2.0);
 const NO_ROOM: f32 = 9.0;
+/// After so many seconds a car that stands takes the place where it is for its own, when it is no more than this beside its line.
+const SETTLES: f32 = 3.0;
+const BESIDE_LANE: f32 = 1.3;
 /// This far before a junction those on bicycles come in from the kerb, to be seen there, and nobody overtakes them any more.
 const COMES_IN: f32 = 26.0;
 /// Room before the bumper to turn round in the road.
@@ -328,8 +331,8 @@ pub struct Street {
     pub lights: Lights,
     pub cars: Vec<Car>,
     pub events: Vec<Event>,
-    /// What there is to say about cars that stand for long, until somebody takes it.
-    pub jams: Vec<String>,
+    /// What there is to say about cars that stand for long, and which thing is before them, until somebody takes it.
+    pub jams: Vec<(String, Option<u64>)>,
     things: Vec<Thing>,
     /// How long each thing has stood, and where.
     still: HashMap<u64, (f32, Vec2)>,
@@ -1165,11 +1168,17 @@ impl Street {
             return;
         }
         self.cars[i].think_at = now + 0.5 + f64::from(self.dice.unit()) * 0.3;
-        if self.cars[i].aside.is_some() {
+        let c = &mut self.cars[i];
+        if let Some(a) = c.aside.filter(|_| !c.passing && c.past.is_none() && c.still > SETTLES) {
+            // It was on its way to the middle of its lane and gets no nearer. What stands before it is passed from here.
+            let by = a.at(c.odo);
+            if by.abs() < BESIDE_LANE {
+                (c.aside, c.lean) = (None, c.lean + by);
+            }
+        } else if let Some(a) = c.aside {
             // Stuck beside what it passes: back to where it turned out, and try again later.
             let c = &self.cars[i];
-            let a = c.aside.map_or(0.0, |a| a.start);
-            let way_back = c.odo + c.half.y - a + 0.5;
+            let way_back = c.odo + c.half.y - a.start + 0.5;
             if c.passing && c.still > 6.0 && c.back <= 0.0 && way_back < self.way_back(c) && self.make_room(i, way_back) {
                 let c = &mut self.cars[i];
                 (c.back, c.retry_at) = (way_back, now + 10.0);
