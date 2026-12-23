@@ -750,12 +750,16 @@ mod tests {
     }
 
     #[test]
-    fn the_shader_knows_bare_land() {
+    fn the_shader_knows_bare_land_and_the_rooms_behind_a_glass_front() {
         let retro = include_str!("../assets/sky/retro.wesl");
         let has = |text: String| assert!(retro.contains(&text), "the shader has no {text}");
         let [r, g, b] = rgb(GROUND);
         has(format!("const WASTE: vec3<f32> = vec3<f32>({r}.0, {g}.0, {b}.0) / 255.0;"));
         has(format!("const EARTH: u32 = {}u;", Layer::Ground as u8));
+        // Two by two rooms on a tile of the glass front, see `Layer::Curtain`.
+        let room = TILE / 2.0;
+        has(format!("eye.xz, vec2<f32>(n.z, -n.x)) / {room:?}, eye.y / {room:?}, "));
+        has(format!("(in.world.y - {CURB:?}) / 3.2)"));
     }
 
     #[test]

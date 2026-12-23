@@ -564,6 +564,35 @@ fn waste(earth: vec3<f32>, grain: f32, at: vec2<f32>, distance: f32) -> vec3<f32
     return mix(c, weeds * (1.0 + (tuft - 0.5) * 0.4 * near), grown * (0.55 + 0.45 * smoothstep(0.30, 0.55, tuft + 0.35 * (1.0 - near))));
 }
 
+// A lit room behind its glass, in Middle and High: one ray through a box. Nothing of it is built, and only a lit pane asks. `at` is the
+// place on the pane, across and up, and `way` the look, both in rooms: 0 to 1 is the whole of one, and into it is z. `own` tells rooms apart.
+fn chamber(at: vec2<f32>, way: vec3<f32>, own: vec2<f32>) -> f32 {
+    let a = hash(own + vec2<f32>(17.0, 5.0));
+    let b = hash(own.yx + vec2<f32>(3.0, 29.0));
+    // Curtains to both sides, or a blind that is partly down.
+    if (a < 0.38 && abs(at.x - 0.5) > 0.12 + 0.24 * b) { return 0.66 + 0.10 * sin(at.x * 75.0); }
+    if (a > 0.38 && a < 0.55 && at.y > 0.45 + 0.4 * b) { return 0.74; }
+    // Somebody stands there and looks out.
+    let there = at + way.xy * 0.3 / max(way.z, 0.25) - vec2<f32>(0.25 + 0.5 * b, 0.41);
+    if (a > 0.86 && ((abs(there.x) < 0.055 && there.y < -0.05) || dot(there, there) < 0.0011)) { return 0.16; }
+    let side = select(way.xy, vec2<f32>(0.001), abs(way.xy) < vec2<f32>(0.001));
+    let ends = (step(vec2<f32>(0.0), side) - at) / side;
+    let back = 1.0 / max(way.z, 0.05);
+    let t = min(min(ends.x, ends.y), back);
+    let hit = at + side * t;
+    let deep = way.z * t;
+    var c = 0.70 * (0.75 + 0.25 * hit.y);
+    if (t == ends.y) {
+        let lamp = abs(hit.x - 0.5) < 0.09 && abs(deep - 0.45) < 0.32;
+        c = select(0.40, select(0.98, 1.5, lamp), side.y > 0.0);
+    } else if (t == back) {
+        // Against the wall stands a cupboard, or a table.
+        let thing = abs(hit.x - 0.2 - 0.6 * a) < 0.07 + 0.12 * b && hit.y < 0.32 + 0.36 * a * b;
+        c = select(0.88, 0.44, thing) * (0.72 + 0.28 * hit.y);
+    }
+    return c * (1.05 - 0.30 * deep);
+}
+
 // How white snow makes this place. It lies on the city, its trees and what stands there, and on cars; not on people, animals and
 // moving parts, which carry a colour of their own, nor on lamps and glass. Grass and roofs go first and the asphalt last; at the
 // beginning and the end it is patchy, and well below a roof there is none. `grain` is the texel. Low has no noise here. A crown gets
@@ -748,6 +777,16 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
             // Somebody watches a film.
             if (office < 0.5 && r < 0.05 && night > 0.5) {
                 base = vec3<f32>(0.40, 0.55, 0.98) * (0.45 + 0.55 * noise(vec2<f32>(seconds * 2.6, r * 900.0)));
+            } else if (rich > 0.5) {
+                // Lamps are not all of two colours.
+                let other = mix(vec3<f32>(1.0, 0.92, 0.76), vec3<f32>(0.98, 0.95, 0.86), cool);
+                base = mix(base, other * (0.74 + min(r, 0.48) * 0.7), hash(room + 41.0));
+            }
+            if (rich > 0.5) {
+                // Four metres wide and high, and a little deeper. Far away only its light is left.
+                let place = fract(in.uv * 2.0);
+                let way = vec3<f32>(dot(eye.xz, vec2<f32>(n.z, -n.x)) / 4.0, eye.y / 4.0, -dot(eye, n) / 4.5);
+                base *= mix(chamber(vec2<f32>(place.x, 1.0 - place.y), way, room), 0.75, smoothstep(90.0, 200.0, distance));
             }
         }
     } else if (indoors && (in.code == LIT_WARM || in.code == LIT_COOL || in.code == DARK_GLASS)) {
@@ -764,7 +803,16 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         shine = 0.4;
         let warm = select(vec3<f32>(0.70, 0.86, 0.92), vec3<f32>(1.0, 0.80, 0.44), in.code == LIT_WARM);
         let on = lamps * smoothstep(0.0, 0.08, look.lamps.y * 2.2 - hash(floor(in.world.xz * 0.08)));
-        base = mix(base, warm * (0.72 + 0.28 * hash(floor(in.world.xz * 0.6))), on);
+        var bright = 0.72 + 0.28 * hash(floor(in.world.xz * 0.6));
+        if (rich > 0.5 && on > 0.0 && abs(n.y) < 0.3) {
+            // Six metres wide and a storey high, counted from the pavement.
+            let along = vec2<f32>(n.z, -n.x);
+            let place = vec2<f32>(dot(in.world.xz, along) / 6.0, (in.world.y - 0.16) / 3.2);
+            let way = vec3<f32>(dot(eye.xz, along) / 6.0, eye.y / 3.2, -dot(eye, n) / 5.0);
+            let own = floor(place) + floor(in.world.xz * abs(n.xz) * 0.25 + 0.3137);
+            bright = mix(chamber(fract(place), way, own), 0.75, smoothstep(90.0, 200.0, distance)) * 1.05;
+        }
+        base = mix(base, warm * bright, on);
         glow = on;
     } else if (in.code == GLOW) {
         glow = 1.0;
