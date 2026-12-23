@@ -460,9 +460,10 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         return finish(mix(in.colour * texel.rgb * light, far_haze, fog), threshold);
     }
     if (in.code == MIST) {
-        // As bright as the day is, whatever the ground is like, and by night as what light there is.
+        // Lit as the snow it is seen against, and somewhat more, at any hour: lit like smoke it would be a dark spot there.
         if (threshold > texel.a * solid) { discard; }
-        light = vec3<f32>(1.02 - 0.70 * night) + LAMP_LIGHT * 0.3 * in.lamps * night + spots(in.world, up) + beam(in.world, up) * 0.6;
+        light = (look.ambient_up.rgb + look.sun_colour.rgb * look.sun.y) * (1.1 + 0.33 * look.cloud_top.w * (1.0 - night)) + 0.08;
+        light += LAMP_LIGHT * 0.3 * in.lamps * night + spots(in.world, up) + beam(in.world, up) * 0.6;
         return finish(mix(in.colour * mix(vec3<f32>(1.0), texel.rgb, 0.4) * light, far_haze, fog), threshold);
     }
     if (in.code == BIRD) {

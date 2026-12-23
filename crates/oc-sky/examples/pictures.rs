@@ -383,7 +383,8 @@ impl Frame<'_> {
                 return Some((t.colour * texel * light).lerp(k.fog, fog));
             }
             code::MIST => {
-                let light = Vec3::splat(1.02 - 0.70 * k.night)
+                let light = (k.ambient_up + k.light * k.light_way.y) * (1.1 + 0.33 * k.cloud * (1.0 - k.night))
+                    + 0.08
                     + LAMP_LIGHT * 0.3 * lamps * k.night
                     + self.spots(world, Vec3::Y)
                     + self.beam(world, Vec3::Y) * 0.6;

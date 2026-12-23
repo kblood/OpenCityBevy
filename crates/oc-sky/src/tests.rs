@@ -920,11 +920,38 @@ fn snow_keeps_its_shades_in_the_sun_and_under_lamps() {
     let light = light / light.max_element() * 1.15;
     let (under, beside) = (seen(light, &night), seen(night.ambient_up, &night));
     assert!(under.max_element() * grain < 0.85 && under.x > 2.0 * beside.x, "{under} {beside}");
-    // Breath is brighter than the snow behind it, away from the lamps at night too; its picture is 0.8 bright and counts for 0.4.
-    let breath = |l: &look::Look| (1.02 - 0.70 * l.night) * 0.92 * 0.96;
-    assert!(SKY.contains("vec3<f32>(1.02 - 0.70 * night)") && SKY.contains("mix(vec3<f32>(1.0), texel.rgb, 0.4)"));
-    let shade = |l: &look::Look| seen(l.ambient_up + l.light * 0.8, l).y;
-    assert!(breath(&day) > shade(&day) + 0.08 && breath(&night) > shade(&night) + 0.03, "{} {}", shade(&day), shade(&night));
+    // Breath is brighter than the snow behind it at any hour, away from the lamps too; its picture is 0.8 bright and counts for 0.4.
+    let mist = SKY.split_once("if (in.code == MIST) {").unwrap().1.split_once("\n    }").unwrap().0;
+    for text in [
+        "(look.ambient_up.rgb + look.sun_colour.rgb * look.sun.y) * (1.1 + 0.33 * look.cloud_top.w * (1.0 - night)) + 0.08;",
+        "mix(vec3<f32>(1.0), texel.rgb, 0.4)",
+    ] {
+        assert!(mist.contains(text), "{text}");
+    }
+    for hour in (0..24).map(|h| h as f32) {
+        for air in [falls, Air { cover: 1.0, cold: 1.0, ..Air::default() }] {
+            let l = look(hour, &air);
+            let light = l.ambient_up + l.light * l.light_way.y;
+            let breath = (light * (1.1 + 0.33 * l.cloud * (1.0 - l.night)) + 0.08) * 0.92 * 0.96;
+            let (breath, snow) = (breath.min(Vec3::ONE), seen(light, &l));
+            assert!(breath.y > snow.y + 0.05, "{hour}: {breath} {snow}");
+        }
+    }
+}
+
+#[test]
+fn a_breath_is_one_sprite_and_never_before_the_eye() {
+    let atlas = art::Faces::default().pack();
+    let draw = |far: f32| {
+        let (mut pool, mut out) = (Pool::default(), Shape::default());
+        pool.burst(Burst::Breath, Vec3::new(0.0, 0.0, far), Vec3::ZERO, 1.0);
+        (0..18).for_each(|_| pool.step(1.0 / 30.0, Vec2::ZERO));
+        // `axes` that look along +z.
+        pool.draw(Vec3::ZERO, [Vec3::NEG_X, Vec3::Y], &atlas, &mut out);
+        out.colour.iter().map(|c| c[3]).collect::<Vec<_>>()
+    };
+    assert_eq!(draw(5.0), [code::MIST; 4]);
+    assert!(draw(0.1).is_empty(), "nothing where the camera is inside it");
 }
 
 #[test]

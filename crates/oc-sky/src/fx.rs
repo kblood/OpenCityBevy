@@ -361,7 +361,7 @@ impl Pool {
                     velocity: way,
                     life,
                     size,
-                    solid: 0.62,
+                    solid: 0.75,
                     drag: 1.6,
                     fall: -0.35,
                     code: code::MIST,
