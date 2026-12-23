@@ -393,10 +393,12 @@ fn a_tow_truck_drives_on_until_it_reaches_the_car_and_leaves_the_players_alone()
 #[test]
 fn a_car_the_truck_cannot_take_is_given_up_for_good_and_goes_when_nobody_looks() {
     let mut g = Game::new();
-    // Low walls on both sides of it: there is no way round the truck.
-    let wall =
-        |z: f32| oc_city::collide::Obb::new(Vec3::new(20.0, 0.4, z), Vec3::new(12.0, 0.8, 0.2), 0.0, 0.0, oc_city::collide::Kind::Solid);
-    g.app.world_mut().resource_mut::<Town>().solids = Arc::new(Solids::from_boxes(vec![wall(-95.9), wall(-100.1)]));
+    // Low walls all round it: it can be pulled out neither to the side nor lengthways.
+    let wall = |x: f32, z: f32, long: f32, wide: f32| {
+        oc_city::collide::Obb::new(Vec3::new(x, 0.4, z), Vec3::new(long, 0.8, wide), 0.0, 0.0, oc_city::collide::Kind::Solid)
+    };
+    let walls = vec![wall(20.0, -95.9, 12.0, 0.2), wall(20.0, -100.1, 12.0, 0.2), wall(14.0, -98.0, 0.2, 4.2), wall(26.0, -98.0, 0.2, 4.2)];
+    g.app.world_mut().resource_mut::<Town>().solids = Arc::new(Solids::from_boxes(walls));
     let left = g.parked("core", 20.0, -98.0, 1.0);
     g.put(Role::Civilian, 26.0, -90.0);
     truck_from_the_west(&mut g);

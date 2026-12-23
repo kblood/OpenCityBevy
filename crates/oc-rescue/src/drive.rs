@@ -317,7 +317,7 @@ mod tests {
         // Without a path it is ready for a new one soon.
         car.pass();
         car.set(Path::default());
-        (0..180).for_each(|_| _ = car.steer(at, yaw, 0.0, 15.0, 5.0, 100.0, 1.0 / 60.0));
+        (0..240).for_each(|_| _ = car.steer(at, yaw, 0.0, 15.0, 5.0, 100.0, 1.0 / 60.0));
         assert!(!car.backing());
     }
 

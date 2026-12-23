@@ -187,7 +187,8 @@ pub fn work(
                     out.release.write(Release { entity: c.patient, to: super::RESCUE });
                     out.says("Medic", if c.up { "Can you hear me? Stay with us." } else { "This one comes with us. Get the stretcher!" });
                     c.next(Step::Help, now);
-                } else if waited > patience + far(lead, c.at) as f64 {
+                } else if waited > patience + van.at.distance(c.at) as f64 * 0.6 {
+                    // Twice as long as they run, from where they got out: what is still to go shrinks faster than time passes.
                     // No way to them.
                     r.calls.give_up(c.patient.to_bits(), Need::Medic);
                     done = true;
