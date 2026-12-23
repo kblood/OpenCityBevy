@@ -54,6 +54,9 @@ pub struct Unseen;
 pub struct OwnEyes {
     pub now: Option<Own>,
     pub eye: Vec3,
+    /// What their left and right hand are closed round, along it and to the thumb's end, in the world. **Core** writes it for all that
+    /// is no steering wheel of a car: that one is in `now`. Without it they have the open hands that everybody has.
+    pub rods: Option<[Vec3; 2]>,
 }
 
 /// How somebody stands besides their `Act`. **Core** writes `crouch` for walkers, **combat** writes `lean` behind cover. Without

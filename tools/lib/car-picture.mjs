@@ -116,9 +116,11 @@ const FINISH = {
   // The black round the wheels of these is seen in part only, and what is left of it is in points.
   mote_hatch: d => {
     d.fill('side', [[0, 24], [36, 24], [36, 42], [0, 42]], CLASS.paint, [CLASS.trim]);
-    d.fill('side', [[90, 24], [116, 24], [116, 42], [90, 42]], CLASS.paint, [CLASS.trim]);
+    d.fill('side', [[90, 24], [128, 24], [128, 42], [90, 42]], CLASS.paint, [CLASS.trim]);
+    // The strip under the bumper, in one line from the corner to the wheel.
+    d.fill('side', [[106, 37], [128, 37], [128, 42], [106, 42]], CLASS.trim);
     d.fill('side', [[0, 35], [9, 35], [9, 42], [0, 42]], CLASS.trim);
-    d.pair('front', [[0, 30], [7, 30], [7, 40], [0, 40]], CLASS.paint, [CLASS.trim]);
+    d.pair('front', [[0, 30], [8, 30], [8, 39], [0, 39]], CLASS.paint, [CLASS.trim]);
     d.fill('front', [[0, 0], [64, 0], [64, 27], [0, 27]], CLASS.paint, [CLASS.line]);
     d.fill('front', [[22, 23], [42, 23], [41, 25], [23, 25]], CLASS.trim);
     d.pair('front', [[5, 24], [18, 23.4], [21, 24], [21, 25.4], [14, 26.6], [5, 26.6]], CLASS.head);
