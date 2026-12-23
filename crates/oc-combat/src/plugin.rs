@@ -58,6 +58,7 @@ impl Plugin for CombatPlugin {
             .init_resource::<AimHelp>()
             .init_resource::<Blackout>()
             .init_resource::<InCover>()
+            .init_resource::<Takedown>()
             .init_resource::<Unarmed>()
             .init_resource::<crate::wants::Lenient>()
             .init_resource::<crate::wants::TeamSmoke>()

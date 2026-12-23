@@ -170,6 +170,36 @@ fn a_blow_hits_once_and_a_car_hits_once() {
     assert!(crimes.is_empty(), "{crimes:?}");
 }
 
+/// The hint goes by `would`: from every side the key does what that says, and nothing else.
+#[test]
+fn the_hold_is_offered_exactly_where_the_key_does_it() {
+    let wall = Obb::new(Vec3::new(0.0, 1.5, 0.65), Vec3::new(4.0, 3.0, 0.1), 0.0, 0.0, Kind::Solid);
+    let sides = [(90.0, false), (115.0, false), (118.0, false), (122.0, true), (150.0, true), (180.0, true)];
+    let open = sides.map(|(side, held)| (vec![], side, false, held));
+    let others = [(vec![wall], 180.0, false, false), (vec![], 180.0, true, false)];
+    for (boxes, side, fights, held) in open.into_iter().chain(others) {
+        let mut s = Street::new(boxes);
+        // So many degrees off the way they look, the player stands.
+        let victim = s.person(Role::Criminal, 1.3, std::f32::consts::PI - f32::to_radians(side));
+        if fights {
+            s.send(Attack { who: victim, target: Vec3::Z * 30.0, skill: 0.0 });
+            s.run(0.04);
+        }
+        let now = |s: &Street| *s.app.world().resource::<Takedown>();
+        let is = held.then_some(victim);
+        assert_eq!(now(&s), Takedown { would: is, on: None }, "offered at {side}, fights: {fights}");
+        s.hold(&[Action::Melee]);
+        s.run(0.02);
+        assert_eq!(now(&s), Takedown { would: None, on: is }, "done at {side}, fights: {fights}");
+        s.hold(&[]);
+        s.run(1.2);
+        let asleep = s.app.world().get::<Combatant>(victim).unwrap().down(s.app.world().resource::<Clock>().seconds);
+        assert_eq!(asleep, held, "asleep at {side}, fights: {fights}");
+        s.run(0.6);
+        assert_eq!(now(&s).on, None, "it is over");
+    }
+}
+
 #[test]
 fn nobody_strikes_or_shoots_with_their_hands_full() {
     let mut s = Street::new(vec![]);

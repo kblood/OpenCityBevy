@@ -668,6 +668,33 @@ fn a_whistle_calls_one_and_a_shot_calls_all() {
 }
 
 #[test]
+fn whoever_is_taken_from_behind_does_not_hear_that_step() {
+    // Who is grabbed, whether they see the player already, and who turns round.
+    for (grabbed, sees, turns) in [(None, false, 1), (Some(1), false, 0), (Some(1), true, 1)] {
+        let mut play = Play::new("depot", 0);
+        let at = play.squad.guards[1].at;
+        play.squad.guards[0].at = at + Vec3::X * 0.5;
+        play.squad.guards[1].sees = sees;
+        play.squad.grabbed = grabbed;
+        let scene = play.scene(None, false);
+        play.squad.hear(&scene, &Noise { at, kind: NoiseKind::Step, reach: 1.2 }, &mut play.news);
+        let looks: Vec<usize> = (0..play.squad.guards.len()).filter(|i| matches!(play.squad.guards[*i].mind, Mind::Look { .. })).collect();
+        assert_eq!(looks, [turns], "{grabbed:?} sees: {sees}; somebody beside them hears it");
+    }
+    // Any other sound they hear, and whoever is alarmed goes by the step as well.
+    let mut play = Play::new("depot", 0);
+    let at = play.squad.guards[1].at;
+    play.squad.grabbed = Some(1);
+    let scene = play.scene(None, false);
+    play.squad.hear(&scene, &Noise { at, kind: NoiseKind::Whistle, reach: 15.0 }, &mut play.news);
+    assert!(matches!(play.squad.guards[1].mind, Mind::Look { .. }));
+    play.squad.raise(None, play.now, &mut play.news);
+    play.squad.guards[1].mind = Mind::Search { spot: None, there: None };
+    play.squad.hear(&scene, &Noise { at, kind: NoiseKind::Step, reach: 1.2 }, &mut play.news);
+    assert!(matches!(play.squad.guards[1].mind, Mind::Search { spot: Some(_), .. }));
+}
+
+#[test]
 fn somebody_goes_and_puts_the_lights_on_again() {
     for id in LAYOUTS.iter().map(|l| l.id) {
         let mut play = Play::new(id, 0);
