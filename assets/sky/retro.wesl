@@ -249,6 +249,7 @@ const HALO: u32 = 65u;
 const LINING: u32 = 66u;
 const INSIDE: u32 = 67u;
 const CROWN: u32 = 68u;
+const EYE: u32 = 69u;
 
 const TAG_DETAIL: u32 = 0x1000000u;
 const TAG_BRAKE: u32 = 0x2000000u;
@@ -657,6 +658,82 @@ fn is_glass(t: vec4<f32>) -> bool {
     return t.a > 0.9 && ((blue > 0.066 && blue < 0.145) || (blue > 0.24 && blue < 0.32));
 }
 
+// One number for a texel of a skin: two that look the same have the same.
+fn skin_key(x: i32, y: i32, layer: u32) -> f32 {
+    return dot(textureLoad(skins, vec2<i32>(x, y), layer, 0), vec4<f32>(1.0, 7.31, 53.7, 391.0));
+}
+
+// How much of the nine texels, three rows of them, is like `key`.
+fn alike(key: f32, a: vec3<f32>, b: vec3<f32>, c: vec3<f32>, x: vec3<f32>, y: vec3<f32>) -> f32 {
+    let none = vec3<f32>(0.0);
+    let own = vec3<f32>(key);
+    return dot(y, vec3<f32>(dot(select(none, x, a == own), vec3<f32>(1.0)), dot(select(none, x, b == own), vec3<f32>(1.0)),
+        dot(select(none, x, c == own), vec3<f32>(1.0))));
+}
+
+// Close by a texel of a car's skin is bigger than a dot, and where the body slopes it is drawn out long: the edges of panes and lamps would
+// be stairs. Of the nine texels round a place that one wins which has most of them on its side, the nearest counting most. This rounds
+// the stairs off and makes no colour the skin has not got, for its alpha is a code and glass is known by its colour.
+// Only the texel itself and the three at the nearest corner can win: the other five together count less than it does. There is no array
+// here on purpose. One made every dot of the picture dearer, also those that never come here, by the registers it took.
+fn voted(uv: vec2<f32>, layer: u32) -> vec4<f32> {
+    let size = vec2<i32>(textureDimensions(skins));
+    let at = fract(uv) * vec2<f32>(size);
+    let f = fract(at) - 0.5;
+    let own = min(vec2<i32>(at), size - 1);
+    let side = select(vec2<i32>(-1), vec2<i32>(1), f >= vec2<f32>(0.0));
+    let far = clamp(own - side, vec2<i32>(0), size - 1);
+    let near = clamp(own + side, vec2<i32>(0), size - 1);
+    let a = vec3<f32>(skin_key(far.x, far.y, layer), skin_key(own.x, far.y, layer), skin_key(near.x, far.y, layer));
+    let b = vec3<f32>(skin_key(far.x, own.y, layer), skin_key(own.x, own.y, layer), skin_key(near.x, own.y, layer));
+    let c = vec3<f32>(skin_key(far.x, near.y, layer), skin_key(own.x, near.y, layer), skin_key(near.x, near.y, layer));
+    var place = own;
+    if (any(a != b.yyy) || any(b != b.yyy) || any(c != b.yyy)) {
+        let off = abs(f);
+        let x = vec3<f32>(0.5 * (0.5 - off.x) * (0.5 - off.x), 0.75 - off.x * off.x, 0.5 * (0.5 + off.x) * (0.5 + off.x));
+        let y = vec3<f32>(0.5 * (0.5 - off.y) * (0.5 - off.y), 0.75 - off.y * off.y, 0.5 * (0.5 + off.y) * (0.5 + off.y));
+        var most = alike(b.y, a, b, c, x, y);
+        let beside = alike(b.z, a, b, c, x, y);
+        if (beside > most) { most = beside; place = vec2<i32>(near.x, own.y); }
+        let above = alike(c.y, a, b, c, x, y);
+        if (above > most) { most = above; place = vec2<i32>(own.x, near.y); }
+        if (alike(c.z, a, b, c, x, y) > most) { place = near; }
+    }
+    return textureLoad(skins, place, layer, 0);
+}
+
+// An eye of a person: white, iris, pupil, lashes and lid, and from afar the dark spot that is all there is room for. The same as
+// `eyes::eye` in crates/oc-figures, which says what the coordinates are: whoever changes one changes the other. `cover` is how much of
+// them a dot covers. Alpha is 0 beside the eye.
+fn eye_at(uv: vec2<f32>, cover: vec2<f32>, lid: vec3<f32>) -> vec4<f32> {
+    let band = floor((uv + 2.0) * 0.25);
+    let p = uv - 4.0 * band;
+    let wide = 2.0 / max(min(cover.x, cover.y * 0.8333), 0.001);
+    let whole = smoothstep(2.6, 4.4, wide);
+    let few = 1.0 - smoothstep(4.4, 8.8, wide);
+    let bow = 1.0 - p.x * p.x;
+    let low = -0.60 * bow;
+    let high = mix(0.68 * bow, low, 0.5 * min(band.y, 2.0));
+    let shown = p.y > low - 0.5 * cover.y && p.y < max(high + 0.24, 0.98 * sqrt(max(bow, 0.0)));
+    if (!select(shown, abs(p.x) < 0.77, whole < 0.5)) { return vec4<f32>(0.0); }
+    var iris = vec3<f32>(116.0, 136.0, 150.0);
+    if (band.x < 0.5) { iris = vec3<f32>(90.0, 54.0, 32.0); }
+    else if (band.x < 1.5) { iris = vec3<f32>(122.0, 78.0, 40.0); }
+    else if (band.x < 2.5) { iris = vec3<f32>(138.0, 108.0, 52.0); }
+    else if (band.x < 3.5) { iris = vec3<f32>(85.0, 128.0, 78.0); }
+    else if (band.x < 4.5) { iris = vec3<f32>(72.0, 120.0, 168.0); }
+    let soft = 1.0 / max(cover, vec2<f32>(0.001));
+    let from_middle = length(vec2<f32>(p.x, (p.y - 0.04) * 0.8333));
+    let dark = vec3<f32>(0.090, 0.094, 0.110);
+    var c = vec3<f32>(0.92, 0.91, 0.88) * mix(0.72, 1.0, clamp((high - p.y) * 2.0, 0.0, 1.0));
+    c = mix(c, iris / 255.0, clamp((0.45 - from_middle) * soft.x + 0.5, 0.0, 1.0));
+    c = mix(c, dark, clamp((0.21 + 0.17 * few - from_middle) * soft.x + 0.5, 0.0, 1.0));
+    c = mix(c, lid, clamp((low - p.y) * soft.y + 0.5, 0.0, 1.0));
+    c = mix(c, vec3<f32>(0.12, 0.09, 0.09), clamp((p.y - high + 0.06 + 0.12 * few) * soft.y + 0.5, 0.0, 1.0));
+    c = mix(c, lid, clamp((p.y - high - 0.22) * soft.y + 0.5, 0.0, 1.0));
+    return vec4<f32>(mix(dark, c, whole), 1.0);
+}
+
 @fragment
 fn fragment(in: Varying) -> @location(0) vec4<f32> {
     let threshold = bayer(in.clip.xy);
@@ -666,9 +743,20 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     let night = look.sun_colour.w;
     let seconds = look.ambient_up.w;
     var texel = textureSample(skins, skins_sampler, in.uv, in.layer);
+    let uv_right = dpdx(in.uv);
+    let uv_down = dpdy(in.uv);
+    if (in.code == CAR || in.code == COAT || in.code == PANE || in.code == INSIDE) {
+        // How many texels go into a dot, along the body where it slopes away and across. Farther off they do not show.
+        let most = 128.0 * max(length(uv_right), length(uv_down));
+        let least = 128.0 * 128.0 * abs(uv_right.x * uv_down.y - uv_right.y * uv_down.x) / max(most, 0.0001);
+        if (least < 1.0 && most < 3.0) { texel = voted(in.uv, in.layer); }
+    } else if (in.code == EYE) {
+        texel = eye_at(in.uv, abs(uv_right) + abs(uv_down), in.colour);
+        if (texel.a < 0.5) { discard; }
+    }
     // From the air the same few metres of grass over and over would look like a quilt.
-    let across = dpdx(in.uv) * 0.13;
-    let down = dpdy(in.uv) * 0.13;
+    let across = uv_right * 0.13;
+    let down = uv_down * 0.13;
     if (in.layer == GRASS) {
         let share = smoothstep(30.0, 170.0, distance) * select(1.0, 0.4, look.beam_dir.w > 0.5);
         texel = mix(texel, textureSampleGrad(skins, skins_sampler, in.uv * 0.13, in.layer, across, down), share);
@@ -767,6 +855,8 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         }
     } else if (in.code == INSIDE) {
         base = in.colour;
+    } else if (in.code == EYE) {
+        base = texel.rgb;
     } else if ((in.tag & TAG_TINT) != 0u && in.code != LINING) {
         base *= vec3<f32>(f32((in.tag >> 16u) & 255u), f32((in.tag >> 8u) & 255u), f32(in.tag & 255u)) / 255.0;
     }

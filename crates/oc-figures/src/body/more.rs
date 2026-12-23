@@ -71,7 +71,7 @@ impl Tailor<'_> {
             if frames != Frames::Dark {
                 let glass = mix(self.l.skin, 0xe8f0f4, 0.45);
                 self.s.plate(eye + Vec3::Z * 0.002, x * 0.72, y * 0.66, on, glass);
-                self.s.plate(eye + Vec3::Z * 0.004, Vec3::X * 0.0085, Vec3::Y * 0.0085, on, DARK);
+                self.s.eye(eye + Vec3::Z * 0.004, 0.78, on, shade(glass, 0.80), eyes::iris(self.l));
             }
             // The arm back to the ear.
             let ear = self.skull(1.655, 0.004);

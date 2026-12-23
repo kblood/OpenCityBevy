@@ -254,6 +254,38 @@ impl World<'_> {
         let far = from.distance(to);
         far < 0.5 || self.game.solids.sweep(from, (to - from) / far, far, 0.1) > far - 0.4
     }
+    /// A car as the log names it: which one, whose, how far before the player's and to its right, and how fast.
+    fn car_there(&self, id: Entity) -> String {
+        let Some(c) = self.cars.iter().find(|c| c.id == id) else { return "a car that is gone".into() };
+        let yaw = self.car().map_or(self.me.yaw, |c| c.yaw);
+        let (d, ahead) = (flat(c.at) - self.at(), Vec2::new(yaw.sin(), yaw.cos()));
+        let driver = self.people.iter().find(|m| !m.dead && m.seated.is_some_and(|s| s.car == id && s.seat == 0));
+        format!(
+            "{} of {:?} at {:.1}, {:.1} m ahead and {:.1} to the right, {:.1} m/s, driver {:?}",
+            c.vehicle.model,
+            c.vehicle.keeper,
+            flat(c.at),
+            d.dot(ahead),
+            d.dot(Vec2::new(-ahead.y, ahead.x)),
+            c.velocity.length(),
+            driver.map(|m| m.role)
+        )
+    }
+    /// What the player's car ran into, for the log: the other car, or the solid things at that place.
+    fn hit(&self, other: Option<Entity>, at: Vec3) -> String {
+        if let Some(id) = other {
+            return format!("HIT at {at:.1}: {}", self.car_there(id));
+        }
+        let mut things = Vec::new();
+        let near = Vec2::splat(1.5);
+        self.game.solids.solids_between(flat(at) - near, flat(at) + near, at.y - 1.0, at.y + 2.0, |b| {
+            things.push(format!("{:.1} at {:.1}", b.half * 2.0, b.centre));
+        });
+        format!(
+            "HIT at {at:.1}: no car; solid there, size and middle: {}",
+            if things.is_empty() { "nothing".into() } else { things.join(", ") }
+        )
+    }
     /// Where something is in the picture, for the log.
     fn where_is(&self, name: &str, at: Vec3) -> String {
         let (eye, to) = (self.view.eye, at - self.view.eye);
@@ -300,6 +332,8 @@ struct Play {
     /// Seconds behind something that stands, and the way round it: what, on which side, since when.
     behind: f32,
     round: Option<(Entity, f32, f32)>,
+    /// What the player's car has just run into, and where: the log tells more about it a moment later.
+    crash: Option<(Option<Entity>, Vec3)>,
     target: Option<Entity>,
     /// What `tip` hit last: `tipped` in `near`, `gaze`, `beside` and `tip`.
     tipped: Option<Entity>,
@@ -554,6 +588,7 @@ impl Play {
             });
             let side = side.unwrap_or(if late { -1.0 } else { 1.0 });
             (self.round, self.behind) = (Some((id, side, 0.0)), 0.0);
+            self.say(w.clock.seconds, format!("round {}, on the {}", w.car_there(id), if side > 0.0 { "left" } else { "right" }));
         }
         let mut feet = None;
         if let Some((id, side, since)) = &mut self.round {
@@ -1204,6 +1239,10 @@ fn act(
         dt,
     };
     play.told.eyes(&w);
+    if let Some((other, at)) = play.crash.take() {
+        let hit = w.hit(other, at);
+        play.say(now, hit);
+    }
     let mut hands = Hands::default();
     for name in &play.grip {
         match name.as_str() {
@@ -2499,6 +2538,7 @@ fn listen(
     }
     for c in crashes.read().filter(|c| Some(c.car) == mine && c.speed > 4.0) {
         play.say(now, format!("crash at {:.1} m/s", c.speed));
+        play.crash = Some((c.other, c.at));
     }
     if saving.read().count() > 0 {
         play.say(now, "SAVING");
@@ -2549,6 +2589,7 @@ impl Plugin for PlayPlugin {
                 road_at: 0.0,
                 steer: 0.0,
                 behind: 0.0,
+                crash: None,
                 guard: false,
                 counts: false,
                 skip: false,

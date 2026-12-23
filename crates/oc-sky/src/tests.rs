@@ -3,7 +3,7 @@
 use crate::{
     Roll, art, far,
     fx::{self, BITS, Burst, CarLamps, LIGHTS, MARKS, Pool, Spot},
-    look::{self, Air, look},
+    look::{self, Air, look, smooth},
     mesh::{Paint, Shape, code, facing, rgb},
     roads::{Arm, Link, Roads, street_name},
     signals::{self, Shows},
@@ -1008,6 +1008,36 @@ fn thick_snow_costs_no_noise_that_nobody_sees() {
     assert!(RETRO.contains("if (street && flat_ground && snowed < 0.97) {"));
     assert!(RETRO.contains("if (look.beam_dir.w > 0.5 && lies < 1.0) {"));
     assert!(RETRO.contains("select(select(1.15, 1.04, layer == 2u || layer == 3u), 0.72, layer == 1u || code == DECAL)"));
+}
+
+/// From the ground the land ends at hills and woods on every side but the sea's, and from the air in haze without an edge.
+#[test]
+fn the_horizon_is_land_wherever_the_sea_is_far() {
+    use oc_city::collide::{EDGE, LAND};
+    let body = SKY.split_once("fn inland(").unwrap().1.split_once("// Letters stay").unwrap().0;
+    let coast: f32 = SKY.split_once("const COAST: f32 = ").unwrap().1.split_once(';').unwrap().0.parse().unwrap();
+    assert!((coast - EDGE).abs() < 3.0 && coast > LAND.1.x, "the city's wall stands at {EDGE}");
+    let number_of = |text: &str, from: &str| -> [f32; 2] {
+        let mut all = text.split_once(from).unwrap().1.split([',', ')']).map(|n| n.trim().parse::<f32>().unwrap());
+        [all.next().unwrap(), all.next().unwrap()]
+    };
+    let number = |from: &str| number_of(body, from);
+    let [from, to] = number("return smoothstep(");
+    let inland = |x: f32, east: f32, end: f32| smooth(from, to, (coast - x) / east.max(0.001) / end);
+    let end = look(14.0, &Air::default()).haze(2.0).1;
+    // From the meadows in the west no sea is seen, from the quay and from a boat it is; nor in the west of any place at sea.
+    assert!(inland(-860.0, 1.0, end) > 0.95 && inland(-1870.0, 1.0, end) == 1.0);
+    assert!(inland(600.0, 0.2, end) == 0.0 && inland(0.0, 1.0, end) == 0.0);
+    assert!([-1.0, -0.1, 0.0, 0.1, 1.0].iter().all(|e| inland(700.0, *e, end) == 0.0), "out at sea");
+    // The pale layer over the sea and what darkens the hills' feet leave the line of the horizon alone where one looks down on it.
+    assert!(body.contains("smoothstep(0.0, 0.08, dir.y), high_up())") && body.contains("dir.y) * smoothstep(0.0, 0.25, land)"));
+    let [low, high] = number("fn high_up() -> f32 { return smoothstep(");
+    assert!(low > 5.0 && high < 60.0, "whoever rides or drives sees the woods, whoever flies looks over them");
+    // From the edge a far tower fades into the hills and not into the sky over them, or it would be a white ghost again.
+    let [near, far] = number_of(SKY, "let lost = smoothstep(");
+    let tower = LAND.0.distance(glam::Vec2::new(150.0, 100.0));
+    assert!(near > 1200.0 && far < tower, "{near} {far} {tower}");
+    assert!(SKY.contains("hills(-to_eye / distance, far_haze, clear, 0.0), lost)") && SKY.contains("var c = mix(behind, in.colour"));
 }
 
 /// The haze has the colour of the horizon, and a tower does not stand before the horizon only.

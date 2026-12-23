@@ -4,7 +4,7 @@
 
 use crate::{
     acts::{self, Clip, Doing, Key, poses},
-    body,
+    body, eyes,
     gait::{Gait, Ground},
     limp::{Bumper, Limp},
     looks::Looks,
@@ -1363,6 +1363,8 @@ impl Figure {
             }
         }
         out.skinned(shape, &skin);
+        let lids = if self.limp.as_ref().is_some_and(Limp::faints) { 2.0 } else { eyes::lids(self.life) };
+        eyes::corners(shape, lids).for_each(|(i, uv)| out.uvs[first + i] = uv);
         if near
             && own.is_none()
             && let Some(gear) = &self.gear

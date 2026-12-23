@@ -40,7 +40,7 @@
       "says": ["Neri: And that car isn't police. The police indicate."] },
     { "goal": "lose_wanted", "hint": [597.7, 0.0], "stars_again": 2, "needs": ["neri"],
       "text": "Lose the police. Try the northeast streets." },
-    { "goal": "deliver", "to": [597.7, 379.579], "car": "halden", "needs": ["neri"], "text": "Stop at Neri's rendezvous." },
+    { "goal": "deliver", "to": [593.3, 352.0], "car": "halden", "needs": ["neri"], "text": "Stop at Neri's rendezvous." },
     { "goal": "talk", "with": ["neri"], "radius": 9.0, "text": "Hear Neri out.",
       "lines": [
         "Neri: I kept the land registry. Every deed in Port Wren, in one cellar.",

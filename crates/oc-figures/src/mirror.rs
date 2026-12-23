@@ -1,7 +1,10 @@
 //! Somebody drawn into a small picture on the CPU, for menus: standing straight, seen from any side, in the game's few colours.
 //! A picture of 110 x 200 takes well under a millisecond; callers draw a dozen a second while the menu is open and none otherwise.
 
-use crate::sculpt::Shape;
+use crate::{
+    eyes::{self, EYE},
+    sculpt::Shape,
+};
 use glam::{Vec2, Vec3};
 
 /// From above the viewer's left shoulder, whichever way the person has turned.
@@ -38,6 +41,8 @@ pub fn picture(shape: &Shape, yaw: f32, wide: usize, high: usize, view: View) ->
             Vec3::new(wide as f32 * 0.5 + p.x * zoom, high as f32 - (p.y - foot) * zoom, p.z)
         })
         .collect();
+    // How much of an eye a dot covers, across and up.
+    let dot = Vec2::ONE / (eyes::HALF * zoom) / Vec2::new(cos.abs().max(0.1), 1.0);
     for face in &shape.faces {
         let i = face.map(usize::from);
         let [a, b, c] = i.map(|i| seen[i]);
@@ -60,12 +65,19 @@ pub fn picture(shape: &Shape, yaw: f32, wide: usize, high: usize, view: View) ->
                 if z <= deep[at] {
                     continue;
                 }
-                deep[at] = z;
                 let of = |f: &dyn Fn(usize) -> Vec3| f(i[0]) * w[0] + f(i[1]) * w[1] + f(i[2]) * w[2];
                 let normal = turned(of(&|k| shape.verts[k].normal.into())).normalize_or(Vec3::Y);
-                let [r, g, b, _] = shape.verts[i[0]].colour.map(f32::from);
+                let [r, g, b, code] = shape.verts[i[0]].colour;
+                let mut base = Vec3::from([r, g, b].map(f32::from)) / 255.0;
+                if code == EYE {
+                    let on =
+                        |k: usize| shape.eyes.iter().find(|e| usize::from(e.0) == k).map_or(Vec3::ZERO, |e| Vec2::from(e.1).extend(0.0));
+                    let Some(colour) = eyes::eye(of(&on).truncate(), dot, base) else { continue };
+                    base = colour;
+                }
+                deep[at] = z;
                 let light = BELOW.lerp(ABOVE, normal.y * 0.5 + 0.5) + LIGHTS * normal.dot(LIGHT).max(0.0);
-                let colour = (Vec3::new(r, g, b) / 255.0 * light).clamp(Vec3::ZERO, Vec3::ONE);
+                let colour = (base * light).clamp(Vec3::ZERO, Vec3::ONE);
                 // The game's own pattern of sixteen steps.
                 let (u, v) = (x & 3, y & 3);
                 let m = u ^ v;

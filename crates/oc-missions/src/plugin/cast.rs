@@ -2,7 +2,7 @@
 
 use super::{
     Heard, MISSIONS, flat,
-    stage::{Hero, Stage},
+    stage::{Hero, PARKED, Stage},
 };
 use crate::{
     drive::{Driver, Feet, HUNT_GONE, HUNT_PACE, HUNT_REPLAN, Hunt, kerb, pull_in, sail, sail_after},
@@ -92,6 +92,9 @@ pub struct Extra {
 #[derive(Default)]
 pub struct Troupe {
     pub list: Vec<Extra>,
+    /// Parked cars we have asked for because one of ours comes in their place, and our cars that wait until they are gone.
+    giving_way: Vec<Entity>,
+    waiting: Vec<MakeCar>,
 }
 
 pub struct NewPerson<'a> {
@@ -126,6 +129,26 @@ impl Troupe {
         entity
     }
 
+    /// Makes room for a new car at the kerb: at `p` itself, where the city's parked cars give way, or beside it when somebody else's car
+    /// stands within `metres`. By day a street is parked full, and there would be no place left but where roads cross.
+    pub fn make_room(&mut self, map: &Map, p: Vec2, yaw: f32, metres: f32, st: &mut Stage) -> Vec2 {
+        let way = forward(yaw);
+        let taken = |q: Vec2| st.vehicles_at().any(|(e, at)| at.distance(q) < metres && !st.parked(e));
+        let place = map.free_place(&st.town.solids, p, way, taken);
+        // Room for a truck, and for a car to pull out.
+        let in_it = |body: &Body| {
+            let (off, along) = (flat(body.at) - place, forward(body.yaw).dot(way).abs());
+            let across = (1.0 - along * along).max(0.0).sqrt();
+            let half = Vec2::new(body.half.z * along + body.half.x * across, body.half.x * along + body.half.z * across);
+            off.dot(way).abs() < 4.0 + half.x && off.perp_dot(way).abs() < 1.3 + half.y
+        };
+        let gone: Vec<Entity> = st.bodies.iter().filter(|b| st.parked(b.0) && in_it(b.1)).map(|b| b.0).collect();
+        // They have to be ours before we may take them away.
+        st.release.write_batch(gone.iter().map(|&entity| Release { entity, to: MISSIONS }));
+        self.giving_way.extend(gone);
+        place
+    }
+
     pub fn car(&mut self, job: Job, new: NewCar, st: &mut Stage) -> Entity {
         let craft = sea::is_boat(new.model) || sea::is_aircraft(new.model);
         if let Some(entity) = craft.then(|| st.free_craft(new.model, new.at)).flatten() {
@@ -142,7 +165,7 @@ impl Troupe {
         }
         let entity = st.commands.spawn_empty().id();
         let at = st.ground(new.at);
-        st.make_car.write(MakeCar {
+        let make = MakeCar {
             entity,
             owner: MISSIONS,
             model: new.model.into(),
@@ -151,7 +174,12 @@ impl Troupe {
             at,
             yaw: new.yaw,
             motion: new.motion,
-        });
+        };
+        if self.giving_way.is_empty() {
+            st.make_car.write(make);
+        } else {
+            self.waiting.push(make);
+        }
         let mut extra = Extra::new(entity, job, new.id, true, new.yaw, st.now());
         extra.boat = sea::is_boat(new.model);
         self.list.push(extra);
@@ -235,6 +263,18 @@ impl Troupe {
                 (e.taken, e.gripped) = (Some(now), None);
             }
         }
+        self.giving_way.retain(|car| {
+            let owner = st.bodies.get(*car).ok().and_then(|b| b.5).map(|o| o.0);
+            if owner == Some(MISSIONS) {
+                st.commands.entity(*car).try_despawn();
+            }
+            // Core has not answered yet.
+            owner == Some(PARKED)
+        });
+        if self.giving_way.is_empty() {
+            let wanted = |m: &MakeCar| self.list.iter().any(|e| e.entity == m.entity);
+            st.make_car.write_batch(self.waiting.drain(..).filter(wanted));
+        }
         let ours: Vec<Entity> = self.list.iter().map(|e| e.entity).collect();
         self.list.retain_mut(|e| {
             let Ok((_, body, _, seated, dead, owner, _)) = st.bodies.get(e.entity) else {
@@ -291,6 +331,7 @@ impl Troupe {
                     && !dead
                     && seated.is_none_or(|s| s.car != car)
                     && now - e.asked > 0.6
+                    && st.vehicles.contains(car)
                 {
                     e.asked = now;
                     st.get_in.write(GetIn { who: e.entity, car, seat, force: false });
