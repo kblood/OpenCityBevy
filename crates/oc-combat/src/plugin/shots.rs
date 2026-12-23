@@ -113,6 +113,18 @@ pub fn shoot(
             // Never through a wall or somebody else. The door of the car the target sits in is worth a shot.
             let open = |to: Option<Entity>| scene.clear(&own, start, target, to);
             if !(open(foe) || foe_car.is_some() && open(foe_car)) {
+                let way = target - start;
+                let hit = scene.shoot(&own, start, way.normalize_or(Vec3::Z), way.length());
+                let _ = std::io::Write::write_fmt(
+                    &mut std::io::stderr(),
+                    format_args!(
+                        "DROP {id} {role:?} from {start:.1} to {target:.1} foe {foe:?} hit {:?} at {:.1} after {:.1} of {:.1}\n",
+                        hit.what,
+                        hit.at,
+                        hit.distance,
+                        way.length()
+                    ),
+                );
                 if let Ok(mut me) = folk.get_mut(id) {
                     me.fight.trigger = None;
                 }
