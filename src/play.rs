@@ -68,7 +68,7 @@
 //! - `expect alarmed|calm|lift|ride|riders s`: waits for the people of the hideout; `put x y z [degrees]`
 //! - `expect passed x z [s]`: waits until one of them has stood there and gone on
 //! - `mission id [tag ..]`: straight to the start of a mission, with these choices made before, and starts it with E; `again`: the second
-//!   try; `won s`, `lost s`: waits for its end
+//!   try; `won s`, `lost s`: waits for its end; a lost mission ends every `drive` that comes before `lost`
 //! - `encounter id [s]`: one of the small events of the street, such as `purse`, as soon as there is a place for it nearby;
 //!   `meet-event s [near] [run]`: up to what it has marked on the map, by foot or by car, with `hop` set down shortly before it in the
 //!   car; `over s`: waits for its end; `see-out s WORDS|WORDS`: runs after its mark until then, with E at each hint with such words;
@@ -1657,7 +1657,8 @@ fn act(
             let there = play.drive(&w, &mut hands, to, number(3, 14.0), word(4) != "through");
             // Somebody who is boxed in gets no further: with a time of its own the step is over then.
             let over = there || t > number(5, f32::MAX);
-            done = if over { Some(true) } else { (t > 300.0 || w.me.seated.is_none()).then_some(false) };
+            let vain = t > 300.0 || w.me.seated.is_none() || play.told.lost();
+            done = if over { Some(true) } else { vain.then_some(false) };
         }
         "hound" => {
             let dog = look.hounds.iter().map(|b| (b.at.distance(w.me.at), b.at)).min_by(|a, b| a.0.total_cmp(&b.0));

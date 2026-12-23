@@ -62,6 +62,8 @@ pub(super) struct Told {
     wrong: usize,
     /// It plays a mission. Every other script goes on whatever went wrong.
     story: bool,
+    /// It has a mission to win, so a lost one ends its drives.
+    mission: bool,
     /// When the next word about the helicopter is due, and whether its crew saw the player last.
     air_at: f64,
     air_saw: bool,
@@ -72,8 +74,14 @@ pub(super) struct Told {
 
 impl Told {
     pub fn of(script: &std::path::Path) -> Told {
-        let story = script.file_stem().is_some_and(|name| name.to_string_lossy().starts_with("story-"));
-        Told { story, ..Told::default() }
+        let name = script.file_stem().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+        let mission = ["main-", "end-", "side-", "story-"].iter().any(|kind| name.starts_with(kind));
+        Told { story: name.starts_with("story-"), mission, ..Told::default() }
+    }
+
+    /// The mission is lost, and the script did not wait for that with `lost`.
+    pub fn lost(&self) -> bool {
+        self.mission && self.end == Some(false)
     }
 
     /// Tells of every step: how long it took, and what was left of its time.
@@ -351,7 +359,13 @@ impl Told {
                 }
             }
             "won" => self.end.or((t > number(1, 30.0)).then_some(false)),
-            "lost" => self.end.map(|won| !won).or((t > number(1, 30.0)).then_some(false)),
+            "lost" => {
+                let lost = self.end.map(|won| !won);
+                if lost == Some(true) {
+                    self.end = None;
+                }
+                lost.or((t > number(1, 30.0)).then_some(false))
+            }
             "sail" => match &now {
                 // With a pace for the airboat, which slides.
                 Some(n) if boat.is_some() && number(4, 0.0) > 0.0 => steer(pilot::slide(n, to, number(3, 5.0), number(4, 5.0)), 60.0),
