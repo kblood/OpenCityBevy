@@ -265,6 +265,11 @@ pub struct OutOfReach(pub bool);
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct HandsOff(pub bool);
 
+/// While this is set no officer, car, boat or helicopter sees the player, as if there were a wall between them. Dogs smell them all the
+/// same. Never in the game itself: **the play scripts** set it where a hunt has to begin with a search, whoever comes past.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Unseen(pub bool);
+
 /// The tactical team's smoke is out or on its way. Written here; **core** hands it to combat, whose police keep their gas meanwhile.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SmokeOut(pub bool);

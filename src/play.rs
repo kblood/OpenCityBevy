@@ -84,7 +84,7 @@
 //!   somebody in every seat; the one before is gone), `side degrees [metres]` (looks at its people from so far round from the bow
 //!   to the left; `side off`), `blast [n]` (against what the player sits in), `guard [off]` (wounds close at once),
 //!   `nocuffs [off]` (officers do all they always do, but nobody puts handcuffs on the player; `guard` only breaks free of them, and
-//!   each time is one more star),
+//!   each time is one more star), `unseen [off]` (no officer sees the player, whoever comes past; a police dog finds them all the same),
 //!   `strike role n [metres]` (the nearest die), `tip [m/s] [model]` (hits the nearest car so hard in the side), `beside back|front|left|right
 //!   [model]` (sets the player down at that side of the nearest car; for a model, there and in `near` and `gaze`, also `driven`, one of
 //!   the traffic, and `tipped`, the one that `tip` hit last; `until lies s` and `until stands s` wait for that one),
@@ -1007,7 +1007,7 @@ fn act(
     (mut send, mut shelf): (Send, range::Shelf),
     mut commands: Commands,
     output: Option<Res<Output>>,
-    (mut title, mut hands_off): (ResMut<AtTitle>, ResMut<oc_police::wants::HandsOff>),
+    (mut title, mut hands_off, mut unseen): (ResMut<AtTitle>, ResMut<oc_police::wants::HandsOff>, ResMut<oc_police::wants::Unseen>),
     (mut pace, mut time): (ResMut<Pace>, ResMut<TimeUpdateStrategy>),
     mut laps: (Res<Laps>, Res<Drawing>, Option<ResMut<Timetable>>),
     mut meter: ResMut<Meter>,
@@ -2210,6 +2210,10 @@ fn act(
         }
         "nocuffs" => {
             hands_off.0 = word(1) != "off";
+            done = Some(true);
+        }
+        "unseen" => {
+            unseen.0 = word(1) != "off";
             done = Some(true);
         }
         "heal" => {

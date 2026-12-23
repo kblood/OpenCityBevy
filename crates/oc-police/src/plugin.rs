@@ -69,6 +69,7 @@ impl Plugin for PolicePlugin {
             .init_resource::<wants::Watch>()
             .init_resource::<wants::NoStops>()
             .init_resource::<wants::HandsOff>()
+            .init_resource::<wants::Unseen>()
             .init_resource::<wants::StopLines>()
             .add_message::<Utter>()
             .add_message::<wants::BrokeRule>()
