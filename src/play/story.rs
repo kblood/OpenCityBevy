@@ -288,6 +288,10 @@ impl Told {
                         } else if craft.is_none() {
                             play.skip = word(0) == "hop";
                             play.follow(w, hands);
+                            // Fallen off a pontoon that lies across the way there: back up on it.
+                            if w.prompt.text.contains("CLIMB OUT") {
+                                hands.keys.push(KeyCode::Space);
+                            }
                         }
                     }
                     (t > number(1, 60.0)).then_some(false)
