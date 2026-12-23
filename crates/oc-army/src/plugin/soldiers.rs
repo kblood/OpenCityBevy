@@ -393,7 +393,7 @@ fn fight(
     }
     let chest = if t.sees { mark.chest() } else { enemy + Vec3::Y };
     let rifle = |q: Vec2| Vec3::new(q.x, body.at.y + guns::RIFLE, q.y);
-    let clear = p.free_line(me, at, spot, 0.6, guns::scatter(far)) && p.past_cars(rifle(at), chest);
+    let clear = p.free_line(me, at, spot, 0.6, guns::scatter(far));
     let mut sense = Sense {
         now,
         distance: far,
@@ -421,7 +421,7 @@ fn fight(
                 // Nor into the line of another soldier.
                 && others().all(|o| guns::clear_of(o, spot, [q].into_iter(), 0.6, guns::scatter(o.distance(spot))))
                 && crate::nav::stands(f.solids, body.at.y, q, &f.cars)
-                && cover::sees(f.solids, &[], body.at, q, enemy)
+                && cover::sees(f.solids, &f.cars, body.at, q, enemy)
                 && p.past_cars(rifle(q), chest)
         };
         if let Some(q) = guns::aside(at, spot, squad::KEEP + 2.0, t.number.is_multiple_of(2), good) {
