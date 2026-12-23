@@ -201,6 +201,13 @@ fn fog_at(distance: f32) -> f32 {
 // The light of signs and shop windows on the ground, the same square as `baked`. Alpha: how much of it burns all night.
 @group(constants::MATERIAL_BIND_GROUP) @binding(8) var neon: texture_2d<f32>;
 
+// The shadows of what moves, eleven vectors each, as src/shade.rs writes them. First the bits of three vectors of numbers: where the
+// thing stands and how strong its shadow is, 0 ends the list; one over the half axes of the round shade under it; and of the picture
+// of its shadow the corner and how many cells a metre has. Then the picture, 32 rows of 32 bits.
+@group(constants::MATERIAL_BIND_GROUP) @binding(9) var<uniform> shades: array<vec4<u32>, 176>;
+const SHADES_END: u32 = 176u;
+const SHADE_ROWS: u32 = 11u;
+
 // Vertex codes; the same list is in src/look.rs.
 const LIT_WARM: u32 = 1u;
 const DARK_GLASS: u32 = 2u;
@@ -225,6 +232,7 @@ const CONE: u32 = 64u;
 const HALO: u32 = 65u;
 const LINING: u32 = 66u;
 const INSIDE: u32 = 67u;
+const CROWN: u32 = 68u;
 
 const TAG_DETAIL: u32 = 0x1000000u;
 const TAG_BRAKE: u32 = 0x2000000u;
@@ -234,6 +242,7 @@ const TAG_TINT: u32 = 0x10000000u;
 // 0 to 3 from here on: how dark the glass of a car is.
 const SHADE_SHIFT: u32 = 29u;
 const TAG_ROOM: u32 = 0x80000000u;
+const TAG_FUR: u32 = 1u;
 
 // What the car the player looks out of does not show of its own body: from so far ahead of the eye on, up to so far ahead, what is
 // higher over the eye than this. Mirrors, posts and the windscreen's frame near by, high scoops farther on. src/cab.rs draws a slim
@@ -262,6 +271,14 @@ struct Varying {
     // Of the car the player looks out of: how far over the eye it is and how far ahead, along the car's own axes.
     @location(7) own: vec2<f32>,
 };
+
+// Light in the air cannot be blended, so some pixels are drawn and some are not. Few bright ones look like a grid; so there are more of
+// them, each as much darker: `melted(b)` of the pixels in a colour `melted(b)` of the way from what lies behind to the lamp add up to
+// `b`. The last few that would stand alone are left out.
+fn melted(bright: f32) -> f32 {
+    let cover = sqrt(max(bright, 0.0));
+    return cover * smoothstep(0.06, 0.20, cover);
+}
 
 // Half the width of the light under a street lamp, from the bulb (0) to the ground (1).
 fn cone_width(down: f32) -> f32 {
@@ -349,6 +366,63 @@ fn bulb_light(at: vec3<f32>, n: vec3<f32>) -> f32 {
     return best;
 }
 
+// One cell of the picture of a shadow, 0 outside of it.
+fn shade_cell(shade: u32, x: i32, y: i32) -> f32 {
+    if (x < 0 || y < 0 || x > 31 || y > 31) { return 0.0; }
+    let four = shades[shade + 3u + u32(y) / 4u];
+    return f32((four[u32(y) % 4u] >> u32(x)) & 1u);
+}
+
+// How far a place is from the middle of the round shade under a thing, 1 at its edge.
+fn from_middle(shade: u32, off: vec2<f32>) -> f32 {
+    let axes = bitcast<vec4<f32>>(shades[shade + 1u]);
+    return length(vec2<f32>(dot(off, axes.xy), dot(off, axes.zw)));
+}
+
+// People, animals and cars throw their own shape on the ground, on kerbs and on walls. x: how much of the sun they leave, y: how much
+// of all light, for close under a thing it is dark at any hour.
+fn moving_shade(at: vec3<f32>) -> vec2<f32> {
+    var left = vec2<f32>(1.0);
+    let slope = look.sun.xz / max(look.sun.y, 0.2);
+    let away = -normalize(look.sun.xz);
+    let side = vec2<f32>(-away.y, away.x);
+    for (var i = 0u; i < SHADES_END; i += SHADE_ROWS) {
+        let place = bitcast<vec4<f32>>(shades[i]);
+        if (place.w <= 0.0) { break; }
+        let off = at - place.xyz;
+        if (off.y < -0.6 || off.y > 3.0 || dot(off.xz, off.xz) > 100.0) { continue; }
+        if (abs(off.y) < 0.35) {
+            left.y = min(left.y, 1.0 - 0.55 * place.w * (1.0 - smoothstep(0.25, 1.0, from_middle(i, off.xz))));
+        } else if (off.y > 0.0 && dot(off.xz, away) < 0.12) {
+            // Between the thing and the sun.
+            continue;
+        }
+        // Down the ray to the level the thing stands on: there its picture lies.
+        let on = off.xz - slope * off.y;
+        let map = bitcast<vec4<f32>>(shades[i + 2u]);
+        let cell = (vec2<f32>(dot(on, side), dot(on, away)) - map.xy) * map.zw - 0.5;
+        if (any(cell < vec2<f32>(-1.0)) || any(cell > vec2<f32>(32.0))) { continue; }
+        let first = vec2<i32>(floor(cell));
+        let part = fract(cell);
+        let low = mix(shade_cell(i, first.x, first.y), shade_cell(i, first.x + 1, first.y), part.x);
+        let high = mix(shade_cell(i, first.x, first.y + 1), shade_cell(i, first.x + 1, first.y + 1), part.x);
+        left.x = min(left.x, 1.0 - place.w * smoothstep(0.15, 0.85, mix(low, high, part.y)));
+    }
+    return left;
+}
+
+// How strong the real shadow is of the thing whose round one a place belongs to.
+fn has_shade(at: vec3<f32>) -> f32 {
+    var most = 0.0;
+    for (var i = 0u; i < SHADES_END; i += SHADE_ROWS) {
+        let place = bitcast<vec4<f32>>(shades[i]);
+        if (place.w <= 0.0) { break; }
+        let off = at - place.xyz;
+        if (abs(off.y) < 0.35 && from_middle(i, off.xz) < 1.05) { most = max(most, place.w); }
+    }
+    return most;
+}
+
 // Which of the rooms a place is in, or 9.
 fn room_of(at: vec3<f32>) -> u32 {
     for (var i = 0u; i < 9u; i += 3u) {
@@ -418,6 +492,58 @@ fn mirror(at: vec3<f32>, eye: vec3<f32>, n: vec3<f32>, soft: f32) -> vec3<f32> {
     return c;
 }
 
+// What a pane mirrors in Middle and High: a street 24 metres wide, a row of houses of uneven heights on its other side, each with
+// windows, and the sky over them. Nothing is traced. Panes that stand still do not lie in quite the same plane.
+fn glazing(at: vec3<f32>, eye: vec3<f32>, n: vec3<f32>, still: bool) -> vec3<f32> {
+    var r = reflect(eye, n);
+    if (still) {
+        let pane = hash(floor(vec2<f32>(dot(at.xz, abs(n.zx)) * 0.5, at.y / 3.2))) - 0.5;
+        r = normalize(r + pane * 0.05 * vec3<f32>(abs(n.z), 1.0, abs(n.x)));
+    }
+    let hit = at + r * (24.0 / max(length(r.xz), 0.06));
+    let own = hash(floor(hit.xz / 17.0));
+    let roof = 6.0 + 17.0 * own * own;
+    var house = look.ambient_up.rgb * vec3<f32>(1.04, 1.0, 0.94) * (0.42 + 0.38 * fract(own * 7.3));
+    if (fract(hit.y / 3.2) > 0.45 && fract((hit.x + hit.z) / 2.6) > 0.5) { house *= 0.62; }
+    house = mix(look.ambient_down.rgb * 0.62, house, smoothstep(-0.4, 0.4, hit.y));
+    if (hit.y < roof - 0.35) { return house; }
+    return mix(house, sky(normalize(vec3<f32>(r.x, max(r.y, 0.015), r.z))), smoothstep(-0.35, 0.35, hit.y - roof));
+}
+
+// Grass in Middle and High: greener and drier stretches, tussocks, worn spots and flowers, from the place in the world, so that nothing
+// comes back every eight metres. In High the grass close by stands up. `grain` is the texel.
+fn meadow(grass: vec3<f32>, grain: f32, at: vec2<f32>, eye: vec3<f32>, distance: f32) -> vec3<f32> {
+    let mid = noise(at * 0.17 + 7.0) * 0.65 + noise(at * 0.61) * 0.35;
+    let dry = smoothstep(0.35, 0.75, noise(at * 0.021) * 0.55 + mid * 0.45);
+    var c = grass * mix(vec3<f32>(0.90, 0.99, 0.86), vec3<f32>(1.07, 1.01, 0.89), dry);
+    c *= 1.0 + (mid - 0.5) * 0.30 + (noise(at * 2.1) - 0.5) * 0.28 * (1.0 - smoothstep(35.0, 110.0, distance));
+    let worn = smoothstep(0.66, 0.84, noise(at * 0.23 + 31.0) * 0.62 + noise(at * 1.3) * 0.38) * (0.75 - 0.5 * smoothstep(30.0, 120.0, distance));
+    c = mix(c, vec3<f32>(0.52, 0.47, 0.35) * (0.75 + 0.5 * grain), worn);
+    let near = 1.0 - smoothstep(12.0, 24.0, distance);
+    if (look.beam_dir.w > 1.5 && near > 0.0) {
+        // The look goes down through 17 cm of grass in eight steps, until it meets a blade that is tall enough: light tips, dark ground.
+        let way = eye.xz / max(-eye.y, 0.05) * 0.17;
+        let tall = (0.45 + 0.95 * noise(at * 0.9)) * (1.0 - worn);
+        var bright = 0.74;
+        for (var k = 0u; k < 8u; k++) {
+            let high = 1.0 - (f32(k) + 0.5) / 8.0;
+            let blade = floor((at - way * high) * 20.0);
+            let h = hash(blade);
+            if ((h * h * 0.8 + 0.2) * tall > high) {
+                bright = 0.59 + 0.50 * high + 0.30 * hash(blade + 77.0);
+                break;
+            }
+        }
+        c *= mix(1.0, bright, near);
+    }
+    // Flowers, more of them in some places. Farther away each is wider, or it would come and go.
+    let cell = floor(at * 2.6);
+    if (distance < 30.0 && hash(cell + 5.0) > 1.02 - 0.11 * noise(at * 0.09 + 3.0) && length(at * 2.6 - cell - 0.5) < 0.17 + 0.012 * distance) {
+        c = select(vec3<f32>(0.93, 0.80, 0.28), vec3<f32>(0.95, 0.93, 0.85), hash(cell + 9.0) > 0.5);
+    }
+    return c;
+}
+
 // What the line drawer (assets/sky/lines.wesl) wants to know of a pixel: which way its face looks and how far it is, in 8 bits.
 fn edge_id(n: vec3<f32>, distance: f32, thing: bool, leaf: bool) -> f32 {
     var kind = 1u;
@@ -455,14 +581,17 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     let across = dpdx(in.uv) * 0.13;
     let down = dpdy(in.uv) * 0.13;
     if (in.layer == GRASS) {
-        texel = mix(texel, textureSampleGrad(skins, skins_sampler, in.uv * 0.13, in.layer, across, down), smoothstep(30.0, 170.0, distance));
+        let share = smoothstep(30.0, 170.0, distance) * select(1.0, 0.4, look.beam_dir.w > 0.5);
+        texel = mix(texel, textureSampleGrad(skins, skins_sampler, in.uv * 0.13, in.layer, across, down), share);
     }
 
     if (in.code == SKY) { return finish(sky(eye), threshold); }
     if (in.code == BLOB) {
-        // A contact shadow: dark pixels, thinning outwards.
+        // A contact shadow: dark pixels, thinning outwards. Where the thing has a real shadow there is none of these.
         let d = length(in.uv * 2.0 - 1.0);
-        if (threshold > (1.0 - smoothstep(0.35, 1.0, d)) * 0.62) { discard; }
+        var dots = (1.0 - smoothstep(0.35, 1.0, d)) * 0.62;
+        if (look.beam_dir.w > 0.5) { dots *= 1.0 - has_shade(in.world); }
+        if (threshold > dots) { discard; }
         return finish(vec3<f32>(0.07, 0.075, 0.10) * (1.0 - 0.5 * night), threshold);
     }
     if (in.code == CONE) {
@@ -470,14 +599,18 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         let air = 0.17 + 0.16 * look.wet.z + 0.20 * (1.0 - smoothstep(110.0, 420.0, look.fog.w));
         // Close by it would be a wall of dots before everything.
         let near = smoothstep(6.0, 20.0, distance);
-        let bright = (1.0 - across * across) * (1.0 - in.uv.y * 0.85) * air * lamps_at(in.world.xz) * night * near;
-        if (threshold > bright * (1.0 - smoothstep(55.0, 110.0, distance))) { discard; }
-        return finish(mix(LAMP_LIGHT * 0.78, haze(eye), fog_at(distance)), threshold);
+        let down = pow(clamp(1.0 - in.uv.y, 0.0, 1.0), 1.5);
+        let bright = max(1.0 - across * across, 0.0) * down * air * 1.5 * lamps_at(in.world.xz) * night * near;
+        let cover = melted(bright * (1.0 - smoothstep(55.0, 110.0, distance)));
+        if (threshold > cover) { discard; }
+        let behind = haze(eye) + LAMP_LIGHT * (0.04 + 0.10 * in.uv.y);
+        return finish(mix(mix(behind, LAMP_LIGHT * 0.85, cover), haze(eye), fog_at(distance)), threshold);
     }
     if (in.code == HALO) {
         let bright = pow(max(1.0 - length(in.uv), 0.0), 1.5) * lamps_at(in.world.xz) * (0.25 + 0.65 * night);
-        if (threshold > bright * (1.0 - 0.8 * fog_at(distance))) { discard; }
-        return finish(vec3<f32>(1.0, 0.82, 0.50), threshold);
+        let cover = melted(bright * (1.0 - 0.8 * fog_at(distance)));
+        if (threshold > cover) { discard; }
+        return finish(mix(haze(eye) + LAMP_LIGHT * 0.06, vec3<f32>(1.0, 0.82, 0.50), cover), threshold);
     }
     if (in.code == DECAL && threshold > texel.a) { discard; }
     if ((in.tag & TAG_DETAIL) != 0u && threshold < smoothstep(look.grid.w * 0.8, look.grid.w, distance)) { discard; }
@@ -500,6 +633,15 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     var glow = 0.0;
     var shine = 0.0;
 
+    if (in.code == CROWN && rich > 0.5) {
+        // Tufts of two sizes stand out of the leaves. Where a crown turns away from the eye only some of them are there, which frays its
+        // outline; far away both end, or it would glitter.
+        let fade = 1.0 - smoothstep(70.0, 160.0, distance);
+        let tuft = 0.5 + (noise(in.uv * 19.0) * 0.6 + noise(in.uv * 47.0 + 3.0) * 0.4 - 0.5) * fade;
+        if (tuft > 1.24 - fade + 0.85 * max(dot(n, -eye), 0.0)) { discard; }
+        base *= 1.55 - 1.1 * tuft;
+        n = normalize(n + vec3<f32>(0.0, (0.5 - tuft) * 1.6, 0.0));
+    }
     if (in.code == PANE && threshold > 0.5) { discard; }
     if (in.code == DISC) {
         // Turning blades: mostly air, a little more of it to the outside, and two faint arms that go round. Texture coordinates run
@@ -601,12 +743,14 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         }
         base *= mix(0.72, 1.0, smoothstep(0.0, 1.8, in.world.y + 0.5 * uneven));
     } else if (in.layer >= 1u && in.layer <= 2u && n.y > 0.7 && rich > 0.5) {
-        base *= 0.87 + 0.25 * noise(in.world.xz * 0.085);
+        base *= 0.83 + 0.22 * noise(in.world.xz * 0.085) + 0.11 * noise(in.world.xz * 0.77 + 4.0);
         if (in.layer == 2u) {
-            // Bands of darker stone every eight metres.
+            // Narrow bands of darker stone every eight metres.
             let band = abs(fract(in.world.xz / 8.0) - 0.5);
-            base *= 1.0 - 0.13 * step(0.47, max(band.x, band.y)) * (1.0 - smoothstep(60.0, 130.0, distance));
+            base *= 1.0 - 0.07 * step(0.4845, max(band.x, band.y)) * (1.0 - smoothstep(40.0, 90.0, distance));
         }
+    } else if (in.layer == GRASS && n.y > 0.7 && rich > 0.5) {
+        base = meadow(base, texel.g, in.world.xz, eye, distance);
     }
 
     // ---- what is wet mirrors `reflects` of what stands over it
@@ -634,6 +778,13 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     let ground = ground_light(in.world.xz);
     var shadow = 1.0;
     if (in.world.y < 2.4 && (n.y > 0.7 || (in.tag & TAG_TINT) != 0u)) { shadow = 1.0 - look.cloud_low.w * smoothstep(0.30, 0.46, ground.x); }
+    var under = 1.0;
+    let still = (in.tag & TAG_TINT) == 0u && in.code != CAR && in.code != COAT && in.code != PANE && in.code != INSIDE && in.code != LINING;
+    if (rich > 0.5 && still) {
+        let shade = moving_shade(in.world);
+        shadow = min(shadow, 1.0 - look.cloud_low.w * (1.0 - shade.x));
+        under = shade.y;
+    }
     // Clouds draw their own shadows over the city while there is sun between them.
     let open = 1.0 - smoothstep(0.45, 0.85, look.cloud_top.w);
     if (open > 0.0 && look.disc.w > 0.0 && rich > 0.5) { shadow *= 1.0 - 0.38 * open * look.disc.w * clouds(in.world.xz * 0.0042).x; }
@@ -648,20 +799,31 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     }
     light += beam(in.world, n) + LAMP_LIGHT * bulb_light(in.world, n) * 0.85 * (0.35 + 0.65 * night);
     if (indoors) { light = room_light(room, in.world, n); }
+    light *= under;
     light += spots(in.world, n);
     // Searchlight, street lamps and torches on one spot do not burn it out at night: the paving stays to be seen.
     let peak = max(light.r, max(light.g, light.b));
     if (peak > 1.0) { light *= mix(1.0, (1.15 - 0.15 * exp(1.0 - peak)) / peak, night); }
+    if (in.tag == TAG_FUR && rich > 0.5) {
+        // Most animals are coloured like the ground they live on. Fur and feathers catch light at their edges, and more of it far away.
+        let edge = 1.0 - max(dot(n, -eye), 0.0);
+        let lift = smoothstep(4.0, 22.0, distance);
+        light = light * (1.0 + 0.3 * lift) + look.ambient_up.rgb * edge * edge * (0.25 + 0.55 * lift);
+    }
     var c = base * mix(light, vec3<f32>(1.0), glow);
 
     if (reflects > 0.0) {
         c = mix(c, mirror(in.world, eye, normalize(vec3<f32>(tilt.x, 1.0, tilt.y)), soft), reflects);
     } else if (shine > 0.0 && glow < 0.5 && !indoors) {
         let r = reflect(eye, n);
-        let fresnel = 0.25 + 0.75 * pow(1.0 - max(dot(-eye, n), 0.0), 3.0);
-        // A made-up skyline: dark below, then the sky.
-        let sky_part = mix(look.fog.rgb, look.zenith.rgb, clamp(r.y, 0.0, 1.0));
-        c = mix(c, mix(look.ambient_down.rgb * 0.55, sky_part, smoothstep(0.02, 0.16, r.y)), shine * fresnel * 0.75);
+        let aslant = pow(1.0 - max(dot(-eye, n), 0.0), 3.0);
+        if (rich > 0.5) {
+            c = mix(c, glazing(in.world, eye, n, still), shine * (0.93 + 0.57 * aslant));
+        } else {
+            // A made-up skyline: dark below, then the sky.
+            let sky_part = mix(look.fog.rgb, look.zenith.rgb, clamp(r.y, 0.0, 1.0));
+            c = mix(c, mix(look.ambient_down.rgb * 0.55, sky_part, smoothstep(0.02, 0.16, r.y)), shine * (0.19 + 0.56 * aslant));
+        }
         c += look.sun_colour.rgb * pow(max(dot(r, look.sun.xyz), 0.0), 48.0) * shine * shadow * (1.0 - night);
     }
 

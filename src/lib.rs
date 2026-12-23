@@ -19,6 +19,7 @@ pub mod passenger;
 pub mod play;
 pub mod player;
 pub mod ride;
+pub mod shade;
 pub mod sim;
 pub mod smoke;
 pub mod stage;

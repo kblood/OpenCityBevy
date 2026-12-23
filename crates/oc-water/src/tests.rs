@@ -575,6 +575,21 @@ fn the_lake_has_no_surf_but_a_thin_line_along_its_shore() {
 }
 
 #[test]
+fn shallow_water_has_the_colour_of_the_bottom_under_it() {
+    let source = include_str!("../../../assets/water/water.wesl");
+    assert!(source.contains("if (look.beam_dir.w > 0.5) { base = mix(base, bed_through("), "Low has its cheap water");
+    let land = mesh::land();
+    let drawn = |near: Vec2, within: f32| {
+        let is = |i: &usize| land.colour[*i][3] == mesh::BED && Vec2::new(land.at[*i][0], land.at[*i][2]).distance(near) < within;
+        let [r, g, b, _] = land.colour[(0..land.at.len()).find(is).unwrap()].map(|c| c as f32 / 255.0);
+        format!("vec3<f32>({r:.2}, {g:.2}, {b:.2})")
+    };
+    let (lake, beach) = (drawn(LAKE, 20.0), drawn(Vec2::new(630.0, -400.0), 45.0));
+    assert!(source.contains(&format!("var floor_colour = {lake};")), "the lake's bed is {lake}");
+    assert!(source.contains(&format!("floor_colour = mix({beach}, ")), "the beach is {beach}");
+}
+
+#[test]
 fn an_airboat_crosses_the_wetland_and_a_swimmer_wades_out_of_its_channels() {
     let m = model("reed_airboat");
     let mut b = Boat::new(Vec2::new(520.0, -870.0), 0.0, &calm());

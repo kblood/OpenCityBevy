@@ -5,7 +5,7 @@ use crate::{
     model::{Model, Paint, Part, paint},
     pose::joints,
 };
-use glam::{Affine3A, Vec2, Vec3, Vec3A};
+use glam::{Affine3A, Quat, Vec2, Vec3, Vec3A};
 
 /// The material's code for a soft round shadow on the ground.
 const BLOB: u8 = 7;
@@ -163,6 +163,13 @@ pub fn reach(kind: Kind) -> (f32, f32, Vec2) {
     }
 }
 
+/// Far away what is small is drawn larger than it is, or a rabbit would be five brown pixels in a brown field: true to life within six
+/// metres, and up to four tenths more from there on.
+pub fn grown(kind: Kind, away: f32) -> f32 {
+    let (far, _, shadow) = reach(kind);
+    if far > 18.0 || shadow.x == 0.0 { 1.0 } else { 1.0 + 0.4 * ((away - 6.0) / 18.0).clamp(0.0, 1.0) }
+}
+
 impl Shapes {
     pub fn model(&self, kind: Kind, coat: u8) -> &Model {
         if kind == Kind::Deer && coat.is_multiple_of(4) { &self.stag } else { &self.models[kind as usize] }
@@ -174,7 +181,13 @@ impl Shapes {
         let Some(away) = eye.sees(c.at, most) else { return };
         let model = self.model(c.kind, c.coat);
         let paint = &self.paints[c.kind as usize][usize::from(c.coat % 4)];
-        let places = joints(c, model, eye.time);
+        let mut places = joints(c, model, eye.time);
+        let grown = grown(c.kind, away);
+        if grown > 1.0 {
+            // About the place it stands on.
+            let larger = Affine3A::from_scale_rotation_translation(Vec3::splat(grown), Quat::IDENTITY, c.at * (1.0 - grown));
+            places.iter_mut().for_each(|p| *p = larger * *p);
+        }
         match &model.ball {
             Some(ball) if c.pose == Pose::Curl => out.painted(ball, &places[0], paint),
             _ => {
@@ -193,7 +206,7 @@ impl Shapes {
             let high = 1.0 - (c.at.y - ground) / 3.0;
             if high > 0.05 {
                 let wide = if c.pose == Pose::Limp { 1.4 } else { 1.0 };
-                out.blob(lift(c.here(), ground + 0.028), ahead(c.yaw), shadow * c.size * high.min(1.0) * wide);
+                out.blob(lift(c.here(), ground + 0.028), ahead(c.yaw), shadow * c.size * grown * high.min(1.0) * wide);
             }
         }
     }

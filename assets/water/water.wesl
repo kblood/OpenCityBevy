@@ -425,6 +425,18 @@ fn streaks(p: vec2<f32>, seconds: f32) -> f32 {
     return noise(q) * 0.7 + noise(q * 2.7 + 5.0) * 0.3;
 }
 
+// The colour of the bottom as it is seen through so much water; red goes first. Where it is drawn: crates/oc-water/src/mesh.rs, and for
+// the wetland crates/oc-wilds/src/land.rs.
+fn bed_through(p: vec2<f32>, depth: f32) -> vec3<f32> {
+    var floor_colour = vec3<f32>(0.43, 0.42, 0.30);
+    if (marsh(p)) {
+        floor_colour = vec3<f32>(0.35, 0.32, 0.22);
+    } else if (in_bay(p)) {
+        floor_colour = mix(vec3<f32>(0.79, 0.70, 0.51), vec3<f32>(0.57, 0.52, 0.38), smoothstep(655.0, 675.0, p.x));
+    }
+    return floor_colour * exp(-depth * vec3<f32>(0.15, 0.045, 0.04));
+}
+
 fn water(in: Varying, eye: vec3<f32>, distance: f32, threshold: f32) -> vec3<f32> {
     let p = in.world.xz;
     let seconds = look.ambient_up.w;
@@ -451,6 +463,8 @@ fn water(in: Varying, eye: vec3<f32>, distance: f32, threshold: f32) -> vec3<f32
     let clear = exp(-max(depth, 0.0) * 0.8) * 0.8 * (1.0 - steep) * (1.0 - smoothstep(35.0, 80.0, distance));
     let shallow = exp(-max(depth, 0.0) * 0.55);
     var base = mix(in.colour, vec3<f32>(0.40, 0.60, 0.54), shallow);
+    // The bottom also shines through the pixels that stay water, or every shallow would be a grid of two colours.
+    if (look.beam_dir.w > 0.5) { base = mix(base, bed_through(p, max(depth, 0.0)), 0.9 * exp(-max(depth, 0.0) * 0.5)); }
     base *= 0.92 + 0.30 * clamp(wave.z, -0.6, 0.8);
     let light = light_on(in.world, n);
 
