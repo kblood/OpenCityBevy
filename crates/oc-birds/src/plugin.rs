@@ -387,7 +387,7 @@ fn think(
         forward: view.forward,
         hour: clock.hour,
         day: clock.day,
-        rain: weather.map_or(0.0, |w| w.rain),
+        rain: weather.map_or(0.0, |w| w.rain.max(w.snow)),
         swell: &water,
     };
 

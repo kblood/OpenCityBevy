@@ -39,10 +39,17 @@ No render pass was added. "Draws" are draw calls more than before.
 | Light on fur and feathers, small animals drawn larger far away | `look::furred`, `TAG_FUR`; `oc_wildlife::batch::grown` | 0 | 0 | none |
 | Panes of the bus shelters, timetables, a map; the two booths on the plaza with a machine for drinks, a board and an awning; bills on lock-ups | `oc_sky::signs::stops`, `art::street`, `join::shapes::bills` | 0 | 0 | none to speak of: the atlas of the signs now ends where it is used, about 1030 rows of 1024 |
 | Outlines (setting) | assets/sky/lines.wesl on the plate that lays the picture on the window | 0 | 0 | none: it stands in for the plain plate; five texel reads a window pixel |
+| Snow that falls | the mesh of the rain, `rain_at` in sky.wesl; `Kind::Snow` in `weather.rs` | 0 | 0 | none |
+| Snow that lies on ground, roofs, trees, parked cars and piers | `snow_on()` in retro.wesl, `citymesh::bake_roofs`, binding 10 of `Retro`; water.wesl | 0 | 0 | 4 MB texture (2048 x 2048 R8): how high the highest roof over a place is, so that none lies under it |
+| Tracks of wheels and feet in it, breath | `crates/oc-sky/src/snow.rs`, `winter` in its plugin | 0 | 0 | 400 marks at most, in the frame's shapes |
 
 Bounds of the work each frame on the CPU: `wheels` runs seven times a second for the six nearest cars (two in Low); `wind` looks at
 96 trees ten times a second and only in wind; `holes` casts at most 12 rays a frame, and only when somebody shoots; `shade::cast` lays
-at most 16 things within 48 m on the ground, the nearest three every frame and a quarter of the others.
+at most 16 things within 48 m on the ground, the nearest three every frame and a quarter of the others. `winter` runs ten times a second
+and only in the cold, for the seven nearest people and the three nearest cars; the marks they leave are drawn within 30 and 80 m.
+
+Without snow a pixel pays one comparison for it. Where it lies, a pixel that looks up reads one texel more and at most two noises, and
+does without the meadow, the puddles and the mirror of a wet street, which it covers.
 
 Light that lies on the picture as dots (`CONE`, `HALO`, the streaks of a wet street) goes through one rule, `melted()`: more dots, each
 less bright, with the same sum. Without blending a few full dots look like a grid.
@@ -63,6 +70,9 @@ less bright, with the same sum. Without blending a few full dots look like a gri
 | Tufts and frayed edges of tree crowns; a street and the sky in glass; the bottom in the pixels of shallow water; light on fur | no | yes | yes |
 | Meadows with dry and worn stretches and flowers | no | yes | yes, and close by the grass stands up |
 | Cars that throw dust and spray | 2 | 6 | 6 |
+| Flakes of snow | 40 % | 70 % | all |
+| Edge of the snow that lies | by the grain of the picture under it | patches | patches |
+| Tracks in the snow, breath in the cold | no | yes | yes |
 | People in the street downtown at noon | 60 | 110 | 150 |
 | Cars that drive | 16 | 26 | 34 |
 | Parked cars at most; places in use | 95; about half | 160; all | 220; all |
