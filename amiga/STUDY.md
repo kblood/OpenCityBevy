@@ -648,7 +648,8 @@ These changes hold for the desktop game too:
 - The renderer's 16-bit order of bytes on a real graphics card. BigMig's 16-bit modes have the bytes swapped; 8 and 32 bits are proven there.
 - Memory with sounds loaded.
 - The three limits and the screen's notes in the normal game. They compile here; the main workspace was not built or tested on this PC.
-- That two runs with the same seed are equal: the bot took other streets in some of them. The counted frames are single samples.
+- That two runs with the same seed are always equal: the bot took other streets in some early ones. Of the last seven on the PC all pictures were the same, but for the
+  title of the song on the car's radio, which follows the real time of day. The counted frames are single samples.
 - The renderer has unit tests only for its number format, and they were not run here (`cargo test` was not allowed).
 
 ## Sources
