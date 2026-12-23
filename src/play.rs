@@ -2387,6 +2387,28 @@ fn look_aside(play: Res<Play>, riders: Query<&Rider>, boats: Query<&Body>, mut g
     *view = View { eye: game.eye.place, forward: -out };
 }
 
+/// What the player's car hit: which car, where, how fast it was, and whether anybody drove it.
+fn told_car(e: Entity, car: Option<(&Body, &Vehicle, Option<&Owner>)>) -> String {
+    let Some((body, v, owner)) = car else { return format!("{e}, which is gone") };
+    let does = if v.seats[0].is_some() { "driven" } else { "parked" };
+    let (model, owner, speed) = (&v.model, owner.map_or("nobody", |o| o.0), body.velocity.length());
+    format!("{model} {e} of {owner}, {does}, at {:.1} {:.1} with {speed:.1} m/s", body.at.x, body.at.z)
+}
+/// The same for a wall, a post or a tree: the nearest solid box.
+fn told_solid(solids: &oc_city::collide::World, at: Vec3) -> String {
+    let p = Vec2::new(at.x, at.z);
+    let mut best: Option<(f32, Vec3, Vec3)> = None;
+    solids.solids_between(p - 1.0, p + 1.0, at.y - 1.0, at.y + 2.0, |b| {
+        let to = b.axes.transpose() * (at - b.centre);
+        let off = (to.abs() - b.half).max(Vec3::ZERO).length();
+        if best.is_none_or(|(o, ..)| off < o) {
+            best = Some((off, b.centre, b.half * 2.0));
+        }
+    });
+    let Some((_, c, size)) = best else { return "something solid".into() };
+    format!("something solid of {:.1} x {:.1} x {:.1} m at {:.1} {:.1}", size.x, size.y, size.z, c.x, c.z)
+}
+
 /// Writes down what the systems tell each other about the player.
 fn listen(
     mut play: ResMut<Play>,
@@ -2408,6 +2430,7 @@ fn listen(
         MessageReader<Restored>,
     ),
     seated: Query<&Seated, With<Player>>,
+    (cars, town): (Query<(&Body, &Vehicle, Option<&Owner>)>, Option<Res<Town>>),
 ) {
     let now = clock.seconds;
     let Ok(me) = player.single() else { return };
@@ -2450,8 +2473,13 @@ fn listen(
     for _ in got_out.read().filter(|g| g.who == me) {
         play.say(now, "out of the car");
     }
-    for c in crashes.read().filter(|c| Some(c.car) == mine && c.speed > 4.0) {
-        play.say(now, format!("crash at {:.1} m/s", c.speed));
+    // Of two cars the faster one has crashed: the player's may be the other.
+    for c in crashes.read().filter(|c| c.speed > 4.0 && mine.is_some_and(|m| c.car == m || c.other == Some(m))) {
+        let what = match c.other.map(|o| if Some(o) == mine { c.car } else { o }) {
+            Some(e) => told_car(e, cars.get(e).ok()),
+            None => town.as_ref().map_or("something solid".into(), |t| told_solid(&t.solids, c.at)),
+        };
+        play.say(now, format!("crash at {:.1} m/s at {:.1} {:.1} into {what}", c.speed, c.at.x, c.at.z));
     }
     if saving.read().count() > 0 {
         play.say(now, "SAVING");
