@@ -433,7 +433,7 @@ fn room_within<'a>(r: &'a Rescue, solids: &Solids, me: Entity, body: &Body, unit
     (reach, None)
 }
 
-/// The nearest place at the kerb to where it cannot get on, before whatever stands there. Those who drive on in a moment shut no lane.
+/// The place at the kerb, near to where it cannot get on, at which others get past it best. Those who drive on in a moment shut no lane.
 fn stop_here(r: &Rescue, solids: &Solids, me: Entity, body: &Body, unit: &Unit) -> Option<park::Place> {
     let (path, half, at) = (&unit.go.path, unit.kind.half, flat(body.at));
     let near = r.cars.iter().filter(|c| c.who != me && c.plan.at.distance(at) < 50.0);
@@ -444,7 +444,12 @@ fn stop_here(r: &Rescue, solids: &Solids, me: Entity, body: &Body, unit: &Unit) 
     };
     let (from, to) = ASIDE_WITHIN;
     let last = (unit.go.s + room_within(r, solids, me, body, unit, to).0 - 2.5).min(path.length());
-    park::find(path, (unit.go.s + from, last), half, &r.roads.around(at, 60.0), &r.strips, &standing, usable)
+    let lanes = r.roads.around(at, 60.0);
+    let find = |well: u8| {
+        let good = |car: &Plan| park::passable(car, &lanes) >= well && usable(car);
+        park::find(path, (unit.go.s + from, last), half, &lanes, &r.strips, &standing, good)
+    };
+    find(2).or_else(|| find(1)).or_else(|| find(0))
 }
 
 /// Finds a place to stop on its path, at best `short` metres before the end.
