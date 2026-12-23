@@ -29,6 +29,10 @@ const PASS_PACE: f32 = 5.0;
 /// Room beside somebody on a bicycle: this much a car leaves when it overtakes them, and with less it does not go past.
 const BESIDE: f32 = 1.0;
 const TIGHT: f32 = 0.6;
+/// Room beside what stands there, when a car passes it. For being in its way then, less counts than otherwise: or it would turn out
+/// past somebody and still stop for them.
+const PAST: f32 = 0.55;
+const PAST_IT: f32 = 0.45;
 /// So far behind the car they are when it comes back into its lane.
 const BACK_IN: f32 = 2.0;
 /// Something that has stood for so long does not just wait. This near behind a junction it leaves no room for a car.
@@ -591,13 +595,14 @@ impl Street {
     /// Everything in the car's way within `look` metres, in no order.
     fn in_way(&self, i: usize, route: &[Stretch], look: f32) -> Vec<Ahead> {
         let c = &self.cars[i];
+        let most = if c.passing { PAST_IT } else { f32::INFINITY };
         let mut found = vec![];
         for (j, o) in self.cars.iter().enumerate() {
             if j == i || o.at.distance_squared(c.at) > (look + 6.0).powi(2) {
                 continue;
             }
             let Some(span) = self.span(route, o.at, o.forward, o.half) else { continue };
-            let margin = if o.cycle() && !c.cycle() { TIGHT } else { 0.25 };
+            let margin = if o.cycle() && !c.cycle() { TIGHT.min(most) } else { 0.25 };
             if self.blocks(c, &span, margin) {
                 let speed = o.speed * o.forward.dot(span.way);
                 found.push(Ahead { what: What::Car(j), span, gap: span.near - c.half.y, speed });
@@ -620,6 +625,7 @@ impl Street {
                 _ if t.slim() && !c.cycle() => TIGHT,
                 Kind::Car | Kind::PlayerCar | Kind::Junk => 0.3,
             };
+            let margin = margin.min(most);
             let speed = t.velocity.dot(span.way);
             let gap = span.near - c.half.y;
             if self.blocks(c, &span, margin) || (t.on_road && self.will_cross(c, t, &span, margin)) {
@@ -1335,6 +1341,7 @@ impl Street {
         let (mut lean, mut kerb) = (0.0, 0.0);
         if c.cycle() {
             lean = self.kerbside(c);
+            kerb = if siren && lean > 0.75 { lean } else { 0.0 };
         // Who passes something, or somebody, would lean against them, stop there, and shut the way for the siren.
         } else if siren && !c.passing && c.past.is_none() {
             // Right up to the kerb, but not at a junction, where people stand at the corner.
@@ -1347,8 +1354,10 @@ impl Street {
             };
             lean = self.free_aside(c, want);
             kerb = lean;
+        // Nor does one that is on its way past the player lean back towards them.
         } else if let Some(t) = self.player
             && c.speed < 6.0
+            && !c.passing
         {
             let to = self.things[t].at - c.at;
             let (ahead, side) = (to.dot(c.forward), to.dot(right_of(c.forward)));
@@ -1756,7 +1765,7 @@ impl Street {
             return Passing::Never;
         }
         let e = &self.graph.edges[c.edge];
-        let beside = c.half.x + 0.55;
+        let beside = c.half.x + PAST;
         let (to_right, to_left) = (run.right + beside, run.left - beside);
         // In a junction there is room, but nobody cuts a bend to the left.
         let wide = e.way || e.oncoming.is_some() || e.left.is_some() || e.class == Class::Collector;
