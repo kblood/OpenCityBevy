@@ -4,7 +4,8 @@
 //!
 //! On an Amiga the picture is on a screen of its own, 640x480 through minigl.library, or with `--soft` or without that library
 //! 320x240 by the processor. `--low` is what it does without `--full`; Escape ends it. `--play` is for you instead of the bot.
-//! `--fps` is how many pictures make a second of the game: 30, on an Amiga 10.
+//! `--fps` is how many pictures make a second of the game: 30, on an Amiga 10. With `--low` the rules take one step for two of
+//! them, and everything goes straight on in the picture between; `--whole` is a step for each picture.
 //!
 //! `--walks data/walks.bin` finds out where people can walk in the hideouts, writes that down and ends. Needed again when the
 //! city or a hideout changes; without the file the game finds it out while playing, which stops an Amiga for many seconds.
@@ -27,12 +28,17 @@ mod walks;
 
 use bevy::prelude::*;
 use oc_air::plugin::Settles;
+use oc_contract::Phase;
 use oc_economy::plugin::MostParked;
 use oc_hud::{plugin::HudNotes, wants::HudPicture};
 use oc_people::plugin::MostPeople;
 use oc_traffic::plugin::MostDriving;
 use oc_water::plugin::Asleep;
-use opencity_bevy::{bot, core::Moves, faults, game, headless, start};
+use opencity_bevy::{
+    bot,
+    core::{Longest, Moves},
+    faults, game, headless, start,
+};
 use std::{path::PathBuf, process::ExitCode};
 
 fn main() -> ExitCode {
@@ -57,7 +63,8 @@ fn main() -> ExitCode {
     let usual = if amiga && !flag("--soft") && !flag("--deep") { (640, 480) } else { (320, 240) };
     progress.say("begun");
     let size = value("--size").and_then(|s| s.split_once('x')).and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
-    // The rules take one step for a picture, and none longer than a tenth of a second.
+    // Slow machines draw twice for each step of the rules, which then are a fifth of a second long.
+    let between = low && !flag("--whole");
     let fps = number("--fps", if amiga { 10.0 } else { 30.0 }).clamp(10.0, 30.0);
     let settings = draw::Settings {
         city: value("--city").map_or_else(|| progress::beside("data/city.oca"), PathBuf::from),
@@ -67,6 +74,7 @@ fn main() -> ExitCode {
         soft: flag("--soft"),
         free: flag("--free"),
         fps: fps as f64,
+        between,
         every: number("--every", 2.0) as f64,
         out: value("--out").map(PathBuf::from),
         steps: value("--steps").unwrap_or("").split(',').filter_map(|n| n.parse().ok()).collect(),
@@ -96,7 +104,7 @@ fn main() -> ExitCode {
     start::add_game(&mut app, &assets, true, true);
     // An Amiga takes as long as it takes.
     let limit = if amiga { 1e6 } else { 60.0 + seconds * 4.0 + counting };
-    app.add_plugins(headless::HeadlessPlugin { seconds, seed, fps, limit, out: None });
+    app.add_plugins(headless::HeadlessPlugin { seconds, seed, fps: if between { fps / 2.0 } else { fps }, limit, out: None, brief: low });
     if !flag("--play") {
         app.add_plugins(bot::BotPlugin { seed });
     }
@@ -104,10 +112,13 @@ fn main() -> ExitCode {
     app.add_systems(First, card::hands);
     if low {
         app.insert_resource(MostDriving(10)).insert_resource(MostParked(30)).insert_resource(MostPeople(32.0));
+        if between {
+            app.insert_resource(Longest(0.2)).add_systems(Update, draw::between.after(Phase::Think).before(Phase::Move));
+        }
         // Everybody but the player moves in longer steps. Boats at their lines lie still until the player is close, and
         // aircraft that stand sleep at once.
         app.world_mut().resource_mut::<Moves>().sim.coarse = true;
-        app.insert_resource(Asleep { moored: 40.0, coarse: 40.0 }).insert_resource(Settles(0.15));
+        app.insert_resource(Asleep { moored: 40.0, coarse: 40.0, calm: 200.0, decks: 120.0 }).insert_resource(Settles(0.15));
     }
     // This renderer has its own people, and nothing is to be heard.
     app.insert_resource(oc_figures::wants::Unseen).insert_resource(oc_sound::wants::Unheard);

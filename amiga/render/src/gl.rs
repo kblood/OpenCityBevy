@@ -577,7 +577,8 @@ impl Builder<'_> {
                 b.push(V3 { x: x << 8, y: y << 8, z: z << 8 }, (0, 0), c);
             }
         };
-        const SIDES: [u8; 5] = [2, 1, 2, 1, 0];
+        // One goes behind people and cars most of the time, so their backs are the bright side.
+        const SIDES: [u8; 5] = [2, 1, 1, 2, 0];
         for h in model.hulls {
             let (b, t) = (h.bottom, h.top);
             let c = [

@@ -384,39 +384,42 @@ The full setting has 2.3 times the instructions: 2 to 3 a second.
 
 ### The game on BigMig, measured
 
-Three runs of 10 game seconds and one of 20 on low, one step of a tenth of a second a picture. All ended by themselves with `pass: true`. Middle values, ms a picture:
+Two builds, runs of 10 and 20 game seconds on low through the 3D card at 640x480, one step of a tenth of a second a picture. All ended by themselves with
+`pass: true`. Middle values, ms a picture:
 
-| Part | 3D card, 640x480 | software, 320x240 |
-|---|---|---|
-| Rules | 129 | 123 |
-| Turning and sorting; in software also filling | 6 | 80 |
-| Painting texts and map | 6 | 1 |
-| 3D scene, texts and map onto the picture | 60 | 7 |
-| **Whole picture** | **194** | **216** |
-| Memory at most | 85 MB | 58 MB |
+| Part | First build | With the cuts below | First build, software, 320x240 |
+|---|---|---|---|
+| Rules | 129 | 97 | 123 |
+| Turning and sorting; in software also filling | 6 | 6 | 80 |
+| Painting texts and map | 6 | 0, on average 2 | 1 |
+| 3D scene, texts and map onto the picture | 60 | 18, on average 31 | 7 |
+| **Whole picture** | **194** | **133** | **216** |
+| Pictures a second over the run | 5 to 5.6 | 6.1 to 7.1 | 4.6, from the middle value |
+| Memory at most | 85 MB | 95 MB | 58 MB |
 
-The same card draws the city alone on low in 15 ms, so some 40 of the 60 ms must be the texts and the map, which were sent anew in every picture; the next build times them apart.
+Of the 31 ms, 13 are pieces of texts and map sent to the card (44 in one picture of twenty), 0.5 laying them, 1 the change of pictures, and about 16 the 3D scene itself.
+The two stops of 20 and 39 s in the first build are gone.
 
-System by system over 200 pictures. The time keeping itself adds to these figures:
+System by system over 200 pictures, in ms a picture. The time keeping itself adds 60 ms to the rules, most of it to the scheduler and the small systems:
 
-| System | ms a picture | What is done about it (written, **not yet run there**) |
-|---|---|---|
-| `oc_hideouts::tend` | twice, 20 and 39 s | the walking maps come from the file `data/walks.bin`, made on the PC with `--walks` |
-| drawing | 91 | texts and map change four times a second on low, and their pieces are turned to the card's form word by word |
-| `core::move_all` | 39 | on low everybody but the player moves in longer steps, and touching is looked for in every second tick |
-| `oc_air::fly` | 500 in the first ten, then nearly nothing | on low standing aircraft sleep at once |
-| `oc_water::move_boats` | 18 | on low, beyond 40 m moored boats lie still, not beyond 150, and the others move in steps twice as long |
-| `oc_people::think` | 17, single ones 90 to 160 | the lamps of crossings are only read within 250 m of the player |
-| `oc_hud::show` | 8 | four times a second on low |
-| `oc_traffic::think` | 7 | nothing yet |
-| `oc_missions::think` | 7 | nothing yet |
+| System | First build | With the cuts | What was cut |
+|---|---|---|---|
+| `oc_hideouts::tend` | twice, 20 and 39 s | nearly nothing | the walking maps come from the file `data/walks.bin`, made on the PC with `--walks` |
+| drawing | 91 | 66 | texts and map change four times a second on low, and their pieces are turned to the card's form word by word |
+| Bevy's scheduler, `Update` | not noted | 30 | |
+| `core::move_all` | 39 | 23 | on low everybody but the player moves in longer steps, and touching is looked for in every second tick |
+| `oc_people::think` | 17, single ones 90 to 160 | 17, the same peaks | the lamps of crossings are only read within 250 m of the player; the peaks are newcomers looking for a place out of sight |
+| `oc_water::move_boats` | 18 | 9 | on low, beyond 40 m moored boats lie still, not beyond 150, and the others move in steps twice as long |
+| `oc_traffic::think` | 7 | 7 | |
+| `oc_missions::think` | 7 | 7 | |
+| `oc_air::fly` | 500 in the first ten, then nearly nothing | 6, of it 5 from the first two pictures | on low standing aircraft sleep at once |
+| `oc_hud::show` | 8 | 4 | four times a second on low |
 
-On the PC these cuts take the rules on low from 5.0 to 7.2 million instructions a picture to 3.3 to 4.5 million (four counted frames; the longer steps of far boats
-were only in one, of 3.3). 60 game seconds pass, 527 m driven, a hideout met on the way without a stop. If BigMig follows, its rules take 75 to 95 ms: an estimate.
+The first three pictures still take 4.3, 1.6 and 0.5 s: everybody gets a place at once.
 
 **A fault of the compiler to know about:** GCC 15.1 for the 68k sometimes loses the lower half of a 64-bit product in large functions, without a word. Our renderer is
-full of such products. The test program's checksums were those of the PC all the same; the game's first build was not checked for it. Builds from now on use the
-toolchain that avoids it (rust-amiga `5ba3376`).
+full of such products. The test program was right all the same, before and after; in the first build of the game the player's legs were too short, and are as on the PC
+since the toolchain avoids the fault (rust-amiga `5ba3376`).
 
 **CM4 and other PiStorms are not measured.** From the CoreMark charts we take 300 million real instructions a second for a CM4 at 1.5 GHz, 215 for a
 Pi 3A+ and 200 for a Zero 2 W. That gives 33 ms for the low rules on a CM4. The same way of reckoning, from bare speeds, was more than twice

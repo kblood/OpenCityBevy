@@ -36,6 +36,12 @@ struct Spans(UnsafeCell<[u32; SPANS]>);
 unsafe impl Sync for Spans {}
 static ALL: Spans = Spans(UnsafeCell::new([0; SPANS]));
 static FLOAT: Spans = Spans(UnsafeCell::new([0; SPANS]));
+/// Who calls whom, and how often: the place of the call and the function's, both within the program. A fixed table, as nothing
+/// may ask for memory between two instructions of whoever is asking for memory.
+const CALLS: usize = 1 << 16;
+struct Calls(UnsafeCell<[(u32, u32, u32); CALLS]>);
+unsafe impl Sync for Calls {}
+static CALLED: Calls = Calls(UnsafeCell::new([(0, 0, 0); CALLS]));
 static COUNT: [AtomicU64; KINDS.len()] = [const { AtomicU64::new(0) }; KINDS.len()];
 /// All of them, and the float ones, for whoever wants to know how far it is.
 static SO_FAR: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
@@ -146,6 +152,27 @@ unsafe fn kind(mut at: *const u8) -> usize {
     }
 }
 
+/// Notes a direct call.
+unsafe fn call(at: usize, base: usize) {
+    unsafe {
+        if *(at as *const u8) != 0xE8 {
+            return;
+        }
+        let to = (at as i64 + 5 + ((at + 1) as *const i32).read_unaligned() as i64) as usize;
+        let pair = ((at - base) as u32, to.wrapping_sub(base) as u32);
+        let table = &mut *CALLED.0.get();
+        let mut slot = (pair.0.wrapping_mul(0x9E37_79B1) >> 16) as usize;
+        for _ in 0..64 {
+            let entry = &mut table[slot % CALLS];
+            if entry.2 == 0 || (entry.0, entry.1) == pair {
+                *entry = (pair.0, pair.1, entry.2 + 1);
+                return;
+            }
+            slot += 1;
+        }
+    }
+}
+
 extern "system" fn step(p: *mut Pointers) -> i32 {
     unsafe {
         let p = &*p;
@@ -157,6 +184,9 @@ extern "system" fn step(p: *mut Pointers) -> i32 {
             let (base, end) = (BASE.load(Relaxed), END.load(Relaxed));
             let kind = if (base..end).contains(&at) {
                 let kind = kind(at as *const u8);
+                if kind == 12 {
+                    call(at, base);
+                }
                 let span = (at - base) >> 4;
                 if span < SPANS {
                     (*ALL.0.get())[span] += 1;
@@ -189,6 +219,7 @@ pub fn begin() {
         HANDLER.store(AddVectoredExceptionHandler(1, step), Relaxed);
         (*ALL.0.get()).fill(0);
         (*FLOAT.0.get()).fill(0);
+        (*CALLED.0.get()).fill((0, 0, 0));
         COUNT.iter().chain(&SO_FAR).for_each(|c| c.store(0, Relaxed));
         ON.store(true, Ordering::SeqCst);
         std::arch::asm!("pushfq", "or qword ptr [rsp], 0x100", "popfq", "nop");
@@ -257,13 +288,20 @@ pub fn end() {
     unsafe { SymInitialize(process, std::ptr::null(), 1) };
     let mut crates: BTreeMap<String, (u64, u64)> = BTreeMap::new();
     let mut functions: HashMap<String, (u64, u64)> = HashMap::new();
-    for (i, n) in spans.iter().enumerate().filter(|s| *s.1 > 0) {
-        let (mut off, address) = (0, BASE.load(Relaxed) + i * 16 + 8);
-        let name = if unsafe { SymFromAddr(process, address as u64, &mut off, &mut *symbol) } != 0 {
+    let mut name_at = |within: usize| {
+        let (mut off, address) = (0, BASE.load(Relaxed) + within);
+        if unsafe { SymFromAddr(process, address as u64, &mut off, &mut *symbol) } != 0 {
             String::from_utf8_lossy(&symbol.name[..(symbol.name_len as usize).min(1999)]).into_owned()
         } else {
             "?".into()
-        };
+        }
+    };
+    let mut callers: HashMap<String, HashMap<String, u32>> = HashMap::new();
+    for (from, to, n) in unsafe { &*CALLED.0.get() }.iter().filter(|c| c.2 > 0) {
+        *callers.entry(name_at(*to as usize)).or_default().entry(name_at(*from as usize)).or_default() += n;
+    }
+    for (i, n) in spans.iter().enumerate().filter(|s| *s.1 > 0) {
+        let name = name_at(i * 16 + 8);
         for f in [crates.entry(whose(&name)).or_default(), functions.entry(name).or_default()] {
             f.0 += *n as u64;
             f.1 += floats[i] as u64;
@@ -279,6 +317,16 @@ pub fn end() {
     for (name, (n, f)) in functions.iter().take(60) {
         let short: String = name.chars().take(150).collect();
         println!("      {:.0} ({:.0}) {short}", *n as f64 / 1e3, *f as f64 / 1e3);
+    }
+    println!("    who calls the first of these, and how often:");
+    for (name, _) in functions.iter().take(40) {
+        let Some(from) = callers.get(name) else { continue };
+        let mut from: Vec<_> = from.iter().collect();
+        from.sort_by_key(|c| std::cmp::Reverse(*c.1));
+        println!("      {:.100}", name);
+        for (who, n) in from.iter().take(8) {
+            println!("        {n} from {who:.120}");
+        }
     }
 }
 
