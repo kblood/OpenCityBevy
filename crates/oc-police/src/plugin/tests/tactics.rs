@@ -1006,6 +1006,19 @@ fn a_play_script_can_keep_their_hands_off_and_it_costs_no_star() {
 }
 
 #[test]
+fn nor_do_they_pull_the_player_out_of_a_car_then() {
+    let mut g = up_there(0.1, 0.1);
+    let car = g.make_car(Vec3::new(0.0, 0.0, -94.0), 0.0, 0);
+    g.send(GetIn { who: g.me, car, seat: 0, force: true });
+    g.app.world_mut().resource_mut::<HandsOff>().0 = true;
+    g.run(15.0);
+    assert!(g.app.world().get::<Seated>(g.me).is_some());
+    g.app.world_mut().resource_mut::<HandsOff>().0 = false;
+    g.run(8.0);
+    assert!(g.app.world().get::<Seated>(g.me).is_none(), "and afterwards all is as ever");
+}
+
+#[test]
 fn a_robber_who_runs_is_soon_arrested_and_the_player_gets_no_orders() {
     let mut g = Game::new(vec![]);
     let car = g.car_of_the_hunt(Vec2::new(0.0, -74.0), 0.0);

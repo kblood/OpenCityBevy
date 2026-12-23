@@ -808,7 +808,8 @@ fn apart(p: &Police, me: Entity, at: Vec2, walk: &mut Walk) {
 /// Within reach: out of the car first, then the cuffs.
 fn grab(p: &mut Police, me: Entity, t: &Target, out: &mut Out, cop: &mut Cop, now: f64) {
     if t.car.is_some() {
-        if now >= cop.ask_at {
+        let theirs = p.mark.as_ref().is_some_and(|m| m.who == t.who);
+        if now >= cop.ask_at && !(theirs && p.hands_off) {
             cop.ask_at = now + 1.2;
             out.get_out.write(GetOut { who: t.who, dive: false });
         }

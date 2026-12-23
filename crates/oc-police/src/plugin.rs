@@ -213,6 +213,8 @@ struct Police {
     /// Since when the cuffs are on.
     busted: Option<f64>,
     no_grab_until: f64,
+    /// As `HandsOff` was set in this frame.
+    hands_off: bool,
     /// The player was just dead or in cuffs: nobody shouts at them or offers anything.
     quiet_until: f64,
     honks: know::Honks,
@@ -274,6 +276,7 @@ impl Default for Police {
             arrest: None,
             busted: None,
             no_grab_until: 0.0,
+            hands_off: false,
             quiet_until: 0.0,
             honks: know::Honks::default(),
             cases: vec![],
@@ -610,7 +613,8 @@ fn observe(
     hands_off: Res<wants::HandsOff>,
 ) {
     let p = &mut *police;
-    if hands_off.0 {
+    p.hands_off = hands_off.0;
+    if p.hands_off {
         // Over with the first frame in which it is not set.
         p.no_grab_until = p.no_grab_until.max(clock.seconds + 0.001);
     }

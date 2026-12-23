@@ -85,10 +85,11 @@
 //!   `air model x y z degrees speed` (flying one), `air off` (back on foot, then `place`), `boat model x z [degrees]` (with
 //!   somebody in every seat; the one before is gone), `side degrees [metres]` (looks at its people from so far round from the bow
 //!   to the left; `side off`), `blast [n]` (against what the player sits in), `guard [off]` (wounds close at once),
-//!   `nocuffs [off]` (officers do all they always do, but nobody puts handcuffs on the player; `guard` only breaks free of them, and
+//!   `nocuffs [off]` (officers do all they always do, but nobody puts handcuffs on the player or pulls them
+//!   out of a car; `guard` only breaks free of them, and
 //!   each time is one more star),
-//!   `strike role n [metres]` (the nearest die), `tip [m/s] [model]` (hits the nearest car so hard in the side), `beside back|front|left|right
-//!   [model]` (sets the player down at that side of the nearest car; for a model, there and in `near` and `gaze`, also `driven`, one of
+//!   `strike role n [metres]` (the nearest die), `tip [m/s] [model]` (hits the nearest car so hard in the side, away from
+//!   a car beside it), `beside back|front|left|right [model]` (sets the player down at that side of the nearest car; for a model, there and in `near` and `gaze`, also `driven`, one of
 //!   the traffic, and `tipped`, the one that `tip` hit last; `until lies s` and `until stands s` wait for that one),
 //!   `park x z [degrees]` (sets down the car he sits in), `fuel share` (so much is in its tank, 0 to 1),
 //!   `alight` (it burns from now on, as after a hard crash; one that burns already goes on as it was),
@@ -2211,7 +2212,16 @@ fn act(
                 .filter(|c| word(2).is_empty() || named(c, word(2)))
                 .min_by(|a, b| a.at.distance(w.me.at).total_cmp(&b.at.distance(w.me.at)));
             if let Some(c) = near {
-                let change = Vec3::new(c.yaw.cos(), 0.0, -c.yaw.sin()) * number(1, 9.0);
+                // To the left, or where no other car would hold it up.
+                let (ahead, left) = (Vec2::new(c.yaw.sin(), c.yaw.cos()), Vec2::new(c.yaw.cos(), -c.yaw.sin()));
+                let held = |side: f32| {
+                    w.cars.iter().filter(|o| o.id != c.id).any(|o| {
+                        let d = flat(o.at - c.at);
+                        (0.5..5.0).contains(&(d.dot(left) * side)) && d.dot(ahead).abs() < c.half.z + o.half.z
+                    })
+                };
+                let side = if held(1.0) && !held(-1.0) { -1.0 } else { 1.0 };
+                let change = Vec3::new(left.x, 0.0, left.y) * side * number(1, 9.0);
                 send.shove.write(oc_vehicles::wants::Shove { who: c.id, change, spin: 0.0 });
             }
             play.tipped = near.map(|c| c.id);
