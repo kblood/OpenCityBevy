@@ -100,7 +100,7 @@ straight edge (b-2/wilds-road/05-village-yard).
 
 ## What became of them
 
-"View" is the picture of `scripts/play/look-twelve.txt` that shows it.
+"View" is the picture of `scripts/play/look-twelve.txt` that shows it, or of `scripts/play/look-street.txt` where the name says so.
 
 | Fault | View | What was done |
 |---|---|---|
@@ -115,7 +115,7 @@ straight edge (b-2/wilds-road/05-village-yard).
 | 9 Small animals | 02 | Better: a shadow, light on the fur, up to four tenths larger from 24 m on. Their coats are as true as before |
 | 10 Shallow water as a raster | 05, 06 | Better in Middle and High: the dots are still there, but close to the colour beside them |
 | 11 Cracks like black chips | 04 | Repaired: one connected, lighter line |
-| 12 Car bodies like folded paper | 09 | The normals are repaired; the jagged patches of the skins are open (large) |
+| 12 Car bodies like folded paper | 09, look-street/5 to 10 | Repaired: soft normals, and new skins for the six cars that had jagged patches. Every spot of the skin now has the colour of what is under it in the original, so lamps, windows and the lines round doors go on over the corners |
 | 13 Shining edge of the lake | - | Was repaired in the water's own code before this round; the picture above is from an older version |
-| 14 Blank shelters and kiosks | look-street | Repaired: one sees through the panes of a shelter, a map and the times hang in it, and the times on the pole. The dark booths on the plaza have a machine for cash and one for snacks, a board and an awning, but nothing can be bought there (docs/PARITY.md). Lock-ups have bills and dirt on their blank walls |
+| 14 Blank shelters and kiosks | look-street/1 to 4 | Repaired: one sees through the panes of a shelter, a map and the times hang in it, and the times on the pole. The dark booths on the plaza have a machine for cash and one for snacks, a board and an awning, but nothing can be bought there (docs/PARITY.md). Lock-ups have bills and dirt on their blank walls |
 | 15 Dark rain and nights | - | Open; it changes how the night plays |

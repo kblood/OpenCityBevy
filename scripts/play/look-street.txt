@@ -1,0 +1,70 @@
+# What stands at the kerb, from near: a bus stop by day and at night, the booth on the plaza, the bills on a lock-up, and the six cars whose
+# skins were made anew, each from the front and one from behind. Twelve pictures, under two minutes. docs/LOOK-REVIEW.md, 12 and 14.
+#   node scripts/smoke.mjs --play scripts/play/look-street.txt --limit 200 --out test-results/look-street
+wait 2
+tap backspace 3
+title off
+guard
+lines off
+size 2
+quality 2
+weather clear
+
+# ---- one sees through the shelter; a map and the times hang in it, and the times on the pole
+hour 15
+place -13.8 -43 0
+wait 2
+shot 1-stop
+place -7.5 -35 270
+wait 1.5
+shot 2-stop-from-the-road
+hour 22.5
+wait 1
+shot 3-stop-at-night
+
+# ---- a machine for cash and one for snacks under an awning; bills and dirt on the blank wall of Seagrape End
+hour 15
+place 103.8 86 8
+wait 2
+shot 4-booth
+place 239 265 90
+wait 2
+shot 4-lock-up
+
+# ---- the cars: no dark crumbs along the edges, lamps and windows go on round the corners
+place 69.8 78.2 90
+set car 73.8 79 235 mote_hatch
+face 73.8 0.7 79 1.2
+shot 5-mote
+sweep
+wait 0.3
+set car 73.8 79 235 vireo_coupe
+face 73.8 0.7 79 1.2
+shot 6-vireo
+sweep
+wait 0.3
+set car 73.8 79 235 halden_suv
+face 73.8 0.7 79 1.2
+shot 7-halden
+sweep
+wait 0.3
+set car 73.8 79 235 linden_saloon
+face 73.8 0.7 79 1.2
+shot 8-linden
+sweep
+wait 0.3
+set car 73.8 79 235 skarv_gt
+face 73.8 0.7 79 1.2
+shot 9-skarv
+sweep
+wait 0.3
+set car 73.8 79 55 skarv_gt
+face 73.8 0.7 79 1.2
+shot 9-skarv-rear
+sweep
+wait 0.3
+set car 76.5 80 235 tolvan_box
+face 76.5 1.4 80 1.2
+shot 10-tolvan
+sweep
+state
