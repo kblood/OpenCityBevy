@@ -11,8 +11,8 @@ mod kit;
 mod wheel;
 
 pub use dash::{Dash, mirror};
-pub use dial::{DIAL_TURNS, Face, dial, needle, pod};
-pub use grips::{BAR_DIALS, BAR_DIPS, YOKE_DIPS, bar, panel, stick, yoke};
+pub use dial::{DIAL_TURNS, Face, dial, needle, pod, row};
+pub use grips::{BAR_DIALS, BAR_DIPS, HELM_DIALS, PANEL_TOP, YOKE_DIPS, bar, panel, post, stick, yoke};
 pub use kit::{Parts, Triangle, shade};
 pub use wheel::{Rim, wheel};
 

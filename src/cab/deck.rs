@@ -14,7 +14,8 @@ use oc_air::{
     plugin::{Aircraft, Hangar},
     shape::Moving,
 };
-use oc_cockpit::{Face, Parts, YOKE_DIPS, stick};
+use oc_cockpit::{Face, PANEL_TOP, Parts, YOKE_DIPS, row, stick};
+use oc_figures::figure::eye_over_the_hips;
 use std::collections::HashMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,9 +40,9 @@ const fn deck(panel: [[f32; 3]; 2], held: Held, foot: [f32; 3]) -> Deck {
 /// In the order of [`oc_air::spec::IDS`].
 const DECKS: [Deck; 7] = [
     deck([[-0.28, 1.27, 1.185], [0.28, 1.43, 1.36]], Held::Stick, [0.0, 0.17, 0.36]),
-    deck([[-0.52, 1.44, 1.905], [0.52, 1.60, 2.05]], Held::Stick, [0.0, 0.17, 0.38]),
-    deck([[-0.36, 1.42, 0.815], [0.36, 1.61, 0.92]], Held::Yoke, [0.0, 0.12, 0.53]),
-    deck([[-0.21, 1.36, 0.735], [0.21, 1.49, 0.88]], Held::Stick, [0.0, 0.15, 0.30]),
+    deck([[-0.52, 1.44, 1.905], [0.52, 1.612, 2.05]], Held::Stick, [0.0, 0.17, 0.38]),
+    deck([[-0.40, 1.42, 0.815], [0.40, 1.622, 0.87]], Held::Yoke, [0.0, 0.12, 0.53]),
+    deck([[-0.235, 1.36, 0.735], [0.235, 1.49, 0.88]], Held::Stick, [0.0, 0.15, 0.30]),
     deck([[-0.50, 2.10, 1.165], [0.50, 2.25, 1.30]], Held::Yoke, [0.0, 0.20, 0.53]),
     deck([[-0.70, 1.96, 4.065], [0.70, 2.11, 4.20]], Held::Yoke, [0.0, 0.22, 0.54]),
     deck([[-0.15, 1.08, 1.02], [0.15, 1.22, 1.10]], Held::Bar, [0.0; 3]),
@@ -53,7 +54,10 @@ const YOKE: Vec3 = Vec3::new(0.0, 0.45, 0.47);
 /// The hands on the yoke's horns, from its middle; on the bar, from the hips; and on the lever at the pilot's left.
 const HORN: Vec3 = Vec3::new(0.14, 0.05, 0.0);
 const BAR: Vec3 = Vec3::new(0.3, 0.46, 0.54);
-const LEVER: [Vec3; 2] = [Vec3::new(0.26, -0.12, 0.06), Vec3::new(0.25, 0.49, 0.46)];
+const LEVER: [Vec3; 2] = [Vec3::new(0.295, -0.12, 0.06), Vec3::new(0.285, 0.49, 0.46)];
+/// So far to both sides a hand hides what is behind it, and the largest dials there are, half of one.
+const HAND: f32 = 0.045;
+const DIAL: f32 = 0.048;
 /// How far the column goes with the nose and with the wings, and how far the yoke turns, at full stick, radians.
 const NOSE: f32 = 0.20;
 const BANK: f32 = 0.25;
@@ -71,18 +75,20 @@ impl Deck {
             _ => (Quat::from_rotation_z(-m.bank * BANK) * ahead, Quat::IDENTITY),
         }
     }
+    fn hands(&self, m: &Moving) -> [Vec3; 2] {
+        let (column, yoke) = self.turns(m);
+        let arm = self.top() - self.foot;
+        match self.held {
+            Held::Stick => [LEVER[1], self.foot + column * arm],
+            Held::Yoke => [1.0, -1.0].map(|s| self.foot + column * (arm + yoke * (HORN * Vec3::new(s, 1.0, 1.0)))),
+            Held::Bar => [1.0, -1.0].map(|s| BAR * Vec3::new(s, 1.0, 1.0)),
+        }
+    }
 }
 
 /// The left and the right hand of whoever flies this and looks out of it, from their hips.
 pub fn hands(kind: usize, m: &Moving) -> [Vec3; 2] {
-    let deck = &DECKS[kind];
-    let (column, yoke) = deck.turns(m);
-    let arm = deck.top() - deck.foot;
-    match deck.held {
-        Held::Stick => [LEVER[1], deck.foot + column * arm],
-        Held::Yoke => [1.0, -1.0].map(|s| deck.foot + column * (arm + yoke * (HORN * Vec3::new(s, 1.0, 1.0)))),
-        Held::Bar => [1.0, -1.0].map(|s| BAR * Vec3::new(s, 1.0, 1.0)),
-    }
+    DECKS[kind].hands(m)
 }
 
 /// The way of what each hand is closed round, to its thumb, in the same frame.
@@ -110,23 +116,29 @@ pub(super) fn rod(fit: &mut Fit, from: Vec3, to: Vec3, half: f32, hex: u32) {
     fit.0.cuboid((from + to) / 2.0, Vec3::new(half, along.length() / 2.0, half), axes, 0x3f, Fit::paint(hex), Fit::paint(hex));
 }
 
-/// Where the dials are, in the frame of the model. `hips` are the pilot's, and `speed` is its scale.
+/// Where the dials are, in the frame of the model: on what the pilot sees of the panel between their hands. `hips` are the pilot's, and
+/// `speed` is its scale.
 fn clocks(deck: &Deck, hips: Vec3, speed: Face) -> Vec<Dial> {
     let [low, high] = deck.panel;
-    let small = high.x - low.x < 0.4;
-    let middle = if small { (low.x + high.x) / 2.0 } else { hips.x.clamp(low.x + 0.17, high.x - 0.17) };
-    let row =
-        if small { vec![(0.062, speed), (-0.062, Face::Height)] } else { vec![(0.11, speed), (0.0, Face::Height), (-0.11, Face::Climb)] };
-    let at = |x: f32| Vec3::new(middle + x, high.y - 0.064, low.z - 0.004);
-    row.into_iter().map(|(x, face)| Dial { at: at(x), leans: Quat::IDENTITY, r: 0.048, face }).collect()
+    let (eye, z) = (eye_over_the_hips(0.0), low.z - 0.004);
+    let [left, right] = deck.hands(&default());
+    // The inner side of a hand, as it is seen on the panel.
+    let on = |hand: Vec3, inner: f32| hips.x + (hand.x + inner) * (z - hips.z - eye.z) / (hand.z - eye.z);
+    let (left, right) = (on(left, -HAND).min(high.x - 0.012), on(right, HAND).max(low.x + 0.012));
+    let faces = [speed, Face::Height, Face::Climb];
+    // On a small panel there are two.
+    let (r, middles) = row(left, right, if high.x - low.x < 0.5 { 2 } else { 3 }, DIAL);
+    let y = high.y - PANEL_TOP.0 * r - PANEL_TOP.1;
+    middles.into_iter().zip(faces).map(|(x, face)| Dial { at: Vec3::new(x, y, z), leans: Quat::IDENTITY, r, face }).collect()
 }
 
 /// The instruments and the lever, in the frame of the model.
 fn panel(deck: &Deck, hips: Vec3, speed: Face) -> Fit {
     let mut fit = Fit(default());
     let [low, high] = deck.panel;
-    let row: Vec<(Vec3, Face)> = clocks(deck, hips, speed).iter().map(|d| (d.at, d.face)).collect();
-    fit.add(&oc_cockpit::panel(low, high, &row, 0.048));
+    let dials = clocks(deck, hips, speed);
+    let faces: Vec<(Vec3, Face)> = dials.iter().map(|d| (d.at, d.face)).collect();
+    fit.add(&oc_cockpit::panel(low, high, &faces, dials[0].r));
     if deck.held == Held::Stick {
         let [foot, grip] = LEVER.map(|p| hips + p);
         rod(&mut fit, foot, grip, 0.011, 0x7a7e88);
@@ -308,6 +320,16 @@ mod tests {
                 assert!(d.at.x - d.r > low.x && d.at.x + d.r < high.x && d.at.y - d.r > low.y && d.at.y + d.r < high.y, "{id}: {d:?}");
             }
             assert!(dials.windows(2).all(|d| d[0].at.x - d[1].at.x > d[0].r + d[1].r), "{id}");
+            // Large enough to read, and none is behind a hand, as the pilot sees it.
+            let eye = model.spec.seats[0].at + eye_over_the_hips(0.0);
+            for d in &dials {
+                assert!(d.r > 0.034, "{id}: {d:?}");
+                for hand in hands(i, &default()).map(|h| model.spec.seats[0].at + h - eye) {
+                    let to = d.at - eye;
+                    let apart = (to.x / to.z - hand.x / hand.z).abs();
+                    assert!(apart > d.r / to.z + 0.04 / hand.z, "{id}: a hand is before {:?}", d.face);
+                }
+            }
             // The hands lie along the sticks and the horns, the thumbs up; on the bar of the ultralight inwards.
             let ways = along(i, &default());
             assert!(if deck.held == Held::Bar { ways == [Vec3::NEG_X, Vec3::X] } else { ways.iter().all(|w| w.y > 0.8) }, "{id}: {ways:?}");
