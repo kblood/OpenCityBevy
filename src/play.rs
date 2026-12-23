@@ -97,6 +97,7 @@
 //!   and in `near` and `gaze`, also `driven`, one of
 //!   the traffic, and `tipped`, the one that `tip` hit last; `until lies s` and `until stands s` wait for that one),
 //!   `park x z [degrees]` (sets down the car he sits in), `fuel share` (so much is in its tank, 0 to 1),
+//!   `speaks seconds text` (a spoken line for the HUD, nobody says it aloud),
 //!   `alight` (it burns from now on, as after a hard crash; one that burns already goes on as it was),
 //!   `films on|off` (sequences, off until then), `film id` (plays one), `new-game` (as from the title page), `until film s` and
 //!   `until nofilm s` (one has begun, or is over),
@@ -2179,6 +2180,12 @@ fn act(
                 });
             }
             done = Some(seated.is_some());
+        }
+        "speaks" => {
+            let text = line.splitn(3, ' ').nth(2).unwrap_or("").to_owned();
+            let said = Say { who: "Harbour".into(), text, seconds: number(1, 5.0), kind: Spoken::Mission };
+            commands.queue(move |world: &mut bevy::prelude::World| _ = world.write_message(said));
+            done = Some(true);
         }
         "alight" => {
             if let Some(car) = seated.map(|s| s.car) {
