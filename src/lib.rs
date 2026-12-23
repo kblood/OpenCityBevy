@@ -26,6 +26,7 @@ pub mod stage;
 pub mod start;
 pub mod systems;
 pub mod timetable;
+pub mod warm;
 pub mod watch;
 pub mod window_check;
 

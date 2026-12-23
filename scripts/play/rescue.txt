@@ -30,17 +30,11 @@ wait 5
 near rescue:ambulance_van 16
 gaze rescue:ambulance_van 2
 shot ambulance-arrives
-wait 5
-near rescue:ambulance_van 13
-gaze rescue:ambulance_van 1
-shot medics-walk
-wait 6
-near rescue:ambulance_van 12
-gaze rescue:ambulance_van 1
+# Back to where somebody lies: the medics may have to run a long way. They say "Stay with us" or "This one comes with us".
+place 248 260 90
+reads 70 with us
 shot medics-kneel
-wait 9
-near rescue:ambulance_van 12
-gaze rescue:ambulance_van 1
+wait 8
 shot stretcher-or-up
 # On their feet again, or on the way to the hospital; nobody may just vanish.
 helped up 40

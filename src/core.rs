@@ -16,7 +16,10 @@ use crate::{
 use bevy::prelude::*;
 use oc_combat::wants::{CarAim, InCover, TurnView};
 use oc_contract::*;
-use oc_figures::wants::{Afloat, Cabin, Dragged, Inside, OwnEyes, Posed, Rides, Stance};
+use oc_figures::{
+    figure::WHEEL,
+    wants::{Afloat, Cabin, Dragged, Inside, OwnEyes, Posed, Rides, Stance},
+};
 use oc_missions::sea;
 use oc_traffic::wants::WaitThere;
 use oc_vehicles::{bike::Bike, damage::Handling, wants::Shove};
@@ -640,7 +643,9 @@ pub(crate) fn move_all(
     }
     let sim = &mut moves.sim;
     sim.clear();
-    let grip = 1.0 - 0.3 * weather.wet.clamp(0.0, 1.0);
+    // Snow on the road is worse than water, and what helps against the one helps against the other.
+    let slippery = weather.wet.max(weather.cover).clamp(0.0, 1.0);
+    let grip = (1.0 - 0.3 * weather.wet.clamp(0.0, 1.0)).min(1.0 - 0.45 * weather.cover.clamp(0.0, 1.0));
     for (entity, body, motion, pedals, vehicle, built, mut car, owner, handling, mut bike, tuned) in &mut cars {
         let model = &fleet.models[built.model];
         // One that still rocks is nobody's to guide: it would stand upright at once.
@@ -670,7 +675,7 @@ pub(crate) fn move_all(
         let pedals = if limp { Pedals { handbrake: pedals.handbrake, ..default() } } else { *pedals };
         let runs = vehicle.shape > 0.0;
         let mut copy = car.clone();
-        let fitted = tuned.map_or(Drive::default(), |t| t.0.drive(weather.wet, car.speed()));
+        let fitted = tuned.map_or(Drive::default(), |t| t.0.drive(slippery, car.speed()));
         copy.grip = grip * handling.map_or(1.0, |h| h.grip) * fitted.grip;
         let worn = handling.map_or(Worn::default(), |h| Worn { power: h.power, top: h.top, pull: -h.pull, drag: h.drag, ..default() });
         copy.worn = Worn {
@@ -865,7 +870,7 @@ fn eye_in_car(car: &Car, model: &Model, seat: u8, ahead: f32, drop: f32) -> Opti
     let on = car.velocity * ahead;
     let middle = (model.z[0] + model.z[1]) / 2.0;
     let at = car.middle(model) + Vec3::new(on.x, 0.0, on.y) + level * (low.extend(-middle) + tilt * eye);
-    let wheel = (seat == 0).then(|| (cab::wheel(model), cab::turned(car, model)));
+    let wheel = (seat == 0).then(|| (WHEEL, cab::turned(car, model)));
     Some(SeatEye { at, turn: level * tilt, leans: 1.0, wheel })
 }
 
@@ -948,7 +953,7 @@ pub(crate) fn follow_player(
         let up = eyes.as_ref().map(|e| e.eye).filter(|e| *e != Vec3::ZERO).unwrap_or(Vec3::new(0.0, 0.73, 0.05));
         // An aircraft has an inside, which would roll in the picture otherwise.
         let leans = if game.flight.is_some() { 1.0 } else { 0.5 };
-        Some(SeatEye { at: rides.seat + rides.turn * up, turn: rides.turn, leans, wheel: None })
+        Some(SeatEye { at: rides.root().transform_point3(up), turn: rides.turn, leans, wheel: None })
     });
     let crouch = stance.map_or_else(|| f32::from(u8::from(pressed.is(Action::Crouch))), |s| f32::from(u8::from(s.crouch)));
     game.head = Head { kept: dead || busy || falls, falls, crouch, seat };

@@ -4,7 +4,7 @@ use crate::{
     acts::Doing,
     figure::{Cabin, Figure, LOCK, Load, Now, Seat, bears},
     limp::Bumper,
-    looks::{Kind, Looks},
+    looks::{Kind, Looks, Top},
     props::{Prop, prop},
     sculpt::Batch,
     wants::{
@@ -22,7 +22,7 @@ use bevy::{
 use glam::Affine3A;
 use oc_contract::{
     Act, Action, Attack, Body, Cast, Clock, Filming, Fired, Held, Hurt, Pastime, Pedals, Person, Phase, Player, Pressed, Role, Seated,
-    Town, View,
+    Town, View, Weather,
 };
 use std::collections::HashMap;
 
@@ -62,6 +62,8 @@ pub struct Drawn {
     target: Option<(Vec3, f64)>,
     /// Came in running clothes, and keeps them on.
     runs: bool,
+    /// Came in the cold, dressed for it. Nobody changes in the street.
+    warm: bool,
 }
 
 impl Drawn {
@@ -146,7 +148,8 @@ type Dressed = (
 );
 
 /// A body for everybody new, and new clothes when the seed or the colours change.
-fn dress(mut commands: Commands, mut people: Query<Dressed>) {
+fn dress(mut commands: Commands, mut people: Query<Dressed>, weather: Option<Res<Weather>>) {
+    let cold = weather.is_some_and(|w| w.cold > 0.5);
     for (entity, person, colours, field, wears, pastime, drawn) in &mut people {
         let other = colours.as_ref().is_some_and(|c| c.is_changed())
             || field.as_ref().is_some_and(|f| f.is_changed())
@@ -155,12 +158,15 @@ fn dress(mut commands: Commands, mut people: Query<Dressed>) {
             continue;
         }
         let runs = drawn.as_ref().map_or(pastime == Some(&Pastime::Jog), |d| d.runs);
+        let warm = drawn.as_ref().map_or(cold && person.role == Role::Civilian, |d| d.warm);
         let looks = Looks::new(kind(person.role), person.seed);
         let looks = match (field, colours) {
             _ if let Some(w) = &wears => w.0,
             (Some(f), _) => looks.in_field_dress(&f),
             (_, Some(c)) => looks.in_colours(c.top, c.legs, c.hat),
+            _ if runs && warm => Looks { top: Top::Hoodie, ..looks.in_running_clothes().in_winter_clothes() },
             _ if runs => looks.in_running_clothes(),
+            _ if warm => looks.in_winter_clothes(),
             _ => looks,
         };
         match drawn {
@@ -168,7 +174,7 @@ fn dress(mut commands: Commands, mut people: Query<Dressed>) {
             Some(_) => {}
             None => {
                 let figure = Box::new(Figure::new(looks, (person.seed % 1000) as f32 * 0.31));
-                commands.entity(entity).try_insert(Drawn { figure, owed: 0.0, seed: entity.index_u32(), target: None, runs });
+                commands.entity(entity).try_insert(Drawn { figure, owed: 0.0, seed: entity.index_u32(), target: None, runs, warm });
             }
         }
     }
@@ -244,7 +250,7 @@ fn show(
     mut commands: Commands,
     scene: Scene,
     mut people: Query<PersonRow, (Without<crate::wants::Inside>, Without<crate::wants::Unseen>)>,
-    cars: Query<(&Body, Option<&Pedals>), Without<Drawn>>,
+    cars: Query<(&Body, Option<&Pedals>, Has<Cast>), Without<Drawn>>,
     loose: Query<(&Loose, &Transform, Has<Airborne>)>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut drawn_on: Query<(&FigureMesh, &Mesh3d, &mut MeshTag)>,
@@ -323,16 +329,8 @@ fn show(
             let posed = posed.filter(|_| seated.is_none() && afloat.is_none() && matches!(*act, Act::Move | Act::Sit | Act::Talk));
             let sees = eyes.now.filter(|_| player);
             let seat = match (rides, car) {
-                (Some(r), _) if seated.is_some() => Some(Seat {
-                    perch: r.pose,
-                    hips: r.seat,
-                    turn: r.turn,
-                    hands: Some(r.hands),
-                    feet: r.feet,
-                    lean: r.torso_lean,
-                    bows: 0.0,
-                }),
-                (_, Some((s, (_, pedals)))) if let Some(cabin) = cabin => {
+                (Some(r), _) if seated.is_some() => Some(r.sat()),
+                (_, Some((s, (_, pedals, _)))) if let Some(cabin) = cabin => {
                     let steers = || match &sees {
                         Some(own) => own.wheel.map_or(0.0, |w| w.1),
                         None => pedals.map_or(0.0, |p| p.steer) * LOCK,
@@ -341,7 +339,7 @@ fn show(
                 }
                 (_, Some(_)) if let Some(sees) = &sees => Some(Seat::own_car(sees, figure.frame.size)),
                 // Core puts `Body.at` of a seated person at the hips.
-                (_, Some((s, (_, pedals)))) => Some(Seat::car(stands, turn, (s.seat == 0).then(|| pedals.map_or(0.0, |p| p.steer)))),
+                (_, Some((s, (_, pedals, _)))) => Some(Seat::car(stands, turn, (s.seat == 0).then(|| pedals.map_or(0.0, |p| p.steer)))),
                 _ if let Some(p) = posed => {
                     let to = |v: Vec3| stands + turn * v;
                     let (hands, feet) = (p.hands.map(|h| h.map(to)), p.feet.map(to));
@@ -353,10 +351,10 @@ fn show(
             near_cars.clear();
             if limp {
                 let all = bumpers.get_or_insert_with(|| {
-                    // Whatever has a body and is no person is a car.
+                    // Whatever has a body and is no person is a car, and what is not in the picture is in nobody's way.
                     cars.iter()
-                        .filter(|(b, _)| b.half != Vec3::ZERO)
-                        .map(|(b, _)| Bumper { at: b.at, yaw: b.yaw, half: b.half, velocity: b.velocity })
+                        .filter(|(b, _, cast)| b.half != Vec3::ZERO && !filming.hides(*cast))
+                        .map(|(b, ..)| Bumper { at: b.at, yaw: b.yaw, half: b.half, velocity: b.velocity })
                         .collect()
                 });
                 near_cars.extend(all.iter().filter(|c| c.at.distance_squared(at) < 49.0));

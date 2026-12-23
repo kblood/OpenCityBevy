@@ -5,16 +5,15 @@ wait 2
 tap backspace 3
 guard
 weather clear
-hour 14
-place 153 60 0
+# Early, before anybody plays music or eats outside on the pavements.
+hour 7
+# The cars at the start are free for everybody: nobody reports this one.
+place 250 260 90
 steal parked
-wait 1
-stars 0
 patrol 90
-drive 240 -301.7 9 through 13
+drive-on 8 on
 shot traffic-stops-4-still-a-chance
 state
-drive 240 -301.7 9 through 14
-until stars:1 5
+drive-on 45
 shot traffic-stops-5-chase
 state

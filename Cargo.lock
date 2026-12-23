@@ -3754,6 +3754,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "oc-rewatch"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "glam",
+ "oc-city",
+ "oc-contract",
+ "oc-rewatch",
+]
+
+[[package]]
 name = "oc-scenes"
 version = "0.1.0"
 dependencies = [
@@ -3993,6 +4004,7 @@ dependencies = [
  "oc-people",
  "oc-police",
  "oc-rescue",
+ "oc-rewatch",
  "oc-scenes",
  "oc-sealife",
  "oc-sky",

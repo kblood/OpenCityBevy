@@ -15,6 +15,7 @@ wait 6
 thief soon 30
 thief look 5
 shot 01-goes-to-it
+# Set down some steps from them first: from the start of the street nobody gets there in time.
 thief upto 25
 shot 02-at-the-lock
 tap e
@@ -26,7 +27,7 @@ state
 place 200 245 -90
 wait 6
 thief soon 30
-thief drives 40
+thief drives 60
 thief look 3
 shot 04-drives-off
 wait 6

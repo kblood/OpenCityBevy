@@ -5,7 +5,7 @@ use crate::{
     bindings::{Bindings, Capture, Caught, Chord, DOINGS, Doing, NONE, SIDES, Side},
     canvas::{AMBER, Area, Canvas, DARK, DIM, FAINT, Ink, LINE, PANEL, RED, WHITE, cut, width, wrap},
     city_map::{CityMap, Flat, NORTH},
-    settings::{BACKS, COLOURS, FILMS, FOVS, LIMITS, PICTURES, QUALITIES, Settings, TEXT_SIZES, TEXTS, WOBBLES},
+    settings::{BACKS, COLOURS, FILMS, FOVS, LIMITS, PICTURES, QUALITIES, SNOWS, Settings, TEXT_SIZES, TEXTS, WOBBLES},
     view::{Icon, Mark, Search, draw_arrow, draw_icon, draw_route, draw_search, sixteenth, thin},
 };
 use glam::Vec2;
@@ -166,8 +166,10 @@ enum Set {
     Stops,
     Tips,
     Fuel,
+    Snow,
+    Replays,
 }
-const SETS: [Set; 34] = [
+const SETS: [Set; 36] = [
     Set::Picture,
     Set::Quality,
     Set::Dither,
@@ -202,15 +204,16 @@ const SETS: [Set; 34] = [
     Set::Stops,
     Set::Tips,
     Set::Fuel,
+    Set::Snow,
+    Set::Replays,
 ];
 fn section(set: Set) -> Section {
     use Set::*;
     match set {
         Volume | Effects | Radio | Voices => Section::Sound,
         Mouse | Stick | Dead | Invert | Rumble | ToggleRun | ToggleAim | ToggleCrouch => Section::Hands,
-        Text | Subtitles | Names | Back | Films | Contrast | Colours | Calm | Flashes | RoundMap | TurnMap | Stops | Tips | Fuel => {
-            Section::Comfort
-        }
+        Text | Subtitles | Names | Back | Films | Contrast | Colours | Calm | Flashes | RoundMap | TurnMap | Stops | Tips | Fuel | Snow
+        | Replays => Section::Comfort,
         _ => Section::Picture,
     }
 }
@@ -727,6 +730,8 @@ fn set_note(set: Set) -> &'static str {
         Set::Stops => "A patrol that sees you drive wildly stops you for a fine.",
         Set::Tips => "Short hints, each once, when something is new.",
         Set::Fuel => "Engines use fuel. Filling stations sell it.",
+        Set::Snow => "Rare turns a rain to snow now and then. In a winter all of them, and it stays. Roads get slippery.",
+        Set::Replays => "Says for a few seconds that a crash or a big jump can be seen again. The key works without it.",
         _ => "",
     }
 }
@@ -770,6 +775,8 @@ fn set_row(set: Set, s: &Settings) -> Row {
         Set::Stops => ("Traffic stops", on(s.traffic_stops), None),
         Set::Tips => ("Hints", on(s.tips), None),
         Set::Fuel => ("Cars need fuel", on(s.fuel), None),
+        Set::Snow => ("Snow", SNOWS[s.snow].into(), None),
+        Set::Replays => ("Offer crash replays", on(s.replays), None),
     };
     Row { text: text.into(), right, slider, ..Default::default() }
 }
@@ -830,6 +837,8 @@ fn change(set: Set, s: &mut Settings, step: i32) -> bool {
         Set::Stops => flip(&mut s.traffic_stops, step),
         Set::Tips => flip(&mut s.tips, step),
         Set::Fuel => flip(&mut s.fuel, step),
+        Set::Snow => pick(&mut s.snow, step, SNOWS.len()),
+        Set::Replays => flip(&mut s.replays, step),
     }
 }
 
@@ -1119,7 +1128,8 @@ pub fn draw_loading(c: &mut Canvas, part: f32) {
     skyline(c);
     let (w, h) = (c.width as i32, c.height as i32);
     c.edged_mid(w / 2, h * 16 / 100, "OPENCITY", if h < 240 { 4 } else { 6 }, AMBER);
-    c.edged_mid(w / 2, h * 72 / 100, "Building the city", 1, WHITE);
+    let doing = if part < 0.95 { "Building the city" } else { "Getting the graphics card ready" };
+    c.edged_mid(w / 2, h * 72 / 100, doing, 1, WHITE);
     let bar = Area::new(w / 2 - 82, h * 80 / 100, 164, 7);
     c.rect(bar, DARK);
     c.frame(bar, DIM);

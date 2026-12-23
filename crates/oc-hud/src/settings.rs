@@ -25,6 +25,8 @@ pub const VIEWS: (usize, usize) = (4, 5);
 /// How much is shown of the sequences that tell the story.
 pub const FILMS: [&str; 3] = ["Full", "Short", "Off"];
 pub const WOBBLES: [&str; 3] = ["Off", "Subtle", "Strong"];
+/// How often it snows: never, now and then, or whenever it would rain.
+pub const SNOWS: [&str; 3] = ["Off", "Rare", "Winter"];
 /// What the light, the wet streets and the weather may cost, and how full the city is. docs/LOOK.md says what each step has.
 pub const QUALITIES: [&str; 3] = ["Low", "Middle", "High"];
 
@@ -91,6 +93,10 @@ pub struct Settings {
     pub traffic_stops: bool,
     /// Engines use fuel, and stop without it.
     pub fuel: bool,
+    /// Index into [`SNOWS`].
+    pub snow: usize,
+    /// After a crash or a jump the HUD says that it can be seen again. The key works without it too.
+    pub replays: bool,
     /// Kinds of marks the maps leave out, by their name in `view::ICONS`.
     pub hidden: Vec<String>,
     /// The places of the camera that were chosen last, of so many as [`VIEWS`] has.
@@ -136,6 +142,8 @@ impl Default for Settings {
             tips: true,
             traffic_stops: true,
             fuel: true,
+            snow: 1,
+            replays: true,
             hidden: Vec::new(),
             foot_view: 1,
             car_view: 1,
@@ -174,6 +182,7 @@ impl Settings {
         self.text = self.text.min(TEXTS.len() - 1);
         self.back = self.back.min(BACKS.len() - 1);
         self.films = self.films.min(FILMS.len() - 1);
+        self.snow = self.snow.min(SNOWS.len() - 1);
         self.colours = self.colours.min(COLOURS.len() - 1);
         self.hidden = view::ICONS.iter().filter(|(i, name)| !i.stays() && self.hides(name)).map(|i| i.1.to_owned()).collect();
         self.fov = self.fov.clamp(FOVS.0, FOVS.1);

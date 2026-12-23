@@ -47,12 +47,12 @@ const DECKS: [Deck; 7] = [
 ];
 
 /// Where the hand is on the stick and the middle of the yoke, from the hips.
-const STICK: Vec3 = Vec3::new(0.0, 0.45, 0.44);
+const STICK: Vec3 = Vec3::new(0.0, 0.50, 0.46);
 const YOKE: Vec3 = Vec3::new(0.0, 0.45, 0.47);
 /// The hands on the yoke's horns, from its middle; on the bar, from the hips; and on the lever at the pilot's left.
 const HORN: Vec3 = Vec3::new(0.14, 0.05, 0.0);
 const BAR: Vec3 = Vec3::new(0.3, 0.46, 0.54);
-const LEVER: [Vec3; 2] = [Vec3::new(0.26, -0.12, 0.04), Vec3::new(0.26, 0.14, 0.26)];
+const LEVER: [Vec3; 2] = [Vec3::new(0.26, -0.12, 0.06), Vec3::new(0.25, 0.49, 0.46)];
 /// How far the column goes with the nose and with the wings, and how far the yoke turns, at full stick, radians.
 const NOSE: f32 = 0.20;
 const BANK: f32 = 0.25;
@@ -92,7 +92,7 @@ pub fn dry(game: &Game, crafts: &Query<&Aircraft>) -> Option<Vec4> {
 }
 
 /// A square rod from one place to another.
-fn rod(fit: &mut Fit, from: Vec3, to: Vec3, half: f32, hex: u32) {
+pub(super) fn rod(fit: &mut Fit, from: Vec3, to: Vec3, half: f32, hex: u32) {
     let along = to - from;
     let axes = Mat3::from_quat(Quat::from_rotation_arc(Vec3::Y, along.normalize()));
     fit.0.cuboid((from + to) / 2.0, Vec3::new(half, along.length() / 2.0, half), axes, 0x3f, Fit::paint(hex), Fit::paint(hex));
@@ -255,6 +255,12 @@ mod tests {
                 assert!(hand.distance(shoulder) < 0.62, "{id}: {hand} is out of reach");
                 // Not in the instruments.
                 assert!((model.spec.seats[0].at + hand).z < DECKS[i].panel[0].z, "{id}: {hand}");
+            }
+            // Both are in the picture, which ends 30 degrees under the way they look: the backs of the hands at least.
+            let eye = oc_figures::figure::eye_over_the_hips(0.0);
+            for to in rest.map(|hand| hand + Vec3::Y * 0.04 - eye) {
+                let down = (-to.y).atan2(to.z);
+                assert!(down < 30f32.to_radians() + crate::game::RESTS - 0.03 && to.x.abs() < to.z, "{id}: a hand at {to} from the eye");
             }
             match DECKS[i].held {
                 Held::Stick => assert!(ahead[1].z > rest[1].z + 0.03 && left[1].x > rest[1].x + 0.03 && left[0] == rest[0], "{id}"),

@@ -44,12 +44,22 @@ struct Row {
     name: String,
     used: Arc<Used>,
     systems: u16,
-    /// Nanoseconds of each of its systems in this frame, and in all that count.
-    each: Vec<(Arc<AtomicU64>, u64)>,
+    /// Its systems, in the order they were added in.
+    each: Vec<Each>,
     /// Milliseconds, one per frame.
     frames: Vec<f32>,
     /// The worst frame: milliseconds, game second, the longest single run in it and whose.
     worst: (f32, f64, f32, u16),
+}
+
+/// One system.
+struct Each {
+    /// Nanoseconds in this frame.
+    now: Arc<AtomicU64>,
+    /// In all frames that count.
+    all: u64,
+    /// In its worst frame, and the game second of that.
+    most: (u64, f64),
 }
 
 /// One of the slowest frames: milliseconds, game second, and what each row used.
@@ -104,7 +114,7 @@ pub fn claim(app: &mut App, name: &str) {
             let inner = std::mem::replace(slot, SystemWithAccess::new(Box::new(ApplyDeferred)));
             row.systems += 1;
             let own = Arc::<AtomicU64>::default();
-            row.each.push((own.clone(), 0));
+            row.each.push(Each { now: own.clone(), all: 0, most: (0, 0.0) });
             *slot = SystemWithAccess::new(Box::new(Timed { inner, used: row.used.clone(), own, number: row.systems }));
         }
     });
@@ -118,6 +128,11 @@ pub fn row_name(plugin: &str) -> String {
 
 fn round(v: f32) -> f64 {
     (v as f64 * 1000.0).round() / 1000.0
+}
+
+/// To a tenth of a microsecond.
+fn fine(v: f32) -> f64 {
+    (v as f64 * 10000.0).round() / 10000.0
 }
 
 /// Average, 95 of 100, and the most.
@@ -139,9 +154,14 @@ impl Timetable {
             let ms = row.used.nanos.swap(0, Relaxed) as f32 / 1e6;
             let longest = row.used.longest.swap(0, Relaxed);
             let counts = counts && whole.is_some();
-            for (now, all) in &mut row.each {
-                let nanos = now.swap(0, Relaxed);
-                *all += if counts { nanos } else { 0 };
+            for each in &mut row.each {
+                let nanos = each.now.swap(0, Relaxed);
+                if counts {
+                    each.all += nanos;
+                    if nanos > each.most.0 {
+                        each.most = (nanos, seconds);
+                    }
+                }
             }
             if !counts {
                 continue;
@@ -166,17 +186,19 @@ impl Timetable {
 
     /// `ms` of a row is the work of all its systems on all threads. A frame in which many rows were slow at once, or that took much
     /// longer than its rows together, was held up by the machine and not by a system.
+    /// Whatever it tells is forgotten afterwards: the next report is of the frames from now on.
     pub fn report(&mut self) -> Value {
+        let systems = self.systems();
         let mut rows: Vec<&mut Row> = self.rows.iter_mut().collect();
         let sum = |r: &Row| r.frames.iter().sum::<f32>();
         rows.sort_by(|a, b| sum(b).total_cmp(&sum(a)));
         let table: Vec<Value> = rows
             .into_iter()
             .map(|r| {
-                let (ms, seconds, longest, number) = r.worst;
+                let (ms, seconds, longest, number) = std::mem::take(&mut r.worst);
                 // The average of its dearest systems, by the same numbers as `ofSystem`: they count in the order they were added in.
                 let frames = r.frames.len().max(1) as f32;
-                let each = r.each.iter_mut().map(|(_, all)| std::mem::take(all) as f32 / 1e6 / frames);
+                let each = r.each.iter_mut().map(|each| std::mem::take(&mut each.all) as f32 / 1e6 / frames);
                 let mut each: Vec<(usize, f32)> = each.enumerate().map(|(i, ms)| (i + 1, ms)).collect();
                 each.sort_by(|a, b| b.1.total_cmp(&a.1));
                 let each: Vec<Value> = each.iter().take(DEAREST).map(|(number, ms)| json!([number, round(*ms)])).collect();
@@ -194,7 +216,25 @@ impl Timetable {
                 json!({ "ms": round(*ms), "seconds": round(*seconds as f32), "rowsTogether": round(used.iter().sum()), "most": most })
             })
             .collect();
-        json!({ "frameMs": spread(std::mem::take(&mut self.whole)), "rows": table, "slowestFrames": slowest })
+        self.slowest.clear();
+        json!({ "frameMs": spread(std::mem::take(&mut self.whole)), "rows": table, "systems": systems, "slowestFrames": slowest })
+    }
+
+    /// Every system that took any time, the dearest first: its crate, its number there, its average, its worst frame and when.
+    fn systems(&mut self) -> Vec<Value> {
+        let mut all = Vec::new();
+        for row in &mut self.rows {
+            let frames = row.frames.len().max(1) as f32;
+            for (i, each) in row.each.iter_mut().enumerate() {
+                let (most, seconds) = std::mem::take(&mut each.most);
+                if most > 0 {
+                    all.push((row.name.as_str(), i + 1, each.all as f32 / 1e6 / frames, most as f32 / 1e6, seconds));
+                }
+            }
+        }
+        all.sort_by(|a, b| b.2.total_cmp(&a.2));
+        let told = all.into_iter().map(|(name, i, average, most, at)| json!([name, i, fine(average), round(most), round(at as f32)]));
+        told.collect()
     }
 }
 
@@ -315,6 +355,16 @@ mod tests {
         assert!(off.abs() < 0.005, "{report:#}");
         let slowest = report["slowestFrames"].as_array().unwrap();
         assert!(slowest.len() == 2 && slowest[0]["most"][0][0] == "slow", "{report:#}");
+        // All of them in one list, with the worst frame of each.
+        let dearest = &report["systems"][0];
+        assert!(dearest[0] == "slow" && dearest[1] == 1, "{report:#}");
+        assert!(dearest[3].as_f64().unwrap() >= dearest[2].as_f64().unwrap() && dearest[4].as_f64().unwrap() >= 2.0, "{report:#}");
+        // The next report begins anew, the worst included.
+        app.world_mut().resource_mut::<Timetable>().close(9.0, true);
+        let report = app.world_mut().resource_mut::<Timetable>().report();
+        let slow = report["rows"].as_array().unwrap().iter().find(|r| r["crate"] == "slow").unwrap();
+        assert!(slow["worst"]["ms"] == 0.0 && report["slowestFrames"].as_array().unwrap().len() == 1, "{report:#}");
+        assert!(!report["systems"].as_array().unwrap().iter().any(|s| s[0] == "slow"), "{report:#}");
     }
 
     #[test]

@@ -9,6 +9,8 @@ use oc_contract::{Body, Clock, Dead, GetOut, Health, Release, Role, Town};
 const BEDS: u8 = 2;
 /// They look for more patients this near while they are there.
 const ROUND: f32 = 40.0;
+/// Nobody is pushed further than this on the stretcher: they are helped where they lie.
+const PUSHES: f32 = 60.0;
 /// Seconds on their knees, to lift somebody over, and to push the stretcher in.
 const HELPS: f64 = 6.0;
 const LIFTS: f64 = 2.4;
@@ -99,7 +101,8 @@ fn begin(r: &mut Rescue, unit: &mut Unit, van: &Plan, hands: &Query<&mut Hand>, 
     unit.job = Some(Job { who: next, at: lies.at });
     let fallen = r.fallen.get(&next).copied();
     let (cause, long) = fallen.map_or((care::Cause::Shot, 60.0), |f| (f.cause, (now - f.since) as f32));
-    let up = care::gets_up(cause, long, r.dice.unit()) && lies.role != Role::Criminal;
+    let far = van.at.distance(flat(lies.at)) > PUSHES;
+    let up = (care::gets_up(cause, long, r.dice.unit()) || far) && lies.role != Role::Criminal;
     // One of our own goes back to work: the crowd would only pull them the other way.
     let own = lies.role == Role::Medic || hands.contains(next);
     // Whoever drove or stood about for others walks on as one of the crowd.
@@ -184,7 +187,8 @@ pub fn work(
                     out.release.write(Release { entity: c.patient, to: super::RESCUE });
                     out.says("Medic", if c.up { "Can you hear me? Stay with us." } else { "This one comes with us. Get the stretcher!" });
                     c.next(Step::Help, now);
-                } else if waited > patience + far(lead, c.at) as f64 {
+                } else if waited > patience + van.at.distance(c.at) as f64 * 0.6 {
+                    // Twice as long as they run, from where they got out: what is still to go shrinks faster than time passes.
                     // No way to them.
                     r.calls.give_up(c.patient.to_bits(), Need::Medic);
                     done = true;

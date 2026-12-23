@@ -43,9 +43,11 @@ pub enum Burst {
     Spray,
     /// One leaf in the wind.
     Leaf,
+    /// Somebody breathes out in the cold.
+    Breath,
 }
 impl Burst {
-    pub const ALL: [Burst; 15] = [
+    pub const ALL: [Burst; 16] = [
         Burst::Muzzle,
         Burst::Tracer,
         Burst::Dust,
@@ -61,6 +63,7 @@ impl Burst {
         Burst::Dirt,
         Burst::Spray,
         Burst::Leaf,
+        Burst::Breath,
     ];
 }
 
@@ -351,6 +354,7 @@ impl Pool {
             Burst::Exhaust => {
                 self.puff(at, way, 0x9a9ca2, (0.05 * size, 0.26 * size), 0.9, 0.34);
             }
+            Burst::Breath => self.puff(at, way, 0xe4eaee, (0.035 * size, 0.19 * size), 1.0, 0.34),
             Burst::Dirt => {
                 let v = way + self.any() * 0.5;
                 self.puff(at, v, 0xa48f6c, (0.16 * size, 0.75 * size), 1.2, 0.5);
