@@ -134,7 +134,7 @@ pub mod fs {
     }
     /// The browser stores a file whole or not at all, so one that is only to take another's place later is not worth storing.
     fn mirror(name: &str, bytes: Option<&[u8]>) {
-        if !name.starts_with(KEPT) || [".tmp", ".part"].iter().any(|end| name.ends_with(end)) {
+        if !name.starts_with(KEPT) || [".tmp", ".part", ".new"].iter().any(|end| name.ends_with(end)) {
             return;
         }
         match (name.split_once(GIVEN), bytes) {

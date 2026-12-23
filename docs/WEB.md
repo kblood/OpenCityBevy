@@ -30,6 +30,8 @@ the browser, which does that beside the page.
 |---|---|
 | files (about 25 places in the game itself) | a store in memory, filled from packs before the game starts |
 | saves, settings, photos | the same store, written through to the browser's storage |
+| "Game saved" | said when the browser has stored the file (`fs::kept`), which it does while the game goes on |
+| large pictures from the camera | handed to the player as downloads |
 | `Instant`, `SystemTime` | the browser's clock |
 | threads (loading, baking, photos) | the same work in line or in steps |
 | sleeping at the end of a frame (the frame limit) | the browser's own pace; a frame is left out instead |
