@@ -12,13 +12,13 @@ Figures of other projects are their authors' own claims.*
 - **Yes for the drawing, on the PC so far.** Bevy's renderer needs shaders and a modern graphics card. Our own renderer now takes its
   place in the running game: the game's own chase camera, traffic, people and the player, in the whole city, on one thread.
 - **The low setting is real and measured:** in most counted frames 5.9 to 9.9 million PC instructions, rules and picture, against 22.7 to 24.9
-  million on the full setting; about 690 triangles in software; 2.8 MB of textures; about 117 MB of memory without sounds.
+  million on the full setting; about 690 triangles in software; 2.8 MB of textures. Memory on BigMig is measured from outside, see [the seventh round](#the-seventh-round-speed-and-memory).
 - **3D runs on BigMig, and fast enough:** the MiSTer bench drew the city through MiniGL on a screen our program opens.
   **At 640x480: 15.9 ms a picture on low, 32.6 on full** (mean of eight views). 320x240 saves only 1 ms. Software takes 54 and 115 ms at 320x240. MiniGL is
   therefore the standard there, at 640x480, and software the fallback.
 - **The software renderer runs there too:** 23 pictures a second on low, 15.7 on full, with the first version. All this is drawing alone, without
   the game's rules.
-- **The whole game plays on BigMig**, drawn by its 3D card at 640x480: one program of 30.5 MB, through rust-amiga (LLVM's code turned into C, then GCC). All of
+- **The whole game plays on BigMig**, drawn by its 3D card at 640x480: one program (30.5 MB then, see the seventh round for now), through rust-amiga (LLVM's code turned into C, then GCC). All of
   Bevy it needs, our 17 crates and the main program compile for the 68k with no line changed for it. The bot walks to a car, gets in and drives; the headless check says
   `pass: true` and no problems; 85 MB of memory at most. Pictures: [on foot](shots/bigmig/02.png), [driving](shots/bigmig/06.png).
 - **It reaches the goal of 10 pictures a second there:** 9.8 to 11.6 from the 33rd picture on, 640x480, on low; 81 ms a picture (middle), of it 54 the rules, which go five
@@ -218,7 +218,7 @@ BigMig: 264 MB fast RAM, 24 MB texture memory, textures up to 256x256, 16-bit co
 | The city | 3.6 million triangles, 191 MB | file 2.5 MB, 3.9 MB in memory for software, 11.9 MB of corners for a 3D library | - | fits |
 | Memory the game asked for | 451 MB | **70.4 MB, at most 71.7** | - | - |
 | The program itself | - | 39 MB, of it 29 MB code; **30.5 MB for BigMig, 27 MB code** | - | - |
-| **Memory in total, without sounds** | - | **about 117 MB**, 3D library's copies included | 264 MB | fits |
+| **Memory in total, without sounds** | - | **about 120 MB** with the old main, 164 to 178 MB with train 12, from outside on BigMig | goal 135 MB | see the seventh round |
 | Sound files | about 20 MB packed, 15 MB of it radio | not loaded in these runs | - | stream the radio |
 
 - The full setting asks for 78 MB, at most 79. Nearly all of either is the rules' own data and not the picture.
@@ -562,7 +562,7 @@ handing over, before the hidden was left out:
 | 4 | **Done:** time of one rules frame on the real machine, 129 ms on low | - | - |
 | 5 | In the game crates, good for every version: nearest lane by cells is **in**, not counted again. The low setting is **done**: 7 M a frame | 5 M instructions a frame, counted with the tool here | fewer people may feel empty |
 | 6 | The drawing plugin is **done** for software, with texts, map, signs, gates, piers, hideouts and effects. MiniGL draws right pictures on BigMig, and the game runs with it there | `minigl` shows the same as its [`plain` picture](shots/3d/expected-320.png) | MiniGL differs between machines |
-| 7 | **Done on the PC:** the whole city as one big-endian file of 2.5 MB, no streaming needed; coarse cars and people | 2.8 MB textures, about 117 MB RAM | sounds come on top |
+| 7 | **Done on the PC:** the whole city as one big-endian file of 2.5 MB, no streaming needed; coarse cars and people | 2.8 MB textures; memory: see the seventh round | sounds come on top |
 | 8 | Keys, mouse, joystick and saves are **done**, to be tried on BigMig. Sound through AHI | playable | - |
 | 9 | Later: ogles3 for Pi 4 and CM4 | - | - |
 
@@ -721,6 +721,45 @@ came, the trial needed 220 MB on the PC, against 80 before. Now 83 to 88 MB, by 
 - **Pictures a second.** Escape, Settings, Picture, "Frame limit": "10, steady" is the start value. With "None" pictures come as fast as they are ready, and a step of the rules is as long as
   the last ones took, between a sixtieth and a fifth of a second.
 
+### The seventh round: speed and memory
+
+Train 12 made the game slower and larger on BigMig than the package before it. The bench's trial of 180 seconds, ms a picture (package 14 began at another place, so its row is
+only a rough comparison):
+
+| Package | Average | Middle | 95 of 100 below | Most | Memory from outside, 10^6 bytes |
+|---|---|---|---|---|---|
+| 14, the old main | 79.0 | 63.3 | 153 | 439 | about 120 |
+| 15, train 12 | 133.7 | 103.0 | 261 | 1225 | 174 to 178 |
+| 15 with pieces of 128 instructions | 121.5 | 96.5 | 235 | 694 | |
+| 15 with pieces of 64, another way driven | 136.4 | 107.9 | 280 | 596 | |
+| 15 with pieces of 32, another way driven | 153.7 | 122.9 | 306 | 713 | |
+
+Memory has two numbers from here on. "Held" is what the game asked for, as it counts itself. "From outside" is what is missing from the machine's free memory, with the program itself.
+
+- **Why it is slower.** BigMig's processor, Emu68, translates 68k code piece by piece and keeps the result in a store of 64 MB. Both packages overflow it. While playing, 14 has 6 to 7 pieces
+  a picture translated again, 15 about 47, at about 0.34 ms each. So the size of the code that runs counts, beside the work it does.
+- **The length of a piece can be set** in a register (JITCTRL, 0x0eb). The game now asks for 128 instructions instead of 256, but only where Emu68 is known for certain: exec's
+  `devicetree.resource` must be there and hold the key `/emu68`. Only that field is changed, and the old value goes back at every end the program controls. `--keep-pieces` leaves it alone.
+- **The smaller program.** The feature `slim` leaves out eleven crates that do not run on the Amiga anyway: 63.6 to 52.2 MB. Translated for size it is 36.6 MB.
+  [`tools/tune.py`](tools/tune.py) translates what runs often ([`hot.txt`](tools/hot.txt)) for speed and the rest for size.
+- **Cheaper rules with the same picture**, thousand PC instructions a picture, standing at home:
+
+| What | Before | After |
+|---|---|---|
+| the little map, in a picture that paints it: each tile of the ground added up once and kept | 940 | 313 |
+| water and boats: people far from every boat and deck are not asked about | 434 | 287 |
+| walls: looked up in a table of squares; this had been lost in a merge | 412 | 215 |
+| **whole picture** | **13,810** | **13,390** |
+| **whole picture that paints the map** | **16,990** | **15,050** |
+
+  Twenty pictures of the trial are the same dot for dot before and after. The time on BigMig is not measured yet.
+- **Long pictures.** Two of them were `steps.txt` being written while the game ran, one was the closing report. The lines are now kept in memory and written at the end, and on a panic.
+  Every round of the rules over 0.5 s is noted with the system that was running.
+- **Where the memory went.** Most of the growth is the program itself, 32.4 to 63.6 MB. About 20 MB more was neither the program nor "held": pieces that were freed after loading but stay in the
+  allocator's lists, and boxes. Boxes are now dropped when they are done with (12.3 MB), loading peaks 7 to 8 MB lower, and models are made when they are first seen (3 MB).
+- **The building site.** Facing it cost 1,332 triangles more at 30 m. The converter cuts whatever overlaps in plan into columns, and the crane's arm lay over its mast and the scaffolding.
+  With the arm beside the mast and fewer poles it is 542 more, 236 at 100 m, and looks the same.
+
 ## Changed in the game's own crates
 
 The branch stands on train 12 of main (`1d4789d1`). Without these resources the game does what it does in main:
@@ -759,7 +798,7 @@ train 12 and needs no list here.
 
 ## Not proven
 
-- How large a single piece of memory the game needs since the city's corners are measured first; START.txt still asks for the 29 MB of before.
+- The seventh round's repairs on BigMig: time, memory from outside and the largest single piece. START.txt gives provisional numbers until then.
 - Why one start of seventeen on BigMig ended in a restart of the machine during the first turn. A tool of the test bench that changed `lowlevel.library` ran beside it; the 19 starts since then without that tool all went well.
 - Whether a person at the machine can play it. On BigMig walking, the car, the menu and leaving the game work by keys and mouse and by a pad with two buttons, all pressed by a program through the MiSTer's input. The other buttons of a CD32 pad were never tried. Effects of the MiniGL
   picture have not been seen there.
