@@ -167,16 +167,30 @@ fn lines(text: &str, size: Vec2) -> (Vec<&str>, f32) {
     best
 }
 
+/// The letters of most signs of the city, and at night of those that turn.
+pub const LIGHT: u32 = 0xf6efdc;
+/// How much the panel behind letters that turn glows, of 255. The shader has the same number.
+pub const DIM: u8 = 30;
+
+/// Whether the letters are dark by day and light while the sign is lit. That is for those which else are lost at night, as dark ones on
+/// teal: there the panel glows by two fifths, under a sky that gives a tenth of the light of day, and is then hardly lighter than they.
+pub fn turns(ink: [u8; 3], back: [u8; 3], neon: bool) -> bool {
+    let apart = |i: usize| (ink[i] as f32 * 1.06 - back[i] as f32 * 0.51).abs() / 255.0;
+    !neon && (0..3).all(|i| apart(i) < 0.25)
+}
+
 /// A lettered board. Alpha says how much a texel glows when the sign is lit: the letters fully, the panel a little.
 pub fn sign(text: &str, size: Vec2, ink: [u8; 3], back: [u8; 3], neon: bool) -> Canvas {
     let (lines, scale) = lines(text, size);
     let (w, h) = ((size.x * scale).round().max(4.0) as usize, (size.y * scale).round().max(9.0) as usize);
     let [r, g, b] = back;
-    let mut c = Canvas::new(w, h, if neon { [r / 2, g / 2, b / 2, 24] } else { [r, g, b, 110] });
+    // Behind light letters the panel can be darker, and the whole board is no brighter than others.
+    let (panel, rim) = if turns(ink, back, neon) { (DIM, 2 * DIM) } else { (110, 140) };
+    let mut c = Canvas::new(w, h, if neon { [r / 2, g / 2, b / 2, 24] } else { [r, g, b, panel] });
     let ink = [ink[0], ink[1], ink[2], 255];
     if h >= 11 && text.len() > 1 {
         let edge = |v: u8| (v as f32 + (255.0 - v as f32) * 0.35) as u8;
-        c.frame(0, if neon { ink } else { [edge(r), edge(g), edge(b), 140] });
+        c.frame(0, if neon { ink } else { [edge(r), edge(g), edge(b), rim] });
     }
     let block = lines.len() * 9 - 2;
     let top = (h - block.min(h)) / 2;
