@@ -828,7 +828,7 @@ mod tests {
     /// A second material would cost the card a second batch, and Low may not be dearer for what it does not show.
     #[test]
     fn what_is_sheer_wears_the_citys_own_material_where_nothing_is_blended() {
-        let mut materials = Assets::<Retro>::default();
+        let materials = Assets::<Retro>::default();
         let (retro, blended) = (materials.reserve_handle(), materials.reserve_handle());
         let mut world = World::new();
         world.insert_resource(Stage { retro: retro.clone(), blended: blended.clone(), ..default() });
