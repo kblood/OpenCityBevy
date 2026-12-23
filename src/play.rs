@@ -613,6 +613,21 @@ impl Play {
             }
         }
         let feet = feet.unwrap_or_else(|| self.driver.step(pose, pace, gap, stop, w.dt));
+        if flees && w.clock.seconds % 0.2 < w.dt {
+            let front = block.map_or(String::new(), |b| w.car_there(b.0));
+            let near = w.cars.iter().filter(|c| c.id != car.id && flat(c.at).distance(pose.at) < 16.0);
+            let near: Vec<String> = near.map(|c| w.car_there(c.id)).collect();
+            self.say(
+                w.clock.seconds,
+                format!(
+                    "TRACE {:.1}, yaw {:.0}, {:.1} m/s, gap {gap:.1}, soul {soul:.1}, {feet:?}, round {:?}, front {front}, near {near:?}",
+                    pose.at,
+                    pose.yaw.to_degrees(),
+                    pose.speed,
+                    self.round.map(|r| r.1)
+                ),
+            );
+        }
         // Keys are down or up: what the pedals want in between becomes short presses.
         self.steer = (self.steer + feet.steer).clamp(-1.0, 1.0);
         self.gas = (self.gas + feet.drive).clamp(-1.0, 1.0);
