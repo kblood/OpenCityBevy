@@ -215,8 +215,11 @@ const SHADE_ROWS: u32 = 11u;
 const LIT_WARM: u32 = 1u;
 const DARK_GLASS: u32 = 2u;
 const CURTAIN: u32 = 3u;
-// A layer of the skins.
+// Layers of the skins.
 const GRASS: u32 = 4u;
+const EARTH: u32 = 14u;
+// `GROUND` in src/citymesh.rs: the land between and round the blocks. Fields, paths and pens have other colours.
+const WASTE: vec3<f32> = vec3<f32>(111.0, 112.0, 95.0) / 255.0;
 const LEAF: u32 = 11u;
 const LAMP: u32 = 4u;
 const SKY: u32 = 5u;
@@ -549,6 +552,18 @@ fn meadow(grass: vec3<f32>, grain: f32, at: vec2<f32>, eye: vec3<f32>, distance:
     return c;
 }
 
+// Bare land in Middle and High: trodden dust, dry and green weeds in tufts, and between them the earth it was all of.
+fn waste(earth: vec3<f32>, grain: f32, at: vec2<f32>, distance: f32) -> vec3<f32> {
+    let near = 1.0 - smoothstep(35.0, 110.0, distance);
+    let mid = noise(at * 0.19 + 3.0) * 0.62 + noise(at * 0.71) * 0.38;
+    let dust = smoothstep(0.46, 0.80, noise(at * 0.083 + 40.0) * 0.7 + mid * 0.3);
+    let c = mix(earth * (0.86 + 0.28 * mid), vec3<f32>(0.57, 0.54, 0.46) * (0.75 + 0.5 * grain), 0.7 * dust);
+    let grown = smoothstep(0.38, 0.62, noise(at * 0.037 + 11.0) * 0.5 + (1.0 - mid) * 0.5) * (1.0 - 0.8 * dust);
+    let tuft = noise(at * 2.3);
+    let weeds = mix(vec3<f32>(0.49, 0.465, 0.345), vec3<f32>(0.40, 0.44, 0.31), noise(at * 0.051 + 23.0)) * (0.70 + 0.6 * grain);
+    return mix(c, weeds * (1.0 + (tuft - 0.5) * 0.4 * near), grown * (0.55 + 0.45 * smoothstep(0.30, 0.55, tuft + 0.35 * (1.0 - near))));
+}
+
 // How white snow makes this place. It lies on the city, its trees and what stands there, and on cars; not on people, animals and
 // moving parts, which carry a colour of their own, nor on lamps and glass. Grass and roofs go first and the asphalt last; at the
 // beginning and the end it is patchy, and well below a roof there is none. `grain` is the texel. Low has no noise here. A crown gets
@@ -790,6 +805,8 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         }
     } else if (snowed < 0.97 && in.layer == GRASS && n.y > 0.7 && rich > 0.5) {
         base = meadow(base, texel.g, in.world.xz, eye, distance);
+    } else if (snowed < 0.97 && in.layer == EARTH && n.y > 0.7 && rich > 0.5 && all(abs(in.colour - WASTE) < vec3<f32>(0.004))) {
+        base = waste(base, texel.g, in.world.xz, distance);
     }
 
     // ---- what is wet mirrors `reflects` of what stands over it

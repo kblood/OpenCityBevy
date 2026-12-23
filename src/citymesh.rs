@@ -750,6 +750,15 @@ mod tests {
     }
 
     #[test]
+    fn the_shader_knows_bare_land() {
+        let retro = include_str!("../assets/sky/retro.wesl");
+        let has = |text: String| assert!(retro.contains(&text), "the shader has no {text}");
+        let [r, g, b] = rgb(GROUND);
+        has(format!("const WASTE: vec3<f32> = vec3<f32>({r}.0, {g}.0, {b}.0) / 255.0;"));
+        has(format!("const EARTH: u32 = {}u;", Layer::Ground as u8));
+    }
+
+    #[test]
     fn a_lawn_is_grass_and_a_yard_is_no_roof() {
         let tile = empty();
         let top = |b: &BoxRow| {

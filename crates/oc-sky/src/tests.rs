@@ -985,8 +985,8 @@ fn a_breath_is_one_sprite_and_never_before_the_eye() {
 
 #[test]
 fn thick_snow_costs_no_noise_that_nobody_sees() {
-    // The wear of paving under it, the meadow and the puddles, and its own patches: on asphalt only, once all of it has fallen.
-    assert_eq!(RETRO.matches("snowed < 0.97").count(), 3);
+    // The wear of paving under it, the meadow, the bare land and the puddles, and its own patches: on asphalt only, once all has fallen.
+    assert_eq!(RETRO.matches("snowed < 0.97").count(), 4);
     assert!(RETRO.contains("if (look.beam_dir.w > 0.5 && lies < 1.0) {"));
     assert!(RETRO.contains("select(select(1.15, 1.04, layer == 2u || layer == 3u), 0.72, layer == 1u || code == DECAL)"));
 }
