@@ -29,3 +29,23 @@ in their own clothes are passers-by who join in. Rain, shots and the evening emp
 and is then one of the crowd again. All are adults.
 
 What it looks like: `scripts/play/city-fill-life.txt`.
+
+## The car parks
+
+`oc_traffic::lot` holds the rules: a `Place` is one car park with the lane at its mouth, a `Way` is made of straights and bends for the
+rear axle, a `Trip` is one car on it. The street knows nothing of car parks. It has two small additions: `leave_at` asks a car to slow
+down for a metre of its lane, and `lane_free` tells whether somebody may come into a lane from beside it.
+
+- **In.** A car that comes past a car park makes up its mind once, 75 m before it. It keeps to its lane until the turn. It turns in when
+  nobody will be in its way until it is off the street, people on the pavement and bicycles beside it included. After five seconds
+  without that it drives on. The whole way to a free bay is looked at before it slows down.
+- **Out.** A car begins in a bay that nobody sees, waits with its nose before the pavement and joins the lane when there is a gap. After
+  18 s without one it drives back to its bay, and its driver walks away.
+- **Limits.** One car at a time is on its way, and two at most stand in bays. All of them count among the cars of the traffic. Vans, taxis,
+  bicycles, thieves and cars with somebody beside the driver do not park.
+- **Sirens.** A car that hears one forgets the car park and lets it past like any other. Nobody drives out while one is within 90 m.
+- **Bays.** Only those that one bend leads into from the first lane inside. Those next to the way in are too near for that, and in the
+  smallest car parks that is all of them.
+
+A car that stands for 30 s on its way writes a line like those of the street, so `stoodForLong` counts it. The log also has a line for
+each car that has parked and each that has come out.
