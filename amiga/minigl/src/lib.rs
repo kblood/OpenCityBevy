@@ -5,4 +5,6 @@
 #[cfg(target_os = "amigaos")]
 pub mod minigl;
 #[cfg(target_os = "amigaos")]
+pub mod pieces;
+#[cfg(target_os = "amigaos")]
 pub mod stage;

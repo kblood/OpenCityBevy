@@ -1,13 +1,13 @@
 //! `--trial`: a hard three minutes for the bot. A minute by day where most stands, a minute there with the police behind him, a
 //! minute at night with them still looking for him. He is healed all the time, so that the chase goes on.
-//! After that it begins again.
+//! After that it begins again. With `--at X,Z` all of it is there, so that two programs can be compared at one place.
 //!
 //! `--trial-long`: twenty minutes at the wheel, through the city. Nobody is after the bot and it is healed; where it does not get on
 //! by itself it is set down in another street. A line for every minute.
 
 use crate::{draw::Picture, progress::Progress};
 use bevy::{measure::held, prelude::*};
-use oc_contract::{Body, Clock, Health, Player, Teleport, Town, Wanted};
+use oc_contract::{Body, Clock, Health, Player, Teleport, Town, Vehicle, Wanted};
 use oc_police::wants::SetStars;
 use oc_sky::wants::SkyOrder;
 use opencity_bevy::{bot::Bot, game::Game};
@@ -21,10 +21,18 @@ const PARTS: [&str; 3] = ["the busiest place by day", "there with the police beh
 
 #[derive(Resource, Default)]
 pub struct Trial {
+    /// `--at`, if given: there instead of at the busiest place.
+    place: Option<Vec2>,
     begun: Option<f64>,
     parts: usize,
     /// The next look at health and stars.
     next: f64,
+}
+
+impl Trial {
+    pub fn at(place: Option<Vec2>) -> Trial {
+        Trial { place, ..default() }
+    }
 }
 
 /// The middle of the 128 m of the city with the most walls and roofs within 200 m, in metres.
@@ -53,7 +61,7 @@ pub fn lead(
     if since >= trial.parts as f64 * LONG as f64 / PARTS.len() as f64 {
         let part = trial.parts % PARTS.len();
         trial.parts += 1;
-        let place = busiest(&picture);
+        let place = trial.place.unwrap_or_else(|| busiest(&picture));
         let (now, most) = held();
         progress.say(&format!("trial: {}, at {place}; {} KB held, {} at most", PARTS[part], now >> 10, most >> 10));
         if let Some((at, yaw)) = game.nearest_lane(place) {
@@ -139,6 +147,39 @@ pub fn tour(
         ));
         tour.told = (picture.frames(), bot.driven, backed);
     }
+}
+
+/// `--car`: the player stands beside a free car on the longest straight road of the city, and nobody else drives. For trying the
+/// handbrake and the like. Counts the player's jump there and then the car's.
+#[derive(Resource, Default)]
+pub struct Beside(u8, f64);
+
+pub fn beside(
+    mut done: ResMut<Beside>,
+    (clock, progress, game): (Res<Clock>, Res<Progress>, Option<Res<Game>>),
+    cars: Query<(Entity, &Body, &Vehicle)>,
+    mut teleport: MessageWriter<Teleport>,
+) {
+    let Some(game) = game.filter(|g| g.ready) else { return };
+    if done.0 > 1 || clock.seconds < done.1 + 1.0 {
+        return;
+    }
+    let length = |r: &(Vec2, Vec2)| r.0.distance(r.1);
+    let Some(&(a, b)) = game.places.parking.iter().max_by(|a, b| length(a).total_cmp(&length(b))) else { return };
+    let along = (b - a).normalize();
+    let Some((at, yaw)) = game.nearest_lane(a + along * 15.0) else { return };
+    let ground = |p: Vec2| Vec3::new(p.x, 0.2, p.y);
+    // On the left, where the wheel is.
+    let door = at + opencity_bevy::car::left(yaw) * 2.0;
+    if done.0 == 1 {
+        let free = |c: &(Entity, &Body, &Vehicle)| c.2.seats.iter().all(Option::is_none) && c.1.half.x > 0.7;
+        let far = |c: &(Entity, &Body, &Vehicle)| c.1.at.distance_squared(ground(at));
+        let Some(car) = cars.iter().filter(free).min_by(|a, b| far(a).total_cmp(&far(b))) else { return };
+        teleport.write(Teleport { who: car.0, at: ground(at), yaw });
+        progress.say(&format!("beside a free {} at {at}, {:.0} m of road ahead", car.2.model, length(&(a, b)) - 15.0));
+    }
+    teleport.write(Teleport { who: game.me, at: ground(door), yaw });
+    *done = Beside(done.0 + 1, clock.seconds);
 }
 
 /// `--from 88,30,88,44:5,10`: where the player stands, where he looks, and if wanted the day (Saturday is 5) and the hour at which

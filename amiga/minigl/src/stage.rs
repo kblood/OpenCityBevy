@@ -9,7 +9,7 @@ use std::{
     ptr::null_mut,
 };
 
-type Any = *mut c_void;
+pub(crate) type Any = *mut c_void;
 unsafe extern "C" {
     #[link_name = "asm:jsr -552(%a6)|d0|a1,d0,a6|d0,d1,a0,a1,fp0,fp1"]
     fn open_library(name: *const u8, version: u32, exec: Any) -> Any;
@@ -92,7 +92,7 @@ pub enum Event {
     /// The window came to the front or left it.
     Active(bool),
 }
-fn exec() -> Any {
+pub(crate) fn exec() -> Any {
     unsafe { *std::hint::black_box(4 as *const Any) }
 }
 

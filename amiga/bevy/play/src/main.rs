@@ -14,6 +14,9 @@
 //! `--trial` leads the bot through three hard minutes: the busiest place by day, there with the police behind, there at night.
 //! `--trial-long` has it drive through the city for twenty, with a line for every minute.
 //!
+//! `--car` sets you beside a free car on a long empty road. `--keep-pieces` leaves the processor of BigMig as it is set.
+//! `--panic 5` ends the program by a fault after so many seconds, to see what it leaves behind.
+//!
 //! It says how far it has come; with `--log`, and always on an Amiga, also in `steps.txt`.
 //!
 //! `--low` is the setting for slow machines, `--deep` draws 16 bits a pixel, `--steps` counts the instructions of those
@@ -84,6 +87,8 @@ fn main() -> ExitCode {
     let low = flag("--low") || amiga && !flag("--full");
     let usual = if amiga && !flag("--soft") && !flag("--deep") { (640, 480) } else { (320, 240) };
     progress.say("begun");
+    #[cfg(target_os = "amigaos")]
+    progress.say(&if flag("--keep-pieces") { "pieces: left alone".into() } else { oc_minigl::pieces::shorten() });
     let size = value("--size").and_then(|s| s.split_once('x')).and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
     // Slow machines draw twice for each step of the rules, which then are a fifth of a second long.
     let between = low && !flag("--whole");
@@ -169,13 +174,14 @@ fn main() -> ExitCode {
         limit,
         out: None,
         brief: low,
+        blind: own,
         at,
     });
     if !own {
         app.add_plugins(bot::BotPlugin { seed });
     }
     if flag("--trial") {
-        app.init_resource::<trial::Trial>().add_systems(First, trial::lead);
+        app.insert_resource(trial::Trial::at(at)).add_systems(First, trial::lead);
     }
     if flag("--trial-long") {
         app.init_resource::<trial::Tour>().add_systems(First, trial::tour);
@@ -187,6 +193,12 @@ fn main() -> ExitCode {
     if let Some(from) = value("--from") {
         let n: Vec<f32> = from.split([',', ':']).filter_map(|n| n.parse().ok()).collect();
         app.insert_resource(trial::From(n)).add_systems(First, trial::from);
+    }
+    if let Some(after) = value("--panic").and_then(|s| s.parse::<f32>().ok()) {
+        app.add_systems(First, move |clock: Res<oc_contract::Clock>| assert!(clock.seconds < after as f64, "asked for by --panic"));
+    }
+    if flag("--car") {
+        app.init_resource::<trial::Beside>().add_systems(First, trial::beside);
     }
     let typed = value("--type").map_or_else(|| Some(default()), hands::Hands::typing);
     let Some(typed) = typed else {
@@ -200,7 +212,9 @@ fn main() -> ExitCode {
         .add_systems(PostUpdate, hands::peek)
         .add_systems(Last, (hands::peek.before(draw::draw), hands::peek.after(draw::draw)));
     if low {
-        app.insert_resource(MostDriving(10)).insert_resource(MostParked(30)).insert_resource(MostPeople(32.0));
+        app.insert_resource(MostDriving(if flag("--car") { 0 } else { 10 }))
+            .insert_resource(MostParked(30))
+            .insert_resource(MostPeople(32.0));
         if between {
             app.insert_resource(Longest(0.2)).add_systems(Update, draw::between.after(Phase::Think).before(Phase::Move));
         }

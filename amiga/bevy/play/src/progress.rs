@@ -1,12 +1,28 @@
 //! Says how far the program has come, on the console and in `steps.txt` beside it. While the game
-//! loads, the file is closed after every line, so it still tells the last step if the machine stops. While it is played, a line
-//! may wait for up to a minute: on a slow or shared disk one write can hold the picture for a second.
+//! loads, the file is closed after every line, so it still tells the last step if the machine stops. While it is played, all
+//! lines wait until the program ends, by a panic too: on a slow or shared disk one write holds the picture for a second.
 
 use crate::draw::Picture;
-use bevy::{measure::held, prelude::*};
+use bevy::{ecs::schedule::slow, measure::held, prelude::*};
 use oc_contract::{Act, Body, Clock, Crash, Fired, GotIn, GotOut, Hurt, Player, Seated, Struck, Vehicle};
 use opencity_bevy::game::{Game, Loader};
 use std::{io::Write, mem::take, path::PathBuf, sync::Mutex, time::Instant};
+
+/// A round longer than this many seconds is noted, and at most so many of them.
+const LONG: f32 = 0.5;
+const NOTED: usize = 60;
+/// So many bytes of lines wait while the game is played: that is some two hours.
+const MOST: usize = 200_000;
+
+/// Lines that are not written yet.
+static WAITING: Mutex<String> = Mutex::new(String::new());
+
+fn write(file: bool, lines: &str) {
+    eprint!("{lines}");
+    if file && let Ok(mut f) = std::fs::OpenOptions::new().append(true).create(true).open(beside("steps.txt")) {
+        let _ = f.write_all(lines.as_bytes());
+    }
+}
 
 /// Where the program's files lie.
 pub fn beside(name: &str) -> PathBuf {
@@ -17,49 +33,79 @@ pub fn beside(name: &str) -> PathBuf {
 pub struct Progress {
     began: Instant,
     file: bool,
-    /// Lines that are not written yet, and since when.
-    waiting: Mutex<(String, Instant)>,
     /// `--tell`: nothing waits, somebody reads along.
     at_once: bool,
     turns: u32,
     ready: bool,
     /// Pictures at the last word, and when that was.
     last: (usize, Instant),
+    /// When the last round ended, and what is known of the long ones: written when the program ends.
+    round: Instant,
+    long: Vec<String>,
 }
 
 impl Progress {
     pub fn new(file: bool, at_once: bool) -> Progress {
         let now = Instant::now();
-        Progress { began: now, file, waiting: Mutex::new((String::new(), now)), at_once, turns: 0, ready: false, last: (0, now) }
+        let before = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |panic| {
+            before(panic);
+            // Held by the thread that panics if it did so in `say`: then the lines are lost rather than the end.
+            if let Ok(mut waiting) = WAITING.try_lock() {
+                write(file, &format!("{}{panic}\n", take(&mut *waiting)));
+            }
+        }));
+        Progress { began: now, file, at_once, turns: 0, ready: false, last: (0, now), round: now, long: Vec::new() }
     }
     pub fn say(&self, text: &str) {
         let (held, most) = held();
         let line = format!("{:7.1} s {:4} {:4} MB  {text}\n", self.began.elapsed().as_secs_f32(), held >> 20, most >> 20);
-        let Ok(mut waiting) = self.waiting.lock() else { return };
-        if waiting.0.is_empty() {
-            waiting.1 = Instant::now();
-        }
-        waiting.0 += &line;
+        let Ok(mut waiting) = WAITING.lock() else { return };
+        *waiting += &line;
         let playing = self.last.0 > 0 && !self.at_once;
-        if !playing || waiting.1.elapsed().as_secs() >= 60 {
-            self.write(&take(&mut waiting.0));
+        // A very long game does not fill the memory with it.
+        if !playing || waiting.len() > MOST {
+            slow::file("steps.txt");
+            write(self.file, &take(&mut *waiting));
         }
     }
-    fn write(&self, lines: &str) {
-        eprint!("{lines}");
-        if self.file
-            && let Ok(mut f) = std::fs::OpenOptions::new().append(true).create(true).open(beside("steps.txt"))
-        {
-            let _ = f.write_all(lines.as_bytes());
+}
+
+impl Progress {
+    /// Notes the round that ends now if it took long: which systems took the time, and what files were opened.
+    fn round(&mut self) {
+        let (now, round) = (Instant::now(), slow::round());
+        let took = (now - std::mem::replace(&mut self.round, now)).as_secs_f32();
+        if took < LONG || self.last.0 == 0 || self.long.len() >= NOTED {
+            return;
         }
+        let mut text = format!(
+            "{:.1} s, after picture {}: {:.0} ms; {} of {} stretches took 20 ms and more",
+            self.began.elapsed().as_secs_f32(),
+            self.last.0,
+            took * 1000.0,
+            round.long,
+            round.all
+        );
+        for (took, first, before) in &round.longest {
+            text += &format!("; {} ms from {first} to before {before}", took.as_millis());
+        }
+        text += &if round.files.is_empty() { "; no file".into() } else { format!("; files: {}", round.files.join(", ")) };
+        self.long.push(text);
     }
 }
 
 impl Drop for Progress {
     fn drop(&mut self) {
-        let rest = self.waiting.get_mut().map(|w| take(&mut w.0)).unwrap_or_default();
-        if !rest.is_empty() {
-            self.write(&rest);
+        let long = take(&mut self.long);
+        self.say(&format!(
+            "{} rounds took over {LONG} s each{}",
+            long.len(),
+            if long.len() < NOTED { "" } else { ", the rest is not noted" }
+        ));
+        long.iter().for_each(|l| self.say(&format!("long: {l}")));
+        if let Ok(mut waiting) = WAITING.lock() {
+            write(self.file, &take(&mut *waiting));
         }
     }
 }
@@ -83,6 +129,7 @@ pub fn watch(
     mut exit: MessageWriter<AppExit>,
 ) {
     p.turns += 1;
+    p.round();
     if p.turns == 1 {
         p.say("first turn done; the city is being read");
     }

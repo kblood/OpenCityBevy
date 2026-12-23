@@ -71,8 +71,12 @@ In menus: the stick, red chooses, blue goes back.
 
 If something goes wrong
 -----------------------
-steps.txt beside the program tells how far it came. While you play, its last
-lines may come a minute late.
+steps.txt beside the program tells how far it came. The lines about the game
+itself are written when it ends.
+
+While it runs, the game has BigMig's processor translate programs in shorter
+pieces, and puts that setting back when it ends; after a crash a restart does.
+With --keep-pieces it leaves the setting alone.
 
   oc-amiga-play                the computer plays for a minute
   oc-amiga-play --trial        it plays three hard minutes: the busiest

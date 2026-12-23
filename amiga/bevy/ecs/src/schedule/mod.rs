@@ -9,6 +9,9 @@ mod node;
 mod pass;
 mod schedule;
 mod set;
+/// CHANGED for the Amiga: see there.
+#[cfg(feature = "std")]
+pub mod slow;
 mod stepping;
 
 pub use self::graph::GraphInfo;

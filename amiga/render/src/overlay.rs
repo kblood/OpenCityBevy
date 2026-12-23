@@ -40,6 +40,24 @@ struct Tile {
     empty: bool,
     /// The only ink on it, if there is just one.
     even: Option<u8>,
+    /// What was last handed out as new: a sum of its dots, 0 for nothing yet.
+    sum: u64,
+}
+
+/// Two sums that hardly ever agree for two pictures of a tile.
+fn sum<'a>(rows: impl Iterator<Item = &'a [u8]>) -> u64 {
+    let (mut a, mut b) = (1u32, 0x9E37_79B9u32);
+    for row in rows {
+        for four in row.chunks(4) {
+            let word = match four {
+                &[p, q, r, s] => u32::from_be_bytes([p, q, r, s]),
+                less => less.iter().fold(0, |w, d| w << 8 | *d as u32),
+            };
+            a = (a ^ word).wrapping_mul(0x0100_0193).rotate_left(7);
+            b = b.rotate_left(5).wrapping_add(word) ^ a;
+        }
+    }
+    (a as u64) << 32 | b as u64 | 1
 }
 
 /// What there is to know about a tile, for a 3D card. Colours are 4-4-4-4 bits, red highest, cover lowest.
@@ -65,10 +83,14 @@ pub struct Overlay {
     /// Numbers of inks; 0 is nothing.
     dots: Vec<u8>,
     inks: Vec<Ink>,
+    /// The numbers of the inks asked for last, each at a place that follows from the ink.
+    known: [(Ink, u8); 64],
     runs: Vec<Vec<Run>>,
     /// Rows whose runs are out of date.
     stale: Vec<bool>,
     tiles: Vec<Tile>,
+    /// The inks of the last plan and their numbers: a map comes row by row.
+    planned: (Vec<Ink>, [u8; 32]),
     letter: fn(char) -> &'static str,
     shapes: BTreeMap<char, Shape>,
     /// Every ink on a screen of 256 colours: by day and by night.
@@ -109,15 +131,17 @@ impl Overlay {
     /// `letter` gives a letter's rows from the top, each a digit in base 32 with the leftmost dot highest, five dots wide.
     pub fn new(width: i32, height: i32, letter: fn(char) -> &'static str) -> Overlay {
         let across = (width + TILE - 1) / TILE;
-        let tiles = (0..across * ((height + TILE - 1) / TILE)).map(|_| Tile { changed: false, empty: true, even: None }).collect();
+        let tiles = (0..across * ((height + TILE - 1) / TILE)).map(|_| Tile { changed: false, empty: true, even: None, sum: 0 }).collect();
         Overlay {
             width,
             height,
             dots: vec![0; (width * height) as usize],
             inks: vec![[0; 4]],
+            known: [([0; 4], 0); 64],
             runs: (0..height).map(|_| Vec::new()).collect(),
             stale: vec![false; height as usize],
             tiles,
+            planned: Default::default(),
             letter,
             shapes: BTreeMap::new(),
             solid: Default::default(),
@@ -134,6 +158,14 @@ impl Overlay {
         if ink[3] == 0 {
             return 0;
         }
+        let at = (u32::from_be_bytes(ink).wrapping_mul(0x9E37_79B1) >> 26) as usize;
+        if self.known[at].0 != ink {
+            self.known[at] = (ink, self.find(ink));
+        }
+        self.known[at].1
+    }
+
+    fn find(&mut self, ink: Ink) -> u8 {
         if let Some(i) = self.inks.iter().position(|k| *k == ink) {
             return i as u8;
         }
@@ -252,10 +284,14 @@ impl Overlay {
             return;
         }
         self.touch(a);
-        let mut numbers = [0; 32];
-        for (n, ink) in numbers.iter_mut().zip(plan.inks) {
-            *n = self.number(*ink);
+        if self.planned.0 != plan.inks {
+            let mut numbers = [0; 32];
+            for (n, ink) in numbers.iter_mut().zip(plan.inks) {
+                *n = self.number(*ink);
+            }
+            self.planned = (plan.inks.to_vec(), numbers);
         }
+        let numbers = self.planned.1;
         let skipped = a.x - from;
         let (mut u, mut v) = (at.0.wrapping_add(step.0 * skipped), at.1.wrapping_add(step.1 * skipped));
         let end = (u.wrapping_add(step.0 * (a.w - 1)), v.wrapping_add(step.1 * (a.w - 1)));
@@ -378,14 +414,18 @@ impl Overlay {
         let mut pixels = [0u16; (TILE * TILE) as usize];
         for (n, tile) in self.tiles.iter_mut().enumerate() {
             let (x, y) = (n as i32 % across * TILE, n as i32 / across * TILE);
-            let changed = core::mem::take(&mut tile.changed);
+            let mut changed = core::mem::take(&mut tile.changed);
             if changed {
                 let (wide, high) = ((self.width - x).min(TILE) as usize, (self.height - y).min(TILE) as usize);
                 let row = |j: usize| &self.dots[((y + j as i32) * self.width + x) as usize..][..wide];
                 let first = row(0)[0];
                 tile.even = (0..high).all(|j| row(j).iter().all(|d| *d == first)).then_some(first);
                 tile.empty = tile.even == Some(0);
-                if tile.even.is_none() {
+                // Much is wiped and painted again as it was, and to send a tile to the card takes long.
+                let now = if tile.even.is_none() { sum((0..high).map(row)) } else { tile.sum };
+                changed = now != tile.sum;
+                tile.sum = now;
+                if changed {
                     pixels.fill(0);
                     for (j, out) in pixels.chunks_exact_mut(TILE as usize).enumerate().take(high) {
                         for (o, d) in out.iter_mut().zip(row(j)) {

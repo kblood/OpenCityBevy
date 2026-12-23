@@ -91,6 +91,9 @@ impl SystemExecutor for SingleThreadedExecutor {
         let mut begin = 0;
         for system_index in 0..schedule.systems.len() {
             let system = &mut schedule.systems[system_index].system;
+            // CHANGED for the Amiga: notes what runs while a round takes long.
+            #[cfg(feature = "std")]
+            crate::schedule::slow::step(system);
 
             #[cfg(feature = "trace")]
             let name = system.name();
