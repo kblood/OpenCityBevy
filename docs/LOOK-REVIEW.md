@@ -231,22 +231,6 @@ lamps go on one after another, and on Low what kind of ground it is. No pixel of
 frame scatters more than that and tells nothing. `scripts/play/look-cost.txt` measures the lit rooms, the bare land, the lake and the
 streets by themselves; it has no numbers from before this round.
 
-### Eyes, and the glass of the cars
-
-- **Eyes** have white, an iris in one of six colours, a pupil and lids that blink every four seconds or so (`crates/oc-figures/src/eyes.rs`,
-  `eye_at` in `retro.wesl`). They are shut when somebody is out. Each is one plate as before, without a triangle more: the shader makes the
-  rest from how many dots of the picture the plate has. Under 2.6 dots, three metres off on Middle, it is the dark spot it always was, and
-  between that and 4.4 dots it goes over into the eye. Animals and masks are as they were.
-- **Glass.** The patches had two causes, and neither was in `oc-bodywork`. The skins of the five rounded cars had been taken along rays that
-  bend at every edge of the hull, so panes had zigzag outlines and crumbs of their black seal: `tools/convert-cars.mjs` now draws every
-  pane and every large dark opening with a smooth outline of its own. And a texel is 3.5 cm large, so on a face seen from the side it was
-  a stair: where a texel is wider than a dot, the shader looks at the nine round the place and takes the colour that has most of it. That
-  holds for every car, painted, dented or with broken glass.
-- `scripts/play/faces-cars.txt` shows both, `scripts/play/crowd-cost.txt` measures them. Old and new back to back on a Radeon RX 7900 XTX,
-  two runs each, ms on the card for the whole picture: a crowd 0.409 and 0.409 on High, 0.345 and 0.346 on Low; a row of cars 0.403 and
-  0.402; a street 0.493 and 0.496. The first try kept the nine texels in an array and made the opaque pass a seventh dearer in every
-  scene, also without a car or a face in it: no array in that shader without measuring.
-
 ### The skins of all vehicles
 
 - **Dark squares on bonnets and windscreens** were a reflection: the windows of the houses that `glazing` in `retro.wesl` makes up across
@@ -266,3 +250,19 @@ streets by themselves; it has no numbers from before this round.
 - Old and new back to back on a Radeon RX 7900 XTX, two runs each, ms on the card for the whole picture: a crowd 0.410 and 0.411 on High,
   0.346 and 0.347 on Low; a row of cars 0.406 and 0.407; a street 0.498 and 0.500, all within the spread of one build. The first try read
   nine texels at once and took 0.01 ms more in every scene but the crowd on Low: read four, ask the others only at an edge, one by one.
+
+### Eyes, and the glass of the cars
+
+- **Eyes** have white, an iris in one of six colours, a pupil and lids that blink every four seconds or so (`crates/oc-figures/src/eyes.rs`,
+  `eye_at` in `retro.wesl`). They are shut when somebody is out. Each is one plate as before, without a triangle more: the shader makes the
+  rest from how many dots of the picture the plate has. Under 2.6 dots, three metres off on Middle, it is the dark spot it always was, and
+  between that and 4.4 dots it goes over into the eye. Animals and masks are as they were.
+- **Glass.** The patches had two causes, and neither was in `oc-bodywork`. The skins of the five rounded cars had been taken along rays that
+  bend at every edge of the hull, so panes had zigzag outlines and crumbs of their black seal: `tools/convert-cars.mjs` now draws every
+  pane and every large dark opening with a smooth outline of its own. And a texel is 3.5 cm large, so on a face seen from the side it was
+  a stair: where a texel is wider than a dot, the shader looks at the nine round the place and takes the colour that has most of it. That
+  holds for every car, painted, dented or with broken glass.
+- `scripts/play/faces-cars.txt` shows both, `scripts/play/crowd-cost.txt` measures them. Old and new back to back on a Radeon RX 7900 XTX,
+  two runs each, ms on the card for the whole picture: a crowd 0.409 and 0.409 on High, 0.345 and 0.346 on Low; a row of cars 0.403 and
+  0.402; a street 0.493 and 0.496. The first try kept the nine texels in an array and made the opaque pass a seventh dearer in every
+  scene, also without a car or a face in it: no array in that shader without measuring.
