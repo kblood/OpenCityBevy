@@ -54,7 +54,7 @@
         "Remy: What time is it?",
         "Mara: You were always so punctual."
       ] },
-    { "goal": "enter", "car": "rib", "stars": 3, "stars_again": 3, "stars_in": 25.0,
+    { "goal": "enter", "car": "rib", "stars": 3, "stars_again": 3, "stars_in": 45.0,
       "text": "The lights go on. Run to the orange boat at the pontoon.",
       "says": [
         "Steward: This is private property! Please stand still and fill in the form!",

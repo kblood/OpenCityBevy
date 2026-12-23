@@ -288,7 +288,7 @@ fn the_helicopter_over_the_bay_is_sent_home() {
     assert!(m.goals.iter().all(|g| !matches!(g.what, What::LoseWanted { .. })));
 }
 
-/// The run to the orange boat takes half a minute, and a police car can come up in front of the pontoon: the police come later, but
+/// The run to the orange boat takes some 42 seconds, and any patrol may stand by the pontoon at its end: the police come later, but
 /// they come, also to whoever is quicker, and the same again after a retry.
 #[test]
 fn the_run_to_the_orange_boat_has_a_head_start() {
@@ -307,7 +307,7 @@ fn the_run_to_the_orange_boat_has_a_head_start() {
     let mut world = World::new(&m, WAYS[0]);
     world.play_to(n);
     let first = head_start(&mut world);
-    assert!((20.0..30.0).contains(&first), "{first} s");
+    assert!((42.0..50.0).contains(&first), "{first} s, and the run takes about 42");
 
     world.s.arrested = true;
     assert_eq!(world.failed(1.0).as_deref(), Some(ARRESTED));
