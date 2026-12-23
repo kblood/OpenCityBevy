@@ -69,5 +69,6 @@ impl Plugin for SystemsPlugin {
         add!(oc_cycling::plugin::CyclingPlugin);
         add!(oc_fuel::plugin::FuelPlugin);
         add!(oc_cash::plugin::CashPlugin);
+        add!(oc_rewatch::plugin::RewatchPlugin);
     }
 }

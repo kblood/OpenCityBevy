@@ -5,7 +5,7 @@ use crate::{
     population::{Birth, Eye, FULL, LEVELS, Piles, Population, wanted},
     streets::*,
     temper::*,
-    thief::{Prize, Thefts},
+    thief::{Prize, Thefts, gets_out},
     trouble::{AIMED, BLOCK, IMPACT, MOST, SHOT, Trouble},
 };
 use glam::{Vec2, Vec3};
@@ -1296,6 +1296,40 @@ fn no_car_is_stolen_while_the_player_has_other_things_to_do_or_there_is_trouble(
     s.crowd.trouble.note(s.now, Vec2::new(40.0, -8.5), SHOT);
     thieving(&mut s, &mut t, true, false, 3.0);
     assert_eq!(t.thief(), None);
+}
+
+#[test]
+fn nobody_steals_a_car_that_cannot_get_out_of_its_row() {
+    // Along +x, 4.4 m long, with one before and one behind it that have the same length.
+    let car = |id: u64, x: f32, z: f32| Car { id, at: Vec2::new(x, z), way: Vec2::X, velocity: Vec2::ZERO, half: Vec2::new(0.9, 2.2) };
+    let row = |before: f32, behind: f32| [car(1, 0.0, 0.0), car(2, 4.4 + before, 0.1), car(3, -4.4 - behind, -0.1)];
+    for (before, behind, out) in [(0.8, 0.8, true), (0.2, 1.5, true), (1.5, 0.2, true), (0.6, 0.6, false), (0.2, 0.9, false)] {
+        let row = row(before, behind);
+        assert_eq!(gets_out(&row[0], &row), out, "{before} m before and {behind} m behind");
+    }
+    // One in the lane beside it is in nobody's way for long.
+    assert!(gets_out(&car(1, 0.0, 0.0), &[car(2, 0.0, 3.0), car(3, 4.5, 0.0)]));
+}
+
+#[test]
+fn a_thief_walks_round_a_flower_box_and_leaves_a_car_alone_that_is_behind_a_long_one() {
+    let low = |at: Vec2, size: Vec2| Obb::new(Vec3::new(at.x, 0.3, at.y), Vec3::new(size.x, 0.6, size.y), 0.0, 0.0, Solid::Solid);
+    let (mut s, mut t, id) = thief_and_car(-4.9);
+    // Right on the straight line to the door.
+    s.solids.add([low(Vec2::new(32.0, -7.4), Vec2::ONE)]);
+    for _ in 0..150 {
+        thieving(&mut s, &mut t, true, false, 0.1);
+        if s.doing(id) == Doing::GetsIn(TAKEN) {
+            break;
+        }
+    }
+    assert_eq!(s.doing(id), Doing::GetsIn(TAKEN), "at {}, {}", s.at(id), t.tells(s.now));
+
+    let (mut s, mut t, _) = thief_and_car(-4.9);
+    s.solids.add([low(Vec2::new(34.0, -7.2), Vec2::new(8.0, 0.6))]);
+    thieving(&mut s, &mut t, true, false, 3.0);
+    assert_eq!(t.thief(), None);
+    assert!(t.tells(s.now).starts_with("nobody who can walk to a car; looked 2 times"), "{}", t.tells(s.now));
 }
 
 #[test]

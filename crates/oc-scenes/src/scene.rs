@@ -255,7 +255,7 @@ pub fn line_seconds(text: &str) -> f32 {
 }
 
 /// The names of the weather.
-pub const WEATHERS: [&str; 6] = ["clear", "cloudy", "overcast", "rain", "storm", "fog"];
+pub const WEATHERS: [&str; 7] = ["clear", "cloudy", "overcast", "rain", "storm", "fog", "snow"];
 
 impl Scene {
     pub fn read(text: &str) -> Result<Scene, String> {
@@ -410,7 +410,7 @@ mod tests {
             (format!(r#"{{ {camera}, "act": [{{ "who": "remy", "in": "mote" }}] }}"#), "cannot sit"),
             (format!(r#"{{ {camera}, "lines": [[3.0, "Remy: I only drive, and I always did."]] }}"#), "seconds more"),
             (format!(r#"{{ {camera}, "lines": [[0.0, "{}"]] }}"#, "a".repeat(85)), "too long"),
-            (format!(r#"{{ {camera}, "weather": "snow" }}"#), "weather"),
+            (format!(r#"{{ {camera}, "weather": "hail" }}"#), "weather"),
             (r#"{ "seconds": 4, "camera": { "from": [0, 2, 0], "watch": "remy" } }"#.into(), "not there"),
             (r#"{ "seconds": 4, "camera": { "look": [0, 2, 0] } }"#.into(), "one of from"),
         ] {

@@ -58,6 +58,7 @@ In a car or on a motorbike (A and D lean it into the turn, Space is the rear bra
 | Q, C, V | X + left, right, down | indicate left, right, hazard lights; an indicator goes out after the turn |
 | . (period), , (comma) | right, X + left stick click | next, last radio station |
 | Right mouse, left mouse | LB, RB | aim and fire out of the car |
+| J | X + Select | after a hard crash or a big jump: see the last seconds again, slowly; Space ends it |
 | Mouse wheel | left | change weapon |
 | Tab, held | left, held | weapon wheel; only what fits out of the window is taken |
 | 1 to 9 | | a weapon by its kind, as on foot |

@@ -29,6 +29,8 @@ enum Stand {
         since: f64,
         /// Seconds it has not got on.
         stood: f32,
+        /// When the log last had where it is.
+        told: f64,
     },
     Waiting {
         since: f64,
@@ -47,6 +49,8 @@ enum Stand {
 pub const MARK: &str = "Your map mark";
 const COMES: f64 = 120.0;
 const WAITS: f64 = 75.0;
+/// Every so many seconds the log has where the cab is.
+const TELLS: f64 = 10.0;
 /// So near the meeting place, standing for so many seconds, it does not try to get any nearer.
 const NEARLY: (f32, f32) = (35.0, 12.0);
 /// So near the cab's side one can get in.
@@ -71,7 +75,7 @@ pub fn call(desk: &mut Desk, st: &mut Stage, hero: &Hero, n: usize) {
     let Some(to) = (if name == MARK { desk.mark } else { known() }) else { return };
     let to = desk.map.nearest_lane(to, None).map(|s| beside(&s));
     let meet = desk.map.nearest_lane(hero.at(), None).map(|s| s.at);
-    let from = desk.map.out_of_sight(hero.at(), 70.0, 220.0, 110.0, |p| st.sees(p) || st.car_near(p, 7.0));
+    let from = desk.map.comes_from(hero.at(), 70.0, 220.0, 130.0, |p| st.sees(p) || st.car_near(p, 7.0));
     let (Some(to), Some(meet), Some(from)) = (to, meet, from) else {
         st.answer("No cab is free.", false);
         return;
@@ -85,7 +89,11 @@ pub fn call(desk: &mut Desk, st: &mut Stage, hero: &Hero, n: usize) {
     desk.troupe.person(Job::Cab, NewPerson { id: "cabbie", role: Role::Story, seed, at, height: None, yaw, weapon: None }, st);
     desk.troupe.list.last_mut().expect("just made").seat = Some((cab, 0));
     st.answer(format!("{}: a cab is on its way", firm.name), false);
-    desk.cab = Some(Cab { to, name, price, meet, stage: Stand::Coming { since: st.now(), stood: 0.0 } });
+    if let Some(goal) = desk.map.nearest_lane(hero.at(), None) {
+        let metres = desk.map.by_road(&desk.map.rest(goal), from, goal);
+        info!("{:.1} a cab comes from {at:.0} to {meet:.0}, {metres:.0} m by road", st.now());
+    }
+    desk.cab = Some(Cab { to, name, price, meet, stage: Stand::Coming { since: st.now(), stood: 0.0, told: st.now() } });
 }
 
 pub fn send_away(desk: &mut Desk, st: &mut Stage) {
@@ -133,7 +141,7 @@ pub fn cab(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
     let seated = driver.is_some_and(|d| e.has_driver(st, d));
 
     match cab.stage {
-        Stand::Coming { since, ref mut stood } => {
+        Stand::Coming { since, ref mut stood, ref mut told } => {
             // The player walks on: so does the meeting place.
             if hero.off(cab.meet) > 45.0
                 && let Some(spot) = map.nearest_lane(hero.at(), None)
@@ -146,11 +154,26 @@ pub fn cab(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
             let nearly = *stood > NEARLY.1;
             let arrived = seated && e.drive(st, map, cab.meet, 1.0, true) || nearly;
             st.blip("cab", at, BlipIcon::Car, true);
+            let late = now - since > COMES;
+            if (arrived || late || now - *told > TELLS)
+                && let Some(pose) = st.pose(car)
+            {
+                *told = now;
+                let what = if arrived { "is there" } else { "is on its way" };
+                let ((gap, block), left) = (st.gap(car, pose, &e.driver), e.driver.left(at));
+                let before =
+                    block.map_or("nothing".into(), |b| format!("a car{} at {:.0}", if b.manned { " with a driver" } else { "" }, b.at));
+                info!(
+                    "{now:.1} the cab {what} after {:.0} s: at {at:.0}, {:.1} m/s, {left:.0} m to go, {gap:.0} m free, before it {before}",
+                    now - since,
+                    pose.speed
+                );
+            }
             if arrived {
                 cab.stage = Stand::Waiting { since: now };
                 st.play_at("horn", at);
                 st.tell("Your cab is here", false);
-            } else if now - since > COMES {
+            } else if late {
                 return off(desk, st, "The cab got stuck in traffic.");
             }
         }
@@ -224,8 +247,12 @@ pub fn fire(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
     let alight = |e: Entity| st.vehicles.get(e).is_ok_and(|v| v.on_fire) && !ours.contains(&e);
     let goal = desk.fire.at;
     let busy = desk.fire.stage != fire::Stage::Idle;
-    let burning = st
-        .vehicles_at()
+    // Hardly ever does anything burn: only then is it worth to look at everybody.
+    let any = st.vehicles.iter().any(|v| v.on_fire);
+    let burning = any
+        .then(|| st.vehicles_at())
+        .into_iter()
+        .flatten()
         .filter(|(e, at)| alight(*e) && hero.off(*at) < SEEN)
         // One that is being dealt with stays the one.
         .min_by(|a, b| if busy { a.1.distance(goal).total_cmp(&b.1.distance(goal)) } else { hero.off(a.1).total_cmp(&hero.off(b.1)) });
@@ -240,7 +267,7 @@ pub fn fire(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
     };
     match desk.fire.step(sight) {
         Some(Event::Send(to)) => {
-            let from = desk.map.out_of_sight(to, ENTER.0, ENTER.1, ENTER.2, |p| st.sees(p) || st.car_near(p, 9.0));
+            let from = desk.map.comes_from(to, ENTER.0, ENTER.1, ENTER.2, |p| st.sees(p) || st.car_near(p, 9.0));
             let look = desk.jobs.depots.iter().find(|d| d.service == Service::Fire).map(|d| (d.model.clone(), colour(&d.paint)));
             let (Some(from), Some((model, paint))) = (from, look) else { return };
             let (at, yaw) = (from.at, heading(from.way));

@@ -56,6 +56,8 @@ pub struct Follower {
     pub patience: f32,
     backing: f32,
     passes: u32,
+    /// It has just begun to back off, and has not looked yet on which side there is room.
+    looks: bool,
     turn: Option<Turn>,
     /// Seconds until it may begin to turn round again.
     rest: f32,
@@ -192,6 +194,24 @@ impl Follower {
         self.side = if self.passes % 4 < 2 { PASS } else { -PASS };
         self.beside = PASS_LENGTH;
         self.passes += 1;
+        self.looks = true;
+    }
+    /// Once after each time it began to back off: takes the other side where the road beside the path is free for longer there, so
+    /// not into the cars at the kerb. `taken` tells whether something stands at a place. The last tries are without a look.
+    pub fn choose_side(&mut self, taken: impl Fn(Vec2) -> bool) {
+        if !std::mem::take(&mut self.looks) || self.passes > 4 {
+            return;
+        }
+        let free = |side: f32| {
+            let place = |d: f32| {
+                let (on, yaw) = self.path.sample((self.s + d).min(self.path.length()));
+                on + right(yaw) * side
+            };
+            (1..=10).position(|n| taken(place(n as f32 * 1.8))).unwrap_or(10)
+        };
+        if free(-self.side) > free(self.side) {
+            self.side = -self.side;
+        }
     }
     /// Goes round a car that has pulled over `far` metres ahead, without stopping first.
     pub fn overtake(&mut self, far: f32) {
@@ -262,6 +282,29 @@ mod tests {
         // Once the path goes back, there is nothing out of date about it.
         car.set(Path::new([Vec2::new(0.0, 32.0), Vec2::ZERO]));
         assert!(car.has_to_turn(0.0) && !car.passed(Vec2::new(0.0, 32.0), 0.0, goal));
+    }
+
+    #[test]
+    fn it_goes_round_on_the_side_where_no_cars_are_parked() {
+        let path = Path::new([Vec2::ZERO, Vec2::new(0.0, 60.0)]);
+        // To the right is where x falls.
+        let parked = |side: f32| move |q: Vec2| (q - Vec2::new(-side, 9.0)).abs().cmplt(Vec2::new(2.0, 3.4)).all();
+        for (side, goes) in [(2.9, -PASS), (-2.9, PASS)] {
+            let mut car = Follower::default();
+            car.set(path.clone());
+            for _ in 0..4 {
+                car.pass();
+                car.choose_side(parked(side));
+                assert_eq!(car.side, goes, "cars {side} m to the right");
+            }
+        }
+        // With both sides alike it tries one after the other, and it looks only once each time.
+        let mut car = Follower::default();
+        car.set(path);
+        car.pass();
+        car.choose_side(|_| false);
+        car.choose_side(parked(2.9));
+        assert_eq!(car.side, PASS);
     }
 
     #[test]

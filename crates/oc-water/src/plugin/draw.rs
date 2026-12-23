@@ -15,9 +15,12 @@ use bevy::{
     mesh::{Indices, MeshTag, MeshVertexAttribute, MeshVertexBufferLayoutRef, PrimitiveTopology, VertexAttributeValues},
     pbr::{MaterialPipeline, MaterialPipelineKey},
     reflect::TypePath,
-    render::render_resource::{
-        AsBindGroup, Extent3d, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError, TextureDimension, TextureFormat,
-        TextureUsages, VertexFormat,
+    render::{
+        RenderApp,
+        render_resource::{
+            AsBindGroup, Extent3d, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError, TextureDimension, TextureFormat,
+            TextureUsages, VertexFormat,
+        },
     },
     shader::ShaderRef,
 };
@@ -37,6 +40,11 @@ impl Plugin for DrawPlugin {
                 .chain()
                 .in_set(Water::Drawn),
         );
+        app.add_systems(PostUpdate, shade.in_set(Water::Shaded).run_if(resource_exists::<Stage>));
+        // Without a graphics card there is nothing to build.
+        if app.get_sub_app(RenderApp).is_some() {
+            app.add_systems(Startup, warm_up);
+        }
     }
 }
 
@@ -49,6 +57,12 @@ struct Block {
     rows: [Vec4; ROWS],
 }
 
+/// `shades` there.
+#[derive(ShaderType, Clone, Copy, Debug)]
+struct Shadows {
+    rows: [UVec4; SHADE_LIST],
+}
+
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
 struct WaterMaterial {
     #[uniform(0)]
@@ -56,6 +70,8 @@ struct WaterMaterial {
     #[texture(1, dimension = "2d_array")]
     #[sampler(2)]
     skins: Handle<Image>,
+    #[uniform(3)]
+    cast: Shadows,
 }
 
 // The same ids as the game's other materials have.
@@ -96,6 +112,8 @@ impl Material for WaterMaterial {
 // The bits of a boat's `MeshTag`; the low 24 are its paint.
 const TAG_BRAKE: u32 = 0x0200_0000;
 const TAG_LAMPS: u32 = 0x0400_0000;
+/// Without what the skipper holds.
+const TAG_OWN: u32 = 0x0800_0000;
 
 #[derive(Resource)]
 struct Stage {
@@ -165,13 +183,42 @@ fn skins(yard: &Yard) -> Image {
     image
 }
 
-fn set_stage(
-    yard: Res<Yard>,
+/// On the one thing that is drawn with this material while the city loads.
+#[derive(Component)]
+struct Warm;
+
+/// A quad without a size.
+fn nothing() -> Shape {
+    let mut shape = Shape::default();
+    shape.quad([Vec3::ZERO; 4], [Vec2::ZERO; 4], (0, mesh::PLAIN));
+    shape
+}
+
+/// The shader is built for the graphics card when something is first drawn with it, which may take seconds. So that happens while the
+/// city loads, and not when the player first sees the bay.
+fn warm_up(
     mut meshes: ResMut<Assets<Mesh>>,
     mut images: ResMut<Assets<Image>>,
     mut materials: ResMut<Assets<WaterMaterial>>,
     mut commands: Commands,
 ) {
+    // Two layers, as in `set_stage`.
+    let (size, fixed) = (Extent3d { width: 1, height: 1, depth_or_array_layers: 2 }, RenderAssetUsages::RENDER_WORLD);
+    let skins = images.add(Image::new_fill(size, TextureDimension::D2, &[255; 4], TextureFormat::Rgba8Unorm, fixed));
+    let (block, cast) = (Block { rows: [Vec4::ZERO; ROWS] }, Shadows { rows: Shades::default().0 });
+    let material = materials.add(WaterMaterial { block, skins, cast });
+    commands.spawn((Mesh3d(meshes.add(mesh(&nothing(), fixed))), MeshMaterial3d(material), NoFrustumCulling, Warm));
+}
+
+fn set_stage(
+    yard: Res<Yard>,
+    warm: Query<Entity, With<Warm>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut images: ResMut<Assets<Image>>,
+    mut materials: ResMut<Assets<WaterMaterial>>,
+    mut commands: Commands,
+) {
+    warm.iter().for_each(|e| commands.entity(e).despawn());
     let mut image = skins(&yard);
     // One layer alone would make a plain texture of it.
     if image.texture_descriptor.size.depth_or_array_layers == 1 {
@@ -179,7 +226,8 @@ fn set_stage(
         image.data = Some(data.repeat(2));
         image.texture_descriptor.size.depth_or_array_layers = 2;
     }
-    let material = materials.add(WaterMaterial { block: Block { rows: [Vec4::ZERO; ROWS] }, skins: images.add(image) });
+    let (block, cast) = (Block { rows: [Vec4::ZERO; ROWS] }, Shadows { rows: Shades::default().0 });
+    let material = materials.add(WaterMaterial { block, skins: images.add(image), cast });
     let fixed = RenderAssetUsages::RENDER_WORLD;
 
     commands.spawn((Mesh3d(meshes.add(mesh(&mesh::sea(), fixed))), MeshMaterial3d(material.clone()), NoFrustumCulling, Grid));
@@ -196,9 +244,7 @@ fn set_stage(
         ));
     }
 
-    let mut nothing = Shape::default();
-    nothing.quad([Vec3::ZERO; 4], [Vec2::ZERO; 4], (0, mesh::PLAIN));
-    let foam = meshes.add(mesh(&nothing, RenderAssetUsages::default()));
+    let foam = meshes.add(mesh(&nothing(), RenderAssetUsages::default()));
     commands.spawn((Mesh3d(foam.clone()), MeshMaterial3d(material.clone()), NoFrustumCulling));
 
     let parts = |(layer, kind): (usize, &Kind)| -> Vec<Handle<Mesh>> {
@@ -235,7 +281,7 @@ type Pieces<'w, 's> = Query<'w, 's, (&'static mut Transform, &'static mut Visibi
 
 fn fleet(
     stage: Option<Res<Stage>>,
-    (clock, view, yard): (Res<Clock>, Res<View>, Res<Yard>),
+    (clock, view, yard, helm): (Res<Clock>, Res<View>, Res<Yard>, Res<OwnHelm>),
     boats: Query<(Entity, &Craft, &Body, &Vehicle, &Pedals, Has<Cast>)>,
     filming: Option<Res<Filming>>,
     mut fleet: ResMut<Fleet>,
@@ -259,6 +305,9 @@ fn fleet(
         }
         if pedals.handbrake {
             tag |= TAG_BRAKE;
+        }
+        if helm.0 == Some(entity) {
+            tag |= TAG_OWN;
         }
         let shown = fleet.0.entry(entity).or_insert_with(|| {
             let root = commands.spawn((Transform::from_translation(body.at), Visibility::default())).id();
@@ -338,6 +387,14 @@ fn foam(
     stage.shape = shape;
 }
 
+/// The bodies are drawn after [`light`], and their shadows are known only then. That one has already told the renderer that the
+/// material is a new one, as it does every frame.
+fn shade(stage: Res<Stage>, shades: Res<Shades>, mut materials: ResMut<Assets<WaterMaterial>>) {
+    if let Some(material) = materials.get_mut_untracked(&stage.material) {
+        material.cast.rows = shades.0;
+    }
+}
+
 /// The uniform, and the grid under the camera.
 fn light(
     stage: Option<Res<Stage>>,
@@ -369,5 +426,32 @@ fn light(
         for (row, new) in out.iter_mut().zip(stage.dry[*kind].rows(boat)) {
             *row = Vec4::from_array(new);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::ecs::system::RunSystemOnce;
+
+    /// Its shader is built when it is first drawn, so something of it is drawn while the city loads, and only then.
+    #[test]
+    fn the_shader_of_the_water_is_wanted_before_the_town_is_there() {
+        let mut world = World::new();
+        world.init_resource::<Assets<Mesh>>();
+        world.init_resource::<Assets<Image>>();
+        world.init_resource::<Assets<WaterMaterial>>();
+        world.insert_resource(Yard(Arc::default()));
+        let mut drawn = world.query_filtered::<(&MeshMaterial3d<WaterMaterial>, Has<Warm>), With<NoFrustumCulling>>();
+        world.run_system_once(warm_up).unwrap();
+        let all: Vec<_> = drawn.iter(&world).map(|(material, warm)| (material.0.clone(), warm)).collect();
+        let [(material, true)] = &all[..] else { panic!("{all:?}") };
+        let skins = world.resource::<Assets<WaterMaterial>>().get(material).unwrap().skins.clone();
+        let layers = world.resource::<Assets<Image>>().get(&skins).unwrap().texture_descriptor.size.depth_or_array_layers;
+        assert!(layers > 1, "or the card would take it for a plain texture, and the shader wants a list of them");
+
+        world.run_system_once(set_stage).unwrap();
+        let left: Vec<bool> = drawn.iter(&world).map(|(_, warm)| warm).collect();
+        assert_eq!(left, [false; 2], "the sea and the foam");
     }
 }

@@ -56,9 +56,10 @@ struct File {
 
 pub fn read(path: &Path) -> Result<Model, String> {
     let text = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let file: File = serde_json::from_slice(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut file: File = serde_json::from_slice(&text).map_err(|e| format!("{}: {e}", path.display()))?;
     let spec = bikes::find(&file.id).filter(|_| file.schema == "opencity-bevy.bike.v1");
     let spec = spec.ok_or_else(|| format!("{}: not a bike of this version", path.display()))?;
+    crate::cab::helm::mark_bars(&mut file.front, file.steer.through[1]);
     let [front, rear] = file.axles;
     let mut metal = [car::triangles(&file.body), car::triangles(&file.front)].concat();
     for (wheel, axle) in file.wheels.iter().zip(file.axles) {

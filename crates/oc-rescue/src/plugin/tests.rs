@@ -353,7 +353,11 @@ fn a_car_left_in_a_lane_is_in_the_way_but_one_beside_the_road_is_not() {
 
 /// Waits for the tow truck and sets it down in the lane to the east, 60 m before the middle of the block.
 fn truck_from_the_west(g: &mut Game) {
-    assert!(g.until(45.0, |g| g.units().iter().any(|u| u.0 == Need::Tow)));
+    from_the_west(g, Need::Tow);
+}
+/// The same for any of them.
+fn from_the_west(g: &mut Game, need: Need) {
+    assert!(g.until(45.0, |g| g.units().iter().any(|u| u.0 == need)));
     // The driver takes the seat first.
     g.run(1.0);
     let world = g.app.world_mut();
@@ -389,10 +393,12 @@ fn a_tow_truck_drives_on_until_it_reaches_the_car_and_leaves_the_players_alone()
 #[test]
 fn a_car_the_truck_cannot_take_is_given_up_for_good_and_goes_when_nobody_looks() {
     let mut g = Game::new();
-    // Low walls on both sides of it: there is no way round the truck.
-    let wall =
-        |z: f32| oc_city::collide::Obb::new(Vec3::new(20.0, 0.4, z), Vec3::new(12.0, 0.8, 0.2), 0.0, 0.0, oc_city::collide::Kind::Solid);
-    g.app.world_mut().resource_mut::<Town>().solids = Arc::new(Solids::from_boxes(vec![wall(-95.9), wall(-100.1)]));
+    // Low walls all round it: it can be pulled out neither to the side nor lengthways.
+    let wall = |x: f32, z: f32, long: f32, wide: f32| {
+        oc_city::collide::Obb::new(Vec3::new(x, 0.4, z), Vec3::new(long, 0.8, wide), 0.0, 0.0, oc_city::collide::Kind::Solid)
+    };
+    let walls = vec![wall(20.0, -95.9, 12.0, 0.2), wall(20.0, -100.1, 12.0, 0.2), wall(14.0, -98.0, 0.2, 4.2), wall(26.0, -98.0, 0.2, 4.2)];
+    g.app.world_mut().resource_mut::<Town>().solids = Arc::new(Solids::from_boxes(walls));
     let left = g.parked("core", 20.0, -98.0, 1.0);
     g.put(Role::Civilian, 26.0, -90.0);
     truck_from_the_west(&mut g);
@@ -516,7 +522,7 @@ fn there_are_never_more_than_one_of_each() {
 fn jam(g: &mut Game, ahead: f32) -> Vec<Entity> {
     let me = g.me;
     let world = g.app.world_mut();
-    let go = world.query::<&Unit>().iter(world).find(|u| u.kind.need == Need::Fire).unwrap().go.clone();
+    let go = world.query::<&Unit>().iter(world).min_by_key(|u| u.kind.need != Need::Fire).unwrap().go.clone();
     let places = (0..9).map(|i| {
         let (on, yaw) = go.path.sample(go.s + ahead + (i / 3) as f32 * 7.0);
         (on + crate::right(yaw) * [0.0, -4.0, 3.4][i % 3], yaw)
@@ -626,6 +632,84 @@ fn a_crew_that_finds_no_way_through_walks_the_rest_soon() {
     assert!(g.until(35.0, |g| fire_engine(g).is_some_and(|u| u.0 == Duty::Work)), "{:?}", g.units());
 }
 
+/// An ambulance stood 80 m from somebody, behind cars it could not pass, and its medics never got out.
+#[test]
+fn medics_run_a_long_way_when_their_ambulance_is_stuck() {
+    for role in [Role::Civilian, Role::Criminal] {
+        let mut g = Game::new();
+        let hurt = g.body(role, 45.0, -93.0);
+        g.put(Role::Civilian, 52.0, -90.0);
+        from_the_west(&mut g, Need::Medic);
+        g.run(1.0);
+        let cars = jam(&mut g, 24.0);
+        left_there(&mut g, cars);
+        // The dice alone would hardly let anybody get up again after this.
+        g.app.world_mut().resource_mut::<Rescue>().fallen.get_mut(&hurt).unwrap().cause = crate::care::Cause::Blast;
+        let out = g.until(40.0, Game::works);
+        let far = g.units()[0].2.distance(Vec2::new(45.0, -93.0));
+        if role == Role::Criminal {
+            // Somebody who has to go on the stretcher is not fetched from so far.
+            assert!(!out || far < 72.0, "{far} m: {:?}", g.units());
+            continue;
+        }
+        assert!(out && far > 75.0, "{far} m: {:?}", g.units());
+        assert!(g.until(50.0, |g| g.app.world().get::<Dead>(hurt).is_none()), "{:?}", g.units());
+        assert_eq!(g.count::<Stretcher>(), 0);
+        // And it waits until both are back.
+        assert!(g.until(60.0, |g| g.units()[0].1 == Duty::Leave), "{:?}", g.units());
+        let world = g.app.world_mut();
+        assert_eq!(world.query::<&Unit>().single(world).unwrap().crew.len(), 2);
+    }
+}
+
+#[test]
+fn an_ambulance_knows_on_which_side_there_is_room() {
+    use oc_city::collide::{Kind, Obb};
+    let mut g = Game::new();
+    g.body(Role::Civilian, 45.0, -93.0);
+    g.put(Role::Civilian, 52.0, -90.0);
+    from_the_west(&mut g, Need::Medic);
+    g.run(0.5);
+    let side = |g: &mut Game| {
+        g.run(0.25);
+        let world = g.app.world_mut();
+        let mut units = world.query::<(Entity, &Body, &Unit)>();
+        let (me, body, unit) = units.single(world).unwrap();
+        units::only_side(world.resource::<Rescue>(), &world.resource::<Town>().solids, me, body, unit, me, 24.0)
+    };
+    assert_eq!(side(&mut g), 0.0);
+    // A row of parked cars beside the lane.
+    let row = [-46.0, -40.0].map(|x| g.parked("economy", x, -95.0, 1.0));
+    assert_eq!(side(&mut g), -1.0);
+    for car in row {
+        g.app.world_mut().despawn(car);
+    }
+    // People on the other lane.
+    let who = g.put(Role::Civilian, -42.0, -100.7);
+    assert_eq!(side(&mut g), 1.0);
+    g.app.world_mut().despawn(who);
+    // A pavement.
+    let kerb = Obb::new(Vec3::new(-20.0, 0.08, -93.2), Vec3::new(100.0, 0.16, 6.4), 0.0, 0.0, Kind::Solid);
+    g.app.world_mut().resource_mut::<Town>().solids = Arc::new(Solids::from_boxes(vec![kerb]));
+    assert_eq!(side(&mut g), -1.0);
+}
+
+#[test]
+fn an_ambulance_waits_a_while_for_whoever_stands_on_the_road() {
+    let mut g = Game::new();
+    g.body(Role::Civilian, 45.0, -93.0);
+    g.put(Role::Civilian, 52.0, -90.0);
+    from_the_west(&mut g, Need::Medic);
+    g.put(Role::Civilian, -35.0, -98.0);
+    let tried = |g: &mut Game| {
+        let world = g.app.world_mut();
+        world.query::<&Unit>().single(world).unwrap().go.tried()
+    };
+    assert!(!g.until(9.0, tried), "{:?}", g.units());
+    assert!(g.units()[0].2.x < -38.0, "{:?}", g.units());
+    assert!(g.until(15.0, tried), "{:?}", g.units());
+}
+
 #[test]
 fn an_engine_takes_another_street_when_one_is_shut() {
     let mut other = 0;
@@ -690,7 +774,8 @@ fn the_engine_and_the_tow_truck_get_to_a_wreck_in_a_parking_lot_of_the_real_city
         let me = g.me;
         g.app.world_mut().get_mut::<Body>(me).unwrap().at = Vec3::new(227.7, 0.0, 284.0);
         let wreck = g.parked(VEHICLES, 227.7, 268.0 - seed as f32 * 1.5, 0.0);
-        g.app.world_mut().get_mut::<Body>(wreck).unwrap().yaw = 0.0;
+        // Along the street it is harder to pull out from between the trees.
+        g.app.world_mut().get_mut::<Body>(wreck).unwrap().yaw = if seed % 2 == 0 { 0.0 } else { EAST };
         for (x, z) in [(225.0, 288.0), (231.0, 290.0), (219.0, 283.0)] {
             g.put(Role::Civilian, x, z);
         }

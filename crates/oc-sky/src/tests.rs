@@ -8,8 +8,9 @@ use crate::{
     roads::{Arm, Link, Roads, street_name},
     signals::{self, Shows},
     signs,
-    wants::{BLOCK, Beam, Junction, Lamp, Light, Picture, SPOTS, Walk},
-    weather::{Kind, Skies},
+    snow::{PRINTS, RUTS, Tracks},
+    wants::{BLOCK, Beam, Junction, Lamp, Light, Picture, SPOTS, Season, Walk},
+    weather::{Kind, Saved, Skies},
 };
 use glam::{Vec2, Vec3, Vec4};
 use oc_city::{
@@ -32,13 +33,14 @@ fn close(a: Vec3, b: [f32; 3], by: f32) -> bool {
 #[test]
 fn the_look_never_jumps_midnight_included() {
     let rain = Air { cloud: 0.9, rain: 0.6, wet: 1.0, puddles: 0.5, ..Air::default() };
+    let snow = Air { cloud: 0.9, snow: 0.7, cover: 1.0, cold: 1.0, ..Air::default() };
     let rows = |hour: f32, air: &Air| {
         let mut rows = look(hour, air).rows();
         // Metres and colours have different measures.
         (rows[4].w, rows[5].w) = (rows[4].w / 500.0, rows[5].w / 100.0);
         rows
     };
-    for air in [Air::default(), Air { cloud: 0.5, ..Air::default() }, rain, Air { fog: 1.0, cloud: 0.55, ..Air::default() }] {
+    for air in [Air::default(), Air { cloud: 0.5, ..Air::default() }, rain, snow, Air { fog: 1.0, cloud: 0.55, ..Air::default() }] {
         // 0.6 real seconds.
         const STEP: f32 = 0.005;
         let mut last = rows(24.0 - STEP, &air);
@@ -81,6 +83,8 @@ fn lamps_windows_and_shops_keep_their_hours() {
     assert_eq!((at(12.0).lamps, at(22.0).lamps), (0.0, 1.0));
     let storm = Air { cloud: 1.0, rain: 1.0, storm: 1.0, ..Air::default() };
     assert!(look(13.0, &storm).lamps > 0.9, "a storm at noon turns the lamps on");
+    assert!(look(13.0, &Air::of("snow").unwrap()).lamps > 0.9, "and so does snow");
+    assert_eq!(look(13.0, &Air { cover: 1.0, cold: 1.0, ..Air::default() }).lamps, 0.0, "not when it only lies there");
     assert!(at(3.0).windows < 0.5 * at(20.0).windows);
     // 9 to 21, 6 to 1, 9 to 17 and 11 to 24.
     assert_eq!(at(12.0).shops, [1.0; 4]);
@@ -109,30 +113,115 @@ fn a_seed_gives_the_same_weather_at_any_frame_rate() {
 
 #[test]
 fn every_weather_comes_and_changes_slowly() {
-    let mut skies = Skies::new(1704);
-    let mut seen = Vec::new();
-    let mut last = skies.air();
-    // Ten hours of play.
-    for _ in 0..10 * 3600 * 4 {
-        skies.advance(0.25, &mut Vec::new());
-        let air = skies.air();
-        for (a, b) in [
-            (last.cloud, air.cloud),
-            (last.rain, air.rain),
-            (last.fog, air.fog),
-            (last.storm, air.storm),
-            (last.wet, air.wet),
-            (last.puddles, air.puddles),
-        ] {
-            assert!((0.0..=1.0).contains(&b) && (a - b).abs() < 0.03, "{a} to {b}");
+    // Without a winter there is no snow, and in one there is nothing else to fall.
+    for (season, never) in [(Season::Mild, &[Kind::Snow][..]), (Season::Winter, &[Kind::Rain, Kind::Storm][..])] {
+        let mut skies = Skies::new(1704);
+        skies.set_season(season);
+        let mut seen = Vec::new();
+        let mut last = skies.air();
+        // Ten hours of play.
+        for _ in 0..10 * 3600 * 4 {
+            skies.advance(0.25, &mut Vec::new());
+            let air = skies.air();
+            for (a, b) in [
+                (last.cloud, air.cloud),
+                (last.rain, air.rain),
+                (last.fog, air.fog),
+                (last.storm, air.storm),
+                (last.wet, air.wet),
+                (last.puddles, air.puddles),
+                (last.snow, air.snow),
+                (last.cover, air.cover),
+                (last.cold, air.cold),
+            ] {
+                assert!((0.0..=1.0).contains(&b) && (a - b).abs() < 0.03, "{a} to {b}");
+            }
+            assert!(air.wind.length() < 35.0 && (0.0..=1.0).contains(&air.flash));
+            if !seen.contains(&skies.kind()) {
+                seen.push(skies.kind());
+            }
+            last = air;
         }
-        assert!(air.wind.length() < 35.0 && (0.0..=1.0).contains(&air.flash));
-        if !seen.contains(&skies.kind()) {
-            seen.push(skies.kind());
-        }
-        last = air;
+        assert!(seen.len() == Kind::ALL.len() - never.len() && never.iter().all(|k| !seen.contains(k)), "{season:?}: {seen:?}");
     }
-    assert_eq!(seen.len(), Kind::ALL.len(), "only {seen:?}");
+}
+
+/// Lets so many seconds pass.
+fn wait(skies: &mut Skies, seconds: u32) {
+    (0..seconds * 4).for_each(|_| skies.advance(0.25, &mut Vec::new()));
+}
+
+#[test]
+fn snow_comes_seldom_by_itself_and_takes_the_place_of_rain() {
+    // A day and an hour of play in each season, and how often it began to rain and to snow in them.
+    let falls = |season: Season| {
+        let mut skies = Skies::new(9);
+        skies.set_season(season);
+        let (mut rains, mut snows, mut last) = (0, 0, skies.kind());
+        for _ in 0..25 * 1200 {
+            wait(&mut skies, 3);
+            let now = skies.kind();
+            if now != last {
+                rains += matches!(now, Kind::Rain | Kind::Storm) as u32;
+                snows += (now == Kind::Snow) as u32;
+            }
+            last = now;
+        }
+        (rains, snows)
+    };
+    let (mild, rare, winter) = (falls(Season::Mild), falls(Season::Rare), falls(Season::Winter));
+    assert!(mild.0 > 30 && mild.1 == 0, "{mild:?}");
+    assert!((2..=8).contains(&rare.1) && rare.1 * 3 < rare.0, "{rare:?}");
+    assert!(winter.0 == 0 && winter.1 > 20, "{winter:?}");
+}
+
+#[test]
+fn snow_settles_slowly_and_melts_into_a_wet_road() {
+    let mut skies = Skies::new(3);
+    skies.set_season(Season::Rare);
+    skies.order(Kind::Snow, 30.0, true);
+    wait(&mut skies, 60);
+    let soon = skies.air();
+    assert!(soon.snow == 0.7 && soon.rain == 0.0 && soon.cold == 1.0 && (0.05..0.4).contains(&soon.cover), "{soon:?}");
+    wait(&mut skies, 240);
+    assert_eq!(skies.air().cover, 1.0);
+
+    // Under a clear sky it is gone in ten minutes or so.
+    skies.order(Kind::Clear, 30.0, true);
+    wait(&mut skies, 240);
+    let half = skies.air();
+    assert!((0.3..0.8).contains(&half.cover) && half.snow == 0.0 && half.wet > 0.3, "{half:?}");
+    wait(&mut skies, 420);
+    assert_eq!((skies.air().cover, skies.air().cold), (0.0, 0.0));
+
+    // In a winter it stays for the next one.
+    skies.set_season(Season::Winter);
+    skies.order(Kind::Snow, 0.0, true);
+    assert_eq!(skies.air().cover, 1.0, "at once is at once");
+    skies.order(Kind::Clear, 30.0, true);
+    wait(&mut skies, 900);
+    assert!(skies.air().cover > 0.6 && skies.air().cold == 1.0);
+}
+
+#[test]
+fn whoever_wants_no_snow_gets_none_but_what_was_ordered() {
+    let lies = Saved { kind: Kind::Snow, wet: 0.3, puddles: 0.0, cover: 0.8 };
+    let mut skies = Skies::resume(5, lies);
+    assert_eq!(skies.saved(), lies);
+    assert!(skies.air().snow > 0.6 && skies.air().cover == 0.8, "a save brings its snow back");
+    skies.set_season(Season::Mild);
+    wait(&mut skies, 60);
+    assert!(skies.kind() == Kind::Overcast && skies.air().snow == 0.0);
+    wait(&mut skies, 60);
+    assert_eq!(skies.air().cover, 0.0, "and it is soon gone");
+    // A mission has its own reasons.
+    skies.order(Kind::Snow, 5.0, true);
+    skies.set_season(Season::Mild);
+    wait(&mut skies, 30);
+    assert_eq!(skies.kind(), Kind::Snow);
+
+    let old: Saved = serde_json::from_str(r#"{"kind": "rain", "wet": 0.5, "puddles": 0.1}"#).unwrap();
+    assert_eq!(old.cover, 0.0, "a save from before there was snow");
 }
 
 #[test]
@@ -288,6 +377,44 @@ fn a_tracer_ends_where_the_shot_did_and_rubber_fades() {
     let old = solid(&pool);
     (0..15).for_each(|_| pool.step(1.0, Vec2::ZERO));
     assert!(new > old && old > 0 && solid(&pool) == 0, "{new}, {old}");
+}
+
+#[test]
+fn tracks_in_the_snow_keep_their_caps_and_close() {
+    let atlas = art::Faces::default().pack();
+    let seen = |tracks: &Tracks, eye: Vec3, cover: f32| {
+        let mut out = Shape::default();
+        tracks.draw(eye, cover, &atlas, &mut out);
+        out
+    };
+    let mut tracks = Tracks::default();
+    for i in 0..500 {
+        let at = Vec3::Z * (i as f32 * 0.1);
+        tracks.rut(at, at + Vec3::Z * 3.0, 0.11);
+        tracks.print(at, Vec3::Z, i % 2 == 0);
+    }
+    assert_eq!(tracks.count(), [RUTS, PRINTS], "the oldest made room");
+    let eye = Vec3::new(0.0, 1.7, 45.0);
+    let (much, little) = (seen(&tracks, eye, 1.0), seen(&tracks, eye, 0.4));
+    assert!(much.quads() == RUTS + PRINTS && much.normal[0][3] > little.normal[0][3], "{} quads", much.quads());
+    assert_eq!((seen(&tracks, eye, 0.2).quads(), seen(&tracks, eye + Vec3::X * 200.0, 1.0).quads()), (0, 0));
+    // Lying snow keeps them for minutes, falling snow closes them soon.
+    let after = |seconds: u32, snow: f32| {
+        let mut tracks = tracks.clone();
+        (0..seconds * 10).for_each(|_| tracks.step(0.1, snow));
+        seen(&tracks, eye, 1.0).quads()
+    };
+    assert!(after(100, 0.0) > 0 && after(100, 0.7) == 0 && after(250, 0.0) == 0);
+
+    // Left and right of the way, as long as a shoe, with the toe in front.
+    let mut two = Tracks::default();
+    two.print(Vec3::ZERO, Vec3::Z * 0.7, true);
+    two.print(Vec3::Z * 0.7, Vec3::Z * 0.7, false);
+    let out = seen(&two, eye.with_z(0.0), 1.0);
+    let middle = |i: usize| out.at[i * 4..][..4].iter().map(|p| Vec3::from(*p)).sum::<Vec3>() / 4.0;
+    // Who looks along Z has X on the left.
+    assert!((middle(0).x - 0.1).abs() < 0.01 && (middle(1).x + 0.1).abs() < 0.01, "{} {}", middle(0), middle(1));
+    assert!(out.at[2][2] - out.at[0][2] > 0.25 && out.uv[2][1] < out.uv[0][1]);
 }
 
 #[test]
@@ -814,6 +941,7 @@ fn both_shaders_agree_with_each_other_and_with_the_rules() {
     }
     let b = far::RAIN_BOX;
     assert!(SKY.contains(&format!("RAIN_BOX: vec3<f32> = vec3<f32>({:?}, {:?}, {:?});", b.x, b.y, b.z)));
+    assert!(SKY.contains(&format!("SNOW_BOX: f32 = {:?};", far::SNOW_BOX)));
     assert!(SKY.contains(&format!("BIRD_BOX: f32 = {:?};", far::BIRD_BOX)));
 }
 

@@ -144,6 +144,8 @@ pub struct Retro {
     pub baked: Handle<Image>,
     /// What signs and shop windows throw on the ground.
     pub neon: Handle<Image>,
+    /// How high the highest roof over each place is, for the snow.
+    pub roofs: Handle<Image>,
 }
 pub const BULBS: usize = 8;
 /// So many rooms are drawn and lit at once.
@@ -232,7 +234,7 @@ impl Plugin for RetroPlugin {
 
 /// What `derive(AsBindGroup)` writes, but for the five buffers, which are not made anew. The numbers are those of
 /// `assets/sky/retro.wesl`: 0 look, 1 and 2 skins, 3 and 4 baked light, 5 broken lamps, 6 bulbs, 7 rooms, 8 the light of signs,
-/// 9 the shadows of what moves.
+/// 9 the shadows of what moves, 10 the roofs.
 impl AsBindGroup for Retro {
     type Data = ();
     type Param = (SRes<RenderAssets<GpuImage>>, SRes<LiveBuffers>);
@@ -256,6 +258,7 @@ impl AsBindGroup for Retro {
         let skins = images.get(&self.skins).ok_or_else(later)?;
         let baked = images.get(&self.baked).ok_or_else(later)?;
         let neon = images.get(&self.neon).ok_or_else(later)?;
+        let roofs = images.get(&self.roofs).ok_or_else(later)?;
         let look = live.look.buffer().ok_or_else(later)?;
         let dark = live.dark.buffer().ok_or_else(later)?;
         let bulbs = live.bulbs.buffer().ok_or_else(later)?;
@@ -272,6 +275,7 @@ impl AsBindGroup for Retro {
         to.push((7, UnpreparedBindingResource::Buffer(rooms.clone())));
         to.push((8, UnpreparedBindingResource::TextureView(TextureViewDimension::D2, neon.texture_view.clone())));
         to.push((9, UnpreparedBindingResource::Buffer(shades.clone())));
+        to.push((10, UnpreparedBindingResource::TextureView(TextureViewDimension::D2, roofs.texture_view.clone())));
         Ok(())
     }
 
@@ -300,6 +304,7 @@ fn layout() -> Vec<BindGroupLayoutEntry> {
         entry(7, uniform(<[Vec4; 3 * ROOMS]>::min_size())),
         entry(8, texture(TextureViewDimension::D2)),
         entry(9, uniform(<[UVec4; SHADES * SHADE_ROWS]>::min_size())),
+        entry(10, texture(TextureViewDimension::D2)),
     ]
 }
 

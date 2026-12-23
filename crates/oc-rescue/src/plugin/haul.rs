@@ -1,6 +1,6 @@
 //! The tow truck at work: the driver hooks the car up, the winch pulls it round the truck, and off they go.
 
-use super::{Duty, Hand, Out, RESCUE, Rescue, Task, Tow, Unit, Work, spot, unhook};
+use super::{CarSeen, Duty, Hand, Out, RESCUE, Rescue, Task, Tow, Unit, Work, spot, unhook};
 use crate::{
     Plan, ahead,
     calls::Need,
@@ -8,6 +8,7 @@ use crate::{
     wants::{Bar, RescueVehicle, Stuff},
 };
 use bevy::prelude::*;
+use oc_city::collide::World as Solids;
 use oc_contract::{Body, Clock, Motion, Release, Town, Vehicle};
 
 /// Nothing further away than this can be hooked up.
@@ -113,14 +114,7 @@ pub fn work(
             Step::Hook => {
                 order(Task::Kneel { to: stand, facing: car.plan.at });
                 if waited > HOOKS {
-                    let me = unit_car(r, &truck);
-                    let free = |p: &Plan| {
-                        town.solids.rect_contact(p.at, ahead(p.yaw), p.half * 0.92, car.y + 0.4, car.y + 1.3).is_none()
-                            // Whoever stands in the traffic drives on.
-                            && r.cars.iter().filter(|c| c.empty && c.owner != "traffic" && c.who != h.car && Some(c.who) != me)
-                                .all(|c| c.plan.at.distance(p.at) > 2.3)
-                    };
-                    let Some(winch) = trailer::Winch::plan(&truck, &car.plan, free) else {
+                    let Some(winch) = winch(r, &town.solids, &truck, &car, unit_car(r, &truck), 0.0) else {
                         out.says("Tow driver", "No room to pull it round. Not today.");
                         not_today(r, unit, now, "there is no room to pull it round");
                         continue;
@@ -164,6 +158,17 @@ pub fn work(
         }
         unit.work = Work::Haul(h);
     }
+}
+
+/// How a truck that stands at `truck` pulls the car round itself, with so much to `spare` on all sides.
+pub(super) fn winch(r: &Rescue, solids: &Solids, truck: &Plan, car: &CarSeen, me: Option<Entity>, spare: f32) -> Option<trailer::Winch> {
+    // Whoever stands in the traffic drives on.
+    let others = r.cars.iter().filter(|c| c.empty && c.owner != "traffic" && c.who != car.who && Some(c.who) != me);
+    let others: Vec<Vec2> = others.map(|c| c.plan.at).filter(|p| p.distance(truck.at) < REACH + 14.0).collect();
+    trailer::Winch::plan(truck, &car.plan, |p| {
+        others.iter().all(|q| q.distance(p.at) > 2.3 + spare)
+            && solids.rect_contact(p.at, ahead(p.yaw), p.half * 0.92 + spare, car.y + 0.4, car.y + 1.3).is_none()
+    })
 }
 
 /// This one stays where it is until nobody looks: no truck comes for it again.

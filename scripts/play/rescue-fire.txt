@@ -23,14 +23,15 @@ shot car-burns
 wait 6
 shot wreck-burns
 stars 0
-roam 90 rescue:fire_engine
+# The player stays at the fire: the crew does not wait for anybody who walks about. Only a look at the engine on its way.
+until rescue 90
 stars 0
 near rescue:fire_engine 20
-gaze rescue:fire_engine 2
+gaze rescue:fire_engine 1
 shot engine-arrives
 # Out of the way of the hose, and near enough that the wreck stays.
 place 227.7 284 180
-reads 35 Water on
+reads 60 Water on
 near rescue:fire_engine 16
 gaze rescue:fire_engine 1
 shot hose-out
@@ -38,11 +39,11 @@ stars 0
 place 227.7 284 180
 wait 2
 shot water
-reads 25 It is out
+reads 40 It is out
 shot fire-out
 stars 0
 # Now the wreck is only in the way. Somebody phones about that too.
-roam 65 rescue:tow_truck
+roam 90 rescue:tow_truck
 stars 0
 near rescue:tow_truck 16
 gaze rescue:tow_truck 2
@@ -54,7 +55,7 @@ gaze rescue:tow_truck 1
 shot winch
 stars 0
 place 227.7 284 180
-wait 14
+wait 20
 near rescue:tow_truck 14
 gaze rescue:tow_truck 1
 shot wreck-on-the-hook

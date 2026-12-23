@@ -33,7 +33,7 @@ impl Street {
     }
 
     /// The car right behind this one that goes the same way.
-    fn follower(&self, i: usize) -> Option<usize> {
+    pub(super) fn follower(&self, i: usize) -> Option<usize> {
         let c = &self.cars[i];
         let behind = |o: &Car| {
             let to = c.at - o.at;
@@ -403,6 +403,68 @@ mod tests {
                 assert!(seconds < 45.0, "{side}: at {:.1} m, {:.2} m aside, {}", c.s, c.off_line(), c.passing);
             }
         }
+    }
+
+    /// Somebody left their car right before it, and with a queue behind it there was no room to turn out.
+    #[test]
+    fn a_row_goes_back_so_that_the_first_one_can_turn_out_past_an_empty_car() {
+        let mut s = street(5);
+        let l = lane(&s, "lane:0,1>0,2:0");
+        let ids = [50.0, 42.8, 35.6].map(|at| s.add(0, l, at, 0.0).unwrap());
+        let (at, way) = s.graph.edges[l].path.sample(50.0 + s.cars[0].half.y + 1.8 + 2.1);
+        let left = Thing { empty: true, ..thing(Kind::Car, at, way) };
+        let mut seconds = 0.0;
+        while ids.iter().any(|id| s.car(*id).is_some_and(|c| c.edge == l && c.s < 70.0)) {
+            s.step(DT, &[left], &[]);
+            seconds += DT;
+            assert!(!touch(&s) && s.cars.iter().all(|c| overlap(plan(c), (at, way, left.half)) <= 0.0), "after {seconds:.1} s");
+            let tell = |c: &Car| (c.s, c.still, c.back, c.passing, c.stuck);
+            assert!(seconds < 80.0, "{:?}", s.cars.iter().map(tell).collect::<Vec<_>>());
+        }
+    }
+
+    #[test]
+    fn who_gets_past_something_at_a_junction_is_let_through_by_the_others_there() {
+        let mut s = street(5);
+        let (l, against) = (lane(&s, "lane:0,2>1,2:0"), lane(&s, "lane:2,2>1,2:0"));
+        for lane in [l, against] {
+            s.add(0, lane, s.graph.edges[lane].length() - 8.0, 0.0).unwrap();
+        }
+        assert!(s.may_go(1));
+        s.cars[0].claims = (s.now + 5.0, s.now + 9.0);
+        assert!(!s.may_go(1) && !s.claimed(&s.cars[0]));
+    }
+
+    /// An empty car stood right behind the line, and too many came the other way for a gap that was long enough.
+    #[test]
+    fn a_car_gets_past_an_empty_one_in_a_junction_against_a_stream_of_others() {
+        let mut s = street(5);
+        let (l, against) = (lane(&s, "lane:0,2>1,2:0"), lane(&s, "lane:2,2>1,2:0"));
+        let (way, back) = (lane(&s, "turn:lane:2,2>1,2:0:lane:1,2>0,2:0"), lane(&s, "lane:1,2>0,2:0"));
+        let length = s.graph.edges[l].length();
+        let id = s.add(0, l, length - 30.0, 0.5).unwrap();
+        let (end, along) = s.graph.edges[l].path.sample(length);
+        let left = Thing { empty: true, ..thing(Kind::Car, end + along * 4.0, right_of(along)) };
+        for step in 0..700 {
+            if step % 30 == 0 && s.add(0, against, 20.0, 0.8).is_some() {
+                let last = s.cars.len() - 1;
+                s.cars[last].ahead = [way].into();
+                s.plan(last);
+            }
+            let gone: Vec<u32> = s.cars.iter().filter(|c| c.id != id && c.edge == back && c.s > 60.0).map(|c| c.id).collect();
+            for id in gone {
+                s.take(id);
+            }
+            s.step(DT, &[left], &[]);
+            let c = s.car(id).unwrap();
+            assert!(!touch(&s) && overlap(plan(c), (left.at, left.forward, left.half)) <= 0.0, "after {step} steps");
+            if c.edge != l && s.graph.edges[c.edge].lane && !s.graph.edges[c.edge].way {
+                assert!(c.edge != back, "it turned round after {step} steps");
+                return;
+            }
+        }
+        let c = s.car(id).unwrap();
+        panic!("at {:.1} of {length:.1} m, {:.1} s, {}, {:?}", c.s, c.held_up, c.passing, c.claims);
     }
 
     /// A car that was passing something in a junction stood there for ever: it never went back over the line.

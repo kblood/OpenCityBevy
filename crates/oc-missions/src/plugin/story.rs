@@ -139,7 +139,7 @@ fn rings(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
         return;
     }
     let mut start = None;
-    for m in desk.missions.values().filter(|m| m.open(&desk.done) && !desk.shut.contains(&m.id) && m.asked_by.is_none()) {
+    for m in desk.missions.values().filter(|m| m.asked_by.is_none() && m.open(&desk.done) && !desk.shut.contains(&m.id)) {
         let Some(at) = m.start.at(&desk.map) else { continue };
         let tracked = desk.tracked.as_ref() == Some(&m.id);
         st.blip(&m.id, at, if tracked { BlipIcon::Goal } else { BlipIcon::Mission }, tracked);

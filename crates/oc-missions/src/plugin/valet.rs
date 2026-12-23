@@ -158,7 +158,7 @@ pub fn call(desk: &mut Desk, st: &mut Stage, hero: &Hero, car: u32) {
     let own = st.own_cars.0.iter().find(|c| c.id == car && matches!(c.stands, Stands::At(_)));
     let Some(name) = own.map(|c| c.name.clone()).filter(|_| desk.valet.is_none()) else { return };
     let driven = meeting(&desk.map, st, hero, None).and_then(|goal| {
-        let from = desk.map.out_of_sight(hero.at(), 70.0, 220.0, 110.0, |p| st.sees(p) || st.car_near(p, 7.0))?;
+        let from = desk.map.comes_from(hero.at(), 70.0, 220.0, 130.0, |p| st.sees(p) || st.car_near(p, 7.0))?;
         desk.map.road(from, goal)?;
         Some((from.at, heading(from.way), Some(goal.at)))
     });

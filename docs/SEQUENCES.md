@@ -62,7 +62,7 @@ them off.
 ```jsonc
 {
   "id": "the-napkin",              // as the file
-  "hour": 17.5, "weather": "rain", // clear, cloudy, overcast, rain, storm, fog; without them the game's own
+  "hour": 17.5, "weather": "rain", // clear, cloudy, overcast, rain, storm, fog, snow; without them the game's own
   "music": "score_low",            // score_dawn (bright), score_work (busy), score_low (dark), score_end (the last pages)
   "cover": true,                   // the picture stays black until all is ready; only for the intro, others fade out of the game
   "cast": {

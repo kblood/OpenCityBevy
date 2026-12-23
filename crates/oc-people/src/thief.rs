@@ -4,7 +4,7 @@
 use crate::{
     crowd::Crowd,
     lights::Car,
-    mind::{Deed, Doing, Id, Kind, Luck, Mind, Scene, Speech, way_open},
+    mind::{Deed, Doing, Id, Kind, Luck, Mind, Scene, Speech, walkable},
     population::{Birth, Eye},
     streets::{Streets, in_solid, right, yaw_of},
 };
@@ -33,8 +33,13 @@ const GRAB: f32 = 5.5;
 /// Not with an officer or trouble this near.
 const POLICE: f32 = 45.0;
 const TROUBLE: f32 = 30.0;
+/// Before and behind a parked car there must be so much room together, or nobody gets it out of the row.
+const TO_GET_OUT: f32 = 1.4;
 /// A newcomer appears at least so far from the player, and so near to the car.
 const COMES: f32 = 30.0;
+
+/// Where to stand beside a car, and where to go by first if there is something between.
+type Way = (Vec2, Option<Vec2>);
 
 /// A car that could be stolen now.
 #[derive(Clone, Copy, Debug)]
@@ -53,11 +58,13 @@ pub struct Thefts {
     /// They would rather have one with a driver this time; and somebody has been sent for.
     pub(crate) jacks: bool,
     sent: bool,
+    /// What came of the last look or the last thief, for the log.
+    last: &'static str,
 }
 
 impl Thefts {
     pub fn new(seed: u64) -> Thefts {
-        Thefts { next: None, luck: Luck(seed), who: None, looks: 0, jacks: false, sent: false }
+        Thefts { next: None, luck: Luck(seed), who: None, looks: 0, jacks: false, sent: false, last: "nobody yet" }
     }
 
     /// The next one is due at once: for the play tool and for tests.
@@ -70,8 +77,19 @@ impl Thefts {
         self.who
     }
 
+    /// Seconds until somebody looks for a car again.
+    pub fn waits(&self, now: f64) -> f64 {
+        self.next.map_or(0.0, |next| (next - now).max(0.0))
+    }
+
+    /// Why nobody is at a car now, in words: for the log.
+    pub fn tells(&self, now: f64) -> String {
+        format!("{}; looked {} times, next look in {:.0} s", self.last, self.looks, self.waits(now))
+    }
+
     /// Somebody of the street drives off in a car that is not theirs.
     pub fn done(&mut self, now: f64) {
+        self.last = "the last one got a car";
         self.rest(now, BETWEEN);
     }
 
@@ -96,6 +114,7 @@ impl Thefts {
             self.rest(s.now, FIRST);
         }
         if let Some(who) = self.who {
+            self.last = crowd.get(who).map_or("the last one is gone", |m| m.gave_up);
             match crowd.get_mut(who).map(|m| (m.doing, m)) {
                 Some((Doing::Breaks(_), m)) if !quiet => m.start(Doing::Walk, s.now, 0.0),
                 Some((Doing::Breaks(_) | Doing::GetsIn(_), _)) => return None,
@@ -105,6 +124,7 @@ impl Thefts {
         }
         if !quiet {
             self.next = self.next.map(|next| next.max(s.now + QUIET));
+            self.last = "the player has other things to do";
             return None;
         }
         if self.next.is_some_and(|next| s.now < next) {
@@ -117,6 +137,7 @@ impl Thefts {
             return None;
         }
         let all = prizes();
+        self.last = if all.is_empty() { "no car that fits" } else { "nobody who can walk to a car" };
         if self.jacks && self.looks <= WAITS {
             if let Some((who, car)) = jack(crowd, s, streets, &all) {
                 self.who = Some(who);
@@ -126,9 +147,9 @@ impl Thefts {
             }
             return None;
         }
-        if let Some((who, car, spot)) = parked(crowd, s, streets, &all) {
+        if let Some((who, car, way)) = parked(crowd, s, streets, &all) {
             self.who = Some(who);
-            crowd.get_mut(who)?.go_for(car, spot, s.now);
+            crowd.get_mut(who)?.go_for(car, way, s.now);
             return None;
         }
         let waited = self.looks - if self.jacks { WAITS } else { 0 };
@@ -164,36 +185,59 @@ fn jack(crowd: &Crowd, s: &Scene, streets: &Streets, all: &[Prize]) -> Option<(I
     free(crowd, s, streets).find_map(near)
 }
 
-fn parked(crowd: &Crowd, s: &Scene, streets: &Streets, all: &[Prize]) -> Option<(Id, Id, Vec2)> {
-    let mut best: Option<(f32, Id, Id, Vec2)> = None;
+fn parked(crowd: &Crowd, s: &Scene, streets: &Streets, all: &[Prize]) -> Option<(Id, Id, Way)> {
+    let mut best: Option<(f32, Id, Id, Way)> = None;
     for m in free(crowd, s, streets) {
-        for p in all.iter().filter(|p| !p.driven) {
+        for p in all.iter().filter(|p| !p.driven && gets_out(&p.car, s.cars)) {
             let far = p.car.at.distance(m.at);
             if far > WALK || best.is_some_and(|b| b.0 <= far) {
                 continue;
             }
-            if let Some(spot) = beside(s, streets, &p.car, m.at, m.y).filter(|spot| way_open(streets, s.solids, m.at, m.y, *spot)) {
-                best = Some((far, m.id, p.car.id, spot));
+            if let Some(way) = beside(s, streets, &p.car, m.at, m.y) {
+                best = Some((far, m.id, p.car.id, way));
             }
         }
     }
     best.map(|b| (b.1, b.2, b.3))
 }
 
-/// Where somebody who comes from `from` stands at the side of a car, off the road.
-fn beside(s: &Scene, streets: &Streets, car: &Car, from: Vec2, y: f32) -> Option<Vec2> {
+/// Whether the cars before and behind a parked one leave it room to drive off.
+pub(crate) fn gets_out(car: &Car, others: &[Car]) -> bool {
+    let (mut before, mut behind) = (TO_GET_OUT, TO_GET_OUT);
+    for o in others.iter().filter(|o| o.id != car.id) {
+        let to = car.local(o.at);
+        if to.x.abs() < car.half.x + o.half.x {
+            let gap = (to.y.abs() - car.half.y - o.half.y).max(0.0);
+            let side = if to.y > 0.0 { &mut before } else { &mut behind };
+            *side = side.min(gap);
+        }
+    }
+    before + behind >= TO_GET_OUT
+}
+
+/// Where somebody who comes from `from` stands at the side of a car, off the road, and how they get there past whatever is low.
+fn beside(s: &Scene, streets: &Streets, car: &Car, from: Vec2, y: f32) -> Option<Way> {
     let side = right(car.way);
     let toward = if (from - car.at).dot(side) < 0.0 { -1.0 } else { 1.0 };
-    let mut spots = [0.5, 1.0, 1.6].into_iter().flat_map(|out| [toward, -toward].map(|way| car.at + side * way * (car.half.x + out)));
+    let spots =
+        [toward, -toward].into_iter().flat_map(|to| [0.5, 1.0, 1.6].map(|out| (car.at + side * to * (car.half.x + out), side * to)));
     let clear = |p: &Vec2| {
         !streets.on_road(*p, 0.16) && !in_solid(s.solids, *p, y) && s.cars.iter().all(|c| c.at.distance(*p) > 8.0 || c.gap(*p) > 0.35)
     };
-    spots.find(clear)
+    spots.filter(|(spot, _)| clear(spot)).find_map(|(spot, out)| {
+        if walkable(streets, s, from, y, spot) {
+            return Some((spot, None));
+        }
+        // Along the pavement first, and then straight to the door.
+        let mut bends = [1.0, 2.0, 3.0].into_iter().map(|far| spot + out * far);
+        let via = bends.find(|via| walkable(streets, s, *via, y, spot) && walkable(streets, s, from, y, *via))?;
+        Some((spot, Some(via)))
+    })
 }
 
 /// Somebody who comes round the corner to one of the parked cars, where nobody sees them come.
 fn newcomer(crowd: &Crowd, s: &Scene, streets: &Streets, eye: &Eye, all: &[Prize], luck: &mut Luck) -> Option<Birth> {
-    for p in all.iter().filter(|p| !p.driven && p.car.at.distance(s.player.at) < FROM_PLAYER.1) {
+    for p in all.iter().filter(|p| !p.driven && p.car.at.distance(s.player.at) < FROM_PLAYER.1 && gets_out(&p.car, s.cars)) {
         let Some(id) = streets.nearest(p.car.at).filter(|n| n.2 < 8.0).map(|n| n.0) else { continue };
         let link = streets.link(id);
         if link.crossing.is_some() {
@@ -215,7 +259,7 @@ fn newcomer(crowd: &Crowd, s: &Scene, streets: &Streets, eye: &Eye, all: &[Prize
                 && !crowd.minds.iter().any(|m| crowded(m.at))
                 && !s.others.iter().any(|o| crowded(o.at))
                 && calm(crowd, at)
-                && beside(s, streets, &p.car, at, y).is_some_and(|spot| way_open(streets, s.solids, at, y, spot))
+                && beside(s, streets, &p.car, at, y).is_some()
                 && eye.misses(s.solids, at, y);
             if open {
                 let seed = (luck.unit() * 16_777_216.0) as u32;

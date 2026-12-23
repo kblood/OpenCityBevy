@@ -180,7 +180,7 @@ const fn menu(id: &'static str, name: &'static str, keys: &'static str, too: &'s
     Doing { keys_fixed: true, pad_fixed: true, ..act(id, name, MENU, keys, too, pad) }
 }
 
-pub const DOINGS: [Doing; 77] = [
+pub const DOINGS: [Doing; 78] = [
     stick("forward", "Forward", "W", "Up"),
     stick("back", "Backward", "S", "Down"),
     stick("left", "Left", "A", "Left"),
@@ -237,6 +237,7 @@ pub const DOINGS: [Doing; 77] = [
     // E turns the craft there.
     act("air-interact", "Use in the air", AIR, "R", "", "Pad.East"),
     act("phone", "Phone", PLAY, "T", "", "Pad.Up"),
+    with_x(act("replay", "See it again", FOOT | CAR, "J", "", ""), "Pad.Select"),
     act("map", "Map", ALL, "M", "", "Pad.Select"),
     Doing { pad_fixed: true, ..act("pause", "Pause", ALL, "P", "Escape", "Pad.Start") },
     act("save", "Quick save", PLAY, "F5", "", ""),

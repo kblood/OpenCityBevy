@@ -2,7 +2,7 @@
 //! All of it runs on background threads while the window is already up.
 
 use crate::{
-    collide::{EDGE, QUAY},
+    collide::{self, EDGE, Obb, QUAY},
     export::{BoxRow, CURB, City, HIDDEN, SLAB_MEDIAN, Tile, Tree},
     look::*,
 };
@@ -541,9 +541,40 @@ pub fn bake(city: &City, size: usize) -> Vec<u8> {
     out
 }
 
+/// Heights in [`bake_roofs`] go up in steps of so many metres; the shader has the 255th.
+const ROOF_STEP: f32 = 0.2;
+
+/// How high the highest roof over each place is. No snow falls on what lies well below it: streets under bridges, pavements under
+/// awnings, floors under floors. `more` is what hangs there besides the city's own boxes.
+pub fn bake_roofs(city: &City, more: &[Obb], size: usize) -> Vec<u8> {
+    let scale = size as f32 / BAKE;
+    let mut out = vec![0u8; size * size];
+    let box_of = |b: &BoxRow| Obb::new(b.centre.into(), b.size.into(), b.yaw, b.pitch, collide::Kind::Solid);
+    for b in city.tiles.iter().flat_map(|t| &t.boxes).map(box_of).chain(more.iter().copied()) {
+        let up = b.axes.y_axis;
+        // Nothing is kept dry by a wall, a pole or a bench.
+        if up.y < 0.5 || b.half.x.min(b.half.z) < 0.3 || b.top() < 2.0 {
+            continue;
+        }
+        let (on, x, z) = (b.centre + up * b.half.y, b.axes.x_axis * b.half.x, b.axes.z_axis * b.half.z);
+        let corners = [on - x - z, on + x - z, on + x + z, on - x + z];
+        // A sloped roof counts as high as its eaves, or its lower half would lie dry under its ridge.
+        let eaves = corners.iter().fold(f32::MAX, |low, c| low.min(c.y));
+        let high = (eaves / ROOF_STEP).clamp(0.0, 255.0) as u8;
+        let mut points = corners.map(|c| c.xz() * scale + size as f32 / 2.0);
+        fill(&hull(&mut points), &mut out, size, 0, |v| *v = (*v).max(high));
+    }
+    out
+}
+
+/// One, two or four bytes a texel.
 pub fn bake_image(data: Vec<u8>, size: usize) -> Image {
     let extent = Extent3d { width: size as u32, height: size as u32, depth_or_array_layers: 1 };
-    let format = if data.len() == size * size * 4 { TextureFormat::Rgba8Unorm } else { TextureFormat::Rg8Unorm };
+    let format = match data.len() / (size * size) {
+        1 => TextureFormat::R8Unorm,
+        4 => TextureFormat::Rgba8Unorm,
+        _ => TextureFormat::Rg8Unorm,
+    };
     let mut image = Image::new(extent, TextureDimension::D2, data, format, RenderAssetUsages::RENDER_WORLD);
     image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
         address_mode_u: ImageAddressMode::ClampToEdge,
@@ -606,9 +637,32 @@ mod tests {
     }
 
     #[test]
-    fn a_bake_has_two_or_four_channels() {
+    fn a_bake_has_one_two_or_four_channels() {
         let format = |bytes: usize| bake_image(vec![0; bytes], 4).texture_descriptor.format;
-        assert_eq!((format(32), format(64)), (TextureFormat::Rg8Unorm, TextureFormat::Rgba8Unorm));
+        assert_eq!([format(16), format(32), format(64)], [TextureFormat::R8Unorm, TextureFormat::Rg8Unorm, TextureFormat::Rgba8Unorm]);
+    }
+
+    /// A petrol station's roof, a ramp, a thin wall and a bench.
+    #[test]
+    fn no_snow_falls_under_a_roof() {
+        let solid = |centre: Vec3, size: Vec3, pitch: f32| Obb::new(centre, size, 0.0, pitch, collide::Kind::Solid);
+        let more = [
+            solid(Vec3::new(0.0, 5.0, 0.0), Vec3::new(20.0, 0.4, 10.0), 0.0),
+            solid(Vec3::new(0.0, 6.0, 40.0), Vec3::new(20.0, 0.2, 20.0), 0.4),
+            solid(Vec3::new(60.0, 3.0, 0.0), Vec3::new(20.0, 6.0, 0.3), 0.0),
+            solid(Vec3::new(80.0, 0.3, 0.0), Vec3::new(8.0, 0.6, 8.0), 0.0),
+            solid(Vec3::new(0.0, 100.0, -60.0), Vec3::new(20.0, 1.0, 20.0), 0.0),
+        ];
+        const SIZE: usize = 680;
+        let city = City { tiles: Vec::new(), parking: Vec::new(), spawn: [0.0; 3], spawn_yaw: 0.0 };
+        let out = bake_roofs(&city, &more, SIZE);
+        let at = |x: f32, z: f32| out[((z + 680.0) / 2.0) as usize * SIZE + ((x + 680.0) / 2.0) as usize] as f32 * ROOF_STEP;
+        assert!((at(0.0, 0.0) - 5.2).abs() < 0.21 && at(0.0, 7.0) == 0.0 && at(13.0, 0.0) == 0.0);
+        // The ramp rises 3.9 m to either side of its middle; at its foot it is 2.2 m high, and snow lies all the way up.
+        assert!((at(0.0, 40.0) - 2.2).abs() < 0.3 && at(0.0, 47.0) == at(0.0, 33.0), "{}", at(0.0, 40.0));
+        assert_eq!((at(60.0, 0.0), at(80.0, 0.0)), (0.0, 0.0));
+        assert_eq!(at(0.0, -60.0), 51.0, "a tower's roof is as high as the map goes");
+        assert!(include_str!("../assets/sky/retro.wesl").contains("const ROOF_TOP: f32 = 51.0;"));
     }
 
     #[test]

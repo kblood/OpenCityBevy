@@ -581,7 +581,8 @@ fn lend(
     clock.seconds = if picture.live { own.clock.seconds - picture.left as f64 } else { own.clock.seconds + showing.t as f64 };
     clock.hour = picture.hour.unwrap_or(clock.hour);
     if let Some(a) = named.and_then(|k| Air::of(k.name())) {
-        *weather = Weather { rain: a.rain, fog: a.fog, cloud: a.cloud, wet: a.wet, wind: a.wind };
+        let (rain, fog, cloud, wet, wind) = (a.rain, a.fog, a.cloud, a.wet, a.wind);
+        *weather = Weather { rain, fog, cloud, wet, wind, snow: a.snow, cover: a.cover, cold: a.cold };
     }
     if let Some(town) = town.filter(|_| picture.live) {
         // They arrive where they really are when the game goes on.
@@ -632,8 +633,8 @@ fn movers(town: &Town, eye: Vec3, left: f32, city: &City) -> Movers {
 }
 
 /// What moves in the city stands still now, and would hang in the air or lie about in somebody else's scene.
-type Animals = Or<(With<BirdMesh>, With<WildlifeMesh>, With<SeaMesh>, With<FarmMesh>, With<ZooMesh>)>;
-type Movable = (Without<Cast>, Without<ChildOf>, Or<(With<Body>, With<Moves>, Animals)>);
+pub(super) type Animals = Or<(With<BirdMesh>, With<WildlifeMesh>, With<SeaMesh>, With<FarmMesh>, With<ZooMesh>)>;
+pub(super) type Movable = (Without<Cast>, Without<ChildOf>, Or<(With<Body>, With<Moves>, Animals)>);
 
 fn leave_out(filming: Res<Filming>, mut lent: ResMut<Lent>, mut all: Query<(Entity, &mut Visibility), Movable>) {
     if !filming.hides(false) {
@@ -694,6 +695,7 @@ fn show(showing: Res<Showing>, curtain: Res<Curtain>, mut film: ResMut<hud::Film
         bars: showing.picture.as_ref().map_or(0.0, |p| 1.0 - p.home),
         ring: showing.ring,
         hint: showing.hint,
+        tap: false,
     });
 }
 

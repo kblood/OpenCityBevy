@@ -23,10 +23,10 @@ struct Look {
     cloud_low: vec4<f32>,    // w: how dark the baked shadows are
     lamps: vec4<f32>,        // street lamps, share of lit windows, stars, lightning
     wet: vec4<f32>,          // wet, puddles, rain, w: outlines on
-    drift: vec4<f32>,        // the clouds' way so far, z: the camera is under a roof
+    drift: vec4<f32>,        // the clouds' way so far, z: the camera is under a roof, w: how much snow lies
     shops: vec4<f32>,        // how open each opening-hours group is
     spots: array<vec4<f32>, 8>, // four lights: position and reach, colour
-    drops: vec4<f32>,        // how far the rain has come in its box, w: how much of it falls
+    drops: vec4<f32>,        // how far the rain has come in its box, w: how much of it falls; below 0 it is snow
     fall: vec4<f32>,         // the rain's velocity; x and z are the wind, w: the colour filter of photo mode
     room: vec4<f32>,         // the walls (x, z, x, z) of the closed room nearest to the camera, or 0
 };
@@ -205,6 +205,7 @@ const BIRD: u32 = 10u;
 const MIRROR: u32 = 11u;
 
 const RAIN_BOX: vec3<f32> = vec3<f32>(38.0, 26.0, 38.0);
+const SNOW_BOX: f32 = 0.6;
 const BIRD_BOX: f32 = 500.0;
 // No street mirrors a lamp or a sign from farther off than this. Between it and the eye may be a lawn or a beach.
 const STREAK_END: f32 = 45.0;
@@ -230,16 +231,26 @@ struct Varying {
     @location(6) @interpolate(flat) lamps: f32,
 };
 
-// A streak of the rain, repeated in a box round the camera. At least a pixel wide, or it would flicker.
+// A streak of the rain or a flake, repeated in a box round the camera. At least a pixel wide, or it would flicker.
 fn rain_at(seed: vec3<f32>, corner: vec2<f32>, rank: f32) -> vec3<f32> {
     let eye = view.world_position.xyz;
-    let at = (fract(seed + look.drops.xyz - eye / RAIN_BOX) - 0.5) * RAIN_BOX + eye;
+    let snows = look.drops.w < 0.0;
+    let size = RAIN_BOX * select(1.0, SNOW_BOX, snows);
+    var at = (fract(seed + look.drops.xyz - eye / size) - 0.5) * size + eye;
+    // Every flake sways its own way as it sinks. A weak machine draws fewer of them.
+    if (snows) { at += vec3<f32>(0.35, 0.0, 0.35) * sin(look.ambient_up.w * (0.8 + seed.yzx) + seed.zxy * 50.0); }
+    let amount = abs(look.drops.w) * select(1.0, 0.4 + 0.3 * look.beam_dir.w, snows);
     let to = at - eye;
     let far = length(to);
     // It never falls in a room. From inside one, it falls right before the window; under any other roof, not close by.
     let indoors = all(at.xz > look.room.xy) && all(at.xz < look.room.zw) && at.y < 8.0;
     let looks_out = all(eye.xz > look.room.xy) && all(eye.xz < look.room.zw);
-    if (rank >= look.drops.w || indoors || (look.drift.z > 0.5 && far < 9.0 && !looks_out)) { return eye - vec3<f32>(0.0, 500.0, 0.0); }
+    if (rank >= amount || indoors || (look.drift.z > 0.5 && far < 9.0 && !looks_out)) { return eye - vec3<f32>(0.0, 500.0, 0.0); }
+    if (snows) {
+        let right = normalize(cross(to, vec3<f32>(0.0, 1.0, 0.0)) + vec3<f32>(0.0001, 0.0, 0.0));
+        let up = cross(right, to / max(far, 0.01));
+        return at + (right * corner.x + up * (corner.y * 2.0 - 1.0)) * max(0.016 + 0.010 * seed.x, far / max(look.grid.x, 160.0) * 0.75);
+    }
     let way = normalize(look.fall.xyz + vec3<f32>(0.0, -0.001, 0.0));
     let side = normalize(cross(way, to) + vec3<f32>(0.0001, 0.0, 0.0));
     return at + way * corner.y * (0.35 + 0.05 * length(look.fall.xyz)) + side * corner.x * max(0.004, far / max(look.grid.x, 160.0) * 0.55);
@@ -392,15 +403,25 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         let bright = (1.0 - side * side) * (1.0 - in.uv.y * in.uv.y) * broken * in.lamps * (0.3 + 0.7 * night);
         // More pixels, each as much darker, or it would be a grid of bright dots: see `melted` in retro.wesl. Behind it lies what is
         // wet and unlit, or the water with the sky in it.
-        var cover = sqrt(max(bright * select(look.wet.x * 0.5, 0.75, water) * (1.0 - fog), 0.0));
+        // Snow on the ground mirrors nothing.
+        let wet = look.wet.x * 0.5 * (1.0 - 0.9 * look.drift.w);
+        var cover = sqrt(max(bright * select(wet, 0.75, water) * (1.0 - fog), 0.0));
         cover *= smoothstep(0.06, 0.20, cover);
         if (threshold > cover) { discard; }
         let behind = select(look.ambient_up.rgb * 0.16, far_haze * 0.7, water);
         return finish(mix(behind, in.colour * select(0.75, 1.0, water), cover), threshold);
     }
     if (in.code == RAIN) {
-        if (threshold > 0.52) { discard; }
         let shine = LAMP_LIGHT * 0.16 * look.lamps.x * night + spots(in.world, vec3<f32>(0.0, 1.0, 0.0)) * 0.5;
+        if (look.drops.w < 0.0) {
+            // Round where it is large enough to show that, and lost in the snow behind it farther off.
+            let off = vec2<f32>(in.uv.x, in.uv.y * 2.0 - 1.0);
+            if (length(off) > 1.0 + length(across) * 0.5 || threshold > 1.1 - distance * 0.045) { discard; }
+            let white = look.ambient_up.rgb * 1.4 + look.sun_colour.rgb * 0.35 + 0.08 - 0.06 * night;
+            let lamps = shine * 1.6 + beam(in.world, to_eye / distance) * 0.35;
+            return finish(mix(white + lamps, far_haze, fog), threshold);
+        }
+        if (threshold > 0.52) { discard; }
         return finish(mix(look.fog.rgb, look.ambient_up.rgb, 0.5) * 1.22 + 0.03 + shine, threshold);
     }
 

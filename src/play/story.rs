@@ -206,7 +206,15 @@ impl Told {
                 if first || t % 5.0 < w.dt {
                     let of =
                         |at: Option<Vec3>| at.map_or("nowhere".into(), |p| format!("at {:.0}, {:.0} m off", flat(p), p.distance(w.me.at)));
-                    println!("{:7.1}  THIEF on foot {}, in a car {}", w.clock.seconds, of(man), of(car));
+                    let does = tale.traffic.as_ref().zip(taken).map_or(String::new(), |(t, car)| format!(" that {}", t.does(car)));
+                    println!("{:7.1}  THIEF on foot {}, in a car {}{does}", w.clock.seconds, of(man), of(car));
+                    if let Some(folk) = tale.folk.as_mut().filter(|_| who.is_none() && taken.is_none()) {
+                        println!("{:7.1}  THIEF nobody now: {}", w.clock.seconds, folk.thefts.tells(w.clock.seconds));
+                        // The last one gave up, as they may: another one, for whoever waits to see them drive off.
+                        if word(1) == "drives" && folk.thefts.waits(w.clock.seconds) > 5.0 {
+                            folk.thefts.soon();
+                        }
+                    }
                 }
                 let so = match word(1) {
                     "soon" => who.is_some(),
@@ -220,7 +228,15 @@ impl Told {
                     }
                     "upto" => {
                         if let Some(at) = man {
-                            play.walk(w, hands, flat(at), true, 1.8);
+                            // From far off nobody gets there in time: set down nearer to them once.
+                            let far = first && at.distance(w.me.at) > 20.0;
+                            let near = if far { place_near(w, at) } else { None };
+                            if let Some(p) = near {
+                                let yaw = (at.x - p.x).atan2(at.z - p.y);
+                                send.teleport.write(Teleport { who: w.me.id, at: Vec3::new(p.x, 0.3, p.y), yaw });
+                            } else {
+                                play.walk(w, hands, flat(at), true, 1.8);
+                            }
                         }
                         w.prompt.text.contains("STEP IN")
                     }
@@ -373,12 +389,19 @@ impl Told {
             "patrol" => {
                 play.part = if first { 0.0 } else { play.part - w.dt };
                 let lately = play.heard.iter().rev().take_while(|h| h.0 > w.clock.seconds - 4.0);
-                let told = lately.map(|h| &h.1).any(|h| h.contains("pull over"));
+                // Whoever comes for a crime does not say please.
+                let told = lately.map(|h| &h.1).any(|h| h.contains("pull over, please"));
                 let graph = tale.traffic.as_ref().map(|t| &t.street.graph);
                 if let Some(c) = own
                     && let Some(graph) = graph
                     && !told
                 {
+                    if t % 10.0 < w.dt {
+                        let police = w.cars.iter().filter(|p| p.vehicle.keeper == Keeper::Police && p.vehicle.seats[0].is_some());
+                        let all: Vec<String> =
+                            police.map(|p| format!("{:.0} m off at {:.0} m/s", p.at.distance(c.at), p.velocity.length())).collect();
+                        println!("{:7.1}  PATROL cars with a driver: {all:?}", w.clock.seconds);
+                    }
                     if play.part <= 0.0
                         && let Some((at, way)) = before_a_patrol(w, graph)
                     {
@@ -391,6 +414,44 @@ impl Told {
                     }
                 }
                 if told { Some(true) } else { (t > number(1, 90.0) || own.is_none()).then_some(false) }
+            }
+            // On before a patrol's eyes, whatever it calls, until there is a star for it.
+            "drive-on" => {
+                play.part = if first { 1.0 } else { play.part + w.dt };
+                if let Some(c) = own
+                    && let Some(graph) = tale.traffic.as_ref().map(|t| &t.street.graph)
+                {
+                    let (at, nose, speed) = (flat(c.at), Vec2::new(c.yaw.sin(), c.yaw.cos()), c.velocity.length());
+                    if speed > 4.5 {
+                        play.part = play.part.min(0.0);
+                    }
+                    let blocked = !free_ahead(w, c.id, at, nose, (0.0, 14.0));
+                    let spot = if play.part > 0.4 || blocked && play.part >= 0.0 { free_lane(w, graph, c) } else { None };
+                    if let Some((to, way)) = spot {
+                        // Nobody flees in a queue: over to a free piece of lane. A second and a half to get going again.
+                        println!("{:7.1}  DRIVE-ON from {at:.0} on to {to:.0}", w.clock.seconds);
+                        send.teleport.write(Teleport { who: c.id, at: Vec3::new(to.x, 0.2, to.y), yaw: way.x.atan2(way.y) });
+                        play.part = -1.5;
+                    } else if blocked {
+                        hands.keys.push(KeyCode::Space);
+                    } else {
+                        if speed < 9.0 {
+                            hands.keys.push(KeyCode::KeyW);
+                        }
+                        if let Some((lane, s, _)) = graph.nearest(at, Some(nose), 5.0) {
+                            let to = (graph.edges[lane].path.sample(s + 9.0).0 - at).normalize_or(nose);
+                            let right = to.dot(oc_traffic::graph::right_of(nose));
+                            if right.abs() > 0.06 {
+                                hands.keys.push(if right > 0.0 { KeyCode::KeyD } else { KeyCode::KeyA });
+                            }
+                        }
+                    }
+                }
+                if w.wanted.stars > 0 {
+                    Some(true)
+                } else {
+                    (t > number(1, 40.0) || own.is_none()).then_some(own.is_some() && word(2) == "on")
+                }
             }
             "bring" => {
                 if let Some(c) = own {
@@ -457,33 +518,69 @@ impl Told {
     }
 }
 
+/// A free place on the pavement some steps from somebody there, with nothing solid between.
+fn place_near(w: &World, them: Vec3) -> Option<Vec2> {
+    (0..32).find_map(|i| {
+        let (far, way) = (if i < 16 { 14.0 } else { 10.0 }, i as f32 * std::f32::consts::TAU / 16.0);
+        let at = flat(them) + Vec2::new(way.sin(), way.cos()) * far;
+        let ground = w.game.solids.ground(at, 1.0, 0.0);
+        let chest = |p: Vec2, up: f32| Vec3::new(p.x, ground + up, p.y);
+        let free = w.people.iter().all(|p| flat(p.at).distance(at) > 1.2) && w.cars.iter().all(|c| flat(c.at).distance(at) > 4.0);
+        let open = [0.4, 1.2].iter().all(|up| w.sees(chest(at, *up), chest(flat(them), *up)));
+        ((0.1..0.3).contains(&ground) && free && open).then_some(at)
+    })
+}
+
+/// Nobody and no other car on a strip as wide as a lane, between so many metres before a place.
+fn free_ahead(w: &World, own: Entity, at: Vec2, way: Vec2, (from, to): (f32, f32)) -> bool {
+    let near = |p: Vec3, wide: f32| {
+        let d = flat(p) - at;
+        (from..to).contains(&d.dot(way)) && d.dot(oc_traffic::graph::right_of(way)).abs() < wide
+    };
+    !w.cars.iter().any(|c| c.id != own && near(c.at, 2.2)) && !w.people.iter().any(|p| p.seated.is_none() && near(p.at, 1.8))
+}
+
+/// The nearest place in a lane with a free way ahead, and which way it goes: so near that the police still take it for the same drive.
+fn free_lane(w: &World, graph: &oc_traffic::graph::Graph, own: &Wagon) -> Option<(Vec2, Vec2)> {
+    /// They let somebody go who is 15 m further from one moment to the next.
+    const HOP: f32 = 13.0;
+    let me = flat(own.at);
+    let lanes = graph.edges.iter().filter(|e| e.lane && !e.way);
+    let spots = lanes.flat_map(|e| {
+        let (s, side) = e.path.project(me);
+        let steps = if side.abs() < HOP { -3..4 } else { 0..0 };
+        steps.map(move |i| s + i as f32 * 4.0).filter(move |s| (3.0..e.length() - 26.0).contains(s)).map(move |s| e.path.sample(s))
+    });
+    let fits = |(at, way): &(Vec2, Vec2)| at.distance(me) < HOP && free_ahead(w, own.id, *at, *way, (-7.0, 24.0));
+    spots.filter(fits).min_by(|a, b| a.0.distance(me).total_cmp(&b.0.distance(me)))
+}
+
 /// A free piece of pavement some way ahead of a patrol car that drives along a street, and which way it goes.
 fn before_a_patrol(w: &World, graph: &oc_traffic::graph::Graph) -> Option<(Vec2, Vec2)> {
-    /// So far ahead of the patrol, and so long.
-    const AHEAD: f32 = 28.0;
-    const LONG: f32 = 28.0;
+    /// So far ahead of the patrol, wherever there is room first, and so long.
+    const AHEAD: [f32; 4] = [28.0, 22.0, 35.0, 42.0];
+    const LONG: f32 = 20.0;
     let driven = |c: &&Wagon| c.vehicle.keeper == Keeper::Police && c.vehicle.seats[0].is_some() && c.velocity.length() > 3.0;
     w.cars.iter().filter(driven).find_map(|c| {
         let (lane, s, _) = graph.nearest(flat(c.at), Some(Vec2::new(c.yaw.sin(), c.yaw.cos())), 3.0)?;
         let lane = &graph.edges[lane];
-        if !lane.lane || lane.length() < s + AHEAD + LONG + 10.0 {
-            return None;
-        }
-        let (on, way) = lane.path.sample(s + AHEAD);
-        let right = oc_traffic::graph::right_of(way);
-        let free = |at: &Vec2| {
-            let paved = |i: u8| (0.1..0.3).contains(&w.game.solids.ground(*at + way * LONG * f32::from(i) / 7.0, 1.0, 0.0));
-            let high = |side: f32, on: f32| {
-                let q = *at + right * side + way * on;
-                Vec3::new(q.x, 0.8, q.y)
+        AHEAD.into_iter().filter(|ahead| lane.lane && lane.length() > s + ahead + LONG + 10.0).find_map(|ahead| {
+            let (on, way) = lane.path.sample(s + ahead);
+            let right = oc_traffic::graph::right_of(way);
+            let free = |at: &Vec2| {
+                let paved = |i: u8| (0.1..0.3).contains(&w.game.solids.ground(*at + way * LONG * f32::from(i) / 7.0, 1.0, 0.0));
+                let high = |side: f32, on: f32| {
+                    let q = *at + right * side + way * on;
+                    Vec3::new(q.x, 0.8, q.y)
+                };
+                let near = |q: Vec3| (-6.0..LONG).contains(&(flat(q) - *at).dot(way)) && (flat(q) - *at).dot(right).abs() < 2.4;
+                (0..8).all(paved)
+                    && [-1.0, 0.0, 1.0].iter().all(|side| w.sees(high(*side, 0.0), high(*side, LONG)))
+                    && !w.people.iter().any(|p| p.seated.is_none() && near(p.at))
+                    && !w.cars.iter().any(|c| near(c.at))
             };
-            let near = |q: Vec3| (-6.0..LONG).contains(&(flat(q) - *at).dot(way)) && (flat(q) - *at).dot(right).abs() < 2.4;
-            (0..8).all(paved)
-                && [-1.0, 0.0, 1.0].iter().all(|side| w.sees(high(*side, 0.0), high(*side, LONG)))
-                && !w.people.iter().any(|p| p.seated.is_none() && near(p.at))
-                && !w.cars.iter().any(|c| near(c.at))
-        };
-        let at = [1.5, 2.1, 2.7].map(|beside| on + right * (lane.kerbs().1 + beside)).into_iter().find(free)?;
-        Some((at, way))
+            let at = [1.5, 2.1, 2.7, 3.3, 3.9].map(|beside| on + right * (lane.kerbs().1 + beside)).into_iter().find(free)?;
+            Some((at, way))
+        })
     })
 }

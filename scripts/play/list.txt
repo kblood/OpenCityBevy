@@ -146,3 +146,6 @@ play/mission-replay.txt 300
 play/bus-shift.txt 300
 play/fuel-cash.txt 300
 play/quality.txt 240
+play/snow.txt 300
+play/first-picture.txt 120
+play/crash-replay.txt 300
