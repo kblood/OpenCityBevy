@@ -16,7 +16,7 @@
 // With --play <script> it plays that script instead (src/play.rs), and play.log beside the pictures holds what happened.
 // Without --exe it takes the release build from cargo's target folder. Exit 0 only when every check passed.
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { cpus, freemem, tmpdir } from 'node:os';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -93,10 +93,12 @@ let child;
 const watch = setInterval(() => child && taken(child, started), 2000);
 if (past.route !== null) await further();
 child = spawn(exe, [...(script ? ['--play', resolve(script), '--draw'] : ['--smoke']), '--out', out, '--limit', String(limit), '--size', option('--size', '1920x1080')], {
-  cwd: own ? dirname(exe) : root, env: cold('route'), windowsHide: true, stdio: ['ignore', script ? 'pipe' : 'inherit', 'inherit'],
+  cwd: own ? dirname(exe) : root, env: cold('route'), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
 });
 let told = '';
-child.stdout?.on('data', data => { told += data; process.stdout.write(data); });
+lines(child.stdout, process.stdout);
+lines(child.stderr, process.stderr);
+child.stdout.on('data', part => { told += part; });
 const timer = stop(child, limit + 40);
 child.on('error', e => { console.error(`smoke: ${e.message}`); process.exit(2); });
 child.on('close', code => {
@@ -195,14 +197,29 @@ async function further() {
   process.exit(past.route || (faults.length || bad ? 1 : 0));
 }
 
+/**
+ * Writes down what a game tells, whole lines only, for two streams go into one file. A game that writes into the file itself waits
+ * for the disk, and a busy disk made frames of 435 ms where a line was told (docs/COSTS.md, "Long frames").
+ */
+function lines(from, to) {
+  let rest = '';
+  from.setEncoding('utf8').on('data', part => {
+    const whole = part.lastIndexOf('\n') + 1;
+    if (whole) to.write(rest + part.slice(0, whole));
+    rest = (whole ? '' : rest) + part.slice(whole);
+  });
+  from.on('end', () => { if (rest) to.write(`${rest}\n`); });
+}
+
 function play({ file, seconds: limit, name }, mine) {
   const [dir, log] = [join(out, name), join(out, `${name}.log`)];
   mkdirSync(dir, { recursive: true });
-  const told = openSync(log, 'w');
   const from = Date.now();
   const game = spawn(exe, ['--play', join(root, 'scripts', file), '--draw', '--out', dir, '--limit', String(limit), '--size', option('--size', '1920x1080')], {
-    cwd: root, env: cold(name), windowsHide: true, stdio: ['ignore', told, told],
+    cwd: root, env: cold(name), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
   });
+  const told = createWriteStream(log);
+  for (const part of [game.stdout, game.stderr]) lines(part, told);
   const timer = stop(game, limit + 40);
   mine.game = game;
   return new Promise(done => {
@@ -219,7 +236,9 @@ function play({ file, seconds: limit, name }, mine) {
       console.log(`smoke: ${name} ${code === 0 ? 'PASS' : 'FAIL'}, exit ${code}`);
       done();
     };
-    game.on('error', e => { console.error(`smoke: ${name}: ${e.message}`); end(2); });
-    game.on('exit', code => end(code ?? 1));
+    let failed;
+    game.on('error', e => { console.error(`smoke: ${name}: ${e.message}`); failed = 2; });
+    // After the last line of both streams, and when all of it is in the file.
+    game.on('close', code => told.end(() => end(failed ?? code ?? 1)));
   });
 }
