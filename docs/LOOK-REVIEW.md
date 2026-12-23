@@ -104,8 +104,8 @@ straight edge (b-2/wilds-road/05-village-yard).
 
 | Fault | View | What was done |
 |---|---|---|
-| 1 Shadows of what moves | 01, 08 | Repaired in Middle and High: the nearest 8 or 16 throw their own shape (`src/shade.rs`). Low keeps the round one. Not yet: shadows on people and cars themselves, of boats and aircraft, and by the light of lamps |
-| 2 Missing round shadow | 01 | Repaired where 1 is, as the ground itself is darkened. In Low it is as it was |
+| 1 Shadows of what moves | 01, 05, 08 | Repaired in Middle and High: the nearest 8 or 16 throw their own shape (`src/shade.rs`). Low keeps the round one. Not yet: shadows on people and cars themselves, of boats and aircraft, and by the light of lamps |
+| 2 Missing round shadow | 01, 05 | Repaired where 1 is, as the ground itself is darkened; the sand, the jetties and the decks, which the water draws, too. In Low it is as it was |
 | 3 Street lamps as grids | 10 | Repaired (`melted()`), the same amount of light |
 | 4 Wet streets as dotted rectangles | 11, 12 | Repaired the same way |
 | 5 Trees like cut stones | 07 | Repaired; round in every quality, leafy and frayed in Middle and High |

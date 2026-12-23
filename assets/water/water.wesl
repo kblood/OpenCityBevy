@@ -184,6 +184,53 @@ fn fog_at(distance: f32) -> f32 {
 @group(constants::MATERIAL_BIND_GROUP) @binding(1) var skins: texture_2d_array<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(2) var skins_sampler: sampler;
 
+// The shadows of what moves, as src/shade.rs writes them: the same list and the same three functions as in retro.wesl. Without them
+// nobody on the beach would have a shadow, for the city leaves the round one out where the thing has a real one.
+@group(constants::MATERIAL_BIND_GROUP) @binding(3) var<uniform> shades: array<vec4<u32>, 176>;
+const SHADES_END: u32 = 176u;
+const SHADE_ROWS: u32 = 11u;
+
+fn shade_cell(shade: u32, x: i32, y: i32) -> f32 {
+    if (x < 0 || y < 0 || x > 31 || y > 31) { return 0.0; }
+    let four = shades[shade + 3u + u32(y) / 4u];
+    return f32((four[u32(y) % 4u] >> u32(x)) & 1u);
+}
+
+fn from_middle(shade: u32, off: vec2<f32>) -> f32 {
+    let axes = bitcast<vec4<f32>>(shades[shade + 1u]);
+    return length(vec2<f32>(dot(off, axes.xy), dot(off, axes.zw)));
+}
+
+fn moving_shade(at: vec3<f32>) -> vec2<f32> {
+    var left = vec2<f32>(1.0);
+    let slope = look.sun.xz / max(look.sun.y, 0.2);
+    let away = -normalize(look.sun.xz);
+    let side = vec2<f32>(-away.y, away.x);
+    for (var i = 0u; i < SHADES_END; i += SHADE_ROWS) {
+        let place = bitcast<vec4<f32>>(shades[i]);
+        if (place.w <= 0.0) { break; }
+        let off = at - place.xyz;
+        if (off.y < -0.6 || off.y > 3.0 || dot(off.xz, off.xz) > 100.0) { continue; }
+        if (abs(off.y) < 0.35) {
+            left.y = min(left.y, 1.0 - 0.55 * place.w * (1.0 - smoothstep(0.25, 1.0, from_middle(i, off.xz))));
+        } else if (off.y > 0.0 && dot(off.xz, away) < 0.12) {
+            // Between the thing and the sun.
+            continue;
+        }
+        // Down the ray to the level the thing stands on: there its picture lies.
+        let on = off.xz - slope * off.y;
+        let map = bitcast<vec4<f32>>(shades[i + 2u]);
+        let cell = (vec2<f32>(dot(on, side), dot(on, away)) - map.xy) * map.zw - 0.5;
+        if (any(cell < vec2<f32>(-1.0)) || any(cell > vec2<f32>(32.0))) { continue; }
+        let first = vec2<i32>(floor(cell));
+        let part = fract(cell);
+        let low = mix(shade_cell(i, first.x, first.y), shade_cell(i, first.x + 1, first.y), part.x);
+        let high = mix(shade_cell(i, first.x, first.y + 1), shade_cell(i, first.x + 1, first.y + 1), part.x);
+        left.x = min(left.x, 1.0 - place.w * smoothstep(0.15, 0.85, mix(low, high, part.y)));
+    }
+    return left;
+}
+
 // Vertex codes; the same list is in crates/oc-water/src/mesh.rs.
 const WATER: u32 = 1u;
 const BED: u32 = 2u;
@@ -579,6 +626,12 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     }
 
     var light = day_on(in.world, n);
+    if (look.beam_dir.w > 0.5 && in.code != FOAM && in.code != GLASS && in.code != GLOW && in.code != WEED) {
+        // Sand, jetties and decks take the shadows of what moves, as dark as the city's ground does.
+        let shade = moving_shade(in.world);
+        let without_sun = mix(look.ambient_down.rgb, look.ambient_up.rgb, n.y * 0.5 + 0.5);
+        light = mix(light, without_sun, look.cloud_low.w * (1.0 - shade.x)) * shade.y;
+    }
     if (deep > 0.0 && glow == 0.0) {
         // Under water red goes first, and the waves throw nets of light.
         let net = noise(in.world.xz * 1.3 + seconds * 0.5) + noise(in.world.zx * 1.7 - seconds * 0.6) - 1.0;

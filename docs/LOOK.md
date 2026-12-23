@@ -31,7 +31,7 @@ No render pass was added. "Draws" are draw calls more than before.
 | Palms by the water and here and there | `citymesh::add_palm` | 0 | 0 | about 130 triangles each, in place of a tree |
 | Bullet marks | `Pool::hole`, shares the 320 marks | 0 | 0 | none; at most 4 a frame |
 | Exhaust, dust, spray, leaves | `wheels`, `wind`, share the 512 bits | 0 | 0 | a list of the crowns, 26 KB, and a map of the paving, 130 KB |
-| Shadows of people, animals and cars | `src/shade.rs`, `moving_shade()` in retro.wesl, binding 9 of `Retro` | 0 | 0 | 2.8 KB sent a frame: 16 shapes of 32 x 32 bits |
+| Shadows of people, animals and cars | `src/shade.rs`, `moving_shade()` in retro.wesl, binding 9 of `Retro`; the same in water.wesl, binding 3, for sand, jetties and decks | 0 | 0 | twice 2.8 KB sent a frame: 16 shapes of 32 x 32 bits |
 | Round, leafy tree crowns | `Builder::leaves`, `CROWN` in retro.wesl | 0 | 0 | 165 vertices a tree less than before |
 | Meadows: green and dry stretches, worn spots, flowers, blades that stand up (High) | `meadow()` in retro.wesl | 0 | 0 | none |
 | Glass that mirrors a street and the sky | `glazing()` in retro.wesl | 0 | 0 | none |
