@@ -1528,7 +1528,12 @@ fn act(
                         !(0..6).any(|i| w.cars.iter().any(|c| c.covers(p - way * i as f32 * 0.9, 0.5)))
                     };
                     let sent = word(1).starts_with("rescue:");
-                    let free = (sent || word(1) == "tipped").then(|| watch::place_from(&w.game.solids, &b, ground, far, open)).flatten();
+                    // Best of all where no onlooker stands before it either.
+                    let folk = || w.people.iter().filter(|m| m.seated.is_none()).map(|m| flat(m.at));
+                    let alone = |p: Vec2| open(p) && !watch::hidden_by(folk(), p, flat(b.at));
+                    let free = sent.then(|| watch::place_from(&w.game.solids, &b, ground, far, alone)).flatten();
+                    let open = || watch::place_from(&w.game.solids, &b, ground, far, open);
+                    let free = free.or_else(|| (sent || word(1) == "tipped").then(open).flatten());
                     let free = free.or_else(|| sent.then(|| watch::place_from(&w.game.solids, &b, ground, far, behind)).flatten());
                     place = free.or_else(|| watch::place_near(&w.game.solids, &b, far));
                     done = if place.is_some() { Some(true) } else { (t > 3.0).then_some(false) };
