@@ -1832,7 +1832,8 @@ impl Street {
         }
         // Too close to turn the wheel past it: back up a little.
         let need = if first.gap < TURN_OUT - 1.0 { TURN_OUT - first.gap } else { 0.0 };
-        let back_to = c.s - need > c.half.y;
+        // Out of a junction too, over the line it came from.
+        let back_to = self.way_back(c) > need;
         let backs = need > 0.0 && back_to && self.room_behind(i) > need + 1.0;
         // All that stands close behind it is passed in one go.
         let mut run = first.span;
@@ -1865,8 +1866,9 @@ impl Street {
         let far_left = if wide && !(e.way && e.turn == Turn::Left) { -4.0 } else { -0.9 };
         let far_right = match (e.way, e.turn) {
             (true, Turn::Left) => 2.5,
-            (true, _) => 0.9,
-            (false, _) => (e.kerbs().1 - c.half.x - 0.2).clamp(0.9, 4.0),
+            (true, Turn::Right) => 0.9,
+            // Straight over a junction the street is as wide as before it.
+            _ => (e.kerbs().1 - c.half.x - 0.2).clamp(0.9, 4.0),
         };
         let mut sides: Vec<f32> = Vec::with_capacity(2);
         sides.extend((to_right <= far_right).then_some(to_right));
