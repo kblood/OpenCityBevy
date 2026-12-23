@@ -3,6 +3,7 @@
 
 use crate::throw::Thing;
 use glam::{Vec2, Vec3};
+use oc_city::collide::World as Solids;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side {
@@ -167,9 +168,48 @@ pub const STUN_AGAIN: f64 = 11.0;
 /// The player lies this long: enough for the officer to walk up, not enough for a nap.
 pub const PLAYER_LIES: f64 = 2.6;
 
-/// Whoever stands this much higher than the officer slides off towards them, at four times this many metres a second.
+/// Whoever stands this much higher than the officer slides off, at a quarter of this many metres a second or more.
 pub const UP: f32 = 0.6;
 pub const TOPPLES: f32 = 22.0;
+/// A fall from higher than this does harm; an edge farther off than this is not reached.
+const HARMLESS: f32 = 2.6;
+const EDGE: f32 = 3.0;
+
+/// The push that brings somebody who is stunned at `at` down from there: over the nearest edge they fall from without harm, best the
+/// one on the side `towards` the officer. Without such an edge, just that way.
+pub fn topple(solids: &Solids, at: Vec3, towards: Vec2) -> Vec3 {
+    // As core has the bodies: how far they reach round their middle, what they step over, how tall they are, how far over an edge
+    // they still stand.
+    const WIDE: f32 = 0.34;
+    const KNEE: f32 = 0.35;
+    const HEAD: f32 = 1.76;
+    const STANDS: f32 = 0.14;
+    let from = Vec2::new(at.x, at.z);
+    let edge = |way: Vec2| {
+        for i in 1..=(EDGE / 0.1) as u32 {
+            let far = i as f32 * 0.1;
+            let q = from + way * far;
+            if solids.slide(q, WIDE, at.y + KNEE, at.y + HEAD).1.is_some() {
+                return None;
+            }
+            let drop = at.y - solids.ground(q, at.y + KNEE, STANDS);
+            if drop > UP {
+                return (drop < HARMLESS).then_some(far);
+            }
+        }
+        None
+    };
+    // The roof of a car is not among the solids: they are off it soon.
+    let stands = solids.ground(from, at.y + KNEE, STANDS) > at.y - KNEE;
+    let ways = (0..16).map(|i| Vec2::from_angle(i as f32 * std::f32::consts::TAU / 16.0).rotate(towards));
+    let worth = |(way, far): &(Vec2, f32)| far + 0.5 * (1.0 - way.dot(towards));
+    let best = ways.filter(|_| stands).filter_map(|w| Some((w, edge(w)?))).min_by(|a, b| worth(a).total_cmp(&worth(b)));
+    let (way, push) = best.map_or((towards, TOPPLES), |(way, far)| {
+        // A limp body loses 6.5 m/s in a second, and a little before it is limp.
+        (way, (4.0 * ((2.0 * 6.5 * (far + 0.4)).sqrt() + 1.5)).max(TOPPLES))
+    });
+    Vec3::new(way.x, 0.0, way.y) * push
+}
 
 /// Nobody else beside the line of the shot, and a little beyond its end.
 pub fn free_lane(from: Vec3, to: Vec3, mut others: impl Iterator<Item = Vec3>) -> bool {
@@ -203,6 +243,7 @@ pub fn sting(health: f32, level: f32, dt: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use oc_city::collide::{Kind, Obb};
 
     #[test]
     fn only_who_stays_gets_one_and_only_now_and_then() {
@@ -235,6 +276,32 @@ mod tests {
         assert!(s.due(&ploy, 21.0) && s.seen == Vec3::Z);
         s.watch(None, 31.0);
         assert!(!s.due(&ploy, 60.0) && s == Siege::default());
+    }
+
+    #[test]
+    fn the_stunned_fall_over_the_nearest_edge_that_does_no_harm() {
+        let block = |x: f32, z: f32, high: f32, wide: f32, long: f32| {
+            Obb::new(Vec3::new(x, high / 2.0, z), Vec3::new(wide, high, long), 0.0, 0.0, Kind::Solid)
+        };
+        let up = Vec3::Y * 1.96;
+        // A long bin with the officer at its far end: over the side. With a house along one side, over the other.
+        let bin = block(0.0, 0.0, 1.96, 1.2, 8.0);
+        let push = topple(&Solids::from_boxes(vec![bin]), up, Vec2::Y);
+        assert!(push.x.abs() > 15.0, "{push}");
+        let house = block(1.2, 0.0, 9.0, 0.6, 20.0);
+        let push = topple(&Solids::from_boxes(vec![bin, house]), up, Vec2::new(0.8, 0.6));
+        assert!(push.x < -15.0, "{push}");
+        // The officer's side if it is as good as the others.
+        let square = Solids::from_boxes(vec![block(0.0, 0.0, 1.96, 2.0, 2.0)]);
+        assert!(topple(&square, up, Vec2::NEG_X).x < -21.9);
+        // A wide roof, a high one, and the roof of a car, which nobody sees here: as ever.
+        for (solids, at) in [
+            (Solids::from_boxes(vec![block(0.0, 0.0, 1.96, 20.0, 20.0)]), up),
+            (Solids::from_boxes(vec![block(0.0, 0.0, 9.0, 1.0, 1.0)]), Vec3::Y * 9.0),
+            (Solids::default(), Vec3::Y * 1.4),
+        ] {
+            assert_eq!(topple(&solids, at, Vec2::Y), Vec3::Z * TOPPLES);
+        }
     }
 
     #[test]

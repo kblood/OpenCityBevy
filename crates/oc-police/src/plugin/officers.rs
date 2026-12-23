@@ -25,6 +25,8 @@ use oc_contract::{
 const PLANS: u32 = 2;
 /// Seconds between two shouts of the whole force.
 const SHOUT_GAP: f64 = 1.5;
+/// To somebody who gave up where nobody gets at them.
+const COME_DOWN: &str = "Come down slowly! Hands where I can see them!";
 const COVER_REACH: f32 = 14.0;
 const DOOR: f32 = 1.84;
 /// Officers at a roadblock stay behind it until the suspect is this near, or slow and near.
@@ -283,7 +285,7 @@ fn perched(p: &mut Police, out: &mut Out, mut near: Vec<(Entity, Vec3)>, now: f6
         return;
     }
     let calm = p.level.stars() > 0 && p.arrest.is_none() && p.busted.is_none() && now >= p.quiet_until && now - p.shot_at > 3.0;
-    let stands = |m: &&Mark| calm && !m.dead && m.car.is_none() && !m.armed && !m.flies && !m.swims && !m.dives;
+    let stands = |m: &&Mark| calm && !m.dead && m.car.is_none() && (!m.armed || m.gave_up) && !m.flies && !m.swims && !m.dives;
     let mark = p.mark.as_ref().filter(stands).filter(|m| !force::embattled(&p.fronts, flat(m.at))).map(|m| (m.at, m.gave_up));
     let far = |c: &(Entity, Vec3)| mark.map_or(f32::INFINITY, |m| flat(m.0).distance(flat(c.1)));
     near.retain(|c| far(c) < SCENE);
@@ -581,7 +583,7 @@ fn aloud(me: Entity, line: &str, out: &mut Out) {
     let what = match line {
         "Drop the weapon!" => Cue::Drop,
         "Get on the ground!" => Cue::Ground,
-        "Out of the car! Hands where I can see them!" => Cue::Hands,
+        "Out of the car! Hands where I can see them!" | COME_DOWN => Cue::Hands,
         // To the others, and no recording says it.
         "Open fire!" => return,
         _ => Cue::Stop,
@@ -630,7 +632,11 @@ fn engage(
         speed,
         gave_up: t.gave_up,
     };
-    let plan = cop.brain.think(&sense);
+    let mut plan = cop.brain.think(&sense);
+    if t.gave_up && t.car.is_none() && perch::comes_down(body.at, t.at) {
+        // To stay up there is the one thing that does not help.
+        plan.shout = plan.shout.map(|_| COME_DOWN);
+    }
     if let Some(case) = p.cases.iter_mut().find(|c| c.who == t.who) {
         // Each thing once, and only for a player who stands near.
         if let Some(line) = plan.shout.filter(|l| *l != case.told) {
@@ -915,7 +921,7 @@ pub fn cuff(
         Cuffs::Going => p.arrest = Some(arrest),
         Cuffs::Broken => {
             cop.down_until = now + officer::SHOVED;
-            (p.arrest, p.no_grab_until, next.by) = (None, now + REGRAB, None);
+            (p.arrest, p.descent, p.no_grab_until, next.by) = (None, None, now + REGRAB, None);
             let act = p.level.commit(Offence::Resisting, now);
             p.level.call(arrest.by.to_bits(), act, Offence::Resisting, mark.at, now, OFFICER_CALL, true, &mark.suspect());
             out.shout("Resisting arrest!");

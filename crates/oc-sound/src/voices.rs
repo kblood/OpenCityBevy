@@ -495,6 +495,7 @@ mod tests {
             ("Stop now, or we will open fire!", Some(LastWarning)),
             ("Stop, or I let the dog go!", Some(LastWarning)),
             ("Come down! Stunner!", Some(LastWarning)),
+            ("Come down slowly! Hands where I can see them!", Some(Hands)),
             ("Army! Weapon down, on the ground, now!", Some(Drop)),
             ("Coastal Reserve ground. Turn round and walk away.", Some(MoveAlong)),
             ("Smoke! Move up!", None),
