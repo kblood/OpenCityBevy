@@ -48,8 +48,9 @@ const FARM_SECONDS = 850;
 const own = option('--exe') !== undefined;
 const env = { ...process.env, ...(own ? {} : { CARGO_MANIFEST_DIR: root }) };
 if (own) delete env.CARGO_MANIFEST_DIR;
-// This script is about the first start after a shader changed, so the driver may not bring anything it kept (Mesa, on Linux).
-const cold = name => (name === 'first-picture' ? { ...env, MESA_SHADER_CACHE_DISABLE: 'true' } : env);
+// As on the first start after a shader changed: the driver may not bring anything it kept (Mesa, on Linux). That is what the script
+// first-picture is about; OPENCITY_SMOKE_COLD=1 does it for the route and for every script.
+const cold = name => (name === 'first-picture' || process.env.OPENCITY_SMOKE_COLD === '1' ? { ...env, MESA_SHADER_CACHE_DISABLE: 'true' } : env);
 // How busy the whole PC was, the game included: frame times from a loaded PC say little about the game.
 const ticks = () => cpus().reduce((sum, { times: t }) => [sum[0] + t.idle, sum[1] + t.user + t.nice + t.sys + t.irq + t.idle], [0, 0]);
 const before = ticks();
@@ -91,7 +92,7 @@ let child;
 const watch = setInterval(() => child && taken(child, started), 2000);
 if (past.route !== null) await further();
 child = spawn(exe, [...(script ? ['--play', resolve(script), '--draw'] : ['--smoke']), '--out', out, '--limit', String(limit), '--size', option('--size', '1920x1080')], {
-  cwd: own ? dirname(exe) : root, env, windowsHide: true, stdio: ['ignore', script ? 'pipe' : 'inherit', 'inherit'],
+  cwd: own ? dirname(exe) : root, env: cold('route'), windowsHide: true, stdio: ['ignore', script ? 'pipe' : 'inherit', 'inherit'],
 });
 let told = '';
 child.stdout?.on('data', data => { told += data; process.stdout.write(data); });
