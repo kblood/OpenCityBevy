@@ -71,7 +71,8 @@ In menus: the stick, red chooses, blue goes back.
 
 If something goes wrong
 -----------------------
-steps.txt beside the program tells how far it came.
+steps.txt beside the program tells how far it came. While you play, its last
+lines may come a minute late.
 
   oc-amiga-play                the computer plays for a minute
   oc-amiga-play --trial        it plays three hard minutes: the busiest

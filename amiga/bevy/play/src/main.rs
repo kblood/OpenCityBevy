@@ -78,7 +78,7 @@ fn main() -> ExitCode {
         // Else the log keeps book of every system. No other thread is there yet.
         unsafe { std::env::set_var("RUST_LOG", format!("{},bevy_extract=off,bevy_ecs=warn", bevy::log::DEFAULT_FILTER)) };
     }
-    let progress = progress::Progress::new(flag("--log") || amiga);
+    let progress = progress::Progress::new(flag("--log") || amiga, flag("--tell"));
     let low = flag("--low") || amiga && !flag("--full");
     let usual = if amiga && !flag("--soft") && !flag("--deep") { (640, 480) } else { (320, 240) };
     progress.say("begun");

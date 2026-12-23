@@ -1,11 +1,12 @@
-//! Says how far the program has come, on the console and in `steps.txt` beside it. The file is closed after every line, so it
-//! still tells the last step if the machine stops.
+//! Says how far the program has come, on the console and in `steps.txt` beside it. While the game
+//! loads, the file is closed after every line, so it still tells the last step if the machine stops. While it is played, a line
+//! may wait for up to a minute: on a slow or shared disk one write can hold the picture for a second.
 
 use crate::draw::Picture;
 use bevy::{measure::held, prelude::*};
 use oc_contract::{Act, Body, Clock, Crash, Fired, GotIn, GotOut, Hurt, Player, Seated, Struck, Vehicle};
 use opencity_bevy::game::{Game, Loader};
-use std::{io::Write, path::PathBuf, time::Instant};
+use std::{io::Write, mem::take, path::PathBuf, sync::Mutex, time::Instant};
 
 /// Where the program's files lie.
 pub fn beside(name: &str) -> PathBuf {
@@ -16,6 +17,10 @@ pub fn beside(name: &str) -> PathBuf {
 pub struct Progress {
     began: Instant,
     file: bool,
+    /// Lines that are not written yet, and since when.
+    waiting: Mutex<(String, Instant)>,
+    /// `--tell`: nothing waits, somebody reads along.
+    at_once: bool,
     turns: u32,
     ready: bool,
     /// Pictures at the last word, and when that was.
@@ -23,18 +28,38 @@ pub struct Progress {
 }
 
 impl Progress {
-    pub fn new(file: bool) -> Progress {
+    pub fn new(file: bool, at_once: bool) -> Progress {
         let now = Instant::now();
-        Progress { began: now, file, turns: 0, ready: false, last: (0, now) }
+        Progress { began: now, file, waiting: Mutex::new((String::new(), now)), at_once, turns: 0, ready: false, last: (0, now) }
     }
     pub fn say(&self, text: &str) {
         let (held, most) = held();
-        let line = format!("{:7.1} s {:4} {:4} MB  {text}", self.began.elapsed().as_secs_f32(), held >> 20, most >> 20);
-        eprintln!("{line}");
+        let line = format!("{:7.1} s {:4} {:4} MB  {text}\n", self.began.elapsed().as_secs_f32(), held >> 20, most >> 20);
+        let Ok(mut waiting) = self.waiting.lock() else { return };
+        if waiting.0.is_empty() {
+            waiting.1 = Instant::now();
+        }
+        waiting.0 += &line;
+        let playing = self.last.0 > 0 && !self.at_once;
+        if !playing || waiting.1.elapsed().as_secs() >= 60 {
+            self.write(&take(&mut waiting.0));
+        }
+    }
+    fn write(&self, lines: &str) {
+        eprint!("{lines}");
         if self.file
             && let Ok(mut f) = std::fs::OpenOptions::new().append(true).create(true).open(beside("steps.txt"))
         {
-            let _ = writeln!(f, "{line}");
+            let _ = f.write_all(lines.as_bytes());
+        }
+    }
+}
+
+impl Drop for Progress {
+    fn drop(&mut self) {
+        let rest = self.waiting.get_mut().map(|w| take(&mut w.0)).unwrap_or_default();
+        if !rest.is_empty() {
+            self.write(&rest);
         }
     }
 }
