@@ -1417,6 +1417,11 @@ impl MapShown {
         for (x, y, icon) in self.icons(city, a) {
             draw_icon(c, x, y, icon);
         }
+        // The one that the cross is on is there to see, also where it gave way to another.
+        if let Some(m) = self.view.mark_at(&self.marks, MapView::middle(w, h), w, h) {
+            let p = flat.dot(m.at);
+            draw_icon(c, p.0.floor() as i32, p.1.floor() as i32, m.icon);
+        }
         let p = flat.dot(self.player);
         if inside(p.0 as i32 - 6, p.1 as i32 - 6) && inside(p.0 as i32 + 6, p.1 as i32 + 6) {
             draw_arrow(c, p.0 as i32, p.1 as i32, sixteenth(self.face, NORTH));

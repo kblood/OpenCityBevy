@@ -1175,6 +1175,26 @@ fn marks_give_way_and_can_be_pointed_at() {
 }
 
 #[test]
+fn the_mark_under_the_cross_is_always_drawn() {
+    let city = small_city();
+    let (w, h) = (480, 270);
+    let marks = [0.0, 3.0].map(|x| Mark { at: Vec2::new(x, 0.0), icon: Icon::Shop, far: false }).to_vec();
+    let (x, y) = MapView::middle(w, h);
+    // The colour in the right half of the second shop, which the first one does not reach.
+    let ink = |centre: f32, right: i32| {
+        let view = MapView { centre: Vec2::new(centre, 0.0), scale: 1.0 };
+        let mut c = Canvas::new(w as usize, h as usize);
+        MapShown { view, player: Vec2::new(-100.0, 0.0), marks: marks.clone(), ..Default::default() }.draw(&mut c, &city);
+        let i = ((y * w + x + right) * 4) as usize;
+        [c.dots[i], c.dots[i + 1], c.dots[i + 2], c.dots[i + 3]]
+    };
+    let shop = [143, 209, 106, 255];
+    assert_eq!(ink(3.0, 2), shop, "the cross is on it");
+    assert_ne!(ink(-20.0, 25), shop, "elsewhere it gives way to the shop that is nearer to the player");
+    assert_eq!(ink(-20.0, 20), shop);
+}
+
+#[test]
 fn contrast_and_colours_change_what_is_drawn() {
     let ink = |manner: Manner, ink| {
         let mut c = Canvas::new(1, 1);
