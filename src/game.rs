@@ -68,6 +68,7 @@ pub fn car_file(assets: &Path, id: &str, kind: &str) -> PathBuf {
 }
 const BAKE_SIZE: usize = 4096;
 const NEON_SIZE: usize = 1024;
+const ROOF_SIZE: usize = 2048;
 
 // ---- loading ------------------------------------------------------------------------------------------------------------
 
@@ -98,8 +99,8 @@ pub(crate) enum Loaded {
         solids: Box<Solids>,
         places: Places,
     },
-    /// Sun and street lamps, then signs and shop windows.
-    Baked(Box<[Image; 2]>),
+    /// Sun and street lamps, then signs and shop windows, then how high the roofs are.
+    Baked(Box<[Image; 3]>),
     Chunks(Vec<Chunk>),
     Failed(String),
 }
@@ -116,7 +117,7 @@ pub struct Places {
 /// Work of the loading threads that is done, for whoever draws it.
 #[derive(Resource, Default)]
 pub struct Arrived {
-    pub baked: Option<[Image; 2]>,
+    pub baked: Option<[Image; 3]>,
 }
 
 #[derive(Resource)]
@@ -171,7 +172,8 @@ pub fn load_in_background(folder: PathBuf, bare: bool) -> Loader {
             s.spawn(move || {
                 let ground = citymesh::bake_image(citymesh::bake(city, BAKE_SIZE), BAKE_SIZE);
                 let neon = citymesh::bake_image(dress::bake_signs(city, NEON_SIZE), NEON_SIZE);
-                let _ = send.send(Loaded::Baked(Box::new([ground, neon])));
+                let roofs = citymesh::bake_image(citymesh::bake_roofs(city, &dress::solids(city), ROOF_SIZE), ROOF_SIZE);
+                let _ = send.send(Loaded::Baked(Box::new([ground, neon, roofs])));
             });
             for part in city.tiles.chunks(city.tiles.len().div_ceil(6).max(1)) {
                 s.spawn(move || {

@@ -22,10 +22,10 @@ struct Look {
     cloud_low: vec4<f32>,    // w: how dark the baked shadows are
     lamps: vec4<f32>,        // street lamps, share of lit windows, stars, lightning
     wet: vec4<f32>,          // wet, puddles, rain, w: outlines on
-    drift: vec4<f32>,        // the clouds' way so far, z: the camera is under a roof
+    drift: vec4<f32>,        // the clouds' way so far, z: the camera is under a roof, w: how much snow lies
     shops: vec4<f32>,        // how open each opening-hours group is
     spots: array<vec4<f32>, 8>, // four lights: position and reach, colour
-    drops: vec4<f32>,        // how far the rain has come in its box, w: how much of it falls
+    drops: vec4<f32>,        // how far the rain has come in its box, w: how much of it falls; below 0 it is snow
     fall: vec4<f32>,         // the rain's velocity; x and z are the wind, w: the colour filter of photo mode
     // From here on by crates/oc-water/src/plugin/draw.rs.
     waves: array<vec4<f32>, 5>, // wave vector, phase, height
@@ -576,6 +576,12 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
             base *= 0.84 + 0.32 * noise(p * 0.16);
         }
         if (look.wet.x > 0.0 && n.y > 0.7) { base *= 1.0 - 0.18 * look.wet.x; }
+    }
+    if (look.drift.w > 0.0 && n.y > 0.5 && (in.code == BED || in.code == BOARDS)) {
+        // Snow on the sand and on the piers, down to where the waves come.
+        let patches = noise(in.world.xz * 0.5) * 0.5;
+        let dry = 1.0 - smoothstep(-0.55, -0.15, deep + patches * 0.4);
+        base = mix(base, vec3<f32>(0.92, 0.95, 1.0) * (1.0 + 0.30 * look.cloud_top.w * (1.0 - night)), smoothstep(patches, patches + 0.4, look.drift.w) * dry);
     }
 
     var light = day_on(in.world, n);
