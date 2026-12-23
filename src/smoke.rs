@@ -45,6 +45,7 @@ pub const FRAME: Duration = Duration::from_nanos(33_333_333);
 pub struct Pace {
     /// `None` lets the frames run free.
     pub frame: Option<Duration>,
+    #[cfg_attr(target_arch = "wasm32", expect(dead_code))]
     due: Option<Instant>,
 }
 impl Default for Pace {
@@ -54,6 +55,7 @@ impl Default for Pace {
 }
 impl Pace {
     /// When to go on, at `now`. A late frame is not made up for by hurrying the next ones.
+    #[cfg_attr(target_arch = "wasm32", expect(dead_code))]
     fn next(&mut self, now: Instant) -> Option<Instant> {
         let Some(frame) = self.frame else {
             self.due = None;

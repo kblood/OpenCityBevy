@@ -60,6 +60,17 @@ So the page has them built while the files are still coming (`buildAhead` in `we
 drawing. The texts are in `web/programs.json`, just as wgpu hands them to the browser. **When a shader changes, that file is out of date.**
 Nothing breaks, the start is only slow again. `tools/web-programs.mjs` makes it anew from a look into the running game.
 
+## The frame
+
+The first builds took 49 to 54 ms for a frame on a notebook (Intel HD 620, Chrome held to half the cores), and two thirds of it lay in two of
+Bevy's systems. Without storage buffers Bevy keeps the bounds of every mesh in a buffer of its own and makes four bind groups for each of
+them again in every frame, drawn or not. Only packed vertices need those bounds, and we have none: `no_bounds` in `src/web.rs` takes them
+away before they reach the graphics card. **Whoever packs a mesh (`Mesh::compress_mesh`) must leave it out there.** All WebGL calls together
+were under 4 % of the time, so fewer draw calls would not have helped.
+
+The game's own scripts (`--play`) run in a page too: `?--play&<file>&--draw`, where the file is one that the browser keeps for the page.
+`scripts/play/web-costs.txt` stands downtown and drives into the city, for measuring from outside.
+
 ## Building and serving
 
 `tools/build-web.mjs` makes the folder; the README has the commands. Program and packs are gzip files that the page unpacks itself, so they
