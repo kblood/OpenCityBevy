@@ -569,12 +569,14 @@ fn snow_on(at: vec3<f32>, n: vec3<f32>, code: u32, layer: u32, tag: u32, grain: 
         let left = look.drift.w * select(1.0, 0.55, (tag & TAG_LAMPS) != 0u);
         return smoothstep(grain * 0.5, grain * 0.5 + 0.4, left) * smoothstep(0.75, 0.95, n.y) * open;
     }
+    let own = select(select(1.15, 0.92, layer == 2u || layer == 3u), 0.72, layer == 1u || code == DECAL);
+    let lies = look.drift.w * own;
     var patches = 0.25 + 0.5 * grain;
-    if (look.beam_dir.w > 0.5) {
+    // Where enough of it lies there are none, whatever the noise says.
+    if (look.beam_dir.w > 0.5 && lies < 1.0) {
         patches = mix(noise(at.xz * 0.27 + 5.0) * 0.6 + noise(at.xz * 1.4) * 0.4, 0.5, smoothstep(40.0, 130.0, distance));
     }
-    let own = select(select(1.15, 0.92, layer == 2u || layer == 3u), 0.72, layer == 1u || code == DECAL);
-    return smoothstep(patches * 0.6, patches * 0.6 + 0.4, look.drift.w * own) * smoothstep(0.35, 0.75, n.y) * open;
+    return smoothstep(patches * 0.6, patches * 0.6 + 0.4, lies) * smoothstep(0.35, 0.75, n.y) * open;
 }
 
 // What the line drawer (assets/sky/lines.wesl) wants to know of a pixel: which way its face looks and how far it is, in 8 bits.
@@ -779,7 +781,7 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
             base *= 0.90 + 0.17 * noise(vec2<f32>(along * 1.1, in.world.y * 0.10 + 7.0));
         }
         base *= mix(0.72, 1.0, smoothstep(0.0, 1.8, in.world.y + 0.5 * uneven));
-    } else if (in.layer >= 1u && in.layer <= 2u && n.y > 0.7 && rich > 0.5) {
+    } else if (snowed < 0.97 && in.layer >= 1u && in.layer <= 2u && n.y > 0.7 && rich > 0.5) {
         base *= 0.83 + 0.22 * noise(in.world.xz * 0.085) + 0.11 * noise(in.world.xz * 0.77 + 4.0);
         if (in.layer == 2u) {
             // Narrow bands of darker stone every eight metres.
