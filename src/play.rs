@@ -83,6 +83,8 @@
 //!   `air model x y z degrees speed` (flying one), `air off` (back on foot, then `place`), `boat model x z [degrees]` (with
 //!   somebody in every seat; the one before is gone), `side degrees [metres]` (looks at its people from so far round from the bow
 //!   to the left; `side off`), `blast [n]` (against what the player sits in), `guard [off]` (wounds close at once),
+//!   `nocuffs [off]` (officers do all they always do, but nobody puts handcuffs on the player; `guard` only breaks free of them, and
+//!   each time is one more star),
 //!   `strike role n [metres]` (the nearest die), `tip [m/s] [model]` (hits the nearest car so hard in the side), `beside back|front|left|right
 //!   [model]` (sets the player down at that side of the nearest car; for a model, there and in `near` and `gaze`, also `driven`, one of
 //!   the traffic, and `tipped`, the one that `tip` hit last; `until lies s` and `until stands s` wait for that one),
@@ -1005,7 +1007,7 @@ fn act(
     (mut send, mut shelf): (Send, range::Shelf),
     mut commands: Commands,
     output: Option<Res<Output>>,
-    mut title: ResMut<AtTitle>,
+    (mut title, mut hands_off): (ResMut<AtTitle>, ResMut<oc_police::wants::HandsOff>),
     (mut pace, mut time): (ResMut<Pace>, ResMut<TimeUpdateStrategy>),
     mut laps: (Res<Laps>, Res<Drawing>, Option<ResMut<Timetable>>),
     mut meter: ResMut<Meter>,
@@ -1326,9 +1328,16 @@ fn act(
             done = if over { Some(true) } else { (t > 300.0 || w.me.seated.is_none()).then_some(false) };
         }
         "hound" => {
-            let far = look.hounds.iter().map(|b| b.at.distance(w.me.at)).min_by(f32::total_cmp);
+            let dog = look.hounds.iter().map(|b| (b.at.distance(w.me.at), b.at)).min_by(|a, b| a.0.total_cmp(&b.0));
+            let far = dog.map(|d| d.0);
             if t % 2.0 < dt {
-                play.say(w.clock.seconds, far.map_or("no police dog".into(), |d| format!("police dog {d:.0} m off")));
+                // It waits for its handler, so a dog that stands still may have lost them.
+                let officers = |at: Vec3| w.people.iter().filter(|m| m.role == Role::Officer && !m.dead).map(move |m| m.at.distance(at));
+                let tell = |(far, at): (f32, Vec3)| {
+                    let officer = officers(at).fold(f32::INFINITY, f32::min);
+                    format!("police dog {far:.0} m off at {at:.0}, nearest officer {officer:.0} m from it")
+                };
+                play.say(w.clock.seconds, dog.map_or("no police dog".into(), tell));
             }
             let near = far.is_some_and(|d| d < number(2, 5.0));
             done = if near { Some(true) } else { (t > number(1, 10.0)).then_some(false) };
@@ -2197,6 +2206,10 @@ fn act(
         }
         "guard" => {
             play.guard = word(1) != "off";
+            done = Some(true);
+        }
+        "nocuffs" => {
+            hands_off.0 = word(1) != "off";
             done = Some(true);
         }
         "heal" => {

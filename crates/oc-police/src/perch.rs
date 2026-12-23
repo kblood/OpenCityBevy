@@ -1,7 +1,7 @@
 //! Somebody who stands where officers on foot do not reach them, such as on a box or a roof: orders first, then the stunner, then
 //! somebody climbs up, and at last they ask for help.
 
-use glam::Vec2;
+use glam::{Vec2, Vec3};
 
 /// Higher than this over the officers is out of their reach: more than a step.
 pub const UP: f32 = 0.6;
@@ -11,6 +11,10 @@ pub const SCENE: f32 = 12.0;
 const STUN_HIGH: f32 = 2.4;
 /// The highest wall people climb, and the lowest that is not just a step, as core has it.
 pub const CLIMBS: (f32, f32) = (0.55, 1.9);
+/// The cuffs hold somebody this near, and no higher over the officer's feet than hands get hold of them: on the roof of a car, but
+/// not on a wall of 2 m. More than the lowest and less than the highest wall they climb, so nobody stands safe between the two.
+const HOLDS: f32 = 2.2;
+const HANDS: f32 = 1.7;
 /// Seconds of orders, of tries with the stunner and at climbing, and until it starts anew.
 pub const ORDERS: f64 = 10.0;
 const STUNS: f64 = 7.0;
@@ -18,6 +22,11 @@ const CLIMBS_FOR: f64 = 8.0;
 const WAITS: f64 = 15.0;
 /// Somebody who went this far is somewhere else.
 const MOVED: f32 = 3.0;
+
+/// Whether an officer whose feet are there has their hands on somebody who stands at `there`.
+pub fn holds(officer: Vec3, there: Vec3) -> bool {
+    officer.distance(there) < HOLDS && there.y - officer.y < HANDS
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Step {
@@ -89,6 +98,30 @@ mod tests {
         assert_eq!(steps(1.5, true)[..4], [Order, Climb, Wait, Order]);
         assert_eq!(steps(1.96, false)[..4], [Order, Stun, Wait, Order]);
         assert_eq!(steps(6.0, false)[..3], [Order, Wait, Order]);
+    }
+
+    #[test]
+    fn hands_reach_onto_a_kerb_a_slope_and_a_car_but_not_onto_a_wall_of_two_metres() {
+        // Arm's length away, but for the slope of 40 degrees.
+        for (far, high) in [(1.2, 0.0), (1.2, 0.15), (1.5, 1.26), (1.2, 1.49), (0.8, -1.9)] {
+            assert!(holds(Vec3::ZERO, Vec3::new(far, high, 0.0)), "{high} m up");
+        }
+        // The box from the street and from the kerb.
+        for high in [1.81, 1.96] {
+            assert!(!holds(Vec3::ZERO, Vec3::new(0.3, high, 0.0)), "{high} m up");
+        }
+        assert!(holds(Vec3::Y * 1.96, Vec3::new(1.0, 1.96, 0.0)), "up there themselves");
+    }
+
+    #[test]
+    fn at_no_height_the_police_neither_reach_nor_climb_nor_call_for_help() {
+        for cm in 0..400 {
+            let high = cm as f32 / 100.0;
+            let tried = if high > UP { steps(high, true) } else { vec![] };
+            // Without the stunner, which nobody has to have.
+            let ends = holds(Vec3::ZERO, Vec3::new(1.2, high, 0.0)) || tried.contains(&Step::Climb);
+            assert!(ends || high > CLIMBS.1 && tried.contains(&Step::Wait), "{high} m");
+        }
     }
 
     #[test]
