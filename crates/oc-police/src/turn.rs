@@ -6,7 +6,7 @@ use crate::{
     drive::{Order, TURN_RADIUS, stopping},
     park::reach,
     roads::Path,
-    wrap,
+    wrap, yaw_of,
 };
 use glam::Vec2;
 use std::f32::consts::TAU;
@@ -33,6 +33,37 @@ const DONE: f32 = 0.3;
 const LEGS: u32 = 8;
 const SECONDS: f32 = 12.0;
 
+/// The way of somebody who drives and is not to be cut off, for so many seconds on: longer than a turn stands across it.
+const COMES: f32 = 4.5;
+/// They get this much room on both sides.
+const ROOM: f32 = 0.4;
+/// Slower than this nobody waits for them.
+const CRAWLS: f32 = 3.0;
+
+/// The strip of road that a car will drive over.
+#[derive(Clone, Copy, Debug)]
+pub struct Coming {
+    from: Plan,
+    long: f32,
+}
+impl Coming {
+    pub fn new(car: &Plan, velocity: Vec2) -> Option<Coming> {
+        let speed = velocity.length();
+        (speed > CRAWLS).then(|| Coming { from: Plan { yaw: yaw_of(velocity), ..*car }, long: speed * COMES })
+    }
+    /// How far `car` stands in the way of it.
+    fn blocked(&self, car: &Plan) -> f32 {
+        let corners = car.corners().map(|q| self.from.local(q));
+        let (near, far) = (|a: f32, q: &Vec2| a.min(q.y), |a: f32, q: &Vec2| a.max(q.y));
+        if corners.iter().fold(f32::INFINITY, near) > self.long || corners.iter().fold(f32::NEG_INFINITY, far) < -self.from.half.y {
+            return 0.0;
+        }
+        let across = corners.iter().any(|q| q.x > 0.0) && corners.iter().any(|q| q.x < 0.0);
+        let off = if across { 0.0 } else { corners.iter().fold(f32::INFINITY, |a, q| a.min(q.x.abs())) };
+        (self.from.half.x + ROOM - off).max(0.0)
+    }
+}
+
 /// What is around the car. `wall` tells whether a plan touches anything that never moves, or water.
 pub struct Around<'a, W: Fn(&Plan) -> bool> {
     pub cars: Vec<Plan>,
@@ -40,6 +71,8 @@ pub struct Around<'a, W: Fn(&Plan) -> bool> {
     /// All lanes near by, and the ways through a junction.
     pub lanes: Vec<&'a Path>,
     pub wall: W,
+    /// Whoever drives by has the right of way, if they are near.
+    pub coming: Option<Coming>,
 }
 impl<W: Fn(&Plan) -> bool> Around<'_, W> {
     /// Whether `car` comes nearer than `clear` to anything.
@@ -53,10 +86,8 @@ impl<W: Fn(&Plan) -> bool> Around<'_, W> {
         if self.lanes.is_empty() {
             return 0.0;
         }
-        let (long, wide) = (ahead(car.yaw) * car.half.y, crate::right(car.yaw) * car.half.x);
-        let corners = [long + wide, long - wide, wide - long, -long - wide].map(|d| car.at + d);
         let off = |p: Vec2| self.lanes.iter().map(|l| l.nearest(p).1).fold(f32::INFINITY, f32::min);
-        corners.into_iter().map(off).fold(0.0, f32::max)
+        car.corners().into_iter().map(off).fold(0.0, f32::max)
     }
     /// How far the car gets forward (1) or back (-1) on that curve, up to `reach` metres.
     fn free(&self, car: &Plan, curve: f32, way: f32, reach: f32) -> f32 {
@@ -65,10 +96,22 @@ impl<W: Fn(&Plan) -> bool> Around<'_, W> {
         let edge = ROAD.max(self.beside(car) + 0.05);
         let (mut there, mut gone) = (*car, 0.0);
         while gone < reach {
-            let turned = there.yaw + curve * way * STEP;
-            there.at += ahead((there.yaw + turned) * 0.5) * way * STEP;
-            there.yaw = turned;
+            there = there.rolled(curve, way * STEP);
             if self.touches(&there, clear) || self.beside(&there) > edge {
+                return gone;
+            }
+            gone += STEP;
+        }
+        reach
+    }
+    /// How far it gets on that curve, up to `reach` metres, before it is further in the way of whoever comes than now.
+    fn open(&self, car: &Plan, curve: f32, way: f32, reach: f32) -> f32 {
+        let Some(coming) = &self.coming else { return reach };
+        let now = coming.blocked(car) + 0.02;
+        let (mut there, mut gone) = (*car, 0.0);
+        while gone < reach {
+            there = there.rolled(curve, way * STEP);
+            if coming.blocked(&there) > now {
                 return gone;
             }
             gone += STEP;
@@ -127,15 +170,36 @@ impl Turn {
             // It brakes first, and leans to that side if it can.
             let lean = self.side * (GRIP / (speed * speed)).min(1.0 / TURN_RADIUS);
             let needs = speed * speed / 14.0 + 1.0;
-            return Some(Order { speed: FORWARD, curve: around.freest(car, &[lean, 0.0, -lean], 1.0, needs, needs).1 });
+            let mut curves = vec![lean, 0.0, -lean];
+            if curves.iter().any(|c| around.open(car, *c, 1.0, needs) >= needs) {
+                curves.retain(|c| around.open(car, *c, 1.0, needs) >= needs);
+            }
+            return Some(Order { speed: FORWARD, curve: around.freest(car, &curves, 1.0, needs, needs).1 });
         }
         let way = if self.back { -1.0 } else { 1.0 };
         let lock = self.side * way / TURN_RADIUS;
         let (free, curve) = around.freest(car, &[lock, lock * 0.5, lock * 0.2, 0.0], way, LOOK, ENOUGH);
+        // In the way of whoever comes, it only waits for a way out. Those changes do not count.
+        let stands = around.coming.map_or(0.0, |c| c.blocked(car));
         if free < LITTLE && speed.abs() < 0.4 {
-            self.touched();
+            if stands > 0.0 {
+                self.back = !self.back;
+                self.seconds -= dt;
+            } else {
+                self.touched();
+            }
             return Some(Order { speed: 0.0, curve });
         }
+        // Not across the bows of whoever comes: they pass first. What is in their way already goes back out of it.
+        let open = around.open(car, curve, way, free);
+        if open < LITTLE {
+            if speed.abs() < 0.4 && stands > ROOM {
+                self.back = !self.back;
+            }
+            self.seconds -= dt;
+            return Some(Order { speed: 0.0, curve });
+        }
+        let free = free.min(open);
         let pace = if self.back { BACK } else { FORWARD };
         Some(Order { speed: way * pace.min(stopping(free - 0.15 - 0.1 * speed.abs())), curve })
     }
@@ -149,7 +213,10 @@ fn missing(yaw: f32, target: f32, side: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::drive::{Follower, roll};
+    use crate::{
+        chase::{self, Side},
+        drive::{Follower, roll},
+    };
     use std::f32::consts::FRAC_PI_2;
 
     const HALF: Vec2 = Vec2::new(1.158, 2.383);
@@ -178,7 +245,7 @@ mod tests {
             let row = |z: f32| (0..14).map(move |k| parked(-30.0 - 6.0 * k as f32, z));
             for folk in [vec![], vec![Vec2::new(from.x - 14.0, EAST + 1.3)]] {
                 let cars = row(WEST - 3.2).chain(row(EAST + 3.2)).collect();
-                let around = Around { cars, folk, lanes: lanes.iter().collect(), wall: |_: &Plan| false };
+                let around = Around { cars, folk, lanes: lanes.iter().collect(), wall: |_: &Plan| false, coming: None };
                 let (mut car, mut speed) = (Plan { at: from, yaw: -FRAC_PI_2, half: HALF }, speed);
                 // Whom it is after has passed it.
                 let mut go = Follower::default();
@@ -207,10 +274,40 @@ mod tests {
     }
 
     #[test]
+    fn whoever_comes_by_passes_first_and_is_not_touched() {
+        let lanes = [lane(WEST), lane(EAST)];
+        // How far off they are when it wants to turn, how fast they come, and how fast it is itself.
+        for (gap, comes, speed) in
+            [(8.0, 11.0, 0.0), (24.0, 11.0, 5.0), (32.0, 6.0, 5.0), (40.0, 11.0, 12.0), (56.0, 11.0, 0.0), (80.0, 18.0, 5.0)]
+        {
+            let (mut car, mut speed) = (Plan { at: Vec2::new(0.0, WEST), yaw: -FRAC_PI_2, half: HALF }, speed);
+            let mut suspect = parked(-gap, EAST);
+            let velocity = Vec2::new(comes, 0.0);
+            let (mut turn, mut turned) = (None::<Turn>, false);
+            for _ in 0..(16.0 / DT) as u32 {
+                let soon = Plan { at: suspect.at + velocity * 0.7, ..suspect };
+                let coming = Coming::new(&suspect, velocity);
+                let around =
+                    Around { cars: vec![suspect, soon], folk: vec![], lanes: lanes.iter().collect(), wall: |_: &Plan| false, coming };
+                let turn = turn.get_or_insert_with(|| Turn::new(&car, FRAC_PI_2, &around));
+                let order = if turned { None } else { turn.step(&car, speed, FRAC_PI_2, &around, DT) };
+                turned |= order.is_none();
+                // Then it falls in behind them.
+                let behind = || chase::steer(Side::Behind, &car, speed, &suspect, velocity, false, None);
+                let order = order.unwrap_or_else(behind);
+                moves(&mut car, &mut speed, order);
+                suspect.at += velocity * DT;
+                assert!(!overlap(&car, &suspect), "{car:?} touches {suspect:?}, who came from {gap} m at {comes} m/s");
+            }
+            assert!(turned && wrap(car.yaw - FRAC_PI_2).abs() < 0.5 && car.at.x < suspect.at.x, "{car:?} after {suspect:?}");
+        }
+    }
+
+    #[test]
     fn where_it_is_too_narrow_it_soon_gives_up_and_touches_nothing_there_either() {
         // An alley with walls on both sides, half a metre wider than the car is long.
         let wall = |c: &Plan| (c.at.y - WEST).abs() + reach(c, FRAC_PI_2).x > 2.6;
-        let around = Around { cars: vec![], folk: vec![], lanes: vec![], wall };
+        let around = Around { cars: vec![], folk: vec![], lanes: vec![], wall, coming: None };
         let (mut car, mut speed) = (Plan { at: Vec2::new(0.0, WEST), yaw: -FRAC_PI_2, half: HALF }, 0.0);
         let mut go = Follower::default();
         go.set(Path::new([car.at, Vec2::new(60.0, WEST)]));

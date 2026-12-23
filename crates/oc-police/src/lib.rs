@@ -77,6 +77,15 @@ impl Plan {
         let d = p - self.at;
         Vec2::new(d.dot(right(self.yaw)), d.dot(ahead(self.yaw)))
     }
+    pub fn corners(&self) -> [Vec2; 4] {
+        let (long, wide) = (ahead(self.yaw) * self.half.y, right(self.yaw) * self.half.x);
+        [long + wide, long - wide, wide - long, -long - wide].map(|d| self.at + d)
+    }
+    /// The same car after `far` metres on that curve, backwards if below zero.
+    pub fn rolled(&self, curve: f32, far: f32) -> Plan {
+        let yaw = self.yaw + curve * far;
+        Plan { at: self.at + ahead((self.yaw + yaw) * 0.5) * far, yaw, ..*self }
+    }
     pub fn holds(&self, p: Vec2, grow: f32) -> bool {
         let q = self.local(p).abs();
         q.x < self.half.x + grow && q.y < self.half.y + grow
