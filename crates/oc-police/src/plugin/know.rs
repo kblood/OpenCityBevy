@@ -136,9 +136,19 @@ pub fn look(
     mut boats: Query<(Entity, &Body, &mut Launch)>,
     dogs: Query<&Body, With<wants::Dog>>,
     mut told: MessageReader<wants::Spotted>,
+    unseen: Res<wants::Unseen>,
 ) {
     let p = &mut *police;
     let (now, dt) = (air.clock.seconds, air.clock.dt);
+    if unseen.0 {
+        told.clear();
+        cops.iter_mut().for_each(|mut c| c.1.eye.forget());
+        units.iter_mut().for_each(|mut u| u.1.eye.forget());
+        boats.iter_mut().for_each(|mut b| b.2.eye.forget());
+        helis.iter_mut().for_each(|mut h| h.1.eye.forget());
+        (wanted.seen, p.from_above, p.told_until) = (false, false, now);
+        return;
+    }
     if told.read().count() > 0 {
         p.told_until = now + TOLD;
     }

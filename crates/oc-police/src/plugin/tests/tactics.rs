@@ -8,6 +8,7 @@ use crate::{
     plugin::tactics::{cars::box_in, torchlit},
     wants::{
         Appearance, ArmyFront, Clothes, Dog, HandsOff, Kneels, Lenient, OutOfReach, PlainClothes, Room, Rooms, Tactical, TeamSmoke, Torch,
+        Unseen,
     },
 };
 use bevy::ecs::system::RunSystemOnce;
@@ -1070,6 +1071,53 @@ fn nor_do_they_pull_the_player_out_of_a_car_then() {
     g.app.world_mut().resource_mut::<HandsOff>().0 = false;
     g.run(8.0);
     assert!(g.app.world().get::<Seated>(g.me).is_none(), "and afterwards all is as ever");
+}
+
+#[test]
+fn a_play_script_can_hide_the_player_from_everybody_but_the_dog() {
+    let mut g = Game::hunt(2);
+    g.app.world_mut().resource_mut::<Unseen>().0 = true;
+    let car = g.car_of_the_hunt(Vec2::new(0.0, -74.0), 0.0);
+    g.run(0.1);
+    g.gets_out(car);
+    // Along an open street, before everybody's eyes.
+    let mut said = String::new();
+    for i in 1..=40 {
+        g.place(g.me, Vec3::new(i as f32, 0.0, -94.0));
+        said += &g.listen(0.2).0;
+    }
+    assert_eq!(g.count::<Dog>(), 1, "{said}");
+    for _ in 0..60 {
+        if g.holder().is_none() {
+            said += &g.listen(0.5).0;
+        }
+    }
+    assert!(g.holder().is_some() && said.contains("let the dog go"), "{said}");
+    assert!(!said.contains("Get on the ground!") && !g.app.world().resource::<Wanted>().seen, "{said}");
+    g.app.world_mut().resource_mut::<Unseen>().0 = false;
+    g.run(3.0);
+    assert!(g.app.world().resource::<Wanted>().seen, "and afterwards all is as ever");
+}
+
+#[test]
+fn whoever_stands_still_between_a_wall_and_a_bin_is_arrested_after_a_few_orders() {
+    let mut g = Game::hunt(2);
+    let block = |at: Vec3, size: Vec3| Obb::new(at.with_y(size.y / 2.0), size, 0.0, 0.0, Kind::Solid);
+    let house = block(Vec3::new(0.0, 0.0, -97.0), Vec3::new(30.0, 9.0, 3.0));
+    let bin = block(Vec3::new(2.75, 0.0, -93.4), Vec3::new(4.0, 1.96, 1.9));
+    g.app.world_mut().resource_mut::<Town>().solids = Arc::new(Solids::from_boxes(vec![house, bin]));
+    let crews = [0.0, 8.0].map(|x| g.car_of_the_hunt(Vec2::new(x, -80.0), 0.0));
+    g.run(0.1);
+    crews.iter().for_each(|c| g.gets_out(*c));
+    let mut said = String::new();
+    for _ in 0..40 {
+        if g.cuffed == 0 {
+            said += &g.listen(0.5).0;
+        }
+    }
+    assert_eq!((g.cuffed, g.attacks, g.stars()), (1, 0, 2), "{said}");
+    let orders = said.matches("Get on the ground!").count();
+    assert!((1..=6).contains(&orders), "{orders} times: {said}");
 }
 
 #[test]
