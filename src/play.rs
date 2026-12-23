@@ -41,6 +41,7 @@
 //!   somebody says these words
 //! - `frames seconds name`: lets the frames run free and measures them, and of slow ones tells where the time went; looks once all round
 //! - `card`: from here on `frames` also tells what the graphics card takes for a picture, by its own clock, pass by pass
+//! - `memory`: tells how much of it the game has, where the system says so
 //! - `costs seconds [crate] [most]`: tells what this crate's systems, or those of the eight dearest, use of a frame, in ms, and is
 //!   wrong when that is more than `most` on average; `costs begin` and `costs end name`: what all of them use during the steps in
 //!   between, every system of every crate, into `name.json` beside the pictures
@@ -1934,6 +1935,13 @@ fn act(
         }
         "card" => {
             done = Some(look.card.is_some());
+        }
+        "memory" => {
+            // Linux tells it; elsewhere the line says so.
+            let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+            let of = |what: &str| status.lines().find(|l| l.starts_with(what)).map_or("unknown", |l| l[what.len()..].trim());
+            play.say(w.clock.seconds, format!("MEMORY now {}, at most {}", of("VmRSS:"), of("VmHWM:")));
+            done = Some(true);
         }
         "costs" => match &mut laps.2 {
             Some(table) if word(1) == "begin" => {

@@ -149,3 +149,4 @@ play/quality.txt 240
 play/snow.txt 300
 play/first-picture.txt 120
 play/crash-replay.txt 300
+play/city-fill.txt 260

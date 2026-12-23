@@ -1,0 +1,57 @@
+# What the things on the blocks cost: two quarters where the most of them stand and the street of snow-cost.txt, in High and in Low, twice
+# in turn, and the memory of the game. It measures frames: play it alone, and the commit from before right after it on the same machine.
+# It is not in list.txt.
+#   node scripts/smoke.mjs --play scripts/play/fill-cost.txt --limit 220 --out test-results/fill-cost
+wait 2
+tap backspace 3
+title off
+guard
+lines off
+card
+size 2
+weather clear
+hour 13
+
+place -402 -435 52
+quality 2
+wait 7
+frames 5 works-high-1
+quality 0
+wait 4
+frames 5 works-low-1
+quality 2
+wait 4
+frames 5 works-high-2
+quality 0
+wait 4
+frames 5 works-low-2
+
+place 330 360 90
+quality 2
+wait 7
+frames 5 courts-high-1
+quality 0
+wait 4
+frames 5 courts-low-1
+quality 2
+wait 4
+frames 5 courts-high-2
+quality 0
+wait 4
+frames 5 courts-low-2
+
+place 250 256 270
+quality 2
+wait 7
+frames 5 street-high-1
+quality 0
+wait 4
+frames 5 street-low-1
+quality 2
+wait 4
+frames 5 street-high-2
+quality 0
+wait 4
+frames 5 street-low-2
+memory
+state
