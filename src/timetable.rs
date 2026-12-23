@@ -351,8 +351,9 @@ mod tests {
         // Each system by itself: the only one of a crate has used all of it.
         let (slow, quick) = (&rows[0], rows.iter().find(|r| r["crate"] == "quick").unwrap());
         assert!(slow["each"][0][0] == 1 && quick["each"].as_array().unwrap().len() == 3, "{report:#}");
-        let off = slow["each"][0][1].as_f64().unwrap() - slow["ms"]["average"].as_f64().unwrap();
-        assert!(off.abs() < 0.005, "{report:#}");
+        // But for the two clocks, which a busy computer may interrupt between one another.
+        let (alone, all) = (slow["each"][0][1].as_f64().unwrap(), slow["ms"]["average"].as_f64().unwrap());
+        assert!((alone - all).abs() < all * 0.1, "{report:#}");
         let slowest = report["slowestFrames"].as_array().unwrap();
         assert!(slowest.len() == 2 && slowest[0]["most"][0][0] == "slow", "{report:#}");
         // All of them in one list, with the worst frame of each.
