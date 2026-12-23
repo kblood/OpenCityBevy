@@ -215,8 +215,8 @@ of 9, which cost nothing.
 | 9 Cracks, leaves, litter | Repaired in every quality |
 | 10 Grid before the eye | Repaired from inside |
 
-The card's own clock on an RX 7900 XTX, `scripts/play/snow-cost.txt` played twice with this round and twice without it, one after the
-other on the same day, in ms:
+The card's own clock on an RX 7900 XTX, `scripts/play/snow-cost.txt` played twice without this round and twice with it, all on
+the same card within an hour, in ms:
 
 | | Without | With |
 |---|---|---|
