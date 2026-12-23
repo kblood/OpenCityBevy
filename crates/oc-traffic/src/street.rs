@@ -50,6 +50,8 @@ const PUSH_PACE: f32 = 2.0;
 const SIREN_STANDS: f32 = 20.0;
 /// Seconds a car stands at the kerb for sirens.
 const YIELDS: f32 = 8.0;
+/// After that long it counts so many seconds more, and does not stand for one again before they have run off.
+const YIELDED: f32 = 6.0;
 /// Cars are kept this far from the player, and spawned within the ring.
 pub const FAR: f32 = 160.0;
 const RING: (f32, f32) = (28.0, 130.0);
@@ -1347,10 +1349,13 @@ impl Street {
         c.lean += (lean - c.lean).clamp(-most, most);
         c.yielded = if !siren {
             (c.yielded - 0.3 * dt).max(0.0)
-        } else if c.speed < STANDING {
-            c.yielded + dt
-        } else {
+        } else if c.speed >= STANDING {
             c.yielded
+        } else if c.yielded < YIELDS && c.yielded + dt >= YIELDS {
+            // Enough: it does not stop again as soon as the siren behind it halts for a moment.
+            YIELDS + YIELDED
+        } else {
+            c.yielded + dt
         };
     }
     /// Where somebody on a bicycle rides, right of the middle of the lane: near the kerb, but clear of parked cars, and further in
@@ -1392,7 +1397,7 @@ impl Street {
         let stand = self.sirens.iter().map(|&t| &self.things[t]).filter(|t| !t.empty).filter(long);
         let ahead = |t: &Thing, at: Vec2| {
             let to = at - t.at;
-            (to.dot(right_of(t.forward)).abs() < 2.5).then(|| to.dot(t.forward)).filter(|d| (2.0..16.0).contains(d))
+            (to.dot(right_of(t.forward)).abs() < t.half.x + 1.0).then(|| to.dot(t.forward)).filter(|d| (2.0..16.0).contains(d))
         };
         let lines = stand.filter_map(|t| {
             let first = self.cars.iter().filter_map(|c| Some((ahead(t, c.at)?, c))).min_by(|a, b| a.0.total_cmp(&b.0));

@@ -176,7 +176,13 @@ impl Street {
         }
         let route = self.route(i, 40.0);
         let first = self.in_way(i, &route, 30.0).into_iter().filter(|a| a.gap < 11.0).min_by(|a, b| a.gap.total_cmp(&b.gap));
-        let does = [(c.passing, " while it passes"), (c.stuck, ", stuck"), (self.graph.edges[c.edge].way, ", in a junction")];
+        let does = [
+            (c.passing, " while it passes"),
+            (c.stuck, ", stuck"),
+            (self.graph.edges[c.edge].way, ", in a junction"),
+            (self.siren(c).is_some(), ", a siren comes"),
+            (c.yielded > 0.0, ", it stood for a siren"),
+        ];
         let does: String = does.iter().filter(|d| d.0).map(|d| d.1).collect();
         match first.map(|a| (a.what, a.gap)) {
             Some((What::Car(j), gap)) => return format!("car {} is {gap:.1} m before it{does}", self.cars[j].id),
@@ -279,13 +285,32 @@ mod tests {
         assert_eq!(most, 1, "{:?}", s.cars.iter().map(|c| (c.s, c.still, c.front_car)).collect::<Vec<_>>());
     }
 
+    /// It stood for eight seconds, crept on, and stood again as soon as the siren behind it had halted: neither ever got away.
+    #[test]
+    fn who_has_stood_for_a_siren_that_does_not_get_past_drives_on() {
+        let mut s = street(4);
+        let l = lane(&s, "lane:0,1>0,2:0");
+        s.add(0, l, 20.0, 0.5).unwrap();
+        let (mut at, mut seconds) = (6.0, 0.0);
+        while s.cars[0].edge == l && s.cars[0].s < 55.0 {
+            // Right behind it, in fits and starts.
+            let gap = s.cars[0].s - at;
+            let speed = if gap > 8.0 { 5.0 } else { 0.0 };
+            at += speed * DT;
+            let (place, way) = s.graph.edges[l].path.sample(at);
+            s.step(DT, &[Thing { siren: true, velocity: way * speed, ..thing(Kind::Car, place, way) }], &[]);
+            seconds += DT;
+            assert!(seconds < 40.0, "at {:.0} m, {:.1} s for sirens", s.cars[0].s, s.cars[0].yielded);
+        }
+    }
+
     /// A car that was passing something in a junction stood there for ever: it never went back over the line.
     #[test]
     fn a_car_goes_back_out_of_a_junction_with_another_one_behind_it() {
         let mut s = street(8);
         let (l, way) = (lane(&s, "lane:0,1>1,1:0"), lane(&s, "turn:lane:0,1>1,1:0:lane:1,1>2,1:0"));
         let length = s.graph.edges[l].length();
-        for (i, before) in [4.0, 11.0].into_iter().enumerate() {
+        for (i, before) in [4.0, 13.0].into_iter().enumerate() {
             s.add(0, l, length - before, 0.0).unwrap();
             // Neither minds the light.
             s.cars[i].reckless_until = 1e9;
