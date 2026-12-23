@@ -29,14 +29,12 @@ use crate::{
 };
 use bevy::prelude::*;
 use cast::Troupe;
-use oc_city::export::City;
 use oc_contract::*;
 use serde::Deserialize;
 use stage::{Hero, Stage};
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
-    sync::Arc,
 };
 
 /// Our name in [`Owner`] and our key in the save.
@@ -123,8 +121,9 @@ pub struct Desk {
     /// What somebody of the city has asked for, and when.
     asked: Option<(Begin, f64)>,
     work: Option<work::Work>,
-    /// Where the depots' vehicles stand, and in which city that was worked out: it takes a look at every kerb and lane there is.
-    stands: Option<(Arc<City>, Vec<Option<(Vec2, f32)>>)>,
+    /// Where the depots' vehicles stand, and when the city came in which that was worked out: it takes a look at every kerb and
+    /// lane there is. The city itself is not held, so that a small machine can give back what nobody reads any more.
+    stands: Option<(u32, Vec<Option<(Vec2, f32)>>)>,
     /// The depot the player was sent to.
     sent: Option<usize>,
     cab: Option<town::Cab>,

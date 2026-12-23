@@ -18,7 +18,6 @@ use crate::{
 use bevy::prelude::*;
 use oc_city::export::City;
 use oc_contract::*;
-use std::sync::Arc;
 
 pub enum Work {
     Taxi { shift: Shift, car: Entity },
@@ -284,9 +283,11 @@ fn id(service: Service) -> &'static str {
 
 /// Keeps the ambulance and the fire truck at their places while the player is about, and starts a run from inside one.
 fn depots(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
-    if desk.stands.as_ref().is_none_or(|(city, _)| !Arc::ptr_eq(city, &st.town.city)) {
+    // Only a new city marks `Town` as changed.
+    let came = st.town.last_changed().get();
+    if desk.stands.as_ref().is_none_or(|s| s.0 != came) {
         let all = (0..desk.jobs.depots.len()).map(|n| stand(desk, &st.town.city, n)).collect();
-        desk.stands = Some((st.town.city.clone(), all));
+        desk.stands = Some((came, all));
     }
     for n in 0..desk.jobs.depots.len() {
         let Some((at, yaw)) = desk.stands.as_ref().and_then(|s| *s.1.get(n)?) else { continue };

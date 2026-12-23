@@ -6,7 +6,10 @@ use crate::{
     emergency::Service,
     map::{forward, small},
 };
-use oc_city::collide::{Kind, Obb, World};
+use oc_city::{
+    collide::{Kind, Obb, World},
+    export::City,
+};
 use std::sync::Arc;
 
 /// What was sent, for the tests to look at.
@@ -699,6 +702,7 @@ fn a_burning_car_brings_a_fire_truck() {
 fn a_depot_stands_where_it_would_if_it_were_looked_for_in_every_frame() {
     let mut game = Game::new();
     assert_eq!(game.res::<Desk>().stands.as_ref().unwrap().1, [None], "there is no such place");
+    assert_eq!(Arc::strong_count(&game.res::<Town>().city), 1, "a small machine wants to give parts of the city back");
     let mut last = None;
     for z in [84.0, 60.0] {
         let kerb = oc_city::export::Parking { from: [9.0, z - 12.0], to: [9.0, z], length: 12.0 };
