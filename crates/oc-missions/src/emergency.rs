@@ -79,6 +79,11 @@ const HOSE_SECONDS: f32 = 2.1;
 const IGNITE_REACH: f32 = 30.0;
 pub const FIRE_SECONDS: f32 = 26.0;
 const HOSPITAL_REACH: f32 = 5.2;
+/// What the first call pays, and how much more each further one, so many times. A fire is out in half the time of a ride to the hospital,
+/// so it goes up more slowly: both runs bring about the same in a minute.
+const MEDIC_PAYS: (i64, i64) = (135, 32);
+const FIRE_PAYS: (i64, i64) = (115, 8);
+const RAISES: u32 = 8;
 
 /// Kerb places on streets around `depot` where calls come from, nearest first.
 pub fn sites(map: &Map, depot: Vec2) -> Vec<Vec2> {
@@ -213,8 +218,8 @@ impl Run {
     }
 
     fn done(&mut self) -> Event {
-        let base = if self.service == Service::Medic { 135 } else { 115 };
-        let pay = base + i64::from((self.level - 1).min(8)) * 32;
+        let (first, more) = if self.service == Service::Medic { MEDIC_PAYS } else { FIRE_PAYS };
+        let pay = first + i64::from((self.level - 1).min(RAISES)) * more;
         self.earned += pay;
         self.stage = Stage::Between(BETWEEN);
         Event::Done(pay)
@@ -266,5 +271,20 @@ mod tests {
         assert_eq!(go(&mut run, s, 30.0), [Event::Ignite, Event::Over("The car burned out.")]);
         s.driving = false;
         assert_eq!(run.step(s), None);
+    }
+
+    #[test]
+    fn fires_pay_a_little_more_each_up_to_the_ninth_and_then_the_same() {
+        let mut run = Run::new(Service::Fire, vec![Vec2::new(100.0, 0.0), Vec2::new(200.0, 0.0)], Vec2::ZERO);
+        let mut s = Sight { dt: 0.05, driving: true, well: true, ..Sight::default() };
+        let mut paid = Vec::new();
+        for _ in 0..11 {
+            assert_eq!(go(&mut run, s, 3.0), [Event::Call]);
+            s.at = run.site - Vec2::new(10.0, 0.0);
+            let Some(Event::Done(pay)) = go(&mut run, s, 2.4).pop() else { panic!("the fire still burns") };
+            paid.push(pay);
+        }
+        assert_eq!(paid, [115, 123, 131, 139, 147, 155, 163, 171, 179, 179, 179]);
+        assert_eq!(run.earned, paid.iter().sum::<i64>());
     }
 }
