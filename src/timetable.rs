@@ -184,6 +184,20 @@ impl Timetable {
         }
     }
 
+    /// What every system took in the frame that `began` then: its crate, its number there and the milliseconds. Nothing when no frame
+    /// was closed since, for then it would be more than that frame's.
+    pub fn longest(&self, began: Instant) -> Vec<(&str, usize, f32)> {
+        if self.since.is_none_or(|s| s < began) {
+            return Vec::new();
+        }
+        let mut all = Vec::new();
+        for row in &self.rows {
+            let each = row.each.iter().enumerate();
+            all.extend(each.map(|(i, each)| (row.name.as_str(), i + 1, each.now.load(Relaxed) as f32 / 1e6)));
+        }
+        all
+    }
+
     /// `ms` of a row is the work of all its systems on all threads. A frame in which many rows were slow at once, or that took much
     /// longer than its rows together, was held up by the machine and not by a system.
     /// Whatever it tells is forgotten afterwards: the next report is of the frames from now on.
@@ -366,6 +380,23 @@ mod tests {
         let slow = report["rows"].as_array().unwrap().iter().find(|r| r["crate"] == "slow").unwrap();
         assert!(slow["worst"]["ms"] == 0.0 && report["slowestFrames"].as_array().unwrap().len() == 1, "{report:#}");
         assert!(!report["systems"].as_array().unwrap().iter().any(|s| s[0] == "slow"), "{report:#}");
+    }
+
+    #[test]
+    fn what_a_system_took_of_this_frame_is_known_only_when_the_one_before_was_closed() {
+        let mut app = App::new();
+        app.init_resource::<Timetable>();
+        claim(&mut app, "bevy");
+        app.add_systems(Update, |_: &mut World| std::thread::sleep(Duration::from_millis(4)));
+        claim(&mut app, "slow");
+        let began = Instant::now();
+        app.update();
+        assert!(app.world().resource::<Timetable>().longest(began).is_empty());
+        app.world_mut().resource_mut::<Timetable>().close(0.0, false);
+        app.update();
+        let table = app.world().resource::<Timetable>();
+        assert!(table.longest(began).iter().any(|s| s.0 == "slow" && s.1 == 1 && s.2 >= 3.9));
+        assert!(table.longest(Instant::now()).is_empty());
     }
 
     #[test]

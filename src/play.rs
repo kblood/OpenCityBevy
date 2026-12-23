@@ -439,6 +439,7 @@ impl Laps {
 }
 /// Where the time of a slow frame went.
 fn tell_slow(clock: f64, ms: f32, game: &Laps, drawing: &Laps) {
+    crate::long::told();
     println!("{clock:7.1}  SLOW {ms:.1} ms: game{}; drawing{}", game.slower(), drawing.slower());
 }
 /// The same of the drawing side.
@@ -461,6 +462,7 @@ fn turn(from: f32, to: f32) -> f32 {
 
 impl Play {
     fn say(&self, clock: f64, text: impl AsRef<str>) {
+        crate::long::told();
         println!("{clock:7.1}  {}", text.as_ref());
     }
 
