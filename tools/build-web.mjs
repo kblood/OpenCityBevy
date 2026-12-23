@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 // Makes a folder of static files that runs the game in a browser. docs/WEB.md says how to serve it.
 //
-//   node tools/build-web.mjs --out <dir> [--fast] [--program <file.wasm>] [--compile]
+//   node tools/build-web.mjs --out <dir> [--fast] [--program <file.wasm>] [--compile] [--names]
 //
 //   --fast      without wasm-opt: made sooner, larger to fetch
 //   --program   takes this program instead of building one
 //   --compile   only compiles, for a machine that does it in several goes
+//   --names     keeps the names of the functions, for a browser's profiler
 //
 // It needs the Rust target (`rustup target add wasm32-unknown-unknown`), wasm-bindgen of the version in Cargo.lock
 // (`cargo install wasm-bindgen-cli --version <that> --locked`), wasm-opt from binaryen, and the city export (tools/fetch-assets.mjs).
@@ -54,7 +55,9 @@ mkdirSync(join(out, 'game'), { recursive: true });
 mkdirSync(join(out, 'packs'), { recursive: true });
 run('wasm-bindgen', ['--target', 'web', '--no-typescript', '--out-dir', join(out, 'game'), '--out-name', 'game', program]);
 const raw = join(out, 'game/game_bg.wasm');
-if (!fast) run('wasm-opt', ['-O3', '--all-features', '--strip-debug', '--strip-producers', raw, '-o', raw]);
+// What rustc itself takes for granted, and no more: wasm-opt would otherwise write forms that browsers do not read yet.
+const FEATURES = ['bulk-memory', 'bulk-memory-opt', 'call-indirect-overlong', 'multivalue', 'mutable-globals', 'nontrapping-float-to-int', 'reference-types', 'sign-ext'];
+if (!fast) run('wasm-opt', ['-O3', '--mvp-features', ...FEATURES.map(f => `--enable-${f}`), argv.includes('--names') ? '-g' : '--strip-debug', '--strip-producers', raw, '-o', raw]);
 
 // ---- its files ----------------------------------------------------------------------------------------------------------
 const sizes = [];

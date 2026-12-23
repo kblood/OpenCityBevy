@@ -171,6 +171,8 @@ strip = true
 # For the browser: tools/build-web.mjs.
 [profile.web]
 inherits = "release"
+# wasm-bindgen reads what the linker noted; tools/build-web.mjs takes it out afterwards.
+strip = false
 panic = "abort"
 lto = "fat"
 codegen-units = 1
