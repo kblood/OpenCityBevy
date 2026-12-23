@@ -60,8 +60,9 @@ shot 07-full
 hold w 1.5
 fuel 0
 reads 3 out of fuel
-hold w 2
-until slow 12
+# A car without fuel rolls on, here down to the crossing: the brake still works.
+hold space 3
+until slow 5
 shot 08-dry
 out
 stars 0
@@ -71,7 +72,9 @@ reads 5 BUY A CAN
 tap e
 wait 1
 shot 09-can
+# `boot` finds the car of the player; behind it E is for the boot, beside it for the can.
 boot
+beside left
 wait 0.5
 reads 5 POUR THE CAN IN
 hold e 1.5
