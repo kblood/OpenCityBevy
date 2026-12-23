@@ -11,6 +11,7 @@ play/dive.txt 420
 play/interiors.txt 420
 play/hud.txt 300
 play/gamepad.txt 300
+play/menus.txt 180
 play/wardrobe.txt 360
 play/faces-cars.txt 240
 play/car-skins.txt 200

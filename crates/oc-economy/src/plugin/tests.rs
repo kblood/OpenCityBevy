@@ -477,7 +477,9 @@ fn a_broken_save_changes_nothing() {
     g.app.world_mut().write_message(SaveRequest { load: false });
     g.press(&[Action::Phone]);
     assert_eq!((g.res::<Menu>().title.as_str(), g.res::<Pressed>().focus), ("Save game", Focus::Paused));
-    g.press(&[Action::Down, Action::Accept, Action::Accept]);
+    // An empty one asks nothing, a full one does.
+    assert_eq!(g.res::<Menu>().rows[1].text, "Save to Slot 2 (empty)");
+    g.press(&[Action::Down, Action::Accept]);
     g.run(0.2);
     assert_eq!(g.res::<Pressed>().focus, Focus::Game);
     assert!(g.heard("Game saved · Slot 2"));
@@ -595,7 +597,7 @@ fn a_home_is_a_bed_a_save_and_a_garage() {
     assert!(g.cash() == 500 && g.heard("YOURS · Wren Flat"));
     g.press(&[Accept]);
     assert_eq!((g.app.world().get::<Health>(g.me).unwrap().now, g.res::<Menu>().title.as_str()), (100.0, "Save game"));
-    g.press(&[Accept, Accept]);
+    g.press(&[Accept]);
     g.run(0.3);
     assert!(g.heard("Game saved · Slot 1") && g.res::<Pressed>().focus == Focus::Game);
     // His garage takes a stolen car, which has no papers for that. Somebody else's stays shut.

@@ -178,6 +178,11 @@ pub struct MapLine {
 }
 pub const MOST_LINES: usize = 12;
 
+/// What the marks on the big map are called, by their keys in the contract's `Blips`: told when the mouse or the cross is on one. A mark
+/// without a name is told by its kind, such as `Shop`. Written by **core**, which knows whose mark each one is.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct MapNames(pub BTreeMap<String, String>);
+
 /// Ground that belongs to somebody, tinted on both maps, such as the streets that a group holds. Whoever knows it writes it.
 #[derive(Resource, Clone, Debug, Default)]
 pub struct MapGrounds(pub Vec<MapGround>);

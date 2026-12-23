@@ -111,20 +111,14 @@ impl Hunting {
         }
         if !self.kit.call {
             let (right, poor) = price(CALL);
-            line(
-                Row::Call,
-                "Deer and boar call",
-                right,
-                poor,
-                "The blocking key calls, with a hunting weapon in hand. Not too often.".into(),
-            );
+            line(Row::Call, "Deer and boar call", right, poor, "{block} calls, with a hunting weapon in hand. Not too often.".into());
         }
         let (right, poor) = price(FEED);
         let full = self.kit.feed >= MOST_FEED;
         let note = if full {
             "You rattle already.".into()
         } else {
-            format!("The blocking key puts it out while you crouch. You have {}.", self.kit.feed)
+            format!("{{block}} puts it out while you crouch. You have {}.", self.kit.feed)
         };
         line(Row::Feed, "A bag of maize", right, poor || full, note);
 

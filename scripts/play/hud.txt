@@ -93,7 +93,8 @@ wait 0.3
 tap up 6
 tap enter
 tap down 4
-tap enter
+# It asks first.
+tap enter 2
 wait 0.8
 shot 19-all-back-to-normal
 tap escape
@@ -124,7 +125,8 @@ tap down 4
 tap enter
 wait 0.4
 shot 23-load-game
-tap enter
+# It asks first.
+tap enter 2
 reads 8 Loaded
 purse 350
 shot 24-loaded

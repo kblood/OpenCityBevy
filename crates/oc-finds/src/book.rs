@@ -125,7 +125,7 @@ impl Book {
             let right = match (best, medal) {
                 (Some(t), Some(m)) => format!("{t} {m}"),
                 (Some(t), None) => t,
-                _ => format!("gold {}", clock(c.time(Medal::Gold), false)),
+                _ => format!("gold under {}", clock(c.time(Medal::Gold), false)),
             };
             page.push((c.name.into(), right));
         }

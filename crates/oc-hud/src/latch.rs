@@ -69,3 +69,26 @@ impl Latches {
         }
     }
 }
+
+/// So many seconds a button is held that would do harm if it were touched by accident.
+pub const LONG: f32 = 0.5;
+
+/// For such a button: it does its work once, when it has been held for `LONG`, and not when it goes down.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Long(f32);
+
+impl Long {
+    /// `held`: `id` comes from a button that has to be held; from a key it counts at once.
+    pub fn step(&mut self, did: &mut Did, id: &'static str, held: bool, dt: f32) {
+        if !held || !did.is(id) {
+            self.0 = 0.0;
+            return;
+        }
+        let before = self.0;
+        self.0 += dt;
+        did.just.retain(|d| *d != id);
+        if before < LONG && self.0 >= LONG {
+            did.just.push(id);
+        }
+    }
+}

@@ -150,7 +150,7 @@ pub fn read(store: &Store) -> Vec<SaveSlot> {
             match store.read(slot) {
                 Ok(f) => {
                     let minutes = (f.hour * 60.0) as u32;
-                    let text = format!("{}: day {}, {:02}:{:02}, {}", title(slot), f.day, minutes / 60, minutes % 60, f.place);
+                    let text = format!("{}: day {}, {:02}:{:02}, {}", title(slot), f.day + 1, minutes / 60, minutes % 60, f.place);
                     Some((f.saved, SaveSlot { id, text, right: format!("${}", f.cash), good: true }))
                 }
                 Err(oc_economy::save::Bad::Missing) => None,

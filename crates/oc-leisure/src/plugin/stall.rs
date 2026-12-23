@@ -79,7 +79,7 @@ pub(super) fn serve(
             _ => {}
         }
     }
-    menu.title = "FISH BUYER".into();
+    menu.title = "Fish buyer".into();
     menu.rows = rows(&l.book, wallet.cash);
     menu.note.clone_from(note);
 }
