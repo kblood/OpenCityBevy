@@ -1,6 +1,6 @@
 # Versions and plan
 
-A version number has three parts: `0.<milestone>.<build>`. The build is the number of the owner build, so `0.5.27` is play-27, the 27th build, made while milestone 0.5 is open. The build number goes on counting when a new milestone starts.
+A version number has three parts: `0.<milestone>.<build>`. The build is the number of the owner build, so `0.5.28` is play-28, the 28th build, made while milestone 0.5 is open. It is the first build with a number; those before it call themselves 0.1.0. The build number goes on counting when a new milestone starts.
 
 The web version used 0.2, and 0.3 and 0.4 were planned for it. This version starts at 0.5, so no number means two things.
 
@@ -22,6 +22,7 @@ Done when:
 - the view from the driver's seat has a real wheel, hands and instruments
 - mission 23's helicopter really follows the boat
 - no known fault stops the player, a car or an ambulance for good
+- traffic gets past a standing ambulance, fire engine or tow truck
 - every play script passes, or its failure is explained
 
 ## 0.6 Fair play
