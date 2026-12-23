@@ -35,6 +35,7 @@ oc-economy = { path = "crates/oc-economy", features = ["game"] }
 oc-hud = { path = "crates/oc-hud", features = ["game"] }
 oc-sound = { path = "crates/oc-sound", features = ["game"] }
 oc-figures = { path = "crates/oc-figures", features = ["game"] }
+oc-cockpit = { path = "crates/oc-cockpit" }
 oc-sky = { path = "crates/oc-sky", features = ["game"] }
 oc-hideouts = { path = "crates/oc-hideouts", features = ["game"] }
 oc-horses = { path = "crates/oc-horses", features = ["game"] }
@@ -110,6 +111,7 @@ oc-economy.workspace = true
 oc-hud.workspace = true
 oc-sound.workspace = true
 oc-figures.workspace = true
+oc-cockpit.workspace = true
 oc-sky.workspace = true
 oc-hideouts.workspace = true
 oc-horses.workspace = true

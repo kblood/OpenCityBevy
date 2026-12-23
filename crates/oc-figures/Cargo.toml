@@ -20,5 +20,9 @@ oc-contract = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 
+[dev-dependencies]
+# For the picture `cockpit` of the example.
+oc-cockpit.workspace = true
+
 [lints]
 workspace = true

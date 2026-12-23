@@ -1,17 +1,19 @@
 //! Draws the figures to PNG on the CPU, in the light of the game's midday, to judge shapes and poses without a window.
 //!
 //! `cargo run -p oc-figures --example sheet -- <picture> <out.png>`, where `<picture>` is one of `looks`, `close`, `acts`, `fights`, `walk`,
-//! `stairs`, `falls`, `rise`, `props`, `rides`, `driveby`, `water`, `boats`, `slopes`, `uniforms`, `pastimes`, `street`, `pavement`, `wardrobe`, `faces`, `eyes`; or
+//! `stairs`, `falls`, `rise`, `props`, `rides`, `driveby`, `water`, `boats`, `slopes`, `uniforms`, `pastimes`, `street`, `pavement`, `wardrobe`, `faces`, `eyes`,
+//! `cockpit`; or
 //! `bench` for the time 150 people take. `boats` puts them in the models of `assets/boats`, or of another folder named last, as
 //! far as they are there.
 
 use glam::{Affine3A, Quat, Vec2, Vec3, Vec3Swizzles};
 use oc_city::collide::{Kind as Solid, Obb, World};
+use oc_cockpit::{Dash, Face as OnDial, Parts, Style, mirror, needle, wheel};
 use oc_figures::{
     acts::Doing,
     body::near,
     eyes::{self, EYE},
-    figure::{Carries, Figure, Load, Now, Perch, Seat},
+    figure::{Carries, Figure, Load, Now, Own, Perch, Seat, WHEEL, WHEEL_LEANS},
     looks::{Cut, FieldDress, Hat, HatShape, Kind, Legs, Looks, Top},
     mirror::{View, picture},
     more::{Beard, Feet, Frames, Mask, More, Tattoo},
@@ -29,6 +31,9 @@ const BELOW: Vec3 = Vec3::new(0.40, 0.38, 0.38);
 const DT: f32 = 1.0 / 60.0;
 /// The colour code of the water in these pictures.
 const WATER: u8 = 9;
+/// Those of what shines by itself, and of what is in a car, out of the sun.
+const LIT: u8 = 13;
+const INSIDE: u8 = 67;
 
 struct Picture {
     wide: usize,
@@ -140,7 +145,8 @@ impl Picture {
                 } else {
                     let n = of(&|k| Vec3::from_slice(&batch.normals[k].map(|v| f32::from(v) / 127.0))).normalize_or(Vec3::Y);
                     let base = lid.unwrap_or_else(|| of(&|k| Vec3::from_slice(&batch.colours[k].map(|v| f32::from(v) / 255.0))));
-                    base * (BELOW.lerp(ABOVE, n.y * 0.5 + 0.5) + SUNLIGHT * n.dot(SUN).max(0.0))
+                    let sun = if code == INSIDE { 0.0 } else { n.dot(SUN).max(0.0) };
+                    if code == LIT { base } else { base * (BELOW.lerp(ABOVE, n.y * 0.5 + 0.5) + SUNLIGHT * sun) }
                 };
                 self.pixels[at] = (colour.clamp(Vec3::ZERO, Vec3::ONE) * 31.0 + threshold).floor().min(Vec3::splat(31.0)) / 31.0;
                 self.deep[at] = 1.0 / near;
@@ -1327,6 +1333,105 @@ fn bench() {
     println!("150 people: poses {:.2} ms, meshes {:.2} ms, {verts} vertices", pose * ms, draw * ms);
 }
 
+fn fitted(b: &mut Batch, parts: &Parts, turn: Quat, by: Vec3) {
+    for t in &parts.0 {
+        let first = b.positions.len() as u32;
+        let at = t.at.map(|p| turn * p + by);
+        let n = (at[1] - at[0]).cross(at[2] - at[0]).normalize_or(Vec3::Y) * 127.0;
+        let [r, g, blue] = [16, 8, 0].map(|k| (t.colour >> k) as u8);
+        for p in at {
+            b.positions.push(p.to_array());
+            b.normals.push([n.x as i8, n.y as i8, n.z as i8, 0]);
+            b.uvs.push([0.0; 2]);
+            b.colours.push([r, g, blue, if t.lit { LIT } else { INSIDE }]);
+        }
+        b.indices.extend([first, first + 1, first + 2]);
+    }
+}
+
+/// What the player sees at the wheel of each kind of vehicle, in the size of the game's own picture.
+fn cockpit() -> Picture {
+    const CELL: (usize, usize) = (640, 360);
+    let flat = World::default();
+    let mut sheet = Picture::new(CELL.0 * 3, CELL.1 * 4, PAPER);
+    let mut cell = 0;
+    let mut show = |b: &mut Batch, eye: Vec3| {
+        // Sky, ground and a line on the road.
+        let far = |x: f32, y: f32, z: f32| eye + Vec3::new(x, y, z);
+        quad(
+            b,
+            [far(400.0, 0.0, 200.0), far(-400.0, 0.0, 200.0), far(-400.0, 200.0, 200.0), far(400.0, 200.0, 200.0)],
+            [150, 185, 215, LIT],
+        );
+        quad(b, [far(60.0, -1.2, 0.3), far(-60.0, -1.2, 0.3), far(-60.0, -1.2, 199.0), far(60.0, -1.2, 199.0)], [112, 112, 116, LIT]);
+        for i in 0..12 {
+            let z = 2.0 + i as f32 * 5.0;
+            quad(
+                b,
+                [far(-1.4, -1.19, z), far(-1.55, -1.19, z), far(-1.55, -1.19, z + 2.5), far(-1.4, -1.19, z + 2.5)],
+                [220, 220, 210, LIT],
+            );
+        }
+        let corner = (cell % 3 * CELL.0, cell / 3 * CELL.1);
+        let to = eye + Quat::from_rotation_x(0.05) * Vec3::Z;
+        sheet.draw(b, &Eye { corner, size: CELL, from: eye, to, angle: 60f32.to_radians() });
+        cell += 1;
+    };
+    let eye = Vec3::new(0.36, 1.2, 0.0);
+    let sat = |seat: Seat, own: Own, rods: Option<[Vec3; 2]>, b: &mut Batch| {
+        let mut a = Actor::new(Kind::Player, 0);
+        a.figure.rods = rods;
+        for _ in 0..40 {
+            a.figure.update(&Now {
+                at: seat.hips,
+                yaw: 0.0,
+                velocity: Vec3::ZERO,
+                doing: Doing::Move,
+                wields: "",
+                crouch: false,
+                lean: 0.0,
+                seat: Some(seat),
+                gun: None,
+                water: None,
+                load: None,
+                pulled: None,
+                target: None,
+                own: Some(own),
+                dt: DT,
+                solids: &flat,
+                cars: &[],
+            });
+        }
+        a.figure.draw(true, b);
+    };
+    for (style, turned, deep, value) in [
+        (Style::Family, 0.0, 0.60, [0.0, 0.8]),
+        (Style::Family, 0.7, 0.60, [0.45, 0.5]),
+        (Style::Family, -1.2, 0.60, [0.7, 0.1]),
+        (Style::Sport, 0.0, 0.60, [0.6, 0.6]),
+        (Style::Classic, 0.0, 0.60, [0.3, 0.3]),
+        (Style::Work, 0.0, 0.16, [0.4, 0.9]),
+        (Style::Work, -0.5, 0.16, [0.4, 0.9]),
+        (Style::Army, 0.3, 0.30, [0.4, 0.9]),
+    ] {
+        let mut b = Batch::default();
+        let near = 0.56;
+        let dash = Dash { eye: eye.x, top: eye.y - 0.25, near, far: near + deep, wide: 0.72, style, speed: OnDial::speed(50.0) };
+        fitted(&mut b, &dash.parts(), Quat::IDENTITY, Vec3::ZERO);
+        for ((at, r, face), value) in dash.dials().into_iter().zip(value) {
+            fitted(&mut b, &needle(r), Quat::from_rotation_z(face.turn(value)), at);
+        }
+        fitted(&mut b, &mirror(Vec3::new(0.0, eye.y + 0.225, 0.6), 0.17, 0.045), Quat::IDENTITY, Vec3::ZERO);
+        let raise = (0.148 - 0.25 / (near + deep) * 0.47).clamp(0.0, 0.045);
+        let middle = WHEEL + Vec3::Y * raise;
+        fitted(&mut b, &wheel(style.rim()), Quat::from_rotation_x(WHEEL_LEANS) * Quat::from_rotation_z(-turned), eye + middle);
+        let own = Own { eye, look: Quat::IDENTITY, room: 2.0, wheel: Some((middle, turned)) };
+        sat(Seat::own_car(&own, 1.0), own, None, &mut b);
+        show(&mut b, eye);
+    }
+    sheet
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let what = args.first().map_or("street", String::as_str);
@@ -1389,6 +1494,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         "wardrobe" => wardrobe(View::Whole),
         "faces" => wardrobe(View::Head),
         "eyes" => gazes(),
+        "cockpit" => cockpit(),
         "bench" => {
             bench();
             return Ok(());

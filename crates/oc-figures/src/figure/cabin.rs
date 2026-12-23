@@ -29,6 +29,22 @@ impl Wheel {
             self.middle + (Vec3::X * a.sin() + up * a.cos()) * self.rim
         })
     }
+
+    /// How far the hands go along with a wheel that is turned so far: at first all the way, and then it runs through them. So no arm
+    /// lies across the dials or before the road for whoever sits there.
+    pub fn follows(turned: f32) -> f32 {
+        const MOST: f32 = 0.50;
+        MOST * (turned / MOST).tanh()
+    }
+
+    /// Which way the rim goes in the left and the right hand, towards the thumb.
+    pub fn along(&self, turned: f32) -> [Vec3; 2] {
+        let up = Quat::from_rotation_x(self.leans) * Vec3::Y;
+        SIDE.map(|side| {
+            let a = side * self.hold + turned;
+            (up * a.sin() - Vec3::X * a.cos()) * side
+        })
+    }
 }
 
 /// The room round a seat in a car, from the hips it was made for and in its frame. On whoever sits there; **core** writes it.

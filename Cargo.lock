@@ -3495,6 +3495,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "oc-cockpit"
+version = "0.1.0"
+dependencies = [
+ "glam",
+]
+
+[[package]]
 name = "oc-combat"
 version = "0.1.0"
 dependencies = [
@@ -3584,6 +3591,7 @@ dependencies = [
  "bevy",
  "glam",
  "oc-city",
+ "oc-cockpit",
  "oc-contract",
  "serde",
  "serde_json",
@@ -3984,6 +3992,7 @@ dependencies = [
  "oc-chat",
  "oc-city",
  "oc-citylife",
+ "oc-cockpit",
  "oc-combat",
  "oc-contract",
  "oc-cycling",

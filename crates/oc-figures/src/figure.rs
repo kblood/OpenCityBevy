@@ -19,8 +19,10 @@ use oc_city::collide::World;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 mod cabin;
+mod grip;
 mod own;
 pub use cabin::{Cabin, LOCK, Wheel};
+pub use grip::ROD;
 pub use own::{EYE_IN_A_CAR, Own, RIM, WHEEL, WHEEL_LEANS, eye_over_the_hips};
 
 /// How somebody is on their seat. The names are those of the boat files.
@@ -270,6 +272,10 @@ pub struct Figure {
     /// The picture is from their own eyes: how, and the near shape for it.
     own: Option<Own>,
     headless: Option<Shape>,
+    /// What the hands of a seat are closed round when it is no steering wheel, in the world and to the thumb's end. Whoever puts them
+    /// there says it; it counts from their own eyes only.
+    pub rods: Option<[Vec3; 2]>,
+    fists: Option<grip::Fists>,
     /// 0 with the gun at ease, 1 with the eye behind it; and the room it has.
     sights: f32,
     room: f32,
@@ -358,6 +364,8 @@ impl Figure {
             gear: None,
             own: None,
             headless: None,
+            rods: None,
+            fists: None,
             sights: 0.0,
             room: f32::INFINITY,
             leans_out: false,
@@ -368,7 +376,7 @@ impl Figure {
     pub fn dress(&mut self, looks: Looks) {
         (self.near, self.far, self.frame, self.looks) = (body::near(&looks), body::far(&looks), body::frame(&looks), looks);
         self.gear = self.gear.take().map(|_| body::gear(&self.looks));
-        (self.headless, self.fits) = (None, None);
+        (self.headless, self.fists, self.fits) = (None, None, None);
     }
 
     /// Puts the diving gear on, or takes it off.
@@ -536,6 +544,7 @@ impl Figure {
         self.fade = self.fade.filter(|f| f.t < f.seconds);
         self.pose = pose;
         self.bones = pose.place(&self.frame, &root);
+        self.close_hands(n.seat.as_ref());
         self.shown = true;
         self.floor = if place != Place::Ground { f32::NEG_INFINITY } else { n.solids.ground(at.xz(), at.y + 0.3, 0.05) };
         if self.blow.is_some() && self.flinch[0].x.abs() + self.flinch[1].x.abs() < 0.02 {
@@ -1256,9 +1265,18 @@ impl Figure {
         let shoulder = [0, 1].map(|i| chest + whole[CHEST] * f.joint[ARM[i]]);
         let lips = chest + whole[CHEST] * f.joint[HEAD] + whole[HEAD] * LIPS * s;
         let mut hips = Vec3::ZERO;
+        // From their own eyes the hands are where they see what they hold, and closed round it.
+        let closed = self.own.zip(self.grasps(seat)).map(|(own, along)| {
+            let eye = chest + whole[CHEST] * f.joint[HEAD] + whole[HEAD] * own::EYE * s;
+            (to(own.eye) - eye, along.map(|way| inverse.transform_vector3(way)))
+        });
         let mut arms = [0, 1].map(|i| {
             let x = SIDE[i];
             match holds {
+                Some(grips) if let Some((off, along)) = closed => {
+                    let wrist = self.wrist(i, grips[i] - off, along[i], shoulder[i]);
+                    self.arm(i, shoulder[i], wrist, Vec3::new(0.55 * x, -1.0, -0.1), if rows { 1.0 } else { 0.6 })
+                }
                 // The wrist is behind what the hand holds.
                 Some(grips) => {
                     let grip = grips[i];
@@ -1350,7 +1368,8 @@ impl Figure {
     }
 
     pub fn draw(&self, near: bool, out: &mut Batch) {
-        let own = self.own.and(self.headless.as_ref());
+        let fists = self.own.and_then(|_| self.closed());
+        let own = self.own.and(fists.as_ref().map(|f| f.0).or(self.headless.as_ref()));
         let shape = own.unwrap_or(if near { &self.near } else { &self.far });
         let first = out.positions.len();
         let mut skin: [Affine3A; BONES] = std::array::from_fn(|i| self.bones[i] * Affine3A::from_translation(-self.frame.rest[i]));
@@ -1386,6 +1405,10 @@ impl Figure {
         if own.is_some() {
             let by = self.moved_to_the_eye();
             out.positions[first..].iter_mut().for_each(|p| *p = (Vec3::from(*p) + by).to_array());
+        }
+        // They are where what they hold is.
+        for (fist, at) in fists.iter().flat_map(|f| &f.1) {
+            out.stiff(fist, at);
         }
         if self.floor > f32::MIN {
             let (at, ahead, half) = match &self.limp {

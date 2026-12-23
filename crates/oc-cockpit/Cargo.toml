@@ -1,0 +1,15 @@
+[package]
+name = "oc-cockpit"
+description = "What a driver has before them: wheels, dials, dashboards and mirrors, as plain triangles"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+glam.workspace = true
+
+[lints]
+workspace = true
