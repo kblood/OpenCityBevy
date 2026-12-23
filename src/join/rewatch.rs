@@ -435,7 +435,8 @@ fn dented(hurt: &Damage, dents: u16) -> Damage {
     if dents == 0 {
         return Damage::default();
     }
-    let mut then = Damage { version: u32::from(dents), ..hurt.clone() };
+    let mut then = hurt.clone();
+    then.version = u32::from(dents);
     then.dents.truncate(dents as usize);
     then
 }
