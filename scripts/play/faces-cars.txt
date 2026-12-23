@@ -1,0 +1,175 @@
+# Faces and cars from near: eyes with white, iris and lids in first person, in a talk, in a film and from farther off, and the glass of
+# the cars, whole and broken, by day and with their lamps on. Two and a half minutes. docs/LOOK-REVIEW.md, "In other lanes' code".
+#   node scripts/smoke.mjs --play scripts/play/faces-cars.txt --limit 240 --out test-results/faces-cars
+wait 2
+tap backspace 3
+title off
+guard
+lines off
+quality 2
+weather clear
+hour 13
+
+# ---- one face from as near as one gets, in the small picture and in the large one
+place 69.8 78.2 90
+wait 1
+tap z
+reads 3 WIDE VIEW
+tap z
+reads 3 FIRST PERSON
+set person 70.9 78.2 270
+size 1
+face 70.9 1.62 78.2 1.5
+shot 01-face
+size 2
+wait 0.5
+shot 02-face-large
+sweep
+wait 0.3
+
+# ---- four abreast, at the distance of a talk: each has eyes of their own colour, and somebody may just blink
+set person 71.7 76.9 285
+set person 71.8 77.8 275
+set person 71.8 78.7 265
+set person 71.7 79.6 255
+face 71.8 1.55 78.25 1.2
+shot 03-four
+wait 0.4
+shot 04-four
+wait 0.4
+shot 05-four
+wait 0.4
+shot 06-four
+sweep
+wait 0.3
+
+# ---- at 3, 4.5, 6.5, 9 and 13 metres: from the third on it is the dark spot it was
+set person 72.8 77.4 270
+set person 74.3 78.6 270
+set person 76.3 77.6 270
+set person 78.8 78.7 270
+set person 82.8 78 270
+face 76 1.5 78.1 1.2
+shot 07-farther
+sweep
+wait 0.3
+
+# ---- the cars whose glass was drawn anew, and two that are made from numbers
+set car 73.4 79.2 235 skarv_gt
+face 73 0.8 79 1.2
+shot 08-skarv
+sweep
+wait 0.3
+set car 73.4 79.2 20 skarv_gt
+face 73 0.8 79 1.2
+shot 09-skarv-rear
+sweep
+wait 0.3
+set car 73.4 79.2 235 vireo_coupe
+face 73 0.8 79 1.2
+shot 10-vireo
+sweep
+wait 0.3
+set car 73.4 79.2 235 mote_hatch
+face 73 0.8 79 1.2
+shot 11-mote
+sweep
+wait 0.3
+set car 73.4 79.2 235 linden_saloon
+face 73 0.8 79 1.2
+shot 12-linden
+sweep
+wait 0.3
+set car 73.4 79.2 235 halden_suv
+face 73 0.8 79 1.2
+shot 13-halden
+sweep
+wait 0.3
+set car 73.4 79.2 235 police_saloon
+face 73 0.8 79 1.2
+shot 14-police
+sweep
+wait 0.3
+set car 73.4 79.2 235 sirel_sport
+face 73 0.8 79 1.2
+shot 15-sirel
+sweep
+wait 0.3
+
+# ---- at night with the lamps on
+hour 22.5
+set driver 75.4 79.8 235 skarv_gt
+face 74.6 0.8 79.4 1.5
+shot 16-skarv-night
+sweep
+hour 13
+
+# ---- a talk, from behind and through one's own eyes
+place 126 84 -90
+wait 2
+meet 30
+wait 0.5
+tap e
+wait 1.2
+shot 17-talk
+tap backspace
+wait 0.5
+tap z
+reads 3 CLOSE VIEW
+meet 30
+tap e
+wait 1.2
+shot 18-talk-close-view
+tap backspace
+
+# ---- a film
+films on
+place 101 137 0
+wait 1
+film full-house
+until film 10
+wait 5
+shot 19-film
+wait 5
+shot 20-film
+until nofilm 20
+films off
+
+# ---- the paint shop's colours, and then into a wall
+cash 3000
+place 69.8 78.2 90
+set car 73.4 79.2 235 skarv_gt
+board skarv_gt 20
+stars 0
+park 220.72 122.6 90
+wait 1.5
+reads 5 Tuning
+choose tuning
+reads 3 Engine
+choose paint
+choose lagoon
+tap enter
+wait 0.5
+tap backspace
+choose pattern
+choose stripes
+tap enter
+wait 1
+shot 21-lagoon-with-stripes
+tap backspace 4
+stars 0
+park 45 252.7 -90
+wait 1
+ram -40 252.7 3
+wait 0.5
+hold s 1.6
+hold space 0.5
+out
+stars 0
+near skarv_gt 4
+wait 0.8
+shot 22-dented
+beside left skarv_gt
+wait 0.6
+shot 23-broken-glass
+state
