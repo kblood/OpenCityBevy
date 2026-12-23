@@ -1683,42 +1683,59 @@ mod tests {
         let mut traffic = app.world_mut().resource_mut::<Traffic>();
         let place = Place::new(&lot, &traffic.street.graph).expect("a lane leads past it");
         traffic.lots = vec![place];
-        let (mut parked, mut came, mut out) = (vec![], 0, None);
-        for _ in 0..1000 {
-            run(&mut app, 0.25);
-            let t = app.world().resource::<Traffic>();
+        // First only in, so that nothing but the dice decides how long it takes.
+        traffic.out_at = f64::MAX;
+        let within = |t: &Traffic| {
             assert!(t.autos.iter().filter(|a| !matches!(a.state, State::Left { .. })).count() <= CARS[1]);
             assert!(t.autos.iter().filter(|a| matches!(a.state, State::Lot)).count() <= 1);
-            let stands: Vec<&Auto> = t.autos.iter().filter(|a| matches!(a.state, State::Stands { .. })).collect();
-            assert!(stands.len() <= STAND && stands.iter().all(|a| a.driver.is_none()));
-            for a in stands {
+            let stands = || t.autos.iter().filter(|a| matches!(a.state, State::Stands { .. }));
+            assert!(stands().count() <= STAND && stands().all(|a| a.driver.is_none()));
+        };
+        // Who parked, and how often somebody came past, meant to turn in, and was on the way.
+        let (mut parked, mut past, mut meant, mut drove) = (vec![], 0, 0, 0);
+        for _ in 0..4000 {
+            run(&mut app, 0.25);
+            let t = app.world().resource::<Traffic>();
+            within(t);
+            past += t.autos.iter().filter(|a| a.passed.is_some()).count();
+            meant += t.autos.iter().filter(|a| a.parks.is_some()).count();
+            drove += t.autos.iter().filter(|a| matches!(a.state, State::Lot)).count();
+            for a in t.autos.iter().filter(|a| matches!(a.state, State::Stands { .. })) {
                 if !parked.contains(&a.car) {
                     parked.push(a.car);
                 }
             }
-            let lane = |car: Entity| t.autos.iter().any(|a| a.car == car && matches!(a.state, State::Lane(_)));
-            if out.take_if(|car| lane(*car)).is_some() {
-                came += 1;
-            }
-            let leaves = t.autos.iter().find(|a| a.trip.as_ref().is_some_and(|t| t.blinker() == 1 && t.on_road() && t.at_gate()));
-            out = leaves.map(|a| a.car).or(out);
-            if parked.len() > 1 && came > 0 {
+            if parked.len() > 1 {
                 break;
             }
         }
-        assert!(parked.len() > 1 && came > 0, "{} parked, {came} came out", parked.len());
-        let told = &app.world().resource::<Traffic>().jams.0;
-        assert!(told.iter().all(|l| !l.contains("car park")), "{told:?}");
-        // The player takes one that stands there: it is theirs from then on.
+        assert!(parked.len() > 1, "{} parked; looks at one past it {past}, about to turn in {meant}, on the way {drove}", parked.len());
+        // The player takes the one that has just parked: it is theirs from then on.
         let car = *parked.last().unwrap();
         let mut one = app.world_mut().query_filtered::<Entity, With<Player>>();
         let who = one.single(app.world()).unwrap();
-        if app.world().resource::<Traffic>().autos.iter().any(|a| a.car == car && matches!(a.state, State::Stands { .. })) {
-            app.world_mut().write_message(GotIn { who, car, seat: 0, pulled_out: None });
-            run(&mut app, 0.1);
+        app.world_mut().write_message(GotIn { who, car, seat: 0, pulled_out: None });
+        run(&mut app, 0.1);
+        let mut traffic = app.world_mut().resource_mut::<Traffic>();
+        assert!(traffic.autos.iter().any(|a| a.car == car && matches!(a.state, State::Left { .. })));
+        // Then only out.
+        (traffic.park_at, traffic.out_at) = (f64::MAX, 0.0);
+        let (mut came, mut out) = (false, None);
+        for _ in 0..1000 {
+            run(&mut app, 0.25);
             let t = app.world().resource::<Traffic>();
-            assert!(t.autos.iter().any(|a| a.car == car && matches!(a.state, State::Left { .. })));
+            within(t);
+            let lane = |car: Entity| t.autos.iter().any(|a| a.car == car && matches!(a.state, State::Lane(_)));
+            if out.take_if(|car| lane(*car)).is_some() {
+                came = true;
+                break;
+            }
+            let leaves = t.autos.iter().find(|a| a.trip.as_ref().is_some_and(|t| t.blinker() == 1 && t.on_road() && t.at_gate()));
+            out = leaves.map(|a| a.car).or(out);
         }
+        assert!(came, "nobody came out");
+        let told = &app.world().resource::<Traffic>().jams.0;
+        assert!(told.iter().all(|l| !l.contains("car park")), "{told:?}");
     }
 
     #[test]

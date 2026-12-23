@@ -546,7 +546,8 @@ mod tests {
         let (_, place) = town();
         let (_, size) = hatch();
         for &at in &place.bays {
-            let bay = Bay { at, off: 0.0 };
+            // From the middle of the lane inside there is no room for the bend: `choose` finds this one too.
+            let bay = Bay { at, off: -0.6 * at.y.signum() };
             for way in [place.way_in(bay, size, place.turns_at(size).0).unwrap(), place.way_out(bay, size).unwrap()] {
                 let steps = (way.length() / 0.1) as usize;
                 for n in 0..steps {
