@@ -17,6 +17,7 @@ use crate::{
 };
 use bevy::prelude::*;
 use oc_city::collide::World as Solids;
+use oc_contract::Cue as Voice;
 use oc_contract::{
     Alarm, AlarmKind, Blip, BlipIcon, Blips, Body, Clock, Crash, Dead, Fx, Keeper, MakeCar, Motion, Notice, Owner, Release, Town, Vehicle,
     View,
@@ -193,9 +194,16 @@ pub fn depot(
     let seen = seen && !mark.dead;
     let notice = depot::Notice { now, at: here, seen, noise: std::mem::take(&mut p.noise), took: took.map(|t| t.0.to_bits()) };
     let siren = Vec3::new(p.depot.middle().x, 6.0, p.depot.middle().y);
+    let guard = || {
+        let up = guards.iter().filter(|g| g.2.guard.is_some() && !g.3).map(|g| (g.0, flat(g.1.at).distance(here)));
+        up.min_by(|a, b| a.1.total_cmp(&b.1)).map(|g| g.0)
+    };
     for news in p.watch.step(&p.depot, &notice) {
         match news {
-            News::Call => out.warn("Guard", "Coastal Reserve ground. Turn round and walk away."),
+            News::Call => {
+                out.warn("Guard", "Coastal Reserve ground. Turn round and walk away.");
+                out.voice(guard(), Voice::MoveAlong);
+            }
             News::Entered => {
                 out.more.depot.write(DepotEvent::Entered);
             }
@@ -204,6 +212,7 @@ pub fn depot(
                 out.more.stars.write(SetStars { stars });
                 out.more.depot.write(DepotEvent::Alarm);
                 out.say("Guard", "Intruder in the depot! Alarm!");
+                out.voice(guard(), Voice::Threat);
                 out.notice.write(Notice { text: "MILITARY AREA".into(), big: false, answer: false });
                 out.alarm.write(Alarm { at: siren, kind: AlarmKind::Siren, by: None, reach: 150.0 });
                 out.noise("scanner", siren);
@@ -293,7 +302,7 @@ pub fn gunners(
         let far = body.at.distance(target);
         if ride.warned.is_none() && ride.sees && far < 80.0 {
             ride.warned = Some(now);
-            out.cry(p, Cry::Warn, now);
+            out.cry(p, Some(gunner), Cry::Warn, now);
         }
         let may = ride.warned.is_some_and(|t| now - t > WARNED) && !mark.gave_up;
         let (from, way) = ride.aim.muzzle(&gun, body.at, body.yaw);
@@ -419,11 +428,12 @@ pub fn helicopter(
         match cue {
             Some(Cue::Warn) => {
                 out.warn("Loudspeaker", "This is the Coastal Reserve. Drop your weapon and lie down, or we open fire!");
-                super::soldiers::clear_street(p, &mut out, goal, now);
+                out.voice(Some(me), Voice::LastWarning);
+                super::soldiers::clear_street(p, &mut out, None, goal, now);
             }
             Some(Cue::Attack) => {
                 out.warn("Loudspeaker", "Attack run! Clear the street!");
-                super::soldiers::clear_street(p, &mut out, goal, now);
+                super::soldiers::clear_street(p, &mut out, None, goal, now);
             }
             Some(Cue::Round(to)) => {
                 let to = Vec3::new(to.x, p.spot.y + 0.1, to.y);

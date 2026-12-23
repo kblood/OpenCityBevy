@@ -42,6 +42,7 @@ impl Plugin for CombatPlugin {
             .add_message::<Blast>()
             .add_message::<throw::Launch>()
             .add_message::<Say>()
+            .add_message::<Utter>()
             .add_message::<Hint>()
             .init_resource::<Aimed>()
             .init_resource::<Scope>()

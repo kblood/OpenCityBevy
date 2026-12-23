@@ -666,7 +666,8 @@ pub enum Spoken {
 }
 /// Somebody says something with their voice. Answered by sound, which has a few recorded lines for each [`Cue`] and picks one that
 /// the person has not just said; what cannot be heard is left out. A caption, if there is to be one, is a [`Say`] beside it in the
-/// same frame. Without this message sound looks for the speaker of a `Say` by itself, and may take the wrong one of two.
+/// same frame. Without this message sound looks for the speaker of a `Say` by itself, and may take the wrong one of two. A vehicle or
+/// an aircraft speaks through its loudspeaker.
 #[derive(Message, Clone, Copy, Debug)]
 pub struct Utter {
     pub who: Entity,

@@ -17,7 +17,7 @@ use crate::{
 use bevy::prelude::*;
 use oc_city::collide::World as Solids;
 use oc_contract::{
-    Act, Action, Attack, Body, Clock, Dead, Focus, GetIn, GetOut, GiveWeapon, Owner, Player, Pressed, Prompt, Release, Role, Seated,
+    Act, Action, Attack, Body, Clock, Cue, Dead, Focus, GetIn, GetOut, GiveWeapon, Owner, Player, Pressed, Prompt, Release, Role, Seated,
     Setback, Teleport, Town, View, Walk,
 };
 
@@ -578,6 +578,19 @@ fn step_aside(p: &Police, solids: &Solids, cars: &[Plan], me: Entity, body: &Bod
     fire::aside(at, there, far, odd, |q| !in_the_way(q) && good(q)).or_else(|| fire::aside(at, there, far, odd, good))
 }
 
+/// An officer's own voice for what they shout at a suspect.
+fn aloud(me: Entity, line: &str, out: &mut Out) {
+    let what = match line {
+        "Drop the weapon!" => Cue::Drop,
+        "Get on the ground!" => Cue::Ground,
+        "Out of the car! Hands where I can see them!" => Cue::Hands,
+        // To the others, and no recording says it.
+        "Open fire!" => return,
+        _ => Cue::Stop,
+    };
+    out.voice(me, what);
+}
+
 fn engage(
     p: &mut Police,
     solids: &Solids,
@@ -626,6 +639,7 @@ fn engage(
             case.told = line;
             if p.mark.as_ref().is_some_and(|m| m.at.distance(body.at) < EARSHOT) {
                 out.order_crook(line);
+                aloud(me, line, out);
             }
         }
     } else if let Some(line) = plan.shout
@@ -633,6 +647,7 @@ fn engage(
     {
         p.next_shout = now + SHOUT_GAP;
         out.order(line);
+        aloud(me, line, out);
     }
     let to_target = yaw_of(there - at);
     let high = if t.car.is_some() { 0.9 } else { 1.15 };
@@ -803,6 +818,7 @@ fn grab(p: &mut Police, me: Entity, t: &Target, out: &mut Out, cop: &mut Cop, no
         if p.arrest.is_none() && now >= p.no_grab_until {
             p.arrest = Some(Arrest { by: me, struggle: Struggle::default() });
             out.shout("Hands behind your back!");
+            out.voice(me, Cue::Arrest);
         }
     } else if let Some(case) = p.cases.iter_mut().find(|c| c.who == t.who && c.cuffs.is_none()) {
         case.cuffs = Some((me, now));
