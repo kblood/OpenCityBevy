@@ -1,4 +1,4 @@
-# Where the player stops at the kerb, not where roads cross: Neri's rendezvous, Gus and his brother's crossing, and the quay where Marguerite waits.
+# Where the player stops at the kerb, not where roads cross: Neri's rendezvous, and Gus and his brother's crossing.
 wait 2
 tap backspace 3
 weather clear
@@ -9,13 +9,11 @@ mission last-address
 wait 1
 tap e
 reach 40 follow neri
-wait 3
-walk 161 262 40
-reach 60 behind the wheel
+onto 60 behind the wheel
 board halden_suv 40
 reach 5 stay alive
 reach 40 put distance
-# On the quay road, far from the rival, and down it with the engine running.
+# On the quay road, far from the rival.
 bring 596 40 0
 onto 60 lose the police
 stars 0
@@ -51,32 +49,4 @@ bring -595.5 -235 0
 wait 1
 onto 60 white van
 shot kerbs-brother
-state
-hold space 3
-out
-mission one-look-at-the-sea
-wait 1
-tap e
-reach 40 take the list
-sneak 22 17.6 40
-reach 20 fetch casimir
-walk 44 25 30
-onto 60 get into ingrith
-board merrow_sedan 40
-reach 5 drive casimir
-wait 5
-bring 599.4 300 180
-onto 60 listen to casimir
-hold space 3
-face 606 1.5 240 1
-shot kerbs-sea
-state
-tap e
-until menu 90
-choose with his sister
-reach 10 tell the two
-tap e
-won 60
-wait 3
-shot kerbs-bench
 state

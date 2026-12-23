@@ -84,6 +84,7 @@ play/side-time-served.txt 300
 play/side-flight-plan.txt 300
 play/side-second-chair.txt 300
 play/side-look.txt 300
+play/side-kerbs.txt 300
 play/story-23.txt 480
 play/birds-lake.txt 260
 play/birds-bay.txt 260

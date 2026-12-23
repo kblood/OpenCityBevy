@@ -86,4 +86,4 @@ said while they wait. Without `who` the giver rings. The street part is `crates/
 one stranger stands in the city at a time. The tests in `crates/oc-missions/src/tests/side.rs` play every combination of the robberies, and
 `scripts/play/side-*.txt` play the strangers' first missions, Time Served, Flight Plan, Second Chair and three
 ways through the robberies in the game; `side-look.txt` only looks at four of the others.
-`side-kerbs.txt` goes to the kerbs where Gus is fetched and set down in Dead Weight, and to those of two missions of the main game.
+`side-kerbs.txt` goes to the kerbs where Gus is fetched and set down in Dead Weight, and to Neri's in Last Known Address.
