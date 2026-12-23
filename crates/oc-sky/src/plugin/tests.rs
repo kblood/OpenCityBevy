@@ -343,20 +343,30 @@ fn what_shines_round_the_signs_is_blended_where_the_picture_may_cost_that() {
     let world = app.world_mut();
     let mut streets = world.resource_mut::<Streets>();
     let patches = &mut streets.signs.as_mut().unwrap().patches;
-    let quads = |patches: &crate::mesh::Patches| patches.0.values().map(Shape::quads).sum::<usize>();
-    let (before, squares) = (quads(patches), patches.0.len());
     patches.at(Vec3::ONE).streak(Vec3::ONE, Vec3::X, 1.0, 3.0, [255, 0, 80]);
-    assert_eq!(quads(patches), before + 1);
+    // Of each square: how many quads are solid and how many are not, and how far it reaches.
+    let squares: Vec<([usize; 2], Aabb)> = patches
+        .0
+        .values()
+        .map(|s| {
+            let sheer = s.colour.chunks(4).filter(|q| crate::mesh::code::SHEER.contains(&q[0][3])).count();
+            let (low, high) = s.bounds();
+            ([s.quads() - sheer, sheer], Aabb::from_min_max(low, high))
+        })
+        .collect();
+    let want = [0, 1].map(|k| squares.iter().map(|s| s.0[k]).sum::<usize>());
+    assert!(want.iter().all(|n| *n > 0), "{want:?}");
     world.run_system_once(set_stage).unwrap();
     let mut parts = world.query_filtered::<(&Mesh3d, &MeshMaterial3d<SkyMaterial>, &Aabb, Has<Sheer>), With<Patch>>();
     let mut count = [0; 2];
     for (drawn, _, bounds, sheer) in parts.iter(world) {
         let mesh = world.resource::<Assets<Mesh>>().get(&drawn.0).unwrap();
         count[sheer as usize] += mesh.indices().unwrap().len() / 6;
-        assert!(!sheer || bounds.half_extents.x > 1.0, "the streak itself has no size, so it goes by all of its patch: {bounds:?}");
+        assert!(squares.iter().any(|s| s.1 == *bounds), "a streak itself has no size, so it goes by all of its square: {bounds:?}");
     }
-    assert_eq!(count, [before, 1]);
-    assert_eq!(parts.iter(world).count(), squares + 1);
+    assert_eq!(count, want);
+    let filled = squares.iter().flat_map(|s| s.0).filter(|n| *n > 0).count();
+    assert_eq!(parts.iter(world).count(), filled, "one mesh for each part that has something");
 
     for (quality, outline, soft) in [(2, false, true), (0, false, false), (1, false, true), (2, true, false)] {
         world.insert_resource(Picture { quality, outline, ..default() });

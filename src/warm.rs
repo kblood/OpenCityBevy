@@ -4,8 +4,8 @@
 //! it. The driver keeps what it built, so this takes no time from the second start on; but the first start of every version that
 //! changed a shader took some seconds more than the city, and its first picture was black behind the HUD. So something of every shader
 //! is in the picture from the first frame on, while the city loads: the land beyond the city for `retro.wesl`, [`Warm`] for the
-//! outlines, and a `Warm` of their own in the crates of the sky and the water. [`crate::game`] asks [`Shaders`] before it opens the
-//! town.
+//! outlines and for what `retro.wesl` blends, and a `Warm` of their own in the crates of the sky and the water. [`crate::game`] asks
+//! [`Shaders`] before it opens the town.
 //!
 //! Snow, rain and the night have no shaders of their own, they are numbers for these four. Should that ever change, a stutter would
 //! come of it: what is built only while somebody plays is in the log and in the report of the smoke run.
