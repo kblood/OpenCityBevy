@@ -688,6 +688,23 @@ fn who_is_in_front_of_a_horn_steps_aside_and_others_stay() {
 }
 
 #[test]
+fn who_stands_at_a_tight_cable_steps_aside_and_others_stay() {
+    // Along the pavement: two at the cable, one across the road, one beyond its end.
+    let (from, to) = (Vec2::new(20.0, 8.5), Vec2::new(31.0, 8.5));
+    let mut s = Sim::new();
+    let places = [Vec2::new(24.0, 8.9), Vec2::new(28.0, 8.1), Vec2::new(24.0, -8.5), Vec2::new(35.0, 8.5)];
+    let ids = places.map(|at| s.sort(at, Sort::Regular));
+    let steps = |s: &Sim| ids.map(|id| matches!(s.doing(id), Doing::BackOff(_)));
+    s.crowd.step_aside(s.now, &s.streets, from, to, 6.0);
+    assert_eq!(steps(&s), [false; 4], "it hangs on a bridge");
+    s.crowd.step_aside(s.now, &s.streets, from, to, 0.5);
+    assert_eq!(steps(&s), [true, true, false, false]);
+    s.run(1.8);
+    let (a, b) = (s.at(ids[0]), s.at(ids[1]));
+    assert!(a.y > 9.6 && b.y < 7.4, "each to their own side: {a} {b}");
+}
+
+#[test]
 fn who_stands_in_the_road_walks_off_it_at_a_horn() {
     let mut s = Sim::new();
     let id = s.sort(Vec2::new(30.0, 1.0), Sort::Regular);

@@ -62,6 +62,7 @@ impl Plugin for RescuePlugin {
             .add_message::<wants::PhoneStopped>()
             .add_message::<wants::Water>()
             .add_message::<wants::Shove>()
+            .add_message::<wants::StepAside>()
             .add_message::<wants::News>()
             .add_systems(
                 Update,
@@ -356,6 +357,7 @@ struct Out<'w> {
     alarm: MessageWriter<'w, Alarm>,
     water: MessageWriter<'w, wants::Water>,
     shove: MessageWriter<'w, wants::Shove>,
+    aside: MessageWriter<'w, wants::StepAside>,
     news: MessageWriter<'w, wants::News>,
 }
 impl Out<'_> {

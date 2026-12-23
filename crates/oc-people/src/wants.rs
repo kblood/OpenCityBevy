@@ -52,6 +52,14 @@ pub struct StrollOn {
     pub who: Entity,
 }
 
+/// Something is or will be pulled tight between these two points: whoever of the crowd is there steps aside, as before a car that
+/// blows its horn. About once a second is often enough. Anybody may write it, **this crate answers it**.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct StepAside {
+    pub from: Vec3,
+    pub to: Vec3,
+}
+
 /// Money falls to the ground; the player picks it up by walking over it. Anybody may write it, **this crate answers it**.
 #[derive(Message, Clone, Copy, Debug)]
 pub struct DropCash {

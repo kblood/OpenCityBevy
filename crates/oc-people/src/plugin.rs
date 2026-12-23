@@ -9,7 +9,7 @@ use crate::{
     temper::{Fright, hash},
     thief::{Prize, Thefts},
     trouble::{AIMED, ARMOUR, BLOCK, CLEARED, IMPACT, Trouble},
-    wants::{CallStopped, CrossingCall, DropCash, Masked, Meeting, StrollOn, Treat, WalkLights, Witnessed},
+    wants::{CallStopped, CrossingCall, DropCash, Masked, Meeting, StepAside, StrollOn, Treat, WalkLights, Witnessed},
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_contract::*;
@@ -52,7 +52,7 @@ impl Plugin for PeoplePlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<Witnessed>().add_message::<CallStopped>().add_message::<CrossingCall>().add_message::<DropCash>();
         app.add_message::<StrollOn>().add_message::<Whistled>().add_message::<Utter>();
-        app.add_message::<Treat>().init_resource::<Meeting>();
+        app.add_message::<Treat>().add_message::<StepAside>().init_resource::<Meeting>();
         app.init_resource::<WalkLights>().init_resource::<Masked>().init_resource::<Lying>();
         let ready = resource_exists::<Pavement>;
         app.add_systems(Update, open.in_set(Phase::Think).run_if(resource_exists::<Town>.and_then(not(ready))));
@@ -728,6 +728,7 @@ struct News<'w, 's> {
     crash: MessageReader<'w, 's, Crash>,
     crime: MessageReader<'w, 's, Crime>,
     whistled: MessageReader<'w, 's, Whistled>,
+    aside: MessageReader<'w, 's, StepAside>,
 }
 
 /// What the player's words did to them.
@@ -847,6 +848,9 @@ fn hear(
         {
             people.crowd.honked(now, streets, flat(body.at), Vec2::new(body.yaw.sin(), body.yaw.cos()));
         }
+    }
+    for e in news.aside.read() {
+        people.crowd.step_aside(now, streets, flat(e.from), flat(e.to), e.to.y);
     }
     for e in news.whistled.read() {
         // Some look round.
@@ -1047,6 +1051,21 @@ mod tests {
         (0..3).for_each(|_| app.update());
         assert!(!app.world().resource::<People>().crowd.has(taken.to_bits()));
         assert!(app.world().get::<Body>(taken).is_some() && app.world().get::<Mine>(taken).is_none());
+    }
+
+    #[test]
+    fn who_is_asked_to_step_aside_does() {
+        let (mut app, hero) = game();
+        (0..60).for_each(|_| app.update());
+        let place = |app: &App, e: Entity| app.world().get::<Body>(e).unwrap().at;
+        let from = place(&app, hero);
+        let near = |app: &App, e: Entity| place(app, e).distance(from);
+        let who = ours(&mut app).into_iter().min_by(|a, b| near(&app, *a).total_cmp(&near(&app, *b))).unwrap();
+        let at = place(&app, who);
+        app.world_mut().write_message(StepAside { from: at - Vec3::X * 3.0, to: at + Vec3::X * 3.0 });
+        app.update();
+        let doing = app.world().resource::<People>().crowd.get(who.to_bits()).unwrap().doing;
+        assert!(matches!(doing, crate::mind::Doing::BackOff(_)), "{doing:?}");
     }
 
     #[test]
