@@ -20,6 +20,8 @@ give pistol 60
 near police:halden_suv 24
 gaze police:halden_suv 2
 shot tactics-team-2-on-foot
+# Over their heads: when one of them is hit, the others shoot and throw nothing.
+swing 0 0.35
 fire 2
 reads 15 smoke! move up
 wait 2

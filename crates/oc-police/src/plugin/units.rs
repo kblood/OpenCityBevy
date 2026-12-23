@@ -6,7 +6,7 @@ use crate::{
     drive::{self, Order},
     flat, force, park, right,
     roads::Path,
-    turn::Around,
+    turn::{Around, Coming},
     wanted::State,
     wants::{Overturned, StopLine, StopLines},
 };
@@ -106,6 +106,8 @@ pub fn dispatch(
         };
         let stuck = unit.go.hopeless() && !unit.out && unit.duty != Duty::Lost;
         if unseen(at, if stuck { 60.0 } else { far }) && driver != Some(mark.who) {
+            let why = if stuck { ", stuck" } else { "" };
+            info!("{now:.1} a police car is taken back at {at:.0}, {:.0} m from the player: {:?}{why}", at.distance(here), unit.duty);
             // Whoever only drove away from them has not beaten them.
             if unit.duty == Duty::Respond && (stuck || working == unit.crew.len()) {
                 p.force.back();
@@ -191,8 +193,9 @@ pub fn dispatch(
         let near = units.iter().filter(|u| u.2.duty == Duty::Patrol).map(|u| (flat(u.1.at).distance(at), u.0));
         let near = near.filter(|n| n.0 < LEND).min_by(|a, b| a.0.total_cmp(&b.0));
         if let Some((_, car)) = near
-            && let Ok((_, _, mut unit, ..)) = units.get_mut(car)
+            && let Ok((_, body, mut unit, ..)) = units.get_mut(car)
         {
+            info!("{now:.1} a patrol at {:.0} leaves its round for a criminal at {at:.0}", flat(body.at));
             (unit.duty, unit.since) = (Duty::Case(who), now);
         }
     }
@@ -422,6 +425,7 @@ fn turn_round(p: &Police, solids: &Solids, me: Entity, body: &Body, unit: &mut U
             solids.rect_contact(c.at, crate::ahead(c.yaw), c.half, body.at.y + 0.35, body.at.y + 1.4).is_some()
                 || solids.keep_wheels(c.at, c.half.y).distance(c.at) > 0.01
         },
+        coming: p.mark.as_ref().and_then(|m| p.car(m.car?)).and_then(|c| Coming::new(&c.plan, c.velocity)),
     };
     unit.go.turn_round(&car, unit.speed, &around, dt)
 }
@@ -613,8 +617,10 @@ pub fn plan(
                 (PACE[0], 0.0)
             }
         };
-        // From three stars they do not mind a bump.
-        let ram = suspects_car.filter(|_| unit.duty == Duty::Respond && p.level.stars() >= 3);
+        // From three stars they do not mind a bump from behind. Into the side of somebody who drives past it would come unwarned.
+        let me = Plan { at, yaw: body.yaw, half: Vec2::new(body.half.x, body.half.z) };
+        let in_front = |c: &CarSeen| me.local(c.plan.at).y > me.half.y + park::reach(&c.plan, me.yaw).y - 1.0;
+        let ram = suspects_car.filter(|c| unit.duty == Duty::Respond && p.level.stars() >= 3 && p.car(*c).is_some_and(in_front));
         if vehicle.siren
             && unit.go.side == 0.0
             && !unit.go.backing()

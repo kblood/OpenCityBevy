@@ -902,6 +902,95 @@ fn the_real_city() {
     assert!(astray_for < 200 && stuck < 200);
 }
 
+fn line(a: usize, b: usize, kind: LineKind) -> Line {
+    Line { a, b, kind, width: 3.0, id: format!("{a}-{b}") }
+}
+
+/// A park beside a pavement, with a wall behind it.
+#[test]
+fn a_path_joins_the_pavement_where_nothing_is_in_the_way() {
+    use oc_city::fill::{Kind, Walk};
+    let walk = Walk {
+        kind: Kind::Park,
+        places: vec![[50.0, 10.0], [50.0, 3.0], [50.0, 17.0]],
+        ways: vec![(0, 1), (0, 2)],
+        mouths: vec![(1, [0.0, -1.0]), (2, [0.0, 1.0])],
+    };
+    let ground = || {
+        (
+            vec![Vec2::ZERO, Vec2::new(100.0, 0.0), Vec2::new(0.0, 20.0), Vec2::new(100.0, 20.0)],
+            vec![line(0, 1, LineKind::Pavement), line(2, 3, LineKind::Pavement)],
+        )
+    };
+    // The straight way is shut too, so one goes a little aside.
+    let free = |a: Vec2, b: Vec2| a.y.max(b.y) < 18.0 && b.x != 50.0;
+    let (mut nodes, mut lines) = ground();
+    tie(&mut nodes, &mut lines, &walk, &free);
+    let streets = Streets::build(nodes, &lines, vec![], &[]);
+    // The first pavement is in two parts now, and between them the path goes off; nothing leads to the wall.
+    let corner = streets.nodes.iter().position(|n| *n == Vec2::new(51.0, 0.0)).unwrap();
+    let to: Vec<Vec2> = streets.out[corner].iter().map(|l| streets.link(*l).b).collect();
+    assert_eq!(to, [Vec2::ZERO, Vec2::new(100.0, 0.0), Vec2::new(50.0, 3.0)]);
+    assert!(!streets.links.iter().any(|l| l.a.y > 16.0 && l.a.y < 18.0), "a path ends at the wall");
+    assert_eq!(streets.nearest(Vec2::new(50.0, 9.0)).unwrap().2, 0.0);
+    // Without any way in there is no path at all.
+    let (mut nodes, mut lines) = ground();
+    tie(&mut nodes, &mut lines, &walk, &|_, _| false);
+    assert_eq!((nodes.len(), lines.len()), (4, 2));
+}
+
+/// In the real city people walk through a new park, none of them gets stuck there, and its benches are for sitting on.
+#[test]
+fn people_walk_through_the_new_parks() {
+    use oc_city::fill::{self, Kind};
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/imported/city-export");
+    if !folder.exists() {
+        return note("no city export here: skipped".into());
+    }
+    let city = oc_city::export::City::read(&folder).unwrap();
+    let solids = World::from_city(&city);
+    let streets = Streets::read(&folder, &city, &solids).unwrap();
+    let inside = |r: [f32; 4], p: Vec2| p.x > r[0] && p.x < r[2] && p.y > r[1] && p.y < r[3];
+    let parks: Vec<[f32; 4]> =
+        fill::lots().iter().filter(|l| matches!(l.kind, Kind::Park | Kind::Garden | Kind::Grove)).map(|l| l.rect()).collect();
+    let reached = parks.iter().filter(|r| streets.links.iter().any(|l| inside(**r, l.point(l.length / 2.0, 0.0)))).count();
+    let near = |b: &&Bench| streets.nearest(b.at).is_some_and(|n| n.2 < 4.0);
+    let benches = streets.benches.iter().filter(|b| parks.iter().any(|r| inside(*r, b.at))).filter(near).count();
+    note(format!("{reached} of {} parks have a way in, {benches} benches", parks.len()));
+    assert!(reached >= 25 && benches >= 25, "{reached} parks, {benches} benches");
+    // At every metre of a path there is a free place for somebody.
+    for (id, l) in streets.links.iter().enumerate().step_by(2) {
+        if !parks.iter().any(|r| inside(*r, l.point(l.length / 2.0, 0.0))) {
+            continue;
+        }
+        for along in 0..=l.length as i32 {
+            let side = streets.clear_side(&solids, id as u32, along as f32, 0.0);
+            assert!(!in_solid(&solids, l.point(along as f32, side), 0.0), "no way past {}", l.point(along as f32, side));
+        }
+    }
+    let park = [16.0, 455.0, 76.0, 495.0];
+    let mut s = Sim { streets, solids, ..Sim::new() };
+    // Beside it, so that nobody is kept from being born there.
+    s.player.at = Vec2::new(46.0, 440.0);
+    let eye = Eye { at: Vec3::new(46.0, 2.0, 440.0), forward: Vec3::NEG_Z };
+    let mut population = Population::new(5);
+    let (mut visitors, mut sat, mut stuck) = (std::collections::HashSet::new(), 0, 0);
+    for frame in 0..2700 {
+        s.step(1.0 / 15.0);
+        let scene = Scene { now: s.now, hour: 12.0, rain: 0.0, solids: &s.solids, cars: &[], others: &[], player: s.player, lamps: &[] };
+        for b in population.step(&mut s.crowd, &scene, &s.streets, &eye) {
+            s.crowd.add(Mind::new(1000 + frame * 100 + u64::from(b.seed % 100), b.seed, false, b.at, b.y, b.link, s.now));
+        }
+        for m in s.crowd.minds.iter().filter(|m| inside(park, m.at)) {
+            visitors.insert(m.id);
+            sat += u32::from(matches!(m.doing, Doing::Sit { .. }));
+            stuck += u32::from(m.stuck == 5);
+        }
+    }
+    note(format!("{} people in the park, {sat} frames on its benches, stuck {stuck}", visitors.len()));
+    assert!(visitors.len() >= 3 && stuck < 100, "{} people, stuck {stuck}", visitors.len());
+}
+
 // ---- small life ---------------------------------------------------------------------------------------------------------------
 
 #[test]

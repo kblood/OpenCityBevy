@@ -7,6 +7,7 @@
 
 pub mod crowd;
 pub mod fireworks;
+pub mod games;
 pub mod hours;
 pub mod places;
 #[cfg(feature = "game")]

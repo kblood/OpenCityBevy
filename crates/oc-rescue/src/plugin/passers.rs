@@ -11,6 +11,23 @@ use oc_contract::{Body, Clock};
 /// Seconds between two looks: a car moves less than its own way past us in that time.
 const LOOK: f64 = 0.5;
 
+/// It drives on, or is gone.
+pub fn sum_up(unit: &mut Unit, now: f64) {
+    let Some(s) = unit.others.take() else { return };
+    info!(
+        "{now:.1} {} stood {:.0} s at {:.0}, with cars near it for {:.0} s: {} drove past, {} waited 15 s or more behind it, {:.0} s at \
+         most, and {} went elsewhere",
+        unit.kind.model,
+        now - s.since,
+        s.van.at,
+        s.about,
+        s.past,
+        s.waited,
+        s.longest,
+        s.elsewhere
+    );
+}
+
 pub fn watch(clock: Res<Clock>, rescue: Res<Rescue>, mut next: Local<f64>, mut units: Query<(Entity, &Body, &mut Unit)>) {
     let (r, now) = (&*rescue, clock.seconds);
     // After the loading of another game the clock may be behind.
@@ -22,18 +39,7 @@ pub fn watch(clock: Res<Clock>, rescue: Res<Rescue>, mut next: Local<f64>, mut u
         let out_there = matches!(unit.duty, Duty::Work | Duty::Pack) || unit.duty == Duty::Go && unit.waits && unit.parked();
         let model = unit.kind.model;
         if !out_there || flat(body.velocity).length() > 0.3 {
-            if let Some(s) = unit.others.take() {
-                info!(
-                    "{now:.1} {model} stood {:.0} s at {:.0}: {} cars drove past, {} waited 15 s or more behind it, {:.0} s at most, and {} \
-                     went elsewhere",
-                    now - s.since,
-                    s.van.at,
-                    s.past,
-                    s.waited,
-                    s.longest,
-                    s.elsewhere
-                );
-            }
+            sum_up(&mut unit, now);
             continue;
         }
         let van = Plan { at: flat(body.at), yaw: body.yaw, half: unit.kind.half };

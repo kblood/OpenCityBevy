@@ -13,6 +13,7 @@ play/hud.txt 300
 play/wardrobe.txt 360
 play/faces-cars.txt 240
 play/car-skins.txt 200
+play/car-bodies.txt 200
 play/rescue.txt 400
 play/rescue-fire.txt 300
 play/animals.txt 360
@@ -76,6 +77,7 @@ play/story-22.txt 480
 play/story-27-yacht.txt 300
 play/story-27.txt 420
 play/story-30-diner.txt 300
+play/story-30-roof.txt 480
 play/story-29-quiet.txt 560
 play/story-29-loud.txt 560
 play/farm.txt 300
@@ -155,6 +157,8 @@ play/snow.txt 300
 play/first-picture.txt 120
 play/crash-replay.txt 300
 play/city-fill.txt 260
+play/city-fill-life.txt 260
+play/city-fill-parking.txt 260
 play/fill-police.txt 330
-play/car-park.txt 150
+play/car-park.txt 260
 play/country-edge.txt 300

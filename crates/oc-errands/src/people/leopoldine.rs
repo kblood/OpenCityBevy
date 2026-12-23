@@ -59,7 +59,7 @@ pub static LEOPOLDINE: Person = Person {
         },
     ],
     minds: &[("keys/wheel", 2), ("keys/keys", 0)],
-    favour: Favour::Lend("skarv_gt", RED, [241.0, -298.3], EAST),
+    favour: Favour::Lend("skarv_gt", RED, [248.42, -299.1], EAST),
     favour_lines: [
         "Can I take the red one out?",
         "She's at the kerb, just down the street. Say \"come on, old girl\", or she won't start. That's not a joke.",

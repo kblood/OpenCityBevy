@@ -5,6 +5,7 @@ use glam::Vec2;
 use oc_city::{
     collide::World,
     export::{BoxRow, City},
+    fill::{self, walks},
     graph::read_anchors,
 };
 use serde::Deserialize;
@@ -216,9 +217,18 @@ impl Streets {
             let id = e.id.clone().or_else(|| e.junction.clone()).or_else(|| e.link.as_ref().map(|l| format!("street:{l}")));
             lines.push(Line { a, b, kind, width: e.width.unwrap_or(2.0), id: id.unwrap_or_default() });
         }
-        let roads = city.tiles.iter().flat_map(|t| &t.roads).filter(|r| r.kind != ALLEY).map(|r| [r.x0, r.z0, r.x1, r.z1]).collect();
+        let roads: Vec<[f32; 4]> =
+            city.tiles.iter().flat_map(|t| &t.roads).filter(|r| r.kind != ALLEY).map(|r| [r.x0, r.z0, r.x1, r.z1]).collect();
         let signals = graph.intersections.into_iter().filter(|j| j.mode == "signal").map(|j| j.id).collect::<Vec<_>>();
-        let nodes = graph.walk.nodes.iter().map(|n| Vec2::new(n.x, n.z)).collect();
+        let mut nodes: Vec<Vec2> = graph.walk.nodes.iter().map(|n| Vec2::new(n.x, n.z)).collect();
+        let free = |a: Vec2, b: Vec2| {
+            let steps = (a.distance(b) / 0.25).ceil() as i32;
+            let on = |p: Vec2| roads.iter().any(|r| p.x > r[0] && p.x < r[2] && p.y > r[1] && p.y < r[3]);
+            (0..=steps).map(|i| a.lerp(b, i as f32 / steps.max(1) as f32)).all(|p| !on(p) && !in_solid(solids, p, 0.0))
+        };
+        for walk in walks() {
+            tie(&mut nodes, &mut lines, &walk, &free);
+        }
         let mut streets = Streets::build(nodes, &lines, roads, &signals);
         for d in layout.districts {
             let low = d.polygon.iter().fold(Vec2::INFINITY, |m, p| m.min(Vec2::from(*p)));
@@ -480,6 +490,68 @@ impl Streets {
             i += 1;
         }
         trace(&steps, best, |s| (s.1, s.2))
+    }
+}
+
+/// So far from a pavement a path may end, and so much beside the straight way to it somebody looks for a free one.
+const TO_PAVEMENT: f32 = 14.5;
+const BESIDE: [f32; 9] = [0.0, 1.0, -1.0, 2.0, -2.0, 3.5, -3.5, 5.0, -5.0];
+
+/// Ties the paths of a park, a wood or a car park to the pavements beside it. A path that ends at a wall or far from any pavement is
+/// left out, and so is a park that nobody gets to.
+pub fn tie(nodes: &mut Vec<Vec2>, lines: &mut Vec<Line>, walk: &fill::Walk, free: &dyn Fn(Vec2, Vec2) -> bool) {
+    let places: Vec<Vec2> = walk.places.iter().map(|p| Vec2::from(*p)).collect();
+    let mut ways = walk.ways.clone();
+    // Where each mouth comes to a pavement: before anything is changed, so that two mouths may come to the same one.
+    let mut joined = Vec::new();
+    for &(mouth, out) in &walk.mouths {
+        let (from, out) = (places[mouth], Vec2::from(out));
+        let ends = lines.iter().filter(|l| l.kind == LineKind::Pavement).flat_map(|l| {
+            let (a, b) = (nodes[l.a], nodes[l.b]);
+            let (long, way) = (a.distance(b), (b - a).normalize_or_zero());
+            let straight = (from - a).dot(way);
+            BESIDE.into_iter().map(move |aside| a + way * (straight + aside).clamp(0.0, long))
+        });
+        // Out of the park, and not along its hedge.
+        let mut ends: Vec<(f32, Vec2)> =
+            ends.map(|p| (p.distance(from), p)).filter(|(d, p)| *d < TO_PAVEMENT && (*p - from).dot(out) > d * 0.5).collect();
+        ends.sort_by(|a, b| a.0.total_cmp(&b.0));
+        match ends.iter().find(|(_, p)| free(from, *p)) {
+            Some((_, p)) => joined.push((mouth, *p)),
+            None => ways.retain(|w| w.0 != mouth && w.1 != mouth),
+        }
+    }
+    if joined.is_empty() {
+        return;
+    }
+    let first = nodes.len();
+    nodes.extend(&places);
+    let id = format!("walk:{}:{}", places[0].x, places[0].y);
+    let line = |a: usize, b: usize| Line { a, b, kind: LineKind::Pavement, width: 2.0, id: id.clone() };
+    lines.extend(ways.iter().map(|&(a, b)| line(first + a, first + b)));
+    for (mouth, p) in joined {
+        let corner = nodes[..first]
+            .iter()
+            .position(|n| n.distance(p) < 1.5)
+            .filter(|&n| nodes[n].distance(p) < 0.05 || free(places[mouth], nodes[n]));
+        let on = corner.unwrap_or_else(|| {
+            nodes.push(p);
+            let new = nodes.len() - 1;
+            // The pavement now goes through here.
+            let on = |l: &Line| {
+                let (a, b) = (nodes[l.a], nodes[l.b]);
+                let long = a.distance(b);
+                let along = (p - a).dot((b - a) / long.max(0.01));
+                l.kind == LineKind::Pavement && along > 0.0 && along < long && (a + (b - a) / long * along).distance(p) < 0.01
+            };
+            if let Some(i) = lines.iter().position(on) {
+                let rest = Line { a: new, ..lines[i].clone() };
+                lines[i].b = new;
+                lines.push(rest);
+            }
+            new
+        });
+        lines.push(line(first + mouth, on));
     }
 }
 

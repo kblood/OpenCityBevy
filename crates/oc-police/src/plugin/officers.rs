@@ -58,6 +58,8 @@ const CASE_CUFFS: f64 = 3.0;
 const HEEDS: (f32, f64) = (18.0, 3.0);
 /// So far away the player hears what officers call to somebody else.
 const EARSHOT: f32 = 30.0;
+/// So far from a car on fire they still call to whoever sits in it.
+const CALLS: f32 = 14.0;
 /// Seconds without an answer to `Cuffed` before the police finish it themselves.
 pub const ALONE: f64 = 10.0;
 
@@ -150,6 +152,18 @@ pub fn act(
             walk.face = p.mark.as_ref().map(|m| yaw_of(flat(m.at) - at));
             continue;
         }
+        if let Some(to) = from_fire(p, &town.solids, &outlines, body) {
+            *act = Act::Move;
+            (cop.aside, cop.goal) = (None, None);
+            go(&town.solids, &outlines, body, cop, &mut walk, to, officer::RUN, now, dt, &mut plans);
+            // Whoever is in it is not left to burn without a word.
+            let theirs = p.mark.as_ref().and_then(|m| p.car(m.car?)).is_some_and(|c| c.burns && c.plan.at.distance(at) < CALLS);
+            if stars > 0 && theirs && now >= p.next_shout {
+                p.next_shout = now + SHOUT_GAP;
+                out.order(officer::BURNS);
+            }
+            continue;
+        }
         if !outside {
             *act = Act::Move;
             board(p, &town.solids, &outlines, me, body, cop, &mut walk, &mut out, now, dt, &mut plans, unit);
@@ -189,6 +203,17 @@ pub fn act(
         };
         engage(p, &town.solids, &outlines, me, body, cop, &mut walk, &mut act, &mut out, now, dt, &mut plans, &t);
     }
+}
+
+/// Where to run from a car that burns near by: straight away from it, or as nearly so as there is a way.
+fn from_fire(p: &Police, solids: &Solids, cars: &[Plan], body: &Body) -> Option<Vec2> {
+    let at = flat(body.at);
+    let fire = p.cars.iter().filter(|c| c.burns && c.plan.at.distance(at) < officer::FIRE_RANGE).map(|c| c.plan.at);
+    let fire = fire.min_by(|a, b| a.distance_squared(at).total_cmp(&b.distance_squared(at)))?;
+    let away = yaw_of((at - fire).normalize_or(Vec2::Y));
+    let to = |turn: f32| at + ahead(away + turn) * (officer::FIRE_RANGE + 2.0 - at.distance(fire)).max(3.0);
+    let open = |q: &Vec2| nav::stands(solids, body.at.y, *q, cars) && nav::clear(solids, body.at, *q, cars);
+    Some([0.0, 0.5, -0.5, 1.0, -1.0, 1.5, -1.5].map(to).into_iter().find(open).unwrap_or(to(0.0)))
 }
 
 /// One officer goes to the window of the driver they stopped, or to the driver, and the other waits behind that car at the kerb.
@@ -585,7 +610,7 @@ fn aloud(me: Entity, line: &str, out: &mut Out) {
         "Get on the ground!" => Cue::Ground,
         "Out of the car! Hands where I can see them!" | COME_DOWN => Cue::Hands,
         // To the others, and no recording says it.
-        "Open fire!" => return,
+        "Open fire!" | officer::BURNS => return,
         _ => Cue::Stop,
     };
     out.voice(me, what);
@@ -631,6 +656,7 @@ fn engage(
         driving: t.car.is_some(),
         speed,
         gave_up: t.gave_up,
+        burns: t.ride.and_then(|c| p.car(c)).is_some_and(|c| c.burns),
     };
     let mut plan = cop.brain.think(&sense);
     if t.gave_up && t.car.is_none() && perch::comes_down(body.at, t.at) {

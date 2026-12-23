@@ -49,7 +49,7 @@ fn small_core(
     for m in cars.read() {
         heard.cars.push(m.entity);
         let v = Vehicle { model: m.model.clone(), keeper: m.keeper, shape: 1.0, ..default() };
-        commands.entity(m.entity).insert((Body { at: m.at, yaw: m.yaw, ..default() }, v, Owner(m.owner)));
+        commands.entity(m.entity).insert((Body { at: m.at, yaw: m.yaw, half: Vec3::new(1.0, 0.6, 2.2), ..default() }, v, Owner(m.owner)));
     }
     for m in release.read() {
         heard.released.push((m.entity, m.to));
@@ -162,6 +162,18 @@ impl Game {
     fn meets(&mut self, p: &Person) -> Entity {
         self.go(noon(p) + Vec2::new(1.2, 0.0));
         self.out(p).unwrap_or_else(|| panic!("{} is not there", p.id))
+    }
+    /// All their quests are done, and nothing else.
+    fn owes(&mut self, p: &Person) {
+        let done: Vec<&str> = p.quests.iter().map(|q| q.id).collect();
+        self.offers(&done, None);
+    }
+    /// Asks somebody who stands there for their favour.
+    fn asks_favour(&mut self, p: &Person) {
+        self.press(&[Action::Interact]);
+        let row = self.res::<Menu>().rows.iter().position(|r| r.text == p.favour.text() || r.text == p.favour_lines[0]);
+        (0..row.unwrap_or(0)).for_each(|_| self.press(&[Action::Down]));
+        self.press(&[Action::Accept]);
     }
     fn out(&self, p: &Person) -> Option<Entity> {
         self.res::<Errands>().out.get(p.id).map(|o| o.who)
@@ -396,21 +408,87 @@ fn the_phone_marks_somebody_and_rings_a_friend() {
 fn a_borrowed_boat_is_there_once() {
     let mut game = Game::new();
     let p = PEOPLE.iter().copied().find(|p| matches!(p.favour, Favour::Lend(..))).unwrap();
-    let done: Vec<&str> = p.quests.iter().map(|q| q.id).collect();
-    game.offers(&done, None);
+    game.owes(p);
     game.meets(p);
     for day in 0..2 {
-        game.press(&[Action::Interact]);
-        let row = game.res::<Menu>().rows.iter().position(|r| r.text == p.favour.text() || r.text == p.favour_lines[0]);
-        let row = row.unwrap_or(0);
-        (0..row).for_each(|_| game.press(&[Action::Down]));
-        game.press(&[Action::Accept, Action::Back, Action::Back]);
+        game.asks_favour(p);
+        game.press(&[Action::Back, Action::Back]);
         assert_eq!(game.res::<Heard>().cars.len(), 1, "day {day}");
         game.set::<Clock>().day += 1;
         game.run(0.2);
     }
     let car = game.res::<Heard>().cars[0];
     assert_eq!(game.app.world().get::<Vehicle>(car).map(|v| v.keeper), Some(Keeper::Story), "nobody calls it stolen");
+}
+
+/// The city has a car in every place at this kerb. The player looks at it or not, and gets the red one all the same; only the car
+/// in its place goes, and never before their eyes at once.
+#[test]
+fn a_borrowed_car_gets_its_place_at_a_full_kerb() {
+    let p = people::find("leopoldine").unwrap();
+    let place = loan::Lent::of(p.favour).unwrap().at;
+    let kerb = |game: &mut Game, owner: &'static str| -> Vec<Entity> {
+        let text = include_str!("../../../../assets/economy/parking.txt");
+        let numbers = |l: &str| -> Vec<f32> { l.split_whitespace().map_while(|w| w.parse().ok()).collect() };
+        let near = text.lines().map(numbers).filter(|n| n.len() == 5 && n[3] == 0.0);
+        let mut near: Vec<(Vec2, f32)> = near.map(|n| (Vec2::new(n[0], n[1]) / 100.0, n[2] / 1000.0)).collect();
+        near.retain(|n| n.0.distance(place) < 60.0);
+        near.sort_by(|a, b| a.0.distance(place).total_cmp(&b.0.distance(place)));
+        assert!(near.len() > 5 && near[0].0.distance(place) < 0.1);
+        let car = |(i, &(at, yaw)): (usize, &(Vec2, f32))| {
+            // As long as a pickup, the longest that parks there.
+            let body = Body { at: Vec3::new(at.x, 0.0, at.y), yaw, half: Vec3::new(1.03, 0.77, 2.8), ..default() };
+            let v = Vehicle { model: "harrow_pickup".into(), keeper: Keeper::Civilian, shape: 1.0, ..default() };
+            game.app.world_mut().spawn((body, v, Owner(if i == 0 { owner } else { "economy" }))).id()
+        };
+        near.iter().enumerate().map(car).collect()
+    };
+    let look = |game: &mut Game, towards: f32| {
+        let to = (place - noon(p)).normalize() * towards;
+        game.set::<View>().forward = Vec3::new(to.x, 0.0, to.y);
+    };
+    let there = |game: &Game, cars: &[Entity]| cars.iter().filter(|c| game.exists(**c)).count();
+
+    // Before the eyes of the player it takes a moment.
+    let mut game = Game::new();
+    game.owes(p);
+    let cars = kerb(&mut game, "economy");
+    look(&mut game, 1.0);
+    game.meets(p);
+    assert_eq!(there(&game, &cars), cars.len(), "nothing vanishes while the player looks");
+    game.asks_favour(p);
+    assert_eq!(game.res::<Menu>().note, p.favour_lines[1]);
+    game.run(1.0);
+    assert!(there(&game, &cars) == cars.len() && game.res::<Heard>().cars.is_empty(), "not yet");
+    game.run(3.0);
+    assert!(!game.exists(cars[0]) && there(&game, &cars) == cars.len() - 1, "only the one in its place goes");
+    assert_eq!((game.res::<Heard>().cars.len(), game.res::<Heard>().released.as_slice()), (1, &[(cars[0], OWNER)][..]));
+    let red = *game.app.world().get::<Body>(game.res::<Heard>().cars[0]).unwrap();
+    assert!(flat(red.at).distance(place) < 0.01);
+
+    // Behind the player's back there is room before they ask, and it comes at once.
+    let mut game = Game::new();
+    game.owes(p);
+    let cars = kerb(&mut game, "economy");
+    look(&mut game, -1.0);
+    game.meets(p);
+    game.run(0.6);
+    assert!(!game.exists(cars[0]) && there(&game, &cars) == cars.len() - 1);
+    assert!(game.res::<Heard>().cars.is_empty(), "nobody has asked for it yet");
+    game.asks_favour(p);
+    game.run(0.1);
+    assert_eq!(game.res::<Heard>().cars.len(), 1);
+
+    // What the player has left there is not ours to take away.
+    let mut game = Game::new();
+    game.owes(p);
+    let cars = kerb(&mut game, "core");
+    look(&mut game, -1.0);
+    game.meets(p);
+    game.asks_favour(p);
+    assert!(game.res::<Menu>().note.starts_with("Something stands in its place"), "{}", game.res::<Menu>().note);
+    game.run(5.0);
+    assert!(there(&game, &cars) == cars.len() && game.res::<Heard>().cars.is_empty());
 }
 
 #[test]

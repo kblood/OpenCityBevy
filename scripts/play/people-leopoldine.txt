@@ -36,10 +36,27 @@ wait 2
 out
 state
 # The driving school on her street, once she has the pupils and not the wheel. Another mission is only begun for the choice to count.
-mission deep-end keys/wheel
+mission deep-end lesson-one the-milk-round-record keys keys/wheel
 wait 1
 place 280 -302 20
 wait 3
 face 284 1.5 -296 1
 shot leopoldine-school
+state
+# All her errands done: she lends the red one, which stands ready at the kerb even when the city had parked a car there.
+stars 0
+place 261.6 -297.5 90
+wait 1
+reads 10 talk to leopoldine
+tap e
+wait 0.5
+choose take the red one
+wait 5
+place 248.4 -296.2 180
+wait 2
+shot leopoldine-red-one
+board skarv_gt 40
+state
+drive 330 -301.7 10 to 60
+shot leopoldine-lent
 state

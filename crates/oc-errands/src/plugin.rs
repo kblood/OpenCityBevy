@@ -5,6 +5,7 @@
 //! body at once, and only those cost something every frame. Boxes are sent when they change, never while they stand.
 
 mod cast;
+mod loan;
 mod menus;
 #[cfg(test)]
 mod tests;
@@ -42,7 +43,10 @@ impl Plugin for ErrandsPlugin {
             .init_resource::<PhoneRow>()
             .init_resource::<Errands>();
         let town = resource_exists::<Town>;
-        app.add_systems(Update, (cast::come_and_go, cast::keep, menus::talking, menus::phone).chain().in_set(Phase::Think).run_if(town));
+        app.add_systems(
+            Update,
+            (cast::come_and_go, cast::keep, menus::talking, menus::phone, loan::stands_ready).chain().in_set(Phase::Think).run_if(town),
+        );
         app.add_systems(Update, (missions, cast::harm, saves).chain().in_set(Phase::React).run_if(town));
         app.add_systems(Update, look_back.in_set(Phase::Show));
     }
@@ -68,6 +72,12 @@ pub struct Errands {
     fallen: Option<(&'static Person, String, bool, f64)>,
     /// Somebody's thing that the player has borrowed.
     loan: Option<Entity>,
+    /// What they asked for, and when: it comes once its place is free.
+    coming: Option<(loan::Lent, f64)>,
+    /// The city's parked cars that core was asked to hand over, to be taken away.
+    giving_way: Vec<Entity>,
+    /// When to look for the next of those.
+    room: f64,
     turn: usize,
 }
 pub(crate) struct Open {
@@ -181,9 +191,9 @@ fn saves(
         for out in errands.out.values().chain(errands.extras.values()).filter(|o| o.lent.is_none()) {
             commands.entity(out.who).try_despawn();
         }
-        let built = std::mem::take(&mut errands.built);
+        let (built, giving_way) = (std::mem::take(&mut errands.built), std::mem::take(&mut errands.giving_way));
         let ledger = Ledger::load(parts.0.get(OWNER));
-        *errands = Errands { ledger, built, loan: errands.loan, ..Errands::default() };
+        *errands = Errands { ledger, built, giving_way, loan: errands.loan, ..Errands::default() };
     }
     if saving.read().count() > 0 {
         parts.0.insert(OWNER.into(), errands.ledger.save());

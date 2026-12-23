@@ -1,0 +1,242 @@
+# The bodies of the cars from near: round corners, lamps that go round a fold, and the arches over the wheels. Then the view from the
+# seat, the workshop's wing and plates, a car after a hard crash, and the army's vehicles at their depot in their own green.
+# Two minutes. docs/LOOK-REVIEW.md, "In other lanes' code".
+#   node scripts/smoke.mjs --play scripts/play/car-bodies.txt --limit 200 --out test-results/car-bodies
+wait 2
+tap backspace 3
+title off
+guard
+lines off
+size 2
+quality 2
+weather clear
+hour 13
+place -738.6 -8 90
+wait 3
+tap z
+reads 3 WIDE VIEW
+tap z
+reads 3 FIRST PERSON
+face -735 0.6 -7.2 1.5
+
+# ---- one corner of each, as near as somebody who walks past it
+set car -734.4 -7 235 skarv_gt
+wait 0.5
+shot 01-skarv-gt-front
+sweep
+wait 0.2
+
+set car -734.4 -7 20 skarv_gt
+wait 0.5
+shot 02-skarv-gt-rear
+sweep
+wait 0.2
+
+set car -734.4 -7 235 linden_saloon
+wait 0.5
+shot 03-linden-saloon-front
+sweep
+wait 0.2
+
+set car -734.4 -7 20 linden_saloon
+wait 0.5
+shot 04-linden-saloon-rear
+sweep
+wait 0.2
+
+set car -734.4 -7 235 vireo_coupe
+wait 0.5
+shot 05-vireo-coupe-front
+sweep
+wait 0.2
+
+set car -734.4 -7 20 vireo_coupe
+wait 0.5
+shot 06-vireo-coupe-rear
+sweep
+wait 0.2
+
+set car -734.4 -7 235 mote_hatch
+wait 0.5
+shot 07-mote-hatch-front
+sweep
+wait 0.2
+
+set car -734.4 -7 235 halden_suv
+wait 0.5
+shot 08-halden-suv-front
+sweep
+wait 0.2
+
+set car -734.4 -7 235 police_saloon
+wait 0.5
+shot 09-police-saloon-front
+sweep
+wait 0.2
+
+set car -734.4 -7 235 city_taxi
+wait 0.5
+shot 10-city-taxi-front
+sweep
+wait 0.2
+
+set car -734.4 -7 235 ambulance_van
+wait 0.5
+shot 11-ambulance-front
+sweep
+wait 0.2
+
+# ---- the arches of the long ones, from the side
+face -731 0.7 -8 0.8
+set car -731.6 -8 335 fire_engine
+wait 0.5
+shot 12-fire-engine
+sweep
+wait 0.2
+
+set car -731.6 -8 335 tow_truck
+wait 0.5
+shot 13-tow-truck
+sweep
+wait 0.2
+
+set car -730.6 -8 350 city_bus
+wait 0.5
+shot 14-city-bus
+sweep
+wait 0.2
+
+set car -731.6 -8 335 dray_box
+wait 0.5
+shot 15-dray-box
+sweep
+wait 0.2
+
+set car -731.6 -8 335 tarn_offroad
+wait 0.5
+shot 16-tarn-offroad
+sweep
+wait 0.2
+
+# ---- at the wheel: ahead, and to the side over the wing
+place -738.6 -8 90
+set car -734.4 -8 90 skarv_gt
+wait 0.3
+board skarv_gt 20
+stars 0
+tap z
+reads 3 WIDE VIEW
+tap z
+reads 3 OVER THE BONNET
+tap z
+reads 3 FIRST PERSON
+wait 1
+shot 17-seat-skarv
+swing 0.9 0.15
+wait 0.3
+shot 18-seat-skarv-side
+swing -0.9 -0.15
+out
+wait 0.3
+sweep
+wait 0.3
+
+place -738.6 -8 90
+set car -734.4 -8 90 mote_hatch
+wait 0.3
+board mote_hatch 20
+stars 0
+wait 1
+shot 19-seat-mote
+swing 0.9 0.15
+wait 0.3
+shot 20-seat-mote-side
+swing -0.9 -0.15
+out
+wait 0.3
+sweep
+wait 0.3
+
+place -738.6 -8 90
+set car -734.4 -8 90 linden_saloon
+wait 0.3
+board linden_saloon 20
+stars 0
+wait 1
+shot 21-seat-linden
+swing 0.9 0.15
+wait 0.3
+shot 22-seat-linden-side
+swing -0.9 -0.15
+
+# ---- the workshop's wing and plates on the Linden, whose ends have a new shape
+cash 3000
+stars 0
+park 220.72 122.6 90
+wait 1.5
+reads 5 Tuning
+choose tuning
+reads 3 Engine
+choose spoiler
+choose big wing
+wait 1
+shot 23-wing
+tap enter
+reads 3 Fitted
+tap backspace
+choose number plates
+tap left
+wait 1.5
+shot 24-plate
+choose make
+tap enter
+reads 3 Fitted
+tap backspace
+# Half round the car.
+tap left 6
+wait 1.5
+shot 25-front
+tap backspace 4
+
+# ---- into a wall: dents, doors, bonnet and glass
+stars 0
+park 45 252.7 -90
+wait 1
+ram -40 252.7 3
+wait 0.5
+hold s 1.6
+hold space 0.5
+out
+stars 0
+near linden_saloon 4
+wait 0.8
+shot 26-dented
+beside left linden_saloon
+wait 0.6
+shot 27-dented-left
+beside back linden_saloon
+wait 0.6
+tap e
+wait 0.8
+shot 28-boot
+state
+
+# ---- the army at its depot, from the road and from near: green, as it always was
+stars 0
+hour 14
+place 6 330 180
+wait 2
+place 6 590 40
+wait 1
+place 56 601 70
+wait 1
+near army_truck 10 parked
+wait 1
+shot 29-army-truck
+near army_scout 9 parked
+wait 1
+shot 30-army-scout
+near army_tracked 10 parked
+wait 1
+shot 31-army-tracked
+state

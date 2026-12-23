@@ -79,8 +79,32 @@ impl Lot {
         };
         [self.x + u, self.z + v]
     }
+    /// How far a place lies to the right of the middle of the front, where the gate is, and how far before the front.
+    pub fn before(&self, [x, z]: [f32; 2]) -> [f32; 2] {
+        let (x, z) = (x - self.x, z - self.z);
+        let [u, v] = match self.turn % 4 {
+            0 => [x, z],
+            1 => [-z, x],
+            2 => [-x, -z],
+            _ => [z, -x],
+        };
+        [u, -v - self.deep / 2.0]
+    }
     fn yaw(&self) -> f32 {
         self.turn as f32 * FRAC_PI_2
+    }
+    /// How far the paved place in the middle of a park goes.
+    fn place(&self) -> f32 {
+        ((self.wide / 2.0).min(self.deep / 2.0) * 0.38).min(5.0)
+    }
+    /// Half a court: half its width, and from where to where it goes back.
+    fn half_court(&self) -> [f32; 3] {
+        let v = self.deep / 2.0;
+        [(self.wide / 2.0 - 1.4).min(6.0), -v + 4.0, (-v + 16.0).min(v - 2.0)]
+    }
+    /// How far back from its middle the lanes of a car park are, the one at the way in first.
+    pub fn lanes(&self) -> Vec<f32> {
+        if rows(self).len() > 2 { vec![-8.0, 8.0] } else { vec![0.0] }
     }
     /// The bays of a car park: the middle of each, and which way its car looks.
     pub fn bays(&self) -> Vec<([f32; 2], f32)> {
@@ -102,6 +126,103 @@ pub fn lots() -> Vec<Lot> {
         Some(Lot { kind, x, z, wide, deep, turn: turn as u8, drive })
     };
     include_str!("lots.txt").lines().filter(|l| !l.starts_with('#')).filter_map(line).collect()
+}
+
+/// The ways on foot through a lot, for whoever leads people through the city.
+#[derive(Clone, Debug)]
+pub struct Walk {
+    pub kind: Kind,
+    /// Places on it, the way out at a mouth last of all.
+    pub places: Vec<[f32; 2]>,
+    /// Which of them a straight way joins.
+    pub ways: Vec<(usize, usize)>,
+    /// The places at its edge, from where a pavement may be near, and the way out there.
+    pub mouths: Vec<(usize, [f32; 2])>,
+}
+
+/// The paths of the parks, woods and gardens, and the lanes of the car parks that have a way in from the street.
+pub fn walks() -> Vec<Walk> {
+    lots().iter().filter_map(walk).collect()
+}
+
+fn walk(lot: &Lot) -> Option<Walk> {
+    let (u, v) = (lot.wide / 2.0, lot.deep / 2.0);
+    let mut pen = Pen::new(lot);
+    let (front, back, left, right) = ([0.0, -1.0], [0.0, 1.0], [-1.0, 0.0], [1.0, 0.0]);
+    // Places and mouths in the lot's own frame.
+    let (places, ways, mouths) = match lot.kind {
+        Park => {
+            // Round whatever stands in the middle, on the paved square.
+            let (cross, r) = (pen.cross(), lot.place());
+            let round = [[cross, -r], [cross + r, 0.0], [cross, r], [cross - r, 0.0]];
+            let ends = [[cross, -v], [u, 0.0], [cross, v], [-u, 0.0]];
+            let ways = vec![(0, 1), (1, 2), (2, 3), (3, 0), (0, 4), (1, 5), (2, 6), (3, 7)];
+            ([round, ends].concat(), ways, vec![(4, front), (5, right), (6, back), (7, left)])
+        }
+        Grove => {
+            let way = pen.cross();
+            // With a wood as small as this one also comes in from the front.
+            let ways = vec![(0, 1), (1, 2), (1, 3)];
+            (vec![[-u, way], [0.0, way], [u, way], [0.0, -v]], ways, vec![(0, left), (2, right), (3, front)])
+        }
+        Garden => (vec![[0.0, -v], [0.0, 0.0], [0.0, v]], vec![(0, 1), (1, 2)], vec![(0, front), (2, back)]),
+        Cars if lot.drive > 0.0 => {
+            let lanes = lot.lanes();
+            let end = u - if lanes.len() > 1 { 3.9 } else { 2.0 };
+            let mut places = vec![[0.0, -v]];
+            for lane in &lanes {
+                places.extend([[-end, *lane], [0.0, *lane], [end, *lane]]);
+            }
+            let mut ways = vec![(0, 2), (1, 2), (2, 3)];
+            if lanes.len() > 1 {
+                ways.extend([(4, 5), (5, 6), (1, 4), (3, 6)]);
+            }
+            (places, ways, vec![(0, front)])
+        }
+        _ => return None,
+    };
+    let way = |[a, b]: [f32; 2]| {
+        let ([x0, z0], [x1, z1]) = (lot.at(0.0, 0.0), lot.at(a, b));
+        [x1 - x0, z1 - z0]
+    };
+    Some(Walk {
+        kind: lot.kind,
+        places: places.into_iter().map(|[a, b]| lot.at(a, b)).collect(),
+        ways,
+        mouths: mouths.into_iter().map(|(i, out)| (i, way(out))).collect(),
+    })
+}
+
+/// A court, for whoever leads people to play on it.
+#[derive(Clone, Copy, Debug)]
+pub struct Court {
+    pub lot: Lot,
+    /// The middle of the net or of the pitch; where there is a hoop, the ground under its ring.
+    pub at: [f32; 2],
+    /// Along the court; where there is a hoop, to its board.
+    pub ahead: [f32; 2],
+    /// The gap in the fence, and a place outside it.
+    pub door: [f32; 2],
+    pub gate: [f32; 2],
+}
+
+/// The courts for tennis, football and basketball.
+pub fn courts() -> Vec<Court> {
+    lots().iter().filter_map(court).collect()
+}
+
+fn court(lot: &Lot) -> Option<Court> {
+    let front = -lot.deep / 2.0;
+    let (at, along, door) = match lot.kind {
+        Tennis => ([0.0, 0.0], true, -4.0),
+        Five => ([0.0, 0.0], true, -6.0),
+        Hoops => ([12.42, 0.0], true, 0.0),
+        HalfCourt => ([0.0, lot.half_court()[2] - 1.05], false, 0.0),
+        _ => return None,
+    };
+    let ([x, z], [x1, z1]) = (lot.at(0.0, 0.0), if along { lot.at(1.0, 0.0) } else { lot.at(0.0, 1.0) });
+    let (door, gate) = (lot.at(door, front + 0.4), lot.at(door, front - 1.5));
+    Some(Court { lot: *lot, at: lot.at(at[0], at[1]), ahead: [x1 - x, z1 - z], door, gate })
 }
 
 /// Puts everything into the tiles.
@@ -135,7 +256,7 @@ const BAY_LONG: f32 = 5.0;
 /// park in the city are 5.6 m, and stand a little askew.
 const OUTER: f32 = 3.6;
 const INNER: f32 = 3.1;
-const GATE: f32 = 6.0;
+pub const GATE: f32 = 6.0;
 
 /// A stretch of bays beside each other: their middle line, from where to where, and the way their cars look.
 struct Row {
@@ -185,6 +306,16 @@ struct Pen {
 }
 
 impl Pen {
+    fn new(lot: &Lot) -> Pen {
+        let dice = (lot.x * 4.0) as i32 as u32 ^ ((lot.z * 4.0) as i32 as u32).rotate_left(16);
+        let (boxes, flats, trees, props, lamps) = Default::default();
+        Pen { lot: *lot, dice, boxes, flats, trees, props, lamps }
+    }
+    /// How far beside the middle the path of a park or a wood runs. The first throw of the dice, so that [`walk`] knows it too.
+    fn cross(&mut self) -> f32 {
+        if self.lot.kind == Grove { self.between(-0.3, 0.3) * self.lot.deep / 2.0 } else { self.between(-0.25, 0.25) * self.lot.wide / 2.0 }
+    }
+
     fn roll(&mut self) -> f32 {
         self.dice = self.dice.wrapping_add(0x9E37_79B9);
         let mut h = self.dice;
@@ -447,12 +578,12 @@ impl Pen {
     fn park(&mut self) {
         let (u, v) = (self.lot.wide / 2.0, self.lot.deep / 2.0);
         self.surface(GRASS, 1);
-        let cross = self.between(-0.25, 0.25) * u;
+        let cross = self.cross();
         let half = 1.2;
         self.floor([-u, -half, u, half], UPON, PATH, 1);
         self.floor([cross - half, -v, cross + half, -half], UPON, PATH, 1);
         self.floor([cross - half, half, cross + half, v], UPON, PATH, 1);
-        let place = (u.min(v) * 0.38).min(5.0);
+        let place = self.lot.place();
         for (v0, v1) in [(-place, -half), (half, place)] {
             self.floor([cross - place, v0, cross - half, v1], UPON, PATH, 1);
             self.floor([cross + half, v0, cross + place, v1], UPON, PATH, 1);
@@ -510,7 +641,7 @@ impl Pen {
     fn grove(&mut self) {
         let (u, v) = (self.lot.wide / 2.0, self.lot.deep / 2.0);
         self.surface(GRASS, 1);
-        let way = self.between(-0.3, 0.3) * v;
+        let way = self.cross();
         self.floor([-u, way - 0.8, u, way + 0.8], UPON, 0x94896f, 1);
         self.wood(4.8, 0.8, 1.2, |_, b| (b - way).abs() > 1.6);
         for _ in 0..((u * v / 45.0) as usize).clamp(2, 7) {
@@ -542,7 +673,7 @@ impl Pen {
         let (u, v) = (self.lot.wide / 2.0, self.lot.deep / 2.0);
         let ground = self.pick(&[0x7b5a4a, 0x4c6b78, 0x5b7058]);
         self.surface(GRASS, 1);
-        let (half, from, to) = ((u - 1.4).min(6.0), -v + 4.0, (-v + 16.0).min(v - 2.0));
+        let [half, from, to] = self.lot.half_court();
         self.floor([-half, from, half, to], UPON, ground, 1);
         let line = |p: &mut Pen, r: [f32; 4]| p.floor(r, UPON, WHITE, 0);
         for s in [-2.45, 2.37] {
@@ -1003,9 +1134,7 @@ impl Pen {
 }
 
 fn build(lot: &Lot) -> Pen {
-    let dice = (lot.x * 4.0) as i32 as u32 ^ ((lot.z * 4.0) as i32 as u32).rotate_left(16);
-    let (boxes, flats, trees, props, lamps) = Default::default();
-    let mut p = Pen { lot: *lot, dice, boxes, flats, trees, props, lamps };
+    let mut p = Pen::new(lot);
     match lot.kind {
         Cars => p.cars(),
         Park => p.park(),
@@ -1081,6 +1210,15 @@ mod tests {
     /// The longest and widest car that parks, 1.95 by 5.6 m, 0.12 m aside and 0.05 askew as `oc_economy::parking::plan` may put it,
     /// stands in every bay and touches nothing.
     #[test]
+    fn one_knows_what_lies_before_a_gate() {
+        for turn in 0..4 {
+            let lot = Lot { kind: Cars, x: 241.0, z: 219.0, wide: 38.0, deep: 33.0, turn, drive: 0.8 };
+            let [aside, out] = lot.before(lot.at(2.5, -16.5 - 5.0));
+            assert!((aside - 2.5).abs() < 1e-3 && (out - 5.0).abs() < 1e-3, "{turn}: {aside} {out}");
+        }
+    }
+
+    #[test]
     fn cars_fit_their_bays() {
         for lot in lots().into_iter().filter(|l| l.kind == Cars) {
             let (p, bays) = (build(&lot), lot.bays());
@@ -1102,6 +1240,38 @@ mod tests {
                     assert!((off(other[0], other[1]) - 2.0 * half).max_element() > 0.0, "{lot:?}: {at:?} and {other:?}");
                 }
             }
+        }
+    }
+
+    /// Whoever keeps to the middle of a path meets nothing, but for the trees and stones of a wood.
+    #[test]
+    fn the_ways_on_foot_are_free() {
+        let mut kinds = Vec::new();
+        for lot in lots() {
+            let Some(walk) = walk(&lot) else { continue };
+            kinds.push(lot.kind);
+            let ([x0, z0, x1, z1], p) = (lot.rect(), build(&lot));
+            assert!(walk.places.iter().all(|[x, z]| (x0 - 0.01..x1 + 0.01).contains(x) && (z0 - 0.01..z1 + 0.01).contains(z)), "{lot:?}");
+            for (mouth, out) in &walk.mouths {
+                let [x, z] = [0, 1].map(|i| walk.places[*mouth][i] + out[i]);
+                assert!(x < x0 || x > x1 || z < z0 || z > z1, "{lot:?}: the way out leads in");
+                assert!(walk.ways.iter().any(|w| w.0 == *mouth || w.1 == *mouth), "{lot:?}");
+            }
+            for &(a, b) in walk.ways.iter().filter(|_| lot.kind != Grove) {
+                let (a, b) = (Vec2::from(walk.places[a]), Vec2::from(walk.places[b]));
+                for at in (0..=40).map(|i| a.lerp(b, i as f32 / 40.0)) {
+                    let boxes = p.boxes.iter().filter(|b| b.0.flags & SOLID != 0 && b.0.centre[1] - b.0.size[1] / 2.0 < 1.8);
+                    let boxes = boxes.map(|(b, _)| (Vec2::new(b.centre[0], b.centre[2]), Vec2::new(b.size[0], b.size[2]) / 2.0, b.yaw));
+                    let posts = p.trees.iter().map(|t| (t.x, t.z)).chain(p.lamps.iter().map(|t| (t.x, t.z)));
+                    for (middle, half, yaw) in boxes.chain(posts.map(|(x, z)| (Vec2::new(x, z), Vec2::splat(0.17), 0.0))) {
+                        let to = Vec2::from_angle(yaw).rotate(at - middle).abs() - half;
+                        assert!(to.max(Vec2::ZERO).length() > 0.3, "{lot:?}: at {at} one stands in what is at {middle}");
+                    }
+                }
+            }
+        }
+        for kind in [Park, Grove, Garden, Cars] {
+            assert!(kinds.iter().filter(|k| **k == kind).count() > 5, "{kind:?}");
         }
     }
 

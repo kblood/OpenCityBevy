@@ -1,7 +1,7 @@
 //! What people do with themselves at their places, in their own frame: from the point between their feet, x to their left, y up,
 //! z ahead, for a body of ordinary size. The figures system draws it; without it they just stand there.
 
-use crate::places::Does;
+use crate::{games::Game, places::Does};
 use glam::{Quat, Vec3, vec3};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
@@ -38,6 +38,11 @@ pub enum Gear {
     Guitar,
     Board,
     Ball,
+    /// For the games on the courts of the city.
+    Racket,
+    TennisBall,
+    Football,
+    Basketball,
     /// The turning part of the big wheel, and one of its cabins.
     Rim,
     Cabin,
@@ -78,6 +83,30 @@ pub const DECK: f32 = 0.11;
 pub fn reaching(arms: f32) -> Posture {
     let up = 1.1 + 0.95 * arms;
     standing(apart(0.34), [vec3(0.14, up, 0.3 - 0.08 * arms), vec3(-0.14, up, 0.3 - 0.08 * arms)], 0.05)
+}
+
+/// Between two strokes of tennis: both hands at the racket.
+pub fn ready() -> Posture {
+    standing(apart(0.42), [vec3(0.10, 1.05, 0.35), vec3(-0.10, 1.0, 0.32)], 0.12)
+}
+/// A stroke, from -1 far back over 0, where the racket meets the ball, to 1 on the other side.
+pub fn swinging(p: f32) -> Posture {
+    let (back, meets, over) = (vec3(-0.55, 1.0, -0.2), vec3(-0.5, 0.95, 0.4), vec3(0.25, 1.35, 0.4));
+    let right = if p < 0.0 { meets.lerp(back, -p) } else { meets.lerp(over, p) };
+    standing([vec3(0.22, 0.0, 0.16), vec3(-0.18, 0.0, -0.12)], [vec3(0.36, 1.12, 0.3), right], 0.08)
+}
+/// The right leg plays a ball on the ground, from -1 far back over 0 at the ball to 1 ahead.
+pub fn kicking(p: f32) -> Posture {
+    let foot = vec3(-0.10, 0.04 + 0.10 * p.abs(), 0.24 + 0.26 * p);
+    standing([vec3(0.12, 0.0, 0.0), foot], [vec3(0.42, 1.08, 0.16 + 0.1 * p), vec3(-0.42, 1.08, -0.02 - 0.1 * p)], 0.10)
+}
+/// A ball in both hands: how high its middle is, and how far before them.
+pub fn holding(high: f32, far: f32) -> Posture {
+    standing(apart(0.32), [vec3(0.12, high, far - 0.02), vec3(-0.12, high, far - 0.02)], 0.05)
+}
+/// The right hand sends the ball to the ground and meets it again.
+pub fn dribbling(high: f32) -> Posture {
+    standing(apart(0.36), [vec3(0.36, 1.02, 0.18), vec3(-0.20, high.max(0.78) + 0.12, 0.34)], 0.16)
 }
 
 /// The strokes of a broom: the hands stay together on the pole, its foot swings from side to side.
@@ -193,6 +222,12 @@ pub fn tool(does: Does, p: &Posture) -> Option<(Gear, Vec3, Quat)> {
         Does::Sing => Some((Gear::Mike, left, Quat::from_rotation_x(-0.5))),
         Does::Paint => Some((Gear::Brush, right, Quat::IDENTITY)),
         Does::Strum => Some((Gear::Guitar, vec3(-0.06, 1.02, 0.19), Quat::from_rotation_z(0.32))),
+        // Out to the side where the ball is met, and round with the arm.
+        Does::Play { on, .. } if on.game == Game::Tennis => {
+            let round = right.z.atan2(right.x + 0.2) + 0.93;
+            let along = vec3(round.cos(), 0.2, round.sin()).normalize();
+            Some((Gear::Racket, right, Quat::from_rotation_arc(Vec3::NEG_Y, along)))
+        }
         Does::Skate { .. } => Some((Gear::Board, Vec3::ZERO, Quat::IDENTITY)),
         _ => None,
     }

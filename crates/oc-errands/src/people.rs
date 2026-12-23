@@ -140,7 +140,8 @@ pub enum Favour {
     Rebate(i64),
     /// Something to wear, already in the wardrobe.
     Clothes(&'static str),
-    /// To drive, sail or fly for a while: the model, its paint, and where it stands.
+    /// To drive, sail or fly for a while: the model, its paint, and where it stands. A car stands in one of the city's own places at a
+    /// kerb: there it fits between the parked ones.
     Lend(&'static str, u32, [f32; 2], f32),
     /// The police lose interest: at most two stars, and nobody watching.
     Calm,

@@ -271,7 +271,8 @@ mod tests {
             let (_, bounds) = mesh(&set.parts);
             assert!(bounds.half_extents.min_element() > 0.1 && bounds.half_extents.is_finite(), "{}", set.key);
         }
-        for thing in [Gear::Broom, Gear::Hoe, Gear::Hammer, Gear::Mike, Gear::Brush, Gear::Guitar, Gear::Board, Gear::Ball] {
+        use Gear::*;
+        for thing in [Broom, Hoe, Hammer, Mike, Brush, Guitar, Board, Ball, Racket, TennisBall, Football, Basketball] {
             let (_, bounds) = mesh(&gear(thing));
             assert!(bounds.half_extents.max_element() < 1.0, "{thing:?}");
         }

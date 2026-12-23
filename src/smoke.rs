@@ -335,6 +335,8 @@ pub struct Smoke {
     stuck: f32,
     /// Seconds behind a light or a car.
     waited: f32,
+    /// Who or what the driver first had to slow down for on this stretch.
+    slowed: Option<String>,
     /// Cars that stood too long with somebody at the wheel, and count as parked.
     parked: Vec<Entity>,
     round: Round,
@@ -737,7 +739,7 @@ fn hands(
                     && seats.get(v.entity).is_ok_and(|(v, motion, _)| v.seats[0].is_some() || *motion == oc_contract::Motion::Guided),
             };
             if first {
-                (smoke.round, smoke.waited) = (Round::default(), 0.0);
+                (smoke.round, smoke.waited, smoke.slowed) = (Round::default(), 0.0, None);
             }
             let (mut waits, mut backs) = (None, false);
             if let Some(i) = game.driving {
@@ -753,6 +755,9 @@ fn hands(
                 let (aim, pace, back) = smoke.round.step(&me, to, &others, smoke.stuck, dt);
                 backs = back;
                 waits = must_wait(&me, &others, &signals).filter(|_| !back);
+                if smoke.slowed.is_none() {
+                    smoke.slowed.clone_from(&waits);
+                }
                 if !back {
                     steer(&mut out, aim);
                 }
@@ -768,8 +773,11 @@ fn hands(
             if flat(p).distance(to) < 4.5 + speed.abs() * 0.12 {
                 smoke.waypoint += 1;
                 if smoke.waypoint == through.len() {
-                    let peak = smoke.peak;
-                    smoke.check("drive", game.driving.is_some() && peak > limit * 0.55, format!("top {peak:.1} m/s to {to}"));
+                    // Behind somebody who drives slowly, or before a light, nobody gets up to speed.
+                    let (peak, slowed) = (smoke.peak, smoke.slowed.take());
+                    let enough = limit * if slowed.is_some() { 0.25 } else { 0.55 };
+                    let why = slowed.map_or(String::new(), |w| format!(", slowed down by {w}"));
+                    smoke.check("drive", game.driving.is_some() && peak > enough, format!("top {peak:.1} m/s to {to}{why}"));
                     done = true;
                 }
             } else if t > DRIVE_SECONDS || smoke.stuck > 4.0 || smoke.waited > WAIT_SECONDS {
@@ -1068,6 +1076,7 @@ impl Plugin for SmokePlugin {
                 waypoint: 0,
                 stuck: 0.0,
                 waited: 0.0,
+                slowed: None,
                 parked: Vec::new(),
                 round: Round::default(),
                 checks: Vec::new(),

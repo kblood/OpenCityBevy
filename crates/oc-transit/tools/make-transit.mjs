@@ -9,6 +9,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { between } from '../../../tools/lib/arch.mjs';
 import { encodePng } from '../../../tools/lib/png.mjs';
 import { code, REGION, SIZE, Skin } from '../../../tools/lib/skin.mjs';
 
@@ -84,12 +85,12 @@ const BUS = {
       }
       m.box(sign > 0 ? [X, 2.0, 5.86] : [-X - 0.16, 2.0, 5.86], sign > 0 ? [X + 0.16, 2.4, 5.94] : [-X, 2.4, 5.94], 'black');
     };
-    side(1); side(-1);
+    side(1); side(-1); for (const z of AXLES) between(m, RADIUS, z, X, [z - 0.62, z + 0.62], 0.28, 1.02);
     // Front: a low panel, one wide screen with a post in the middle, and the box of the line display. The back has a high window.
     m.box([-X, 0.28, 5.9], [X, 1.06, 6], { '-z': 'frame', '+y': 'frame', '-y': 'steel', '+x': 'frame', '-x': 'frame' }); m.box([-X, 2.36, 5.72], [X, TOP, 6], { '-z': 'lining', '-y': 'frame', '+y': 'frame' }); m.box([-0.04, 1.06, 5.93], [0.04, 2.36, 5.98], 'frame', '+y -y');
     for (const x of [-1.24, 1.17]) m.box([x, 1.06, 5.9], [x + 0.07, 2.36, 5.98], 'frame', '+y -y');
     m.box([-X, 0.28, -6], [X, 1.52, -5.9], { '+z': 'lining', '+y': 'frame', '-y': 'steel', '+x': 'frame', '-x': 'frame' }); m.box([-X, 2.36, -6], [X, TOP, -5.9], { '+z': 'lining', '-y': 'frame', '+y': 'frame' }); for (const x of [-X, 1.1]) m.box([x, 1.52, -6], [x + 0.175, 2.36, -5.9], 'frame', '+y -y');
-    m.box([-1.2, 0.3, 5.98], [1.2, 0.5, 6.0], 'steel', '-z'); m.box([-1.2, 0.3, -6.0], [1.2, 0.5, -5.98], 'steel', '+z');
+    m.box([-1.2, 0.3, 5.98], [1.2, 0.5, 6.02], 'steel', '-z'); m.box([-1.2, 0.3, -6.02], [1.2, 0.5, -5.98], 'steel', '+z');
     // Roof with a cooling pod, and two rows of lamps under it.
     m.box([-1.235, TOP - 0.02, -5.96], [1.235, 2.98, 5.96], { '-y': 'lining' }); m.box([-0.8, 2.98, -4.6], [0.8, 3.1, -1.6], undefined, '-y'); m.box([-0.7, 2.98, 1.2], [0.7, 3.06, 2.4], 'dark', '-y');
     for (const x of [-0.72, 0.62]) for (const [a, b] of [[-5.4, -2.0], [-1.6, 1.8], [2.2, 4.0]]) m.box([x, 2.84, a], [x + 0.1, 2.87, b], 'head', '+y');

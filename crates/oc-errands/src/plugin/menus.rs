@@ -1,6 +1,6 @@
 //! The talk and the phone's page: the keys and the menu are the player's, the words come from the rules.
 
-use super::*;
+use super::{loan::Lent, *};
 use crate::{
     life::Deed,
     people::Favour,
@@ -18,7 +18,7 @@ const APART: f32 = 4.0;
 /// The player stands.
 const STANDS: f32 = 0.9;
 type Hero<'a> = (Entity, &'a Body, Has<Seated>, Has<Dead>, &'a mut Health);
-type Craft<'a> = (Entity, &'a Body, &'a Vehicle, &'a Owner, Has<OffRoad>);
+pub(super) type Craft<'a> = (Entity, &'a Body, &'a Vehicle, &'a Owner, Has<OffRoad>);
 /// The nearest car that a friend can mend.
 const HEARS: f32 = 9.0;
 
@@ -148,7 +148,7 @@ pub(super) fn talking(
             return desk.close();
         }
         Come::Does(favour, place) => {
-            let done = does(g, p, favour, place, (me, &mut health), hours(&clock), &crafts, &mut commands, &mut tell);
+            let done = does(g, p, favour, place, (me, &mut health), &clock, &crafts, &mut commands, &mut tell);
             match done {
                 Ok(true) => return desk.close(),
                 Ok(false) => {}
@@ -168,12 +168,12 @@ fn does(
     favour: Favour,
     place: Option<usize>,
     (me, health): (Entity, &mut Health),
-    now: f64,
+    clock: &Clock,
     crafts: &Query<Craft, Without<Player>>,
     commands: &mut Commands,
     tell: &mut Tell,
 ) -> Result<bool, &'static str> {
-    let mut over = false;
+    let (mut over, now) = (false, hours(clock));
     match favour {
         Favour::Breath | Favour::Rebate(_) | Favour::Clothes(_) => return Ok(false),
         Favour::Calm => _ = tell.favour.write(Favoured::Calm),
@@ -192,30 +192,10 @@ fn does(
             tell.notice(*name);
             over = true;
         }
-        Favour::Lend(model, paint, [x, z], yaw) => {
-            let spot = Vec2::new(x, z);
-            if let Some((e, body, v, owner, _)) = g.loan.and_then(|e| crafts.get(e).ok()) {
-                if owner.0 != OWNER || v.seats.iter().any(Option::is_some) || flat(body.at).distance(spot) < 12.0 {
-                    return Err("But you have it already. Look where you left it.");
-                }
-                commands.entity(e).try_despawn();
-            } else if crafts.iter().any(|(_, b, ..)| flat(b.at).distance(spot) < 4.0) {
-                return Err("Something stands in its place. Move that first.");
-            }
-            let entity = commands.spawn_empty().id();
-            let at = Vec3::new(x, 0.2, z);
-            tell.car.write(MakeCar {
-                entity,
-                owner: OWNER,
-                model: model.into(),
-                paint,
-                keeper: Keeper::Story,
-                at,
-                yaw,
-                motion: Motion::Free,
-            });
-            tell.mark.write(MarkMap(spot));
-            g.loan = Some(entity);
+        Favour::Lend(..) => {
+            let Some(lent) = Lent::of(favour) else { return Ok(false) };
+            loan::lend(g, lent, clock.seconds, crafts, commands)?;
+            tell.mark.write(MarkMap(lent.at));
         }
     }
     g.ledger.of(p).used = life::day_of(now);
@@ -290,7 +270,7 @@ pub(super) fn phone(
                         }
                     }
                     (None, favour) => {
-                        let done = does(g, p, favour, None, (me, &mut health), hours(&clock), &crafts, &mut commands, &mut tell);
+                        let done = does(g, p, favour, None, (me, &mut health), &clock, &crafts, &mut commands, &mut tell);
                         format!("\"{}\"", done.err().unwrap_or(p.favour_lines[1]))
                     }
                 });

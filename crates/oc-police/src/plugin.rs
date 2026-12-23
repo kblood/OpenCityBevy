@@ -154,6 +154,8 @@ struct CarSeen {
     high: f32,
     velocity: Vec2,
     keeper: Keeper,
+    /// It will blow up soon.
+    burns: bool,
 }
 
 /// A criminal the police are after.
@@ -646,6 +648,7 @@ fn observe(
         high: body.half.y * 2.0,
         velocity: flat(body.velocity),
         keeper: car.keeper,
+        burns: car.on_fire,
     }));
     p.folk.clear();
     p.mark = None;

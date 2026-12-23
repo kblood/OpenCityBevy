@@ -163,7 +163,7 @@ fn frame(model: &Model) -> Frame {
     let f = facts::of(&model.id);
     // The one has a black roof, the other none.
     let open = matches!(f.id, "merrow_sedan" | "marlow_cabrio");
-    Frame { size: Vec3::from(model.size), z: model.z, belly: f.belly, belt: f.belt, bike: model.bike.is_some(), open }
+    Frame { size: Vec3::from(model.size), z: model.z, belly: f.belly, belt: f.belt, bike: model.bike.is_some(), open, plates: model.plates }
 }
 
 /// A wheel of the workshop, from the outside in.
@@ -340,7 +340,15 @@ mod tests {
                 let x = ((y as f32 + 0.5) / 42.0 - 0.5) * wide;
                 let up = |x: f32, z: f32| [x, 1.0, z, 0.0, 1.0, 0.0, 0.0, 0.0];
                 let bit = [up(x, 0.0), up(x, 0.01), up(x + 0.001, 0.0)];
-                let frame = Frame { size: Vec3::new(wide, 1.4, 4.8), z: [-2.4, 2.4], belly: 0.2, belt: 0.9, bike: false, open: false };
+                let frame = Frame {
+                    size: Vec3::new(wide, 1.4, 4.8),
+                    z: [-2.4, 2.4],
+                    belly: 0.2,
+                    belt: 0.9,
+                    bike: false,
+                    open: false,
+                    plates: [None; 2],
+                };
                 assert!(coat(&bit, &frame, 2).iter().all(|t| t.1), "row {y} at {x}");
             }
         }
