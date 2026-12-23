@@ -1,0 +1,23 @@
+# Main mission 3, Light Fingers: the thief on foot, and then his partner in Tess's Bobbin, along the way that has no loops now.
+films off
+new-game
+wait 2
+weather clear
+cash 480
+mission light-fingers
+wait 1
+shot m03-start
+onto 60 stay on the partner
+shot m03-thief
+board bobbin_city 40
+shot m03-bobbin
+trail 260 9 bring the cash box
+shot m03-caught
+onto 240 give the box
+wait 2
+shot m03-odo
+tap e
+won 40
+wait 3
+shot m03-paid
+state

@@ -40,7 +40,7 @@
         "Crane: No. I noticed that as well, somewhere round the second sandwich."
       ] },
     { "goal": "chase", "when": "flight-plan/road", "who": "driver", "radius": 14.0, "hold": 5.0,
-      "to": [[-597.7, 0.0], [-399.181, 0.0], [-399.181, 108.773], [-205.83, 108.773], [-205.83, 0.0], [0.0, 0.0], [0.0, 129.791], [152.24, 129.791], [303.198, 129.791]],
+      "to": [[-500.0, 7.5], [-400.9, 55.0], [-300.0, 110.5], [-204.1, 55.0], [-100.0, 7.5], [-7.5, 70.0], [75.0, 131.5], [230.0, 131.5], [290.0, 131.5]],
       "text": "Stay on the wages car until the driver gives up.",
       "says": [
         "Crane: There! \"Fresh Sheets\"! Drive!",
