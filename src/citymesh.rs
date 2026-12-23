@@ -233,21 +233,21 @@ const LAMPLIGHT: u32 = 0xfff0c8;
 fn spread(v0: f32, v1: f32) -> [Vec2; 4] {
     [Vec2::new(-1.0, v1), Vec2::new(1.0, v1), Vec2::new(1.0, v0), Vec2::new(-1.0, v0)]
 }
-fn shaft(b: &mut Builder, from: Vec3, to: Vec3) {
-    b.quad([to, to, from, from], spread(0.0, 1.0), Paint::new(LAMPLIGHT, Layer::Plain).code(CONE));
+fn shaft(b: &mut Builder, from: Vec3, to: Vec3, code: u8) {
+    b.quad([to, to, from, from], spread(0.0, 1.0), Paint::new(LAMPLIGHT, Layer::Plain).code(code));
 }
 fn halo(b: &mut Builder, at: Vec3) {
     b.quad([at; 4], spread(1.0, -1.0), Paint::new(LAMPLIGHT, Layer::Plain).code(HALO));
 }
 
 /// A searchlight in the origin: its lens, the glare round that, and its light in the air as a line one metre along +z, to be made as
-/// long as the light reaches. The last two are spread as the street lamps' light is.
+/// long as the light reaches. The shader spreads the last two towards the eye.
 pub fn searchlight() -> [(Mesh, Aabb); 3] {
     let (mut lens, mut glare, mut beam) = (Builder::default(), Builder::default(), Builder::default());
     let white = Paint::new(LAMPLIGHT, Layer::Plain).code(GLOW);
     lens.cuboid(Vec3::ZERO, Vec3::splat(0.22), Mat3::IDENTITY, 0x3f, white, white);
     halo(&mut glare, Vec3::ZERO);
-    shaft(&mut beam, Vec3::ZERO, Vec3::Z);
+    shaft(&mut beam, Vec3::ZERO, Vec3::Z, SEARCH);
     let (lens, mut glare, mut beam) = (lens.finish(), glare.finish(), beam.finish());
     glare.1.half_extents += bevy::math::Vec3A::splat(5.0);
     beam.1.half_extents += bevy::math::Vec3A::new(4.5, 4.5, 0.0);
@@ -260,7 +260,7 @@ pub fn lamp_light(bulbs: &[Vec3]) -> (Mesh, Aabb) {
     let mut b = Builder::default();
     for bulb in bulbs {
         let high = bulb - Vec3::Y * 0.04;
-        shaft(&mut b, high, bulb.with_y(0.05));
+        shaft(&mut b, high, bulb.with_y(0.05), CONE);
         halo(&mut b, high);
     }
     let (mesh, mut bounds) = b.finish();
