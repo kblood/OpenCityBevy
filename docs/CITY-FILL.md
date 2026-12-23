@@ -22,6 +22,9 @@ Two pieces of a kind are never next to each other: at least 29 m apart, and usua
 The kerb before a gate stays free: of the places in `parking.txt`, 133 have their middle within 8 m of one and no car ever stands there
 (`before_a_gate` in `crates/oc-economy/src/parking.rs`). They keep their lines and numbers, as every other parked car follows from its own.
 
+What the export has on the pavement within 4 m of the middle of a gate (62 trees, lamps, hydrants, bins and benches) stands beside it
+instead, 4.6 to 8.8 m from the middle (`clear_gates` in `crates/oc-city/src/fill.rs`); a lamp takes its light along.
+
 ## Who asks for free ground
 
 The pieces were laid clear of all these. The tests that hold it are in `src/join/fill.rs`, the crates' own tests read the same filled city.

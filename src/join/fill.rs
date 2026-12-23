@@ -80,9 +80,11 @@ static MAP: LazyLock<Option<Map>> = LazyLock::new(|| {
         is.slabs.clear();
         is.signal_poles.clear();
         is.boxes.drain(..was.boxes.len());
-        is.trees.drain(..was.trees.len());
-        is.props.drain(..was.props.len());
-        is.lamps.drain(..was.lamps.len());
+        // Trees, lamps and the like that had to leave a gate stand on new ground too.
+        let (mut trees, mut props, mut lamps) = (was.trees.iter(), was.props.iter(), was.lamps.iter());
+        is.trees.retain(|t| trees.next().is_none_or(|w| (w.x, w.z) != (t.x, t.z)));
+        is.props.retain(|p| props.next().is_none_or(|w| (w.x, w.z) != (p.x, p.z)));
+        is.lamps.retain(|l| lamps.next().is_none_or(|w| (w.x, w.z) != (l.x, l.z)));
     }
     let roads = old.tiles.iter().flat_map(|t| &t.roads).map(|r| (Vec2::new(r.x0, r.z0), Vec2::new(r.x1, r.z1))).collect();
     Some(Map { folder, bare, full, added: World::from_city(&new), others, roads })
@@ -344,6 +346,27 @@ fn nobody_parks_before_a_gate() {
             }
         }
     }
+}
+
+/// From the kerb to a gate at a street nothing stands in its six metres.
+#[test]
+fn nothing_stands_in_a_gate() {
+    let Some(map) = &*MAP else { return };
+    let (mut streets, mut wrong) = (0, Vec::new());
+    for g in fill::lots().iter().filter(|l| l.drive > 0.0) {
+        let (front, back) = (-g.deep / 2.0, g.drive + 4.0);
+        let road: Vec2 = g.at(0.0, front - back - 2.0).into();
+        if !map.roads.iter().any(|(low, high)| road.cmpge(*low).all() && road.cmple(*high).all()) {
+            continue;
+        }
+        streets += 1;
+        let (from, to): (Vec2, Vec2) = (g.at(0.0, front - 0.2).into(), g.at(0.0, front - back).into());
+        let half = Vec2::new(fill::GATE / 2.0 - 0.05, from.distance(to) / 2.0);
+        if let Some(hit) = map.full.rect_contact((from + to) / 2.0, (to - from).normalize(), half, KERB + 0.2, KERB + 2.0) {
+            wrong.push(format!("{:?} at {} {}: {hit:?}", g.kind, g.x, g.z));
+        }
+    }
+    assert!(streets > 55 && wrong.is_empty(), "{streets} gates at a street; {wrong:#?}");
 }
 
 /// Behind a wall of a new building nobody is seen or shot.

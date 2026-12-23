@@ -29,6 +29,35 @@ wait 5
 shot 07-half-court
 costs 6 citylife
 
+# ---- the same from beside the players, with their own eyes: the racket, the balls
+tap z
+reads 3 WIDE VIEW
+tap z
+reads 3 FIRST PERSON
+place 165.5 395.3 62
+wait 5
+shot 13-tennis-near
+wait 0.6
+shot 14-tennis-near
+wait 0.6
+shot 15-tennis-near
+place 482 283.2 180
+wait 5
+shot 16-football-near
+wait 0.8
+shot 17-football-near
+place 91.5 475 52
+wait 5
+shot 18-hoop-near
+wait 0.8
+shot 19-hoop-near
+wait 0.8
+shot 20-hoop-near
+tap z
+reads 3 CLOSE VIEW
+tap z
+reads 3 NORMAL VIEW
+
 # ---- the parks: whoever comes through needs a while to get there
 place 46 452 0
 wait 20
