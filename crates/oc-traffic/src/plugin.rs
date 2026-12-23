@@ -397,9 +397,10 @@ fn see(
             siren: vehicle.is_some_and(|v| v.siren),
             on_road: !person || body.at.y < 0.1,
             light: false,
-            // A guided one is driven even when no driver is to be seen.
+            // A guided one is driven even when no driver is to be seen. Only a police car stays guided while its crew is out.
             empty: car.is_some_and(|(v, motion)| {
-                motion != Some(&Motion::Guided) && v.seats[0].is_none_or(|who| bodies.get(who).is_ok_and(|b| b.6))
+                (motion != Some(&Motion::Guided) || v.keeper == Keeper::Police)
+                    && v.seats[0].is_none_or(|who| bodies.get(who).is_ok_and(|b| b.6))
             }),
         });
         if person && !dead && body.velocity.length_squared() < 0.25 && body.at.y > 0.1 {
@@ -486,7 +487,10 @@ fn think(
     for line in t.street.before_sirens(dt) {
         info!("{now:.1} {line}");
     }
-    for line in std::mem::take(&mut t.street.jams) {
+    for (mut line, thing) in std::mem::take(&mut t.street.jams) {
+        if let Some((_, v, motion, _, owner)) = thing.and_then(Entity::try_from_bits).and_then(|e| cars.get(e).ok()) {
+            line += &format!("; that is a {} of {}, {:?}, {motion:?}", v.model, owner.map_or("nobody", |o| o.0), v.keeper);
+        }
         info!("{now:.1} {line}");
         t.jams.1 += 1;
         if t.jams.0.len() < TELLS {
