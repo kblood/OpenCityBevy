@@ -768,6 +768,28 @@ fn bystanders(app: &mut App, me: Entity) {
                 lying += (up.len() <= 1 && !down.is_empty()) as u32;
             }
             free += a_soldier_could_fire(app, me) as u32;
+            if fight % 10 == 0 {
+                let one = a_soldier_could_fire(app, me);
+                let world = app.world_mut();
+                let mut q = world.query_filtered::<(Entity, &Body, &Act, &oc_army::wants::Soldier, Has<Dead>), Without<Seated>>();
+                let list: Vec<String> = q
+                    .iter(world)
+                    .filter(|p| p.1.at.distance(here) < 90.0)
+                    .map(|p| {
+                        format!(
+                            "{} {:.0}m [{:.0},{:.1},{:.0}] {:?}{}",
+                            p.0,
+                            p.1.at.distance(here),
+                            p.1.at.x,
+                            p.1.at.y,
+                            p.1.at.z,
+                            p.2,
+                            if p.4 { " DEAD" } else { "" }
+                        )
+                    })
+                    .collect();
+                let _ = writeln!(std::io::stderr(), "PROBE {fight} line {one} army {army} me {here}: {}", list.join("; "));
+            }
         }
         if fight >= 600 {
             break;
