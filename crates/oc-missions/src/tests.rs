@@ -813,22 +813,24 @@ fn every_place_exists_and_can_be_reached() {
     assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
 }
 
-/// Whoever gets out in the middle of a junction with lights leaves the car standing in everybody's way. To drive through one is fine.
+/// Whoever gets out where roads cross leaves the car standing in everybody's way, with lights or without. To drive through is fine.
 #[test]
-fn nobody_has_to_stop_in_a_junction_with_lights() {
+fn nobody_has_to_stop_where_roads_cross() {
     let Some(folder) = exported() else { return };
     let map = Map::read(&folder).unwrap();
     let graph: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(folder.join("graph.json")).unwrap()).unwrap();
     let number = |j: &serde_json::Value, key: &str| j[key].as_f64().unwrap() as f32;
-    let lit: Vec<(Vec2, f32)> = graph["intersections"]
+    // With one arm or two it is a turning place or a bend.
+    let crossings: Vec<(Vec2, f32)> = graph["intersections"]
         .as_array()
         .unwrap()
         .iter()
-        .filter(|j| j["mode"] == "signal")
+        .filter(|j| number(j, "arms") > 2.0)
         .map(|j| (Vec2::new(number(j, "x"), number(j, "z")), number(j, "standoff")))
         .collect();
-    let (mut wrong, mut stops) = (Vec::new(), 0);
+    let mut stops: Vec<(String, Vec2)> = Vec::new();
     for (id, m) in missions() {
+        stops.extend(m.start.at(&map).map(|p| (format!("{id}, start"), p)));
         for (n, g) in m.goals.iter().enumerate() {
             let places = match &g.what {
                 What::Go { to, .. } => {
@@ -841,16 +843,24 @@ fn nobody_has_to_stop_in_a_junction_with_lights() {
                 What::Collect { at, .. } => at.iter().collect(),
                 _ => vec![],
             };
-            for p in places.into_iter().filter_map(|p| p.at(&map)) {
-                stops += 1;
-                if lit.iter().any(|(middle, half)| (p - *middle).abs().max_element() < *half) {
-                    wrong.push(format!("{id}, goal {} at {p}", n + 1));
-                }
-            }
+            stops.extend(places.into_iter().filter_map(|p| p.at(&map)).map(|p| (format!("{id}, goal {}", n + 1), p)));
         }
     }
-    assert!(lit.len() > 20 && stops > 50, "{} junctions with lights, {stops} stops", lit.len());
-    assert!(wrong.is_empty(), "in a junction with lights:\n{}", wrong.join("\n"));
+    let of_missions = stops.len();
+    for f in taxi::fares(&map) {
+        stops.extend([f.pickup, f.drop].map(|p| (format!("a fare to {}", f.to), p)));
+    }
+    let hospital = map.anchors["hospital-1"].at();
+    stops.extend(emergency::sites(&map, hospital).into_iter().map(|p| ("an emergency".to_string(), p)));
+    stops.push(("the hospital".into(), emergency::beside(&map.nearest_lane(hospital, None).unwrap())));
+    for stop in jobs()["cab"]["stops"].as_array().unwrap() {
+        let at = map.anchors[stop[1].as_str().unwrap()].at();
+        stops.push((format!("the cab to {}", stop[0]), map.nearest_lane(at, None).unwrap().at));
+    }
+    let inside = |p: Vec2| crossings.iter().any(|(middle, half)| (p - *middle).abs().max_element() < *half);
+    let wrong: Vec<String> = stops.iter().filter(|s| inside(s.1)).map(|(what, p)| format!("{what} at {p}")).collect();
+    assert!(crossings.len() > 60 && of_missions > 100, "{} crossings, {of_missions} places of missions", crossings.len());
+    assert!(wrong.is_empty(), "where roads cross:\n{}", wrong.join("\n"));
 }
 
 mod people;
