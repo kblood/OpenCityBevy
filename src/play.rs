@@ -87,6 +87,7 @@
 //!   [model]` (sets the player down at that side of the nearest car; for a model, there and in `near` and `gaze`, also `driven`, one of
 //!   the traffic, and `tipped`, the one that `tip` hit last; `until lies s` and `until stands s` wait for that one),
 //!   `park x z [degrees]` (sets down the car he sits in), `fuel share` (so much is in its tank, 0 to 1),
+//!   `alight` (it burns from now on, as after a hard crash; one that burns already goes on as it was),
 //!   `films on|off` (sequences, off until then), `film id` (plays one), `new-game` (as from the title page), `until film s` and
 //!   `until nofilm s` (one has begun, or is over),
 //!   `until replay s` and `until noreplay s` (the same for a crash replay),
@@ -2019,6 +2020,16 @@ fn act(
                 commands.queue(move |world: &mut bevy::prelude::World| {
                     if let Some(mut tank) = world.get_mut::<oc_fuel::plugin::Tank>(car) {
                         tank.litres = tank.full * share;
+                    }
+                });
+            }
+            done = Some(seated.is_some());
+        }
+        "alight" => {
+            if let Some(car) = seated.map(|s| s.car) {
+                commands.queue(move |world: &mut bevy::prelude::World| {
+                    if let Some(mut damage) = world.get_mut::<oc_vehicles::damage::Damage>(car) {
+                        damage.ignite();
                     }
                 });
             }
