@@ -840,11 +840,12 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     }
     light += beam(in.world, n) + LAMP_LIGHT * bulb_light(in.world, n) * 0.85 * (0.35 + 0.65 * night);
     if (indoors) { light = room_light(room, in.world, n); }
-    light *= under;
     light += spots(in.world, n);
     // Searchlight, street lamps and torches on one spot do not burn it out at night: the paving stays to be seen.
     let peak = max(light.r, max(light.g, light.b));
     if (peak > 1.0) { light *= mix(1.0, (1.15 - 0.15 * exp(1.0 - peak)) / peak, night); }
+    // After that, or nothing would be left under a street lamp of the shadow at somebody's feet.
+    light *= under;
     if (in.tag == TAG_FUR && rich > 0.5) {
         // Most animals are coloured like the ground they live on. Fur and feathers catch light at their edges, and more of it far away.
         let edge = 1.0 - max(dot(n, -eye), 0.0);

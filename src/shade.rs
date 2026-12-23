@@ -547,6 +547,25 @@ mod tests {
         assert!(shades == app.world().resource::<Live>().shades && shades[175] == UVec4::splat(176));
     }
 
+    /// Bright light is toned down at night. A shadow that came before that was toned down with it: under a lamp a quarter was left.
+    #[test]
+    fn who_stands_under_a_street_lamp_has_a_shadow_at_their_feet() {
+        let shader = include_str!("../assets/sky/retro.wesl");
+        let at = |text: &str| {
+            assert_eq!(shader.matches(text).count(), 1, "{text}");
+            shader.find(text).unwrap()
+        };
+        let steps = [
+            "light += spots(in.world, n);",
+            "light *= mix(1.0, (1.15 - 0.15 * exp(1.0 - peak)) / peak, night);",
+            "light *= under;",
+            "var c = base * mix(light, vec3<f32>(1.0), glow);",
+        ];
+        assert!(steps.map(at).is_sorted(), "{:?}", steps.map(at));
+        // In Low everybody keeps the round one.
+        assert!(at("under = shade.y;") > at("if (rich > 0.5 && still) {"));
+    }
+
     #[test]
     fn the_shader_reads_what_is_written_here() {
         for shader in [include_str!("../assets/sky/retro.wesl"), include_str!("../assets/water/water.wesl")] {
