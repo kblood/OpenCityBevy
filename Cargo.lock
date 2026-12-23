@@ -4426,6 +4426,7 @@ dependencies = [
  "bevy_tasks",
  "js-sys",
  "wasm-bindgen",
+ "wasm-bindgen-futures",
  "web-time",
 ]
 

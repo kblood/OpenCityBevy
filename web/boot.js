@@ -15,7 +15,8 @@ let over = false;
 function stop(words) {
   if (over) return;
   over = true;
-  document.exitPointerLock?.();
+  document.exitPointerLock();
+  ears?.close().catch(() => {});
   $('page').hidden = false;
   document.body.classList.add('stopped');
   $('words').textContent = words;
@@ -64,6 +65,103 @@ async function fetched({ file, size }) {
 }
 const bytes = async (stream) => new Uint8Array(await new Response(stream).arrayBuffer());
 
+// ---- sound --------------------------------------------------------------------------------------------------------------
+// The game mixes everything itself and hands over what is wanted after each picture. No page may make a sound before the first click or key.
+
+const RATE = 48000;
+let ears = null;
+/** Up to which frame of the sound's own clock there is sound. */
+let filled = 0;
+let [lastAsked, longest] = [0, 0.03];
+
+function listen() {
+  ears ??= new AudioContext({ sampleRate: RATE });
+  if (ears.state === 'suspended' && !document.hidden) ears.resume().catch(() => {});
+}
+/** So much ahead that the next picture may be late: as the slowest of the last ones, and half as much again. */
+function soundWanted() {
+  if (ears?.state !== 'running') return undefined;
+  const now = ears.currentTime;
+  longest = Math.max(Math.min(now - lastAsked, 0.15), longest * 0.98);
+  lastAsked = now;
+  if (filled < (now + 0.005) * RATE) filled = Math.ceil((now + 0.02) * RATE);
+  return Math.max(0, Math.ceil((now + 0.05 + longest * 1.5) * RATE) - filled);
+}
+function sound(wave) {
+  const frames = wave.length / 2;
+  const piece = ears.createBuffer(2, frames, RATE);
+  for (const side of [0, 1]) {
+    const to = piece.getChannelData(side);
+    for (let i = 0; i < frames; i++) to[i] = wave[i * 2 + side];
+  }
+  const source = ears.createBufferSource();
+  source.buffer = piece;
+  source.connect(ears.destination);
+  source.start(filled / RATE);
+  filled += frames;
+}
+
+/** The rate a file was made with, so that nothing is made longer than it is: from the head of a WAV or of Ogg Vorbis. */
+function rateOf(bytes) {
+  const head = new DataView(bytes.buffer, bytes.byteOffset, Math.min(bytes.length, 200));
+  if (head.getUint32(0) === 0x52494646) return head.getUint32(24, true);
+  for (let i = 0; i + 16 < head.byteLength; i++) if (head.getUint32(i) === 0x01766f72 && head.getUint32(i + 3) === 0x72626973) return head.getUint32(i + 12, true);
+  return RATE;
+}
+async function decode(bytes) {
+  try {
+    const rate = rateOf(bytes);
+    const heard = await new OfflineAudioContext(1, 1, rate).decodeAudioData(bytes.slice().buffer);
+    const channels = Math.min(heard.numberOfChannels, 2);
+    if (channels === 1) return [heard.getChannelData(0), 1, rate];
+    const [left, right, both] = [heard.getChannelData(0), heard.getChannelData(1), new Float32Array(heard.length * 2)];
+    for (let i = 0; i < left.length; i++) [both[i * 2], both[i * 2 + 1]] = [left[i], right[i]];
+    return [both, 2, rate];
+  } catch {
+    return undefined;
+  }
+}
+let turn = Promise.resolve();
+const rest = () => (turn = turn.then(() => new Promise((on) => setTimeout(on, 0))));
+
+// ---- the mouse, the whole screen, and a tab nobody sees ------------------------------------------------------------------
+// The game asks for the mouse and for the whole screen when it wants them. A browser only grants it right after a click or a key, and takes
+// both back with Escape without telling the game. So the page remembers what was asked for, tries again, and passes the Escape on.
+
+const canvas = $('city');
+const wish = { mouse: false, screen: false };
+let escaped = 0;
+const grasp = canvas.requestPointerLock.bind(canvas);
+const fill = canvas.requestFullscreen?.bind(canvas);
+// Older browsers return nothing here, newer ones a promise that may say no.
+const tryMouse = () => Promise.resolve(grasp()).catch(() => {});
+const letGo = document.exitPointerLock.bind(document);
+canvas.requestPointerLock = () => ((wish.mouse = true), tryMouse());
+document.exitPointerLock = () => ((wish.mouse = false), letGo());
+if (fill) canvas.requestFullscreen = (how) => ((wish.screen = true), fill(how).catch(() => {}));
+const shrink = document.exitFullscreen?.bind(document);
+if (shrink) document.exitFullscreen = () => ((wish.screen = false), document.fullscreenElement ? shrink().catch(() => {}) : Promise.resolve());
+
+function touched(e) {
+  if (over || e.code === 'Escape') return;
+  if (globalThis.opencity) listen();
+  if (wish.mouse && !document.pointerLockElement) tryMouse();
+  if (wish.screen && !document.fullscreenElement) fill?.().catch(() => {});
+}
+for (const kind of ['pointerdown', 'pointerup', 'keydown']) addEventListener(kind, touched, true);
+addEventListener('keydown', (e) => { if (e.code === 'Escape' && e.isTrusted) escaped = performance.now(); }, true);
+
+function press(code) {
+  for (const kind of ['keydown', 'keyup']) canvas.dispatchEvent(new KeyboardEvent(kind, { code, key: code, bubbles: true, cancelable: true }));
+}
+document.addEventListener('pointerlockchange', () => {
+  if (document.pointerLockElement || !wish.mouse || over) return;
+  // Taken back by the browser. The game has only heard of it if the key came through as well, or if the whole window lost the keyboard.
+  setTimeout(() => { if (wish.mouse && !document.pointerLockElement && document.hasFocus() && performance.now() - escaped > 300) press('Escape'); }, 100);
+});
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) wish.screen = false; });
+document.addEventListener('visibilitychange', () => { if (document.hidden) ears?.suspend().catch(() => {}); else if (ears) listen(); });
+
 function missing() {
   const lacks = [];
   if (typeof WebAssembly !== 'object') lacks.push('WebAssembly');
@@ -94,6 +192,10 @@ async function start() {
   globalThis.opencity = {
     takePacks: () => { const all = ready; ready = []; return all; },
     keep,
+    soundWanted,
+    sound,
+    decode,
+    rest,
     arguments: () => given.filter((g) => !/^[A-Z_]+=/.test(g)),
     variable: (name) => variables.get(name),
     stopped: stop,

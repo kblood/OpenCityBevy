@@ -5,6 +5,7 @@ use crate::table::{SOUNDS, Takes};
 use crate::{score, synth};
 use bevy::audio::{AudioSource, Decodable, Source};
 use bevy::prelude::*;
+#[cfg(not(target_arch = "wasm32"))]
 use bevy::tasks::AsyncComputeTaskPool;
 use std::{
     collections::HashMap,
@@ -68,7 +69,7 @@ impl Bank {
     pub fn step(&mut self, sources: Option<&Assets<AudioSource>>) {
         for slot in self.slots.values_mut() {
             let next = match slot {
-                Slot::Loading(file) => sources.and_then(|s| s.get(&*file)).cloned().map(|source| busy(move || decode(&source))),
+                Slot::Loading(file) => sources.and_then(|s| s.get(&*file)).cloned().map(decoded),
                 Slot::Busy(clip) => clip.get().cloned().map(Slot::Ready),
                 Slot::Ready(_) => None,
             };
@@ -91,6 +92,33 @@ impl Bank {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+fn decoded(source: AudioSource) -> Slot {
+    busy(move || decode(&source))
+}
+
+/// The browser does it beside the game, unless it does not know the format.
+#[cfg(target_arch = "wasm32")]
+fn decoded(source: AudioSource) -> Slot {
+    let done = Arc::new(OnceLock::new());
+    let to = done.clone();
+    oc_platform::page::decode(source.bytes.clone(), move |wave| {
+        let clip = wave.map_or_else(|| decode(&source), |w| Clip::new(w.samples, w.channels, w.rate));
+        drop(to.set(Arc::new(clip)));
+    });
+    Slot::Busy(done)
+}
+
+/// One after the other, with the browser's own work in between.
+#[cfg(target_arch = "wasm32")]
+fn busy(work: impl FnOnce() -> Clip + Send + 'static) -> Slot {
+    let done = Arc::new(OnceLock::new());
+    let to = done.clone();
+    oc_platform::page::later(move || drop(to.set(Arc::new(work()))));
+    Slot::Busy(done)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 fn busy(work: impl FnOnce() -> Clip + Send + 'static) -> Slot {
     let done = Arc::new(OnceLock::new());
     let to = done.clone();

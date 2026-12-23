@@ -1,6 +1,8 @@
 //! Joins the rules to the game through `oc-contract`: reads the facts of the frame and turns them into voices.
 
 mod bank;
+#[cfg(target_arch = "wasm32")]
+mod browser;
 mod radio;
 mod voices;
 
@@ -16,6 +18,7 @@ use crate::synth::{self, Chance};
 use crate::table::{self, Sound, Takes};
 use crate::wants::{Group, Hum, Inside, Lightning, Muted, OwnHorn, RadioNews, RadioNow, Room, Score, Tank, Volumes, Wields};
 use bank::Bank;
+#[cfg_attr(target_arch = "wasm32", allow(unused_imports))]
 use bevy::audio::{AddAudioSource, AudioPlayer, AudioPlugin, AudioSink, AudioSource, ChannelCount, Decodable, SampleRate, Source};
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -33,6 +36,11 @@ pub struct SoundPlugin;
 impl Plugin for SoundPlugin {
     fn build(&self, app: &mut App) {
         let quiet = quiet(app.world());
+        #[cfg(target_arch = "wasm32")]
+        if !quiet {
+            browser::plug(app);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
         if !quiet {
             if !app.is_plugin_added::<AudioPlugin>() {
                 app.add_plugins(AudioPlugin::default());
@@ -126,6 +134,7 @@ impl Source for MixSource {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn open(mut commands: Commands, mut studio: ResMut<Studio>, mut mixes: ResMut<Assets<CityMix>>, server: Res<AssetServer>) {
     let mix = CityMix::default();
     commands.insert_resource(Output(mix.0.clone()));
@@ -1154,8 +1163,8 @@ fn send(
     mut batch: Local<Vec<Command>>,
 ) {
     let studio = &mut *studio;
-    if output.is_some() && sinks.is_empty() && !cfg!(test) {
-        // There is no sound device, or not yet. Tests have a queue of their own, without a device.
+    if output.is_some() && sinks.is_empty() && !cfg!(any(test, target_arch = "wasm32")) {
+        // There is no sound device, or not yet. Tests have a queue of their own, without a device, and so has a browser.
         studio.stage = Stage::default();
         return;
     }

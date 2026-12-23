@@ -44,6 +44,44 @@ pub mod page {
         /// How far the loading is, 0 to 1.
         #[wasm_bindgen(js_namespace = opencity)]
         pub fn loading(part: f32);
+        /// How many frames of sound the page wants now, at 48 kHz; nothing while nobody can hear it.
+        #[wasm_bindgen(js_namespace = opencity, js_name = soundWanted)]
+        pub fn sound_wanted() -> Option<u32>;
+        /// The next of them, left and right in turn.
+        #[wasm_bindgen(js_namespace = opencity)]
+        pub fn sound(wave: &[f32]);
+        /// The samples of a sound file (the channels in turn), how many channels and which rate; or nothing.
+        #[wasm_bindgen(js_namespace = opencity, js_name = decode)]
+        async fn decode_there(bytes: &js_sys::Uint8Array) -> wasm_bindgen::JsValue;
+        /// Comes back when the browser has done what it had to, to each in turn.
+        #[wasm_bindgen(js_namespace = opencity)]
+        async fn rest();
+    }
+
+    pub struct Wave {
+        pub samples: Vec<f32>,
+        pub channels: usize,
+        pub rate: u32,
+    }
+
+    /// Decodes a sound file beside the game. `done` gets nothing if the browser does not know the format.
+    pub fn decode(bytes: impl AsRef<[u8]>, done: impl FnOnce(Option<Wave>) + 'static) {
+        let bytes = js_sys::Uint8Array::from(bytes.as_ref());
+        wasm_bindgen_futures::spawn_local(async move {
+            let answer = decode_there(&bytes).await.dyn_into::<js_sys::Array>().ok();
+            done(answer.map(|a| {
+                let number = |i| a.get(i).as_f64().unwrap_or_default() as u32;
+                Wave { samples: js_sys::Float32Array::new(&a.get(0)).to_vec(), channels: number(1) as usize, rate: number(2) }
+            }));
+        });
+    }
+
+    /// Does this between two pictures.
+    pub fn later(work: impl FnOnce() + 'static) {
+        wasm_bindgen_futures::spawn_local(async move {
+            rest().await;
+            work();
+        });
     }
 
     /// Takes over all files the page has fetched. To be called before anything is read.
