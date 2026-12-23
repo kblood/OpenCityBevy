@@ -178,3 +178,11 @@ play/main-04-standing-guard.txt 260
 play/main-06-office-hours.txt 420
 play/main-07-courtesy-call.txt 600
 play/main-08-last-address.txt 600
+play/end-lesson-one.txt 330
+play/end-the-milk-round-record.txt 440
+play/end-night-round.txt 600
+play/end-deep-end.txt 330
+play/end-a-hundred-and-nine-steps.txt 440
+play/end-fog-duty.txt 440
+play/end-a-good-likeness.txt 440
+play/end-pell-papers.txt 440

@@ -5,7 +5,8 @@ live in the city. Each has a day, a voice, an opinion of Remy, and two or three 
 never waits for one, and none of them changes it. Tone, line length and the rules for dialogue are those of STORY.md. Everything is our own
 invention. Nobody has to be killed in any of them.
 
-*Nothing here has been played yet: the tests go through every goal and every choice without a picture. The times are estimated.*
+*The tests go through every goal and every choice without a picture. Which errands have a script that plays them to their end:
+[SIDE-RUN.md](SIDE-RUN.md). The times are estimated.*
 
 ## How they are found
 

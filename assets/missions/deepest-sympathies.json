@@ -10,8 +10,8 @@
   "people": {
     "pell": { "name": "Pell", "seed": 7312, "at": [60.0, 95.0], "yaw": 1.5708, "does": "waits" },
     "tansy": { "name": "Mrs Loam", "seed": 7364, "at": [170.0, 140.0], "yaw": 3.1416, "does": "waits", "from": 1 },
-    "abel": { "name": "Abel", "seed": 7321, "at": [105.0, 146.0], "yaw": 3.1416, "does": "waits", "from": 2 },
-    "pell_b": { "name": "Pell", "seed": 7312, "at": [96.0, 105.5], "yaw": 0.0, "does": "waits", "from": 5 }
+    "abel": { "name": "Abel", "seed": 7321, "at": [94.0, 121.2], "yaw": 0.0, "does": "waits", "from": 2 },
+    "pell_b": { "name": "Pell", "seed": 7312, "at": [94.0, 97.5], "yaw": 3.1416, "does": "waits", "from": 5 }
   },
   "goals": [
     { "goal": "talk", "with": ["pell"], "text": "Talk to Pell.",
@@ -29,7 +29,7 @@
         "Mrs Loam: He looked very well on it. He had his bread bag and his folding chair.",
         "Mrs Loam: He'll be where one can read the diner's menu without paying. He always is."
       ] },
-    { "goal": "go", "to": [105.0, 147.0], "radius": 6.0, "unmarked": true,
+    { "goal": "go", "to": [94.0, 122.0], "radius": 6.0, "unmarked": true,
       "text": "Find the late Abel Crumb: where one can read the menu of the Marrow Diner without paying.",
       "says": ["Remy: I know that menu. I painted the prices."] },
     { "goal": "talk", "with": ["abel"], "radius": 7.0, "text": "Talk to the late Abel Crumb.",

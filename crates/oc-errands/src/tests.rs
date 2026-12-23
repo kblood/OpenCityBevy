@@ -163,6 +163,26 @@ fn boxes_are_few_and_nobody_stands_in_one() {
     assert!(boxes < 500, "{boxes}");
 }
 
+/// They are said to stand on the pavement, opposite the diner or near the market: not in the shops behind it.
+#[test]
+fn pell_and_abel_stand_out_in_the_street() {
+    // Ledger High Street's shops and Wren Plaza Row, as in oc-interiors.
+    let shops: [[f32; 4]; 2] = [[40.6, 140.7, 117.6, 157.0], [47.0, 100.5, 111.0, 118.8]];
+    let indoors = |p: glam::Vec2| shops.iter().any(|&[x0, z0, x1, z1]| p.x > x0 && p.x < x1 && p.y > z0 && p.y < z1);
+    let pell = everybody().find(|p| p.id == "pell").unwrap();
+    assert!(pell.spots().all(|s| !indoors(s.at.into())));
+    for s in scenes::all() {
+        assert!(!s.folk.iter().map(|e| e.at).chain(s.bricks.iter().map(|b| b.at)).any(|at| indoors(at.into())), "{}", s.id);
+    }
+    for id in pell.quests.iter().map(|q| q.id) {
+        let m = file(id);
+        for (who, p) in m["people"].as_object().unwrap() {
+            assert!(!indoors(point(&p["at"]).unwrap()), "{id}: {who}");
+        }
+        assert!(!all_goals(&m).filter_map(|g| point(&g["to"])).any(indoors), "{id}");
+    }
+}
+
 #[test]
 fn a_scene_stands_while_it_should() {
     let done: BTreeSet<String> = ["whose-bay/swimmers".to_string()].into();

@@ -1,0 +1,37 @@
+# Night Round: the ward's little car to a pharmacy that is closed, three doors on the way back, and a paper bag that is no medicine.
+wait 2
+tap backspace 3
+weather clear
+hour 22
+guard
+mission night-round
+wait 2
+shot round-start
+tap e
+reach 6 take the ward
+onto 45 drive to the lantern
+shot round-car
+drive -215 -593.1 14 to 195
+out
+run -217 -573 15
+run -217 -554.5 15
+reach 6 talk mr sorrel
+wait 1
+shot round-sorrel
+tap e
+reach 8 bring the blue
+run -217 -573 15
+run -217 -588 15
+onto 235 back to ingrith
+shot round-doors
+state
+drive 32 7.5 13 to 70
+out
+run 36 20.5 25
+wait 1
+shot round-ingrith
+tap e
+won 35
+wait 3
+shot round-paid
+state

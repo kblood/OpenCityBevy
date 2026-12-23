@@ -1,0 +1,61 @@
+# Two of Pell's on foot, one after the other. Deepest Sympathies: a dead man opposite the diner, with no mark on the map.
+wait 2
+tap backspace 3
+weather clear
+hour 9
+guard
+mission deepest-sympathies
+wait 2
+shot papers-start
+tap e
+reach 6 ask mrs loam
+run 169.5 137.6 90
+wait 1
+shot papers-loam
+tap e
+reach 8 menu of the marrow diner
+run 96 122.6 60
+reach 6 talk to the late
+wait 1
+shot papers-abel
+tap e
+until menu 20
+shot papers-choice
+choose he is
+reach 8 tell pell
+run 92 94.5 60
+wait 1
+tap e
+won 30
+wait 4
+shot papers-half
+state
+# Stop Press: tomorrow's page from behind its editor's back, and at a run to the press.
+mission stop-press
+wait 2
+tap e
+reach 6 without being seen
+run 80 80 20
+run 98 66 20
+walk 114 57 25
+walk 123 56 15
+sneak 130 60.8 20
+shot papers-bloom
+reach 8 run with pell
+run 143 60 15
+run 162 62 20
+run 177 78 20
+run 189.5 91 20
+reach 6 give otto
+wait 1
+shot papers-otto
+tap e
+reach 8 meet mr bloom
+run 99.6 122.8 90
+wait 1
+shot papers-morning
+tap e
+won 40
+wait 3
+shot papers-paid
+state
