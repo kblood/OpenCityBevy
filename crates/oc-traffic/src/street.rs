@@ -18,6 +18,7 @@ use glam::Vec2;
 use std::collections::{HashMap, VecDeque};
 
 mod jams;
+mod spells;
 
 /// The front bumper stops this far before the line.
 const LINE_MARGIN: f32 = 0.55;
@@ -48,6 +49,8 @@ const SETTLES: f32 = 3.0;
 const BESIDE_LANE: f32 = 1.3;
 /// This far before a junction those on bicycles come in from the kerb, to be seen there, and nobody overtakes them any more.
 const COMES_IN: f32 = 26.0;
+/// So many that stand one behind the other are looked at, to see whether they wait for the light.
+const ROW: usize = 12;
 /// Room before the bumper to turn round in the road.
 const TURN_ROUND: f32 = 4.0;
 /// So long a car waits outside a dangerous place that it cannot turn away from, before it dares to go in.
@@ -217,6 +220,9 @@ pub struct Car {
     odo: f32,
     aside: Option<Aside>,
     passing: bool,
+    /// What it needs of the lane against its own while it passes something, and when it last waited for one who does that.
+    over: Option<spells::Narrow>,
+    lets_at: f64,
     /// Somebody on a bicycle whom it overtakes now.
     past: Option<Slow>,
     lean: f32,
@@ -351,6 +357,8 @@ pub struct Street {
     closed_at: f64,
     /// Lanes with something in them that nobody gets past, and what it is.
     blocked: Vec<(usize, u64)>,
+    /// Narrow places where the cars from both sides take turns.
+    spells: Vec<spells::Spell>,
     trouble: Trouble,
     /// Lanes that lead into a dangerous place. Empty when there is none.
     barred: Vec<bool>,
@@ -384,6 +392,7 @@ impl Street {
             closed,
             closed_at: 0.0,
             blocked: vec![],
+            spells: vec![],
             trouble: Trouble::default(),
             barred: vec![],
             middles,
@@ -543,6 +552,7 @@ impl Street {
         self.sirens.clear();
         self.sirens.extend((0..things.len()).filter(|&t| things[t].siren));
         self.player = things.iter().position(|t| t.kind == Kind::Player && t.on_road);
+        self.end_spells();
         if self.now >= self.closed_at {
             self.closed_at = self.now + f64::from(jams::COUNTS);
             self.close_ways();
@@ -1059,6 +1069,8 @@ impl Street {
                 }
             }
         }
+        // Nor may it wait in the junction for somebody who is out in that lane.
+        end = self.narrows().filter(|n| n.0.lane == exit).fold(end, |end, n| end.min(n.0.from));
         let path = &self.graph.edges[exit].path;
         for t in self.things.iter().filter(|t| !t.person() && !t.light && t.velocity.length() < 2.0) {
             if path.beyond(t.at, me.half.x + t.half.x) {
@@ -1226,6 +1238,9 @@ impl Street {
             (self.cars[i].aside, self.cars[i].passing) = (None, false);
         }
         self.keep_aside(i, dt);
+        if self.held(&self.cars[i], &self.route_to_narrows(i), false).is_some() {
+            self.cars[i].lets_at = now;
+        }
         if let Some((lane, s, _)) = self.cars[i].leaves {
             let c = &self.cars[i];
             // Whatever holds it up is dealt with as ever: a car that means to leave does not turn out past anything.
@@ -1899,8 +1914,8 @@ impl Street {
                 let t = &self.things[j];
                 let patience = match t.kind {
                     Kind::Junk => 2.5,
-                    Kind::Car => 4.0,
-                    Kind::PlayerCar => 7.0,
+                    Kind::PlayerCar if !t.empty => 7.0,
+                    Kind::Car | Kind::PlayerCar => 4.0,
                     Kind::Walker | Kind::Player => 9.0,
                 };
                 // It may only wait for the light, like us.
@@ -1913,23 +1928,37 @@ impl Street {
         }
     }
 
-    /// Does it stand at the line at the end of the lane, or right behind somebody else?
+    /// Does it stand in a row that waits at the end of the lane? One behind something that waits for no light does not.
     fn in_queue(&self, lane: usize, t: &Thing) -> bool {
         let path = &self.graph.edges[lane].path;
-        let (s, _) = path.project(t.at);
-        let way = path.sample(s).1;
-        // Who stands across the lane, or against it, waits for no light.
-        if t.forward.dot(way) < 0.5 {
-            return false;
+        let mut last = t;
+        for _ in 0..ROW {
+            let (s, _) = path.project(last.at);
+            let way = path.sample(s).1;
+            // Who stands across the lane, or against it, waits for no light.
+            if last.forward.dot(way) < 0.5 {
+                return false;
+            }
+            if self.graph.edges[lane].length() - s - last.half.y < 10.0 {
+                return true;
+            }
+            let before = |at: Vec2, half: Vec2| {
+                let to = at - last.at;
+                let far = to.dot(way);
+                (far > 1.0 && far < last.half.y + half.y + 8.0 && to.perp_dot(way).abs() < 2.0).then_some(far)
+            };
+            let things = self.things.iter().filter(|o| !o.person()).filter_map(|o| Some((before(o.at, o.half)?, o)));
+            let next = things.min_by(|a, b| a.0.total_cmp(&b.0));
+            let near = next.map_or(f32::INFINITY, |n| n.0);
+            if self.cars.iter().filter_map(|o| before(o.at, o.half)).any(|far| far < near) {
+                return true;
+            }
+            match next {
+                Some((_, o)) if !o.empty && o.kind != Kind::Junk => last = o,
+                _ => return false,
+            }
         }
-        let before = |at: Vec2, half: Vec2| {
-            let to = at - t.at;
-            let far = to.dot(way);
-            far > 1.0 && far < t.half.y + half.y + 8.0 && to.perp_dot(way).abs() < 2.0
-        };
-        self.graph.edges[lane].length() - s - t.half.y < 10.0
-            || self.cars.iter().any(|o| before(o.at, o.half))
-            || self.things.iter().any(|o| !o.person() && before(o.at, o.half))
+        true
     }
 
     /// Turns out past something that stands in the lane for good.
@@ -1963,16 +1992,21 @@ impl Street {
         let mut more = true;
         // A bicycle comes back to the kerb behind it, not to the middle.
         let line = if c.cycle() { c.lean } else { 0.0 };
-        let bodies: Vec<Span> = (0..self.things.len())
-            .filter(|&t| self.things[t].velocity.length() < 0.3)
-            .filter_map(|t| self.span(&route, self.things[t].at, self.things[t].forward, self.things[t].half))
-            .filter(|s| s.right > line.min(0.0) - c.half.x - 0.3 && s.left < line.max(0.0) + c.half.x + 0.3)
+        let vehicle = |t: &Thing| matches!(t.kind, Kind::Car | Kind::PlayerCar);
+        let bodies: Vec<(Span, bool)> = self
+            .things
+            .iter()
+            .filter(|t| t.velocity.length() < 0.3)
+            .filter_map(|t| Some((self.span(&route, t.at, t.forward, t.half)?, vehicle(t))))
+            .filter(|(s, _)| s.right > line.min(0.0) - c.half.x - 0.3 && s.left < line.max(0.0) + c.half.x + 0.3)
             .collect();
+        let mut vehicles = matches!(first.what, What::Thing(t) if vehicle(&self.things[t]));
         while more {
             more = false;
-            for b in &bodies {
+            for (b, vehicle) in &bodies {
                 if b.far > run.far && b.near < run.far + 2.0 * c.half.y + 14.0 {
                     run.far = b.far;
+                    vehicles |= *vehicle;
                     (run.left, run.right) = (run.left.min(b.left), run.right.max(b.right));
                     more = true;
                 }
@@ -2003,6 +2037,14 @@ impl Street {
             // An empty lane is better than the kerb.
             sides.swap(0, 1);
         }
+        if vehicles {
+            // Its crew at work, a patient, or whoever has got out: nobody drives past them.
+            sides.retain(|by| !self.somebody_there(c, &route, *by, &run));
+            if sides.is_empty() {
+                self.cars[i].retry_at = self.now + 1.0;
+                return Passing::Later;
+            }
+        }
         if backs {
             self.cars[i].back = need;
             return Passing::Later;
@@ -2031,8 +2073,12 @@ impl Street {
         // Through the junction only with a grant for it.
         let line = self.graph.edges[c.edge].length() - c.s;
         let crosses = !self.graph.edges[c.edge].way && end - c.odo + c.half.y > line;
-        let mut asides = sides.into_iter().map(|by| Aside { start, full, back, end, by });
-        let clear = asides.find(|a| self.clear_beside(i, &route, a, seconds));
+        let asides: Vec<Aside> = sides.into_iter().map(|by| Aside { start, full, back, end, by }).collect();
+        let free = |s: &Street| asides.iter().copied().find(|a| s.clear_beside(i, &route, a, seconds));
+        let mut clear = free(self);
+        if clear.is_none() && !crosses && self.asks(i, &route, &asides) {
+            clear = free(self);
+        }
         let Some(aside) = clear.filter(|_| !crosses || self.cars[i].go || self.grant(i)) else {
             let c = &self.cars[i];
             let asks = crosses && c.held_up > c.nerve && self.now >= c.claims.1;
@@ -2042,7 +2088,9 @@ impl Street {
             self.cars[i].retry_at = self.now + 1.0;
             return Passing::Later;
         };
+        let over = self.narrow(&self.cars[i], &aside);
         let c = &mut self.cars[i];
+        c.over = over;
         if self.now < c.claims.0 {
             c.claims.0 = self.now + f64::from(seconds);
         }
@@ -2057,39 +2105,53 @@ impl Street {
 
     /// Nobody is, or will be in these seconds, where the car drives beside its lane.
     fn clear_beside(&self, i: usize, route: &[Stretch], aside: &Aside, seconds: f32) -> bool {
-        let c = &self.cars[i];
+        self.clear_of_things(i, route, aside, seconds) && self.clear_of_cars(i, route, aside, seconds)
+    }
+    /// Does a body so wide at `p` touch the way of a car that drives beside its lane?
+    fn on_aside(&self, c: &Car, route: &[Stretch], aside: &Aside, p: Vec2, wide: f32) -> bool {
         let end = aside.end - c.odo;
-        let hits = |p: Vec2, wide: f32| {
-            route.iter().any(|&(e, base)| {
-                let (s, side) = self.graph.edges[e].path.project(p);
-                let arc = base + s;
-                let off = aside.at(c.odo + arc);
-                arc > 0.0 && arc < end && off.abs() > 0.5 && (side - off).abs() < c.half.x + wide + 0.25
-            })
-        };
+        route.iter().any(|&(e, base)| {
+            let (s, side) = self.graph.edges[e].path.project(p);
+            let arc = base + s;
+            let off = aside.at(c.odo + arc);
+            arc > 0.0 && arc < end && off.abs() > 0.5 && (side - off).abs() < c.half.x + wide + 0.25
+        })
+    }
+    fn clear_of_cars(&self, i: usize, route: &[Stretch], aside: &Aside, seconds: f32) -> bool {
+        let c = &self.cars[i];
         for (k, o) in self.cars.iter().enumerate() {
-            if k == i || (o.edge == c.edge && !o.passing) || o.at.distance(c.at) > 220.0 {
+            // One that is out already and gets on is followed.
+            let leads = o.passing && o.back <= 0.0 && o.speed > 1.0 && (o.at - c.at).dot(c.forward) > 0.0;
+            if k == i || (o.edge == c.edge && (!o.passing || leads)) || o.at.distance(c.at) > 220.0 {
                 continue;
             }
             let mut far = o.speed.max(6.0) * seconds;
-            if o.speed < 0.5 && !o.go {
+            // Whoever has just let somebody past drives on now.
+            if o.speed < 0.5 && !o.go && self.now > o.lets_at + 2.0 {
                 far = 0.0;
             } else if !o.go && !self.graph.edges[o.edge].way {
                 far = far.min(self.to_line(o).max(0.0));
             }
+            // It waits before the narrow place while it is our turn.
+            far = self.held(o, &self.route_to_narrows(k), true).map_or(far, |stop| far.min(stop));
             let track = self.route(k, far);
             let steps = ((far + o.half.y) / 2.5).ceil() as usize;
             for n in 0..=steps {
                 let arc = -o.half.y + n as f32 * 2.5;
-                if hits(self.track(o, &track, arc.min(far + o.half.y)).0, o.half.x) {
+                if self.on_aside(c, route, aside, self.track(o, &track, arc.min(far + o.half.y)).0, o.half.x) {
                     return false;
                 }
             }
         }
+        true
+    }
+    fn clear_of_things(&self, i: usize, route: &[Stretch], aside: &Aside, seconds: f32) -> bool {
+        let c = &self.cars[i];
+        let end = aside.end - c.odo;
         self.things.iter().filter(|t| !t.light).all(|t| {
             if t.velocity.length() >= 0.5 {
                 let steps = (seconds.min(8.0) * 3.0) as usize;
-                return (0..=steps).all(|n| !hits(t.at + t.velocity * (n as f32 / 3.0), t.half.x));
+                return (0..=steps).all(|n| !self.on_aside(c, route, aside, t.at + t.velocity * (n as f32 / 3.0), t.half.x));
             }
             // What stands may lie across the road: all of its length counts.
             let Some(span) = self.span(route, t.at, t.forward, t.half) else { return true };
@@ -2165,7 +2227,9 @@ impl Street {
             accel = accel.min(slow_for(c.speed, s - c.s - c.speed * dt, there, 1.9, dt));
         }
         let siren = stop.filter(|_| c.yielded < YIELDS && !c.passing && c.past.is_none());
-        for stop in danger.into_iter().chain(siren) {
+        // One who is out in this lane gets past first.
+        let lets = self.held(c, &route, false).map(|far| c.s + far);
+        for stop in danger.into_iter().chain(siren).chain(lets) {
             let d = stop - c.s;
             let brake = SOFT_BRAKE.max(c.speed * c.speed / (2.0 * d.max(0.05)));
             accel = accel.min(slow_for(c.speed, d - c.speed * dt, 0.0, brake, dt));
@@ -2177,7 +2241,7 @@ impl Street {
                 let t = &self.things[t];
                 if t.person() {
                     gap -= 1.2;
-                } else if matches!(t.kind, Kind::Car | Kind::Junk) && self.stood(t) > 2.0 {
+                } else if (matches!(t.kind, Kind::Car | Kind::Junk) || t.empty) && self.stood(t) > 2.0 {
                     // Room to turn out past it.
                     gap = (gap - (TURN_OUT - driving.gap)).max(gap.min(0.3));
                 }
@@ -2507,6 +2571,8 @@ impl Street {
             odo: 0.0,
             aside: None,
             passing: false,
+            over: None,
+            lets_at: f64::NEG_INFINITY,
             past: None,
             lean: 0.0,
             kerb: 0.0,
