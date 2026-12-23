@@ -13,6 +13,9 @@ const PASSAGE: f32 = 1.4;
 const WEAVE: f32 = 20.0;
 /// From the end of a lane.
 const JUNCTION: f32 = 5.5;
+/// One without its crew keeps this much of its lane free before it and behind it: nearer to the junction nobody drives past it.
+const TO_THE_END: f32 = 15.0;
+const FROM_THE_START: f32 = 10.0;
 /// All lanes of a road are within this of each other.
 const ROAD: f32 = 13.0;
 const STEP: f32 = 2.0;
@@ -53,6 +56,14 @@ pub fn meets(car: &Plan, other: &Plan, front: f32, back: f32) -> bool {
 fn closes(lane: &Path, car: &Plan) -> Option<f32> {
     let (s, off) = lane.nearest(car.at);
     (off < PASSAGE + reach(car, lane.sample(s).1).x).then_some(s)
+}
+
+/// How well others get past a car that stands for long: 2 beside the lane, 1 in it, 0 too near to a junction.
+pub fn passable(car: &Plan, lanes: &[&Path]) -> u8 {
+    let own = lanes.iter().map(|lane| (lane.nearest(car.at), lane.length())).min_by(|a, b| a.0.1.total_cmp(&b.0.1));
+    let Some(((s, off), length)) = own else { return 0 };
+    let clear = s - car.half.y > FROM_THE_START && s + car.half.y < length - TO_THE_END;
+    if clear { 1 + u8::from(off > STRIP / 2.0) } else { 0 }
 }
 
 /// The first place to stop on `path`, looking back from `last` to `first` metres. `lanes` are those of the roads there, `strips` the
@@ -135,6 +146,20 @@ mod tests {
             let shut = |z: f32| standing.iter().any(|c| (c.car.at.x - x as f32).abs() < 8.0 && (c.car.at.y - z).abs() < 2.5);
             assert!(!(shut(-98.0) && shut(-102.0)), "nobody gets past x = {x}");
         }
+    }
+
+    #[test]
+    fn others_get_past_beside_the_lane_and_away_from_its_ends() {
+        let roads = Roads::parse(&block()).unwrap();
+        let lanes = roads.around(Vec2::new(0.0, -98.0), 1.0);
+        let lane = lanes[0];
+        let how = |s: f32, side: f32| {
+            let (at, yaw) = lane.sample(s);
+            passable(&Plan { at: at + right(yaw) * side, yaw, half: HALF }, &lanes)
+        };
+        let end = lane.length();
+        assert_eq!([how(end / 2.0, STRIP), how(end / 2.0, 0.6), how(end - 16.0, 0.6), how(11.0, STRIP)], [2, 1, 0, 0]);
+        assert_eq!([how(end - 18.0, 0.6), how(13.0, STRIP)], [1, 2]);
     }
 
     #[test]
