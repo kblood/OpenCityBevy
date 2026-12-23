@@ -283,6 +283,11 @@ impl World<'_> {
         let far = from.distance(to);
         far < 0.5 || self.game.solids.sweep(from, (to - from) / far, far, 0.1) > far - 0.4
     }
+    /// A car or somebody on foot: where, and half how wide.
+    fn body(&self, id: Entity) -> Option<(Vec3, f32)> {
+        let car = self.cars.iter().find(|c| c.id == id).map(|c| (c.at, c.half.x));
+        car.or_else(|| self.people.iter().find(|m| m.id == id).map(|m| (m.at, 0.3)))
+    }
     /// A car as the log names it: which one, whose, how far before the player's and to its right, and how fast.
     fn car_there(&self, id: Entity) -> String {
         let Some(c) = self.cars.iter().find(|c| c.id == id) else { return "a car that is gone".into() };
@@ -611,18 +616,18 @@ impl Play {
             .cars
             .iter()
             .filter(|c| c.id != car.id)
-            .map(|c| (c.at, c.half.x.max(0.9), Some(c)))
-            .chain(w.people.iter().filter(|m| m.seated.is_none() && !m.dead).map(|m| (m.at, 0.3, None)));
-        for (at, half, other) in bodies {
+            .map(|c| (c.at, c.half.x.max(0.9), c.id, false))
+            .chain(w.people.iter().filter(|m| m.seated.is_none() && !m.dead).map(|m| (m.at, 0.3, m.id, true)));
+        for (at, half, id, walks) in bodies {
             let d = flat(at) - pose.at;
             let along = d.dot(ahead);
             if along > 0.0 && (d - ahead * along).length() < car.half.x + half + 0.1 && (at.y - car.at.y).abs() < 2.0 {
                 let free = along - car.half.z - half;
-                if other.is_none() {
+                if walks {
                     soul = soul.min(free);
                 }
                 if free < gap {
-                    (gap, block) = (free, other.map(|c| (c.id, manned(c.id))));
+                    (gap, block) = (free, Some((id, walks, manned(id))));
                 }
             }
         }
@@ -636,16 +641,18 @@ impl Play {
         let flees = w.wanted.stars > 0 && police();
         let waits = gap < 4.5 && pose.speed.abs() < if flees { 1.5 } else { 0.6 };
         self.behind = if waits { self.behind + w.dt } else { (self.behind - w.dt).max(0.0) };
-        // Somebody stands in the road: the horn, now and then.
-        if soul < 4.5 && self.behind > 1.5 && self.behind % 3.0 < 0.2 {
+        // Somebody stands in the road: the horn, twice. Who hears it and stays is driven round, and an officer comes nearer at a third.
+        if soul < 4.5 && (1.5..7.0).contains(&self.behind) && self.behind % 3.0 < 0.2 {
             hands.keys.push(KeyCode::KeyH);
         }
         if self.round.is_none()
             && waits
-            && let Some((id, manned)) = block
+            && let Some((id, walks, manned)) = block
             && self.behind
                 > if flees {
                     0.6
+                } else if walks {
+                    8.0
                 } else if manned && w.goal.seconds_left.is_none() {
                     14.0
                 } else {
@@ -653,36 +660,39 @@ impl Play {
                 }
         {
             let late = self.behind > 30.0 || manned && self.behind > 20.0;
-            let side = w.cars.iter().find(|c| c.id == id).and_then(|c| {
+            let side = w.body(id).and_then(|(there, wide)| {
                 let others = w.cars.iter().filter(|o| o.id != id && o.id != car.id).map(|o| (o.at, o.half.x.max(0.9)));
-                let others = others.chain(w.people.iter().filter(|m| m.seated.is_none() && !m.dead).map(|m| (m.at, 0.3)));
+                let others = others.chain(w.people.iter().filter(|m| m.id != id && m.seated.is_none() && !m.dead).map(|m| (m.at, 0.3)));
                 let near: Vec<_> = others.filter(|o| (o.0.y - car.at.y).abs() < 2.0).map(|o| (flat(o.0), o.1)).collect();
                 let open = |to: Vec2| {
                     let (from, d) = (car.at + Vec3::Y * 0.9, to - pose.at);
                     let far = d.length();
                     w.game.solids.sweep(from, Vec3::new(d.x, 0.0, d.y) / far.max(0.1), far, car.half.x * 0.8) > far - 0.4
                 };
-                free_side(pose.at, ahead, car.half.x, (flat(c.at), c.half.x), &near, open)
+                free_side(pose.at, ahead, car.half.x, (flat(there), wide), &near, open)
             });
             // The same car again: further back, and round its other side.
             let again = self.tried.filter(|t| t.0 == id);
             let side = again.map_or(side.unwrap_or(if late { -1.0 } else { 1.0 }), |t| -t.2);
             self.tried = Some((id, again.map_or(1, |t| (t.1 + 1).min(3)), side));
             (self.round, self.behind) = (Some((id, side, 0.0)), 0.0);
-            self.say(w.clock.seconds, format!("round {}, on the {}", w.car_there(id), if side > 0.0 { "left" } else { "right" }));
+            let what = if walks { "somebody who stands there".into() } else { w.car_there(id) };
+            self.say(w.clock.seconds, format!("round {what}, on the {}", if side > 0.0 { "left" } else { "right" }));
         }
         let mut feet = None;
         let times = self.tried.map_or(1.0, |t| f32::from(t.1));
         if let Some((id, side, since)) = &mut self.round {
             *since += w.dt;
-            let other = w.cars.iter().find(|c| c.id == *id);
-            let along = other.map_or(-9.0, |c| (flat(c.at) - pose.at).dot(ahead));
+            let other = w.body(*id);
+            let along = other.map_or(-9.0, |(at, _)| (flat(at) - pose.at).dot(ahead));
+            // Whoever is driven round may be passed at arm's length; for anybody else one still brakes.
+            let shy = if w.cars.iter().any(|c| c.id == *id) { 5.0 } else { 1.0 };
             match other {
-                Some(c) if along > -1.0 && *since < 7.5 + 1.5 * times => {
+                Some((at, wide)) if along > -1.0 && *since < 7.5 + 1.5 * times => {
                     let left = Vec2::new(ahead.y, -ahead.x);
-                    let aim = flat(c.at) + left * *side * (c.half.x + car.half.x + ROOM) + ahead * 1.5;
+                    let aim = flat(at) + left * *side * (wide + car.half.x + ROOM) + ahead * 1.5;
                     let back = *since < 1.6 * times && gap < 2.0 + 3.0 * times;
-                    feet = Some(if soul < 5.0 && !back {
+                    feet = Some(if soul < shy && !back {
                         Pedals { drive: if pose.speed > 0.2 { -1.0 } else { 0.0 }, steer: 0.0, handbrake: pose.speed < 1.0 }
                     } else if back {
                         Pedals { drive: -0.7, steer: -0.6 * *side, handbrake: false }
