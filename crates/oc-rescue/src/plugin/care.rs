@@ -1,7 +1,7 @@
 //! Medics at work: to the patient, on their knees, and then either the patient gets up or the stretcher comes.
 
 use super::{Duty, Hand, Job, LENT, Out, PEOPLE, Rescue, Task, Unit, Work, spot, upon};
-use crate::{Plan, ahead, calls::Need, care, flat, right, wants::Stretcher, yaw_of};
+use crate::{Plan, ahead, calls::Need, care, flat, nav, right, wants::Stretcher, yaw_of};
 use bevy::prelude::*;
 use oc_city::collide::World as Solids;
 use oc_contract::{Body, Clock, Dead, GetOut, Health, Release, Role, Town, Walk};
@@ -26,6 +26,10 @@ const PUSHED: f32 = 1.45;
 const ROLLS: f32 = 6.0;
 /// Seconds more for each metre they push it.
 const PER_METRE: f64 = 0.7;
+/// Whoever lies further to the right of the ambulance than this does not lie in the road.
+const KERB: f32 = 1.5;
+/// So far to the side of the patient the stretcher needs room, and whoever pushes it.
+const ASIDE: f32 = 2.75;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Step {
@@ -62,6 +66,8 @@ pub struct Care {
     stretcher: Option<Entity>,
     /// Somebody pushes it.
     rolls: bool,
+    /// It comes to the other side of the patient, away from those who drive past.
+    aside: bool,
     /// Where the stretcher is.
     bed: (Vec2, f32),
 }
@@ -113,6 +119,11 @@ fn doors(van: &Plan, out: f32) -> Vec2 {
     van.at - ahead(van.yaw) * (van.half.y + out)
 }
 
+/// To the right for somebody who comes from the ambulance.
+fn crosses(c: &Care, van: &Plan) -> Vec2 {
+    right(yaw_of((c.at - van.at).normalize_or(Vec2::Y)))
+}
+
 /// Beside a car, on the side of the ambulance.
 fn beside(car: &Plan, van: &Plan) -> Vec2 {
     let out = right(car.yaw);
@@ -157,6 +168,7 @@ fn begin(r: &mut Rescue, unit: &mut Unit, van: &Plan, hands: &Query<&mut Hand>, 
         takes: unit.on_foot || far > AFAR,
         stretcher: None,
         rolls: false,
+        aside: false,
         bed,
     })
 }
@@ -207,6 +219,11 @@ pub fn work(
                 c.since = now;
             }
             (c.sits, c.at) = (car.is_some(), car.map_or(flat(f.at), |s| beside(&s.plan, &van)));
+            let kerb = right(van.yaw);
+            c.aside = crosses(&c, &van).dot(kerb) > 0.3 && (c.at - van.at).dot(kerb) < KERB && {
+                let cars: Vec<Plan> = r.cars.iter().filter(|s| s.velocity.length() < 0.3).map(|s| s.plan).collect();
+                nav::stands(&town.solids, body.at.y, c.at + crosses(&c, &van) * ASIDE, &cars)
+            };
         }
         let mut order = |who: Entity, task: Task| {
             if let Ok(mut hand) = hands.get_mut(who)
@@ -220,7 +237,7 @@ pub fn work(
         let far = |who: Entity, to: Vec2| spot(r, who).map_or(f32::INFINITY, |p| p.distance(to));
         let waited = now - c.since;
         // One on each side of the patient.
-        let across = right(yaw_of((c.at - van.at).normalize_or(Vec2::Y)));
+        let across = crosses(&c, &van) * if c.aside { -1.0 } else { 1.0 };
         let sides = [c.at + across * 0.85, c.at - across * 0.85];
         let kneel = |i: usize| Task::Kneel { to: sides[i], facing: c.at };
         // Whoever pushes the stretcher stops there with it.

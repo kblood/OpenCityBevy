@@ -155,6 +155,8 @@ struct CarSeen {
     high: f32,
     velocity: Vec2,
     keeper: Keeper,
+    /// Nobody is at the wheel, and nobody drives it unseen either: it was left there.
+    empty: bool,
     /// It will blow up soon.
     burns: bool,
 }
@@ -613,7 +615,7 @@ fn observe(
     pressed: Option<Res<Pressed>>,
     mut police: ResMut<Police>,
     people: Query<(Entity, &Body, &Person, Has<Dead>, Option<&Seated>, Option<&Act>, Has<Player>, Has<Shines>)>,
-    cars: Query<(Entity, &Body, &Vehicle)>,
+    cars: Query<(Entity, &Body, &Vehicle, Option<&Motion>)>,
     off_road: Query<&OffRoad>,
     crafts: Query<&Body, (Without<Person>, Without<Vehicle>)>,
     concealed: Res<wants::Concealed>,
@@ -644,14 +646,16 @@ fn observe(
     }
     p.cars.clear();
     // What flies over the street is not in anybody's way.
-    let there = cars.iter().filter(|(who, body, _)| body.at.y < 3.0 || !off_road.contains(*who));
-    p.cars.extend(there.map(|(who, body, car)| CarSeen {
+    let there = cars.iter().filter(|(who, body, ..)| body.at.y < 3.0 || !off_road.contains(*who));
+    p.cars.extend(there.map(|(who, body, car, motion)| CarSeen {
         who,
         plan: Plan { at: flat(body.at), yaw: body.yaw, half: Vec2::new(body.half.x, body.half.z) },
         y: body.at.y,
         high: body.half.y * 2.0,
         velocity: flat(body.velocity),
         keeper: car.keeper,
+        // Our own stay guided while their crew is out.
+        empty: car.seats[0].is_none() && (motion != Some(&Motion::Guided) || car.keeper == Keeper::Police),
         burns: car.on_fire,
     }));
     p.folk.clear();
@@ -686,7 +690,7 @@ fn observe(
         }
         let up = p.surrender || act.is_some_and(|a| matches!(a, Act::HandsUp | Act::Cuffed));
         let look = match (ride, car) {
-            (Some((ride, _, v)), _) => {
+            (Some((ride, _, v, _)), _) => {
                 let model = match off_road.get(ride) {
                     Ok(OffRoad::Boat) => format!("{BOAT}{}", v.model),
                     Ok(_) => format!("{CRAFT}{}", v.model),
