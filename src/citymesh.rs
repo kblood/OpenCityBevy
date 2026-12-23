@@ -95,6 +95,9 @@ pub(crate) fn box_paint(b: &BoxRow, tile: &Tile) -> (Paint, Paint) {
         "stucco" => Layer::Stucco,
         "block" => Layer::Block,
         "membrane" => Layer::Membrane,
+        // Hedges, and fences of boards or sheets: what `oc_city::fill` stands on bare ground.
+        "leaf" => Layer::Leaf,
+        "boards" => Layer::Boards,
         _ => Layer::Concrete,
     };
     let side = Paint::new(b.colour, layer);

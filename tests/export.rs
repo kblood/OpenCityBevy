@@ -27,7 +27,7 @@ fn lock() -> serde_json::Value {
 #[test]
 fn counts_match_the_lock() {
     let Some(dir) = export() else { return };
-    let city = City::read(&dir).unwrap();
+    let city = City::read_bare(&dir).unwrap();
     let expected: Counts = serde_json::from_value(lock()["city"]["counts"].clone()).unwrap();
     assert_eq!(city.counts(), expected);
     assert_eq!(expected.boxes, 272_881);

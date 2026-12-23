@@ -1,5 +1,6 @@
 //! Small things that make the streets look lived in, planned by rule from the export: posters, paintings, pipes, cables, awnings
 //! and fans on blank walls, machines on flat roofs, lids, stains and leaves on the ground, and the light signs and shops throw on it.
+//! Sides away from the street get what a house has at its back: barred windows, loading doors, ladders, boxes, stains and paint.
 //! They go into the meshes the city has anyway, so they cost triangles and no draws. The same tile always gets the same things.
 
 use crate::{
@@ -18,7 +19,7 @@ use std::{
 
 /// Faces of small things added to one chunk, at most. Awnings and machines on roofs come on top: they are solid, so none may be left
 /// out, and there is one a window and seven a roof at most.
-const FACES: usize = 420;
+const FACES: usize = 640;
 /// The export's colour of the city's flat roofs.
 const FLAT_ROOF: u32 = 0xa9a69d;
 const WHITE: u32 = 0xffffff;
@@ -50,7 +51,9 @@ pub fn dress(tile: &Tile, parts: Option<&mut Parts>) -> Vec<Obb> {
     plan.awnings();
     plan.roofs();
     if plan.parts.is_some() {
-        let walls = plan.walls();
+        let mut walls = plan.walls();
+        // What one walks past comes first, as a chunk takes only so much.
+        walls.sort_by_key(|w| w.foot.y >= 0.6);
         for w in &walls {
             plan.wall(w);
         }
@@ -144,14 +147,18 @@ impl<'a> Plan<'a> {
     }
 
     fn covered(&self, p: Vec3) -> bool {
+        self.under(p, 9.0)
+    }
+    /// Whether there is a floor or a roof at most so far above.
+    fn under(&self, p: Vec3, far: f32) -> bool {
         self.covers.iter().any(|b| {
             let (h, up) = (spread(b), b.centre[1] - p.y);
-            (0.0..9.0).contains(&up) && (p.x - b.centre[0]).abs() < h.x && (p.z - b.centre[2]).abs() < h.y
+            (0.0..far).contains(&up) && (p.x - b.centre[0]).abs() < h.x && (p.z - b.centre[2]).abs() < h.y
         })
     }
 
-    /// The outer face of a thin upright box, if exactly one of its sides is outside.
-    fn face(&self, b: &BoxRow, thin: f32) -> Option<Wall> {
+    /// The outer face of a thin upright box, if exactly one of its sides is outside. Roofs count up to `far` metres above.
+    fn face(&self, b: &BoxRow, thin: f32, far: f32) -> Option<Wall> {
         let h = spread(b);
         let (n, deep, long) = if h.x < h.y { (Vec3::X, h.x, h.y) } else { (Vec3::Z, h.y, h.x) };
         let square = (b.yaw / FRAC_PI_2 - (b.yaw / FRAC_PI_2).round()).abs() < 0.01;
@@ -159,12 +166,14 @@ impl<'a> Plan<'a> {
             return None;
         }
         let c = Vec3::from(b.centre);
-        let open = |out: Vec3| !self.covered(c + out * (deep + 1.6));
-        let out = match (open(n), open(-n)) {
-            (true, false) => n,
-            (false, true) => -n,
-            _ => return None,
+        let side = |far: f32| match [n, -n].map(|out| self.under(c + out * (deep + 1.6), far)) {
+            [false, true] => Some(Some(n)),
+            [true, false] => Some(Some(-n)),
+            [true, true] => Some(None),
+            [false, false] => None,
         };
+        // A hall and a tower have nothing but their roof, far above.
+        let out = side(9.0).or_else(|| side(far)).flatten()?;
         let foot = c + out * deep - Vec3::Y * b.size[1] / 2.0;
         Some(Wall { foot, out, along: Vec3::Y.cross(out), long: long * 2.0, high: b.size[1] })
     }
@@ -173,7 +182,7 @@ impl<'a> Plan<'a> {
     fn walls(&self) -> Vec<Wall> {
         let blank =
             |b: &&BoxRow| b.colour != 0 && b.facade >= 0 && b.size[1] >= 2.9 && b.size[0].max(b.size[2]) >= 5.0 && !is_pane(b.colour);
-        self.tile.boxes.iter().filter(blank).filter_map(|b| self.face(b, 0.45)).collect()
+        self.tile.boxes.iter().filter(blank).filter_map(|b| self.face(b, 0.45, 120.0)).collect()
     }
 
     /// What is on a wall or up to `deep` metres before it already.
@@ -229,16 +238,22 @@ impl<'a> Plan<'a> {
         };
         let decal = |hex: u32| Paint::new(hex, Layer::Decal).code(DECAL);
         let street = w.foot.y < 0.6;
+        let back = self.at_back(w);
 
         // ---- one big painting
         let tall = (w.high - 1.3).min(6.5);
         let wide = (tall * 2.0).min(w.long * 0.6);
-        if street && w.long > 11.0 && w.high > 3.8 && w.roll(0) < 0.34 {
+        if street && w.long > 11.0 && w.high > 3.8 && w.roll(0) < if back { 0.5 } else { 0.34 } {
             let spot = [-wide / 2.0, wide / 2.0, 0.9, 0.9 + tall];
+            let own = back && w.roll(5) < 0.7;
             if take(spot) {
-                let tint = [0xffffff, 0xf4e6ff, 0xe4fff4, 0xfff0d8][(w.roll(1) * 3.99) as usize];
-                let uvs = [Vec2::new(0.0, 1.0), Vec2::ONE, Vec2::new(1.0, 0.0), Vec2::ZERO];
-                self.stick(w, spot, 0.02, uvs, Paint::new(tint, Layer::Mural), true);
+                if own {
+                    self.motif(w, spot);
+                } else {
+                    let tint = [0xffffff, 0xf4e6ff, 0xe4fff4, 0xfff0d8][(w.roll(1) * 3.99) as usize];
+                    let uvs = [Vec2::new(0.0, 1.0), Vec2::ONE, Vec2::new(1.0, 0.0), Vec2::ZERO];
+                    self.stick(w, spot, 0.02, uvs, Paint::new(tint, Layer::Mural), true);
+                }
             }
         }
 
@@ -253,11 +268,20 @@ impl<'a> Plan<'a> {
             }
         }
 
+        // ---- a ladder to the roof
+        let s = (w.roll(6) - 0.5) * (w.long - 3.0);
+        let top = w.high.min(9.0) - 0.1;
+        if back && street && w.high > 4.5 && w.roll(7) < 0.5 && take([s - 0.3, s + 0.3, 0.0, top]) {
+            self.ladder(w, s, top);
+        }
+
         let slots = (w.long / 5.5) as i32;
         for i in 0..slots {
             let s = -edge + (i as f32 + 0.5) * w.long / slots as f32;
             let roll = |k: i32| w.roll(10 + i * 16 + k);
-            if street {
+            if back {
+                self.behind(w, s, street, &roll, &mut take);
+            } else if street {
                 // ---- a service door, paint of a spray can, posters in a row
                 let kind = roll(0);
                 if kind < 0.14 {
@@ -323,6 +347,176 @@ impl<'a> Plan<'a> {
         }
     }
 
+    /// Whether a wall looks into its block and not at a street.
+    fn at_back(&self, w: &Wall) -> bool {
+        const NEAR: f32 = 14.0;
+        let (a, b) = (w.at(-w.long / 2.0, 0.0, 0.5), w.at(w.long / 2.0, 0.0, NEAR));
+        let (min, max) = (a.min(b), a.max(b));
+        !self.tile.roads.iter().any(|r| r.x0 < max.x && r.x1 > min.x && r.z0 < max.z && r.z1 > min.z)
+    }
+
+    /// A box on a wall: its middle, half its size, and which of its faces are drawn (left 2, right 1, top 4, bottom 8, front 16).
+    fn boxed(&mut self, w: &Wall, [s, y, off]: [f32; 3], half: [f32; 3], faces: u8, paint: Paint) {
+        let (at, axes) = (w.at(s, y, off), w.axes());
+        if let Some(m) = self.mesh(at, false, faces.count_ones() as usize) {
+            m.cuboid(at, half.into(), axes, faces, paint, paint);
+        }
+    }
+
+    /// What a wall away from the street has in one of its stretches, `s` metres right of its middle.
+    fn behind(&mut self, w: &Wall, s: f32, street: bool, roll: &dyn Fn(i32) -> f32, take: &mut dyn FnMut(Spot) -> bool) {
+        let decal = |hex: u32| Paint::new(hex, Layer::Decal).code(DECAL);
+        let frame = Paint::new(0xc9c3b2, Layer::Plain);
+        let steel = Paint::new(0x5d6266, Layer::Plain);
+        let pane = Paint::new(0x26343b, Layer::Glass).code(if roll(13) < 0.12 { LIT_WARM } else { DARK_GLASS });
+        let kind = roll(0);
+        if !street {
+            // ---- the windows of kitchens and stairs
+            if kind < 0.6 {
+                let (half, y) = (0.45 + 0.3 * roll(1), 1.0);
+                let high = 1.25;
+                if w.high > y + high + 0.3 && take([s - half, s + half, y - 0.1, y + high]) {
+                    self.boxed(w, [s, y - 0.05, 0.05], [half + 0.08, 0.05, 0.07], 0x14, frame);
+                    self.boxed(w, [s, y + high / 2.0, 0.01], [half, high / 2.0, 0.015], 16, pane);
+                    self.stick(w, [s - 0.03, s + 0.03, y, y + high], 0.035, [Vec2::ZERO; 4], frame, false);
+                }
+            } else if kind < 0.75 && take([s - 0.5, s + 0.5, 0.2, 2.4]) {
+                self.stick(w, [s - 0.5, s + 0.5, 0.2, 2.4], 0.015, cell_uvs(cell::STREAK), decal(WHITE), false);
+            }
+            return;
+        }
+        match kind {
+            // ---- a loading door under a lintel
+            k if k < 0.16 && w.high > 4.2 => {
+                let spot = [s - 1.8, s + 1.8, 0.0, 3.5];
+                if take(spot) {
+                    let hex = [0x6a7f8c, 0x8a5a48, 0x6f7a62, 0x9a9484][(roll(1) * 3.99) as usize];
+                    let uvs = [Vec2::new(0.0, 0.45), Vec2::new(0.45, 0.45), Vec2::new(0.45, 0.0), Vec2::ZERO];
+                    self.stick(w, [s - 1.6, s + 1.6, 0.05, 3.2], 0.025, uvs, Paint::new(hex, Layer::Boards), true);
+                    self.boxed(w, [s, 3.3, 0.08], [1.75, 0.1, 0.1], 0x1c, steel);
+                    for e in [-1.68, 1.68] {
+                        self.boxed(w, [s + e, 1.6, 0.05], [0.07, 1.6, 0.06], 0x13, steel);
+                    }
+                }
+            }
+            k if k < 0.30 => {
+                if take([s - 0.6, s + 0.6, 0.0, 2.5]) {
+                    let hex = [0xffffff, 0xd8b0a0, 0xb0c4d8, 0xb8d0b0][(roll(1) * 3.99) as usize];
+                    self.stick(w, [s - 0.55, s + 0.55, 0.0, 2.15], 0.02, cell_uvs(cell::DOOR), decal(hex), false);
+                    self.boxed(w, [s, 2.4, 0.25], [0.65, 0.03, 0.25], 0x1c, steel);
+                }
+            }
+            // ---- one or two barred windows, their dirt below them
+            k if k < 0.58 => {
+                let two = roll(1) < 0.5;
+                for s in [if two { s - 0.9 } else { s }, s + 0.9].into_iter().take(1 + two as usize) {
+                    if !take([s - 0.55, s + 0.55, 0.7, 2.35]) {
+                        continue;
+                    }
+                    self.stick(w, [s - 0.5, s + 0.5, 0.7, 1.45], 0.012, cell_uvs(cell::STREAK), decal(WHITE), false);
+                    self.boxed(w, [s, 1.42, 0.05], [0.55, 0.04, 0.07], 0x14, frame);
+                    self.boxed(w, [s, 1.88, 0.01], [0.48, 0.42, 0.015], 16, pane);
+                    for k in 0..4 {
+                        let s = s - 0.36 + k as f32 * 0.24;
+                        self.stick(w, [s - 0.014, s + 0.014, 1.46, 2.3], 0.05, [Vec2::ZERO; 4], steel, false);
+                    }
+                }
+            }
+            // ---- a box for wires or gas, with its pipe
+            k if k < 0.70 => {
+                if take([s - 0.4, s + 0.4, 0.5, 2.9]) {
+                    let hex = [0x8b9094, 0xa89a6a, 0x6f8578][(roll(1) * 2.99) as usize];
+                    self.boxed(w, [s, 1.25, 0.11], [0.35, 0.45, 0.11], 0x17, Paint::new(hex, Layer::Plain));
+                    self.boxed(w, [s + 0.2, 2.3, 0.05], [0.035, 0.6, 0.035], 0x13, steel);
+                    self.stick(w, [s - 0.35, s + 0.35, 0.3, 0.8], 0.013, cell_uvs(cell::RUST), decal(WHITE), false);
+                }
+            }
+            k if k < 0.86 => {
+                let (wide, y) = (1.6 + 1.6 * roll(1), 0.4 + 0.7 * roll(2));
+                let spot = [s - wide / 2.0, s + wide / 2.0, y, y + wide * 0.55];
+                if take(spot) {
+                    let which = if roll(3) < 0.5 { cell::SCRAWL } else { cell::TAG };
+                    let hex = [0xe4577f, 0x3fb7c4, 0xf2f0e6, 0x3a3f63, 0xe9b23e][(roll(4) * 4.99) as usize];
+                    self.stick(w, spot, 0.02, cell_uvs(which), decal(hex), false);
+                }
+            }
+            _ => {}
+        }
+        // ---- rain has drawn on it from the edge down
+        let (half, long) = (0.6 + 0.7 * roll(5), (1.5 + 2.5 * roll(6)).min(w.high * 0.6));
+        let spot = [s + 1.9 - half, s + 1.9 + half, w.high - 0.1 - long, w.high - 0.1];
+        if roll(7) < 0.45 && take(spot) {
+            self.stick(w, spot, 0.012, cell_uvs(cell::STREAK), decal(WHITE), false);
+        }
+    }
+
+    fn ladder(&mut self, w: &Wall, s: f32, top: f32) {
+        let steel = Paint::new(0x6a6e70, Layer::Plain);
+        for e in [-0.22, 0.22] {
+            self.boxed(w, [s + e, (top + 0.4) / 2.0, 0.14], [0.025, (top - 0.4) / 2.0, 0.025], 0x13, steel);
+        }
+        for i in 0..((top - 0.6) / 0.4) as usize {
+            let y = 0.6 + i as f32 * 0.4;
+            self.stick(w, [s - 0.2, s + 0.2, y, y + 0.035], 0.14, [Vec2::ZERO; 4], steel, false);
+        }
+    }
+
+    /// A painting of a few plain shapes, all our own: bands, a sun behind hills, or fish.
+    fn motif(&mut self, w: &Wall, [s0, s1, y0, y1]: Spot) {
+        const SETS: [[u32; 5]; 4] = [
+            [0xe8d9b4, 0xd9764a, 0x3f7f86, 0x2f4f6a, 0xe9b84c],
+            [0xcfe0dc, 0x5a8f6a, 0x2f5f56, 0xd9a441, 0xc85a4a],
+            [0x33405f, 0x6a5a8f, 0xc46a8a, 0xf0b070, 0xf2e6c8],
+            [0xf0e6d0, 0x7fa8c0, 0x4a6f94, 0xb84f46, 0x3a3f4a],
+        ];
+        let hues = SETS[(w.roll(40) * 3.99) as usize];
+        let (wide, high) = (s1 - s0, y1 - y0);
+        let mut layer = 0.012;
+        // Corners as shares of the picture, from its lower left one, against the clock.
+        let mut shape = |plan: &mut Plan, hue: u32, p: &[[f32; 2]]| {
+            layer += 0.002;
+            let at = |[a, b]: [f32; 2]| w.at(s0 + a.clamp(0.0, 1.0) * wide, y0 + b.clamp(0.0, 1.0) * high, layer);
+            let uv = |[a, b]: [f32; 2]| Vec2::new(a * wide, -b * high) / TILE;
+            if let Some(m) = plan.mesh(w.foot, true, p.len() - 2) {
+                for k in 1..p.len() - 1 {
+                    let t = [p[0], p[k], p[k + 1]];
+                    m.triangle(t.map(at), t.map(uv), Paint::new(hue, Layer::Stucco));
+                }
+            }
+        };
+        let round = |c: [f32; 2], r: f32| -> Vec<[f32; 2]> {
+            (0..10).map(|k| (k as f32 * PI / 5.0).sin_cos()).map(|(s, x)| [c[0] + x * r * high / wide, c[1] + s * r]).collect()
+        };
+        shape(self, hues[0], &[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]);
+        match (w.roll(41) * 3.0) as u32 {
+            0 => {
+                for k in 0..4 {
+                    let (a, b) = (0.08 + k as f32 * 0.17, 0.28);
+                    shape(self, hues[k + 1], &[[a, 0.0], [a + 0.11, 0.0], [a + b + 0.11, 1.0], [a + b, 1.0]]);
+                }
+                shape(self, hues[4], &round([0.16, 0.74], 0.17));
+            }
+            1 => {
+                let x = 0.3 + 0.4 * w.roll(42);
+                for (k, r) in [(3, 0.44), (4, 0.33), (1, 0.22)] {
+                    shape(self, hues[k], &round([x, 0.52], r));
+                }
+                shape(self, hues[2], &[[0.0, 0.0], [0.62, 0.0], [0.27, 0.56], [0.0, 0.3]]);
+                shape(self, hues[3], &[[0.35, 0.0], [1.0, 0.0], [1.0, 0.38], [0.72, 0.62]]);
+                shape(self, hues[1], &[[0.0, 0.0], [1.0, 0.0], [1.0, 0.12], [0.0, 0.17]]);
+            }
+            _ => {
+                for k in 0..5 {
+                    let (x, y, r) = (0.14 + 0.18 * k as f32, 0.3 + 0.4 * ((k * 2 % 5) as f32 / 4.0), 0.13 + 0.05 * w.roll(43 + k as i32));
+                    let (long, hue) = (r * 1.5 * high / wide, hues[1 + k % 4]);
+                    shape(self, hue, &[[x - long, y], [x, y - r * 0.7], [x + long, y], [x, y + r * 0.7]]);
+                    shape(self, hue, &[[x + long * 0.8, y], [x + long * 1.5, y - r * 0.6], [x + long * 1.5, y + r * 0.6]]);
+                    shape(self, hues[0], &round([x - long * 0.55, y + r * 0.12], r * 0.12));
+                }
+            }
+        }
+    }
+
     /// Lines across alleys, some with bulbs.
     fn cables(&mut self, walls: &[Wall]) {
         let mut left = 24;
@@ -375,7 +569,7 @@ impl<'a> Plan<'a> {
             if house(0) > 0.6 {
                 continue;
             }
-            let Some(w) = self.face(b, 0.4) else { continue };
+            let Some(w) = self.face(b, 0.4, 9.0) else { continue };
             let low = (w.high + w.foot.y).max(2.55) - w.foot.y;
             let (y0, y1) = (low + 0.05, low + 0.5);
             let edge = w.long / 2.0;
@@ -742,6 +936,35 @@ mod tests {
         assert_eq!(first, run());
         assert!(first.1 > 20 && first.1 <= 2 * FACES * first.2 + 90 * first.0.len(), "{} triangles in {} chunks", first.1, first.2);
         assert_eq!(first.0, dress(&tile, None).iter().map(|s| s.centre).collect::<Vec<_>>(), "the solids do not need the meshes");
+    }
+
+    #[test]
+    fn a_hall_has_an_outside_and_its_back_has_more_on_it_than_paint() {
+        // The same house without a floor, its roof at 20 m, once with the street before the wall and once far from any.
+        let hall = |road: bool| {
+            let mut tile = tile();
+            tile.boxes[0] = boxed([30.0, 5.15, 29.85], [40.0, 10.0, 0.3], 0xc8b69a, 0);
+            tile.boxes[2] = boxed([30.0, 20.0, 15.0], [40.0, 0.4, 29.0], FLAT_ROOF, 0);
+            tile.roads.retain(|_| road);
+            tile
+        };
+        let dressed = |tile: &Tile| {
+            let mut parts = Parts::default();
+            let mut plan = Plan::new(tile, Some(&mut parts));
+            let walls = plan.walls();
+            assert_eq!(walls.len(), 1, "a wall under a high roof has an outside");
+            assert!(walls[0].out.distance(Vec3::Z) < 1e-6);
+            let back = plan.at_back(&walls[0]);
+            plan.wall(&walls[0]);
+            let faces: Vec<_> = parts.values().flatten().flat_map(|b| b.faces().collect::<Vec<_>>()).collect();
+            assert!(faces.iter().all(|f| f.0.iter().all(|p| p.z > 29.99 && p.z < 31.0 && (0.1..10.2).contains(&p.y))), "all on the wall");
+            (back, faces.len())
+        };
+        let (street, yard) = (hall(true), hall(false));
+        assert!(!dressed(&street).0);
+        let (back, faces) = dressed(&yard);
+        assert!(back && faces > 40, "{faces}");
+        assert_eq!(dressed(&yard).1, faces);
     }
 
     #[test]
