@@ -345,11 +345,11 @@ fn vertex(v: Vertex) -> Varying {
     return out;
 }
 
-// Hills on the land side, with the lamps of other towns by night.
+// The coast: east of it, and nowhere else, the horizon is the sea's.
+const COAST: f32 = 659.0;
+
+// Hills on the land side, with the lamps of other towns by night, and before them the woods in which the fields end.
 fn horizon(dir: vec3<f32>, clear: f32) -> vec3<f32> {
-    let round = atan2(dir.z, -dir.x);
-    let land = smoothstep(-0.30, 0.15, -dir.x);
-    let height = land * (0.016 + 0.052 * noise(vec2<f32>(round * 4.0 + 20.0, 1.0)) + 0.016 * noise(vec2<f32>(round * 15.0 + 60.0, 5.0)));
     var c = sky(dir);
     if (look.beam_dir.w > 1.5 && look.glow.w > 0.02 && look.disc.w > 0.05 && dir.y > 0.0) {
         // Rays between the clouds round a low sun: one noise by the angle round it, on the dome only.
@@ -360,13 +360,43 @@ fn horizon(dir: vec3<f32>, clear: f32) -> vec3<f32> {
     }
     // Over the sea a pale layer of haze lies on the horizon.
     let over = smoothstep(0.1, 0.8, dir.x) * pow(1.0 - clamp(dir.y, 0.0, 1.0), 16.0) * (1.0 - 0.8 * look.sun_colour.w);
-    c = mix(c, haze(dir) * 1.05 + 0.02, over * 0.7);
+    // High up one sees the haze the sea ends in, which must meet the sky without an edge.
+    let high = smoothstep(8.0, 40.0, view.world_position.y);
+    let pale = over * mix(1.0, smoothstep(0.0, 0.08, dir.y), high);
+    // Out in the west the land goes on for longer than anybody sees.
+    let shore = (COAST - view.world_position.x) / max(dir.x, 0.001);
+    let inland = smoothstep(1.8, 2.8, shore / look.fog.w);
+    c = mix(c, haze(dir) * 1.05 + 0.02, pale * 0.7 * (1.0 - inland));
+    if (dir.y > 0.09) { return c; }
+    let land = max(smoothstep(-0.30, 0.15, -dir.x), inland);
+    let round = atan2(dir.z, -dir.x);
+    let way = normalize(dir.xz + 0.0001);
+    // The angle has a seam in the east, where the hills go by the way itself.
+    let east = smoothstep(0.30, 0.60, dir.x);
+    let ridge = mix(noise(vec2<f32>(round * 4.0 + 20.0, 1.0)), noise(way * 4.0 + 31.0), east);
+    let knobs = mix(noise(vec2<f32>(round * 15.0 + 60.0, 5.0)), noise(way * 15.0 + 47.0), east);
+    let height = land * (0.016 + 0.052 * ridge + 0.016 * knobs);
+    // Below the horizon lies haze, up to where land that is drawn ends; it has no edge against the sky.
+    let ground = haze(dir);
+    c = mix(ground, c, smoothstep(-0.05, 0.0, dir.y));
     if (dir.y < height) {
-        let deep = mix(haze(dir), look.zenith.rgb * 0.55 + look.fog.rgb * 0.2, 0.34 * clear);
-        c = mix(haze(dir), deep, smoothstep(-0.012, 0.012, dir.y));
+        let deep = mix(ground, look.zenith.rgb * 0.55 + look.fog.rgb * 0.2, 0.34 * clear);
+        c = mix(mix(c, ground, land), deep, smoothstep(-0.012, 0.012, dir.y) * smoothstep(0.0, 0.25, land));
         let cell = floor(vec2<f32>(round * 210.0, dir.y * 230.0));
         let lit = step(0.955, hash(cell + 400.0)) * step(0.0, dir.y) * smoothstep(height, height * 0.4, dir.y);
         c += LAMP_LIGHT * lit * look.lamps.x * look.sun_colour.w * clear * 0.6;
+    }
+    // Who stands on the ground sees woods where the fields end, some near, some far, with gaps. From higher up one looks over them.
+    let low = (1.0 - high) * smoothstep(0.5, 0.9, land);
+    if (low > 0.0 && dir.y < 0.03) {
+        let far = noise(way * 6.0 + 11.0);
+        let crowns = 0.55 * noise(way * 34.0 + 90.0) + 0.45 * noise(way * 120.0 + 200.0);
+        let tops = low * (0.003 + smoothstep(0.25, 0.75, far) * (0.004 + 0.016 * crowns));
+        if (dir.y < tops) {
+            // Darker than the haze they stand in, by day and by night, and greener; it is thickest at their feet.
+            let thin = 0.4 + 0.6 * smoothstep(0.0, 0.007, dir.y);
+            c = mix(ground, ground * vec3<f32>(0.44, 0.55, 0.42), clear * thin * (0.42 + 0.33 * far));
+        }
     }
     return c;
 }
