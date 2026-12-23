@@ -745,10 +745,40 @@ fn a_patrol_car_that_meets_a_driver_turns_round_and_stays_behind_them() {
     for _ in 0..200 {
         g.run(0.1);
         let behind = from_behind(&g);
+        let plan = |who| {
+            let body = g.app.world().get::<Body>(who).unwrap();
+            Plan { at: flat(body.at), yaw: body.yaw, half: Vec2::new(body.half.x, body.half.z) }
+        };
+        assert!(!crate::turn::overlap(&plan(car), &plan(suspect)), "{:?} touches {:?}", plan(car), plan(suspect));
         met |= behind > 0.0;
         follows += i32::from(met && (4.0..chase::NEAR).contains(&behind) && g.side(car) == Some(Side::Behind));
     }
     assert!(met && follows > 10, "{follows} times, at last {} m behind", from_behind(&g));
+}
+
+#[test]
+fn nobody_shoots_at_a_burning_car_or_stays_beside_it() {
+    let mut g = Game::hunt(3);
+    let suspect = g.drives(Vec3::new(0.0, 0.0, -98.0), PI / 2.0);
+    let car = g.car_of_the_hunt(Vec2::new(-9.0, -102.0), PI / 2.0);
+    g.run(0.1);
+    g.gets_out(car);
+    g.send(Spotted);
+    g.run(1.5);
+    g.app.world_mut().get_mut::<Vehicle>(suspect).unwrap().on_fire = true;
+    g.run(0.1);
+    let shots = g.attacks;
+    let mut said = String::new();
+    for _ in 0..8 {
+        g.send(Spotted);
+        said += &g.listen(0.5).0;
+    }
+    assert_eq!(g.attacks, shots, "shots into a fire");
+    assert!(said.contains(crate::officer::BURNS), "{said}");
+    let world = g.app.world_mut();
+    let near: Vec<f32> =
+        world.query_filtered::<&Body, With<Cop>>().iter(world).map(|b| flat(b.at).distance(Vec2::new(0.0, -98.0))).collect();
+    assert!(near.len() == 2 && near.iter().all(|d| *d > 10.5), "{near:?} m from it");
 }
 
 #[test]
