@@ -12,6 +12,7 @@ use crate::{
     join::water,
     player::{HEIGHT, RADIUS, Walker},
     ride,
+    warm::Shaders,
 };
 use bevy::prelude::*;
 use oc_combat::wants::CoverView;
@@ -133,6 +134,8 @@ pub struct Loader {
     pub(crate) baked: bool,
     pub done: bool,
     started: std::time::Instant,
+    /// Real seconds until the city itself was there. The town opens when the graphics card can draw it.
+    pub(crate) built: Option<f32>,
     /// Real seconds until the city was ready; the game clock is not real in a smoke run.
     pub seconds: f32,
     pub triangles: usize,
@@ -195,6 +198,7 @@ pub fn load_in_background(folder: PathBuf, bare: bool) -> Loader {
         baked: bare,
         done: false,
         started: std::time::Instant::now(),
+        built: None,
         seconds: 0.0,
         triangles: 0,
         chunks: 0,
@@ -231,6 +235,7 @@ fn load(
     mut loader: ResMut<Loader>,
     mut game: ResMut<Game>,
     mut arrived: ResMut<Arrived>,
+    shaders: Option<Res<Shaders>>,
     mut exit: MessageWriter<AppExit>,
 ) {
     if loader.done {
@@ -267,6 +272,11 @@ fn load(
     }
     let drawn = loader.bare || loader.baked && loader.waiting.is_empty() && loader.parts >= loader.places.tiles;
     if !drawn || loader.town.is_none() {
+        return;
+    }
+    let now = loader.started.elapsed().as_secs_f32();
+    let built = *loader.built.get_or_insert(now);
+    if shaders.is_some_and(|s| !s.open(now - built)) {
         return;
     }
     loader.done = true;
@@ -998,6 +1008,7 @@ mod tests {
             baked: bare,
             done: false,
             started: std::time::Instant::now(),
+            built: None,
             seconds: 0.0,
             triangles: 0,
             chunks: 0,
@@ -1032,6 +1043,42 @@ mod tests {
         drop(send);
         app.update();
         assert!(app.should_exit().is_none());
+        assert!(app.world().resource::<Loader>().done && app.world().contains_resource::<Town>());
+    }
+
+    #[test]
+    fn the_town_opens_when_the_card_can_draw_it() {
+        let (mut app, send) = waiting(false);
+        let shaders = Shaders::default();
+        app.insert_resource(shaders.clone());
+        send.send(city()).unwrap();
+        (0..2).for_each(|_| send.send(Loaded::Chunks(Vec::new())).unwrap());
+        app.world_mut().resource_mut::<Loader>().baked = true;
+        drop(send);
+        for left in [5, 3, 0, 0] {
+            crate::warm::tests::picture(&shaders, left);
+            app.update();
+            let loader = app.world().resource::<Loader>();
+            assert!(loader.built.is_some() && !loader.done && !app.world().contains_resource::<Town>(), "{left} left");
+            assert!(app.should_exit().is_none(), "the loading threads are gone, but they left nothing out");
+        }
+        crate::warm::tests::picture(&shaders, 0);
+        app.update();
+        assert!(app.world().resource::<Loader>().done && app.world().contains_resource::<Town>());
+    }
+
+    #[test]
+    fn a_card_that_never_gets_ready_does_not_stop_the_game() {
+        let (mut app, send) = waiting(false);
+        app.init_resource::<Shaders>();
+        send.send(city()).unwrap();
+        (0..2).for_each(|_| send.send(Loaded::Chunks(Vec::new())).unwrap());
+        app.world_mut().resource_mut::<Loader>().baked = true;
+        app.update();
+        assert!(!app.world().resource::<Loader>().done);
+        // As if the city had been there an hour ago.
+        app.world_mut().resource_mut::<Loader>().built = Some(-3600.0);
+        app.update();
         assert!(app.world().resource::<Loader>().done && app.world().contains_resource::<Town>());
     }
 

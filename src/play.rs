@@ -91,7 +91,8 @@
 //!   `until nofilm s` (one has begun, or is over),
 //!   `until replay s` and `until noreplay s` (the same for a crash replay),
 //!   `ending signed|burnt` (the story is over, as after loading such a save), `size 0|1|2` (the picture's, 0 the smallest),
-//!   `quality 0|1|2` (the light's, the weather's and how full the city is, 0 the cheapest), `lines on|off` (outlines)
+//!   `quality 0|1|2` (the light's, the weather's and how full the city is, 0 the cheapest), `lines on|off` (outlines),
+//!   `shaders` (fails if one of the game's own was built only after the first picture)
 
 mod pilot;
 mod prowl;
@@ -927,6 +928,7 @@ type Machine = (Entity, &'static Body, &'static Vehicle, Option<&'static Motion>
 struct Look<'w, 's> {
     game: Option<ResMut<'w, Game>>,
     loader: Option<Res<'w, Loader>>,
+    shaders: Option<Res<'w, crate::warm::Shaders>>,
     town: Option<Res<'w, Town>>,
     clock: Res<'w, Clock>,
     view: Res<'w, View>,
@@ -2041,6 +2043,7 @@ fn act(
             commands.queue(move |world: &mut bevy::prelude::World| world.resource_mut::<oc_hud::wants::Settings>().outline = on);
             done = Some(true);
         }
+        "shaders" => done = Some(look.shaders.as_deref().is_none_or(|s| s.faults().is_empty())),
         "ending" => {
             // Every system writes down what it knows, and reads it again with the end of the story in it.
             if first {

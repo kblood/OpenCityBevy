@@ -48,11 +48,28 @@ Bounds of the work each frame on the CPU: `wheels` runs seven times a second for
 at most 16 things within 48 m on the ground, the nearest three every frame and a quarter of the others. `winter` runs ten times a second
 and only in the cold, for the seven nearest people and the three nearest cars; the marks they leave are drawn within 30 and 80 m.
 
+At night light brighter than 1 is toned down, so that lamps and torches on one spot do not burn the paving out. The dark under a thing
+that moves comes after that: before it, a street lamp took it away again.
+
 Without snow a pixel pays one comparison for it. Where it lies, a pixel that looks up reads one texel more and at most two noises, and
 does without the meadow, the puddles and the mirror of a wet street, which it covers.
 
 Light that lies on the picture as dots (`CONE`, `HALO`, the streaks of a wet street) goes through one rule, `melted()`: more dots, each
 less bright, with the same sum. Without blending a few full dots look like a grid.
+
+### The first picture
+
+A shader is built for the graphics card when something is first drawn with it, on a thread beside the game; until then Bevy leaves out
+what wears it. The driver keeps what it built, so this happens once, on the first start of a version that changed one. The game has
+four: `retro.wesl` for the city, people and cars, `sky.wesl`, `water.wesl` and `lines.wesl`. The loading screen stays until all are built
+(`src/warm.rs`), and at most 30 seconds after the city itself is there. So that they are asked for at once, something of each is drawn
+while the city loads: the land beyond the city, a quad without a size in the crates of the sky and the water, one dot behind the HUD.
+
+Rain, snow and the night are numbers for these four, so nothing is built when they come. A new material belongs into `WANTED` in
+`src/warm.rs` and needs something that is drawn from the start. What is built later all the same stands in the log ("a shader is built
+while the game runs") and in `smoke.json` under `shaders`; for one of the four the smoke run fails. `scripts/play/first-picture.txt`
+takes the very first picture; with `MESA_SHADER_CACHE_DISABLE=true` every start on Linux is a first one. After the start this costs a
+look at the length of a list for each picture.
 
 ## The three quality steps
 

@@ -16,6 +16,7 @@ use crate::{
         tuned,
     },
     look::*,
+    warm::{Shaders, Warm, WarmPlugin},
     window_check::FreeMouse,
 };
 use bevy::{
@@ -326,6 +327,8 @@ fn setup(
     }
     commands.spawn((Sprite::from_image(scene.clone()), Transform::from_xyz(0.0, 0.0, 0.0), Visibility::Inherited, ScenePlate));
     let lines = lines.add(Lines { scene: scene.clone() });
+    // Behind everything, until the town opens: the outlines may be switched on at any time.
+    commands.spawn((plate_mesh.clone(), MeshMaterial2d(lines.clone()), Transform::from_xyz(0.0, 0.0, -1.0), Warm));
     commands.spawn((plate_mesh, MeshMaterial2d(lines.clone()), Transform::default(), Visibility::Hidden, LinePlate));
     commands.spawn((Sprite::from_image(hud.image.clone()), Transform::from_xyz(0.0, 0.0, 5.0), HudPlate));
     commands.insert_resource(Stage { retro, scene, lines, built: (UVec2::ZERO, 9, 9, false), picture: UVec2::new(320, 180), scale: 4 });
@@ -368,9 +371,13 @@ fn take_city(
     }
 }
 
-/// The HUD shows its loading screen until everything is on the graphics card.
-fn show_loading(game: Res<Game>, loader: Res<Loader>, mut loading: ResMut<Loading>) {
-    let now = if game.ready { 1.0 } else { (loader.percent() as f32 / 100.0).min(0.99) };
+/// The HUD shows its loading screen until everything is on the graphics card. The last part is for the shaders.
+fn show_loading(game: Res<Game>, loader: Res<Loader>, shaders: Option<Res<Shaders>>, mut loading: ResMut<Loading>) {
+    let now = match (loader.built, shaders) {
+        _ if game.ready => 1.0,
+        (Some(_), Some(shaders)) => 0.95 + 0.04 * shaders.part(),
+        _ => (loader.percent() as f32 / 100.0).min(0.99),
+    };
     if loading.0 != now {
         loading.0 = now;
     }
@@ -750,7 +757,7 @@ impl Plugin for StagePlugin {
             let mut images = app.world_mut().resource_mut::<Assets<Image>>();
             images.add(blank(self.output, TextureFormat::Rgba8UnormSrgb))
         });
-        app.add_plugins(crate::shade::ShadePlugin);
+        app.add_plugins((crate::shade::ShadePlugin, WarmPlugin));
         app.add_plugins((RetroPlugin, Material2dPlugin::<Lines>::default(), ShapesPlugin, RoomsPlugin))
             .insert_resource(AssetsAt(self.assets.clone()))
             .insert_resource(Output { size: self.output, image })

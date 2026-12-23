@@ -25,9 +25,12 @@ use bevy::{
     pbr::{MaterialPipeline, MaterialPipelineKey, PbrPlugin},
     prelude::*,
     reflect::TypePath,
-    render::render_resource::{
-        AsBindGroup, Extent3d, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError, TextureDimension, TextureFormat,
-        TextureUsages, VertexFormat,
+    render::{
+        RenderApp,
+        render_resource::{
+            AsBindGroup, Extent3d, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError, TextureDimension, TextureFormat,
+            TextureUsages, VertexFormat,
+        },
     },
     shader::ShaderRef,
 };
@@ -83,6 +86,10 @@ impl Plugin for SkyPlugin {
                 Update,
                 (set_stage.run_if(resource_added::<Town>), draw.in_set(Drawn)).chain().after(street_name).after(Lit).in_set(Phase::Show),
             );
+            // Without a graphics card there is nothing to build.
+            if app.get_sub_app(RenderApp).is_some() {
+                app.add_systems(Startup, warm_up);
+            }
         }
     }
 }
@@ -845,15 +852,42 @@ fn mesh(shape: Shape, usage: RenderAssetUsages) -> Mesh {
         .with_inserted_indices(Indices::U32(shape.index))
 }
 
+/// On the one thing that is drawn with this material while the city loads.
+#[derive(Component)]
+struct Warm;
+
+/// A quad without a size.
+fn nothing() -> Shape {
+    let mut shape = Shape::default();
+    shape.quad([Vec3::ZERO; 4], Vec3::Y, [0.0; 4], crate::mesh::Paint::new(0, 0));
+    shape
+}
+
+/// The shader is built for the graphics card when something is first drawn with it, which may take seconds. So that happens while the
+/// city loads, and the sky is there in the first picture.
+fn warm_up(
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut images: ResMut<Assets<Image>>,
+    mut materials: ResMut<Assets<SkyMaterial>>,
+    mut commands: Commands,
+) {
+    let (one, fixed) = (Extent3d { width: 1, height: 1, depth_or_array_layers: 1 }, RenderAssetUsages::RENDER_WORLD);
+    let atlas = images.add(Image::new_fill(one, TextureDimension::D2, &[255; 4], TextureFormat::Rgba8Unorm, fixed));
+    let material = materials.add(SkyMaterial { block: Block { rows: Light::default().block() }, atlas });
+    commands.spawn((Mesh3d(meshes.add(mesh(nothing(), fixed))), MeshMaterial3d(material), NoFrustumCulling, Warm));
+}
+
 /// Puts everything that is made once on the stage.
 fn set_stage(
     town: Res<Town>,
+    warm: Query<Entity, With<Warm>>,
     mut streets: ResMut<Streets>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut images: ResMut<Assets<Image>>,
     mut materials: ResMut<Assets<SkyMaterial>>,
     mut commands: Commands,
 ) {
+    warm.iter().for_each(|e| commands.entity(e).despawn());
     let Some(signs) = &mut streets.signs else { return };
     let atlas = &signs.atlas;
     let mut image = Image::new_uninit(
@@ -889,9 +923,7 @@ fn set_stage(
     }
     let mut boats = far::skyline(&town.city);
     boats.add(far::sea_things());
-    let mut nothing = Shape::default();
-    nothing.quad([Vec3::ZERO; 4], Vec3::Y, [0.0; 4], crate::mesh::Paint::new(0, 0));
-    let moving = meshes.add(mesh(nothing, RenderAssetUsages::default()));
+    let moving = meshes.add(mesh(nothing(), RenderAssetUsages::default()));
     for (part, handle) in [
         (Part::Dome, meshes.add(mesh(far::dome(), fixed))),
         (Part::Rain, meshes.add(mesh(far::rain(), fixed))),
