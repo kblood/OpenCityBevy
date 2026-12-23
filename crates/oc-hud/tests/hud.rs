@@ -733,6 +733,26 @@ fn the_route_shrinks_is_planned_again_and_ends() {
 }
 
 #[test]
+fn a_marker_beside_the_player_stays_while_the_map_is_open() {
+    let (roads, here) = (ring(), Vec2::new(152.0, 199.0));
+    let mut gps = Gps { marker: Some(Vec2::new(150.0, 200.0)), on_map: true, ..Default::default() };
+    for now in [0.0, 0.1, 5.0] {
+        assert!(!gps.step(&roads, here, None, None, now));
+        assert_eq!((gps.marker.is_some(), gps.describe().as_str()), (true, "Marker, here"));
+    }
+    gps.on_map = false;
+    assert!(gps.step(&roads, here, None, None, 5.1), "told once the map is closed");
+    assert_eq!((gps.marker, gps.describe()), (None, String::new()));
+    assert!(!gps.step(&roads, here, None, None, 5.2), "and only once");
+    // One further off is not reached by closing the map.
+    (gps.marker, gps.on_map) = (Some(Vec2::new(50.0, 0.0)), true);
+    gps.step(&roads, here, None, None, 7.0);
+    gps.on_map = false;
+    assert!(!gps.step(&roads, here, None, None, 7.1));
+    assert!(gps.marker.is_some() && gps.route.is_some(), "{}", gps.describe());
+}
+
+#[test]
 fn the_way_back_to_a_goal_is_shown_again() {
     let roads = ring();
     let mut gps = Gps::default();

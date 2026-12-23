@@ -309,6 +309,8 @@ impl Route {
 #[derive(Clone, Debug, Default)]
 pub struct Gps {
     pub marker: Option<Vec2>,
+    /// The big map is open: a marker right beside the player stays, and counts as reached when the map is closed.
+    pub on_map: bool,
     pub route: Option<Route>,
     goal: Option<Vec2>,
     /// Where the player stood when the goal was reached.
@@ -337,7 +339,7 @@ impl Gps {
         }
         if let Some(place) = self.there {
             if place.distance(at) < GONE {
-                return false;
+                return self.reached();
             }
             self.there = None;
         }
@@ -346,14 +348,20 @@ impl Gps {
             Some(Follow::Left) if now - self.planned >= AGAIN => self.plan(roads, at, facing, goal, now),
             Some(Follow::There) => {
                 (self.there, self.route) = (Some(at), None);
-                if self.marker.take().is_some() {
-                    self.goal = None;
-                    return true;
-                }
+                return self.reached();
             }
             _ => {}
         }
         false
+    }
+
+    /// The player is there. Their own marker is taken away, but not while they look at it.
+    fn reached(&mut self) -> bool {
+        if self.on_map || self.marker.take().is_none() {
+            return false;
+        }
+        (self.goal, self.there) = (None, None);
+        true
     }
 
     fn plan(&mut self, roads: &Roads, at: Vec2, facing: Option<Vec2>, goal: Vec2, now: f64) {

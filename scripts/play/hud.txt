@@ -18,7 +18,7 @@ page 1 none
 shot 01-first-hint
 tap backspace
 
-# ---- the map: the list of marks, a kind hidden and shown, a marker on a near mark
+# ---- the map: the list of marks, a kind hidden and shown, a marker on the nearest garage
 tap m
 page 3 map
 shot 02-map
@@ -31,12 +31,14 @@ reads 3 shop hidden
 shot 04-map-one-hidden
 tap delete
 reads 3 shop shown
+tap down
+reads 3 garage shown
+tap period
 tap tab
-wait 0.3
-tap period 2
 wait 0.3
 tap enter
 reads 3 marker,
+reads 1 0 m
 shot 05-map-marked
 hold e 1
 wait 0.3
