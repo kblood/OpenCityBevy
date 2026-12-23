@@ -121,7 +121,7 @@ fn blocks(
     }
 }
 
-/// Bills and dirt on the outside of the blank walls of a lock-up: three flat pictures for every 1.3 m of wall at most, in its own mesh.
+/// Bills and dirt on the outside of the blank walls of a lock-up: two flat pictures for every 1.3 m of wall at most, in its own mesh.
 fn bills(out: &mut Builder, blocks: &[Block], middle: Vec3) {
     for b in blocks.iter().filter(|b| b.size.y > 2.0 && b.size.x.max(b.size.z) > 3.0) {
         let axes = Mat3::from_rotation_y(b.yaw);
@@ -295,7 +295,7 @@ mod tests {
             (out.triangles(), out.finish().1)
         };
         for (i, wall) in walls[..3].iter().enumerate() {
-            let (triangles, bounds) = drawn(&walls[i..=i]);
+            let (triangles, bounds) = drawn(std::slice::from_ref(wall));
             assert!((4..=4 * 4).contains(&triangles), "{triangles} on wall {i}");
             let (low, high) = (Vec3::from(bounds.min()), Vec3::from(bounds.max()));
             assert!(low.y > 0.1 && high.y <= 3.001, "{low} {high}");
