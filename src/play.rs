@@ -261,13 +261,14 @@ impl World<'_> {
         let (d, ahead) = (flat(c.at) - self.at(), Vec2::new(yaw.sin(), yaw.cos()));
         let driver = self.people.iter().find(|m| !m.dead && m.seated.is_some_and(|s| s.car == id && s.seat == 0));
         format!(
-            "{} of {:?} at {:.1}, {:.1} m ahead and {:.1} to the right, {:.1} m/s, driver {:?}",
+            "{} of {:?} at {:.1}, {:.1} m ahead and {:.1} to the right, {:.1} m/s {:?}, driver {:?}",
             c.vehicle.model,
             c.vehicle.keeper,
             flat(c.at),
             d.dot(ahead),
             d.dot(Vec2::new(-ahead.y, ahead.x)),
             c.velocity.length(),
+            c.motion,
             driver.map(|m| m.role)
         )
     }
