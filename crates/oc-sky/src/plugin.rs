@@ -523,7 +523,9 @@ fn winter(
         if *far < BREATH_SEEN * BREATH_SEEN && (t.turns + id.index_u32() * 7).is_multiple_of(every) {
             let ahead = crate::mesh::facing(body.yaw);
             let mouth = body.at + Vec3::Y * body.half.y * 1.76 + ahead * 0.18;
-            pool.0.burst(Burst::Breath, mouth, body.velocity * 0.7 + ahead * 0.6 + Vec3::Y * 0.1, 1.0);
+            // One's own, seen through one's own eyes, is smaller: it must not hide the street.
+            let size = if mouth.distance_squared(view.eye) < 0.7 * 0.7 { 0.4 } else { 1.0 };
+            pool.0.burst(Burst::Breath, mouth, body.velocity * 0.7 + ahead * 0.6 + Vec3::Y * 0.1, size);
         }
         let (last, left) = *t.feet.entry(*id).or_insert((body.at, false));
         let moved = (body.at - last).with_y(0.0);

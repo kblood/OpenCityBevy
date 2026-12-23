@@ -550,6 +550,14 @@ fn water(in: Varying, eye: vec3<f32>, distance: f32, threshold: f32) -> vec3<f32
     return mix(mix(c, vec3<f32>(1.0, 0.97, 0.86), glitter), FOAM_COLOUR * min(light, vec3<f32>(1.15)), white);
 }
 
+// White snow in the sun or under a lamp comes near to pure white and never quite there, or no shape would be left in it. `snowed` is how
+// much of the colour is snow.
+fn not_burnt(c: vec3<f32>, snowed: f32) -> vec3<f32> {
+    let most = max(c.r, max(c.g, c.b));
+    if (most <= 0.85) { return c; }
+    return c * mix(1.0, (1.0 - 0.15 * exp((0.85 - most) / 0.15)) / most, snowed);
+}
+
 @fragment
 fn fragment(in: Varying) -> @location(0) vec4<f32> {
     let threshold = bayer(in.clip.xy);
@@ -629,11 +637,13 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         }
         if (look.wet.x > 0.0 && n.y > 0.7) { base *= 1.0 - 0.18 * look.wet.x; }
     }
+    var snowed = 0.0;
     if (look.drift.w > 0.0 && n.y > 0.5 && (in.code == BED || in.code == BOARDS)) {
         // Snow on the sand and on the piers, down to where the waves come.
         let patches = noise(in.world.xz * 0.5) * 0.5;
         let dry = 1.0 - smoothstep(-0.55, -0.15, deep + patches * 0.4);
-        base = mix(base, vec3<f32>(0.92, 0.95, 1.0) * (1.0 + 0.30 * look.cloud_top.w * (1.0 - night)), smoothstep(patches, patches + 0.4, look.drift.w) * dry);
+        snowed = smoothstep(patches, patches + 0.4, look.drift.w) * dry;
+        base = mix(base, vec3<f32>(0.92, 0.95, 1.0) * (1.0 + 0.30 * look.cloud_top.w * (1.0 - night)), snowed);
     }
 
     var light = day_on(in.world, n);
@@ -651,6 +661,7 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     }
     light += beam(in.world, n) + spots(in.world, n);
     var c = base * mix(light, vec3<f32>(1.0), glow);
+    if (snowed > 0.0) { c = not_burnt(c, snowed); }
     if (shine > 0.0 && glow < 0.5) {
         let r = reflect(eye, n);
         let fresnel = 0.25 + 0.75 * pow(1.0 - max(dot(-eye, n), 0.0), 3.0);

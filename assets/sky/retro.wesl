@@ -551,7 +551,8 @@ fn meadow(grass: vec3<f32>, grain: f32, at: vec2<f32>, eye: vec3<f32>, distance:
 
 // How white snow makes this place. It lies on the city, its trees and what stands there, and on cars; not on people, animals and
 // moving parts, which carry a colour of their own, nor on lamps and glass. Grass and roofs go first and the asphalt last; at the
-// beginning and the end it is patchy, and well below a roof there is none. `grain` is the texel. Low has no noise here.
+// beginning and the end it is patchy, and well below a roof there is none. `grain` is the texel. Low has no noise here, and where it
+// lies so thick that no patch is left nobody asks for one.
 fn snow_on(at: vec3<f32>, n: vec3<f32>, code: u32, layer: u32, tag: u32, grain: f32, distance: f32) -> f32 {
     let car = code == CAR || code == COAT;
     let still = (tag & (TAG_TINT | TAG_ROOM)) == 0u && tag != TAG_FUR && (code == 0u || code == TRUNK || code == CROWN || code == DECAL);
@@ -564,12 +565,20 @@ fn snow_on(at: vec3<f32>, n: vec3<f32>, code: u32, layer: u32, tag: u32, grain: 
         let left = look.drift.w * select(1.0, 0.55, (tag & TAG_LAMPS) != 0u);
         return smoothstep(grain * 0.5, grain * 0.5 + 0.4, left) * smoothstep(0.75, 0.95, n.y) * open;
     }
+    let own = select(select(1.15, 1.04, layer == 2u || layer == 3u), 0.72, layer == 1u || code == DECAL);
     var patches = 0.25 + 0.5 * grain;
-    if (look.beam_dir.w > 0.5) {
+    if (look.beam_dir.w > 0.5 && look.drift.w * own < 1.0) {
         patches = mix(noise(at.xz * 0.27 + 5.0) * 0.6 + noise(at.xz * 1.4) * 0.4, 0.5, smoothstep(40.0, 130.0, distance));
     }
-    let own = select(select(1.15, 0.92, layer == 2u || layer == 3u), 0.72, layer == 1u || code == DECAL);
     return smoothstep(patches * 0.6, patches * 0.6 + 0.4, look.drift.w * own) * smoothstep(0.35, 0.75, n.y) * open;
+}
+
+// White snow in the sun or under a lamp comes near to pure white and never quite there, or no shape would be left in it. `snowed` is how
+// much of the colour is snow.
+fn not_burnt(c: vec3<f32>, snowed: f32) -> vec3<f32> {
+    let most = max(c.r, max(c.g, c.b));
+    if (most <= 0.85) { return c; }
+    return c * mix(1.0, (1.0 - 0.15 * exp((0.85 - most) / 0.15)) / most, snowed);
 }
 
 // What the line drawer (assets/sky/lines.wesl) wants to know of a pixel: which way its face looks and how far it is, in 8 bits.
@@ -774,7 +783,7 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
             base *= 0.90 + 0.17 * noise(vec2<f32>(along * 1.1, in.world.y * 0.10 + 7.0));
         }
         base *= mix(0.72, 1.0, smoothstep(0.0, 1.8, in.world.y + 0.5 * uneven));
-    } else if (in.layer >= 1u && in.layer <= 2u && n.y > 0.7 && rich > 0.5) {
+    } else if (snowed < 0.97 && in.layer >= 1u && in.layer <= 2u && n.y > 0.7 && rich > 0.5) {
         base *= 0.83 + 0.22 * noise(in.world.xz * 0.085) + 0.11 * noise(in.world.xz * 0.77 + 4.0);
         if (in.layer == 2u) {
             // Narrow bands of darker stone every eight metres.
@@ -832,13 +841,15 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     let facing = select(max(dot(n, look.sun.xyz), 0.0), 0.0, in.code == INSIDE);
     var light = mix(look.ambient_down.rgb, look.ambient_up.rgb, n.y * 0.5 + 0.5);
     light += look.sun_colour.rgb * facing * shadow * look.sun.w;
+    // By day a lamp is weak beside the sky, and on snow, three times as bright as paving, one would see far too much of it.
+    let burns = mix(mix(0.35, 0.14, snowed), 1.0, night);
     if (lamps > 0.0) {
         // Bright right under the lamp and soon less: a pool, not a carpet.
         let low = clamp(1.15 - in.world.y / 6.5, 0.0, 1.0) * (0.62 + 0.38 * max(n.y, 0.0));
         let pool = ground.y * (0.45 + 0.95 * ground.y) * low;
-        light += (LAMP_LIGHT * pool * 1.15 + neon_light(in.world.xz) * low * 1.05) * lamps * (0.35 + 0.65 * night);
+        light += (LAMP_LIGHT * pool * 1.15 + neon_light(in.world.xz) * low * 1.05) * lamps * burns;
     }
-    light += beam(in.world, n) + LAMP_LIGHT * bulb_light(in.world, n) * 0.85 * (0.35 + 0.65 * night);
+    light += beam(in.world, n) + LAMP_LIGHT * bulb_light(in.world, n) * 0.85 * burns;
     if (indoors) { light = room_light(room, in.world, n); }
     light += spots(in.world, n);
     // Searchlight, street lamps and torches on one spot do not burn it out at night: the paving stays to be seen.
@@ -853,6 +864,7 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         light = light * (1.0 + 0.3 * lift) + look.ambient_up.rgb * edge * edge * (0.25 + 0.55 * lift);
     }
     var c = base * mix(light, vec3<f32>(1.0), glow);
+    if (snowed > 0.0) { c = not_burnt(c, snowed); }
 
     if (reflects > 0.0) {
         c = mix(c, mirror(in.world, eye, normalize(vec3<f32>(tilt.x, 1.0, tilt.y)), soft), reflects);

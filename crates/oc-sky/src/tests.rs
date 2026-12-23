@@ -3,7 +3,7 @@
 use crate::{
     Roll, art, far,
     fx::{self, BITS, Burst, CarLamps, LIGHTS, MARKS, Pool, Spot},
-    look::{self, Air, look},
+    look::{self, Air, Look, look},
     mesh::{Shape, code, facing, rgb},
     roads::{Arm, Link, Roads, street_name},
     signals::{self, Shows},
@@ -201,6 +201,10 @@ fn snow_settles_slowly_and_melts_into_a_wet_road() {
     skies.order(Kind::Clear, 30.0, true);
     wait(&mut skies, 900);
     assert!(skies.air().cover > 0.6 && skies.air().cold == 1.0);
+    // Unless it is ordered away: then the road is dry as well.
+    assert!(skies.air().wet > 0.3);
+    skies.order(Kind::Clear, 0.0, true);
+    assert_eq!((skies.air().cover, skies.air().wet, skies.air().puddles), (0.0, 0.0, 0.0));
 }
 
 #[test]
@@ -876,6 +880,85 @@ fn many_lights_on_one_spot_do_not_burn_it_out_at_night() {
     assert!((limit(1.0) - 1.0).abs() < 1e-6 && limit(2.0) > limit(1.5) && limit(9.0) <= 1.15);
 }
 
+/// The same sums as `fragment` in retro.wesl does for snow that looks up, with the light of a moment and so much of a lamp.
+fn on_snow(l: &Look, pool: f32) -> [Vec3; 2] {
+    let facing = l.light_way.y;
+    let burns = 0.14 + 0.86 * l.night;
+    let mut light = l.ambient_up + l.light * facing + Vec3::new(1.0, 0.74, 0.42) * pool * 1.15 * burns * l.lamps;
+    let peak = light.max_element();
+    if peak > 1.0 {
+        light *= 1.0 + ((1.15 - 0.15 * (1.0 - peak).exp()) / peak - 1.0) * l.night;
+    }
+    let c = Vec3::new(0.92, 0.95, 1.0) * (1.0 + 0.30 * l.cloud * (1.0 - l.night)) * light;
+    let most = c.max_element();
+    let left = if most > 0.85 { (1.0 - 0.15 * ((0.85 - most) / 0.15).exp()) / most } else { 1.0 };
+    [c, c * left]
+}
+
+#[test]
+fn snow_is_white_and_never_burnt_out() {
+    for text in [
+        "let burns = mix(mix(0.35, 0.14, snowed), 1.0, night);",
+        "low * 1.05) * lamps * burns;",
+        "if (snowed > 0.0) { c = not_burnt(c, snowed); }",
+        "let white = vec3<f32>(0.92, 0.95, 1.0) * dirty * (0.93 + 0.14 * texel.g) * (1.0 + 0.30 * look.cloud_top.w * (1.0 - night));",
+    ] {
+        assert_eq!(RETRO.matches(text).count(), 1, "{text}");
+    }
+    let function = |shader: &'static str| shader.split_once("fn not_burnt(").unwrap().1.split_once("\n}").unwrap().0;
+    assert!(function(RETRO) == function(WATER) && function(RETRO).contains("(1.0 - 0.15 * exp((0.85 - most) / 0.15)) / most"));
+    assert!(WATER.contains("if (snowed > 0.0) { c = not_burnt(c, snowed); }"));
+
+    let falls = Air::of("snow").unwrap();
+    let lies = Air { cover: 1.0, cold: 1.0, ..Air::default() };
+    for (hour, air) in [(12.0, &falls), (12.0, &lies), (18.0, &falls), (0.0, &falls), (0.0, &lies)] {
+        let l = look(hour, air);
+        // Beside the lamp, at its edge, and right under it, where it is 1.4 of its light.
+        let [beside, edge, under] = [0.0, 0.5, 1.4].map(|pool| on_snow(&l, pool)[1]);
+        assert!(under.max_element() < 0.995, "{hour}: {under}");
+        assert!(beside.x <= edge.x && edge.x <= under.x + 0.005, "{hour}: still a pool of light, {beside} {edge} {under}");
+    }
+    let day = look(12.0, &falls);
+    let [beside, under] = [0.0, 1.4].map(|pool| on_snow(&day, pool)[1]);
+    assert!(beside.min_element() > 0.6 && under.x > beside.x + 0.1 && under.x - under.z < 0.1, "white, not yellow: {beside} {under}");
+    let [raw, sunny] = on_snow(&look(12.0, &lies), 0.0);
+    assert!(raw.max_element() > 1.0 && sunny.min_element() > 0.85 && sunny.max_element() < 0.98, "{raw} {sunny}");
+}
+
+#[test]
+fn breath_is_whiter_than_the_snow_behind_it() {
+    let body = SKY.split_once("fn flake_white(").unwrap().1.split_once("\n}").unwrap().0;
+    assert!(body.contains("look.ambient_up.rgb * 1.4 + look.sun_colour.rgb * 0.35 + 0.08 - 0.06 * night"));
+    let mist = SKY.split_once("if (in.code == MIST) {").unwrap().1.split_once("\n    }").unwrap().0;
+    assert!(mist.contains("flake_white(night)"));
+    for (hour, air) in
+        [(12.0, Air::of("snow").unwrap()), (12.0, Air { cover: 1.0, cold: 1.0, ..Air::default() }), (0.0, Air::of("snow").unwrap())]
+    {
+        let l = look(hour, &air);
+        let white = l.ambient_up * 1.4 + l.light * 0.35 + 0.08 - 0.06 * l.night;
+        assert!(white.cmpgt(on_snow(&l, 0.0)[1] + 0.03).all(), "{hour}: {white}");
+    }
+    // One breath is one sprite of that kind, and thinned before the eye like smoke.
+    let atlas = art::Faces::default().pack();
+    let draw = |far: f32| {
+        let (mut pool, mut out) = (Pool::default(), Shape::default());
+        pool.burst(Burst::Breath, Vec3::new(0.0, 0.0, far), Vec3::ZERO, 1.0);
+        (0..18).for_each(|_| pool.step(1.0 / 30.0, Vec2::ZERO));
+        // `axes` that look along +z.
+        pool.draw(Vec3::ZERO, [Vec3::NEG_X, Vec3::Y], &atlas, &mut out);
+        out.colour.iter().map(|c| c[3]).collect::<Vec<_>>()
+    };
+    assert_eq!(draw(5.0), [code::MIST; 4]);
+    assert!(draw(0.1).is_empty(), "nothing where the camera is inside it");
+}
+
+#[test]
+fn thick_snow_costs_no_noise_that_nobody_sees() {
+    // The wear of paving under it, the meadow and the puddles, and its own patches.
+    assert_eq!(RETRO.matches("snowed < 0.97").count(), 3);
+    assert!(RETRO.contains("if (look.beam_dir.w > 0.5 && look.drift.w * own < 1.0) {"));
+}
+
 #[test]
 fn the_three_qualities_differ() {
     let (day, of) = (look(12.0, &Air::default()), |quality: u8| Picture { quality, ..Picture::default() });
@@ -936,6 +1019,7 @@ fn both_shaders_agree_with_each_other_and_with_the_rules() {
         ("NIGHT", code::NIGHT),
         ("BIRD", code::BIRD),
         ("MIRROR", code::MIRROR),
+        ("MIST", code::MIST),
     ] {
         assert!(SKY.contains(&format!("const {name}: u32 = {number}u;")), "{name}");
     }

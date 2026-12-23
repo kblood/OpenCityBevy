@@ -203,6 +203,7 @@ const MARK: u32 = 8u;
 const NIGHT: u32 = 9u;
 const BIRD: u32 = 10u;
 const MIRROR: u32 = 11u;
+const MIST: u32 = 12u;
 
 const RAIN_BOX: vec3<f32> = vec3<f32>(38.0, 26.0, 38.0);
 const SNOW_BOX: f32 = 0.6;
@@ -321,7 +322,7 @@ fn vertex(v: Vertex) -> Varying {
         out.uv = sign(v.uv) * vec2<f32>(streak.w, 1.0);
         out.normal = vec3<f32>(streak.w, v.normal.y, 0.0);
         steady = true;
-    } else if (out.code == DOME || out.code == MARK || out.code == PUFF) {
+    } else if (out.code == DOME || out.code == MARK || out.code == PUFF || out.code == MIST) {
         steady = true;
     }
     out.world = world;
@@ -369,6 +370,11 @@ fn picture(uv: vec2<f32>) -> vec4<f32> {
     return textureSampleGrad(atlas, atlas_sampler, sharp / size, dpdx(uv) * 0.7, dpdy(uv) * 0.7);
 }
 
+// A flake of snow, or breath in the cold: a little brighter than the snow on the ground.
+fn flake_white(night: f32) -> vec3<f32> {
+    return look.ambient_up.rgb * 1.4 + look.sun_colour.rgb * 0.35 + 0.08 - 0.06 * night;
+}
+
 @fragment
 fn fragment(in: Varying) -> @location(0) vec4<f32> {
     let threshold = bayer(in.clip.xy);
@@ -376,7 +382,7 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     // Smoke is no sign: close by it must not show the squares of its picture.
     let across = dpdx(in.uv);
     let down = dpdy(in.uv);
-    if (in.code == PUFF) { texel = textureSampleGrad(atlas, atlas_sampler, in.uv, across, down); }
+    if (in.code == PUFF || in.code == MIST) { texel = textureSampleGrad(atlas, atlas_sampler, in.uv, across, down); }
     let to_eye = view.world_position.xyz - in.world;
     let distance = length(to_eye);
     let night = look.sun_colour.w;
@@ -411,15 +417,20 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         let behind = select(look.ambient_up.rgb * 0.16, far_haze * 0.7, water);
         return finish(mix(behind, in.colour * select(0.75, 1.0, water), cover), threshold);
     }
+    if (in.code == MIST) {
+        // White from every side like a flake: lit like smoke it would be a dark spot before snow.
+        if (threshold > texel.a * solid) { discard; }
+        let lamps = LAMP_LIGHT * 0.2 * in.lamps * night + spots(in.world, vec3<f32>(0.0, 1.0, 0.0)) * 0.5;
+        return finish(mix(flake_white(night) + lamps, far_haze, fog), threshold);
+    }
     if (in.code == RAIN) {
         let shine = LAMP_LIGHT * 0.16 * look.lamps.x * night + spots(in.world, vec3<f32>(0.0, 1.0, 0.0)) * 0.5;
         if (look.drops.w < 0.0) {
             // Round where it is large enough to show that, and lost in the snow behind it farther off.
             let off = vec2<f32>(in.uv.x, in.uv.y * 2.0 - 1.0);
             if (length(off) > 1.0 + length(across) * 0.5 || threshold > 1.1 - distance * 0.045) { discard; }
-            let white = look.ambient_up.rgb * 1.4 + look.sun_colour.rgb * 0.35 + 0.08 - 0.06 * night;
             let lamps = shine * 1.6 + beam(in.world, to_eye / distance) * 0.35;
-            return finish(mix(white + lamps, far_haze, fog), threshold);
+            return finish(mix(flake_white(night) + lamps, far_haze, fog), threshold);
         }
         if (threshold > 0.52) { discard; }
         return finish(mix(look.fog.rgb, look.ambient_up.rgb, 0.5) * 1.22 + 0.03 + shine, threshold);
