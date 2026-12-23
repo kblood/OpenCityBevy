@@ -618,6 +618,23 @@ fn a_cab_comes_drives_and_is_paid() {
     assert_eq!(game.ours(), 0);
 }
 
+/// It used to creep along the whole row and stop behind each of them.
+#[test]
+fn a_cab_drives_past_the_parked_cars_and_stops_beside_them() {
+    let mut game = Game::new();
+    game.put(game.hero, -60.0, -7.0);
+    // The lane out to the west goes along z = -1.675.
+    for n in 0..11 {
+        let (at, half) = (Vec3::new(-14.0 - 7.0 * n as f32, 0.0, -4.6), Vec3::new(0.9, 0.7, 2.2));
+        let body = Body { at, yaw: -std::f32::consts::FRAC_PI_2, half, ..default() };
+        game.app.world_mut().spawn((body, Vehicle { shape: 1.0, ..default() }));
+    }
+    game.press(&[Action::Phone, Action::Down, Action::Down, Action::Down, Action::Accept, Action::Accept]);
+    let came = game.until(40.0, |g| g.told("Your cab is here"));
+    let cab = game.at(game.extra("cab"));
+    assert!(came && (cab.x + 60.0).abs() < 8.0 && (cab.y + 1.675).abs() < 1.2, "{came}, it stands at {cab}");
+}
+
 #[test]
 fn a_cab_goes_to_the_mark_on_the_map() {
     let mut game = Game::new();

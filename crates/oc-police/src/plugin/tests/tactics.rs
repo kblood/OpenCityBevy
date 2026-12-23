@@ -6,7 +6,9 @@ use crate::{
     deals,
     perch::Step,
     plugin::tactics::{cars::box_in, torchlit},
-    wants::{Appearance, ArmyFront, Clothes, Dog, Kneels, Lenient, OutOfReach, PlainClothes, Room, Rooms, Tactical, TeamSmoke, Torch},
+    wants::{
+        Appearance, ArmyFront, Clothes, Dog, HandsOff, Kneels, Lenient, OutOfReach, PlainClothes, Room, Rooms, Tactical, TeamSmoke, Torch,
+    },
 };
 use bevy::ecs::system::RunSystemOnce;
 use oc_contract::{Action, Pay, Wallet};
@@ -802,6 +804,41 @@ fn whoever_drove_out_of_sight_is_looked_for_further_along_the_road_and_not_on_fo
 }
 
 #[test]
+fn only_a_driver_whom_a_crew_saw_leave_is_followed() {
+    let from = Vec3::new(-60.0, 0.0, -98.0);
+    for waits in [true, false] {
+        let mut g = Game::new(vec![]);
+        g.police().next_try = f64::INFINITY;
+        let suspect = g.drives(from, PI / 2.0);
+        g.send(SetStars { stars: 3 });
+        g.run(0.1);
+        let car = g.car_of_the_hunt(Vec2::new(60.0, -102.0), -PI / 2.0);
+        let lead = |g: &mut Game| g.police().level.last_known().unwrap();
+        if waits {
+            for _ in 0..150 {
+                if !g.police().level.identified() {
+                    g.run(0.1);
+                }
+            }
+            assert!(g.police().level.identified(), "the crew finds them where they were reported");
+            g.app.world_mut().get_mut::<Body>(suspect).unwrap().velocity = Vec3::X * 11.0;
+            g.run(3.0);
+            let (lead, goal) = (lead(&mut g), g.app.world().get::<Unit>(car).unwrap().goal);
+            assert!(lead.x > from.x + 15.0 && goal.x > from.x + 10.0, "last known at {lead}, the car goes to {goal}");
+            continue;
+        }
+        // Gone before anybody came: nobody can know where to.
+        g.place(suspect, Vec3::new(0.0, 0.0, 300.0));
+        g.run(12.0);
+        assert!(lead(&mut g).distance(from) < 1.0 && g.police().tactics.pack.trail().is_none());
+        let at = g.app.world().get::<Body>(car).unwrap().at;
+        assert!(at.distance(from) < 35.0, "they look where the call was from, not at {at}");
+        g.run(60.0);
+        assert_eq!(g.stars(), 0, "and lose them");
+    }
+}
+
+#[test]
 fn whoever_goes_backwards_is_followed_from_the_other_side_and_soldiers_are_left_to_it() {
     let mut g = Game::hunt(2);
     let suspect = g.drives(Vec3::ZERO, 0.0);
@@ -920,6 +957,52 @@ fn too_high_up_they_ask_for_help_once_and_it_costs_no_star() {
     said += &g.listen(40.0).0;
     assert_eq!(said.matches("out of reach").count(), 1, "{said}");
     assert_eq!((g.stars(), g.attacks, g.cuffed), (2, 0, 0));
+}
+
+#[test]
+fn nobody_on_the_ground_holds_somebody_on_a_box_of_two_metres() {
+    // So narrow that an officer stands right below them.
+    let mut g = up_there(1.96, 0.3);
+    let said = g.until(Step::Wait);
+    assert!(said.contains("Get on the ground!") && !said.contains("Hands behind your back!"), "{said}");
+    assert_eq!((g.stars(), g.attacks, g.cuffed), (2, 0, 0));
+}
+
+#[test]
+fn from_the_ground_they_hold_somebody_on_a_step_or_a_car() {
+    for high in [0.15, 0.7, 1.49] {
+        let mut g = up_there(high, 0.3);
+        for _ in 0..40 {
+            if g.cuffed == 0 {
+                g.run(0.5);
+            }
+        }
+        assert_eq!((g.cuffed, g.attacks, g.stars()), (1, 0, 2), "{high} m up");
+    }
+}
+
+#[test]
+fn an_officer_on_the_same_box_holds_them() {
+    let mut g = up_there(1.96, 1.0);
+    g.run(5.0);
+    assert_eq!(g.cuffed, 0, "not from below");
+    let world = g.app.world_mut();
+    let one = world.query_filtered::<Entity, (With<Cop>, Without<Seated>)>().iter(world).next().expect("they got out");
+    g.place(one, Vec3::new(0.7, 1.96, -94.0));
+    g.run(6.0);
+    assert_eq!((g.cuffed, g.attacks), (1, 0));
+}
+
+#[test]
+fn a_play_script_can_keep_their_hands_off_and_it_costs_no_star() {
+    let mut g = up_there(0.1, 0.1);
+    g.app.world_mut().resource_mut::<HandsOff>().0 = true;
+    let (said, _) = g.listen(15.0);
+    assert!(said.contains("Get on the ground!") && !said.contains("Hands behind your back!"), "{said}");
+    assert_eq!((g.stars(), g.attacks, g.cuffed), (2, 0, 0));
+    g.app.world_mut().resource_mut::<HandsOff>().0 = false;
+    g.run(8.0);
+    assert_eq!(g.cuffed, 1, "and afterwards all is as ever");
 }
 
 #[test]

@@ -18,6 +18,8 @@ const PATIENCE: f64 = 22.0;
 const HOOKS: f64 = 3.0;
 /// The winch waits so long for whatever stands in the way.
 const HELD: f32 = 25.0;
+/// The driver only speaks to a player this near.
+const HEARD: f32 = 40.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Step {
@@ -96,6 +98,7 @@ pub fn work(
             }
         };
         let waited = now - h.since;
+        let heard = r.player().is_some_and(|p| p.at.distance(body.at) < HEARD);
         let nose = trailer::nose_first(&car.plan, truck.at);
         let end = trailer::end(&car.plan, nose);
         let stand = end + (end - car.plan.at).normalize_or(Vec2::Y) * 0.65;
@@ -130,6 +133,9 @@ pub fn work(
                     let pulled = trailer::end(&car.plan, winch.nose);
                     unit.tow = Some(Tow { car: h.car, cable, winch, end: pulled, settled: false, held: false });
                     out.noise("winch", body.at);
+                    if heard {
+                        out.says("Tow driver", "Mind the cable, please!");
+                    }
                     (h.step, h.since) = (Step::Pull, now);
                 }
             }
@@ -150,7 +156,15 @@ pub fn work(
                 h.held += if tow.held { clock.dt } else { 0.0 };
                 if tow.settled {
                     unit.job = None;
+                    info!(
+                        "{now:.1} the car hangs on the tow truck at {:.0}, {:.1} m behind its middle",
+                        truck.at,
+                        car.plan.at.distance(truck.at)
+                    );
                     out.noise("metal_medium", body.at);
+                    if heard {
+                        out.says("Tow driver", "It hangs. Off we go.");
+                    }
                     unit.set(Duty::Pack, now);
                     continue;
                 }

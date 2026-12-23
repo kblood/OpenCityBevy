@@ -1,5 +1,5 @@
 # The HUD's screens and settings: hints, the map with its list of marks and a marker, the settings by section, larger text, strong
-# contrast, other colours, a toggle for crouching, saving told on the pause page, and the page with the hints.
+# contrast, other colours, a toggle for crouching, saving and loading, and the page with the hints.
 #   node scripts/smoke.mjs --play scripts/play/hud.txt --out test-results/hud
 title off
 guard
@@ -94,17 +94,61 @@ wait 0.8
 shot 19-all-back-to-normal
 tap escape
 
-# ---- saving is told on the pause page, and the hints are read again
-tap up 2
+# ---- "Save game" in the pause menu shows the slots at once, and what was saved comes back. The money tells: $1000 more after saving is
+# gone after loading. Somebody who is wanted cannot save, so the stars need a moment to go before the pause.
+tap p
+wait 2
+purse 350
+tap escape
+wait 0.4
+tap down 3
+wait 0.3
+shot 20-save-game
 tap enter
-wait 1.5
-shot 20-saved
-tap down 5
+reads 3 Slot 1
+shot 21-slots
+choose slot 1
+wait 0.3
+tap enter
+reads 5 Game saved
+shot 22-saved
+cash 1000
+purse 1350
+tap escape
+wait 0.4
+tap down 4
+tap enter
+wait 0.4
+shot 23-load-game
+tap enter
+reads 8 Loaded
+purse 350
+shot 24-loaded
+
+# ---- the same with the keys for it, without a menu; the words of the first time must be forgotten by then
+wait 9
+cash 70
+purse 420
+tap f5
+reads 5 Game saved
+wait 2
+cash 1000
+purse 1420
+tap f9
+reads 8 Loaded
+purse 420
+shot 25-quick-loaded
+
+# ---- the hints are read again
+wait 1
+tap escape
+wait 0.4
+tap up 3
 tap enter
 wait 0.4
 tap down
 wait 0.3
-shot 21-hints-again
+shot 26-hints-again
 tap p
 wait 0.4
 state

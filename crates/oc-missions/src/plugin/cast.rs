@@ -5,7 +5,7 @@ use super::{
     stage::{Hero, Stage},
 };
 use crate::{
-    drive::{Driver, Feet, HUNT_GONE, HUNT_PACE, HUNT_REPLAN, Hunt, kerb, sail, sail_after},
+    drive::{Driver, Feet, HUNT_GONE, HUNT_PACE, HUNT_REPLAN, Hunt, kerb, pull_in, sail, sail_after},
     map::{Map, forward, heading, left, turn, way_round},
     sea,
 };
@@ -32,6 +32,8 @@ const PATIENCE: f64 = 8.0;
 /// Longer than anybody needs to get in, also past a driver who fights.
 const GRIP: f64 = 8.0;
 const WALK: f32 = 1.35;
+/// So near its place a car looks whether the kerb is free there.
+const LOOKS: f32 = 35.0;
 
 pub struct Extra {
     pub entity: Entity,
@@ -78,6 +80,8 @@ pub struct Extra {
 
     pub driver: Driver,
     drive_to: Vec2,
+    /// The place in the lane beside the kerb it stops at, and the way there, until it has seen whether the kerb is free.
+    lane: Option<(Vec2, Vec2)>,
     limit: f32,
     hunt: Hunt,
 }
@@ -392,6 +396,7 @@ impl Extra {
             side: 1.0,
             driver: Driver::default(),
             drive_to: Vec2::INFINITY,
+            lane: None,
             limit: 11.2,
             hunt: Hunt::default(),
         }
@@ -563,7 +568,7 @@ impl Extra {
     /// Follows a line that is already set. True when it stands at the end.
     pub fn follow(&mut self, st: &mut Stage, pace: f32, stop: bool) -> bool {
         let Some(pose) = st.pose(self.entity) else { return false };
-        let (gap, block) = st.gap(self.entity, pose, self.driver.passes());
+        let (gap, block) = st.gap(self.entity, pose, &self.driver);
         let half = st.bodies.get(self.entity).map_or(0.9, |b| b.1.half.x);
         let round = self.driver.round(pose, half, gap, block, st.dt());
         let feet = round.unwrap_or_else(|| self.driver.step(pose, pace, gap, stop, st.dt()));
@@ -581,14 +586,24 @@ impl Extra {
             self.drive_to = to;
             let (Some(a), Some(b)) = (map.nearest_lane(pose.at, Some(pose.yaw)), map.nearest_lane(to, None)) else { return false };
             let mut line = map.road(a, b).unwrap_or_else(|| vec![pose.at, to]);
-            if stop && let Some(last) = line.last_mut() {
-                *last = kerb(b.at, b.way);
+            self.lane = stop.then_some((b.at, b.way));
+            if stop {
+                pull_in(&mut line, kerb(b.at, b.way));
             }
             if line.len() < 2 {
                 line.insert(0, pose.at);
             }
             self.limit = map.lanes[a.lane].limit;
             self.driver = Driver::new(line);
+        }
+        if let Some((at, way)) = self.lane
+            && self.driver.left(pose.at) < LOOKS
+        {
+            self.lane = None;
+            if st.row_taken(self.entity, kerb(at, way), way) {
+                // No place at the kerb: it stops in the lane.
+                self.driver.end_at(at);
+            }
         }
         self.follow(st, self.limit * pace, stop)
     }

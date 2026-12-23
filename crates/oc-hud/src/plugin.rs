@@ -437,6 +437,8 @@ fn input(
                 hud.pages.map.centre = flat(body.at);
             }
         }
+        // The choice of slots comes this frame, over a game that is still paused.
+        let choosing = order == Some(Do::Save);
         if matches!(order, Some(Do::Changed | Do::Relearn)) {
             settings.set_changed();
             bindings.set_changed();
@@ -444,7 +446,7 @@ fn input(
         } else if let Some(order) = order {
             carry_out(order, hud, &mut orders);
         }
-        if hud.pages.open().is_none() && !orders.photo.on && !orders.film.on {
+        if hud.pages.open().is_none() && !choosing && !orders.photo.on && !orders.film.on {
             pressed.focus = Focus::Game;
         }
         return;
@@ -682,6 +684,10 @@ fn carry_out(order: Do, hud: &mut Hud, orders: &mut Orders) {
         }
         Do::Save => {
             orders.save.write(SaveRequest { load: false });
+            // Else the choice of slots would wait unseen behind the page. A sequence has no room for it.
+            if !orders.film.on {
+                hud.pages.close_all();
+            }
             false
         }
         Do::ToTitle => {

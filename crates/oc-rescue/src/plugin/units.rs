@@ -74,7 +74,8 @@ pub fn dispatch(
     let Some(here) = r.player().map(|p| p.at) else { return };
     let (eye, forward) = view.map_or((here, Vec3::Z), |v| (v.eye, v.forward));
     let unseen = |at: Vec2, far: f32| at.distance(flat(here)) > far && !roads::in_picture(eye, forward, at, 240.0);
-    let mut about: Vec<Need> = vec![];
+    // Who is about, and whether they only drive home: those hold nobody up.
+    let mut about: Vec<(Need, bool)> = vec![];
     r.out = 0;
     let mut gone: Vec<Entity> = vec![];
     for (car, body, mut unit, vehicle, owner, lies) in &mut units {
@@ -116,9 +117,6 @@ pub fn dispatch(
         };
         let strangers = vehicle.seats.iter().flatten().any(|s| !unit.crew.contains(s));
         if far.is_some_and(|far| unseen(at, far)) && !strangers {
-            if unit.duty == Duty::Leave {
-                r.service.back(unit.kind.need, false, now);
-            }
             if let Some(kit) = unit.kit.take() {
                 kit.away(&mut commands);
             }
@@ -132,7 +130,7 @@ pub fn dispatch(
             continue;
         }
         if unit.duty != Duty::Lost {
-            about.push(unit.kind.need);
+            about.push((unit.kind.need, unit.duty == Duty::Leave));
         }
     }
     for (who, body, mut hand, seated) in &mut hands {
@@ -165,8 +163,8 @@ pub fn dispatch(
         return;
     }
     for need in Need::ALL {
-        let count = about.iter().filter(|n| **n == need).count();
-        if !r.service.may(need, count, now) {
+        let count = |home: bool| about.iter().filter(|a| **a == (need, home)).count();
+        if !r.service.may(need, count(false), count(true), now) {
             continue;
         }
         let Some((what, at)) = r.calls.next(need).map(|i| (i.what, i.at)) else { continue };
@@ -236,6 +234,7 @@ fn leave(r: &mut Rescue, unit: &mut Unit, now: f64) {
     unit.shut.clear();
     unit.go.set(Path::default());
     unit.go.fresh();
+    r.service.back(unit.kind.need, false, now);
     unit.set(Duty::Leave, now);
 }
 

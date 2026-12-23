@@ -67,6 +67,7 @@ pub enum Do {
     Load(String),
     /// The intro once more, from the title page.
     Intro,
+    /// Opens the choice of slots, which is another system's menu.
     Save,
     ToTitle,
     Quit,
@@ -351,6 +352,7 @@ impl Pages {
         self.stack.clear();
         self.capture = None;
         self.legend = None;
+        self.saving = false;
         self.note.clear();
     }
 

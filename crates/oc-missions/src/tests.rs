@@ -690,6 +690,22 @@ fn exported() -> Option<PathBuf> {
     there.then_some(folder)
 }
 
+/// The nearest place out of sight was on the wrong side of the next street, 600 m away by road.
+#[test]
+fn a_cab_starts_where_the_way_is_short() {
+    let Some(folder) = exported() else { return };
+    let map = Map::read(&folder).unwrap();
+    // On the pavement downtown, looking up the street.
+    let hero = Vec2::new(161.0, 160.0);
+    let seen = |p: Vec2| (p.x - 152.0).abs() < 12.0 && p.y > hero.y;
+    let to = map.nearest_lane(hero, None).unwrap();
+    let from = map.comes_from(hero, 70.0, 220.0, 130.0, seen).unwrap();
+    let metres = map::length(&map.road(from, to).unwrap());
+    assert!((90.0..200.0).contains(&metres) && !seen(from.at), "{metres:.0} m from {}", from.at);
+    let told = map.by_road(&map.rest(to), from, to);
+    assert!((told - metres).abs() < 5.0, "{told:.0} m counted, {metres:.0} m driven");
+}
+
 #[test]
 fn every_place_exists_and_can_be_reached() {
     let Some(folder) = exported() else { return };

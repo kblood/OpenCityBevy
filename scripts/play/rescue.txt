@@ -41,10 +41,11 @@ helped up 40
 near rescue:ambulance_van 14
 gaze rescue:ambulance_van 1
 shot ambulance-packs
-# Out of their sight, so that they drive home and another can be sent.
+# Out of their sight, so that they drive home and another can be sent. They still take the patient to the ambulance and get in, which
+# is over after 31 s at the latest: with the first one still here, the pictures below would show that one.
 hour 21
 place 60 17 270
-wait 25
+wait 36
 # At night a driver dies at the wheel, in the wide gap between the parked cars. Somebody stands by and phones.
 place 227.7 271 180
 wait 3
