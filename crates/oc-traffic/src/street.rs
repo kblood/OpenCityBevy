@@ -1086,7 +1086,7 @@ impl Street {
     /// Ways that something stands on, or that lead into a street nobody gets through, are closed; cars choose others.
     fn close_ways(&mut self) {
         let still = &self.still;
-        self.blocked.retain(|(_, thing)| still.get(thing).is_some_and(|s| *s > 2.0));
+        self.blocked.retain(|(_, thing)| still.get(thing).is_some_and(|s| s.0 > 2.0));
         self.bar_lanes();
         let some = self.shut.is_some() || !self.blocked.is_empty() || !self.barred.is_empty();
         for w in 0..self.closed.len() {
