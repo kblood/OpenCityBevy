@@ -117,5 +117,5 @@ straight edge (b-2/wilds-road/05-village-yard).
 | 11 Cracks like black chips | 04 | Repaired: one connected, lighter line |
 | 12 Car bodies like folded paper | 09 | The normals are repaired; the jagged patches of the skins are open (large) |
 | 13 Shining edge of the lake | - | Was repaired in the water's own code before this round; the picture above is from an older version |
-| 14 Blank shelters and kiosks | - | Open (middle) |
+| 14 Blank shelters and kiosks | look-street | Repaired: one sees through the panes of a shelter, a map and the times hang in it, and the times on the pole. The dark booths on the plaza have a machine for cash and one for snacks, a board and an awning, but nothing can be bought there (docs/PARITY.md). Lock-ups have bills and dirt on their blank walls |
 | 15 Dark rain and nights | - | Open; it changes how the night plays |

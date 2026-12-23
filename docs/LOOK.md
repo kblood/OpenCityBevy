@@ -37,6 +37,7 @@ No render pass was added. "Draws" are draw calls more than before.
 | Glass that mirrors a street and the sky | `glazing()` in retro.wesl | 0 | 0 | none |
 | The bottom shining through shallow water | `bed_through()` in water.wesl | 0 | 0 | none |
 | Light on fur and feathers, small animals drawn larger far away | `look::furred`, `TAG_FUR`; `oc_wildlife::batch::grown` | 0 | 0 | none |
+| Panes of the bus shelters, timetables, a map; the two booths on the plaza with machines and an awning; bills on lock-ups | `oc_sky::signs::stops`, `art::street`, `join::shapes::bills` | 0 | 0 | none to speak of: the atlas of the signs now ends where it is used, about 1030 rows of 1024 |
 | Outlines (setting) | assets/sky/lines.wesl on the plate that lays the picture on the window | 0 | 0 | none: it stands in for the plain plate; five texel reads a window pixel |
 
 Bounds of the work each frame on the CPU: `wheels` runs seven times a second for the six nearest cars (two in Low); `wind` looks at

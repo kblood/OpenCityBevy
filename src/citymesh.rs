@@ -14,6 +14,7 @@ use bevy::{
     render::render_resource::{Extent3d, TextureDimension, TextureFormat},
 };
 use oc_city::outland;
+use oc_sky::signs::is_glass;
 use oc_water::water::without_lake;
 use std::collections::HashMap;
 
@@ -310,8 +311,9 @@ pub fn tile_chunks(tile: &Tile) -> Vec<Chunk> {
         split(x0, z0, x1, z1, |k, r| parts.entry(k).or_default()[0].floor(r[0], r[1], r[2], r[3], f.y + lift, paint));
     }
     for b in &tile.boxes {
-        // Colliders without a colour are not drawn; hidden panes are (the export hides them for a glass pass we do not have).
-        if b.colour == 0 && b.flags & HIDDEN != 0 {
+        // Colliders without a colour are not drawn; hidden panes are (the export hides them for a glass pass we do not have), but for
+        // those of the bus shelters, which `oc_sky::signs` draws to be seen through.
+        if b.colour == 0 && b.flags & HIDDEN != 0 || is_glass(b) {
             continue;
         }
         add_box(&mut parts.entry(key(b.centre[0], b.centre[2])).or_default()[!is_big(b.size) as usize], b, tile);
@@ -465,7 +467,7 @@ pub fn bake(city: &City, size: usize) -> Vec<u8> {
             for b in &tile.boxes {
                 let mut s = b.size;
                 s.sort_by(f32::total_cmp);
-                if s[1] < 0.3 || b.centre[1] < 0.2 {
+                if s[1] < 0.3 || b.centre[1] < 0.2 || is_glass(b) {
                     continue;
                 }
                 let axes = Mat3::from_quat(Quat::from_rotation_y(b.yaw) * Quat::from_rotation_x(b.pitch));
