@@ -676,6 +676,11 @@ Measured on BigMig at 640x480, low:
   The lost ones have two causes. After the machine is switched on, `lowlevel.library` calls a joystick "unknown" until the stick is first moved, and the game ignored
   the port until then: 0 of 12 presses, on every fresh start. The library's button bits are right all along, so the game now takes the two buttons at once. And a tap
   shorter than a slow picture could fall between two readings; the port is now read seven times a turn instead of once.
+- **Saving on BigMig.** Save by the pause menu, walk on, load: he stands where he saved, also after a new start of the program. The press that chose "Save" also struck a blow
+  in the street; a button that is down when a menu opens or closes now says nothing until it is let go.
+- **Keys that stayed down.** Keys tapped on BigMig were often held for ever: he walked on by himself, the menu took a key once only. The Amiga had reported every release. The
+  fault was in the way from LLVM's code to C (`ir2c`): a 24-bit value LLVM leaves undefined became a 32-bit C variable nobody sets, and its upper eight bits, which LLVM counts on
+  being 0, went into the mark "down". So an "up" could turn into a "down", never the other way. The game has about 885 values of 24, 48 or 56 bits like that; `ir2c` now sets them.
 - **`--tell`** writes into `steps.txt` what the player does, and `--type` also moves a joystick: `142:jul*4` is up and to the left for four turns from turn 142.
 - **Seen, not repaired.** With the player's car on a crossing the cross traffic can jam for a minute or more. This branch is older than the traffic's repairs for that in train 11.
   The slowest step is now `oc_people`'s `think`, 250 to 270 ms when many people take fright at once.

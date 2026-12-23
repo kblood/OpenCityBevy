@@ -78,10 +78,19 @@ fn wheel(code: u8) -> Option<f32> {
 #[derive(Default)]
 struct Stick {
     held: Vec<Event>,
+    menu: bool,
+    /// Buttons that were down when a menu opened or closed. They say nothing until they are let go, or the button that chose
+    /// "Save" would strike a blow as well.
+    stale: u32,
 }
 impl Stick {
     /// `state` as `ReadJoyPort` tells it.
     fn read(&mut self, state: u32, menu: bool, seated: bool) -> Vec<Event> {
+        if menu != self.menu {
+            (self.menu, self.stale) = (menu, state & 0x00FE_0000);
+        }
+        self.stale &= state;
+        let state = state & !self.stale;
         let is = |bit: u32| state >> bit & 1 != 0;
         // Right, left, down, up; then play, back, forward, green, yellow, red (the button of a joystick) and blue.
         let [right, left, down, up] = [0, 1, 2, 3].map(is);
@@ -146,8 +155,8 @@ pub struct Hands {
 }
 impl Hands {
     /// `10:44,20:11*25,50:b0,60:m300/0`: at turn 10 Return, from turn 20 on W for 25 turns, then the left button, then the mouse
-    /// 300 to the right. Numbers of keys are hexadecimal. `jur*30` is the joystick up and to the right for 30 turns: `u`, `d`,
-    /// `l`, `r`, `1` its red button and `2` the blue one.
+    /// 300 to the right. Numbers of keys are hexadecimal; with `*0` the key goes down and up within one turn. `jur*30` is the
+    /// joystick up and to the right for 30 turns: `u`, `d`, `l`, `r`, `1` its red button and `2` the blue one.
     pub fn typing(list: &str) -> Option<Hands> {
         let one = |part: &str| -> Option<Typed> {
             let (at, what) = part.trim().split_once(':')?;
@@ -175,9 +184,12 @@ impl Hands {
         for t in &self.typed {
             if let Event::Stick(held) = t.what {
                 stick |= if (t.at..t.at + t.long).contains(&self.turn) { held } else { 0 };
-            } else if self.turn == t.at || matches!(t.what, Moved(..)) && (t.at..t.at + t.long).contains(&self.turn) {
+                continue;
+            }
+            if self.turn == t.at || matches!(t.what, Moved(..)) && (t.at..t.at + t.long).contains(&self.turn) {
                 all.push(t.what);
-            } else if self.turn == t.at + t.long {
+            }
+            if self.turn == t.at + t.long {
                 match t.what {
                     Raw(code, _) => all.push(Raw(code, false)),
                     Button(n, _) => all.push(Button(n, false)),
@@ -269,5 +281,22 @@ pub fn hands(
     }
     if moved != Vec2::ZERO {
         mouse.write(MouseMotion { delta: moved });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_button_that_chose_in_a_menu_does_nothing_in_the_street() {
+        let mut stick = Stick::default();
+        let red = 1 << 22;
+        assert_eq!(stick.read(red, true, false), []);
+        assert_eq!(stick.read(0, true, false), []);
+        assert_eq!(stick.read(red, true, false), [Raw(RETURN, true)]);
+        assert_eq!(stick.read(red, false, false), [Raw(RETURN, false)]);
+        assert_eq!(stick.read(0, false, false), []);
+        assert_eq!(stick.read(red, false, false), [Button(0, true)]);
     }
 }

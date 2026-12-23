@@ -41,7 +41,8 @@ Keys
   Backspace      hide a tip
 
 In menus: arrow keys, Return, Escape.
-To save: Escape, Save game, choose a slot, press Return a second time.
+To save: Escape, choose "Save game", then a slot, and press Return once more.
+To load: Escape, choose "Load game", then the slot.
 Saves lie in the folder "player" beside the program.
 
 Joystick or pad in the joystick port
