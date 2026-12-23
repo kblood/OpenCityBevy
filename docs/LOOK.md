@@ -80,8 +80,9 @@ else it is drawn in dots, by `Picture::blends`. In this order:
 1. The sea and the lake, which write their depth.
 2. The light in the air of the street lamps, the glass and turning blades of aircraft and the glass of boats, the farthest mesh first.
    The lamps of a square of 320 m are one mesh (`src/join/lamplight.rs`), sixteen for the city; by day and beyond the fog a square is
-   not drawn, and one is made anew when a lamp in it falls. All but the boats wear `Stage::sheer`, whose `soft` asks for the blended
-   program of `retro.wesl` (`@if(SOFT)`), so walls and streets pay nothing for it.
+   not drawn, and one is made anew when a lamp in it falls. All but the boats have a `Sheer`, for which `thin` in `src/stage.rs` picks
+   the material: a second one whose `soft` asks for the blended program of `retro.wesl` (`@if(SOFT)`), so walls and streets pay nothing
+   for it. Where nothing is blended it is the very material of the city, not one like it: that alone cost the card 0.01 ms in Low.
 3. The glow round neon signs, their streaks on wet ground and the panes of bus shelters: of each square of signs what is sheer is a mesh
    of its own (`Shape::take_sheer` in `oc-sky`).
 4. Smoke, fire, sparks and the light of cars and signals, the frame's own mesh of the sky crate: its quads from the farthest to the
