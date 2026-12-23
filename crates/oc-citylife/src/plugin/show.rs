@@ -4,6 +4,7 @@
 use super::{guests::game_on, *};
 use crate::{
     fireworks::{self, CLIMB, EVERY, FLYING, REACH, shell},
+    games::Game,
     poses, volley,
 };
 use std::f32::consts::FRAC_PI_2;
@@ -21,13 +22,15 @@ fn beat(clock: &Clock) -> f32 {
 }
 
 /// How somebody holds themselves now, if there is more to it than standing and walking.
-fn posture(does: Does, g: &Guest, body: &Body, now: f64, t: f32, playing: bool) -> Option<Posture> {
+fn posture(does: Does, g: &Guest, body: &Body, (now, t): (f64, f32), playing: bool, on_court: bool) -> Option<Posture> {
     match does {
         _ if g.state != State::There => None,
         Does::Volley(who) => {
             let arms = volley::arms(who as usize, now);
             (playing && arms > 0.05).then(|| poses::reaching(arms))
         }
+        // While they run, their legs do that.
+        Does::Play { who, on } => on.posture(who, now).filter(|_| on_court && flat(body.velocity).length() < 1.2),
         Does::Skate { .. } => (flat(body.velocity).length() > 1.0).then(|| poses::skating(t + g.seed as f32 % 7.0)),
         Does::Sweep { .. } => (g.sweeps(now) && flat(body.velocity).length() < 0.3).then(|| poses::sweeping(t)),
         _ => poses::pose(does, t, g.seed),
@@ -44,8 +47,9 @@ pub(super) fn people(
     let (now, t) = (clock.seconds, beat(&clock));
     let playing = game_on(&places, &guests);
     for (e, g, body, held) in &mut bodies {
-        let does = places.live[g.venue].venue.spots[g.spot].does;
-        match (posture(does, g, body, now, t, playing), held) {
+        let l = &places.live[g.venue];
+        let does = l.venue.spots[g.spot].does;
+        match (posture(does, g, body, (now, t), playing, l.playing), held) {
             (Some(new), Some(mut held)) if body.at.distance(view.eye) < CLOSE => *held = new,
             (Some(new), None) => {
                 commands.entity(e).try_insert(new);
@@ -74,6 +78,9 @@ pub(super) fn tools(
             _ if g.state != State::There => None,
             // Carried from heap to heap, and beside the feet.
             (Does::Sweep { .. }, None) => Some((Gear::Broom, Vec3::new(-0.30, 1.52, 0.16), Quat::from_rotation_x(0.12))),
+            (Does::Play { on, .. }, None) if on.game == Game::Tennis => {
+                Some((Gear::Racket, Vec3::new(-0.30, 0.80, 0.06), Quat::from_rotation_x(-0.5)))
+            }
             (Does::Skate { .. }, None) => Some((Gear::Board, Vec3::ZERO, Quat::IDENTITY)),
             (_, Some(p)) => poses::tool(does, p),
             _ => None,
@@ -137,6 +144,51 @@ pub(super) fn ball(
         *touched = touch;
         if view.eye.distance(at.translation) < 40.0 {
             play.write(PlaySound { name: "volley".into(), at: Some(at.translation), volume: 1.0, pitch: 1.0 });
+        }
+    }
+}
+
+/// The balls on the courts, where a game is on.
+pub(super) fn courts(
+    mut commands: Commands,
+    (town, clock, view): (Res<Town>, Res<Clock>, Res<View>),
+    places: Res<Places>,
+    mut things: Query<&mut Transform, With<Thing>>,
+    // Of which place, and how often it was hit.
+    mut balls: Local<Vec<(usize, Entity, u64)>>,
+    mut play: MessageWriter<PlaySound>,
+) {
+    let on = |i: usize| places.live.get(i).filter(|l| l.playing && l.far < CLOSE).and_then(|l| l.venue.court());
+    balls.retain(|(i, e, _)| {
+        let stays = on(*i).is_some();
+        if !stays {
+            commands.entity(*e).try_despawn();
+        }
+        stays
+    });
+    for (i, court) in (0..places.live.len()).filter_map(|i| Some((i, on(i)?))) {
+        let place = court.ball(clock.seconds) + Vec3::Y * town.solids.ground(court.at, 0.5, 0.0);
+        let hits = court.hits(clock.seconds);
+        let at = Transform::from_translation(place).with_rotation(Quat::from_rotation_x((clock.seconds % 100.0) as f32 * 5.0));
+        let Some((_, e, had)) = balls.iter_mut().find(|b| b.0 == i) else {
+            let gear = match court.game {
+                Game::Tennis => Gear::TennisBall,
+                Game::Football => Gear::Football,
+                Game::Hoops => Gear::Basketball,
+            };
+            balls.push((i, commands.spawn((Thing(gear), at, Visibility::Inherited)).id(), hits));
+            continue;
+        };
+        if let Ok(mut now) = things.get_mut(*e) {
+            *now = at;
+        }
+        if std::mem::replace(had, hits) != hits && view.eye.distance(place) < 40.0 {
+            let (volume, pitch) = match court.game {
+                Game::Tennis => (0.7, 1.5),
+                Game::Football => (0.7, 0.8),
+                Game::Hoops => (0.8, 0.95),
+            };
+            play.write(PlaySound { name: "volley".into(), at: Some(place), volume, pitch });
         }
     }
 }

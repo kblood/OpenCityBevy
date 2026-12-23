@@ -86,6 +86,11 @@ impl Lot {
     fn place(&self) -> f32 {
         ((self.wide / 2.0).min(self.deep / 2.0) * 0.38).min(5.0)
     }
+    /// Half a court: half its width, and from where to where it goes back.
+    fn half_court(&self) -> [f32; 3] {
+        let v = self.deep / 2.0;
+        [(self.wide / 2.0 - 1.4).min(6.0), -v + 4.0, (-v + 16.0).min(v - 2.0)]
+    }
     /// How far back from its middle the lanes of a car park are, the one at the way in first.
     pub fn lanes(&self) -> Vec<f32> {
         if rows(self).len() > 2 { vec![-8.0, 8.0] } else { vec![0.0] }
@@ -175,6 +180,38 @@ fn walk(lot: &Lot) -> Option<Walk> {
         ways,
         mouths: mouths.into_iter().map(|(i, out)| (i, way(out))).collect(),
     })
+}
+
+/// A court, for whoever leads people to play on it.
+#[derive(Clone, Copy, Debug)]
+pub struct Court {
+    pub lot: Lot,
+    /// The middle of the net or of the pitch; where there is a hoop, the ground under its ring.
+    pub at: [f32; 2],
+    /// Along the court; where there is a hoop, to its board.
+    pub ahead: [f32; 2],
+    /// The gap in the fence, and a place outside it.
+    pub door: [f32; 2],
+    pub gate: [f32; 2],
+}
+
+/// The courts for tennis, football and basketball.
+pub fn courts() -> Vec<Court> {
+    lots().iter().filter_map(court).collect()
+}
+
+fn court(lot: &Lot) -> Option<Court> {
+    let front = -lot.deep / 2.0;
+    let (at, along, door) = match lot.kind {
+        Tennis => ([0.0, 0.0], true, -4.0),
+        Five => ([0.0, 0.0], true, -6.0),
+        Hoops => ([12.42, 0.0], true, 0.0),
+        HalfCourt => ([0.0, lot.half_court()[2] - 1.05], false, 0.0),
+        _ => return None,
+    };
+    let ([x, z], [x1, z1]) = (lot.at(0.0, 0.0), if along { lot.at(1.0, 0.0) } else { lot.at(0.0, 1.0) });
+    let (door, gate) = (lot.at(door, front + 0.4), lot.at(door, front - 1.5));
+    Some(Court { lot: *lot, at: lot.at(at[0], at[1]), ahead: [x1 - x, z1 - z], door, gate })
 }
 
 /// Puts everything into the tiles.
@@ -625,7 +662,7 @@ impl Pen {
         let (u, v) = (self.lot.wide / 2.0, self.lot.deep / 2.0);
         let ground = self.pick(&[0x7b5a4a, 0x4c6b78, 0x5b7058]);
         self.surface(GRASS, 1);
-        let (half, from, to) = ((u - 1.4).min(6.0), -v + 4.0, (-v + 16.0).min(v - 2.0));
+        let [half, from, to] = self.lot.half_court();
         self.floor([-half, from, half, to], UPON, ground, 1);
         let line = |p: &mut Pen, r: [f32; 4]| p.floor(r, UPON, WHITE, 0);
         for s in [-2.45, 2.37] {

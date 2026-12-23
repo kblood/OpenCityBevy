@@ -12,3 +12,20 @@ The parks, courts and car parks of [CITY-FILL.md](CITY-FILL.md) are used by the 
 
 26 of the 37 car parks have a lane at their mouth, all of them on the right hand, so nobody crosses the oncoming traffic. The others lie
 behind houses or yards and keep only their parked cars.
+
+## The walks
+
+`oc_city::fill::walks` gives the paths of the parks, woods and gardens and the lanes of the car parks that have a way in. `tie` in
+`oc-people` joins each mouth to the nearest pavement it reaches in a straight line without a road, a fence or a tree between; a path that
+reaches none is left out. 29 of the 40 parks, woods and gardens and 25 of the 29 car parks with a lane are joined. The others lie
+behind houses.
+
+## The games
+
+`oc_citylife::games` holds three plays that follow from the time alone: a tennis rally between two, shots at the hoop with somebody who
+fetches the ball, and four who pass a football round. `places::courts` makes a place of each of the 24 courts, open from between 8:30
+and 10:30 until between 17:00 and 19:30. They share the cap of the city life with all its other places, the nearest first. Those who come
+in their own clothes are passers-by who join in. Rain, shots and the evening empty a court; everybody goes out by the door in the fence
+and is then one of the crowd again. All are adults.
+
+What it looks like: `scripts/play/city-fill-life.txt`.

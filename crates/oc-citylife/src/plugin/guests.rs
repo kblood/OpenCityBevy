@@ -3,6 +3,7 @@
 use super::*;
 use crate::{
     crowd::{LOOK, Progress, steer},
+    games,
     hours::share,
     places::Spot,
     volley,
@@ -290,6 +291,13 @@ pub(super) fn minds(
                     wish =
                         Walk { way: to.normalize_or_zero(), speed: if speed < 0.5 { 0.0 } else { speed }, face: Some(look), jump: false };
                 }
+                Does::Play { who, on } => {
+                    let to = if l.playing { on.stand(who, now) } else { spot.at } - at;
+                    let look = if l.playing { on.looks(who, now) } else { spot.yaw };
+                    let speed = (to.length() * 3.0).min(games::PACE);
+                    wish =
+                        Walk { way: to.normalize_or_zero(), speed: if speed < 0.5 { 0.0 } else { speed }, face: Some(look), jump: false };
+                }
                 Does::Swim => {
                     // Another point round the spot every few seconds.
                     let a = (moment / 9.0).floor() as f32 * 2.1;
@@ -347,7 +355,13 @@ pub(super) fn minds(
                     out.commands.entity(e).try_remove::<Load>();
                 }
                 let fled = g.state == State::Fleeing;
-                if g.recruit {
+                // From a court everybody goes out by the door first, and then with the crowd.
+                let caged = l.venue.court().is_some();
+                if caged && !fled {
+                    g.outward(spot, at);
+                }
+                let joins = if caged { !fled && g.legs == 0 } else { g.recruit };
+                if joins {
                     // Back into the crowd, which knows by itself where to go and how to run.
                     out.release.write(Release { entity: e, to: PEOPLE });
                     if !fled {

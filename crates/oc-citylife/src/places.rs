@@ -2,7 +2,9 @@
 //! looked up in the city's own data to be clear of roads, trees, lamps, missions and hideouts; the tests hold the distances.
 
 use crate::{
-    fireworks, hours,
+    fireworks,
+    games::{self, Court, Game},
+    hours,
     hours::{
         Days::{Every, Fireworks, Only, Work},
         FRIDAY, SATURDAY, When,
@@ -40,6 +42,11 @@ pub enum Does {
     Hoe,
     /// One of the four of the volleyball game.
     Volley(u8),
+    /// One of those who play on a court.
+    Play {
+        who: u8,
+        on: Court,
+    },
     /// Round and round near the spot, out in the water.
     Swim,
     /// To and fro between the spot and another place.
@@ -79,7 +86,17 @@ impl Does {
     }
     /// They can be spoken to.
     pub fn listens(self) -> bool {
-        !matches!(self, Does::Cabin(_) | Does::Swim | Does::Jog { .. } | Does::Skate { .. } | Does::Volley(_) | Does::Sing | Does::Drum)
+        !matches!(
+            self,
+            Does::Cabin(_)
+                | Does::Swim
+                | Does::Jog { .. }
+                | Does::Skate { .. }
+                | Does::Volley(_)
+                | Does::Play { .. }
+                | Does::Sing
+                | Does::Drum
+        )
     }
 }
 
@@ -156,6 +173,13 @@ pub struct Venue {
     pub event: Option<Event>,
     /// The economy's shops here, by their id.
     pub stalls: &'static [&'static str],
+}
+
+impl Venue {
+    /// The court they play on here, if it is one.
+    pub fn court(&self) -> Option<Court> {
+        self.spots.first().and_then(|s| if let Does::Play { on, .. } = s.does { Some(on) } else { None })
+    }
 }
 
 /// A stall: whoever buys stands at `counter`, whoever sells at `keeper`.
@@ -755,9 +779,51 @@ fn work() -> Vec<Venue> {
     ]
 }
 
+/// The courts on the blocks of the city, each with its players from the morning until the evening.
+fn courts() -> Vec<Venue> {
+    let court = |(i, c): (usize, oc_city::fill::Court)| {
+        use oc_city::fill::Kind;
+        let (id, game) = match c.lot.kind {
+            Kind::Tennis => ("tennis court", Game::Tennis),
+            Kind::Five => ("football pitch", Game::Football),
+            _ => ("basketball court", Game::Hoops),
+        };
+        let (at, ahead, door) = (Vec2::from(c.at), Vec2::from(c.ahead), Vec2::from(c.door));
+        let on = Court { game, at, yaw: ahead.x.atan2(ahead.y), own: i as u64 };
+        let player = |who: usize| {
+            let (home, yaw) = games::home(game, who);
+            let at = on.place(home);
+            // Half of them come as they are, out of those who walk by.
+            let wear = if who == 0 || who == 2 || game == Game::Tennis { Wear::Light } else { Wear::Own };
+            // The far side is reached round the end of the net.
+            let round = (game == Game::Tennis && who == 1).then(|| Vec2::from(c.lot.at(0.0, -7.5)));
+            Spot { by: [Some(door), round, None], ..spot(at.x, at.y, on.yaw + yaw, Does::Play { who: who as u8, on }) }.wears(wear)
+        };
+        let late = (i as f32 * 0.37).fract();
+        Venue {
+            id,
+            middle: Vec2::new(c.lot.x, c.lot.z),
+            reach: Vec2::new(c.lot.wide, c.lot.deep).length() / 2.0,
+            when: When::new(Every, 8.5 + 2.0 * late, 17.0 + 2.5 * late),
+            roof: false,
+            town: true,
+            gate: Vec2::from(c.gate),
+            spots: (0..games::players(game)).map(player).collect(),
+            lit: Lit::Open,
+            bulbs: Vec::new(),
+            music: None,
+            set: None,
+            event: None,
+            stalls: &[],
+        }
+    };
+    oc_city::fill::courts().into_iter().enumerate().map(court).collect()
+}
+
 pub fn venues() -> Vec<Venue> {
     let mut all = vec![beach(), bonfire(), boardwalk(), skate(), club(), fair(), market(), concert(), shells()];
     all.extend(work());
+    all.extend(courts());
     all
 }
 
