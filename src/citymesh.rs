@@ -21,7 +21,7 @@ use std::collections::HashMap;
 pub const CHUNK: f32 = 64.0;
 
 const ROAD: u32 = 0x3b3e41;
-const PAVEMENT: u32 = 0xb7b1a2;
+pub(crate) const PAVEMENT: u32 = 0xb7b1a2;
 const KERB: u32 = 0xa29d90;
 const MEDIAN: u32 = 0x9a958a;
 const GROUND: u32 = 0x6f705f;
