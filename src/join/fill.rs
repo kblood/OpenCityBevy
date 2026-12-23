@@ -286,7 +286,16 @@ fn every_place_that_somebody_needs_is_still_free() {
 fn all_reached(map: &Map, radius: f32, least: usize) {
     let (was, is) = (Reached::new(&map.bare, radius, &map.roads), Reached::new(&map.full, radius, &map.roads));
     let all = places(&map.folder);
-    let some = all.iter().filter(|(_, p)| was.at(flat(*p)));
+    // Through the door of a tennis court only people go, and a picture may be taken in there.
+    let courts: Vec<_> = fill::lots().into_iter().filter(|l| l.kind == fill::Kind::Tennis).collect();
+    let on_a_court = |p: Vec2| {
+        courts.iter().any(|l| {
+            let [aside, out] = l.before(p.into());
+            aside.abs() < l.wide / 2.0 && (-l.deep..0.0).contains(&out)
+        })
+    };
+    let for_people = |what: &str, p: Vec2| radius > 1.0 && what == "a play script" && on_a_court(p);
+    let some = all.iter().filter(|(what, p)| was.at(flat(*p)) && !for_people(what, flat(*p)));
     let lost: Vec<_> = some.clone().filter(|(_, p)| !is.at(flat(*p))).collect();
     assert!(lost.is_empty(), "nobody {radius} m wide gets to {} places any more: {lost:?}", lost.len());
     assert!(some.count() > least);
