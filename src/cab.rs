@@ -69,6 +69,61 @@ pub fn eye(model: &Model, seat: u8) -> Option<Vec3> {
     Some(Vec3::new(hips.x, y, hips.z + EYE_IN_A_CAR.z))
 }
 
+/// Nothing of the car is higher than so far under the eye, but for what `Frame` says.
+const LOW: f32 = 0.25;
+/// From so far behind the eye on the skin is as it is, with its own windows.
+const BEHIND: f32 = 0.3;
+
+/// What stands round the windows in front of the driver: slim and straight, whatever the skin looks like there.
+struct Frame {
+    /// The lower edge of the windows.
+    sill: f32,
+    /// The front corner of the roof on the left, and the foot of the pillar under it.
+    roof: Vec3,
+    foot: Vec3,
+}
+
+fn frame(model: &Model, eye: Vec3) -> Frame {
+    /// To the side for each metre ahead: 30 degrees from the way ahead a pillar hides neither lane.
+    const ASIDE: f32 = 1.75;
+    let up = |z: f32| free(&model.vertices, eye + Vec3::Z * z, Vec3::Y, 0.6);
+    let sill = belt(model).unwrap_or(f32::MAX).min(eye.y - LOW);
+    let open = model.id == OPEN;
+    let rise = if open { 0.17 } else { up(0.0) - 0.01 };
+    // The roof ends where it goes down, or where it would come into the view.
+    let steps = (1..=18).map(|i| i as f32 * 0.05);
+    let run = if open { 0.5 } else { steps.take_while(|z| *z <= rise * 2.4 && up(*z) >= rise - 0.07).last().unwrap_or(0.0) };
+    let side = |y: f32| {
+        let skin = [0.0, 0.15, 0.3].map(|z| eye.x + free(&model.vertices, Vec3::new(eye.x, y, eye.z + z), Vec3::X, 1.5));
+        skin.into_iter().fold(model.size[0] / 2.0, f32::min) - 0.02
+    };
+    // The tractor has posts and no sides.
+    let low = if model.id == TRACTOR { 0.54 } else { side(sill - 0.02) };
+    let high = if open { low - 0.25 } else { side(eye.y + rise - 0.06).min(low) };
+    Frame {
+        sill,
+        roof: Vec3::new(high, eye.y + rise, eye.z + run.max((high - eye.x) * ASIDE)),
+        foot: Vec3::new(low, sill - 0.05, eye.z + (low - eye.x) * ASIDE),
+    }
+}
+
+/// The part of a flat shape where `over` is not more than 0.
+fn cut(shape: &[(Vec3, Vec2)], over: impl Fn(Vec3) -> f32) -> Vec<(Vec3, Vec2)> {
+    let mut left = Vec::with_capacity(shape.len() + 1);
+    for (i, a) in shape.iter().enumerate() {
+        let b = &shape[(i + 1) % shape.len()];
+        let (from, to) = (over(a.0), over(b.0));
+        if from <= 0.0 {
+            left.push(*a);
+        }
+        if from * to < 0.0 {
+            let t = from / (from - to);
+            left.push((a.0.lerp(b.0, t), a.1.lerp(b.1, t)));
+        }
+    }
+    left
+}
+
 /// The middle of the wheel from the driver's eye.
 pub fn wheel(model: &Model) -> Vec3 {
     wheeled(model).map_or(WHEEL, |(_, eye, wheel)| wheel.middle - eye)
@@ -160,6 +215,31 @@ impl Fit {
         let corner = |x: f32, y: f32| middle + Vec3::new(x * half.x, y * half.y, 0.0);
         self.0.quad([corner(1.0, -1.0), corner(-1.0, -1.0), corner(-1.0, 1.0), corner(1.0, 1.0)], [Vec2::ZERO; 4], Fit::paint(hex));
     }
+    /// A flat shape with its corners counter-clockwise.
+    fn flat(&mut self, shape: &[(Vec3, Vec2)], paint: Paint) {
+        for i in 2..shape.len() {
+            let [a, b, c] = [shape[0], shape[i - 1], shape[i]];
+            self.0.triangle([a.0, b.0, c.0], [a.1, b.1, c.1], paint);
+        }
+    }
+    /// The roof over the front seats and a pillar on both sides. `back` is where the roof begins.
+    fn frame(&mut self, eye: Vec3, Frame { roof, foot, .. }: &Frame, back: f32) {
+        /// Half of a pillar's width, at most and for each metre from the eye: 4 % of the picture's width.
+        const SLIM: f32 = 0.03;
+        let uv = [Vec2::ZERO; 4];
+        let Vec3 { x, y, z } = *roof;
+        self.0.quad([Vec3::new(-x, y, back), Vec3::new(x, y, back), *roof, Vec3::new(-x, y, z)], uv, Fit::paint(0x3a3c42));
+        self.plate(Vec3::new(0.0, y - 0.0125, z), Vec2::new(x, 0.0125), 0x2b2d32);
+        for side in [1.0, -1.0] {
+            let mirrored = Vec3::new(side, 1.0, 1.0);
+            let [(low, a), (high, b)] = [*foot, *roof].map(|at| {
+                let at = at * mirrored;
+                let to = (at - eye).with_y(0.0);
+                (at, Vec3::new(to.z, 0.0, -to.x).normalize_or_zero() * SLIM * to.length().min(1.0))
+            });
+            self.0.quad([low + a, low - a, high - b, high + b], uv, Fit::paint(0x2b2d32));
+        }
+    }
     /// A round dial, lit from behind.
     fn dial(&mut self, middle: Vec3, r: f32) {
         const SIDES: usize = 10;
@@ -185,20 +265,28 @@ impl Fit {
     }
 }
 
-/// Everything inside a model but the wheel. `skin` is its place in the fleet. `None` where its own shape has it all.
+/// Everything inside a model but the wheel. `skin` is its place in the fleet. `None` where nobody looks out of it.
 fn inside(model: &Model, skin: usize) -> Option<Fit> {
-    let eye = eye(model, 0).filter(|_| model.id != TRACTOR)?;
+    let eye = eye(model, 0)?;
     let skin_of = |from: Vec3, way: Vec3, most: f32| free(&model.vertices, from, way, most);
     let mut fit = Fit(Builder::default());
-    // The skin from inside. The shader leaves its glass open.
+    // The windows in front of the driver have a clean frame. The shader takes away what the body itself has there.
+    let frame = frame(model, eye);
+    let back = if model.id == OPEN { frame.roof.z - 0.04 } else { eye.z - BEHIND };
+    fit.frame(eye, &frame, back);
+    if model.id == TRACTOR {
+        // Its own shape has the rest.
+        return Some(fit);
+    }
+    // The skin from inside. Behind the driver the shader leaves its glass open; in front of that it goes up to the windows.
     let lining = Paint { colour: rgb(0x34363c), code: INSIDE, layer: Layer::Cars as u8 + skin as u8 };
     for t in model.vertices.chunks_exact(3) {
         if model.id == SCOUT.0 && t[0][4] > 0.8 && t[0][5] > 0.4 {
             continue;
         }
-        let corner = |i: usize| Vec3::new(t[i][0], t[i][1], t[i][2]);
-        let uv = |i: usize| Vec2::new(t[i][6], t[i][7]);
-        fit.0.triangle([corner(2), corner(1), corner(0)], [uv(2), uv(1), uv(0)], lining);
+        let turned = [2, 1, 0].map(|i| (Vec3::new(t[i][0], t[i][1], t[i][2]), Vec2::new(t[i][6], t[i][7])));
+        fit.flat(&cut(&turned, |p| p.z - (eye.z - BEHIND)), lining);
+        fit.flat(&cut(&cut(&turned, |p| eye.z - BEHIND - p.z), |p| p.y - frame.sill), Fit::paint(0x34363c));
     }
 
     // The dashboard reaches to the windscreen and from door to door.
@@ -234,14 +322,12 @@ fn inside(model: &Model, skin: usize) -> Option<Fit> {
             fit.block(Vec3::new(-wide, lift, back.z - 0.27), Vec3::new(wide, lift + 0.46, back.z - 0.14), 0x403e42, 0x403e42);
         }
     }
-    // The mirror hangs from the roof, if there is one.
-    let roof = skin_of(Vec3::new(0.0, eye.y, eye.z + 0.40), Vec3::Y, 0.9);
-    if roof < 0.89 {
-        let y = eye.y + (roof - 0.03).min(0.2);
-        let z = eye.z + 0.46;
-        fit.block(Vec3::new(-0.11, y - 0.06, z), Vec3::new(0.11, y, z + 0.03), 0x17181b, 0x17181b);
-        fit.plate(Vec3::new(0.0, y - 0.03, z - 0.004), Vec2::new(0.10, 0.022), 0x8fa3b4);
-    }
+    // The mirror hangs from the front edge of the roof as the driver sees it, or as high as they still see it.
+    let ahead = 0.6;
+    let y = eye.y + ((frame.roof.y - eye.y) * ahead / (frame.roof.z - eye.z)).min(0.26);
+    let z = eye.z + ahead;
+    fit.plate(Vec3::new(0.0, y - 0.025, z), Vec2::new(0.08, 0.025), 0x17181b);
+    fit.plate(Vec3::new(0.0, y - 0.025, z - 0.004), Vec2::new(0.072, 0.019), 0x8fa3b4);
     Some(fit)
 }
 
@@ -547,13 +633,112 @@ mod tests {
     fn the_inside_is_the_skin_and_a_little_furniture() {
         for (i, model) in all().enumerate() {
             let Some(fit) = inside(&model, i) else {
-                assert!(model.id == SHUT || model.id == TRACTOR, "{}", model.id);
+                assert_eq!(model.id, SHUT);
                 continue;
             };
-            let more = fit.0.triangles() - model.vertices.len() / 3;
-            assert!((30..160).contains(&more), "{}: {more} triangles", model.id);
+            let (all, skin) = (fit.0.triangles(), model.vertices.len() / 3);
+            assert!(all >= 8 && all < skin + 360, "{}: {all} triangles for {skin}", model.id);
         }
         assert!(wheel_mesh().1.half_extents.x < 0.2);
+    }
+
+    /// What the shader leaves out of the car's own body, `up` over the eye and `on` ahead of it: mirrors, posts and high scoops.
+    fn gone(up: f32, on: f32) -> bool {
+        on > 0.25 && on < 2.0 && up > if on < 1.1 { -LOW } else { -0.13 }
+    }
+
+    #[test]
+    fn the_shader_leaves_out_the_same() {
+        let shader = include_str!("../assets/sky/retro.wesl");
+        assert!(shader.contains("const OWN_FROM: f32 = 0.25;"));
+        assert!(shader.contains(&format!("const OWN_NEAR: vec2<f32> = vec2<f32>(1.1, -{LOW:?});")));
+        assert!(shader.contains("const OWN_FAR: vec2<f32> = vec2<f32>(2.0, -0.13);"));
+        assert!(gone(0.0, 0.5) && gone(-0.2, 1.0) && gone(0.0, 1.9));
+        assert!(!gone(-0.3, 0.5) && !gone(-0.2, 1.2) && !gone(0.0, 2.1) && !gone(0.0, 0.0) && !gone(0.0, -0.5));
+    }
+
+    /// Both lanes are in sight from the driver's seat of every car, van, truck and bus. The picture is 16:9 and 60 degrees high, the
+    /// rows go from the road ten metres ahead up to the traffic lights.
+    #[test]
+    fn the_car_itself_hides_little_of_the_road() {
+        const ROWS: [f32; 8] = [-7.0, -4.0, -1.0, 2.0, 5.0, 8.0, 11.0, 14.0];
+        const DOTS: usize = 162;
+        struct Face {
+            corners: [Vec3; 3],
+            uvs: [Vec2; 3],
+            skin: bool,
+            body: bool,
+        }
+        let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
+        let mut misses = Vec::new();
+        for (i, model) in all().enumerate() {
+            let (Some(eye), Some(fit)) = (eye(&model, 0), inside(&model, i)) else { continue };
+            let skin = crate::look::read_skin(&car_file(&assets, &model.id, "png")).unwrap();
+            let side = (skin.len() / 4).isqrt();
+            let body = model.vertices.chunks_exact(3).map(|t| Face {
+                corners: [0, 1, 2].map(|i| Vec3::new(t[i][0], t[i][1], t[i][2]) - eye),
+                uvs: [0, 1, 2].map(|i| Vec2::new(t[i][6], t[i][7])),
+                skin: true,
+                body: true,
+            });
+            let fitted = fit.0.faces().map(|(corners, uvs, layer)| Face {
+                corners: corners.map(|c| c - eye),
+                uvs,
+                skin: layer >= Layer::Cars as u8,
+                body: false,
+            });
+            // Only what looks at the eye is drawn.
+            let looks_here = |f: &Face| {
+                let [a, b, c] = f.corners;
+                (b - a).cross(c - a).dot(a) < 0.0
+            };
+            let faces: Vec<Face> = body.chain(fitted).filter(looks_here).collect();
+            let hides = |f: &Face, way: Vec3| {
+                let [a, b, c] = f.corners;
+                let (along, up) = (b - a, c - a);
+                let p = way.cross(up);
+                let det = along.dot(p);
+                if det.abs() < 1e-9 {
+                    return false;
+                }
+                let q = (-a).cross(along);
+                let (u, v, far) = (-a.dot(p) / det, way.dot(q) / det, up.dot(q) / det);
+                if u < 0.0 || v < 0.0 || u + v > 1.0 || far < 0.08 || f.body && gone(way.y * far, way.z * far) {
+                    return false;
+                }
+                // The same panes as in the shader.
+                let at = f.uvs[0] * (1.0 - u - v) + f.uvs[1] * u + f.uvs[2] * v;
+                let [x, y] = [at.x, at.y].map(|t| ((t.rem_euclid(1.0) * side as f32) as usize).min(side - 1));
+                let texel = &skin[(y * side + x) * 4..][..4];
+                let blue = (f32::from(texel[2]) - f32::from(texel[0])) / 255.0;
+                let glass = texel[3] > 229 && (blue > 0.066 && blue < 0.145 || blue > 0.24 && blue < 0.32);
+                !(f.skin && glass)
+            };
+            let (mut parts, mut widest) = ([0usize; 3], 0usize);
+            for row in ROWS {
+                let mut run = 0usize;
+                for dot in 0..DOTS {
+                    let across = ((dot as f32 + 0.5) / DOTS as f32 * 2.0 - 1.0) * 30f32.to_radians().tan() * 16.0 / 9.0;
+                    let way = Vec3::new(-across, row.to_radians().tan(), 1.0);
+                    if faces.iter().any(|f| hides(f, way)) {
+                        parts[dot * 3 / DOTS] += 1;
+                        run += 1;
+                        // A bonnet may be as wide as it is.
+                        if row > -5.0 {
+                            widest = widest.max(run);
+                        }
+                    } else {
+                        run = 0;
+                    }
+                }
+            }
+            let [left, middle, right] = parts.map(|n| n * 100 / (DOTS / 3 * ROWS.len()));
+            let wide = widest as f32 * 100.0 / DOTS as f32;
+            if left.max(middle).max(right) > 15 || wide > 6.0 {
+                misses.push(format!("{}: {left} % on the left, {middle} % ahead, {right} % on the right, {wide:.1} % at once", model.id));
+            }
+        }
+        assert!(misses.is_empty(), "{} hide too much of the road:\n{}", misses.len(), misses.join("\n"));
     }
 
     #[test]
