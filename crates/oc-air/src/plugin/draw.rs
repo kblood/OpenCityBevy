@@ -33,13 +33,14 @@ type Drawn = (Mesh3d, Aabb, NoAutoAabb, AirMesh);
 
 fn drawn(shape: Shape, meshes: &mut Assets<Mesh>) -> Drawn {
     let (low, high) = shape.bounds();
+    let sheer = shape.is_sheer();
     let mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, shape.at)
         .with_inserted_attribute(NORMAL_LAYER, VertexAttributeValues::Snorm8x4(shape.normal))
         .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, shape.uv)
         .with_inserted_attribute(COLOUR_CODE, VertexAttributeValues::Unorm8x4(shape.colour))
         .with_inserted_indices(Indices::U32(shape.index));
-    (Mesh3d(meshes.add(mesh)), Aabb::from_min_max(low, high), NoAutoAabb, AirMesh)
+    (Mesh3d(meshes.add(mesh)), Aabb::from_min_max(low, high), NoAutoAabb, AirMesh { sheer })
 }
 
 /// Meshes that were built once.

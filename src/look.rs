@@ -6,17 +6,17 @@ use bevy::{
     ecs::system::{SystemParamItem, lifetimeless::SRes},
     image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor},
     mesh::{Indices, MeshTag, MeshVertexAttribute, MeshVertexBufferLayoutRef, PrimitiveTopology, VertexAttributeValues},
-    pbr::{MaterialPipeline, MaterialPipelineKey},
+    pbr::{MaterialPipeline, MaterialPipelineKey, MeshPipelineKey},
     prelude::*,
     reflect::TypePath,
     render::{
         Extract, ExtractSchedule, Render, RenderApp, RenderSystems,
         render_asset::RenderAssets,
         render_resource::{
-            AsBindGroup, AsBindGroupError, BindGroupBuilder, BindGroupLayout, BindGroupLayoutEntry, BindingType, BufferBindingType,
-            Extent3d, RenderPipelineDescriptor, SamplerBindingType, ShaderStages, ShaderType, SpecializedMeshPipelineError,
-            TextureDimension, TextureFormat, TextureSampleType, TextureUsages, TextureViewDimension, UniformBuffer,
-            UnpreparedBindingResource, VertexFormat,
+            AsBindGroup, AsBindGroupError, BindGroupBuilder, BindGroupLayout, BindGroupLayoutEntry, BindingType, BlendComponent,
+            BlendFactor, BlendOperation, BlendState, BufferBindingType, Extent3d, RenderPipelineDescriptor, SamplerBindingType,
+            ShaderStages, ShaderType, SpecializedMeshPipelineError, TextureDimension, TextureFormat, TextureSampleType, TextureUsages,
+            TextureViewDimension, UniformBuffer, UnpreparedBindingResource, VertexFormat,
         },
         renderer::{RenderDevice, RenderQueue},
         texture::GpuImage,
@@ -148,6 +148,8 @@ pub struct Retro {
     pub neon: Handle<Image>,
     /// How high the highest roof over each place is, for the snow.
     pub roofs: Handle<Image>,
+    /// The card blends it with what lies behind: light in the air, glass, turning blades. Else some of its pixels are left out.
+    pub soft: bool,
 }
 pub const BULBS: usize = 8;
 /// So many rooms are drawn and lit at once.
@@ -320,6 +322,9 @@ impl Material for Retro {
     fn fragment_shader() -> ShaderRef {
         "sky/retro.wesl".into()
     }
+    fn alpha_mode(&self) -> AlphaMode {
+        if self.soft { AlphaMode::Blend } else { AlphaMode::Opaque }
+    }
     fn enable_prepass() -> bool {
         false
     }
@@ -330,8 +335,21 @@ impl Material for Retro {
         _: &MaterialPipeline,
         descriptor: &mut RenderPipelineDescriptor,
         layout: &MeshVertexBufferLayoutRef,
-        _: MaterialPipelineKey<Self>,
+        key: MaterialPipelineKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
+        if key.mesh_key.intersection(MeshPipelineKey::BLEND_RESERVED_BITS) == MeshPipelineKey::BLEND_ALPHA {
+            // A program of its own, so that the walls and streets do not pay for it.
+            descriptor.vertex.shader_defs.push("SOFT".into());
+            if let Some(fragment) = descriptor.fragment.as_mut() {
+                fragment.shader_defs.push("SOFT".into());
+                if let Some(Some(target)) = fragment.targets.first_mut() {
+                    // Alpha stays at 255, as everywhere in the picture.
+                    let alpha =
+                        BlendComponent { src_factor: BlendFactor::One, dst_factor: BlendFactor::One, operation: BlendOperation::Add };
+                    target.blend = Some(BlendState { alpha, ..BlendState::ALPHA_BLENDING });
+                }
+            }
+        }
         descriptor.vertex.buffers = vec![layout.0.get_layout(&[
             Mesh::ATTRIBUTE_POSITION.at_shader_location(0),
             NORMAL_LAYER.at_shader_location(1),

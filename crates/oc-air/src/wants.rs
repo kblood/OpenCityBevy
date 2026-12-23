@@ -39,9 +39,12 @@ mod game {
     }
 
     /// On every entity with a `Mesh3d` of this crate: **core** gives it its one material, as it does for the figures. The meshes
-    /// have the attributes and codes of `look.rs`, and code [`crate::shape::PANE`] for windows: the skin, 55 of 100 pixels left out.
+    /// have the attributes and codes of `look.rs`, and code [`crate::shape::PANE`] for windows: the skin, half seen through.
     #[derive(Component, Clone, Copy, Debug, Default)]
-    pub struct AirMesh;
+    pub struct AirMesh {
+        /// It is of glass or of turning blades: **core** gives it the material that the card blends, where the picture may cost that.
+        pub sheer: bool,
+    }
 
     /// Solids that come and go: parked aircraft. **Core** puts them into the city's `World` by key (`put`, `remove`), as it does
     /// with the vehicles crate's `ChangeSolids`. The airfield's own are [`super::solids`], once.

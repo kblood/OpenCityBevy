@@ -14,8 +14,20 @@ fn position_world_to_clip(p: vec3<f32>) -> vec4<f32> { return vec4<f32>(p, 1.0);
 
 #[test]
 fn the_shaders_compile() {
-    compile(include_str!("../assets/sky/retro.wesl"));
+    // Once as dots and once blended: `Retro::soft` asks for the second.
+    let [dots, blended] = [false, true].map(|soft| with(include_str!("../assets/sky/retro.wesl"), "SOFT", soft));
+    assert!(dots.contains("const BLENDED: bool = false;") && blended.contains("const BLENDED: bool = true;"));
+    assert!([&dots, &blended].iter().all(|s| s.matches("const BLENDED").count() == 1 && !s.contains("@if(")));
+    compile(&dots);
+    compile(&blended);
     compile(include_str!("../assets/sky/sky.wesl"));
+}
+
+/// As Bevy hands it to the card when it has asked for this, or has not. The question only stands before a declaration, in its line.
+fn with(source: &str, name: &str, asked: bool) -> String {
+    let (yes, no) = (format!("@if({name}) "), format!("@if(!{name}) "));
+    let (kept, left) = if asked { (yes, no) } else { (no, yes) };
+    source.lines().filter(|l| !l.starts_with(&left)).map(|l| format!("{}\n", l.strip_prefix(&kept).unwrap_or(l))).collect()
 }
 
 /// All that are built are parsed and checked by a test: these three here, that of the water in its own crate. A name the language keeps for

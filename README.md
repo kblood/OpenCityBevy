@@ -186,6 +186,8 @@ This makes a folder that runs by double-click, with no Rust and no Visual C++ pa
 
 ## Code
 
+Before you add meshes or a material, read the five rules in [docs/COSTS.md](docs/COSTS.md#before-you-add-meshes).
+
 | File | What it does |
 | --- | --- |
 | `crates/oc-city` | reads the city export, and collision against boxes on foot, in a car and for the camera |

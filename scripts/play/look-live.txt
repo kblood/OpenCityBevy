@@ -1,0 +1,81 @@
+# The light of sky and water follows the hour, the weather, the quality chosen in the settings and a game that is loaded: the numbers for
+# it go past the materials, through `Live` (docs/LOOK.md). From the quay, with the sea, the sky and a boat in the picture. The last picture,
+# after loading, is that of the first, and 5 and 7 differ by the quality alone. Nine pictures, a minute and a half.
+#   node scripts/smoke.mjs --play scripts/play/look-live.txt --limit 200 --out test-results/look-live
+wait 2
+tap backspace 3
+title off
+guard
+unseen
+lines off
+size 2
+quality 2
+weather clear
+hour 13
+place 626.4 55 90
+wait 1
+boat heron_cruiser 645 60 0
+wait 3
+shot 1-noon
+state
+tap f5
+reads 5 Game saved
+wait 1
+
+# ---- the hour, then the weather
+hour 19.6
+wait 1
+shot 2-evening
+hour 23
+wait 1
+shot 3-night
+weather storm
+wait 4
+shot 4-storm
+hour 13
+weather rain
+wait 4
+shot 5-rain-by-day
+
+# ---- the quality, chosen in the settings as a player does: High, two steps down to Low, and up again
+tap escape
+wait 0.4
+tap up 6
+tap enter
+wait 0.4
+tap enter
+wait 0.4
+tap down
+tap left 2
+wait 0.4
+shot 6-the-row
+tap p
+wait 1.5
+shot 7-low
+tap escape
+wait 0.4
+tap up 6
+tap enter
+wait 0.4
+tap enter
+wait 0.4
+tap down
+tap right 2
+wait 0.4
+tap p
+wait 1.5
+shot 8-high-again
+
+# ---- at night in a storm the game of noon is loaded
+hour 23
+weather storm
+wait 2
+state
+tap f9
+reads 8 Loaded
+place 626.4 55 90
+wait 1
+boat heron_cruiser 645 60 0
+wait 3
+state
+shot 9-loaded

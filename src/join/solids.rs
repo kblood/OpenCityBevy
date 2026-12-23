@@ -18,8 +18,16 @@ use std::{
 #[derive(Resource, Default)]
 pub struct Hidden(pub HashSet<IVec2>);
 impl Hidden {
+    /// How far the middle of a solid may be from the thing it stands for, in centimetres.
+    const NEAR: i32 = 35;
     pub fn key(at: Vec2) -> IVec2 {
         (at * 100.0).round().as_ivec2()
+    }
+    /// Whether what stands here lies broken.
+    pub fn has(&self, key: IVec2) -> bool {
+        // The square of what lies between two ends of the city has no room in the number.
+        let near = |d: IVec2| d.abs().max_element() < Self::NEAR && d.length_squared() < Self::NEAR * Self::NEAR;
+        self.0.iter().any(|at| near(*at - key))
     }
 }
 

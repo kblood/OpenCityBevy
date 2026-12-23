@@ -191,7 +191,7 @@ from outside middle, for `oc-air` and `oc-water` would have to give the glass a 
 | `oc-wilds`, `plants.rs`, `mangrove()` | The marsh's trees are trunks under a flat, sharp-edged umbrella | A2/gators/gators-04-nest | small |
 | `oc-bodywork` and the car skins | **Repaired, see the end.** Jagged black patches where glass meets the bonnet, most on the Skarv GT | A2/street-groups/10-night, A/look-rain/6-street | middle |
 | `oc-figures` | **Repaired, see the end.** Close up, eyes are black squares on a flat face | A/first-person/19-in-a-room, A3/snow/snow-17-winter-clothes-1 | middle |
-| `oc-air`, `oc-water` | Glass and turning blades seen from outside are dots | A2/side-wages/pad | middle |
+| `oc-air`, `oc-water` | Glass and turning blades seen from outside are dots (repaired since) | A2/side-wages/pad | middle |
 | `oc-sound`, `steps.rs`, `ground()` | Steps on lawns and on the grass inside a block sound like pavement; they did on lawns before | - | small |
 | `oc-missions`, the side stories' houses | Rooms with bare walls and the paving of the street for a floor | A2/side-house-front/painting | middle |
 | city export, `oc-city` | Nothing stood on the empty blocks (2), and walls had openings to the street only (3): done since, `docs/CITY-FILL.md` | see there | large |
@@ -204,7 +204,7 @@ of 9, which cost nothing.
 
 | Fault | What was done |
 |---|---|
-| 1 Light and smoke as dots | Mostly repaired: smoke, fire, light on the road, the glow of cars and signals, streaks and tyre marks are blended by the card, sorted from the back. With outlines on, and in Low, they are dots as before, as the outlines need to know what each pixel is. **Still dots: the shine and the cone of light at street lamps** (`lamp()` in `src/citymesh.rs`) **and the glow round neon signs** (`signs.rs` in `oc-sky`): both lie in meshes that are not blended and need one of their own. Size: middle |
+| 1 Light and smoke as dots | Repaired: smoke, fire, light on the road, the glow of cars and signals, streaks and tyre marks are blended by the card, sorted from the back. With outlines on, and in Low, they are dots as before, as the outlines need to know what each pixel is. The shine and the cone of light at street lamps and the glow round neon signs followed in the next round, in meshes of their own |
 | 2 Paved emptiness | The ground only: 4 m of pavement round each block, inside it grass in the suburb and worn asphalt in the harbour quarter. The south keeps its paving, and so do the pictures of the plaza above; A/look-street/1-stop shows the change. What stands there since is in `docs/CITY-FILL.md`: 199 car parks, parks, courts, yards, workshops and the like |
 | 3 Blank walls | Repaired: doors, windows, pipes, ladders, stains and painted walls on the sides away from the street, see `docs/CITY-FILL.md` |
 | 4 Shallow water | Repaired: the sea and the lake are blended |
@@ -213,7 +213,7 @@ of 9, which cost nothing.
 | 7 Lit windows | Repaired: a lamp, walls, floor, curtains or a blind, a cupboard, now and then somebody at the window |
 | 8 White towers | Repaired: they fade into the sky behind them |
 | 9 Cracks, leaves, litter | Repaired in every quality |
-| 10 Grid before the eye | Repaired from inside |
+| 10 Grid before the eye | Repaired from inside, and in the next round from outside: glass and turning blades of every aircraft, the glass of boats and of bus shelters. Still dots: the panes inside houses (`Skin::Pane` in `src/join/rooms.rs`) |
 
 The card's own clock on an RX 7900 XTX, `scripts/play/snow-cost.txt` played twice without this round and twice with it, all on
 the same card within an hour, in ms:
@@ -246,3 +246,21 @@ streets by themselves; it has no numbers from before this round.
   two runs each, ms on the card for the whole picture: a crowd 0.409 and 0.409 on High, 0.345 and 0.346 on Low; a row of cars 0.403 and
   0.402; a street 0.493 and 0.496. The first try kept the nine texels in an array and made the opaque pass a seventh dearer in every
   scene, also without a car or a face in it: no array in that shader without measuring.
+
+### The round after it: lamps, neon and the glass of aircraft, boats and bus shelters
+
+`scripts/play/look-lamps.txt` shows them, `scripts/play/lamp-cost.txt` measures them. The version before and this one one after the other on
+the same card, the card's own clock in ms:
+
+| | Before | With |
+|---|---|---|
+| High, a street at night | 0.488 | 0.493 |
+| High, from a roof | 0.468 | 0.472 |
+| High, smoke | 0.514 | 0.508 |
+| Low, a street at night | 0.389 | 0.390 |
+| Low, from a roof | 0.451 | 0.447 |
+
+On the processor, with the machine's pace taken out: the game's thread 0.01 ms more on High and 0.02 ms on Low, each give or take 0.03, and
+the drawing thread 0.04 ms less on High and 0.05 ms less on Low, give or take 0.02. The plain averages of the game's thread were 0.08 and
+0.21 ms more on High in two comparisons, and 0.03 and 0.08 ms less on Low; the machine was slower in some of them. All this was measured
+before `Sheer` and `Clear` were laid beside the tables, which should help the game's thread and has not been measured.

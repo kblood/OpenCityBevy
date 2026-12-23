@@ -33,6 +33,7 @@ pub mod fuel;
 pub mod gators;
 pub mod horses;
 pub mod hunting;
+pub mod lamplight;
 pub mod leisure;
 #[cfg(test)]
 mod places;

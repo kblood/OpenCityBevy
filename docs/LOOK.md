@@ -39,8 +39,8 @@ than before.
 | The bottom shining through shallow water | `bed_through()` in water.wesl | 0 | 0 | none |
 | Light on fur and feathers, small animals drawn larger far away | `look::furred`, `TAG_FUR`; `oc_wildlife::batch::grown` | 0 | 0 | none |
 | Panes of the bus shelters, timetables, a map; the two booths on the plaza with a machine for drinks, a board and an awning; bills on lock-ups | `oc_sky::signs::stops`, `art::street`, `join::shapes::bills` | 0 | 0 | none to speak of: the atlas of the signs now ends where it is used, about 1030 rows of 1024 |
-| Smoke, fire, light on the road, glow of cars and signals, streaks and marks that are blended, not dotted | `SkyMaterial::soft`, `Shape::sort`, `sheer()` in sky.wesl | 1, with the next | 0 | a second copy of the uniform |
-| Water one sees through | `WaterMaterial::soft`, `sheer()` in the water's draw.rs | see above | 0 | a second copy of the uniform |
+| Smoke, fire, light on the road, glow of cars and signals, streaks and marks that are blended, not dotted | `SkyMaterial::soft`, `Shape::sort`, `sheer()` in sky.wesl | 1, with the next | 0 | a second copy of the uniform, half a KB |
+| Water one sees through | `WaterMaterial::sheer`, `sheer()` in the water's draw.rs | see above | 0 | none |
 | Rooms behind lit windows | `chamber()` in retro.wesl: one ray through a box, for lit panes only | 0 | 0 | none |
 | Bare land with dust and weeds | `waste()` in retro.wesl | 0 | 0 | none |
 | Far things that fade into the sky behind them | `far_air()` in the shared shader block | 0 | 0 | none |
@@ -54,6 +54,13 @@ Bounds of the work each frame on the CPU: `wheels` runs seven times a second for
 96 trees ten times a second and only in wind; `holes` casts at most 12 rays a frame, and only when somebody shoots; `shade::cast` lays
 at most 16 things within 48 m on the ground, the nearest three every frame and a quarter of the others. `winter` runs ten times a second
 and only in the cold, for the seven nearest people and the three nearest cars; the marks they leave are drawn within 30 and 80 m.
+
+A material must stay as it was made. When one changes, Bevy extracts, checks and binds every mesh that wears it again, in that frame.
+So the numbers that differ from frame to frame are not in the materials but in a resource `Live`, one each in `src/look.rs`, the sky's
+`plugin.rs` and the water's `draw.rs`, and go from there straight into buffers that the materials hold.
+
+A marker on some of the meshes that wear a material belongs beside Bevy's tables (`#[component(storage = "SparseSet")]`, as `Sheer`). In a
+table it makes a second one of them, and the systems that look for changed meshes every frame start tasks for each table by itself.
 
 At night light brighter than 1 is toned down, so that lamps and torches on one spot do not burn the paving out. The dark under a thing
 that moves comes after that: before it, a street lamp took it away again.
@@ -71,12 +78,23 @@ by day while it snows; on snow they count a tenth then, on anything else a third
 Civilians who come in the cold are dressed for it. Those who are there already change, and back after the thaw, one a frame, only when they
 are out of the picture or 80 m away.
 
-Light that lies on the picture as dots (`CONE`, `HALO`, the streaks of a wet street) goes through one rule, `melted()`: more dots, each
-less bright, with the same sum. Without blending a few full dots look like a grid.
+Where light lies on the picture as dots (`CONE`, `HALO`, the streaks of a wet street) it goes through one rule, `melted()`: more dots, each
+less bright, with the same sum. A few full dots look like a grid.
 
-What the card blends is the frame's own mesh of the sky crate, and the sea and the lake; nothing else. The water is drawn first and writes
-its depth, then the quads of the frame from the farthest to the nearest, marks on the ground before all others. Each has two materials,
-one blended and one with dots, and takes the second in Low and with outlines, whose lines need to know from alpha what every pixel is.
+The card blends what one sees through, on Middle and High and without outlines, whose lines need to know from alpha what every pixel is;
+else it is drawn in dots, by `Picture::blends`. In this order:
+
+1. The sea and the lake, which write their depth.
+2. The light in the air of the street lamps, the glass and turning blades of aircraft and the glass of boats, the farthest mesh first.
+   The lamps of a square of 320 m are one mesh (`src/join/lamplight.rs`), sixteen for the city; by day and beyond the fog a square is
+   not drawn, and one is made anew when a lamp in it falls. All but the boats have a `Sheer`, for which `thin` in `src/stage.rs` picks
+   the material: a second one whose `soft` asks for the blended program of `retro.wesl` (`@if(SOFT)`), so walls and streets pay nothing
+   for it. Where nothing is blended it is the very material of the city, not one like it: that alone cost the card 0.01 ms in Low.
+3. The glow round neon signs, their streaks on wet ground and the panes of bus shelters: of each square of signs what is sheer is a mesh
+   of its own (`Shape::take_sheer` in `oc-sky`).
+4. Smoke, fire, sparks and the light of cars and signals, the frame's own mesh of the sky crate: its quads from the farthest to the
+   nearest, marks on the ground before all others.
+
 Blended puffs hide more together than dots do, for those of two puffs are the same pixels; `Pool::veil` reckons with that, and smoke never
 hides more of the picture than it did.
 
@@ -86,7 +104,8 @@ A shader is built for the graphics card when something is first drawn with it, o
 what wears it. The driver keeps what it built, so this happens once, on the first start of a version that changed one. The game has
 four: `retro.wesl` for the city, people and cars, `sky.wesl`, `water.wesl` and `lines.wesl`. The loading screen stays until all are built
 (`src/warm.rs`), and at most 30 seconds after the city itself is there. So that they are asked for at once, something of each is drawn
-while the city loads: the land beyond the city, a quad without a size in the crates of the sky and the water, one dot behind the HUD.
+while the city loads: the land beyond the city, a street lamp's light, a quad without a size in the crates of the sky and the water, one
+dot behind the HUD. What is blended is a program of its own and is asked for in the same way.
 
 Rain, snow and the night are numbers for these four, so nothing is built when they come. A new material belongs into `WANTED` in
 `src/warm.rs` and needs something that is drawn from the start. What is built later all the same stands in the log ("a shader is built
@@ -107,7 +126,7 @@ look at the length of a list for each picture.
 | Leaves and crowns in the wind, finer waves | no | yes | yes |
 | Rays of a low sun | no | no | yes |
 | Things with a shadow of their own shape; the others have the round one | none | the nearest 8 | the nearest 16 |
-| Smoke, fire, light of cars and signals and shallow water blended; else dots, as street lamps and neon signs are everywhere | no | yes, without outlines | yes, without outlines |
+| Smoke, fire, light of cars, signals, street lamps and neon signs, shallow water, glass and turning blades blended; else dots | no | yes, without outlines | yes, without outlines |
 | Rooms behind lit windows, weeds and dust on bare land, far towers in the colour of the sky behind them | no | yes | yes |
 | Tufts and frayed edges of tree crowns; a street and the sky in glass; the bottom in the pixels of shallow water; light on fur | no | yes | yes |
 | Meadows with dry and worn stretches and flowers | no | yes | yes, and close by the grass stands up |
