@@ -906,3 +906,22 @@ fn no_kelp_hides_the_reef() {
     assert_eq!(kelp(reef), 0);
     assert!(kelp(reef + Vec2::X * 80.0) > 0, "it grows elsewhere");
 }
+
+#[test]
+fn slabs_are_left_out_only_far_from_all_of_them() {
+    let near = |p: Vec2, s: &Slab| p.distance(p.clamp(Vec2::new(s.low.x, s.low.z), Vec2::new(s.high.x, s.high.z))) < 55.0;
+    for (x, z) in (-60..60).flat_map(|x| (-60..60).map(move |z| (x, z))) {
+        let p = Vec2::new(x as f32, z as f32) * 25.0;
+        let all: Vec<Vec3> = slabs(p).map(|s| s.low).collect();
+        assert!(SLABS.iter().filter(|s| near(p, s)).all(|s| all.contains(&s.low)), "{p}");
+    }
+}
+
+#[test]
+fn the_surface_is_the_same_for_who_knows_the_ground() {
+    let sea = Sea::new(12.0, Vec2::new(8.0, 3.0), 1.0);
+    for n in 0..4000 {
+        let p = Vec2::new((n * 37 % 1500) as f32 - 200.0, (n * 91 % 1700) as f32 - 800.0);
+        assert_eq!(sea.surface(p), sea.surface_over(p, bottom(p)), "{p}");
+    }
+}
