@@ -166,8 +166,9 @@ enum Set {
     Stops,
     Tips,
     Fuel,
+    Replays,
 }
-const SETS: [Set; 34] = [
+const SETS: [Set; 35] = [
     Set::Picture,
     Set::Quality,
     Set::Dither,
@@ -202,15 +203,15 @@ const SETS: [Set; 34] = [
     Set::Stops,
     Set::Tips,
     Set::Fuel,
+    Set::Replays,
 ];
 fn section(set: Set) -> Section {
     use Set::*;
     match set {
         Volume | Effects | Radio | Voices => Section::Sound,
         Mouse | Stick | Dead | Invert | Rumble | ToggleRun | ToggleAim | ToggleCrouch => Section::Hands,
-        Text | Subtitles | Names | Back | Films | Contrast | Colours | Calm | Flashes | RoundMap | TurnMap | Stops | Tips | Fuel => {
-            Section::Comfort
-        }
+        Text | Subtitles | Names | Back | Films | Contrast | Colours | Calm | Flashes | RoundMap | TurnMap | Stops | Tips | Fuel
+        | Replays => Section::Comfort,
         _ => Section::Picture,
     }
 }
@@ -727,6 +728,7 @@ fn set_note(set: Set) -> &'static str {
         Set::Stops => "A patrol that sees you drive wildly stops you for a fine.",
         Set::Tips => "Short hints, each once, when something is new.",
         Set::Fuel => "Engines use fuel. Filling stations sell it.",
+        Set::Replays => "Says for a few seconds that a crash or a big jump can be seen again. The key works without it.",
         _ => "",
     }
 }
@@ -770,6 +772,7 @@ fn set_row(set: Set, s: &Settings) -> Row {
         Set::Stops => ("Traffic stops", on(s.traffic_stops), None),
         Set::Tips => ("Hints", on(s.tips), None),
         Set::Fuel => ("Cars need fuel", on(s.fuel), None),
+        Set::Replays => ("Offer crash replays", on(s.replays), None),
     };
     Row { text: text.into(), right, slider, ..Default::default() }
 }
@@ -830,6 +833,7 @@ fn change(set: Set, s: &mut Settings, step: i32) -> bool {
         Set::Stops => flip(&mut s.traffic_stops, step),
         Set::Tips => flip(&mut s.tips, step),
         Set::Fuel => flip(&mut s.fuel, step),
+        Set::Replays => flip(&mut s.replays, step),
     }
 }
 
