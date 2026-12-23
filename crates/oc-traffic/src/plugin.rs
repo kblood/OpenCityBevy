@@ -1696,7 +1696,7 @@ mod tests {
                     parked.push(a.car);
                 }
             }
-            let lane = |car| t.autos.iter().any(|a| a.car == car && matches!(a.state, State::Lane(_)));
+            let lane = |car: Entity| t.autos.iter().any(|a| a.car == car && matches!(a.state, State::Lane(_)));
             if out.take_if(|car| lane(*car)).is_some() {
                 came += 1;
             }
