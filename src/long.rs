@@ -1,6 +1,7 @@
 //! One line in the log for every frame that takes longer than [`LONG`]: which part of the frame it was, and what was made, loaded,
 //! saved or told in it. In every run that draws, the player's own included.
 //!
+//! It looks like this, with numbers made up:
 //! `LONG FRAME 153 ms at 51.8: first 140.1, think 3.2; the processor worked 4 ms; 1 line told; 2 meshes new, 0 changed`
 //!
 //! The parts, in their order: `first` (the clock; a script's own steps), `engine` (keys, loaded files), `input` to `show` (the
