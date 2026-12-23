@@ -42,7 +42,7 @@
         "Amadou: It also gets people. With sandwiches. All day, all along here.",
         "Amadou: If I don't tell, it has its peace. And I have a secret, and I'm bad at those."
       ] },
-    { "goal": "choice", "ask": "Should the world know about the ninth frog?", "text": "Decide with Amadou.",
+    { "goal": "choice", "ask": "Who hears of the ninth frog?", "text": "Decide with Amadou.",
       "picks": [
         { "text": "Tell them. Let everybody see it", "tag": "told", "note": "The boardwalk gets visitors, and the frog gets a name.",
           "news": { "low-tide": "A ninth kind of frog has been found in Heron Flats. It is blue, and does not care for the attention." } },

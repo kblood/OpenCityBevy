@@ -57,9 +57,9 @@
       ] },
     { "goal": "choice", "ask": "Who gets number four?", "text": "Decide who lives in number four.",
       "picks": [
-        { "text": "Thaddeus. He's made that bed for eleven years", "tag": "thaddeus", "note": "The bellboy has a door of his own, and a trolley before it.",
+        { "text": "Thaddeus. He's made that bed for years", "tag": "thaddeus", "note": "The bellboy has a door of his own, and a trolley before it.",
           "news": { "chrome-hours": "The Ledger Motor Inn has a bellboy again. He was never gone. If you have no luggage, bring some; it makes him happy." } },
-        { "text": "The band. And Thaddeus gets the bell and a wage", "tag": "band", "note": "The Apologies play in the yard. The bellboy has a new cap.",
+        { "text": "The band. And Thaddeus gets a wage", "tag": "band", "note": "The Apologies play in the yard. The bellboy has a new cap.",
           "news": { "chrome-hours": "This was The Apologies, live from a motel yard, with \"Sorry About Last Night\". They are sorry about it." } }
       ] },
     { "goal": "talk", "when": "thaddeus", "with": ["dolores"], "radius": 9.0, "text": "Talk to Dolores.",

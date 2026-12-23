@@ -49,7 +49,7 @@
         "Remy: Which one is better?",
         "Iona: Quiet pays more. Loud is over sooner. I'm expensive in both."
       ] },
-    { "goal": "choice", "ask": "How do we rob the Quay Credit Bank?", "text": "Decide how to do it.",
+    { "goal": "choice", "ask": "How do we rob the bank?", "text": "Decide how to do it.",
       "picks": [
         { "text": "Quiet: come as the cleaners", "tag": "quiet", "note": "First you need their van and their overalls." },
         { "text": "Loud: block the door with a truck", "tag": "loud", "note": "First you need a truck that can take it." }

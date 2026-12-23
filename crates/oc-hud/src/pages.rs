@@ -949,6 +949,13 @@ impl Pictured {
     }
 }
 
+impl SheetPlaces {
+    /// Dots for the text of a row; the arrows that say there is more stand at its right end.
+    pub fn text_room(&self) -> i32 {
+        self.panel.w - 20
+    }
+}
+
 impl Sheet {
     pub fn places(&self, w: i32, h: i32) -> SheetPlaces {
         let title_look = self.look == Look::Title;
@@ -1106,9 +1113,8 @@ impl Sheet {
             }
             return;
         }
-        // The arrows that say there is more stand at the right end.
-        let end = a.x + a.w - 9;
-        let mut room = end - a.x - 3;
+        let mut room = p.text_room();
+        let end = a.x + 3 + room;
         if let Some(part) = row.slider {
             let bar = Area::new(end - SLIDER, a.y + 3, SLIDER, 5);
             c.rect(bar, DARK);

@@ -49,7 +49,7 @@
       ] },
     { "goal": "choice", "ask": "What does Tobin need?", "text": "Decide with Osric.",
       "picks": [
-        { "text": "Chairs on Thursdays, and tea for anybody", "tag": "chairs", "note": "The counter gets a table, and people who have lost nothing.",
+        { "text": "Chairs on Thursdays, and tea for all", "tag": "chairs", "note": "The counter gets a table, and people who have lost nothing.",
           "news": { "low-tide": "On Thursdays there is tea at the lost property counter on Ibis Avenue. You need not have lost anything. Many have." } },
         { "text": "A cap and a job: finder on all three lines", "tag": "finder", "note": "Tobin rides the buses and brings things back.",
           "news": { "low-tide": "The buses have a finder now. If you left your hat on line ten, look up: he is wearing it, so that you'll see it." } }
