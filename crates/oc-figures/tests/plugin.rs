@@ -8,7 +8,7 @@ use oc_city::{
 };
 use oc_contract::*;
 use oc_figures::{
-    looks::{HatShape, Legs, Top},
+    looks::{HatShape, Kind as Dress, Legs, Looks, Top},
     plugin::{Drawn, FiguresPlugin},
     wants::{Afloat, CarAim, Carries, Colours, Diver, Dragged, FieldDress, FigureMesh, Lies, Loose, Muzzle, Perch, Rides, Wields},
 };
@@ -220,6 +220,30 @@ fn who_comes_to_jog_is_dressed_for_it() {
     }
     run(&mut app, 2);
     assert!(looks(&app, jogger).legs == Legs::Shorts && looks(&app, late) == before);
+}
+
+#[test]
+fn who_comes_in_the_cold_is_dressed_for_it() {
+    let mut app = game();
+    let looks = |app: &App, who: Entity| *app.world().get::<Drawn>(who).unwrap().looks();
+    // Somebody in a skirt or in shorts.
+    let seed = (0..40).find(|&s| Looks::new(Dress::Civilian, s).legs != Legs::Trousers).unwrap();
+    let comes = |app: &mut App, role: Role, x: f32| {
+        let who = person(app, role, Vec3::X * x, Act::Move);
+        app.world_mut().get_mut::<Person>(who).unwrap().seed = seed;
+        who
+    };
+    let early = comes(&mut app, Role::Civilian, 0.0);
+    run(&mut app, 2);
+    let summer = looks(&app, early);
+    app.insert_resource(Weather { cold: 1.0, ..default() });
+    let [late, player, story] = [(Role::Civilian, 1.0), (Role::Player, 2.0), (Role::Story, 3.0)].map(|(role, x)| comes(&mut app, role, x));
+    app.world_mut().get_mut::<Person>(early).unwrap().set_changed();
+    run(&mut app, 2);
+    assert!(looks(&app, early) == summer, "nobody changes in the street");
+    assert!(looks(&app, late) == summer.in_winter_clothes() && looks(&app, late).legs == Legs::Trousers);
+    // The story's people are known by what they wear, and the player dresses as they like.
+    assert!(looks(&app, story) == summer && looks(&app, player) == Looks::new(Dress::Player, seed));
 }
 
 #[test]

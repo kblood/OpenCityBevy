@@ -1,7 +1,7 @@
 //! Who a person is to the eye: size, age, hair and clothes, all from the role and a seed. Soldiers and gangs bring their own colours.
 
 use crate::{
-    more::More,
+    more::{Feet, More},
     sculpt::{rgb, shade},
 };
 
@@ -283,6 +283,36 @@ impl Looks {
             shoe: [0xe2653a, 0x3fb8a0, 0xe9dc4a, 0xd84f7a][pick % 4],
             sole: 0xf2efe6,
             extra: None,
+            ..self
+        }
+    }
+
+    /// The same person dressed for snow: thin things make room for a coat, a jacket, a hood or wool, nobody shows a leg, and most have
+    /// something warm on the head.
+    pub fn in_winter_clothes(self) -> Looks {
+        const WARM: [u32; 8] = [0x8a6f4c, 0x46505c, 0x2c323c, 0x7a3b3b, 0x55614a, 0xc2b08c, 0x33405a, 0x9a3550];
+        let pick = (self.cloth ^ (self.cloth >> 9) ^ (self.leg_cloth >> 3)) as usize;
+        let thin = matches!(self.top, Top::Tee | Top::Polo | Top::Tank | Top::Swim | Top::Shirt | Top::Dress);
+        let top = if thin { [Top::Coat, Top::Jacket, Top::Hoodie, Top::Sweater, Top::Coat][pick % 5] } else { self.top };
+        // Wool and hoods come in the colour they had on; over a coat's collar that shows as the shirt.
+        let cloth = if thin && matches!(top, Top::Coat | Top::Jacket) { WARM[pick / 5 % WARM.len()] } else { self.cloth };
+        let hat = match self.hat {
+            Some(h) if h.shape != HatShape::Sun => Some(h),
+            _ if top != Top::Suit && pick % 7 < 4 => {
+                let colour = DARKS[pick / 7 % DARKS.len()];
+                Some(Hat { shape: HatShape::Beanie, colour, band: colour })
+            }
+            _ => None,
+        };
+        Looks {
+            hat,
+            top,
+            cloth,
+            under: if thin { self.cloth } else { self.under },
+            trim: if thin { cloth } else { self.trim },
+            legs: Legs::Trousers,
+            leg_cloth: if self.legs == Legs::Trousers { self.leg_cloth } else { PLAINS[pick % PLAINS.len()] },
+            more: More { feet: Feet::default(), ..self.more },
             ..self
         }
     }
