@@ -6,7 +6,8 @@ use bevy::{
     prelude::*,
     render::{RenderApp, diagnostic::RenderDiagnosticsPlugin},
 };
-use std::{collections::BTreeMap, time::Instant};
+use oc_platform::time::Instant;
+use std::collections::BTreeMap;
 
 /// Only in a run whose script has the step `card`: asking costs a little too. Every `frames` then tells this as well.
 #[derive(Resource, Default)]
