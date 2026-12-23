@@ -16,7 +16,7 @@ use crate::{
     schedule::{
         is_apply_deferred, BoxedCondition, ConditionWithAccess, SystemExecutor, SystemSchedule,
     },
-    system::{RunSystemError, ScheduleSystem, Sleepers},
+    system::{Gates, RunSystemError, ScheduleSystem, Sleepers, Watched},
     world::World,
 };
 
@@ -46,6 +46,8 @@ pub struct SingleThreadedExecutor {
     applying: FixedBitSet,
     /// CHANGED for the Amiga: the systems that are left out while there is nothing for them to do.
     sleepers: Sleepers,
+    /// CHANGED for the Amiga: and those that are left out while what they are about is not there.
+    gates: Gates,
     /// Setting when true applies deferred system buffers after all systems have run
     apply_final_deferred: bool,
 }
@@ -68,8 +70,11 @@ impl SystemExecutor for SingleThreadedExecutor {
         self.deferring = FixedBitSet::with_capacity(sys_count);
         self.applying = FixedBitSet::with_capacity(sys_count);
         self.sleepers.clear();
+        self.gates.clear();
         for (i, system) in schedule.systems.iter().enumerate() {
-            self.sleepers.push(system.system.watched().filter(|_| !system.system.has_deferred()));
+            let watched = system.system.watched();
+            self.gates.push(&system.system.name(), watched.as_ref());
+            self.sleepers.push(watched.filter(Watched::complete).filter(|_| !system.system.has_deferred()));
             self.applying.set(i, is_apply_deferred(&*system.system));
             self.deferring.set(i, system.system.has_deferred());
         }
@@ -164,6 +169,10 @@ impl SystemExecutor for SingleThreadedExecutor {
                 continue;
             }
 
+            if self.gates.rests(system_index, world) {
+                continue;
+            }
+
             let f = |system: &mut ScheduleSystem, world: &mut World| {
                 let result = __rust_begin_short_backtrace::run_without_applying_deferred(system, world);
                 let well = result.is_ok();
@@ -191,6 +200,11 @@ impl SystemExecutor for SingleThreadedExecutor {
             if self.sleepers.run(system_index, world, run) {
                 #[cfg(feature = "std")]
                 std::eprintln!("would have slept, but did something: {}", system.name());
+            }
+
+            if self.gates.ran(system_index, world) {
+                #[cfg(feature = "std")]
+                std::eprintln!("should have had nothing to do, but said something: {}", system.name());
             }
 
             if self.deferring.contains(system_index) {
@@ -224,6 +238,7 @@ impl SingleThreadedExecutor {
             deferring: FixedBitSet::new(),
             applying: FixedBitSet::new(),
             sleepers: Sleepers::new(),
+            gates: Gates::new(),
             apply_final_deferred: true,
         }
     }

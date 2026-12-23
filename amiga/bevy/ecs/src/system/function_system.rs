@@ -672,7 +672,7 @@ where
         if size_of::<F>() != 0 || self.common.is_exclusive {
             return None;
         }
-        super::Watched::by(|watched| F::Param::watch(&self.state.as_ref().unwrap().param, watched))
+        Some(super::Watched::by(|watched| F::Param::watch(&self.state.as_ref().unwrap().param, watched)))
     }
 
     // CHANGED for the Amiga: once in the program for each system. Inlined, it stood there a second time in

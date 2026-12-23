@@ -1,5 +1,5 @@
 use crate::{
-    change_detection::Tick,
+    change_detection::{DetectChangesMut, Tick},
     component::ComponentId,
     message::{Message, MessageId, Messages, WriteBatchIds},
     system::{Plan, ResMut, SystemAccess, SystemMeta, SystemParam, SystemParamValidationError, Watched},
@@ -139,7 +139,15 @@ impl<'w, M: Message> MessageWriter<'w, M> {
     #[doc(alias = "send_batch")]
     #[track_caller]
     pub fn write_batch(&mut self, messages: impl IntoIterator<Item = M>) -> WriteBatchIds<M> {
-        self.messages.write_batch(messages)
+        // CHANGED for the Amiga: a batch with nothing in it is no change. Rules that only pass messages on write one in every round,
+        // and it kept all awake that read those messages.
+        let list = self.messages.bypass_change_detection();
+        let before = list.message_count;
+        let ids = list.write_batch(messages);
+        if self.messages.message_count != before {
+            self.messages.set_changed();
+        }
+        ids
     }
 
     /// Writes the default value of the message. Useful when the message is an empty struct.

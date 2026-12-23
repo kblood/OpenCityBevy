@@ -39,7 +39,7 @@ pub fn beside(name: &str) -> PathBuf {
 pub struct Progress {
     began: Instant,
     file: bool,
-    /// `--tell`: nothing waits, somebody reads along.
+    /// `--at-once`: nothing waits, somebody reads along.
     at_once: bool,
     turns: u32,
     ready: bool,

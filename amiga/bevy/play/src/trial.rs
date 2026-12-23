@@ -23,6 +23,8 @@ const PARTS: [&str; 3] = ["the busiest place by day", "there with the police beh
 pub struct Trial {
     /// `--at`, if given: there instead of at the busiest place.
     place: Option<Vec2>,
+    /// The police are after the player with so many stars.
+    stars: u8,
     begun: Option<f64>,
     parts: usize,
     /// The next look at health and stars.
@@ -30,8 +32,8 @@ pub struct Trial {
 }
 
 impl Trial {
-    pub fn at(place: Option<Vec2>) -> Trial {
-        Trial { place, ..default() }
+    pub fn at(place: Option<Vec2>, stars: u8) -> Trial {
+        Trial { place, stars, ..default() }
     }
 }
 
@@ -76,8 +78,8 @@ pub fn lead(
     for mut h in &mut health {
         h.now = h.full;
     }
-    if part == 1 && wanted.stars < 3 {
-        stars.write(SetStars { stars: 3 });
+    if part == 1 && wanted.stars < trial.stars {
+        stars.write(SetStars { stars: trial.stars });
     }
 }
 

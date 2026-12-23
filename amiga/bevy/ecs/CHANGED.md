@@ -16,6 +16,8 @@ and writes every pair down, several times over: 180 MB for a moment and 42 MB fo
 | `src/schedule/executor/single_threaded.rs` | Works out once which sets with conditions a system is in, instead of going through the bits of all 900 sets for every system, and looks for put off work only in systems that can have any. |
 | `src/schedule/slow.rs`, `src/schedule/mod.rs`, `src/schedule/executor/single_threaded.rs` | New: notes which systems were running, and which files were opened, while a round took very long. |
 | `src/system/watched.rs` | New: systems that take only resources and messages are left out while none of these changed. |
+| `src/system/idle.rs` | New: rules about somebody who is not there, by a list the program hands in, are left out while that is so. |
+| `src/message/message_writer.rs` | `write_batch` with an empty batch does not mark the messages as changed. |
 | `src/system/plan.rs`, `src/system/function_system.rs`, `src/system/system_param.rs`, `src/message/*.rs`, `../ecs-macros` | The parameters of all systems are collected by one piece of code that follows a list. In Bevy every system has a copy of its own of that, a third of all code that runs in a round. `Res`, `ResMut` and `Query` got a fixed order of their fields for it. The macro `SystemParam` writes the two functions `plan` and `watch` too, and is otherwise as published. |
 | `src/schedule/node.rs` | Goes through the pairs instead of a list of them. |
 | `src/archetype.rs` | `Edges` lists only the bundles that were put on or taken off that archetype, sorted. It was an array over all bundles in each of 880 archetypes. |

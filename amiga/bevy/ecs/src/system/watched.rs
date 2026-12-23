@@ -26,18 +26,25 @@ pub fn restless(names: &'static [&'static str]) {
 /// The resources by which a system may do something else than before.
 pub struct Watched {
     resources: Vec<(ComponentId, bool)>,
-    /// The system reads messages.
-    reads: bool,
+    /// The messages the system reads.
+    lists: Vec<ComponentId>,
     anything: bool,
 }
 
 impl Watched {
-    /// What is left if `tell` names all of it.
-    pub(crate) fn by(tell: impl FnOnce(&mut Watched)) -> Option<Watched> {
-        let mut all = Watched { resources: Vec::new(), reads: false, anything: false };
+    /// What `tell` names.
+    pub(crate) fn by(tell: impl FnOnce(&mut Watched)) -> Watched {
+        let mut all = Watched { resources: Vec::new(), lists: Vec::new(), anything: false };
         tell(&mut all);
-        // A system that takes nothing at all must have its reasons.
-        (!all.anything && !all.resources.is_empty()).then_some(all)
+        all
+    }
+    /// That is all of it. A system that takes nothing at all must have its reasons.
+    pub(crate) fn complete(&self) -> bool {
+        !self.anything && !self.resources.is_empty()
+    }
+    /// The messages the system reads and those it only writes.
+    pub(crate) fn lists(&self) -> (Vec<ComponentId>, Vec<ComponentId>) {
+        (self.lists.clone(), self.resources.iter().filter(|r| !r.1).map(|r| r.0).collect())
     }
     /// Anything can make a difference, or nobody knows.
     pub fn anything(&mut self) {
@@ -49,11 +56,14 @@ impl Watched {
         let named = RESTLESS.get().copied().unwrap_or_default();
         self.anything |= engine.iter().chain(named).any(|n| name.starts_with(n));
         self.resources.push((id, true));
+        if name.starts_with(engine[3]) {
+            self.lists.push(id);
+        }
     }
     /// The system reads these messages.
     pub fn messages(&mut self, id: ComponentId) {
         self.resources.push((id, true));
-        self.reads = true;
+        self.lists.push(id);
     }
     /// The system writes these messages and cannot read them: those of others make no difference.
     pub fn words(&mut self, id: ComponentId) {
@@ -80,7 +90,7 @@ impl Sleep {
     pub fn choose(self) {
         SLEEP.store(self as u8, Ordering::Relaxed);
     }
-    fn chosen() -> Sleep {
+    pub(super) fn chosen() -> Sleep {
         match SLEEP.load(Ordering::Relaxed) {
             0 => Sleep::Yes,
             1 => Sleep::No,
@@ -134,7 +144,7 @@ impl Sleepers {
             && w.resources.len() < 200
             && self.resources.len() < 60_000
         {
-            let need = if w.reads { 3 } else { 1 };
+            let need = if w.lists.is_empty() { 1 } else { 3 };
             sleeper = Sleeper { first: self.resources.len() as u16, count: w.resources.len() as u8, need, ..sleeper };
             self.resources.extend(w.resources);
         }

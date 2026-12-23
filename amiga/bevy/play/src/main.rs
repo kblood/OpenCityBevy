@@ -4,7 +4,8 @@
 //!
 //! On an Amiga the picture is on a screen of its own, 640x480 through minigl.library, or with `--soft` or without that library
 //! 320x240 by the processor. `--low` is what it does without `--full`; Escape ends it. `--play` is for you instead of the bot,
-//! and `--type 10:44,20:11*25` presses keys for you. `--tell` writes down what the player does.
+//! and `--type 10:44,20:11*25` presses keys for you. `--tell` writes down what the player does,
+//! and with `--at-once` nothing waits for the end of the game to be written.
 //! `--fps` is how many pictures make a second of the game: 30, on an Amiga 10. With `--low` the rules take one step for two of
 //! them, and everything goes straight on in the picture between; `--whole` is a step for each picture.
 //!
@@ -12,14 +13,15 @@
 //! city or a hideout changes; without the file the game finds it out while playing, which stops an Amiga for many seconds.
 //!
 //! `--trial` leads the bot through three hard minutes: the busiest place by day, there with the police behind, there at night.
-//! `--trial-long` has it drive through the city for twenty, with a line for every minute.
+//! `--stars 5` brings the army too. `--trial-long` has it drive through the city for twenty, with a line for every minute.
 //!
 //! `--car` sets you beside a free car on a long empty road. `--keep-pieces` leaves the processor of BigMig as it is set.
 //! `--panic 5` ends the program by a fault after so many seconds, to see what it leaves behind. `--memory` notes twice a second what
 //! is held and what is free, and writes it down at the end.
 //!
 //! Systems of the game that would find nothing new and do nothing are left out of a round. `--sleepless` runs all of them, for
-//! comparison, and `--doubt` runs them too and says when one did do something.
+//! comparison, and `--doubt` runs them too and says when one did do something. So it is with rules about somebody who is not there,
+//! by the list in `idle.rs`.
 //!
 //! It says how far it has come; with `--log`, and always on an Amiga, also in `steps.txt`.
 //!
@@ -32,6 +34,7 @@ mod card;
 mod draw;
 mod gather;
 mod hands;
+mod idle;
 mod lively;
 mod paint;
 mod plain;
@@ -90,7 +93,7 @@ fn main() -> ExitCode {
         // Else the log keeps book of every system. No other thread is there yet.
         unsafe { std::env::set_var("RUST_LOG", format!("{},bevy_extract=off,bevy_ecs=warn", bevy::log::DEFAULT_FILTER)) };
     }
-    let progress = progress::Progress::new(flag("--log") || amiga, flag("--tell"));
+    let progress = progress::Progress::new(flag("--log") || amiga, flag("--at-once"));
     let low = flag("--low") || amiga && !flag("--full");
     let usual = if amiga && !flag("--soft") && !flag("--deep") { (640, 480) } else { (320, 240) };
     progress.say("begun");
@@ -172,6 +175,7 @@ fn main() -> ExitCode {
         "oc_wildlife::plugin::Wildlife",
         "opencity_bevy::game::Loader",
     ]);
+    bevy::ecs::system::idle(&idle::IDLE);
     if flag("--sleepless") {
         Sleep::No.choose();
     } else if flag("--doubt") {
@@ -214,7 +218,7 @@ fn main() -> ExitCode {
         app.add_plugins(bot::BotPlugin { seed });
     }
     if flag("--trial") {
-        app.insert_resource(trial::Trial::at(at)).add_systems(First, trial::lead);
+        app.insert_resource(trial::Trial::at(at, number("--stars", 3.0) as u8)).add_systems(First, trial::lead);
     }
     if flag("--trial-long") {
         app.init_resource::<trial::Tour>().add_systems(First, trial::tour);
@@ -229,6 +233,9 @@ fn main() -> ExitCode {
     }
     if let Some(after) = value("--panic").and_then(|s| s.parse::<f32>().ok()) {
         app.add_systems(First, move |clock: Res<oc_contract::Clock>| assert!(clock.seconds < after as f64, "asked for by --panic"));
+    }
+    if flag("--doubt") {
+        app.add_systems(First, idle::unknown);
     }
     if flag("--car") {
         app.init_resource::<trial::Beside>().add_systems(First, trial::beside);
