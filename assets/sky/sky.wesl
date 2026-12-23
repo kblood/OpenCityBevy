@@ -134,7 +134,8 @@ fn sky(dir: vec3<f32>) -> vec3<f32> {
     var c = mix(haze(dir), look.zenith.rgb, pow(up, 0.62));
     if (look.glow.w > 0.0) {
         // Three bands round a low sun: gold on the horizon, orange, and rose over it.
-        let side = dot(normalize(dir.xz + 0.0001), normalize(look.disc.xz)) * 0.5 + 0.5;
+        // Straight opposite the sun rounding makes it a hair less than 0, and a power of that is no number: black points in the sky.
+        let side = max(dot(normalize(dir.xz + 0.0001), normalize(look.disc.xz)) * 0.5 + 0.5, 0.0);
         let low = 1.0 - up;
         c = mix(c, look.glow.rgb, look.glow.w * side * side * side * pow(low, 5.0));
         c = mix(c, vec3<f32>(0.80, 0.42, 0.50), look.glow.w * 0.6 * side * smoothstep(0.02, 0.16, up) * (1.0 - smoothstep(0.16, 0.46, up)));
