@@ -13,8 +13,8 @@ onto 60 behind the wheel
 # Into the one the map marks: others of its kind may be parked closer.
 onto 60 stay alive
 reach 40 put distance
-# On the quay road, far from the rival.
-bring 596 40 0
+# Right at the mark (it counts within 18 m of it), far from the rival.
+bring 596 14 0
 onto 60 lose the police
 stars 0
 reach 20 rendezvous
