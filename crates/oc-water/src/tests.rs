@@ -533,8 +533,9 @@ fn position_world_to_clip(p: vec3<f32>) -> vec4<f32> { return vec4<f32>(p, 1.0);
 #[test]
 fn glass_before_the_eye_is_no_grid() {
     let (city, water) = (include_str!("../../../assets/sky/retro.wesl"), include_str!("../../../assets/water/water.wesl"));
-    let open = "threshold > 0.5 * smoothstep(1.0, 3.5, distance)) { discard; }";
-    assert!(city.contains(&format!("if (in.code == PANE && {open}")) && water.contains(&format!("if (in.code == GLASS && {open}")));
+    // The screen of an open boat stands farther from the eye than that of a car.
+    assert!(city.contains("if (in.code == PANE && threshold > 0.5 * smoothstep(1.0, 3.5, distance)) { discard; }"));
+    assert!(water.contains("if (in.code == GLASS && threshold > 0.5 * smoothstep(2.5, 5.0, distance)) { discard; }"));
     assert!(city.contains("smoothstep(1.0, 8.0, distance);"), "and the blades turn before it");
 }
 
