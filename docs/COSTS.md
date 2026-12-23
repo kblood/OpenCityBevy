@@ -15,7 +15,8 @@ All figures here are from one machine of the farm (Radeon RX 7900 XTX, release b
 
 - The systems that were repaired take **0.52 ms before and 0.44 ms after** (0.42 ms in a run in between): about a sixth less.
 - **The whole frame is not measurably cheaper.** All systems together took 3.58 ms before, 3.48 ms in the run in between and 3.62 ms after.
-  What was saved, about 8 hundredths of a millisecond, is less than the difference between two runs: in the last run the night was slower by a third in systems nobody touched.
+  What was saved, 0.08 ms, is less than the difference between two runs: in the last run
+  the systems nobody touched took 30 % more at night than in the first.
 - There is no single dear system left. Of 904 systems about 400 take less than a thousandth of a millisecond, and the dearest takes 4 % of the whole.
 
 ## All systems together
@@ -39,20 +40,20 @@ Before is commit `7d95be5e`, between is `f22c02e6`, after is `0f326e38`.
 
 ## The twenty dearest of the game
 
-Average of the five moments, and the worst frame of all of them. The place is that among all systems, Bevy's included. A worst frame above
-one millisecond came in one run and not in the others, unless the last column says why.
+Average of the five moments, and the worst frame of all of them. The place is that among all systems, Bevy's included. The worst
+frame depends on luck; the section on spikes says which came back.
 
 | place | system | average before | after | worst before | after | why |
 |--:|---|--:|--:|--:|--:|---|
 | 1 | `game::move_all` | 0.149 | 0.134 | 0.47 | 0.43 | **Repaired.** Every car, bicycle and walker is moved twice a frame, and each step asks the solids and everybody near. Boxes that belong to no chunk were compared with every question. |
 | 2 | `figures::show` | 0.143 | 0.146 | 0.46 | 0.49 | Two meshes with everybody in sight are built anew and sent to the card in every frame. |
 | 3 | `traffic::think` | 0.124 | 0.116 | 0.37 | 0.34 | **Repaired in part.** Every car looks at all cars and all bodies, and measured each against every stretch of its way ahead. |
-| 8 | `people::think` | 0.080 | 0.076 | 1.11 | 0.46 | **Repaired in part.** The list of everybody near is made anew; every crossing of the city looked up its lights by name. The spikes are the frames in which people are put into the street. |
+| 8 | `people::think` | 0.080 | 0.076 | 1.11 | 0.46 | **Repaired in part.** The list of everybody near is made anew; every crossing of the city looked up its lights by name. |
 | 11 | `sound::cars` | 0.069 | 0.051 | 0.19 | 0.11 | **Repaired.** What a car sounds like was read out of the name of its model, for every car in every frame. |
 | 13 | `hud::show` | 0.060 | 0.060 | 0.27 | 0.28 | The texts are put together in every frame, and the small map is drawn again whenever the player moves or turns. |
 | 19 | `missions::think` | 0.044 | 0.028 | 0.13 | 0.26 | **Repaired.** Where the two depots stand was looked for along every kerb and every lane of the city, in every frame. |
 | 21 | `animals::think` | 0.042 | 0.042 | 1.05 | 0.17 | Flocks, pets and those who walk them look at everybody and every car near them. |
-| 24 | `figures::dress` | 0.030 | 0.030 | 0.94 | 1.04 | Asks everybody whether their clothes changed. A new person gets a whole figure in the frame in which they come: the spikes. |
+| 24 | `figures::dress` | 0.030 | 0.030 | 0.94 | 1.04 | Asks everybody whether their clothes changed. A new person gets a whole figure in the frame in which they come, which is probably what the spikes are. |
 | 27 | `loot::show_hands` | 0.029 | 0.029 | 0.09 | 0.09 | Compares what everybody holds with what is shown. It cannot ask who changed, because `orders::steer` touches every fighter in every frame. |
 | 29 | `water::move_boats` | 0.027 | 0.029 | 0.11 | 0.09 | Boats that are awake step four times a frame, and each pair is compared. |
 | 30 | `water::foam` | 0.024 | 0.024 | 0.26 | 0.06 | The mesh of all wakes and rings is built anew in every frame. |
@@ -107,6 +108,21 @@ The first four are far beyond the difference between two runs. `move_all` was ch
 so small that it may be chance.
 
 Tried and taken back: finding the facts of a vehicle by a hash instead of comparing the names one after another. It was no faster.
+
+## Spikes
+
+The game is the same in every run, so a spike of its own comes back at about the same second. These did, in all three runs:
+
+| system | when | worst, run by run |
+|---|---|---|
+| `figures::dress` | driving, 116.6 s | 0.94, 0.88, 1.04 |
+| `figures::dress` | three stars, 143.4 s | 0.81, 0.82, 0.81 |
+| `hideouts::squads` | night, 69.6 s | 1.05, 0.99, 0.83 |
+| `police::act` | three stars, 138.4 to 139.5 s | 1.40, 0.88, 0.91 |
+
+`people::think` had one at 107.5 s in the first two runs (1.11 and 1.03) and none above 0.8 in the last. All others above 0.8 ms, the 3.5 ms
+of two of Bevy's systems among them, came in one run only: that is the machine, not the game. None was spread over several frames, because
+the longest is a twelfth of a frame at 60 pictures a second.
 
 ## What is left
 
