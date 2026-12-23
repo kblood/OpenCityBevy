@@ -950,8 +950,12 @@ impl Street {
                 }
             }
             // One who has waited too long gets a gap from those who can still stop. If that does not help, it is not they who hold it up.
-            let yields_to = o.waited > PATIENCE && o.waited < PATIENCE + GAP_FOR && o.waited > c.waited && o.edge != c.edge;
-            if yields_to && !reckless && c.speed * c.speed < 2.0 * SOFT_BRAKE * d.max(0.0) + 0.1 {
+            if o.waited > c.waited
+                && o.edge != c.edge
+                && self.gets_a_gap(o, c.edge)
+                && !reckless
+                && c.speed * c.speed < 2.0 * SOFT_BRAKE * d.max(0.0) + 0.1
+            {
                 let (theirs, to) = self.passage(o);
                 if self.open(o.edge, self.next_turn(o))
                     && to.is_some_and(|to| self.room(k, to))
@@ -965,6 +969,13 @@ impl Street {
             return Some(Hold::NoRoom);
         }
         self.stranger_comes(c, &ways).then_some(Hold::Stranger)
+    }
+
+    /// Has this car waited so long that those in `lane` leave it a gap now? From the lane beside its own that is every other car.
+    fn gets_a_gap(&self, o: &Car, lane: usize) -> bool {
+        let e = &self.graph.edges[o.edge];
+        let since = o.waited - if [e.left, e.right].contains(&Some(lane)) { ZIPS } else { PATIENCE };
+        since > 0.0 && since % (GAP_FOR + NO_GAP) < GAP_FOR
     }
 
     /// Do those at the end of this car's lane let somebody from another lane get past something there?
@@ -2119,8 +2130,9 @@ impl Street {
             c.back = if moved > -1e-5 { 0.0 } else { c.back + moved };
             if c.back <= 0.0 {
                 c.speed = 0.0;
-                if c.passing {
-                    (c.aside, c.passing) = (None, false);
+                if let Some(a) = c.aside.filter(|_| c.passing) {
+                    // It may not be all the way back in its lane.
+                    (c.lean, c.aside, c.passing) = (c.lean + a.at(c.odo + moved), None, false);
                 }
             }
             moved
@@ -2416,8 +2428,11 @@ const THIN_FROM: f32 = 40.0;
 
 /// Waiting longer than this at an open light or a sign earns a gap from the others.
 const PATIENCE: f32 = 20.0;
-/// The others leave it a gap for so many seconds more.
+/// Who only comes from the next lane into the same one does not wait for that long.
+const ZIPS: f32 = 5.0;
+/// The others leave it a gap for so many seconds, and then for so many they do not.
 const GAP_FOR: f32 = 15.0;
+const NO_GAP: f32 = 10.0;
 
 /// How far before the line a car asks for its grant: early enough that it need not brake.
 fn ask_from(speed: f32) -> f32 {
@@ -2945,8 +2960,9 @@ mod tests {
             let waits = Thing { siren, ..thing(Kind::Car, at, way) };
             let comes = Thing { id: 10, velocity: main * 8.0, ..thing(Kind::Car, there, main) };
             let l = lane(&s, "lane:0,1>1,1:0");
-            let steps = (0..900).take_while(|_| {
-                s.step(DT, &[waits, comes], &[]);
+            let steps = (0..900_i32).take_while(|n| {
+                // One after the other: what stays in one place is not driving.
+                s.step(DT, &[waits, Thing { at: there - main * (n % 2) as f32, ..comes }], &[]);
                 s.lamp(l) != Some(Lamp::Green)
             });
             steps.count() as f32 * DT

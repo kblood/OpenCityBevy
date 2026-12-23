@@ -67,7 +67,8 @@ impl Street {
         for j in row {
             let c = &self.cars[j];
             let back = need.min(free).min(self.way_back(c));
-            if back > 0.5 && c.back <= 0.0 && c.aside.is_none() && c.turn.is_none() && c.speed.abs() < STANDING {
+            // One that turned out right behind it goes back too.
+            if back > 0.5 && c.back <= 0.0 && (c.aside.is_none() || c.passing) && c.turn.is_none() && c.speed.abs() < STANDING {
                 self.cars[j].back = back;
             }
         }
@@ -501,6 +502,30 @@ mod tests {
         assert_eq!(s.hold(1), Some(Hold::First(s.cars[0].id)));
         s.cars[0].waited = 40.0;
         assert_eq!(s.hold(1), None);
+    }
+
+    /// Two lanes led into one, and the one that rolled never let anybody in from the other.
+    #[test]
+    fn who_comes_from_the_next_lane_gets_a_gap_soon_and_again_later() {
+        let mut s = street(5);
+        let [own, beside, across] = ["lane:1,0>1,1:0", "lane:1,0>1,1:1", "lane:0,1>1,1:0"].map(|id| lane(&s, id));
+        s.add(0, own, 100.0, 0.0).unwrap();
+        for (waited, expected) in [(3.0, [false, false]), (8.0, [true, false]), (22.0, [false, true]), (40.0, [true, false])] {
+            s.cars[0].waited = waited;
+            assert_eq!([beside, across].map(|l| s.gets_a_gap(&s.cars[0], l)), expected, "after {waited} s");
+        }
+    }
+
+    /// The first of two bicycles stood against a parked car, and the other had turned out right behind it.
+    #[test]
+    fn one_that_turned_out_behind_another_goes_back_with_it() {
+        let mut s = street(5);
+        let l = lane(&s, "lane:0,1>0,2:0");
+        s.add(0, l, 50.0, 0.0).unwrap();
+        s.add(0, l, 42.8, 0.0).unwrap();
+        s.cars[1].aside = Some(Aside { start: -2.0, full: -1.0, back: 90.0, end: 100.0, by: 0.4 });
+        s.cars[1].passing = true;
+        assert!(!s.make_room(0, 6.0) && s.cars[1].back > 0.5, "{:.1} m", s.cars[1].back);
     }
 
     /// An empty car stood right behind the line, and too many came the other way for a gap that was long enough.
