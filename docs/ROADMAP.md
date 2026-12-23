@@ -37,7 +37,7 @@ Done when:
 
 Done when:
 - all 32 main missions have been won in a play, one after the other, in one game (what stands in the way: [STORY-RUN.md](STORY-RUN.md))
-- every side job and errand has been played to its end
+- every side job and errand has been played to its end (which have a script for it: [SIDE-RUN.md](SIDE-RUN.md))
 - every mission can be saved before, lost, and tried again
 - the texts have been read through as a whole
 

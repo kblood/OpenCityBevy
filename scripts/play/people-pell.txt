@@ -34,9 +34,9 @@ wait 1.5
 shot pell-loam
 tap e
 reach 6 menu of the marrow diner
-place 116 146 -90
+place 104 122 -90
 wait 1
-walk 107 146.5
+walk 96 122.4
 reach 6 talk to the late
 wait 1
 shot pell-abel
@@ -45,15 +45,15 @@ until menu 10
 shot pell-choice
 choose leave him dead
 reach 6 tell pell
-place 96 111 180
+place 94 92 0
 wait 1.5
 shot pell-told
 tap e
 won 20
 wait 2
 # The bench stands there from now on.
-place 116 144 -90
+place 103 123 -90
 wait 2
-face 107 0.8 147 1
+face 97 0.8 120.3 1
 shot pell-bench
 state

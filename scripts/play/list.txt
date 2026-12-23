@@ -171,3 +171,11 @@ play/end-exhibit-b.txt 330
 play/end-left-luggage.txt 330
 play/end-glass-invoice.txt 440
 play/end-night-manifest.txt 440
+play/end-lesson-one.txt 330
+play/end-the-milk-round-record.txt 440
+play/end-night-round.txt 600
+play/end-deep-end.txt 330
+play/end-a-hundred-and-nine-steps.txt 440
+play/end-fog-duty.txt 440
+play/end-a-good-likeness.txt 440
+play/end-pell-papers.txt 440
