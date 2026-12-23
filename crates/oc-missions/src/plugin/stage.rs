@@ -2,7 +2,7 @@
 
 use super::{MISSIONS, flat};
 use crate::{
-    drive::{Block, Pose},
+    drive::{Block, Driver, Pose},
     map::forward,
     mission::{Mission, Place},
     run::{line_seconds, parts},
@@ -207,8 +207,10 @@ impl Stage<'_, '_> {
         off < 0.5 || self.town.solids.sweep(a, (b - a) / off, off, 0.3) > off - 0.4
     }
 
-    /// Free metres in front of a car: other cars, and people on their feet.
-    pub fn gap(&self, me: Entity, pose: Pose, passes: Option<Vec2>) -> (f32, Option<Block>) {
+    /// Free metres in front of a car: other cars, and people on their feet. In a bend the nose points at the cars that wait beside
+    /// the way: those do not count.
+    pub fn gap(&self, me: Entity, pose: Pose, driver: &Driver) -> (f32, Option<Block>) {
+        let passes = driver.passes();
         let way = forward(pose.yaw);
         let mine = self.bodies.get(me).map_or(2.2, |b| b.1.half.z);
         let mut best = (99.0f32, None);
@@ -225,7 +227,12 @@ impl Stage<'_, '_> {
             let reach = if person.is_some() { 0.4 } else { body.half.z.min(1.8) };
             if (0.0..45.0).contains(&along) && (to - way * along).length() < 1.1 + body.half.x {
                 let free = along - mine - reach;
-                if free < best.0 {
+                let clear = |(off, way): (f32, Vec2)| {
+                    let across = forward(body.yaw).perp_dot(way).abs();
+                    let wide = if person.is_some() { body.half.x } else { body.half.x + (body.half.z - body.half.x) * across };
+                    off > 1.5 + wide
+                };
+                if free < best.0 && !(free > 1.0 && passes.is_none() && driver.beside(at).is_some_and(clear)) {
                     let manned = |v: &Vehicle| v.seats[0].is_some_and(|d| !self.is_dead(d));
                     let block = self.vehicles.get(e).ok().map(|v| Block { at, half: body.half.x, manned: manned(v) });
                     best = (free, block);
@@ -235,6 +242,10 @@ impl Stage<'_, '_> {
         best
     }
 
+    /// Whether a car stands at the kerb where another is to pull in and stop, on the way in or at the place itself.
+    pub fn row_taken(&self, me: Entity, at: Vec2, way: Vec2) -> bool {
+        self.vehicles_at().any(|(e, p)| e != me && (-13.0..6.5).contains(&(p - at).dot(way)) && (p - at).perp_dot(way).abs() < 1.5)
+    }
     /// A car stands within `metres` of this place.
     pub fn car_near(&self, p: Vec2, metres: f32) -> bool {
         self.vehicles_at().any(|(_, at)| at.distance(p) < metres)
