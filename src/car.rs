@@ -86,6 +86,9 @@ pub struct Model {
     /// Hips on each seat, where the usual places of a car do not fit.
     #[serde(default)]
     pub seats: Vec<[f32; 3]>,
+    /// How high a plate of the workshop goes in front and behind, where one is drawn already.
+    #[serde(default)]
+    pub plates: [Option<f32>; 2],
     /// It has two wheels.
     #[serde(skip)]
     pub bike: Option<BikeParts>,
@@ -640,6 +643,9 @@ impl Car {
         Some((self.resolve(model, contact, None, drift), contact.point))
     }
 }
+
+#[cfg(test)]
+mod bodies;
 
 #[cfg(test)]
 mod tests {

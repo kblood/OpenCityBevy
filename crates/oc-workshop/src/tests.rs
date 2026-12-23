@@ -207,7 +207,7 @@ fn body() -> (Vec<Corner>, Frame) {
     let mut out = Vec::new();
     cuboid(&mut out, Vec3::new(-0.9, 0.3, -2.1), Vec3::new(0.9, 0.9, 2.1));
     cuboid(&mut out, Vec3::new(-0.7, 0.9, -0.8), Vec3::new(0.7, 1.4, 0.8));
-    (out, Frame { size: Vec3::new(1.8, 1.4, 4.2), z: [-2.1, 2.1], belly: 0.3, belt: 0.9, bike: false, open: false })
+    (out, Frame { size: Vec3::new(1.8, 1.4, 4.2), z: [-2.1, 2.1], belly: 0.3, belt: 0.9, bike: false, open: false, plates: [None; 2] })
 }
 fn at(c: &Corner) -> Vec3 {
     Vec3::new(c[0], c[1], c[2])
@@ -253,6 +253,10 @@ fn plates_and_spoilers_sit_on_the_body() {
         let n = (f.corners[1] - f.corners[0]).cross(f.corners[3] - f.corners[0]);
         assert!(n.dot(f.corners[0] - centre) > 0.0, "it looks outwards");
     }
+    // One that is drawn there already is covered; where the body has no such place, it is as without one.
+    let known = Frame { plates: [Some(0.42), Some(3.0)], ..frame };
+    assert!(plate_place(&body, &known, 1.0).is_some_and(|p| p.abs_diff_eq(Vec3::new(0.0, 0.42, 2.1), 1e-3)));
+    assert_eq!(plate_place(&body, &known, -1.0), plate_place(&body, &frame, -1.0));
     let bike = Frame { bike: true, ..frame };
     assert!(deck(&body, &bike).is_none() && plate_place(&body, &bike, 1.0).is_none() && plate_place(&body, &bike, -1.0).is_some());
 }
