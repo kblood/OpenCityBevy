@@ -238,6 +238,18 @@ impl Damage {
         self.ignite();
     }
 
+    /// Seconds until the blast, if it burns.
+    pub fn blows_up_in(&self) -> Option<f32> {
+        self.on_fire().then(|| (self.fuse - self.fire).max(0.0))
+    }
+
+    /// If it burns, the blast is at least so many seconds away from now on. A fire that has longer keeps its time.
+    pub fn hold_off(&mut self, seconds: f32) {
+        if self.on_fire() {
+            self.fuse = self.fuse.max(self.fire + seconds);
+        }
+    }
+
     /// Ran into something, or was run into: `way` points into the body, `speed` is the change of its own speed.
     pub fn crash(&mut self, facts: &Facts, at: Vec3, way: Vec3, speed: f32) -> Vec<News> {
         let mut news = Vec::new();
@@ -614,6 +626,25 @@ mod tests {
         slow.ignite_for(28.0);
         let (quick, slow) = (burn(quick), burn(slow));
         assert!((quick - FUSE).abs() < 0.3 && (slow - 28.0).abs() < 0.3, "{quick} {slow}");
+    }
+
+    #[test]
+    fn a_fire_can_be_held_off_but_never_hurried() {
+        let car = facts::of("mote_hatch");
+        let mut d = Damage::default();
+        d.hold_off(6.0);
+        assert!(d == Damage::default() && d.blows_up_in().is_none(), "nothing burns");
+        d.ignite();
+        d.step(car, 0.0, FUSE - 0.5);
+        d.hold_off(6.0);
+        assert!((d.blows_up_in().unwrap() - 6.0).abs() < 1e-3, "{d:?}");
+        assert!(d.step(car, 0.0, 5.9).is_empty() && d.step(car, 0.0, 0.2).contains(&News::Exploded));
+        d.hold_off(6.0);
+        assert!(d.stage == Stage::Wreck && d.blows_up_in().is_none(), "too late");
+        let mut slow = Damage::default();
+        slow.ignite_for(28.0);
+        slow.hold_off(6.0);
+        assert_eq!(slow.blows_up_in(), Some(28.0));
     }
 
     #[test]

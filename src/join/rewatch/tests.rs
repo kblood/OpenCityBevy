@@ -136,10 +136,8 @@ fn state(app: &mut App, all: [Entity; 4]) -> String {
     format!("{count} {clock} {:?} {:?}", all.map(one), world.resource::<camera::Lens>())
 }
 
-#[test]
-fn stand_ins_play_it_again_and_leave_the_game_as_it_was() {
-    let (mut app, all) = street();
-    let [own, ..] = all;
+/// Three seconds of driving, a hard crash, and the time until it is offered.
+fn crashes(app: &mut App, own: Entity) {
     let mut z = 200.0;
     for _ in 0..180 {
         z += 0.25;
@@ -148,10 +146,17 @@ fn stand_ins_play_it_again_and_leave_the_game_as_it_was() {
         world.get_mut::<Car>(own).unwrap().set_middle(&model[0], Vec3::new(300.0, 0.0, z), 0.0);
         let mut body = world.get_mut::<Body>(own).unwrap();
         (body.at.z, body.velocity) = (z, Vec3::Z * 15.0);
-        frame(&mut app);
+        frame(app);
     }
     app.world_mut().resource_mut::<Messages<Crash>>().write(Crash { car: own, other: None, speed: 15.0, at: Vec3::ZERO });
-    (0..90).for_each(|_| frame(&mut app));
+    (0..90).for_each(|_| frame(app));
+}
+
+#[test]
+fn stand_ins_play_it_again_and_leave_the_game_as_it_was() {
+    let (mut app, all) = street();
+    let [own, ..] = all;
+    crashes(&mut app, own);
     app.world_mut().resource_mut::<Pressed>().just.push(Action::Replay);
     frame(&mut app);
     frame(&mut app);
@@ -187,6 +192,67 @@ fn stand_ins_play_it_again_and_leave_the_game_as_it_was() {
     app.update();
     assert_eq!(state(&mut app, all), before);
     assert_eq!(*app.world().resource::<Filming>(), Filming::default());
+}
+
+/// The car burns while the player sees the crash again. Seconds until its blast when they are back in it, and the line they read.
+fn back_in_the_fire(burns: impl Fn(&mut Damage), sits: bool) -> (App, [Entity; 4], f32, String) {
+    let (mut app, all) = street();
+    let [own, _, me, _] = all;
+    crashes(&mut app, own);
+    let mut damage = Damage::default();
+    burns(&mut damage);
+    app.world_mut().entity_mut(own).insert(damage);
+    if !sits {
+        app.world_mut().entity_mut(me).remove::<Seated>();
+    }
+    app.world_mut().resource_mut::<Pressed>().just.push(Action::Replay);
+    frame(&mut app);
+    frame(&mut app);
+    assert!(app.world().resource::<hud::Film>().on);
+    let mut frames = 0;
+    while app.world().resource::<hud::Film>().on {
+        *app.world_mut().resource_mut::<Prompt>() = default();
+        frame(&mut app);
+        frames += 1;
+        assert!(frames < 60 * 25, "it does not end");
+    }
+    let line = reads(&mut app);
+    let left = app.world().get::<Damage>(own).unwrap().blows_up_in().unwrap_or(0.0);
+    (app, all, left, line)
+}
+fn reads(app: &mut App) -> String {
+    *app.world_mut().resource_mut::<Prompt>() = default();
+    frame(app);
+    app.world().resource::<Prompt>().text.clone()
+}
+
+#[test]
+fn whoever_comes_back_into_a_burning_car_has_time_to_get_out() {
+    let car = oc_vehicles::facts::of("mote_hatch");
+    let nearly = |d: &mut Damage| {
+        d.ignite();
+        d.step(car, 0.0, 4.5);
+    };
+    let (mut app, [own, _, me, _], left, line) = back_in_the_fire(nearly, true);
+    assert!((left - ESCAPE).abs() < 1e-3 && line == ESCAPE_LINE, "{left} s, {line:?}");
+    // Once, and not again in every frame; and the line is there until they are out.
+    app.world_mut().get_mut::<Damage>(own).unwrap().step(car, 0.0, 2.0);
+    assert_eq!(reads(&mut app), ESCAPE_LINE);
+    assert!((app.world().get::<Damage>(own).unwrap().blows_up_in().unwrap() - (ESCAPE - 2.0)).abs() < 1e-3);
+    app.world_mut().entity_mut(me).remove::<Seated>();
+    assert_ne!(reads(&mut app), ESCAPE_LINE);
+    app.world_mut().entity_mut(me).insert(Seated { car: own, seat: 0 });
+    assert_ne!(reads(&mut app), ESCAPE_LINE, "who gets in again knows");
+}
+
+#[test]
+fn a_fire_with_more_time_keeps_it_and_nobody_in_it_gets_none() {
+    let (.., left, line) = back_in_the_fire(|d| d.ignite_for(28.0), true);
+    assert!(left == 28.0 && line == ESCAPE_LINE, "{left} s, {line:?}");
+    let (.., left, line) = back_in_the_fire(Damage::ignite, false);
+    assert!(left == oc_vehicles::damage::FUSE && line != ESCAPE_LINE, "{left} s, {line:?}");
+    let (.., line) = back_in_the_fire(|_| (), true);
+    assert_ne!(line, ESCAPE_LINE, "it does not burn");
 }
 
 #[test]

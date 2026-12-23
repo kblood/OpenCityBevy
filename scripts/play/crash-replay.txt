@@ -1,6 +1,6 @@
-# Crash replay: a hard crash into a wall seen again to the end, driving on, a big jump seen again and left in the middle of it, and
-# no offer while the police are after the player.
-#   node scripts/smoke.mjs --play scripts/play/crash-replay.txt --limit 180 --out test-results/crash-replay
+# Crash replay: a hard crash into a wall seen again to the end, driving on, a big jump seen again and left in the middle of it, no
+# offer while the police are after the player, and time to get out of a car that burns.
+#   node scripts/smoke.mjs --play scripts/play/crash-replay.txt --limit 260 --out test-results/crash-replay
 title off
 wait 2
 tap backspace 3
@@ -8,29 +8,32 @@ guard
 weather clear
 hour 14
 
-# ---- straight into the wall at the end of a street
+# ---- straight into the wall at the end of a street. Three seconds on the pedal and then rolling: about 15 m/s, hard enough for the
+# offer (11) and too slow for a fire (19).
 place 88.97 93 0
 wait 2
 steal parked
 stars 0
 park 45 252.7 -90
 wait 1
-ram -40 252.7 7
+ram -40 252.7 3
+reads 8 see it again
 stars 0
-reads 6 see it again
 shot 01-offered
 state
 tap j
 until replay 6
 wait 1.5
 shot 02-past-the-roadside
-wait 1.8
+# A quarter of a second before the hit: the front is whole.
+wait 1.5
 shot 03-shortly-before
-wait 1.2
+# The second place of the camera, just after the hit: the front is crushed.
+wait 2.3
 shot 04-the-hit-from-near
-wait 2.5
+wait 1.7
 shot 05-slowly
-wait 3
+wait 4
 shot 06-from-above
 until noreplay 12
 wait 0.3
@@ -72,12 +75,40 @@ steal parked
 stars 0
 park 45 252.7 -90
 wait 1
-ram -40 252.7 7
+ram -40 252.7 3
+reads 8 see it again
 stars 2
 wait 0.5
 tap j
 wait 1
 until noreplay 1
 shot 12-not-in-a-chase
+stars 0
+state
+
+# ---- at full speed the car burns and would blow up five seconds after the hit. After the replay there are six from then on, and a
+# line says what to do.
+out
+stars 0
+place 88.97 93 0
+wait 2
+steal parked
+stars 0
+park 45 252.7 -90
+wait 1
+ram -40 252.7 5
+reads 5 see it again
+tap j
+until replay 6
+wait 1
+tap space
+until noreplay 1
+reads 1 get out
+shot 13-get-out
+wait 1.5
+out
+run -15 236 8
+until alive 1
+shot 14-from-a-distance
 stars 0
 state
