@@ -326,6 +326,17 @@ mod game {
         }
     }
 
+    /// The shadows of people, animals and cars, for the sand, the jetties and the decks: the list that the city's shader has at its
+    /// binding 9. **Written by core** in `PostUpdate` before `plugin::Water::Shaded`. All 0 is none.
+    #[derive(Resource, Clone, Copy, Debug)]
+    pub struct Shades(pub [UVec4; SHADE_LIST]);
+    pub const SHADE_LIST: usize = 176;
+    impl Default for Shades {
+        fn default() -> Shades {
+            Shades([UVec4::ZERO; SHADE_LIST])
+        }
+    }
+
     /// The player has learnt to hold their breath for twice as long. **Core** copies it from whoever teaches it.
     #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct Lungs(pub bool);

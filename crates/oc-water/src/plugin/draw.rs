@@ -37,6 +37,7 @@ impl Plugin for DrawPlugin {
                 .chain()
                 .in_set(Water::Drawn),
         );
+        app.add_systems(PostUpdate, shade.in_set(Water::Shaded).run_if(resource_exists::<Stage>));
     }
 }
 
@@ -49,6 +50,12 @@ struct Block {
     rows: [Vec4; ROWS],
 }
 
+/// `shades` there.
+#[derive(ShaderType, Clone, Copy, Debug)]
+struct Shadows {
+    rows: [UVec4; SHADE_LIST],
+}
+
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
 struct WaterMaterial {
     #[uniform(0)]
@@ -56,6 +63,8 @@ struct WaterMaterial {
     #[texture(1, dimension = "2d_array")]
     #[sampler(2)]
     skins: Handle<Image>,
+    #[uniform(3)]
+    cast: Shadows,
 }
 
 // The same ids as the game's other materials have.
@@ -179,7 +188,8 @@ fn set_stage(
         image.data = Some(data.repeat(2));
         image.texture_descriptor.size.depth_or_array_layers = 2;
     }
-    let material = materials.add(WaterMaterial { block: Block { rows: [Vec4::ZERO; ROWS] }, skins: images.add(image) });
+    let (block, cast) = (Block { rows: [Vec4::ZERO; ROWS] }, Shadows { rows: Shades::default().0 });
+    let material = materials.add(WaterMaterial { block, skins: images.add(image), cast });
     let fixed = RenderAssetUsages::RENDER_WORLD;
 
     commands.spawn((Mesh3d(meshes.add(mesh(&mesh::sea(), fixed))), MeshMaterial3d(material.clone()), NoFrustumCulling, Grid));
@@ -336,6 +346,14 @@ fn foam(
     }
     *empty = nothing;
     stage.shape = shape;
+}
+
+/// The bodies are drawn after [`light`], and their shadows are known only then. That one has already told the renderer that the
+/// material is a new one, as it does every frame.
+fn shade(stage: Res<Stage>, shades: Res<Shades>, mut materials: ResMut<Assets<WaterMaterial>>) {
+    if let Some(material) = materials.get_mut_untracked(&stage.material) {
+        material.cast.rows = shades.0;
+    }
 }
 
 /// The uniform, and the grid under the camera.

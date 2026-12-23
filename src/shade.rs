@@ -1,7 +1,8 @@
 //! The shadows of what moves: people, animals and cars. The city's own are baked; these cannot be, and a second picture seen from the
 //! sun would be a render pass more. So the shape of each of the nearest things is laid on the ground here, the way the sun does it,
 //! in 32 x 32 cells of one bit, and `moving_shade` in `assets/sky/retro.wesl` darkens the ground, the walls and the kerbs where one
-//! falls. That is 2.8 KB a frame and no draw call.
+//! falls. That is 2.8 KB a frame and no draw call. Sand, jetties and decks are drawn by the water, so `assets/water/water.wesl` gets the
+//! same list and does the same.
 //!
 //! No crate has to do anything for it. Each writes its people or animals into one mesh, every body followed by a round shadow of four
 //! corners with the code [`BLOB`]; the meshes are read here before they leave for the graphics card. Where a thing has its real shadow
@@ -26,6 +27,7 @@ use oc_contract::{Seated, View};
 use oc_farm::wants::FarmMesh;
 use oc_figures::wants::{FigureMesh, Rides};
 use oc_hud::wants::Settings;
+use oc_water::plugin::Water;
 use oc_wildlife::wants::WildlifeMesh;
 use oc_zoo::wants::ZooMesh;
 use std::ops::Range;
@@ -44,7 +46,8 @@ pub struct ShadePlugin;
 impl Plugin for ShadePlugin {
     fn build(&self, app: &mut App) {
         // After everybody has drawn, and before the meshes are handed over.
-        app.add_systems(PostUpdate, cast.after(TransformSystems::Propagate).run_if(resource_exists::<Stage>));
+        let both = (cast, ashore).chain().after(TransformSystems::Propagate).before(Water::Shaded);
+        app.add_systems(PostUpdate, both.run_if(resource_exists::<Stage>));
     }
 }
 
@@ -405,6 +408,11 @@ fn cast(
     write(shades, &mut live.shades);
 }
 
+/// The beach is drawn by the water.
+fn ashore(live: Res<Live>, mut shades: ResMut<oc_water::wants::Shades>) {
+    shades.0 = live.shades;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -530,11 +538,22 @@ mod tests {
     }
 
     #[test]
+    fn the_beach_gets_the_same_list_as_the_city() {
+        let mut app = App::new();
+        app.init_resource::<Live>().init_resource::<oc_water::wants::Shades>().add_systems(PostUpdate, ashore);
+        app.world_mut().resource_mut::<Live>().shades = std::array::from_fn(|i| UVec4::splat(i as u32 + 1));
+        app.update();
+        let shades = app.world().resource::<oc_water::wants::Shades>().0;
+        assert!(shades == app.world().resource::<Live>().shades && shades[175] == UVec4::splat(176));
+    }
+
+    #[test]
     fn the_shader_reads_what_is_written_here() {
-        let shader = include_str!("../assets/sky/retro.wesl");
-        assert!(shader.contains(&format!("shades: array<vec4<u32>, {}>;", SHADES * SHADE_ROWS)));
-        assert!(shader.contains(&format!("const SHADES_END: u32 = {}u;", SHADES * SHADE_ROWS)));
-        assert!(shader.contains(&format!("const SHADE_ROWS: u32 = {SHADE_ROWS}u;")));
+        for shader in [include_str!("../assets/sky/retro.wesl"), include_str!("../assets/water/water.wesl")] {
+            assert!(shader.contains(&format!("shades: array<vec4<u32>, {}>;", SHADES * SHADE_ROWS)));
+            assert!(shader.contains(&format!("const SHADES_END: u32 = {}u;", SHADES * SHADE_ROWS)));
+            assert!(shader.contains(&format!("const SHADE_ROWS: u32 = {SHADE_ROWS}u;")));
+        }
         assert_eq!(3 + CELLS / 4, SHADE_ROWS);
 
         let picture = Picture::of(&post(0.2, 2.0).all).unwrap();
