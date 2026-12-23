@@ -136,8 +136,9 @@ fn slot_row(slot: u8, load: bool, store: &Store, no: Option<&str>) -> Row {
     let label = format!("{} {}", if load { "Load" } else { "Save to" }, title(slot));
     let row = Row::new(slot.to_string(), label, 0);
     match store.read(slot) {
-        Ok(f) => row.note(format!("Day {} {} · {}", f.day, shops::clock(f.hour), f.summary())).refused(no),
-        Err(Bad::Missing) => row.note("Empty").refused(if load { Some("Empty") } else { no }),
+        Ok(f) => row.note(format!("Day {} {} · {}", f.day + 1, shops::clock(f.hour), f.summary())).refused(no),
+        // Nothing is lost there, so nothing is asked.
+        Err(Bad::Missing) => Row { label: format!("{} (empty)", row.label), ..row.easy() }.refused(if load { Some("Empty") } else { no }),
         Err(Bad::OtherVersion) => row.note("From another version").refused(if load { Some("From another version") } else { no }),
         Err(Bad::Broken(_)) => row.note("Cannot be read").refused(if load { Some("Cannot be loaded") } else { no }),
     }

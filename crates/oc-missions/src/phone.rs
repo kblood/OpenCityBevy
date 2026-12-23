@@ -370,11 +370,11 @@ impl Facts<'_> {
             rows.push(Row::new("End the work", Act::Do(Order::StopWork)).right(name.clone()));
         }
         let new = inbox.unread();
-        rows.push(Row::new("Contacts", Act::Open(Page::Contacts)).right(self.open().len().to_string()));
+        rows.push(Row::new("Contacts", Act::Open(Page::Contacts)).right(how_many(self.open().len())));
         rows.push(Row::new("Jobs", Act::Open(Page::Work)));
         rows.push(Row::new("Messages", Act::Open(Page::Messages)).right(if new > 0 { format!("{new} new") } else { String::new() }));
         rows.push(if self.cab_called {
-            Row::new("Send the cab away", Act::Do(Order::SendCabAway))
+            Row::new("Send the taxi away", Act::Do(Order::SendCabAway))
         } else {
             Row::new("Call a taxi", Act::Open(Page::Cab))
         });
@@ -618,12 +618,21 @@ impl Phone {
             Page::Cars => format!("{VALET} - bring me"),
         };
         let note = match (&self.question, self.refused.is_empty(), rows.get(chosen)) {
-            (Some((ask, _)), ..) => format!("{ask} Accept or back."),
+            (Some((ask, _)), ..) => format!("{ask} {{accept}}: yes  {{cancel}}: no"),
             (None, false, _) => self.refused.clone(),
             (None, true, Some(row)) => row.note.clone(),
             (None, true, None) => "Nothing here.".into(),
         };
         Screen { title, rows: rows.into_iter().map(|r| (r.text, r.right, r.why.is_some())).collect(), chosen, note }
+    }
+}
+
+/// How many missions wait with the contacts; the bare number would be that of the contacts.
+fn how_many(open: usize) -> String {
+    match open {
+        0 => String::new(),
+        1 => "1 mission".into(),
+        n => format!("{n} missions"),
     }
 }
 

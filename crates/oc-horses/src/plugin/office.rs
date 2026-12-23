@@ -10,7 +10,7 @@ use crate::{
 use moves::REACH;
 
 pub(super) const KEEPER_NAME: &str = "Dot";
-const TITLE: &str = "THE LOOSE REIN";
+const TITLE: &str = "The Loose Rein";
 /// Whose prompt is shown where several have one: cars use 20 and go first, as they do for the key.
 const RANK: u8 = 19;
 /// A frightened horse is more urgent than what is near it.

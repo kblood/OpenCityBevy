@@ -21,7 +21,7 @@ The main desktop game is [OpenCityUnity](https://github.com/kblood/OpenCityUnity
 | F11 | | borderless fullscreen |
 | Backspace | | hide a tip |
 | N | X + right stick click | on to noon, dusk or midnight |
-| U | X + Start | back to the nearest street, when stuck |
+| U | X + Start; in the air down | back to the nearest street, when stuck |
 
 On foot:
 

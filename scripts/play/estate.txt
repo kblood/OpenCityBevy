@@ -144,7 +144,8 @@ reads 3 Slot 1
 shot 16-slots
 choose slot 1
 wait 0.3
-shot 17-slot-sure
+shot 17-slot-chosen
+# Only a slot that is full asks, and wants this.
 tap enter
 reads 4 Game saved
 shot 18-saved

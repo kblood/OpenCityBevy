@@ -52,6 +52,12 @@ fn press(app: &mut App, key: KeyCode) {
     change(app, |k| k.press(key));
 }
 
+/// Down and up again.
+fn strike(app: &mut App, key: KeyCode) {
+    press(app, key);
+    change(app, |k| k.release(key));
+}
+
 fn screen(app: &App) -> &Screen {
     app.world().resource::<Hud>().screen.as_ref().unwrap()
 }
@@ -185,11 +191,33 @@ fn another_systems_menu_gets_menu_keys_and_is_drawn() {
 
 #[test]
 fn a_menu_that_wants_an_answer_offers_no_way_back() {
-    let hint = |owner: &str| {
+    let hint = |owner: &str, side| {
         let menu = Menu { owner: owner.into(), ..Default::default() };
-        their_sheet(&menu, None, &MenuPicture::default(), &Mirror::default(), &Bindings::default(), Side::Pad).hint
+        their_sheet(&menu, None, &MenuPicture::default(), &Mirror::default(), &Bindings::default(), side).hint
     };
-    assert_eq!((hint("shop").as_str(), hint(Menu::MUST_CHOOSE).as_str()), ("A: choose  B: back", "A: choose"));
+    assert_eq!((hint("shop", Side::Pad).as_str(), hint(Menu::MUST_CHOOSE, Side::Pad).as_str()), ("A: choose  B: back", "A: choose"));
+    assert_eq!(
+        (hint("shop", Side::Keys).as_str(), hint(Menu::MUST_CHOOSE, Side::Keys).as_str()),
+        ("Enter: choose  Esc: back", "Enter: choose")
+    );
+}
+
+#[test]
+fn menus_of_others_name_the_keys_and_write_money_alike() {
+    let row = |right: &str| MenuRow { text: "A bow".into(), right: right.into(), greyed: false };
+    let menu = Menu {
+        owner: "lodge".into(),
+        rows: vec![row("$1150"), row("+$62"), row("On your map")],
+        note: "Call it off? {accept}: yes  {cancel}: no. It cost $20500.".into(),
+        ..Default::default()
+    };
+    let sheet = |side| their_sheet(&menu, None, &MenuPicture::default(), &Mirror::default(), &Bindings::default(), side);
+    assert_eq!(sheet(Side::Keys).note, "Call it off? Enter: yes  Esc: no. It cost $20,500.");
+    assert!(sheet(Side::Pad).note.starts_with("Call it off? A: yes  B: no."));
+    assert_eq!(sheet(Side::Pad).rows.iter().map(|r| r.right.clone()).collect::<Vec<_>>(), ["$1,150", "+$62", "On your map"]);
+    for (from, to) in [("$1,150 and $999", "$1,150 and $999"), ("$1234567", "$1,234,567"), ("9000 m, $1.62", "9000 m, $1.62"), ("$", "$")] {
+        assert_eq!(commas(from), to);
+    }
 }
 
 #[test]
@@ -351,6 +379,66 @@ fn a_pad_alone_works_the_map() {
     tap(&mut app, pad, GamepadButton::East);
     assert!(matches!(screen(&app), Screen::Play(_)));
     assert_eq!(app.world().resource::<Pressed>().focus, Focus::Game);
+}
+
+#[test]
+fn the_list_leads_from_one_mark_of_a_kind_to_the_next() {
+    let mut app = app();
+    let blip = |x: f32, icon| Blip { at: Vec3::new(x, 0.0, 0.0), icon, far: false };
+    let blips = [
+        ("economy/market", blip(4.0, BlipIcon::Shop)),
+        ("economy/car/7", blip(-9.0, BlipIcon::Car)),
+        ("water.boat", blip(8.0, BlipIcon::Car)),
+        ("economy/armory", blip(-3.0, BlipIcon::Shop)),
+    ];
+    app.insert_resource(Blips(blips.map(|(key, blip)| (key.to_owned(), blip)).into_iter().collect()));
+    let names = [("economy/market", "Corner Market"), ("water.boat", "Your boat")].map(|(key, name)| (key.to_owned(), name.to_owned()));
+    app.insert_resource(MapNames(names.into_iter().collect()));
+    // The made-up city is small, and the map keeps to it.
+    app.world_mut().resource_mut::<Hud>().city.reach = (Vec2::splat(-50.0), Vec2::splat(50.0));
+    let looks = |app: &App| {
+        let Screen::Map(map) = screen(app) else { panic!("no map") };
+        (map.view.centre.x.round() as i32, map.status.split("  -  ").next().unwrap_or_default().to_owned())
+    };
+    strike(&mut app, KeyCode::KeyM);
+    strike(&mut app, KeyCode::Period);
+    assert_eq!(looks(&app), (-3, "Shop".to_owned()), "the nearest of all, and nobody has named it");
+    strike(&mut app, KeyCode::Period);
+    assert_eq!(looks(&app), (4, "Corner Market".to_owned()));
+    // The second row of the list is that of the cars.
+    strike(&mut app, KeyCode::Tab);
+    strike(&mut app, KeyCode::ArrowDown);
+    for expected in [(8, "Your boat"), (-9, "Your car"), (8, "Your boat")] {
+        strike(&mut app, KeyCode::Period);
+        assert_eq!(looks(&app), (expected.0, expected.1.to_owned()));
+    }
+    strike(&mut app, KeyCode::Comma);
+    assert_eq!(looks(&app).0, -9);
+    // Escape leaves the list first and then the map.
+    strike(&mut app, KeyCode::Escape);
+    assert!(matches!(screen(&app), Screen::Map(map) if map.focus.is_none()));
+    strike(&mut app, KeyCode::Escape);
+    assert!(matches!(screen(&app), Screen::Play(_)));
+}
+
+#[test]
+fn the_keys_under_the_map_have_room_on_the_smallest_picture() {
+    let mut app = app();
+    app.world_mut().resource_mut::<HudPicture>().size = UVec2::new(320, 180);
+    let pad = app.world_mut().spawn(Gamepad::default()).id();
+    let hint = |app: &App| {
+        let Screen::Map(map) = screen(app) else { panic!("no map") };
+        assert!(crate::canvas::width(&map.hint) <= 320 - 8, "{}", map.hint);
+        map.hint.clone()
+    };
+    strike(&mut app, KeyCode::KeyM);
+    assert!(hint(&app).ends_with("Esc: back") && hint(&app).contains(": next"));
+    strike(&mut app, KeyCode::Tab);
+    assert!(hint(&app).contains(": next"));
+    tap(&mut app, pad, GamepadButton::East);
+    assert!(hint(&app).ends_with("B: back"));
+    tap(&mut app, pad, GamepadButton::North);
+    assert!(hint(&app).contains("RB: next"));
 }
 
 #[test]

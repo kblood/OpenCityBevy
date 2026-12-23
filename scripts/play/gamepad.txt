@@ -88,8 +88,9 @@ button south
 button rb
 button south
 wait 0.3
+# It asks first.
 button up 2
-button south
+button south 2
 wait 0.3
 shot gamepad-12-all-back
 bound enter Y

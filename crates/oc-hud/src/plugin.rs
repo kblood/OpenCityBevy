@@ -74,6 +74,7 @@ impl Plugin for HudPlugin {
             .init_resource::<Chart>()
             .init_resource::<MapLines>()
             .init_resource::<MapGrounds>()
+            .init_resource::<MapNames>()
             .init_resource::<Mirror>()
             .init_resource::<MenuPicture>()
             .init_resource::<Finder>()
@@ -163,6 +164,8 @@ struct Hud {
     latches: Latches,
     repeat: Repeat,
     cursor: Option<(i32, i32)>,
+    /// Where the mouse lay when the map was last moved without it. Until it moves, the cross in the middle points.
+    laid: Option<(i32, i32)>,
     /// Where the mouse went down on the map, and whether it moved since.
     drag: Option<((i32, i32), bool)>,
 
@@ -824,9 +827,21 @@ fn steer_map(
     let keys = if in_list { Vec2::ZERO } else { Vec2::new(axis("more", "less"), axis("down", "up")) };
     let stick = hud.devices.turn * Vec2::new(1.0, -1.0);
     map.pan((keys + stick).clamp_length_max(1.0) * PAN * dt);
-    // From mark to mark, the nearest to the player first.
-    if did.now("mark-before") || did.now("mark-after") {
+    let steps = did.now("mark-before") || did.now("mark-after");
+    if steps || keys + stick != Vec2::ZERO {
+        hud.laid = cursor;
+    }
+    // From mark to mark, the nearest to the player first; in the list only those of the kind that is picked.
+    if steps {
         let reach = hud.city.reach;
+        let picked = hud.pages.legend.and_then(|row| kinds.get(row)).map(|k| k.icon);
+        let spot = |at: Vec2, icon| Mark { at, icon, far: false };
+        match picked {
+            Some(Icon::Marker) => spots = hud.gps.marker.iter().map(|at| spot(*at, Icon::Marker)).collect(),
+            Some(Icon::Pad) => spots = hud.city.pads.iter().map(|at| spot(*at, Icon::Pad)).collect(),
+            Some(icon) => spots.retain(|m| m.icon == icon),
+            None => {}
+        }
         spots.sort_by(|a, b| a.at.distance_squared(here).total_cmp(&b.at.distance_squared(here)));
         let places: Vec<Vec2> = spots.iter().map(|m| m.at.clamp(reach.0, reach.1)).collect();
         let now = places.iter().position(|p| p.distance(map.centre) < 1.0);
@@ -911,18 +926,36 @@ fn kinds(blips: Option<&Blips>, lines: &MapLines, city: &CityMap, settings: &Set
     ICONS.iter().filter(|(i, _)| there(*i) || !shown(*i)).map(|(i, _)| Kind { icon: *i, shown: shown(*i) }).collect()
 }
 
-/// Another system's menu. A pad player is told the buttons; the keys are the same as everywhere.
+/// Another system's menu, with the keys or buttons for it.
 fn their_sheet(menu: &Menu, wallet: Option<&Wallet>, picture: &MenuPicture, mirror: &Mirror, bindings: &Bindings, side: Side) -> Sheet {
     let mut sheet = menu_sheet(menu, wallet, picture, mirror);
-    if side == Side::Pad {
-        let leave = if menu.owner == Menu::MUST_CHOOSE { "" } else { "  {cancel}: back" };
-        sheet.hint = bindings.say(&format!("{{accept}}: choose{leave}"), side);
-    }
+    let leave = if menu.owner == Menu::MUST_CHOOSE { "" } else { "  {cancel}: back" };
+    sheet.hint = bindings.say(&format!("{{accept}}: choose{leave}"), side);
+    sheet.note = commas(&bindings.say(&sheet.note, side));
     sheet
 }
 
+/// `$1150` as `$1,150`, as the player's own money stands above it. Not every system writes it like that.
+fn commas(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 2);
+    let mut rest = text;
+    while let Some(at) = rest.find('$') {
+        let (before, after) = rest.split_at(at + 1);
+        let digits = after.bytes().take_while(u8::is_ascii_digit).count();
+        out += before;
+        for (i, digit) in after[..digits].chars().enumerate() {
+            if i > 0 && (digits - i).is_multiple_of(3) {
+                out.push(',');
+            }
+            out.push(digit);
+        }
+        rest = &after[digits..];
+    }
+    out + rest
+}
+
 fn menu_sheet(menu: &Menu, wallet: Option<&Wallet>, picture: &MenuPicture, mirror: &Mirror) -> Sheet {
-    let row = |r: &MenuRow| Row { text: r.text.clone(), right: r.right.clone(), greyed: r.greyed, ..Default::default() };
+    let row = |r: &MenuRow| Row { text: r.text.clone(), right: commas(&r.right), greyed: r.greyed, ..Default::default() };
     Sheet {
         title: menu.title.clone(),
         cash: wallet.map_or(String::new(), |w| dollars(w.cash)),
@@ -1107,6 +1140,7 @@ struct Around<'w, 's> {
     looks_out: Res<'w, LooksOut>,
     lines: Res<'w, MapLines>,
     grounds: Res<'w, MapGrounds>,
+    names: Res<'w, MapNames>,
     wheel: Res<'w, Wheel>,
     scope: Res<'w, Scope>,
     picture: Res<'w, MenuPicture>,
@@ -1370,13 +1404,20 @@ fn route_ink(gps: &Gps) -> crate::canvas::Ink {
     if gps.to_marker() { ROUTE_MARKER } else { ROUTE_GOAL }
 }
 
+/// What the player is told of a mark: its own name, or else its kind.
+fn name_of<'a>(m: &Mark, blips: Option<&Blips>, names: &'a MapNames) -> &'a str {
+    let same = |b: &Blip| flat(b.at) == m.at && icon_of(b.icon) == m.icon;
+    let mut there = blips.iter().flat_map(|b| &b.0).filter(|(_, b)| same(b));
+    there.find_map(|(key, _)| names.0.get(key)).map_or(m.icon.name(), String::as_str)
+}
+
 fn map_shown(hud: &Hud, game: &Around, settings: &Settings, bindings: &Bindings, side: Side) -> MapShown {
     let body = game.player.single().map_or(Body::default(), |p| *p.0);
     let place = hud.city.district(hud.pages.map.centre).map_or("", |d| d.name());
     let to = hud.gps.describe();
     let hint = match (side, hud.pages.legend) {
-        (_, Some(_)) => "{accept}: show, hide  {clear}: show all  {cancel}: back",
-        (Side::Keys, _) => "Click: mark  Wheel: zoom  {legend}: list  {map}: back",
+        (_, Some(_)) => "{accept}: show, hide  {mark-after}: next  {clear}: show all  {cancel}: back",
+        (Side::Keys, _) => "Click: mark  Wheel: zoom  {legend}: list  {mark-after}: next  {cancel}: back",
         (Side::Pad, _) => "{accept}: mark  {legend}: list  {zoom-out} {zoom-in}: zoom  {mark-before} {mark-after}: next  {cancel}: back",
     };
     let marks = marks(hud, game.blips.as_deref(), settings);
@@ -1386,10 +1427,10 @@ fn map_shown(hud: &Hud, game: &Around, settings: &Settings, bindings: &Bindings,
     // What the mouse or the cross is on.
     let (w, h) = (hud.canvas.width as i32, hud.canvas.height as i32);
     let on_map = |at: &(i32, i32)| crate::pages::map_places(w, h).0.holds(at.0, at.1);
-    let dot = hud.cursor.filter(|_| side == Side::Keys).filter(on_map).unwrap_or(MapView::middle(w, h));
+    let dot = hud.cursor.filter(|at| side == Side::Keys && hud.laid != Some(*at)).filter(on_map).unwrap_or(MapView::middle(w, h));
     let map = &hud.pages.map;
     let thing = match map.mark_at(&marks, dot, w, h) {
-        Some(m) => m.icon.name(),
+        Some(m) => name_of(m, game.blips.as_deref(), &game.names),
         None => map.line_at(&lines, dot, w, h).map_or_else(|| ground_at(&game.grounds, map.world(dot, w, h)), |l| l.name.as_str()),
     };
     let status = [thing, place, &to].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("  -  ");

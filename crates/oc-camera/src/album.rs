@@ -40,7 +40,7 @@ impl Note {
     /// `Day 3, 14:20`.
     pub fn when(&self) -> String {
         let minutes = (self.hour.rem_euclid(24.0) * 60.0) as u32;
-        format!("Day {}, {:02}:{:02}", self.day, minutes / 60, minutes % 60)
+        format!("Day {}, {:02}:{:02}", self.day + 1, minutes / 60, minutes % 60)
     }
 }
 
@@ -229,7 +229,7 @@ mod tests {
 
     #[test]
     fn a_note_reads_well_and_repeats_are_counted() {
-        assert_eq!((note(3).when().as_str(), note(3).name()), ("Day 3, 14:20", "A car"));
+        assert_eq!((note(3).when().as_str(), note(3).name()), ("Day 4, 14:20", "A car"));
         let mut album = Album::default();
         for _ in 0..3 {
             let n = album.add(Snap::new(2, 2), note(1)).0;

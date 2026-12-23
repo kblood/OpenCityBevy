@@ -398,7 +398,7 @@ fn counter(hunting: &mut Hunting, desk: &mut Desk, s: &See, health: f32, pressed
     }
     let note = rows[desk.chosen].note.clone();
     let rows = rows.into_iter().map(|l| MenuRow { text: l.text, right: l.right, greyed: l.greyed }).collect();
-    **menu = Menu { owner: US.into(), title: "HUNTERS' LODGE".into(), rows, chosen: desk.chosen, note };
+    **menu = Menu { owner: US.into(), title: "Hunters' Lodge".into(), rows, chosen: desk.chosen, note };
 }
 
 /// Whoever drags a deer is slow, and has no hand free.
