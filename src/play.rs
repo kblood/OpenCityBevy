@@ -17,7 +17,7 @@
 //! - `drive x z [speed] [through] [s at most]`, `steal parked|driven|model [n]`, `out`, `dive`
 //! - `meet [s]`: up to the nearest person in the street, until E would speak to them; `hitch [s]`: asks drivers who stand for a
 //!   ride until one takes the player along
-//! - `fight role n seconds`, `fire seconds [left|right|ahead]`
+//! - `fight role n seconds [marked]` (only those whom the map marks as enemies), `fire seconds [left|right|ahead]`
 //! - `near model metres [parked|driven]`: sets the player down with a look at the nearest of these vehicles (`army_heli`, `roadblock` and `soldier` too,
 //!   `police:model` only if it is theirs, and `rescue:model` only if it was sent to help), `gaze model
 //!   seconds`: keeps looking at it, `flee metres`: sets the player down that far off or further, under a roof
@@ -1696,7 +1696,9 @@ fn act(
                 if play.target.take().is_some() {
                     play.part += 1.0;
                 }
-                let near = w.people.iter().filter(|p| p.role == wanted && !p.dead && p.seated.is_none());
+                let foes = || w.blips.0.values().filter(|b| b.icon == BlipIcon::Enemy);
+                let marked = |p: &&Man| word(4) != "marked" || foes().any(|b| flat(b.at).distance(flat(p.at)) < 1.5);
+                let near = w.people.iter().filter(|p| p.role == wanted && !p.dead && p.seated.is_none()).filter(marked);
                 play.target = near.min_by(|a, b| a.at.distance(w.me.at).total_cmp(&b.at.distance(w.me.at))).map(|p| p.id);
             }
             if let Some(who) = play.target {

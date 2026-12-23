@@ -1,0 +1,38 @@
+# What the Nephew Owes on foot: down the quay, two brothers with sticks, and what a young man owes.
+wait 2
+tap backspace 3
+weather clear
+hour 15
+guard
+mission what-the-nephew-owes
+wait 2
+shot nephew-start
+tap e
+reach 6 find rollo
+run 605.3 121 30
+run 605 150 20
+run 606.8 200 20
+run 602 298 40
+run 590.5 300.4 20
+wait 1
+shot nephew-rollo
+tap e
+reach 10 keep the brothers
+fight story 2 50 marked
+shot nephew-brothers
+state
+reach 30 barnaby has arrived
+walk 598 295 25
+wait 1
+shot nephew-barnaby
+tap e
+until menu 30
+shot nephew-choice
+choose his hands
+reach 8 see how rollo
+wait 1
+tap e
+won 35
+wait 3
+shot nephew-paid
+state

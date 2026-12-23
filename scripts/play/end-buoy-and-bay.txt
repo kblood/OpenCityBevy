@@ -1,0 +1,77 @@
+# Two of Juno's at the beach. Buoy, Oh Buoy: a race on jet skis for four buoys, against somebody who starts before the start.
+wait 2
+tap backspace 3
+weather clear
+hour 11
+guard
+mission buoy-oh-buoy
+wait 2
+shot buoy-start
+tap e
+reach 6 juno's jet ski
+run 600 -230 15
+run 606 -246 15
+run 628 -246 15
+run 648 -248 15
+board gannet_jetski 50
+reach 6 ride to the start
+sail 690 -310 7
+reach 6 four buoys
+sail 720 -340 6
+sail 790 -300 6
+sail 850 -360 6
+sail 920 -300 6
+shot buoy-last
+reach 6 back to the beach
+sail 700 -291 10
+sail 676 -290 6 stop
+reach 10 hear what kit
+state
+out
+swim 648 0 -290 4 40
+swim 616 0 -291 4 40
+run 600 -294.5 20
+wait 1
+shot buoy-kit
+tap e
+won 35
+wait 4
+shot buoy-paid
+state
+# Whose Bay: three pictures along the promenade, and who is to have the bay.
+mission whose-bay
+wait 2
+shot bay-start
+tap e
+reach 6 photograph the jet skis
+run 600 -230 15
+run 612 -243 15
+face 660 -1.8 -244 5
+shot bay-skis
+reach 6 ask mr pim
+run 604 -262 20
+run 598 -274 20
+wait 1
+tap e
+reach 6 price list
+run 598 -299 20
+face 600 1.4 -311 5
+shot bay-price-list
+reach 6 talk to kit
+run 597 -306 15
+run 595.5 -320.5 15
+wait 1
+shot bay-kit
+tap e
+until menu 30
+shot bay-choice
+choose the swimmers
+reach 8 tell juno
+run 597 -306 15
+run 597 -246 30
+wait 1
+tap e
+won 35
+wait 3
+shot bay-paid
+state

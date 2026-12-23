@@ -40,7 +40,7 @@
       "says": [
         "Skipper: Is that you with the light?",
         "Remy: That's the keeper. I only drive.",
-        "Skipper: There's a keeper? Since when is there a keeper?",
+        "Skipper: There's a keeper? Since when is there a keeper in the harbour?",
         "Skipper: Four of us on board, tell him. The youngest has been singing. Tell him to hurry."
       ] },
     { "goal": "deliver", "car": "rib", "to": [659.0, 66.0], "radius": 10.0, "text": "Bring the boat back to the pontoon.",
@@ -57,9 +57,9 @@
     { "goal": "choice", "ask": "The harbour office", "text": "Decide who learns of the light.",
       "picks": [
         { "text": "Tell them his name", "tag": "office", "note": "A reward, a post, and a cap. And rules.", "pays": 220,
-          "news": { "quiet-hours": "Port Wren has a lighthouse keeper again. He called to say that he may not call any more. Rules." } },
+          "news": { "quiet-hours": "The harbour has a lighthouse keeper again. He called to say that he may not call any more. Rules." } },
         { "text": "Tell them nothing", "tag": "secret", "note": "No reward. Nobody signs for the light, and nobody can turn it off.",
-          "news": { "quiet-hours": "The lighthouse keeper called. There is no lighthouse, he says. Look out of the window, he says." } }
+          "news": { "quiet-hours": "The lighthouse keeper called. He has no lighthouse, he says. Look out of the window, he says." } }
       ] },
     { "goal": "talk", "when": "office", "with": ["halvard"], "radius": 9.0, "text": "Tell Halvard.",
       "lines": [
