@@ -672,8 +672,10 @@ Measured on BigMig at 640x480, low:
 - **The first pictures.** The "first two pictures, 3 s each" were mostly a wrong count: it took in the steps that place everybody while the loading picture still stands.
   Now three such steps run instead of five, and the count starts at the first real picture. Boxes that join the city later (`World::add`) no longer sort all 128,000 anew.
 - **By hand.** With a pad on BigMig: 155 s of driving in one go, steering and backing out, up to 69 km/h. The red button strikes on foot and brakes in the car, for
-  example 56, 40, 23 km/h a second apart. Two pictures of it on BigMig: [driving](shots/bigmig/by-hand-1.png), [a junction](shots/bigmig/by-hand-2.png). 17 of 20 presses on foot struck. The three others all came in one start before the stick was first moved. The likely cause is that
-  `lowlevel.library` can take a joystick for a mouse until then, and the game ignored mice there; it now takes their two buttons.
+  example 56, 40, 23 km/h a second apart. Two pictures of it on BigMig: [driving](shots/bigmig/by-hand-1.png), [a junction](shots/bigmig/by-hand-2.png). 17 of 20 presses on foot struck.
+  The lost ones have two causes. After the machine is switched on, `lowlevel.library` calls a joystick "unknown" until the stick is first moved, and the game ignored
+  the port until then: 0 of 12 presses, on every fresh start. The library's button bits are right all along, so the game now takes the two buttons at once. And a tap
+  shorter than a slow picture could fall between two readings; the port is now read seven times a turn instead of once.
 - **`--tell`** writes into `steps.txt` what the player does, and `--type` also moves a joystick: `142:jul*4` is up and to the left for four turns from turn 142.
 - **Seen, not repaired.** With the player's car on a crossing the cross traffic can jam for a minute or more. This branch is older than the traffic's repairs for that in train 11.
   The slowest step is now `oc_people`'s `think`, 250 to 270 ms when many people take fright at once.

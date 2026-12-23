@@ -140,6 +140,9 @@ pub struct Hands {
     /// What is in the joystick port, as last told.
     #[cfg(target_os = "amigaos")]
     kind: u32,
+    /// Its buttons that `peek` saw since the last turn.
+    #[cfg(target_os = "amigaos")]
+    seen: u32,
 }
 impl Hands {
     /// `10:44,20:11*25,50:b0,60:m300/0`: at turn 10 Return, from turn 20 on W for 25 turns, then the left button, then the mouse
@@ -186,6 +189,14 @@ impl Hands {
     }
 }
 
+/// Runs several times in a turn: a short press between two turns would be lost otherwise.
+#[cfg(target_os = "amigaos")]
+pub fn peek(mut hands: ResMut<Hands>, picture: Res<crate::draw::Picture>) {
+    if let Some(stage) = picture.stage() {
+        hands.seen |= stage.stick().0 & 0x00FE_0000;
+    }
+}
+
 pub fn hands(
     mut hands: ResMut<Hands>,
     #[cfg(target_os = "amigaos")] (picture, progress): (Res<crate::draw::Picture>, Res<crate::progress::Progress>),
@@ -205,6 +216,7 @@ pub fn hands(
         all.extend(crate::card::events(stage));
         let kind;
         (state, kind) = stage.stick();
+        state |= std::mem::take(&mut hands.seen);
         if kind != hands.kind {
             hands.kind = kind;
             progress

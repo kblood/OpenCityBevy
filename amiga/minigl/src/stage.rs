@@ -400,15 +400,16 @@ impl Stage {
     }
 
     /// The joystick or pad in the second port, as `ReadJoyPort` tells it: right 0, left 1, down 2, up 3, buttons from bit 17 on,
-    /// the button of a joystick 22. 0 if there is none. And what the library takes it for: 1 a pad, 2 a mouse, 3 a joystick.
+    /// the button of a joystick 22. 0 if there is none. And what the library takes it for: 1 a pad, 2 a mouse, 3 a joystick, 4 unknown.
     pub fn stick(&self) -> (u32, u32) {
         let Some(library) = &self.sticks else { return (0, 0) };
         let state = unsafe { read_port(1, library.0) };
         let kind = state >> 28;
-        // It can take a joystick for a mouse until the stick is moved. The buttons are right, but the lower bits count dots then.
+        // After the machine is switched on a joystick is unknown until the stick is first moved. The two buttons are right all along.
+        // For a mouse the lower bits count dots.
         let known = match kind {
             1 | 3 => 0x00FF_FFFF,
-            2 => 0x00C0_0000,
+            2 | 4 => 0x00C0_0000,
             _ => 0,
         };
         (state & known, kind)

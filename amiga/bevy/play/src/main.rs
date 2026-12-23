@@ -145,6 +145,11 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     };
     app.insert_resource(typed).add_systems(First, hands::hands.before(bevy::ecs::message::message_update_system));
+    #[cfg(target_os = "amigaos")]
+    app.add_systems(PreUpdate, hands::peek)
+        .add_systems(Update, (hands::peek.after(Phase::Think).before(Phase::Move), hands::peek.after(Phase::Move).before(Phase::Show)))
+        .add_systems(PostUpdate, hands::peek)
+        .add_systems(Last, (hands::peek.before(draw::draw), hands::peek.after(draw::draw)));
     if low {
         app.insert_resource(MostDriving(10)).insert_resource(MostParked(30)).insert_resource(MostPeople(32.0));
         if between {
