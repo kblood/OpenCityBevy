@@ -2,10 +2,11 @@ use crate::{
     change_detection::Tick,
     component::ComponentId,
     message::{Message, MessageId, Messages, WriteBatchIds},
-    system::{ResMut, SystemAccess, SystemMeta, SystemParam, SystemParamValidationError, Watched},
+    system::{Plan, ResMut, SystemAccess, SystemMeta, SystemParam, SystemParamValidationError, Watched},
     world::{unsafe_world_cell::UnsafeWorldCell, World},
 };
 use bevy_utils::prelude::DebugName;
+use core::mem::offset_of;
 
 /// Writes [`Message`]s of type `T`.
 ///
@@ -85,6 +86,14 @@ unsafe impl<M: Message> SystemParam for MessageWriter<'_, M> {
     /// Whether somebody else writes makes no difference to a system that only writes, but its own words must be seen.
     fn watch(&id: &Self::State, watched: &mut Watched) {
         watched.words(id);
+    }
+
+    fn plan<'w, 's>(plan: &mut Plan, state: usize, item: usize) {
+        plan.write(
+            || super::no_messages(DebugName::type_name::<Self>()),
+            state,
+            item + offset_of!(Self, messages),
+        );
     }
 
     #[inline]

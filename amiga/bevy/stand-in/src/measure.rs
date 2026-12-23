@@ -17,18 +17,38 @@ struct Counted;
 static HELD: AtomicUsize = AtomicUsize::new(0);
 static MOST: AtomicUsize = AtomicUsize::new(0);
 static CALLS: AtomicUsize = AtomicUsize::new(0);
+/// More or, with a `size` below zero, less. Gives what it is then. An Amiga has one processor and pays dearly for an exchange that cannot
+/// be interrupted; there a number gets lost if two threads count in the same moment, and these are only for telling.
+#[inline(always)]
+fn count(what: &AtomicUsize, size: isize) -> usize {
+    if cfg!(target_arch = "m68k") {
+        let now = what.load(Relaxed).wrapping_add_signed(size);
+        what.store(now, Relaxed);
+        return now;
+    }
+    what.fetch_add(size as usize, Relaxed).wrapping_add_signed(size)
+}
+#[inline(always)]
+fn hold(size: isize) {
+    let now = count(&HELD, size);
+    if now > MOST.load(Relaxed) {
+        MOST.fetch_max(now, Relaxed);
+    }
+}
 impl Counted {
+    #[inline(always)]
     fn add(p: *mut u8, size: usize) {
-        MOST.fetch_max(HELD.fetch_add(size, Relaxed) + size, Relaxed);
-        CALLS.fetch_add(1, Relaxed);
+        hold(size as isize);
+        count(&CALLS, 1);
         #[cfg(feature = "spans")]
         crate::heap::add(size);
         #[cfg(all(feature = "spans", windows, target_arch = "x86_64"))]
         crate::holders::add(p, size);
         let _ = p;
     }
+    #[inline(always)]
     fn gone(p: *mut u8, size: usize) {
-        HELD.fetch_sub(size, Relaxed);
+        count(&HELD, -(size as isize));
         #[cfg(feature = "spans")]
         crate::heap::gone(size);
         #[cfg(all(feature = "spans", windows, target_arch = "x86_64"))]
@@ -36,22 +56,27 @@ impl Counted {
         let _ = p;
     }
 }
+// Never inlined: they would stand at each of the 60,000 places in the game that take memory or give it back, 2 MB of code.
 unsafe impl GlobalAlloc for Counted {
+    #[inline(never)]
     unsafe fn alloc(&self, l: Layout) -> *mut u8 {
         let p = unsafe { System.alloc(l) };
         Self::add(p, l.size());
         p
     }
+    #[inline(never)]
     unsafe fn alloc_zeroed(&self, l: Layout) -> *mut u8 {
         let p = unsafe { System.alloc_zeroed(l) };
         Self::add(p, l.size());
         p
     }
+    #[inline(never)]
     unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
         Self::gone(p, l.size());
         unsafe { System.dealloc(p, l) }
     }
     /// The system's own may leave the block where it is.
+    #[inline(never)]
     unsafe fn realloc(&self, p: *mut u8, l: Layout, new: usize) -> *mut u8 {
         // Counted as if both were there for a moment, which is so when the block moves.
         #[cfg(all(feature = "spans", windows, target_arch = "x86_64"))]
@@ -64,9 +89,9 @@ unsafe impl GlobalAlloc for Counted {
         crate::heap::moved(l.size(), new);
         #[cfg(all(feature = "spans", windows, target_arch = "x86_64"))]
         crate::holders::add(q, new);
-        MOST.fetch_max(HELD.fetch_add(new, Relaxed) + new, Relaxed);
-        HELD.fetch_sub(l.size(), Relaxed);
-        CALLS.fetch_add(1, Relaxed);
+        hold(new as isize);
+        count(&HELD, -(l.size() as isize));
+        count(&CALLS, 1);
         q
     }
 }

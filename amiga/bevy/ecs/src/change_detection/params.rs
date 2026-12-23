@@ -540,6 +540,8 @@ impl<'w> From<ContiguousComponentTicksMut<'w>> for ContiguousComponentTicksRef<'
 ///
 /// Use [`Option<Res<T>>`] instead if the resource might not always exist
 /// and you want to handle that case yourself.
+// CHANGED for the Amiga: the order of the fields is given, `plan.rs` writes them.
+#[repr(C)]
 pub struct Res<'w, T: ?Sized + Resource> {
     pub(crate) value: &'w T,
     pub(crate) ticks: ComponentTicksRef<'w>,
@@ -615,6 +617,8 @@ impl_debug!(Res<'w, T>, Resource);
 ///
 /// Use [`Option<ResMut<T>>`] instead if the resource might not always exist
 /// and you want to handle that case yourself.
+// CHANGED for the Amiga: the order of the fields is given, `plan.rs` writes them.
+#[repr(C)]
 pub struct ResMut<'w, T: ?Sized + Resource<Mutability = Mutable>> {
     pub(crate) value: &'w mut T,
     pub(crate) ticks: ComponentTicksMut<'w>,

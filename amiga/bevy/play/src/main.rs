@@ -158,6 +158,7 @@ fn main() -> ExitCode {
     // happens on the machine, or when another thread has loaded something for them.
     restless(&[
         "oc_amiga_play::",
+        "oc_camera::plugin::Desk",
         "oc_encounters::plugin::Street",
         "oc_hideouts::plugin::Gangs",
         "oc_hideouts::plugin::Walks",
@@ -169,6 +170,7 @@ fn main() -> ExitCode {
         "oc_traffic::wants::Signals",
         "oc_wardrobe::plugin::Wardrobe",
         "oc_wildlife::plugin::Wildlife",
+        "opencity_bevy::game::Loader",
     ]);
     if flag("--sleepless") {
         Sleep::No.choose();

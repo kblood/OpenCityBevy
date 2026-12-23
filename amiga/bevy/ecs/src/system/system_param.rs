@@ -37,7 +37,7 @@ use smallvec::SmallVec;
 use thiserror::Error;
 
 use super::Populated;
-use variadics_please::{all_tuples, all_tuples_enumerated};
+use variadics_please::all_tuples_enumerated;
 
 /// A parameter that can be used in a [`System`](super::System).
 ///
@@ -306,6 +306,19 @@ pub unsafe trait SystemParam: Sized {
     fn watch(_state: &Self::State, watched: &mut super::Watched) {
         watched.anything();
     }
+
+    /// CHANGED for the Amiga: says how the shared code is to fetch this. `state` and `item` are where its state lies in the system and
+    /// where it belongs among the parameters, in bytes. See `plan.rs`.
+    #[inline]
+    fn plan<'w, 's>(plan: &mut super::Plan, state: usize, item: usize) {
+        plan.other::<Self>(state, item);
+    }
+
+    /// As [`plan`](Self::plan) for an `Option` of this; false if there is no word for that.
+    #[inline]
+    fn plan_maybe(_plan: &mut super::Plan, _state: usize, _item: usize) -> bool {
+        false
+    }
 }
 
 /// A [`SystemParam`] that only reads a given [`World`].
@@ -344,6 +357,10 @@ unsafe impl<D: QueryData + 'static, F: QueryFilter + 'static> SystemParam for Qu
     ) {
         let component_access_set = system_access.require_shared_access::<Self>(system_meta);
         state.init_access(Some(system_meta.name()), component_access_set, world.into());
+    }
+
+    fn plan<'w, 's>(plan: &mut super::Plan, state: usize, item: usize) {
+        plan.query::<D, F>(state, item);
     }
 
     #[inline]
@@ -766,6 +783,15 @@ unsafe impl<'a, T: Resource> SystemParam for Res<'a, T> {
         }
     }
 
+    fn plan<'w, 's>(plan: &mut super::Plan, state: usize, item: usize) {
+        plan.read(|| no_resource(DebugName::type_name::<Self>()), state, item);
+    }
+
+    fn plan_maybe(plan: &mut super::Plan, state: usize, item: usize) -> bool {
+        plan.maybe_read(state, item);
+        true
+    }
+
     #[inline]
     unsafe fn get_param<'w, 's>(
         component_id: &'s mut Self::State,
@@ -829,6 +855,15 @@ unsafe impl<'a, T: Resource<Mutability = Mutable>> SystemParam for ResMut<'a, T>
             }
             panic!("error[B0002]: ResMut<{}> in system {} conflicts with a previous system parameter. Consider removing the duplicate access or using `Without<IsResource>` to create disjoint Queries or merging conflicting Queries into a `ParamSet`. See: https://bevy.org/learn/errors/b0002", DebugName::type_name::<T>(), system_meta.name);
         }
+    }
+
+    fn plan<'w, 's>(plan: &mut super::Plan, state: usize, item: usize) {
+        plan.write(|| no_resource(DebugName::type_name::<Self>()), state, item);
+    }
+
+    fn plan_maybe(plan: &mut super::Plan, state: usize, item: usize) -> bool {
+        plan.maybe_write(state, item);
+        true
     }
 
     #[inline]
@@ -1082,6 +1117,8 @@ unsafe impl<'w> SystemParam for DeferredWorld<'w> {
 /// # assert_is_system(reset_to_system(Config(10)));
 /// ```
 #[derive(Debug)]
+// CHANGED for the Amiga: `plan.rs` writes it.
+#[repr(transparent)]
 pub struct Local<'s, T: FromWorld + Send + 'static>(pub(crate) &'s mut T);
 
 // SAFETY: Local only accesses internal state
@@ -1142,6 +1179,10 @@ unsafe impl<'a, T: FromWorld + Send + 'static> SystemParam for Local<'a, T> {
         _system_access: &mut SystemAccess,
         _world: &mut World,
     ) {
+    }
+
+    fn plan<'w, 's>(plan: &mut super::Plan, state: usize, item: usize) {
+        plan.own(state, item);
     }
 
     #[inline]
@@ -1293,6 +1334,8 @@ pub trait SystemBuffer: FromWorld + Send + 'static {
 /// schedule.run(&mut world);
 /// assert_eq!(world.resource::<Alarm>().0, true);
 /// ```
+// CHANGED for the Amiga: `plan.rs` writes it.
+#[repr(transparent)]
 pub struct Deferred<'a, T: SystemBuffer>(pub(crate) &'a mut T);
 
 impl<'a, T: SystemBuffer> Deref for Deferred<'a, T> {
@@ -1346,6 +1389,10 @@ unsafe impl<T: SystemBuffer> SystemParam for Deferred<'_, T> {
 
     fn queue(state: &mut Self::State, system_meta: &SystemMeta, world: DeferredWorld) {
         state.get().queue(system_meta, world);
+    }
+
+    fn plan<'w, 's>(plan: &mut super::Plan, state: usize, item: usize) {
+        plan.own(state, item);
     }
 
     #[inline]
@@ -1597,6 +1644,10 @@ unsafe impl<'a> SystemParam for &'a Entities {
         system_access.require_shared_access::<Self>(system_meta);
     }
 
+    fn plan<'w, 's>(plan: &mut super::Plan, _state: usize, item: usize) {
+        plan.entities(item);
+    }
+
     #[inline]
     unsafe fn get_param<'w, 's>(
         _state: &'s mut Self::State,
@@ -1625,6 +1676,10 @@ unsafe impl<'a> SystemParam for &'a EntityAllocator {
         _world: &mut World,
     ) {
         system_access.require_shared_access::<Self>(system_meta);
+    }
+
+    fn plan<'w, 's>(plan: &mut super::Plan, _state: usize, item: usize) {
+        plan.allocator(item);
     }
 
     #[inline]
@@ -1741,6 +1796,12 @@ unsafe impl<T: SystemParam> SystemParam for Option<T> {
 
     fn watch(state: &Self::State, watched: &mut super::Watched) {
         T::watch(state, watched);
+    }
+
+    fn plan<'w, 's>(plan: &mut super::Plan, state: usize, item: usize) {
+        if !T::plan_maybe(plan, state, item) {
+            plan.other::<Self>(state, item);
+        }
     }
 
     fn init_access(
@@ -2124,7 +2185,7 @@ unsafe impl<T: SystemParam, const N: usize> SystemParam for SmallVec<[T; N]> {
 }
 
 macro_rules! impl_system_param_tuple {
-    ($(#[$meta:meta])* $($param: ident),*) => {
+    ($(#[$meta:meta])* $(($index: tt, $param: ident)),*) => {
         $(#[$meta])*
         // SAFETY: tuple consists only of ReadOnlySystemParams
         unsafe impl<$($param: ReadOnlySystemParam),*> ReadOnlySystemParam for ($($param,)*) {}
@@ -2159,6 +2220,14 @@ macro_rules! impl_system_param_tuple {
                 $($param::init_access($param, _system_meta, _system_access, _world);)*
             }
 
+
+            fn plan<'w, 's>(_plan: &mut super::Plan, _state: usize, _item: usize) {
+                $($param::plan(
+                    _plan,
+                    _state + core::mem::offset_of!(Self::State, $index),
+                    _item + core::mem::offset_of!(Self::Item<'static, 'static>, $index),
+                );)*
+            }
 
             fn watch(($($param,)*): &Self::State, watched: &mut super::Watched) {
                 $($param::watch($param, watched);)*
@@ -2205,7 +2274,7 @@ macro_rules! impl_system_param_tuple {
     };
 }
 
-all_tuples!(
+all_tuples_enumerated!(
     #[doc(fake_variadic)]
     impl_system_param_tuple,
     0,

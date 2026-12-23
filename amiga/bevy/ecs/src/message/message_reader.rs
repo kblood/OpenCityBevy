@@ -5,12 +5,13 @@ use crate::{
     component::ComponentId,
     message::{Message, MessageCursor, MessageIterator, MessageIteratorWithId, Messages},
     system::{
-        Local, ReadOnlySystemParam, Res, SystemAccess, SystemMeta, SystemParam, SystemParamValidationError, Watched,
+        Local, Plan, ReadOnlySystemParam, Res, SystemAccess, SystemMeta, SystemParam, SystemParamValidationError, Watched,
     },
     world::{unsafe_world_cell::UnsafeWorldCell, World},
 };
 use bevy_platform::cell::SyncCell;
 use bevy_utils::prelude::DebugName;
+use core::mem::offset_of;
 
 /// Reads [`Message`]s of type `T` in order and tracks which messages have already been read.
 ///
@@ -61,6 +62,15 @@ unsafe impl<M: Message> SystemParam for MessageReader<'_, '_, M> {
 
     fn watch(&(_, id): &Self::State, watched: &mut Watched) {
         watched.messages(id);
+    }
+
+    fn plan<'w, 's>(plan: &mut Plan, state: usize, item: usize) {
+        plan.own(state + offset_of!(Self::State, 0), item + offset_of!(Self, reader));
+        plan.read(
+            || super::no_messages(DebugName::type_name::<Self>()),
+            state + offset_of!(Self::State, 1),
+            item + offset_of!(Self, messages),
+        );
     }
 
     #[inline]

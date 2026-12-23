@@ -5,7 +5,9 @@ use crate::{
     prelude::FromWorld,
     schedule::{InternedSystemSet, SystemSet},
     system::{
-        check_system_change_tick, FromInput, ReadOnlySystemParam, System, SystemAccess, SystemIn,
+        check_system_change_tick,
+        plan::{enter, leave, Common},
+        FromInput, ReadOnlySystemParam, System, SystemAccess, SystemIn,
         SystemInput, SystemParam, SystemParamItem,
     },
     world::{unsafe_world_cell::UnsafeWorldCell, DeferredWorld, World, WorldId},
@@ -13,7 +15,7 @@ use crate::{
 
 use alloc::{borrow::Cow, vec, vec::Vec};
 use bevy_utils::prelude::DebugName;
-use core::marker::PhantomData;
+use core::{marker::PhantomData, mem::MaybeUninit};
 use variadics_please::all_tuples;
 
 #[cfg(feature = "trace")]
@@ -494,19 +496,17 @@ impl<Param: SystemParam> FromWorld for SystemState<Param> {
 ///
 /// The [`Clone`] implementation for [`FunctionSystem`] returns a new instance which
 /// is NOT initialized. The cloned system must also be `.initialized` before it can be run.
+// CHANGED for the Amiga: what does not depend on the function comes first, for the code that all share. See `plan.rs`.
+#[repr(C)]
 pub struct FunctionSystem<Marker, In, Out, F>
 where
     F: SystemParamFunction<Marker>,
 {
+    common: Common,
     func: F,
     #[cfg(feature = "hotpatching")]
     current_ptr: subsecond::HotFnPtr,
     state: Option<FunctionSystemState<F::Param>>,
-    system_meta: SystemMeta,
-    /// Used to take a different change ticking approach for exclusive systems;
-    /// external users should use [`SystemAccess::is_exclusive`] via
-    /// [`System::initialize`] instead.
-    is_exclusive: bool,
     // NOTE: PhantomData<fn()-> T> gives this safe Send/Sync impls
     marker: PhantomData<fn(In) -> (Marker, Out)>,
 }
@@ -529,15 +529,25 @@ where
 {
     #[inline]
     fn new(func: F, system_meta: SystemMeta, state: Option<FunctionSystemState<F::Param>>) -> Self {
-        Self {
+        let mut system = Self {
+            common: Common::new(system_meta),
             func,
             #[cfg(feature = "hotpatching")]
             current_ptr: subsecond::HotFn::current(<F as SystemParamFunction<Marker>>::run)
                 .ptr_address(),
             state,
-            system_meta,
-            is_exclusive: false,
             marker: PhantomData,
+        };
+        system.plan();
+        system
+    }
+
+    /// Notes what the parameters are, once there is a state.
+    fn plan(&mut self) {
+        let begin = &raw const *self as usize;
+        if let Some(state) = &self.state {
+            let at = &raw const state.param as usize - begin;
+            self.common.plan::<F::Param>(state.world_id, at);
         }
     }
 
@@ -545,7 +555,7 @@ where
     ///
     /// Useful to give closure systems more readable and unique names for debugging and tracing.
     pub fn with_name(mut self, new_name: impl Into<Cow<'static, str>>) -> Self {
-        self.system_meta.set_name(new_name.into());
+        self.common.meta.set_name(new_name.into());
         self
     }
 }
@@ -557,13 +567,12 @@ where
 {
     fn clone(&self) -> Self {
         Self {
+            common: Common::new(SystemMeta::new::<F>()),
             func: self.func.clone(),
             #[cfg(feature = "hotpatching")]
             current_ptr: subsecond::HotFn::current(<F as SystemParamFunction<Marker>>::run)
                 .ptr_address(),
             state: None,
-            system_meta: SystemMeta::new::<F>(),
-            is_exclusive: false,
             marker: PhantomData,
         }
     }
@@ -650,17 +659,17 @@ where
 
     #[inline]
     fn name(&self) -> DebugName {
-        self.system_meta.name.clone()
+        self.common.meta.name.clone()
     }
 
     #[inline]
     fn flags(&self) -> SystemStateFlags {
-        self.system_meta.flags
+        self.common.meta.flags
     }
 
     fn watched(&self) -> Option<super::Watched> {
         // A closure may keep something from one time to the next.
-        if size_of::<F>() != 0 || self.is_exclusive {
+        if size_of::<F>() != 0 || self.common.is_exclusive {
             return None;
         }
         super::Watched::by(|watched| F::Param::watch(&self.state.as_ref().unwrap().param, watched))
@@ -674,25 +683,24 @@ where
         input: SystemIn<'_, Self>,
         world: UnsafeWorldCell,
     ) -> Result<Self::Out, RunSystemError> {
-        // CHANGED for the Amiga: what is the same for every system before and after it runs is in `begin`, `LastTickGuard` and
-        // `finish` below, once in the program.
+        // CHANGED for the Amiga: what is the same for every system before and after it runs is in `enter` and `leave`, once in the
+        // program.
         #[cfg(feature = "trace")]
-        let _span_guard = self.system_meta.system_span.enter();
+        let _span_guard = self.common.meta.system_span.clone().entered();
 
         let input = F::In::from_inner(input);
 
-        let state = self.state.as_mut().expect(Self::ERROR_UNINITIALIZED);
-        // SAFETY: an exclusive system has sole access to the world.
-        let (change_tick, _guard) =
-            unsafe { begin(world, state.world_id, &self.system_meta, self.is_exclusive) };
-
+        let mut params = MaybeUninit::<SystemParamItem<F::Param>>::uninit();
+        let system = &raw mut *self;
         // SAFETY:
-        // - The above assert ensures the world matches.
+        // - `common` is the first field, and all of `self` is ours.
         // - All world accesses used by `F::Param` have been registered, so the caller
         //   will ensure that there are no data access conflicts.
+        // - The parameters are all filled in if there was no error.
         let params = unsafe {
-            F::Param::get_param(&mut state.param, &self.system_meta, world, change_tick)
-        }?;
+            enter(system.cast(), world, params.as_mut_ptr().cast())?;
+            params.assume_init()
+        };
 
         #[cfg(feature = "hotpatching")]
         let out = {
@@ -708,12 +716,8 @@ where
         #[cfg(not(feature = "hotpatching"))]
         let out = self.func.run(input, params);
 
-        self.system_meta.last_run = if self.is_exclusive {
-            // SAFETY: The system has exclusive access to the world.
-            unsafe { finish(world) }
-        } else {
-            change_tick
-        };
+        // SAFETY: as above, and the parameters are gone.
+        unsafe { leave(system.cast(), world) };
         IntoResult::into_result(out)
     }
 
@@ -730,13 +734,13 @@ where
     #[inline]
     fn apply_deferred(&mut self, world: &mut World) {
         let param_state = &mut self.state.as_mut().expect(Self::ERROR_UNINITIALIZED).param;
-        F::Param::apply(param_state, &self.system_meta, world);
+        F::Param::apply(param_state, &self.common.meta, world);
     }
 
     #[inline]
     fn queue_deferred(&mut self, world: DeferredWorld) {
         let param_state = &mut self.state.as_mut().expect(Self::ERROR_UNINITIALIZED).param;
-        F::Param::queue(param_state, &self.system_meta, world);
+        F::Param::queue(param_state, &self.common.meta, world);
     }
 
     #[inline]
@@ -752,24 +756,25 @@ where
             param: F::Param::init_state(world),
             world_id: world.id(),
         });
-        self.system_meta.last_run = world.change_tick().relative_to(Tick::MAX);
+        self.common.meta.last_run = world.change_tick().relative_to(Tick::MAX);
         let mut system_access = SystemAccess::default();
         F::Param::init_access(
             &state.param,
-            &mut self.system_meta,
+            &mut self.common.meta,
             &mut system_access,
             world,
         );
-        self.is_exclusive = system_access.is_exclusive();
+        self.common.is_exclusive = system_access.is_exclusive();
+        self.plan();
         system_access
     }
 
     #[inline]
     fn check_change_tick(&mut self, check: CheckChangeTicks) {
         check_system_change_tick(
-            &mut self.system_meta.last_run,
+            &mut self.common.meta.last_run,
             check,
-            self.system_meta.name.clone(),
+            self.common.meta.name.clone(),
         );
     }
 
@@ -779,11 +784,11 @@ where
     }
 
     fn get_last_run(&self) -> Tick {
-        self.system_meta.last_run
+        self.common.meta.last_run
     }
 
     fn set_last_run(&mut self, last_run: Tick) {
-        self.system_meta.last_run = last_run;
+        self.common.meta.last_run = last_run;
     }
 }
 
@@ -800,58 +805,6 @@ where
         Param: ReadOnlySystemParam,
     >,
 {
-}
-
-/// This guard is used by exclusive systems to temporarily set the world's last change tick to the system's last run tick, and
-/// then restore it when the system finishes running, regardless of whether the system completes successfully or panics.
-struct LastTickGuard<'a> {
-    world: UnsafeWorldCell<'a>,
-    last_tick: Tick,
-}
-// By setting the change tick in the drop impl, we ensure that the change tick gets reset even if a panic occurs during the scope.
-impl Drop for LastTickGuard<'_> {
-    #[inline(never)]
-    fn drop(&mut self) {
-        // SAFETY: The guard was only created under exclusive access to the world, and nothing else is accessing the world
-        // mutably when this drop occurs.
-        let world = unsafe { self.world.world_mut() };
-        world.last_change_tick = self.last_tick;
-    }
-}
-
-/// What every system does before it runs.
-///
-/// # Safety
-/// An exclusive system has sole access to the world.
-#[inline(never)]
-unsafe fn begin<'w>(
-    world: UnsafeWorldCell<'w>,
-    world_id: WorldId,
-    system_meta: &SystemMeta,
-    is_exclusive: bool,
-) -> (Tick, Option<LastTickGuard<'w>>) {
-    assert_eq!(world_id, world.id(), "Encountered a mismatched World. A System cannot be used with Worlds other than the one it was initialized with.");
-    if !is_exclusive {
-        return (world.increment_change_tick(), None);
-    }
-    // SAFETY: an exclusive system has sole access to the world.
-    let exclusive_world = unsafe { world.world_mut() };
-    let change_tick = exclusive_world.change_tick();
-    let last_tick = exclusive_world.last_change_tick();
-    exclusive_world.last_change_tick = system_meta.last_run;
-    (change_tick, Some(LastTickGuard { world, last_tick }))
-}
-
-/// What an exclusive system does after it ran.
-///
-/// # Safety
-/// The system has sole access to the world.
-#[inline(never)]
-unsafe fn finish(world: UnsafeWorldCell) -> Tick {
-    // SAFETY: The system has exclusive access to the world.
-    let world = unsafe { world.world_mut() };
-    world.flush();
-    world.increment_change_tick()
 }
 
 /// A trait implemented for all functions that can be used as [`System`]s.
