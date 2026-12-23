@@ -214,3 +214,19 @@ of 9, which cost nothing.
 | 8 White towers | Repaired: they fade into the sky behind them |
 | 9 Cracks, leaves, litter | Repaired in every quality |
 | 10 Grid before the eye | Repaired from inside |
+
+The card's own clock on an RX 7900 XTX, `scripts/play/snow-cost.txt` played twice with this round and twice without it, one after the
+other on the same day, in ms:
+
+| | Without | With |
+|---|---|---|
+| High, clear | 0.507 | 0.511 |
+| High, while it snows | 0.481 | 0.479 |
+| High, snow lies | 0.516 | 0.510 |
+| Low, clear | 0.411 | 0.407 |
+| Low, snow | 0.388 | 0.383 |
+
+The pass that blends takes 0.03 ms more on High. It is paid for by what the city's shader no longer asks: by day the noise by which the
+lamps go on one after another, and on Low what kind of ground it is. No pixel of a picture on Low changed by that. The time of the whole
+frame scatters more than that and tells nothing. `scripts/play/look-cost.txt` measures the lit rooms, the bare land, the lake and the
+streets by themselves; it has no numbers from before this round.
