@@ -251,6 +251,21 @@ streets by themselves; it has no numbers from before this round.
   0.346 and 0.347 on Low; a row of cars 0.406 and 0.407; a street 0.498 and 0.500, all within the spread of one build. The first try read
   nine texels at once and took 0.01 ms more in every scene but the crowd on Low: read four, ask the others only at an edge, one by one.
 
+### The bodies of the cars
+
+- **Folded corners.** A converted car had each corner cut off by one panel, with an edge of up to 100 degrees beside it: the front of the
+  Skarv GT, the Linden, the Mote and the Halden, and the rear of the Skarv, the Vireo and the Linden. `tools/convert-cars.mjs` now takes the
+  points of a corner from the original's own curve so that no fold is hard, and files off by up to 4 cm what is left. Folds under
+  40 degrees the renderer smooths by itself.
+- **Notches in lamps that go round a fold** (police, taxi, ambulance, Linden) came from two pictures that met there at different heights.
+  Panel and picture of the drawn cars now share their points, and the lamps of the Mote and the Linden are drawn round the corner.
+- **Holes beside the tyres.** Arches have six corners instead of four and lie closer to the tyre, and the lockers beside the wheels of the
+  fire engine and the tow truck are dark on the side towards the wheel: of the ring round their tyres 29 and 32 % are open, not 53 and 54 %.
+- All that is paid for elsewhere on the same car: nineteen of the 21 have as many triangles as before or fewer, the fire engine has 4 more
+  and the bus 24 (2 %). There are no simpler bodies for far away, now or before. The army's are untouched.
+- `src/car/bodies.rs` checks all four of these, `scripts/play/car-bodies.txt` shows them, with the seat, the workshop, a crash and the
+  army's vehicles.
+
 ### Eyes, and the glass of the cars
 
 - **Eyes** have white, an iris in one of six colours, a pupil and lids that blink every four seconds or so (`crates/oc-figures/src/eyes.rs`,
