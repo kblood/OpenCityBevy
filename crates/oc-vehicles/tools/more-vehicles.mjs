@@ -85,9 +85,9 @@ export function moreCars({ loft, wells, window, ends, shade, C }) {
       for (const x of [-1, 1]) d.rect('top', -9, Math.min(x * 0.1, x * 0.32), 9, Math.max(x * 0.1, x * 0.32), 'stripe');
       d.fill('top', [[0.6, -0.72], [0.08, -0.58], [0.08, 0.58], [0.6, 0.72]], 'glass'); d.fill('top', [[-1.8, -0.7], [-0.84, -0.57], [-0.84, 0.57], [-1.8, 0.7]], 'glass');
       d.fill('front', [[-0.72, 1.0], [-0.58, 1.3], [0.58, 1.3], [0.72, 1.0]], 'glass'); d.fill('back', [[-0.7, 1.06], [-0.58, 1.3], [0.58, 1.3], [0.7, 1.06]], 'glass');
-      ends(d, g, { headY: 0.74, tailY: 0.78, x0: 0.5, x1: 0.8, bumper: 0.24 });
+      ends(d, g, { headY: 0.64, tailY: 0.78, x0: 0.5, x1: 0.8, bumper: 0.24 });
       // The nose is one dark mouth with four round lamps in it.
-      d.rect('front', -0.86, 0.62, 0.86, 0.86, 'black'); discs(d, 'front', 0.72, 0.74, 0.1, 'head'); discs(d, 'front', 0.48, 0.74, 0.1, 'head');
+      d.rect('front', -0.86, 0.54, 0.86, 0.755, 'black'); discs(d, 'front', 0.73, 0.65, 0.09, 'head'); discs(d, 'front', 0.5, 0.65, 0.09, 'head');
       d.rect('back', -0.84, 0.7, 0.84, 0.9, 'black'); d.pair('back', 0.34, 0.75, 0.8, 0.85, 'tail'); d.rect('back', -0.24, 0.46, 0.24, 0.6, 'plate');
     },
   };
@@ -112,8 +112,8 @@ export function moreCars({ loft, wells, window, ends, shade, C }) {
       window(d, [[0.72, 0.84], [0.3, 1.02], [-0.02, 1.08], [-0.44, 1.07], [-0.6, 0.86]]); d.fill('side', [[-0.62, 0.44], [-0.62, 0.72], [-0.98, 0.76], [-0.84, 0.44]], 'black');
       seams(d, [0.66, -0.56], 0.28, 0.8); handles(d, [-0.46], 0.7);
       d.fill('top', [[1.02, -0.62], [0.32, -0.5], [0.32, 0.5], [1.02, 0.62]], 'glass'); d.rect('top', -1.72, -0.46, -0.66, 0.46, 'trim'); d.fill('top', [[2.0, -0.56], [1.62, -0.6], [1.62, -0.34], [1.9, -0.34]], 'head'); d.fill('top', [[2.0, 0.56], [1.62, 0.6], [1.62, 0.34], [1.9, 0.34]], 'head');
-      d.fill('front', [[-0.6, 0.8], [-0.5, 1.06], [0.5, 1.06], [0.6, 0.8]], 'glass'); d.rect('side', 1.76, 0.48, 1.98, 0.56, 'head'); d.rect('side', -9, 0.66, -1.98, 0.74, 'tail');
-      ends(d, g, { headY: 0.5, tailY: 0.66, x0: 0.5, x1: 0.8, bumper: 0.12 });
+      d.fill('front', [[-0.6, 0.8], [-0.5, 1.06], [0.5, 1.06], [0.6, 0.8]], 'glass'); d.fill('side', [[1.78, 0.45], [2.02, 0.39], [2.02, 0.44], [1.78, 0.53]], 'head'); d.rect('side', -9, 0.66, -1.98, 0.74, 'tail');
+      ends(d, g, { headY: 0.38, tailY: 0.66, x0: 0.5, x1: 0.8, bumper: 0.12, up: 0.035, down: 0.05 });
       d.rect('front', -0.5, 0.24, 0.5, 0.38, 'black'); d.rect('back', -0.84, 0.56, 0.84, 0.76, 'black'); d.pair('back', 0.36, 0.63, 0.82, 0.71, 'tail'); d.rect('back', -0.24, 0.48, 0.24, 0.6, 'plate');
     },
   };
@@ -165,7 +165,7 @@ export function moreCars({ loft, wells, window, ends, shade, C }) {
       // The windscreen, seen from both sides, in a bright frame.
       const [a, b, c, e] = [[-0.68, 0.92, 0.66], [0.68, 0.92, 0.66], [0.58, 1.27, 0.32], [-0.58, 1.27, 0.32]];
       mesh.quad(a, b, c, e, 'glass'); mesh.quad(e, c, b, a, 'glass'); mesh.tube(e, c, 0.025, 0.025, 4, 'metal'); mesh.tube(a, e, 0.025, 0.025, 4, 'metal', false); mesh.tube(b, c, 0.025, 0.025, 4, 'metal', false);
-      both(x => mesh.tube([x * 0.58, 0.62, 1.92], [x * 0.58, 0.61, 2.1], 0.13, 0.12, 8, 'head')); mesh.box([-0.74, 0.32, 2.02], [0.74, 0.4, 2.14], 'metal'); mesh.box([-0.76, 0.34, -2.14], [0.76, 0.42, -2.04], 'metal');
+      both(x => mesh.tube([x * 0.58, 0.61, 1.92], [x * 0.58, 0.58, 2.13], 0.13, 0.12, 8, 'head')); mesh.box([-0.74, 0.32, 2.02], [0.74, 0.4, 2.14], 'metal'); mesh.box([-0.76, 0.34, -2.14], [0.76, 0.42, -2.04], 'metal');
     },
     skin(d, g) {
       sill(d, g, 0.27); seams(d, [0.4, -0.72], 0.3, 0.84); handles(d, [-0.64], 0.74); d.rect('side', -9, 0.56, 9, 0.59, 'metal');
@@ -242,7 +242,7 @@ export function moreCars({ loft, wells, window, ends, shade, C }) {
       mesh.box([-x, y0, z0], [x, y1, z1], null, ['-z']); const [a, b, c, e, f] = [x - 0.06, 0.66, y1 - 0.08, z0, z1 - 0.06];
       mesh.quad([a, b, f], [a, c, f], [a, c, e], [a, b, e], 'grey'); mesh.quad([-a, b, e], [-a, c, e], [-a, c, f], [-a, b, f], 'grey'); mesh.quad([-a, b, f], [-a, c, f], [a, c, f], [a, b, f], 'grey');
       mesh.quad([-a, c, e], [a, c, e], [a, c, f], [-a, c, f], 'white'); mesh.quad([-a, b, f], [a, b, f], [a, b, e], [-a, b, e], 'trim');
-      both(s => mesh.box([s * (x - 0.03) - 0.04, y0, z0 - 0.02], [s * (x - 0.03) + 0.04, y1, z0 + 0.02], 'trim')); mesh.box([-x, y1 - 0.3, z0 - 0.02], [x, y1 + 0.02, z0 + 0.12], 'trim'); mesh.box([-x, y0 - 0.08, z0 - 0.02], [x, b, z0 + 0.04], 'metal');
+      both(s => mesh.box([s * (x - 0.03) - 0.04, y0, z0 - 0.02], [s * (x - 0.03) + 0.04, y1, z0 + 0.02], 'trim')); mesh.box([-x - 0.005, y1 - 0.3, z0 - 0.02], [x + 0.005, y1 + 0.02, z0 + 0.12], 'trim'); mesh.box([-x - 0.005, y0 - 0.08, z0 - 0.015], [x + 0.005, b, z0 + 0.04], 'metal');
       mesh.box([-0.8, 0.42, z0], [0.8, 0.6, -2.5], 'trim', ['+y']); mesh.box([-0.4, 0.32, -2.6], [0.4, 0.6, 0.4], 'trim', ['+y']); wells(mesh, this, 0.7); mirrors(mesh, 0.97, 1.3, 1.24);
       // Shelves on the right with parcels, more of them on the floor.
       for (const y of [1.2, 1.76]) mesh.box([-a, y, -2.9], [-a + 0.42, y + 0.04, 0.1], 'metal');
@@ -254,9 +254,9 @@ export function moreCars({ loft, wells, window, ends, shade, C }) {
       // White flanks with a parcel mark: an open box over two bars.
       d.rect('side', -2.96, 1.0, 0.16, 2.42, 'white'); d.rect('side', -2.96, 1.0, 0.16, 1.12, 'orange'); d.rect('side', -2.96, 1.16, 0.16, 1.2, 'orange');
       d.fill('side', [[-1.9, 1.42], [-1.0, 1.42], [-1.0, 1.98], [-1.9, 1.98]], 'orange'); d.fill('side', [[-1.9, 2.02], [-1.5, 2.02], [-1.74, 2.26], [-2.12, 2.26]], 'orange'); d.fill('side', [[-1.4, 2.02], [-1.0, 2.02], [-0.78, 2.26], [-1.16, 2.26]], 'orange'); d.rect('side', -1.52, 1.42, -1.38, 1.98, 'white');
-      window(d, [[1.54, 1.3], [1.04, 1.98], [0.5, 2.0], [0.5, 1.3]]); seams(d, [1.62, 0.4], 0.46, 1.24); handles(d, [0.5], 1.08); d.rect('side', 2.28, 0.76, 9, 0.94, 'head');
+      window(d, [[1.54, 1.3], [1.04, 1.98], [0.5, 2.0], [0.5, 1.3]]); seams(d, [1.62, 0.4], 0.46, 1.24); handles(d, [0.5], 1.08); d.rect('side', 2.28, 0.7, 9, 0.86, 'head');
       d.fill('top', [[1.7, -0.8], [1.02, -0.78], [1.02, 0.78], [1.7, 0.8]], 'glass'); d.rect('top', -9, -9, 0.3, 9, 'white'); d.fill('front', [[-0.8, 1.28], [-0.76, 2.02], [0.76, 2.02], [0.8, 1.28]], 'glass'); d.rect('front', -9, 2.14, 9, 9, 'white');
-      ends(d, g, { headY: 0.82, tailY: 0.5, x0: 0.54, x1: 0.84, bumper: 0.24 });
+      ends(d, g, { headY: 0.78, tailY: 0.5, x0: 0.54, x1: 0.84, bumper: 0.18 });
     },
   };
   // Lamps and the plate of the open van sit on its sill, which is a swatch: they are boxes of their own.

@@ -174,6 +174,11 @@ fn five_stars_bring_trucks_late_and_the_soldiers_warn_before_they_shoot() {
     assert_eq!((g.hunt.len(), g.all::<Ride>().len()), (1, 0), "news first, trucks later");
     g.run(15.0);
     assert_eq!((g.all::<Ride>().len(), g.all::<Trooper>().len()), (2, 8));
+    let green = |g: &Game, e: Entity| {
+        let [_, red, green, blue] = g.app.world().get::<Vehicle>(e).unwrap().paint.to_be_bytes();
+        green > red && green > blue + 20
+    };
+    assert!(g.all::<Ride>().iter().all(|r| green(&g, *r)), "the army comes in its own green");
     let far = |g: &Game, e: Entity| g.app.world().get::<Body>(e).unwrap().at.distance(STREET);
     assert!(g.all::<Ride>().iter().all(|r| far(&g, *r) > 60.0));
     // Until the first shot, somebody has shouted, and that some seconds ago.
@@ -616,6 +621,7 @@ fn a_vehicle_is_stolen_although_core_has_it_since_the_door_opened() {
     g.run(0.5);
     let world = g.app.world_mut();
     let (car, bay) = world.query::<(Entity, &Parked)>().iter(world).find(|c| c.1.model == "army_truck").map(|c| (c.0, c.1.bay)).unwrap();
+    assert!(world.query::<(&Vehicle, &Parked)>().iter(world).all(|c| c.0.paint == PAINT), "the depot's stand there in the same green");
     world.entity_mut(car).insert(Owner("core"));
     // Climbing in takes a while.
     g.run(0.5);
