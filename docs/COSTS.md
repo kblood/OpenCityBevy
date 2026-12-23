@@ -181,21 +181,28 @@ the clock. `grep "LONG FRAME"` finds them.
 `scripts/play/memory-long.txt` plays five times the same round of four minutes and writes the memory and the numbers of entities,
 meshes, images and sounds once a minute and after each round. The lines `round-2` to `round-5` should be alike.
 
-The first time it was played (69599ad5) they were not: 655.5, 659.5, 663.9 and 669.4 MB, about 1.1 MB more for each minute of the game and
-not getting less, with some 7,200 entities at the end of every round and 26 meshes more after five rounds than after one. What it is has not
-been measured yet. This is known:
+It was played twice. The first time (69599ad5) the game's own memory rose by 1.1 MB a minute from round 2 to 5. The second time (0d00aae2) the
+line `MEMORY` also told what is held, what is only kept, and the archetypes (`src/play/stock.rs`). MB of a million bytes, at the end of
+each round:
 
-- Bevy never forgets an archetype, the table it makes for each combination of components that anything ever had. Each has a list with 64
-  bytes for every bundle up to the last one that was put on something in it, so with several hundred bundles a new combination takes
-  tens of thousands of bytes for good. Every component that comes and goes by itself (`Pastime`, `HandsFull`, `Kneels`, ...) can double the number of
-  combinations. A dozen new ones a minute would be all of it. This is what the source says; the number of them is not known yet.
-- Memory that was given back may stay with the program. In the second round 54 MB went away at once, so there is much of that.
+| round | own memory | heap in use | free in the heap | archetypes | of them empty | they take at least |
+|--:|--:|--:|--:|--:|--:|--:|
+| 1 | 707.2 | 295.9 | 507.4 | 1264 | 420 | 34.2 |
+| 2 | 715.8 | 298.1 | 513.4 | 1287 | 445 | 35.4 |
+| 3 | 722.8 | 300.8 | 517.5 | 1305 | 462 | 36.3 |
+| 4 | 705.7 | 301.2 | 495.3 | 1318 | 474 | 36.9 |
+| 5 | 710.9 | 303.7 | 499.0 | 1332 | 490 | 37.6 |
 
-The line `MEMORY` tells both now: what is in use and what is only kept, the number of archetypes with the least that they take, and the
-components that doubled them most often (`src/play/stock.rs`).
+- The own memory goes up and down with what the C library keeps, not with what the game holds: it fell by 17 MB between rounds 3 and 4.
+- The heap in use rose by 7.8 MB in 16.5 minutes. That would be 28 MB in an hour if it went on, but within a round it moves by up
+  to 12 MB, so five rounds do not prove that it does.
+- 3.4 MB of it are archetypes, the tables that Bevy makes for each combination of components that anything ever had and never forgets: 68 new
+  ones of some 50 kB each, fewer in the later rounds than in the earlier. What the other 4.4 MB are is not known.
+- The free half gigabyte is there five seconds after the start already, so it is left from loading, and it does not grow. Not all of it is
+  real memory: used and free together are more than the own memory, so at most 400 to 420 MB of it are.
 
-Going through the code for lists that only grow found one: the water poured on a burning car that was gone before the fire was out. It
-was a few bytes each time, and is forgotten now. All other lists of cars and people drop those that are gone.
+Nothing here needs a repair now. If a much longer game should show more, `doubled by` in the line names the components that make the most
+archetypes; those could stay on their people and cars with an empty value.
 
 ## What is left
 
