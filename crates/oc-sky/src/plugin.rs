@@ -852,7 +852,6 @@ fn mesh(shape: Shape, usage: RenderAssetUsages) -> Mesh {
         .with_inserted_indices(Indices::U32(shape.index))
 }
 
-/// Puts everything that is made once on the stage.
 /// On the one thing that is drawn with this material while the city loads.
 #[derive(Component)]
 struct Warm;
@@ -878,6 +877,7 @@ fn warm_up(
     commands.spawn((Mesh3d(meshes.add(mesh(nothing(), fixed))), MeshMaterial3d(material), NoFrustumCulling, Warm));
 }
 
+/// Puts everything that is made once on the stage.
 fn set_stage(
     town: Res<Town>,
     warm: Query<Entity, With<Warm>>,
