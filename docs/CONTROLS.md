@@ -118,7 +118,7 @@ missing or has another key.
 | Aim in the air | Right mouse | X | yes | |
 | Fire in the air | Left mouse | A | yes | |
 | Use in the air | R | B | yes | |
-| Down to the street | U | Pad down | no | X+Start as on foot cannot be: X aims there, and Start must pause |
+| Down to the street | U | Pad down | no | held for half a second, the key only pressed; not X+Start, for X aims there and Start must pause |
 
 Under a parachute the left stick or W, A, S and D steer.
 

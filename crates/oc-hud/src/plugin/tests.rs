@@ -563,6 +563,37 @@ fn a_bicycle_and_a_horse_go_by_the_stick() {
 }
 
 #[test]
+fn a_touch_of_the_pad_does_not_end_a_flight() {
+    let mut app = app();
+    let player = app.world_mut().query_filtered::<Entity, With<Player>>().single(app.world()).unwrap();
+    let craft = app.world_mut().spawn(Vehicle::default()).id();
+    app.world_mut().entity_mut(player).insert(Seated { car: craft, seat: 0 });
+    app.world_mut().resource_mut::<Flight>().0 = Some(Instruments::default());
+    let pad = app.world_mut().spawn(Gamepad::default()).id();
+    app.update();
+    // In which of so many frames of 50 ms it goes down to the street, the button being held all the time.
+    let downs = |app: &mut App, frames: usize| -> Vec<usize> {
+        let mut at = Vec::new();
+        for frame in 0..frames {
+            hold(app, pad, &[GamepadButton::DPadDown]);
+            if app.world().resource::<Pressed>().now(Action::Unstick) {
+                at.push(frame);
+            }
+        }
+        hold(app, pad, &[]);
+        assert!(!app.world().resource::<Pressed>().now(Action::Unstick), "not on letting go");
+        at
+    };
+    assert!(downs(&mut app, 6).is_empty(), "0.3 s");
+    assert!(downs(&mut app, 6).is_empty(), "two touches do not add up");
+    let long = downs(&mut app, 30);
+    assert!(long.len() == 1 && (9..=10).contains(&long[0]), "once, after half a second: {long:?}");
+    // The key needs no holding.
+    press(&mut app, KeyCode::KeyU);
+    assert!(app.world().resource::<Pressed>().now(Action::Unstick));
+}
+
+#[test]
 fn the_shoulder_button_dives_and_only_in_the_water() {
     let mut app = app();
     let pad = app.world_mut().spawn(Gamepad::default()).id();

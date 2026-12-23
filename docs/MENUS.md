@@ -29,7 +29,8 @@ at the end. **Left** says why.
 | 19 | The first day was "Day 0" in saves and photos | Repaired: day 1. The saves are the same |
 | 20 | The hunters' lodge spoke of "the blocking key" | Repaired: it names the key. **Left:** the map says "Barber" where the sign says "Brass Comb Barbers" (the shop's name belongs to the economy), and the first hint names P for the menu, though Esc opens it too |
 
-"Down to the street" was the only deed without a button that a player could miss. It is the pad's down in aircraft, the one that was free.
+"Down to the street" was the only deed without a button that a player could miss. It is the pad's down in aircraft, the one that was free,
+and has to be held for half a second so that nobody hits it by accident.
 
 ## Proposals to the owner
 

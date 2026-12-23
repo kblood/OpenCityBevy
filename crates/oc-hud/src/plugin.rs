@@ -9,7 +9,7 @@ use crate::{
     film::{CardShown, FilmShown, RING},
     finder::FinderShown,
     gps::{Gps, Roads},
-    latch::{Latches, Way},
+    latch::{Latches, Long, Way},
     pages::{Desk, Do, Kind, Look, MapShown, MapView, Nav, Page, Pages, Row, Sheet, Track, draw_down, draw_loading, kind_at},
     settings::{self, Settings},
     tips::{HINT, Moment, Tips},
@@ -162,6 +162,8 @@ struct Hud {
     /// A sequence had the keys in the last frame.
     was_film: bool,
     latches: Latches,
+    /// How long the pad's button for "Down to the street" is held.
+    long: Long,
     repeat: Repeat,
     cursor: Option<(i32, i32)>,
     /// Where the mouse lay when the map was last moved without it. Until it moves, the cross in the middle points.
@@ -502,6 +504,9 @@ fn input(
     let walks = ["forward", "back", "left", "right"].iter().any(|id| hud.did.is(id)) || hud.devices.stick != Vec2::ZERO;
     let way = Way { place, moves: walks, lets_go: dead || place == SWIM };
     hud.latches.step(&mut hud.did, way, [settings.toggle_run, settings.toggle_aim, settings.toggle_crouch]);
+    // In the air a thumb that slips must not end the flight. The key is out of the way and works at once.
+    let key = bindings.get("air-unstick", Side::Keys).control;
+    hud.long.step(&mut hud.did, "air-unstick", !hud.devices.keys.down.contains(&key), dt);
     let did = &hud.did;
     for (id, action) in ACTIONS {
         if did.is(id) && !pressed.down.contains(&action) {

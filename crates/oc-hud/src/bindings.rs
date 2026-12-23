@@ -253,7 +253,7 @@ pub const DOINGS: [Doing; 82] = [
     Doing { pad_fixed: true, ..act("pause", "Pause", ALL, "P", "Escape", "Pad.Start") },
     with_x(act("next-hour", "Noon, dusk, night", PLAY, "N", "", ""), "Pad.R3"),
     with_x(act("unstick", "Back to the street", HANDS | CAR, "U", "", ""), "Pad.Start"),
-    // X aims up there, and Start must go on to pause, so it has a button of its own.
+    // X aims up there, and Start must go on to pause, so it has a button of its own, to be held (`latch::Long`).
     act("air-unstick", "Down to the street", AIR, "U", "", "Pad.Down"),
     act("save", "Quick save", PLAY, "F5", "", ""),
     act("load", "Quick load", PLAY, "F9", "", ""),

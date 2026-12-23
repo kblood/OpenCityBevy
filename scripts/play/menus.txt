@@ -95,8 +95,13 @@ pad on
 air kestrel_heli 180 70 -400 150 15
 wait 1.5
 shot menus-14-in-the-air
+# A touch does nothing: it has to be held. U is the pad's down here.
 button down
+wait 1
+shot menus-15-a-touch-does-nothing
+state
+hold u 0.8
 reads 3 back on the street
 wait 1
-shot menus-15-on-the-street
+shot menus-16-on-the-street
 state

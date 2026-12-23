@@ -760,6 +760,7 @@ fn bind_note(d: &Doing) -> String {
         "wheel" => "On a pad: hold the button for the next weapon.".into(),
         "save" | "load" => "The pause menu does the same.".into(),
         "full-screen" => "Also under Settings, Picture.".into(),
+        "air-unstick" => format!("{} On a pad: hold the button for half a second.", works_in(d)),
         _ => works_in(d),
     }
 }
