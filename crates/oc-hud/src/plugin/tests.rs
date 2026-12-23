@@ -9,6 +9,7 @@ fn app() -> App {
         .init_asset::<Image>()
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(50)))
         .insert_resource(SettingsFile(None))
+        .insert_resource(GameVersion("0.5.28".into()))
         .configure_sets(Update, (Phase::Input, Phase::Think, Phase::React, Phase::Show).chain())
         // Without Bevy's own input plugin, which would clear what a test presses.
         .init_resource::<ButtonInput<KeyCode>>()
@@ -260,7 +261,7 @@ fn facts_show_and_only_changes_touch_the_picture() {
     app.world_mut().resource_mut::<AtTitle>().0 = true;
     app.update();
     let Screen::Sheet(sheet) = screen(&app) else { panic!("no title") };
-    assert_eq!(sheet.look, Look::Title);
+    assert_eq!((sheet.look, sheet.corner.as_str()), (Look::Title, "0.5.28"));
     app.world_mut().write_message(Saving);
     app.update();
     assert!(app.world().resource::<SaveParts>().0.contains_key("hud"));

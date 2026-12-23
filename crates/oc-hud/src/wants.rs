@@ -116,6 +116,10 @@ impl Default for SettingsFile {
     }
 }
 
+/// The game's version number, shown in a corner of the title page. **Core** may insert it before adding the plugin.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct GameVersion(pub String);
+
 /// How sure the police are that they see the player, 0 to 1, for the eye that fills; and how wide they search, in metres, for the
 /// ring on the map (0: the HUD guesses by the stars). Written by the **police**.
 #[derive(Resource, Clone, Copy, Debug, Default)]

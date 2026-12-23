@@ -279,6 +279,8 @@ pub struct Sheet {
     /// Lines kept free for notes, so that the panel stands still from row to row.
     pub keep: usize,
     pub hint: String,
+    /// In the bottom right corner of the screen, on the title page.
+    pub corner: String,
     pub look: Look,
     /// On a panel of its own at the left.
     pub mirror: Option<std::sync::Arc<Picture>>,
@@ -318,6 +320,8 @@ pub struct Pages {
     pub record: Vec<(String, String)>,
     /// The hints to read again: heading and text.
     pub help: Vec<(String, String)>,
+    /// The game's, for a corner of the title page.
+    pub version: String,
     /// What the player uses, for the names of keys and buttons.
     pub side: Side,
     /// The row picked in the map's list of marks, while the player is in it.
@@ -533,6 +537,7 @@ impl Pages {
             note: self.note(items.get(chosen), desk),
             keep: if matches!(page, Page::Section(_) | Page::Controls | Page::Help) { 2 } else { 0 },
             hint: desk.bindings.say(hint, self.side),
+            corner: if page == Page::Title { self.version.clone() } else { String::new() },
             look: if page == Page::Title { Look::Title } else { Look::Panel },
             mirror: None,
             picture: None,
@@ -981,6 +986,7 @@ impl Sheet {
             skyline(c);
             let size = if c.height < 240 { 4 } else { 6 };
             c.edged_mid(c.width as i32 / 2, c.height as i32 * 16 / 100, "OPENCITY", size, AMBER);
+            c.text(c.width as i32 - 4 - width(&self.corner), c.height as i32 - LINE, &self.corner, 1, DIM);
         } else if self.look == Look::Panel {
             c.rect(c.whole(), [10, 12, 24, 130]);
         }
