@@ -1367,8 +1367,8 @@ mod tests {
                 && snow.find("CROWN").unwrap() < snow.find("textureSampleLevel").unwrap()
         );
         for text in [
-            "let from = mix(1.4, -0.10, min(look.drift.w * 1.15, 1.0));",
-            "smoothstep(from, from + 0.42, n.y + 0.7 * (grain - 0.5)) * 0.92",
+            "let least = mix(1.4, -0.10, min(look.drift.w * 1.15, 1.0));",
+            "smoothstep(least, least + 0.42, n.y + 0.7 * (grain - 0.5)) * 0.92",
         ] {
             assert!(crown.contains(text), "{text}");
         }
