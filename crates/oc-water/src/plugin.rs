@@ -657,7 +657,7 @@ fn move_boats(
     mut boats: Query<(Entity, &mut Craft, &mut Vehicle, &mut Pedals, &mut Body), Without<Person>>,
     mut people: Folk,
     mut commands: Commands,
-    mut runs: Local<Vec<Run>>,
+    (mut runs, mut pairs): (Local<Vec<Run>>, Local<Vec<(usize, usize)>>),
     mut rings: ResMut<Rings>,
     (mut crash, mut effect, mut sound, mut notice, mut told): (
         MessageWriter<Crash>,
@@ -688,6 +688,21 @@ fn move_boats(
         runs.push(Run { entity, kind: craft.kind, boat, helm, riders, awake, news: Vec::new() });
     }
 
+    // Who can meet at all before the next frame, sorted out once instead of in every tick.
+    pairs.clear();
+    for (i, b) in runs.iter().enumerate() {
+        let far = |r: &Run| r.boat.velocity.length() + 10.0;
+        pairs.extend(
+            (0..i)
+                .filter(|&j| {
+                    let a = &runs[j];
+                    let reach = (yard.0[a.kind].model.size.z + yard.0[b.kind].model.size.z) * 0.5 + 1.5 + (far(a) + far(b)) * bay.owed;
+                    (a.awake || b.awake) && a.boat.at.distance_squared(b.boat.at) < reach * reach
+                })
+                .map(|j| (j, i)),
+        );
+    }
+
     while bay.owed > TICK - 1e-6 {
         bay.owed -= TICK;
         let sea = Sea::new(clock.seconds - bay.owed as f64, weather.wind, weather.rain);
@@ -697,13 +712,11 @@ fn move_boats(
                 r.boat.step(m, &r.helm, r.riders, &sea, &mut r.news);
             }
         }
-        for i in 1..runs.len() {
-            let (before, rest) = runs.split_at_mut(i);
-            let b = &mut rest[0];
-            for a in before.iter_mut().filter(|a| a.awake || b.awake) {
-                let (ma, mb) = (&yard.0[a.kind].model, &yard.0[b.kind].model);
-                boat::collide(&mut a.boat, ma, &mut b.boat, mb, [&mut a.news, &mut b.news]);
-            }
+        for &(i, j) in pairs.iter() {
+            let (before, rest) = runs.split_at_mut(j);
+            let (a, b) = (&mut before[i], &mut rest[0]);
+            let (ma, mb) = (&yard.0[a.kind].model, &yard.0[b.kind].model);
+            boat::collide(&mut a.boat, ma, &mut b.boat, mb, [&mut a.news, &mut b.news]);
         }
     }
 

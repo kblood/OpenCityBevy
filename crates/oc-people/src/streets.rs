@@ -10,7 +10,14 @@ use oc_city::{
 };
 use oc_platform::fs;
 use serde::Deserialize;
-use std::{collections::HashMap, path::Path, sync::OnceLock};
+use std::{
+    collections::HashMap,
+    path::Path,
+    sync::{
+        OnceLock,
+        atomic::{AtomicU32, Ordering},
+    },
+};
 
 /// The road class of an alley. Its mouth is a driveway that the pavement runs straight across, so it counts as no street.
 const ALLEY: u8 = 4;
@@ -24,6 +31,12 @@ const PORTAL: f32 = 0.6;
 const STEP: f32 = 1.0;
 const SLOT: f32 = 0.2;
 const SLOTS: i32 = 15;
+/// What is known of the slots beside one metre of a walk line, a bit for each.
+#[derive(Default)]
+struct Row {
+    known: AtomicU32,
+    open: AtomicU32,
+}
 /// No free ground is looked for farther aside than this.
 pub const WIDEST: f32 = SLOTS as f32 * SLOT;
 
@@ -149,8 +162,9 @@ pub struct Streets {
     roads: Vec<Strip>,
     road_cells: HashMap<(i32, i32), Vec<u32>>,
     districts: Vec<(String, Vec2, Vec2)>,
-    /// Free ground beside each line, found when somebody first walks it.
-    free: Vec<OnceLock<Box<[u32]>>>,
+    /// Free ground beside each line, a row for every metre. A row is looked at when somebody first comes to it: a whole line at
+    /// once is some two thousand looks, and in a fright many people turn into new lines together.
+    free: Vec<OnceLock<Box<[Row]>>>,
 }
 
 const CELL: f32 = 16.0;
@@ -406,27 +420,52 @@ impl Streets {
         let link = &self.links[id as usize];
         // Kept for the first link of the pair; its twin reads it backwards.
         let reverse = id & 1 == 1;
-        let rows = self.free[id as usize / 2].get_or_init(|| {
-            let link = &self.links[(id & !1) as usize];
-            (0..=(link.length / STEP).ceil() as i32)
-                .map(|row| {
-                    (-SLOTS..=SLOTS).fold(0u32, |bits, slot| {
-                        let p = link.point((row as f32 * STEP).min(link.length), slot as f32 * SLOT);
-                        let open = !in_solid(solids, p, 0.0) && (link.crossing.is_some() || !self.on_road(p, 0.3));
-                        bits | (u32::from(open) << (slot + SLOTS))
-                    })
-                })
-                .collect()
-        });
+        let first = &self.links[(id & !1) as usize];
+        let rows = self.free[id as usize / 2].get_or_init(|| (0..=(first.length / STEP).ceil() as i32).map(|_| Row::default()).collect());
         let (from, sign) = if reverse { (link.length - along, -1) } else { (along, 1) };
-        let row = |ahead: f32| {
+        let ahead = [0.0f32, 1.0, 2.0, 3.0].map(|ahead| {
             let at = ((from + ahead * sign as f32) / STEP).round() as i32;
-            rows[at.clamp(0, rows.len() as i32 - 1) as usize]
+            (along + ahead < link.length + 0.5).then(|| at.clamp(0, rows.len() as i32 - 1) as usize)
+        });
+        // Only the slots that somebody asks for are looked at: mostly the one they walk in.
+        let open = |at: usize, slot: i32| {
+            let (row, bit) = (&rows[at], 1u32 << (slot + SLOTS));
+            if row.known.load(Ordering::Acquire) & bit == 0 {
+                let p = first.point((at as f32 * STEP).min(first.length), slot as f32 * SLOT);
+                if !in_solid(solids, p, 0.0) && (first.crossing.is_some() || !self.on_road(p, 0.3)) {
+                    row.open.fetch_or(bit, Ordering::Relaxed);
+                }
+                row.known.fetch_or(bit, Ordering::Release);
+            }
+            row.open.load(Ordering::Relaxed) & bit != 0
         };
-        for reach in [&[0.0f32, 1.0, 2.0, 3.0][..], &[0.0, 1.0, 2.0], &[1.0, 2.0], &[1.0]] {
-            let open = reach.iter().filter(|&&r| along + r < link.length + 0.5).fold(u32::MAX, |bits, &r| bits & row(r));
-            let gap = |slot: &i32| ((slot * sign) as f32 * SLOT - wish).abs();
-            let best = (-SLOTS..=SLOTS).filter(|slot| open >> (slot + SLOTS) & 1 == 1).min_by(|a, b| gap(a).total_cmp(&gap(b)));
+        for reach in [0..4, 0..3, 1..3, 1..2] {
+            let gap = |slot: i32| ((slot * sign) as f32 * SLOT - wish).abs();
+            // From the nearest slot outwards to both sides; of two as near the lower one.
+            let mut below = ((wish / SLOT) as i32 * sign).clamp(-SLOTS, SLOTS);
+            while below < SLOTS && gap(below + 1) < gap(below) {
+                below += 1;
+            }
+            while below > -SLOTS && gap(below - 1) <= gap(below) {
+                below -= 1;
+            }
+            let mut above = below + 1;
+            let best = loop {
+                let slot = match (below >= -SLOTS, above <= SLOTS) {
+                    (false, false) => break None,
+                    (true, up) if !up || gap(below) <= gap(above) => {
+                        below -= 1;
+                        below + 1
+                    }
+                    _ => {
+                        above += 1;
+                        above - 1
+                    }
+                };
+                if ahead[reach.clone()].iter().flatten().all(|&row| open(row, slot)) {
+                    break Some(slot);
+                }
+            };
             if let Some(slot) = best {
                 let side = (slot * sign) as f32 * SLOT;
                 return if (side - wish).abs() < SLOT { wish } else { side };
