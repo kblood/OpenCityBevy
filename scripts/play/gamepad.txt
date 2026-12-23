@@ -1,0 +1,128 @@
+# All with a made-up gamepad: a walk, the phone, the map, another button for getting in, a stolen car with it, the first buttons back,
+# the weapon wheel, a bicycle and a dive. `pad on` turns the keys of the later steps into the buttons that the player's settings have.
+#   node scripts/smoke.mjs --play scripts/play/gamepad.txt --out test-results/gamepad
+title off
+guard
+weather clear
+hour 14
+place 88.97 93 0
+wait 2
+pad on
+
+# ---- a walk by the left stick, a run there and back
+stick 0 1 1
+walk 88.97 103 20
+run 88.97 95 20
+shot gamepad-01-walked
+
+# ---- the phone, and the map with a mark of one's own
+button up
+until menu 3
+shot gamepad-02-phone
+button east
+until nomenu 3
+button select
+wait 0.4
+button rb
+button south
+shot gamepad-03-map
+button select
+wait 1
+shot gamepad-04-route
+
+# ---- the settings: getting in goes to RB, where the page tells what else is there, and then to X and A together
+button start
+wait 0.3
+button up 6
+button south
+wait 0.3
+button down 2
+button south
+wait 0.3
+shot gamepad-05-settings
+button rb
+button south
+wait 0.3
+shot gamepad-06-controls
+button rb
+button down
+button south
+wait 0.2
+shot gamepad-07-press-one
+button rb
+wait 0.3
+shot gamepad-08-clash
+bound enter RB
+button south
+button west+south
+wait 0.3
+shot gamepad-09-changed
+bound enter X+A
+button start
+wait 0.5
+
+# ---- a car, taken with the new button, driven with the triggers and the stick
+steal parked
+until car 5
+stars 0
+park 268 254.4 90
+wait 0.5
+drive 293 254.4 7 through 20
+button l3
+button down
+button west+left
+shot gamepad-10-drives
+drive 301.5 290 7 through 20
+out
+until foot 10
+wait 1
+shot gamepad-11-out
+
+# ---- everything back to normal: from the first row up past "Back"
+button start
+wait 0.3
+button up 6
+button south
+button down 2
+button south
+button rb
+button south
+wait 0.3
+button up 2
+button south
+wait 0.3
+shot gamepad-12-all-back
+bound enter Y
+button start
+wait 0.5
+
+# ---- the wheel: the button for the next weapon, held
+give pistol 48
+hold tab 0.8
+shot gamepad-13-wheel tab
+wait 0.3
+
+# ---- a bicycle goes by the stick, with a sprint and a hop
+stars 0
+place 233.5 261.5 45
+wait 2
+beside left tallow_city
+wait 1
+tap f
+until car 8
+park 112 96 270
+wait 0.3
+hold w+shift 3
+tap space
+shot gamepad-14-bicycle w
+out
+until foot 10
+
+# ---- down with RB and up with A
+place 640 180 20
+wait 1
+hold w+c 2
+shot gamepad-15-dive c
+hold space 2
+state
+pad off

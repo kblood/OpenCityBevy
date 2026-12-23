@@ -22,28 +22,22 @@ nocuffs
 # From the far lane, for a wide turn: a tree stands beside the gate.
 park 262 377.9 270
 wait 1
-# By `taxi`, not `drive`: that one counts a place as reached from 9 m and cuts the corner, into the tree beside the gate.
-taxi 238 377.9 3 8
-taxi 230.5 381.5 2.5 4.5
-taxi 229 387 2 4.5
+# By `taxi`, not `drive`: that one counts a place as reached from 9 m and cuts the corner, into the tree beside the gate. The car needs
+# 6 m for a quarter turn, so a corner counts as reached 5.5 m before it: from a place it has just missed it would go round for ever.
+taxi 229 377.9 5.5 5
 taxi 229 395 2.5 4.5
 shot car-park-2-gate
-taxi 224.5 402 2.5 4.5
-taxi 213 402.5 3.5 5
-taxi 208.5 408 3 4.5
-taxi 208.5 413 3 4.5
-taxi 214 418.5 3 4.5
+taxi 229 402.5 5.5 4.5
+taxi 208.5 402.5 5.5 5
+taxi 208.5 418.5 5.5 4.5
 shot car-park-3-round
-taxi 243 418.5 3.5 6
-taxi 249.5 413 3 4.5
-taxi 249.5 408 3 4.5
-taxi 244 402.5 3 4.5
-taxi 234 402 3 4.5
-taxi 229 395 2.5 4.5
+taxi 249.5 418.5 5.5 6
+taxi 249.5 402.5 5.5 4.5
+taxi 229 402.5 5.5 4.5
 state
-taxi 229 387 2.5 4.5
-taxi 226.5 380.5 2.5 4.5
-taxi 217 377.9 3 6
+taxi 229 386 3 4.5
+taxi 229 377.9 5.5 4.5
+taxi 210 377.9 4 6
 drive 190 377.9 9
 shot car-park-4-back-on-the-street
 state
@@ -51,24 +45,15 @@ state
 # ---- in and out at a gate that had a kerb parking place across it: 241 235.5, to the street at z 252.7
 park 205 254.4 90
 wait 1
-taxi 231 254.4 3 8
-taxi 239 251 2.5 4.5
-taxi 241 244 2 4.5
+taxi 241 254.4 5.5 6
 taxi 241 236 2.5 4.5
 shot car-park-5-second-gate
-taxi 240 231 2.5 4.5
-taxi 235.5 227 3 4.5
-taxi 232 221 3 4.5
-taxi 232 216.5 3 4.5
-taxi 236.5 211.3 3 4.5
-taxi 245.5 211.3 3 4.5
-taxi 250 216.5 3 4.5
-taxi 250 221.5 3 4.5
-taxi 246 227 3 4.5
-taxi 241 233 2.5 4.5
-taxi 241 239 2.5 4.5
-taxi 241 245 2 4.5
-taxi 244 251.5 2.5 4.5
-taxi 254 254.4 3 6
+taxi 232 220 4 4.5
+taxi 232 211.3 5.5 4.5
+taxi 250 211.3 5.5 4.5
+taxi 250 221.5 4 4.5
+taxi 241 238 3 4.5
+taxi 241 254.4 5.5 4.5
+taxi 257 254.4 4 6
 drive 285 254.4 9
 state

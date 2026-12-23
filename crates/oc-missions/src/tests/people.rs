@@ -168,13 +168,14 @@ fn sides(map: &Map, p: Vec2, radius: f32) -> Vec<map::Spot> {
 }
 
 /// Nobody has to break the law: the way over the lanes at 8 m/s, and 15 s more. Only a race may ask for more than that, and then its
-/// text says that it is one. At sea the way is straight, and what is close by is walked to.
+/// text says that it is one, and so may the drill in Getaway Arithmetic, where Remy measures what the police need. At sea the way is
+/// straight, and what is close by is walked to.
 #[test]
 fn a_careful_driver_has_time_enough() {
     let Some(folder) = exported() else { return };
     let map = Map::read(&folder).unwrap();
     let (mut wrong, mut timed) = (Vec::new(), 0);
-    for (id, m) in asked() {
+    for (id, m) in missions() {
         let mut at = m.start.at(&map).unwrap();
         let (mut from, mut afloat) = (sides(&map, at, 8.0), false);
         for (n, g) in m.goals.iter().enumerate() {
@@ -185,7 +186,12 @@ fn a_careful_driver_has_time_enough() {
                 continue;
             }
             let Some((places, radius)) = stops(&g.what) else { continue };
-            let places: Vec<Vec2> = places.into_iter().map(|p| p.at(&map).unwrap()).collect();
+            // A place in a hideout is not on the map, and no such goal has a limit.
+            let places: Option<Vec<Vec2>> = places.into_iter().map(|p| p.at(&map)).collect();
+            let Some(places) = places else {
+                assert!(g.limit.is_none(), "{id}, goal {}: how far is that?", n + 1);
+                continue;
+            };
             let last = places[places.len() - 1];
             let straight = map::length(&std::iter::once(at).chain(places.iter().copied()).collect::<Vec<_>>());
             at = last;
@@ -202,19 +208,23 @@ fn a_careful_driver_has_time_enough() {
                     };
                     ways = sides(&map, p, radius).into_iter().filter_map(shortest).collect();
                 }
-                let (metres, end) = ways.into_iter().min_by(|a, b| a.0.total_cmp(&b.0)).expect("a way");
+                let Some((metres, end)) = ways.into_iter().min_by(|a, b| a.0.total_cmp(&b.0)) else {
+                    assert!(g.limit.is_none(), "{id}, goal {}: no road goes there", n + 1);
+                    from = sides(&map, last, radius);
+                    continue;
+                };
                 from = vec![end];
                 metres
             };
             let Some(limit) = g.limit else { continue };
             timed += 1;
             let text = g.text.to_lowercase();
-            let race = text.split(|c: char| !c.is_alphabetic()).any(|w| w == "race" || w == "beat");
+            let race = text.split(|c: char| !c.is_alphabetic()).any(|w| w == "race" || w == "beat") || id == "getaway-arithmetic";
             let fair = metres / 8.0 + 15.0;
             if limit < fair && !race {
                 wrong.push(format!("{id}, goal {}: {metres:.0} m take {fair:.0} s, not {limit}", n + 1));
             }
         }
     }
-    assert!(wrong.is_empty() && timed >= 12, "{timed} with a limit\n{}", wrong.join("\n"));
+    assert!(wrong.is_empty() && timed >= 25, "{timed} with a limit\n{}", wrong.join("\n"));
 }

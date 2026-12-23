@@ -31,9 +31,9 @@
       ] },
     { "goal": "go", "to": [590.65, 399.579], "text": "Find the Tolvan box truck." },
     { "goal": "enter", "car": "tolvan", "text": "Take the Tolvan." },
-    { "goal": "go", "to": [0.0, 0.0], "car": "tolvan", "limit": 170.0, "text": "Drive the Tolvan to the north transfer street.",
+    { "goal": "go", "to": [0.0, 0.0], "car": "tolvan", "limit": 185.0, "text": "Drive the Tolvan to the north transfer street.",
       "says": ["Mara: My boat leaves with the tide. The tide doesn't take calls. Drive."] },
-    { "goal": "deliver", "to": [-9.4, 576.0], "car": "tolvan", "limit": 100.0,
+    { "goal": "deliver", "to": [-9.4, 576.0], "car": "tolvan", "limit": 150.0,
       "text": "Stop the truck at the drop-off before time runs out." },
     { "goal": "talk", "text": "Call Mara.",
       "lines": [

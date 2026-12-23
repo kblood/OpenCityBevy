@@ -542,6 +542,18 @@ fn what_was_chosen_and_seen_changes_the_goals_and_the_pay() {
 }
 
 #[test]
+fn an_errand_that_never_ends_pays_a_little_more_each_time_and_no_fortune() {
+    let all = missions();
+    let endless: Vec<_> = all.values().filter(|m| m.again).collect();
+    assert!(!endless.is_empty());
+    for m in endless {
+        assert_eq!(m.pay(0), m.pays, "{}", m.id);
+        assert!((0..10).all(|n| m.pay(n + 1) > m.pay(n)), "{}", m.id);
+        assert!(m.pay(u32::MAX) < m.pays * 2, "{}: {}", m.id, m.pay(u32::MAX));
+    }
+}
+
+#[test]
 fn a_scene_waits_for_the_player_and_can_be_hurried() {
     let mut world = World::new(&missions()["courtesy-call"], WAYS[0]);
     let says = |events: Vec<Event>| events.iter().filter(|e| matches!(e, Event::Say(..))).count();

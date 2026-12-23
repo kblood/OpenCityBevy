@@ -1,0 +1,35 @@
+# Left Luggage: a suitcase that ticks, up the whole north road without a bump, and what was in it.
+wait 2
+tap backspace 3
+weather clear
+hour 14
+guard
+mission left-luggage
+wait 2
+shot luggage-start
+tap e
+reach 6 pick up the brown suitcase
+run 236.5 16.6 15
+reach 10 put it into
+onto 30 drive it to the empty end
+shot luggage-car
+onto 172 get out and get away
+state
+out
+run 16.8 -573 25
+reach 5 watch the car
+face 9.5 1 -551 8
+shot luggage-rings
+reach 4 somebody is coming
+face 13.7 1.4 -585 1
+shot luggage-ansgar
+walk 14.4 -578.5 15
+wait 1
+tap e
+reach 8 call osric
+wait 1
+tap e
+won 40
+wait 3
+shot luggage-paid
+state

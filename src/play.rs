@@ -7,6 +7,9 @@
 //!   where the time went, in ms
 //! - `grip key|aim|fire[+..]`: keeps these down through the steps that follow, until `grip off`; `swing right up`: one move of the
 //!   mouse, in radians, as for the weapon wheel; `wheel n`: so many notches of the mouse wheel, up or (`-n`) down
+//! - `pad on|off`: from here on the steps' keys, clicks and turns come from a gamepad, by the buttons that the player's settings have
+//!   for them; keys without a button do nothing then. `button south|lb|..[+..] [n]`: these buttons of the pad, together; `stick x y
+//!   [s]`: its left stick; `bound id X+A`: fails unless this action is on this button, by the names in the game's texts
 //! - `police s`: tells where the patrol cars and the nearest officers on foot are; `hound s metres`: waits until a police dog is this near
 //! - `walk x z [seconds]` (240 at most, or so many), `run x z [seconds]`, `sneak x z [seconds]` (crouching)
 //! - `chased s x z speed metres [text]`: drives there until a patrol car has stayed this near for three seconds and, with a text,
@@ -42,7 +45,10 @@
 //! - `frames seconds name`: lets the frames run free and measures them, and tells where the processor's time went, on average and of
 //!   slow ones; looks once all round
 //! - `card`: from here on `frames` also tells what the graphics card takes for a picture, by its own clock, pass by pass
-//! - `memory`: tells how much of it the game has, where the system says so
+//! - `memory [name]`: tells how much of it the game has, where the system says so, and how many entities, meshes and the like there
+//!   are; `memory every s`: tells it by itself from here on, by the game's clock
+//! - `hurry [off]`: the frames follow each other as fast as they come, each still one thirtieth of a second of the game: twenty
+//!   minutes are over in two
 //! - `costs seconds [crate] [most]`: tells what this crate's systems, or those of the eight dearest, use of a frame, in ms, and is
 //!   wrong when that is more than `most` on average; `costs begin` and `costs end name`: what all of them use during the steps in
 //!   between, every system of every crate, into `name.json` beside the pictures
@@ -76,6 +82,7 @@
 //! - `taxi x z [near] [speed]` (cars too, where no road goes), `fly x y z [near]` (takes off by itself), `land x z degrees`: a plane or a helicopter with the keys
 //! - `tail metres text`: that far behind the one of the present goal, until the goal says the text; in a car it is set down behind
 //!   theirs when it falls back
+//! - `trail s metres text`: the same in a car with nothing but its keys, never set down, however far it falls back
 //! - `behind x z [s]`: waits until no one of the mission looks that way, and runs there
 //! - `set person x z degrees`, `set car|driver x z degrees model`: somebody who stands there, a car, or a car with somebody at the
 //!   wheel, to be shot at; `sweep` takes them away again, `how` tells how they are; `fell`: the last of them dies, by nobody's hand, and is the city's;
@@ -107,7 +114,16 @@
 //!   `quality 0|1|2` (the light's, the weather's and how full the city is, 0 the cheapest), `lines on|off` (outlines),
 //!   `shaders` (fails if one of the game's own was built only after the first picture)
 
+/// Here and in the files below it every line is counted, for a frame may have to wait for one ([`crate::long`]).
+macro_rules! println {
+    ($($all:tt)*) => {{
+        crate::long::told();
+        std::println!($($all)*)
+    }};
+}
+
 mod card;
+mod pad;
 mod pilot;
 mod prowl;
 mod range;
@@ -124,7 +140,7 @@ use crate::{
     watch::{self, Meter, WatchPlugin},
 };
 use bevy::{
-    ecs::system::SystemParam,
+    ecs::{entity::Entities, system::SystemParam},
     input::{
         ButtonState,
         keyboard::KeyboardInput,
@@ -312,6 +328,9 @@ struct Hands {
     buttons: Vec<MouseButton>,
     /// Yaw to the left and pitch down, in radians.
     turn: Vec2,
+    /// Buttons of a pad by their names in the settings file, and its left stick, y up.
+    pad: Vec<&'static str>,
+    stick: Vec2,
 }
 
 #[derive(Resource)]
@@ -323,6 +342,9 @@ struct Play {
     depth: Option<f32>,
     keys: Vec<KeyCode>,
     buttons: Vec<MouseButton>,
+    /// Those of them that are down on the keyboard and the mouse: none while a pad does it all.
+    typed: (Vec<KeyCode>, Vec<MouseButton>),
+    pad: pad::Pad,
     /// Kept down until `grip off`.
     grip: Vec<String>,
     map: Option<Map>,
@@ -348,6 +370,8 @@ struct Play {
     flips: u32,
     /// Wounds close at once.
     guard: bool,
+    /// `memory every`: so many seconds between two lines, and when the next one is due.
+    stock: Option<(f64, f64)>,
     /// Between `costs begin` and `costs end`.
     counts: bool,
     /// Seconds in the present part of a longer task.
@@ -708,6 +732,14 @@ impl Play {
                     1.2
                 };
         let far = w.me.at.distance(foe.at);
+        if w.held.weapon == "bat" {
+            // Up to them, and a blow whenever they are within reach.
+            self.walk(w, hands, flat(foe.at), true, 0.9);
+            if far < 1.9 && self.look(w, hands, chest) < 0.5 && self.t % 0.3 < 0.1 {
+                hands.buttons.push(MouseButton::Left);
+            }
+            return false;
+        }
         // Whoever may run gets it from near by.
         let from = if foe.role == Role::Story { 9.0 } else { 22.0 };
         if far > from || !w.clear(chest) {
@@ -1015,6 +1047,10 @@ fn key(name: &str) -> Option<KeyCode> {
     ];
     one.iter().find(|k| k.1 == name).map(|k| k.0)
 }
+/// `south`, `lb`, `up`: a button of a pad.
+fn pad_button(name: &str) -> Option<&'static str> {
+    oc_hud::devices::PAD.iter().map(|b| b.1).find(|b| b.strip_prefix("Pad.").is_some_and(|b| b.eq_ignore_ascii_case(name)))
+}
 fn role(name: &str) -> Role {
     match name {
         "officer" => Role::Officer,
@@ -1077,6 +1113,40 @@ struct Look<'w, 's> {
     films_off: ResMut<'w, FilmsOff>,
     feral: ResMut<'w, oc_wildlife::plugin::Wildlife>,
     card: Option<ResMut<'w, card::Card>>,
+    eyes: pad::Eyes<'w, 's>,
+    stock: Stock<'w>,
+}
+
+/// What fills up when somebody forgets to tidy up.
+#[derive(SystemParam)]
+struct Stock<'w> {
+    entities: &'w Entities,
+    meshes: Option<Res<'w, Assets<Mesh>>>,
+    images: Option<Res<'w, Assets<Image>>>,
+    looks: Option<Res<'w, Assets<crate::look::Retro>>>,
+    sounds: Option<Res<'w, Assets<AudioSource>>>,
+}
+impl Stock<'_> {
+    fn tell(&self, name: &str) -> String {
+        fn count<A: Asset>(all: Option<&Assets<A>>) -> usize {
+            all.map_or(0, Assets::len)
+        }
+        // Linux tells it; elsewhere the line says so.
+        let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+        let of = |what: &str| status.lines().find(|l| l.starts_with(what)).map_or("unknown", |l| l[what.len()..].trim());
+        format!(
+            "MEMORY {name}: {}, {} without files and the card, at most {}; {} entities in {} places, {} meshes, {} images, {} looks, {} sounds",
+            of("VmRSS:"),
+            of("RssAnon:"),
+            of("VmHWM:"),
+            self.entities.count_spawned(),
+            self.entities.len(),
+            count(self.meshes.as_deref()),
+            count(self.images.as_deref()),
+            count(self.looks.as_deref()),
+            count(self.sounds.as_deref())
+        )
+    }
 }
 
 #[derive(SystemParam)]
@@ -1101,6 +1171,7 @@ struct Send<'w> {
     gates: MessageWriter<'w, oc_zoo::wants::OpenGates>,
     roll: MessageWriter<'w, Roll>,
     new_game: MessageWriter<'w, NewGame>,
+    plug: pad::Plug<'w>,
 }
 
 fn act(
@@ -1208,6 +1279,13 @@ fn act(
     if (me.health - play.health).abs() > 4.0 {
         play.say(now, format!("health {:.0}", me.health));
         play.health = me.health;
+    }
+
+    if let Some((every, next)) = &mut play.stock
+        && now >= *next
+    {
+        *next += *every;
+        play.say(now, look.stock.tell("by the clock"));
     }
 
     play.prowl.watch(&mut look.folk, me.at, now);
@@ -1337,6 +1415,28 @@ fn act(
         "grip" => {
             play.grip = word(1).split('+').filter(|k| *k != "off").map(String::from).collect();
             done = Some(true);
+        }
+        "pad" => {
+            // It takes a moment until a pad that was plugged in is there.
+            play.pad.on = word(1) != "off";
+            done = (t > 0.3).then_some(true);
+        }
+        "button" => {
+            let names: Vec<_> = word(1).split('+').filter_map(pad_button).collect();
+            let times = number(2, 1.0);
+            if t < 0.4 * times && t % 0.4 < 0.12 {
+                hands.pad.clone_from(&names);
+            }
+            done = if names.is_empty() { Some(false) } else { (t >= 0.4 * times).then_some(true) };
+        }
+        "stick" => {
+            hands.stick = to;
+            done = (t >= number(3, 1.0)).then_some(true);
+        }
+        "bound" => {
+            let called = look.eyes.called(word(1));
+            play.say(w.clock.seconds, format!("{} is on '{called}'", word(1)));
+            done = Some(called.eq_ignore_ascii_case(&words.get(2..).unwrap_or_default().join(" ")));
         }
         "wheel" => {
             // So many notches of the mouse wheel, up or (less than nothing) down: with the phone's camera in hand it zooms.
@@ -2004,10 +2104,15 @@ fn act(
             done = Some(look.card.is_some());
         }
         "memory" => {
-            // Linux tells it; elsewhere the line says so.
-            let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
-            let of = |what: &str| status.lines().find(|l| l.starts_with(what)).map_or("unknown", |l| l[what.len()..].trim());
-            play.say(w.clock.seconds, format!("MEMORY now {}, at most {}", of("VmRSS:"), of("VmHWM:")));
+            if word(1) == "every" {
+                play.stock = Some((number(2, 60.0).into(), now));
+            } else {
+                play.say(now, look.stock.tell(if word(1).is_empty() { "now" } else { word(1) }));
+            }
+            done = Some(true);
+        }
+        "hurry" => {
+            pace.frame = (word(1) == "off").then_some(FRAME);
             done = Some(true);
         }
         "costs" => match &mut laps.2 {
@@ -2454,19 +2559,21 @@ fn act(
         play.steps.pop_front();
         (play.t, play.first) = (0.0, true);
     }
+    play.pad.send(&hands, &look.eyes, &look.menu, dt, &mut send.plug, &mut commands);
     // Only changes are sent, as a keyboard does.
     let window = Entity::PLACEHOLDER;
-    let old = std::mem::replace(&mut play.keys, hands.keys.clone());
-    let changes = old.iter().filter(|k| !hands.keys.contains(k)).map(|k| (*k, ButtonState::Released));
-    for (key_code, state) in changes.chain(hands.keys.iter().filter(|k| !old.contains(k)).map(|k| (*k, ButtonState::Pressed))) {
+    (play.keys, play.buttons) = (hands.keys.clone(), hands.buttons.clone());
+    let (keys, buttons) = if play.pad.on { Default::default() } else { (hands.keys, hands.buttons) };
+    let old = std::mem::replace(&mut play.typed, (keys.clone(), buttons.clone()));
+    let changes = old.0.iter().filter(|k| !keys.contains(k)).map(|k| (*k, ButtonState::Released));
+    for (key_code, state) in changes.chain(keys.iter().filter(|k| !old.0.contains(k)).map(|k| (*k, ButtonState::Pressed))) {
         send.keys.write(KeyboardInput { key_code, logical_key: smoke::logical(key_code), state, text: None, repeat: false, window });
     }
-    let old = std::mem::replace(&mut play.buttons, hands.buttons.clone());
-    let changes = old.iter().filter(|b| !hands.buttons.contains(b)).map(|b| (*b, ButtonState::Released));
-    for (button, state) in changes.chain(hands.buttons.iter().filter(|b| !old.contains(b)).map(|b| (*b, ButtonState::Pressed))) {
+    let changes = old.1.iter().filter(|b| !buttons.contains(b)).map(|b| (*b, ButtonState::Released));
+    for (button, state) in changes.chain(buttons.iter().filter(|b| !old.1.contains(b)).map(|b| (*b, ButtonState::Pressed))) {
         send.buttons.write(MouseButtonInput { button, state, window });
     }
-    if hands.turn != Vec2::ZERO {
+    if hands.turn != Vec2::ZERO && !play.pad.on {
         send.mouse.write(MouseMotion { delta: Vec2::new(-hands.turn.x, hands.turn.y) / 0.0025 });
     }
 }
@@ -2617,6 +2724,8 @@ impl Plugin for PlayPlugin {
                 depth: None,
                 keys: Vec::new(),
                 buttons: Vec::new(),
+                typed: Default::default(),
+                pad: pad::Pad::default(),
                 grip: Vec::new(),
                 map: None,
                 feet: Feet::default(),
@@ -2629,6 +2738,7 @@ impl Plugin for PlayPlugin {
                 behind: 0.0,
                 crash: None,
                 guard: false,
+                stock: None,
                 counts: false,
                 skip: false,
                 jump: None,

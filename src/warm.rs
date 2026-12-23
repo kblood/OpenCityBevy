@@ -100,6 +100,11 @@ impl Shaders {
         true
     }
 
+    /// How many were asked for until now.
+    pub fn wanted(&self) -> usize {
+        self.seen().all
+    }
+
     /// How much of it is built, 0 to 1.
     pub fn part(&self) -> f32 {
         let seen = self.seen();

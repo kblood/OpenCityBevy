@@ -1,0 +1,36 @@
+# The Last Loaf: three dinners by van while the soup is hot, four buttons, and a tab book that goes into the oven.
+wait 2
+tap backspace 3
+weather clear
+hour 9
+guard
+mission the-last-loaf
+wait 2
+shot loaf-start
+tap e
+reach 6 get into hattie's van
+onto 45 bring three dinners
+shot loaf-van
+onto 170 bring the last dinner
+state
+drive -276 -302.3 14 to 110
+wait 1
+shot loaf-petty
+tap e
+reach 8 back to the shop
+drive -482 -593.1 14 to 110
+out
+run -482.3 -554 40
+reach 10 talk to hattie about the book
+wait 1
+shot loaf-book
+tap e
+until menu 15
+choose into the oven
+reach 8 talk to hattie.
+wait 1.5
+tap e
+won 25
+wait 3
+shot loaf-paid
+state

@@ -10,6 +10,7 @@ play/estate.txt 420
 play/dive.txt 420
 play/interiors.txt 420
 play/hud.txt 300
+play/gamepad.txt 300
 play/wardrobe.txt 360
 play/faces-cars.txt 240
 play/car-skins.txt 200
@@ -163,3 +164,10 @@ play/city-fill-parking.txt 260
 play/fill-police.txt 330
 play/car-park.txt 260
 play/country-edge.txt 300
+play/end-keys.txt 330
+play/end-return-to-sender.txt 440
+play/end-the-last-loaf.txt 440
+play/end-exhibit-b.txt 330
+play/end-left-luggage.txt 330
+play/end-glass-invoice.txt 440
+play/end-night-manifest.txt 440
