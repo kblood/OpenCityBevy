@@ -7,6 +7,7 @@ use bevy::{
         AssetReader, AssetReaderError, AssetSourceBuilder, AssetSourceId, PathStream, Reader, VecReader, wasm::HttpWasmAssetReader,
     },
     camera::visibility::VisibilitySystems,
+    mesh::VertexAttributeValues,
     prelude::*,
     render::{
         ExtractSchedule, RenderApp,
@@ -105,8 +106,9 @@ fn tell(loading: Option<Res<Loading>>, loader: Option<Res<Loader>>, mut drawn: L
 /// `Sprite` with is packed, and is nothing but a point without them.
 fn no_bounds(mut meshes: ResMut<ExtractedAssets<RenderMesh>>, shared: Res<MeshMetadataFallbackMesh>) {
     for (id, mesh) in &mut meshes.extracted {
-        if *id != shared.0.id() && mesh.get_attribute_compression().is_empty() {
-            (mesh.final_aabb, mesh.final_uv_ranges) = (None, [None; 2]);
+        let plain = matches!(mesh.try_attribute(Mesh::ATTRIBUTE_POSITION), Ok(VertexAttributeValues::Float32x3(_)));
+        if plain && mesh.final_uv_ranges.iter().all(Option::is_none) && *id != shared.0.id() {
+            mesh.final_aabb = None;
         }
     }
 }
