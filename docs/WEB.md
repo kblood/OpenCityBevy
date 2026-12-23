@@ -1,0 +1,51 @@
+# The game in a browser
+
+What it takes to run this game in a desktop browser through WebAssembly (`wasm32-unknown-unknown`). Written before the port from the
+source of Bevy 0.20.1 and wgpu 30 and from our own code; figures marked "expected" are not measured yet.
+
+## Graphics: WebGL2
+
+Our look needs little. The shaders (`assets/sky/*.wesl`, `assets/water/water.wesl`) use uniform buffers, array textures, `textureLoad`,
+`pack4x8unorm` and flat interpolation; no compute, no storage buffers. The largest textures are 4096 x 4096 (two channels). WebGL2 has
+all of that, on more machines than WebGPU, so it comes first. WebGPU is another feature of the same build and may be tried for speed.
+
+**One thing does not fit.** A WebGL2 browser need only allow 12 uniform buffers in the fragment stage. Bevy's own view takes 7 and its
+mesh 1 or 2; `Retro` takes 5 more. On the web these five become one buffer. The desktop keeps its five, which change at different times.
+
+**What it costs.** Without storage buffers Bevy draws in batches of at most 4 KB of mesh data, and every call goes through JavaScript.
+Many different meshes in sight are therefore dearer than on the desktop. This is what decides the frame time.
+
+## One thread
+
+Threads in WebAssembly need shared memory. That needs two headers on the page (COOP and COEP), which plain static hosts often cannot set,
+and a standard library built anew with an unstable compiler. All systems together take about 3.6 ms on the desktop
+([COSTS.md](COSTS.md)); expected two to three times that on one thread in a browser, still inside a frame of 33 ms. So: one thread.
+
+It follows that loading, which uses six threads and more on the desktop, is done in steps between pictures, and sounds are decoded by
+the browser, which does that beside the page.
+
+## What the browser has not got
+
+| The game uses | In the browser |
+|---|---|
+| files (about 25 places in the game itself) | a store in memory, filled from packs before the game starts |
+| saves, settings, photos | the same store, written through to the browser's storage |
+| `Instant`, `SystemTime` | the browser's clock |
+| threads (loading, baking, photos) | the same work in line or in steps |
+| sleeping at the end of a frame (the frame limit) | the browser's own pace; a frame is left out instead |
+| arguments and variables | the part of the address after `?` |
+| the box with the reason after a crash | the same text on the page |
+
+All of it is behind one small crate, `oc-platform`. On the desktop that crate only passes on the standard library's own names.
+
+## Download and memory
+
+| Part | Raw | Brotli |
+|---|--:|--:|
+| City export | 31.5 MB | 1.3 MB |
+| Cars, boats, aircraft, missions, shaders | 8.3 MB | 0.9 MB |
+| Sound | 39.6 MB | 39.4 MB |
+| Program | expected 35 to 50 MB | expected 8 to 12 MB |
+
+Everything but the sound is expected at 10 to 15 MB, so the game can be played well under the goal of 25 MB. Sound comes after the
+start, each file when it is first wanted. Memory: expected 0.6 to 1 GB.
