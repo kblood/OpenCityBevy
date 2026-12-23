@@ -1126,7 +1126,7 @@ impl Street {
                 }
             }
         }
-        for t in self.things.iter().filter(|t| !t.person() && !t.light && self.stood(t) > 3.0) {
+        for t in self.things.iter().filter(|t| !t.person() && !t.light && self.still[&t.id].0 > 3.0) {
             for ways in &self.graph.clusters {
                 for &w in ways {
                     let e = &self.graph.edges[w];
@@ -1151,7 +1151,7 @@ impl Street {
                         let (s, side) = lane.path.project(t.at);
                         s > 0.0 && side.abs() < t.half.x + 0.9
                     };
-                    let stays = !old() && (t.empty || self.stood(t) > STAYS);
+                    let stays = !old() && (t.empty || self.still[&t.id].0 > STAYS);
                     if (old() || !e.path.beyond(t.at, t.half.x + t.half.y + 1.2)) && on() || stays && e.next.iter().any(shuts) {
                         self.closed[w] = Closed::Way;
                     }
