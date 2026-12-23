@@ -1369,7 +1369,7 @@ impl Street {
             (c.yielded - 0.3 * dt).max(0.0)
         } else if c.speed >= STANDING {
             c.yielded
-        } else if c.yielded < YIELDS && c.yielded + dt >= YIELDS {
+        } else if !old() && c.yielded < YIELDS && c.yielded + dt >= YIELDS {
             // Enough: it does not stop again as soon as the siren behind it halts for a moment.
             YIELDS + YIELDED
         } else {

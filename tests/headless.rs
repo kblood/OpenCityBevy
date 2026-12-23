@@ -1,6 +1,7 @@
 //! Only on this branch: the same places with and without the repairs of the traffic.
 
 use std::{
+    io::Write,
     path::Path,
     process::Command,
     sync::atomic::{AtomicUsize, Ordering},
@@ -48,8 +49,14 @@ fn before_and_after() {
                     }
                     run.arg("--out").arg(folder.join(format!("{name}.json"))).current_dir(root);
                     let done = run.output().unwrap();
-                    std::fs::write(folder.join(format!("{name}.log")), [done.stdout, done.stderr].concat()).unwrap();
-                    println!("{name}: {} at {:.0} s", done.status, begin.elapsed().as_secs_f32());
+                    // The files stay on the machine; only the log of the step comes back, and that without what a test prints.
+                    let mut tell = format!("@{name} ended with {} at {:.0} s\n", done.status, begin.elapsed().as_secs_f32());
+                    let json = std::fs::read_to_string(folder.join(format!("{name}.json"))).unwrap_or_default();
+                    json.lines().for_each(|l| tell += &format!("@{name} json {l}\n"));
+                    let log = String::from_utf8_lossy(&[done.stdout, done.stderr].concat()).into_owned();
+                    let told = |l: &&str| ["stands for", "a siren stands", "backs off", "panicked"].iter().any(|w| l.contains(w));
+                    log.lines().filter(told).for_each(|l| tell += &format!("@{name} log {l}\n"));
+                    std::io::stderr().lock().write_all(tell.as_bytes()).unwrap();
                 }
             });
         }
