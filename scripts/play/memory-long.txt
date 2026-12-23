@@ -1,0 +1,209 @@
+# Twenty minutes of the game at thirty frames for each of its seconds, and its memory once a minute: five times the same round of about
+# four minutes on foot, by car, with the police, at all hours and in all weather. The first round loads what the game has; after it the
+# lines `round-2` to `round-5`, told at one place at one hour, should have the same numbers. A number that grows from each to the next
+# is something nobody tidies up. The frames do not wait for the clock, so it takes a few minutes. It is not in list.txt; alone:
+#   node scripts/smoke.mjs --play scripts/play/memory-long.txt --limit 400 --out test-results/memory-long
+# A step that did not work, such as a car that was not there to steal, makes the script fail, but the numbers stand.
+wait 2
+tap backspace 3
+title off
+guard
+nocuffs
+size 0
+quality 2
+give pistol 200
+hurry
+memory every 60
+
+# ---- round 1
+hour 12
+weather clear
+place 126 84 -90
+roam 40
+fire 4 ahead
+strike civilian 2
+stars 2
+roam 30
+stars 0
+place 153 60 0
+wait 2
+steal parked
+park -560 -295.9 90
+wait 2
+drive 240 -301.7 30 through 40
+out
+hour 15
+place 612 -222 90
+roam 25
+hour 22.5
+weather rain
+place 546 -14 160
+roam 25
+hour 8
+weather snow
+place -402 -435 52
+roam 15
+weather clear
+place -860 940 90
+roam 15
+place 330 360 90
+roam 15
+hour 13
+place 250 256 270
+wait 30
+memory round-1
+
+# ---- round 2
+hour 12
+weather clear
+place 126 84 -90
+roam 40
+fire 4 ahead
+strike civilian 2
+stars 2
+roam 30
+stars 0
+place 153 60 0
+wait 2
+steal parked
+park -560 -295.9 90
+wait 2
+drive 240 -301.7 30 through 40
+out
+hour 15
+place 612 -222 90
+roam 25
+hour 22.5
+weather rain
+place 546 -14 160
+roam 25
+hour 8
+weather snow
+place -402 -435 52
+roam 15
+weather clear
+place -860 940 90
+roam 15
+place 330 360 90
+roam 15
+hour 13
+place 250 256 270
+wait 30
+memory round-2
+
+# ---- round 3
+hour 12
+weather clear
+place 126 84 -90
+roam 40
+fire 4 ahead
+strike civilian 2
+stars 2
+roam 30
+stars 0
+place 153 60 0
+wait 2
+steal parked
+park -560 -295.9 90
+wait 2
+drive 240 -301.7 30 through 40
+out
+hour 15
+place 612 -222 90
+roam 25
+hour 22.5
+weather rain
+place 546 -14 160
+roam 25
+hour 8
+weather snow
+place -402 -435 52
+roam 15
+weather clear
+place -860 940 90
+roam 15
+place 330 360 90
+roam 15
+hour 13
+place 250 256 270
+wait 30
+memory round-3
+
+# ---- round 4
+hour 12
+weather clear
+place 126 84 -90
+roam 40
+fire 4 ahead
+strike civilian 2
+stars 2
+roam 30
+stars 0
+place 153 60 0
+wait 2
+steal parked
+park -560 -295.9 90
+wait 2
+drive 240 -301.7 30 through 40
+out
+hour 15
+place 612 -222 90
+roam 25
+hour 22.5
+weather rain
+place 546 -14 160
+roam 25
+hour 8
+weather snow
+place -402 -435 52
+roam 15
+weather clear
+place -860 940 90
+roam 15
+place 330 360 90
+roam 15
+hour 13
+place 250 256 270
+wait 30
+memory round-4
+
+# ---- round 5
+hour 12
+weather clear
+place 126 84 -90
+roam 40
+fire 4 ahead
+strike civilian 2
+stars 2
+roam 30
+stars 0
+place 153 60 0
+wait 2
+steal parked
+park -560 -295.9 90
+wait 2
+drive 240 -301.7 30 through 40
+out
+hour 15
+place 612 -222 90
+roam 25
+hour 22.5
+weather rain
+place 546 -14 160
+roam 25
+hour 8
+weather snow
+place -402 -435 52
+roam 15
+weather clear
+place -860 940 90
+roam 15
+place 330 360 90
+roam 15
+hour 13
+place 250 256 270
+wait 30
+memory round-5
+
+hurry off
+state

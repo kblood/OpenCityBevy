@@ -42,7 +42,10 @@
 //! - `frames seconds name`: lets the frames run free and measures them, and tells where the processor's time went, on average and of
 //!   slow ones; looks once all round
 //! - `card`: from here on `frames` also tells what the graphics card takes for a picture, by its own clock, pass by pass
-//! - `memory`: tells how much of it the game has, where the system says so
+//! - `memory [name]`: tells how much of it the game has, where the system says so, and how many entities, meshes and the like there
+//!   are; `memory every s`: tells it by itself from here on, by the game's clock
+//! - `hurry [off]`: the frames follow each other as fast as they come, each still one thirtieth of a second of the game: twenty
+//!   minutes are over in two
 //! - `costs seconds [crate] [most]`: tells what this crate's systems, or those of the eight dearest, use of a frame, in ms, and is
 //!   wrong when that is more than `most` on average; `costs begin` and `costs end name`: what all of them use during the steps in
 //!   between, every system of every crate, into `name.json` beside the pictures
@@ -124,7 +127,7 @@ use crate::{
     watch::{self, Meter, WatchPlugin},
 };
 use bevy::{
-    ecs::system::SystemParam,
+    ecs::{entity::Entities, system::SystemParam},
     input::{
         ButtonState,
         keyboard::KeyboardInput,
@@ -348,6 +351,8 @@ struct Play {
     flips: u32,
     /// Wounds close at once.
     guard: bool,
+    /// `memory every`: so many seconds between two lines, and when the next one is due.
+    stock: Option<(f64, f64)>,
     /// Between `costs begin` and `costs end`.
     counts: bool,
     /// Seconds in the present part of a longer task.
@@ -1079,6 +1084,39 @@ struct Look<'w, 's> {
     films_off: ResMut<'w, FilmsOff>,
     feral: ResMut<'w, oc_wildlife::plugin::Wildlife>,
     card: Option<ResMut<'w, card::Card>>,
+    stock: Stock<'w>,
+}
+
+/// What fills up when somebody forgets to tidy up.
+#[derive(SystemParam)]
+struct Stock<'w> {
+    entities: &'w Entities,
+    meshes: Option<Res<'w, Assets<Mesh>>>,
+    images: Option<Res<'w, Assets<Image>>>,
+    looks: Option<Res<'w, Assets<crate::look::Retro>>>,
+    sounds: Option<Res<'w, Assets<AudioSource>>>,
+}
+impl Stock<'_> {
+    fn tell(&self, name: &str) -> String {
+        fn count<A: Asset>(all: Option<&Assets<A>>) -> usize {
+            all.map_or(0, Assets::len)
+        }
+        // Linux tells it; elsewhere the line says so.
+        let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+        let of = |what: &str| status.lines().find(|l| l.starts_with(what)).map_or("unknown", |l| l[what.len()..].trim());
+        format!(
+            "MEMORY {name}: {}, {} without files and the card, at most {}; {} entities in {} places, {} meshes, {} images, {} looks, {} sounds",
+            of("VmRSS:"),
+            of("RssAnon:"),
+            of("VmHWM:"),
+            self.entities.count_spawned(),
+            self.entities.len(),
+            count(self.meshes.as_deref()),
+            count(self.images.as_deref()),
+            count(self.looks.as_deref()),
+            count(self.sounds.as_deref())
+        )
+    }
 }
 
 #[derive(SystemParam)]
@@ -1210,6 +1248,13 @@ fn act(
     if (me.health - play.health).abs() > 4.0 {
         play.say(now, format!("health {:.0}", me.health));
         play.health = me.health;
+    }
+
+    if let Some((every, next)) = &mut play.stock
+        && now >= *next
+    {
+        *next += *every;
+        play.say(now, look.stock.tell("by the clock"));
     }
 
     play.prowl.watch(&mut look.folk, me.at, now);
@@ -2006,10 +2051,15 @@ fn act(
             done = Some(look.card.is_some());
         }
         "memory" => {
-            // Linux tells it; elsewhere the line says so.
-            let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
-            let of = |what: &str| status.lines().find(|l| l.starts_with(what)).map_or("unknown", |l| l[what.len()..].trim());
-            play.say(w.clock.seconds, format!("MEMORY now {}, at most {}", of("VmRSS:"), of("VmHWM:")));
+            if word(1) == "every" {
+                play.stock = Some((number(2, 60.0).into(), now));
+            } else {
+                play.say(now, look.stock.tell(if word(1).is_empty() { "now" } else { word(1) }));
+            }
+            done = Some(true);
+        }
+        "hurry" => {
+            pace.frame = (word(1) == "off").then_some(FRAME);
             done = Some(true);
         }
         "costs" => match &mut laps.2 {
@@ -2631,6 +2681,7 @@ impl Plugin for PlayPlugin {
                 behind: 0.0,
                 crash: None,
                 guard: false,
+                stock: None,
                 counts: false,
                 skip: false,
                 jump: None,
