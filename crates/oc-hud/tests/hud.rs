@@ -735,7 +735,8 @@ fn the_route_shrinks_is_planned_again_and_ends() {
 #[test]
 fn a_marker_beside_the_player_stays_while_the_map_is_open() {
     let (roads, here) = (ring(), Vec2::new(152.0, 199.0));
-    let mut gps = Gps { marker: Some(Vec2::new(150.0, 200.0)), on_map: true, ..Default::default() };
+    let mut gps = Gps::default();
+    (gps.marker, gps.on_map) = (Some(Vec2::new(150.0, 200.0)), true);
     for now in [0.0, 0.1, 5.0] {
         assert!(!gps.step(&roads, here, None, None, now));
         assert_eq!((gps.marker.is_some(), gps.describe().as_str()), (true, "Marker, here"));

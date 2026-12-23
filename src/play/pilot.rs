@@ -27,7 +27,7 @@ impl Now {
     fn left(&self) -> Vec2 {
         Vec2::new(self.yaw.cos(), -self.yaw.sin())
     }
-    fn along(&self) -> f32 {
+    pub(super) fn along(&self) -> f32 {
         self.velocity.xz().dot(self.ahead())
     }
     /// How far to the left a way lies.
