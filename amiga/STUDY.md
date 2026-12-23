@@ -787,6 +787,7 @@ What this round leaves out changes nothing in the game, and with equal loading t
 - Free ground beside a walk line is looked at only where somebody asks, from the nearest place outwards.
 - A branch of the city's tree that lies wholly inside the picture is not asked about its edges again.
 - The clock is read after 64 rules instead of 16; one look costs 16 µs there.
+- Without sound nothing works out short sounds any more. Each shot used to send six rays through the city for its echo.
 
 ## Changed in the game's own crates
 
@@ -799,7 +800,7 @@ The branch stands on train 12 of main (`1d4789d1`). Without these resources the 
 | `MostPeople` | `crates/oc-people/src/plugin.rs`, `population.rs` | not there, as above | 32 |
 | `HudNotes` | `crates/oc-hud/src/plugin.rs`, `canvas.rs`, `city_map.rs` | not there: the game paints its picture | there: the canvas only notes what to draw, on both settings |
 | `NoFigures` | `crates/oc-figures/src/plugin.rs`, `wants.rs` | not there: every person's skin is bent | there: it is not |
-| `Unheard` | `crates/oc-sound/src/plugin.rs`, `wants.rs` | not there: cars' sounds are worked out | there: they are not |
+| `Unheard` | `crates/oc-sound/src/plugin.rs`, `wants.rs` | not there: sounds are worked out | there: only what the radio says, which is on the screen |
 | `HudNotes::pause` | `crates/oc-hud/src/plugin.rs` | 0: the screen's texts change in every frame | 0.25 s |
 | `Walks` | `crates/oc-hideouts/src/plugin.rs`, `nav.rs` | not there: walking maps are worked out when a hideout comes near | there on both settings: they are read |
 | `Sim::coarse` | `src/sim.rs` | false | true |

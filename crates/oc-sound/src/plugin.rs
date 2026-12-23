@@ -184,6 +184,8 @@ struct Studio {
     /// What was played a moment ago, so that two systems telling of one event are heard once.
     recent: Vec<(&'static str, Vec3, f64)>,
     unknown: HashSet<String>,
+    /// [`Unheard`]: no short sound is even prepared. The radio's words are on the screen, so it goes on.
+    unheard: bool,
 }
 
 impl Studio {
@@ -208,6 +210,7 @@ impl Studio {
             takes: HashMap::new(),
             recent: vec![],
             unknown: HashSet::new(),
+            unheard: false,
         }
     }
 
@@ -252,6 +255,9 @@ impl Studio {
     }
 
     fn play_late(&mut self, name: &str, at: Option<Vec3>, gain: f32, pitch: f32, delay: f32) {
+        if self.unheard {
+            return;
+        }
         let Some(sound) = table::sound(name) else { return };
         // What has no place in the world is in the ear, wherever it was asked for.
         let place = at.filter(|_| sound.reach > 0.0).unwrap_or(self.ear.at);
@@ -289,6 +295,9 @@ impl Studio {
     }
 
     fn shoot(&mut self, gun: &'static Gun, from: Vec3, own: bool, town: Option<&Town>) {
+        if self.unheard {
+            return;
+        }
         self.first("shot", from);
         // Walls round about give the echo.
         let street = town.map_or(0.5, |town| {
@@ -344,9 +353,10 @@ fn listen(
     sources: Option<Res<Assets<AudioSource>>>,
     player: Query<(Entity, &Body, Option<&Seated>), With<Player>>,
     cars: Query<(&Body, &Vehicle)>,
-    (inside, tank, filming): (Res<Inside>, Res<Tank>, Option<Res<Filming>>),
+    (inside, tank, filming, unheard): (Res<Inside>, Res<Tank>, Option<Res<Filming>>, Option<Res<Unheard>>),
 ) {
     let studio = &mut *studio;
+    studio.unheard = unheard.is_some();
     studio.dt = time.delta_secs().min(0.1);
     studio.now += studio.dt as f64;
     studio.paused = clock.dt == 0.0;
@@ -470,7 +480,8 @@ fn answer(
     let town = town.as_deref();
 
     // Facts first, wishes last: a wish for a sound that a fact has already made is then left out.
-    for shot in facts.fired.read() {
+    let unheard = studio.unheard;
+    for shot in facts.fired.read().filter(|_| !unheard) {
         let now = studio.now;
         // A shotgun sends one of these for each pellet.
         let pellet = before.shots.insert(shot.by, now).is_some_and(|t| now - t < 0.03);
