@@ -262,6 +262,49 @@ fn soldiers_step_aside_for_a_clear_shot_past_somebody_who_cowers_in_the_street()
 }
 
 #[test]
+fn whoever_is_hemmed_in_between_cars_fights_from_there() {
+    let mut g = Game::new(STREET, 5);
+    g.wanted(5, true);
+    let one = loop {
+        g.run(0.25);
+        let world = g.app.world_mut();
+        let out = world.query_filtered::<(Entity, &Trooper), Without<Seated>>().iter(world).find(|t| t.1.post.is_none()).map(|t| t.0);
+        if let Some(one) = out.filter(|_| g.attacks > 0) {
+            break one;
+        }
+        assert!(g.app.world().resource::<Clock>().seconds < 120.0, "nobody came");
+    };
+    for who in g.all::<Trooper>().into_iter().filter(|w| *w != one) {
+        g.kill(who);
+    }
+    // Cars on all four sides, so near that nobody gets out between them, and the cover is behind them.
+    let at = STREET + Vec3::new(0.0, 0.0, -36.0);
+    let half = Vec3::new(0.9, 0.5, 2.2);
+    for side in 0..4 {
+        let yaw = side as f32 * std::f32::consts::FRAC_PI_2;
+        let to = crate::right(yaw) * 1.25;
+        let body = Body { at: at + Vec3::new(to.x, 0.0, to.y), yaw, half, ..Body::default() };
+        let car = Vehicle { model: "mote_hatch".into(), shape: 1.0, ..Vehicle::default() };
+        g.app.world_mut().spawn((body, car, Motion::Still, Pedals::default(), Owner("traffic")));
+    }
+    let now = g.app.world().resource::<Clock>().seconds;
+    let mut e = g.app.world_mut().entity_mut(one);
+    e.get_mut::<Body>().unwrap().at = at;
+    let mut t = e.get_mut::<Trooper>().unwrap();
+    let hide = flat(at) + Vec2::new(12.0, 0.0);
+    (t.cover, t.cover_for, t.cover_at) = (Some(cover::Spot { hide, peek: hide }), flat(STREET), now);
+    g.app.update();
+    g.take::<Attack>();
+    let mut fired = 0;
+    for _ in 0..15 * 20 {
+        g.app.update();
+        fired += g.take::<Attack>().iter().filter(|a| a.who == one).count();
+    }
+    let stands = g.app.world().get::<Body>(one).unwrap().at;
+    assert!(stands.distance(at) < 0.5 && fired > 5, "{fired} rounds, at {stands} and not {at}");
+}
+
+#[test]
 fn a_truck_pushes_its_way_through_a_jam_and_never_drives_through_metal() {
     let mut g = Game::new(STREET, 5);
     g.wanted(5, true);

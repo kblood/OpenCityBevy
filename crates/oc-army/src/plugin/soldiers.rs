@@ -29,6 +29,8 @@ const COVER_REACH: f32 = 15.0;
 const BLOCKED: f64 = 0.6;
 const ASIDE: (f64, f64) = (1.5, 8.0);
 const APART: f32 = 1.6;
+/// Whoever has not got a metre further for so long, between cars for instance, fights from there, as long as those who step aside.
+const HEMMED: f32 = 3.0;
 /// Beyond the first distance they come nearer, up to the second.
 const COME: (f32, f32) = (60.0, 42.0);
 /// Soldiers of a roadblock stay behind it until the player is this near.
@@ -427,6 +429,19 @@ fn fight(
             taken.retain(|o| o.0 != t.number);
             taken.push((t.number, q));
         }
+    }
+    let there = match sense.job {
+        Job::Suppress => sense.placed,
+        Job::Flank(to) => at.distance(to) < 1.0,
+    };
+    t.tried = if there || at.distance(t.tried.0) > 1.0 { (at, 0.0) } else { (t.tried.0, t.tried.1 + f.dt) };
+    if t.tried.1 > HEMMED {
+        (t.cover, t.cover_for, t.cover_at) = (Some(cover::Spot { hide: at, peek: at }), spot, now);
+        (t.holds, t.tried) = (now + ASIDE.1, (at, 0.0));
+        t.brain.ready(now);
+        (sense.job, sense.placed) = (Job::Suppress, true);
+        taken.retain(|o| o.0 != t.number);
+        taken.push((t.number, at));
     }
     let (step, fire) = t.brain.step(&sense);
     let mut there = true;
