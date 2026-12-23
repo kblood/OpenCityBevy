@@ -48,7 +48,7 @@ pub fn add_bare(app: &mut App, assets: &Path, threads: usize) {
 
 /// The game itself, after Bevy's plugins. An `automatic` run is silent, and nothing of the player's own is read or written.
 pub fn add_game(app: &mut App, assets: &Path, bare: bool, automatic: bool) {
-    if bare {
+    if bare && !app.world().contains_resource::<timetable::Never>() {
         app.init_resource::<timetable::Timetable>();
         timetable::claim(app, "bevy");
     }

@@ -79,6 +79,10 @@ pub struct Timetable {
     slowest: Vec<Slow>,
 }
 
+/// A slow machine puts this in before the game: no time table then, as looking at the clock costs more there.
+#[derive(Resource)]
+pub struct Never;
+
 /// Gives all systems that no row has yet to this one. Does nothing without a [`Timetable`].
 pub fn claim(app: &mut App, name: &str) {
     if !app.world().contains_resource::<Timetable>() {
