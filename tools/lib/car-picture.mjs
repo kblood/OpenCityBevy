@@ -13,7 +13,7 @@ const classOf = label => label?.split(' ')[0];
 
 /** Both halves of an end or of the top become the same: the one with fewer borders in it is the cleaner one. */
 function evened(cells, w, h, across) {
-  const other = i => { const x = i % w, y = Math.floor(i / w); return across === 'x' ? y * w + w - 1 - x : (h - 1 - y) * w + x; }, low = i => i < other(i) === (across === 'x' || true);
+  const other = i => { const x = i % w, y = Math.floor(i / w); return across === 'x' ? y * w + w - 1 - x : (h - 1 - y) * w + x; }, low = i => i < other(i);
   const noise = [0, 0];
   cells.forEach((c, i) => { for (const j of [i + 1, i + w]) if (j < w * h && cells[j] !== c) noise[low(i) ? 0 : 1]++; });
   const keep = noise[0] <= noise[1];

@@ -5,7 +5,7 @@
 //
 // Cars have the format of assets/cars (tools/convert-cars.mjs): flat triangles and a 128 x 128 skin with a side, top, front and
 // back view, whose alpha is a code (255 plain, 128 body paint, 64 head lamp, 32 tail lamp, 200 a stripe from the works:
-// plain until a second colour covers it). The bottom rows of the back view hold
+// plain until a second colour covers it; its lowest bits are explained in tools/lib/skin.mjs). The bottom rows of the back view hold
 // 4 x 4 swatches for parts that stick out. Motorbikes are three meshes (body, steered front, one wheel) coloured from a grid of
 // 16 x 16 swatches. All shapes and colours are our own; no real make, badge or police insignia. +x is the vehicle's left.
 import { mkdirSync, writeFileSync } from 'node:fs';
