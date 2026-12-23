@@ -179,3 +179,11 @@ play/end-a-hundred-and-nine-steps.txt 440
 play/end-fog-duty.txt 440
 play/end-a-good-likeness.txt 440
 play/end-pell-papers.txt 440
+play/end-measure-and-hedge.txt 600
+play/end-umbrella-114.txt 600
+play/end-if-it-rattles.txt 600
+play/end-loose-ends.txt 440
+play/end-frogs-approximately.txt 440
+play/end-ghost-of-number-four.txt 440
+play/end-one-look-at-the-sea.txt 440
+play/end-corner-courier.txt 440

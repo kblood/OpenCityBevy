@@ -1,0 +1,46 @@
+# The Ghost of Number Four on foot: a washed plate, a line of crumbs round the office, and an old gentleman to follow unseen.
+wait 2
+tap backspace 3
+weather clear
+hour 18
+guard
+mission the-ghost-of-number-four
+wait 2
+shot ghost-start
+tap e
+reach 8 picture of the tray
+run -105.2 -188.4 15
+face -108.2 0.56 -192.4 5
+shot ghost-tray
+reach 6 follow the crumbs
+run -105.4 -181 20
+run -101 -178 20
+run -101 -165 20
+run -112 -165.4 20
+run -118.4 -166 20
+run -118.8 -181 20
+walk -120.6 -192 20
+reach 8 white gloves
+tail 20 picture of his trolley
+shot ghost-followed
+walk -127.5 -223 30
+face -130 0.96 -241 5
+shot ghost-trolley
+reach 6 talk to the old gentleman
+walk -128 -231 20
+wait 1
+tap e
+reach 6 tell dolores
+run -124 -212 20
+run -120.8 -194 20
+run -118.8 -181 20
+run -118.4 -166 20
+run -101 -165 20
+run -101 -178 20
+run -103.8 -185.4 20
+wait 1
+tap e
+won 30
+wait 3
+shot ghost-paid
+state

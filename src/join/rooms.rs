@@ -165,6 +165,36 @@ mod tests {
         }
     }
 
+    /// Nothing of an errand or a side story is behind a shop's wall: nobody who gives or takes something, no car, no place to go
+    /// to, and none of what they leave in the street.
+    #[test]
+    fn errands_and_side_stories_are_out_of_doors() {
+        use oc_errands::{people::PEOPLE, scenes};
+        use oc_missions::mission::{Mission, Place};
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/missions");
+        let mut all: Vec<(String, Vec2)> = Vec::new();
+        for (id, m) in Mission::read_all(&folder).unwrap().iter().filter(|(_, m)| m.asked_by.is_some() || m.side.is_some()) {
+            for (what, place, _) in m.places() {
+                // The named places are doors, stops and hideouts.
+                if let Place::Point(p) = place {
+                    all.push((format!("{id}: {what}"), Vec2::from(*p)));
+                }
+            }
+        }
+        for p in PEOPLE {
+            all.extend(p.spots().map(|s| (format!("{} {}", p.name, s.words), Vec2::from(s.at))));
+        }
+        for s in scenes::all() {
+            let things = s.folk.iter().map(|e| (e.name, e.at)).chain(s.bricks.iter().map(|b| ("a box", b.at)));
+            all.extend(things.map(|(what, at)| (format!("{}: {what}", s.id), Vec2::from(at))));
+        }
+        assert!(all.len() > 400, "{}", all.len());
+        let rooms = Rooms::default().0;
+        let inside = |p: Vec2| rooms.iter().find(|r| r.holds(p)).map(|r| r.name);
+        let lost: Vec<String> = all.iter().filter_map(|(what, p)| inside(*p).map(|room| format!("{what} is in {room}, {p}"))).collect();
+        assert!(lost.is_empty(), "{lost:#?}");
+    }
+
     /// What a room may cost, and that only the nearest are drawn.
     #[test]
     fn rooms_are_cheap_and_few() {
