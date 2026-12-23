@@ -58,7 +58,23 @@ wait 1
 state
 shot replay-4-back
 
-# ---- the car
+# ---- his car, but not on an island: asked first, for later he may still be on his way with it
+place 1060 760 100
+wait 1
+tap t
+until menu 3
+choose contacts
+wait 0.4
+choose ivo dunnet
+wait 0.4
+choose mote hatch
+reads 2 no road goes there
+shot valet-3-island
+tap backspace 3
+
+# ---- the car, brought to the kerb
+place 151 160 0
+wait 1
 tap t
 until menu 3
 choose contacts
@@ -75,17 +91,3 @@ near mote_hatch 6
 gaze mote_hatch 0.5
 shot valet-2-at-the-kerb
 state
-
-# ---- not on an island
-place 1060 760 100
-wait 1
-tap t
-until menu 3
-choose contacts
-wait 0.4
-choose ivo dunnet
-wait 0.4
-choose mote hatch
-reads 2 no road goes there
-shot valet-3-island
-tap backspace 3

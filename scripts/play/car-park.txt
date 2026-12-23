@@ -1,7 +1,7 @@
 # With a car off the street into a car park, once round the bays in its middle, and out again at the same gate (docs/CITY-FILL.md).
 #   node scripts/smoke.mjs --play scripts/play/car-park.txt --limit 150 --out test-results/car-park
-# The car park at 241 219 looks to the street at z 252.7: gate at 241 235.5, lanes at z 227 and 211, open strips at x 232 and 250. A step
-# that ends only after its time is a place where the car hangs; look at: 1 the arrows and the gate, 2 cars in their bays and a free lane.
+# The car park at 229 410.5 looks north to the street at z 379.6: gate at 229 394, lanes at z 402.5 and 418.5, open strips at x 208.5 and
+# 249.5. Look at: 1 the arrows and the gate, 2 cars in their bays and a free lane, 3 the way out to the street.
 wait 2
 tap backspace 3
 title off
@@ -11,31 +11,31 @@ lines off
 quality 2
 weather clear
 hour 13
-place 241 228 0
+place 229 402 180
 wait 2
 shot car-park-1-on-foot
 steal parked
 stars 0
 nocuffs
-park 285 251 270
+park 196 381.2 90
 wait 1
-drive 253 251 9 through
-drive 243 247 5 through
-drive 241 238 5 through
+drive 214 381.2 7 through
+drive 225 383.5 4 through
+drive 229 394 4 through
 shot car-park-2-gate
-drive 239.5 229.5 4 through
-drive 233.5 226.5 4 through
-drive 232 219 4 through
+drive 222 402.3 4 through
+drive 209.5 405 4 through
+drive 209.5 415.5 4 through
 shot car-park-3-round
-drive 234.5 211.8 4 through
-drive 247.5 211.5 4 through
-drive 250 218 4 through
-drive 247.5 226 4 through
-drive 242 229.5 4 through
-drive 241 238 5 through
+drive 216 418.5 4 through
+drive 242 418.5 5 through
+drive 248.8 414 4 through
+drive 248.8 406 4 through
+drive 241 402.5 4 through
+drive 231 400 4 through
+drive 229 393 4 through
 state
-drive 239 246.5 5 through
-drive 232 251 6 through
-drive 200 251 9
+drive 233 384 4 through
+drive 262 381.2 9
 shot car-park-4-back-on-the-street
 state

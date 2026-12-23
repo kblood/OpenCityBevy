@@ -26,15 +26,17 @@ place 258 222 0
 wait 1
 stars 5
 roam 120 soldier
-police 20
+# The look first: whoever stands about there for long gets a grenade.
 near soldier 16
 gaze soldier 1
 shot fill-police-3-army
-police 12
+police 24
 state
 
 stars 0
 place 153 60 0
+# The drive has to last: nobody pulls the player out.
+nocuffs
 wait 2
 steal parked
 wait 1

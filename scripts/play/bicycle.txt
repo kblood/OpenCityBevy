@@ -28,8 +28,8 @@ shot 04-on-it
 # Pedals. On the square only straight ahead: `drive` follows the lanes, and from here that is through the lock-ups and the trees
 hold w 3
 shot 05-pedals w
-# Back along the square: a sprint until the bar is low, and a hop
-park 290 280 270
+# On the wide square, where nothing stands: a sprint until the bar is low, and a hop
+park 112 96 270
 hold w+shift 5
 shot 06-sprint w+shift
 tap space
