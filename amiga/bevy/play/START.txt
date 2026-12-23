@@ -51,8 +51,9 @@ Not tried on an Amiga yet.
   stick left, right   turn; in a car steer
   button (red)        hit, fire; in a car handbrake
   second (blue)       into a car and out
-BigMig passes on these two buttons only; the menu is Escape on the keyboard.
-A CD32 pad has besides:
+On BigMig a pad may have only these two buttons. The menu is then Escape on the
+keyboard.
+A CD32 pad with all its buttons has besides:
   green    use, talk
   yellow   jump; in a car horn      play     menu
   forward  run; in a car fire       back     aim
