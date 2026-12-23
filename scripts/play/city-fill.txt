@@ -41,13 +41,13 @@ wait 3
 shot 09-lorries
 
 # ---- walls beside the player
-place 126 84 -90
+place 509 165.6 -49
 wait 3
 shot 10-wall
-place 250 260 90
+place 243 292.6 49
 wait 3
 shot 11-wall
-place -219.6 163.2 270
+place 530.4 184.2 -41
 wait 3
 shot 12-wall
 
@@ -77,7 +77,7 @@ shot 17-park-night
 place 511.5 260 26
 wait 3
 shot 18-shop-night
-place 126 84 -90
+place 509 165.6 -49
 wait 3
 shot 19-wall-night
 air kestrel_heli 360 85 270 0 4
