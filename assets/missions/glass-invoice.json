@@ -36,7 +36,7 @@
     { "goal": "enter", "car": "vireo", "text": "Break into the blue Vireo." },
     { "goal": "go", "to": [0.0, 379.579], "car": "vireo", "shape": ["vireo", 0.65],
       "text": "Take the coupe through the west intersection." },
-    { "goal": "deliver", "to": [0.0, 505.7], "car": "vireo", "shape": ["vireo", 0.65],
+    { "goal": "deliver", "to": [-9.4, 576.0], "car": "vireo", "shape": ["vireo", 0.65],
       "text": "Stop the coupe at Iona's collection point.",
       "says": ["Iona: Every new dent comes out of the invoice."] },
     { "goal": "talk", "text": "Look in the glove box.",
