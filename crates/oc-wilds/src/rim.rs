@@ -1,5 +1,6 @@
 //! The wood round the country. Everybody is stopped at the edge of [`LAND`], which stays as it is; a few steps behind it the fields
-//! end at trees instead of going on for nobody. Out of anybody's reach, so none of it is solid.
+//! end at trees instead of going on for nobody. Out of anybody's reach, so none of it is solid. Farther out the woods are only a colour
+//! of the ground, `woodland` in `assets/sky/retro.wesl`.
 
 use crate::{
     chance,
@@ -49,10 +50,13 @@ fn sides() -> [Side; 3] {
     ]
 }
 
-/// How far back the wood steps here: bays and tongues, or it would be a hedge along a ruler from the air.
-fn bay(seed: i32, at: f32) -> f32 {
-    let s = seed as f32;
-    8.0 * (1.0 + (at * 0.019 + 2.1 * s).sin()) + 5.0 * (1.0 + (at * 0.047 + s).sin()) + 2.0 * (1.0 + (at * 0.13).sin())
+/// The waves in which the front of the wood wanders: how high, how many radians a metre, and how much farther on they are on the next
+/// side. `rim_bay` in `assets/sky/retro.wesl` has them too, for the woods that are only a colour of the ground begin there.
+pub(crate) const WAVES: [[f32; 3]; 3] = [[10.0, 0.019, 2.1], [6.5, 0.047, 1.0], [2.5, 0.13, 0.0]];
+
+/// How far back the wood steps here, up to 38 m: bays and tongues, or it would be a hedge along a ruler from the air.
+pub(crate) fn bay(side: i32, at: f32) -> f32 {
+    WAVES.iter().map(|[high, turns, next]| high * (1.0 + (at * turns + side as f32 * next).sin())).sum()
 }
 
 /// How many rows deep the wood is at a place along it, and whether firs grow there rather than leafy trees.

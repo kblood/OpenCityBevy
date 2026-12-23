@@ -562,6 +562,32 @@ fn meadow(grass: vec3<f32>, grain: f32, at: vec2<f32>, eye: vec3<f32>, distance:
     return c;
 }
 
+// Where the country ends towards the west, the north and the south, which are the three parts of what follows. Behind it stand the trees
+// of `rim` in oc-wilds, whose front wanders by the same waves; from the corner of the west one its way is counted.
+const LAND_ENDS: vec3<f32> = vec3<f32>(-1875.0, -1675.0, 1675.0);
+const RIM_CORNER: f32 = 130.0;
+fn rim_bay(along: vec3<f32>) -> vec3<f32> {
+    let side = vec3<f32>(0.0, 1.0, 2.0);
+    return 10.0 * (1.0 + sin(along * 0.019 + side * 2.1)) + 6.5 * (1.0 + sin(along * 0.047 + side * 1.0))
+        + 2.5 * (1.0 + sin(along * 0.13 + side * 0.0));
+}
+
+// Behind those trees the ground itself is a wood seen from above, dark and uneven, with clearings farther out: its colour, and how much
+// of the ground it covers. Nobody gets there, so within the country one question is all it costs.
+fn woodland(at: vec2<f32>, distance: f32) -> vec4<f32> {
+    let past = vec3<f32>(LAND_ENDS.x - at.x, LAND_ENDS.y - at.y, at.y - LAND_ENDS.z);
+    if (max(past.x, max(past.y, past.z)) <= 0.0) { return vec4<f32>(0.0); }
+    let behind = past - rim_bay(vec3<f32>(at.y - LAND_ENDS.y + RIM_CORNER, vec2<f32>(at.x - LAND_ENDS.x)));
+    let deep = max(behind.x, max(behind.y, behind.z));
+    let crowns = noise(at * 0.16);
+    let front = smoothstep(0.0, 8.0, deep + 12.0 * (crowns - 0.5));
+    let open = smoothstep(0.52, 0.64, noise(at * 0.0047 + 17.0) * 0.6 + noise(at * 0.019 + 5.0) * 0.4) * smoothstep(80.0, 260.0, deep);
+    // Far away the crowns are smaller than a pixel.
+    let light = 0.72 + 0.56 * mix(crowns, 0.5, smoothstep(300.0, 900.0, distance));
+    let green = mix(vec3<f32>(0.21, 0.31, 0.185), vec3<f32>(0.33, 0.415, 0.225), noise(at * 0.027 + 9.0));
+    return vec4<f32>(green * light, front * (1.0 - open));
+}
+
 // Bare land in Middle and High: trodden dust, dry and green weeds in tufts, and between them the earth it was all of.
 fn waste(earth: vec3<f32>, grain: f32, at: vec2<f32>, distance: f32) -> vec3<f32> {
     let near = 1.0 - smoothstep(35.0, 110.0, distance);
@@ -847,6 +873,9 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     var snowed = 0.0;
     if (look.drift.w > 0.0 && !indoors) { snowed = snow_on(in.world, n, in.code, in.layer, in.tag, texel.g, distance); }
 
+    var woods = vec4<f32>(0.0);
+    if (in.layer == GRASS && snowed < 0.97) { woods = woodland(in.world.xz, distance); }
+
     // ---- wear: walls are dark at the foot and streaked by the rain, wide pavements and streets are uneven
     if (in.layer >= 5u && in.layer <= 7u && abs(n.y) < 0.3) {
         let along = dot(in.world.xz, abs(n.zx));
@@ -856,6 +885,9 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
             base *= 0.90 + 0.17 * noise(vec2<f32>(along * 1.1, in.world.y * 0.10 + 7.0));
         }
         base *= mix(0.72, 1.0, smoothstep(0.0, 1.8, in.world.y + 0.5 * uneven));
+    } else if (woods.a >= 1.0) {
+        // Nothing of the meadow is seen under it.
+        base = woods.rgb;
     } else if (rich > 0.5 && snowed < 0.97 && n.y > 0.7) {
         if (in.layer >= 1u && in.layer <= 2u) {
             base *= 0.83 + 0.22 * noise(in.world.xz * 0.085) + 0.11 * noise(in.world.xz * 0.77 + 4.0);
@@ -870,6 +902,7 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
             base = waste(base, texel.g, in.world.xz, distance);
         }
     }
+    base = mix(base, woods.rgb, woods.a);
 
     // ---- what is wet mirrors `reflects` of what stands over it
     let flat_ground = in.world.y < 2.4 && n.y > 0.7;
