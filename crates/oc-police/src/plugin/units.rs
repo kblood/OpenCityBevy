@@ -14,6 +14,12 @@ use bevy::prelude::*;
 use oc_city::collide::World as Solids;
 use oc_contract::{Alarm, AlarmKind, Body, Clock, Dead, Keeper, Motion, Owner, Pedals, Role, Seated, Town, Vehicle, View};
 
+/// Only for measuring: play without the repairs.
+fn old() -> bool {
+    static OLD: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *OLD.get_or_init(|| std::env::var_os("OLD_TRAFFIC").is_some())
+}
+
 const PATROLS: usize = 2;
 const PATROL_AGAIN: f64 = 20.0;
 /// A patrol that lost its officers is missed this long.
@@ -631,7 +637,7 @@ pub fn plan(
             let mut free = room(p, &town.solids, car, body, unit, ram);
             // On its round it drives like everybody else.
             unit.go.patience = 0.0;
-            if goal.is_none() {
+            if goal.is_none() && !old() {
                 let line = line(p, &lines.0, car, body, unit, dt);
                 unit.go.patience = if line.is_some_and(|l| l <= free) { f32::INFINITY } else { before(p, car, body) };
                 free = free.min(line.unwrap_or(free));

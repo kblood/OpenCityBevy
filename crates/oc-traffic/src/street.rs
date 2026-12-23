@@ -19,6 +19,12 @@ use std::collections::{HashMap, VecDeque};
 
 mod jams;
 
+/// Only for measuring: play without the repairs.
+pub fn old() -> bool {
+    static OLD: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *OLD.get_or_init(|| std::env::var_os("OLD_TRAFFIC").is_some())
+}
+
 /// The front bumper stops this far before the line.
 const LINE_MARGIN: f32 = 0.55;
 /// Slower than this is standing.
@@ -293,6 +299,9 @@ pub struct Street {
     pub events: Vec<Event>,
     /// What there is to say about cars that stand for long, until somebody takes it.
     pub jams: Vec<String>,
+    /// Only for measuring: seconds of all cars, seconds standing, seconds standing without a reason, cars that did so for more than
+    /// 30 s, and the longest.
+    pub counted: [f32; 5],
     things: Vec<Thing>,
     /// How long each thing has stood.
     still: HashMap<u64, f32>,
@@ -330,6 +339,7 @@ impl Street {
             cars: vec![],
             events: vec![],
             jams: vec![],
+            counted: [0.0; 5],
             things: vec![],
             still: HashMap::new(),
             sirens: vec![],
@@ -912,7 +922,7 @@ impl Street {
         }
         let path = &self.graph.edges[exit].path;
         for t in self.things.iter().filter(|t| !t.person() && !t.light && t.velocity.length() < 2.0) {
-            if path.beyond(t.at, me.half.x + t.half.x) {
+            if !old() && path.beyond(t.at, me.half.x + t.half.x) {
                 continue;
             }
             let (s, side) = path.project(t.at);
@@ -1059,8 +1069,8 @@ impl Street {
                         let (s, side) = lane.path.project(t.at);
                         s > 0.0 && side.abs() < t.half.x + 0.9
                     };
-                    let stays = t.empty || self.still[&t.id] > STAYS;
-                    if !e.path.beyond(t.at, t.half.x + t.half.y + 1.2) && on() || stays && e.next.iter().any(shuts) {
+                    let stays = !old() && (t.empty || self.still[&t.id] > STAYS);
+                    if (old() || !e.path.beyond(t.at, t.half.x + t.half.y + 1.2)) && on() || stays && e.next.iter().any(shuts) {
                         self.closed[w] = Closed::Way;
                     }
                 }
@@ -1088,7 +1098,15 @@ impl Street {
             let c = &self.cars[i];
             let a = c.aside.map_or(0.0, |a| a.start);
             let way_back = c.odo + c.half.y - a + 0.5;
-            if c.passing && c.still > 6.0 && c.back <= 0.0 && way_back < self.way_back(c) && self.make_room(i, way_back) {
+            if c.passing
+                && c.still > 6.0
+                && c.back <= 0.0
+                && (if old() {
+                    way_back < c.s - c.half.y && self.room_behind(i) > way_back.min(11.0)
+                } else {
+                    way_back < self.way_back(c) && self.make_room(i, way_back)
+                })
+            {
                 let c = &mut self.cars[i];
                 (c.back, c.retry_at) = (way_back, now + 10.0);
             }
@@ -1646,7 +1664,7 @@ impl Street {
                 let c = &self.cars[i];
                 let drives = matches!(t.kind, Kind::Car | Kind::PlayerCar) && !t.empty;
                 let shut = matches!(self.lamp(c.edge), Some(Lamp::Red | Lamp::Amber | Lamp::Left));
-                let queues = drives && shut && self.in_queue(c.edge, t);
+                let queues = drives && shut && (old() || self.in_queue(c.edge, t));
                 self.still[&t.id] > patience && !(queues && self.still[&t.id] < 60.0)
             }
         }
@@ -1962,7 +1980,7 @@ impl Street {
             self.cars[i].back = if self.cars[i].speed > STANDING { self.cars[i].back } else { 0.0 };
         }
         // Back out of a junction it may go over the line again.
-        let from = self.came_from(&self.cars[i]);
+        let from = self.came_from(&self.cars[i]).filter(|_| !old());
         let least = if from.is_some() { -self.way_back(&self.cars[i]) } else { self.cars[i].half.y * 0.5 - self.cars[i].s };
         let c = &mut self.cars[i];
         let moved = if c.back > 0.0 && c.speed <= STANDING {

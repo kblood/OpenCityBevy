@@ -95,6 +95,9 @@ impl Street {
     }
     /// Cars that wait for each other: the one with the most room goes back a little and lets the others go first.
     pub(super) fn unknot(&mut self, i: usize) -> bool {
+        if super::old() {
+            return false;
+        }
         let c = &self.cars[i];
         if c.still < KNOT || c.front_car.is_none() || self.now < c.yields_at {
             return false;
@@ -106,6 +109,9 @@ impl Street {
     /// Goes back from somebody who is no traffic car, stands across our way or against it, and does not get on either.
     pub(super) fn makes_way(&mut self, i: usize, for_whom: What) -> bool {
         let What::Thing(t) = for_whom else { return false };
+        if super::old() {
+            return false;
+        }
         let (c, t) = (&self.cars[i], &self.things[t]);
         let meets = matches!(t.kind, Kind::Car | Kind::PlayerCar) && !t.empty && t.forward.dot(c.forward) < 0.5;
         meets && self.now >= c.yields_at && self.lets_go(i)
@@ -139,6 +145,8 @@ impl Street {
     pub(super) fn count_idle(&mut self) {
         for i in 0..self.cars.len() {
             let c = &self.cars[i];
+            self.counted[0] += COUNTS;
+            self.counted[1] += if c.speed.abs() < STANDING { COUNTS } else { 0.0 };
             if c.speed.abs() > 1.0 {
                 self.cars[i].idle = 0.0;
                 continue;
@@ -149,6 +157,9 @@ impl Street {
                 continue;
             }
             let idle = c.idle + COUNTS;
+            self.counted[2] += COUNTS;
+            self.counted[3] += if c.idle < 30.0 && idle >= 30.0 { 1.0 } else { 0.0 };
+            self.counted[4] = self.counted[4].max(idle);
             if TOLD.iter().any(|t| c.idle < *t && idle >= *t) {
                 let e = &self.graph.edges[c.edge];
                 let (first, why) = (h.id, self.reason(self.head(i)));

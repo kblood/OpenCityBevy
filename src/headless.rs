@@ -267,7 +267,7 @@ fn watch(
     }
     if late || clock.seconds >= tally.seconds {
         let player = people.get(game.me).ok();
-        let stood = traffic.map_or(Value::Null, |t| json!({ "times": t.jams.1, "first": t.jams.0 }));
+        let stood = traffic.map_or(Value::Null, |t| json!({ "counted": t.street.counted, "times": t.jams.1, "first": t.jams.0 }));
         let end = json!({
             "people": people.iter().count(),
             "dead": people.iter().filter(|p| p.6).count(),
