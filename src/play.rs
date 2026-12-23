@@ -1982,8 +1982,9 @@ fn act(
                 if let Some(ms) = meter.slow() {
                     tell_slow(w.clock.seconds, ms, &laps.0, &laps.1.0);
                 }
-                // Once round, by the clock: slow frames shall see the same street as fast ones.
-                hands.turn = Vec2::new(std::f32::consts::TAU * (meter.seconds - play.part) / number(1, 6.0), 0.0);
+                // Once round, by the clock: slow frames shall see the same street as fast ones. With `still` as its last word, not at all.
+                let round = if word(3) == "still" { 0.0 } else { std::f32::consts::TAU };
+                hands.turn = Vec2::new(round * (meter.seconds - play.part) / number(1, 6.0), 0.0);
                 play.part = meter.seconds;
             }
             if !first && meter.seconds > number(1, 6.0) {

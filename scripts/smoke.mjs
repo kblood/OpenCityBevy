@@ -11,7 +11,7 @@
 // step plays what fits and the next one goes on from there; only the last one's exit code tells how all of it went.
 // OPENCITY_SMOKE_SKIP=<name>,<name> leaves out scripts that another job has played, and "route" the route.
 // OPENCITY_SMOKE_ONLY=<name>,<name> plays only these, and the route only when it is among them. In both, `zoo*` is all whose name begins so.
-// `costs` (what every system takes, docs/COSTS.md), `look-twelve`, `look-cost`, `country-cost`, `lamp-cost` and `snow-cost` (docs/LOOK.md) are played only when named there, alone;
+// `costs` (what every system takes, docs/COSTS.md), `look-twelve`, `look-cost`, `country-cost`, `lamp-cost`, `cockpit-cost` and `snow-cost` (docs/LOOK.md) are played only when named there, alone;
 // `snow-cost-2` and `-3` are the same again, for one run is not certain.
 // With --play <script> it plays that script instead (src/play.rs), and play.log beside the pictures holds what happened.
 // Without --exe it takes the release build from cargo's target folder. Exit 0 only when every check passed.
@@ -132,7 +132,8 @@ async function further() {
   const listed = readFileSync(join(root, 'scripts/play/list.txt'), 'utf8').split('\n').map(line => line.replace(/#.*/, '').trim()).filter(Boolean)
     .map(line => { const [file, seconds] = line.split(/\s+/); return { file, seconds: Number(seconds), name: basename(file, extname(file)) }; });
   const speed = ['water-speed.play', 'play/army-speed.txt', '../tests/play/flight-speed.txt'].map(file => ({ file, seconds: 240, name: basename(file, extname(file)) }));
-  for (const [name, seconds] of [['costs', 300], ['look-twelve', 240], ['snow-cost', 200], ['snow-cost-2', 200], ['snow-cost-3', 200], ['look-cost', 220], ['country-cost', 200], ['lamp-cost', 220], ['fill-cost', 220], ['fill-cost-2', 220]]) {
+  for (const [name, seconds] of [['costs', 300], ['look-twelve', 240], ['snow-cost', 200], ['snow-cost-2', 200], ['snow-cost-3', 200], ['look-cost', 220], ['country-cost', 200], ['lamp-cost', 220], ['fill-cost', 220], ['fill-cost-2', 220],
+    ['cockpit-cost', 150]]) {
     if (only.includes(name)) speed.push({ file: `play/${name.replace(/-\d$/, '')}.txt`, seconds, name });
   }
   // The same twice (docs/LOOK.md): one run is not certain.
