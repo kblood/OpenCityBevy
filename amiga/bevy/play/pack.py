@@ -16,7 +16,7 @@ from pathlib import Path
 LEFT_OUT = {".ogg", ".wav", ".glb"}
 # A folder of the PC up to where the name begins to say something: a crate, or Rust's own library.
 OWN = re.compile(rb"[A-Za-z]:[\\/](?:[\w.+~-]+[\\/])*?(?:registry[\\/]src[\\/][\w.-]+[\\/]|(?=library[\\/])|(?=crates[\\/])|(?=amiga[\\/]bevy))")
-ANY = re.compile(rb"(?<![A-Za-z])[A-Za-z]:\\+[\w.-]+\\|(?<![A-Za-z])[A-Za-z]:/+(?:Users|Devstuff)\b|[\\/]Users[\\/]|[\\/]home[\\/]\w", re.I)
+ANY = re.compile(rb"(?<![A-Za-z])[A-Za-z]:(?:\\+|/)[\w.-]{3,}[\\/]|[\\/]Users[\\/]|[\\/]home[\\/]\w", re.I)
 
 
 def main(program, assets, data, out):
