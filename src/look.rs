@@ -1300,6 +1300,21 @@ mod tests {
         assert!(melted(0.0) == 0.0 && melted(0.003) < 1.0 / 32.0, "no pixel stands alone at the rim");
     }
 
+    /// Middle and High see the street in a pane, Low the plain two colours it always had; and nobody loses the pane itself.
+    #[test]
+    fn glass_mirrors_the_street_but_not_in_low() {
+        assert_eq!(RETRO.matches("glazing(").count(), 2, "made once and used once");
+        let (_, after) = RETRO.split_once("if (rich > 0.5) {\n            c = mix(c, glazing(").expect("only for Middle and High");
+        let (most, low) = after.split_once("} else {").unwrap();
+        let share = |text: &str| -> f32 {
+            let sum = text.split_once("shine * (").unwrap().1.split_once(')').unwrap().0;
+            sum.replace(" * aslant", "").split(" + ").map(|n| n.parse::<f32>().unwrap()).sum()
+        };
+        // 0.45 is the most any pane shines.
+        assert!(share(most) * 0.45 < 0.7 && (share(low) - 0.75).abs() < 1e-3, "{} {}", share(most), share(low));
+        assert!(!low.split_once("c += look.sun_colour").unwrap().0.contains("sky("));
+    }
+
     /// Leaves look outwards like a ball, all faces from outside, and cost no more than the flat cones they were.
     #[test]
     fn a_crown_is_round_and_closed() {

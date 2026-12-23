@@ -479,6 +479,24 @@ fn mirror(at: vec3<f32>, eye: vec3<f32>, n: vec3<f32>, soft: f32) -> vec3<f32> {
     return c;
 }
 
+// What a pane mirrors in Middle and High: a street 24 metres wide, a row of houses of uneven heights on its other side, each with
+// windows, and the sky over them. Nothing is traced. Panes that stand still do not lie in quite the same plane.
+fn glazing(at: vec3<f32>, eye: vec3<f32>, n: vec3<f32>, still: bool) -> vec3<f32> {
+    var r = reflect(eye, n);
+    if (still) {
+        let pane = hash(floor(vec2<f32>(dot(at.xz, abs(n.zx)) * 0.5, at.y / 3.2))) - 0.5;
+        r = normalize(r + pane * 0.05 * vec3<f32>(abs(n.z), 1.0, abs(n.x)));
+    }
+    let hit = at + r * (24.0 / max(length(r.xz), 0.06));
+    let own = hash(floor(hit.xz / 17.0));
+    let roof = 6.0 + 17.0 * own * own;
+    var house = look.ambient_up.rgb * vec3<f32>(1.04, 1.0, 0.94) * (0.42 + 0.38 * fract(own * 7.3));
+    if (fract(hit.y / 3.2) > 0.45 && fract((hit.x + hit.z) / 2.6) > 0.5) { house *= 0.62; }
+    house = mix(look.ambient_down.rgb * 0.62, house, smoothstep(-0.4, 0.4, hit.y));
+    if (hit.y < roof - 0.35) { return house; }
+    return mix(house, sky(normalize(vec3<f32>(r.x, max(r.y, 0.015), r.z))), smoothstep(-0.35, 0.35, hit.y - roof));
+}
+
 // Grass in Middle and High: greener and drier stretches, tussocks, worn spots and flowers, from the place in the world, so that nothing
 // comes back every eight metres. In High the grass close by stands up. `grain` is the texel.
 fn meadow(grass: vec3<f32>, grain: f32, at: vec2<f32>, eye: vec3<f32>, distance: f32) -> vec3<f32> {
@@ -781,10 +799,14 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         c = mix(c, mirror(in.world, eye, normalize(vec3<f32>(tilt.x, 1.0, tilt.y)), soft), reflects);
     } else if (shine > 0.0 && glow < 0.5 && !indoors) {
         let r = reflect(eye, n);
-        let fresnel = 0.25 + 0.75 * pow(1.0 - max(dot(-eye, n), 0.0), 3.0);
-        // A made-up skyline: dark below, then the sky.
-        let sky_part = mix(look.fog.rgb, look.zenith.rgb, clamp(r.y, 0.0, 1.0));
-        c = mix(c, mix(look.ambient_down.rgb * 0.55, sky_part, smoothstep(0.02, 0.16, r.y)), shine * fresnel * 0.75);
+        let aslant = pow(1.0 - max(dot(-eye, n), 0.0), 3.0);
+        if (rich > 0.5) {
+            c = mix(c, glazing(in.world, eye, n, still), shine * (0.93 + 0.57 * aslant));
+        } else {
+            // A made-up skyline: dark below, then the sky.
+            let sky_part = mix(look.fog.rgb, look.zenith.rgb, clamp(r.y, 0.0, 1.0));
+            c = mix(c, mix(look.ambient_down.rgb * 0.55, sky_part, smoothstep(0.02, 0.16, r.y)), shine * (0.19 + 0.56 * aslant));
+        }
         c += look.sun_colour.rgb * pow(max(dot(r, look.sun.xyz), 0.0), 48.0) * shine * shadow * (1.0 - night);
     }
 
