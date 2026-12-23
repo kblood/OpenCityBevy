@@ -4,8 +4,9 @@ use super::*;
 use crate::{
     chase::{self, Side},
     deals,
+    describe::Look,
     perch::Step,
-    plugin::tactics::{cars::box_in, torchlit},
+    plugin::tactics::{cars::box_in, described, torchlit},
     wants::{
         Appearance, ArmyFront, Clothes, Dog, HandsOff, Kneels, Lenient, OutOfReach, PlainClothes, Room, Rooms, Tactical, TeamSmoke, Torch,
         Unseen,
@@ -706,6 +707,23 @@ fn the_team_has_two_clouds_of_smoke_and_uses_none_among_soldiers() {
         let right = if soldiers { (0, 0, 0) } else { (3, 2, 1) };
         assert_eq!((times("Go, go, go!"), times("Smoke in!"), thick), right, "{said}");
     }
+}
+
+#[test]
+fn the_radio_never_calls_a_boat_a_car() {
+    let says = |kind: Option<OffRoad>| {
+        let mut g = Game::hunt(3);
+        let ride = g.drives(Vec3::new(-85.0, 0.0, -98.0), 0.0);
+        if let Some(kind) = kind {
+            g.app.world_mut().entity_mut(ride).insert(kind);
+        }
+        g.run(0.1);
+        let car = g.police().mark.as_ref().unwrap().look.clone();
+        described(&Look { clothes: None, car })
+    };
+    assert!(says(None).is_some_and(|s| s.starts_with("Suspect drives a") && s.ends_with(" car.")));
+    assert_eq!(says(Some(OffRoad::Boat)).as_deref(), Some("Suspect is in a boat."));
+    assert_eq!([OffRoad::Aircraft, OffRoad::Horse].map(|kind| says(Some(kind))), [None, None]);
 }
 
 #[test]

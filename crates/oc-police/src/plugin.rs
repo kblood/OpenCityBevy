@@ -612,7 +612,7 @@ fn observe(
     mut police: ResMut<Police>,
     people: Query<(Entity, &Body, &Person, Has<Dead>, Option<&Seated>, Option<&Act>, Has<Player>, Has<Shines>)>,
     cars: Query<(Entity, &Body, &Vehicle)>,
-    off_road: Query<(), With<OffRoad>>,
+    off_road: Query<&OffRoad>,
     crafts: Query<&Body, (Without<Person>, Without<Vehicle>)>,
     concealed: Res<wants::Concealed>,
     army: Res<wants::ArmyFront>,
@@ -683,9 +683,16 @@ fn observe(
         }
         let up = p.surrender || act.is_some_and(|a| matches!(a, Act::HandsUp | Act::Cuffed));
         let look = match (ride, car) {
-            (Some((_, _, v)), _) => Some(CarLook { model: v.model.clone(), paint: v.paint }),
+            (Some((ride, _, v)), _) => {
+                let model = match off_road.get(ride) {
+                    Ok(OffRoad::Boat) => format!("{BOAT}{}", v.model),
+                    Ok(_) => format!("{CRAFT}{}", v.model),
+                    Err(_) => v.model.clone(),
+                };
+                Some(CarLook { model, paint: v.paint })
+            }
             // Not a car: one of a kind.
-            (None, Some(craft)) => Some(CarLook { model: "craft".into(), paint: craft.to_bits() as u32 }),
+            (None, Some(craft)) => Some(CarLook { model: CRAFT.into(), paint: craft.to_bits() as u32 }),
             _ => None,
         };
         p.mark = Some(Mark {
@@ -712,6 +719,10 @@ fn observe(
         p.fronts.retain(|(c, r)| c.distance(flat(mark.at)) >= *r);
     }
 }
+
+/// Before the model in the look of a boat, and in that of whatever else is no car.
+const BOAT: &str = "boat ";
+const CRAFT: &str = "craft ";
 
 /// Whether somebody there is out of the depth of officers. On the beach, a pontoon or a headland they are not.
 fn swims(solids: &Solids, at: Vec3) -> bool {
