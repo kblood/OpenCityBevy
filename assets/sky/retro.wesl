@@ -249,6 +249,7 @@ const HALO: u32 = 65u;
 const LINING: u32 = 66u;
 const INSIDE: u32 = 67u;
 const CROWN: u32 = 68u;
+const EYE: u32 = 69u;
 
 const TAG_DETAIL: u32 = 0x1000000u;
 const TAG_BRAKE: u32 = 0x2000000u;
@@ -657,6 +658,70 @@ fn is_glass(t: vec4<f32>) -> bool {
     return t.a > 0.9 && ((blue > 0.066 && blue < 0.145) || (blue > 0.24 && blue < 0.32));
 }
 
+// Close by a texel of a car's skin is bigger than a dot, and where the body slopes it is drawn out long: the edges of panes and lamps would
+// be stairs. Of the nine texels round a place that one wins which has most of them on its side, the nearest counting most. This rounds
+// the stairs off and makes no colour the skin has not got, for its alpha is a code and glass is known by its colour.
+fn voted(uv: vec2<f32>, layer: u32) -> vec4<f32> {
+    let last = vec2<i32>(textureDimensions(skins)) - 1;
+    let at = fract(uv) * vec2<f32>(textureDimensions(skins));
+    let middle = floor(at);
+    let f = at - middle - 0.5;
+    let low = 0.5 * (0.5 - f) * (0.5 - f);
+    let high = 0.5 * (0.5 + f) * (0.5 + f);
+    var across = array<f32, 3>(low.x, 0.75 - f.x * f.x, high.x);
+    var up = array<f32, 3>(low.y, 0.75 - f.y * f.y, high.y);
+    let own = textureLoad(skins, clamp(vec2<i32>(middle), vec2<i32>(0), last), layer, 0);
+    var texels: array<vec4<f32>, 9>;
+    var alike = true;
+    for (var i = 0; i < 9; i++) {
+        let place = vec2<i32>(middle) + vec2<i32>(i % 3 - 1, i / 3 - 1);
+        texels[i] = textureLoad(skins, clamp(place, vec2<i32>(0), last), layer, 0);
+        alike = alike && all(texels[i] == own);
+    }
+    if (alike) { return own; }
+    var best = own;
+    var most = 0.0;
+    for (var i = 0; i < 9; i++) {
+        var votes = 0.0;
+        for (var j = 0; j < 9; j++) {
+            if (all(texels[j] == texels[i])) { votes += across[j % 3] * up[j / 3]; }
+        }
+        if (votes > most) {
+            most = votes;
+            best = texels[i];
+        }
+    }
+    return best;
+}
+
+// An eye of a person: white, iris, pupil, lashes and lid, and from afar the dark spot that is all there is room for. The same as
+// `eyes::eye` in crates/oc-figures, which says what the coordinates are: whoever changes one changes the other. `cover` is how much of
+// them a dot covers. Alpha is 0 beside the eye.
+fn eye_at(uv: vec2<f32>, cover: vec2<f32>, lid: vec3<f32>) -> vec4<f32> {
+    let band = floor((uv + 2.0) * 0.25);
+    let p = uv - 4.0 * band;
+    let wide = 2.0 / max(min(cover.x, cover.y * 0.8333), 0.001);
+    let whole = smoothstep(2.6, 4.4, wide);
+    let few = 1.0 - smoothstep(4.4, 8.8, wide);
+    let bow = 1.0 - p.x * p.x;
+    let low = -0.60 * bow;
+    let high = mix(0.68 * bow, low, 0.5 * min(band.y, 2.0));
+    let shown = p.y > low - 0.5 * cover.y && p.y < max(high + 0.24, 0.98 * sqrt(max(bow, 0.0)));
+    if (!select(shown, abs(p.x) < 0.77, whole < 0.5)) { return vec4<f32>(0.0); }
+    var irises = array<vec3<f32>, 6>(vec3<f32>(90.0, 54.0, 32.0), vec3<f32>(122.0, 78.0, 40.0), vec3<f32>(138.0, 108.0, 52.0),
+        vec3<f32>(85.0, 128.0, 78.0), vec3<f32>(72.0, 120.0, 168.0), vec3<f32>(116.0, 136.0, 150.0));
+    let soft = 1.0 / max(cover, vec2<f32>(0.001));
+    let from_middle = length(vec2<f32>(p.x, (p.y - 0.04) * 0.8333));
+    let dark = vec3<f32>(0.090, 0.094, 0.110);
+    var c = vec3<f32>(0.92, 0.91, 0.88) * mix(0.72, 1.0, clamp((high - p.y) * 2.0, 0.0, 1.0));
+    c = mix(c, irises[u32(clamp(band.x, 0.0, 5.0))] / 255.0, clamp((0.45 - from_middle) * soft.x + 0.5, 0.0, 1.0));
+    c = mix(c, dark, clamp((0.21 + 0.17 * few - from_middle) * soft.x + 0.5, 0.0, 1.0));
+    c = mix(c, lid, clamp((low - p.y) * soft.y + 0.5, 0.0, 1.0));
+    c = mix(c, vec3<f32>(0.12, 0.09, 0.09), clamp((p.y - high + 0.06 + 0.12 * few) * soft.y + 0.5, 0.0, 1.0));
+    c = mix(c, lid, clamp((p.y - high - 0.22) * soft.y + 0.5, 0.0, 1.0));
+    return vec4<f32>(mix(dark, c, whole), 1.0);
+}
+
 @fragment
 fn fragment(in: Varying) -> @location(0) vec4<f32> {
     let threshold = bayer(in.clip.xy);
@@ -666,9 +731,17 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     let night = look.sun_colour.w;
     let seconds = look.ambient_up.w;
     var texel = textureSample(skins, skins_sampler, in.uv, in.layer);
+    let uv_right = dpdx(in.uv);
+    let uv_down = dpdy(in.uv);
+    if (in.code == CAR || in.code == COAT || in.code == PANE || in.code == INSIDE) {
+        // How many texels go into a dot, along the body where it slopes away and across. Farther off they do not show.
+        let most = 128.0 * max(length(uv_right), length(uv_down));
+        let least = 128.0 * 128.0 * abs(uv_right.x * uv_down.y - uv_right.y * uv_down.x) / max(most, 0.0001);
+        if (least < 1.0 && most < 3.0) { texel = voted(in.uv, in.layer); }
+    }
     // From the air the same few metres of grass over and over would look like a quilt.
-    let across = dpdx(in.uv) * 0.13;
-    let down = dpdy(in.uv) * 0.13;
+    let across = uv_right * 0.13;
+    let down = uv_down * 0.13;
     if (in.layer == GRASS) {
         let share = smoothstep(30.0, 170.0, distance) * select(1.0, 0.4, look.beam_dir.w > 0.5);
         texel = mix(texel, textureSampleGrad(skins, skins_sampler, in.uv * 0.13, in.layer, across, down), share);
@@ -711,6 +784,12 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     // The player looks out of this car: its glass is open, from both sides.
     if ((in.code == INSIDE || ((in.tag & TAG_SEE_THROUGH) != 0u && (in.code == CAR || in.code == COAT))) && is_glass(texel)) { discard; }
     if ((in.tag & TAG_SEE_THROUGH) != 0u && in.code != CAR && in.code != COAT && threshold > distance * 1.1 - 0.35) { discard; }
+
+    var eyeball = vec4<f32>(0.0);
+    if (in.code == EYE) {
+        eyeball = eye_at(in.uv, abs(uv_right) + abs(uv_down), in.colour);
+        if (eyeball.a < 0.5) { discard; }
+    }
 
     let lamps = lamps_at(in.world.xz);
     let rich = look.beam_dir.w;
@@ -767,6 +846,8 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         }
     } else if (in.code == INSIDE) {
         base = in.colour;
+    } else if (in.code == EYE) {
+        base = eyeball.rgb;
     } else if ((in.tag & TAG_TINT) != 0u && in.code != LINING) {
         base *= vec3<f32>(f32((in.tag >> 16u) & 255u), f32((in.tag >> 8u) & 255u), f32(in.tag & 255u)) / 255.0;
     }
