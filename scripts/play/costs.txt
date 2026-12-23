@@ -49,10 +49,13 @@ shot costs-4-drive
 # ---- the same road with three stars
 park -560 -295.9 90
 wait 2
+# Whoever is stopped by the traffic would be out of the car, and the measuring over.
+nocuffs
 stars 3
 drive 240 -301.7 11 through 10
 costs begin
 drive 240 -301.7 11 through 20
 costs end chase
+nocuffs off
 shot costs-5-chase
 state

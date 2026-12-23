@@ -260,7 +260,8 @@ pub struct GasOut(pub bool);
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OutOfReach(pub bool);
 
-/// While this is set officers do all they always do, but nobody puts handcuffs on the player. Never in the game itself: **the play
+/// While this is set officers do all they always do, but nobody puts handcuffs on the player or pulls them
+/// out of a car. Never in the game itself: **the play
 /// scripts** set it to look at what comes before or after an arrest.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct HandsOff(pub bool);

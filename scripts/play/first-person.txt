@@ -273,6 +273,9 @@ shot 46-motorbike-drives w
 hold w+a 0.8
 shot 47-motorbike-leans w+a
 hold space 2
+# Somebody may have stood in the bend, and the rider lies beside it.
+board pip_commuter 15
+wait 0.5
 swing 0 -0.6
 wait 0.1
 shot 47-motorbike-down
@@ -289,11 +292,12 @@ wait 2
 shot 49-on-foot-own-eyes-still
 state
 
-# ---- high up: a truck, and the bus at the depot, whose big wheel turns far
+# ---- high up: a truck, and a bus, whose big wheel turns far
+# On the farm's own road, where no other car comes by that the key would be for.
 stars 0
-place 400 -300 0
+place -647 426.4 180
 wait 1
-set car 404 -300 0 dray_box
+set car -647 420.2 90 dray_box
 wait 1
 board dray_box 20
 # The view chosen in the last vehicle still holds; four times round is the same again, and says its name.
@@ -307,9 +311,9 @@ hold space 2
 out
 stars 0
 sweep
-place 400 -300 0
+place -680 426.4 180
 wait 1
-set car 404.5 -300 0 city_bus
+set car -680 420.2 90 city_bus
 wait 1
 board city_bus 20
 wait 1

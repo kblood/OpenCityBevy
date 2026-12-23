@@ -85,7 +85,8 @@
 //!   `air model x y z degrees speed` (flying one), `air off` (back on foot, then `place`), `boat model x z [degrees]` (with
 //!   somebody in every seat; the one before is gone), `side degrees [metres]` (looks at its people from so far round from the bow
 //!   to the left; `side off`), `blast [n]` (against what the player sits in), `guard [off]` (wounds close at once),
-//!   `nocuffs [off]` (officers do all they always do, but nobody puts handcuffs on the player; `guard` only breaks free of them, and
+//!   `nocuffs [off]` (officers do all they always do, but nobody puts handcuffs on the player or pulls them
+//!   out of a car; `guard` only breaks free of them, and
 //!   each time is one more star),
 //!   `strike role n [metres]` (the nearest die), `tip [m/s] [model]` (hits the nearest car so hard in the side), `beside back|front|left|right
 //!   [model]` (sets the player down at that side of the nearest car; for a model, there and in `near` and `gaze`, also `driven`, one of
