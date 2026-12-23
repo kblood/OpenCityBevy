@@ -6,6 +6,7 @@ use bevy::{
     asset::io::{
         AssetReader, AssetReaderError, AssetSourceBuilder, AssetSourceId, PathStream, Reader, VecReader, wasm::HttpWasmAssetReader,
     },
+    camera::visibility::VisibilitySystems,
     prelude::*,
     render::{
         ExtractSchedule, RenderApp,
@@ -72,6 +73,8 @@ pub(crate) fn keep_pace(pace: Res<Pace>, mut winit: ResMut<WinitSettings>) {
 }
 
 /// Nothing is drawn while the page has the shaders built (`buildAhead` in `web/boot.js`): the first picture asks for all of them.
+/// It has to be known before Bevy looks what each camera sees. A camera that is switched on after that brings a list of things that count as
+/// hidden, and Bevy passes over the flat ones among them for good.
 fn hold(mut cameras: Query<&mut Camera>, mut open: Local<bool>) {
     if *open {
         return;
@@ -98,10 +101,11 @@ fn tell(loading: Option<Res<Loading>>, loader: Option<Res<Loader>>, mut drawn: L
 
 /// Bevy keeps the bounds of every mesh on the graphics card, to unpack vertices that are stored packed. WebGL2 has no storage buffers, so
 /// each mesh gets a buffer for them and, in every frame, four bind groups anew, drawn or not: two thirds of the frame's time. None of our
-/// meshes is packed (`Mesh::compress_mesh`), so none needs its bounds there; all share those that Bevy has for meshes without any.
+/// meshes is packed, so none needs its bounds there; all share those that Bevy has for meshes without any. The square that Bevy draws every
+/// `Sprite` with is packed, and is nothing but a point without them.
 fn no_bounds(mut meshes: ResMut<ExtractedAssets<RenderMesh>>, shared: Res<MeshMetadataFallbackMesh>) {
     for (id, mesh) in &mut meshes.extracted {
-        if *id != shared.0.id() {
+        if *id != shared.0.id() && mesh.get_attribute_compression().is_empty() {
             (mesh.final_aabb, mesh.final_uv_ranges) = (None, [None; 2]);
         }
     }
@@ -134,7 +138,8 @@ impl Plugin for WebPlugin {
         app.register_asset_source(AssetSourceId::Default, files)
             .insert_resource(Gone)
             .add_systems(First, work::go_on)
-            .add_systems(Last, (hold, tell, leave));
+            .add_systems(PostUpdate, hold.before(VisibilitySystems::CheckVisibility))
+            .add_systems(Last, (tell, leave));
     }
 
     /// Bevy's own plugins have made the drawing side by now.
