@@ -36,6 +36,8 @@ pub enum Tale {
     Cups,
     /// A wallet on the pavement.
     Wallet,
+    /// Somebody is made to hand over what the cash machine gave.
+    Cashpoint,
     /// Somebody took a picture of the player and the police.
     Photo,
     /// Somebody from before who has not forgotten a kindness.
@@ -45,9 +47,9 @@ pub enum Tale {
 }
 use Tale::*;
 
-pub const ALL: [Tale; 19] = [
-    Purse, Stranded, Thief, Quarrel, Hitcher, Late, Drunk, Shoplifter, Parcel, Racer, Adrift, Shakedown, Van, Busker, Cups, Wallet, Photo,
-    Thanks, Grudge,
+pub const ALL: [Tale; 20] = [
+    Purse, Stranded, Thief, Quarrel, Hitcher, Late, Drunk, Shoplifter, Parcel, Racer, Adrift, Shakedown, Van, Busker, Cups, Wallet,
+    Cashpoint, Photo, Thanks, Grudge,
 ];
 
 /// Where it takes place.
@@ -60,6 +62,8 @@ pub enum Needs {
     Lights,
     ShopDoor,
     Shore,
+    /// A cash machine on a wall.
+    Machine,
 }
 /// How the player has to be under way when it begins.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -126,6 +130,7 @@ impl Tale {
             Busker => Rule { sky: Sky::Dry, by: By::Foot, ..rule("busker", Needs::Pavement, TOWN, (10.0, 22.0), 0.8) },
             Cups => Rule { sky: Sky::Dry, by: By::Foot, ..rule("cups", Needs::Pavement, STREETS, (9.0, 20.0), 1.0) },
             Wallet => Rule { by: By::Foot, ..rule("wallet", Needs::Pavement, LANDS, (6.0, 24.0), 0.9) },
+            Cashpoint => Rule { bold: true, ..rule("cashpoint", Needs::Machine, &[], (8.0, 24.0), 0.9) },
             Photo => Rule { shaken: true, by: By::Foot, ..rule("photo", Needs::Pavement, LANDS, (7.0, 23.0), 4.0) },
             // These two come only when somebody has a reason, and then before all others.
             Thanks => Rule { by: By::Foot, ..rule("thanks", Needs::Pavement, &[], (7.0, 23.0), 6.0) },

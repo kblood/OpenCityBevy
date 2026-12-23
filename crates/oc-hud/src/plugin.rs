@@ -56,6 +56,7 @@ impl Plugin for HudPlugin {
             .init_resource::<SaveBook>()
             .init_resource::<Suspicion>()
             .init_resource::<Bars>()
+            .init_resource::<FuelGauge>()
             .init_resource::<Curtain>()
             .init_resource::<OnAir>()
             .init_resource::<Flight>()
@@ -1030,6 +1031,7 @@ struct Around<'w, 's> {
     suspicion: Res<'w, Suspicion>,
     flight: Res<'w, Flight>,
     bars: Res<'w, Bars>,
+    fuel: Res<'w, FuelGauge>,
     curtain: Res<'w, Curtain>,
     loading: Res<'w, Loading>,
     title: Res<'w, AtTitle>,
@@ -1245,6 +1247,8 @@ fn icon_of(icon: BlipIcon) -> Icon {
         BlipIcon::Work => Icon::Work,
         BlipIcon::Sport => Icon::Sport,
         BlipIcon::Bicycle => Icon::Bicycle,
+        BlipIcon::Fuel => Icon::Fuel,
+        BlipIcon::Cash => Icon::Cash,
     }
 }
 
@@ -1473,6 +1477,7 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
             speed: (speed * 3.6).round() as u32,
             gear: if off_road { ' ' } else { gear_letter(gear.map_or_else(|| guess_gear(flat(b.velocity).dot(face)), |g| g.0)) },
             shape: (v.shape * 100.0).ceil().clamp(0.0, 100.0) as u8,
+            fuel: game.fuel.0.map(|f| (f * 100.0).ceil().clamp(0.0, 100.0) as u8),
         }),
         wheel: None,
         veil: (game.veil.0.clamp(0.0, 1.0) * 5.0).round() as u8,

@@ -34,7 +34,7 @@ web paths with `public/` or `docs/` start at its root.
 | Drive a bus as work | yes: `transit/shifts.js` | no | no: only rides, `play/transit-rides.txt` |
 | Finished missions again | only the courier job: `missions/data.js` | only the courier job: `Missions/Runtime/MissionDirector.cs` | only the courier job: `open()` in `crates/oc-missions/src/mission.rs` |
 | Crash replay | yes: `replay/viewer.js` | no | no |
-| Fuel, cash machines | yes: `business/index.js` | no | no |
+| Fuel, cash machines | yes: `business/index.js` | no | yes: `crates/oc-fuel`, `crates/oc-cash`, `play/fuel-cash.txt` |
 | Snow | yes: `time-weather.js` | no | no |
 
 ## The twelve most worthwhile gaps
@@ -57,7 +57,7 @@ In the order in which a player would notice them. Small, medium and large compar
 | 12 | **Work as a bus driver**: stops, timetable, passengers and pay on the lines that exist | `oc-transit`, `oc-missions` | medium |
 
 Next in line: crash replay (large), sights and lamps for guns (medium; now only silencer and larger magazine, `crates/oc-combat/src/parts.rs`),
-fuel and cash machines (medium), snow (large).
+snow (large).
 
 ## Looked for, and not missing
 

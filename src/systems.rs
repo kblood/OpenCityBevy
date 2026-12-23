@@ -67,5 +67,7 @@ impl Plugin for SystemsPlugin {
         add!(oc_zoo::plugin::ZooPlugin);
         add!(oc_errands::plugin::ErrandsPlugin);
         add!(oc_cycling::plugin::CyclingPlugin);
+        add!(oc_fuel::plugin::FuelPlugin);
+        add!(oc_cash::plugin::CashPlugin);
     }
 }

@@ -192,11 +192,15 @@ pub struct Wanted {
     pub cooling: f32,
 }
 
-/// Written by the economy, in whole dollars. Others send [`Pay`].
+/// Written by the economy, in whole dollars, and by the cash machines, together with [`Savings`]. Others send [`Pay`].
 #[derive(Resource, Clone, Copy, Debug, Default, Serialize, Deserialize)]
 pub struct Wallet {
     pub cash: i64,
 }
+/// What the player has in the bank, in whole dollars, written by the cash machines (`oc-cash`), which move it from and to the
+/// [`Wallet`]. No arrest and no hospital takes anything from it.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Savings(pub i64);
 
 /// What the player holds, written by weapons.
 #[derive(Resource, Clone, Debug, Default)]
@@ -254,6 +258,10 @@ pub enum BlipIcon {
     Sport,
     /// Bicycles for everybody stand there.
     Bicycle,
+    /// A filling station.
+    Fuel,
+    /// A cash machine.
+    Cash,
 }
 
 /// The one-line hint ("F  GET IN"). Rebuilt each frame: cleared by core before `Think`; the highest rank is shown.
@@ -494,6 +502,9 @@ pub enum OffRoad {
     Aircraft,
     Horse,
 }
+/// On a car whose engine does not run just now because it has no fuel. Written by the fuel system; it rolls, and is quiet.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct Stalled;
 /// In a query of vehicles: only those on wheels, for engines, tyres, skids and lamps.
 pub type OnRoad = Without<OffRoad>;
 

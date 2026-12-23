@@ -134,6 +134,10 @@ pub struct Bar {
     pub good: bool,
 }
 
+/// How full the tank of what the player drives is, 0 to 1; `None` when it has none. Written by **fuel**, through core.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct FuelGauge(pub Option<f32>);
+
 /// The gear a car is in: -1 reverse, 0 neutral. **Core** may put it on the player's car; without it the HUD guesses by the speed.
 #[derive(Component, Clone, Copy, Debug)]
 pub struct Gear(pub i8);

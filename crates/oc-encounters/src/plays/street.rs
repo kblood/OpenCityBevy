@@ -40,6 +40,16 @@ const COAT: Loot = Loot {
     reward: (30, 45),
     worth: (40, 60),
 };
+const CASH: Loot = Loot {
+    item: "CASH",
+    found: "You have the money from the machine. Take it back to its owner, or keep it.",
+    drops: "Fine! Have it! The machine keeps giving, you know!",
+    lost: "Gone. And the machine wants to know if I need a receipt.",
+    thanks: "Every note! Here, some for you. The machine never thanks anybody.",
+    kept: "So that was a joint account.",
+    reward: (30, 50),
+    worth: (60, 100),
+};
 
 pub fn purse(w: &mut Show, s: &Scene) {
     let (way, start) = (w.spot.way, w.spot.at);
@@ -70,6 +80,53 @@ pub fn purse(w: &mut Show, s: &Scene) {
             }
         }
         _ => chase(w, s, &PURSE),
+    }
+}
+
+/// How long somebody with their hands up looks for the right pocket. Whoever wants to step in has this long.
+const HANDS_UP: f32 = 4.5;
+
+pub fn cashpoint(w: &mut Show, s: &Scene) {
+    let (start, road) = (w.spot.at, w.spot.road);
+    // In the way back to the street, and never in the booth itself.
+    let before = start + road * 1.5;
+    match w.beat {
+        Beat::Open => {
+            w.stand(VICTIM, start - road * 2.0, Pose::Plain);
+            w.stand(THIEF, start, Pose::Phone);
+            if s.off(VICTIM) < 30.0 {
+                w.to(s, Beat::Work);
+            }
+        }
+        Beat::Work | Beat::Wait => {
+            let there = w.beat == Beat::Wait;
+            let robber = s.person(THIEF).at;
+            if there {
+                w.stand(VICTIM, robber, Pose::HandsUp);
+                w.stand(THIEF, s.person(VICTIM).at, Pose::Plain);
+                w.point(robber, Sign::Foe);
+            } else {
+                w.does[THIEF] = Does::Go { to: before, speed: 2.4 };
+            }
+            if beaten(s, THIEF) {
+                w.hush();
+                w.say(s, VICTIM, "It was about to ask for my number! Take this. You earned interest.");
+                w.pay(25, "For stepping in");
+                w.does[THIEF] = Does::Flee { speed: 4.2 };
+                w.finish_with("prevented", VICTIM, Feeling::Thanks, 0.6);
+            } else if there && w.t(s) > HANDS_UP {
+                w.sound("coins", robber);
+                w.crime(Wrong::Robbery, Who::One(THIEF), Some(VICTIM));
+                w.say(s, VICTIM, "My money! It was mine for four seconds! Stop that one!");
+                w.to(s, Beat::Chase);
+            } else if !there && robber.distance(before) < 1.0 {
+                w.chat(s, &[(THIEF, "All of it. And no sudden receipts."), (VICTIM, "It only gave me twenties!")]);
+                w.to(s, Beat::Wait);
+            } else if w.t(s) > 15.0 {
+                w.finish("nothing came of it");
+            }
+        }
+        _ => chase(w, s, &CASH),
     }
 }
 

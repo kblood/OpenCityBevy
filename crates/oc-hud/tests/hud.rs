@@ -136,7 +136,7 @@ fn full(w: i32, h: i32, city_at: Vec2, route: &[Vec2]) -> Shown {
             who: "Mrs. Østergård".into(),
             text: "You are late. The car is round the corner, and the keys are in it. Drive carefully!".into(),
         },
-        dash: Some(Dash { speed: 128, gear: '3', shape: 55 }),
+        dash: Some(Dash { speed: 128, gear: '3', shape: 55, fuel: Some(40) }),
         flight: Some(FlightShown { height: 1234, climb: -125, heading: 45, power: Some(58), word: "ENGINE OFF", alarm: true }),
         wheel: None,
         veil: 0,
@@ -1334,7 +1334,7 @@ fn every_screen_is_drawn_quickly_enough() {
                         grounds: &[],
                     },
                 )),
-                dash: Some(Dash { speed: i as u32, gear: '2', shape: 80 }),
+                dash: Some(Dash { speed: i as u32, gear: '2', shape: 80, fuel: Some(90) }),
                 stars: Stars { lit: 2, dark: i % 2 == 0, ..Default::default() },
                 ..shown.clone()
             };

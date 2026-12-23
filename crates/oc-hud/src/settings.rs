@@ -89,6 +89,8 @@ pub struct Settings {
     pub tips: bool,
     /// Patrols stop the player for how they drive.
     pub traffic_stops: bool,
+    /// Engines use fuel, and stop without it.
+    pub fuel: bool,
     /// Kinds of marks the maps leave out, by their name in `view::ICONS`.
     pub hidden: Vec<String>,
     /// The places of the camera that were chosen last, of so many as [`VIEWS`] has.
@@ -133,6 +135,7 @@ impl Default for Settings {
             turn_map: true,
             tips: true,
             traffic_stops: true,
+            fuel: true,
             hidden: Vec::new(),
             foot_view: 1,
             car_view: 1,

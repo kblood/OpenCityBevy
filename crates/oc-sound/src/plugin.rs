@@ -633,7 +633,7 @@ fn cars(
     mut crashes: MessageReader<Crash>,
     vehicles: Query<(Entity, &Body, &Vehicle, Option<&Pedals>)>,
     hums: Query<(Entity, Option<&Body>, Option<(&Transform, &GlobalTransform, Has<ChildOf>)>, &Hum, Option<&Vehicle>)>,
-    (horns, cast, filming): (Query<&OwnHorn>, Query<(), With<Cast>>, Option<Res<Filming>>),
+    (horns, cast, filming, stalled): (Query<&OwnHorn>, Query<(), With<Cast>>, Option<Res<Filming>>, Query<(), With<Stalled>>),
     mut known: Local<HashMap<Entity, Heard>>,
 ) {
     let studio = &mut *studio;
@@ -711,7 +711,7 @@ fn cars(
         // Traffic may drive without a person in the seat.
         let driven =
             vehicle.seats[0].is_some() || speed.abs() > 0.5 && matches!(vehicle.keeper, Keeper::Civilian | Keeper::Police | Keeper::Story);
-        heard.on = if vehicle.shape <= 0.0 && vehicle.on_fire {
+        heard.on = if vehicle.shape <= 0.0 && vehicle.on_fire || stalled.contains(car) {
             0.0
         } else if driven {
             IDLES
