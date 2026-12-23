@@ -110,6 +110,14 @@
 //!   `quality 0|1|2` (the light's, the weather's and how full the city is, 0 the cheapest), `lines on|off` (outlines),
 //!   `shaders` (fails if one of the game's own was built only after the first picture)
 
+/// Here and in the files below it every line is counted, for a frame may have to wait for one ([`crate::long`]).
+macro_rules! println {
+    ($($all:tt)*) => {{
+        crate::long::told();
+        std::println!($($all)*)
+    }};
+}
+
 mod card;
 mod pilot;
 mod prowl;
@@ -444,7 +452,6 @@ impl Laps {
 }
 /// Where the time of a slow frame went.
 fn tell_slow(clock: f64, ms: f32, game: &Laps, drawing: &Laps) {
-    crate::long::told();
     println!("{clock:7.1}  SLOW {ms:.1} ms: game{}; drawing{}", game.slower(), drawing.slower());
 }
 /// The same of the drawing side.
@@ -467,7 +474,6 @@ fn turn(from: f32, to: f32) -> f32 {
 
 impl Play {
     fn say(&self, clock: f64, text: impl AsRef<str>) {
-        crate::long::told();
         println!("{clock:7.1}  {}", text.as_ref());
     }
 
