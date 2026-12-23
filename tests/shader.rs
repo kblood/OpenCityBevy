@@ -2,6 +2,10 @@
 //! replaced by empty ones with the same signatures, so this finds mistakes in our code, not in how it fits Bevy.
 use naga::valid::{Capabilities, ValidationFlags, Validator};
 
+/// How a browser gets the shader of the city.
+#[path = "../src/look/shader.rs"]
+mod browser;
+
 const BEVY: &str = "
 struct View { clip_from_view: mat4x4<f32>, world_position: vec3<f32> };
 @group(0) @binding(0) var<uniform> view: View;
@@ -20,6 +24,7 @@ fn the_shaders_compile() {
     assert!([&dots, &blended].iter().all(|s| s.matches("const BLENDED").count() == 1 && !s.contains("@if(")));
     compile(&dots);
     compile(&blended);
+    [&dots, &blended].into_iter().for_each(|s| compile(&browser::joined(s)));
     compile(include_str!("../assets/sky/sky.wesl"));
 }
 
