@@ -12,8 +12,8 @@ const BEGINS: f64 = 2.0;
 /// What the missions offer during a talk.
 const SKIP: &str = "E  SKIP";
 /// The ranks at which E gives up, alone and beside a bribe.
-pub const GIVE_UP: u8 = 30;
-pub const OR_PAY: u8 = 31;
+pub const GIVE_UP: u8 = Prompt::GIVE_UP;
+pub const OR_PAY: u8 = GIVE_UP + 1;
 
 #[derive(Default)]
 pub struct Talk {

@@ -304,6 +304,10 @@ impl Prompt {
     const BLOW: &str = "V  ";
     /// F's line of this rank or a higher one, such as the way out of a burning car, is read before the one of the use key.
     pub const URGENT: u8 = 50;
+    /// Skipping a line of a talk. Above all that can wait, such as a mission to begin (30) and a medic (29).
+    pub const SKIP: u8 = 31;
+    /// Giving up to the police, and one higher beside a bribe. "… waits until you lose the police" (30) would hide it at the same rank.
+    pub const GIVE_UP: u8 = 32;
 
     /// 0: only the use key, 1: only F, 2: both, another key, or none at all.
     fn kind(text: &str) -> usize {

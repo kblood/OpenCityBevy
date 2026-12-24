@@ -23,7 +23,7 @@ fn hurry(mut scene: ResMut<Scene>, mut pressed: ResMut<Pressed>, mut prompt: Res
 }
 fn speak(mut scene: ResMut<Scene>, mut prompt: ResMut<Prompt>, mut say: MessageWriter<Say>) {
     if scene.skipped < scene.talks {
-        prompt.offer(29, "E  SKIP");
+        prompt.offer(Prompt::SKIP, "E  SKIP");
         if scene.said == scene.skipped {
             scene.said += 1;
             say.write(line("Pell", 4.0, Spoken::Mission));
@@ -31,7 +31,7 @@ fn speak(mut scene: ResMut<Scene>, mut prompt: ResMut<Prompt>, mut say: MessageW
     }
 }
 fn shown(mut scene: ResMut<Scene>, prompt: Res<Prompt>) {
-    scene.can_skip = prompt.rank == 29;
+    scene.can_skip = prompt.rank == Prompt::SKIP;
 }
 fn line(who: &str, seconds: f32, kind: Spoken) -> Say {
     Say { who: who.into(), text: "Listen.".into(), seconds, kind }
