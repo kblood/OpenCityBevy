@@ -31,6 +31,10 @@ beside right tolvan_box
 reads 3 steal the Tolvan Box Truck
 shot 02-tolvan_box-driven
 tap f
+wait 0.8
+shot 02-tolvan_box-pulled-out
+wait 1
+shot 02-tolvan_box-climbs-in
 until car 14
 out
 sweep
@@ -119,6 +123,10 @@ beside right army_truck
 reads 3 steal the Bastion Hauler
 shot 10-army_truck-driven
 tap f
+wait 0.8
+shot 10-army_truck-pulled-out
+wait 1
+shot 10-army_truck-climbs-in
 until car 14
 out
 sweep
