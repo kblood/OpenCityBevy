@@ -494,6 +494,7 @@ fn think(
     (clock, weather, town): (Res<Clock>, Option<Res<Weather>>, Res<Town>),
     mut cars: Query<CarParts, With<Vehicle>>,
     mut people: Query<PersonParts, (With<Person>, Without<Vehicle>)>,
+    names: Query<(&Person, Option<&Owner>)>,
     mut out: Out,
 ) {
     let (now, dt) = (clock.seconds, clock.dt);
@@ -539,8 +540,11 @@ fn think(
         info!("{now:.1} {line}");
     }
     for (mut line, thing) in std::mem::take(&mut t.street.jams) {
-        if let Some((_, v, motion, _, owner)) = thing.and_then(Entity::try_from_bits).and_then(|e| cars.get(e).ok()) {
+        let thing = thing.and_then(Entity::try_from_bits);
+        if let Some((_, v, motion, _, owner)) = thing.and_then(|e| cars.get(e).ok()) {
             line += &format!("; that is a {} of {}, {:?}, {motion:?}", v.model, owner.map_or("nobody", |o| o.0), v.keeper);
+        } else if let Some((who, owner)) = thing.and_then(|e| names.get(e).ok()) {
+            line += &format!("; that is a {:?} of {}", who.role, owner.map_or("nobody", |o| o.0));
         }
         info!("{now:.1} {line}");
         t.jams.1 += 1;

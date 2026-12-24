@@ -356,6 +356,21 @@ fn a_car_left_in_a_lane_is_in_the_way_but_one_beside_the_road_is_not() {
     assert_eq!(g.units().len(), 1);
 }
 
+/// A row stood behind one for minutes, and no truck ever came.
+#[test]
+fn a_parked_car_that_was_pushed_into_a_lane_is_fetched_and_one_at_the_kerb_is_not() {
+    let mut g = Game::new();
+    let [pushed, parked] = [(40.0, -98.0), (60.0, -95.1)].map(|(x, z)| g.parked("economy", x, z, 1.0));
+    for car in [pushed, parked] {
+        g.app.world_mut().get_mut::<Vehicle>(car).unwrap().keeper = Keeper::Civilian;
+    }
+    g.put(Role::Civilian, 36.0, -88.0);
+    g.run(40.0);
+    let calls = &g.app.world().resource::<Rescue>().calls;
+    assert!(calls.find(pushed.to_bits(), Need::Tow).is_some_and(|i| i.known) && calls.find(parked.to_bits(), Need::Tow).is_none());
+    assert_eq!(g.units().len(), 1);
+}
+
 /// Who stands at the cable: how far along it, from the crane to the car, and whether they step aside when they are asked.
 #[derive(Clone, Copy)]
 struct Crowd<'a> {

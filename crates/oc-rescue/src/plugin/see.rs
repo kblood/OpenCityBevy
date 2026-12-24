@@ -141,7 +141,8 @@ pub fn notice(
         let ownerless = match c.owner {
             // Its driver only got out for a look, or to shout, as long as it is not nobody's.
             TRAFFIC => c.keeper == Keeper::Nobody,
-            "core" | VEHICLES | RESCUE => c.keeper != Keeper::Player,
+            // A parked car too, once somebody has pushed it into a lane.
+            "core" | "economy" | VEHICLES | RESCUE => c.keeper != Keeper::Player,
             _ => false,
         };
         // One on its side has to be set up first: no truck could pull it away like that.
