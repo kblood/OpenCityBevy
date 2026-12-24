@@ -38,7 +38,7 @@
         "Linus: I'm new here. Nobody's played anything with me yet. I'd have cheated a lot.",
         "Linus: Right! Duchess! On three! One ... she's gone. She's gone on one! GO!"
       ] },
-    { "goal": "go", "car": "moped", "to": [-300.0, 314.3], "radius": 12.0, "limit": 210.0, "text": "Beat the Duchess back to Midrise!",
+    { "goal": "go", "car": "moped", "to": [-300.0, 314.3], "radius": 12.0, "limit": 165.0, "text": "Beat the Duchess back to Midrise!",
       "says": [
         "Linus: She's over the bank already! She isn't even flapping!",
         "Emeric: I can see the sky from here. It's full of Duchess.",

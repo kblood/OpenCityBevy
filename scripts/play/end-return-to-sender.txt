@@ -16,8 +16,9 @@ wait 1
 shot sender-linus
 tap e
 reach 8 beat the duchess
-# No faster than the moped goes in the traffic of the day: 210 seconds are enough for that.
-drive -300 314.3 19 to 213
+# No faster than the moped goes in the traffic of the day: 165 seconds are enough for a person.
+# The test driver may be held up for longer: then this play is red, and the limit stays.
+drive -300 314.3 19 to 168
 reach 2 find the duchess
 state
 out
