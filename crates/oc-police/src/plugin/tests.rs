@@ -868,6 +868,33 @@ fn an_officer_whom_medics_bring_round_is_not_cleared_away() {
     assert!(g.app.world().get::<Cop>(who).unwrap().dead_since.is_none());
 }
 
+/// They were gone after half a minute, and the ambulance that was on its way to one of them turned back.
+#[test]
+fn an_officer_who_died_behind_the_player_lies_there_until_an_ambulance_can_have_come() {
+    let mut g = Game::new(vec![]);
+    let falls = |g: &mut Game, x: f32, z: f32| {
+        let who = g.officer(Vec3::new(x, 0.0, z), 0.0);
+        g.app.world_mut().entity_mut(who).insert(Dead { since: 0.0, by: None });
+        who
+    };
+    let near = falls(&mut g, 0.0, -170.0);
+    let far = falls(&mut g, 0.0, -220.0);
+    let lies = |g: &Game, who: Entity| g.app.world().get_entity(who).is_ok();
+    let later = |g: &mut Game, seconds: f64| {
+        g.run(0.2);
+        g.app.world_mut().resource_mut::<Clock>().seconds += seconds;
+        g.run(0.2);
+    };
+    later(&mut g, 100.0);
+    assert!(lies(&g, near) && !lies(&g, far), "no ambulance is sent so far out");
+    later(&mut g, 90.0);
+    assert!(!lies(&g, near));
+    // After a battle only a few of them stay.
+    let all: Vec<Entity> = (0..9).map(|i| falls(&mut g, i as f32 * 2.0, -170.0)).collect();
+    later(&mut g, 40.0);
+    assert_eq!(all.iter().filter(|w| lies(&g, **w)).count(), 6);
+}
+
 #[test]
 fn when_the_driver_falls_the_other_takes_the_wheel_and_an_empty_crew_rolls_no_further() {
     let mut g = Game::new(vec![]);

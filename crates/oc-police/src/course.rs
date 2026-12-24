@@ -105,6 +105,11 @@ pub fn outcome(deed: Deed, saw: bool, answer: Answer, luck: f32) -> Outcome {
     }
 }
 
+/// With less than the first share of their health somebody in handcuffs needs a medic, and with less than the second they go with the
+/// ambulance.
+pub const HURT: f32 = 0.5;
+pub const BADLY: f32 = 0.25;
+
 /// Where a case stands. A case never goes back to an earlier stage, but for the way to a second car.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stage {
@@ -123,7 +128,11 @@ pub enum Stage {
     /// The officer writes the slip.
     Write,
     Cuffs,
-    /// An officer looks after somebody who is hurt.
+    /// Somebody who is hurt is down on a knee, and an ambulance is on its way to them.
+    Medics,
+    /// Medics are at work on them.
+    Treated,
+    /// No ambulance came: an officer looks after them.
     Aid,
     /// To the car, with a hand on the arm.
     Led,
@@ -149,6 +158,9 @@ impl Stage {
             Stage::Talk => 4.5,
             Stage::Write => 6.0,
             Stage::Cuffs => 3.0,
+            Stage::Medics => 90.0,
+            // Up to 30 to fetch a stretcher and lift them, and 52 when something holds the medics up.
+            Stage::Treated => 60.0,
             Stage::Aid => 5.0,
             Stage::Led => 35.0,
             Stage::Loads => 12.0,
@@ -159,7 +171,8 @@ impl Stage {
     }
     /// In handcuffs.
     pub fn custody(self) -> bool {
-        matches!(self, Stage::Aid | Stage::Led | Stage::Loads | Stage::Waits | Stage::Rides)
+        let hurt = matches!(self, Stage::Medics | Stage::Treated | Stage::Aid);
+        hurt || matches!(self, Stage::Led | Stage::Loads | Stage::Waits | Stage::Rides)
     }
     /// The officers cannot turn away from them for a moment, nor the car from somebody who gets in.
     pub fn hot(self) -> bool {
@@ -239,7 +252,7 @@ mod tests {
     }
 
     #[test]
-    fn a_case_without_a_second_car_is_over_within_ninety_seconds() {
+    fn a_case_without_a_second_car_or_an_ambulance_is_over_within_ninety_seconds() {
         use Stage::*;
         let sum = |stages: &[Stage]| stages.iter().map(|s| s.limit()).sum::<f64>();
         for way in [

@@ -32,14 +32,15 @@ The rules are in `crates/oc-police/src/course.rs`, what is played out in `crates
 | The same, seen by an officer | 0 | 0 | 0 | 100 |
 
 All in percent. Of those who run 75 are caught and 25 get away. Whoever ran or fought is arrested; for a small thing it is a fine. A patrol
-near the player speaks to a passer-by or a driver of its own accord every 4 to 7 minutes, for the first time after 2.5 to 5.
+near the player speaks to a passer-by or a driver of its own accord every 4 to 7 minutes, for the first time after 2.5 to 5, also while a criminal is at large elsewhere.
 
 ## When something comes between
 
 | What | Then |
 |---|---|
 | No free back seat, or the car is a wreck or too far | another car comes, once; an officer waits beside them. After 90 s without one they are sent home |
-| They are hurt | an officer looks after them for 5 s before they are led away. **The ambulance is missing**: nobody calls one for them yet |
+| They are hurt: less than half their health | they sit down in handcuffs, and an ambulance is called. The medics patch them up on the spot, and they are led to the police car. The officers wait at most 90 s for the medics and 60 s more for them to finish; then an officer looks after them for 5 s instead |
+| They are badly hurt: less than a quarter | the medics take them along on the stretcher, and the case ends there. If the ambulance had to stop more than 90 m away, they are patched up on the spot too |
 | The contact falls | the second officer goes on; without either they run |
 | The player gets stars | a small case ends, and a suspect who is not in handcuffs yet runs; whoever is in handcuffs stays with the contact |
 | The player stands in the way | an order to step back, every 6 s at most, and no star |
@@ -53,5 +54,6 @@ the side of a street. Every stage has a time limit
 
 ## Looking at it
 
-`scripts/play/police-warning.txt`, `police-fine.txt`, `police-traffic-stop.txt`, `police-mugger.txt` and `police-car-thief.txt` play it with pictures. Their step
+`scripts/play/police-warning.txt`, `police-fine.txt`, `police-traffic-stop.txt`, `police-mugger.txt`, `police-car-thief.txt`,
+`police-hurt.txt` and `police-badly-hurt.txt` play it with pictures. Their step
 `case` sets the outcome through `oc_police::wants::Rehearsal`; the game itself never does.

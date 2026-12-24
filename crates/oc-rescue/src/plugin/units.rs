@@ -257,6 +257,7 @@ fn rides(r: &Rescue, who: Entity, car: Entity) -> bool {
 /// Somebody attacks the crew: whatever they were doing is over, and they get away. Others come for the patient.
 fn flee(commands: &mut Commands, out: &mut Out, r: &mut Rescue, unit: &mut Unit, now: f64) {
     unit.flees = true;
+    info!("{now:.1} {} gives up what it was sent for: its crew is attacked", unit.kind.model);
     let near = |f: &super::Folk| !f.dead && r.player().is_some_and(|p| p.at.distance(f.at) < 30.0);
     if unit.crew.iter().filter_map(|c| r.person(*c)).any(near) {
         out.says(crew_name(unit.kind.need), "We are being attacked! Away from here!");
@@ -583,8 +584,8 @@ fn stop_at(
     let usable = |car: &Plan| {
         r.danger.at(car.at).is_none()
             && hooks.is_none_or(|q| car.at.distance(q) < TOWS - 1.0)
-            // Not on somebody who lies there.
-            && r.folk.iter().all(|f| !f.dead || !car.holds(flat(f.at), 0.6))
+            // Not on somebody who lies or kneels there.
+            && r.folk.iter().all(|f| !f.dead && !r.asked(f.who) || !car.holds(flat(f.at), 0.6))
             && solids.rect_contact(car.at, crate::ahead(car.yaw), half * 0.97, body.at.y + 0.35, body.at.y + 1.4).is_none()
             // Not where trees or parked cars leave no room to pull it out.
             && tows.is_none_or(|t| haul::winch(r, solids, car, t, Some(me), SPARE).is_some())
@@ -662,6 +663,8 @@ pub fn plan(
                 let time = if unit.waits && unit.parked() { &mut unit.watch.waited } else { &mut unit.watch.driven };
                 *time += dt;
                 if gone || unit.watch.over() {
+                    let why = if gone { "what it was sent for is gone" } else { "it takes too long" };
+                    info!("{now:.1} {} turns back at {at:.0}: {why}", unit.kind.model);
                     leave(r, unit, now);
                 } else if let Some(job) = unit.job
                     && !unit.waits

@@ -32,6 +32,8 @@ pub fn gets_up(cause: Cause, seconds: f32, dice: f32) -> bool {
 
 /// What they have again once they stand.
 pub const HEALTH: f32 = 45.0;
+/// The share of their full health that somebody has at least whom medics patched up while they were alive.
+pub const SHARE: f32 = 0.6;
 
 /// What a medic takes for patching somebody up who has `now` of `full`: nothing when there is nothing to do.
 pub fn price(now: f32, full: f32) -> Option<i64> {

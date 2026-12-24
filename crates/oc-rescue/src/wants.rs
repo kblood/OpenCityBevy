@@ -93,6 +93,32 @@ pub struct Fetches {
     pub car: Entity,
 }
 
+/// On somebody alive, on foot, whom officers look after until medics come: an ambulance is sent as soon as one is free, without any
+/// passer-by. **Core** writes it from the police, and takes it off when nobody has to come any more. They stay whose they are, and
+/// where they are.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Patient {
+    /// Too badly hurt to walk on: they are taken along, unless the ambulance had to stop more than 90 m away.
+    pub badly: bool,
+}
+/// How far the medics are with a [`Patient`]. **Core** tells the police.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Cared {
+    pub who: Entity,
+    pub what: Aid,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Aid {
+    /// A medic comes up to them, and needs room on both sides. Again after an interruption.
+    Begun,
+    /// They have some health again and can walk on.
+    Patched,
+    /// They lie on the stretcher: the person is despawned in this frame.
+    Taken,
+    /// Nobody comes, or nobody comes back. The last word about this [`Patient`], as the two before it are.
+    NoWay,
+}
+
 /// Something for the radio to say.
 #[derive(Message, Clone, Debug)]
 pub struct News(pub String);

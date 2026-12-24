@@ -1,13 +1,13 @@
 //! Plays out what becomes of somebody the police deal with; the rules are in [`crate::course`]. From the first word to the end one
 //! officer, the contact, has the case, and a second one covers. Nobody else has a say in it, so nobody is sent back and forth.
 
-use super::{CarSeen, Cop, Duty, Out, POLICE, Police, Unit, boats::Aboard, line, officers};
+use super::{CarSeen, Cop, Duty, Out, POLICE, Police, Unit, boats::Aboard, know::CASES, line, officers};
 use crate::{
     Plan, ahead,
-    course::{Answer, CAUGHT, Deed, Outcome, Stage, answer, custody_words, excuse, outcome, reason, verdict},
+    course::{Answer, BADLY, CAUGHT, Deed, HURT, Outcome, Stage, answer, custody_words, excuse, outcome, reason, verdict},
     flat, force, nav, officer, right,
     roads::Path,
-    wants::{Arrested, Cases, HoldCar, InHand, Kneels, Leads, Rehearsal, WalkOn, Writes},
+    wants::{Aid, Arrested, Cases, HoldCar, InHand, Kneels, Leads, Medics, NeedsMedic, Rehearsal, WalkOn, Writes},
     yaw_of,
 };
 use bevy::prelude::*;
@@ -28,6 +28,8 @@ const QUIET: f64 = 5.0;
 /// Where the officers stand: the contact, until the other one is further off than the second number, and the cover.
 const CONTACT: (f32, f32) = (1.1, 2.5);
 const COVER: f32 = 2.6;
+/// How far both stand back for the medics and their stretcher.
+const ROOM: (f32, f32) = (3.0, 3.6);
 /// The cover leaves a spot when the person is this far from where they were.
 const MOVED: f32 = 2.5;
 /// How fast somebody runs from officers, for how long before they tire if they are to be caught, and how fast then.
@@ -93,6 +95,8 @@ pub struct Course {
     kneels: Option<Entity>,
     leads: Option<Entity>,
     writes: Option<Entity>,
+    /// Medics were asked for: whether they are badly hurt.
+    asks: Option<bool>,
 }
 impl Course {
     fn new(stage: Stage, now: f64, unit: Entity, contact: Entity, cover: Option<Entity>) -> Course {
@@ -122,6 +126,7 @@ impl Course {
             kneels: None,
             leads: None,
             writes: None,
+            asks: None,
         }
     }
     fn go_on(&mut self, stage: Stage, now: f64) {
@@ -179,7 +184,9 @@ pub fn rounds(
         None => *p.rounds.next.insert(now + f64::from(p.rounds.dice.between(FIRST.0, FIRST.1))),
     };
     let due = now >= next || off.check.is_some();
-    if !due || now < p.rounds.look_at || p.level.stars() > 0 || !p.cases.is_empty() || p.stops.halted().is_some() {
+    // One at a time, and with room for a crime. Somewhere in the city there nearly always is one.
+    let busy = p.cases.len() + 1 >= CASES || p.cases.iter().any(|c| !c.deed.crime());
+    if !due || now < p.rounds.look_at || p.level.stars() > 0 || busy || p.stops.halted().is_some() {
         return;
     }
     p.rounds.look_at = now + 1.0;
@@ -195,17 +202,18 @@ pub fn rounds(
         let of = |who: Entity, name: &str| owners.get(who).is_ok_and(|o| o.0 == name);
         let found = if deed == Deed::Driving {
             let fits = |c: &&CarSeen| {
-                let (far, off) = near(c.plan.at);
+                let far = near(c.plan.at).0;
                 let further = Plan { at: c.plan.at + ahead(c.plan.yaw) * 10.0, ..c.plan };
                 (8.0..35.0).contains(&far)
-                    && off < 2.0
                     && c.keeper == Keeper::Civilian
                     && ahead(c.plan.yaw).dot(nose) > 0.9
                     && of(c.who, TRAFFIC)
                     && !p.roads.junction(&c.plan)
                     && !p.roads.junction(&further)
             };
-            let car = p.cars.iter().find(fits).map(|c| c.who);
+            // Only the next one ahead: the patrol would not get past others to somebody further on.
+            let lane = p.cars.iter().map(|c| (near(c.plan.at), c)).filter(|((far, off), c)| c.who != id && *far > 0.0 && *off < 2.0);
+            let car = lane.min_by(|a, b| a.0.0.total_cmp(&b.0.0)).map(|n| n.1).filter(fits).map(|c| c.who);
             p.folk.iter().find(|f| car.is_some() && f.car == car && f.role == Role::Civilian && !f.dead && f.who != mark.who)
         } else {
             let fits = |f: &&super::Folk| {
@@ -222,7 +230,7 @@ pub fn rounds(
             };
             p.folk.iter().find(fits)
         };
-        let Some(found) = found.copied() else { continue };
+        let Some(found) = found.copied().filter(|f| p.cases.iter().all(|c| c.who != f.who)) else { continue };
         info!("{now:.1} a patrol at {at:.0} speaks to somebody at {:.0}: {deed:?}", flat(found.at));
         p.cases.push(super::Case::new(found.who, deed, true, found.at, now));
         p.rounds.next = Some(now + f64::from(p.rounds.dice.between(ROUND.0, ROUND.1)));
@@ -295,10 +303,25 @@ fn sign<T: Component + Default>(commands: &mut Commands, had: &mut Option<Entity
     }
     *had = has;
 }
-fn no_signs(commands: &mut Commands, c: &mut Course) {
+fn no_signs(commands: &mut Commands, c: &mut Course, who: Entity) {
+    asks(commands, c, who, None);
     sign::<Kneels>(commands, &mut c.kneels, None);
     sign::<Leads>(commands, &mut c.leads, None);
     sign::<Writes>(commands, &mut c.writes, None);
+}
+
+/// Asks for medics, or calls them off.
+fn asks(commands: &mut Commands, c: &mut Course, who: Entity, badly: Option<bool>) {
+    if c.asks == badly {
+        return;
+    }
+    c.asks = badly;
+    if let Ok(mut e) = commands.get_entity(who) {
+        match badly {
+            Some(badly) => e.try_insert(NeedsMedic { badly }),
+            None => e.try_remove::<NeedsMedic>(),
+        };
+    }
 }
 
 /// How the officers call whom they talk to, so that the player does not take it for theirs, and the name of the other one.
@@ -318,6 +341,8 @@ enum End {
     Flees,
     /// Nobody sees it: they are at the station.
     Gone,
+    /// They are with the medics.
+    Hospital,
 }
 
 pub fn step(
@@ -328,6 +353,7 @@ pub fn step(
     rehearsal: Res<Rehearsal>,
     mut police: ResMut<Police>,
     mut told: ResMut<Cases>,
+    mut medics: MessageReader<Medics>,
     mut out: Out,
     mut release: MessageWriter<Release>,
     mut units: Query<(&mut Unit, &Vehicle)>,
@@ -367,6 +393,7 @@ pub fn step(
     let cars = officers::outlines(&p.cars);
     let g = Ground { solids: &town.solids, cars: &cars, now, dt };
     let mut plans = 2;
+    let medics: Vec<Medics> = medics.read().copied().collect();
     let stars = p.level.stars();
     let cases = std::mem::take(&mut p.cases);
     for mut case in cases {
@@ -376,7 +403,7 @@ pub fn step(
         let Some((place, yaw, seated, health)) = there else {
             // Dead or gone. The ordinary course for that is not ours.
             if let Some(c) = &mut case.course {
-                no_signs(&mut commands, c);
+                no_signs(&mut commands, c, who);
             }
             p.closed.push((who, now));
             continue;
@@ -430,7 +457,12 @@ pub fn step(
         let near = by.distance(at);
         let taken = !matches!(c.stage, Stage::Approach);
         let custody = c.stage.custody();
-        if end.is_some() || c.rides() {
+        let aid = medics.iter().rev().find(|m| m.who == who).map(|m| m.what).filter(|_| custody);
+        if aid == Some(Aid::Taken) {
+            // Theirs now, whatever the officers were about to do.
+            c.asks = None;
+            end = Some(End::Hospital);
+        } else if end.is_some() || c.rides() {
             // Decided, or nobody on foot is needed.
         } else if stars > 0 && !custody && c.stage != Stage::Fight || c.drop {
             // The officers have something worse to do.
@@ -604,7 +636,27 @@ pub fn step(
                         says(&mut out, words.1);
                         out.noise("cuffs", spot);
                         out.arrested.write(Arrested { who, by: c.contact });
-                        next = Some(if health < 0.5 { Stage::Aid } else { Stage::Led });
+                        next = Some(if health < HURT { Stage::Medics } else { Stage::Led });
+                    }
+                }
+                Stage::Medics => {
+                    if c.said == 0 {
+                        c.said = 1;
+                        asks(&mut commands, c, who, Some(health < BADLY));
+                        officer_says(&mut out, "You are hurt. Sit down, an ambulance is coming.");
+                    }
+                    if aid == Some(Aid::Begun) {
+                        next = Some(Stage::Treated);
+                    } else if aid.is_some() || late {
+                        next = Some(if aid == Some(Aid::Patched) { Stage::Led } else { Stage::Aid });
+                    }
+                }
+                Stage::Treated => {
+                    if aid == Some(Aid::Patched) {
+                        officer_says(&mut out, "Thank you. We take it from here.");
+                        next = Some(Stage::Led);
+                    } else if aid == Some(Aid::NoWay) || late {
+                        next = Some(Stage::Aid);
                     }
                 }
                 Stage::Aid => {
@@ -694,11 +746,14 @@ pub fn step(
             }
         }
         if let Some(end) = end {
-            no_signs(&mut commands, c);
+            no_signs(&mut commands, c, who);
             let ours = people.get(who).is_ok_and(|x| x.7);
             match end {
                 End::Gone => {
                     commands.entity(who).try_despawn();
+                }
+                End::Hospital => {
+                    commands.entity(who).try_remove::<Prisoner>();
                 }
                 End::WalksOn | End::Flees if ours => {
                     release.write(Release { entity: who, to: PEOPLE });
@@ -724,9 +779,15 @@ pub fn step(
         }
         if let Some(stage) = next {
             c.go_on(stage, now);
+            if stage == Stage::Treated {
+                c.post = None;
+            }
+            if !matches!(stage, Stage::Medics | Stage::Treated) {
+                asks(&mut commands, c, who, None);
+            }
         }
         moves(&mut commands, p, &g, &mut plans, &units, &mut cops, &mut people, &mut release, c, deed, who, (spot, yaw), seated);
-        told.0.push(InHand { who, by: c.contact, deed, stage: c.stage });
+        told.0.push(InHand { who, deed, by: c.contact, stage: c.stage });
         p.cases.push(case);
     }
 }
@@ -837,7 +898,8 @@ fn moves(
     let (now, t, at) = (g.now, g.now - c.since, flat(spot));
     let armed = deed.armed() && c.outcome == Outcome::Arrest;
     let kneeling = armed && (c.stage == Stage::Yield || c.stage == Stage::Cuffs && t < 1.0);
-    let kneels = if kneeling { Some(who) } else { (c.stage == Stage::Aid && c.there).then_some(c.contact) };
+    let down = kneeling || matches!(c.stage, Stage::Medics | Stage::Treated);
+    let kneels = if down { Some(who) } else { (c.stage == Stage::Aid && c.there).then_some(c.contact) };
     sign::<Kneels>(commands, &mut c.kneels, kneels);
     sign::<Leads>(commands, &mut c.leads, (c.stage == Stage::Led && c.there).then_some(c.contact));
     sign::<Writes>(commands, &mut c.writes, (c.stage == Stage::Write).then_some(c.contact));
@@ -926,6 +988,13 @@ fn moves(
     }
 }
 
+/// The side of somebody at `at` that is not where the medics come from, for an officer at `by`.
+fn away(p: &Police, at: Vec2, by: Vec2) -> Vec2 {
+    let medics = p.folk.iter().filter(|f| f.role == Role::Medic && !f.dead && f.car.is_none()).map(|f| flat(f.at));
+    let near = medics.filter(|m| m.distance(at) < 20.0).min_by(|a, b| a.distance(at).total_cmp(&b.distance(at)));
+    near.map_or(by - at, |m| at - m).normalize_or(Vec2::Y)
+}
+
 /// The officer who talks to them.
 fn contact(
     p: &Police,
@@ -964,6 +1033,12 @@ fn contact(
         {
             walk.face = Some(yaw);
         }
+        return;
+    }
+    if c.stage == Stage::Treated {
+        let to = c.goal.get_or_insert_with(|| (at + away(p, at, by) * ROOM.0, f64::INFINITY)).0;
+        c.there = false;
+        send(cops, g, plans, me, (by.distance(to) > 0.5).then_some((to, officer::DRAWN_WALK)), at, Act::Move);
         return;
     }
     let reach = if matches!(c.stage, Stage::Cuffs | Stage::Aid) { 0.75 } else { CONTACT.0 };
@@ -1016,13 +1091,16 @@ fn covers(
         _ => {
             if c.post.is_none_or(|(_, then)| then.distance(at) > MOVED) {
                 let side = |car: Plan, s: f32| car.at + right(car.yaw) * s * (car.half.x + 0.7) - ahead(car.yaw) * car.half.y;
-                let from = yaw_of((mine - at).normalize_or(Vec2::Y));
-                let round = |turn: f32| at + ahead(from + turn) * COVER;
+                let medics = c.stage == Stage::Treated;
+                let from = yaw_of(if medics { away(p, at, mine) } else { (mine - at).normalize_or(Vec2::Y) });
+                let round = |turn: f32| at + ahead(from + turn) * if medics { ROOM.1 } else { COVER };
                 // Not beside the one who talks, and with a clear line for both.
                 let talks = p.person(c.contact).map_or(mine, |f| flat(f.at));
                 let free = |q: &Vec2| nav::stands(g.solids, y, *q, g.cars) && q.distance(talks) > 1.5;
                 let spot = match window {
                     Some(car) => [side(car, 1.0), side(car, -1.0)].into_iter().find(free),
+                    // Straight behind them stands the other one then.
+                    None if medics => [0.8, -0.8, 1.2, -1.2, 0.0].map(round).into_iter().find(free),
                     None => [0.0, 0.8, -0.8, 1.5, -1.5].map(round).into_iter().find(free),
                 };
                 c.post = Some((spot.unwrap_or(mine), at));

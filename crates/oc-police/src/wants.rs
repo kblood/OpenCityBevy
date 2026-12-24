@@ -126,6 +126,31 @@ pub struct Leads;
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub struct Writes;
 
+/// On somebody in handcuffs who is hurt, for as long as the officers wait for an ambulance or medics are at work on them. **Core** asks
+/// the rescue services, and answers with [`Medics`].
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NeedsMedic {
+    /// Too badly for a police car: they go with the ambulance.
+    pub badly: bool,
+}
+/// How far the medics are with somebody who [`NeedsMedic`]. **This crate answers**; core writes it from the rescue services.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Medics {
+    pub who: Entity,
+    pub what: Aid,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Aid {
+    /// They are nearly there. It may come again, after shots drove them back.
+    Begun,
+    /// Good enough for the police car.
+    Patched,
+    /// The person is in their ambulance and gone.
+    Taken,
+    /// Nobody comes, or not any more.
+    NoWay,
+}
+
 /// How the next cases go that the police have with anybody but the player, and whom a patrol speaks to as soon as it can
 /// ([`Deed::Small`] or [`Deed::Driving`]). Never in the game itself: **the play scripts** set it.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
