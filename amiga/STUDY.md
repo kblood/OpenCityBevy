@@ -816,6 +816,17 @@ sent as before. `steps.txt` says which it is.
 The pause in the middle is gone in one run and 504 ms in the other, after about 600. What remains at the very end, 1.5 and 2.2 s, is the trial writing its report. A dot at the corner of each part
 that is sent may be 8 to 12 steps of 255 darker than the ground beside it: MiniGL needs one dot of half cover to keep a texture's cover at all.
 
+**Not built: what could bring the missing 2 ms.** Package 22 went to the owner as it is, and work on the Amiga rests until more is asked for. The gains are estimates from the table that `--times`
+wrote for package 21, not measured:
+
+| Change | Gain a picture | What one notices |
+|---|---|---|
+| Groups of background rules only every second round, spread over the two, with a start option to turn it off. Never for the player, the driven car, police in a chase, shots, collisions or timers on the screen | about 2 ms | should be nothing |
+| People beyond 60 m move every second round | about 2 ms | far walkers may move less smoothly |
+| Rules one step for three pictures instead of two | 20 ms or more | controls answer later; not advised |
+
+The first alone may just reach package 14, both together probably do. Neither is aimed at the single picture of 504 ms. The dearest single rules left are the officers' (`officers::act`, about 3.6 ms a picture), `move_all` and the screen texts.
+
 ## Changed in the game's own crates
 
 The branch stands on train 12 of main (`1d4789d1`). Without these resources the game does what it does in main:
