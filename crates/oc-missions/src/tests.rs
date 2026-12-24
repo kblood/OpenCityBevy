@@ -296,6 +296,16 @@ fn whoever_attacks_stays_for_the_goal_they_come_with() {
 
 /// No boat outruns the helicopter, and its lamp finds one at night: Low Season asks to hold out, and then the police are sent home.
 #[test]
+fn getaway_arithmetic_gives_directions_that_do_not_require_a_car_change() {
+    let m = missions().remove("getaway-arithmetic").unwrap();
+    let leg = &m.goals[10];
+    assert!(matches!(leg.what, What::Go { car: None, .. }));
+    assert_eq!(leg.limit, Some(100.0));
+    assert_eq!(leg.text, "From the yard to the quay before time runs out.");
+    assert!(leg.says.iter().any(|line| line.starts_with("Pax: Straight to the quay!")));
+}
+
+#[test]
 fn the_helicopter_over_the_bay_is_sent_home() {
     let m = missions().remove("low-season").expect("the mission");
     let n = m.goals.iter().position(|g| matches!(g.what, What::Survive { .. })).expect("the flight from the helicopter");
