@@ -281,9 +281,11 @@ struct Past {
     way: Vec2,
     side: f32,
     back: bool,
+    /// So far it backs out, metres.
+    room: f32,
     since: f32,
 }
-/// So far it backs out, metres.
+/// The first time so many metres.
 const PAST_BACK: f32 = 3.5;
 
 struct World<'a> {
@@ -414,6 +416,8 @@ struct Play {
     /// Seconds against a lamp, a tree or a wall, and the way past it.
     stands: f32,
     past: Option<Past>,
+    /// Where it last went past something, and on which side.
+    went_past: Option<(Vec2, f32)>,
     /// The bike of the present step, its speed, and how often one came off it; and whether one is off it now.
     ride: Option<(Entity, f32, u8)>,
     off: bool,
@@ -775,13 +779,17 @@ impl Play {
             // Where both are open, to the side the way goes.
             let side = if (l - r).abs() < 1.0 { (to - pose.at).dot(left) } else { l - r };
             let side = if side < 0.0 { -1.0 } else { 1.0 };
-            (self.stands, self.past) = (0.0, Some(Past { from: pose.at, way: ahead, side, back: true, since: 0.0 }));
+            // At the same thing again: that side was no good, so the other one, and from further back.
+            let again = self.went_past.filter(|p| p.0.distance(pose.at) < 5.0);
+            let (side, room) = again.map_or((side, PAST_BACK), |p| (-p.1, PAST_BACK * 2.0));
+            (self.stands, self.went_past) = (0.0, Some((pose.at, side)));
+            self.past = Some(Past { from: pose.at, way: ahead, side, back: true, room, since: 0.0 });
             let where_to = if side > 0.0 { "left" } else { "right" };
             self.say(w.clock.seconds, format!("against something at {:.1}, back and past it on the {where_to}", pose.at));
         }
         if let Some(mut past) = self.past.take() {
             past.since += w.dt;
-            if past.back && (pose.at.distance(past.from) > PAST_BACK || past.since > 4.0) {
+            if past.back && (pose.at.distance(past.from) > past.room || past.since > past.room + 0.5) {
                 (past.back, past.since) = (false, 0.0);
             }
             if past.back {
@@ -2994,6 +3002,7 @@ impl Plugin for PlayPlugin {
                 tried: None,
                 stands: 0.0,
                 past: None,
+                went_past: None,
                 ride: None,
                 off: false,
                 steer: 0.0,
