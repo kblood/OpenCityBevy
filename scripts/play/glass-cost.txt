@@ -1,0 +1,69 @@
+# What the drivers behind the glass cost: eight cars with somebody at the wheel, close around the player, and the same eight empty; then
+# a street full of cars at noon and by night, from the kerb and close to a taxi. Play it on two versions, one after the other
+# on the same machine, and compare the means of `CARD`, the card's own clock; see first how far those of the same name lie apart.
+# It measures frames: play it alone, it is not in list.txt.
+#   node scripts/smoke.mjs --play scripts/play/glass-cost.txt --limit 200 --out test-results/glass-cost
+wait 2
+tap backspace 3
+title off
+guard
+lines off
+card
+size 2
+quality 2
+weather clear
+hour 12
+place -742 -8 90
+wait 3
+set driver -742.0 -2.0 90 skarv_gt
+set driver -737.6 -3.6 135 vireo_coupe
+set driver -736.0 -8.0 180 mote_hatch
+set driver -737.6 -12.4 225 linden_saloon
+set driver -742.0 -14.0 270 halden_suv
+set driver -746.4 -12.4 315 carter_van
+set driver -748.0 -8.0 0 city_taxi
+set driver -746.4 -3.6 45 merrow_sedan
+wait 2
+frames 4 driven-high-1
+shot glass-cost-1-driven
+frames 4 driven-high-2
+frames 4 driven-high-3
+quality 0
+wait 2
+frames 4 driven-low-1
+frames 4 driven-low-2
+quality 2
+sweep
+wait 1
+set car -742.0 -2.0 90 skarv_gt
+set car -737.6 -3.6 135 vireo_coupe
+set car -736.0 -8.0 180 mote_hatch
+set car -737.6 -12.4 225 linden_saloon
+set car -742.0 -14.0 270 halden_suv
+set car -746.4 -12.4 315 carter_van
+set car -748.0 -8.0 0 city_taxi
+set car -746.4 -3.6 45 merrow_sedan
+wait 2
+frames 4 empty-high-1
+shot glass-cost-2-empty
+frames 4 empty-high-2
+frames 4 empty-high-3
+sweep
+
+place 126 84 -90
+wait 5
+frames 5 street-high-1
+shot glass-cost-3-street
+frames 5 street-high-2
+frames 5 street-high-3
+near city_taxi 7 driven
+frames 5 traffic-high-1
+shot glass-cost-4-traffic
+frames 5 traffic-high-2
+hour 22
+wait 3
+near city_taxi 7 driven
+frames 5 night-high-1
+shot glass-cost-5-night
+frames 5 night-high-2
+state
