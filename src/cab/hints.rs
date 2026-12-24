@@ -6,6 +6,7 @@ use bevy::math::UVec2;
 use oc_contract::Prompt;
 use oc_hud::{
     bindings::{AIR, Bindings, Brand, CAR, DOINGS, FOOT, RIDE, Side},
+    canvas::width,
     settings::TEXTS,
     view::{BarShown, FlightShown, Places, Shown},
 };
@@ -226,20 +227,30 @@ fn screens() -> Vec<Places> {
     all.into_iter().map(|(w, h)| Places::of(w as i32, h as i32)).collect()
 }
 
-/// Whether some key stands at the end of a row and its word on the next. `HOLD` with a long name may.
-fn torn(text: &str, rows: &[String]) -> bool {
-    let read = plain(&rows.join(" "));
+/// Whether some key stands at the end of a row and its word on the next, where there is room for both in `wide` dots. `HOLD` with a long
+/// name may.
+fn torn(text: &str, rows: &[String], wide: i32) -> bool {
+    let parted = |key: &str, does: &str| {
+        let both: Vec<&str> = key.split(' ').chain(does.split(' ').next()).collect();
+        (1..both.len()).any(|n| {
+            let (head, tail) = (both[..n].join(" "), both[n..].join(" "));
+            let parts =
+                |w: &[String]| format!(" {}", w[0]).ends_with(&format!(" {head}")) && format!("{} ", w[1]).starts_with(&format!("{tail} "));
+            rows.windows(2).any(|w| parts(w) && width(&format!("{head} {}", w[1])) <= wide)
+        })
+    };
     text.split(" · ")
         .filter(|part| !part.starts_with("HOLD "))
         .filter_map(|part| part.split_once("  ").filter(|(key, _)| key.split(' ').count() <= 2))
-        .map(|(key, does)| format!("{key} {}", does.split(' ').next().unwrap_or_default()))
-        .any(|both| read.contains(&both) && !rows.iter().any(|r| plain(r).contains(&both)))
+        .any(|(key, does)| parted(key, does))
 }
 
 /// Those of `said` (place, text, what stays) that lose more than they may, or have a key without its word. Whether there is a bar only
 /// matters at the dials.
 fn cut(said: &BTreeSet<Hint>, dials: bool) -> Vec<String> {
     let mut cut = Vec::new();
+    // At the dials there are always rows enough to keep a key with its word.
+    let wide = |places: &Places| if dials { i32::MAX } else { places.prompt.w - 8 };
     let bar = || Some(BarShown { text: "SOMEBODY CALLS THE POLICE".into(), fill: 40, good: false });
     for places in screens() {
         for (place, text, stays) in said {
@@ -248,7 +259,7 @@ fn cut(said: &BTreeSet<Hint>, dials: bool) -> Vec<String> {
                 let shown = Shown { prompt: text.clone(), bar, flight, dials, ..Default::default() };
                 let rows = places.hint(&shown);
                 let read = plain(&rows.join(" "));
-                if !plain(text).starts_with(&read) || !read.starts_with(&plain(stays)) || torn(text, &rows) {
+                if !plain(text).starts_with(&read) || !read.starts_with(&plain(stays)) || torn(text, &rows, wide(&places)) {
                     cut.push(format!("{} dots: {text:?} is {rows:?}", places.lines.w));
                 }
             }
@@ -345,4 +356,15 @@ fn hints_are_found_in_code() {
     let code = "// F  NOT THIS\nlet a = \"F  GET IN\"; let b = \"No hint\";\nprompt.offer(\n 3,\n format!(\"HOLD {{enter}}  JACK THE {name} - ${COST}\"),\n);\n\
                 let c = \"Not one\";\nprompt.offer(1, \"Nobody is here\");";
     assert_eq!(offered(code), ["F  GET IN", "HOLD {enter}  JACK THE SOMETHING - $888", "Nobody is here"]);
+}
+
+#[test]
+fn a_key_without_its_word_is_seen() {
+    let rows = |rows: [&str; 2]| rows.map(str::to_owned);
+    let calls = "Ann calls · Pad up  PHONE";
+    assert!(!torn(calls, &rows(["Ann calls ·", "Pad up PHONE"]), 200));
+    assert!(torn(calls, &rows(["Ann calls · Pad", "up PHONE"]), 200));
+    assert!(torn(calls, &rows(["Ann calls · Pad up", "PHONE"]), 200));
+    // The next row has no room for it.
+    assert!(!torn(calls, &rows(["Ann calls · Pad up", "PHONE"]), width("Pad up PHONE") - 1));
 }
