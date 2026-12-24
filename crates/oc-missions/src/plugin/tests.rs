@@ -891,32 +891,58 @@ fn follow_the_clerk(game: &mut Game) {
 struct Boot(usize);
 
 #[test]
-fn a_talk_comes_before_a_boot() {
-    let mut game = Game::with(QUIET);
-    let hero = game.hero;
-    // It asks before the missions do, and takes the key as soon as nothing better has been offered.
-    let boot = |mut prompt: ResMut<Prompt>, mut pressed: ResMut<Pressed>, mut boot: ResMut<Boot>| {
-        prompt.offer(22, "E  OPEN THE BOOT");
-        if prompt.rank == 22 && pressed.now(Action::Interact) {
-            pressed.just.retain(|a| *a != Action::Interact);
-            boot.0 += 1;
+fn a_talk_comes_before_a_boot_and_a_medic() {
+    for (rank, text) in [(22, "E  OPEN THE BOOT"), (29, "E  GET PATCHED UP  $80")] {
+        let mut game = Game::with(QUIET);
+        let hero = game.hero;
+        // It asks before the missions do, and takes the key as soon as nothing better has been offered.
+        let boot = move |mut prompt: ResMut<Prompt>, mut pressed: ResMut<Pressed>, mut boot: ResMut<Boot>| {
+            prompt.offer(rank, text);
+            if prompt.rank == rank && pressed.now(Action::Interact) {
+                pressed.just.retain(|a| *a != Action::Interact);
+                boot.0 += 1;
+            }
+        };
+        game.app.insert_resource(Hideouts(vec![("den".into(), Vec3::new(100.0, 0.0, 7.0))]));
+        game.app.init_resource::<Boot>();
+        game.put(hero, -60.0, 7.0);
+        game.wait(0.1);
+        game.press(&[Action::Interact]);
+        game.app.add_systems(Update, boot.in_set(Phase::Think).before(think));
+        game.wait(0.5);
+        assert_eq!(game.res::<Prompt>().text, "E  SKIP");
+        game.press(&[Action::Interact]);
+        game.wait(0.5);
+        assert_eq!((game.res::<Goal>().text.as_str(), game.res::<Boot>().0), ("Take it.", 0));
+        // The talk is over: now the key is the other one's.
+        assert_eq!(game.res::<Prompt>().text, text);
+        game.press(&[Action::Interact]);
+        assert_eq!(game.res::<Boot>().0, 1);
+    }
+}
+
+#[test]
+fn in_the_ring_of_a_mission_one_reads_how_to_give_up_whoever_offers_first() {
+    let offers = [
+        (Prompt::GIVE_UP, "E  GIVE UP"),
+        (Prompt::GIVE_UP, "E  GET OUT AND GIVE UP"),
+        (Prompt::GIVE_UP + 1, "E  GIVE UP     R  OFFER $80"),
+        (Prompt::URGENT, "{enter}  GET OUT, IT IS BURNING"),
+    ];
+    for (rank, text) in offers {
+        for first in [true, false] {
+            let mut game = Game::new();
+            game.put(game.hero, -60.0, 7.0);
+            game.app.world_mut().resource_mut::<Wanted>().stars = 1;
+            game.wait(0.1);
+            assert_eq!(game.res::<Prompt>().text, "Ada waits until you lose the police");
+            // As the police do it, before the missions or after them.
+            let police = (move |mut prompt: ResMut<Prompt>| prompt.offer(rank, text)).in_set(Phase::Think);
+            game.app.add_systems(Update, if first { police.before(think) } else { police.after(think) });
+            game.wait(0.1);
+            assert_eq!(game.res::<Prompt>().line(), text, "first: {first}");
         }
-    };
-    game.app.insert_resource(Hideouts(vec![("den".into(), Vec3::new(100.0, 0.0, 7.0))]));
-    game.app.init_resource::<Boot>();
-    game.put(hero, -60.0, 7.0);
-    game.wait(0.1);
-    game.press(&[Action::Interact]);
-    game.app.add_systems(Update, boot.in_set(Phase::Think).before(think));
-    game.wait(0.5);
-    assert_eq!(game.res::<Prompt>().text, "E  SKIP");
-    game.press(&[Action::Interact]);
-    game.wait(0.5);
-    assert_eq!((game.res::<Goal>().text.as_str(), game.res::<Boot>().0), ("Take it.", 0));
-    // The talk is over: now the key is the boot's.
-    assert_eq!(game.res::<Prompt>().text, "E  OPEN THE BOOT");
-    game.press(&[Action::Interact]);
-    assert_eq!(game.res::<Boot>().0, 1);
+    }
 }
 
 #[test]
