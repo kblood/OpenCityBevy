@@ -139,7 +139,7 @@ fn full(w: i32, h: i32, city_at: Vec2, route: &[Vec2]) -> Shown {
             who: "Mrs. Østergård".into(),
             text: "You are late. The car is round the corner, and the keys are in it. Drive carefully!".into(),
         },
-        low: false,
+        dials: false,
         dash: Some(Dash { speed: 128, gear: '3', shape: 55, fuel: Some(40) }),
         flight: Some(FlightShown { height: 1234, climb: -125, heading: 45, power: Some(58), word: "ENGINE OFF", alarm: true }),
         wheel: None,
@@ -1992,6 +1992,7 @@ fn every_screen_is_drawn_quickly_enough() {
                 grounds: Vec::new(),
                 status: "Downtown  -  Marker, 640 m".into(),
                 hint: Bindings::default().say("Click: mark  Wheel: zoom  {legend}: list  {mark-after}: next  {cancel}: back", Side::Keys),
+                contrast: false,
             };
             let t = Instant::now();
             map.draw(&mut c, &city);
