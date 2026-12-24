@@ -8,6 +8,8 @@ mission night-manifest
 wait 2
 shot night-start
 tap e
+# Few cars and bicycles: the test driver stays behind a slow bicycle for as long as it goes the same way, and a person passes it.
+quality 0
 reach 6 find the tolvan
 run 589.8 393.5 110
 reach 3 take the tolvan
@@ -15,15 +17,14 @@ shot night-truck
 clear 60 40
 onto 60 drive the tolvan
 # Slowly round the corner by the quay: whoever is before it there brakes, and the truck does not stop as fast.
-drive 480 504 8 through 70
-# By the avenue, all the way up: the place lies between its lanes, and the way there may begin in any of them.
-drive 300 504 14 through 90
-drive 7.4 404 14 through 110
-drive 7.4 30 16 through 90
-onto 60 stop the truck
+drive 560 504 8 through 50
+# Over the crossing and out of it to the west: from there the way on needs no turn in the street.
+drive -20 -4.1 13 through 215
+reach 3 stop the truck
 state
 shot night-crossing
 onto 182 call mara
+quality 1
 shot night-drop
 wait 1
 tap e
