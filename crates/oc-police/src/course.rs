@@ -159,7 +159,8 @@ impl Stage {
             Stage::Write => 6.0,
             Stage::Cuffs => 3.0,
             Stage::Medics => 90.0,
-            Stage::Treated => 40.0,
+            // Up to 30 to fetch a stretcher and lift them, and 52 when something holds the medics up.
+            Stage::Treated => 60.0,
             Stage::Aid => 5.0,
             Stage::Led => 35.0,
             Stage::Loads => 12.0,

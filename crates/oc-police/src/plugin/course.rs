@@ -202,17 +202,18 @@ pub fn rounds(
         let of = |who: Entity, name: &str| owners.get(who).is_ok_and(|o| o.0 == name);
         let found = if deed == Deed::Driving {
             let fits = |c: &&CarSeen| {
-                let (far, off) = near(c.plan.at);
+                let far = near(c.plan.at).0;
                 let further = Plan { at: c.plan.at + ahead(c.plan.yaw) * 10.0, ..c.plan };
-                (8.0..45.0).contains(&far)
-                    && off < 2.0
+                (8.0..35.0).contains(&far)
                     && c.keeper == Keeper::Civilian
                     && ahead(c.plan.yaw).dot(nose) > 0.9
                     && of(c.who, TRAFFIC)
                     && !p.roads.junction(&c.plan)
                     && !p.roads.junction(&further)
             };
-            let car = p.cars.iter().find(fits).map(|c| c.who);
+            // Only the next one ahead: the patrol would not get past others to somebody further on.
+            let lane = p.cars.iter().map(|c| (near(c.plan.at), c)).filter(|((far, off), c)| c.who != id && *far > 0.0 && *off < 2.0);
+            let car = lane.min_by(|a, b| a.0.0.total_cmp(&b.0.0)).map(|n| n.1).filter(fits).map(|c| c.who);
             p.folk.iter().find(|f| car.is_some() && f.car == car && f.role == Role::Civilian && !f.dead && f.who != mark.who)
         } else {
             let fits = |f: &&super::Folk| {

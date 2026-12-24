@@ -160,11 +160,10 @@ fn a_patrol_makes_its_checks_while_a_criminal_is_at_large_far_away() {
     assert!(g.police().cases.iter().any(|c| c.who == robber));
 }
 
-#[test]
-fn a_driver_is_talked_to_at_the_window_and_drives_on() {
-    let (mut g, _) = patrol(Answer::Complies, Outcome::Fine, Some(Deed::Driving));
+/// Somebody of the traffic at the wheel of a car that stands in the lane of the patrol: who, and their car.
+fn driver(g: &mut Game, x: f32) -> (Entity, Entity) {
     let car = g.app.world_mut().spawn_empty().id();
-    let (at, model) = (Vec3::new(12.0, 0.0, -98.0), "mote_hatch".into());
+    let (at, model) = (Vec3::new(x, 0.0, -98.0), "mote_hatch".into());
     g.send(MakeCar {
         entity: car,
         owner: "traffic",
@@ -179,6 +178,29 @@ fn a_driver_is_talked_to_at_the_window_and_drives_on() {
     let who = Game::put(&mut g.app, Role::Civilian, at, 0.0);
     g.app.world_mut().entity_mut(who).insert(Owner("traffic"));
     g.send(GetIn { who, car, seat: 0, force: false });
+    (who, car)
+}
+
+#[test]
+fn a_patrol_stops_the_next_driver_ahead_and_nobody_behind_others() {
+    let (mut g, _) = patrol(Answer::Complies, Outcome::Fine, None);
+    let _further = driver(&mut g, 8.0);
+    let (next, _) = driver(&mut g, -4.0);
+    g.run(0.1);
+    g.app.world_mut().resource_mut::<Rehearsal>().check = Some(Deed::Driving);
+    for _ in 0..50 {
+        g.run(0.1);
+        if !g.police().cases.is_empty() {
+            break;
+        }
+    }
+    assert_eq!(g.police().cases.iter().map(|c| c.who).collect::<Vec<_>>(), [next]);
+}
+
+#[test]
+fn a_driver_is_talked_to_at_the_window_and_drives_on() {
+    let (mut g, _) = patrol(Answer::Complies, Outcome::Fine, Some(Deed::Driving));
+    let (who, car) = driver(&mut g, 12.0);
     let mut seen = Seen::default();
     seen.until(&mut g, who, Some(Stage::Order), 40.0);
     g.app.world_mut().resource_mut::<Rehearsal>().check = None;
