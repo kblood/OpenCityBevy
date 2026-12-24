@@ -4331,6 +4331,7 @@ dependencies = [
  "oc-city",
  "oc-contract",
  "oc-hideouts",
+ "oc-platform",
  "serde",
  "serde_json",
 ]

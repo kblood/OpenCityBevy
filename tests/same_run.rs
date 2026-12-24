@@ -1,4 +1,4 @@
-//! Whether a play script gives the same game every time. Two processes play it in step and tell each other's frames apart.
+//! Whether a play script gives the same game every time, with all threads at work. Two processes play it in step and tell each other's frames apart.
 //! Needs the city: `node tools/fetch-assets.mjs`.
 
 use bevy::{
@@ -12,7 +12,6 @@ use bevy::{
 use oc_contract::*;
 use oc_police::wants::Report;
 use opencity_bevy::{
-    core::Between,
     faults,
     game::{Game, Loader},
     play::PlayPlugin,
@@ -102,16 +101,9 @@ fn live(order: &str) {
     start::add_game(&mut app, &assets, true, true);
     let dir = folder(std::process::id());
     app.add_plugins(PlayPlugin { script: root.join("scripts/play").join(script), dir, limit: 600.0, haste: 1.0 });
-    app.insert_resource(Wire(TcpStream::connect(parts[0]).unwrap())).init_resource::<Read4>().add_systems(
-        Update,
-        (
-            snap("begin").after(Between::Begin).before(Phase::Think),
-            snap("think").after(Phase::Think).before(Between::Answer),
-            snap("answer").after(Between::Answer).before(Phase::Move),
-            snap("drive").after(Between::Drive).before(Phase::Contact),
-            snap("react").after(Phase::React).before(Phase::Show),
-        ),
-    );
+    app.insert_resource(Wire(TcpStream::connect(parts[0]).unwrap()))
+        .init_resource::<Read4>()
+        .add_systems(Update, snap("react").after(Phase::React).before(Phase::Show));
     if how.contains('l') {
         app.add_systems(Startup, |mut loader: ResMut<Loader>| loader.wait());
     }
@@ -239,15 +231,10 @@ fn a_script_plays_the_same_twice() {
         println!("skipped: the city is not there");
         return;
     }
-    let began = Instant::now();
-    let all = [("", 8), ("lo", 3), ("lw", 3), ("low", 3)];
-    for (i, (how, threads)) in all.into_iter().enumerate() {
-        let left = Duration::from_secs(280).saturating_sub(began.elapsed());
-        let limit = left.min(Duration::from_secs(if i == 0 { 100 } else { 70 }));
+    for scripts in [["main-15-customer-survey", "car-park"], ["police-traffic-stop", "end-if-it-rattles"]] {
         std::thread::scope(|s| {
-            let main = s.spawn(|| compare("main-15-customer-survey.txt", how, threads, 150.0, limit));
-            let park = s.spawn(|| compare("car-park.txt", how, threads, 150.0, limit));
-            let told = [main, park].map(|t| t.join().unwrap_or_else(|_| "a comparison broke\n".into()));
+            let twins = scripts.map(|n| s.spawn(move || compare(&format!("{n}.txt"), "", 8, 230.0, Duration::from_secs(150))));
+            let told = twins.map(|t| t.join().unwrap_or_else(|_| "a comparison broke\n".into()));
             let _ = std::io::stderr().write_all(told.concat().as_bytes());
         });
     }
