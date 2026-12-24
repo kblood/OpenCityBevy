@@ -90,6 +90,9 @@ state
 # to do. Whether the crash itself sets it on fire depends on who is in the way before the wall, so `alight` makes sure of it.
 out
 stars 0
+# Far away for a moment: the police cars of the chase are taken back then. One of them once stood in the run-up to the wall.
+place -495 560 0
+wait 3
 place 88.97 93 0
 wait 2
 steal parked
