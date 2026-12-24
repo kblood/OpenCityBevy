@@ -17,11 +17,11 @@ shot m10-lookout
 onto 60 shake off the tail
 # Out to the west: in the street to the east somebody has parked right before the lock-ups.
 taxi -97.3 -137 3 5
-taxi -106 -150 3 6
-# Across into the lane to the west, the short way: there before the tail has closed up. Whoever is not alone there goes round the
-# blocks to the east of it and comes again.
-taxi -113 -157.5 3 6
-laps 235 26 -297.6 -372 -150 -442 -7 -372 -150 -302 | lose the police
+# Past the car parked on the left, and across into the lane to the west, the short way: there before the tail has closed up. Whoever is
+# not alone there goes on up the long straight and comes again: at every corner the tail is on the bumper, and between them it falls back.
+taxi -102 -147.5 3 6
+taxi -110 -157 3 6
+laps 235 26 -297.6 -372 -297.6 -540 -150 -593 -7 -450 -150 -302 | lose the police
 shot m10-stars
 state
 drive 220.7 128.1 26 through 150
