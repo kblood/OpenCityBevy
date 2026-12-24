@@ -716,6 +716,7 @@ pub(crate) fn answer_get_out(
     mut people: Query<Doorway>,
     mut cars: Cars,
     mut told: MessageWriter<GotOut>,
+    mut dived: MessageWriter<DivedOut>,
     mut notice: MessageWriter<Notice>,
 ) {
     let land = Land::new(&town.solids, footing.as_deref());
@@ -775,6 +776,7 @@ pub(crate) fn answer_get_out(
             walker.throw(velocity, 1.1);
             *knocked = Knocked { down: dive_lie(speed), limp: true, shown: true, leaving: Some(sits.car), safe: 1.5, ..default() };
             *act = Act::Limp;
+            dived.write(DivedOut { who: g.who, speed, bike: model.bike.is_some() });
         }
         (body.at, body.yaw) = (walker.position, walker.yaw);
         body.velocity = Vec3::new(walker.velocity.x, if dive { 1.1 } else { 0.0 }, walker.velocity.y);

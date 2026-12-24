@@ -38,6 +38,7 @@ impl Plugin for CombatPlugin {
         app.add_message::<ShotCar>()
             .add_message::<oc_contract::TakeWeapon>()
             .add_message::<Cuffed>()
+            .add_message::<DivedOut>()
             .add_message::<TurnView>()
             .add_message::<Blast>()
             .add_message::<throw::Launch>()
@@ -174,8 +175,6 @@ pub struct Combatant {
     fight_told_at: f64,
     /// Fastest drop since the feet left the ground.
     fall: f32,
-    /// The car they sat in last frame: its speed and whether it is a bike.
-    ride: Option<(f32, bool)>,
     /// Head height while crouched behind cover; the wall's normal and what still comes through.
     low: Option<f32>,
     shield: Option<(Vec2, f32)>,

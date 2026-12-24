@@ -879,6 +879,14 @@ pub struct GotOut {
     pub who: Entity,
     pub car: Entity,
 }
+/// Core found room and put this person out of a road vehicle in a dive.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct DivedOut {
+    pub who: Entity,
+    /// Vehicle speed at the exit, in metres per second.
+    pub speed: f32,
+    pub bike: bool,
+}
 /// A car hit something solid or another car. From core.
 #[derive(Message, Clone, Copy, Debug)]
 pub struct Crash {
