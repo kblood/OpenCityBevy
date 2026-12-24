@@ -244,6 +244,13 @@ const FLIGHT: &str = r##"{ "id": "job", "name": "The Flight", "giver": "Ada Bell
     "goals": [ { "goal": "survive", "seconds": 10, "stars": 3, "stars_again": 3, "air": true, "text": "Hold out." },
                { "goal": "go", "to": [60, 7], "radius": 3, "called_off": true, "text": "Go home." } ] }"##;
 
+/// A rival in a car, who is after the player from the start.
+const HUNTED: &str = r##"{ "id": "job", "name": "The Tail", "giver": "Ada Bell", "giver_seed": 1, "about": "Get away.", "pays": 100,
+    "start": [-60, 7],
+    "people": { "tail": { "name": "the tail", "seed": 2, "drives": "coupe", "does": "hunts" } },
+    "cars": { "coupe": { "name": "the tail's car", "model": "vireo_coupe", "paint": "#20242b", "at": [30, -1.7], "yaw": -1.5708 } },
+    "goals": [ { "goal": "escape", "from": "tail", "to": [1.7, 100], "radius": 60, "text": "Get away." } ] }"##;
+
 struct Game {
     app: App,
     hero: Entity,
@@ -1061,6 +1068,37 @@ fn a_runner_changes_cars_and_must_not_be_hurt() {
     game.wait(0.3);
     assert!(game.told("Cy is dead."), "{:?}", game.res::<Log>().told);
     assert!(!game.res::<Unarmed>().0, "a lost mission gives the weapons back");
+}
+
+/// In Quiet Exit the tail ran the player over while two officers were cuffing them.
+#[test]
+fn who_hunts_the_player_stops_short_of_the_officers_who_cuff_them() {
+    // The cuffs go on while the rival is still far off, and when it already comes straight at the player.
+    for near in [false, true] {
+        let mut game = Game::with(HUNTED);
+        game.start_guest();
+        let (hero, coupe) = (game.hero, game.extra("coupe"));
+        game.put(hero, -60.0, -1.7);
+        let officer = Body { at: Vec3::new(-59.0, 0.0, -1.7), half: Vec3::new(0.35, 0.9, 0.35), ..default() };
+        game.app.world_mut().spawn((Person { role: Role::Officer, seed: 9 }, officer, Walk::default(), Act::default()));
+        let off = move |g: &Game| g.at(coupe).distance(g.at(hero));
+        assert!(off(&game) > 60.0, "it begins {} m off", off(&game));
+        if near {
+            assert!(game.until(20.0, |g| off(g) < 25.0), "it does not come: {} m", off(&game));
+        }
+        game.app.insert_resource(Caught(true));
+        let mut least = f32::MAX;
+        for _ in 0..(12.0 / DT) as usize {
+            game.wait(DT);
+            least = least.min(off(&game));
+        }
+        let speed = game.app.world().get::<Body>(coupe).unwrap().velocity.length();
+        assert!((8.0..45.0).contains(&least) && speed < 0.3, "near {near}: {least} m off, {speed} m/s");
+
+        // Out of the cuffs, and it is after them again.
+        game.app.insert_resource(Caught(false));
+        assert!(game.until(15.0, |g| off(g) < 3.0), "near {near}: it does not go on, {} m off", off(&game));
+    }
 }
 
 /// By a fist, or by the player's car, but not by a crash of their own.
