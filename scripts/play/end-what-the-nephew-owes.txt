@@ -18,20 +18,20 @@ wait 1
 shot nephew-rollo
 tap e
 reach 10 keep the brothers
+# The shots bring the police. They do all they can, but put nobody in handcuffs who waits for Barnaby.
+nocuffs
 fight story 2 50 marked
 shot nephew-brothers
 state
 reach 30 barnaby has arrived
-walk 598 295 25
+# Well within the nine metres in which he is heard. With officers near E is for giving up, so everybody may finish what they say.
+walk 602 292 30
 wait 1
 shot nephew-barnaby
-tap e
 until menu 30
 shot nephew-choice
 choose his hands
 reach 8 see how rollo
-wait 1
-tap e
 won 35
 wait 3
 shot nephew-paid

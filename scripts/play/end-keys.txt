@@ -15,25 +15,23 @@ tap e
 reach 8 take cordula's car
 onto 75 stay with leopoldine
 shot keys-off
+# Whoever is pulled out of the car by officers has lost her, and each time they break free is one more star.
+nocuffs
 trail 320 16 call leopoldine
 hold space 2
 shot keys-stopped
-wait 1
-tap e
-reach 25 meet the two of them
+# With officers near E is for giving up, so from here on everybody may finish what they say.
+reach 30 meet the two of them
 drive 392 -301.7 14 to 160
 out
 walk 398 -299 20
 wait 1
 shot keys-both
-tap e
-until menu 15
+until menu 30
 shot keys-choice
 choose she teaches
 reach 8 hear them out
-wait 1.5
-tap e
-won 25
+won 35
 wait 3
 shot keys-paid
 state
