@@ -263,9 +263,12 @@ out
 stars 0
 
 # ---- a motorbike: both hands on one bar, and looking down no second one
-mission three-tiers
+# One of our own on the farm's road, whatever the city has parked. It rides 25 m on and 9 m to the left, and there no lamp or tree stands.
+place -660 426.4 180
 wait 1
-board pip_commuter 30
+set car -660 420.2 90 pip_commuter
+wait 1
+board pip_commuter 20
 wait 1.5
 shot 45-motorbike
 hold w 2
@@ -273,7 +276,7 @@ shot 46-motorbike-drives w
 hold w+a 0.8
 shot 47-motorbike-leans w+a
 hold space 2
-# Somebody may have stood in the bend, and the rider lies beside it.
+# Something may have stood in the bend, and the rider lies beside it.
 board pip_commuter 15
 wait 0.5
 swing 0 -0.6
@@ -295,6 +298,7 @@ state
 # ---- high up: a truck, and a bus, whose big wheel turns far
 # On the farm's own road, where no other car comes by that the key would be for.
 stars 0
+sweep
 place -647 426.4 180
 wait 1
 set car -647 420.2 90 dray_box
