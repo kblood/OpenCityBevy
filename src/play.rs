@@ -273,6 +273,19 @@ fn squeeze(aside: f32, sum: f32) -> Option<f32> {
     (over > 0.0 && over < 0.7).then_some(-over * aside.signum())
 }
 
+/// Whether the way goes straight on for so many metres.
+fn straight(line: &[Vec2], at: Vec2, ahead: Vec2, metres: f32) -> bool {
+    line.windows(2).all(|p| {
+        let steps = (p[0].distance(p[1]) / 4.0).ceil().clamp(1.0, 200.0) as usize;
+        (0..=steps).all(|i| {
+            let d = p[0].lerp(p[1], i as f32 / steps as f32) - at;
+            !(0.0..metres).contains(&d.dot(ahead)) || d.length() > metres || d.perp_dot(ahead).abs() < 2.5
+        })
+    })
+}
+/// So far to the left of the lane's middle a car passes a bicycle.
+const OVERTAKES: f32 = 2.4;
+
 /// How a car gets past what stands there for good: where it stood, which way it faced, 1 for past it on the left, and whether it
 /// still backs out.
 #[derive(Clone, Copy)]
@@ -418,6 +431,8 @@ struct Play {
     past: Option<Past>,
     /// Where it last went past something, and on which side.
     went_past: Option<(Vec2, f32)>,
+    /// The bicycle it is overtaking, and for how many seconds.
+    passing: Option<(Entity, f32)>,
     /// The bike of the present step, its speed, and how often one came off it; and whether one is off it now.
     ride: Option<(Entity, f32, u8)>,
     off: bool,
@@ -667,6 +682,9 @@ impl Play {
             .map(|c| (c.at, c.half.x.max(0.9), c.id, false))
             .chain(w.people.iter().filter(|m| m.seated.is_none() && !m.dead).map(|m| (m.at, 0.3, m.id, true)));
         for (at, half, id, walks) in bodies {
+            if self.passing.is_some_and(|p| p.0 == id) {
+                continue;
+            }
             let d = flat(at) - pose.at;
             let along = d.dot(ahead);
             if !walks && along > -half && along < 18.0 && (at.y - car.at.y).abs() < 2.0 {
@@ -688,6 +706,44 @@ impl Play {
                 if free < gap {
                     (gap, block) = (free, Some((id, walks, manned(id))));
                 }
+            }
+        }
+        // Nobody stays behind a bicycle for a whole street: past it where the way is straight and there is room beside it.
+        let right = Vec2::new(-ahead.y, ahead.x);
+        let mut pace = pace;
+        if let Some((id, since)) = self.passing.take() {
+            let bike = w.cars.iter().find(|c| c.id == id).map(|c| (flat(c.at) - pose.at, flat(c.velocity).dot(ahead), c.half.x));
+            if let Some((d, speed, half)) = bike
+                && d.dot(ahead) > -car.half.z - 3.0
+                && since < 8.0
+                && (gap > 12.0 || d.dot(ahead) < 0.0)
+            {
+                self.passing = Some((id, since + w.dt));
+                // Not into its back wheel before the car is out beside it.
+                if d.dot(right) < car.half.x + half + 0.3 && (0.0..car.half.z + 4.0).contains(&d.dot(ahead)) {
+                    pace = pace.min(speed.max(1.0));
+                }
+            }
+        } else if let Some((id, false, true)) = block
+            && (5.0..18.0).contains(&gap)
+            && soul > 25.0
+            && pose.at.distance(to) > 60.0
+            && let Some(bike) = w.cars.iter().find(|c| c.id == id && c.half.x < 0.55)
+            && (0.8..pace - 3.0).contains(&flat(bike.velocity).dot(ahead))
+            && straight(&self.driver.line, pose.at, ahead, 50.0)
+        {
+            let taken = |at: Vec3, half: f32, far: f32| {
+                let d = flat(at) - pose.at;
+                let beside = (d.dot(right) + OVERTAKES).abs() < car.half.x + half + 0.5;
+                beside && (-6.0..far).contains(&d.dot(ahead)) && (at.y - car.at.y).abs() < 2.0
+            };
+            let cars = w.cars.iter().any(|c| c.id != id && c.id != car.id && taken(c.at, c.half.x.max(0.9), 70.0));
+            let people = w.people.iter().any(|m| m.seated.is_none() && !m.dead && taken(m.at, 0.3, 40.0));
+            let from = pose.at - right * OVERTAKES;
+            let from = Vec3::new(from.x, car.at.y + car.half.x + 0.3, from.y);
+            if !cars && !people && w.game.solids.sweep(from, Vec3::new(ahead.x, 0.0, ahead.y), 40.0, car.half.x) > 39.0 {
+                self.passing = Some((id, 0.0));
+                self.say(w.clock.seconds, format!("overtakes {}", w.car_there(id)));
             }
         }
         // Nobody waits for ever behind a parked car: back a little and round it, on the left if there is room. With the police behind
@@ -726,17 +782,24 @@ impl Play {
                 let open = |to: Vec2| {
                     let (from, d) = (car.at + Vec3::Y * 0.9, to - pose.at);
                     let far = d.length();
-                    w.game.solids.sweep(from, Vec3::new(d.x, 0.0, d.y) / far.max(0.1), far, car.half.x * 0.8) > far - 0.4
+                    let clear = |from: Vec3, way: Vec2, far: f32| {
+                        w.game.solids.sweep(from, Vec3::new(way.x, 0.0, way.y), far, car.half.x * 0.8) > far - 0.4
+                    };
+                    // And no lamp or tree right after it either.
+                    clear(from, d / far.max(0.1), far) && clear(Vec3::new(to.x, from.y, to.y), ahead, 6.0)
                 };
                 free_side(pose.at, ahead, car.half.x, (flat(there), wide), &near, open)
             });
             // The same car again: further back, and round its other side.
             let again = self.tried.filter(|t| t.0 == id);
-            let side = again.map_or(side.unwrap_or(if late { -1.0 } else { 1.0 }), |t| -t.2);
-            self.tried = Some((id, again.map_or(1, |t| (t.1 + 1).min(3)), side));
-            (self.round, self.behind) = (Some((id, side, 0.0)), 0.0);
-            let what = if walks { "somebody who stands there".into() } else { w.car_there(id) };
-            self.say(w.clock.seconds, format!("round {what}, on the {}", if side > 0.0 { "left" } else { "right" }));
+            // With something on both sides it waits a little for one of them to come free.
+            if side.is_some() || again.is_some() || flees || self.behind > 8.0 {
+                let side = again.map_or(side.unwrap_or(if late { -1.0 } else { 1.0 }), |t| -t.2);
+                self.tried = Some((id, again.map_or(1, |t| (t.1 + 1).min(3)), side));
+                (self.round, self.behind) = (Some((id, side, 0.0)), 0.0);
+                let what = if walks { "somebody who stands there".into() } else { w.car_there(id) };
+                self.say(w.clock.seconds, format!("round {what}, on the {}", if side > 0.0 { "left" } else { "right" }));
+            }
         }
         let mut feet = None;
         let times = self.tried.map_or(1.0, |t| f32::from(t.1));
@@ -807,9 +870,9 @@ impl Play {
             }
         }
         // Who takes themselves to be too far to one side steers to the other.
-        let keep = to_left + to_right;
+        let keep = if self.passing.is_some() { -OVERTAKES } else { to_left + to_right };
         let aside = Pose { at: pose.at - Vec2::new(-ahead.y, ahead.x) * keep, ..pose };
-        let pace = if keep.abs() > 0.4 { pace.min(9.0) } else { pace };
+        let pace = if keep.abs() > 0.4 && self.passing.is_none() { pace.min(9.0) } else { pace };
         let feet = feet.unwrap_or_else(|| self.driver.step(aside, pace, gap, stop, w.dt));
         // Keys are down or up: what the pedals want in between becomes short presses.
         self.steer = (self.steer + feet.steer).clamp(-1.0, 1.0);
@@ -3003,6 +3066,7 @@ impl Plugin for PlayPlugin {
                 stands: 0.0,
                 past: None,
                 went_past: None,
+                passing: None,
                 ride: None,
                 off: false,
                 steer: 0.0,
@@ -3125,6 +3189,16 @@ mod tests {
         assert!(squeeze(2.0, 1.9).is_some_and(|k| (k + 0.25).abs() < 0.01), "to the left of one at the right");
         assert!(squeeze(-1.7, 1.9).is_some_and(|k| (k - 0.55).abs() < 0.01), "and the other way about");
         assert_eq!(squeeze(0.5, 1.9), None, "in the middle of the road one goes round it");
+    }
+
+    #[test]
+    fn a_way_is_straight_until_its_next_bend() {
+        // East along a street, and north at its end.
+        let line = [Vec2::new(-20.0, 0.0), Vec2::new(60.0, 0.0), Vec2::new(60.0, -80.0)];
+        let from = |x: f32| straight(&line, Vec2::new(x, 0.5), Vec2::X, 50.0);
+        assert!(from(0.0));
+        assert!(!from(20.0), "the bend is 40 m off");
+        assert!(straight(&line, Vec2::new(60.0, -10.0), Vec2::NEG_Y, 50.0), "what lies behind does not count");
     }
 
     #[test]
