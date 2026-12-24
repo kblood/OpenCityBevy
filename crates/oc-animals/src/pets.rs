@@ -188,7 +188,9 @@ impl Pets {
             if self.list.iter().filter(|p| p.body.kind == kind).count() >= most {
                 continue;
             }
-            let on_wall = kind == Kind::Cat && self.luck.unit() < 0.7;
+            // Most streets have no garden wall: there every cat is on the ground.
+            let wall = || places.walls.iter().any(|w| (near..=52.0).contains(&s.far(w.middle())));
+            let on_wall = kind == Kind::Cat && self.luck.unit() < 0.7 && wall();
             let (mut found, mut count) = (None, 0);
             let walls = places.walls.iter().enumerate().filter(|_| on_wall).map(|(i, w)| (w.middle(), Some(i)));
             let alleys = places.alleys.iter().filter(|_| !on_wall).map(|a| (*a, None));

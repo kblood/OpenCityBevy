@@ -22,7 +22,7 @@
 //!   `police:model` only if it is theirs, and `rescue:model` only if it was sent to help), `gaze model
 //!   seconds`: keeps looking at it, `flee metres`: sets the player down that far off or further, under a roof
 //! - `boot`: sets the player down behind their nearest car
-//! - `animal kind [metres]`: looks at the nearest animal of a kind (`own`: the player's dog) for a second, out of a boat from higher
+//! - `animal kind [metres]`: looks at the nearest animal of a kind within 300 m (`own`: the player's dog) for a second, out of a boat from higher
 //!   up, and tells where in the picture it is; with metres it sets the player down so far from it, in the water beside it and as
 //!   deep as it is, or with `top` as a third word at the surface; `swim kind [near]`: to the nearest of a kind in the water
 //! - `bird kind [metres]`: the same with a bird, past the crowns of trees and no steeper up than one can look; where none is near,
@@ -1972,12 +1972,16 @@ fn act(
             let farm = look.yard.farm.herds.list.iter().map(|b| (&b.f, b.doing)).filter(|b| b.0.kind.name() == word(1));
             let farm = farm.filter(|b| b.1 != oc_farm::herd::Doing::Away).map(|(f, _)| body(f.at, f.yaw, f.kind.facts().half.y * 0.7));
             let far = |b: &Body| b.at.distance(w.me.at);
-            let stray = all.chain(farm).min_by(|a, b| far(a).total_cmp(&far(b)));
+            // Only those of the neighbourhood: nobody is sent to a farm at the other end of the city for a cat.
+            let mut herd: Vec<Body> = all.chain(farm).filter(|b| far(b) < 300.0).collect();
+            herd.sort_by(|a, b| far(a).total_cmp(&far(b)));
+            let stray = herd.first().copied();
             let own = look.kennel.own.as_ref().filter(|_| word(1) == "own").map(|d| body(d.body.at, d.body.yaw, 0.2));
             let gator = || look.gators.pack.nearest(word(1), w.me.at).map(|at| body(at, 0.0, 0.2));
             let fish = || look.sealife.nearest(word(1), w.me.at).map(|at| body(at, 0.0, 0.2));
             match own.or(stray).or_else(gator).or_else(fish) {
-                None => done = (t > 4.0).then_some(false),
+                // One may still come.
+                None => done = (t > if word(2).is_empty() { 4.0 } else { 8.0 }).then_some(false),
                 Some(b) if word(2).is_empty() => {
                     // Whoever sits in a boat has to look over it.
                     let low = if w.me.seated.is_some() { b.at.distance(w.view.eye) * 0.28 } else { -b.half.y };
@@ -2016,8 +2020,11 @@ fn act(
                     done = done.or((t > 14.0).then_some(false));
                 }
                 Some(b) => {
-                    place = watch::place_near(&w.game.solids, &b, number(2, 5.0));
-                    done = if place.is_some() { Some(true) } else { (t > 4.0).then_some(false) };
+                    let by = |b: &Body| watch::place_by(&w.game.solids, b, number(2, 5.0));
+                    // The nearest may sit in the middle of a roof: after a while another one will do.
+                    let others = if t > 2.0 { &herd[..] } else { &[] };
+                    place = by(&b).or_else(|| others.iter().find_map(by));
+                    done = if place.is_some() { Some(true) } else { (t > 8.0).then_some(false) };
                 }
             }
         }

@@ -43,6 +43,11 @@ pub fn sees(solids: &Solids, view: &View, body: &Body) -> bool {
 pub fn place_near(solids: &Solids, body: &Body, far: f32) -> Option<(Vec2, f32)> {
     place_from(solids, body, if body.at.y > 6.0 { 0.0 } else { body.at.y }, far, |_| true)
 }
+/// The same for an animal, which may sit on a garden wall or a garage: then from the street beside it.
+pub fn place_by(solids: &Solids, body: &Body, far: f32) -> Option<(Vec2, f32)> {
+    let low = || place_from(solids, body, 0.0, far, |_| true);
+    place_near(solids, body, far).or_else(|| (0.5..=6.0).contains(&body.at.y).then(low).flatten())
+}
 /// The same for something that need not stand on the ground, which is this high there; and only where `clear` allows it.
 pub fn place_from(solids: &Solids, body: &Body, ground: f32, far: f32, clear: impl Fn(Vec2) -> bool) -> Option<(Vec2, f32)> {
     let to = Vec2::new(body.at.x, body.at.z);
@@ -339,7 +344,7 @@ mod tests {
         let bin = Obb::new(Vec3::Y * 0.45, Vec3::new(0.6, 0.9, 0.6), 0.0, 0.0, Kind::Solid);
         let solids = Solids::from_boxes(vec![bin]);
         let body = Body { at: Vec3::Y * 0.95, half: Vec3::splat(0.2), ..Body::default() };
-        assert!(place_near(&solids, &body, 4.0).is_none());
+        assert!(place_near(&solids, &body, 4.0).is_none() && place_by(&solids, &body, 4.0).is_some());
         let (at, yaw) = place_from(&solids, &body, 0.0, 4.0, |_| true).unwrap();
         assert!((at.length() - 4.0).abs() < 0.01 && Vec2::new(yaw.sin(), yaw.cos()).dot(-at) > 3.9);
         let (other, _) = place_from(&solids, &body, 0.0, 4.0, |p| p.distance(at) > 2.0).unwrap();
