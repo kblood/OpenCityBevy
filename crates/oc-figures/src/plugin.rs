@@ -70,6 +70,10 @@ impl Drawn {
     pub fn looks(&self) -> &Looks {
         &self.figure.looks
     }
+    /// See [`Figure::head_over_the_seat`].
+    pub fn head_over_the_seat(&self) -> Vec3 {
+        self.figure.head_over_the_seat()
+    }
 }
 
 fn kind(role: Role) -> Kind {

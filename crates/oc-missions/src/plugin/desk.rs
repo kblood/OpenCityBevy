@@ -104,7 +104,7 @@ pub fn hint(mut desk: ResMut<Desk>, mut prompt: ResMut<Prompt>, clock: Res<Clock
     } else if desk.rings
         && let Some(call) = &desk.phone.call
     {
-        prompt.offer(0, format!("{} is calling - take out your phone", call.from));
+        prompt.offer(0, format!("{} calls · T  PHONE", call.from));
     }
 }
 

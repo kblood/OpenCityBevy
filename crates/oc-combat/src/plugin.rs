@@ -20,8 +20,8 @@ use crate::{
     melee::{Fighter, Turns},
     trace::{Car, Pose, Someone},
     wants::{
-        AimHelp, Aimed, Blackout, Blast, Breathing, Choked, Cuffed, Fits, Fitted, HandsFull, InCover, Incoming, Scope, ShotCar, TurnView,
-        Unarmed, WheelNow, Wields,
+        AimHelp, Aimed, Blackout, Blast, Breathing, Choked, Cuffed, Fits, Fitted, HandsFull, InCover, Incoming, Kneels, Scope, ShotCar,
+        TurnView, Unarmed, WheelNow, Wields,
     },
     weapons::{Arms, Recoil, find},
 };
@@ -263,6 +263,7 @@ struct One {
     player: Has<Player>,
     /// No hand free for a weapon.
     busy: Has<HandsFull>,
+    kneels: Has<Kneels>,
 }
 type Folk<'w, 's> = Query<'w, 's, One>;
 type Cars<'w, 's> = Query<'w, 's, (Entity, &'static Body, &'static Vehicle), Without<Person>>;
@@ -277,9 +278,10 @@ fn everybody(folk: &Folk, cars: &[Car<Entity>], now: f64) -> Vec<Someone<Entity>
         let car = p.seated.and_then(|s| cars.iter().find(|c| c.id == s.car).map(|c| (c, s.seat)));
         let (at, yaw) = car.map_or((p.body.at, p.body.yaw), |(c, _)| (c.at, c.yaw));
         let pose = match (car, p.fight.low) {
-            (Some((_, seat)), _) => Pose::Seat(seat),
+            (Some((c, seat)), _) => Pose::Seat(c.hips(seat, p.body.at)),
             _ if p.dead.is_some() || p.fight.down(now) => Pose::Lying,
             (_, Some(head)) => Pose::Low(head),
+            _ if p.kneels => Pose::Kneeling,
             _ => Pose::Standing,
         };
         Someone { id: p.id, at, yaw, pose, car: car.map(|(c, _)| c.id) }

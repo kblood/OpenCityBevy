@@ -205,7 +205,10 @@ fn fog_at(distance: f32) -> f32 {
 // Four broken street lamps, two in each vector.
 @group(constants::MATERIAL_BIND_GROUP) @binding(5) var<uniform> dark: array<vec4<f32>, 2>;
 // Lamps that are not in the baked light: where the bulb is, and its reach on the ground. The first without one ends the list.
-@group(constants::MATERIAL_BIND_GROUP) @binding(6) var<uniform> bulbs: array<vec4<f32>, 8>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(6) var<uniform> bulbs: array<vec4<f32>, 24>;
+const BULBS: u32 = 8u;
+// Behind the bulbs in the list: who sits in the nearest cars, the head and how clear the glass before them is. 0 ends them.
+const SEATED: u32 = 16u;
 // The nearest three rooms: walls (x, z, x, z); ceiling, lamps along x and z, where the front looks; the lamps' colour, and how much
 // daylight comes in. A ceiling at 0 ends the list.
 @group(constants::MATERIAL_BIND_GROUP) @binding(7) var<uniform> rooms: array<vec4<f32>, 9>;
@@ -401,7 +404,7 @@ fn ground_light(at: vec2<f32>) -> vec2<f32> {
 // What `bulbs` give. The guards see as well by them as `light_at` in the hideouts crate says: the same pools.
 fn bulb_light(at: vec3<f32>, n: vec3<f32>) -> f32 {
     var best = 0.0;
-    for (var i = 0u; i < 8u; i++) {
+    for (var i = 0u; i < BULBS; i++) {
         let bulb = bulbs[i];
         if (bulb.w <= 0.0) { break; }
         let way = bulb.xyz - at;
@@ -722,6 +725,26 @@ fn is_glass(t: vec4<f32>) -> bool {
     return t.a > 0.9 && ((blue > 0.066 && blue < 0.145) || (blue > 0.24 && blue < 0.32));
 }
 
+// How clear a car's pane is here, 0 to 1, because somebody sits behind it on the ray from the eye. src/glass.rs writes who does.
+fn looked_into(at: vec3<f32>, eye: vec3<f32>) -> f32 {
+    var most = 0.0;
+    for (var i = BULBS; i < BULBS + SEATED; i++) {
+        let who = bulbs[i];
+        if (who.w <= 0.0) { break; }
+        let to = who.xyz - at;
+        if (dot(to, to) > 9.0) { continue; }
+        // The point that the ray comes nearest to, from the middle of the head down to the hips. No more than they fill is clear: beside
+        // them one would see right through the car.
+        let along = dot(to.xz, eye.xz) / max(dot(eye.xz, eye.xz), 0.01);
+        let low = clamp(along * eye.y - to.y, -0.6, 0.0);
+        let back = to + vec3<f32>(0.0, low, 0.0);
+        if (dot(back, eye) < 0.0) { continue; }
+        let wide = mix(0.13, 0.21, smoothstep(0.10, 0.24, -low));
+        most = max(most, who.w * (1.0 - smoothstep(wide, wide + 0.08, length(cross(back, eye)))));
+    }
+    return most;
+}
+
 // The texel of a skin as one number, red lowest. The three lowest bits of its alpha say how much of a second colour the texel has: here
 // from 0 for none to 7 for half of it with every code, in the picture 255 to 248 for a plain one. `Skin` in tools/lib/skin.mjs writes them.
 fn skin_key(x: i32, y: i32, layer: u32) -> u32 {
@@ -893,6 +916,11 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     // The player looks out of this car: its glass is open, from both sides.
     if ((in.code == INSIDE || ((in.tag & TAG_SEE_THROUGH) != 0u && (in.code == CAR || in.code == COAT))) && is_glass(texel)) { discard; }
     if ((in.tag & TAG_SEE_THROUGH) != 0u && in.code != CAR && in.code != COAT && threshold > distance * 1.1 - 0.35) { discard; }
+    // Whoever sits behind a pane shows through it, less through a darker one.
+    if ((in.code == CAR || in.code == COAT) && distance < 54.0 && is_glass(texel)) {
+        let left = 1.0 - looked_into(in.world, eye) * (0.72 - 0.10 * f32((in.tag >> SHADE_SHIFT) & 3u));
+        if (threshold > left) { discard; }
+    }
 
     let lamps = lamps_at(in.world.xz);
     let rich = look.beam_dir.w;

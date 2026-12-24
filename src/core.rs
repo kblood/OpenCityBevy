@@ -1118,7 +1118,9 @@ mod tests {
         let bike = |id| ride::read(&Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("assets/vehicles/{id}.json"))).unwrap();
         let models = vec![read(CARS[0]), read(CARS[3]), read(CARS[5]), bike(BIKES[0]), bike(BIKES[1])];
         let models = models.into_iter().chain(BICYCLES.map(bike)).collect::<Vec<_>>();
-        let models = Arc::new(models);
+        plain_with(boxes, Arc::new(models))
+    }
+    fn plain_with(boxes: Vec<Obb>, models: Arc<Vec<Model>>) -> App {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, CorePlugin))
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_nanos(16_666_667)))
@@ -1199,6 +1201,181 @@ mod tests {
         run(&mut app, 6.0);
         assert_eq!(get::<Act>(&app, me), Act::Move, "up again");
         assert_eq!(heard(&app, "Struck"), 0, "not run over by the car just left");
+    }
+
+    /// Every kind of vehicle there is.
+    fn whole_fleet() -> Arc<Vec<Model>> {
+        static FLEET: std::sync::LazyLock<Arc<Vec<Model>>> =
+            std::sync::LazyLock::new(|| Arc::new(crate::game::read_fleet(&Path::new(env!("CARGO_MANIFEST_DIR")).join("assets")).unwrap()));
+        FLEET.clone()
+    }
+
+    #[test]
+    fn no_kind_of_vehicle_is_missing_from_the_fleet() {
+        let known: Vec<String> = whole_fleet().iter().map(|m| m.id.clone()).collect();
+        let mut kinds: Vec<String> = oc_vehicles::facts::MODELS.iter().map(|m| m.id.to_string()).collect();
+        for folder in ["cars", "vehicles", "army"] {
+            for file in std::fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("assets").join(folder)).unwrap() {
+                let path = file.unwrap().path();
+                if path.extension().is_some_and(|e| e == "json") {
+                    let j: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+                    if ["opencity-bevy.car.v1", "opencity-bevy.bike.v1"].iter().any(|s| j["schema"] == *s) {
+                        kinds.push(j["id"].as_str().unwrap().to_string());
+                    }
+                }
+            }
+        }
+        kinds.retain(|k| !known.contains(k));
+        assert!(kinds.is_empty(), "nobody can steal these, the game does not know them: {kinds:?}");
+    }
+
+    /// Whose vehicle it is, and how it stands there.
+    #[derive(Clone, Copy, Debug)]
+    struct Whose {
+        owner: &'static str,
+        keeper: Keeper,
+        motion: Motion,
+        driven: bool,
+        /// Whether whoever is at the wheel is dead.
+        dead: bool,
+    }
+
+    /// The player walks up to every kind of vehicle from all sides and takes it with F: at both doors, at the middle and the far end of
+    /// both sides, before it and behind it. Returns what went wrong.
+    fn steal_all(whose: Whose) -> Vec<String> {
+        let models = whole_fleet();
+        let mut wrong = Vec::new();
+        for model in models.iter() {
+            let mut app = plain_with(vec![], models.clone());
+            let me = me(&app);
+            let half = model.half();
+            let near = RADIUS + 0.2;
+            let door = doors::seat_place(model, 0).z;
+            let spots = [
+                ("driver's door", half.x + near, door),
+                ("other door", -half.x - near, door),
+                ("middle, left", half.x + near, 0.0),
+                ("middle, right", -half.x - near, 0.0),
+                ("far end, left", half.x + near, 0.3 - half.y),
+                ("far end, right", -half.x - near, 0.3 - half.y),
+                ("before it", 0.0, half.y + near),
+                ("behind it", 0.0, -half.y - near),
+            ];
+            for (n, (spot, left, ahead)) in spots.into_iter().enumerate() {
+                // Far from each other, and all on the ground, which ends some 600 m out.
+                let x = 120.0 * (n as f32 - 3.5);
+                keys(&mut app, &[], Vec2::ZERO);
+                let entity = app.world_mut().spawn_empty().id();
+                let (Whose { owner, keeper, motion, driven, dead }, at) = (whose, Vec3::new(x, 0.0, 0.0));
+                send(&mut app, MakeCar { entity, owner, model: model.id.clone(), paint: 0, keeper, at, yaw: 0.0, motion });
+                let driver = driven.then(|| {
+                    let who = app.world_mut().spawn_empty().id();
+                    // Among them some who hold on to the wheel.
+                    send(&mut app, MakePerson { entity: who, owner, role: Role::Civilian, seed: n as u32, at, yaw: 0.0 });
+                    who
+                });
+                let feet = Vec3::new(x + left, 0.0, ahead);
+                send(&mut app, Teleport { who: me, at: feet, yaw: (-left).atan2(if left == 0.0 { -ahead } else { 0.0 }) });
+                run(&mut app, 0.05);
+                if let Some(who) = driver {
+                    // At the wheel at once: whoever has to walk there may meet the player at the door.
+                    app.world_mut().get_mut::<Vehicle>(entity).unwrap().seats[0] = Some(who);
+                    app.world_mut().entity_mut(who).insert((Seated { car: entity, seat: 0 }, Act::Sit));
+                }
+                run(&mut app, 0.4);
+                let mut fails = |what: String| wrong.push(format!("{} {spot}: {what}", model.id));
+                if get::<Vehicle>(&app, entity).seats[0] != driver {
+                    fails("its driver is not in it".into());
+                    continue;
+                }
+                if let Some(who) = driver.filter(|_| dead) {
+                    app.world_mut().entity_mut(who).insert(Dead { since: 0.0, by: None });
+                    run(&mut app, 0.2);
+                }
+                let (prompt, line) = (app.world().resource::<Prompt>().line(), format!("F  STEAL THE {}", model.name.to_uppercase()));
+                // Short when there is a line for E too, as for riding along.
+                if !prompt.contains(&line) && !(prompt.contains("E  ") && prompt.contains("F  STEAL")) {
+                    fails(format!("the line is {prompt:?}"));
+                    continue;
+                }
+                keys(&mut app, &[Action::EnterCar], Vec2::ZERO);
+                let mut seconds = 0.0;
+                while seconds < 12.0 && app.world().get::<Seated>(me).is_none() {
+                    run(&mut app, 0.1);
+                    keys(&mut app, &[], Vec2::ZERO);
+                    seconds += 0.1;
+                }
+                if app.world().get::<Seated>(me).is_none_or(|s| s.car != entity || s.seat != 0) {
+                    fails(format!("not at the wheel after {seconds:.0} s"));
+                    continue;
+                }
+                if driver.is_some_and(|d| app.world().get::<Seated>(d).is_some()) || get::<Owner>(&app, entity) != Owner(CORE) {
+                    fails("it is not theirs".into());
+                }
+                let from = get::<Body>(&app, entity).at;
+                keys(&mut app, &[], Vec2::Y);
+                run(&mut app, 2.5);
+                let far = get::<Body>(&app, entity).at.distance(from);
+                if far < 1.0 {
+                    fails(format!("it drives only {far:.1} m"));
+                }
+            }
+        }
+        wrong
+    }
+    fn nothing_wrong(all: Vec<String>) {
+        assert!(all.is_empty(), "{} that cannot be stolen:\n{}", all.len(), all.join("\n"));
+    }
+
+    #[test]
+    fn every_kind_of_vehicle_can_be_stolen_where_it_is_parked() {
+        nothing_wrong(steal_all(Whose { owner: "economy", keeper: Keeper::Civilian, motion: Motion::Still, driven: false, dead: false }));
+    }
+    #[test]
+    fn every_kind_of_vehicle_can_be_stolen_from_its_driver_in_the_traffic() {
+        nothing_wrong(steal_all(Whose { owner: "traffic", keeper: Keeper::Civilian, motion: Motion::Guided, driven: true, dead: false }));
+    }
+    /// As an ambulance or a tow truck is left when its crew has been shot.
+    #[test]
+    fn every_kind_of_vehicle_can_be_stolen_with_a_dead_driver_at_the_wheel() {
+        nothing_wrong(steal_all(Whose { owner: "vehicles", keeper: Keeper::Civilian, motion: Motion::Free, driven: true, dead: true }));
+    }
+    #[test]
+    fn every_kind_of_vehicle_can_be_stolen_from_the_police() {
+        nothing_wrong(steal_all(Whose { owner: "police", keeper: Keeper::Police, motion: Motion::Guided, driven: true, dead: false }));
+    }
+    #[test]
+    fn every_kind_of_vehicle_can_be_stolen_from_a_mission() {
+        nothing_wrong(steal_all(Whose { owner: "missions", keeper: Keeper::Story, motion: Motion::Free, driven: false, dead: false }));
+    }
+
+    /// The driver is not in it yet when the player opens the other door, and takes the seat back no more.
+    #[test]
+    fn a_car_is_stolen_from_somebody_who_is_just_climbing_in() {
+        for wait in [0.0, 0.1, 0.2, 0.4, 0.6] {
+            let mut app = plain_with(vec![], whole_fleet());
+            let me = me(&app);
+            let (at, entity) = (Vec3::new(30.0, 0.0, 0.0), app.world_mut().spawn_empty().id());
+            let (keeper, motion, model) = (Keeper::Civilian, Motion::Still, "carter_van".to_string());
+            send(&mut app, MakeCar { entity, owner: "traffic", model, paint: 0, keeper, at, yaw: 0.0, motion });
+            let driver = someone(&mut app, at + Vec3::new(2.2, 0.0, 1.0), 1);
+            send(&mut app, Teleport { who: me, at: at + Vec3::new(-1.7, 0.0, 1.0), yaw: 1.57 });
+            run(&mut app, 0.2);
+            send(&mut app, GetIn { who: driver, car: entity, seat: 0, force: false });
+            let mut seconds = 0.0;
+            while seconds < 5.0 && get::<Vehicle>(&app, entity).seats[0] != Some(driver) {
+                run(&mut app, 0.02);
+                seconds += 0.02;
+            }
+            assert!(app.world().get::<Seated>(driver).is_none(), "still climbing");
+            run(&mut app, wait);
+            keys(&mut app, &[Action::EnterCar], Vec2::ZERO);
+            run(&mut app, 0.1);
+            keys(&mut app, &[], Vec2::ZERO);
+            run(&mut app, 7.0);
+            assert_eq!(app.world().get::<Seated>(me).map(|s| (s.car, s.seat)), Some((entity, 0)), "after {wait} s");
+            assert!(app.world().get::<Seated>(driver).is_none(), "after {wait} s");
+        }
     }
 
     #[test]

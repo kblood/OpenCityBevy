@@ -15,6 +15,7 @@ use oc_rescue::{
     wants::{self as rescue, Bar, Kneels, Nozzle, Stretcher, Stuff},
 };
 use {
+    oc_combat::wants as combat,
     oc_figures::wants as figures,
     oc_missions::wants as missions,
     oc_people::wants as people,
@@ -95,11 +96,11 @@ fn bodies(
 fn knees(mut commands: Commands, down: Query<Entity, Added<Kneels>>, mut up: RemovedComponents<Kneels>) {
     for who in up.read() {
         if let Ok(mut who) = commands.get_entity(who) {
-            who.try_remove::<figures::Stance>();
+            who.try_remove::<(figures::Stance, combat::Kneels)>();
         }
     }
     for who in &down {
-        commands.entity(who).try_insert(figures::Stance { crouch: true, lean: 0.0 });
+        commands.entity(who).try_insert((figures::Stance { crouch: true, lean: 0.0 }, combat::Kneels));
     }
 }
 
@@ -210,6 +211,7 @@ fn bars(mut bars: Query<(&Bar, &mut Transform, &mut Visibility), Or<(Changed<Bar
 mod tests {
     use super::*;
     use crate::game::CARS;
+    use oc_combat::trace::{Car, Pose, Scene, Someone, Struck};
     use oc_rescue::service::KINDS;
 
     #[test]
@@ -231,5 +233,107 @@ mod tests {
         let ends = [at.transform_point(Vec3::Z * -0.5), at.transform_point(Vec3::Z * 0.5)];
         assert!(ends[0].distance(bar.from) < 1e-3 && ends[1].distance(bar.to) < 1e-3, "{ends:?}");
         assert!(along(&Bar { to: bar.from, ..bar }).is_none());
+    }
+
+    /// A shot from every side at the head and at the chest of a medic as they are drawn, standing and on their knees.
+    #[test]
+    fn a_medic_is_hit_where_one_sees_them() {
+        use oc_figures::{
+            acts::Doing,
+            figure::{Figure, Now},
+            looks::{Kind, Looks},
+            sculpt::Batch,
+        };
+        let solids = oc_city::collide::World::default();
+        let mut missed = vec![];
+        for (kind, seed) in [Kind::Medic, Kind::Firefighter, Kind::Civilian].into_iter().flat_map(|k| (0..8).map(move |s| (k, s))) {
+            for crouch in [false, true] {
+                let mut figure = Figure::new(Looks::new(kind, seed), 0.0);
+                let doing = if crouch { Doing::Talk } else { Doing::Move };
+                let now = Now {
+                    at: Vec3::ZERO,
+                    yaw: 0.0,
+                    velocity: Vec3::ZERO,
+                    doing,
+                    wields: "",
+                    crouch,
+                    lean: 0.0,
+                    seat: None,
+                    gun: None,
+                    water: None,
+                    load: None,
+                    pulled: None,
+                    target: None,
+                    own: None,
+                    dt: 1.0 / 60.0,
+                    solids: &solids,
+                    cars: &[],
+                };
+                (0..60).for_each(|_| figure.update(&now));
+                let mut drawn = Batch::default();
+                figure.draw(true, &mut drawn);
+                let top = drawn.positions.iter().map(|p| p[1]).fold(0.0, f32::max);
+                let middle = |low: f32, high: f32| {
+                    let part = drawn.positions.iter().map(|p| Vec3::from(*p)).filter(|p| (low..high).contains(&p.y));
+                    let (sum, n) = part.fold((Vec3::ZERO, 0.0), |(sum, n), p| (sum + p, n + 1.0));
+                    sum / n
+                };
+                let pose = if crouch { Pose::Kneeling } else { Pose::Standing };
+                let someone = Someone { id: 1, at: Vec3::ZERO, yaw: 0.0, pose, car: None };
+                let scene = Scene { solids: &solids, people: &[someone], cars: &[] };
+                for to in [middle(top - 0.22, top + 0.01), middle(top - 0.6, top - 0.4)] {
+                    for n in 0..12 {
+                        let from = Quat::from_rotation_y(n as f32 * std::f32::consts::TAU / 12.0) * Vec3::Z * 6.0 + Vec3::Y * 1.45;
+                        let hit = scene.shoot(&[], from, (to - from).normalize(), 40.0);
+                        if !matches!(hit.what, Struck::Person(1, _)) {
+                            missed.push(format!("{kind:?} {seed}, crouches {crouch}: from {from:.1} at {to:.2}"));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(missed.is_empty(), "{} shots went past them: {missed:#?}", missed.len());
+    }
+
+    #[test]
+    fn whoever_kneels_is_low_for_the_eye_and_for_a_bullet_until_they_get_up() {
+        let mut app = App::new();
+        app.add_systems(Update, knees);
+        let medic = app.world_mut().spawn(Kneels).id();
+        app.update();
+        let low = |app: &App| (app.world().get::<figures::Stance>(medic).is_some(), app.world().get::<combat::Kneels>(medic).is_some());
+        assert_eq!(low(&app), (true, true));
+        app.world_mut().entity_mut(medic).remove::<Kneels>();
+        app.update();
+        assert_eq!(low(&app), (false, false));
+    }
+
+    /// The driver of an ambulance sat behind metal, and a shot at them hit the car.
+    #[test]
+    fn whoever_sits_in_one_of_their_vehicles_is_hit_through_the_windows() {
+        let solids = oc_city::collide::World::default();
+        for kind in &KINDS {
+            let facts = oc_vehicles::facts::of(kind.model);
+            let middle = Vec3::Z * (facts.z[0] + facts.z[1]) / 2.0;
+            let car = Car { id: 9, at: Vec3::ZERO, yaw: 0.0, half: facts.size / 2.0 };
+            let seats: Vec<Vec3> = facts.seats.iter().take(kind.crew as usize).map(|s| *s - middle).collect();
+            let sits = |(i, hips): (usize, &Vec3)| Someone {
+                id: i,
+                at: car.at,
+                yaw: 0.0,
+                pose: Pose::Seat(car.hips(i as u8, *hips)),
+                car: Some(9),
+            };
+            let people: Vec<_> = seats.iter().enumerate().map(sits).collect();
+            let scene = Scene { solids: &solids, people: &people, cars: &[car] };
+            for (i, hips) in seats.iter().enumerate() {
+                let head = *hips + Vec3::Y * 0.68;
+                for from in [Vec3::new(hips.x.signum() * 7.0, 1.5, hips.z + 0.5), Vec3::new(hips.x * 1.5, 1.5, car.half.z + 8.0)] {
+                    let hit = scene.shoot(&[], from, (head - from).normalize(), 40.0);
+                    let right = matches!(hit.what, Struck::Person(who, _) if who == i) && hit.through == Some(9);
+                    assert!(right, "{}, seat {i}, from {from}: {hit:?}", kind.model);
+                }
+            }
+        }
     }
 }

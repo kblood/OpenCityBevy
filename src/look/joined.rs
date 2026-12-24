@@ -4,7 +4,7 @@
 //! There are two of them, alike but for `soft`. On a desktop what is blended has a program of its own. A browser takes seconds to build
 //! this one, so there both materials share it, and each brings the buffer that says which of them it is.
 
-use super::{BULBS, Live, Look, ROOMS, SHADE_ROWS, SHADES};
+use super::{BULBS, Live, Look, ROOMS, SEATED, SHADE_ROWS, SHADES};
 use bevy::{
     prelude::*,
     render::{
@@ -19,7 +19,7 @@ use std::num::NonZeroU64;
 struct Joined {
     look: Look,
     dark: [Vec4; 2],
-    bulbs: [Vec4; BULBS],
+    bulbs: [Vec4; BULBS + SEATED],
     rooms: [Vec4; 3 * ROOMS],
     shades: [UVec4; SHADES * SHADE_ROWS],
     /// x: 1 for what is blended.
@@ -27,7 +27,8 @@ struct Joined {
 }
 impl Joined {
     fn both(live: &Live) -> [Joined; 2] {
-        let Live { look, dark, bulbs, rooms, shades } = *live;
+        let Live { look, dark, rooms, shades, .. } = *live;
+        let bulbs = live.points();
         [0.0, 1.0].map(|soft| Joined { look, dark, bulbs, rooms, shades, soft: Vec4::splat(soft) })
     }
 }

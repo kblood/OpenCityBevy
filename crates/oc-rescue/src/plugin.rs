@@ -129,6 +129,20 @@ struct Fallen {
     since: f64,
 }
 
+/// Somebody attacked one of ours, or one of them died.
+#[derive(Clone, Copy, Debug)]
+struct Attacked {
+    /// Their vehicle, or the medic at the hospital door.
+    unit: Entity,
+    by: Option<Entity>,
+    at: Vec2,
+    now: f64,
+}
+/// So many seconds after the last blow or shot they are afraid.
+const FEAR: f64 = 20.0;
+/// No more than so many attacks are kept in mind.
+const ATTACKS: usize = 8;
+
 /// An empty car that stands somewhere.
 #[derive(Clone, Copy, Debug)]
 struct Standing {
@@ -160,6 +174,9 @@ struct Rescue {
     standing: HashMap<Entity, Standing>,
     /// Things of ours that nobody uses any more: they go when nobody looks.
     litter: Vec<Entity>,
+    /// Vehicles of ours that were given up: cars of the street like others, but they go when nobody looks.
+    left: Vec<Entity>,
+    attacks: Vec<Attacked>,
     /// Since when somebody stands in the jet, so that each is pushed once.
     hosed: Vec<(Entity, f64)>,
     flame_at: f64,
@@ -185,6 +202,8 @@ impl Default for Rescue {
             blazes: HashMap::default(),
             standing: HashMap::default(),
             litter: vec![],
+            left: vec![],
+            attacks: vec![],
             hosed: vec![],
             flame_at: 0.0,
             news_at: None,
@@ -204,6 +223,12 @@ impl Rescue {
     }
     fn player(&self) -> Option<&Folk> {
         self.folk.iter().find(|f| f.player)
+    }
+    /// Whom or what the crew of this vehicle runs from: where the attacker is now, or where it happened.
+    fn threat(&self, unit: Entity, now: f64) -> Option<Vec2> {
+        let a = self.attacks.iter().rev().find(|a| a.unit == unit && (0.0..FEAR).contains(&(now - a.now)))?;
+        let by = a.by.and_then(|by| self.person(by)).filter(|f| !f.dead);
+        Some(by.map_or(a.at, |f| flat(f.at)))
     }
     /// A wreck or a car that burns now.
     fn burns(&self, car: Entity) -> bool {
@@ -273,6 +298,8 @@ struct Unit {
     watch: Watch,
     /// It waits outside until it is safe.
     waits: bool,
+    /// Its crew was attacked: they get away, and whoever needs them waits for others.
+    flees: bool,
     work: Work,
     /// Patients in the ambulance.
     carried: u8,
@@ -434,6 +461,7 @@ fn make_unit(commands: &mut Commands, out: &mut Out, r: &mut Rescue, kind: &'sta
         crew,
         watch: Watch::default(),
         waits: false,
+        flees: false,
         work: Work::None,
         carried: 0,
         tow: None,

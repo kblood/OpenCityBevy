@@ -217,6 +217,9 @@ impl Street {
             (self.now < c.lets_at + 1.0, ", lets somebody past who is out in its lane"),
         ];
         let mut does: String = does.iter().filter(|d| d.0).map(|d| d.1).collect();
+        if self.now < c.retry_at && !c.lacks.is_empty() {
+            does += &format!(" ({})", c.lacks);
+        }
         if c.lean.abs() > 0.3 {
             does += &format!(", {:.1} m to the right of its line", c.lean);
         }
@@ -269,7 +272,7 @@ mod tests {
     use super::*;
     use crate::{
         dice::Dice,
-        graph::{Class, Graph, right_of},
+        graph::{Class, Graph, Rule, right_of},
     };
     use glam::Vec2;
 
@@ -657,6 +660,33 @@ mod tests {
             let c = &s.cars[0];
             assert!(overlap(plan(c), (left.at, left.forward, left.half)) <= 0.0, "after {seconds:.1} s");
             assert!(seconds < 60.0, "at {:.1} m, {:.1} s, {:.1}, {}, {}", c.s, c.held_up, c.back, c.passing, c.stuck);
+        }
+    }
+
+    /// A parked car was pushed into the lane 15 m before a stop sign. Whoever came back into the lane past the line needed a grant
+    /// for that, which a stop sign only gives to those who stand at the line: whole rows waited for minutes.
+    #[test]
+    fn a_car_gets_past_an_empty_one_that_lies_across_the_lane_before_a_stop_sign() {
+        for before in [15.0, 8.0] {
+            let mut s = street(5);
+            let (l, way) = (lane(&s, "lane:0,0>0,1:0"), lane(&s, "turn:lane:0,0>0,1:0:lane:0,1>0,2:0"));
+            assert_eq!(s.graph.junctions[s.graph.edges[l].junction].rule, Rule::Stop);
+            let length = s.graph.edges[l].length();
+            s.add(0, l, length - 60.0, 0.5).unwrap();
+            s.cars[0].ahead = [way].into();
+            s.plan(0);
+            let (at, along) = s.graph.edges[l].path.sample(length - before);
+            let forward = right_of(along) * 0.8 - along * 0.6;
+            let left = Thing { empty: true, half: Vec2::new(0.85, 1.9), ..thing(Kind::Car, at, forward) };
+            let mut seconds = 0.0;
+            while s.cars[0].edge == l {
+                s.step(DT, &[left], &[]);
+                seconds += DT;
+                let c = &s.cars[0];
+                assert!(overlap(plan(c), (left.at, left.forward, left.half)) <= 0.0, "{before}: after {seconds:.1} s");
+                assert!(seconds < 32.0, "{before}: at {:.1} m, {}, {}", c.s, c.passing, c.lacks);
+            }
+            assert_eq!(s.cars[0].edge, way, "{before}: it turned round");
         }
     }
 

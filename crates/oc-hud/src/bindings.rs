@@ -452,15 +452,16 @@ impl Bindings {
     /// Other systems write their hints with the first keys, such as `F  GET IN`, `HOLD F  JACK THE CAR` or `F  TAKE OVER · E  RIDE
     /// ALONG`. This puts the player's own keys there.
     pub fn rekey(&self, text: &str, side: Side, place: u8) -> String {
-        if text.contains('{') {
-            return self.say_in(text, side, place);
-        }
         // Some write a second key behind a wide gap: `PRESS E FAST TO BREAK FREE  30 %     R  GIVE UP`.
         let parts = |half: &str| half.split(" · ").map(|part| self.rekey_part(part, side, place)).collect::<Vec<_>>().join(" · ");
         text.split(WIDE).map(parts).collect::<Vec<_>>().join(WIDE)
     }
 
     fn rekey_part(&self, text: &str, side: Side, place: u8) -> String {
+        // One system may write `{enter}` and another E in the same line.
+        if text.contains('{') {
+            return self.say_in(text, side, place);
+        }
         let name = |id: &str| self.say_in(&format!("{{{id}}}"), side, place);
         if let Some((tail, id)) = WORDS.iter().find_map(|(word, id)| Some((text.strip_prefix(word)?, id))) {
             return format!("{}  {tail}", name(id).to_uppercase());

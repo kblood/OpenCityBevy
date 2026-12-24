@@ -102,7 +102,7 @@ pub fn others(clock: Res<Clock>, mut attacks: MessageReader<Attack>, mut folk: F
             if f.raised >= 0.9 && now >= f.arms.ready_at && now - f.last_shot >= f64::from(pace) {
                 f.trigger = Some(true);
             }
-        } else if let Some(t) = target.filter(|t| t.pose == Pose::Standing && !seated) {
+        } else if let Some(t) = target.filter(|t| matches!(t.pose, Pose::Standing | Pose::Kneeling) && !seated) {
             let blow = f.fighter.light(now);
             let near = melee::reaches(&blow.with(club), at, yaw_to(at, t.at), t.at, 0.3);
             if near && f.fighter.swing().is_none() && now >= f.arms.ready_at && manners.0.ask(t.id, id, now) {
@@ -152,8 +152,9 @@ pub fn player(
         let (hand, bare) = (Vec3::Y * Blow::Hold.with(None).height, Scene { solids: &town.solids, people: &[], cars: &cars });
         bare.clear(&[], at + hand, t.at + hand, None)
     };
-    let unaware =
-        nearest.filter(|t| t.pose == Pose::Standing && !wary(t.id, &folk) && melee::holds(at, t.at, t.yaw) && open(t)).map(|t| t.id);
+    let unaware = nearest
+        .filter(|t| matches!(t.pose, Pose::Standing | Pose::Kneeling) && !wary(t.id, &folk) && melee::holds(at, t.at, t.yaw) && open(t))
+        .map(|t| t.id);
 
     let Ok(mut p) = folk.get_mut(id) else { return };
     let f = &mut *p.fight;

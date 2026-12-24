@@ -224,7 +224,7 @@ fn before_dials_the_words_stand_over_them_and_leave_nothing_behind() {
         let flight = full(w, h, Vec2::ZERO, &[]).flight;
         for (s, flight) in all.iter().flat_map(|s| [(s, None), (s, flight.clone())]) {
             let flies = flight.is_some();
-            let places = p.words(&Shown { flight, ..s.clone() });
+            let places = p.words(&Shown { flight: flight.clone(), ..s.clone() });
             if !s.dials {
                 assert_eq!(places, [p.bar, p.prompt, p.lines]);
                 continue;
@@ -238,15 +238,19 @@ fn before_dials_the_words_stand_over_them_and_leave_nothing_behind() {
                 assert!(a.inside(&Area::new(4, 4, w - 8, h * 5 / 8 - 4)), "{a:?} is over dials at {w}x{h}: {s:?}");
                 assert!(places[i + 1..].iter().all(|b| !a.meets(b)), "{places:?} at {w}x{h}");
                 for (name, b) in p.all() {
-                    // The tip waits for the words, but not for the others.
-                    let gone = ["bar", "prompt", "lines"].contains(&name) || name == "tip" && i == 2 || name == "flight" && !flies;
+                    // The tip waits for the words, and for a bar under them, but not for the others.
+                    let over = i == 2 || i == 0 && a.x < p.aim.x;
+                    let gone = ["bar", "prompt", "lines"].contains(&name) || name == "tip" && over || name == "flight" && !flies;
                     assert!(gone || !a.meets(&b), "{a:?} on the {name} {b:?} at {w}x{h}: {s:?}");
                 }
             }
-            // Nothing of a usual hint is lost, nor of a long one that stands alone.
-            let hint = "F  JUMP OUT WITH THE PARACHUTE";
-            let [_, a, _] = p.words(&Shown { prompt: hint.into(), ..s.clone() });
-            assert!(width("F  GET OFF") + 8 <= a.w && (s.bar.is_some() || wrap(hint, a.w - 8).len() as i32 * LINE + 4 <= a.h), "{a:?}");
+            // Nothing of a usual hint is lost, whatever else is said.
+            for hint in ["F  GET OFF", "F  JUMP OUT WITH THE PARACHUTE"] {
+                let s = Shown { prompt: hint.into(), flight: flight.clone(), ..s.clone() };
+                let (rows, [_, a, _]) = (p.hint(&s), p.words(&s));
+                assert_eq!(rows.join(" ").replace("  ", " "), hint.replace("  ", " "), "{w}x{h}");
+                assert!(rows.iter().all(|r| width(r) + 8 <= a.w) && (rows.len() as i32 - 1) * LINE + 12 <= a.h, "{a:?} for {rows:?}");
+            }
         }
     }
     // From each to each other: never anything else than what is drawn on an empty picture.
@@ -304,7 +308,9 @@ fn at_the_dials_the_tip_waits_for_the_words() {
         };
         let plain: Vec<Canvas> = all.iter().map(|s| fresh(s, Manner::default())).collect();
         for (s, before) in all.iter().zip(&plain) {
-            assert_eq!(s.over_the_tip(), s.dials && s.wheel.is_none() && !s.line.text.is_empty());
+            // The words, or a bar that a long hint sent under them. The wheel covers all.
+            let p = Places::of(w, h);
+            assert_eq!(s.over_the_tip(&p), s.wheel.is_none() && p.words(s).iter().any(|a| a.meets(&p.tip)), "{s:?}");
             for (to, after) in all.iter().zip(&plain) {
                 let mut c = before.clone();
                 draw(&mut c, &city, to, Some(s));
@@ -324,6 +330,34 @@ fn at_the_dials_the_tip_waits_for_the_words() {
                 }
             }
         }
+    }
+}
+
+/// A long hint takes more rows, sends the bar to the other side and loses whole parts from its end before anything is cut.
+#[test]
+fn at_the_dials_a_long_hint_is_read_to_its_end() {
+    let p = Places::of(320, 180);
+    let hint = "R  START THE GHOST OF NUMBER FOUR · F  GET OUT";
+    let bar = Some(BarShown { text: "SOMEBODY CALLS THE POLICE".into(), fill: 40, good: false });
+    let line = LineShown { who: "Ann".into(), text: LONG.repeat(3) };
+    let car = Shown { prompt: hint.into(), dials: true, ..Default::default() };
+    let craft = Shown { flight: Some(FlightShown::default()), ..car.clone() };
+    let read = |s: &Shown| p.hint(s).join(" ").replace("  ", " ");
+    assert_eq!((p.hint(&car).len(), read(&car).as_str()), (3, "R START THE GHOST OF NUMBER FOUR · F GET OUT"));
+    assert_eq!((p.hint(&craft).len(), read(&craft).as_str()), (2, "R START THE GHOST OF NUMBER FOUR"));
+    // Without parts it is cut, and at the usual place it has one row as ever.
+    assert!(read(&Shown { prompt: LONG.into(), ..craft.clone() }).ends_with('…'));
+    assert_eq!(p.hint(&Shown { dials: false, ..car.clone() }).len(), 1);
+    for s in [car, craft] {
+        // No room for the bar under it: it goes under the words, which have two rows left of four.
+        let with = Shown { bar: bar.clone(), line: line.clone(), ..s.clone() };
+        let [bar, prompt, lines] = p.words(&with);
+        assert_eq!((prompt, p.said(&with).h), (p.words(&s)[1], p.beside().h - p.bar.h - 1));
+        assert!(bar.x == lines.x && bar.y > lines.y + lines.h && bar.y + bar.h <= p.aim.y + p.aim.h, "{bar:?} {lines:?}");
+        assert!(with.over_the_tip(&p) && Shown { line: LineShown::default(), ..with.clone() }.over_the_tip(&p) && !s.over_the_tip(&p));
+        // Under a short one it stands beside the aim.
+        let short = Shown { prompt: "F  GET OFF".into(), ..with };
+        assert!(p.words(&short)[0].x > p.aim.x && p.said(&short) == p.beside());
     }
 }
 
@@ -699,6 +733,7 @@ fn hints_name_the_players_own_keys() {
     assert_eq!(b.rekey(dog, Side::Pad, FOOT), "PRESS B FAST TO SHAKE OFF THE DOG  30 %     X  GIVE UP");
     assert_eq!((b.rekey("E  SKIP", Side::Keys, AIR), b.rekey("E  SKIP", Side::Pad, AIR)), ("R  SKIP".into(), "B  SKIP".into()));
     assert_eq!(b.rekey("{interact}  TALK · {enter}  GET OUT", Side::Pad, AIR), "B  TALK · Y  GET OUT");
+    assert_eq!(b.rekey("E  TALK · {enter}  GET OUT", Side::Pad, CAR), "B  TALK · Y  GET OUT");
     assert_eq!(b.say("{enter} and {save}{", Side::Pad), "Y and F5{", "no pad button: the key is named");
     assert_eq!(b.say("Hold {wheel}", Side::Pad), "Hold Pad right", "held, the button for the next weapon opens the wheel");
 }

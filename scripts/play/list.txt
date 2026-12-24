@@ -21,6 +21,8 @@ play/car-cockpit.txt 220
 play/dials-words.txt 240
 play/rescue.txt 400
 play/rescue-fire.txt 300
+play/rescue-shot.txt 240
+play/rescue-shot-van.txt 240
 play/animals.txt 360
 play/encounters-street.txt 300
 play/encounters-kerb.txt 300
@@ -57,6 +59,7 @@ play/city-taxi.txt 240
 play/workshop.txt 420
 play/new-cars.txt 420
 play/transit-bus.txt 270
+play/bus-driver-seen.txt 300
 play/transit-rides.txt 270
 play/leisure.txt 200
 play/leisure-fishing.txt 200
@@ -227,3 +230,5 @@ play/end-the-bell.txt 440
 play/end-what-the-nephew-owes.txt 440
 play/end-check-out.txt 440
 play/end-both-feet.txt 600
+play/steal-trucks.txt 280
+play/steal-service.txt 280

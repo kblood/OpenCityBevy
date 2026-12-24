@@ -3,6 +3,7 @@
 //! frame, so nothing of the game knows whether somebody has watched or skipped.
 
 use crate::{
+    cab,
     car::Car,
     core::{self, Between, Built, Fleet},
     doors::{self, Entering},
@@ -81,12 +82,15 @@ struct Curtain {
     black: f32,
 }
 
-/// Those who play in a sequence, in the order of its cast, and then the passers-by: cars, people, and the drivers of the cars.
+/// Those who play in a sequence, in the order of its cast, and then the passers-by: cars, people, and the drivers of the cars. The last are
+/// drivers for the cars and boats of the cast.
 #[derive(Resource, Default)]
 struct Troupe {
     number: u32,
     all: Vec<Entity>,
     cast: usize,
+    /// Which of the cast somebody can be seen to drive. Each has a driver, for the shots in which it goes and the file puts nobody there.
+    helms: Vec<usize>,
     /// Frames since the last was made.
     since: u8,
     /// Whether the city's own movers can come from where they would have been, for the last shot.
@@ -241,7 +245,7 @@ fn gather(
         }
     }
     if showing.number != troupe.number || !showing.on {
-        *troupe = Troupe { number: showing.number, cast: showing.cast.len(), ..default() };
+        *troupe = Troupe { number: showing.number, cast: showing.cast.len(), helms: helms(&showing.cast), ..default() };
         ready.set_if_neq(CastReady(false));
     }
     // Nothing of the game may see them, so they come only when it does not look.
@@ -249,7 +253,8 @@ fn gather(
         return;
     }
     let [cars, people] = showing.crowd;
-    let whole = troupe.cast + 2 * cars + people;
+    let crowd = troupe.cast + 2 * cars + people;
+    let whole = crowd + troupe.helms.len();
     for i in (troupe.all.len()..whole).take(FEW) {
         let e = match showing.cast.get(i) {
             Some(part) => cast(&mut commands, part, &makers, &hero),
@@ -258,6 +263,7 @@ fn gather(
                 let paint = if TRAFFIC[n % TRAFFIC.len()] == "city_taxi" { 0xd9a92c } else { PAINTS[n * 3 % PAINTS.len()] };
                 car(&mut commands, &makers.fleet, TRAFFIC[n % TRAFFIC.len()], paint)
             }
+            None if i >= crowd => driver(&mut commands, &showing.cast[troupe.helms[i - crowd]], 71_003 + 17 * i as u32),
             None => person(&mut commands, Role::Civilian, 71_003 + 17 * i as u32),
         };
         commands.entity(e).try_insert(Cast);
@@ -274,6 +280,39 @@ fn person(commands: &mut Commands, role: Role, seed: u32) -> Entity {
     let body = Body { at: AWAY, ..default() };
     let seen = (Transform::from_translation(AWAY), Visibility::default());
     commands.spawn((Person { role, seed }, body, Act::Move, Motion::Guided, Owner(OWNER), seen)).id()
+}
+
+/// Nobody can look into these.
+const CLOSED: [&str; 2] = ["army_scout", "army_tracked"];
+
+fn helms(cast: &[Part]) -> Vec<usize> {
+    let open = |part: &Part| match part.kind() {
+        Ok(Kind::Car(model)) => !CLOSED.contains(&model),
+        Ok(Kind::Boat(_)) => true,
+        _ => false,
+    };
+    (0..cast.len()).filter(|i| open(&cast[*i])).collect()
+}
+
+/// Whether this one of the cast goes somewhere in the shot with nobody at the wheel.
+fn unmanned(poses: &[Pose], part: usize) -> bool {
+    poses.iter().any(|p| p.who == Who::Cast(part) && p.goes) && !poses.iter().any(|p| p.seat == Some((part, 0)))
+}
+
+/// Somebody who looks as if they drive that for a living.
+fn driver(commands: &mut Commands, part: &Part, seed: u32) -> Entity {
+    let model = if let Ok(Kind::Car(model)) = part.kind() { model } else { "" };
+    if model.starts_with("police") {
+        return person(commands, Role::Officer, seed);
+    }
+    let e = person(commands, Role::Story, seed);
+    if model.starts_with("army") {
+        let [top, legs, hat] = ["#9a9468", "#8a855c", "#6b7350"].map(|c| Some(c.to_string()));
+        if let Some(looks) = dressed(seed, &Made { top, legs, hat, ..default() }) {
+            commands.entity(e).try_insert(Wears(looks));
+        }
+    }
+    e
 }
 
 fn car(commands: &mut Commands, fleet: &Fleet, model: &str, paint: u32) -> Entity {
@@ -494,6 +533,22 @@ fn play(
             sit(*e, car, 0, &mut commands, &fleet, None, (&mut folk, &mut wheels, &mut hulls));
         }
     }
+    // And so has every one of the cast that goes.
+    let first = crowd + 2 * showing.crowd[0] + showing.crowd[1];
+    for (n, part) in troupe.helms.iter().enumerate() {
+        let (Some(car), Some(e)) = (troupe.all.get(*part).copied(), troupe.all.get(first + n).copied()) else { continue };
+        if unmanned(&showing.poses, *part) {
+            sit(e, car, 0, &mut commands, &fleet, yard.as_deref(), (&mut folk, &mut wheels, &mut hulls));
+        } else if new {
+            let vehicle = wheels.get_mut(car).map(|w| w.2).or_else(|_| hulls.get_mut(car).map(|h| h.1));
+            if let Ok(mut vehicle) = vehicle
+                && vehicle.seats[0] == Some(e)
+            {
+                vehicle.seats[0] = None;
+            }
+            commands.entity(e).try_remove::<(Seated, Rides)>();
+        }
+    }
 }
 
 fn stand(body: &mut Body, pose: &Pose) {
@@ -511,12 +566,17 @@ fn sit(
 ) {
     let Ok((mut body, mut transform, mut act, _, seated, _)) = folk.get_mut(who) else { return };
     let place = seat.min(3) as usize;
+    let new = seated.is_none_or(|s| s.car != into || s.seat != seat);
     let (at, yaw, velocity, rides) = if let Ok((_, _, mut vehicle, car, built, bike)) = wheels.get_mut(into) {
         if vehicle.seats[place] != Some(who) {
             vehicle.seats[place] = Some(who);
         }
         let model = &fleet.models[built.model];
         let at = car.middle(model) + Quat::from_rotation_y(car.yaw) * doors::seat_place(model, seat);
+        if new && bike.is_none() {
+            // Hands on the wheel, and no head through the roof.
+            commands.entity(who).try_insert(cab::cabin(model, seat));
+        }
         let rides = bike.zip(model.bike.as_ref()).map(|(bike, parts)| ride::rides(&bike, parts.spec, seat, 0.0));
         (at, car.yaw, Vec3::new(car.velocity.x, 0.0, car.velocity.y), rides)
     } else if let (Ok((boat, mut vehicle, craft)), Some(yard)) = (hulls.get_mut(into), yard) {
@@ -528,7 +588,7 @@ fn sit(
     } else {
         return;
     };
-    if seated.is_none_or(|s| s.car != into || s.seat != seat) {
+    if new {
         commands.entity(who).try_insert(Seated { car: into, seat }).try_remove::<Pastime>();
     }
     if let Some(rides) = rides {

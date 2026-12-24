@@ -30,6 +30,10 @@ const PASS_PACE: f32 = 5.0;
 /// Who has found no gap to get past something at a junction is let through by the others for the first time, and not again before
 /// the second.
 const CLAIMS: (f64, f64) = (12.0, 40.0);
+/// At a stop sign a driver looks for so long.
+const LOOKS: f32 = 0.85;
+/// So little beside its lane, on the way back from what it has passed, a car may wait at the line.
+const AT_LINE: f32 = 1.0;
 /// Room beside somebody on a bicycle: this much a car leaves when it overtakes them, and with less it does not go past.
 const BESIDE: f32 = 1.0;
 const TIGHT: f32 = 0.6;
@@ -223,6 +227,8 @@ pub struct Car {
     /// What it needs of the lane against its own while it passes something, and when it last waited for one who does that.
     over: Option<spells::Narrow>,
     lets_at: f64,
+    /// Since when it has stood there for them.
+    lets_from: f64,
     /// Somebody on a bicycle whom it overtakes now.
     past: Option<Slow>,
     lean: f32,
@@ -259,6 +265,8 @@ pub struct Car {
     honk_at: f64,
     think_at: f64,
     retry_at: f64,
+    /// What it had no room for at the last try, for the log.
+    lacks: &'static str,
     /// The others at the junction let it get past something there until the first time. It does not ask again before the second.
     claims: (f64, f64),
     halt_until: f64,
@@ -964,8 +972,8 @@ impl Street {
                 return Some(Hold::Light);
             }
             match self.graph.junctions[lane.junction].rule {
-                Rule::Stop if c.waited < 0.85 => return Some(Hold::Rule),
-                Rule::Yield if lane.yields && d > 14.0 => return Some(Hold::Rule),
+                Rule::Stop if c.waited < LOOKS => return Some(Hold::Rule),
+                Rule::Yield if lane.yields && d > 14.0 && c.waited < LOOKS => return Some(Hold::Rule),
                 _ => {}
             }
         }
@@ -1239,7 +1247,7 @@ impl Street {
         }
         self.keep_aside(i, dt);
         if self.held(&self.cars[i], &self.route_to_narrows(i), false).is_some() {
-            self.cars[i].lets_at = now;
+            self.lets(i);
         }
         if let Some((lane, s, _)) = self.cars[i].leaves {
             let c = &self.cars[i];
@@ -1271,11 +1279,13 @@ impl Street {
         }
         self.cars[i].think_at = now + 0.5 + f64::from(self.dice.unit()) * 0.3;
         let c = &mut self.cars[i];
-        if let Some(a) = c.aside.filter(|_| !c.passing && c.past.is_none() && c.still > SETTLES) {
+        // Past what it passed, and nearly in its lane again: nobody has to wait for that any more.
+        let nearly = |a: &Aside| c.odo >= a.back && a.at(c.odo).abs() < BESIDE_LANE;
+        if let Some(a) = c.aside.filter(|a| (!c.passing || nearly(a)) && c.past.is_none() && c.still > SETTLES) {
             // It was on its way to the middle of its lane and gets no nearer. What stands before it is passed from here.
             let by = a.at(c.odo);
             if by.abs() < BESIDE_LANE {
-                (c.aside, c.lean) = (None, c.lean + by);
+                (c.aside, c.passing, c.lean) = (None, false, c.lean + by);
             }
         } else if let Some(a) = c.aside {
             // Stuck beside what it passes: back to where it turned out, or as far as its lane goes, and try again later.
@@ -1283,7 +1293,7 @@ impl Street {
             let way_back = (c.odo + c.half.y - a.start + 0.5).min(self.way_back(c));
             if c.passing && c.still > 6.0 && c.back <= 0.0 && way_back > 1.0 && self.make_room(i, way_back) {
                 let c = &mut self.cars[i];
-                (c.back, c.retry_at) = (way_back, now + 10.0);
+                (c.back, c.retry_at, c.lacks) = (way_back, now + 10.0, "it has gone back");
             }
             return;
         }
@@ -1837,7 +1847,7 @@ impl Street {
         let full = start + (first.gap - 0.5).clamp(3.0, 6.0 + 1.2 * c.speed);
         let aside = Aside { start, full, back: c.odo + far - 10.0, end: c.odo + far, by };
         if !self.clear_beside(i, &route, &aside, seconds + 1.5) {
-            self.cars[i].retry_at = self.now + 0.6;
+            (self.cars[i].retry_at, self.cars[i].lacks) = (self.now + 0.6, "");
             return false;
         }
         // It stays out until they are behind it, however long that takes.
@@ -2041,7 +2051,7 @@ impl Street {
             // Its crew at work, a patient, or whoever has got out: nobody drives past them.
             sides.retain(|by| !self.somebody_there(c, &route, *by, &run));
             if sides.is_empty() {
-                self.cars[i].retry_at = self.now + 1.0;
+                (self.cars[i].retry_at, self.cars[i].lacks) = (self.now + 1.0, "people beside it");
                 return Passing::Later;
             }
         }
@@ -2070,22 +2080,28 @@ impl Street {
         let full = (c.odo + first.span.near - 1.0).min(start + TURN_OUT);
         let end = back + 8.0;
         let seconds = (end - c.odo) / 4.0 + 1.0;
-        // Through the junction only with a grant for it.
-        let line = self.graph.edges[c.edge].length() - c.s;
-        let crosses = !self.graph.edges[c.edge].way && end - c.odo + c.half.y > line;
         let asides: Vec<Aside> = sides.into_iter().map(|by| Aside { start, full, back, end, by }).collect();
+        // Through the junction only with a grant for it. It needs none if it can wait at the line, nearly back in its lane.
+        let at_line = c.odo + self.to_line(c);
+        let waits = at_line >= back && asides.iter().all(|a| a.at(at_line).abs() < AT_LINE);
+        let crosses = !self.graph.edges[c.edge].way && !waits;
         let free = |s: &Street| asides.iter().copied().find(|a| s.clear_beside(i, &route, a, seconds));
         let mut clear = free(self);
         if clear.is_none() && !crosses && self.asks(i, &route, &asides) {
             clear = free(self);
         }
+        if crosses && self.cars[i].speed.abs() < STANDING {
+            // At a stop sign one has to stand at the line first, and this one cannot get there. It has stood long enough here.
+            self.cars[i].waited = self.cars[i].waited.max(LOOKS);
+        }
+        let lacks = if clear.is_none() { "somebody comes, or something else is there" } else { "it may not cross the junction" };
         let Some(aside) = clear.filter(|_| !crosses || self.cars[i].go || self.grant(i)) else {
             let c = &self.cars[i];
             let asks = crosses && c.held_up > c.nerve && self.now >= c.claims.1;
             if asks && self.open(c.edge, self.next_turn(c)) && !self.claimed(c) {
                 self.cars[i].claims = (self.now + CLAIMS.0, self.now + CLAIMS.1);
             }
-            self.cars[i].retry_at = self.now + 1.0;
+            (self.cars[i].retry_at, self.cars[i].lacks) = (self.now + 1.0, lacks);
             return Passing::Later;
         };
         let over = self.narrow(&self.cars[i], &aside);
@@ -2573,6 +2589,7 @@ impl Street {
             passing: false,
             over: None,
             lets_at: f64::NEG_INFINITY,
+            lets_from: f64::NEG_INFINITY,
             past: None,
             lean: 0.0,
             kerb: 0.0,
@@ -2598,6 +2615,7 @@ impl Street {
             honk_at: 0.0,
             think_at: self.now + f64::from(self.dice.unit()),
             retry_at: 0.0,
+            lacks: "",
             claims: (0.0, 0.0),
             halt_until: 0.0,
             flee_until: 0.0,

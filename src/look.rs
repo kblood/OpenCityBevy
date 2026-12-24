@@ -160,6 +160,8 @@ pub struct Retro {
     pub soft: bool,
 }
 pub const BULBS: usize = 8;
+/// So many people behind the glass of cars can be seen at once: see [`crate::glass`].
+pub const SEATED: usize = 16;
 /// So many rooms are drawn and lit at once.
 pub const ROOMS: usize = 3;
 /// So many things that move throw a shadow at once, and the vectors of each: see [`crate::shade`].
@@ -174,6 +176,9 @@ pub struct Live {
     pub dark: [Vec4; 2],
     /// The nearest lamps that are not part of the baked light: where the bulb is, and how far it reaches. 0 ends the list.
     pub bulbs: [Vec4; BULBS],
+    /// Who sits in the nearest cars: the middle of their head, and how clear the glass before them is. 0 ends the list. It shares the
+    /// bulbs' buffer.
+    pub seated: [Vec4; SEATED],
     /// The nearest rooms, three vectors each as `oc_interiors::Room::light` gives them. A ceiling at 0 ends the list.
     pub rooms: [Vec4; 3 * ROOMS],
     /// The shadows of the nearest people, animals and cars, as [`crate::shade`] writes them; the first vectors of each are the bits of
@@ -186,9 +191,16 @@ impl Default for Live {
             look: Look::default(),
             dark: [Vec4::splat(1e5); 2],
             bulbs: [Vec4::ZERO; BULBS],
+            seated: [Vec4::ZERO; SEATED],
             rooms: [Vec4::ZERO; 3 * ROOMS],
             shades: [UVec4::ZERO; SHADES * SHADE_ROWS],
         }
+    }
+}
+impl Live {
+    /// The bulbs and then who sits in cars, as one list.
+    fn points(&self) -> [Vec4; BULBS + SEATED] {
+        std::array::from_fn(|i| if i < BULBS { self.bulbs[i] } else { self.seated[i - BULBS] })
     }
 }
 
@@ -221,7 +233,7 @@ impl Plugin for RetroPlugin {
 }
 
 /// What `derive(AsBindGroup)` writes, but for the five buffers, which are not made anew. The numbers are those of
-/// `assets/sky/retro.wesl`: 0 look, 1 and 2 skins, 3 and 4 baked light, 5 broken lamps, 6 bulbs, 7 rooms, 8 the light of signs,
+/// `assets/sky/retro.wesl`: 0 look, 1 and 2 skins, 3 and 4 baked light, 5 broken lamps, 6 bulbs and who sits in cars, 7 rooms, 8 the light of signs,
 /// 9 the shadows of what moves, 10 the roofs.
 impl AsBindGroup for Retro {
     type Data = ();
@@ -1549,7 +1561,7 @@ mod tests {
                     let rows = match e.binding {
                         0 => oc_sky::wants::BLOCK,
                         5 => 2,
-                        6 => BULBS,
+                        6 => BULBS + SEATED,
                         7 => 3 * ROOMS,
                         9 => SHADES * SHADE_ROWS,
                         _ => 0,

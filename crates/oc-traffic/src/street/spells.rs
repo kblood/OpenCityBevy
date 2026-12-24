@@ -1,7 +1,7 @@
 //! Past something that stands in a lane there is only the lane against it. Whoever finds no gap there gets a turn: those who come
 //! stop before the narrow place for a while, and then it is theirs again.
 
-use super::{Aside, Car, Span, Street, Stretch};
+use super::{Aside, Car, STANDING, Span, Street, Stretch};
 use glam::Vec2;
 
 /// Who has stood for so long without a gap asks for a turn.
@@ -12,8 +12,9 @@ const THEIRS: f64 = 16.0;
 /// Room between the narrow place and those who wait before it, and how hard they brake for it at most. Who is nearer drives on.
 const LINE: f32 = 3.0;
 const BRAKES: f32 = 3.0;
-/// Nobody waits there for longer than this: then something has gone wrong.
-const LONGEST: f32 = 25.0;
+/// Nobody stands there for longer than this: then something has gone wrong. They have so many seconds to get on after that.
+const LONGEST: f64 = 25.0;
+const GETS_ON: f64 = 10.0;
 /// So much room beside the way past, or between it and what stands there, belongs to people on foot, for the next seconds too.
 const PEOPLE: f32 = 1.0;
 const WALKS: f32 = 4.0;
@@ -62,11 +63,21 @@ impl Street {
     pub(super) fn route_to_narrows(&self, i: usize) -> Vec<Stretch> {
         if self.narrows().next().is_some() { self.route(i, 130.0) } else { vec![] }
     }
+    /// A car waits before a narrow place now, or drives up to one.
+    pub(super) fn lets(&mut self, i: usize) {
+        let c = &mut self.cars[i];
+        // The time runs on while the light at the end of its lane changes.
+        if c.speed.abs() >= STANDING || self.now > c.lets_at + GETS_ON {
+            c.lets_from = self.now;
+        }
+        c.lets_at = self.now;
+    }
     /// How far a car can go until it waits before a narrow place, if it does: for whoever has a turn, and unless `turn`, for whoever
     /// is out there.
     pub(super) fn held(&self, c: &Car, route: &[Stretch], turn: bool) -> Option<f32> {
-        let busy = c.passing || c.past.is_some() || c.turn.is_some() || c.held_up > LONGEST || self.now < c.flee_until;
-        if busy || route.is_empty() {
+        let enough = self.now > c.lets_from + LONGEST && self.now <= c.lets_at + GETS_ON;
+        let busy = c.passing || c.past.is_some() || c.turn.is_some() || self.now < c.flee_until;
+        if busy || enough || route.is_empty() {
             return None;
         }
         let stop = |n: Narrow| {
@@ -168,6 +179,48 @@ mod tests {
             }
             assert!(s.spells.is_empty(), "nobody had to wait for it");
         }
+    }
+
+    /// It had passed something, and stood in the row before it with its tail a little out of the lane. Those who came the other way
+    /// waited for it, the walker for them on the crossing, and the row for the walker.
+    #[test]
+    fn nobody_waits_for_one_who_stands_nearly_back_in_its_lane() {
+        let mut s = street(5);
+        let (l, against) = (lane(&s, "lane:0,1>0,2:0"), lane(&s, "lane:0,2>0,1:0"));
+        s.add(0, l, 40.0, 0.0).unwrap();
+        let c = &mut s.cars[0];
+        c.aside = Some(Aside { start: c.odo - 25.0, full: c.odo - 15.0, back: c.odo - 5.0, end: c.odo + 3.0, by: -2.6 });
+        (c.passing, c.over) = (true, Some(Narrow { lane: against, from: 70.0, to: 100.0 }));
+        let far = 40.0 + c.half.y + 1.5;
+        let walker = on(&s, l, far, 0.0, thing(Kind::Walker, Vec2::ZERO, Vec2::Y));
+        s.step(DT, &[walker], &[]);
+        assert_eq!(s.narrows().count(), 1);
+        (0..45).for_each(|_| s.step(DT, &[walker], &[]));
+        let c = &s.cars[0];
+        assert!(s.narrows().next().is_none() && !c.passing && c.off_line() < -0.5, "{} {:.2} {:.1}", c.passing, c.off_line(), c.still);
+    }
+
+    /// Each red light at the far end of the lane began the time anew, and a car waited for minutes.
+    #[test]
+    fn nobody_waits_for_ever_for_one_who_stands_out_in_the_lane() {
+        let mut s = street(5);
+        let (l, against) = (lane(&s, "lane:0,1>0,2:0"), lane(&s, "lane:0,2>0,1:0"));
+        let length = s.graph.edges[l].length();
+        s.add(0, l, length - 55.0, 0.0).unwrap();
+        // So little beside its lane that there is room.
+        let c = &mut s.cars[0];
+        c.aside = Some(Aside { start: c.odo - 20.0, full: c.odo - 10.0, back: c.odo + 10.0, end: c.odo + 18.0, by: -0.6 });
+        (c.passing, c.over, c.halt_until) = (true, Some(Narrow { lane: against, from: 40.0, to: 70.0 }), 1e9);
+        s.add(0, against, 20.0, 0.5).unwrap();
+        let mut longest = 0.0f32;
+        while s.cars[1].edge == against && s.cars[1].s < 75.0 {
+            s.step(DT, &[], &[]);
+            s.cars[1].held_up = 0.0;
+            let c = &s.cars[1];
+            longest = longest.max(c.still);
+            assert!(s.now < 50.0, "at {:.1} m, still for {:.0} s", c.s, c.still);
+        }
+        assert!(longest > 20.0, "it lets them past first: {longest:.0} s");
     }
 
     #[test]
