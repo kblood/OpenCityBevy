@@ -19,7 +19,7 @@ pub struct Disk {
     pub played: f64,
     /// Finished missions.
     pub missions: BTreeSet<String>,
-    pub(super) on_mission: bool,
+    pub(super) on_mission: Option<String>,
     /// Wanted as soon as it is allowed.
     auto: bool,
     /// The player asked for that one, and waits for an answer.
@@ -39,7 +39,7 @@ impl Disk {
             store,
             played: 0.0,
             missions: BTreeSet::new(),
-            on_mission: false,
+            on_mission: None,
             auto: false,
             asked: false,
             choice: None,
@@ -75,7 +75,7 @@ impl Disk {
     }
     /// Nothing may be saved.
     fn held(&self) -> bool {
-        self.on_mission || self.laid_aside()
+        self.on_mission.is_some() || self.laid_aside()
     }
     /// Never in the way of a slot that somebody has chosen; it is asked for again.
     fn set_aside(&mut self, order: wants::LayAside) {
@@ -106,11 +106,13 @@ impl Disk {
 
 /// Missions done, and when to save by itself.
 pub(super) fn watch(mut disk: ResMut<Disk>, mut started: MessageReader<MissionStarted>, mut ended: MessageReader<MissionEnded>) {
-    for _ in started.read() {
-        disk.on_mission = true;
+    if let Some(m) = started.read().last() {
+        disk.on_mission = Some(m.id.clone());
     }
     for e in ended.read() {
-        disk.on_mission = false;
+        if disk.on_mission.as_deref() == Some(e.id.as_str()) {
+            disk.on_mission = None;
+        }
         if e.won && !disk.laid_aside() {
             disk.missions.insert(e.id.clone());
             disk.autosave();
@@ -288,7 +290,7 @@ pub(super) fn run(
     ferry.send(file.player.at, file.player.yaw);
     // A save that was still to come when the game was laid aside comes now.
     let auto = disk.auto && back;
-    (disk.played, disk.on_mission, disk.auto, disk.asked, disk.aside) = (file.played, false, auto, false, None);
+    (disk.played, disk.on_mission, disk.auto, disk.asked, disk.aside) = (file.played, None, auto, false, None);
     disk.missions = file.missions.into_iter().collect();
     parts.0 = file.parts;
     clear.write(wants::ClearWanted);

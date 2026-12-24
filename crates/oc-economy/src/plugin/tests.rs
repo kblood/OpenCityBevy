@@ -359,6 +359,29 @@ fn a_bought_car_is_kept_saved_and_loaded() {
 }
 
 #[test]
+fn a_story_handoff_keeps_saves_locked_until_the_second_mission_ends() {
+    let mut g = Game::new("handoff", Vec2::ZERO);
+    let start = |id: &str| MissionStarted { id: id.into() };
+    let win = |id: &str| MissionEnded { id: id.into(), won: true };
+    g.app.world_mut().write_message(start("the-ledger"));
+    g.run(0.1);
+    g.app.world_mut().write_message(win("the-ledger"));
+    g.app.world_mut().write_message(start("fine-print"));
+    g.run(0.2);
+    g.app.world_mut().write_message(wants::SaveSlot { slot: 2, load: false });
+    g.run(0.2);
+    assert!(g.heard("Can't save during a mission"));
+    let store = Store::new(&g._folder.0);
+    assert!(store.read(0).is_err());
+    assert!(store.read(2).is_err());
+
+    g.app.world_mut().write_message(win("fine-print"));
+    g.app.world_mut().write_message(wants::SaveSlot { slot: 2, load: false });
+    g.run(0.3);
+    assert_eq!(store.read(2).unwrap().missions, ["fine-print", "the-ledger"]);
+}
+
+#[test]
 fn a_car_he_was_given_waits_where_he_left_it() {
     let mut g = Game::new("given", Vec2::ZERO);
     let car = g.stranger("skarv_gt", Vec2::new(4.0, 0.0));
