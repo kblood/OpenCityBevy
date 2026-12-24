@@ -204,6 +204,30 @@ fn five_stars_bring_trucks_late_and_the_soldiers_warn_before_they_shoot() {
 }
 
 #[test]
+fn each_new_hunt_forgets_empty_squads_even_if_other_soldiers_remain() {
+    let mut g = Game::new(STREET, 5);
+    g.wanted(5, true);
+    g.run(35.0);
+    let soldier = g.all::<Trooper>()[0];
+    let world = g.app.world_mut();
+    let live = world.get::<Trooper>(soldier).unwrap().team;
+    let stale = u32::MAX;
+    {
+        let mut army = world.resource_mut::<Army>();
+        assert!(army.teams.contains_key(&live));
+        army.teams.insert(stale, Team::default());
+        army.hunt = Hunt::default();
+    }
+
+    g.hunt.clear();
+    g.run(4.0);
+    assert!(g.hunt.contains(&HuntEvent::Began));
+    let teams = &g.app.world().resource::<Army>().teams;
+    assert!(teams.contains_key(&live) && teams.contains_key(&GUARDS));
+    assert!(!teams.contains_key(&stale));
+}
+
+#[test]
 fn a_soldier_of_the_team_speaks_the_warning() {
     let mut g = Game::new(STREET, 5);
     g.wanted(5, true);

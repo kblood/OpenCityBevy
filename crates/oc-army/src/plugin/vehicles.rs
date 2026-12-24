@@ -141,8 +141,8 @@ pub fn command(
         hunt::Order::Warn => {
             p.sighted(&mark, now);
             p.column = (0, None);
-            // Teams of the hunt before are not needed any more, unless somebody is still about.
-            p.teams.retain(|id, _| *id == super::GUARDS || left > 0);
+            // A team from a previous hunt still matters if any of its own soldiers remain.
+            p.teams.retain(|id, _| *id == super::GUARDS || troops.iter().any(|(_, _, t, ..)| t.team == *id));
             out.radio(hunt::WARNING);
             out.notice.write(Notice { text: "THE ARMY IS COMING".into(), big: true, answer: false });
             out.more.hunt.write(HuntEvent::Began);
