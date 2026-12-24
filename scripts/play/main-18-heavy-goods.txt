@@ -20,18 +20,21 @@ behind 566 507.6 90
 board tolvan_box 30
 reach 5 shake off
 shot m18b-truck
-# On to the east, the way it stands, for it needs more than the street to turn round in. To the stop from the north: at the lights
-# south of it the queue is long.
-taxi 578 507 3 6
-laps 225 22 599 440 380 378 302 471 380 507 450 440 380 378 302 471 380 507 450 440 380 378 302 471 | hide the truck
+# Round in the street with forward and back, and off to the west: to the east the queue before the lights is where the police come from.
+taxi 556 503 4 4
+drive 330 504.6 20 through 90
+# Out to the left first, for the truck needs the whole crossing to turn to the right.
+taxi 319 506.5 3 7
+taxi 310 508 3 4
+taxi 305.5 500 3 4
+laps 120 14 304.9 471 304.9 400 380 378 447 440 380 504 | hide the truck
 shot m18b-gone
 state
-# From the north again, a little out to the left, and in between the building and the hedges of the little park: the lane there is
-# five metres wide.
-drive 302 405 12 through 150
-taxi 304.5 420 3 5
-taxi 301.5 431 3 5
-taxi 296 434.2 2.5 5
+# On to the north, and to the left in between the building and the hedges of the little park: the lane there is five metres wide.
+drive 304.9 452 12 through 120
+taxi 304.6 443 3 5
+taxi 301 436.5 2.5 3.5
+taxi 296 434.2 2.5 4
 taxi 285 434.2 3 5
 taxi 266 434.2 3 5
 taxi 251.5 434.2 2 2.5

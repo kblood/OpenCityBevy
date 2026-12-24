@@ -214,13 +214,13 @@ play/end-a-hundred-and-nine-steps.txt 440
 play/end-fog-duty.txt 440
 play/end-a-good-likeness.txt 440
 play/end-pell-papers.txt 440
-play/main-10-quiet-exit.txt 600
+play/main-10-quiet-exit.txt 700
 play/main-12-breathing-room.txt 600
 play/main-13-open-house.txt 420
 play/main-15-customer-survey.txt 600
 play/main-16-shallow-end.txt 420
 play/main-17-office-supplies.txt 420
-play/main-18-cleaning-rota.txt 640
+play/main-18-cleaning-rota.txt 720
 play/main-18-heavy-goods.txt 680
 play/main-19-getaway-arithmetic.txt 780
 play/main-21-paid-in-full.txt 450

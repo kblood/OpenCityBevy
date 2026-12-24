@@ -25,10 +25,11 @@ board dray_box 40
 shot m18-van
 # Out past the car parked in front, and off at once: somebody misses the van, and the call comes some seconds later.
 taxi 171 378.3 2.5 4
-drive -100 418.5 14 through 90
-# Round some quiet blocks in the west until nobody looks for it: who waits in the main street is found.
-laps 200 14 -204 365 -100 318 -100 418.5 | nostars
-drive 58 131.5 10 to 150
+drive 60 379 14 through 40
+# On to the quiet blocks in the west, until nobody looks for it: who waits in the main street is found.
+laps 200 14 -100 418.5 -204 365 -100 318 | nostars
+# Through the whole city, from one queue to the next. Nobody counts the time here.
+drive 58 131.5 10 to 290
 reach 8 follow the bank's guard
 state
 out

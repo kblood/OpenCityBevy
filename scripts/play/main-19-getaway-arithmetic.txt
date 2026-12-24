@@ -53,8 +53,12 @@ board skarv_gt 45
 reach 5 bring the skarv
 drive 596 100 22 to 320
 hold space 1
-onto 60 talk to pax
+reach 30 talk to pax
 state
+# Pax stands on the pavement, too far from the car for a talk.
+out
+run 604.3 94.5 20
+shot m19-pax
 wait 1
 tap e
 reach 10 drive to the front
@@ -68,9 +72,10 @@ shot m19-count
 taxi 285 424.5 3 4
 taxi 286.5 429.6 2.5 4
 taxi 291 433.6 2.5 5
-taxi 296.5 434.2 2.5 5
-taxi 301.5 438 3 7
-drive 596 104 24 through 95
+# To the north: the other way round is half as long again.
+taxi 298 434.2 2.5 5
+taxi 304.9 427 3 6
+drive 599 106 24 through 95
 reach 5 catch your breath
 shot m19-quay
 won 60
