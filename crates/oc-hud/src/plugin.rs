@@ -1000,7 +1000,7 @@ fn load_city(town: Res<Town>, chart: Res<Chart>, mut hud: ResMut<Hud>, notes: Op
 fn listen(
     time: Res<Time>,
     settings: Res<Settings>,
-    (bindings, pad, ways): (Res<Bindings>, Res<OnPad>, Ways),
+    (bindings, pad, ways, looks_out): (Res<Bindings>, Res<OnPad>, Ways, Res<LooksOut>),
     on_air: Res<OnAir>,
     wallet: Option<Res<Wallet>>,
     player: Query<(Entity, &Body, Has<Dead>), With<Player>>,
@@ -1026,7 +1026,8 @@ fn listen(
     }
     let place = ways.place();
     let side = if pad.0 { Side::Pad } else { Side::Keys };
-    let lines_at = Places::of(hud.canvas.width.max(320) as i32, hud.canvas.height.max(180) as i32).lines;
+    let places = Places::of(hud.canvas.width.max(320) as i32, hud.canvas.height.max(180) as i32);
+    let lines_at = if looks_out.0 { places.beside() } else { places.lines };
     hud.feed.room(lines_at.w - 8, ((lines_at.h - 3) / LINE) as usize);
     hud.bloom *= (-6.0 * dt).exp();
     hud.pains.retain_mut(|p| {
@@ -1483,6 +1484,7 @@ fn map_shown(hud: &Hud, game: &Around, settings: &Settings, bindings: &Bindings,
         focus: hud.pages.legend,
         status,
         hint: bindings.say(hint, side),
+        contrast: settings.contrast,
     }
 }
 
@@ -1571,10 +1573,12 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
     let hint = game.prompt.as_deref().filter(|_| game.card.title.is_empty()).map_or_else(String::new, |p| p.line());
     let prompt = bindings.rekey(&hint, side, place);
     let notice = hud.feed.first_notice();
+    let line = hud.feed.first_line();
     let small = hint.to_lowercase();
     let says = |words: &[&str]| words.iter().any(|w| small.contains(w));
     let moment = Moment {
-        quiet: notice.big,
+        // At the dials the words are where the tip is.
+        quiet: notice.big || game.looks_out.0 && !line.text.is_empty(),
         driving: car.is_some(),
         wanted: wanted.stars > 0,
         by_car: says(&["get in", "get on", "steal", "jack"]),
@@ -1631,8 +1635,8 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
             good: b.good,
         }),
         prompt,
-        line: hud.feed.first_line(),
-        low: game.looks_out.0,
+        line,
+        dials: game.looks_out.0,
         dash: car.map(|((b, v, gear, off_road), _)| Dash {
             speed: (speed * 3.6).round() as u32,
             gear: if off_road { ' ' } else { gear_letter(gear.map_or_else(|| guess_gear(flat(b.velocity).dot(face)), |g| g.0)) },

@@ -93,33 +93,39 @@ impl Places {
         ]
     }
 
-    /// Where the bar, the prompt and the spoken words stand now. The first two are where whoever looks out of a vehicle has its
-    /// dials: there they come down onto the words, or to the lower edge when nobody speaks, side by side if there is room.
+    /// Where the bar, the prompt and the spoken words stand now. Whoever looks out of a vehicle has its dials in the lower part of the
+    /// picture, up to a third of it from the lower edge, whatever the size of the letters. There the words stand left of the middle and
+    /// the prompt with the bar under it right of it, from under the notice down to where the aim ends: over every dial.
     pub fn words(&self, s: &Shown) -> [Area; 3] {
-        if !s.low {
+        if !s.aside() {
             return [self.bar, self.prompt, self.lines];
         }
-        let (a, none) = (self.lines, Area::default());
-        let mut floor = a.y + a.h + 1;
-        let mut up = |h: i32| {
-            floor -= h + 1;
-            Area::new(a.x, floor, a.w, h)
-        };
-        let lines = match spoken(a, &s.line).len() as i32 {
+        let (none, left) = (Area::default(), self.beside());
+        let (top, wide) = (left.y, left.w);
+        let lines = match spoken(left, &s.line).len() as i32 {
             0 => none,
-            n => up(n * LINE + 3),
+            n => Area { h: n * LINE + 3, ..left },
         };
-        let prompt = if s.prompt.is_empty() { none } else { up(self.prompt.h) };
-        if s.bar.is_none() {
-            return [none, prompt, lines];
-        }
-        let wide = width(&s.prompt) + 8;
-        let spare = a.w - BAR - 4 - wide;
-        if s.prompt.is_empty() || spare < 0 {
-            return [up(self.bar.h), prompt, lines];
-        }
-        let bar = Area::new(a.x + spare / 2, prompt.y + 1, BAR, self.bar.h);
-        [bar, Area::new(bar.x + BAR + 4, prompt.y, wide, prompt.h), lines]
+        // The figures of an aircraft begin higher than the aim ends where the letters are large.
+        let x = self.aim.x + self.aim.w + MARGIN;
+        let deep = if s.flight.is_some() { left.h.min(self.flight.y - 1 - top) } else { left.h };
+        let under = if s.bar.is_some() { self.bar.h } else { 0 };
+        let prompt = if s.prompt.is_empty() {
+            none
+        } else {
+            let two = 2 * LINE + 4;
+            let (long, room) = (width(&s.prompt) + 8, two + under + under.min(1) <= deep);
+            let h = if long > wide && room { two } else { self.prompt.h.min(deep - under) };
+            Area::new(x, top, long.min(wide), h)
+        };
+        let below = if s.prompt.is_empty() { top } else { (top + prompt.h + 1).min(top + deep - under) };
+        [if s.bar.is_some() { Area::new(x, below, BAR.min(wide), under) } else { none }, prompt, lines]
+    }
+
+    /// Left of the aim, from under the notice down to where the aim ends.
+    pub fn beside(&self) -> Area {
+        let (top, wide) = (self.notice.y + self.notice.h + 1, (self.aim.x - 2 * MARGIN).min(BESIDE));
+        Area::new(self.aim.x - MARGIN - wide, top, wide, self.aim.y + self.aim.h - top)
     }
 }
 
@@ -336,7 +342,7 @@ pub fn map_radius(speed: f32, at: Vec2, search: Option<Search>) -> f32 {
 const SMALL_MARKS: usize = 14;
 const SMALL_PINNED: usize = 5;
 /// How wide a mark with a white edge is, and so how far apart two of them are.
-const EDGED: i32 = 9;
+pub(crate) const EDGED: i32 = 9;
 
 /// Room for the player at `me` and for the marks that always stay: these move just far enough from the player and from each other,
 /// to where it `fits`. What else is that near the player goes.
@@ -642,13 +648,23 @@ pub struct Shown {
     pub bar: Option<BarShown>,
     pub prompt: String,
     pub line: LineShown,
-    /// The bar and the prompt make room for the dials of a vehicle, see [`Places::words`].
-    pub low: bool,
+    /// The words, the prompt and the bar make room for the dials of a vehicle, see [`Places::words`].
+    pub dials: bool,
     pub dash: Option<Dash>,
     pub flight: Option<FlightShown>,
     pub wheel: Option<WheelShown>,
     /// Gas in the eyes, 0 to 5. It lies under everything.
     pub veil: u8,
+}
+impl Shown {
+    /// The wheel lies over the places at the sides, and over the dials too.
+    fn aside(&self) -> bool {
+        self.dials && self.wheel.is_none()
+    }
+    /// The words are where the tip is otherwise, which waits.
+    pub fn over_the_tip(&self) -> bool {
+        self.aside() && !self.line.text.is_empty()
+    }
 }
 
 const STAR: [&str; 9] =
@@ -912,8 +928,9 @@ fn draw_tip(c: &mut Canvas, a: Area, t: &TipShown) {
     }
 }
 
-/// How wide the bar is where there is room.
+/// How wide the bar is where there is room, and the words and the prompt beside the aim.
 const BAR: i32 = 150;
+const BESIDE: i32 = 268;
 
 fn draw_bar(c: &mut Canvas, a: Area, b: &BarShown) {
     let w = a.w.min(BAR);
@@ -930,11 +947,24 @@ fn draw_prompt(c: &mut Canvas, a: Area, text: &str) {
     if text.is_empty() {
         return;
     }
-    let text = cut(text, a.w - 8);
-    let w = width(&text) + 8;
+    // Two rows where it has got the height for them.
+    let rows = if a.h > 2 * LINE { rows(text, a.w - 8, 2) } else { vec![cut(text, a.w - 8)] };
+    let w = rows.iter().map(|r| width(r)).max().unwrap_or(0) + 8;
     let x = a.x + (a.w - w) / 2;
     c.rect(Area::new(x, a.y, w, a.h), PANEL);
-    c.text(x + 4, a.y + 4, &text, 1, WHITE);
+    for (i, row) in rows.iter().enumerate() {
+        c.text(x + 4, a.y + (a.h - 6).min(8) / 2 + i as i32 * LINE, row, 1, WHITE);
+    }
+}
+
+/// At most so many rows; what is left over is cut.
+fn rows(text: &str, wide: i32, most: usize) -> Vec<String> {
+    let mut rows = wrap(text, wide);
+    if rows.len() > most {
+        let rest = rows.split_off(most - 1).join(" ");
+        rows.push(cut(&rest, wide));
+    }
+    rows
 }
 
 /// The rows of what is said, with the name in front, as many as fit.
@@ -944,12 +974,7 @@ fn spoken(a: Area, l: &LineShown) -> Vec<String> {
     }
     let most = ((a.h - 3) / LINE) as usize;
     let who = if l.who.is_empty() { String::new() } else { format!("{}: ", l.who) };
-    let mut lines = wrap(&format!("{who}{}", l.text), a.w - 8);
-    if lines.len() > most {
-        let rest = lines.split_off(most - 1).join(" ");
-        lines.push(cut(&rest, a.w - 8));
-    }
-    lines
+    rows(&format!("{who}{}", l.text), a.w - 8, most)
 }
 
 pub(crate) fn draw_line(c: &mut Canvas, a: Area, l: &LineShown) {
@@ -1034,8 +1059,8 @@ fn draw_flight(c: &mut Canvas, a: Area, f: &FlightShown) {
 pub fn draw(c: &mut Canvas, city: &CityMap, now: &Shown, last: Option<&Shown>) -> usize {
     let p = Places::of(c.width as i32, c.height as i32);
     // The wheel lies over others, and the glass and the gas under all: all is drawn again when one of them comes and goes, and when
-    // the player sits down at some dials or gets up.
-    let under = |s: &Shown| (s.wheel.is_some(), s.aim.scope, s.veil, s.low);
+    // the player sits down at some dials or gets up. There the words take the place of the tip.
+    let under = |s: &Shown| (s.wheel.is_some(), s.aim.scope, s.veil, s.dials, s.over_the_tip(), s.dials && s.flight.is_some());
     let last = last.filter(|l| under(l) == under(now));
     if last.is_none() {
         c.wipe(c.whole());
@@ -1071,7 +1096,9 @@ pub fn draw(c: &mut Canvas, city: &CityMap, now: &Shown, last: Option<&Shown>) -
     part!(goal, p.goal, |v| draw_goal(c, p.goal, v));
     part!(notice, p.notice, |v| draw_notice(c, p.notice, v));
     part!(aim, p.aim, |v| draw_aim(c, p.aim, v));
-    part!(tip, p.tip, |v| draw_tip(c, p.tip, v));
+    if !now.over_the_tip() {
+        part!(tip, p.tip, |v| draw_tip(c, p.tip, v));
+    }
     if last.is_none_or(|l| (&l.bar, &l.prompt, &l.line) != (&now.bar, &now.prompt, &now.line)) {
         let places = p.words(now);
         // When one makes way for another, all three go from where they were and are drawn again.

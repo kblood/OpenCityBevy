@@ -1,5 +1,5 @@
 //! Short hints for a new player's first hour, each once in a saved game and at the moment it helps. Doing what a hint teaches also
-//! ends it. Other systems may send their own. All that were shown can be read again under Help.
+//! ends it, and so does the end of what it is about. Other systems may send their own. All that were shown can be read again under Help.
 
 use serde_json::{Value, json};
 use std::collections::{BTreeSet, VecDeque};
@@ -32,6 +32,9 @@ pub const HINT: &str = "{hide-tip}: hide";
 
 const FIRST: f32 = 3.0;
 const SHOWN: f32 = 9.0;
+/// What comes and goes as one walks by has its hint at least so long, and a hint that went sooner than the other was not read.
+const READ: f32 = 5.0;
+const GLIMPSE: f32 = 3.0;
 const GAP: f32 = 12.0;
 /// Play time on foot before the weapon, phone and map tips, and time in a car before the map tip.
 const WEAPONS_AFTER: f32 = 45.0;
@@ -103,6 +106,24 @@ impl Default for Tips {
     }
 }
 
+/// Whether what a hint is about is over, so many seconds after it came.
+fn over(id: &str, m: &Moment, since: f32) -> bool {
+    let walks = !m.driving && !m.swims && !m.flies;
+    match id {
+        "wanted" => !m.wanted,
+        "water" => !m.swims,
+        "flying" => !m.flies,
+        "scope" => !m.scope,
+        "throw" => !m.throws || !walks,
+        "weapons" | "wheel" => !walks,
+        "cars" => !walks || !m.by_car && since >= READ,
+        "stealth" => !walks || !m.sneaks && since >= READ,
+        "shops" => !m.by_shop && since >= READ,
+        // The keys, the map, the phone and saving are there at all times.
+        _ => false,
+    }
+}
+
 impl Tips {
     pub fn step(&mut self, dt: f32, m: &Moment) -> Option<Tip<'_>> {
         if m.driving {
@@ -112,9 +133,16 @@ impl Tips {
             return None;
         }
         *(if m.driving { &mut self.drove } else { &mut self.walked }) += dt;
-        if let Some((_, left)) = &mut self.now {
-            *left -= dt;
-            if *left <= 0.0 {
+        if let Some((which, left)) = self.now {
+            let left = left - dt;
+            self.now = Some((which, left));
+            let own = if let Now::Own(i) = which { Some(TIPS[i].id) } else { None };
+            if let Some(id) = own.filter(|id| over(id, m, SHOWN - left)) {
+                self.hide();
+                if SHOWN - left < GLIMPSE {
+                    self.seen.remove(id);
+                }
+            } else if left <= 0.0 {
                 self.hide();
             }
         } else {
@@ -134,7 +162,7 @@ impl Tips {
         if let Some(sent) = self.waits.pop_front() {
             self.keep(sent);
             self.now = Some((Now::Told, SHOWN));
-        } else if let Some(i) = TIPS.iter().position(|t| !self.seen.contains(t.id) && self.fits(t.id, m)) {
+        } else if let Some(i) = TIPS.iter().position(|t| !self.seen.contains(t.id) && self.fits(t.id, m) && !over(t.id, m, 0.0)) {
             self.seen.insert(TIPS[i].id);
             self.now = Some((Now::Own(i), SHOWN));
         }

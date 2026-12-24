@@ -6,7 +6,7 @@ use crate::{
     canvas::{AMBER, Area, Canvas, DARK, DIM, FAINT, Ink, LINE, PANEL, RED, WHITE, cut, width, wrap},
     city_map::{CityMap, Flat, NORTH},
     settings::{BACKS, COLOURS, FILMS, FOVS, LIMITS, PICTURES, QUALITIES, SNOWS, Settings, TEXT_SIZES, TEXTS, WOBBLES},
-    view::{Icon, Mark, Search, draw_arrow, draw_icon, draw_route, draw_search, sixteenth, thin},
+    view::{EDGED, Icon, Mark, Search, draw_arrow, draw_icon, draw_route, draw_search, sixteenth, thin},
 };
 use glam::Vec2;
 use std::{fmt, sync::Arc};
@@ -1259,6 +1259,8 @@ pub struct MapShown {
     /// `Marker, 640 m`.
     pub status: String,
     pub hint: String,
+    /// Marks have a white edge, and need more room.
+    pub contrast: bool,
 }
 
 /// The map itself and the list of marks beside it.
@@ -1361,7 +1363,8 @@ impl MapShown {
             if m.far {
                 (x, y) = (x.clamp(a.x + 4, a.x + a.w - 5), y.clamp(a.y + 4, a.y + a.h - 5));
             }
-            (a.holds(x - 3, y - 3) && a.holds(x + 3, y + 3)).then_some((x, y, m.icon))
+            let half = 3 + self.contrast as i32;
+            (a.holds(x - half, y - half) && a.holds(x + half, y + half)).then_some((x, y, m.icon))
         };
         let pads = pads.filter(|_| self.kinds.iter().any(|k| k.icon == Icon::Pad && k.shown));
         let placed = pads.chain(self.marks.iter().copied()).filter_map(|m| {
@@ -1369,7 +1372,22 @@ impl MapShown {
             Some((x, y, icon, false, m.at.distance_squared(self.player)))
         });
         // From far away they would cover each other: the more important ones stay.
-        thin(placed.collect(), 6, usize::MAX, usize::MAX)
+        thin(placed.collect(), self.gap(), usize::MAX, usize::MAX)
+    }
+    fn gap(&self) -> i32 {
+        if self.contrast { EDGED } else { 6 }
+    }
+    /// All that is drawn: the mark under the cross is there to see, also where it gave way to another, and then the other gives way.
+    pub fn drawn(&self, city: &CityMap, w: i32, h: i32) -> Vec<(i32, i32, Icon)> {
+        let a = map_places(w, h).0;
+        let mut icons = self.icons(city, a);
+        if let Some(m) = self.view.mark_at(&self.marks, MapView::middle(w, h), w, h) {
+            let p = self.view.flat(a).dot(m.at);
+            let (x, y, gap) = (p.0.floor() as i32, p.1.floor() as i32, self.gap());
+            icons.retain(|i| (i.0 - x).abs() >= gap || (i.1 - y).abs() >= gap || i.2.stays() && *i != (x, y, m.icon));
+            icons.push((x, y, m.icon));
+        }
+        icons
     }
 
     /// Where the names of places stand: as near to their place as they can without lying on an icon, the player or each other.
@@ -1429,13 +1447,8 @@ impl MapShown {
         for (name, place) in self.names(city, w, h) {
             c.edged_mid(place.x + place.w / 2, place.y + 2, name, 1, DIM);
         }
-        for (x, y, icon) in self.icons(city, a) {
+        for (x, y, icon) in self.drawn(city, w, h) {
             draw_icon(c, x, y, icon);
-        }
-        // The one that the cross is on is there to see, also where it gave way to another.
-        if let Some(m) = self.view.mark_at(&self.marks, MapView::middle(w, h), w, h) {
-            let p = flat.dot(m.at);
-            draw_icon(c, p.0.floor() as i32, p.1.floor() as i32, m.icon);
         }
         let p = flat.dot(self.player);
         if inside(p.0 as i32 - 6, p.1 as i32 - 6) && inside(p.0 as i32 + 6, p.1 as i32 + 6) {

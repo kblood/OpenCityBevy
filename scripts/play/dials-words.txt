@@ -1,0 +1,103 @@
+# What somebody says, the hint and the bar beside the dials of a boat, a plane and a helicopter, never on them: with the usual letters,
+# with the largest ones and high contrast. Then a hint that goes with what it is about: "Swimming" is gone as soon as the player is
+# aboard. At last the big map with high contrast, where no mark lies on another. Under three minutes.
+#   node scripts/smoke.mjs --play scripts/play/dials-words.txt --limit 240 --out test-results/dials-words
+wait 2
+tap backspace 3
+title off
+guard
+lines off
+weather clear
+hour 13
+cash 350
+place 626.4 55 0
+wait 2
+
+# ---- the usual letters
+board skerry_speedboat 30
+stars 0
+tap z
+reads 3 WIDE VIEW
+tap z
+reads 3 OVER THE BONNET
+tap z
+reads 3 FIRST PERSON
+reads 3 GET OFF
+speaks 4 Keep her nose into the waves, and mind the pontoon on your left when you come back in with her tonight.
+wait 1
+shot dials-01-boat
+wait 3.5
+air plover_plane -700 120 60 90 35
+speaks 4 That is the airfield under you. Turn left over the tower, and come in low along the lights of the runway.
+wait 1
+shot dials-02-plane
+wait 3.5
+air off
+wait 1
+
+# ---- the largest ones, and high contrast
+tap escape
+page 3 paused
+choose settings
+page 3 settings
+choose reading and comfort
+page 3 reading and comfort
+choose text size
+reads 3 text size large
+wait 0.5
+choose text size
+reads 3 text size largest
+choose high contrast
+reads 3 high contrast on
+tap p
+page 3 none
+place 626.4 55 0
+wait 1
+board skerry_speedboat 30
+stars 0
+reads 3 GET OFF
+speaks 4 Keep her nose into the waves, and mind the pontoon on your left when you come back in with her tonight.
+wait 1
+shot dials-03-boat-largest
+wait 3.5
+air plover_plane -700 120 60 90 35
+speaks 4 That is the airfield under you. Turn left over the tower, and come in low along the lights of the runway.
+wait 1
+shot dials-04-plane-largest
+wait 3.5
+air kestrel_heli -860 98 -110 0 18
+speaks 4 That is the airfield under you. Turn left over the tower, and come in low along the lights of the runway.
+wait 1
+shot dials-05-helicopter-largest
+wait 3.5
+air off
+wait 1
+
+# ---- out of the boat into the water, the hint, and aboard again
+place 626.4 55 0
+wait 1
+board skerry_speedboat 30
+stars 0
+hold w 2
+hold s 3
+out
+wait 1
+tap backspace
+wait 13
+shot dials-06-swimming
+board skerry_speedboat 30
+stars 0
+wait 0.5
+shot dials-07-aboard-no-hint
+out
+wait 1
+
+# ---- the marks
+place 88.97 93 0
+wait 1
+tap m
+page 3 map
+wait 0.3
+shot dials-08-map-contrast
+tap m
+page 3 none

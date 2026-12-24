@@ -212,8 +212,8 @@ pub struct MapGround {
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct Swims(pub bool);
 
-/// The player looks out of a vehicle with their own eyes, or from the back of a horse. **Core** writes it: hints and bars then stand
-/// lower, clear of the dials.
+/// The player looks out of a vehicle with their own eyes, or from the back of a horse. **Core** writes it: spoken words, hints and
+/// bars then stand beside the aim, clear of the dials.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct LooksOut(pub bool);
 

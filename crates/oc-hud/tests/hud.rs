@@ -198,38 +198,55 @@ fn no_part_draws_outside_its_place() {
     }
 }
 
-/// At a wheel the dials are where the bar and the prompt are otherwise: down to row 320 of 360, in the middle.
+/// The HUD in dots on 1280x720, 1920x1080, 2560x1080 and 3440x1440 with each size of the letters.
+const SCREENS: [(i32, i32); 9] =
+    [(320, 180), (427, 180), (430, 180), (427, 240), (480, 270), (640, 270), (688, 288), (640, 360), (853, 360)];
+
+/// Dials begin at two thirds of the height, or lower: `cab::tests` in the game has where they are in every vehicle.
 #[test]
-fn before_dials_the_prompt_comes_down_and_leaves_nothing_behind() {
+fn before_dials_the_words_stand_over_them_and_leave_nothing_behind() {
     let city = small_city();
     let said = ["", "Over here!", "You are late. The car is round the corner, and the keys are in it. Drive carefully!", LONG];
     let lines = said.map(|t| LineShown { who: "Ann".into(), text: if t == LONG { LONG.repeat(3) } else { t.into() } });
     let bar = |fill| Some(BarShown { text: "WATER IN THE BOAT".into(), fill, good: false });
     let mut all = Vec::new();
-    for low in [true, false] {
+    for dials in [true, false] {
         for line in &lines {
             for prompt in ["", "F  GET OFF", LONG] {
                 for bar in [None, bar(40)] {
-                    all.push(Shown { low, line: line.clone(), prompt: prompt.into(), bar, ..Default::default() });
+                    all.push(Shown { dials, line: line.clone(), prompt: prompt.into(), bar, ..Default::default() });
                 }
             }
         }
     }
-    for (w, h) in [(320, 180), (480, 270), (640, 360), (860, 360)] {
+    for (w, h) in SCREENS {
         let p = Places::of(w, h);
-        for s in &all {
-            let places = p.words(s);
-            let there = [s.bar.is_some(), !s.prompt.is_empty(), !s.line.text.is_empty()];
-            for (i, a) in places.iter().enumerate().filter(|(i, _)| there[*i]) {
-                assert!(a.inside(&Area::new(p.lines.x, p.bar.y, p.lines.w, p.lines.y + p.lines.h - p.bar.y)), "{a:?} at {w}x{h}: {s:?}");
-                assert!(places[i + 1..].iter().all(|b| !a.meets(b)), "{places:?} at {w}x{h}");
-            }
-            if !s.low {
+        let flight = full(w, h, Vec2::ZERO, &[]).flight;
+        for (s, flight) in all.iter().flat_map(|s| [(s, None), (s, flight.clone())]) {
+            let flies = flight.is_some();
+            let places = p.words(&Shown { flight, ..s.clone() });
+            if !s.dials {
                 assert_eq!(places, [p.bar, p.prompt, p.lines]);
-            } else if h == 360 && s.line.text.len() < 100 && (s.bar.is_none() || s.prompt.len() < 20) {
-                let over = [0, 1].map(|i| if there[i] { places[i].y } else { h });
-                assert!(over.iter().all(|y| *y >= 318), "{over:?} over the dials: {s:?}");
+                continue;
             }
+            let there = [s.bar.is_some(), !s.prompt.is_empty(), !s.line.text.is_empty()];
+            for (i, a) in places.iter().enumerate() {
+                assert_eq!(a.w > 0 && a.h > 0, there[i], "{places:?} at {w}x{h}: {s:?}");
+                if !there[i] {
+                    continue;
+                }
+                assert!(a.inside(&Area::new(4, 4, w - 8, h * 5 / 8 - 4)), "{a:?} is over dials at {w}x{h}: {s:?}");
+                assert!(places[i + 1..].iter().all(|b| !a.meets(b)), "{places:?} at {w}x{h}");
+                for (name, b) in p.all() {
+                    // The tip waits for the words, but not for the others.
+                    let gone = ["bar", "prompt", "lines"].contains(&name) || name == "tip" && i == 2 || name == "flight" && !flies;
+                    assert!(gone || !a.meets(&b), "{a:?} on the {name} {b:?} at {w}x{h}: {s:?}");
+                }
+            }
+            // Nothing of a usual hint is lost, nor of a long one that stands alone.
+            let hint = "F  JUMP OUT WITH THE PARACHUTE";
+            let [_, a, _] = p.words(&Shown { prompt: hint.into(), ..s.clone() });
+            assert!(width("F  GET OFF") + 8 <= a.w && (s.bar.is_some() || wrap(hint, a.w - 8).len() as i32 * LINE + 4 <= a.h), "{a:?}");
         }
     }
     // From each to each other: never anything else than what is drawn on an empty picture.
@@ -243,8 +260,8 @@ fn before_dials_the_prompt_comes_down_and_leaves_nothing_behind() {
             })
             .collect();
         for (i, from) in all.iter().enumerate() {
-            // Among those at the dials, and up from them and down again with the same words.
-            for (j, to) in all.iter().enumerate().filter(|(j, to)| from.low && to.low || i % 24 == j % 24) {
+            // Among those at the dials, and away from them and back again with the same words.
+            for (j, to) in all.iter().enumerate().filter(|(j, to)| from.dials && to.dials || i % 24 == j % 24) {
                 let mut c = fresh[i].clone();
                 draw(&mut c, &city, to, Some(from));
                 assert!(c.dots == fresh[j].dots, "{from:?} to {to:?} at {w}x{h}");
@@ -253,12 +270,61 @@ fn before_dials_the_prompt_comes_down_and_leaves_nothing_behind() {
     }
     // Nothing is drawn again that stays as and where it is.
     let first = Shown { bar: bar(40), ..all[8].clone() };
-    assert_eq!((first.low, first.prompt.as_str(), first.line.text.as_str()), (true, "F  GET OFF", said[1]));
+    assert_eq!((first.dials, first.prompt.as_str(), first.line.text.as_str()), (true, "F  GET OFF", said[1]));
     let again = |to: Shown| draw(&mut Canvas::new(640, 360), &city, &to, Some(&first));
     assert_eq!(again(Shown { bar: bar(41), ..first.clone() }), 1);
     assert_eq!(again(Shown { line: LineShown { who: "Bo".into(), text: "No, here.".into() }, ..first.clone() }), 1);
     assert_eq!(again(Shown { money: Money { cash: "$5".into(), ..Default::default() }, ..first.clone() }), 1);
     assert_eq!(again(Shown { line: lines[2].clone(), ..first.clone() }), 3);
+}
+
+/// Words at the dials take the place of the tip, make room for an aircraft's figures and go from under the wheel.
+#[test]
+fn at_the_dials_the_tip_waits_for_the_words() {
+    let city = small_city();
+    let wheel = WheelShown { name: "Pistol".into(), ..Default::default() };
+    for (w, h) in [(320, 180), (640, 360)] {
+        let whole = full(w, h, Vec2::ZERO, &[]);
+        let mut all = Vec::new();
+        for i in 0..32 {
+            let on = |bit: i32| i & bit > 0;
+            let line = if on(1) { whole.line.clone() } else { LineShown::default() };
+            let tip = if on(2) { whole.tip.clone() } else { TipShown::default() };
+            let (flight, wheel) = (whole.flight.clone().filter(|_| on(4)), Some(wheel.clone()).filter(|_| on(8)));
+            let (bar, prompt) = (whole.bar.clone().filter(|_| wheel.is_none()), "F  JUMP OUT WITH THE PARACHUTE".into());
+            // Under the wheel no tip is shown.
+            let tip = if wheel.is_some() { TipShown::default() } else { tip };
+            all.push(Shown { line, tip, flight, wheel, bar, prompt, dials: on(16), ..Default::default() });
+        }
+        let fresh = |s: &Shown, manner: Manner| {
+            let mut c = Canvas::new(w as usize, h as usize);
+            c.manner = manner;
+            draw(&mut c, &city, s, None);
+            c
+        };
+        let plain: Vec<Canvas> = all.iter().map(|s| fresh(s, Manner::default())).collect();
+        for (s, before) in all.iter().zip(&plain) {
+            assert_eq!(s.over_the_tip(), s.dials && s.wheel.is_none() && !s.line.text.is_empty());
+            for (to, after) in all.iter().zip(&plain) {
+                let mut c = before.clone();
+                draw(&mut c, &city, to, Some(s));
+                assert!(c.dots == after.dots, "{s:?} to {to:?} at {w}x{h}");
+            }
+            if let Some(wheel) = s.wheel.as_ref().map(|_| Places::of(w, h).wheel) {
+                assert!(Places::of(w, h).words(s)[1..].iter().all(|a| !wheel.meets(a)), "{s:?}");
+            }
+        }
+        // With high contrast and a solid panel too nothing of the words is anywhere else.
+        for (contrast, back) in [(false, 0), (true, 0), (true, 2)] {
+            for line in [whole.line.clone(), LineShown { who: "Ann".into(), text: LONG.repeat(3) }] {
+                let s = Shown { line, prompt: LONG.into(), bar: whole.bar.clone(), dials: true, ..Default::default() };
+                let (c, places) = (fresh(&s, Manner { contrast, back, ..Default::default() }), Places::of(w, h).words(&s));
+                for i in (0..w * h).filter(|i| c.dots[*i as usize * 4 + 3] > 0) {
+                    assert!(places.iter().any(|a| a.holds(i % w, i / w)), "{}, {} is outside {places:?}", i % w, i / w);
+                }
+            }
+        }
+    }
 }
 
 #[test]
@@ -1261,6 +1327,47 @@ fn the_mark_under_the_cross_is_always_drawn() {
     assert_eq!(ink(-20.0, 20), shop);
 }
 
+/// What is drawn of a mark is seven dots wide, and nine with high contrast. The dark rims of two may be one, white ones may not.
+#[test]
+fn marks_on_the_big_map_do_not_cross() {
+    let city = small_city();
+    let kinds = [Icon::Shop, Icon::Police, Icon::Bus, Icon::Home, Icon::Work, Icon::Car, Icon::Mission];
+    // Close together, each a little farther from the next.
+    let marks: Vec<Mark> = (0..60i32)
+        .map(|i| Mark {
+            at: Vec2::new((i % 10) as f32 * 7.3 - 33.0, (i / 10) as f32 * 8.6 - 21.0),
+            icon: kinds[i as usize % 7],
+            far: false,
+        })
+        .collect();
+    for (w, h) in SCREENS {
+        for (contrast, apart) in [(false, 6), (true, 9)] {
+            for scale in [0.5, 1.0, 1.7] {
+                let view = MapView { centre: Vec2::new(3.0, 2.0), scale };
+                let map = MapShown { view, marks: marks.clone(), contrast, player: Vec2::new(-60.0, 0.0), ..Default::default() };
+                let drawn = map.drawn(&city, w, h);
+                assert!(drawn.len() > 3, "{} at {w}x{h}", drawn.len());
+                for (i, a) in drawn.iter().enumerate() {
+                    for b in &drawn[i + 1..] {
+                        assert!(
+                            (a.0 - b.0).abs() >= apart || (a.1 - b.1).abs() >= apart,
+                            "{a:?} and {b:?}, {contrast}, {scale} at {w}x{h}"
+                        );
+                    }
+                }
+                let under = view.mark_at(&marks, MapView::middle(w, h), w, h).map(|m| m.icon);
+                assert!(under.is_none_or(|icon| drawn.last().unwrap().2 == icon), "the one under the cross is there");
+            }
+        }
+    }
+    // Where the player has to go is always there, whatever the cross is on.
+    let at = |x: f32, icon| Mark { at: Vec2::new(x, 0.0), icon, far: false };
+    let marks = vec![at(0.0, Icon::Shop), at(4.0, Icon::Goal), at(-20.0, Icon::Bus)];
+    let map = MapShown { view: MapView { centre: Vec2::ZERO, scale: 1.0 }, marks, contrast: true, ..Default::default() };
+    let icons: Vec<Icon> = map.drawn(&city, 480, 270).iter().map(|i| i.2).collect();
+    assert_eq!(icons, [Icon::Bus, Icon::Goal, Icon::Shop]);
+}
+
 #[test]
 fn contrast_and_colours_change_what_is_drawn() {
     let ink = |manner: Manner, ink| {
@@ -1613,6 +1720,62 @@ fn tips_come_once_when_they_help_and_fit() {
             let lines = wrap(&Bindings::default().say(t.text, side), place.w - 7);
             assert!(lines.len() as i32 <= (place.h - 13) / 10, "{} {side:?}: {lines:?}", t.id);
         }
+    }
+}
+
+#[test]
+fn a_tip_goes_when_what_it_is_about_is_over() {
+    let calm = Moment::default();
+    let known =
+        |but: &str| Tips::from_json(&TIPS.iter().filter(|t| t.id != but).map(|t| t.id.into()).collect::<Vec<serde_json::Value>>().into());
+    let id = |t: Option<oc_hud::tips::Tip>| t.map(|t| t.id.to_owned());
+    // Into a boat, out of the aircraft, the stars gone, the glass down, the last one thrown: it goes at once, and once read for good.
+    let boat = Moment { driving: true, ..calm };
+    for (tip, during, after) in [
+        ("water", Moment { swims: true, ..calm }, boat),
+        ("water", Moment { swims: true, ..calm }, calm),
+        ("flying", Moment { flies: true, driving: true, ..calm }, calm),
+        ("wanted", Moment { wanted: true, ..calm }, calm),
+        ("scope", Moment { scope: true, ..calm }, calm),
+        ("throw", Moment { throws: true, ..calm }, calm),
+        ("throw", Moment { throws: true, ..calm }, Moment { throws: true, ..boat }),
+        ("wheel", Moment { armed: true, ..calm }, Moment { armed: true, ..boat }),
+        ("stealth", Moment { sneaks: true, ..calm }, Moment { swims: true, ..calm }),
+    ] {
+        let mut tips = known(tip);
+        assert_eq!(id(tips.step(4.0, &during)).as_deref(), Some(tip));
+        assert_eq!(id(tips.step(4.0, &during)).as_deref(), Some(tip));
+        assert_eq!(id(tips.step(0.02, &after)), None, "{tip}");
+        assert_eq!(id(tips.step(13.0, &during)), None, "{tip} was read");
+        // Hardly seen it comes once more, but not at once.
+        let mut tips = known(tip);
+        assert_eq!(id(tips.step(4.0, &during)).as_deref(), Some(tip));
+        assert_eq!(id(tips.step(1.0, &after)), None, "{tip}");
+        assert_eq!(id(tips.step(1.0, &during)), None, "{tip}");
+        assert_eq!(id(tips.step(12.0, &during)).as_deref(), Some(tip));
+    }
+    // Who only walks by a car or a counter, or is seen for a moment, can read it.
+    for (tip, during) in [
+        ("cars", Moment { by_car: true, ..calm }),
+        ("shops", Moment { by_shop: true, ..calm }),
+        ("stealth", Moment { sneaks: true, ..calm }),
+    ] {
+        let mut tips = known(tip);
+        assert_eq!(id(tips.step(4.0, &during)).as_deref(), Some(tip));
+        assert_eq!(id(tips.step(4.5, &calm)).as_deref(), Some(tip));
+        assert_eq!(id(tips.step(1.0, &calm)), None, "{tip}");
+    }
+    // What is there at all times stays as long as ever, and so does what others send.
+    for tip in ["controls", "map", "saving", "phone"] {
+        let during = Moment { saved: tip == "saving", rings: tip == "phone", ..calm };
+        let mut tips = known(tip);
+        // The map has its hint after a while.
+        for _ in 0..if tip == "map" { 30 } else { 0 } {
+            tips.step(3.0, &Moment { wanted: true, ..calm });
+        }
+        assert_eq!(id(tips.step(12.0, &during)).as_deref(), Some(tip));
+        assert_eq!(id(tips.step(8.5, &boat)).as_deref(), Some(tip));
+        assert_eq!(id(tips.step(1.0, &boat)), None);
     }
 }
 
