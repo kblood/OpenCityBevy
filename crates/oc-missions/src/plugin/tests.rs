@@ -851,6 +851,39 @@ fn follow_the_clerk(game: &mut Game) {
     assert!(won && game.res::<Log>().ended == [true], "{:?}", game.res::<Log>().told);
 }
 
+/// How often the boot beside the player was opened.
+#[derive(Resource, Default)]
+struct Boot(usize);
+
+#[test]
+fn a_talk_comes_before_a_boot() {
+    let mut game = Game::with(QUIET);
+    let hero = game.hero;
+    // It asks before the missions do, and takes the key as soon as nothing better has been offered.
+    let boot = |mut prompt: ResMut<Prompt>, mut pressed: ResMut<Pressed>, mut boot: ResMut<Boot>| {
+        prompt.offer(22, "E  OPEN THE BOOT");
+        if prompt.rank == 22 && pressed.now(Action::Interact) {
+            pressed.just.retain(|a| *a != Action::Interact);
+            boot.0 += 1;
+        }
+    };
+    game.app.insert_resource(Hideouts(vec![("den".into(), Vec3::new(100.0, 0.0, 7.0))]));
+    game.app.init_resource::<Boot>();
+    game.put(hero, -60.0, 7.0);
+    game.wait(0.1);
+    game.press(&[Action::Interact]);
+    game.app.add_systems(Update, boot.in_set(Phase::Think).before(think));
+    game.wait(0.5);
+    assert_eq!(game.res::<Prompt>().text, "E  SKIP");
+    game.press(&[Action::Interact]);
+    game.wait(0.5);
+    assert_eq!((game.res::<Goal>().text.as_str(), game.res::<Boot>().0), ("Take it.", 0));
+    // The talk is over: now the key is the boot's.
+    assert_eq!(game.res::<Prompt>().text, "E  OPEN THE BOOT");
+    game.press(&[Action::Interact]);
+    assert_eq!(game.res::<Boot>().0, 1);
+}
+
 #[test]
 fn a_quiet_job_in_a_hideout() {
     let mut game = Game::with(QUIET);

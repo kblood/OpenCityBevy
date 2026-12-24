@@ -338,6 +338,14 @@ impl Told {
                 let there = w.goal.text.to_lowercase().contains(&text.to_lowercase());
                 if there || self.end == Some(false) {
                     Some(there)
+                } else if t > number(1, 60.0) {
+                    // Out of time: a car is brought to a stop first, or it rolls on into whatever is there.
+                    let rolls = word(0) != "reach" && boat.is_none() && craft.is_none();
+                    let rolls = rolls && t < number(1, 60.0) + 6.0 && w.car().is_some_and(|c| c.velocity.length() > 1.0);
+                    if rolls {
+                        hands.keys.push(KeyCode::Space);
+                    }
+                    (!rolls).then_some(false)
                 } else {
                     if word(0) != "reach" {
                         let ours = w.blips.0.iter().filter(|(k, _)| k.starts_with("missions/goal")).map(|(_, b)| flat(b.at));
@@ -355,7 +363,7 @@ impl Told {
                             }
                         }
                     }
-                    (t > number(1, 60.0)).then_some(false)
+                    None
                 }
             }
             "won" => self.end.or((t > number(1, 30.0)).then_some(false)),

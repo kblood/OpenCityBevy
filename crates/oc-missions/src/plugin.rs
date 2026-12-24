@@ -75,7 +75,8 @@ impl Plugin for MissionsPlugin {
         let ready = |town: Option<Res<Town>>, desk: Option<Res<Desk>>| town.is_some() && desk.is_some();
         app.add_systems(Update, open.in_set(Phase::Think).run_if(waiting));
         app.add_systems(Update, (think, race_street).chain().in_set(Phase::Think).run_if(ready));
-        app.add_systems(Update, (hear, desk::hint, save).in_set(Phase::React).run_if(ready));
+        app.add_systems(Update, scene::hurry.after(Phase::Input).before(Phase::Think).run_if(ready));
+        app.add_systems(Update, (hear, desk::hint, scene::shown, save).in_set(Phase::React).run_if(ready));
     }
 }
 
@@ -153,6 +154,9 @@ pub struct Desk {
     hinted_at: f64,
     /// Somebody else's work has shown its goal.
     other_goal: bool,
+    /// The player reads that E hurries a talk along, and has pressed it.
+    can_skip: bool,
+    skipped: bool,
 }
 
 /// What happened since the last thought.

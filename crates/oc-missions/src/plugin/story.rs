@@ -103,7 +103,7 @@ pub fn think(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
     story.den.hear(&mut story.run, &mut desk.troupe, &desk.heard, st);
     save_cars(&story.run, desk, st);
     let mut sight = look(&story, desk, st, hero);
-    sight.skip = scene::skips(&story.run, st, hero);
+    sight.skip = scene::skips(&story.run, st, hero, std::mem::take(&mut desk.skipped));
     sight.chosen = scene::choice(&story.run, st);
     let events = story.run.step(&sight);
     for event in events {

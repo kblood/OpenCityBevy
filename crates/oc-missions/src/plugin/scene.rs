@@ -1,17 +1,39 @@
 //! What the player does in a scene besides walking: hurry it along, or choose.
 
-use super::stage::{Hero, Stage};
+use super::{
+    Desk,
+    stage::{Hero, Stage},
+};
 use crate::mission::What;
 use crate::run::Run;
+use bevy::prelude::{Res, ResMut};
 use oc_contract::*;
 
 /// The [`Menu`] owner while there is something to choose.
 pub const CHOICE: &str = Menu::MUST_CHOOSE;
 
+/// While somebody talks to the player, E hurries them along and opens no boot, door or shop. Only what cannot wait comes first: an
+/// arrest, a fire, a grenade.
+const RANK: u8 = 29;
+const SKIP: &str = "E  SKIP";
+
+/// Runs before everybody else asks for the key: many take it as soon as they have offered something, before we have.
+pub fn hurry(mut desk: ResMut<Desk>, mut pressed: ResMut<Pressed>) {
+    let desk = &mut *desk;
+    desk.skipped = desk.can_skip && pressed.focus == Focus::Game && pressed.now(Action::Interact);
+    if desk.skipped {
+        pressed.just.retain(|a| *a != Action::Interact);
+    }
+}
+/// What the player reads at the end of a frame is what the key does in the next one.
+pub fn shown(mut desk: ResMut<Desk>, prompt: Res<Prompt>) {
+    desk.can_skip = prompt.rank == RANK && prompt.text.starts_with(SKIP);
+}
+
 /// The player has heard enough. A talk that has to be overheard cannot be hurried.
-pub fn skips(run: &Run, st: &mut Stage, hero: &Hero) -> bool {
+pub fn skips(run: &Run, st: &mut Stage, hero: &Hero, pressed: bool) -> bool {
     let open = matches!(run.now().what, What::Talk { .. }) && !run.now().secret && run.in_scene(hero.at());
-    open && st.offer(3, "Skip")
+    open && (st.offer(RANK, "Skip") || pressed)
 }
 
 /// Shows the choice, and returns the number of the row that was taken.
