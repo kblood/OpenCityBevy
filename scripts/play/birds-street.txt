@@ -7,6 +7,13 @@ weather clear
 guard
 hour 9
 cash 100
+# Older neighbours first: the pigeons on the ground, of whom there are always some in this street when one has just come.
+place 261 358 0
+wait 4
+animal pigeon 5
+wait 1
+animal pigeon
+shot 08-pigeon
 # A street in the east with a cardinal, a hawk, parrots and sparrows in its trees.
 place 404.55 -198.3 0
 wait 3
@@ -57,11 +64,6 @@ tap t
 until menu 3
 tap backspace 2
 until nomenu 3
-# Older neighbours: the pigeons on the ground.
-animal pigeon 5
-wait 1
-animal pigeon
-shot 08-pigeon
 # They go up from somebody who runs, and come down again.
 bird sparrow 7
 wait 2

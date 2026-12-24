@@ -147,6 +147,22 @@ mod tests {
         assert_eq!(rows(&mut app, None).len(), 1);
     }
 
+    /// Whatever else is built: the lamps on which the parrot waits stand where its story has them.
+    #[test]
+    fn the_lost_parrots_lamps_stand_in_the_city() {
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/imported/city-export");
+        if !folder.join("graph.json").is_file() {
+            eprintln!("skipped: no city at {}", folder.display());
+            return;
+        }
+        let city = oc_city::export::City::read(&folder).unwrap();
+        for at in oc_birds::places::LOST {
+            let lamps = city.tiles.iter().flat_map(|t| &t.lamps);
+            let nearest = lamps.map(|l| Vec2::new(l.x, l.z).distance(at)).fold(f32::MAX, f32::min);
+            assert!(nearest < 0.1, "the nearest lamp stands {nearest} m from {at}");
+        }
+    }
+
     #[test]
     fn a_picture_is_named_after_the_bird_and_others_keep_theirs() {
         let mut app = App::new();
