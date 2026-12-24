@@ -18,8 +18,9 @@ onto 60 shake off the tail
 # Out to the west: in the street to the east somebody has parked right before the lock-ups.
 taxi -97.3 -137 3 5
 taxi -106 -150 3 6
-# The first corner is the place itself: whoever is not alone there comes round once more.
-laps 235 26 -297.6 -372 -150 -442 -7 -372 -150 -302 | lose the police
+# Up the long straight, where the tail cannot keep up, and down to the place from the north: whoever is not alone there comes round
+# once more.
+laps 235 26 4 -500 -150 -599 -304 -540 -304 -372 -150 -296 | lose the police
 shot m10-stars
 state
 drive 220.7 128.1 26 through 150

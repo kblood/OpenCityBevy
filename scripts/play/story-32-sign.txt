@@ -22,7 +22,7 @@ reach 50 congratulate
 wait 4
 shot calls
 reach 60 captain
-prowl sawgrass-tower/lift_hall
+prowl sawgrass-tower/lift_hall run
 wait 5
 shot captain
 reach 40 in the lobby

@@ -26,9 +26,10 @@ shot dock
 fly 960 60 40 70
 reach 5 land on the bay
 shot bay
-fly 1250 50 40 70
-fly 1420 45 190 70
-land 1120 200 -90
+# It comes round wide, and rolls out well south of the line it is given.
+fly 1250 50 -50 70
+fly 1420 45 100 70
+land 1120 110 -90
 shot landed
 won 90
 wait 3

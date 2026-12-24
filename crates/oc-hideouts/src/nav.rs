@@ -18,6 +18,8 @@ const RADIUS: f32 = 0.34;
 const HEIGHT: f32 = 1.76;
 const STEP_UP: f32 = 0.35;
 const EDGE: f32 = 0.14;
+/// So much of a corner may still be touched when there is room.
+const TOUCH: f32 = 0.03;
 /// A jump gets the player this high, and a deeper drop hurts.
 const JUMP: f32 = 0.82;
 const DROP: f32 = 3.05;
@@ -111,6 +113,10 @@ impl Nav {
         let y = world.ground(p, reach, EDGE);
         let (q, _) = world.slide(p, RADIUS, y + STEP_UP, y + HEIGHT);
         if q.distance(p) > 0.2 || y < self.low || y > self.high {
+            return None;
+        }
+        // Out of the wall and into the box beside it: the gap is too narrow for anybody.
+        if world.slide(q, RADIUS - TOUCH, y + STEP_UP, y + HEIGHT).1.is_some() {
             return None;
         }
         // Moved a little, the floor may be another step.

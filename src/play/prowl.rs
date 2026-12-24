@@ -63,6 +63,24 @@ pub(super) fn stands(folk: &Folk, at: Vec2) -> bool {
     folk.guards.iter().any(|g| !g.3 && flat(g.1.at).distance(at) < 1.6)
 }
 
+impl Play {
+    /// Shoots at the nearest guard in sight once they know that somebody is there. False when there is nobody to shoot at.
+    pub(super) fn fends(&mut self, w: &World, folk: &Folk, prowl: &Prowl, hands: &mut Hands) -> bool {
+        let me = w.me.at;
+        if w.me.dead || !prowl.so("alarmed", folk, me, 0.0) {
+            return false;
+        }
+        let far = |g: &(Entity, &Body, &Act, bool, bool)| g.1.at.distance(me);
+        let awake = |g: &(Entity, &Body, &Act, bool, bool)| !g.3 && *g.2 != Act::Limp && far(g) < 20.0;
+        let sees = |g: &(Entity, &Body, &Act, bool, bool)| (g.1.at.y - me.y).abs() < 2.5 && w.clear(g.1.at + Vec3::Y * 1.2);
+        let foes = || folk.guards.iter().filter(awake).filter(sees);
+        let same = foes().find(|g| Some(g.0) == self.target);
+        let who = same.or_else(|| foes().min_by(|a, b| far(a).total_cmp(&far(b)))).map(|g| g.0);
+        self.target = who;
+        who.is_some_and(|who| !self.attack(w, hands, who))
+    }
+}
+
 impl Prowl {
     /// Tells of the guards near by.
     pub fn watch(&mut self, folk: &mut Folk, me: Vec3, now: f64) {

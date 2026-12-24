@@ -183,6 +183,8 @@ const CLEAR_SECONDS: f32 = 0.1;
 const CAST_GRACE: f32 = 6.0;
 const LOSE_SECONDS: f32 = 8.0;
 const LOSE_LEAST: f32 = 45.0;
+/// What a new goal says stands at least so long.
+const READ_SECONDS: f32 = 7.0;
 /// Metres up or down from which nobody can be talked to any more: two floors.
 const FLOORS: f32 = 6.0;
 /// A rival's boat has one of the things when it is this near.
@@ -544,7 +546,9 @@ impl Run {
             What::Go { car: Some(_), .. } | What::Deliver { car: Some(_), .. } | What::Collect { car: Some(_), .. }
         );
         let on_foot = !flies && !s.flying;
-        if let Some([low, high]) = self.now().level.filter(|_| near && !self.high_enough(s)) {
+        // The goal's own words come first, or nobody would ever read them.
+        let read = self.spent > READ_SECONDS;
+        if let Some([low, high]) = self.now().level.filter(|_| read && near && !self.high_enough(s)) {
             let hint = match () {
                 () if high < 0.0 => "Dive. Hold {crouch}.",
                 () if on_foot && s.height < low => "It is higher up. Take the lift or the stairs.",

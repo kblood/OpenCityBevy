@@ -309,7 +309,7 @@ impl Troupe {
     }
 
     /// Once a frame, after everybody got their orders.
-    pub(super) fn tidy(&mut self, st: &mut Stage, hero: &Hero, heard: &Heard) {
+    pub(super) fn tidy(&mut self, st: &mut Stage, map: &Map, hero: &Hero, heard: &Heard) {
         let now = st.now();
         for &(who, car, _) in &heard.entered {
             if who == hero.id
@@ -399,7 +399,7 @@ impl Troupe {
                 return false;
             }
             if e.car {
-                e.drive_away(st);
+                e.drive_away(st, map);
             } else if let Some(seat) = seated {
                 // Passengers of the player get out; a driver of ours leaves with the car.
                 if (!ours.contains(&seat.car) || seat.seat != 0) && now - e.asked > 1.0 {
@@ -552,6 +552,16 @@ impl Extra {
             self.path = self.way(st, map, pose.at, to);
             (self.path_to, self.looked) = (to, st.now());
         }
+        // Whoever they go to has gone on round a doorpost.
+        if self.path.len() == 1
+            && self.path_to.distance(to) > 0.5
+            && pose.at.distance(to) < 4.0
+            && st.now() - self.looked > 0.5
+            && !(st.clear(pose.at, to) && st.no_step(pose.at, to))
+        {
+            self.path = self.way(st, map, pose.at, to);
+            (self.path_to, self.looked) = (to, st.now());
+        }
         if self.path.len() == 1 {
             self.path[0] = to;
         }
@@ -577,14 +587,16 @@ impl Extra {
         false
     }
 
-    /// Straight there when it is near and free, else over the pavements; through the doors at both ends.
-    fn way(&self, st: &Stage, map: &Map, from: Vec2, to: Vec2) -> Vec<Vec2> {
+    /// Straight there when it is near and free, else over the pavements; through the doors at both ends. A body needs more room than
+    /// a look: past a doorpost that only the eye gets by one goes round.
+    pub(super) fn way(&self, st: &Stage, map: &Map, from: Vec2, to: Vec2) -> Vec<Vec2> {
         // Twice round a shop and its neighbour's.
         const DOORS: f32 = 45.0;
         let floor = st.bodies.get(self.entity).map_or(0.0, |b| b.1.at.y);
         let round = |a: Vec2, b: Vec2, floor: f32| way_round(&st.town.solids, a, floor, b, (a.distance(b) * 3.0 + 12.0).min(DOORS));
         let off = from.distance(to);
-        if free_line(st, map, from, to) {
+        let free = free_line(st, map, from, to);
+        if free && st.no_step(from, to) {
             return vec![to];
         }
         let (a, b) = (astray(map, from), astray(map, to));
@@ -594,6 +606,9 @@ impl Extra {
             && let Some(way) = round(from, to, floor)
         {
             return way;
+        }
+        if free {
+            return vec![to];
         }
         // A plane the player sat down in a moment ago still stands there as a wall of the city.
         if direct && off < a + b {
@@ -780,10 +795,23 @@ impl Extra {
         })
     }
 
-    /// Rolls on along the line it has, at an ordinary pace, or stands.
-    fn drive_away(&mut self, st: &mut Stage) {
+    /// Rolls on along the line it has, at an ordinary pace, or stands. Where the line ends it goes on along the street: nobody stops
+    /// for good in the lane, with the player behind them.
+    fn drive_away(&mut self, st: &mut Stage, map: &Map) {
+        const SOON: f32 = 40.0;
+        const FAR: f32 = 400.0;
         let driven = st.vehicles.get(self.entity).is_ok_and(|v| v.seats[0].is_some_and(|d| !st.is_dead(d)));
         self.rushes = false;
+        if driven
+            && !self.boat
+            && self.driver.line.len() > 1
+            && let Some(pose) = st.pose(self.entity)
+            && self.driver.left(pose.at) < SOON
+            && !map.in_junction(pose.at)
+            && let Some(lane) = map.nearest_lane(pose.at, Some(pose.yaw)).filter(|l| l.off < 6.0)
+        {
+            self.driver = Driver::new(map.onward(lane, FAR));
+        }
         if driven && self.driver.line.len() > 1 {
             self.follow(st, 9.0, true);
         } else if driven {

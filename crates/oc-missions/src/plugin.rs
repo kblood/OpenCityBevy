@@ -305,7 +305,7 @@ fn think(mut desk: ResMut<Desk>, mut stage: Stage, elsewhere: Option<Res<crate::
         town::fire(desk, &mut stage, &hero);
     }
     story::prepare(desk, &mut stage, &hero);
-    desk.troupe.tidy(&mut stage, &hero, &desk.heard);
+    desk.troupe.tidy(&mut stage, &desk.map, &hero, &desk.heard);
 
     let heard = &mut desk.heard;
     heard.setback = None;

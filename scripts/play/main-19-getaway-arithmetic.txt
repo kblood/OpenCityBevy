@@ -24,7 +24,7 @@ taxi 285 424.5 2.5 3.5
 taxi 287.5 429.6 2.5 3.5
 taxi 294 428.5 2.5 5
 taxi 299 428.4 3 6
-drive -589.1 -331 26 to 170
+drive -589.1 -331 26 to 260
 reach 5 take the keys
 out
 run -583 -345 20
