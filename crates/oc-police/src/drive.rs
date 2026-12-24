@@ -133,6 +133,8 @@ impl Follower {
     /// `room` is the free road ahead of the bumper. The car stops `short` metres before the end of the path.
     pub fn steer(&mut self, at: Vec2, yaw: f32, speed: f32, cruise: f32, short: f32, room: f32, dt: f32) -> Order {
         if self.path.points().len() < 2 {
+            // Nobody finds a new way while it still backs off, so that has to end without one too.
+            self.backing -= dt;
             return Order::default();
         }
         (self.s, _) = self.path.project(at, self.s - 4.0, self.s + 14.0);
@@ -218,7 +220,7 @@ impl Follower {
         (self.side, self.beside) = (-PASS * 0.85, far + 12.0);
     }
     pub fn fresh(&mut self) {
-        (self.passes, self.waiting, self.side, self.turn) = (0, 0.0, 0.0, None);
+        (self.passes, self.waiting, self.backing, self.side, self.turn) = (0, 0.0, 0.0, 0.0, None);
     }
 }
 
@@ -336,6 +338,24 @@ mod tests {
             waits.count() as f32 / 60.0
         };
         assert!(gives_up(0.0) < 2.0 && (29.0..31.0).contains(&gives_up(30.0)) && gives_up(f32::INFINITY) > 39.0);
+    }
+
+    #[test]
+    fn it_is_done_backing_off_also_when_its_path_is_gone() {
+        for gets_out in [false, true] {
+            let mut car = Follower::default();
+            car.set(Path::new([Vec2::ZERO, Vec2::new(0.0, 60.0)]));
+            car.pass();
+            assert!(car.backing());
+            if gets_out {
+                car.fresh();
+                assert!(!car.backing(), "whoever gets in again starts afresh");
+            }
+            // The crew gets in again, and no way is known yet.
+            car.set(Path::default());
+            (0..60 * 3).for_each(|_| _ = car.steer(Vec2::ZERO, 0.0, 0.0, 9.0, 0.0, 50.0, 1.0 / 60.0));
+            assert!(!car.backing(), "or it never gets another way");
+        }
     }
 
     #[test]

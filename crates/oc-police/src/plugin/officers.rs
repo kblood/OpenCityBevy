@@ -1,6 +1,6 @@
 //! Officers on foot: warn, chase, take cover, shoot, cuff, search, and get back into the car.
 
-use super::{Arrest, Aside, CarSeen, Cop, Duty, Mark, Out, POLICE, Police, Unit, boats::Aboard, line};
+use super::{Arrest, Aside, CarSeen, Cop, Duty, Mark, Out, POLICE, Police, Unit, boats::Aboard, junction, line};
 use crate::{
     Plan, ahead,
     crimes::Offence,
@@ -114,7 +114,12 @@ pub fn act(
         let at = flat(body.at);
         let unit = units.get(cop.unit).ok();
         let duty = unit.map_or(Duty::Lost, |u| u.duty);
-        let outside = unit.is_none_or(|u| u.out) || duty == Duty::Lost;
+        // One of them drives the car out of a junction, unless they are busy with the suspect.
+        let moves = unit.is_some_and(|u| {
+            let first = u.stand.leaves.is_some() && u.crew.iter().find(|c| p.alive(**c)) == Some(&me);
+            first && !junction::fights(p, duty, at, junction::BUSY, now)
+        });
+        let outside = unit.is_none_or(|u| u.out) && !moves || duty == Duty::Lost;
         *walk = Walk::default();
         let wants = if stars >= 3 && cop.number.is_multiple_of(2) { "shotgun" } else { "pistol" };
         if cop.weapon != wants && (cop.weapon.is_empty() || wants == "shotgun") {
