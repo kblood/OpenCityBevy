@@ -250,6 +250,7 @@ fn a_bus_takes_passengers_again_after_the_driver_lowers_their_hands() {
         real.robbed = now + 0.15;
         real.driver
     };
+    world.entity_mut(driver).insert(Act::Sit);
     assert!(g.tick(false).contains("THE DRIVER WILL NOT LET YOU ON"));
     assert_eq!(*g.get::<Act>(driver), Act::HandsUp);
     (0..5).for_each(|_| _ = g.tick(false));
