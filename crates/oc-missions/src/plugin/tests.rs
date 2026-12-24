@@ -622,7 +622,7 @@ fn with_others() -> Game {
     game.app.init_resource::<Others>().add_systems(Update, others.in_set(Phase::Move));
     game
 }
-const CALLS: &str = "Ada Bell is calling - take out your phone";
+const CALLS: &str = "Ada Bell calls · T  PHONE";
 
 #[test]
 fn a_call_waits_until_the_player_is_free() {

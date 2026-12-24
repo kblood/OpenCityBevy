@@ -1027,7 +1027,11 @@ fn listen(
     let place = ways.place();
     let side = if pad.0 { Side::Pad } else { Side::Keys };
     let places = Places::of(hud.canvas.width.max(320) as i32, hud.canvas.height.max(180) as i32);
-    let lines_at = if looks_out.0 { places.beside() } else { places.lines };
+    let lines_at = match &hud.screen {
+        _ if !looks_out.0 => places.lines,
+        Some(Screen::Play(s)) => places.said(s),
+        _ => places.beside(),
+    };
     hud.feed.room(lines_at.w - 8, ((lines_at.h - 3) / LINE) as usize);
     hud.bloom *= (-6.0 * dt).exp();
     hud.pains.retain_mut(|p| {
@@ -1260,7 +1264,8 @@ fn show(
     if hud.screen.as_ref() == Some(&next) {
         return;
     }
-    page.set_if_neq(page_now(&next, hud.pages.open().is_some()));
+    let places = Places::of(hud.canvas.width as i32, hud.canvas.height as i32);
+    page.set_if_neq(page_now(&next, &places, hud.pages.open().is_some()));
     let c = &mut hud.canvas;
     match &next {
         Screen::Nothing => c.wipe(c.whole()),
@@ -1291,7 +1296,7 @@ fn show(
 }
 
 /// `own`: a page of the HUD is open, and not another system's menu.
-fn page_now(screen: &Screen, own: bool) -> PageNow {
+fn page_now(screen: &Screen, places: &Places, own: bool) -> PageNow {
     match screen {
         Screen::Sheet(sheet) if own => PageNow {
             title: if sheet.look == Look::Title { "Title".into() } else { sheet.title.clone() },
@@ -1310,7 +1315,7 @@ fn page_now(screen: &Screen, own: bool) -> PageNow {
                 tip: String::new(),
             }
         }
-        Screen::Play(shown) if !shown.over_the_tip() => PageNow { tip: shown.tip.title.clone(), ..Default::default() },
+        Screen::Play(shown) if !shown.over_the_tip(places) => PageNow { tip: shown.tip.title.clone(), ..Default::default() },
         _ => PageNow::default(),
     }
 }
@@ -1579,9 +1584,11 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
     let line = hud.feed.first_line();
     let small = hint.to_lowercase();
     let says = |words: &[&str]| words.iter().any(|w| small.contains(w));
+    let places = Places::of(hud.canvas.width as i32, hud.canvas.height as i32);
+    let covered = matches!(&hud.screen, Some(Screen::Play(s)) if s.over_the_tip(&places));
     let moment = Moment {
-        // At the dials the words are where the tip is.
-        quiet: notice.big || game.looks_out.0 && !line.text.is_empty(),
+        // At the dials the words are where the tip is, and sometimes the bar.
+        quiet: notice.big || game.looks_out.0 && (covered || !line.text.is_empty()),
         driving: car.is_some(),
         wanted: wanted.stars > 0,
         by_car: says(&["get in", "get on", "steal", "jack"]),

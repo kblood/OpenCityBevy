@@ -95,31 +95,75 @@ impl Places {
 
     /// Where the bar, the prompt and the spoken words stand now. Whoever looks out of a vehicle has its dials in the lower part of the
     /// picture, up to a third of it from the lower edge, whatever the size of the letters. There the words stand left of the middle and
-    /// the prompt with the bar under it right of it, from under the notice down to where the aim ends: over every dial.
+    /// the prompt with the bar under it right of it, from under the notice down to where the aim ends: over every dial. A long prompt
+    /// takes more rows, and where the bar has no room under them it stands under the words.
     pub fn words(&self, s: &Shown) -> [Area; 3] {
         if !s.aside() {
             return [self.bar, self.prompt, self.lines];
         }
         let (none, left) = (Area::default(), self.beside());
         let (top, wide) = (left.y, left.w);
-        let lines = match spoken(left, &s.line).len() as i32 {
+        let x = self.aim.x + self.aim.w + MARGIN;
+        let (deep, moves) = (self.deep(s), self.bar_moves(s));
+        let under = if s.bar.is_some() { self.bar.h } else { 0 };
+        let lines = match spoken(self.said(s), &s.line).len() as i32 {
             0 => none,
             n => Area { h: n * LINE + 3, ..left },
         };
-        // The figures of an aircraft begin higher than the aim ends where the letters are large.
-        let x = self.aim.x + self.aim.w + MARGIN;
-        let deep = if s.flight.is_some() { left.h.min(self.flight.y - 1 - top) } else { left.h };
-        let under = if s.bar.is_some() { self.bar.h } else { 0 };
-        let prompt = if s.prompt.is_empty() {
-            none
-        } else {
-            let two = 2 * LINE + 4;
-            let (long, room) = (width(&s.prompt) + 8, two + under + under.min(1) <= deep);
-            let h = if long > wide && room { two } else { self.prompt.h.min(deep - under) };
-            Area::new(x, top, long.min(wide), h)
+        let prompt = match self.hint(s).len() as i32 {
+            0 => none,
+            1 => Area::new(x, top, (width(&s.prompt) + 8).min(wide), self.prompt.h.min(deep - under)),
+            n => Area::new(x, top, wide, n * LINE + 4),
         };
-        let below = if s.prompt.is_empty() { top } else { (top + prompt.h + 1).min(top + deep - under) };
-        [if s.bar.is_some() { Area::new(x, below, BAR.min(wide), under) } else { none }, prompt, lines]
+        let bar = if s.bar.is_none() {
+            none
+        } else if moves {
+            Area::new(left.x, if lines == none { top } else { top + lines.h + 1 }, BAR.min(wide), under)
+        } else {
+            let below = if s.prompt.is_empty() { top } else { (top + prompt.h + 1).min(top + deep - under) };
+            Area::new(x, below, BAR.min(wide), under)
+        };
+        [bar, prompt, lines]
+    }
+
+    /// Where spoken words have room at the dials: the bar may take some of it.
+    pub fn said(&self, s: &Shown) -> Area {
+        let left = self.beside();
+        if self.bar_moves(s) { Area { h: left.h - self.bar.h - 1, ..left } } else { left }
+    }
+
+    /// How far down the prompt and the bar may go beside the aim. The figures of an aircraft begin higher than the aim ends where the
+    /// letters are large.
+    fn deep(&self, s: &Shown) -> i32 {
+        let left = self.beside();
+        if s.flight.is_some() { left.h.min(self.flight.y - 1 - left.y) } else { left.h }
+    }
+
+    /// The rows of the prompt as they are drawn. At the dials there are as many as it needs and as fit; where that is not enough whole
+    /// parts of it (`E  START THE JOB · F  GET OUT`) go from the end before anything is cut.
+    pub fn hint(&self, s: &Shown) -> Vec<String> {
+        if s.prompt.is_empty() {
+            return Vec::new();
+        }
+        let (wide, most) = if s.aside() { (self.beside().w, (self.deep(s) - 4) / LINE) } else { (self.prompt.w, 1) };
+        let (wide, mut text) = (wide - 8, s.prompt.as_str());
+        if width(text) <= wide || most < 2 {
+            return vec![cut(text, wide)];
+        }
+        while wrap(text, wide).len() as i32 > most
+            && let Some((first, _)) = text.rsplit_once(" · ")
+        {
+            text = first;
+        }
+        rows(text, wide, most as usize)
+    }
+
+    /// Whether the bar stands under the words, since a long prompt leaves no room for it.
+    fn bar_moves(&self, s: &Shown) -> bool {
+        s.aside() && s.bar.is_some() && {
+            let n = self.hint(s).len() as i32;
+            n > 1 && n * LINE + 4 + 1 + self.bar.h > self.deep(s)
+        }
     }
 
     /// Left of the aim, from under the notice down to where the aim ends.
@@ -661,9 +705,9 @@ impl Shown {
     fn aside(&self) -> bool {
         self.dials && self.wheel.is_none()
     }
-    /// The words are where the tip is otherwise, which waits.
-    pub fn over_the_tip(&self) -> bool {
-        self.aside() && !self.line.text.is_empty()
+    /// The words, or the bar, are where the tip is otherwise, which waits.
+    pub fn over_the_tip(&self, places: &Places) -> bool {
+        self.aside() && !self.line.text.is_empty() || places.bar_moves(self)
     }
 }
 
@@ -943,12 +987,10 @@ fn draw_bar(c: &mut Canvas, a: Area, b: &BarShown) {
     c.text(a.x + (a.w - width(&text)) / 2, a.y + 3, &text, 1, WHITE);
 }
 
-fn draw_prompt(c: &mut Canvas, a: Area, text: &str) {
-    if text.is_empty() {
+fn draw_prompt(c: &mut Canvas, a: Area, rows: &[String]) {
+    if rows.is_empty() {
         return;
     }
-    // Two rows where it has got the height for them.
-    let rows = if a.h > 2 * LINE { rows(text, a.w - 8, 2) } else { vec![cut(text, a.w - 8)] };
     let w = rows.iter().map(|r| width(r)).max().unwrap_or(0) + 8;
     let x = a.x + (a.w - w) / 2;
     c.rect(Area::new(x, a.y, w, a.h), PANEL);
@@ -1060,7 +1102,7 @@ pub fn draw(c: &mut Canvas, city: &CityMap, now: &Shown, last: Option<&Shown>) -
     let p = Places::of(c.width as i32, c.height as i32);
     // The wheel lies over others, and the glass and the gas under all: all is drawn again when one of them comes and goes, and when
     // the player sits down at some dials or gets up. There the words take the place of the tip.
-    let under = |s: &Shown| (s.wheel.is_some(), s.aim.scope, s.veil, s.dials, s.over_the_tip(), s.dials && s.flight.is_some());
+    let under = |s: &Shown| (s.wheel.is_some(), s.aim.scope, s.veil, s.dials, s.over_the_tip(&p), s.dials && s.flight.is_some());
     let last = last.filter(|l| under(l) == under(now));
     if last.is_none() {
         c.wipe(c.whole());
@@ -1096,7 +1138,7 @@ pub fn draw(c: &mut Canvas, city: &CityMap, now: &Shown, last: Option<&Shown>) -
     part!(goal, p.goal, |v| draw_goal(c, p.goal, v));
     part!(notice, p.notice, |v| draw_notice(c, p.notice, v));
     part!(aim, p.aim, |v| draw_aim(c, p.aim, v));
-    if !now.over_the_tip() {
+    if !now.over_the_tip(&p) {
         part!(tip, p.tip, |v| draw_tip(c, p.tip, v));
     }
     // Before the words, which may stand on its place while there is none.
@@ -1116,7 +1158,7 @@ pub fn draw(c: &mut Canvas, city: &CityMap, now: &Shown, last: Option<&Shown>) -
         part!(bar, bar, moved, |v| if let Some(v) = v {
             draw_bar(c, bar, v)
         });
-        part!(prompt, prompt, moved, |v| draw_prompt(c, prompt, v));
+        part!(prompt, prompt, moved, |_v| draw_prompt(c, prompt, &p.hint(now)));
         part!(line, lines, moved, |v| draw_line(c, lines, v));
     }
     part!(dash, p.dash, |v| if let Some(v) = v {

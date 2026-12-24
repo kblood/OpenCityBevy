@@ -21,6 +21,8 @@ use std::collections::HashMap;
 pub mod deck;
 pub mod dials;
 pub mod helm;
+#[cfg(test)]
+mod hints;
 
 /// An open one with a seat, a wheel and instruments of its own.
 const TRACTOR: &str = "burdock_tractor";
@@ -778,14 +780,16 @@ mod tests {
             view::{BarShown, FlightShown, LineShown, Places, Shown},
         };
         let text = "You are late. The boat is at the end of the pontoon, and the keys are in it. ".repeat(4);
-        let shown = Shown {
-            line: LineShown { who: "Harbour radio".into(), text },
-            prompt: "F  JUMP OUT WITH THE PARACHUTE".into(),
-            bar: Some(BarShown { text: "SOMEBODY CALLS THE POLICE".into(), fill: 40, good: false }),
+        // A short hint has the bar under it, and one that fills all the rows there are sends it to the words.
+        let long = "F  JUMP OUT WITH THE PARACHUTE ".repeat(4);
+        let shown = [("F  GET OUT", true), (long.as_str(), true), (long.as_str(), false)].map(|(prompt, bar)| Shown {
+            line: LineShown { who: "Harbour radio".into(), text: text.clone() },
+            prompt: prompt.into(),
+            bar: bar.then(|| BarShown { text: "SOMEBODY CALLS THE POLICE".into(), fill: 40, good: false }),
             flight: flies.then(FlightShown::default),
             dials: true,
             ..Default::default()
-        };
+        });
         let mut misses = Vec::new();
         for (size, letters) in
             [(1280, 720), (1920, 1080), (2560, 1080), (3440, 1440)].iter().flat_map(|s| (0..TEXTS.len()).map(move |t| (*s, t)))
@@ -801,7 +805,8 @@ mod tests {
                     let (x, y, r) = (middle.x - p.x / p.z * scale, middle.y - p.y / p.z * scale, r / p.z * scale);
                     let (left, top) = ((x - r).floor() as i32, (y - r).floor() as i32);
                     let dial = Area::new(left, top, (x + r).ceil() as i32 - left, (y + r).ceil() as i32 - top);
-                    let mut over: Vec<(&str, Area)> = ["bar", "prompt", "words"].into_iter().zip(places.words(&shown)).collect();
+                    let mut over: Vec<(&str, Area)> =
+                        shown.iter().flat_map(|s| ["bar", "prompt", "words"].into_iter().zip(places.words(s))).collect();
                     over.extend(places.all().into_iter().filter(|(name, _)| ["goal", "notice", "tip", "money", "gun"].contains(name)));
                     // With a narrow view the outer dials of a helicopter go as far to the side as the small map.
                     if fov >= FOV {
