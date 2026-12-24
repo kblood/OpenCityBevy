@@ -1278,7 +1278,9 @@ mod tests {
                 send(&mut app, Teleport { who: me, at: feet, yaw: (-left).atan2(if left == 0.0 { -ahead } else { 0.0 }) });
                 run(&mut app, 0.05);
                 if let Some(who) = driver {
-                    send(&mut app, GetIn { who, car: entity, seat: 0, force: false });
+                    // At the wheel at once: whoever has to walk there may meet the player at the door.
+                    app.world_mut().get_mut::<Vehicle>(entity).unwrap().seats[0] = Some(who);
+                    app.world_mut().entity_mut(who).insert((Seated { car: entity, seat: 0 }, Act::Sit));
                 }
                 run(&mut app, 0.4);
                 let mut fails = |what: String| wrong.push(format!("{} {spot}: {what}", model.id));
@@ -1345,6 +1347,35 @@ mod tests {
     #[test]
     fn every_kind_of_vehicle_can_be_stolen_from_a_mission() {
         nothing_wrong(steal_all(Whose { owner: "missions", keeper: Keeper::Story, motion: Motion::Free, driven: false, dead: false }));
+    }
+
+    /// The driver is not in it yet when the player opens the other door, and takes the seat back no more.
+    #[test]
+    fn a_car_is_stolen_from_somebody_who_is_just_climbing_in() {
+        for wait in [0.0, 0.1, 0.2, 0.4, 0.6] {
+            let mut app = plain_with(vec![], whole_fleet());
+            let me = me(&app);
+            let (at, entity) = (Vec3::new(30.0, 0.0, 0.0), app.world_mut().spawn_empty().id());
+            let (keeper, motion, model) = (Keeper::Civilian, Motion::Still, "carter_van".to_string());
+            send(&mut app, MakeCar { entity, owner: "traffic", model, paint: 0, keeper, at, yaw: 0.0, motion });
+            let driver = someone(&mut app, at + Vec3::new(2.2, 0.0, 1.0), 1);
+            send(&mut app, Teleport { who: me, at: at + Vec3::new(-1.7, 0.0, 1.0), yaw: 1.57 });
+            run(&mut app, 0.2);
+            send(&mut app, GetIn { who: driver, car: entity, seat: 0, force: false });
+            let mut seconds = 0.0;
+            while seconds < 5.0 && get::<Vehicle>(&app, entity).seats[0] != Some(driver) {
+                run(&mut app, 0.02);
+                seconds += 0.02;
+            }
+            assert!(app.world().get::<Seated>(driver).is_none(), "still climbing");
+            run(&mut app, wait);
+            keys(&mut app, &[Action::EnterCar], Vec2::ZERO);
+            run(&mut app, 0.1);
+            keys(&mut app, &[], Vec2::ZERO);
+            run(&mut app, 7.0);
+            assert_eq!(app.world().get::<Seated>(me).map(|s| (s.car, s.seat)), Some((entity, 0)), "after {wait} s");
+            assert!(app.world().get::<Seated>(driver).is_none(), "after {wait} s");
+        }
     }
 
     #[test]
