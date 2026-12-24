@@ -81,7 +81,7 @@ chunks_exact_to_as_chunks = "allow"
 [package]
 name = "opencity-bevy"
 description = "Our open city in Rust and Bevy, in a pixelated low-resolution 3D style"
-version = "0.5.36" # 0.<milestone>.<build>, see docs/ROADMAP.md
+version = "0.5.37" # 0.<milestone>.<build>, see docs/ROADMAP.md
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

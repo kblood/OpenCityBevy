@@ -64,10 +64,11 @@ pub(super) fn stands(folk: &Folk, at: Vec2) -> bool {
 }
 
 impl Play {
-    /// Shoots at the nearest guard in sight once they know that somebody is there. False when there is nobody to shoot at.
+    /// Shoots at the nearest guard in sight once they know that somebody is there, wherever they think that is. False when there is
+    /// nobody to shoot at.
     pub(super) fn fends(&mut self, w: &World, folk: &Folk, prowl: &Prowl, hands: &mut Hands) -> bool {
         let me = w.me.at;
-        if w.me.dead || !prowl.so("alarmed", folk, me, 0.0) {
+        if w.me.dead || !prowl.so("roused", folk, me, 0.0) {
             return false;
         }
         let far = |g: &(Entity, &Body, &Act, bool, bool)| g.1.at.distance(me);
@@ -136,6 +137,7 @@ impl Prowl {
         let mood = folk.hideouts.0[layout_of(me)].mood;
         match what {
             "alarmed" => mood == Mood::Alarmed,
+            "roused" => mood >= Mood::Searching,
             "calm" => mood == Mood::Calm,
             "lift" => self.jumps.iter().any(|j| j.0 >= since && (j.1.y - me.y).abs() < 4.0),
             "ride" => folk.guards.iter().any(|g| g.4 && g.1.at.distance(me) < 32.0),

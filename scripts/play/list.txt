@@ -1,5 +1,6 @@
 # Every script the smoke plays side by side after its route (scripts/smoke.mjs): the file, and the seconds it may take.
 # A script here has its own start, money and picture names. One that measures the frame time does not belong here.
+# No more than 780: a step of the farm has 850, and one that does not fit into it is never played.
 water.play 300
 water-seats.play 200
 play/tower.txt 200
@@ -173,11 +174,11 @@ play/city-fill.txt 260
 play/city-fill-life.txt 260
 play/city-fill-parking.txt 260
 play/fill-police.txt 330
-play/car-park.txt 260
+play/car-park.txt 330
 play/country-edge.txt 300
 play/end-keys.txt 640
 play/end-return-to-sender.txt 730
-play/end-the-last-loaf.txt 850
+play/end-the-last-loaf.txt 780
 play/end-exhibit-b.txt 440
 play/end-left-luggage.txt 490
 play/end-glass-invoice.txt 600
@@ -187,7 +188,7 @@ play/main-02-loose-pages.txt 400
 play/main-03-light-fingers.txt 500
 play/main-04-standing-guard.txt 260
 play/main-06-office-hours.txt 420
-play/main-07-courtesy-call.txt 600
+play/main-07-courtesy-call.txt 780
 play/main-08-last-address.txt 600
 play/end-lesson-one.txt 330
 play/end-the-milk-round-record.txt 540
@@ -203,9 +204,9 @@ play/main-13-open-house.txt 420
 play/main-15-customer-survey.txt 600
 play/main-16-shallow-end.txt 420
 play/main-17-office-supplies.txt 420
-play/main-18-cleaning-rota.txt 560
-play/main-18-heavy-goods.txt 560
-play/main-19-getaway-arithmetic.txt 720
+play/main-18-cleaning-rota.txt 640
+play/main-18-heavy-goods.txt 680
+play/main-19-getaway-arithmetic.txt 780
 play/main-21-paid-in-full.txt 450
 play/main-24-interview-room.txt 300
 play/main-25-stewardship.txt 700

@@ -28,7 +28,8 @@ until menu 40
 shot m07-choice
 choose give it back
 reach 5 leave each shop
-onto 400 call odo
+# Round whole blocks by the lanes from door to door, with a queue at the corner.
+onto 560 call odo
 shot m07-shops
 won 60
 wait 3

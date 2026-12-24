@@ -35,6 +35,8 @@ run -331 -208 20
 run -331 -198 20
 onto 60 drive lem home
 state
+# Odo's stands by the kerb there. The next one along the street is somebody else's.
+run -327 -163.5 20
 board halden_suv 45
 # Until he sits too.
 wait 5

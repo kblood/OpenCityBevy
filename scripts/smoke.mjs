@@ -53,6 +53,8 @@ if (!script) {
   const wrong = [
     ...unknown.map(l => `no script is called ${l} (OPENCITY_SMOKE_ONLY or _SKIP)`),
     ...files.filter(name => !played.some(s => s.file === `play/${name}.txt`)).map(name => `scripts/play/${name}.txt is not in scripts/play/list.txt, so nobody plays it`),
+    // A step of the farm has 850 seconds: what does not fit into one is never played there.
+    ...played.filter(s => !(s.seconds <= 780)).map(s => `${s.file} may take 780 seconds at most, not ${s.seconds}`),
     ...played.filter(s => !existsSync(join(root, 'scripts', s.file))).map(s => `${s.file} is to be played and is not there`),
   ];
   for (const what of wrong) console.error(`smoke: ${what}`);

@@ -714,6 +714,25 @@ fn a_weak_machine_has_one_flock_of_a_kind() {
 }
 
 #[test]
+fn cats_come_where_there_is_no_garden_wall_too() {
+    let scene = Scene::new(wild(vec![]), Vec3::ZERO);
+    let alleys = (0..8).map(|i| Vec3::new(i as f32 * 15.0 - 52.5, 0.0, 30.0)).collect();
+    let mut places = Places { alleys, ..Default::default() };
+    let cats = |places: &Places, seed: u64| {
+        let mut pets = Pets::new(seed);
+        (0..CATS).for_each(|_| pets.plan(&scene.senses(), places, true));
+        pets.list.iter().filter(|p| p.body.kind == Kind::Cat).map(|p| p.body.at.y).collect::<Vec<_>>()
+    };
+    assert!((1..9).all(|seed| cats(&places, seed).len() == CATS));
+    // One out of reach changes nothing, and on one beside them they do sit.
+    let wall = |z: f32| Wall { a: Vec3::new(-2.0, 1.8, z), b: Vec3::new(2.0, 1.8, z) };
+    places.walls = vec![wall(90.0)];
+    assert!((1..9).all(|seed| cats(&places, seed).len() == CATS));
+    places.walls = vec![wall(-20.0)];
+    assert!((1..9).flat_map(|seed| cats(&places, seed)).any(|y| y > 1.0));
+}
+
+#[test]
 fn harbour_banks_and_boards_have_their_places() {
     let world = wild(vec![]);
     let city = City { tiles: vec![], parking: vec![], spawn: [0.0; 3], spawn_yaw: 0.0 };

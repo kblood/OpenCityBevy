@@ -13,7 +13,10 @@ board halden_suv 25
 trail 240 16 take a good look
 shot exhibit-stopped
 out
-run 456.2 62 30
+# Along the other pavement. He sees 17 m far and hears running feet at 7 m, and he fights whoever he has noticed.
+run 438 90 20
+run 438 59 15
+run 456.2 62 15
 grip c
 wait 0.5
 face 456.2 1.4 92 5
@@ -21,7 +24,7 @@ shot exhibit-look
 reach 3 he puts the bundle down
 walk 458.6 75.4 30
 shot exhibit-bundle
-reach 12 call the judge
+reach 20 call the judge
 grip off
 wait 1
 tap e

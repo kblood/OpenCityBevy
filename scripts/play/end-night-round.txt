@@ -11,7 +11,8 @@ tap e
 reach 6 take the ward
 onto 45 drive to the lantern
 shot round-car
-drive -215 -593.1 14 to 195
+# On the far side of the street, where the car stands the right way for the doors.
+drive -215 -599.5 14 to 195
 out
 run -217 -573 15
 run -217 -554.5 15
@@ -22,7 +23,12 @@ tap e
 # The three doors are the goal once one sits in the car again.
 reach 8 get back into the ward
 run -217 -573 15
-run -217 -588 15
+run -217 -596.3 15
+onto 25 bring the blue
+# Past the three doors in one round, by the lane that is near enough to each, and with no turn in the street.
+drive -304 -372 14 through 90
+drive -120 -150.7 14 through 100
+drive -7.5 -60 14 through 60
 onto 272 back to ingrith
 shot round-doors
 state
