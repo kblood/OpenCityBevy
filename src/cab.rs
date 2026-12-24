@@ -603,6 +603,9 @@ mod tests {
                     sits(&mut figure, hips, (seat == 0).then_some(0.0), &cabin, None);
                     let bone = figure.bones[HEAD];
                     let joint = Vec3::from(bone.translation);
+                    // There the glass is clear, see `crate::glass`.
+                    let off = (hips + figure.head_over_the_seat()).distance(figure.eye());
+                    assert!(off < 0.12, "{who}: the glass is clear {off:.2} m beside the eyes");
                     let about: Vec<[f32; 8]> = {
                         let near = |t: &&[[f32; 8]]| {
                             let [a, b, c] = [0, 1, 2].map(|i| Vec3::new(t[i][0], t[i][1], t[i][2]) - joint);

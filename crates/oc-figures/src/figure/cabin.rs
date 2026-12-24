@@ -160,6 +160,13 @@ impl Figure {
         seat.over_floor(-cabin.floor - fit.sinks)
     }
 
+    /// The middle of the head of somebody in a car, from the usual place of the hips on the seat and in its frame: as they lean back
+    /// there and sit lower under a low roof.
+    pub fn head_over_the_seat(&self) -> Vec3 {
+        let off = self.fits.as_ref().map_or(Vec3::ZERO, |(_, fit)| Vec3::new(0.0, -fit.sinks, fit.ahead));
+        off + self.root.inverse().transform_point3(self.bones[HEAD].transform_point3(Vec3::new(0.0, 0.16, 0.01) * self.frame.size))
+    }
+
     /// From the shoulder to the middle of the fist, not quite straight.
     fn arm_length(&self) -> f32 {
         0.985 * (self.frame.upper + self.frame.fore + 0.62 * self.frame.palm)
