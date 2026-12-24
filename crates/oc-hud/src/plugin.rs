@@ -55,6 +55,7 @@ impl Plugin for HudPlugin {
             .insert_resource(HudPicture { image, size, dot: 1.0 })
             .init_resource::<Loading>()
             .init_resource::<AtTitle>()
+            .init_resource::<PointAt>()
             .init_resource::<SaveBook>()
             .init_resource::<Suspicion>()
             .init_resource::<Bars>()
@@ -218,6 +219,7 @@ struct Hands<'w, 's> {
     scroll: Res<'w, AccumulatedMouseScroll>,
     pads: Query<'w, 's, (Entity, &'static Gamepad)>,
     window: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
+    point: Res<'w, PointAt>,
     mirror: Res<'w, Mirror>,
     wheel: Res<'w, Wheel>,
 }
@@ -393,13 +395,13 @@ fn input(
     }
 
     let (w, h) = (picture.size.x as i32, picture.size.y as i32);
-    let cursor = hands
-        .window
-        .single()
-        .ok()
-        .and_then(|w| w.physical_cursor_position())
-        .map(|p| ((p.x / picture.dot.max(0.01)) as i32, (p.y / picture.dot.max(0.01)) as i32));
-    let moved = cursor != hud.cursor;
+    let real = || {
+        let at = hands.window.single().ok()?.physical_cursor_position()?;
+        Some(((at.x / picture.dot.max(0.01)) as i32, (at.y / picture.dot.max(0.01)) as i32))
+    };
+    let mut cursor = if hands.point.0.is_some() { hud.cursor } else { real() };
+    let mut moved = cursor != hud.cursor;
+    let aim = hands.point.0.as_deref().filter(|_| hands.point.is_changed());
     hud.cursor = cursor;
 
     if own || theirs {
@@ -424,6 +426,9 @@ fn input(
             }
             if hud.did.now("cancel") || close {
                 act(Action::Back);
+            }
+            if let Some(dot) = aim.and_then(|words| sheet.dot_of(w, h, words)) {
+                (cursor, moved, hud.cursor) = (Some(dot), true, Some(dot));
             }
             // The mouse picks a row; a click is the same as the key.
             if let Some((row, _)) = cursor.and_then(|at| sheet.at(w, h, at)) {
@@ -465,7 +470,11 @@ fn input(
                 _ if hud.did.now("page-down") => Some(Nav::PageDown),
                 _ => None,
             };
-            if let (Some(at), Some(sheet)) = (cursor, hud.pages.sheet(desk)) {
+            let sheet = hud.pages.sheet(desk);
+            if let Some(dot) = sheet.as_ref().zip(aim).and_then(|(sheet, words)| sheet.dot_of(w, h, words)) {
+                (cursor, moved, hud.cursor) = (Some(dot), true, Some(dot));
+            }
+            if let (Some(at), Some(sheet)) = (cursor, sheet) {
                 let click = hud.did.now("click");
                 if let Some((row, column, by_click)) = sheet.click(w, h, at).filter(|_| moved || click) {
                     hud.pages.point(row, column);

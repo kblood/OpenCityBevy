@@ -1021,6 +1021,15 @@ impl Sheet {
         }
     }
 
+    /// The middle of the row with just these words, in lower case, or of the first one that has them, if it is on the screen.
+    pub fn dot_of(&self, w: i32, h: i32, words: &str) -> Option<(i32, i32)> {
+        let named =
+            |just: bool| self.rows.iter().map(|r| r.text.to_lowercase()).position(|t| if just { t == words } else { t.contains(words) });
+        let row = named(true).or_else(|| named(false))?;
+        let p = self.places(w, h);
+        p.rows.get(row.checked_sub(p.first)?).map(|a| (a.x + a.w / 2, a.y + a.h / 2))
+    }
+
     /// The row under a dot, and the column on the controls page.
     pub fn at(&self, w: i32, h: i32, dot: (i32, i32)) -> Option<(usize, Option<usize>)> {
         let p = self.places(w, h);

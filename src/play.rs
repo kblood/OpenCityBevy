@@ -55,6 +55,7 @@
 //!   wrong when that is more than `most` on average; `costs begin` and `costs end name`: what all of them use during the steps in
 //!   between, every system of every crate, into `name.json` beside the pictures
 //! - `choose text`: moves to that row of the open menu and takes it; also on the HUD's own pages (pause, settings, the map's list)
+//! - `click text`: the same with the mouse: puts it on that row, or on the one with just these words, and presses its left button
 //! - `page seconds title`: waits until this page of the HUD's own is open, such as `Paused`, `Settings` or `Map`; `none`: no such page
 //! - `advice seconds title`: waits until the HUD's tip with this title is shown, such as `Swimming`; `none`: no tip is
 //! - `reads seconds text`: waits for these words in the open menu or page (a row as `Text size Large`), the hint line, or a message
@@ -193,7 +194,7 @@ use oc_air::{
     traffic::{Flight as Visit, Point},
 };
 use oc_contract::*;
-use oc_hud::wants::{AtTitle, NewGame};
+use oc_hud::wants::{AtTitle, NewGame, PointAt};
 use oc_missions::{
     drive::{Driver, Feet as Pedals, Pose},
     map::Map,
@@ -1546,7 +1547,7 @@ fn act(
     (mut title, mut hands_off, mut unseen): (ResMut<AtTitle>, ResMut<oc_police::wants::HandsOff>, ResMut<oc_police::wants::Unseen>),
     (mut pace, mut time): (ResMut<Pace>, ResMut<TimeUpdateStrategy>),
     mut laps: (Res<Laps>, Res<Drawing>, Option<ResMut<Timetable>>),
-    mut meter: ResMut<Meter>,
+    (mut meter, mut point): (ResMut<Meter>, ResMut<PointAt>),
 ) {
     let play = &mut *play;
     if play.done {
@@ -2603,6 +2604,31 @@ fn act(
                 }
             }
             if t > 9.0 {
+                play.status(&w, look.wallet.cash);
+                done = Some(false);
+            }
+        }
+        "click" => {
+            let text = line.split_once(' ').map_or("", |x| x.1).to_lowercase();
+            let on = |s: &str| s.to_lowercase().contains(&text);
+            let own = w.menu.owner.is_empty();
+            let there = if own { look.eyes.page.rows.iter().any(|r| on(&r.0)) } else { w.menu.rows.iter().any(|r| on(&r.text)) };
+            if first {
+                play.part = 0.0;
+            }
+            if play.part > 0.0 || t > 0.3 && there {
+                if play.part == 0.0 {
+                    point.0 = Some(text.clone());
+                }
+                play.part += dt;
+            }
+            if (0.3..0.42).contains(&play.part) {
+                hands.buttons.push(MouseButton::Left);
+            }
+            if play.part > 0.6 {
+                point.0 = None;
+                done = Some(true);
+            } else if play.part == 0.0 && t > 9.0 {
                 play.status(&w, look.wallet.cash);
                 done = Some(false);
             }

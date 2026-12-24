@@ -1,0 +1,74 @@
+# The menus with nothing but the mouse: a cash machine, a room that is bought and slept in, the page with the slots, and the pages of
+# the pause menu. Each row is clicked where it is drawn. 1 minute.
+#   node scripts/smoke.mjs --play scripts/play/menus-mouse.txt --limit 200 --out test-results/menus-mouse
+title off
+tap backspace 3
+guard
+weather clear
+hour 14
+cash 700
+
+# ---- the machine at the bank. A click must not fire, nor open the menu again
+place 87 133 0
+wait 1
+walk 87.02 139.5
+face 87.02 1.2 140.4 1
+reads 5 CASH MACHINE
+tap e
+reads 3 stays yours after an arrest
+click pay in $500
+reads 3 $500 in the account
+shot menus-mouse-01-paid-in
+click take out $100
+reads 3 $400 in the account
+click take the card
+until nomenu 3
+wait 0.5
+shot menus-mouse-02-back-in-the-street
+
+# ---- a room: bought, slept in, saved
+place -97 -183 -92
+wait 2
+walk -106.7 -186.3
+turn -90 0.1
+cash 1000
+reads 20 for sale, $600
+tap e
+wait 0.3
+click buy it
+reads 2 for $600?
+shot menus-mouse-03-asks
+click buy it
+reads 3 YOURS
+click rest and save
+reads 3 Slot 1
+click slot 1
+wait 0.3
+shot menus-mouse-04-slot
+state
+# Only a slot that is full asks, and wants this.
+tap enter
+reads 4 Game saved
+tap backspace 2
+wait 1
+
+# ---- the pause menu's own pages
+tap escape
+page 3 paused
+click settings
+page 3 settings
+click picture
+wait 0.3
+shot menus-mouse-05-picture
+click back
+page 3 settings
+click back
+page 3 paused
+click statistics
+page 3 statistics
+shot menus-mouse-06-statistics
+click back
+page 3 paused
+click resume
+page 3 none
+state
