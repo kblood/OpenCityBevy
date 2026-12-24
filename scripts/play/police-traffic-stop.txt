@@ -13,6 +13,9 @@ place 250 260 90
 wait 4
 # With one's own eyes: the player would stand before the people otherwise.
 tap z
+reads 3 WIDE VIEW
+tap z
+reads 3 FIRST PERSON
 case put driving fine complies 260
 case upto 7
 case until talk 40
