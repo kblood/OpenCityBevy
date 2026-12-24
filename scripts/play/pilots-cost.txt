@@ -1,0 +1,32 @@
+# What a pilot in an aircraft costs: the street without one, a helicopter 7 m and 25 m off, and a small plane.
+title off
+wait 2
+tap backspace 3
+guard
+weather clear
+hour 13
+quality 2
+size 2
+place 250 256 270
+wait 8
+frames 6 street still
+place -854 -40 0
+wait 4
+side -82 7
+air-visitor osprey_heli ground
+wait 1
+frames 8 heli-near still
+shot pilots-cost-1-heli
+side -82 25
+air-visitor osprey_heli ground
+wait 1
+frames 8 heli-25 still
+side 82 8
+air-visitor plover_plane ground
+wait 1
+frames 8 plane-near still
+shot pilots-cost-2-plane
+side off
+air-visitor off
+wait 1
+frames 6 airfield-empty still
