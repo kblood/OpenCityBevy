@@ -138,7 +138,7 @@ impl Course {
     }
     /// In the car, and no officer on foot has anything to do with it.
     pub fn rides(&self) -> bool {
-        matches!(self.stage, Stage::Rides | Stage::Loose)
+        self.stage == Stage::Rides
     }
 }
 
@@ -171,6 +171,13 @@ impl Police {
 /// On somebody whom the police took over.
 #[derive(Component)]
 pub struct Prisoner;
+
+/// A former prisoner still waiting for a safe way out of the lost police car.
+#[derive(Component)]
+pub(super) struct LeavingCar {
+    car: Entity,
+    next: f64,
+}
 
 /// Now and then a patrol sees somebody cross at red or drive badly.
 pub fn rounds(
@@ -348,9 +355,10 @@ enum End {
     Gone,
     /// They are with the medics.
     Hospital,
+    LeavesCar(Entity),
 }
 
-pub fn step(
+pub(super) fn step(
     mut commands: Commands,
     clock: Res<Clock>,
     town: Res<Town>,
@@ -364,7 +372,7 @@ pub fn step(
     mut units: Query<(&mut Unit, &Vehicle)>,
     mut cops: Cops,
     mut people: People,
-    strays: Query<(Entity, &Body, &Owner, Has<Dead>, Option<&Seated>), (With<Prisoner>, Without<Cop>)>,
+    mut strays: Query<(Entity, &Body, &Owner, Has<Dead>, Option<&Seated>, Option<&mut LeavingCar>), (With<Prisoner>, Without<Cop>)>,
 ) {
     let p = &mut *police;
     let Some(mark) = p.mark.clone() else { return };
@@ -374,7 +382,7 @@ pub fn step(
     let unseen = |at: Vec2, far: f32| at.distance(here) > far && !force::in_picture(eye, forward, at, 240.0);
 
     // Whoever is no longer in any case is let go, and the dead are taken away.
-    for (who, body, owner, dead, seated) in &strays {
+    for (who, body, owner, dead, seated, leaving) in &mut strays {
         if p.cases.iter().any(|c| c.who == who && !dead) {
             continue;
         }
@@ -382,9 +390,14 @@ pub fn step(
             if owner.0 == POLICE && unseen(flat(body.at), GONE) {
                 commands.entity(who).try_despawn();
             }
+        } else if let Some(mut leaving) = leaving.filter(|l| seated.is_some_and(|s| s.car == l.car)) {
+            if dt > 0.0 && now >= leaving.next {
+                leaving.next = now + 2.0;
+                out.get_out.write(GetOut { who, dive: false });
+            }
         } else if seated.is_none() {
             release.write(Release { entity: who, to: PEOPLE });
-            commands.entity(who).try_remove::<Prisoner>();
+            commands.entity(who).try_remove::<(Prisoner, LeavingCar)>();
         }
     }
     if dt <= 0.0 {
@@ -745,16 +758,8 @@ pub fn step(
                         } else {
                             end = Some(End::Flees);
                         }
-                    } else if !hauled {
-                        next = Some(Stage::Loose);
-                    }
-                }
-                Stage::Loose => {
-                    if seated.is_none() {
-                        end = Some(End::Flees);
-                    } else if now >= c.ask_at {
-                        c.ask_at = now + 2.0;
-                        out.get_out.write(GetOut { who, dive: false });
+                    } else if !hauled && let Some(car) = seated {
+                        end = Some(End::LeavesCar(car));
                     }
                 }
             }
@@ -775,6 +780,9 @@ pub fn step(
                 }
                 End::Hospital => {
                     commands.entity(who).try_remove::<Prisoner>();
+                }
+                End::LeavesCar(car) => {
+                    commands.entity(who).try_insert((Prisoner, LeavingCar { car, next: now }));
                 }
                 End::WalksOn | End::Flees if ours => {
                     release.write(Release { entity: who, to: PEOPLE });

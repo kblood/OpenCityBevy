@@ -302,6 +302,40 @@ fn a_thief_who_runs_is_caught_once_or_lost() {
 }
 
 #[test]
+fn losing_the_police_car_closes_the_case_while_the_prisoner_waits_for_an_exit() {
+    #[derive(Resource, Default)]
+    struct Doors {
+        blocked: bool,
+        attempts: usize,
+    }
+
+    let (mut g, car) = patrol(Answer::Complies, Outcome::Arrest, None);
+    let who = criminal(&mut g, CrimeKind::Robbery);
+    Seen::default().until(&mut g, who, Some(Stage::Rides), 130.0);
+    g.app.insert_resource(Doors { blocked: true, attempts: 0 });
+    g.app.add_systems(
+        Update,
+        (move |mut doors: ResMut<Doors>, mut exits: ResMut<Messages<GetOut>>| {
+            if doors.blocked {
+                doors.attempts += exits.drain().filter(|exit| exit.who == who).count();
+            }
+        })
+        .after(Phase::Think)
+        .before(Phase::Move),
+    );
+    g.app.world_mut().entity_mut(car).insert(Owner("core"));
+    g.run(5.0);
+    assert!(g.police().cases.iter().all(|c| c.who != who));
+    assert!(g.app.world().get::<Seated>(who).is_some());
+    assert!(g.app.world().resource::<Doors>().attempts >= 2);
+
+    g.app.world_mut().resource_mut::<Doors>().blocked = false;
+    g.run(3.0);
+    assert!(g.app.world().get::<Seated>(who).is_none());
+    assert_eq!(owner(&g, who), "people");
+}
+
+#[test]
 fn without_a_free_seat_or_with_a_wreck_another_car_comes() {
     for wreck in [false, true] {
         let (mut g, unit) = patrol(Answer::Complies, Outcome::Arrest, None);
