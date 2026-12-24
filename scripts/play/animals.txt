@@ -27,6 +27,11 @@ animal dog 4
 wait 1
 animal dog
 shot 04-dog
+# A cat: back from the quay, as after a leap the strays of a street are there at once. A garden wall and a quiet corner are near
+place 606 60 90
+wait 1
+place 250 336 0
+wait 2
 animal cat 4
 wait 1
 animal cat
