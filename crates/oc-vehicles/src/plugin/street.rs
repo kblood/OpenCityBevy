@@ -143,7 +143,14 @@ pub(super) fn smash(
     if seated.is_none() {
         let half = Vec2::splat(0.28);
         let plan: Plan = (flat(hero.at), Vec2::X, Vec2::Y, half);
-        let mover = Mover { plan, velocity: flat(hero.velocity), mass: PERSON, person: true, pushing: Vec2::ZERO };
+        let mover = Mover {
+            plan,
+            height: [hero.at.y, hero.at.y + 2.0 * hero.half.y],
+            velocity: flat(hero.velocity),
+            mass: PERSON,
+            person: true,
+            pushing: Vec2::ZERO,
+        };
         for hit in things.street.hits(&mover, clock.dt) {
             things.hide(hit.prop, &mut solids);
             things.street.smash(hit.prop, hit.way, hit.speed);

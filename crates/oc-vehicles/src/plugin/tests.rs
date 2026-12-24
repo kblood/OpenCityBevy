@@ -201,6 +201,16 @@ fn a_car_takes_the_lamp_down_and_a_repair_makes_it_whole() {
     assert!(damage.dents.is_empty() && damage.version > 0 && app.world().get::<Vehicle>(id).unwrap().shape == 1.0);
 }
 
+#[test]
+fn a_car_above_a_lamp_passes_without_hitting_it() {
+    let (mut app, player) = game();
+    let id = car(&mut app, "core", Vec3::new(0.0, 8.0, 20.0), Vec3::Z * 14.0, Some(player));
+    run(&mut app, 1.0);
+    let heard = app.world().resource::<Heard>();
+    assert!(heard.solids.is_empty(), "{:?}", heard.solids);
+    assert!(heard.shoves.iter().all(|s| s.who != id));
+}
+
 #[derive(Resource, Default)]
 struct Gone(Vec<Entity>);
 

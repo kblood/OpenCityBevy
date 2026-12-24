@@ -386,6 +386,18 @@ fn a_loaded_game_begins_with_people_at_once() {
 }
 
 #[test]
+fn loading_after_the_market_closes_takes_its_marks_off_the_map() {
+    let mut g = Game::new(Vec2::new(79.0, 110.0), 5, 10.0);
+    g.run(1.0);
+    let world = g.app.world_mut();
+    assert!(world.resource::<Blips>().0.contains_key("citylife/market"));
+    world.resource_mut::<Clock>().hour = 16.0;
+    world.write_message(Restored);
+    g.run(DT);
+    assert!(!g.app.world().resource::<Blips>().0.contains_key("citylife/market"));
+}
+
+#[test]
 fn a_fight_drives_off_only_those_beside_it() {
     let mut g = Game::new(Vec2::new(636.0, -230.0), 0, 12.0);
     g.run(3.0);
