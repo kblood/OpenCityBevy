@@ -853,12 +853,10 @@ fn grab(p: &mut Police, me: Entity, t: &Target, out: &mut Out, cop: &mut Cop, no
             cop.ask_at = now + 1.2;
             out.get_out.write(GetOut { who: t.who, dive: false });
         }
-    } else if p.mark.as_ref().is_some_and(|m| m.who == t.who) {
-        if p.arrest.is_none() && now >= p.no_grab_until {
-            p.arrest = Some(Arrest { by: me, struggle: Struggle::default() });
-            out.shout("Hands behind your back!");
-            out.voice(me, Cue::Arrest);
-        }
+    } else if p.mark.as_ref().is_some_and(|m| m.who == t.who) && p.arrest.is_none() && now >= p.no_grab_until {
+        p.arrest = Some(Arrest { by: me, struggle: Struggle::default() });
+        out.shout("Hands behind your back!");
+        out.voice(me, Cue::Arrest);
     }
 }
 

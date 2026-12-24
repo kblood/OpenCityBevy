@@ -157,10 +157,6 @@ impl Police {
     pub(super) fn contact(&self, who: Entity) -> bool {
         self.cases.iter().filter_map(|c| c.course.as_ref()).any(|c| !c.rides() && c.contact == who)
     }
-    /// Officers deal with this person already, and leave their car where it is.
-    pub(super) fn course(&self, who: Entity) -> Option<&Course> {
-        self.cases.iter().find(|c| c.who == who)?.course.as_ref()
-    }
 }
 
 /// On somebody whom the police took over.
@@ -828,10 +824,10 @@ fn moves(
     let (now, t, at) = (g.now, g.now - c.since, flat(spot));
     let armed = deed.armed() && c.outcome == Outcome::Arrest;
     let kneeling = armed && (c.stage == Stage::Yield || c.stage == Stage::Cuffs && t < 1.0);
-    let kneels = if kneeling { Some(who) } else { Some(c.contact).filter(|_| c.stage == Stage::Aid && c.there) };
+    let kneels = if kneeling { Some(who) } else { (c.stage == Stage::Aid && c.there).then_some(c.contact) };
     sign::<Kneels>(commands, &mut c.kneels, kneels);
-    sign::<Leads>(commands, &mut c.leads, Some(c.contact).filter(|_| c.stage == Stage::Led && c.there));
-    sign::<Writes>(commands, &mut c.writes, Some(c.contact).filter(|_| c.stage == Stage::Write));
+    sign::<Leads>(commands, &mut c.leads, (c.stage == Stage::Led && c.there).then_some(c.contact));
+    sign::<Writes>(commands, &mut c.writes, (c.stage == Stage::Write).then_some(c.contact));
     let Some(body) = cops.get(c.contact).ok().map(|x| *x.0) else { return };
     let by = flat(body.at);
     let far = by.distance(at);
@@ -871,7 +867,7 @@ fn moves(
         return;
     }
     *walk = Walk::default();
-    let look = Some(yaw_of(by - at)).filter(|_| far > 0.3);
+    let look = (far > 0.3).then_some(yaw_of(by - at));
     let cuffed = c.stage.custody() || c.stage == Stage::Cuffs && t > 1.6;
     if let Some(to) = fire(body).filter(|_| c.stage != Stage::Fight) {
         walk.way = c.walker.way(g.solids, g.cars, body.at, to, now, g.dt, plans);

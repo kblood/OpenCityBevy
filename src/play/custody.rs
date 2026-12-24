@@ -124,7 +124,7 @@ impl Desk<'_, '_> {
                 let body = Body { at, half: Vec3::new(0.3, 0.9, long), ..default() };
                 let place = watch::place_near(&w.game.solids, &body, number(2, 7.0));
                 if let Some((p, yaw)) = place {
-                    send.teleport.write(Teleport { who: w.me.id, at: p, yaw });
+                    send.teleport.write(Teleport { who: w.me.id, at: Vec3::new(p.x, at.y + 0.3, p.y), yaw });
                     return Some(true);
                 }
                 (t > 3.0).then_some(false)
