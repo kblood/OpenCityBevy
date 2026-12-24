@@ -67,6 +67,7 @@ impl Plugin for RescuePlugin {
             .add_message::<wants::StepAside>()
             .add_message::<wants::Fetches>()
             .add_message::<wants::News>()
+            .add_message::<wants::Cared>()
             .add_systems(
                 Update,
                 (
