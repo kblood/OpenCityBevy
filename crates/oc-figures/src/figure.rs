@@ -746,7 +746,8 @@ impl Figure {
             _ if n.water.is_some() || load.is_some() => "",
             Doing::CallPhone => "phone",
             _ if n.gun.is_some() && !n.wields.is_empty() => n.wields,
-            Doing::HandsUp | Doing::Cuffed | Doing::Cower | Doing::Talk | Doing::Sit | Doing::GetIn | Doing::GetOut | Doing::Limp => "",
+            Doing::HandsUp | Doing::Kneel | Doing::Cuffed | Doing::Cower | Doing::Talk => "",
+            Doing::Sit | Doing::GetIn | Doing::GetOut | Doing::Limp => "",
             Doing::Film { .. } | Doing::Umbrella(_) | Doing::Guitar | Doing::Eat { .. } | Doing::Jog => "",
             _ if n.seat.is_some() && n.gun.is_none() => "",
             Doing::Aim(_) | Doing::Fire(_) | Doing::Reload if n.wields.is_empty() => "pistol",
@@ -799,6 +800,7 @@ impl Figure {
             Doing::Flinch => "stagger",
             Doing::Cower => "cower",
             Doing::HandsUp => "hands-up",
+            Doing::Kneel => "kneel-up",
             Doing::Cuffed => "cuffed",
             Doing::Talk => "talk",
             Doing::CallPhone => "phone",
@@ -861,7 +863,7 @@ impl Figure {
         let two = matches!(self.hold(), Some(Hold::Long | Hold::Bat));
         let round = |fists: bool| matches!(load, Some(Load::Thing(h)) if h.fists == fists);
         let flat = matches!(load, Some(Load::Box(_))) || round(false) || self.rising.is_some() || n.water.is_some();
-        let open = flat || matches!(n.doing, Doing::HandsUp | Doing::Cower | Doing::Talk);
+        let open = flat || matches!(n.doing, Doing::HandsUp | Doing::Kneel | Doing::Cower | Doing::Talk);
         for (i, g) in self.grip.iter_mut().enumerate() {
             let grips = n.seat.is_some_and(|s| s.hands.is_some()) || matches!(load, Some(Load::Body { .. })) || round(true);
             let closed = fist || grips || busy.grips(i) || if i == self.armed { holds } else { two || holds && n.doing.aim().is_some() };

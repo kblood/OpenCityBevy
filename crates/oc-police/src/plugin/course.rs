@@ -289,10 +289,14 @@ fn sign<T: Component + Default>(commands: &mut Commands, had: &mut Option<Entity
     if *had == has {
         return;
     }
-    if let Some(mut e) = had.and_then(|e| commands.get_entity(e).ok()) {
+    if let Some(e) = *had
+        && let Ok(mut e) = commands.get_entity(e)
+    {
         e.try_remove::<T>();
     }
-    if let Some(mut e) = has.and_then(|e| commands.get_entity(e).ok()) {
+    if let Some(e) = has
+        && let Ok(mut e) = commands.get_entity(e)
+    {
         e.try_insert(T::default());
     }
     *had = has;

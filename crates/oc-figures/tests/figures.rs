@@ -442,7 +442,7 @@ fn a_jump_lifts_the_feet_and_the_knees_take_the_landing() {
 
 // ---- acts ---------------------------------------------------------------------------------------------------------------
 
-const ALL_ACTS: [Doing; 35] = [
+const ALL_ACTS: [Doing; 36] = [
     Doing::Aim(0.0),
     Doing::Fire(0.3),
     Doing::Reload,
@@ -478,6 +478,7 @@ const ALL_ACTS: [Doing; 35] = [
     Doing::Eat { table: true },
     Doing::Umbrella(1),
     Doing::Jog,
+    Doing::Kneel,
 ];
 
 /// Every act after every other kind of act, with all sorts of things in hand: always whole numbers, never a leap.

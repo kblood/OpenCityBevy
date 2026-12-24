@@ -22,6 +22,8 @@ pub enum Doing {
     Flinch,
     Cower,
     HandsUp,
+    /// On both knees with the hands up.
+    Kneel,
     Cuffed,
     Talk,
     CallPhone,

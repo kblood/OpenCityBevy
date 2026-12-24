@@ -52,6 +52,11 @@ pub struct StrollOn {
     pub who: Entity,
 }
 
+/// On a mugger whom another system has taken over: so much of what they carry was the player's. **Core** gives it back when the police
+/// arrest them.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct StolenCash(pub i64);
+
 /// Something is or will be pulled tight between these two points: whoever of the crowd is there steps aside, as before a car that
 /// blows its horn. About once a second is often enough. Anybody may write it, **this crate answers it**.
 #[derive(Message, Clone, Copy, Debug)]

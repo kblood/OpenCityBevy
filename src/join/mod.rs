@@ -19,6 +19,7 @@ pub mod chart;
 pub mod chat;
 pub mod citylife;
 pub mod copter;
+pub mod custody;
 pub mod cycling;
 pub mod den;
 pub mod encounters;
@@ -91,6 +92,7 @@ impl Plugin for JoinPlugin {
         app.add_plugins(sealife::SealifeJoin);
         app.add_plugins(plenty::PlentyJoin);
         app.add_plugins(winter::WinterJoin);
+        app.add_plugins(custody::CustodyJoin);
         app.add_plugins(turf::TurfJoin);
         app.add_plugins((fuel::FuelJoin, cash::CashJoin));
         app.add_plugins((water::WaterJoin, army::ArmyJoin, bay::BayJoin))

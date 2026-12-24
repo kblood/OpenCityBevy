@@ -1,6 +1,6 @@
 //! Draws the figures to PNG on the CPU, in the light of the game's midday, to judge shapes and poses without a window.
 //!
-//! `cargo run -p oc-figures --example sheet -- <picture> <out.png>`, where `<picture>` is one of `looks`, `close`, `acts`, `fights`, `walk`,
+//! `cargo run -p oc-figures --example sheet -- <picture> <out.png>`, where `<picture>` is one of `looks`, `close`, `acts`, `custody`, `fights`, `walk`,
 //! `stairs`, `falls`, `rise`, `props`, `rides`, `driveby`, `water`, `boats`, `slopes`, `uniforms`, `pastimes`, `street`, `pavement`, `wardrobe`, `faces`, `eyes`,
 //! `cockpit`; or
 //! `bench` for the time 150 people take. `boats` puts them in the models of `assets/boats`, or of another folder named last, as
@@ -13,7 +13,7 @@ use oc_figures::{
     acts::Doing,
     body::near,
     eyes::{self, EYE},
-    figure::{Carries, Figure, Load, Now, Own, Perch, Seat, WHEEL, WHEEL_LEANS, Wheel},
+    figure::{Carries, Figure, Holds, Load, Now, Own, Perch, Seat, WHEEL, WHEEL_LEANS, Wheel},
     looks::{Cut, FieldDress, Hat, HatShape, Kind, Legs, Looks, Top},
     mirror::{View, picture},
     more::{Beard, Feet, Frames, Mask, More, Tattoo},
@@ -430,6 +430,40 @@ fn strips(rows: &[(Doing, &'static str)], moments: &[f32], turn: f32, target: Op
                 other.figure.draw(true, &mut b);
             }
             g.put(column, row, &b, Vec3::new(0.0, 0.86, 0.15), 4.3, turn);
+        }
+    }
+    g.picture
+}
+
+/// What the police do with somebody else than the player: on the knees, the cuffs, a hand on the arm on the way to the car, and a slip.
+fn custody() -> Picture {
+    let mut g = Grid::new(8, 4, (170, 215));
+    let flat = World::default();
+    for row in 0..4 {
+        let (mut cop, mut them) = (Actor::new(Kind::Officer, 5), Actor::new(if row < 2 { Kind::Criminal } else { Kind::Civilian }, 7));
+        let places = [(Vec3::Z * 1.3, PI), (Vec3::Z * -0.75, 0.0), (Vec3::new(-0.6, 0.0, -0.2), 0.0), (Vec3::Z * 1.1, PI)];
+        (cop.at, cop.yaw) = places[row];
+        [&mut cop, &mut them].into_iter().for_each(|a| a.play(0.5, &flat));
+        match row {
+            0 => them.doing = Doing::Kneel,
+            1 => (cop.doing, them.doing) = (Doing::Talk, Doing::Cuffed),
+            2 => {
+                them.doing = Doing::Cuffed;
+                // The same as `src/join/custody.rs`.
+                let hands = [Vec3::new(0.38, 1.12, 0.17), Vec3::new(-0.27, 0.90, 0.08)];
+                cop.load = Some(Load::Thing(Holds { hands, fists: true, bent: false }));
+                (cop.velocity, them.velocity) = (Vec3::Z * 1.35, Vec3::Z * 1.35);
+            }
+            _ => {
+                cop.doing = Doing::Talk;
+                cop.load = Some(Load::Box(Carries { size: Vec3::new(0.15, 0.02, 0.21), colour: 0xe9e6dc }));
+            }
+        }
+        for column in 0..8 {
+            [&mut cop, &mut them].into_iter().for_each(|a| a.play(0.2, &flat));
+            let mut b = cop.batch();
+            them.figure.draw(true, &mut b);
+            g.put(column, row, &b, them.at + Vec3::new(0.0, 0.9, 0.2), 5.2, if column % 2 == 0 { 0.8 } else { 2.4 });
         }
     }
     g.picture
@@ -1527,6 +1561,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 (Doing::Reload, "kestrel"),
                 (Doing::Cower, ""),
                 (Doing::HandsUp, ""),
+                (Doing::Kneel, ""),
                 (Doing::Cuffed, ""),
                 (Doing::Talk, ""),
                 (Doing::CallPhone, ""),
@@ -1558,6 +1593,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             1.2,
             Some(Vec3::new(0.1, 0.0, 1.0)),
         ),
+        "custody" => custody(),
         "walk" => walk(),
         "stairs" => stairs(),
         "falls" => falls(false),
