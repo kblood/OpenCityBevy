@@ -131,6 +131,21 @@ fn nobody_throws_when_the_game_begins() {
 }
 
 #[test]
+fn an_arrest_stops_pickups_from_the_first_frame() {
+    use crate::{pickups::Loot, wants::Pickup};
+
+    let mut s = Street::new(vec![]);
+    let pocket = |cash| (Pickup { loot: Loot::Cash(cash), until: None }, Transform::IDENTITY);
+    s.app.world_mut().spawn(pocket(10));
+    assert_eq!(s.watch(0.02, |p: &Pay| p.amount), [10]);
+
+    let cash = s.app.world_mut().spawn(pocket(20)).id();
+    s.send(Cuffed { who: s.player });
+    assert!(s.watch(0.1, |p: &Pay| p.amount).is_empty());
+    assert!(s.app.world().get::<Pickup>(cash).is_some());
+}
+
+#[test]
 fn an_officer_holds_fire_behind_a_wall_and_then_hits() {
     let wall = Obb::new(Vec3::new(0.0, 2.0, 5.0), Vec3::new(4.0, 4.0, 0.3), 0.0, 0.0, Kind::Solid);
     for (boxes, hurt) in [(vec![wall], false), (vec![], true)] {
