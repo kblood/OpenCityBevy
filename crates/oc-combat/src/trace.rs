@@ -368,7 +368,7 @@ mod tests {
             scene.shoot(&[], Vec3::new(0.0, y, z), Vec3::X, 60.0).what
         };
         assert_eq!(shot(Pose::Kneeling, 1.47, 0.2), Struck::Person(7, Part::Head));
-        assert_eq!(shot(Pose::Kneeling, 1.0, 0.0), Struck::Person(7, Part::Chest));
+        assert_eq!(shot(Pose::Kneeling, 0.92, 0.0), Struck::Person(7, Part::Chest));
         assert_eq!((shot(Pose::Standing, 1.47, 0.2), shot(Pose::Kneeling, 1.75, 0.0)), (Struck::Nothing, Struck::Nothing));
     }
 
