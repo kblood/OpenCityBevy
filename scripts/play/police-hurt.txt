@@ -1,0 +1,31 @@
+# A thief in handcuffs with less than half their health: an ambulance comes, medics patch them up, and they go in the police car.
+# Look at: 1 down on one knee, the officers beside them; 2 medics at work, the officers a few steps back; 3 a hand on the arm; 4 in the back
+# seat.
+#   node scripts/smoke.mjs --play scripts/play/police-hurt.txt --limit 300 --out test-results/police-hurt
+title off
+wait 2
+tap backspace 3
+guard
+weather clear
+hour 13
+cash 500
+place 250 260 90
+wait 4
+case put theft arrest complies 80
+case upto 9
+case until cuffs 40
+case hurt 0.4
+case until medics 15
+case look 3
+shot police-hurt-1-waits
+case until treated 92
+case look 2
+shot police-hurt-2-medics
+case until led 45
+case look 1.5
+shot police-hurt-3-led
+case until rides 60
+case look 2
+shot police-hurt-4-in-the-car
+police 1
+state

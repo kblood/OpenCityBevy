@@ -120,6 +120,19 @@ impl Desk<'_, '_> {
                 }
                 over.then_some(false)
             }
+            // So much of their full health is left, as after a fight.
+            "hurt" => {
+                let share = number(2, 0.4);
+                if let Some(mut them) = case.and_then(|c| self.commands.get_entity(c.who).ok()) {
+                    them.queue_silenced(move |mut e: EntityWorldMut| {
+                        if let Some(mut health) = e.get_mut::<Health>() {
+                            health.now = health.full * share;
+                        }
+                    });
+                    return Some(true);
+                }
+                Some(false)
+            }
             // Set down some metres from them, with a clear view.
             "upto" => {
                 let Some((at, long)) = spot else { return (t > 3.0).then_some(false) };

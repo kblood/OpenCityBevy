@@ -170,6 +170,8 @@ play/police-fine.txt 300
 play/police-traffic-stop.txt 300
 play/police-mugger.txt 300
 play/police-car-thief.txt 300
+play/police-hurt.txt 300
+play/police-badly-hurt.txt 300
 play/street-groups.txt 240
 play/bicycle.txt 300
 play/mission-replay.txt 300
