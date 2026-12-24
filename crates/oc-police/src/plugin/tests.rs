@@ -3,6 +3,7 @@
 mod hide;
 mod stops;
 mod tactics;
+mod talk;
 
 use super::*;
 use crate::{

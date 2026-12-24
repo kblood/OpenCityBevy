@@ -11,6 +11,7 @@ mod know;
 mod officers;
 mod stops;
 mod tactics;
+mod talk;
 #[cfg(test)]
 mod tests;
 mod units;
@@ -92,7 +93,7 @@ impl Plugin for PolicePlugin {
                 (
                     think.chain().in_set(Phase::Think),
                     units::roll.in_set(Phase::Move),
-                    (know::hear, air::hits, officers::pose).chain().in_set(Phase::React),
+                    (know::hear, air::hits, officers::pose, talk::talk).chain().in_set(Phase::React),
                     (extras::blips, know::tell).in_set(Phase::Show),
                 )
                     .run_if(resource_exists::<Town>),
@@ -226,6 +227,7 @@ struct Police {
     hands_off: bool,
     /// The player was just dead or in cuffs: nobody shouts at them or offers anything.
     quiet_until: f64,
+    talk: talk::Talk,
     honks: know::Honks,
     cases: Vec<Case>,
     tips: Vec<Tip>,
@@ -290,6 +292,7 @@ impl Default for Police {
             no_grab_until: 0.0,
             hands_off: false,
             quiet_until: 0.0,
+            talk: talk::Talk::default(),
             honks: know::Honks::default(),
             cases: vec![],
             tips: vec![],
