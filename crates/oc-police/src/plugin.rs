@@ -78,6 +78,7 @@ impl Plugin for PolicePlugin {
             .init_resource::<wants::Unseen>()
             .init_resource::<wants::StopLines>()
             .init_resource::<wants::Rehearsal>()
+            .init_resource::<wants::Cases>()
             .add_message::<wants::WalkOn>()
             .add_message::<wants::HoldCar>()
             .add_message::<Utter>()

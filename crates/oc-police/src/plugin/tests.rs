@@ -1,5 +1,6 @@
 //! The whole plugin in a made-up city of one block, with a small stand-in for core.
 
+mod custody;
 mod hide;
 mod stops;
 mod tactics;
@@ -8,6 +9,7 @@ mod talk;
 use super::*;
 use crate::{
     SEA,
+    course::{Answer, Outcome},
     roads::tests::block,
     wants::{AirCall, Arrested, ClearStars, Cuffed, Helicopter, Learned, Report, ReportStopped, SendAir, SetStars, SpikeStrip, Spotted},
 };
@@ -807,6 +809,7 @@ fn what_soldiers_see_the_police_know_and_only_then() {
 #[test]
 fn a_patrol_arrests_a_criminal_it_sees() {
     let mut g = Game::new(vec![]);
+    g.app.insert_resource(wants::Rehearsal { answer: Some(Answer::Complies), outcome: Some(Outcome::Arrest), ..Default::default() });
     g.app.world_mut().resource_mut::<Police>().next_patrol = 0.0;
     g.run(3.0);
     assert_eq!(g.count::<Unit>(), 1);
@@ -822,14 +825,15 @@ fn a_patrol_arrests_a_criminal_it_sees() {
         g.app.world_mut().resource_mut::<Police>().cases.iter_mut().for_each(|c| c.seen_at = now);
     }
     assert_eq!((g.arrested, g.stars()), (1, 0));
-    let thief = g.app.world().entity(thief);
-    assert_eq!((thief.get::<Owner>().unwrap().0, *thief.get::<Act>().unwrap()), (POLICE, Act::Cuffed));
+    // In hand, or on the way to the station.
+    assert_eq!(g.app.world().get::<Owner>(thief).unwrap().0, POLICE);
 }
 
 /// Everybody who saw it calls, and the last of them once it is all over.
 #[test]
 fn late_calls_about_somebody_in_custody_bring_nobody_back() {
     let mut g = Game::new(vec![]);
+    g.app.insert_resource(wants::Rehearsal { answer: Some(Answer::Complies), outcome: Some(Outcome::Arrest), ..Default::default() });
     g.police().next_patrol = 0.0;
     g.run(3.0);
     g.police().next_patrol = f64::INFINITY;
@@ -847,7 +851,7 @@ fn late_calls_about_somebody_in_custody_bring_nobody_back() {
     assert_eq!(g.arrested, 1);
     for _ in 0..30 {
         g.run(1.0);
-        assert!(g.police().cases.is_empty(), "a second case about somebody in cuffs");
+        assert!(g.police().cases.iter().all(|c| c.course.is_some()), "a second case about somebody in cuffs");
     }
     assert_eq!(g.arrested, 1);
 }

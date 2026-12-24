@@ -2,7 +2,7 @@
 
 use crate::shapes;
 pub use crate::{
-    course::{Answer, Deed, Outcome},
+    course::{Answer, Deed, Outcome, Stage},
     hide::House,
     likeness::Clothes,
     stops::Fault,
@@ -134,6 +134,18 @@ pub struct Rehearsal {
     pub outcome: Option<Outcome>,
     pub caught: Option<bool>,
     pub check: Option<Deed>,
+}
+
+/// Whom officers have in hand at this moment, but for the player, and how far each case has come. Written here, for whoever wants to
+/// know; **the play scripts** wait for a stage of it.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct Cases(pub Vec<InHand>);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InHand {
+    pub who: Entity,
+    /// The officer who talks to them.
+    pub by: Entity,
+    pub stage: Stage,
 }
 
 /// The police have just learned of something the player did, by a call or from an officer: of the act that began then, by

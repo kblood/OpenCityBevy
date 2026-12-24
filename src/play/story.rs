@@ -807,7 +807,7 @@ impl Told {
 }
 
 /// A free place on the pavement some steps from somebody there, with nothing solid between.
-fn place_near(w: &World, them: Vec3) -> Option<Vec2> {
+pub(super) fn place_near(w: &World, them: Vec3) -> Option<Vec2> {
     (0..32).find_map(|i| {
         let (far, way) = (if i < 16 { 14.0 } else { 10.0 }, i as f32 * std::f32::consts::TAU / 16.0);
         let at = flat(them) + Vec2::new(way.sin(), way.cos()) * far;

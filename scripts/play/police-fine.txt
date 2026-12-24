@@ -1,0 +1,25 @@
+# The police stop a passer-by who crossed at red: one officer talks, the other stands by, then the slip, and all go their way.
+# Look at: 1 two officers and no more, one of them a few steps off; 2 the pad in the officer's hands; 3 the person walks on.
+#   node scripts/smoke.mjs --play scripts/play/police-fine.txt --limit 300 --out test-results/police-fine
+title off
+wait 2
+tap backspace 3
+guard
+weather clear
+hour 11
+cash 500
+place 250 260 90
+wait 4
+case put small fine argues 110
+case upto 6
+case until talk 40
+shot police-fine-1-talk
+case until write 20
+case look 2
+shot police-fine-2-slip
+case over 30
+wait 4
+shot police-fine-3-walks-on
+wait 15
+police 1
+state

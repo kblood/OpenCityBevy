@@ -7,7 +7,7 @@ use crate::{
     course::{Answer, CAUGHT, Deed, Outcome, Stage, answer, custody_words, excuse, outcome, reason, verdict},
     flat, force, nav, officer, right,
     roads::Path,
-    wants::{Arrested, HoldCar, Kneels, Leads, Rehearsal, WalkOn, Writes},
+    wants::{Arrested, Cases, HoldCar, InHand, Kneels, Leads, Rehearsal, WalkOn, Writes},
     yaw_of,
 };
 use bevy::prelude::*;
@@ -333,6 +333,7 @@ pub fn step(
     view: Option<Res<View>>,
     rehearsal: Res<Rehearsal>,
     mut police: ResMut<Police>,
+    mut told: ResMut<Cases>,
     mut out: Out,
     mut release: MessageWriter<Release>,
     mut units: Query<(&mut Unit, &Vehicle)>,
@@ -361,7 +362,11 @@ pub fn step(
             commands.entity(who).try_remove::<Prisoner>();
         }
     }
-    if p.cases.is_empty() || dt <= 0.0 {
+    if dt <= 0.0 {
+        return;
+    }
+    told.0.clear();
+    if p.cases.is_empty() {
         return;
     }
 
@@ -718,6 +723,7 @@ pub fn step(
             c.go_on(stage, now);
         }
         moves(&mut commands, p, &g, &mut plans, &units, &mut cops, &mut people, &mut release, c, deed, who, (spot, yaw), seated);
+        told.0.push(InHand { who, by: c.contact, stage: c.stage });
         p.cases.push(case);
     }
 }
