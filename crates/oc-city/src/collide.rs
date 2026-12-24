@@ -145,34 +145,33 @@ pub struct Shore {
     pub wheels: fn(Vec2, f32) -> Vec2,
 }
 
-/// Where on the map there are loose boxes at all, in squares of 16 m, a bit for each and eight words for a row: nearly every question
+/// Where on the map there are loose boxes at all, in squares of 16 m, a bit for each and four words for a row: nearly every question
 /// is asked where there is none, and then nobody goes through them all. What lies outside the map counts for its rim.
 #[derive(Clone, Default)]
-struct Loose(Vec<[u32; 8]>);
+struct Loose(Vec<[u64; 4]>);
 impl Loose {
-    /// The rows that a rectangle touches, and the words of each with its bits in them. Words of 32 bits, as some processors have
-    /// to put longer ones together.
-    fn span(min: Vec2, max: Vec2) -> (std::ops::RangeInclusive<usize>, impl Iterator<Item = (usize, u32)> + Clone) {
-        let square = |v: f32| ((v + 2048.0) * (1.0 / 16.0)).clamp(0.0, 255.0) as usize;
+    /// The rows that a rectangle touches, and its bits in each of them.
+    fn span(min: Vec2, max: Vec2) -> (std::ops::RangeInclusive<usize>, [u64; 4]) {
+        let square = |v: f32| ((v + 2048.0) / 16.0).clamp(0.0, 255.0) as usize;
         let (from, to) = (square(min.x), square(max.x));
-        let words = (from / 32..=to / 32).map(move |n| {
-            let low = if n == from / 32 { u32::MAX << (from % 32) } else { u32::MAX };
-            (n, if n == to / 32 { low & u32::MAX >> (31 - to % 32) } else { low })
-        });
-        (square(min.y)..=square(max.y), words)
+        let mut bits = [0; 4];
+        for (n, word) in bits.iter_mut().enumerate().take(to / 64 + 1).skip(from / 64) {
+            *word = u64::MAX << from.saturating_sub(n * 64) & u64::MAX >> (63 - (to - n * 64).min(63));
+        }
+        (square(min.y)..=square(max.y), bits)
     }
     fn mark(&mut self, b: &Obb) {
-        let (rows, words) = Loose::span(Vec2::new(b.min.x, b.min.z), Vec2::new(b.max.x, b.max.z));
-        self.0.resize(256, [0; 8]);
-        self.0[rows].iter_mut().for_each(|row| words.clone().for_each(|(n, bits)| row[n] |= bits));
+        let (rows, bits) = Loose::span(Vec2::new(b.min.x, b.min.z), Vec2::new(b.max.x, b.max.z));
+        self.0.resize(256, [0; 4]);
+        self.0[rows].iter_mut().for_each(|row| row.iter_mut().zip(bits).for_each(|(word, bits)| *word |= bits));
     }
     fn any(&self, min: Vec2, max: Vec2) -> bool {
         if self.0.is_empty() {
             return false;
         }
-        let (rows, mut words) = Loose::span(min, max);
+        let (rows, bits) = Loose::span(min, max);
         // A rectangle that is none, turned round or not a number, holds nothing.
-        self.0.get(rows).is_some_and(|rows| words.any(|(n, bits)| rows.iter().any(|row| row[n] & bits != 0)))
+        self.0.get(rows).is_some_and(|rows| rows.iter().any(|row| row.iter().zip(bits).any(|(word, bits)| word & bits != 0)))
     }
     fn of(boxes: &[(u64, Obb)]) -> Loose {
         let mut all = Loose::default();
