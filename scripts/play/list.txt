@@ -166,8 +166,9 @@ play/acts.txt 300
 play/car-thieves.txt 300
 play/traffic-stops.txt 300
 play/traffic-stops-flight.txt 300
+play/police-warning.txt 300
 play/police-fine.txt 300
-play/police-traffic-stop.txt 300
+play/police-traffic-stop.txt 420
 play/police-mugger.txt 300
 play/police-car-thief.txt 300
 play/street-groups.txt 240

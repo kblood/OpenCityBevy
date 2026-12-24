@@ -145,6 +145,7 @@ pub struct InHand {
     pub who: Entity,
     /// The officer who talks to them.
     pub by: Entity,
+    pub deed: Deed,
     pub stage: Stage,
 }
 

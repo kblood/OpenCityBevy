@@ -726,7 +726,7 @@ pub fn step(
             c.go_on(stage, now);
         }
         moves(&mut commands, p, &g, &mut plans, &units, &mut cops, &mut people, &mut release, c, deed, who, (spot, yaw), seated);
-        told.0.push(InHand { who, by: c.contact, stage: c.stage });
+        told.0.push(InHand { who, by: c.contact, deed, stage: c.stage });
         p.cases.push(case);
     }
 }

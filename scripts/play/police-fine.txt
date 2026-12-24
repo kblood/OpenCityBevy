@@ -10,9 +10,12 @@ hour 11
 cash 500
 place 250 260 90
 wait 4
+# With one's own eyes: the player would stand before the people otherwise.
+tap z
 case put small fine argues 110
-case upto 6
+case upto 5
 case until talk 40
+case look 1
 shot police-fine-1-talk
 case until write 20
 case look 2

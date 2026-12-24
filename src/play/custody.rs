@@ -74,7 +74,10 @@ impl Desk<'_, '_> {
         let word = |i: usize| words.get(i).copied().unwrap_or("");
         let number = |i: usize, otherwise: f32| word(i).parse::<f32>().unwrap_or(otherwise);
         let (t, now) = (play.t, w.clock.seconds);
-        let case = self.cases.0.first().copied();
+        // The one that `put` was for, not somebody else whom a patrol stops meanwhile.
+        let what = (word(1) == "put").then(|| deed(word(2))).flatten();
+        let ours = |c: &&InHand| what.map_or_else(|| self.put.who.is_none_or(|who| who == c.who), |what| what == c.deed);
+        let case = self.cases.0.iter().find(ours).copied();
         self.put.idle = if first || case.is_some() { 0.0 } else { self.put.idle + w.dt };
         // Where they are, or the car they sit in.
         let spot = case.and_then(|c| w.people.iter().find(|p| p.id == c.who)).map(|p| {
@@ -93,13 +96,14 @@ impl Desk<'_, '_> {
                     *self.rehearsal = Rehearsal { answer: Some(answer(word(4))), outcome: outcome(word(3)), caught: Some(true), check };
                     self.put.who = None;
                 }
-                if case.is_some_and(|c| c.stage != Stage::Approach) {
+                if let Some(c) = case.filter(|c| c.stage != Stage::Approach) {
+                    self.put.who = Some(c.who);
                     self.rehearsal.check = None;
                     return Some(true);
                 }
                 let patrol = |c: &&Wagon| c.vehicle.keeper == Keeper::Police && c.vehicle.seats[0].is_some() && !c.vehicle.siren;
                 let near = w.cars.iter().filter(patrol).any(|c| c.at.distance(w.me.at) < 110.0);
-                if what.crime() && near && case.is_none() && now - self.put.told > 20.0 {
+                if what.crime() && near && self.cases.0.is_empty() && now - self.put.told > 20.0 {
                     if let Some(who) = self.put.who {
                         if let Some(there) = w.people.iter().find(|p| p.id == who && !p.dead) {
                             self.tell(w, who, what, there.at);

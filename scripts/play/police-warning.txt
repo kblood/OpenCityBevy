@@ -1,0 +1,25 @@
+# The police have a word with a passer-by who dropped something: a warning, and all go their way.
+# Look at: 1 two officers and no more, one of them a few steps off; 2 the person walks on, the officers go back to their car.
+#   node scripts/smoke.mjs --play scripts/play/police-warning.txt --limit 300 --out test-results/police-warning
+title off
+wait 2
+tap backspace 3
+guard
+weather clear
+hour 11
+cash 500
+place 250 260 90
+wait 4
+# With one's own eyes: the player would stand before the people otherwise.
+tap z
+case put small warning argues 110
+case upto 5
+case until talk 40
+case look 1.5
+shot police-warning-1-talk
+case over 30
+wait 3
+shot police-warning-2-walks-on
+wait 15
+police 1
+state

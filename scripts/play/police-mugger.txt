@@ -11,8 +11,10 @@ hour 11
 cash 500
 place 250 260 90
 wait 4
+# With one's own eyes: the player would stand before the people otherwise.
+tap z
 case put robbery arrest complies 110
-case upto 7
+case upto 5
 case until yield 40
 case look 1
 shot police-mugger-1-knees
@@ -20,12 +22,16 @@ case until cuffs 30
 case look 2
 shot police-mugger-2-cuffs
 case until led 60
+case look 1
+case upto 5
 case look 1.5
 shot police-mugger-3-led
 case until rides 100
-case look 2
+case upto 4
+case look 1
 shot police-mugger-4-in-the-car
-case look 14
+case upto 11
+case look 5
 shot police-mugger-5-drives-off
 # At the station once nobody sees the car any more.
 wait 20
