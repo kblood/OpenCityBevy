@@ -759,11 +759,18 @@ impl Extra {
         there
     }
 
-    /// A rival's car after the player: by road from afar, straight at them close by.
+    /// A rival's car or boat after the player: by road from afar, straight at them close by. While officers have hold of the player it
+    /// stops as soon as it is close, and it goes on when they have broken free.
     pub fn hunt(&mut self, st: &mut Stage, map: &Map, hero: &Hero) {
         let Some(pose) = st.pose(self.entity) else { return };
         let dt = st.dt();
         self.rushes = true;
+        if hero.cuffed && self.hunt.is_close(hero.off(pose.at)) {
+            // Nobody drives on purpose into a scene with officers.
+            self.yaw = pose.yaw;
+            self.brake(st);
+            return;
+        }
         if self.boat {
             let turning = turn(self.yaw, pose.yaw) / dt.max(1e-3);
             self.yaw = pose.yaw;

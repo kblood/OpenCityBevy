@@ -65,6 +65,7 @@ impl Plugin for MissionsPlugin {
             .init_resource::<Noticed>()
             .init_resource::<AirUnit>()
             .init_resource::<Unarmed>()
+            .init_resource::<InCuffs>()
             .init_resource::<MapMark>();
         app.add_message::<DepotAlarm>().init_resource::<DepotRules>().init_resource::<StoryEnd>();
         app.add_message::<StartAt>().add_message::<Begin>().init_resource::<Step>().add_message::<Film>();

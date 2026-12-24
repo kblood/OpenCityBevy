@@ -1,4 +1,5 @@
-//! Traffic stops: traffic sees how the player drives, the police see whether a patrol was there.
+//! Traffic stops: traffic sees how the player drives, the police see whether a patrol was there. And while they have hold of the
+//! player, the rivals of the missions keep off.
 
 use crate::core::Between;
 use bevy::prelude::*;
@@ -11,7 +12,7 @@ use oc_traffic::{plugin::Traffic, wants as traffic};
 pub struct StopsJoin;
 impl Plugin for StopsJoin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (faults, spared, lines).in_set(Between::Begin));
+        app.add_systems(Update, (faults, spared, lines, cuffs).in_set(Between::Begin));
     }
 }
 
@@ -63,6 +64,11 @@ fn spared(
     spared.set_if_neq(police::NoStops(off || occupied.works || siren));
 }
 
+/// Whether an officer has hold of the player. Hands up alone is not enough.
+fn cuffs(held: Option<Res<police::PlayerHeld>>, mut story: ResMut<missions::InCuffs>) {
+    story.set_if_neq(missions::InCuffs(held.is_some_and(|h| h.by.is_some())));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -94,6 +100,20 @@ mod tests {
         app.update();
         let told: Vec<_> = app.world_mut().resource_mut::<Messages<police::BrokeRule>>().drain().map(|b| (b.car, b.fault)).collect();
         assert_eq!(told, [(car, police::Fault::WrongWay)]);
+    }
+
+    #[test]
+    fn the_missions_know_when_an_officer_has_hold_of_the_player() {
+        let mut app = App::new();
+        app.init_resource::<missions::InCuffs>().add_systems(Update, cuffs);
+        let officer = app.world_mut().spawn_empty().id();
+        let mut told = |held: police::PlayerHeld| {
+            app.insert_resource(held).update();
+            app.world().resource::<missions::InCuffs>().0
+        };
+        assert!(!told(police::PlayerHeld { by: None, hands_up: true }));
+        assert!(told(police::PlayerHeld { by: Some(officer), hands_up: false }));
+        assert!(!told(police::PlayerHeld::default()), "they broke free");
     }
 
     #[test]

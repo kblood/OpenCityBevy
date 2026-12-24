@@ -8,9 +8,9 @@ use crate::{
     run::{line_seconds, parts},
     sea,
     wants::{
-        AirUnit, AppOpened, BackToPhone, DepotRules, Douse, FetchCar, Film, Hideouts, Ignite, Kept, MapMark, Memory, Noticed, Occupied,
-        OwnCars, PhoneApps, PlaceThing, RadioNews, Reserve, Ring, Rings, SetAlarm, SetTruce, SetWanted, Step, StopLines, StoryEnd, Unarmed,
-        Unreserve,
+        AirUnit, AppOpened, BackToPhone, DepotRules, Douse, FetchCar, Film, Hideouts, Ignite, InCuffs, Kept, MapMark, Memory, Noticed,
+        Occupied, OwnCars, PhoneApps, PlaceThing, RadioNews, Reserve, Ring, Rings, SetAlarm, SetTruce, SetWanted, Step, StopLines,
+        StoryEnd, Unarmed, Unreserve,
     },
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
@@ -46,6 +46,7 @@ pub struct Stage<'w, 's> {
     pub apps: Res<'w, PhoneApps>,
     pub occupied: Res<'w, Occupied>,
     pub lines: Res<'w, StopLines>,
+    pub cuffs: Res<'w, InCuffs>,
     pub filming: Option<Res<'w, Filming>>,
     pub kept: Res<'w, Kept>,
     pub own_cars: Res<'w, OwnCars>,
@@ -102,6 +103,8 @@ pub struct Hero {
     pub drives: bool,
     pub dead: bool,
     pub health: f32,
+    /// In the hands of the police.
+    pub cuffed: bool,
 }
 impl Hero {
     pub fn at(&self) -> Vec2 {
@@ -138,7 +141,7 @@ impl Stage<'_, '_> {
             car.and_then(|s| self.pose(s.car)).unwrap_or(Pose { at: flat(body.at), yaw: body.yaw, speed: flat(body.velocity).length() });
         // A horse is ridden, not driven: no fares, no street races.
         let drives = car.is_some_and(|s| s.seat == 0 && !matches!(self.off_road.get(s.car), Ok(OffRoad::Horse)));
-        Some(Hero { id, pose, car: car.map(|s| s.car), drives, dead, health: health.map_or(100.0, |h| h.now) })
+        Some(Hero { id, pose, car: car.map(|s| s.car), drives, dead, health: health.map_or(100.0, |h| h.now), cuffed: self.cuffs.0 })
     }
 
     pub fn pose(&self, e: Entity) -> Option<Pose> {
