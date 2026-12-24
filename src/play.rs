@@ -186,6 +186,7 @@ use oc_platform::{fs, time::Instant};
 use oc_police::{Plan, nav::Walker as Feet};
 use oc_scenes::wants::{Roll, Showing};
 use oc_sky::wants::SkyOrder;
+use oc_traffic::wants::{Approach, Junction, Lamp, Signals};
 use oc_vehicles::bike::Bike;
 use oc_water::{wants::Rider, water::SEA};
 use std::{
@@ -319,6 +320,16 @@ struct Past {
 /// The first time so many metres.
 const PAST_BACK: f32 = 3.5;
 
+/// How far before a crossing with lights somebody still waits in the queue for it.
+const QUEUE: f32 = 60.0;
+fn red_ahead(crossings: &[Junction], at: Vec2, ahead: Vec2) -> bool {
+    let right = Vec2::new(-ahead.y, ahead.x);
+    let before =
+        crossings.iter().map(|j| (j, j.at - at)).filter(|(_, d)| (0.0..QUEUE).contains(&d.dot(ahead)) && d.dot(right).abs() < 14.0);
+    let next = before.min_by(|a, b| a.1.dot(ahead).total_cmp(&b.1.dot(ahead)));
+    next.is_some_and(|(j, _)| j.lamps[Approach::of(ahead).index()] == Lamp::Red)
+}
+
 struct World<'a> {
     game: &'a Game,
     clock: Clock,
@@ -328,6 +339,7 @@ struct World<'a> {
     goal: &'a Goal,
     prompt: &'a Prompt,
     blips: &'a Blips,
+    lights: &'a Signals,
     wanted: Wanted,
     me: Man,
     velocity: Vec3,
@@ -349,6 +361,10 @@ impl World<'_> {
     fn sees(&self, from: Vec3, to: Vec3) -> bool {
         let far = from.distance(to);
         far < 0.5 || self.game.solids.sweep(from, (to - from) / far, far, 0.1) > far - 0.4
+    }
+    /// Is the next light before somebody who drives this way a red one?
+    fn red_ahead(&self, at: Vec2, ahead: Vec2) -> bool {
+        red_ahead(&self.lights.junctions, at, ahead)
     }
     /// A car or somebody on foot: where, and half how wide.
     fn body(&self, id: Entity) -> Option<(Vec3, f32)> {
@@ -435,8 +451,8 @@ struct Play {
     driver: Driver,
     road_to: Vec2,
     road_at: f64,
-    /// Where the car it drives has been held up, and for how many seconds.
-    held_up: (Vec2, f32),
+    /// Where the car it drives has been held up, for how many seconds, and how many of them before a red light.
+    held_up: (Vec2, f32, f32),
     steer: f32,
     gas: f32,
     /// Seconds behind something that stands, and the way round it: what, on which side, since when.
@@ -683,12 +699,28 @@ impl Play {
         }
         // Wedged in, a player presses the key that puts them back on the street. The log tells, as it may be the traffic's fault.
         if pace < 2.0 || pose.at.distance(self.held_up.0) > 6.0 {
-            self.held_up = (pose.at, 0.0);
+            self.held_up = (pose.at, 0.0, 0.0);
         }
         self.held_up.1 += w.dt;
+        if w.red_ahead(pose.at, ahead) {
+            self.held_up.2 += w.dt;
+        }
         if self.held_up.1 > HELD_UP {
-            self.say(w.clock.seconds, format!("HELD UP for {HELD_UP} s at {:.0}, back to the street with U", pose.at));
+            // The nearest car before it, manned or not: who reads the log sees whether it was a queue, a wreck or its own driving.
+            let before = |c: &&Wagon| {
+                c.id != car.id && (0.0..12.0).contains(&(flat(c.at) - pose.at).dot(ahead)) && flat(c.at).distance(pose.at) < 12.0
+            };
+            let far = |c: &Wagon| flat(c.at).distance(pose.at);
+            let first = w.cars.iter().filter(before).min_by(|a, b| far(a).total_cmp(&far(b)));
+            let first = first.map_or("no car".into(), |c| w.car_there(c.id));
+            let red = self.held_up.2;
+            let told = format!(
+                "HELD UP for {HELD_UP} s at {:.0}, {red:.0} s of it before a red light, back to the street with U; {first}",
+                pose.at
+            );
+            self.say(w.clock.seconds, told);
             hands.keys.push(KeyCode::KeyU);
+            self.held_up.2 = 0.0;
             (self.held_up.1, self.behind, self.round, self.past, self.driver) = (0.0, 0.0, None, None, Driver::default());
             return false;
         }
@@ -1403,6 +1435,7 @@ struct Look<'w, 's> {
     goal: Res<'w, Goal>,
     prompt: Res<'w, Prompt>,
     blips: Res<'w, Blips>,
+    lights: Res<'w, Signals>,
     wanted: Res<'w, Wanted>,
     wallet: Res<'w, Wallet>,
     people: Query<
@@ -1626,6 +1659,7 @@ fn act(
         goal: &look.goal,
         prompt: &look.prompt,
         blips: &look.blips,
+        lights: &look.lights,
         wanted: *look.wanted,
         me,
         velocity,
@@ -3109,7 +3143,7 @@ impl Plugin for PlayPlugin {
                 driver: Driver::default(),
                 road_to: Vec2::splat(f32::MAX),
                 road_at: 0.0,
-                held_up: (Vec2::ZERO, 0.0),
+                held_up: (Vec2::ZERO, 0.0, 0.0),
                 tried: None,
                 stands: 0.0,
                 past: None,
@@ -3210,6 +3244,21 @@ mod tests {
         IntoSystem::into_system(act).initialize(&mut world);
         IntoSystem::into_system(listen).initialize(&mut world);
         IntoSystem::into_system(look_aside).initialize(&mut world);
+    }
+
+    #[test]
+    fn only_the_red_light_that_one_drives_towards_counts() {
+        let crossing = |x: f32, red: Vec2| {
+            let mut lamps = [Lamp::Green; 4];
+            lamps[Approach::of(red).index()] = Lamp::Red;
+            Junction { id: String::new(), at: Vec2::new(x, 0.0), lamps, walk: Default::default() }
+        };
+        let east = Vec2::X;
+        let two = [crossing(40.0, -east), crossing(20.0, east)];
+        assert!(red_ahead(&two, Vec2::new(0.0, 3.0), east), "the next one is red for whoever drives east");
+        assert!(!red_ahead(&two, Vec2::new(25.0, 3.0), east), "behind them, and the other is red the other way only");
+        assert!(!red_ahead(&two, Vec2::new(0.0, 40.0), east), "another street");
+        assert!(!red_ahead(&two, Vec2::new(-90.0, 3.0), east), "far off yet");
     }
 
     #[test]
