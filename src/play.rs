@@ -141,6 +141,7 @@ macro_rules! println {
 }
 
 mod card;
+mod lean;
 mod pad;
 mod pilot;
 mod prowl;
@@ -184,6 +185,7 @@ use oc_platform::{fs, time::Instant};
 use oc_police::{Plan, nav::Walker as Feet};
 use oc_scenes::wants::{Roll, Showing};
 use oc_sky::wants::SkyOrder;
+use oc_vehicles::bike::Bike;
 use oc_water::{wants::Rider, water::SEA};
 use std::{
     collections::{HashMap, HashSet, VecDeque},
@@ -222,6 +224,8 @@ struct Wagon {
     sent: bool,
     /// On its side or roof.
     lies: bool,
+    /// Of a two-wheeler.
+    leans: Option<lean::Leans>,
 }
 impl Wagon {
     /// `police:linden_saloon` is one of the police, and not anybody's of that model; `rescue:fire_engine` one that was sent.
@@ -885,9 +889,9 @@ impl Play {
         let keep = if self.passing.is_some() { -OVERTAKES } else { to_left + to_right };
         let aside = Pose { at: pose.at - Vec2::new(-ahead.y, ahead.x) * keep, ..pose };
         let pace = if keep.abs() > 0.4 && self.passing.is_none() { pace.min(9.0) } else { pace };
-        let feet = feet.unwrap_or_else(|| self.driver.step(aside, pace, gap, stop, w.dt));
+        let feet = feet.unwrap_or_else(|| self.driver.step(lean::points(car, aside), pace, gap, stop, w.dt));
         // Keys are down or up: what the pedals want in between becomes short presses.
-        self.steer = (self.steer + feet.steer).clamp(-1.0, 1.0);
+        self.steer = lean::steers(car, pose.speed, feet.steer).unwrap_or((self.steer + feet.steer).clamp(-1.0, 1.0));
         self.gas = (self.gas + feet.drive).clamp(-1.0, 1.0);
         // From a stand the key stays down: between short presses whoever rides a bike puts their feet on the ground.
         if feet.drive <= -0.5 && pose.speed.abs() < 0.6 {
@@ -1365,7 +1369,15 @@ fn role(name: &str) -> Role {
 }
 
 /// The world the way the keys' owner sees it.
-type Machine = (Entity, &'static Body, &'static Vehicle, Option<&'static Motion>, &'static Owner, Has<oc_bodywork::wants::Lying>);
+type Machine = (
+    Entity,
+    &'static Body,
+    &'static Vehicle,
+    Option<&'static Motion>,
+    &'static Owner,
+    Has<oc_bodywork::wants::Lying>,
+    Option<&'static Bike>,
+);
 
 #[derive(SystemParam)]
 struct Look<'w, 's> {
@@ -1500,7 +1512,7 @@ fn act(
     let cars: Vec<Wagon> = look
         .cars
         .iter()
-        .map(|(id, b, v, m, o, lies)| Wagon {
+        .map(|(id, b, v, m, o, lies, bike)| Wagon {
             id,
             at: b.at,
             yaw: b.yaw,
@@ -1512,6 +1524,7 @@ fn act(
             ours: o.0 == crate::core::CORE || v.keeper == Keeper::Player,
             sent: o.0 == oc_rescue::plugin::RESCUE,
             lies,
+            leans: bike.map(|b| lean::Leans { asked: b.asked(), turns: b.yaw_rate }),
         })
         .collect();
     let me_id = me.id;

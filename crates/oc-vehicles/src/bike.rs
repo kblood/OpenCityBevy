@@ -212,6 +212,11 @@ impl Bike {
         bike
     }
 
+    /// The lean the keys have asked for so far. It follows them at its own pace, and sinks to nothing without them.
+    pub fn asked(&self) -> f32 {
+        self.lean_wish
+    }
+
     pub fn speed(&self) -> f32 {
         self.velocity.dot(forward(self.yaw))
     }
