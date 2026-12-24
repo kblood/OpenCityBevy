@@ -206,7 +206,7 @@ export function moreCars({ loft, wells, window, ends, shade, C }) {
   };
 
   const harrow = {
-    id: 'harrow_pickup', name: 'Harrow Pickup', size: [1.98, 1.86, 5.3], z: [-2.68, 2.62], belly: 0.3, wheelRadius: 0.385, track: 1.68, axles: [1.72, -1.6], base: 'paint', extra: [142, 100, 58, 255], seats: [[0.4, 0.68, 0.14], [-0.4, 0.68, 0.14]],
+    id: 'harrow_pickup', name: 'Harrow Pickup', size: [1.98, 1.86, 5.3], z: [-2.68, 2.62], belly: 0.3, wheelRadius: 0.385, track: 1.68, axles: [1.72, -1.6], pane: { back: 1.07 }, base: 'paint', extra: [142, 100, 58, 255], seats: [[0.4, 0.68, 0.14], [-0.4, 0.68, 0.14]],
     tuning: { massKg: 1780, wheelbaseM: 3.32, trackM: 1.68, centerM: [0, 0.68, 0.26], grip: 0.86, corneringStiffnessN: 31000, brakeN: 5900, handbrakeN: 6800, handbrakeGrip: 0.5, maxSteerRad: 0.55,
       drag: 0.72, rollingN: 36, rearDrive: 1, finalDrive: 3.9, reverseRatio: 3.7, efficiency: 0.85, reverseLimitMps: 8, ratios: [3.8, 2.2, 1.48, 1.08, 0.82],
       torqueCurve: [[650, 250], [1400, 370], [2400, 400], [3800, 350], [4900, 260], [5400, 0]], launchRpm: 1600, shiftUpRpm: 4800, shiftDownRpm: 1900 },
@@ -231,7 +231,7 @@ export function moreCars({ loft, wells, window, ends, shade, C }) {
   };
 
   const carter = {
-    id: 'carter_van', name: 'Carter Parcel Van', size: [2.12, 2.64, 5.6], z: [-3.12, 2.48], belly: 0.27, wheelRadius: 0.36, track: 1.7, axles: [1.62, -1.8], base: 'paint', extra: [176, 136, 90, 255], seats: [[0.46, 0.92, 0.72], [-0.46, 0.92, 0.72]],
+    id: 'carter_van', name: 'Carter Parcel Van', size: [2.12, 2.64, 5.6], z: [-3.12, 2.48], belly: 0.27, wheelRadius: 0.36, track: 1.7, axles: [1.62, -1.8], inner: { front: 'white' }, base: 'paint', extra: [176, 136, 90, 255], seats: [[0.46, 0.92, 0.72], [-0.46, 0.92, 0.72]],
     tuning: { massKg: 2450, wheelbaseM: 3.42, trackM: 1.7, centerM: [0, 0.92, 0.1], grip: 0.84, corneringStiffnessN: 47000, brakeN: 7000, handbrakeN: 7400, handbrakeGrip: 0.56, maxSteerRad: 0.64,
       drag: 1.35, rollingN: 48, rearDrive: 1, finalDrive: 4.2, reverseRatio: 4.3, efficiency: 0.86, reverseLimitMps: 7, ratios: [4.4, 2.6, 1.7, 1.24, 0.94],
       torqueCurve: [[700, 170], [1400, 320], [2300, 345], [3300, 300], [4000, 220], [4400, 0]], launchRpm: 1500, shiftUpRpm: 3900, shiftDownRpm: 1700 },
