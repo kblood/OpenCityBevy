@@ -96,7 +96,7 @@ fn render_work(store: &DiagnosticsStore, now: Instant) -> (f32, Option<f32>) {
     (cpu, (gpu > 0.0).then_some(gpu))
 }
 
-/// Fit in a window in front of the player, with nobody waiting for a goal to be finished.
+/// Where measurements can be taken and when the picture is allowed to get more expensive.
 #[derive(bevy::ecs::system::SystemParam)]
 struct Playing<'w, 's> {
     loader: Option<Res<'w, Loader>>,
@@ -111,30 +111,36 @@ struct Playing<'w, 's> {
 }
 
 impl Playing<'_, '_> {
-    fn allows_changes(&self) -> bool {
+    fn allows_measurement(&self, measure_only: bool) -> bool {
         self.loader.as_ref().is_none_or(|l| l.done)
             && self.loading.as_ref().is_none_or(|l| l.0 >= 1.0)
             && self.clock.as_ref().is_some_and(|c| c.dt > 0.0)
             && !self.title.as_ref().is_some_and(|t| t.0)
             && !self.film.as_ref().is_some_and(|f| f.on)
             && self.pressed.as_ref().is_none_or(|p| p.focus == Focus::Game)
-            && !self.desk.as_ref().is_some_and(|d| d.is_busy())
+            && self.window.as_ref().map_or(measure_only, |w| w.focused && w.physical_size().min_element() > 0)
+    }
+
+    fn allows_promotion(&self) -> bool {
+        !self.desk.as_ref().is_some_and(|d| d.is_busy())
             && !self.goal.as_ref().is_some_and(|g| !g.text.is_empty() || g.seconds_left.is_some())
-            && self.window.as_ref().is_some_and(|w| w.focused && w.physical_size().min_element() > 0)
     }
 }
+
+/// A fixed-quality run can opt into the same sampling for a timing comparison.
+#[derive(Resource)]
+struct MeasureOnly(bool);
 
 /// Lets the quality look after itself, and keeps what it came to for the next time.
 fn find_quality(
     playing: Playing,
-    frame: Res<FrameWork>,
-    diagnostics: Option<Res<DiagnosticsStore>>,
+    (frame, diagnostics, mode): (Res<FrameWork>, Option<Res<DiagnosticsStore>>, Res<MeasureOnly>),
     mut auto: ResMut<Auto>,
     mut last_limit: Local<Option<usize>>,
     mut settings: ResMut<Settings>,
     (file, bindings): (Option<Res<SettingsFile>>, Option<Res<Bindings>>),
 ) {
-    if !settings.auto {
+    if !settings.auto && !mode.0 {
         if last_limit.take().is_some() {
             *auto = Auto::default();
         }
@@ -143,7 +149,7 @@ fn find_quality(
     if last_limit.replace(settings.limit) != Some(settings.limit) {
         auto.suspend();
     }
-    if !playing.allows_changes() {
+    if !playing.allows_measurement(mode.0) {
         auto.suspend();
         return;
     }
@@ -153,9 +159,10 @@ fn find_quality(
     let (render, gpu) = diagnostics.as_deref().map_or((0.0, None), |store| render_work(store, now));
     // Native rendering is pipelined. On the web the main and render schedules share a thread.
     let cpu = if cfg!(target_arch = "wasm32") { main + render } else { main.max(render) };
-    let (after, level) = auto.frame(settings.quality, Sample { elapsed: frame.elapsed, cpu, gpu }, wanted(settings.limit));
+    let (after, level) =
+        auto.frame(settings.quality, Sample { elapsed: frame.elapsed, cpu, gpu }, wanted(settings.limit), playing.allows_promotion());
     *auto = after;
-    let Some(level) = level else { return };
+    let Some(level) = level.filter(|_| !mode.0) else { return };
     settings.quality = level;
     info!("the quality is {} now", settings::QUALITIES[level]);
     if let (Some(SettingsFile(Some(path))), Some(bindings)) = (file.as_deref(), bindings)
@@ -177,14 +184,23 @@ fn wanted(limit: usize) -> f32 {
 pub struct LimitPlugin;
 impl Plugin for LimitPlugin {
     fn build(&self, app: &mut App) {
-        if app.get_sub_app(RenderApp).is_some() {
+        app.add_plugins(PacePlugin).add_systems(PostUpdate, set_pace);
+    }
+}
+
+/// Samples rendered frames and optionally applies the automatic quality decision.
+pub struct AutoQualityPlugin {
+    pub measure_only: bool,
+}
+impl Plugin for AutoQualityPlugin {
+    fn build(&self, app: &mut App) {
+        if app.get_sub_app(RenderApp).is_some() && !app.is_plugin_added::<RenderDiagnosticsPlugin>() {
             app.add_plugins(RenderDiagnosticsPlugin);
         }
-        app.add_plugins(PacePlugin)
+        app.insert_resource(MeasureOnly(self.measure_only))
             .init_resource::<Auto>()
             .init_resource::<FrameWork>()
             .add_systems(First, begin_work)
-            .add_systems(PostUpdate, set_pace)
             .add_systems(Last, find_quality.before(PaceWait));
     }
 }
@@ -221,7 +237,7 @@ mod tests {
         use bevy::ecs::system::RunSystemOnce;
 
         let mut world = World::new();
-        let allows = |world: &mut World| world.run_system_once(|playing: Playing| playing.allows_changes()).unwrap();
+        let allows = |world: &mut World| world.run_system_once(|playing: Playing| playing.allows_measurement(false)).unwrap();
         world.insert_resource(Clock { dt: 0.016, ..default() });
         let window = world.spawn((Window { focused: true, ..default() }, PrimaryWindow)).id();
         assert!(allows(&mut world));
@@ -241,10 +257,38 @@ mod tests {
         assert!(!allows(&mut world));
         world.insert_resource(Pressed::default());
         world.insert_resource(Goal { text: "Land the plane".into(), ..default() });
-        assert!(!allows(&mut world));
+        assert!(allows(&mut world), "a goal still allows measurement and relief");
+        let promotes = |world: &mut World| world.run_system_once(|playing: Playing| playing.allows_promotion()).unwrap();
+        assert!(!promotes(&mut world));
         world.insert_resource(Goal::default());
+        assert!(promotes(&mut world));
         assert!(allows(&mut world));
         assert_eq!([0, 1, 2].map(|l| wanted(l).round()), [17.0, 17.0, 33.0]);
+    }
+
+    #[test]
+    fn measuring_for_a_fixed_quality_run_never_applies_a_step() {
+        let run = |measure_only, automatic| {
+            let mut app = App::new();
+            app.init_resource::<Auto>()
+                .insert_resource(MeasureOnly(measure_only))
+                .insert_resource(Clock { dt: 1.0 / 30.0, ..default() })
+                .insert_resource(Settings { quality: 2, auto: automatic, ..default() })
+                .add_systems(Last, find_quality);
+            if !measure_only {
+                app.world_mut().spawn((Window { focused: true, ..default() }, PrimaryWindow));
+            }
+            for _ in 0..500 {
+                let began = Some(Instant::now() - Duration::from_millis(26));
+                app.insert_resource(FrameWork { began, elapsed: 33.3 });
+                app.update();
+            }
+            app.world().resource::<Settings>().quality
+        };
+        assert_eq!(run(false, true), 1, "Automatic applies the downgrade");
+        assert_eq!(run(false, false), 2, "manual quality stays fixed");
+        assert_eq!(run(true, true), 2, "measurement leaves Automatic at the starting tier");
+        assert_eq!(run(true, false), 2, "measurement leaves a script's manual choice alone");
     }
 
     #[test]

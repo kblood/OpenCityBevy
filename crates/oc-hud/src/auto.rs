@@ -54,10 +54,14 @@ impl Auto {
         self.settle = self.settle.max(RESUME);
     }
 
-    /// Advance the decision by one active frame. Returns the new state and a tier only when it should change.
-    pub fn frame(mut self, level: usize, sample: Sample, budget: f32) -> (Self, Option<usize>) {
+    /// Advance the decision by one active frame. Only an increase requires `may_raise`.
+    /// Returns the new state and a tier only when it should change.
+    pub fn frame(mut self, level: usize, sample: Sample, budget: f32, may_raise: bool) -> (Self, Option<usize>) {
         if !sample.elapsed.is_finite() || sample.elapsed <= 0.0 || !sample.cpu.is_finite() {
             return (self, None);
+        }
+        if !may_raise {
+            self.roomy = 0;
         }
         let elapsed = sample.elapsed.min(100.0);
         if self.settle > 0.0 {
@@ -77,7 +81,7 @@ impl Auto {
         let window = std::mem::take(&mut self.window);
         let load = window.work / (budget * window.frames as f32);
         self.slow = if load >= 0.9 { self.slow.saturating_add(1) } else { 0 };
-        self.roomy = if load <= 0.58 && window.uncertain <= window.frames / 10 { self.roomy.saturating_add(1) } else { 0 };
+        self.roomy = if may_raise && load <= 0.58 && window.uncertain <= window.frames / 10 { self.roomy.saturating_add(1) } else { 0 };
 
         let up = if self.first { FIRST_UP } else { UP };
         let next = if self.slow >= DOWN && level > 0 {
@@ -102,12 +106,12 @@ mod tests {
         mut state: Auto,
         mut tier: usize,
         budget: f32,
-        frames: usize,
+        (frames, may_raise): (usize, bool),
         sample: impl Fn(usize, usize) -> Sample,
     ) -> (Auto, usize, Vec<(usize, usize)>) {
         let mut steps = Vec::new();
         for n in 0..frames {
-            let (after, step) = state.frame(tier, sample(n, tier), budget);
+            let (after, step) = state.frame(tier, sample(n, tier), budget, may_raise);
             state = after;
             if let Some(step) = step {
                 tier = step;
@@ -123,11 +127,11 @@ mod tests {
 
     #[test]
     fn fast_and_slow_machines_choose_high_and_low() {
-        let (_, tier, steps) = run(Auto::default(), 1, SMOOTH, 1800, |_, _| work(17.0, 4.0, 7.0));
+        let (_, tier, steps) = run(Auto::default(), 1, SMOOTH, (1800, true), |_, _| work(17.0, 4.0, 7.0));
         assert_eq!(tier, 2);
         assert!(steps[0].0 > 1000);
         for (cpu, gpu) in [(20.0, 3.0), (3.0, 20.0)] {
-            let (_, tier, steps) = run(Auto::default(), 2, SMOOTH, 1800, |_, _| work(33.0, cpu, gpu));
+            let (_, tier, steps) = run(Auto::default(), 2, SMOOTH, (1800, true), |_, _| work(33.0, cpu, gpu));
             assert_eq!(steps.iter().map(|s| s.1).collect::<Vec<_>>(), [1, 0]);
             assert_eq!(tier, 0);
             assert!((steps[1].0 - steps[0].0) as f32 * 33.0 > SETTLE);
@@ -137,14 +141,14 @@ mod tests {
     #[test]
     fn work_near_the_middle_of_the_budget_keeps_each_tier() {
         for tier in 0..QUALITIES.len() {
-            assert!(run(Auto::default(), tier, SMOOTH, 6000, |_, _| work(17.0, 11.0, 14.0)).2.is_empty());
+            assert!(run(Auto::default(), tier, SMOOTH, (6000, true), |_, _| work(17.0, 11.0, 14.0)).2.is_empty());
         }
     }
 
     #[test]
     fn a_single_hitch_does_not_change_the_tier() {
         let (_, tier, steps) =
-            run(Auto::default(), 1, SMOOTH, 6000, |n, _| if n == 800 { work(900.0, 900.0, 900.0) } else { work(17.0, 12.0, 13.0) });
+            run(Auto::default(), 1, SMOOTH, (6000, true), |n, _| if n == 800 { work(900.0, 900.0, 900.0) } else { work(17.0, 12.0, 13.0) });
         assert!(steps.is_empty());
         assert_eq!(tier, 1);
     }
@@ -152,7 +156,7 @@ mod tests {
     #[test]
     fn failed_promotion_stays_reversed_even_with_room_on_the_lower_tier() {
         let (_, tier, steps) =
-            run(Auto::default(), 1, SMOOTH, 36_000, |_, tier| if tier == 2 { work(33.0, 5.0, 23.0) } else { work(17.0, 5.0, 6.0) });
+            run(Auto::default(), 1, SMOOTH, (36_000, true), |_, tier| if tier == 2 { work(33.0, 5.0, 23.0) } else { work(17.0, 5.0, 6.0) });
         assert_eq!(steps.iter().map(|s| s.1).collect::<Vec<_>>(), [2, 1]);
         assert_eq!(tier, 1);
     }
@@ -160,8 +164,8 @@ mod tests {
     #[test]
     fn equal_cadence_can_hide_either_fast_or_slow_work_at_a_cap() {
         for budget in [SMOOTH, 1000.0 / 30.0] {
-            let (_, fast, _) = run(Auto::default(), 1, budget, 2400, |_, _| work(budget, 3.0, budget * 0.5));
-            let (_, full, _) = run(Auto::default(), 1, budget, 2400, |_, _| work(budget, 3.0, budget * 0.96));
+            let (_, fast, _) = run(Auto::default(), 1, budget, (2400, true), |_, _| work(budget, 3.0, budget * 0.5));
+            let (_, full, _) = run(Auto::default(), 1, budget, (2400, true), |_, _| work(budget, 3.0, budget * 0.96));
             assert_eq!((fast, full), (2, 0), "{budget} ms");
         }
     }
@@ -169,17 +173,29 @@ mod tests {
     #[test]
     fn cpu_only_can_measure_headroom_under_a_cap_but_waits_on_unclear_cadence() {
         let sample = |elapsed| Sample { elapsed, cpu: 5.0, gpu: None };
-        assert_eq!(run(Auto::default(), 1, SMOOTH, 2400, |_, _| sample(17.0)).1, 2);
-        assert_eq!(run(Auto::default(), 1, SMOOTH, 2400, |_, _| sample(33.4)).1, 1);
-        assert_eq!(run(Auto::default(), 1, 1000.0 / 30.0, 2400, |_, _| sample(33.4)).1, 2);
+        assert_eq!(run(Auto::default(), 1, SMOOTH, (2400, true), |_, _| sample(17.0)).1, 2);
+        assert_eq!(run(Auto::default(), 1, SMOOTH, (2400, true), |_, _| sample(33.4)).1, 1);
+        assert_eq!(run(Auto::default(), 1, 1000.0 / 30.0, (2400, true), |_, _| sample(33.4)).1, 2);
+    }
+
+    #[test]
+    fn a_mission_allows_relief_but_defers_increases() {
+        let fast = |_, _| work(17.0, 4.0, 7.0);
+        let slow = |_, _| work(33.0, 4.0, 23.0);
+        let (state, tier, steps) = run(Auto::default(), 1, SMOOTH, (3000, false), fast);
+        assert!(steps.is_empty());
+        assert_eq!(tier, 1);
+        assert!(run(state, tier, SMOOTH, (10, true), fast).2.is_empty(), "a fresh stretch of headroom is needed");
+        assert_eq!(run(state, tier, SMOOTH, (1800, true), fast).1, 2);
+        assert_eq!(run(Auto::default(), 2, SMOOTH, (1800, false), slow).1, 0);
     }
 
     #[test]
     fn interruptions_drop_the_streak_and_allow_time_to_settle() {
-        let (mut state, _, _) = run(Auto::default(), 1, SMOOTH, 380, |_, _| work(33.0, 4.0, 24.0));
+        let (mut state, _, _) = run(Auto::default(), 1, SMOOTH, (380, true), |_, _| work(33.0, 4.0, 24.0));
         assert!(state.slow >= 4);
         state.suspend();
-        let (_, tier, steps) = run(state, 1, SMOOTH, 160, |_, _| work(33.0, 4.0, 24.0));
+        let (_, tier, steps) = run(state, 1, SMOOTH, (160, true), |_, _| work(33.0, 4.0, 24.0));
         assert!(steps.is_empty());
         assert_eq!(tier, 1);
     }

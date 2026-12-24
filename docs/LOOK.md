@@ -158,10 +158,23 @@ Five seconds of consistently heavy work lower quality one step. The first increa
 later increases require forty. The game waits eight seconds at startup and after a change. If it lowers a level, it stays below
 that level until the next session or until Automatic is selected again. A single hitch does not change the setting.
 
-Measurements pause during loading, menus, films, missions and active jobs, and while the window is unfocused. A manual quality
-selection stays fixed, including in settings files that predate Automatic. Scripts, bots and benchmarks keep their requested
-quality. See `scripts/play/quality.txt` for a fixed-quality comparison.
+Loading, menus, films and an unfocused window pause measurement. In a mission, job or active goal the game may lower quality to
+keep the controls responsive. It starts counting headroom for an increase after the objective ends. A manual quality selection
+stays fixed, including in settings files that predate Automatic. Scripts, bots and benchmarks keep their requested quality.
+See `scripts/play/quality.txt` for a fixed-quality comparison.
 
+### Measuring overhead
+
+Run the same build and the same route back to back on the same machine. The first run disables the sampler and its render
+diagnostics. The second runs the sampler and the decision logic at the script's fixed Middle setting.
+
+```sh
+./OpenCityBevy --play scripts/play/auto-quality-cost.txt --draw --limit 120 --auto-quality off --out test-results/quality-off
+./OpenCityBevy --play scripts/play/auto-quality-cost.txt --draw --limit 120 --auto-quality measure --out test-results/quality-measure
+```
+
+Compare the mean, p95, p99 and worst values in matching `FRAMES` rows of each `play.log`. The two options also work in a windowed
+game. Use the same quality on both runs. The script leaves the `card` command off so the baseline has no render diagnostics.
 
 Outlines and dithering are settings of their own. A script sets them with `quality 0|1|2` and `lines on|off`.
 

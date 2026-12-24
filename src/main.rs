@@ -133,6 +133,12 @@ fn main() -> ExitCode {
         let limit = value("--limit").and_then(|s| s.parse().ok()).unwrap_or(300.0);
         app.add_plugins(smoke::SmokePlugin { dir, limit });
     }
+    let quality = value("--auto-quality").map(String::as_str);
+    let measure_only = quality == Some("measure");
+    if (measure_only && !bare) || (!automatic && quality != Some("off")) {
+        app.add_plugins(limit::AutoQualityPlugin { measure_only });
+    }
+
     if let Some(desktop) = hidden {
         app.add_plugins(window_check::WindowCheckPlugin { dir: out("test-results/window"), desktop });
     }
