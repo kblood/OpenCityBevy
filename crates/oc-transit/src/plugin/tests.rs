@@ -235,6 +235,30 @@ fn whoever_waits_beside_the_shelter_gets_on() {
 }
 
 #[test]
+fn a_bus_takes_passengers_again_after_the_driver_lowers_their_hands() {
+    let stop = &LINES[0].stops[1];
+    let at = stop.shelter + stop.way * 3.0 - crate::right(crate::yaw_of(stop.way)) * 1.5;
+    let mut g = Game::new(Vec3::new(at.x, 0.16, at.y), Vec3::Z);
+    g.until("E  RIDE LINE 10 LAKE ROAD", 240);
+    let world = g.app.world_mut();
+    let now = world.resource::<Clock>().seconds;
+    let driver = {
+        let Office { fleet, routes, .. } = world.resource_mut::<Office>().into_inner();
+        let coach = fleet.iter_mut().find(|c| c.run.line == 0 && c.real.is_some() && c.run.halted(&routes[0]) == Some(1)).unwrap();
+        coach.empty = true;
+        let real = coach.real.as_mut().unwrap();
+        real.robbed = now + 0.15;
+        real.driver
+    };
+    assert!(g.tick(false).contains("THE DRIVER WILL NOT LET YOU ON"));
+    assert_eq!(*g.get::<Act>(driver), Act::HandsUp);
+    (0..5).for_each(|_| _ = g.tick(false));
+    assert_eq!(*g.get::<Act>(driver), Act::Sit);
+    assert!(g.tick(true).contains("E  RIDE LINE 10 LAKE ROAD"));
+    assert!(g.has::<Seated>());
+}
+
+#[test]
 fn a_bus_that_cannot_appear_in_view_comes_from_farther_back() {
     // They look at the stop while a bus stands there that has no body yet, and then go and wait beside it.
     let mut g = Game::new(Vec3::new(-13.0, 0.16, -80.0), Vec3::Z);
