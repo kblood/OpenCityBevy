@@ -255,6 +255,8 @@ pub(crate) fn saves(
     for site in &mut g.sites {
         site.disband(&mut out);
         site.fall_out();
+        site.reserved_by.clear();
+        site.things.clear();
         site.stale = true;
     }
     for (key, ..) in &g.loose {
