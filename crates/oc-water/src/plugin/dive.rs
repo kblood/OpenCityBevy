@@ -7,7 +7,7 @@ type Diver<'w, 's> =
     Query<'w, 's, (&'static Body, &'static Act, Has<Swimmer>), (With<Player>, With<Person>, Without<Dead>, Without<Seated>)>;
 
 pub(super) fn hands(
-    (pressed, clock): (Res<Pressed>, Res<Clock>),
+    (mut pressed, clock): (ResMut<Pressed>, Res<Clock>),
     me: Diver,
     mut dive: ResMut<Dive>,
     mut prompt: ResMut<Prompt>,
@@ -22,15 +22,18 @@ pub(super) fn hands(
     if swims {
         let Some(k) = dive.near(body.at, clock.day) else { return };
         let find = &FINDS[k];
-        prompt.offer(FIRST, format!("E  TAKE THE {}", find.name.to_uppercase()));
-        if pressed.now(Action::Interact) {
+        let line = format!("E  TAKE THE {}", find.name.to_uppercase());
+        prompt.offer(FIRST, line.as_str());
+        // Nobody else has the key while the line about the air hides this one.
+        if [line.as_str(), AIR_HINT].iter().any(|l| pressed.takes(Action::Interact, &prompt, l)) {
             dive.take(k, clock.day);
             // The economy says what it brought.
             pay.write(Pay { amount: find.pays, why: find.name.into() });
         }
     } else if !dive.tank && body.at.distance(TANK) < 1.6 {
-        prompt.offer(FIRST, "E  TAKE THE DIVING TANK");
-        if pressed.now(Action::Interact) {
+        let line = "E  TAKE THE DIVING TANK";
+        prompt.offer(FIRST, line);
+        if pressed.takes(Action::Interact, &prompt, line) {
             dive.tank = true;
             notice.write(Notice { text: "DIVING TANK · AIR FOR TWO MINUTES".into(), big: false, answer: true });
             sound.write(PlaySound { name: "metal_light".into(), at: Some(TANK), volume: 0.7, pitch: 1.0 });

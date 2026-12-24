@@ -87,14 +87,8 @@ impl Mine<'_, '_> {
     /// The key E for this offer: it does what the line says, and nobody else hears it.
     fn takes(&mut self, rank: u8, text: impl Into<String>) -> bool {
         let text = text.into();
-        self.prompt.offer(rank, text.clone());
-        // Somebody else may have offered something of the same rank before.
-        let yes =
-            self.prompt.rank == rank && self.prompt.text == text && self.pressed.focus == Focus::Game && self.pressed.now(Action::Interact);
-        if yes {
-            self.pressed.just.retain(|a| *a != Action::Interact);
-        }
-        yes
+        self.prompt.offer(rank, text.as_str());
+        self.pressed.takes(Action::Interact, &self.prompt, &text)
     }
     fn at(&self) -> Option<Vec3> {
         self.me.single().ok().map(|m| m.1.at)

@@ -341,17 +341,13 @@ impl Stage<'_, '_> {
     pub fn pressed(&self, action: Action) -> bool {
         self.pressed.focus == Focus::Game && self.pressed.now(action)
     }
-    /// Offers something under the use key; true when the player takes it. It is taken only when nothing more urgent is offered.
+    /// Offers something under the use key; true when the player takes it. It is taken only when this is what they have read.
     pub fn offer(&mut self, rank: u8, text: &str) -> bool {
         if self.pressed.focus != Focus::Game {
             return false;
         }
-        self.prompt.offer(rank, format!("E  {}", text.to_uppercase()));
-        if self.prompt.rank == rank && self.pressed.now(Action::Interact) {
-            // One press does one thing.
-            self.pressed.just.retain(|a| *a != Action::Interact);
-            return true;
-        }
-        false
+        let line = format!("E  {}", text.to_uppercase());
+        self.prompt.offer(rank, line.as_str());
+        self.pressed.takes(Action::Interact, &self.prompt, &line)
     }
 }

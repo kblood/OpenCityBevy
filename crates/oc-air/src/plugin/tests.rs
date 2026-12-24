@@ -363,3 +363,39 @@ fn a_mission_gets_its_aircraft_and_its_passenger() {
     let v = app.world().entity(second);
     assert!(v.contains::<Aircraft>() && v.get::<Owner>() == Some(&Owner("missions")) && v.get::<Body>().unwrap().at.distance(at) < 0.5);
 }
+
+/// From now on the player has this before their eyes when they press a key.
+fn reads(app: &mut App, line: &str) {
+    let line = line.to_string();
+    let read = move |mut p: ResMut<Prompt>| p.was = Some([line.clone(), String::new()]);
+    app.add_systems(Update, read.after(Phase::Input).before(Phase::Think));
+}
+
+#[test]
+fn an_aircraft_is_not_entered_where_the_key_stood_for_a_car() {
+    for (line, enters) in [(Some("F  STEAL THE HALDEN SUV"), false), (None, true), (Some("E  STOP CALL"), true)] {
+        let (mut app, me) = app(SPOTS[1].at + Vec3::new(0.0, 0.0, 1.5));
+        run(&mut app, 2.0);
+        let own = prompt(&app).to_string();
+        reads(&mut app, line.unwrap_or(&own));
+        tap(&mut app, Action::EnterCar);
+        run(&mut app, 0.1);
+        assert_eq!(app.world().get::<Seated>(me).is_some(), enters, "{line:?}");
+    }
+    // Nor is a lock broken: the first aircraft with one, for longer than that takes.
+    let (mut app, me) = app(SPOTS[3].at + Vec3::new(-2.4, 0.0, 1.7));
+    reads(&mut app, "HOLD F  JACK THE HALDEN SUV");
+    hold(&mut app, &[Action::EnterCar], Vec2::ZERO, 4.0);
+    assert!(app.world().get::<Seated>(me).is_none() && heard(&app).crimes.is_empty());
+}
+
+#[test]
+fn the_stairs_to_the_helipad_need_their_own_line() {
+    for (line, up) in [("E  GET PATCHED UP  $80", 0), ("E  UP TO THE HELIPAD", 1)] {
+        let (mut app, _) = app(places::STAIRS[0].foot);
+        assert_eq!(prompt(&app), "E  UP TO THE HELIPAD");
+        reads(&mut app, line);
+        tap(&mut app, Action::Interact);
+        assert_eq!(app.world_mut().resource_mut::<bevy::ecs::message::Messages<Teleport>>().drain().count(), up, "{line}");
+    }
+}

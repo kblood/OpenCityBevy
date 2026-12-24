@@ -9,8 +9,8 @@ use crate::{
 };
 use bevy::prelude::*;
 use oc_contract::{
-    Act, Action, Blip, BlipIcon, Blips, Body, Clock, Dead, Focus, GetIn, GetOut, GiveWeapon, Health, MakePerson, Pay, Player, Pressed,
-    Prompt, Role, Seated, Town, View, Walk, Wallet, Wanted,
+    Act, Action, Blip, BlipIcon, Blips, Body, Clock, Dead, GetIn, GetOut, GiveWeapon, Health, MakePerson, Pay, Player, Pressed, Prompt,
+    Role, Seated, Town, View, Walk, Wallet, Wanted,
 };
 
 /// Ways that may be searched in one frame, for everybody together.
@@ -238,7 +238,7 @@ pub fn duty_medic(
 
 /// Any medic on their feet patches the player up for money.
 pub fn treat(
-    pressed: Option<Res<Pressed>>,
+    pressed: Option<ResMut<Pressed>>,
     wallet: Option<Res<Wallet>>,
     wanted: Res<Wanted>,
     clock: Res<Clock>,
@@ -249,7 +249,7 @@ pub fn treat(
     player: Query<(Entity, &Body, &Health), (With<Player>, Without<Seated>, Without<Dead>)>,
     medics: Query<(Entity, &Act, Option<&Hand>), Or<(With<Hand>, With<AtTheDoor>)>>,
 ) {
-    let (Some(pressed), Some(wallet), Ok((me, body, health))) = (pressed, wallet, player.single()) else { return };
+    let (Some(mut pressed), Some(wallet), Ok((me, body, health))) = (pressed, wallet, player.single()) else { return };
     let Some(price) = care::price(health.now, health.full) else { return };
     let ready = |(who, act, hand): (Entity, &Act, Option<&Hand>)| {
         let free = hand.is_none_or(|h| !matches!(h.task, Task::Kneel { .. }));
@@ -268,8 +268,9 @@ pub fn treat(
         prompt.offer(29, format!("A medic would patch you up for ${price}"));
         return;
     }
-    prompt.offer(29, format!("E  GET PATCHED UP  ${price}"));
-    if pressed.focus == Focus::Game && pressed.now(Action::Interact) {
+    let line = format!("E  GET PATCHED UP  ${price}");
+    prompt.offer(29, line.as_str());
+    if pressed.takes(Action::Interact, &prompt, &line) {
         *busy = clock.seconds + 1.5;
         out.pay.write(Pay { amount: -price, why: "Medic".into() });
         let rounds = (health.full - health.now).ceil() as u32;

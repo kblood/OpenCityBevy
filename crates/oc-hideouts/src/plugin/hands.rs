@@ -126,7 +126,7 @@ pub(crate) fn hands(mut gangs: ResMut<Gangs>, a: Around, mut cars: Mine, mut pro
         g.hold = (None, 0.0);
         if g.carried.is_some() {
             prompt.offer(RANK - 1, "E  PUT IT DOWN");
-            if use_it && prompt.rank < RANK {
+            if use_it && prompt.read("E  PUT IT DOWN") {
                 put_down(g, me, body, a.solids(), &mut out);
             }
         }
@@ -161,14 +161,16 @@ pub(crate) fn hands(mut gangs: ResMut<Gangs>, a: Around, mut cars: Mine, mut pro
         Target::Loot(i, k) => {
             let x = &LAYOUTS[i].loot[k];
             let name = if x.what == Kind::Arms { x.name.replace('_', " ") } else { x.name.into() };
-            prompt.offer(RANK, format!("E  {}", stash::title(x.what, &name)));
-            if use_it {
+            let line = format!("E  {}", stash::title(x.what, &name));
+            prompt.offer(RANK, line.as_str());
+            if use_it && prompt.read(&line) {
                 take(g, i, k, me, now, &mut cars, &mut out);
             }
         }
         Target::Thing(i, k) => {
-            prompt.offer(RANK, format!("E  TAKE {}", g.sites[i].things[k].name.to_uppercase()));
-            if use_it {
+            let line = format!("E  TAKE {}", g.sites[i].things[k].name.to_uppercase());
+            prompt.offer(RANK, line.as_str());
+            if use_it && prompt.read(&line) {
                 let t = g.sites[i].things.remove(k);
                 g.sites[i].stale = true;
                 g.told.push((i, What::ThingTaken { key: t.key }));
@@ -177,14 +179,18 @@ pub(crate) fn hands(mut gangs: ResMut<Gangs>, a: Around, mut cars: Mine, mut pro
         }
         Target::Fuse(i) => {
             prompt.offer(RANK, "E  LIGHTS OFF");
-            if use_it && let Some(squad) = &mut g.sites[i].squad {
+            if use_it
+                && prompt.read("E  LIGHTS OFF")
+                && let Some(squad) = &mut g.sites[i].squad
+            {
                 (squad.lights_out, g.sites[i].lights_out) = (true, true);
                 out.sound("switch", LAYOUTS[i].fuse, 0.8);
             }
         }
         Target::Loose(k) => {
-            prompt.offer(RANK, format!("E  CARRY THE {}", g.loose[k].2.name.to_uppercase()));
-            if use_it {
+            let line = format!("E  CARRY THE {}", g.loose[k].2.name.to_uppercase());
+            prompt.offer(RANK, line.as_str());
+            if use_it && prompt.read(&line) {
                 let (key, _, load) = g.loose.remove(k);
                 out.blocks.write(Blocks { key: format!("hideouts/box/loot/{key}"), blocks: Vec::new() });
                 carry(g, me, load, &mut out);
@@ -192,8 +198,9 @@ pub(crate) fn hands(mut gangs: ResMut<Gangs>, a: Around, mut cars: Mine, mut pro
         }
         Target::Lift(i, k, end) => {
             let (there, at, yaw) = LAYOUTS[i].lifts[k].ends[1 - end];
-            prompt.offer(RANK, format!("E  LIFT TO {}", there.to_uppercase()));
-            if use_it {
+            let line = format!("E  LIFT TO {}", there.to_uppercase());
+            prompt.offer(RANK, line.as_str());
+            if use_it && prompt.read(&line) {
                 out.teleport.write(Teleport { who: me, at, yaw });
                 out.sound("door", at + Vec3::Y, 0.6);
             }
@@ -385,7 +392,7 @@ pub(crate) fn buyers(
     }
     if seated.is_none() {
         prompt.offer(RANK + 1, "E  SELL THE GOODS");
-        if !a.pressed.now(Action::Interact) {
+        if !a.pressed.now(Action::Interact) || !prompt.read("E  SELL THE GOODS") {
             return;
         }
     } else if !still {
