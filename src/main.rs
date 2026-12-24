@@ -99,7 +99,7 @@ fn main() -> ExitCode {
         timetable::claim(&mut app, "bevy");
     }
     start::add_game(&mut app, &assets, bare, automatic);
-    if !alone {
+    if !automatic {
         app.add_plugins(limit::LimitPlugin);
     }
     farewell::listen();

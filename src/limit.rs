@@ -6,19 +6,22 @@
 
 use crate::{
     game::Loader,
-    smoke::{Pace, PacePlugin},
+    smoke::{Pace, PacePlugin, PaceWait},
 };
 use bevy::{
+    diagnostic::DiagnosticsStore,
     prelude::*,
+    render::{RenderApp, diagnostic::RenderDiagnosticsPlugin},
     window::{PrimaryWindow, Window},
 };
-use oc_contract::{Clock, Filming};
+use oc_contract::{Clock, Filming, Focus, Goal, Pressed};
 use oc_hud::{
-    auto::{Auto, SMOOTH},
+    auto::{Auto, SMOOTH, Sample},
     bindings::Bindings,
     settings::{self, LIMITS},
-    wants::{AtTitle, Settings, SettingsFile},
+    wants::{AtTitle, Loading, Settings, SettingsFile},
 };
+use oc_missions::plugin::Desk;
 use oc_platform::time::Instant;
 use std::time::Duration;
 
@@ -56,43 +59,103 @@ fn set_pace(
     pace.frame = frame(limit, window.focused, away);
 }
 
-/// Only somebody who plays in a window in front of them counts: no menu, no film, no loading.
-type Playing<'w, 's> = (
-    Option<Res<'w, Loader>>,
-    Option<Res<'w, Clock>>,
-    Option<Res<'w, AtTitle>>,
-    Option<Res<'w, Filming>>,
-    Option<Single<'w, 's, &'static Window, With<PrimaryWindow>>>,
-);
+/// Time spent in the main schedule, ending before the frame limiter or the renderer can wait.
+#[derive(Resource, Default)]
+struct FrameWork {
+    began: Option<Instant>,
+    elapsed: f32,
+}
+
+fn begin_work(mut frame: ResMut<FrameWork>) {
+    let now = Instant::now();
+    if let Some(before) = frame.began.replace(now) {
+        frame.elapsed = (now - before).as_secs_f32() * 1000.0;
+    }
+}
+
+/// Sum the top-level passes of the latest render frame. Nested spans overlap them, and split views can report the same pass twice.
+fn render_work(store: &DiagnosticsStore, now: Instant) -> (f32, Option<f32>) {
+    let first =
+        store.iter().filter(|row| row.path().as_str().starts_with("render/")).filter_map(|row| row.measurement().map(|m| m.time)).max();
+    let Some(at) = first.filter(|at| now.saturating_duration_since(*at) < Duration::from_millis(250)) else {
+        return (0.0, None);
+    };
+    let (mut cpu, mut gpu) = (0.0, 0.0);
+    for row in store.iter() {
+        let Some((pass, kind)) = row.path().as_str().strip_prefix("render/").and_then(|path| path.split_once('/')) else { continue };
+        if pass.is_empty() || !matches!(kind, "elapsed_cpu" | "elapsed_gpu") {
+            continue;
+        }
+        let total: f64 = row.measurements().filter(|m| m.time == at).map(|m| m.value).sum();
+        if kind == "elapsed_gpu" {
+            gpu += total as f32;
+        } else {
+            cpu += total as f32;
+        }
+    }
+    (cpu, (gpu > 0.0).then_some(gpu))
+}
+
+/// Fit in a window in front of the player, with nobody waiting for a goal to be finished.
+#[derive(bevy::ecs::system::SystemParam)]
+struct Playing<'w, 's> {
+    loader: Option<Res<'w, Loader>>,
+    loading: Option<Res<'w, Loading>>,
+    clock: Option<Res<'w, Clock>>,
+    title: Option<Res<'w, AtTitle>>,
+    film: Option<Res<'w, Filming>>,
+    pressed: Option<Res<'w, Pressed>>,
+    desk: Option<Res<'w, Desk>>,
+    goal: Option<Res<'w, Goal>>,
+    window: Option<Single<'w, 's, &'static Window, With<PrimaryWindow>>>,
+}
+
+impl Playing<'_, '_> {
+    fn allows_changes(&self) -> bool {
+        self.loader.as_ref().is_none_or(|l| l.done)
+            && self.loading.as_ref().is_none_or(|l| l.0 >= 1.0)
+            && self.clock.as_ref().is_some_and(|c| c.dt > 0.0)
+            && !self.title.as_ref().is_some_and(|t| t.0)
+            && !self.film.as_ref().is_some_and(|f| f.on)
+            && self.pressed.as_ref().is_none_or(|p| p.focus == Focus::Game)
+            && !self.desk.as_ref().is_some_and(|d| d.is_busy())
+            && !self.goal.as_ref().is_some_and(|g| !g.text.is_empty() || g.seconds_left.is_some())
+            && self.window.as_ref().is_some_and(|w| w.focused && w.physical_size().min_element() > 0)
+    }
+}
 
 /// Lets the quality look after itself, and keeps what it came to for the next time.
 fn find_quality(
-    (loader, clock, title, film, window): Playing,
+    playing: Playing,
+    frame: Res<FrameWork>,
+    diagnostics: Option<Res<DiagnosticsStore>>,
     mut auto: ResMut<Auto>,
-    mut last: Local<Option<Instant>>,
+    mut last_limit: Local<Option<usize>>,
     mut settings: ResMut<Settings>,
     (file, bindings): (Option<Res<SettingsFile>>, Option<Res<Bindings>>),
 ) {
     if !settings.auto {
-        // Chosen by hand: it stays, and Auto begins anew when it is asked again.
-        if last.take().is_some() {
+        if last_limit.take().is_some() {
             *auto = Auto::default();
         }
         return;
     }
-    let plays = loader.is_none_or(|l| l.done)
-        && clock.is_some_and(|c| c.dt > 0.0)
-        && !title.is_some_and(|t| t.0)
-        && !film.is_some_and(|f| f.on)
-        && window.is_some_and(|w| w.focused && w.physical_size().min_element() > 0);
-    if !plays {
-        *last = None;
+    if last_limit.replace(settings.limit) != Some(settings.limit) {
+        auto.suspend();
+    }
+    if !playing.allows_changes() {
+        auto.suspend();
         return;
     }
+    let Some(start) = frame.began else { return };
     let now = Instant::now();
-    let Some(before) = last.replace(now) else { return };
-    let took = (now - before).as_secs_f32() * 1000.0;
-    let Some(level) = auto.frame(settings.quality, took, wanted(settings.limit)) else { return };
+    let main = (now - start).as_secs_f32() * 1000.0;
+    let (render, gpu) = diagnostics.as_deref().map_or((0.0, None), |store| render_work(store, now));
+    // Native rendering is pipelined. On the web the main and render schedules share a thread.
+    let cpu = if cfg!(target_arch = "wasm32") { main + render } else { main.max(render) };
+    let (after, level) = auto.frame(settings.quality, Sample { elapsed: frame.elapsed, cpu, gpu }, wanted(settings.limit));
+    *auto = after;
+    let Some(level) = level else { return };
     settings.quality = level;
     info!("the quality is {} now", settings::QUALITIES[level]);
     if let (Some(SettingsFile(Some(path))), Some(bindings)) = (file.as_deref(), bindings)
@@ -114,7 +177,15 @@ fn wanted(limit: usize) -> f32 {
 pub struct LimitPlugin;
 impl Plugin for LimitPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(PacePlugin).init_resource::<Auto>().add_systems(PostUpdate, (set_pace, find_quality));
+        if app.get_sub_app(RenderApp).is_some() {
+            app.add_plugins(RenderDiagnosticsPlugin);
+        }
+        app.add_plugins(PacePlugin)
+            .init_resource::<Auto>()
+            .init_resource::<FrameWork>()
+            .add_systems(First, begin_work)
+            .add_systems(PostUpdate, set_pace)
+            .add_systems(Last, find_quality.before(PaceWait));
     }
 }
 
@@ -146,30 +217,56 @@ mod tests {
     }
 
     #[test]
-    fn only_a_player_who_left_it_to_the_game_gets_another_quality() {
-        // On the verge of a step: the next slow frame of play is one too many.
-        let verge = || {
-            let mut auto = Auto::default();
-            while auto.clone().frame(1, 100.0, SMOOTH).is_none() {
-                assert_eq!(auto.frame(1, 100.0, SMOOTH), None);
-            }
-            auto
-        };
-        let run = |by_hand: bool, dt: f32, title: bool| {
-            let mut app = App::new();
-            app.insert_resource(verge()).insert_resource(Clock { dt, ..default() }).insert_resource(AtTitle(title));
-            app.insert_resource(Settings { auto: !by_hand, ..default() }).add_systems(PostUpdate, find_quality);
-            app.world_mut().spawn((Window::default(), PrimaryWindow));
-            app.update();
-            std::thread::sleep(Duration::from_millis(120));
-            app.update();
-            let settings = app.world().resource::<Settings>();
-            (settings.quality, settings.auto)
-        };
-        assert_eq!(run(false, 0.05, false), (0, true));
-        assert_eq!(run(true, 0.05, false), (1, false), "chosen by hand");
-        assert_eq!(run(false, 0.0, false), (1, true), "a menu is open");
-        assert_eq!(run(false, 0.05, true), (1, true), "the title is up");
+    fn only_uninterrupted_gameplay_allows_an_automatic_step() {
+        use bevy::ecs::system::RunSystemOnce;
+
+        let mut world = World::new();
+        let allows = |world: &mut World| world.run_system_once(|playing: Playing| playing.allows_changes()).unwrap();
+        world.insert_resource(Clock { dt: 0.016, ..default() });
+        let window = world.spawn((Window { focused: true, ..default() }, PrimaryWindow)).id();
+        assert!(allows(&mut world));
+        world.get_mut::<Window>(window).unwrap().focused = false;
+        assert!(!allows(&mut world));
+        world.get_mut::<Window>(window).unwrap().focused = true;
+        world.insert_resource(AtTitle(true));
+        assert!(!allows(&mut world));
+        world.insert_resource(AtTitle(false));
+        world.insert_resource(Loading(0.99));
+        assert!(!allows(&mut world));
+        world.insert_resource(Loading(1.0));
+        world.insert_resource(Filming { on: true, live: true });
+        assert!(!allows(&mut world));
+        world.insert_resource(Filming::default());
+        world.insert_resource(Pressed { focus: Focus::Menu, ..default() });
+        assert!(!allows(&mut world));
+        world.insert_resource(Pressed::default());
+        world.insert_resource(Goal { text: "Land the plane".into(), ..default() });
+        assert!(!allows(&mut world));
+        world.insert_resource(Goal::default());
+        assert!(allows(&mut world));
         assert_eq!([0, 1, 2].map(|l| wanted(l).round()), [17.0, 17.0, 33.0]);
+    }
+
+    #[test]
+    fn the_render_sample_uses_work_from_the_current_frame_once_per_view() {
+        use bevy::diagnostic::{Diagnostic, DiagnosticMeasurement, DiagnosticPath};
+
+        let mut store = DiagnosticsStore::default();
+        let now = Instant::now();
+        let then = now - Duration::from_millis(35);
+        for (path, values) in [
+            ("render/opaque/elapsed_cpu", vec![(now, 2.0)]),
+            ("render/opaque/elapsed_gpu", vec![(then, 10.0), (now, 3.0), (now, 4.0)]),
+            ("render/opaque/mesh/elapsed_gpu", vec![(now, 50.0)]),
+            ("render/old_pass/elapsed_gpu", vec![(then, 20.0)]),
+        ] {
+            let mut row = Diagnostic::new(DiagnosticPath::new(path));
+            for (time, value) in values {
+                row.add_measurement(DiagnosticMeasurement { time, value });
+            }
+            store.add(row);
+        }
+        assert_eq!(render_work(&store, now), (2.0, Some(7.0)));
+        assert_eq!(render_work(&store, now + Duration::from_secs(1)), (0.0, None));
     }
 }

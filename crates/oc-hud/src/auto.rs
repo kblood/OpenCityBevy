@@ -1,87 +1,96 @@
-//! The quality that finds itself. It goes by the time each frame takes: some slow seconds in a row, and it is a step lower; a long
-//! while with room to spare, and it is a step higher. Between slow and roomy lies a wide gap in which nothing happens, and a step
-//! up that had to be taken back is not tried again soon, so that the picture does not go to and fro.
+//! Automatic picture quality. The caller supplies active frame time and work measurements, in milliseconds.
 
 use crate::settings::QUALITIES;
 
-/// The time of a frame at 60 a second, in milliseconds. A faster screen asks for no more than that.
+/// Target up to 60 frames a second on an uncapped display.
 pub const SMOOTH: f32 = 1000.0 / 60.0;
-/// So much longer than wanted, on the average of a second, is slow; and less than so much longer is roomy.
-const SLOW: f32 = 9.0;
-const ROOMY: f32 = 4.0;
-/// A single hitch counts no more than this, in milliseconds.
-const HITCH: f32 = 100.0;
-/// So many slow seconds in a row, and it is a step lower.
-const DOWN: u32 = 5;
-/// So many roomy ones, and it is a step higher: at first, and at most after steps that had to be taken back.
-const UP: u32 = 40;
-const UP_MOST: u32 = 1800;
-/// How much longer it waits each time.
-const REGRET: u32 = 4;
-/// A step up is taken back when it is slow again within so many seconds.
-const REGRETTED: f32 = 90.0;
-/// Seconds after a step that do not count: things come and go, and shaders are made.
-const REST: f32 = 8.0;
+const SETTLE: f32 = 8_000.0;
+const RESUME: f32 = 2_000.0;
+const DOWN: u8 = 5;
+const FIRST_UP: u8 = 12;
+const UP: u8 = 40;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug)]
+pub struct Sample {
+    /// Time between frames, including waits. Used as a clock and to check headroom without GPU timings.
+    pub elapsed: f32,
+    /// CPU work, excluding pacing and presentation.
+    pub cpu: f32,
+    /// GPU work from timestamp queries, when available.
+    pub gpu: Option<f32>,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct Window {
+    elapsed: f32,
+    frames: u32,
+    work: f32,
+    uncertain: u32,
+}
+
+/// The decision uses only its previous state, the current tier and the supplied measurements.
+#[derive(Clone, Copy, Debug)]
 #[cfg_attr(feature = "game", derive(bevy::prelude::Resource))]
 pub struct Auto {
-    /// This second: its milliseconds and its frames.
-    time: f32,
-    frames: u32,
-    /// Seconds in a row.
-    slow: u32,
-    roomy: u32,
-    /// Seconds that do not count yet.
-    rest: f32,
-    /// Seconds since the last step up.
-    risen: f32,
-    /// How many roomy seconds lead to each step.
-    waits: [u32; QUALITIES.len()],
+    window: Window,
+    slow: u8,
+    roomy: u8,
+    settle: f32,
+    ceiling: usize,
+    first: bool,
 }
+
 impl Default for Auto {
-    fn default() -> Auto {
-        Auto { time: 0.0, frames: 0, slow: 0, roomy: 0, rest: REST, risen: f32::INFINITY, waits: [UP; QUALITIES.len()] }
+    fn default() -> Self {
+        Self { window: Window::default(), slow: 0, roomy: 0, settle: SETTLE, ceiling: QUALITIES.len() - 1, first: true }
     }
 }
+
 impl Auto {
-    /// One frame of play took `took` milliseconds where `wanted` were enough; `level` is the quality now. Gives the new one when it
-    /// is time for a step.
-    pub fn frame(&mut self, level: usize, took: f32, wanted: f32) -> Option<usize> {
-        let took = took.clamp(0.0, HITCH);
-        self.risen += took / 1000.0;
-        if self.rest > 0.0 {
-            self.rest -= took / 1000.0;
-            return None;
-        }
-        self.time += took;
-        self.frames += 1;
-        if self.time < 1000.0 {
-            return None;
-        }
-        let late = self.time / self.frames as f32 - wanted.max(SMOOTH);
-        (self.time, self.frames) = (0.0, 0);
-        self.slow = if late > SLOW { self.slow + 1 } else { 0 };
-        self.roomy = if late < ROOMY { self.roomy + 1 } else { 0 };
-        if self.slow >= DOWN && level > 0 {
-            if self.risen < REGRETTED
-                && let Some(wait) = self.waits.get_mut(level)
-            {
-                *wait = (*wait * REGRET).min(UP_MOST);
-            }
-            self.risen = f32::INFINITY;
-            return Some(self.stepped(level - 1));
-        }
-        if self.waits.get(level + 1).is_some_and(|wait| self.roomy >= *wait) {
-            self.risen = 0.0;
-            return Some(self.stepped(level + 1));
-        }
-        None
+    /// Discard evidence across a period in which changes are disallowed.
+    pub fn suspend(&mut self) {
+        self.window = Window::default();
+        (self.slow, self.roomy) = (0, 0);
+        self.settle = self.settle.max(RESUME);
     }
 
-    fn stepped(&mut self, level: usize) -> usize {
-        (self.slow, self.roomy, self.rest) = (0, 0, REST);
-        level
+    /// Advance the decision by one active frame. Returns the new state and a tier only when it should change.
+    pub fn frame(mut self, level: usize, sample: Sample, budget: f32) -> (Self, Option<usize>) {
+        if !sample.elapsed.is_finite() || sample.elapsed <= 0.0 || !sample.cpu.is_finite() {
+            return (self, None);
+        }
+        let elapsed = sample.elapsed.min(100.0);
+        if self.settle > 0.0 {
+            self.settle -= elapsed;
+            return (self, None);
+        }
+        let budget = budget.max(SMOOTH);
+        let gpu = sample.gpu.filter(|ms| ms.is_finite() && *ms > 0.0);
+        let work = sample.cpu.max(gpu.unwrap_or(0.0)).clamp(0.0, budget * 2.0);
+        self.window.elapsed += elapsed;
+        self.window.frames += 1;
+        self.window.work += work;
+        self.window.uncertain += u32::from(gpu.is_none() && sample.elapsed > budget * 1.15);
+        if self.window.elapsed < 1000.0 {
+            return (self, None);
+        }
+        let window = std::mem::take(&mut self.window);
+        let load = window.work / (budget * window.frames as f32);
+        self.slow = if load >= 0.9 { self.slow.saturating_add(1) } else { 0 };
+        self.roomy = if load <= 0.58 && window.uncertain <= window.frames / 10 { self.roomy.saturating_add(1) } else { 0 };
+
+        let up = if self.first { FIRST_UP } else { UP };
+        let next = if self.slow >= DOWN && level > 0 {
+            // A tier that has proved too costly stays out of reach for this Automatic session.
+            self.ceiling = level - 1;
+            level - 1
+        } else if self.roomy >= up && level < self.ceiling {
+            level + 1
+        } else {
+            return (self, None);
+        };
+        (self.slow, self.roomy, self.settle, self.first) = (0, 0, SETTLE, false);
+        (self, Some(next))
     }
 }
 
@@ -89,76 +98,89 @@ impl Auto {
 mod tests {
     use super::*;
 
-    /// Plays so many seconds, with frames as long as the machine needs for each level, and tells when it was changed, and to what.
-    fn play(auto: &mut Auto, level: &mut usize, seconds: f32, wanted: f32, took: impl Fn(usize) -> f32) -> Vec<(f32, usize)> {
-        let (mut at, mut steps) = (0.0, vec![]);
-        while at < seconds {
-            let ms = took(*level);
-            at += ms / 1000.0;
-            if let Some(next) = auto.frame(*level, ms, wanted) {
-                assert_eq!(next.abs_diff(*level), 1, "one step at a time");
-                *level = next;
-                steps.push((at, next));
+    fn run(
+        mut state: Auto,
+        mut tier: usize,
+        budget: f32,
+        frames: usize,
+        sample: impl Fn(usize, usize) -> Sample,
+    ) -> (Auto, usize, Vec<(usize, usize)>) {
+        let mut steps = Vec::new();
+        for n in 0..frames {
+            let (after, step) = state.frame(tier, sample(n, tier), budget);
+            state = after;
+            if let Some(step) = step {
+                tier = step;
+                steps.push((n, tier));
             }
         }
-        steps
+        (state, tier, steps)
+    }
+
+    fn work(elapsed: f32, cpu: f32, gpu: f32) -> Sample {
+        Sample { elapsed, cpu, gpu: Some(gpu) }
     }
 
     #[test]
-    fn a_slow_machine_goes_down_step_by_step_and_a_fast_one_up() {
-        let (mut auto, mut level) = (Auto::default(), 2);
-        let steps = play(&mut auto, &mut level, 60.0, SMOOTH, |_| 40.0);
-        assert_eq!(steps.iter().map(|s| s.1).collect::<Vec<_>>(), [1, 0]);
-        // Not in the first moments, and with a rest between the two.
-        assert!((12.0..16.0).contains(&steps[0].0) && steps[1].0 - steps[0].0 > 12.0, "{steps:?}");
-        let (mut auto, mut level) = (Auto::default(), 0);
-        let steps = play(&mut auto, &mut level, 200.0, SMOOTH, |_| 8.0);
-        assert_eq!(steps.iter().map(|s| s.1).collect::<Vec<_>>(), [1, 2]);
-        assert!(steps[0].0 > 45.0 && steps[1].0 - steps[0].0 > 45.0, "{steps:?}");
-    }
-
-    #[test]
-    fn between_slow_and_roomy_nothing_happens() {
-        for level in 0..QUALITIES.len() {
-            for ms in [SMOOTH + ROOMY + 0.5, 23.0, SMOOTH + SLOW - 0.5] {
-                let (mut auto, mut now) = (Auto::default(), level);
-                assert!(play(&mut auto, &mut now, 300.0, SMOOTH, |_| ms).is_empty(), "{ms} ms at {level}");
-            }
+    fn fast_and_slow_machines_choose_high_and_low() {
+        let (_, tier, steps) = run(Auto::default(), 1, SMOOTH, 1800, |_, _| work(17.0, 4.0, 7.0));
+        assert_eq!(tier, 2);
+        assert!(steps[0].0 > 1000);
+        for (cpu, gpu) in [(20.0, 3.0), (3.0, 20.0)] {
+            let (_, tier, steps) = run(Auto::default(), 2, SMOOTH, 1800, |_, _| work(33.0, cpu, gpu));
+            assert_eq!(steps.iter().map(|s| s.1).collect::<Vec<_>>(), [1, 0]);
+            assert_eq!(tier, 0);
+            assert!((steps[1].0 - steps[0].0) as f32 * 33.0 > SETTLE);
         }
     }
 
     #[test]
-    fn a_hitch_now_and_then_changes_nothing() {
-        let (mut auto, mut slow) = (Auto::default(), 0);
-        // Three slow seconds and two better ones, again and again; and seconds with one very long frame in them.
-        for n in 0..12_000u32 {
-            let ms = if n % 155 < 75 { 40.0 } else { 22.0 };
-            slow += u32::from(auto.frame(1, ms, SMOOTH).is_some());
+    fn work_near_the_middle_of_the_budget_keeps_each_tier() {
+        for tier in 0..QUALITIES.len() {
+            assert!(run(Auto::default(), tier, SMOOTH, 6000, |_, _| work(17.0, 11.0, 14.0)).2.is_empty());
         }
-        let mut auto = Auto::default();
-        for n in 0..3_000u32 {
-            slow += u32::from(auto.frame(1, if n % 50 == 0 { 700.0 } else { 21.0 }, SMOOTH).is_some());
-        }
-        assert_eq!(slow, 0);
     }
 
     #[test]
-    fn it_does_not_go_to_and_fro() {
-        // Fast in Low and too slow in Middle: with a screen that waits for each frame nothing tells beforehand.
-        let (mut auto, mut level) = (Auto::default(), 1);
-        let steps = play(&mut auto, &mut level, 3600.0, SMOOTH, |l| if l == 0 { SMOOTH } else { 33.4 });
-        let ups: Vec<f32> = steps.iter().filter(|s| s.1 == 1).map(|s| s.0).collect();
-        assert!((2..=4).contains(&ups.len()), "{ups:?}");
-        assert!(ups.windows(3).all(|w| w[2] - w[1] > 2.0 * (w[1] - w[0])), "each time it waits longer: {ups:?}");
-        assert_eq!(level, 0);
+    fn a_single_hitch_does_not_change_the_tier() {
+        let (_, tier, steps) =
+            run(Auto::default(), 1, SMOOTH, 6000, |n, _| if n == 800 { work(900.0, 900.0, 900.0) } else { work(17.0, 12.0, 13.0) });
+        assert!(steps.is_empty());
+        assert_eq!(tier, 1);
     }
 
     #[test]
-    fn a_limit_of_30_frames_is_not_slow() {
-        let (mut auto, mut level) = (Auto::default(), 1);
-        assert!(play(&mut auto, &mut level, 30.0, 1000.0 / 30.0, |_| 33.4).is_empty());
-        assert_eq!(play(&mut auto, &mut level, 60.0, 1000.0 / 30.0, |_| 33.4).len(), 1, "there is room for more");
-        let steps = play(&mut Auto::default(), &mut level, 20.0, 1000.0 / 30.0, |_| 50.0);
-        assert_eq!(steps.len(), 1);
+    fn failed_promotion_stays_reversed_even_with_room_on_the_lower_tier() {
+        let (_, tier, steps) =
+            run(Auto::default(), 1, SMOOTH, 36_000, |_, tier| if tier == 2 { work(33.0, 5.0, 23.0) } else { work(17.0, 5.0, 6.0) });
+        assert_eq!(steps.iter().map(|s| s.1).collect::<Vec<_>>(), [2, 1]);
+        assert_eq!(tier, 1);
+    }
+
+    #[test]
+    fn equal_cadence_can_hide_either_fast_or_slow_work_at_a_cap() {
+        for budget in [SMOOTH, 1000.0 / 30.0] {
+            let (_, fast, _) = run(Auto::default(), 1, budget, 2400, |_, _| work(budget, 3.0, budget * 0.5));
+            let (_, full, _) = run(Auto::default(), 1, budget, 2400, |_, _| work(budget, 3.0, budget * 0.96));
+            assert_eq!((fast, full), (2, 0), "{budget} ms");
+        }
+    }
+
+    #[test]
+    fn cpu_only_can_measure_headroom_under_a_cap_but_waits_on_unclear_cadence() {
+        let sample = |elapsed| Sample { elapsed, cpu: 5.0, gpu: None };
+        assert_eq!(run(Auto::default(), 1, SMOOTH, 2400, |_, _| sample(17.0)).1, 2);
+        assert_eq!(run(Auto::default(), 1, SMOOTH, 2400, |_, _| sample(33.4)).1, 1);
+        assert_eq!(run(Auto::default(), 1, 1000.0 / 30.0, 2400, |_, _| sample(33.4)).1, 2);
+    }
+
+    #[test]
+    fn interruptions_drop_the_streak_and_allow_time_to_settle() {
+        let (mut state, _, _) = run(Auto::default(), 1, SMOOTH, 380, |_, _| work(33.0, 4.0, 24.0));
+        assert!(state.slow >= 4);
+        state.suspend();
+        let (_, tier, steps) = run(state, 1, SMOOTH, 160, |_, _| work(33.0, 4.0, 24.0));
+        assert!(steps.is_empty());
+        assert_eq!(tier, 1);
     }
 }

@@ -148,13 +148,20 @@ The counts come from `oc_contract::Plenty`, which core copies from the settings.
 army are never fewer. When the level falls, people and cars go only behind the camera or behind something solid, a few at a time and
 from 40 m on; guests of a place walk away; animals stay until the player is far off. When it rises, newcomers appear unseen too.
 
-**Auto** is the first choice of the quality in the settings and the one a new player has. It starts from Middle and goes by the time of
-the frames (`oc_hud::auto`): five seconds in a row on average 9 ms longer than wanted, and it goes one step down; forty in a row less
-than 4 ms longer, and it goes one step up. Wanted are 60 frames a second, or the player's own limit when that is lower. After a step
-eight seconds do not count, and a step up that has to be taken back within 90 s is tried again only after four times as long. The row
-in the settings says what it has come to, such as `Auto: Low`, and the next session starts there. Nothing changes in a menu, a film or
-behind another window, and never when the player has chosen a level. A settings file from before Auto keeps its level. Scripts, bots
-and smokes never change it by themselves. `scripts/play/quality.txt` compares the steps in one place.
+**Automatic** starts at Middle for a new player. Choosing it in Picture settings starts measuring at the current level. The row
+shows the active level, and the next session starts there. The game measures CPU work before its frame limiter and GPU work
+where the renderer provides timestamps. Time waiting for the frame cap or vertical sync is excluded from work. The budget is
+16.7 ms at 60 FPS and 33.3 ms with the 30 FPS cap. On systems without GPU timestamps the game measures CPU work and looks for
+steady frame delivery before increasing quality.
+
+Five seconds of consistently heavy work lower quality one step. The first increase requires twelve seconds of headroom, and
+later increases require forty. The game waits eight seconds at startup and after a change. If it lowers a level, it stays below
+that level until the next session or until Automatic is selected again. A single hitch does not change the setting.
+
+Measurements pause during loading, menus, films, missions and active jobs, and while the window is unfocused. A manual quality
+selection stays fixed, including in settings files that predate Automatic. Scripts, bots and benchmarks keep their requested
+quality. See `scripts/play/quality.txt` for a fixed-quality comparison.
+
 
 Outlines and dithering are settings of their own. A script sets them with `quality 0|1|2` and `lines on|off`.
 

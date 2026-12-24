@@ -54,7 +54,7 @@ Done when:
 Done when:
 - the game runs in a desktop browser, or it is written down why it does not
 - all of it can be played with a gamepad, and keys can be changed
-- a quality is chosen by itself after the machine's speed
+- [Automatic picture quality](LOOK.md#the-three-quality-steps) chooses a level from measured frame work
 - it runs for two hours without growing in memory
 - saves from 0.9 are kept working from here on
 
