@@ -11,6 +11,7 @@
 // step plays what fits and the next one goes on from there; only the last one's exit code tells how all of it went.
 // OPENCITY_SMOKE_SKIP=<name>,<name> leaves out scripts that another job has played, and "route" the route.
 // OPENCITY_SMOKE_ONLY=<name>,<name> plays only these, and the route only when it is among them. In both, `zoo*` is all whose name begins so.
+// A name that no script has ends it at once, and so does a script in scripts/play that no list has.
 // `costs` (what every system takes, docs/COSTS.md), `look-twelve`, `look-cost`, `country-cost`, `lamp-cost`, `heli-cost`, `cockpit-cost` and `snow-cost` (docs/LOOK.md) are played only when named there, alone;
 // `snow-cost-2` and `-3` are the same again, for one run is not certain. `memory-long` too: twenty minutes of the game, and its memory.
 // With --play <script> it plays that script instead (src/play.rs), and play.log beside the pictures holds what happened.
@@ -29,6 +30,34 @@ const exe = resolve(option('--exe', join(process.env.CARGO_TARGET_DIR ?? join(ro
 const out = resolve(option('--out', join(root, 'test-results', 'smoke')));
 const script = option('--play');
 const limit = Number(option('--limit', script ? '900' : '300'));
+const [skip, only] = ['SKIP', 'ONLY'].map(which => (process.env[`OPENCITY_SMOKE_${which}`] ?? '').split(',').filter(Boolean));
+const among = (list, name) => list.some(l => l.endsWith('*') ? name.startsWith(l.slice(0, -1)) : l === name);
+const wanted = name => !among(skip, name) && (!only.length || among(only, name));
+const one = (file, seconds, name = basename(file, extname(file))) => ({ file, seconds, name });
+const listed = readFileSync(join(root, 'scripts/play/list.txt'), 'utf8').split('\n').map(line => line.replace(/#.*/, '').trim()).filter(Boolean)
+  .map(line => { const [file, seconds] = line.split(/\s+/); return one(file, Number(seconds)); });
+const speed = ['water-speed.play', 'play/army-speed.txt', '../tests/play/flight-speed.txt'].map(file => one(file, 240));
+// Played only when named: what they measure they measure alone. A number at the end is the same once more, for one run is not certain.
+const measures = Object.entries({
+  'costs': 300, 'look-twelve': 240, 'snow-cost': 200, 'snow-cost-2': 200, 'snow-cost-3': 200, 'look-cost': 220, 'country-cost': 200, 'lamp-cost': 220,
+  'heli-cost': 180, 'cockpit-cost': 150, 'fill-cost': 220, 'fill-cost-2': 220, 'memory-long': 400, 'crowd-cost': 150, 'crowd-cost-2': 150,
+}).map(([name, seconds]) => one(`play/${name.replace(/-\d$/, '')}.txt`, seconds, name));
+// Only ever played by hand, with --play.
+const byHand = ['army', 'army-frames', 'look', 'web-costs', 'zoo-speed'];
+if (!script) {
+  // Nothing goes missing without a word: a name nobody knows, a script nobody plays, and a line of the list without its script.
+  const all = [...listed, ...speed].map(s => s.name).concat('route');
+  const unknown = [...skip, ...only].filter(l => !all.some(name => among([l], name)) && !measures.some(m => m.name === l));
+  const played = [...listed, ...speed, ...measures];
+  const files = readdirSync(join(root, 'scripts/play')).map(file => basename(file, '.txt')).filter(name => name !== 'list' && !byHand.includes(name));
+  const wrong = [
+    ...unknown.map(l => `no script is called ${l} (OPENCITY_SMOKE_ONLY or _SKIP)`),
+    ...files.filter(name => !played.some(s => s.file === `play/${name}.txt`)).map(name => `scripts/play/${name}.txt is not in scripts/play/list.txt, so nobody plays it`),
+    ...played.filter(s => !existsSync(join(root, 'scripts', s.file))).map(s => `${s.file} is to be played and is not there`),
+  ];
+  for (const what of wrong) console.error(`smoke: ${what}`);
+  if (wrong.length) process.exit(2);
+}
 if (!existsSync(exe)) { console.error(`smoke: ${exe} is missing; build it first (cargo build --release)`); process.exit(2); }
 
 const report = join(out, 'smoke.json');
@@ -85,9 +114,6 @@ function free() {
   return { memory, card };
 }
 
-const [skip, only] = ['SKIP', 'ONLY'].map(which => (process.env[`OPENCITY_SMOKE_${which}`] ?? '').split(',').filter(Boolean));
-const among = (list, name) => list.some(l => l.endsWith('*') ? name.startsWith(l.slice(0, -1)) : l === name);
-const wanted = name => !among(skip, name) && (!only.length || among(only, name));
 if (past.route === null && parts > 1 && !wanted('route')) past.route = 0;
 let child;
 const watch = setInterval(() => child && taken(child, started), 2000);
@@ -131,14 +157,7 @@ child.on('close', code => {
 });
 
 async function further() {
-  const listed = readFileSync(join(root, 'scripts/play/list.txt'), 'utf8').split('\n').map(line => line.replace(/#.*/, '').trim()).filter(Boolean)
-    .map(line => { const [file, seconds] = line.split(/\s+/); return { file, seconds: Number(seconds), name: basename(file, extname(file)) }; });
-  const speed = ['water-speed.play', 'play/army-speed.txt', '../tests/play/flight-speed.txt'].map(file => ({ file, seconds: 240, name: basename(file, extname(file)) }));
-  for (const [name, seconds] of [['costs', 300], ['look-twelve', 240], ['snow-cost', 200], ['snow-cost-2', 200], ['snow-cost-3', 200], ['look-cost', 220], ['country-cost', 200], ['lamp-cost', 220], ['heli-cost', 180], ['cockpit-cost', 150], ['fill-cost', 220], ['fill-cost-2', 220], ['memory-long', 400]]) {
-    if (only.includes(name)) speed.push({ file: `play/${name.replace(/-\d$/, '')}.txt`, seconds, name });
-  }
-  // The same twice (docs/LOOK.md): one run is not certain.
-  for (const name of ['crowd-cost', 'crowd-cost-2']) if (only.includes(name)) speed.push({ file: 'play/crowd-cost.txt', seconds: 150, name });
+  speed.push(...measures.filter(m => only.includes(m.name)));
   const fits = ({ seconds }) => !farm || stepAge() + seconds + 45 < FARM_SECONDS;
   // The longest first, or the others would wait for them at the end.
   for (const list of [listed, speed]) list.splice(0, list.length, ...list.filter(s => wanted(s.name)));
