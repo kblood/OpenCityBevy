@@ -207,7 +207,7 @@ fn fog_at(distance: f32) -> f32 {
 // Lamps that are not in the baked light: where the bulb is, and its reach on the ground. The first without one ends the list.
 @group(constants::MATERIAL_BIND_GROUP) @binding(6) var<uniform> bulbs: array<vec4<f32>, 24>;
 const BULBS: u32 = 8u;
-// Behind the bulbs in the list: who sits in the nearest cars, the hips and how clear the glass before them is. 0 ends them.
+// Behind the bulbs in the list: who sits in the nearest cars, the head and how clear the glass before them is. 0 ends them.
 const SEATED: u32 = 16u;
 // The nearest three rooms: walls (x, z, x, z); ceiling, lamps along x and z, where the front looks; the lamps' colour, and how much
 // daylight comes in. A ceiling at 0 ends the list.
@@ -733,11 +733,14 @@ fn looked_into(at: vec3<f32>, eye: vec3<f32>) -> f32 {
         if (who.w <= 0.0) { break; }
         let to = who.xyz - at;
         if (dot(to, to) > 9.0) { continue; }
-        // The point of their back that the ray comes nearest to, from the hips to the top of the head.
+        // The point that the ray comes nearest to, from the middle of the head down to the hips. No more than they fill is clear: beside
+        // them one would see right through the car.
         let along = dot(to.xz, eye.xz) / max(dot(eye.xz, eye.xz), 0.01);
-        let back = to + vec3<f32>(0.0, clamp(along * eye.y - to.y, 0.1, 0.72), 0.0);
+        let low = clamp(along * eye.y - to.y, -0.6, 0.0);
+        let back = to + vec3<f32>(0.0, low, 0.0);
         if (dot(back, eye) < 0.0) { continue; }
-        most = max(most, who.w * (1.0 - smoothstep(0.22, 0.36, length(cross(back, eye)))));
+        let wide = mix(0.13, 0.21, smoothstep(0.10, 0.24, -low));
+        most = max(most, who.w * (1.0 - smoothstep(wide, wide + 0.08, length(cross(back, eye)))));
     }
     return most;
 }

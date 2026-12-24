@@ -10,7 +10,10 @@ use crate::{
 };
 use bevy::{prelude::*, transform::TransformSystems};
 use oc_contract::{Cast, Filming, Person, Player, Seated, View};
-use oc_figures::wants::{Inside, Rides, Unseen};
+use oc_figures::{
+    plugin::Drawn,
+    wants::{Inside, Rides, Unseen},
+};
 use oc_hud::wants::Settings;
 
 /// So near one looks right into a car, in Low, Middle and High; and at this many times that the panes are dark.
@@ -28,18 +31,19 @@ type Sitting = (With<Person>, With<Seated>, Without<Rides>, Without<Inside>, Wit
 
 fn look_in(
     (game, view, settings, filming): (Res<Game>, Res<View>, Res<Settings>, Option<Res<Filming>>),
-    people: Query<(&Transform, Has<Cast>, Has<Player>), Sitting>,
+    people: Query<(&Transform, &Drawn, Has<Cast>, Has<Player>), Sitting>,
     mut near: Local<Vec<(f32, Vec3)>>,
     mut live: ResMut<Live>,
 ) {
     let filming = filming.map_or_else(default, |f| *f);
     // Who looks out of a car does not see themselves in it.
     let own = game.eye.own.is_some();
-    let there = people.iter().filter(|(_, cast, player)| !filming.hides(*cast) && !(own && *player)).map(|p| p.0.translation);
+    let there = people.iter().filter(|(.., cast, player)| !filming.hides(*cast) && !(own && *player));
+    let there = there.map(|(on, drawn, ..)| on.transform_point(drawn.head_over_the_seat()));
     live.seated = nearest(there, view.eye, settings.quality, &mut near);
 }
 
-/// The hips of the nearest, and how clear the glass before them is. 0 ends the list.
+/// The heads of the nearest, and how clear the glass before them is. 0 ends the list.
 fn nearest(there: impl Iterator<Item = Vec3>, eye: Vec3, quality: usize, near: &mut Vec<(f32, Vec3)>) -> [Vec4; SEATED] {
     let reach = REACH[quality.min(2)];
     near.clear();

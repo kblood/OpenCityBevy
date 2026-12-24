@@ -176,7 +176,8 @@ pub struct Live {
     pub dark: [Vec4; 2],
     /// The nearest lamps that are not part of the baked light: where the bulb is, and how far it reaches. 0 ends the list.
     pub bulbs: [Vec4; BULBS],
-    /// Who sits in the nearest cars: their hips, and how clear the glass before them is. 0 ends the list. It shares the bulbs' buffer.
+    /// Who sits in the nearest cars: the middle of their head, and how clear the glass before them is. 0 ends the list. It shares the
+    /// bulbs' buffer.
     pub seated: [Vec4; SEATED],
     /// The nearest rooms, three vectors each as `oc_interiors::Room::light` gives them. A ceiling at 0 ends the list.
     pub rooms: [Vec4; 3 * ROOMS],
