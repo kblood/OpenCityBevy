@@ -4691,6 +4691,7 @@ name = "opencity-bevy"
 version = "0.5.43"
 dependencies = [
  "bevy",
+ "indexmap",
  "naga",
  "oc-air",
  "oc-animals",

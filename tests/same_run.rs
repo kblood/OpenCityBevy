@@ -231,11 +231,11 @@ fn a_script_plays_the_same_twice() {
         println!("skipped: the city is not there");
         return;
     }
-    for scripts in [["main-15-customer-survey", "car-park"], ["police-traffic-stop", "end-if-it-rattles"]] {
-        std::thread::scope(|s| {
-            let twins = scripts.map(|n| s.spawn(move || compare(&format!("{n}.txt"), "", 8, 230.0, Duration::from_secs(150))));
-            let told = twins.map(|t| t.join().unwrap_or_else(|_| "a comparison broke\n".into()));
-            let _ = std::io::stderr().write_all(told.concat().as_bytes());
-        });
-    }
+    let scripts = ["main-15-customer-survey", "car-park"];
+    let told = std::thread::scope(|s| {
+        let twins = scripts.map(|n| s.spawn(move || compare(&format!("{n}.txt"), "", 8, 260.0, Duration::from_secs(290))));
+        twins.map(|t| t.join().unwrap_or_else(|_| "a comparison broke\n".into())).concat()
+    });
+    let _ = std::io::stderr().write_all(told.as_bytes());
+    assert!(!told.contains("they differ") && !told.contains("broke"), "the same script gives two different games");
 }

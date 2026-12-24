@@ -218,7 +218,7 @@ fn site(id: &str) -> (usize, &'static Layout) {
 #[test]
 fn guards_come_with_the_player_and_go_again() {
     let (i, l) = site("lock-ups");
-    let mut game = Game::new(l.at + Vec3::X * 150.0);
+    let mut game = Game::new(l.at + Vec3::X * 180.0);
     game.run(1.0);
     assert_eq!((game.heard().people, game.hideout(i).guards), (0, 4), "nobody is made far away");
     assert!(

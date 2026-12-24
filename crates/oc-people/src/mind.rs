@@ -120,6 +120,10 @@ impl Near {
     pub fn find(&self, id: Id) -> Option<&Someone> {
         self.index.get(&id).map(|&i| &self.all[i as usize])
     }
+    /// Which of two comes first. Not by their numbers: a computer hands those out in another order each time.
+    pub fn before(&self, a: Id, b: Id) -> bool {
+        self.index.get(&a) < self.index.get(&b)
+    }
     /// Everyone within 3 m or so of `p`.
     pub fn round(&self, p: Vec2) -> impl Iterator<Item = &Someone> {
         let (x, z) = ((p.x / REACH).floor() as i32, (p.y / REACH).floor() as i32);
@@ -902,7 +906,7 @@ impl Mind {
             let to = other.at - self.at;
             let distance = to.length();
             if distance < 1e-3 {
-                push += right(heading) * if self.id < other.id { 0.5 } else { -0.5 };
+                push += right(heading) * if c.near.before(self.id, other.id) { 0.5 } else { -0.5 };
                 continue;
             }
             if distance < 0.9 {
@@ -951,7 +955,7 @@ impl Mind {
             let Some(heading) = other.velocity.try_normalize().filter(|_| other.velocity.length() > 0.4) else { continue };
             let (ahead, side) = (to.dot(heading), to.dot(right(heading)));
             if ahead > 0.0 && ahead < other.velocity.length() * 1.2 && side.abs() < 0.7 {
-                let sign = if side.abs() < 0.05 { if self.id & 1 == 0 { 1.0 } else { -1.0 } } else { side.signum() };
+                let sign = if side.abs() < 0.05 { if self.seed.is_multiple_of(2) { 1.0 } else { -1.0 } } else { side.signum() };
                 aside += right(heading) * sign * if other.kind == Kind::Player { 1.6 } else { 0.7 };
             }
         }
