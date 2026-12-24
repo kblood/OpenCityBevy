@@ -928,15 +928,19 @@ fn switches(
 }
 pub const HOURS: [(f32, &str); 3] = [(13.0, "DAY"), (18.1, "DUSK"), (23.0, "NIGHT")];
 
-/// Reads the car models and starts loading the city. Everything that can be missing is reported here.
-pub fn open(assets: &Path, bare: bool) -> Result<(Fleet, Loader), String> {
+/// Every model that stands or drives in the game, in the order of the skins.
+pub fn read_fleet(assets: &Path) -> Result<Vec<Model>, String> {
     let cars = CARS.iter().map(|id| Model::read(&car_file(assets, id, "json")));
     let bikes = BIKES.iter().map(|id| ride::read(&car_file(assets, id, "json")));
     let army = ARMY.iter().map(|id| Model::read(&car_file(assets, id, "json")));
     let transit = TRANSIT.iter().map(|id| Model::read(&car_file(assets, id, "json")));
     let bicycles = BICYCLES.iter().map(|id| ride::read(&car_file(assets, id, "json")));
-    let models = cars.chain(bikes).chain(army).chain(transit).chain(bicycles).collect::<Result<Vec<_>, _>>()?;
-    Ok((Fleet { models: Arc::new(models) }, load_in_background(city_folder(assets)?, bare)))
+    cars.chain(bikes).chain(army).chain(transit).chain(bicycles).collect()
+}
+
+/// Reads the car models and starts loading the city. Everything that can be missing is reported here.
+pub fn open(assets: &Path, bare: bool) -> Result<(Fleet, Loader), String> {
+    Ok((Fleet { models: Arc::new(read_fleet(assets)?) }, load_in_background(city_folder(assets)?, bare)))
 }
 
 /// Loading and the player's own state, with or without a picture.

@@ -1,0 +1,160 @@
+# Lorries and vans of the traffic and the farm, and those of the army.
+# Each is stolen parked from the driver's side and, with somebody at the wheel, from the other side; the player stands at the middle of
+# the side, not at the door. The longest are taken from behind too. No kind may be left out here: the test
+# `every_kind_of_vehicle_can_be_stolen_where_it_is_parked` in src/core.rs goes over the whole fleet, this is for the eye.
+#   node scripts/smoke.mjs --play scripts/play/steal-trucks.txt --limit 240 --out test-results/steal-trucks
+title off
+wait 2
+tap backspace 3
+guard
+weather clear
+hour 14
+cash 500
+place 200 268 0
+wait 4
+
+# ---- Tolvan Box Truck
+stars 0
+place 200 268 0
+set car 200 282 90 tolvan_box
+beside left tolvan_box
+reads 3 steal the Tolvan Box Truck
+shot 01-tolvan_box-parked
+tap f
+until car 14
+out
+sweep
+stars 0
+place 200 268 0
+set driver 200 282 90 tolvan_box
+beside right tolvan_box
+reads 3 steal the Tolvan Box Truck
+shot 02-tolvan_box-driven
+tap f
+until car 14
+out
+sweep
+
+# ---- Carter Parcel Van
+stars 0
+place 200 268 0
+set car 200 282 90 carter_van
+beside left carter_van
+reads 3 steal the Carter Parcel Van
+shot 03-carter_van-parked
+tap f
+until car 14
+out
+sweep
+stars 0
+place 200 268 0
+set driver 200 282 90 carter_van
+beside right carter_van
+reads 3 steal the Carter Parcel Van
+shot 04-carter_van-driven
+tap f
+until car 14
+out
+sweep
+
+# ---- Dray Box Truck
+stars 0
+place 200 268 0
+set car 200 282 90 dray_box
+beside left dray_box
+reads 3 steal the Dray Box Truck
+shot 05-dray_box-parked
+tap f
+until car 14
+out
+sweep
+stars 0
+place 200 268 0
+set driver 200 282 90 dray_box
+beside right dray_box
+reads 3 steal the Dray Box Truck
+shot 06-dray_box-driven
+tap f
+until car 14
+out
+sweep
+
+# ---- Burdock Tractor
+stars 0
+place 200 268 0
+set car 200 282 90 burdock_tractor
+beside left burdock_tractor
+reads 3 steal the Burdock Tractor
+shot 07-burdock_tractor-parked
+tap f
+until car 14
+out
+sweep
+stars 0
+place 200 268 0
+set driver 200 282 90 burdock_tractor
+beside right burdock_tractor
+reads 3 steal the Burdock Tractor
+shot 08-burdock_tractor-driven
+tap f
+until car 14
+out
+sweep
+
+# ---- Bastion Hauler
+stars 0
+place 200 268 0
+set car 200 282 90 army_truck
+beside left army_truck
+reads 3 steal the Bastion Hauler
+shot 09-army_truck-parked
+tap f
+until car 14
+out
+sweep
+stars 0
+place 200 268 0
+set driver 200 282 90 army_truck
+beside right army_truck
+reads 3 steal the Bastion Hauler
+shot 10-army_truck-driven
+tap f
+until car 14
+out
+sweep
+
+# ---- Bastion Outrider
+stars 0
+place 200 268 0
+set car 200 282 90 army_scout
+beside left army_scout
+reads 3 steal the Bastion Outrider
+shot 11-army_scout-parked
+tap f
+until car 14
+out
+sweep
+stars 0
+place 200 268 0
+set driver 200 282 90 army_scout
+beside right army_scout
+reads 3 steal the Bastion Outrider
+shot 12-army_scout-driven
+tap f
+until car 14
+out
+sweep
+
+# ---- from behind
+stars 0
+place 200 268 0
+set driver 200 282 90 tolvan_box
+beside back tolvan_box
+reads 3 steal the Tolvan Box Truck
+shot 13-tolvan_box-behind
+tap f
+until car 14
+out
+sweep
+stars 0
+state

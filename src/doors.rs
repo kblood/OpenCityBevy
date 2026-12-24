@@ -25,8 +25,10 @@ pub const HOLD: f32 = 25.0 / 3.6;
 /// How near the driver's door must be, and how much further when the car may still roll.
 const REACH: f32 = 2.45;
 const ROLLING: f32 = 1.0;
-/// Farther from the door than this nobody gets in, also when they touch the car, such as at the back of a truck.
+/// Farther from the door than this nobody gets in who does not stand right at the car.
 const AT_HAND: f32 = REACH + ROLLING + 1.5;
+/// Whoever stands this near to the metal is at the car, also at the back of a truck or a bus: they walk round it to the door.
+const TOUCHES: f32 = 1.5;
 const CHASE_REACH: f32 = 6.0;
 const CHASE_LOST: f32 = 12.0;
 const CHASE_SECONDS: f32 = 6.0;
@@ -42,6 +44,9 @@ const SHY: f32 = 0.27;
 const ROUND: f32 = 16.0;
 /// The other door is worth this many metres more.
 const ACROSS: f32 = 0.8;
+const WRECK: &str = "IT IS A WRECK";
+const LIES: &str = "IT DOES NOT STAND ON ITS WHEELS";
+const TOO_FAST: &str = "TOO FAST TO GET IN";
 const NO_ROOM_IN: &str = "NO ROOM TO GET IN";
 /// The key again within this time, and one climbs out over an end of the car.
 const INSISTS: f32 = 4.0;
@@ -435,7 +440,8 @@ pub(crate) fn answer_get_in(
         let own = side_of(g.seat);
         let far = |side: f32| p.distance(door(car, model, g.seat, side));
         let reach = if player { AT_HAND } else { 9.0 };
-        if speed > TAP || far(own).min(far(-own)) > reach || (body.at.y - car.position.y).abs() > 1.6 {
+        let beside = far(own).min(far(-own)) <= reach || player && gap(car, model, p) < TOUCHES;
+        if speed > TAP || !beside || (body.at.y - car.position.y).abs() > 1.6 {
             continue;
         }
         // The driver's seat can be reached from the pavement side too, over the other seat.
@@ -495,7 +501,12 @@ pub(crate) fn step_entering(
     mut notice: MessageWriter<Notice>,
 ) {
     let land = Land::new(&town.solids, footing.as_deref());
+    // Pulled out while they were still climbing in themselves: they do not take the seat back.
+    let mut thrown: Vec<Entity> = Vec::new();
     for (who, mut e, player, is_dead) in &mut entering {
+        if thrown.contains(&who) {
+            continue;
+        }
         let stop = |commands: &mut Commands, people: &mut Query<Doorway>| {
             commands.entity(who).try_remove::<Entering>();
             if let Ok((_, mut walk, mut act, ..)) = people.get_mut(who) {
@@ -591,7 +602,8 @@ pub(crate) fn step_entering(
                 let yaw = car.yaw + own * std::f32::consts::FRAC_PI_2;
                 if let Some(out) = vehicle.seats[seat].take() {
                     let limp = dead.contains(out);
-                    commands.entity(out).try_remove::<Seated>();
+                    commands.entity(out).try_remove::<(Seated, Entering)>();
+                    thrown.push(out);
                     if let Ok((mut body, mut walk, mut act, mut walker, mut knocked, _)) = people.get_mut(out) {
                         *walker = Walker::new(feet, yaw);
                         walker.velocity = left(car.yaw) * own * 1.8;
@@ -896,13 +908,27 @@ pub(crate) fn player_at_door(
         d < 0.1 || town.solids.sweep(start, Vec3::new(to.x, 0.0, to.y) / d, d, 0.1) > d - 0.1
     };
     let mut at_hand: Vec<(f32, Entity, f32)> = Vec::new();
+    // Why the car they stand at is none to get into. Told only to those who try.
+    let mut not = None;
     for (entity, car, built, vehicle, ..) in &cars {
         let speed = car.velocity.length();
         let up = (car.position.y - body.at.y).abs();
-        if vehicle.shape <= 0.0 || car.tip.on() || speed > HOLD || up > 1.2 || car.position.distance_squared(body.at) > 144.0 {
+        if up > 1.2 || car.position.distance_squared(body.at) > 144.0 {
             continue;
         }
         let model = &fleet.models[built.model];
+        if vehicle.shape <= 0.0 || car.tip.on() || speed > HOLD {
+            if tap && gap(car, model, feet) < TOUCHES {
+                not = Some(if vehicle.shape <= 0.0 {
+                    WRECK
+                } else if car.tip.on() {
+                    LIES
+                } else {
+                    TOO_FAST
+                });
+            }
+            continue;
+        }
         let reach = if speed > TAP {
             CHASE_REACH
         } else if speed > 0.3 {
@@ -910,11 +936,14 @@ pub(crate) fn player_at_door(
         } else {
             REACH
         };
-        let touching = gap(car, model, feet) < 1.5 && speed <= TAP;
+        let touching = gap(car, model, feet) < TOUCHES && speed <= TAP;
         let (centre, l, f, half) = car.plan(model);
         let d = feet - centre;
         let metal = centre + l * d.dot(l).clamp(-half.x, half.x) + f * d.dot(f).clamp(-half.y, half.y);
-        let mut best = f32::INFINITY;
+        // At the back of a long one the door may be far away, but it is the one they stand at and look at.
+        let to = metal - feet;
+        let at_it = touching && (sees(to) || to.length() < 0.1);
+        let mut best = if at_it { REACH + to.length() + 0.35 * (1.0 - to.normalize_or_zero().dot(ahead)) } else { f32::INFINITY };
         for side in [1.0, -1.0] {
             let to = door(car, model, 0, side) - feet;
             let d = to.length();
@@ -929,7 +958,12 @@ pub(crate) fn player_at_door(
         }
     }
     at_hand.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let Some(&(_, first, _)) = at_hand.first() else { return };
+    let Some(&(_, first, _)) = at_hand.first() else {
+        if let Some(why) = not {
+            notice.write(Notice { text: why.into(), big: false, answer: true });
+        }
+        return;
+    };
     // The nearest one that can be entered; a look now and then is enough, but the key gets a fresh one.
     let known = chase.choice.filter(|c| !tap && chase.look > 0.0 && c.0 == first && at_hand.iter().any(|h| h.1 == c.1));
     let (_, target, room) = known.unwrap_or_else(|| {
