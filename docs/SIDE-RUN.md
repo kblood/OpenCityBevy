@@ -132,7 +132,7 @@ of Salt, Partly True, Bread and Water, Contents Insured, House Contents, Flight 
 
 | Where | Fault | Now |
 |---|---|---|
-| The Milk Round Record | 125 s for 1160 m of streets. The van must be fast, but a careful driver could not do it | 240 s, after 200 s ran out with five of six stops done. The van stands five metres farther from the corner, where people wait to cross |
+| The Milk Round Record | 125 s for 1160 m of streets. The van must be fast, but a careful driver could not do it | 280 s, after 200 s and 240 s ran out with five of six stops done. The van stands five metres farther from the corner, where people wait to cross |
 | Night Round | The clock ran while one walks from the street to the pharmacy and back to the car | 215 s there, 270 s for the three doors |
 | Night Round, Three Tiers, Partly True | "The ward's little car", "the cake car" and "the bookmaker's car" were motorbikes | A Bobbin, the small car, for the first two, and a Merrow |
 | A Hundred and Nine Steps, Fog Duty | One talked to Sunniva from up in the lantern, through 23 m of tower. It was so in every mission: only the way over the ground counted | Who stands six metres higher or lower is not there yet |
@@ -152,7 +152,7 @@ of Salt, Partly True, Bread and Water, Contents Insured, House Contents, Flight 
 | Check-out | Mr Pike looked straight at the stairs one has to come up, and heard the first step | He stands before the door of number four, with his back to the yard |
 | Second Chair | "Drive Gus across Midrise" had 90 s. The 515 m take 79 s by the rule for limits, and the walk to the hatch and his getting in come out of the same clock: about 87 s | 110 s |
 | Nothing to Keep, The Night Boat | "There's no lighthouse", "Port Wren has a lighthouse keeper again": Gannet Light stands in the bay, and Sunniva keeps it | The lighthouse has a keeper, Halvard has no lighthouse, and it is the harbour that has a keeper again, as in his father's time |
-| The Last Loaf, One Look at the Sea, Left Luggage, Night Manifest, Return to Sender | Enough time for the way alone, and none for red lights and queues. Now the way at 14 m/s and 40 s more take at most three quarters of it | 210 s for 1144 m, 180 s for 794 m, 210 s for 1160 m, 240 s and 180 s for 1218 m and 975 m, 165 s for 1152 m |
+| The Last Loaf, One Look at the Sea, Left Luggage, Night Manifest, Return to Sender | Enough time for the way alone, and none for red lights and queues. Now the way at 14 m/s and 40 s more take at most three quarters of it | 210 s for 1144 m, 180 s for 794 m, 210 s for 1160 m, 240 s and 180 s for 1218 m and 975 m, 210 s for 1152 m |
 | Exhibit B, and all others who are only followed | Once the grey car had stopped at the end, whoever was more than its 45 m behind had lost it after eight seconds, though it stood there | It is lost at 150 m, as on the way (70 m on foot). On the way it stops and waits at 130 m |
 | The Ninth Species | The frog sat on the water, just under the edge of the hide's wall for whoever looks over it: the picture never counted | On a stump, a metre up |
 
