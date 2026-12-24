@@ -23,8 +23,12 @@ pub struct Lies(pub Vec3);
 /// A stretcher on an entity with a `Body` on the ground, its foot end ahead. **Core draws it** from [`shapes`].
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Stretcher {
-    /// Somebody lies on it under a blanket.
+    /// Somebody lies on it, and is no longer there as a person.
     pub loaded: bool,
+    /// Who it is, from when the medics kneel to lift them over: a while before they are gone.
+    pub who: Option<Entity>,
+    /// They are dead, and the blanket lies over their face as well.
+    pub covered: bool,
 }
 
 /// The nozzle of a fire hose, on an entity with a `Body` at its middle. **Core draws it**, and lets it be heard while it is open.

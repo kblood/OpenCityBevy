@@ -278,7 +278,8 @@ fn a_criminal_is_taken_away_on_the_stretcher() {
     let hurt = g.body(Role::Criminal, 12.0, -93.0);
     g.put(Role::Civilian, 22.0, -90.0);
     assert!(g.until(90.0, |g| g.count::<Stretcher>() == 1), "{:?}", g.units());
-    assert!(g.until(40.0, |g| !g.there(hurt)));
+    let ahead = known_ahead(&mut g, hurt, true);
+    assert!(ahead > 1.0, "who it is was known {ahead} s before they went");
     let world = g.app.world_mut();
     assert!(world.query::<&Stretcher>().iter(world).all(|s| s.loaded), "nobody vanishes without being on it");
     assert!(g.until(45.0, |g| g.count::<Stretcher>() == 0));
@@ -1017,6 +1018,25 @@ fn nor_does_it_back_into_one() {
     assert!(at.x > -87.8, "{at}");
 }
 
+/// For how long one can see who will lie on the stretcher, and whether their face is covered, while they are still there. They go.
+fn known_ahead(g: &mut Game, who: Entity, covered: bool) -> f32 {
+    let mut known = None;
+    let gone = g.until(120.0, |g| {
+        let now = g.app.world().resource::<Clock>().seconds;
+        let world = g.app.world_mut();
+        let beds: Vec<Stretcher> = world.query::<&Stretcher>().iter(world).copied().collect();
+        if beds.contains(&Stretcher { loaded: false, who: Some(who), covered }) {
+            known.get_or_insert(now);
+        }
+        let there = g.there(who);
+        assert!(there || beds.contains(&Stretcher { loaded: true, who: Some(who), covered }), "{beds:?}");
+        !there
+    });
+    assert!(gone, "{:?}", g.units());
+    let now = g.app.world().resource::<Clock>().seconds;
+    known.map_or(0.0, |since| (now - since) as f32)
+}
+
 fn stretcher(g: &mut Game) -> Option<(Vec2, bool)> {
     let world = g.app.world_mut();
     world.query::<(&Body, &Stretcher)>().iter(world).map(|(b, s)| (flat(b.at), s.loaded)).next()
@@ -1546,6 +1566,14 @@ fn medics_patch_up_somebody_in_custody_who_stays_with_the_police() {
         assert_eq!((g.kept(hurt), g.units().len(), g.count::<Stretcher>()), (after, 0, 0));
         assert_eq!(g.cared, [Aid::Begun, Aid::Patched]);
     }
+}
+
+#[test]
+fn the_face_of_somebody_alive_is_not_covered_on_the_stretcher() {
+    let mut g = Game::new();
+    let hurt = g.custody(12.0, -93.0, 10.0, true);
+    let ahead = known_ahead(&mut g, hurt, false);
+    assert!(ahead > 1.0, "who it is was known {ahead} s before they went");
 }
 
 #[test]
