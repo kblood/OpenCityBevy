@@ -17,8 +17,7 @@ mission three-tiers
 wait 1
 face -218 1.2 219 1
 shot look-three-tiers-tove
-board pip_commuter 30
-reach 5 bring the cake
+onto 30 bring the cake
 shot look-three-tiers-cake-car
 state
 out

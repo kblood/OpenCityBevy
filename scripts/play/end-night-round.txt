@@ -19,7 +19,8 @@ reach 6 talk mr sorrel
 wait 1
 shot round-sorrel
 tap e
-reach 8 bring the blue
+# The three doors are the goal once one sits in the car again.
+reach 8 get back into the ward
 run -217 -573 15
 run -217 -588 15
 onto 272 back to ingrith
