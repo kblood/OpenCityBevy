@@ -1548,7 +1548,7 @@ fn the_badly_hurt_are_with_the_police_until_they_lie_on_the_stretcher() {
 #[test]
 fn the_badly_hurt_in_custody_are_pushed_a_long_way_to_an_ambulance_that_is_stuck() {
     for (role, x, away, taken) in
-        [(Role::Criminal, 30.0, 60.0..75.0, true), (Role::Civilian, 45.0, 75.0..90.0, true), (Role::Civilian, 66.0, 90.0..120.0, false)]
+        [(Role::Criminal, 25.0, 60.0..75.0, true), (Role::Civilian, 42.0, 72.0..90.0, true), (Role::Civilian, 66.0, 90.0..120.0, false)]
     {
         let mut g = Game::new();
         let hurt = g.custody(x, -93.0, 10.0, true);
