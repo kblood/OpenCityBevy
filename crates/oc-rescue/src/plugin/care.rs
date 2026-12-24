@@ -18,6 +18,10 @@ const BEDS: u8 = 2;
 const ROUND: f32 = 40.0;
 /// Nobody is pushed further than this on the stretcher: they are helped where they lie.
 const PUSHES: f32 = 60.0;
+/// But whoever is badly hurt and in custody has nowhere else to go: that far, as long as there is time for it. They need about a second
+/// for each metre there and back, and of the time they may work so many are left without lifting and pushing in.
+const PUSHES_KEPT: f32 = 90.0;
+const LEFT: f32 = 110.0;
 /// Whoever has further to go takes the stretcher along at once, instead of coming back for it.
 const AFAR: f32 = 26.0;
 /// Seconds on their knees, to lift somebody over, and to push the stretcher in.
@@ -176,7 +180,7 @@ fn begin(
     unit.job = Some(Job { who: next, at: lies.at });
     let far = van.at.distance(flat(lies.at));
     let up = match kept.filter(|_| !lies.dead) {
-        Some(p) => !p.badly || far > PUSHES,
+        Some(p) => !p.badly || far > (LEFT - unit.watch.worked).clamp(PUSHES, PUSHES_KEPT),
         None => rises(r, &lies, far, now),
     };
     // One of our own goes back to work: the crowd would only pull them the other way.
