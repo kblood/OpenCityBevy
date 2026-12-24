@@ -228,3 +228,5 @@ play/end-the-bell.txt 440
 play/end-what-the-nephew-owes.txt 440
 play/end-check-out.txt 440
 play/end-both-feet.txt 600
+play/own-keys.txt 240
+play/own-keys-2.txt 240

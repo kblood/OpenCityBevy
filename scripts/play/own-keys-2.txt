@@ -1,0 +1,45 @@
+# One press of E for each line, second part: a sign and the stairs at the lighthouse, and the medic at a hospital door. 1 minute.
+# Every key is pressed once. The step after it fails when nothing came of it.
+#   node scripts/smoke.mjs --play scripts/play/own-keys-2.txt --limit 240 --out test-results/own-keys-2
+wait 2
+tap backspace 3
+title off
+weather clear
+guard
+hour 15
+cash 500
+put 1024 -1.4 -640 90
+wait 2
+run 1047 -640
+walk 1048.4 -637.8 6
+reads 3 read the sign
+shot own-keys-sign
+tap e
+reads 3 the light is real
+# Round the sign, then up and straight down again.
+walk 1047 -640 6
+run 1094 -639.4
+reads 3 up to the light
+tap e
+reads 3 down the stairs
+shot own-keys-gallery
+tap e
+reads 3 up to the light
+shot own-keys-foot
+# The medic only has something to do for somebody who is hurt: a grenade 3.5 m away, where nobody else is, takes about a third.
+put 1084 2.7 -650 90
+wait 1
+guard off
+lay grenade 1080.5 2.9 -650 1
+wait 6
+state
+stars 0
+# They come to the door while nobody looks at it: with the back to it first.
+place 60 17 90
+wait 3
+put 27.4 0.3 16.3 180
+catch 8 get patched up
+shot own-keys-medic
+tap e
+reads 3 hold still
+state
