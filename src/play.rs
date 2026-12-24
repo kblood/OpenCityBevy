@@ -143,6 +143,7 @@ macro_rules! println {
 }
 
 mod card;
+mod keys;
 mod lean;
 mod pad;
 mod pilot;
@@ -524,6 +525,7 @@ struct Play {
     stars: u8,
     goal: String,
     text: String,
+    answers: keys::Answers,
     health: f32,
     /// Where `roam` began, and whether E is down this frame.
     home: Vec2,
@@ -1617,6 +1619,12 @@ fn act(
         play.film_at = look.showing.t;
     }
     let line = look.prompt.line();
+    let keys = std::mem::take(&mut play.keys);
+    let told = play.answers.watch(&keys, &line, now);
+    play.keys = keys;
+    if let Some(told) = told {
+        play.say(now, told);
+    }
     if line != play.text {
         play.text = line;
         if !play.text.is_empty() {
@@ -3204,6 +3212,7 @@ impl Plugin for PlayPlugin {
                 stars: 0,
                 goal: String::new(),
                 text: String::new(),
+                answers: Default::default(),
                 film: String::new(),
                 film_at: 0.0,
                 health: 100.0,
