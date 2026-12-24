@@ -77,7 +77,15 @@ play/side-dead-centre.txt 300
 play/side-light-winds.txt 300
 play/side-nothing-to-keep.txt 300
 play/side-strangers.txt 420
+play/story-11.txt 420
+play/story-14.txt 600
+play/story-20.txt 600
 play/story-20-quiet.txt 420
+play/story-26-above.txt 480
+play/story-31.txt 600
+play/story-32-burn.txt 420
+play/story-32-sign.txt 420
+play/story-again.txt 420
 play/story-22.txt 480
 play/story-27-yacht.txt 300
 play/story-27.txt 420
