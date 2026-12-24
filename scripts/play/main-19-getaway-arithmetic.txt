@@ -6,7 +6,7 @@ weather clear
 cash 15140
 give bat 1
 give pistol 24
-give shotgun 12
+give shotgun 24
 mission getaway-arithmetic
 wait 2
 shot m19-start
@@ -28,17 +28,27 @@ taxi 301.5 438 3 6
 # Two kilometres through the traffic, with nothing to win or lose on the way: the car is set down shortly before the end, for time.
 hop 60 take the keys
 out
+# Not by the gate, where somebody stands and looks out: round on the other side of the street and behind the yard, to the hole in the
+# back wall. The office is right behind it.
 run -583 -345 20
-run -576 -372 20
-# By day: past those who look the other way, and asleep with whoever stands in the way or sits before the keys.
-prowl car-barn/heart hush
+run -602 -352 25
+run -602 -412 30
+run -582 -412 25
+run -534.2 -411 30
+# By day: past those who look the other way, and asleep with whoever stands in the way or sits before the keys. The shotgun is for
+# the moment when somebody shouts.
+arm shotgun
+prowl car-barn/heart armed
+defend 40
 shot m19-office
 tap e
 reach 10 get into the black skarv
 state
-prowl car-barn/gate hush
-run -577 -372 20
-run -583 -345 20
+prowl car-barn/gap armed
+run -582 -412 30
+run -602 -412 25
+run -602 -352 30
+run -583 -345 25
 board skarv_gt 45
 reach 5 bring the skarv
 drive 596 100 22 to 320
