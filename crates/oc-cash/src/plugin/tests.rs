@@ -99,6 +99,22 @@ fn money_is_paid_in_and_taken_out_again() {
 }
 
 #[test]
+fn clicking_a_cash_machine_row_uses_the_amount_on_that_row() {
+    let mut g = Game::new(750);
+    g.press(&[Interact]);
+    let choose = |g: &mut Game, choice| {
+        g.app.world_mut().resource_mut::<Menu>().chosen = CHOICES.iter().position(|c| *c == choice).unwrap();
+        g.press(&[Accept]);
+    };
+    choose(&mut g, Choice::PayAll);
+    assert_eq!(g.money(), (0, 750));
+    choose(&mut g, Choice::Take(500));
+    assert_eq!(g.money(), (500, 250));
+    choose(&mut g, Choice::Leave);
+    assert_eq!(g.focus(), Focus::Game);
+}
+
+#[test]
 fn the_last_row_leaves_and_the_same_press_does_not_come_back() {
     let mut g = Game::new(10);
     g.press(&[Interact, Up, Accept]);
