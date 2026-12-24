@@ -1843,7 +1843,8 @@ fn act(
             let men = look.soldiers.iter().copied().filter(|b| word(1) == "soldier" && watch::in_depot(b.at) == parked);
             let all = all.chain(block).chain(men);
             match all.min_by(|a, b| far(a).total_cmp(&far(b))) {
-                None => done = (t > 3.0).then_some(false),
+                // One that is driven through the streets may still be on its way here.
+                None => done = (t > if word(3) == "driven" { 15.0 } else { 3.0 }).then_some(false),
                 Some(b) if word(0) == "near" => {
                     let far = number(2, 15.0);
                     // At one that was tipped, and at one that was sent to help, no other car may stand in the picture, from the camera
