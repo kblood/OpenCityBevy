@@ -349,10 +349,13 @@ impl Run {
         let spare = self.mission.cars.get(id).is_some_and(|c| c.spare) && self.goal < self.mission.goals.len();
         rider
             || spare
-            || self.ahead().any(|g| match &g.what {
-                What::Go { car, .. } | What::Deliver { car, .. } | What::Collect { car, .. } => car.as_deref() == Some(id),
-                What::Enter { car } => car == id,
-                _ => false,
+            || self.ahead().any(|g| {
+                g.shape.as_ref().is_some_and(|(car, _)| car == id)
+                    || match &g.what {
+                        What::Go { car, .. } | What::Deliver { car, .. } | What::Collect { car, .. } => car.as_deref() == Some(id),
+                        What::Enter { car } => car == id,
+                        _ => false,
+                    }
             })
     }
 
@@ -725,10 +728,12 @@ impl Run {
                 _ => {}
             }
         }
-        if let Some((id, least)) = &goal.shape
-            && s.cars.get(id).is_some_and(|c| c.shape < *least)
-        {
-            return Some(format!("{} took too much damage.", capital(&mission.cars[id].name)));
+        if let Some((id, least)) = &goal.shape {
+            match s.cars.get(id) {
+                Some(car) if car.shape < *least => return Some(format!("{} took too much damage.", capital(&mission.cars[id].name))),
+                None => gone = true,
+                _ => {}
+            }
         }
 
         if let What::Chase { who, stay: true, .. } = &goal.what
