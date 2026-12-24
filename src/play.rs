@@ -82,8 +82,9 @@
 //!   the run, and until that is over
 //! - `case put small|driving|theft|robbery warning|fine|let-go|arrest [argues|runs|fights] [s]`: a patrol near by, where the player has
 //!   to be on foot, stops somebody for that, with this outcome, until its officers speak to them; `case upto [metres]`: set down near
-//!   them; `case until stage [s]`: looks at them until it has come so far (`order argue flight fight yield talk write cuffs aid led
-//!   loads waits rides`); `case look [s]`; `case over [s]`: until the police are done with them
+//!   them; `case until stage [s]`: looks at them until it has come so far (`order argue flight fight yield talk write cuffs medics
+//!   treated aid led loads waits rides`); `case hurt [share]`: leaves them so much of their health; `case look [s]`; `case over [s]`:
+//!   until the police are done with them
 //! - `patrol [s]`: drives along the pavement before the eyes of a patrol car near by, until it says that one should pull over;
 //!   `drive-on [s] [on]`: drives on in spite of it until there is a star, set down on a free piece of lane near by whenever something is in
 //!   front; with `on` it is also well when the time is over

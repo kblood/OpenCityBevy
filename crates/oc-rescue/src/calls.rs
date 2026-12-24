@@ -65,6 +65,8 @@ pub struct Incident {
     pub since: f64,
     /// It was reported.
     pub known: bool,
+    /// Officers asked for somebody who is alive: before all others.
+    urgent: bool,
     /// Somebody is on the way or was here.
     pub taken: bool,
     call: Option<Call>,
@@ -99,8 +101,33 @@ impl Calls {
         } else if self.list.len() < MOST {
             let over = need == Need::Tow && self.let_be.contains(&what);
             let tries = if over { TRIES } else { 0 };
-            self.list.push(Incident { what, need, at, since: now, known: over, taken: over, call: None, tries, seen: now, look: now });
+            self.list.push(Incident {
+                what,
+                need,
+                at,
+                since: now,
+                known: over,
+                urgent: false,
+                taken: over,
+                call: None,
+                tries,
+                seen: now,
+                look: now,
+            });
         }
+    }
+
+    /// Whoever is with them asks for help over the radio: nobody has to phone.
+    pub fn radioed(&mut self, what: u64, need: Need) {
+        self.list.iter_mut().filter(|i| i.what == what && i.need == need).for_each(|i| (i.known, i.urgent, i.call) = (true, true, None));
+    }
+    /// Nobody has to come any more, and nobody who is on the way.
+    pub fn forget(&mut self, what: u64, need: Need) {
+        self.list.retain(|i| i.what != what || i.need != need);
+    }
+    /// Somebody was on the way or there, and gave up.
+    pub fn tried(&self, what: u64, need: Need) -> bool {
+        self.find(what, need).is_some_and(|i| i.tries > 0)
     }
 
     /// A call about a crime begins, and counts from `lands`.
@@ -159,9 +186,12 @@ impl Calls {
         self.list.iter().filter_map(move |i| i.call.filter(|c| now >= c.dials).map(|c| c.who))
     }
 
-    /// The oldest reported one that nobody looks after.
+    /// The oldest reported one that nobody looks after, or an urgent one.
     pub fn next(&self, need: Need) -> Option<&Incident> {
-        self.list.iter().filter(|i| i.need == need && i.known && !i.taken).min_by(|a, b| a.since.total_cmp(&b.since))
+        self.list
+            .iter()
+            .filter(|i| i.need == need && i.known && !i.taken)
+            .min_by(|a, b| (!a.urgent).cmp(&!b.urgent).then(a.since.total_cmp(&b.since)))
     }
     /// The nearest one to a crew that is there already: they see it themselves.
     pub fn beside(&self, need: Need, at: Vec3, reach: f32) -> Option<&Incident> {
@@ -228,6 +258,22 @@ mod tests {
         run(&mut c, &[NEAR], 20.0, 29.0, true);
         assert_eq!(c.next(Need::Medic).map(|i| i.what), Some(7));
         assert!(c.next(Need::Fire).is_none());
+    }
+
+    #[test]
+    fn whom_officers_ask_for_comes_before_those_who_lay_there_earlier() {
+        let mut c = Calls::default();
+        run(&mut c, &[NEAR], 0.0, 10.0, true);
+        c.there(8, Need::Medic, Vec3::X * 90.0, 10.0);
+        assert_eq!(c.next(Need::Medic).map(|i| i.what), Some(7));
+        c.radioed(8, Need::Medic);
+        assert_eq!(c.next(Need::Medic).map(|i| i.what), Some(8));
+        c.take(8, Need::Medic);
+        assert!(!c.tried(8, Need::Medic));
+        c.give_up(8, Need::Medic);
+        assert!(c.tried(8, Need::Medic) && !c.tried(7, Need::Medic));
+        c.forget(8, Need::Medic);
+        assert!(c.find(8, Need::Medic).is_none() && c.next(Need::Medic).map(|i| i.what) == Some(7));
     }
 
     #[test]

@@ -17,7 +17,7 @@ use oc_contract::{
 };
 
 /// Criminals chased at the same time, and how long one stays hunted unseen.
-const CASES: usize = 3;
+pub(super) const CASES: usize = 3;
 const CASE_LOST: f64 = 25.0;
 
 /// An officer this near takes the player's horn for meant.
