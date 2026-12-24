@@ -77,6 +77,7 @@ pub fn think(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
     let key = keys.into_iter().find(|(action, _)| st.pressed.now(*action)).map(|(_, key)| key);
     let mut phone = std::mem::take(&mut desk.phone);
     let facts = facts(desk, st, hero, true);
+    phone.point_row(st.menu.chosen, &facts);
     let order = key.and_then(|key| phone.key(key, &facts));
     for (who, text) in std::mem::take(&mut phone.said) {
         st.speak(&who, &text);
