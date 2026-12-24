@@ -1554,7 +1554,7 @@ fn officers_are_told_once_that_nobody_comes() {
     g.app.world_mut().entity_mut(hurt).remove::<Patient>();
     g.run(3.0);
     g.app.world_mut().entity_mut(hurt).insert(Patient { badly: false });
-    assert!(g.until(90.0, |g| g.cared.last() == Some(&Aid::Patched)), "{:?} {:?}", g.cared, g.units());
+    assert!(g.until(90.0, |g| g.cared.last() == Some(&Aid::Patched)), "{:?}", (g.cared.clone(), g.units()));
 
     // Too far from the player, and where no ambulance can drive.
     let mut g = Game::new();
@@ -1578,7 +1578,7 @@ fn medics_driven_back_by_shots_come_again_to_somebody_in_custody() {
     let by = g.me;
     g.app.world_mut().write_message(Fired { by, from: HERE, to: Vec3::X, hit: None });
     g.run(2.0);
-    assert!(!g.works() && g.kept(hurt) == 30.0 && g.cared == [Aid::Begun], "{:?} {:?}", g.cared, g.units());
+    assert!(!g.works() && g.kept(hurt) == 30.0 && g.cared == [Aid::Begun], "{:?}", (g.cared.clone(), g.units()));
     assert!(g.until(90.0, |g| g.kept(hurt) == 60.0), "{:?}", g.units());
     assert_eq!(g.cared, [Aid::Begun, Aid::Begun, Aid::Patched]);
 }
