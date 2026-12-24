@@ -386,7 +386,8 @@ fn input(
         hud.devices.without(&mut hud.held);
     }
     bindings.bypass_change_detection().read(place, [&hud.devices.keys, &hud.devices.pad], &mut hud.did);
-    if hud.did.now("full-screen") {
+    let shrunk = oc_platform::shrunk();
+    if hud.did.now("full-screen") || shrunk && settings.full_screen {
         settings.full_screen = !settings.full_screen;
         keep(&orders.file, &settings, &bindings);
     }
