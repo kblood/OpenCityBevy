@@ -55,6 +55,7 @@
 //!   between, every system of every crate, into `name.json` beside the pictures
 //! - `choose text`: moves to that row of the open menu and takes it; also on the HUD's own pages (pause, settings, the map's list)
 //! - `page seconds title`: waits until this page of the HUD's own is open, such as `Paused`, `Settings` or `Map`; `none`: no such page
+//! - `advice seconds title`: waits until the HUD's tip with this title is shown, such as `Swimming`; `none`: no tip is
 //! - `reads seconds text`: waits for these words in the open menu or page (a row as `Text size Large`), the hint line, or a message
 //!   or spoken line of the last eight seconds
 //! - `creep x z`: rolls straight to a place as into a garage, and stops there
@@ -288,14 +289,17 @@ fn straight(line: &[Vec2], at: Vec2, ahead: Vec2, metres: f32) -> bool {
     })
 }
 /// Whether there is an end to going round a car: it drives on by itself, or one has come far off the way behind it. Who still aims
-/// beside a car that leaves follows it over kerbs and into lamps.
-fn leaves_it(speed: f32, line: &[Vec2], at: Vec2) -> bool {
-    let off = line.windows(2).map(|p| {
-        let way = p[1] - p[0];
-        let along = ((at - p[0]).dot(way) / way.length_squared().max(0.01)).clamp(0.0, 1.0);
-        (p[0] + way * along).distance(at)
-    });
-    speed > 2.0 || off.reduce(f32::min).is_some_and(|off| off > 7.0)
+/// beside a car that leaves follows it over kerbs and into lamps. In a car park both are off the way, and there one does go round it.
+fn leaves_it(speed: f32, line: &[Vec2], at: Vec2, car: Vec2) -> bool {
+    let off = |at: Vec2| {
+        let legs = line.windows(2).map(|p| {
+            let way = p[1] - p[0];
+            let along = ((at - p[0]).dot(way) / way.length_squared().max(0.01)).clamp(0.0, 1.0);
+            (p[0] + way * along).distance(at)
+        });
+        legs.reduce(f32::min).unwrap_or(0.0)
+    };
+    speed > 2.0 || off(at) > off(car) + 7.0
 }
 /// So far to the left of the lane's middle a car passes a bicycle.
 const OVERTAKES: f32 = 2.4;
@@ -670,6 +674,13 @@ impl Play {
             }
             return true;
         }
+        // Somebody parked on the very spot: one stops beside them instead of going round the block for it.
+        let left = |c: &Wagon| c.velocity.length() < 0.3 && !w.people.iter().any(|m| !m.dead && m.seated.is_some_and(|s| s.car == c.id));
+        let taken = |c: &Wagon| c.id != car.id && flat(c.at).distance(to) < 2.5 && left(c);
+        if stop && pose.at.distance(to) < 6.0 && w.cars.iter().any(taken) {
+            hands.keys.push(KeyCode::Space);
+            return pose.speed.abs() < 0.8;
+        }
         // Wedged in, a player presses the key that puts them back on the street. The log tells, as it may be the traffic's fault.
         if pace < 2.0 || pose.at.distance(self.held_up.0) > 6.0 {
             self.held_up = (pose.at, 0.0);
@@ -824,7 +835,7 @@ impl Play {
             // Whoever is driven round may be passed at arm's length; for anybody else one still brakes.
             let shy = if w.cars.iter().any(|c| c.id == *id) { 5.0 } else { 1.0 };
             let speed = w.cars.iter().find(|c| c.id == *id).map_or(0.0, |c| flat(c.velocity).dot(ahead));
-            let over = leaves_it(speed, &self.driver.line, pose.at);
+            let over = leaves_it(speed, &self.driver.line, pose.at, other.map_or(pose.at, |(at, _)| flat(at)));
             match other {
                 Some((at, wide)) if !over && along > -1.0 && *since < 7.5 + 1.5 * times => {
                     let left = Vec2::new(ahead.y, -ahead.x);
@@ -1787,9 +1798,11 @@ fn act(
                 None => None,
             };
             play.prowl = prowl;
+            // So long without any way.
+            play.part = if first || there.is_some() { 0.0 } else { play.part + w.dt };
             done = match there {
                 Some(true) => Some(true),
-                None if t > 4.0 => Some(false),
+                None if play.part > 4.0 => Some(false),
                 _ => (t > if how == "hush" { 180.0 } else { 110.0 }).then_some(false),
             };
         }
@@ -2087,7 +2100,7 @@ fn act(
             let fish = || look.sealife.nearest(word(1), w.me.at).map(|at| body(at, 0.0, 0.2));
             match own.or(stray).or_else(gator).or_else(fish) {
                 // One may still come.
-                None => done = (t > if word(2).is_empty() { 4.0 } else { 8.0 }).then_some(false),
+                None => done = (t > if word(2).is_empty() { 4.0 } else { 20.0 }).then_some(false),
                 Some(b) if word(2).is_empty() => {
                     // Whoever sits in a boat has to look over it.
                     let low = if w.me.seated.is_some() { b.at.distance(w.view.eye) * 0.28 } else { -b.half.y };
@@ -2583,6 +2596,16 @@ fn act(
             let prompt = format!("{} · {} · {}", w.prompt.text, w.prompt.beside, w.prompt.line()).replace("{interact}", "E");
             done = if menu || page || heard || on(&prompt) { Some(true) } else { (t > number(1, 5.0)).then_some(false) };
             if done == Some(false) {
+                play.status(&w, look.wallet.cash);
+            }
+        }
+        "advice" => {
+            let title = line.splitn(3, ' ').nth(2).unwrap_or("").trim();
+            let tip = &look.eyes.page.tip;
+            let shown = if tip.is_empty() { "none" } else { tip.as_str() };
+            done = if shown.eq_ignore_ascii_case(title) { Some(true) } else { (t > number(1, 3.0)).then_some(false) };
+            if done == Some(false) {
+                play.say(w.clock.seconds, format!("the tip that is shown: {shown}"));
                 play.status(&w, look.wallet.cash);
             }
         }
@@ -3219,11 +3242,13 @@ mod tests {
     #[test]
     fn nobody_goes_round_a_car_that_drives_on() {
         let line = [Vec2::new(0.0, 0.0), Vec2::new(0.0, 40.0), Vec2::new(30.0, 40.0)];
-        assert!(!leaves_it(0.4, &line, Vec2::new(-4.5, 20.0)), "beside a car that stands");
-        assert!(leaves_it(4.0, &line, Vec2::new(-1.0, 20.0)), "it drives on");
-        assert!(leaves_it(0.4, &line, Vec2::new(-8.0, 20.0)), "far off the way");
-        assert!(!leaves_it(0.4, &line, Vec2::new(28.0, 43.0)), "beside the second leg");
-        assert!(!leaves_it(0.4, &[], Vec2::ZERO), "without a way only the speed counts");
+        let ahead = Vec2::new(0.5, 26.0);
+        assert!(!leaves_it(0.4, &line, Vec2::new(-4.5, 20.0), ahead), "beside a car that stands");
+        assert!(leaves_it(4.0, &line, Vec2::new(-1.0, 20.0), ahead), "it drives on");
+        assert!(leaves_it(0.4, &line, Vec2::new(-8.0, 20.0), ahead), "far off the way");
+        assert!(!leaves_it(0.4, &line, Vec2::new(28.0, 43.0), Vec2::new(33.0, 41.0)), "beside the second leg");
+        assert!(!leaves_it(0.4, &line, Vec2::new(-12.0, 20.0), Vec2::new(-11.0, 26.0)), "both in a car park beside the way");
+        assert!(!leaves_it(0.4, &[], Vec2::ZERO, ahead), "without a way only the speed counts");
     }
     #[test]
     fn a_way_is_straight_until_its_next_bend() {

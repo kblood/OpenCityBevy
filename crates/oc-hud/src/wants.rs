@@ -194,6 +194,8 @@ pub struct PageNow {
     pub chosen: usize,
     /// Below the rows; on the map the line above it.
     pub note: String,
+    /// In play, while no page is open: the title of the tip that is shown.
+    pub tip: String,
 }
 
 /// Ground that belongs to somebody, tinted on both maps, such as the streets that a group holds. Whoever knows it writes it.

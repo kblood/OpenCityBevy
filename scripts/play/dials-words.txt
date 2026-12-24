@@ -16,10 +16,9 @@ wait 2
 # ---- the usual letters
 board skerry_speedboat 30
 stars 0
+# A boat has no bonnet: after the wide view come the player's own eyes, and they stay for all that follows.
 tap z
 reads 3 WIDE VIEW
-tap z
-reads 3 OVER THE BONNET
 tap z
 reads 3 FIRST PERSON
 reads 3 GET OFF
@@ -73,22 +72,28 @@ wait 3.5
 air off
 wait 1
 
-# ---- out of the boat into the water, the hint, and aboard again
-place 626.4 55 0
+# ---- off the boat into deep water, the hint, and aboard again
+# Whoever has opened the map needs no hint about it, which would come before the one for the water.
+tap m
+page 3 map
+tap m
+page 3 none
+# The one off the beach has no other boat near it, and out there is no jetty to step on.
+place 655 -300 90
 wait 1
-board skerry_speedboat 30
+board gannet_jetski 25
 stars 0
-hold w 2
-hold s 3
+sail 700 -300 8 stop
 out
-wait 1
-tap backspace
-wait 13
+reads 5 BOARD THE GANNET
+# Others may have their turn first, each with a pause after it.
+advice 60 Swimming
 shot dials-06-swimming
-board skerry_speedboat 30
-stars 0
-wait 0.5
+# It stands for nine seconds: aboard sooner than that, so that it does not end by itself.
+board gannet_jetski 5
+advice 1 none
 shot dials-07-aboard-no-hint
+stars 0
 out
 wait 1
 

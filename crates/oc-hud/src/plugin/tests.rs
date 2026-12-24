@@ -587,6 +587,28 @@ fn the_page_that_is_open_is_told() {
 }
 
 #[test]
+fn the_tip_that_is_shown_is_told_and_ends_aboard() {
+    let mut app = app();
+    app.world_mut().resource_mut::<Hud>().tips = Tips::from_json(&serde_json::json!(["controls", "map"]));
+    app.world_mut().resource_mut::<Swims>().0 = true;
+    for _ in 0..80 {
+        app.update();
+    }
+    let now = |app: &App| app.world().resource::<PageNow>().clone();
+    assert_eq!(now(&app), PageNow { tip: "Swimming".into(), ..Default::default() }, "no page is open");
+    // Under a page it is not on the screen.
+    strike(&mut app, KeyCode::KeyP);
+    assert_eq!((now(&app).title.as_str(), now(&app).tip.as_str()), ("Paused", ""));
+    strike(&mut app, KeyCode::KeyP);
+    app.update();
+    assert_eq!(now(&app).tip, "Swimming");
+    // Long before its nine seconds are over.
+    app.world_mut().resource_mut::<Swims>().0 = false;
+    app.update();
+    assert_eq!(now(&app), PageNow::default());
+}
+
+#[test]
 fn a_script_that_ends_the_title_gets_the_game() {
     let mut app = app();
     app.world_mut().resource_mut::<AtTitle>().0 = true;

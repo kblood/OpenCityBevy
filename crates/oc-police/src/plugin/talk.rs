@@ -4,8 +4,11 @@ use super::Police;
 use bevy::prelude::*;
 use oc_contract::{Action, Clock, Focus, Pressed, Prompt, Say, Spoken};
 
-/// Seconds after the last line or skip in which E still gives nothing up.
+/// Seconds after a skip or the end of a talk in which E still gives nothing up.
 const PAUSE: f64 = 1.0;
+/// The same after a line begins, or several at once: a tap may still be meant for whatever was before it, and a skip shows by then. No
+/// longer, for a chase begins with lines that nobody can skip, and under fire one must be able to give up.
+const BEGINS: f64 = 2.0;
 /// What the missions offer during a talk.
 const SKIP: &str = "E  SKIP";
 /// The ranks at which E gives up, alone and beside a bribe.
@@ -52,8 +55,7 @@ pub fn talk(
     if talk.skips {
         talk.until = talk.until.max(now + PAUSE);
     }
-    // They are heard one after the other.
-    for line in says.read().filter(|s| s.kind == Spoken::Mission) {
-        talk.until = talk.until.max(now + PAUSE) + f64::from(line.seconds);
+    if says.read().filter(|s| s.kind == Spoken::Mission).count() > 0 {
+        talk.until = talk.until.max(now + BEGINS);
     }
 }

@@ -54,9 +54,10 @@ impl Plugin for EncountersPlugin {
         app.add_message::<Blocks>().add_message::<Reported>().add_message::<StartTale>().add_message::<EncounterNews>();
         app.init_resource::<Street>();
         let town = resource_exists::<Town>;
-        app.add_systems(Update, (load, think).chain().in_set(Phase::Think).run_if(town));
-        // When everybody has offered something for the use key.
-        app.add_systems(Update, prompt.after(Phase::Think).before(Phase::Move).run_if(town));
+        // Before any shop or machine looks at the use key: some of them do not ask whose line is shown.
+        app.add_systems(Update, takes_the_key.after(Phase::Input).before(Phase::Think).run_if(town));
+        app.add_systems(Update, (load, think, prompt).chain().in_set(Phase::Think).run_if(town));
+        app.add_systems(Update, sees_the_line.in_set(Phase::Show).run_if(town));
         app.add_systems(Update, (hurts, saves).chain().in_set(Phase::React).run_if(town));
     }
 }
@@ -79,6 +80,9 @@ struct Key {
     held: f32,
     /// This press has done its work.
     done: bool,
+    /// What we offered in this frame, and whether the player could read it in the end. Only then the key is ours.
+    line: String,
+    shown: bool,
 }
 
 /// What was wrong with the places looked at for a scene that was asked for.
@@ -486,8 +490,8 @@ fn see_off(g: &mut Street, st: &mut Stage, ways: &Ways, me: &Me) {
     }
 }
 
-/// Offers what the scene offers, and finds out whether the key is tapped or held.
-fn prompt(mut street: ResMut<Street>, mut line: ResMut<Prompt>, mut pressed: ResMut<Pressed>, clock: Res<Clock>) {
+/// Offers what the scene offers.
+fn prompt(mut street: ResMut<Street>, mut line: ResMut<Prompt>, pressed: Res<Pressed>) {
     let Street { on, key, .. } = &mut *street;
     let show = on.as_ref().map(|o| &o.show).filter(|s| s.end.is_none() && pressed.focus == Focus::Game);
     let text = show.and_then(|s| match (&s.tap, &s.hold) {
@@ -500,15 +504,28 @@ fn prompt(mut street: ResMut<Street>, mut line: ResMut<Prompt>, mut pressed: Res
         *key = Key::default();
         return;
     };
-    line.offer(if show.aside { ASIDE } else { RANK }, text.clone());
-    // Something more urgent has the key.
-    if line.text != text {
+    line.offer(if show.aside { ASIDE } else { RANK }, text.as_str());
+    key.line = text;
+}
+
+/// After everybody has offered their lines.
+fn sees_the_line(mut street: ResMut<Street>, line: Res<Prompt>) {
+    let key = &mut street.key;
+    key.shown = !key.line.is_empty() && line.text == key.line;
+}
+
+/// Finds out whether the key is tapped or held, for the line that the player has read, and takes the press away from the others.
+fn takes_the_key(mut street: ResMut<Street>, mut pressed: ResMut<Pressed>, clock: Res<Clock>) {
+    let Street { on, key, .. } = &mut *street;
+    let show = on.as_ref().map(|o| &o.show).filter(|_| key.shown && pressed.focus == Focus::Game);
+    let Some(show) = show else {
+        // Something more urgent has the key.
         *key = Key::default();
         return;
-    }
+    };
     let (tap, hold) = (show.tap.is_some(), show.hold.is_some());
     if pressed.now(Action::Interact) {
-        *key = Key { down: true, ..Key::default() };
+        (key.press, key.down, key.held, key.done) = (Press::None, true, 0.0, false);
         if !hold {
             (key.press, key.done) = (Press::Tap, true);
         }

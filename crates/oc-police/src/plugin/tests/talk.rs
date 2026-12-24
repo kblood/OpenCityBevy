@@ -95,7 +95,7 @@ fn tapping_through_a_talk_beside_an_officer_gives_nothing_up_until_a_second_late
 }
 
 #[test]
-fn nobody_gives_up_during_a_line_that_cannot_be_skipped_on_foot_or_at_the_wheel() {
+fn lines_that_cannot_be_skipped_put_off_giving_up_for_two_seconds_on_foot_or_at_the_wheel() {
     for (drives, gives_up) in [(false, "E  GIVE UP"), (true, "E  GET OUT AND GIVE UP")] {
         let mut g = before_an_officer();
         if drives {
@@ -104,22 +104,51 @@ fn nobody_gives_up_during_a_line_that_cannot_be_skipped_on_foot_or_at_the_wheel(
         }
         g.run(1.0);
         assert_eq!(g.hint(), gives_up);
-        // Two lines are heard one after the other.
-        g.send(line("Pell", 1.0, Spoken::Mission));
-        g.send(line("Pell", 1.0, Spoken::Mission));
+        // As a chase begins: twelve seconds of words at once.
+        (0..3).for_each(|_| g.send(line("Pell", 4.0, Spoken::Mission)));
         g.run(0.11);
-        for _ in 0..5 {
+        for _ in 0..3 {
             assert_eq!(g.hint(), "");
             g.tap();
             g.run(0.41);
         }
         assert!(!g.police().surrender && g.app.world().get::<Seated>(g.me).is_some() == drives);
-        g.run(0.7);
+        g.run(0.61);
         assert_eq!(g.hint(), gives_up);
         g.tap();
         g.run(0.21);
         assert!(g.police().surrender && g.app.world().get::<Seated>(g.me).is_none());
     }
+}
+
+#[test]
+fn a_tap_too_many_at_the_end_of_a_talk_gives_nothing_up_when_a_chase_begins() {
+    let mut g = before_an_officer();
+    g.run(1.0);
+    g.app.world_mut().resource_mut::<Scene>().talks = 1;
+    g.run(0.21);
+    g.tap();
+    assert_eq!(g.app.world().resource::<Scene>().skipped, 1);
+    (0..2).for_each(|_| g.send(line("Pell", 4.0, Spoken::Mission)));
+    g.run(0.21);
+    for _ in 0..3 {
+        assert_eq!(g.hint(), "");
+        g.tap();
+        assert!(!g.police().surrender);
+        g.run(0.41);
+    }
+    g.run(0.61);
+    assert_eq!(g.hint(), "E  GIVE UP");
+    // The next talk begins while they still speak: its skip comes first again.
+    g.app.world_mut().resource_mut::<Scene>().talks = 2;
+    g.run(0.21);
+    assert_eq!(g.hint(), "E  SKIP");
+    g.tap();
+    assert!(!g.police().surrender);
+    g.run(1.21);
+    assert_eq!(g.hint(), "E  GIVE UP");
+    g.tap();
+    assert!(g.police().surrender);
 }
 
 #[test]
