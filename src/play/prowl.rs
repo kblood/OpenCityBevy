@@ -257,7 +257,8 @@ impl Prowl {
         if flat(w.me.at).distance(flat(there)) < 0.45 && (w.me.at.y - there.y).abs() < 0.6 {
             return Some(true);
         }
-        if now > self.planned + 0.5 {
+        // On a stair or in a drop there may be no known place underfoot for a moment: then the way from before still holds.
+        if now > self.planned + 0.5 && (self.way.is_empty() || nav.nearest(w.me.at, 2.0).is_some()) {
             self.planned = now;
             let begin = nav.nearest(w.me.at, 2.0)?;
             let mut open = BinaryHeap::from([Reverse((0u32, begin))]);

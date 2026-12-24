@@ -1798,9 +1798,11 @@ fn act(
                 None => None,
             };
             play.prowl = prowl;
+            // So long without any way.
+            play.part = if first || there.is_some() { 0.0 } else { play.part + w.dt };
             done = match there {
                 Some(true) => Some(true),
-                None if t > 4.0 => Some(false),
+                None if play.part > 4.0 => Some(false),
                 _ => (t > if how == "hush" { 180.0 } else { 110.0 }).then_some(false),
             };
         }
