@@ -8,6 +8,9 @@ pub const CHEST: f32 = 1.4;
 const HEAD: f32 = 1.62;
 /// The same for the tallest: with a head that ended lower a shot between their eyes went over it.
 const TALLEST: f32 = 1.74;
+/// The head of somebody who kneels: this far ahead, from so high for somebody small to so high.
+const BENT: f32 = 0.19;
+const KNEELS: (f32, f32) = (1.28, 1.48);
 const HEAD_RADIUS: f32 = 0.13;
 const TRUNK_RADIUS: f32 = 0.24;
 /// Where somebody sits of whom only the seat is known: to the side, up, and ahead of the middle of a saloon. The rear seats are so far
@@ -26,6 +29,8 @@ pub enum Pose {
     Standing,
     /// Crouched behind something: the head at this height.
     Low(f32),
+    /// Low and bent forward, as in [`crate::wants::Kneels`].
+    Kneeling,
     /// On the ground, head away from `yaw`.
     Lying,
     /// In a car, with the hips at this place in the world: [`Car::hips`].
@@ -148,7 +153,7 @@ impl<K: Copy> Someone<K> {
     /// Where to aim to hit the trunk.
     pub fn chest(&self) -> Vec3 {
         match self.pose {
-            Pose::Standing => self.at + Vec3::Y * 1.2,
+            Pose::Standing | Pose::Kneeling => self.at + Vec3::Y * 1.2,
             Pose::Low(head) => self.at + Vec3::Y * (head - 0.25),
             Pose::Lying => self.at + Vec3::Y * 0.25,
             // Over the door, where the window is.
@@ -163,7 +168,7 @@ impl<K: Copy> Someone<K> {
             (a, b) => a.or(b),
         };
         match self.pose {
-            Pose::Standing => {
+            Pose::Standing | Pose::Kneeling => {
                 let trunk = capsule(from, dir, self.at + Vec3::Y * 0.25, self.at + Vec3::Y * 1.3, TRUNK_RADIUS).map(|t| {
                     let p = from + dir * t - self.at;
                     let sideways = p.dot(left(self.yaw)).abs();
@@ -174,7 +179,11 @@ impl<K: Copy> Someone<K> {
                     };
                     (t, part)
                 });
-                let head = capsule(from, dir, self.at + Vec3::Y * HEAD, self.at + Vec3::Y * TALLEST, HEAD_RADIUS);
+                let (neck, low, high) = match self.pose {
+                    Pose::Kneeling => (self.at + forward(self.yaw) * BENT, KNEELS.0, KNEELS.1),
+                    _ => (self.at, HEAD, TALLEST),
+                };
+                let head = capsule(from, dir, neck + Vec3::Y * low, neck + Vec3::Y * high, HEAD_RADIUS);
                 nearer(head.map(|t| (t, Part::Head)), trunk)
             }
             Pose::Low(top) => {
@@ -347,6 +356,20 @@ mod tests {
             assert_eq!(hit.what, wanted, "{x} {y}");
         }
         assert_eq!(scene.shoot(&[7], Vec3::Y, Vec3::Z, 60.0).what, Struck::Nothing, "nobody shoots himself");
+    }
+
+    /// From the side a shot at the head of a medic at a patient went past before their chest.
+    #[test]
+    fn the_head_of_somebody_who_kneels_is_low_and_ahead() {
+        let solids = World::default();
+        let medic = Someone { pose: Pose::Kneeling, yaw: 0.0, ..person(7, Vec3::new(20.0, 0.0, 0.0)) };
+        let shot = |pose: Pose, y: f32, z: f32| {
+            let scene = Scene { solids: &solids, people: &[Someone { pose, ..medic }], cars: &[] };
+            scene.shoot(&[], Vec3::new(0.0, y, z), Vec3::X, 60.0).what
+        };
+        assert_eq!(shot(Pose::Kneeling, 1.47, 0.2), Struck::Person(7, Part::Head));
+        assert_eq!(shot(Pose::Kneeling, 1.0, 0.0), Struck::Person(7, Part::Chest));
+        assert_eq!((shot(Pose::Standing, 1.47, 0.2), shot(Pose::Kneeling, 1.75, 0.0)), (Struck::Nothing, Struck::Nothing));
     }
 
     #[test]

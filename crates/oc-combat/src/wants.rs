@@ -54,6 +54,11 @@ pub struct Wields(pub &'static str);
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Fitted(pub &'static str);
 
+/// On somebody who is drawn low and bent forward on their feet or knees, a medic at a patient or an officer behind a car: their head is
+/// lower and further ahead for a bullet, too. Written by core.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Kneels;
+
 /// On somebody who carries a box, drags a body or swims: the weapon is put away until it is gone, and no gun, blow, block or
 /// cover on foot. Written by core.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]

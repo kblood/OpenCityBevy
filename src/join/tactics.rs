@@ -60,11 +60,11 @@ fn plain(mut commands: Commands, new: Query<(Entity, &Person), Uniformed>) {
 fn kneels(mut commands: Commands, new: Query<Entity, Added<police::Kneels>>, mut up: RemovedComponents<police::Kneels>) {
     for e in up.read() {
         if let Ok(mut e) = commands.get_entity(e) {
-            e.try_remove::<figures::Stance>();
+            e.try_remove::<(figures::Stance, combat::Kneels)>();
         }
     }
     for e in &new {
-        commands.entity(e).try_insert(figures::Stance { crouch: true, lean: 0.0 });
+        commands.entity(e).try_insert((figures::Stance { crouch: true, lean: 0.0 }, combat::Kneels));
     }
 }
 

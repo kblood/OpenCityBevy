@@ -15,6 +15,7 @@ use oc_rescue::{
     wants::{self as rescue, Bar, Kneels, Nozzle, Stretcher, Stuff},
 };
 use {
+    oc_combat::wants as combat,
     oc_figures::wants as figures,
     oc_missions::wants as missions,
     oc_people::wants as people,
@@ -95,11 +96,11 @@ fn bodies(
 fn knees(mut commands: Commands, down: Query<Entity, Added<Kneels>>, mut up: RemovedComponents<Kneels>) {
     for who in up.read() {
         if let Ok(mut who) = commands.get_entity(who) {
-            who.try_remove::<figures::Stance>();
+            who.try_remove::<(figures::Stance, combat::Kneels)>();
         }
     }
     for who in &down {
-        commands.entity(who).try_insert(figures::Stance { crouch: true, lean: 0.0 });
+        commands.entity(who).try_insert((figures::Stance { crouch: true, lean: 0.0 }, combat::Kneels));
     }
 }
 
@@ -277,7 +278,8 @@ mod tests {
                     let (sum, n) = part.fold((Vec3::ZERO, 0.0), |(sum, n), p| (sum + p, n + 1.0));
                     sum / n
                 };
-                let someone = Someone { id: 1, at: Vec3::ZERO, yaw: 0.0, pose: Pose::Standing, car: None };
+                let pose = if crouch { Pose::Kneeling } else { Pose::Standing };
+                let someone = Someone { id: 1, at: Vec3::ZERO, yaw: 0.0, pose, car: None };
                 let scene = Scene { solids: &solids, people: &[someone], cars: &[] };
                 for to in [middle(top - 0.22, top + 0.01), middle(top - 0.6, top - 0.4)] {
                     for n in 0..12 {
@@ -291,6 +293,19 @@ mod tests {
             }
         }
         assert!(missed.is_empty(), "{} shots went past them: {missed:#?}", missed.len());
+    }
+
+    #[test]
+    fn whoever_kneels_is_low_for_the_eye_and_for_a_bullet_until_they_get_up() {
+        let mut app = App::new();
+        app.add_systems(Update, knees);
+        let medic = app.world_mut().spawn(Kneels).id();
+        app.update();
+        let low = |app: &App| (app.world().get::<figures::Stance>(medic).is_some(), app.world().get::<combat::Kneels>(medic).is_some());
+        assert_eq!(low(&app), (true, true));
+        app.world_mut().entity_mut(medic).remove::<Kneels>();
+        app.update();
+        assert_eq!(low(&app), (false, false));
     }
 
     /// The driver of an ambulance sat behind metal, and a shot at them hit the car.
