@@ -335,6 +335,22 @@ impl Map {
         Some(line)
     }
 
+    /// The way for somebody who only wants to be gone: on along the street, as straight as the crossings let them, this far or a
+    /// little more.
+    pub fn onward(&self, from: Spot, metres: f32) -> Vec<Vec2> {
+        let mut line = self.cut(from.lane, from.along, f32::INFINITY, Vec::new());
+        let (mut lane, mut far) = (from.lane, self.lanes[from.lane].length - from.along);
+        while far < metres {
+            let way = self.lanes[lane].point(self.lanes[lane].length).1;
+            let straight = |n: usize| self.lanes[n].point(self.lanes[n].length).1.dot(way) - f32::from(self.lanes[n].u_turn) * 9.0;
+            let next = self.lanes[lane].next.iter().copied().filter(|n| self.lanes[*n].length > 0.05);
+            let Some(next) = next.max_by(|a, b| straight(*a).total_cmp(&straight(*b))) else { break };
+            line = self.cut(next, 0.0, f32::INFINITY, line);
+            (lane, far) = (next, far + self.lanes[next].length);
+        }
+        line
+    }
+
     /// Adds the part of a lane between two distances to `line`.
     fn cut(&self, lane: usize, from: f32, to: f32, mut line: Vec<Vec2>) -> Vec<Vec2> {
         let lane = &self.lanes[lane];
@@ -767,6 +783,10 @@ mod tests {
         let back = map.road(spot("n:in", 60.0), spot("n:in", 20.0)).unwrap();
         assert!(length(&back) > 200.0 && back.last().unwrap().distance(spot("n:in", 20.0).at) < 0.1);
         assert!(back.windows(2).all(|p| p[0].distance(p[1]) < 101.0));
+        // Whoever only wants to be gone goes straight over the crossing.
+        let gone = map.onward(spot("n:in", 60.0), 130.0);
+        assert!(length(&gone) >= 130.0 && gone.windows(2).all(|p| p[0].distance(p[1]) < 101.0));
+        assert!(gone.iter().any(|p| p.y < -100.0) && gone.iter().all(|p| p.x.abs() < 5.0), "{gone:?}");
         let foot = map.walk(Vec2::new(-7.0, 90.0), Vec2::new(100.0, 8.0)).unwrap();
         assert_eq!(foot.last(), Some(&Vec2::new(100.0, 8.0)));
         assert!(foot.contains(&Vec2::new(7.0, 7.0)));

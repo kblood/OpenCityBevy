@@ -17,12 +17,13 @@ drive -330 -448.2 14 through 75
 drive -297.6 -372 14 to 130
 reach 5 bring the last dinner
 state
-drive -276 -302.3 14 to 130
+# 770 m round the blocks to a door that is seventy away, and 710 m back to the shop.
+drive -276 -302.3 14 to 200
 wait 1
 shot loaf-petty
 tap e
 reach 8 back to the shop
-drive -482 -593.1 14 to 90
+drive -482 -593.1 14 to 190
 out
 run -482.3 -561 40
 reach 10 talk to hattie about the book

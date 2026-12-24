@@ -36,7 +36,8 @@ run -326 -210 20
 run -320 -196 20
 run -318 -175 20
 board linden_saloon 40
-drive 92 131 22 to 170
+# With people all along the way, and a car that is to arrive.
+drive 92 131 14 to 230
 reach 10 talk to the people
 out
 walk 97 135 15

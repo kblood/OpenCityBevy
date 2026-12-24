@@ -38,6 +38,14 @@ pub mod fs {
     }
 }
 
+/// Whether the machine has taken full screen from the game since this was last asked. Only a browser does that.
+pub fn shrunk() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    return page::shrunk();
+    #[cfg(not(target_arch = "wasm32"))]
+    false
+}
+
 /// Whether there is a file or folder of this name; as `Path::exists`, on every machine.
 pub fn exists(path: impl AsRef<std::path::Path>) -> bool {
     fs::exists(path).unwrap_or(false)

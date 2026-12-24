@@ -1,7 +1,7 @@
 {
  "assets/sky/lines.wesl": "73f1343b60035e77",
  "assets/sky/retro.wesl": "4b7b9cb6c93307e4",
- "assets/sky/sky.wesl": "6e1b7a4a76f6ed82",
+ "assets/sky/sky.wesl": "c1d0deca4012afcd",
  "assets/water/water.wesl": "de2142bf52646a09",
  "src/look/shader.rs": "fe5592ff33151801",
  "src/look/joined.rs": "8f8475fff9d38650",

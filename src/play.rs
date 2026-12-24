@@ -63,8 +63,10 @@
 //! - `until what seconds`: `dead alive stars:N nostars menu nomenu goal nogoal setback foot car` ends the run's step early;
 //!   `until rescue s`: stands there until an ambulance, a fire engine or a tow truck is within 80 m, or stands
 //!   within 125 m, from where a crew walks
-//! - `prowl hideout/mark|x y z [run|hush]`: through a hideout past the eyes of its guards, or running, or past the eyes and putting
-//!   those to sleep who stand with their back to it; `face x y z s`: looks at a place
+//! - `prowl hideout/mark|x y z [run|hush|loud|armed]`: through a hideout past the eyes of its guards, or running, or past the eyes
+//!   and putting those to sleep who stand with their back to it; `loud` runs and `armed` is like `hush`, but once the alarm is on both
+//!   shoot at whichever guard comes into sight before they go on; `defend s`: shoots like that until nobody has come for 3 s;
+//!   `face x y z s`: looks at a place
 //! - `expect alarmed|calm|lift|ride|riders s`: waits for the people of the hideout; `put x y z [degrees]`
 //! - `expect passed x z [s]`: waits until one of them has stood there and gone on
 //! - `mission id [tag ..]`: straight to the start of a mission, with these choices made before, and starts it with E; `again`: the second
@@ -271,6 +273,19 @@ fn squeeze(aside: f32, sum: f32) -> Option<f32> {
     (over > 0.0 && over < 0.7).then_some(-over * aside.signum())
 }
 
+/// How a car gets past what stands there for good: where it stood, which way it faced, 1 for past it on the left, and whether it
+/// still backs out.
+#[derive(Clone, Copy)]
+struct Past {
+    from: Vec2,
+    way: Vec2,
+    side: f32,
+    back: bool,
+    since: f32,
+}
+/// So far it backs out, metres.
+const PAST_BACK: f32 = 3.5;
+
 struct World<'a> {
     game: &'a Game,
     clock: Clock,
@@ -396,6 +411,9 @@ struct Play {
     round: Option<(Entity, f32, f32)>,
     /// Which car it tried to get round last, how many times on end, and on which side.
     tried: Option<(Entity, u8, f32)>,
+    /// Seconds against a lamp, a tree or a wall, and the way past it.
+    stands: f32,
+    past: Option<Past>,
     /// The bike of the present step, its speed, and how often one came off it; and whether one is off it now.
     ride: Option<(Entity, f32, u8)>,
     off: bool,
@@ -627,7 +645,7 @@ impl Play {
         if self.held_up.1 > HELD_UP {
             self.say(w.clock.seconds, format!("HELD UP for {HELD_UP} s at {:.0}, back to the street with U", pose.at));
             hands.keys.push(KeyCode::KeyU);
-            (self.held_up.1, self.behind, self.round, self.driver) = (0.0, 0.0, None, Driver::default());
+            (self.held_up.1, self.behind, self.round, self.past, self.driver) = (0.0, 0.0, None, None, Driver::default());
             return false;
         }
         // Whatever stands or drives in front.
@@ -740,6 +758,46 @@ impl Play {
                 _ => self.round = None,
             }
         }
+        // What stands there for good is no car and nobody (a gate may open yet): out of it backwards, and past it on the side that is open.
+        let left = Vec2::new(ahead.y, -ahead.x);
+        let free = |from: Vec2, way: Vec2| {
+            // As wide as the car, and above every kerb.
+            let from = Vec3::new(from.x, car.at.y + car.half.x + 0.3, from.y);
+            w.game.solids.sweep(from, Vec3::new(way.x, 0.0, way.y), 12.0, car.half.x)
+        };
+        let against =
+            feet.is_none() && !w.goal.text.contains("gates") && self.past.is_none() && pace > 1.5 && gap > 1.0 && pose.speed.abs() < 0.6;
+        let against = against && free(pose.at, ahead) < car.half.z - car.half.x + 0.8;
+        self.stands = if against { self.stands + w.dt } else { 0.0 };
+        if self.stands > 1.5 {
+            let room = |side: f32| free(pose.at - ahead * PAST_BACK, (ahead + left * side * 0.6).normalize_or_zero());
+            let (l, r) = (room(1.0), room(-1.0));
+            // Where both are open, to the side the way goes.
+            let side = if (l - r).abs() < 1.0 { (to - pose.at).dot(left) } else { l - r };
+            let side = if side < 0.0 { -1.0 } else { 1.0 };
+            (self.stands, self.past) = (0.0, Some(Past { from: pose.at, way: ahead, side, back: true, since: 0.0 }));
+            let where_to = if side > 0.0 { "left" } else { "right" };
+            self.say(w.clock.seconds, format!("against something at {:.1}, back and past it on the {where_to}", pose.at));
+        }
+        if let Some(mut past) = self.past.take() {
+            past.since += w.dt;
+            if past.back && (pose.at.distance(past.from) > PAST_BACK || past.since > 4.0) {
+                (past.back, past.since) = (false, 0.0);
+            }
+            if past.back {
+                feet = Some(Pedals { drive: -0.7, steer: 0.0, handbrake: false });
+                self.past = Some(past);
+            } else if past.since < 6.0 && (pose.at - past.from).dot(past.way) < car.half.z {
+                let out = Vec2::new(past.way.y, -past.way.x) * past.side;
+                let aim = past.from + past.way * (car.half.z + 1.0) + out * (car.half.x * 2.0 + 0.9);
+                feet = Some(if gap < 1.5 {
+                    Pedals { drive: if pose.speed > 0.2 { -1.0 } else { 0.0 }, steer: 0.0, handbrake: pose.speed < 1.0 }
+                } else {
+                    self.driver.at(pose, aim, 4.0, w.dt)
+                });
+                self.past = Some(past);
+            }
+        }
         // Who takes themselves to be too far to one side steers to the other.
         let keep = to_left + to_right;
         let aside = Pose { at: pose.at - Vec2::new(-ahead.y, ahead.x) * keep, ..pose };
@@ -748,6 +806,10 @@ impl Play {
         // Keys are down or up: what the pedals want in between becomes short presses.
         self.steer = (self.steer + feet.steer).clamp(-1.0, 1.0);
         self.gas = (self.gas + feet.drive).clamp(-1.0, 1.0);
+        // From a stand the key stays down: between short presses whoever rides a bike puts their feet on the ground.
+        if feet.drive <= -0.5 && pose.speed.abs() < 0.6 {
+            self.gas = -1.0;
+        }
         if self.steer.abs() >= 0.5 {
             hands.keys.push(if self.steer > 0.0 { KeyCode::KeyA } else { KeyCode::KeyD });
             self.steer -= self.steer.signum();
@@ -1617,13 +1679,30 @@ fn act(
         "prowl" => {
             let mut prowl = std::mem::take(&mut play.prowl);
             let how = words.last().copied().unwrap_or("");
-            let there = prowl::goal(&words).and_then(|to| prowl.go(play, &w, &look.folk, &mut hands, to, how));
+            let shoots = matches!(how, "loud" | "armed") && play.fends(&w, &look.folk, &prowl, &mut hands);
+            let how = match how {
+                "loud" => "run",
+                "armed" => "hush",
+                how => how,
+            };
+            let there = match prowl::goal(&words) {
+                Some(_) if shoots && !first => Some(false),
+                Some(to) => prowl.go(play, &w, &look.folk, &mut hands, to, how),
+                None => None,
+            };
             play.prowl = prowl;
             done = match there {
                 Some(true) => Some(true),
                 None if t > 4.0 => Some(false),
                 _ => (t > if how == "hush" { 180.0 } else { 110.0 }).then_some(false),
             };
+        }
+        "defend" => {
+            let prowl = std::mem::take(&mut play.prowl);
+            let shoots = play.fends(&w, &look.folk, &prowl, &mut hands);
+            play.prowl = prowl;
+            play.part = if first || shoots { 0.0 } else { play.part + w.dt };
+            done = (play.part > 3.0 || t > number(1, 30.0)).then_some(true);
         }
         "face" => {
             if let Some(to) = prowl::goal(&words) {
@@ -2896,6 +2975,8 @@ impl Plugin for PlayPlugin {
                 road_at: 0.0,
                 held_up: (Vec2::ZERO, 0.0),
                 tried: None,
+                stands: 0.0,
+                past: None,
                 ride: None,
                 off: false,
                 steer: 0.0,

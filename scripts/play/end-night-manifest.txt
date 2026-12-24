@@ -14,7 +14,9 @@ reach 3 take the tolvan
 shot night-truck
 clear 60 40
 onto 60 drive the tolvan
-onto 242 stop the truck
+# Slowly round the corner by the quay: whoever is before it there brakes, and the truck does not stop as fast.
+drive 480 504 8 through 70
+onto 200 stop the truck
 state
 shot night-crossing
 onto 182 call mara
