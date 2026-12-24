@@ -98,7 +98,7 @@ pub struct Fetches {
 /// where they are.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Patient {
-    /// Too badly hurt to walk on: they are taken along.
+    /// Too badly hurt to walk on: they are taken along, unless the ambulance had to stop more than 90 m away.
     pub badly: bool,
 }
 /// How far the medics are with a [`Patient`]. **Core** tells the police.

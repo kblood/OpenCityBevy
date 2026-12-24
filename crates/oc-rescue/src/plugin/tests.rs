@@ -1543,6 +1543,38 @@ fn the_badly_hurt_are_with_the_police_until_they_lie_on_the_stretcher() {
     assert_eq!(g.cared, [Aid::Begun, Aid::Taken]);
 }
 
+/// The ambulance had to stop 60 m away, and they were patched up and led to the police car. The police wait only so long once a medic is
+/// there, so it is known here how long it takes until they lie on the stretcher.
+#[test]
+fn the_badly_hurt_in_custody_are_pushed_a_long_way_to_an_ambulance_that_is_stuck() {
+    for (role, x, away, taken) in
+        [(Role::Criminal, 25.0, 60.0..75.0, true), (Role::Civilian, 42.0, 72.0..90.0, true), (Role::Civilian, 66.0, 90.0..120.0, false)]
+    {
+        let mut g = Game::new();
+        let hurt = g.custody(x, -93.0, 10.0, true);
+        g.app.world_mut().get_mut::<Person>(hurt).unwrap().role = role;
+        from_the_west(&mut g, Need::Medic);
+        g.run(1.0);
+        let cars = jam(&mut g, 24.0);
+        left_there(&mut g, cars);
+        assert!(g.until(60.0, Game::works), "{x}: {:?}", g.units());
+        let far = van(&mut g).at.distance(Vec3::new(x, 0.0, -93.0));
+        assert!(away.contains(&far), "{x}: {far} m");
+        assert!(g.until(50.0, |g| g.cared == [Aid::Begun]), "{x}: {:?}", g.units());
+        assert!(g.until(15.0, |g| g.cared.len() == 2), "{x}: {:?}", g.units());
+        assert_eq!((g.cared[1] == Aid::Taken, g.there(hurt)), (taken, !taken), "{x}: {:?}", g.cared);
+        assert!(g.until(90.0, |g| stretcher(g).is_none()), "{x}: {:?}", stretcher(&mut g));
+        let world = g.app.world_mut();
+        let carried = world.query::<&Unit>().single(world).unwrap().carried;
+        assert_eq!((carried, world.resource::<Rescue>().litter.len()), (u8::from(taken), 0), "{x}");
+    }
+    // From where it has to be fetched first.
+    let mut g = Game::new();
+    g.custody(12.0, -93.0, 10.0, true);
+    assert!(g.until(90.0, |g| g.cared == [Aid::Begun]), "{:?}", g.units());
+    assert!(g.until(30.0, |g| g.cared.len() == 2) && g.cared[1] == Aid::Taken, "{:?}", g.cared);
+}
+
 #[test]
 fn when_the_police_no_longer_wait_the_medics_let_them_be() {
     for works in [false, true] {
