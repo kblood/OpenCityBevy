@@ -394,6 +394,9 @@ fn who_follows_gets_round_a_doorpost() {
     assert_eq!(onward(0.8, 2), Some(trail[2]), "there, and on to the one behind the post");
     assert_eq!(onward(1.5, 3), Some(trail[2]), "to the newest in sight");
     assert_eq!(onward(1.5, 0), None);
+    // Arrived at the one in sight and at the one behind the post: on to the next, or they stand there for good.
+    let line = [0.0, 1.5, 3.0].map(|x| Vec2::new(x, 0.0));
+    assert_eq!(story::onward(&line, Vec2::new(0.75, 0.0), |p| p == line[0]), Some(line[2]));
     let last = trail[3];
     assert_eq!(story::onward(&trail, last, |_| true), Some(last));
 }
