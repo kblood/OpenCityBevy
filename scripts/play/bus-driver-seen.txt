@@ -54,6 +54,15 @@ near carter_van 8 driven
 gaze carter_van 0.5 driven
 shot 15-a-van-in-low
 quality 2
+# By night, near a street lamp or not.
+hour 22
+near city_taxi 7 driven
+gaze city_taxi 0.5 driven
+shot 18-a-taxi-by-night
+near city_bus 10 driven
+gaze city_bus 0.5 driven
+shot 19-the-bus-by-night
+hour 11
 # The bus that comes at the end of this one went without a driver.
 films on
 film nineteen-minutes
