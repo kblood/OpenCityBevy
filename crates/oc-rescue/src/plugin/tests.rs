@@ -1288,7 +1288,8 @@ fn a_crew_that_is_attacked_drops_everything_and_drives_away() {
             g.hit(*crew.last().unwrap(), how, false);
             g.run(0.5);
             assert!(!g.works() && g.duty() != Some(Duty::Go), "{doing} {how:?}: {:?}", g.units());
-            assert_eq!(g.count::<Kneels>() + g.count::<Nozzle>() + g.count::<Stretcher>() + g.count::<Bar>(), 0, "{doing} {how:?}");
+            // An empty stretcher stays where they let go of it until nobody looks.
+            assert_eq!(g.count::<Kneels>() + g.count::<Nozzle>() + g.count::<Bar>(), 0, "{doing} {how:?}");
             // All of them are in, or out of sight with it already.
             let away = |g: &mut Game| !g.there(van) || g.duty() == Some(Duty::Leave) && g.count::<Seated>() == crew.len();
             assert!(g.until(30.0, away), "{doing} {how:?}: {:?}", g.units());

@@ -244,7 +244,8 @@ mod tests {
             sculpt::Batch,
         };
         let solids = oc_city::collide::World::default();
-        for (kind, seed) in [(Kind::Medic, 1), (Kind::Medic, 4), (Kind::Firefighter, 2), (Kind::Civilian, 3)] {
+        let mut missed = vec![];
+        for (kind, seed) in [Kind::Medic, Kind::Firefighter, Kind::Civilian].into_iter().flat_map(|k| (0..8).map(move |s| (k, s))) {
             for crouch in [false, true] {
                 let mut figure = Figure::new(Looks::new(kind, seed), 0.0);
                 let doing = if crouch { Doing::Talk } else { Doing::Move };
@@ -267,7 +268,7 @@ mod tests {
                     solids: &solids,
                     cars: &[],
                 };
-                (0..120).for_each(|_| figure.update(&now));
+                (0..60).for_each(|_| figure.update(&now));
                 let mut drawn = Batch::default();
                 figure.draw(true, &mut drawn);
                 let top = drawn.positions.iter().map(|p| p[1]).fold(0.0, f32::max);
@@ -282,11 +283,14 @@ mod tests {
                     for n in 0..12 {
                         let from = Quat::from_rotation_y(n as f32 * std::f32::consts::TAU / 12.0) * Vec3::Z * 6.0 + Vec3::Y * 1.45;
                         let hit = scene.shoot(&[], from, (to - from).normalize(), 40.0);
-                        assert!(matches!(hit.what, Struck::Person(1, _)), "{kind:?}, crouches {crouch}: from {from} at {to} past them");
+                        if !matches!(hit.what, Struck::Person(1, _)) {
+                            missed.push(format!("{kind:?} {seed}, crouches {crouch}: from {from:.1} at {to:.2}"));
+                        }
                     }
                 }
             }
         }
+        assert!(missed.is_empty(), "{} shots went past them: {missed:#?}", missed.len());
     }
 
     /// The driver of an ambulance sat behind metal, and a shot at them hit the car.

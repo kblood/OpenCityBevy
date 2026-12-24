@@ -6,6 +6,8 @@ use oc_city::collide::World;
 
 pub const CHEST: f32 = 1.4;
 const HEAD: f32 = 1.62;
+/// The same for the tallest: with a head that ended lower a shot between their eyes went over it.
+const TALLEST: f32 = 1.74;
 const HEAD_RADIUS: f32 = 0.13;
 const TRUNK_RADIUS: f32 = 0.24;
 /// Where somebody sits of whom only the seat is known: to the side, up, and ahead of the middle of a saloon. The rear seats are so far
@@ -172,7 +174,8 @@ impl<K: Copy> Someone<K> {
                     };
                     (t, part)
                 });
-                nearer(head(self.at + Vec3::Y * HEAD), trunk)
+                let head = capsule(from, dir, self.at + Vec3::Y * HEAD, self.at + Vec3::Y * TALLEST, HEAD_RADIUS);
+                nearer(head.map(|t| (t, Part::Head)), trunk)
             }
             Pose::Low(top) => {
                 let trunk = capsule(from, dir, self.at + Vec3::Y * 0.25, self.at + Vec3::Y * (top - 0.4).max(0.3), 0.28);
@@ -334,7 +337,9 @@ mod tests {
             (0.0, 0.5, Some(Part::Leg)),
             (0.21, 1.2, Some(Part::Arm)),
             (0.3, 1.2, None),
-            (0.0, 1.8, None),
+            // Between the eyes of somebody tall, and over everybody.
+            (0.0, 1.78, Some(Part::Head)),
+            (0.0, 1.9, None),
             (0.18, 1.7, None),
         ] {
             let hit = scene.shoot(&[], Vec3::new(x, y, 0.0), Vec3::Z, 60.0);
