@@ -1,15 +1,17 @@
-//! Who sits behind the glass of a car. The panes are part of its skin and wholly dark, so nobody could be seen through them, and every car
+//! Who sits behind the glass of a vehicle. In cars: The panes are part of its skin and wholly dark, so nobody could be seen through them, and every car
 //! seemed to drive by itself. Making them glass would show that a body has no inside. So the shader gets the places of those who sit near
 //! the eye, and `assets/sky/retro.wesl` leaves out dots of a pane just where it is in front of one of them: what shows through is the
 //! figure that sits there anyway. 256 bytes a frame, no draw call, and only the dots of a pane count.
 
 use crate::{
     game::Game,
+    join::pilots::PilotHead,
     look::{Live, SEATED},
     stage::Stage,
 };
 use bevy::{prelude::*, transform::TransformSystems};
-use oc_contract::{Cast, Filming, Person, Player, Seated, View};
+use oc_air::plugin::Aircraft;
+use oc_contract::{Cast, Filming, Person, Player, Seated, Vehicle, View};
 use oc_figures::{
     plugin::Drawn,
     wants::{Inside, Rides, Unseen},
@@ -18,7 +20,11 @@ use oc_hud::wants::Settings;
 
 /// So near one looks right into a car, in Low, Middle and High; and at this many times that the panes are dark.
 const REACH: [f32; 3] = [25.0, 40.0, 40.0];
-const DARK: f32 = 1.3;
+pub(crate) const DARK: f32 = 1.3;
+
+pub(crate) fn reach(quality: usize) -> f32 {
+    REACH[quality.min(2)]
+}
 
 pub struct GlassPlugin;
 impl Plugin for GlassPlugin {
@@ -27,11 +33,13 @@ impl Plugin for GlassPlugin {
     }
 }
 
-type Sitting = (With<Person>, With<Seated>, Without<Rides>, Without<Inside>, Without<Unseen>);
+type Sitting = (With<Person>, Without<Inside>, Without<Unseen>);
 
 fn look_in(
     (game, view, settings, filming): (Res<Game>, Res<View>, Res<Settings>, Option<Res<Filming>>),
-    people: Query<(&Transform, &Drawn, Has<Cast>, Has<Player>), Sitting>,
+    people: Query<(&Transform, &Drawn, &Seated, Option<&Rides>, Has<Cast>, Has<Player>), Sitting>,
+    planes: Query<&Vehicle, With<Aircraft>>,
+    pilots: Query<(&GlobalTransform, &PilotHead)>,
     mut near: Local<Vec<(f32, Vec3)>>,
     mut live: ResMut<Live>,
 ) {
@@ -39,13 +47,21 @@ fn look_in(
     // Who looks out of a car does not see themselves in it.
     let own = game.eye.own.is_some();
     let there = people.iter().filter(|(.., cast, player)| !filming.hides(*cast) && !(own && *player));
-    let there = there.map(|(on, drawn, ..)| on.transform_point(drawn.head_over_the_seat()));
-    live.seated = nearest(there, view.eye, settings.quality, &mut near);
+    let there = there.filter_map(|(on, drawn, seated, rides, ..)| {
+        let head = drawn.head_over_the_seat();
+        match rides {
+            None => Some(on.transform_point(head)),
+            Some(r) if planes.get(seated.car).is_ok_and(|v| v.shape > 0.0) => Some(r.root().transform_point3(head)),
+            _ => None,
+        }
+    });
+    let stand_ins = pilots.iter().map(|(on, head)| on.transform_point(head.0));
+    live.seated = nearest(there.chain(stand_ins), view.eye, settings.quality, &mut near);
 }
 
 /// The heads of the nearest, and how clear the glass before them is. 0 ends the list.
 fn nearest(there: impl Iterator<Item = Vec3>, eye: Vec3, quality: usize, near: &mut Vec<(f32, Vec3)>) -> [Vec4; SEATED] {
-    let reach = REACH[quality.min(2)];
+    let reach = reach(quality);
     near.clear();
     near.extend(there.map(|at| (at.distance(eye), at)).filter(|n| n.0 < reach * DARK));
     near.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));

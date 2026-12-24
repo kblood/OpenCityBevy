@@ -1,0 +1,87 @@
+# Side views of every civilian airframe, occupied in flight and on the surface.
+# Kestrel and Osprey hover at skid height. The Pelican taxis on the bay.
+# Run with --draw --limit 120. Every wait is bounded.
+title off
+place -854 -40 0
+cash 200
+weather clear
+hour 13
+quality 2
+size 2
+side -82 7
+
+air-visitor kestrel_heli air
+wait 0.35
+shot pilots-kestrel-air
+air-visitor kestrel_heli ground
+wait 0.35
+shot pilots-kestrel-hover
+air-visitor kestrel_heli parked
+wait 0.35
+shot pilots-kestrel-empty
+
+air-visitor osprey_heli air
+wait 0.35
+shot pilots-osprey-air
+air-visitor osprey_heli ground
+wait 0.35
+shot pilots-osprey-hover
+
+side 82 8
+air-visitor plover_plane air
+wait 0.35
+shot pilots-plover-air
+air-visitor plover_plane ground
+wait 0.35
+shot pilots-plover-taxi
+air-visitor plover_plane parked
+wait 0.35
+shot pilots-plover-empty
+
+air-visitor swift_stunt air
+wait 0.35
+shot pilots-swift-air
+air-visitor swift_stunt ground
+wait 0.35
+shot pilots-swift-taxi
+
+air-visitor pelican_seaplane air
+wait 0.35
+shot pilots-pelican-air
+air-visitor pelican_seaplane ground
+wait 0.35
+shot pilots-pelican-afloat
+
+air-visitor courier_twin air
+wait 0.35
+shot pilots-courier-air
+air-visitor courier_twin ground
+wait 0.35
+shot pilots-courier-taxi
+
+air-visitor drift_ultralight air
+wait 0.35
+shot pilots-drift-air
+air-visitor drift_ultralight ground
+wait 0.35
+shot pilots-drift-taxi
+
+air-visitor plover_plane air
+quality 0
+side 82 25
+wait 0.35
+shot pilots-plover-low-25m
+quality 1
+side 82 40
+wait 0.35
+shot pilots-plover-middle-40m
+side off
+air-visitor off
+
+# The Plover in Working Capital is shown from the side in the third shot.
+films on
+film act-two
+until film 12
+wait 19
+shot pilots-plover-in-film
+until nofilm 18

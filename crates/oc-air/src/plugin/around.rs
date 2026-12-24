@@ -242,6 +242,11 @@ pub struct Visitor {
     pub moving: Moving,
 }
 impl Visitor {
+    /// The pilot has left during a long stop, or given up and handed the aircraft over.
+    pub fn has_pilot(&self) -> bool {
+        !self.flight.rests() && !self.flight.gave_up() && !self.flight.done()
+    }
+
     pub(super) fn aircraft(&self) -> Aircraft {
         Aircraft { moving: self.moving, ..Aircraft::new(self.kind, self.flight.craft()) }
     }

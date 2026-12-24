@@ -154,6 +154,18 @@ impl Aircraft {
         )
     }
 
+    /// A seated person's pose at the aircraft's displayed origin and attitude.
+    pub fn rider(&self, hangar: &Hangar, seat: u8, at: Vec3, attitude: Quat) -> Rider {
+        let seats = &hangar.spec(self.kind).seats;
+        let place = &seats[usize::from(seat).min(seats.len() - 1)];
+        let hip = at + attitude * place.at;
+        let turn = attitude * Quat::from_rotation_y(place.yaw);
+        let limb = |x: f32, y: f32, z: f32| [hip + turn * Vec3::new(x, y, z), hip + turn * Vec3::new(-x, y, z)];
+        let s = if seat == 0 { self.craft.sticks } else { Controls::default() };
+        let hands = limb(0.12, 0.22, 0.34).map(|h| h + turn * Vec3::new(s.bank * 0.05, 0.0, s.nose * 0.06));
+        Rider { hip, turn, hands, feet: limb(0.12, -0.3, 0.52), lean: 0.0 }
+    }
+
     fn wake(&mut self) {
         (self.hold, self.rest) = (if self.asleep { 3 } else { 0 }, 0.0);
         self.asleep = false;
@@ -513,7 +525,7 @@ const FLOODED: f32 = 7.0;
 fn fly(
     (clock, weather, town, hangar, sticks): (Res<Clock>, Res<Weather>, Res<Town>, Res<Hangar>, Res<Sticks>),
     mut field: ResMut<Field>,
-    mut crafts: Query<(Entity, &mut Aircraft, &mut Vehicle, &mut Body), Without<Person>>,
+    mut crafts: Query<(Entity, &mut Aircraft, &mut Vehicle, &mut Body), (Without<Person>, Without<Cast>)>,
     people: Query<(Has<Player>, Has<Dead>), With<Person>>,
     mut news: News,
 ) {
@@ -604,29 +616,23 @@ fn fly(
 /// People aboard sit where the aircraft is.
 fn seat_riders(
     (hangar, field): (Res<Hangar>, Res<Field>),
-    crafts: Query<(&Aircraft, &Body), Without<Person>>,
+    crafts: Query<(&Aircraft, &Body), (Without<Person>, Without<Cast>)>,
     mut people: Query<(Entity, &Seated, &mut Body, &mut Act, Option<&mut Rider>, Has<Dead>), With<Person>>,
     left: Query<Entity, (With<Rider>, Without<Seated>)>,
     mut commands: Commands,
 ) {
     for (who, seated, mut body, mut act, rider, dead) in &mut people {
         let Ok((a, now)) = crafts.get(seated.car) else { continue };
-        let seats = &hangar.spec(a.kind).seats;
-        let seat = &seats[(seated.seat as usize).min(seats.len() - 1)];
         // Turned as it is drawn between two steps, or the cabin would tremble round somebody who looks out of it.
         let stands = a.craft.turn * Quat::from_scaled_axis(a.craft.spin * field.owed);
-        let turn = stands * Quat::from_rotation_y(seat.yaw);
-        let hip = now.at + stands * seat.at;
+        let new = a.rider(&hangar, seated.seat, now.at, stands);
+        let seats = &hangar.spec(a.kind).seats;
+        let yaw = seats[usize::from(seated.seat).min(seats.len() - 1)].yaw;
         // The feet are what `Body` means.
-        (body.at, body.yaw, body.velocity) = (hip - a.craft.up() * 0.45, now.yaw + seat.yaw, now.velocity);
+        (body.at, body.yaw, body.velocity) = (new.hip - a.craft.up() * 0.45, now.yaw + yaw, now.velocity);
         if !dead && *act == Act::Move {
             *act = Act::Sit;
         }
-        let limb = |x: f32, y: f32, z: f32| [hip + turn * Vec3::new(x, y, z), hip + turn * Vec3::new(-x, y, z)];
-        // The pilot's hands go with the stick.
-        let s = if seated.seat == 0 { a.craft.sticks } else { Controls::default() };
-        let hands = limb(0.12, 0.22, 0.34).map(|h| h + turn * Vec3::new(s.bank * 0.05, 0.0, s.nose * 0.06));
-        let new = Rider { hip, turn, hands, feet: limb(0.12, -0.3, 0.52), lean: 0.0 };
         match rider {
             Some(mut r) => *r = new,
             None => drop(commands.entity(who).try_insert(new)),
@@ -767,7 +773,7 @@ type Others<'w, 's> =
 /// Cars, people and visitors in the way of an aircraft.
 fn hit_others(
     (clock, hangar): (Res<Clock>, Res<Hangar>),
-    mut crafts: Query<(Entity, &mut Aircraft)>,
+    mut crafts: Query<(Entity, &mut Aircraft), Without<Cast>>,
     others: Others,
     visitors: Query<(Entity, &Visitor)>,
     mut lately: Local<HashMap<(Entity, Entity), f64>>,
@@ -821,7 +827,7 @@ fn hit_others(
 /// Engines, the stall horn, and the dust under a rotor.
 fn noise(
     (clock, town, weather, hangar): (Res<Clock>, Res<Town>, Res<Weather>, Res<Hangar>),
-    crafts: Query<(Entity, Option<&Aircraft>, Option<&Visitor>, Option<&Drone>), Or<(With<Aircraft>, With<Visitor>)>>,
+    crafts: Query<(Entity, Option<&Aircraft>, Option<&Visitor>, Option<&Drone>), (Or<(With<Aircraft>, With<Visitor>)>, Without<Cast>)>,
     // The dead hear it too: an engine that stops after a crash falls silent.
     me: Query<(&Body, Option<&Seated>), With<Player>>,
     mut field: ResMut<Field>,
