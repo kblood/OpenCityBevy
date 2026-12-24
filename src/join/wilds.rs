@@ -378,6 +378,34 @@ mod tests {
     }
 
     #[test]
+    fn the_lighthouse_stair_exits_have_ground_and_the_gallery_is_at_mission_height() {
+        use oc_missions::mission::{Mission, What};
+        let stairs = places::STAIRS;
+        let world = world();
+        let from = [v(1022.0, -640.0), v(1046.0, -640.0), v(1094.0, -639.5)];
+        assert!(from[2].distance(flat(stairs.foot)) < 0.2);
+        assert!((walk(&world, &from).unwrap() - stairs.foot.y).abs() < 0.06);
+        for at in [stairs.foot, stairs.head] {
+            let floor = world.ground(flat(at), at.y + STEP_UP, 0.14);
+            assert!((floor - at.y).abs() < 0.06, "no floor at {at}");
+            let (free, _) = world.slide(flat(at), RADIUS, floor + STEP_UP, floor + HEIGHT);
+            assert!(free.distance(flat(at)) < 0.02, "no standing room at {at}");
+        }
+        for file in
+            [include_str!("../../assets/missions/fog-duty.json"), include_str!("../../assets/missions/a-hundred-and-nine-steps.json")]
+        {
+            let mission = Mission::parse(file).unwrap();
+            let goal = mission.goals.iter().find(|g| matches!(g.what, What::Take { .. })).unwrap();
+            let What::Take { at: oc_missions::mission::Place::Point(at), radius, .. } = &goal.what else {
+                panic!("expected gallery coordinates");
+            };
+            let [low, high] = goal.level.unwrap();
+            assert!((low..=high).contains(&stairs.head.y));
+            assert!(flat(stairs.head).distance(Vec2::from(*at)) < *radius);
+        }
+    }
+
+    #[test]
     fn one_walks_to_the_bar_the_boat_the_bird_hide_the_camps_bunk_and_the_lighthouse() {
         let world = world();
         let ways: [(&str, &[(f32, f32)], f32); 7] = [

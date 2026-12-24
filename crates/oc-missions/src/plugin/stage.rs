@@ -103,6 +103,8 @@ pub struct Hero {
     pub drives: bool,
     pub dead: bool,
     pub health: f32,
+    /// The arrest is complete, before the trip to the station.
+    pub cuffed: bool,
     /// In the hands of the police, or with their own up. See [`Caught`].
     pub caught: bool,
 }
@@ -141,7 +143,17 @@ impl Stage<'_, '_> {
             car.and_then(|s| self.pose(s.car)).unwrap_or(Pose { at: flat(body.at), yaw: body.yaw, speed: flat(body.velocity).length() });
         // A horse is ridden, not driven: no fares, no street races.
         let drives = car.is_some_and(|s| s.seat == 0 && !matches!(self.off_road.get(s.car), Ok(OffRoad::Horse)));
-        Some(Hero { id, pose, car: car.map(|s| s.car), drives, dead, health: health.map_or(100.0, |h| h.now), caught: self.caught.0 })
+        let cuffed = self.limbs.get(id).is_ok_and(|(_, act)| *act == Act::Cuffed);
+        Some(Hero {
+            id,
+            pose,
+            car: car.map(|s| s.car),
+            drives,
+            dead,
+            health: health.map_or(100.0, |h| h.now),
+            cuffed,
+            caught: self.caught.0,
+        })
     }
 
     pub fn pose(&self, e: Entity) -> Option<Pose> {

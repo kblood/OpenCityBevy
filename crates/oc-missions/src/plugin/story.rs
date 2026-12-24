@@ -293,7 +293,7 @@ fn second_chance(story: &mut Story, st: &mut Stage, hero: &Hero) -> bool {
         return false;
     }
     st.goal.text = format!("{} failed - {why}", story.run.mission.name);
-    if !hero.dead && st.now() - story.failed_at > 1.5 && st.offer(3, &format!("Try {} again", story.run.mission.name)) {
+    if !hero.dead && !hero.cuffed && st.now() - story.failed_at > 1.5 && st.offer(3, &format!("Try {} again", story.run.mission.name)) {
         again(story, st, hero);
     }
     true
@@ -302,7 +302,7 @@ fn second_chance(story: &mut Story, st: &mut Stage, hero: &Hero) -> bool {
 /// Asked for by the phone.
 pub fn try_again(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
     if let Some(mut story) = desk.story.take() {
-        if matches!(story.run.state, State::Failed(_)) && !hero.dead {
+        if matches!(story.run.state, State::Failed(_)) && !hero.dead && !hero.cuffed {
             again(&mut story, st, hero);
         }
         desk.story = Some(story);
@@ -490,7 +490,7 @@ fn look(story: &Story, desk: &Desk, st: &Stage, hero: &Hero) -> Sight {
         height: st.height(hero.car.unwrap_or(hero.id)),
         looking: looks(story, st),
         down: hero.dead || desk.heard.setback == Some(false),
-        arrested: desk.heard.setback == Some(true),
+        arrested: hero.cuffed || desk.heard.setback == Some(true),
         stars: st.wanted.stars,
         pace: match () {
             () if hero.car.is_none() && st.pressed.is(Action::Crouch) => Pace::Quiet,

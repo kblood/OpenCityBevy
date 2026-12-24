@@ -22,12 +22,21 @@ sail 990 -600 16
 sail 1012 -640 7 stop
 reach 12 carry the lens
 shot sunniva-dock
+sail 1034 -632 4 stop
 out
-put 1094 22.9 -641.7 0
+swim 1056 0 -633 3 60
+run 1066 -640 20
+run 1088 -638.6 20
+walk 1094 -639.2 15
+reads 3 up to the light
+tap e
 wait 2
 shot sunniva-light
 reach 16 go down
-put 1088 2.7 -637 60
+wait 5
+reads 3 down the stairs
+tap e
+walk 1090.5 -638 15
 wait 2
 shot sunniva-foot
 tap e
