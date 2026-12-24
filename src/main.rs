@@ -134,10 +134,15 @@ fn main() -> ExitCode {
         app.add_plugins(smoke::SmokePlugin { dir, limit });
     }
     let quality = value("--auto-quality").map(String::as_str);
-    let measure_only = quality == Some("measure");
-    // `fixed` is what a player has who chose a quality by hand: all is there, and nothing measures.
-    if (matches!(quality, Some("measure" | "fixed")) && !bare) || (!automatic && quality != Some("off")) {
-        app.add_plugins(limit::AutoQualityPlugin { measure_only });
+    let finds = match quality {
+        Some("measure") => limit::Finds::Nothing,
+        _ if automatic => limit::Finds::Script,
+        _ => limit::Finds::Player,
+    };
+    // `fixed` is what a player has who chose a quality by hand: all is there, and nothing measures. With `on` a script may say
+    // `quality 1 auto`.
+    if (matches!(quality, Some("measure" | "fixed" | "on")) && !bare) || (!automatic && quality != Some("off")) {
+        app.add_plugins(limit::AutoQualityPlugin { finds });
     }
 
     if let Some(desktop) = hidden {

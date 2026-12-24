@@ -180,6 +180,9 @@ the decision at the script's fixed Middle setting. On the farm, `quality-off`, `
 ./OpenCityBevy --play scripts/play/auto-quality-cost.txt --draw --limit 120 --auto-quality measure --out test-results/quality-measure
 ```
 
+`scripts/play/auto-quality.txt` with `--auto-quality on` lets Automatic choose from Middle on, without a window: whether it steps,
+when, and what a frame takes before and after. It is meant for a slow graphics card (`auto-quality` in `OPENCITY_SMOKE_ONLY`).
+
 Compare the mean, p95, p99 and worst values in matching `FRAMES` rows of each `play.log`. The options also work in a windowed
 game. Use the same quality on all runs. The script leaves the `card` command off so the baseline has no render diagnostics.
 

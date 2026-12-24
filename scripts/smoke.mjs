@@ -47,6 +47,8 @@ const measures = Object.entries({
 measures.push(...['off', 'fixed', 'measure', 'off-2', 'fixed-2', 'measure-2', 'off-3', 'fixed-3', 'measure-3'].map(name => ({
   ...one('play/auto-quality-cost.txt', 150, `quality-${name}`), args: ['--auto-quality', name.replace(/-\d$/, '')],
 })));
+// Automatic finds the quality itself, from Middle on: meant for a slow graphics card.
+measures.push(...['auto-quality', 'auto-quality-2'].map(name => ({ ...one('play/auto-quality.txt', 300, name), args: ['--auto-quality', 'on'] })));
 // Only ever played by hand, with --play.
 const byHand = ['army', 'army-frames', 'look', 'web-costs', 'zoo-speed'];
 if (!script) {

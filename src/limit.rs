@@ -188,14 +188,14 @@ struct Playing<'w, 's> {
 }
 
 impl Playing<'_, '_> {
-    fn allows_measurement(&self, measure_only: bool) -> bool {
+    fn allows_measurement(&self, alone: bool) -> bool {
         self.loader.as_ref().is_none_or(|l| l.done)
             && self.loading.as_ref().is_none_or(|l| l.0 >= 1.0)
             && self.clock.as_ref().is_some_and(|c| c.dt > 0.0)
             && !self.title.as_ref().is_some_and(|t| t.0)
             && !self.film.as_ref().is_some_and(|f| f.on)
             && self.pressed.as_ref().is_none_or(|p| p.focus == Focus::Game)
-            && self.window.as_ref().map_or(measure_only, |w| w.focused && w.physical_size().min_element() > 0)
+            && self.window.as_ref().map_or(alone, |w| w.focused && w.physical_size().min_element() > 0)
     }
 
     fn allows_promotion(&self) -> bool {
@@ -204,26 +204,34 @@ impl Playing<'_, '_> {
     }
 }
 
-/// A fixed-quality run can opt into the same sampling for a timing comparison.
-#[derive(Resource)]
-struct MeasureOnly(bool);
+/// Who the quality is found for.
+#[derive(Resource, Clone, Copy, PartialEq, Eq)]
+pub enum Finds {
+    /// A player with a window, who may have left it to the game.
+    Player,
+    /// A script that tries it out, without a window (`quality 1 auto`). What is measured is told.
+    Script,
+    /// A script with a quality of its own: the same is measured and told, and nothing changes.
+    Nothing,
+}
 
 /// Lets the quality look after itself, and keeps what it came to for the next time.
 fn find_quality(
     playing: Playing,
-    (frame, diagnostics, mode, timers): (Res<FrameWork>, Option<Res<DiagnosticsStore>>, Res<MeasureOnly>, Option<Res<Timers>>),
+    (frame, diagnostics, finds, timers): (Res<FrameWork>, Option<Res<DiagnosticsStore>>, Res<Finds>, Option<Res<Timers>>),
     mut auto: ResMut<Auto>,
     mut watch: Local<Watch>,
     mut settings: ResMut<Settings>,
     (file, bindings): (Option<Res<SettingsFile>>, Option<Res<Bindings>>),
 ) {
     let watch = &mut *watch;
+    let (nothing, alone) = (*finds == Finds::Nothing, *finds != Finds::Player);
     let time = |on: bool| {
         if let Some(timers) = &timers {
             timers.0.store(on, Ordering::Relaxed);
         }
     };
-    if !settings.auto && !mode.0 {
+    if !settings.auto && !nothing {
         time(false);
         if watch.limit.is_some() {
             (*auto, *watch) = default();
@@ -233,7 +241,7 @@ fn find_quality(
     if watch.limit.replace(settings.limit) != Some(settings.limit) {
         auto.suspend();
     }
-    if !playing.allows_measurement(mode.0) {
+    if !playing.allows_measurement(alone) {
         time(false);
         watch.burst = Burst::default();
         auto.suspend();
@@ -250,7 +258,7 @@ fn find_quality(
     }
     let timed = watch.timed.filter(|t| now.saturating_duration_since(t.at) < KEEPS);
     let (render, gpu) = timed.map_or((0.0, None), |t| (t.cpu, t.gpu));
-    if mode.0 && watch.told.is_none_or(|told| now.saturating_duration_since(told) > Duration::from_secs(8)) {
+    if alone && watch.told.is_none_or(|told| now.saturating_duration_since(told) > Duration::from_secs(8)) {
         watch.told = Some(now);
         info!("quality: the game takes {main:.2} ms, drawing {render:.2}, the graphics card {gpu:?}");
     }
@@ -259,7 +267,7 @@ fn find_quality(
     let (after, level) =
         auto.frame(settings.quality, Sample { elapsed: frame.elapsed, cpu, gpu }, wanted(settings.limit), playing.allows_promotion());
     *auto = after;
-    let Some(level) = level.filter(|_| !mode.0) else { return };
+    let Some(level) = level.filter(|_| !nothing) else { return };
     settings.quality = level;
     info!("the quality is {} now", settings::QUALITIES[level]);
     if let (Some(SettingsFile(Some(path))), Some(bindings)) = (file.as_deref(), bindings)
@@ -287,7 +295,7 @@ impl Plugin for LimitPlugin {
 
 /// Samples rendered frames and optionally applies the automatic quality decision.
 pub struct AutoQualityPlugin {
-    pub measure_only: bool,
+    pub finds: Finds,
 }
 impl Plugin for AutoQualityPlugin {
     fn build(&self, app: &mut App) {
@@ -302,7 +310,7 @@ impl Plugin for AutoQualityPlugin {
                 ),
             );
         }
-        app.insert_resource(MeasureOnly(self.measure_only))
+        app.insert_resource(self.finds)
             .init_resource::<Auto>()
             .init_resource::<FrameWork>()
             .add_systems(First, begin_work)
@@ -373,14 +381,14 @@ mod tests {
 
     #[test]
     fn measuring_for_a_fixed_quality_run_never_applies_a_step() {
-        let run = |measure_only, automatic| {
+        let run = |finds, automatic| {
             let mut app = App::new();
             app.init_resource::<Auto>()
-                .insert_resource(MeasureOnly(measure_only))
+                .insert_resource(finds)
                 .insert_resource(Clock { dt: 1.0 / 30.0, ..default() })
                 .insert_resource(Settings { quality: 2, auto: automatic, ..default() })
                 .add_systems(Last, find_quality);
-            if !measure_only {
+            if finds == Finds::Player {
                 app.world_mut().spawn((Window { focused: true, ..default() }, PrimaryWindow));
             }
             for _ in 0..500 {
@@ -390,10 +398,11 @@ mod tests {
             }
             app.world().resource::<Settings>().quality
         };
-        assert_eq!(run(false, true), 1, "Automatic applies the downgrade");
-        assert_eq!(run(false, false), 2, "manual quality stays fixed");
-        assert_eq!(run(true, true), 2, "measurement leaves Automatic at the starting tier");
-        assert_eq!(run(true, false), 2, "measurement leaves a script's manual choice alone");
+        assert_eq!(run(Finds::Player, true), 1, "Automatic applies the downgrade");
+        assert_eq!(run(Finds::Player, false), 2, "manual quality stays fixed");
+        assert_eq!([run(Finds::Script, true), run(Finds::Script, false)], [1, 2], "a script without a window can try it");
+        assert_eq!(run(Finds::Nothing, true), 2, "measurement leaves Automatic at the starting tier");
+        assert_eq!(run(Finds::Nothing, false), 2, "measurement leaves a script's manual choice alone");
     }
 
     #[test]
@@ -434,7 +443,7 @@ mod tests {
     fn nothing_is_timed_with_a_quality_chosen_by_hand_or_in_a_menu() {
         let mut app = App::new();
         let timers = Timers::default();
-        app.init_resource::<Auto>().init_resource::<FrameWork>().insert_resource(MeasureOnly(false)).insert_resource(timers.clone());
+        app.init_resource::<Auto>().init_resource::<FrameWork>().insert_resource(Finds::Player).insert_resource(timers.clone());
         app.insert_resource(Clock { dt: 0.016, ..default() }).insert_resource(Settings { auto: false, ..default() });
         app.world_mut().spawn((Window { focused: true, ..default() }, PrimaryWindow));
         app.add_systems(Last, find_quality);
