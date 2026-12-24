@@ -214,8 +214,10 @@ impl Builder<'_> {
         let name = format!("{} {:?} {:?} {:?} {}", s.text, s.size, s.ink, s.back, s.neon);
         let face = self.faces.add(name, || art::sign(&s.text, s.size, s.ink, s.back, s.neon));
         let front = facing(s.yaw);
+        let turns = art::turns(s.ink, s.back, s.neon);
+        let (colour, extra) = if turns { (art::LIGHT, s.group + code::TURNS) } else { (WHITE, s.group) };
         // The board behind the letters is 4 cm deep.
-        self.flat(s.at + front * 0.032, s.yaw, s.size, face, Paint::new(WHITE, code::SIGN).extra(s.group));
+        self.flat(s.at + front * 0.032, s.yaw, s.size, face, Paint::new(colour, code::SIGN).extra(extra));
         let side = Paint { colour: s.back.map(|v| v / 2), code: code::LIT, extra: 0 };
         self.patches.at(s.at).block(s.at, s.yaw, s.size.extend(0.06), 4 | 8 | 16 | 32, side);
         if s.neon {

@@ -807,6 +807,26 @@ fn boards() -> Vec<signs::Board> {
 fn face(b: &signs::Board) -> art::Canvas {
     art::sign(&b.text, b.size, b.ink, b.back, b.neon)
 }
+fn turns(b: &signs::Board) -> bool {
+    art::turns(b.ink, b.back, b.neon)
+}
+/// The colour of a texel while the sign is lit, as `sky.wesl` has it.
+fn lit(b: &signs::Board, [r, g, blue, a]: [u8; 4]) -> Vec3 {
+    let part = |c: [u8; 3]| Vec3::from(c.map(|v| v as f32 / 255.0));
+    let dim = art::DIM as f32;
+    let share = if turns(b) { ((a as f32 - dim) / (255.0 - dim)).max(0.0) } else { 0.0 };
+    part([r, g, blue]).lerp(part(rgb(art::LIGHT)), share)
+}
+/// How much a sign shines, letters and panel together, 0 to 1. A plate that shines all over comes to 0.7 to 0.9.
+fn glow(b: &signs::Board) -> f32 {
+    let c = face(b);
+    let light = |p: &[u8; 4]| lit(b, *p).dot(Vec3::new(0.2126, 0.7152, 0.0722)) * p[3] as f32 / 255.0;
+    c.px.iter().map(light).sum::<f32>() / c.px.len() as f32
+}
+fn median(mut all: Vec<f32>) -> f32 {
+    all.sort_by(f32::total_cmp);
+    all[all.len() / 2]
+}
 
 /// The bar in the wetland had a board of light, six metres wide, that said nothing.
 #[test]
@@ -817,23 +837,40 @@ fn every_lit_sign_says_something_that_one_can_read_at_night() {
         let ink = c.px.iter().filter(|p| p[3] == 255 && p[..3] == b.ink).count();
         assert!(art::writable(&b.text) && letters > 0 && ink >= 9 * letters, "{}: {ink} texels for {letters} letters", b.text);
         // As `sky.wesl` mixes it, under a sky that gives a tenth of the light of day. Beside the frame lies the bare panel.
-        let shade = |[r, g, b, a]: [u8; 4]| Vec3::new(r as f32, g as f32, b as f32) / 255.0 * (0.1 + 0.96 * a as f32 / 255.0);
+        let shade = |p: [u8; 4]| lit(&b, p) * (0.1 + 0.96 * p[3] as f32 / 255.0);
         let apart = (shade([b.ink[0], b.ink[1], b.ink[2], 255]) - shade(c.px[c.w + 1])).abs().max_element();
-        assert!(apart > 0.1, "{}: its letters are only {apart} apart from the panel", b.text);
+        assert!(apart > 0.3, "{}: its letters are only {apart} apart from the panel", b.text);
     }
+}
+
+/// The diner and 24 more had dark letters on teal, which nobody could read by lamplight.
+#[test]
+fn letters_that_the_night_would_hide_turn_light_while_the_sign_is_lit() {
+    let city = signs::city().unwrap();
+    let (turning, others): (Vec<_>, Vec<_>) = city.iter().partition(|b| turns(b));
+    assert_eq!(turning.len(), 25);
+    assert!(turning.iter().any(|b| b.text == "MARROW DINER"));
+    let usual = median(others.iter().map(|b| glow(b)).collect());
+    let shine: Vec<f32> = turning.iter().map(|b| glow(b)).collect();
+    assert!(shine.iter().all(|g| (0.14..usual * 1.1).contains(g)), "{shine:?} where {usual} is usual");
+    let all = median(city.iter().map(glow).collect());
+    assert!((0.245..0.265).contains(&all), "the city shone 0.251 before, and now {all}");
+    for b in turning {
+        // By day only the colours of the picture count, and they are those of the board: dark letters on its panel, and the rim.
+        let c = face(b);
+        let mut colours: Vec<_> = c.px.iter().map(|p| [p[0], p[1], p[2]]).collect();
+        colours.sort();
+        colours.dedup();
+        assert!(colours.len() == 3 && colours.contains(&b.ink) && colours.contains(&b.back), "{}: {colours:?}", b.text);
+    }
+    let named = format!("const DIM: f32 = {:?} / 255.0;", art::DIM as f32);
+    assert!(SKY.contains(&named) && SKY.contains(&format!("const TURNS: u32 = {}u;", code::TURNS)));
+    assert!(usize::from(code::TURNS) > look::HOURS.len(), "every group has a number below it");
 }
 
 #[test]
 fn signs_of_small_places_are_no_brighter_than_those_of_the_city() {
-    // Letters and panel together, 0 to 1. A plate that shines all over, as those places had, comes to 0.7 to 0.9.
-    let glow = |b: &signs::Board| {
-        let c = face(b);
-        let light = |p: &[u8; 4]| (0.2126 * p[0] as f32 + 0.7152 * p[1] as f32 + 0.0722 * p[2] as f32) * p[3] as f32 / 255.0 / 255.0;
-        c.px.iter().map(light).sum::<f32>() / c.px.len() as f32
-    };
-    let mut city: Vec<f32> = signs::read(SIGNS).unwrap().iter().map(glow).collect();
-    city.sort_by(f32::total_cmp);
-    let usual = city[city.len() / 2];
+    let usual = median(signs::read(SIGNS).unwrap().iter().map(glow).collect());
     assert!((0.2..0.3).contains(&usual), "{usual}");
     for b in signs::places().unwrap() {
         assert!(glow(&b) < usual && !b.neon && b.size.x <= 5.0, "{} shines {} where {usual} is usual", b.text, glow(&b));

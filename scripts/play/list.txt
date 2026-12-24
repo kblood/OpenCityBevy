@@ -63,6 +63,7 @@ play/wilds-road.txt 300
 play/wilds-islands.txt 300
 play/wilds-night.txt 260
 play/marsh-sign.txt 160
+play/night-signs.txt 160
 play/citylife-beach.txt 360
 play/citylife-work.txt 360
 play/citylife-wheel.txt 360
