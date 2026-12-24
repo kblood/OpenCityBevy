@@ -386,6 +386,27 @@ struct Crowd<'a> {
 }
 const NOBODY: Crowd = Crowd { places: &[], polite: false, me: None, late: false };
 
+#[test]
+fn getting_back_into_a_car_clears_the_tow_call_while_the_driver_is_at_work() {
+    let mut g = Game::new();
+    let left = g.parked("core", 30.0, -98.0, 1.0);
+    g.put(Role::Civilian, 36.0, -90.0);
+    truck_from_the_west(&mut g);
+    assert!(g.until(60.0, |g| {
+        let world = g.app.world_mut();
+        world.query::<&Unit>().iter(world).any(|u| matches!(u.work, Work::Haul(_)))
+    }));
+
+    let world = g.app.world_mut();
+    assert!(world.resource::<Rescue>().calls.find(left.to_bits(), Need::Tow).is_some_and(|c| c.taken));
+    world.get_mut::<Vehicle>(left).unwrap().seats[0] = Some(g.me);
+    world.entity_mut(g.me).insert(Seated { car: left, seat: 0 });
+    g.run(0.05);
+    let world = g.app.world_mut();
+    assert!(world.query::<&Unit>().iter(world).all(|u| u.job.is_none()));
+    assert!(world.resource::<Rescue>().calls.find(left.to_bits(), Need::Tow).is_none());
+}
+
 /// Seconds from when the driver kneels down until the winch starts, from then until the car hangs, and how often people were asked.
 fn tows(crowd: Crowd) -> (f32, f32, usize) {
     let mut g = Game::new();
