@@ -63,8 +63,10 @@
 //! - `until what seconds`: `dead alive stars:N nostars menu nomenu goal nogoal setback foot car` ends the run's step early;
 //!   `until rescue s`: stands there until an ambulance, a fire engine or a tow truck is within 80 m, or stands
 //!   within 125 m, from where a crew walks
-//! - `prowl hideout/mark|x y z [run|hush]`: through a hideout past the eyes of its guards, or running, or past the eyes and putting
-//!   those to sleep who stand with their back to it; `face x y z s`: looks at a place
+//! - `prowl hideout/mark|x y z [run|hush|loud|armed]`: through a hideout past the eyes of its guards, or running, or past the eyes
+//!   and putting those to sleep who stand with their back to it; `loud` runs and `armed` is like `hush`, but once the alarm is on both
+//!   shoot at whichever guard comes into sight before they go on; `defend s`: shoots like that until nobody has come for 3 s;
+//!   `face x y z s`: looks at a place
 //! - `expect alarmed|calm|lift|ride|riders s`: waits for the people of the hideout; `put x y z [degrees]`
 //! - `expect passed x z [s]`: waits until one of them has stood there and gone on
 //! - `mission id [tag ..]`: straight to the start of a mission, with these choices made before, and starts it with E; `again`: the second
@@ -1617,13 +1619,30 @@ fn act(
         "prowl" => {
             let mut prowl = std::mem::take(&mut play.prowl);
             let how = words.last().copied().unwrap_or("");
-            let there = prowl::goal(&words).and_then(|to| prowl.go(play, &w, &look.folk, &mut hands, to, how));
+            let shoots = matches!(how, "loud" | "armed") && play.fends(&w, &look.folk, &prowl, &mut hands);
+            let how = match how {
+                "loud" => "run",
+                "armed" => "hush",
+                how => how,
+            };
+            let there = match prowl::goal(&words) {
+                Some(_) if shoots && !first => Some(false),
+                Some(to) => prowl.go(play, &w, &look.folk, &mut hands, to, how),
+                None => None,
+            };
             play.prowl = prowl;
             done = match there {
                 Some(true) => Some(true),
                 None if t > 4.0 => Some(false),
                 _ => (t > if how == "hush" { 180.0 } else { 110.0 }).then_some(false),
             };
+        }
+        "defend" => {
+            let prowl = std::mem::take(&mut play.prowl);
+            let shoots = play.fends(&w, &look.folk, &prowl, &mut hands);
+            play.prowl = prowl;
+            play.part = if first || shoots { 0.0 } else { play.part + w.dt };
+            done = (play.part > 3.0 || t > number(1, 30.0)).then_some(true);
         }
         "face" => {
             if let Some(to) = prowl::goal(&words) {

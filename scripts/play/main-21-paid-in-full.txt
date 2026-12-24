@@ -36,12 +36,13 @@ wait 1
 tap e
 reach 8 drive tess home
 walk 101 144 15
-walk 101 138 15
+# Hers stands further on: the hatchback right before the door is somebody else's.
+walk 112 138 20
 board mote_hatch 45
 # Until she sits too.
 wait 6
 shot m21-tess
-drive -300 314 18 to 170
+drive -300 314 16 to 200
 onto 60 look at the papers
 shot m21-papers
 won 60

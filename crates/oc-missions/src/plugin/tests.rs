@@ -391,6 +391,28 @@ fn who_follows_gets_round_a_doorpost() {
     assert_eq!(story::onward(&trail, last, |_| true), Some(last));
 }
 
+/// The eye gets past the post in a straight line, and a body does not: Lem stood against it until the mission was lost.
+#[test]
+fn a_body_goes_round_a_doorpost_that_only_a_look_gets_by() {
+    use bevy::ecs::system::RunSystemOnce;
+    let mut game = Game::new();
+    game.start();
+    let post = |x: f32| Obb::new(Vec3::new(40.0 + x, 1.5, 30.0), Vec3::new(4.0, 3.0, 0.2), 0.0, 0.0, Kind::Solid);
+    // A door of 1.4 metres between 40 and 41.4.
+    game.app.world_mut().resource_mut::<Town>().solids = Arc::new(World::from_boxes(vec![post(-2.0), post(3.4)]));
+    let (from, to) = (Vec2::new(40.2, 29.4), Vec2::new(40.2, 30.9));
+    let look = move |st: Stage, desk: Res<Desk>| {
+        assert!(st.clear(from, to) && !st.no_step(from, to));
+        let way = desk.troupe.get(cast::Job::Story, "man").unwrap().way(&st, &desk.map, from, to);
+        let legs: Vec<Vec2> = [from].into_iter().chain(way.iter().copied()).collect();
+        assert!(way.len() > 1 && legs.windows(2).all(|l| st.no_step(l[0], l[1])), "{way:?}");
+        // In the middle of the door it is free.
+        let (a, b) = (Vec2::new(40.7, 29.4), Vec2::new(40.7, 30.9));
+        assert_eq!(desk.troupe.get(cast::Job::Story, "man").unwrap().way(&st, &desk.map, a, b), [b]);
+    };
+    game.app.world_mut().run_system_once(look).unwrap();
+}
+
 #[test]
 fn a_won_mission_pays_saves_and_leaves_nobody() {
     let mut game = Game::new();

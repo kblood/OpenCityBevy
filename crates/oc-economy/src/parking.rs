@@ -47,7 +47,8 @@ pub struct Slot {
 pub static SLOTS: LazyLock<Vec<Slot>> = LazyLock::new(|| {
     let mut slots = read(include_str!("../../../assets/economy/parking.txt"));
     let gates: Vec<_> = fill::lots().into_iter().filter(|l| l.drive > 0.0).collect();
-    for s in slots.iter_mut().filter(|s| s.kind == Kind::Kerb && gates.iter().any(|g| before_a_gate(g, s.at))) {
+    let shut = |at: Vec2| gates.iter().any(|g| before_a_gate(g, at)) || MOUTHS.iter().any(|m| m.distance(at) < GATE_FREE);
+    for s in slots.iter_mut().filter(|s| s.kind == Kind::Kerb && shut(s.at)) {
         s.kind = Kind::Gate;
     }
     slots
@@ -56,6 +57,9 @@ pub static SLOTS: LazyLock<Vec<Slot>> = LazyLock::new(|| {
 /// So far from the middle of a gate the kerb on its side of the street is kept free: half the gate, half of the longest car that
 /// parks, and a little over two metres for one that turns.
 const GATE_FREE: f32 = fill::GATE / 2.0 + 2.8 + 2.2;
+
+/// Ways in from the street that belong to none of the pieces of ground, at the kerb: the lane to the yard in Ledger Heights.
+pub const MOUTHS: [Vec2; 1] = [Vec2::new(298.7, 434.2)];
 
 /// A car whose middle is there would stand in the way of those who drive through the gate of this piece of ground.
 pub fn before_a_gate(lot: &fill::Lot, at: Vec2) -> bool {

@@ -28,7 +28,11 @@ prowl sawgrass-tower/heart
 tap e
 reach 15 alarm is on
 shot vault
-prowl sawgrass-tower/last_door run
+# Whoever comes now has a bat or a gun, and does not let anybody get up again.
+give smg 240
+arm smg
+defend 40
+prowl sawgrass-tower/last_door loud
 reach 5 cover her
 shot last-door
 reach 60 go in to lucian
