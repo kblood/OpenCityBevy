@@ -1236,6 +1236,8 @@ mod tests {
         keeper: Keeper,
         motion: Motion,
         driven: bool,
+        /// Whether whoever is at the wheel is dead.
+        dead: bool,
     }
 
     /// The player walks up to every kind of vehicle from all sides and takes it with F: at both doors, at the middle and the far end of
@@ -1264,7 +1266,7 @@ mod tests {
                 x += 150.0;
                 keys(&mut app, &[], Vec2::ZERO);
                 let entity = app.world_mut().spawn_empty().id();
-                let (Whose { owner, keeper, motion, driven }, at) = (whose, Vec3::new(x, 0.0, 0.0));
+                let (Whose { owner, keeper, motion, driven, dead }, at) = (whose, Vec3::new(x, 0.0, 0.0));
                 send(&mut app, MakeCar { entity, owner, model: model.id.clone(), paint: 0, keeper, at, yaw: 0.0, motion });
                 let driver = driven.then(|| {
                     let who = app.world_mut().spawn_empty().id();
@@ -1283,6 +1285,10 @@ mod tests {
                 if get::<Vehicle>(&app, entity).seats[0] != driver {
                     fails("its driver is not in it".into());
                     continue;
+                }
+                if let Some(who) = driver.filter(|_| dead) {
+                    app.world_mut().entity_mut(who).insert(Dead { since: 0.0, by: None });
+                    run(&mut app, 0.2);
                 }
                 let (prompt, line) = (app.world().resource::<Prompt>().line(), format!("F  STEAL THE {}", model.name.to_uppercase()));
                 if !prompt.contains(&line) && !(prompt.starts_with("E  ") && prompt.contains("F  STEAL")) {
@@ -1320,16 +1326,24 @@ mod tests {
 
     #[test]
     fn every_kind_of_vehicle_can_be_stolen_where_it_is_parked() {
-        nothing_wrong(steal_all(Whose { owner: "economy", keeper: Keeper::Civilian, motion: Motion::Still, driven: false }));
+        nothing_wrong(steal_all(Whose { owner: "economy", keeper: Keeper::Civilian, motion: Motion::Still, driven: false, dead: false }));
     }
     #[test]
     fn every_kind_of_vehicle_can_be_stolen_from_its_driver_in_the_traffic() {
-        nothing_wrong(steal_all(Whose { owner: "traffic", keeper: Keeper::Civilian, motion: Motion::Guided, driven: true }));
+        nothing_wrong(steal_all(Whose { owner: "traffic", keeper: Keeper::Civilian, motion: Motion::Guided, driven: true, dead: false }));
+    }
+    /// As an ambulance or a tow truck is left when its crew has been shot.
+    #[test]
+    fn every_kind_of_vehicle_can_be_stolen_with_a_dead_driver_at_the_wheel() {
+        nothing_wrong(steal_all(Whose { owner: "vehicles", keeper: Keeper::Civilian, motion: Motion::Free, driven: true, dead: true }));
     }
     #[test]
-    fn every_kind_of_vehicle_can_be_stolen_from_the_police_the_army_and_a_mission() {
-        nothing_wrong(steal_all(Whose { owner: "police", keeper: Keeper::Police, motion: Motion::Guided, driven: true }));
-        nothing_wrong(steal_all(Whose { owner: "missions", keeper: Keeper::Story, motion: Motion::Free, driven: false }));
+    fn every_kind_of_vehicle_can_be_stolen_from_the_police() {
+        nothing_wrong(steal_all(Whose { owner: "police", keeper: Keeper::Police, motion: Motion::Guided, driven: true, dead: false }));
+    }
+    #[test]
+    fn every_kind_of_vehicle_can_be_stolen_from_a_mission() {
+        nothing_wrong(steal_all(Whose { owner: "missions", keeper: Keeper::Story, motion: Motion::Free, driven: false, dead: false }));
     }
 
     #[test]
