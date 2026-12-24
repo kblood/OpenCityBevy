@@ -1801,6 +1801,16 @@ fn act(
                     hands.keys.push(if off > 0.0 { KeyCode::KeyA } else { KeyCode::KeyD });
                 }
                 hands.keys.push(KeyCode::KeyW);
+                // One that comes to no hit has to say what kept it.
+                if (t % 1.0) < dt {
+                    let far = |o: &&Wagon| flat(o.at).distance_squared(flat(c.at));
+                    let other = w.cars.iter().filter(|o| o.id != c.id).min_by(|a, b| far(a).total_cmp(&far(b)));
+                    let near = other.map_or("no car".into(), |o| w.car_there(o.id));
+                    play.say(
+                        w.clock.seconds,
+                        format!("ram at {:.1}, {:.1} m/s, {off:.2} off, nearest {near}", flat(c.at), c.velocity.length()),
+                    );
+                }
             }
             done = (t > number(3, 4.0)).then_some(true);
         }
