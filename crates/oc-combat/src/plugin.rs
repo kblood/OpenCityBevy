@@ -277,7 +277,7 @@ fn everybody(folk: &Folk, cars: &[Car<Entity>], now: f64) -> Vec<Someone<Entity>
         let car = p.seated.and_then(|s| cars.iter().find(|c| c.id == s.car).map(|c| (c, s.seat)));
         let (at, yaw) = car.map_or((p.body.at, p.body.yaw), |(c, _)| (c.at, c.yaw));
         let pose = match (car, p.fight.low) {
-            (Some((_, seat)), _) => Pose::Seat(seat),
+            (Some((c, seat)), _) => Pose::Seat(c.hips(seat, p.body.at)),
             _ if p.dead.is_some() || p.fight.down(now) => Pose::Lying,
             (_, Some(head)) => Pose::Low(head),
             _ => Pose::Standing,

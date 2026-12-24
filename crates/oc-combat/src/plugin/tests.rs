@@ -1252,3 +1252,42 @@ fn hands_that_are_up_pick_up_nothing() {
         assert_eq!(s.app.world().resource::<Pressed>().down.contains(&Action::Interact), up, "the key is left for others");
     }
 }
+
+/// The crews of ambulances, fire engines and tow trucks, on foot and at the wheel. The driver of an ambulance could not be shot.
+#[test]
+fn a_service_crew_is_hurt_like_anybody_else() {
+    for role in [Role::Medic, Role::Firefighter, Role::Civilian] {
+        for seated in [false, true] {
+            let mut s = Street::new(vec![]);
+            let who = s.person(role, 10.0, 0.0);
+            if seated {
+                // The ambulance stands across, the driver on this side: where core has the hips of somebody in that seat.
+                let (yaw, hips) = (std::f32::consts::FRAC_PI_2, Vec3::new(0.0, 1.02, 10.0));
+                let at = hips.with_y(0.0) - crate::trace::forward(yaw) * 1.2 - crate::trace::left(yaw) * 0.5;
+                let car = s.car(at, yaw, &[(who, 0)]);
+                s.app.world_mut().get_mut::<Body>(car).unwrap().half = Vec3::new(1.1, 1.475, 3.15);
+                s.app.world_mut().get_mut::<Body>(who).unwrap().at = hips;
+            }
+            s.hold(&[Action::Aim]);
+            s.run(0.8);
+            s.hold(&[Action::Aim, Action::Fire]);
+            let crimes = s.crimes(0.6);
+            assert!(s.health(who) < 100.0, "{role:?}, seated {seated}: not hurt");
+            assert!(crimes.contains(&CrimeKind::Assault), "{role:?}, seated {seated}: {crimes:?}");
+            s.send(Hurt { who, by: Some(s.player), amount: 200.0, how: Harm::Shot, at: Vec3::ZERO, push: Vec3::Z });
+            let crimes = s.crimes(0.2);
+            assert!(s.app.world().get::<Dead>(who).is_some() && crimes.contains(&CrimeKind::Murder), "{role:?}, seated {seated}");
+        }
+        // By hand, and by a car.
+        let mut s = Street::new(vec![]);
+        let who = s.person(role, 1.1, std::f32::consts::PI);
+        s.hold(&[Action::Melee]);
+        assert_eq!((s.crimes(0.6), s.health(who)), (vec![CrimeKind::Assault], 89.0), "{role:?}");
+        let vehicle = Vehicle { seats: [Some(s.player), None, None, None], ..default() };
+        let body = Body { velocity: Vec3::Z * 8.0, half: Vec3::new(0.9, 0.7, 2.1), ..default() };
+        let car = s.app.world_mut().spawn((vehicle, body)).id();
+        s.send(Struck { who, car, speed: 8.0, at: Vec3::ZERO });
+        s.run(0.1);
+        assert!(s.health(who) < 60.0 && s.act(who) == Act::Limp, "{role:?}: {}", s.health(who));
+    }
+}

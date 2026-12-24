@@ -21,6 +21,8 @@ play/car-cockpit.txt 220
 play/dials-words.txt 240
 play/rescue.txt 400
 play/rescue-fire.txt 300
+play/rescue-shot.txt 240
+play/rescue-shot-van.txt 240
 play/animals.txt 360
 play/encounters-street.txt 300
 play/encounters-kerb.txt 300

@@ -1,6 +1,8 @@
 //! What is going on in the streets: who lies there, what burns, what stands in the way, who phones, and where it is dangerous.
 
-use super::{CarSeen, Duty, Fallen, Folk, Out, RESCUE, Rescue, Standing, TRAFFIC, Unit, VEHICLES, line};
+use super::{
+    ATTACKS, Attacked, CarSeen, Duty, Fallen, Folk, Hand, Out, RESCUE, Rescue, Standing, TRAFFIC, Unit, VEHICLES, crew::AtTheDoor, line,
+};
 use crate::{
     Plan,
     calls::{Need, Passer},
@@ -11,8 +13,8 @@ use crate::{
 };
 use bevy::prelude::*;
 use oc_contract::{
-    Act, Alarm, AlarmKind, Body, Clock, Dead, Died, Fired, Fx, Harm, Keeper, OffRoad, Owner, Person, Player, Role, Seated, Town, Vehicle,
-    View,
+    Act, Alarm, AlarmKind, Body, Clock, Dead, Died, Fired, Fx, Harm, Hurt, Keeper, OffRoad, Owner, Person, Player, Role, Seated, Town,
+    Vehicle, View,
 };
 
 /// Seconds between two looks at everybody while none of us is about.
@@ -203,11 +205,21 @@ pub fn hear(
     mut fired: MessageReader<Fired>,
     mut alarms: MessageReader<Alarm>,
     mut died: MessageReader<Died>,
+    mut hurts: MessageReader<Hurt>,
+    ours: Query<(&Body, Option<&Hand>), Or<(With<Hand>, With<AtTheDoor>)>>,
 ) {
     let (r, now) = (&mut *rescue, clock.seconds);
     fired.read().for_each(|f| r.danger.shot(flat(f.from), now));
     alarms.read().filter(|a| a.kind == AlarmKind::Blast).for_each(|a| r.danger.blast(flat(a.at), now));
+    let attacked = |who: Entity, by: Option<Entity>| {
+        let (body, hand) = ours.get(who).ok()?;
+        Some(Attacked { unit: hand.map_or(who, |h| h.unit), by: by.filter(|by| *by != who), at: flat(body.at), now })
+    };
+    // Whom a car only knocked over gets up and goes on.
+    let hurts = hurts.read().filter(|h| h.how != Harm::Car && h.by.is_some_and(|by| by != h.who));
+    r.attacks.extend(hurts.filter_map(|h| attacked(h.who, h.by)));
     for d in died.read() {
+        r.attacks.extend(attacked(d.who, d.by));
         let cause = match d.how {
             Harm::Fist => Cause::Fist,
             Harm::Blunt => Cause::Blunt,
@@ -219,6 +231,18 @@ pub fn hear(
             Harm::Shot => Cause::Shot,
         };
         r.fallen.insert(d.who, Fallen { cause, since: now });
+    }
+    // The last one counts for each vehicle.
+    let mut seen: Vec<Entity> = vec![];
+    if r.attacks.len() > 1 {
+        r.attacks.reverse();
+        r.attacks.retain(|a| {
+            seen.len() < ATTACKS && !seen.contains(&a.unit) && {
+                seen.push(a.unit);
+                true
+            }
+        });
+        r.attacks.reverse();
     }
 }
 
