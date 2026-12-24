@@ -747,7 +747,9 @@ fn think(
                     a.hit = (0.0, false);
                     if a.wear.wreck() || vehicle.shape < 0.25 || vehicle.on_fire || !seated || after == AfterCrash::RunAway {
                         leave = true;
-                    } else if after == AfterCrash::Angry && *on_foot && to_player < 30.0 && a.thief.is_none() {
+                    } else if after == AfterCrash::Angry && out_now < OUT && to_player < 30.0 && a.thief.is_none() {
+                        // Whether the player is on foot or at the wheel.
+                        out_now += 1;
                         if let Some(d) = a.driver {
                             out.get_out.write(GetOut { who: d, dive: false });
                         }
@@ -827,10 +829,13 @@ fn think(
                 if !limp && !gives_up {
                     controls = pilot.step(&street.graph, pose, dt, &free);
                 }
+                // In its lane with something right before it, it waits and passes like everybody else there. With the pedals alone
+                // it would never roll, and its driver would leave a sound car in the lane.
+                let waits = !limp && a.thief.is_none() && speed.abs() < 0.3 && pilot.waits();
                 if !seated || vehicle.on_fire || pilot.time > 30.0 {
                     leave = true;
-                } else if speed > 0.5
-                    && let Some(id) = street.put(a.model, at, forward, speed)
+                } else if (speed > 0.5 || waits)
+                    && let Some(id) = street.put(a.model, at, forward, speed.max(0.0))
                 {
                     *motion = Motion::Guided;
                     controls = Default::default();
@@ -904,6 +909,10 @@ fn think(
                     // Somebody drives it now; the pedals are theirs.
                     *since = now;
                     continue;
+                }
+                if vehicle.keeper == Keeper::Civilian {
+                    // Whoever took it is gone again, and its own driver does not come back.
+                    vehicle.keeper = Keeper::Nobody;
                 }
                 if vehicle.keeper == Keeper::Player {
                     // The player's own by now: after a jump out it rolls on, and core stops it.
@@ -1551,6 +1560,17 @@ mod tests {
         }
     }
 
+    /// Lets people get out, for those tests that need it.
+    fn gets_out(mut commands: Commands, mut asked: MessageReader<GetOut>, mut vehicles: Query<&mut Vehicle>, seated: Query<&Seated>) {
+        for g in asked.read() {
+            let Ok(place) = seated.get(g.who) else { continue };
+            if let Ok(mut v) = vehicles.get_mut(place.car) {
+                v.seats[place.seat as usize] = None;
+            }
+            commands.entity(g.who).remove::<Seated>();
+        }
+    }
+
     fn game() -> App {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins);
@@ -1857,6 +1877,76 @@ mod tests {
         assert!(!t.autos.iter().any(|a| a.car == stolen));
         assert!(app.world().get::<Pedals>(hit).unwrap().handbrake);
         assert_eq!(app.world().get::<Vehicle>(hit).unwrap().blinker, 2);
+    }
+
+    #[test]
+    fn after_a_small_bump_a_driver_shouts_gets_in_again_and_drives_on() {
+        let mut app = game();
+        app.add_systems(Update, gets_out.in_set(Phase::Contact));
+        run(&mut app, 8.0);
+        let mut one = app.world_mut().query_filtered::<Entity, With<Player>>();
+        let me = one.single(app.world()).unwrap();
+        let vehicle = Vehicle { seats: [Some(me), None, None, None], keeper: Keeper::Player, shape: 1.0, ..Vehicle::default() };
+        let size = Vec3::new(1.0, 0.7, 2.0);
+        let mine = app.world_mut().spawn((vehicle, Body { half: size, ..Body::default() }, Motion::Free)).id();
+        app.world_mut().entity_mut(me).insert(Seated { car: mine, seat: 0 });
+        let t = app.world().resource::<Traffic>();
+        // Well away from both ends of a street.
+        let goes = |a: &&Auto| {
+            let State::Lane(id) = a.state else { return false };
+            !fleet::cycle(a.model) && t.street.car(id).is_some_and(|c| (20.0..80.0).contains(&c.s) && t.street.graph.edges[c.edge].lane)
+        };
+        let car = t.autos.iter().find(goes).expect("a car in a lane").car;
+        let state = |app: &App| app.world().resource::<Traffic>().autos.iter().find(|a| a.car == car).unwrap().state;
+        let mut shouted = false;
+        for _ in 0..20 {
+            // The bumpers touch: the car cannot roll on, and nobody but the player is to blame.
+            let body = *app.world().get::<Body>(car).unwrap();
+            let way = ahead(body.yaw) * (body.half.z + size.z + 0.05);
+            let at = body.at + Vec3::new(way.x, 0.0, way.y);
+            *app.world_mut().get_mut::<Body>(mine).unwrap() = Body { at, yaw: body.yaw, half: size, ..Body::default() };
+            app.world_mut().get_mut::<Body>(me).unwrap().at = at;
+            app.world_mut().get_mut::<Body>(car).unwrap().velocity = Vec3::ZERO;
+            *app.world_mut().get_mut::<Motion>(car).unwrap() = Motion::Free;
+            app.world_mut().write_message(Crash { car: mine, other: Some(car), speed: 3.0, at });
+            let back = (0..60).any(|_| {
+                run(&mut app, 0.25);
+                shouted |= matches!(state(&app), State::Angry { .. });
+                matches!(state(&app), State::Lane(_))
+            });
+            assert!(back, "after 15 s: {:?}", state(&app));
+            let vehicle = app.world().get::<Vehicle>(car).unwrap();
+            assert!(vehicle.keeper == Keeper::Civilian && vehicle.seats[0].is_some());
+            assert_eq!(app.world().get::<Motion>(car), Some(&Motion::Guided));
+            if shouted {
+                break;
+            }
+        }
+        assert!(shouted, "nobody ever got out");
+        // Away with the player's car, into the air.
+        app.world_mut().get_mut::<Body>(mine).unwrap().at.y = 30.0;
+        let on = (0..80).any(|_| {
+            run(&mut app, 0.5);
+            app.world().get::<Body>(car).unwrap().velocity.length() > 2.0
+        });
+        assert!(on, "{:?}", state(&app));
+    }
+
+    #[test]
+    fn a_car_whose_driver_fled_for_good_is_an_empty_one_that_others_pass() {
+        let mut app = game();
+        app.add_systems(Update, gets_out.in_set(Phase::Contact));
+        run(&mut app, 4.0);
+        let hit = ours(&mut app)[0].clone();
+        *app.world_mut().get_mut::<Motion>(hit.0).unwrap() = Motion::Free;
+        app.world_mut().get_mut::<Body>(hit.0).unwrap().velocity = Vec3::ZERO;
+        app.world_mut().write_message(Crash { car: hit.0, other: None, speed: 25.0, at: hit.1.at });
+        run(&mut app, 2.0);
+        // `Nobody` is what the tow truck goes by, `empty` what those behind it go by.
+        let vehicle = app.world().get::<Vehicle>(hit.0).unwrap();
+        assert!(vehicle.keeper == Keeper::Nobody && vehicle.seats[0].is_none());
+        let t = app.world().resource::<Traffic>();
+        assert!(t.things.iter().any(|o| o.id == hit.0.to_bits() && o.empty && o.kind == Kind::Car));
     }
 
     #[test]

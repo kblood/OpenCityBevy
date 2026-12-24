@@ -339,7 +339,10 @@ fn the_jet_pushes_over_whoever_walks_into_it() {
 #[test]
 fn a_car_left_in_a_lane_is_in_the_way_but_one_beside_the_road_is_not() {
     let mut g = Game::new();
-    let (inside, beside) = (g.parked("core", 40.0, -98.0, 1.0), g.parked("core", 40.0, -93.0, 1.0));
+    let (inside, beside) = (g.parked(TRAFFIC, 40.0, -98.0, 1.0), g.parked("core", 40.0, -93.0, 1.0));
+    // The driver of this one stands beside it and comes back.
+    let looks = g.parked(TRAFFIC, 64.0, -98.0, 1.0);
+    g.app.world_mut().get_mut::<Vehicle>(looks).unwrap().keeper = Keeper::Civilian;
     // No truck can pull away what lies on its side.
     let over = g.parked("core", 52.0, -98.0, 1.0);
     g.app.world_mut().entity_mut(over).insert(Overturned);
@@ -349,7 +352,7 @@ fn a_car_left_in_a_lane_is_in_the_way_but_one_beside_the_road_is_not() {
     g.run(20.0);
     let calls = &g.app.world().resource::<Rescue>().calls;
     assert!(calls.find(inside.to_bits(), Need::Tow).is_some_and(|i| i.known) && calls.find(beside.to_bits(), Need::Tow).is_none());
-    assert!(calls.find(over.to_bits(), Need::Tow).is_none());
+    assert!([over, looks].iter().all(|car| calls.find(car.to_bits(), Need::Tow).is_none()));
     assert_eq!(g.units().len(), 1);
 }
 
