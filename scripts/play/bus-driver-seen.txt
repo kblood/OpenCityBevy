@@ -46,9 +46,6 @@ gaze city_bus 0.4 driven
 shot 20-on-its-way-from-the-front
 gaze city_bus 0.6 driven
 shot 21-on-its-way
-near city_taxi 7 driven
-gaze city_taxi 0.5 driven
-shot 13-a-taxi
 # In Low the panes are clear up to 25 m.
 quality 0
 near city_bus 12 driven
@@ -57,16 +54,24 @@ shot 14-the-bus-in-low
 quality 2
 # By night, near a street lamp or not.
 hour 22
-near city_taxi 7 driven
-gaze city_taxi 0.5 driven
-shot 18-a-taxi-by-night
 near city_bus 10 driven
 gaze city_bus 0.5 driven
 shot 19-the-bus-by-night
 hour 11
-# A van and a lorry are not always about: set down on open ground, half turned to the player, with the bright sky behind the cab.
+# A taxi, a van and a lorry are not always about: set down on open ground, half turned to the player, with the bright sky behind the cab.
 place -742 -8 90
 wait 3
+set driver -735.5 -8 240 city_taxi
+wait 1
+gaze city_taxi 1 driven
+shot 13-a-taxi
+hour 22
+wait 2
+gaze city_taxi 1 driven
+shot 18-a-taxi-by-night
+hour 11
+sweep
+wait 1
 set driver -735.5 -8 240 carter_van
 wait 1
 gaze carter_van 1 driven
