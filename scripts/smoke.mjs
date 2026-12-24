@@ -43,8 +43,8 @@ const measures = Object.entries({
   'heli-cost': 180, 'cockpit-cost': 150, 'fill-cost': 220, 'fill-cost-2': 220, 'memory-long': 400, 'crowd-cost': 150, 'crowd-cost-2': 150,
   'glass-cost': 200, 'glass-cost-2': 200,
 }).map(([name, seconds]) => one(`play/${name.replace(/-\d$/, '')}.txt`, seconds, name));
-// The same twice without and twice with the measuring that Automatic does, in turn (docs/LOOK.md).
-measures.push(...['off', 'measure', 'off-2', 'measure-2'].map(name => ({
+// The same three times without the measuring that Automatic does, with a quality chosen by hand, and with it, in turn (docs/LOOK.md).
+measures.push(...['off', 'fixed', 'measure', 'off-2', 'fixed-2', 'measure-2', 'off-3', 'fixed-3', 'measure-3'].map(name => ({
   ...one('play/auto-quality-cost.txt', 150, `quality-${name}`), args: ['--auto-quality', name.replace(/-\d$/, '')],
 })));
 // Only ever played by hand, with --play.

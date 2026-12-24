@@ -11,7 +11,11 @@ use crate::{
 use bevy::{
     diagnostic::DiagnosticsStore,
     prelude::*,
-    render::{RenderApp, diagnostic::RenderDiagnosticsPlugin},
+    render::{
+        RenderApp,
+        diagnostic::{DiagnosticsRecorder, RenderDiagnosticsPlugin, resolve_encoder},
+        renderer::{RenderGraph, RenderGraphSystems},
+    },
     window::{PrimaryWindow, Window},
 };
 use oc_contract::{Clock, Filming, Focus, Goal, Pressed};
@@ -23,7 +27,13 @@ use oc_hud::{
 };
 use oc_missions::plugin::Desk;
 use oc_platform::time::Instant;
-use std::time::Duration;
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
 
 /// Frames a second behind another window, and as a button in the task bar. Not below ten: a step is a tenth of a second at most,
 /// and with longer frames the sound's time would fall behind.
@@ -73,27 +83,94 @@ fn begin_work(mut frame: ResMut<FrameWork>) {
     }
 }
 
-/// Sum the top-level passes of the latest render frame. Nested spans overlap them, and split views can report the same pass twice.
-fn render_work(store: &DiagnosticsStore, now: Instant) -> (f32, Option<f32>) {
-    let first =
-        store.iter().filter(|row| row.path().as_str().starts_with("render/")).filter_map(|row| row.measurement().map(|m| m.time)).max();
-    let Some(at) = first.filter(|at| now.saturating_duration_since(*at) < Duration::from_millis(250)) else {
-        return (0.0, None);
-    };
-    let (mut cpu, mut gpu) = (0.0, 0.0);
+/// Bevy's timers cost each frame in which they run, so they run in a few frames of each second, and only while somebody asks.
+const TIMED: u32 = 8;
+const EVERY: f32 = 1000.0;
+/// What was timed counts until the next few frames have been, and a little longer.
+const KEEPS: Duration = Duration::from_millis(2500);
+/// Frames timed one after the other are not further apart than this.
+const TOGETHER: Duration = Duration::from_millis(500);
+
+/// Whether the frame that is drawn next is timed. Both worlds have it.
+#[derive(Resource, Clone, Default)]
+struct Timers(Arc<AtomicBool>);
+
+/// Bevy's passes time themselves whenever they find this recorder, so it is put aside while they draw.
+#[derive(Resource)]
+struct Aside(DiagnosticsRecorder);
+
+fn put_aside(world: &mut World) {
+    if !world.resource::<Timers>().0.load(Ordering::Relaxed)
+        && let Some(recorder) = world.remove_resource::<DiagnosticsRecorder>()
+    {
+        world.insert_resource(Aside(recorder));
+    }
+}
+
+/// Bevy closes each frame of the recorder, also one in which nothing was timed.
+fn put_back(world: &mut World) {
+    if let Some(Aside(recorder)) = world.remove_resource::<Aside>() {
+        world.insert_resource(recorder);
+    }
+}
+
+/// Which frames are timed: the first few, and then the first few of each second.
+#[derive(Default)]
+struct Burst {
+    frames: u32,
+    since: f32,
+}
+impl Burst {
+    fn next(&mut self, elapsed: f32) -> bool {
+        self.since += elapsed;
+        if self.since >= EVERY {
+            *self = Self::default();
+        }
+        self.frames = self.frames.saturating_add(1);
+        self.frames <= TIMED
+    }
+}
+
+/// What the renderer's passes took on average in the last few timed frames, in milliseconds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct RenderWork {
+    at: Instant,
+    cpu: f32,
+    gpu: Option<f32>,
+}
+
+/// When the last frame was timed.
+fn last_timed(store: &DiagnosticsStore) -> Option<Instant> {
+    store.iter().filter(|row| row.path().as_str().starts_with("render/")).filter_map(|row| row.measurement().map(|m| m.time)).max()
+}
+
+/// Sum the top-level passes of the frames timed together with the one of `at`. Nested spans overlap them, and split views can report
+/// the same pass twice.
+fn render_work(store: &DiagnosticsStore, at: Instant) -> RenderWork {
+    let (mut cpu, mut gpu, mut frames) = (0.0f32, 0.0f32, vec![]);
     for row in store.iter() {
         let Some((pass, kind)) = row.path().as_str().strip_prefix("render/").and_then(|path| path.split_once('/')) else { continue };
         if pass.is_empty() || !matches!(kind, "elapsed_cpu" | "elapsed_gpu") {
             continue;
         }
-        let total: f64 = row.measurements().filter(|m| m.time == at).map(|m| m.value).sum();
-        if kind == "elapsed_gpu" {
-            gpu += total as f32;
-        } else {
-            cpu += total as f32;
+        for m in row.measurements().filter(|m| m.time <= at && at.saturating_duration_since(m.time) < TOGETHER) {
+            *(if kind == "elapsed_gpu" { &mut gpu } else { &mut cpu }) += m.value as f32;
+            if !frames.contains(&m.time) {
+                frames.push(m.time);
+            }
         }
     }
-    (cpu, (gpu > 0.0).then_some(gpu))
+    let each = 1.0 / frames.len().max(1) as f32;
+    RenderWork { at, cpu: cpu * each, gpu: (gpu > 0.0).then_some(gpu * each) }
+}
+
+/// What is remembered between two frames of [`find_quality`].
+#[derive(Default)]
+struct Watch {
+    limit: Option<usize>,
+    burst: Burst,
+    timed: Option<RenderWork>,
+    told: Option<Instant>,
 }
 
 /// Where measurements can be taken and when the picture is allowed to get more expensive.
@@ -134,29 +211,49 @@ struct MeasureOnly(bool);
 /// Lets the quality look after itself, and keeps what it came to for the next time.
 fn find_quality(
     playing: Playing,
-    (frame, diagnostics, mode): (Res<FrameWork>, Option<Res<DiagnosticsStore>>, Res<MeasureOnly>),
+    (frame, diagnostics, mode, timers): (Res<FrameWork>, Option<Res<DiagnosticsStore>>, Res<MeasureOnly>, Option<Res<Timers>>),
     mut auto: ResMut<Auto>,
-    mut last_limit: Local<Option<usize>>,
+    mut watch: Local<Watch>,
     mut settings: ResMut<Settings>,
     (file, bindings): (Option<Res<SettingsFile>>, Option<Res<Bindings>>),
 ) {
+    let watch = &mut *watch;
+    let time = |on: bool| {
+        if let Some(timers) = &timers {
+            timers.0.store(on, Ordering::Relaxed);
+        }
+    };
     if !settings.auto && !mode.0 {
-        if last_limit.take().is_some() {
-            *auto = Auto::default();
+        time(false);
+        if watch.limit.is_some() {
+            (*auto, *watch) = default();
         }
         return;
     }
-    if last_limit.replace(settings.limit) != Some(settings.limit) {
+    if watch.limit.replace(settings.limit) != Some(settings.limit) {
         auto.suspend();
     }
     if !playing.allows_measurement(mode.0) {
+        time(false);
+        watch.burst = Burst::default();
         auto.suspend();
         return;
     }
+    time(watch.burst.next(frame.elapsed));
     let Some(start) = frame.began else { return };
     let now = Instant::now();
     let main = (now - start).as_secs_f32() * 1000.0;
-    let (render, gpu) = diagnostics.as_deref().map_or((0.0, None), |store| render_work(store, now));
+    if let Some(store) = diagnostics.as_deref()
+        && let Some(at) = last_timed(store).filter(|at| watch.timed.is_none_or(|t| t.at != *at))
+    {
+        watch.timed = Some(render_work(store, at));
+    }
+    let timed = watch.timed.filter(|t| now.saturating_duration_since(t.at) < KEEPS);
+    let (render, gpu) = timed.map_or((0.0, None), |t| (t.cpu, t.gpu));
+    if mode.0 && watch.told.is_none_or(|told| now.saturating_duration_since(told) > Duration::from_secs(8)) {
+        watch.told = Some(now);
+        info!("quality: the game takes {main:.2} ms, drawing {render:.2}, the graphics card {gpu:?}");
+    }
     // Native rendering is pipelined. On the web the main and render schedules share a thread.
     let cpu = if cfg!(target_arch = "wasm32") { main + render } else { main.max(render) };
     let (after, level) =
@@ -195,7 +292,15 @@ pub struct AutoQualityPlugin {
 impl Plugin for AutoQualityPlugin {
     fn build(&self, app: &mut App) {
         if app.get_sub_app(RenderApp).is_some() && !app.is_plugin_added::<RenderDiagnosticsPlugin>() {
-            app.add_plugins(RenderDiagnosticsPlugin);
+            let timers = Timers::default();
+            app.add_plugins(RenderDiagnosticsPlugin).insert_resource(timers.clone());
+            app.sub_app_mut(RenderApp).insert_resource(timers).add_systems(
+                RenderGraph,
+                (
+                    put_aside.before(RenderGraphSystems::Render),
+                    put_back.after(RenderGraphSystems::Render).before(resolve_encoder).before(RenderGraphSystems::Submit),
+                ),
+            );
         }
         app.insert_resource(MeasureOnly(self.measure_only))
             .init_resource::<Auto>()
@@ -292,17 +397,18 @@ mod tests {
     }
 
     #[test]
-    fn the_render_sample_uses_work_from_the_current_frame_once_per_view() {
+    fn the_render_sample_is_the_mean_of_frames_timed_together() {
         use bevy::diagnostic::{Diagnostic, DiagnosticMeasurement, DiagnosticPath};
 
         let mut store = DiagnosticsStore::default();
+        assert_eq!(last_timed(&store), None);
         let now = Instant::now();
-        let then = now - Duration::from_millis(35);
+        let (then, before) = (now - Duration::from_millis(35), now - Duration::from_secs(1));
         for (path, values) in [
-            ("render/opaque/elapsed_cpu", vec![(now, 2.0)]),
-            ("render/opaque/elapsed_gpu", vec![(then, 10.0), (now, 3.0), (now, 4.0)]),
+            ("render/opaque/elapsed_cpu", vec![(then, 1.0), (now, 2.0)]),
+            ("render/opaque/elapsed_gpu", vec![(before, 90.0), (then, 10.0), (now, 3.0), (now, 4.0)]),
             ("render/opaque/mesh/elapsed_gpu", vec![(now, 50.0)]),
-            ("render/old_pass/elapsed_gpu", vec![(then, 20.0)]),
+            ("render/old_pass/elapsed_gpu", vec![(before, 20.0)]),
         ] {
             let mut row = Diagnostic::new(DiagnosticPath::new(path));
             for (time, value) in values {
@@ -310,7 +416,37 @@ mod tests {
             }
             store.add(row);
         }
-        assert_eq!(render_work(&store, now), (2.0, Some(7.0)));
-        assert_eq!(render_work(&store, now + Duration::from_secs(1)), (0.0, None));
+        assert_eq!(last_timed(&store), Some(now));
+        assert_eq!(render_work(&store, now), RenderWork { at: now, cpu: 1.5, gpu: Some(8.5) });
+    }
+
+    #[test]
+    fn a_few_frames_of_each_second_are_timed() {
+        let timed = |ms: f32, frames: usize| {
+            let mut burst = Burst::default();
+            (0..frames).filter(|_| burst.next(ms)).count()
+        };
+        assert_eq!((timed(10.0, 99), timed(10.0, 999)), (TIMED as usize, 10 * TIMED as usize));
+        assert_eq!(timed(200.0, 50), 50, "a very slow computer times them all");
+    }
+
+    #[test]
+    fn nothing_is_timed_with_a_quality_chosen_by_hand_or_in_a_menu() {
+        let mut app = App::new();
+        let timers = Timers::default();
+        app.init_resource::<Auto>().init_resource::<FrameWork>().insert_resource(MeasureOnly(false)).insert_resource(timers.clone());
+        app.insert_resource(Clock { dt: 0.016, ..default() }).insert_resource(Settings { auto: false, ..default() });
+        app.world_mut().spawn((Window { focused: true, ..default() }, PrimaryWindow));
+        app.add_systems(Last, find_quality);
+        let mut on = |auto: bool, dt: f32| {
+            app.world_mut().resource_mut::<Settings>().auto = auto;
+            app.world_mut().resource_mut::<Clock>().dt = dt;
+            app.update();
+            timers.0.load(Ordering::Relaxed)
+        };
+        assert_eq!(
+            [on(false, 0.016), on(true, 0.016), on(true, 0.0), on(true, 0.016), on(false, 0.016)],
+            [false, true, false, true, false]
+        );
     }
 }

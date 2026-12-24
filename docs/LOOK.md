@@ -165,16 +165,23 @@ See `scripts/play/quality.txt` for a fixed-quality comparison.
 
 ### Measuring overhead
 
-Run the same build and the same route back to back on the same machine. The first run disables the sampler and its render
-diagnostics. The second runs the sampler and the decision logic at the script's fixed Middle setting.
+The renderer's timers cost each frame in which they run. They run in eight frames of each second, only with Automatic chosen, and
+never in a menu or a film. Choosing Automatic during play switches them on at once. The aim is 0.2 ms a frame on average with
+Automatic, and nothing that can be measured with a quality chosen by hand.
+
+Run the same build and the same route back to back on the same machine. `off` leaves the sampler and the render diagnostics out.
+`fixed` is what a player has who chose a quality by hand: everything is there and nothing measures. `measure` runs the sampler and
+the decision at the script's fixed Middle setting. On the farm, `quality-off`, `quality-fixed` and `quality-measure` in
+`OPENCITY_SMOKE_ONLY` do the same.
 
 ```sh
 ./OpenCityBevy --play scripts/play/auto-quality-cost.txt --draw --limit 120 --auto-quality off --out test-results/quality-off
+./OpenCityBevy --play scripts/play/auto-quality-cost.txt --draw --limit 120 --auto-quality fixed --out test-results/quality-fixed
 ./OpenCityBevy --play scripts/play/auto-quality-cost.txt --draw --limit 120 --auto-quality measure --out test-results/quality-measure
 ```
 
-Compare the mean, p95, p99 and worst values in matching `FRAMES` rows of each `play.log`. The two options also work in a windowed
-game. Use the same quality on both runs. The script leaves the `card` command off so the baseline has no render diagnostics.
+Compare the mean, p95, p99 and worst values in matching `FRAMES` rows of each `play.log`. The options also work in a windowed
+game. Use the same quality on all runs. The script leaves the `card` command off so the baseline has no render diagnostics.
 
 Outlines and dithering are settings of their own. A script sets them with `quality 0|1|2` and `lines on|off`.
 
