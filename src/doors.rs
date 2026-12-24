@@ -501,7 +501,12 @@ pub(crate) fn step_entering(
     mut notice: MessageWriter<Notice>,
 ) {
     let land = Land::new(&town.solids, footing.as_deref());
+    // Pulled out while they were still climbing in themselves: they do not take the seat back.
+    let mut thrown: Vec<Entity> = Vec::new();
     for (who, mut e, player, is_dead) in &mut entering {
+        if thrown.contains(&who) {
+            continue;
+        }
         let stop = |commands: &mut Commands, people: &mut Query<Doorway>| {
             commands.entity(who).try_remove::<Entering>();
             if let Ok((_, mut walk, mut act, ..)) = people.get_mut(who) {
@@ -597,7 +602,8 @@ pub(crate) fn step_entering(
                 let yaw = car.yaw + own * std::f32::consts::FRAC_PI_2;
                 if let Some(out) = vehicle.seats[seat].take() {
                     let limp = dead.contains(out);
-                    commands.entity(out).try_remove::<Seated>();
+                    commands.entity(out).try_remove::<(Seated, Entering)>();
+                    thrown.push(out);
                     if let Ok((mut body, mut walk, mut act, mut walker, mut knocked, _)) = people.get_mut(out) {
                         *walker = Walker::new(feet, yaw);
                         walker.velocity = left(car.yaw) * own * 1.8;
