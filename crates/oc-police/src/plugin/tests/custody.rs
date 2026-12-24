@@ -280,7 +280,7 @@ fn nobody_is_led_to_a_car_that_stands_in_a_junction() {
 fn somebody_hurt_waits_for_the_medics_and_then_goes_with_whom_they_can() {
     // What the medics say in the end; nothing means that nobody ever comes.
     for (health, what) in [(40.0, Some(Aid::Patched)), (10.0, Some(Aid::Taken)), (40.0, Some(Aid::NoWay)), (40.0, None)] {
-        let (mut g, _) = patrol(Answer::Complies, Outcome::Arrest, None);
+        let (mut g, unit) = patrol(Answer::Complies, Outcome::Arrest, None);
         let who = criminal(&mut g, CrimeKind::Robbery);
         g.app.world_mut().entity_mut(who).insert(Health { now: health, full: 100.0, armour: 0.0 });
         let mut seen = Seen::default();
@@ -295,7 +295,7 @@ fn somebody_hurt_waits_for_the_medics_and_then_goes_with_whom_they_can() {
             // The officer makes room, and stays.
             let place = |e: Entity| g.app.world().get::<Body>(e).unwrap().at;
             let far = place(contact(&g)).distance(place(who));
-            assert!((1.5..3.0).contains(&far) && asked(&g).is_some() && seen.knelt, "{far} m, {seen:?}");
+            assert!((2.3..3.7).contains(&far) && asked(&g).is_some() && seen.knelt, "{far} m, {seen:?}");
             g.send(Medics { who, what });
         } else {
             seen.until(&mut g, who, Some(Stage::Aid), 91.0);
@@ -303,11 +303,11 @@ fn somebody_hurt_waits_for_the_medics_and_then_goes_with_whom_they_can() {
             continue;
         }
         if what == Some(Aid::Taken) {
-            g.send(Release { entity: who, to: "rescue" });
+            g.app.world_mut().despawn(who);
             seen.until(&mut g, who, None, 1.0);
             g.run(20.0);
-            assert_eq!((owner(&g, who), seen.walk_on, g.arrested), ("rescue", 0, 1), "{seen:?}");
-            assert!(g.police().cases.is_empty());
+            assert_eq!((seen.walk_on, g.arrested, g.police().cases.len()), (0, 1, 0), "{seen:?}");
+            assert_eq!(g.app.world().get::<Unit>(unit).unwrap().duty, Duty::Patrol);
             continue;
         }
         seen.until(&mut g, who, Some(Stage::Rides), 200.0);

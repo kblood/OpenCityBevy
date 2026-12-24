@@ -28,6 +28,8 @@ const QUIET: f64 = 5.0;
 /// Where the officers stand: the contact, until the other one is further off than the second number, and the cover.
 const CONTACT: (f32, f32) = (1.1, 2.5);
 const COVER: f32 = 2.6;
+/// How far both stand back for the medics and their stretcher.
+const ROOM: (f32, f32) = (3.0, 3.6);
 /// The cover leaves a spot when the person is this far from where they were.
 const MOVED: f32 = 2.5;
 /// How fast somebody runs from officers, for how long before they tire if they are to be caught, and how fast then.
@@ -774,6 +776,9 @@ pub fn step(
         }
         if let Some(stage) = next {
             c.go_on(stage, now);
+            if stage == Stage::Treated {
+                c.post = None;
+            }
             if !matches!(stage, Stage::Medics | Stage::Treated) {
                 asks(&mut commands, c, who, None);
             }
@@ -980,6 +985,13 @@ fn moves(
     }
 }
 
+/// The side of somebody at `at` that is not where the medics come from, for an officer at `by`.
+fn away(p: &Police, at: Vec2, by: Vec2) -> Vec2 {
+    let medics = p.folk.iter().filter(|f| f.role == Role::Medic && !f.dead && f.car.is_none()).map(|f| flat(f.at));
+    let near = medics.filter(|m| m.distance(at) < 20.0).min_by(|a, b| a.distance(at).total_cmp(&b.distance(at)));
+    near.map_or(by - at, |m| at - m).normalize_or(Vec2::Y)
+}
+
 /// The officer who talks to them.
 fn contact(
     p: &Police,
@@ -1020,12 +1032,13 @@ fn contact(
         }
         return;
     }
-    let reach = match c.stage {
-        Stage::Cuffs | Stage::Aid => 0.75,
-        // Room for the medics on both sides.
-        Stage::Treated => 2.1,
-        _ => CONTACT.0,
-    };
+    if c.stage == Stage::Treated {
+        let to = c.goal.get_or_insert_with(|| (at + away(p, at, by) * ROOM.0, f64::INFINITY)).0;
+        c.there = false;
+        send(cops, g, plans, me, (by.distance(to) > 0.5).then_some((to, officer::DRAWN_WALK)), at, Act::Move);
+        return;
+    }
+    let reach = if matches!(c.stage, Stage::Cuffs | Stage::Aid) { 0.75 } else { CONTACT.0 };
     c.there = far < if c.there { CONTACT.1 } else { CONTACT.0 + 0.3 };
     let to = at + (by - at).normalize_or(Vec2::Y) * reach;
     let (goes, speed) = match c.stage {
@@ -1033,7 +1046,6 @@ fn contact(
         Stage::Order | Stage::Loads => (false, 0.0),
         Stage::Cuffs | Stage::Aid => (far > reach + 0.15, officer::SEARCH_WALK),
         Stage::Flight => (true, officer::RUN),
-        Stage::Treated => ((far - reach).abs() > 0.4, officer::SEARCH_WALK),
         _ if far > 9.0 => (!c.there, officer::RUN),
         _ => (!c.there, officer::DRAWN_WALK),
     };
@@ -1076,13 +1088,16 @@ fn covers(
         _ => {
             if c.post.is_none_or(|(_, then)| then.distance(at) > MOVED) {
                 let side = |car: Plan, s: f32| car.at + right(car.yaw) * s * (car.half.x + 0.7) - ahead(car.yaw) * car.half.y;
-                let from = yaw_of((mine - at).normalize_or(Vec2::Y));
-                let round = |turn: f32| at + ahead(from + turn) * COVER;
+                let medics = c.stage == Stage::Treated;
+                let from = yaw_of(if medics { away(p, at, mine) } else { (mine - at).normalize_or(Vec2::Y) });
+                let round = |turn: f32| at + ahead(from + turn) * if medics { ROOM.1 } else { COVER };
                 // Not beside the one who talks, and with a clear line for both.
                 let talks = p.person(c.contact).map_or(mine, |f| flat(f.at));
                 let free = |q: &Vec2| nav::stands(g.solids, y, *q, g.cars) && q.distance(talks) > 1.5;
                 let spot = match window {
                     Some(car) => [side(car, 1.0), side(car, -1.0)].into_iter().find(free),
+                    // Straight behind them stands the other one then.
+                    None if medics => [0.8, -0.8, 1.2, -1.2, 0.0].map(round).into_iter().find(free),
                     None => [0.0, 0.8, -0.8, 1.5, -1.5].map(round).into_iter().find(free),
                 };
                 c.post = Some((spot.unwrap_or(mine), at));

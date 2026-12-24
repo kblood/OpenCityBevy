@@ -141,11 +141,11 @@ pub struct Medics {
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Aid {
-    /// They are beside them.
+    /// They are nearly there. It may come again, after shots drove them back.
     Begun,
     /// Good enough for the police car.
     Patched,
-    /// They take them along, and the person is theirs from now on.
+    /// The person is in their ambulance and gone.
     Taken,
     /// Nobody comes, or not any more.
     NoWay,
