@@ -676,6 +676,7 @@ impl Run {
                 let end = self.spots().last().copied().unwrap_or_default();
                 at(who).is_some_and(|p| p.distance(end) <= FOLLOW_RADIUS)
             }
+            What::Take { .. } if !self.high_enough(s) => false,
             What::Take { seconds, radius, .. } => match s.thing {
                 Some(thing) => thing.taken,
                 None => {
