@@ -191,14 +191,17 @@ fn a_robber_is_cuffed_led_to_the_car_and_taken_away() {
     assert_eq!((g.arrested, g.attacks, g.stars()), (1, 0, 0));
     let seat = *g.app.world().get::<Seated>(who).unwrap();
     assert!(seat.car == unit && seat.seat >= 2);
-    // The crew gets in and drives off with them.
+    // The crew gets in and drives off with them, and far from the player they are gone.
     let from = g.app.world().get::<Body>(unit).unwrap().at;
-    g.run(30.0);
-    let far = g.app.world().get::<Body>(unit).unwrap().at.distance(from);
-    assert!(far > 20.0 && g.app.world().get::<Seated>(who).is_some(), "{far} m");
-    turn_away(&mut g);
-    g.run(2.0);
-    assert!(g.app.world().get_entity(who).is_err() && g.app.world().get_entity(unit).is_err() && g.police().cases.is_empty());
+    let (mut far, mut seconds) = (0.0, 0);
+    while let Some(body) = g.app.world().get::<Body>(unit) {
+        far = body.at.distance(from);
+        assert!(g.app.world().get::<Seated>(who).is_some_and(|s| s.car == unit) && seconds < 90, "{far} m after {seconds} s");
+        g.run(1.0);
+        seconds += 1;
+    }
+    assert!(far > 60.0, "{far} m");
+    assert!(g.app.world().get_entity(who).is_err() && g.police().cases.is_empty());
 }
 
 #[test]
@@ -280,6 +283,11 @@ fn when_the_officer_falls_the_other_goes_on_and_without_either_they_run() {
         let who = criminal(&mut g, CrimeKind::Robbery);
         let mut seen = Seen::default();
         seen.until(&mut g, who, Some(Stage::Led), 100.0);
+        // The other one stands by.
+        let of = |c: &course::Course| (c.contact, c.cover);
+        let (by, cover) = g.police().cases[0].course.as_ref().map(of).unwrap();
+        let place = |g: &Game, e: Entity| g.app.world().get::<Body>(e).unwrap().at;
+        assert!(cover.is_some_and(|c| c != by && place(&g, c).distance(place(&g, who)) < 6.0), "{seen:?}");
         for _ in 0..fall {
             let by = contact(&g);
             dies(&mut g, by);

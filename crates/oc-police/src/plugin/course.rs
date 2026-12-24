@@ -410,6 +410,14 @@ pub fn step(
         // Somebody of the crew has to have it in hand.
         if !c.rides() {
             c.cover = c.cover.filter(|e| cops.contains(*e));
+            if c.cover.is_none() {
+                // Whoever got out of the car later.
+                let free = |f: &&super::Folk| {
+                    let of = |x: &Cop, seated: bool| x.unit == c.unit && !seated && now >= x.down_until;
+                    f.role == Role::Officer && f.who != c.contact && cops.get(f.who).is_ok_and(|x| of(x.1, x.4.is_some()))
+                };
+                c.cover = p.folk.iter().find(free).map(|f| f.who);
+            }
             if !cops.contains(c.contact) {
                 match c.cover.take() {
                     Some(other) => (c.contact, c.there) = (other, false),
@@ -788,6 +796,11 @@ fn begin(
         }
     }
     let (contact, unit, _) = first?;
+    // The other one is just getting out.
+    let gets_out = |e: &Entity| *e != contact && p.person(*e).is_some_and(|f| !f.dead && f.car == Some(unit));
+    if second.is_none() && units.get(unit).is_ok_and(|(u, _)| g.now - u.since < 1.5 && u.crew.iter().any(gets_out)) {
+        return None;
+    }
     let from = cops.get(contact).ok()?.0.at;
     if crime && (from.distance(place) > CALLS || !line(g.solids, from + Vec3::Y * 1.6, place + Vec3::Y * 1.2)) {
         return None;

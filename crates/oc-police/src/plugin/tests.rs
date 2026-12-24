@@ -825,8 +825,8 @@ fn a_patrol_arrests_a_criminal_it_sees() {
         g.app.world_mut().resource_mut::<Police>().cases.iter_mut().for_each(|c| c.seen_at = now);
     }
     assert_eq!((g.arrested, g.stars()), (1, 0));
-    // In hand, or on the way to the station.
-    assert_eq!(g.app.world().get::<Owner>(thief).unwrap().0, POLICE);
+    // In hand, on the way to the station, or there already.
+    assert!(g.app.world().get::<Owner>(thief).is_none_or(|o| o.0 == POLICE));
 }
 
 /// Everybody who saw it calls, and the last of them once it is all over.
