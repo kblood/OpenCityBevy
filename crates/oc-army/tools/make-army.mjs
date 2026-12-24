@@ -11,7 +11,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { encodePng } from '../../../tools/lib/png.mjs';
-import { code, REGION, SIZE, Skin } from '../../../tools/lib/skin.mjs';
+import { code, innerWall, REGION, SIZE, Skin } from '../../../tools/lib/skin.mjs';
 
 const OUT = resolve(dirname(fileURLToPath(import.meta.url)), '../../../assets/army');
 const MADE = { made: 'crates/oc-army/tools/make-army.mjs', licence: 'MIT' };
@@ -31,7 +31,7 @@ class Mesh {
   face(points, swatch) {
     const c = cross(sub(points[1], points[0]), sub(points[2], points[0]));
     if (Math.hypot(...c) < 1e-6) return;
-    const n = unit(c), uv = this.uv(n, swatch);
+    const n = unit(c), uv = this.uv(n, swatch, points);
     this.triangles.push(points.map(p => [...p, ...n, ...uv(p)].map(round)));
   }
   quad(a, b, c, d, s) { this.face([a, b, c], s); this.face([a, c, d], s); }
@@ -101,10 +101,10 @@ function skinOf(car) {
   car.skin(d, { zl, zh, yl, h, half });
   SWATCH.forEach((name, k) => skin.block(64 + k * 4, 124, 4, 4, C[name]));
   const views = { side: p => toView.side(p[2], p[1]), top: p => toView.top(p[2], p[0]), front: p => toView.front(p[0], p[1]), back: p => toView.back(p[0], p[1]) };
-  const uv = (n, swatch) => {
-    const at = swatch ?? (n[1] < -0.75 ? 'steel' : null);
-    if (at) { const k = SWATCH.indexOf(at); if (k < 0) throw new Error(at); return () => [(66 + k * 4) / SIZE, 126 / SIZE]; }
+  const uv = (n, swatch, points) => {
     const name = Math.abs(n[0]) > 0.62 ? 'side' : n[1] > 0.42 ? 'top' : n[2] > 0 ? 'front' : 'back';
+    const at = swatch ?? (n[1] < -0.75 ? 'steel' : car.inner ? innerWall(car, name, points) : null);
+    if (at) { const k = SWATCH.indexOf(at); if (k < 0) throw new Error(at); return () => [(66 + k * 4) / SIZE, 126 / SIZE]; }
     const [rx, ry, rw, rh] = REGION[name], hi = name === 'back' ? rh - 4 : rh, clamp = (v, m) => Math.min(m - 0.5, Math.max(0.5, v));
     return p => { const [u, v] = views[name](p); return [(rx + clamp(u * rw, rw)) / SIZE, (ry + clamp(v * rh, hi)) / SIZE]; };
   };
@@ -118,7 +118,7 @@ const tuning = (mass, base, track, height, more) => ({ massKg: mass, wheelbaseM:
 // ---- the four -----------------------------------------------------------------------------------------------------------
 
 const TRUCK = {
-  id: 'army_truck', name: 'Bastion Hauler', size: [2.5, 3.05, 7.3], z: [-3.8, 3.5], belly: 0.55, radius: 0.55, track: 2.06, axles: [2.35, -2.2], tuning: tuning(7800, 4.55, 2.06, 1.2, {}), price: 1900, seats: [[0.5, 1.35, 1.0], [-0.5, 1.35, 1.0], [0.72, 1.4, -1.2], [-0.72, 1.4, -1.2]],
+  id: 'army_truck', name: 'Bastion Hauler', size: [2.5, 3.05, 7.3], z: [-3.8, 3.5], inner: { front: 'paint', back: 'paint' }, pane: { front: 1.7 }, belly: 0.55, radius: 0.55, track: 2.06, axles: [2.35, -2.2], tuning: tuning(7800, 4.55, 2.06, 1.2, {}), price: 1900, seats: [[0.5, 1.35, 1.0], [-0.5, 1.35, 1.0], [0.72, 1.4, -1.2], [-0.72, 1.4, -1.2]],
   build(m) {
     m.box([-0.5, 0.62, -3.6], [0.5, 0.95, 3.3], 'steel');
     // Bonnet, wings and a square cab with an upright windscreen.

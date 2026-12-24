@@ -268,6 +268,18 @@ streets by themselves; it has no numbers from before this round.
 - `src/car/bodies.rs` checks all of these, `scripts/play/car-bodies.txt` shows them, with the seat, the workshop, a crash and the
   army's vehicles.
 
+### Lorries and vans
+
+A wall took its colours from the view it faces. So the wall behind a cab wore the tail lamps of the rear end, and the front of a load box
+the head lamps and the grille.
+
+- The Tolvan box truck has a hull of its own now (`tools/lib/lorry.mjs`): cab, load box, frame, tanks and bumpers are separate shapes from
+  the measures of the original. Its lower edge is level, and it has 308 triangles instead of 456.
+- On the made vehicles a wall that is more than 90 cm inside of an end gets one plain colour (`innerWall` in `tools/lib/skin.mjs`). That
+  changed the Dray, the tow truck, the fire engine, the ambulance, the parcel van, the pickup, the cabrio, the tractor and the army truck.
+- The rear lamps and the plate of the Dray were painted below its load box, where nothing is. They are on the sill of the box now.
+- The test `no_wall_in_the_middle_of_a_body_wears_lamps` keeps it so, and `scripts/play/steal-trucks.txt` shows it.
+
 ### The view from the driver's seat
 
 - **What was there:** two pale discs for dials, one block for a dashboard, a wheel without a clear rim, and mittens that lay beside what they
