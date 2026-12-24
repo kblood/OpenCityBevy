@@ -10,9 +10,10 @@ hour 11
 cash 500
 place 250 260 90
 wait 4
-case put driving fine complies 110
+case put driving fine complies 125
 case upto 8
 case until talk 40
+case look 0.8
 shot police-traffic-stop-1-window
 case until write 20
 case look 2

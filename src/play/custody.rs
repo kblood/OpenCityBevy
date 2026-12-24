@@ -8,6 +8,8 @@ use oc_police::wants::{Answer, Cases, Deed, InHand, Outcome, Rehearsal, Report, 
 pub(super) struct Put {
     who: Option<Entity>,
     told: f64,
+    /// Whom the steps after `put` are about.
+    held: Option<Entity>,
     /// Since when nobody is in the hands of the police.
     idle: f32,
 }
@@ -47,6 +49,11 @@ fn answer(word: &str) -> Answer {
         _ => Answer::Complies,
     }
 }
+/// Where to look for them to be on the right in the picture: in its middle the player hides them.
+fn beside(w: &World, at: Vec3) -> Vec3 {
+    let d = at - w.view.eye;
+    at + Vec3::new(d.z, 0.0, -d.x) * 0.22 + Vec3::Y
+}
 /// How far a case is, in the word of a script.
 fn stage(word: &str) -> Option<Stage> {
     let all = [
@@ -76,7 +83,13 @@ impl Desk<'_, '_> {
         let word = |i: usize| words.get(i).copied().unwrap_or("");
         let number = |i: usize, otherwise: f32| word(i).parse::<f32>().unwrap_or(otherwise);
         let (t, now) = (play.t, w.clock.seconds);
-        let case = self.cases.0.first().copied();
+        if first && word(1) == "put" {
+            self.put.held = None;
+        }
+        // Somebody else may be in their hands too, for something else.
+        let what = deed(word(2)).filter(|_| word(1) == "put");
+        let of = |c: &&InHand| self.put.held.map_or(what.is_none_or(|d| d == c.deed), |who| who == c.who);
+        let case = self.cases.0.iter().find(of).copied();
         self.put.idle = if first || case.is_some() { 0.0 } else { self.put.idle + w.dt };
         // Where they are, or the car they sit in.
         let spot = case.and_then(|c| w.people.iter().find(|p| p.id == c.who)).map(|p| {
@@ -97,6 +110,7 @@ impl Desk<'_, '_> {
                 }
                 if case.is_some_and(|c| c.stage != Stage::Approach) {
                     self.rehearsal.check = None;
+                    self.put.held = case.map(|c| c.who);
                     return Some(true);
                 }
                 let patrol = |c: &&Wagon| c.vehicle.keeper == Keeper::Police && c.vehicle.seats[0].is_some() && !c.vehicle.siren;
@@ -147,7 +161,7 @@ impl Desk<'_, '_> {
             "until" => {
                 let Some(wanted) = stage(word(2)) else { return Some(false) };
                 if let Some((at, _)) = spot {
-                    play.look(w, hands, at + Vec3::Y);
+                    play.look(w, hands, beside(w, at));
                 }
                 if case.is_some_and(|c| c.stage == wanted) {
                     return Some(true);
@@ -156,13 +170,13 @@ impl Desk<'_, '_> {
             }
             "look" => {
                 if let Some((at, _)) = spot {
-                    play.look(w, hands, at + Vec3::Y);
+                    play.look(w, hands, beside(w, at));
                 }
                 (t > number(2, 1.0)).then_some(spot.is_some())
             }
             "over" => {
                 if let Some((at, _)) = spot {
-                    play.look(w, hands, at + Vec3::Y);
+                    play.look(w, hands, beside(w, at));
                 }
                 if self.put.idle > 1.0 {
                     *self.rehearsal = Rehearsal::default();

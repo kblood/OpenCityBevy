@@ -32,7 +32,7 @@ The rules are in `crates/oc-police/src/course.rs`, what is played out in `crates
 | The same, seen by an officer | 0 | 0 | 0 | 100 |
 
 All in percent. Of those who run 75 are caught and 25 get away. Whoever ran or fought is arrested; for a small thing it is a fine. A patrol
-near the player speaks to a passer-by or a driver of its own accord every 4 to 7 minutes, for the first time after 2.5 to 5.
+near the player speaks to a passer-by or a driver of its own accord every 4 to 7 minutes, for the first time after 2.5 to 5, also while a criminal is at large elsewhere.
 
 ## When something comes between
 

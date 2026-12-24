@@ -1,7 +1,7 @@
 //! Plays out what becomes of somebody the police deal with; the rules are in [`crate::course`]. From the first word to the end one
 //! officer, the contact, has the case, and a second one covers. Nobody else has a say in it, so nobody is sent back and forth.
 
-use super::{CarSeen, Cop, Duty, Out, POLICE, Police, Unit, boats::Aboard, line, officers};
+use super::{CarSeen, Cop, Duty, Out, POLICE, Police, Unit, boats::Aboard, know::CASES, line, officers};
 use crate::{
     Plan, ahead,
     course::{Answer, BADLY, CAUGHT, Deed, HURT, Outcome, Stage, answer, custody_words, excuse, outcome, reason, verdict},
@@ -184,7 +184,9 @@ pub fn rounds(
         None => *p.rounds.next.insert(now + f64::from(p.rounds.dice.between(FIRST.0, FIRST.1))),
     };
     let due = now >= next || off.check.is_some();
-    if !due || now < p.rounds.look_at || p.level.stars() > 0 || !p.cases.is_empty() || p.stops.halted().is_some() {
+    // One at a time, and with room for a crime. Somewhere in the city there nearly always is one.
+    let busy = p.cases.len() + 1 >= CASES || p.cases.iter().any(|c| !c.deed.crime());
+    if !due || now < p.rounds.look_at || p.level.stars() > 0 || busy || p.stops.halted().is_some() {
         return;
     }
     p.rounds.look_at = now + 1.0;
@@ -202,7 +204,7 @@ pub fn rounds(
             let fits = |c: &&CarSeen| {
                 let (far, off) = near(c.plan.at);
                 let further = Plan { at: c.plan.at + ahead(c.plan.yaw) * 10.0, ..c.plan };
-                (8.0..35.0).contains(&far)
+                (8.0..45.0).contains(&far)
                     && off < 2.0
                     && c.keeper == Keeper::Civilian
                     && ahead(c.plan.yaw).dot(nose) > 0.9
@@ -227,7 +229,7 @@ pub fn rounds(
             };
             p.folk.iter().find(fits)
         };
-        let Some(found) = found.copied() else { continue };
+        let Some(found) = found.copied().filter(|f| p.cases.iter().all(|c| c.who != f.who)) else { continue };
         info!("{now:.1} a patrol at {at:.0} speaks to somebody at {:.0}: {deed:?}", flat(found.at));
         p.cases.push(super::Case::new(found.who, deed, true, found.at, now));
         p.rounds.next = Some(now + f64::from(p.rounds.dice.between(ROUND.0, ROUND.1)));
@@ -784,7 +786,7 @@ pub fn step(
             }
         }
         moves(&mut commands, p, &g, &mut plans, &units, &mut cops, &mut people, &mut release, c, deed, who, (spot, yaw), seated);
-        told.0.push(InHand { who, by: c.contact, stage: c.stage });
+        told.0.push(InHand { who, deed, by: c.contact, stage: c.stage });
         p.cases.push(case);
     }
 }

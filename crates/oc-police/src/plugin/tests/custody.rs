@@ -147,6 +147,20 @@ fn somebody_who_crossed_at_red_gets_a_word_or_a_slip_and_walks_on() {
 }
 
 #[test]
+fn a_patrol_makes_its_checks_while_a_criminal_is_at_large_far_away() {
+    let (mut g, _) = patrol(Answer::Complies, Outcome::Warning, Some(Deed::Small));
+    let who = Game::put(&mut g.app, Role::Civilian, Vec3::new(14.0, 0.0, -92.0), 0.0);
+    let at = Vec3::new(0.0, 0.0, -600.0);
+    let robber = Game::put(&mut g.app, Role::Criminal, at, 0.0);
+    g.run(0.1);
+    let since = now(&g);
+    g.police().cases.push(Case::new(robber, Deed::Robbery, false, at, since));
+    Seen::default().until(&mut g, who, Some(Stage::Order), 40.0);
+    assert_eq!(g.app.world().resource::<Cases>().0[0].deed, Deed::Small);
+    assert!(g.police().cases.iter().any(|c| c.who == robber));
+}
+
+#[test]
 fn a_driver_is_talked_to_at_the_window_and_drives_on() {
     let (mut g, _) = patrol(Answer::Complies, Outcome::Fine, Some(Deed::Driving));
     let car = g.app.world_mut().spawn_empty().id();

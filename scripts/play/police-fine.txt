@@ -13,6 +13,7 @@ wait 4
 case put small fine argues 110
 case upto 6
 case until talk 40
+case look 0.8
 shot police-fine-1-talk
 case until write 20
 case look 2
