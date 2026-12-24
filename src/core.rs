@@ -1244,11 +1244,10 @@ mod tests {
     /// both sides, before it and behind it. Returns what went wrong.
     fn steal_all(whose: Whose) -> Vec<String> {
         let models = whole_fleet();
-        let mut app = plain_with(vec![], models.clone());
-        let me = me(&app);
         let mut wrong = Vec::new();
-        let mut x = 0.0;
         for model in models.iter() {
+            let mut app = plain_with(vec![], models.clone());
+            let me = me(&app);
             let half = model.half();
             let near = RADIUS + 0.2;
             let door = doors::seat_place(model, 0).z;
@@ -1263,7 +1262,8 @@ mod tests {
                 ("behind it", 0.0, -half.y - near),
             ];
             for (n, (spot, left, ahead)) in spots.into_iter().enumerate() {
-                x += 150.0;
+                // Far from each other, and all on the ground, which ends some 600 m out.
+                let x = 120.0 * (n as f32 - 3.5);
                 keys(&mut app, &[], Vec2::ZERO);
                 let entity = app.world_mut().spawn_empty().id();
                 let (Whose { owner, keeper, motion, driven, dead }, at) = (whose, Vec3::new(x, 0.0, 0.0));
@@ -1291,7 +1291,8 @@ mod tests {
                     run(&mut app, 0.2);
                 }
                 let (prompt, line) = (app.world().resource::<Prompt>().line(), format!("F  STEAL THE {}", model.name.to_uppercase()));
-                if !prompt.contains(&line) && !(prompt.starts_with("E  ") && prompt.contains("F  STEAL")) {
+                // Short when there is a line for E too, as for riding along.
+                if !prompt.contains(&line) && !(prompt.contains("E  ") && prompt.contains("F  STEAL")) {
                     fails(format!("the line is {prompt:?}"));
                     continue;
                 }
