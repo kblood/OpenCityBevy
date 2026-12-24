@@ -715,3 +715,37 @@ fn the_depot_has_its_buses_and_somebody_to_ask() {
     (0..2).for_each(|_| _ = g.tick(false));
     assert!(g.duty().clerk.is_none());
 }
+
+#[test]
+fn the_same_bus_has_another_full_fare_box_after_four_minutes() {
+    let stop = &LINES[0].stops[1];
+    let at = stop.shelter + stop.way * 3.0 - crate::right(crate::yaw_of(stop.way)) * 1.5;
+    let mut g = Game::new(Vec3::new(at.x, 0.16, at.y), Vec3::Z);
+    g.until("E  RIDE LINE 10 LAKE ROAD", 240);
+    let office = g.app.world().resource::<Office>();
+    let bus = office
+        .fleet
+        .iter()
+        .filter(|c| c.run.line == 0 && c.run.halted(&office.routes[0]) == Some(1))
+        .find_map(|c| c.real.as_ref())
+        .unwrap()
+        .car;
+    let body = g.get::<Body>(bus);
+    let target = from_frame(body.at, body.yaw, crate::bus::TO_DRIVER) + Vec3::Y * 1.2;
+    let eye = target + Vec3::X * 2.0;
+    g.app.insert_resource(View { eye, forward: Vec3::NEG_X });
+    g.app.insert_resource(Held { aiming: true, weapon: "pistol".into(), ..default() });
+    g.app.world_mut().get_mut::<Body>(g.me).unwrap().at = eye.with_y(0.16);
+    let at = g.app.world().resource::<Clock>().seconds;
+    assert!(g.tick(true).contains("DEMAND THE FARE BOX"));
+    let [first] = g.paid[..] else { panic!("fare box did not pay") };
+    assert!(first > 0);
+
+    // The driver is still at the stop in the test, with the time advanced independently of motion.
+    g.app.world_mut().resource_mut::<Clock>().seconds = at + 239.0;
+    assert!(!g.tick(true).contains("DEMAND THE FARE BOX"));
+    assert_eq!(g.paid, [first]);
+    g.app.world_mut().resource_mut::<Clock>().seconds = at + 240.0;
+    assert!(g.tick(true).contains("DEMAND THE FARE BOX"));
+    assert_eq!(g.paid, [first, first]);
+}

@@ -18,6 +18,7 @@ const PATIENT: f32 = 14.0;
 const AT_SHELTER: f32 = 5.5;
 /// Out of service for so long after a theft or a wreck.
 const REPLACED: f64 = 120.0;
+const FARE_BOX_REFILL: f64 = 240.0;
 
 /// Drives the far buses, gives the near ones a body and takes it away again, and notices when one is not ours any more.
 pub(super) fn dispatch(
@@ -33,6 +34,9 @@ pub(super) fn dispatch(
     let mut bodies = office.fleet.iter().filter(|c| c.real.is_some()).count();
     let p = &mut *office;
     for (n, coach) in p.fleet.iter_mut().enumerate() {
+        if coach.empty && now >= coach.refill_at {
+            coach.empty = false;
+        }
         let route = &p.routes[coach.run.line];
         let Some(real) = &mut coach.real else {
             if now < coach.away || coach.off {
@@ -329,6 +333,7 @@ pub(super) fn tickets(
                 if press(&mut prompt, 25, "E  DEMAND THE FARE BOX", tap) {
                     real.robbed = now + 9.0;
                     coach.empty = true;
+                    coach.refill_at = now + FARE_BOX_REFILL;
                     // The driver's hands are not at the wheel.
                     run.stands = run.stands.max(9.0);
                     let at = body.at;
