@@ -1127,7 +1127,7 @@ fn a_page_opens_at_the_first_row_that_can_be_chosen() {
 }
 
 #[test]
-fn the_quality_row_has_auto_first_and_says_what_it_came_to() {
+fn automatic_quality_shows_the_active_tier_and_preserves_it_when_selected() {
     let (mut settings, mut bindings) = (Settings { quality: 0, ..Default::default() }, Bindings::default());
     let mut desk = Desk { settings: &mut settings, bindings: &mut bindings, saves: &[], no_save: "" };
     let mut pages = Pages::default();
@@ -1136,7 +1136,7 @@ fn the_quality_row_has_auto_first_and_says_what_it_came_to() {
     let row = pages.sheet(&desk).unwrap().rows.iter().position(|r| r.text == "Quality").unwrap();
     pages.point(row, None);
     let shows = |pages: &Pages, desk: &Desk| pages.sheet(desk).unwrap().rows[row].right.clone();
-    assert_eq!(shows(&pages, &desk), "Auto: Low", "what the game has come to");
+    assert_eq!(shows(&pages, &desk), "Automatic (Low)", "what the game has come to");
     assert_eq!(pages.press(Nav::Less, &mut desk), None, "nothing comes before it");
     let mut seen = vec![];
     for nav in [Nav::More, Nav::More, Nav::More, Nav::Accept] {
@@ -1144,7 +1144,7 @@ fn the_quality_row_has_auto_first_and_says_what_it_came_to() {
         seen.push((shows(&pages, &desk), desk.settings.auto, desk.settings.quality));
     }
     let is = |text: &str, auto, quality| (text.to_string(), auto, quality);
-    assert_eq!(seen, [is("Low", false, 0), is("Middle", false, 1), is("High", false, 2), is("Auto: Middle", true, 1)]);
+    assert_eq!(seen, [is("Low", false, 0), is("Middle", false, 1), is("High", false, 2), is("Automatic (High)", true, 2)]);
 }
 
 #[test]
