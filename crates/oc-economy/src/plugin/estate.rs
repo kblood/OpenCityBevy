@@ -119,7 +119,7 @@ pub(super) fn days(
         return;
     }
     // Nobody robs the owner of the tower, and nobody disturbs him in a mission.
-    if end.0 == End::Signed || disk.on_mission {
+    if end.0 == End::Signed || disk.on_mission.is_some() {
         return;
     }
     let raided = |b: &estate::Business| {

@@ -202,6 +202,21 @@ fn every_mission_can_be_won() {
 
 /// The police helicopter is faster than the jet ski and the seaplane: whoever does not lose it holds out, and Stroud sends it home.
 #[test]
+fn the_regatta_keeps_the_yacht_until_the_last_conversation_aboard_is_over() {
+    let m = missions().remove("the-regatta").expect("the mission");
+    let talk =
+        m.goals.iter().position(|g| matches!(&g.what, What::Talk { with, .. } if with.first().is_some_and(|p| p == "mara"))).unwrap();
+    for way in [WAYS[0], WAYS[4]] {
+        let mut world = World::new(&m, way);
+        world.play_to(talk);
+        assert_eq!(world.run.goal, talk);
+        assert!(world.run.needs_car("yacht"), "the checkpoint must restore Mara and the yacht she sits in");
+        world.play_to(talk + 1);
+        assert!(!world.run.needs_car("yacht"), "the passengers have finished their scene");
+    }
+}
+
+#[test]
 fn nobody_has_to_outrun_the_helicopter_after_the_regatta() {
     let m = missions().remove("the-regatta").expect("the mission");
     let flight = m.goals.iter().position(|g| matches!(g.what, What::LoseWanted { .. })).expect("the flight");

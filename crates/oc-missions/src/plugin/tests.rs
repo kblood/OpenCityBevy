@@ -684,6 +684,17 @@ fn a_call_covers_no_hint_and_fades_into_a_message() {
 }
 
 #[test]
+fn clicking_a_phone_row_opens_that_page() {
+    let mut game = Game::new();
+    game.press(&[Action::Phone]);
+    let row = game.res::<Menu>().rows.iter().position(|row| row.text == "Messages").unwrap();
+    assert_ne!(row, game.res::<Menu>().chosen);
+    game.app.world_mut().resource_mut::<Menu>().chosen = row;
+    game.press(&[Action::Accept]);
+    assert_eq!(game.res::<Menu>().title, "Messages");
+}
+
+#[test]
 fn a_cab_comes_drives_and_is_paid() {
     let mut game = Game::new();
     let hero = game.hero;

@@ -103,15 +103,13 @@ pub fn book(
     slots: Res<Slots>,
     mut book: ResMut<SaveBook>,
     mut saving: MessageReader<Saving>,
-    mut started: MessageReader<MissionStarted>,
-    mut ended: MessageReader<MissionEnded>,
-    mut restored: MessageReader<Restored>,
     (pressed, wanted, film): (Res<Pressed>, Res<Wanted>, Res<Film>),
+    step: Res<oc_missions::wants::Step>,
     dead: Query<(), (With<Player>, With<Dead>)>,
-    // Frames until the files are read, whether the game was paused, and whether a mission runs.
-    mut state: Local<(Option<u8>, bool, bool)>,
+    // Frames until the files are read, and whether the game was paused.
+    mut state: Local<(Option<u8>, bool)>,
 ) {
-    let (wait, was_paused, on_mission) = &mut *state;
+    let (wait, was_paused) = &mut *state;
     let paused = pressed.focus == Focus::Paused;
     if book.is_added() || (paused && !*was_paused) {
         *wait = Some(0);
@@ -121,14 +119,8 @@ pub fn book(
         // The file goes to the disk one frame after the parts.
         *wait = Some(2);
     }
-    if started.read().count() > 0 {
-        *on_mission = true;
-    }
-    if ended.read().count() + restored.read().count() > 0 {
-        *on_mission = false;
-    }
     // Over a sequence the choice of slots would have no room: it would wait unseen until the sequence is over.
-    let refuse = save_refusal(!dead.is_empty() || film.on, wanted.stars, *on_mission).unwrap_or("");
+    let refuse = save_refusal(!dead.is_empty() || film.on, wanted.stars, !step.mission.is_empty()).unwrap_or("");
     if book.refuse != refuse {
         book.refuse = refuse.into();
     }
@@ -174,7 +166,7 @@ mod tests {
         let nowhere = std::env::temp_dir().join(format!("opencity-no-saves-{}", std::process::id()));
         app.insert_resource(Slots(Store::new(nowhere))).init_resource::<SaveBook>().init_resource::<Film>();
         app.init_resource::<Pressed>().init_resource::<Wanted>().add_systems(Update, book);
-        app.add_message::<Saving>().add_message::<Restored>().add_message::<MissionStarted>().add_message::<MissionEnded>();
+        app.add_message::<Saving>().init_resource::<oc_missions::wants::Step>();
         for on in [false, true, false] {
             app.world_mut().resource_mut::<Film>().on = on;
             app.update();

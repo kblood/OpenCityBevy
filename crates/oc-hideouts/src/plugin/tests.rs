@@ -693,6 +693,32 @@ fn both_places_of_the_story_take_reservations_things_and_alarms() {
 }
 
 #[test]
+fn loading_releases_a_hideout_and_removes_the_old_missions_object() {
+    let (i, l) = site("sawgrass-tower");
+    let mut game = Game::new(l.at + Vec3::X * 300.0);
+    let reserve = |by: &str| Reserve { by: by.into(), hideout: l.id.into(), fresh: false };
+    game.send(reserve("the-ledger"));
+    game.run(DT);
+    game.send(PlaceThing {
+        by: "the-ledger".into(),
+        hideout: l.id.into(),
+        key: "thing".into(),
+        name: "the Ledger".into(),
+        spot: Spot::Heart,
+    });
+    game.run(DT);
+    assert_eq!(game.gangs().sites[i].things.len(), 1);
+
+    game.send(Restored);
+    game.run(DT);
+    assert!(game.gangs().sites[i].things.is_empty());
+    assert!(game.hideout(i).reserved_by.is_empty());
+    game.send(reserve("fine-print"));
+    game.run(DT);
+    assert_eq!(game.hideout(i).reserved_by, "fine-print");
+}
+
+#[test]
 fn a_place_of_his_own_is_no_enemy_on_the_map_or_in_their_eyes() {
     let (i, l) = site("sawgrass-tower");
     let dot = |game: &Game| game.app.world().resource::<Blips>().0.contains_key("hideouts/sawgrass-tower");

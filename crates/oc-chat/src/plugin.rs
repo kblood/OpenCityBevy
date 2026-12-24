@@ -154,6 +154,7 @@ fn talking(
         return;
     }
     let count = open.ways.as_ref().map_or(Ask::ALL.len(), |w| w.len() + 1);
+    open.chosen = menu.chosen.min(count - 1);
     let step = pressed.now(Action::Down) as usize + (count - 1) * pressed.now(Action::Up) as usize;
     if step > 0 {
         open.chosen = (open.chosen + step) % count;
@@ -285,6 +286,17 @@ mod tests {
         assert_eq!(app.world().resource::<Pressed>().focus, Focus::Game, "the player has the keys again");
         let bids: Vec<Bid> = app.world_mut().resource_mut::<Messages<Bid>>().drain().collect();
         assert_eq!(bids, [Bid { who, order: Order::Flee }]);
+    }
+
+    #[test]
+    fn clicking_goodbye_ends_the_conversation() {
+        let (mut app, who) = talks();
+        app.world_mut().resource_mut::<Menu>().chosen = Ask::ALL.len() - 1;
+        press(&mut app, &[Action::Accept]);
+        assert!(app.world().resource::<Menu>().owner.is_empty());
+        assert_eq!(app.world().resource::<Pressed>().focus, Focus::Game);
+        let bids: Vec<Bid> = app.world_mut().resource_mut::<Messages<Bid>>().drain().collect();
+        assert_eq!(bids, [Bid { who, order: Order::Leave }]);
     }
 
     #[test]

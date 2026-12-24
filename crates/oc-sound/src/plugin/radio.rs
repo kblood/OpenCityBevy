@@ -88,11 +88,21 @@ pub(super) fn play(
     mut shown: ResMut<RadioNow>,
     mut notices: MessageWriter<Notice>,
     mut says: MessageWriter<Say>,
-    mut told: MessageReader<RadioNews>,
+    (mut told, mut restored): (MessageReader<RadioNews>, MessageReader<Restored>),
     mut set: Local<Receiver>,
 ) {
     let (studio, set) = (&mut *studio, &mut *set);
-    told.read().for_each(|n| set.news.add(n.clone()));
+    if restored.read().count() > 0 {
+        // The stories waiting to be told belong to the game that was just left.
+        told.clear();
+        gossip.0 = Gossip::default();
+        set.news = News::default();
+        set.memory = Memory::default();
+        set.breaks.clear();
+        (set.said, set.voice) = (None, None);
+    } else {
+        told.read().for_each(|n| set.news.add(n.clone()));
+    }
     if set.stations.is_empty() {
         set.stations = radio::stations();
     }

@@ -99,6 +99,15 @@ impl Dialog {
         self.index
     }
 
+    /// Points at a row with the mouse. Any confirmation was for the previous row.
+    pub fn point(&mut self, index: usize) {
+        if index < self.rows.len() && index != self.index {
+            self.index = index;
+            self.confirming = false;
+            self.message.clear();
+        }
+    }
+
     pub fn step(&mut self, by: i32) -> Answer {
         if by == 0 {
             return Answer::Nothing;

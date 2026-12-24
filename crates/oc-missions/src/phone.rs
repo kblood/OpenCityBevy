@@ -432,6 +432,7 @@ pub struct Phone {
     pub said: Vec<(String, String)>,
     /// The pages that are open, each with the id of its chosen row.
     pages: Vec<(Page, String)>,
+    shown: usize,
     question: Option<(String, Order)>,
     refused: String,
     rang: Vec<String>,
@@ -587,6 +588,20 @@ impl Phone {
         self.choose(text);
     }
 
+    /// Points at a row of the current screen with the mouse.
+    pub fn point_row(&mut self, n: usize, facts: &Facts) {
+        if n == self.shown {
+            return;
+        }
+        if let Some((page, _)) = self.pages.last()
+            && let Some(row) = facts.rows(page, &self.inbox).get(n)
+        {
+            self.choose(&row.id);
+            self.question = None;
+            self.refused.clear();
+        }
+    }
+
     fn choose(&mut self, id: &str) {
         if let Some(page) = self.pages.last_mut() {
             page.1 = id.into();
@@ -597,6 +612,7 @@ impl Phone {
         let Some((page, id)) = self.pages.last().cloned() else { return Screen::default() };
         let rows = facts.rows(&page, &self.inbox);
         let chosen = Self::row(&rows, &id);
+        self.shown = chosen;
         // A question about something that is no longer possible is not asked any more.
         if self.question.is_some() && rows.get(chosen).is_none_or(|r| r.ask.is_none() || r.why.is_some()) {
             self.question = None;

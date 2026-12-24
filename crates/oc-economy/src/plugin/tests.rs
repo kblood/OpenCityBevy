@@ -359,6 +359,59 @@ fn a_bought_car_is_kept_saved_and_loaded() {
 }
 
 #[test]
+fn a_story_handoff_keeps_saves_locked_until_the_second_mission_ends() {
+    let mut g = Game::new("handoff", Vec2::ZERO);
+    let start = |id: &str| MissionStarted { id: id.into() };
+    let win = |id: &str| MissionEnded { id: id.into(), won: true };
+    g.app.world_mut().write_message(start("the-ledger"));
+    g.run(0.1);
+    g.app.world_mut().write_message(win("the-ledger"));
+    g.app.world_mut().write_message(start("fine-print"));
+    g.run(0.2);
+    g.app.world_mut().write_message(wants::SaveSlot { slot: 2, load: false });
+    g.run(0.2);
+    assert!(g.heard("Can't save during a mission"));
+    let store = Store::new(&g._folder.0);
+    assert!(store.read(0).is_err());
+    assert!(store.read(2).is_err());
+
+    g.app.world_mut().write_message(win("fine-print"));
+    g.app.world_mut().write_message(wants::SaveSlot { slot: 2, load: false });
+    g.run(0.3);
+    assert_eq!(store.read(2).unwrap().missions, ["fine-print", "the-ledger"]);
+}
+
+#[test]
+fn clicking_a_save_slot_saves_to_the_selected_slot() {
+    let mut g = Game::new("clicked-slot", Vec2::ZERO);
+    let open = |g: &mut Game| {
+        g.res_mut::<Pressed>().focus = Focus::Paused;
+        g.app.world_mut().write_message(SaveRequest { load: false });
+        g.run(0.1);
+        assert_eq!(g.res::<Menu>().title, "Save game");
+    };
+    let click = |g: &mut Game, selected| {
+        g.res_mut::<Menu>().chosen = selected;
+        g.press(&[Action::Accept]);
+    };
+    open(&mut g);
+    click(&mut g, 1);
+    g.run(0.3);
+    let store = Store::new(&g._folder.0);
+    assert!(matches!(store.read(1), Err(crate::save::Bad::Missing)));
+    assert_eq!(store.read(2).unwrap().cash, 350);
+
+    g.res_mut::<Wallet>().cash = 7;
+    open(&mut g);
+    click(&mut g, 1);
+    assert!(g.res::<Menu>().note.contains("Press again"));
+    click(&mut g, 2);
+    g.run(0.3);
+    assert_eq!(store.read(2).unwrap().cash, 350);
+    assert_eq!(store.read(3).unwrap().cash, 7);
+}
+
+#[test]
 fn a_car_he_was_given_waits_where_he_left_it() {
     let mut g = Game::new("given", Vec2::ZERO);
     let car = g.stranger("skarv_gt", Vec2::new(4.0, 0.0));

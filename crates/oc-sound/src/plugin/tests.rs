@@ -50,7 +50,7 @@ impl Game {
         app.add_plugins(MinimalPlugins).insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(20)));
         app.add_message::<PlaySound>().add_message::<Effect>().add_message::<Struck>().add_message::<Fired>();
         app.add_message::<Alarm>().add_message::<Pay>().add_message::<Notice>().add_message::<Say>();
-        app.add_message::<MissionStarted>().add_message::<MissionEnded>().add_message::<Setback>();
+        app.add_message::<MissionStarted>().add_message::<MissionEnded>().add_message::<Setback>().add_message::<Restored>();
         app.add_message::<GotIn>().add_message::<GotOut>().add_message::<Crash>();
         app.add_message::<Hurt>().add_message::<Died>().add_message::<Crime>();
         app.init_resource::<Pressed>().init_resource::<Held>().init_resource::<Menu>().init_resource::<Wanted>();
@@ -240,6 +240,21 @@ fn news_wait_for_all_lines_of_a_mission() {
     }
     assert!(!game.hear(600).contains("jingle"), "the second line is shown until 12 s");
     assert!(game.hear(150).contains("jingle"));
+}
+
+#[test]
+fn a_loaded_game_does_not_broadcast_news_from_the_previous_game() {
+    let mut game = Game::new();
+    let (me, car) = (game.player(), game.car("mote_hatch", Vec3::X * -2.0));
+    let news = |text: &str| RadioNews { station: "low-tide".into(), text: text.into() };
+    game.tell(news("The old story ended."));
+    game.hear(2);
+    game.tell(Restored);
+    game.hear(2);
+    game.tell(news("News of this game."));
+    game.enter(me, car);
+    assert!(game.hear(350).contains("jingle"));
+    assert_eq!(game.0.world().resource::<Said>().0, ["News of this game."]);
 }
 
 #[test]
