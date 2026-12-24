@@ -306,12 +306,11 @@ impl City {
             return Err(format!("{}: schema {}, expected {SCHEMA}", dir.display(), layout.schema));
         }
         let graph: Graph = json(&dir.join("graph.json"))?;
-        // Files are independent, so a few threads share them: no more than run at once, for each holds a whole file.
-        let readers = std::thread::available_parallelism().map_or(6, |n| n.get().min(6));
+        // Files are independent, so a few threads share them.
         let keys: Vec<&str> = layout.tiles.iter().map(|t| t.key.as_str()).collect();
         let tiles = thread::scope(|scope| {
             let workers: Vec<_> = keys
-                .chunks(keys.len().div_ceil(readers).max(1))
+                .chunks(keys.len().div_ceil(6).max(1))
                 .map(|part| scope.spawn(move || part.iter().map(|key| read_tile(dir, key)).collect::<Vec<_>>()))
                 .collect();
             workers.into_iter().flat_map(|w| w.join().expect("a tile reader panicked")).collect::<Result<Vec<_>, _>>()
