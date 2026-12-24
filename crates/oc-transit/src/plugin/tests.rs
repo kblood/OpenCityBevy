@@ -301,6 +301,21 @@ fn the_ferry_carries_the_player_to_the_next_landing() {
     g.until("NO FERRY FOR NOW", 1);
 }
 
+/// There the water once answered the key itself, and the ferry left it alone.
+#[test]
+fn the_ferry_is_boarded_from_close_to_its_hull_too() {
+    let mut g = Game::new(LANDINGS[0].deck(), Vec3::NEG_X);
+    g.until("E  FERRY TO HARBOR PIER - $4", 300);
+    let boat = g.app.world().resource::<Office>().ferry.boat.unwrap().car;
+    let side = g.get::<Body>(boat).at.x - 1.7;
+    let me = g.me;
+    g.app.world_mut().get_mut::<Body>(me).unwrap().at.x = side - 0.6;
+    assert!(g.tick(false).contains("E  FERRY TO HARBOR PIER"));
+    g.tick(true);
+    g.tick(false);
+    assert!(g.has::<Seated>() && g.paid == [-4], "{:?}", g.paid);
+}
+
 #[test]
 fn no_ferry_is_announced_that_has_no_body() {
     // They stand on the stage and look at the berth, or along the coast, while by the timetable it lies there or is about to.
@@ -481,6 +496,13 @@ fn a_press_is_for_what_is_shown() {
     let mut prompt = Prompt::default();
     prompt.offer(5, "E  SHOP");
     assert!(!press(&mut prompt, 21, "E  RIDE", false) && press(&mut prompt, 21, "E  RIDE", true));
+    // As core has it, the frame before counts: the call was still shown when the key came.
+    prompt.offer(60, "E  STOP CALL");
+    prompt.begin();
+    assert!(!press(&mut prompt, 21, "E  RIDE", true) && prompt.text == "E  RIDE");
+    prompt.begin();
+    prompt.offer(60, "E  STOP CALL");
+    assert!(press(&mut prompt, 21, "E  RIDE", true));
 }
 
 #[test]

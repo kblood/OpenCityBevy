@@ -421,6 +421,8 @@ pub struct Mind {
     /// was held up before.
     pub ready_at: f64,
     pub loot: i64,
+    /// How much of that was the player's.
+    pub from_player: i64,
     pub hot_until: f64,
     pub robbed: bool,
     /// Has done the one thing that starts what they are doing: pressed the button, sat down.
@@ -501,6 +503,7 @@ impl Mind {
             used_to: None,
             ready_at: now + f64::from(luck.between(8.0, 30.0)),
             loot: 0,
+            from_player: 0,
             hot_until: 0.0,
             robbed: false,
             told: false,
@@ -1450,6 +1453,7 @@ impl Mind {
         if held > 4.0 && player.cash > 0 {
             let amount = (self.luck.between(30.0, 120.0) as i64).min(player.cash);
             self.loot += amount;
+            self.from_player += amount;
             c.deeds.push(Deed::Takes { from: whom, amount });
             c.deeds.push(Deed::Says { who: self.id, line: Speech::Thanks });
             self.flee(player.at, c.streets, now);

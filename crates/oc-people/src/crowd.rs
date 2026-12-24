@@ -498,7 +498,7 @@ impl Crowd {
             false => purse(m, streets),
         };
         let (at, amount) = (m.at, m.loot + own);
-        (m.loot, m.robbed) = (0, true);
+        (m.loot, m.from_player, m.robbed) = (0, 0, true);
         if by_player && amount > 0 {
             self.deeds.push(Deed::Drops { at, amount });
         }

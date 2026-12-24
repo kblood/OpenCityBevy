@@ -1,7 +1,7 @@
 //! A police car does not stay in a junction. It stands there only while its officers have the suspect right there; else somebody drives
 //! it on to the kerb of a street that leaves it, or it is put there while nobody looks.
 
-use super::{Duty, Police, Unit, units, vacant};
+use super::{Case, Duty, Police, Unit, units, vacant};
 use crate::{
     Plan, flat, force, park,
     roads::{Path, Roads},
@@ -69,8 +69,9 @@ impl Stand {
 pub fn fights(p: &Police, duty: Duty, at: Vec2, reach: f32, now: f64) -> bool {
     match duty {
         Duty::Case(who) => {
-            let case = p.cases.iter().find(|c| c.who == who && (now - c.seen_at < 1.0 || c.cuffs.is_some()));
-            case.is_some_and(|c| flat(c.at).distance(at) < reach)
+            // Somebody who is only talked to, or walks along in handcuffs, leaves time to move the car.
+            let hot = |c: &&Case| c.course.as_ref().map_or(c.deed.crime() && now - c.seen_at < 1.0, |k| k.stage.hot());
+            p.cases.iter().find(|c| c.who == who).filter(hot).is_some_and(|c| flat(c.at).distance(at) < reach)
         }
         Duty::Respond | Duty::Stop | Duty::Leave => {
             let known = p.level.identified() || duty == Duty::Stop || p.arrest.is_some() || p.busted.is_some();

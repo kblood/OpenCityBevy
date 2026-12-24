@@ -123,6 +123,35 @@ fn lamps_go_round_the_corner_without_a_notch() {
     }
 }
 
+/// The wall behind a cab looks back like the rear end, and wore its tail lamps; the front of a load box wore head lamps and a grille.
+#[test]
+fn no_wall_in_the_middle_of_a_body_wears_lamps() {
+    const GRID: usize = 12;
+    for (id, _) in BODIES {
+        // One has lamps on a bar over its roof, the other in its cabin.
+        if ["tarn_offroad", "city_bus"].contains(&id) {
+            continue;
+        }
+        let model = Model::read(&file(id, "json")).unwrap();
+        let skin = crate::look::read_skin(&file(id, "png")).unwrap();
+        let mut deep = [0.0f32; 2];
+        for f in model.vertices.as_chunks::<3>().0 {
+            for (a, b) in (0..GRID).flat_map(|a| (0..GRID - a).map(move |b| (a, b))) {
+                let (a, b) = ((a as f32 + 0.33) / GRID as f32, (b as f32 + 0.33) / GRID as f32);
+                let mix = |k: usize| f[0][k] * a + f[1][k] * b + f[2][k] * (1.0 - a - b);
+                // A corner may lie right on the edge of the skin.
+                let place = |k: usize| ((mix(k) * 128.0) as usize).min(127);
+                match crate::look::skin_code(skin[(place(7) * 128 + place(6)) * 4 + 3]) {
+                    64 => deep[0] = deep[0].max(model.z[1] - mix(2)),
+                    32 => deep[1] = deep[1].max(mix(2) - model.z[0]),
+                    _ => {}
+                }
+            }
+        }
+        assert!(deep.iter().all(|d| *d < 0.6), "{id}: head and tail lamps up to {deep:?} m from their end");
+    }
+}
+
 /// Between a tyre and the body over it one looks at the inside of the arch, and not into a hole: 53 and 54 % of the ring round the tyres
 /// of the fire engine and the tow truck were open. The body of the Dray ends above its wheels, and the wings of the Skarv are low.
 #[test]

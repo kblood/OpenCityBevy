@@ -3,7 +3,7 @@ import { ROUND, area, away, borders, hull, patches, rounded, settled, spread, st
 import { REGION } from './skin.mjs';
 
 export const CLASS = { paint: [232, 232, 232, 128], line: [162, 162, 162, 128], skin: [214, 216, 212, 255], glass: [42, 54, 70, 255], trim: [30, 31, 35, 255], metal: [150, 154, 158, 255],
-  head: [246, 240, 214, 64], tail: [186, 26, 24, 32], amber: [226, 132, 34, 255], plate: [222, 222, 210, 255] };
+  head: [246, 240, 214, 64], tail: [186, 26, 24, 32], amber: [226, 132, 34, 255], plate: [222, 222, 210, 255], red: [176, 38, 32, 255] };
 /** The parts of the originals that open or come off: a shut line runs round each. */
 const PART = /^(Door_[FR][LR]|Hood|Hatch|Trunk|Tailgate|Bumper_(Front|Rear))$/;
 /** What has a shape of its own and lies on the rest. */
@@ -29,9 +29,8 @@ function ring(patch, w, h) {
 }
 
 /** `hit` is the picture, `k` of its places to a texel, with { cls, path } in each or null where nothing of the hull is. */
-export function drawView(skin, name, hit, w, h, k, boxy) {
+export function drawView(skin, name, hit, w, h, k) {
   const region = REGION[name], across = { front: 'x', back: 'x', top: 'y' }[name], small = p => p.map(([x, y]) => [x / k, y / k]);
-  const blunt = boxy ? 1 : k;
   let cells = hit.map(t => (t ? labelOf(t) : null)), keep = true;
   if (across) [cells, keep] = evened(cells, w, h, across);
   // What nobody sees continues what is beside it, or an outline would turn at the end of what is seen.
@@ -46,7 +45,7 @@ export function drawView(skin, name, hit, w, h, k, boxy) {
   const pane = spread(own, w, h, Infinity, i => glazed[i]);
   glazed.forEach((is, i) => { if (is) under[i] = null; });
   for (let n = 0; n < count; n++) {
-    const round = ring(rounded([...pane.keys()].filter(i => pane[i] === n), w, h, blunt), w, h);
+    const round = ring(rounded([...pane.keys()].filter(i => pane[i] === n), w, h, k), w, h);
     if (round.length) panes.push(small(straight(round, 1.1 * k)));
   }
   const near = spread(cells, w, h, k), around = p => p.reduce((sum, a, i) => { const b = p[(i + 1) % p.length]; return sum + Math.hypot(b[0] - a[0], b[1] - a[1]); }, 0);
@@ -62,7 +61,7 @@ export function drawView(skin, name, hit, w, h, k, boxy) {
   // The rest are tiles without gaps: the parts of the body, and what is black or bright on it.
   const seen = cells.map(c => c !== null), crumbs = spread(under, w, h);
   patches(w, h, i => crumbs[i], patch => { if (!(crumbs[patch[0]] === 'trim' && patch.some(post)) && patch.filter(i => seen[i]).length < (classOf(crumbs[patch[0]]) === 'paint' ? 20 : 8) * k * k) for (const i of patch) under[i] = null; });
-  const tiles = settled(spread(under, w, h), w, h, boxy ? 1 : 2), lines = borders(tiles, w, h).map(l => ({ of: l.of, points: small(straight(l.points, (l.of.every(c => classOf(c) === 'paint') ? 1.2 : 0.7) * k)) }));
+  const tiles = settled(spread(under, w, h), w, h, 2), lines = borders(tiles, w, h).map(l => ({ of: l.of, points: small(straight(l.points, (l.of.every(c => classOf(c) === 'paint') ? 1.2 : 0.7) * k)) }));
   skin.polygon(region, [[0, 0], [region[2], 0], [region[2], region[3]], [0, region[3]]], CLASS.paint);
   for (const cls of new Set(tiles.map(classOf))) if (cls && cls !== 'paint') {
     skin.fill(region, lines.filter(l => (classOf(l.of[0]) === cls) !== (classOf(l.of[1]) === cls)).flatMap(l => l.points.slice(1).map((p, i) => [l.points[i], p])), CLASS[cls]);
@@ -138,11 +137,6 @@ const FINISH = {
     d.fill('side', [[116, 18], [128, 18], [128, 30], [116, 30]], CLASS.paint, [CLASS.head]);
     d.fill('back', [[18, 31], [46, 31], [46, 34], [18, 34]], CLASS.paint, [CLASS.trim]);
     d.fill('top', [[17, 0], [20, 0], [20, 42], [17, 42]], CLASS.paint, [CLASS.glass]);
-  },
-  tolvan_box: d => {
-    for (const y of [23, 25, 27, 29]) d.fill('front', [[16, y], [48, y], [48, y + 1], [16, y + 1]], CLASS.trim);
-    d.pair('back', [[0, 6], [4, 6], [4, 33], [0, 33]], CLASS.metal);
-    for (const [y, c] of [[7, 'tail'], [14, 'skin'], [21, 'tail'], [28, 'skin']]) d.pair('back', [[1, y], [4, y], [4, y + 4], [1, y + 4]], CLASS[c]);
   },
 };
 const SLAT = [58, 60, 64, 255];

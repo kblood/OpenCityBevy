@@ -1,7 +1,12 @@
 //! What this crate needs or offers that `oc-contract` does not have yet, and who answers it.
 
 use crate::shapes;
-pub use crate::{hide::House, likeness::Clothes, stops::Fault};
+pub use crate::{
+    course::{Answer, Deed, Outcome, Stage},
+    hide::House,
+    likeness::Clothes,
+    stops::Fault,
+};
 use bevy::prelude::*;
 use oc_contract::Crime;
 use std::collections::HashSet;
@@ -91,11 +96,57 @@ pub struct Cuffed {
 }
 
 /// A criminal was cuffed, for whoever wants to know (missions, HUD). This crate has already taken them over with `Release`: they
-/// stand in cuffs and are gone once nobody looks.
+/// are led to a police car and driven away, or run free if somebody sees to that. **Core** gives the player back what they stole.
 #[derive(Message, Clone, Copy, Debug)]
 pub struct Arrested {
     pub who: Entity,
     pub by: Entity,
+}
+
+/// The police let this person go in peace, with a word or a fine; the `Release` to the crowd comes in the same frame. **People answer**
+/// (their `StrollOn`, through core): they walk on instead of running away.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct WalkOn {
+    pub who: Entity,
+}
+
+/// A patrol talks to the driver of this car, which stays where it is for so long. Sent again every second. **Traffic answers** (its
+/// `WaitThere`, through core).
+#[derive(Message, Clone, Copy, Debug)]
+pub struct HoldCar {
+    pub car: Entity,
+    pub seconds: f32,
+}
+
+/// On an officer who leads somebody in handcuffs: a hand on the arm of the person to their left. **Core** hands it to the figures.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct Leads;
+
+/// On an officer who writes a slip. **Core** puts a pad into their hands.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct Writes;
+
+/// How the next cases go that the police have with anybody but the player, and whom a patrol speaks to as soon as it can
+/// ([`Deed::Small`] or [`Deed::Driving`]). Never in the game itself: **the play scripts** set it.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Rehearsal {
+    pub answer: Option<Answer>,
+    pub outcome: Option<Outcome>,
+    pub caught: Option<bool>,
+    pub check: Option<Deed>,
+}
+
+/// Whom officers have in hand at this moment, but for the player, and how far each case has come. Written here, for whoever wants to
+/// know; **the play scripts** wait for a stage of it.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct Cases(pub Vec<InHand>);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InHand {
+    pub who: Entity,
+    /// The officer who talks to them.
+    pub by: Entity,
+    pub deed: Deed,
+    pub stage: Stage,
 }
 
 /// The police have just learned of something the player did, by a call or from an officer: of the act that began then, by
@@ -246,7 +297,7 @@ pub struct Tactical;
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub struct Torch;
 
-/// On an officer who kneels beside another one. **Core** lets the figure crouch.
+/// On an officer who kneels beside somebody, and on a robber who has to go down on their knees. **Core** lets the figure crouch.
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub struct Kneels;
 

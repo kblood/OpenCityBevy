@@ -108,17 +108,20 @@ pub fn deals(
     if others || filmed {
         return;
     }
-    if let Some(mut prompt) = prompt {
-        match &p.arrest {
-            Some(a) if !p.surrender => {
-                let free = (a.struggle.free * 100.0).min(99.0);
-                prompt.offer(91, format!("PRESS E FAST TO BREAK FREE  {free:.0} %     R  OFFER ${price}"));
-            }
-            _ if p.surrender => prompt.offer(91, format!("R  OFFER ${price}")),
-            _ => prompt.offer(talk::OR_PAY, format!("E  GIVE UP     R  OFFER ${price}")),
+    let (rank, line) = match &p.arrest {
+        Some(a) if !p.surrender => {
+            let free = (a.struggle.free * 100.0).min(99.0);
+            (91, format!("PRESS E FAST TO BREAK FREE  {free:.0} %     R  OFFER ${price}"))
         }
-    }
-    if !playing.is_some_and(|k| k.now(Action::Reload)) {
+        _ if p.surrender => (91, format!("R  OFFER ${price}")),
+        _ => (talk::OR_PAY, format!("E  GIVE UP     R  OFFER ${price}")),
+    };
+    // It costs money, so only whoever has read it pays.
+    let told = prompt.is_none_or(|mut prompt| {
+        prompt.offer(rank, line.as_str());
+        prompt.read(&line)
+    });
+    if !told || !playing.is_some_and(|k| k.now(Action::Reload)) {
         return;
     }
     if deals::takes(p.dice.unit()) {

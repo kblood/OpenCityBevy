@@ -124,7 +124,7 @@ pub(super) fn staff(
 pub(super) fn stickups(
     mut staff: ResMut<Staff>,
     (clock, town, view, held, end): (Res<Clock>, Res<Town>, Res<View>, Res<Held>, Res<wants::StoryEnd>),
-    (pressed, mut prompt, mut wallet): (Res<Pressed>, ResMut<Prompt>, ResMut<Wallet>),
+    (mut pressed, mut prompt, mut wallet): (ResMut<Pressed>, ResMut<Prompt>, ResMut<Wallet>),
     player: Query<Hero, With<Player>>,
     mut keepers: Query<(&Body, &mut Act, &mut Walk, Has<Dead>), Without<Player>>,
     mut alarms: MessageReader<Alarm>,
@@ -158,12 +158,13 @@ pub(super) fn stickups(
         let till = shop.kind.till();
         let at_counter = distance < 3.5 && seated.is_none() && !down;
         let robbed = post.stickup.state == State::Robbed;
+        let mut grab = false;
         if at_counter && post.stickup.money_left() && (robbed || dead) {
             let text =
                 if dead { "E  EMPTY THE TILL".into() } else { format!("E  TAKE THE BAG · {:.0}%", post.stickup.progress(till) * 100.0) };
-            prompt.offer(counter::RANK + 2, text);
+            prompt.offer(counter::RANK + 2, text.as_str());
+            grab = pressed.takes(Action::Interact, &prompt, &text);
         }
-        let grab = at_counter && pressed.focus == Focus::Game && pressed.now(Action::Interact);
         let mind = seed(i, post.count);
         let crime = Crime { kind: CrimeKind::Robbery, by: me, victim: Some(keeper), at: body.at };
         let mut line = |text: &str| {

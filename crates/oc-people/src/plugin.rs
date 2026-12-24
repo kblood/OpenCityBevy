@@ -9,7 +9,7 @@ use crate::{
     temper::{Fright, hash},
     thief::{Prize, Thefts},
     trouble::{AIMED, ARMOUR, BLOCK, CLEARED, IMPACT, Trouble},
-    wants::{CallStopped, CrossingCall, DropCash, Masked, Meeting, StepAside, StrollOn, Treat, WalkLights, Witnessed},
+    wants::{CallStopped, CrossingCall, DropCash, Masked, Meeting, StepAside, StolenCash, StrollOn, Treat, WalkLights, Witnessed},
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_contract::*;
@@ -289,7 +289,7 @@ fn think(around: Around, mut people: ResMut<People>, mut meeting: ResMut<Meeting
         if let Some(prompt) = &mut out.prompt {
             prompt.offer(60, "E  STOP CALL");
         }
-        if keys.now(Action::Interact) {
+        if keys.now(Action::Interact) && out.prompt.as_ref().is_none_or(|p| p.read("E  STOP CALL")) {
             people.crowd.hush(&scene, streets, id);
         }
     }
@@ -300,7 +300,7 @@ fn think(around: Around, mut people: ResMut<People>, mut meeting: ResMut<Meeting
         if let Some(prompt) = &mut out.prompt {
             prompt.offer(60, "E  STEP IN");
         }
-        if keys.now(Action::Interact) {
+        if keys.now(Action::Interact) && out.prompt.as_ref().is_none_or(|p| p.read("E  STEP IN")) {
             people.crowd.step_in(now, streets, &scene.player, id);
         }
     }
@@ -433,7 +433,11 @@ fn sync(people: &mut People, around: &Around, mine: &mut Query<OnMine>, commands
         }
     }
     for (id, remove) in lost {
-        let sat = people.crowd.remove(id).is_some_and(|m| m.orders.seat.is_some());
+        let mind = people.crowd.remove(id);
+        let sat = mind.as_ref().is_some_and(|m| m.orders.seat.is_some());
+        if let Some(amount) = mind.map(|m| m.from_player).filter(|a| *a > 0 && !remove) {
+            commands.entity(entity(id)).try_insert(StolenCash(amount));
+        }
         if remove {
             commands.entity(entity(id)).try_despawn();
         } else {
@@ -1067,6 +1071,28 @@ mod tests {
         app.update();
         let doing = app.world().resource::<People>().crowd.get(who.to_bits()).unwrap().doing;
         assert!(matches!(doing, crate::mind::Doing::BackOff(_)), "{doing:?}");
+    }
+
+    #[test]
+    fn a_call_is_stopped_only_by_whoever_has_read_that_they_can() {
+        use crate::mind::{Call, Doing};
+        for (line, stops) in [("E  GIVE UP", false), ("E  STOP CALL", true)] {
+            let (mut app, hero) = game();
+            (0..60).for_each(|_| app.update());
+            let now = app.world().resource::<Clock>().seconds;
+            let mut people = app.world_mut().resource_mut::<People>();
+            let m = &mut people.crowd.minds[0];
+            let (id, at) = (m.id, m.at);
+            m.start(Doing::Call, now, 30.0);
+            m.call = Some(Call { crime: 1, by: 0, grave: 1, at, ready: now, seconds: 30.0, begun: true });
+            app.world_mut().get_mut::<Body>(hero).unwrap().at = Vec3::new(at.x + 1.5, 0.0, at.y);
+            let read = move |mut p: ResMut<Prompt>| p.was = Some([line.into(), String::new()]);
+            app.add_systems(Update, read.before(Phase::Think));
+            app.world_mut().resource_mut::<Pressed>().just = vec![Action::Interact];
+            app.update();
+            assert!(app.world().resource::<Prompt>().text.contains("STOP CALL"));
+            assert_eq!(app.world().resource::<People>().crowd.get(id).unwrap().call.is_none(), stops, "{line}");
+        }
     }
 
     #[test]

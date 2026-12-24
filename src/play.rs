@@ -80,6 +80,10 @@
 //! - `thief soon [s]`: somebody steals a car, as soon as there is one for it; `thief upto [s]`: runs up to them, from near by, until the
 //!   hint line offers to step in; `thief look [s]`: looks at them or their car; `thief drives [s]`, `thief over [s]`: until they are on
 //!   the run, and until that is over
+//! - `case put small|driving|theft|robbery warning|fine|let-go|arrest [argues|runs|fights] [s]`: a patrol near by, where the player has
+//!   to be on foot, stops somebody for that, with this outcome, until its officers speak to them; `case upto [metres]`: set down near
+//!   them; `case until stage [s]`: looks at them until it has come so far (`order argue flight fight yield talk write cuffs aid led
+//!   loads waits rides`); `case look [s]`; `case over [s]`: until the police are done with them
 //! - `patrol [s]`: drives along the pavement before the eyes of a patrol car near by, until it says that one should pull over;
 //!   `drive-on [s] [on]`: drives on in spite of it until there is a star, set down on a free piece of lane near by whenever something is in
 //!   front; with `on` it is also well when the time is over
@@ -143,6 +147,7 @@ macro_rules! println {
 }
 
 mod card;
+mod custody;
 mod keys;
 mod lean;
 mod pad;
@@ -1487,6 +1492,7 @@ struct Look<'w, 's> {
     grounds: Res<'w, oc_zoo::plugin::Grounds>,
     folk: prowl::Folk<'w, 's>,
     tale: story::Tale<'w, 's>,
+    desk: custody::Desk<'w, 's>,
     showing: Res<'w, Showing>,
     rewatch: Res<'w, oc_rewatch::wants::Showing>,
     tape: Res<'w, oc_rewatch::wants::Taken>,
@@ -2962,6 +2968,7 @@ fn act(
             done = range.go(play, &w, (&mut send, &mut shelf, &mut commands, &mut hands), &words, first, &mut place);
             play.range = range;
         }
+        "case" => done = look.desk.go(play, &w, (&mut send, &mut hands), &words, first),
         "swim" if word(1).starts_with(char::is_alphabetic) && look.sealife.nearest(word(1), w.me.at).is_none() => {
             done = (t > 4.0).then_some(false);
         }

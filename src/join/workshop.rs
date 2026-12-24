@@ -100,7 +100,7 @@ fn on_the_drive(
     }
     let Ok(subject) = subject(&vehicle.model) else { return };
     prompt.offer(RANK, DOOR);
-    if prompt.text == DOOR && pressed.now(Action::Interact) {
+    if prompt.read(DOOR) && pressed.now(Action::Interact) {
         enter.write(Enter { car: seat.car, place: g.name.into(), subject, his: true });
     }
 }

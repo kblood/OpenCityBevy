@@ -1,0 +1,42 @@
+# A car thief who runs: one chase on foot, handcuffs, and away in the police car.
+# Look at: 1 one chase; 2 the cuffs; 3 a hand on the arm; 4 in the back seat; 5 the car drives off with them.
+#   node scripts/smoke.mjs --play scripts/play/police-car-thief.txt --limit 300 --out test-results/police-car-thief
+title off
+wait 2
+tap backspace 3
+guard
+weather clear
+hour 15
+cash 500
+place 250 260 90
+wait 4
+# With one's own eyes: the player would stand before the people otherwise.
+tap z
+reads 3 WIDE VIEW
+tap z
+reads 3 FIRST PERSON
+case put theft arrest runs 110
+case upto 9
+case until flight 40
+case look 1.5
+shot police-car-thief-1-runs
+case until cuffs 40
+case upto 5
+case look 1.5
+shot police-car-thief-2-cuffs
+case until led 60
+case look 1
+case upto 5
+case look 1.5
+shot police-car-thief-3-led
+case until rides 100
+case upto 4
+case look 1
+shot police-car-thief-4-in-the-car
+case upto 11
+case look 5
+shot police-car-thief-5-drives-off
+# At the station once nobody sees the car any more.
+wait 20
+police 1
+state

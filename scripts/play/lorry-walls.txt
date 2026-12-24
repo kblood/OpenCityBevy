@@ -1,0 +1,95 @@
+# Lorries and vans from the side and from behind: no lamp, grille or plate on a wall in the middle of the body, and those at the ends
+# where they belong. docs/LOOK-REVIEW.md, "Lorries and vans". 1 minute.
+#   node scripts/smoke.mjs --play scripts/play/lorry-walls.txt --limit 200 --out test-results/lorry-walls
+wait 2
+tap backspace 3
+title off
+guard
+lines off
+weather clear
+hour 13
+place 200 271 0
+wait 4
+tap z
+reads 3 WIDE VIEW
+tap z
+reads 3 FIRST PERSON
+face 200 1.4 282 1.5
+
+set car 200 282 90 tolvan_box
+wait 0.5
+shot 01-tolvan-box-side
+sweep
+wait 0.2
+set car 200 282 30 tolvan_box
+wait 0.5
+shot 01-tolvan-box-behind
+sweep
+wait 0.2
+
+set car 200 282 90 dray_box
+wait 0.5
+shot 02-dray-box-side
+sweep
+wait 0.2
+set car 200 282 30 dray_box
+wait 0.5
+shot 02-dray-box-behind
+sweep
+wait 0.2
+
+set car 200 282 90 tow_truck
+wait 0.5
+shot 03-tow-truck-side
+sweep
+wait 0.2
+set car 200 282 30 tow_truck
+wait 0.5
+shot 03-tow-truck-behind
+sweep
+wait 0.2
+
+set car 200 282 90 fire_engine
+wait 0.5
+shot 04-fire-engine-side
+sweep
+wait 0.2
+set car 200 282 30 fire_engine
+wait 0.5
+shot 04-fire-engine-behind
+sweep
+wait 0.2
+
+set car 200 282 90 ambulance_van
+wait 0.5
+shot 05-ambulance-van-side
+sweep
+wait 0.2
+set car 200 282 30 ambulance_van
+wait 0.5
+shot 05-ambulance-van-behind
+sweep
+wait 0.2
+
+set car 200 282 90 army_truck
+wait 0.5
+shot 06-army-truck-side
+sweep
+wait 0.2
+set car 200 282 30 army_truck
+wait 0.5
+shot 06-army-truck-behind
+sweep
+wait 0.2
+
+set car 200 282 90 carter_van
+wait 0.5
+shot 07-carter-van-side
+sweep
+wait 0.2
+set car 200 282 30 carter_van
+wait 0.5
+shot 07-carter-van-behind
+sweep
+wait 0.2
+state

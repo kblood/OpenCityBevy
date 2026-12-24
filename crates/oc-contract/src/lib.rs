@@ -159,6 +159,15 @@ impl Pressed {
     pub fn now(&self, action: Action) -> bool {
         self.just.contains(&action)
     }
+    /// One press does one thing, the one the player has read: true if this line was shown (see [`Prompt::read`]), and then nobody
+    /// else hears of the press. Offer the line first, every frame.
+    pub fn takes(&mut self, action: Action, prompt: &Prompt, line: &str) -> bool {
+        let ours = self.focus == Focus::Game && self.now(action) && prompt.read(line);
+        if ours {
+            self.just.retain(|a| *a != action);
+        }
+        ours
+    }
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Focus {
@@ -298,6 +307,8 @@ pub struct Prompt {
     pub top: usize,
     /// The best line of the key for a blow.
     pub blow: Option<(u8, String)>,
+    /// `text` and `beside` as the last frame ended, so what the player had before their eyes when they pressed a key.
+    pub was: Option<[String; 2]>,
 }
 impl Prompt {
     /// The key for a blow, as it stands before what it does.
@@ -309,6 +320,34 @@ impl Prompt {
     /// Giving up to the police, and one higher beside a bribe. "… waits until you lose the police" (30) would hide it at the same rank.
     pub const GIVE_UP: u8 = 32;
 
+    /// Core calls it once a frame, before `Think`: clears the line and remembers it.
+    pub fn begin(&mut self) {
+        let was = [std::mem::take(&mut self.text), std::mem::take(&mut self.beside)];
+        *self = Self { was: Some(was), ..Self::default() };
+    }
+    /// The lines the player goes by. Where nobody calls [`Prompt::begin`], as in a small test, those offered so far.
+    fn seen(&self) -> [&str; 2] {
+        self.was.as_ref().map_or([&self.text, &self.beside], |w| [&w[0], &w[1]]).map(String::as_str)
+    }
+    /// Whether the player has read this line, also if somebody added a part behind it. What others offer in the same frame does not
+    /// count, whoever comes first. Figures may differ: prices, litres and minutes run on while one reads.
+    pub fn read(&self, line: &str) -> bool {
+        let bare = |s: &str| s.chars().filter(|c| !c.is_ascii_digit() && !matches!(c, '.' | ',')).collect::<String>();
+        let line = bare(line);
+        let begins = |s: &str| bare(s).strip_prefix(&line).is_some_and(|rest| rest.is_empty() || rest.starts_with(" · "));
+        !line.is_empty() && self.seen().into_iter().any(begins)
+    }
+    /// What F did as the player read it, such as `STEAL THE HALDEN SUV`. F opens doors without a line too, but not where it stood for
+    /// something else.
+    pub fn read_f(&self) -> Option<&str> {
+        self.seen().into_iter().rev().find_map(|line| {
+            let part = line.split(" · ").find_map(|p| {
+                let p = p.strip_prefix("HOLD ").unwrap_or(p);
+                p.strip_prefix("F  ").or_else(|| p.strip_prefix("{enter}  "))
+            });
+            part.map(str::trim_end)
+        })
+    }
     /// 0: only the use key, 1: only F, 2: both, another key, or none at all.
     fn kind(text: &str) -> usize {
         let begins = |keys: [&str; 2]| keys.iter().any(|k| text.strip_prefix("HOLD ").unwrap_or(text).starts_with(k));
@@ -1185,6 +1224,63 @@ mod tests {
                 assert_eq!((p.rank, p.text.as_str(), p.beside.as_str()), (3, start.1, out.1));
                 assert_eq!(p.line(), line);
             }
+        }
+    }
+
+    #[test]
+    fn a_key_goes_by_the_line_that_was_read_before_it() {
+        let shop = "E  SHOP, $1,250.50";
+        let mut p = Prompt::default();
+        p.offer(5, shop);
+        assert!(p.read(shop), "where nobody begins a frame, what is offered counts");
+        p.begin();
+        assert_eq!((p.text.as_str(), p.rank, p.line()), ("", 0, String::new()));
+        // Somebody else is more urgent from this frame on: the press was still for the shop, whoever offers first.
+        p.offer(60, "E  STOP CALL");
+        assert!(p.read(shop) && p.read("E  SHOP, $990") && !p.read("E  STOP CALL"));
+        assert!(!p.read("E  SHOE, $990") && !p.read("E  SH") && !p.read(""));
+        p.offer(5, shop);
+        p.begin();
+        assert!(p.read("E  STOP CALL") && !p.read(shop), "now it is hidden");
+        p.begin();
+        assert!(!p.read("E  STOP CALL") && !p.read(""), "and here nothing was shown");
+        // Somebody adds a part to the line of the boot, and the car's door stands beside it.
+        p.offer(22, "E  OPEN THE BOOT");
+        p.text.push_str(" · R  CLOTHES");
+        p.offer(20, "F  GET IN THE VAN");
+        p.begin();
+        assert!(p.read("E  OPEN THE BOOT") && p.read("F  GET IN THE VAN") && !p.read("R  CLOTHES"));
+    }
+
+    #[test]
+    fn a_press_is_taken_once_and_only_by_its_own_line() {
+        let mut prompt = Prompt::default();
+        prompt.offer(5, "E  SHOP");
+        prompt.begin();
+        let mut keys = Pressed { just: vec![Action::Interact, Action::Jump], ..Pressed::default() };
+        keys.focus = Focus::Menu;
+        assert!(!keys.takes(Action::Interact, &prompt, "E  SHOP"), "a menu has the keys");
+        keys.focus = Focus::Game;
+        assert!(!keys.takes(Action::Interact, &prompt, "E  TALK") && !keys.takes(Action::Reload, &prompt, "E  SHOP"));
+        assert!(keys.takes(Action::Interact, &prompt, "E  SHOP"));
+        assert!(!keys.takes(Action::Interact, &prompt, "E  SHOP") && keys.just == [Action::Jump]);
+    }
+
+    #[test]
+    fn one_can_ask_what_f_stood_for() {
+        for (lines, f) in [
+            (&[(20, "F  STEAL THE VAN")][..], Some("STEAL THE VAN")),
+            (&[(20, "HOLD F  JACK THE VAN"), (1, "E  TALK")], Some("JACK THE VAN")),
+            (&[(24, "E  RIDE, $2 · F  TAKE THE BUS")], Some("TAKE THE BUS")),
+            (&[(23, "F  TAKE OVER · E  RIDE ALONG")], Some("TAKE OVER")),
+            (&[(50, "{enter}  GET OUT, IT IS BURNING")], Some("GET OUT, IT IS BURNING")),
+            (&[(1, "E  TALK")], None),
+            (&[], None),
+        ] {
+            let mut p = Prompt::default();
+            lines.iter().for_each(|l| p.offer(l.0, l.1));
+            p.begin();
+            assert_eq!(p.read_f(), f, "{lines:?}");
         }
     }
 

@@ -471,7 +471,7 @@ fn begin(
     mut game: ResMut<Game>,
     mut teleport: MessageWriter<Teleport>,
 ) {
-    *prompt = Prompt::default();
+    prompt.begin();
     let play = town.is_some() && pressed.focus != Focus::Paused;
     // While engine time stands still Bevy keeps the messages too, so nothing said just before a pause is lost.
     if pressed.focus == Focus::Paused {
@@ -1871,6 +1871,26 @@ mod tests {
             run(&mut app, 4.0);
             assert_eq!(app.world().get::<Seated>(me).is_none(), shown, "the other hint was shown: {shown}");
             assert_eq!(app.world().resource::<Other>().1, shown as usize);
+        }
+    }
+
+    #[test]
+    fn a_car_is_not_entered_where_the_key_stood_for_something_else() {
+        for (line, enters) in [
+            ("F  BOARD THE OTTER ROWING BOAT", false),
+            ("E  RIDE TO THE HARBOR, $2 · F  TAKE THE BUS", true),
+            ("E  STOP CALL", true),
+            // Nothing on F is shown here, and the door opens all the same.
+            ("PRESS E FAST TO BREAK FREE  0 %", true),
+        ] {
+            let mut app = plain(vec![]);
+            app.add_systems(Update, (move |mut p: ResMut<Prompt>| p.offer(60, line)).in_set(Phase::Think));
+            let me = me(&app);
+            car(&mut app, CORE, Vec3::new(2.6, 0.0, 0.0), 0.0, Motion::Still);
+            run(&mut app, 0.2);
+            keys(&mut app, &[Action::EnterCar], Vec2::ZERO);
+            run(&mut app, 4.0);
+            assert_eq!(app.world().get::<Seated>(me).is_some(), enters, "{line}");
         }
     }
 

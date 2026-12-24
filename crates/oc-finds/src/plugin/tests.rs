@@ -340,3 +340,15 @@ fn what_one_does_is_counted_saved_and_shown() {
     run(&mut app, 0.1);
     assert_eq!(*get::<Book>(&app), Book::default());
 }
+
+#[test]
+fn a_cricket_is_left_when_the_key_was_for_something_else() {
+    for shown in [false, true] {
+        let (mut app, _) = app(CRICKETS[0].at + Vec3::new(1.0, 0.0, 0.5));
+        let line = if shown { prompt(&app).to_string() } else { "E  STOP CALL".to_string() };
+        let read = move |mut p: ResMut<Prompt>| p.was = Some([line.clone(), String::new()]);
+        app.add_systems(Update, read.after(Phase::Input).before(Phase::Think));
+        tap(&mut app);
+        assert_eq!(get::<Book>(&app).has(0), shown);
+    }
+}

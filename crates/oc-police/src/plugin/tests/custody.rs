@@ -1,0 +1,353 @@
+//! Every way a case about somebody else than the player can end, from the first word on, in the same made-up city.
+
+use super::*;
+use crate::{
+    course::{Answer, Deed, Outcome, Stage},
+    wants::{Cases, HandsOff, HoldCar, Kneels, Rehearsal, WalkOn, Writes},
+};
+use bevy::ecs::system::RunSystemOnce;
+use std::f32::consts::FRAC_PI_2;
+
+/// A patrol drives east towards the player with its crew aboard, and this is how its next case goes.
+fn patrol(answer: Answer, outcome: Outcome, check: Option<Deed>) -> (Game, Entity) {
+    let mut g = Game::new(vec![]);
+    let make = move |mut commands: Commands, mut out: Out, mut police: ResMut<Police>, clock: Res<Clock>| {
+        let at = Vec2::new(-24.0, -98.0);
+        make_unit(&mut commands, &mut out, &mut police, at, FRAC_PI_2, Duty::Patrol, 2, false, None, clock.seconds)
+    };
+    let unit = g.app.world_mut().run_system_once(make).unwrap();
+    g.app.insert_resource(Rehearsal { answer: Some(answer), outcome: Some(outcome), caught: Some(true), check });
+    (g, unit)
+}
+/// Somebody did that near the player, and a witness has just told the police.
+fn criminal(g: &mut Game, kind: CrimeKind) -> Entity {
+    criminal_at(g, kind, 16.0)
+}
+fn criminal_at(g: &mut Game, kind: CrimeKind, x: f32) -> Entity {
+    let who = Game::put(&mut g.app, Role::Criminal, Vec3::new(x, 0.0, -92.0), 0.0);
+    let witness = Game::put(&mut g.app, Role::Civilian, Vec3::new(40.0, 0.0, -86.0), 0.0);
+    g.run(0.1);
+    let crime = g.crime(kind, who);
+    g.send(Report { who: witness, crime, calls_in_seconds: 0.0 });
+    who
+}
+fn now(g: &Game) -> f64 {
+    g.app.world().resource::<Clock>().seconds
+}
+fn owner(g: &Game, who: Entity) -> &'static str {
+    g.app.world().get::<Owner>(who).unwrap().0
+}
+fn contact(g: &Game) -> Entity {
+    g.app.world().resource::<Cases>().0[0].by
+}
+fn dies(g: &mut Game, who: Entity) {
+    let since = now(g);
+    g.app.world_mut().entity_mut(who).insert(Dead { since, by: None });
+}
+/// The player goes far away and looks elsewhere.
+fn turn_away(g: &mut Game) {
+    let me = g.me;
+    g.place(me, Vec3::new(0.0, 0.0, -400.0));
+    g.app.insert_resource(View { eye: Vec3::new(0.0, 2.0, -400.0), forward: -Vec3::Z });
+}
+
+/// What was seen of a case.
+#[derive(Debug, Default)]
+struct Seen {
+    stages: Vec<Stage>,
+    said: String,
+    /// Since the first word.
+    seconds: f64,
+    walk_on: usize,
+    held: usize,
+    knelt: bool,
+    wrote: bool,
+    /// Each officer: where they last were, which way they went, how far, and how often they turned round.
+    ways: Vec<(Entity, Vec2, Vec2, f32, u32)>,
+}
+impl Seen {
+    /// Watches until the case is in that stage, or over for `None`.
+    fn until(&mut self, g: &mut Game, who: Entity, stage: Option<Stage>, most: f32) {
+        let mut alone = 0.0;
+        for _ in 0..(most / 0.05) as u32 {
+            g.run(0.051);
+            let now = now(g);
+            let world = g.app.world_mut();
+            for s in world.resource_mut::<Messages<Say>>().drain() {
+                self.said = std::mem::take(&mut self.said) + &s.text + "\n";
+            }
+            self.walk_on += world.resource_mut::<Messages<WalkOn>>().drain().count();
+            self.held += world.resource_mut::<Messages<HoldCar>>().drain().count();
+            self.knelt |= world.get::<Kneels>(who).is_some();
+            self.wrote |= world.query::<&Writes>().iter(world).count() > 0;
+            let case = world.resource::<Cases>().0.iter().find(|c| c.who == who).copied();
+            let mut cops = world.query_filtered::<(Entity, &Body), (With<Cop>, Without<Dead>, Without<Seated>)>();
+            let cops: Vec<_> = cops.iter(world).map(|(e, b)| (e, flat(b.at))).collect();
+            if let Some(case) = case {
+                self.seconds += 0.05;
+                if self.stages.last() != Some(&case.stage) {
+                    self.stages.push(case.stage);
+                }
+                for (e, at) in &cops {
+                    let Some(way) = self.ways.iter_mut().find(|w| w.0 == *e) else {
+                        self.ways.push((*e, *at, Vec2::ZERO, 0.0, 0));
+                        continue;
+                    };
+                    let step = *at - way.1;
+                    if step.length() > 1.5 {
+                        let to = step.normalize();
+                        *way = (*e, *at, to, way.3 + step.length(), way.4 + u32::from(to.dot(way.2) < -0.5));
+                    }
+                }
+            }
+            // Nobody in handcuffs is left to themselves.
+            if let (Some(act), Some(body), None) = (world.get::<Act>(who), world.get::<Body>(who), world.get::<Seated>(who)) {
+                let beside = cops.iter().any(|c| c.1.distance(flat(body.at)) < 6.0);
+                alone = if *act == Act::Cuffed && !beside { alone + 0.05 } else { 0.0 };
+                assert!(alone < 3.0, "in handcuffs and alone: {self:?}");
+            }
+            if stage.is_some() && case.map(|c| c.stage) == stage || stage.is_none() && case.is_none() && !self.stages.is_empty() {
+                return;
+            }
+            // An eye is kept on them until officers are there.
+            g.police().cases.iter_mut().filter(|c| c.course.is_none()).for_each(|c| c.seen_at = now);
+        }
+        panic!("it never came to {stage:?}: {self:?}");
+    }
+    /// No officer walks far or runs back and forth.
+    fn no_loop(&self) {
+        for (_, _, _, far, turns) in &self.ways {
+            assert!(*far < 90.0 && *turns <= 3, "{self:?}");
+        }
+        assert!(self.ways.len() <= 4, "{self:?}");
+    }
+}
+
+#[test]
+fn somebody_who_crossed_at_red_gets_a_word_or_a_slip_and_walks_on() {
+    for outcome in [Outcome::Warning, Outcome::Fine, Outcome::LetGo] {
+        let (mut g, unit) = patrol(Answer::Argues, outcome, Some(Deed::Small));
+        let who = Game::put(&mut g.app, Role::Civilian, Vec3::new(14.0, 0.0, -92.0), 0.0);
+        let mut seen = Seen::default();
+        seen.until(&mut g, who, Some(Stage::Order), 40.0);
+        g.app.world_mut().resource_mut::<Rehearsal>().check = None;
+        seen.until(&mut g, who, None, 60.0);
+        seen.no_loop();
+        assert!(seen.stages.contains(&Stage::Argue) && seen.stages.contains(&Stage::Talk), "{seen:?}");
+        assert_eq!(seen.stages.contains(&Stage::Write), outcome == Outcome::Fine, "{seen:?}");
+        assert_eq!((seen.wrote, seen.walk_on, g.arrested), (outcome == Outcome::Fine, 1, 0), "{seen:?}");
+        assert!(seen.said.contains("[To a passer-by] ") && seen.seconds < 60.0, "{seen:?}");
+        g.run(0.2);
+        assert_eq!((owner(&g, who), *g.app.world().get::<Act>(who).unwrap()), ("people", Act::Move));
+        // And the officers back on their round.
+        g.run(30.0);
+        assert_eq!(g.app.world().get::<Unit>(unit).unwrap().duty, Duty::Patrol);
+        assert!(g.police().cases.is_empty() && g.app.world().get::<Vehicle>(unit).unwrap().seats[0].is_some());
+    }
+}
+
+#[test]
+fn a_driver_is_talked_to_at_the_window_and_drives_on() {
+    let (mut g, _) = patrol(Answer::Complies, Outcome::Fine, Some(Deed::Driving));
+    let car = g.app.world_mut().spawn_empty().id();
+    let (at, model) = (Vec3::new(12.0, 0.0, -98.0), "mote_hatch".into());
+    g.send(MakeCar {
+        entity: car,
+        owner: "traffic",
+        model,
+        paint: 1,
+        keeper: Keeper::Civilian,
+        at,
+        yaw: FRAC_PI_2,
+        motion: Motion::Guided,
+    });
+    g.run(0.1);
+    let who = Game::put(&mut g.app, Role::Civilian, at, 0.0);
+    g.app.world_mut().entity_mut(who).insert(Owner("traffic"));
+    g.send(GetIn { who, car, seat: 0, force: false });
+    let mut seen = Seen::default();
+    seen.until(&mut g, who, Some(Stage::Order), 40.0);
+    g.app.world_mut().resource_mut::<Rehearsal>().check = None;
+    seen.until(&mut g, who, None, 60.0);
+    seen.no_loop();
+    assert!(seen.wrote && seen.held > 5 && seen.said.contains("[To a driver] "), "{seen:?}");
+    assert_eq!((g.app.world().get::<Seated>(who).map(|s| s.car), owner(&g, who), g.arrested), (Some(car), "traffic", 0), "{seen:?}");
+    g.run(3.0);
+    g.app.world_mut().resource_mut::<Messages<HoldCar>>().clear();
+    g.run(3.0);
+    assert_eq!(g.app.world().resource::<Messages<HoldCar>>().len(), 0, "the car is free again");
+}
+
+#[test]
+fn a_robber_is_cuffed_led_to_the_car_and_taken_away() {
+    let (mut g, unit) = patrol(Answer::Complies, Outcome::Arrest, None);
+    let who = criminal(&mut g, CrimeKind::Robbery);
+    let mut seen = Seen::default();
+    seen.until(&mut g, who, Some(Stage::Rides), 130.0);
+    seen.no_loop();
+    use Stage::*;
+    assert_eq!(seen.stages, [Order, Yield, Cuffs, Led, Loads, Rides], "{seen:?}");
+    assert!(seen.knelt && seen.seconds < 90.0 && seen.said.contains("[To a crook] "), "{seen:?}");
+    assert_eq!((g.arrested, g.attacks, g.stars()), (1, 0, 0));
+    let seat = *g.app.world().get::<Seated>(who).unwrap();
+    assert!(seat.car == unit && seat.seat >= 2);
+    // The crew gets in and drives off with them, and far from the player they are gone.
+    let from = g.app.world().get::<Body>(unit).unwrap().at;
+    let (mut far, mut seconds) = (0.0, 0);
+    while let Some(body) = g.app.world().get::<Body>(unit) {
+        far = body.at.distance(from);
+        assert!(g.app.world().get::<Seated>(who).is_some_and(|s| s.car == unit) && seconds < 90, "{far} m after {seconds} s");
+        g.run(1.0);
+        seconds += 1;
+    }
+    assert!(far > 60.0, "{far} m");
+    assert!(g.app.world().get_entity(who).is_err() && g.police().cases.is_empty());
+}
+
+#[test]
+fn a_thief_who_runs_is_caught_once_or_lost() {
+    for caught in [true, false] {
+        let (mut g, _) = patrol(Answer::Runs, Outcome::Arrest, None);
+        g.app.world_mut().resource_mut::<Rehearsal>().caught = Some(caught);
+        let who = criminal(&mut g, CrimeKind::CarTheft);
+        let mut seen = Seen::default();
+        seen.until(&mut g, who, caught.then_some(Stage::Rides), 240.0);
+        assert_eq!(seen.stages.iter().filter(|s| **s == Stage::Flight).count(), 1, "{seen:?}");
+        assert_eq!((g.arrested, seen.walk_on), (usize::from(caught), 0), "{seen:?}");
+        if !caught {
+            g.run(0.2);
+            assert_eq!(owner(&g, who), "people");
+        }
+    }
+}
+
+#[test]
+fn without_a_free_seat_or_with_a_wreck_another_car_comes() {
+    for wreck in [false, true] {
+        let (mut g, unit) = patrol(Answer::Complies, Outcome::Arrest, None);
+        if !wreck {
+            let others = [2, 3].map(|_| g.app.world_mut().spawn_empty().id());
+            g.run(0.1);
+            let mut car = g.app.world_mut().get_mut::<Vehicle>(unit).unwrap();
+            (car.seats[2], car.seats[3]) = (Some(others[0]), Some(others[1]));
+        }
+        let who = criminal(&mut g, CrimeKind::Robbery);
+        let mut seen = Seen::default();
+        seen.until(&mut g, who, Some(Stage::Led), 100.0);
+        if wreck {
+            g.app.world_mut().get_mut::<Vehicle>(unit).unwrap().shape = 0.0;
+        }
+        seen.until(&mut g, who, Some(Stage::Rides), 180.0);
+        assert!(seen.stages.contains(&Stage::Waits) && seen.said.contains("Another car is coming"), "{seen:?}");
+        let car = g.app.world().get::<Seated>(who).unwrap().car;
+        assert!(car != unit && g.arrested == 1, "{seen:?}");
+    }
+}
+
+#[test]
+fn nobody_is_led_to_a_car_that_stands_in_a_junction() {
+    let (mut g, unit) = patrol(Answer::Complies, Outcome::Arrest, None);
+    let others = [2, 3].map(|_| g.app.world_mut().spawn_empty().id());
+    g.run(0.1);
+    let mut car = g.app.world_mut().get_mut::<Vehicle>(unit).unwrap();
+    (car.seats[2], car.seats[3]) = (Some(others[0]), Some(others[1]));
+    let who = criminal_at(&mut g, CrimeKind::Robbery, 70.0);
+    let mut seen = Seen::default();
+    seen.until(&mut g, who, Some(Stage::Waits), 130.0);
+    g.run(1.0);
+    // The other car has come as far as the junction, near enough to walk to.
+    let car = g.police().cases[0].course.as_ref().unwrap().fetch.unwrap();
+    let world = g.app.world_mut();
+    let mut unit = world.get_mut::<Unit>(car).unwrap();
+    (unit.speed, unit.park, unit.go) = (0.0, None, drive::Follower::default());
+    *world.get_mut::<Motion>(car).unwrap() = Motion::Guided;
+    let mut body = world.get_mut::<Body>(car).unwrap();
+    (body.at, body.yaw, body.velocity) = (Vec3::new(95.0, 0.0, -102.0), -FRAC_PI_2, Vec3::ZERO);
+    let stands = |g: &mut Game| {
+        let plan = junction::outline(g.app.world().get::<Body>(car).unwrap());
+        (plan.at, g.police().roads.junction(&plan))
+    };
+    assert!(stands(&mut g).1);
+    seen.until(&mut g, who, Some(Stage::Led), 60.0);
+    let (at, shuts) = stands(&mut g);
+    assert!(!shuts, "at {at}");
+    // And there it waits for them.
+    seen.until(&mut g, who, Some(Stage::Rides), 60.0);
+    assert!(stands(&mut g).0.distance(at) < 1.0 && g.app.world().get::<Seated>(who).unwrap().car == car, "{seen:?}");
+}
+
+#[test]
+fn when_the_officer_falls_the_other_goes_on_and_without_either_they_run() {
+    for fall in [1, 2] {
+        let (mut g, _) = patrol(Answer::Complies, Outcome::Arrest, None);
+        let who = criminal(&mut g, CrimeKind::Robbery);
+        let mut seen = Seen::default();
+        seen.until(&mut g, who, Some(Stage::Led), 100.0);
+        // The other one stands by.
+        let of = |c: &course::Course| (c.contact, c.cover);
+        let (by, cover) = g.police().cases[0].course.as_ref().map(of).unwrap();
+        let place = |g: &Game, e: Entity| g.app.world().get::<Body>(e).unwrap().at;
+        assert!(cover.is_some_and(|c| c != by && place(&g, c).distance(place(&g, who)) < 6.0), "{seen:?}");
+        for _ in 0..fall {
+            let by = contact(&g);
+            dies(&mut g, by);
+            g.run(0.2);
+        }
+        if fall == 1 {
+            seen.until(&mut g, who, Some(Stage::Rides), 180.0);
+            continue;
+        }
+        g.run(0.3);
+        assert!(g.app.world().resource::<Cases>().0.is_empty());
+        assert_eq!((owner(&g, who), *g.app.world().get::<Act>(who).unwrap()), ("people", Act::Move));
+    }
+}
+
+#[test]
+fn with_stars_on_the_player_a_small_case_ends_and_somebody_in_handcuffs_stays_in_hand() {
+    let (mut g, _) = patrol(Answer::Complies, Outcome::Warning, Some(Deed::Small));
+    let who = Game::put(&mut g.app, Role::Civilian, Vec3::new(14.0, 0.0, -92.0), 0.0);
+    let mut seen = Seen::default();
+    seen.until(&mut g, who, Some(Stage::Talk), 60.0);
+    g.send(SetStars { stars: 1 });
+    seen.until(&mut g, who, None, 1.0);
+    assert_eq!(seen.walk_on, 1, "{seen:?}");
+
+    let (mut g, _) = patrol(Answer::Complies, Outcome::Arrest, None);
+    g.app.insert_resource(HandsOff(true));
+    let who = criminal(&mut g, CrimeKind::Robbery);
+    let mut seen = Seen::default();
+    seen.until(&mut g, who, Some(Stage::Led), 100.0);
+    g.send(SetStars { stars: 1 });
+    seen.until(&mut g, who, Some(Stage::Rides), 180.0);
+    assert_eq!(g.arrested, 1, "{seen:?}");
+}
+
+#[test]
+fn whoever_takes_the_police_car_sets_them_free_and_whoever_stands_close_is_told_to_step_back() {
+    let (mut g, unit) = patrol(Answer::Complies, Outcome::Arrest, None);
+    let who = criminal(&mut g, CrimeKind::Robbery);
+    let me = g.me;
+    let mut seen = Seen::default();
+    seen.until(&mut g, who, Some(Stage::Cuffs), 100.0);
+    let there = g.app.world().get::<Body>(who).unwrap().at;
+    g.place(me, there + Vec3::new(0.8, 0.0, 0.8));
+    seen.until(&mut g, who, Some(Stage::Led), 10.0);
+    assert_eq!(seen.said.matches("Step back").count(), 1, "{seen:?}");
+    g.place(me, Vec3::new(0.0, 0.0, -90.0));
+    seen.until(&mut g, who, Some(Stage::Rides), 120.0);
+    g.send(GetIn { who: me, car: unit, seat: 0, force: true });
+    g.run(4.0);
+    assert!(g.app.world().resource::<Cases>().0.is_empty() && g.app.world().get::<Seated>(who).is_none());
+    assert_eq!((owner(&g, who), *g.app.world().get::<Act>(who).unwrap()), ("people", Act::Move));
+}
+
+#[test]
+fn far_from_the_player_it_is_only_decided_how_it_ends() {
+    let (mut g, _) = patrol(Answer::Complies, Outcome::Arrest, None);
+    let who = criminal(&mut g, CrimeKind::Robbery);
+    Seen::default().until(&mut g, who, Some(Stage::Yield), 100.0);
+    turn_away(&mut g);
+    g.run(1.0);
+    assert!(g.app.world().get_entity(who).is_err() && g.arrested == 1 && g.police().cases.is_empty());
+}

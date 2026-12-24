@@ -128,7 +128,7 @@ impl Tell<'_> {
 }
 
 fn prompts(
-    (pressed, wallet): (Res<Pressed>, Res<Wallet>),
+    (mut pressed, wallet): (ResMut<Pressed>, Res<Wallet>),
     mut wilds: ResMut<Wilds>,
     mut prompt: ResMut<Prompt>,
     mut me: Query<(Entity, &Body, &mut Health), (With<Player>, Without<Seated>, Without<Dead>)>,
@@ -142,19 +142,18 @@ fn prompts(
     if pressed.focus != Focus::Game || at.x < 750.0 && at.z > -600.0 {
         return;
     }
-    let go = pressed.now(Action::Interact);
-
     let near = LOCALS.iter().enumerate().find(|(i, _)| {
         let them = wilds.people[*i].and_then(|e| people.get(e).ok());
         them.is_some_and(|b| b.at.distance(at) < 2.9)
     });
     if let Some((i, l)) = near {
-        match l.trade {
-            Trade::Talk => prompt.offer(RANK, format!("E  TALK TO {}", l.name.to_uppercase())),
-            Trade::Food(name, price, _) => prompt.offer(RANK, format!("E  {name}, ${price}")),
-            Trade::Boat(price) => prompt.offer(RANK, format!("E  HIRE THE AIRBOAT, ${price}")),
-        }
-        if !go {
+        let text = match l.trade {
+            Trade::Talk => format!("E  TALK TO {}", l.name.to_uppercase()),
+            Trade::Food(name, price, _) => format!("E  {name}, ${price}"),
+            Trade::Boat(price) => format!("E  HIRE THE AIRBOAT, ${price}"),
+        };
+        prompt.offer(RANK, text.as_str());
+        if !pressed.takes(Action::Interact, &prompt, &text) {
             return;
         }
         let line = l.lines[wilds.said[i] % l.lines.len()];
@@ -190,7 +189,7 @@ fn prompts(
     }
     if let Some(s) = SIGNS.iter().find(|s| s.at.distance(flat(at)) < 2.4) {
         prompt.offer(RANK, "E  READ THE SIGN");
-        if go {
+        if pressed.takes(Action::Interact, &prompt, "E  READ THE SIGN") {
             tell.notice.write(Notice { text: s.text.into(), big: false, answer: true });
         }
         return;
@@ -198,7 +197,7 @@ fn prompts(
     let ways = [(STAIRS.foot, STAIRS.head, "E  UP TO THE LIGHT"), (STAIRS.head, STAIRS.foot, "E  DOWN THE STAIRS")];
     if let Some((_, to, text)) = ways.into_iter().find(|w| w.0.distance(at) < 1.6) {
         prompt.offer(RANK, text);
-        if go {
+        if pressed.takes(Action::Interact, &prompt, text) {
             tell.teleport.write(Teleport { who, at: to, yaw: STAIRS.yaw });
             tell.play("door", to);
         }
