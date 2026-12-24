@@ -1193,6 +1193,7 @@ fn whoever_stands_still_between_a_wall_and_a_bin_is_arrested_after_a_few_orders(
 #[test]
 fn a_robber_who_runs_is_soon_arrested_and_the_player_gets_no_orders() {
     let mut g = Game::new(vec![]);
+    g.app.insert_resource(wants::Rehearsal { answer: Some(Answer::Complies), outcome: Some(Outcome::Arrest), ..Default::default() });
     let car = g.car_of_the_hunt(Vec2::new(0.0, -74.0), 0.0);
     g.run(0.1);
     let robber = Game::put(&mut g.app, Role::Criminal, Vec3::new(0.0, 0.0, -86.0), 0.0);
@@ -1213,6 +1214,6 @@ fn a_robber_who_runs_is_soon_arrested_and_the_player_gets_no_orders() {
     }
     assert_eq!((g.arrested, g.attacks, g.stars()), (1, 0, 0), "{lines:?}");
     // Each thing once, and it says to whom.
-    assert!((1..=2).contains(&lines.len()), "{lines:?}");
+    assert!((1..=4).contains(&lines.len()), "{lines:?}");
     assert!(lines.iter().all(|l| l.kind == Spoken::Street && l.text.starts_with("[To a crook] ")), "{lines:?}");
 }

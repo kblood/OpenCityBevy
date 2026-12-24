@@ -9,7 +9,7 @@ use crate::{
     temper::{Fright, hash},
     thief::{Prize, Thefts},
     trouble::{AIMED, ARMOUR, BLOCK, CLEARED, IMPACT, Trouble},
-    wants::{CallStopped, CrossingCall, DropCash, Masked, Meeting, StepAside, StrollOn, Treat, WalkLights, Witnessed},
+    wants::{CallStopped, CrossingCall, DropCash, Masked, Meeting, StepAside, StolenCash, StrollOn, Treat, WalkLights, Witnessed},
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_contract::*;
@@ -433,7 +433,11 @@ fn sync(people: &mut People, around: &Around, mine: &mut Query<OnMine>, commands
         }
     }
     for (id, remove) in lost {
-        let sat = people.crowd.remove(id).is_some_and(|m| m.orders.seat.is_some());
+        let mind = people.crowd.remove(id);
+        let sat = mind.as_ref().is_some_and(|m| m.orders.seat.is_some());
+        if let Some(amount) = mind.map(|m| m.from_player).filter(|a| *a > 0 && !remove) {
+            commands.entity(entity(id)).try_insert(StolenCash(amount));
+        }
         if remove {
             commands.entity(entity(id)).try_despawn();
         } else {

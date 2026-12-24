@@ -2,6 +2,7 @@
 
 use super::{Air, Case, Cop, Duty, Mark, Out, Police, Tip, Unit, boats::Launch, line, tactics::torchlit};
 use crate::{
+    course::Deed,
     crimes::{Loot, Offence},
     dog, flat, hide,
     sight::{Eye, Hint, Sighting, hears},
@@ -11,12 +12,12 @@ use crate::{
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_city::collide::{World as Solids, clouded};
 use oc_contract::{
-    Alarm, AlarmKind, Body, Clock, Crime, CrimeKind, Dead, Fired, OffRoad, Restored, Role, Say, Seated, Setback, Spoken, Town, Vehicle,
-    Wanted,
+    Alarm, AlarmKind, Body, Clock, Crime, CrimeKind, Dead, Fired, OffRoad, Owner, Restored, Role, Say, Seated, Setback, Spoken, Town,
+    Vehicle, Wanted,
 };
 
 /// Criminals chased at the same time, and how long one stays hunted unseen.
-const CASES: usize = 2;
+const CASES: usize = 3;
 const CASE_LOST: f64 = 25.0;
 
 /// An officer this near takes the player's horn for meant.
@@ -317,10 +318,13 @@ pub fn tick(clock: Res<Clock>, mut police: ResMut<Police>, mut wanted: ResMut<Wa
         }
         !lands
     });
-    landed.iter().for_each(|(crime, done)| open_case(p, crime, *done, now));
+    landed.iter().for_each(|(crime, done)| open_case(p, crime, *done, false, now));
+    // Once an officer is there `course::step` ends it. Before that the player comes first.
+    let ordinary = p.level.stars() == 0;
     let (folk, closed) = (&p.folk, &mut p.closed);
     p.cases.retain(|c| {
-        let goes_on = now - c.seen_at < CASE_LOST && folk.iter().any(|f| f.who == c.who && !f.dead);
+        let fresh = ordinary && now - c.seen_at < CASE_LOST && folk.iter().any(|f| f.who == c.who && !f.dead);
+        let goes_on = c.course.is_some() || fresh;
         if !goes_on {
             closed.push((c.who, now));
         }
@@ -333,22 +337,24 @@ pub fn tick(clock: Res<Clock>, mut police: ResMut<Police>, mut wanted: ResMut<Wa
 
 /// A crime that the police learn of now and that was `done` then. Two people call about each, one later than the other: the second call
 /// opens nothing about somebody who is in custody, or whose case ended since, and brings nobody back to a place they have left.
-fn open_case(p: &mut Police, crime: &Crime, done: f64, now: f64) {
-    if p.jailed.contains(&crime.by) || p.closed.iter().any(|c| c.0 == crime.by && done <= c.1) {
+fn open_case(p: &mut Police, crime: &Crime, done: f64, saw: bool, now: f64) {
+    if p.closed.iter().any(|c| c.0 == crime.by && done <= c.1) {
         return;
     }
     let what = offence(crime.kind);
-    let armed = what.armed();
+    let (armed, deed) = (what.armed(), Deed::of(what));
     if let Some(case) = p.cases.iter_mut().find(|c| c.who == crime.by) {
-        case.armed |= armed;
+        if case.course.is_some() {
+            return;
+        }
+        (case.armed, case.saw, case.deed) = (case.armed || armed, case.saw || saw, case.deed.max(deed));
         if done > case.seen_at {
             (case.at, case.seen_at) = (crime.at, now);
         }
     } else if p.cases.len() < CASES {
         // A robber has only shown the gun.
         let shot_at = if armed && what != Offence::Robbery { now } else { f64::NEG_INFINITY };
-        let (who, at) = (crime.by, crime.at);
-        p.cases.push(Case { who, armed, at, seen_at: now, shot_at, ordered: None, told: "", gave_up: false, cuffs: None });
+        p.cases.push(Case { armed, shot_at, ..Case::new(crime.by, deed, saw, crime.at, now) });
     }
 }
 
@@ -367,11 +373,22 @@ pub struct News<'w, 's> {
     seats: Query<'w, 's, &'static Seated>,
     off_road: Query<'w, 's, &'static OffRoad>,
     vehicles: Query<'w, 's, &'static Vehicle>,
+    owners: Query<'w, 's, &'static Owner>,
     say: MessageWriter<'w, Say>,
 }
 
 /// An officer looks up for a stolen bicycle only this near, as a share of how far they see.
 const TRIFLE: f32 = 0.4;
+
+/// Whether the police deal with something that somebody else than the player did: criminals, and passers-by who go for each other.
+fn ours(p: &Police, owners: &Query<&Owner>, crime: &Crime, culprit: Role) -> bool {
+    let fight = || {
+        matches!(crime.kind, CrimeKind::Assault | CrimeKind::Murder)
+            && crime.victim.and_then(|v| p.person(v)).is_some_and(|f| f.role == Role::Civilian)
+            && owners.get(crime.by).is_ok_and(|o| o.0 == "people")
+    };
+    culprit == Role::Criminal || culprit == Role::Civilian && fight()
+}
 
 /// How far the police hear something.
 fn reach(kind: AlarmKind) -> f32 {
@@ -406,7 +423,7 @@ pub fn hear(
     for crime in news.crimes.read() {
         let by_player = crime.by == mark.who;
         let Some(culprit) = p.person(crime.by).copied() else { continue };
-        if !by_player && culprit.role != Role::Criminal {
+        if !by_player && !ours(p, &news.owners, crime, culprit.role) {
             continue;
         }
         let mut what = offence(crime.kind);
@@ -444,7 +461,7 @@ pub fn hear(
             }
         }
         if told > 0 && !by_player {
-            open_case(p, crime, now, now);
+            open_case(p, crime, now, true, now);
         }
         if told > 0 && by_player && (what == Offence::OfficerKilled || what == Offence::OfficerHurt && mark.armed) {
             p.hostile = true;
@@ -455,7 +472,7 @@ pub fn hear(
             let what = stolen(offence(report.crime.kind), p.loot);
             let act = p.level.act_of(what, now);
             p.level.call(report.who.to_bits(), act, what, report.crime.at, now, report.calls_in_seconds as f64, false, &suspect);
-        } else if p.person(report.crime.by).is_some_and(|f| f.role == Role::Criminal) && p.tips.len() < 8 {
+        } else if p.person(report.crime.by).is_some_and(|f| ours(p, &news.owners, &report.crime, f.role)) && p.tips.len() < 8 {
             p.tips.push(Tip { who: report.who, crime: report.crime, done: now, lands: now + report.calls_in_seconds as f64 });
         }
     }
@@ -509,7 +526,8 @@ pub fn hear(
     if afresh {
         p.tactics.deal.over();
         p.talk = Default::default();
-        p.cases.clear();
+        p.cases.retain(|c| c.course.is_some());
+        p.cases.iter_mut().filter_map(|c| c.course.as_mut()).for_each(|c| c.drop = true);
         p.tips.clear();
         p.closed.clear();
         cops.iter_mut().for_each(|(_, _, mut cop, ..)| cop.goal = None);

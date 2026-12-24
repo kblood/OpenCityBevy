@@ -387,13 +387,16 @@ fn show(
             let blow = matches!(act, Act::Punch(_) | Act::Swing(_));
             let target = blow.then(|| whom(entity, body, *target, clock.seconds, &feet)).flatten();
             let own = held.as_ref().filter(|_| player).map_or("", |h| h.weapon.as_str());
+            let doing = doing(if posed.is_some() { Act::Sit } else { *act }, pastime.filter(|_| seated.is_none()).copied());
+            // Somebody who is told to kneel goes down on both knees.
+            let kneel = doing == Doing::HandsUp && stance.is_some_and(|s| s.crouch);
             let now = Now {
                 at: stands,
                 yaw: body.yaw,
                 velocity: body.velocity,
-                doing: doing(if posed.is_some() { Act::Sit } else { *act }, pastime.filter(|_| seated.is_none()).copied()),
+                doing: if kneel { Doing::Kneel } else { doing },
                 wields: wields.map_or(own, |w| w.0),
-                crouch: stance.map_or(player && pressed.as_ref().is_some_and(|p| p.is(Action::Crouch)), |s| s.crouch),
+                crouch: !kneel && stance.map_or(player && pressed.as_ref().is_some_and(|p| p.is(Action::Crouch)), |s| s.crouch),
                 lean: stance.map_or(0.0, |s| s.lean),
                 seat,
                 gun: aim.filter(|_| seated.is_some()).map(|a| (a.from + stands - body.at, a.way)),

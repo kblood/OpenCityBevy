@@ -1,0 +1,33 @@
+# A mugger whom somebody reported: on the knees, handcuffs, led to the police car, seen sitting in it, and away.
+# Look at: 1 on the knees with the hands up, the second officer 2 to 3 m off; 2 the cuffs, from behind; 3 a hand on the arm; 4 in the back
+# seat; 5 the car drives off with them. Nobody runs back and forth, and nobody is left standing.
+#   node scripts/smoke.mjs --play scripts/play/police-mugger.txt --limit 300 --out test-results/police-mugger
+title off
+wait 2
+tap backspace 3
+guard
+weather clear
+hour 11
+cash 500
+place 250 260 90
+wait 4
+case put robbery arrest complies 110
+case upto 7
+case until yield 40
+case look 1
+shot police-mugger-1-knees
+case until cuffs 30
+case look 2
+shot police-mugger-2-cuffs
+case until led 60
+case look 1.5
+shot police-mugger-3-led
+case until rides 100
+case look 2
+shot police-mugger-4-in-the-car
+case look 14
+shot police-mugger-5-drives-off
+# At the station once nobody sees the car any more.
+wait 20
+police 1
+state
