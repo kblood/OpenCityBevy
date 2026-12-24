@@ -8,8 +8,6 @@ mission return-to-sender
 wait 2
 shot sender-start
 tap e
-# Few cars and bicycles: the test driver stays behind a slow bicycle for as long as it goes the same way, and a person passes it.
-quality 0
 reach 6 take the moped
 onto 30 take the duchess to linus
 onto 320 talk to linus
@@ -21,7 +19,6 @@ reach 8 beat the duchess
 # At a pace that keeps the moped off the parked cars: a fall costs more than the speed brings.
 # The test driver may be held up for longer: then this play is red, and the limit stays.
 drive -300 314.3 14 to 168
-quality 1
 reach 2 find the duchess
 state
 out

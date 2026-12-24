@@ -283,6 +283,16 @@ fn straight(line: &[Vec2], at: Vec2, ahead: Vec2, metres: f32) -> bool {
         })
     })
 }
+/// Whether there is an end to going round a car: it drives on by itself, or one has come far off the way behind it. Who still aims
+/// beside a car that leaves follows it over kerbs and into lamps.
+fn leaves_it(speed: f32, line: &[Vec2], at: Vec2) -> bool {
+    let off = line.windows(2).map(|p| {
+        let way = p[1] - p[0];
+        let along = ((at - p[0]).dot(way) / way.length_squared().max(0.01)).clamp(0.0, 1.0);
+        (p[0] + way * along).distance(at)
+    });
+    speed > 2.0 || off.reduce(f32::min).is_some_and(|off| off > 7.0)
+}
 /// So far to the left of the lane's middle a car passes a bicycle.
 const OVERTAKES: f32 = 2.4;
 
@@ -809,8 +819,10 @@ impl Play {
             let along = other.map_or(-9.0, |(at, _)| (flat(at) - pose.at).dot(ahead));
             // Whoever is driven round may be passed at arm's length; for anybody else one still brakes.
             let shy = if w.cars.iter().any(|c| c.id == *id) { 5.0 } else { 1.0 };
+            let speed = w.cars.iter().find(|c| c.id == *id).map_or(0.0, |c| flat(c.velocity).dot(ahead));
+            let over = leaves_it(speed, &self.driver.line, pose.at);
             match other {
-                Some((at, wide)) if along > -1.0 && *since < 7.5 + 1.5 * times => {
+                Some((at, wide)) if !over && along > -1.0 && *since < 7.5 + 1.5 * times => {
                     let left = Vec2::new(ahead.y, -ahead.x);
                     let aim = flat(at) + left * *side * (wide + car.half.x + ROOM) + ahead * 1.5;
                     let back = *since < 1.6 * times && gap < 2.0 + 3.0 * times;
@@ -3191,6 +3203,15 @@ mod tests {
         assert_eq!(squeeze(0.5, 1.9), None, "in the middle of the road one goes round it");
     }
 
+    #[test]
+    fn nobody_goes_round_a_car_that_drives_on() {
+        let line = [Vec2::new(0.0, 0.0), Vec2::new(0.0, 40.0), Vec2::new(30.0, 40.0)];
+        assert!(!leaves_it(0.4, &line, Vec2::new(-4.5, 20.0)), "beside a car that stands");
+        assert!(leaves_it(4.0, &line, Vec2::new(-1.0, 20.0)), "it drives on");
+        assert!(leaves_it(0.4, &line, Vec2::new(-8.0, 20.0)), "far off the way");
+        assert!(!leaves_it(0.4, &line, Vec2::new(28.0, 43.0)), "beside the second leg");
+        assert!(!leaves_it(0.4, &[], Vec2::ZERO), "without a way only the speed counts");
+    }
     #[test]
     fn a_way_is_straight_until_its_next_bend() {
         // East along a street, and north at its end.
