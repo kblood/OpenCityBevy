@@ -35,7 +35,7 @@
       "says": ["Neri: Nobody stopped. That's worse. Take the Halden."] },
     { "goal": "survive", "seconds": 25.0, "stars": 2, "needs": ["neri"], "text": "Stay alive while the police close in.",
       "says": ["Neri: That siren is looking for us. Start driving."] },
-    { "goal": "escape", "from": "rival", "to": [597.7, 0.0], "radius": 52.0, "limit": 150.0, "stars_again": 2, "needs": ["neri"],
+    { "goal": "escape", "from": "rival", "to": [597.7, 0.0], "radius": 52.0, "limit": 220.0, "stars_again": 2, "needs": ["neri"],
       "text": "Put distance between you and the rival car.",
       "says": ["Neri: And that car isn't police. The police indicate."] },
     { "goal": "lose_wanted", "hint": [597.7, 0.0], "stars_again": 2, "needs": ["neri"],

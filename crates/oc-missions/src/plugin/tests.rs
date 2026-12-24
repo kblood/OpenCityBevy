@@ -378,6 +378,19 @@ impl Game {
     }
 }
 
+/// In a doorway the post hides where the player went on to: who follows stood there for ever.
+#[test]
+fn who_follows_gets_round_a_doorpost() {
+    let trail = [Vec2::ZERO, Vec2::new(1.5, 0.0), Vec2::new(1.5, 1.5), Vec2::new(0.0, 1.5)];
+    let onward = |x: f32, seen: usize| story::onward(&trail, Vec2::new(x, 0.0), |p| trail[..seen].contains(&p));
+    assert_eq!(onward(0.1, 2), Some(trail[1]));
+    assert_eq!(onward(0.8, 2), Some(trail[2]), "there, and on to the one behind the post");
+    assert_eq!(onward(1.5, 3), Some(trail[2]), "to the newest in sight");
+    assert_eq!(onward(1.5, 0), None);
+    let last = trail[3];
+    assert_eq!(story::onward(&trail, last, |_| true), Some(last));
+}
+
 #[test]
 fn a_won_mission_pays_saves_and_leaves_nobody() {
     let mut game = Game::new();

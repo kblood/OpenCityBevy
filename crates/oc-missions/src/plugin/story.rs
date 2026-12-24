@@ -869,12 +869,21 @@ fn come_along(e: &mut Extra, story: &Story, st: &mut Stage, map: &Map, hero: &He
         e.stand(st, heading(hero.at() - at), Act::Move);
         return;
     }
-    // The newest place on the trail they can walk to in a line; through a house nobody finds the way by the streets.
-    let next = story.trail.iter().rev().find(|p| st.clear(at, **p)).copied().unwrap_or(hero.at());
+    let next = onward(&story.trail, at, |p| st.clear(at, p)).unwrap_or(hero.at());
     let speed = if hero.off(at) > 6.0 { FOLLOWS } else { 1.6 };
     e.go(st, map, next, speed);
 }
 const FOLLOWS: f32 = 4.4;
+
+/// The newest place on the trail that can be seen from here: through a house nobody finds the way by the streets. Who is there already
+/// goes for the one after it, for a doorpost may hide that one from the very place before the door.
+pub(super) fn onward(trail: &[Vec2], at: Vec2, clear: impl Fn(Vec2) -> bool) -> Option<Vec2> {
+    let seen = trail.iter().rposition(|p| clear(*p))?;
+    let there = trail[seen].distance(at) < THERE;
+    Some(trail[if there { (seen + 1).min(trail.len() - 1) } else { seen }])
+}
+/// A little more than what counts as arrived in [`Extra::go`].
+const THERE: f32 = 1.0;
 
 /// The player and whoever is on their side.
 fn friends(run: &Run, desk: &Desk, hero: &Hero) -> Vec<Entity> {

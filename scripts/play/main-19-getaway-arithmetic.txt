@@ -14,15 +14,15 @@ tap e
 board mote_hatch 30
 reach 20 park the hatchback
 taxi 294 419 3 5
-taxi 285 421 3 4
+# Well before the hedges, with room to turn.
+taxi 289.5 421 2 3
 hold space 2
 shot m19-yard
 reach 5 drive to the courtesy
 # Round in the yard, and out between the bench and the post.
-taxi 276 421 3 5
-taxi 270 425 3 5
-taxi 275 431 3 5
-taxi 286 430 3 5
+taxi 285 424.5 2.5 3.5
+taxi 287.5 429.6 2.5 3.5
+taxi 294 428.5 2.5 5
 taxi 299 428.4 3 6
 drive -589.1 -331 26 to 170
 reach 5 take the keys
@@ -54,9 +54,9 @@ drive 301.5 406 24 through 72
 taxi 292 418 4 8
 reach 5 from the yard
 shot m19-count
-taxi 286 418 3 6
-taxi 280 424 3 5
-taxi 286 430 3 5
+taxi 285 424.5 3 4
+taxi 287.5 429.6 2.5 4
+taxi 294 428.5 2.5 5
 taxi 299 428.4 3 7
 drive 596 104 24 through 95
 reach 5 catch your breath

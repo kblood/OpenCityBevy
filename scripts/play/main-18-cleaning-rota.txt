@@ -23,9 +23,9 @@ shot m18-overalls
 reach 8 take the cleaners' van
 board dray_box 40
 shot m18-van
-drive 7 300 12 through 100
-until nostars 90
-drive 58 131.5 10 to 120
+# Somebody misses the van. Round some quiet blocks in the west until nobody looks for it: who waits in the main street is found.
+laps 200 14 -100 418.5 -204 365 -100 318 | nostars
+drive 58 131.5 10 to 150
 reach 8 follow the bank's guard
 state
 out

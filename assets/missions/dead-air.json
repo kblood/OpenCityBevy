@@ -48,6 +48,7 @@
         "Pruitt: All of it. The small print. Somebody ought to read it aloud, once.",
         "Remy: And your people? Will they help?",
         "Pruitt: They've been dissolved. They may watch. If it's good, they may applaud.",
+        "Pruitt: Only don't hit them by mistake. They've handed in everything but their bats.",
         "Pruitt: Your courier has volunteered. I've never seen anyone so afraid of a microphone."
       ] },
     { "goal": "go", "to": "hideout/sunray-motel/transmitter", "radius": 4.0, "needs": ["pax"], "text": "Go to the transmitter in the yard of the motel." },
@@ -63,12 +64,14 @@
       "text": "Hold the transmitter while Pax reads. The first minute.",
       "says": [
         "Pax: \"Contract between Fairweather and Daughters and the city.\" That's you! Hello!",
+        "Pruitt: Visitors, Remy! With sashes! They didn't ring!",
+        "Pruitt: They stop twenty steps off and shoot at Pax. Don't wait for them. Go!",
         "Pax: \"Clause one: the land. Clause two: the houses which are, hereinafter, in the way.\"",
-        "Pax: \"Clause nine: whoever has not objected in writing has moved out.\"",
-        "Pruitt: Visitors, Remy! With sashes! They didn't ring!"
+        "Pax: \"Clause nine: whoever has not objected in writing has moved out.\""
       ] },
     { "goal": "protect", "who": "pax", "seconds": 60.0, "against": ["third", "fourth"], "text": "Hold the transmitter. The second minute.",
       "says": [
+        "Pruitt: No minute is over while one of them still stands. That was always our rule.",
         "Pax: \"Clause thirty-one: the diner is a fountain.\" It doesn't explain. It just says it.",
         "Pax: \"Schedule B: names.\" There are four hundred and twelve. I'm reading them all.",
         "Pax: \"Abel, Ada. Fourteen, Lake Street.\" I know her! She tips in plums!"
