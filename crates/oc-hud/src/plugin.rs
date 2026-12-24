@@ -1298,6 +1298,7 @@ fn page_now(screen: &Screen, own: bool) -> PageNow {
             rows: sheet.rows.iter().map(|r| (r.text.clone(), format!("{} {}", r.right, r.third).trim().into())).collect(),
             chosen: sheet.chosen,
             note: sheet.note.clone(),
+            tip: String::new(),
         },
         Screen::Map(map) => {
             let row = |k: &Kind| (k.icon.name().to_owned(), if k.shown { "shown" } else { "hidden" }.to_owned());
@@ -1306,8 +1307,10 @@ fn page_now(screen: &Screen, own: bool) -> PageNow {
                 rows: map.focus.iter().flat_map(|_| &map.kinds).map(row).collect(),
                 chosen: map.focus.unwrap_or(0),
                 note: map.status.clone(),
+                tip: String::new(),
             }
         }
+        Screen::Play(shown) if !shown.over_the_tip() => PageNow { tip: shown.tip.title.clone(), ..Default::default() },
         _ => PageNow::default(),
     }
 }

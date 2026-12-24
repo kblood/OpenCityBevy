@@ -55,6 +55,7 @@
 //!   between, every system of every crate, into `name.json` beside the pictures
 //! - `choose text`: moves to that row of the open menu and takes it; also on the HUD's own pages (pause, settings, the map's list)
 //! - `page seconds title`: waits until this page of the HUD's own is open, such as `Paused`, `Settings` or `Map`; `none`: no such page
+//! - `advice seconds title`: waits until the HUD's tip with this title is shown, such as `Swimming`; `none`: no tip is
 //! - `reads seconds text`: waits for these words in the open menu or page (a row as `Text size Large`), the hint line, or a message
 //!   or spoken line of the last eight seconds
 //! - `creep x z`: rolls straight to a place as into a garage, and stops there
@@ -2590,6 +2591,16 @@ fn act(
             let prompt = format!("{} · {} · {}", w.prompt.text, w.prompt.beside, w.prompt.line()).replace("{interact}", "E");
             done = if menu || page || heard || on(&prompt) { Some(true) } else { (t > number(1, 5.0)).then_some(false) };
             if done == Some(false) {
+                play.status(&w, look.wallet.cash);
+            }
+        }
+        "advice" => {
+            let title = line.splitn(3, ' ').nth(2).unwrap_or("").trim();
+            let tip = &look.eyes.page.tip;
+            let shown = if tip.is_empty() { "none" } else { tip.as_str() };
+            done = if shown.eq_ignore_ascii_case(title) { Some(true) } else { (t > number(1, 3.0)).then_some(false) };
+            if done == Some(false) {
+                play.say(w.clock.seconds, format!("the tip that is shown: {shown}"));
                 play.status(&w, look.wallet.cash);
             }
         }
