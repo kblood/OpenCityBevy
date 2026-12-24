@@ -11,7 +11,7 @@ cash 500
 put 1024 -1.4 -640 90
 wait 2
 run 1047 -640
-walk 1048.4 -637.8 6
+walk 1049.3 -637.2 6
 reads 3 read the sign
 shot own-keys-sign
 tap e
