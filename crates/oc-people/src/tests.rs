@@ -520,7 +520,7 @@ fn a_witness_calls_after_a_while_and_can_be_stopped() {
     let (who, seconds) = call.expect("a call");
     assert_eq!(who, id);
     assert!((5.0..8.5).contains(&seconds), "{seconds}");
-    assert_eq!(s.crowd.caller_near(s.at(id), 4.0), Some(id));
+    assert_eq!(s.crowd.caller_near(s.at(id), 0.0, 4.0), Some(id));
     s.aim_at(id);
     s.run(0.2);
     assert!(s.deeds.contains(&Deed::HangsUp { who: id }));
@@ -1151,7 +1151,7 @@ fn the_player_can_stop_a_mugging_or_let_it_be() {
         }
         assert_eq!(s.doing(mugger), Doing::Rob(victim));
         assert!(s.deeds.contains(&Deed::Says { who: victim, line: Speech::Help }));
-        assert_eq!(s.crowd.mugger_near(s.at(mugger), 4.0), Some(mugger));
+        assert_eq!(s.crowd.mugger_near(s.at(mugger), 0.0, 4.0), Some(mugger));
         s.run(3.0);
         (s, victim, mugger)
     };
@@ -1460,11 +1460,11 @@ fn a_player_who_steps_in_saves_the_car_and_its_owner_is_grateful() {
     }
     s.player = Player { at: s.at(id) - Vec2::X * 2.0, on_foot: true, ..s.player };
     thieving(&mut s, &mut t, true, false, 0.1);
-    assert_eq!(s.crowd.mugger_near(s.player.at, 4.0), Some(id));
+    assert_eq!(s.crowd.mugger_near(s.player.at, s.player.y, 4.0), Some(id));
     s.crowd.step_in(s.now, &s.streets, &s.player, id);
     let paid = s.crowd.deeds.iter().filter(|d| matches!(d, Deed::Rewards { amount } if *amount > 0)).count();
     assert!(paid == 1 && matches!(s.doing(id), Doing::Flee(_) | Doing::Fight(HERO)), "{paid}, {:?}", s.doing(id));
-    assert_eq!(s.crowd.mugger_near(s.player.at, 4.0), None);
+    assert_eq!(s.crowd.mugger_near(s.player.at, s.player.y, 4.0), None);
 }
 
 #[test]

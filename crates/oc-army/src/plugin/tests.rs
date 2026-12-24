@@ -525,6 +525,20 @@ fn a_diver_is_seen_from_near_only_and_nobody_in_a_house_from_the_air() {
     };
     assert!(sees(20.0, default()) && !sees(20.0, under) && sees(5.0, under) && !sees(7.0, under));
     assert!(sees(20.0, house), "through the open door as ever");
+    // The automatic close-range sight cannot see the player directly above through a ceiling.
+    let roof = oc_city::collide::Obb::new(STREET + Vec3::Y * 4.0, Vec3::new(8.0, 0.3, 8.0), 0.0, 0.0, oc_city::collide::Kind::Solid);
+    let mut above_soldier = |blocks| {
+        let world = g.app.world_mut();
+        world.resource_mut::<Town>().solids = Arc::new(Solids::from_boxes(blocks));
+        world.get_mut::<Body>(g.me).unwrap().at = STREET + Vec3::Y * 6.0;
+        world.get_mut::<Body>(one).unwrap().at = STREET;
+        world.get_mut::<Trooper>(one).unwrap().look_at = 0.0;
+        g.app.insert_resource(wants::Concealed::default());
+        g.app.update();
+        g.app.world().get::<Trooper>(one).unwrap().sees
+    };
+    assert!(!above_soldier(vec![roof]) && above_soldier(vec![]));
+    g.app.world_mut().get_mut::<Body>(g.me).unwrap().at = STREET;
     // By night so far off only somebody with a lamp burning.
     let mut by_night = |lamp: bool| {
         let me = g.me;

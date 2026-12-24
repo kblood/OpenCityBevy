@@ -74,6 +74,7 @@ impl Default for Luck {
 /// How far away the player can hold somebody up, and stop a call at gunpoint.
 const HOLD_UP: f32 = 10.0;
 const HUSH: f32 = 15.0;
+const LEVEL: f32 = 6.0;
 /// A horn moves whoever is this far before the middle of the car at most, and this far beside its way.
 const HONK_AHEAD: f32 = 16.0;
 const HONK_WIDE: f32 = 2.0;
@@ -290,8 +291,10 @@ impl Crowd {
     }
 
     /// The mugger within reach of the player who has a passer-by in his hands, or the thief at the lock of a car.
-    pub fn mugger_near(&self, p: Vec2, reach: f32) -> Option<Id> {
-        let robs = |m: &&Mind| (matches!(m.doing, Doing::Rob(v) if v != self.hero.0) || m.at_lock()) && m.at.distance(p) < reach;
+    pub fn mugger_near(&self, p: Vec2, y: f32, reach: f32) -> Option<Id> {
+        let robs = |m: &&Mind| {
+            (matches!(m.doing, Doing::Rob(v) if v != self.hero.0) || m.at_lock()) && (m.y - y).abs() < LEVEL && m.at.distance(p) < reach
+        };
         self.minds.iter().filter(robs).min_by(|a, b| a.at.distance(p).total_cmp(&b.at.distance(p))).map(|m| m.id)
     }
 
@@ -564,8 +567,8 @@ impl Crowd {
     }
 
     /// The caller nearest to `p` within `reach`.
-    pub fn caller_near(&self, p: Vec2, reach: f32) -> Option<Id> {
-        let calls = self.minds.iter().filter(|m| m.doing == Doing::Call).map(|m| (m.at.distance(p), m.id));
+    pub fn caller_near(&self, p: Vec2, y: f32, reach: f32) -> Option<Id> {
+        let calls = self.minds.iter().filter(|m| m.doing == Doing::Call && (m.y - y).abs() < LEVEL).map(|m| (m.at.distance(p), m.id));
         calls.filter(|c| c.0 < reach).min_by(|a, b| a.0.total_cmp(&b.0)).map(|c| c.1)
     }
 
