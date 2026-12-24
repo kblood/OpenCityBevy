@@ -305,6 +305,19 @@ mod tests {
     }
 
     #[test]
+    fn no_words_lie_on_the_instruments() {
+        let mut misses = Vec::new();
+        for (id, i, model) in all() {
+            let hips = model.spec.seats[0].at;
+            let eye = hips + eye_over_the_hips(0.0);
+            let clocks = clocks(&DECKS[i], hips, Face::speed(model.spec.top_speed));
+            let dials: Vec<(Vec3, f32)> = clocks.iter().map(|d| (d.at - eye, d.r)).collect();
+            misses.extend(crate::cab::tests::words_on_dials(id, &dials, true));
+        }
+        assert!(misses.is_empty(), "{} misses:\n{}", misses.len(), misses[..misses.len().min(40)].join("\n"));
+    }
+
+    #[test]
     fn it_is_a_little_furniture() {
         for (id, i, model) in all() {
             let deck = &DECKS[i];

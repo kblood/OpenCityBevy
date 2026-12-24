@@ -769,6 +769,67 @@ mod tests {
         assert!(raised_some >= 8, "{raised_some}");
     }
 
+    /// Whether somebody's words, a hint or a bar would lie on one of these dials, on a wide or a very wide screen, with letters of any
+    /// size and any field of view. A dial is given by its middle from the eye and its half, and how far it is from the way ahead.
+    pub(super) fn words_on_dials(id: &str, dials: &[(Vec3, f32)], flies: bool) -> Vec<String> {
+        use oc_hud::{
+            canvas::Area,
+            settings::{FOV, FOVS, TEXTS},
+            view::{BarShown, FlightShown, LineShown, Places, Shown},
+        };
+        let text = "You are late. The boat is at the end of the pontoon, and the keys are in it. ".repeat(4);
+        let shown = Shown {
+            line: LineShown { who: "Harbour radio".into(), text },
+            prompt: "F  JUMP OUT WITH THE PARACHUTE".into(),
+            bar: Some(BarShown { text: "SOMEBODY CALLS THE POLICE".into(), fill: 40, good: false }),
+            flight: flies.then(FlightShown::default),
+            dials: true,
+            ..Default::default()
+        };
+        let mut misses = Vec::new();
+        for (size, letters) in
+            [(1280, 720), (1920, 1080), (2560, 1080), (3440, 1440)].iter().flat_map(|s| (0..TEXTS.len()).map(move |t| (*s, t)))
+        {
+            let (dots, dot) = crate::stage::hud_dots(UVec2::new(size.0, size.1), letters);
+            let places = Places::of(dots.x as i32, dots.y as i32);
+            // At speed a car adds six degrees.
+            for fov in [FOVS.0, FOV, FOVS.1, FOVS.1 + 6] {
+                let scale = size.1 as f32 / 2.0 / (fov as f32 / 2.0).to_radians().tan() / dot as f32;
+                let middle = Vec2::new(size.0 as f32, size.1 as f32) / 2.0 / dot as f32;
+                for (at, r) in dials {
+                    let p = Quat::from_rotation_x(-crate::game::RESTS) * *at;
+                    let (x, y, r) = (middle.x - p.x / p.z * scale, middle.y - p.y / p.z * scale, r / p.z * scale);
+                    let (left, top) = ((x - r).floor() as i32, (y - r).floor() as i32);
+                    let dial = Area::new(left, top, (x + r).ceil() as i32 - left, (y + r).ceil() as i32 - top);
+                    let mut over: Vec<(&str, Area)> = ["bar", "prompt", "words"].into_iter().zip(places.words(&shown)).collect();
+                    over.extend(places.all().into_iter().filter(|(name, _)| ["goal", "notice", "tip", "money", "gun"].contains(name)));
+                    // With a narrow view the outer dials of a helicopter go as far to the side as the small map.
+                    if fov >= FOV {
+                        let figures = |name: &str| ["map", "vitals", "dash"].contains(&name) || name == "flight" && flies;
+                        over.extend(places.all().into_iter().filter(|(name, _)| figures(name)));
+                    }
+                    for (name, place) in over.into_iter().filter(|(_, place)| place.meets(&dial)) {
+                        misses.push(format!("{id}: the {name} {place:?} on a dial {dial:?} at {size:?}, letters {letters}, {fov} degrees"));
+                    }
+                }
+            }
+        }
+        misses
+    }
+
+    #[test]
+    fn no_words_lie_on_the_dials_of_a_car() {
+        let mut misses = Vec::new();
+        for model in all() {
+            let Some(eye) = eye(&model, 0) else { continue };
+            let dials: Vec<(Vec3, f32)> = dials_of(&model, eye).iter().map(|d| (d.at - eye, d.r)).collect();
+            misses.extend(words_on_dials(&model.id, &dials, false));
+        }
+        assert!(misses.is_empty(), "{} misses:\n{}", misses.len(), misses[..misses.len().min(40)].join("\n"));
+        // It does see them: a dial beside the way ahead, a little up, is where the words are.
+        assert!(!words_on_dials("nothing", &[(Vec3::new(0.2, 0.1, 0.5), 0.05)], false).is_empty());
+    }
+
     /// What the shader leaves out of the car's own body, `up` over the eye and `on` ahead of it: mirrors, posts and high scoops.
     fn gone(up: f32, on: f32) -> bool {
         on > 0.25 && on < 2.0 && up > if on < 1.1 { -LOW } else { -0.13 }

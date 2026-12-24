@@ -18,6 +18,7 @@ play/faces-cars.txt 240
 play/car-skins.txt 200
 play/car-bodies.txt 200
 play/car-cockpit.txt 220
+play/dials-words.txt 240
 play/rescue.txt 400
 play/rescue-fire.txt 300
 play/animals.txt 360
@@ -176,7 +177,7 @@ play/city-fill-parking.txt 260
 play/fill-police.txt 330
 play/car-park.txt 330
 play/country-edge.txt 300
-play/end-keys.txt 640
+play/end-keys.txt 700
 play/end-return-to-sender.txt 730
 play/end-the-last-loaf.txt 780
 play/end-exhibit-b.txt 440

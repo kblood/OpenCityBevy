@@ -125,8 +125,8 @@ wait 0.3
 sweep
 wait 0.3
 
-# ---- a boat that stands still: "F GET OFF" is under the dials, at the lower edge of the picture, and when somebody speaks between the
-# dials and the two lines. Seen from outside it is where it always was.
+# ---- a boat that stands still: "F GET OFF" is right of the aim, over the dials, and what somebody says left of it. Seen from outside
+# both are where they always were.
 place 626.4 55 0
 wait 1
 board skerry_speedboat 30

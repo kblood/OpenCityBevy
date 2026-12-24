@@ -315,7 +315,7 @@ pub(crate) fn show(
 mod tests {
     use super::*;
     use crate::{
-        cab::tests::{palm, settles},
+        cab::tests::{palm, settles, words_on_dials},
         car::Model,
         game::{BICYCLES, BIKES, RESTS, car_file},
         join::water::holds,
@@ -479,6 +479,19 @@ mod tests {
             }
         }
         assert!(misses.is_empty(), "{} misses:\n{}", misses.len(), misses.join("\n"));
+    }
+
+    #[test]
+    fn no_words_lie_on_the_dials_of_a_boat_or_a_bike() {
+        let (mut misses, mut boats) = (Vec::new(), 0);
+        for (id, held, rides) in all() {
+            let middle = held.raised(rides.torso_lean, 0.0).0.translation - seen(&rides).1;
+            let dials: Vec<(Vec3, f32)> = held.dials(Some(Face::speed(40.0))).1.iter().map(|d| (middle + d.at, d.r)).collect();
+            boats += (held == Held::Wheel && dials.len() == 2) as usize;
+            misses.extend(words_on_dials(&id, &dials, false));
+        }
+        assert_eq!(boats, 5);
+        assert!(misses.is_empty(), "{} misses:\n{}", misses.len(), misses[..misses.len().min(40)].join("\n"));
     }
 
     /// The hands are closed round what is there: the ways of both are along it, with the thumbs to the middle or up.

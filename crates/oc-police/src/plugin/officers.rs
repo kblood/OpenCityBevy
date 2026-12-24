@@ -1,6 +1,6 @@
 //! Officers on foot: warn, chase, take cover, shoot, cuff, search, and get back into the car.
 
-use super::{Arrest, Aside, CarSeen, Cop, Duty, Mark, Out, POLICE, Police, Unit, boats::Aboard, junction, line};
+use super::{Arrest, Aside, CarSeen, Cop, Duty, Mark, Out, POLICE, Police, Unit, boats::Aboard, junction, line, talk};
 use crate::{
     Plan, ahead,
     crimes::Offence,
@@ -914,18 +914,19 @@ pub fn cuff(
         let soldiers = now < p.told_until && force::hold_back(&p.fronts, flat(mark.at), flat(mark.at)).is_some();
         if p.level.stars() > 0
             && now >= p.quiet_until
+            && !p.talk.goes_on(now)
             && mark.car.is_none()
             && !p.surrender
             && !p.tactics.dog.holds()
             && (p.alongside || soldiers || cops.iter().any(near))
         {
             if let Some(mut prompt) = prompt {
-                prompt.offer(30, "E  GIVE UP");
+                prompt.offer(talk::GIVE_UP, "E  GIVE UP");
             }
             // Beside a caller the same key stops the call.
             let caller = |c: &crate::wanted::Call| p.folk.iter().any(|f| f.who.to_bits() == c.who && f.at.distance(mark.at) < 4.5);
             let calling = p.level.calls().iter().any(|c| !c.official && caller(c));
-            if playing.is_some_and(|k| k.now(Action::Interact)) && !calling {
+            if playing.is_some_and(|k| k.now(Action::Interact)) && p.talk.gives_up(now) && !calling {
                 p.surrender = true;
             }
         }
