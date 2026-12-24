@@ -1,6 +1,6 @@
 //! Our vehicles: who is sent, where they drive and stop, and when they are gone again.
 
-use super::{Duty, Hand, Job, Out, RESCUE, Rescue, Unit, Work, drop_work, haul, make_unit, passers, unhook};
+use super::{Duty, Hand, Job, Out, RESCUE, Rescue, Unit, VEHICLES, Work, drop_work, haul, make_unit, passers, unhook};
 use crate::{
     Plan,
     calls::Need,
@@ -13,7 +13,7 @@ use crate::{
 };
 use bevy::prelude::*;
 use oc_city::collide::World as Solids;
-use oc_contract::{Alarm, AlarmKind, Body, Clock, Keeper, Motion, Owner, Pedals, Role, Seated, Town, Vehicle, View};
+use oc_contract::{Alarm, AlarmKind, Body, Clock, Keeper, Motion, Owner, Pedals, Release, Role, Seated, Town, Vehicle, View};
 
 /// Never more than this about, also counting stolen and broken ones.
 const MOST: usize = 4;
@@ -66,6 +66,10 @@ const FURTHER_OUT: f32 = 60.0;
 const PARK_AGAIN: f64 = 0.5;
 /// m/s on the way home, and with somebody or something aboard.
 const HOME: f32 = 10.0;
+/// A crew that was attacked does not wait longer than this for those who are not in yet.
+const FLEES: f64 = 5.0;
+/// A vehicle that was given up is ours for so long. After that it is a car like others, which a tow truck takes out of the way.
+const OURS: f64 = 8.0;
 /// They go when they are this far from the player and not in the picture; after a long time this is enough.
 const GONE: f32 = 70.0;
 const SOON: f32 = 28.0;
@@ -126,7 +130,7 @@ pub fn dispatch(
         let far = match unit.duty {
             Duty::Leave if age > LEAVES || unit.go.hopeless() => Some(SOON),
             Duty::Leave => Some(GONE),
-            Duty::Lost if ours && age > 8.0 => Some(SOON),
+            Duty::Lost if ours && age > OURS => Some(SOON),
             _ => None,
         };
         let strangers = vehicle.seats.iter().flatten().any(|s| !unit.crew.contains(s));
@@ -144,10 +148,30 @@ pub fn dispatch(
             gone.extend(vehicle.seats.iter().flatten());
             continue;
         }
+        if unit.duty == Duty::Lost && age > OURS && !strangers && !unit.crew.iter().any(|c| r.alive(*c) && rides(r, *c, car)) {
+            unhook(&mut commands, &mut out, r, unit);
+            passers::sum_up(unit, now);
+            commands.entity(car).remove::<(Unit, RescueVehicle)>().insert(Motion::Free);
+            out.release.write(Release { entity: car, to: VEHICLES });
+            r.left.push(car);
+            continue;
+        }
         if unit.duty != Duty::Lost {
             about.push((unit.kind.need, unit.duty == Duty::Leave));
         }
     }
+    let (cars, folk) = (&r.cars, &r.folk);
+    r.left.retain(|left| {
+        // Somebody drives it now, or the truck has it.
+        let Some(c) = cars.iter().find(|c| c.who == *left && matches!(c.owner, RESCUE | VEHICLES)) else { return false };
+        let inside = folk.iter().filter(|f| f.car == Some(c.who));
+        if c.owner != VEHICLES || !unseen(c.plan.at, SOON) || inside.clone().any(|f| !f.dead) {
+            return true;
+        }
+        gone.extend(inside.map(|f| f.who));
+        commands.entity(c.who).try_despawn();
+        false
+    });
     for (who, body, mut hand, seated) in &mut hands {
         if let Some(f) = r.person(who) {
             // Another crew may have brought them round.
@@ -222,6 +246,31 @@ pub fn dispatch(
     }
 }
 
+/// Whether they sit in this vehicle.
+fn rides(r: &Rescue, who: Entity, car: Entity) -> bool {
+    r.person(who).is_some_and(|f| f.car == Some(car))
+}
+
+/// Somebody attacks the crew: whatever they were doing is over, and they get away. Others come for the patient.
+fn flee(commands: &mut Commands, out: &mut Out, r: &mut Rescue, unit: &mut Unit, now: f64) {
+    unit.flees = true;
+    let near = |f: &super::Folk| !f.dead && r.player().is_some_and(|p| p.at.distance(f.at) < 30.0);
+    if unit.crew.iter().filter_map(|c| r.person(*c)).any(near) {
+        out.says(crew_name(unit.kind.need), "We are being attacked! Away from here!");
+    }
+    match unit.duty {
+        Duty::Go => leave(r, unit, now),
+        Duty::Work | Duty::Pack => {
+            drop_work(commands, out, r, unit);
+            if let Some(job) = unit.job.take() {
+                r.calls.give_up(job.who.to_bits(), unit.kind.need);
+            }
+            unit.set(Duty::Pack, now);
+        }
+        Duty::Leave | Duty::Lost => {}
+    }
+}
+
 pub fn crew_name(need: Need) -> &'static str {
     match need {
         Need::Medic => "Medic",
@@ -249,7 +298,7 @@ fn leave(r: &mut Rescue, unit: &mut Unit, now: f64) {
     unit.shut.clear();
     unit.go.set(Path::default());
     unit.go.fresh();
-    r.service.back(unit.kind.need, false, now);
+    r.service.back(unit.kind.need, unit.flees, now);
     unit.set(Duty::Leave, now);
 }
 
@@ -573,6 +622,10 @@ pub fn plan(
             }
             continue;
         }
+        if !unit.flees && r.threat(car, now).is_some() {
+            flee(&mut commands, &mut out, r, unit, now);
+        }
+        let boards = if unit.flees { FLEES } else { BOARDS };
         let need = unit.kind.need;
         if let Some(job) = &mut unit.job
             && let Some(i) = r.calls.find(job.who.to_bits(), need)
@@ -679,11 +732,11 @@ pub fn plan(
                 // Whoever still walks back from such a place is waited for.
                 let far = |p: Vec2| p.distance(at) > LONG_WAY || town.solids.car_stop(p).is_some();
                 let walks = |c: &Entity| r.person(*c).is_some_and(|f| !f.dead && f.car != Some(car) && far(flat(f.at)));
-                if unit.crew.iter().any(walks) && unit.watch.walks(dt) {
+                if !unit.flees && unit.crew.iter().any(walks) && unit.watch.walks(dt) {
                     unit.since = now;
                 }
                 let waited = now - unit.since;
-                if aboard && driver || waited > BOARDS && driver {
+                if aboard && driver || waited > boards && driver {
                     let more = unit.job.is_some() && !unit.watch.over();
                     unit.crew.retain(|c| r.person(*c).is_some_and(|f| f.car == Some(car)));
                     if more {
@@ -710,7 +763,7 @@ pub fn plan(
             unit.noise_at = now + 1.0;
             out.alarm.write(Alarm { at: body.at, kind: AlarmKind::Siren, by: Some(car), reach: SIREN_REACH });
         }
-        if out_there || !driver || !(aboard || now - unit.since > BOARDS) {
+        if out_there || !driver || !(aboard || now - unit.since > boards) {
             unit.order = Order::default();
             *pedals = Pedals { handbrake: true, ..Pedals::default() };
             let stands = unit.speed.abs() < 0.3 && flat(body.velocity).length() < 0.3;
@@ -771,7 +824,16 @@ pub fn plan(
                 }
                 r.dice = dice;
             }
-            (if unit.tow.is_some() { HOME * 0.7 } else { HOME }, 0.0)
+            (
+                if unit.tow.is_some() {
+                    HOME * 0.7
+                } else if unit.flees {
+                    unit.kind.pace
+                } else {
+                    HOME
+                },
+                0.0,
+            )
         };
         if vehicle.siren
             && unit.go.side == 0.0

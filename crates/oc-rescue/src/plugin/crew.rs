@@ -21,6 +21,8 @@ const STROLL: f32 = 1.55;
 const OTHER_SIDE: f64 = 8.0;
 /// A medic treats whoever stands this near.
 const CARE: f32 = 2.4;
+/// The medic at the door runs so far from an attacker, and finds the way back from further than that.
+const RUNS: f32 = 30.0;
 /// The two hospitals, each with a door on both sides, at `x` and plus or minus `z`: where one wakes up.
 const HOSPITALS: [(f32, f32); 2] = [(25.0, 13.65), (-567.28, 13.65)];
 const FLOOR: f32 = 0.16;
@@ -89,10 +91,14 @@ pub fn act(
             (walk.way, walk.speed) = (hand.walker.way(&town.solids, &outlines, body.at, to, now, dt, &mut plans), speed);
             false
         };
-        let (Some((car, unit)), true) = (unit, duty != Duty::Lost) else {
-            // Left behind: off along the street, away from the player.
-            let from = rescue.player().map_or(at, |p| flat(p.at));
-            go(&mut walk, at + (at - from).normalize_or(Vec2::Y) * 15.0, STROLL, 0.5);
+        let threat = rescue.threat(hand.unit, now);
+        // To the vehicle, unless the attacker is nearer to it than they are.
+        let cut_off = |car: Vec2| duty == Duty::Pack && threat.is_some_and(|t| t.distance(car) < at.distance(car));
+        let (Some((car, unit)), true) = (unit.filter(|u| !cut_off(flat(u.0.at))), duty != Duty::Lost) else {
+            // Left behind: off along the street, away from the player, or from whoever attacks them.
+            let from = threat.or_else(|| rescue.player().map(|p| flat(p.at))).unwrap_or(at);
+            let speed = if threat.is_some() { RUN } else { STROLL };
+            go(&mut walk, at + (at - from).normalize_or(Vec2::Y) * 15.0, speed, 0.5);
             act.set_if_neq(Act::Move);
             continue;
         };
@@ -141,6 +147,9 @@ pub fn act(
 pub struct AtTheDoor {
     home: Vec2,
     yaw: f32,
+    walker: nav::Walker,
+    /// Ran from somebody, and has to find the way back.
+    fled: bool,
 }
 
 /// One medic stands at the hospital door that is nearest to the player, as long as they are about. Both hospitals are on the map.
@@ -153,16 +162,27 @@ pub fn duty_medic(
     mut blips: ResMut<Blips>,
     mut out: Out,
     mut look_at: Local<f64>,
-    mut medics: Query<(Entity, &Body, &AtTheDoor, &mut Walk, &mut Act, Has<Dead>)>,
+    mut medics: Query<(Entity, &Body, &mut AtTheDoor, &mut Walk, &mut Act, Has<Dead>)>,
 ) {
     let now = clock.seconds;
     // Pushed aside, they go back to their place.
-    for (_, body, door, mut walk, mut act, dead) in &mut medics {
+    let mut plans = PLANS;
+    for (who, body, mut door, mut walk, mut act, dead) in &mut medics {
         if dead || *act == Act::Limp {
             continue;
         }
-        let way = door.home - flat(body.at);
-        *walk = if way.length() > 0.5 && way.length() < 12.0 {
+        let at = flat(body.at);
+        let way = door.home - at;
+        let threat = rescue.threat(who, now).filter(|t| t.distance(at) < RUNS);
+        door.fled |= threat.is_some();
+        let far = way.length();
+        *walk = if let Some(from) = threat {
+            let to = town.solids.ashore(at + (at - from).normalize_or(Vec2::Y) * 15.0);
+            Walk { way: door.walker.way(&town.solids, &[], body.at, to, now, clock.dt, &mut plans), speed: RUN, ..Walk::default() }
+        } else if far > 12.0 && door.fled {
+            let to = door.home;
+            Walk { way: door.walker.way(&town.solids, &[], body.at, to, now, clock.dt, &mut plans), speed: STROLL, ..Walk::default() }
+        } else if far > 0.5 && far < 12.0 {
             Walk { way: way.normalize_or_zero(), speed: STROLL, ..Walk::default() }
         } else {
             Walk { face: Some(door.yaw), ..Walk::default() }
@@ -213,7 +233,7 @@ pub fn duty_medic(
     let who = commands.spawn_empty().id();
     let at = super::upon(&town.solids, home, FLOOR);
     out.make_person.write(MakePerson { entity: who, owner: RESCUE, role: Role::Medic, seed: r.dice.roll(), at, yaw });
-    commands.entity(who).try_insert(AtTheDoor { home, yaw });
+    commands.entity(who).try_insert(AtTheDoor { home, yaw, walker: nav::Walker::default(), fled: false });
 }
 
 /// Any medic on their feet patches the player up for money.

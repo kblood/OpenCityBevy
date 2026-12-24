@@ -17,7 +17,8 @@
 //! - `drive x z [speed] [through] [s at most]`, `steal parked|driven|model [n]`, `out`, `dive`
 //! - `meet [s]`: up to the nearest person in the street, until E would speak to them; `hitch [s]`: asks drivers who stand for a
 //!   ride until one takes the player along
-//! - `fight role n seconds [marked]` (only those whom the map marks as enemies), `fire seconds [left|right|ahead]`
+//! - `fight role n seconds [marked|kneeling|seated]` (only those whom the map marks as enemies, or medics at a patient, or people in
+//!   cars; else those on foot), `fire seconds [left|right|ahead]`
 //! - `near model metres [parked|driven]`: sets the player down with a look at the nearest of these vehicles (`army_heli`, `roadblock` and `soldier` too,
 //!   `police:model` only if it is theirs, and `rescue:model` only if it was sent to help), `gaze model
 //!   seconds`: keeps looking at it, `flee metres`: sets the player down that far off or further, under a roof
@@ -1064,7 +1065,7 @@ impl Play {
         let chest = foe.at
             + Vec3::Y
                 * if foe.seated.is_some() {
-                    1.0
+                    range::LAP
                 } else if foe.act == Act::Limp {
                     0.3
                 } else {
@@ -1423,6 +1424,8 @@ fn role(name: &str) -> Role {
         "criminal" => Role::Criminal,
         "story" => Role::Story,
         "shopkeeper" => Role::Shopkeeper,
+        "medic" => Role::Medic,
+        "firefighter" => Role::Firefighter,
         _ => Role::Civilian,
     }
 }
@@ -2065,7 +2068,10 @@ fn act(
                 }
                 let foes = || w.blips.0.values().filter(|b| b.icon == BlipIcon::Enemy);
                 let marked = |p: &&Man| word(4) != "marked" || foes().any(|b| flat(b.at).distance(flat(p.at)) < 1.5);
-                let near = w.people.iter().filter(|p| p.role == wanted && !p.dead && p.seated.is_none()).filter(marked);
+                let sits = word(4) == "seated";
+                let busy = |p: &&Man| word(4) != "kneeling" || p.act == Act::Talk;
+                let right = |p: &&Man| p.role == wanted && !p.dead && p.seated.is_some() == sits;
+                let near = w.people.iter().filter(right).filter(marked).filter(busy);
                 play.target = near.min_by(|a, b| a.at.distance(w.me.at).total_cmp(&b.at.distance(w.me.at))).map(|p| p.id);
             }
             if let Some(who) = play.target {

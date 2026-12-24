@@ -16,8 +16,10 @@ pub(super) struct Shelf<'w> {
     pub(super) rings: Res<'w, Incoming>,
 }
 
-/// The seat behind the wheel, off the middle of a car: to the left, ahead and up to the driver's chest.
+/// The seat of a motorbike, off its middle: to the left, ahead and up to the rider's chest.
 const SEAT: Vec3 = Vec3::new(0.38, 1.0, 0.05);
+/// From the hips of somebody who sits up to their chest.
+pub(super) const LAP: f32 = 0.48;
 /// The stunner carries nine metres, and somebody takes a step meanwhile.
 const NEAR: f32 = 8.0;
 
@@ -64,6 +66,8 @@ impl Range {
     /// Where to aim for the chest of somebody.
     fn chest(w: &World, who: &Man) -> Vec3 {
         match who.seated.and_then(|s| w.cars.iter().find(|c| c.id == s.car)) {
+            // They are where their hips are.
+            Some(c) if c.half.x > 0.6 => who.at + Vec3::Y * LAP,
             Some(c) => {
                 let (ahead, left) = (Vec3::new(c.yaw.sin(), 0.0, c.yaw.cos()), Vec3::new(c.yaw.cos(), 0.0, -c.yaw.sin()));
                 c.at + left * SEAT.x + Vec3::Y * SEAT.y + ahead * SEAT.z

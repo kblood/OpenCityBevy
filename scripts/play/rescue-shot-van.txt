@@ -1,0 +1,31 @@
+# A medic is shot beside the ambulance as soon as they are out, and the other one through its window, for one's own eyes. Then it
+# stands there with nobody alive in it, and is a car like others.
+#   node scripts/smoke.mjs --play scripts/play/rescue-shot-van.txt --out test-results/rescue-shot-van
+wait 2
+tap backspace 3
+hour 13
+weather clear
+guard
+nocuffs
+give pistol 48
+# Whoever sees somebody go down phones, and the ambulance comes. As in rescue.txt.
+place 248 260 90
+wait 6
+set person 257 262 225
+set person 254.5 259.5 180
+wait 1
+fell
+until rescue 80
+near rescue:ambulance_van 14
+fight medic 1 45
+shot medic-shot-beside-the-ambulance
+fight medic 1 25 seated
+shot driver-shot
+near rescue:ambulance_van 10
+gaze rescue:ambulance_van 1
+shot ambulance-left
+wait 12
+near ambulance_van 12
+gaze ambulance_van 1
+shot ambulance-stands-there
+state
