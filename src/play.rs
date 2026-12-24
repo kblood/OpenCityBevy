@@ -1524,7 +1524,7 @@ fn act(
             ours: o.0 == crate::core::CORE || v.keeper == Keeper::Player,
             sent: o.0 == oc_rescue::plugin::RESCUE,
             lies,
-            leans: bike.map(|b| lean::Leans { asked: b.asked(), turns: b.yaw_rate }),
+            leans: bike.map(|b| lean::Leans { asked: b.asked(), has: b.lean }),
         })
         .collect();
     let me_id = me.id;
