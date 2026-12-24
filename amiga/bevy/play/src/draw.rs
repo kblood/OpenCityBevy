@@ -438,7 +438,7 @@ impl Picture {
             p.stepping = false;
         } else if p.begun {
             let times = [rules, gathered, drawn - fill, fill, painted, laid].map(|d| d.as_secs_f32() * 1000.0);
-            p.overlay.tiles(|_, _, _, dots| tiles = [tiles[0] + 1, tiles[1] + matches!(dots, Dots::New(_)) as u32]);
+            p.overlay.tiles(|_, _, _, dots| tiles = [tiles[0] + 1, tiles[1] + matches!(dots, Dots::New(..)) as u32]);
             // A card needs no runs of dots, and to make them only for this row costs it two milliseconds.
             let carded = cfg!(target_os = "amigaos") && !matches!(p.canvas, Canvas::Indexed(_) | Canvas::Deep(..));
             let covered = if carded { (0, 0) } else { p.overlay.covered() };

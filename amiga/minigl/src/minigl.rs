@@ -11,7 +11,10 @@ use crate::stage::{
     held::{self, What},
     step,
 };
-use oc_amiga_render::{gl::*, overlay::TILE};
+use oc_amiga_render::{
+    gl::*,
+    overlay::{Area, TILE},
+};
 use std::{
     ffi::c_void,
     ptr::null_mut,
@@ -125,6 +128,12 @@ enum Form {
     Anew,
 }
 
+/// Dot `i` of a tile that tells the place of each: across in blue and two bits of red, down in green and the other two.
+fn pattern(i: i32) -> u16 {
+    let (x, y) = (i % TILE, i / TILE);
+    ((x & 15 | (y & 15) << 4 | (x >> 4 | (y >> 4) << 2) << 8) << 4 | 15) as u16
+}
+
 /// How the library comes to something to draw in.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Way {
@@ -184,6 +193,8 @@ pub struct MiniGl {
     /// Squares of one colour in place of a tile.
     evens: Vec<([u8; 4], i32, i32)>,
     form: Form,
+    /// Whether the library was seen to put a part of a tile where it belongs, and to leave the rest alone.
+    parts: bool,
     /// So far, in dots, a tile's picture is shifted on the tile, for each dot to get its own colour. Found out by [`MiniGl::aim`].
     nudge: [f32; 2],
     /// The corners of the tiles.
@@ -247,6 +258,7 @@ impl MiniGl {
             laid: Vec::new(),
             evens: Vec::new(),
             form: Form::Bare,
+            parts: false,
             nudge: [0.0; 2],
             corners: Vec::new(),
             rgba: Vec::new(),
@@ -331,6 +343,8 @@ impl MiniGl {
                 gl.texture(0, 0, 8, &[0xFFFF; 64]);
                 gl.choose();
                 stage::step(&gl.aim());
+                stage::step(&gl.try_parts());
+                gl.forget_tiles();
                 Ok(gl)
             }
             e => Err(format!("the library reports error {e:#x} while it is set up")),
@@ -390,6 +404,10 @@ impl MiniGl {
             }
         }
         stage::step(&format!("tiles: {:?}{}", self.form, if best == f32::MAX { ", though none is right" } else { "" }));
+        self.forget_tiles();
+    }
+
+    fn forget_tiles(&mut self) {
         for name in std::mem::take(&mut self.tiles) {
             call!(self, DeleteTextures, 1, &raw const name);
         }
@@ -405,11 +423,7 @@ impl MiniGl {
             return "tiles: no room for a try".into();
         }
         let shift = |n: i32| (n - 4) as f32 / 8.0;
-        let pixels: Vec<u16> = (0..TILE * TILE)
-            .map(|i| (i % TILE, i / TILE))
-            .map(|(x, y)| (x & 15 | (y & 15) << 4 | (x >> 4 | (y >> 4) << 2) << 8) as u16)
-            .collect();
-        let pixels: Vec<u16> = pixels.iter().map(|p| p << 4 | 15).collect();
+        let pixels: Vec<u16> = (0..TILE * TILE).map(pattern).collect();
         self.tile(0, &pixels);
         let black = 0f32.to_bits();
         call!(self, ClearColor, black, black, black, 1f32.to_bits());
@@ -522,11 +536,11 @@ impl MiniGl {
     }
 
     /// A byte for each colour of each dot into `dots`. Returns whether any of them is half see-through.
-    fn widen(&mut self, pixels: &[u16]) -> bool {
+    fn widen(&mut self, pixels: impl Iterator<Item = u16>) -> bool {
         self.dots.clear();
         // Whole words, and neighbours are mostly alike: a map that turns comes through here again and again.
         let (mut last, mut soft) = ((0, 0u32), false);
-        self.dots.extend(pixels.iter().map(|&p| {
+        self.dots.extend(pixels.map(|p| {
             if p != last.0 {
                 last = (p, u32::from_ne_bytes([p >> 12, p >> 8 & 15, p >> 4 & 15, p & 15].map(|c| c as u8 * 17)));
                 soft |= !matches!(p & 15, 0 | 15);
@@ -536,8 +550,58 @@ impl MiniGl {
         soft
     }
 
-    fn send(&self, high: i32) {
-        call!(self, TexSubImage2D, TEXTURE_2D, 0, 0, 0, TILE, high, RGBA, BYTES, self.dots.as_ptr());
+    fn send(&self, a: Area) {
+        call!(self, TexSubImage2D, TEXTURE_2D, 0, a.x, a.y, a.w, a.h, RGBA, BYTES, self.dots.as_ptr());
+    }
+
+    /// See [`Form::Speck`].
+    fn speck(&mut self, soft: bool) {
+        if let (Form::Speck(cover), false) = (self.form, soft) {
+            let mut dot = self.dots[0].to_ne_bytes();
+            dot[3] = if dot[3] == 0 { 255 - cover } else { cover };
+            self.dots[0] = u32::from_ne_bytes(dot);
+        }
+    }
+
+    /// Whether a part of a tile can be sent alone: the pattern of [`MiniGl::aim`] goes into the middle of a tile of one colour, and then
+    /// half see-through dots into a corner of that. Every dot is read back.
+    fn try_parts(&mut self) -> String {
+        let across = self.width / TILE;
+        if !matches!(self.form, Form::Speck(_)) || across == 0 || TILE > self.height {
+            return "tiles: always whole".into();
+        }
+        const MIDDLE: Area = Area::new(12, 5, 40, 50);
+        const CORNER: Area = Area::new(12, 5, 8, 8);
+        let inside = |a: Area, i: i32| (a.x..a.x + a.w).contains(&(i % TILE)) && (a.y..a.y + a.h).contains(&(i / TILE));
+        let mut all: Vec<u16> = vec![0x0F0F; (TILE * TILE) as usize];
+        self.tile(0, &all);
+        self.parts = true;
+        call!(self, Finish);
+        let begun = Instant::now();
+        for (area, of) in [(MIDDLE, pattern), (CORNER, |_: i32| 0x0008)] as [(Area, fn(i32) -> u16); 2] {
+            (0..TILE * TILE).filter(|&i| inside(area, i)).for_each(|i| all[i as usize] = of(i));
+            self.part(0, &all, area);
+        }
+        let ms = begun.elapsed().as_secs_f32() * 1000.0;
+        let one = 1f32.to_bits();
+        call!(self, ClearColor, one, one, one, one);
+        call!(self, Clear, 0x4100);
+        self.laid.push((0, 0, 0));
+        self.lay();
+        let seen = self.read();
+        let wrong = (0..TILE * TILE)
+            .filter(|&i| {
+                let p = all[i as usize];
+                let cover = (p & 15) as i32;
+                let want = [12, 8, 4].map(|at| ((p >> at & 15) as i32 * 17 * cover + 255 * (15 - cover)) / 15);
+                let dot = seen[(i / TILE * self.width + i % TILE) as usize];
+                // The speck itself is let off.
+                !dot.iter().zip(want).all(|(a, b)| (*a as i32 - b).abs() <= 24)
+            })
+            .count();
+        self.parts = wrong <= 3 && self.error() == 0;
+        let word = if self.parts { "sent alone" } else { "not sent alone" };
+        format!("tiles: parts are {word}, {wrong} dots wrong; {} and {} dots took {ms:.2} ms", MIDDLE.w * MIDDLE.h, CORNER.w * CORNER.h)
     }
 
     /// Lays the tiles over the picture.
@@ -697,12 +761,8 @@ impl Gl for MiniGl {
 
     fn tile(&mut self, id: u16, pixels: &[u16]) {
         let begun = Instant::now();
-        let soft = self.widen(pixels);
-        if let (Form::Speck(cover), false) = (self.form, soft) {
-            let mut dot = self.dots[0].to_ne_bytes();
-            dot[3] = if dot[3] == 0 { 255 - cover } else { cover };
-            self.dots[0] = u32::from_ne_bytes(dot);
-        }
+        let soft = self.widen(pixels.iter().copied());
+        self.speck(soft);
         let at = id as usize;
         if self.hard.len() <= at {
             self.hard.resize(at + 1, false);
@@ -719,8 +779,26 @@ impl Gl for MiniGl {
             }
             call!(self, TexImage2D, TEXTURE_2D, 0, RGBA, TILE, TILE, 0, RGBA, BYTES, self.dots.as_ptr());
         } else {
-            self.send(TILE);
+            self.send(Area::new(0, 0, TILE, TILE));
         }
+        self.fresh += 1;
+        self.spent[0] += begun.elapsed();
+    }
+
+    fn part(&mut self, id: u16, pixels: &[u16], area: Area) {
+        // Whole groups of four dots in a row.
+        let (from, to) = (area.x & !3, (area.x + area.w + 3 & !3).min(TILE));
+        let area = Area::new(from, area.y, to - from, area.h);
+        // One that is not there yet goes over whole.
+        if !self.parts || self.tiles.get(id as usize).is_none_or(|name| *name == 0) || area.w * area.h > TILE * TILE * 7 / 8 {
+            return self.tile(id, pixels);
+        }
+        let begun = Instant::now();
+        let rows = pixels.chunks_exact(TILE as usize).skip(area.y as usize).take(area.h as usize);
+        let soft = self.widen(rows.flat_map(|row| row[from as usize..to as usize].iter().copied()));
+        self.speck(soft);
+        self.bind(true, id);
+        self.send(area);
         self.fresh += 1;
         self.spent[0] += begun.elapsed();
     }

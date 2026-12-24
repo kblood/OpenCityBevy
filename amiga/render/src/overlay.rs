@@ -32,39 +32,30 @@ impl Area {
 /// Edge of a tile.
 pub const TILE: i32 = 64;
 
+/// Whether all of a row are this one.
+fn all(row: &[u8], one: u8) -> bool {
+    let (fours, rest) = row.as_chunks::<4>();
+    fours.iter().all(|f| u32::from_ne_bytes(*f) == u32::from_ne_bytes([one; 4])) && rest.iter().all(|d| *d == one)
+}
+
 /// The rows of a letter, its first used column and its width.
 type Shape = ([u8; 9], u8, u8);
 
 struct Tile {
     changed: bool,
+    /// Nothing was painted there since it was wiped.
+    bare: bool,
     empty: bool,
     /// The only ink on it, if there is just one.
     even: Option<u8>,
-    /// What was last handed out as new: a sum of its dots, 0 for nothing yet.
-    sum: u64,
-}
-
-/// Two sums that hardly ever agree for two pictures of a tile.
-fn sum<'a>(rows: impl Iterator<Item = &'a [u8]>) -> u64 {
-    let (mut a, mut b) = (1u32, 0x9E37_79B9u32);
-    for row in rows {
-        for four in row.chunks(4) {
-            let word = match four {
-                &[p, q, r, s] => u32::from_be_bytes([p, q, r, s]),
-                less => less.iter().fold(0, |w, d| w << 8 | *d as u32),
-            };
-            a = (a ^ word).wrapping_mul(0x0100_0193).rotate_left(7);
-            b = b.rotate_left(5).wrapping_add(word) ^ a;
-        }
-    }
-    (a as u64) << 32 | b as u64 | 1
 }
 
 /// What there is to know about a tile, for a 3D card. Colours are 4-4-4-4 bits, red highest, cover lowest.
 pub enum Dots<'a> {
     /// As at the last call.
     Same,
-    New(&'a [u16]),
+    /// The whole tile, and the part of it that may differ from what was last handed out as new.
+    New(&'a [u16], Area),
     /// One colour all over, so that nothing has to be sent: veils over the whole picture are like that.
     Even(u16),
 }
@@ -82,6 +73,8 @@ pub struct Overlay {
     pub height: i32,
     /// Numbers of inks; 0 is nothing.
     dots: Vec<u8>,
+    /// The same as each tile was when it was last handed out as new.
+    handed: Vec<u8>,
     inks: Vec<Ink>,
     /// The numbers of the inks asked for last, each at a place that follows from the ink.
     known: [(Ink, u8); 64],
@@ -131,11 +124,14 @@ impl Overlay {
     /// `letter` gives a letter's rows from the top, each a digit in base 32 with the leftmost dot highest, five dots wide.
     pub fn new(width: i32, height: i32, letter: fn(char) -> &'static str) -> Overlay {
         let across = (width + TILE - 1) / TILE;
-        let tiles = (0..across * ((height + TILE - 1) / TILE)).map(|_| Tile { changed: false, empty: true, even: None, sum: 0 }).collect();
+        let tiles =
+            (0..across * ((height + TILE - 1) / TILE)).map(|_| Tile { changed: false, bare: true, empty: true, even: None }).collect();
         Overlay {
             width,
             height,
             dots: vec![0; (width * height) as usize],
+            // Only a 3D card is handed tiles.
+            handed: Vec::new(),
             inks: vec![[0; 4]],
             known: [([0; 4], 0); 64],
             runs: (0..height).map(|_| Vec::new()).collect(),
@@ -185,7 +181,8 @@ impl Overlay {
         let across = (self.width + TILE - 1) / TILE;
         for j in a.y / TILE..=(a.y + a.h - 1) / TILE {
             for i in a.x / TILE..=(a.x + a.w - 1) / TILE {
-                self.tiles[(j * across + i) as usize].changed = true;
+                let tile = &mut self.tiles[(j * across + i) as usize];
+                (tile.changed, tile.bare) = (true, false);
             }
         }
     }
@@ -193,8 +190,24 @@ impl Overlay {
     /// Back to nothing.
     pub fn wipe(&mut self, a: Area) {
         let a = a.cut(self.whole());
-        self.touch(a);
-        self.fill(a, 0);
+        if a.w <= 0 || a.h <= 0 {
+            return;
+        }
+        let across = (self.width + TILE - 1) / TILE;
+        for j in a.y / TILE..=(a.y + a.h - 1) / TILE {
+            for i in a.x / TILE..=(a.x + a.w - 1) / TILE {
+                let n = (j * across + i) as usize;
+                // Most of the picture is as empty as it was.
+                if self.tiles[n].bare {
+                    continue;
+                }
+                let tile = Area::new(i * TILE, j * TILE, TILE, TILE).cut(self.whole());
+                let part = a.cut(tile);
+                (self.tiles[n].changed, self.tiles[n].bare) = (true, part.w == tile.w && part.h == tile.h);
+                self.stale[part.y as usize..(part.y + part.h) as usize].fill(true);
+                self.fill(part, 0);
+            }
+        }
     }
 
     fn fill(&mut self, a: Area, number: u8) {
@@ -407,6 +420,7 @@ impl Overlay {
     /// Hands out the tiles for a 3D card: every one that is not empty, with its number and place.
     pub fn tiles(&mut self, mut each: impl FnMut(u16, i32, i32, Dots)) {
         let across = (self.width + TILE - 1) / TILE;
+        self.handed.resize(self.dots.len(), 0);
         let mut inks = [0u16; 256];
         for (n, i) in inks.iter_mut().zip(&self.inks) {
             *n = (i[0] as u16 >> 4) << 12 | (i[1] as u16 >> 4) << 8 | i[2] as u16 & 0xF0 | i[3] as u16 >> 4;
@@ -415,20 +429,33 @@ impl Overlay {
         for (n, tile) in self.tiles.iter_mut().enumerate() {
             let (x, y) = (n as i32 % across * TILE, n as i32 / across * TILE);
             let mut changed = core::mem::take(&mut tile.changed);
-            if changed {
+            // The part that is not as it was handed out last: from which row to which, and a bit for every four columns.
+            let (mut rows, mut columns) = (0..0, 0u32);
+            if changed && tile.bare {
+                (tile.even, tile.empty) = (Some(0), true);
+            } else if changed {
                 let (wide, high) = ((self.width - x).min(TILE) as usize, (self.height - y).min(TILE) as usize);
-                let row = |j: usize| &self.dots[((y + j as i32) * self.width + x) as usize..][..wide];
-                let first = row(0)[0];
-                tile.even = (0..high).all(|j| row(j).iter().all(|d| *d == first)).then_some(first);
+                let row = |j: usize| ((y + j as i32) * self.width + x) as usize..((y + j as i32) * self.width + x) as usize + wide;
+                let first = self.dots[row(0).start];
+                tile.even = (0..high).all(|j| all(&self.dots[row(j)], first)).then_some(first);
                 tile.empty = tile.even == Some(0);
                 // Much is wiped and painted again as it was, and to send a tile to the card takes long.
-                let now = if tile.even.is_none() { sum((0..high).map(row)) } else { tile.sum };
-                changed = now != tile.sum;
-                tile.sum = now;
+                if tile.even.is_none() {
+                    for j in 0..high {
+                        let (now, was) = (&self.dots[row(j)], &mut self.handed[row(j)]);
+                        let other = now.chunks(4).zip(was.chunks(4)).enumerate().fold(0, |all, (n, (a, b))| all | ((a != b) as u32) << n);
+                        if other != 0 {
+                            rows = if columns == 0 { j } else { rows.start }..j + 1;
+                            columns |= other;
+                            was.copy_from_slice(now);
+                        }
+                    }
+                }
+                changed = columns != 0;
                 if changed {
                     pixels.fill(0);
                     for (j, out) in pixels.chunks_exact_mut(TILE as usize).enumerate().take(high) {
-                        for (o, d) in out.iter_mut().zip(row(j)) {
+                        for (o, d) in out.iter_mut().zip(&self.dots[row(j)]) {
                             *o = inks[*d as usize];
                         }
                     }
@@ -437,7 +464,10 @@ impl Overlay {
             if !tile.empty {
                 let dots = match tile.even {
                     Some(ink) => Dots::Even(inks[ink as usize]),
-                    None if changed => Dots::New(&pixels),
+                    None if changed => {
+                        let (from, to) = (columns.trailing_zeros() as i32 * 4, (32 - columns.leading_zeros() as i32) * 4);
+                        Dots::New(&pixels, Area::new(from, rows.start as i32, to - from, rows.len() as i32))
+                    }
                     None => Dots::Same,
                 };
                 each(n as u16, x, y, dots);

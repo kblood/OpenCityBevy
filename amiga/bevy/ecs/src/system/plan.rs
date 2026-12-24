@@ -10,11 +10,17 @@ use crate::{
     change_detection::{ComponentTicksMut, ComponentTicksRef, Tick},
     component::ComponentId,
     entity::{Entities, EntityAllocator},
-    query::{QueryData, QueryFilter, QueryState},
+    query::{take_new_archetypes, QueryData, QueryFilter, QueryState},
     world::{unsafe_world_cell::UnsafeWorldCell, WorldId},
 };
 use alloc::vec::Vec;
-use core::ptr::NonNull;
+use core::{
+    ptr::NonNull,
+    sync::atomic::{AtomicBool, Ordering},
+};
+
+/// Somewhere in the program is a query within a query. Then each must be asked itself, so that it tells the inner one of news.
+pub(crate) static NESTED: AtomicBool = AtomicBool::new(false);
 
 /// The error if it is not there.
 type Missing = fn() -> SystemParamValidationError;
@@ -232,7 +238,11 @@ pub(super) unsafe fn enter(
                 How::Own => item.cast::<*mut u8>().write(state),
                 How::Query(refresh) => {
                     if (*state.cast::<AnyQueryState>()).archetype_generation != world.archetypes().generation() {
-                        refresh(state, world);
+                        if NESTED.load(Ordering::Relaxed) {
+                            refresh(state, world);
+                        } else {
+                            take_new_archetypes(state.cast(), world);
+                        }
                     }
                     item.cast::<AnyQuery>().write(AnyQuery { world, state, last_run, this_run: tick });
                 }

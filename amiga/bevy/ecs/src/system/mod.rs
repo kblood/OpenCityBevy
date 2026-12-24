@@ -149,6 +149,7 @@ pub use idle::*;
 pub use input::*;
 pub use observer_system::*;
 pub use plan::Plan;
+pub(crate) use plan::NESTED;
 pub use query::*;
 pub use schedule_system::*;
 pub use system::*;

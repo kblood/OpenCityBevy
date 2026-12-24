@@ -3099,6 +3099,7 @@ unsafe impl<D: ReadOnlyQueryData + 'static, F: QueryFilter + 'static> WorldQuery
         component_access_set: &mut FilteredAccessSet,
         world: UnsafeWorldCell,
     ) {
+        crate::system::NESTED.store(true, core::sync::atomic::Ordering::Relaxed);
         state.init_access(system_name, component_access_set, world);
     }
 

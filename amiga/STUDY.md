@@ -789,6 +789,18 @@ What this round leaves out changes nothing in the game, and with equal loading t
 - The clock is read after 64 rules instead of 16; one look costs 16 µs there.
 - Without sound nothing works out short sounds any more. Each shot used to send six rays through the city for its echo.
 
+On BigMig that is 85.5 ms a picture in the trial, after 97.3 before it, with 122 MB at most from outside.
+
+**Pictures over half a second.** They came at the same places in every run, about 45 s and 112 s into the trial, spread over many rules. When something turns up with a set of components that nothing
+had before, every query of the game looks whether that is for it, and in Bevy each has a copy of its own of the code for that. On the PC the picture at 45 s used 172 such copies, 110 of the 155 KB
+of code that other pictures do not use, and BigMig translates each of them first. Our copy of `bevy_ecs` now has one for all queries. For two whole trials it was compared with the old copies: always the same answer.
+
+**Texts and map.** A tile of 64 by 64 dots takes about 4 ms to reach the card, and 2.1 a picture were sent, mostly for a few digits or a turning map. The overlay now tells which part of a tile
+differs from what the card already has, and only that goes over: on the PC 8.0 of 14.3 million dots in one trial. MiniGL is tried at the start with a pattern whose every dot is read back; if one lands wrong, whole tiles are
+sent as before. `steps.txt` says which it is.
+
+**Largest piece of memory.** Of 53 requests for 1 MB and more, during the start and 10 s of the trial, the largest is 28.4 MB and the next 12.3 MB. Ordinary play and saving were not looked at.
+
 ## Changed in the game's own crates
 
 The branch stands on train 12 of main (`1d4789d1`). Without these resources the game does what it does in main:

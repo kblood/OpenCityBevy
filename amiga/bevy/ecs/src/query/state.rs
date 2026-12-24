@@ -100,6 +100,63 @@ pub struct QueryState<D: QueryData, F: QueryFilter = ()> {
     par_iter_span: Span,
 }
 
+/// CHANGED for the Amiga: once in the program. In Bevy every query has this for itself, and when something with a new set of
+/// components turns up all those copies run in the same round: 110 KB of code that had not run for long, half a second to translate.
+///
+/// The query's own `matches_component_set` is not asked: `component_access` says the same, as it is made of the same `D` and `F`.
+///
+/// # Safety
+/// `state` is the address of a [`QueryState`] of any query, of this world, and nobody else has it.
+#[inline(never)]
+pub(crate) unsafe fn take_new_archetypes(state: *mut QueryState<(), ()>, world: UnsafeWorldCell) {
+    // SAFETY: the caller vouches for it. The fields are taken one by one, all of them come before those of the query's own types.
+    let (seen, tables, archetypes, access, storages, is_dense) = unsafe {
+        (
+            &mut (*state).archetype_generation,
+            &mut (*state).matched_tables,
+            &mut (*state).matched_archetypes,
+            &(*state).component_access,
+            &mut (*state).matched_storage_ids,
+            (*state).is_dense,
+        )
+    };
+    let all = world.archetypes();
+    let mut take = |archetype: &Archetype| {
+        let fits = access.filter_sets.iter().any(|set| {
+            set.with.iter().all(|id| archetype.contains(id)) && !set.without.iter().any(|id| archetype.contains(id))
+        });
+        if !fits {
+            return;
+        }
+        let index = archetype.id().index();
+        if !archetypes.contains(index) {
+            archetypes.grow_and_insert(index);
+            if !is_dense {
+                storages.push(StorageId { archetype_id: archetype.id() });
+            }
+        }
+        let index = archetype.table_id().as_usize();
+        if !tables.contains(index) {
+            tables.grow_and_insert(index);
+            if is_dense {
+                storages.push(StorageId { table_id: archetype.table_id() });
+            }
+        }
+    };
+    let old = core::mem::replace(seen, all.generation());
+    if access.required.is_clear() {
+        all[old..].iter().for_each(take);
+    } else if let Some(some) = access
+        .required
+        .iter()
+        // Only archetypes with a component that it needs, and of these components the one in the fewest.
+        .filter_map(|id| all.component_index().get(&id).map(|index| index.keys()))
+        .min_by_key(ExactSizeIterator::len)
+    {
+        some.filter(|id| **id >= old.0).for_each(|id| take(&all[*id]));
+    }
+}
+
 impl<D: QueryData, F: QueryFilter> fmt::Debug for QueryState<D, F> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("QueryState")
@@ -569,60 +626,8 @@ impl<D: QueryData, F: QueryFilter> QueryState<D, F> {
         F::update_archetypes(&mut self.filter_state, world);
         // CHANGED for the Amiga: nearly always there is nothing new, and then the rest of this is not even called.
         if self.archetype_generation != world.archetypes().generation() {
-            self.take_new_archetypes(world);
-        }
-    }
-
-    #[inline(never)]
-    fn take_new_archetypes(&mut self, world: UnsafeWorldCell) {
-        if self.component_access.required.is_clear() {
-            let archetypes = world.archetypes();
-            let old_generation =
-                core::mem::replace(&mut self.archetype_generation, archetypes.generation());
-
-            for archetype in &archetypes[old_generation..] {
-                // SAFETY: The validate_world call ensures that the world is the same the QueryState
-                // was initialized from.
-                unsafe {
-                    self.new_archetype(archetype);
-                }
-            }
-        } else {
-            // skip if we are already up to date
-            if self.archetype_generation == world.archetypes().generation() {
-                return;
-            }
-            // if there are required components, we can optimize by only iterating through archetypes
-            // that contain at least one of the required components
-            let potential_archetypes = self
-                .component_access
-                .required
-                .iter()
-                .filter_map(|component_id| {
-                    world
-                        .archetypes()
-                        .component_index()
-                        .get(&component_id)
-                        .map(|index| index.keys())
-                })
-                // select the component with the fewest archetypes
-                .min_by_key(ExactSizeIterator::len);
-            if let Some(archetypes) = potential_archetypes {
-                for archetype_id in archetypes {
-                    // exclude archetypes that have already been processed
-                    if archetype_id < &self.archetype_generation.0 {
-                        continue;
-                    }
-                    // SAFETY: get_potential_archetypes only returns archetype ids that are valid for the world
-                    let archetype = &world.archetypes()[*archetype_id];
-                    // SAFETY: The validate_world call ensures that the world is the same the QueryState
-                    // was initialized from.
-                    unsafe {
-                        self.new_archetype(archetype);
-                    }
-                }
-            }
-            self.archetype_generation = world.archetypes().generation();
+            // SAFETY: the shared code only uses the fields before those of `D` and `F`, and the struct is `repr(C)`.
+            unsafe { take_new_archetypes(core::ptr::from_mut(self).cast(), world) };
         }
     }
 

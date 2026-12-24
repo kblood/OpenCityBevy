@@ -19,6 +19,7 @@ and writes every pair down, several times over: 180 MB for a moment and 42 MB fo
 | `src/system/idle.rs` | New: rules about somebody who is not there, by a list the program hands in, are left out while that is so. |
 | `src/message/message_writer.rs` | `write_batch` with an empty batch does not mark the messages as changed. |
 | `src/system/plan.rs`, `src/system/function_system.rs`, `src/system/system_param.rs`, `src/message/*.rs`, `../ecs-macros` | The parameters of all systems are collected by one piece of code that follows a list. In Bevy every system has a copy of its own of that, a third of all code that runs in a round. `Res`, `ResMut` and `Query` got a fixed order of their fields for it. The macro `SystemParam` writes the two functions `plan` and `watch` too, and is otherwise as published. |
+| `src/query/state.rs`, `src/system/plan.rs`, `src/query/fetch.rs` | When something with a new set of components turns up, one piece of code looks for all queries whether it is for them. In Bevy each query has a copy of its own, and all of those run in the same round. |
 | `src/schedule/node.rs` | Goes through the pairs instead of a list of them. |
 | `src/archetype.rs` | `Edges` lists only the bundles that were put on or taken off that archetype, sorted. It was an array over all bundles in each of 880 archetypes. |
 | `src/storage/sparse_set.rs` | `SparseSet` keeps places in two bytes, so it holds at most 65,535 values. Each table and each archetype has one place for every component there is. |

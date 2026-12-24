@@ -1,7 +1,10 @@
 //! [`Gl`] in the plainest way: every dot worked out alone, with floating point and a depth of 32 bits. It shows what a card
 //! should make of the same calls, so that a card's picture has something to be compared with. Far too slow to play with.
 
-use oc_amiga_render::{gl::*, overlay::TILE};
+use oc_amiga_render::{
+    gl::*,
+    overlay::{Area, TILE},
+};
 use std::collections::BTreeMap;
 
 type M = [f32; 16];
@@ -178,6 +181,14 @@ impl Gl for Plain {
     }
     fn tile(&mut self, id: u16, pixels: &[u16]) {
         self.tiles.insert(id, pixels.to_vec());
+    }
+    fn part(&mut self, id: u16, pixels: &[u16], a: Area) {
+        // Only what a card would get, so that a picture shows if that is too little.
+        let tile = self.tiles.entry(id).or_insert_with(|| vec![0; (TILE * TILE) as usize]);
+        for y in a.y..a.y + a.h {
+            let row = (y * TILE + a.x) as usize..(y * TILE + a.x + a.w) as usize;
+            tile[row.clone()].copy_from_slice(&pixels[row]);
+        }
     }
     fn flat(&mut self, id: u16, x: i32, y: i32) {
         let Some(tile) = self.tiles.get(&id) else { return };

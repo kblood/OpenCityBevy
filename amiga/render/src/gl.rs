@@ -14,7 +14,7 @@ use crate::{
     front::*,
     horizon::Horizon,
     models::{BOX, LETTERS, MODELS, OWN, PUFF, bounds},
-    overlay::{Dots, Overlay, TILE},
+    overlay::{Area, Dots, Overlay, TILE},
 };
 use alloc::{vec, vec::Vec};
 use core::ops::Range;
@@ -40,6 +40,10 @@ pub trait Gl {
     fn list(&mut self, quads: &[u32]);
     /// A piece of what lies flat on the picture, 64 x 64 in 4-4-4-4 bits, cover lowest. It replaces what `id` was before.
     fn tile(&mut self, id: u16, pixels: &[u16]);
+    /// As `tile`, when only `area` of it differs from what `id` was before: a card may take just that.
+    fn part(&mut self, id: u16, pixels: &[u16], _area: Area) {
+        self.tile(id, pixels);
+    }
     /// Lays piece `id` over the picture with its top left at a pixel. Nothing else follows but more of them.
     fn flat(&mut self, id: u16, x: i32, y: i32);
     /// Where piece `id` would lie, a square of one colour, packed as in `tile`. A card can do without a texture for that.
@@ -737,7 +741,7 @@ pub fn lay(over: &mut Overlay, gl: &mut impl Gl) {
     over.tiles(|id, x, y, dots| {
         match dots {
             Dots::Same => {}
-            Dots::New(pixels) => gl.tile(id, pixels),
+            Dots::New(pixels, area) => gl.part(id, pixels, area),
             Dots::Even(colour) => return gl.even(id, colour, x, y),
         }
         gl.flat(id, x, y);
