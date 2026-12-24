@@ -285,7 +285,8 @@ pub enum BlipIcon {
 /// The one-line hint ("F  GET IN"). Rebuilt each frame: cleared by core before `Think`; the highest rank is shown.
 /// What the use key does and what F does need not fight: when the best line of each stands before everything else, `text` is the
 /// one of the use key, whatever the ranks of the two, and F's stands `beside` it. What a blow would do (V) takes nobody's place: it
-/// stands behind whatever else there is, and alone only where there is nothing else.
+/// stands behind whatever else there is, and alone only where there is nothing else. Where there is no room for all of it the HUD
+/// drops parts from the end, so what is [`Prompt::URGENT`] is read first.
 #[derive(Resource, Clone, Debug, Default)]
 pub struct Prompt {
     pub text: String,
@@ -301,6 +302,8 @@ pub struct Prompt {
 impl Prompt {
     /// The key for a blow, as it stands before what it does.
     const BLOW: &str = "V  ";
+    /// F's line of this rank or a higher one, such as the way out of a burning car, is read before the one of the use key.
+    pub const URGENT: u8 = 50;
 
     /// 0: only the use key, 1: only F, 2: both, another key, or none at all.
     fn kind(text: &str) -> usize {
@@ -347,8 +350,9 @@ impl Prompt {
     pub fn line(&self) -> String {
         let mut line = self.text.clone();
         if !self.beside.is_empty() {
-            line.push_str(" · ");
-            line.push_str(self.beside.split_once(" THE ").map_or(self.beside.as_str(), |b| b.0));
+            let beside = self.beside.split_once(" THE ").map_or(self.beside.as_str(), |b| b.0);
+            let urgent = self.best[1].as_ref().is_some_and(|b| b.0 >= Self::URGENT);
+            line = if urgent { format!("{beside} · {line}") } else { format!("{line} · {beside}") };
         }
         if let Some((_, blow)) = self.blow.as_ref().filter(|b| !self.text.starts_with(b.1.as_str())) {
             line.push_str(" · ");
@@ -1159,6 +1163,25 @@ mod tests {
         p.text.push_str(" · R  CLOTHES");
         p.offer(20, "F  GET IN THE HALDEN SUV");
         assert_eq!(p.line(), "E  OPEN THE BOOT · R  CLOTHES · F  GET IN");
+    }
+
+    #[test]
+    fn what_cannot_wait_is_read_first_and_the_keys_stay_as_they_are() {
+        let start = (3, "E  START THE LONG WAY HOME");
+        for (rank, line) in [
+            (Prompt::URGENT, "F  GET OUT, IT IS BURNING · E  START THE LONG WAY HOME · V  HIT"),
+            (Prompt::URGENT - 1, "E  START THE LONG WAY HOME · F  GET OUT, IT IS BURNING · V  HIT"),
+        ] {
+            let out = (rank, "F  GET OUT, IT IS BURNING");
+            for offers in [[start, out], [out, start]] {
+                let mut p = Prompt::default();
+                p.offer(1, "V  HIT");
+                offers.iter().for_each(|o| p.offer(o.0, o.1));
+                // Who goes by the text and the rank to see whether a key is theirs finds the same as ever.
+                assert_eq!((p.rank, p.text.as_str(), p.beside.as_str()), (3, start.1, out.1));
+                assert_eq!(p.line(), line);
+            }
+        }
     }
 
     #[test]

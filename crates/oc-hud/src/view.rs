@@ -97,13 +97,18 @@ impl Places {
     /// picture, up to a third of it from the lower edge, whatever the size of the letters. There the words stand left of the middle and
     /// the prompt with the bar under it right of it, from under the notice down to where the aim ends: over every dial. A long prompt
     /// takes more rows, and where the bar has no room under them it stands under the words.
+    /// For everybody else a second row of the prompt goes on the place of the bar, which then stands right of the aim.
     pub fn words(&self, s: &Shown) -> [Area; 3] {
-        if !s.aside() {
-            return [self.bar, self.prompt, self.lines];
-        }
         let (none, left) = (Area::default(), self.beside());
         let (top, wide) = (left.y, left.w);
         let x = self.aim.x + self.aim.w + MARGIN;
+        if !s.aside() {
+            if self.hint(s).len() < 2 {
+                return [self.bar, self.prompt, self.lines];
+            }
+            let bar = if s.bar.is_some() { Area::new(x, top, BAR.min(wide), self.bar.h) } else { none };
+            return [bar, Area { y: self.prompt.y - LINE, h: self.prompt.h + LINE, ..self.prompt }, self.lines];
+        }
         let (deep, moves) = (self.deep(s), self.bar_moves(s));
         let under = if s.bar.is_some() { self.bar.h } else { 0 };
         let lines = match spoken(self.said(s), &s.line).len() as i32 {
@@ -139,23 +144,23 @@ impl Places {
         if s.flight.is_some() { left.h.min(self.flight.y - 1 - left.y) } else { left.h }
     }
 
-    /// The rows of the prompt as they are drawn. At the dials there are as many as it needs and as fit; where that is not enough whole
-    /// parts of it (`E  START THE JOB · F  GET OUT`) go from the end before anything is cut.
+    /// The rows of the prompt as they are drawn. At the dials there are as many as it needs and as fit, elsewhere two, or one under the
+    /// wheel; where that is not enough whole parts of it (`E  START THE JOB · F  GET OUT`) go from the end before anything is cut.
     pub fn hint(&self, s: &Shown) -> Vec<String> {
         if s.prompt.is_empty() {
             return Vec::new();
         }
-        let (wide, most) = if s.aside() { (self.beside().w, (self.deep(s) - 4) / LINE) } else { (self.prompt.w, 1) };
+        let (wide, most) = match () {
+            () if s.aside() => (self.beside().w, (self.deep(s) - 4) / LINE),
+            () => (self.prompt.w, if s.wheel.is_some() { 1 } else { 2 }),
+        };
         let (wide, mut text) = (wide - 8, s.prompt.as_str());
-        if width(text) <= wide || most < 2 {
-            return vec![cut(text, wide)];
-        }
         while wrap(text, wide).len() as i32 > most
             && let Some((first, _)) = text.rsplit_once(" · ")
         {
             text = first;
         }
-        rows(text, wide, most as usize)
+        if width(text) <= wide { vec![text.into()] } else { rows(text, wide, most as usize) }
     }
 
     /// Whether the bar stands under the words, since a long prompt leaves no room for it.

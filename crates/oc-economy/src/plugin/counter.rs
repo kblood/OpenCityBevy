@@ -95,7 +95,7 @@ pub(super) fn open(
         return;
     }
     if shelf.masked.0 {
-        prompt.offer(RANK, format!("E  Take the mask off · {} serves no masks", shop.name));
+        prompt.offer(RANK, format!("E  Take the mask off · no masks at {}", shop.name));
         if pressed.now(Action::Interact) {
             dress.write(wants::Dress::Unmask);
         }

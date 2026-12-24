@@ -50,7 +50,7 @@ const LOCK: f32 = 0.6;
 /// Whoever sits in a burning car when the replay is over has at least so many seconds before it blows up, and is told so. That goes
 /// before almost every other line.
 const ESCAPE: f32 = 6.0;
-const ESCAPE_RANK: u8 = 50;
+const ESCAPE_RANK: u8 = Prompt::URGENT;
 const ESCAPE_LINE: &str = "{enter}  GET OUT, IT IS BURNING";
 
 pub struct RewatchJoin;
