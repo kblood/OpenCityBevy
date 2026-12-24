@@ -41,6 +41,7 @@ const speed = ['water-speed.play', 'play/army-speed.txt', '../tests/play/flight-
 const measures = Object.entries({
   'costs': 300, 'look-twelve': 240, 'snow-cost': 200, 'snow-cost-2': 200, 'snow-cost-3': 200, 'look-cost': 220, 'country-cost': 200, 'lamp-cost': 220,
   'heli-cost': 180, 'cockpit-cost': 150, 'fill-cost': 220, 'fill-cost-2': 220, 'memory-long': 400, 'crowd-cost': 150, 'crowd-cost-2': 150,
+  'glass-cost': 200, 'glass-cost-2': 200,
 }).map(([name, seconds]) => one(`play/${name.replace(/-\d$/, '')}.txt`, seconds, name));
 // Only ever played by hand, with --play.
 const byHand = ['army', 'army-frames', 'look', 'web-costs', 'zoo-speed'];
