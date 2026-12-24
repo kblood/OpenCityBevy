@@ -252,7 +252,7 @@ const variables = new Map(given.filter((g) => /^[A-Z_]+=/.test(g)).map((g) => [g
 
 async function start() {
   const lacks = missing();
-  if (lacks.length) return stop(`This browser cannot run the game. It lacks: ${lacks.join(', ')}.\n\nA current Chrome, Edge or Firefox on a PC can.`);
+  if (lacks.length) return stop(`This browser cannot run the game. It lacks: ${lacks.join(', ')}.\n\nA current Chrome or Edge on a PC can.`);
   const list = await (await fetch('files.json', { cache: 'no-cache' })).json();
   whole = [list.module, ...list.packs, ...(list.programs ? [list.programs] : [])].reduce((sum, f) => sum + f.size, 0);
   if (list.programs) {
