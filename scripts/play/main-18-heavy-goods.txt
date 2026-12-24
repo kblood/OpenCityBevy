@@ -23,13 +23,13 @@ shot m18b-truck
 laps 230 22 304.9 471 380 381.3 447 440 380 504 | hide the truck
 shot m18b-gone
 state
-# In by the north side of the yard: people sit on the bench in the middle of its mouth.
-drive 304.9 415 12 through 60
-taxi 296 413 3 6
-taxi 285 413 4 6
-taxi 262 420 4 6
-taxi 246 424 4 6
-taxi 246 431.5 2 2.5
+# In between the building and the hedges of the little park: the lane there is five metres wide.
+drive 304.9 446 12 through 120
+taxi 301.5 437 3 5
+taxi 296 434.2 2.5 5
+taxi 285 434.2 3 5
+taxi 266 434.2 3 5
+taxi 251.5 434.2 2 2.5
 hold space 2
 reach 8 call iona
 shot m18b-yard

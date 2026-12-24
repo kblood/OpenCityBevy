@@ -23,9 +23,11 @@ sail -240 612 6.5 6
 sail -262 593 6.5 5
 sail -245 600 6.5 5
 reach 5 marker poles
-sail -215 592 4.5 5
+# To the pole from the north: on the way past it the boat slides on, and from the west it slid into the jetty.
+sail -232 586 6 4.5
+sail -215 592 4.5 4.5
 shot m16-poles
-sail -160 590 4.5 6
+sail -160 591 4.5 4
 sail -130 592 4.5 5
 sail -122 610 4.5 3
 reach 5 last reeds

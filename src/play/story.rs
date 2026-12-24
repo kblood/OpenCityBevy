@@ -543,7 +543,8 @@ impl Told {
                 let there = w.goal.text.to_lowercase().contains(&text.to_lowercase());
                 if there || self.end == Some(false) { Some(there) } else { (t > 240.0).then_some(false) }
             }
-            // Round and round through some places until the goal after the bar is there: `laps 200 22 x z x z x z | hide the truck`.
+            // Round and round through some places until the goal after the bar is there: `laps 200 22 x z x z x z | hide the truck`; with
+            // `| nostars` until nobody looks for the player.
             "laps" => {
                 let (way, text) = line.split_once('|').unwrap_or((line, ""));
                 let all: Vec<f32> = way.split_whitespace().skip(3).filter_map(|n| n.parse().ok()).collect();
@@ -555,7 +556,10 @@ impl Told {
                     play.part += 1.0;
                     play.say(w.clock.seconds, format!("laps: past {next:.0}"));
                 }
-                let there = w.goal.text.to_lowercase().contains(&text.trim().to_lowercase());
+                let there = match text.trim() {
+                    "nostars" => w.wanted.stars == 0,
+                    text => w.goal.text.to_lowercase().contains(&text.to_lowercase()),
+                };
                 if there || self.end == Some(false) { Some(there) } else { (t > number(1, 120.0)).then_some(false) }
             }
             // Low behind somebody who comes to stand at this place, and asleep with them: `hush x z s`.

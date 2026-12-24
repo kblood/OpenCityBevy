@@ -960,12 +960,11 @@ impl Play {
                 let them = w.people.iter().find(|p| Some(p.id) == who);
                 self.say(w.clock.seconds, format!("foe at {foe:.0}: {:?}", them.map(|p| (flat(p.at).round(), p.act, p.health))));
             }
-            // Beside whom it keeps from harm there, until somebody comes near or takes aim: nobody runs out among the others for it.
+            // Beside whom it keeps from harm there, until somebody comes as near as they shoot from, and then at them: who goes back
+            // and forth between the two hits nobody.
             if let Some(mark) = place.filter(|_| says(&["transmitter"])) {
                 let them = w.people.iter().find(|p| Some(p.id) == who);
-                let far =
-                    them.is_none_or(|p| flat(p.at).distance(mark) > 16.0 && !matches!(p.act, Act::Aim(_) | Act::Fire(_) | Act::Reload));
-                if far {
+                if them.is_none_or(|p| flat(p.at).distance(mark) > 24.0) {
                     if self.walk(w, hands, mark, true, 2.5)
                         && let Some(them) = them
                     {

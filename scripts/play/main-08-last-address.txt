@@ -16,11 +16,14 @@ onto 40 stay alive while
 shot m08-off
 # Off at once, past the car parked in front. Neri stands farther on, and sits in the car as soon as nobody sees how.
 taxi 152.8 268 3 6
-drive 597.7 0 26 through 110
+# Straight on to the east, and not up the full street in the middle.
+drive 380 254 26 through 60
+drive 450.1 60 26 through 60
+drive 597.7 0 26 through 60
 shot m08-corner
 # Once round the block, in case the rival was too close behind.
-drive 590 131.5 24 through 30
-drive 450.1 60 24 through 40
+drive 590 131.5 24 through 50
+drive 450.1 60 24 through 50
 drive 597.7 0 26 through 40
 state
 # Far from everybody who has seen the car, along the southern streets.
