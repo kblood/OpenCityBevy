@@ -3,7 +3,7 @@
 use super::*;
 use crate::{
     roads::tests::block,
-    wants::{Bar, Fetches, Kneels, Nozzle, Overturned, Shove, StepAside, Stretcher},
+    wants::{Aid, Bar, Cared, Fetches, Kneels, Nozzle, Overturned, Patient, Shove, StepAside, Stretcher},
 };
 use oc_city::export::City;
 use oc_contract::{
@@ -87,6 +87,7 @@ struct Game {
     shoved: Vec<Entity>,
     paid: i64,
     healed: u32,
+    cared: Vec<Aid>,
 }
 /// The player stands beside the road here, looking into the block.
 const HERE: Vec3 = Vec3::new(0.0, 0.0, -94.0);
@@ -108,7 +109,7 @@ impl Game {
         let mut rescue = app.world_mut().resource_mut::<Rescue>();
         (rescue.roads, rescue.loaded) = (roads::Roads::parse(&block()).unwrap(), true);
         let me = app.world_mut().spawn((person(Role::Player, "core", HERE), Player)).id();
-        Game { app, me, shoved: vec![], paid: 0, healed: 0 }
+        Game { app, me, shoved: vec![], paid: 0, healed: 0, cared: vec![] }
     }
     fn put(&mut self, role: Role, x: f32, z: f32) -> Entity {
         self.app.world_mut().spawn(person(role, PEOPLE, Vec3::new(x, 0.0, z))).id()
@@ -133,6 +134,7 @@ impl Game {
             self.shoved.extend(world.resource_mut::<Messages<Shove>>().drain().map(|s| s.who));
             self.paid += world.resource_mut::<Messages<Pay>>().drain().map(|p| p.amount).sum::<i64>();
             self.healed += world.resource_mut::<Messages<GiveWeapon>>().drain().map(|g| g.rounds).sum::<u32>();
+            self.cared.extend(world.resource_mut::<Messages<Cared>>().drain().map(|c| c.what));
         }
     }
     /// Runs until something is so, at most `seconds`. Says whether it came.
@@ -1458,5 +1460,157 @@ fn the_medic_at_the_hospital_door_runs_from_an_attacker_and_comes_back() {
         assert!(off(&g) > 12.0, "{how:?}: {} m", off(&g));
         g.stands_at(25.0, 60.0);
         assert!(g.until(60.0, |g| off(g) < 1.0), "{how:?}: {} m", off(&g));
+    }
+}
+
+// ---- somebody alive in custody --------------------------------------------------------------------------------------------
+
+impl Game {
+    /// Officers keep somebody hurt here until medics come. Nobody else is about.
+    fn custody(&mut self, x: f32, z: f32, health: f32, badly: bool) -> Entity {
+        let who = self.put(Role::Criminal, x, z);
+        let world = self.app.world_mut();
+        world.entity_mut(who).insert((Owner(POLICE), Patient { badly }));
+        world.get_mut::<Health>(who).unwrap().now = health;
+        who
+    }
+    /// They are still with the police, alive and with so much health.
+    fn kept(&self, who: Entity) -> f32 {
+        let world = self.app.world();
+        assert!(world.get::<Owner>(who).unwrap().0 == POLICE && world.get::<Dead>(who).is_none());
+        world.get::<Health>(who).unwrap().now
+    }
+    fn home(&mut self) {
+        assert!(self.until(150.0, |g| g.units().is_empty()), "it does not go home: {:?}", self.units());
+        assert_eq!(self.count::<Hand>() + self.count::<Stretcher>(), 0);
+    }
+}
+fn kneels(g: &mut Game) -> bool {
+    g.count::<Kneels>() > 0
+}
+
+#[test]
+fn medics_patch_up_somebody_in_custody_who_stays_with_the_police() {
+    for (health, after) in [(30.0, 60.0), (80.0, 80.0)] {
+        let mut g = Game::new();
+        let hurt = g.custody(12.0, -93.0, health, false);
+        assert!(g.until(5.0, |g| !g.units().is_empty()), "nobody has to phone");
+        assert!(g.until(90.0, |g| g.kept(hurt) == health && kneels(g)), "{:?}", g.units());
+        assert_eq!(g.cared, [Aid::Begun]);
+        assert!(g.until(12.0, |g| g.kept(hurt) >= after && g.cared.len() == 2));
+        g.home();
+        // The police have not taken the wish off yet, and nobody comes a second time.
+        g.run(30.0);
+        assert_eq!((g.kept(hurt), g.units().len(), g.count::<Stretcher>()), (after, 0, 0));
+        assert_eq!(g.cared, [Aid::Begun, Aid::Patched]);
+    }
+}
+
+#[test]
+fn the_badly_hurt_are_with_the_police_until_they_lie_on_the_stretcher() {
+    let mut g = Game::new();
+    let hurt = g.custody(12.0, -93.0, 10.0, true);
+    let taken = |g: &mut Game| {
+        let gone = !g.there(hurt);
+        assert_eq!(gone, g.cared.contains(&Aid::Taken));
+        gone || g.kept(hurt) != 10.0
+    };
+    assert!(g.until(120.0, taken), "{:?}", g.units());
+    let world = g.app.world_mut();
+    assert!(world.query::<&Stretcher>().iter(world).filter(|s| s.loaded).count() == 1, "nobody vanishes without being on it");
+    g.home();
+    assert_eq!(g.cared, [Aid::Begun, Aid::Taken]);
+}
+
+#[test]
+fn when_the_police_no_longer_wait_the_medics_let_them_be() {
+    for works in [false, true] {
+        let mut g = Game::new();
+        let hurt = g.custody(12.0, -93.0, 10.0, true);
+        assert!(g.until(90.0, |g| if works { kneels(g) } else { !g.units().is_empty() }), "{:?}", g.units());
+        g.app.world_mut().entity_mut(hurt).remove::<Patient>();
+        g.run(2.0);
+        assert!(!kneels(&mut g) && g.units().iter().all(|u| u.1 != Duty::Go), "{:?}", g.units());
+        g.home();
+        assert_eq!((g.kept(hurt), g.cared.len()), (10.0, usize::from(works)));
+    }
+}
+
+#[test]
+fn officers_are_told_once_that_nobody_comes() {
+    // The medics are attacked beside them.
+    let mut g = Game::new();
+    let hurt = g.custody(12.0, -93.0, 10.0, true);
+    assert!(g.until(90.0, kneels), "{:?}", g.units());
+    g.stands_at(12.0, -40.0);
+    let medic = g.crew()[0];
+    g.hit(medic, Harm::Shot, false);
+    g.run(1.5);
+    assert_eq!(g.cared, [Aid::Begun, Aid::NoWay]);
+    g.home();
+    g.run(60.0);
+    assert_eq!((g.kept(hurt), g.units().len(), g.cared.len()), (10.0, 0, 2));
+    // For a new wish they come again.
+    g.app.world_mut().entity_mut(hurt).remove::<Patient>();
+    g.run(3.0);
+    g.app.world_mut().entity_mut(hurt).insert(Patient { badly: false });
+    assert!(g.until(90.0, |g| g.cared.last() == Some(&Aid::Patched)), "{:?} {:?}", g.cared, g.units());
+
+    // Too far from the player, and where no ambulance can drive.
+    let mut g = Game::new();
+    g.custody(12.0, 200.0, 10.0, true);
+    g.run(1.0);
+    assert_eq!(g.cared, [Aid::NoWay]);
+    let mut g = Game::new();
+    g.app.world_mut().resource_mut::<Rescue>().roads = roads::Roads::default();
+    g.custody(12.0, -93.0, 10.0, true);
+    g.run(55.0);
+    assert!(g.cared.is_empty());
+    g.run(10.0);
+    assert!(g.cared == [Aid::NoWay] && g.units().is_empty());
+}
+
+#[test]
+fn medics_driven_back_by_shots_come_again_to_somebody_in_custody() {
+    let mut g = Game::new();
+    let hurt = g.custody(12.0, -93.0, 30.0, false);
+    assert!(g.until(90.0, kneels), "{:?}", g.units());
+    let by = g.me;
+    g.app.world_mut().write_message(Fired { by, from: HERE, to: Vec3::X, hit: None });
+    g.run(2.0);
+    assert!(!g.works() && g.kept(hurt) == 30.0 && g.cared == [Aid::Begun], "{:?} {:?}", g.cared, g.units());
+    assert!(g.until(90.0, |g| g.kept(hurt) == 60.0), "{:?}", g.units());
+    assert_eq!(g.cared, [Aid::Begun, Aid::Begun, Aid::Patched]);
+}
+
+#[test]
+fn medics_follow_somebody_in_custody_who_had_to_get_away_from_there() {
+    let mut g = Game::new();
+    let hurt = g.custody(12.0, -93.0, 30.0, false);
+    assert!(g.until(90.0, kneels), "{:?}", g.units());
+    let there = Vec3::new(20.0, 0.0, -90.0);
+    g.app.world_mut().get_mut::<Body>(hurt).unwrap().at = there;
+    assert!(g.until(30.0, |g| g.kept(hurt) == 60.0), "{:?}", g.units());
+    let crew = g.crew();
+    assert!(crew.iter().any(|c| g.app.world().get::<Body>(*c).unwrap().at.distance(there) < 2.0));
+}
+
+/// The way to them and the work went on for somebody who no longer was in custody, or ended for good.
+#[test]
+fn whoever_dies_before_the_medics_are_done_is_looked_after_like_others_who_lie_there() {
+    for works in [false, true] {
+        for badly in [false, true] {
+            let mut g = Game::new();
+            let hurt = g.custody(12.0, -93.0, 10.0, badly);
+            assert!(g.until(90.0, |g| if works { kneels(g) } else { !g.units().is_empty() }), "{:?}", g.units());
+            g.hit(hurt, Harm::Fist, true);
+            g.app.world_mut().entity_mut(hurt).remove::<Patient>();
+            let vans = g.units().len();
+            // A criminal who died does not get up again.
+            assert!(g.until(120.0, |g| !g.there(hurt)), "{works} {badly}: {:?}", g.units());
+            assert_eq!((vans, g.units().len()), (1, 1), "the same ambulance");
+            assert_eq!(g.cared.len(), usize::from(works), "{:?}", g.cared);
+            g.home();
+        }
     }
 }

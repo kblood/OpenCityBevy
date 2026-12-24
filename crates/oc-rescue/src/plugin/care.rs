@@ -1,7 +1,13 @@
 //! Medics at work: to the patient, on their knees, and then either the patient gets up or the stretcher comes.
 
-use super::{Duty, Hand, Job, LENT, Out, PEOPLE, Rescue, Task, Unit, Work, spot, upon};
-use crate::{Plan, ahead, calls::Need, care, flat, nav, right, wants::Stretcher, yaw_of};
+use super::{Duty, Folk, Hand, Job, LENT, Out, PEOPLE, Rescue, Task, Unit, Work, spot, upon};
+use crate::{
+    Plan, ahead,
+    calls::Need,
+    care, flat, nav, right,
+    wants::{Aid, Patient, Stretcher},
+    yaw_of,
+};
 use bevy::prelude::*;
 use oc_city::collide::World as Solids;
 use oc_contract::{Body, Clock, Dead, GetOut, Health, Release, Role, Town, Walk};
@@ -30,6 +36,10 @@ const PER_METRE: f64 = 0.7;
 const KERB: f32 = 1.5;
 /// So far to the side of the patient the stretcher needs room, and whoever pushes it.
 const ASIDE: f32 = 2.75;
+/// Officers are told that a medic comes when one is this near, so that they make room in time.
+const COMES: f32 = 5.0;
+/// Whoever got up and went further than this has to be followed.
+const MOVED: f32 = 2.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Step {
@@ -55,6 +65,10 @@ pub struct Care {
     /// Whose they were.
     owner: &'static str,
     ours: bool,
+    /// Alive, and in custody: they stay whose they are until they lie on the stretcher.
+    living: bool,
+    /// The officers know that a medic comes.
+    told: bool,
     /// In a car, out of which they have to be lifted first; and when to ask for that again.
     sits: bool,
     ask_at: f64,
@@ -130,8 +144,21 @@ fn beside(car: &Plan, van: &Plan) -> Vec2 {
     car.at + out * (van.at - car.at).dot(out).signum() * (car.half.x + 0.9)
 }
 
+/// Whether somebody who died gets up again, `far` metres from the ambulance.
+fn rises(r: &mut Rescue, lies: &Folk, far: f32, now: f64) -> bool {
+    let (cause, long) = r.fallen.get(&lies.who).map_or((care::Cause::Shot, 60.0), |f| (f.cause, (now - f.since) as f32));
+    (care::gets_up(cause, long, r.dice.unit()) || far > PUSHES) && lies.role != Role::Criminal
+}
+
 /// The next patient: the one they came for, or another one near.
-fn begin(r: &mut Rescue, unit: &mut Unit, van: &Plan, hands: &Query<&mut Hand>, now: f64) -> Option<Care> {
+fn begin(
+    r: &mut Rescue,
+    unit: &mut Unit,
+    van: &Plan,
+    hands: &Query<&mut Hand>,
+    patients: &Query<(&mut Health, Option<&Patient>)>,
+    now: f64,
+) -> Option<Care> {
     let reach = Vec3::new(van.at.x, 0.0, van.at.y);
     let room = unit.carried < BEDS && unit.watch.worked < 85.0;
     let next = unit.job.map(|j| j.who).or_else(|| {
@@ -139,16 +166,19 @@ fn begin(r: &mut Rescue, unit: &mut Unit, van: &Plan, hands: &Query<&mut Hand>, 
         Entity::try_from_bits(i.what)
     })?;
     r.calls.take(next.to_bits(), Need::Medic);
-    let lies = r.person(next).filter(|f| f.dead && f.in_reach(&r.cars)).copied();
+    let kept = patients.get(next).ok().and_then(|p| p.1).filter(|_| r.asked(next) && !r.calls.tried(next.to_bits(), Need::Medic));
+    let needs = |f: &&Folk| if f.dead { f.in_reach(&r.cars) } else { kept.is_some() && f.car.is_none() };
+    let lies = r.person(next).filter(needs).copied();
     let Some(lies) = lies else {
         unit.job = None;
         return None;
     };
     unit.job = Some(Job { who: next, at: lies.at });
-    let fallen = r.fallen.get(&next).copied();
-    let (cause, long) = fallen.map_or((care::Cause::Shot, 60.0), |f| (f.cause, (now - f.since) as f32));
     let far = van.at.distance(flat(lies.at));
-    let up = (care::gets_up(cause, long, r.dice.unit()) || far > PUSHES) && lies.role != Role::Criminal;
+    let up = match kept.filter(|_| !lies.dead) {
+        Some(p) => !p.badly || far > PUSHES,
+        None => rises(r, &lies, far, now),
+    };
     // One of our own goes back to work: the crowd would only pull them the other way.
     let own = lies.role == Role::Medic || hands.contains(next);
     // Whoever drove or stood about for others walks on as one of the crowd.
@@ -160,6 +190,8 @@ fn begin(r: &mut Rescue, unit: &mut Unit, van: &Plan, hands: &Query<&mut Hand>, 
         at,
         owner,
         ours: false,
+        living: !lies.dead,
+        told: false,
         sits,
         ask_at: now,
         step: Step::Walk,
@@ -181,7 +213,7 @@ pub fn work(
     mut out: Out,
     mut units: Query<(&Body, &mut Unit), Without<Stretcher>>,
     mut hands: Query<&mut Hand>,
-    mut patients: Query<&mut Health>,
+    mut patients: Query<(&mut Health, Option<&Patient>)>,
     mut beds: Query<(&mut Body, &mut Stretcher)>,
     walks: Query<&Walk, With<Hand>>,
 ) {
@@ -196,7 +228,7 @@ pub fn work(
         let Some([lead, other]) = unit.hands(r) else { continue };
         let mut c = match std::mem::take(&mut unit.work) {
             Work::Care(c) => c,
-            _ => match begin(r, unit, &van, &hands, now) {
+            _ => match begin(r, unit, &van, &hands, &patients, now) {
                 Some(c) => c,
                 None => {
                     unit.set(Duty::Pack, now);
@@ -206,11 +238,28 @@ pub fn work(
         };
         let lies = r.person(c.patient).copied();
         let waiting = !matches!(c.step, Step::Carry | Step::Return | Step::Stow | Step::Up);
-        if waiting && lies.is_none_or(|f| !f.dead) {
-            // Taken away or up again without us.
+        if waiting
+            && c.living
+            && let Some(f) = lies.filter(|f| f.dead)
+        {
+            // They came too late, and go on as with others who lie there.
+            c.living = false;
+            c.up = matches!(c.step, Step::Walk | Step::Help) && rises(r, &f, van.at.distance(flat(f.at)), now);
+            if c.step != Step::Walk {
+                c.ours = true;
+                out.release.write(Release { entity: c.patient, to: super::RESCUE });
+            }
+        }
+        let kept = |who: Entity| r.asked(who) && patients.get(who).is_ok_and(|p| p.1.is_some());
+        if waiting && lies.is_none_or(|f| !f.dead && !(c.living && f.car.is_none() && kept(f.who))) {
+            // Taken away or up again without us, or nobody waits for us any more.
             unit.job = None;
             unit.work = c.over(&mut out, now);
             continue;
+        }
+        if waiting && c.living && c.step != Step::Walk && lies.is_some_and(|f| flat(f.at).distance(c.at) > MOVED) {
+            c.rolls = c.stretcher.is_some();
+            c.next(Step::Walk, now);
         }
         if let Some(f) = lies.filter(|_| c.step == Step::Walk) {
             let car = f.car.and_then(|car| r.cars.iter().find(|s| s.who == car));
@@ -266,11 +315,18 @@ pub fn work(
                 if other != lead || c.takes || c.rolls {
                     order(other, Task::Go { to, run: true });
                 }
+                if c.living && !c.told && far(lead, c.at).min(far(other, c.at)) < COMES {
+                    c.told = true;
+                    out.aid(c.patient, Aid::Begun);
+                }
                 let near = far(lead, c.at) < 1.5 || far(other, c.at) < if c.rolls { 3.2 } else { 1.5 };
                 if near && !c.sits {
-                    (c.ours, c.takes) = (true, false);
-                    out.release.write(Release { entity: c.patient, to: super::RESCUE });
+                    (c.ours, c.takes) = (!c.living, false);
+                    if c.ours {
+                        out.release.write(Release { entity: c.patient, to: super::RESCUE });
+                    }
                     let text = match (c.up, c.rolls) {
+                        (true, _) if c.living => "Let me have a look at you. Hold still.",
                         (true, _) => "Can you hear me? Stay with us.",
                         (false, true) => "This one comes with us. On the stretcher!",
                         (false, false) => "This one comes with us. Get the stretcher!",
@@ -297,10 +353,15 @@ pub fn work(
                     order(other, kneel(1));
                 }
                 if c.up && waited > HELPS {
-                    if let Ok(mut health) = patients.get_mut(c.patient) {
-                        health.now = care::HEALTH.min(health.full);
+                    if let Ok((mut health, _)) = patients.get_mut(c.patient) {
+                        health.now = if c.living { health.now.max(health.full * care::SHARE) } else { care::HEALTH.min(health.full) };
                     }
-                    commands.entity(c.patient).try_remove::<Dead>();
+                    if c.living {
+                        r.settled(c.patient);
+                        out.aid(c.patient, Aid::Patched);
+                    } else {
+                        commands.entity(c.patient).try_remove::<Dead>();
+                    }
                     out.says("Medic", "There you are. Slowly now.");
                     c.next(Step::Up, now);
                 } else if !c.up && waited > HELPS * 0.4 {
@@ -311,8 +372,9 @@ pub fn work(
                 order(lead, Task::Stand);
                 order(other, Task::Stand);
                 if waited > 1.2 {
-                    out.release.write(Release { entity: c.patient, to: c.owner });
-                    c.ours = false;
+                    if std::mem::take(&mut c.ours) {
+                        out.release.write(Release { entity: c.patient, to: c.owner });
+                    }
                     done = true;
                 }
             }
@@ -350,6 +412,10 @@ pub fn work(
                     }
                     // From here on the patient is what lies on the stretcher.
                     commands.entity(c.patient).try_despawn();
+                    if c.living {
+                        r.settled(c.patient);
+                        out.aid(c.patient, Aid::Taken);
+                    }
                     unit.job = None;
                     c.rolls = true;
                     c.next(Step::Carry, now);
