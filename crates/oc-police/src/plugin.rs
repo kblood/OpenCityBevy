@@ -81,6 +81,7 @@ impl Plugin for PolicePlugin {
             .init_resource::<wants::Cases>()
             .add_message::<wants::WalkOn>()
             .add_message::<wants::HoldCar>()
+            .add_message::<wants::Medics>()
             .add_message::<Utter>()
             .add_message::<wants::BrokeRule>()
             .add_message::<Pay>()

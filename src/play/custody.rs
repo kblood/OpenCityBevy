@@ -59,6 +59,8 @@ fn stage(word: &str) -> Option<Stage> {
         Stage::Talk,
         Stage::Write,
         Stage::Cuffs,
+        Stage::Medics,
+        Stage::Treated,
         Stage::Aid,
         Stage::Led,
         Stage::Loads,

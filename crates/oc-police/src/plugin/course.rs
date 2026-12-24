@@ -4,10 +4,10 @@
 use super::{CarSeen, Cop, Duty, Out, POLICE, Police, Unit, boats::Aboard, line, officers};
 use crate::{
     Plan, ahead,
-    course::{Answer, CAUGHT, Deed, Outcome, Stage, answer, custody_words, excuse, outcome, reason, verdict},
+    course::{Answer, BADLY, CAUGHT, Deed, HURT, Outcome, Stage, answer, custody_words, excuse, outcome, reason, verdict},
     flat, force, nav, officer, right,
     roads::Path,
-    wants::{Arrested, Cases, HoldCar, InHand, Kneels, Leads, Rehearsal, WalkOn, Writes},
+    wants::{Aid, Arrested, Cases, HoldCar, InHand, Kneels, Leads, Medics, NeedsMedic, Rehearsal, WalkOn, Writes},
     yaw_of,
 };
 use bevy::prelude::*;
@@ -93,6 +93,8 @@ pub struct Course {
     kneels: Option<Entity>,
     leads: Option<Entity>,
     writes: Option<Entity>,
+    /// Medics were asked for: whether they are badly hurt.
+    asks: Option<bool>,
 }
 impl Course {
     fn new(stage: Stage, now: f64, unit: Entity, contact: Entity, cover: Option<Entity>) -> Course {
@@ -122,6 +124,7 @@ impl Course {
             kneels: None,
             leads: None,
             writes: None,
+            asks: None,
         }
     }
     fn go_on(&mut self, stage: Stage, now: f64) {
@@ -295,10 +298,25 @@ fn sign<T: Component + Default>(commands: &mut Commands, had: &mut Option<Entity
     }
     *had = has;
 }
-fn no_signs(commands: &mut Commands, c: &mut Course) {
+fn no_signs(commands: &mut Commands, c: &mut Course, who: Entity) {
+    asks(commands, c, who, None);
     sign::<Kneels>(commands, &mut c.kneels, None);
     sign::<Leads>(commands, &mut c.leads, None);
     sign::<Writes>(commands, &mut c.writes, None);
+}
+
+/// Asks for medics, or calls them off.
+fn asks(commands: &mut Commands, c: &mut Course, who: Entity, badly: Option<bool>) {
+    if c.asks == badly {
+        return;
+    }
+    c.asks = badly;
+    if let Ok(mut e) = commands.get_entity(who) {
+        match badly {
+            Some(badly) => e.try_insert(NeedsMedic { badly }),
+            None => e.try_remove::<NeedsMedic>(),
+        };
+    }
 }
 
 /// How the officers call whom they talk to, so that the player does not take it for theirs, and the name of the other one.
@@ -318,6 +336,8 @@ enum End {
     Flees,
     /// Nobody sees it: they are at the station.
     Gone,
+    /// They are with the medics.
+    Hospital,
 }
 
 pub fn step(
@@ -328,6 +348,7 @@ pub fn step(
     rehearsal: Res<Rehearsal>,
     mut police: ResMut<Police>,
     mut told: ResMut<Cases>,
+    mut medics: MessageReader<Medics>,
     mut out: Out,
     mut release: MessageWriter<Release>,
     mut units: Query<(&mut Unit, &Vehicle)>,
@@ -367,6 +388,7 @@ pub fn step(
     let cars = officers::outlines(&p.cars);
     let g = Ground { solids: &town.solids, cars: &cars, now, dt };
     let mut plans = 2;
+    let medics: Vec<Medics> = medics.read().copied().collect();
     let stars = p.level.stars();
     let cases = std::mem::take(&mut p.cases);
     for mut case in cases {
@@ -376,7 +398,7 @@ pub fn step(
         let Some((place, yaw, seated, health)) = there else {
             // Dead or gone. The ordinary course for that is not ours.
             if let Some(c) = &mut case.course {
-                no_signs(&mut commands, c);
+                no_signs(&mut commands, c, who);
             }
             p.closed.push((who, now));
             continue;
@@ -430,7 +452,12 @@ pub fn step(
         let near = by.distance(at);
         let taken = !matches!(c.stage, Stage::Approach);
         let custody = c.stage.custody();
-        if end.is_some() || c.rides() {
+        let aid = medics.iter().rev().find(|m| m.who == who).map(|m| m.what).filter(|_| custody);
+        if aid == Some(Aid::Taken) {
+            // Theirs now, whatever the officers were about to do.
+            c.asks = None;
+            end = Some(End::Hospital);
+        } else if end.is_some() || c.rides() {
             // Decided, or nobody on foot is needed.
         } else if stars > 0 && !custody && c.stage != Stage::Fight || c.drop {
             // The officers have something worse to do.
@@ -604,7 +631,27 @@ pub fn step(
                         says(&mut out, words.1);
                         out.noise("cuffs", spot);
                         out.arrested.write(Arrested { who, by: c.contact });
-                        next = Some(if health < 0.5 { Stage::Aid } else { Stage::Led });
+                        next = Some(if health < HURT { Stage::Medics } else { Stage::Led });
+                    }
+                }
+                Stage::Medics => {
+                    if c.said == 0 {
+                        c.said = 1;
+                        asks(&mut commands, c, who, Some(health < BADLY));
+                        officer_says(&mut out, "You are hurt. Sit down, an ambulance is coming.");
+                    }
+                    if aid == Some(Aid::Begun) {
+                        next = Some(Stage::Treated);
+                    } else if aid.is_some() || late {
+                        next = Some(if aid == Some(Aid::Patched) { Stage::Led } else { Stage::Aid });
+                    }
+                }
+                Stage::Treated => {
+                    if aid == Some(Aid::Patched) {
+                        officer_says(&mut out, "Thank you. We take it from here.");
+                        next = Some(Stage::Led);
+                    } else if aid == Some(Aid::NoWay) || late {
+                        next = Some(Stage::Aid);
                     }
                 }
                 Stage::Aid => {
@@ -694,11 +741,14 @@ pub fn step(
             }
         }
         if let Some(end) = end {
-            no_signs(&mut commands, c);
+            no_signs(&mut commands, c, who);
             let ours = people.get(who).is_ok_and(|x| x.7);
             match end {
                 End::Gone => {
                     commands.entity(who).try_despawn();
+                }
+                End::Hospital => {
+                    commands.entity(who).try_remove::<Prisoner>();
                 }
                 End::WalksOn | End::Flees if ours => {
                     release.write(Release { entity: who, to: PEOPLE });
@@ -724,6 +774,9 @@ pub fn step(
         }
         if let Some(stage) = next {
             c.go_on(stage, now);
+            if !matches!(stage, Stage::Medics | Stage::Treated) {
+                asks(&mut commands, c, who, None);
+            }
         }
         moves(&mut commands, p, &g, &mut plans, &units, &mut cops, &mut people, &mut release, c, deed, who, (spot, yaw), seated);
         told.0.push(InHand { who, by: c.contact, stage: c.stage });
@@ -837,7 +890,8 @@ fn moves(
     let (now, t, at) = (g.now, g.now - c.since, flat(spot));
     let armed = deed.armed() && c.outcome == Outcome::Arrest;
     let kneeling = armed && (c.stage == Stage::Yield || c.stage == Stage::Cuffs && t < 1.0);
-    let kneels = if kneeling { Some(who) } else { (c.stage == Stage::Aid && c.there).then_some(c.contact) };
+    let down = kneeling || matches!(c.stage, Stage::Medics | Stage::Treated);
+    let kneels = if down { Some(who) } else { (c.stage == Stage::Aid && c.there).then_some(c.contact) };
     sign::<Kneels>(commands, &mut c.kneels, kneels);
     sign::<Leads>(commands, &mut c.leads, (c.stage == Stage::Led && c.there).then_some(c.contact));
     sign::<Writes>(commands, &mut c.writes, (c.stage == Stage::Write).then_some(c.contact));
@@ -966,7 +1020,12 @@ fn contact(
         }
         return;
     }
-    let reach = if matches!(c.stage, Stage::Cuffs | Stage::Aid) { 0.75 } else { CONTACT.0 };
+    let reach = match c.stage {
+        Stage::Cuffs | Stage::Aid => 0.75,
+        // Room for the medics on both sides.
+        Stage::Treated => 2.1,
+        _ => CONTACT.0,
+    };
     c.there = far < if c.there { CONTACT.1 } else { CONTACT.0 + 0.3 };
     let to = at + (by - at).normalize_or(Vec2::Y) * reach;
     let (goes, speed) = match c.stage {
@@ -974,6 +1033,7 @@ fn contact(
         Stage::Order | Stage::Loads => (false, 0.0),
         Stage::Cuffs | Stage::Aid => (far > reach + 0.15, officer::SEARCH_WALK),
         Stage::Flight => (true, officer::RUN),
+        Stage::Treated => ((far - reach).abs() > 0.4, officer::SEARCH_WALK),
         _ if far > 9.0 => (!c.there, officer::RUN),
         _ => (!c.there, officer::DRAWN_WALK),
     };

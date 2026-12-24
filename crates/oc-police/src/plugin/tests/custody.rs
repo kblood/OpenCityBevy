@@ -3,7 +3,7 @@
 use super::*;
 use crate::{
     course::{Answer, Deed, Outcome, Stage},
-    wants::{Cases, HandsOff, HoldCar, Kneels, Rehearsal, WalkOn, Writes},
+    wants::{Aid, Cases, HandsOff, HoldCar, Kneels, Medics, NeedsMedic, Rehearsal, WalkOn, Writes},
 };
 use bevy::ecs::system::RunSystemOnce;
 use std::f32::consts::FRAC_PI_2;
@@ -274,6 +274,47 @@ fn nobody_is_led_to_a_car_that_stands_in_a_junction() {
     // And there it waits for them.
     seen.until(&mut g, who, Some(Stage::Rides), 60.0);
     assert!(stands(&mut g).0.distance(at) < 1.0 && g.app.world().get::<Seated>(who).unwrap().car == car, "{seen:?}");
+}
+
+#[test]
+fn somebody_hurt_waits_for_the_medics_and_then_goes_with_whom_they_can() {
+    // What the medics say in the end; nothing means that nobody ever comes.
+    for (health, what) in [(40.0, Some(Aid::Patched)), (10.0, Some(Aid::Taken)), (40.0, Some(Aid::NoWay)), (40.0, None)] {
+        let (mut g, _) = patrol(Answer::Complies, Outcome::Arrest, None);
+        let who = criminal(&mut g, CrimeKind::Robbery);
+        g.app.world_mut().entity_mut(who).insert(Health { now: health, full: 100.0, armour: 0.0 });
+        let mut seen = Seen::default();
+        seen.until(&mut g, who, Some(Stage::Medics), 100.0);
+        g.run(0.1);
+        let asked = |g: &Game| g.app.world().get::<NeedsMedic>(who).map(|n| n.badly);
+        assert_eq!(asked(&g), Some(health < 25.0));
+        if let Some(what) = what {
+            g.send(Medics { who, what: Aid::Begun });
+            seen.until(&mut g, who, Some(Stage::Treated), 1.0);
+            g.run(4.0);
+            // The officer makes room, and stays.
+            let place = |e: Entity| g.app.world().get::<Body>(e).unwrap().at;
+            let far = place(contact(&g)).distance(place(who));
+            assert!((1.5..3.0).contains(&far) && asked(&g).is_some() && seen.knelt, "{far} m, {seen:?}");
+            g.send(Medics { who, what });
+        } else {
+            seen.until(&mut g, who, Some(Stage::Aid), 91.0);
+            assert_eq!(asked(&g), None);
+            continue;
+        }
+        if what == Some(Aid::Taken) {
+            g.send(Release { entity: who, to: "rescue" });
+            seen.until(&mut g, who, None, 1.0);
+            g.run(20.0);
+            assert_eq!((owner(&g, who), seen.walk_on, g.arrested), ("rescue", 0, 1), "{seen:?}");
+            assert!(g.police().cases.is_empty());
+            continue;
+        }
+        seen.until(&mut g, who, Some(Stage::Rides), 200.0);
+        assert_eq!(seen.stages.contains(&Stage::Aid), what != Some(Aid::Patched), "{seen:?}");
+        assert_eq!((asked(&g), g.arrested), (None, 1), "{seen:?}");
+        seen.no_loop();
+    }
 }
 
 #[test]
