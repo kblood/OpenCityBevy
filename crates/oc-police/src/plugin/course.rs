@@ -40,8 +40,6 @@ const LEADS: f32 = 1.35;
 const WALKS: f32 = 42.0;
 /// The door of the back seat: beside the middle of the car, and behind it.
 const DOOR: (f32, f32) = (1.84, 0.8);
-/// Another car that comes for them stands there.
-const FETCHED: f32 = 45.0;
 /// Farther from the player than this, and out of the picture, it is only decided how a case ends.
 const PLAYED: f32 = 150.0;
 /// The player hears them within the first, and is told to step back within the second, this often.
@@ -649,8 +647,9 @@ pub fn step(
                         officer_says(&mut out, "Another car is coming for you. Stay here with me.");
                     }
                     let came = c.fetch.filter(|car| {
-                        let stands = units.get(*car).is_ok_and(|(u, _)| u.duty == Duty::Fetch(who) && u.speed.abs() < 0.5);
-                        stands && usable(&units, *car, who) && p.car(*car).is_some_and(|v| v.plan.at.distance(at) < FETCHED - 5.0)
+                        let ours =
+                            |v: &CarSeen| units.get(*car).is_ok_and(|(u, _)| u.duty == Duty::Fetch(who) && u.collects(p, &v.plan, at));
+                        usable(&units, *car, who) && p.car(*car).is_some_and(ours)
                     });
                     if let Some(car) = came {
                         c.car = car;

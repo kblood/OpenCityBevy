@@ -39,14 +39,16 @@ near the player speaks to a passer-by or a driver of its own accord every 4 to 7
 | What | Then |
 |---|---|
 | No free back seat, or the car is a wreck or too far | another car comes, once; an officer waits beside them. After 90 s without one they are sent home |
-| They are hurt | an officer looks after them for 5 s before they are led away |
+| They are hurt | an officer looks after them for 5 s before they are led away. **The ambulance is missing**: nobody calls one for them yet |
 | The contact falls | the second officer goes on; without either they run |
 | The player gets stars | a small case ends, and a suspect who is not in handcuffs yet runs; whoever is in handcuffs stays with the contact |
 | The player stands in the way | an order to step back, every 6 s at most, and no star |
 | The player takes the police car | whoever sits in it gets out and runs |
 | More than 150 m from the player and out of the picture | only the outcome is decided |
 
-What a mugger took from the player comes back with the handcuffs. A stolen car stays where it is. Every stage has a time limit
+What a mugger took from the player comes back with the handcuffs. A stolen car stays where it is.
+A police car does not wait in a junction for them either: its own crew drives it out first, and nobody is led to another car before that stands at
+the side of a street. Every stage has a time limit
 (`Stage::limit`); without a second car a case is over within 90 s of the first word. At most three at once.
 
 ## Looking at it

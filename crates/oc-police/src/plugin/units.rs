@@ -26,7 +26,7 @@ const PACE: [f32; 4] = [9.0, 17.0, 24.0, 10.0];
 /// The crew gets out this near.
 const ARRIVE: f32 = 22.0;
 /// And stops the car this far from the suspect.
-const STAND_OFF: f32 = 11.0;
+pub const STAND_OFF: f32 = 11.0;
 /// A driver who gets this far away is followed by car again.
 const FOLLOW_BY_CAR: f32 = 34.0;
 const REPLAN: f64 = 1.2;
@@ -629,6 +629,11 @@ pub fn plan(
         let (deed, held) = (case.map(|c| c.deed), case.is_some_and(|c| c.course.is_some()));
         let theirs = case.filter(|_| deed == Some(Deed::Driving)).and_then(|c| p.person(c.who)?.car);
         let suspects_car = theirs.or(p.mark.as_ref().and_then(|m| m.car));
+        // It stands where somebody in handcuffs can be led to it, and stays there.
+        let comes = |unit: &Unit, p: &Police| {
+            matches!(unit.duty, Duty::Fetch(_)) && goal.as_ref().is_some_and(|e| unit.collects(p, &junction::outline(body), e.at))
+        };
+        let mut collects = comes(unit, p);
         // In and out.
         let stopped = unit.speed.abs() < 3.2;
         let ended = unit.go.left() < STAND_OFF + 3.0 && unit.go.path.length() > 0.0;
@@ -671,6 +676,7 @@ pub fn plan(
         let leaves = unit.stand.leaves;
         if leaves.is_some() && junction::is_out(p, unit, &me) {
             unit.stand = junction::Stand::default();
+            collects = comes(unit, p);
             let there = goal.as_ref().filter(|e| e.walk && (!e.drives || e.speed < 1.2) && at.distance(e.at) < 120.0);
             if unit.out {
                 // The driver goes back to the others.
@@ -680,7 +686,7 @@ pub fn plan(
                 if let Some(s) = &mut unit.search {
                     s.1 = now + on_foot;
                 }
-            } else {
+            } else if !collects {
                 unit.go.set(Path::default());
                 (unit.park, unit.planned_at) = (None, 0.0);
             }
@@ -767,7 +773,7 @@ pub fn plan(
             Some(e) => {
                 let moved = unit.goal.distance(e.at) > 6.0 || unit.go.left() < 3.0 || unit.go.path.length() == 0.0;
                 let outside = p.fronts.iter().all(|(c, r)| c.distance(at) > *r);
-                let stays = waits && parked && outside && at.distance(e.at) < WAIT_NEAR;
+                let stays = waits && parked && outside && at.distance(e.at) < WAIT_NEAR || collects;
                 let passed = e.known && e.drives && e.speed > 3.0 && at.distance(e.at) < REAL_WITHIN && unit.go.passed(at, body.yaw, e.at);
                 let again = if passed { REPLAN_PASSED } else { REPLAN };
                 if moved && !stays && now - unit.planned_at > again && !unit.go.backing() {
@@ -795,7 +801,7 @@ pub fn plan(
                     p.cars.iter().any(|c| c.who != car && c.velocity.length() < 0.3 && park::meets(&q.car, &c.plan, 0.3, 0.3))
                 };
                 unit.park = unit.park.filter(|q| stops && (unit.parked() || !taken(q)));
-                if stops && unit.park.is_none() && now >= unit.park_at && unit.go.path.length() > 0.0 {
+                if stops && !collects && unit.park.is_none() && now >= unit.park_at && unit.go.path.length() > 0.0 {
                     unit.park_at = now + PARK_AGAIN;
                     unit.park = stop_at(p, &town.solids, car, body, unit, short, waits, &places);
                     if waits && unit.park.is_none() && unit.speed < 1.0 {
@@ -833,7 +839,7 @@ pub fn plan(
         {
             unit.go.overtake(far);
         }
-        unit.order = if unit.parked() {
+        unit.order = if unit.parked() || collects && leaves.is_none() {
             Order::default()
         } else if let Some(order) = turn_round(p, &town.solids, car, body, unit, dt) {
             order

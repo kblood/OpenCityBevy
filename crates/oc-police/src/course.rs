@@ -161,9 +161,9 @@ impl Stage {
     pub fn custody(self) -> bool {
         matches!(self, Stage::Aid | Stage::Led | Stage::Loads | Stage::Waits | Stage::Rides)
     }
-    /// The officers cannot turn away from them for a moment.
+    /// The officers cannot turn away from them for a moment, nor the car from somebody who gets in.
     pub fn hot(self) -> bool {
-        matches!(self, Stage::Order | Stage::Flight | Stage::Fight | Stage::Yield | Stage::Cuffs)
+        matches!(self, Stage::Order | Stage::Flight | Stage::Fight | Stage::Yield | Stage::Cuffs | Stage::Loads)
     }
 }
 

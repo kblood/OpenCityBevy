@@ -21,7 +21,10 @@ fn patrol(answer: Answer, outcome: Outcome, check: Option<Deed>) -> (Game, Entit
 }
 /// Somebody did that near the player, and a witness has just told the police.
 fn criminal(g: &mut Game, kind: CrimeKind) -> Entity {
-    let who = Game::put(&mut g.app, Role::Criminal, Vec3::new(16.0, 0.0, -92.0), 0.0);
+    criminal_at(g, kind, 16.0)
+}
+fn criminal_at(g: &mut Game, kind: CrimeKind, x: f32) -> Entity {
+    let who = Game::put(&mut g.app, Role::Criminal, Vec3::new(x, 0.0, -92.0), 0.0);
     let witness = Game::put(&mut g.app, Role::Civilian, Vec3::new(40.0, 0.0, -86.0), 0.0);
     g.run(0.1);
     let crime = g.crime(kind, who);
@@ -236,6 +239,38 @@ fn without_a_free_seat_or_with_a_wreck_another_car_comes() {
         let car = g.app.world().get::<Seated>(who).unwrap().car;
         assert!(car != unit && g.arrested == 1, "{seen:?}");
     }
+}
+
+#[test]
+fn nobody_is_led_to_a_car_that_stands_in_a_junction() {
+    let (mut g, unit) = patrol(Answer::Complies, Outcome::Arrest, None);
+    let others = [2, 3].map(|_| g.app.world_mut().spawn_empty().id());
+    g.run(0.1);
+    let mut car = g.app.world_mut().get_mut::<Vehicle>(unit).unwrap();
+    (car.seats[2], car.seats[3]) = (Some(others[0]), Some(others[1]));
+    let who = criminal_at(&mut g, CrimeKind::Robbery, 70.0);
+    let mut seen = Seen::default();
+    seen.until(&mut g, who, Some(Stage::Waits), 130.0);
+    g.run(1.0);
+    // The other car has come as far as the junction, near enough to walk to.
+    let car = g.police().cases[0].course.as_ref().unwrap().fetch.unwrap();
+    let world = g.app.world_mut();
+    let mut unit = world.get_mut::<Unit>(car).unwrap();
+    (unit.speed, unit.park, unit.go) = (0.0, None, drive::Follower::default());
+    *world.get_mut::<Motion>(car).unwrap() = Motion::Guided;
+    let mut body = world.get_mut::<Body>(car).unwrap();
+    (body.at, body.yaw, body.velocity) = (Vec3::new(95.0, 0.0, -102.0), -FRAC_PI_2, Vec3::ZERO);
+    let stands = |g: &mut Game| {
+        let plan = junction::outline(g.app.world().get::<Body>(car).unwrap());
+        (plan.at, g.police().roads.junction(&plan))
+    };
+    assert!(stands(&mut g).1);
+    seen.until(&mut g, who, Some(Stage::Led), 60.0);
+    let (at, shuts) = stands(&mut g);
+    assert!(!shuts, "at {at}");
+    // And there it waits for them.
+    seen.until(&mut g, who, Some(Stage::Rides), 60.0);
+    assert!(stands(&mut g).0.distance(at) < 1.0 && g.app.world().get::<Seated>(who).unwrap().car == car, "{seen:?}");
 }
 
 #[test]
