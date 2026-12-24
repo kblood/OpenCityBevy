@@ -8,17 +8,21 @@ mission the-milk-round-record
 wait 2
 shot milk-start
 tap e
+# Few cars and bicycles: the test driver stays behind a slow bicycle for as long as it goes the same way, and a person passes it.
+quality 0
 reach 6 get into the milk van
 onto 45 race the old record
 shot milk-van
-drive 300 -301.7 17 through 45
-drive 400 -301.7 17 through 40
-drive 420 -402.7 17 through 90
-drive 351 -402.7 17 through 30
+# 1166 m in 240 seconds: no need to hurry past anybody, and into the lamps beside the road.
+drive 300 -301.7 13 through 45
+drive 400 -301.7 13 through 40
+drive 420 -402.7 13 through 90
+drive 351 -402.7 13 through 30
 state
-drive 201 -402.7 17 through 60
-drive 150 -301.7 17 through 90
+drive 201 -402.7 13 through 60
+drive 150 -301.7 13 through 90
 reach 4 back to leopoldine
+quality 1
 shot milk-last
 drive 241 -301.7 13 to 42
 reach 8 ask leopoldine

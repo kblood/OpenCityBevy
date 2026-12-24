@@ -19,6 +19,9 @@ clear 60 60
 fight story 1 45
 reach 4 break into the blue
 clear 60 40
+# Once the theft is reported, a patrol does all it can, but does not pull the driver out: getting back in beside two officers, again
+# and again, only made it five stars.
+nocuffs
 onto 40 take the coupe
 shot glass-coupe
 state
