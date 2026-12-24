@@ -613,7 +613,8 @@ impl Car {
     }
 
     fn meets(&self, model: &Model, other: &Car, other_model: &Model) -> Option<Contact> {
-        if (self.position.y - other.position.y).abs() > 1.5 {
+        let above = self.position.y - other.position.y;
+        if above >= other_model.size[1] || -above >= model.size[1] {
             return None;
         }
         rects(self.plan(model), other.plan(other_model))
@@ -685,6 +686,18 @@ mod tests {
             assert!(car.resting(), "{id}: {car:?}");
             assert!(car.position.z - from < speed * speed / 7.0, "{id}: long stop");
         }
+    }
+
+    #[test]
+    fn airborne_cars_meet_a_tall_truck_but_clear_a_lower_car() {
+        let hatch = model("mote_hatch");
+        let truck = model("tolvan_box");
+        let standing = Car::new(Vec3::ZERO, 0.0);
+        let mut jumping = Car::new(Vec3::new(0.1, 2.0, 0.0), 0.0);
+        assert!(jumping.closing(&hatch, &standing, &truck).is_some());
+        assert!(standing.closing(&truck, &jumping, &hatch).is_some());
+        jumping.position.y = hatch.size[1] + 0.01;
+        assert!(jumping.closing(&hatch, &standing, &hatch).is_none());
     }
 
     /// The game draws a wheel round its hub, as large as the hub is high: it neither floats nor sinks into the road. Only the

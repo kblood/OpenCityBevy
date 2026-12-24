@@ -282,7 +282,7 @@ fn think(around: Around, mut people: ResMut<People>, mut meeting: ResMut<Meeting
     };
 
     // The player walks up to a caller.
-    let caller = people.crowd.caller_near(centre, 4.0).filter(|_| on_foot);
+    let caller = people.crowd.caller_near(centre, player.y, 4.0).filter(|_| on_foot);
     if let Some(id) = caller
         && let Some(keys) = around.pressed.as_deref().filter(|p| p.focus == Focus::Game)
     {
@@ -294,7 +294,7 @@ fn think(around: Around, mut people: ResMut<People>, mut meeting: ResMut<Meeting
         }
     }
     // Or up to a mugger at work.
-    if let Some(id) = people.crowd.mugger_near(centre, STEP_IN).filter(|_| on_foot && caller.is_none())
+    if let Some(id) = people.crowd.mugger_near(centre, player.y, STEP_IN).filter(|_| on_foot && caller.is_none())
         && let Some(keys) = around.pressed.as_deref().filter(|p| p.focus == Focus::Game)
     {
         if let Some(prompt) = &mut out.prompt {
@@ -1076,22 +1076,24 @@ mod tests {
     #[test]
     fn a_call_is_stopped_only_by_whoever_has_read_that_they_can() {
         use crate::mind::{Call, Doing};
-        for (line, stops) in [("E  GIVE UP", false), ("E  STOP CALL", true)] {
+        for (line, height, stops) in
+            [("E  GIVE UP", 0.0, false), ("E  STOP CALL", 0.0, true), ("E  STOP CALL", 6.0, false), ("E  STOP CALL", -6.0, false)]
+        {
             let (mut app, hero) = game();
             (0..60).for_each(|_| app.update());
             let now = app.world().resource::<Clock>().seconds;
             let mut people = app.world_mut().resource_mut::<People>();
             let m = &mut people.crowd.minds[0];
-            let (id, at) = (m.id, m.at);
+            let (id, at, y) = (m.id, m.at, m.y);
             m.start(Doing::Call, now, 30.0);
             m.call = Some(Call { crime: 1, by: 0, grave: 1, at, ready: now, seconds: 30.0, begun: true });
-            app.world_mut().get_mut::<Body>(hero).unwrap().at = Vec3::new(at.x + 1.5, 0.0, at.y);
+            app.world_mut().get_mut::<Body>(hero).unwrap().at = Vec3::new(at.x + 1.5, y + height, at.y);
             let read = move |mut p: ResMut<Prompt>| p.was = Some([line.into(), String::new()]);
             app.add_systems(Update, read.before(Phase::Think));
             app.world_mut().resource_mut::<Pressed>().just = vec![Action::Interact];
             app.update();
-            assert!(app.world().resource::<Prompt>().text.contains("STOP CALL"));
-            assert_eq!(app.world().resource::<People>().crowd.get(id).unwrap().call.is_none(), stops, "{line}");
+            assert_eq!(app.world().resource::<Prompt>().text.contains("STOP CALL"), height == 0.0);
+            assert_eq!(app.world().resource::<People>().crowd.get(id).unwrap().call.is_none(), stops, "{line} at {height} m");
         }
     }
 

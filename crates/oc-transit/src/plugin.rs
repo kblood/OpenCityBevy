@@ -120,6 +120,8 @@ struct Coach {
     away: f64,
     /// Its fare box is empty.
     empty: bool,
+    /// When the fare box is refilled, even if the bus is out of sight.
+    refill_at: f64,
     /// Somebody waits for it: it may appear in view.
     called: bool,
     /// The player drives in its place. It gets no body, and loses the one it has as soon as nobody looks.
@@ -204,6 +206,7 @@ impl Office {
                     real: None,
                     away: 0.0,
                     empty: false,
+                    refill_at: 0.0,
                     called: false,
                     off: false,
                 });

@@ -94,7 +94,8 @@ pub fn find(world: &World, from: Vec3, to: Vec2, cars: &[Plan]) -> Vec<Vec2> {
         i = came[i as usize];
     }
     cells.reverse();
-    if best.0 < CELL {
+    let last = place(best.1);
+    if best.0 < CELL && stands(world, from.y, to, &near) && clear(world, Vec3::new(last.x, from.y, last.y), to, &near) {
         cells.push(to);
     }
     // Keep only the corners.
@@ -160,6 +161,17 @@ impl Walker {
 mod tests {
     use super::*;
     use oc_city::collide::{Kind, Obb};
+
+    #[test]
+    fn a_route_to_a_blocked_goal_ends_at_the_last_place_someone_can_stand() {
+        let to = Vec2::new(0.0, 3.65);
+        let wall = Obb::new(Vec3::new(0.0, 1.5, to.y), Vec3::new(4.0, 3.0, 0.2), 0.0, 0.0, Kind::Solid);
+        let world = World::from_boxes(vec![wall]);
+        let path = find(&world, Vec3::ZERO, to, &[]);
+        let last = *path.last().unwrap();
+        assert!(last.distance(to) < CELL);
+        assert!(stands(&world, 0.0, last, &[]), "{path:?}");
+    }
 
     #[test]
     fn a_medic_walks_round_a_house_and_a_car() {

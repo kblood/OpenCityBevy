@@ -63,6 +63,7 @@ macro_rules! contract_messages {
             SaveRequest,
             GotIn,
             GotOut,
+            DivedOut,
             Crash,
             Struck,
             Fired,
