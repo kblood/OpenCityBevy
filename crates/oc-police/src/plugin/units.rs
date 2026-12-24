@@ -57,6 +57,11 @@ const FURTHER: (f32, f32) = (20.0, 80.0);
 const FAR: f32 = 700.0;
 /// With somebody in the back it drives as far as this from the station, and then round there until nobody looks.
 const HOME: f32 = 60.0;
+/// An officer who died lies there for so many seconds when nobody looks: an ambulance may need over two minutes to them. Of more than so
+/// many, and as far from the player as this, they go after the shorter time.
+const LAIN: (f64, f64) = (30.0, 180.0);
+const BODIES: usize = 6;
+const NO_HELP: f32 = 110.0;
 
 pub fn dispatch(
     mut commands: Commands,
@@ -168,14 +173,17 @@ pub fn dispatch(
             _ => {}
         }
     }
+    let mut spare = cops.iter().filter(|c| c.3).count().saturating_sub(BODIES);
     for (who, body, mut cop, dead, seated) in &mut cops {
         // Medics may have brought them round.
         cop.dead_since = dead.then(|| cop.dead_since.unwrap_or(now));
         let carless = units.get(cop.unit).map_or(true, |u| u.2.duty == Duty::Lost && !u.2.tipped);
-        let lies = cop.dead_since.is_some_and(|t| now - t > 30.0);
         let at = flat(body.at);
+        let long = if spare > 0 || at.distance(here) > NO_HELP { LAIN.0 } else { LAIN.1 };
+        let lies = cop.dead_since.is_some_and(|t| now - t > long);
         let left = !dead && carless && (stars == 0 || unseen(at, FAR));
         if seated.is_none() && (lies || left) && unseen(at, 60.0) || gone.contains(&who) {
+            spare = spare.saturating_sub(usize::from(dead));
             commands.entity(who).try_despawn();
         }
     }

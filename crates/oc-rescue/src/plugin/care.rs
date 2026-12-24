@@ -253,6 +253,7 @@ pub fn work(
         let kept = |who: Entity| r.asked(who) && patients.get(who).is_ok_and(|p| p.1.is_some());
         if waiting && lies.is_none_or(|f| !f.dead && !(c.living && f.car.is_none() && kept(f.who))) {
             // Taken away or up again without us, or nobody waits for us any more.
+            info!("{now:.1} the medics leave a patient at {:.0} who is gone or needs them no more", c.at);
             unit.job = None;
             unit.work = c.over(&mut out, now);
             continue;
@@ -336,6 +337,7 @@ pub fn work(
                 } else if waited > patience + van.at.distance(c.at) as f64 * 0.6 {
                     // Twice as long as they run, from where they got out: what is still to go shrinks faster than time passes.
                     // No way to them.
+                    info!("{now:.1} the medics find no way to a patient at {:.0}", c.at);
                     r.calls.give_up(c.patient.to_bits(), Need::Medic);
                     done = true;
                 } else if near && now >= c.ask_at {

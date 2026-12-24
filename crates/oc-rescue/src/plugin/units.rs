@@ -257,6 +257,7 @@ fn rides(r: &Rescue, who: Entity, car: Entity) -> bool {
 /// Somebody attacks the crew: whatever they were doing is over, and they get away. Others come for the patient.
 fn flee(commands: &mut Commands, out: &mut Out, r: &mut Rescue, unit: &mut Unit, now: f64) {
     unit.flees = true;
+    info!("{now:.1} {} gives up what it was sent for: its crew is attacked", unit.kind.model);
     let near = |f: &super::Folk| !f.dead && r.player().is_some_and(|p| p.at.distance(f.at) < 30.0);
     if unit.crew.iter().filter_map(|c| r.person(*c)).any(near) {
         out.says(crew_name(unit.kind.need), "We are being attacked! Away from here!");
@@ -662,6 +663,8 @@ pub fn plan(
                 let time = if unit.waits && unit.parked() { &mut unit.watch.waited } else { &mut unit.watch.driven };
                 *time += dt;
                 if gone || unit.watch.over() {
+                    let why = if gone { "what it was sent for is gone" } else { "it takes too long" };
+                    info!("{now:.1} {} turns back at {at:.0}: {why}", unit.kind.model);
                     leave(r, unit, now);
                 } else if let Some(job) = unit.job
                     && !unit.waits
