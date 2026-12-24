@@ -290,7 +290,7 @@ fn at_the_dials_the_tip_waits_for_the_words() {
             let on = |bit: i32| i & bit > 0;
             let line = if on(1) { whole.line.clone() } else { LineShown::default() };
             let tip = if on(2) { whole.tip.clone() } else { TipShown::default() };
-            let (flight, wheel) = (whole.flight.clone().filter(|_| on(4)), Some(wheel.clone()).filter(|_| on(8)));
+            let (flight, wheel) = (whole.flight.clone().filter(|_| on(4)), on(8).then(|| wheel.clone()));
             let (bar, prompt) = (whole.bar.clone().filter(|_| wheel.is_none()), "F  JUMP OUT WITH THE PARACHUTE".into());
             // Under the wheel no tip is shown.
             let tip = if wheel.is_some() { TipShown::default() } else { tip };

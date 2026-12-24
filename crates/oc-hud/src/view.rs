@@ -1099,6 +1099,10 @@ pub fn draw(c: &mut Canvas, city: &CityMap, now: &Shown, last: Option<&Shown>) -
     if !now.over_the_tip() {
         part!(tip, p.tip, |v| draw_tip(c, p.tip, v));
     }
+    // Before the words, which may stand on its place while there is none.
+    part!(flight, p.flight, |v| if let Some(v) = v {
+        draw_flight(c, p.flight, v)
+    });
     if last.is_none_or(|l| (&l.bar, &l.prompt, &l.line) != (&now.bar, &now.prompt, &now.line)) {
         let places = p.words(now);
         // When one makes way for another, all three go from where they were and are drawn again.
@@ -1117,9 +1121,6 @@ pub fn draw(c: &mut Canvas, city: &CityMap, now: &Shown, last: Option<&Shown>) -
     }
     part!(dash, p.dash, |v| if let Some(v) = v {
         draw_dash(c, p.dash, v)
-    });
-    part!(flight, p.flight, |v| if let Some(v) = v {
-        draw_flight(c, p.flight, v)
     });
     if now.wheel.is_some() {
         part!(wheel, p.wheel, |v| if let Some(v) = v {
