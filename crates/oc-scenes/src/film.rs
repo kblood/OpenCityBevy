@@ -36,6 +36,8 @@ pub struct Pose {
     pub does: Does,
     /// In this car of the cast, on this seat.
     pub seat: Option<(usize, u8)>,
+    /// On its way somewhere in this shot, also while it still stands or stands again: a vehicle needs somebody at the wheel.
+    pub goes: bool,
     pub lights: bool,
     pub siren: bool,
     pub blinker: i8,
@@ -118,6 +120,7 @@ impl Going {
             velocity: Vec3::ZERO,
             does: self.does,
             seat: None,
+            goes: matches!(self.way, Way::Go { .. }),
             lights: self.lights,
             siren: self.siren,
             blinker: self.blinker,
@@ -592,6 +595,7 @@ mod tests {
         assert!(poses[0].velocity == Vec3::ZERO && poses[0].yaw.abs() < 0.01, "arrived and turned round: {:?}", poses[0]);
         film.poses(6.0, &world, &mut poses);
         assert_eq!(poses[1].seat, Some((2, 0)));
+        assert!(poses[0].goes && !poses[1].goes, "the van goes, and who sits in it is taken along");
         let eye = film.frame(6.0, &world).eye;
         assert!((eye.z - (poses[0].at.z - 9.0)).abs() < 0.01 && eye.y > 3.0, "{eye}");
     }

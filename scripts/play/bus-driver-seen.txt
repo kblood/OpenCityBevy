@@ -1,0 +1,66 @@
+# Who drives: a bus of line 10 on its way to the stop and past it, from the front and from the side, a van and a lorry in the traffic, the
+# same bus in Low, and the bus of a sequence. In every picture of a moving one somebody has to be seen at the wheel.
+#   node scripts/smoke.mjs --play scripts/play/bus-driver-seen.txt --out test-results/bus-driver-seen
+wait 2
+tap backspace 3
+hour 11
+weather clear
+cash 200
+# It comes from the north and passes close by, before it stands at Coral Gate.
+place -13.8 -44 0
+wait 1
+reads 6 10 Lake Road
+tap e
+gaze city_bus 3 driven
+shot 01-far-ahead
+gaze city_bus 3 driven
+shot 02-ahead
+gaze city_bus 3 driven
+shot 03-ahead
+gaze city_bus 3 driven
+shot 04-ahead
+gaze city_bus 3 driven
+shot 05-ahead
+reads 45 Ride line 10
+place -13.8 -31 180
+gaze city_bus 1 driven
+shot 06-at-the-stop-from-the-front
+# On foot farther down the street, where it comes by again, from the front and from the side.
+place -13.8 -10 180
+gaze city_bus 8 driven
+shot 07-moving-from-the-front
+gaze city_bus 2 driven
+shot 08-moving
+gaze city_bus 2 driven
+shot 09-moving
+gaze city_bus 2 driven
+shot 10-moving
+# Whatever is on the road: panes and not open doors.
+near carter_van 8 driven
+gaze carter_van 0.5 driven
+shot 11-a-van
+near tolvan_box 9 driven
+gaze tolvan_box 0.5 driven
+shot 12-a-lorry
+near city_taxi 7 driven
+gaze city_taxi 0.5 driven
+shot 13-a-taxi
+# In Low the panes are clear up to 25 m.
+quality 0
+near city_bus 12 driven
+gaze city_bus 0.5 driven
+shot 14-the-bus-in-low
+near carter_van 8 driven
+gaze carter_van 0.5 driven
+shot 15-a-van-in-low
+quality 2
+# The bus that comes at the end of this one went without a driver.
+films on
+film nineteen-minutes
+until film 10
+wait 9
+shot 16-the-bus-of-the-film
+wait 2
+shot 17-the-bus-of-the-film
+until nofilm 20
+state
