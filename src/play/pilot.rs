@@ -88,6 +88,11 @@ pub fn slide(n: &Now, to: Vec2, near: f32, pace: f32) -> (Keys, bool) {
     (keys, false)
 }
 
+/// Backwards on wheels, no faster than `pace`: S held for two seconds makes 11 m/s, and nobody looks what is behind.
+pub fn back(n: &Now, pace: f32) -> Keys {
+    if n.along() > -pace { vec![KeyCode::KeyS] } else { Keys::new() }
+}
+
 /// Straight there on wheels or floats: a plane, and a car where there is no road.
 pub fn taxi(plane: bool, n: &Now, to: Vec2, near: f32, pace: f32) -> (Keys, bool) {
     let mut keys = Keys::new();

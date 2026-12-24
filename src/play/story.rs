@@ -434,7 +434,7 @@ impl Told {
                             }
                             return steer((keys, false), 90.0);
                         }
-                        _ if passes && play.quiet < 8.0 => return steer((vec![KeyCode::KeyS], false), 90.0),
+                        _ if passes && play.quiet < 8.0 => return steer((pilot::back(&n, 1.5), false), 90.0),
                         Some((along, side)) => {
                             if along < w.car().map_or(2.4, |c| c.half.z) + 1.6 && side.abs() < 1.2 {
                                 // Still right before the bumper: back once more.
@@ -461,7 +461,7 @@ impl Told {
                             KeyCode::KeyD => Some(KeyCode::KeyA),
                             _ => None,
                         };
-                        keys = keys.iter().filter_map(turned).chain([KeyCode::KeyS]).collect();
+                        keys = keys.iter().filter_map(turned).chain(pilot::back(&n, 2.5)).collect();
                     } else if n.along().abs() > 0.3 {
                         play.part = 0.0;
                     } else {
