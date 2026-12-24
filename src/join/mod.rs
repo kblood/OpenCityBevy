@@ -48,6 +48,8 @@ pub mod saves;
 pub mod scenes;
 pub mod sealife;
 pub mod shapes;
+#[cfg(test)]
+mod signs;
 pub mod solids;
 pub mod stops;
 pub mod tactics;

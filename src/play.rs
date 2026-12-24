@@ -68,7 +68,7 @@
 //! - `expect alarmed|calm|lift|ride|riders s`: waits for the people of the hideout; `put x y z [degrees]`
 //! - `expect passed x z [s]`: waits until one of them has stood there and gone on
 //! - `mission id [tag ..]`: straight to the start of a mission, with these choices made before, and starts it with E; `again`: the second
-//!   try; `won s`, `lost s`: waits for its end
+//!   try; `won s`, `lost s`: waits for its end; a lost mission ends every `drive` that comes before `lost`
 //! - `encounter id [s]`: one of the small events of the street, such as `purse`, as soon as there is a place for it nearby;
 //!   `meet-event s [near] [run]`: up to what it has marked on the map, by foot or by car, with `hop` set down shortly before it in the
 //!   car; `over s`: waits for its end; `see-out s WORDS|WORDS`: runs after its mark until then, with E at each hint with such words;
@@ -1056,7 +1056,10 @@ impl Play {
         if w.me.seated.is_some_and(|s| s.seat == 0) {
             // A gate is driven through, not to.
             let to = if gates { to + (to - w.at()).normalize_or_zero() * 25.0 } else { to };
-            if self.drive(w, hands, to, pace, !gates) {
+            // The street may end further from the place than a car can stand.
+            let ends = far < 110.0 && self.driver.line.last().is_some_and(|end| end.distance(w.at()) < 5.0);
+            let ends = ends && !gates && w.car().is_some_and(|c| c.velocity.length() < 0.5);
+            if self.drive(w, hands, to, pace, !gates) || ends {
                 self.quiet += w.dt;
                 if self.quiet > 4.0 {
                     // It stands as near as it can, and nothing happens: the rest on foot.
@@ -1657,7 +1660,8 @@ fn act(
             let there = play.drive(&w, &mut hands, to, number(3, 14.0), word(4) != "through");
             // Somebody who is boxed in gets no further: with a time of its own the step is over then.
             let over = there || t > number(5, f32::MAX);
-            done = if over { Some(true) } else { (t > 300.0 || w.me.seated.is_none()).then_some(false) };
+            let vain = t > 300.0 || w.me.seated.is_none() || play.told.lost();
+            done = if over { Some(true) } else { vain.then_some(false) };
         }
         "hound" => {
             let dog = look.hounds.iter().map(|b| (b.at.distance(w.me.at), b.at)).min_by(|a, b| a.0.total_cmp(&b.0));
@@ -2374,7 +2378,7 @@ fn act(
             let page = on(&page.title) || on(&page.note) || page.rows.iter().any(|r| on(&format!("{} {}", r.0, r.1)));
             let heard = play.heard.iter().rev().take_while(|h| h.0 > w.clock.seconds - 8.0).any(|h| h.1.contains(&text));
             // The game writes `{interact}` where the picture shows the player's key.
-            let prompt = format!("{} · {}", w.prompt.text, w.prompt.beside).replace("{interact}", "E");
+            let prompt = format!("{} · {} · {}", w.prompt.text, w.prompt.beside, w.prompt.line()).replace("{interact}", "E");
             done = if menu || page || heard || on(&prompt) { Some(true) } else { (t > number(1, 5.0)).then_some(false) };
             if done == Some(false) {
                 play.status(&w, look.wallet.cash);

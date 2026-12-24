@@ -272,6 +272,36 @@ fn a_silent_robbery_from_the_first_step_to_the_reward_and_the_save() {
 }
 
 #[test]
+fn the_takedown_is_shown_beside_what_there_is_to_take() {
+    let (i, l) = site("lock-ups");
+    let mut game = Game::new(l.at + Vec3::Z * 60.0);
+    game.wait(i);
+    let guard = game.gangs().sites[i].souls[0].entity;
+    let turn = l.safe_yaw;
+    game.go(l.safe + Vec3::new(turn.sin(), 0.0, turn.cos()) * 1.1);
+    let shown = |game: &mut Game, would: Option<Entity>| {
+        game.app.insert_resource(Takedown { would, on: None });
+        game.run(DT);
+        game.app.world().resource::<Prompt>().line()
+    };
+    let (safe, both) = ("HOLD E  CRACK THE SAFE", "HOLD E  CRACK THE SAFE · V  TAKE DOWN");
+    assert_eq!(shown(&mut game, None), safe);
+    assert_eq!(shown(&mut game, Some(guard)), both);
+    let me = game.me;
+    assert_eq!(shown(&mut game, Some(me)), safe, "only for one of theirs");
+    // Whom combat has hold of does not hear the step.
+    game.app.insert_resource(Takedown { would: None, on: Some(guard) });
+    game.run(DT);
+    assert_eq!(game.gangs().sites[i].squad.as_ref().unwrap().grabbed, Some(0));
+    // A guest is not asked to, unless he creeps up on them.
+    game.send(SetTruce { hideout: l.id.into(), on: true });
+    game.run(0.1);
+    assert_eq!(shown(&mut game, Some(guard)), safe);
+    game.app.world_mut().resource_mut::<Pressed>().down = vec![Action::Crouch];
+    assert_eq!(shown(&mut game, Some(guard)), both);
+}
+
+#[test]
 fn a_mission_keeps_a_place_and_puts_its_own_thing_there() {
     let (i, l) = site("show-home");
     let mut game = Game::new(l.at + Vec3::Z * 70.0);

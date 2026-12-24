@@ -3,7 +3,7 @@
 use super::*;
 use crate::{
     layout::What as Kind,
-    sense::{in_hand, wrap, yaw_to},
+    sense::{in_hand, yaw_to},
 };
 
 /// Above what the crowd says, below what a mission wants.
@@ -118,6 +118,9 @@ pub(crate) fn hands(mut gangs: ResMut<Gangs>, a: Around, mut cars: Mine, mut pro
         return;
     }
     lure(g, &a, body, &mut out);
+    if takes_down(g, &a) {
+        prompt.offer(RANK - 1, "V  TAKE DOWN");
+    }
 
     let Some(what) = target(g, body.at, a.solids()) else {
         g.hold = (None, 0.0);
@@ -126,8 +129,6 @@ pub(crate) fn hands(mut gangs: ResMut<Gangs>, a: Around, mut cars: Mine, mut pro
             if use_it && prompt.rank < RANK {
                 put_down(g, me, body, a.solids(), &mut out);
             }
-        } else if from_behind(g, &a, body) {
-            prompt.offer(RANK - 1, "V  TAKE DOWN");
         }
         return;
     };
@@ -344,14 +345,12 @@ pub(super) fn throw(world: &Solids, from: Vec3, forward: Vec3) -> (Vec3, f32) {
     (at, 3.0)
 }
 
-/// Behind a guard who does not know, close enough for combat's hold.
-fn from_behind(g: &Gangs, a: &Around, body: &Body) -> bool {
-    a.pressed.is(Action::Crouch)
-        && g.sites.iter().filter_map(|s| s.squad.as_ref()).flat_map(|s| &s.guards).any(|q| {
-            let far = flat(q.at - body.at).length();
-            let behind = wrap(yaw_to(q.at, body.at) - q.yaw).abs() > 2.0;
-            q.up() && !q.sees && far < 1.6 && (q.at.y - body.at.y).abs() < 0.8 && behind
-        })
+/// Combat would take hold of a guard. A guest who walks upright is not asked to.
+fn takes_down(g: &Gangs, a: &Around) -> bool {
+    a.takedown.would.is_some_and(|who| {
+        let open = |s: &&Site| !s.truce || a.pressed.is(Action::Crouch);
+        g.sites.iter().filter(open).any(|s| s.squad.as_ref().zip(s.who(who)).is_some_and(|(q, k)| q.guards.get(k).is_some_and(Guard::up)))
+    })
 }
 
 /// Sells what the player carries or has in the car.

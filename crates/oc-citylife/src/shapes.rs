@@ -223,7 +223,8 @@ fn beach(s: &mut Site) {
         s.solid(vec3(x * 0.68, 1.25, -1.05), vec3(1.0, 2.5, 0.1), 0x6fb7c4);
     }
     s.solid(vec3(0.0, 2.66, 0.1), vec3(3.5, 0.12, 3.0), WHITE);
-    s.block(vec3(0.0, 2.95, 1.45), vec3(2.2, 0.5, 0.08), 0xf2c14e).glows(Glow::Lamp);
+    // Its letters, which shine at night, are in `assets/sky/signs-places.json`.
+    s.block(vec3(0.0, 2.95, 1.45), vec3(2.2, 0.5, 0.08), 0x1a4c56);
 
     // The lifeguard's tower, with stairs up from the land side.
     s.go(TOWER, 0.0, FRAC_PI_2);

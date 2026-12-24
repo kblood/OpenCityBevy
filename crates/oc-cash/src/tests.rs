@@ -42,14 +42,13 @@ fn a_machine_is_one_solid_box_that_nothing_hides_the_screen_of() {
     for m in &MACHINES {
         let all = blocks(m);
         assert_eq!(all.iter().filter(|b| b.solid).count(), 1);
-        for l in lit(m) {
-            // How far something reaches out of the wall.
-            let front = |b: &Block| (b.centre.z - m.front[1]) * m.out + b.size.z / 2.0;
-            let over = all.iter().filter(|b| {
-                let off = (b.centre - l.centre).abs() - (b.size + l.size) / 2.0;
-                off.x < 0.0 && off.y < 0.0
-            });
-            assert!(over.map(front).all(|f| f < front(&l)), "{}", m.id);
-        }
+        let l = lit(m);
+        // How far something reaches out of the wall.
+        let front = |b: &Block| (b.centre.z - m.front[1]) * m.out + b.size.z / 2.0;
+        let over = all.iter().filter(|b| {
+            let off = (b.centre - l.centre).abs() - (b.size + l.size) / 2.0;
+            off.x < 0.0 && off.y < 0.0
+        });
+        assert!(over.map(front).all(|f| f < front(&l)), "{}", m.id);
     }
 }

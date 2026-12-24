@@ -177,6 +177,15 @@ impl Place {
         }
     }
 
+    /// A wooden board on the edge of a roof, seen from the south, with two posts behind it. Its letters, which shine at night, hang
+    /// before it: they are in `assets/sky/signs-places.json`.
+    fn roof_board(&mut self, foot: Vec3, [w, h]: [f32; 2], colour: u32) {
+        self.put(Brick::on(foot, [w, h, 0.1], colour).look(Look::Wood).airy());
+        for x in [-w * 0.36, w * 0.36] {
+            self.put(Brick::on(foot + v3(x, 0.0, 0.1), [0.1, h - 0.08, 0.1], LOG).look(Look::Wood).airy());
+        }
+    }
+
     /// A house nobody gets into: walls, a door, windows with light or boards, and a roof.
     fn house(&mut self, rect: Rect, floor: f32, height: f32, door: Side, colour: u32, roof: u32, lived_in: bool) {
         let [x0, z0, x1, z1] = rect;
@@ -280,6 +289,27 @@ fn road() -> Place {
     out
 }
 
+/// A fish painted on a board that is read from the south. It swims to the reader's left.
+fn fish(shape: &mut Shape, middle: Vec3, colour: u32) {
+    // `right` and `up` as the reader has them: their right hand points to smaller x.
+    let on = |[right, up]: [f32; 2]| middle + v3(-right, up, 0.0);
+    let (back, belly) = ([[-0.30, 0.22], [0.10, 0.20]], [[-0.30, -0.22], [0.10, -0.20]]);
+    let (nose, tail) = ([-0.60, 0.0], [0.38, 0.0]);
+    shape.quad([belly[0], belly[1], back[1], back[0]].map(on), colour, Look::Plain);
+    for part in [
+        [nose, belly[0], back[0]],
+        [belly[1], tail, back[1]],
+        // The two halves of the tail, and a fin.
+        [[0.30, 0.0], [0.62, -0.26], [0.50, 0.0]],
+        [[0.30, 0.0], [0.50, 0.0], [0.62, 0.26]],
+        [[-0.15, 0.20], [0.08, 0.19], [0.05, 0.33]],
+    ] {
+        shape.tri(part.map(on), colour, Look::Plain);
+    }
+    let eye = [[-0.42, 0.02], [-0.36, 0.02], [-0.36, 0.08], [-0.42, 0.08]];
+    shape.quad(eye.map(|p| on(p) - Vec3::Z * 0.015), shade(LOG, 0.4), Look::Plain);
+}
+
 fn village() -> Place {
     let mut out = Place::new("Stiltwater", Vec2::new(262.0, -815.0));
     PIERS[..11].iter().for_each(|b| out.pier(b));
@@ -311,10 +341,8 @@ fn village() -> Place {
         out.put(Brick::on(v3(240.4 + i as f32, DECK + 0.7 + 0.6 * (i % 2) as f32, -802.95), [0.5, 0.4, 0.25], colour).airy());
     }
     out.bulb(v3(243.5, DECK + 2.5, -808.2), 1.43, 9.0);
-    out.front(shop, South, 0.0, DECK + 2.42, [5.2, 0.62], 0xf0e6c8, PLAIN);
-    // A fish over the door.
-    out.put(Brick::on(v3(243.2, DECK + 3.5, -810.9), [1.9, 0.6, 0.12], GLOW).code(LAMP).airy());
-    out.put(Brick::on(v3(244.6, DECK + 3.4, -810.9), [0.5, 0.8, 0.12], GLOW).code(LAMP).airy());
+    out.roof_board(v3(243.5, DECK + 2.9, -810.75), [5.6, 0.86], 0x2a544d);
+    fish(&mut out.shape, v3(245.45, DECK + 3.33, -810.83), 0xf0e6c8);
 
     // The bar: a long counter, two tables with stools.
     let red = (0x8c4a3a, Look::Wood);
@@ -336,7 +364,7 @@ fn village() -> Place {
     for x in [262.0, 269.0] {
         out.bulb(v3(x, DECK + 2.6, -806.4), 2.3, 8.0);
     }
-    out.put(Brick::on(v3(265.5, DECK + 3.2, -810.8), [6.0, 0.9, 0.12], GLOW).code(LAMP).airy());
+    out.roof_board(v3(265.5, DECK + 3.1, -810.75), [5.2, 0.9], 0x4a2a22);
 
     out.house([283.0, -810.0, 292.0, -803.0], DECK, 2.7, South, 0x9aa08c, 0x5d5348, true);
     out.house([302.0, -810.0, 311.0, -803.0], DECK, 2.7, South, 0xb79a6a, 0x54504c, true);

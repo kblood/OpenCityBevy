@@ -1,4 +1,4 @@
-//! Joins the cash machines: their boxes stand on the walls, and the screen and the sign of each shine.
+//! Joins the cash machines: their boxes stand on the walls, and the screen of each shines. Its sign is one of the sky's.
 
 use super::shapes::dress;
 use crate::{
@@ -34,9 +34,8 @@ fn screens(mut commands: Commands, stage: Res<Stage>, mut meshes: ResMut<Assets<
     }
     for m in &MACHINES {
         let mut out = Builder::default();
-        for b in lit(m) {
-            out.block(b.centre, b.size, Paint::new(b.colour, Layer::Plain).code(LAMP));
-        }
+        let b = lit(m);
+        out.block(b.centre, b.size, Paint::new(b.colour, Layer::Plain).code(LAMP));
         let patch = Patch { centre: m.stand(), detail: false, gone: false };
         commands.spawn((dress(&stage, &mut meshes, out.finish()), MeshTag::new(0), Transform::IDENTITY, Visibility::Hidden, patch));
     }
