@@ -170,7 +170,7 @@ fn rings(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
     if st.wanted.stars > 0 {
         st.prompt.offer(30, format!("{} waits until you lose the police", m.first_name()));
     } else if hero.pose.speed.abs() > SLOW {
-        st.prompt.offer(30, format!("Stop in the ring to start {}", m.name));
+        st.prompt.offer(30, format!("Stop in the ring · {}", m.name));
     } else if st.offer(30, &format!("Start {}", m.name)) {
         begin(desk, st, m);
     }
