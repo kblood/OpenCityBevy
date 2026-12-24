@@ -231,7 +231,9 @@ document.addEventListener('pointerlockchange', () => {
   // Taken back by the browser. The game has only heard of it if the key came through as well, or if the whole window lost the keyboard.
   setTimeout(() => { if (wish.mouse && !document.pointerLockElement && document.hasFocus() && performance.now() - escaped > 300) press('Escape'); }, 100);
 });
-document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) wish.screen = false; });
+// The game's own way out has taken the wish back before this comes.
+let shrunk = false;
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && wish.screen) { wish.screen = false; shrunk = true; } });
 document.addEventListener('visibilitychange', () => { if (document.hidden) ears?.suspend().catch(() => {}); else if (ears) listen(); });
 
 /** For the shaders, and to see whether there is any. On a canvas of its own: the first request decides what the game's own can do. */
@@ -279,6 +281,7 @@ async function start() {
     stopped: stop,
     left: () => stop('Thank you for playing.'),
     building: () => building,
+    shrunk: () => { const was = shrunk; shrunk = false; return was; },
     loading: (part) => bar('city', part),
     drawing: () => { $('page').hidden = true; $('city').focus(); gl.getExtension('WEBGL_lose_context')?.loseContext(); },
   };
