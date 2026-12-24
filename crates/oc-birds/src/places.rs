@@ -24,8 +24,9 @@ const PERCHES: usize = 10;
 const MARSH: (Vec2, Vec2) = (Vec2::new(84.0, -1000.0), Vec2::new(659.0, -700.0));
 /// The birdwatcher would like to stand here, on the bank beside the jetty.
 const WATCHER: Vec2 = Vec2::new(-206.0, 562.5);
-/// The lost parrot goes from lamp to lamp; these are wishes, and the nearest lamps are taken.
-const LOST: [Vec2; 3] = [Vec2::new(-150.0, 470.0), Vec2::new(-60.0, 330.0), Vec2::new(60.0, 180.0)];
+/// The lost parrot goes from lamp to lamp. These are the feet of three lamps of the city, and the nearest ones are taken: a place between
+/// lamps would send it to another one as soon as somebody puts up a new lamp there.
+pub const LOST: [Vec2; 3] = [Vec2::new(-162.08, 426.57), Vec2::new(-50.08, 322.37), Vec2::new(48.65, 136.14)];
 /// Warm air rises here all day, over open country. Vultures know.
 pub const THERMALS: [Vec2; 7] = [
     Vec2::new(-1080.0, -420.0),

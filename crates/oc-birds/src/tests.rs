@@ -7,7 +7,7 @@ use crate::{
     book::{Book, Gaze, PAGES, page_of, page_of_kind},
     frame::{Luck, flat, lift, off_line, turn},
     kinds::Kind,
-    places::{Class, POND, Perch, Places, SEA, Site, ring},
+    places::{Class, LOST, POND, Perch, Places, SEA, Site, ring},
     story::{Birding, HANDFULS, Offer},
     wants::{Din, Hero, Mover, News, Senses, Told},
     water::ON_THE_LAKE,
@@ -649,6 +649,23 @@ fn the_lost_parrot_is_led_home_and_what_it_said_is_true() {
     assert_eq!(story.wanted(&scene.places), None);
     let again = Birding::load(Some(&story.save()));
     assert_eq!((again.save(), again.has_book, again.oats), (story.save(), true, HANDFULS));
+}
+
+/// The play script goes to the lamps by itself; an arm reaches 3.4 m.
+#[test]
+fn the_play_script_goes_to_the_parrots_lamps() {
+    let script = include_str!("../../../scripts/play/birds-parrot.txt");
+    let steps = script.lines().filter_map(|l| l.strip_prefix("place "));
+    let places: Vec<Vec2> = steps
+        .map(|l| {
+            let mut n = l.split(' ').map(|n| n.parse().unwrap());
+            Vec2::new(n.next().unwrap(), n.next().unwrap())
+        })
+        .collect();
+    for (lamp, at) in LOST.iter().zip(&places) {
+        assert!(lamp.distance(*at) < 2.0, "the script stands at {at}, the lamp at {lamp}");
+    }
+    assert!(places.len() > LOST.len());
 }
 
 #[test]
