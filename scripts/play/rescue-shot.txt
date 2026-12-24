@@ -21,7 +21,10 @@ reads 70 with us
 shot medic-at-the-patient
 fight medic 1 25 kneeling
 shot medic-shot
-wait 2
+# A second later the medic lies there.
+regard 1
+shot medic-lies
+wait 1
 shot mate-runs
 near rescue:ambulance_van 14
 gaze rescue:ambulance_van 1
