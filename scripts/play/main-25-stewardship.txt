@@ -26,6 +26,8 @@ reach 10 talk to neri
 wait 1
 tap e
 reach 10 take the filing cabinet
+# Those who still look for whoever it was come to the door by themselves.
+defend 60
 prowl depot/heart armed
 defend 40
 tap e

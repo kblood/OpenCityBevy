@@ -16,7 +16,11 @@ clear 60 40
 onto 60 drive the tolvan
 # Slowly round the corner by the quay: whoever is before it there brakes, and the truck does not stop as fast.
 drive 480 504 8 through 70
-onto 200 stop the truck
+# By the avenue, all the way up: the place lies between its lanes, and the way there may begin in any of them.
+drive 300 504 14 through 90
+drive 7.4 404 14 through 110
+drive 7.4 30 16 through 90
+onto 60 stop the truck
 state
 shot night-crossing
 onto 182 call mara

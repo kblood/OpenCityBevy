@@ -40,7 +40,8 @@ board linden_saloon 40
 drive 92 131 14 to 230
 reach 10 talk to the people
 out
-walk 97 135 15
+# Beside them, and not where they stand.
+walk 98.3 135 15
 shot m28-street
 wait 1
 tap e
