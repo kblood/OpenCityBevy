@@ -173,7 +173,7 @@ play/city-fill.txt 260
 play/city-fill-life.txt 260
 play/city-fill-parking.txt 260
 play/fill-police.txt 330
-play/car-park.txt 260
+play/car-park.txt 330
 play/country-edge.txt 300
 play/end-keys.txt 640
 play/end-return-to-sender.txt 730
