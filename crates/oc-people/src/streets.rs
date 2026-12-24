@@ -8,8 +8,9 @@ use oc_city::{
     fill::{self, walks},
     graph::read_anchors,
 };
+use oc_platform::fs;
 use serde::Deserialize;
-use std::{collections::HashMap, fs, path::Path, sync::OnceLock};
+use std::{collections::HashMap, path::Path, sync::OnceLock};
 
 /// The road class of an alley. Its mouth is a driveway that the pavement runs straight across, so it counts as no street.
 const ALLEY: u8 = 4;

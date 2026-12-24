@@ -8,6 +8,8 @@ pub mod code {
     pub const LIT: u8 = 0;
     /// A lettered board from the atlas. By night its letters glow while the shop is open (`extra` = opening-hours group).
     pub const SIGN: u8 = 1;
+    /// Added to the `extra` of a sign whose letters take the colour of its paint while it is lit.
+    pub const TURNS: u8 = 8;
     /// A traffic sign from the atlas with cut-out corners.
     pub const CUT: u8 = 2;
     /// A sprite that shines. `extra` is how solid it is, 0 to 127; the dither thins it.

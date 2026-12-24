@@ -88,7 +88,7 @@ fn load(folder: Option<Res<SceneFolder>>, mut scenes: ResMut<Scenes>) {
 fn look_around(town: Res<Town>, mut booth: ResMut<Booth>) {
     let (places, folder) = (Arc::new(OnceLock::new()), town.folder.clone());
     booth.places = Some(places.clone());
-    std::thread::spawn(move || places.set(Places::read(&folder)).ok());
+    oc_platform::thread::spawn(move || places.set(Places::read(&folder)).ok());
 }
 
 /// No film: at most the black of the last one goes away over the game.

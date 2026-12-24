@@ -338,6 +338,14 @@ impl Told {
                 let there = w.goal.text.to_lowercase().contains(&text.to_lowercase());
                 if there || self.end == Some(false) {
                     Some(there)
+                } else if t > number(1, 60.0) {
+                    // Out of time: a car is brought to a stop first, or it rolls on into whatever is there.
+                    let rolls = word(0) != "reach" && boat.is_none() && craft.is_none();
+                    let rolls = rolls && t < number(1, 60.0) + 6.0 && w.car().is_some_and(|c| c.velocity.length() > 1.0);
+                    if rolls {
+                        hands.keys.push(KeyCode::Space);
+                    }
+                    (!rolls).then_some(false)
                 } else {
                     if word(0) != "reach" {
                         let ours = w.blips.0.iter().filter(|(k, _)| k.starts_with("missions/goal")).map(|(_, b)| flat(b.at));
@@ -355,7 +363,7 @@ impl Told {
                             }
                         }
                     }
-                    (t > number(1, 60.0)).then_some(false)
+                    None
                 }
             }
             "won" => self.end.or((t > number(1, 30.0)).then_some(false)),
@@ -543,7 +551,8 @@ impl Told {
                 let there = w.goal.text.to_lowercase().contains(&text.to_lowercase());
                 if there || self.end == Some(false) { Some(there) } else { (t > 240.0).then_some(false) }
             }
-            // Round and round through some places until the goal after the bar is there: `laps 200 22 x z x z x z | hide the truck`.
+            // Round and round through some places until the goal after the bar is there: `laps 200 22 x z x z x z | hide the truck`; with
+            // `| nostars` until nobody looks for the player.
             "laps" => {
                 let (way, text) = line.split_once('|').unwrap_or((line, ""));
                 let all: Vec<f32> = way.split_whitespace().skip(3).filter_map(|n| n.parse().ok()).collect();
@@ -555,7 +564,10 @@ impl Told {
                     play.part += 1.0;
                     play.say(w.clock.seconds, format!("laps: past {next:.0}"));
                 }
-                let there = w.goal.text.to_lowercase().contains(&text.trim().to_lowercase());
+                let there = match text.trim() {
+                    "nostars" => w.wanted.stars == 0,
+                    text => w.goal.text.to_lowercase().contains(&text.to_lowercase()),
+                };
                 if there || self.end == Some(false) { Some(there) } else { (t > number(1, 120.0)).then_some(false) }
             }
             // Low behind somebody who comes to stand at this place, and asleep with them: `hush x z s`.

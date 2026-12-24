@@ -215,6 +215,10 @@ const NIGHT: u32 = 9u;
 const BIRD: u32 = 10u;
 const MIRROR: u32 = 11u;
 const MIST: u32 = 12u;
+// Added to the group of a sign whose letters are dark by day and take the colour of its paint while it is lit; `art::DIM` of its panel
+// glows then.
+const TURNS: u32 = 8u;
+const DIM: f32 = 30.0 / 255.0;
 
 const RAIN_BOX: vec3<f32> = vec3<f32>(38.0, 26.0, 38.0);
 const SNOW_BOX: f32 = 0.6;
@@ -544,10 +548,16 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         if (texel.a < 0.5) { discard; }
         base *= texel.rgb;
     } else if (in.code == SIGN) {
-        let group = u32(in.extra + 0.5);
+        let kind = u32(in.extra + 0.5);
+        let group = kind % TURNS;
         let open = select(1.0, look.shops[(group + 3u) % 4u], group > 0u);
-        base *= texel.rgb;
-        glow = texel.a * in.lamps * open;
+        let lit = in.lamps * open;
+        if (kind >= TURNS) {
+            base = mix(texel.rgb, base, clamp((texel.a - DIM) / (1.0 - DIM), 0.0, 1.0) * lit);
+        } else {
+            base *= texel.rgb;
+        }
+        glow = texel.a * lit;
     }
     let c = base * mix(light, vec3<f32>(1.06), glow);
     return finish(mix(c, far_haze, mix(fog, fog * fog, glow)), threshold);

@@ -29,9 +29,9 @@ pub enum AfterCrash {
     /// Leaves the car and runs.
     RunAway,
 }
-/// `speed`: how hard the hit was. Only the player makes them angry; a hard hit scares.
+/// `speed`: how hard the hit was. Only the player makes them angry; a hard hit scares, and nobody leaves a car for a small bump.
 pub fn after_crash(roll: f32, speed: f32, by_player: bool) -> AfterCrash {
-    let scared = ((speed - 6.0) * 0.06).clamp(0.05, 0.6);
+    let scared = ((speed - 6.0) * 0.06).clamp(0.0, 0.6);
     if roll < scared {
         AfterCrash::RunAway
     } else if by_player && roll < scared + (1.0 - scared) / 2.0 {
@@ -110,6 +110,7 @@ mod tests {
         assert_eq!(after_crash(0.2, 5.0, true), AfterCrash::Angry);
         assert_eq!(after_crash(0.2, 5.0, false), AfterCrash::DriveOn);
         assert_eq!(after_crash(0.2, 12.0, true), AfterCrash::RunAway);
+        assert_eq!([true, false].map(|p| after_crash(0.0, 6.0, p)), [AfterCrash::Angry, AfterCrash::DriveOn]);
         let mut wear = Wear::default();
         (0..20).for_each(|_| wear.hit(4.0));
         assert!(!wear.wreck());

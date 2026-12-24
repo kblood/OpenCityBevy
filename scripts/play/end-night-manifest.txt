@@ -14,10 +14,10 @@ reach 3 take the tolvan
 shot night-truck
 clear 60 40
 onto 60 drive the tolvan
-onto 187 stop the truck
+onto 242 stop the truck
 state
 shot night-crossing
-onto 152 call mara
+onto 182 call mara
 shot night-drop
 wait 1
 tap e

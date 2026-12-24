@@ -1,8 +1,9 @@
 //! The export's lane graph and named places, for whoever drives or needs to find something.
 
 use glam::{Vec2, Vec3};
+use oc_platform::fs;
 use serde::Deserialize;
-use std::{collections::HashMap, fs, path::Path};
+use std::{collections::HashMap, path::Path};
 
 /// One lane between two junctions, or a turn through a junction.
 #[derive(Clone, Debug)]

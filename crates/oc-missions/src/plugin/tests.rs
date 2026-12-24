@@ -378,6 +378,19 @@ impl Game {
     }
 }
 
+/// In a doorway the post hides where the player went on to: who follows stood there for ever.
+#[test]
+fn who_follows_gets_round_a_doorpost() {
+    let trail = [Vec2::ZERO, Vec2::new(1.5, 0.0), Vec2::new(1.5, 1.5), Vec2::new(0.0, 1.5)];
+    let onward = |x: f32, seen: usize| story::onward(&trail, Vec2::new(x, 0.0), |p| trail[..seen].contains(&p));
+    assert_eq!(onward(0.1, 2), Some(trail[1]));
+    assert_eq!(onward(0.8, 2), Some(trail[2]), "there, and on to the one behind the post");
+    assert_eq!(onward(1.5, 3), Some(trail[2]), "to the newest in sight");
+    assert_eq!(onward(1.5, 0), None);
+    let last = trail[3];
+    assert_eq!(story::onward(&trail, last, |_| true), Some(last));
+}
+
 #[test]
 fn a_won_mission_pays_saves_and_leaves_nobody() {
     let mut game = Game::new();
@@ -849,6 +862,39 @@ fn follow_the_clerk(game: &mut Game) {
         !g.res::<Log>().ended.is_empty()
     });
     assert!(won && game.res::<Log>().ended == [true], "{:?}", game.res::<Log>().told);
+}
+
+/// How often the boot beside the player was opened.
+#[derive(Resource, Default)]
+struct Boot(usize);
+
+#[test]
+fn a_talk_comes_before_a_boot() {
+    let mut game = Game::with(QUIET);
+    let hero = game.hero;
+    // It asks before the missions do, and takes the key as soon as nothing better has been offered.
+    let boot = |mut prompt: ResMut<Prompt>, mut pressed: ResMut<Pressed>, mut boot: ResMut<Boot>| {
+        prompt.offer(22, "E  OPEN THE BOOT");
+        if prompt.rank == 22 && pressed.now(Action::Interact) {
+            pressed.just.retain(|a| *a != Action::Interact);
+            boot.0 += 1;
+        }
+    };
+    game.app.insert_resource(Hideouts(vec![("den".into(), Vec3::new(100.0, 0.0, 7.0))]));
+    game.app.init_resource::<Boot>();
+    game.put(hero, -60.0, 7.0);
+    game.wait(0.1);
+    game.press(&[Action::Interact]);
+    game.app.add_systems(Update, boot.in_set(Phase::Think).before(think));
+    game.wait(0.5);
+    assert_eq!(game.res::<Prompt>().text, "E  SKIP");
+    game.press(&[Action::Interact]);
+    game.wait(0.5);
+    assert_eq!((game.res::<Goal>().text.as_str(), game.res::<Boot>().0), ("Take it.", 0));
+    // The talk is over: now the key is the boot's.
+    assert_eq!(game.res::<Prompt>().text, "E  OPEN THE BOOT");
+    game.press(&[Action::Interact]);
+    assert_eq!(game.res::<Boot>().0, 1);
 }
 
 #[test]

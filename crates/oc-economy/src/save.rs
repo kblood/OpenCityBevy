@@ -4,10 +4,10 @@
 
 use crate::{garage::OwnedCar, money};
 use glam::Vec3;
+use oc_platform::{env, fs};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
-    fs,
     io::{self, Write},
     path::{Path, PathBuf},
     sync::{Condvar, Mutex, MutexGuard, PoisonError, mpsc},
@@ -169,6 +169,8 @@ pub fn finish() {
 pub struct Writing {
     folder: PathBuf,
     number: u64,
+    /// The file itself.
+    path: PathBuf,
     end: End,
 }
 enum End {
@@ -178,14 +180,15 @@ enum End {
 }
 impl Writing {
     pub fn is_done(&self) -> bool {
-        lines().iter().any(|l| l.folder == self.folder && l.done > self.number)
+        lines().iter().any(|l| l.folder == self.folder && l.done > self.number) && fs::kept(&self.path).is_some()
     }
     /// What became of it, once it is done.
     pub fn wait(self) -> io::Result<()> {
         match self.end {
             End::Thread(thread) => thread.join().unwrap_or_else(|_| Err(io::Error::other("the thread that writes panicked"))),
             End::Here(end) => end,
-        }
+        }?;
+        fs::kept(&self.path).unwrap_or(Ok(()))
     }
 }
 
@@ -200,7 +203,7 @@ impl Store {
     }
     /// The user's normal data folder on this platform.
     pub fn usual() -> Store {
-        let var = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
+        let var = |name: &str| env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
         let base = if cfg!(windows) {
             var("APPDATA")
         } else if cfg!(target_os = "macos") {
@@ -208,7 +211,7 @@ impl Store {
         } else {
             var("XDG_DATA_HOME").filter(|p| p.is_absolute()).or_else(|| var("HOME").map(|h| h.join(".local/share")))
         };
-        Store::new(base.unwrap_or_else(std::env::temp_dir).join("OpenCityBevy").join("saves"))
+        Store::new(base.unwrap_or_else(env::temp_dir).join("OpenCityBevy").join("saves"))
     }
 
     pub fn path(&self, slot: u8) -> PathBuf {
@@ -242,9 +245,13 @@ impl Store {
     }
 
     /// The same on another thread. From now on whoever reads in this folder waits for the file, and the next write for its turn.
+    /// Where there are no other threads it is written at once.
     pub fn write_aside(&self, slot: u8, file: SaveFile) -> Writing {
         let turn = Turn::take(&self.folder);
-        let (folder, number) = (self.folder.clone(), turn.number);
+        let (folder, number, path) = (self.folder.clone(), turn.number, self.path(slot));
+        if !oc_platform::THREADS {
+            return Writing { folder, number, path, end: End::Here(self.write_in_turn(slot, &file, turn)) };
+        }
         // The file goes there when the thread has started; without one it is still here to be written.
         let (hand, take) = mpsc::channel::<(Store, SaveFile, Turn)>();
         let started = thread::Builder::new().name("save".into()).spawn(move || match take.recv() {
@@ -258,7 +265,7 @@ impl Store {
             }
             Err(_) => End::Here(self.write_in_turn(slot, &file, turn)),
         };
-        Writing { folder, number, end }
+        Writing { folder, number, path, end }
     }
 
     /// The turn is over when this is.

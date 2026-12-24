@@ -1,6 +1,6 @@
 //! What is going on in the streets: who lies there, what burns, what stands in the way, who phones, and where it is dangerous.
 
-use super::{CarSeen, Duty, Fallen, Folk, Out, RESCUE, Rescue, Standing, Unit, VEHICLES, line};
+use super::{CarSeen, Duty, Fallen, Folk, Out, RESCUE, Rescue, Standing, TRAFFIC, Unit, VEHICLES, line};
 use crate::{
     Plan,
     calls::{Need, Passer},
@@ -44,7 +44,7 @@ pub fn observe(
     if !r.loaded {
         r.loaded = true;
         r.strips = town.city.parking.iter().map(|s| (s.from.into(), s.to.into())).collect();
-        let text = std::fs::read_to_string(town.folder.join("graph.json")).map_err(|e| e.to_string());
+        let text = oc_platform::fs::read_to_string(town.folder.join("graph.json")).map_err(|e| e.to_string());
         match text.and_then(|t| roads::Roads::parse(&t)) {
             Ok(roads) => r.roads = roads,
             Err(e) => warn!("no roads for the ambulance: {e}"),
@@ -138,7 +138,12 @@ pub fn notice(
             calls.there(c.who.to_bits(), Need::Fire, at, now);
             continue;
         }
-        let ownerless = c.keeper != Keeper::Player && matches!(c.owner, "core" | "traffic" | VEHICLES | RESCUE);
+        let ownerless = match c.owner {
+            // Its driver only got out for a look, or to shout, as long as it is not nobody's.
+            TRAFFIC => c.keeper == Keeper::Nobody,
+            "core" | VEHICLES | RESCUE => c.keeper != Keeper::Player,
+            _ => false,
+        };
         // One on its side has to be set up first: no truck could pull it away like that.
         // Nor is one in the way whose crew is at work beside it.
         let at_work = units.get(c.who).is_ok_and(|u| u.duty != Duty::Lost);

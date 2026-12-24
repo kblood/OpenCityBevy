@@ -24,10 +24,8 @@ use bevy::{
     render::view::screenshot::Screenshot,
 };
 use oc_contract::{Clock, Phase, Saving};
-use std::{
-    sync::atomic::{AtomicUsize, Ordering::Relaxed},
-    time::Instant,
-};
+use oc_platform::time::Instant;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 /// Milliseconds. Nobody misses a frame that takes three times as long as the others.
 pub const LONG: f32 = 50.0;

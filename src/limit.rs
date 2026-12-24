@@ -19,7 +19,8 @@ use oc_hud::{
     settings::{self, LIMITS},
     wants::{AtTitle, Settings, SettingsFile},
 };
-use std::time::{Duration, Instant};
+use oc_platform::time::Instant;
+use std::time::Duration;
 
 /// Frames a second behind another window, and as a button in the task bar. Not below ten: a step is a tenth of a second at most,
 /// and with longer frames the sound's time would fall behind.

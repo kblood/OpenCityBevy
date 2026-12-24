@@ -638,7 +638,7 @@ fn observe(
     if !p.loaded {
         p.loaded = true;
         p.strips = town.city.parking.iter().map(|s| (s.from.into(), s.to.into())).collect();
-        let text = std::fs::read_to_string(town.folder.join("graph.json")).map_err(|e| e.to_string());
+        let text = oc_platform::fs::read_to_string(town.folder.join("graph.json")).map_err(|e| e.to_string());
         match text.and_then(|t| roads::Roads::parse(&t)) {
             Ok(roads) => p.roads = roads,
             Err(e) => warn!("no roads for the police: {e}"),

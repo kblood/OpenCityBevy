@@ -12,7 +12,7 @@ use crate::{
 };
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_contract::*;
-use std::time::Instant;
+use oc_platform::time::Instant;
 
 /// It gives way to every other line.
 const RANK: u8 = 1;

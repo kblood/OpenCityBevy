@@ -265,7 +265,7 @@ fn observe(
     let p = &mut *office;
     if !p.loaded {
         p.loaded = true;
-        let text = std::fs::read_to_string(town.folder.join("graph.json")).map_err(|e| e.to_string());
+        let text = oc_platform::fs::read_to_string(town.folder.join("graph.json")).map_err(|e| e.to_string());
         match text.and_then(|t| lines::routes(&Roads::parse(&t)?)) {
             Ok(routes) => {
                 p.open(routes, &mut lights);

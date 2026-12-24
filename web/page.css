@@ -1,0 +1,15 @@
+html, body { margin: 0; height: 100%; background: #000; color: #d8d4c4; font: 16px/1.5 ui-monospace, Consolas, monospace; overflow: hidden; }
+#stage { position: fixed; inset: 0; }
+#city { display: block; width: 100%; height: 100%; outline: none; image-rendering: pixelated; }
+#page { position: fixed; inset: 0; display: grid; align-content: center; justify-items: center; gap: 1rem; padding: 2rem; background: #000; }
+#page[hidden] { display: none; }
+h1 { margin: 0; font-size: 1.6rem; font-weight: 600; letter-spacing: .08em; }
+#bar { --part: 0; position: relative; width: min(28rem, 80vw); height: .6rem; border: 1px solid #6b675a; overflow: hidden; }
+/* Only `transform` moves here: the browser does that by itself, also while the game keeps the page from everything else. */
+#bar i { display: block; height: 100%; background: #d9a441; transform: scaleX(var(--part)); transform-origin: left; transition: transform .5s linear; }
+#bar::after { content: ''; position: absolute; inset: 0; width: 25%; background: linear-gradient(90deg, transparent, #fff6, transparent); animation: gleam 1.6s linear infinite; }
+@keyframes gleam { from { transform: translateX(-100%); } to { transform: translateX(400%); } }
+@media (prefers-reduced-motion: reduce) { #bar::after { animation-duration: 6s; } }
+#words { margin: 0; max-width: 44rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.stopped #bar { display: none; }
+button { font: inherit; color: #000; background: #d9a441; border: 0; padding: .5rem 1.4rem; cursor: pointer; }

@@ -46,6 +46,7 @@ pub const FRAME: Duration = Duration::from_nanos(33_333_333);
 pub struct Pace {
     /// `None` lets the frames run free.
     pub frame: Option<Duration>,
+    #[cfg_attr(target_arch = "wasm32", expect(dead_code))]
     due: Option<Instant>,
     /// How long the last frame had to wait for its turn.
     pub waited: Duration,
@@ -57,6 +58,7 @@ impl Default for Pace {
 }
 impl Pace {
     /// When to go on, at `now`. A late frame is not made up for by hurrying the next ones.
+    #[cfg_attr(target_arch = "wasm32", expect(dead_code))]
     fn next(&mut self, now: Instant) -> Option<Instant> {
         let Some(frame) = self.frame else {
             self.due = None;
@@ -67,6 +69,7 @@ impl Pace {
         Some(due)
     }
 }
+#[cfg(not(target_arch = "wasm32"))]
 fn keep_pace(mut pace: ResMut<Pace>) {
     let now = Instant::now();
     let due = pace.next(now);
@@ -75,6 +78,10 @@ fn keep_pace(mut pace: ResMut<Pace>) {
         std::thread::sleep(pace.waited);
     }
 }
+
+/// A browser must not be kept waiting: it is told when it should ask for the next frame.
+#[cfg(target_arch = "wasm32")]
+use crate::web::keep_pace;
 
 /// For every run that plays by itself and draws.
 pub struct PacePlugin;

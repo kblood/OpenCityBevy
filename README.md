@@ -186,6 +186,16 @@ node tools/package.mjs --out <folder>
 
 This makes a folder that runs by double-click, with no Rust and no Visual C++ package installed. On Linux it makes the Linux version, started with `./OpenCityBevy`. Test it with `node scripts/smoke.mjs --exe <folder>/OpenCityBevy.exe`. A plain `cargo build` leaves folder names of your PC in the program; `build-release.mjs` does not, and `package.mjs` refuses a program that has them.
 
+## In a browser
+
+```
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version <the one in Cargo.lock> --locked
+node tools/build-web.mjs --out <folder>
+```
+
+This also needs `wasm-opt` from [binaryen](https://github.com/WebAssembly/binaryen). It makes a folder of static files that any web server can hand out, without special headers; opened as a file it does not run. For a try on your own PC: `npx http-server <folder>` and then the address it prints. The build takes about 16 GB of memory. What the browser version does differently is in [docs/WEB.md](docs/WEB.md).
+
 ## Code
 
 Before you add meshes or a material, read the five rules in [docs/COSTS.md](docs/COSTS.md#before-you-add-meshes).

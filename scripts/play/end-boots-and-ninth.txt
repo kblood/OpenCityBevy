@@ -65,8 +65,9 @@ reach 6 keep still
 run 316 -733.2 20
 walk 325 -732.8 20
 reach 24 take its picture
-walk 327.2 -730.7 10
-face 334 -1.8 -724 8
+# At the wall, and not behind the post in the corner.
+walk 327.2 -732.5 10
+face 334 -0.9 -724 8
 shot ninth-frog
 reach 8 show him
 walk 325 -732.8 10

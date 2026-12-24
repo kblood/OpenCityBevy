@@ -7,10 +7,8 @@ use crate::{
     save::{Bad, Hero as SavedHero, SCHEMA, SLOTS, SaveFile, VERSION, Writing, save_refusal, title},
     shops,
 };
-use std::{
-    collections::{BTreeSet, VecDeque},
-    time::{SystemTime, UNIX_EPOCH},
-};
+use oc_platform::time::{SystemTime, UNIX_EPOCH};
+use std::collections::{BTreeSet, VecDeque};
 
 /// The slot without a file: the game is laid aside in memory, while something is played that shall not count.
 const ASIDE: u8 = u8::MAX;
@@ -55,8 +53,10 @@ impl Disk {
         let writing = std::mem::take(&mut self.writing);
         *self = Disk { writing, ..Disk::new(self.store.clone()) };
     }
-    /// Says what became of the files that are written by now. With `all` it waits for the others too.
+    /// Says what became of the files that are written by now. With `all` it waits for the others too, where one can: a browser stores
+    /// them while the game goes on, and what is read meanwhile is the new file.
     fn tell(&mut self, all: bool, out: &mut Out) {
+        let all = all && oc_platform::THREADS;
         while self.writing.front().is_some_and(|(.., w)| all || w.is_done()) {
             let Some((slot, asked, writing)) = self.writing.pop_front() else { return };
             match writing.wait() {

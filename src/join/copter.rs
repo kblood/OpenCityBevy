@@ -42,7 +42,7 @@ pub(super) struct Part {
 impl Part {
     /// All parts in a file.
     pub fn read(path: &Path) -> Result<Vec<Part>, String> {
-        let text = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let text = oc_platform::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
         let file: File = serde_json::from_slice(&text).map_err(|e| format!("{}: {e}", path.display()))?;
         Ok(file.parts)
     }

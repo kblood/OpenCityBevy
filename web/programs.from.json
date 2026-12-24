@@ -1,0 +1,14 @@
+{
+ "assets/sky/lines.wesl": "73f1343b60035e77",
+ "assets/sky/retro.wesl": "4b7b9cb6c93307e4",
+ "assets/sky/sky.wesl": "6e1b7a4a76f6ed82",
+ "assets/water/water.wesl": "de2142bf52646a09",
+ "src/look/shader.rs": "fe5592ff33151801",
+ "src/look/joined.rs": "8f8475fff9d38650",
+ "crate bevy_pbr": "0.20.1",
+ "crate bevy_core_pipeline": "0.20.1",
+ "crate bevy_render": "0.20.1",
+ "crate wesl": "0.6.0",
+ "crate naga": "30.0.2",
+ "crate wgpu-hal": "30.0.2"
+}

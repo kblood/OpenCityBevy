@@ -296,8 +296,8 @@ mod tests {
             .filter_map(|l| l.strip_prefix("sail "))
             .map(|l| l.split_whitespace().map(|n| n.parse().unwrap()).collect())
             .collect();
-        assert_eq!(ways.len(), 11);
-        for way in ways {
+        assert_eq!(ways.len(), 12);
+        for (n, way) in ways.into_iter().enumerate() {
             let end = steps + 40 * 120;
             loop {
                 let (at, velocity) = (b.at, b.velocity);
@@ -316,6 +316,9 @@ mod tests {
                 }
                 let part = (b.at.xz() - LAKE) / LAKE_RADII;
                 assert!(part.length() < 1.0, "ashore at {} on the way to {way:?}", b.at);
+                // The jetty reaches out to z = 583; the boat starts and ends beside it, and passes its end between the marker poles.
+                let clear = (b.at.x + 190.0).abs() > 4.0 || b.at.z > 588.0;
+                assert!(clear || !(5..8).contains(&n), "into the jetty at {} on the way to {way:?}", b.at);
             }
         }
         assert!(b.velocity.length() < 8.0 && steps < 130 * 120, "{} m/s after {steps} steps", b.velocity.length());

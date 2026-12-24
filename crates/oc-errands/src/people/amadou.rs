@@ -216,10 +216,11 @@ pub static SCENES: &[Scene] = &[
         when: During("the-ninth-species", 2, 6),
         at: [334.0, -724.0],
         bricks: &[
-            brick(334.0, -724.0, 0.0, [0.9, 0.05, 0.9], 0x5a8a4a).airy(),
-            brick(334.0, -724.0, 0.05, [0.24, 0.16, 0.3], 0x2f6fd0).airy(),
-            brick(333.92, -724.1, 0.2, [0.07, 0.07, 0.07], PALE).airy(),
-            brick(334.08, -724.1, 0.2, [0.07, 0.07, 0.07], PALE).airy(),
+            // On a stump, a metre out of the water: lower, and the wall of the hide is before it.
+            brick(334.0, -724.0, -0.4, [0.44, 1.4, 0.44], MUD),
+            brick(334.0, -724.0, 1.0, [0.24, 0.16, 0.3], 0x2f6fd0).airy(),
+            brick(333.92, -724.1, 1.15, [0.07, 0.07, 0.07], PALE).airy(),
+            brick(334.08, -724.1, 1.15, [0.07, 0.07, 0.07], PALE).airy(),
         ],
         folk: &[],
     },

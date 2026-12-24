@@ -1,10 +1,10 @@
 //! What stands in a file of `assets/scenes`.
 
 use glam::Vec3;
+use oc_platform::fs;
 use serde::Deserialize;
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fs,
     path::Path,
 };
 

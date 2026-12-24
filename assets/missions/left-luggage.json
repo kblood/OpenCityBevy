@@ -28,7 +28,7 @@
     { "goal": "take", "thing": "the ticking suitcase", "at": [235.5, 17.5], "seconds": 4.0, "radius": 2.4, "text": "Pick up the brown suitcase. Gently.",
       "says": ["Osric: Both hands! And think of something soft!"] },
     { "goal": "enter", "car": "bobbin", "text": "Put it into Osric's little car." },
-    { "goal": "deliver", "car": "bobbin", "to": [9.5, -551.0], "radius": 7.0, "limit": 170.0, "shape": ["bobbin", 0.7],
+    { "goal": "deliver", "car": "bobbin", "to": [9.5, -551.0], "radius": 7.0, "limit": 210.0, "shape": ["bobbin", 0.7],
       "text": "Drive it to the empty end of the north road, before it stops ticking. No bumps.",
       "says": [
         "Osric: Don't brake! Don't not brake! Oh, I can't listen. I'll listen.",

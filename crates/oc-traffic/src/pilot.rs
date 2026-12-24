@@ -83,6 +83,11 @@ impl Pilot {
         Pilot { haste: 2.5, ..Pilot::default() }
     }
 
+    /// Something stands right before it, as in a queue: it cannot roll on by itself.
+    pub fn waits(&self) -> bool {
+        self.reverse <= 0.0 && self.room < LITTLE
+    }
+
     pub fn step(&mut self, graph: &Graph, car: Pose, dt: f32, free: Free) -> Controls {
         self.time += dt;
         self.reverse -= dt;

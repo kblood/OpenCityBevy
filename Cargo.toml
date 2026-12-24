@@ -24,6 +24,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 oc-city = { path = "crates/oc-city" }
 oc-contract = { path = "crates/oc-contract" }
+oc-platform = { path = "crates/oc-platform" }
 oc-traffic = { path = "crates/oc-traffic", features = ["game"] }
 oc-people = { path = "crates/oc-people", features = ["game"] }
 oc-chat = { path = "crates/oc-chat", features = ["game"] }
@@ -80,7 +81,7 @@ chunks_exact_to_as_chunks = "allow"
 [package]
 name = "opencity-bevy"
 description = "Our open city in Rust and Bevy, in a pixelated low-resolution 3D style"
-version = "0.5.34" # 0.<milestone>.<build>, see docs/ROADMAP.md
+version = "0.5.35" # 0.<milestone>.<build>, see docs/ROADMAP.md
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -99,6 +100,7 @@ path = "src/main.rs"
 bevy.workspace = true
 oc-city.workspace = true
 oc-contract.workspace = true
+oc-platform.workspace = true
 oc-traffic.workspace = true
 oc-people.workspace = true
 oc-chat.workspace = true
@@ -152,9 +154,12 @@ png = "0.18"
 # The version Bevy has; only for the icon of the window.
 winit = { version = "0.30", default-features = false }
 
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+bevy = { workspace = true, features = ["webgl2", "web"] }
+
 [dev-dependencies]
 # The shader compiler Bevy uses, for checking our shader without a graphics card.
-naga = { version = "30.0.2", features = ["wgsl-in"] }
+naga = { version = "30.0.2", features = ["wgsl-in", "glsl-out"] }
 
 [profile.dev]
 opt-level = 1
@@ -164,6 +169,15 @@ opt-level = 3
 [profile.release]
 debug = false
 strip = true
+
+# For the browser: tools/build-web.mjs.
+[profile.web]
+inherits = "release"
+# wasm-bindgen reads what the linker noted; tools/build-web.mjs takes it out afterwards.
+strip = false
+panic = "abort"
+lto = "fat"
+codegen-units = 1
 
 [lints]
 workspace = true
