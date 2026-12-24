@@ -1,6 +1,6 @@
 //! [`Live`] on the graphics card: a buffer for each part, with the numbers that `assets/sky/retro.wesl` gives them.
 
-use super::{BULBS, Live, Look, ROOMS, SHADE_ROWS, SHADES};
+use super::{BULBS, Live, Look, ROOMS, SEATED, SHADE_ROWS, SHADES};
 use bevy::{
     prelude::*,
     render::{
@@ -14,21 +14,22 @@ use std::num::NonZeroU64;
 pub struct LiveBuffers {
     look: UniformBuffer<Look>,
     dark: UniformBuffer<[Vec4; 2]>,
-    bulbs: UniformBuffer<[Vec4; BULBS]>,
+    bulbs: UniformBuffer<[Vec4; BULBS + SEATED]>,
     rooms: UniformBuffer<[Vec4; 3 * ROOMS]>,
     shades: UniformBuffer<[UVec4; SHADES * SHADE_ROWS]>,
 }
 impl Default for LiveBuffers {
     fn default() -> LiveBuffers {
-        let Live { look, dark, bulbs, rooms, shades } = Live::default();
-        LiveBuffers { look: look.into(), dark: dark.into(), bulbs: bulbs.into(), rooms: rooms.into(), shades: shades.into() }
+        let live = Live::default();
+        let Live { look, dark, rooms, shades, .. } = live;
+        LiveBuffers { look: look.into(), dark: dark.into(), bulbs: live.points().into(), rooms: rooms.into(), shades: shades.into() }
     }
 }
 impl LiveBuffers {
     pub(super) fn set(&mut self, live: &Live) {
         self.look.set(live.look);
         self.dark.set(live.dark);
-        self.bulbs.set(live.bulbs);
+        self.bulbs.set(live.points());
         self.rooms.set(live.rooms);
         self.shades.set(live.shades);
     }
@@ -56,7 +57,7 @@ impl LiveBuffers {
         [
             (0, Look::min_size()),
             (5, <[Vec4; 2]>::min_size()),
-            (6, <[Vec4; BULBS]>::min_size()),
+            (6, <[Vec4; BULBS + SEATED]>::min_size()),
             (7, <[Vec4; 3 * ROOMS]>::min_size()),
             (9, <[UVec4; SHADES * SHADE_ROWS]>::min_size()),
         ]

@@ -1,5 +1,6 @@
 use super::*;
 use bevy::{ecs::system::RunSystemOnce, time::TimeUpdateStrategy};
+use oc_figures::figure::Cabin;
 use oc_missions::mission::Mission;
 use oc_scenes::scene::{Scene, read_all};
 use std::{
@@ -186,4 +187,61 @@ fn what_hangs_in_the_air_is_left_out_and_is_there_again() {
     app.world_mut().despawn(gone);
     app.world_mut().run_system_once(give_back).unwrap();
     assert_eq!(seen(&app), before);
+}
+
+/// Every shot of every sequence, with the cars that are in them: what goes has somebody at the wheel, and what is parked has nobody of ours.
+#[test]
+fn no_car_of_a_sequence_drives_by_itself() {
+    let models = ["city_bus", "halden_suv", "tolvan_box", "tow_truck", "army_truck", "army_scout", "army_tracked"];
+    let models = models.map(|id| crate::car::Model::read(&crate::game::car_file(&assets(), id, "json")).unwrap());
+    let fleet = Fleet { models: Arc::new(models.into()) };
+    let world = oc_city::collide::World::default();
+    let (mut wrong, mut buses) = (vec![], 0);
+    for (number, scene) in scenes().iter().enumerate() {
+        let film = oc_scenes::film::Film::settle(scene, false, &|_| Some(Vec3::ZERO)).unwrap().unwrap();
+        let mut app = App::new();
+        app.insert_resource(fleet.clone()).init_resource::<Troupe>().init_resource::<CastReady>();
+        app.insert_resource(Pressed { focus: Focus::Paused, ..default() }).add_systems(Update, (gather, play).chain());
+        let cast = film.scene.cast.values().cloned().collect();
+        app.insert_resource(Showing { on: true, frozen: true, number: number as u32 + 1, cast, ..default() });
+        for _ in 0..60 {
+            app.update();
+        }
+        assert!(app.world().resource::<CastReady>().0, "{} never begins", scene.id);
+        for (shot, cut) in film.cuts.iter().enumerate() {
+            let mut showing = app.world_mut().resource_mut::<Showing>();
+            (showing.shot, showing.dt, showing.picture) = (shot, 0.05, Some(default()));
+            cut.poses(cut.shot.seconds / 2.0, &world, &mut showing.poses);
+            let poses = showing.poses.clone();
+            app.update();
+            app.update();
+            let world = app.world();
+            let troupe = world.resource::<Troupe>();
+            let ours = &troupe.all[troupe.cast..];
+            for pose in &poses {
+                let Who::Cast(part) = pose.who else { continue };
+                let (Kind::Car(model), at) = (film.scene.cast[&film.cast[part]].kind().unwrap(), format!("{} {shot}", scene.id)) else {
+                    continue;
+                };
+                let car = troupe.all[part];
+                let driver = world.get::<Vehicle>(car).unwrap().seats[0];
+                if !pose.goes {
+                    if driver.is_some_and(|d| ours.contains(&d)) {
+                        wrong.push(format!("{at}: somebody sits in the parked {model}"));
+                    }
+                } else if !CLOSED.contains(&model) {
+                    buses += usize::from(model == "city_bus");
+                    let sits = |d: Entity| {
+                        let near = world.get::<Body>(d).unwrap().at.distance(world.get::<Body>(car).unwrap().at) < 7.0;
+                        near && world.get::<Cabin>(d).is_some() && world.get::<Seated>(d).is_some_and(|s| (s.car, s.seat) == (car, 0))
+                    };
+                    if !driver.is_some_and(sits) {
+                        wrong.push(format!("{at}: nobody drives the {model}"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    assert!(buses >= 3, "the bus that Remy comes with, and the one of nineteen minutes: {buses}");
 }

@@ -444,6 +444,36 @@ fn a_thief_has_the_time_to_pull_the_driver_out() {
 }
 
 #[test]
+fn a_bus_whose_driver_is_shot_or_gone_rolls_out_with_the_brakes_on() {
+    for shot in [true, false] {
+        let stop = &LINES[0].stops[1];
+        let at = stop.shelter + stop.way * 3.0 - crate::right(crate::yaw_of(stop.way)) * 1.5;
+        let mut g = Game::new(Vec3::new(at.x, 0.16, at.y), Vec3::Z);
+        g.until("E  RIDE LINE 10 LAKE ROAD", 240);
+        let office = g.app.world().resource::<Office>();
+        let real = office.fleet.iter().filter_map(|c| c.real.as_ref()).min_by_key(|r| r.rig.pose().0.distance(at) as i32).unwrap();
+        let (bus, driver) = (real.car, real.driver);
+        let mut ticks = 0;
+        while g.get::<Body>(bus).velocity.length() < 2.0 {
+            g.tick(false);
+            ticks += 1;
+            assert!(ticks < 1200, "it never goes on");
+        }
+        assert_eq!((g.get::<Vehicle>(bus).seats[0], g.get::<Motion>(bus)), (Some(driver), &Motion::Guided));
+        if shot {
+            g.app.world_mut().entity_mut(driver).insert(Dead { since: 0.0, by: None });
+        } else {
+            g.app.world_mut().get_mut::<Vehicle>(bus).unwrap().seats[0] = None;
+            g.app.world_mut().entity_mut(driver).remove::<Seated>();
+        }
+        (0..3).for_each(|_| _ = g.tick(false));
+        assert_eq!(g.get::<Motion>(bus), &Motion::Free, "shot: {shot}");
+        assert!(g.get::<Pedals>(bus).handbrake && g.get::<Pedals>(bus).drive == 0.0, "shot: {shot}");
+        assert_eq!(g.get::<Owner>(bus), &Owner("core"), "shot: {shot}");
+    }
+}
+
+#[test]
 fn a_press_is_for_what_is_shown() {
     let mut prompt = Prompt::default();
     prompt.offer(60, "E  STOP CALL");

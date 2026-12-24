@@ -11,6 +11,7 @@ pub mod face;
 pub mod farewell;
 pub mod faults;
 pub mod game;
+pub mod glass;
 pub mod headless;
 pub mod join;
 pub mod limit;
