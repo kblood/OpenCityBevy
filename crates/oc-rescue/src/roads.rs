@@ -241,6 +241,22 @@ impl Roads {
         let round = self.find_way(from, yaw, to, shut);
         round.filter(|way| shut.iter().all(|p| way.nearest(*p).1 > BLOCKS)).or_else(|| self.way(from, yaw, to))
     }
+    /// The same, and up to so many `metres` on beyond that place, as far as the lane goes: to its other side.
+    pub fn way_beyond(&self, from: Vec2, yaw: f32, to: Vec2, shut: &[Vec2], metres: f32) -> Option<Path> {
+        let mut path = self.way_past(from, yaw, to, shut)?;
+        let goal = self.nearest(path.end()?, None, true)?;
+        let lane = &self.edges[goal.edge].path;
+        // Whoever is there already drives on as they stand.
+        let near = path.length() < metres;
+        let heading = if near { yaw } else { path.sample(path.length()).1 };
+        let on = if (heading - lane.sample(goal.s).1).cos() >= 0.0 { metres } else { -metres };
+        let mut start = goal.s;
+        if near && lane.nearest(from).1 < BLOCKS {
+            (path, start) = (Path::new([from]), lane.nearest(from).0);
+        }
+        path.append(lane, start, (goal.s + on).clamp(0.0, lane.length()));
+        Some(path)
+    }
     fn find_way(&self, from: Vec2, yaw: f32, to: Vec2, shut: &[Vec2]) -> Option<Path> {
         // On both sides of the street: whoever turns back for it does not come by on the other one.
         let places = |i: usize, e: &Edge| {
@@ -414,6 +430,21 @@ pub mod tests {
             }
         }
         format!(r#"{{"lanes":[{}]}}"#, rows.join(","))
+    }
+
+    #[test]
+    fn the_way_to_the_other_side_goes_on_as_the_car_is_heading() {
+        let roads = Roads::parse(&block()).unwrap();
+        let east = std::f32::consts::FRAC_PI_2;
+        for x in [-80.0, -12.0, 4.0] {
+            let way = roads.way_beyond(Vec2::new(x, -98.0), east, Vec2::new(0.0, -90.0), &[], 22.0).unwrap();
+            let end = way.end().unwrap();
+            assert!(end.distance(Vec2::new(22.0, -98.0)) < 0.2, "from {x}: to {end}");
+            assert!((way.length() - 22.0 + x).abs() < 0.5, "from {x}: {} m", way.length());
+        }
+        // No further than the lane goes.
+        let way = roads.way_beyond(Vec2::new(0.0, -98.0), east, Vec2::new(80.0, -90.0), &[], 22.0).unwrap();
+        assert!(way.end().unwrap().x < 90.1);
     }
 
     #[test]

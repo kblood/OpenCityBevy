@@ -826,6 +826,32 @@ fn a_patrol_arrests_a_criminal_it_sees() {
     assert_eq!((thief.get::<Owner>().unwrap().0, *thief.get::<Act>().unwrap()), (POLICE, Act::Cuffed));
 }
 
+/// Everybody who saw it calls, and the last of them once it is all over.
+#[test]
+fn late_calls_about_somebody_in_custody_bring_nobody_back() {
+    let mut g = Game::new(vec![]);
+    g.police().next_patrol = 0.0;
+    g.run(3.0);
+    g.police().next_patrol = f64::INFINITY;
+    let thief = Game::put(&mut g.app, Role::Criminal, Vec3::new(30.0, 0.0, -94.0), 0.0);
+    let witness = Game::put(&mut g.app, Role::Civilian, Vec3::new(20.0, 0.0, -90.0), 0.0);
+    let crime = g.crime(CrimeKind::Robbery, thief);
+    for calls_in_seconds in [0.0, 5.0, 60.0, 75.0] {
+        g.send(Report { who: witness, crime, calls_in_seconds });
+    }
+    for _ in 0..55 {
+        g.run(1.0);
+        let now = g.app.world().resource::<Clock>().seconds;
+        g.police().cases.iter_mut().for_each(|c| c.seen_at = now);
+    }
+    assert_eq!(g.arrested, 1);
+    for _ in 0..30 {
+        g.run(1.0);
+        assert!(g.police().cases.is_empty(), "a second case about somebody in cuffs");
+    }
+    assert_eq!(g.arrested, 1);
+}
+
 #[test]
 fn an_officer_whom_medics_bring_round_is_not_cleared_away() {
     let mut g = Game::new(vec![]);

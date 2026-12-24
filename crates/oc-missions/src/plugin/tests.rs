@@ -244,6 +244,13 @@ const FLIGHT: &str = r##"{ "id": "job", "name": "The Flight", "giver": "Ada Bell
     "goals": [ { "goal": "survive", "seconds": 10, "stars": 3, "stars_again": 3, "air": true, "text": "Hold out." },
                { "goal": "go", "to": [60, 7], "radius": 3, "called_off": true, "text": "Go home." } ] }"##;
 
+/// A rival in a car, who is after the player from the start.
+const HUNTED: &str = r##"{ "id": "job", "name": "The Tail", "giver": "Ada Bell", "giver_seed": 1, "about": "Get away.", "pays": 100,
+    "start": [-60, 7],
+    "people": { "tail": { "name": "the tail", "seed": 2, "drives": "coupe", "does": "hunts" } },
+    "cars": { "coupe": { "name": "the tail's car", "model": "vireo_coupe", "paint": "#20242b", "at": [30, -1.7], "yaw": -1.5708 } },
+    "goals": [ { "goal": "escape", "from": "tail", "to": [1.7, 100], "radius": 60, "text": "Get away." } ] }"##;
+
 struct Game {
     app: App,
     hero: Entity,
@@ -891,32 +898,58 @@ fn follow_the_clerk(game: &mut Game) {
 struct Boot(usize);
 
 #[test]
-fn a_talk_comes_before_a_boot() {
-    let mut game = Game::with(QUIET);
-    let hero = game.hero;
-    // It asks before the missions do, and takes the key as soon as nothing better has been offered.
-    let boot = |mut prompt: ResMut<Prompt>, mut pressed: ResMut<Pressed>, mut boot: ResMut<Boot>| {
-        prompt.offer(22, "E  OPEN THE BOOT");
-        if prompt.rank == 22 && pressed.now(Action::Interact) {
-            pressed.just.retain(|a| *a != Action::Interact);
-            boot.0 += 1;
+fn a_talk_comes_before_a_boot_and_a_medic() {
+    for (rank, text) in [(22, "E  OPEN THE BOOT"), (29, "E  GET PATCHED UP  $80")] {
+        let mut game = Game::with(QUIET);
+        let hero = game.hero;
+        // It asks before the missions do, and takes the key as soon as nothing better has been offered.
+        let boot = move |mut prompt: ResMut<Prompt>, mut pressed: ResMut<Pressed>, mut boot: ResMut<Boot>| {
+            prompt.offer(rank, text);
+            if prompt.rank == rank && pressed.now(Action::Interact) {
+                pressed.just.retain(|a| *a != Action::Interact);
+                boot.0 += 1;
+            }
+        };
+        game.app.insert_resource(Hideouts(vec![("den".into(), Vec3::new(100.0, 0.0, 7.0))]));
+        game.app.init_resource::<Boot>();
+        game.put(hero, -60.0, 7.0);
+        game.wait(0.1);
+        game.press(&[Action::Interact]);
+        game.app.add_systems(Update, boot.in_set(Phase::Think).before(think));
+        game.wait(0.5);
+        assert_eq!(game.res::<Prompt>().text, "E  SKIP");
+        game.press(&[Action::Interact]);
+        game.wait(0.5);
+        assert_eq!((game.res::<Goal>().text.as_str(), game.res::<Boot>().0), ("Take it.", 0));
+        // The talk is over: now the key is the other one's.
+        assert_eq!(game.res::<Prompt>().text, text);
+        game.press(&[Action::Interact]);
+        assert_eq!(game.res::<Boot>().0, 1);
+    }
+}
+
+#[test]
+fn in_the_ring_of_a_mission_one_reads_how_to_give_up_whoever_offers_first() {
+    let offers = [
+        (Prompt::GIVE_UP, "E  GIVE UP"),
+        (Prompt::GIVE_UP, "E  GET OUT AND GIVE UP"),
+        (Prompt::GIVE_UP + 1, "E  GIVE UP     R  OFFER $80"),
+        (Prompt::URGENT, "{enter}  GET OUT, IT IS BURNING"),
+    ];
+    for (rank, text) in offers {
+        for first in [true, false] {
+            let mut game = Game::new();
+            game.put(game.hero, -60.0, 7.0);
+            game.app.world_mut().resource_mut::<Wanted>().stars = 1;
+            game.wait(0.1);
+            assert_eq!(game.res::<Prompt>().text, "Ada waits until you lose the police");
+            // As the police do it, before the missions or after them.
+            let police = (move |mut prompt: ResMut<Prompt>| prompt.offer(rank, text)).in_set(Phase::Think);
+            game.app.add_systems(Update, if first { police.before(think) } else { police.after(think) });
+            game.wait(0.1);
+            assert_eq!(game.res::<Prompt>().line(), text, "first: {first}");
         }
-    };
-    game.app.insert_resource(Hideouts(vec![("den".into(), Vec3::new(100.0, 0.0, 7.0))]));
-    game.app.init_resource::<Boot>();
-    game.put(hero, -60.0, 7.0);
-    game.wait(0.1);
-    game.press(&[Action::Interact]);
-    game.app.add_systems(Update, boot.in_set(Phase::Think).before(think));
-    game.wait(0.5);
-    assert_eq!(game.res::<Prompt>().text, "E  SKIP");
-    game.press(&[Action::Interact]);
-    game.wait(0.5);
-    assert_eq!((game.res::<Goal>().text.as_str(), game.res::<Boot>().0), ("Take it.", 0));
-    // The talk is over: now the key is the boot's.
-    assert_eq!(game.res::<Prompt>().text, "E  OPEN THE BOOT");
-    game.press(&[Action::Interact]);
-    assert_eq!(game.res::<Boot>().0, 1);
+    }
 }
 
 #[test]
@@ -1061,6 +1094,37 @@ fn a_runner_changes_cars_and_must_not_be_hurt() {
     game.wait(0.3);
     assert!(game.told("Cy is dead."), "{:?}", game.res::<Log>().told);
     assert!(!game.res::<Unarmed>().0, "a lost mission gives the weapons back");
+}
+
+/// In Quiet Exit the tail ran the player over while two officers were cuffing them.
+#[test]
+fn who_hunts_the_player_stops_short_of_the_officers_who_cuff_them() {
+    // The cuffs go on while the rival is still far off, and when it already comes straight at the player.
+    for near in [false, true] {
+        let mut game = Game::with(HUNTED);
+        game.start_guest();
+        let (hero, coupe) = (game.hero, game.extra("coupe"));
+        game.put(hero, -60.0, -1.7);
+        let officer = Body { at: Vec3::new(-59.0, 0.0, -1.7), half: Vec3::new(0.35, 0.9, 0.35), ..default() };
+        game.app.world_mut().spawn((Person { role: Role::Officer, seed: 9 }, officer, Walk::default(), Act::default()));
+        let off = move |g: &Game| g.at(coupe).distance(g.at(hero));
+        assert!(off(&game) > 60.0, "it begins {} m off", off(&game));
+        if near {
+            assert!(game.until(20.0, |g| off(g) < 25.0), "it does not come: {} m", off(&game));
+        }
+        game.app.insert_resource(Caught(true));
+        let mut least = f32::MAX;
+        for _ in 0..(12.0 / DT) as usize {
+            game.wait(DT);
+            least = least.min(off(&game));
+        }
+        let speed = game.app.world().get::<Body>(coupe).unwrap().velocity.length();
+        assert!((8.0..45.0).contains(&least) && speed < 0.3, "near {near}: {least} m off, {speed} m/s");
+
+        // Out of the cuffs, and it is after them again.
+        game.app.insert_resource(Caught(false));
+        assert!(game.until(15.0, |g| off(g) < 3.0), "near {near}: it does not go on, {} m off", off(&game));
+    }
 }
 
 /// By a fist, or by the player's car, but not by a crash of their own.

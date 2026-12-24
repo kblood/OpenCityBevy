@@ -63,6 +63,11 @@ impl Range {
         self.tended = self.tended || people.iter().filter(medic).any(|m| flat(m.at).distance(self.lay) < TENDS);
     }
 
+    /// Whom `fight` has just seen fall: `regard` and `upto` are about them now.
+    pub(super) fn fell(&mut self, who: Entity) {
+        self.last = Some(who);
+    }
+
     /// Where to aim for the chest of somebody.
     fn chest(w: &World, who: &Man) -> Vec3 {
         match who.seated.and_then(|s| w.cars.iter().find(|c| c.id == s.car)) {

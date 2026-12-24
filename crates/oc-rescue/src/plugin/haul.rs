@@ -108,7 +108,7 @@ pub fn work(
                 });
                 let Some(job) = job else {
                     if unit.job.and_then(|j| r.car(j.who)).is_some_and(|c| c.empty) {
-                        not_today(r, unit, now, "it is out of reach");
+                        not_from_here(r, unit, now, "it is out of reach");
                     } else {
                         // Somebody sits in it again, or it is gone.
                         if let Some(job) = unit.job.take() {
@@ -155,7 +155,7 @@ pub fn work(
                     (h.step, h.since) = (Step::Hook, now);
                     out.noise("metal_light", Vec3::new(end.x, car.y, end.y));
                 } else if waited > PATIENCE {
-                    not_today(r, unit, now, "the driver does not get to it");
+                    not_from_here(r, unit, now, "the driver does not get to it");
                     continue;
                 }
             }
@@ -163,8 +163,9 @@ pub fn work(
                 order(Task::Kneel { to: stand, facing: car.plan.at });
                 if waited > HOOKS && !(people(r, None) && h.waits(&clock, line, &mut out, heard)) {
                     let Some(winch) = winch(r, &town.solids, &truck, &car, unit_car(r, &truck), 0.0) else {
-                        out.says("Tow driver", "No room to pull it round. Not today.");
-                        not_today(r, unit, now, "there is no room to pull it round");
+                        let on = if unit.beyond { "Not today." } else { "I'll try the other side." };
+                        out.says("Tow driver", &format!("No room to pull it round. {on}"));
+                        not_from_here(r, unit, now, "there is no room to pull it round");
                         continue;
                     };
                     out.release.write(Release { entity: h.car, to: RESCUE });
@@ -238,11 +239,22 @@ pub(super) fn winch(r: &Rescue, solids: &Solids, truck: &Plan, car: &CarSeen, me
     })
 }
 
-/// This one stays where it is until nobody looks: no truck comes for it again.
-fn not_today(r: &mut Rescue, unit: &mut Unit, now: f64, why: &str) {
-    if let Some(job) = unit.job.take() {
-        info!("{now:.1} the tow truck gives up on the car at {:.0}: {why}", flat(job.at));
-        r.calls.give_up_for_good(job.who.to_bits(), Need::Tow);
+/// Whether a truck that stands there could pull the car in question to its hook. What is no longer there is not its concern.
+pub(super) fn pulls(r: &Rescue, solids: &Solids, me: Entity, truck: &Plan, car: Entity) -> bool {
+    r.car(car).is_none_or(|c| winch(r, solids, truck, c, Some(me), 0.0).is_some())
+}
+
+/// It drives on to the other side of the car, and gives up when it stands there. Then another truck may try.
+fn not_from_here(r: &mut Rescue, unit: &mut Unit, now: f64, why: &str) {
+    if let Some(job) = unit.job {
+        let on = if unit.beyond { "gives up on" } else { "tries the other side of" };
+        info!("{now:.1} the tow truck {on} the car at {:.0}: {why}", flat(job.at));
+        if unit.beyond {
+            unit.job = None;
+            r.calls.give_up(job.who.to_bits(), Need::Tow);
+        } else {
+            unit.goes_beyond();
+        }
     }
     unit.set(Duty::Pack, now);
 }

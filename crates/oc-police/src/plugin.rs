@@ -184,6 +184,8 @@ struct Case {
 struct Tip {
     who: Entity,
     crime: Crime,
+    /// When it was done, and when the call is over.
+    done: f64,
     lands: f64,
 }
 #[derive(Clone, Copy, Debug)]
@@ -233,6 +235,8 @@ struct Police {
     tips: Vec<Tip>,
     /// Criminals in cuffs.
     jailed: Vec<Entity>,
+    /// Whose case is over, and since when: what they did before that is dealt with, whoever still calls about it.
+    closed: Vec<(Entity, f64)>,
     /// The suspect stands out of reach, and who climbs up to them.
     perch: perch::Perch,
     climber: Option<Entity>,
@@ -297,6 +301,7 @@ impl Default for Police {
             cases: vec![],
             tips: vec![],
             jailed: vec![],
+            closed: vec![],
             perch: perch::Perch::default(),
             climber: None,
             asides: vec![],

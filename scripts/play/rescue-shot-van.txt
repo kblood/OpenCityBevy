@@ -19,6 +19,7 @@ until rescue 80
 near rescue:ambulance_van 14
 fight medic 1 45
 shot medic-shot-beside-the-ambulance
+# At once, with no other step in between: beside a dead driver the other one gets out within half a second, and then nobody is seated.
 fight medic 1 25 seated
 shot driver-shot
 near rescue:ambulance_van 10

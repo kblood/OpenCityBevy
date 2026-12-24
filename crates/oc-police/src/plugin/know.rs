@@ -313,22 +313,37 @@ pub fn tick(clock: Res<Clock>, mut police: ResMut<Police>, mut wanted: ResMut<Wa
     p.tips.retain(|t| {
         let lands = t.lands <= now;
         if lands {
-            landed.push(t.crime);
+            landed.push((t.crime, t.done));
         }
         !lands
     });
-    landed.iter().for_each(|c| open_case(p, c, now));
-    let folk = &p.folk;
-    p.cases.retain(|c| now - c.seen_at < CASE_LOST && folk.iter().any(|f| f.who == c.who && !f.dead));
+    landed.iter().for_each(|(crime, done)| open_case(p, crime, *done, now));
+    let (folk, closed) = (&p.folk, &mut p.closed);
+    p.cases.retain(|c| {
+        let goes_on = now - c.seen_at < CASE_LOST && folk.iter().any(|f| f.who == c.who && !f.dead);
+        if !goes_on {
+            closed.push((c.who, now));
+        }
+        goes_on
+    });
+    closed.retain(|c| folk.iter().any(|f| f.who == c.0));
     let next = Wanted { stars: p.level.stars(), seen: wanted.seen, last_known: p.level.last_known(), cooling: p.level.cooling() };
     wanted.set_if_neq(next);
 }
 
-fn open_case(p: &mut Police, crime: &Crime, now: f64) {
+/// A crime that the police learn of now and that was `done` then. Two people call about each, one later than the other: the second call
+/// opens nothing about somebody who is in custody, or whose case ended since, and brings nobody back to a place they have left.
+fn open_case(p: &mut Police, crime: &Crime, done: f64, now: f64) {
+    if p.jailed.contains(&crime.by) || p.closed.iter().any(|c| c.0 == crime.by && done <= c.1) {
+        return;
+    }
     let what = offence(crime.kind);
     let armed = what.armed();
     if let Some(case) = p.cases.iter_mut().find(|c| c.who == crime.by) {
-        (case.at, case.seen_at, case.armed) = (crime.at, now, case.armed || armed);
+        case.armed |= armed;
+        if done > case.seen_at {
+            (case.at, case.seen_at) = (crime.at, now);
+        }
     } else if p.cases.len() < CASES {
         // A robber has only shown the gun.
         let shot_at = if armed && what != Offence::Robbery { now } else { f64::NEG_INFINITY };
@@ -429,7 +444,7 @@ pub fn hear(
             }
         }
         if told > 0 && !by_player {
-            open_case(p, crime, now);
+            open_case(p, crime, now, now);
         }
         if told > 0 && by_player && (what == Offence::OfficerKilled || what == Offence::OfficerHurt && mark.armed) {
             p.hostile = true;
@@ -441,7 +456,7 @@ pub fn hear(
             let act = p.level.act_of(what, now);
             p.level.call(report.who.to_bits(), act, what, report.crime.at, now, report.calls_in_seconds as f64, false, &suspect);
         } else if p.person(report.crime.by).is_some_and(|f| f.role == Role::Criminal) && p.tips.len() < 8 {
-            p.tips.push(Tip { who: report.who, crime: report.crime, lands: now + report.calls_in_seconds as f64 });
+            p.tips.push(Tip { who: report.who, crime: report.crime, done: now, lands: now + report.calls_in_seconds as f64 });
         }
     }
     for stop in news.stopped.read() {
@@ -496,6 +511,7 @@ pub fn hear(
         p.talk = Default::default();
         p.cases.clear();
         p.tips.clear();
+        p.closed.clear();
         cops.iter_mut().for_each(|(_, _, mut cop, ..)| cop.goal = None);
     }
 }

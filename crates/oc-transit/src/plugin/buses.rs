@@ -391,15 +391,18 @@ pub(super) fn tickets(
         prompt.offer(6, "NO BUS FOR NOW");
         return;
     };
-    let board = due.iter().map(|(t, q)| format!("{}  {}", sign(q.line, q.stop().toward), minutes(*t))).collect::<Vec<_>>().join(" · ");
+    let mut board: Vec<String> = due.iter().map(|(t, q)| format!("{}  {}", sign(q.line, q.stop().toward), minutes(*t))).collect();
     // The next one may be in the street already, on its way to somewhere else first. Then another of its line comes.
     let route = &routes[first.line];
     let spare = fleet
         .iter_mut()
         .filter(|c| soon > 25.0 && c.run.line == first.line && c.real.is_none() && now >= c.away && !c.off)
         .min_by(|a, b| a.run.eta(route, first.stop).total_cmp(&b.run.eta(route, first.stop)));
-    let text = if spare.is_some() { format!("{board} · E  WAIT") } else { board };
-    if press(&mut prompt, 6, text, tap)
+    // Behind the bus that it is about, and before the others, which can go where there is no room for all.
+    if spare.is_some() {
+        board.insert(1, "E  WAIT".into());
+    }
+    if press(&mut prompt, 6, board.join(" · "), tap)
         && let Some(coach) = spare
     {
         (coach.run.s, coach.run.stands, coach.called) = ((route.stops[first.stop] - 130.0).rem_euclid(route.length()), 0.0, true);
