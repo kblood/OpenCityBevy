@@ -76,7 +76,7 @@ head height; what is deeper, like a bin, would have to be solid.
 # Pictures and costs
 
 `scripts/play/city-fill.txt` takes the pictures, `scripts/play/fill-police.txt` has the police among the pieces, `scripts/play/car-park.txt`
-drives through a car park and out again, `scripts/play/fill-cost.txt`
+drives through the car park at -484,-415 and out again, `scripts/play/fill-cost.txt`
 measures. The branch `port/city-fill-base` has the first and the last of them on the commit from before.
 
 Measured back to back on one machine (Radeon RX 7900 XTX, 1920x1080), means in milliseconds. Before is two rounds of two readings, after one
