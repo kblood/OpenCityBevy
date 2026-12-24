@@ -576,25 +576,52 @@ fn a_tow_truck_waits_for_a_car_in_its_bend_and_does_not_drive_at_the_parked_ones
     }
 }
 
+/// A low wall, `long` along the road.
+fn wall(x: f32, z: f32, long: f32, wide: f32) -> oc_city::collide::Obb {
+    oc_city::collide::Obb::new(Vec3::new(x, 0.4, z), Vec3::new(long, 0.8, wide), 0.0, 0.0, oc_city::collide::Kind::Solid)
+}
+
+/// It gave up for good on a wreck that it could have pulled out from the other side, and no other came.
+#[test]
+fn a_tow_truck_without_room_before_the_car_drives_on_to_its_other_side() {
+    let mut g = Game::new();
+    // On this side of the wreck there are walls on both sides of the lane: the truck fits in between, but nothing beside it.
+    let walls = vec![wall(9.0, -95.2, 30.0, 0.1), wall(9.0, -100.8, 30.0, 0.1)];
+    g.app.world_mut().resource_mut::<Town>().solids = Arc::new(Solids::from_boxes(walls));
+    let left = g.parked(VEHICLES, 30.0, -90.0, 0.0);
+    let burnt_out = Blaze { out: true, ..Blaze::new(0.0) };
+    g.app.world_mut().resource_mut::<Rescue>().blazes.insert(left, burnt_out);
+    g.put(Role::Civilian, 36.0, -86.0);
+    truck_from_the_west(&mut g);
+    let hooked = |g: &mut Game| {
+        let world = g.app.world_mut();
+        world.query::<&Unit>().iter(world).any(|u| u.tow.as_ref().is_some_and(|t| t.car == left && t.settled))
+    };
+    assert!(g.until(100.0, hooked), "{:?}", g.units());
+    assert!(g.units()[0].2.x > 36.0 && g.app.world().resource::<Rescue>().number == 1, "{:?}", g.units());
+}
+
 #[test]
 fn a_car_the_truck_cannot_take_is_given_up_for_good_and_goes_when_nobody_looks() {
     let mut g = Game::new();
-    // Low walls all round it: it can be pulled out neither to the side nor lengthways.
-    let wall = |x: f32, z: f32, long: f32, wide: f32| {
-        oc_city::collide::Obb::new(Vec3::new(x, 0.4, z), Vec3::new(long, 0.8, wide), 0.0, 0.0, oc_city::collide::Kind::Solid)
-    };
+    // Walls all round it: it can be pulled out neither to the side nor lengthways.
     let walls = vec![wall(20.0, -95.9, 12.0, 0.2), wall(20.0, -100.1, 12.0, 0.2), wall(14.0, -98.0, 0.2, 4.2), wall(26.0, -98.0, 0.2, 4.2)];
     g.app.world_mut().resource_mut::<Town>().solids = Arc::new(Solids::from_boxes(walls));
     let left = g.parked("core", 20.0, -98.0, 1.0);
     g.put(Role::Civilian, 26.0, -90.0);
     truck_from_the_west(&mut g);
-    assert!(g.until(60.0, Game::works), "{:?}", g.units());
-    assert!(g.until(60.0, |g| !g.works()), "{:?}", g.units());
+    // Another truck tries it, too.
+    let over = |g: &mut Game| {
+        let home = g.units().iter().all(|u| u.1 == Duty::Leave);
+        let rescue = g.app.world().resource::<Rescue>();
+        home && rescue.number == 2 && rescue.calls.find(left.to_bits(), Need::Tow).is_some_and(|i| i.taken)
+    };
+    assert!(g.until(300.0, over), "{:?}", g.units());
     // Pushed a little it is in the way anew, but nobody phones again.
     g.app.world_mut().get_mut::<Body>(left).unwrap().at.x += 2.0;
     g.run(40.0);
     let rescue = g.app.world().resource::<Rescue>();
-    assert!(rescue.calls.find(left.to_bits(), Need::Tow).is_some_and(|i| i.taken) && rescue.number == 1);
+    assert!(rescue.calls.find(left.to_bits(), Need::Tow).is_some_and(|i| i.taken) && rescue.number == 2);
     assert!(g.there(left), "it vanished before the player's eyes");
     let me = g.me;
     g.app.world_mut().get_mut::<Body>(me).unwrap().at.x = -60.0;

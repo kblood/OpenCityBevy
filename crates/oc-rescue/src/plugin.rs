@@ -328,12 +328,20 @@ struct Unit {
     leg: (f32, f32),
     /// Where it found no way through on this errand.
     shut: Vec<Vec2>,
+    /// The truck found no room to pull from where it stood, and goes past what it fetches to its other side.
+    beyond: bool,
 }
 impl Unit {
     fn set(&mut self, duty: Duty, now: f64) {
         let Watch { driven, waited, worked } = self.watch;
         info!("{now:.1} {}: {duty:?} after {driven:.0} s under way, {waited:.0} s outside, {worked:.0} s at work", self.kind.model);
         (self.duty, self.since) = (duty, now);
+    }
+    /// The way there is looked for anew, to the other side.
+    fn goes_beyond(&mut self) {
+        (self.beyond, self.park, self.planned_at) = (true, None, 0.0);
+        self.go.set(roads::Path::default());
+        self.go.fresh();
     }
     /// It stands where it wanted to stop.
     fn parked(&self) -> bool {
@@ -482,6 +490,7 @@ fn make_unit(commands: &mut Commands, out: &mut Out, r: &mut Rescue, kind: &'sta
         stood: 0.0,
         leg: (0.0, 0.0),
         shut: vec![],
+        beyond: false,
     };
     commands.entity(car).try_insert((unit, RescueVehicle(kind.need)));
 }

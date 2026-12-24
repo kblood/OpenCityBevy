@@ -19,6 +19,8 @@ until rescue 80
 near rescue:ambulance_van 14
 fight medic 1 45
 shot medic-shot-beside-the-ambulance
+regard 1
+shot medic-lies
 fight medic 1 25 seated
 shot driver-shot
 near rescue:ambulance_van 10

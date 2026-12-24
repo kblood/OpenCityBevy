@@ -2063,7 +2063,8 @@ fn act(
             }
             let gone = play.target.is_none_or(|t| w.people.iter().find(|p| p.id == t).is_none_or(|p| p.dead));
             if gone {
-                if play.target.take().is_some() {
+                if let Some(who) = play.target.take() {
+                    play.range.fell(who);
                     play.part += 1.0;
                 }
                 let foes = || w.blips.0.values().filter(|b| b.icon == BlipIcon::Enemy);
