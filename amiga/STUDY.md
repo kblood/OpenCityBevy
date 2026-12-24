@@ -801,6 +801,21 @@ sent as before. `steps.txt` says which it is.
 
 **Largest piece of memory.** Of 53 requests for 1 MB and more, during the start and 10 s of the trial, the largest is 28.4 MB and the next 12.3 MB. Ordinary play and saving were not looked at.
 
+**Package 22, measured** in the same trial, two runs, beside package 14 on the same day:
+
+| | 22 | 21 | 14 |
+|---|---|---|---|
+| Whole picture, average | 80.7 and 81.1 ms | 85.5 and 85.6 | 79.1 |
+| Rules | 53.8 and 54.2 | 55.1 and 55.2 | 49.5 |
+| Transform | 7.4 and 7.5 | 7.7 and 7.6 | 6.2 |
+| Laid over, all of it | 17.2 | 20.3 | 19.6 |
+| of it, tiles sent | 4.2 | 8.5 | 10.3 |
+| Triangles | 840 | 840 | 642 |
+| Most memory, from outside | 121.9 MB | 122.4 | 140.4 |
+
+The pause in the middle is gone in one run and 504 ms in the other, after about 600. What remains at the very end, 1.5 and 2.2 s, is the trial writing its report. A dot at the corner of each part
+that is sent may be 8 to 12 steps of 255 darker than the ground beside it: MiniGL needs one dot of half cover to keep a texture's cover at all.
+
 ## Changed in the game's own crates
 
 The branch stands on train 12 of main (`1d4789d1`). Without these resources the game does what it does in main:
