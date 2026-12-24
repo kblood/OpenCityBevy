@@ -144,6 +144,16 @@ const FEAR: f64 = 20.0;
 /// No more than so many attacks are kept in mind.
 const ATTACKS: usize = 8;
 
+/// Somebody alive with a [`wants::Patient`] on them.
+#[derive(Clone, Copy, Debug)]
+struct Asked {
+    who: Entity,
+    /// Since when no ambulance is on its way to them.
+    since: f64,
+    /// The last word about them is said.
+    over: bool,
+}
+
 /// An empty car that stands somewhere.
 #[derive(Clone, Copy, Debug)]
 struct Standing {
@@ -171,6 +181,7 @@ struct Rescue {
     look_at: f64,
     scan_at: f64,
     fallen: HashMap<Entity, Fallen>,
+    asked: Vec<Asked>,
     blazes: HashMap<Entity, Blaze>,
     standing: HashMap<Entity, Standing>,
     /// Things of ours that nobody uses any more: they go when nobody looks.
@@ -200,6 +211,7 @@ impl Default for Rescue {
             look_at: 0.0,
             scan_at: 0.0,
             fallen: HashMap::default(),
+            asked: vec![],
             blazes: HashMap::default(),
             standing: HashMap::default(),
             litter: vec![],
@@ -218,6 +230,15 @@ impl Rescue {
     }
     fn alive(&self, who: Entity) -> bool {
         self.person(who).is_some_and(|f| !f.dead)
+    }
+    /// Officers wait for medics for them.
+    fn asked(&self, who: Entity) -> bool {
+        self.asked.iter().any(|a| a.who == who && !a.over)
+    }
+    /// They have what they needed, or are on the stretcher.
+    fn settled(&mut self, who: Entity) {
+        self.asked.iter_mut().filter(|a| a.who == who).for_each(|a| a.over = true);
+        self.calls.forget(who.to_bits(), Need::Medic);
     }
     fn car(&self, who: Entity) -> Option<&CarSeen> {
         self.cars.iter().find(|c| c.who == who)
@@ -406,10 +427,15 @@ struct Out<'w> {
     shove: MessageWriter<'w, wants::Shove>,
     aside: MessageWriter<'w, wants::StepAside>,
     news: MessageWriter<'w, wants::News>,
+    cared: MessageWriter<'w, wants::Cared>,
 }
 impl Out<'_> {
     fn says(&mut self, who: &str, text: &str) {
         self.say.write(Say { who: who.into(), text: text.into(), seconds: 3.0, kind: Spoken::Street });
+    }
+    fn aid(&mut self, who: Entity, what: wants::Aid) {
+        info!("medics for somebody in custody: {what:?}");
+        self.cared.write(wants::Cared { who, what });
     }
     fn noise(&mut self, name: &str, at: Vec3) {
         self.sound.write(PlaySound { name: name.into(), at: Some(at), volume: 1.0, pitch: 1.0 });

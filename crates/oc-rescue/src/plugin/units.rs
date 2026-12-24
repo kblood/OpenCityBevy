@@ -583,8 +583,8 @@ fn stop_at(
     let usable = |car: &Plan| {
         r.danger.at(car.at).is_none()
             && hooks.is_none_or(|q| car.at.distance(q) < TOWS - 1.0)
-            // Not on somebody who lies there.
-            && r.folk.iter().all(|f| !f.dead || !car.holds(flat(f.at), 0.6))
+            // Not on somebody who lies or kneels there.
+            && r.folk.iter().all(|f| !f.dead && !r.asked(f.who) || !car.holds(flat(f.at), 0.6))
             && solids.rect_contact(car.at, crate::ahead(car.yaw), half * 0.97, body.at.y + 0.35, body.at.y + 1.4).is_none()
             // Not where trees or parked cars leave no room to pull it out.
             && tows.is_none_or(|t| haul::winch(r, solids, car, t, Some(me), SPARE).is_some())

@@ -1,14 +1,15 @@
 //! What is going on in the streets: who lies there, what burns, what stands in the way, who phones, and where it is dangerous.
 
 use super::{
-    ATTACKS, Attacked, CarSeen, Duty, Fallen, Folk, Hand, Out, RESCUE, Rescue, Standing, TRAFFIC, Unit, VEHICLES, crew::AtTheDoor, line,
+    ATTACKS, Asked, Attacked, CarSeen, Duty, Fallen, Folk, Hand, Out, RESCUE, Rescue, Standing, TRAFFIC, Unit, VEHICLES, crew::AtTheDoor,
+    line,
 };
 use crate::{
     Plan,
     calls::{Need, Passer},
     care::Cause,
     flat, over_water, roads,
-    wants::{Fronts, Lies, Overturned, PhoneStopped, Phoned},
+    wants::{Aid, Fronts, Lies, Overturned, Patient, PhoneStopped, Phoned},
     water::Blaze,
 };
 use bevy::prelude::*;
@@ -28,6 +29,8 @@ const LANE: f32 = 1.6;
 const LOOK_UP: usize = 3;
 /// Farther than this from the player nothing is looked after: nobody would see it.
 const AROUND: f32 = 260.0;
+/// Officers are told after so many seconds that no ambulance can be sent.
+const NONE_FREE: f64 = 60.0;
 /// The vehicles show the fire of a new wreck themselves for so long; then it is ours.
 const THEIRS: f64 = 9.0;
 const FLAMES: usize = 4;
@@ -92,6 +95,7 @@ pub fn notice(
     mut phoned: MessageReader<Phoned>,
     mut stopped: MessageReader<PhoneStopped>,
     units: Query<&Unit>,
+    kept: Query<(Entity, &Patient)>,
     mut out: Out,
 ) {
     let r = &mut *rescue;
@@ -110,8 +114,40 @@ pub fn notice(
     let Some(here) = r.player().map(|p| flat(p.at)) else { return };
     let near = |p: Vec2| p.distance(here) < AROUND && !over_water(p);
 
-    let Rescue { folk, cars, calls, fallen, blazes, standing, roads, danger, .. } = r;
+    let Rescue { folk, cars, calls, fallen, asked, blazes, standing, roads, danger, .. } = r;
     danger.step(now, |at| folk.iter().any(|f| f.role == Role::Officer && !f.dead && flat(f.at).distance(at) < 25.0));
+    asked.retain(|a| {
+        let stays = kept.contains(a.who);
+        // Whoever died meanwhile lies there like others, and whoever is on the way to them still comes.
+        if !stays && !folk.iter().any(|f| f.who == a.who && f.dead) {
+            calls.forget(a.who.to_bits(), Need::Medic);
+        }
+        stays
+    });
+    for (who, _) in &kept {
+        let Some(f) = folk.iter().find(|f| f.who == who && !f.dead) else { continue };
+        let n = asked.iter().position(|a| a.who == who).unwrap_or_else(|| {
+            asked.push(Asked { who, since: now, over: false });
+            asked.len() - 1
+        });
+        let (a, what) = (&mut asked[n], who.to_bits());
+        if a.over {
+            continue;
+        }
+        if calls.find(what, Need::Medic).is_some_and(|i| i.taken) {
+            a.since = now;
+        }
+        let ours = f.car.is_none() && !f.player && f.role != Role::Story && near(flat(f.at));
+        // Until a second ambulance were there, the officers would have waited too long.
+        if !ours || calls.tried(what, Need::Medic) || now - a.since > NONE_FREE {
+            a.over = true;
+            calls.forget(what, Need::Medic);
+            out.aid(who, Aid::NoWay);
+        } else {
+            calls.there(what, Need::Medic, f.at, now);
+            calls.radioed(what, Need::Medic);
+        }
+    }
     // The picture of everybody may be a moment older than the news of a death.
     fallen.retain(|who, f| now - f.since < 2.0 || folk.iter().any(|f| f.who == *who && f.dead));
     for f in folk.iter().filter(|f| f.dead && f.in_reach(cars) && !f.player && f.role != Role::Story && near(flat(f.at))) {
