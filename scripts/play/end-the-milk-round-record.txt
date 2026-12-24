@@ -16,7 +16,7 @@ drive 400 -301.7 17 through 40
 drive 420 -402.7 17 through 90
 drive 351 -402.7 17 through 30
 state
-drive 201 -402.7 17 through 40
+drive 201 -402.7 17 through 60
 drive 150 -301.7 17 through 90
 reach 4 back to leopoldine
 shot milk-last

@@ -32,7 +32,7 @@
     { "goal": "lead", "who": ["casimir"], "to": [33.0, 14.5], "radius": 6.0, "text": "Fetch Casimir, and walk him to Ingrith's car.",
       "says": ["Casimir: Are we escaping? I've put on my good slippers."] },
     { "goal": "enter", "car": "sedan", "needs": ["casimir"], "text": "Get into Ingrith's car. Casimir sits in front." },
-    { "goal": "go", "car": "sedan", "to": [602.0, 235.0], "radius": 8.0, "needs": ["casimir"], "limit": 150.0,
+    { "goal": "go", "car": "sedan", "to": [602.0, 235.0], "radius": 8.0, "needs": ["casimir"], "limit": 180.0,
       "text": "Drive Casimir to the quay while there's still light on the water.",
       "says": [
         "Casimir: That engine wants oil. No, don't stop! It can want it for another hour.",

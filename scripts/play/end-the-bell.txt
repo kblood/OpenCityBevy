@@ -17,7 +17,7 @@ board harbour_rib 60
 reach 6 sail out
 sail 786 92 14
 sail 800 92 5 stop
-reach 10 dive. barnaby
+reach 10 dive.
 state
 out
 swim 806 -9.1 96 2 40
@@ -41,8 +41,10 @@ sail 676 74 12
 sail 660 66 6 stop
 out
 swim 647.5 0 57.4 1.2 40
-hold space 1.5
-wait 2
+# One press, when the pontoon is in reach: who holds the key from before only treads water.
+wait 1
+hold space 0.3
+wait 3
 state
 walk 645 55 15
 run 612 55 20

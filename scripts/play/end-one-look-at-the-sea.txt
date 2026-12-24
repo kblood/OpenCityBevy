@@ -23,7 +23,7 @@ walk 33.4 14.4 20
 reach 15 get into ingrith's car
 board merrow_sedan 40
 reach 10 drive casimir
-onto 150 listen to casimir
+onto 182 listen to casimir
 out
 run 603.4 236.6 20
 wait 1

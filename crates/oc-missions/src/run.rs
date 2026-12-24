@@ -791,20 +791,14 @@ impl Run {
                 let first = (0..self.spots().len()).any(|n| !self.is_taken(n) && self.spots()[n].distance(there) < RIVAL_REACH);
                 return first.then(|| format!("{} was faster.", name(rival)));
             }
-            What::Chase { who, radius, stay, .. } => {
+            What::Chase { who, stay, .. } => {
                 let runner = at(who)?.at;
                 let drives = self.mission.people[who].wheel(self.goal).is_some();
                 if !stay && self.spots().last().is_some_and(|p| p.distance(runner) < if drives { 9.0 } else { 3.0 }) && self.held == 0.0 {
                     return Some(got_away(&self.mission.people[who].name));
                 }
-                let most = if *stay && self.at_the_end(who, Some(runner)) {
-                    *radius
-                } else if drives {
-                    150.0
-                } else {
-                    70.0
-                };
-                let far = runner.distance(s.at) > most;
+                // The same when they have stopped at the end: whoever stands there gets away from nobody who is still coming.
+                let far = runner.distance(s.at) > if drives { 150.0 } else { 70.0 };
                 (far, LOSE_SECONDS, got_away(&self.mission.people[who].name), format!("{} is getting away", name(who)))
             }
             What::Eliminate { who } => {
