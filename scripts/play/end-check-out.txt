@@ -37,7 +37,7 @@ run -102.5 -197 20
 face -106.5 1.6 -194.4 6
 shot checkout-pike
 reach 6 talk to mr pike
-walk -103 -196.5 15
+# From here: two steps nearer to the street "E" opens the boot of the car that stands there.
 wait 1
 tap e
 reach 8 tell dolores

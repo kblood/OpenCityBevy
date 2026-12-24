@@ -626,6 +626,33 @@ fn nobody_must_fight_a_gun_with_bare_hands() {
     }
 }
 
+/// They have stopped at the end, and the player is still a queue behind: that is late, not lost.
+#[test]
+fn who_is_late_where_somebody_stopped_has_not_lost_them() {
+    let mut seen = 0;
+    for (id, mission) in missions() {
+        for (n, goal) in mission.goals.iter().enumerate() {
+            let What::Chase { who, radius, stay: true, .. } = &goal.what else { continue };
+            let to_it = |way: &Way| {
+                let mut world = World::new(&mission, *way);
+                world.play_to(n);
+                (world.run.goal == n && world.run.state == State::Playing).then_some(world)
+            };
+            let mut world = WAYS.iter().find_map(to_it).unwrap_or_else(|| panic!("{id}: no way to goal {}", n + 1));
+            let end = *world.run.spots().last().unwrap();
+            world.s.people.get_mut(who).unwrap().at = end;
+            world.s.at = end + Vec2::X * (radius + 20.0);
+            assert_eq!(world.failed(20.0), None, "{id}, goal {}", n + 1);
+            assert_eq!(world.run.goal, n, "{id}: they are not there yet");
+            world.s.at = end + Vec2::X * (radius - 2.0);
+            world.step();
+            assert!(world.run.goal != n || world.run.state == State::Won, "{id}: there at last");
+            seen += 1;
+        }
+    }
+    assert!(seen >= 5, "{seen}");
+}
+
 /// Who is followed and does not know it stops at red; who flees or is raced does not.
 #[test]
 fn the_followed_cars_keep_to_the_lights() {

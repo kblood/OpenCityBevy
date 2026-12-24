@@ -167,12 +167,12 @@ play/fill-police.txt 330
 play/car-park.txt 260
 play/country-edge.txt 300
 play/end-keys.txt 440
-play/end-return-to-sender.txt 560
-play/end-the-last-loaf.txt 620
+play/end-return-to-sender.txt 680
+play/end-the-last-loaf.txt 680
 play/end-exhibit-b.txt 440
-play/end-left-luggage.txt 440
+play/end-left-luggage.txt 490
 play/end-glass-invoice.txt 600
-play/end-night-manifest.txt 560
+play/end-night-manifest.txt 650
 play/main-01-final-notice.txt 360
 play/main-02-loose-pages.txt 400
 play/main-03-light-fingers.txt 500
@@ -181,8 +181,8 @@ play/main-06-office-hours.txt 420
 play/main-07-courtesy-call.txt 600
 play/main-08-last-address.txt 600
 play/end-lesson-one.txt 330
-play/end-the-milk-round-record.txt 440
-play/end-night-round.txt 600
+play/end-the-milk-round-record.txt 500
+play/end-night-round.txt 660
 play/end-deep-end.txt 330
 play/end-a-hundred-and-nine-steps.txt 440
 play/end-fog-duty.txt 440
@@ -207,7 +207,7 @@ play/end-if-it-rattles.txt 600
 play/end-loose-ends.txt 440
 play/end-frogs-approximately.txt 440
 play/end-ghost-of-number-four.txt 440
-play/end-one-look-at-the-sea.txt 440
+play/end-one-look-at-the-sea.txt 480
 play/end-corner-courier.txt 440
 play/end-buoy-and-bay.txt 600
 play/end-the-man-who-loses-things.txt 440

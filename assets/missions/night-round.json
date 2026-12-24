@@ -39,7 +39,7 @@
         "Remy: Does she know that it's from you?",
         "Mr Sorrel: Eleven years. She thinks the hospital does it. Leave it like that. I'm closed."
       ] },
-    { "goal": "collect", "car": "pip", "at": [[-297.6, -372.0], [-120.0, -157.1], [-90.0, 7.5]], "radius": 9.0, "limit": 240.0, "shape": ["pip", 0.4],
+    { "goal": "collect", "car": "pip", "at": [[-297.6, -372.0], [-120.0, -157.1], [-90.0, 7.5]], "radius": 9.0, "limit": 270.0, "shape": ["pip", 0.4],
       "text": "Bring the blue, the green and the soup to the three doors before they give up waiting.",
       "says": [
         "Ingrith: Mrs Ambery is the cough. She'll say she's fine. Listen to the second half of it.",
