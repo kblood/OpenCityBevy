@@ -404,7 +404,8 @@ type Wheels<'w, 's> = Query<
 >;
 type Hulls<'w, 's> =
     Query<'w, 's, (&'static mut Body, &'static mut Vehicle, &'static mut Craft), (With<Cast>, Without<Person>, Without<Aircraft>)>;
-type Wings<'w, 's> = Query<'w, 's, (&'static mut Body, &'static mut Aircraft, Has<Hum>), (With<Cast>, Without<Person>)>;
+type Wings<'w, 's> =
+    Query<'w, 's, (&'static mut Body, &'static mut Aircraft, &'static mut Vehicle, Has<Hum>), (With<Cast>, Without<Person>)>;
 
 fn doing(does: Does) -> (Act, Option<Pastime>) {
     match does {
@@ -425,7 +426,7 @@ fn doing(does: Does) -> (Act, Option<Pastime>) {
 /// Everybody of the shot goes to their mark; the others go away.
 fn play(
     mut commands: Commands,
-    (showing, fleet, yard): (Res<Showing>, Res<Fleet>, Option<Res<Yard>>),
+    (showing, fleet, yard, hangar): (Res<Showing>, Res<Fleet>, Option<Res<Yard>>, Option<Res<Hangar>>),
     troupe: Res<Troupe>,
     (mut folk, mut wheels, mut hulls, mut wings): (Folk, Wheels, Hulls, Wings),
     // The film and the shot before.
@@ -453,7 +454,7 @@ fn play(
                 (body.at, body.velocity, transform.translation) = (AWAY, Vec3::ZERO, AWAY);
             } else if let Ok((mut body, ..)) = hulls.get_mut(*e) {
                 (body.at, body.velocity) = (AWAY, Vec3::ZERO);
-            } else if let Ok((mut body, mut plane, _)) = wings.get_mut(*e) {
+            } else if let Ok((mut body, mut plane, ..)) = wings.get_mut(*e) {
                 (body.at, body.velocity, plane.craft.at) = (AWAY, Vec3::ZERO, AWAY);
                 commands.entity(*e).try_remove::<Hum>();
             }
@@ -501,7 +502,8 @@ fn play(
             boat.throttle = (speed / 9.0).min(1.0);
             (boat.spin, boat.oars) = ((boat.spin + 2.7 * boat.throttle * dt).fract(), (boat.oars + 0.45 * speed.min(1.0) * dt).fract());
             (vehicle.lights, vehicle.siren) = (pose.lights, pose.siren);
-        } else if let Ok((mut body, mut plane, hums)) = wings.get_mut(e) {
+        } else if let Ok((mut body, mut plane, mut vehicle, hums)) = wings.get_mut(e) {
+            vehicle.seats.fill(None);
             stand(&mut body, pose);
             let flies = pose.velocity != Vec3::ZERO || pose.lights;
             let craft = &mut plane.craft;
@@ -519,18 +521,19 @@ fn play(
             }
         }
     }
+    let models = (&*fleet, yard.as_deref(), hangar.as_deref());
     for pose in &showing.poses {
         if let (Some((car, seat)), Some(e)) = (pose.seat, of(pose.who))
             && let Some(car) = troupe.all.get(car)
         {
-            sit(e, *car, seat, &mut commands, &fleet, yard.as_deref(), (&mut folk, &mut wheels, &mut hulls));
+            sit(e, *car, seat, &mut commands, models, (&mut folk, &mut wheels, &mut hulls, &mut wings));
         }
         // Every car of the crowd has somebody at the wheel.
         if let Who::Extra(i) = pose.who
             && i < CROWD[0]
             && let (Some(car), Some(e)) = (of(pose.who), troupe.all.get(crowd + showing.crowd[0] + showing.crowd[1] + i))
         {
-            sit(*e, car, 0, &mut commands, &fleet, None, (&mut folk, &mut wheels, &mut hulls));
+            sit(*e, car, 0, &mut commands, models, (&mut folk, &mut wheels, &mut hulls, &mut wings));
         }
     }
     // And so has every one of the cast that goes.
@@ -538,7 +541,7 @@ fn play(
     for (n, part) in troupe.helms.iter().enumerate() {
         let (Some(car), Some(e)) = (troupe.all.get(*part).copied(), troupe.all.get(first + n).copied()) else { continue };
         if unmanned(&showing.poses, *part) {
-            sit(e, car, 0, &mut commands, &fleet, yard.as_deref(), (&mut folk, &mut wheels, &mut hulls));
+            sit(e, car, 0, &mut commands, models, (&mut folk, &mut wheels, &mut hulls, &mut wings));
         } else if new {
             let vehicle = wheels.get_mut(car).map(|w| w.2).or_else(|_| hulls.get_mut(car).map(|h| h.1));
             if let Ok(mut vehicle) = vehicle
@@ -560,9 +563,8 @@ fn sit(
     into: Entity,
     seat: u8,
     commands: &mut Commands,
-    fleet: &Fleet,
-    yard: Option<&Yard>,
-    (folk, wheels, hulls): (&mut Folk, &mut Wheels, &mut Hulls),
+    (fleet, yard, hangar): (&Fleet, Option<&Yard>, Option<&Hangar>),
+    (folk, wheels, hulls, wings): (&mut Folk, &mut Wheels, &mut Hulls, &mut Wings),
 ) {
     let Ok((mut body, mut transform, mut act, _, seated, _)) = folk.get_mut(who) else { return };
     let place = seat.min(3) as usize;
@@ -585,6 +587,19 @@ fn sit(
         }
         let rider = craft.boat.rider(&yard.0[craft.kind].model, place, true);
         (rider.hip, boat.yaw, boat.velocity, Some(holds(&rider)))
+    } else if let (Ok((body, plane, mut vehicle, _)), Some(hangar)) = (wings.get_mut(into), hangar) {
+        let Some(chair) = hangar.0[plane.kind].spec.seats.get(place) else { return };
+        vehicle.seats[place] = Some(who);
+        let rider = plane.rider(hangar, seat, plane.craft.at, plane.craft.turn);
+        let rides = Rides {
+            pose: oc_figures::wants::Perch::Sit,
+            seat: rider.hip,
+            turn: rider.turn,
+            hands: rider.hands,
+            feet: rider.feet,
+            torso_lean: rider.lean,
+        };
+        (rider.hip, body.yaw + chair.yaw, body.velocity, Some(rides))
     } else {
         return;
     };

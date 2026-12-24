@@ -109,6 +109,7 @@
 //! - helps that a player does not have: `place x z [degrees]`, `hour h`, `weather w [s]` (at once, or within so long), `give weapon n`,
 //!   `cash n` (so much more), `purse n [s]` (fails when the player does not have exactly so much within s seconds), `heal`, `stars n`
 //!   (at least so many; 0 ends the hunt),
+//!   `air-visitor model air|ground|parked` (sets up an aircraft for a side picture), `air-visitor off` (clears it),
 //!   `air model x y z degrees speed` (flying one), `air off` (back on foot, then `place`), `boat model x z [degrees]` (with
 //!   somebody in every seat; the one before is gone), `side degrees [metres]` (looks at its people from so far round from the bow
 //!   to the left; `side off`), `blast [n]` (against what the player sits in), `guard [off]` (wounds close at once),
@@ -183,6 +184,13 @@ use bevy::{
         view::screenshot::{Screenshot, ScreenshotCaptured},
     },
     time::TimeUpdateStrategy,
+};
+use oc_air::{
+    flight::Craft as AirCraft,
+    places::RUNWAY_X,
+    plugin::{Aircraft, Hangar, Visitor},
+    spec::IDS as AIRCRAFT,
+    traffic::{Flight as Visit, Point},
 };
 use oc_contract::*;
 use oc_hud::wants::{AtTitle, NewGame};
@@ -2789,6 +2797,50 @@ fn act(
             commands.queue(move |world: &mut bevy::prelude::World| _ = crate::join::air::aloft(world, me_id, &id, at, yaw, speed));
             done = Some(true);
         }
+        "air-visitor" => {
+            play.made.drain(..).for_each(|e| commands.entity(e).try_despawn());
+            if word(1) == "off" {
+                done = Some(true);
+            } else if let Some(kind) = AIRCRAFT.iter().position(|id| *id == word(1)) {
+                let entity = commands.spawn_empty().id();
+                let mode = word(2);
+                let (air, parked) = (mode == "air", mode == "parked");
+                commands.queue(move |world: &mut bevy::prelude::World| {
+                    let hangar = world.resource::<Hangar>().clone();
+                    let spec = &hangar.0[kind].spec;
+                    let at = if !air && spec.id == "pelican_seaplane" {
+                        Vec3::new(740.0, SEA, -120.0)
+                    } else {
+                        Vec3::new(
+                            RUNWAY_X,
+                            if air {
+                                40.0
+                            } else if spec.is_heli() && !parked {
+                                0.55
+                            } else {
+                                0.0
+                            },
+                            0.0,
+                        )
+                    };
+                    let paint = 0xe7b14b;
+                    if parked {
+                        let craft = Aircraft::new(kind, AirCraft::new(at, 0.0));
+                        world.entity_mut(entity).insert(craft.bundle(&hangar, paint, Keeper::Civilian));
+                    } else {
+                        let speed = if air { spec.cruise } else { 3.5 };
+                        let way = [at, at + Vec3::Z * 150.0].map(|at| Point { at, speed, stay: 0.0 });
+                        let flight = Visit::new(spec, way.to_vec());
+                        let body = Body { at, yaw: flight.yaw, velocity: flight.velocity(), half: Vec3::new(1.0, 1.0, 2.0) };
+                        world.entity_mut(entity).insert((Visitor { kind, paint, flight, moving: default() }, body, Owner("script")));
+                    }
+                });
+                play.made.push(entity);
+                done = Some(matches!(mode, "air" | "ground" | "parked"));
+            } else {
+                done = Some(false);
+            }
+        }
         "boat" => {
             if first {
                 play.made.drain(..).for_each(|e| commands.entity(e).try_despawn());
@@ -3047,17 +3099,33 @@ fn finish(play: &mut Play, send: &mut Send) {
     send.exit.write(if good { AppExit::Success } else { AppExit::error() });
 }
 
-/// `side`: the picture is of the people in the script's boat, not of the player.
-fn look_aside(play: Res<Play>, riders: Query<&Rider>, boats: Query<&Body>, mut game: ResMut<Game>, mut view: ResMut<View>) {
-    let (Some((from, near)), Some((boat, crew))) = (play.side, play.made.split_first()) else { return };
-    let hips: Vec<Vec3> = crew.iter().filter_map(|e| riders.get(*e).ok()).map(|r| r.hip).collect();
-    let (Ok(boat), false) = (boats.get(*boat), hips.is_empty()) else { return };
-    let middle = hips.iter().sum::<Vec3>() / hips.len() as f32;
-    let wide = hips.iter().map(|h| h.distance(middle)).fold(0.0, f32::max);
-    let yaw = boat.yaw + from;
-    let out = Vec3::new(yaw.sin(), 0.2, yaw.cos()).normalize();
-    let middle = middle + Vec3::Y * 0.25;
-    game.eye.place = middle + out * (near + 1.1 * wide);
+/// `side`: the picture follows the script's aircraft or boat crew.
+fn look_aside(
+    play: Res<Play>,
+    riders: Query<&Rider>,
+    bodies: Query<(&Body, Option<&Visitor>, Option<&Aircraft>)>,
+    hangar: Option<Res<Hangar>>,
+    mut game: ResMut<Game>,
+    mut view: ResMut<View>,
+) {
+    let (Some((from, near)), Some((entity, crew))) = (play.side, play.made.split_first()) else { return };
+    let Ok((body, visitor, aircraft)) = bodies.get(*entity) else { return };
+    let plane = visitor.map(|v| (v.kind, v.flight.craft())).or_else(|| aircraft.map(|a| (a.kind, a.craft)));
+    let (middle, distance, rise) = if let Some(((kind, craft), hangar)) = plane.zip(hangar) {
+        let seat = hangar.0[kind].spec.seats[0].at;
+        (craft.at + craft.turn * (seat + Vec3::Y * 0.62), near, 0.04)
+    } else {
+        let hips: Vec<Vec3> = crew.iter().filter_map(|e| riders.get(*e).ok()).map(|r| r.hip).collect();
+        if hips.is_empty() {
+            return;
+        }
+        let middle = hips.iter().sum::<Vec3>() / hips.len() as f32;
+        let wide = hips.iter().map(|h| h.distance(middle)).fold(0.0, f32::max);
+        (middle + Vec3::Y * 0.25, near + 1.1 * wide, 0.2)
+    };
+    let yaw = body.yaw + from;
+    let out = Vec3::new(yaw.sin(), rise, yaw.cos()).normalize();
+    game.eye.place = middle + out * distance;
     game.eye.own = None;
     (game.eye.yaw, game.eye.pitch) = ((-out.x).atan2(-out.z), out.y.asin());
     *view = View { eye: game.eye.place, forward: -out };

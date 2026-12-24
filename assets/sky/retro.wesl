@@ -948,6 +948,10 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     if (in.code == PANE) {
         hides = 0.5 * smoothstep(1.0, 3.5, distance);
         if (BLENDED) { hides *= 1.0 + 0.7 * pow(max(1.0 - abs(dot(n, eye)), 0.0), 3.0); }
+        // Tinted panes are the aircraft's. Room panes keep their own glass.
+        if ((in.tag & TAG_TINT) != 0u && distance < 54.0) {
+            hides *= 1.0 - 0.65 * looked_into(in.world, eye);
+        }
         if (left_out(hides, threshold)) { discard; }
     }
     if (in.code == DISC) {
