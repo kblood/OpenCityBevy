@@ -670,6 +670,13 @@ impl Play {
             }
             return true;
         }
+        // Somebody parked on the very spot: one stops beside them instead of going round the block for it.
+        let left = |c: &Wagon| c.velocity.length() < 0.3 && !w.people.iter().any(|m| !m.dead && m.seated.is_some_and(|s| s.car == c.id));
+        let taken = |c: &Wagon| c.id != car.id && flat(c.at).distance(to) < 2.5 && left(c);
+        if stop && pose.at.distance(to) < 6.0 && w.cars.iter().any(taken) {
+            hands.keys.push(KeyCode::Space);
+            return pose.speed.abs() < 0.8;
+        }
         // Wedged in, a player presses the key that puts them back on the street. The log tells, as it may be the traffic's fault.
         if pace < 2.0 || pose.at.distance(self.held_up.0) > 6.0 {
             self.held_up = (pose.at, 0.0);
@@ -2087,7 +2094,7 @@ fn act(
             let fish = || look.sealife.nearest(word(1), w.me.at).map(|at| body(at, 0.0, 0.2));
             match own.or(stray).or_else(gator).or_else(fish) {
                 // One may still come.
-                None => done = (t > if word(2).is_empty() { 4.0 } else { 8.0 }).then_some(false),
+                None => done = (t > if word(2).is_empty() { 4.0 } else { 20.0 }).then_some(false),
                 Some(b) if word(2).is_empty() => {
                     // Whoever sits in a boat has to look over it.
                     let low = if w.me.seated.is_some() { b.at.distance(w.view.eye) * 0.28 } else { -b.half.y };
