@@ -1,7 +1,10 @@
 # With a car off the street into a car park, once round the bays in its middle, and out again at the same gate (docs/CITY-FILL.md).
 #   node scripts/smoke.mjs --play scripts/play/car-park.txt --limit 260 --out test-results/car-park
-# The car park at 229 410.5 looks north to the street at z 379.6: gate at 229 394, lanes at z 402.5 and 418.5, open strips at x 208.5 and
-# 249.5. Look at: 1 the arrows and the gate, 2 cars in their bays and a free lane, 3 the way out to the street.
+# On foot at the one downtown, 229 410.5. It drives at the one in the west, -484 -415.5, which is laid out the same: north to the street,
+# gate at -484 -432, lanes at z -423.5 and -407.5, open strips at x -505 and -463. Two kerb parking places used to lie across that gate.
+# Not downtown, and early in the morning: the driver waits for people on foot and then backs away from them, and in the crowd downtown at
+# noon that took it out at the gate again, from where the straight way to the next place leads through the hedge.
+# Look at: 1 the arrows and the gate, 2 cars in their bays and a free lane, 3 the far lane, 4 back on the street.
 wait 2
 tap backspace 3
 title off
@@ -19,41 +22,26 @@ steal parked
 wait 10
 stars 0
 nocuffs
-# From the far lane, for a wide turn: a tree stands beside the gate.
-park 262 377.9 270
-wait 1
+hour 5.6
+# From the far lane, for a wide turn: a tree stands on either side of the gate.
+park -451 -448.2 270
+wait 3
 # By `taxi`, not `drive`: that one counts a place as reached from 9 m and cuts the corner, into the tree beside the gate. The car needs
 # 6 m for a quarter turn, so a corner counts as reached 5.5 m before it: from a place it has just missed it would go round for ever.
-taxi 229 377.9 5.5 5
-taxi 229 395 2.5 4.5
+taxi -484 -448.2 5.5 5
+taxi -484 -431 2.5 4.5
 shot car-park-2-gate
-taxi 229 402.5 5.5 4.5
-taxi 208.5 402.5 5.5 5
-taxi 208.5 418.5 5.5 4.5
+taxi -484 -423.5 5.5 4.5
+taxi -505 -423.5 5.5 5
+taxi -505 -407.5 5.5 4.5
 shot car-park-3-round
-taxi 249.5 418.5 5.5 6
-taxi 249.5 402.5 5.5 4.5
-taxi 229 402.5 5.5 4.5
+taxi -463 -407.5 5.5 6
+taxi -463 -423.5 5.5 4.5
+taxi -484 -423.5 5.5 4.5
 state
-taxi 229 386 3 4.5
-taxi 229 377.9 5.5 4.5
-taxi 210 377.9 4 6
-drive 190 377.9 9
+taxi -484 -440 3 4.5
+taxi -484 -448.2 5.5 4.5
+taxi -503 -448.2 4 6
+drive -523 -448.2 9
 shot car-park-4-back-on-the-street
-state
-
-# ---- in and out at a gate that had a kerb parking place across it: 241 235.5, to the street at z 252.7
-park 205 254.4 90
-wait 1
-taxi 241 254.4 5.5 6
-taxi 241 236 2.5 4.5
-shot car-park-5-second-gate
-taxi 232 220 4 4.5
-taxi 232 211.3 5.5 4.5
-taxi 250 211.3 5.5 4.5
-taxi 250 221.5 4 4.5
-taxi 241 238 3 4.5
-taxi 241 254.4 5.5 4.5
-taxi 257 254.4 4 6
-drive 285 254.4 9
 state
