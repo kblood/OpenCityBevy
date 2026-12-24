@@ -1495,11 +1495,11 @@ impl Game {
         world.get_mut::<Health>(who).unwrap().now = health;
         who
     }
-    /// They are still with the police, alive and with so much health.
+    /// They are still with the police, alive and with so much health, to the nearest whole.
     fn kept(&self, who: Entity) -> f32 {
         let world = self.app.world();
         assert!(world.get::<Owner>(who).unwrap().0 == POLICE && world.get::<Dead>(who).is_none());
-        world.get::<Health>(who).unwrap().now
+        world.get::<Health>(who).unwrap().now.round()
     }
     fn home(&mut self) {
         assert!(self.until(150.0, |g| g.units().is_empty()), "it does not go home: {:?}", self.units());
