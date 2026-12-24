@@ -1,0 +1,44 @@
+# Main mission 18, the loud form, Heavy Goods: past two who watch a truck, laps round the blocks until their car is gone, and into the yard.
+films off
+new-game
+wait 2
+weather clear
+cash 14360
+give bat 1
+give pistol 24
+give shotgun 12
+mission heavy-goods office-supplies/loud
+wait 2
+shot m18b-start
+tap e
+reach 20 steal the armoured tolvan
+# Up the street, out of their sight, until the one who walks has turned round.
+run 553 496 20
+run 566 494 20
+shot m18b-watch
+behind 566 507.6 90
+board tolvan_box 30
+reach 5 shake off
+shot m18b-truck
+# Out across the street, and round with the key that puts a car back into its lane; off to the west, away from the police.
+taxi 572 503 4 4
+hold space 1
+tap u
+laps 200 20 330 504.6 304.9 471 304.9 400 380 378 447 440 380 504 | hide the truck
+shot m18b-gone
+state
+# On to the north, and to the left in between the building and the hedges of the little park: the lane there is five metres wide.
+drive 304.9 452 12 through 120
+taxi 304.6 443 3 5
+taxi 301 436.5 2.5 3.5
+taxi 296 434.2 2.5 4
+taxi 285 434.2 3 5
+taxi 266 434.2 3 5
+taxi 251.5 434.2 2 2.5
+hold space 2
+reach 8 call iona
+shot m18b-yard
+won 60
+wait 3
+shot m18b-paid
+state
