@@ -1,7 +1,7 @@
 # With a car off the street into a car park, once round the bays in its middle, and out again at the same gate (docs/CITY-FILL.md).
 #   node scripts/smoke.mjs --play scripts/play/car-park.txt --limit 260 --out test-results/car-park
 # On foot at the one downtown, 229 410.5. It drives at the one in the west, -484 -415.5, which is laid out the same: north to the street,
-# gate at -484 -432, lanes at z -423.5 and -407.5, open strips at x -505 and -463.5. Two kerb parking places used to lie across that gate.
+# gate at -484 -432, lanes at z -423.5 and -407.5, open strips at x -505 and -463. Two kerb parking places used to lie across that gate.
 # Not downtown, and early in the morning: the driver waits for people on foot and then backs away from them, and in the crowd downtown at
 # noon that took it out at the gate again, from where the straight way to the next place leads through the hedge.
 # Look at: 1 the arrows and the gate, 2 cars in their bays and a free lane, 3 the far lane, 4 back on the street.
