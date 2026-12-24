@@ -113,8 +113,6 @@ fn lines_that_cannot_be_skipped_put_off_giving_up_for_two_seconds_on_foot_or_at_
             g.run(0.41);
         }
         assert!(!g.police().surrender && g.app.world().get::<Seated>(g.me).is_some() == drives);
-        // One more while they speak does not put it off again.
-        g.send(line("Pell", 4.0, Spoken::Mission));
         g.run(0.61);
         assert_eq!(g.hint(), gives_up);
         g.tap();
@@ -140,6 +138,14 @@ fn a_tap_too_many_at_the_end_of_a_talk_gives_nothing_up_when_a_chase_begins() {
         g.run(0.41);
     }
     g.run(0.61);
+    assert_eq!(g.hint(), "E  GIVE UP");
+    // The next talk begins while they still speak: its skip comes first again.
+    g.app.world_mut().resource_mut::<Scene>().talks = 2;
+    g.run(0.21);
+    assert_eq!(g.hint(), "E  SKIP");
+    g.tap();
+    assert!(!g.police().surrender);
+    g.run(1.21);
     assert_eq!(g.hint(), "E  GIVE UP");
     g.tap();
     assert!(g.police().surrender);
