@@ -1,14 +1,15 @@
 //! Police cars: who sends them, where they drive, when the crew gets out, and when they go away.
 
-use super::{CarSeen, Cop, Duty, Out, POLICE, Police, Unit, junction, make_unit, tactics, vacant};
+use super::{CAR, CarSeen, Cop, Duty, Out, POLICE, Police, Unit, junction, make_unit, tactics, vacant};
 use crate::{
     Plan,
+    course::{Deed, Stage},
     drive::{self, Order},
     flat, force, park, right,
     roads::Path,
     turn::{Around, Coming},
     wanted::State,
-    wants::{Overturned, StopLine, StopLines},
+    wants::{Overturned, STATION, StopLine, StopLines},
 };
 use bevy::prelude::*;
 use oc_city::collide::World as Solids;
@@ -54,6 +55,8 @@ const WAIT_NEAR: f32 = 45.0;
 const FURTHER: (f32, f32) = (20.0, 80.0);
 /// A car on a call is taken back this far from the player.
 const FAR: f32 = 700.0;
+/// With somebody in the back it drives as far as this from the station, and then round there until nobody looks.
+const HOME: f32 = 60.0;
 
 pub fn dispatch(
     mut commands: Commands,
@@ -98,7 +101,7 @@ pub fn dispatch(
             }
         } else if gone_for_good || lies {
             (unit.tipped, unit.search) = (!gone_for_good, None);
-            if matches!(unit.duty, Duty::Patrol | Duty::Case(_) | Duty::Stop) {
+            if matches!(unit.duty, Duty::Patrol | Duty::Case(_) | Duty::Fetch(_) | Duty::Haul(_) | Duty::Stop) {
                 p.next_patrol = now + PATROL_LOST;
             }
             (unit.duty, unit.since, unit.out) = (Duty::Lost, now, true);
@@ -106,7 +109,7 @@ pub fn dispatch(
         // Out of the way as soon as nobody looks.
         let far = match unit.duty {
             Duty::Patrol => 260.0,
-            Duty::Leave => 110.0,
+            Duty::Leave | Duty::Haul(_) => 110.0,
             Duty::Lost => 150.0,
             _ => FAR,
         };
@@ -121,14 +124,21 @@ pub fn dispatch(
                 p.force.back();
             }
             commands.entity(car).try_despawn();
+            if let Duty::Haul(who) = unit.duty {
+                // At the station.
+                p.cases.retain(|c| c.who != who);
+                commands.entity(who).try_despawn();
+            }
             // Its people inside go too; those outside are looked after below.
             gone.extend(unit.crew.iter().filter(|c| p.person(**c).is_some_and(|f| f.car == Some(car))));
             continue;
         }
-        if let Duty::Case(who) = unit.duty
-            && !p.cases.iter().any(|c| c.who == who)
-        {
-            (unit.duty, unit.out, unit.since) = (Duty::Patrol, false, now);
+        if let Duty::Case(who) | Duty::Fetch(who) | Duty::Haul(who) = unit.duty {
+            // Back to the round once it is over, or once they sit in another car.
+            let case = p.cases.iter().find(|c| c.who == who);
+            if case.is_none_or(|c| c.course.as_ref().is_some_and(|k| k.rides() && k.car != car)) {
+                (unit.duty, unit.out, unit.since) = (Duty::Patrol, false, now);
+            }
         }
         if unit.duty == Duty::Patrol && stars > 0 && unit.eye.knows && p.busted.is_none() {
             // They have seen the suspect themselves.
@@ -154,7 +164,7 @@ pub fn dispatch(
                     lend = Some((d, car));
                 }
             }
-            Duty::Stop => patrols += 1,
+            Duty::Stop | Duty::Haul(_) => patrols += 1,
             _ => {}
         }
     }
@@ -194,7 +204,8 @@ pub fn dispatch(
         }
     }
     // One patrol leaves its round for a criminal.
-    let free = p.cases.iter().map(|c| (c.who, flat(c.at))).find(|(who, _)| !units.iter().any(|u| u.2.duty == Duty::Case(*who)));
+    let waits = p.cases.iter().filter(|c| c.course.is_none() && c.deed.crime());
+    let free = waits.map(|c| (c.who, flat(c.at))).find(|(who, _)| !units.iter().any(|u| u.2.duty == Duty::Case(*who)));
     if let Some((who, at)) = free
         && stars == 0
     {
@@ -205,6 +216,32 @@ pub fn dispatch(
         {
             info!("{now:.1} a patrol at {:.0} leaves its round for a criminal at {at:.0}", flat(body.at));
             (unit.duty, unit.since) = (Duty::Case(who), now);
+        }
+    }
+    // And another car comes for somebody in handcuffs who has none to sit in.
+    for i in 0..p.cases.len() {
+        let (who, at) = (p.cases[i].who, flat(p.cases[i].at));
+        let Some(c) = p.cases[i].course.as_ref().filter(|c| c.stage == Stage::Waits && now >= c.fetch_at) else { continue };
+        if c.fetch.is_some_and(|f| units.get(f).is_ok_and(|u| u.2.duty == Duty::Fetch(who))) {
+            continue;
+        }
+        let empty = |v: &Vehicle| v.model == CAR && v.seats[2].is_none() && v.seats[3].is_none();
+        let near = units.iter().filter(|u| u.2.duty == Duty::Patrol && !u.2.out && empty(u.3)).map(|u| (flat(u.1.at).distance(at), u.0));
+        let near = near.filter(|n| n.0 < LEND).min_by(|a, b| a.0.total_cmp(&b.0)).map(|n| n.1);
+        let comes = if let Some(car) = near {
+            if let Ok((_, _, mut unit, ..)) = units.get_mut(car) {
+                (unit.duty, unit.since, unit.planned_at) = (Duty::Fetch(who), now, 0.0);
+            }
+            Some(car)
+        } else {
+            let mut dice = p.dice;
+            let usable = |at, yaw| vacant(&p.cars, &town.solids, eye, forward, at, yaw);
+            let place = force::entry(&p.roads, at, usable, || dice.unit());
+            p.dice = dice;
+            place.map(|(at, yaw)| make_unit(&mut commands, &mut out, p, at, yaw, Duty::Fetch(who), 2, false, None, now))
+        };
+        if let Some(c) = &mut p.cases[i].course {
+            (c.fetch, c.fetch_at) = (comes, now + 3.0);
         }
     }
     if patrols < PATROLS && stars == 0 && now >= p.next_patrol {
@@ -290,7 +327,8 @@ fn errand(p: &mut Police, unit: &mut Unit, at: Vec2, now: f64) -> Option<Errand>
         Duty::Case(who) => {
             let case = p.cases.iter().find(|c| c.who == who)?;
             let there = p.person(who)?;
-            let seen = now - case.seen_at < 1.0;
+            // Whom they only speak to they have before them.
+            let seen = now - case.seen_at < 1.0 || !case.deed.crime() || case.course.is_some();
             let place = if seen { there.at } else { case.at };
             Some(Errand {
                 at: flat(place),
@@ -298,8 +336,16 @@ fn errand(p: &mut Police, unit: &mut Unit, at: Vec2, now: f64) -> Option<Errand>
                 drives: there.car.is_some(),
                 speed: there.velocity.length(),
                 walk: true,
-                pace: PACE[1],
+                pace: if case.deed == Deed::Small { PACE[0] } else { PACE[1] },
             })
+        }
+        Duty::Fetch(who) => {
+            let at = flat(p.person(who)?.at);
+            Some(Errand { at, known: false, drives: false, speed: 0.0, walk: false, pace: PACE[1] })
+        }
+        Duty::Haul(_) => {
+            let at = Some(flat(STATION.0)).filter(|s| s.distance(at) > HOME)?;
+            Some(Errand { at, known: false, drives: false, speed: 0.0, walk: false, pace: PACE[0] + 2.0 })
         }
         Duty::Stop => {
             let mark = p.mark.as_ref()?;
@@ -578,7 +624,11 @@ pub fn plan(
         let stop = goal.as_ref().filter(|e| !e.drives || e.speed < 1.2).and_then(|e| Some((town.solids.car_stop(e.at)?, e.at)));
         let on_foot = SEARCH_ON_FOOT + stop.map_or(0.0, |(stop, there)| stop.distance(there) as f64 / 2.0);
         let goal = goal.map(|e| Errand { at: stop.map_or(e.at, |s| s.0), ..e });
-        let suspects_car = p.mark.as_ref().and_then(|m| m.car);
+        // Whether officers of this car talk to somebody already, and about what.
+        let case = if let Duty::Case(who) = unit.duty { p.cases.iter().find(|c| c.who == who) } else { None };
+        let (deed, held) = (case.map(|c| c.deed), case.is_some_and(|c| c.course.is_some()));
+        let theirs = case.filter(|_| deed == Some(Deed::Driving)).and_then(|c| p.person(c.who)?.car);
+        let suspects_car = theirs.or(p.mark.as_ref().and_then(|m| m.car));
         // In and out.
         let stopped = unit.speed.abs() < 3.2;
         let ended = unit.go.left() < STAND_OFF + 3.0 && unit.go.path.length() > 0.0;
@@ -663,7 +713,8 @@ pub fn plan(
             } else {
                 let away = e.drives && e.speed > 4.0 && far > FOLLOW_BY_CAR;
                 let done = !e.known && unit.search.is_some_and(|s| now > s.1) || !e.known && now - unit.since > on_foot;
-                if now - unit.since > 3.0 && (away || far > (unit.left_at + 30.0).max(70.0) || done || waits) {
+                // Whoever has a case in hand sees it through on foot.
+                if now - unit.since > 3.0 && !held && (away || far > (unit.left_at + 30.0).max(70.0) || done || waits) {
                     (unit.out, unit.since) = (false, now);
                     unit.go.set(Path::default());
                     unit.park = None;
@@ -684,12 +735,13 @@ pub fn plan(
         }
         // Somebody who cannot get back is left behind after a while.
         let drives = driver && (!unit.out && (aboard || now - unit.since > 14.0) || unit.out && leaves.is_some());
-        let after = matches!(unit.duty, Duty::Respond | Duty::Case(_));
+        let after = unit.duty == Duty::Respond || !held && deed.is_some_and(|d| d != Deed::Small);
         vehicle.siren = after && !p.tactics.crews.quiet(car) && (!unit.out || p.level.stars() >= 3 && now - unit.since < 6.0);
         let signals = unit.duty == Duty::Stop && p.stops.halted().is_none();
         vehicle.siren |= signals;
         // Behind a driver who has stopped they warn the others.
-        vehicle.blinker = if unit.duty == Duty::Stop && !signals { 2 } else { 0 };
+        let behind = unit.duty == Duty::Stop && !signals || held && deed == Some(Deed::Driving);
+        vehicle.blinker = if behind { 2 } else { 0 };
         vehicle.lights = dark;
         // Whoever waits at the side does not stop the traffic.
         if vehicle.siren && !(waits && parked) && now >= unit.noise_at {
@@ -738,7 +790,7 @@ pub fn plan(
                 let beside = unit.go.path.end().map_or(0.0, |q| q.distance(e.at));
                 let short = if e.drives && e.speed > 3.0 { 0.0 } else { (STAND_OFF - beside).max(1.0) } + unit.earlier;
                 // To the side of the road, unless the suspect drives on or it only looks round.
-                let stops = (!e.drives || e.speed < 1.2) && (e.walk || waits);
+                let stops = (!e.drives || e.speed < 1.2) && (e.walk || waits || matches!(unit.duty, Duty::Fetch(_)));
                 let taken = |q: &park::Place| {
                     p.cars.iter().any(|c| c.who != car && c.velocity.length() < 0.3 && park::meets(&q.car, &c.plan, 0.3, 0.3))
                 };
@@ -771,7 +823,7 @@ pub fn plan(
         // From three stars they do not mind a bump from behind. Into the side of somebody who drives past it would come unwarned.
         let in_front = |c: &CarSeen| me.local(c.plan.at).y > me.half.y + park::reach(&c.plan, me.yaw).y - 1.0;
         let ram = suspects_car.filter(|c| unit.duty == Duty::Respond && p.level.stars() >= 3 && p.car(*c).is_some_and(in_front));
-        let round = goal.is_none() && leaves.is_none();
+        let round = (goal.is_none() || matches!(unit.duty, Duty::Haul(_))) && leaves.is_none();
         let left = round && unit.go.side == 0.0 && left_there(p, car, body, unit);
         if (vehicle.siren || left)
             && unit.go.side == 0.0
@@ -820,6 +872,7 @@ pub fn plan(
         }
         // Close to a driving suspect the car obeys only its pedals; further off it follows the path.
         let chase = unit.duty != Duty::Stop
+            && deed != Some(Deed::Driving)
             && leaves.is_none()
             && goal.as_ref().is_some_and(|e| e.known && e.drives && at.distance(e.at) < REAL_WITHIN);
         match *motion {

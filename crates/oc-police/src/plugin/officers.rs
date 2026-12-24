@@ -1,8 +1,9 @@
 //! Officers on foot: warn, chase, take cover, shoot, cuff, search, and get back into the car.
 
-use super::{Arrest, Aside, CarSeen, Cop, Duty, Mark, Out, POLICE, Police, Unit, boats::Aboard, junction, line, talk};
+use super::{Arrest, Aside, CarSeen, Cop, Duty, Mark, Out, Police, Unit, boats::Aboard, junction, line, talk};
 use crate::{
     Plan, ahead,
+    course::Stage,
     crimes::Offence,
     fire, flat, force, hide, nav,
     officer::{self, Cuffs, Sense, Struggle},
@@ -11,14 +12,14 @@ use crate::{
     right,
     sight::glance,
     wanted::OFFICER_CALL,
-    wants::{Arrested, Cuffed, PlayerHeld, STATION},
+    wants::{Cuffed, PlayerHeld, STATION},
     wrap, yaw_of,
 };
 use bevy::prelude::*;
 use oc_city::collide::World as Solids;
 use oc_contract::{
-    Act, Action, Attack, Body, Clock, Cue, Dead, Focus, GetIn, GetOut, GiveWeapon, Owner, Player, Pressed, Prompt, Release, Role, Seated,
-    Setback, Teleport, Town, View, Walk,
+    Act, Action, Attack, Body, Clock, Cue, Dead, Focus, GetIn, GetOut, GiveWeapon, Player, Pressed, Prompt, Role, Seated, Setback,
+    Teleport, Town, Walk,
 };
 
 /// Ways that may be searched in one frame, for all officers together.
@@ -53,9 +54,6 @@ const ROOM: f32 = 1.5;
 const REGRAB: f64 = 3.0;
 /// After the hospital or the station, before the police say or offer anything again.
 const QUIET: f64 = 3.0;
-const CASE_CUFFS: f64 = 3.0;
-/// A criminal who has not fired gives up so long after the first officer in sight came this near.
-const HEEDS: (f32, f64) = (18.0, 3.0);
 /// So far away the player hears what officers call to somebody else.
 const EARSHOT: f32 = 30.0;
 /// So far from a car on fire they still call to whoever sits in it.
@@ -117,7 +115,7 @@ pub fn act(
         // One of them drives the car out of a junction, unless they are busy with the suspect.
         let moves = unit.is_some_and(|u| {
             let first = u.stand.leaves.is_some() && u.crew.iter().find(|c| p.alive(**c)) == Some(&me);
-            first && !junction::fights(p, duty, at, junction::BUSY, now)
+            first && !junction::fights(p, duty, at, junction::BUSY, now) && !p.contact(me)
         });
         let outside = unit.is_none_or(|u| u.out) && !moves || duty == Duty::Lost;
         *walk = Walk::default();
@@ -141,15 +139,10 @@ pub fn act(
             *act = Act::Flinch;
             continue;
         }
-        if p.arrest.is_some_and(|a| a.by == me) || p.cases.iter().any(|c| c.cuffs.is_some_and(|c| c.0 == me)) {
+        if p.arrest.is_some_and(|a| a.by == me) {
             // Busy with the cuffs; `cuff` watches over it.
             *act = Act::Talk;
-            let other = if p.arrest.is_some_and(|a| a.by == me) {
-                p.mark.as_ref().map(|m| m.at)
-            } else {
-                p.cases.iter().find(|c| c.cuffs.is_some_and(|c| c.0 == me)).and_then(|c| p.person(c.who)).map(|f| f.at)
-            };
-            walk.face = other.map(|o| yaw_of(flat(o) - at));
+            walk.face = p.mark.as_ref().map(|m| yaw_of(flat(m.at) - at));
             continue;
         }
         if p.busted.is_some() && !matches!(duty, Duty::Case(_)) {
@@ -167,6 +160,10 @@ pub fn act(
                 p.next_shout = now + SHOUT_GAP;
                 out.order(officer::BURNS);
             }
+            continue;
+        }
+        if !moves && p.engaged(me) {
+            // `course::step` says what they do.
             continue;
         }
         if !outside {
@@ -197,8 +194,18 @@ pub fn act(
             }
             continue;
         }
+        if let Duty::Case(who) = duty
+            && stars == 0
+            && let Some(case) = p.cases.iter().find(|c| c.who == who)
+            && case.course.as_ref().map_or(!case.deed.crime(), |c| c.stage != Stage::Fight)
+        {
+            // Others have it in hand.
+            *act = Act::Move;
+            walk.face = Some(yaw_of(flat(case.at) - at));
+            continue;
+        }
         let target = match duty {
-            Duty::Case(who) => criminal(p, &town.solids, body, who, now),
+            Duty::Case(who) if stars == 0 => criminal(p, &town.solids, body, who, now),
             _ => suspect(p, cop, now),
         };
         let Some(t) = target else {
@@ -211,7 +218,7 @@ pub fn act(
 }
 
 /// Where to run from a car that burns near by: straight away from it, or as nearly so as there is a way.
-fn from_fire(p: &Police, solids: &Solids, cars: &[Plan], body: &Body) -> Option<Vec2> {
+pub fn from_fire(p: &Police, solids: &Solids, cars: &[Plan], body: &Body) -> Option<Vec2> {
     let at = flat(body.at);
     let fire = p.cars.iter().filter(|c| c.burns && c.plan.at.distance(at) < officer::FIRE_RANGE).map(|c| c.plan.at);
     let fire = fire.min_by(|a, b| a.distance_squared(at).total_cmp(&b.distance_squared(at)))?;
@@ -387,11 +394,7 @@ fn criminal(p: &mut Police, solids: &Solids, body: &Body, who: Entity, now: f64)
     } else if now - case.seen_at > 3.0 {
         return None;
     }
-    // They run about as fast as the officers: it would never end.
-    if sees && there.car.is_none() && case.shot_at == f64::NEG_INFINITY && body.at.distance(there.at) < HEEDS.0 {
-        case.gave_up |= now - *case.ordered.get_or_insert(now) > HEEDS.1;
-    }
-    let (fighting, gave_up) = (now - case.shot_at < 5.0, case.gave_up);
+    let fighting = now - case.shot_at < 5.0;
     // An armed criminal is met like somebody with three stars once they shoot.
     let stars = if fighting {
         3
@@ -401,11 +404,11 @@ fn criminal(p: &mut Police, solids: &Solids, body: &Body, who: Entity, now: f64)
         1
     };
     let (velocity, ride, armed) = (there.velocity, there.car, case.armed && fighting);
-    Some(Target { who, at: there.at, velocity, car, ride, sees, armed, aiming: false, fighting, gave_up, stars, hostile: false })
+    Some(Target { who, at: there.at, velocity, car, ride, sees, armed, aiming: false, fighting, gave_up: false, stars, hostile: false })
 }
 
 /// Walks to `to` and says whether it is there.
-fn go(
+pub fn go(
     solids: &Solids,
     cars: &[Plan],
     body: &Body,
@@ -842,7 +845,7 @@ fn apart(p: &Police, me: Entity, at: Vec2, walk: &mut Walk) {
     }
 }
 
-/// Within reach: out of the car first, then the cuffs.
+/// Within reach: out of the car first, then the cuffs. Somebody else than the player gets them in `course::step`.
 fn grab(p: &mut Police, me: Entity, t: &Target, out: &mut Out, cop: &mut Cop, now: f64) {
     if t.car.is_some() {
         let theirs = p.mark.as_ref().is_some_and(|m| m.who == t.who);
@@ -856,12 +859,10 @@ fn grab(p: &mut Police, me: Entity, t: &Target, out: &mut Out, cop: &mut Cop, no
             out.shout("Hands behind your back!");
             out.voice(me, Cue::Arrest);
         }
-    } else if let Some(case) = p.cases.iter_mut().find(|c| c.who == t.who && c.cuffs.is_none()) {
-        case.cuffs = Some((me, now));
     }
 }
 
-/// The handcuffs on the player and on criminals, and giving up.
+/// The handcuffs on the player, and giving up.
 pub fn cuff(
     clock: Res<Clock>,
     pressed: Option<Res<Pressed>>,
@@ -873,22 +874,6 @@ pub fn cuff(
 ) {
     let p = &mut *police;
     let now = clock.seconds;
-    let at = |p: &Police, who: Entity| p.person(who).filter(|f| !f.dead).map(|f| f.at);
-    let mut done = vec![];
-    for i in 0..p.cases.len() {
-        let Some((by, since)) = p.cases[i].cuffs else { continue };
-        let who = p.cases[i].who;
-        let near = at(p, by).zip(at(p, who)).is_some_and(|(a, b)| a.distance(b) < 2.2);
-        if !near {
-            p.cases[i].cuffs = None;
-        } else if now - since >= CASE_CUFFS {
-            out.arrested.write(Arrested { who, by });
-            done.push(who);
-            p.jailed.push(who);
-        }
-    }
-    p.cases.retain(|c| !done.contains(&c.who));
-
     let mut next = PlayerHeld { by: None, hands_up: p.surrender };
     let Some(mark) = p.mark.clone().filter(|m| !m.dead) else {
         (p.arrest, p.surrender, p.quiet_until) = (None, false, now + QUIET);
@@ -968,50 +953,6 @@ pub fn cuff(
         }
     }
     held.set_if_neq(next);
-}
-
-/// On a criminal in the hands of the police, with the name of the system that had them before.
-#[derive(Component)]
-pub struct Prisoner(&'static str);
-
-/// Takes over the criminals who gave up or are being cuffed. They stand still, and are gone once nobody looks. Whoever gets loose
-/// goes back to the system they came from.
-pub fn prisoners(
-    mut commands: Commands,
-    view: Option<Res<View>>,
-    mut police: ResMut<Police>,
-    mut release: MessageWriter<Release>,
-    mut people: Query<(Entity, &Body, &mut Walk, &mut Act, &Owner, Has<Dead>, Option<&Prisoner>), (Without<Cop>, Without<Player>)>,
-) {
-    let p = &mut *police;
-    let Some(here) = p.mark.as_ref().map(|m| m.at) else { return };
-    let (eye, forward) = view.map_or((here, Vec3::Z), |v| (v.eye, v.forward));
-    for (who, body, mut walk, mut act, owner, dead, prisoner) in &mut people {
-        let jailed = p.jailed.contains(&who);
-        let held = jailed || p.cases.iter().any(|c| c.who == who && (c.gave_up || c.cuffs.is_some()));
-        let Some(prisoner) = prisoner else {
-            if held && !dead {
-                release.write(Release { entity: who, to: POLICE });
-                commands.entity(who).try_insert(Prisoner(owner.0));
-            }
-            continue;
-        };
-        if !held && !dead {
-            release.write(Release { entity: who, to: prisoner.0 });
-            commands.entity(who).remove::<Prisoner>();
-            continue;
-        }
-        *walk = Walk::default();
-        if !dead {
-            act.set_if_neq(if jailed { Act::Cuffed } else { Act::HandsUp });
-        }
-        let at = flat(body.at);
-        if owner.0 == POLICE && at.distance(flat(here)) > 60.0 && !crate::force::in_picture(eye, forward, at, 240.0) {
-            commands.entity(who).try_despawn();
-        }
-    }
-    let folk = &p.folk;
-    p.jailed.retain(|j| folk.iter().any(|f| f.who == *j));
 }
 
 /// The player's own body while it is held.

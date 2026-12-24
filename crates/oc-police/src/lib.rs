@@ -4,6 +4,7 @@
 //! ground as `Vec2(x, z)`.
 
 pub mod chase;
+pub mod course;
 pub mod crimes;
 pub mod deals;
 pub mod describe;

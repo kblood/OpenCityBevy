@@ -5,6 +5,7 @@
 
 mod air;
 mod boats;
+mod course;
 mod extras;
 mod junction;
 mod know;
@@ -18,6 +19,7 @@ mod units;
 
 use crate::{
     Plan,
+    course::Deed,
     crimes::Loot,
     drive, flat,
     force::{self, Dispatcher},
@@ -51,11 +53,12 @@ impl Plugin for PolicePlugin {
             know::look,
             know::tick,
             stops::stops,
+            course::rounds,
             units::dispatch,
             units::plan,
             officers::act,
             officers::cuff,
-            officers::prisoners,
+            course::step,
             extras::roadblock,
             air::helicopter,
             boats::boats,
@@ -74,6 +77,9 @@ impl Plugin for PolicePlugin {
             .init_resource::<wants::HandsOff>()
             .init_resource::<wants::Unseen>()
             .init_resource::<wants::StopLines>()
+            .init_resource::<wants::Rehearsal>()
+            .add_message::<wants::WalkOn>()
+            .add_message::<wants::HoldCar>()
             .add_message::<Utter>()
             .add_message::<wants::BrokeRule>()
             .add_message::<Pay>()
@@ -163,21 +169,28 @@ struct CarSeen {
     burns: bool,
 }
 
-/// A criminal the police are after.
+/// Somebody else than the player with whom the police have to do, from the report until it is all over.
 #[derive(Clone, Debug)]
 struct Case {
     who: Entity,
+    deed: Deed,
+    /// An officer saw it done.
+    saw: bool,
     armed: bool,
     at: Vec3,
     seen_at: f64,
     shot_at: f64,
-    /// Since when officers near them tell them to stop, and what they called last.
-    ordered: Option<f64>,
+    /// What officers further off called last.
     told: &'static str,
-    /// They stand still with their hands up.
-    gave_up: bool,
-    /// Who is cuffing them, and since when.
-    cuffs: Option<(Entity, f64)>,
+    /// When to ask traffic again to leave their car where it is.
+    hold_at: f64,
+    /// Since an officer is there: how far it has come.
+    course: Option<course::Course>,
+}
+impl Case {
+    fn new(who: Entity, deed: Deed, saw: bool, at: Vec3, now: f64) -> Case {
+        Case { who, deed, saw, armed: false, at, seen_at: now, shot_at: f64::NEG_INFINITY, told: "", hold_at: 0.0, course: None }
+    }
 }
 /// A call about a criminal.
 #[derive(Clone, Copy, Debug)]
@@ -233,8 +246,6 @@ struct Police {
     honks: know::Honks,
     cases: Vec<Case>,
     tips: Vec<Tip>,
-    /// Criminals in cuffs.
-    jailed: Vec<Entity>,
     /// Whose case is over, and since when: what they did before that is dealt with, whoever still calls about it.
     closed: Vec<(Entity, f64)>,
     /// The suspect stands out of reach, and who climbs up to them.
@@ -273,6 +284,7 @@ struct Police {
     count: u32,
     tactics: tactics::Tactics,
     stops: stops::Stops,
+    rounds: course::Rounds,
 }
 impl Default for Police {
     fn default() -> Police {
@@ -300,7 +312,6 @@ impl Default for Police {
             honks: know::Honks::default(),
             cases: vec![],
             tips: vec![],
-            jailed: vec![],
             closed: vec![],
             perch: perch::Perch::default(),
             climber: None,
@@ -328,6 +339,7 @@ impl Default for Police {
             count: 0,
             tactics: tactics::Tactics::default(),
             stops: stops::Stops::default(),
+            rounds: course::Rounds::default(),
         }
     }
 }
@@ -359,8 +371,11 @@ enum Duty {
     Patrol,
     /// After the player.
     Respond,
-    /// After a criminal.
+    /// After a criminal, or speaks to somebody.
     Case(Entity),
+    /// Comes for somebody in cuffs, and takes them away.
+    Fetch(Entity),
+    Haul(Entity),
     /// Stops the player for how they drove; see `stops`.
     Stop,
     /// Stands across the road.
@@ -497,6 +512,8 @@ struct Out<'w> {
     hurt: MessageWriter<'w, Hurt>,
     fired: MessageWriter<'w, Fired>,
     effect: MessageWriter<'w, Effect>,
+    walk_on: MessageWriter<'w, wants::WalkOn>,
+    hold_car: MessageWriter<'w, wants::HoldCar>,
 }
 impl Out<'_> {
     fn radio(&mut self, text: &str) {
