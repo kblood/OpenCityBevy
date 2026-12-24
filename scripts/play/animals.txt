@@ -31,7 +31,9 @@ animal cat 4
 wait 1
 animal cat
 shot 05-cat
-# A shot in the street: all birds up, strays gone
+# A shot in the street: all birds up, strays gone. Back to the start, as the cat may have been anywhere
+place 261 358 0
+wait 4
 give pistol 12
 animal pigeon 9
 wait 1
