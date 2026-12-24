@@ -1,5 +1,5 @@
-//! Traffic stops: traffic sees how the player drives, the police see whether a patrol was there. And while they have hold of the
-//! player, the rivals of the missions keep off.
+//! Traffic stops: traffic sees how the player drives, the police see whether a patrol was there. And while the player is in
+//! their hands, the rivals of the missions keep off.
 
 use crate::core::Between;
 use bevy::prelude::*;
@@ -12,7 +12,7 @@ use oc_traffic::{plugin::Traffic, wants as traffic};
 pub struct StopsJoin;
 impl Plugin for StopsJoin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (faults, spared, lines, cuffs).in_set(Between::Begin));
+        app.add_systems(Update, (faults, spared, lines, caught).in_set(Between::Begin));
     }
 }
 
@@ -64,9 +64,32 @@ fn spared(
     spared.set_if_neq(police::NoStops(off || occupied.works || siren));
 }
 
-/// Whether an officer has hold of the player. Hands up alone is not enough.
-fn cuffs(held: Option<Res<police::PlayerHeld>>, mut story: ResMut<missions::InCuffs>) {
-    story.set_if_neq(missions::InCuffs(held.is_some_and(|h| h.by.is_some())));
+/// What the player had in their hand while their hands are up, and whether they have drawn something since.
+#[derive(Default)]
+struct HandsUp {
+    weapon: Option<String>,
+    drew: bool,
+}
+
+/// Whether the player has given up or an officer has hold of them. The police end it at once for whoever walks off, aims or fires. A
+/// weapon that is only drawn they let pass; for the rivals of the missions it ends there too.
+fn caught(
+    police: Option<Res<police::PlayerHeld>>,
+    hand: Option<Res<Held>>,
+    mut hands: Local<HandsUp>,
+    mut story: ResMut<missions::Caught>,
+) {
+    let police = police.map_or(police::PlayerHeld::default(), |p| *p);
+    if !police.hands_up {
+        *hands = HandsUp::default();
+    } else if let Some(hand) = hand
+        && hands.weapon.as_ref() != Some(&hand.weapon)
+    {
+        // What they gave up with does not count.
+        hands.drew |= hands.weapon.is_some() && hand.harms();
+        hands.weapon = Some(hand.weapon.clone());
+    }
+    story.set_if_neq(missions::Caught(police.by.is_some() || police.hands_up && !hands.drew));
 }
 
 #[cfg(test)]
@@ -103,17 +126,26 @@ mod tests {
     }
 
     #[test]
-    fn the_missions_know_when_an_officer_has_hold_of_the_player() {
+    fn the_missions_know_when_the_player_gives_up_is_held_and_draws() {
         let mut app = App::new();
-        app.init_resource::<missions::InCuffs>().add_systems(Update, cuffs);
+        app.init_resource::<missions::Caught>().add_systems(Update, caught);
         let officer = app.world_mut().spawn_empty().id();
-        let mut told = |held: police::PlayerHeld| {
-            app.insert_resource(held).update();
-            app.world().resource::<missions::InCuffs>().0
+        let mut told = |by: Option<Entity>, hands_up: bool, weapon: &str| {
+            app.insert_resource(police::PlayerHeld { by, hands_up });
+            app.insert_resource(Held { weapon: weapon.into(), ..Held::default() }).update();
+            app.world().resource::<missions::Caught>().0
         };
-        assert!(!told(police::PlayerHeld { by: None, hands_up: true }));
-        assert!(told(police::PlayerHeld { by: Some(officer), hands_up: false }));
-        assert!(!told(police::PlayerHeld::default()), "they broke free");
+        assert!(!told(None, false, ""));
+        assert!(told(None, true, ""), "hands up");
+        assert!(told(Some(officer), true, "") && told(Some(officer), false, ""), "an officer has hold of them");
+        assert!(!told(None, false, ""), "they broke free, or ran");
+
+        // With a pistol in the hand, and it is put away.
+        assert!(told(None, true, "pistol") && told(None, true, "") && told(None, true, "smoke"));
+        // Drawn again: no pause from the chase, not even when it is gone again, until an officer has hold of them.
+        assert!(!told(None, true, "pistol") && !told(None, true, ""));
+        assert!(told(Some(officer), true, ""));
+        assert!(!told(None, false, "") && told(None, true, ""), "they give up another time");
     }
 
     #[test]

@@ -92,10 +92,10 @@ pub struct RadioNews {
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct Unarmed(pub bool);
 
-/// An officer is putting the handcuffs on the player, or they are on: from the first hold until the player breaks free or is at the
-/// station. **Core writes it** from the police. Who hunts the player by car or boat keeps off meanwhile.
+/// The player stands with their hands up for the police, or an officer has hold of them: until they run, draw, fire or break free, or
+/// are at the station. **Core writes it** from the police. Who hunts the player by car or boat keeps off meanwhile.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct InCuffs(pub bool);
+pub struct Caught(pub bool);
 
 /// Straight to the start of a mission, however late in the story it is: every mission before it counts as finished, with the choices in
 /// `tags` (`dead-air/tess`), nothing after it does, and the player stands at its start. For play scripts, and for whoever wants to look

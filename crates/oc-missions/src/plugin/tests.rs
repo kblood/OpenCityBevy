@@ -1086,7 +1086,7 @@ fn who_hunts_the_player_stops_short_of_the_officers_who_cuff_them() {
         if near {
             assert!(game.until(20.0, |g| off(g) < 25.0), "it does not come: {} m", off(&game));
         }
-        game.app.insert_resource(InCuffs(true));
+        game.app.insert_resource(Caught(true));
         let mut least = f32::MAX;
         for _ in 0..(12.0 / DT) as usize {
             game.wait(DT);
@@ -1096,7 +1096,7 @@ fn who_hunts_the_player_stops_short_of_the_officers_who_cuff_them() {
         assert!((8.0..45.0).contains(&least) && speed < 0.3, "near {near}: {least} m off, {speed} m/s");
 
         // Out of the cuffs, and it is after them again.
-        game.app.insert_resource(InCuffs(false));
+        game.app.insert_resource(Caught(false));
         assert!(game.until(15.0, |g| off(g) < 3.0), "near {near}: it does not go on, {} m off", off(&game));
     }
 }
