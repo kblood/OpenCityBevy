@@ -11,8 +11,13 @@ hour 13
 cash 500
 place 250 260 90
 wait 4
+# With one's own eyes: the player would stand before the people otherwise.
+tap z
+reads 3 WIDE VIEW
+tap z
+reads 3 FIRST PERSON
 case put theft arrest complies 80
-case upto 9
+case upto 7
 case until cuffs 40
 case hurt 0.4
 case until medics 15
@@ -22,12 +27,13 @@ case until treated 92
 case look 2
 shot police-hurt-2-medics
 case until led 45
+case look 1
+case upto 5
 case look 1.5
 shot police-hurt-3-led
-case until loads 60
-case upto 9
-case until rides 20
-case look 2
+case until rides 60
+case upto 4
+case look 1
 shot police-hurt-4-in-the-car
 police 1
 state

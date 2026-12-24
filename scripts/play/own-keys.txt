@@ -1,0 +1,61 @@
+# One press of E for each line, first part: the parcel for a street group, and stolen goods with the fuse box. 2 minutes.
+# Every key is pressed once. The step after it fails when nothing came of it.
+#   node scripts/smoke.mjs --play scripts/play/own-keys.txt --limit 240 --out test-results/own-keys
+wait 2
+tap backspace 3
+title off
+weather clear
+guard
+unseen
+cash 500
+hour 13
+# The first work of the game is a parcel, as long as it is asked for at once: so this comes first.
+place 585.7 379.5 180
+wait 2
+turn 0
+wait 0.5
+walk 586.6 387.5 12
+reads 4 ask for work
+tap e
+reads 3 corner   +$
+until goal 3
+blip hideouts/job 1
+wait 1
+reads 4 leave the parcel
+shot own-keys-parcel
+tap e
+reads 3 job done   +$
+state
+# The show home. Its fuse box is outside, by the east wall, and is of use once the guards are there: they come a little later.
+put 77.4 0.3 -427 180
+reads 20 lights off
+put 74.5 0.3 -426.7 90
+reads 4 carry the designer lamps
+tap e
+reads 3 sell it at
+# With the box in the arms. Once the lights are off, their line gives way to that of the box.
+put 77.4 0.3 -427 180
+reads 4 lights off
+shot own-keys-fuse
+tap e
+reads 3 put it down
+shot own-keys-lights-off
+# Down and up again, far from the guards.
+stars 0
+place 60 17 270
+wait 1
+reads 3 put it down
+tap e
+reads 3 carry the designer lamps
+shot own-keys-box
+tap e
+reads 3 put it down
+# The buyer.
+stars 0
+place 67.97 136.6 0
+state
+reads 5 sell the goods
+shot own-keys-buyer
+tap e
+reads 3 sold   +$700
+state

@@ -716,6 +716,27 @@ fn a_medic_patches_the_player_up_for_money() {
 }
 
 #[test]
+fn a_medic_takes_no_money_for_a_press_that_was_for_something_else() {
+    for (line, paid) in [("E  START THE LONG WAY HOME", 0), ("E  GET PATCHED UP  $80", -80)] {
+        let mut g = Game::new();
+        g.app.world_mut().get_mut::<Health>(g.me).unwrap().now = 40.0;
+        g.app.world_mut().get_mut::<Body>(g.me).unwrap().at = Vec3::new(25.0, 0.0, 60.0);
+        g.app.world_mut().resource_mut::<View>().eye = Vec3::new(25.0, 2.0, 62.0);
+        g.run(1.5);
+        let world = g.app.world_mut();
+        let medic = world.query_filtered::<&Body, With<crew::AtTheDoor>>().single(world).unwrap().at;
+        g.app.world_mut().get_mut::<Body>(g.me).unwrap().at = medic + Vec3::Z * 1.5;
+        let read = move |mut p: ResMut<Prompt>| p.was = Some([line.into(), String::new()]);
+        g.app.add_systems(Update, read.after(Phase::Input).before(Phase::Think));
+        g.app.world_mut().resource_mut::<Pressed>().just = vec![Action::Interact];
+        g.run(0.3);
+        assert_eq!(g.paid, paid, "{line}");
+        let left = g.app.world().resource::<Pressed>().now(Action::Interact);
+        assert_eq!(left, paid == 0, "whoever is paid has used the press up");
+    }
+}
+
+#[test]
 fn there_are_never_more_than_one_of_each() {
     let mut g = Game::new();
     for i in 0..6 {

@@ -54,6 +54,6 @@ the side of a street. Every stage has a time limit
 
 ## Looking at it
 
-`scripts/play/police-fine.txt`, `police-traffic-stop.txt`, `police-mugger.txt`, `police-car-thief.txt`, `police-hurt.txt` and
-`police-badly-hurt.txt` play it with pictures. Their step
+`scripts/play/police-warning.txt`, `police-fine.txt`, `police-traffic-stop.txt`, `police-mugger.txt`, `police-car-thief.txt`,
+`police-hurt.txt` and `police-badly-hurt.txt` play it with pictures. Their step
 `case` sets the outcome through `oc_police::wants::Rehearsal`; the game itself never does.

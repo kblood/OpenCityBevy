@@ -168,9 +168,9 @@ pub struct Cases(pub Vec<InHand>);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InHand {
     pub who: Entity,
-    pub deed: Deed,
     /// The officer who talks to them.
     pub by: Entity,
+    pub deed: Deed,
     pub stage: Stage,
 }
 

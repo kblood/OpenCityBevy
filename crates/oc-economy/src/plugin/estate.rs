@@ -181,8 +181,8 @@ pub(super) fn doors(
         };
         (Counter::Home(i), h.name, text)
     };
-    prompt.offer(counter::RANK, text);
-    if pressed.now(Action::Interact) {
+    prompt.offer(counter::RANK, text.as_str());
+    if pressed.takes(Action::Interact, &prompt, &text) {
         let dialog = Dialog::new(title, door_rows(what, &holdings.0, end.0));
         desk.show(what, dialog, &mut menu, &mut pressed);
     }

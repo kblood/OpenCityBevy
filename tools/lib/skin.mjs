@@ -90,5 +90,15 @@ export class Skin {
     return out;
   }
 }
+/** The view at an end shows its lamps, its bumper and its plate. A wall that looks the same way but is this far inside of the end, metres,
+ *  as behind a cab, has none of them. */
+const INSIDE = 0.9;
+/** The plain colour of such a wall: what the vehicle has as `inner[view]`, or its paint. Null for all other faces, and for what is above
+ *  `pane[view]`: there the cab has a window. `ends` are those of the body, if something hangs on it that makes the vehicle longer. */
+export function innerWall({ z, ends = z, inner, pane }, view, points) {
+  const at = points.reduce((sum, p) => sum + p[2], 0) / points.length, deep = { front: ends[1] - at, back: at - ends[0] }[view] ?? 0;
+  return deep > INSIDE && !points.every(p => p[1] > (pane?.[view] ?? Infinity)) ? inner?.[view] ?? 'paint' : null;
+}
+
 /** The code in an alpha, without what it says about the edge. */
 export const code = a => (a >= 248 ? 255 : a & 248);

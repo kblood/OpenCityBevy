@@ -202,7 +202,6 @@ pub(super) fn tickets(
     {
         let gap = gap(body, me.at);
         if on_stage && gap < STEP + 1.0 {
-            // Close to the hull the water answers E itself, with the first free seat. Ask for the same one: two would both be given.
             let text = if wanted.stars == 0 {
                 format!("E  FERRY TO {to} - ${FARE} · F  TAKE THE BOAT")
             } else {
@@ -210,7 +209,6 @@ pub(super) fn tickets(
             };
             if press(&mut prompt, 24, text, tap)
                 && wanted.stars == 0
-                && gap > STEP - 0.5
                 && let Some(seat) = (1..vehicle.seats.len()).find(|s| vehicle.seats[*s].is_none())
             {
                 out.get_in.write(GetIn { who: me.who, car: boat.car, seat: seat as u8, force: false });

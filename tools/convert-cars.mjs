@@ -4,7 +4,8 @@
 //
 //   node tools/convert-cars.mjs [--preview <dir>] [<id>...]
 //
-// How: the hull is a loft. Cross sections are taken where the roof line bends and round the wheel arches; each section's points
+// How: the hull is a loft; only the box truck has shapes of its own (lib/lorry.mjs). Cross sections are taken where the roof line bends
+// and round the wheel arches; each section's points
 // are ray casts from outside onto the original model. The last two sections at a rounded end are bent: their points lie on the surface
 // one sees from ahead (or from behind), so that the corners are as round as the original's. The skin is one small image with a view from the side, from above, from the
 // front and from the back. Each piece of the hull has its place in the view it looks at most, and every texel there has the colour of
@@ -16,6 +17,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CLASS, drawView, finish } from './lib/car-picture.mjs';
 import { readGlb } from './lib/glb.mjs';
+import { drawLorry, lorry, PLAIN } from './lib/lorry.mjs';
 import { patches, simplify } from './lib/outline.mjs';
 import { plateHeight } from './lib/plate.mjs';
 import { encodePng } from './lib/png.mjs';
@@ -113,9 +115,9 @@ function surface(triangles, dir, half, height) {
 const box = points => [0, 1].map(top => [0, 1, 2].map(k => points.reduce((v, p) => (top ? Math.max(v, p[k]) : Math.min(v, p[k])), top ? -Infinity : Infinity)));
 
 /** Finds what of `triangles` lies straight under a spot `p` of the hull with the normal `n`: `near` it, and what stands out by more than a
- *  hand (`far`), such as a mirror. With `first` it is simply what one sees first from there. */
-function finder(triangles, z0, z1, first) {
-  const [OUT, IN] = first ? [2, 1.2] : [0.3, 0.35];
+ *  hand (`far`), such as a mirror. */
+function finder(triangles, z0, z1) {
+  const [OUT, IN] = [0.3, 0.35];
   const BIN = 0.04, bins = Array.from({ length: Math.ceil((z1 - z0) / BIN) + 1 }, () => []);
   const bin = z => Math.min(bins.length - 1, Math.max(0, Math.floor((z - z0) / BIN)));
   for (const t of triangles) { const [low, high] = box(t.p); for (let b = bin(low[2]); b <= bin(high[2]); b++) bins[b].push({ t, low, high }); }
@@ -126,32 +128,21 @@ function finder(triangles, z0, z1, first) {
       if (l[0] > high[0] || h[0] < low[0] || l[1] > high[1] || h[1] < low[1] || l[2] > high[2] || h[2] < low[2]) continue;
       const d = cast([t], from, dir);
       if (d > OUT + IN) continue;
-      if (first || d > OUT - 0.1) { if (d < nearest) { nearest = d; near = t; } } else if (d > farthest) { farthest = d; far = t; }
+      if (d > OUT - 0.1) { if (d < nearest) { nearest = d; near = t; } } else if (d > farthest) { farthest = d; far = t; }
     }
     return { near, far };
   };
 }
 
-function convert(id, source, data) {
-  const { triangles: all, nodes } = readGlb(source);
-  const isWheel = path => /\/(Wheel|Steer|Tire)_/.test(path);
-  const body = all.filter(t => !isWheel(t.path) && !/cargo_volume/i.test(t.material) && !/CargoVolume/.test(t.path));
-  for (const t of body) { t.e1 = sub(t.p[1], t.p[0]); t.e2 = sub(t.p[2], t.p[0]); t.cls = classOf(t.material, t.path); }
-  // The hull is cast without the mirrors: they are thin and would dent it.
-  const shell = body.filter(t => !/Mirror/i.test(t.path + t.material));
-  const range = axis => shell.reduce(([lo, hi], t) => [Math.min(lo, ...t.p.map(p => p[axis])), Math.max(hi, ...t.p.map(p => p[axis]))], [Infinity, -Infinity]);
-  const [xl, xh] = range(0), [yl, yh] = range(1), [zl, zh] = range(2);
-  const half = Math.max(-xl, xh), belly = Math.max(yl, 0.16);
-  const wheels = ['FL', 'FR', 'RL', 'RR'].map(k => nodes.get(`Steer_${k}`));
-  const radius = data.wheelRadiusM, front = (wheels[0][2] + wheels[1][2]) / 2, rear = (wheels[2][2] + wheels[3][2]) / 2, axle = wheels[0][1];
-
+/** The hull of a car, as faces { p, n, c, view }: its corners, its normal, the same as long as twice its area, and the view its colours come from.
+ *  One without a view is dark, or a part of the side if it is a `lip`. */
+function loft({ shell, half, belly, yh, zl, zh, wheels, radius, front, rear, axle, round }) {
   // ---- sections
-  const boxy = /_box$/.test(id);
   const topAt = z => { let y = 0; for (const x of [0, 0.25]) { const d = cast(shell, [x + 0.013, 10, z], [0, -1, 0]); if (d < 10) y = Math.max(y, 10 - d); } return y; };
   const roof = [];
   for (let i = 0; i <= 60; i++) { const z = lerp(zl + 0.03, zh - 0.03, i / 60), y = topAt(z); if (y > 0) roof.push([z, y]); }
   // The opening over a wheel has six corners: at the foot, at the knee (a point of the outer section that leans in) and on top.
-  const arch = radius * 1.17, KNEE = [radius * 0.98, axle + radius * 0.62], round = ROUND[id] ?? [];
+  const arch = radius * 1.17, KNEE = [radius * 0.98, axle + radius * 0.62];
   const fixed = [front, rear].flatMap(z => [z - arch, z - radius * 0.5, z + radius * 0.5, z + arch]);
   let stations = [zl + 0.02, zl + 0.16, zh - 0.16, zh - 0.02, ...fixed].filter(z => z >= zl + 0.02 && z <= zh - 0.02);
   for (const [z] of simplify(roof, 0.035)) if (stations.every(s => Math.abs(s - z) > 0.13)) stations.push(z);
@@ -185,11 +176,11 @@ function convert(id, source, data) {
     const near = [rings[i - 1], rings[i + 1]].filter(Boolean);
     for (let k = 0; k < 4; k++) { const typical = Math.max(...near.map(n => n.ring[k][0])); if (r.ring[k][0] < typical * 0.9) r.ring[k][0] = Math.min(widest, typical) * 0.985; }
     const wheelZone = [front, rear].some(c => Math.abs(r.z - c) < arch * 1.05);
-    const cover = inArch(r.z) || boxy ? widest * 0.965 : Math.abs(wheels[0][0]) + Math.min(0.19, Math.max(0.105, radius * 0.5 - 0.1)) + 0.01;
+    const cover = inArch(r.z) ? widest * 0.965 : Math.abs(wheels[0][0]) + Math.min(0.19, Math.max(0.105, radius * 0.5 - 0.1)) + 0.01;
     if (wheelZone) { for (let k = 0; k < 3; k++) r.ring[k][0] = Math.max(r.ring[k][0], cover); r.ring[0][1] = r.ring[1][1] > belly ? belly : r.ring[0][1]; }
     r.over = inArch(r.z);
     // The lower edge is where the side ends: between the wheels a level sill, before and behind them the foot of a bumper.
-    if (!r.over && !boxy) {
+    if (!r.over) {
       const off = [front, rear].find(c => Math.abs(Math.abs(r.z - c) - arch) < 1e-6), z = off === undefined ? r.z : r.z + Math.sign(r.z - off) * 0.05;
       for (let y = belly + 0.01; y < 0.45; y += 0.01) { const x = reach(y, z, [1, 0]); if (x > widest * 0.82 && x < widest * 1.05) { r.ring[0] = [Math.max(r.ring[0][0], x), y]; break; } }
       if (r.ring[1][1] < r.ring[0][1] + 0.1) r.ring[1] = [r.ring[1][0], r.ring[0][1] + 0.1];
@@ -331,24 +322,17 @@ function convert(id, source, data) {
     f.view = looks[f.on.view](own.n) < (f.on.end ? 0.3 : 0.45) ? best(own, f.on.end && ['side', f.on.end]) : f.on.view;
     if (f.view === 'top' && cast(roofs, [middle[0], middle[1] + 0.02, middle[2]], [0, 1, 0]) < Infinity) f.view = best(own, ['side', 'front', 'back']);
   }
-  const flipU = z => (z - zl) / (zh - zl);
-  const views = {
-    side: p => [flipU(p[2]), 1 - (p[1] - yl) / (yh - yl), -p[0]],
-    top: p => [flipU(p[2]), 0.5 + p[0] / (2 * half), -p[1]],
-    front: p => [0.5 + p[0] / (2 * half), 1 - (p[1] - yl) / (yh - yl), -p[2]],
-    back: p => [0.5 + p[0] / (2 * half), 1 - (p[1] - yl) / (yh - yl), p[2]],
-  };
+  return faces;
+}
 
-  // ---- skin: every texel is a spot on the hull, and has the colour of the original straight under it. Seen from the side or from above
-  // only, a slope would be a smear of what little shows of it.
-  // A lorry is a box on a frame. Its hull is dented between the two, but its walls are flat: it is looked at squarely.
-  const AXES = { side: [1, 0, 0], top: [0, 1, 0], front: [0, 0, 1], back: [0, 0, -1] };
+/** The skin: every texel is a spot on the hull, and has the colour of the original straight under it. Seen from the side or from above
+ *  only, a slope would be a smear of what little shows of it. */
+function fromRays(skin, faces, views, shell, zl, zh) {
   const spot = p => p.map(v => Math.round(v * 500)).join();
   const normals = new Map();
   for (const f of faces) if (f.on) for (const p of f.p) normals.set(spot(p), (normals.get(spot(p)) ?? [0, 0, 0]).map((v, k) => v + f.c[k]));
   // The lining of the cabin comes through the roof where the original was made coarser: it is not seen from outside.
-  const under = finder(shell.filter(t => !/^(Interior|Headliner|Carpet|Seat|Leather)/.test(t.material)), zl, zh, boxy);
-  const skin = new Skin();
+  const under = finder(shell.filter(t => !/^(Interior|Headliner|Carpet|Seat|Leather)/.test(t.material)), zl, zh);
   for (const [name, view] of Object.entries(views)) {
     const [, , rw, rh] = REGION[name], w = rw * SS, h = rh * SS, hit = new Array(w * h).fill(null);
     // Both sides have one picture, the left one's.
@@ -357,7 +341,7 @@ function convert(id, source, data) {
     raster(mine, w, h, p => { const [u, v, d] = view(p); return [u * w, v * h, d]; }, (i, f, u, v) => { hit[i] = [f, u, v]; });
     for (let i = 0; i < hit.length; i++) if (hit[i]) {
       const [f, u, v] = hit[i], mix = list => [0, 1, 2].map(k => u * list[0][k] + v * list[1][k] + (1 - u - v) * list[2][k]);
-      hit[i] = under(mix(f.p), boxy ? AXES[name] : unit(mix(f.corners)));
+      hit[i] = under(mix(f.p), unit(mix(f.corners)));
     }
     // What stands out is a mirror when it is small. When it is large, the hull is dented there and it is the wall.
     const out = Array.from({ length: rw * rh }, (_, i) => {
@@ -373,17 +357,43 @@ function convert(id, source, data) {
       const { near, far } = hit[i];
       hit[i] = (wall.has(Math.floor(i / w / SS) * rw + Math.floor(i % w / SS)) ? far ?? near : near ?? far) ?? open;
     }
-    drawView(skin, name, hit, w, h, SS, boxy);
+    drawView(skin, name, hit, w, h, SS);
   }
+}
+
+function convert(id, source, data) {
+  const { triangles: all, nodes } = readGlb(source);
+  const isWheel = path => /\/(Wheel|Steer|Tire)_/.test(path);
+  const body = all.filter(t => !isWheel(t.path) && !/cargo_volume/i.test(t.material) && !/CargoVolume/.test(t.path));
+  for (const t of body) { t.e1 = sub(t.p[1], t.p[0]); t.e2 = sub(t.p[2], t.p[0]); t.cls = classOf(t.material, t.path); }
+  // The hull is cast without the mirrors: they are thin and would dent it.
+  const shell = body.filter(t => !/Mirror/i.test(t.path + t.material));
+  const range = axis => shell.reduce(([lo, hi], t) => [Math.min(lo, ...t.p.map(p => p[axis])), Math.max(hi, ...t.p.map(p => p[axis]))], [Infinity, -Infinity]);
+  const [xl, xh] = range(0), [yl, yh] = range(1), [zl, zh] = range(2);
+  const half = Math.max(-xl, xh), belly = Math.max(yl, 0.16);
+  const wheels = ['FL', 'FR', 'RL', 'RR'].map(k => nodes.get(`Steer_${k}`));
+  const radius = data.wheelRadiusM, front = (wheels[0][2] + wheels[1][2]) / 2, rear = (wheels[2][2] + wheels[3][2]) / 2, axle = wheels[0][1];
+
+  // A lorry is a box on a frame, and has a hull of its own.
+  const boxy = /_box$/.test(id), faces = boxy ? lorry({ wheels, radius }) : loft({ shell, half, belly, yh, zl, zh, wheels, radius, front, rear, axle, round: ROUND[id] ?? [] });
+  const flipU = z => (z - zl) / (zh - zl);
+  const views = {
+    side: p => [flipU(p[2]), 1 - (p[1] - yl) / (yh - yl), -p[0]],
+    top: p => [flipU(p[2]), 0.5 + p[0] / (2 * half), -p[1]],
+    front: p => [0.5 + p[0] / (2 * half), 1 - (p[1] - yl) / (yh - yl), -p[2]],
+    back: p => [0.5 + p[0] / (2 * half), 1 - (p[1] - yl) / (yh - yl), p[2]],
+  };
+
+  const skin = new Skin();
+  if (boxy) drawLorry(skin); else fromRays(skin, faces, views, shell, zl, zh);
   finish(skin, id);
   // One solid trim texel block for the parts without a view (in the bottom row of the back view, under the bumper).
-  const TRIM = [SIZE - 2, SIZE - 2];
-  skin.block(SIZE - 4, SIZE - 4, 4, 4, CLASS.trim);
+  for (const name of boxy ? Object.keys(PLAIN) : ['trim']) skin.block(...PLAIN[name], 4, 4, CLASS[name]);
   const uvOf = name => {
     const [rx, ry, rw, rh] = REGION[name], clamp = (v, hi) => Math.min(hi - 0.5, Math.max(0.5, v));
     return q => { const [u, v] = views[name](q); return [(rx + clamp(u * rw, rw)) / SIZE, (ry + clamp(v * rh, rh)) / SIZE]; };
   };
-  const mesh = faces.map(f => { const view = f.view ?? (f.lip ? 'side' : null), uv = view ? uvOf(view) : () => TRIM.map(v => v / SIZE); return f.p.map(p => [...p, ...f.n, ...uv(p)].map(v => +v.toFixed(4))); });
+  const mesh = faces.map(f => { const view = f.view ?? (f.lip ? 'side' : null), uv = view ? uvOf(view) : () => PLAIN[f.solid ?? 'trim'].map(v => (v + 2) / SIZE); return f.p.map(p => [...p, ...f.n, ...uv(p)].map(v => +v.toFixed(4))); });
 
   const pixels = skin.encode();
   const out = {

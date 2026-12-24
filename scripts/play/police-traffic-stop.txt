@@ -1,6 +1,7 @@
 # A patrol stops a driver of the traffic who is not the player: talk at the window, a fine, and they drive on.
 # Look at: 1 the patrol car behind the other one, one officer at the window; 2 the pad; 3 the car is off again.
-#   node scripts/smoke.mjs --play scripts/play/police-traffic-stop.txt --limit 300 --out test-results/police-traffic-stop
+# A patrol car has to come up behind somebody on a free piece of road first, which can take a while.
+#   node scripts/smoke.mjs --play scripts/play/police-traffic-stop.txt --limit 420 --out test-results/police-traffic-stop
 title off
 wait 2
 tap backspace 3
@@ -10,10 +11,15 @@ hour 11
 cash 500
 place 250 260 90
 wait 4
-case put driving fine complies 125
-case upto 8
+# With one's own eyes: the player would stand before the people otherwise.
+tap z
+reads 3 WIDE VIEW
+tap z
+reads 3 FIRST PERSON
+case put driving fine complies 260
+case upto 7
 case until talk 40
-case look 0.8
+case look 1
 shot police-traffic-stop-1-window
 case until write 20
 case look 2

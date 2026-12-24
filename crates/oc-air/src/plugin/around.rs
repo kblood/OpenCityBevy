@@ -99,7 +99,7 @@ pub(super) struct Ask<'w> {
 
 /// Doors, locks and stairs.
 pub(super) fn prompts(
-    (clock, pressed, hangar): (Res<Clock>, Res<Pressed>, Res<Hangar>),
+    (clock, mut pressed, hangar): (Res<Clock>, ResMut<Pressed>, Res<Hangar>),
     mut field: ResMut<Field>,
     mut prompt: ResMut<Prompt>,
     me: Me,
@@ -138,10 +138,12 @@ pub(super) fn prompts(
     let near = |a: &Aircraft| a.craft.speed() < 2.0 && a.craft.soaked == 0.0 && at_door(&a.craft, hangar.spec(a.kind), body.at, 2.0);
     if let Some((car, mut a, vehicle)) = crafts.iter_mut().find(|c| c.2.shape > 0.0 && near(&c.1)) {
         let name = hangar.spec(a.kind).name.to_uppercase();
+        // F works also where another line hides this one, but not where it stood for a car or a boat.
+        let ours = |prompt: &Prompt| prompt.read_f().is_none_or(|f| f.ends_with(&name));
         // The story brings the key.
         if a.locked && vehicle.keeper != Keeper::Story {
             prompt.offer(RANK, format!("HOLD F  BREAK THE LOCK OF THE {name}"));
-            if !pressed.is(Action::EnterCar) {
+            if !pressed.is(Action::EnterCar) || !ours(&prompt) {
                 return;
             }
             field.pry = worked + clock.dt;
@@ -157,9 +159,10 @@ pub(super) fn prompts(
         } else {
             let own = matches!(vehicle.keeper, Keeper::Nobody | Keeper::Player | Keeper::Story);
             prompt.offer(RANK, format!("F  {} THE {name}", if own { "FLY" } else { "STEAL" }));
-            if !pressed.now(Action::EnterCar) {
+            if !pressed.now(Action::EnterCar) || !ours(&prompt) {
                 return;
             }
+            pressed.just.retain(|a| *a != Action::EnterCar);
         }
         ask.get_in.write(GetIn { who, car, seat: 0, force: true });
         return;
@@ -168,7 +171,7 @@ pub(super) fn prompts(
         let ends = [(s.foot, s.head, s.head_yaw, "E  UP TO THE HELIPAD"), (s.head, s.foot, s.foot_yaw, "E  DOWN TO THE STREET")];
         if let Some((_, at, yaw, text)) = ends.into_iter().find(|e| e.0.distance(body.at) < 1.6) {
             prompt.offer(12, text);
-            if pressed.now(Action::Interact) {
+            if pressed.takes(Action::Interact, &prompt, text) {
                 ask.teleport.write(Teleport { who, at, yaw });
                 ask.sound.write(PlaySound { name: "door".into(), at: Some(at), volume: 0.7, pitch: 0.9 });
             }

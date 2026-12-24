@@ -107,7 +107,7 @@ fn serve(
         }
         let Some(machine) = places::near(here, REACH) else { return };
         desk.prompt.offer(RANK, LINE);
-        if desk.prompt.text == LINE && desk.pressed.now(Action::Interact) {
+        if desk.pressed.takes(Action::Interact, &desk.prompt, LINE) {
             cash.open = Some((machine, 0));
             desk.pressed.focus = Focus::Menu;
             desk.pressed.just.clear();

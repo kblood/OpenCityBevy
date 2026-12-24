@@ -543,6 +543,26 @@ fn a_tired_officer_who_is_alone_takes_money_or_does_not() {
 }
 
 #[test]
+fn nobody_pays_an_officer_without_having_read_the_price() {
+    for shown in [false, true] {
+        let mut g = Game::hunt(1);
+        g.app.insert_resource(Wallet { cash: 1000 });
+        g.officer(Vec3::new(0.0, 0.0, -87.0), PI);
+        let price = deals::price(1);
+        let offers = |g: &mut Game| (0..40).map(|_| (g.run(0.051), g.offered()).1).find(|text| text.contains("OFFER $"));
+        let own = offers(&mut g).expect("tired at noon");
+        g.police().dice = Dice((0..200).find(|s| deals::takes(Dice(*s).unit())).unwrap());
+        let line = if shown { own } else { "E  TALK TO PELL".to_string() };
+        let read = move |mut p: ResMut<Prompt>| p.was = Some([line.clone(), String::new()]);
+        g.app.add_systems(Update, read.after(Phase::Input).before(Phase::Think));
+        g.app.world_mut().resource_mut::<Pressed>().just = vec![Action::Reload];
+        g.run(0.051);
+        let paid: Vec<i64> = g.app.world_mut().resource_mut::<Messages<Pay>>().drain().map(|p| p.amount).collect();
+        assert_eq!(paid, if shown { vec![-price] } else { vec![] });
+    }
+}
+
+#[test]
 fn giving_up_counts_unless_the_police_were_attacked() {
     for (hands_up, hostile, mild) in [(true, false, true), (false, false, false), (true, true, false)] {
         let mut g = Game::hunt(1);

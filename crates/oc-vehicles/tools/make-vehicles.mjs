@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { between } from '../../../tools/lib/arch.mjs';
 import { plateHeight } from '../../../tools/lib/plate.mjs';
 import { encodePng } from '../../../tools/lib/png.mjs';
-import { code, REGION, SIZE, Skin } from '../../../tools/lib/skin.mjs';
+import { code, innerWall, REGION, SIZE, Skin } from '../../../tools/lib/skin.mjs';
 import { makeBicycles } from './bicycles.mjs';
 import { moreBikes, moreCars } from './more-vehicles.mjs';
 
@@ -32,13 +32,13 @@ const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const unit = a => mul(a, 1 / (Math.hypot(...a) || 1));
 const round = v => +v.toFixed(4);
 
-/** Triangles with one colour function per face: `uv(normal)` returns a function from a point to skin coordinates. */
+/** Triangles with one colour function per face: `uv(normal, swatch, points)` returns a function from a point to skin coordinates. */
 class Mesh {
   constructor(uv) { this.uv = uv; this.triangles = []; }
   face(points, swatch) {
     const c = cross(sub(points[1], points[0]), sub(points[2], points[0]));
     if (Math.hypot(...c) < 1e-6) return;
-    const n = unit(c), uv = this.uv(n, swatch);
+    const n = unit(c), uv = this.uv(n, swatch, points);
     this.triangles.push(points.map(p => [...p, ...n, ...uv(p)].map(round)));
   }
   quad(a, b, c, d, swatch) { this.face([a, b, c], swatch); this.face([a, c, d], swatch); }
@@ -94,10 +94,10 @@ function skinOf(car) {
   const views = {
     side: p => toView.side(p[2], p[1]), top: p => toView.top(p[2], p[0]), front: p => toView.front(p[0], p[1]), back: p => toView.back(p[0], p[1]),
   };
-  const uv = (n, swatch) => {
-    const at = swatch ?? (n[1] < -0.75 ? 'trim' : null);
-    if (at) { const k = at === 'extra' ? 15 : SWATCH.indexOf(at); if (k < 0) throw new Error(at); return () => [(66 + k * 4) / SIZE, 126 / SIZE]; }
+  const uv = (n, swatch, points) => {
     const name = Math.abs(n[0]) > 0.62 ? 'side' : n[1] > 0.42 ? 'top' : n[2] > 0 ? 'front' : 'back';
+    const at = swatch ?? (n[1] < -0.75 ? 'trim' : innerWall(car, name, points));
+    if (at) { const k = at === 'extra' ? 15 : SWATCH.indexOf(at); if (k < 0) throw new Error(at); return () => [(66 + k * 4) / SIZE, 126 / SIZE]; }
     const [rx, ry, rw, rh] = REGION[name], hi = name === 'back' ? rh - 4 : rh, clamp = (v, m) => Math.min(m - 0.5, Math.max(0.5, v));
     return p => { const [u, v] = views[name](p); return [(rx + clamp(u * rw, rw)) / SIZE, (ry + clamp(v * rh, hi)) / SIZE]; };
   };
@@ -222,7 +222,7 @@ const CARS = [
     extra(mesh) { mesh.box([-0.3, 1.45, -0.18], [0.3, 1.48, 0.06], 'black'); mesh.box([-0.27, 1.48, -0.15], [0.27, 1.62, 0.03], 'white', ['-y']); },
   }),
   {
-    id: 'ambulance_van', name: 'Ambulance', size: [2.2, 2.95, 6.3], z: [-3.35, 2.95], belly: 0.28, wheelRadius: 0.39, track: 1.78, axles: [1.95, -1.85], base: 'white',
+    id: 'ambulance_van', name: 'Ambulance', size: [2.2, 2.95, 6.3], z: [-3.35, 2.95], belly: 0.28, wheelRadius: 0.39, track: 1.78, axles: [1.95, -1.85], inner: { front: 'white', back: 'white' }, base: 'white',
     tuning: { massKg: 3900, wheelbaseM: 3.8, trackM: 1.78, centerM: [0, 0.92, 0.05], grip: 0.86, corneringStiffnessN: 76000, brakeN: 10500, handbrakeN: 9500, handbrakeGrip: 0.56, maxSteerRad: 0.6,
       drag: 1.5, rollingN: 70, rearDrive: 1, finalDrive: 3.7, reverseRatio: 4.2, efficiency: 0.86, reverseLimitMps: 8, ratios: [4.7, 2.7, 1.75, 1.25, 0.95, 0.74],
       torqueCurve: [[700, 260], [1500, 520], [2600, 540], [3600, 460], [4400, 0]], launchRpm: 1500, shiftUpRpm: 3900, shiftDownRpm: 1700 },
@@ -252,7 +252,7 @@ const CARS = [
     },
   },
   {
-    id: 'fire_engine', name: 'Fire Engine', size: [2.5, 3.2, 8.4], z: [-4.35, 4.05], belly: 0.34, wheelRadius: 0.5, track: 2.0, axles: [2.55, -1.95], base: 'red',
+    id: 'fire_engine', name: 'Fire Engine', size: [2.5, 3.2, 8.4], z: [-4.35, 4.05], belly: 0.34, wheelRadius: 0.5, track: 2.0, axles: [2.55, -1.95], inner: { front: 'red', back: 'red' }, base: 'red',
     tuning: { massKg: 11800, wheelbaseM: 4.5, trackM: 2.0, centerM: [0, 1.25, 0.1], grip: 0.8, corneringStiffnessN: 215000, brakeN: 27000, handbrakeN: 26000, handbrakeGrip: 0.56, maxSteerRad: 0.66,
       drag: 3.6, rollingN: 200, rearDrive: 1, finalDrive: 4.0, reverseRatio: 5.6, efficiency: 0.86, reverseLimitMps: 6, ratios: [6.6, 4.1, 2.7, 1.85, 1.35, 1],
       torqueCurve: [[650, 700], [1100, 1350], [1700, 1400], [2300, 1150], [2600, 0]], launchRpm: 1100, shiftUpRpm: 2300, shiftDownRpm: 1150 },
@@ -285,7 +285,7 @@ const CARS = [
     },
   },
   {
-    id: 'dray_box', name: 'Dray Box Truck', size: [2.36, 3.1, 6.7], z: [-3.75, 2.95], belly: 0.32, wheelRadius: 0.42, track: 1.86, axles: [1.95, -2.0], base: 'white',
+    id: 'dray_box', name: 'Dray Box Truck', size: [2.36, 3.1, 6.7], z: [-3.75, 2.95], belly: 0.32, wheelRadius: 0.42, track: 1.86, axles: [1.95, -2.0], inner: { front: 'white' }, base: 'white',
     tuning: { massKg: 4600, wheelbaseM: 3.95, trackM: 1.86, centerM: [0, 1.05, 0.1], grip: 0.8, corneringStiffnessN: 92000, brakeN: 10800, handbrakeN: 11500, handbrakeGrip: 0.56, maxSteerRad: 0.66,
       drag: 2.7, rollingN: 95, rearDrive: 1, finalDrive: 4.1, reverseRatio: 5.2, efficiency: 0.86, reverseLimitMps: 6, ratios: [5.8, 3.4, 2.15, 1.5, 1.12, 0.88],
       torqueCurve: [[650, 260], [1300, 500], [2000, 510], [2800, 420], [3300, 0]], launchRpm: 1200, shiftUpRpm: 2900, shiftDownRpm: 1300 },
@@ -307,12 +307,13 @@ const CARS = [
       for (const z of [1.16]) d.rect('side', z - 0.025, 0.6, z + 0.025, 2.2, shade(C.paint, 0.55)); d.rect('side', 1.26, 1.24, 1.46, 1.29, 'trim');
       d.rect('side', 2.72, 0.82, 9, 0.99, 'head'); d.fill('top', [[2.58, -0.9], [1.94, -0.86], [1.94, 0.86], [2.58, 0.9]], 'glass');
       d.fill('front', [[-0.9, 1.48], [-0.86, 2.2], [0.86, 2.2], [0.9, 1.48]], 'glass');
-      d.rect('back', -1.1, 1.0, 1.1, 3.0, 'metal'); for (let y = 1.15; y < 3; y += 0.3) d.rect('back', -1.1, y, 1.1, y + 0.07, 'grey');
-      ends(d, g, { headY: 0.9, tailY: 0.66, x0: 0.62, x1: 0.94, bumper: 0.2 }); d.rect('back', -0.26, 0.5, 0.26, 0.6, 'plate');
+      // The box ends above the frame: lamps and plate are on its sill, under the shutter.
+      d.rect('back', -1.1, 1.14, 1.1, 3.0, 'metal'); for (let y = 1.3; y < 3; y += 0.3) d.rect('back', -1.1, y, 1.1, y + 0.07, 'grey');
+      ends(d, g, { headY: 0.9, tailY: 0.99, x0: 0.72, x1: 1.06, bumper: 0.2 }); d.rect('back', -0.26, 0.88, 0.26, 1.03, 'plate');
     },
   },
   {
-    id: 'tow_truck', name: 'Tow Truck', size: [2.36, 2.7, 6.7], z: [-3.75, 2.95], belly: 0.32, wheelRadius: 0.42, track: 1.86, axles: [1.95, -2.0], base: 'yellow',
+    id: 'tow_truck', name: 'Tow Truck', size: [2.36, 2.7, 6.7], z: [-3.75, 2.95], belly: 0.32, wheelRadius: 0.42, track: 1.86, axles: [1.95, -2.0], inner: { front: 'yellow' }, pane: { back: 1.35 }, base: 'yellow',
     tuning: { massKg: 5200, wheelbaseM: 3.95, trackM: 1.86, centerM: [0, 0.95, 0.05], grip: 0.82, corneringStiffnessN: 100000, brakeN: 12200, handbrakeN: 12800, handbrakeGrip: 0.56, maxSteerRad: 0.66,
       drag: 2.4, rollingN: 105, rearDrive: 1, finalDrive: 4.3, reverseRatio: 5.4, efficiency: 0.86, reverseLimitMps: 6, ratios: [5.8, 3.4, 2.15, 1.5, 1.12, 0.88],
       torqueCurve: [[650, 320], [1300, 600], [2000, 610], [2800, 480], [3300, 0]], launchRpm: 1200, shiftUpRpm: 2900, shiftDownRpm: 1300 },
@@ -349,13 +350,13 @@ const CARS = [
       d.rect('side', 1.135, 0.6, 1.185, 2.2, shade(C.paint, 0.55)); d.rect('side', 1.26, 1.24, 1.46, 1.29, 'trim');
       d.rect('side', 2.72, 0.82, 9, 0.99, 'head'); d.fill('top', [[2.58, -0.9], [1.94, -0.86], [1.94, 0.86], [2.58, 0.9]], 'glass');
       d.fill('front', [[-0.9, 1.48], [-0.86, 2.2], [0.86, 2.2], [0.9, 1.48]], 'glass');
-      d.pair('back', 0.1, 1.55, 0.78, 2.16, 'glass'); for (let i = 0; i < 8; i++) d.rect('back', -1.18 + i * 0.3, 0.92, -1.03 + i * 0.3, 1.1, 'black');
+      d.rect('back', -1.06, 1.3, 1.06, 9, 'paint'); d.pair('back', 0.1, 1.55, 0.78, 2.16, 'glass'); for (let i = 0; i < 8; i++) d.rect('back', -1.18 + i * 0.3, 0.92, -1.03 + i * 0.3, 1.1, 'black');
       ends(d, g, { headY: 0.9, tailY: 0.72, x0: 0.7, x1: 1.02, bumper: 0.2 });
     },
   },
   {
     // The farm's: small wheels in front and big ones behind, each as large as its hub is high. The game draws all four.
-    id: 'burdock_tractor', name: 'Burdock Tractor', size: [2.1, 2.62, 4.3], z: [-2.6, 1.7], belly: 0.36, wheelRadius: 0.42, rearHub: 0.8, track: 1.56, axles: [1.15, -1.05], base: 'paint',
+    id: 'burdock_tractor', name: 'Burdock Tractor', size: [2.1, 2.62, 4.3], z: [-2.6, 1.7], ends: [-1.4, 1.7], belly: 0.36, wheelRadius: 0.42, rearHub: 0.8, track: 1.56, axles: [1.15, -1.05], base: 'paint',
     seats: [[0.24, 1.14, -0.8], [-0.28, 1.14, -0.8]],
     tuning: { massKg: 2600, wheelbaseM: 2.2, trackM: 1.56, centerM: [0, 0.8, -0.2], grip: 0.92, corneringStiffnessN: 60000, brakeN: 9000, handbrakeN: 9000, handbrakeGrip: 0.6, maxSteerRad: 0.78,
       drag: 5.5, rollingN: 110, rearDrive: 1, finalDrive: 6.4, reverseRatio: 6.0, efficiency: 0.84, reverseLimitMps: 4, ratios: [5.2, 3.5, 2.4, 1.7, 1.2],

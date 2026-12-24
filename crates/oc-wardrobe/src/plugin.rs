@@ -241,13 +241,13 @@ fn boot(
             return;
         }
         prompt.text.push_str(" · {reload}  CHANGE CLOTHES");
-        pressed.now(Action::Reload)
+        pressed.takes(Action::Reload, &prompt, &prompt.text)
     } else if hunted {
         prompt.offer(RANK, "The police see you: no time to change clothes");
         return;
     } else {
         prompt.offer(RANK, "E  CHANGE CLOTHES");
-        pressed.now(Action::Interact) && prompt.rank == RANK
+        pressed.takes(Action::Interact, &prompt, "E  CHANGE CLOTHES")
     };
     if ours {
         w.show(Room::Home, me, &mut menu, &mut pressed);

@@ -78,12 +78,12 @@ pub(super) fn bays(
     };
     let (at, speed, dt) = (flat(body.at), flat(body.velocity).length(), clock.dt);
     let free = desk.open.is_none() && !desk.just_shut && menu.owner.is_empty() && pressed.focus == Focus::Game;
-    let again = pressed.now(Action::Interact);
 
     let arrived = visits.respray.tick(driven_in(&respray::BAY, body), speed, dt);
     if visits.respray.at_rest() && free {
-        prompt.offer(counter::RANK, format!("E  {}", respray::NAME));
-        if arrived || again {
+        let line = format!("E  {}", respray::NAME);
+        prompt.offer(counter::RANK, line.as_str());
+        if arrived || pressed.takes(Action::Interact, &prompt, &line) {
             let rows = respray::rows(&on_the_lift(vehicle, &wanted));
             desk.show(Counter::Respray(car), Dialog::new(respray::NAME, rows), &mut menu, &mut pressed);
             return;
@@ -97,8 +97,9 @@ pub(super) fn bays(
         if !shop.open(clock.hour) {
             prompt.offer(counter::RANK, format!("{} · Closed · opens {}", shop.name, shops::clock(shop.kind.hours().0)));
         } else if here {
-            prompt.offer(counter::RANK, format!("E  SELL · {}", shop.name));
-            if arrived || again {
+            let line = format!("E  SELL · {}", shop.name);
+            prompt.offer(counter::RANK, line.as_str());
+            if arrived || pressed.takes(Action::Interact, &prompt, &line) {
                 let rows = vec![dealer::sale(&offer(vehicle, papers(mine, &garaged), holdings.0.fenced, &wanted))];
                 desk.show(Counter::Sell(car), Dialog::new(shop.name, rows), &mut menu, &mut pressed);
                 return;
