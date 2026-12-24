@@ -1,0 +1,148 @@
+# Heavy vehicles of the services: ambulance, fire engine, tow truck and bus, and the crawler of the army.
+# Each is stolen parked from the driver's side and, with somebody at the wheel, from the other side; the player stands at the middle of
+# the side, not at the door. The longest are taken from behind too. No kind may be left out here: the test
+# `every_kind_of_vehicle_can_be_stolen_where_it_is_parked` in src/core.rs goes over the whole fleet, this is for the eye.
+#   node scripts/smoke.mjs --play scripts/play/steal-service.txt --limit 240 --out test-results/steal-service
+title off
+wait 2
+tap backspace 3
+guard
+weather clear
+hour 14
+cash 500
+place 200 268 0
+wait 4
+
+# ---- Ambulance
+stars 0
+place 200 268 0
+set car 200 282 90 ambulance_van
+beside left ambulance_van
+reads 3 steal the Ambulance
+shot 01-ambulance_van-parked
+tap f
+until car 14
+out
+sweep
+stars 0
+place 200 268 0
+set driver 200 282 90 ambulance_van
+beside right ambulance_van
+reads 3 steal the Ambulance
+shot 02-ambulance_van-driven
+tap f
+until car 14
+out
+sweep
+
+# ---- Fire Engine
+stars 0
+place 200 268 0
+set car 200 282 90 fire_engine
+beside left fire_engine
+reads 3 steal the Fire Engine
+shot 03-fire_engine-parked
+tap f
+until car 14
+out
+sweep
+stars 0
+place 200 268 0
+set driver 200 282 90 fire_engine
+beside right fire_engine
+reads 3 steal the Fire Engine
+shot 04-fire_engine-driven
+tap f
+until car 14
+out
+sweep
+
+# ---- Tow Truck
+stars 0
+place 200 268 0
+set car 200 282 90 tow_truck
+beside left tow_truck
+reads 3 steal the Tow Truck
+shot 05-tow_truck-parked
+tap f
+until car 14
+out
+sweep
+stars 0
+place 200 268 0
+set driver 200 282 90 tow_truck
+beside right tow_truck
+reads 3 steal the Tow Truck
+shot 06-tow_truck-driven
+tap f
+until car 14
+out
+sweep
+
+# ---- City Bus
+stars 0
+place 200 268 0
+set car 200 282 90 city_bus
+beside left city_bus
+reads 3 steal the City Bus
+shot 07-city_bus-parked
+tap f
+until car 14
+out
+sweep
+stars 0
+place 200 268 0
+set driver 200 282 90 city_bus
+beside right city_bus
+reads 3 steal the City Bus
+shot 08-city_bus-driven
+tap f
+until car 14
+out
+sweep
+
+# ---- Bastion Crawler
+stars 0
+place 200 268 0
+set car 200 282 90 army_tracked
+beside left army_tracked
+reads 3 steal the Bastion Crawler
+shot 09-army_tracked-parked
+tap f
+until car 14
+out
+sweep
+stars 0
+place 200 268 0
+set driver 200 282 90 army_tracked
+beside right army_tracked
+reads 3 steal the Bastion Crawler
+shot 10-army_tracked-driven
+tap f
+until car 14
+out
+sweep
+
+# ---- from behind
+stars 0
+place 200 268 0
+set driver 200 282 90 fire_engine
+beside back fire_engine
+reads 3 steal the Fire Engine
+shot 11-fire_engine-behind
+tap f
+until car 14
+out
+sweep
+stars 0
+place 200 268 0
+set driver 200 282 90 city_bus
+beside back city_bus
+reads 3 steal the City Bus
+shot 12-city_bus-behind
+tap f
+until car 14
+out
+sweep
+stars 0
+state

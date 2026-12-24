@@ -227,3 +227,5 @@ play/end-the-bell.txt 440
 play/end-what-the-nephew-owes.txt 440
 play/end-check-out.txt 440
 play/end-both-feet.txt 600
+play/steal-trucks.txt 280
+play/steal-service.txt 280
