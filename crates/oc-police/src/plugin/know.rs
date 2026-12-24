@@ -493,6 +493,7 @@ pub fn hear(
     }
     if afresh {
         p.tactics.deal.over();
+        p.talk = Default::default();
         p.cases.clear();
         p.tips.clear();
         cops.iter_mut().for_each(|(_, _, mut cop, ..)| cop.goal = None);

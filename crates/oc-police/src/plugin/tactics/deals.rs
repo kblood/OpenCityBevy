@@ -3,7 +3,7 @@
 use crate::{
     crimes::Offence,
     deals, flat,
-    plugin::{Cop, Out, Police, boats::Aboard, officers::ALONE},
+    plugin::{Cop, Out, Police, boats::Aboard, officers::ALONE, talk},
     wanted::OFFICER_CALL,
     wants::{Lenient, PlayerHeld},
 };
@@ -73,11 +73,11 @@ pub fn deals(
     let sees = |c: &(Entity, &Body, &Cop)| c.2.eye.sees && now >= c.2.down_until;
     if mark.car.is_some() {
         let near = cops.iter().any(|c| sees(&c) && c.1.at.distance(mark.at) < GIVES_UP);
-        if near && mark.drives() && mark.velocity.length() < 1.2 {
+        if near && !p.talk.goes_on(now) && mark.drives() && mark.velocity.length() < 1.2 {
             if let Some(mut prompt) = prompt {
-                prompt.offer(30, "E  GET OUT AND GIVE UP");
+                prompt.offer(talk::GIVE_UP, "E  GET OUT AND GIVE UP");
             }
-            if playing.is_some_and(|k| k.now(Action::Interact)) {
+            if playing.is_some_and(|k| k.now(Action::Interact)) && p.talk.gives_up(now) {
                 p.tactics.deal.leaves = Some(now + 3.0);
                 out.get_out.write(GetOut { who: mark.who, dive: false });
             }
@@ -90,6 +90,10 @@ pub fn deals(
         p.surrender = true;
     }
     if p.level.stars() > 1 || p.hostile || p.tactics.deal.refused || mark.armed || p.tactics.dog.holds() {
+        return;
+    }
+    // Its line would stand before the skip.
+    if p.arrest.is_none() && !p.surrender && p.talk.goes_on(now) {
         return;
     }
     let place = flat(mark.at);
@@ -111,7 +115,7 @@ pub fn deals(
                 prompt.offer(91, format!("PRESS E FAST TO BREAK FREE  {free:.0} %     R  OFFER ${price}"));
             }
             _ if p.surrender => prompt.offer(91, format!("R  OFFER ${price}")),
-            _ => prompt.offer(31, format!("E  GIVE UP     R  OFFER ${price}")),
+            _ => prompt.offer(talk::OR_PAY, format!("E  GIVE UP     R  OFFER ${price}")),
         }
     }
     if !playing.is_some_and(|k| k.now(Action::Reload)) {
