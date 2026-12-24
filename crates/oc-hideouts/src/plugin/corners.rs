@@ -613,7 +613,7 @@ fn ask(live: &Live, turf: &mut Turf, streets: &Streets, a: &Around, me: &Now, (f
     }
     prompt.offer(RANK.0, ASK);
     out.lesson();
-    if prompt.text != ASK || !a.pressed.now(Action::Interact) {
+    if !prompt.read(ASK) || !a.pressed.now(Action::Interact) {
         return;
     }
     let talk = &TALK[live.group];
@@ -659,7 +659,7 @@ fn job(turf: &mut Turf, streets: &mut Streets, a: &Around, me: &Now, mission: bo
     let use_it = a.pressed.now(Action::Interact);
     if job.task == Task::Carry {
         prompt.offer(RANK.1, "E  LEAVE THE PARCEL");
-        if !use_it || prompt.rank > RANK.1 {
+        if !use_it || !prompt.read("E  LEAVE THE PARCEL") {
             return;
         }
         out.sound("pickup", job.at(), 0.7);

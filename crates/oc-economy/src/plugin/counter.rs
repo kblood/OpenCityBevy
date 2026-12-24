@@ -95,14 +95,16 @@ pub(super) fn open(
         return;
     }
     if shelf.masked.0 {
-        prompt.offer(RANK, format!("E  Take the mask off · no masks at {}", shop.name));
-        if pressed.now(Action::Interact) {
+        let line = format!("E  Take the mask off · no masks at {}", shop.name);
+        prompt.offer(RANK, line.as_str());
+        if pressed.takes(Action::Interact, &prompt, &line) {
             dress.write(wants::Dress::Unmask);
         }
         return;
     }
-    prompt.offer(RANK, format!("E  {}{}", shop.name, shelf.holdings.0.hint(shop.id)));
-    if pressed.now(Action::Interact) {
+    let line = format!("E  {}{}", shop.name, shelf.holdings.0.hint(shop.id));
+    prompt.offer(RANK, line.as_str());
+    if pressed.takes(Action::Interact, &prompt, &line) {
         let parked: Vec<Vec2> = cars.iter().map(|b| flat(b.at)).collect();
         desk.show(Counter::Shop(i), Dialog::new(shop.name, shelf.rows(i, health, &parked)), &mut menu, &mut pressed);
         if let Some(text) = shelf.end.0.greeting(shop.kind) {

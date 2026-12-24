@@ -36,11 +36,8 @@ impl Keys<'_> {
     }
     /// One press does one thing.
     fn tapped(&mut self, text: &str) -> bool {
-        let does = self.offer(text) && self.pressed.now(Action::Interact);
-        if does {
-            self.pressed.just.retain(|a| *a != Action::Interact);
-        }
-        does
+        self.offer(text);
+        self.pressed.takes(Action::Interact, &self.line, text)
     }
 }
 

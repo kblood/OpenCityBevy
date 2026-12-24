@@ -471,7 +471,7 @@ fn begin(
     mut game: ResMut<Game>,
     mut teleport: MessageWriter<Teleport>,
 ) {
-    *prompt = Prompt::default();
+    prompt.begin();
     let play = town.is_some() && pressed.focus != Focus::Paused;
     // While engine time stands still Bevy keeps the messages too, so nothing said just before a pause is lost.
     if pressed.focus == Focus::Paused {

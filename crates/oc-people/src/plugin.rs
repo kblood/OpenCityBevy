@@ -289,7 +289,7 @@ fn think(around: Around, mut people: ResMut<People>, mut meeting: ResMut<Meeting
         if let Some(prompt) = &mut out.prompt {
             prompt.offer(60, "E  STOP CALL");
         }
-        if keys.now(Action::Interact) {
+        if keys.now(Action::Interact) && out.prompt.as_ref().is_none_or(|p| p.read("E  STOP CALL")) {
             people.crowd.hush(&scene, streets, id);
         }
     }
@@ -300,7 +300,7 @@ fn think(around: Around, mut people: ResMut<People>, mut meeting: ResMut<Meeting
         if let Some(prompt) = &mut out.prompt {
             prompt.offer(60, "E  STEP IN");
         }
-        if keys.now(Action::Interact) {
+        if keys.now(Action::Interact) && out.prompt.as_ref().is_none_or(|p| p.read("E  STEP IN")) {
             people.crowd.step_in(now, streets, &scene.player, id);
         }
     }

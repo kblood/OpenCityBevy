@@ -30,6 +30,9 @@ const RANK: u8 = 22;
 /// The longest hints. They fit the smallest picture, which the name of the boat beside them would not.
 pub const RIDE_HINT: &str = "F  TAKE OVER · E  RIDE ALONG";
 pub const SHEET_HINT: &str = "F  GET OFF · UP AND DOWN: SHEET";
+/// Before it is really short of air, a find (24, 25) or a shark (23) may be read first.
+const AIR_HINT: &str = "SPACE  COME UP FOR AIR";
+const GASPS: u8 = 35;
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Water {
@@ -388,7 +391,7 @@ const REACH: f32 = 1.7;
 type Me<'w, 's> = Query<'w, 's, (Entity, &'static Body, Option<&'static Seated>, Option<&'static Swimmer>), (With<Player>, Without<Dead>)>;
 
 fn prompts(
-    pressed: Res<Pressed>,
+    mut pressed: ResMut<Pressed>,
     yard: Res<Yard>,
     mut prompt: ResMut<Prompt>,
     me: Me,
@@ -414,6 +417,11 @@ fn prompts(
         let sail = yard.0[craft.kind].model.drive == Drive::Sail && seated.is_some_and(|s| s.seat == 0);
         prompt.offer(4, if sail { SHEET_HINT } else { "F  GET OFF" });
     }
+    // In the last eight seconds before it hurts nothing else counts: no find, no shark, no boat overhead.
+    let gasps = swimmer.is_some_and(|s| s.way == Way::Under && s.want() > 0.25);
+    if gasps {
+        prompt.offer(GASPS, AIR_HINT);
+    }
     let gap = |c: &Craft| c.boat.gap(&yard.0[c.kind].model, body.at + Vec3::Y * if swimmer.is_some() { 1.3 } else { 0.0 });
     let near = boats
         .iter()
@@ -428,24 +436,33 @@ fn prompts(
         let refused = lawful.contains(car) && wanted.is_some_and(|w| w.stars > 0);
         let free = (1..m.seats.len()).find(|s| vehicle.seats[*s].is_none() && !refused);
         // From boat to boat one steps with E, since F means off.
-        let (key, action) = if own.is_some() { ("E", Action::Interact) } else { ("F", Action::EnterCar) };
+        let key = if own.is_some() { "E" } else { "F" };
         let verb = match vehicle.keeper {
             _ if skipper => "TAKE OVER THE",
             Keeper::Player | Keeper::Nobody | Keeper::Story => "BOARD THE",
             _ => "STEAL THE",
         };
-        prompt.offer(RANK, format!("{key}  {verb} {name}"));
-        if pressed.now(action) {
+        let line = format!("{key}  {verb} {name}");
+        prompt.offer(RANK, line.as_str());
+        // F boards also where another line hides this one, but not where it stood for a car or an aircraft.
+        let ours = |f: &str| f == "TAKE OVER" || f == "TAKE THE BOAT" || f.ends_with(&name);
+        let boards = if own.is_some() {
+            pressed.takes(Action::Interact, &prompt, &line)
+        } else {
+            pressed.now(Action::EnterCar) && prompt.read_f().is_none_or(ours)
+        };
+        if boards {
+            pressed.just.retain(|a| *a != Action::EnterCar);
             get_in.write(GetIn { who, car, seat: 0, force: true });
         } else if let Some(seat) = free.filter(|_| skipper && own.is_none() && vehicle.keeper != Keeper::Police) {
             prompt.offer(RANK + 1, RIDE_HINT);
-            if pressed.now(Action::Interact) {
+            if pressed.takes(Action::Interact, &prompt, RIDE_HINT) {
                 get_in.write(GetIn { who, car, seat: seat as u8, force: false });
             }
         }
     } else if let Some(s) = swimmer {
         if s.way == Way::Under && s.breath < 0.35 {
-            prompt.offer(RANK, "SPACE  COME UP FOR AIR");
+            prompt.offer(RANK, AIR_HINT);
         } else if s.way == Way::Surface && hold(flat(body.at)).is_some() {
             prompt.offer(RANK, "SPACE  CLIMB OUT");
         } else if s.way == Way::Surface && s.velocity.length() < 0.6 {

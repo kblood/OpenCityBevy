@@ -784,11 +784,13 @@ pub(crate) struct Chase {
     look: f32,
     /// Seconds in which the key means: out, though no door opens.
     insists: f32,
+    /// What the last line of a car at hand said F does.
+    said: String,
 }
 
 /// The player's own hand on the door: the prompt, the key, and the run after a rolling car.
 pub(crate) fn player_at_door(
-    pressed: Res<Pressed>,
+    mut pressed: ResMut<Pressed>,
     clock: Res<Clock>,
     (town, footing): (Res<Town>, Option<Res<Footing>>),
     fleet: Res<Fleet>,
@@ -867,6 +869,7 @@ pub(crate) fn player_at_door(
         }
         game.reach = Some(target);
         prompt.offer(20, format!("HOLD F  JACK THE {}", model.name.to_uppercase()));
+        chase.said = format!("JACK THE {}", model.name.to_uppercase());
         if !chase.noticed && d < NOTICE {
             chase.noticed = true;
             let seed = vehicle.seats[0].and_then(|e| seeds.get(e).ok()).map_or(target.index_u32() ^ vehicle.paint, |p| p.seed);
@@ -888,6 +891,10 @@ pub(crate) fn player_at_door(
         *walk = Walk { way, speed: (speed + 1.2 + 0.8 * d).clamp(2.95, CHASE_RUN), face: None, jump: false };
         return;
     }
+
+    // Where F stood for a boat, an aircraft or a horse, the car beside it does not hear the key. A bus line says it for its bus.
+    let ours = prompt.read_f().is_none_or(|f| f == "STEAL" || f == "TAKE THE BUS" || f == chase.said);
+    let tap = tap && ours;
 
     // The cars at hand by their nearer door, one in front before one behind.
     let start = body.at + Vec3::Y * 1.0;
@@ -958,7 +965,8 @@ pub(crate) fn player_at_door(
     game.reach = Some(target);
     if speed > TAP {
         prompt.offer(20, format!("HOLD F  JACK THE {name}"));
-        if pressed.is(Action::EnterCar) && chase.rest == 0.0 {
+        chase.said = format!("JACK THE {name}");
+        if pressed.is(Action::EnterCar) && ours && chase.rest == 0.0 {
             *chase = Chase { car: Some(target), ..default() };
         }
         return;
@@ -973,7 +981,9 @@ pub(crate) fn player_at_door(
         _ => "GET IN",
     };
     prompt.offer(20, format!("F  {what} THE {name}"));
+    chase.said = format!("{what} THE {name}");
     if tap {
+        pressed.just.retain(|a| *a != Action::EnterCar);
         get_in.write(GetIn { who: me, car: target, seat: 0, force: true });
     }
 }

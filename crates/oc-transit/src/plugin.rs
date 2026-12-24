@@ -329,10 +329,11 @@ fn barrier(b: &Obb) -> Option<Other> {
     })
 }
 
-/// Offers something under the use key. The key is ours only if nothing more urgent is shown.
+/// Offers something under the use key. The key is ours only if this is what the player has read.
 fn press(prompt: &mut Prompt, rank: u8, text: impl Into<String>, tap: bool) -> bool {
-    prompt.offer(rank, text);
-    tap && prompt.rank == rank
+    let text = text.into();
+    prompt.offer(rank, text.as_str());
+    tap && prompt.read(&text)
 }
 
 /// People in a bus that is not ours any more ask to get out until they are, and then go their way.
