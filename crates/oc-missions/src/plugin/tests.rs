@@ -922,6 +922,22 @@ fn a_talk_comes_before_a_boot_and_a_medic() {
 }
 
 #[test]
+fn a_mission_starts_only_for_whoever_has_read_that_it_would() {
+    for (line, starts) in [("E  STOP CALL", false), ("E  START THE JOB", true)] {
+        let mut game = Game::with(QUIET);
+        game.app.insert_resource(Hideouts(vec![("den".into(), Vec3::new(100.0, 0.0, 7.0))]));
+        game.put(game.hero, -60.0, 7.0);
+        game.wait(0.1);
+        assert_eq!(game.res::<Prompt>().text, "E  START THE JOB");
+        let read = move |mut p: ResMut<Prompt>| p.was = Some([line.into(), String::new()]);
+        game.app.add_systems(Update, read.after(Phase::Input).before(Phase::Think));
+        game.press(&[Action::Interact]);
+        game.wait(0.5);
+        assert_eq!(game.res::<Prompt>().text != "E  START THE JOB", starts, "{line}");
+    }
+}
+
+#[test]
 fn in_the_ring_of_a_mission_one_reads_how_to_give_up_whoever_offers_first() {
     let offers = [
         (Prompt::GIVE_UP, "E  GIVE UP"),

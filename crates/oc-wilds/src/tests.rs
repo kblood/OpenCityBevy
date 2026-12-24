@@ -371,6 +371,18 @@ mod plugin {
     }
 
     #[test]
+    fn nobody_pays_for_a_stew_they_have_not_read_of() {
+        for (line, paid) in [("E  STOP CALL", 0), ("E  BOWL OF STEW, $9", -9)] {
+            let mut game = Game::new(ON_THE_WAY, 100);
+            game.stay(ON_THE_WAY);
+            let read = move |mut p: ResMut<Prompt>| p.was = Some([line.into(), String::new()]);
+            game.app.add_systems(Update, read.before(Phase::Think));
+            assert_eq!(game.press(LOCALS[1].at + Vec3::new(0.0, 0.0, -2.2)), "E  BOWL OF STEW, $9");
+            assert_eq!((game.heard().paid, game.health() > 30.0), (paid, paid < 0), "{line}");
+        }
+    }
+
+    #[test]
     fn the_stairs_lead_up_and_down() {
         let mut game = Game::new(STAIRS.foot, 0);
         assert_eq!(game.press(STAIRS.foot), "E  UP TO THE LIGHT");

@@ -400,3 +400,37 @@ fn the_last_breath_is_heard_and_seen_and_the_moray_bites() {
     run(&mut app, 60);
     assert!((5.0..12.0).contains(&app.world().resource::<Heard>().harm), "one bite: {}", app.world().resource::<Heard>().harm);
 }
+
+#[test]
+fn short_of_air_one_reads_that_first_and_still_takes_the_find() {
+    let find = &deep::FINDS[1];
+    let moray = deep::WRECKS[0].place(crate::beasts::HOLE + Vec3::new(0.2, -0.4, 1.3));
+    for (at, own) in [(find.at() + Vec3::new(0.0, 0.1, 0.6), "E  TAKE THE DROPPED BAG"), (moray, "A MORAY")] {
+        // A third of a breath is ten seconds, a fifth is six. The hurt begins with none.
+        for (breath, first) in [(0.33, own), (0.2, AIR_HINT)] {
+            let (mut app, me) = app();
+            app.world_mut().resource_mut::<Pressed>().down.push(Action::Crouch);
+            app.world_mut().get_mut::<Body>(me).unwrap().at = at;
+            app.world_mut().entity_mut(me).insert(Swimmer { way: Way::Under, breath, ..default() });
+            run(&mut app, 30);
+            let text = app.world().resource::<Prompt>().text.clone();
+            assert!(text.starts_with(first), "{breath}: {text}");
+            press(&mut app, Action::Interact);
+            press(&mut app, Action::Interact);
+            let pays = if own.starts_with('E') { find.pays } else { 0 };
+            assert_eq!(app.world().resource::<Heard>().paid, pays, "{breath}: once, also under the line about the air");
+        }
+    }
+}
+
+#[test]
+fn a_boat_is_not_boarded_where_the_key_stood_for_a_car() {
+    for (line, boards) in [("F  STEAL THE HALDEN SUV", false), ("F  BOARD THE OTTER ROWING BOAT", true), ("E  STOP CALL", true)] {
+        let (mut app, me) = app();
+        let read = move |mut p: ResMut<Prompt>| p.was = Some([line.into(), String::new()]);
+        app.add_systems(Update, read.after(Phase::Input).before(Phase::Think));
+        press(&mut app, Action::EnterCar);
+        run(&mut app, 2);
+        assert_eq!(app.world().get::<Seated>(me).is_some(), boards, "{line}");
+    }
+}

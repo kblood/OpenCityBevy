@@ -1228,6 +1228,63 @@ mod tests {
     }
 
     #[test]
+    fn a_key_goes_by_the_line_that_was_read_before_it() {
+        let shop = "E  SHOP, $1,250.50";
+        let mut p = Prompt::default();
+        p.offer(5, shop);
+        assert!(p.read(shop), "where nobody begins a frame, what is offered counts");
+        p.begin();
+        assert_eq!((p.text.as_str(), p.rank, p.line()), ("", 0, String::new()));
+        // Somebody else is more urgent from this frame on: the press was still for the shop, whoever offers first.
+        p.offer(60, "E  STOP CALL");
+        assert!(p.read(shop) && p.read("E  SHOP, $990") && !p.read("E  STOP CALL"));
+        assert!(!p.read("E  SHOE, $990") && !p.read("E  SH") && !p.read(""));
+        p.offer(5, shop);
+        p.begin();
+        assert!(p.read("E  STOP CALL") && !p.read(shop), "now it is hidden");
+        p.begin();
+        assert!(!p.read("E  STOP CALL") && !p.read(""), "and here nothing was shown");
+        // Somebody adds a part to the line of the boot, and the car's door stands beside it.
+        p.offer(22, "E  OPEN THE BOOT");
+        p.text.push_str(" · R  CLOTHES");
+        p.offer(20, "F  GET IN THE VAN");
+        p.begin();
+        assert!(p.read("E  OPEN THE BOOT") && p.read("F  GET IN THE VAN") && !p.read("R  CLOTHES"));
+    }
+
+    #[test]
+    fn a_press_is_taken_once_and_only_by_its_own_line() {
+        let mut prompt = Prompt::default();
+        prompt.offer(5, "E  SHOP");
+        prompt.begin();
+        let mut keys = Pressed { just: vec![Action::Interact, Action::Jump], ..Pressed::default() };
+        keys.focus = Focus::Menu;
+        assert!(!keys.takes(Action::Interact, &prompt, "E  SHOP"), "a menu has the keys");
+        keys.focus = Focus::Game;
+        assert!(!keys.takes(Action::Interact, &prompt, "E  TALK") && !keys.takes(Action::Reload, &prompt, "E  SHOP"));
+        assert!(keys.takes(Action::Interact, &prompt, "E  SHOP"));
+        assert!(!keys.takes(Action::Interact, &prompt, "E  SHOP") && keys.just == [Action::Jump]);
+    }
+
+    #[test]
+    fn one_can_ask_what_f_stood_for() {
+        for (lines, f) in [
+            (&[(20, "F  STEAL THE VAN")][..], Some("STEAL THE VAN")),
+            (&[(20, "HOLD F  JACK THE VAN"), (1, "E  TALK")], Some("JACK THE VAN")),
+            (&[(24, "E  RIDE, $2 · F  TAKE THE BUS")], Some("TAKE THE BUS")),
+            (&[(23, "F  TAKE OVER · E  RIDE ALONG")], Some("TAKE OVER")),
+            (&[(50, "{enter}  GET OUT, IT IS BURNING")], Some("GET OUT, IT IS BURNING")),
+            (&[(1, "E  TALK")], None),
+            (&[], None),
+        ] {
+            let mut p = Prompt::default();
+            lines.iter().for_each(|l| p.offer(l.0, l.1));
+            p.begin();
+            assert_eq!(p.read_f(), f, "{lines:?}");
+        }
+    }
+
+    #[test]
     fn a_takedown_stands_beside_what_the_other_keys_do() {
         let blow = (6, "V  TAKE DOWN");
         let shown = |offers: &[(u8, &str)]| {

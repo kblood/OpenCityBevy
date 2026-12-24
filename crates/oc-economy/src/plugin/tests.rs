@@ -1007,3 +1007,63 @@ fn what_somebody_else_left_in_the_lane_is_not_towed() {
     g.walk_to(Vec2::new(500.0, 0.0));
     assert!(g.place() == &Place::Towed && g.heard("Your Mote Hatch was towed"));
 }
+
+/// From now on the player has this before their eyes when they press a key.
+fn reads(g: &mut Game, line: &str) {
+    let line = line.to_string();
+    let read = move |mut p: ResMut<Prompt>| p.was = Some([line.clone(), String::new()]);
+    g.app.add_systems(Update, read.after(Phase::Input).before(Phase::Think));
+}
+const OTHER: &str = "E  START THE LONG WAY HOME";
+
+#[test]
+fn a_door_opens_only_to_whoever_has_read_its_line() {
+    for (i, at) in [counter_of("market"), HOMES[1].door].into_iter().enumerate() {
+        for shown in [false, true] {
+            let mut g = Game::new(&format!("read-{i}-{shown}"), at);
+            let own = g.res::<Prompt>().text.clone();
+            assert!(own.starts_with("E  "), "{own}");
+            reads(&mut g, if shown { &own } else { OTHER });
+            g.press(&[Action::Interact]);
+            assert_eq!(g.res::<Menu>().owner == OWNER, shown, "{own}");
+        }
+    }
+}
+
+#[test]
+fn a_car_in_the_bay_is_not_painted_again_for_another_key() {
+    for shown in [false, true] {
+        let mut g = Game::new(&format!("again-{shown}"), counter_of("dealer"));
+        let car = g.stranger("linden_saloon", Vec2::new(228.0, 250.0));
+        g.drive(car, respray::BAY.at);
+        assert_eq!(g.res::<Menu>().title, respray::NAME, "whoever drives in is asked");
+        g.press(&[Action::Back, Action::Back]);
+        g.run(0.2);
+        assert_eq!(g.res::<Menu>().owner, "");
+        let own = g.res::<Prompt>().text.clone();
+        assert_eq!(own, format!("E  {}", respray::NAME));
+        reads(&mut g, if shown { &own } else { OTHER });
+        g.press(&[Action::Interact]);
+        assert_eq!(g.res::<Menu>().owner == OWNER, shown);
+    }
+}
+
+#[test]
+fn the_bag_is_taken_early_only_by_whoever_has_read_that_line() {
+    for shown in [false, true] {
+        let mut g = Game::new(&format!("bag-{shown}"), counter_of("gas-1"));
+        let staff = |q: Query<(&Body, &Person)>| q.iter().find(|(_, p)| p.role == Role::Shopkeeper).map(|(b, _)| b.at).unwrap();
+        let at = g.app.world_mut().run_system_once(staff).unwrap();
+        let eye = g.app.world().get::<Body>(g.me).unwrap().at + Vec3::Y * 1.6;
+        *g.res_mut::<View>() = View { eye, forward: (at + Vec3::Y * 1.4 - eye).normalize() };
+        *g.res_mut::<Held>() = Held { weapon: "pistol".into(), aiming: true, ..default() };
+        g.run(1.5);
+        let own = g.res::<Prompt>().text.clone();
+        assert!(own.starts_with("E  TAKE THE BAG · "), "{own}");
+        let cash = g.cash();
+        reads(&mut g, if shown { &own } else { OTHER });
+        g.press(&[Action::Interact]);
+        g.run(0.1);
+        assert_eq!(g.cash() > cash, shown, "{own}");
+    }
+}

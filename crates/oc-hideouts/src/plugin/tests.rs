@@ -739,3 +739,23 @@ fn a_place_of_his_own_is_no_enemy_on_the_map_or_in_their_eyes() {
     game.run(0.1);
     assert!(!game.gangs().sites[i].truce && dot(&game));
 }
+
+#[test]
+fn the_cash_of_a_hideout_is_taken_only_by_whoever_has_read_of_it() {
+    for shown in [false, true] {
+        let (i, l) = site("sunray-motel");
+        let mut game = Game::new(l.at + Vec3::Z * 60.0);
+        game.wait(i);
+        game.all_asleep(i);
+        let cash = l.loot.iter().find(|x| x.id == "cash-2").unwrap().at;
+        game.go(cash.with_y(l.at.y) + Vec3::Z * 1.0);
+        game.run(DT);
+        let own = game.app.world().resource::<Prompt>().text.clone();
+        assert!(own.starts_with("E  "), "{own}");
+        let line = if shown { own } else { "E  STOP CALL".to_string() };
+        let read = move |mut p: ResMut<Prompt>| p.was = Some([line.clone(), String::new()]);
+        game.app.add_systems(Update, read.after(Phase::Input).before(Phase::Think));
+        game.hold(Action::Interact, 0.1);
+        assert_eq!(game.heard().paid > 0, shown);
+    }
+}
