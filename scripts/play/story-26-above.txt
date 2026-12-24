@@ -26,10 +26,10 @@ shot dock
 fly 960 60 40 70
 reach 5 land on the bay
 shot bay
-# It comes round wide, and rolls out well south of the line it is given.
+# It comes round wide, and rolls out up to 60 m to either side of the line it is given; the place to stop is 90 m round 800 200.
 fly 1250 50 -50 70
 fly 1420 45 100 70
-land 1120 110 -90
+land 1100 165 -90
 shot landed
 won 90
 wait 3
