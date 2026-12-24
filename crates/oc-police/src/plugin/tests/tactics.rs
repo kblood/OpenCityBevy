@@ -1,5 +1,7 @@
 //! What the police do together, in the same made-up city.
 
+mod crossings;
+
 use super::*;
 use crate::{
     chase::{self, Side},

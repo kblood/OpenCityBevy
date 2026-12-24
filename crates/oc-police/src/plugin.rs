@@ -6,6 +6,7 @@
 mod air;
 mod boats;
 mod extras;
+mod junction;
 mod know;
 mod officers;
 mod stops;
@@ -396,6 +397,9 @@ struct Unit {
     /// Seconds it has waited at a green light for room in the junction.
     held: f32,
     free_since: f64,
+    stand: junction::Stand,
+    /// Metres it stops earlier than it would like, not to stand in a junction.
+    earlier: f32,
 }
 
 impl Unit {
@@ -592,6 +596,8 @@ fn make_unit(
         noise_at: 0.0,
         held: 0.0,
         free_since: f64::NEG_INFINITY,
+        stand: junction::Stand::default(),
+        earlier: 0.0,
     });
     car
 }

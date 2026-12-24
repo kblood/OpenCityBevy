@@ -1,6 +1,6 @@
 //! The road graph from graph.json, ways through it for police cars, and the drawn-out path a car follows.
 
-use crate::{ahead, wrap, yaw_of};
+use crate::{Plan, ahead, park, right, wrap, yaw_of};
 use glam::Vec2;
 use serde::Deserialize;
 use std::{cmp::Reverse, collections::BinaryHeap, collections::HashMap};
@@ -8,6 +8,10 @@ use std::{cmp::Reverse, collections::BinaryHeap, collections::HashMap};
 /// Driving against the traffic costs this much more.
 const WRONG_WAY: f32 = 1.35;
 const TURN: f32 = 18.0;
+/// Room for a car that has just come out of a junction, before one that stands there.
+const MOUTH: f32 = 7.0;
+/// Half the width a car needs on its way through a junction.
+const THROUGH: f32 = 1.2;
 /// Turning the car round in the road.
 const ABOUT: f32 = 25.0;
 const SPACING: f32 = 2.5;
@@ -86,6 +90,12 @@ impl Path {
     }
     pub fn nearest(&self, p: Vec2) -> (f32, f32) {
         self.project(p, 0.0, f32::INFINITY)
+    }
+    /// The first `metres` of it.
+    pub fn beginning(&self, metres: f32) -> Path {
+        let mut path = Path::default();
+        path.append(self, 0.0, metres.min(self.length()));
+        path
     }
     fn append(&mut self, edge: &Path, from: f32, to: f32) {
         let steps = ((to - from).abs() / SPACING).ceil().max(1.0) as u32;
@@ -224,6 +234,23 @@ impl Roads {
         paths.filter(|q| q.points()[0].distance(p) < reach + q.length() && q.nearest(p).1 < reach).collect()
     }
 
+    /// Whether a car that stands like this is in the way of those who drive through a junction, or come out of it.
+    pub fn junction(&self, car: &Plan) -> bool {
+        let far = MOUTH + car.half.y;
+        let ways = self.edges.iter().enumerate().filter(|(_, e)| !e.lane && e.path.points()[0].distance(car.at) < far + e.path.length());
+        // Those that turn round end askew, and others go where they go.
+        ways.filter(|(i, _)| !self.about(*i)).any(|(_, e)| {
+            let w = &e.path;
+            let (s, _) = w.nearest(car.at);
+            let (on, yaw) = w.sample(s);
+            let (d, reach) = (car.at - on, park::reach(car, yaw));
+            // Before the way begins and after it ends, that is how far it still is.
+            let along = d.dot(ahead(yaw));
+            let long = if along > 0.0 { reach.y + MOUTH } else { reach.y - 0.5 };
+            d.dot(right(yaw)).abs() < reach.x + THROUGH && along.abs() < long
+        })
+    }
+
     /// The lanes of the road nearest to `p`, on both sides.
     fn beside(&self, p: Vec2) -> Vec<Spot> {
         let Some(near) = self.nearest(p, None, true) else { return vec![] };
@@ -358,6 +385,29 @@ pub mod tests {
             }
         }
         format!(r#"{{"lanes":[{}]}}"#, rows.join(","))
+    }
+
+    #[test]
+    fn a_junction_reaches_a_little_into_the_streets_that_leave_it() {
+        let roads = Roads::parse(&block()).unwrap();
+        let east = std::f32::consts::FRAC_PI_2;
+        // The lane at z = -98 runs east from x = -90 to 90.
+        for (x, z, yaw, inside) in [
+            (0.0, -98.0, east, false),
+            (-89.0, -98.0, east, true),
+            (-82.0, -98.0, east, true),
+            (-78.0, -98.0, east, false),
+            // At the kerb beside the lane.
+            (-85.0, -95.1, east, false),
+            // Waiting at the line, and past it.
+            (86.0, -98.0, east, false),
+            (92.0, -98.0, east, true),
+            (98.0, -92.0, 0.0, true),
+            (98.0, -76.0, 0.0, false),
+        ] {
+            let car = Plan { at: Vec2::new(x, z), yaw, half: Vec2::new(1.158, 2.383) };
+            assert_eq!(roads.junction(&car), inside, "at {}", car.at);
+        }
     }
 
     #[test]

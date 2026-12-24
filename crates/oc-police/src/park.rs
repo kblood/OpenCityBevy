@@ -11,8 +11,8 @@ const PULL_IN: f32 = 7.0;
 const PASSAGE: f32 = 1.4;
 /// For so far on both sides of a standing car the same lane is open.
 const WEAVE: f32 = 20.0;
-/// From the end of a lane.
-const JUNCTION: f32 = 5.5;
+/// From where a lane begins: whoever comes out of the junction behind the car has room to stop there. And from where it ends.
+const JUNCTION: (f32, f32) = (12.0, 8.0);
 /// All lanes of a road are within this of each other.
 const ROAD: f32 = 13.0;
 const STEP: f32 = 2.0;
@@ -82,7 +82,7 @@ pub fn find(
         let road = lanes.iter().enumerate().filter_map(|(i, lane)| {
             let (along, off) = lane.nearest(p);
             let (q, runs) = lane.sample(along);
-            let inside = along > JUNCTION && along < lane.length() - JUNCTION;
+            let inside = along > JUNCTION.0 && along < lane.length() - JUNCTION.1;
             (off < ROAD && inside && (runs - yaw).cos().abs() > 0.9).then(|| (i, along, (q - p).dot(right(yaw))))
         });
         let road: Vec<(usize, f32, f32)> = road.collect();
@@ -134,6 +134,20 @@ mod tests {
         for x in -85..85 {
             let shut = |z: f32| standing.iter().any(|c| (c.car.at.x - x as f32).abs() < 8.0 && (c.car.at.y - z).abs() < 2.5);
             assert!(!(shut(-98.0) && shut(-102.0)), "nobody gets past x = {x}");
+        }
+    }
+
+    #[test]
+    fn nobody_parks_where_the_traffic_comes_out_of_a_junction() {
+        let roads = Roads::parse(&block()).unwrap();
+        // Round the corner at (100, -100), and 40 m up the next street, which begins at z = -90.
+        let path = roads.way(Vec2::new(60.0, -98.0), FRAC_PI_2, Vec2::new(98.0, -50.0)).unwrap();
+        let lanes = roads.around(path.end().unwrap(), 110.0);
+        for last in (0..30).map(|i| path.length() - i as f32 * 2.0) {
+            let place = find(&path, (0.0, last), HALF, &lanes, &[], &[], |_| true).unwrap();
+            let at = place.car.at;
+            assert!(at.y >= -78.1 || at.x <= 82.1, "at {at}");
+            assert!(!roads.junction(&place.car), "at {at}");
         }
     }
 
