@@ -1,0 +1,50 @@
+# A hint that is too long for one row has a second one, on foot and seen from behind, clear of what somebody says: with the largest
+# letters, where one row holds the least. About a minute.
+#   node scripts/smoke.mjs --play scripts/play/hint-rows.txt --limit 150 --out test-results/hint-rows
+wait 2
+tap backspace 3
+title off
+guard
+lines off
+weather clear
+hour 13
+cash 350
+
+# ---- the largest letters
+tap escape
+page 3 paused
+choose settings
+page 3 settings
+choose reading and comfort
+page 3 reading and comfort
+choose text size
+reads 3 text size large
+wait 0.5
+choose text size
+reads 3 text size largest
+tap p
+page 3 none
+
+# ---- on foot, before a door
+place -97 -183 -92
+wait 2
+walk -106.7 -186.3
+turn -90 0.1
+reads 10 for sale, $600
+speaks 5 Keep your voice down on the stairs, the walls are thin, and pay before the end of the week.
+wait 1
+shot hint-rows-01-on-foot
+wait 4.5
+
+# ---- from behind: a boat at the start of a time trial
+place 626.4 55 0
+wait 1
+board skerry_speedboat 30
+stars 0
+park 672 76 0
+wait 1
+reads 5 e  trial · bronze
+speaks 5 Keep her nose into the waves, and mind the pontoon on your left when you come back in with her tonight.
+wait 1
+shot hint-rows-02-from-behind
+wait 4

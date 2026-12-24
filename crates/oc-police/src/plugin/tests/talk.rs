@@ -23,7 +23,7 @@ fn hurry(mut scene: ResMut<Scene>, mut pressed: ResMut<Pressed>, mut prompt: Res
 }
 fn speak(mut scene: ResMut<Scene>, mut prompt: ResMut<Prompt>, mut say: MessageWriter<Say>) {
     if scene.skipped < scene.talks {
-        prompt.offer(29, "E  SKIP");
+        prompt.offer(Prompt::SKIP, "E  SKIP");
         if scene.said == scene.skipped {
             scene.said += 1;
             say.write(line("Pell", 4.0, Spoken::Mission));
@@ -31,7 +31,7 @@ fn speak(mut scene: ResMut<Scene>, mut prompt: ResMut<Prompt>, mut say: MessageW
     }
 }
 fn shown(mut scene: ResMut<Scene>, prompt: Res<Prompt>) {
-    scene.can_skip = prompt.rank == 29;
+    scene.can_skip = prompt.rank == Prompt::SKIP;
 }
 fn line(who: &str, seconds: f32, kind: Spoken) -> Say {
     Say { who: who.into(), text: "Listen.".into(), seconds, kind }
@@ -149,6 +149,28 @@ fn a_tap_too_many_at_the_end_of_a_talk_gives_nothing_up_when_a_chase_begins() {
     assert_eq!(g.hint(), "E  GIVE UP");
     g.tap();
     assert!(g.police().surrender);
+}
+
+/// The rivals of a mission keep off only while the hands are up, so that must be over in the same frame.
+#[test]
+fn whoever_walks_off_aims_or_fires_has_not_given_up_any_more() {
+    let mut g = before_an_officer();
+    g.run(1.0);
+    let hands_up = |g: &Game| g.app.world().resource::<PlayerHeld>().hands_up;
+    for (step, down) in [(Vec2::Y, vec![]), (Vec2::ZERO, vec![Action::Aim]), (Vec2::ZERO, vec![Action::Fire])] {
+        g.police().surrender = true;
+        g.run(0.051);
+        assert!(hands_up(&g));
+        let what = format!("{step} {down:?}");
+        let mut pressed = g.app.world_mut().resource_mut::<Pressed>();
+        (pressed.step, pressed.down) = (step, down);
+        g.run(0.051);
+        assert!(!hands_up(&g), "{what}");
+        let mut pressed = g.app.world_mut().resource_mut::<Pressed>();
+        (pressed.step, pressed.down) = (Vec2::ZERO, vec![]);
+        g.run(0.21);
+        assert!(!hands_up(&g), "{what}: they do not go up again by themselves");
+    }
 }
 
 #[test]

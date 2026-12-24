@@ -14,7 +14,7 @@ pub const CHOICE: &str = Menu::MUST_CHOOSE;
 
 /// While somebody talks to the player, E hurries them along and opens no boot, door or shop. Only what cannot wait comes first: an
 /// arrest, a fire, a grenade.
-const RANK: u8 = 29;
+const RANK: u8 = Prompt::SKIP;
 const SKIP: &str = "E  SKIP";
 
 /// Runs before everybody else asks for the key: many take it as soon as they have offered something, before we have.

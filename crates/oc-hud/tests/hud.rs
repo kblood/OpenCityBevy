@@ -188,8 +188,10 @@ fn no_part_draws_outside_its_place() {
                     draw(&mut c, &city, &one, None);
                     let dots: Vec<(i32, i32)> = (0..w * h).filter(|i| c.dots[*i as usize * 4 + 3] > 0).map(|i| (i % w, i / w)).collect();
                     assert!(!dots.is_empty(), "{} is not drawn", stringify!($field));
-                    if let Some((x, y)) = dots.iter().find(|d| !p.$place.holds(d.0, d.1)) {
-                        panic!("{} draws at {x}, {y} outside {:?} at {w}x{h}", stringify!($field), p.$place);
+                    // A long hint has a second row.
+                    let place = if stringify!($field) == "prompt" { p.words(&one)[1] } else { p.$place };
+                    if let Some((x, y)) = dots.iter().find(|d| !place.holds(d.0, d.1)) {
+                        panic!("{} draws at {x}, {y} outside {place:?} at {w}x{h}", stringify!($field));
                     }
                 }
             )* };
@@ -225,17 +227,22 @@ fn before_dials_the_words_stand_over_them_and_leave_nothing_behind() {
         for (s, flight) in all.iter().flat_map(|s| [(s, None), (s, flight.clone())]) {
             let flies = flight.is_some();
             let places = p.words(&Shown { flight: flight.clone(), ..s.clone() });
-            if !s.dials {
+            if !s.dials && p.hint(s).len() < 2 {
                 assert_eq!(places, [p.bar, p.prompt, p.lines]);
                 continue;
             }
             let there = [s.bar.is_some(), !s.prompt.is_empty(), !s.line.text.is_empty()];
             for (i, a) in places.iter().enumerate() {
+                if !s.dials && i == 2 {
+                    assert_eq!(*a, p.lines, "the words never move for a second row");
+                    continue;
+                }
                 assert_eq!(a.w > 0 && a.h > 0, there[i], "{places:?} at {w}x{h}: {s:?}");
                 if !there[i] {
                     continue;
                 }
-                assert!(a.inside(&Area::new(4, 4, w - 8, h * 5 / 8 - 4)), "{a:?} is over dials at {w}x{h}: {s:?}");
+                let deep = if s.dials { h * 5 / 8 - 4 } else { h - 8 };
+                assert!(a.inside(&Area::new(4, 4, w - 8, deep)), "{a:?} is over dials or outside at {w}x{h}: {s:?}");
                 assert!(places[i + 1..].iter().all(|b| !a.meets(b)), "{places:?} at {w}x{h}");
                 for (name, b) in p.all() {
                     // The tip waits for the words, and for a bar under them, but not for the others.
@@ -264,8 +271,8 @@ fn before_dials_the_words_stand_over_them_and_leave_nothing_behind() {
             })
             .collect();
         for (i, from) in all.iter().enumerate() {
-            // Among those at the dials, and away from them and back again with the same words.
-            for (j, to) in all.iter().enumerate().filter(|(j, to)| from.dials && to.dials || i % 24 == j % 24) {
+            // Among those at the dials, among those away from them, and from one to the other with the same words.
+            for (j, to) in all.iter().enumerate().filter(|(j, to)| from.dials == to.dials || i % 24 == j % 24) {
                 let mut c = fresh[i].clone();
                 draw(&mut c, &city, to, Some(from));
                 assert!(c.dots == fresh[j].dots, "{from:?} to {to:?} at {w}x{h}");
@@ -345,9 +352,8 @@ fn at_the_dials_a_long_hint_is_read_to_its_end() {
     let read = |s: &Shown| p.hint(s).join(" ").replace("  ", " ");
     assert_eq!((p.hint(&car).len(), read(&car).as_str()), (3, "R START THE GHOST OF NUMBER FOUR · F GET OUT"));
     assert_eq!((p.hint(&craft).len(), read(&craft).as_str()), (2, "R START THE GHOST OF NUMBER FOUR"));
-    // Without parts it is cut, and at the usual place it has one row as ever.
+    // Without parts it is cut.
     assert!(read(&Shown { prompt: LONG.into(), ..craft.clone() }).ends_with('…'));
-    assert_eq!(p.hint(&Shown { dials: false, ..car.clone() }).len(), 1);
     for s in [car, craft] {
         // No room for the bar under it: it goes under the words, which have two rows left of four.
         let with = Shown { bar: bar.clone(), line: line.clone(), ..s.clone() };
@@ -359,6 +365,36 @@ fn at_the_dials_a_long_hint_is_read_to_its_end() {
         let short = Shown { prompt: "F  GET OFF".into(), ..with };
         assert!(p.words(&short)[0].x > p.aim.x && p.said(&short) == p.beside());
     }
+}
+
+/// On foot and from behind: a long hint has a second row, on the place of the bar, which goes beside the aim. A short one is as ever.
+#[test]
+fn away_from_the_dials_a_long_hint_has_a_second_row() {
+    let p = Places::of(320, 180);
+    let bar = Some(BarShown { text: "SOMEBODY CALLS THE POLICE".into(), fill: 40, good: false });
+    let on_foot = |prompt: &str| Shown { prompt: prompt.into(), bar: bar.clone(), ..Default::default() };
+    let read = |s: &Shown| p.hint(s).join(" ").replace("  ", " ");
+    let short = on_foot("F  GET OFF");
+    assert_eq!((p.hint(&short), p.words(&short)), (vec!["F  GET OFF".to_string()], [p.bar, p.prompt, p.lines]));
+    let long = on_foot("R  START THE GHOST OF NUMBER FOUR · F  GET OUT");
+    assert_eq!((p.hint(&long).len(), read(&long).as_str()), (2, "R START THE GHOST OF NUMBER FOUR · F GET OUT"));
+    let [bar, prompt, lines] = p.words(&long);
+    assert_eq!((prompt.y, prompt.y + prompt.h, lines), (p.prompt.y - LINE, p.prompt.y + p.prompt.h, p.lines));
+    assert!(bar.x > p.aim.x + p.aim.w && bar.h == p.bar.h && bar.y + bar.h < prompt.y, "{bar:?} {prompt:?}");
+    // A key stays with its word, at the dials too, and so does one of two words. What only looks like a key does not hold a row back.
+    let dials = |prompt: &str| p.hint(&Shown { prompt: prompt.into(), dials: true, ..Default::default() });
+    assert_eq!(dials("Bertrand Loom calls · T  PHONE"), ["Bertrand Loom calls ·", "T PHONE"]);
+    assert_eq!(dials("Bertrand Loom calls · Pad up  PHONE"), ["Bertrand Loom calls ·", "Pad up PHONE"]);
+    assert_eq!(p.hint(&on_foot("30 WEST CORAL GATE  8 MIN · E  WAIT")).join(" "), "30 WEST CORAL GATE 8 MIN · E WAIT");
+    // The wheel lies over that place: one row while it is open, and only whole parts of it.
+    let wheel = Some(WheelShown { name: "Pistol".into(), ..Default::default() });
+    let open = Shown { wheel, bar: None, ..on_foot("F  GET OUT · R  START THE GHOST OF NUMBER FOUR") };
+    assert_eq!((p.hint(&open), p.words(&open)), (vec!["F  GET OUT".to_string()], [p.bar, p.prompt, p.lines]));
+    // What is too long even for two rows loses whole parts first, and is cut where it has none.
+    let two = on_foot("F  GET OUT, IT IS BURNING · E  START THE LONG WAY HOME OVER THE HILLS · V  HIT");
+    assert_eq!(read(&two), "F GET OUT, IT IS BURNING");
+    let endless = p.hint(&on_foot(LONG));
+    assert!(endless.len() == 2 && endless[1].ends_with('…'), "{endless:?}");
 }
 
 #[test]

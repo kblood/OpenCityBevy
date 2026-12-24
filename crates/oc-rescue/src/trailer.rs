@@ -69,9 +69,12 @@ pub struct Winch {
 impl Winch {
     /// Which side to take: `free` says whether a car could be at a place.
     pub fn plan(truck: &Plan, car: &Plan, free: impl Fn(&Plan) -> bool) -> Option<Winch> {
-        if truck.local(car.at).y < -truck.half.y - GAP - car.half.y {
-            // It lies behind the truck already.
-            return Some(Winch { way: vec![], nose: !nose_first(car, hook(truck)) });
+        let there = truck.local(car.at);
+        if there.y < -truck.half.y - GAP - car.half.y {
+            // It lies behind the truck already: straight to the hook, or first straight out from between trees or parked cars.
+            let out = truck.at + ahead(truck.yaw) * there.y;
+            let ways = [Winch { way: vec![], nose: !nose_first(car, hook(truck)) }, Winch { way: vec![out], nose: nose_first(car, out) }];
+            return ways.into_iter().find(|w| w.is_free(truck, car, &free));
         }
         let own = truck.local(car.at).x;
         let first = if own < 0.0 { -1.0 } else { 1.0 };
@@ -92,6 +95,30 @@ impl Winch {
             }
             None
         })
+    }
+    /// Whether nothing is in the way of a car that lies behind the truck, until it hangs there.
+    fn is_free(&self, truck: &Plan, car: &Plan, free: impl Fn(&Plan) -> bool) -> bool {
+        let fits = |p: &Plan| p.at.distance(car.at) <= 1.0 || free(p);
+        let (mut at, mut ghost, mut left) = (end(car, self.nose), *car, self.clone());
+        while !left.way.is_empty() {
+            at = left.step(at, 1.0);
+            ghost = follow(&ghost, at, self.nose);
+            if !fits(&ghost) {
+                return false;
+            }
+        }
+        // Half a metre at a time, for no longer than any cable is.
+        for _ in 0..90 {
+            let (next, there) = settle(&ghost, truck, !self.nose, 0.5 / WINCH);
+            ghost = next;
+            if !fits(&ghost) {
+                return false;
+            }
+            if there {
+                return true;
+            }
+        }
+        false
     }
     /// Pulls the end that is at `at` by `far` metres. Returns where it is then.
     pub fn step(&mut self, mut at: Vec2, mut far: f32) -> Vec2 {
@@ -167,6 +194,17 @@ mod tests {
         let winch = round(8.5).unwrap();
         assert!(winch.way.len() == 4 && (winch.way[0].y - 8.5).abs() < 0.01, "{:?}", winch.way);
         assert!(round(0.0).is_none());
+    }
+
+    /// It was dragged through whatever stood between it and the hook.
+    #[test]
+    fn a_car_behind_the_truck_comes_out_between_the_trees_too_and_not_through_a_wall() {
+        let car = Plan { at: Vec2::new(-9.0, -18.0), yaw: 1.4, half: Vec2::new(0.95, 2.2) };
+        let ways = |free: &dyn Fn(&Plan) -> bool| Winch::plan(&TRUCK, &car, free).map(|w| w.way.len());
+        assert_eq!(ways(&|_| true), Some(0));
+        let trees = [-22.0, -14.0, -10.0].map(|y| Vec2::new(-4.5, y));
+        assert_eq!(ways(&|p| trees.iter().all(|t| !p.holds(*t, 0.35))), Some(1));
+        assert_eq!(ways(&|p| (p.at.x + 4.5).abs() > 1.0), None);
     }
 
     #[test]

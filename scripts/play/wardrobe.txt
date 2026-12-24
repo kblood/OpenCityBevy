@@ -133,7 +133,7 @@ place 60.92 93 0
 wait 2
 walk 60.92 103.4
 turn 0 0.1
-reads 20 serves no masks
+reads 20 no masks at
 shot 14-no-masks
 tap e
 reads 3 in your pocket

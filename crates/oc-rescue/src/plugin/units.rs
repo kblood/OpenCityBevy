@@ -25,6 +25,9 @@ const AT_BEST: f32 = 72.0;
 const TOWS: f32 = haul::REACH - 0.5;
 /// It looks for a place from which the winch can pull with so much room to spare.
 const SPARE: f32 = 0.15;
+/// Where there is no such place before the car, it looks so far beyond it, and stops so far before the end of that way.
+const BEYOND: f32 = 22.0;
+const TO_ITS_END: f32 = 3.0;
 /// Medics run as far as this when their ambulance has tried it on both sides, or has stood in a queue for so many seconds.
 const RUNS: f32 = 120.0;
 const LONG_QUEUE: f32 = 18.0;
@@ -296,6 +299,7 @@ fn leave(r: &mut Rescue, unit: &mut Unit, now: f64) {
     }
     (unit.park, unit.waits, unit.aside) = (None, false, None);
     unit.shut.clear();
+    unit.beyond = false;
     unit.go.set(Path::default());
     unit.go.fresh();
     r.service.back(unit.kind.need, unit.flees, now);
@@ -666,12 +670,14 @@ pub fn plan(
                     // The truck has to stand beside what it takes along.
                     let (near, on_foot) = if need == Need::Tow { (TOWS, TOWS) } else { (ARRIVE, AT_BEST) };
                     // At its place at the kerb; or as near as it gets.
-                    let ended = unit.go.path.length() > 0.0 && unit.go.left() < unit.kind.short + 4.0;
+                    let ended =
+                        unit.go.path.length() > 0.0 && unit.go.left() < 4.0 + if unit.beyond { TO_ITS_END } else { unit.kind.short };
                     let there = match unit.park {
                         Some(_) => unit.parked() && far < on_foot,
                         None => ended && far < near,
                     };
-                    let short_of_it = need == Need::Tow && unit.go.path.end().is_some_and(|q| q.distance(flat(job.at)) > TOWS - 0.5);
+                    let short_of_it =
+                        need == Need::Tow && !unit.beyond && unit.go.path.end().is_some_and(|q| q.distance(flat(job.at)) > TOWS - 0.5);
                     let stays = unit.go.better_on_foot() || unit.go.queued > QUEUES;
                     // Medics run further; but whoever has to come along lies on a stretcher, and that is not pushed so far.
                     let afar = need == Need::Medic
@@ -679,6 +685,12 @@ pub fn plan(
                         && r.person(job.who).is_some_and(|f| f.role != Role::Criminal)
                         && (unit.go.better_on_foot() || unit.go.queued > LONG_QUEUE);
                     let stuck = unit.go.tried() && far < near || stays && far < on_foot || afar;
+                    // The truck has only got there when it can pull from where it stands.
+                    let stands = unit.speed.abs() < 0.8 && aboard;
+                    let truck = Plan { at, yaw: body.yaw, half: unit.kind.half };
+                    let pulls = need != Need::Tow || !(stands && (there || stuck)) || haul::pulls(r, &town.solids, car, &truck, job.who);
+                    let (there, stuck) = (there && pulls, stuck && pulls);
+                    let no_room = !pulls && (ended || unit.parked()) || unit.beyond && ended && far >= near;
                     // It has tried to get to the kerb: it is there, nobody finds a place, or that takes too long.
                     let time = if unit.crosses { CROSSES } else { ASIDE };
                     let tried = unit.aside.is_some_and(|since| {
@@ -700,6 +712,14 @@ pub fn plan(
                         info!("{now:.1} no street leads near enough to the car at {:.0} for the tow truck", flat(job.at));
                         r.calls.give_up_for_good(job.who.to_bits(), need);
                         leave(r, unit, now);
+                    } else if no_room && stands {
+                        let on = if unit.beyond { "gives up on" } else { "drives on to the other side of" };
+                        info!("{now:.1} the tow truck at {at:.0} finds no room to pull and {on} the car at {:.0}", flat(job.at));
+                        if unit.beyond {
+                            leave(r, unit, now);
+                        } else {
+                            unit.goes_beyond();
+                        }
                     } else if unit.go.hopeless() && unit.watch.driven > GIVES_UP {
                         leave(r, unit, now);
                     } else if unit.go.hopeless() && !unit.go.backing() {
@@ -784,13 +804,22 @@ pub fn plan(
             let stays = unit.waits && unit.parked() && r.danger.at(at).is_none();
             if moved && !stays && unit.aside.is_none() && now - unit.planned_at > REPLAN && !unit.go.backing() {
                 (unit.goal, unit.planned_at) = (goal, now + (unit.number % 5) as f64 * 0.05);
-                if let Some(way) = r.roads.way_past(at, body.yaw, goal, &unit.shut) {
+                let way = if unit.beyond {
+                    r.roads.way_beyond(at, body.yaw, goal, &unit.shut, BEYOND)
+                } else {
+                    r.roads.way_past(at, body.yaw, goal, &unit.shut)
+                };
+                if let Some(way) = way {
                     unit.go.set(way);
                     unit.park = None;
                 }
             }
             let beside = unit.go.path.end().map_or(0.0, |q| q.distance(goal));
-            let short = if unit.waits { 1.0 } else { (unit.kind.short - beside * 0.5).max(3.0) };
+            let short = match (unit.waits, unit.beyond) {
+                (true, _) => 1.0,
+                (_, true) => TO_ITS_END,
+                _ => (unit.kind.short - beside * 0.5).max(3.0),
+            };
             let taken = |q: &park::Place| {
                 r.cars.iter().any(|c| c.who != car && c.velocity.length() < 0.3 && park::meets(&q.car, &c.plan, 0.3, 0.3))
             };
