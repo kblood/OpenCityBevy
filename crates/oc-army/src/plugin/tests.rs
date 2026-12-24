@@ -212,6 +212,8 @@ fn each_new_hunt_forgets_empty_squads_even_if_other_soldiers_remain() {
     let world = g.app.world_mut();
     let live = world.get::<Trooper>(soldier).unwrap().team;
     let stale = u32::MAX;
+    // Out of the lorry and in the player's sight: one still on the way would go home with it when the hunt ends.
+    world.entity_mut(soldier).remove::<Seated>().get_mut::<Body>().unwrap().at = STREET + Vec3::X * 6.0;
     {
         let mut army = world.resource_mut::<Army>();
         assert!(army.teams.contains_key(&live));

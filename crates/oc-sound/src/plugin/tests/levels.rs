@@ -491,8 +491,10 @@ fn over_noon(list: &[(&'static str, f32)]) -> Vec<(&'static str, f32)> {
         } else {
             booth.game.tell(PlaySound { name: name.into(), at: Some(at), volume: 1.0, pitch: 1.0 });
         }
+        // A meal begins anywhere in its nine seconds, and the forks rest for up to 2.3 of them.
+        let listens = if name == "meal" { 2.6 } else { 1.3 };
         // What comes from far away needs its time.
-        (name, over(&booth.run(1.3 + far / mix::SPEED_OF_SOUND, |_, _| {}), noon))
+        (name, over(&booth.run(listens + far / mix::SPEED_OF_SOUND, |_, _| {}), noon))
     };
     list.iter().map(one).collect()
 }

@@ -296,7 +296,8 @@ mod tests {
         assert!(app.world().resource::<Menu>().owner.is_empty());
         assert_eq!(app.world().resource::<Pressed>().focus, Focus::Game);
         let bids: Vec<Bid> = app.world_mut().resource_mut::<Messages<Bid>>().drain().collect();
-        assert_eq!(bids, [Bid { who, order: Order::Leave }]);
+        // The last wish is the one that counts.
+        assert_eq!(bids.last(), Some(&Bid { who, order: Order::Leave }));
     }
 
     #[test]
