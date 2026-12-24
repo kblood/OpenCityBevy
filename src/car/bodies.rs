@@ -139,8 +139,9 @@ fn no_wall_in_the_middle_of_a_body_wears_lamps() {
             for (a, b) in (0..GRID).flat_map(|a| (0..GRID - a).map(move |b| (a, b))) {
                 let (a, b) = ((a as f32 + 0.33) / GRID as f32, (b as f32 + 0.33) / GRID as f32);
                 let mix = |k: usize| f[0][k] * a + f[1][k] * b + f[2][k] * (1.0 - a - b);
-                let texel = (mix(7) * 128.0) as usize * 128 + (mix(6) * 128.0) as usize;
-                match crate::look::skin_code(skin[texel * 4 + 3]) {
+                // A corner may lie right on the edge of the skin.
+                let place = |k: usize| ((mix(k) * 128.0) as usize).min(127);
+                match crate::look::skin_code(skin[(place(7) * 128 + place(6)) * 4 + 3]) {
                     64 => deep[0] = deep[0].max(model.z[1] - mix(2)),
                     32 => deep[1] = deep[1].max(mix(2) - model.z[0]),
                     _ => {}
