@@ -212,6 +212,8 @@ impl Flight {
         let turning = turn_between(was, self.yaw) / dt.max(1e-4);
 
         // Height: at the goal's height when it gets there.
+        // Surface legs can follow the water below the airfield's zero-height runway.
+        let floor = from.y.min(goal.at.y).min(0.0);
         let rise = goal.at.y - self.at.y;
         let climb = if upright {
             rise.clamp(-2.6, 3.0).clamp(-0.5 - rise.abs(), 0.5 + rise.abs())
@@ -219,14 +221,14 @@ impl Flight {
             (rise / (left / self.speed.max(1.0)).max(0.4)).clamp(-7.0, 7.0)
         };
         self.climb += (climb - self.climb) * (1.8 * dt).min(1.0);
-        if self.at.y <= 0.0 && self.climb < 0.0 || self.rests() {
+        if self.at.y <= floor && self.climb < 0.0 || self.rests() {
             self.climb = 0.0;
         }
 
         let way = ahead(self.yaw) * self.speed * dt;
         self.at += Vec3::new(way.x, self.climb * dt, way.y);
-        if self.at.y < 0.0 || upright && goal.stay > 0.0 && rise.abs() < 0.03 {
-            self.at.y = goal.at.y.max(0.0);
+        if self.at.y < floor || upright && goal.stay > 0.0 && rise.abs() < 0.03 {
+            self.at.y = goal.at.y.max(floor);
         }
 
         // How it leans.
@@ -278,6 +280,18 @@ mod tests {
     use super::*;
     use crate::places;
     use oc_city::collide::{Kind, Obb, World};
+
+    #[test]
+    fn a_seaplane_can_taxi_on_a_surface_below_runway_height() {
+        let spec = Spec::built_in("pelican_seaplane");
+        let sea = -2.0;
+        let mut visit = Flight::new(&spec, vec![by(740.0, sea, -120.0, 3.5), by(740.0, sea, 30.0, 3.5)]);
+        for _ in 0..30 {
+            visit.step(1.0 / 30.0);
+        }
+        assert_eq!(visit.at.y, sea);
+        assert!(visit.at.z > -117.0);
+    }
 
     #[test]
     fn a_helicopter_does_not_land_on_somebody_and_leaves_in_the_end() {
