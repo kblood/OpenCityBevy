@@ -280,6 +280,18 @@ fn a_talk_begins_a_quest_with_their_own_body() {
 }
 
 #[test]
+fn clicking_goodbye_to_an_errand_contact_leaves_the_conversation() {
+    let mut game = Game::new();
+    game.meets(PEOPLE[0]);
+    game.press(&[Action::Interact]);
+    let goodbye = game.res::<Menu>().rows.iter().position(|row| row.text == "Goodbye.").unwrap();
+    game.set::<Menu>().chosen = goodbye;
+    game.press(&[Action::Accept]);
+    assert!(game.res::<Menu>().owner.is_empty());
+    assert_eq!(game.res::<Pressed>().focus, Focus::Game);
+}
+
+#[test]
 fn the_talk_ends_when_the_player_walks_off_or_the_police_come() {
     let mut game = Game::new();
     let p = PEOPLE[2];
@@ -402,6 +414,21 @@ fn the_phone_marks_somebody_and_rings_a_friend() {
     assert_eq!(game.res::<Heard>().favours.len(), 1, "once a day");
     game.press(&[Action::Back, Action::Back]);
     assert!(game.res::<Menu>().owner.is_empty() && game.res::<Pressed>().focus == Focus::Game);
+}
+
+#[test]
+fn clicking_a_person_on_the_errands_page_opens_their_details() {
+    let mut game = Game::new();
+    for who in PEOPLE.iter().copied().take(2) {
+        game.meets(who);
+        game.press(&[Action::Interact, Action::Back]);
+    }
+    game.send(OpenPhone);
+    game.run(DT);
+    let name = game.res::<Menu>().rows[1].text.clone();
+    game.set::<Menu>().chosen = 1;
+    game.press(&[Action::Accept]);
+    assert_eq!(game.res::<Menu>().title, name);
 }
 
 #[test]
