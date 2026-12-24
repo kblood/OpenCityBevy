@@ -41,12 +41,12 @@ impl MiniGl {
         let calm: Vec<u16> = wild.iter().map(|p| p & 0xF008).collect();
         for (name, picture) in [("wild", &wild), ("calm", &calm)] {
             self.frame(&format!("a {name} tile made ready by us"), 8, |gl| {
-                (0..8).for_each(|_| _ = std::hint::black_box(gl.widen(picture)));
+                (0..8).for_each(|_| _ = std::hint::black_box(gl.widen(picture.iter().copied())));
             });
         }
         self.tile(0, &wild);
         for high in [TILE, TILE / 4, 1] {
-            self.frame(&format!("{high} rows of a tile sent"), 8, |gl| (0..8).for_each(|_| gl.send(high)));
+            self.frame(&format!("{high} rows of a tile sent"), 8, |gl| (0..8).for_each(|_| gl.send(Area::new(0, 0, TILE, high))));
         }
         self.frame("8 tiles sent, one after the other", 8, |gl| {
             for id in 0..8 {
