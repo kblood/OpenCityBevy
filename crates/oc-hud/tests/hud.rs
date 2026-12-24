@@ -381,6 +381,11 @@ fn away_from_the_dials_a_long_hint_has_a_second_row() {
     let [bar, prompt, lines] = p.words(&long);
     assert_eq!((prompt.y, prompt.y + prompt.h, lines), (p.prompt.y - LINE, p.prompt.y + p.prompt.h, p.lines));
     assert!(bar.x > p.aim.x + p.aim.w && bar.h == p.bar.h && bar.y + bar.h < prompt.y, "{bar:?} {prompt:?}");
+    // A key stays with its word, at the dials too, and so does one of two words. What only looks like a key does not hold a row back.
+    let dials = |prompt: &str| p.hint(&Shown { prompt: prompt.into(), dials: true, ..Default::default() });
+    assert_eq!(dials("Bertrand Loom calls · T  PHONE"), ["Bertrand Loom calls ·", "T PHONE"]);
+    assert_eq!(dials("Bertrand Loom calls · Pad up  PHONE"), ["Bertrand Loom calls ·", "Pad up PHONE"]);
+    assert_eq!(p.hint(&on_foot("30 WEST CORAL GATE  8 MIN · E  WAIT")).join(" "), "30 WEST CORAL GATE 8 MIN · E WAIT");
     // The wheel lies over that place: one row while it is open, and only whole parts of it.
     let wheel = Some(WheelShown { name: "Pistol".into(), ..Default::default() });
     let open = Shown { wheel, bar: None, ..on_foot("F  GET OUT · R  START THE GHOST OF NUMBER FOUR") };

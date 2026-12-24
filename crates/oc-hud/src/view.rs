@@ -160,7 +160,10 @@ impl Places {
         {
             text = first;
         }
-        if width(text) <= wide { vec![text.into()] } else { rows(text, wide, most as usize) }
+        if width(text) <= wide {
+            return vec![text.into()];
+        }
+        by_keys(text, wide).filter(|r| r.len() as i32 <= most).unwrap_or_else(|| rows(text, wide, most as usize))
     }
 
     /// Whether the bar stands under the words, since a long prompt leaves no room for it.
@@ -1002,6 +1005,40 @@ fn draw_prompt(c: &mut Canvas, a: Area, rows: &[String]) {
     for (i, row) in rows.iter().enumerate() {
         c.text(x + 4, a.y + (a.h - 6).min(8) / 2 + i as i32 * LINE, row, 1, WHITE);
     }
+}
+
+/// The rows of a hint, in which a key and the word behind its gap (`T  PHONE`, `HOLD Stick up  FASTER`) stay together. None where
+/// these two alone are too wide.
+fn by_keys(text: &str, wide: i32) -> Option<Vec<String>> {
+    let mut pieces: Vec<String> = Vec::new();
+    for (i, part) in text.split(" · ").enumerate() {
+        if i > 0 {
+            pieces.push("·".into());
+        }
+        // Behind a wide gap comes another key.
+        for half in part.split("     ") {
+            // No key has more than two words: before a gap there may also be `30 WEST CORAL GATE`.
+            let most = if half.starts_with("HOLD ") || half.starts_with("PRESS ") { 3 } else { 2 };
+            let mut rest = half;
+            if let Some((key, does)) = half.split_once("  ").filter(|(key, _)| key.split(' ').count() <= most) {
+                let (word, more) = does.split_once(' ').unwrap_or((does, ""));
+                pieces.push(format!("{key} {word}"));
+                rest = more;
+            }
+            pieces.extend(rest.split_whitespace().map(str::to_owned));
+        }
+    }
+    let mut rows: Vec<String> = Vec::new();
+    for piece in pieces {
+        if width(&piece) > wide {
+            return None;
+        }
+        match rows.last_mut() {
+            Some(row) if width(&format!("{row} {piece}")) <= wide => *row = format!("{row} {piece}"),
+            _ => rows.push(piece),
+        }
+    }
+    Some(rows)
 }
 
 /// At most so many rows; what is left over is cut.

@@ -226,7 +226,18 @@ fn screens() -> Vec<Places> {
     all.into_iter().map(|(w, h)| Places::of(w as i32, h as i32)).collect()
 }
 
-/// Those of `said` (place, text, what stays) that lose more than they may. Whether there is a bar only matters at the dials.
+/// Whether some key stands at the end of a row and its word on the next. `HOLD` with a long name may.
+fn torn(text: &str, rows: &[String]) -> bool {
+    let read = plain(&rows.join(" "));
+    text.split(" · ")
+        .filter(|part| !part.starts_with("HOLD "))
+        .filter_map(|part| part.split_once("  ").filter(|(key, _)| key.split(' ').count() <= 2))
+        .map(|(key, does)| format!("{key} {}", does.split(' ').next().unwrap_or_default()))
+        .any(|both| read.contains(&both) && !rows.iter().any(|r| plain(r).contains(&both)))
+}
+
+/// Those of `said` (place, text, what stays) that lose more than they may, or have a key without its word. Whether there is a bar only
+/// matters at the dials.
 fn cut(said: &BTreeSet<Hint>, dials: bool) -> Vec<String> {
     let mut cut = Vec::new();
     let bar = || Some(BarShown { text: "SOMEBODY CALLS THE POLICE".into(), fill: 40, good: false });
@@ -235,9 +246,10 @@ fn cut(said: &BTreeSet<Hint>, dials: bool) -> Vec<String> {
             for bar in [None, bar()].into_iter().take(if dials { 2 } else { 1 }) {
                 let flight = (*place == AIR).then(FlightShown::default);
                 let shown = Shown { prompt: text.clone(), bar, flight, dials, ..Default::default() };
-                let read = plain(&places.hint(&shown).join(" "));
-                if !plain(text).starts_with(&read) || !read.starts_with(&plain(stays)) {
-                    cut.push(format!("{} dots: {text:?} is {read:?}", places.lines.w));
+                let rows = places.hint(&shown);
+                let read = plain(&rows.join(" "));
+                if !plain(text).starts_with(&read) || !read.starts_with(&plain(stays)) || torn(text, &rows) {
+                    cut.push(format!("{} dots: {text:?} is {rows:?}", places.lines.w));
                 }
             }
         }
