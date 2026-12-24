@@ -414,3 +414,58 @@ fn what_can_be_done_anywhere_waits_for_every_other_prompt() {
     assert_eq!((game.prompt(), game.heard().paid), ("HOLD E  THE SAFE".to_owned(), 0));
     assert!(game.street().on.is_some());
 }
+
+/// How often the use key opened a machine that offers its line after everybody else and opens on the spot, and a counter that does not
+/// look whose line is shown.
+#[derive(Resource, Default)]
+struct Opened(u32, u32);
+const MACHINE: &str = "E  CASH MACHINE";
+
+fn machine_and_counter(app: &mut App) {
+    let machine = |mut p: ResMut<Prompt>, pressed: Res<Pressed>, mut opened: ResMut<Opened>| {
+        p.offer(5, MACHINE);
+        opened.0 += u32::from(p.text == MACHINE && pressed.now(Action::Interact));
+    };
+    let counter = |pressed: Res<Pressed>, mut opened: ResMut<Opened>| opened.1 += u32::from(pressed.now(Action::Interact));
+    app.init_resource::<Opened>();
+    app.add_systems(Update, (counter.in_set(Phase::Think), machine.after(Phase::Think).before(Phase::Move)));
+}
+fn opened(game: &Game) -> (u32, u32) {
+    let o = game.app.world().resource::<Opened>();
+    (o.0, o.1)
+}
+
+#[test]
+fn giving_it_back_comes_before_the_machine_they_wait_at() {
+    for (tale, back) in [("purse", "GIVE THE BAG BACK"), ("wallet", "GIVE THE WALLET BACK")] {
+        let mut game = Game::new();
+        machine_and_counter(&mut game.app);
+        game.begin(tale);
+        game.app.world_mut().resource_mut::<Street>().on.as_mut().unwrap().show.beat = Beat::Carry;
+        game.run(0.2);
+        game.stand_by(0, 2.0);
+        assert!(game.prompt().contains(back), "{tale}: {}", game.prompt());
+        game.hold(0.2);
+        assert_eq!(opened(&game), (0, 0), "{tale}: one press did two things");
+        assert_eq!(game.heard().news.last().and_then(|n| n.ended), Some("gave it back"), "{tale}");
+        assert!(game.heard().paid > 0 && game.heard().crimes.is_empty());
+        // The case is over: the machine has its line and its key again.
+        assert_eq!(game.prompt(), MACHINE);
+        game.hold(0.2);
+        assert_eq!(opened(&game), (1, 1), "{tale}");
+    }
+}
+
+#[test]
+fn away_from_them_the_machine_has_the_key() {
+    let mut game = Game::new();
+    machine_and_counter(&mut game.app);
+    game.begin("wallet");
+    game.app.world_mut().resource_mut::<Street>().on.as_mut().unwrap().show.beat = Beat::Carry;
+    game.run(0.2);
+    assert_eq!(game.prompt(), MACHINE);
+    game.hold(0.8);
+    // The money can be kept anywhere, but not with the press that opens the machine.
+    assert_eq!((opened(&game), game.heard().paid), ((1, 1), 0));
+    assert!(game.street().on.is_some());
+}
