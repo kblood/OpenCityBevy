@@ -271,6 +271,22 @@ fn free_side(at: Vec2, ahead: Vec2, half: f32, block: (Vec2, f32), others: &[(Ve
     })
 }
 
+/// How far a car reaches to the side and along the way of whoever drives `ahead`. For anything as long as a car its half width does
+/// for both, and the distances the driver keeps go by that; a bus or a truck is as long as it is, and it may stand across the road.
+fn reach(half: Vec3, yaw: f32, ahead: Vec2) -> (f32, f32) {
+    /// By so much the back of an ordinary car is nearer than the driver takes it to be.
+    const NEARER: f32 = 1.4;
+    let wide = half.x.max(0.9);
+    if half.z < 3.0 {
+        return (wide, wide);
+    }
+    let nose = Vec2::new(yaw.sin(), yaw.cos());
+    let (along, across) = (nose.dot(ahead).abs(), nose.perp_dot(ahead).abs());
+    // On a bend its corners stand out a little; that is no reason to stop for one that comes the other way.
+    let side = if across > 0.5 { half.z * across + wide * along } else { wide };
+    (side, (half.z * along + wide * across - NEARER).max(wide))
+}
+
 /// What a driver makes of a parked car they would only just touch: nothing to wait for, but this much to keep to the other side, + is to
 /// the right. `None` when it is well clear, or so much in the way that one has to go round it. `aside` is how far to the right it stands,
 /// `sum` half of both cars' widths.
@@ -736,27 +752,27 @@ impl Play {
             .cars
             .iter()
             .filter(|c| c.id != car.id)
-            .map(|c| (c.at, c.half.x.max(0.9), c.id, false))
-            .chain(w.people.iter().filter(|m| m.seated.is_none() && !m.dead).map(|m| (m.at, 0.3, m.id, true)));
-        for (at, half, id, walks) in bodies {
+            .map(|c| (c.at, reach(c.half, c.yaw, ahead), c.id, false))
+            .chain(w.people.iter().filter(|m| m.seated.is_none() && !m.dead).map(|m| (m.at, (0.3, 0.3), m.id, true)));
+        for (at, (half, deep), id, walks) in bodies {
             if self.passing.is_some_and(|p| p.0 == id) {
                 continue;
             }
             let d = flat(at) - pose.at;
             let along = d.dot(ahead);
-            if !walks && along > -half && along < 18.0 && (at.y - car.at.y).abs() < 2.0 {
+            if !walks && along > -deep && along < 18.0 + deep && (at.y - car.at.y).abs() < 2.0 {
                 let parked = w.cars.iter().any(|c| c.id == id && c.velocity.length() < 0.3 && c.motion != Motion::Guided) && !manned(id);
                 let keep = squeeze(d.dot(Vec2::new(-ahead.y, ahead.x)), car.half.x + half).filter(|_| parked);
                 if let Some(keep) = keep {
                     (to_left, to_right) = (to_left.min(keep), to_right.max(keep));
                     // Close by and still in the way, it is one to go round like any other.
-                    if keep.abs() < 0.4 || along - car.half.z - half > 2.0 {
+                    if keep.abs() < 0.4 || along - car.half.z - deep > 2.0 {
                         continue;
                     }
                 }
             }
             if along > 0.0 && (d - ahead * along).length() < car.half.x + half + 0.1 && (at.y - car.at.y).abs() < 2.0 {
-                let free = along - car.half.z - half;
+                let free = along - car.half.z - deep;
                 if walks {
                     soul = soul.min(free);
                 }
@@ -3244,6 +3260,17 @@ mod tests {
         IntoSystem::into_system(act).initialize(&mut world);
         IntoSystem::into_system(listen).initialize(&mut world);
         IntoSystem::into_system(look_aside).initialize(&mut world);
+    }
+
+    #[test]
+    fn a_bus_is_as_long_as_it_is_and_a_car_as_the_driver_is_used_to() {
+        let (east, bus) = (Vec2::X, Vec3::new(1.25, 1.5, 5.5));
+        let near = |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).abs() < 0.01 && (a.1 - b.1).abs() < 0.01;
+        let turned = std::f32::consts::FRAC_PI_2;
+        assert!(near(reach(Vec3::new(0.95, 0.7, 2.3), turned, east), (0.95, 0.95)));
+        assert!(near(reach(bus, turned, east), (1.25, 4.1)), "its back comes long before its middle");
+        assert!(near(reach(bus, 0.0, east), (5.5, 1.25)), "across the road it bars both lanes");
+        assert!(reach(bus, turned + 0.3, east).0 < 1.3, "on a bend it keeps to its own");
     }
 
     #[test]
