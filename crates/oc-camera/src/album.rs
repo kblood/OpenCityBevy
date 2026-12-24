@@ -5,9 +5,9 @@ use crate::{
     scene::Sight,
     snap::{Snap, read_line},
 };
+use oc_platform::fs;
 use serde::{Deserialize, Serialize};
 use std::{
-    fs,
     io::BufReader,
     path::{Path, PathBuf},
     sync::Arc,

@@ -17,6 +17,7 @@ bevy = { workspace = true, optional = true }
 glam.workspace = true
 oc-city.workspace = true
 oc-contract = { workspace = true, optional = true }
+oc-platform.workspace = true
 
 [dev-dependencies]
 # Tests the plugin too, as long as the game does not use this crate and switch it on.

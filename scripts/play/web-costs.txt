@@ -1,0 +1,25 @@
+# Downtown on foot and by car, for measuring the browser version from outside: each `log` says that the place is reached and the
+# next forty seconds are alike. docs/WEB.md says how it is played.
+title off
+wait 2
+tap backspace 3
+guard
+weather clear
+quality 2
+
+hour 12
+place 126 84 -90
+wait 8
+log HERE street
+roam 40
+
+hour 14
+place 153 60 0
+wait 2
+steal parked
+park -560 -295.9 90
+wait 4
+log HERE drive
+drive 240 -301.7 30 through 40
+log HERE over
+state

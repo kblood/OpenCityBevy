@@ -55,7 +55,7 @@ struct File {
 }
 
 pub fn read(path: &Path) -> Result<Model, String> {
-    let text = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let text = oc_platform::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut file: File = serde_json::from_slice(&text).map_err(|e| format!("{}: {e}", path.display()))?;
     let spec = bikes::find(&file.id).filter(|_| file.schema == "opencity-bevy.bike.v1");
     let spec = spec.ok_or_else(|| format!("{}: not a bike of this version", path.display()))?;

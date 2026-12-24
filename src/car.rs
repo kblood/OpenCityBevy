@@ -113,7 +113,7 @@ pub fn triangles(vertices: &[[f32; 8]]) -> Vec<[Vec3; 3]> {
 
 impl Model {
     pub fn read(path: &Path) -> Result<Model, String> {
-        let text = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let text = oc_platform::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
         let mut model: Model = serde_json::from_slice(&text).map_err(|e| format!("{}: {e}", path.display()))?;
         if model.schema != "opencity-bevy.car.v1" || !model.vertices.len().is_multiple_of(3) {
             return Err(format!("{}: not a car of this version", path.display()));

@@ -87,7 +87,7 @@ impl Hangar {
     pub fn read(folder: &std::path::Path) -> Hangar {
         let one = |id: &str| {
             let path = folder.join(format!("{id}.json"));
-            let text = std::fs::read_to_string(&path).map_err(|e| e.to_string());
+            let text = oc_platform::fs::read_to_string(&path).map_err(|e| e.to_string());
             match text.and_then(|t| Ok((Spec::read(&t)?, shape::read(&t)?))) {
                 Ok((spec, parts)) => Model { spec, parts },
                 Err(e) => {

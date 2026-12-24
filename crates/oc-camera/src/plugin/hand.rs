@@ -11,7 +11,8 @@ use crate::{
 };
 use bevy::prelude::*;
 use oc_contract::*;
-use std::{fs, path::Path, sync::Arc};
+use oc_platform::{exists, fs, thread};
+use std::{path::Path, sync::Arc};
 
 // The ids of the rows on the phone.
 pub const CAMERA: &str = "camera";
@@ -418,7 +419,7 @@ pub fn develop(
                 None => say(&mut desk, "There is no folder to save it in.".into()),
                 Some(folder) => {
                     let (folder, snap, when) = (folder.join("pictures"), snap.clone(), (clock.day, clock.hour));
-                    let write = std::thread::Builder::new().name("picture".into());
+                    let write = thread::Builder::new().name("picture".into());
                     match write.spawn(move || save(&folder, &snap, when)) {
                         Ok(job) => desk.writing = Some(job),
                         Err(e) => say(&mut desk, format!("Not saved: {e}")),
@@ -431,6 +432,7 @@ pub fn develop(
         && let Some(job) = desk.writing.take()
     {
         let text = match job.join() {
+            Ok(Ok(file)) if cfg!(target_arch = "wasm32") => format!("Saved as {file}, with your downloads."),
             Ok(Ok(file)) => format!("Saved as pictures/{file}, beside your saved games."),
             Ok(Err(e)) => format!("Not saved: {e}"),
             Err(_) => "Not saved.".into(),
@@ -454,7 +456,7 @@ fn save(folder: &Path, snap: &Snap, (day, hour): (u32, f32)) -> Result<String, S
     let bytes = snap.enlarge(TALL.div_ceil(snap.h.max(1)).clamp(1, 8)).png("")?;
     let minutes = (hour.rem_euclid(24.0) * 60.0) as u32;
     let name = |n: u32| format!("opencity-day{day}-{:02}{:02}-{n}.png", minutes / 60, minutes % 60);
-    let free = (1..10_000).map(name).find(|n| !folder.join(n).exists()).ok_or("the folder is full")?;
+    let free = (1..10_000).map(name).find(|n| !exists(folder.join(n))).ok_or("the folder is full")?;
     put(&folder.join(&free), &bytes)?;
     Ok(free)
 }

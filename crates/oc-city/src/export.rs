@@ -2,8 +2,9 @@
 //!
 //! The export's frame is ours: right-handed, y up, metres, `yaw = atan2(x, z)`, so nothing is converted.
 
+use oc_platform::{fs, thread};
 use serde::Deserialize;
-use std::{collections::HashMap, fs, path::Path};
+use std::{collections::HashMap, path::Path};
 
 pub const SCHEMA: &str = "opencity.city-export.v1";
 pub const CURB: f32 = 0.16;
@@ -307,7 +308,7 @@ impl City {
         let graph: Graph = json(&dir.join("graph.json"))?;
         // Files are independent, so a few threads share them.
         let keys: Vec<&str> = layout.tiles.iter().map(|t| t.key.as_str()).collect();
-        let tiles = std::thread::scope(|scope| {
+        let tiles = thread::scope(|scope| {
             let workers: Vec<_> = keys
                 .chunks(keys.len().div_ceil(6).max(1))
                 .map(|part| scope.spawn(move || part.iter().map(|key| read_tile(dir, key)).collect::<Vec<_>>()))

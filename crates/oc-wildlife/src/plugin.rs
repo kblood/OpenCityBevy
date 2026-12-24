@@ -19,13 +19,13 @@ use bevy::{
     ecs::system::SystemParam,
     mesh::{Indices, MeshTag, MeshVertexAttribute, PrimitiveTopology, VertexAttributeValues, VertexFormat},
     prelude::*,
-    tasks::{AsyncComputeTaskPool, Task, block_on},
 };
 use oc_city::{
     collide::{LAKE, QUAY, World as Solids},
     graph::read_anchors,
 };
 use oc_contract::*;
+use oc_platform::task;
 
 /// The owner of the ranger and the others, and our part of the save.
 const US: &str = "wildlife";
@@ -94,7 +94,7 @@ pub struct Wildlife {
     /// Frames of play since the city is new, until the animals are there.
     new: Option<u32>,
     /// Is being made, away from the game's own thread.
-    coming: Option<Task<Life>>,
+    coming: Option<task::Task<Life>>,
     /// The album of a save that was read before the animals were there.
     album: Option<Album>,
     folk: Vec<One>,
@@ -149,12 +149,12 @@ fn settle(town: Res<Town>, mut wild: ResMut<Wildlife>) {
             let anchors = read_anchors(&folder).unwrap_or_default();
             Life::new(SEED, Places::find(&city, &solids, &anchors), station::stands(&solids))
         };
-        wild.coming = Some(AsyncComputeTaskPool::get().spawn(work));
+        wild.coming = Some(task::begin(work));
     }
     if frames == COME
         && let Some(work) = wild.coming.take()
     {
-        let mut life = block_on(work);
+        let mut life = task::wait(work);
         life.round.album = wild.album.take().unwrap_or_default();
         wild.life = Some(life);
         wild.age = 0;

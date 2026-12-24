@@ -1,8 +1,9 @@
 //! What the player set, kept in one small file beside the saves.
 
 use crate::{bindings::Bindings, view};
+use oc_platform::fs;
 use serde::{Deserialize, Serialize};
-use std::{fs, io, path::Path};
+use std::{io, path::Path};
 
 /// Heights of the low-resolution picture.
 pub const PICTURES: [u32; 3] = [180, 270, 360];

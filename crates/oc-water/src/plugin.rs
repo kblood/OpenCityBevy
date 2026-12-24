@@ -106,7 +106,7 @@ impl Yard {
         let one = |id: &str| -> Result<Kind, String> {
             let file = |end: &str| {
                 let path = folder.join(format!("{id}.{end}"));
-                std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))
+                oc_platform::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))
             };
             let text = String::from_utf8(file("json")?).map_err(|e| format!("{id}: {e}"))?;
             let model = Model::read(&text)?;

@@ -2,6 +2,10 @@
 //! replaced by empty ones with the same signatures, so this finds mistakes in our code, not in how it fits Bevy.
 use naga::valid::{Capabilities, ValidationFlags, Validator};
 
+/// How a browser gets the shader of the city.
+#[path = "../src/look/shader.rs"]
+mod browser;
+
 const BEVY: &str = "
 struct View { clip_from_view: mat4x4<f32>, world_position: vec3<f32> };
 @group(0) @binding(0) var<uniform> view: View;
@@ -15,12 +19,34 @@ fn position_world_to_clip(p: vec3<f32>) -> vec4<f32> { return vec4<f32>(p, 1.0);
 #[test]
 fn the_shaders_compile() {
     // Once as dots and once blended: `Retro::soft` asks for the second.
-    let [dots, blended] = [false, true].map(|soft| with(include_str!("../assets/sky/retro.wesl"), "SOFT", soft));
+    let retro = include_str!("../assets/sky/retro.wesl");
+    let [dots, blended] = [false, true].map(|soft| with(retro, "SOFT", soft));
     assert!(dots.contains("const BLENDED: bool = false;") && blended.contains("const BLENDED: bool = true;"));
     assert!([&dots, &blended].iter().all(|s| s.matches("const BLENDED").count() == 1 && !s.contains("@if(")));
-    compile(&dots);
-    compile(&blended);
-    compile(include_str!("../assets/sky/sky.wesl"));
+    let _ = (compile(&dots), compile(&blended));
+    let sky = include_str!("../assets/sky/sky.wesl");
+    // A browser gets them in WebGL2's language, which lacks some of what the others have, and that of the city as one for both.
+    let both = browser::joined(retro);
+    assert!(!both.contains("@if("));
+    [&both, sky].iter().for_each(|s| for_webgl(&compile(s)));
+}
+
+fn for_webgl((module, info): &(naga::Module, naga::valid::ModuleInfo)) {
+    use naga::back::glsl::{Options, PipelineOptions, Version, Writer};
+    let options = Options { version: Version::Embedded { version: 300, is_webgl: true }, ..Default::default() };
+    for entry in &module.entry_points {
+        let pipeline = PipelineOptions { shader_stage: entry.stage, entry_point: entry.name.clone(), multiview: None };
+        let mut text = String::new();
+        Writer::new(&mut text, module, info, &options, &pipeline, naga::proc::BoundsCheckPolicies::default())
+            .and_then(|mut writer| writer.write())
+            .unwrap_or_else(|e| panic!("{}: {e}", entry.name));
+        assert!(text.starts_with("#version 300 es"));
+        // It chooses with `mix`, which takes whole numbers only in later versions. The compiler does not say so.
+        let whole = |l: &&str| {
+            l.contains("mix(ivec") || l.contains("mix(uvec") || (l.contains("ivec") || l.contains("uvec")) && l.contains("= mix(")
+        };
+        assert_eq!(text.lines().find(whole), None);
+    }
 }
 
 /// As Bevy hands it to the card when it has asked for this, or has not. The question only stands before a declaration, in its line.
@@ -84,10 +110,13 @@ fn linear_to_srgb(c: vec3<f32>) -> vec3<f32> { return c; }
     }
 }
 
-fn compile(source: &str) {
+fn compile(source: &str) -> (naga::Module, naga::valid::ModuleInfo) {
     let ours: String = source.lines().filter(|l| !l.starts_with("import ")).map(|l| format!("{l}\n")).collect();
     let text = format!("{BEVY}{}", ours.replace("constants::MATERIAL_BIND_GROUP", "3"));
     let module = naga::front::wgsl::parse_str(&text).unwrap_or_else(|e| panic!("{}", e.emit_to_string(&text)));
-    Validator::new(ValidationFlags::all(), Capabilities::all()).validate(&module).unwrap_or_else(|e| panic!("{}", e.emit_to_string(&text)));
+    let info = Validator::new(ValidationFlags::all(), Capabilities::all())
+        .validate(&module)
+        .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&text)));
     assert_eq!(module.entry_points.len(), 2);
+    (module, info)
 }

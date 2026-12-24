@@ -15,13 +15,20 @@ use opencity_bevy::{bot, face, farewell, faults, game, headless, limit, long, pl
 use std::{path::PathBuf, process::ExitCode, time::Duration};
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    #[cfg(target_arch = "wasm32")]
+    if let Err(e) = opencity_bevy::web::unpack() {
+        farewell::show(&e);
+        return ExitCode::from(2);
+    }
+    let args: Vec<String> = oc_platform::env::args().skip(1).collect();
     let value = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1));
     let flag = |name: &str| args.iter().any(|a| a == name);
     let number = |name: &str, otherwise: f32| value(name).and_then(|s| s.parse().ok()).unwrap_or(otherwise);
     let script = value("--play").map(PathBuf::from);
     let (bare, offscreen) =
         (flag("--headless") || script.is_some() && !flag("--draw"), flag("--smoke") || script.is_some() && flag("--draw"));
+    // In a page a script is played before everybody's eyes.
+    let offscreen = offscreen && !cfg!(target_arch = "wasm32");
     let out = |name: &str| value("--out").map_or_else(|| PathBuf::from(name), PathBuf::from);
     let mut hidden = None;
     if flag("--window-check") {
@@ -32,12 +39,12 @@ fn main() -> ExitCode {
                 return ExitCode::from(3);
             }
         }
-        let _ = std::fs::create_dir_all(out("test-results/window"));
+        let _ = oc_platform::fs::create_dir_all(out("test-results/window"));
     }
     // Nobody sits at a run that plays by itself.
-    let automatic = bare || offscreen || hidden.is_some() || flag("--bot");
+    let automatic = bare || offscreen || script.is_some() || hidden.is_some() || flag("--bot");
     // Nor, perhaps, at a silent one: no box may wait there for somebody to close it.
-    let alone = automatic || std::env::var_os("OPENCITY_MUTE").is_some_and(|v| !v.is_empty() && v != "0");
+    let alone = automatic || oc_platform::env::var_os("OPENCITY_MUTE").is_some_and(|v| !v.is_empty() && v != "0");
     let assets = match game::find_assets() {
         Ok(path) => path,
         Err(e) => {
@@ -56,6 +63,8 @@ fn main() -> ExitCode {
     let mut app = App::new();
     // First of all, so that it holds for the drawing side as well.
     app.set_error_handler(faults::handle);
+    #[cfg(target_arch = "wasm32")]
+    app.add_plugins(opencity_bevy::web::WebPlugin);
     if bare {
         start::add_bare(&mut app, &assets, number("--threads", 3.0).clamp(1.0, 64.0) as usize);
     } else if offscreen {
@@ -68,6 +77,10 @@ fn main() -> ExitCode {
     } else {
         app.add_plugins(start::plugins(&assets).set(WindowPlugin {
             primary_window: Some(Window {
+                #[cfg(target_arch = "wasm32")]
+                canvas: Some(opencity_bevy::web::CANVAS.into()),
+                #[cfg(target_arch = "wasm32")]
+                fit_canvas_to_parent: true,
                 title: "OpenCityBevy".into(),
                 // One dot of the picture is a whole number of screen pixels, whatever the desktop's scaling.
                 resolution: WindowResolution::new(size.x, size.y).with_scale_factor_override(1.0),
@@ -79,7 +92,8 @@ fn main() -> ExitCode {
         }));
         app.add_plugins(face::FacePlugin);
     }
-    let costs = |file: &PathBuf| std::fs::read_to_string(file).is_ok_and(|s| s.lines().any(|l| l.trim_start().starts_with("costs")));
+    let costs =
+        |file: &PathBuf| oc_platform::fs::read_to_string(file).is_ok_and(|s| s.lines().any(|l| l.trim_start().starts_with("costs")));
     if !bare && script.as_ref().is_some_and(costs) {
         app.init_resource::<timetable::Timetable>();
         timetable::claim(&mut app, "bevy");

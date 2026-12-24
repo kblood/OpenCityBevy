@@ -583,7 +583,7 @@ pub fn bake(city: &City, size: usize) -> Vec<u8> {
         out
     };
     let threads = 6;
-    let shadows: Vec<(Vec<Vec2>, u8)> = std::thread::scope(|s| {
+    let shadows: Vec<(Vec<Vec2>, u8)> = oc_platform::thread::scope(|s| {
         let work: Vec<_> = city.tiles.chunks(city.tiles.len().div_ceil(threads).max(1)).map(|t| s.spawn(move || casters(t))).collect();
         work.into_iter().flat_map(|w| w.join().expect("the shadow bake panicked")).collect()
     });
@@ -592,7 +592,7 @@ pub fn bake(city: &City, size: usize) -> Vec<u8> {
 
     let mut out = vec![0u8; size * size * 2];
     let rows = size.div_ceil(threads);
-    std::thread::scope(|s| {
+    oc_platform::thread::scope(|s| {
         for (part, band) in out.chunks_mut(rows * size * 2).enumerate() {
             let (shadows, lamps) = (&shadows, &lamps);
             s.spawn(move || {

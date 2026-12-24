@@ -110,7 +110,7 @@ pub struct LoadSlot(pub String);
 pub struct SettingsFile(pub Option<PathBuf>);
 impl Default for SettingsFile {
     fn default() -> Self {
-        let set = |name| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
+        let set = |name| oc_platform::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
         let folder = if cfg!(windows) { set("APPDATA") } else { set("XDG_CONFIG_HOME").or_else(|| set("HOME").map(|h| h.join(".config"))) };
         SettingsFile(folder.map(|f| f.join("OpenCityBevy").join("settings.json")))
     }

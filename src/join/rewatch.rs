@@ -24,6 +24,7 @@ use oc_hud::{
     settings::Settings,
     wants::{self as hud, AtTitle, FilmKeys, LoadSlot, NewGame},
 };
+use oc_platform::time::Instant;
 use oc_rewatch::{
     plugin::Rewatch,
     tape::{CarAt, PersonAt},
@@ -33,7 +34,6 @@ use oc_scenes::wants::Showing as Scene;
 use oc_sound::drive::{self, Make};
 use oc_vehicles::{bike::Bike, damage::Damage};
 use oc_workshop::wants::Tuned;
-use std::time::Instant;
 
 const OWNER: &str = "rewatch";
 /// So many of the cast are made in one frame, and so many frames they have to get their shapes, all behind the black.

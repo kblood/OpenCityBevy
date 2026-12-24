@@ -22,10 +22,8 @@ use bevy::{ecs::system::SystemParam, prelude::*};
 use glam::Vec2;
 use oc_city::collide::Obb;
 use oc_contract::*;
-use std::{
-    collections::BTreeMap,
-    time::{Duration, Instant},
-};
+use oc_platform::time::Instant;
+use std::{collections::BTreeMap, time::Duration};
 
 /// Traffic cars round the player, for the low, the middle and the high quality.
 const CARS: [usize; 3] = [16, 26, 34];
@@ -307,7 +305,7 @@ fn open(mut commands: Commands, town: Res<Town>, old: Option<Res<Traffic>>, mut 
         return;
     }
     let file = town.folder.join("graph.json");
-    let graph = std::fs::read_to_string(&file).map_err(|e| e.to_string()).and_then(|t| Graph::read(&t));
+    let graph = oc_platform::fs::read_to_string(&file).map_err(|e| e.to_string()).and_then(|t| Graph::read(&t));
     let graph = graph.unwrap_or_else(|e| {
         warn!("no traffic: {e}");
         Graph::default()

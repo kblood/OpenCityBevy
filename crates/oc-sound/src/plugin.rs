@@ -1,6 +1,8 @@
 //! Joins the rules to the game through `oc-contract`: reads the facts of the frame and turns them into voices.
 
 mod bank;
+#[cfg(target_arch = "wasm32")]
+mod browser;
 mod radio;
 mod voices;
 
@@ -16,6 +18,7 @@ use crate::synth::{self, Chance};
 use crate::table::{self, Sound, Takes};
 use crate::wants::{Group, Hum, Inside, Lightning, Muted, OwnHorn, RadioNews, RadioNow, Room, Score, Tank, Volumes, Wields};
 use bank::Bank;
+#[cfg_attr(target_arch = "wasm32", allow(unused_imports))]
 use bevy::audio::{AddAudioSource, AudioPlayer, AudioPlugin, AudioSink, AudioSource, ChannelCount, Decodable, SampleRate, Source};
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -33,6 +36,11 @@ pub struct SoundPlugin;
 impl Plugin for SoundPlugin {
     fn build(&self, app: &mut App) {
         let quiet = quiet(app.world());
+        #[cfg(target_arch = "wasm32")]
+        if !quiet {
+            browser::plug(app);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
         if !quiet {
             if !app.is_plugin_added::<AudioPlugin>() {
                 app.add_plugins(AudioPlugin::default());
@@ -64,8 +72,8 @@ impl Plugin for SoundPlugin {
 /// Whether this run may not make a sound: tests, smokes, or when asked.
 fn quiet(world: &World) -> bool {
     world.contains_resource::<Muted>()
-        || std::env::var_os("OPENCITY_MUTE").is_some_and(|v| !v.is_empty() && v != "0")
-        || std::env::args().any(|a| plays_by_itself(&a))
+        || oc_platform::env::var_os("OPENCITY_MUTE").is_some_and(|v| !v.is_empty() && v != "0")
+        || oc_platform::env::args().any(|a| plays_by_itself(&a))
 }
 
 /// The arguments of runs without a person at the keys.
@@ -126,6 +134,7 @@ impl Source for MixSource {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn open(mut commands: Commands, mut studio: ResMut<Studio>, mut mixes: ResMut<Assets<CityMix>>, server: Res<AssetServer>) {
     let mix = CityMix::default();
     commands.insert_resource(Output(mix.0.clone()));
@@ -1079,7 +1088,7 @@ fn city(
     let kept = mix::walls(studio.ear.house) * (1.0 - 0.6 * under);
     let districts = &*air.districts.get_or_insert_with(|| {
         let file = town.folder.join("layout.json");
-        let read = std::fs::read(&file).map_err(|e| e.to_string()).and_then(|t| Districts::read(&t).map_err(|e| e.to_string()));
+        let read = oc_platform::fs::read(&file).map_err(|e| e.to_string()).and_then(|t| Districts::read(&t).map_err(|e| e.to_string()));
         read.unwrap_or_else(|e| {
             warn!("no districts, the whole city sounds like downtown: {e}");
             Districts::default()
@@ -1154,8 +1163,8 @@ fn send(
     mut batch: Local<Vec<Command>>,
 ) {
     let studio = &mut *studio;
-    if output.is_some() && sinks.is_empty() && !cfg!(test) {
-        // There is no sound device, or not yet. Tests have a queue of their own, without a device.
+    if output.is_some() && sinks.is_empty() && !cfg!(any(test, target_arch = "wasm32")) {
+        // There is no sound device, or not yet. Tests have a queue of their own, without a device, and so has a browser.
         studio.stage = Stage::default();
         return;
     }

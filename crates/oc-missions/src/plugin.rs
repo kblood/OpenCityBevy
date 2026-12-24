@@ -196,7 +196,7 @@ fn colour(paint: &str) -> u32 {
 
 /// `assets/missions`, found from the city's folder: `assets/imported/city-export` at home, `assets/city` in the packaged game.
 pub fn folder(city: &Path) -> Option<PathBuf> {
-    city.ancestors().skip(1).map(|a| a.join("missions")).find(|f| f.is_dir())
+    city.ancestors().skip(1).map(|a| a.join("missions")).find(|f| oc_platform::fs::is_dir(f))
 }
 
 impl Desk {
@@ -212,7 +212,7 @@ impl Desk {
     pub fn read(city: &Path) -> Result<Desk, String> {
         let map = Map::read(city)?;
         let folder = folder(city).ok_or("no assets/missions folder")?;
-        let jobs = std::fs::read_to_string(folder.join("work/jobs.json")).map_err(|e| format!("work/jobs.json: {e}"))?;
+        let jobs = oc_platform::fs::read_to_string(folder.join("work/jobs.json")).map_err(|e| format!("work/jobs.json: {e}"))?;
         let jobs = serde_json::from_str(&jobs).map_err(|e| format!("work/jobs.json: {e}"))?;
         Ok(Desk { missions: Mission::read_all(&folder)?, fares: crate::taxi::fares(&map), map, jobs, ..default() })
     }

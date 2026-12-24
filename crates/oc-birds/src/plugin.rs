@@ -19,10 +19,10 @@ use bevy::{
     ecs::system::SystemParam,
     mesh::{Indices, MeshTag, MeshVertexAttribute, PrimitiveTopology, VertexAttributeValues, VertexFormat},
     prelude::*,
-    tasks::{AsyncComputeTaskPool, Task, block_on},
 };
 use oc_city::collide::{QUAY, World};
 use oc_contract::*;
+use oc_platform::task;
 
 /// The owner of the birdwatcher and of the open book, and our key in a save.
 const US: &str = "birds";
@@ -90,7 +90,7 @@ pub struct Birds {
     pub places: Option<Places>,
     pub aviary: Aviary,
     pub story: Birding,
-    coming: Option<Task<Places>>,
+    coming: Option<task::Task<Places>>,
     movers: Vec<Mover>,
     told: Told,
     /// Time that has not been made into steps yet.
@@ -125,13 +125,13 @@ fn look_up(town: Res<Town>, mut birds: ResMut<Birds>, mut new: Local<bool>) {
     }
     let (city, solids) = (town.city.clone(), town.solids.clone());
     let work = async move { Places::find(&city, &solids) };
-    birds.coming = Some(AsyncComputeTaskPool::get().spawn(work));
+    birds.coming = Some(task::begin(work));
 }
 
 /// The birds are there from the first step on: how fast the computer finds the places must not decide who is seen where.
 fn settle(mut birds: ResMut<Birds>, mut solids: ResMut<Solids>) {
     if let Some(new) = birds.coming.take() {
-        let places = block_on(new);
+        let places = task::wait(new);
         solids.0 = places.solids();
         birds.places = Some(places);
     }

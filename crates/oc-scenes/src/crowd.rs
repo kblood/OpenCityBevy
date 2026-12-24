@@ -9,8 +9,9 @@ use crate::{
 };
 use glam::{Vec2, Vec3, Vec3Swizzles};
 use oc_city::{collide::World, graph::read_lanes};
+use oc_platform::fs;
 use serde::Deserialize;
-use std::{fs, path::Path};
+use std::path::Path;
 
 /// Every crowd is the same each time its sequence is seen.
 pub const SEED: u64 = 0x5ce9e;

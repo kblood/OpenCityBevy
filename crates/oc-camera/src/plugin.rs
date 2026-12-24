@@ -21,7 +21,8 @@ use crate::{
 };
 use bevy::prelude::*;
 use oc_contract::*;
-use std::{sync::Arc, thread::JoinHandle};
+use oc_platform::thread::JoinHandle;
+use std::sync::Arc;
 
 /// This crate's name as the owner of a menu.
 pub const OWNER: &str = "camera";
