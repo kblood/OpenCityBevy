@@ -727,14 +727,19 @@ fn show_plates(
     let shown = |yes: bool| if yes { Visibility::Inherited } else { Visibility::Hidden };
     (*scene.2, *line_plate.1) = (shown(!settings.outline), shown(settings.outline));
 
-    // Larger text is a HUD of fewer dots, but always of enough for everything to have its place.
-    let tall = TEXTS[settings.text.min(TEXTS.len() - 1)] as f32;
-    let dot = ((size.y as f32 / tall).round() as u32).min(size.x / 320).min(size.y / 180).max(1);
-    // The HUD never draws smaller than this; on a tiny window its far edges are cut.
-    let dots = UVec2::new(size.x.div_ceil(dot), size.y.div_ceil(dot)).max(UVec2::new(320, 180));
+    let (dots, dot) = hud_dots(size, settings.text);
     (hud.size, hud.dot) = (dots, dot as f32);
     hud_plate.0.custom_size = Some((dots * dot).as_vec2());
     hud_plate.1.translation = corner((dots * dot).as_vec2(), 5.0);
+}
+
+/// How many dots the HUD has on an output of this size, and how many pixels one is wide.
+pub(crate) fn hud_dots(size: UVec2, text: usize) -> (UVec2, u32) {
+    // Larger text is a HUD of fewer dots, but always of enough for everything to have its place.
+    let tall = TEXTS[text.min(TEXTS.len() - 1)] as f32;
+    let dot = ((size.y as f32 / tall).round() as u32).min(size.x / 320).min(size.y / 180).max(1);
+    // The HUD never draws smaller than this; on a tiny window its far edges are cut.
+    (UVec2::new(size.x.div_ceil(dot), size.y.div_ceil(dot)).max(UVec2::new(320, 180)), dot)
 }
 
 /// The real window's side: the mouse is caught while playing and let go in every menu, and the game pauses when the window loses
