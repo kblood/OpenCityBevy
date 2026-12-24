@@ -205,6 +205,7 @@ impl Desk {
     /// Moves, asks, buys or shuts by the keys of this frame.
     fn drive(&mut self, menu: &mut Menu, pressed: &mut Pressed, cash: i64, sound: &mut MessageWriter<PlaySound>) {
         let Some((what, dialog)) = &mut self.open else { return };
+        dialog.point(menu.chosen);
         let step = pressed.now(Action::Down) as i32 - pressed.now(Action::Up) as i32;
         let answer = if pressed.now(Action::Back) {
             dialog.back()
