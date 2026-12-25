@@ -55,7 +55,8 @@ clear 62 50
 board skarv_gt 45
 reach 5 bring the skarv
 # On the way the car stands: to turn round here ends in the queue before the lights, right beside the Car Barn.
-hop 60 talk to pax
+drive -330 -441.8 16 through 60
+drive 596 100 22 to 300
 hold space 1
 reach 30 talk to pax
 state
@@ -69,23 +70,21 @@ reach 10 drive to the front
 board skarv_gt 30
 # Nothing counts on the way there either.
 hop 60 from the bank
-# By the second street down, and in by the far side of the post: one wide turn brings the car round and out again.
+# By the second street down, and in by the far side of the post: a parked car and the bench stand before the other.
 drive 270 131.5 26 through 30
 drive 301.5 414 26 through 65
-taxi 301 426 3 10
-taxi 297 434.2 2.5 7
-taxi 289.5 434 2.5 6
-taxi 284 430.5 2.5 5
-taxi 284 426 2.5 5
+taxi 301 423 3 10
+taxi 296.5 428.6 2.5 7
+taxi 290 428.5 2.5 6
 reach 5 from the yard
 shot m19-count
-# On round, and out between the post and the bench.
-taxi 288 423.8 2.5 5
-taxi 292.5 426.5 2.5 5
-taxi 297 428.6 2 6
-# To the north: the other way round is half as long again.
-taxi 302.5 427 2.5 6
-drive 599 106 26 through 95
+# No room to turn between the bench, the post and the hedge without a bump: stop, and back on the street with the key.
+hold space 1
+tap u
+# By the south: to the north a queue stands before the lights, and costs more than the longer way does.
+drive 390 507.4 26 through 40
+drive 599 430 26 through 50
+drive 599 106 28 through 60
 reach 5 catch your breath
 shot m19-quay
 won 60

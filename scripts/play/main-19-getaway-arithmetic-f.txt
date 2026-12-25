@@ -70,7 +70,7 @@ reach 10 drive to the front
 board skarv_gt 30
 # Nothing counts on the way there either.
 hop 60 from the bank
-# By the second street down, and in by the far side of the post: one wide turn brings the car round and out again.
+# By the second street down, and in by the far side of the post: a parked car and the bench stand before the other.
 drive 270 131.5 26 through 30
 drive 301.5 414 26 through 65
 taxi 301 426 3 10
@@ -80,13 +80,18 @@ taxi 284 430.5 2.5 5
 taxi 284 426 2.5 5
 reach 5 from the yard
 shot m19-count
-# On round, and out between the post and the bench.
+# No room to turn between the bench, the post and the hedge without a bump: stop, and back on the street with the key.
 hold space 1
 tap u
-# To the north: the other way round is half as long again.
-drive 390 507.4 26 through 40
-drive 599 430 26 through 50
-drive 599 106 28 through 60
+# By the south: to the north a queue stands before the lights, and costs more than the longer way does.
+drive 301.5 482 22 through 25
+taxi 304 499 4 11
+taxi 314 506.5 4 12
+drive 565 507.4 32 through 40
+taxi 586 506.5 5 13
+taxi 596 501 4 11
+taxi 599 488 4 13
+drive 599 106 32 through 75
 reach 5 catch your breath
 shot m19-quay
 won 60

@@ -226,8 +226,8 @@ play/main-19-getaway-arithmetic.txt 780
 play/main-19-getaway-arithmetic-f.txt 780
 play/main-19-getaway-arithmetic-e.txt 780
 play/main-19-getaway-arithmetic-d.txt 780
-play/main-19-getaway-arithmetic-c.txt 700
-play/main-19-getaway-arithmetic-b.txt 700
+play/main-19-getaway-arithmetic-c.txt 780
+play/main-19-getaway-arithmetic-b.txt 780
 play/main-21-paid-in-full.txt 450
 play/main-24-interview-room.txt 300
 play/main-25-stewardship.txt 700
