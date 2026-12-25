@@ -222,6 +222,10 @@ look both off
 wait 0.5
 frames 3 near-high-off-3 still
 sweep
+tap z
+reads 3 CLOSE VIEW
+tap z
+reads 3 NORMAL VIEW
 place 415.6 372.3 291
 turn 291 -0.35
 wait 3
@@ -243,7 +247,6 @@ frames 3 crown-high-on-3 still
 look both off
 wait 0.5
 frames 3 crown-high-off-3 still
-tap z
 
 look both on
 weather rain

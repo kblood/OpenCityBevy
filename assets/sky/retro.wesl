@@ -618,7 +618,7 @@ fn surfaced(c: vec3<f32>, base: vec3<f32>, surface: u32, at: vec3<f32>, eye: vec
         seen += (LAMP_LIGHT * bulb + neon_light(at.xz + r.xz * 6.0) * 0.6 * (1.0 - abs(r.y))) * lamps;
     }
     // Whoever looks straight at paint sees its colour, and along it the street.
-    var much = 0.06 + 0.70 * aslant * away * away;
+    var much = 0.06 + 0.58 * aslant * away * away;
     var wide = pow(to_sun, 9.0) * 0.14;
     if (chrome) {
         much = 0.85;
@@ -627,7 +627,7 @@ fn surfaced(c: vec3<f32>, base: vec3<f32>, surface: u32, at: vec3<f32>, eye: vec
         wide = pow(to_sun, 30.0) * 0.30;
     } else if (surface == GLASS) {
         // The sky is brighter all round the sun, and glass shows it.
-        much = 0.32 + 0.48 * aslant;
+        much = 0.27 + 0.50 * aslant;
         wide = pow(to_sun, 14.0) * 0.20;
     }
     // The farther off, the more of the curve lies in one dot of the picture: the light on it gets wider and weaker, and does not jump.
@@ -1224,7 +1224,7 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
             let steep = pow(1.0 - clamp(-eye.y, 0.0, 1.0), 3.0);
             reflects = look.wet.x * mix(0.10 + 0.52 * steep, 0.24 + 0.70 * steep, puddle) * (1.0 - smoothstep(120.0, 240.0, distance));
             // What is only damp is rough: it has the mean of the sky, and a puddle its picture.
-            if (dark[2].x > 0.5) { soft = max(soft, 0.75 * (1.0 - puddle)); }
+            if (dark[2].x > 0.5) { soft = max(soft, 0.45 * (1.0 - puddle)); }
         }
     }
 

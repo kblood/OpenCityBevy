@@ -94,6 +94,9 @@ wait 0.1
 shot 07-chrome-night-on
 sweep
 tap z
+reads 3 CLOSE VIEW
+tap z
+reads 3 NORMAL VIEW
 weather storm
 hurry
 wait 90
@@ -198,6 +201,9 @@ look through on
 wait 0.1
 shot 16-stall-on
 tap z
+reads 3 CLOSE VIEW
+tap z
+reads 3 NORMAL VIEW
 
 # ---- snow
 hour 16.8
@@ -227,6 +233,9 @@ wait 0.1
 shot 19-snow-car-on
 sweep
 tap z
+reads 3 CLOSE VIEW
+tap z
+reads 3 NORMAL VIEW
 weather clear
 
 # ---- at the wheel by day, five seconds, and then forty frames in a row: ten with it, ten without, and that again
