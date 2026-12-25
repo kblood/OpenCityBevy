@@ -4331,6 +4331,7 @@ dependencies = [
  "oc-city",
  "oc-contract",
  "oc-hideouts",
+ "oc-platform",
  "serde",
  "serde_json",
 ]
@@ -4687,9 +4688,10 @@ checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 
 [[package]]
 name = "opencity-bevy"
-version = "0.5.44"
+version = "0.5.45"
 dependencies = [
  "bevy",
+ "indexmap",
  "naga",
  "oc-air",
  "oc-animals",

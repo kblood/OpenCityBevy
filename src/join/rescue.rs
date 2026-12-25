@@ -10,6 +10,12 @@ use crate::{
 use bevy::{camera::primitives::Aabb, mesh::MeshTag, prelude::*};
 use oc_army::wants::ArmyFront;
 use oc_contract::{Body, Dead, Phase};
+use oc_figures::{
+    body, eyes,
+    looks::{Kind, Looks},
+    more::Frames,
+    plugin::Drawn as Figure,
+};
 use oc_rescue::{
     shapes::{self, Block},
     wants::{self as rescue, Bar, Kneels, Nozzle, Stretcher, Stuff},
@@ -136,10 +142,92 @@ fn boxes<'a>(blocks: impl IntoIterator<Item = &'a Block>) -> (Mesh, Aabb) {
 }
 const UNIT: Block = Block { at: Vec3::ZERO, size: Vec3::ONE, colour: 0xff_ffff };
 
-/// The four shapes, made when the first is needed.
+/// How far the head end of the stretcher is up with somebody alive on it, in degrees.
+const RAISED: f32 = 20.0;
+/// The blanket ends at this height of somebody who stands and is 1 large: under the shoulders.
+const CHEST: f32 = 1.24;
+
+/// Whoever lies on a stretcher as they look, as far as the blanket leaves them free, in the frame of the stretcher.
+struct Abed {
+    faces: Vec<([(Vec3, Vec3, Vec2); 3], Paint)>,
+    /// From the frame of somebody who stands.
+    turn: Quat,
+    from: Vec3,
+    /// How long they are from the blanket's edge to the top of their hair.
+    long: f32,
+    /// Where the blanket begins, how high they are there, and how wide to each side.
+    edge: f32,
+    high: f32,
+    wide: f32,
+}
+impl Abed {
+    fn new(mut looks: Looks) -> Self {
+        // The medics took off what hides the face or would be under the back.
+        (looks.hat, looks.goggles, looks.extra, looks.more.mask) = (None, None, None, None);
+        looks.glasses = None;
+        looks.more.frames = looks.more.frames.filter(|f| !matches!(f.0, Frames::Dark | Frames::Wide));
+        let shape = body::near(&looks);
+        let cut = CHEST * looks.size;
+        let turn = Quat::from_rotation_x((RAISED - 90.0).to_radians());
+        let faces = || shape.faces.iter().map(|f| f.map(usize::from)).filter(|f| f.iter().any(|i| shape.verts[*i].at.y > cut));
+        // Long hair does not hang through what they lie on.
+        let laid = |at: Vec3| turn * Vec3::new(at.x, at.y - cut, at.z.max(-0.17 * looks.size));
+        let mut at: Vec<Vec3> = shape.verts.iter().map(|v| laid(v.at.into())).collect();
+        let (top, long) = faces().flatten().fold((0.0f32, 0.0f32), |(z, y), i| (z.min(at[i].z), y.max(shape.verts[i].at.y - cut)));
+        let edge = -0.95 - top;
+        let from = Vec3::new(0.0, 0.98, edge);
+        at.iter_mut().for_each(|p| *p += from);
+        // Awake, but weak: the lids are half down.
+        let mut uvs = vec![Vec2::ZERO; at.len()];
+        eyes::corners(&shape, 1.0).for_each(|(i, uv)| uvs[i] = uv.into());
+        let (mut high, mut wide) = (0.95f32, 0.25f32);
+        for f in faces() {
+            for (a, b) in [(0, 1), (1, 2), (2, 0)].map(|(a, b)| (at[f[a]], at[f[b]])) {
+                let over = |p: Vec3| p.z >= edge;
+                let there = if over(a) != over(b) { Some(a.lerp(b, (edge - a.z) / (b.z - a.z))) } else { None };
+                for p in there.into_iter().chain(Some(a).filter(|a| over(*a))) {
+                    (high, wide) = (high.max(p.y + 0.015), wide.max(p.x.abs() + 0.012));
+                }
+            }
+        }
+        let corner = |i: usize| (at[i], turn * Vec3::from(shape.verts[i].normal), uvs[i]);
+        let paint = |i: usize| {
+            let [r, g, b, code] = shape.verts[i].colour;
+            Paint { colour: [r, g, b], ..Paint::new(0, Layer::Plain) }.code(code)
+        };
+        let faces = faces().map(|f| (f.map(corner), paint(f[0]))).collect();
+        Self { faces, turn, from, long, edge, high, wide }
+    }
+
+    fn drawn(&self) -> (Mesh, Aabb) {
+        let mut out = Builder::default();
+        let flat = shapes::STRETCHER.iter().filter(|b| **b != shapes::PILLOW);
+        for b in flat.chain(&shapes::blanket(self.edge, self.high, self.wide)) {
+            out.block(b.at, b.size, Paint::new(b.colour, Layer::Plain));
+        }
+        // The raised end behind their back, and a pillow on it.
+        let sheet = Paint::new(shapes::SHEET, Layer::Plain);
+        let mut behind = |middle: Vec3, half: Vec3| {
+            out.cuboid(self.from + self.turn * middle, half, Mat3::from_quat(self.turn), 63, sheet, sheet);
+        };
+        behind(Vec3::new(0.0, self.long / 2.0, -0.165), Vec3::new(0.27, self.long / 2.0, 0.04));
+        behind(Vec3::new(0.0, self.long - 0.16, -0.10), Vec3::new(0.2, 0.13, 0.03));
+        for (corners, paint) in &self.faces {
+            out.rounded(*corners, *paint);
+        }
+        out.finish()
+    }
+}
+
+/// The stretcher with this one on it, made while they are still there to be looked at.
+#[derive(Component)]
+struct Laid(Drawn);
+
+/// The four shapes that are always the same, made when the first is needed.
 struct Shapes {
     empty: Drawn,
-    loaded: Drawn,
+    /// With somebody dead on it.
+    covered: Drawn,
     nozzle: Drawn,
     bar: Drawn,
 }
@@ -150,7 +238,8 @@ fn dress_up(
     stage: Res<Stage>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut made: Local<Option<Shapes>>,
-    beds: Query<(Entity, &Stretcher), Changed<Stretcher>>,
+    beds: Query<(Entity, &Stretcher, Option<&Laid>), Changed<Stretcher>>,
+    people: Query<&Figure>,
     nozzles: Query<Entity, Added<Nozzle>>,
     bars: Query<(Entity, &Bar), Added<Bar>>,
 ) {
@@ -159,12 +248,23 @@ fn dress_up(
     }
     let shapes = made.get_or_insert_with(|| {
         let mut one = |blocks: &[Block]| dress(&stage, &mut meshes, boxes(blocks));
-        let loaded: Vec<Block> = shapes::STRETCHER.iter().chain(&shapes::PATIENT).copied().collect();
-        Shapes { empty: one(&shapes::STRETCHER), loaded: one(&loaded), nozzle: one(&shapes::NOZZLE), bar: one(&[UNIT]) }
+        let covered: Vec<Block> = shapes::STRETCHER.iter().chain(&shapes::COVERED).copied().collect();
+        Shapes { empty: one(&shapes::STRETCHER), covered: one(&covered), nozzle: one(&shapes::NOZZLE), bar: one(&[UNIT]) }
     });
-    for (e, bed) in &beds {
-        let drawn = if bed.loaded { &shapes.loaded } else { &shapes.empty };
-        commands.entity(e).try_insert((drawn.clone(), MeshTag::new(WHITE)));
+    for (e, bed, laid) in &beds {
+        let mut drawn = if bed.loaded { shapes.covered.clone() } else { shapes.empty.clone() };
+        if let Some(who) = bed.who.filter(|_| !bed.covered) {
+            let laid = laid.map(|l| l.0.clone()).unwrap_or_else(|| {
+                let looks = people.get(who).map_or_else(|_| Looks::new(Kind::Civilian, 0), |f| *f.looks());
+                dress(&stage, &mut meshes, Abed::new(looks).drawn())
+            });
+            if bed.loaded {
+                drawn = laid;
+            } else {
+                commands.entity(e).try_insert(Laid(laid));
+            }
+        }
+        commands.entity(e).try_insert((drawn, MeshTag::new(WHITE)));
         commands.entity(e).try_insert_if_new((Transform::default(), Visibility::Hidden));
     }
     for e in &nozzles {
@@ -233,6 +333,52 @@ mod tests {
         let ends = [at.transform_point(Vec3::Z * -0.5), at.transform_point(Vec3::Z * 0.5)];
         assert!(ends[0].distance(bar.from) < 1e-3 && ends[1].distance(bar.to) < 1e-3, "{ends:?}");
         assert!(along(&Bar { to: bar.from, ..bar }).is_none());
+    }
+
+    /// The patient was a blanket with a white block for a head.
+    #[test]
+    fn whoever_lies_on_the_stretcher_has_their_own_face_and_the_blanket_ends_at_the_chest() {
+        let mut wrong = vec![];
+        for (kind, seed) in Kind::ALL.into_iter().flat_map(|k| (0..40).map(move |s| (k, s))) {
+            let looks = Looks::new(kind, seed);
+            let abed = Abed::new(looks);
+            let mut say = |good: bool, what: &str, at: Vec3| {
+                if !good {
+                    wrong.push(format!("{kind:?} {seed}: {what} at {at:.2}, edge {:.2}, {:.2} high", abed.edge, abed.high));
+                }
+            };
+            let blanket = shapes::blanket(abed.edge, abed.high, abed.wide);
+            let under = |p: Vec3| {
+                // On the mattress, or in the blanket.
+                p.y < 0.85 || blanket.iter().any(|b| ((p - b.at).abs() - b.size / 2.0).max_element() < 0.002)
+            };
+            let of = |colour: u32| {
+                let is = move |p: &Paint| p.code == PLAIN && p.colour == rgb(colour);
+                abed.faces.iter().filter(move |f| is(&f.1)).flat_map(|f| f.0.map(|c| c.0))
+            };
+            let eyes: Vec<Vec3> = abed.faces.iter().filter(|f| f.1.code == EYE).flat_map(|f| f.0.map(|c| c.0)).collect();
+            say(eyes.len() >= 12, "not two eyes", Vec3::ZERO);
+            for p in eyes {
+                say(p.z < abed.edge - 0.25 && p.y > abed.high, "the blanket near an eye", p);
+            }
+            let skin = of(looks.skin).filter(|p| p.z < abed.edge - 0.25).count();
+            say(skin > 20, "no skin of theirs", Vec3::ZERO);
+            let bald = looks.cut == oc_figures::looks::Cut::Bald;
+            // Cropped hair is a little lighter than long hair.
+            let hair = of(looks.hair).chain(of(oc_figures::sculpt::shade(looks.hair, 1.15))).filter(|p| p.z < abed.edge - 0.3).count();
+            say(bald || hair > 6, "no hair of theirs", Vec3::ZERO);
+            for (corners, _) in &abed.faces {
+                let at = corners.map(|c| c.0);
+                for p in at.into_iter().chain([(0, 1), (1, 2), (2, 0)].map(|(a, b)| at[a].midpoint(at[b]))) {
+                    say(p.z < abed.edge || under(p), "something sticks out of the blanket", p);
+                    say(p.z > -shapes::HALF && p.x.abs() < 0.36 && p.y < 1.45, "beside the stretcher", p);
+                }
+            }
+            say(abed.high < 1.24 && abed.wide < 0.33, "a mountain of a blanket", Vec3::new(abed.wide, abed.high, abed.edge));
+            let (_, bounds) = abed.drawn();
+            say(bounds.min().z > -shapes::HALF - 0.03 && bounds.max().z < shapes::HALF, "too long", bounds.min().into());
+        }
+        assert!(wrong.is_empty(), "{} faults: {:#?}", wrong.len(), &wrong[..wrong.len().min(40)]);
     }
 
     /// A shot from every side at the head and at the chest of a medic as they are drawn, standing and on their knees.

@@ -1,6 +1,6 @@
 //! Puts the game together, for the program and for the tests that play all of it.
 
-use crate::{core, game, join::scenes::FilmsOff, smoke, systems, timetable};
+use crate::{core, game, join::scenes::FilmsOff, order, smoke, systems, timetable};
 use bevy::{
     app::{PluginGroupBuilder, ScheduleRunnerPlugin, TaskPoolPlugin},
     audio::{AudioPlugin, AudioSource},
@@ -52,6 +52,7 @@ pub fn add_game(app: &mut App, assets: &Path, bare: bool, automatic: bool) {
         app.init_resource::<timetable::Timetable>();
         timetable::claim(app, "bevy");
     }
+    order::keep(app);
     let mut saves = None;
     if automatic {
         saves = Some(Store::new(oc_platform::env::temp_dir().join(format!("opencity-bevy-{}", oc_platform::process::id()))));

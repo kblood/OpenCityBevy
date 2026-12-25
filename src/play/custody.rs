@@ -2,6 +2,7 @@
 
 use super::{story::place_near, *};
 use oc_police::wants::{Answer, Cases, Deed, InHand, Outcome, Rehearsal, Report, Stage};
+use oc_rescue::wants::Stretcher;
 
 /// Whom the script has put there, and when they were last reported.
 #[derive(Default)]
@@ -19,6 +20,7 @@ pub(super) struct Desk<'w, 's> {
     rehearsal: ResMut<'w, Rehearsal>,
     report: MessageWriter<'w, Report>,
     put: Local<'s, Put>,
+    beds: Query<'w, 's, (&'static Body, &'static Stretcher)>,
 }
 
 fn deed(word: &str) -> Option<Deed> {
@@ -68,6 +70,12 @@ fn stage(word: &str) -> Option<Stage> {
         Stage::Rides,
     ];
     all.into_iter().find(|s| format!("{s:?}").eq_ignore_ascii_case(word))
+}
+
+/// Whether a place shows a stretcher from its side.
+fn beside(bed: &Body, from: Vec2) -> bool {
+    let way = (from - flat(bed.at)).normalize_or_zero();
+    way.dot(Vec2::new(bed.yaw.sin(), bed.yaw.cos())).abs() < 0.6
 }
 
 impl Desk<'_, '_> {
@@ -137,6 +145,34 @@ impl Desk<'_, '_> {
                 }
                 Some(false)
             }
+            // Set down at the side of a stretcher as soon as somebody lies on one, and looks at it.
+            "stretcher" => {
+                let far = |b: &&Body| b.at.distance(w.me.at);
+                let beds = self.beds.iter().filter(|b| b.1.loaded).map(|b| b.0);
+                let Some(bed) = beds.min_by(|a, b| far(a).total_cmp(&far(b))) else {
+                    return (t > number(3, 5.0)).then_some(false);
+                };
+                if play.part == 0.0 {
+                    let far = number(2, 3.0);
+                    // Whoever pushes it, or walks beside it, does not stand before it.
+                    let open = |p: Vec2| {
+                        let way = flat(bed.at) - p;
+                        let before = |m: &Man| {
+                            let d = flat(m.at) - p;
+                            let along = d.dot(way.normalize_or_zero());
+                            m.id != w.me.id && (-0.5..way.length() - 0.5).contains(&along) && d.length_squared() - along * along < 0.5
+                        };
+                        beside(bed, p) && !w.people.iter().any(before)
+                    };
+                    if let Some((p, yaw)) = watch::place_from(&w.game.solids, bed, bed.at.y, far, open) {
+                        send.teleport.write(Teleport { who: w.me.id, at: Vec3::new(p.x, bed.at.y + 0.3, p.y), yaw });
+                        play.part = t + 0.3;
+                    }
+                    return (t > number(3, 5.0)).then_some(false);
+                }
+                let off = play.look(w, hands, bed.at + Vec3::Y);
+                (t > play.part && off < 0.1 || t > play.part + 1.0).then_some(true)
+            }
             // Set down some metres from them, with a clear view.
             "upto" => {
                 let Some((at, long)) = spot else { return (t > 3.0).then_some(false) };
@@ -188,6 +224,13 @@ impl Desk<'_, '_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stretcher_is_looked_at_from_its_side() {
+        let bed = Body { at: Vec3::new(5.0, 0.0, 5.0), yaw: std::f32::consts::FRAC_PI_2, ..default() };
+        let seen = [(5.0, 8.0), (6.0, 2.0), (8.0, 5.0), (2.0, 5.5)].map(|(x, z)| beside(&bed, Vec2::new(x, z)));
+        assert_eq!(seen, [true, true, false, false]);
+    }
 
     #[test]
     fn a_script_can_name_every_stage_and_outcome() {

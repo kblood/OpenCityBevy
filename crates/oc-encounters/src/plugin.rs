@@ -21,11 +21,12 @@ use crate::{
     wants::*,
     ways::Ways,
 };
-use bevy::{prelude::*, tasks::AsyncComputeTaskPool};
+use bevy::prelude::*;
 use cast::{Actor, Fate, Wagon};
 use oc_contract::*;
+use oc_platform::task;
 use stage::{Me, Stage};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 /// The owner of our people and cars, and the key of our part of the save.
 pub(crate) const US: &str = "encounters";
@@ -37,6 +38,9 @@ const LOOSE: &str = "encounters/loot/loose";
 const RANK: u8 = 26;
 /// Under everything else, also a talk and a climb, for what can be done anywhere: one press must not do two things.
 const ASIDE: u8 = 0;
+/// Seconds of the game for reading the pavements and lanes, on another thread. They are never there before that, and the game waits if
+/// it takes longer: how busy the computer is must not decide when something happens.
+const READS: f64 = 1.0;
 /// Seconds that make a press a long one.
 const LONG: f32 = 0.5;
 /// Seconds between two searches for a place, and how many places each looks at.
@@ -106,7 +110,8 @@ impl std::fmt::Display for Why {
 #[derive(Resource)]
 pub(crate) struct Street {
     ways: Option<Arc<Ways>>,
-    loading: Option<Arc<OnceLock<Result<Arc<Ways>, String>>>>,
+    /// Are being read, and when they are taken.
+    loading: Option<(task::Task<Result<Ways, String>>, f64)>,
     director: Director,
     memory: Memory,
     dice: Dice,
@@ -151,20 +156,16 @@ fn place_of(tale: Tale) -> usize {
 }
 
 /// Reads the city's pavements and lanes, once for each city, beside the game.
-fn load(mut street: ResMut<Street>, town: Res<Town>) {
+fn load(mut street: ResMut<Street>, town: Res<Town>, clock: Res<Clock>) {
     if town.is_changed() {
-        let (cell, folder) = (Arc::new(OnceLock::new()), town.folder.clone());
+        let folder = town.folder.clone();
         street.ways = None;
-        street.loading = Some(cell.clone());
-        let work = async move { drop(cell.set(Ways::read(&folder).map(Arc::new))) };
-        AsyncComputeTaskPool::get().spawn(work).detach();
+        street.loading = Some((task::begin(async move { Ways::read(&folder) }), clock.seconds + READS));
     }
-    let done = street.loading.as_ref().is_some_and(|c| c.get().is_some());
-    if done && let Some(cell) = street.loading.take() {
-        match cell.get() {
-            Some(Ok(ways)) => street.ways = Some(ways.clone()),
-            Some(Err(e)) => warn!("no encounters in this city: {e}"),
-            None => {}
+    if let Some((ways, _)) = street.loading.take_if(|l| clock.seconds >= l.1) {
+        match task::wait(ways) {
+            Ok(ways) => street.ways = Some(Arc::new(ways)),
+            Err(e) => warn!("no encounters in this city: {e}"),
         }
     }
 }

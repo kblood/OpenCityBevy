@@ -85,7 +85,8 @@
 //!   to be on foot, stops somebody for that, with this outcome, until its officers speak to them; `case upto [metres]`: set down near
 //!   them; `case until stage [s]`: looks at them until it has come so far (`order argue flight fight yield talk write cuffs medics
 //!   treated aid led loads waits rides`); `case hurt [share]`: leaves them so much of their health; `case look [s]`; `case over [s]`:
-//!   until the police are done with them
+//!   until the police are done with them; `case stretcher [metres] [s]`: set down at the side of a stretcher with somebody on it, and
+//!   looks at it
 //! - `patrol [s]`: drives along the pavement before the eyes of a patrol car near by, until it says that one should pull over;
 //!   `drive-on [s] [on]`: drives on in spite of it until there is a star, set down on a free piece of lane near by whenever something is in
 //!   front; with `on` it is also well when the time is over
@@ -129,7 +130,8 @@
 //!   `until replay s` and `until noreplay s` (the same for a crash replay),
 //!   `until seen:n s` (the police have had the player in sight for `n` seconds on end; two are enough to know them),
 //!   `ending signed|burnt` (the story is over, as after loading such a save), `size 0|1|2` (the picture's, 0 the smallest),
-//!   `quality 0|1|2` (the light's, the weather's and how full the city is, 0 the cheapest), `lines on|off` (outlines),
+//!   `quality 0|1|2` (the light's, the weather's and how full the city is, 0 the cheapest; with `auto` behind it
+//!   the game finds it from there, in a run with `--auto-quality on`), `lines on|off` (outlines),
 //!   `shaders` (fails if one of the game's own was built only after the first picture)
 
 /// Here and in the files below it every line is counted, for a frame may have to wait for one ([`crate::long`]).
@@ -2787,10 +2789,10 @@ fn act(
         }
         // How fine the picture is made: 0, 1 or 2; and lines round things: `lines on`, `lines off`.
         "quality" => {
-            let quality = number(1, 1.0).clamp(0.0, 2.0) as usize;
+            let (quality, auto) = (number(1, 1.0).clamp(0.0, 2.0) as usize, word(2) == "auto");
             commands.queue(move |world: &mut bevy::prelude::World| {
                 let mut settings = world.resource_mut::<oc_hud::wants::Settings>();
-                (settings.quality, settings.auto) = (quality, false);
+                (settings.quality, settings.auto) = (quality, auto);
             });
             done = Some(true);
         }

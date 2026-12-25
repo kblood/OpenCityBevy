@@ -681,9 +681,10 @@ impl Pages {
                     Item::Slot(i) => Some(Do::Load(desk.saves[i].id.clone())),
                     Item::Back => self.back(),
                     Item::Set(set) => {
-                        // Round and round, so that one button is enough.
+                        // Round and round, so that one button is enough. From the last one straight to the first: what lies between
+                        // is not chosen on the way.
                         if !change(set, desk.settings, 1) {
-                            while change(set, desk.settings, -1) {}
+                            change(set, desk.settings, -1000);
                         }
                         Some(Do::Changed)
                     }
@@ -804,7 +805,7 @@ fn set_row(set: Set, s: &Settings) -> Row {
     let toggle = |b: bool| if b { "Toggle" } else { "Hold" }.to_owned();
     let (text, right, slider) = match set {
         Set::Picture => ("Picture", format!("{} x {}", PICTURES[s.picture] * 16 / 9, PICTURES[s.picture]), None),
-        Set::Quality if s.auto => ("Quality", format!("Auto: {}", QUALITIES[s.quality]), None),
+        Set::Quality if s.auto => ("Quality", format!("Automatic ({})", QUALITIES[s.quality]), None),
         Set::Quality => ("Quality", QUALITIES[s.quality].into(), None),
         Set::Dither => ("Dithering", on(s.dither), None),
         Set::Outline => ("Outlines", on(s.outline), None),
@@ -860,11 +861,14 @@ fn change(set: Set, s: &mut Settings, step: i32) -> bool {
     match set {
         Set::Picture => pick(&mut s.picture, step, PICTURES.len()),
         Set::Quality => {
-            // Auto comes first, and starts from the middle.
+            // Automatic comes first and starts measuring at the current quality.
             let mut at = if s.auto { 0 } else { s.quality + 1 };
             let new = pick(&mut at, step, QUALITIES.len() + 1);
             if new {
-                (s.auto, s.quality) = (at == 0, at.checked_sub(1).unwrap_or(Settings::default().quality));
+                s.auto = at == 0;
+                if let Some(level) = at.checked_sub(1) {
+                    s.quality = level;
+                }
             }
             new
         }
