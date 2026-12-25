@@ -2,7 +2,9 @@
 //! for long without a reason that one can see.
 
 use super::{Ahead, Car, Hold, Kind, STANDING, Street, What};
-use crate::graph::Turn;
+use crate::graph::{Turn, right_of};
+use glam::Vec2;
+use oc_city::collide::rects;
 
 /// Cars that wait for each other do so for this long, and then one of them goes back so far.
 const KNOT: f32 = 8.0;
@@ -14,6 +16,11 @@ const LETS: (f64, f64) = (7.0, 14.0);
 /// A car waits right behind another one when no more than this is between them, and so many at most are in each other's way.
 pub(super) const CLOSE: f32 = 6.0;
 const RING: usize = 6;
+/// So far a car looks behind it, in steps so long.
+const BACK_TO: f32 = 12.0;
+const STEP: f32 = 0.25;
+/// The middle of something, the way it faces, and half its width and length.
+type Body = (Vec2, Vec2, Vec2);
 /// A standstill that nobody can explain is told after so many seconds, and once more.
 const TOLD: [f32; 2] = [30.0, 60.0];
 /// Seconds between two counts of the standing cars.
@@ -30,6 +37,42 @@ impl Street {
     /// How far the car can go back along the way it came.
     pub(super) fn way_back(&self, c: &Car) -> f32 {
         c.s - c.half.y + self.came_from(c).map_or(0.0, |lane| self.graph.edges[lane].length())
+    }
+
+    /// Metres that a car beside its lane can go back the way it came, up to 12. It stands askew on its way out and in: straight behind
+    /// it are then the parked cars at the kerb, and it would never come near them.
+    pub(super) fn room_on_the_way_back(&self, i: usize) -> f32 {
+        let c = &self.cars[i];
+        let base = c.model().wheelbase;
+        let mut route = vec![(c.edge, -c.s)];
+        if let Some(lane) = self.came_from(c) {
+            route.insert(0, (lane, -c.s - self.graph.edges[lane].length()));
+        }
+        // As wide as it is, and a hand's breadth on both sides.
+        let half = c.half + Vec2::new(0.2, 0.0);
+        let depth = |at: Vec2, forward: Vec2, o: &Body| {
+            rects((at, right_of(forward), forward, half), (o.0, right_of(o.1), o.1, o.2)).map_or(0.0, |hit| hit.depth)
+        };
+        let others = self.cars.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, o)| (o.at, o.forward, o.half));
+        let things = self.things.iter().map(|t| (t.at, t.forward, t.half));
+        let behind = |o: &Body| (o.0 - c.at).dot(c.forward) < 0.0 && o.0.distance(c.at) < BACK_TO + c.half.length() + o.2.length() + 1.0;
+        // What it is close beside already is only in the way if it comes closer still.
+        let bodies: Vec<(Body, f32)> = others.chain(things).filter(behind).map(|o| (o, depth(c.at, c.forward, &o) + 0.02)).collect();
+        if bodies.is_empty() {
+            return BACK_TO;
+        }
+        // The rear axle keeps to the track, and the front one follows it.
+        let (mut front, mut rear) = (c.front, c.rear);
+        for n in 1..=(BACK_TO / STEP) as usize {
+            let far = n as f32 * STEP;
+            rear += (self.track(c, &route, -base / 2.0 - far).0 - rear).clamp_length_max(STEP * 1.6);
+            let forward = (front - rear).normalize_or(c.forward);
+            front = rear + forward * base;
+            if bodies.iter().any(|(o, before)| depth((front + rear) / 2.0, forward, o) > *before) {
+                return far - STEP;
+            }
+        }
+        BACK_TO
     }
 
     /// The car right behind this one that goes the same way.
@@ -277,9 +320,8 @@ mod tests {
     use super::*;
     use crate::{
         dice::Dice,
-        graph::{Class, Graph, Rule, right_of},
+        graph::{Class, Graph, Rule},
     };
-    use glam::Vec2;
 
     const DT: f32 = 0.1;
 
@@ -318,6 +360,53 @@ mod tests {
             let tell = |c: &Car| (c.s, c.still, c.back, c.passing, c.front_car);
             assert!(seconds < 100.0, "{:?}", s.cars.iter().map(tell).collect::<Vec<_>>());
         }
+    }
+
+    /// It met a bus, went back for it and stood askew half in its lane for ever: it took the parked cars at the kerb for cars behind it.
+    #[test]
+    fn a_car_that_goes_back_past_parked_cars_gets_all_the_way_into_its_lane() {
+        let mut s = street(5);
+        let l = lane(&s, "lane:0,1>0,2:0");
+        s.graph.edges[l].class = Class::Downtown;
+        let id = s.add(0, l, 60.0, 0.0).unwrap();
+        let place = |s: &Street, far: f32, side: f32| {
+            let (at, way) = s.graph.edges[l].path.sample(far);
+            (at + right_of(way) * side, way)
+        };
+        let mut things: Vec<Thing> = (0..8)
+            .map(|n| {
+                let (at, way) = place(&s, 28.0 + 5.9 * n as f32, 2.8);
+                Thing { id: 20 + n, empty: true, ..thing(Kind::Car, at, way) }
+            })
+            .collect();
+        let by = -2.5;
+        let c = &mut s.cars[0];
+        c.aside = Some(Aside { start: c.odo - 14.5, full: c.odo - 7.5, back: c.odo + 3.0, end: c.odo + 11.0, by });
+        c.passing = true;
+        let (nose, way) = (60.0 + c.half.y, c.forward);
+        beside(c, way, by);
+        // The bus comes after it until it is out of the junction, and waits there.
+        let half = Vec2::new(1.27, 6.0);
+        let mut bus = nose + 1.4 + half.y;
+        for step in 0..500 {
+            let c = s.car(id).unwrap();
+            let room = bus - half.y - c.s - c.half.y;
+            if room > 1.6 && bus > 57.0 {
+                bus -= 1.8 * DT;
+            }
+            let (at, way) = place(&s, bus, -3.3);
+            things.truncate(8);
+            things.push(Thing { id: 40, half, ..thing(Kind::Car, at, -way) });
+            s.step(DT, &things, &[]);
+            let c = s.car(id).unwrap();
+            let hits = things.iter().any(|t| overlap(plan(c), (t.at, t.forward, t.half)) > 0.0);
+            assert!(!hits, "after {step} steps at {:.1} m, {:.1} beside", c.s, c.offset(0.0));
+            if c.aside.is_none() && c.offset(0.0).abs() < 0.3 {
+                return;
+            }
+        }
+        let c = s.car(id).unwrap();
+        panic!("at {:.1} m, {:.1} m beside its lane, {:.1} s, room {:.1}", c.s, c.offset(0.0), c.still, s.room_behind(0));
     }
 
     #[test]
