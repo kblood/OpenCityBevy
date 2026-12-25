@@ -110,7 +110,7 @@ pub fn outcome(deed: Deed, saw: bool, answer: Answer, luck: f32) -> Outcome {
 pub const HURT: f32 = 0.5;
 pub const BADLY: f32 = 0.25;
 
-/// Where a case stands. A case never goes back to an earlier stage, but for the way to a second car.
+/// Where a case stands. A case never goes back to an earlier stage, but for the way to a second car, and on foot when none comes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stage {
     /// An officer walks up to them.
@@ -134,7 +134,7 @@ pub enum Stage {
     Treated,
     /// No ambulance came: an officer looks after them.
     Aid,
-    /// To the car, with a hand on the arm.
+    /// To the car, or to the station when no car is to be had, with a hand on the arm.
     Led,
     /// Into the back seat.
     Loads,
@@ -160,6 +160,7 @@ impl Stage {
             // Up to 30 to fetch a stretcher and lift them, and 52 when something holds the medics up.
             Stage::Treated => 60.0,
             Stage::Aid => 5.0,
+            // Since they last came any nearer: a long walk may take longer.
             Stage::Led => 35.0,
             Stage::Loads => 12.0,
             Stage::Waits => 90.0,

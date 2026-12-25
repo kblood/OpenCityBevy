@@ -237,19 +237,24 @@ pub fn dispatch(
         let near = units.iter().filter(|u| u.2.duty == Duty::Patrol && !u.2.out && empty(u.3)).map(|u| (flat(u.1.at).distance(at), u.0));
         let near = near.filter(|n| n.0 < LEND).min_by(|a, b| a.0.total_cmp(&b.0)).map(|n| n.1);
         let comes = if let Some(car) = near {
-            if let Ok((_, _, mut unit, ..)) = units.get_mut(car) {
+            units.get_mut(car).ok().map(|(_, body, mut unit, ..)| {
                 (unit.duty, unit.since, unit.planned_at) = (Duty::Fetch(who), now, 0.0);
-            }
-            Some(car)
+                (car, flat(body.at))
+            })
         } else {
             let mut dice = p.dice;
             let usable = |at, yaw| vacant(&p.cars, &town.solids, eye, forward, at, yaw);
             let place = force::entry(&p.roads, at, usable, || dice.unit());
             p.dice = dice;
-            place.map(|(at, yaw)| make_unit(&mut commands, &mut out, p, at, yaw, Duty::Fetch(who), 2, false, None, now))
+            place.map(|(at, yaw)| (make_unit(&mut commands, &mut out, p, at, yaw, Duty::Fetch(who), 2, false, None, now), at))
         };
         if let Some(c) = &mut p.cases[i].course {
-            (c.fetch, c.fetch_at) = (comes, now + 3.0);
+            let from = comes.map(|(car, from)| (car, format!("one at {from:.0}, {:.0} m away", from.distance(at))));
+            if from.is_some() || c.fetch_at == 0.0 {
+                let what = from.as_ref().map_or("none is free", |f| f.1.as_str());
+                info!("{now:.1} a car is sent for somebody in handcuffs at {at:.0}: {what}");
+            }
+            (c.fetch, c.fetch_at) = (comes.map(|f| f.0), now + 3.0);
         }
     }
     if patrols < PATROLS && stars == 0 && now >= p.next_patrol {
@@ -503,7 +508,7 @@ fn before(p: &Police, me: Entity, body: &Body) -> f32 {
 }
 
 /// For the log: what a crew does not get past.
-fn stands_there(p: &Police, me: Entity, at: Vec2, nose: Vec2) -> String {
+pub fn stands_there(p: &Police, me: Entity, at: Vec2, nose: Vec2) -> String {
     let far = |c: &CarSeen| (c.plan.at - at).dot(nose);
     let ahead = p.cars.iter().filter(|c| c.who != me && (1.0..14.0).contains(&far(c)) && (c.plan.at - at).perp_dot(nose).abs() < 4.0);
     let first = ahead.min_by(|a, b| far(a).total_cmp(&far(b)));
@@ -747,8 +752,10 @@ pub fn plan(
         } else if unit.out && goal.is_none() && p.busted.is_none() && now - unit.since > 3.0 {
             (unit.out, unit.since) = (false, now);
         }
-        // Somebody who cannot get back is left behind after a while.
-        let drives = driver && (!unit.out && (aboard || now - unit.since > 14.0) || unit.out && leaves.is_some());
+        // Somebody who cannot get back is left behind after a while, but not one who is nearly there after a long walk.
+        let comes_back = |c: &Entity| p.person(*c).is_some_and(|f| !f.dead && f.car != Some(car) && flat(f.at).distance(at) < 25.0);
+        let patience = if unit.duty == Duty::Patrol && unit.crew.iter().any(comes_back) { 60.0 } else { 14.0 };
+        let drives = driver && (!unit.out && (aboard || now - unit.since > patience) || unit.out && leaves.is_some());
         let after = unit.duty == Duty::Respond || !held && deed.is_some_and(|d| d != Deed::Small);
         vehicle.siren = after && !p.tactics.crews.quiet(car) && (!unit.out || p.level.stars() >= 3 && now - unit.since < 6.0);
         let signals = unit.duty == Duty::Stop && p.stops.halted().is_none();

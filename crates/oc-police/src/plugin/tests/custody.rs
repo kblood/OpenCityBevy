@@ -506,3 +506,76 @@ fn far_from_the_player_it_is_only_decided_how_it_ends() {
     g.run(1.0);
     assert!(g.app.world().get_entity(who).is_err() && g.arrested == 1 && g.police().cases.is_empty());
 }
+
+/// Somebody in handcuffs is about to be led off: sets them and both officers down somewhere else, and the player beside them.
+fn cuffed_at(at: Vec3) -> (Game, Entity, Entity, Seen) {
+    let (mut g, unit) = patrol(Answer::Complies, Outcome::Arrest, None);
+    let who = criminal(&mut g, CrimeKind::Robbery);
+    let mut seen = Seen::default();
+    seen.until(&mut g, who, Some(Stage::Led), 100.0);
+    let crew = g.app.world().get::<Unit>(unit).unwrap().crew.clone();
+    g.place(who, at);
+    crew.iter().zip([1.0, -2.6]).for_each(|(cop, side)| g.place(*cop, at + Vec3::X * side));
+    let me = g.me;
+    g.place(me, at + Vec3::new(8.0, 0.0, 8.0));
+    g.app.insert_resource(View { eye: at + Vec3::new(8.0, 2.0, 8.0), forward: -Vec3::Z });
+    seen.said.clear();
+    (g, unit, who, seen)
+}
+fn far_from(g: &Game, a: Entity, b: Entity) -> f32 {
+    let at = |e: Entity| flat(g.app.world().get::<Body>(e).unwrap().at);
+    at(a).distance(at(b))
+}
+
+#[test]
+fn their_own_car_sixty_metres_away_is_near_enough_to_walk_to() {
+    let (mut g, unit, who, mut seen) = cuffed_at(Vec3::new(10.0, 0.0, -38.0));
+    let far = far_from(&g, who, unit);
+    assert!((55.0..70.0).contains(&far), "{far} m");
+    seen.until(&mut g, who, Some(Stage::Rides), 120.0);
+    assert!(!seen.stages.contains(&Stage::Waits), "{seen:?}");
+    assert_eq!((g.app.world().get::<Seated>(who).unwrap().car, g.arrested, seen.walk_on), (unit, 1, 0), "{seen:?}");
+}
+
+#[test]
+fn when_no_car_gets_through_they_walk_to_their_own_however_far() {
+    let (mut g, unit, who, mut seen) = cuffed_at(Vec3::new(10.0, 0.0, 0.0));
+    let far = far_from(&g, who, unit);
+    assert!((92.0..110.0).contains(&far), "{far} m");
+    seen.until(&mut g, who, Some(Stage::Waits), 1.0);
+    g.run(0.2);
+    // Walls all round the one that is sent, in the picture, so that nobody takes it back.
+    let car = g.police().cases[0].course.as_ref().unwrap().fetch.unwrap();
+    let at = g.app.world().get::<Body>(car).unwrap().at;
+    let wall = |x: f32, z: f32, w: f32, d: f32| Obb::new(at + Vec3::new(x, 2.0, z), Vec3::new(w, 4.0, d), 0.0, 0.0, Kind::Solid);
+    let pen = vec![wall(0.0, -5.0, 10.4, 0.4), wall(0.0, 5.0, 10.4, 0.4), wall(-5.0, 0.0, 0.4, 10.4), wall(5.0, 0.0, 0.4, 10.4)];
+    g.app.world_mut().resource_mut::<Town>().solids = Arc::new(Solids::from_boxes(pen));
+    let eye = g.app.world().resource::<View>().eye;
+    g.app.insert_resource(View { eye, forward: (at - eye).normalize() });
+    seen.until(&mut g, who, Some(Stage::Rides), 260.0);
+    assert!(g.app.world().get::<Body>(car).unwrap().at.distance(at) < 5.0, "it got through");
+    assert_eq!((g.app.world().get::<Seated>(who).unwrap().car, g.arrested, seen.walk_on), (unit, 1, 0), "{seen:?}");
+    use Stage::*;
+    assert!(seen.stages.ends_with(&[Waits, Led, Loads, Rides]) && seen.said.contains("We walk to ours"), "{seen:?}");
+}
+
+#[test]
+fn without_any_car_they_walk_to_the_station_and_go_in_when_nobody_looks() {
+    // No street leads near there, so the car that is sent never comes near enough.
+    let door = crate::wants::STATION.0;
+    let (mut g, unit, who, mut seen) = cuffed_at(door + Vec3::new(-30.0, 0.0, 0.0));
+    g.app.world_mut().get_mut::<Vehicle>(unit).unwrap().shape = 0.0;
+    seen.until(&mut g, who, Some(Stage::Waits), 1.0);
+    seen.until(&mut g, who, Some(Stage::Led), 92.0);
+    assert!(seen.said.contains("Another car is coming"), "{seen:?}");
+    g.run(50.0);
+    // The player still looks: they stand at the door, in hand.
+    let at = g.app.world().get::<Body>(who).unwrap().at;
+    assert!(flat(at).distance(flat(door)) < 1.6 && g.police().cases.len() == 1, "at {at}");
+    let me = g.me;
+    g.place(me, door + Vec3::new(0.0, 0.0, 40.0));
+    g.app.insert_resource(View { eye: door + Vec3::new(0.0, 2.0, 40.0), forward: Vec3::Z });
+    g.run(0.3);
+    assert!(g.app.world().get_entity(who).is_err() && g.police().cases.is_empty());
+    assert_eq!((g.arrested, g.app.world().resource::<Messages<WalkOn>>().len()), (1, 0));
+}
