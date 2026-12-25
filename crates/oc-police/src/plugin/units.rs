@@ -189,7 +189,9 @@ pub fn dispatch(
         let at = flat(body.at);
         let long = if spare > 0 || at.distance(here) > NO_HELP { LAIN.0 } else { LAIN.1 };
         let lies = cop.dead_since.is_some_and(|t| now - t > long);
-        let left = !dead && carless && (stars == 0 || unseen(at, FAR));
+        // Whoever has somebody in hand stays until that is over, also without a car.
+        let works = p.engaged(who) || p.contact(who);
+        let left = !dead && carless && !works && (stars == 0 || unseen(at, FAR));
         if seated.is_none() && (lies || left) && unseen(at, 60.0) || gone.contains(&who) {
             spare = spare.saturating_sub(usize::from(dead));
             commands.entity(who).try_despawn();
