@@ -269,7 +269,8 @@ pub fn add(render: &mut SubApp) {
         (
             began.in_set(RenderSystems::ExtractCommands).run_if(there),
             look.after(RenderSystems::PrepareBindGroups).before(RenderSystems::Render).run_if(there),
-            ended.after(RenderSystems::Cleanup).run_if(there),
+            // Before that wait two pictures' pieces would lie ready, and the wait would be missing in the time.
+            ended.after(RenderSystems::Cleanup).after(super::card::wait).run_if(there),
         ),
     );
 }
