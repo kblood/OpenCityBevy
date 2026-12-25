@@ -387,16 +387,26 @@ fn take_city(
     }
 }
 
+/// So many frames of the game the loading screen still hides. In the first two everybody comes and is dressed; on a slow computer they
+/// take a second and a tenth of one, and the picture stands still.
+const SETTLES: u8 = 3;
+
 /// The HUD shows its loading screen until everything is on the graphics card. The last part is for the shaders.
-fn show_loading(game: Res<Game>, loader: Res<Loader>, shaders: Option<Res<Shaders>>, mut loading: ResMut<Loading>) {
+fn show_loading(game: Res<Game>, loader: Res<Loader>, shaders: Option<Res<Shaders>>, mut loading: ResMut<Loading>, mut frames: Local<u8>) {
     let now = match (loader.built, shaders) {
-        _ if game.ready => 1.0,
+        _ if game.ready => shown(&mut frames),
         (Some(_), Some(shaders)) => 0.95 + 0.04 * shaders.part(),
         _ => (loader.percent() as f32 / 100.0).min(0.99),
     };
     if loading.0 != now {
         loading.0 = now;
     }
+}
+
+/// How much of the loading is done, once a frame when the game is there already.
+fn shown(frames: &mut u8) -> f32 {
+    *frames = frames.saturating_add(1);
+    if *frames > SETTLES { 1.0 } else { 0.99 }
 }
 
 type Naked = (Or<(With<FigureMesh>, With<AirMesh>)>, Without<MeshMaterial3d<Retro>>);
@@ -832,6 +842,14 @@ mod tests {
     use super::*;
     use bevy::ecs::system::RunSystemOnce;
     use oc_hideouts::wants::Lamp;
+
+    #[test]
+    fn the_loading_screen_hides_the_first_long_frames_and_no_more() {
+        let mut frames = 0;
+        let all: Vec<f32> = (0..300).map(|_| shown(&mut frames)).collect();
+        assert_eq!(all[..4], [0.99, 0.99, 0.99, 1.0]);
+        assert!(all[3..].iter().all(|part| *part == 1.0), "it never comes back");
+    }
 
     /// A second material would cost the card a second batch, and Low may not be dearer for what it does not show.
     #[test]
