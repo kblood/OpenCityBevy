@@ -90,7 +90,7 @@ pub fn fights(p: &Police, duty: Duty, at: Vec2, reach: f32, now: f64) -> bool {
 /// Whether a crew that has to do with somebody else than the player shuts the street with its car. Who is at the wheel of another car
 /// does not count, they drive on.
 pub fn shuts(p: &Police, me: Entity, unit: &mut Unit, car: &Plan, now: f64) -> bool {
-    if !matches!(unit.duty, Duty::Case(_) | Duty::Fetch(_)) {
+    if now >= 0.0 || !matches!(unit.duty, Duty::Case(_) | Duty::Fetch(_)) {
         return false;
     }
     if let Some((_, shut)) = unit.stand.shut.filter(|s| now - s.0 < LOOKS) {
