@@ -55,6 +55,12 @@ for (const [script, seconds] of [['slow-cpu', 130], ['heavy-cpu', 180], ['hideou
     ...one(`play/${script}.txt`, seconds, `${script}-${name}`), args: ['--one-by-one', name.replace(/-\d$/, '').replace('many', 'off')],
   })));
 }
+// What holds up the drawing on Windows: as the game has it, as Bevy has it, and with one of the two repairs only.
+const oldLights = ['--light-lists', 'bevy'], oldShapes = ['--moving-shapes', 'bevy'];
+const stops = { new: [], bevy: [...oldLights, ...oldShapes], lights: oldShapes, shapes: oldLights, small: ['--card-memory', 'small'] };
+for (const [name, args] of Object.entries(stops)) {
+  measures.push(...['', '-2'].map(again => ({ ...one('play/windows-stops.txt', 90, `windows-stops-${name}${again}`), args })));
+}
 // Only ever played by hand, with --play.
 const byHand = ['army', 'army-frames', 'look', 'web-costs', 'zoo-speed'];
 if (!script) {
@@ -129,7 +135,7 @@ function free() {
   return { memory, card };
 }
 
-if (past.route === null && parts > 1 && !wanted('route')) { past.route = 0; past.routeLeftOut = true; }
+if (past.route === null && !script && !wanted('route')) { past.route = 0; past.routeLeftOut = true; }
 let child;
 const watch = setInterval(() => child && taken(child, started), 2000);
 if (past.route !== null) await further();
@@ -166,7 +172,8 @@ child.on('close', code => {
   for (const c of r.checks) console.log(`${c.ok ? 'ok  ' : 'FAIL'} ${c.name}: ${c.detail}`);
   console.log(`smoke: ${r.pass ? 'PASS' : 'FAIL'} on ${r.gpu?.name} in ${r.seconds.toFixed(0)} s, PC ${r.pcBusyPercent} % busy, exit ${code}`);
   past.route = r.pass && code === 0 ? 0 : code || 1;
-  if (own || script) process.exit(past.route);
+  // A play folder's program plays its route and no script, unless some are asked for by name.
+  if (script || own && !only.length) process.exit(past.route);
   remember();
   further();
 });
@@ -262,7 +269,7 @@ function play({ file, seconds: limit, name, args: more = [] }, mine) {
       if (mine.back) return done();
       if (past.scripts[name]) return;
       const text = readFileSync(log, 'utf8');
-      for (const line of text.split('\n')) if (/^ERROR|^ENGINE FAULT|FAILED|FRAMES|PIECES|SLOW|CLOCK|COSTS of a frame|^play:|panicked/.test(line)) console.log(`smoke: ${name} ${line.trim()}`);
+      for (const line of text.split('\n')) if (/^ERROR|^ENGINE FAULT|FAILED|FRAMES|PIECES|SLOW|CLOCK|BLOCKS|COSTS of a frame|^play:|panicked/.test(line)) console.log(`smoke: ${name} ${line.trim()}`);
       for (const [, fault] of text.matchAll(/^ENGINE FAULT (.*)$/gm)) faults.push(`${name}: ${fault.trim()}`);
       const verdict = text.match(/^play: .*$/gm)?.at(-1) ?? `no verdict, exit ${code}`;
       past.scripts[name] = { ok: code === 0, exit: code, seconds: (Date.now() - from) / 1000, verdict };
