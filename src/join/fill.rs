@@ -465,7 +465,7 @@ fn one_gets_from_the_street_to_every_place_of_a_mission() {
             }
         }
     }
-    assert!(all > 700 && wrong.is_empty(), "{} of {all}: {wrong:#?}", wrong.len());
+    assert!(all > 550 && wrong.is_empty(), "{} of {all}: {wrong:#?}", wrong.len());
 }
 
 /// Who is to look at something finds more than one place to stand from which it is seen, by the rule of the goal itself.

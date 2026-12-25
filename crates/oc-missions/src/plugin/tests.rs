@@ -616,7 +616,7 @@ fn a_second_try_brings_back_a_car_that_no_goal_names_any_more() {
         .replace(r#", "needs": ["friend"]"#, "")
         .replace(r#""goal": "deliver", "to": [1.7, -60], "car": "van""#, r#""goal": "go", "to": [1.7, -60]"#);
     let mut game = Game::with(&job);
-    game.start();
+    game.start_guest();
     game.steal();
     game.lose_and_try_again(true);
     let who = game.hero;
