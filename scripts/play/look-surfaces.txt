@@ -1,0 +1,332 @@
+# Two parts of the look, each taken away and put back for the same picture: how smooth a surface is (`look surfaces`), and the sun through
+# leaves and cloth (`look through`). A parked car from near at noon and at dusk, one with much chrome, a wet street by night and in the sun
+# after the rain, an avenue and the palms of the bay with a low sun behind the trees, awnings and the market, snow, and a drive with
+# twenty frames in a row, by day and by night, to see that nothing flickers. Four minutes.
+#   node scripts/smoke.mjs --play scripts/play/look-surfaces.txt --limit 420 --out test-results/look-surfaces
+wait 2
+tap backspace 3
+title off
+guard
+unseen
+lines off
+size 2
+quality 2
+weather clear
+hour 12.5
+
+# ---- cars from near, through the player's own eyes: paint, glass, plastic and rims at noon and at dusk
+place 69.8 78.2 90
+wait 1
+tap z
+reads 3 WIDE VIEW
+tap z
+reads 3 FIRST PERSON
+set car 73.4 79.2 60 skarv_gt
+face 73.2 0.6 79 1.5
+look surfaces off
+wait 0.1
+shot 01-noon-off
+look surfaces on
+wait 0.1
+shot 01-noon-on
+hour 17.4
+place 77 77.4 290
+face 73.4 0.7 79.2 1.5
+look surfaces off
+wait 0.1
+shot 02-dusk-off
+look surfaces on
+wait 0.1
+shot 02-dusk-on
+sweep
+
+# ---- old cars with bumpers, grilles and strips of chrome
+hour 12.5
+place 69.8 78.2 90
+set car 73.4 79.2 300 merrow_sedan
+face 72.6 0.6 79 1.5
+look surfaces off
+wait 0.1
+shot 03-chrome-noon-off
+look surfaces on
+wait 0.1
+shot 03-chrome-noon-on
+hour 17.4
+face 72.6 0.6 79 1
+look surfaces off
+wait 0.1
+shot 04-chrome-dusk-off
+look surfaces on
+wait 0.1
+shot 04-chrome-dusk-on
+sweep
+set car 73.4 79.2 300 marlow_cabrio
+hour 10
+face 72.6 0.6 79 1.5
+look surfaces off
+wait 0.1
+shot 05-cabrio-morning-off
+look surfaces on
+wait 0.1
+shot 05-cabrio-morning-on
+sweep
+set car 73.4 79.2 300 city_taxi
+face 72.6 0.6 79 1.5
+look surfaces off
+wait 0.1
+shot 06-taxi-morning-off
+look surfaces on
+wait 0.1
+shot 06-taxi-morning-on
+sweep
+hour 22.5
+set car 73.4 79.2 300 merrow_sedan
+face 72.6 0.6 79 1.5
+look surfaces off
+wait 0.1
+shot 07-chrome-night-off
+look surfaces on
+wait 0.1
+shot 07-chrome-night-on
+sweep
+tap z
+
+# ---- a street in the rain by night, and wet in the sun
+weather rain
+place -252 -265 -20
+wait 15
+look surfaces off
+wait 0.1
+shot 08-wet-night-off
+look surfaces on
+wait 0.1
+shot 08-wet-night-on
+hour 16.8
+weather clear 1
+place 244 245.4 291
+wait 2
+look surfaces off
+wait 0.1
+shot 09-wet-sun-off
+look surfaces on
+wait 0.1
+shot 09-wet-sun-on
+
+# ---- the low sun behind the trees of a street, and in the morning behind the palms of the bay
+weather clear
+hour 17.2
+wait 2
+place 415.6 372.3 291
+wait 2
+look through off
+wait 0.1
+shot 10-avenue-off
+look through on
+wait 0.1
+shot 10-avenue-on
+place 244.0 245.4 291
+wait 2
+look through off
+wait 0.1
+shot 11-avenue-off
+look through on
+wait 0.1
+shot 11-avenue-on
+place 85.4 122.5 291
+wait 2
+look through off
+wait 0.1
+shot 12-avenue-off
+look through on
+wait 0.1
+shot 12-avenue-on
+hour 6.75
+place 508.9 119.8 68
+wait 2
+turn 0 -0.1
+look through off
+wait 0.1
+shot 13-palms-off
+look through on
+wait 0.1
+shot 13-palms-on
+place 517.5 498.5 68
+wait 2
+turn 0 -0.1
+look through off
+wait 0.1
+shot 14-palms-off
+look through on
+wait 0.1
+shot 14-palms-on
+hour 13
+place 415.6 372.3 291
+wait 2
+look through off
+wait 0.1
+shot 15-avenue-noon-off
+look through on
+wait 0.1
+shot 15-avenue-noon-on
+
+# ---- cloth: the market, and the awnings of shops
+hour 16
+place 80 51 180
+wait 2
+look through off
+wait 0.1
+shot 16-market-off
+look through on
+wait 0.1
+shot 16-market-on
+place -252 -265 -20
+wait 2
+look through off
+wait 0.1
+shot 17-shops-off
+look through on
+wait 0.1
+shot 17-shops-on
+
+# ---- snow
+hour 16.8
+weather snow
+wait 2
+weather clear 30
+place 415.6 372.3 291
+wait 4
+look both off
+wait 0.1
+shot 18-snow-off
+look both on
+wait 0.1
+shot 18-snow-on
+place 69.8 78.2 90
+set car 73.4 79.2 300 merrow_sedan
+face 72.6 0.6 79 1.5
+look surfaces off
+wait 0.1
+shot 19-snow-car-off
+look surfaces on
+wait 0.1
+shot 19-snow-car-on
+sweep
+weather clear
+
+# ---- at the wheel by day: ten seconds, and then twenty frames in a row with it and twenty without
+hour 17.2
+place 445 384 270
+set car 440 381.8 270 merrow_sedan
+wait 1
+board merrow_sedan 40
+drive 330 382 12 through 9
+grip w
+look both on
+wait 0.1
+shot 20-day-on-00
+shot 20-day-on-01
+shot 20-day-on-02
+shot 20-day-on-03
+shot 20-day-on-04
+shot 20-day-on-05
+shot 20-day-on-06
+shot 20-day-on-07
+shot 20-day-on-08
+shot 20-day-on-09
+shot 20-day-on-10
+shot 20-day-on-11
+shot 20-day-on-12
+shot 20-day-on-13
+shot 20-day-on-14
+shot 20-day-on-15
+shot 20-day-on-16
+shot 20-day-on-17
+shot 20-day-on-18
+shot 20-day-on-19
+look both off
+wait 0.1
+shot 20-day-off-00
+shot 20-day-off-01
+shot 20-day-off-02
+shot 20-day-off-03
+shot 20-day-off-04
+shot 20-day-off-05
+shot 20-day-off-06
+shot 20-day-off-07
+shot 20-day-off-08
+shot 20-day-off-09
+shot 20-day-off-10
+shot 20-day-off-11
+shot 20-day-off-12
+shot 20-day-off-13
+shot 20-day-off-14
+shot 20-day-off-15
+shot 20-day-off-16
+shot 20-day-off-17
+shot 20-day-off-18
+shot 20-day-off-19
+grip off
+look both on
+state
+hold space 2
+out
+sweep
+
+# ---- at the wheel by night: ten seconds, and then twenty frames in a row with it and twenty without
+hour 22.5
+place 445 384 270
+set car 440 381.8 270 merrow_sedan
+wait 1
+board merrow_sedan 40
+drive 330 382 12 through 9
+grip w
+look both on
+wait 0.1
+shot 21-night-on-00
+shot 21-night-on-01
+shot 21-night-on-02
+shot 21-night-on-03
+shot 21-night-on-04
+shot 21-night-on-05
+shot 21-night-on-06
+shot 21-night-on-07
+shot 21-night-on-08
+shot 21-night-on-09
+shot 21-night-on-10
+shot 21-night-on-11
+shot 21-night-on-12
+shot 21-night-on-13
+shot 21-night-on-14
+shot 21-night-on-15
+shot 21-night-on-16
+shot 21-night-on-17
+shot 21-night-on-18
+shot 21-night-on-19
+look both off
+wait 0.1
+shot 21-night-off-00
+shot 21-night-off-01
+shot 21-night-off-02
+shot 21-night-off-03
+shot 21-night-off-04
+shot 21-night-off-05
+shot 21-night-off-06
+shot 21-night-off-07
+shot 21-night-off-08
+shot 21-night-off-09
+shot 21-night-off-10
+shot 21-night-off-11
+shot 21-night-off-12
+shot 21-night-off-13
+shot 21-night-off-14
+shot 21-night-off-15
+shot 21-night-off-16
+shot 21-night-off-17
+shot 21-night-off-18
+shot 21-night-off-19
+grip off
+look both on
+state
+hold space 2
+out
+sweep

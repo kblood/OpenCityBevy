@@ -71,6 +71,10 @@ pub const CROWN: u8 = 68;
 pub const EYE: u8 = oc_figures::eyes::EYE;
 /// The light in the air from a searchlight: a line along the mesh's own z, which the shader spreads like that of [`CONE`].
 pub const SEARCH: u8 = 70;
+/// Like PLAIN, but bare steel: the rims of wheels.
+pub const METAL: u8 = 71;
+/// Like PLAIN, but thin: the sun behind it shines through.
+pub const CLOTH: u8 = 72;
 
 // ---- mesh tags ----------------------------------------------------------------------------------------------------------
 pub const TAG_DETAIL: u32 = 0x0100_0000;
@@ -174,6 +178,8 @@ pub struct Live {
     pub look: Look,
     /// Four broken street lamps, two in each vector.
     pub dark: [Vec4; 2],
+    /// [`Extras::row`]. It shares the broken lamps' buffer.
+    pub extras: Vec4,
     /// The nearest lamps that are not part of the baked light: where the bulb is, and how far it reaches. 0 ends the list.
     pub bulbs: [Vec4; BULBS],
     /// Who sits in the nearest cars: the middle of their head, and how clear the glass before them is. 0 ends the list. It shares the
@@ -190,6 +196,7 @@ impl Default for Live {
         Live {
             look: Look::default(),
             dark: [Vec4::splat(1e5); 2],
+            extras: Vec4::ZERO,
             bulbs: [Vec4::ZERO; BULBS],
             seated: [Vec4::ZERO; SEATED],
             rooms: [Vec4::ZERO; 3 * ROOMS],
@@ -198,9 +205,35 @@ impl Default for Live {
     }
 }
 impl Live {
+    /// The broken lamps and then the extras, as one list.
+    fn darks(&self) -> [Vec4; 3] {
+        [self.dark[0], self.dark[1], self.extras]
+    }
     /// The bulbs and then who sits in cars, as one list.
     fn points(&self) -> [Vec4; BULBS + SEATED] {
         std::array::from_fn(|i| if i < BULBS { self.bulbs[i] } else { self.seated[i - BULBS] })
+    }
+}
+
+/// Two parts of the look that a script can take away and put back, to lay one picture beside the other: `look surfaces on|off`,
+/// `look through on|off`.
+#[derive(Resource, Clone, Copy, Debug)]
+pub struct Extras {
+    /// Chrome, paint, glass, plastic, steel, asphalt and puddles shine each in their own way.
+    pub surfaces: bool,
+    /// The sun shines through leaves and cloth.
+    pub through: bool,
+}
+impl Default for Extras {
+    fn default() -> Extras {
+        Extras { surfaces: true, through: true }
+    }
+}
+impl Extras {
+    /// For the shader. Low has none of it.
+    pub fn row(self, quality: usize) -> Vec4 {
+        let on = |b: bool| (b && quality > 0) as u8 as f32;
+        Vec4::new(on(self.surfaces), on(self.through), 0.0, 0.0)
     }
 }
 
@@ -222,7 +255,7 @@ pub fn furred(material: &Handle<Retro>) -> (MeshMaterial3d<Retro>, MeshTag) {
 pub struct RetroPlugin;
 impl Plugin for RetroPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Live>().add_plugins(MaterialPlugin::<Retro>::default());
+        app.init_resource::<Live>().init_resource::<Extras>().add_plugins(MaterialPlugin::<Retro>::default());
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             render
                 .init_resource::<LiveBuffers>()
@@ -886,6 +919,49 @@ pub fn skin_code(alpha: u8) -> u8 {
     if alpha >= 248 { 255 } else { alpha & 248 }
 }
 
+/// What a plain texel of a skin is made of, by its colour: the palette of `tools/make-vehicles.mjs` is the same for all vehicles. These are
+/// codes of alpha like the others, but no skin has them: they are written in when it is read. The shader takes off 208 and has the number
+/// of a surface in eights.
+const PAINTED: u8 = 216;
+const MATT: u8 = 224;
+const STEEL: u8 = 232;
+const CHROME: u8 = 240;
+const MADE_OF: [(u32, u8); 20] = [
+    // Cars in their works' or their service's own paint.
+    (0xdee0dc, PAINTED),
+    (0x263552, PAINTED),
+    (0xe8b228, PAINTED),
+    (0xb02620, PAINTED),
+    (0xde5c24, PAINTED),
+    (0xece2c8, PAINTED),
+    (0xe8dec2, PAINTED),
+    // Rubber, plastic, and what is black under a car.
+    (0x1e1f23, MATT),
+    (0x18191c, MATT),
+    (0x222326, MATT),
+    (0x161719, MATT),
+    (0x161718, MATT),
+    (0x2c2f32, MATT),
+    // Loading beds, exhausts, forks.
+    (0x686c70, STEEL),
+    (0x6c6f72, STEEL),
+    (0x3a3c40, STEEL),
+    (0x5c5e62, STEEL),
+    // Bumpers, grilles, strips, spinners.
+    (0x969a9e, CHROME),
+    (0x969a9a, CHROME),
+    (0xbabec2, CHROME),
+];
+fn made_of(mut skin: Vec<u8>) -> Vec<u8> {
+    for t in skin.chunks_exact_mut(4).filter(|t| skin_code(t[3]) == 255) {
+        if let Some((_, code)) = MADE_OF.iter().find(|(colour, _)| rgb(*colour) == t[..3]) {
+            // A plain one has its lowest bits taken off 255, the others have them added.
+            t[3] = code + (255 - t[3]);
+        }
+    }
+    skin
+}
+
 /// Half-size copy. Codes in alpha survive because a mip texel is one of its four sources there, and their mean in colour.
 fn halve(from: &[u8], size: usize, pick: bool) -> Vec<u8> {
     let half = size / 2;
@@ -895,10 +971,14 @@ fn halve(from: &[u8], size: usize, pick: bool) -> Vec<u8> {
             let at = |dx: usize, dy: usize| ((y * 2 + dy) * size + x * 2 + dx) * 4;
             let four = [at(0, 0), at(1, 0), at(0, 1), at(1, 1)];
             if pick {
-                // The commonest code wins, ties go to the first; then the mean of the texels that have it.
-                let count = |code: u8| four.iter().filter(|&&i| skin_code(from[i + 3]) == code).count();
-                let code = four.iter().map(|&i| skin_code(from[i + 3])).max_by_key(|&c| (count(c), c)).unwrap();
-                let same: Vec<usize> = four.into_iter().filter(|&i| skin_code(from[i + 3]) == code).collect();
+                // The commonest code wins, ties go to the first; then the mean of the texels that have it. What is plain is mixed whatever
+                // it is made of, and then of what most of it was.
+                let own = |i: usize| skin_code(from[i + 3]);
+                let kind = |i: usize| if own(i) >= PAINTED { 255 } else { own(i) };
+                let count = |code: u8| four.iter().filter(|&&i| kind(i) == code).count();
+                let code = four.iter().map(|&i| kind(i)).max_by_key(|&c| (count(c), c)).unwrap();
+                let same: Vec<usize> = four.into_iter().filter(|&i| kind(i) == code).collect();
+                let code = same.iter().map(|&i| own(i)).max_by_key(|&c| (same.iter().filter(|&&i| own(i) == c).count(), c)).unwrap();
                 for k in 0..3 {
                     out.push((same.iter().map(|&i| from[i + k] as usize).sum::<usize>() / same.len()) as u8);
                 }
@@ -939,7 +1019,7 @@ pub fn skins(cars: &[Vec<u8>]) -> Image {
     }
     for skin in cars {
         assert_eq!(skin.len(), N * N * 4, "a car skin has the wrong size");
-        add(skin.clone(), true);
+        add(made_of(skin.clone()), true);
     }
     let size = Extent3d { width: N as u32, height: N as u32, depth_or_array_layers: (DRAWN.len() + cars.len()) as u32 };
     let mut image = Image::new_uninit(size, TextureDimension::D2, TextureFormat::Rgba8Unorm, RenderAssetUsages::RENDER_WORLD);
@@ -1254,6 +1334,12 @@ mod tests {
             ("CABLE", CABLE),
             ("LAMP", LAMP),
             ("LIT_COOL", LIT_COOL),
+            ("METAL", METAL),
+            ("CLOTH", CLOTH),
+            ("PAINT", (PAINTED - 208) / 8),
+            ("MATT", (MATT - 208) / 8),
+            ("STEEL", (STEEL - 208) / 8),
+            ("CHROME", (CHROME - 208) / 8),
         ] {
             assert!(RETRO.contains(&format!("const {name}: u32 = {code}u;")), "{name}");
         }
@@ -1387,7 +1473,7 @@ mod tests {
     /// Middle and High see the street in a pane, Low the plain two colours it always had; and nobody loses the pane itself.
     #[test]
     fn glass_mirrors_the_street_but_not_in_low() {
-        assert_eq!(RETRO.matches("glazing(").count(), 2, "made once and used once");
+        assert_eq!(RETRO.matches("glazing(").count(), 3, "made once, used for what is smooth on a vehicle and for all other panes");
         let (_, after) = RETRO.split_once("if (rich > 0.5) {\n            c = mix(c, glazing(").expect("only for Middle and High");
         let (most, low) = after.split_once("} else {").unwrap();
         let share = |text: &str| -> f32 {
@@ -1403,7 +1489,7 @@ mod tests {
     #[test]
     fn a_vehicle_mirrors_no_windows() {
         let glass = RETRO.split_once("fn glazing(").unwrap().1.split_once("\n}").unwrap().0;
-        let (before, houses) = glass.split_once("var soft = 5.0;\n    if (still) {").unwrap();
+        let (before, houses) = glass.split_once("var soft = wide;\n    if (still) {").unwrap();
         let (houses, after) = houses.split_once("\n    }\n").unwrap();
         assert!(houses.contains("fract(hit.y / 3.2) > 0.45") && houses.contains("hash(floor(hit.xz") && houses.contains("soft = 0.4;"));
         let every = before.split_once("let hit =").unwrap().1;
@@ -1435,6 +1521,40 @@ mod tests {
             }
         }
         assert!(drawn >= 24, "only {drawn} skins say where an edge goes through a texel");
+    }
+
+    /// What a texel is made of is told by the one palette of all skins, and nothing else about it changes: not its colour, not how sure it
+    /// is, and in the small copies neither. No glass and no lamp becomes metal.
+    #[test]
+    fn a_skin_knows_what_it_is_made_of() {
+        let four = [[0x96, 0x9a, 0x9e, 251], [0x1e, 0x1f, 0x23, 255], [0x96, 0x9a, 0x9e, 64], [10, 20, 30, 250]].concat();
+        let made = made_of(four.clone());
+        assert_eq!([made[3], made[7], made[11], made[15]], [CHROME + 4, MATT, 64, 250]);
+        let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
+        for file in ["vehicles/merrow_sedan.png", "vehicles/marlow_cabrio.png", "vehicles/police_saloon.png", "cars/skarv_gt.png"] {
+            let (mut skin, mut size) = (read_skin(&assets.join(file)).unwrap(), N);
+            let mut made = made_of(skin.clone());
+            // The old saloon and the cabriolet wear most of it, and a patrol car's own paint is paint.
+            let many = |code: u8| made.chunks_exact(4).filter(|t| skin_code(t[3]) == code).count();
+            assert!(!["merrow", "marlow"].iter().any(|old| file.contains(old)) || many(CHROME) > 200, "{file}");
+            assert!(many(MATT) > 300 && (many(PAINTED) > 5000) == file.contains("police"), "{file}");
+            while size > 1 {
+                for (a, b) in skin.chunks_exact(4).zip(made.chunks_exact(4)) {
+                    let kind = |a: u8| if skin_code(a) >= PAINTED { 255 } else { skin_code(a) };
+                    assert!(a[..3] == b[..3] && kind(a[3]) == kind(b[3]), "{file} at {size}: {a:?} {b:?}");
+                }
+                (skin, made, size) = (halve(&skin, size, true), halve(&made, size, true), size / 2);
+            }
+        }
+        // As `is_glass` in the shader has it.
+        let glass = |c: [u8; 3]| [0.066..0.145, 0.24..0.32].iter().any(|r| r.contains(&((f32::from(c[2]) - f32::from(c[0])) / 255.0)));
+        assert!(MADE_OF.iter().all(|(c, code)| !glass(rgb(*c)) && code % 8 == 0) && glass(rgb(0x2a3646)));
+        assert!(RETRO.contains("} else if (a > 210u && a < 248u && dark[2].x > 0.5) {\n            surface = (a - 208u) >> 3u;"));
+        // With both taken away, and in Low, the shader does none of it.
+        assert_eq!((RETRO.matches("surfaced(").count(), RETRO.matches("lit_through(").count()), (2, 2));
+        assert!(RETRO.contains("surface != 0u && dark[2].x > 0.5 &&") && RETRO.contains("if (dark[2].y > 0.5 && look.disc.w > 0.0 &&"));
+        assert_eq!(Extras::default().row(0), Vec4::ZERO);
+        assert_eq!(Extras { through: false, ..default() }.row(2), Vec4::X);
     }
 
     /// What `voted` in the shader does with a slanting edge that `Skin` in tools/lib/skin.mjs has drawn: with the lowest bits of alpha it is a
@@ -1560,7 +1680,7 @@ mod tests {
                 BindingType::Buffer { min_binding_size, .. } => {
                     let rows = match e.binding {
                         0 => oc_sky::wants::BLOCK,
-                        5 => 2,
+                        5 => 3,
                         6 => BULBS + SEATED,
                         7 => 3 * ROOMS,
                         9 => SHADES * SHADE_ROWS,

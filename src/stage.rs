@@ -216,7 +216,8 @@ fn wheel_mesh(radius: f32, outward: f32, army: bool) -> (Mesh, Aabb) {
     let tyre = Paint::new(0x232428, Layer::Plain);
     // The army has painted steel, others have spokes.
     let (rim, dark) = if army { (0x5c6344, 0x525a3d) } else { (0xb4b8bc, 0x4a4d52) };
-    let (rim, dark) = (Paint::new(rim, Layer::Plain), Paint::new(dark, Layer::Plain));
+    let code = if army { PLAIN } else { METAL };
+    let (rim, dark) = (Paint::new(rim, Layer::Plain).code(code), Paint::new(dark, Layer::Plain).code(code));
     let sides = if radius > LARGE { 16 } else { 10 };
     let at = |r: f32, i: usize, x: f32| {
         let a = i as f32 / sides as f32 * std::f32::consts::TAU;
@@ -439,7 +440,7 @@ fn show_world(
     fleet: Res<Fleet>,
     stage: Res<Stage>,
     (light, veil, mut shine): (Res<sky::Light>, Res<sky::Veil>, ResMut<Shine>),
-    broken: Res<Dark>,
+    (broken, extras): (Res<Dark>, Res<Extras>),
     lamps: (Res<Lamps>, Res<oc_leisure::wants::Lamps>),
     settings: Res<Settings>,
     mut picture: ResMut<sky::Picture>,
@@ -494,6 +495,7 @@ fn show_world(
     // The rooms are written by their own system.
     live.look.rows = rows;
     live.dark = broken.nearest(at);
+    live.extras = extras.row(settings.quality);
     live.bulbs = nearest(&lamps.0, &lamps.1, eye.translation, dark);
     for (patch, mut visible) in &mut patches {
         // Buildings lean out of their chunk by up to half their size.

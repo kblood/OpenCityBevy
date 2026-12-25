@@ -18,7 +18,7 @@ use std::num::NonZeroU64;
 #[derive(ShaderType, Clone, Copy)]
 struct Joined {
     look: Look,
-    dark: [Vec4; 2],
+    dark: [Vec4; 3],
     bulbs: [Vec4; BULBS + SEATED],
     rooms: [Vec4; 3 * ROOMS],
     shades: [UVec4; SHADES * SHADE_ROWS],
@@ -27,8 +27,8 @@ struct Joined {
 }
 impl Joined {
     fn both(live: &Live) -> [Joined; 2] {
-        let Live { look, dark, rooms, shades, .. } = *live;
-        let bulbs = live.points();
+        let Live { look, rooms, shades, .. } = *live;
+        let (dark, bulbs) = (live.darks(), live.points());
         [0.0, 1.0].map(|soft| Joined { look, dark, bulbs, rooms, shades, soft: Vec4::splat(soft) })
     }
 }

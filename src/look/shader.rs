@@ -86,7 +86,7 @@ mod tests {
             assert_eq!([source, &web].map(|s| (s.matches(theirs).count(), s.matches(ours).count())), [(1, 0), (0, 1)], "{theirs}");
         }
         // The order is that of the struct in `joined.rs`.
-        let fields = "struct Live {\n    look: Look,\n    dark: array<vec4<f32>, 2>,\n    bulbs: array<vec4<f32>, 24>,\n    rooms: array<vec4<f32>, 9>,\n    shades: array<vec4<u32>, 176>,\n    soft: vec4<f32>,\n};";
+        let fields = "struct Live {\n    look: Look,\n    dark: array<vec4<f32>, 3>,\n    bulbs: array<vec4<f32>, 24>,\n    rooms: array<vec4<f32>, 9>,\n    shades: array<vec4<u32>, 176>,\n    soft: vec4<f32>,\n};";
         assert!(web.contains(fields), "{}", &web[web.len() - 400..]);
         // And one program for both materials.
         assert_eq!(source.matches(TWO).count(), 1);

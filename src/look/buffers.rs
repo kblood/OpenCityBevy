@@ -13,7 +13,7 @@ use std::num::NonZeroU64;
 #[derive(Resource)]
 pub struct LiveBuffers {
     look: UniformBuffer<Look>,
-    dark: UniformBuffer<[Vec4; 2]>,
+    dark: UniformBuffer<[Vec4; 3]>,
     bulbs: UniformBuffer<[Vec4; BULBS + SEATED]>,
     rooms: UniformBuffer<[Vec4; 3 * ROOMS]>,
     shades: UniformBuffer<[UVec4; SHADES * SHADE_ROWS]>,
@@ -21,14 +21,15 @@ pub struct LiveBuffers {
 impl Default for LiveBuffers {
     fn default() -> LiveBuffers {
         let live = Live::default();
-        let Live { look, dark, rooms, shades, .. } = live;
-        LiveBuffers { look: look.into(), dark: dark.into(), bulbs: live.points().into(), rooms: rooms.into(), shades: shades.into() }
+        let Live { look, rooms, shades, .. } = live;
+        let (dark, bulbs) = (live.darks().into(), live.points().into());
+        LiveBuffers { look: look.into(), dark, bulbs, rooms: rooms.into(), shades: shades.into() }
     }
 }
 impl LiveBuffers {
     pub(super) fn set(&mut self, live: &Live) {
         self.look.set(live.look);
-        self.dark.set(live.dark);
+        self.dark.set(live.darks());
         self.bulbs.set(live.points());
         self.rooms.set(live.rooms);
         self.shades.set(live.shades);
@@ -56,7 +57,7 @@ impl LiveBuffers {
     pub(super) fn sizes() -> [(u32, NonZeroU64); 5] {
         [
             (0, Look::min_size()),
-            (5, <[Vec4; 2]>::min_size()),
+            (5, <[Vec4; 3]>::min_size()),
             (6, <[Vec4; BULBS + SEATED]>::min_size()),
             (7, <[Vec4; 3 * ROOMS]>::min_size()),
             (9, <[UVec4; SHADES * SHADE_ROWS]>::min_size()),

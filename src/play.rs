@@ -131,6 +131,7 @@
 //!   `until seen:n s` (the police have had the player in sight for `n` seconds on end; two are enough to know them),
 //!   `ending signed|burnt` (the story is over, as after loading such a save), `size 0|1|2` (the picture's, 0 the smallest),
 //!   `quality 0|1|2` (the light's, the weather's and how full the city is, 0 the cheapest), `lines on|off` (outlines),
+//!   `look surfaces|through|both on|off` (how smooth things shine, and the sun through leaves and cloth; both are on until then),
 //!   `shaders` (fails if one of the game's own was built only after the first picture)
 
 /// Here and in the files below it every line is counted, for a frame may have to wait for one ([`crate::long`]).
@@ -2799,6 +2800,21 @@ fn act(
             let on = word(1) != "off";
             commands.queue(move |world: &mut bevy::prelude::World| world.resource_mut::<oc_hud::wants::Settings>().outline = on);
             done = Some(true);
+        }
+        "look" => {
+            let on = word(2) != "off";
+            let known = ["surfaces", "through", "both"].contains(&word(1));
+            let which = word(1).to_owned();
+            commands.queue(move |world: &mut bevy::prelude::World| {
+                let mut extras = world.resource_mut::<crate::look::Extras>();
+                if which != "through" {
+                    extras.surfaces = on;
+                }
+                if which != "surfaces" {
+                    extras.through = on;
+                }
+            });
+            done = Some(known);
         }
         "shaders" => done = Some(look.shaders.as_deref().is_none_or(|s| s.faults().is_empty())),
         "ending" => {
