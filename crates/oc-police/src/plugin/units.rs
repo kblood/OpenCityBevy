@@ -498,8 +498,9 @@ fn line(p: &Police, lines: &[StopLine], me: Entity, body: &Body, unit: &mut Unit
     (shut && stops && unit.held < HELD).then_some(far + 2.0)
 }
 
-/// How long a car on its round waits behind what stands before it: a car with a driver that goes the same way is a queue.
-fn before(p: &Police, me: Entity, body: &Body) -> f32 {
+/// How long a car on its round waits behind what stands before it: a car with a driver that goes the same way is a queue, and in a
+/// junction also one that turns or crosses. To go round that one would lead into those who come from the other side.
+fn before(p: &Police, me: Entity, body: &Body, junction: bool) -> f32 {
     let (at, nose) = (flat(body.at), crate::ahead(body.yaw));
     let ahead = |c: &&CarSeen| {
         let to = c.plan.at - at;
@@ -508,7 +509,7 @@ fn before(p: &Police, me: Entity, body: &Body) -> f32 {
     let first = p.cars.iter().filter(ahead).min_by(|a, b| a.plan.at.distance_squared(at).total_cmp(&b.plan.at.distance_squared(at)));
     match first {
         Some(c) if c.empty => LEFT,
-        Some(c) if c.keeper == Keeper::Nobody || crate::ahead(c.plan.yaw).dot(nose) < 0.5 => 0.0,
+        Some(c) if c.keeper == Keeper::Nobody || crate::ahead(c.plan.yaw).dot(nose) < if junction { -0.5 } else { 0.5 } => 0.0,
         Some(c) if c.keeper == Keeper::Player => QUEUES.0,
         Some(_) => QUEUES.1,
         None => 0.0,
@@ -908,7 +909,7 @@ pub fn plan(
                 } else if left {
                     LEFT
                 } else {
-                    before(p, car, body)
+                    before(p, car, body, unit.stand.inside(&p.roads, &me))
                 };
                 free = free.min(line.unwrap_or(free));
                 if left && unit.go.side == 0.0 {
@@ -918,7 +919,7 @@ pub fn plan(
             // Behind a queue with others beside it there is nothing to back out for, not even with a siren. In a junction it is in
             // everybody's way, so there it does not wait.
             let call = matches!(unit.duty, Duty::Case(_) | Duty::Fetch(_)) && leaves.is_none() && !unit.stand.inside(&p.roads, &me);
-            unit.go.in_line = call && unit.speed.abs() < 0.6 && free < 4.0 && before(p, car, body) > 0.0 && {
+            unit.go.in_line = call && unit.speed.abs() < 0.6 && free < 4.0 && before(p, car, body, false) > 0.0 && {
                 let (low, high) = (body.at.y + 0.4, body.at.y + 1.4);
                 let stands = |q: Vec2| p.cars.iter().any(|c| c.who != car && c.plan.holds(q, 1.1));
                 !unit.go.may_pass(|q| stands(q) || town.solids.slide(q, 0.9, low, high).1.is_some())

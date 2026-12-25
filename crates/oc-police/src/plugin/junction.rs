@@ -81,12 +81,12 @@ pub fn fights(p: &Police, duty: Duty, at: Vec2, reach: f32, now: f64) -> bool {
     }
 }
 
-/// Counts how long the car has stood in a junction for nothing.
+/// Counts how long the car has stood in a junction for nothing, also when it backs off and comes forward again in between.
 pub fn watch(p: &Police, unit: &mut Unit, car: &Plan, now: f64, dt: f32) {
     if unit.speed.abs() < 1.0 {
         let idle = unit.stand.inside(&p.roads, car) && !fights(p, unit.duty, car.at, SCENE, now);
         unit.stand.seconds = if idle { unit.stand.seconds + dt } else { 0.0 };
-    } else if unit.speed > 4.0 {
+    } else if unit.speed > 4.0 && unit.stand.seconds > 0.0 && !unit.stand.inside(&p.roads, car) {
         unit.stand.seconds = 0.0;
     }
 }
