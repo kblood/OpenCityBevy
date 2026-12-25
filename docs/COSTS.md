@@ -265,6 +265,11 @@ A laptop with Linux gains less: the work of all threads for a frame went from 21
 army, one run each. Its frames did not get measurably shorter, because there the graphics card is what they wait for.
 `--light-lists bevy` and `--moving-shapes bevy` take the repairs back, to compare.
 
+In the browser (Chrome, RTX 3080 Ti, 82835fad) the pictures are the same with both repairs and without, and there are 2 instead of 8 to 10 calls
+of `bufferData` a frame, but nothing is gained. Work for a frame in ms, with / without: street 16.8 / 17.4, 16.2 / 16.8, 16.1 / 16.8; driving
+15.5 / 15.5, 15.3 / 15.4; the water's edge 9.0 / 8.7, 8.3 / 8.8. Put the step `hurry` before each place that is measured there: without it
+`web-costs.txt` runs at 30 frames a second, and the time from one frame to the next says nothing about the cost. Other browsers and cards were not tried.
+
 **The short stops.** With those two repairs a frame still took 50 to 80 ms now and then, or 180, often a few in a row: the time was in
 whatever sent more than some kilobytes at once, the moving shapes or the picture of the HUD. In those frames 5 MB a second got through, and
 the processor was at work all the while.
