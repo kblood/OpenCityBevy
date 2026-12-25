@@ -29,6 +29,7 @@ use bevy::{
         ButtonState,
         keyboard::{Key, KeyboardInput},
     },
+    light::cluster::{ClusterConfig, GlobalClusterSettings},
     mesh::MeshTag,
     prelude::*,
     render::render_resource::TextureFormat,
@@ -320,6 +321,7 @@ fn setup(
     let scene = images.add(blank(UVec2::new(320, 180), TextureFormat::Rgba8UnormSrgb));
     commands.spawn((
         Camera3d::default(),
+        ClusterConfig::Single,
         Camera { order: -1, clear_color: ClearColorConfig::Custom(Color::BLACK), ..default() },
         RenderTarget::Image(scene.clone().into()),
         Projection::Perspective(PerspectiveProjection { near: 0.08, far: 4000.0, ..default() }),
@@ -346,6 +348,14 @@ fn setup(
     commands.spawn((Sprite::from_image(hud.image.clone()), Transform::from_xyz(0.0, 0.0, 5.0), HudPlate));
     let (built, picture) = ((UVec2::ZERO, 9, 9, false), UVec2::new(320, 180));
     commands.insert_resource(Stage { retro, blended, scene, lines, built, picture, scale: 4 });
+}
+
+/// Every lamp of the game is in its own shader; there are no lights of Bevy's. Bevy would sort them by parts of the picture on the card
+/// all the same, in every frame. Without it one list is left, and nothing in it.
+fn no_light_lists(settings: Option<ResMut<GlobalClusterSettings>>) {
+    if let Some(mut settings) = settings {
+        settings.gpu_clustering = None;
+    }
 }
 
 /// Puts the finished parts of the city on the graphics card, a few a frame.
@@ -807,7 +817,7 @@ impl Plugin for StagePlugin {
             .insert_resource(AssetsAt(self.assets.clone()))
             .insert_resource(Output { size: self.output, image })
             .init_resource::<cab::helm::Grasp>()
-            .add_systems(Startup, setup.run_if(resource_exists::<Fleet>))
+            .add_systems(Startup, (setup.run_if(resource_exists::<Fleet>), no_light_lists))
             .add_systems(Update, cab::helm::hold.after(Phase::React).before(Phase::Show).run_if(resource_exists::<Stage>))
             .add_systems(
                 Update,
