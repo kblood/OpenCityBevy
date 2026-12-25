@@ -4,7 +4,9 @@
 
 use super::{CarSeen, Case, Duty, Police, Unit, units, vacant};
 use crate::{
-    Plan, flat, force, park,
+    Plan,
+    course::Stage,
+    flat, force, park,
     roads::{Path, Roads},
 };
 use bevy::prelude::*;
@@ -69,6 +71,17 @@ impl Stand {
             }
         }
     }
+    /// Whether it `shuts` the street, looked at now and then.
+    pub fn shuts(&mut self, p: &Police, me: Entity, duty: Duty, car: &Plan, now: f64) -> bool {
+        match self.shut {
+            Some((at, shut)) if now - at < LOOKS => shut,
+            _ => {
+                let shut = shuts(p, me, duty, car);
+                self.shut = Some((now, shut));
+                shut
+            }
+        }
+    }
 }
 
 /// Whether the suspect of these officers is known to be within `reach`.
@@ -88,20 +101,21 @@ pub fn fights(p: &Police, duty: Duty, at: Vec2, reach: f32, now: f64) -> bool {
 }
 
 /// Whether a crew that has to do with somebody else than the player shuts the street with its car. Who is at the wheel of another car
-/// does not count, they drive on.
-pub fn shuts(p: &Police, me: Entity, unit: &mut Unit, car: &Plan, now: f64) -> bool {
-    if !matches!(unit.duty, Duty::Case(_) | Duty::Fetch(_)) {
-        return false;
-    }
-    if let Some((_, shut)) = unit.stand.shut.filter(|s| now - s.0 < LOOKS) {
-        return shut;
+/// does not count, they drive on. A car that somebody is led to already stays where it is.
+pub fn shuts(p: &Police, me: Entity, duty: Duty, car: &Plan) -> bool {
+    let waited_for = |who: Entity| {
+        let course = p.cases.iter().find(|c| c.who == who).and_then(|c| c.course.as_ref());
+        course.is_some_and(|c| c.car == me && matches!(c.stage, Stage::Led | Stage::Loads))
+    };
+    match duty {
+        Duty::Case(_) => {}
+        Duty::Fetch(who) if !waited_for(who) => {}
+        _ => return false,
     }
     let stands = |c: &&CarSeen| c.who != me && c.velocity.length() < 0.5 && c.plan.at.distance(car.at) < units::FURTHER_OUT;
     let driven = |c: &CarSeen| c.keeper == Keeper::Civilian || c.keeper != Keeper::Police && p.folk.iter().any(|f| f.car == Some(c.who));
     let standing = p.cars.iter().filter(stands).map(|c| park::Stands { car: c.plan, stays: !driven(c) });
-    let shut = park::shuts(car, &p.roads.around(car.at, park::ROAD), &standing.collect::<Vec<_>>());
-    unit.stand.shut = Some((now, shut));
-    shut
+    park::shuts(car, &p.roads.around(car.at, park::ROAD), &standing.collect::<Vec<_>>())
 }
 
 /// Counts how long the car has stood in a junction for nothing, also when it backs off and comes forward again in between. Or where it

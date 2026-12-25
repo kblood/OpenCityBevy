@@ -695,7 +695,7 @@ pub fn plan(
         let suspects_car = theirs.or(p.mark.as_ref().and_then(|m| m.car));
         // It stands where somebody in handcuffs can be led to it, and stays there.
         let comes = |unit: &Unit, p: &Police| {
-            matches!(unit.duty, Duty::Fetch(_)) && goal.as_ref().is_some_and(|e| unit.collects(p, &junction::outline(body), e.at))
+            matches!(unit.duty, Duty::Fetch(_)) && goal.as_ref().is_some_and(|e| unit.collects(p, car, &junction::outline(body), e.at))
         };
         let mut collects = comes(unit, p);
         // In and out.
@@ -706,7 +706,8 @@ pub fn plan(
         let me = junction::outline(body);
         let ready = unit.out || aboard && (parked || ended || unit.go.path.length() == 0.0);
         // Whoever still waits for others to drive on does not shut the street, they do.
-        let shut = (unit.out || unit.stand.leaves.is_some() || aboard && (parked || ended)) && junction::shuts(p, car, unit, &me, now);
+        let shut =
+            (unit.out || unit.stand.leaves.is_some() || aboard && (parked || ended)) && unit.stand.shuts(p, car, unit.duty, &me, now);
         junction::watch(p, unit, &me, shut, now, dt);
         let late = unit.stand.seconds
             > match &goal {
@@ -771,7 +772,7 @@ pub fn plan(
                     None => near || ended,
                 };
                 let gets_out = stopped && halts && e.walk && far < 120.0 && (there || unit.go.hopeless() && leaves.is_none());
-                let shuts = gets_out && leaves.is_none() && (p.roads.junction(&me) || junction::shuts(p, car, unit, &me, now));
+                let shuts = gets_out && leaves.is_none() && (p.roads.junction(&me) || junction::shuts(p, car, unit.duty, &me));
                 if shuts && !junction::fights(p, unit.duty, at, junction::SCENE, now) {
                     info!("{now:.1} a crew does not get out at {at:.0}, where its car is in everybody's way: {:?}", unit.duty);
                     junction::leave(unit, now);
