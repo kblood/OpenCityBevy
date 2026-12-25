@@ -71,6 +71,27 @@ pub fn shuts(car: &Plan, lanes: &[&Path], standing: &[Stands]) -> bool {
     road.iter().any(|r| r.2 && mouth(r.0, r.1)) || road.iter().any(|r| r.2) && road.iter().all(|r| r.2 || jammed(r.0, r.1))
 }
 
+/// Only for a probe: how far each lane of the road is, what the car takes of it, and what else shuts it.
+pub fn told(car: &Plan, lanes: &[&Path], standing: &[Stands]) -> String {
+    let mut all = vec![];
+    for lane in lanes {
+        let (along, off) = lane.nearest(car.at);
+        if off >= ROAD {
+            continue;
+        }
+        let needs = PASSAGE + reach(car, lane.sample(along).1).x;
+        let jams = standing.iter().filter(|c| c.stays).filter_map(|c| Some((c.car.at, closes(lane, &c.car)?)));
+        let jams: Vec<String> = jams.filter(|j| (j.1 - along).abs() <= WEAVE).map(|j| format!("{:.1} at {:.1}", j.0, j.1)).collect();
+        let yaw = lane.sample(along).1;
+        all.push(format!(
+            "lane yaw {yaw:.2} at {along:.1} of {:.1}, off {off:.2} needs {needs:.2} closed {} jams {jams:?}",
+            lane.length(),
+            off < needs
+        ));
+    }
+    all.join("; ")
+}
+
 /// The first place to stop on `path`, looking back from `last` to `first` metres. `lanes` are those of the roads there, `strips` the
 /// parking strips.
 pub fn find(

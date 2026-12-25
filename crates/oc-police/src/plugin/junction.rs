@@ -115,7 +115,29 @@ pub fn shuts(p: &Police, me: Entity, duty: Duty, car: &Plan) -> bool {
     let stands = |c: &&CarSeen| c.who != me && c.velocity.length() < 0.5 && c.plan.at.distance(car.at) < units::FURTHER_OUT;
     let driven = |c: &CarSeen| c.keeper == Keeper::Civilian || c.keeper != Keeper::Police && p.folk.iter().any(|f| f.car == Some(c.who));
     let standing = p.cars.iter().filter(stands).map(|c| park::Stands { car: c.plan, stays: !driven(c) });
-    park::shuts(car, &p.roads.around(car.at, park::ROAD), &standing.collect::<Vec<_>>())
+    let standing = standing.collect::<Vec<_>>();
+    let shut = park::shuts(car, &p.roads.around(car.at, park::ROAD), &standing);
+    if shut {
+        let who = |c: &CarSeen| {
+            format!(
+                "{:?} at {:.1} yaw {:.2} empty {} the player's {}",
+                c.keeper,
+                c.plan.at,
+                c.plan.yaw,
+                c.empty,
+                p.mark.as_ref().is_some_and(|m| m.car == Some(c.who))
+            )
+        };
+        let near = p.cars.iter().filter(stands).filter(|c| !driven(c) && c.plan.at.distance(car.at) < 26.0);
+        info!(
+            "PROBE SHUT {me:?} {duty:?} at {:.1} yaw {:.2}: {} | {:?}",
+            car.at,
+            car.yaw,
+            park::told(car, &p.roads.around(car.at, park::ROAD), &standing),
+            near.map(who).collect::<Vec<_>>()
+        );
+    }
+    shut
 }
 
 /// Counts how long the car has stood in a junction for nothing, also when it backs off and comes forward again in between. Or where it

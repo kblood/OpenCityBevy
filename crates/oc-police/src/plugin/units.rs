@@ -648,6 +648,7 @@ pub fn plan(
     view: Option<Res<View>>,
     mut out: Out,
     mut units: Query<(Entity, &mut Body, &mut Unit, &mut Vehicle, &mut Motion, &mut Pedals)>,
+    mut probe: Local<std::collections::BTreeMap<Entity, (f64, f32, f32, f32, bool)>>,
 ) {
     let p = &mut *police;
     let (now, dt) = (clock.seconds, clock.dt);
@@ -698,6 +699,59 @@ pub fn plan(
             matches!(unit.duty, Duty::Fetch(_)) && goal.as_ref().is_some_and(|e| unit.collects(p, car, &junction::outline(body), e.at))
         };
         let mut collects = comes(unit, p);
+        // Only for a probe.
+        {
+            let here = junction::outline(body);
+            let off = p.roads.near(at, 14.0).iter().map(|l| l.nearest(at).1).fold(14.0, f32::min);
+            let afoot = p.folk.iter().filter(|f| f.car.is_none() && !f.dead && (f.at.y - body.at.y).abs() < 1.5);
+            let gap = |q: Vec2| (here.local(q).abs() - here.half).max(Vec2::ZERO).length();
+            let person = afoot.filter(|f| !unit.crew.contains(&f.who)).map(|f| gap(flat(f.at))).fold(99.0, f32::min);
+            let state = format!(
+                "{:?} {:?} v {:.1} out {} leaves {:?} motion {:?} {}",
+                car,
+                unit.duty,
+                unit.speed,
+                unit.out,
+                unit.stand.leaves,
+                *motion,
+                unit.go.told()
+            );
+            let tick = (now * 2.0).floor() != ((now - dt as f64) * 2.0).floor();
+            if off > 4.6 {
+                if !probe.contains_key(&car) {
+                    info!("{now:.1} PROBE OFF begins at {at:.1} yaw {:.2} off {off:.1}: {state}", body.yaw);
+                }
+                let seen = probe.entry(car).or_insert((now, 0.0, 0.0, 99.0, false));
+                seen.1 = seen.1.max(off);
+                seen.2 += if unit.speed.abs() < 0.3 { dt } else { 0.0 };
+                seen.3 = if unit.speed.abs() > 1.0 { seen.3.min(person) } else { seen.3 };
+                seen.4 |= unit.stand.leaves.is_some();
+            } else if let Some((since, far, stood, gap, left)) = probe.remove(&car) {
+                info!(
+                    "{now:.1} PROBE OFF ends at {at:.1} after {:.1} s, {far:.1} m off, stood {stood:.1} s, people {gap:.1} m, by a rule {left}: {state}",
+                    now - since
+                );
+            }
+            if person < 0.3 && unit.speed.abs() > 1.0 && tick {
+                info!("{now:.1} PROBE PERSON {person:.2} m from the car at {at:.1} off {off:.1}: {state}");
+            }
+            if tick && (off > 4.6 || (270.0..312.0).contains(&at.x) && (-212.0..-184.0).contains(&at.y)) {
+                let to =
+                    goal.as_ref().map(|e| format!("{:.0} known {} walk {} drives {} {:.1} m/s", e.at, e.known, e.walk, e.drives, e.speed));
+                let crew: Vec<String> =
+                    unit.crew.iter().filter_map(|c| p.person(*c)).map(|f| format!("{:.1} in {}", flat(f.at), f.car == Some(car))).collect();
+                info!(
+                    "{now:.1} PROBE AT {at:.1} yaw {:.2} off {off:.1} wants {:?} siren {} to {to:?} goal {:.0} park {:?} parked {} waits {waits} collects {collects} planned {:.1} crew {crew:?} people {person:.1}: {state}",
+                    body.yaw,
+                    unit.order,
+                    vehicle.siren,
+                    unit.goal,
+                    unit.park.map(|q| (q.car.at, q.s, q.side)),
+                    unit.parked(),
+                    unit.planned_at
+                );
+            }
+        }
         // In and out.
         let stopped = unit.speed.abs() < 3.2;
         let ended = unit.go.left() < STAND_OFF + 3.0 && unit.go.path.length() > 0.0;
