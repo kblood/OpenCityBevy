@@ -770,7 +770,9 @@ fn a_police_car_that_waits_in_the_other_lane_does_not_send_the_parked_one_away()
     let at = |g: &Game, car: Entity| g.app.world().get::<Body>(car).unwrap().at;
     for i in 0..160 {
         g.run(0.051);
-        assert!(at(&g, unit).distance(there) < 0.5, "it is sent away after {i} steps, to {}", at(&g, unit));
+        // An officer has to walk back to it first.
+        let sent = g.app.world().get::<Unit>(unit).unwrap().stand.leaves.is_some();
+        assert!(!sent && at(&g, unit).distance(there) < 0.5, "it is sent away after {i} steps, at {}", at(&g, unit));
         let waits = at(&g, other);
         assert!(waits.distance(there) < 9.0, "the other one does not wait there any more but at {waits}");
     }
