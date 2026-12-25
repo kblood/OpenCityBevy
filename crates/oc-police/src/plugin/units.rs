@@ -447,7 +447,7 @@ fn pulled_over(
 }
 
 /// Whether somebody comes towards this car in the other lane, too near to go round something there.
-fn comes(p: &Police, me: Entity, unit: &Unit) -> bool {
+fn towards(p: &Police, me: Entity, unit: &Unit) -> bool {
     let go = &unit.go;
     p.cars.iter().filter(|c| c.who != me && !c.empty && c.keeper != Keeper::Nobody).any(|c| {
         let reach = drive::PASS_LENGTH + c.velocity.length() * PASSES;
@@ -951,7 +951,7 @@ pub fn plan(
                 || town.solids.slide(q, 0.9, low, high).1.is_some()
         };
         // Without a siren nobody makes way for it, so it does not go round into those who come towards it.
-        if unit.go.choose_side(taken) && !vehicle.siren && unit.go.side < 0.0 && comes(p, car, unit) {
+        if unit.go.choose_side(taken) && !vehicle.siren && unit.go.side < 0.0 && towards(p, car, unit) {
             unit.go.side = 0.0;
         }
         unit.go.come_back(|q| taken(q) || p.folk.iter().any(|f| f.car.is_none() && !f.dead && flat(f.at).distance(q) < 1.5));
