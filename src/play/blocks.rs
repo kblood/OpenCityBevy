@@ -68,7 +68,7 @@ impl Tally {
         let count = done.frames.iter().map(Vec::len).sum::<usize>().max(1);
         let told = |ms: &[f32]| {
             let worst = ms.iter().copied().fold(0.0, f32::max);
-            format!("{} pictures of {:.2} ms, worst {worst:.1}", ms.len(), ms.iter().sum::<f32>() / ms.len().max(1) as f32)
+            format!("{} pictures of {:.2} ms, worst {worst:.1}", ms.len(), ms.iter().sum::<f32>().abs() / ms.len().max(1) as f32)
         };
         let blocks = done.seen.unwrap_or_default().blocks;
         format!(
@@ -184,7 +184,8 @@ fn tried(device: &RenderDevice) -> String {
             in_columns(&from, |at, bytes| to.slice(at..at + bytes.len()).copy_from_slice(bytes));
         });
         let whole = took(|| to.slice(..).copy_from_slice(&from));
-        let mut own = vec![0u8; from.len()];
+        // Not zeros: those would only be fetched from the system while they are written.
+        let mut own = vec![1u8; from.len()];
         let ordinary = took(|| in_columns(&from, |at, bytes| own[at..at + bytes.len()].copy_from_slice(bytes)));
         let mb = std::hint::black_box(&own).len() as f32 / MB;
         told.push(format!(
