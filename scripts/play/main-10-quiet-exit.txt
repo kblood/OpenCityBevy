@@ -22,6 +22,8 @@ fight story 1 40 seated
 board linden_saloon 30
 state
 taxi -110 -157 3 6
+# Not fast past the cars at the kerb.
+drive -285 -157.1 13 through 60
 laps 180 24 -297.6 -372 -297.6 -540 -150 -593 -7 -450 -150 -302 | lose the police
 shot m10-stars
 state
