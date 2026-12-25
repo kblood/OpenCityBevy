@@ -94,8 +94,13 @@ wait 0.1
 shot 07-chrome-night-on
 sweep
 tap z
-weather rain
-wait 15
+weather storm
+hurry
+wait 90
+hurry off
+weather rain 1
+wait 3
+tap backspace 2
 look surfaces off
 wait 0.1
 shot 08-wet-night-off
@@ -104,7 +109,7 @@ wait 0.1
 shot 08-wet-night-on
 hour 16.8
 weather clear 3
-place 244 247.6 291
+place 85.4 122.5 291
 wait 6
 tap backspace 2
 look surfaces off
@@ -176,28 +181,23 @@ look through on
 wait 0.1
 shot 15-avenue-noon-on
 
-# ---- cloth: a stall of the boardwalk with the sun behind it, a parasol of the beach, and the awnings of shops
+# ---- cloth: a stall of the boardwalk with the sun behind it
 hour 7.2
-place 604.6 146.2 68
+place 605.4 147 68
 wait 2
 tap backspace 2
-turn 68 -0.05
+tap z
+reads 3 WIDE VIEW
+tap z
+reads 3 FIRST PERSON
+turn 68 -0.12
 look through off
 wait 0.1
 shot 16-stall-off
 look through on
 wait 0.1
 shot 16-stall-on
-hour 8.6
-place 630.6 -263.8 68
-wait 2
-face 635 2 -262 1
-look through off
-wait 0.1
-shot 17-parasol-off
-look through on
-wait 0.1
-shot 17-parasol-on
+tap z
 
 # ---- snow
 hour 16.8
@@ -214,7 +214,9 @@ wait 0.1
 shot 18-snow-on
 place 67.4 78.4 70
 set car 73.4 79.2 300 merrow_sedan
-tap z 2
+tap z
+reads 3 WIDE VIEW
+tap z
 reads 3 FIRST PERSON
 face 71.7 0.6 79.8 1.5
 look surfaces off
@@ -227,13 +229,13 @@ sweep
 tap z
 weather clear
 
-# ---- at the wheel by day, seven seconds, and then forty frames in a row: ten with it, ten without, and that again
+# ---- at the wheel by day, five seconds, and then forty frames in a row: ten with it, ten without, and that again
 hour 17.2
-place 505 380 270
-set car 500 377.6 270 merrow_sedan
+place 455 381 270
+set car 450 378.6 270 merrow_sedan
 wait 1
 board merrow_sedan 40
-hold w 6
+hold w 4
 grip w
 look both on
 shot 20-day-00
@@ -286,13 +288,13 @@ hold space 2
 out
 sweep
 
-# ---- at the wheel by night, seven seconds, and then forty frames in a row: ten with it, ten without, and that again
+# ---- at the wheel by night, five seconds, and then forty frames in a row: ten with it, ten without, and that again
 hour 22.5
-place 505 380 270
-set car 500 377.6 270 merrow_sedan
+place 455 381 270
+set car 450 378.6 270 merrow_sedan
 wait 1
 board merrow_sedan 40
-hold w 6
+hold w 4
 grip w
 look both on
 shot 21-night-00

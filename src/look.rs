@@ -953,8 +953,11 @@ const MADE_OF: [(u32, u8); 20] = [
     (0xbabec2, CHROME),
 ];
 fn made_of(mut skin: Vec<u8>) -> Vec<u8> {
-    for t in skin.chunks_exact_mut(4).filter(|t| skin_code(t[3]) == 255) {
-        if let Some((_, code)) = MADE_OF.iter().find(|(colour, _)| rgb(*colour) == t[..3]) {
+    let what = |t: &[u8]| MADE_OF.iter().find(|(colour, _)| skin_code(t[3]) == 255 && rgb(*colour) == t[..3]).map(|m| m.1);
+    // Where whole walls have the colour of a bumper, as on a lorry, it is bare metal.
+    let walls = skin.chunks_exact(4).filter(|t| what(t) == Some(CHROME)).count() > 400;
+    for t in skin.chunks_exact_mut(4) {
+        if let Some(code) = what(t).map(|code| if walls && code == CHROME { STEEL } else { code }) {
             // A plain one has its lowest bits taken off 255, the others have them added.
             t[3] = code + (255 - t[3]);
         }
@@ -1546,6 +1549,10 @@ mod tests {
                 (skin, made, size) = (halve(&skin, size, true), halve(&made, size, true), size / 2);
             }
         }
+        // The walls of a lorry have the colour of a bumper and are no mirror.
+        let lorry = made_of(read_skin(&assets.join("vehicles/dray_box.png")).unwrap());
+        let codes: Vec<u8> = lorry.chunks_exact(4).map(|t| skin_code(t[3])).collect();
+        assert!(!codes.contains(&CHROME) && codes.iter().filter(|&&c| c == STEEL).count() > 1000);
         // As `is_glass` in the shader has it.
         let glass = |c: [u8; 3]| [0.066..0.145, 0.24..0.32].iter().any(|r| r.contains(&((f32::from(c[2]) - f32::from(c[0])) / 255.0)));
         assert!(MADE_OF.iter().all(|(c, code)| !glass(rgb(*c)) && code % 8 == 0) && glass(rgb(0x2a3646)));
