@@ -1149,7 +1149,7 @@ impl Street {
             if along && to.dot(right_of(c.forward)).abs() < 2.5 {
                 return false;
             }
-            if t.siren && to.length() < 45.0 && way.dot(to) < 0.0 && !(by && way.dot(c.forward) < -0.7 && self.queues(t)) {
+            if t.siren && to.length() < 45.0 && way.dot(to) < 0.0 && !(false && by && self.queues(t)) {
                 return true;
             }
             (0..=5).any(|k| {
