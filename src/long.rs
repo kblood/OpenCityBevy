@@ -41,6 +41,11 @@ pub fn told() {
     TOLD.fetch_add(1, Relaxed);
 }
 
+/// Milliseconds that the threads of the program have worked together since it began, where the system tells.
+pub fn worked() -> Option<f64> {
+    Used::now().map(|used| used.ms)
+}
+
 /// What the whole program has had of the machine since it began.
 #[derive(Clone, Copy, Debug, Default)]
 struct Used {

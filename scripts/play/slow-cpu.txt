@@ -1,5 +1,6 @@
-# What the game costs a slow processor: a busy street on Low, first as every other script measures it, then with the card a picture
-# behind as in a window. FRAMES, PIECES, SLOWEST and CLOCK tell of all of it, street.json and courts.json of every system of both sides.
+# What the game costs a slow processor: a busy street on Low, with the card a picture behind as in a window. First as fast as it can,
+# then sixty times a second as on a screen: a laptop whose processor has nothing to do for a while makes its clock slower. FRAMES,
+# PIECES, SLOWEST and CLOCK tell of all of it, street.json and courts.json of every system of both sides.
 # It measures, so it is played alone and only when it is asked for: OPENCITY_SMOKE_ONLY=slow-cpu-many node scripts/smoke.mjs
 title off
 cash 200
@@ -9,16 +10,16 @@ hour 13
 quality 0
 place 250 256 270
 wait 15
-frames 10 waits still
 ahead
-frames 20 ahead still
 costs begin
 frames 15 street still
 costs end street
+frames 20 steady still 60
 shot slow-cpu-1-street
 place 330 360 90
 wait 3
 costs begin
-frames 15 courts
+frames 10 courts
 costs end courts
+frames 15 steady-courts turning 60
 shot slow-cpu-2-courts
