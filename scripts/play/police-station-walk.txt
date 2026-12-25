@@ -1,0 +1,45 @@
+# A thief in handcuffs and no police car left: they walk to the station and go in at its door while the player looks.
+# Look at: 1 and 2 on foot in the street, handcuffs, a hand on the arm; 3 at the door of the station; 4 through the door, nobody through a
+# wall; 5 both are gone in, or the officer stands there alone.
+#   node scripts/smoke.mjs --play scripts/play/police-station-walk.txt --limit 420 --out test-results/police-station-walk
+title off
+wait 2
+tap backspace 3
+guard
+weather clear
+hour 11
+cash 500
+place 185 137 90
+wait 4
+# With one's own eyes: the player would stand before the people otherwise.
+tap z
+reads 3 WIDE VIEW
+tap z
+reads 3 FIRST PERSON
+case put robbery arrest complies 110
+case until led 100
+case nocars
+case until waits 20
+case upto 6
+# No car can come for them.
+case until led 100
+case upto 6
+case look 3
+shot police-station-walk-1-on-the-way
+case look 12
+case upto 6
+case look 1
+shot police-station-walk-2-on-the-way
+# Beside the door, not in their way.
+place 239.5 123.5 230
+case until door 120
+shot police-station-walk-3-at-the-door
+case look 1.5
+shot police-station-walk-4-goes-in
+case look 1.5
+shot police-station-walk-5-goes-in
+case over 30
+shot police-station-walk-6-gone
+wait 3
+shot police-station-walk-7-gone
+state
