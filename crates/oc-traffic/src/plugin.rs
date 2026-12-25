@@ -584,8 +584,8 @@ fn think(
             info!("{now:.1} {line}");
         }
     }
-    if (40.0..175.0).contains(&now) && (now * 2.0).floor() != ((now - f64::from(dt)) * 2.0).floor() {
-        for line in t.street.look(glam::vec2(330.0, 253.0), 75.0) {
+    if (68.0..135.0).contains(&now) && (now * 2.0).floor() != ((now - f64::from(dt)) * 2.0).floor() {
+        for line in t.street.look(glam::vec2(153.0, 238.0), 50.0) {
             info!("{now:.1} {line}");
         }
     }

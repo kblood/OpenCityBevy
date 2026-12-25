@@ -630,21 +630,26 @@ impl Street {
             let held: Vec<String> =
                 c.held.iter().map(|h| format!("{}{}", self.graph.edges[h.edge].id, if h.left_at.is_some() { "-" } else { "" })).collect();
             out.push(format!(
-                "CAR {} at {:.1} v {:.1} in {} line {:.1} {:?} lamp {:?} go {} hold {hold:?} still {:.0} held_up {:.0} waited {:.1} stops {:?} halt {:.0} pass {} back {:.1} lean {:.1} siren {:?} lets {} held {held:?} lacks {:?} ahead {ahead:?}",
+                "CAR {} at {:.1} v {:.1} in {} line {:.1} {:?} lamp {:?} go {} hold {hold:?} still {:.0} held_up {:.0} waited {:.1} stops {:?} halt {:.0} pass {} back {:.1} lean {:.1} siren {:?} lets {} held {held:?} lacks {:?} odo {:.1} aside {} way_back {:.1} room_behind {:.1} follower {:?} yields {:.0} retry {:.0} past {:?} stuck {} lets_halt {} ahead {ahead:?}",
                 c.id, c.at, c.speed, e.id, self.to_line(c), self.next_turn(c), self.lamp(c.edge), c.go, c.still, c.held_up, c.waited, c.stops,
-                (c.halt_until - self.now).max(0.0), c.passing, c.back, c.lean, self.siren(c), self.held(c, &self.route(i, 40.0), false).is_some(), c.lacks,
+                (c.halt_until - self.now).max(0.0), c.passing, c.back, c.lean, self.siren(c), self.held(c, &self.route(i, 40.0), false).is_some(), c.lacks, c.odo,
+                c.aside.as_ref().map_or("none".into(), |a| format!("start {:.1} back {:.1} end {:.1} now {:.2}", a.start, a.back, a.end, a.at(c.odo))),
+                self.way_back(c), self.room_behind(i), self.follower(i).map(|j| self.cars[j].id), (c.yields_at - self.now).max(0.0),
+                (c.retry_at - self.now).max(0.0), c.past, c.stuck, self.now < c.halt_until,
             ));
         }
         for t in self.things.iter().filter(|t| t.on_road && t.at.distance(at) < far) {
             out.push(format!(
-                "THING {:?} {} at {:.1} v {:.1} siren {} empty {} stood {:.0}",
+                "THING {:?} {} at {:.1} v {:.1} siren {} empty {} stood {:.0} faces {:.2} half {:.2}",
                 t.kind,
                 t.id as u32,
                 t.at,
                 t.velocity.length(),
                 t.siren,
                 t.empty,
-                self.stood(t)
+                self.stood(t),
+                t.forward,
+                t.half
             ));
         }
         out
