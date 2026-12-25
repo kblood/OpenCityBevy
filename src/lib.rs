@@ -14,6 +14,7 @@ pub mod game;
 pub mod glass;
 pub mod headless;
 pub mod join;
+pub mod lights;
 pub mod limit;
 pub mod long;
 pub mod look;
