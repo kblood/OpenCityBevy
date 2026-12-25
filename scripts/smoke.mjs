@@ -58,8 +58,11 @@ for (const [script, seconds] of [['slow-cpu', 130], ['heavy-cpu', 180], ['hideou
 // What holds up the drawing on Windows: as the game has it, as Bevy has it, and with one of the two repairs only.
 const oldLights = ['--light-lists', 'bevy'], oldShapes = ['--moving-shapes', 'bevy'];
 const stops = { new: [], bevy: [...oldLights, ...oldShapes], lights: oldShapes, shapes: oldLights, small: ['--card-memory', 'small'] };
-for (const [name, args] of Object.entries(stops)) {
-  measures.push(...['', '-2'].map(again => ({ ...one('play/windows-stops.txt', 90, `windows-stops-${name}${again}`), args })));
+// Blocks larger than the window through which the processor writes to the card: the driver then has to give ordinary memory for it. Only
+// to find out whether that window is the cause; no way for the game to run.
+stops.ordinary = ['--card-memory', '512-512'];
+for (const again of ['', '-2', '-3']) {
+  measures.push(...Object.entries(stops).map(([name, args]) => ({ ...one('play/windows-stops.txt', 90, `windows-stops-${name}${again}`), args })));
 }
 // Only ever played by hand, with --play.
 const byHand = ['army', 'army-frames', 'look', 'web-costs', 'zoo-speed'];
