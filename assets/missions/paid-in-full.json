@@ -25,7 +25,7 @@
     "neri": { "name": "Neri", "seed": 4201, "at": [96.7, 143.0], "yaw": 1.5708, "does": "waits" }
   },
   "cars": {
-    "hatch": { "name": "Tess's hatchback", "model": "mote_hatch", "paint": "#b5563c", "at": [112.0, 134.9], "yaw": 1.5708 }
+    "hatch": { "name": "Tess's hatchback", "model": "mote_hatch", "paint": "#b5563c", "at": [112.0, 134.9], "yaw": 1.5708, "spare": true }
   },
   "goals": [
     { "goal": "talk", "with": ["mara"], "radius": 5.0, "text": "Go into the diner and pay Mara.",
@@ -72,7 +72,7 @@
         "Remy: I only drive.",
         "Tess: No, you don't. You never did."
       ] },
-    { "goal": "lead", "who": ["tess"], "to": [-304.0, 314.3], "radius": 11.0, "text": "Drive Tess home to Midrise.",
+    { "goal": "lead", "who": ["tess"], "to": [-304.0, 314.3], "radius": 11.0, "text": "Drive Tess home to Midrise. Her red hatchback is outside.",
       "says": [
         "Tess: Do you remember when we were nine, and you drove my bed down the stairs?",
         "Remy: You said it had brakes.",
