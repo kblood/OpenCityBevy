@@ -930,7 +930,7 @@ impl Street {
             let c = &self.cars[*i];
             let e = &self.graph.edges[c.edge];
             // At the lights a lesser road has green on both sides: there only who turns left lets the others go.
-            let lesser = e.yields && self.graph.junctions[e.junction].rule != Rule::Signal;
+            let lesser = e.yields;
             let gives_way = lesser || self.next_turn(c) == Turn::Left;
             (gives_way && c.waited < PATIENCE, -c.waited, self.to_line(c))
         };
