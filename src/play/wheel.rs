@@ -37,18 +37,29 @@ pub(super) const STEPS: usize = 48;
 /// Room it wants on both sides.
 const BESIDE: f32 = 0.1;
 
-/// Somebody or a car, as a driver sees them: where, which way they face, half their size, and whether they walk.
+/// Somebody or a car, as a driver sees them: where, which way they face, half their size.
 #[derive(Clone, Copy)]
 pub(super) struct Body {
     pub at: Vec2,
     pub yaw: f32,
     pub half: Vec3,
     pub walks: bool,
+    /// It stands, and not in the traffic: parked, left by somebody, or pushed there.
+    pub stands: bool,
 }
 impl Body {
     /// Half as wide as it is, and as deep as the driver takes it to be, for a car that goes `ahead`.
     pub fn reach(&self, ahead: Vec2) -> (f32, f32) {
         if self.walks { (self.half.x, self.half.x) } else { reach(self.half, self.yaw, ahead) }
+    }
+    /// Half as wide as it stands across a way: one that was pushed askew takes more of the lane than its width.
+    pub fn across(&self, way: Vec2) -> f32 {
+        let nose = forward(self.yaw);
+        if self.stands { self.half.x * nose.dot(way).abs() + self.half.z * nose.perp_dot(way).abs() } else { self.half.x }
+    }
+    /// The same across the lane of the driver, or of who goes `ahead` without one.
+    pub fn takes(&self, driver: &Driver, ahead: Vec2) -> f32 {
+        self.across(driver.beside(self.at).map_or(ahead, |(_, way)| way))
     }
 }
 
@@ -61,11 +72,13 @@ pub(super) fn free_before(track: &[Pose], own: Vec3, body: &Body) -> Option<f32>
         let (ahead, d) = (forward(pose.yaw), body.at - pose.at);
         let (half, deep) = body.reach(ahead);
         let along = d.dot(ahead);
-        if along <= 0.0 || d.perp_dot(ahead).abs() >= own.x + half + BESIDE {
+        // The corners of one that drives by on a bend are gone in time, but not those of one that stands.
+        let beside = d.perp_dot(ahead).abs() >= own.x + half + BESIDE;
+        if along <= 0.0 || beside && !body.stands {
             return None;
         }
         let free = along - own.z - deep;
-        if n + 1 == track.len() {
+        if n + 1 == track.len() && !beside {
             return Some(n as f32 * STEP + free);
         }
         let ours = (pose.at, left(ahead), ahead, Vec2::new(own.x + BESIDE, own.z));
@@ -81,12 +94,19 @@ pub(super) fn astray(driver: &Driver, pose: Pose) -> Option<f32> {
     driver.beside(pose.at).map(|(_, way)| turn(pose.yaw, heading(way)))
 }
 
-/// The same when its nose stands out of that before somebody who is in another one:
-/// there is nobody to wait for, and nothing to go round.
+/// The same when it is in its lane but its nose stands out of that before somebody who is in another one: there is nobody to wait
+/// for, and nothing to go round.
 pub(super) fn askew(driver: &Driver, pose: Pose, own: Vec3, body: &Body) -> Option<f32> {
     let turned = astray(driver, pose)?;
     let (off, way) = driver.beside(body.at)?;
-    ((0.1..1.2).contains(&turned.abs()) && off > own.x + body.reach(way).0 + BESIDE).then_some(turned)
+    (driver.beside(pose.at)?.0 < 1.5 && (0.1..1.2).contains(&turned.abs()) && off > own.x + body.reach(way).0 + BESIDE).then_some(turned)
+}
+
+/// Whether it stands beyond the end of its line, and that is not yet where it wants to get to: it came too fast for the last bend.
+/// By its line it has arrived, and it would stand there for good.
+pub(super) fn rolled_past(driver: &Driver, pose: Pose, to: Vec2) -> bool {
+    let ends = driver.line.last().is_some_and(|end| end.distance(to) < 1.0);
+    ends && pose.speed.abs() < 0.6 && driver.left(pose.at) < 2.4 && pose.at.distance(to) > 3.4
 }
 
 /// From a place to the nearest one on a way.
@@ -190,7 +210,10 @@ mod tests {
         Pose { at: Vec2::new(x, z), yaw: heading(way), speed }
     }
     fn car(x: f32, z: f32, way: Vec2) -> Body {
-        Body { at: Vec2::new(x, z), yaw: heading(way), half: OTHER, walks: false }
+        Body { at: Vec2::new(x, z), yaw: heading(way), half: OTHER, walks: false, stands: false }
+    }
+    fn on_foot(at: Vec2) -> Body {
+        Body { at, yaw: 0.0, half: Vec3::splat(0.3), walks: true, stands: false }
     }
     fn free(pose: Pose, body: &Body) -> Option<f32> {
         free_before(&street().track(pose, STEP, STEPS), SUV, body)
@@ -225,7 +248,7 @@ mod tests {
 
     #[test]
     fn for_somebody_on_foot_one_brakes_as_ever() {
-        let walker = |x: f32, z: f32| Body { at: Vec2::new(x, z), yaw: 0.0, half: Vec3::splat(0.3), walks: true };
+        let walker = |x: f32, z: f32| on_foot(Vec2::new(x, z));
         let slants = at(275.4, -219.0, Vec2::new(-0.37, -0.93), 0.0);
         assert!(free(slants, &walker(275.6, -227.0)).is_some(), "in the lane");
         assert!(free(slants, &walker(272.8, -225.5)).is_some(), "before the nose");
@@ -248,6 +271,43 @@ mod tests {
         let slants = at(274.5, -214.6, Vec2::new(-0.35, -0.94), 0.0);
         assert_eq!(askew(&street, slants, SUV, &car(275.1, -221.0, Vec2::NEG_Y)), None);
         assert_eq!(askew(&street, at(275.1, -214.6, Vec2::NEG_Y, 0.0), SUV, &stands), None, "it stands straight");
+        let far = at(269.0, -214.6, Vec2::new(0.35, -0.94), 0.0);
+        assert_eq!(askew(&street, far, SUV, &stands), None, "the queue is between it and its lane");
+    }
+
+    #[test]
+    fn a_car_that_was_pushed_askew_is_in_the_way_with_its_corner() {
+        // As in the play `end-the-milk-round-record`: its middle is beside the lane, and one after the other hits its back.
+        let east = Driver::new(vec![Vec2::new(250.0, -301.7), Vec2::new(400.0, -301.7)]);
+        let pose = at(275.0, -301.7, Vec2::X, 9.0);
+        let mut sedan = car(294.2, -298.9, Vec2::new(-0.93, -0.37));
+        let free = |body: &Body| free_before(&east.track(pose, STEP, STEPS), SUV, body);
+        assert_eq!(free(&sedan), None, "one that drives by is gone in time");
+        sedan.stands = true;
+        assert!(free(&sedan).is_some_and(|f| (12.0..17.0).contains(&f)), "{:?}", free(&sedan));
+        assert!((1.6..2.0).contains(&sedan.across(Vec2::X)) && (sedan.across(forward(sedan.yaw)) - OTHER.x).abs() < 0.01);
+        let kerb = Body { stands: true, ..car(294.2, -298.9, Vec2::X) };
+        assert_eq!(free(&kerb), None, "at the kerb it is in nobody's way");
+    }
+
+    #[test]
+    fn who_comes_too_fast_for_the_last_bend_still_gets_there() {
+        // As in the play `main-10-quiet-exit`: along the street, and into the yard on the right.
+        let to = Vec2::new(221.0, 119.0);
+        let mut driver = Driver::new(vec![Vec2::new(256.0, 128.1), Vec2::new(221.0, 128.1), to]);
+        let mut ours = Rides::new("halden_suv", Vec2::new(208.9, 118.3), Vec2::new(0.3, -0.95), 0.0);
+        let feet = driver.step(ours.pose(), 14.0, 99.0, true, FRAME);
+        assert!(feet.drive <= 0.0 && rolled_past(&driver, ours.pose(), to));
+        driver = Driver::new(vec![ours.pose().at, to]);
+        assert!(!rolled_past(&driver, ours.pose(), to), "and now it is on its way");
+        for _ in 0..20 * 30 {
+            if ours.pose().at.distance(to) < 3.4 {
+                return;
+            }
+            let feet = driver.step(ours.pose(), 5.0, 99.0, true, FRAME);
+            ours.frame(feet.drive, feet.steer);
+        }
+        panic!("it is still at {}", ours.pose().at);
     }
 
     #[test]
@@ -276,8 +336,7 @@ mod tests {
                 let ahead = forward(pose.yaw);
                 driver.at(pose, walker + left(ahead) * (0.3 + SUV.x + 0.9) + ahead * 1.5, 4.0, FRAME)
             } else {
-                let body = Body { at: walker, yaw: 0.0, half: Vec3::splat(0.3), walks: true };
-                let gap = free_before(&driver.track(pose, STEP, STEPS), SUV, &body).unwrap_or(99.0);
+                let gap = free_before(&driver.track(pose, STEP, STEPS), SUV, &on_foot(walker)).unwrap_or(99.0);
                 driver.step(pose, 9.0, gap, false, FRAME)
             };
             ours.frame(feet.drive, feet.steer);
