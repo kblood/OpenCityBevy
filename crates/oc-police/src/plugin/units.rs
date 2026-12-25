@@ -692,6 +692,38 @@ pub fn plan(
         let me = junction::outline(body);
         let ready = unit.out || aboard && (parked || ended || unit.go.path.length() == 0.0);
         junction::watch(p, unit, &me, now, dt);
+        let inside = unit.stand.inside(&p.roads, &me);
+        if (now / 2.0).floor() != ((now - f64::from(dt)) / 2.0).floor()
+            && unit.speed.abs() < 0.5
+            && (inside || vehicle.siren || unit.go.in_line)
+        {
+            let near = p.cars.iter().filter(|c| c.who != car && c.plan.at.distance(at) < 11.0);
+            let near: Vec<String> = near
+                .map(|c| {
+                    let to = me.local(c.plan.at);
+                    let turned = (c.plan.yaw - body.yaw).cos();
+                    let v = c.velocity.length();
+                    format!("{} {:?} ahead {:.1} right {:.1} heading {turned:.1} v {v:.1} empty {}", c.who, c.keeper, to.y, to.x, c.empty)
+                })
+                .collect();
+            let ends = unit.go.path.end();
+            info!(
+                "{now:.1} HELD {car} at {at:.1} nose {nose:.1} {:?} siren {} junction {inside} for {:.0} s, leaves {:?}, in_line {} patience {} {} out {} parked {parked} goal {:.0} path {:.0} of {:.0} m to {ends:?}, light {:.1}, near: {}",
+                unit.duty,
+                vehicle.siren,
+                unit.stand.seconds,
+                unit.stand.leaves.map(|t| now - t),
+                unit.go.in_line,
+                unit.go.patience,
+                unit.go.state(),
+                unit.out,
+                unit.goal,
+                unit.go.s,
+                unit.go.path.length(),
+                unit.held,
+                near.join("; ")
+            );
+        }
         let late = unit.stand.seconds
             > match &goal {
                 _ if ready => junction::STOPPED,
