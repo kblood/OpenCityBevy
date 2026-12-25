@@ -3,8 +3,9 @@
 use super::*;
 use crate::show::Beat;
 use bevy::ecs::message::Messages;
+use bevy::tasks::AsyncComputeTaskPool;
 use oc_city::{collide::World as Solids, export::City};
-use std::path::PathBuf;
+use std::{path::PathBuf, time::Duration};
 
 const DT: f32 = 0.05;
 
@@ -337,6 +338,32 @@ fn the_dead_do_not_come_back() {
     assert_eq!(game.heard().news.last().and_then(|n| n.ended), Some("somebody died"));
     let left: Vec<_> = game.street().memory.known.iter().map(|k| k.looks).collect();
     assert_eq!(left, [other.looks]);
+}
+
+/// How many frames it takes until something is so, while the threads for work beside the game are free or `busy`.
+fn frames(game: &mut Game, busy: bool, so: impl Fn(&Game) -> bool) -> u32 {
+    let pool = AsyncComputeTaskPool::get();
+    for _ in 0..if busy { pool.thread_num() } else { 0 } {
+        pool.spawn(async { std::thread::sleep(Duration::from_millis(300)) }).detach();
+    }
+    for frame in 1..100 {
+        game.app.update();
+        if so(game) {
+            return frame;
+        }
+    }
+    panic!("it never happens, or only once the computer has time");
+}
+
+#[test]
+fn the_streets_are_read_at_the_same_moment_however_busy_the_computer_is() {
+    let read = |busy: bool| {
+        let mut game = Game::new();
+        // The same city once more.
+        game.app.world_mut().resource_mut::<Town>().set_changed();
+        frames(&mut game, busy, |g| g.street().loading.is_none())
+    };
+    assert_eq!(read(false), read(true));
 }
 
 #[test]

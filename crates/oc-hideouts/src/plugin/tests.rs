@@ -5,8 +5,12 @@ mod corners;
 use super::*;
 use crate::layout::What as Kind;
 use bevy::ecs::message::Messages;
+use bevy::tasks::AsyncComputeTaskPool;
 use oc_city::{collide::Obb, export::City};
-use std::time::{Duration, Instant};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 const DT: f32 = 0.05;
 
@@ -214,7 +218,7 @@ fn site(id: &str) -> (usize, &'static Layout) {
 #[test]
 fn guards_come_with_the_player_and_go_again() {
     let (i, l) = site("lock-ups");
-    let mut game = Game::new(l.at + Vec3::X * 150.0);
+    let mut game = Game::new(l.at + Vec3::X * 180.0);
     game.run(1.0);
     assert_eq!((game.heard().people, game.hideout(i).guards), (0, 4), "nobody is made far away");
     assert!(
@@ -229,6 +233,32 @@ fn guards_come_with_the_player_and_go_again() {
     game.run(0.2);
     assert!(game.app.world().get_entity(one).is_err() && game.gangs().sites[i].souls.is_empty());
     assert!(!game.hideout(i).known && game.app.world().resource::<Blips>().0.is_empty());
+}
+
+/// How many frames it takes until something is so, while the threads for work beside the game are free or `busy`.
+fn frames(game: &mut Game, busy: bool, so: impl Fn(&Game) -> bool) -> u32 {
+    let pool = AsyncComputeTaskPool::get();
+    for _ in 0..if busy { pool.thread_num() } else { 0 } {
+        pool.spawn(async { std::thread::sleep(Duration::from_millis(300)) }).detach();
+    }
+    for frame in 1..100 {
+        game.app.update();
+        if so(game) {
+            return frame;
+        }
+    }
+    panic!("it never happens, or only once the computer has time");
+}
+
+#[test]
+fn the_guards_come_at_the_same_moment_however_busy_the_computer_is() {
+    let (i, l) = site("lock-ups");
+    let came = |busy: bool| {
+        let mut game = Game::new(l.at + Vec3::X * 300.0);
+        game.go(l.at + Vec3::X * 100.0);
+        frames(&mut game, busy, |g| g.gangs().sites[i].squad.is_some())
+    };
+    assert_eq!(came(false), came(true));
 }
 
 #[test]
