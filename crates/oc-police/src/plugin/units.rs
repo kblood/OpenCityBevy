@@ -471,7 +471,7 @@ fn room<'a>(p: &'a Police, solids: &Solids, me: Entity, body: &Body, unit: &Unit
     let mut d = half + 0.6;
     while d < reach + half {
         let (on, yaw) = unit.go.path.sample((unit.go.s + d).min(unit.go.path.length()));
-        let q = (at + nose * d).lerp(on + right(yaw) * (unit.go.side + unit.go.pull(unit.go.s + d)), (d / 9.0).min(1.0));
+        let q = (at + nose * d).lerp(on + right(yaw) * (unit.go.side + unit.go.pull(unit.go.s + d)), (d / drive::OUT).min(1.0));
         // Whoever drives on ahead of us leaves room.
         if let Some(c) = cars.iter().find(|c| c.plan.holds(q, 1.1)) {
             return (d - half + c.velocity.dot(nose).max(0.0) * 0.9, Some(c));
@@ -813,7 +813,12 @@ pub fn plan(
         vehicle.siren |= signals;
         // Behind a driver who has stopped they warn the others.
         let behind = unit.duty == Duty::Stop && !signals || held && deed == Some(Deed::Driving);
-        vehicle.blinker = if behind { 2 } else { 0 };
+        // Going round something it shows the others on which side, from when it backs off for that.
+        vehicle.blinker = match unit.go.side {
+            _ if behind => 2,
+            side if side == 0.0 || !drives => 0,
+            side => side.signum() as i8,
+        };
         vehicle.lights = dark;
         // Whoever waits at the side does not stop the traffic.
         if vehicle.siren && !(waits && parked) && now >= unit.noise_at {
@@ -834,17 +839,19 @@ pub fn plan(
             places.retain(|q| q.0 != car);
             places.extend(unit.park.map(|q| (car, q.car)));
         }
+        let lost = leaves.is_none() && unit.go.behind(at, body.yaw);
         let (pace, short) = match &goal {
             _ if leaves.is_some() => (junction::PACE, unit.park.map_or(1.0, |q| unit.go.path.length() - q.s)),
             Some(e) => {
-                let moved = unit.goal.distance(e.at) > 6.0 || unit.go.left() < 3.0 || unit.go.path.length() == 0.0;
+                let moved = unit.goal.distance(e.at) > 6.0 || unit.go.left() < 3.0 || unit.go.path.length() == 0.0 || lost;
                 let outside = p.fronts.iter().all(|(c, r)| c.distance(at) > *r);
                 let stays = waits && parked && outside && at.distance(e.at) < WAIT_NEAR || collects;
                 let passed = e.known && e.drives && e.speed > 3.0 && at.distance(e.at) < REAL_WITHIN && unit.go.passed(at, body.yaw, e.at);
                 let again = if passed { REPLAN_PASSED } else { REPLAN };
                 if moved && !stays && now - unit.planned_at > again && !unit.go.backing() {
                     (unit.goal, unit.planned_at) = (e.at, now + (unit.number % 5) as f64 * 0.05);
-                    let onward = now < unit.onward;
+                    // In its own lane, not in the one it backed off in.
+                    let onward = now < unit.onward || lost;
                     let way = if onward { p.roads.way_onward(at, body.yaw, e.at) } else { p.roads.way(at, body.yaw, e.at) };
                     if let Some(way) = way {
                         unit.go.set(way);
@@ -883,7 +890,7 @@ pub fn plan(
             }
             None => {
                 (unit.park, unit.go.kerb, unit.earlier) = (None, None, 0.0);
-                if unit.go.left() < 20.0 && now - unit.planned_at > REPLAN {
+                if (unit.go.left() < 20.0 || lost) && now - unit.planned_at > REPLAN {
                     unit.planned_at = now;
                     let mut dice = p.dice;
                     if let Some(way) = p.roads.wander(at, body.yaw, 260.0, |n| dice.roll() as usize % n) {
@@ -953,7 +960,7 @@ pub fn plan(
                 || town.solids.slide(q, 0.9, low, high).1.is_some()
         };
         // Without a siren nobody makes way for it, so it does not go round into those who come towards it.
-        if unit.go.choose_side(taken) && !vehicle.siren && unit.go.side < 0.0 && towards(p, car, unit) {
+        if (unit.go.choose_side(at, body.yaw, taken) || lost) && !vehicle.siren && unit.go.side < 0.0 && towards(p, car, unit) {
             unit.go.side = 0.0;
         }
         unit.go.come_back(|q| taken(q) || p.folk.iter().any(|f| f.car.is_none() && !f.dead && flat(f.at).distance(q) < 1.5));
