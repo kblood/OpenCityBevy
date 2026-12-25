@@ -1,6 +1,6 @@
 //! Puts the game together, for the program and for the tests that play all of it.
 
-use crate::{core, game, join::scenes::FilmsOff, smoke, systems, timetable};
+use crate::{core, game, join::scenes::FilmsOff, order, smoke, systems, timetable};
 use bevy::{
     app::{PluginGroupBuilder, ScheduleRunnerPlugin, TaskPoolPlugin},
     audio::{AudioPlugin, AudioSource},
@@ -8,7 +8,7 @@ use bevy::{
     prelude::*,
     render::{
         RenderPlugin,
-        settings::{RenderCreation, WgpuSettings},
+        settings::{MemoryHints, RenderCreation, WgpuSettings},
     },
     window::ExitCondition,
     winit::WinitPlugin,
@@ -33,6 +33,23 @@ pub fn plugins(assets: &Path) -> PluginGroupBuilder {
         .disable::<AudioPlugin>()
 }
 
+/// In which blocks the memory for the graphics card is asked for: `small`, or from so many to so many megabytes as in `64-256`; anything
+/// else is as Bevy has it. Only to measure (`scripts/play/windows-stops.txt`).
+pub fn with_card_memory(plugins: PluginGroupBuilder, blocks: Option<&str>) -> PluginGroupBuilder {
+    let hints = match blocks {
+        Some("small") => MemoryHints::MemoryUsage,
+        Some(sizes) => {
+            let Some((Ok(least), Ok(most))) = sizes.split_once('-').map(|(a, b)| (a.parse::<u64>(), b.parse::<u64>())) else {
+                return plugins;
+            };
+            MemoryHints::Manual { suballocated_device_memory_block_size: least << 20..most << 20 }
+        }
+        None => return plugins,
+    };
+    let settings = WgpuSettings { memory_hints: hints, ..default() };
+    plugins.set(RenderPlugin { render_creation: RenderCreation::Automatic(Box::new(settings)), ..default() })
+}
+
 /// Bevy without a window or a device. Its plugins stay, so that the systems find the asset stores they expect.
 pub fn add_bare(app: &mut App, assets: &Path, threads: usize) {
     let nothing = WgpuSettings { backends: None, ..default() };
@@ -52,6 +69,7 @@ pub fn add_game(app: &mut App, assets: &Path, bare: bool, automatic: bool) {
         app.init_resource::<timetable::Timetable>();
         timetable::claim(app, "bevy");
     }
+    order::keep(app);
     let mut saves = None;
     if automatic {
         saves = Some(Store::new(oc_platform::env::temp_dir().join(format!("opencity-bevy-{}", oc_platform::process::id()))));

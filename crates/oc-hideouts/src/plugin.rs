@@ -19,10 +19,10 @@ use crate::{
     turf::Deed,
     wants::*,
 };
-use bevy::{ecs::system::SystemParam, prelude::*, tasks::AsyncComputeTaskPool};
+use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_city::collide::World as Solids;
 use oc_contract::*;
-use std::sync::{Arc, OnceLock};
+use oc_platform::task;
 
 /// The owner of our people and cars.
 pub(crate) const US: &str = "hideouts";
@@ -30,6 +30,9 @@ pub(crate) const US: &str = "hideouts";
 const TICK: f32 = 1.0 / 30.0;
 /// Metres from the fence: the ground is looked at, the guards come, and everybody goes.
 const NEAR: (f32, f32, f32) = (170.0, 130.0, 190.0);
+/// Seconds of the game for looking at the ground, on another thread. The guards never come before that, and the game waits if it takes
+/// longer: how busy the computer is must not decide when somebody is there.
+const LOOKS: f64 = 0.5;
 /// Metres outside the fence, and seconds out there, until a visit is over.
 const OUT: (f32, f64) = (6.0, 2.0);
 
@@ -94,7 +97,9 @@ struct Ride {
 
 #[derive(Default)]
 struct Site {
-    nav: Option<Arc<OnceLock<Nav>>>,
+    nav: Option<Nav>,
+    /// Is being made, and when it is taken.
+    coming: Option<(task::Task<Nav>, f64)>,
     squad: Option<Squad>,
     /// In the order of the squad's guards.
     souls: Vec<Soul>,
@@ -312,7 +317,7 @@ fn gun(weapon: &str) -> bool {
 
 impl Site {
     fn nav(&self) -> Option<&Nav> {
-        self.nav.as_ref()?.get().filter(|n| !n.nodes.is_empty())
+        self.nav.as_ref().filter(|n| !n.nodes.is_empty())
     }
     /// The player is a guest from now on, and all that was is forgotten.
     fn make_peace(&mut self) {
@@ -388,7 +393,7 @@ fn tend(mut gangs: ResMut<Gangs>, a: Around, mut out: Out) {
     if a.town.is_changed() {
         for (i, l) in LAYOUTS.iter().enumerate() {
             out.blocks.write(Blocks { key: format!("hideouts/{}", l.id), blocks: l.blocks.clone() });
-            (g.sites[i].nav, g.sites[i].stale) = (None, true);
+            (g.sites[i].nav, g.sites[i].coming, g.sites[i].stale) = (None, None, true);
         }
         corners::walls(&mut out);
         g.turf.stale = u16::MAX;
@@ -424,15 +429,17 @@ fn tend(mut gangs: ResMut<Gangs>, a: Around, mut out: Out) {
         }
         let away = l.away(body.at);
         let inside = l.holds(body.at, 0.0) && !dead;
-        if site.nav.is_none() && away < NEAR.0 && built(a.solids(), l) {
-            let (nav, world) = (Arc::new(OnceLock::new()), a.town.solids.clone());
-            site.nav = Some(nav.clone());
+        if site.nav.is_none() && site.coming.is_none() && away < NEAR.0 && built(a.solids(), l) {
+            let world = a.town.solids.clone();
             let work = async move {
                 let mut n = Nav::new(l, &world);
                 n.grow(&world, usize::MAX);
-                drop(nav.set(n));
+                n
             };
-            AsyncComputeTaskPool::get().spawn(work).detach();
+            site.coming = Some((task::begin(work), now + LOOKS));
+        }
+        if let Some((nav, _)) = site.coming.take_if(|c| now >= c.1) {
+            site.nav = Some(task::wait(nav));
         }
         if site.squad.is_none() && away < NEAR.1 && site.nav().is_some() {
             site.muster(i, &mut g.ledger, now, &mut out);

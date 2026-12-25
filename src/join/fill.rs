@@ -437,3 +437,72 @@ fn the_new_walls_stop_sight_and_shots() {
     });
     assert!(walls > 100, "{walls}");
 }
+
+/// Everybody and everything of a mission stands where one gets to from the street, past all that every system has built by now.
+#[test]
+fn one_gets_from_the_street_to_every_place_of_a_mission() {
+    use oc_missions::{
+        map::Map as Streets,
+        mission::{Ground, Mission},
+        sea,
+    };
+    let Some(map) = &*MAP else { return };
+    let streets = Streets::read(&map.folder).unwrap();
+    let [feet, wheels] = [0.34, 1.05].map(|radius| Reached::new(&map.full, radius, &map.roads));
+    let (mut all, mut wrong) = (0, Vec::new());
+    for (id, mission) in Mission::read_all(&assets().join("missions")).unwrap() {
+        for (what, place, ground) in mission.places() {
+            // Beyond the last street the ways are walked in `wilds.rs`, and through the water one swims.
+            let Some(p) = place.at(&streets).filter(|p| p.abs().max_element() < 600.0 && sea::still(*p).is_none()) else { continue };
+            let there = match ground {
+                Ground::Foot => feet.at(p),
+                Ground::Car => wheels.at(p),
+                _ => continue,
+            };
+            all += 1;
+            if !there {
+                wrong.push(format!("{id}, {what} at {p}, {ground:?}"));
+            }
+        }
+    }
+    assert!(all > 550 && wrong.is_empty(), "{} of {all}: {wrong:#?}", wrong.len());
+}
+
+/// Who is to look at something finds more than one place to stand from which it is seen, by the rule of the goal itself.
+#[test]
+fn whatever_is_to_be_looked_at_can_be_seen() {
+    use oc_missions::{
+        map::Map as Streets,
+        mission::{Mission, What},
+        sea,
+    };
+    let Some(map) = &*MAP else { return };
+    let (world, streets) = (&map.full, Streets::read(&map.folder).unwrap());
+    let feet = Reached::new(world, 0.34, &map.roads);
+    let (mut all, mut wrong) = (0, Vec::new());
+    for (id, mission) in Mission::read_all(&assets().join("missions")).unwrap() {
+        for (n, goal) in mission.goals.iter().enumerate() {
+            let What::Look { at, height, far, .. } = &goal.what else { continue };
+            let spot = at.at(&streets).unwrap();
+            let street = world.ground(spot, 1.2, 0.0);
+            let water = sea::still(spot).unwrap_or(if street < 0.0 { sea::SEA } else { 0.0 });
+            let target = Vec3::new(spot.x, if street < 0.0 { street.max(water) } else { street } + height, spot.y);
+            let sees = |p: Vec2| {
+                let floor = world.ground(p, 1.2, 0.1);
+                let free = world.slide(p, 0.33, floor + 0.5, floor + 1.75).0.distance(p) < 0.02;
+                let reached = if p.abs().max_element() < 600.0 { feet.at(p) } else { floor > sea::SEA + 0.4 };
+                let eye = Vec3::new(p.x, floor + 1.6, p.y);
+                let off = eye.distance(target);
+                free && reached && world.sweep(eye, (target - eye) / off, off, 0.05) > off - 2.5
+            };
+            let rings = (2..(far.min(60.0) as usize)).map(|r| r as f32);
+            let round = rings.flat_map(|r| (0..24).map(move |i| spot + Vec2::from_angle(i as f32 * std::f32::consts::TAU / 24.0) * r));
+            let from = round.filter(|p| sees(*p)).count();
+            all += 1;
+            if from < 12 {
+                wrong.push(format!("{id}, goal {} at {target}: seen from {from} places", n + 1));
+            }
+        }
+    }
+    assert!(all >= 27 && wrong.is_empty(), "{} of {all}: {wrong:#?}", wrong.len());
+}

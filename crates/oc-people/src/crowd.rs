@@ -217,7 +217,7 @@ impl Crowd {
         let pair = idle.filter(|_| talkers < 8).find_map(|a| Some((a.id, beside(a.at, a.id)?.id)));
         let circle = self.minds.iter().find_map(|a| {
             let Doing::Talk(with) = a.doing else { return None };
-            let b = self.near.find(with).filter(|b| b.talks_to == Some(a.id) && a.id < b.id && s.now > a.since + 3.0)?;
+            let b = self.near.find(with).filter(|b| b.talks_to == Some(a.id) && self.near.before(a.id, b.id) && s.now > a.since + 3.0)?;
             let more = self.near.round(a.at).filter(|o| o.talks_to == Some(a.id) || o.talks_to == Some(b.id)).count();
             // Three, sometimes four.
             let most = if a.seed.is_multiple_of(3) { 4 } else { 3 };

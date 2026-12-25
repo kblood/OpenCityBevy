@@ -425,6 +425,8 @@ struct Unit {
     stand: junction::Stand,
     /// Metres it stops earlier than it would like, not to stand in a junction.
     earlier: f32,
+    /// There was no room to turn round in the street: until then it looks for a way that goes on.
+    onward: f64,
 }
 
 /// Nobody is led further than this to a car that came for them.
@@ -633,6 +635,7 @@ fn make_unit(
         free_since: f64::NEG_INFINITY,
         stand: junction::Stand::default(),
         earlier: 0.0,
+        onward: f64::NEG_INFINITY,
     });
     car
 }
@@ -686,6 +689,9 @@ fn observe(
         }
     }
     p.cars.clear();
+    // A car that was parked, or a mission's, is still nobody's when the player drives it.
+    let drives = |who: Entity, car: Entity| cars.get(car).is_ok_and(|c| c.2.seats[0] == Some(who));
+    let own = people.iter().find(|one| one.6).and_then(|one| Some(one.4?.car).filter(|car| drives(one.0, *car)));
     // What flies over the street is not in anybody's way.
     let there = cars.iter().filter(|(who, body, ..)| body.at.y < 3.0 || !off_road.contains(*who));
     p.cars.extend(there.map(|(who, body, car, motion)| CarSeen {
@@ -694,7 +700,7 @@ fn observe(
         y: body.at.y,
         high: body.half.y * 2.0,
         velocity: flat(body.velocity),
-        keeper: car.keeper,
+        keeper: if own == Some(who) { Keeper::Player } else { car.keeper },
         // Our own stay guided while their crew is out.
         empty: car.seats[0].is_none() && (motion != Some(&Motion::Guided) || car.keeper == Keeper::Police),
         burns: car.on_fire,

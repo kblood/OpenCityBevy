@@ -20,7 +20,7 @@
     "lem": { "name": "Lem", "seed": 4702, "at": "hideout/sunray-motel/cell", "yaw": 0.0, "does": "waits", "from": 1 }
   },
   "cars": {
-    "wagon": { "name": "Odo's Halden", "model": "halden_suv", "paint": "#6b5138", "at": [-327.0, -160.2], "yaw": -1.5708 }
+    "wagon": { "name": "Odo's Halden", "model": "halden_suv", "paint": "#6b5138", "at": [-327.0, -160.2], "yaw": -1.5708, "spare": true, "lent": true }
   },
   "goals": [
     { "goal": "talk", "with": ["odo"], "radius": 8.0, "text": "Talk to Odo.",

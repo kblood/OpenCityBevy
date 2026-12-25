@@ -11,7 +11,9 @@ use bevy::{
     winit::WinitPlugin,
 };
 use oc_hud::wants::SettingsFile;
-use opencity_bevy::{bot, face, farewell, faults, game, headless, limit, long, play, smoke, stage, start, timetable, window_check};
+use opencity_bevy::{
+    bot, face, farewell, faults, game, headless, lights, limit, long, moving, play, smoke, stage, start, threads, timetable, window_check,
+};
 use std::{path::PathBuf, process::ExitCode, time::Duration};
 
 fn main() -> ExitCode {
@@ -69,7 +71,7 @@ fn main() -> ExitCode {
         start::add_bare(&mut app, &assets, number("--threads", 3.0).clamp(1.0, 64.0) as usize);
     } else if offscreen {
         app.add_plugins((
-            start::plugins(&assets)
+            start::with_card_memory(start::plugins(&assets), value("--card-memory").map(String::as_str))
                 .set(WindowPlugin { primary_window: None, exit_condition: ExitCondition::DontExit, ..default() })
                 .disable::<WinitPlugin>(),
             ScheduleRunnerPlugin::run_loop(Duration::ZERO),
@@ -99,7 +101,7 @@ fn main() -> ExitCode {
         timetable::claim(&mut app, "bevy");
     }
     start::add_game(&mut app, &assets, bare, automatic);
-    if !alone {
+    if !automatic {
         app.add_plugins(limit::LimitPlugin);
     }
     farewell::listen();
@@ -107,6 +109,12 @@ fn main() -> ExitCode {
         app.add_plugins(stage::StagePlugin { assets, output: size, offscreen });
         timetable::claim(&mut app, "stage");
         app.add_plugins(long::LongPlugin);
+        if let Some(lights) = lights::NoLightListsPlugin::asked(value("--light-lists").map(String::as_str)) {
+            app.add_plugins(lights);
+        }
+        if let Some(moving) = moving::MovingPlugin::asked(value("--moving-shapes").map(String::as_str)) {
+            app.add_plugins(moving);
+        }
     }
     let seed = value("--seed").and_then(|s| s.parse().ok()).unwrap_or(1);
     if flag("--bot") {
@@ -133,6 +141,22 @@ fn main() -> ExitCode {
         let limit = value("--limit").and_then(|s| s.parse().ok()).unwrap_or(300.0);
         app.add_plugins(smoke::SmokePlugin { dir, limit });
     }
+    let quality = value("--auto-quality").map(String::as_str);
+    let finds = match quality {
+        Some("measure") => limit::Finds::Nothing,
+        _ if automatic => limit::Finds::Script,
+        _ => limit::Finds::Player,
+    };
+    // `fixed` is what a player has who chose a quality by hand: all is there, and nothing measures. With `on` a script may say
+    // `quality 1 auto`.
+    if (matches!(quality, Some("measure" | "fixed" | "on")) && !bare) || (!automatic && quality != Some("off")) {
+        app.add_plugins(limit::AutoQualityPlugin { finds });
+    }
+
+    if let Some(one_by_one) = threads::OneByOnePlugin::asked(value("--one-by-one").map(String::as_str)) {
+        app.add_plugins(one_by_one);
+    }
+
     if let Some(desktop) = hidden {
         app.add_plugins(window_check::WindowCheckPlugin { dir: out("test-results/window"), desktop });
     }

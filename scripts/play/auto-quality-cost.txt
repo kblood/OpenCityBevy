@@ -1,0 +1,17 @@
+# Fixed Middle quality with city traffic. Run from the same executable with
+# --auto-quality off and --auto-quality measure. Compare matching FRAMES rows.
+title off
+cash 200
+tap backspace 3
+weather clear
+hour 13
+quality 1
+size 2
+place 250 256 270
+wait 9
+frames 8 street-1 still
+frames 8 street-2 still
+place 330 360 90
+wait 3
+frames 8 courts-1
+frames 8 courts-2

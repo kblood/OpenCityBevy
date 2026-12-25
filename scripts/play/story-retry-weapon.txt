@@ -1,0 +1,26 @@
+# Whoever is arrested before the fight has lost the bat that the mission gave them. On the second try it is there when the fight begins.
+# Look at: 1 before the arrest, with Lem; 2 the bat in the hand, and three who come for Lem.
+films off
+new-game
+wait 2
+weather clear
+hour 12
+cash 1040
+mission standing-guard
+wait 2
+run 295.6 282 20
+reach 6 talk to lem
+arm bat
+holds bat
+shot story-retry-weapon-1-before
+stars 1
+until setback 120
+lost 5
+until alive 40
+# The second try begins with the fight itself, next to Lem.
+again
+state
+arm bat
+holds bat
+shot story-retry-weapon-2-again
+state

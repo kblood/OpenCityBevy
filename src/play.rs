@@ -44,8 +44,13 @@
 //! - `outrun seconds words`: waits for the police and runs from whoever comes within seven metres, never far from the place, until
 //!   somebody says these words
 //! - `frames seconds name`: lets the frames run free and measures them, and tells where the processor's time went, on average and of
-//!   slow ones; looks once all round
+//!   slow ones; looks once all round. With `still` behind the name not at all, and with a number behind that they do not run free but
+//!   come so many times a second, as on a screen
 //! - `card`: from here on `frames` also tells what the graphics card takes for a picture, by its own clock, pass by pass
+//! - `ahead [off]`: from here on a frame waits for the picture before it only, as in a window; else it waits for its own, and the card's
+//!   time is added to the processor's
+//! - `blocks begin` and `blocks end name`: in how many pictures in between the graphics driver gave or took back memory, and how long
+//!   those were beside the others; `blocks try`: how long it takes for that (`play/blocks.rs`)
 //! - `memory [name]`: tells how much of it the game has, where the system says so, how many entities, meshes and the like there
 //!   are, and what of it is held and by whom, as far as that is known (`play/stock.rs`); `memory every s`: tells it by itself from
 //!   here on, by the game's clock
@@ -84,7 +89,8 @@
 //! - `case put small|driving|theft|robbery warning|fine|let-go|arrest [argues|runs|fights] [s]`: a patrol near by, where the player has
 //!   to be on foot, stops somebody for that, with this outcome, until its officers speak to them; `case upto [metres]`: set down near
 //!   them; `case until stage [s]`: looks at them until it has come so far (`order argue flight fight yield talk write cuffs medics
-//!   treated aid led loads waits rides`); `case hurt [share]`: leaves them so much of their health; `case look [s]`; `case over [s]`:
+//!   treated aid led loads waits rides`), or `door`: at the door of the station; `case nocars`: takes every police car away, during the
+//!   `case` steps from there on; `case hurt [share]`: leaves them so much of their health; `case look [s]`; `case over [s]`:
 //!   until the police are done with them; `case stretcher [metres] [s]`: set down at the side of a stretcher with somebody on it, and
 //!   looks at it
 //! - `patrol [s]`: drives along the pavement before the eyes of a patrol car near by, until it says that one should pull over;
@@ -130,7 +136,8 @@
 //!   `until replay s` and `until noreplay s` (the same for a crash replay),
 //!   `until seen:n s` (the police have had the player in sight for `n` seconds on end; two are enough to know them),
 //!   `ending signed|burnt` (the story is over, as after loading such a save), `size 0|1|2` (the picture's, 0 the smallest),
-//!   `quality 0|1|2` (the light's, the weather's and how full the city is, 0 the cheapest), `lines on|off` (outlines),
+//!   `quality 0|1|2` (the light's, the weather's and how full the city is, 0 the cheapest; with `auto` behind it
+//!   the game finds it from there, in a run with `--auto-quality on`), `lines on|off` (outlines),
 //!   `look surfaces|through|both on|off` (how smooth things shine, and the sun through leaves and cloth; both are on until then),
 //!   `shaders` (fails if one of the game's own was built only after the first picture)
 
@@ -151,7 +158,9 @@ macro_rules! println {
     }};
 }
 
+mod blocks;
 mod card;
+mod clock;
 mod custody;
 mod keys;
 mod lean;
@@ -169,7 +178,7 @@ use crate::{
     join::scenes::FilmsOff,
     smoke::{self, FRAME, Pace, PacePlugin},
     stage::Output,
-    timetable::Timetable,
+    timetable::{self, Timetable},
     watch::{self, Meter, WatchPlugin},
 };
 use bevy::{
@@ -558,6 +567,9 @@ struct Play {
     /// Looks at them from this side, in radians, and from how far.
     side: Option<(f32, f32)>,
     prowl: prowl::Prowl,
+    /// For `frames`, and for `costs begin`, for either may go on during the other.
+    clock: clock::Clock,
+    clock_of_costs: clock::Clock,
     range: range::Range,
     told: story::Told,
     since: f64,
@@ -570,12 +582,14 @@ struct Pieces {
     at: Instant,
     now: Vec<(&'static str, f32)>,
     last: Vec<(&'static str, f32)>,
+    /// Every frame by itself, only while `frames` measures.
+    each: Option<Vec<Vec<(&'static str, f32)>>>,
     /// Of every piece the milliseconds of all frames since [`Laps::mean`], and how many frames those were.
     all: (Vec<(&'static str, f32)>, u32),
 }
 impl Laps {
     fn new() -> Laps {
-        Laps(Arc::new(Mutex::new(Pieces { at: Instant::now(), now: Vec::new(), last: Vec::new(), all: default() })))
+        Laps(Arc::new(Mutex::new(Pieces { at: Instant::now(), now: Vec::new(), last: Vec::new(), each: None, all: default() })))
     }
     fn begin(&self) {
         let mut p = self.0.lock().unwrap();
@@ -588,6 +602,9 @@ impl Laps {
             }
         }
         p.all.1 += 1;
+        if let Some(each) = &mut p.each {
+            each.push(p.last.clone());
+        }
         p.at = Instant::now();
     }
     fn mark(&self, what: &'static str) {
@@ -602,6 +619,23 @@ impl Laps {
         let (all, frames) = std::mem::take(&mut self.0.lock().unwrap().all);
         all.iter().map(|(what, ms)| format!(" {what} {:.3}", ms / frames.max(1) as f32)).collect()
     }
+    /// Begins to note every frame by itself.
+    fn note(&self) {
+        _ = self.mean();
+        self.0.lock().unwrap().each = Some(Vec::new());
+    }
+    /// What each piece took on average in the slowest hundredth of the frames noted, one at least. Waiting does not make a frame slow.
+    fn slowest(&self) -> String {
+        let worked = |f: &[(&str, f32)]| f.iter().filter(|x| !WAITS.contains(&x.0)).map(|x| x.1).sum::<f32>();
+        let mut each = self.0.lock().unwrap().each.take().unwrap_or_default();
+        // The first ones still belong to what was before.
+        each.drain(..each.len().min(5));
+        each.sort_by(|a, b| worked(b).total_cmp(&worked(a)));
+        each.truncate((each.len() / 100).max(1));
+        let Some(first) = each.first() else { return String::new() };
+        let of = |what: &str| each.iter().flatten().filter(|x| x.0 == what).map(|x| x.1).sum::<f32>() / each.len() as f32;
+        first.iter().map(|(what, _)| format!(" {what} {:.3}", of(what))).collect()
+    }
     /// The slower one of the last two frames: drawing is one behind.
     fn slower(&self) -> String {
         let p = self.0.lock().unwrap();
@@ -610,6 +644,8 @@ impl Laps {
         frame.iter().map(|(what, ms)| format!(" {what} {ms:.1}")).collect()
     }
 }
+/// The pieces in which a thread only waits, for the other one or for the card.
+const WAITS: [&str; 2] = ["wait", "gpu"];
 /// Where the time of a slow frame went.
 fn tell_slow(clock: f64, ms: f32, game: &Laps, drawing: &Laps) {
     println!("{clock:7.1}  SLOW {ms:.1} ms: game{}; drawing{}", game.slower(), drawing.slower());
@@ -1674,6 +1710,7 @@ fn act(
     };
     if let Some(table) = laps.2.as_mut().filter(|_| play.counts) {
         table.close(now, true);
+        play.clock_of_costs.look();
     }
     let words: Vec<&str> = line.split_whitespace().collect();
     let number = |i: usize, otherwise: f32| words.get(i).and_then(|w| w.parse::<f32>().ok()).unwrap_or(otherwise);
@@ -2502,12 +2539,16 @@ fn act(
         "frames" => {
             if first {
                 meter.name = Some(word(2).into());
+                meter.pace = word(4).parse().ok().map(|beats: f32| 1000.0 / beats);
                 play.part = 0.0;
-                _ = (laps.0.mean(), laps.1.0.mean());
+                laps.0.note();
+                laps.1.0.note();
+                play.clock.begin();
                 if let Some(card) = &mut look.card {
                     card.begin();
                 }
             } else {
+                play.clock.look();
                 if let Some(ms) = meter.slow() {
                     tell_slow(w.clock.seconds, ms, &laps.0, &laps.1.0);
                 }
@@ -2520,6 +2561,9 @@ fn act(
                 play.say(w.clock.seconds, meter.stop());
                 // On two threads, side by side: the longer one is what a frame takes. `gpu` is only waiting.
                 play.say(w.clock.seconds, format!("PIECES {}: game{}; drawing{}", word(2), laps.0.mean(), laps.1.0.mean()));
+                play.say(w.clock.seconds, format!("SLOWEST {}: game{}; drawing{}", word(2), laps.0.slowest(), laps.1.0.slowest()));
+                let clock = play.clock.stop(word(2));
+                play.say(w.clock.seconds, clock);
                 if let Some(card) = &mut look.card {
                     play.say(w.clock.seconds, card.stop(word(2)));
                 }
@@ -2528,6 +2572,16 @@ fn act(
         }
         "card" => {
             done = Some(look.card.is_some());
+        }
+        "ahead" => {
+            card::AHEAD.store(word(1) != "off", Ordering::Relaxed);
+            done = Some(true);
+        }
+        "blocks" => {
+            if let Some(told) = blocks::step(word(1), word(2)) {
+                play.say(w.clock.seconds, told);
+            }
+            done = Some(true);
         }
         "memory" => {
             if word(1) == "every" {
@@ -2546,6 +2600,7 @@ fn act(
                 table.close(w.clock.seconds, false);
                 table.report();
                 play.counts = true;
+                play.clock_of_costs.begin();
                 done = Some(true);
             }
             Some(table) if word(1) == "end" => {
@@ -2554,11 +2609,21 @@ fn act(
                 report["people"] = w.people.len().into();
                 report["cars"] = w.cars.len().into();
                 let told = fs::write(play.dir.join(format!("{}.json", word(2))), format!("{report:#}\n"));
-                let all = report["rows"].as_array().into_iter().flatten();
-                let all: f64 = all.filter_map(|r| r["ms"]["average"].as_f64()).sum();
+                let sum = |drawing: bool| -> f64 {
+                    let rows = report["rows"].as_array().into_iter().flatten();
+                    let rows = rows.filter(|r| r["crate"].as_str().is_some_and(|c| c.starts_with(timetable::DRAWING)) == drawing);
+                    rows.filter_map(|r| r["ms"]["average"].as_f64()).sum()
+                };
+                let (all, drawing) = (sum(false), sum(true));
                 let (people, cars) = (w.people.len(), w.cars.len());
-                let text = format!("COSTS of a frame of {}: {}, {all:.3} in all, {people} people, {cars} cars", report["frameMs"], word(2));
+                let text = format!(
+                    "COSTS of a frame of {}: {}, {all:.3} in all, {people} people, {cars} cars; drawing {drawing:.3}",
+                    report["frameMs"],
+                    word(2)
+                );
                 play.say(w.clock.seconds, text);
+                let clock = play.clock_of_costs.stop(word(2));
+                play.say(w.clock.seconds, clock);
                 done = Some(told.is_ok());
             }
             Some(table) => {
@@ -2789,10 +2854,10 @@ fn act(
         }
         // How fine the picture is made: 0, 1 or 2; and lines round things: `lines on`, `lines off`.
         "quality" => {
-            let quality = number(1, 1.0).clamp(0.0, 2.0) as usize;
+            let (quality, auto) = (number(1, 1.0).clamp(0.0, 2.0) as usize, word(2) == "auto");
             commands.queue(move |world: &mut bevy::prelude::World| {
                 let mut settings = world.resource_mut::<oc_hud::wants::Settings>();
-                (settings.quality, settings.auto) = (quality, false);
+                (settings.quality, settings.auto) = (quality, auto);
             });
             done = Some(true);
         }
@@ -3049,10 +3114,11 @@ fn act(
                         play.pending.fetch_add(1, Ordering::SeqCst);
                         let (path, pending) = (play.dir.join(format!("{}.png", word(1))), play.pending.clone());
                         commands.spawn(Screenshot::image(image)).observe(move |shot: On<ScreenshotCaptured>| {
-                            if let Err(e) = smoke::save(&shot.image, &path) {
-                                println!("play: {e}");
-                            }
-                            pending.fetch_sub(1, Ordering::SeqCst);
+                            smoke::save_apart(&shot.image, path.clone(), pending.clone(), |written| {
+                                if let Err(e) = written {
+                                    println!("play: {e}");
+                                }
+                            });
                         });
                     }
                     done = Some(true);
@@ -3344,6 +3410,8 @@ impl Plugin for PlayPlugin {
                 made: Vec::new(),
                 side: None,
                 prowl: prowl::Prowl::default(),
+                clock: clock::Clock::default(),
+                clock_of_costs: clock::Clock::default(),
                 range: range::Range::default(),
                 told: story::Told::of(&self.script),
                 since: 0.0,
@@ -3369,18 +3437,34 @@ impl Plugin for PlayPlugin {
         if script.lines().any(|l| l.trim() == "card") {
             card::add(app);
         }
+        let game = app.world().resource::<Laps>().clone();
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
+            // The game's thread waits for the drawing side to be done, and then copies to it what the next picture needs.
+            if let Some(mut copy) = render.take_extract() {
+                render.set_extract(move |world, drawn| {
+                    game.mark("wait");
+                    copy(world, drawn);
+                    game.mark("copy");
+                });
+            }
             let there = resource_exists::<RenderDevice>;
             render.insert_resource(drawing).add_systems(
                 Render,
                 (
                     begin_laps.in_set(RenderSystems::ExtractCommands),
                     lap("prepare").after(RenderSystems::PrepareBindGroups).before(RenderSystems::Render),
-                    (lap("draw"), smoke::wait_for_gpu.run_if(there), lap("gpu")).chain().after(RenderSystems::Render),
+                    (lap("draw"), card::wait.run_if(there), lap("gpu")).chain().after(RenderSystems::Render),
                     stock::drawn.after(RenderSystems::Cleanup),
                 ),
             );
+            if script.lines().any(|l| l.trim_start().starts_with("blocks")) {
+                blocks::add(render);
+            }
         }
+    }
+
+    fn finish(&self, app: &mut App) {
+        timetable::claim_drawing(app);
     }
 }
 
@@ -3440,6 +3524,20 @@ mod tests {
         laps.0.lock().unwrap().now = vec![("think", 1.0), ("show", 2.0)];
         laps.begin();
         assert_eq!(laps.mean(), " think 2.000 show 1.000");
+    }
+
+    #[test]
+    fn the_slowest_hundredth_is_told_by_itself_and_waiting_is_not_slow() {
+        let laps = Laps::new();
+        laps.note();
+        for i in 0..205 {
+            // The first of them do not count, and one waited long.
+            let (think, wait) = if i < 5 || i == 100 || i == 150 { (9.0, 1.0) } else { (1.0, if i == 20 { 50.0 } else { 2.0 }) };
+            laps.0.lock().unwrap().now = vec![("think", think), ("wait", wait)];
+            laps.begin();
+        }
+        assert_eq!(laps.slowest(), " think 9.000 wait 1.000");
+        assert_eq!(laps.slowest(), "", "nobody notes any more");
     }
 
     #[test]

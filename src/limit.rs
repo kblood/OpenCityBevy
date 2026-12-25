@@ -6,21 +6,34 @@
 
 use crate::{
     game::Loader,
-    smoke::{Pace, PacePlugin},
+    smoke::{Pace, PacePlugin, PaceWait},
 };
 use bevy::{
+    diagnostic::DiagnosticsStore,
     prelude::*,
+    render::{
+        RenderApp,
+        diagnostic::{DiagnosticsRecorder, RenderDiagnosticsPlugin, resolve_encoder},
+        renderer::{RenderGraph, RenderGraphSystems},
+    },
     window::{PrimaryWindow, Window},
 };
-use oc_contract::{Clock, Filming};
+use oc_contract::{Clock, Filming, Focus, Goal, Pressed};
 use oc_hud::{
-    auto::{Auto, SMOOTH},
+    auto::{Auto, SMOOTH, Sample},
     bindings::Bindings,
     settings::{self, LIMITS},
-    wants::{AtTitle, Settings, SettingsFile},
+    wants::{AtTitle, Loading, Settings, SettingsFile},
 };
+use oc_missions::plugin::Desk;
 use oc_platform::time::Instant;
-use std::time::Duration;
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
 
 /// Frames a second behind another window, and as a button in the task bar. Not below ten: a step is a tenth of a second at most,
 /// and with longer frames the sound's time would fall behind.
@@ -56,43 +69,205 @@ fn set_pace(
     pace.frame = frame(limit, window.focused, away);
 }
 
-/// Only somebody who plays in a window in front of them counts: no menu, no film, no loading.
-type Playing<'w, 's> = (
-    Option<Res<'w, Loader>>,
-    Option<Res<'w, Clock>>,
-    Option<Res<'w, AtTitle>>,
-    Option<Res<'w, Filming>>,
-    Option<Single<'w, 's, &'static Window, With<PrimaryWindow>>>,
-);
+/// Time spent in the main schedule, ending before the frame limiter or the renderer can wait.
+#[derive(Resource, Default)]
+struct FrameWork {
+    began: Option<Instant>,
+    elapsed: f32,
+}
+
+fn begin_work(mut frame: ResMut<FrameWork>) {
+    let now = Instant::now();
+    if let Some(before) = frame.began.replace(now) {
+        frame.elapsed = (now - before).as_secs_f32() * 1000.0;
+    }
+}
+
+/// Bevy's timers cost each frame in which they run, so they run in a few frames of each second, and only while somebody asks.
+const TIMED: u32 = 8;
+const EVERY: f32 = 1000.0;
+/// What was timed counts until the next few frames have been, and a little longer.
+const KEEPS: Duration = Duration::from_millis(2500);
+/// Frames timed one after the other are not further apart than this.
+const TOGETHER: Duration = Duration::from_millis(500);
+
+/// Whether the frame that is drawn next is timed. Both worlds have it.
+#[derive(Resource, Clone, Default)]
+struct Timers(Arc<AtomicBool>);
+
+/// Bevy's passes time themselves whenever they find this recorder, so it is put aside while they draw.
+#[derive(Resource)]
+struct Aside(DiagnosticsRecorder);
+
+fn put_aside(world: &mut World) {
+    if !world.resource::<Timers>().0.load(Ordering::Relaxed)
+        && let Some(recorder) = world.remove_resource::<DiagnosticsRecorder>()
+    {
+        world.insert_resource(Aside(recorder));
+    }
+}
+
+/// Bevy closes each frame of the recorder, also one in which nothing was timed.
+fn put_back(world: &mut World) {
+    if let Some(Aside(recorder)) = world.remove_resource::<Aside>() {
+        world.insert_resource(recorder);
+    }
+}
+
+/// Which frames are timed: the first few, and then the first few of each second.
+#[derive(Default)]
+struct Burst {
+    frames: u32,
+    since: f32,
+}
+impl Burst {
+    fn next(&mut self, elapsed: f32) -> bool {
+        self.since += elapsed;
+        if self.since >= EVERY {
+            *self = Self::default();
+        }
+        self.frames = self.frames.saturating_add(1);
+        self.frames <= TIMED
+    }
+}
+
+/// What the renderer's passes took on average in the last few timed frames, in milliseconds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct RenderWork {
+    at: Instant,
+    cpu: f32,
+    gpu: Option<f32>,
+}
+
+/// When the last frame was timed.
+fn last_timed(store: &DiagnosticsStore) -> Option<Instant> {
+    store.iter().filter(|row| row.path().as_str().starts_with("render/")).filter_map(|row| row.measurement().map(|m| m.time)).max()
+}
+
+/// Sum the top-level passes of the frames timed together with the one of `at`. Nested spans overlap them, and split views can report
+/// the same pass twice.
+fn render_work(store: &DiagnosticsStore, at: Instant) -> RenderWork {
+    let (mut cpu, mut gpu, mut frames) = (0.0f32, 0.0f32, vec![]);
+    for row in store.iter() {
+        let Some((pass, kind)) = row.path().as_str().strip_prefix("render/").and_then(|path| path.split_once('/')) else { continue };
+        if pass.is_empty() || !matches!(kind, "elapsed_cpu" | "elapsed_gpu") {
+            continue;
+        }
+        for m in row.measurements().filter(|m| m.time <= at && at.saturating_duration_since(m.time) < TOGETHER) {
+            *(if kind == "elapsed_gpu" { &mut gpu } else { &mut cpu }) += m.value as f32;
+            if !frames.contains(&m.time) {
+                frames.push(m.time);
+            }
+        }
+    }
+    let each = 1.0 / frames.len().max(1) as f32;
+    RenderWork { at, cpu: cpu * each, gpu: (gpu > 0.0).then_some(gpu * each) }
+}
+
+/// What is remembered between two frames of [`find_quality`].
+#[derive(Default)]
+struct Watch {
+    limit: Option<usize>,
+    burst: Burst,
+    timed: Option<RenderWork>,
+    told: Option<Instant>,
+}
+
+/// Where measurements can be taken and when the picture is allowed to get more expensive.
+#[derive(bevy::ecs::system::SystemParam)]
+struct Playing<'w, 's> {
+    loader: Option<Res<'w, Loader>>,
+    loading: Option<Res<'w, Loading>>,
+    clock: Option<Res<'w, Clock>>,
+    title: Option<Res<'w, AtTitle>>,
+    film: Option<Res<'w, Filming>>,
+    pressed: Option<Res<'w, Pressed>>,
+    desk: Option<Res<'w, Desk>>,
+    goal: Option<Res<'w, Goal>>,
+    window: Option<Single<'w, 's, &'static Window, With<PrimaryWindow>>>,
+}
+
+impl Playing<'_, '_> {
+    fn allows_measurement(&self, alone: bool) -> bool {
+        self.loader.as_ref().is_none_or(|l| l.done)
+            && self.loading.as_ref().is_none_or(|l| l.0 >= 1.0)
+            && self.clock.as_ref().is_some_and(|c| c.dt > 0.0)
+            && !self.title.as_ref().is_some_and(|t| t.0)
+            && !self.film.as_ref().is_some_and(|f| f.on)
+            && self.pressed.as_ref().is_none_or(|p| p.focus == Focus::Game)
+            && self.window.as_ref().map_or(alone, |w| w.focused && w.physical_size().min_element() > 0)
+    }
+
+    fn allows_promotion(&self) -> bool {
+        !self.desk.as_ref().is_some_and(|d| d.is_busy())
+            && !self.goal.as_ref().is_some_and(|g| !g.text.is_empty() || g.seconds_left.is_some())
+    }
+}
+
+/// Who the quality is found for.
+#[derive(Resource, Clone, Copy, PartialEq, Eq)]
+pub enum Finds {
+    /// A player with a window, who may have left it to the game.
+    Player,
+    /// A script that tries it out, without a window (`quality 1 auto`). What is measured is told.
+    Script,
+    /// A script with a quality of its own: the same is measured and told, and nothing changes.
+    Nothing,
+}
 
 /// Lets the quality look after itself, and keeps what it came to for the next time.
 fn find_quality(
-    (loader, clock, title, film, window): Playing,
+    playing: Playing,
+    (frame, diagnostics, finds, timers): (Res<FrameWork>, Option<Res<DiagnosticsStore>>, Res<Finds>, Option<Res<Timers>>),
     mut auto: ResMut<Auto>,
-    mut last: Local<Option<Instant>>,
+    mut watch: Local<Watch>,
     mut settings: ResMut<Settings>,
     (file, bindings): (Option<Res<SettingsFile>>, Option<Res<Bindings>>),
 ) {
-    if !settings.auto {
-        // Chosen by hand: it stays, and Auto begins anew when it is asked again.
-        if last.take().is_some() {
-            *auto = Auto::default();
+    let watch = &mut *watch;
+    let (nothing, alone) = (*finds == Finds::Nothing, *finds != Finds::Player);
+    let time = |on: bool| {
+        if let Some(timers) = &timers {
+            timers.0.store(on, Ordering::Relaxed);
+        }
+    };
+    if !settings.auto && !nothing {
+        time(false);
+        if watch.limit.is_some() {
+            (*auto, *watch) = default();
         }
         return;
     }
-    let plays = loader.is_none_or(|l| l.done)
-        && clock.is_some_and(|c| c.dt > 0.0)
-        && !title.is_some_and(|t| t.0)
-        && !film.is_some_and(|f| f.on)
-        && window.is_some_and(|w| w.focused && w.physical_size().min_element() > 0);
-    if !plays {
-        *last = None;
+    if watch.limit.replace(settings.limit) != Some(settings.limit) {
+        auto.suspend();
+    }
+    if !playing.allows_measurement(alone) {
+        time(false);
+        watch.burst = Burst::default();
+        auto.suspend();
         return;
     }
+    time(watch.burst.next(frame.elapsed));
+    let Some(start) = frame.began else { return };
     let now = Instant::now();
-    let Some(before) = last.replace(now) else { return };
-    let took = (now - before).as_secs_f32() * 1000.0;
-    let Some(level) = auto.frame(settings.quality, took, wanted(settings.limit)) else { return };
+    let main = (now - start).as_secs_f32() * 1000.0;
+    if let Some(store) = diagnostics.as_deref()
+        && let Some(at) = last_timed(store).filter(|at| watch.timed.is_none_or(|t| t.at != *at))
+    {
+        watch.timed = Some(render_work(store, at));
+    }
+    let timed = watch.timed.filter(|t| now.saturating_duration_since(t.at) < KEEPS);
+    let (render, gpu) = timed.map_or((0.0, None), |t| (t.cpu, t.gpu));
+    if alone && watch.told.is_none_or(|told| now.saturating_duration_since(told) > Duration::from_secs(8)) {
+        watch.told = Some(now);
+        info!("quality: the game takes {main:.2} ms, drawing {render:.2}, the graphics card {gpu:?}");
+    }
+    // Native rendering is pipelined. On the web the main and render schedules share a thread.
+    let cpu = if cfg!(target_arch = "wasm32") { main + render } else { main.max(render) };
+    let (after, level) =
+        auto.frame(settings.quality, Sample { elapsed: frame.elapsed, cpu, gpu }, wanted(settings.limit), playing.allows_promotion());
+    *auto = after;
+    let Some(level) = level.filter(|_| !nothing) else { return };
     settings.quality = level;
     info!("the quality is {} now", settings::QUALITIES[level]);
     if let (Some(SettingsFile(Some(path))), Some(bindings)) = (file.as_deref(), bindings)
@@ -114,7 +289,32 @@ fn wanted(limit: usize) -> f32 {
 pub struct LimitPlugin;
 impl Plugin for LimitPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(PacePlugin).init_resource::<Auto>().add_systems(PostUpdate, (set_pace, find_quality));
+        app.add_plugins(PacePlugin).add_systems(PostUpdate, set_pace);
+    }
+}
+
+/// Samples rendered frames and optionally applies the automatic quality decision.
+pub struct AutoQualityPlugin {
+    pub finds: Finds,
+}
+impl Plugin for AutoQualityPlugin {
+    fn build(&self, app: &mut App) {
+        if app.get_sub_app(RenderApp).is_some() && !app.is_plugin_added::<RenderDiagnosticsPlugin>() {
+            let timers = Timers::default();
+            app.add_plugins(RenderDiagnosticsPlugin).insert_resource(timers.clone());
+            app.sub_app_mut(RenderApp).insert_resource(timers).add_systems(
+                RenderGraph,
+                (
+                    put_aside.before(RenderGraphSystems::Render),
+                    put_back.after(RenderGraphSystems::Render).before(resolve_encoder).before(RenderGraphSystems::Submit),
+                ),
+            );
+        }
+        app.insert_resource(self.finds)
+            .init_resource::<Auto>()
+            .init_resource::<FrameWork>()
+            .add_systems(First, begin_work)
+            .add_systems(Last, find_quality.before(PaceWait));
     }
 }
 
@@ -146,30 +346,116 @@ mod tests {
     }
 
     #[test]
-    fn only_a_player_who_left_it_to_the_game_gets_another_quality() {
-        // On the verge of a step: the next slow frame of play is one too many.
-        let verge = || {
-            let mut auto = Auto::default();
-            while auto.clone().frame(1, 100.0, SMOOTH).is_none() {
-                assert_eq!(auto.frame(1, 100.0, SMOOTH), None);
-            }
-            auto
-        };
-        let run = |by_hand: bool, dt: f32, title: bool| {
-            let mut app = App::new();
-            app.insert_resource(verge()).insert_resource(Clock { dt, ..default() }).insert_resource(AtTitle(title));
-            app.insert_resource(Settings { auto: !by_hand, ..default() }).add_systems(PostUpdate, find_quality);
-            app.world_mut().spawn((Window::default(), PrimaryWindow));
-            app.update();
-            std::thread::sleep(Duration::from_millis(120));
-            app.update();
-            let settings = app.world().resource::<Settings>();
-            (settings.quality, settings.auto)
-        };
-        assert_eq!(run(false, 0.05, false), (0, true));
-        assert_eq!(run(true, 0.05, false), (1, false), "chosen by hand");
-        assert_eq!(run(false, 0.0, false), (1, true), "a menu is open");
-        assert_eq!(run(false, 0.05, true), (1, true), "the title is up");
+    fn only_uninterrupted_gameplay_allows_an_automatic_step() {
+        use bevy::ecs::system::RunSystemOnce;
+
+        let mut world = World::new();
+        let allows = |world: &mut World| world.run_system_once(|playing: Playing| playing.allows_measurement(false)).unwrap();
+        world.insert_resource(Clock { dt: 0.016, ..default() });
+        let window = world.spawn((Window { focused: true, ..default() }, PrimaryWindow)).id();
+        assert!(allows(&mut world));
+        world.get_mut::<Window>(window).unwrap().focused = false;
+        assert!(!allows(&mut world));
+        world.get_mut::<Window>(window).unwrap().focused = true;
+        world.insert_resource(AtTitle(true));
+        assert!(!allows(&mut world));
+        world.insert_resource(AtTitle(false));
+        world.insert_resource(Loading(0.99));
+        assert!(!allows(&mut world));
+        world.insert_resource(Loading(1.0));
+        world.insert_resource(Filming { on: true, live: true });
+        assert!(!allows(&mut world));
+        world.insert_resource(Filming::default());
+        world.insert_resource(Pressed { focus: Focus::Menu, ..default() });
+        assert!(!allows(&mut world));
+        world.insert_resource(Pressed::default());
+        world.insert_resource(Goal { text: "Land the plane".into(), ..default() });
+        assert!(allows(&mut world), "a goal still allows measurement and relief");
+        let promotes = |world: &mut World| world.run_system_once(|playing: Playing| playing.allows_promotion()).unwrap();
+        assert!(!promotes(&mut world));
+        world.insert_resource(Goal::default());
+        assert!(promotes(&mut world));
+        assert!(allows(&mut world));
         assert_eq!([0, 1, 2].map(|l| wanted(l).round()), [17.0, 17.0, 33.0]);
+    }
+
+    #[test]
+    fn measuring_for_a_fixed_quality_run_never_applies_a_step() {
+        let run = |finds, automatic| {
+            let mut app = App::new();
+            app.init_resource::<Auto>()
+                .insert_resource(finds)
+                .insert_resource(Clock { dt: 1.0 / 30.0, ..default() })
+                .insert_resource(Settings { quality: 2, auto: automatic, ..default() })
+                .add_systems(Last, find_quality);
+            if finds == Finds::Player {
+                app.world_mut().spawn((Window { focused: true, ..default() }, PrimaryWindow));
+            }
+            for _ in 0..500 {
+                let began = Some(Instant::now() - Duration::from_millis(26));
+                app.insert_resource(FrameWork { began, elapsed: 33.3 });
+                app.update();
+            }
+            app.world().resource::<Settings>().quality
+        };
+        assert_eq!(run(Finds::Player, true), 1, "Automatic applies the downgrade");
+        assert_eq!(run(Finds::Player, false), 2, "manual quality stays fixed");
+        assert_eq!([run(Finds::Script, true), run(Finds::Script, false)], [1, 2], "a script without a window can try it");
+        assert_eq!(run(Finds::Nothing, true), 2, "measurement leaves Automatic at the starting tier");
+        assert_eq!(run(Finds::Nothing, false), 2, "measurement leaves a script's manual choice alone");
+    }
+
+    #[test]
+    fn the_render_sample_is_the_mean_of_frames_timed_together() {
+        use bevy::diagnostic::{Diagnostic, DiagnosticMeasurement, DiagnosticPath};
+
+        let mut store = DiagnosticsStore::default();
+        assert_eq!(last_timed(&store), None);
+        let now = Instant::now();
+        let (then, before) = (now - Duration::from_millis(35), now - Duration::from_secs(1));
+        for (path, values) in [
+            ("render/opaque/elapsed_cpu", vec![(then, 1.0), (now, 2.0)]),
+            ("render/opaque/elapsed_gpu", vec![(before, 90.0), (then, 10.0), (now, 3.0), (now, 4.0)]),
+            ("render/opaque/mesh/elapsed_gpu", vec![(now, 50.0)]),
+            ("render/old_pass/elapsed_gpu", vec![(before, 20.0)]),
+        ] {
+            let mut row = Diagnostic::new(DiagnosticPath::new(path));
+            for (time, value) in values {
+                row.add_measurement(DiagnosticMeasurement { time, value });
+            }
+            store.add(row);
+        }
+        assert_eq!(last_timed(&store), Some(now));
+        assert_eq!(render_work(&store, now), RenderWork { at: now, cpu: 1.5, gpu: Some(8.5) });
+    }
+
+    #[test]
+    fn a_few_frames_of_each_second_are_timed() {
+        let timed = |ms: f32, frames: usize| {
+            let mut burst = Burst::default();
+            (0..frames).filter(|_| burst.next(ms)).count()
+        };
+        assert_eq!((timed(10.0, 99), timed(10.0, 999)), (TIMED as usize, 10 * TIMED as usize));
+        assert_eq!(timed(200.0, 50), 50, "a very slow computer times them all");
+    }
+
+    #[test]
+    fn nothing_is_timed_with_a_quality_chosen_by_hand_or_in_a_menu() {
+        let mut app = App::new();
+        let timers = Timers::default();
+        app.init_resource::<Auto>().init_resource::<FrameWork>().insert_resource(Finds::Player).insert_resource(timers.clone());
+        app.insert_resource(Clock { dt: 0.016, ..default() }).insert_resource(Settings { auto: false, ..default() });
+        app.world_mut().spawn((Window { focused: true, ..default() }, PrimaryWindow));
+        app.add_systems(Last, find_quality);
+        let mut on = |auto: bool, dt: f32| {
+            app.world_mut().resource_mut::<Settings>().auto = auto;
+            app.world_mut().resource_mut::<Clock>().dt = dt;
+            app.update();
+            timers.0.load(Ordering::Relaxed)
+        };
+        assert_eq!(
+            [on(false, 0.016), on(true, 0.016), on(true, 0.0), on(true, 0.016), on(false, 0.016)],
+            [false, true, false, true, false]
+        );
     }
 }

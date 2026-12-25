@@ -1,0 +1,24 @@
+# Automatic picture quality from Middle on: does it step, how soon, and does it settle? For a slow graphics card.
+# Look at: the lines "the quality is ... now", and the FRAMES rows before and after them. Run with --auto-quality on.
+title off
+cash 200
+tap backspace 3
+weather clear
+hour 13
+quality 1
+ahead
+place 250 256 270
+wait 15
+frames 10 middle still
+shot auto-quality-1-middle
+quality 1 auto
+frames 10 auto-010 still
+frames 10 auto-020 still
+frames 10 auto-030 still
+frames 10 auto-040 still
+frames 10 auto-050 still
+shot auto-quality-2-found
+place 330 360 90
+wait 3
+frames 10 courts-010
+frames 10 courts-020

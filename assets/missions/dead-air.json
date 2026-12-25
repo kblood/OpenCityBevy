@@ -35,7 +35,7 @@
     "tess": { "name": "Tess", "seed": 4501, "at": [115.5, 139.6], "yaw": -1.5708, "does": "waits", "from": 6 }
   },
   "cars": {
-    "linden": { "name": "Pruitt's Linden", "model": "linden_saloon", "paint": "#cdbb98", "at": [-338.0, -160.2], "yaw": -1.5708, "spare": true }
+    "linden": { "name": "Pruitt's Linden", "model": "linden_saloon", "paint": "#cdbb98", "at": [-338.0, -160.2], "yaw": -1.5708, "spare": true, "lent": true }
   },
   "goals": [
     { "goal": "talk", "with": ["pruitt"], "radius": 6.0, "text": "Talk to Gale Pruitt.",

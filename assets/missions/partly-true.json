@@ -19,7 +19,7 @@
     "bookie": { "name": "the bookmaker", "seed": 6186, "drives": "roadster", "does": "flees", "from": 1 }
   },
   "cars": {
-    "linden": { "name": "the station's Linden", "model": "linden_saloon", "paint": "#7fa7b8", "at": [220.0, -397.9], "yaw": 1.5708 },
+    "linden": { "name": "the station's Linden", "model": "linden_saloon", "paint": "#7fa7b8", "at": [220.0, -397.9], "yaw": 1.5708, "lent": true },
     "roadster": { "name": "the bookmaker's car", "model": "merrow_sedan", "paint": "#23252b", "at": [244.0, -397.9], "yaw": 1.5708, "from": 1 }
   },
   "goals": [

@@ -204,6 +204,71 @@ each round:
 Nothing here needs a repair now. If a much longer game should show more, `doubled by` in the line names the components that make the most
 archetypes; those could stay on their people and cars with an empty value.
 
+## A slow processor
+
+A laptop with an Intel HD Graphics 620 and four threads (Low, a busy street) took 20 to 23 ms a frame by the old way of measuring. 6 ms
+of that were the measuring: every frame waited for its own picture. In a window a frame only waits for the one before, and so it does
+after the step `ahead` of a play script. Always use it when the time of a frame is to be compared with a screen's.
+
+Most of the rest was not the game's systems either. 1,024 of them ran in 7.8 ms, but waking the threads that ran them cost as much
+again. So one thread runs all systems of the game's side now, one after the other, and another all of the drawing side (`src/threads.rs`).
+What a system spreads over the threads itself, loading and work in the background are as before. `--one-by-one off` is Bevy's own way, to
+compare. Both in turn, twice (66b9e6b8), `scripts/play/slow-cpu.txt` at 1920 x 1080:
+
+| laptop, Low | many threads | one for each side |
+|---|--:|--:|
+| free, average | 13.4, 13.6 ms | 11.0, 10.9 ms |
+| free, all threads' work for a frame | 31.8, 32.4 ms | 18.4, 18.3 ms |
+| sixty a second, frames too late | 17 %, 21 % | 8 %, 5 % |
+| sixty a second, 99 of 100 within | 31.6, 32.0 ms | 24.4, 21.8 ms |
+
+Sixty a second is the harder test there: the processor waits a little in every frame, takes that for leisure and goes down from 2 GHz to
+0.8 or 0.9. Then the same work takes twice as long. `CLOCK` tells of it, and of the work of all threads together, which is what counts.
+
+A large computer (32 threads) gains as well, everywhere. Average and 99 of 100 in ms (a47ae656), High, `scripts/play/heavy-cpu.txt`:
+
+| place | many threads | one for each side |
+|---|--:|--:|
+| market on Saturday | 3.7 / 5.3, 3.5 / 5.0 | 2.8 / 4.5, 2.4 / 3.3 |
+| busy street | 3.6 / 5.1, 3.7 / 5.4 | 2.8 / 4.8, 2.5 / 3.3 |
+| fast through downtown | 4.1 / 6.4, 4.6 / 6.9 | 2.5 / 5.1, 2.3 / 3.1 |
+| five stars, the army | 3.9 / 5.3, 3.7 / 5.5 | 2.4 / 3.1, 2.8 / 4.5 |
+
+The laptop at five stars with the army, on High (e800d553, `scripts/play/both-ways.txt`): 18.8 / 33.7 and 19.3 / 34.5 with many threads,
+17.3 / 23.1 and 16.5 / 21.3 with one for each side. In a quiet place 17.3 / 33.6 and 16.9 / 29.3, now 17.1 / 20.8 and 14.4 / 20.9.
+
+`heavy-cpu.txt` runs faster than a player's clock, and work on other threads has less time there: near a hideout one frame of 22 to 38 ms
+is the wait for what they find out about its ground. At a player's pace (`scripts/play/hideout-drive.txt`, laptop, both ways) the game
+waits 0.14 ms at most.
+
+A new system therefore costs what it does, wherever it stands: a long one is not hidden behind others any more. What takes more than a
+millisecond should be spread over frames, or go to `task::begin` or over the threads by `par_iter`.
+
+## Windows
+
+A Windows PC (RTX 3080 Ti, Vulkan) took 7 to 8 ms for the drawing side's part before the picture where Linux takes 2. Two of Bevy's
+systems made up most of it, and both write much in small pieces into memory that lies on the card itself:
+
+- `prepare_clusters_for_gpu_clustering` fills a new list of 65,536 numbers for every picture, to sort Bevy's lights. The game has none of
+  Bevy's lights. `src/lights.rs` leaves one empty list.
+- `allocate_and_free_meshes` writes the shapes that move, people, animals and foam, column by column: 5.3 ms a frame. A megabyte so written took
+  3.9 ms, in one go 0.87. `src/moving.rs` lets such a shape keep its place on the card and sends it in one go.
+
+`scripts/play/windows-stops.txt`, a quiet place and the army at five stars, two runs each (67629de5). Average / median / 99 of 100 / worst in ms:
+
+| | quiet | army |
+|---|--:|--:|
+| Bevy's way | 9.36 / 8.99 / 26.52 / 61, 9.34 / 8.97 / 12.53 / 83 | 9.10 / 7.77 / 59.27 / 187, 8.38 / 7.72 / 25.34 / 188 |
+| both repairs | 5.28 / 5.06 / 9.53 / 47, 6.04 / 5.28 / 21.54 / 61 | 5.95 / 5.36 / 15.30 / 183, 5.57 / 5.17 / 16.08 / 60 |
+
+A laptop with Linux gains less: the work of all threads for a frame went from 21.1 to 18.9 ms in the quiet place and from 19.9 to 17.8 with the
+army, one run each. Its frames did not get measurably shorter, because there the graphics card is what they wait for.
+`--light-lists bevy` and `--moving-shapes bevy` take the repairs back, to compare.
+
+**The short stops on Windows are still there.** Now and then a frame takes 50 to 80 ms, or 180, often a few in a row, with the repairs and
+without. Without them the time was in the list of lights, with them it is in whatever else writes much: `moving::send`, or the
+picture of the HUD, which goes to the card as a whole. In those frames about 5 MB a second get through, whatever is written. Why is not known yet.
+
 ## What is left
 
 - `figures::show`, and the meshes of animals, birds, foam and lamps, are built anew in every frame because everything in them moves. To save

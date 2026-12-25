@@ -14,11 +14,11 @@ use oc_contract::Body;
 pub const SCENE: f32 = 34.0;
 pub const BUSY: f32 = 25.0;
 /// Seconds in a junction until a car leaves that stopped there, that others hold up on a call, on its way to somebody the police see,
-/// and on its round, where it waits in a queue like everybody else.
+/// and on its round, where it waits in a queue for a while like everybody else, but does not shut the crossing for a whole jam.
 pub const STOPPED: f32 = 3.0;
 pub const HELD_UP: f32 = 10.0;
 pub const IN_CHASE: f32 = 20.0;
-pub const QUEUES: f32 = 40.0;
+pub const QUEUES: f32 = 15.0;
 /// Seconds until it is put aside if nobody sees it, and the way to the player for that.
 pub const TOO_LONG: f32 = 15.0;
 const AWAY: f32 = 25.0;
@@ -81,12 +81,12 @@ pub fn fights(p: &Police, duty: Duty, at: Vec2, reach: f32, now: f64) -> bool {
     }
 }
 
-/// Counts how long the car has stood in a junction for nothing.
+/// Counts how long the car has stood in a junction for nothing, also when it backs off and comes forward again in between.
 pub fn watch(p: &Police, unit: &mut Unit, car: &Plan, now: f64, dt: f32) {
     if unit.speed.abs() < 1.0 {
         let idle = unit.stand.inside(&p.roads, car) && !fights(p, unit.duty, car.at, SCENE, now);
         unit.stand.seconds = if idle { unit.stand.seconds + dt } else { 0.0 };
-    } else if unit.speed > 4.0 {
+    } else if unit.speed > 4.0 && unit.stand.seconds > 0.0 && !unit.stand.inside(&p.roads, car) {
         unit.stand.seconds = 0.0;
     }
 }

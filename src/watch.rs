@@ -6,7 +6,7 @@ use bevy::{prelude::*, time::TimeUpdateStrategy};
 use oc_army::wants::{ArmyVehicle, DepotEvent, Gunship, HuntEvent, SetStars, Soldier, Spotted};
 use oc_contract::*;
 use oc_platform::time::Instant;
-use std::collections::HashMap;
+use std::{collections::HashMap, time::Duration};
 
 /// It has arrived, this near.
 const HERE: f32 = 45.0;
@@ -133,6 +133,8 @@ pub fn hidden(solids: &Solids, at: Vec2, walls: usize) -> bool {
 #[derive(Resource, Default)]
 pub struct Meter {
     pub name: Option<String>,
+    /// Milliseconds from one frame to the next, if they shall not run free but keep a pace, as a screen does.
+    pub pace: Option<f32>,
     /// Real seconds measured so far.
     pub seconds: f32,
     last: Option<Instant>,
@@ -149,7 +151,7 @@ fn meter(
     if meter.name.is_some() {
         if usual.is_none() {
             *usual = Some(std::mem::replace(&mut *clock, TimeUpdateStrategy::Automatic));
-            pace.frame = None;
+            pace.frame = meter.pace.map(|ms| Duration::from_secs_f32(ms / 1000.0));
             (meter.seconds, meter.last) = (0.0, None);
         }
         if let Some(last) = meter.last.replace(now) {
@@ -161,10 +163,14 @@ fn meter(
         (pace.frame, *clock) = (Some(smoke::FRAME), before);
     }
 }
+/// A frame that took longer than this has missed its turn: whoever sleeps wakes up a little later now and then.
+fn late(pace: f32) -> f32 {
+    pace * 1.1
+}
 impl Meter {
     /// How long the frame before this one took, in ms, if that is much too long.
     pub fn slow(&self) -> Option<f32> {
-        self.times.get(5..)?.last().copied().filter(|ms| *ms > 16.0)
+        self.times.get(5..)?.last().copied().filter(|ms| *ms > self.pace.map_or(16.0, late))
     }
     /// Ends the measuring, and what came out.
     pub fn stop(&mut self) -> String {
@@ -177,8 +183,11 @@ impl Meter {
         let mean = all.iter().sum::<f32>() / all.len().max(1) as f32;
         let slow = all.iter().filter(|ms| **ms > 16.7).count();
         let (half, most, worst) = (at(0.5), at(0.95), at(1.0));
+        let kept = self.pace.take().map_or(String::new(), |ms| {
+            format!(", {} too late for one every {ms:.2} ms", all.iter().filter(|took| **took > late(ms)).count())
+        });
         format!(
-            "FRAMES {name}: {} frames, mean {mean:.2} ms, median {half:.2}, p95 {most:.2}, p99 {:.2}, worst {worst:.2}; {slow} over 16.7 ms",
+            "FRAMES {name}: {} frames, mean {mean:.2} ms, median {half:.2}, p95 {most:.2}, p99 {:.2}, worst {worst:.2}; {slow} over 16.7 ms{kept}",
             all.len(),
             at(0.99)
         )
@@ -337,6 +346,20 @@ impl Plugin for WatchPlugin {
 mod tests {
     use super::*;
     use crate::collide::{Kind, Obb};
+
+    #[test]
+    fn frames_that_missed_their_turn_are_counted_only_when_there_is_a_pace() {
+        // The first five do not count.
+        let times = [vec![99.0; 5], vec![16.8; 97], vec![19.0; 3]].concat();
+        let mut meter = Meter { name: Some("street".into()), pace: Some(1000.0 / 60.0), times, ..Default::default() };
+        assert_eq!(meter.slow(), Some(19.0));
+        meter.times.push(17.0);
+        assert_eq!(meter.slow(), None, "in time");
+        assert!(meter.stop().ends_with("; 101 over 16.7 ms, 3 too late for one every 16.67 ms"));
+        (meter.name, meter.times) = (Some("free".into()), vec![17.0; 10]);
+        assert_eq!(meter.slow(), Some(17.0));
+        assert!(meter.stop().ends_with("; 5 over 16.7 ms"), "the pace was for the one before");
+    }
 
     #[test]
     fn a_place_near_somebody_high_up_is_on_the_ground_and_not_in_a_car() {

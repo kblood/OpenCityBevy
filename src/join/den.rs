@@ -1,7 +1,7 @@
 //! Missions and hideouts: what a mission asks of a hideout, and what happened there. Each side has its own copy of the messages.
 
 use bevy::prelude::*;
-use oc_combat::wants::HandsFull;
+use oc_combat::{plugin::Combatant, wants::HandsFull};
 use oc_contract::Player;
 use oc_figures::wants as figures;
 use oc_hideouts::wants as hideouts;
@@ -77,6 +77,22 @@ pub fn unarmed(told: Res<missions::Unarmed>, mut fight: ResMut<oc_combat::wants:
     fight.set_if_neq(oc_combat::wants::Unarmed(told.0));
 }
 
+/// A second try of a mission takes no car away that a box of the player lies in.
+pub fn laden(boxes: Res<hideouts::Boxes>, mut told: ResMut<missions::Laden>) {
+    if boxes.is_changed() {
+        told.set_if_neq(missions::Laden(boxes.stowed.iter().map(|b| b.0).collect()));
+    }
+}
+
+/// A second try hands out only the rounds that are missing.
+pub fn armed(me: Query<&Combatant, (With<Player>, Changed<Combatant>)>, mut told: ResMut<missions::Armed>) {
+    let Ok(me) = me.single() else { return };
+    let now = || me.arms.all().iter().map(|c| (c.weapon.id, c.rounds.loaded + c.rounds.spare));
+    if !now().eq(told.0.iter().map(|(id, rounds)| (id.as_str(), *rounds))) {
+        told.0 = now().map(|(id, rounds)| (id.to_string(), rounds)).collect();
+    }
+}
+
 pub fn answer(
     mut reserved: MessageReader<hideouts::Reserved>,
     mut news: MessageReader<hideouts::HideoutNews>,
@@ -105,5 +121,37 @@ pub fn answer(
         let hearts = places.0.iter().map(|p| (p.id.to_string(), p.heart));
         let marks = places.0.iter().flat_map(|p| p.marks.iter().map(|m| (format!("{}/{}", p.id, m.0), m.1)));
         known.0 = hearts.chain(marks).collect();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::ecs::system::RunSystemOnce;
+
+    #[test]
+    fn the_missions_know_which_cars_hold_a_box() {
+        let mut world = World::new();
+        let car = world.spawn_empty().id();
+        world.insert_resource(hideouts::Boxes { carried: None, stowed: vec![(car, "toolbox".into(), 40)] });
+        world.init_resource::<missions::Laden>();
+        world.run_system_once(laden).unwrap();
+        assert_eq!(world.resource::<missions::Laden>().0, [car]);
+    }
+
+    #[test]
+    fn the_missions_know_how_many_rounds_there_are() {
+        let mut world = World::new();
+        world.init_resource::<missions::Armed>();
+        let mut fight = Combatant::default();
+        fight.arms.give(oc_combat::weapons::find("pistol").unwrap(), 36);
+        fight.arms.give(oc_combat::weapons::find("bat").unwrap(), 1);
+        fight.arms.draw(Some("pistol"), 0.0);
+        fight.arms.held_mut().unwrap().rounds.loaded -= 5;
+        world.spawn((Player, fight));
+        world.run_system_once(armed).unwrap();
+        let mut told = world.resource::<missions::Armed>().0.clone();
+        told.sort();
+        assert_eq!(told, [("bat".to_string(), 0), ("pistol".to_string(), 31)]);
     }
 }

@@ -67,7 +67,8 @@ page 3 paused
 click statistics
 page 3 statistics
 shot menus-mouse-06-statistics
-click back
+# Its last row is below the edge of the picture: one would have to turn the wheel first.
+tap escape
 page 3 paused
 click resume
 page 3 none

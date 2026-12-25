@@ -375,6 +375,30 @@ fn a_parked_car_that_was_pushed_into_a_lane_is_fetched_and_one_at_the_kerb_is_no
     assert_eq!(g.units().len(), 1);
 }
 
+/// The player's car pushed one on and on, and nobody on foot came past.
+#[test]
+fn a_driver_who_is_held_up_reports_an_empty_car_that_others_push() {
+    for queue in [false, true] {
+        let mut g = Game::new();
+        let left = g.parked(TRAFFIC, 40.0, -98.0, 1.0);
+        if queue {
+            let half = Vec2::new(0.95, 2.2);
+            let behind = car("mote_hatch", TRAFFIC, Keeper::Civilian, Vec3::new(32.0, 0.0, -98.0), EAST, half, 1.0, Motion::Guided);
+            let behind = g.app.world_mut().spawn(behind).id();
+            let who = g.put(Role::Civilian, 32.0, -98.0);
+            g.app.world_mut().get_mut::<Vehicle>(behind).unwrap().seats[0] = Some(who);
+            g.app.world_mut().entity_mut(who).insert((Owner(TRAFFIC), Seated { car: behind, seat: 0 }));
+        }
+        for _ in 0..3 {
+            g.run(11.0);
+            g.app.world_mut().get_mut::<Body>(left).unwrap().at.x += 1.5;
+        }
+        g.run(15.0);
+        let call = g.app.world().resource::<Rescue>().calls.find(left.to_bits(), Need::Tow).map(|i| i.known);
+        assert_eq!(call, Some(queue));
+    }
+}
+
 /// Who stands at the cable: how far along it, from the crane to the car, and whether they step aside when they are asked.
 #[derive(Clone, Copy)]
 struct Crowd<'a> {
@@ -1622,6 +1646,107 @@ fn the_badly_hurt_in_custody_are_pushed_a_long_way_to_an_ambulance_that_is_stuck
     g.custody(12.0, -93.0, 10.0, true);
     assert!(g.until(90.0, |g| g.cared == [Aid::Begun]), "{:?}", g.units());
     assert!(g.until(30.0, |g| g.cared.len() == 2) && g.cared[1] == Aid::Taken, "{:?}", g.cared);
+}
+
+/// The second medic stood between the ambulance and a parked car and found no way out. Half a minute later the stretcher was at the
+/// patient all by itself, and nobody pushed it. Here a car stands beside their door, in their very place, or right behind the ambulance.
+#[test]
+fn a_stretcher_never_goes_anywhere_without_a_medic() {
+    for (place, side, along, taken) in [("beside", 3.3, 2.0, 25.0), ("around", 2.0, 2.0, 55.0), ("behind", 0.0, -5.65, 30.0)] {
+        let mut g = Game::new();
+        let hurt = g.custody(8.0, -93.0, 10.0, true);
+        from_the_west(&mut g, Need::Medic);
+        g.run(1.0);
+        let cars = jam(&mut g, 24.0);
+        left_there(&mut g, cars);
+        assert!(g.until(60.0, Game::works), "{place}: {:?}", g.units());
+        let world = g.app.world_mut();
+        let mut vans = world.query_filtered::<&mut Body, With<Unit>>();
+        let mut body = vans.single_mut(world).unwrap();
+        body.yaw = EAST;
+        let van = *body;
+        let at = flat(van.at) + crate::right(EAST) * side + crate::ahead(EAST) * along;
+        assert!(flat(van.at).distance(Vec2::new(8.0, -93.0)) > 40.0, "{place}: {van:?}");
+        g.parked(VEHICLES, at.x, at.y, 1.0);
+        let (mut last, mut since) = (None::<Vec2>, None);
+        let gone = g.until(180.0, |g| {
+            let now = g.app.world().resource::<Clock>().seconds;
+            if g.cared.contains(&Aid::Begun) {
+                since.get_or_insert(now);
+            }
+            assert!(!g.there(hurt) || since.is_none_or(|s| now - s < taken), "{place}: {:?} after {taken} s", stretcher(g));
+            let Some((bed, loaded)) = stretcher(g) else { return last.is_some() };
+            let leap = last.map_or(0.0, |p| p.distance(bed));
+            assert!(leap < 2.5, "{place}: {leap} m at once to {bed}");
+            last = Some(bed);
+            let world = g.app.world_mut();
+            let near = world.query_filtered::<&Body, With<Hand>>().iter(world).map(|b| flat(b.at).distance(bed)).fold(9.0, f32::min);
+            assert!(!loaded || near < 3.0, "{place}: nobody at the stretcher at {bed}");
+            false
+        });
+        assert!(gone && g.cared == [Aid::Begun, Aid::Taken], "{place}: {:?}, last at {last:?}", g.cared);
+        let world = g.app.world_mut();
+        assert_eq!(world.query::<&Unit>().single(world).unwrap().carried, 1, "{place}");
+    }
+}
+
+/// It was held a fixed way ahead of the medic, and went through the cars whose corners they walked round. Here cars stand across their
+/// way, where the stretcher would wait beside the patient, and close behind the ambulance.
+#[test]
+fn the_stretcher_goes_round_parked_cars_and_not_through_them() {
+    let ways: [(&[(f32, f32, f32)], bool); 4] = [
+        (&[(-12.0, -94.6, 0.0), (-4.0, -94.0, 0.6)], false),
+        (&[(-10.0, -94.4, 0.0)], false),
+        (&[(-12.0, -94.6, 0.5), (-5.0, -93.6, -0.5), (9.6, -95.0, 0.0)], false),
+        (&[(-10.0, -94.4, 0.0)], true),
+    ];
+    // Empty and with somebody on it: how deep it was in a car at most, and in how many frames it was close to one of ours.
+    let (mut deepest, mut close, mut leaps) = ([[0.0f32; 2]; 4], [0u32; 2], [0.0f32; 4]);
+    for (n, (cars, behind)) in ways.into_iter().enumerate() {
+        let mut g = Game::new();
+        g.custody(8.0, -93.0, 10.0, true);
+        from_the_west(&mut g, Need::Medic);
+        g.run(1.0);
+        let queue = jam(&mut g, 24.0);
+        left_there(&mut g, queue);
+        assert!(g.until(60.0, Game::works), "{n}: {:?}", g.units());
+        let mut parked = vec![];
+        for (x, z, yaw) in cars {
+            let car = g.parked(VEHICLES, *x, *z, 1.0);
+            g.app.world_mut().get_mut::<Body>(car).unwrap().yaw = *yaw;
+            parked.push(car);
+        }
+        if behind {
+            let van = van(&mut g);
+            let at = flat(van.at) - crate::ahead(van.yaw) * 5.65;
+            let car = g.parked(VEHICLES, at.x, at.y, 1.0);
+            g.app.world_mut().get_mut::<Body>(car).unwrap().yaw = van.yaw;
+        }
+        let mut last = None::<Vec2>;
+        let gone = (0..3600).any(|_| {
+            g.run(0.05);
+            let world = g.app.world_mut();
+            let Some((bed, loaded)) = world.query::<(&Body, &Stretcher)>().iter(world).map(|(b, s)| (*b, s.loaded)).next() else {
+                return last.is_some();
+            };
+            let plan = |b: &Body, grow: f32| Plan { at: flat(b.at), yaw: b.yaw, half: Vec2::new(b.half.x + grow, b.half.z + grow) };
+            let deep = |b: &Body, grow: f32| plan(&bed, 0.0).out_of(&plan(b, grow)).length();
+            for body in world.query_filtered::<&Body, With<Vehicle>>().iter(world) {
+                let worst = &mut deepest[n][usize::from(loaded)];
+                *worst = worst.max(deep(body, 0.0));
+            }
+            close[usize::from(loaded)] += u32::from(parked.iter().any(|c| deep(world.get::<Body>(*c).unwrap(), 0.3) > 0.0));
+            leaps[n] = leaps[n].max(last.map_or(0.0, |p| p.distance(flat(bed.at))));
+            last = Some(flat(bed.at));
+            false
+        });
+        assert!(gone && g.cared == [Aid::Begun, Aid::Taken], "{n}: {:?}, last at {last:?}", g.cared);
+    }
+    println!("empty and loaded, metres in a car: {deepest:?}, frames close to one: {close:?}, metres at once: {leaps:?}");
+    assert!(close.iter().all(|c| *c > 20), "it was near none of the cars: {close:?}");
+    assert!(deepest.iter().flatten().all(|d| *d < 0.05), "through a car, empty and loaded: {deepest:?}");
+    // To where it waits beside the patient, and behind the doors.
+    assert!(leaps.iter().all(|l| *l < 2.5), "{leaps:?}");
 }
 
 #[test]
