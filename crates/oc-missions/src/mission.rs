@@ -187,6 +187,9 @@ pub struct Car {
     /// Only there in case the player wants it; no goal asks for it.
     #[serde(default)]
     pub spare: bool,
+    /// The story's own words lend or give it to the player: the prompt says GET IN, as at their own, and not STEAL.
+    #[serde(default)]
+    pub lent: bool,
     /// How many times it is saved from burning out: with four stars a tank is hit within seconds.
     #[serde(default)]
     pub tough: u8,
@@ -528,6 +531,9 @@ impl Mission {
             }
             if c.at.is_none() && !self.people.values().any(|p| p.drives.as_ref() == Some(id)) {
                 return Err(format!("{id} has no place and no driver"));
+            }
+            if c.lent && (c.locked || self.ground(id) != Ground::Car) {
+                return Err(format!("{id} cannot be lent: it is locked, or no car"));
             }
         }
         for (id, p) in &self.people {
