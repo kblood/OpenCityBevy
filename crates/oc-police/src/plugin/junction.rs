@@ -107,6 +107,9 @@ pub fn shuts(p: &Police, me: Entity, duty: Duty, car: &Plan) -> bool {
         let course = p.cases.iter().find(|c| c.who == who).and_then(|c| c.course.as_ref());
         course.is_some_and(|c| c.car == me && matches!(c.stage, Stage::Led | Stage::Loads))
     };
+    if !p.roads.edges.is_empty() {
+        return false;
+    }
     match duty {
         Duty::Case(_) => {}
         Duty::Fetch(who) if !waited_for(who) => {}
