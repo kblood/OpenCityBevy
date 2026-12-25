@@ -18,8 +18,6 @@ nocuffs
 wait 1
 park -560 -295.9 90
 wait 1
-stars 3
-until seen:2 40
 drive 240 -301.7 11 through 12
 chased 48 240 -301.7 9 28
 shot tactics-chase-1-ahead
