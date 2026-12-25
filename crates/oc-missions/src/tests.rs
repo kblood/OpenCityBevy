@@ -479,6 +479,37 @@ fn every_goal_can_be_lost_and_tried_again() {
     }
 }
 
+/// Whoever came in a car of the mission has it again after a retry, also when no goal speaks of it any more: a chase or a goal
+/// with a time limit cannot be won on foot.
+#[test]
+fn the_car_the_player_came_in_is_there_again_after_a_retry() {
+    let mut driven = BTreeSet::new();
+    for (id, mission) in missions() {
+        for way in WAYS {
+            let mut world = World::new(&mission, way);
+            world.play_to(0);
+            while world.run.state == State::Playing {
+                let n = world.run.goal;
+                if let Some(car) = world.run.check.driving.clone().filter(|_| !matches!(mission.goals[n].what, What::Enter { .. })) {
+                    world.s.arrested = true;
+                    assert_eq!(world.failed(1.0).as_deref(), Some(ARRESTED), "{id}, goal {}", n + 1);
+                    world.run.rewind();
+                    assert!(world.run.needs_car(&car), "{id}: goal {} is tried again without {car}", n + 1);
+                    world.s.arrested = false;
+                    let events = world.run.retry(&world.s.clone());
+                    world.hear(&events);
+                    driven.insert((id.clone(), n));
+                }
+                world.play_to(n + 1);
+            }
+            assert_eq!(world.run.state, State::Won, "{id}");
+        }
+    }
+    for (id, n) in [("keys", 3), ("getaway-arithmetic", 9), ("getaway-arithmetic", 10), ("left-luggage", 4)] {
+        assert!(driven.contains(&(id.to_string(), n)), "{id}: nobody drives to goal {}", n + 1);
+    }
+}
+
 /// Whoever attacks a friend takes their time, but the time alone never saves the friend: somebody has to deal with all of them.
 #[test]
 fn nobody_keeps_a_friend_from_harm_by_waiting() {
@@ -649,6 +680,35 @@ fn nobody_must_fight_a_gun_with_bare_hands() {
             assert!(given || !gun, "{id}: goal {} needs a weapon", at + 1);
         }
     }
+}
+
+/// The police take every weapon, also what an earlier goal handed out for this fight: that comes again. A quiet exit stays as it is.
+#[test]
+fn what_was_handed_out_for_a_fight_comes_again_after_an_arrest() {
+    let mut again = BTreeSet::new();
+    for (id, mission) in missions() {
+        for way in WAYS {
+            let mut world = World::new(&mission, way);
+            world.play_to(0);
+            while world.run.state == State::Playing {
+                let n = world.run.goal;
+                let goal = &mission.goals[n];
+                let more = world.run.handed_out();
+                if let What::Eliminate { who: against } | What::Protect { against, .. } = &goal.what {
+                    let gun = |weapon: &str| !["bat", "knife"].contains(&weapon);
+                    let guns = against.iter().any(|w| mission.people[w].weapon.as_deref().is_some_and(gun));
+                    let has_gun = goal.gives.iter().chain(&more).any(|(weapon, rounds)| gun(weapon) && *rounds > 0);
+                    assert!(has_gun || !guns, "{id}: bare hands in goal {}", n + 1);
+                }
+                if !more.is_empty() {
+                    again.insert((id.clone(), n + 1));
+                }
+                world.play_to(n + 1);
+            }
+        }
+    }
+    let known = [("dead-air", 5), ("dead-air", 6), ("quay-credit-job", 7), ("standing-guard", 3)];
+    assert_eq!(again, known.map(|(id, n)| (id.to_string(), n)).into());
 }
 
 /// They have stopped at the end, and the player is still a queue behind: that is late, not lost.

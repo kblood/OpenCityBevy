@@ -46,6 +46,8 @@ pub struct Story {
     trail: Vec<Vec2>,
     /// When the next of those who go for a friend of the player strikes.
     blow_at: f64,
+    /// The police have taken what the player had, and nothing was handed out since.
+    disarmed: bool,
 }
 /// How far apart the points of the trail are, and how many are kept.
 const CRUMB: f32 = 1.5;
@@ -74,6 +76,7 @@ pub fn think(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
         rings(desk, st, hero);
         return;
     };
+    story.disarmed |= desk.heard.setback == Some(true);
     if story.retry.is_some() {
         if retry(&mut story, desk, st, hero) {
             desk.story = Some(story);
@@ -221,7 +224,8 @@ pub fn begin(desk: &mut Desk, st: &mut Stage, mission: Mission) {
     st.film(&run.mission, "start");
     let mut den = Den::default();
     den.ask(&run, st);
-    desk.story = Some(Story { run, failed_at: 0.0, retry: None, talks: None, warned: false, den, trail: Vec::new(), blow_at: 0.0 });
+    desk.story =
+        Some(Story { run, failed_at: 0.0, retry: None, talks: None, warned: false, den, trail: Vec::new(), blow_at: 0.0, disarmed: false });
 }
 
 fn won(story: &mut Story, desk: &mut Desk, st: &mut Stage) {
@@ -374,7 +378,9 @@ fn enter(run: &Run, desk: &mut Desk, st: &mut Stage, hero: &Hero, check: Option<
         }
         let kept = check.and_then(|c| c.cars.get(id)).copied();
         let driver = m.people.values().find(|p| p.drives.as_ref() == Some(id));
-        let (at, yaw) = if let Some(kept) = kept.filter(|_| driver.is_none()) {
+        // Who has yet to drive off does so from the start; who was caught earlier is still where that was.
+        let came_before = car.from < run.goal && !missed(car.from);
+        let (at, yaw) = if let Some(kept) = kept.filter(|_| driver.is_none() || came_before) {
             kept
         } else if let Some(at) = car.at.as_ref().and_then(|p| p.at(map)) {
             (troupe.make_room(map, at, car.yaw, st), car.yaw)
@@ -567,8 +573,13 @@ fn happen(story: &mut Story, desk: &mut Desk, st: &mut Stage, hero: &Hero, event
             if story.run.now().guards.is_some() {
                 story.den.tell(&story.run, st);
             }
-            for (weapon, rounds) in &story.run.now().gives {
-                st.arm.write(GiveWeapon { who: hero.id, weapon: weapon.clone(), rounds: *rounds });
+            let mut gives = story.run.now().gives.clone();
+            if story.disarmed {
+                gives.extend(story.run.handed_out());
+            }
+            story.disarmed &= gives.is_empty();
+            for (weapon, rounds) in gives {
+                st.arm.write(GiveWeapon { who: hero.id, weapon, rounds });
             }
         }
         Event::Say(who, text) => {

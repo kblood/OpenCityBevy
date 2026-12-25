@@ -98,6 +98,8 @@ pub struct Check {
     pub height: f32,
     pub yaw: f32,
     pub driving: Option<String>,
+    /// The mission's car that was driven last, in it or not.
+    pub drove: Option<String>,
     pub cars: BTreeMap<String, (Vec2, f32)>,
     /// The living.
     pub people: BTreeMap<String, Vec2>,
@@ -148,6 +150,8 @@ pub struct Run {
     met: BTreeSet<String>,
     fallen: BTreeSet<String>,
     taken: Vec<bool>,
+    /// The mission's car that the player drove last.
+    drove: Option<String>,
 }
 
 /// The most letters of a line that the smallest picture shows.
@@ -245,6 +249,7 @@ impl Run {
             met: BTreeSet::new(),
             fallen: BTreeSet::new(),
             taken: Vec::new(),
+            drove: None,
         })
     }
 
@@ -347,8 +352,12 @@ impl Run {
             .iter()
             .any(|(who, p)| (p.wheels(self.goal).any(|c| c == id) || p.aboard().is_some_and(|c| c == id)) && self.needs_person(who));
         let spare = self.mission.cars.get(id).is_some_and(|c| c.spare) && self.goal < self.mission.goals.len();
+        // What the player came in stays, named or not, until another is to be got into: the next goal may be too far to walk.
+        let goals = &self.mission.goals;
+        let came_in = self.drove.as_deref() == Some(id) && goals.get(self.goal).is_some_and(|g| !matches!(g.what, What::Enter { .. }));
         rider
             || spare
+            || came_in
             || self.ahead().any(|g| {
                 g.shape.as_ref().is_some_and(|(car, _)| car == id)
                     || match &g.what {
@@ -405,6 +414,9 @@ impl Run {
             self.begin(s, false, &mut out);
         }
         self.warning = None;
+        if s.driving.is_some() {
+            self.drove.clone_from(&s.driving);
+        }
         self.heat_seen |= s.stars > 0;
         for (id, person) in &s.people {
             self.met.insert(id.clone());
@@ -465,6 +477,7 @@ impl Run {
     /// Back to the goal where the retry starts. Before its people and cars are asked for.
     pub fn rewind(&mut self) {
         self.goal = self.check.goal;
+        self.drove.clone_from(&self.check.drove);
     }
 
     fn begin(&mut self, s: &Sight, again: bool, out: &mut Vec<Event>) {
@@ -518,8 +531,8 @@ impl Run {
         let behind = s.at - forward(s.yaw) * if s.driving.is_some() { 3.5 } else { 1.0 };
         let place = |id: &String, at: Vec2| if brought.contains(id) && at.distance(s.at) > LOSE_LEAST { behind } else { at };
         let people = s.people.iter().filter(|(_, p)| !p.dead).map(|(id, p)| (id.clone(), place(id, p.at))).collect();
-        let (driving, tags) = (s.driving.clone(), self.tags.clone());
-        self.check = Check { goal: self.goal, at: s.at, height: s.height, yaw: s.yaw, driving, cars, people, tags };
+        let (driving, drove, tags) = (s.driving.clone(), s.driving.clone().or(self.drove.clone()), self.tags.clone());
+        self.check = Check { goal: self.goal, at: s.at, height: s.height, yaw: s.yaw, driving, drove, cars, people, tags };
     }
 
     /// Nobody drives a long way twice.
@@ -534,6 +547,15 @@ impl Run {
         if calm && sound && s.driving.as_ref() == Some(car) && self.check.goal == self.goal && s.at.distance(self.check.at) > ROLLS {
             self.keep(s);
         }
+    }
+
+    /// What earlier goals handed out for the fight that begins now, when it brings nothing itself. An arrest takes it away.
+    pub fn handed_out(&self) -> Vec<(String, u32)> {
+        let now = self.now();
+        if !now.gives.is_empty() || !matches!(now.what, What::Eliminate { .. } | What::Protect { .. }) {
+            return Vec::new();
+        }
+        self.mission.goals[..self.goal].iter().filter(|g| g.fits(&self.tags)).flat_map(|g| g.gives.iter().cloned()).collect()
     }
 
     /// What the guards of the hideout were told last.
