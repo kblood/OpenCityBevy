@@ -36,6 +36,18 @@ const ANGRY_SECONDS: f64 = 4.5;
 /// How long a car in a lane waits for a driver who does not get in.
 const ALONE: f32 = 8.0;
 const MAX_LEFT: usize = 6;
+/// An empty car stands in a lane when it is this near to the middle of one.
+const IN_LANE: f32 = 1.6;
+/// Seconds until an empty car goes when nobody looks: one in a lane, and any other.
+const GOES: (f64, f64) = (6.0, 15.0);
+/// A driver who ran comes back once it has been quiet for so long, and never after so long.
+const QUIET: f64 = 8.0;
+const STAYS_AWAY: f64 = 45.0;
+/// Nobody comes back to a car with the player on foot this near to it.
+const DARES: f32 = 12.0;
+/// How often a driver comes back to a car, and how often one looks for the way back to a lane.
+const RETURNS: u8 = 2;
+const TRIES: u8 = 2;
 /// So many lines about standing cars are kept.
 const TELLS: usize = 60;
 /// Hands stay up this long at most, however near the player stays.
@@ -120,6 +132,8 @@ enum State {
     GetsIn { since: f64 },
     /// Drives back to its lane.
     Back(Pilot),
+    /// The driver has run from it, round its nose (1) or its tail (-1), and comes back when nothing has frightened them since `calm`.
+    Fled { since: f64, calm: f64, end: f32 },
     /// Nobody will drive it again.
     Left { since: f64 },
     /// Between a lane and a bay, on its [`Trip`].
@@ -149,6 +163,9 @@ struct Auto {
     look_at: f64,
     /// Something frightened the driver beside the car, or while the car was stuck.
     runs: bool,
+    /// How often its driver has run from it, and how often it has found no way back to a lane.
+    fled: u8,
+    lost: u8,
     horn_until: f64,
     y: f32,
     /// Whoever drives it has stolen it.
@@ -290,6 +307,29 @@ impl Traffic {
             _ => "has its driver beside it".into(),
         }
     }
+}
+
+/// Says in the log that a car is left empty in a lane, by whom and why.
+fn tell_empty(street: &Street, now: f64, model: &str, at: Vec2, who: &str, why: &str) {
+    if let Some((lane, ..)) = street.graph.nearest(at, None, IN_LANE) {
+        info!("{now:.1} a {model} is left empty at {at:.0} in {}: {who} {why}", street.graph.edges[lane].id);
+    }
+}
+/// Where to walk from `at` to get to `to` on the right of a car without going through it: round its nose (`end` 1) or its tail (-1).
+fn round_it(car: &Body, at: Vec2, to: Vec2, end: f32) -> Vec2 {
+    let (middle, forward) = (flat(car.at), ahead(car.yaw));
+    let side = right_of(forward);
+    let (x, z) = ((at - middle).dot(side), (at - middle).dot(forward) * end);
+    let (wide, long) = (car.half.x + 0.5, car.half.z + 0.5);
+    let corner = |x: f32| middle + side * x + forward * end * (long + 0.3);
+    let next = if x > wide - 0.1 {
+        to
+    } else if z < long {
+        corner(x.min(-wide))
+    } else {
+        corner(wide + 0.3)
+    };
+    (next - at).normalize_or_zero()
 }
 
 fn flat(v: Vec3) -> Vec2 {
@@ -633,7 +673,13 @@ fn think(
             out.get_in.write(GetIn { who: d, car: a.car, seat: 0, force: false });
         }
 
-        let mut leave = robbed_of || gives_up && speed.abs() < 0.5;
+        // Why the driver leaves the car, and whether only for as long as they are afraid.
+        let (mut leave, mut afraid) = (None, false);
+        if robbed_of {
+            leave = Some("is not at the wheel any more");
+        } else if gives_up && speed.abs() < 0.5 {
+            leave = Some("gives up");
+        }
         let waits = matches!(a.state, State::Lane(_) | State::Lot) && a.driver.is_some() && !seated && a.thief.is_none();
         a.alone = if waits { a.alone + dt } else { 0.0 };
         match &mut a.state {
@@ -642,7 +688,13 @@ fn think(
                 if a.alone > 0.0 {
                     // It waits for its driver, but not for ever: one who cannot get in walks away.
                     street.halt(id, 2.0 * dt);
-                    leave = a.alone > ALONE && vehicle.seats[0].is_none();
+                    if a.alone > ALONE && vehicle.seats[0].is_none() {
+                        leave = Some("could not get in");
+                    }
+                }
+                if a.driver.is_none() && vehicle.seats[0].is_none() {
+                    // Whoever took the driver along has left the car to nobody.
+                    leave = Some("was taken away");
                 }
                 blinker = street.car(id).map_or(0, |c| c.blinker);
                 if limp {
@@ -665,7 +717,9 @@ fn think(
                         }
                         Fright::BailOut => {
                             street.halt(id, 3.0);
-                            leave |= speed.abs() < 0.5 && now - since > 0.25;
+                            if speed.abs() < 0.5 && now - since > 0.25 {
+                                (leave, afraid) = (Some("is afraid"), true);
+                            }
                         }
                         Fright::FloorIt => a.fright = None,
                     }
@@ -680,7 +734,9 @@ fn think(
                     }
                 } else if a.runs {
                     a.runs = false;
-                    leave |= a.driver.is_none();
+                    if a.driver.is_none() {
+                        leave = Some("is dead");
+                    }
                 } else if let Some(danger) = flees {
                     street.flee(id, danger, 5.0, 5.0);
                 } else if a.thief.is_none()
@@ -702,7 +758,7 @@ fn think(
                         }
                     }
                 }
-                if !leave
+                if leave.is_none()
                     && matches!(a.state, State::Lane(_))
                     && let Some(parks) = &mut a.parks
                     && let Some(place) = lots.get(parks.place)
@@ -723,12 +779,10 @@ fn think(
                         }
                     }
                 }
-                if leave {
-                    street.take(id);
-                    *motion = Motion::Free;
+                if vehicle.on_fire {
+                    leave = Some("flees the fire");
                 }
-                leave |= vehicle.on_fire;
-                if vehicle.on_fire && street.take(id).is_some() {
+                if leave.is_some() && street.take(id).is_some() {
                     *motion = Motion::Free;
                 }
             }
@@ -747,8 +801,14 @@ fn think(
                 if !limp && rest.step(dt, body.velocity.length()) {
                     let after = after_crash(dice.unit(), a.hit.0, a.hit.1);
                     a.hit = (0.0, false);
-                    if a.wear.wreck() || vehicle.shape < 0.25 || vehicle.on_fire || !seated || after == AfterCrash::RunAway {
-                        leave = true;
+                    if a.driver.is_none() {
+                        leave = Some("is dead or gone");
+                    } else if a.wear.wreck() || vehicle.shape < 0.25 || vehicle.on_fire {
+                        leave = Some("has a wreck after a crash");
+                    } else if !seated {
+                        leave = Some("fell out in a crash");
+                    } else if after == AfterCrash::RunAway {
+                        (leave, afraid) = (Some("runs after a crash"), true);
                     } else if after == AfterCrash::Angry && out_now < OUT && to_player < 30.0 && a.thief.is_none() {
                         // Whether the player is on foot or at the wheel.
                         out_now += 1;
@@ -799,7 +859,7 @@ fn think(
                     }
                 }
                 if a.runs {
-                    leave = true;
+                    (leave, afraid) = (Some("stood beside it and got frightened"), true);
                 } else if now >= until || to_player > far {
                     act(&mut people, a.driver, Act::Move);
                     a.state = State::GetsIn { since: now };
@@ -808,9 +868,13 @@ fn think(
             State::GetsIn { since } => {
                 blinker = 2;
                 if seated {
+                    // It was nobody's as long as the driver was away.
+                    vehicle.keeper = Keeper::Civilian;
                     a.state = State::Back(Pilot::default());
-                } else if a.runs || now - *since > 12.0 {
-                    leave = true;
+                } else if a.runs {
+                    (leave, afraid) = (Some("stood beside it and got frightened"), true);
+                } else if now - *since > 12.0 {
+                    leave = Some("could not get back in");
                 }
             }
             State::Back(pilot) => {
@@ -834,9 +898,17 @@ fn think(
                 // In its lane with something right before it, it waits and passes like everybody else there. With the pedals alone
                 // it would never roll, and its driver would leave a sound car in the lane.
                 let waits = !limp && a.thief.is_none() && speed.abs() < 0.3 && pilot.waits();
-                if !seated || vehicle.on_fire || pilot.time > 30.0 {
-                    leave = true;
-                } else if (speed > 0.5 || waits)
+                let late = pilot.time > 30.0;
+                if late {
+                    a.lost += 1;
+                }
+                if !seated {
+                    leave = Some("is not at the wheel any more");
+                } else if vehicle.on_fire {
+                    leave = Some("flees the fire");
+                } else if late && (a.thief.is_some() || a.lost > TRIES) {
+                    leave = Some("found no way back to a lane");
+                } else if (speed > 0.5 || waits || late)
                     && let Some(id) = street.put(a.model, at, forward, speed.max(0.0))
                 {
                     *motion = Motion::Guided;
@@ -845,8 +917,13 @@ fn think(
                         g.look_again();
                     }
                     a.state = State::Lane(id);
-                } else if *motion == Motion::Still {
-                    *motion = Motion::Free;
+                } else {
+                    if late {
+                        *pilot = Pilot::hasty();
+                    }
+                    if *motion == Motion::Still {
+                        *motion = Motion::Free;
+                    }
                 }
             }
             State::Stands { .. } => {}
@@ -856,7 +933,11 @@ fn think(
                     a.state = State::Loose(Rest::default());
                     continue;
                 };
-                leave |= vehicle.on_fire || a.alone > ALONE && vehicle.seats[0].is_none();
+                if vehicle.on_fire {
+                    leave = Some("flees the fire");
+                } else if a.alone > ALONE && vehicle.seats[0].is_none() {
+                    leave = Some("could not get in");
+                }
                 let (at, _) = trip.pose();
                 let near = |p: Vec2| p.distance_squared(at) < 196.0;
                 let plan = |at: Vec2, forward: Vec2, half: Vec2| (at, right_of(forward), forward, half);
@@ -874,14 +955,15 @@ fn think(
                 }
                 let ((at, forward), on_road, speed) = (trip.pose(), trip.on_road(), trip.speed);
                 let scared = std::mem::take(&mut a.runs);
-                if leave {
+                if leave.is_some() {
                     *motion = Motion::Free;
                 } else if scared || step == Step::Stuck {
                     *motion = Motion::Free;
                     // In the street it does not stay; on the car park its driver gets out and walks.
-                    leave = !on_road;
                     if on_road {
                         a.state = State::Back(if scared { Pilot::hasty() } else { Pilot::default() });
+                    } else {
+                        leave = Some("walks from the car park");
                     }
                 } else if step == Step::Parked {
                     info!("{now:.1} a car has parked at {at:.0}");
@@ -901,8 +983,45 @@ fn think(
                         }
                     };
                 }
-                if leave || !matches!(a.state, State::Lot) {
+                if leave.is_some() || !matches!(a.state, State::Lot) {
                     a.trip = None;
+                }
+            }
+            State::Fled { since, calm, end } => {
+                blinker = 2;
+                if std::mem::take(&mut a.runs) || *on_foot && to_player < DARES {
+                    *calm = now;
+                }
+                let walks = a.driver.and_then(|d| people.get_mut(d).ok()).and_then(|p| Some((flat(p.0.at), p.0.at.y, p.2?)));
+                if a.driver.is_none() {
+                    leave = Some("is dead or gone");
+                } else if now - *since > STAYS_AWAY {
+                    leave = Some("does not dare to come back");
+                } else if vehicle.on_fire {
+                    leave = Some("flees the fire");
+                } else if seated {
+                    // Did not get out after all.
+                    if now - *calm > QUIET {
+                        a.state = State::GetsIn { since: now };
+                    }
+                } else if let Some((at, y, mut walk)) = walks {
+                    let side = right_of(ahead(body.yaw));
+                    let off = (at - flat(body.at)).dot(side) - body.half.x;
+                    let (to, speed) = if now - *calm > QUIET {
+                        // Either door will do.
+                        (flat(body.at) + side * (body.half.x + 0.7), 2.2)
+                    } else if off > 8.0 || off > 1.0 && y > 0.1 {
+                        // Far enough, or on the pavement.
+                        (at, 0.0)
+                    } else {
+                        (flat(body.at) + side * 12.0 + ahead(body.yaw) * *end * 4.0, 3.6)
+                    };
+                    let there = speed > 0.0 && at.distance(to) < 0.8;
+                    let way = if speed > 0.0 && !there { round_it(body, at, to, *end) } else { Vec2::ZERO };
+                    *walk = Walk { way, speed: if there { 0.0 } else { speed }, ..Walk::default() };
+                    if there {
+                        a.state = State::GetsIn { since: now };
+                    }
                 }
             }
             State::Left { since } => {
@@ -915,6 +1034,7 @@ fn think(
                 if vehicle.keeper == Keeper::Civilian {
                     // Whoever took it is gone again, and its own driver does not come back.
                     vehicle.keeper = Keeper::Nobody;
+                    tell_empty(street, now, &vehicle.model, flat(body.at), "whoever took it from its driver", "is gone again");
                 }
                 if vehicle.keeper == Keeper::Player {
                     // The player's own by now: after a jump out it rolls on, and core stops it.
@@ -922,7 +1042,22 @@ fn think(
                 }
             }
         }
-        if leave {
+        if let Some(why) = leave {
+            let who = if a.thief.is_some() { "a thief" } else { "its driver" };
+            tell_empty(street, now, &vehicle.model, flat(body.at), who, why);
+            let sound = !a.wear.wreck() && vehicle.shape >= 0.25 && !vehicle.on_fire;
+            if afraid && sound && a.thief.is_none() && a.driver.is_some() && a.fled < RETURNS {
+                // It is anybody's until they are back at the wheel.
+                act(&mut people, a.driver, Act::Move);
+                if let Some(who) = a.driver.filter(|_| seated) {
+                    out.get_out.write(GetOut { who, dive: false });
+                }
+                let behind = player.is_none_or(|p| (flat(p) - flat(body.at)).dot(ahead(body.yaw)) < 0.0);
+                (a.fright, a.runs, a.fled) = (None, false, a.fled + 1);
+                a.state = State::Fled { since: now, calm: now, end: if behind { 1.0 } else { -1.0 } };
+                vehicle.keeper = Keeper::Nobody;
+                continue;
+            }
             if a.thief.take().is_some_and(|g| g.stopped_by_player()) {
                 saved.push((body.at, vehicle.shape));
             }
@@ -1112,7 +1247,13 @@ fn fill(
     let mut spare = t.autos.iter().filter(left).count().saturating_sub(MAX_LEFT);
     let mut towed = vec![];
     for a in &t.autos {
-        let (State::Left { since }, Ok((body, vehicle))) = (a.state, bodies.get(a.car)) else { continue };
+        let Ok((body, vehicle)) = bodies.get(a.car) else { continue };
+        let since = match a.state {
+            State::Left { since } => since,
+            // Its driver has looked for a way back to a lane for long.
+            State::Back(_) if a.lost > 0 && a.thief.is_none() && vehicle.seats[1..].iter().all(Option::is_none) => f64::NEG_INFINITY,
+            _ => continue,
+        };
         let (stood, at) = (clock.seconds - since, flat(body.at));
         let far = at.distance(near);
         if vehicle.keeper == Keeper::Player {
@@ -1122,7 +1263,10 @@ fn fill(
             }
             continue;
         }
-        if (stood > 15.0 && (far > 90.0 || (far > 30.0 && hidden(at)))) || (spare > 0 && stood > 1.0 && far > 60.0) {
+        // One in a lane is in the way of others.
+        let in_lane = vehicle.seats[0].is_none() && t.street.graph.nearest(at, None, IN_LANE).is_some();
+        let long = if in_lane { GOES.0 } else { GOES.1 };
+        if (stood > long && (far > 90.0 || (far > 30.0 && hidden(at)))) || (spare > 0 && stood > 1.0 && far > 60.0) {
             spare = spare.saturating_sub(1);
             towed.push((a.car, vehicle.seats[0]));
         }
@@ -1243,6 +1387,8 @@ fn auto(car: Entity, driver: Option<Entity>, model: usize, state: State) -> Auto
         robbed: 0.0,
         look_at: 0.0,
         runs: false,
+        fled: 0,
+        lost: 0,
         horn_until: 0.0,
         y: 0.0,
         thief: None,
@@ -1414,8 +1560,11 @@ fn hear(
         let on_foot = alarm.by.is_none_or(|by| seated.get(by).is_err()) && alarm.kind != AlarmKind::Blast;
         for i in 0..t.autos.len() {
             let State::Lane(id) = t.autos[i].state else {
-                // A driver beside the car does not wait for the next shot.
-                let out = matches!(t.autos[i].state, State::Angry { .. } | State::Looks { .. } | State::GetsIn { .. } | State::Lot);
+                // A driver beside the car does not wait for the next shot, and one who ran stays away.
+                let out = matches!(
+                    t.autos[i].state,
+                    State::Angry { .. } | State::Looks { .. } | State::GetsIn { .. } | State::Fled { .. } | State::Lot
+                );
                 if out && alarm.kind != AlarmKind::WeaponDrawn {
                     let at = vehicles.get(t.autos[i].car).map(|v| flat(v.1.at));
                     t.autos[i].runs |= at.is_ok_and(|at| at.distance(from) < RUNS);
@@ -2010,10 +2159,82 @@ mod tests {
         app.world_mut().entity_mut(cars[1].3.seats[0].unwrap()).remove::<Seated>();
         app.world_mut().write_message(Alarm { at: cars[1].1.at + Vec3::X * 30.0, kind: AlarmKind::Gunshot, by: None, reach: 80.0 });
         run(&mut app, 0.2);
-        let t = app.world().resource::<Traffic>();
-        for car in [dead, looks] {
-            let a = t.autos.iter().find(|a| a.car == car).unwrap();
-            assert!(matches!(a.state, State::Left { .. }) && a.driver.is_none(), "{:?}", a.state);
+        let [dead, looks] = [dead, looks].map(|car| find(&app, car));
+        assert!(matches!(dead.state, State::Left { .. }) && dead.driver.is_none(), "{:?}", dead.state);
+        assert!(matches!(looks.state, State::Fled { .. }) && looks.driver.is_some(), "{:?}", looks.state);
+    }
+
+    /// People go where they want to.
+    fn walks(clock: Res<Clock>, mut people: Query<(&Walk, &mut Body), Without<Seated>>) {
+        for (walk, mut body) in &mut people {
+            body.at += Vec3::new(walk.way.x, 0.0, walk.way.y) * walk.speed * clock.dt;
+        }
+    }
+
+    #[test]
+    fn a_driver_who_ran_comes_back_when_it_is_quiet_but_not_to_somebody_who_waits_there() {
+        for waits in [false, true] {
+            let mut app = game();
+            app.add_systems(Update, gets_out.in_set(Phase::Contact)).add_systems(Update, walks.in_set(Phase::Move));
+            run(&mut app, 6.0);
+            let me = app.world_mut().query_filtered::<Entity, With<Player>>().single(app.world()).unwrap();
+            let mut t = app.world_mut().resource_mut::<Traffic>();
+            let t = &mut *t;
+            // Well away from both ends of a street.
+            let goes = |a: &&mut Auto| {
+                let State::Lane(id) = a.state else { return false };
+                let near = |at: Vec2| at.distance(Vec2::splat(30.0)) < 110.0;
+                let fits = |c: &crate::street::Car| (20.0..70.0).contains(&c.s) && near(c.at) && t.street.graph.edges[c.edge].lane;
+                !fleet::cycle(a.model) && t.street.car(id).is_some_and(fits)
+            };
+            let a = t.autos.iter_mut().find(goes).expect("a car in a lane");
+            a.fright = Some((Fright::BailOut, 0.0));
+            let (car, driver) = (a.car, a.driver.unwrap());
+            let fled = (0..40).any(|_| {
+                run(&mut app, 0.25);
+                matches!(find(&app, car).state, State::Fled { .. })
+            });
+            assert!(fled, "{:?}", find(&app, car));
+            run(&mut app, 0.1);
+            // Core puts them beside their door.
+            let body = *app.world().get::<Body>(car).unwrap();
+            let side = right_of(ahead(body.yaw));
+            let door = flat(body.at) - side * (body.half.x + 0.6);
+            app.world_mut().get_mut::<Body>(driver).unwrap().at = Vec3::new(door.x, 0.0, door.y);
+            if waits {
+                app.world_mut().get_mut::<Body>(me).unwrap().at = body.at + Vec3::new(3.0, 0.16, 3.0);
+            }
+            let (mut far, mut back) = (0.0f32, false);
+            for _ in 0..(38 * 4) {
+                run(&mut app, 0.25);
+                back |= app.world().get::<Seated>(driver).is_some();
+                if back {
+                    break;
+                }
+                let off = flat(app.world().get::<Body>(driver).unwrap().at) - flat(body.at);
+                let (x, z) = (off.dot(side), off.dot(ahead(body.yaw)));
+                assert!(x.abs() > body.half.x || z.abs() > body.half.z, "through the car: {x}, {z}");
+                far = far.max(x);
+            }
+            assert!(back != waits && far > 6.0, "{waits}: {far} m, {:?}", find(&app, car));
+            if waits {
+                run(&mut app, 10.0);
+            } else {
+                // The pedals move nothing here: a car that stands in its lane is in the traffic again after a while all the same.
+                let on = (0..140).any(|_| {
+                    run(&mut app, 0.25);
+                    matches!(find(&app, car).state, State::Lane(_))
+                });
+                assert!(on, "{:?}", find(&app, car));
+            }
+            let a = find(&app, car);
+            let keeper = app.world().get::<Vehicle>(car).unwrap().keeper;
+            if waits {
+                assert!(matches!(a.state, State::Left { .. }) && keeper == Keeper::Nobody, "{a:?}");
+                assert_eq!(app.world().get::<Owner>(driver).unwrap().0, PEOPLE);
+            } else {
+                assert!(keeper == Keeper::Civilian && a.driver == Some(driver), "{a:?}");
+            }
         }
     }
 

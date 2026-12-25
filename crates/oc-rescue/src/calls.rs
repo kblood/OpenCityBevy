@@ -121,6 +121,10 @@ impl Calls {
     pub fn radioed(&mut self, what: u64, need: Need) {
         self.list.iter_mut().filter(|i| i.what == what && i.need == need).for_each(|i| (i.known, i.urgent, i.call) = (true, true, None));
     }
+    /// Those who cannot get past it have reported it.
+    pub fn reported(&mut self, what: u64, need: Need) {
+        self.list.iter_mut().filter(|i| i.what == what && i.need == need).for_each(|i| (i.known, i.call) = (true, None));
+    }
     /// Nobody has to come any more, and nobody who is on the way.
     pub fn forget(&mut self, what: u64, need: Need) {
         self.list.retain(|i| i.what != what || i.need != need);
