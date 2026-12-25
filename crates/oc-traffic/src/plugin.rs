@@ -585,7 +585,7 @@ fn think(
         }
     }
     if (40.0..175.0).contains(&now) && (now * 2.0).floor() != ((now - f64::from(dt)) * 2.0).floor() {
-        for line in t.street.look(glam::vec2(302.0, 251.0), 38.0) {
+        for line in t.street.look(glam::vec2(330.0, 253.0), 75.0) {
             info!("{now:.1} {line}");
         }
     }
