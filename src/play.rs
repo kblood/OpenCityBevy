@@ -3098,10 +3098,11 @@ fn act(
                         play.pending.fetch_add(1, Ordering::SeqCst);
                         let (path, pending) = (play.dir.join(format!("{}.png", word(1))), play.pending.clone());
                         commands.spawn(Screenshot::image(image)).observe(move |shot: On<ScreenshotCaptured>| {
-                            if let Err(e) = smoke::save(&shot.image, &path) {
-                                println!("play: {e}");
-                            }
-                            pending.fetch_sub(1, Ordering::SeqCst);
+                            smoke::save_apart(&shot.image, path.clone(), pending.clone(), |written| {
+                                if let Err(e) = written {
+                                    println!("play: {e}");
+                                }
+                            });
                         });
                     }
                     done = Some(true);
