@@ -213,7 +213,7 @@ impl Timetable {
         }
     }
 
-    /// What every system took in the frame that `began` then: its crate, its number there and the milliseconds. Nothing when no frame
+    /// What every system took in the frame that `began` then: its name or its crate, its number there and the milliseconds. Nothing when no frame
     /// was closed since, for then it would be more than that frame's.
     pub fn longest(&self, began: Instant) -> Vec<(&str, usize, f32)> {
         if self.since.is_none_or(|s| s < began) {
@@ -222,7 +222,10 @@ impl Timetable {
         let mut all = Vec::new();
         for row in &self.rows {
             let each = row.each.iter().enumerate();
-            all.extend(each.map(|(i, each)| (row.name.as_str(), i + 1, each.now.load(Relaxed) as f32 / 1e6)));
+            all.extend(each.map(|(i, each)| {
+                let name = if each.name.is_empty() { &row.name } else { &each.name };
+                (name.as_str(), i + 1, each.now.load(Relaxed) as f32 / 1e6)
+            }));
         }
         all
     }

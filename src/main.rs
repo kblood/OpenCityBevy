@@ -71,7 +71,7 @@ fn main() -> ExitCode {
         start::add_bare(&mut app, &assets, number("--threads", 3.0).clamp(1.0, 64.0) as usize);
     } else if offscreen {
         app.add_plugins((
-            start::plugins(&assets)
+            start::with_card_memory(start::plugins(&assets), value("--card-memory").map(String::as_str))
                 .set(WindowPlugin { primary_window: None, exit_condition: ExitCondition::DontExit, ..default() })
                 .disable::<WinitPlugin>(),
             ScheduleRunnerPlugin::run_loop(Duration::ZERO),
