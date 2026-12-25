@@ -12,7 +12,8 @@ use bevy::{
 };
 use oc_hud::wants::SettingsFile;
 use opencity_bevy::{
-    bot, face, farewell, faults, game, headless, lights, limit, long, moving, play, smoke, stage, start, threads, timetable, window_check,
+    bot, copies, face, farewell, faults, game, headless, lights, limit, long, moving, play, smoke, stage, start, threads, timetable,
+    window_check,
 };
 use std::{path::PathBuf, process::ExitCode, time::Duration};
 
@@ -24,6 +25,7 @@ fn main() -> ExitCode {
     }
     let args: Vec<String> = oc_platform::env::args().skip(1).collect();
     let value = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1));
+    copies::settle(value("--copies").map(String::as_str));
     let flag = |name: &str| args.iter().any(|a| a == name);
     let number = |name: &str, otherwise: f32| value(name).and_then(|s| s.parse().ok()).unwrap_or(otherwise);
     let script = value("--play").map(PathBuf::from);

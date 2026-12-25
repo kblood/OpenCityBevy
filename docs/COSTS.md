@@ -265,9 +265,29 @@ A laptop with Linux gains less: the work of all threads for a frame went from 21
 army, one run each. Its frames did not get measurably shorter, because there the graphics card is what they wait for.
 `--light-lists bevy` and `--moving-shapes bevy` take the repairs back, to compare.
 
-**The short stops on Windows are still there.** Now and then a frame takes 50 to 80 ms, or 180, often a few in a row, with the repairs and
-without. Without them the time was in the list of lights, with them it is in whatever else writes much: `moving::send`, or the
-picture of the HUD, which goes to the card as a whole. In those frames about 5 MB a second get through, whatever is written. Why is not known yet.
+**The short stops.** With those two repairs a frame still took 50 to 80 ms now and then, or 180, often a few in a row: the time was in
+whatever sent more than some kilobytes at once, the moving shapes or the picture of the HUD. In those frames 5 MB a second got through, and
+the processor was at work all the while.
+
+The first suspicion was the memory. A program writes for the card through a window of 256 MB, and `--card-memory 512-512` asks for blocks too
+large for it, so that the driver has to take ordinary memory (an experiment only: it breaks Vulkan's rules). Three plays each, in turn
+(67629de5), average / 99 of 100 / worst in ms, while the PC had other work too:
+
+| | quiet | army | stops with a name |
+|---|--:|--:|---|
+| the window | 5.58 / 10.73 / 48, 5.23 / 10.76 / 54, 6.91 / 21.60 / 45 | 6.98 / 13.56 / 186, 7.41 / 17.67 / 189, 5.82 / 12.69 / 184 | 5 of shapes, 47 to 72; 7 of the HUD, 178 to 181 |
+| ordinary memory | 5.35 / 9.10 / 15, 6.25 / 9.28 / 25, 5.06 / 7.09 / 28 | 5.71 / 10.15 / 30, 5.83 / 11.61 / 87, 5.49 / 9.04 / 86 | 6 of the HUD, 81 to 82 |
+
+So the window makes it worse and is not all of it. What all slow writes have in common is that they are single copies of 8 kB to 1.5 MB. Those,
+and no others, the C runtime leaves to the processor's instruction `rep movsb`, which on this PC's processor (AMD Zen 3) is known to be slow from
+some places to others. **That this is the cause is a conclusion from the code and not measured yet.** Two repairs, each with a way back:
+
+- `src/copies.rs` has the runtime copy without that instruction. `--copies runtime` leaves it as it was.
+- Of the HUD's picture only the parts that changed are sent, not all 0.9 MB (`crates/oc-hud/src/plugin/parts.rs`). `--hud-picture whole`.
+
+`BLOCKS tried: copies` in the log of `windows-stops.txt` tells how long the same copy takes from 256 places in a page.
+`src/copies.rs` changes a note that the runtime keeps for itself (`__favor`). If a later Visual C++ has no such note, the game does not link: then
+look whether its `memcpy.asm` still has `rep movsb`, and take the file out if not.
 
 ## What is left
 
