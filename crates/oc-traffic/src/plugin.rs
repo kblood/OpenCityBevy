@@ -576,6 +576,11 @@ fn think(
         }
     }
     t.street.step(dt, &t.things, &t.walkers);
+    if (48.0..100.0).contains(&now) && (now * 2.0).floor() != ((now - dt) * 2.0).floor() {
+        for line in t.street.look(glam::vec2(302.0, 251.0), 38.0) {
+            info!("{now:.1} {line}");
+        }
+    }
     for line in t.street.before_sirens(dt) {
         info!("{now:.1} {line}");
     }

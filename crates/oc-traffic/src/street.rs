@@ -589,6 +589,60 @@ impl Street {
         }
     }
 
+    /// Only for a look: every car near a crossing, and what keeps it there.
+    pub fn look(&self, at: Vec2, far: f32) -> Vec<String> {
+        let mut out = vec![];
+        let mut clusters: Vec<usize> = self.graph.junctions.iter().filter(|j| j.at.distance(at) < 14.0).map(|j| j.cluster).collect();
+        clusters.sort_unstable();
+        clusters.dedup();
+        for k in clusters {
+            if let Some(c) = &self.lights.controllers[k] {
+                out.push(format!("LIGHT {k} {}", c.look()));
+            }
+        }
+        for (i, c) in self.cars.iter().enumerate().filter(|(_, c)| c.at.distance(at) < far) {
+            let e = &self.graph.edges[c.edge];
+            let ahead = if c.turn.is_none() { self.drive(i, 1.0 / 60.0).1 } else { None };
+            let ahead = ahead.map(|a| match a.what {
+                What::Car(j) => format!("car {} gap {:.1} v {:.1}", self.cars[j].id, a.gap, a.speed),
+                What::Thing(t) => {
+                    let t = &self.things[t];
+                    format!(
+                        "{:?} {} at {:.1} gap {:.1} v {:.1} stood {:.0} siren {}",
+                        t.kind,
+                        t.id as u32,
+                        t.at,
+                        a.gap,
+                        a.speed,
+                        self.stood(t),
+                        t.siren
+                    )
+                }
+            });
+            let hold = if e.way { None } else { self.hold(i) };
+            let held: Vec<String> =
+                c.held.iter().map(|h| format!("{}{}", self.graph.edges[h.edge].id, if h.left_at.is_some() { "-" } else { "" })).collect();
+            out.push(format!(
+                "CAR {} at {:.1} v {:.1} in {} line {:.1} {:?} lamp {:?} go {} hold {hold:?} still {:.0} held_up {:.0} waited {:.1} stops {:?} halt {:.0} pass {} back {:.1} lean {:.1} siren {:?} lets {} held {held:?} ahead {ahead:?}",
+                c.id, c.at, c.speed, e.id, self.to_line(c), self.next_turn(c), self.lamp(c.edge), c.go, c.still, c.held_up, c.waited, c.stops,
+                (c.halt_until - self.now).max(0.0), c.passing, c.back, c.lean, self.siren(c), self.held(c, &self.route(i, 40.0), false).is_some(),
+            ));
+        }
+        for t in self.things.iter().filter(|t| t.on_road && t.at.distance(at) < far) {
+            out.push(format!(
+                "THING {:?} {} at {:.1} v {:.1} siren {} empty {} stood {:.0}",
+                t.kind,
+                t.id as u32,
+                t.at,
+                t.velocity.length(),
+                t.siren,
+                t.empty,
+                self.stood(t)
+            ));
+        }
+        out
+    }
+
     /// Seconds this thing has stood.
     fn stood(&self, t: &Thing) -> f32 {
         self.still[&t.id].0
