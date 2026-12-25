@@ -202,9 +202,8 @@ fn fog_at(distance: f32) -> f32 {
 @group(constants::MATERIAL_BIND_GROUP) @binding(2) var skins_sampler: sampler;
 @group(constants::MATERIAL_BIND_GROUP) @binding(3) var baked: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(4) var baked_sampler: sampler;
-// Four broken street lamps, two in each vector; then what is asked for besides, 1 or 0 and always 0 in Low: x: smooth and rough surfaces,
-// `surfaced`; y: the sun through leaves and cloth, `lit_through`.
-@group(constants::MATERIAL_BIND_GROUP) @binding(5) var<uniform> dark: array<vec4<f32>, 3>;
+// Four broken street lamps, two in each vector.
+@group(constants::MATERIAL_BIND_GROUP) @binding(5) var<uniform> dark: array<vec4<f32>, 2>;
 // Lamps that are not in the baked light: where the bulb is, and its reach on the ground. The first without one ends the list.
 @group(constants::MATERIAL_BIND_GROUP) @binding(6) var<uniform> bulbs: array<vec4<f32>, 24>;
 const BULBS: u32 = 8u;
@@ -259,8 +258,9 @@ const SEARCH: u32 = 70u;
 const METAL: u32 = 71u;
 const CLOTH: u32 = 72u;
 
-// What the outside of a vehicle is made of. The first four stand in the alpha of its skin as 208 and eight times the number, see
-// `made_of` in src/look.rs.
+// What the outside of a vehicle is made of. `shine` holds it in front of the point, and behind the point how much of the made-up skyline
+// is in it in Low; 0 is any other pane. The first four stand in the alpha of its skin as 208 and eight times the number, see `made_of` in
+// src/look.rs.
 const PAINT: u32 = 1u;
 const MATT: u32 = 2u;
 const STEEL: u32 = 3u;
@@ -524,16 +524,24 @@ fn neon_light(at: vec2<f32>) -> vec3<f32> {
     return c.rgb * mix(max(look.shops.y, look.shops.w), 1.0, c.a);
 }
 
+// What a smooth thing shows: all but the sky, and how much of the sky comes to that and on which way. The sky is the dearest part of a
+// mirror. It is made in one place for all of them, and last, so that nothing but these has to be kept meanwhile.
+struct Seen {
+    own: vec3<f32>,
+    way: vec3<f32>,
+    above: vec3<f32>,
+}
+
 // What a wet street shows: the sky, a dark row of houses under it, and the street lamps, signs and shop windows as long streaks.
 // Nothing is traced: the baked light of the ground a few steps farther on stands for what hangs over it. Far away (`soft` 1) only
 // the mean of it, as the waves are smaller than a pixel there.
-fn mirror(at: vec3<f32>, eye: vec3<f32>, n: vec3<f32>, soft: f32) -> vec3<f32> {
+fn mirror(at: vec3<f32>, eye: vec3<f32>, n: vec3<f32>, soft: f32) -> Seen {
     var r = reflect(eye, n);
     r = normalize(vec3<f32>(r.x, max(r.y, 0.015), r.z));
     let rich = look.beam_dir.w;
-    var above = mix(look.fog.rgb, look.zenith.rgb, r.y);
-    if (rich > 0.5) { above = sky(r); }
-    var c = mix(look.ambient_down.rgb * 0.5, above, mix(smoothstep(0.02, 0.18, r.y), 0.62, soft));
+    let above = mix(smoothstep(0.02, 0.18, r.y), 0.62, soft);
+    var c = look.ambient_down.rgb * 0.5 * (1.0 - above);
+    if (rich < 0.5) { c += mix(look.fog.rgb, look.zenith.rgb, r.y) * above; }
     if (look.lamps.x > 0.0) {
         let ahead = r.xz / max(r.y, 0.09);
         let steps = select(select(1u, 3u, rich > 0.5), 5u, rich > 1.5);
@@ -549,16 +557,37 @@ fn mirror(at: vec3<f32>, eye: vec3<f32>, n: vec3<f32>, soft: f32) -> vec3<f32> {
         let dark = lamps_at(at.xz) * (0.45 + 0.55 * look.sun_colour.w);
         c += (LAMP_LIGHT * shine * 0.62 + signs * 0.75) * share * dark;
     }
-    return c;
+    return Seen(c, r, vec3<f32>(above));
 }
 
-// What a pane mirrors in Middle and High: a street 24 metres wide, a row of houses of uneven heights on its other side, each with
-// windows, and the sky over them. Nothing is traced. Panes that stand still do not lie in quite the same plane.
+// `c` with what is mirrored in it, in Middle and High, by what it is made of (`kind`): a street 24 metres wide, a row of houses of uneven
+// heights on its other side, each with windows, and the sky over them. Nothing is traced. Panes that stand still do not lie in quite the
+// same plane.
 // A vehicle mirrors the same street without its houses one by one: a dark band that goes over into the sky and the road. A bonnet
-// or a windscreen shows so little of the street that a window over there was a dark square on it.
-// `wide` is how many metres that takes: few for what is polished.
-fn glazing(at: vec3<f32>, eye: vec3<f32>, n: vec3<f32>, still: bool, wide: f32) -> vec3<f32> {
+// or a windscreen shows so little of the street that a window over there was a dark square on it. What is smooth on it has a clear picture
+// and a small, strong light of the sun; what is rough has only the mean of both, wide and weak.
+// `gloss` is how much a pane mirrors, `bow` which way a flat bar of chrome looks because it is really round, `sunlit` how much sun gets
+// there, `bare` how much of it no snow covers, `lamps` how far the street lamps are on.
+fn surfaced(c: vec3<f32>, kind: u32, gloss: f32, at: vec3<f32>, eye: vec3<f32>, n: vec3<f32>, still: bool, bow: f32, distance: f32,
+    sunlit: f32, bare: f32, lamps: f32) -> Seen {
+    let away = 1.0 - clamp(dot(-eye, n), 0.0, 1.0);
+    let aslant = away * away * away;
     var r = reflect(eye, n);
+    if (kind == CHROME) {
+        // From near each bar has the sky over the road in it.
+        r = reflect(eye, normalize(vec3<f32>(n.x, n.y + 0.36 * bow * (1.0 - smoothstep(6.0, 16.0, distance)), n.z)));
+    }
+    let sun = look.sun_colour.rgb * look.disc.w * sunlit * bare;
+    let to_sun = max(dot(r, look.disc.xyz), 0.0);
+    if (kind == MATT || kind == STEEL) {
+        // Metal gives what it mirrors its own colour.
+        let steel = kind == STEEL;
+        let over = mix(look.ambient_down.rgb * 0.62, mix(look.fog.rgb, look.zenith.rgb, 0.35), smoothstep(-0.35, 0.75, r.y));
+        let own = select(vec3<f32>(1.0), min(c * 1.9, vec3<f32>(1.0)), steel);
+        let much = (select(0.02, 0.34, steel) + 0.20 * aslant) * bare;
+        let light = pow(to_sun, select(6.0, 20.0, steel)) * select(0.10, 0.60, steel);
+        return Seen(mix(c, over * own, much) + sun * own * light, r, vec3<f32>(0.0));
+    }
     if (still) {
         let pane = hash(floor(vec2<f32>(dot(at.xz, abs(n.zx)) * 0.5, at.y / 3.2))) - 0.5;
         r = normalize(r + pane * 0.05 * vec3<f32>(abs(n.z), 1.0, abs(n.x)));
@@ -566,7 +595,9 @@ fn glazing(at: vec3<f32>, eye: vec3<f32>, n: vec3<f32>, still: bool, wide: f32) 
     let hit = at + r * (24.0 / max(length(r.xz), 0.06));
     var roof = 11.0 + 2.5 * sin(hit.x * 0.13) + 2.5 * sin(hit.z * 0.11);
     var bright = 0.56;
-    var soft = wide;
+    // How many metres one takes to go over into the other: few for what is polished.
+    var soft = 5.0;
+    if (kind != 0u) { soft = select(2.4, 1.0, kind == CHROME) + 0.15 * distance; }
     if (still) {
         let own = hash(floor(hit.xz / 17.0));
         roof = 6.0 + 17.0 * own * own;
@@ -574,86 +605,68 @@ fn glazing(at: vec3<f32>, eye: vec3<f32>, n: vec3<f32>, still: bool, wide: f32) 
         if (fract(hit.y / 3.2) > 0.45 && fract((hit.x + hit.z) / 2.6) > 0.5) { bright *= 0.62; }
         soft = 0.4;
     }
-    var house = look.ambient_up.rgb * vec3<f32>(1.04, 1.0, 0.94) * bright;
-    house = mix(look.ambient_down.rgb * 0.62, house, smoothstep(-soft, soft, hit.y));
-    // Before the sky, so that nothing but this and the house has to be kept while it is made.
-    let above = smoothstep(-soft, soft, hit.y - roof);
-    if (above <= 0.0) { return house; }
-    return mix(house, sky(normalize(vec3<f32>(r.x, max(r.y, 0.015), r.z))), above);
+    var above = smoothstep(-soft, soft, hit.y - roof);
+    var seen = look.ambient_up.rgb * vec3<f32>(1.04, 1.0, 0.94) * bright;
+    seen = mix(look.ambient_down.rgb * 0.62, seen, smoothstep(-soft, soft, hit.y)) * (1.0 - above);
+    var much = gloss * (0.93 + 0.57 * aslant);
+    var tint = vec3<f32>(1.0);
+    var light = 0.0;
+    if (kind != 0u) {
+        // The road, which is white under snow.
+        let road = smoothstep(0.02, 0.35, -r.y);
+        seen = mix(seen, (look.ambient_up.rgb * 0.42 + sun * 0.34) * (1.0 + 0.9 * min(look.drift.w, 1.0)), road);
+        above *= 1.0 - road;
+        if (lamps > 0.0) {
+            // Where the way of the light meets the road, or the height of the bulbs: the baked light of that place says whether one hangs
+            // there.
+            let up = r.y > 0.0;
+            let reach = select(at.y, 5.3 - at.y, up) / max(abs(r.y), 0.12);
+            let pool = ground_light(at.xz + r.xz * clamp(reach, 0.0, 45.0)).y;
+            let bulb = select(0.4 * pool * pool, 1.5 * smoothstep(0.86, 0.98, pool) * smoothstep(0.10, 0.22, r.y), up);
+            seen += (LAMP_LIGHT * bulb + neon_light(at.xz + r.xz * 6.0) * 0.6 * (1.0 - abs(r.y))) * lamps;
+        }
+        // Whoever looks straight at paint sees its colour, and along it the street; that has some of the colour in it, or a yellow bonnet
+        // would be grey under a blue sky.
+        much = 0.05 + 0.54 * aslant * away * away;
+        light = pow(to_sun, 9.0) * 0.14;
+        if (kind == CHROME) {
+            much = 0.85;
+            tint = vec3<f32>(1.15, 1.12, 1.06);
+            light = pow(to_sun, 30.0) * 0.30;
+        } else if (kind == GLASS) {
+            // The sky is brighter all round the sun, and glass shows it.
+            much = 0.27 + 0.50 * aslant;
+            light = pow(to_sun, 14.0) * 0.20;
+        } else {
+            tint = mix(vec3<f32>(1.0), c / max(max(c.r, max(c.g, c.b)), 0.01), 0.5);
+        }
+        much *= bare;
+        // The farther off, the more of the curve lies in one dot of the picture: the light on it gets wider and weaker, and does not jump.
+        let blur = 0.01 * distance;
+        let sharp = 1.0 / (0.0028 + blur * blur);
+        light += pow(to_sun, sharp) * min(sharp / 70.0, 3.0) * 0.6;
+    }
+    return Seen(mix(c, seen * tint, much) + sun * light, vec3<f32>(r.x, max(r.y, 0.015), r.z), above * much * tint);
 }
 
-// The outside of a vehicle in Middle and High, by what it is made of: `c` with the street in it and the sun and the lamps on it. What is
-// smooth has a clear picture and a small, strong light; what is rough has only the mean of both, wide and weak. Paint lies under a clear
-// varnish, metal gives what it mirrors its own colour. `sunlit` is how much sun gets there, `lamps` how far the street lamps are on.
-fn surfaced(c: vec3<f32>, base: vec3<f32>, surface: u32, at: vec3<f32>, eye: vec3<f32>, n: vec3<f32>, distance: f32, sunlit: f32,
-    lamps: f32) -> vec3<f32> {
-    let chrome = surface == CHROME;
-    var face = n;
-    if (chrome) {
-        // Bumpers, strips and the bars of a grille are round, though they are drawn flat: from near each has the sky over the road in it.
-        face.y += 0.36 * sin(at.y * 38.0) * (1.0 - smoothstep(6.0, 16.0, distance));
-        face = normalize(face);
-    }
-    let r = reflect(eye, face);
-    let away = 1.0 - clamp(dot(-eye, n), 0.0, 1.0);
-    let aslant = away * away * away;
-    let sun = look.sun_colour.rgb * look.disc.w * sunlit;
-    let to_sun = max(dot(r, look.disc.xyz), 0.0);
-    if (surface == MATT || surface == STEEL) {
-        let steel = surface == STEEL;
-        let over = mix(look.ambient_down.rgb * 0.62, mix(look.fog.rgb, look.zenith.rgb, 0.35), smoothstep(-0.35, 0.75, r.y));
-        let own = select(vec3<f32>(1.0), min(base * 1.9, vec3<f32>(1.0)), steel);
-        let much = select(0.02 + 0.20 * aslant, 0.34 + 0.20 * aslant, steel);
-        return mix(c, over * own, much) + sun * own * pow(to_sun, select(6.0, 20.0, steel)) * select(0.10, 0.60, steel);
-    }
-    var seen = glazing(at, eye, face, false, select(2.4, 1.0, chrome) + 0.15 * distance);
-    // The road, which is white under snow.
-    seen = mix(seen, (look.ambient_up.rgb * 0.42 + sun * 0.34) * (1.0 + 0.9 * min(look.drift.w, 1.0)), smoothstep(0.02, 0.35, -r.y));
-    if (lamps > 0.0) {
-        // Where the way of the light meets the road, or the height of the bulbs: the baked light of that place says whether one hangs there.
-        let up = r.y > 0.0;
-        let reach = select(at.y, 5.3 - at.y, up) / max(abs(r.y), 0.12);
-        let pool = ground_light(at.xz + r.xz * clamp(reach, 0.0, 45.0)).y;
-        let bulb = select(0.4 * pool * pool, 1.5 * smoothstep(0.86, 0.98, pool) * smoothstep(0.10, 0.22, r.y), up);
-        seen += (LAMP_LIGHT * bulb + neon_light(at.xz + r.xz * 6.0) * 0.6 * (1.0 - abs(r.y))) * lamps;
-    }
-    // Whoever looks straight at paint sees its colour, and along it the street.
-    var much = 0.06 + 0.58 * aslant * away * away;
-    var wide = pow(to_sun, 9.0) * 0.14;
-    if (chrome) {
-        much = 0.85;
-        // Half of the colours, or it would be blue paint under a blue sky.
-        seen = mix(vec3<f32>(dot(seen, vec3<f32>(0.30, 0.59, 0.11))), seen, 0.5) * min(base * 1.9, vec3<f32>(1.2));
-        wide = pow(to_sun, 30.0) * 0.30;
-    } else if (surface == GLASS) {
-        // The sky is brighter all round the sun, and glass shows it.
-        much = 0.27 + 0.50 * aslant;
-        wide = pow(to_sun, 14.0) * 0.20;
-    }
-    // The farther off, the more of the curve lies in one dot of the picture: the light on it gets wider and weaker, and does not jump.
-    let blur = 0.01 * distance;
-    let sharp = 1.0 / (0.0028 + blur * blur);
-    return mix(c, seen, much) + sun * (wide + pow(to_sun, sharp) * min(sharp / 70.0, 3.0) * 0.6);
-}
-
-// The sun behind leaves and cloth: what comes through to the eye, warmest for who looks towards it. Nothing under the skin is reckoned;
-// it is one light more, from the other side, in the colour of the thing itself. The sun is the one in the sky, not that of the baked
-// shadows, and the roofs on the way to it are asked whether it gets there at all.
-fn lit_through(base: vec3<f32>, at: vec3<f32>, eye: vec3<f32>, n: vec3<f32>, code: u32) -> vec3<f32> {
+// The sun behind leaves and cloth: what comes through to the eye, as light on the thing itself, warmest for who looks towards it. Nothing
+// under the skin is reckoned; it is one light more, from the other side. The sun is the one in the sky, not that of the baked shadows, and
+// the roofs on the way to it are asked whether it gets there at all. `green` is how green the thing is.
+fn lit_through(green: f32, at: vec3<f32>, eye: vec3<f32>, n: vec3<f32>, code: u32) -> vec3<f32> {
     let sun = look.disc.xyz;
     let towards = max(dot(eye, sun), 0.0);
     var behind = 1.0 - smoothstep(-0.65, 0.25, dot(n, sun));
     // The bright leaves are the thin ones; between them it stays dark, or a crown would be one flat patch.
-    var colour = base * vec3<f32>(2.2, 1.85, 0.7) * (0.45 + 1.5 * base.g);
+    var colour = vec3<f32>(2.2, 1.85, 0.7) * (0.45 + 1.5 * green);
     if (code == CROWN) {
         // Thin at its edge, where one looks through few leaves.
         let edge = 1.0 - max(dot(n, -eye), 0.0);
         behind *= 0.22 + 0.85 * edge * edge;
     } else if (code == CLOTH) {
-        colour = base * vec3<f32>(1.15, 0.95, 0.72);
+        colour = vec3<f32>(0.77, 0.64, 0.48);
     } else {
         // Leaves of palms stand every way, and are greener than one would think. A hedge is thick.
-        colour *= vec3<f32>(0.74, 0.86, 0.90);
+        colour *= vec3<f32>(0.50, 0.58, 0.60);
         behind = (0.30 + 0.50 * behind) * (0.35 + 0.65 * smoothstep(1.5, 3.0, at.y));
     }
     var much = behind * (0.12 + 0.75 * towards * towards * towards) * look.disc.w;
@@ -1027,8 +1040,7 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     let indoors = room < 9u;
     var base = in.colour * texel.rgb * 2.0;
     var glow = 0.0;
-    var shine = 0.0;
-    var surface = select(0u, STEEL, in.code == METAL);
+    var shine = select(0.0, 3.0, in.code == METAL);
 
     if (in.code == CROWN && rich > 0.5) {
         // Tufts of two sizes stand out of the leaves. Where a crown turns away from the eye only some of them are there, which frays its
@@ -1067,27 +1079,24 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         if (a > 100u && a < 160u) {
             base = texel.rgb * vec3<f32>(f32((in.tag >> 16u) & 255u), f32((in.tag >> 8u) & 255u), f32(in.tag & 255u)) / 255.0;
             if (in.code == COAT) { base = texel.rgb * in.colour; }
-            shine = 0.16;
-            surface = PAINT;
+            shine = 1.16;
         } else if (a > 190u && a < 210u) {
             // Stripes from the works: a second colour goes over them as over the paint (232 of 255 in the skins).
             if (in.code == COAT) {
                 base = in.colour * 0.91;
-                shine = 0.16;
-                surface = PAINT;
+                shine = 1.16;
             }
         } else if (a > 50u && a < 80u) {
-            surface = PAINT;
+            shine = 1.0;
             glow = select(0.0, 1.0, (in.tag & TAG_LAMPS) != 0u);
         } else if (a > 20u && a < 45u) {
-            surface = PAINT;
+            shine = 1.0;
             glow = select(0.0, 0.62, (in.tag & TAG_LAMPS) != 0u);
             if ((in.tag & TAG_BRAKE) != 0u) { glow = 1.0; base = vec3<f32>(1.0, 0.16, 0.1); }
-        } else if (a > 210u && a < 248u && dark[2].x > 0.5) {
-            surface = (a - 208u) >> 3u;
+        } else if (a > 210u && a < 248u) {
+            shine = f32((a - 208u) >> 3u);
         } else if (texel.b > texel.r + 0.05) {
-            shine = 0.35;
-            surface = GLASS;
+            shine = 5.35;
             base *= 1.0 - 0.36 * f32((in.tag >> SHADE_SHIFT) & 3u);
         }
     } else if (in.code == INSIDE) {
@@ -1224,7 +1233,7 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
             let steep = pow(1.0 - clamp(-eye.y, 0.0, 1.0), 3.0);
             reflects = look.wet.x * mix(0.10 + 0.52 * steep, 0.24 + 0.70 * steep, puddle) * (1.0 - smoothstep(120.0, 240.0, distance));
             // What is only damp is rough: it has the mean of the sky, and a puddle its picture.
-            if (dark[2].x > 0.5) { soft = max(soft, 0.45 * (1.0 - puddle)); }
+            if (rich > 0.5) { soft = max(soft, 0.45 * (1.0 - puddle)); }
         }
     }
 
@@ -1234,7 +1243,6 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         let white = vec3<f32>(0.92, 0.95, 1.0) * dirty * (1.0 + 0.30 * look.cloud_top.w * (1.0 - night));
         base = mix(base, white, snowed);
         reflects *= 1.0 - snowed;
-        shine *= 1.0 - snowed;
     }
 
     // ---- light
@@ -1276,6 +1284,9 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         let lift = smoothstep(4.0, 22.0, distance);
         light = light * (1.0 + 0.3 * lift) + look.ambient_up.rgb * edge * edge * (0.25 + 0.55 * lift);
     }
+    if (rich > 0.5 && look.disc.w > 0.0 && (in.layer == LEAF || in.code == CLOTH) && !indoors) {
+        light += lit_through(base.g, in.world, eye, n, in.code) * (1.0 - snowed);
+    }
     var c = base * mix(light, vec3<f32>(1.0), glow);
     if (snowed > 0.0) {
         // Snow in the sun, or under a lamp at night, comes near white and never gets there, or its shades and its grain would be gone.
@@ -1286,39 +1297,42 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         c *= mix(1.0, held / top * (0.93 + 0.14 * texel.g), snowed);
     }
 
-    if (dark[2].y > 0.5 && look.disc.w > 0.0 && (in.layer == LEAF || in.code == CLOTH) && !indoors) {
-        c += lit_through(base, in.world, eye, n, in.code) * (1.0 - snowed);
-    }
-
+    // ---- what shines. The sky in it comes last, see `Seen`
+    let gloss = fract(shine) * (1.0 - snowed);
+    var way = eye;
+    var above = vec3<f32>(0.0);
     if (reflects > 0.0) {
-        let wet = normalize(vec3<f32>(tilt.x, 1.0, tilt.y));
-        c = mix(c, mirror(in.world, eye, wet, soft), reflects);
-        if (dark[2].x > 0.5 && look.disc.w > 0.0) {
-            let to_sun = max(dot(reflect(eye, wet), look.disc.xyz), 0.0);
-            c += look.sun_colour.rgb * look.disc.w * pow(to_sun, mix(260.0, 14.0, soft)) * mix(1.6, 0.25, soft) * reflects * shadow;
+        let seen = mirror(in.world, eye, normalize(vec3<f32>(tilt.x, 1.0, tilt.y)), soft);
+        c = mix(c, seen.own, reflects);
+        way = seen.way;
+        above = seen.above * reflects;
+        if (rich > 0.5 && look.disc.w > 0.0) {
+            let light = pow(max(dot(way, look.disc.xyz), 0.0), mix(260.0, 14.0, soft)) * mix(1.6, 0.25, soft);
+            c += look.sun_colour.rgb * look.disc.w * light * reflects * shadow;
         }
-    } else if (surface != 0u && dark[2].x > 0.5 && glow < 0.5 && !indoors) {
-        c = mix(surfaced(c, base, surface, in.world, eye, n, distance, shadow, lamps), c, snowed);
-    } else if (shine > 0.0 && glow < 0.5 && !indoors) {
+    } else if ((gloss > 0.0 || (rich > 0.5 && shine >= 1.0)) && glow < 0.5 && !indoors) {
         let r = reflect(eye, n);
-        let aslant = pow(1.0 - clamp(dot(-eye, n), 0.0, 1.0), 3.0);
         if (rich > 0.5) {
-            c = mix(c, glazing(in.world, eye, n, still, 5.0), shine * (0.93 + 0.57 * aslant));
+            // Zero where a bike has its chrome, and in the middle of that of a car, where all corners of its thick parts are: `round_off`.
+            let bow = sin((in.uv.y * 128.0 - 126.0) * 0.7987);
+            let seen = surfaced(c, u32(shine), gloss, in.world, eye, n, still && shine < 1.0, bow, distance, shadow, 1.0 - snowed, lamps);
+            c = seen.own;
+            way = seen.way;
+            above = seen.above;
         } else {
             // A made-up skyline: dark below, then the sky.
+            let aslant = pow(1.0 - clamp(dot(-eye, n), 0.0, 1.0), 3.0);
             let sky_part = mix(look.fog.rgb, look.zenith.rgb, clamp(r.y, 0.0, 1.0));
-            c = mix(c, mix(look.ambient_down.rgb * 0.55, sky_part, smoothstep(0.02, 0.16, r.y)), shine * (0.19 + 0.56 * aslant));
+            c = mix(c, mix(look.ambient_down.rgb * 0.55, sky_part, smoothstep(0.02, 0.16, r.y)), gloss * (0.19 + 0.56 * aslant));
         }
-        c += look.sun_colour.rgb * pow(max(dot(r, look.sun.xyz), 0.0), 48.0) * shine * shadow * (1.0 - night);
-    } else if (in.layer == 1u && dark[2].x > 0.5 && look.disc.w > 0.0 && n.y > 0.7 && !indoors) {
-        // Dry asphalt is rough, and worn smoother here and there: towards a low sun it has a wide, weak shine.
+        c += look.sun_colour.rgb * pow(max(dot(r, look.sun.xyz), 0.0), 48.0) * gloss * shadow * (1.0 - night);
+    } else if (rich > 0.5 && in.layer == 1u && look.disc.w > 0.0 && n.y > 0.7 && !indoors) {
+        // Dry asphalt is rough: towards a low sun it has a wide, weak shine.
         let to_sun = max(dot(vec3<f32>(eye.x, -eye.y, eye.z), look.disc.xyz), 0.0);
-        if (to_sun > 0.6) {
-            let flat_on = (1.0 + eye.y) * (1.0 + eye.y);
-            let worn = 0.10 + 0.22 * noise(in.world.xz * 0.085 + 2.0);
-            c += look.sun_colour.rgb * look.disc.w * pow(to_sun, 8.0) * flat_on * worn * shadow * (1.0 - snowed);
-        }
+        let flat_on = (1.0 + eye.y) * (1.0 + eye.y);
+        c += c * look.sun_colour.rgb * look.disc.w * pow(to_sun, 8.0) * flat_on * 0.6 * shadow * (1.0 - snowed);
     }
+    if (rich > 0.5 && above.x > 0.0) { c += sky(normalize(way)) * above; }
 
     // ---- fog, thinner higher up; lamps shine through it a little further
     var fog = select(fog_at(distance), 0.0, indoors);

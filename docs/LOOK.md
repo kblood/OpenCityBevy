@@ -114,17 +114,20 @@ while the game runs") and in `smoke.json` under `shaders`; for one of the four t
 takes the very first picture; with `MESA_SHADER_CACHE_DISABLE=true` every start on Linux is a first one. After the start this costs a
 look at the length of a list for each picture.
 
-### On trial: matt and shiny, and the sun through leaves
+### Matt and shiny, and the sun through leaves
 
-Two additions in Middle and High, each to be switched off in a script (`look surfaces|through|both on|off`); `scripts/play/look-surfaces.txt`
-takes every picture without and with them, `look-surfaces-cost.txt` measures them. Low has neither.
+In Middle and High; Low has neither. `scripts/play/look-surfaces.txt` takes the pictures.
 
 - What a skin is made of is written in the alpha of its texels when it is loaded (`MADE_OF` and `made_of` in `src/look.rs`): paint, matt
   plastic and rubber, bare metal, chrome, glass. No texture and no binding came to it. `surfaced` in `retro.wesl` gives each its own mirror
   and its own light of the sun: small and sharp on chrome and glass, wide and weak on what is matt, wider the farther off, so that it does
-  not jump. A damp street has the mean of the sky and a puddle its picture.
+  not jump. The street in paint has some of the paint's colour, and glass keeps besides the light of the sun of the baked shadows, which
+  draws its streaks. Bumpers and rails are round and what is tall is flat, `round_off`. A damp street has the mean of the sky and a puddle
+  its picture.
 - `lit_through` adds the sun from behind to leaves, palms, hedges and cloth (`CLOTH`, awnings and stalls), towards the eye that looks into it.
   Clouds, fog and night take it away with `disc.w`, and four looks at the height of the roofs say whether the sun gets there.
+- One program is drawn with in all three steps, so what it keeps at the same time costs Low as well. The sky in all that mirrors is therefore
+  made in one place and last (`Seen`), and what a thing is made of is the whole part of `shine`.
 
 ## The three quality steps
 

@@ -1,8 +1,7 @@
-# Two parts of the look, each taken away and put back for the same picture: how smooth a surface is (`look surfaces`), and the sun through
-# leaves and cloth (`look through`). A parked car from near at noon and at dusk, one with much chrome, a wet street by night and in the sun
-# after the rain, an avenue and the palms of the bay with a low sun behind the trees, awnings and the market, snow, and a drive with
-# twenty frames in a row, by day and by night, to see that nothing flickers. Four minutes.
-#   node scripts/smoke.mjs --play scripts/play/look-surfaces.txt --limit 420 --out test-results/look-surfaces
+# What things are made of, and the sun through leaves and cloth, in High: paint, chrome, glass and rims from near by day, at dusk, by night,
+# in the rain and under snow, a wet street in the sun, a street and the bay with a low sun behind the trees, and a stall of the boardwalk
+# with the sun behind its roof. Two minutes and a half.
+#   node scripts/smoke.mjs --play scripts/play/look-surfaces.txt --limit 260 --out test-results/look-surfaces
 wait 2
 tap backspace 3
 title off
@@ -12,9 +11,9 @@ lines off
 size 2
 quality 2
 weather clear
-hour 12.5
 
-# ---- cars from near, through the player's own eyes: paint, glass, plastic and rims at noon and at dusk
+# ---- cars from near, through the player's own eyes
+hour 12.5
 place 77 77.4 290
 wait 1
 tap z
@@ -23,168 +22,76 @@ tap z
 reads 3 FIRST PERSON
 set car 73.4 79.2 60 skarv_gt
 face 73.4 0.7 79.2 1.5
-look surfaces off
-wait 0.1
-shot 01-noon-off
-look surfaces on
-wait 0.1
-shot 01-noon-on
-hour 17.4
-face 73.4 0.7 79.2 1
-look surfaces off
-wait 0.1
-shot 02-dusk-off
-look surfaces on
-wait 0.1
-shot 02-dusk-on
+shot 01-paint
 sweep
-
-# ---- old cars with bumpers, grilles and strips of chrome
-hour 12.5
 place 67.4 78.4 70
 set car 73.4 79.2 300 merrow_sedan
 face 71.7 0.6 79.8 1.5
-look surfaces off
-wait 0.1
-shot 03-chrome-noon-off
-look surfaces on
-wait 0.1
-shot 03-chrome-noon-on
+shot 02-chrome
 hour 17.4
 face 71.7 0.6 79.8 1
-look surfaces off
-wait 0.1
-shot 04-chrome-dusk-off
-look surfaces on
-wait 0.1
-shot 04-chrome-dusk-on
+shot 03-chrome-dusk
 sweep
-set car 73.4 79.2 300 marlow_cabrio
 hour 10
+set car 73.4 79.2 300 marlow_cabrio
 face 71.9 0.6 79.6 1.5
-look surfaces off
-wait 0.1
-shot 05-cabrio-morning-off
-look surfaces on
-wait 0.1
-shot 05-cabrio-morning-on
+shot 04-cabriolet
 sweep
 set car 73.4 79.2 300 city_taxi
 face 71.9 0.6 79.6 1.5
-look surfaces off
-wait 0.1
-shot 06-taxi-morning-off
-look surfaces on
-wait 0.1
-shot 06-taxi-morning-on
+shot 05-taxi
 sweep
-
-# ---- before lit shops by night, there in the rain, and a wet street in the sun
 hour 22.5
 place -252 -265 -20
 wait 2
-tap backspace 2
 set car -253.6 -260.6 250 merrow_sedan
 face -253.8 0.7 -260.8 1.5
-look surfaces off
-wait 0.1
-shot 07-chrome-night-off
-look surfaces on
-wait 0.1
-shot 07-chrome-night-on
+shot 06-chrome-night
 sweep
-tap z
-reads 3 CLOSE VIEW
-tap z
-reads 3 NORMAL VIEW
+
+# ---- in the rain, and a wet street in the sun after it
+hour 13
+place 67.4 78.4 70
 weather storm
 hurry
 wait 90
 hurry off
 weather rain 1
-wait 3
-tap backspace 2
-look surfaces off
-wait 0.1
-shot 08-wet-night-off
-look surfaces on
-wait 0.1
-shot 08-wet-night-on
+set car 73.4 79.2 300 merrow_sedan
+face 72.4 0.9 79.6 3
+shot 07-glass-rain
+sweep
+tap z
+reads 3 CLOSE VIEW
+tap z
+reads 3 NORMAL VIEW
 hour 16.8
 weather clear 3
 place 85.4 122.5 291
 wait 6
 tap backspace 2
-look surfaces off
-wait 0.1
-shot 09-wet-sun-off
-look surfaces on
-wait 0.1
-shot 09-wet-sun-on
+shot 08-wet-sun
 
-# ---- the low sun behind the trees of a street, and in the morning behind the palms of the bay
+# ---- the low sun behind the trees of a street, and in the morning behind the palms of the bay and a stall
 weather clear
 hour 17.2
-wait 2
 place 415.6 372.3 291
-wait 2
+wait 3
 tap backspace 2
-look through off
-wait 0.1
-shot 10-avenue-off
-look through on
-wait 0.1
-shot 10-avenue-on
-place 244.0 245.4 291
-wait 2
-tap backspace 2
-look through off
-wait 0.1
-shot 11-avenue-off
-look through on
-wait 0.1
-shot 11-avenue-on
-place 85.4 122.5 291
-wait 2
-tap backspace 2
-look through off
-wait 0.1
-shot 12-avenue-off
-look through on
-wait 0.1
-shot 12-avenue-on
+shot 09-avenue
 hour 6.75
 place 581.5 303.2 68
 wait 2
 tap backspace 2
 turn 68 -0.12
-look through off
-wait 0.1
-shot 13-palms-off
-look through on
-wait 0.1
-shot 13-palms-on
+wait 0.2
+shot 10-palms
 place 517.5 498.5 68
 wait 2
 tap backspace 2
 turn 68 -0.12
-look through off
-wait 0.1
-shot 14-palms-off
-look through on
-wait 0.1
-shot 14-palms-on
-hour 13
-place 415.6 372.3 291
-wait 2
-look through off
-wait 0.1
-shot 15-avenue-noon-off
-look through on
-wait 0.1
-shot 15-avenue-noon-on
-
-# ---- cloth: a stall of the boardwalk with the sun behind it
+wait 0.2
+shot 11-palms
 hour 7.2
 place 605.4 147 68
 wait 2
@@ -194,164 +101,23 @@ reads 3 WIDE VIEW
 tap z
 reads 3 FIRST PERSON
 turn 68 -0.12
-look through off
-wait 0.1
-shot 16-stall-off
-look through on
-wait 0.1
-shot 16-stall-on
-tap z
-reads 3 CLOSE VIEW
-tap z
-reads 3 NORMAL VIEW
+wait 0.2
+shot 12-stall
 
 # ---- snow
 hour 16.8
 weather snow
 wait 2
 weather clear 30
-place 415.6 372.3 291
-wait 4
-look both off
-wait 0.1
-shot 18-snow-off
-look both on
-wait 0.1
-shot 18-snow-on
 place 67.4 78.4 70
 set car 73.4 79.2 300 merrow_sedan
-tap z
-reads 3 WIDE VIEW
-tap z
-reads 3 FIRST PERSON
+wait 3
 face 71.7 0.6 79.8 1.5
-look surfaces off
-wait 0.1
-shot 19-snow-car-off
-look surfaces on
-wait 0.1
-shot 19-snow-car-on
+shot 13-snow
 sweep
 tap z
 reads 3 CLOSE VIEW
 tap z
 reads 3 NORMAL VIEW
 weather clear
-
-# ---- at the wheel by day, five seconds, and then forty frames in a row: ten with it, ten without, and that again
-hour 17.2
-place 455 381 270
-set car 450 378.6 270 merrow_sedan
-wait 1
-board merrow_sedan 40
-hold w 4
-grip w
-look both on
-shot 20-day-00
-shot 20-day-01
-shot 20-day-02
-shot 20-day-03
-shot 20-day-04
-shot 20-day-05
-shot 20-day-06
-shot 20-day-07
-shot 20-day-08
-shot 20-day-09
-look both off
-shot 20-day-10
-shot 20-day-11
-shot 20-day-12
-shot 20-day-13
-shot 20-day-14
-shot 20-day-15
-shot 20-day-16
-shot 20-day-17
-shot 20-day-18
-shot 20-day-19
-look both on
-shot 20-day-20
-shot 20-day-21
-shot 20-day-22
-shot 20-day-23
-shot 20-day-24
-shot 20-day-25
-shot 20-day-26
-shot 20-day-27
-shot 20-day-28
-shot 20-day-29
-look both off
-shot 20-day-30
-shot 20-day-31
-shot 20-day-32
-shot 20-day-33
-shot 20-day-34
-shot 20-day-35
-shot 20-day-36
-shot 20-day-37
-shot 20-day-38
-shot 20-day-39
-grip off
-look both on
 state
-hold space 2
-out
-sweep
-
-# ---- at the wheel by night, five seconds, and then forty frames in a row: ten with it, ten without, and that again
-hour 22.5
-place 455 381 270
-set car 450 378.6 270 merrow_sedan
-wait 1
-board merrow_sedan 40
-hold w 4
-grip w
-look both on
-shot 21-night-00
-shot 21-night-01
-shot 21-night-02
-shot 21-night-03
-shot 21-night-04
-shot 21-night-05
-shot 21-night-06
-shot 21-night-07
-shot 21-night-08
-shot 21-night-09
-look both off
-shot 21-night-10
-shot 21-night-11
-shot 21-night-12
-shot 21-night-13
-shot 21-night-14
-shot 21-night-15
-shot 21-night-16
-shot 21-night-17
-shot 21-night-18
-shot 21-night-19
-look both on
-shot 21-night-20
-shot 21-night-21
-shot 21-night-22
-shot 21-night-23
-shot 21-night-24
-shot 21-night-25
-shot 21-night-26
-shot 21-night-27
-shot 21-night-28
-shot 21-night-29
-look both off
-shot 21-night-30
-shot 21-night-31
-shot 21-night-32
-shot 21-night-33
-shot 21-night-34
-shot 21-night-35
-shot 21-night-36
-shot 21-night-37
-shot 21-night-38
-shot 21-night-39
-grip off
-look both on
-state
-hold space 2
-out
-sweep

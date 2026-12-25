@@ -450,7 +450,7 @@ fn show_world(
     fleet: Res<Fleet>,
     stage: Res<Stage>,
     (light, veil, mut shine): (Res<sky::Light>, Res<sky::Veil>, ResMut<Shine>),
-    (broken, extras): (Res<Dark>, Res<Extras>),
+    broken: Res<Dark>,
     lamps: (Res<Lamps>, Res<oc_leisure::wants::Lamps>),
     settings: Res<Settings>,
     mut picture: ResMut<sky::Picture>,
@@ -505,7 +505,6 @@ fn show_world(
     // The rooms are written by their own system.
     live.look.rows = rows;
     live.dark = broken.nearest(at);
-    live.extras = extras.row(settings.quality);
     live.bulbs = nearest(&lamps.0, &lamps.1, eye.translation, dark);
     for (patch, mut visible) in &mut patches {
         // Buildings lean out of their chunk by up to half their size.

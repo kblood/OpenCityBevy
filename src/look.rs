@@ -178,8 +178,6 @@ pub struct Live {
     pub look: Look,
     /// Four broken street lamps, two in each vector.
     pub dark: [Vec4; 2],
-    /// [`Extras::row`]. It shares the broken lamps' buffer.
-    pub extras: Vec4,
     /// The nearest lamps that are not part of the baked light: where the bulb is, and how far it reaches. 0 ends the list.
     pub bulbs: [Vec4; BULBS],
     /// Who sits in the nearest cars: the middle of their head, and how clear the glass before them is. 0 ends the list. It shares the
@@ -196,7 +194,6 @@ impl Default for Live {
         Live {
             look: Look::default(),
             dark: [Vec4::splat(1e5); 2],
-            extras: Vec4::ZERO,
             bulbs: [Vec4::ZERO; BULBS],
             seated: [Vec4::ZERO; SEATED],
             rooms: [Vec4::ZERO; 3 * ROOMS],
@@ -205,35 +202,9 @@ impl Default for Live {
     }
 }
 impl Live {
-    /// The broken lamps and then the extras, as one list.
-    fn darks(&self) -> [Vec4; 3] {
-        [self.dark[0], self.dark[1], self.extras]
-    }
     /// The bulbs and then who sits in cars, as one list.
     fn points(&self) -> [Vec4; BULBS + SEATED] {
         std::array::from_fn(|i| if i < BULBS { self.bulbs[i] } else { self.seated[i - BULBS] })
-    }
-}
-
-/// Two parts of the look that a script can take away and put back, to lay one picture beside the other: `look surfaces on|off`,
-/// `look through on|off`.
-#[derive(Resource, Clone, Copy, Debug)]
-pub struct Extras {
-    /// Chrome, paint, glass, plastic, steel, asphalt and puddles shine each in their own way.
-    pub surfaces: bool,
-    /// The sun shines through leaves and cloth.
-    pub through: bool,
-}
-impl Default for Extras {
-    fn default() -> Extras {
-        Extras { surfaces: true, through: true }
-    }
-}
-impl Extras {
-    /// For the shader. Low has none of it.
-    pub fn row(self, quality: usize) -> Vec4 {
-        let on = |b: bool| (b && quality > 0) as u8 as f32;
-        Vec4::new(on(self.surfaces), on(self.through), 0.0, 0.0)
     }
 }
 
@@ -255,7 +226,7 @@ pub fn furred(material: &Handle<Retro>) -> (MeshMaterial3d<Retro>, MeshTag) {
 pub struct RetroPlugin;
 impl Plugin for RetroPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Live>().init_resource::<Extras>().add_plugins(MaterialPlugin::<Retro>::default());
+        app.init_resource::<Live>().add_plugins(MaterialPlugin::<Retro>::default());
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             render
                 .init_resource::<LiveBuffers>()
@@ -965,6 +936,23 @@ fn made_of(mut skin: Vec<u8>) -> Vec<u8> {
     skin
 }
 
+/// Where the chrome of a car's parts lies on its skin. All corners of a part have this one place.
+const BRIGHT: [f32; 2] = [70.0 / 128.0, 126.0 / 128.0];
+fn foot_and_top(face: &[[f32; 8]; 3]) -> (f32, f32) {
+    face.iter().fold((f32::MAX, f32::MIN), |(low, high), v| (low.min(v[1]), high.max(v[1])))
+}
+/// Bumpers and rails are round, though they are drawn flat: from its foot to its top such a face gets the whole height of the chrome on the
+/// skin, and the shader knows by that which way the metal looks there. What is tall, as a grille, stays flat.
+pub fn round_off(vertices: &mut [[f32; 8]]) {
+    for face in vertices.as_chunks_mut::<3>().0 {
+        let (low, high) = foot_and_top(face);
+        let bright = face.iter().all(|v| (v[6] - BRIGHT[0]).abs() < 1e-3 && (v[7] - BRIGHT[1]).abs() < 1e-3 && v[4].abs() < 0.5);
+        if bright && (0.02..0.2).contains(&(high - low)) {
+            face.iter_mut().for_each(|v| v[7] = BRIGHT[1] + ((v[1] - low) / (high - low) - 0.5) * 3.8 / 128.0);
+        }
+    }
+}
+
 /// Half-size copy. Codes in alpha survive because a mip texel is one of its four sources there, and their mean in colour.
 fn halve(from: &[u8], size: usize, pick: bool) -> Vec<u8> {
     let half = size / 2;
@@ -1476,23 +1464,27 @@ mod tests {
     /// Middle and High see the street in a pane, Low the plain two colours it always had; and nobody loses the pane itself.
     #[test]
     fn glass_mirrors_the_street_but_not_in_low() {
-        assert_eq!(RETRO.matches("glazing(").count(), 3, "made once, used for what is smooth on a vehicle and for all other panes");
-        let (_, after) = RETRO.split_once("if (rich > 0.5) {\n            c = mix(c, glazing(").expect("only for Middle and High");
-        let (most, low) = after.split_once("} else {").unwrap();
+        assert_eq!(RETRO.matches("surfaced(").count(), 2, "made once, and used once for vehicles and for all other panes");
+        let (_, after) = RETRO.split_once("if (rich > 0.5) {\n            // Zero where a bike").expect("only for Middle and High");
+        let (high, low) = after.split_once("} else {").unwrap();
+        assert!(high.contains("let seen = surfaced("));
+        let most = RETRO.split_once("var much = ").unwrap().1;
         let share = |text: &str| -> f32 {
-            let sum = text.split_once("shine * (").unwrap().1.split_once(')').unwrap().0;
+            let sum = text.split_once("gloss * (").unwrap().1.split_once(')').unwrap().0;
             sum.replace(" * aslant", "").split(" + ").map(|n| n.parse::<f32>().unwrap()).sum()
         };
         // 0.45 is the most any pane shines.
         assert!(share(most) * 0.45 < 0.7 && (share(low) - 0.75).abs() < 1e-3, "{} {}", share(most), share(low));
+        // The sky in all that is smooth is made in one place, and not for Low.
         assert!(!low.split_once("c += look.sun_colour").unwrap().0.contains("sky("));
+        assert!(RETRO.contains("if (rich > 0.5 && above.x > 0.0) { c += sky(normalize(way)) * above; }"));
     }
 
     /// The windows of the houses over there were dark squares on every bonnet. A vehicle mirrors the street without them.
     #[test]
     fn a_vehicle_mirrors_no_windows() {
-        let glass = RETRO.split_once("fn glazing(").unwrap().1.split_once("\n}").unwrap().0;
-        let (before, houses) = glass.split_once("var soft = wide;\n    if (still) {").unwrap();
+        let glass = RETRO.split_once("fn surfaced(").unwrap().1.split_once("\n}").unwrap().0;
+        let (before, houses) = glass.split_once("0.15 * distance; }\n    if (still) {").unwrap();
         let (houses, after) = houses.split_once("\n    }\n").unwrap();
         assert!(houses.contains("fract(hit.y / 3.2) > 0.45") && houses.contains("hash(floor(hit.xz") && houses.contains("soft = 0.4;"));
         let every = before.split_once("let hit =").unwrap().1;
@@ -1556,12 +1548,40 @@ mod tests {
         // As `is_glass` in the shader has it.
         let glass = |c: [u8; 3]| [0.066..0.145, 0.24..0.32].iter().any(|r| r.contains(&((f32::from(c[2]) - f32::from(c[0])) / 255.0)));
         assert!(MADE_OF.iter().all(|(c, code)| !glass(rgb(*c)) && code % 8 == 0) && glass(rgb(0x2a3646)));
-        assert!(RETRO.contains("} else if (a > 210u && a < 248u && dark[2].x > 0.5) {\n            surface = (a - 208u) >> 3u;"));
-        // With both taken away, and in Low, the shader does none of it.
-        assert_eq!((RETRO.matches("surfaced(").count(), RETRO.matches("lit_through(").count()), (2, 2));
-        assert!(RETRO.contains("surface != 0u && dark[2].x > 0.5 &&") && RETRO.contains("if (dark[2].y > 0.5 && look.disc.w > 0.0 &&"));
-        assert_eq!(Extras::default().row(0), Vec4::ZERO);
-        assert_eq!(Extras { through: false, ..default() }.row(2), Vec4::X);
+        assert!(RETRO.contains("} else if (a > 210u && a < 248u) {\n            shine = f32((a - 208u) >> 3u);"));
+        // Low has only what stands behind the point of a number, as it always had, and none of the sun through leaves.
+        assert!(RETRO.contains("let gloss = fract(shine) * ") && RETRO.contains("if ((gloss > 0.0 || (rich > 0.5 && shine >= 1.0)) &&"));
+        let (before, _) = RETRO.split_once("light += lit_through(").unwrap();
+        assert!(before.trim_end().rsplit('\n').next().unwrap().trim().starts_with("if (rich > 0.5 && look.disc.w > 0.0 &&"));
+    }
+
+    /// A bumper is round from its foot to its top and a tall grille is flat, and neither leaves the chrome on the skin.
+    #[test]
+    fn thin_chrome_is_round_and_tall_chrome_is_not() {
+        let bow = |v: f32| ((v * 128.0 - 126.0) * 0.7987).sin();
+        assert!(RETRO.contains("let bow = sin((in.uv.y * 128.0 - 126.0) * 0.7987);"));
+        let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/vehicles");
+        let skin = read_skin(&assets.join("merrow_sedan.png")).unwrap();
+        let model = crate::car::Model::read(&assets.join("merrow_sedan.json")).unwrap();
+        let (mut thin, mut tall) = (0, 0);
+        for t in model.vertices.as_chunks::<3>().0.iter().filter(|t| t.iter().all(|v| (v[6] - BRIGHT[0]).abs() < 1e-3 && v[7] > 0.96)) {
+            assert!(t.iter().all(|v| {
+                let at = ((v[7] * 128.0) as usize * N + (v[6] * 128.0) as usize) * 4;
+                skin[at..at + 3] == rgb(0x969a9e)
+            }));
+            let (low, high) = foot_and_top(t);
+            let bows: Vec<f32> = t.iter().map(|v| bow(v[7]) * if v[1] - low > high - v[1] { 1.0 } else { -1.0 }).collect();
+            if t[0][4].abs() < 0.5 && high - low < 0.2 {
+                thin += 1;
+                assert!(bows.iter().all(|&b| b > 0.95), "{t:?}");
+            } else {
+                tall += (high - low > 0.4) as u32;
+                assert!(bows.iter().all(|&b| b.abs() < 0.01), "{t:?}");
+            }
+        }
+        assert!(thin >= 16 && tall >= 8, "{thin} {tall}");
+        // The strip along a car is round too, and a bike's chrome, whose tubes are really round, is as its mesh says.
+        assert!(bow(26.0 / 128.0) > 0.9 && bow(28.0 / 128.0) < 0.0 && bow(8.0 / 128.0).abs() < 0.01);
     }
 
     /// What `voted` in the shader does with a slanting edge that `Skin` in tools/lib/skin.mjs has drawn: with the lowest bits of alpha it is a
@@ -1687,7 +1707,7 @@ mod tests {
                 BindingType::Buffer { min_binding_size, .. } => {
                     let rows = match e.binding {
                         0 => oc_sky::wants::BLOCK,
-                        5 => 3,
+                        5 => 2,
                         6 => BULBS + SEATED,
                         7 => 3 * ROOMS,
                         9 => SHADES * SHADE_ROWS,

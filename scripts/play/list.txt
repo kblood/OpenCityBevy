@@ -39,7 +39,7 @@ play/look-rain.txt 200
 play/look-street.txt 200
 play/look-lamps.txt 210
 play/look-live.txt 200
-play/look-surfaces.txt 420
+play/look-surfaces.txt 260
 play/arms.txt 360
 play/arms-2.txt 240
 play/arms-stunner.txt 240
