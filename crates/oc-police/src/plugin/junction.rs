@@ -113,7 +113,11 @@ pub fn shuts(p: &Police, me: Entity, duty: Duty, car: &Plan) -> bool {
         _ => return false,
     }
     let stands = |c: &&CarSeen| c.who != me && c.velocity.length() < 0.5 && c.plan.at.distance(car.at) < units::FURTHER_OUT;
-    let driven = |c: &CarSeen| c.keeper == Keeper::Civilian || c.keeper != Keeper::Police && p.folk.iter().any(|f| f.car == Some(c.who));
+    let driven = |c: &CarSeen| match c.keeper {
+        Keeper::Civilian => true,
+        Keeper::Police => c.drives_on,
+        _ => p.folk.iter().any(|f| f.car == Some(c.who)),
+    };
     let standing = p.cars.iter().filter(stands).map(|c| park::Stands { car: c.plan, stays: !driven(c) });
     park::shuts(car, &p.roads.around(car.at, park::ROAD), &standing.collect::<Vec<_>>())
 }

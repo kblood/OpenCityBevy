@@ -744,6 +744,38 @@ fn an_officer_drives_the_car_on_that_shuts_the_street_while_the_other_one_leads_
     assert!(g.app.world().get::<Seated>(who).unwrap().car == unit, "{seen:?}");
 }
 
+/// In end-keys it was a patrol that waited in the queue of the other lane with its crew in it. The car at the kerb was sent away because
+/// of that, and turned round into a garden.
+#[test]
+fn a_police_car_that_waits_in_the_other_lane_does_not_send_the_parked_one_away() {
+    let (mut g, unit) = patrol(Answer::Complies, Outcome::Arrest, None);
+    let who = criminal(&mut g, CrimeKind::Robbery);
+    let mut seen = Seen::default();
+    seen.until(&mut g, who, Some(Stage::Led), 130.0);
+    let there = Vec3::new(LEFT_AT.x - 20.0, 0.0, -98.0);
+    for x in [there.x - 7.0, there.x - 13.0, there.x + 7.0] {
+        driven(&mut g, Vec3::new(x, 0.0, LEFT_AT.z), -FRAC_PI_2);
+    }
+    let make = move |mut commands: Commands, mut out: Out, mut police: ResMut<Police>, clock: Res<Clock>| {
+        let at = Vec2::new(there.x, LEFT_AT.z);
+        make_unit(&mut commands, &mut out, &mut police, at, -FRAC_PI_2, Duty::Patrol, 2, false, None, clock.seconds)
+    };
+    let other = g.app.world_mut().run_system_once(make).unwrap();
+    let world = g.app.world_mut();
+    let mut body = world.get_mut::<Body>(unit).unwrap();
+    (body.at, body.yaw, body.velocity) = (there, FRAC_PI_2, Vec3::ZERO);
+    let mut mine = world.get_mut::<Unit>(unit).unwrap();
+    assert!(mine.out);
+    (mine.speed, mine.park, mine.go) = (0.0, None, drive::Follower::default());
+    let at = |g: &Game, car: Entity| g.app.world().get::<Body>(car).unwrap().at;
+    for i in 0..160 {
+        g.run(0.051);
+        assert!(at(&g, unit).distance(there) < 0.5, "it is sent away after {i} steps, to {}", at(&g, unit));
+        let waits = at(&g, other);
+        assert!(waits.distance(there) < 9.0, "the other one does not wait there any more but at {waits}");
+    }
+}
+
 /// Every lane before the crossing in the west is full of cars that stand.
 const FULL: [(f32, f32); 3] = [(-102.0, -78.0), (-98.0, -78.0), (-94.8, -78.0)];
 

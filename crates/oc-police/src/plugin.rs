@@ -169,6 +169,8 @@ struct CarSeen {
     empty: bool,
     /// It will blow up soon.
     burns: bool,
+    /// One of our own with its crew in it that stands in the traffic, and drives on when that does.
+    drives_on: bool,
 }
 
 /// Somebody else than the player with whom the police have to do, from the report until it is all over.
@@ -437,6 +439,10 @@ impl Unit {
     fn parked(&self) -> bool {
         self.speed.abs() < 0.6 && self.park.is_some_and(|q| self.go.s > q.s - 2.5)
     }
+    /// It has not got where it is going to stay, and its crew is in it.
+    fn drives_on(&self) -> bool {
+        !self.out && !self.parked() && !matches!(self.duty, Duty::Lost | Duty::Block) && self.go.left() > units::STAND_OFF + 3.0
+    }
     /// It has come for somebody in handcuffs at `who`, and stands near enough and in nobody's way: never in a junction, in a queue or
     /// where it shuts the street.
     fn collects(&self, p: &Police, me: Entity, car: &Plan, who: Vec2) -> bool {
@@ -662,6 +668,7 @@ fn observe(
     mut police: ResMut<Police>,
     people: Query<(Entity, &Body, &Person, Has<Dead>, Option<&Seated>, Option<&Act>, Has<Player>, Has<Shines>)>,
     cars: Query<(Entity, &Body, &Vehicle, Option<&Motion>)>,
+    units: Query<&Unit>,
     off_road: Query<&OffRoad>,
     crafts: Query<&Body, (Without<Person>, Without<Vehicle>)>,
     concealed: Res<wants::Concealed>,
@@ -706,6 +713,7 @@ fn observe(
         // Our own stay guided while their crew is out.
         empty: car.seats[0].is_none() && (motion != Some(&Motion::Guided) || car.keeper == Keeper::Police),
         burns: car.on_fire,
+        drives_on: car.seats[0].is_some() && units.get(who).is_ok_and(Unit::drives_on),
     }));
     p.folk.clear();
     p.mark = None;
