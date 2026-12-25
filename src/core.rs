@@ -1510,6 +1510,26 @@ mod tests {
         }
     }
 
+    /// "Take my car", says somebody in the story, and the door does not call it theft. In the traffic the word counts no more.
+    #[test]
+    fn a_car_that_the_story_lends_is_not_stolen() {
+        let missions = oc_missions::plugin::MISSIONS;
+        for (owner, lent, says) in [(missions, false, "STEAL"), (missions, true, "GET IN"), ("traffic", true, "STEAL")] {
+            for keeper in [Keeper::Nobody, Keeper::Story] {
+                let mut app = plain(vec![]);
+                let entity = app.world_mut().spawn_empty().id();
+                if lent {
+                    app.world_mut().entity_mut(entity).insert(oc_missions::wants::Lent);
+                }
+                let (at, model) = (Vec3::new(-2.6, 0.0, 0.0), "mote_hatch".to_string());
+                send(&mut app, MakeCar { entity, owner, model, paint: 0, keeper, at, yaw: 0.0, motion: Motion::Free });
+                run(&mut app, 0.2);
+                let text = &app.world().resource::<Prompt>().text;
+                assert_eq!(*text, format!("F  {says} THE MOTE HATCH"), "{owner}, lent {lent}, {keeper:?}");
+            }
+        }
+    }
+
     #[test]
     fn a_car_whose_driver_is_sent_elsewhere_stops_and_is_quiet() {
         let mut app = plain(vec![]);

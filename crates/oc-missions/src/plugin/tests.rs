@@ -1308,6 +1308,27 @@ fn a_companion_comes_into_the_car_and_goes_on_talking() {
     }
 }
 
+/// "Take my car": the door of that one says GET IN, and nothing else about it is different.
+#[test]
+fn a_lent_car_is_marked_and_another_is_not() {
+    let job = LESSON.replace(
+        r##""yaw": 0 } }"##,
+        r##""yaw": 0, "lent": true },
+        "other": { "name": "the other", "model": "linden_saloon", "paint": "#ffffff", "at": [-60, -30], "yaw": 0, "spare": true } }"##,
+    );
+    let mut game = Game::with(&job);
+    let hero = game.hero;
+    game.put(hero, -60.0, 7.0);
+    game.wait(0.1);
+    game.press(&[Action::Interact]);
+    game.wait(1.0);
+    let [car, other] = ["car", "other"].map(|id| game.extra(id));
+    let world = game.app.world();
+    assert_eq!([car, other].map(|c| world.get::<Lent>(c).is_some()), [true, false]);
+    let [a, b] = [car, other].map(|c| world.get::<Vehicle>(c).unwrap().keeper);
+    assert_eq!(a, b, "the police and the thieves see no difference");
+}
+
 #[test]
 fn a_runner_changes_cars_and_must_not_be_hurt() {
     let mut game = Game::with(RUNNER);

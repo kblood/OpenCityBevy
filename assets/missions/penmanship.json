@@ -23,7 +23,7 @@
   "cars": {
     "gannet": { "name": "the yellow jet ski", "model": "gannet_jetski", "paint": "#e0a02c", "at": [645.4, 57.4], "yaw": 1.5708, "from": 2 },
     "hatch": { "name": "Tess's hatchback", "model": "mote_hatch", "paint": "#b5563c", "at": [147.2, 84.0], "yaw": 0.0 },
-    "roadster": { "name": "Pax's parcel", "model": "basalt_roadster", "paint": "#3b4a3f", "at": [147.2, 72.0], "yaw": 0.0, "spare": true },
+    "roadster": { "name": "Pax's parcel", "model": "basalt_roadster", "paint": "#3b4a3f", "at": [147.2, 72.0], "yaw": 0.0, "spare": true, "lent": true },
     "second": { "name": "the other jet ski", "model": "gannet_jetski", "paint": "#c23f6e", "at": [639.4, 57.4], "yaw": 1.5708, "from": 2, "spare": true }
   },
   "goals": [

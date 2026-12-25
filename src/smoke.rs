@@ -366,7 +366,10 @@ pub struct Smoke {
     last: Option<Instant>,
     started: Instant,
     shots: Arc<Mutex<Vec<Value>>>,
+    /// Pictures whose files are not written yet; the end waits for them.
     pending: Arc<AtomicUsize>,
+    /// Pictures that have not come from the card yet; the step waits for its own. How long the disk takes must not move the route.
+    coming: Arc<AtomicUsize>,
     shot_sent: bool,
     settled: usize,
     finished: bool,
@@ -922,22 +925,25 @@ fn hands(
                 smoke.shot_sent = true;
                 let image = output.image.clone().expect("the smoke draws into an image");
                 let (path, name) = (smoke.dir.join(format!("{name}.png")), name.to_string());
-                let (shots, pending) = (smoke.shots.clone(), smoke.pending.clone());
+                let (shots, pending, coming) = (smoke.shots.clone(), smoke.pending.clone(), smoke.coming.clone());
                 pending.fetch_add(1, Ordering::SeqCst);
+                coming.fetch_add(1, Ordering::SeqCst);
                 let (scene, hour) = (stage.picture, HOURS[smoke.hour].1);
                 commands.spawn(Screenshot::image(image)).observe(move |shot: On<ScreenshotCaptured>| {
-                    let result = save(&shot.image, &path);
-                    let (ok, detail) = match result {
-                        Ok(colours) => (colours > 24, format!("{colours} colours")),
-                        Err(e) => (false, e),
-                    };
-                    shots.lock().unwrap().push(json!({
-                        "file": format!("{name}.png"), "scene": [scene.x, scene.y], "hour": hour, "ok": ok, "detail": detail
-                    }));
-                    pending.fetch_sub(1, Ordering::SeqCst);
+                    let (shots, name) = (shots.clone(), name.clone());
+                    save_apart(&shot.image, path.clone(), pending.clone(), move |result| {
+                        let (ok, detail) = match result {
+                            Ok(colours) => (colours > 24, format!("{colours} colours")),
+                            Err(e) => (false, e),
+                        };
+                        shots.lock().unwrap().push(json!({
+                            "file": format!("{name}.png"), "scene": [scene.x, scene.y], "hour": hour, "ok": ok, "detail": detail
+                        }));
+                    });
+                    coming.fetch_sub(1, Ordering::SeqCst);
                 });
             }
-            done = smoke.frames > 8 && smoke.pending.load(Ordering::SeqCst) == 0;
+            done = smoke.frames > 8 && smoke.coming.load(Ordering::SeqCst) == 0;
         }
     }
 
@@ -969,8 +975,29 @@ fn hands(
     }
 }
 
+/// Writes a captured picture beside the game, tells `then` how it went, and takes one from `pending`. Packing takes some 40 ms and a
+/// busy disk up to a second: in the frame itself that is a stop which no player has, and it hides those that they do have.
+pub(crate) fn save_apart(
+    image: &Image,
+    path: PathBuf,
+    pending: Arc<AtomicUsize>,
+    then: impl FnOnce(Result<usize, String>) + Send + 'static,
+) {
+    let image = image.clone();
+    let write = move || {
+        then(save(&image, &path));
+        pending.fetch_sub(1, Ordering::SeqCst);
+    };
+    // A browser has no threads.
+    if cfg!(target_arch = "wasm32") {
+        write();
+    } else {
+        std::thread::spawn(write);
+    }
+}
+
 /// Writes a captured picture and returns how many different colours it has.
-pub(crate) fn save(image: &Image, path: &Path) -> Result<usize, String> {
+fn save(image: &Image, path: &Path) -> Result<usize, String> {
     let data = image.data.as_ref().ok_or("the picture is empty")?;
     let size = image.size();
     let file = std::fs::File::create(path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -1104,6 +1131,7 @@ impl Plugin for SmokePlugin {
                 started: Instant::now(),
                 shots: default(),
                 pending: default(),
+                coming: default(),
                 shot_sent: false,
                 settled: 0,
                 finished: false,
@@ -1121,6 +1149,37 @@ impl Plugin for SmokePlugin {
 mod tests {
     use super::*;
     use crate::car::{Car, Model, Pedals, STEP};
+
+    /// The picture is whole in its file when nothing is pending any more, and a file that cannot be is told.
+    #[test]
+    fn a_picture_is_written_apart_from_the_frame() {
+        use bevy::{asset::RenderAssetUsages, render::render_resource::*};
+        let size = Extent3d { width: 64, height: 32, depth_or_array_layers: 1 };
+        let dots: Vec<u8> = (0..64 * 32u32).flat_map(|i| [i as u8, (i >> 3) as u8, 7, 255]).collect();
+        let image = Image::new(size, TextureDimension::D2, dots.clone(), TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::default());
+        let folder = std::env::temp_dir().join(format!("oc-shots-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let pending = Arc::new(AtomicUsize::new(2));
+        let told = Arc::new(Mutex::new(Vec::new()));
+        for path in [folder.join("a.png"), folder.join("no such folder/b.png")] {
+            let told = told.clone();
+            save_apart(&image, path, pending.clone(), move |r| told.lock().unwrap().push(r.is_ok()));
+        }
+        let began = Instant::now();
+        while pending.load(Ordering::SeqCst) > 0 {
+            assert!(began.elapsed() < Duration::from_secs(20), "never written");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let mut told = told.lock().unwrap().clone();
+        told.sort();
+        assert_eq!(told, [false, true]);
+        let file = std::io::BufReader::new(std::fs::File::open(folder.join("a.png")).unwrap());
+        let mut reader = png::Decoder::new(file).read_info().unwrap();
+        let mut back = vec![0; dots.len()];
+        reader.next_frame(&mut back).unwrap();
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert!(back == dots, "another picture came back");
+    }
 
     /// The start of the route when the kerb is full: a parked car close ahead, one behind, and the lane to the left.
     #[test]
