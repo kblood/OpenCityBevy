@@ -71,7 +71,7 @@ impl Plugin for MissionsPlugin {
         app.add_message::<StartAt>().add_message::<Begin>().init_resource::<Step>().add_message::<Film>();
         app.add_message::<AppOpened>().add_message::<BackToPhone>().init_resource::<PhoneApps>().init_resource::<Occupied>();
         app.add_message::<Memory>().init_resource::<Kept>();
-        app.add_message::<FetchCar>().add_message::<CarFetched>().init_resource::<OwnCars>();
+        app.add_message::<FetchCar>().add_message::<CarFetched>().init_resource::<OwnCars>().init_resource::<Laden>();
         let waiting = |town: Option<Res<Town>>, desk: Option<Res<Desk>>| town.is_some() && desk.is_none();
         let ready = |town: Option<Res<Town>>, desk: Option<Res<Desk>>| town.is_some() && desk.is_some();
         app.add_systems(Update, open.in_set(Phase::Think).run_if(waiting));

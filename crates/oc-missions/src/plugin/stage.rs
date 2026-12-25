@@ -8,8 +8,8 @@ use crate::{
     run::{line_seconds, parts},
     sea,
     wants::{
-        AirUnit, AppOpened, BackToPhone, Caught, DepotRules, Douse, FetchCar, Film, Hideouts, Ignite, Kept, MapMark, Memory, Noticed,
-        Occupied, OwnCars, PhoneApps, PlaceThing, RadioNews, Reserve, Ring, Rings, SetAlarm, SetTruce, SetWanted, Step, StopLines,
+        AirUnit, AppOpened, BackToPhone, Caught, DepotRules, Douse, FetchCar, Film, Hideouts, Ignite, Kept, Laden, MapMark, Memory,
+        Noticed, Occupied, OwnCars, PhoneApps, PlaceThing, RadioNews, Reserve, Ring, Rings, SetAlarm, SetTruce, SetWanted, Step, StopLines,
         StoryEnd, Unarmed, Unreserve,
     },
 };
@@ -50,6 +50,7 @@ pub struct Stage<'w, 's> {
     pub filming: Option<Res<'w, Filming>>,
     pub kept: Res<'w, Kept>,
     pub own_cars: Res<'w, OwnCars>,
+    pub laden: Res<'w, Laden>,
 
     pub bodies: Query<'w, 's, Bodies>,
     pub vehicles: Query<'w, 's, &'static mut Vehicle>,
@@ -278,6 +279,11 @@ impl Stage<'_, '_> {
         self.bodies.get(car).is_ok_and(|b| b.5.is_some_and(|o| o.0 == PARKED))
             && self.motions.get(car).is_ok_and(|m| *m == Motion::Still)
             && self.vehicles.get(car).is_ok_and(untouched)
+    }
+    /// Somebody sits in it who does not belong to us.
+    pub fn somebody_in(&self, car: Entity) -> bool {
+        let other = |who: &Entity| self.bodies.get(*who).is_ok_and(|b| b.5.is_none_or(|o| o.0 != MISSIONS));
+        self.vehicles.get(car).is_ok_and(|v| v.seats.iter().flatten().any(other))
     }
     /// Whether the player could see a parked car vanish. Far off nobody notices.
     pub fn sees_car(&self, car: Entity) -> bool {

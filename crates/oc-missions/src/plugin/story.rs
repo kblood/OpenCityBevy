@@ -57,6 +57,8 @@ const CRUMBS: usize = 60;
 struct Retry {
     since: f64,
     asked: f64,
+    /// What the player sat in when they asked for it.
+    sat: Option<Entity>,
 }
 
 impl Story {
@@ -218,6 +220,7 @@ pub fn begin(desk: &mut Desk, st: &mut Stage, mission: Mission) {
     desk.sent = None;
     // What an earlier try left on the street goes first.
     desk.troupe.clear(Some(Job::Story), st);
+    desk.troupe.forget_old();
     st.tell(run.mission.name.clone(), true);
     st.play("mission");
     st.started.write(MissionStarted { id: run.mission.id.clone() });
@@ -322,7 +325,7 @@ fn again(story: &mut Story, st: &mut Stage, hero: &Hero) {
     at.y = at.y.max(check.height);
     st.teleport.write(Teleport { who: hero.id, at, yaw: check.yaw });
     st.heat.write(SetWanted { stars: 0, at });
-    story.retry = Some(Retry { since: st.now(), asked: -10.0 });
+    story.retry = Some(Retry { since: st.now(), asked: -10.0, sat: hero.car });
 }
 
 /// False when the mission has to be given up.
@@ -334,9 +337,10 @@ fn retry(story: &mut Story, desk: &mut Desk, st: &mut Stage, hero: &Hero) -> boo
         return true;
     }
     if step.asked < 0.0 {
+        desk.troupe.spare_laden(st);
         desk.troupe.clear(Some(Job::Story), st);
         story.den.ask(&story.run, st);
-        enter(&story.run, desk, st, hero, Some(&check));
+        enter(&story.run, desk, st, hero, Some((&check, step.sat)));
         step.asked = 0.0;
         story.retry = Some(step);
         return true;
@@ -361,8 +365,10 @@ fn retry(story: &mut Story, desk: &mut Desk, st: &mut Stage, hero: &Hero) -> boo
     true
 }
 
-/// Brings the people and cars that belong to the present goal. With a check, also those of earlier goals who are still needed.
-fn enter(run: &Run, desk: &mut Desk, st: &mut Stage, hero: &Hero, check: Option<&Check>) {
+/// Brings the people and cars that belong to the present goal. For a second try, with its check and the car the player sat in, also
+/// those of earlier goals who are still needed.
+fn enter(run: &Run, desk: &mut Desk, st: &mut Stage, hero: &Hero, again: Option<(&Check, Option<Entity>)>) {
+    let check = again.map(|a| a.0);
     let m = run.mission.clone();
     // Whoever was to come with a goal that did not take place comes with the next one.
     let missed = |from: usize| from < run.goal && m.goals[from..run.goal].iter().all(|g| !g.fits(&run.tags));
@@ -392,7 +398,8 @@ fn enter(run: &Run, desk: &mut Desk, st: &mut Stage, hero: &Hero, check: Option<
         let expected = m.people.values().any(|p| p.wheels(0).any(|c| c == id));
         let keeper = if expected || car.locked { Keeper::Story } else { Keeper::Nobody };
         let new = NewCar { id, model: &car.model, paint: car.colour(), keeper, at, yaw, motion: Motion::Free };
-        let entity = troupe.car(Job::Story, new, st);
+        let old = again.and_then(|(_, sat)| troupe.old_car(&new, sat, st));
+        let entity = old.unwrap_or_else(|| troupe.car(Job::Story, new, st));
         let opened = m.goals[..run.goal].iter().any(|g| matches!(&g.what, What::Enter { car } if car == id));
         troupe.list.last_mut().expect("just made").alarmed = car.locked && !opened;
         for (who, p) in m.people.iter().filter(|(_, p)| p.drives.as_ref() == Some(id)) {

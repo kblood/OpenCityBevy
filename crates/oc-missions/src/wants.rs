@@ -290,6 +290,11 @@ pub enum Memory {
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Kept(pub bool);
 
+/// The cars the player has put something into. A second try of a mission takes none of them away. **Core copies them** from the
+/// hideouts' boxes.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct Laden(pub Vec<Entity>);
+
 /// The player's own cars, for the phone. **Core copies them** from the economy, with the last ones that were wrecked.
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct OwnCars(pub Vec<OwnCar>);
