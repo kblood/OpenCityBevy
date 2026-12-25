@@ -366,7 +366,7 @@ fn getaway_arithmetic_gives_directions_that_do_not_require_a_car_change() {
     let m = missions().remove("getaway-arithmetic").unwrap();
     let leg = &m.goals[10];
     assert!(matches!(leg.what, What::Go { car: None, .. }));
-    assert_eq!(leg.limit, Some(100.0));
+    assert_eq!((m.goals[9].limit, leg.limit), (Some(90.0), Some(120.0)));
     assert_eq!(leg.text, "From the yard to the quay before time runs out.");
     assert!(leg.says.iter().any(|line| line.starts_with("Pax: Straight to the quay!")));
 }

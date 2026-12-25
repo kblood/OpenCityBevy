@@ -68,9 +68,9 @@
       ] },
     { "goal": "go", "to": [89.0, 131.5], "radius": 14.0, "text": "Drive to the front of the bank for a rehearsal.",
       "says": ["Pax: Let's drive it once. For real. Take anything, start at the bank. I'll count."] },
-    { "goal": "go", "to": [285.0, 420.0], "radius": 12.0, "limit": 75.0, "text": "From the bank to the yard, before the police would be there.",
+    { "goal": "go", "to": [285.0, 420.0], "radius": 12.0, "limit": 90.0, "text": "From the bank to the yard, before the police would be there.",
       "says": ["Pax: Go! Go go go! One! Two! I'm on the phone, I can count and shout!"] },
-    { "goal": "go", "to": [599.4, 104.0], "radius": 14.0, "limit": 100.0, "text": "From the yard to the quay before time runs out.",
+    { "goal": "go", "to": [599.4, 104.0], "radius": 14.0, "limit": 120.0, "text": "From the yard to the quay before time runs out.",
       "says": ["Pax: Straight to the quay! Follow the smell! The quay is mostly smell!"] },
     { "goal": "talk", "text": "Catch your breath.",
       "lines": [
