@@ -74,6 +74,10 @@ impl Follower {
     pub fn set(&mut self, path: Path) {
         (self.path, self.s, self.kerb) = (path, 0.0, None);
     }
+    pub fn state(&self) -> String {
+        let (w, b, p, t) = (self.waiting, self.backing, self.passes, self.turn.is_some());
+        format!("waiting {w:.1} backing {b:.1} passes {p} turns {t} rest {:.1} side {:.1}", self.rest, self.side)
+    }
     pub fn left(&self) -> f32 {
         self.path.length() - self.s
     }
