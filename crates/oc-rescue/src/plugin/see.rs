@@ -23,6 +23,10 @@ const LOOK: f64 = 0.2;
 const SCAN: f64 = 0.5;
 /// An empty car may stand in a lane for so long.
 const IN_THE_WAY: f64 = 25.0;
+/// So long it has to stand still again after a push.
+const PUSHED: f64 = 5.0;
+/// Then the drivers who stand this near to it wait for so long before one of them phones.
+const HELD_UP: (f32, f64) = (16.0, 8.0);
 /// It stands in a lane when it is this near to the middle of one.
 const LANE: f32 = 1.6;
 /// For so many newly parked cars we look up in one scan whether they stand in a lane.
@@ -186,21 +190,36 @@ pub fn notice(
         // One on its side has to be set up first: no truck could pull it away like that.
         // Nor is one in the way whose crew is at work beside it.
         let at_work = units.get(c.who).is_ok_and(|u| u.duty != Duty::Lost);
-        if !c.empty || !ownerless || at_work || c.lies || c.velocity.length() > 0.2 {
+        if !c.empty || !ownerless || at_work || c.lies {
+            continue;
+        }
+        if c.velocity.length() > 0.2 {
+            // Somebody pushes it: it is still the same one in the way.
+            if let Some(s) = standing.get_mut(&c.who) {
+                s.seen = now;
+            }
             continue;
         }
         let s = standing.entry(c.who).or_insert(Standing { at: c.plan.at, since: now, in_lane: None, seen: now });
         s.seen = now;
         if s.at.distance(c.plan.at) > 1.0 {
-            (s.at, s.since, s.in_lane) = (c.plan.at, now, None);
+            (s.at, s.since, s.in_lane) = (c.plan.at, s.since.max(now + PUSHED - IN_THE_WAY), None);
         }
         if now - s.since > IN_THE_WAY {
             if s.in_lane.is_none() && look_up > 0 {
                 look_up -= 1;
                 s.in_lane = Some(roads.nearest(c.plan.at, None, false).is_some_and(|l| l.off < LANE));
+                if s.in_lane == Some(true) {
+                    info!("{now:.1} an empty car of {} is in the way at {:.0}, {:?}", c.owner, c.plan.at, c.keeper);
+                }
             }
             if s.in_lane == Some(true) {
                 calls.there(c.who.to_bits(), Need::Tow, at, now);
+                let stands = |car: Entity| cars.iter().any(|o| o.who == car && o.velocity.length() < 0.5);
+                let held_up = |f: &Folk| !f.dead && !f.player && f.car.is_some_and(stands) && f.at.distance(at) < HELD_UP.0;
+                if now - s.since > IN_THE_WAY + HELD_UP.1 && folk.iter().any(held_up) {
+                    calls.reported(c.who.to_bits(), Need::Tow);
+                }
             }
         }
     }

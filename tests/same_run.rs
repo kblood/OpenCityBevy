@@ -1,4 +1,5 @@
-//! Whether a play script gives the same game every time, with all threads at work. Two processes play it in step and tell each other's frames apart.
+//! Whether a play script gives the same game every time, whoever runs the systems: all threads in one process, one after the other in the
+//! second. Both play it in step, and each other's frames are told apart.
 //! Needs the city: `node tools/fetch-assets.mjs`.
 
 use bevy::{
@@ -7,7 +8,7 @@ use bevy::{
 };
 use oc_contract::*;
 use oc_police::wants::Report;
-use opencity_bevy::{faults, game::Game, play::PlayPlugin, start};
+use opencity_bevy::{faults, game::Game, play::PlayPlugin, start, threads::OneByOnePlugin};
 use std::{
     collections::{BTreeMap, HashSet},
     io::{Read, Write},
@@ -17,7 +18,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// What one process is to do: `address|script`.
+/// What one process is to do: `address|script`, and `|one` behind it runs all systems on one thread.
 const LIFE: &str = "OPENCITY_SAME_RUN";
 
 #[derive(Resource)]
@@ -81,7 +82,8 @@ fn folder(id: u32) -> std::path::PathBuf {
 }
 
 fn live(order: &str) {
-    let (address, script) = order.split_once('|').unwrap();
+    let mut words = order.split('|');
+    let (address, script) = (words.next().unwrap(), words.next().unwrap());
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let assets = root.join("assets");
     let mut app = App::new();
@@ -93,6 +95,9 @@ fn live(order: &str) {
     app.insert_resource(Wire(TcpStream::connect(address).unwrap()))
         .init_resource::<Read4>()
         .add_systems(Update, snap("react").after(Phase::React).before(Phase::Show));
+    if words.next() == Some("one") {
+        app.add_plugins(OneByOnePlugin { drawing: false });
+    }
     app.finish();
     app.cleanup();
     while app.should_exit().is_none() {
@@ -142,13 +147,13 @@ fn only(a: &[&str], b: &[&str]) -> String {
 fn compare(script: &str, until: f64, limit: Duration) -> String {
     let began = Instant::now();
     let door = TcpListener::bind("127.0.0.1:0").unwrap();
-    let start = || {
+    let start = |how: &str| {
         let mut it = Command::new(std::env::current_exe().unwrap());
-        it.args(["--exact", "a_script_plays_the_same_twice"]).env(LIFE, format!("{}|{script}", door.local_addr().unwrap()));
+        it.args(["--exact", "a_script_plays_the_same_twice"]).env(LIFE, format!("{}|{script}{how}", door.local_addr().unwrap()));
         let it = it.stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
         Twin::meet(it, &door)
     };
-    let mut twins = [start(), start()];
+    let mut twins = [start(""), start("|one")];
     let mut found: BTreeMap<&str, String> = BTreeMap::new();
     let (mut snaps, mut last) = (0, String::new());
     let end = loop {

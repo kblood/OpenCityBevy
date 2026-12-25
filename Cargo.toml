@@ -81,7 +81,7 @@ chunks_exact_to_as_chunks = "allow"
 [package]
 name = "opencity-bevy"
 description = "Our open city in Rust and Bevy, in a pixelated low-resolution 3D style"
-version = "0.5.45" # 0.<milestone>.<build>, see docs/ROADMAP.md
+version = "0.5.46" # 0.<milestone>.<build>, see docs/ROADMAP.md
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -95,6 +95,10 @@ path = "src/lib.rs"
 [[bin]]
 name = "OpenCityBevy"
 path = "src/main.rs"
+
+[features]
+# The list of systems that `costs` writes names them too. Only for measuring: Bevy then carries all their names.
+names = ["bevy/debug"]
 
 [dependencies]
 bevy.workspace = true

@@ -14,6 +14,8 @@ const MOUTH: f32 = 7.0;
 const THROUGH: f32 = 1.2;
 /// Turning the car round in the road.
 const ABOUT: f32 = 25.0;
+/// And where there is no room for that: only when there is no other way at all.
+const NO_ROOM: f32 = 5000.0;
 const SPACING: f32 = 2.5;
 
 #[derive(Clone, Debug)]
@@ -263,16 +265,30 @@ impl Roads {
 
     /// The way for a police car from `from`, now heading along `yaw`, to the road nearest `to`. It may go against the traffic.
     pub fn way(&self, from: Vec2, yaw: f32, to: Vec2) -> Option<Path> {
-        let start = self.nearest(from, None, false)?;
+        self.find(from, yaw, to, false)
+    }
+    /// The same for a car that has no room to turn round in the street: on to the next junction first.
+    pub fn way_onward(&self, from: Vec2, yaw: f32, to: Vec2) -> Option<Path> {
+        self.find(from, yaw, to, true)
+    }
+    fn find(&self, from: Vec2, yaw: f32, to: Vec2, onward: bool) -> Option<Path> {
+        // Not against the traffic either, if a lane that goes its way is right there.
+        let mine = if onward { self.nearest(from, Some(yaw), false).filter(|s| s.off < 8.0) } else { None };
+        let start = mine.or_else(|| self.nearest(from, None, false))?;
         let goals = self.beside(to);
         let first = &self.edges[start.edge];
-        if let Some(goal) = goals.iter().find(|g| g.edge == start.edge) {
+        let with = (first.path.sample(start.s).1 - yaw).cos() >= 0.0;
+        let ahead_of_it = |g: &Spot| (g.s >= start.s) == with || (g.s - start.s).abs() < 8.0;
+        if let Some(goal) = goals.iter().find(|g| g.edge == start.edge && (!onward || ahead_of_it(g))) {
             let mut path = Path::new([from]);
             path.append(&first.path, start.s, goal.s);
             return Some(path);
         }
-        let with = (first.path.sample(start.s).1 - yaw).cos() >= 0.0;
-        let about = |along: bool| if along == with { 0.0 } else { ABOUT };
+        let about = |along: bool| match () {
+            _ if along == with => 0.0,
+            _ if onward => NO_ROOM,
+            _ => ABOUT,
+        };
         // Dijkstra from the car over junctions; `came` is the edge and whether it was driven along its direction.
         let mut cost = vec![f32::INFINITY; self.nodes.len()];
         let mut came: Vec<Option<(usize, bool)>> = vec![None; self.nodes.len()];
@@ -291,10 +307,12 @@ impl Roads {
                 break;
             }
             let g = cost[node as usize];
+            // Straight back the way it came would be turning round in the street as well.
+            let back = came[node as usize].filter(|_| onward).map(|(i, along)| (i, !along));
             for goal in &goals {
                 let last = &self.edges[goal.edge];
                 for (at, c, along) in [(last.from, goal.s, true), (last.to, (last.path.length() - goal.s) * WRONG_WAY, false)] {
-                    if node == at && g + c < best {
+                    if node == at && g + c < best && back != Some((goal.edge, along)) {
                         (best, end) = (g + c, Some((node, along, *goal)));
                     }
                 }
@@ -303,6 +321,9 @@ impl Roads {
             for (i, along) in forward.chain(self.into[node as usize].iter().map(|e| (*e, false))) {
                 let e = &self.edges[i];
                 let other = if along { e.to } else { e.from };
+                if back == Some((i, along)) {
+                    continue;
+                }
                 let c = g + e.path.length() * if along { 1.0 } else { WRONG_WAY } + if e.turns { TURN } else { 0.0 };
                 if c < cost[other as usize] {
                     (cost[other as usize], came[other as usize]) = (c, Some((i, along)));
@@ -426,6 +447,12 @@ pub mod tests {
         }
         // Nearby on the same road: straight there.
         assert!(roads.way(from, 0.0, Vec2::new(30.0, -98.0)).unwrap().length() < 40.0);
+        // Behind it on the same road: back at once, or on to the junction and round there.
+        let (east, behind) = (std::f32::consts::FRAC_PI_2, Vec2::new(-60.0, -98.0));
+        assert!(roads.way(from, east, behind).unwrap().length() < 80.0);
+        let on = roads.way_onward(from, east, behind).unwrap();
+        assert!((0..8).all(|i| on.sample(i as f32 * 10.0 + 1.0).1.sin() > 0.9) && on.end().unwrap().distance(behind) < 5.0);
+        assert!(on.length() < 400.0, "{} m", on.length());
         let round = roads.wander(from, std::f32::consts::FRAC_PI_2, 900.0, |n| n / 2).unwrap();
         assert!(round.length() >= 900.0);
     }

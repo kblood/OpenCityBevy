@@ -375,6 +375,30 @@ fn a_parked_car_that_was_pushed_into_a_lane_is_fetched_and_one_at_the_kerb_is_no
     assert_eq!(g.units().len(), 1);
 }
 
+/// The player's car pushed one on and on, and nobody on foot came past.
+#[test]
+fn a_driver_who_is_held_up_reports_an_empty_car_that_others_push() {
+    for queue in [false, true] {
+        let mut g = Game::new();
+        let left = g.parked(TRAFFIC, 40.0, -98.0, 1.0);
+        if queue {
+            let half = Vec2::new(0.95, 2.2);
+            let behind = car("mote_hatch", TRAFFIC, Keeper::Civilian, Vec3::new(32.0, 0.0, -98.0), EAST, half, 1.0, Motion::Guided);
+            let behind = g.app.world_mut().spawn(behind).id();
+            let who = g.put(Role::Civilian, 32.0, -98.0);
+            g.app.world_mut().get_mut::<Vehicle>(behind).unwrap().seats[0] = Some(who);
+            g.app.world_mut().entity_mut(who).insert((Owner(TRAFFIC), Seated { car: behind, seat: 0 }));
+        }
+        for _ in 0..3 {
+            g.run(11.0);
+            g.app.world_mut().get_mut::<Body>(left).unwrap().at.x += 1.5;
+        }
+        g.run(15.0);
+        let call = g.app.world().resource::<Rescue>().calls.find(left.to_bits(), Need::Tow).map(|i| i.known);
+        assert_eq!(call, Some(queue));
+    }
+}
+
 /// Who stands at the cable: how far along it, from the crane to the car, and whether they step aside when they are asked.
 #[derive(Clone, Copy)]
 struct Crowd<'a> {
@@ -1622,6 +1646,48 @@ fn the_badly_hurt_in_custody_are_pushed_a_long_way_to_an_ambulance_that_is_stuck
     g.custody(12.0, -93.0, 10.0, true);
     assert!(g.until(90.0, |g| g.cared == [Aid::Begun]), "{:?}", g.units());
     assert!(g.until(30.0, |g| g.cared.len() == 2) && g.cared[1] == Aid::Taken, "{:?}", g.cared);
+}
+
+/// The second medic stood between the ambulance and a parked car and found no way out. Half a minute later the stretcher was at the
+/// patient all by itself, and nobody pushed it. Here a car stands beside their door, in their very place, or right behind the ambulance.
+#[test]
+fn a_stretcher_never_goes_anywhere_without_a_medic() {
+    for (place, side, along, taken) in [("beside", 3.3, 2.0, 25.0), ("around", 2.0, 2.0, 55.0), ("behind", 0.0, -5.65, 30.0)] {
+        let mut g = Game::new();
+        let hurt = g.custody(8.0, -93.0, 10.0, true);
+        from_the_west(&mut g, Need::Medic);
+        g.run(1.0);
+        let cars = jam(&mut g, 24.0);
+        left_there(&mut g, cars);
+        assert!(g.until(60.0, Game::works), "{place}: {:?}", g.units());
+        let world = g.app.world_mut();
+        let mut vans = world.query_filtered::<&mut Body, With<Unit>>();
+        let mut body = vans.single_mut(world).unwrap();
+        body.yaw = EAST;
+        let van = *body;
+        let at = flat(van.at) + crate::right(EAST) * side + crate::ahead(EAST) * along;
+        assert!(flat(van.at).distance(Vec2::new(8.0, -93.0)) > 40.0, "{place}: {van:?}");
+        g.parked(VEHICLES, at.x, at.y, 1.0);
+        let (mut last, mut since) = (None::<Vec2>, None);
+        let gone = g.until(180.0, |g| {
+            let now = g.app.world().resource::<Clock>().seconds;
+            if g.cared.contains(&Aid::Begun) {
+                since.get_or_insert(now);
+            }
+            assert!(!g.there(hurt) || since.is_none_or(|s| now - s < taken), "{place}: {:?} after {taken} s", stretcher(g));
+            let Some((bed, loaded)) = stretcher(g) else { return last.is_some() };
+            let leap = last.map_or(0.0, |p| p.distance(bed));
+            assert!(leap < 2.5, "{place}: {leap} m at once to {bed}");
+            last = Some(bed);
+            let world = g.app.world_mut();
+            let near = world.query_filtered::<&Body, With<Hand>>().iter(world).map(|b| flat(b.at).distance(bed)).fold(9.0, f32::min);
+            assert!(!loaded || near < 3.0, "{place}: nobody at the stretcher at {bed}");
+            false
+        });
+        assert!(gone && g.cared == [Aid::Begun, Aid::Taken], "{place}: {:?}, last at {last:?}", g.cared);
+        let world = g.app.world_mut();
+        assert_eq!(world.query::<&Unit>().single(world).unwrap().carried, 1, "{place}");
+    }
 }
 
 #[test]

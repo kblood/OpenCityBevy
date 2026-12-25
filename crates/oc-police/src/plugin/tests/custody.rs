@@ -506,3 +506,232 @@ fn far_from_the_player_it_is_only_decided_how_it_ends() {
     g.run(1.0);
     assert!(g.app.world().get_entity(who).is_err() && g.arrested == 1 && g.police().cases.is_empty());
 }
+
+/// Somebody in handcuffs is about to be led off: sets them and both officers down somewhere else, and the player beside them.
+fn cuffed_at(at: Vec3) -> (Game, Entity, Entity, Seen) {
+    let (mut g, unit) = patrol(Answer::Complies, Outcome::Arrest, None);
+    let who = criminal(&mut g, CrimeKind::Robbery);
+    let mut seen = Seen::default();
+    seen.until(&mut g, who, Some(Stage::Led), 100.0);
+    let crew = g.app.world().get::<Unit>(unit).unwrap().crew.clone();
+    g.place(who, at);
+    crew.iter().zip([1.0, -2.6]).for_each(|(cop, side)| g.place(*cop, at + Vec3::X * side));
+    let me = g.me;
+    g.place(me, at + Vec3::new(8.0, 0.0, 8.0));
+    g.app.insert_resource(View { eye: at + Vec3::new(8.0, 2.0, 8.0), forward: -Vec3::Z });
+    seen.said.clear();
+    (g, unit, who, seen)
+}
+fn far_from(g: &Game, a: Entity, b: Entity) -> f32 {
+    let at = |e: Entity| flat(g.app.world().get::<Body>(e).unwrap().at);
+    at(a).distance(at(b))
+}
+
+#[test]
+fn their_own_car_sixty_metres_away_is_near_enough_to_walk_to() {
+    let (mut g, unit, who, mut seen) = cuffed_at(Vec3::new(10.0, 0.0, -38.0));
+    let far = far_from(&g, who, unit);
+    assert!((55.0..70.0).contains(&far), "{far} m");
+    seen.until(&mut g, who, Some(Stage::Rides), 120.0);
+    assert!(!seen.stages.contains(&Stage::Waits), "{seen:?}");
+    assert_eq!((g.app.world().get::<Seated>(who).unwrap().car, g.arrested, seen.walk_on), (unit, 1, 0), "{seen:?}");
+}
+
+#[test]
+fn when_no_car_gets_through_they_walk_to_their_own_however_far() {
+    let (mut g, unit, who, mut seen) = cuffed_at(Vec3::new(10.0, 0.0, 0.0));
+    let far = far_from(&g, who, unit);
+    assert!((92.0..110.0).contains(&far), "{far} m");
+    seen.until(&mut g, who, Some(Stage::Waits), 1.0);
+    g.run(0.2);
+    // Walls all round the one that is sent, in the picture, so that nobody takes it back.
+    let car = g.police().cases[0].course.as_ref().unwrap().fetch.unwrap();
+    let at = g.app.world().get::<Body>(car).unwrap().at;
+    let wall = |x: f32, z: f32, w: f32, d: f32| Obb::new(at + Vec3::new(x, 2.0, z), Vec3::new(w, 4.0, d), 0.0, 0.0, Kind::Solid);
+    let pen = vec![wall(0.0, -5.0, 10.4, 0.4), wall(0.0, 5.0, 10.4, 0.4), wall(-5.0, 0.0, 0.4, 10.4), wall(5.0, 0.0, 0.4, 10.4)];
+    g.app.world_mut().resource_mut::<Town>().solids = Arc::new(Solids::from_boxes(pen));
+    let eye = g.app.world().resource::<View>().eye;
+    g.app.insert_resource(View { eye, forward: (at - eye).normalize() });
+    seen.until(&mut g, who, Some(Stage::Rides), 260.0);
+    assert!(g.app.world().get::<Body>(car).unwrap().at.distance(at) < 5.0, "it got through");
+    assert_eq!((g.app.world().get::<Seated>(who).unwrap().car, g.arrested, seen.walk_on), (unit, 1, 0), "{seen:?}");
+    use Stage::*;
+    assert!(seen.stages.ends_with(&[Waits, Led, Loads, Rides]) && seen.said.contains("We walk to ours"), "{seen:?}");
+}
+
+#[test]
+fn without_any_car_they_walk_to_the_station_and_go_in_when_nobody_looks() {
+    // No street leads near there, so the car that is sent never comes near enough.
+    let door = crate::wants::STATION.0;
+    let (mut g, unit, who, mut seen) = cuffed_at(door + Vec3::new(-30.0, 0.0, 0.0));
+    g.app.world_mut().get_mut::<Vehicle>(unit).unwrap().shape = 0.0;
+    seen.until(&mut g, who, Some(Stage::Waits), 1.0);
+    seen.until(&mut g, who, Some(Stage::Led), 92.0);
+    assert!(seen.said.contains("Another car is coming"), "{seen:?}");
+    g.run(50.0);
+    // The player still looks: they stand at the door, in hand.
+    let at = g.app.world().get::<Body>(who).unwrap().at;
+    assert!(flat(at).distance(flat(door)) < 1.6 && g.police().cases.len() == 1, "at {at}");
+    let me = g.me;
+    g.place(me, door + Vec3::new(0.0, 0.0, 40.0));
+    g.app.insert_resource(View { eye: door + Vec3::new(0.0, 2.0, 40.0), forward: Vec3::Z });
+    g.run(0.3);
+    assert!(g.app.world().get_entity(who).is_err() && g.police().cases.is_empty());
+    assert_eq!((g.arrested, g.app.world().resource::<Messages<WalkOn>>().len()), (1, 0));
+}
+
+/// A patrol on its way east, with cars that stand in these rows, and then somebody has robbed somebody at `x`.
+fn called_in_a_full_street(rows: &[(f32, f32)], x: f32) -> (Game, Entity) {
+    let (mut g, unit) = patrol(Answer::Complies, Outcome::Arrest, None);
+    for (z, from) in rows {
+        for i in 0..9 {
+            g.make_car(Vec3::new(from + 6.0 * i as f32, 0.0, *z), if *z < -100.0 { -FRAC_PI_2 } else { FRAC_PI_2 }, 1);
+        }
+    }
+    g.run(1.5);
+    let who = criminal_at(&mut g, CrimeKind::Robbery, x);
+    g.run(0.3);
+    assert_eq!(g.app.world().get::<Unit>(unit).unwrap().duty, Duty::Case(who));
+    (g, unit)
+}
+
+#[test]
+fn a_crew_whose_call_is_behind_it_drives_on_to_the_junction_when_the_other_lane_is_full() {
+    let (mut g, unit) = called_in_a_full_street(&[(-102.0, -34.0)], -80.0);
+    for _ in 0..500 {
+        g.run(0.051);
+        let (body, unit) = (g.app.world().get::<Body>(unit).unwrap(), g.app.world().get::<Unit>(unit).unwrap());
+        if body.at.x > 80.0 {
+            assert!(unit.onward > 0.0, "it never wanted to turn");
+            return;
+        }
+        assert!(body.yaw.sin() > 0.85 && !unit.go.turning() && !unit.go.backing(), "across the street at {}", body.at);
+    }
+    panic!("it stands at {}", g.app.world().get::<Body>(unit).unwrap().at);
+}
+
+#[test]
+fn a_crew_with_a_call_stays_in_the_queue_when_it_cannot_get_past() {
+    let (mut g, unit) = called_in_a_full_street(&[(-102.0, -20.0), (-98.0, 12.0), (-94.8, -14.0)], 75.0);
+    for _ in 0..300 {
+        g.run(0.051);
+        let (body, unit) = (g.app.world().get::<Body>(unit).unwrap(), g.app.world().get::<Unit>(unit).unwrap());
+        assert!((body.at.z + 98.0).abs() < 0.8 && !unit.go.backing() && !unit.out, "out of the queue at {}", body.at);
+    }
+    let x = g.app.world().get::<Body>(unit).unwrap().at.x;
+    assert!((0.0..8.0).contains(&x), "it stands at {x}");
+}
+
+/// Every lane before the crossing in the west is full of cars that stand.
+const FULL: [(f32, f32); 3] = [(-102.0, -78.0), (-98.0, -78.0), (-94.8, -78.0)];
+
+/// In that crossing, behind them.
+const CROSSING: Vec3 = Vec3::new(-85.5, 0.0, -98.0);
+
+fn stands_in_the_crossing(g: &mut Game, unit: Entity) {
+    let world = g.app.world_mut();
+    let mut body = world.get_mut::<Body>(unit).unwrap();
+    (body.at, body.yaw, body.velocity) = (CROSSING, FRAC_PI_2, Vec3::ZERO);
+    let mut mine = world.get_mut::<Unit>(unit).unwrap();
+    (mine.speed, mine.park, mine.planned_at, mine.go) = (0.0, None, 0.0, drive::Follower::default());
+    let plan = junction::outline(g.app.world().get::<Body>(unit).unwrap());
+    assert!(g.police().roads.junction(&plan));
+}
+
+/// Whether it gets away from there within so many seconds.
+fn gets_out_of_the_crossing(g: &mut Game, unit: Entity, seconds: f32) -> bool {
+    (0..(seconds / 0.051) as u32).any(|_| {
+        g.run(0.051);
+        g.app.world().get::<Body>(unit).unwrap().at.distance(CROSSING) > 3.0
+    })
+}
+
+/// A car with somebody at the wheel, who waits.
+fn driven(g: &mut Game, at: Vec3, yaw: f32) -> Entity {
+    let car = g.make_car(at, yaw, 1);
+    g.app.world_mut().get_mut::<Vehicle>(car).unwrap().keeper = Keeper::Civilian;
+    *g.app.world_mut().get_mut::<Motion>(car).unwrap() = Motion::Guided;
+    car
+}
+
+#[test]
+fn a_crew_with_a_call_does_not_wait_in_line_in_a_junction() {
+    let (mut g, unit) = called_in_a_full_street(&FULL, 75.0);
+    stands_in_the_crossing(&mut g, unit);
+    assert!(gets_out_of_the_crossing(&mut g, unit, 6.0));
+}
+
+#[test]
+fn a_patrol_on_its_round_does_not_wait_for_long_in_a_junction() {
+    let (mut g, unit) = patrol(Answer::Complies, Outcome::Arrest, None);
+    for (z, from) in FULL {
+        for i in 0..9 {
+            driven(&mut g, Vec3::new(from + 6.0 * i as f32, 0.0, z), if z < -100.0 { -FRAC_PI_2 } else { FRAC_PI_2 });
+        }
+    }
+    assert_eq!(g.app.world().get::<Unit>(unit).unwrap().duty, Duty::Patrol);
+    // The player looks at it, so that nobody just puts it aside.
+    g.app.insert_resource(View { eye: Vec3::new(0.0, 2.0, -97.0), forward: Vec3::NEG_X });
+    stands_in_the_crossing(&mut g, unit);
+    // In a queue it waits a while, like everybody else.
+    assert!(!gets_out_of_the_crossing(&mut g, unit, 10.0));
+    assert!(gets_out_of_the_crossing(&mut g, unit, 12.0));
+}
+
+/// It went round a car that turned right, into those who came from the other side, and shut the crossing for 40 s.
+#[test]
+fn a_patrol_in_a_junction_waits_for_somebody_who_turns_before_it() {
+    // Nearly across already, and when it has only just begun but is a bit to the side.
+    for (z, yaw) in [(-97.5, 0.3), (-96.1, 0.9)] {
+        let (mut g, unit) = patrol(Answer::Complies, Outcome::Arrest, None);
+        let turns = driven(&mut g, Vec3::new(-79.6, 0.0, z), yaw);
+        g.run(1.0);
+        stands_in_the_crossing(&mut g, unit);
+        for _ in 0..160 {
+            g.run(0.051);
+            let (body, unit) = (g.app.world().get::<Body>(unit).unwrap(), g.app.world().get::<Unit>(unit).unwrap());
+            let stays = body.at.distance(CROSSING) < 2.0 && !unit.go.backing();
+            assert!(stays, "{z}: it does not wait at {}", body.at);
+        }
+        g.app.world_mut().despawn(turns);
+        assert!(gets_out_of_the_crossing(&mut g, unit, 5.0), "{z}");
+    }
+}
+
+#[test]
+fn seconds_in_a_junction_count_on_until_the_car_is_out_of_it() {
+    let (mut g, unit) = patrol(Answer::Complies, Outcome::Arrest, None);
+    g.app.world_mut().resource_scope(|world, p: Mut<Police>| {
+        let mut unit = world.get_mut::<Unit>(unit).unwrap();
+        let mut goes = |x: f32, speed: f32| {
+            unit.speed = speed;
+            let car = Plan { at: Vec2::new(x, -98.0), yaw: FRAC_PI_2, half: Vec2::new(0.9, 2.2) };
+            junction::watch(&p, &mut unit, &car, 0.0, 1.0);
+            unit.stand.seconds
+        };
+        let there = [(-85.5, 0.0), (-83.0, 6.0), (-84.0, -3.0), (-85.5, 0.0), (-60.0, 6.0)];
+        assert_eq!(there.map(|(x, speed)| goes(x, speed)), [1.0, 1.0, 1.0, 2.0, 0.0]);
+    });
+}
+
+/// It went round somebody on the side of the kerb, and then stood behind the parked cars there with its own lane free beside it.
+#[test]
+fn a_patrol_comes_back_to_its_lane_before_the_parked_cars_when_that_is_free() {
+    let (mut g, unit) = patrol(Answer::Complies, Outcome::Arrest, None);
+    for i in 0..6 {
+        g.make_car(Vec3::new(-8.0 + 6.0 * i as f32, 0.0, -94.8), FRAC_PI_2, 1);
+    }
+    // On the other side there is even less room.
+    g.make_car(Vec3::new(-16.0, 0.0, -101.6), -FRAC_PI_2, 1);
+    g.run(1.0);
+    let world = g.app.world_mut();
+    let mut body = world.get_mut::<Body>(unit).unwrap();
+    (body.at, body.yaw, body.velocity) = (Vec3::new(-26.0, 0.0, -98.0), FRAC_PI_2, Vec3::ZERO);
+    let mut mine = world.get_mut::<Unit>(unit).unwrap();
+    (mine.speed, mine.planned_at, mine.go) = (0.0, 0.0, drive::Follower::default());
+    // It has just backed off, and goes on beside its lane.
+    mine.go.pass();
+    g.run(12.0);
+    let at = g.app.world().get::<Body>(unit).unwrap().at;
+    assert!(at.x > 0.0 && (at.z + 98.0).abs() < 0.6, "it stands at {at}");
+}

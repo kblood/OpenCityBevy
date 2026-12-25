@@ -23,6 +23,7 @@ struct Log {
     /// What the guards were told, and how many stars there are to be.
     orders: Vec<String>,
     films: Vec<String>,
+    arms: Vec<String>,
 }
 
 const DT: f32 = 0.05;
@@ -157,6 +158,7 @@ fn dens(
     mut alarm: MessageReader<SetAlarm>,
     mut stars: MessageReader<SetWanted>,
     mut films: MessageReader<crate::wants::Film>,
+    mut arms: MessageReader<GiveWeapon>,
     mut answer: MessageWriter<Reserved>,
 ) {
     for r in asked.read() {
@@ -171,6 +173,7 @@ fn dens(
     log.freed += freed.read().count();
     log.news.extend(news.read().cloned());
     log.films.extend(films.read().map(|f| f.0.clone()));
+    log.arms.extend(arms.read().map(|a| a.weapon.clone()));
 }
 
 /// Every kind of goal of a quiet job: a scene, something to take from under somebody's nose, a choice, somebody to go after.
@@ -250,6 +253,14 @@ const HUNTED: &str = r##"{ "id": "job", "name": "The Tail", "giver": "Ada Bell",
     "people": { "tail": { "name": "the tail", "seed": 2, "drives": "coupe", "does": "hunts" } },
     "cars": { "coupe": { "name": "the tail's car", "model": "vireo_coupe", "paint": "#20242b", "at": [30, -1.7], "yaw": -1.5708 } },
     "goals": [ { "goal": "escape", "from": "tail", "to": [1.7, 100], "radius": 60, "text": "Get away." } ] }"##;
+
+/// Somebody who drives away, and talks where they were caught.
+const CAUGHT: &str = r##"{ "id": "job", "name": "The Wages", "giver": "Ada Bell", "giver_seed": 1, "about": "Stop them.", "pays": 100,
+    "start": [-60, 7],
+    "people": { "tail": { "name": "the driver", "seed": 2, "drives": "coupe", "does": "flees" } },
+    "cars": { "coupe": { "name": "the coupe", "model": "vireo_coupe", "paint": "#20242b", "at": [30, -1.7], "yaw": -1.5708 } },
+    "goals": [ { "goal": "chase", "who": "tail", "to": [[1.7, 100]], "radius": 14, "text": "After them." },
+               { "goal": "talk", "with": ["tail"], "radius": 12, "lines": ["The driver: One.", "The driver: Two.", "The driver: Three."], "text": "Talk." } ] }"##;
 
 struct Game {
     app: App,
@@ -382,6 +393,18 @@ impl Game {
         self.wait(CLIMB as f32 + 0.6);
         assert_eq!(self.res::<Goal>().text, "Take the man down.");
         assert_eq!(self.app.world().get::<Owner>(car), Some(&Owner(MISSIONS)), "asked back from core");
+    }
+    /// To the hospital or the station and out of there, and the last goal again.
+    fn lose_and_try_again(&mut self, arrested: bool) {
+        let who = self.hero;
+        self.send(Setback { arrested });
+        self.wait(0.2);
+        self.send(GetOut { who, dive: false });
+        self.wait(0.1);
+        self.put(who, 100.0, -7.0);
+        self.wait(2.0);
+        self.press(&[Action::Interact]);
+        self.wait(2.5);
     }
 }
 
@@ -584,6 +607,53 @@ fn a_second_try_brings_the_cast_and_the_wheel_back() {
     assert_eq!((game.ours(), game.res::<Goal>().text.as_str()), (3, "Take the man down."), "the goal that was lost, not the first");
     let van = game.extra("van");
     assert_eq!(game.app.world().get::<Seated>(who).map(|s| (s.car, s.seat)), Some((van, 0)));
+}
+
+/// No goal speaks of the van after the first one, and it is still what the player came in.
+#[test]
+fn a_second_try_brings_back_a_car_that_no_goal_names_any_more() {
+    let job = JOB
+        .replace(r#", "needs": ["friend"]"#, "")
+        .replace(r#""goal": "deliver", "to": [1.7, -60], "car": "van""#, r#""goal": "go", "to": [1.7, -60]"#);
+    let mut game = Game::with(&job);
+    game.start_guest();
+    game.steal();
+    game.lose_and_try_again(true);
+    let who = game.hero;
+    assert_eq!(game.res::<Goal>().text, "Take the man down.");
+    let van = game.extra("van");
+    assert_eq!(game.app.world().get::<Seated>(who).map(|s| (s.car, s.seat)), Some((van, 0)));
+}
+
+/// They gave up far from where they set out, and the player is put back beside them, not beside an empty street.
+#[test]
+fn whoever_was_caught_is_still_there_on_a_second_try() {
+    let mut game = Game::with(CAUGHT);
+    game.start_guest();
+    let coupe = game.extra("coupe");
+    let start = game.at(coupe);
+    assert!(game.until(30.0, |g| g.at(coupe).distance(start) > 25.0), "they do not drive off");
+    let at = game.at(coupe);
+    game.put(game.hero, at.x, at.y + 5.0);
+    assert!(game.until(5.0, |g| g.res::<Goal>().text == "Talk."));
+    let caught = game.at(coupe);
+    game.lose_and_try_again(true);
+    let again = game.at(game.extra("coupe"));
+    assert!(again.distance(caught) < 8.0 && again.distance(start) > 15.0, "caught at {caught}, back at {again}");
+}
+
+/// The weapon for the fight came with the goal before it. Only the police take it away: whoever was in hospital still has it.
+#[test]
+fn a_second_try_after_an_arrest_brings_the_weapon_for_the_fight() {
+    for (arrested, times) in [(true, 2), (false, 1)] {
+        let mut game = Game::with(&JOB.replace(r#""text": "Take the van.""#, r#""text": "Take the van.", "gives": [["bat", 1]]"#));
+        game.start();
+        game.steal();
+        assert_eq!(game.res::<Log>().arms, ["bat"]);
+        game.lose_and_try_again(arrested);
+        assert_eq!(game.res::<Goal>().text, "Take the man down.");
+        assert_eq!(game.res::<Log>().arms, vec!["bat"; times], "arrested: {arrested}");
+    }
 }
 
 #[test]
@@ -1040,6 +1110,28 @@ fn a_quiet_job_in_a_hideout() {
     let log = game.res::<Log>();
     assert_eq!((log.paid.as_slice(), log.freed, log.news.len()), (&[127][..], 1, 1));
     assert_eq!(game.res::<SaveParts>().0[MISSIONS], serde_json::json!({ "job": 1, "job/mine": 1 }));
+}
+
+/// It is put back for whoever has yet to take it, and not for whoever has it already.
+#[test]
+fn a_second_try_puts_the_thing_back_only_until_it_is_taken() {
+    let mut game = Game::with(QUIET);
+    game.app.insert_resource(Hideouts(vec![("den".into(), Vec3::new(100.0, 0.0, 7.0))]));
+    game.start_guest();
+    game.wait(0.3);
+    game.press(&[Action::Interact]);
+    game.wait(0.5);
+    assert_eq!((game.res::<Goal>().text.as_str(), game.res::<Log>().placed.len()), ("Take it.", 1));
+    game.lose_and_try_again(false);
+    assert_eq!((game.res::<Goal>().text.as_str(), game.res::<Log>().placed.len()), ("Take it.", 2));
+
+    game.put(game.hero, 100.0, 7.0);
+    game.wait(0.5);
+    game.send(HideoutNews { hideout: "den".into(), what: Happened::ThingTaken { key: "thing".into() } });
+    game.wait(0.5);
+    assert_eq!(game.res::<Menu>().owner, scene::CHOICE);
+    game.lose_and_try_again(false);
+    assert_eq!((game.res::<Menu>().owner.as_str(), game.res::<Log>().placed.len()), (scene::CHOICE, 2), "a second bag");
 }
 
 #[test]

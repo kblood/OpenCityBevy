@@ -1,0 +1,25 @@
+# Fast through downtown past a hideout, as fast as a player's clock goes. Half a second after it came near, the game needs what another
+# thread has found out about its ground. If that takes longer the game stands still: the worst frame in COSTS, and the most of
+# `hideouts` 1 in drive.json tell of it. It measures, so it is played alone and only when it is asked for:
+#   OPENCITY_SMOKE_ONLY=hideout-drive-many,hideout-drive-all node scripts/smoke.mjs
+title off
+wait 2
+tap backspace 3
+guard
+weather clear
+quality 0
+ahead
+hour 14
+place 153 60 0
+wait 2
+steal parked
+park 170 254 90
+wait 2
+nocuffs
+costs begin
+drive 380 254 26 through 40
+drive 450.1 200 26 through 40
+drive 560 131 26 through 40
+costs end drive
+nocuffs off
+state

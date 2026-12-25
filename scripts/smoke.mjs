@@ -13,7 +13,7 @@
 // OPENCITY_SMOKE_ONLY=<name>,<name> plays only these, and the route only when it is among them. In both, `zoo*` is all whose name begins so.
 // A name that no script has ends it at once, and so does a script in scripts/play that no list has.
 // `costs` (what every system takes, docs/COSTS.md), `look-twelve`, `look-cost`, `country-cost`, `lamp-cost`, `heli-cost`, `cockpit-cost` and `snow-cost` (docs/LOOK.md) are played only when named there, alone;
-// `snow-cost-2` and `-3` are the same again, for one run is not certain. `memory-long` too: twenty minutes of the game, and its memory.
+// `slow-cpu-many`, `-one` and `-all`, what a slow processor has to do, `heavy-cpu-` the same in the heaviest places, `hideout-drive-` in a drive past a hideout and `both-ways-` in short, too; `snow-cost-2` and `-3` are the same again, for one run is not certain. `memory-long` too: twenty minutes of the game, and its memory.
 // With --play <script> it plays that script instead (src/play.rs), and play.log beside the pictures holds what happened.
 // Without --exe it takes the release build from cargo's target folder. Exit 0 only when every check passed.
 import { execFileSync, spawn } from 'node:child_process';
@@ -49,6 +49,12 @@ measures.push(...['off', 'fixed', 'measure', 'off-2', 'fixed-2', 'measure-2', 'o
 })));
 // Automatic finds the quality itself, from Middle on: meant for a slow graphics card.
 measures.push(...['auto-quality', 'auto-quality-2'].map(name => ({ ...one('play/auto-quality.txt', 300, name), args: ['--auto-quality', 'on'] })));
+// Who runs the systems: `many` threads as Bevy has it, one for the game's side only, or as the game has it: one for `all` of each side.
+for (const [script, seconds] of [['slow-cpu', 130], ['heavy-cpu', 180], ['hideout-drive', 100], ['both-ways', 90]]) {
+  measures.push(...['many', 'one', 'all', 'many-2', 'one-2', 'all-2'].map(name => ({
+    ...one(`play/${script}.txt`, seconds, `${script}-${name}`), args: ['--one-by-one', name.replace(/-\d$/, '').replace('many', 'off')],
+  })));
+}
 // Only ever played by hand, with --play.
 const byHand = ['army', 'army-frames', 'look', 'web-costs', 'zoo-speed'];
 if (!script) {
@@ -123,7 +129,7 @@ function free() {
   return { memory, card };
 }
 
-if (past.route === null && parts > 1 && !wanted('route')) past.route = 0;
+if (past.route === null && parts > 1 && !wanted('route')) { past.route = 0; past.routeLeftOut = true; }
 let child;
 const watch = setInterval(() => child && taken(child, started), 2000);
 if (past.route !== null) await further();
@@ -214,14 +220,14 @@ async function further() {
   }
   for (const { name } of [...listed, ...speed]) past.scripts[name] ??= { ok: false, exit: null, seconds: 0, verdict: 'NOT PLAYED, no time left' };
   mkdirSync(out, { recursive: true });
-  writeFileSync(join(out, 'scripts.json'), `${JSON.stringify({ route: past.route, faults, scripts: past.scripts }, null, 1)}\n`);
+  writeFileSync(join(out, 'scripts.json'), `${JSON.stringify({ route: past.routeLeftOut ? 'not played' : past.route, faults, scripts: past.scripts }, null, 1)}\n`);
   for (const fault of faults) console.error(`FAIL engine fault in ${fault}`);
   if (faults.length && existsSync(report)) writeFileSync(report, `${JSON.stringify({ ...JSON.parse(readFileSync(report, 'utf8')), pass: false, faultsOfAll: faults }, null, 1)}\n`);
   console.log(`smoke: ${faults.length} engine faults in the route and the scripts`);
   const all = Object.entries(past.scripts);
   for (const [name, s] of all) console.log(`smoke: = ${s.ok ? 'PASS' : 'FAIL'} ${name}, ${Math.round(s.seconds)} s: ${s.verdict}`);
   const bad = all.filter(([, s]) => !s.ok).length;
-  console.log(`smoke: route ${past.route === 0 ? 'PASS' : 'FAIL'}, ${all.length - bad} of ${all.length} scripts passed`);
+  console.log(`smoke: route ${past.routeLeftOut ? 'NOT PLAYED' : past.route === 0 ? 'PASS' : 'FAIL'}, ${all.length - bad} of ${all.length} scripts passed`);
   process.exit(past.route || (faults.length || bad ? 1 : 0));
 }
 
@@ -256,7 +262,7 @@ function play({ file, seconds: limit, name, args: more = [] }, mine) {
       if (mine.back) return done();
       if (past.scripts[name]) return;
       const text = readFileSync(log, 'utf8');
-      for (const line of text.split('\n')) if (/^ERROR|^ENGINE FAULT|FAILED|FRAMES|PIECES|SLOW|COSTS of a frame|^play:|panicked/.test(line)) console.log(`smoke: ${name} ${line.trim()}`);
+      for (const line of text.split('\n')) if (/^ERROR|^ENGINE FAULT|FAILED|FRAMES|PIECES|SLOW|CLOCK|COSTS of a frame|^play:|panicked/.test(line)) console.log(`smoke: ${name} ${line.trim()}`);
       for (const [, fault] of text.matchAll(/^ENGINE FAULT (.*)$/gm)) faults.push(`${name}: ${fault.trim()}`);
       const verdict = text.match(/^play: .*$/gm)?.at(-1) ?? `no verdict, exit ${code}`;
       past.scripts[name] = { ok: code === 0, exit: code, seconds: (Date.now() - from) / 1000, verdict };

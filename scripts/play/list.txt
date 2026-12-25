@@ -96,6 +96,8 @@ play/story-31.txt 660
 play/story-32-burn.txt 420
 play/story-32-sign.txt 520
 play/story-again.txt 420
+play/story-retry-car.txt 240
+play/story-retry-weapon.txt 330
 play/story-22.txt 480
 play/story-27-yacht.txt 300
 play/story-27.txt 420

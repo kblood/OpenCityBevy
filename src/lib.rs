@@ -28,6 +28,7 @@ pub mod smoke;
 pub mod stage;
 pub mod start;
 pub mod systems;
+pub mod threads;
 pub mod timetable;
 pub mod warm;
 pub mod watch;

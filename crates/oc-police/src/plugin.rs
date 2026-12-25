@@ -425,6 +425,8 @@ struct Unit {
     stand: junction::Stand,
     /// Metres it stops earlier than it would like, not to stand in a junction.
     earlier: f32,
+    /// There was no room to turn round in the street: until then it looks for a way that goes on.
+    onward: f64,
 }
 
 /// Nobody is led further than this to a car that came for them.
@@ -633,6 +635,7 @@ fn make_unit(
         free_since: f64::NEG_INFINITY,
         stand: junction::Stand::default(),
         earlier: 0.0,
+        onward: f64::NEG_INFINITY,
     });
     car
 }
