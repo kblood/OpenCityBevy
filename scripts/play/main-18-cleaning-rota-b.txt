@@ -21,6 +21,8 @@ walk 172.5 374 20
 walk 175.4 372 6
 shot m18-overalls
 reach 8 take the cleaners' van
+# Not before the eyes of a patrol.
+clear 50 30
 board dray_box 40
 shot m18-van
 # Out past the car parked in front, and off at once: somebody misses the van, and the call comes some seconds later.

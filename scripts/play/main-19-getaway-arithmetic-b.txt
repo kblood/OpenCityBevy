@@ -49,6 +49,9 @@ run -582 -412 30
 run -602 -412 25
 run -602 -352 30
 run -583 -345 25
+# A patrol often stands a little up this road: beside the car until no officer is near, for one who sees it taken calls at once.
+run -582.8 -323 20
+clear 70 35
 board skarv_gt 45
 reach 5 bring the skarv
 drive 596 100 22 to 320
