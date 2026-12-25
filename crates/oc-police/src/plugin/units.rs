@@ -189,7 +189,9 @@ pub fn dispatch(
         let at = flat(body.at);
         let long = if spare > 0 || at.distance(here) > NO_HELP { LAIN.0 } else { LAIN.1 };
         let lies = cop.dead_since.is_some_and(|t| now - t > long);
-        let left = !dead && carless && (stars == 0 || unseen(at, FAR));
+        // Whoever has somebody in hand stays until that is over, also without a car.
+        let works = p.engaged(who) || p.contact(who);
+        let left = !dead && carless && !works && (stars == 0 || unseen(at, FAR));
         if seated.is_none() && (lies || left) && unseen(at, 60.0) || gone.contains(&who) {
             spare = spare.saturating_sub(usize::from(dead));
             commands.entity(who).try_despawn();
@@ -444,6 +446,18 @@ fn pulled_over(
     let (low, high) = (body.at.y + 0.4, body.at.y + 1.4);
     let open = |d: &f32| solids.slide(place(*d, -2.7), 0.9, low, high).1.is_none();
     (free && (1..).map(|n| n as f32 * 1.8).take_while(|d| *d < beside).all(|d| open(&d))).then_some(last)
+}
+
+/// Whether somebody comes towards this car in the other lane, too near to go round something there.
+fn towards(p: &Police, me: Entity, unit: &Unit) -> bool {
+    let go = &unit.go;
+    p.cars.iter().filter(|c| c.who != me && !c.empty && c.keeper != Keeper::Nobody).any(|c| {
+        let reach = drive::PASS_LENGTH + c.velocity.length() * PASSES;
+        (0..).map(|n| n as f32 * 3.0).take_while(|d| *d < reach.min(go.left())).any(|d| {
+            let (on, yaw) = go.path.sample(go.s + d);
+            crate::ahead(c.plan.yaw).dot(crate::ahead(yaw)) < -0.5 && c.plan.holds(on - right(yaw) * drive::PASS, 1.1)
+        })
+    })
 }
 
 /// How far the way ahead is free, along the path the car is about to take, and which car stands or drives there.
@@ -938,7 +952,10 @@ pub fn plan(
             p.cars.iter().any(|c| c.who != car && c.velocity.length() < 1.0 && c.plan.holds(q, 1.1))
                 || town.solids.slide(q, 0.9, low, high).1.is_some()
         };
-        unit.go.choose_side(taken);
+        // Without a siren nobody makes way for it, so it does not go round into those who come towards it.
+        if unit.go.choose_side(taken) && !vehicle.siren && unit.go.side < 0.0 && towards(p, car, unit) {
+            unit.go.side = 0.0;
+        }
         unit.go.come_back(|q| taken(q) || p.folk.iter().any(|f| f.car.is_none() && !f.dead && flat(f.at).distance(q) < 1.5));
         if unit.go.backing() && blocked(p, &town.solids, car, body, -1.0) {
             unit.order.speed = 0.0;

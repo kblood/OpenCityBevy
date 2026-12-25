@@ -559,25 +559,93 @@ fn when_no_car_gets_through_they_walk_to_their_own_however_far() {
     assert!(seen.stages.ends_with(&[Waits, Led, Loads, Rides]) && seen.said.contains("We walk to ours"), "{seen:?}");
 }
 
-#[test]
-fn without_any_car_they_walk_to_the_station_and_go_in_when_nobody_looks() {
+/// No car comes, theirs is a wreck, and they set out for the station, 40 m away.
+fn on_foot_to_the_station() -> (Game, Entity, Entity) {
     // No street leads near there, so the car that is sent never comes near enough.
-    let door = crate::wants::STATION.0;
-    let (mut g, unit, who, mut seen) = cuffed_at(door + Vec3::new(-30.0, 0.0, 0.0));
+    let (mut g, unit, who, mut seen) = cuffed_at(crate::wants::STATION.0 + Vec3::new(-30.0, 0.0, 0.0));
     g.app.world_mut().get_mut::<Vehicle>(unit).unwrap().shape = 0.0;
     seen.until(&mut g, who, Some(Stage::Waits), 1.0);
     seen.until(&mut g, who, Some(Stage::Led), 92.0);
     assert!(seen.said.contains("Another car is coming"), "{seen:?}");
-    g.run(50.0);
-    // The player still looks: they stand at the door, in hand.
-    let at = g.app.world().get::<Body>(who).unwrap().at;
-    assert!(flat(at).distance(flat(door)) < 1.6 && g.police().cases.len() == 1, "at {at}");
-    let me = g.me;
-    g.place(me, door + Vec3::new(0.0, 0.0, 40.0));
-    g.app.insert_resource(View { eye: door + Vec3::new(0.0, 2.0, 40.0), forward: Vec3::Z });
-    g.run(0.3);
-    assert!(g.app.world().get_entity(who).is_err() && g.police().cases.is_empty());
-    assert_eq!((g.arrested, g.app.world().resource::<Messages<WalkOn>>().len()), (1, 0));
+    (g, unit, who)
+}
+/// The player stands this far before the door of the station, with the face to it or away from it.
+fn before_the_station(g: &mut Game, far: f32, looks: bool) {
+    let door = crate::wants::STATION_ROOM.0.outside;
+    let (me, at) = (g.me, Vec3::new(door.x, 0.0, door.y + far));
+    g.place(me, at);
+    g.app.insert_resource(View { eye: at + Vec3::Y * 2.0, forward: if looks { -Vec3::Z } else { Vec3::Z } });
+}
+/// Until nobody deals with them any more: where they were last, and how many seconds they were within 8 m of the door.
+fn brought_in(g: &mut Game, who: Entity) -> (Vec2, f32) {
+    let (mut at, mut there) = (Vec2::ZERO, 0.0);
+    for _ in 0..2600 {
+        if g.police().cases.is_empty() {
+            return (at, there);
+        }
+        at = flat(g.app.world().get::<Body>(who).unwrap().at);
+        there += if at.distance(crate::wants::STATION_ROOM.0.outside) < 8.0 { 0.05 } else { 0.0 };
+        g.run(0.051);
+    }
+    panic!("still at {at} after {there} s there");
+}
+
+#[test]
+fn without_any_car_they_walk_to_the_station_and_go_in_also_when_somebody_looks() {
+    let room = crate::wants::STATION_ROOM.0;
+    for looks in [true, false] {
+        let (mut g, _, who) = on_foot_to_the_station();
+        before_the_station(&mut g, if looks { 15.0 } else { 40.0 }, looks);
+        let (at, there) = brought_in(&mut g, who);
+        // Seen by nobody they are gone at the door, else in the room.
+        assert!(if looks { room.holds(at) } else { at.distance(room.outside) < 1.1 }, "{looks}: last at {at}");
+        assert!(there < 20.0, "{looks}: {there} s before the door");
+        assert!(g.app.world().get_entity(who).is_err() && g.arrested == 1, "{looks}: they are not brought in");
+    }
+}
+
+#[test]
+fn nobody_vanishes_in_plain_sight_before_a_station_that_is_shut() {
+    let (mut g, _, who) = on_foot_to_the_station();
+    let door = crate::wants::STATION_ROOM.0.outside;
+    let shut = Obb::new(Vec3::new(door.x, 2.0, door.y - 4.0), Vec3::new(24.0, 4.0, 16.0), 0.0, 0.0, Kind::Solid);
+    g.app.world_mut().resource_mut::<Town>().solids = Arc::new(Solids::from_boxes(vec![shut]));
+    before_the_station(&mut g, 20.0, true);
+    let (at, _) = brought_in(&mut g, who);
+    assert!((3.5..8.0).contains(&at.distance(door)), "last at {at}");
+    g.run(0.2);
+    assert_eq!((owner(&g, who), *g.app.world().get::<Act>(who).unwrap()), ("people", Act::Move));
+}
+
+#[test]
+fn officers_without_a_car_stay_with_somebody_in_handcuffs_until_they_are_brought_in() {
+    let (mut g, unit, who) = on_foot_to_the_station();
+    assert!(g.app.world().get::<Unit>(unit).is_none_or(|u| u.duty == Duty::Lost));
+    let crew = g.police().cases[0].course.as_ref().map(|c| [c.contact, c.cover.unwrap()]).unwrap();
+    // So far away, and with the back to them, officers whose car is lost are taken out of the world.
+    before_the_station(&mut g, 90.0, false);
+    g.run(5.0);
+    assert!(crew.iter().all(|c| g.app.world().get_entity(*c).is_ok()) && g.police().cases.len() == 1);
+    brought_in(&mut g, who);
+    assert!(g.app.world().get_entity(who).is_err() && g.arrested == 1);
+    g.run(1.0);
+    assert!(crew.iter().all(|c| g.app.world().get_entity(*c).is_err()), "nothing keeps them now");
+}
+
+#[test]
+fn somebody_in_handcuffs_stays_in_hand_when_the_player_wakes_up_elsewhere_or_loads_a_game() {
+    for loads in [false, true] {
+        let (mut g, unit, who, mut seen) = cuffed_at(Vec3::new(10.0, 0.0, -38.0));
+        if loads {
+            g.send(Restored);
+        } else {
+            g.send(Setback { arrested: false });
+        }
+        g.run(0.5);
+        assert_eq!((owner(&g, who), *g.app.world().get::<Act>(who).unwrap()), (POLICE, Act::Cuffed), "{loads}");
+        seen.until(&mut g, who, Some(Stage::Rides), 120.0);
+        assert_eq!((g.app.world().get::<Seated>(who).unwrap().car, seen.walk_on), (unit, 0), "{loads}: {seen:?}");
+    }
 }
 
 /// A patrol on its way east, with cars that stand in these rows, and then somebody has robbed somebody at `x`.
@@ -734,4 +802,31 @@ fn a_patrol_comes_back_to_its_lane_before_the_parked_cars_when_that_is_free() {
     g.run(12.0);
     let at = g.app.world().get::<Body>(unit).unwrap().at;
     assert!(at.x > 0.0 && (at.z + 98.0).abs() < 0.6, "it stands at {at}");
+}
+
+/// With the kerb full it went round on the other side, and stood nose to nose with those who came from there.
+#[test]
+fn a_patrol_does_not_go_round_into_somebody_who_comes_towards_it() {
+    for (comes, goes_out) in [(true, false), (false, true)] {
+        let (mut g, unit) = patrol(Answer::Complies, Outcome::Arrest, None);
+        for i in 0..4 {
+            g.make_car(Vec3::new(-18.0 + 6.0 * i as f32, 0.0, -94.8), FRAC_PI_2, 1);
+        }
+        driven(&mut g, Vec3::new(-17.0, 0.0, -98.0), FRAC_PI_2);
+        if comes {
+            driven(&mut g, Vec3::new(-4.0, 0.0, -102.0), -FRAC_PI_2);
+        }
+        g.run(1.0);
+        let world = g.app.world_mut();
+        let mut body = world.get_mut::<Body>(unit).unwrap();
+        (body.at, body.yaw, body.velocity) = (Vec3::new(-26.0, 0.0, -98.0), FRAC_PI_2, Vec3::ZERO);
+        let mut mine = world.get_mut::<Unit>(unit).unwrap();
+        (mine.speed, mine.planned_at, mine.go) = (0.0, 0.0, drive::Follower::default());
+        mine.go.pass();
+        let out = (0..200).any(|_| {
+            g.run(0.051);
+            g.app.world().get::<Body>(unit).unwrap().at.z < -99.5
+        });
+        assert_eq!(out, goes_out, "somebody comes: {comes}, it is at {}", g.app.world().get::<Body>(unit).unwrap().at);
+    }
 }

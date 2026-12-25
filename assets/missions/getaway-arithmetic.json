@@ -55,7 +55,7 @@
         "Pax: I breathe on Sundays."
       ] },
     { "goal": "lose_wanted", "when": "seen", "text": "Make sure that nobody follows you." },
-    { "goal": "talk", "with": ["friend"], "radius": 9.0, "text": "Talk to Pax on the quay.",
+    { "goal": "talk", "with": ["friend"], "radius": 9.0, "text": "Get out and talk to Pax on the quay.",
       "lines": [
         "Pax: Nose out! You remembered!",
         "Remy: What is in all those envelopes?",

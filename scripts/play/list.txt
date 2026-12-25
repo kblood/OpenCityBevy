@@ -179,6 +179,7 @@ play/police-mugger.txt 300
 play/police-car-thief.txt 300
 play/police-hurt.txt 300
 play/police-badly-hurt.txt 300
+play/police-station-walk.txt 420
 play/street-groups.txt 240
 play/bicycle.txt 300
 play/mission-replay.txt 300
@@ -216,7 +217,7 @@ play/end-a-hundred-and-nine-steps.txt 440
 play/end-fog-duty.txt 440
 play/end-a-good-likeness.txt 440
 play/end-pell-papers.txt 440
-play/main-10-quiet-exit.txt 600
+play/main-10-quiet-exit.txt 700
 play/main-12-breathing-room.txt 600
 play/main-13-open-house.txt 420
 play/main-15-customer-survey.txt 600

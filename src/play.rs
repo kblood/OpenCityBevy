@@ -49,6 +49,8 @@
 //! - `card`: from here on `frames` also tells what the graphics card takes for a picture, by its own clock, pass by pass
 //! - `ahead [off]`: from here on a frame waits for the picture before it only, as in a window; else it waits for its own, and the card's
 //!   time is added to the processor's
+//! - `blocks begin` and `blocks end name`: in how many pictures in between the graphics driver gave or took back memory, and how long
+//!   those were beside the others; `blocks try`: how long it takes for that (`play/blocks.rs`)
 //! - `memory [name]`: tells how much of it the game has, where the system says so, how many entities, meshes and the like there
 //!   are, and what of it is held and by whom, as far as that is known (`play/stock.rs`); `memory every s`: tells it by itself from
 //!   here on, by the game's clock
@@ -87,7 +89,8 @@
 //! - `case put small|driving|theft|robbery warning|fine|let-go|arrest [argues|runs|fights] [s]`: a patrol near by, where the player has
 //!   to be on foot, stops somebody for that, with this outcome, until its officers speak to them; `case upto [metres]`: set down near
 //!   them; `case until stage [s]`: looks at them until it has come so far (`order argue flight fight yield talk write cuffs medics
-//!   treated aid led loads waits rides`); `case hurt [share]`: leaves them so much of their health; `case look [s]`; `case over [s]`:
+//!   treated aid led loads waits rides`), or `door`: at the door of the station; `case nocars`: takes every police car away, during the
+//!   `case` steps from there on; `case hurt [share]`: leaves them so much of their health; `case look [s]`; `case over [s]`:
 //!   until the police are done with them; `case stretcher [metres] [s]`: set down at the side of a stretcher with somebody on it, and
 //!   looks at it
 //! - `patrol [s]`: drives along the pavement before the eyes of a patrol car near by, until it says that one should pull over;
@@ -154,6 +157,7 @@ macro_rules! println {
     }};
 }
 
+mod blocks;
 mod card;
 mod clock;
 mod custody;
@@ -2572,6 +2576,12 @@ fn act(
             card::AHEAD.store(word(1) != "off", Ordering::Relaxed);
             done = Some(true);
         }
+        "blocks" => {
+            if let Some(told) = blocks::step(word(1), word(2)) {
+                play.say(w.clock.seconds, told);
+            }
+            done = Some(true);
+        }
         "memory" => {
             if word(1) == "every" {
                 play.stock = Some((number(2, 60.0).into(), now));
@@ -3430,6 +3440,9 @@ impl Plugin for PlayPlugin {
                     stock::drawn.after(RenderSystems::Cleanup),
                 ),
             );
+            if script.lines().any(|l| l.trim_start().starts_with("blocks")) {
+                blocks::add(render);
+            }
         }
     }
 

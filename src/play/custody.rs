@@ -1,7 +1,7 @@
 //! What a script needs to watch the police deal with somebody else than the player: `case ...`, see `play.rs`.
 
 use super::{story::place_near, *};
-use oc_police::wants::{Answer, Cases, Deed, InHand, Outcome, Rehearsal, Report, Stage};
+use oc_police::wants::{Answer, Cases, Deed, InHand, Outcome, Rehearsal, Report, Stage, at_station};
 use oc_rescue::wants::Stretcher;
 
 /// Whom the script has put there, and when they were last reported.
@@ -11,6 +11,8 @@ pub(super) struct Put {
     told: f64,
     /// Since when nobody is in the hands of the police.
     idle: f32,
+    /// The police have no cars.
+    carless: bool,
 }
 
 #[derive(SystemParam)]
@@ -98,7 +100,19 @@ impl Desk<'_, '_> {
             let of = |c: InHand| format!("{:?}, at {:?}", c.stage, spot.map(|s| flat(s.0).round()));
             println!("{now:7.1}  CASE {}", case.map_or("none".into(), of));
         }
+        if self.put.carless {
+            // Whoever drives one goes with it. The crew of the case is on foot by then.
+            for c in w.cars.iter().filter(|c| c.vehicle.keeper == Keeper::Police && w.me.seated.is_none_or(|s| s.car != c.id)) {
+                for e in c.vehicle.seats.iter().flatten().chain([&c.id]) {
+                    self.commands.entity(*e).try_despawn();
+                }
+            }
+        }
         match word(1) {
+            "nocars" => {
+                self.put.carless = word(2) != "off";
+                Some(true)
+            }
             "put" => {
                 let Some(what) = deed(word(2)) else { return Some(false) };
                 if first {
@@ -185,11 +199,16 @@ impl Desk<'_, '_> {
                 (t > 3.0).then_some(false)
             }
             "until" => {
-                let Some(wanted) = stage(word(2)) else { return Some(false) };
+                let wanted = stage(word(2));
+                let door = word(2) == "door";
+                if wanted.is_none() && !door {
+                    return Some(false);
+                }
                 if let Some((at, _)) = spot {
                     play.look(w, hands, at + Vec3::Y);
                 }
-                if case.is_some_and(|c| c.stage == wanted) {
+                let there = door && spot.is_some_and(|s| at_station(flat(s.0)));
+                if there || case.is_some_and(|c| Some(c.stage) == wanted) {
                     return Some(true);
                 }
                 (t > number(3, 60.0) || self.put.idle > 3.0).then_some(false)

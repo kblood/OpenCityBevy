@@ -19,7 +19,11 @@ use crate::{
 };
 use bevy::prelude::*;
 use oc_contract::*;
-use std::{cmp::Ordering, collections::BTreeMap, sync::Arc};
+use std::{
+    cmp::Ordering,
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 
 /// A failed mission waits this long to be tried again.
 const SECOND_CHANCE: f64 = 90.0;
@@ -48,6 +52,8 @@ pub struct Story {
     blow_at: f64,
     /// The police have taken what the player had, and nothing was handed out since.
     disarmed: bool,
+    /// The goals that have handed out what they give.
+    gave: BTreeSet<usize>,
 }
 /// How far apart the points of the trail are, and how many are kept.
 const CRUMB: f32 = 1.5;
@@ -57,6 +63,8 @@ const CRUMBS: usize = 60;
 struct Retry {
     since: f64,
     asked: f64,
+    /// What the player sat in when they asked for it.
+    sat: Option<Entity>,
 }
 
 impl Story {
@@ -218,14 +226,25 @@ pub fn begin(desk: &mut Desk, st: &mut Stage, mission: Mission) {
     desk.sent = None;
     // What an earlier try left on the street goes first.
     desk.troupe.clear(Some(Job::Story), st);
+    desk.troupe.forget_old();
     st.tell(run.mission.name.clone(), true);
     st.play("mission");
     st.started.write(MissionStarted { id: run.mission.id.clone() });
     st.film(&run.mission, "start");
     let mut den = Den::default();
     den.ask(&run, st);
-    desk.story =
-        Some(Story { run, failed_at: 0.0, retry: None, talks: None, warned: false, den, trail: Vec::new(), blow_at: 0.0, disarmed: false });
+    desk.story = Some(Story {
+        run,
+        failed_at: 0.0,
+        retry: None,
+        talks: None,
+        warned: false,
+        den,
+        trail: Vec::new(),
+        blow_at: 0.0,
+        disarmed: false,
+        gave: BTreeSet::new(),
+    });
 }
 
 fn won(story: &mut Story, desk: &mut Desk, st: &mut Stage) {
@@ -322,7 +341,7 @@ fn again(story: &mut Story, st: &mut Stage, hero: &Hero) {
     at.y = at.y.max(check.height);
     st.teleport.write(Teleport { who: hero.id, at, yaw: check.yaw });
     st.heat.write(SetWanted { stars: 0, at });
-    story.retry = Some(Retry { since: st.now(), asked: -10.0 });
+    story.retry = Some(Retry { since: st.now(), asked: -10.0, sat: hero.car });
 }
 
 /// False when the mission has to be given up.
@@ -334,9 +353,10 @@ fn retry(story: &mut Story, desk: &mut Desk, st: &mut Stage, hero: &Hero) -> boo
         return true;
     }
     if step.asked < 0.0 {
+        desk.troupe.spare_laden(st);
         desk.troupe.clear(Some(Job::Story), st);
         story.den.ask(&story.run, st);
-        enter(&story.run, desk, st, hero, Some(&check));
+        enter(&story.run, desk, st, hero, Some((&check, step.sat)));
         step.asked = 0.0;
         story.retry = Some(step);
         return true;
@@ -361,8 +381,10 @@ fn retry(story: &mut Story, desk: &mut Desk, st: &mut Stage, hero: &Hero) -> boo
     true
 }
 
-/// Brings the people and cars that belong to the present goal. With a check, also those of earlier goals who are still needed.
-fn enter(run: &Run, desk: &mut Desk, st: &mut Stage, hero: &Hero, check: Option<&Check>) {
+/// Brings the people and cars that belong to the present goal. For a second try, with its check and the car the player sat in, also
+/// those of earlier goals who are still needed.
+fn enter(run: &Run, desk: &mut Desk, st: &mut Stage, hero: &Hero, again: Option<(&Check, Option<Entity>)>) {
+    let check = again.map(|a| a.0);
     let m = run.mission.clone();
     // Whoever was to come with a goal that did not take place comes with the next one.
     let missed = |from: usize| from < run.goal && m.goals[from..run.goal].iter().all(|g| !g.fits(&run.tags));
@@ -392,7 +414,8 @@ fn enter(run: &Run, desk: &mut Desk, st: &mut Stage, hero: &Hero, check: Option<
         let expected = m.people.values().any(|p| p.wheels(0).any(|c| c == id));
         let keeper = if expected || car.locked { Keeper::Story } else { Keeper::Nobody };
         let new = NewCar { id, model: &car.model, paint: car.colour(), keeper, at, yaw, motion: Motion::Free };
-        let entity = troupe.car(Job::Story, new, st);
+        let old = again.and_then(|(_, sat)| troupe.old_car(&new, sat, st));
+        let entity = old.unwrap_or_else(|| troupe.car(Job::Story, new, st));
         let opened = m.goals[..run.goal].iter().any(|g| matches!(&g.what, What::Enter { car } if car == id));
         troupe.list.last_mut().expect("just made").alarmed = car.locked && !opened;
         for (who, p) in m.people.iter().filter(|(_, p)| p.drives.as_ref() == Some(id)) {
@@ -574,10 +597,13 @@ fn happen(story: &mut Story, desk: &mut Desk, st: &mut Stage, hero: &Hero, event
                 story.den.tell(&story.run, st);
             }
             let mut gives = story.run.now().gives.clone();
+            let first = story.gave.insert(story.run.goal) && !gives.is_empty();
             if story.disarmed {
                 gives.extend(story.run.handed_out());
             }
             story.disarmed &= gives.is_empty();
+            // On a second try only what is missing of it.
+            let gives = if first { gives } else { lacks(gives, &st.armed.0) };
             for (weapon, rounds) in gives {
                 st.arm.write(GiveWeapon { who: hero.id, weapon, rounds });
             }
@@ -606,6 +632,23 @@ fn happen(story: &mut Story, desk: &mut Desk, st: &mut Stage, hero: &Hero, event
         // Handled where the state is read.
         Event::Won | Event::Failed(_) => {}
     }
+}
+
+/// What is missing to have as many rounds as all of these together. Nobody has to give any back.
+pub fn lacks(gives: Vec<(String, u32)>, has: &[(String, u32)]) -> Vec<(String, u32)> {
+    let mut all: Vec<(String, u32)> = Vec::new();
+    for (weapon, rounds) in gives {
+        match all.iter_mut().find(|a| a.0 == weapon) {
+            Some(known) => known.1 += rounds,
+            None => all.push((weapon, rounds)),
+        }
+    }
+    all.retain_mut(|(weapon, rounds)| {
+        let had = has.iter().find(|h| h.0 == *weapon).map(|h| h.1);
+        *rounds = rounds.saturating_sub(had.unwrap_or(0));
+        had.is_none() || *rounds > 0
+    });
+    all
 }
 
 /// Everybody of the mission does their part.
