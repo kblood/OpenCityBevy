@@ -26,10 +26,6 @@ const LINE_MARGIN: f32 = 0.55;
 const STANDING: f32 = 0.2;
 /// Room in front of a car that will not move, to turn out past it.
 const TURN_OUT: f32 = 9.0;
-/// Over the track of the others in a junction: so far before the end of the place where the two ways meet, which is measured from
-/// middle to middle, a tail is past their cars. And with so much between them they drive by.
-const PAST_TRACK: f32 = 0.5;
-const PASSES_BY: f32 = 0.6;
 const PASS_PACE: f32 = 5.0;
 /// Who has found no gap to get past something at a junction is let through by the others for the first time, and not again before
 /// the second.
@@ -1015,14 +1011,12 @@ impl Street {
             }
             if o.gate != Some(c.edge) {
                 for h in &o.held {
-                    // Where it backs to counts already.
                     let tail = match h.left_at {
                         Some(at) => self.graph.edges[h.edge].length() + o.odo - at - o.half.y,
                         None if o.edge == h.edge => o.s - o.half.y,
                         None => f32::NEG_INFINITY,
-                    } - o.back.max(0.0);
-                    let shuts = |w: usize, to: f32| tail < to + 0.3 && !(tail > to - 1.5 && self.stands_past(o, c, w));
-                    if ways.iter().any(|&w| meets(h.edge, w).is_some_and(|z| shuts(w, z.to))) {
+                    };
+                    if ways.iter().any(|&w| meets(h.edge, w).is_some_and(|z| tail < z.to + 0.3)) {
                         return Some(Hold::Crosses(o.id));
                     }
                 }
@@ -1047,39 +1041,6 @@ impl Street {
             return Some(Hold::NoRoom);
         }
         self.stranger_comes(c, &ways).then_some(Hold::Stranger)
-    }
-
-    /// Does `o` stand, its tail over the way `w`, so that `c` gets by behind it? Only for ways straight on: in a bend a car takes more room.
-    fn stands_past(&self, o: &Car, c: &Car, w: usize) -> bool {
-        let e = &self.graph.edges[w];
-        if e.turn != Turn::Straight || o.still < 1.0 || o.back > 0.0 || c.aside.is_some() {
-            return false;
-        }
-        let wide = c.half.x + c.lean.abs() + PASSES_BY;
-        let side = right_of(o.forward) * o.half.x;
-        (-2..=2).all(|k| {
-            let p = o.at + o.forward * (o.half.y * k as f32 / 2.0);
-            [p - side, p + side].into_iter().all(|p| e.path.project(p).1.abs() > wide)
-        })
-    }
-    /// The room a car leaves to something that stands `gap` before it. That is enough to turn out past it; but in a junction it drives
-    /// up closer when its tail gets off the track of others by that. Not so far that it could not back into the junction again.
-    fn stand_off(&self, c: &Car, gap: f32) -> f32 {
-        let e = &self.graph.edges[c.edge];
-        let least = c.model().driving.gap;
-        // Its tail, if it touched that.
-        let tail = c.s - c.half.y + gap;
-        let past = e.zones.iter().map(|z| z.to - PAST_TRACK);
-        let past = past.filter(|to| tail - to > least - 0.6 && to + c.half.y < e.length() - 0.2);
-        past.reduce(f32::max).map_or(TURN_OUT, |to| (tail - to).clamp(least, TURN_OUT))
-    }
-    /// Can the car back so far in a junction without getting in the way of anybody who may drive there now?
-    fn may_back_over(&self, i: usize, need: f32) -> bool {
-        let c = &self.cars[i];
-        let tail = c.s - c.half.y - need;
-        let over = |way: usize| self.graph.edges[c.edge].zones.iter().any(|z| z.with == way && tail < z.to + 0.3);
-        let there = |(k, o): (usize, &Car)| k != i && o.held.iter().any(|h| over(h.edge));
-        !self.cars.iter().enumerate().any(there) && !self.stranger_comes(c, &[c.edge])
     }
 
     /// Has this car waited so long that those in `lane` leave it a gap now? From the lane beside its own that is every other car.
@@ -2094,19 +2055,6 @@ impl Street {
                 return Passing::Later;
             }
         }
-        if need > 0.0 && self.stand_off(c, first.gap) < TURN_OUT {
-            // It would shut the crossing again: only when it gets past at once from there.
-            let start = c.odo + c.half.y - need;
-            let full = (c.odo + first.span.near - 1.0).min(start + TURN_OUT);
-            let back = c.odo + run.far + 1.6 * c.half.y + 0.5;
-            let end = back + 8.0;
-            let seconds = (end - c.odo + need) / 4.0 + need / 1.2 + 1.0;
-            let free = |by: &f32| self.clear_beside(i, &route, &Aside { start, full, back, end, by: *by }, seconds);
-            if !self.may_back_over(i, need) || !sides.iter().any(free) {
-                (self.cars[i].retry_at, self.cars[i].lacks) = (self.now + 1.0, "it would shut the crossing");
-                return Passing::Later;
-            }
-        }
         if backs {
             self.cars[i].back = need;
             return Passing::Later;
@@ -2310,8 +2258,8 @@ impl Street {
                 if t.person() {
                     gap -= 1.2;
                 } else if (matches!(t.kind, Kind::Car | Kind::Junk) || t.empty) && self.stood(t) > 2.0 {
-                    // Room to turn out past it, but not at the price of the crossing.
-                    gap = (gap - (self.stand_off(c, a.gap) - driving.gap)).max(gap.min(0.3));
+                    // Room to turn out past it.
+                    gap = (gap - (TURN_OUT - driving.gap)).max(gap.min(0.3));
                 }
             }
             // Something that comes towards us eats up the gap too.
