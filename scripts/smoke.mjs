@@ -55,10 +55,12 @@ for (const [script, seconds] of [['slow-cpu', 130], ['heavy-cpu', 180], ['hideou
     ...one(`play/${script}.txt`, seconds, `${script}-${name}`), args: ['--one-by-one', name.replace(/-\d$/, '').replace('many', 'off')],
   })));
 }
-// The memory of the graphics card in blocks as Bevy asks for them, and in small ones.
-measures.push(...['wide', 'small', 'wide-2', 'small-2'].map(name => ({
-  ...one('play/windows-stops.txt', 60, `windows-stops-${name}`), args: name.startsWith('small') ? ['--card-memory', 'small'] : [],
-})));
+// What holds up the drawing on Windows: as the game has it, as Bevy has it, and with one of the two repairs only.
+const oldLights = ['--light-lists', 'bevy'], oldShapes = ['--moving-shapes', 'bevy'];
+const stops = { new: [], bevy: [...oldLights, ...oldShapes], lights: oldShapes, shapes: oldLights, small: ['--card-memory', 'small'] };
+for (const [name, args] of Object.entries(stops)) {
+  measures.push(...['', '-2'].map(again => ({ ...one('play/windows-stops.txt', 90, `windows-stops-${name}${again}`), args })));
+}
 // Only ever played by hand, with --play.
 const byHand = ['army', 'army-frames', 'look', 'web-costs', 'zoo-speed'];
 if (!script) {
