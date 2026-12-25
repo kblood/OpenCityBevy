@@ -1,13 +1,42 @@
 //! What the graphics card itself takes for a picture, by its own clock. `frames` measures all of a frame, the game's work and the
 //! waiting too, and that goes up and down by more than what a line in a shader costs.
 
+use crate::smoke;
 use bevy::{
     diagnostic::DiagnosticsStore,
     prelude::*,
-    render::{RenderApp, diagnostic::RenderDiagnosticsPlugin},
+    render::{
+        RenderApp,
+        diagnostic::RenderDiagnosticsPlugin,
+        render_resource::PollType,
+        renderer::{RenderDevice, RenderQueue},
+    },
 };
 use oc_platform::time::Instant;
-use std::collections::BTreeMap;
+use std::{
+    collections::BTreeMap,
+    sync::atomic::{AtomicBool, Ordering},
+};
+
+/// Whether the card may be a picture behind (the step `ahead`).
+pub static AHEAD: AtomicBool = AtomicBool::new(false);
+
+type Waits = Box<dyn FnOnce(&RenderDevice) + Send + Sync>;
+
+/// Waits until the card has drawn this picture, so that `frames` sees what it takes. With [`AHEAD`] only until it has drawn the one
+/// before, as in a window: card and processor then work side by side, and a frame takes as long as the slower of them.
+pub fn wait(device: Res<RenderDevice>, queue: Res<RenderQueue>, mut before: Local<Option<Waits>>) {
+    if !AHEAD.load(Ordering::Relaxed) {
+        *before = None;
+        return smoke::wait_for_gpu(device);
+    }
+    // Nothing more to draw, only a mark behind all of this picture.
+    let mark = queue.submit([]);
+    let this = move |device: &RenderDevice| _ = device.poll(PollType::Wait { submission_index: Some(mark), timeout: None });
+    if let Some(before) = before.replace(Box::new(this)) {
+        before(&device);
+    }
+}
 
 /// Only in a run whose script has the step `card`: asking costs a little too. Every `frames` then tells this as well.
 #[derive(Resource, Default)]

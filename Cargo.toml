@@ -96,6 +96,10 @@ path = "src/lib.rs"
 name = "OpenCityBevy"
 path = "src/main.rs"
 
+[features]
+# The list of systems that `costs` writes names them too. Only for measuring: Bevy then carries all their names.
+names = ["bevy/debug"]
+
 [dependencies]
 bevy.workspace = true
 oc-city.workspace = true

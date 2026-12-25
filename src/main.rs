@@ -11,7 +11,9 @@ use bevy::{
     winit::WinitPlugin,
 };
 use oc_hud::wants::SettingsFile;
-use opencity_bevy::{bot, face, farewell, faults, game, headless, limit, long, play, smoke, stage, start, timetable, window_check};
+use opencity_bevy::{
+    bot, face, farewell, faults, game, headless, limit, long, play, smoke, stage, start, threads, timetable, window_check,
+};
 use std::{path::PathBuf, process::ExitCode, time::Duration};
 
 fn main() -> ExitCode {
@@ -143,6 +145,11 @@ fn main() -> ExitCode {
     // `quality 1 auto`.
     if (matches!(quality, Some("measure" | "fixed" | "on")) && !bare) || (!automatic && quality != Some("off")) {
         app.add_plugins(limit::AutoQualityPlugin { finds });
+    }
+
+    // To measure what handing the systems to other threads costs.
+    if let Some(who) = value("--one-by-one") {
+        app.add_plugins(threads::OneByOnePlugin { drawing: who == "all" });
     }
 
     if let Some(desktop) = hidden {

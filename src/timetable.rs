@@ -11,6 +11,7 @@ use bevy::{
         world::{DeferredWorld, unsafe_world_cell::UnsafeWorldCell},
     },
     prelude::*,
+    render::RenderApp,
     utils::prelude::DebugName,
 };
 use oc_platform::time::Instant;
@@ -54,6 +55,8 @@ struct Row {
 
 /// One system.
 struct Each {
+    /// Empty unless the program was built with Bevy's feature `debug`.
+    name: String,
     /// Nanoseconds in this frame.
     now: Arc<AtomicU64>,
     /// In all frames that count.
@@ -85,13 +88,37 @@ pub fn claim(app: &mut App, name: &str) {
         return;
     }
     app.world_mut().resource_scope(|world, mut table: Mut<Timetable>| {
-        let Timetable { rows, known, .. } = &mut *table;
-        let mut schedules = world.resource_mut::<Schedules>();
+        let labels = [First.intern(), PreUpdate.intern(), Update.intern(), PostUpdate.intern(), Last.intern()];
+        table.take(&mut world.resource_mut::<Schedules>(), &labels, name);
+    });
+}
+
+/// How the rows of the drawing side begin. Its work goes on beside that of the game.
+pub const DRAWING: &str = "drawing ";
+
+/// The same for the drawing side, a row for each of its schedules. For when all plugins are finished: some add their systems last.
+/// The system that starts a schedule has the time of all that is in it as well.
+pub fn claim_drawing(app: &mut App) {
+    let Some(mut table) = app.world_mut().remove_resource::<Timetable>() else { return };
+    if let Some(render) = app.get_sub_app_mut(RenderApp) {
+        let mut schedules = render.world_mut().resource_mut::<Schedules>();
+        let mut labels: Vec<_> = schedules.iter().map(|(_, s)| (format!("{DRAWING}{:?}", s.label()), s.label())).collect();
+        labels.sort_by(|a, b| a.0.cmp(&b.0));
+        for (name, label) in labels {
+            table.take(&mut schedules, &[label], &name);
+        }
+    }
+    app.insert_resource(table);
+}
+
+impl Timetable {
+    fn take(&mut self, schedules: &mut Schedules, labels: &[InternedScheduleLabel], name: &str) {
+        let Timetable { rows, known, .. } = self;
         let mut found = Vec::new();
-        for label in [First.intern(), PreUpdate.intern(), Update.intern(), PostUpdate.intern(), Last.intern()] {
-            let Some(schedule) = schedules.get_mut(label) else { continue };
+        for label in labels {
+            let Some(schedule) = schedules.get_mut(*label) else { continue };
             let keys: Vec<SystemKey> = schedule.graph().systems.iter().map(|(key, ..)| key).collect();
-            found.extend(keys.into_iter().map(|key| (label, key)).filter(|s| known.insert(*s)));
+            found.extend(keys.into_iter().map(|key| (*label, key)).filter(|s| known.insert(*s)));
         }
         if found.is_empty() {
             return;
@@ -114,10 +141,11 @@ pub fn claim(app: &mut App, name: &str) {
             let inner = std::mem::replace(slot, SystemWithAccess::new(Box::new(ApplyDeferred)));
             row.systems += 1;
             let own = Arc::<AtomicU64>::default();
-            row.each.push(Each { now: own.clone(), all: 0, most: (0, 0.0) });
+            let name = if cfg!(feature = "names") { inner.name().to_string() } else { String::new() };
+            row.each.push(Each { name, now: own.clone(), all: 0, most: (0, 0.0) });
             *slot = SystemWithAccess::new(Box::new(Timed { inner, used: row.used.clone(), own, number: row.systems }));
         }
-    });
+    }
 }
 
 /// `oc_police::plugin::PolicePlugin` is `police`, `JoinPlugin { .. }` is `join`.
@@ -234,7 +262,8 @@ impl Timetable {
         json!({ "frameMs": spread(std::mem::take(&mut self.whole)), "rows": table, "systems": systems, "slowestFrames": slowest })
     }
 
-    /// Every system that took any time, the dearest first: its crate, its number there, its average, its worst frame and when.
+    /// Every system that took any time, the dearest first: its crate, its number there, its average, its worst frame and when, and its
+    /// name if it has one.
     fn systems(&mut self) -> Vec<Value> {
         let mut all = Vec::new();
         for row in &mut self.rows {
@@ -242,12 +271,18 @@ impl Timetable {
             for (i, each) in row.each.iter_mut().enumerate() {
                 let (most, seconds) = std::mem::take(&mut each.most);
                 if most > 0 {
-                    all.push((row.name.as_str(), i + 1, each.all as f32 / 1e6 / frames, most as f32 / 1e6, seconds));
+                    all.push((row.name.as_str(), i + 1, each.all as f32 / 1e6 / frames, most as f32 / 1e6, seconds, each.name.as_str()));
                 }
             }
         }
         all.sort_by(|a, b| b.2.total_cmp(&a.2));
-        let told = all.into_iter().map(|(name, i, average, most, at)| json!([name, i, fine(average), round(most), round(at as f32)]));
+        let told = all.into_iter().map(|(row, i, average, most, at, name)| {
+            let mut told = json!([row, i, fine(average), round(most), round(at as f32)]);
+            if let (Some(told), false) = (told.as_array_mut(), name.is_empty()) {
+                told.push(name.into());
+            }
+            told
+        });
         told.collect()
     }
 }
