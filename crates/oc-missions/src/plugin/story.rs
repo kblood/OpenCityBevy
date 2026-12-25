@@ -15,7 +15,7 @@ use crate::{
     run::{Check, Event, Mark, Run, SEEN, Seen, SeenCar, Sight, State, capital, line_seconds},
     sea,
     stealth::{Pace, RUNNING},
-    wants::{AirCall, RadioNews, SetWanted},
+    wants::{AirCall, Lent, RadioNews, SetWanted},
 };
 use bevy::prelude::*;
 use oc_contract::*;
@@ -416,6 +416,11 @@ fn enter(run: &Run, desk: &mut Desk, st: &mut Stage, hero: &Hero, again: Option<
         let new = NewCar { id, model: &car.model, paint: car.colour(), keeper, at, yaw, motion: Motion::Free };
         let old = again.and_then(|(_, sat)| troupe.old_car(&new, sat, st));
         let entity = old.unwrap_or_else(|| troupe.car(Job::Story, new, st));
+        if car.lent {
+            st.commands.entity(entity).try_insert(Lent);
+        } else {
+            st.commands.entity(entity).try_remove::<Lent>();
+        }
         let opened = m.goals[..run.goal].iter().any(|g| matches!(&g.what, What::Enter { car } if car == id));
         troupe.list.last_mut().expect("just made").alarmed = car.locked && !opened;
         for (who, p) in m.people.iter().filter(|(_, p)| p.drives.as_ref() == Some(id)) {

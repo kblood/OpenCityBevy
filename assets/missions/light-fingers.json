@@ -21,7 +21,7 @@
   },
   "cars": {
     "hatch": { "name": "the hatchback", "model": "mote_hatch", "paint": "#c8a13a", "at": [156.79, 230.0], "yaw": 3.1416, "from": 1 },
-    "bobbin": { "name": "Tess's Bobbin", "model": "bobbin_city", "paint": "#7a5c8e", "at": [89.66, 134.3], "yaw": 1.5708, "spare": true }
+    "bobbin": { "name": "Tess's Bobbin", "model": "bobbin_city", "paint": "#7a5c8e", "at": [89.66, 134.3], "yaw": 1.5708, "spare": true, "lent": true }
   },
   "goals": [
     { "goal": "chase", "who": "thief", "to": ["shop-diner-1-door", "shop-volt-1-door", "bus-stop-4", "hospital-1"], "radius": 2.5,

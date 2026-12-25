@@ -814,6 +814,7 @@ pub(crate) fn player_at_door(
     police: Option<Res<oc_police::wants::PlayerHeld>>,
     mut player: Query<(Entity, &Body, &Walker, &Knocked, &mut Walk, Option<&Seated>, Option<&Entering>, Has<Dead>), With<Player>>,
     mut cars: Cars,
+    lent: Query<(), With<oc_missions::wants::Lent>>,
     seeds: Query<&Person>,
     mut get_in: MessageWriter<GetIn>,
     mut get_out: MessageWriter<GetOut>,
@@ -1009,7 +1010,9 @@ pub(crate) fn player_at_door(
     }
     // The green bicycles at the stands are for everybody. A bus on a stand of the bus lines waits for whoever wants to drive it as work.
     let anybodys = vehicle.pedalled() && vehicle.keeper == Keeper::Nobody || owner.0 == oc_transit::plugin::TRANSIT;
-    let ours = owner.0 == CORE || vehicle.keeper == Keeper::Player || anybodys;
+    // Somebody in the story said: take my car.
+    let lent = owner.0 == oc_missions::plugin::MISSIONS && lent.contains(target);
+    let ours = owner.0 == CORE || vehicle.keeper == Keeper::Player || anybodys || lent;
     let taken = vehicle.seats[0].is_some() || *motion == Motion::Guided || !ours;
     let what = match (taken, model.bike.is_some()) {
         (true, _) => "STEAL",

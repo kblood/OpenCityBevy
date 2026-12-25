@@ -11,7 +11,7 @@
     "leopoldine": { "name": "Leopoldine", "seed": 7430, "at": [263.5, -297.5], "yaw": 3.1416, "does": "waits", "rides": "hatch" }
   },
   "cars": {
-    "hatch": { "name": "the school hatchback", "model": "mote_hatch", "paint": "#e2c04c", "at": [237.9, -299.1], "yaw": 1.5708 }
+    "hatch": { "name": "the school hatchback", "model": "mote_hatch", "paint": "#e2c04c", "at": [237.9, -299.1], "yaw": 1.5708, "lent": true }
   },
   "goals": [
     { "goal": "talk", "with": ["leopoldine"], "text": "Talk to Leopoldine.",

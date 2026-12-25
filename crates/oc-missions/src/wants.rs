@@ -300,6 +300,11 @@ pub struct Laden(pub Vec<Entity>);
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct Armed(pub Vec<(String, u32)>);
 
+/// On a mission's car that somebody in the story lends or gives to the player. **Core** says GET IN at its door instead of STEAL. It
+/// changes nothing else: whose car it is, the police and the witnesses go by its keeper and its owner as before.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Lent;
+
 /// The player's own cars, for the phone. **Core copies them** from the economy, with the last ones that were wrecked.
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct OwnCars(pub Vec<OwnCar>);

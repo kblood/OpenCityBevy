@@ -19,7 +19,7 @@
     "dot": { "name": "Dot", "seed": 6302, "at": [-197.5, 195.0], "yaw": -1.5708, "does": "waits", "from": 1 }
   },
   "cars": {
-    "hatch": { "name": "Gus's hatchback", "model": "mote_hatch", "paint": "#d6cf4c", "at": [-309.0, 416.7], "yaw": -1.5708, "spare": true }
+    "hatch": { "name": "Gus's hatchback", "model": "mote_hatch", "paint": "#d6cf4c", "at": [-309.0, 416.7], "yaw": -1.5708, "spare": true, "lent": true }
   },
   "goals": [
     { "goal": "talk", "with": ["gus"], "radius": 7.0, "text": "Talk to Gus.",

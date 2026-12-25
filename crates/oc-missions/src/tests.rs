@@ -310,6 +310,44 @@ fn every_car_that_comes_stays_until_it_is_wanted() {
     }
 }
 
+/// Whose word it is for each car: at a lent one the prompt says GET IN, at every other one STEAL. A new car has to be put into one of
+/// the lists. Boats and aircraft are not asked: their prompts say BOARD and FLY.
+#[test]
+fn every_car_is_known_to_be_lent_or_stolen() {
+    // Somebody says so, or the goal names the friend whose car it is.
+    let lent = "completion-day/linden customer-survey/wagon dead-air/linden exhibit-b/halden if-it-rattles/truck keys/suv \
+        left-luggage/bobbin lesson-one/hatch light-fingers/bobbin night-round/pip one-look-at-the-sea/sedan paid-in-full/hatch \
+        partly-true/linden penmanship/roadster return-to-sender/moped second-chair/hatch the-last-loaf/van the-way-home/skarv \
+        three-tiers/pip";
+    let stolen = "a-light-and-somebody/van cleaning-rota/van contempt-of-kerb/coupe flight-plan/wages getaway-arithmetic/coupe \
+        glass-invoice/vireo heavy-goods/truck night-manifest/tolvan penmanship/hatch proof/van quay-credit-job/skarv \
+        quay-credit-job/truck quay-credit-job/van quiet-exit/linden reserve-duty/truck second-hand-brass/van the-ledger/left \
+        the-ledger/right the-ledger/truck time-served/patrol";
+    // The words leave it open. They say STEAL until somebody decides.
+    let open = "bread-and-water/van dead-weight/linden dead-weight/van final-notice/mote fine-print/linden getaway-arithmetic/hatch \
+        ground-school/linden house-contents/skarv house-contents/van last-address/halden low-season/truck quay-credit-job/hatch \
+        reserve-duty/van soft-landing/van stewardship/dray the-ledger/linden the-milk-round-record/float time-served/halden";
+    let known: Vec<(&str, bool)> =
+        [(lent, true), (stolen, false), (open, false)].iter().flat_map(|(l, is)| l.split_whitespace().map(|c| (c, *is))).collect();
+    let mut wrong = Vec::new();
+    let mut seen = BTreeSet::new();
+    for (id, m) in missions() {
+        let driven = |car: &String| m.people.values().any(|p| p.drives.as_ref() == Some(car));
+        for (car, c) in m.cars.iter().filter(|(car, c)| !sea::is_boat(&c.model) && !sea::is_aircraft(&c.model) && !driven(car)) {
+            let name = format!("{id}/{car}");
+            match known.iter().filter(|k| k.0 == name).collect::<Vec<_>>()[..] {
+                [(_, is)] if *is == c.lent => {}
+                [_] => wrong.push(format!("{name}: the file says lent {}, the list does not", c.lent)),
+                [] => wrong.push(format!("{name}: is {} lent to the player?", c.name)),
+                _ => wrong.push(format!("{name} is listed twice")),
+            }
+            seen.insert(name);
+        }
+    }
+    wrong.extend(known.iter().filter(|k| !seen.contains(k.0)).map(|k| format!("{}: there is no such car", k.0)));
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
 /// The two with the pistols in Low Season come with the run to the boat, come again with a second try, and are gone on the water.
 #[test]
 fn whoever_attacks_stays_for_the_goal_they_come_with() {
