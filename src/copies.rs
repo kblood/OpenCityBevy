@@ -1,6 +1,6 @@
 //! How the C runtime copies memory on Windows. From 8 kB to 1.5 MB it leaves that to one instruction, `rep movsb`, where the processor
 //! says that it is quick at it. AMD's Zen 3 and 4 say so and are not, when the two places lie unluckily in their pages
-//! (<https://sourceware.org/bugzilla/show_bug.cgi?id=30994>), and into memory for the graphics card that may be what holds a picture up
+//! (<https://sourceware.org/bugzilla/show_bug.cgi?id=30994>), and into memory for the graphics card that held a picture up
 //! for 50 to 180 ms (docs/COSTS.md, "Windows"). The runtime's other way, 32 bytes at a time, has no such places. On those processors it is
 //! told to take that way; on all others nothing is changed.
 //!
