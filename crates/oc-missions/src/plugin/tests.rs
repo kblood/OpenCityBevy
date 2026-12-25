@@ -1112,6 +1112,28 @@ fn a_quiet_job_in_a_hideout() {
     assert_eq!(game.res::<SaveParts>().0[MISSIONS], serde_json::json!({ "job": 1, "job/mine": 1 }));
 }
 
+/// It is put back for whoever has yet to take it, and not for whoever has it already.
+#[test]
+fn a_second_try_puts_the_thing_back_only_until_it_is_taken() {
+    let mut game = Game::with(QUIET);
+    game.app.insert_resource(Hideouts(vec![("den".into(), Vec3::new(100.0, 0.0, 7.0))]));
+    game.start_guest();
+    game.wait(0.3);
+    game.press(&[Action::Interact]);
+    game.wait(0.5);
+    assert_eq!((game.res::<Goal>().text.as_str(), game.res::<Log>().placed.len()), ("Take it.", 1));
+    game.lose_and_try_again(false);
+    assert_eq!((game.res::<Goal>().text.as_str(), game.res::<Log>().placed.len()), ("Take it.", 2));
+
+    game.put(game.hero, 100.0, 7.0);
+    game.wait(0.5);
+    game.send(HideoutNews { hideout: "den".into(), what: Happened::ThingTaken { key: "thing".into() } });
+    game.wait(0.5);
+    assert_eq!(game.res::<Menu>().owner, scene::CHOICE);
+    game.lose_and_try_again(false);
+    assert_eq!((game.res::<Menu>().owner.as_str(), game.res::<Log>().placed.len()), (scene::CHOICE, 2), "a second bag");
+}
+
 #[test]
 fn a_tour_with_company_a_view_and_a_borrowed_boat() {
     let mut game = Game::with(TOUR);
