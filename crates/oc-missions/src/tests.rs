@@ -281,6 +281,32 @@ fn whoever_speaks_or_is_armed_has_a_part() {
     assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
 }
 
+/// A car that no goal and nobody asks for goes as soon as it has come. Tess's own was gone when she wanted to be driven home, and
+/// the player had to steal one.
+#[test]
+fn every_car_that_comes_stays_until_it_is_wanted() {
+    let mut wrong = Vec::new();
+    for (id, m) in missions() {
+        let mut run = Run::new(Arc::new(m.clone()), &made_up(&m), Vec::new()).expect("all places");
+        for (car, c) in &m.cars {
+            run.goal = c.from;
+            if !run.needs_car(car) {
+                wrong.push(format!("{id}: {} comes for nothing", c.name));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+    // Nobody names these: they are there for a drive with a friend.
+    let drives =
+        [("paid-in-full", "hatch", "Drive Tess"), ("customer-survey", "wagon", "Drive Lem"), ("ground-school", "linden", "Drive Birdie")];
+    for (id, car, text) in drives {
+        let m = missions().remove(id).expect("the mission");
+        let mut run = Run::new(Arc::new(m.clone()), &made_up(&m), Vec::new()).expect("all places");
+        run.goal = m.goals.iter().position(|g| g.text.starts_with(text)).expect("the drive");
+        assert!(run.needs_car(car), "{id}: {car} is gone before the drive");
+    }
+}
+
 /// The two with the pistols in Low Season come with the run to the boat, come again with a second try, and are gone on the water.
 #[test]
 fn whoever_attacks_stays_for_the_goal_they_come_with() {
