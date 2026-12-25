@@ -584,8 +584,9 @@ fn think(
             info!("{now:.1} {line}");
         }
     }
-    if (68.0..135.0).contains(&now) && (now * 2.0).floor() != ((now - f64::from(dt)) * 2.0).floor() {
-        for line in t.street.look(glam::vec2(153.0, 238.0), 50.0) {
+    if (195.0..300.0).contains(&now) && (now * 2.0).floor() != ((now - f64::from(dt)) * 2.0).floor() {
+        let seen = [(glam::vec2(285.0, -206.0), 55.0), (glam::vec2(505.0, -5.0), 90.0)];
+        for line in seen.iter().flat_map(|(at, far)| t.street.look(*at, *far)) {
             info!("{now:.1} {line}");
         }
     }
