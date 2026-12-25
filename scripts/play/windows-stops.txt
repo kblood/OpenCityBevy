@@ -1,0 +1,20 @@
+# Why the drawing side of a Windows PC stands still for 57 or 186 ms now and then, and takes 8 ms where Linux takes 2. `blocks` tells how long
+# the driver takes to give and take back memory, and whether the long pictures are those in which it does; `costs` in which system.
+# Built with `--features names`, LONG FRAME and stops.json tell the systems by name. Only when it is asked for.
+title off
+wait 1
+tap backspace 3
+guard
+weather clear
+quality 2
+ahead
+hour 13
+place 330 360 90
+wait 3
+blocks try
+wait 1
+costs begin
+blocks begin
+frames 12 light still
+blocks end light
+costs end stops

@@ -8,7 +8,7 @@ use bevy::{
     prelude::*,
     render::{
         RenderPlugin,
-        settings::{RenderCreation, WgpuSettings},
+        settings::{MemoryHints, RenderCreation, WgpuSettings},
     },
     window::ExitCondition,
     winit::WinitPlugin,
@@ -31,6 +31,23 @@ pub fn plugins(assets: &Path) -> PluginGroupBuilder {
         .set(LogPlugin { custom_layer: count_errors, filter, ..default() })
         // Bevy's own opens the sound device at once; the sound crate adds it when this run may be heard.
         .disable::<AudioPlugin>()
+}
+
+/// In which blocks the memory for the graphics card is asked for: `small`, or from so many to so many megabytes as in `64-256`; anything
+/// else is as Bevy has it. Only to measure (`scripts/play/windows-stops.txt`).
+pub fn with_card_memory(plugins: PluginGroupBuilder, blocks: Option<&str>) -> PluginGroupBuilder {
+    let hints = match blocks {
+        Some("small") => MemoryHints::MemoryUsage,
+        Some(sizes) => {
+            let Some((Ok(least), Ok(most))) = sizes.split_once('-').map(|(a, b)| (a.parse::<u64>(), b.parse::<u64>())) else {
+                return plugins;
+            };
+            MemoryHints::Manual { suballocated_device_memory_block_size: least << 20..most << 20 }
+        }
+        None => return plugins,
+    };
+    let settings = WgpuSettings { memory_hints: hints, ..default() };
+    plugins.set(RenderPlugin { render_creation: RenderCreation::Automatic(Box::new(settings)), ..default() })
 }
 
 /// Bevy without a window or a device. Its plugins stay, so that the systems find the asset stores they expect.
