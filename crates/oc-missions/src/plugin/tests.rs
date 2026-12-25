@@ -586,6 +586,29 @@ fn a_second_try_brings_the_cast_and_the_wheel_back() {
     assert_eq!(game.app.world().get::<Seated>(who).map(|s| (s.car, s.seat)), Some((van, 0)));
 }
 
+/// No goal speaks of the van after the first one, and it is still what the player came in.
+#[test]
+fn a_second_try_brings_back_a_car_that_no_goal_names_any_more() {
+    let job = JOB
+        .replace(r#", "needs": ["friend"]"#, "")
+        .replace(r#""goal": "deliver", "to": [1.7, -60], "car": "van""#, r#""goal": "go", "to": [1.7, -60]"#);
+    let mut game = Game::with(&job);
+    game.start();
+    game.steal();
+    let who = game.hero;
+    game.send(Setback { arrested: true });
+    game.wait(0.2);
+    game.send(GetOut { who, dive: false });
+    game.wait(0.1);
+    game.put(who, 100.0, -7.0);
+    game.wait(2.0);
+    game.press(&[Action::Interact]);
+    game.wait(2.5);
+    assert_eq!(game.res::<Goal>().text, "Take the man down.");
+    let van = game.extra("van");
+    assert_eq!(game.app.world().get::<Seated>(who).map(|s| (s.car, s.seat)), Some((van, 0)));
+}
+
 #[test]
 fn the_player_may_get_out_of_the_van_and_in_again() {
     let mut game = Game::new();

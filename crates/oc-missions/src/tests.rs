@@ -479,6 +479,37 @@ fn every_goal_can_be_lost_and_tried_again() {
     }
 }
 
+/// Whoever came in a car of the mission has it again after a retry, also when no goal speaks of it any more: a chase or a goal
+/// with a time limit cannot be won on foot.
+#[test]
+fn the_car_the_player_came_in_is_there_again_after_a_retry() {
+    let mut driven = BTreeSet::new();
+    for (id, mission) in missions() {
+        for way in WAYS {
+            let mut world = World::new(&mission, way);
+            world.play_to(0);
+            while world.run.state == State::Playing {
+                let n = world.run.goal;
+                if let Some(car) = world.run.check.driving.clone().filter(|_| !matches!(mission.goals[n].what, What::Enter { .. })) {
+                    world.s.arrested = true;
+                    assert_eq!(world.failed(1.0).as_deref(), Some(ARRESTED), "{id}, goal {}", n + 1);
+                    world.run.rewind();
+                    assert!(world.run.needs_car(&car), "{id}: goal {} is tried again without {car}", n + 1);
+                    world.s.arrested = false;
+                    let events = world.run.retry(&world.s.clone());
+                    world.hear(&events);
+                    driven.insert((id.clone(), n));
+                }
+                world.play_to(n + 1);
+            }
+            assert_eq!(world.run.state, State::Won, "{id}");
+        }
+    }
+    for (id, n) in [("keys", 3), ("getaway-arithmetic", 9), ("getaway-arithmetic", 10), ("left-luggage", 4)] {
+        assert!(driven.contains(&(id.to_string(), n)), "{id}: nobody drives to goal {}", n + 1);
+    }
+}
+
 /// Whoever attacks a friend takes their time, but the time alone never saves the friend: somebody has to deal with all of them.
 #[test]
 fn nobody_keeps_a_friend_from_harm_by_waiting() {
