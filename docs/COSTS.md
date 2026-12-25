@@ -234,6 +234,13 @@ A large computer (32 threads) gains as well, everywhere. Average and 99 of 100 i
 | fast through downtown | 4.1 / 6.4, 4.6 / 6.9 | 2.5 / 5.1, 2.3 / 3.1 |
 | five stars, the army | 3.9 / 5.3, 3.7 / 5.5 | 2.4 / 3.1, 2.8 / 4.5 |
 
+The laptop at five stars with the army, on High (e800d553, `scripts/play/both-ways.txt`): 18.8 / 33.7 and 19.3 / 34.5 with many threads,
+17.3 / 23.1 and 16.5 / 21.3 with one for each side. In a quiet place 17.3 / 33.6 and 16.9 / 29.3, now 17.1 / 20.8 and 14.4 / 20.9.
+
+`heavy-cpu.txt` runs faster than a player's clock, and work on other threads has less time there: near a hideout one frame of 22 to 38 ms
+is the wait for what they find out about its ground. At a player's pace (`scripts/play/hideout-drive.txt`, laptop, both ways) the game
+waits 0.14 ms at most.
+
 A new system therefore costs what it does, wherever it stands: a long one is not hidden behind others any more. What takes more than a
 millisecond should be spread over frames, or go to `task::begin` or over the threads by `par_iter`.
 
