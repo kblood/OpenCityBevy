@@ -71,23 +71,23 @@ board skarv_gt 30
 # Nothing counts on the way there either.
 hop 60 from the bank
 # By the second street down, and in behind the bench: cars are parked before the way in to the north of it.
-drive 270 131.5 24 through 30
-drive 301.5 414 22 through 65
+drive 270 131.5 26 through 30
+drive 301.5 414 26 through 65
 taxi 301 423 3 10
 taxi 296.5 428.6 2.5 7
 taxi 290 428.5 2.5 6
 reach 5 from the yard
 shot m19-count
 # Round in the yard, and out by the lane between the building and the hedges.
-taxi 286 424 2.5 4
-taxi 281.5 423.5 2.5 4
-taxi 280 428 2.5 4
-taxi 283 432.6 2.5 4
-taxi 289 434 2.5 5
+taxi 290 424.5 2.5 5
+taxi 285.5 422.5 2.5 4
+taxi 283 426.5 2.5 3.5
+taxi 285 431.5 2.5 3.5
+taxi 291 434 2.5 5
 # To the north: the other way round is half as long again.
-taxi 297 434.2 2.5 5
-taxi 304.9 428 3 6
-drive 599 106 24 through 95
+taxi 299.5 433.5 2 5
+taxi 303.5 429 2 5
+drive 599 106 26 through 95
 reach 5 catch your breath
 shot m19-quay
 won 60
