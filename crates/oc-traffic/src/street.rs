@@ -925,7 +925,10 @@ impl Street {
             .collect();
         let rank = |i: &usize| {
             let c = &self.cars[*i];
-            let gives_way = self.graph.edges[c.edge].yields || self.next_turn(c) == Turn::Left;
+            let e = &self.graph.edges[c.edge];
+            // At the lights a lesser road has green on both sides: there only who turns left lets the others go.
+            let lesser = e.yields && self.graph.junctions[e.junction].rule != Rule::Signal;
+            let gives_way = lesser || self.next_turn(c) == Turn::Left;
             (gives_way && c.waited < PATIENCE, -c.waited, self.to_line(c))
         };
         order.sort_by(|a, b| {
@@ -3257,6 +3260,39 @@ mod tests {
         // One that stands there for long has arrived.
         s.still.get_mut(&9).unwrap().0 = SIREN_STANDS;
         assert!(!comes(&mut s, l, 8.0, true));
+    }
+
+    #[test]
+    fn who_turns_left_at_the_lights_lets_those_who_come_go_first() {
+        // On a lesser road, too: the two face each other and get green at the same moment.
+        let mut s = street(5);
+        let lanes = ["lane:2,1>1,1:0", "lane:0,1>1,1:0"].map(|id| lane(&s, id));
+        let ids = [(Turn::Straight, 3.0), (Turn::Left, 4.0)].into_iter().zip(lanes).enumerate().map(|(i, ((turn, before), lane))| {
+            let id = s.add(0, lane, s.graph.edges[lane].length() - before, 0.0).unwrap();
+            let way = *s.graph.edges[lane].next.iter().find(|&&n| s.graph.edges[n].turn == turn).unwrap();
+            s.cars[i].ahead = [way].into();
+            s.plan(i);
+            id
+        });
+        let ids: Vec<u32> = ids.collect();
+        while s.lamp(lanes[1]) != Some(Lamp::Red) {
+            s.lights.step(DT, &vec![Demand { ahead: [true; 4], ..Demand::default() }; s.graph.clusters.len()]);
+        }
+        // The seconds at which they drive into the junction.
+        let mut went = [f32::INFINITY; 2];
+        for step in 0..900_u16 {
+            s.step(DT, &[], &[]);
+            for (n, &id) in ids.iter().enumerate() {
+                if went[n].is_infinite() && s.car(id).is_none_or(|c| c.edge != lanes[n]) {
+                    went[n] = f32::from(step) * DT;
+                }
+            }
+            if went.iter().all(|w| w.is_finite()) {
+                break;
+            }
+        }
+        let [straight, left] = went;
+        assert!(straight < left && left < straight + 12.0, "straight on after {straight} s, to the left after {left} s");
     }
 
     #[test]
