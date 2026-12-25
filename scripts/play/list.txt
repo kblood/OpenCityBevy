@@ -180,6 +180,7 @@ play/police-car-thief.txt 300
 play/police-hurt.txt 300
 play/police-badly-hurt.txt 300
 play/police-station-walk.txt 420
+play/police-long-walk.txt 840
 play/street-groups.txt 240
 play/bicycle.txt 300
 play/mission-replay.txt 300

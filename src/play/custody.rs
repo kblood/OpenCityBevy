@@ -100,6 +100,16 @@ impl Desk<'_, '_> {
             let of = |c: InHand| format!("{:?}, at {:?}", c.stage, spot.map(|s| flat(s.0).round()));
             println!("{now:7.1}  CASE {}", case.map_or("none".into(), of));
         }
+        // Beside them all the way: set down so near again whenever they are twice as far away.
+        if let ("until" | "look", Some((at, long))) = (word(1), spot) {
+            let far = number(4 - usize::from(word(1) == "look"), 0.0);
+            if far > 0.0 && at.distance(w.me.at) > far * 2.0 {
+                let body = Body { at, half: Vec3::new(0.3, 0.9, long), ..default() };
+                if let Some((p, yaw)) = watch::place_near(&w.game.solids, &body, far) {
+                    send.teleport.write(Teleport { who: w.me.id, at: Vec3::new(p.x, at.y + 0.3, p.y), yaw });
+                }
+            }
+        }
         if self.put.carless {
             // Whoever drives one goes with it. The crew of the case is on foot by then.
             for c in w.cars.iter().filter(|c| c.vehicle.keeper == Keeper::Police && w.me.seated.is_none_or(|s| s.car != c.id)) {
