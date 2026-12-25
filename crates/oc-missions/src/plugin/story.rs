@@ -378,7 +378,9 @@ fn enter(run: &Run, desk: &mut Desk, st: &mut Stage, hero: &Hero, check: Option<
         }
         let kept = check.and_then(|c| c.cars.get(id)).copied();
         let driver = m.people.values().find(|p| p.drives.as_ref() == Some(id));
-        let (at, yaw) = if let Some(kept) = kept.filter(|_| driver.is_none()) {
+        // Who has yet to drive off does so from the start; who was caught earlier is still where that was.
+        let came_before = car.from < run.goal && !missed(car.from);
+        let (at, yaw) = if let Some(kept) = kept.filter(|_| driver.is_none() || came_before) {
             kept
         } else if let Some(at) = car.at.as_ref().and_then(|p| p.at(map)) {
             (troupe.make_room(map, at, car.yaw, st), car.yaw)

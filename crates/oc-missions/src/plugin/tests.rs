@@ -254,6 +254,14 @@ const HUNTED: &str = r##"{ "id": "job", "name": "The Tail", "giver": "Ada Bell",
     "cars": { "coupe": { "name": "the tail's car", "model": "vireo_coupe", "paint": "#20242b", "at": [30, -1.7], "yaw": -1.5708 } },
     "goals": [ { "goal": "escape", "from": "tail", "to": [1.7, 100], "radius": 60, "text": "Get away." } ] }"##;
 
+/// Somebody who drives away, and talks where they were caught.
+const CAUGHT: &str = r##"{ "id": "job", "name": "The Wages", "giver": "Ada Bell", "giver_seed": 1, "about": "Stop them.", "pays": 100,
+    "start": [-60, 7],
+    "people": { "tail": { "name": "the driver", "seed": 2, "drives": "coupe", "does": "flees" } },
+    "cars": { "coupe": { "name": "the coupe", "model": "vireo_coupe", "paint": "#20242b", "at": [30, -1.7], "yaw": -1.5708 } },
+    "goals": [ { "goal": "chase", "who": "tail", "to": [[1.7, 100]], "radius": 14, "text": "After them." },
+               { "goal": "talk", "with": ["tail"], "radius": 12, "lines": ["The driver: One.", "The driver: Two.", "The driver: Three."], "text": "Talk." } ] }"##;
+
 struct Game {
     app: App,
     hero: Entity,
@@ -615,6 +623,23 @@ fn a_second_try_brings_back_a_car_that_no_goal_names_any_more() {
     assert_eq!(game.res::<Goal>().text, "Take the man down.");
     let van = game.extra("van");
     assert_eq!(game.app.world().get::<Seated>(who).map(|s| (s.car, s.seat)), Some((van, 0)));
+}
+
+/// They gave up far from where they set out, and the player is put back beside them, not beside an empty street.
+#[test]
+fn whoever_was_caught_is_still_there_on_a_second_try() {
+    let mut game = Game::with(CAUGHT);
+    game.start_guest();
+    let coupe = game.extra("coupe");
+    let start = game.at(coupe);
+    assert!(game.until(30.0, |g| g.at(coupe).distance(start) > 25.0), "they do not drive off");
+    let at = game.at(coupe);
+    game.put(game.hero, at.x, at.y + 5.0);
+    assert!(game.until(5.0, |g| g.res::<Goal>().text == "Talk."));
+    let caught = game.at(coupe);
+    game.lose_and_try_again(true);
+    let again = game.at(game.extra("coupe"));
+    assert!(again.distance(caught) < 8.0 && again.distance(start) > 15.0, "caught at {caught}, back at {again}");
 }
 
 /// The weapon for the fight came with the goal before it. Only the police take it away: whoever was in hospital still has it.
