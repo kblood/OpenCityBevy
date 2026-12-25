@@ -2,9 +2,11 @@
 #   node scripts/smoke.mjs --play scripts/play/tactics-chase.txt --out test-results/tactics-chase
 # The police know only what somebody saw. Whoever drives off before a patrol comes is rightly looked for where they were, so the player
 # waits at the kerb until a crew has them in sight, and only then drives. After twelve seconds on the road somebody must still be near.
-# Each `chased` fails when no patrol car stays near, and the log has where they are. Look at: 1 and 2 a patrol car behind the player's
-# car, or two; 3 back, after "Stop the car, or we push you off the road!", which is at least three seconds before the first nudge; 4 and
-# 5 cars before, beside and behind, never through a wall or over somebody on foot.
+# Each `chased` fails when no patrol car stays that near for three seconds, and the log has where they are: first within 18 m, which
+# one that only drives by does not do, then within 9 m, right behind or beside. "Stop the car, or we push you off the road!" is not
+# waited for: at three stars they also shoot, and with three cars there the box is shut, or the car burns, before anybody says it.
+# Look at: 1 and 2 a patrol car behind the player's car, or two; 3 back, one of them close; 4 and 5 cars before, beside and behind,
+# never through a wall or over somebody on foot.
 title off
 wait 2
 tap backspace 3
@@ -21,20 +23,20 @@ wait 1
 stars 3
 until seen:2 40
 drive 240 -301.7 11 through 12
-chased 48 240 -301.7 9 28
+chased 48 240 -301.7 9 18
 shot tactics-chase-1-ahead
 grip x
 wait 0.5
 shot tactics-chase-2-back
 grip off
-chased 45 240 -301.7 11 28 push you off the road
+chased 45 240 -301.7 11 9
 grip x
 wait 0.5
 shot tactics-chase-3-back
 grip off
-drive 240 -301.7 11 through 4
+drive 240 -301.7 11 through 2
 shot tactics-chase-4-ahead
-drive 240 -301.7 11 through 3
+drive 240 -301.7 11 through 2
 grip x
 wait 0.5
 shot tactics-chase-5-back
