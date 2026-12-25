@@ -27,8 +27,11 @@ drive -285 -157.1 13 through 60
 laps 180 24 -297.6 -372 -297.6 -540 -150 -593 -7 -450 -150 -302 | lose the police
 shot m10-stars
 state
-# To the west and down the far side, out of the part of the city where they look: whoever turns back there meets all of them.
-laps 180 26 -450 -448.2 -595.5 -400 -595.5 -240 -595.5 -60 -300 3.5 | stop the linden
+# Straight on, the way the car goes, and out of the part of the city where they look: whoever turns round there meets all of them.
+# Slowly round the corners: whoever swings out there stands against the cars at the kerb, with the patrol behind.
+drive -297.6 -565 26 through 40
+drive -265 -593.1 12 through 30
+laps 180 26 -150 -593.1 -40 -593.1 -7.5 -450 -7.5 -250 -5 -50 | stop the linden
 state
 drive 220.7 128.1 22 through 240
 onto 120 read mara

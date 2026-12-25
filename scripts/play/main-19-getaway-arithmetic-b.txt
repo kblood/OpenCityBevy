@@ -69,20 +69,19 @@ reach 10 drive to the front
 board skarv_gt 30
 # Nothing counts on the way there either.
 hop 60 from the bank
-# By the second street down, and in by the lane behind the hedges: cars are parked before the way in to the north of it.
+# By the second street down, and in behind the bench: cars are parked before the way in to the north of it.
 drive 301.5 418 22 through 70
-taxi 301.5 427 3 8
-taxi 297 433.4 2.5 6
-taxi 291 433.4 2.5 6
-taxi 287.5 431 2 5
+taxi 301 423 3 9
+taxi 296.5 428.6 2.5 7
+taxi 290 428.5 2.5 6
 reach 5 from the yard
 shot m19-count
-# Round in the yard, and out by the same lane.
-taxi 284 427 2.5 4
-taxi 284.5 420 2.5 4
-taxi 289 417 2.5 4
-taxi 292 421 2.5 4
-taxi 292 430 2.5 5
+# Round in the yard, and out by the lane between the building and the hedges.
+taxi 286 424 2.5 4
+taxi 281.5 423.5 2.5 4
+taxi 280 428 2.5 4
+taxi 283 432.6 2.5 4
+taxi 289 434 2.5 5
 # To the north: the other way round is half as long again.
 taxi 297 434.2 2.5 5
 taxi 304.9 428 3 6
