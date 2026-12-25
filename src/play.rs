@@ -629,7 +629,7 @@ impl Laps {
         each.truncate((each.len() / 100).max(1));
         let Some(first) = each.first() else { return String::new() };
         let of = |what: &str| each.iter().flatten().filter(|x| x.0 == what).map(|x| x.1).sum::<f32>() / each.len() as f32;
-        first.iter().map(|(what, _)| format!(" {what} {:.3}", of(*what))).collect()
+        first.iter().map(|(what, _)| format!(" {what} {:.3}", of(what))).collect()
     }
     /// The slower one of the last two frames: drawing is one behind.
     fn slower(&self) -> String {
