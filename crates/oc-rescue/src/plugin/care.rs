@@ -1,10 +1,10 @@
 //! Medics at work: to the patient, on their knees, and then either the patient gets up or the stretcher comes.
 
-use super::{Duty, Folk, Hand, Job, LENT, Out, PEOPLE, Rescue, Task, Unit, Work, spot, upon};
+use super::{CarSeen, Duty, Folk, Hand, Job, LENT, Out, PEOPLE, Rescue, Task, Unit, Work, spot, upon};
 use crate::{
     Plan, ahead,
     calls::Need,
-    care, flat, nav, right,
+    care, flat, nav, right, stretcher,
     wants::{Aid, Patient, Stretcher},
     yaw_of,
 };
@@ -36,10 +36,13 @@ const STUCK: f64 = 5.0;
 const CORNER: f64 = 8.0;
 /// They run with an empty stretcher as long as it is further than this.
 const RUNS: f32 = 8.0;
-/// The stretcher rolls this far ahead of whoever pushes it.
-const PUSHED: f32 = 1.45;
 /// It never moves faster than this, m/s, whatever they do.
 const ROLLS: f32 = 6.0;
+/// A car that is no faster than this stands, and one further than this from the stretcher is not in its way.
+const STANDS: f32 = 0.3;
+const NEAR: f32 = 12.0;
+/// The stretcher waits beside the patient where whoever pushed it left it, if it is this near.
+const THERE: f32 = 2.6;
 /// Seconds more for each metre they push it.
 const PER_METRE: f64 = 0.7;
 /// Whoever lies further to the right of the ambulance than this does not lie in the road.
@@ -131,9 +134,15 @@ impl Care {
         self.next(Step::Return, now);
         Work::Care(self)
     }
-    /// The stretcher comes out of the rear doors.
-    fn take_out(&mut self, commands: &mut Commands, out: &mut Out, solids: &Solids, van: &Plan, ground: f32) {
+    /// The stretcher comes out of the rear doors, or beside whoever takes it if a car stands close behind them.
+    fn take_out(&mut self, commands: &mut Commands, out: &mut Out, solids: &Solids, van: &Plan, ground: f32, r: &Rescue, by: Entity) {
         self.bed = (doors(van, 1.6), yaw_of(self.at - van.at));
+        let cars = standing(r, van.at);
+        if !stretcher::fits(self.bed, &cars)
+            && let Some(p) = spot(r, by).filter(|p| p.distance(self.bed.0) < NEAR / 2.0)
+        {
+            self.bed = stretcher::beside(p, self.bed.1, &cars).unwrap_or(self.bed);
+        }
         let at = upon(solids, self.bed.0, ground);
         let bed = Body { at, yaw: self.bed.1, velocity: Vec3::ZERO, half: Vec3::new(0.31, 0.45, 1.0) };
         self.stretcher = Some(commands.spawn((bed, Stretcher::default())).id());
@@ -145,6 +154,12 @@ impl Care {
 /// The rear doors of the ambulance, `out` metres behind it.
 fn doors(van: &Plan, out: f32) -> Vec2 {
     van.at - ahead(van.yaw) * (van.half.y + out)
+}
+
+/// The cars that stand near a place.
+fn standing(r: &Rescue, near: Vec2) -> Vec<Plan> {
+    let stands = |c: &&CarSeen| !c.off_road && c.velocity.length() < STANDS && c.plan.at.distance(near) < NEAR;
+    r.cars.iter().filter(stands).map(|c| c.plan).collect()
 }
 
 /// To the right for somebody who comes from the ambulance.
@@ -318,7 +333,7 @@ pub fn work(
             Step::Walk => {
                 let back = doors(&van, 0.9);
                 if c.takes && at_doors(other) {
-                    c.take_out(&mut commands, &mut out, &town.solids, &van, ground);
+                    c.take_out(&mut commands, &mut out, &town.solids, &van, ground, r, other);
                 }
                 // Without it, if they do not get there.
                 c.takes &= waited < PATIENCE;
@@ -407,7 +422,7 @@ pub fn work(
                 order(other, Task::Go { to, run: true });
                 let stuck = waited > STUCK && far(other, c.from) < 1.0;
                 if at_doors(other) {
-                    c.take_out(&mut commands, &mut out, &town.solids, &van, ground);
+                    c.take_out(&mut commands, &mut out, &town.solids, &van, ground, r, other);
                     c.next(Step::Bring, now);
                 } else if other != lead && (stuck || waited > patience) {
                     let left = far(other, to);
@@ -425,7 +440,7 @@ pub fn work(
                         c.up = true;
                         c.next(Step::Help, now);
                     } else {
-                        c.take_out(&mut commands, &mut out, &town.solids, &van, ground);
+                        c.take_out(&mut commands, &mut out, &town.solids, &van, ground, r, other);
                         c.next(Step::Bring, now);
                     }
                 }
@@ -442,7 +457,10 @@ pub fn work(
                     c.up = true;
                     c.next(Step::Help, now);
                 } else if far(other, to) < 0.7 || left < 1.9 && far(other, c.at) < 2.4 || late {
-                    c.bed = (c.at - across * 1.0, yaw_of(across) + std::f32::consts::FRAC_PI_2);
+                    let bed = (c.at - across * 1.0, yaw_of(across) + std::f32::consts::FRAC_PI_2);
+                    if left > THERE || stretcher::fits(bed, &standing(r, c.at)) {
+                        c.bed = bed;
+                    }
                     c.rolls = false;
                     if let Some(bed) = c.stretcher
                         && let Ok((_, mut stretcher)) = beds.get_mut(bed)
@@ -484,7 +502,10 @@ pub fn work(
                 // With a car close behind the ambulance they get only so near.
                 let there = far(other, to) < if waited > 5.0 + long { 3.5 } else { 0.8 };
                 if there || waited > patience + 14.0 + long {
-                    c.bed = (doors(&van, 1.05), van.yaw);
+                    let bed = (doors(&van, 1.05), van.yaw);
+                    if stretcher::fits(bed, &standing(r, van.at)) {
+                        c.bed = bed;
+                    }
                     c.rolls = false;
                     c.next(Step::Stow, now);
                 }
@@ -501,7 +522,7 @@ pub fn work(
                 }
             }
         }
-        // Whoever pushes has the stretcher before them.
+        // Whoever pushes has the stretcher before them, if there is room.
         if c.rolls
             && let Some(p) = spot(r, other)
         {
@@ -514,16 +535,9 @@ pub fn work(
             // On a long way it goes round whatever they walk round.
             let way = if walk.length() > 0.5 && p.distance(stop) > near { walk } else { to - p };
             let way = way.normalize_or(ahead(c.bed.1));
-            let place = p + way * PUSHED;
             // It keeps up with them when they run.
             let quick = if walk.length() > 2.0 { 14.0 } else { 6.0 };
-            let k = (quick * clock.dt).min(1.0);
-            let turn = crate::wrap(yaw_of(way) - c.bed.1);
-            // It leaves the van behind it, not through it.
-            if !van.holds(place, 0.3) {
-                c.bed.0 += ((place - c.bed.0) * k).clamp_length_max(ROLLS * clock.dt);
-            }
-            c.bed.1 += turn * k;
+            c.bed = stretcher::roll(c.bed, p, way, (quick * clock.dt).min(1.0), ROLLS * clock.dt, &standing(r, p));
         }
         if let Some(bed) = c.stretcher
             && let Ok((mut place, _)) = beds.get_mut(bed)
