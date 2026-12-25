@@ -44,7 +44,8 @@
 //! - `outrun seconds words`: waits for the police and runs from whoever comes within seven metres, never far from the place, until
 //!   somebody says these words
 //! - `frames seconds name`: lets the frames run free and measures them, and tells where the processor's time went, on average and of
-//!   slow ones; looks once all round
+//!   slow ones; looks once all round. With `still` behind the name not at all, and with a number behind that they do not run free but
+//!   come so many times a second, as on a screen
 //! - `card`: from here on `frames` also tells what the graphics card takes for a picture, by its own clock, pass by pass
 //! - `ahead [off]`: from here on a frame waits for the picture before it only, as in a window; else it waits for its own, and the card's
 //!   time is added to the processor's
@@ -561,7 +562,9 @@ struct Play {
     /// Looks at them from this side, in radians, and from how far.
     side: Option<(f32, f32)>,
     prowl: prowl::Prowl,
+    /// For `frames`, and for `costs begin`, for either may go on during the other.
     clock: clock::Clock,
+    clock_of_costs: clock::Clock,
     range: range::Range,
     told: story::Told,
     since: f64,
@@ -1702,6 +1705,7 @@ fn act(
     };
     if let Some(table) = laps.2.as_mut().filter(|_| play.counts) {
         table.close(now, true);
+        play.clock_of_costs.look();
     }
     let words: Vec<&str> = line.split_whitespace().collect();
     let number = |i: usize, otherwise: f32| words.get(i).and_then(|w| w.parse::<f32>().ok()).unwrap_or(otherwise);
@@ -2530,6 +2534,7 @@ fn act(
         "frames" => {
             if first {
                 meter.name = Some(word(2).into());
+                meter.pace = word(4).parse().ok().map(|beats: f32| 1000.0 / beats);
                 play.part = 0.0;
                 laps.0.note();
                 laps.1.0.note();
@@ -2584,6 +2589,7 @@ fn act(
                 table.close(w.clock.seconds, false);
                 table.report();
                 play.counts = true;
+                play.clock_of_costs.begin();
                 done = Some(true);
             }
             Some(table) if word(1) == "end" => {
@@ -2605,6 +2611,8 @@ fn act(
                     word(2)
                 );
                 play.say(w.clock.seconds, text);
+                let clock = play.clock_of_costs.stop(word(2));
+                play.say(w.clock.seconds, clock);
                 done = Some(told.is_ok());
             }
             Some(table) => {
@@ -3376,6 +3384,7 @@ impl Plugin for PlayPlugin {
                 side: None,
                 prowl: prowl::Prowl::default(),
                 clock: clock::Clock::default(),
+                clock_of_costs: clock::Clock::default(),
                 range: range::Range::default(),
                 told: story::Told::of(&self.script),
                 since: 0.0,

@@ -163,11 +163,12 @@ fn fine(v: f32) -> f64 {
     (v as f64 * 10000.0).round() / 10000.0
 }
 
-/// Average, 95 of 100, and the most.
+/// Average, 95 and 99 of 100, and the most.
 pub fn spread(mut took: Vec<f32>) -> Value {
     took.sort_by(f32::total_cmp);
     let at = |q: f32| took.get((took.len().saturating_sub(1) as f32 * q) as usize).copied().map(round);
-    json!({ "average": round(took.iter().sum::<f32>() / took.len().max(1) as f32), "p95": at(0.95), "max": at(1.0) })
+    let average = round(took.iter().sum::<f32>() / took.len().max(1) as f32);
+    json!({ "average": average, "p95": at(0.95), "p99": at(0.99), "max": at(1.0) })
 }
 
 impl Timetable {

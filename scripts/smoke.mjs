@@ -13,7 +13,7 @@
 // OPENCITY_SMOKE_ONLY=<name>,<name> plays only these, and the route only when it is among them. In both, `zoo*` is all whose name begins so.
 // A name that no script has ends it at once, and so does a script in scripts/play that no list has.
 // `costs` (what every system takes, docs/COSTS.md), `look-twelve`, `look-cost`, `country-cost`, `lamp-cost`, `heli-cost`, `cockpit-cost` and `snow-cost` (docs/LOOK.md) are played only when named there, alone;
-// `slow-cpu-many`, `-one` and `-all`, what a slow processor has to do, too; `snow-cost-2` and `-3` are the same again, for one run is not certain. `memory-long` too: twenty minutes of the game, and its memory.
+// `slow-cpu-many`, `-one` and `-all`, what a slow processor has to do, and `heavy-cpu-` the same in the heaviest places, too; `snow-cost-2` and `-3` are the same again, for one run is not certain. `memory-long` too: twenty minutes of the game, and its memory.
 // With --play <script> it plays that script instead (src/play.rs), and play.log beside the pictures holds what happened.
 // Without --exe it takes the release build from cargo's target folder. Exit 0 only when every check passed.
 import { execFileSync, spawn } from 'node:child_process';
@@ -50,9 +50,11 @@ measures.push(...['off', 'fixed', 'measure', 'off-2', 'fixed-2', 'measure-2', 'o
 // Automatic finds the quality itself, from Middle on: meant for a slow graphics card.
 measures.push(...['auto-quality', 'auto-quality-2'].map(name => ({ ...one('play/auto-quality.txt', 300, name), args: ['--auto-quality', 'on'] })));
 // Every system on the thread of its world, `one` for the game and `all` for the drawing side too: does that cost less than handing them out?
-measures.push(...['many', 'one', 'all', 'many-2', 'one-2', 'all-2'].map(name => ({
-  ...one('play/slow-cpu.txt', 200, `slow-cpu-${name}`), args: name.startsWith('many') ? [] : ['--one-by-one', name.replace(/-\d$/, '')],
-})));
+for (const [script, seconds] of [['slow-cpu', 130], ['heavy-cpu', 180]]) {
+  measures.push(...['many', 'one', 'all', 'many-2', 'one-2', 'all-2'].map(name => ({
+    ...one(`play/${script}.txt`, seconds, `${script}-${name}`), args: name.startsWith('many') ? [] : ['--one-by-one', name.replace(/-\d$/, '')],
+  })));
+}
 // Only ever played by hand, with --play.
 const byHand = ['army', 'army-frames', 'look', 'web-costs', 'zoo-speed'];
 if (!script) {
