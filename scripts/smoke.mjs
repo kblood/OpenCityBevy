@@ -49,10 +49,10 @@ measures.push(...['off', 'fixed', 'measure', 'off-2', 'fixed-2', 'measure-2', 'o
 })));
 // Automatic finds the quality itself, from Middle on: meant for a slow graphics card.
 measures.push(...['auto-quality', 'auto-quality-2'].map(name => ({ ...one('play/auto-quality.txt', 300, name), args: ['--auto-quality', 'on'] })));
-// Every system on the thread of its world, `one` for the game and `all` for the drawing side too: does that cost less than handing them out?
+// Who runs the systems: `many` threads as Bevy has it, one for the game's side only, or as the game has it: one for `all` of each side.
 for (const [script, seconds] of [['slow-cpu', 130], ['heavy-cpu', 180]]) {
   measures.push(...['many', 'one', 'all', 'many-2', 'one-2', 'all-2'].map(name => ({
-    ...one(`play/${script}.txt`, seconds, `${script}-${name}`), args: name.startsWith('many') ? [] : ['--one-by-one', name.replace(/-\d$/, '')],
+    ...one(`play/${script}.txt`, seconds, `${script}-${name}`), args: ['--one-by-one', name.replace(/-\d$/, '').replace('many', 'off')],
   })));
 }
 // Only ever played by hand, with --play.

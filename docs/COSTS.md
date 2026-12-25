@@ -204,6 +204,39 @@ each round:
 Nothing here needs a repair now. If a much longer game should show more, `doubled by` in the line names the components that make the most
 archetypes; those could stay on their people and cars with an empty value.
 
+## A slow processor
+
+A laptop with an Intel HD Graphics 620 and four threads (Low, a busy street) took 20 to 23 ms a frame by the old way of measuring. 6 ms
+of that were the measuring: every frame waited for its own picture. In a window a frame only waits for the one before, and so it does
+after the step `ahead` of a play script. Always use it when the time of a frame is to be compared with a screen's.
+
+Most of the rest was not the game's systems either. 1,024 of them ran in 7.8 ms, but waking the threads that ran them cost as much
+again. So one thread runs all systems of the game's side now, one after the other, and another all of the drawing side (`src/threads.rs`).
+What a system spreads over the threads itself, loading and work in the background are as before. `--one-by-one off` is Bevy's own way, to
+compare. Both in turn, twice (66b9e6b8), `scripts/play/slow-cpu.txt` at 1920 x 1080:
+
+| laptop, Low | many threads | one for each side |
+|---|--:|--:|
+| free, average | 13.4, 13.6 ms | 11.0, 10.9 ms |
+| free, all threads' work for a frame | 31.8, 32.4 ms | 18.4, 18.3 ms |
+| sixty a second, frames too late | 17 %, 21 % | 8 %, 5 % |
+| sixty a second, 99 of 100 within | 31.6, 32.0 ms | 24.4, 21.8 ms |
+
+Sixty a second is the harder test there: the processor waits a little in every frame, takes that for leisure and goes down from 2 GHz to
+0.8 or 0.9. Then the same work takes twice as long. `CLOCK` tells of it, and of the work of all threads together, which is what counts.
+
+A large computer (32 threads) gains as well, everywhere. Average and 99 of 100 in ms (a47ae656), High, `scripts/play/heavy-cpu.txt`:
+
+| place | many threads | one for each side |
+|---|--:|--:|
+| market on Saturday | 3.7 / 5.3, 3.5 / 5.0 | 2.8 / 4.5, 2.4 / 3.3 |
+| busy street | 3.6 / 5.1, 3.7 / 5.4 | 2.8 / 4.8, 2.5 / 3.3 |
+| fast through downtown | 4.1 / 6.4, 4.6 / 6.9 | 2.5 / 5.1, 2.3 / 3.1 |
+| five stars, the army | 3.9 / 5.3, 3.7 / 5.5 | 2.4 / 3.1, 2.8 / 4.5 |
+
+A new system therefore costs what it does, wherever it stands: a long one is not hidden behind others any more. What takes more than a
+millisecond should be spread over frames, or go to `task::begin` or over the threads by `par_iter`.
+
 ## What is left
 
 - `figures::show`, and the meshes of animals, birds, foam and lamps, are built anew in every frame because everything in them moves. To save
