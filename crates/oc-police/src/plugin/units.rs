@@ -949,7 +949,7 @@ pub fn plan(
                 let (low, high) = (body.at.y + 0.4, body.at.y + 1.4);
                 let stands = |q: Vec2| p.cars.iter().any(|c| c.who != car && c.plan.holds(q, 1.1));
                 // In the other lane it is not in the queue but in the way.
-                !unit.go.astray(at) && !unit.go.may_pass(|q| stands(q) || town.solids.slide(q, 0.9, low, high).1.is_some())
+                !unit.go.may_pass(|q| stands(q) || town.solids.slide(q, 0.9, low, high).1.is_some())
             };
             if unit.go.in_line {
                 unit.go.patience = IN_LINE;

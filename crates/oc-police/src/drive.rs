@@ -116,7 +116,7 @@ impl Follower {
     }
     /// A point on the path near the car, and which way it goes on from there.
     fn lane(&self) -> (Vec2, f32) {
-        self.path.sample(self.s.max(STEP).min(self.path.length()))
+        self.path.sample(self.s)
     }
     /// Whether the car stands to the left of its path, in the lane of those who come.
     pub fn astray(&self, at: Vec2) -> bool {
@@ -254,7 +254,7 @@ impl Follower {
             on + right(yaw) * side
         };
         let free = |side: f32| (1..=10).position(|n| taken(place(n as f32 * 1.8, side))).unwrap_or(10);
-        if self.astray(at) && free(0.0) >= 5 {
+        if self.passes <= 4 && self.astray(at) && free(0.0) >= 5 {
             self.side = 0.0;
             return true;
         } else if self.passes > 4 {
@@ -270,9 +270,7 @@ impl Follower {
         begins
     }
     /// It has a new path, and looks again on which side of that there is room.
-    pub fn look_again(&mut self) {
-        self.looks = self.side != 0.0;
-    }
+    pub fn look_again(&mut self) {}
     /// Beside its path on the side of the kerb, where others are parked, it comes back as soon as the path is free from a bit behind
     /// it to far enough ahead. `taken` as for `choose_side`.
     pub fn come_back(&mut self, taken: impl Fn(Vec2) -> bool) {
