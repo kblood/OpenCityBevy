@@ -625,25 +625,39 @@ fn a_crew_with_a_call_stays_in_the_queue_when_it_cannot_get_past() {
 /// Every lane before the crossing in the west is full of cars that stand.
 const FULL: [(f32, f32); 3] = [(-102.0, -78.0), (-98.0, -78.0), (-94.8, -78.0)];
 
-/// Puts the car in that crossing, behind them. Whether it has got away from there after so many seconds.
-fn gets_out_of_the_crossing(g: &mut Game, unit: Entity, seconds: f32) -> bool {
-    let from = Vec3::new(-85.5, 0.0, -98.0);
+/// In that crossing, behind them.
+const CROSSING: Vec3 = Vec3::new(-85.5, 0.0, -98.0);
+
+fn stands_in_the_crossing(g: &mut Game, unit: Entity) {
     let world = g.app.world_mut();
     let mut body = world.get_mut::<Body>(unit).unwrap();
-    (body.at, body.yaw, body.velocity) = (from, FRAC_PI_2, Vec3::ZERO);
+    (body.at, body.yaw, body.velocity) = (CROSSING, FRAC_PI_2, Vec3::ZERO);
     let mut mine = world.get_mut::<Unit>(unit).unwrap();
     (mine.speed, mine.park, mine.planned_at, mine.go) = (0.0, None, 0.0, drive::Follower::default());
     let plan = junction::outline(g.app.world().get::<Body>(unit).unwrap());
     assert!(g.police().roads.junction(&plan));
+}
+
+/// Whether it gets away from there within so many seconds.
+fn gets_out_of_the_crossing(g: &mut Game, unit: Entity, seconds: f32) -> bool {
     (0..(seconds / 0.051) as u32).any(|_| {
         g.run(0.051);
-        g.app.world().get::<Body>(unit).unwrap().at.distance(from) > 3.0
+        g.app.world().get::<Body>(unit).unwrap().at.distance(CROSSING) > 3.0
     })
+}
+
+/// A car with somebody at the wheel, who waits.
+fn driven(g: &mut Game, at: Vec3, yaw: f32) -> Entity {
+    let car = g.make_car(at, yaw, 1);
+    g.app.world_mut().get_mut::<Vehicle>(car).unwrap().keeper = Keeper::Civilian;
+    *g.app.world_mut().get_mut::<Motion>(car).unwrap() = Motion::Guided;
+    car
 }
 
 #[test]
 fn a_crew_with_a_call_does_not_wait_in_line_in_a_junction() {
     let (mut g, unit) = called_in_a_full_street(&FULL, 75.0);
+    stands_in_the_crossing(&mut g, unit);
     assert!(gets_out_of_the_crossing(&mut g, unit, 6.0));
 }
 
@@ -652,20 +666,72 @@ fn a_patrol_on_its_round_does_not_wait_for_long_in_a_junction() {
     let (mut g, unit) = patrol(Answer::Complies, Outcome::Arrest, None);
     for (z, from) in FULL {
         for i in 0..9 {
-            let car = g.make_car(Vec3::new(from + 6.0 * i as f32, 0.0, z), if z < -100.0 { -FRAC_PI_2 } else { FRAC_PI_2 }, 1);
-            // Somebody is at the wheel.
-            g.app.world_mut().get_mut::<Vehicle>(car).unwrap().keeper = Keeper::Civilian;
-            *g.app.world_mut().get_mut::<Motion>(car).unwrap() = Motion::Guided;
+            driven(&mut g, Vec3::new(from + 6.0 * i as f32, 0.0, z), if z < -100.0 { -FRAC_PI_2 } else { FRAC_PI_2 });
         }
     }
     assert_eq!(g.app.world().get::<Unit>(unit).unwrap().duty, Duty::Patrol);
     // The player looks at it, so that nobody just puts it aside.
     g.app.insert_resource(View { eye: Vec3::new(0.0, 2.0, -97.0), forward: Vec3::NEG_X });
+    stands_in_the_crossing(&mut g, unit);
     // In a queue it waits a while, like everybody else.
     assert!(!gets_out_of_the_crossing(&mut g, unit, 10.0));
-    let way = |g: &mut Game| {
-        g.run(0.051);
-        g.app.world().get::<Body>(unit).unwrap().at.distance(Vec3::new(-85.5, 0.0, -98.0)) > 3.0
-    };
-    assert!((0..240).any(|_| way(&mut g)));
+    assert!(gets_out_of_the_crossing(&mut g, unit, 12.0));
+}
+
+/// It went round a car that turned right, into those who came from the other side, and shut the crossing for 40 s.
+#[test]
+fn a_patrol_in_a_junction_waits_for_somebody_who_turns_before_it() {
+    // Nearly across already, and when it has only just begun but is a bit to the side.
+    for (z, yaw) in [(-97.5, 0.3), (-96.1, 0.9)] {
+        let (mut g, unit) = patrol(Answer::Complies, Outcome::Arrest, None);
+        let turns = driven(&mut g, Vec3::new(-79.6, 0.0, z), yaw);
+        g.run(1.0);
+        stands_in_the_crossing(&mut g, unit);
+        for _ in 0..160 {
+            g.run(0.051);
+            let (body, unit) = (g.app.world().get::<Body>(unit).unwrap(), g.app.world().get::<Unit>(unit).unwrap());
+            let stays = body.at.distance(CROSSING) < 2.0 && !unit.go.backing();
+            assert!(stays, "{z}: it does not wait at {}", body.at);
+        }
+        g.app.world_mut().despawn(turns);
+        assert!(gets_out_of_the_crossing(&mut g, unit, 5.0), "{z}");
+    }
+}
+
+#[test]
+fn seconds_in_a_junction_count_on_until_the_car_is_out_of_it() {
+    let (mut g, unit) = patrol(Answer::Complies, Outcome::Arrest, None);
+    g.app.world_mut().resource_scope(|world, p: Mut<Police>| {
+        let mut unit = world.get_mut::<Unit>(unit).unwrap();
+        let mut goes = |x: f32, speed: f32| {
+            unit.speed = speed;
+            let car = Plan { at: Vec2::new(x, -98.0), yaw: FRAC_PI_2, half: Vec2::new(0.9, 2.2) };
+            junction::watch(&p, &mut unit, &car, 0.0, 1.0);
+            unit.stand.seconds
+        };
+        let there = [(-85.5, 0.0), (-83.0, 6.0), (-84.0, -3.0), (-85.5, 0.0), (-60.0, 6.0)];
+        assert_eq!(there.map(|(x, speed)| goes(x, speed)), [1.0, 1.0, 1.0, 2.0, 0.0]);
+    });
+}
+
+/// It went round somebody on the side of the kerb, and then stood behind the parked cars there with its own lane free beside it.
+#[test]
+fn a_patrol_comes_back_to_its_lane_before_the_parked_cars_when_that_is_free() {
+    let (mut g, unit) = patrol(Answer::Complies, Outcome::Arrest, None);
+    for i in 0..6 {
+        g.make_car(Vec3::new(-8.0 + 6.0 * i as f32, 0.0, -94.8), FRAC_PI_2, 1);
+    }
+    // On the other side there is even less room.
+    g.make_car(Vec3::new(-16.0, 0.0, -101.6), -FRAC_PI_2, 1);
+    g.run(1.0);
+    let world = g.app.world_mut();
+    let mut body = world.get_mut::<Body>(unit).unwrap();
+    (body.at, body.yaw, body.velocity) = (Vec3::new(-26.0, 0.0, -98.0), FRAC_PI_2, Vec3::ZERO);
+    let mut mine = world.get_mut::<Unit>(unit).unwrap();
+    (mine.speed, mine.planned_at, mine.go) = (0.0, 0.0, drive::Follower::default());
+    // It has just backed off, and goes on beside its lane.
+    mine.go.pass();
+    g.run(12.0);
+    let at = g.app.world().get::<Body>(unit).unwrap().at;
+    assert!(at.x > 0.0 && (at.z + 98.0).abs() < 0.6, "it stands at {at}");
 }
