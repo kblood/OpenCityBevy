@@ -24,12 +24,17 @@ state
 taxi -110 -157 3 6
 # Not fast past the cars at the kerb.
 drive -285 -157.1 13 through 60
+# Past the taxi that stands before the lights, by the middle of the street: behind it more than a minute is gone.
+drive -297.6 -245 24 through 40
+hold space 14
 laps 180 24 -297.6 -372 -297.6 -540 -150 -593 -7 -450 -150 -302 | lose the police
 shot m10-stars
 state
 # Straight on, the way the car goes, and out of the part of the city where they look: whoever turns round there meets all of them.
 # Slowly round the corners: whoever swings out there stands against the cars at the kerb, with the patrol behind.
-laps 180 22 -297.6 -540 -150 -593 -7 -450 -5 -250 -5 -50 | stop the linden
+drive -297.6 -565 26 through 40
+drive -265 -593.1 12 through 30
+laps 180 26 -150 -593.1 -40 -593.1 -7.5 -450 -7.5 -250 -5 -50 140 131.5 440 131.5 599 300 | stop the linden
 state
 drive 220.7 128.1 22 through 240
 onto 120 read mara

@@ -24,6 +24,11 @@ state
 taxi -110 -157 3 6
 # Not fast past the cars at the kerb.
 drive -285 -157.1 13 through 60
+# Past the taxi that stands before the lights, by the middle of the street: behind it more than a minute is gone.
+drive -297.6 -245 24 through 40
+taxi -301 -266 3 9
+taxi -301 -292 3 9
+taxi -298 -306 3 10
 laps 180 24 -297.6 -372 -297.6 -540 -150 -593 -7 -450 -150 -302 | lose the police
 shot m10-stars
 state
