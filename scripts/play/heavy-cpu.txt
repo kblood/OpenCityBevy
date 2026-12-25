@@ -38,15 +38,20 @@ costs end street
 
 # ---- fast through downtown
 hour 14
-place 250 256 0
+place 153 60 0
 wait 2
 steal parked
+park 170 254 90
+wait 2
+# Whoever is stopped by the traffic would be out of the car, and the measuring over.
+nocuffs
 costs begin
 drive 380 254 26 through 40
 drive 450.1 200 26 through 40
 drive 560 131 26 through 40
 drive 597.7 0 26 through 40
 costs end drive
+nocuffs off
 shot heavy-cpu-2-drive
 
 # ---- five stars
