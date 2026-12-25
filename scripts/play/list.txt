@@ -225,11 +225,7 @@ play/main-13-open-house.txt 420
 play/main-15-customer-survey.txt 600
 play/main-16-shallow-end.txt 420
 play/main-17-office-supplies.txt 420
-<<<<<<< HEAD
-play/main-18-cleaning-rota.txt 720
-=======
 play/main-18-cleaning-rota.txt 640
->>>>>>> port/story-repairs-34
 play/main-18-heavy-goods.txt 680
 play/main-18-heavy-goods-c.txt 680
 play/main-18-heavy-goods-b.txt 680
