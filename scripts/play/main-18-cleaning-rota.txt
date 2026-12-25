@@ -21,11 +21,15 @@ walk 172.5 374 20
 walk 175.4 372 6
 shot m18-overalls
 reach 8 take the cleaners' van
+# Not before the eyes of a patrol.
+clear 50 30
 board dray_box 40
 shot m18-van
 # Out past the car parked in front, and off at once: somebody misses the van, and the call comes some seconds later.
 taxi 171 378.3 2.5 4
-drive 60 379 14 through 40
+# Straight in the lane first, and not fast: a van that swings out comes back with its nose against the cars at the kerb.
+taxi 161 378 3 5
+drive 60 379 10 through 50
 # On to the quiet blocks in the west, until nobody looks for it: who waits in the main street is found.
 laps 200 14 -100 418.5 -204 365 -100 318 | nostars
 # Through the whole city, from one queue to the next. Nobody counts the time here.
