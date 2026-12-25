@@ -693,9 +693,9 @@ pub fn plan(
         let ready = unit.out || aboard && (parked || ended || unit.go.path.length() == 0.0);
         junction::watch(p, unit, &me, now, dt);
         let inside = unit.stand.inside(&p.roads, &me);
+        let was = (unit.go.side, unit.go.backing());
         if (now / 2.0).floor() != ((now - f64::from(dt)) / 2.0).floor()
-            && unit.speed.abs() < 0.5
-            && (inside || vehicle.siren || unit.go.in_line)
+            && (inside || unit.speed.abs() < 0.5 && (vehicle.siren || unit.go.in_line))
         {
             let near = p.cars.iter().filter(|c| c.who != car && c.plan.at.distance(at) < 11.0);
             let near: Vec<String> = near
@@ -708,7 +708,8 @@ pub fn plan(
                 .collect();
             let ends = unit.go.path.end();
             info!(
-                "{now:.1} HELD {car} at {at:.1} nose {nose:.1} {:?} siren {} junction {inside} for {:.0} s, leaves {:?}, in_line {} patience {} {} out {} parked {parked} goal {:.0} path {:.0} of {:.0} m to {ends:?}, light {:.1}, near: {}",
+                "{now:.1} HELD {car} at {at:.1}, {:.1} m/s, nose {nose:.1} {:?} siren {} junction {inside} for {:.0} s, leaves {:?}, in_line {} patience {} {} out {} parked {parked} goal {:.0} path {:.0} of {:.0} m to {ends:?}, light {:.1}, near: {}",
+                unit.speed,
                 unit.duty,
                 vehicle.siren,
                 unit.stand.seconds,
@@ -972,6 +973,28 @@ pub fn plan(
         };
         unit.go.choose_side(taken);
         unit.go.come_back(|q| taken(q) || p.folk.iter().any(|f| f.car.is_none() && !f.dead && flat(f.at).distance(q) < 1.5));
+        if was != (unit.go.side, unit.go.backing()) {
+            let near = p.cars.iter().filter(|c| c.who != car && c.plan.at.distance(at) < 24.0);
+            let near: Vec<String> = near
+                .map(|c| {
+                    let (to, turned) = (me.local(c.plan.at), (c.plan.yaw - body.yaw).cos());
+                    format!(
+                        "{} ahead {:.1} right {:.1} heading {turned:.1} v {:.1} empty {}",
+                        c.who,
+                        to.y,
+                        to.x,
+                        c.velocity.length(),
+                        c.empty
+                    )
+                })
+                .collect();
+            let (state, patience) = (unit.go.state(), unit.go.patience);
+            info!(
+                "{now:.1} LANE {car} at {at:.1} {:?} junction {inside} patience {patience} from {was:?}: {state}; {}",
+                unit.duty,
+                near.join("; ")
+            );
+        }
         if unit.go.backing() && blocked(p, &town.solids, car, body, -1.0) {
             unit.order.speed = 0.0;
         }
