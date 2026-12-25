@@ -816,8 +816,7 @@ pub fn plan(
         // Going round something it shows the others on which side, from when it backs off for that.
         vehicle.blinker = match unit.go.side {
             _ if behind => 2,
-            side if side == 0.0 || !drives => 0,
-            side => side.signum() as i8,
+            _ => 0,
         };
         vehicle.lights = dark;
         // Whoever waits at the side does not stop the traffic.
@@ -839,7 +838,7 @@ pub fn plan(
             places.retain(|q| q.0 != car);
             places.extend(unit.park.map(|q| (car, q.car)));
         }
-        let lost = leaves.is_none() && unit.go.behind(at, body.yaw);
+        let lost = false && leaves.is_none() && unit.go.behind(at, body.yaw);
         let (pace, short) = match &goal {
             _ if leaves.is_some() => (junction::PACE, unit.park.map_or(1.0, |q| unit.go.path.length() - q.s)),
             Some(e) => {

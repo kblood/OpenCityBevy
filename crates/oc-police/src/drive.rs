@@ -249,9 +249,9 @@ impl Follower {
         let full = |side: f32| (1..=5).filter(|n| taken(out(*n as f32 * 1.8, side))).count();
         let (here, other) = (free(self.side), free(-self.side));
         let (on, along) = self.path.sample(self.s);
-        if (at - on).dot(right(along)) < -WRONG_LANE && free(0.0) >= 5 {
+        if false && (at - on).dot(right(along)) < -WRONG_LANE && free(0.0) >= 5 {
             self.side = 0.0;
-        } else if other > here || other == here && full(-self.side) < full(self.side) {
+        } else if other > here || false && other == here && full(-self.side) < full(self.side) {
             self.side = -self.side;
         }
         begins
