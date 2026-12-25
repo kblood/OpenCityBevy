@@ -424,6 +424,44 @@ mod tests {
         assert!(closed.len() * 4 < rooms.len(), "{closed:?}");
     }
 
+    #[test]
+    fn whoever_is_brought_in_on_foot_gets_in_at_the_door_of_the_real_station() {
+        let rooms = oc_interiors::rooms();
+        let room = rooms.iter().find(|r| r.name == "police").unwrap();
+        let (told, spot) = police::STATION_ROOM;
+        let real = house(room, told.outside).unwrap();
+        for (a, b) in [(told.low, real.low), (told.high, real.high), (told.outside, real.outside), (told.inside, real.inside)] {
+            assert!(a.distance(b) < 0.02, "{told:?} instead of {real:?}");
+        }
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/imported/city-export");
+        if !folder.join("layout.json").exists() {
+            println!("skipped: the city is not there");
+            return;
+        }
+        let mut solids = Solids::from_city(&oc_city::export::City::read(&folder).unwrap());
+        solids.add(oc_interiors::solids(&rooms));
+        const DT: f32 = 1.0 / 15.0;
+        for from in [Vec2::new(227.7, 137.6), Vec2::new(200.0, 137.6), Vec2::new(262.0, 137.6)] {
+            let feet = Vec3::new(from.x, solids.ground(from, 0.6, 0.1), from.y);
+            let (mut legs, mut walker, mut time) = (crate::player::Walker::new(feet, 0.0), nav::Walker::default(), 0.0);
+            for (to, near) in [(told.outside, 1.5), (spot, 1.0)] {
+                let since = time;
+                loop {
+                    let at = Vec2::new(legs.position.x, legs.position.z);
+                    if at.distance(to) < near {
+                        break;
+                    }
+                    assert!(time - since < 60.0, "from {from} no further than {at} on the way to {to}");
+                    time += DT;
+                    let way = walker.way(&solids, &[], legs.position, to, 10.0 + f64::from(time), DT, &mut 1);
+                    legs.go(way * 1.35, None, false, (&solids).into(), DT);
+                }
+                // The police wait ten seconds for them to go in.
+                assert!(to != spot || time - since < 9.0, "from {from} it takes {} s to get in", time - since);
+            }
+        }
+    }
+
     /// How an officer on foot leaves the army's fight round `middle` with the suspect at `spot`: seconds until out, if ever, and
     /// how much nearer to the middle the way led. `looks` at the ways first, or goes to any place where one can stand. `slides` along
     /// walls with the walk that everybody in the game has, or stops dead at each corner that is touched.

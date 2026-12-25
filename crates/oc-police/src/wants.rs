@@ -305,6 +305,17 @@ pub struct SpikeStrip {
 
 /// In front of the police station downtown, where somebody arrested comes out, and the heading there.
 pub const STATION: (Vec3, f32) = (Vec3::new(227.72, 0.16, 137.64), std::f32::consts::PI);
+/// The room of that station with its door, for whoever is brought in on foot, and where in it they are out of the way. **Core's** test
+/// holds it against the room itself.
+pub const STATION_ROOM: (House, Vec2) = (
+    House {
+        low: Vec2::new(227.82, 102.82),
+        high: Vec2::new(241.59, 118.68),
+        outside: Vec2::new(234.72, 119.88),
+        inside: Vec2::new(234.72, 117.48),
+    },
+    Vec2::new(231.7, 112.7),
+);
 
 /// On a police car in plain paint, and on its crew: from two stars on one car of the hunt comes like that. **Core** dresses the crew
 /// in ordinary clothes, and puts a blue lamp on the car's roof once it is `shown`.
