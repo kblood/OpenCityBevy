@@ -75,10 +75,13 @@ pub fn look(
             let to = flat(mark.at) - flat(body.at);
             let (reach, wide) = if awake { (far, -0.3) } else { (ROUND_SIGHT.min(far), 0.45) };
             let d = to.length();
-            t.sees = d < 3.0
-                || d < reach
-                    && to.dot(ahead(body.yaw)) > d * wide
-                    && p.sight(&town.solids, body.at + Vec3::Y * 1.6, mark.at + Vec3::Y * if mark.car.is_some() { 1.0 } else { 1.3 });
+            let near = d < 3.0;
+            let eye = body.at + Vec3::Y * 1.6;
+            let target = mark.at + Vec3::Y * if mark.car.is_some() { 1.0 } else { 1.3 };
+            t.sees = near && (mark.at.y - body.at.y).abs() < 1.8
+                || body.at.distance_squared(mark.at) < reach * reach
+                    && (near || to.dot(ahead(body.yaw)) > d * wide)
+                    && p.sight(&town.solids, eye, target);
         }
         t.sees &= !mark.sunk(body.at + Vec3::Y * 1.6);
         any = any.or(t.sees.then_some(body.at));

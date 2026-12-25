@@ -313,7 +313,7 @@ pub struct Show {
     said: usize,
     next: f64,
     hits: [u32; PEOPLE],
-    aimed: f32,
+    aimed: Option<(usize, f32)>,
 }
 
 /// How long a line takes to read.
@@ -363,7 +363,7 @@ impl Show {
             said: 0,
             next: 0.0,
             hits: [0; PEOPLE],
-            aimed: 0.0,
+            aimed: None,
         }
     }
 
@@ -395,6 +395,10 @@ impl Show {
 
     /// Whoever has done nothing does not stay to be hurt.
     fn wronged(&mut self, s: &Scene) -> bool {
+        self.aimed = s.hero.aims.map(|who| {
+            let held = self.aimed.filter(|a| a.0 == who).map_or(0.0, |a| a.1);
+            (who, held + s.dt)
+        });
         for i in 0..self.set.people.len() {
             let (p, mild) = (s.person(i), self.set.people[i].mild);
             let hit = p.hits > self.hits[i];
@@ -407,8 +411,7 @@ impl Show {
                 self.finish("somebody died");
                 return true;
             }
-            self.aimed = if s.hero.aims == Some(i) { self.aimed + s.dt } else { self.aimed };
-            if hit || self.aimed > 0.5 {
+            if hit || self.aimed.is_some_and(|(who, held)| who == i && held > 0.5) {
                 let text =
                     ["Help! Somebody! Anybody else!", "What did I ever do to you?", "I will remember that face!"][self.dice.below(3)];
                 self.say(s, i, text);

@@ -204,6 +204,32 @@ fn five_stars_bring_trucks_late_and_the_soldiers_warn_before_they_shoot() {
 }
 
 #[test]
+fn each_new_hunt_forgets_empty_squads_even_if_other_soldiers_remain() {
+    let mut g = Game::new(STREET, 5);
+    g.wanted(5, true);
+    g.run(35.0);
+    let soldier = g.all::<Trooper>()[0];
+    let world = g.app.world_mut();
+    let live = world.get::<Trooper>(soldier).unwrap().team;
+    let stale = u32::MAX;
+    // Out of the lorry and in the player's sight: one still on the way would go home with it when the hunt ends.
+    world.entity_mut(soldier).remove::<Seated>().get_mut::<Body>().unwrap().at = STREET + Vec3::X * 6.0;
+    {
+        let mut army = world.resource_mut::<Army>();
+        assert!(army.teams.contains_key(&live));
+        army.teams.insert(stale, Team::default());
+        army.hunt = Hunt::default();
+    }
+
+    g.hunt.clear();
+    g.run(4.0);
+    assert!(g.hunt.contains(&HuntEvent::Began));
+    let teams = &g.app.world().resource::<Army>().teams;
+    assert!(teams.contains_key(&live) && teams.contains_key(&GUARDS));
+    assert!(!teams.contains_key(&stale));
+}
+
+#[test]
 fn a_soldier_of_the_team_speaks_the_warning() {
     let mut g = Game::new(STREET, 5);
     g.wanted(5, true);
@@ -525,6 +551,20 @@ fn a_diver_is_seen_from_near_only_and_nobody_in_a_house_from_the_air() {
     };
     assert!(sees(20.0, default()) && !sees(20.0, under) && sees(5.0, under) && !sees(7.0, under));
     assert!(sees(20.0, house), "through the open door as ever");
+    // The automatic close-range sight cannot see the player directly above through a ceiling.
+    let roof = oc_city::collide::Obb::new(STREET + Vec3::Y * 4.0, Vec3::new(8.0, 0.3, 8.0), 0.0, 0.0, oc_city::collide::Kind::Solid);
+    let mut above_soldier = |blocks| {
+        let world = g.app.world_mut();
+        world.resource_mut::<Town>().solids = Arc::new(Solids::from_boxes(blocks));
+        world.get_mut::<Body>(g.me).unwrap().at = STREET + Vec3::Y * 6.0;
+        world.get_mut::<Body>(one).unwrap().at = STREET;
+        world.get_mut::<Trooper>(one).unwrap().look_at = 0.0;
+        g.app.insert_resource(wants::Concealed::default());
+        g.app.update();
+        g.app.world().get::<Trooper>(one).unwrap().sees
+    };
+    assert!(!above_soldier(vec![roof]) && above_soldier(vec![]));
+    g.app.world_mut().get_mut::<Body>(g.me).unwrap().at = STREET;
     // By night so far off only somebody with a lamp burning.
     let mut by_night = |lamp: bool| {
         let me = g.me;

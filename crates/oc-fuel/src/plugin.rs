@@ -82,7 +82,7 @@ pub struct Fuel {
     tanks: BTreeMap<u32, f32>,
     dice: Dice,
     /// A mission runs: it is hard enough without this.
-    mission: bool,
+    mission: Option<String>,
     hose: Option<Hose>,
     can: bool,
     /// Seconds.
@@ -98,7 +98,7 @@ impl Default for Fuel {
             marked: false,
             tanks: BTreeMap::new(),
             dice: Dice(0xf0e1),
-            mission: false,
+            mission: None,
             hose: None,
             can: false,
             poured: 0.0,
@@ -173,7 +173,7 @@ fn runs(
     {
         if let Some(mut tank) = tank {
             let ahead = body.velocity.dot(Vec3::new(body.yaw.sin(), 0.0, body.yaw.cos()));
-            if clock.dt > 0.0 && !fuel.mission && vehicle.shape > 0.0 && tank.litres > 0.0 {
+            if clock.dt > 0.0 && fuel.mission.is_none() && vehicle.shape > 0.0 && tank.litres > 0.0 {
                 let burnt = tank::of(&vehicle.model).burns(ahead, pedals.drive, clock.dt);
                 tank.litres = (tank.litres - burnt).max(0.0);
             }
@@ -216,11 +216,13 @@ fn runs(
 }
 
 fn story(mut fuel: ResMut<Fuel>, mut began: MessageReader<MissionStarted>, mut ended: MessageReader<MissionEnded>) {
-    if began.read().count() > 0 {
-        fuel.mission = true;
+    if let Some(mission) = began.read().last() {
+        fuel.mission = Some(mission.id.clone());
     }
-    if ended.read().count() > 0 {
-        fuel.mission = false;
+    for mission in ended.read() {
+        if fuel.mission.as_deref() == Some(mission.id.as_str()) {
+            fuel.mission = None;
+        }
     }
 }
 
@@ -257,7 +259,7 @@ fn saves(
         let litres = |v: &serde_json::Value| v.as_f64().map(|l| l as f32).filter(|l| l.is_finite() && *l >= 0.0);
         fuel.tanks.extend(saved.iter().filter_map(|(id, l)| Some((id.parse().ok()?, litres(l)?))));
     }
-    (fuel.hose, fuel.can, fuel.poured, fuel.mission, fuel.crime) = (None, false, 0.0, false, f64::MIN);
+    (fuel.hose, fuel.can, fuel.poured, fuel.mission, fuel.crime) = (None, false, 0.0, None, f64::MIN);
     for e in &tanks {
         commands.entity(e).try_remove::<(Tank, Stalled)>();
     }

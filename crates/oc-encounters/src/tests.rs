@@ -346,6 +346,22 @@ fn who_has_done_nothing_does_not_stay_to_be_hurt() {
     assert!(toy.show.does.iter().all(|d| *d == Does::Leave));
 }
 
+#[test]
+fn a_busker_reacts_to_a_held_aim_without_accumulating_separate_glances() {
+    let mut toy = Toy::new(Tale::Busker, false, 2);
+    toy.go_to(0, 3.0);
+    for _ in 0..4 {
+        toy.hero.aims = Some(0);
+        toy.wait(0.2);
+        toy.hero.aims = None;
+        toy.wait(0.2);
+        assert!(toy.show.end.is_none());
+    }
+    toy.hero.aims = Some(0);
+    toy.wait(0.7);
+    assert_eq!(toy.how(), "the player turned on them");
+}
+
 // ---- one by one ---------------------------------------------------------------------------------------------------------
 
 #[test]

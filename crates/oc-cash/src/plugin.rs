@@ -33,8 +33,8 @@ impl Plugin for CashPlugin {
 #[derive(Resource, Default)]
 pub struct Cash {
     built: bool,
-    /// The machine whose menu is open, and the row.
-    open: Option<(usize, usize)>,
+    /// The machine whose menu is open.
+    open: Option<usize>,
 }
 
 fn build(mut cash: ResMut<Cash>, mut blips: ResMut<Blips>, mut build: MessageWriter<Blocks>) {
@@ -101,14 +101,14 @@ fn serve(
     let Ok((body, act, seated, dead)) = player.single() else { return };
     let here = Vec2::new(body.at.x, body.at.z);
     let able = !seated && !dead && !matches!(act, Act::Cuffed | Act::HandsUp | Act::Limp) && (body.at.y - GROUND).abs() < 1.0;
-    let Some((machine, mut chosen)) = cash.open else {
+    let Some(machine) = cash.open else {
         if !able || desk.pressed.focus != Focus::Game || !desk.menu.owner.is_empty() || desk.held.aiming {
             return;
         }
         let Some(machine) = places::near(here, REACH) else { return };
         desk.prompt.offer(RANK, LINE);
         if desk.pressed.takes(Action::Interact, &desk.prompt, LINE) {
-            cash.open = Some((machine, 0));
+            cash.open = Some(machine);
             desk.pressed.focus = Focus::Menu;
             desk.pressed.just.clear();
             desk.click("menu-choose");
@@ -123,9 +123,9 @@ fn serve(
         return;
     }
     let n = CHOICES.len();
+    let mut chosen = desk.menu.chosen.min(n - 1);
     if desk.pressed.now(Action::Down) || desk.pressed.now(Action::Up) {
         chosen = (chosen + if desk.pressed.now(Action::Down) { 1 } else { n - 1 }) % n;
-        cash.open = Some((machine, chosen));
         desk.click("menu-move");
         desk.menu.chosen = chosen;
     } else if desk.pressed.now(Action::Back) || desk.pressed.now(Action::Accept) && CHOICES[chosen] == Choice::Leave {

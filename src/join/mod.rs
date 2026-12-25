@@ -37,6 +37,7 @@ pub mod hunting;
 pub mod lamplight;
 pub mod leisure;
 pub mod marks;
+pub(crate) mod pilots;
 #[cfg(test)]
 mod places;
 pub mod plenty;

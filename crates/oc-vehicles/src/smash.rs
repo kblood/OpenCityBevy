@@ -127,6 +127,8 @@ impl Kind {
 #[derive(Clone, Copy, Debug)]
 pub struct Mover {
     pub plan: Plan,
+    /// Bottom and top of the mover, in world metres.
+    pub height: [f32; 2],
     pub velocity: Vec2,
     pub mass: f32,
     pub person: bool,
@@ -135,7 +137,10 @@ pub struct Mover {
 }
 impl Mover {
     pub fn vehicle(facts: &Facts, at: Vec3, yaw: f32, velocity: Vec2, pushing: Vec2) -> Mover {
-        Mover { plan: facts.plan(at, yaw), velocity, mass: facts.mass, person: false, pushing }
+        Mover { plan: facts.plan(at, yaw), height: [at.y, at.y + facts.size.y], velocity, mass: facts.mass, person: false, pushing }
+    }
+    fn overlaps_height(&self, bottom: f32, top: f32) -> bool {
+        self.height[0] < top && self.height[1] > bottom
     }
     /// The ground it covers until its next move, and a little more.
     fn swept(&self, dt: f32) -> Plan {
@@ -292,6 +297,9 @@ impl Street {
             .filter_map(|i| {
                 let prop = &self.props[i];
                 let traits = prop.kind.traits();
+                if !mover.overlaps_height(prop.at.y, prop.at.y + traits.piece.y + traits.lift) {
+                    return None;
+                }
                 let contact = collide::rects(swept, prop.plan())?;
                 let way = -contact.normal;
                 let into = mover.velocity.dot(way).max(0.5 * speed);
@@ -335,7 +343,11 @@ impl Street {
             if piece.bumped > 0.0 || p.distance(swept.0) > swept.3.length() + piece.half.length() {
                 continue;
             }
-            let Some(contact) = collide::rects(swept, piece.lying().1) else { continue };
+            let (solid, plan) = piece.lying();
+            if !mover.overlaps_height(solid.bottom(), solid.top()) {
+                continue;
+            }
+            let Some(contact) = collide::rects(swept, plan) else { continue };
             let way = -contact.normal;
             let into = mover.velocity.dot(way);
             // Slow walkers and feather-light touches leave it as an obstacle.

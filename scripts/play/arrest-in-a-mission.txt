@@ -1,0 +1,29 @@
+# An arrest in the middle of Final Notice: the mission ends when the cuffs close, once, and not again at the police station, and there
+# it can be tried again. In the log one line "NOTICE 'Mission failed" is right, two are not. 1.5 minutes.
+#   node scripts/smoke.mjs --play scripts/play/arrest-in-a-mission.txt --limit 240 --out test-results/arrest-in-a-mission
+title off
+wait 2
+tap backspace 3
+weather clear
+hour 13
+mission final-notice
+wait 2
+tap e
+reach 6 find the owner
+stars 2
+reads 90 give up
+shot arrest-01-give-up
+tap e
+reads 40 busted
+reads 4 you were arrested
+shot arrest-02-cuffed
+state
+# At the station.
+reads 30 try final notice again
+wait 1
+shot arrest-03-at-the-station
+state
+tap e
+reach 10 find the owner
+shot arrest-04-once-more
+state

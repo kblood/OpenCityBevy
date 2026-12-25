@@ -17,7 +17,7 @@ pub fn accidents(
     clock: Res<Clock>,
     mut struck: MessageReader<Struck>,
     mut crashes: MessageReader<Crash>,
-    mut left: MessageReader<GetOut>,
+    mut left: MessageReader<DivedOut>,
     mut moved: MessageReader<Teleport>,
     mut folk: Folk,
     cars: Cars,
@@ -62,13 +62,15 @@ pub fn accidents(
             }
         }
     }
-    for exit in left.read().filter(|e| e.dive) {
+    for exit in left.read() {
         let Ok(mut p) = folk.get_mut(exit.who) else { continue };
-        let Some((speed, bike)) = p.fight.ride.filter(|_| p.dead.is_none()) else { continue };
-        let Some((amount, lie)) = health::bail_out(speed) else { continue };
-        p.fight.down_until = now + f64::from(lie);
+        if p.dead.is_some() {
+            continue;
+        }
+        let Some((amount, lie)) = health::bail_out(exit.speed) else { continue };
+        p.fight.down_until = p.fight.down_until.max(now + f64::from(lie));
         // The vehicles system hurts the rider who comes off a bike.
-        if !bike {
+        if !exit.bike {
             out.hurt.write(Hurt { who: exit.who, by: None, amount, how: Harm::Fall, at: p.body.at, push: Vec3::ZERO });
         }
     }
@@ -82,13 +84,7 @@ pub fn accidents(
             continue;
         }
         let (at, velocity) = (p.body.at, p.body.velocity);
-        let car = p.seated.and_then(|s| cars.get(s.car).ok());
         let f = &mut *p.fight;
-        let ride = car.map(|(_, b, _)| (b.velocity.length(), b.half.x < 0.6));
-        // Kept one frame longer, for whoever just let go.
-        if ride.is_some() || p.seated.is_none() {
-            f.ride = ride;
-        }
         let drop = if p.seated.is_some() { 0.0 } else { (-velocity.y).max(0.0) };
         if drop + 1.0 < f.fall {
             let amount = health::landing(f.fall, GRAVITY);

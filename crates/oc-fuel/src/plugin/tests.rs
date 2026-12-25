@@ -193,6 +193,24 @@ fn only_what_the_player_drives_burns_fuel() {
 }
 
 #[test]
+fn fuel_stays_exempt_across_the_finale_handoff() {
+    let mut g = Game::new(away());
+    let car = g.car("mote_hatch", away());
+    g.sit(car);
+    g.speed(car, 20.0);
+    g.send(MissionStarted { id: "the-ledger".into() });
+    g.run(0.1);
+    let fuel = g.litres(car).unwrap();
+    g.send(MissionEnded { id: "the-ledger".into(), won: true });
+    g.send(MissionStarted { id: "fine-print".into() });
+    g.run(3.0);
+    assert_eq!(g.litres(car), Some(fuel));
+    g.send(MissionEnded { id: "fine-print".into(), won: true });
+    g.run(1.0);
+    assert!(g.litres(car).unwrap() < fuel);
+}
+
+#[test]
 fn bicycles_horses_and_lent_cars_have_no_tank() {
     let mut g = Game::new(away());
     let bicycle = g.car("tallow_city", away());

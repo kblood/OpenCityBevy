@@ -42,6 +42,11 @@ impl Default for Loading {
 #[derive(Resource, Clone, Copy, Debug, Default)]
 pub struct AtTitle(pub bool);
 
+/// A play script holds the mouse over the row of the open menu or page that has these words, in lower case, since a game that draws
+/// without a window has no cursor. It is put there once, when this is set, and rests until it is `None` again.
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+pub struct PointAt(pub Option<String>);
+
 /// What a sequence puts on the screen. **Core** copies it from the sequences. While it is `on`, the HUD gives nobody the keys,
 /// shows this instead of itself, and writes [`FilmKeys`].
 #[derive(Resource, Clone, Debug, Default, PartialEq)]

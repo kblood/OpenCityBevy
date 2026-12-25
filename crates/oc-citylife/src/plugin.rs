@@ -187,7 +187,7 @@ fn restart(mut restored: MessageReader<Restored>, mut commands: Commands, mut pl
     places.looked = f64::MIN;
     places.callers.clear();
     for l in &mut places.live {
-        (l.near, l.scared, l.marked) = (false, 0.0, false);
+        (l.near, l.scared) = (false, 0.0);
         (l.next, l.called, l.waits) = (0.0, f64::MIN, 0.0);
     }
 }

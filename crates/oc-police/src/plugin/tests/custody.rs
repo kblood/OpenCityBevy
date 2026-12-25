@@ -214,6 +214,50 @@ fn a_driver_is_talked_to_at_the_window_and_drives_on() {
     assert_eq!(g.app.world().resource::<Messages<HoldCar>>().len(), 0, "the car is free again");
 }
 
+/// Four walls round (-30, -80), and a place within them.
+fn cell() -> (Vec<Obb>, Vec3) {
+    let wall = |x: f32, z: f32, w: f32, d: f32| Obb::new(Vec3::new(x, 2.0, z), Vec3::new(w, 4.0, d), 0.0, 0.0, Kind::Solid);
+    let all = vec![wall(-30.0, -78.0, 4.4, 0.4), wall(-30.0, -82.0, 4.4, 0.4), wall(-28.0, -80.0, 0.4, 4.4), wall(-32.0, -80.0, 0.4, 4.4)];
+    (all, Vec3::new(-30.0, 0.0, -80.0))
+}
+
+#[test]
+fn an_officer_who_does_not_get_to_the_window_is_relieved_by_the_other_one() {
+    let (mut g, _) = patrol(Answer::Complies, Outcome::Fine, Some(Deed::Driving));
+    let (walls, inside) = cell();
+    g.app.world_mut().resource_mut::<Town>().solids = Arc::new(Solids::from_boxes(walls));
+    let (who, _) = driver(&mut g, 12.0);
+    let mut seen = Seen::default();
+    seen.until(&mut g, who, Some(Stage::Approach), 40.0);
+    let first = contact(&g);
+    g.place(first, inside);
+    seen.until(&mut g, who, Some(Stage::Talk), 25.0);
+    assert!(contact(&g) != first && seen.stages.starts_with(&[Stage::Approach, Stage::Order]), "{seen:?}");
+}
+
+#[test]
+fn a_driver_whom_no_officer_gets_to_is_left_in_peace() {
+    let (mut g, unit) = patrol(Answer::Complies, Outcome::Fine, Some(Deed::Driving));
+    let (walls, inside) = cell();
+    g.app.world_mut().resource_mut::<Town>().solids = Arc::new(Solids::from_boxes(walls));
+    let (who, _) = driver(&mut g, 12.0);
+    let mut seen = Seen::default();
+    seen.until(&mut g, who, Some(Stage::Approach), 40.0);
+    let crew = g.app.world().get::<Unit>(unit).unwrap().crew.clone();
+    crew.iter().for_each(|cop| g.place(*cop, inside));
+    seen.until(&mut g, who, None, 20.0);
+    assert_eq!(seen.stages, [Stage::Approach]);
+    // They get in again behind the same driver, and look for somebody else.
+    let car = g.app.world().get::<Body>(unit).unwrap().at;
+    crew.iter().zip([-1.9, 1.9]).for_each(|(cop, side)| g.place(*cop, car + Vec3::Z * side));
+    for _ in 0..200 {
+        g.run(0.1);
+        assert!(g.police().cases.is_empty(), "the same driver again");
+    }
+    let (unit, vehicle) = (g.app.world().get::<Unit>(unit).unwrap(), g.app.world().get::<Vehicle>(unit).unwrap());
+    assert!(unit.duty == Duty::Patrol && vehicle.seats[0].is_some() && vehicle.seats[1].is_some());
+}
+
 #[test]
 fn a_robber_is_cuffed_led_to_the_car_and_taken_away() {
     let (mut g, unit) = patrol(Answer::Complies, Outcome::Arrest, None);
@@ -255,6 +299,40 @@ fn a_thief_who_runs_is_caught_once_or_lost() {
             assert_eq!(owner(&g, who), "people");
         }
     }
+}
+
+#[test]
+fn losing_the_police_car_closes_the_case_while_the_prisoner_waits_for_an_exit() {
+    #[derive(Resource, Default)]
+    struct Doors {
+        blocked: bool,
+        attempts: usize,
+    }
+
+    let (mut g, car) = patrol(Answer::Complies, Outcome::Arrest, None);
+    let who = criminal(&mut g, CrimeKind::Robbery);
+    Seen::default().until(&mut g, who, Some(Stage::Rides), 130.0);
+    g.app.insert_resource(Doors { blocked: true, attempts: 0 });
+    g.app.add_systems(
+        Update,
+        (move |mut doors: ResMut<Doors>, mut exits: ResMut<Messages<GetOut>>| {
+            if doors.blocked {
+                doors.attempts += exits.drain().filter(|exit| exit.who == who).count();
+            }
+        })
+        .after(Phase::Think)
+        .before(Phase::Move),
+    );
+    g.app.world_mut().entity_mut(car).insert(Owner("core"));
+    g.run(5.0);
+    assert!(g.police().cases.iter().all(|c| c.who != who));
+    assert!(g.app.world().get::<Seated>(who).is_some());
+    assert!(g.app.world().resource::<Doors>().attempts >= 2);
+
+    g.app.world_mut().resource_mut::<Doors>().blocked = false;
+    g.run(3.0);
+    assert!(g.app.world().get::<Seated>(who).is_none());
+    assert_eq!(owner(&g, who), "people");
 }
 
 #[test]

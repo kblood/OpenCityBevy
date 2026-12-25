@@ -4,7 +4,7 @@ use crate::{Plan, ahead, right};
 use glam::{Vec2, Vec3};
 use oc_city::{
     collide::World,
-    ways::{HIGH, LOW, Outline, RADIUS, REACH, Search},
+    ways::{CELL, HIGH, LOW, Outline, RADIUS, REACH, Search},
 };
 
 /// Whoever leans on a car is nearer to it than that. They may walk along it this near, but not through it.
@@ -43,7 +43,13 @@ fn near(from: Vec3, cars: &[Plan]) -> impl Iterator<Item = &Plan> {
     cars.iter().filter(move |c| c.at.distance(Vec2::new(from.x, from.z)) < REACH)
 }
 fn begin(world: &World, from: Vec3, to: Vec2, cars: &[Plan]) -> Search {
-    let outline = |c: &Plan| Outline { at: c.at, right: right(c.yaw), ahead: ahead(c.yaw), half: c.half };
+    let p = Vec2::new(from.x, from.z);
+    // Between two cars that stand close, or a car and a wall, no square beside theirs is free: they squeeze along what they lean on.
+    let shut_in = [Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y].into_iter().all(|d| !stands(world, from.y, p + d * CELL, cars));
+    let outline = |c: &Plan| {
+        let half = if shut_in && c.holds(p, RADIUS) { c.half - (RADIUS - LEANS) } else { c.half };
+        Outline { at: c.at, right: right(c.yaw), ahead: ahead(c.yaw), half }
+    };
     Search::new(world, from, to, near(from, cars).map(outline).collect())
 }
 fn corners(search: &Search, world: &World, cars: &[Plan]) -> Vec<Vec2> {
@@ -139,6 +145,33 @@ mod tests {
             assert!(world.slide(p, 0.2, 0.5, 1.5).1.is_none(), "in the wall at {p}");
         }
         assert!(seconds < 10.0, "took {seconds} s");
+    }
+
+    #[test]
+    fn whoever_got_out_between_two_cars_finds_the_way_out() {
+        let world = World::from_boxes(vec![]);
+        let car = |x: f32, z: f32| Plan { at: Vec2::new(x, z), yaw: 0.0, half: Vec2::new(1.158, 2.383) };
+        let (body, dt) = (car(0.0, 0.0).half + 0.34, 1.0 / 30.0);
+        for gap in [0.7, 0.8, 1.2] {
+            // The patrol, a parked car beside it, and the car of the driver before it, whose window is on the other side.
+            let cars = [car(0.0, 0.0), car(2.0 * 1.158 + gap, 0.0), car(0.0, 10.0)];
+            let to = Vec2::new(-1.158 - 0.7, 10.3);
+            let (mut p, mut me, mut seconds) = (Vec2::new(body.x + 0.01, 0.3), Walker::default(), 0.0);
+            while p.distance(to) > 0.8 {
+                seconds += dt;
+                assert!(seconds < 10.0, "still at {p}, {gap} m between the cars");
+                p += me.way(&world, &cars, Vec3::new(p.x, 0.0, p.y), to, 10.0 + f64::from(seconds), dt, &mut 1) * 2.2 * dt;
+                // The cars do not give way.
+                for c in &cars {
+                    let from = p - c.at;
+                    let deep = body - from.abs();
+                    if deep.min_element() > 0.0 {
+                        let out = if deep.x < deep.y { Vec2::new(deep.x, 0.0) } else { Vec2::new(0.0, deep.y) };
+                        p += out * from.signum();
+                    }
+                }
+            }
+        }
     }
 
     #[test]

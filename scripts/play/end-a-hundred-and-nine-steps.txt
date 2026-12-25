@@ -27,12 +27,14 @@ run 1066 -640 20
 run 1088 -638.6 20
 walk 1094 -639.2 15
 shot steps-door
+reads 3 up to the light
 tap e
 wait 1
 shot steps-light
 reach 16 go down
 # By the stairs: from up here nobody can be talked to. First the line to its end, as E would skip that instead.
 wait 5
+reads 3 down the stairs
 tap e
 wait 1
 walk 1090.5 -638 15

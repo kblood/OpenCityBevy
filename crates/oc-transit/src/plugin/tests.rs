@@ -235,6 +235,31 @@ fn whoever_waits_beside_the_shelter_gets_on() {
 }
 
 #[test]
+fn a_bus_takes_passengers_again_after_the_driver_lowers_their_hands() {
+    let stop = &LINES[0].stops[1];
+    let at = stop.shelter + stop.way * 3.0 - crate::right(crate::yaw_of(stop.way)) * 1.5;
+    let mut g = Game::new(Vec3::new(at.x, 0.16, at.y), Vec3::Z);
+    g.until("E  RIDE LINE 10 LAKE ROAD", 240);
+    let world = g.app.world_mut();
+    let now = world.resource::<Clock>().seconds;
+    let driver = {
+        let Office { fleet, routes, .. } = world.resource_mut::<Office>().into_inner();
+        let coach = fleet.iter_mut().find(|c| c.run.line == 0 && c.real.is_some() && c.run.halted(&routes[0]) == Some(1)).unwrap();
+        coach.empty = true;
+        let real = coach.real.as_mut().unwrap();
+        real.robbed = now + 0.15;
+        real.driver
+    };
+    world.entity_mut(driver).insert(Act::Sit);
+    assert!(g.tick(false).contains("THE DRIVER WILL NOT LET YOU ON"));
+    assert_eq!(*g.get::<Act>(driver), Act::HandsUp);
+    (0..5).for_each(|_| _ = g.tick(false));
+    assert_eq!(*g.get::<Act>(driver), Act::Sit);
+    assert!(g.tick(true).contains("E  RIDE LINE 10 LAKE ROAD"));
+    assert!(g.has::<Seated>());
+}
+
+#[test]
 fn a_bus_that_cannot_appear_in_view_comes_from_farther_back() {
     // They look at the stop while a bus stands there that has no body yet, and then go and wait beside it.
     let mut g = Game::new(Vec3::new(-13.0, 0.16, -80.0), Vec3::Z);
@@ -714,4 +739,38 @@ fn the_depot_has_its_buses_and_somebody_to_ask() {
     g.app.world_mut().write_message(Alarm { at, kind: oc_contract::AlarmKind::Gunshot, by: Some(who), reach: 100.0 });
     (0..2).for_each(|_| _ = g.tick(false));
     assert!(g.duty().clerk.is_none());
+}
+
+#[test]
+fn the_same_bus_has_another_full_fare_box_after_four_minutes() {
+    let stop = &LINES[0].stops[1];
+    let at = stop.shelter + stop.way * 3.0 - crate::right(crate::yaw_of(stop.way)) * 1.5;
+    let mut g = Game::new(Vec3::new(at.x, 0.16, at.y), Vec3::Z);
+    g.until("E  RIDE LINE 10 LAKE ROAD", 240);
+    let office = g.app.world().resource::<Office>();
+    let bus = office
+        .fleet
+        .iter()
+        .filter(|c| c.run.line == 0 && c.run.halted(&office.routes[0]) == Some(1))
+        .find_map(|c| c.real.as_ref())
+        .unwrap()
+        .car;
+    let body = g.get::<Body>(bus);
+    let target = from_frame(body.at, body.yaw, crate::bus::TO_DRIVER) + Vec3::Y * 1.2;
+    let eye = target + Vec3::X * 2.0;
+    g.app.insert_resource(View { eye, forward: Vec3::NEG_X });
+    g.app.insert_resource(Held { aiming: true, weapon: "pistol".into(), ..default() });
+    g.app.world_mut().get_mut::<Body>(g.me).unwrap().at = eye.with_y(0.16);
+    let at = g.app.world().resource::<Clock>().seconds;
+    assert!(g.tick(true).contains("DEMAND THE FARE BOX"));
+    let [first] = g.paid[..] else { panic!("fare box did not pay") };
+    assert!(first > 0);
+
+    // The driver is still at the stop in the test, with the time advanced independently of motion.
+    g.app.world_mut().resource_mut::<Clock>().seconds = at + 239.0;
+    assert!(!g.tick(true).contains("DEMAND THE FARE BOX"));
+    assert_eq!(g.paid, [first]);
+    g.app.world_mut().resource_mut::<Clock>().seconds = at + 240.0;
+    assert!(g.tick(true).contains("DEMAND THE FARE BOX"));
+    assert_eq!(g.paid, [first, first]);
 }

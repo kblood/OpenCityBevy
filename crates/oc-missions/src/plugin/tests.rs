@@ -530,6 +530,25 @@ fn the_air_unit_is_called_to_the_player_until_the_step_ends_however_it_does() {
     }
 }
 
+#[test]
+fn a_survival_goal_ends_at_the_arrest_before_the_trip_to_the_station() {
+    let mut game = Game::with(FLIGHT);
+    game.start_guest();
+    game.wait(9.0);
+    assert_eq!(game.res::<Goal>().text, "Hold out.");
+    game.app.world_mut().entity_mut(game.hero).insert(Act::Cuffed);
+    game.wait(2.0);
+    assert_eq!(game.res::<Log>().ended, [false]);
+    assert!(game.told(crate::run::ARRESTED));
+    assert!(!game.res::<Prompt>().text.contains("TRY"));
+
+    game.app.world_mut().entity_mut(game.hero).insert(Act::Move);
+    game.send(Setback { arrested: true });
+    game.wait(0.2);
+    assert_eq!(game.res::<Log>().ended, [false], "the station does not end the same mission a second time");
+    assert_eq!(game.res::<Prompt>().text, "E  TRY THE FLIGHT AGAIN");
+}
+
 /// The armoured truck of the bank job burned out four seconds after the player was back in it.
 #[test]
 fn a_tough_car_is_saved_as_often_as_it_says() {
@@ -681,6 +700,17 @@ fn a_call_covers_no_hint_and_fades_into_a_message() {
     assert_eq!(game.res::<Menu>().title, "Ada - The Job");
     game.press(&[Action::Accept]);
     assert_eq!(game.res::<Desk>().tracked.as_deref(), Some("job"));
+}
+
+#[test]
+fn clicking_a_phone_row_opens_that_page() {
+    let mut game = Game::new();
+    game.press(&[Action::Phone]);
+    let row = game.res::<Menu>().rows.iter().position(|row| row.text == "Messages").unwrap();
+    assert_ne!(row, game.res::<Menu>().chosen);
+    game.app.world_mut().resource_mut::<Menu>().chosen = row;
+    game.press(&[Action::Accept]);
+    assert_eq!(game.res::<Menu>().title, "Messages");
 }
 
 #[test]

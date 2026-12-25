@@ -131,13 +131,20 @@ pub fn lay_out(
 pub fn pick_up(
     mut commands: Commands,
     clock: Res<Clock>,
+    away: Res<trip::Away>,
     things: Query<(Entity, &Pickup, &Transform)>,
     mut folk: Folk,
     mut pay: MessageWriter<Pay>,
     mut notice: MessageWriter<Notice>,
     mut out: Out,
 ) {
+    if away.is_away() {
+        return;
+    }
     let Some(mut p) = folk.iter_mut().find(|p| p.player && p.dead.is_none() && p.seated.is_none()) else { return };
+    if p.fight.down(clock.seconds) || matches!(*p.act, Act::HandsUp | Act::Cuffed | Act::Limp) {
+        return;
+    }
     let at = p.body.at;
     for (e, thing, place) in &things {
         if !pickups::in_reach(at, place.translation) || !hand_over(&mut p, &thing.loot, clock.seconds) {

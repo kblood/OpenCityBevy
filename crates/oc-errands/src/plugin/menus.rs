@@ -112,6 +112,7 @@ pub(super) fn talking(
         desk.close();
         return;
     }
+    open.talk.chosen = desk.menu.chosen;
     let come = if let Some(down) = desk.arrows() {
         tell.click("menu-move");
         open.talk.step(down, &g.facts(&story, &clock));
@@ -225,6 +226,11 @@ pub(super) fn phone(
         return desk.close();
     }
     let rows = page.rows(&g.facts(&story, &clock), clock.hour);
+    let before = page.chosen;
+    if !begins {
+        page.chosen = desk.menu.chosen.min(rows.len() - 1);
+    }
+    let pointed = before != page.chosen;
     let mut note = None;
     if let Some(down) = desk.arrows() {
         tell.click("menu-move");
@@ -280,7 +286,7 @@ pub(super) fn phone(
     let rows = page.rows(&g.facts(&story, &clock), clock.hour);
     page.chosen = page.chosen.min(rows.len() - 1);
     // What they said stays until the next key.
-    let note = note.or_else(|| (desk.pressed.just.is_empty() && !begins).then(|| desk.menu.note.clone()));
+    let note = note.or_else(|| (desk.pressed.just.is_empty() && !begins && !pointed).then(|| desk.menu.note.clone()));
     let note = note.unwrap_or_else(|| rows[page.chosen].note.clone());
     let lines = rows.iter().map(|r| MenuRow { text: r.text.clone(), right: r.right.clone(), greyed: r.greyed }).collect();
     desk.draw(page.title(), lines, page.chosen, &note);

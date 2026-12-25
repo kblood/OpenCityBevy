@@ -18,6 +18,7 @@ const PATIENT: f32 = 14.0;
 const AT_SHELTER: f32 = 5.5;
 /// Out of service for so long after a theft or a wreck.
 const REPLACED: f64 = 120.0;
+const FARE_BOX_REFILL: f64 = 240.0;
 
 /// Drives the far buses, gives the near ones a body and takes it away again, and notices when one is not ours any more.
 pub(super) fn dispatch(
@@ -26,13 +27,16 @@ pub(super) fn dispatch(
     mut commands: Commands,
     mut out: Out,
     mut cars: Query<(&Body, &Vehicle, &mut Motion, &mut Pedals, &Owner), Without<Person>>,
-    people: Query<(Has<Dead>, Option<&Seated>), With<Person>>,
+    mut people: Query<(Has<Dead>, Option<&Seated>, &mut Act), With<Person>>,
 ) {
     let (now, dt) = (clock.seconds, clock.dt);
     let Some(me) = office.me else { return };
     let mut bodies = office.fleet.iter().filter(|c| c.real.is_some()).count();
     let p = &mut *office;
     for (n, coach) in p.fleet.iter_mut().enumerate() {
+        if coach.empty && now >= coach.refill_at {
+            coach.empty = false;
+        }
         let route = &p.routes[coach.run.line];
         let Some(real) = &mut coach.real else {
             if now < coach.away || coach.off {
@@ -99,11 +103,27 @@ pub(super) fn dispatch(
             // Core has not made it yet, or somebody has cleared it away.
             Err(_) => lost = age > 3.0,
             Ok((body, vehicle, mut motion, mut pedals, owner)) => {
-                let driver = people.get(real.driver);
+                let driver = people.get_mut(real.driver);
                 let sits = vehicle.seats[0] == Some(real.driver);
-                lost |= owner.0 != TRANSIT || driver.is_ok_and(|d| d.0) || age > 4.0 && !sits || vehicle.shape < 0.3 || vehicle.on_fire;
-                if !sits && !lost && driver.is_ok_and(|d| d.1.is_none()) {
+                lost |= owner.0 != TRANSIT
+                    || driver.as_ref().is_ok_and(|d| d.0)
+                    || age > 4.0 && !sits
+                    || vehicle.shape < 0.3
+                    || vehicle.on_fire;
+                if !sits && !lost && driver.as_ref().is_ok_and(|d| d.1.is_none()) {
                     out.get_in.write(GetIn { who: real.driver, car: real.car, seat: 0, force: false });
+                }
+                if real.robbed > 0.0 {
+                    if sits
+                        && !lost
+                        && let Ok((_, _, mut act)) = driver
+                        && matches!(*act, Act::Sit | Act::HandsUp)
+                    {
+                        act.set_if_neq(if now < real.robbed { Act::HandsUp } else { Act::Sit });
+                    }
+                    if now >= real.robbed {
+                        real.robbed = 0.0;
+                    }
                 }
                 for r in real.riders.iter().filter(|r| age < 4.0 && vehicle.seats[r.seat as usize].is_none()) {
                     out.get_in.write(GetIn { who: r.who, car: real.car, seat: r.seat, force: false });
@@ -273,7 +293,6 @@ pub(super) fn tickets(
     mut prompt: Offers,
     mut commands: Commands,
     mut cars: Query<(&Body, &mut Vehicle, &Motion), Without<Person>>,
-    mut acts: Query<&mut Act>,
     (mut out, mut got_in): (Out, MessageWriter<GotIn>),
 ) {
     let Some(me) = office.me.filter(|m| m.free) else { return };
@@ -287,12 +306,6 @@ pub(super) fn tickets(
         let line = &LINES[run.line];
         let Some(real) = &mut coach.real else { continue };
         let Ok((body, mut vehicle, Motion::Guided)) = cars.get_mut(real.car) else { continue };
-        if real.robbed > 0.0
-            && let Ok(mut act) = acts.get_mut(real.driver)
-        {
-            // Hands up for a while, and back to the wheel.
-            act.set_if_neq(if now < real.robbed { Act::HandsUp } else { Act::Sit });
-        }
         if me.seat.is_some_and(|s| s.0 == real.car && s.1 != 0) {
             let halted = run.halted(route);
             let (next, far) = route.next_stop(if halted.is_some() { run.s + 1.0 } else { run.s });
@@ -329,6 +342,7 @@ pub(super) fn tickets(
                 if press(&mut prompt, 25, "E  DEMAND THE FARE BOX", tap) {
                     real.robbed = now + 9.0;
                     coach.empty = true;
+                    coach.refill_at = now + FARE_BOX_REFILL;
                     // The driver's hands are not at the wheel.
                     run.stands = run.stands.max(9.0);
                     let at = body.at;

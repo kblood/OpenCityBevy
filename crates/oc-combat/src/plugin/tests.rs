@@ -131,6 +131,44 @@ fn nobody_throws_when_the_game_begins() {
 }
 
 #[test]
+fn an_arrest_stops_pickups_from_the_first_frame() {
+    use crate::{pickups::Loot, wants::Pickup};
+
+    let mut s = Street::new(vec![]);
+    let pocket = |cash| (Pickup { loot: Loot::Cash(cash), until: None }, Transform::IDENTITY);
+    s.app.world_mut().spawn(pocket(10));
+    assert_eq!(s.watch(0.02, |p: &Pay| p.amount), [10]);
+
+    let cash = s.app.world_mut().spawn(pocket(20)).id();
+    s.send(Cuffed { who: s.player });
+    assert!(s.watch(0.1, |p: &Pay| p.amount).is_empty());
+    assert!(s.app.world().get::<Pickup>(cash).is_some());
+}
+
+#[test]
+fn a_blocked_dive_does_no_harm_but_a_confirmed_exit_does() {
+    let mut s = Street::new(vec![]);
+    let who = s.player;
+    let speed = 16.0;
+    let body = Body { velocity: Vec3::Z * speed, half: Vec3::ONE, ..default() };
+    let car = s.app.world_mut().spawn((body, Vehicle::default())).id();
+    s.app.world_mut().entity_mut(who).insert(Seated { car, seat: 0 });
+    s.run(0.02);
+
+    s.send(GetOut { who, dive: true });
+    s.run(0.02);
+    assert_eq!(s.health(who), 100.0);
+    assert!(s.app.world().get::<Seated>(who).is_some());
+
+    s.app.world_mut().entity_mut(who).remove::<Seated>();
+    s.send(DivedOut { who, speed, bike: false });
+    s.run(0.02);
+    assert!((s.health(who) - (100.0 - crate::health::bail_out(speed).unwrap().0)).abs() < 0.01);
+    s.run(0.1);
+    assert!((s.health(who) - (100.0 - crate::health::bail_out(speed).unwrap().0)).abs() < 0.01);
+}
+
+#[test]
 fn an_officer_holds_fire_behind_a_wall_and_then_hits() {
     let wall = Obb::new(Vec3::new(0.0, 2.0, 5.0), Vec3::new(4.0, 4.0, 0.3), 0.0, 0.0, Kind::Solid);
     for (boxes, hurt) in [(vec![wall], false), (vec![], true)] {

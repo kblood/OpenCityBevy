@@ -341,14 +341,21 @@ impl Run {
         })
     }
     pub fn needs_car(&self, id: &str) -> bool {
-        let driver = self.mission.people.iter().any(|(who, p)| p.wheels(self.goal).any(|c| c == id) && self.needs_person(who));
+        let rider = self
+            .mission
+            .people
+            .iter()
+            .any(|(who, p)| (p.wheels(self.goal).any(|c| c == id) || p.aboard().is_some_and(|c| c == id)) && self.needs_person(who));
         let spare = self.mission.cars.get(id).is_some_and(|c| c.spare) && self.goal < self.mission.goals.len();
-        driver
+        rider
             || spare
-            || self.ahead().any(|g| match &g.what {
-                What::Go { car, .. } | What::Deliver { car, .. } | What::Collect { car, .. } => car.as_deref() == Some(id),
-                What::Enter { car } => car == id,
-                _ => false,
+            || self.ahead().any(|g| {
+                g.shape.as_ref().is_some_and(|(car, _)| car == id)
+                    || match &g.what {
+                        What::Go { car, .. } | What::Deliver { car, .. } | What::Collect { car, .. } => car.as_deref() == Some(id),
+                        What::Enter { car } => car == id,
+                        _ => false,
+                    }
             })
     }
 
@@ -672,6 +679,7 @@ impl Run {
                 let end = self.spots().last().copied().unwrap_or_default();
                 at(who).is_some_and(|p| p.distance(end) <= FOLLOW_RADIUS)
             }
+            What::Take { .. } if !self.high_enough(s) => false,
             What::Take { seconds, radius, .. } => match s.thing {
                 Some(thing) => thing.taken,
                 None => {
@@ -720,10 +728,12 @@ impl Run {
                 _ => {}
             }
         }
-        if let Some((id, least)) = &goal.shape
-            && s.cars.get(id).is_some_and(|c| c.shape < *least)
-        {
-            return Some(format!("{} took too much damage.", capital(&mission.cars[id].name)));
+        if let Some((id, least)) = &goal.shape {
+            match s.cars.get(id) {
+                Some(car) if car.shape < *least => return Some(format!("{} took too much damage.", capital(&mission.cars[id].name))),
+                None => gone = true,
+                _ => {}
+            }
         }
 
         if let What::Chase { who, stay: true, .. } = &goal.what

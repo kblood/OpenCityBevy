@@ -125,7 +125,10 @@ pub fn work(
             if unit.tow.is_some() {
                 unhook(&mut commands, &mut out, r, unit);
             }
-            unit.job = None;
+            // An occupied or missing car no longer blocks the road as an abandoned car.
+            if let Some(job) = unit.job.take() {
+                r.calls.forget(job.who.to_bits(), Need::Tow);
+            }
             unit.set(Duty::Pack, now);
             continue;
         };

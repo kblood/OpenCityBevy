@@ -4,6 +4,48 @@
 use super::*;
 use crate::mission::Goal;
 
+#[test]
+fn the_lighthouse_goals_only_advance_from_the_gallery() {
+    let catalogue = asked();
+    for id in ["fog-duty", "a-hundred-and-nine-steps"] {
+        let mission = &catalogue[id];
+        let take = mission.goals.iter().position(|g| matches!(g.what, What::Take { .. })).unwrap();
+        let mut world = World::new(mission, WAYS[0]);
+        world.play_to(take);
+        assert_eq!(world.run.goal, take);
+        world.s.at = world.run.spots()[0];
+        world.s.height = 2.6;
+        assert_eq!(world.failed(20.0), None);
+        assert_eq!(world.run.goal, take, "{id}: at the foot of the tower");
+
+        world.s.height = 22.85;
+        for _ in 0..80 {
+            world.step();
+            if world.run.goal != take {
+                break;
+            }
+        }
+        assert_eq!(world.run.goal, take + 1, "{id}: on the gallery");
+    }
+}
+
+#[test]
+fn lesson_one_keeps_and_checks_the_school_hatchback_after_the_player_boards() {
+    let catalogue = asked();
+    let mut world = World::new(&catalogue["lesson-one"], WAYS[0]);
+    world.play_to(2);
+    assert_eq!(world.run.goal, 2);
+    assert!(world.run.needs_car("hatch"), "keep the hatchback for the driving lesson and its retries");
+    world.s.cars.remove("hatch");
+    assert_eq!(world.failed(8.0).as_deref(), Some(LOST_CAR));
+
+    world.run.rewind();
+    world.cast(world.run.goal);
+    world.run.retry(&world.s.clone());
+    world.s.cars.get_mut("hatch").unwrap().shape = 0.7;
+    assert_eq!(world.failed(1.0).as_deref(), Some("The school hatchback took too much damage."));
+}
+
 fn asked() -> BTreeMap<String, Mission> {
     missions().into_iter().filter(|(_, m)| m.asked_by.is_some()).collect()
 }

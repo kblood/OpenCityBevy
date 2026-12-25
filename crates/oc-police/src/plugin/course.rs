@@ -52,6 +52,10 @@ const GONE: f32 = 60.0;
 /// Seconds between two people a patrol speaks to of its own accord, and until the first one.
 const ROUND: (f32, f32) = (240.0, 420.0);
 const FIRST: (f32, f32) = (150.0, 300.0);
+/// Whoever they had to do with is not spoken to again for this many seconds, whatever came of it.
+const AGAIN: f64 = 180.0;
+/// After this long on the way to somebody the other officer does it, if they are nearer.
+const RELIEF: f64 = 6.0;
 /// So near the player that they may see it.
 const SHOWN: f32 = 110.0;
 
@@ -134,7 +138,7 @@ impl Course {
     }
     /// In the car, and no officer on foot has anything to do with it.
     pub fn rides(&self) -> bool {
-        matches!(self.stage, Stage::Rides | Stage::Loose)
+        self.stage == Stage::Rides
     }
 }
 
@@ -167,6 +171,13 @@ impl Police {
 /// On somebody whom the police took over.
 #[derive(Component)]
 pub struct Prisoner;
+
+/// A former prisoner still waiting for a safe way out of the lost police car.
+#[derive(Component)]
+pub(super) struct LeavingCar {
+    car: Entity,
+    next: f64,
+}
 
 /// Now and then a patrol sees somebody cross at red or drive badly.
 pub fn rounds(
@@ -230,7 +241,8 @@ pub fn rounds(
             };
             p.folk.iter().find(fits)
         };
-        let Some(found) = found.copied().filter(|f| p.cases.iter().all(|c| c.who != f.who)) else { continue };
+        let known = |who: Entity| p.cases.iter().any(|c| c.who == who) || p.closed.iter().any(|c| c.0 == who && now - c.1 < AGAIN);
+        let Some(found) = found.copied().filter(|f| !known(f.who)) else { continue };
         info!("{now:.1} a patrol at {at:.0} speaks to somebody at {:.0}: {deed:?}", flat(found.at));
         p.cases.push(super::Case::new(found.who, deed, true, found.at, now));
         p.rounds.next = Some(now + f64::from(p.rounds.dice.between(ROUND.0, ROUND.1)));
@@ -343,9 +355,10 @@ enum End {
     Gone,
     /// They are with the medics.
     Hospital,
+    LeavesCar(Entity),
 }
 
-pub fn step(
+pub(super) fn step(
     mut commands: Commands,
     clock: Res<Clock>,
     town: Res<Town>,
@@ -359,7 +372,7 @@ pub fn step(
     mut units: Query<(&mut Unit, &Vehicle)>,
     mut cops: Cops,
     mut people: People,
-    strays: Query<(Entity, &Body, &Owner, Has<Dead>, Option<&Seated>), (With<Prisoner>, Without<Cop>)>,
+    mut strays: Query<(Entity, &Body, &Owner, Has<Dead>, Option<&Seated>, Option<&mut LeavingCar>), (With<Prisoner>, Without<Cop>)>,
 ) {
     let p = &mut *police;
     let Some(mark) = p.mark.clone() else { return };
@@ -369,7 +382,7 @@ pub fn step(
     let unseen = |at: Vec2, far: f32| at.distance(here) > far && !force::in_picture(eye, forward, at, 240.0);
 
     // Whoever is no longer in any case is let go, and the dead are taken away.
-    for (who, body, owner, dead, seated) in &strays {
+    for (who, body, owner, dead, seated, leaving) in &mut strays {
         if p.cases.iter().any(|c| c.who == who && !dead) {
             continue;
         }
@@ -377,9 +390,14 @@ pub fn step(
             if owner.0 == POLICE && unseen(flat(body.at), GONE) {
                 commands.entity(who).try_despawn();
             }
+        } else if let Some(mut leaving) = leaving.filter(|l| seated.is_some_and(|s| s.car == l.car)) {
+            if dt > 0.0 && now >= leaving.next {
+                leaving.next = now + 2.0;
+                out.get_out.write(GetOut { who, dive: false });
+            }
         } else if seated.is_none() {
             release.write(Release { entity: who, to: PEOPLE });
-            commands.entity(who).try_remove::<Prisoner>();
+            commands.entity(who).try_remove::<(Prisoner, LeavingCar)>();
         }
     }
     if dt <= 0.0 {
@@ -505,6 +523,22 @@ pub fn step(
                         next = Some(Stage::Order);
                     } else if late {
                         end = Some(End::Nothing);
+                        let free = |q: &Vec2| nav::stands(g.solids, officer.map_or(spot.y, |o| o.y), *q, g.cars);
+                        let window = seated.and_then(|car| p.car(car)).map(|v| windows(&v.plan));
+                        let why = match window {
+                            _ if !free(&by) => "wedged in where they stand",
+                            Some(all) if !all.iter().any(free) => "no room at any window",
+                            _ => "too long a way",
+                        };
+                        info!("{now:.1} an officer at {by:.1} does not get to somebody at {at:.1}, {near:.1} m away: {why}");
+                    } else if t > RELIEF
+                        && c.said == 0
+                        && let Some(other) = c.cover
+                        && p.person(other).is_some_and(|f| flat(f.at).distance(at) < near)
+                    {
+                        // Something holds the first one up.
+                        c.said = 1;
+                        (c.contact, c.cover, c.post) = (other, Some(c.contact), None);
                     }
                 }
                 Stage::Order => {
@@ -724,16 +758,8 @@ pub fn step(
                         } else {
                             end = Some(End::Flees);
                         }
-                    } else if !hauled {
-                        next = Some(Stage::Loose);
-                    }
-                }
-                Stage::Loose => {
-                    if seated.is_none() {
-                        end = Some(End::Flees);
-                    } else if now >= c.ask_at {
-                        c.ask_at = now + 2.0;
-                        out.get_out.write(GetOut { who, dive: false });
+                    } else if !hauled && let Some(car) = seated {
+                        end = Some(End::LeavesCar(car));
                     }
                 }
             }
@@ -754,6 +780,9 @@ pub fn step(
                 }
                 End::Hospital => {
                     commands.entity(who).try_remove::<Prisoner>();
+                }
+                End::LeavesCar(car) => {
+                    commands.entity(who).try_insert((Prisoner, LeavingCar { car, next: now }));
                 }
                 End::WalksOn | End::Flees if ours => {
                     release.write(Release { entity: who, to: PEOPLE });
@@ -995,6 +1024,13 @@ fn away(p: &Police, at: Vec2, by: Vec2) -> Vec2 {
     near.map_or(by - at, |m| at - m).normalize_or(Vec2::Y)
 }
 
+/// Where an officer can stand to talk to the driver of a car, best first. The driver sits on the left; where that is walled in, they
+/// come from the other side.
+fn windows(car: &Plan) -> [Vec2; 4] {
+    [(-1.0, 0.3), (-1.0, -0.9), (-1.0, 1.4), (1.0, 0.3)]
+        .map(|(side, along)| car.at + right(car.yaw) * side * (car.half.x + 0.7) + ahead(car.yaw) * along)
+}
+
 /// The officer who talks to them.
 fn contact(
     p: &Police,
@@ -1012,10 +1048,11 @@ fn contact(
     // Theirs is the car they are talked to in, not the one they are put into.
     let window = seated.filter(|car| *car != c.car).and_then(|car| p.car(car)).map(|v| v.plan);
     if let Some(car) = window {
-        let beside = |side: f32| car.at + right(car.yaw) * side * (car.half.x + 0.7) + ahead(car.yaw) * 0.3;
         let y = cops.get(me).map_or(0.0, |x| x.0.at.y);
-        // The driver sits on the left; where that is walled in, they come from the other side.
-        let to = [beside(-1.0), beside(1.0)].into_iter().find(|q| nav::stands(g.solids, y, *q, g.cars)).unwrap_or(beside(-1.0));
+        let all = windows(&car);
+        // Nobody who is there leaves because a car creeps past.
+        let stays = all.into_iter().find(|q| c.there && by.distance(*q) < 1.6);
+        let to = stays.or(all.into_iter().find(|q| nav::stands(g.solids, y, *q, g.cars))).unwrap_or(all[0]);
         c.there = by.distance(to) < if c.there { 1.6 } else { 0.9 };
         let speaks = c.there && c.stage != Stage::Approach;
         send(cops, g, plans, me, (!c.there).then_some((to, officer::DRAWN_WALK)), car.at, if speaks { Act::Talk } else { Act::Move });

@@ -142,8 +142,6 @@ pub enum Stage {
     Waits,
     /// In the back of the car that takes them away.
     Rides,
-    /// Nobody holds them any more, but they still sit in a car.
-    Loose,
 }
 impl Stage {
     /// Seconds after which it goes on in any case.
@@ -166,7 +164,7 @@ impl Stage {
             Stage::Loads => 12.0,
             Stage::Waits => 90.0,
             // The dispatcher ends it: the car is taken away once nobody sees it.
-            Stage::Rides | Stage::Loose => f64::INFINITY,
+            Stage::Rides => f64::INFINITY,
         }
     }
     /// In handcuffs.

@@ -127,6 +127,44 @@ fn make_meshes(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
     }
 }
 
+/// A shared figure for an aircraft whose pilot exists only in the picture. The hips are at the origin.
+pub fn seated_mesh(mut looks: Looks, hands: [Vec3; 2]) -> (Mesh, Vec3) {
+    looks.extra = None;
+    let mut figure = Figure::new(looks, 2.0);
+    let solids = oc_city::collide::World::default();
+    let seat = Rides {
+        pose: crate::wants::Perch::Sit,
+        seat: Vec3::ZERO,
+        turn: Quat::IDENTITY,
+        hands,
+        feet: [Vec3::new(0.12, -0.3, 0.52), Vec3::new(-0.12, -0.3, 0.52)],
+        torso_lean: 0.0,
+    };
+    figure.update(&Now {
+        at: Vec3::ZERO,
+        yaw: 0.0,
+        velocity: Vec3::ZERO,
+        doing: Doing::Sit,
+        wields: "",
+        crouch: false,
+        lean: 0.0,
+        seat: Some(seat.sat()),
+        gun: None,
+        water: None,
+        load: None,
+        pulled: None,
+        target: None,
+        own: None,
+        dt: 1.0 / 60.0,
+        solids: &solids,
+        cars: &[],
+    });
+    let head = figure.head_over_the_seat();
+    let mut batch = Batch::default();
+    figure.draw(false, &mut batch);
+    (mesh_of(batch), head)
+}
+
 fn mesh_of(mut b: Batch) -> Mesh {
     if b.indices.is_empty() {
         // The renderer wants something: one triangle without a size.
