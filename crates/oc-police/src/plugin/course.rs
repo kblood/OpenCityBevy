@@ -7,10 +7,7 @@ use crate::{
     course::{Answer, BADLY, CAUGHT, Deed, HURT, Outcome, Stage, answer, custody_words, excuse, outcome, reason, verdict},
     flat, force, nav, officer, right,
     roads::Path,
-    wants::{
-        Aid, Arrested, Cases, HoldCar, InHand, Kneels, Leads, Medics, NeedsMedic, Rehearsal, STATION_ROOM, WalkOn, Writes, at_station,
-        into_station,
-    },
+    wants::{Aid, Arrested, Cases, HoldCar, InHand, Kneels, Leads, Medics, NeedsMedic, Rehearsal, STATION, WalkOn, Writes},
     yaw_of,
 };
 use bevy::prelude::*;
@@ -44,9 +41,8 @@ const LEADS: f32 = 1.35;
 /// To a car further away than the first nobody is led while another one may come for them. When none came they walk as far as the second,
 /// to their own car or to the station.
 const WALKS: (f32, f32) = (90.0, 250.0);
-/// This near the station's door they are there and go in. Out of the player's sight and further away than the second they are gone at
-/// once. After the third, in seconds, whoever is in the room or, held up by something, right before its door is gone in any case.
-const STATION_DOOR: (f32, f32, f64) = (1.0, 30.0, 10.0);
+/// This near the station's door they are there. They go in once the player is further away than the second, and does not look.
+const STATION_DOOR: (f32, f32) = (1.5, 30.0);
 /// The door of the back seat: beside the middle of the car, and behind it.
 const DOOR: (f32, f32) = (1.84, 0.8);
 /// Farther from the player than this, and out of the picture, it is only decided how a case ends.
@@ -87,7 +83,7 @@ pub struct Course {
     /// The car that comes for them, and when to send for one again.
     pub fetch: Option<Entity>,
     pub fetch_at: f64,
-    /// The player is at the station or the hospital: it is not to go on, unless they have somebody in handcuffs.
+    /// It is not to go on: the player is at the station or the hospital.
     pub drop: bool,
     /// Which words, and how many of them were said in this stage.
     n: usize,
@@ -499,7 +495,7 @@ pub(super) fn step(
             end = Some(End::Hospital);
         } else if end.is_some() || c.rides() {
             // Decided, or nobody on foot is needed.
-        } else if !custody && (stars > 0 && c.stage != Stage::Fight || c.drop) {
+        } else if stars > 0 && !custody && c.stage != Stage::Fight || c.drop {
             // The officers have something worse to do.
             end = Some(match () {
                 _ if !taken => End::Nothing,
@@ -740,21 +736,17 @@ pub(super) fn step(
                             officer_says(&mut out, "No car is free. We walk to ours.");
                         }
                     }
-                    if c.home && c.said == 2 {
-                        let waited = now - c.ask_at;
-                        let inside = STATION_ROOM.0.holds(at) && far < 1.0;
-                        if unseen(at, STATION_DOOR.1) || inside || at_station(at) && waited > STATION_DOOR.2 {
-                            end = Some(End::Gone);
-                        } else if waited > c.stage.limit() {
-                            // They do not get to the door.
-                            (next, end) = otherwise(p, &units, c, who, at, now);
+                    // Where something stands before the door they are there a little earlier.
+                    if c.home && (far < STATION_DOOR.0 || far < 8.0 && (late || c.said == 2)) {
+                        c.nearest.1 = now;
+                        if c.said == 1 {
+                            c.said = 2;
+                            info!("{now:.1} somebody in handcuffs is at the station, {:.0} s after the first word", now - c.began);
+                            officer_says(&mut out, "Here we are.");
                         }
-                    } else if c.home && (far < STATION_DOOR.0 || late && far < 8.0) {
-                        // Where something stands before the door they are there a little earlier.
-                        (c.said, c.ask_at) = (2, now);
-                        info!("{now:.1} somebody in handcuffs is at the station, {:.0} s after the first word", now - c.began);
-                        officer_says(&mut out, "Here we are.");
-                        out.noise("door", spot);
+                        if unseen(at, STATION_DOOR.1) {
+                            end = Some(End::Gone);
+                        }
                     } else if let Some(car) = came.filter(|car| (c.home || *car != c.car) && door_of(*car) < far) {
                         (c.car, c.home) = (car, false);
                         c.nearest = (f32::INFINITY, now);
@@ -888,7 +880,7 @@ fn otherwise(
         c.fetch = None;
     }
     let own = back_door_of(p, units, c.unit, who, at).map(|d| d.0.distance(at));
-    let ways = [own, Some(STATION_ROOM.0.outside.distance(at))];
+    let ways = [own, Some(flat(STATION.0).distance(at))];
     let ways = ways.into_iter().enumerate().filter_map(|(i, far)| Some((i, far?)));
     let ways = ways.filter(|(i, far)| !c.tried[*i] && *far < WALKS.1);
     let Some((i, far)) = ways.min_by(|a, b| a.1.total_cmp(&b.1)) else { return (None, Some(End::WalksOn)) };
@@ -928,12 +920,9 @@ fn usable(units: &Query<(&mut Unit, &Vehicle)>, car: Entity, who: Entity) -> boo
     })
 }
 
-/// Where they are led: to the door of the station and in, or to the car they are taken to, and the seat.
+/// Where they are led: the station, or the car they are taken to, and the seat.
 fn led_to(p: &Police, units: &Query<(&mut Unit, &Vehicle)>, c: &Course, who: Entity, at: Vec2) -> Option<(Vec2, u8)> {
-    match c.home {
-        true => Some((if c.said == 2 { into_station(at) } else { STATION_ROOM.0.outside }, c.seat)),
-        false => back_door_of(p, units, c.car, who, at),
-    }
+    if c.home { Some((flat(STATION.0), c.seat)) } else { back_door_of(p, units, c.car, who, at) }
 }
 
 /// The nearer door to a free back seat of that police car, and that seat. Of a car that drives out of a junction first it is where that
@@ -1157,9 +1146,8 @@ fn contact(
         return;
     }
     if c.stage == Stage::Led {
-        // Beside them, a little behind, on their right; through a door right behind them.
-        let (beside, behind) = if c.home && c.said == 2 { (0.0, 0.9) } else { (0.6, 0.2) };
-        let to = at + right(yaw) * beside - ahead(yaw) * behind;
+        // Beside them, a little behind, on their right.
+        let to = at + right(yaw) * 0.6 - ahead(yaw) * 0.2;
         c.there = far < if c.there { 2.0 } else { 1.2 };
         let gap = by.distance(to);
         let speed = if gap > 1.0 { officer::DRAWN_WALK } else { LEADS + 0.5 * gap };

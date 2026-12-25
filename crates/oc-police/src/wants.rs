@@ -324,10 +324,9 @@ pub fn at_station(at: Vec2) -> bool {
 }
 /// Where somebody goes who has come to the station: to the middle of its door, and only from there straight in. The door is hardly
 /// wider than they are, so nobody gets through it aslant.
-pub fn into_station(at: Vec2) -> Vec2 {
-    let (room, inside) = STATION_ROOM;
-    let lined_up = (at.x - room.outside.x).abs() < 0.3 && at_station(at);
-    if lined_up || room.holds(at) { inside } else { room.outside }
+pub fn into_station(_at: Vec2) -> Vec2 {
+    // Throwaway: where they were led to before the repair.
+    Vec2::new(STATION.0.x, STATION.0.z)
 }
 
 /// On a police car in plain paint, and on its crew: from two stars on one car of the hunt comes like that. **Core** dresses the crew
