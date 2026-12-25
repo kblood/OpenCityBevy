@@ -3301,6 +3301,40 @@ mod tests {
         let mut went: Vec<(u32, f32)> = vec![];
         for step in 0..400_u16 {
             s.step(DT, &[siren], &[]);
+            let says = |i: usize| {
+                let c = &s.cars[i];
+                let e = &s.graph.edges[c.edge];
+                let ways = s.passage(c).0;
+                let on = ways.first().map(|&w| (s.graph.edges[w].id.clone(), s.closed[w]));
+                let come = s.stranger_comes(c, &ways);
+                format!(
+                    "car {} in {} line {:.2} v {:.2} go {} hold {:?} stranger {come} waited {:.1} still {:.1} held_up {:.1} lamp {:?} passing {} turn {} back {:.1} lean {:.2} at {:?} way {on:?}",
+                    c.id,
+                    e.id,
+                    s.to_line(c),
+                    c.speed,
+                    c.go,
+                    s.hold(i),
+                    c.waited,
+                    c.still,
+                    c.held_up,
+                    s.lamp(c.edge),
+                    c.passing,
+                    c.turn.is_some(),
+                    c.back,
+                    c.lean,
+                    c.at
+                )
+            };
+            println!(
+                "SEE {:.1} siren {:?} stood {:.1} queues {} | {} | {}",
+                f32::from(step) * DT,
+                siren.at,
+                s.still[&9].0,
+                s.queues(&siren),
+                says(0),
+                says(1)
+            );
             for id in [straight, left] {
                 if s.car(id).is_none_or(|c| c.edge != l && c.edge != lane(&s, "lane:2,1>1,1:0")) && went.iter().all(|w| w.0 != id) {
                     went.push((id, f32::from(step) * DT));
