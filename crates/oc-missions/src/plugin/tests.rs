@@ -696,12 +696,14 @@ fn a_second_try_brings_back_a_car_that_no_goal_names_any_more() {
         .replace(r#""goal": "deliver", "to": [1.7, -60], "car": "van""#, r#""goal": "go", "to": [1.7, -60]"#);
     let mut game = Game::with(&job);
     game.start_guest();
-    game.steal();
+    let (who, car) = (game.hero, game.extra("van"));
+    game.send(GetIn { who, car, seat: 0, force: false });
+    game.wait(CLIMB as f32 + 0.6);
     game.lose_and_try_again(true);
-    let who = game.hero;
     assert_eq!(game.res::<Goal>().text, "Take the man down.");
-    let van = game.extra("van");
-    assert_eq!(game.app.world().get::<Seated>(who).map(|s| (s.car, s.seat)), Some((van, 0)));
+    let van = game.res::<Desk>().troupe.get(cast::Job::Story, "van").map(|e| e.entity);
+    let seat = game.app.world().get::<Seated>(who).map(|s| (s.car, s.seat));
+    assert!(van.is_some() && seat == van.map(|v| (v, 0)), "the van {van:?}, the player in {seat:?}");
 }
 
 /// They gave up far from where they set out, and the player is put back beside them, not beside an empty street.
