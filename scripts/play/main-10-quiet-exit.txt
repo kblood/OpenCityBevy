@@ -1,4 +1,4 @@
-# Main mission 10, Quiet Exit: a lookout with a pistol, a tail that is lost by laps round some blocks, and three stars that are lost by driving far.
+# Main mission 10, Quiet Exit: a lookout with a pistol, a tail that is stopped with the pistol, and three stars that are lost by driving far.
 films off
 new-game
 wait 2
@@ -15,19 +15,31 @@ arm pistol
 onto 90 take the linden
 shot m10-lookout
 onto 60 shake off the tail
-# Out to the west: in the street to the east somebody has parked right before the lock-ups.
+# Out from the pumps, until the tail is there. It follows round every block, so its driver gets the pistol that Mara lent.
 taxi -97.3 -137 3 5
-# Past the car parked on the left, and across into the lane to the west, the short way: there before the tail has closed up. Whoever is
-# not alone there goes on up the long straight and comes again: at every corner the tail is on the bumper, and between them it falls back.
 taxi -102 -147.5 3 6
+fight story 1 40 seated
+board linden_saloon 30
+state
 taxi -110 -157 3 6
-laps 235 26 -297.6 -372 -297.6 -540 -150 -593 -7 -450 -150 -302 | lose the police
+# Not fast past the cars at the kerb.
+drive -285 -157.1 13 through 60
+# Past the taxi that stands before the lights, by the middle of the street: behind it more than a minute is gone.
+drive -297.6 -245 24 through 40
+taxi -301 -266 3 9
+taxi -301 -292 3 9
+taxi -298 -306 3 10
+laps 180 24 -297.6 -372 -297.6 -540 -150 -593 -7 -450 -150 -302 | lose the police
 shot m10-stars
 state
-drive 220.7 128.1 26 through 150
-onto 200 stop the linden
+# Straight on, the way the car goes, and out of the part of the city where they look: whoever turns round there meets all of them.
+# Slowly round the corners: whoever swings out there stands against the cars at the kerb, with the patrol behind.
+drive -297.6 -565 26 through 40
+drive -265 -593.1 12 through 30
+laps 180 26 -150 -593.1 -40 -593.1 -7.5 -450 -7.5 -250 -5 -50 140 131.5 440 131.5 599 300 | stop the linden
 state
-onto 280 read mara
+drive 220.7 128.1 22 through 240
+onto 120 read mara
 shot m10-paint-shop
 won 60
 wait 3
