@@ -19,7 +19,11 @@ use crate::{
 };
 use bevy::prelude::*;
 use oc_contract::*;
-use std::{cmp::Ordering, collections::BTreeMap, sync::Arc};
+use std::{
+    cmp::Ordering,
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 
 /// A failed mission waits this long to be tried again.
 const SECOND_CHANCE: f64 = 90.0;
@@ -48,6 +52,8 @@ pub struct Story {
     blow_at: f64,
     /// The police have taken what the player had, and nothing was handed out since.
     disarmed: bool,
+    /// The goals that have handed out what they give.
+    gave: BTreeSet<usize>,
 }
 /// How far apart the points of the trail are, and how many are kept.
 const CRUMB: f32 = 1.5;
@@ -227,8 +233,18 @@ pub fn begin(desk: &mut Desk, st: &mut Stage, mission: Mission) {
     st.film(&run.mission, "start");
     let mut den = Den::default();
     den.ask(&run, st);
-    desk.story =
-        Some(Story { run, failed_at: 0.0, retry: None, talks: None, warned: false, den, trail: Vec::new(), blow_at: 0.0, disarmed: false });
+    desk.story = Some(Story {
+        run,
+        failed_at: 0.0,
+        retry: None,
+        talks: None,
+        warned: false,
+        den,
+        trail: Vec::new(),
+        blow_at: 0.0,
+        disarmed: false,
+        gave: BTreeSet::new(),
+    });
 }
 
 fn won(story: &mut Story, desk: &mut Desk, st: &mut Stage) {
@@ -581,10 +597,13 @@ fn happen(story: &mut Story, desk: &mut Desk, st: &mut Stage, hero: &Hero, event
                 story.den.tell(&story.run, st);
             }
             let mut gives = story.run.now().gives.clone();
+            let first = story.gave.insert(story.run.goal) && !gives.is_empty();
             if story.disarmed {
                 gives.extend(story.run.handed_out());
             }
             story.disarmed &= gives.is_empty();
+            // On a second try only what is missing of it.
+            let gives = if first { gives } else { lacks(gives, &st.armed.0) };
             for (weapon, rounds) in gives {
                 st.arm.write(GiveWeapon { who: hero.id, weapon, rounds });
             }
@@ -613,6 +632,23 @@ fn happen(story: &mut Story, desk: &mut Desk, st: &mut Stage, hero: &Hero, event
         // Handled where the state is read.
         Event::Won | Event::Failed(_) => {}
     }
+}
+
+/// What is missing to have as many rounds as all of these together. Nobody has to give any back.
+pub fn lacks(gives: Vec<(String, u32)>, has: &[(String, u32)]) -> Vec<(String, u32)> {
+    let mut all: Vec<(String, u32)> = Vec::new();
+    for (weapon, rounds) in gives {
+        match all.iter_mut().find(|a| a.0 == weapon) {
+            Some(known) => known.1 += rounds,
+            None => all.push((weapon, rounds)),
+        }
+    }
+    all.retain_mut(|(weapon, rounds)| {
+        let had = has.iter().find(|h| h.0 == *weapon).map(|h| h.1);
+        *rounds = rounds.saturating_sub(had.unwrap_or(0));
+        had.is_none() || *rounds > 0
+    });
+    all
 }
 
 /// Everybody of the mission does their part.

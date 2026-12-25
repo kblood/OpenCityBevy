@@ -8,7 +8,7 @@ use crate::{
     run::{line_seconds, parts},
     sea,
     wants::{
-        AirUnit, AppOpened, BackToPhone, Caught, DepotRules, Douse, FetchCar, Film, Hideouts, Ignite, Kept, Laden, MapMark, Memory,
+        AirUnit, AppOpened, Armed, BackToPhone, Caught, DepotRules, Douse, FetchCar, Film, Hideouts, Ignite, Kept, Laden, MapMark, Memory,
         Noticed, Occupied, OwnCars, PhoneApps, PlaceThing, RadioNews, Reserve, Ring, Rings, SetAlarm, SetTruce, SetWanted, Step, StopLines,
         StoryEnd, Unarmed, Unreserve,
     },
@@ -51,6 +51,7 @@ pub struct Stage<'w, 's> {
     pub kept: Res<'w, Kept>,
     pub own_cars: Res<'w, OwnCars>,
     pub laden: Res<'w, Laden>,
+    pub armed: Res<'w, Armed>,
 
     pub bodies: Query<'w, 's, Bodies>,
     pub vehicles: Query<'w, 's, &'static mut Vehicle>,

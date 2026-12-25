@@ -133,6 +133,7 @@ impl Plugin for JoinPlugin {
                             den::burdens,
                             den::unarmed,
                             den::laden,
+                            den::armed,
                         ),
                         (talk::radio, talk::news),
                         talk::volumes,

@@ -84,6 +84,15 @@ pub fn laden(boxes: Res<hideouts::Boxes>, mut told: ResMut<missions::Laden>) {
     }
 }
 
+/// A second try hands out only the rounds that are missing.
+pub fn armed(me: Query<&Combatant, (With<Player>, Changed<Combatant>)>, mut told: ResMut<missions::Armed>) {
+    let Ok(me) = me.single() else { return };
+    let now = || me.arms.all().iter().map(|c| (c.weapon.id, c.rounds.loaded + c.rounds.spare));
+    if !now().eq(told.0.iter().map(|(id, rounds)| (id.as_str(), *rounds))) {
+        told.0 = now().map(|(id, rounds)| (id.to_string(), rounds)).collect();
+    }
+}
+
 pub fn answer(
     mut reserved: MessageReader<hideouts::Reserved>,
     mut news: MessageReader<hideouts::HideoutNews>,
@@ -128,5 +137,21 @@ mod tests {
         world.init_resource::<missions::Laden>();
         world.run_system_once(laden).unwrap();
         assert_eq!(world.resource::<missions::Laden>().0, [car]);
+    }
+
+    #[test]
+    fn the_missions_know_how_many_rounds_there_are() {
+        let mut world = World::new();
+        world.init_resource::<missions::Armed>();
+        let mut fight = Combatant::default();
+        fight.arms.give(oc_combat::weapons::find("pistol").unwrap(), 36);
+        fight.arms.give(oc_combat::weapons::find("bat").unwrap(), 1);
+        fight.arms.draw(Some("pistol"), 0.0);
+        fight.arms.held_mut().unwrap().rounds.loaded -= 5;
+        world.spawn((Player, fight));
+        world.run_system_once(armed).unwrap();
+        let mut told = world.resource::<missions::Armed>().0.clone();
+        told.sort();
+        assert_eq!(told, [("bat".to_string(), 0), ("pistol".to_string(), 31)]);
     }
 }

@@ -24,6 +24,7 @@ struct Log {
     orders: Vec<String>,
     films: Vec<String>,
     arms: Vec<String>,
+    rounds: Vec<u32>,
 }
 
 const DT: f32 = 0.05;
@@ -181,7 +182,10 @@ fn dens(
     log.freed += freed.read().count();
     log.news.extend(news.read().cloned());
     log.films.extend(films.read().map(|f| f.0.clone()));
-    log.arms.extend(arms.read().map(|a| a.weapon.clone()));
+    for a in arms.read() {
+        log.arms.push(a.weapon.clone());
+        log.rounds.push(a.rounds);
+    }
 }
 
 /// Every kind of goal of a quiet job: a scene, something to take from under somebody's nose, a choice, somebody to go after.
@@ -729,6 +733,31 @@ fn a_second_try_after_an_arrest_brings_the_weapon_for_the_fight() {
         assert_eq!(game.res::<Goal>().text, "Take the man down.");
         assert_eq!(game.res::<Log>().arms, vec!["bat"; times], "arrested: {arrested}");
     }
+}
+
+/// Whoever tried often enough went into the fight with every pocket full of rounds.
+#[test]
+fn a_second_try_only_fills_up_the_rounds() {
+    let mut game = Game::with(&JOB.replace(r#""needs": ["friend"]"#, r#""needs": ["friend"], "gives": [["pistol", 36]]"#));
+    game.start();
+    game.app.insert_resource(Armed(vec![("pistol".into(), 5)]));
+    game.steal();
+    assert_eq!(game.res::<Log>().rounds, [36], "the first time on top of what the player has");
+    for (has, given) in [(Some(10), vec![36, 26]), (Some(41), vec![36, 26]), (None, vec![36, 26, 36])] {
+        game.app.insert_resource(Armed(has.map(|n| ("pistol".into(), n)).into_iter().collect()));
+        game.lose_and_try_again(false);
+        assert_eq!(game.res::<Goal>().text, "Take the man down.");
+        assert_eq!(game.res::<Log>().rounds, given, "with {has:?}");
+    }
+}
+
+/// Two goals handed out rounds for the same gun before the police took it, and some more was found since.
+#[test]
+fn what_an_arrest_took_is_filled_up_together() {
+    let gives = |rounds: u32| ("rifle".to_string(), rounds);
+    assert_eq!(story::lacks(vec![gives(90), gives(30)], &[]), [gives(120)]);
+    assert_eq!(story::lacks(vec![gives(90), gives(30)], &[gives(50)]), [gives(70)]);
+    assert!(story::lacks(vec![gives(90), gives(30)], &[gives(200)]).is_empty());
 }
 
 #[test]

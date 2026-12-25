@@ -295,6 +295,11 @@ pub struct Kept(pub bool);
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct Laden(pub Vec<Entity>);
 
+/// The weapons the player carries, and the rounds with each, loaded and spare; of thrown ones how many there are. **Core copies them**
+/// from the combat.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct Armed(pub Vec<(String, u32)>);
+
 /// The player's own cars, for the phone. **Core copies them** from the economy, with the last ones that were wrecked.
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct OwnCars(pub Vec<OwnCar>);
