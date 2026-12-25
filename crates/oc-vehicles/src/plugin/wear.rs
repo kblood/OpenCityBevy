@@ -79,6 +79,13 @@ pub(super) fn crashes(mut crashes: MessageReader<Crash>, mut cars: Cars, players
             let (at, way) = face(facts, inside(body, crash.at));
             // A wall takes all of the speed, an equal car half of it.
             let news = damage.crash(facts, at, way, crash.speed * share);
+            bevy::log::info!(
+                "PROBE crash {id} by {from:?} speed {:.1} share {share:.2} way {way:.1} health {:.2} engine {:.2} stage {:?} news {news:?}",
+                crash.speed,
+                damage.health,
+                damage.engine,
+                damage.stage
+            );
             if let Some(by) = from {
                 track.by = Some(by);
                 if players.contains(by) {
@@ -102,6 +109,15 @@ pub(super) fn shots(clock: Res<Clock>, mut hits: MessageReader<HitCar>, mut cars
         let Ok((_, body, car, mut damage, mut track)) = cars.get_mut(hit.car) else { continue };
         let turn = Quat::from_rotation_y(-body.yaw);
         let news = damage.shot(facts::of(&car.model), inside(body, hit.at), turn * hit.way, hit.amount);
+        bevy::log::info!(
+            "PROBE shot {} by {:?} amount {:.0} health {:.2} engine {:.2} stage {:?} news {news:?}",
+            hit.car,
+            hit.by,
+            hit.amount,
+            damage.health,
+            damage.engine,
+            damage.stage
+        );
         tell(&news, body, &mut out);
         out.effect(Fx::Spark, hit.at, -hit.way, 0.5);
         track.shot_at = Some(clock.seconds);
