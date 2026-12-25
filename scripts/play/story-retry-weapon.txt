@@ -17,14 +17,9 @@ stars 1
 until setback 120
 lost 5
 until alive 40
+# The second try begins with the fight itself, next to Lem.
 again
 state
-onto 40 talk to lem
-run 295.6 282 20
-wait 1
-tap e
-reach 8 keep lem alive
-wait 1
 arm bat
 holds bat
 shot story-retry-weapon-2-again
