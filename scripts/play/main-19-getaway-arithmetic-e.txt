@@ -1,0 +1,96 @@
+# Main mission 19, Getaway Arithmetic: the hatchback nose out in the yard, the keys from behind the boss of the Car Barn, and two drives against the clock.
+films off
+new-game
+wait 2
+weather clear
+cash 15140
+give bat 1
+give pistol 24
+give shotgun 24
+mission getaway-arithmetic
+wait 2
+shot m19-start
+tap e
+board mote_hatch 30
+reach 20 park the hatchback
+taxi 294 419 3 5
+# Well before the hedges, with room to turn.
+taxi 289.5 421 2 3
+hold space 2
+shot m19-yard
+reach 5 drive to the courtesy
+# Round in the yard, and out by the lane between the building and the hedges.
+taxi 285 424.5 2.5 3.5
+taxi 286.5 429.6 2.5 3.5
+taxi 291 433.6 2.5 4
+taxi 296.5 434.2 2.5 5
+taxi 301.5 438 3 6
+# Two kilometres through the traffic, with nothing to win or lose on the way: the car is set down shortly before the end, for time.
+hop 60 take the keys
+out
+# Not by the gate, where somebody stands and looks out: round on the other side of the street and behind the yard, to the hole in the
+# back wall. The office is right behind it.
+run -583 -345 20
+run -602 -352 25
+run -602 -412 30
+run -582 -412 25
+run -534.2 -411 30
+# By day: past those who look the other way, and asleep with whoever stands in the way or sits before the keys. The shotgun is for
+# the moment when somebody shouts.
+arm shotgun
+prowl car-barn/heart armed
+defend 40
+shot m19-office
+tap e
+reach 10 get into the black skarv
+state
+prowl car-barn/gap armed
+run -582 -412 30
+run -602 -412 25
+run -602 -352 30
+run -583 -345 25
+# A patrol often stands a little up this road: beside the car until no officer is near, for one who sees it taken calls at once.
+run -582.8 -323 20
+clear 62 50
+board skarv_gt 45
+reach 5 bring the skarv
+# On the way the car stands: to turn round here ends in the queue before the lights, right beside the Car Barn.
+drive -330 -441.8 16 through 60
+drive 596 100 22 to 300
+hold space 1
+reach 30 talk to pax
+state
+# Pax stands on the pavement, too far from the car for a talk.
+out
+run 604.3 94.5 20
+shot m19-pax
+wait 1
+tap e
+reach 10 drive to the front
+board skarv_gt 30
+# Nothing counts on the way there either.
+hop 60 from the bank
+# By the second street down, and in by the far side of the post: one wide turn brings the car round and out again.
+drive 270 131.5 26 through 30
+drive 301.5 414 26 through 65
+taxi 301 423 3 10
+taxi 296.5 428.6 2.5 7
+taxi 290 428.5 2.5 6
+reach 5 from the yard
+shot m19-count
+# On round, and out between the post and the bench.
+taxi 286.5 425 3 4
+taxi 283 424 3 3.5
+taxi 281.8 428 3 3.5
+taxi 284 432.4 2.5 4
+taxi 289 434 2.5 5
+taxi 297 434.2 2.5 5
+# To the north: the other way round is half as long again.
+taxi 302.5 427 2.5 6
+drive 599 106 26 through 95
+reach 5 catch your breath
+shot m19-quay
+won 60
+wait 3
+shot m19-paid
+state
