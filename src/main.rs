@@ -99,7 +99,7 @@ fn main() -> ExitCode {
         timetable::claim(&mut app, "bevy");
     }
     start::add_game(&mut app, &assets, bare, automatic);
-    if !alone {
+    if !automatic {
         app.add_plugins(limit::LimitPlugin);
     }
     farewell::listen();
@@ -133,6 +133,18 @@ fn main() -> ExitCode {
         let limit = value("--limit").and_then(|s| s.parse().ok()).unwrap_or(300.0);
         app.add_plugins(smoke::SmokePlugin { dir, limit });
     }
+    let quality = value("--auto-quality").map(String::as_str);
+    let finds = match quality {
+        Some("measure") => limit::Finds::Nothing,
+        _ if automatic => limit::Finds::Script,
+        _ => limit::Finds::Player,
+    };
+    // `fixed` is what a player has who chose a quality by hand: all is there, and nothing measures. With `on` a script may say
+    // `quality 1 auto`.
+    if (matches!(quality, Some("measure" | "fixed" | "on")) && !bare) || (!automatic && quality != Some("off")) {
+        app.add_plugins(limit::AutoQualityPlugin { finds });
+    }
+
     if let Some(desktop) = hidden {
         app.add_plugins(window_check::WindowCheckPlugin { dir: out("test-results/window"), desktop });
     }

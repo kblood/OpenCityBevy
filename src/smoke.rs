@@ -83,11 +83,15 @@ fn keep_pace(mut pace: ResMut<Pace>) {
 #[cfg(target_arch = "wasm32")]
 use crate::web::keep_pace;
 
-/// For every run that plays by itself and draws.
+/// Stop measuring the main schedule before the optional wait in a windowed game.
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct PaceWait;
+
+/// For every run that draws and can have a frame limit.
 pub struct PacePlugin;
 impl Plugin for PacePlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Pace>().add_systems(Last, keep_pace);
+        app.init_resource::<Pace>().add_systems(Last, keep_pace.in_set(PaceWait));
     }
 }
 
