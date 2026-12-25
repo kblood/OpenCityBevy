@@ -25,13 +25,15 @@ reach 8 take the cleaners' van
 clear 50 30
 board dray_box 40
 shot m18-van
-# Out past the car parked in front, and off at once: somebody misses the van, and the call comes some seconds later.
-taxi 171 378.3 2.5 4
-# Straight in the lane first, and not fast: a van that swings out comes back with its nose against the cars at the kerb.
-taxi 161 378 3 5
-drive 60 379 10 through 50
-# On to the quiet blocks in the west, until nobody looks for it: who waits in the main street is found.
-laps 200 14 -100 418.5 -204 365 -100 318 | nostars
+# Out past the car parked in front, over the middle of the street, and with U on the lane to the east: somebody misses the van,
+# the call comes some seconds later, and the patrol comes from the crossing in the west.
+taxi 171 377 2.5 4
+taxi 167 382 2.5 4
+hold space 1
+tap u
+drive 285 381.3 14 through 60
+# Round the blocks in the east, until nobody looks for it.
+laps 200 14 380 381.3 446.8 440 380 504 304.9 440 | nostars
 # Through the whole city, from one queue to the next. Nobody counts the time here.
 drive 58 131.5 10 to 290
 reach 8 follow the bank's guard
