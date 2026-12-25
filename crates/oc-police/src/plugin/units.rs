@@ -698,6 +698,24 @@ pub fn plan(
             matches!(unit.duty, Duty::Fetch(_)) && goal.as_ref().is_some_and(|e| unit.collects(p, &junction::outline(body), e.at))
         };
         let mut collects = comes(unit, p);
+        if unit.out && (now / 5.0).floor() != ((now - dt as f64) / 5.0).floor() {
+            let behind = |c: &&CarSeen| {
+                let to = c.plan.at - at;
+                c.who != car
+                    && !c.empty
+                    && c.velocity.length() < 0.5
+                    && (3.0..12.0).contains(&-to.dot(crate::ahead(body.yaw)))
+                    && to.perp_dot(crate::ahead(body.yaw)).abs() < 3.0
+            };
+            let held_up = p.cars.iter().filter(behind).count();
+            let lane = p.roads.nearest(at, Some(body.yaw), true).map(|l| l.off);
+            info!(
+                "{now:.1} PROBE out at {at:.1} yaw {:.2} for {:.0} s, lane off {lane:?}, {held_up} behind, held {held} {:?}",
+                body.yaw,
+                now - unit.since,
+                unit.duty
+            );
+        }
         // In and out.
         let stopped = unit.speed.abs() < 3.2;
         let ended = unit.go.left() < STAND_OFF + 3.0 && unit.go.path.length() > 0.0;
@@ -774,6 +792,16 @@ pub fn plan(
                     unit.go.set(Path::default());
                     unit.park = None;
                 } else if gets_out {
+                    let lane = p.roads.nearest(at, Some(body.yaw), true).map(|l| l.off);
+                    info!(
+                        "{now:.1} PROBE gets out at {at:.1} yaw {:.2}, {far:.0} m from them, near {near} ended {ended} parked {parked} tried {} hopeless {} place {:?} lane off {lane:?} known {} {:?}",
+                        body.yaw,
+                        unit.go.tried(),
+                        unit.go.hopeless(),
+                        unit.park.map(|q| (q.car.at, q.side)),
+                        e.known,
+                        unit.duty
+                    );
                     (unit.out, unit.since, unit.left_at) = (true, now, far);
                     unit.go.fresh();
                     if let Some(s) = &mut unit.search {
