@@ -20,8 +20,10 @@ behind 566 507.6 90
 board tolvan_box 30
 reach 5 shake off
 shot m18b-truck
-# Round in the street with forward and back, and off to the west: to the east the queue before the lights is where the police come from.
-taxi 556 503 4 4
+# Out into the street, and with U on the lane to the west: to the east the queue before the lights is where the police come from.
+taxi 572 503 4 4
+hold space 1
+tap u
 drive 330 504.6 20 through 90
 # Out to the left first, for the truck needs the whole crossing to turn to the right.
 taxi 319 506.5 3 7
