@@ -960,6 +960,21 @@ pub fn plan(
         if unit.go.backing() && blocked(p, &town.solids, car, body, -1.0) {
             unit.order.speed = 0.0;
         }
+        if (now * 2.0).floor() != ((now - dt as f64) * 2.0).floor() && (290.0..400.0).contains(&at.x) && (244.0..262.0).contains(&at.y) {
+            let told = unit.go.told();
+            let (free, first) = room(p, &town.solids, car, body, unit, ram);
+            let who = first.map(|c| (c.plan.at, c.keeper));
+            info!(
+                "{now:.1} PROBE {:?} at {at:.1} yaw {:.2} v {:.1} wants {:?} siren {} turning {} goal {:.0} free {free:.1} {who:?} {told}",
+                unit.duty,
+                body.yaw,
+                unit.speed,
+                unit.order,
+                vehicle.siren,
+                unit.go.turning(),
+                unit.goal
+            );
+        }
         // Close to a driving suspect the car obeys only its pedals; further off it follows the path.
         let chase = unit.duty != Duty::Stop
             && deed != Some(Deed::Driving)
