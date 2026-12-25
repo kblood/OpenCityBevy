@@ -55,7 +55,11 @@ impl Body {
     /// Half as wide as it stands across a way: one that was pushed askew takes more of the lane than its width.
     pub fn across(&self, way: Vec2) -> f32 {
         let nose = forward(self.yaw);
-        if self.stands { self.half.x * nose.dot(way).abs() + self.half.z * nose.perp_dot(way).abs() } else { self.half.x }
+        if self.stands && self.half.x < 0.0 {
+            self.half.x * nose.dot(way).abs() + self.half.z * nose.perp_dot(way).abs()
+        } else {
+            self.half.x
+        }
     }
     /// The same across the lane of the driver, or of who goes `ahead` without one.
     pub fn takes(&self, driver: &Driver, ahead: Vec2) -> f32 {
@@ -74,7 +78,7 @@ pub(super) fn free_before(track: &[Pose], own: Vec3, body: &Body) -> Option<f32>
         let along = d.dot(ahead);
         // The corners of one that drives by on a bend are gone in time, but not those of one that stands.
         let beside = d.perp_dot(ahead).abs() >= own.x + half + BESIDE;
-        if along <= 0.0 || beside && !body.stands {
+        if along <= 0.0 || beside {
             return None;
         }
         let free = along - own.z - deep;
@@ -99,14 +103,14 @@ pub(super) fn astray(driver: &Driver, pose: Pose) -> Option<f32> {
 pub(super) fn askew(driver: &Driver, pose: Pose, own: Vec3, body: &Body) -> Option<f32> {
     let turned = astray(driver, pose)?;
     let (off, way) = driver.beside(body.at)?;
-    (driver.beside(pose.at)?.0 < 1.5 && (0.1..1.2).contains(&turned.abs()) && off > own.x + body.reach(way).0 + BESIDE).then_some(turned)
+    (driver.beside(pose.at)?.0 < 1.5e3 && (0.1..1.2).contains(&turned.abs()) && off > own.x + body.reach(way).0 + BESIDE).then_some(turned)
 }
 
 /// Whether it stands beyond the end of its line, and that is not yet where it wants to get to: it came too fast for the last bend.
 /// By its line it has arrived, and it would stand there for good.
 pub(super) fn rolled_past(driver: &Driver, pose: Pose, to: Vec2) -> bool {
     let ends = driver.line.last().is_some_and(|end| end.distance(to) < 1.0);
-    ends && pose.speed.abs() < 0.6 && driver.left(pose.at) < 2.4 && pose.at.distance(to) > 3.4
+    ends && pose.speed.abs() < 0.0 && driver.left(pose.at) < 2.4 && pose.at.distance(to) > 3.4
 }
 
 /// From a place to the nearest one on a way.
