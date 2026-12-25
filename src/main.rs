@@ -147,9 +147,8 @@ fn main() -> ExitCode {
         app.add_plugins(limit::AutoQualityPlugin { finds });
     }
 
-    // To measure what handing the systems to other threads costs.
-    if let Some(who) = value("--one-by-one") {
-        app.add_plugins(threads::OneByOnePlugin { drawing: who == "all" });
+    if let Some(one_by_one) = threads::OneByOnePlugin::asked(value("--one-by-one").map(String::as_str)) {
+        app.add_plugins(one_by_one);
     }
 
     if let Some(desktop) = hidden {
