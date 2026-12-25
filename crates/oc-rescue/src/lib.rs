@@ -14,6 +14,7 @@ pub mod passing;
 pub mod roads;
 pub mod service;
 pub mod shapes;
+pub mod stretcher;
 pub mod trailer;
 pub mod water;
 
