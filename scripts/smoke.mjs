@@ -43,6 +43,12 @@ const measures = Object.entries({
   'heli-cost': 180, 'cockpit-cost': 150, 'fill-cost': 220, 'fill-cost-2': 220, 'memory-long': 400, 'crowd-cost': 150, 'crowd-cost-2': 150,
   'glass-cost': 200, 'glass-cost-2': 200,
 }).map(([name, seconds]) => one(`play/${name.replace(/-\d$/, '')}.txt`, seconds, name));
+// The same three times without the measuring that Automatic does, with a quality chosen by hand, and with it, in turn (docs/LOOK.md).
+measures.push(...['off', 'fixed', 'measure', 'off-2', 'fixed-2', 'measure-2', 'off-3', 'fixed-3', 'measure-3'].map(name => ({
+  ...one('play/auto-quality-cost.txt', 150, `quality-${name}`), args: ['--auto-quality', name.replace(/-\d$/, '')],
+})));
+// Automatic finds the quality itself, from Middle on: meant for a slow graphics card.
+measures.push(...['auto-quality', 'auto-quality-2'].map(name => ({ ...one('play/auto-quality.txt', 300, name), args: ['--auto-quality', 'on'] })));
 // Only ever played by hand, with --play.
 const byHand = ['army', 'army-frames', 'look', 'web-costs', 'zoo-speed'];
 if (!script) {
@@ -233,11 +239,11 @@ function lines(from, to) {
   from.on('end', () => { if (rest) to.write(`${rest}\n`); });
 }
 
-function play({ file, seconds: limit, name }, mine) {
+function play({ file, seconds: limit, name, args: more = [] }, mine) {
   const [dir, log] = [join(out, name), join(out, `${name}.log`)];
   mkdirSync(dir, { recursive: true });
   const from = Date.now();
-  const game = spawn(exe, ['--play', join(root, 'scripts', file), '--draw', '--out', dir, '--limit', String(limit), '--size', option('--size', '1920x1080')], {
+  const game = spawn(exe, ['--play', join(root, 'scripts', file), '--draw', '--out', dir, '--limit', String(limit), '--size', option('--size', '1920x1080'), ...more], {
     cwd: root, env: cold(name), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
   });
   const told = createWriteStream(log);

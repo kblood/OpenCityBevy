@@ -402,6 +402,11 @@ pub fn work(
                 if far(other, to) < 0.7 || bed_there && far(other, c.at) < 2.4 || waited > patience + 10.0 {
                     c.bed = (c.at - across * 1.0, yaw_of(across) + std::f32::consts::FRAC_PI_2);
                     c.rolls = false;
+                    if let Some(bed) = c.stretcher
+                        && let Ok((_, mut stretcher)) = beds.get_mut(bed)
+                    {
+                        (stretcher.who, stretcher.covered) = (Some(c.patient), !c.living);
+                    }
                     c.next(Step::Lift, now);
                 }
             }

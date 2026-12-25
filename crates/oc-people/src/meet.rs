@@ -74,8 +74,9 @@ impl Crowd {
             }
             match m.doing {
                 Doing::Speak(id) if id == p.id => found.listens = Some(m.id),
-                Doing::Talk(with) if m.id < with => {
-                    if let Some(other) = self.get(with).filter(|o| o.doing == Doing::Talk(m.id)) {
+                Doing::Talk(with) => {
+                    // Each pair once, and always the same of them first.
+                    if let Some(other) = self.get(with).filter(|o| o.doing == Doing::Talk(m.id) && (m.seed, m.id) < (o.seed, o.id)) {
                         nearer(&mut pair, far, (Met::of(m), Met::of(other)));
                     }
                 }

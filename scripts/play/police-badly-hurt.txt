@@ -1,6 +1,7 @@
 # A thief in handcuffs with less than a quarter of their health: medics take them along on the stretcher, and the officers go.
-# Look at: 1 down on one knee, the officers beside them; 2 medics at work, the officers a few steps back; 3 on the stretcher; 4 the officers
-# on their way back to their car, nobody left standing. If the ambulance had to stop more than 90 m away, they are patched up instead.
+# Look at: 1 down on one knee, the officers beside them; 2 medics at work, the officers a few steps back; 3 on the stretcher; 3b the same from
+# the side: their own face and hair, the blanket up to the chest; 4 the officers on their way back to their car, nobody left standing.
+# If the ambulance had to stop more than 90 m away, they are patched up instead.
 #   node scripts/smoke.mjs --play scripts/play/police-badly-hurt.txt --limit 300 --out test-results/police-badly-hurt
 title off
 wait 2
@@ -28,7 +29,10 @@ case look 2
 shot police-badly-hurt-2-medics
 case over 75
 shot police-badly-hurt-3-stretcher
-wait 6
+case stretcher 3 5
+shot police-badly-hurt-3b-side
+wait 4
+gaze police:police_saloon 1
 shot police-badly-hurt-4-over
 police 1
 state
