@@ -80,6 +80,16 @@ impl Follower {
     pub fn set(&mut self, path: Path) {
         (self.path, self.s, self.kerb) = (path, 0.0, None);
     }
+    /// Only for a probe.
+    pub fn told(&self) -> String {
+        let on = |d: f32| self.path.sample((self.s + d).clamp(0.0, self.path.length())).0;
+        let way = [0.0, 4.0, 10.0, 20.0].map(|d| format!("{:.1}", on(d))).join(" ");
+        let (s, long) = (self.s, self.path.length());
+        format!(
+            "s {s:.1} of {long:.0}, side {:.1} back {:.1} passes {} waits {:.1} patience {:.1} in line {} rest {:.1} kerb {:?} way {way}",
+            self.side, self.backing, self.passes, self.waiting, self.patience, self.in_line, self.rest, self.kerb
+        )
+    }
     pub fn left(&self) -> f32 {
         self.path.length() - self.s
     }

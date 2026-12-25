@@ -698,6 +698,24 @@ pub fn plan(
             matches!(unit.duty, Duty::Fetch(_)) && goal.as_ref().is_some_and(|e| unit.collects(p, &junction::outline(body), e.at))
         };
         let mut collects = comes(unit, p);
+        if (now * 2.0).floor() != ((now - dt as f64) * 2.0).floor() && (290.0..400.0).contains(&at.x) && (244.0..262.0).contains(&at.y) {
+            let to = goal.as_ref().map(|e| format!("{:.0} known {} walk {} drives {} {:.1} m/s", e.at, e.known, e.walk, e.drives, e.speed));
+            info!(
+                "{now:.1} PROBE {:?} at {at:.1} yaw {:.2} v {:.1} wants {:?} siren {} out {} to {to:?} goal {:.0} park {:?} parked {} waits {waits} leaves {:?} turning {} {}",
+                unit.duty,
+                body.yaw,
+                unit.speed,
+                unit.order,
+                vehicle.siren,
+                unit.out,
+                unit.goal,
+                unit.park.map(|q| (q.car.at, q.s, q.side)),
+                unit.parked(),
+                unit.stand.leaves,
+                unit.go.turning(),
+                unit.go.told()
+            );
+        }
         // In and out.
         let stopped = unit.speed.abs() < 3.2;
         let ended = unit.go.left() < STAND_OFF + 3.0 && unit.go.path.length() > 0.0;
