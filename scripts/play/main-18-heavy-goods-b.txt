@@ -20,18 +20,19 @@ behind 566 507.6 90
 board tolvan_box 30
 reach 5 shake off
 shot m18b-truck
-# Out across the street, and round with the key that puts a car back into its lane; off to the west, away from the police.
+# Out into the street, and with U on the lane to the west: to the east the queue before the lights is where the police come from.
 taxi 572 503 4 4
 hold space 1
 tap u
-laps 200 20 330 504.6 304.9 471 304.9 400 380 378 447 440 380 504 | hide the truck
+drive 480 504 14 through 60
+# By the wide street to the north and round the block: the crossing at the end of this one is too narrow for the truck's right turn.
+laps 180 20 450.1 440 380 377.9 301.5 440 380 507.4 | hide the truck
 shot m18b-gone
 state
-# On to the north, and to the left in between the building and the hedges of the little park: the lane there is five metres wide.
-drive 304.9 452 12 through 120
-taxi 304.6 443 3 5
-taxi 301 436.5 2.5 3.5
-taxi 296 434.2 2.5 4
+# From the north, and to the right in between the building and the hedges of the little park: the lane there is five metres wide.
+drive 301.5 416 12 through 120
+taxi 302 427 2.5 4
+taxi 297 434.2 2.5 4
 taxi 285 434.2 3 5
 taxi 266 434.2 3 5
 taxi 251.5 434.2 2 2.5

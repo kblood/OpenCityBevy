@@ -21,13 +21,16 @@ taxi -102 -147.5 3 6
 fight story 1 40 seated
 board linden_saloon 30
 state
-laps 180 24 5 -250 -150 -302 -297.6 -372 -297.6 -540 -150 -593 -7 -450 -150 -302 | lose the police
+taxi -110 -157 3 6
+# Not fast past the cars at the kerb.
+drive -285 -157.1 13 through 60
+laps 180 24 -297.6 -372 -297.6 -540 -150 -593 -7 -450 -150 -302 | lose the police
 shot m10-stars
 state
-# Straight on, the way the car goes, and out of the part of the city where they look: whoever turns round there meets all of them.
-laps 180 26 -297.6 -540 -150 -593 -7 -450 -5 -250 -5 -50 | stop the linden
+# To the west and down the far side, out of the part of the city where they look: whoever turns back there meets all of them.
+laps 180 26 -297.6 -540 -450 -599.5 -595.5 -520 -595.5 -240 -595.5 -60 | stop the linden
 state
-drive 220.7 128.1 22 through 200
+drive 220.7 128.1 22 through 240
 onto 120 read mara
 shot m10-paint-shop
 won 60

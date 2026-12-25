@@ -51,12 +51,11 @@ run -602 -352 30
 run -583 -345 25
 # A patrol often stands a little up this road: beside the car until no officer is near, for one who sees it taken calls at once.
 run -582.8 -323 20
-clear 40 12
+clear 62 50
 board skarv_gt 45
 reach 5 bring the skarv
 # On the way the car stands: to turn round here ends in the queue before the lights, right beside the Car Barn.
-drive -330 -441.8 16 through 60
-drive 596 100 22 to 300
+hop 60 talk to pax
 hold space 1
 reach 30 talk to pax
 state
@@ -70,18 +69,23 @@ reach 10 drive to the front
 board skarv_gt 30
 # Nothing counts on the way there either.
 hop 60 from the bank
-# By the first street down and not the second one, where the cars stand in line.
-drive 301.5 408 17 through 72
-taxi 297 417 3 7
-taxi 292 418.5 3 7
+# By the second street down, and in by the lane behind the hedges: cars are parked before the way in to the north of it.
+drive 301.5 418 22 through 70
+taxi 301.5 427 3 8
+taxi 297 433.4 2.5 6
+taxi 291 433.4 2.5 6
+taxi 287.5 431 2 5
 reach 5 from the yard
 shot m19-count
-taxi 285 424.5 3 4
-taxi 286.5 429.6 2.5 4
-taxi 291 433.6 2.5 5
+# Round in the yard, and out by the same lane.
+taxi 284 427 2.5 4
+taxi 284.5 420 2.5 4
+taxi 289 417 2.5 4
+taxi 292 421 2.5 4
+taxi 292 430 2.5 5
 # To the north: the other way round is half as long again.
-taxi 298 434.2 2.5 5
-taxi 304.9 427 3 6
+taxi 297 434.2 2.5 5
+taxi 304.9 428 3 6
 drive 599 106 24 through 95
 reach 5 catch your breath
 shot m19-quay
