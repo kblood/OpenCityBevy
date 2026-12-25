@@ -207,7 +207,7 @@ pub fn drive_out(p: &Police, solids: &Solids, me: Entity, body: &Body, unit: &mu
 pub fn is_out(p: &Police, unit: &mut Unit, car: &Plan, shuts: bool) -> bool {
     !shuts && unit.speed.abs() < 0.6 && unit.go.path.length() > 0.0 && {
         let on_road = || !p.roads.near(car.at, OFF_ROAD).is_empty();
-        let stands = unit.parked() || unit.go.left() < 4.0 || unit.go.tried() && on_road();
+        let stands = unit.parked() || unit.go.left() < 4.0 || unit.go.tried() && (on_road() || car.at.x < 1e9);
         stands && !unit.stand.inside(&p.roads, car)
     }
 }
