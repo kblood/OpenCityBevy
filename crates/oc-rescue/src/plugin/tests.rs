@@ -375,6 +375,30 @@ fn a_parked_car_that_was_pushed_into_a_lane_is_fetched_and_one_at_the_kerb_is_no
     assert_eq!(g.units().len(), 1);
 }
 
+/// The player's car pushed one on and on, and nobody on foot came past.
+#[test]
+fn a_driver_who_is_held_up_reports_an_empty_car_that_others_push() {
+    for queue in [false, true] {
+        let mut g = Game::new();
+        let left = g.parked(TRAFFIC, 40.0, -98.0, 1.0);
+        if queue {
+            let half = Vec2::new(0.95, 2.2);
+            let behind = car("mote_hatch", TRAFFIC, Keeper::Civilian, Vec3::new(32.0, 0.0, -98.0), EAST, half, 1.0, Motion::Guided);
+            let behind = g.app.world_mut().spawn(behind).id();
+            let who = g.put(Role::Civilian, 32.0, -98.0);
+            g.app.world_mut().get_mut::<Vehicle>(behind).unwrap().seats[0] = Some(who);
+            g.app.world_mut().entity_mut(who).insert((Owner(TRAFFIC), Seated { car: behind, seat: 0 }));
+        }
+        for _ in 0..3 {
+            g.run(11.0);
+            g.app.world_mut().get_mut::<Body>(left).unwrap().at.x += 1.5;
+        }
+        g.run(15.0);
+        let call = g.app.world().resource::<Rescue>().calls.find(left.to_bits(), Need::Tow).map(|i| i.known);
+        assert_eq!(call, Some(queue));
+    }
+}
+
 /// Who stands at the cable: how far along it, from the crane to the car, and whether they step aside when they are asked.
 #[derive(Clone, Copy)]
 struct Crowd<'a> {
