@@ -8,7 +8,7 @@ mission the-ghost-of-number-four
 wait 2
 shot ghost-start
 tap e
-reach 8 picture of the tray
+reach 8 look straight at the tray
 run -105.2 -188.4 15
 face -108.2 0.56 -192.4 5
 shot ghost-tray
@@ -21,7 +21,7 @@ run -118.4 -166 20
 run -118.8 -181 20
 walk -120.6 -192 20
 reach 8 white gloves
-tail 20 picture of his trolley
+tail 20 look straight at his trolley
 shot ghost-followed
 walk -127.5 -223 30
 face -130 0.96 -241 5

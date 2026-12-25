@@ -630,6 +630,7 @@ fn happen(story: &mut Story, desk: &mut Desk, st: &mut Stage, hero: &Hero, event
                 st.tell(format!("{done} of {all}"), false);
             }
         }
+        Event::Photo => st.play("camera_shutter"),
         Event::Noticed => {
             st.play("notice");
             st.tell("They know you are here.", false);

@@ -76,6 +76,8 @@ pub enum Event {
     Stars(u8),
     /// The nth thing of a `collect` goal was picked up.
     Collected(usize),
+    /// The look of a `photo` goal was long enough.
+    Photo,
     /// Those on watch know that the player is there.
     Noticed,
     Won,
@@ -662,9 +664,12 @@ impl Run {
                 let there = |id: &String| at(id).is_some_and(|p| p.distance(spot) <= *radius + 4.0);
                 s.at.distance(spot) <= *radius && who.iter().all(there)
             }
-            What::Look { far, seconds, .. } => {
-                if s.looking && s.at.distance(spot) <= *far {
+            What::Look { far, seconds, photo, .. } => {
+                if s.looking && s.at.distance(spot) <= *far && self.held < *seconds {
                     self.held += s.dt;
+                    if *photo && self.held >= *seconds {
+                        out.push(Event::Photo);
+                    }
                 }
                 self.held >= *seconds
             }

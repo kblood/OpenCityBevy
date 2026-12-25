@@ -379,6 +379,9 @@ pub enum What {
         #[serde(default = "thirty")]
         far: f32,
         seconds: f32,
+        /// It is for a picture: a camera clicks when the look was long enough. The one on the phone has no part in it.
+        #[serde(default)]
+        photo: bool,
     },
     /// Keep somebody alive until the time is over and their attackers are down.
     Protect {

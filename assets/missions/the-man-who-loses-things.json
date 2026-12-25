@@ -27,8 +27,8 @@
     { "goal": "shadow", "who": "tobin", "to": [[100.0, 17.0], [60.0, 17.0], [45.0, 25.0]], "far": 45.0,
       "text": "Follow the gentleman along the avenue. Don't let him notice you.",
       "says": ["Remy: He's looking at every bench. Like somebody choosing a hotel."] },
-    { "goal": "look", "at": [47.0, 27.6], "height": 0.7, "far": 16.0, "seconds": 3.0, "watchers": ["tobin"], "secret": true,
-      "text": "Photograph what he has put down behind him. He mustn't see the camera.",
+    { "goal": "look", "at": [47.0, 27.6], "height": 0.7, "far": 16.0, "seconds": 3.0, "photo": true, "watchers": ["tobin"], "secret": true,
+      "text": "Look straight at what he has put down behind him until the camera clicks. He mustn't see it.",
       "says": ["Remy: A teapot. He's put down a teapot, and now he's pretending to look for a bus."] },
     { "goal": "talk", "with": ["tobin"], "radius": 7.0, "text": "Talk to the gentleman.",
       "lines": [
