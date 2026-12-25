@@ -598,7 +598,7 @@ fn without_any_car_they_walk_to_the_station_and_go_in_also_when_somebody_looks()
         before_the_station(&mut g, if looks { 15.0 } else { 40.0 }, looks);
         let (at, there) = brought_in(&mut g, who);
         // Seen by nobody they are gone at the door, else in the room.
-        assert!(if looks { room.holds(at) } else { at.distance(room.outside) < 1.6 }, "{looks}: last at {at}");
+        assert!(if looks { room.holds(at) } else { at.distance(room.outside) < 1.1 }, "{looks}: last at {at}");
         assert!(there < 20.0, "{looks}: {there} s before the door");
         assert!(g.app.world().get_entity(who).is_err() && g.arrested == 1, "{looks}: they are not brought in");
     }
@@ -620,8 +620,8 @@ fn nobody_vanishes_in_plain_sight_before_a_station_that_is_shut() {
 #[test]
 fn officers_without_a_car_stay_with_somebody_in_handcuffs_until_they_are_brought_in() {
     let (mut g, unit, who) = on_foot_to_the_station();
-    let crew = g.app.world().get::<Unit>(unit).unwrap().crew.clone();
-    assert_eq!((crew.len(), g.app.world().get::<Unit>(unit).unwrap().duty), (2, Duty::Lost));
+    assert!(g.app.world().get::<Unit>(unit).is_none_or(|u| u.duty == Duty::Lost));
+    let crew = g.police().cases[0].course.as_ref().map(|c| [c.contact, c.cover.unwrap()]).unwrap();
     // So far away, and with the back to them, officers whose car is lost are taken out of the world.
     before_the_station(&mut g, 90.0, false);
     g.run(5.0);

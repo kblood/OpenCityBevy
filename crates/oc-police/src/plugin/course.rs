@@ -43,7 +43,7 @@ const LEADS: f32 = 1.35;
 const WALKS: (f32, f32) = (90.0, 250.0);
 /// This near the station's door they are there and go in. Out of the player's sight and further away than the second they are gone at
 /// once. After the third, in seconds, whoever is in the room or, held up by something, this near its door is gone in any case.
-const STATION_DOOR: (f32, f32, f64, f32) = (1.5, 30.0, 10.0, 2.0);
+const STATION_DOOR: (f32, f32, f64, f32) = (1.0, 30.0, 10.0, 2.0);
 /// The door of the back seat: beside the middle of the car, and behind it.
 const DOOR: (f32, f32) = (1.84, 0.8);
 /// Farther from the player than this, and out of the picture, it is only decided how a case ends.
@@ -739,9 +739,8 @@ pub(super) fn step(
                     }
                     if c.home && c.said == 2 {
                         let waited = now - c.ask_at;
-                        let room = STATION_ROOM.0;
-                        let by_door = room.holds(at) || room.outside.distance(at) < STATION_DOOR.3;
-                        if unseen(at, STATION_DOOR.1) || far < 1.0 || by_door && waited > STATION_DOOR.2 {
+                        let inside = STATION_ROOM.0.holds(at) && far < 1.0;
+                        if unseen(at, STATION_DOOR.1) || inside || goes_in(at) && waited > STATION_DOOR.2 {
                             end = Some(End::Gone);
                         } else if waited > c.stage.limit() {
                             // They do not get to the door.
@@ -926,11 +925,16 @@ fn usable(units: &Query<(&mut Unit, &Vehicle)>, car: Entity, who: Entity) -> boo
     })
 }
 
+/// In the station, or right before its door.
+fn goes_in(at: Vec2) -> bool {
+    STATION_ROOM.0.holds(at) || STATION_ROOM.0.outside.distance(at) < STATION_DOOR.3
+}
+
 /// Where they are led: to the door of the station and in, or to the car they are taken to, and the seat.
 fn led_to(p: &Police, units: &Query<(&mut Unit, &Vehicle)>, c: &Course, who: Entity, at: Vec2) -> Option<(Vec2, u8)> {
     let (room, inside) = STATION_ROOM;
     match c.home {
-        true => Some((if c.said == 2 { inside } else { room.outside }, c.seat)),
+        true => Some((if c.said == 2 && goes_in(at) { inside } else { room.outside }, c.seat)),
         false => back_door_of(p, units, c.car, who, at),
     }
 }

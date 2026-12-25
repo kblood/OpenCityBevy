@@ -444,20 +444,23 @@ mod tests {
         for from in [Vec2::new(227.7, 137.6), Vec2::new(200.0, 137.6), Vec2::new(262.0, 137.6)] {
             let feet = Vec3::new(from.x, solids.ground(from, 0.6, 0.1), from.y);
             let (mut legs, mut walker, mut time) = (crate::player::Walker::new(feet, 0.0), nav::Walker::default(), 0.0);
-            for (to, near) in [(told.outside, 1.5), (spot, 1.0)] {
-                let since = time;
+            for (to, near) in [(told.outside, 1.0), (spot, 1.0)] {
+                let (since, mut inside) = (time, None);
                 loop {
                     let at = Vec2::new(legs.position.x, legs.position.z);
                     if at.distance(to) < near {
                         break;
                     }
                     assert!(time - since < 60.0, "from {from} no further than {at} on the way to {to}");
+                    if real.holds(at) {
+                        inside.get_or_insert(time - since);
+                    }
                     time += DT;
                     let way = walker.way(&solids, &[], legs.position, to, 10.0 + f64::from(time), DT, &mut 1);
                     legs.go(way * 1.35, None, false, (&solids).into(), DT);
                 }
-                // The police wait ten seconds for them to go in.
-                assert!(to != spot || time - since < 9.0, "from {from} it takes {} s to get in", time - since);
+                // After ten seconds the police do not wait any longer for them to go in.
+                assert!(to != spot || inside.is_some_and(|t| t < 7.0), "from {from} they are in after {inside:?} s");
             }
         }
     }
