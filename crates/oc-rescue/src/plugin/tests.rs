@@ -1660,7 +1660,7 @@ fn a_stretcher_never_goes_anywhere_without_a_medic() {
             assert!(!loaded || near < 3.0, "{place}: nobody at the stretcher at {bed}");
             false
         });
-        assert!(gone && g.cared == [Aid::Begun, Aid::Taken], "{place}: {:?}, {:?}", g.cared, stretcher(&mut g));
+        assert!(gone && g.cared == [Aid::Begun, Aid::Taken], "{place}: {:?}, last at {last:?}", g.cared);
         let world = g.app.world_mut();
         assert_eq!(world.query::<&Unit>().single(world).unwrap().carried, 1, "{place}");
     }
