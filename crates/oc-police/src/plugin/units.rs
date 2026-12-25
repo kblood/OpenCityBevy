@@ -934,10 +934,12 @@ pub fn plan(
             order
         };
         let (low, high) = (body.at.y + 0.4, body.at.y + 1.4);
-        unit.go.choose_side(|q| {
+        let taken = |q: Vec2| {
             p.cars.iter().any(|c| c.who != car && c.velocity.length() < 1.0 && c.plan.holds(q, 1.1))
                 || town.solids.slide(q, 0.9, low, high).1.is_some()
-        });
+        };
+        unit.go.choose_side(taken);
+        unit.go.come_back(|q| taken(q) || p.folk.iter().any(|f| f.car.is_none() && !f.dead && flat(f.at).distance(q) < 1.5));
         if unit.go.backing() && blocked(p, &town.solids, car, body, -1.0) {
             unit.order.speed = 0.0;
         }

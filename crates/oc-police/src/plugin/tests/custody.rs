@@ -713,3 +713,25 @@ fn seconds_in_a_junction_count_on_until_the_car_is_out_of_it() {
         assert_eq!(there.map(|(x, speed)| goes(x, speed)), [1.0, 1.0, 1.0, 2.0, 0.0]);
     });
 }
+
+/// It went round somebody on the side of the kerb, and then stood behind the parked cars there with its own lane free beside it.
+#[test]
+fn a_patrol_comes_back_to_its_lane_before_the_parked_cars_when_that_is_free() {
+    let (mut g, unit) = patrol(Answer::Complies, Outcome::Arrest, None);
+    for i in 0..6 {
+        g.make_car(Vec3::new(-8.0 + 6.0 * i as f32, 0.0, -94.8), FRAC_PI_2, 1);
+    }
+    // On the other side there is even less room.
+    g.make_car(Vec3::new(-16.0, 0.0, -101.6), -FRAC_PI_2, 1);
+    g.run(1.0);
+    let world = g.app.world_mut();
+    let mut body = world.get_mut::<Body>(unit).unwrap();
+    (body.at, body.yaw, body.velocity) = (Vec3::new(-26.0, 0.0, -98.0), FRAC_PI_2, Vec3::ZERO);
+    let mut mine = world.get_mut::<Unit>(unit).unwrap();
+    (mine.speed, mine.planned_at, mine.go) = (0.0, 0.0, drive::Follower::default());
+    // It has just backed off, and goes on beside its lane.
+    mine.go.pass();
+    g.run(12.0);
+    let at = g.app.world().get::<Body>(unit).unwrap().at;
+    assert!(at.x > 0.0 && (at.z + 98.0).abs() < 0.6, "it stands at {at}");
+}

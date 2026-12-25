@@ -234,6 +234,14 @@ impl Follower {
             self.side = -self.side;
         }
     }
+    /// Beside its path on the side of the kerb, where others are parked, it comes back as soon as the path is free from a bit behind
+    /// it to far enough ahead. `taken` as for `choose_side`.
+    pub fn come_back(&mut self, taken: impl Fn(Vec2) -> bool) {
+        let place = |n: i32| self.path.sample((self.s + n as f32 * 1.8).clamp(0.0, self.path.length())).0;
+        if self.side > 0.0 && self.backing <= 0.0 && !(-2..=10).any(|n| taken(place(n))) {
+            self.side = 0.0;
+        }
+    }
     /// Goes round a car that has pulled over `far` metres ahead, without stopping first.
     pub fn overtake(&mut self, far: f32) {
         (self.side, self.beside) = (-PASS * 0.85, far + 12.0);
