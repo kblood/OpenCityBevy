@@ -1,4 +1,5 @@
 # Lesson One: round Leopoldine's practice loop with her beside, at a red light like everybody, and without a dent.
+# Slowly: the mission fails when the school car loses a fifth of its shape, and at 13 m/s the corners cost more than that.
 wait 2
 tap backspace 3
 weather clear
@@ -11,13 +12,13 @@ tap e
 reach 6 get into the yellow
 onto 45 to the east end
 shot lesson-car
-drive 393 -301.7 13 to 70
+drive 393 -301.7 9 to 70
 reach 8 round to the north
-drive 352 -402.7 13 to 110
+drive 352 -402.7 9 to 110
 reach 8 home again
 shot lesson-north
 state
-drive 241 -304.7 13 to 90
+drive 241 -304.7 9 to 90
 reach 8 hear what leopoldine
 wait 1
 shot lesson-home
