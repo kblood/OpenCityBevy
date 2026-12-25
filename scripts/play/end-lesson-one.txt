@@ -17,9 +17,9 @@ shot lesson-car
 drive 393 -301.7 9 to 70
 reach 8 round to the north
 drive 500 -301.7 9 through 40
-drive 527.3 -335 4.5 through 30
-drive 527.3 -380 8 through 40
-drive 495 -402.7 4.5 through 30
+drive 530.3 -335 4.5 through 40
+drive 530.3 -380 8 through 40
+drive 495 -402.7 4.5 through 40
 drive 352 -402.7 9 to 60
 reach 8 home again
 shot lesson-north
