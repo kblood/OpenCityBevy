@@ -6,6 +6,7 @@ tap backspace 3
 weather clear
 hour 13
 quality 1
+ahead
 place 250 256 270
 wait 15
 frames 10 middle still

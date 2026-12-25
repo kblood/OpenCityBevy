@@ -1,0 +1,22 @@
+# A quiet place and the army at five stars, ten seconds each, for a computer that has other things to do: is it quicker when one thread
+# runs the systems of each side? FRAMES tells the average, 99 of 100 and the worst. Only when it is asked for, in turn:
+#   OPENCITY_SMOKE_ONLY=both-ways-many,both-ways-all,both-ways-many-2,both-ways-all-2 node scripts/smoke.mjs
+title off
+wait 2
+tap backspace 3
+guard
+weather clear
+quality 2
+ahead
+hour 13
+place 330 360 90
+wait 5
+frames 10 light still
+place 250 256 0
+wait 1
+stars 5
+hurry
+roam 120 soldier
+hurry off
+frames 10 heavy
+state
