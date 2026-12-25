@@ -549,6 +549,15 @@ impl Run {
         }
     }
 
+    /// What earlier goals handed out for the fight that begins now, when it brings nothing itself. An arrest takes it away.
+    pub fn handed_out(&self) -> Vec<(String, u32)> {
+        let now = self.now();
+        if !now.gives.is_empty() || !matches!(now.what, What::Eliminate { .. } | What::Protect { .. }) {
+            return Vec::new();
+        }
+        self.mission.goals[..self.goal].iter().filter(|g| g.fits(&self.tags)).flat_map(|g| g.gives.iter().cloned()).collect()
+    }
+
     /// What the guards of the hideout were told last.
     pub fn guards(&self) -> Option<Guards> {
         let told = self.mission.goals[..=self.goal.min(self.mission.goals.len() - 1)].iter().rev();

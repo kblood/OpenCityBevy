@@ -23,6 +23,7 @@ struct Log {
     /// What the guards were told, and how many stars there are to be.
     orders: Vec<String>,
     films: Vec<String>,
+    arms: Vec<String>,
 }
 
 const DT: f32 = 0.05;
@@ -157,6 +158,7 @@ fn dens(
     mut alarm: MessageReader<SetAlarm>,
     mut stars: MessageReader<SetWanted>,
     mut films: MessageReader<crate::wants::Film>,
+    mut arms: MessageReader<GiveWeapon>,
     mut answer: MessageWriter<Reserved>,
 ) {
     for r in asked.read() {
@@ -171,6 +173,7 @@ fn dens(
     log.freed += freed.read().count();
     log.news.extend(news.read().cloned());
     log.films.extend(films.read().map(|f| f.0.clone()));
+    log.arms.extend(arms.read().map(|a| a.weapon.clone()));
 }
 
 /// Every kind of goal of a quiet job: a scene, something to take from under somebody's nose, a choice, somebody to go after.
@@ -382,6 +385,18 @@ impl Game {
         self.wait(CLIMB as f32 + 0.6);
         assert_eq!(self.res::<Goal>().text, "Take the man down.");
         assert_eq!(self.app.world().get::<Owner>(car), Some(&Owner(MISSIONS)), "asked back from core");
+    }
+    /// To the hospital or the station and out of there, and the last goal again.
+    fn lose_and_try_again(&mut self, arrested: bool) {
+        let who = self.hero;
+        self.send(Setback { arrested });
+        self.wait(0.2);
+        self.send(GetOut { who, dive: false });
+        self.wait(0.1);
+        self.put(who, 100.0, -7.0);
+        self.wait(2.0);
+        self.press(&[Action::Interact]);
+        self.wait(2.5);
     }
 }
 
@@ -595,18 +610,25 @@ fn a_second_try_brings_back_a_car_that_no_goal_names_any_more() {
     let mut game = Game::with(&job);
     game.start();
     game.steal();
+    game.lose_and_try_again(true);
     let who = game.hero;
-    game.send(Setback { arrested: true });
-    game.wait(0.2);
-    game.send(GetOut { who, dive: false });
-    game.wait(0.1);
-    game.put(who, 100.0, -7.0);
-    game.wait(2.0);
-    game.press(&[Action::Interact]);
-    game.wait(2.5);
     assert_eq!(game.res::<Goal>().text, "Take the man down.");
     let van = game.extra("van");
     assert_eq!(game.app.world().get::<Seated>(who).map(|s| (s.car, s.seat)), Some((van, 0)));
+}
+
+/// The weapon for the fight came with the goal before it. Only the police take it away: whoever was in hospital still has it.
+#[test]
+fn a_second_try_after_an_arrest_brings_the_weapon_for_the_fight() {
+    for (arrested, times) in [(true, 2), (false, 1)] {
+        let mut game = Game::with(&JOB.replace(r#""text": "Take the van.""#, r#""text": "Take the van.", "gives": [["bat", 1]]"#));
+        game.start();
+        game.steal();
+        assert_eq!(game.res::<Log>().arms, ["bat"]);
+        game.lose_and_try_again(arrested);
+        assert_eq!(game.res::<Goal>().text, "Take the man down.");
+        assert_eq!(game.res::<Log>().arms, vec!["bat"; times], "arrested: {arrested}");
+    }
 }
 
 #[test]
