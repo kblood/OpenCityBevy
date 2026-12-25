@@ -830,3 +830,53 @@ fn a_patrol_does_not_go_round_into_somebody_who_comes_towards_it() {
         assert_eq!(out, goes_out, "somebody comes: {comes}, it is at {}", g.app.world().get::<Body>(unit).unwrap().at);
     }
 }
+
+/// The player at the wheel of a car that was parked, so it is nobody's by its keeper.
+fn own(g: &mut Game, at: Vec3, yaw: f32) {
+    let car = g.make_car(at, yaw, 1);
+    g.app.world_mut().get_mut::<Vehicle>(car).unwrap().keeper = Keeper::Nobody;
+    g.send(GetIn { who: g.me, car, seat: 0, force: true });
+}
+
+/// The patrol stands at x = -26 in its lane, on its way east.
+fn stands_in_its_lane(g: &mut Game, unit: Entity) {
+    let world = g.app.world_mut();
+    let mut body = world.get_mut::<Body>(unit).unwrap();
+    (body.at, body.yaw, body.velocity) = (Vec3::new(-26.0, 0.0, -98.0), FRAC_PI_2, Vec3::ZERO);
+    let mut mine = world.get_mut::<Unit>(unit).unwrap();
+    (mine.speed, mine.planned_at, mine.go) = (0.0, 0.0, drive::Follower::default());
+}
+
+#[test]
+fn a_patrol_does_not_go_round_into_the_player_in_a_car_that_was_parked() {
+    let (mut g, unit) = patrol(Answer::Complies, Outcome::Arrest, None);
+    for i in 0..4 {
+        g.make_car(Vec3::new(-18.0 + 6.0 * i as f32, 0.0, -94.8), FRAC_PI_2, 1);
+    }
+    driven(&mut g, Vec3::new(-17.0, 0.0, -98.0), FRAC_PI_2);
+    own(&mut g, Vec3::new(-4.0, 0.0, -102.0), -FRAC_PI_2);
+    g.run(1.0);
+    stands_in_its_lane(&mut g, unit);
+    g.app.world_mut().get_mut::<Unit>(unit).unwrap().go.pass();
+    for _ in 0..200 {
+        g.run(0.051);
+        let at = g.app.world().get::<Body>(unit).unwrap().at;
+        assert!(at.z > -99.5, "it goes round into the player at {at}");
+    }
+}
+
+#[test]
+fn a_patrol_waits_behind_the_player_in_a_car_that_was_parked() {
+    let (mut g, unit) = patrol(Answer::Complies, Outcome::Arrest, None);
+    own(&mut g, Vec3::new(-16.0, 0.0, -98.0), FRAC_PI_2);
+    g.run(1.0);
+    stands_in_its_lane(&mut g, unit);
+    let backs = |g: &mut Game, seconds: f32| {
+        (0..(seconds / 0.051) as u32).any(|_| {
+            g.run(0.051);
+            g.app.world().get::<Unit>(unit).unwrap().go.backing()
+        })
+    };
+    assert!(!backs(&mut g, 6.5), "it has no patience with the player");
+    assert!(backs(&mut g, 8.0), "it never goes round");
+}
