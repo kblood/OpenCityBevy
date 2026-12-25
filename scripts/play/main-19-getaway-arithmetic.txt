@@ -84,9 +84,9 @@ shot m19-count
 hold space 1
 tap u
 # By the south: to the north a queue stands before the lights, and costs more than the longer way does.
-drive 390 507.4 26 through 40
-drive 599 430 26 through 50
-drive 599 106 28 through 60
+drive 390 507.4 32 through 40
+drive 599 430 32 through 50
+drive 599 106 32 through 60
 reach 5 catch your breath
 shot m19-quay
 won 60
