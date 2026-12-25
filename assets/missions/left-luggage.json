@@ -13,7 +13,7 @@
     "ansgar": { "name": "Ansgar", "seed": 7703, "at": [13.7, -585.0], "yaw": 3.1416, "does": "waits", "from": 6 }
   },
   "cars": {
-    "bobbin": { "name": "the lost property car", "model": "bobbin_city", "paint": "#7c9a8a", "at": [235.0, 10.1], "yaw": 1.5708 }
+    "bobbin": { "name": "the lost property car", "model": "bobbin_city", "paint": "#7c9a8a", "at": [235.0, 10.1], "yaw": 1.5708, "lent": true }
   },
   "goals": [
     { "goal": "talk", "with": ["osric"], "text": "Talk to Osric. Quietly.",

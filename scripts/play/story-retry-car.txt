@@ -1,0 +1,30 @@
+# The second try starts in the mission's car that brought the player there, though no later goal names it: the next goal is two kilometres off.
+# Look at: 1 in the yellowish hatchback in the yard, after the second try.
+films off
+new-game
+wait 2
+weather clear
+hour 11
+cash 1000
+mission getaway-arithmetic
+wait 2
+tap e
+board mote_hatch 30
+reach 20 park the hatchback
+taxi 294 419 3 5
+taxi 289.5 421 2 3
+hold space 2
+reach 5 drive to the courtesy
+state
+wait 1
+die
+lost 10
+until alive 40
+again
+reach 10 drive to the courtesy
+wait 1
+state
+board mote_hatch 5
+shot story-retry-car-1-again
+hop 60 take the keys
+state

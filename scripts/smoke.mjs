@@ -143,7 +143,7 @@ function free() {
   return { memory, card };
 }
 
-if (past.route === null && !script && !wanted('route')) past.route = 0;
+if (past.route === null && !script && !wanted('route')) { past.route = 0; past.routeLeftOut = true; }
 let child;
 const watch = setInterval(() => child && taken(child, started), 2000);
 if (past.route !== null) await further();
@@ -235,14 +235,14 @@ async function further() {
   }
   for (const { name } of [...listed, ...speed]) past.scripts[name] ??= { ok: false, exit: null, seconds: 0, verdict: 'NOT PLAYED, no time left' };
   mkdirSync(out, { recursive: true });
-  writeFileSync(join(out, 'scripts.json'), `${JSON.stringify({ route: past.route, faults, scripts: past.scripts }, null, 1)}\n`);
+  writeFileSync(join(out, 'scripts.json'), `${JSON.stringify({ route: past.routeLeftOut ? 'not played' : past.route, faults, scripts: past.scripts }, null, 1)}\n`);
   for (const fault of faults) console.error(`FAIL engine fault in ${fault}`);
   if (faults.length && existsSync(report)) writeFileSync(report, `${JSON.stringify({ ...JSON.parse(readFileSync(report, 'utf8')), pass: false, faultsOfAll: faults }, null, 1)}\n`);
   console.log(`smoke: ${faults.length} engine faults in the route and the scripts`);
   const all = Object.entries(past.scripts);
   for (const [name, s] of all) console.log(`smoke: = ${s.ok ? 'PASS' : 'FAIL'} ${name}, ${Math.round(s.seconds)} s: ${s.verdict}`);
   const bad = all.filter(([, s]) => !s.ok).length;
-  console.log(`smoke: route ${past.route === 0 ? 'PASS' : 'FAIL'}, ${all.length - bad} of ${all.length} scripts passed`);
+  console.log(`smoke: route ${past.routeLeftOut ? 'NOT PLAYED' : past.route === 0 ? 'PASS' : 'FAIL'}, ${all.length - bad} of ${all.length} scripts passed`);
   process.exit(past.route || (faults.length || bad ? 1 : 0));
 }
 

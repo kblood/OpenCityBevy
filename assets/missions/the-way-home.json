@@ -18,7 +18,7 @@
     "crane": { "name": "Crane", "seed": 6204, "at": [171.0, -410.0], "yaw": -1.5708, "does": "waits" }
   },
   "cars": {
-    "skarv": { "name": "the Skarv", "model": "skarv_gt", "paint": "#7c2f3a", "at": [165.0, -404.5], "yaw": -1.5708 },
+    "skarv": { "name": "the Skarv", "model": "skarv_gt", "paint": "#7c2f3a", "at": [165.0, -404.5], "yaw": -1.5708, "lent": true },
     "skerry": { "name": "the speedboat", "model": "skerry_speedboat", "paint": "#d8d2c4", "at": [672.0, -222.0], "yaw": 1.5708, "from": 3, "spare": true }
   },
   "goals": [

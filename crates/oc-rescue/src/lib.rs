@@ -14,6 +14,7 @@ pub mod passing;
 pub mod roads;
 pub mod service;
 pub mod shapes;
+pub mod stretcher;
 pub mod trailer;
 pub mod water;
 
@@ -81,5 +82,46 @@ impl Plan {
             far = far.min(p.max(q));
         }
         near < far
+    }
+    /// The shortest way out of another plan, zero if they are apart.
+    pub fn out_of(&self, other: &Plan) -> Vec2 {
+        let between = self.at - other.at;
+        let mut out = Vec2::splat(f32::INFINITY);
+        for side in [self, other].into_iter().flat_map(|p| [right(p.yaw), ahead(p.yaw)]) {
+            let reach = |p: &Plan| p.half.x * side.dot(right(p.yaw)).abs() + p.half.y * side.dot(ahead(p.yaw)).abs();
+            let far = side.dot(between);
+            let deep = reach(self) + reach(other) - far.abs();
+            if deep <= 0.0 {
+                return Vec2::ZERO;
+            }
+            if deep < out.length() {
+                out = side * deep.copysign(far);
+            }
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_way_out_of_a_car_is_the_shortest_one() {
+        let car = Plan { at: Vec2::new(5.0, 3.0), yaw: 0.0, half: Vec2::new(1.0, 2.0) };
+        let at = |x: f32, z: f32, yaw: f32| Plan { at: Vec2::new(x, z), yaw, half: Vec2::new(0.5, 1.0) };
+        for (p, out) in [
+            (at(6.4, 3.0, 0.0), Vec2::new(0.1, 0.0)),
+            (at(3.8, 3.0, 0.0), Vec2::new(-0.3, 0.0)),
+            (at(5.0, 5.9, 0.0), Vec2::new(0.0, 0.1)),
+            (at(6.9, 3.0, std::f32::consts::FRAC_PI_2), Vec2::new(0.1, 0.0)),
+            (at(6.6, 3.0, 0.0), Vec2::ZERO),
+            // Across the corner: it would touch if it were not turned.
+            (at(6.4, 5.9, -std::f32::consts::FRAC_PI_4), Vec2::ZERO),
+        ] {
+            assert!(p.out_of(&car).distance(out) < 1e-3, "{p:?}: {}", p.out_of(&car));
+            let moved = Plan { at: p.at + p.out_of(&car) * 1.01, ..p };
+            assert_eq!(moved.out_of(&car), Vec2::ZERO, "{p:?}");
+        }
     }
 }

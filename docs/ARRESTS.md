@@ -38,7 +38,7 @@ near the player speaks to a passer-by or a driver of its own accord every 4 to 7
 
 | What | Then |
 |---|---|
-| No free back seat, or the car is a wreck or more than 90 m away | another car comes, once; an officer waits beside them. After 90 s without one they walk, up to 250 m: to the officers' own car or to the station, whichever is nearer, and then to the other. The car that was sent for may still pick them up on the way. At the station they stand at the door until the player does not look. Only when neither can be reached they are sent home |
+| No free back seat, or the car is a wreck or more than 90 m away | another car comes, once; an officer waits beside them. After 90 s without one they walk, up to 250 m: to the officers' own car or to the station, whichever is nearer, and then to the other. The car that was sent for may still pick them up on the way. At the station they go in at its door, also while the player looks. Only when neither can be reached they are sent home |
 | They are hurt: less than half their health | they sit down in handcuffs, and an ambulance is called. The medics patch them up on the spot, and they are led to the police car. The officers wait at most 90 s for the medics and 60 s more for them to finish; then an officer looks after them for 5 s instead |
 | They are badly hurt: less than a quarter | the medics take them along on the stretcher, and the case ends there. If the ambulance had to stop more than 90 m away, they are patched up on the spot too |
 | The contact falls | the second officer goes on; without either they run |
@@ -56,5 +56,5 @@ first word. At most three at once.
 ## Looking at it
 
 `scripts/play/police-warning.txt`, `police-fine.txt`, `police-traffic-stop.txt`, `police-mugger.txt`, `police-car-thief.txt`,
-`police-hurt.txt` and `police-badly-hurt.txt` play it with pictures. Their step
+`police-hurt.txt`, `police-badly-hurt.txt` and `police-station-walk.txt` play it with pictures. Their step
 `case` sets the outcome through `oc_police::wants::Rehearsal`; the game itself never does.

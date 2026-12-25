@@ -11,7 +11,7 @@
     "mina": { "name": "Mina", "seed": 7514, "at": [-806.0, 14.0], "yaw": 1.5708, "does": "waits" }
   },
   "cars": {
-    "truck": { "name": "Mina's pickup", "model": "harrow_pickup", "paint": "#4f7a8a", "at": [-815.0, -2.0], "yaw": 1.5708 },
+    "truck": { "name": "Mina's pickup", "model": "harrow_pickup", "paint": "#4f7a8a", "at": [-815.0, -2.0], "yaw": 1.5708, "lent": true },
     "plover": { "name": "the yellow Plover", "model": "plover_plane", "paint": "#e8b84a", "at": [-835.0, 40.0], "yaw": -1.5708 }
   },
   "goals": [

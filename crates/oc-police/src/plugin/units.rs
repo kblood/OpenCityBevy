@@ -189,7 +189,9 @@ pub fn dispatch(
         let at = flat(body.at);
         let long = if spare > 0 || at.distance(here) > NO_HELP { LAIN.0 } else { LAIN.1 };
         let lies = cop.dead_since.is_some_and(|t| now - t > long);
-        let left = !dead && carless && (stars == 0 || unseen(at, FAR));
+        // Whoever has somebody in hand stays until that is over, also without a car.
+        let works = p.engaged(who) || p.contact(who);
+        let left = !dead && carless && !works && (stars == 0 || unseen(at, FAR));
         if seated.is_none() && (lies || left) && unseen(at, 60.0) || gone.contains(&who) {
             spare = spare.saturating_sub(usize::from(dead));
             commands.entity(who).try_despawn();
@@ -446,8 +448,20 @@ fn pulled_over(
     (free && (1..).map(|n| n as f32 * 1.8).take_while(|d| *d < beside).all(|d| open(&d))).then_some(last)
 }
 
-/// How far the way ahead is free, along the path the car is about to take.
-fn room(p: &Police, solids: &Solids, me: Entity, body: &Body, unit: &Unit, ram: Option<Entity>) -> f32 {
+/// Whether somebody comes towards this car in the other lane, too near to go round something there.
+fn towards(p: &Police, me: Entity, unit: &Unit) -> bool {
+    let go = &unit.go;
+    p.cars.iter().filter(|c| c.who != me && !c.empty && c.keeper != Keeper::Nobody).any(|c| {
+        let reach = drive::PASS_LENGTH + c.velocity.length() * PASSES;
+        (0..).map(|n| n as f32 * 3.0).take_while(|d| *d < reach.min(go.left())).any(|d| {
+            let (on, yaw) = go.path.sample(go.s + d);
+            crate::ahead(c.plan.yaw).dot(crate::ahead(yaw)) < -0.5 && c.plan.holds(on - right(yaw) * drive::PASS, 1.1)
+        })
+    })
+}
+
+/// How far the way ahead is free, along the path the car is about to take, and which car stands or drives there.
+fn room<'a>(p: &'a Police, solids: &Solids, me: Entity, body: &Body, unit: &Unit, ram: Option<Entity>) -> (f32, Option<&'a CarSeen>) {
     let (at, half) = (flat(body.at), body.half.z);
     let nose = crate::ahead(body.yaw);
     let reach = (8.0 + unit.speed.abs() * 2.2).min(45.0);
@@ -457,19 +471,17 @@ fn room(p: &Police, solids: &Solids, me: Entity, body: &Body, unit: &Unit, ram: 
     let mut d = half + 0.6;
     while d < reach + half {
         let (on, yaw) = unit.go.path.sample((unit.go.s + d).min(unit.go.path.length()));
-        let q = (at + nose * d).lerp(on + right(yaw) * (unit.go.side + unit.go.pull(unit.go.s + d)), (d / 9.0).min(1.0));
+        let q = (at + nose * d).lerp(on + right(yaw) * (unit.go.side + unit.go.pull(unit.go.s + d)), (d / drive::OUT).min(1.0));
         // Whoever drives on ahead of us leaves room.
-        for c in &cars {
-            if c.plan.holds(q, 1.1) {
-                return d - half + c.velocity.dot(nose).max(0.0) * 0.9;
-            }
+        if let Some(c) = cars.iter().find(|c| c.plan.holds(q, 1.1)) {
+            return (d - half + c.velocity.dot(nose).max(0.0) * 0.9, Some(c));
         }
         if folk.iter().any(|f| flat(f.at).distance(q) < 1.5) || solids.slide(q, 0.9, body.at.y + 0.4, body.at.y + 1.4).1.is_some() {
-            return d - half;
+            return (d - half, None);
         }
         d += 1.8;
     }
-    reach
+    (reach, None)
 }
 
 /// How far a car on its round may go before a line at the lights: where it is red, and where there is no room in the junction.
@@ -498,17 +510,19 @@ fn line(p: &Police, lines: &[StopLine], me: Entity, body: &Body, unit: &mut Unit
     (shut && stops && unit.held < HELD).then_some(far + 2.0)
 }
 
-/// How long a car on its round waits behind what stands before it: a car with a driver that goes the same way is a queue.
-fn before(p: &Police, me: Entity, body: &Body) -> f32 {
+/// How long a car on its round waits behind what stands before it: a car with a driver that goes the same way is a queue, and in a
+/// junction also the one in its way, `stops`, that turns or crosses. To go round that one would lead into those who come from the
+/// other side.
+fn before(p: &Police, me: Entity, body: &Body, stops: Option<&CarSeen>) -> f32 {
     let (at, nose) = (flat(body.at), crate::ahead(body.yaw));
     let ahead = |c: &&CarSeen| {
         let to = c.plan.at - at;
         c.who != me && (2.0..14.0).contains(&to.dot(nose)) && to.perp_dot(nose).abs() < 1.8
     };
     let first = p.cars.iter().filter(ahead).min_by(|a, b| a.plan.at.distance_squared(at).total_cmp(&b.plan.at.distance_squared(at)));
-    match first {
+    match stops.or(first) {
         Some(c) if c.empty => LEFT,
-        Some(c) if c.keeper == Keeper::Nobody || crate::ahead(c.plan.yaw).dot(nose) < 0.5 => 0.0,
+        Some(c) if c.keeper == Keeper::Nobody || crate::ahead(c.plan.yaw).dot(nose) < if stops.is_some() { -0.5 } else { 0.5 } => 0.0,
         Some(c) if c.keeper == Keeper::Player => QUEUES.0,
         Some(_) => QUEUES.1,
         None => 0.0,
@@ -799,7 +813,12 @@ pub fn plan(
         vehicle.siren |= signals;
         // Behind a driver who has stopped they warn the others.
         let behind = unit.duty == Duty::Stop && !signals || held && deed == Some(Deed::Driving);
-        vehicle.blinker = if behind { 2 } else { 0 };
+        // Going round something it shows the others on which side, from when it backs off for that.
+        vehicle.blinker = match unit.go.side {
+            _ if behind => 2,
+            side if side == 0.0 || !drives => 0,
+            side => side.signum() as i8,
+        };
         vehicle.lights = dark;
         // Whoever waits at the side does not stop the traffic.
         if vehicle.siren && !(waits && parked) && now >= unit.noise_at {
@@ -820,17 +839,19 @@ pub fn plan(
             places.retain(|q| q.0 != car);
             places.extend(unit.park.map(|q| (car, q.car)));
         }
+        let lost = leaves.is_none() && unit.go.behind(at, body.yaw);
         let (pace, short) = match &goal {
             _ if leaves.is_some() => (junction::PACE, unit.park.map_or(1.0, |q| unit.go.path.length() - q.s)),
             Some(e) => {
-                let moved = unit.goal.distance(e.at) > 6.0 || unit.go.left() < 3.0 || unit.go.path.length() == 0.0;
+                let moved = unit.goal.distance(e.at) > 6.0 || unit.go.left() < 3.0 || unit.go.path.length() == 0.0 || lost;
                 let outside = p.fronts.iter().all(|(c, r)| c.distance(at) > *r);
                 let stays = waits && parked && outside && at.distance(e.at) < WAIT_NEAR || collects;
                 let passed = e.known && e.drives && e.speed > 3.0 && at.distance(e.at) < REAL_WITHIN && unit.go.passed(at, body.yaw, e.at);
                 let again = if passed { REPLAN_PASSED } else { REPLAN };
                 if moved && !stays && now - unit.planned_at > again && !unit.go.backing() {
                     (unit.goal, unit.planned_at) = (e.at, now + (unit.number % 5) as f64 * 0.05);
-                    let onward = now < unit.onward;
+                    // In its own lane, not in the one it backed off in.
+                    let onward = now < unit.onward || lost;
                     let way = if onward { p.roads.way_onward(at, body.yaw, e.at) } else { p.roads.way(at, body.yaw, e.at) };
                     if let Some(way) = way {
                         unit.go.set(way);
@@ -869,7 +890,7 @@ pub fn plan(
             }
             None => {
                 (unit.park, unit.go.kerb, unit.earlier) = (None, None, 0.0);
-                if unit.go.left() < 20.0 && now - unit.planned_at > REPLAN {
+                if (unit.go.left() < 20.0 || lost) && now - unit.planned_at > REPLAN {
                     unit.planned_at = now;
                     let mut dice = p.dice;
                     if let Some(way) = p.roads.wander(at, body.yaw, 260.0, |n| dice.roll() as usize % n) {
@@ -898,7 +919,7 @@ pub fn plan(
         } else if let Some(order) = turn_round(p, &town.solids, car, body, unit, now, dt) {
             order
         } else {
-            let mut free = room(p, &town.solids, car, body, unit, ram);
+            let (mut free, first) = room(p, &town.solids, car, body, unit, ram);
             // On its round it drives like everybody else.
             unit.go.patience = 0.0;
             if round {
@@ -908,16 +929,17 @@ pub fn plan(
                 } else if left {
                     LEFT
                 } else {
-                    before(p, car, body)
+                    before(p, car, body, first.filter(|_| unit.stand.inside(&p.roads, &me)))
                 };
                 free = free.min(line.unwrap_or(free));
                 if left && unit.go.side == 0.0 {
                     free -= TO_PASS;
                 }
             }
-            // Behind a queue with others beside it there is nothing to back out for, not even with a siren.
-            let call = matches!(unit.duty, Duty::Case(_) | Duty::Fetch(_)) && leaves.is_none();
-            unit.go.in_line = call && unit.speed.abs() < 0.6 && free < 4.0 && before(p, car, body) > 0.0 && {
+            // Behind a queue with others beside it there is nothing to back out for, not even with a siren. In a junction it is in
+            // everybody's way, so there it does not wait.
+            let call = matches!(unit.duty, Duty::Case(_) | Duty::Fetch(_)) && leaves.is_none() && !unit.stand.inside(&p.roads, &me);
+            unit.go.in_line = call && unit.speed.abs() < 0.6 && free < 4.0 && before(p, car, body, None) > 0.0 && {
                 let (low, high) = (body.at.y + 0.4, body.at.y + 1.4);
                 let stands = |q: Vec2| p.cars.iter().any(|c| c.who != car && c.plan.holds(q, 1.1));
                 !unit.go.may_pass(|q| stands(q) || town.solids.slide(q, 0.9, low, high).1.is_some())
@@ -933,10 +955,15 @@ pub fn plan(
             order
         };
         let (low, high) = (body.at.y + 0.4, body.at.y + 1.4);
-        unit.go.choose_side(|q| {
+        let taken = |q: Vec2| {
             p.cars.iter().any(|c| c.who != car && c.velocity.length() < 1.0 && c.plan.holds(q, 1.1))
                 || town.solids.slide(q, 0.9, low, high).1.is_some()
-        });
+        };
+        // Without a siren nobody makes way for it, so it does not go round into those who come towards it.
+        if (unit.go.choose_side(at, body.yaw, taken) || lost) && !vehicle.siren && unit.go.side < 0.0 && towards(p, car, unit) {
+            unit.go.side = 0.0;
+        }
+        unit.go.come_back(|q| taken(q) || p.folk.iter().any(|f| f.car.is_none() && !f.dead && flat(f.at).distance(q) < 1.5));
         if unit.go.backing() && blocked(p, &town.solids, car, body, -1.0) {
             unit.order.speed = 0.0;
         }

@@ -12,7 +12,7 @@
     "sorrel": { "name": "Mr Sorrel", "seed": 7754, "at": [-217.5, -549.0], "yaw": 3.1416, "does": "waits", "from": 2 }
   },
   "cars": {
-    "pip": { "name": "the ward's little car", "model": "bobbin_city", "paint": "#dfe8e6", "at": [30.0, 10.9], "yaw": 1.5708 }
+    "pip": { "name": "the ward's little car", "model": "bobbin_city", "paint": "#dfe8e6", "at": [30.0, 10.9], "yaw": 1.5708, "lent": true }
   },
   "goals": [
     { "goal": "talk", "with": ["ingrith"], "text": "Talk to Ingrith.",

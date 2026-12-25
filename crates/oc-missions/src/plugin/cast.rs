@@ -98,9 +98,13 @@ pub struct Troupe {
     giving_way: Vec<Parked>,
     waiting: Vec<(f64, MakeCar)>,
     with_them: Vec<MakePerson>,
+    /// Cars of the story by name that went to core, mostly with the player in them. A second try looks for them.
+    old: Vec<(String, Entity)>,
 }
 struct Parked {
     car: Entity,
+    /// Whose it is until it is ours.
+    from: &'static str,
     since: f64,
     /// We have asked core for it.
     asked: bool,
@@ -147,7 +151,7 @@ impl Troupe {
     /// Makes room for a new car at the kerb, and says where it is. What is in the way there goes in [`Troupe::make_way`].
     pub fn make_room(&mut self, map: &Map, p: Vec2, yaw: f32, st: &mut Stage) -> Vec2 {
         let (place, gone) = st.room(map, p, yaw);
-        self.giving_way.extend(gone.into_iter().map(|car| Parked { car, since: st.now(), asked: false }));
+        self.giving_way.extend(gone.into_iter().map(|car| Parked { car, from: PARKED, since: st.now(), asked: false }));
         place
     }
 
@@ -157,7 +161,7 @@ impl Troupe {
         if place == p && !gone.iter().any(|car| st.sees_car(*car)) {
             for car in gone {
                 st.release.write(Release { entity: car, to: MISSIONS });
-                self.giving_way.push(Parked { car, since: st.now(), asked: true });
+                self.giving_way.push(Parked { car, from: PARKED, since: st.now(), asked: true });
             }
         }
     }
@@ -173,7 +177,7 @@ impl Troupe {
                 return false;
             }
             // Somebody has got into it.
-            if owner != PARKED || st.vehicles.get(p.car).is_ok_and(|v| v.seats.iter().any(Option::is_some)) {
+            if owner != p.from || st.somebody_in(p.car) {
                 return false;
             }
             if !p.asked && (now - p.since > LOOKS_AWAY || !st.sees_car(p.car)) {
@@ -202,6 +206,58 @@ impl Troupe {
         if self.waiting.is_empty() {
             st.make_person.write_batch(self.with_them.drain(..).filter(|m| coming(m.entity)));
         }
+    }
+
+    /// The mission begins from the start: whatever core has of an earlier one is no longer ours to look for.
+    pub fn forget_old(&mut self) {
+        self.old.clear();
+    }
+    /// Before a second try takes the rest away: a car of the story stays that the player has put something into.
+    pub fn spare_laden(&mut self, st: &mut Stage) {
+        self.list.retain(|e| {
+            let laden = e.job == Job::Story && e.car && e.borrowed.is_none() && e.lent.is_none() && st.laden.0.contains(&e.entity);
+            if laden {
+                st.release.write(Release { entity: e.entity, to: CORE });
+                self.old.push((e.id.clone(), e.entity));
+            }
+            !laden
+        });
+    }
+    /// A second try needs this car again. The old one is used once more, as good as new, when the player `sat` in it or has put
+    /// something into it. Otherwise it makes room for the new one, unless it is the player's own by now or somebody sits in it.
+    pub fn old_car(&mut self, new: &NewCar, sat: Option<Entity>, st: &mut Stage) -> Option<Entity> {
+        let (mut same, others): (Vec<_>, Vec<_>) = std::mem::take(&mut self.old).into_iter().partition(|o| o.0 == new.id);
+        self.old = others;
+        same.retain(|&(_, car)| {
+            let owner = st.bodies.get(car).ok().and_then(|b| b.5).map(|o| o.0);
+            matches!(owner, Some(CORE | MISSIONS)) && st.vehicles.get(car).is_ok_and(|v| v.keeper != Keeper::Player)
+        });
+        let craft = sea::is_boat(new.model) || sea::is_aircraft(new.model);
+        let laden = |car: Entity| st.laden.0.contains(&car);
+        let drives = |car: Entity| st.shape(car) > 0.0;
+        let used = same.iter().map(|o| o.1).filter(|car| drives(*car) && (sat == Some(*car) || laden(*car)));
+        let used = used.max_by_key(|car| sat == Some(*car));
+        for (id, car) in same.into_iter().filter(|o| Some(o.1) != used) {
+            // An empty boat of nobody's is found again by itself, see [`Stage::free_craft`].
+            let found = craft && st.vehicles.get(car).is_ok_and(|v| v.keeper != Keeper::Story);
+            if found || st.laden.0.contains(&car) || st.somebody_in(car) {
+                self.old.push((id, car));
+            } else {
+                st.release.write(Release { entity: car, to: MISSIONS });
+                self.giving_way.push(Parked { car, from: CORE, since: st.now(), asked: true });
+            }
+        }
+        let car = used?;
+        st.release.write(Release { entity: car, to: MISSIONS });
+        let at = st.ground(new.at);
+        st.teleport.write(Teleport { who: car, at, yaw: new.yaw });
+        if let Ok(mut v) = st.vehicles.get_mut(car) {
+            (v.shape, v.keeper) = (1.0, new.keeper);
+        }
+        let mut extra = Extra::new(car, Job::Story, new.id, true, new.yaw, st.now());
+        (extra.there, extra.boat) = (true, sea::is_boat(new.model));
+        self.list.push(extra);
+        Some(car)
     }
 
     pub fn car(&mut self, job: Job, new: NewCar, st: &mut Stage) -> Entity {
@@ -301,6 +357,9 @@ impl Troupe {
                 e.go_back(st);
             } else if e.car && me.is_some() && st.vehicles.get(e.entity).is_ok_and(|v| v.seats.contains(&me)) {
                 st.release.write(Release { entity: e.entity, to: CORE });
+                if e.job == Job::Story {
+                    self.old.push((e.id.clone(), e.entity));
+                }
             } else {
                 st.commands.entity(e.entity).try_despawn();
             }
@@ -359,11 +418,17 @@ impl Troupe {
                         }
                     }
                     // A garage, a tow truck or anybody else has it now.
-                    _ => return false,
+                    _ => {
+                        if owner == CORE && e.car && e.job == Job::Story {
+                            self.old.push((e.id.clone(), e.entity));
+                        }
+                        return false;
+                    }
                 }
-            } else if e.taken.is_some_and(|since| now - since >= 1.5) {
+            } else {
                 // Ours again. The next time the player comes to its door counts anew.
-                e.taken = None;
+                e.gripped = None;
+                e.taken = e.taken.filter(|since| now - since < 1.5);
             }
             if e.leaving.is_none() {
                 if now - e.since > 0.3
@@ -389,6 +454,9 @@ impl Troupe {
                 let guest = st.vehicles.get(e.entity).is_ok_and(|v| v.seats.iter().flatten().any(|p| !ours.contains(p)));
                 if guest {
                     st.release.write(Release { entity: e.entity, to: CORE });
+                    if e.job == Job::Story {
+                        self.old.push((e.id.clone(), e.entity));
+                    }
                     return false;
                 }
             }

@@ -234,6 +234,12 @@ fn nobody_has_to_outrun_the_helicopter_after_the_regatta() {
     }
 }
 
+/// After every choice that matters to this mission, and after none.
+fn with_and_without(m: &Mission) -> [Run; 2] {
+    let chosen = m.goals.iter().flat_map(|g| g.conditions()).filter(|c| !c.starts_with('!') && *c != SEEN).map(String::from).collect();
+    [chosen, Vec::new()].map(|tags| Run::new(Arc::new(m.clone()), &made_up(m), tags).expect("all places"))
+}
+
 /// Whether somebody has a part from this goal on, whatever was chosen before it.
 fn has_part(runs: &mut [Run], id: &str, goal: usize) -> bool {
     runs.iter_mut().any(|run| {
@@ -248,10 +254,7 @@ fn whoever_speaks_or_is_armed_has_a_part() {
     let words = |name: &str| name.to_lowercase().split(' ').map(String::from).collect::<Vec<_>>();
     let mut wrong = Vec::new();
     for (id, m) in missions() {
-        let chosen: Vec<String> =
-            m.goals.iter().flat_map(|g| g.conditions()).filter(|c| !c.starts_with('!') && *c != SEEN).map(String::from).collect();
-        let map = made_up(&m);
-        let mut runs = [chosen, Vec::new()].map(|tags| Run::new(Arc::new(m.clone()), &map, tags).expect("all places"));
+        let mut runs = with_and_without(&m);
         for (who, p) in &m.people {
             if !has_part(&mut runs, who, p.from) {
                 wrong.push(format!("{id}: {who} ({:?}, armed with {:?}) comes for nothing", p.does, p.weapon));
@@ -278,6 +281,70 @@ fn whoever_speaks_or_is_armed_has_a_part() {
             }
         }
     }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
+/// A car that no goal and nobody asks for goes as soon as it has come. Tess's own was gone when she wanted to be driven home, and
+/// the player had to steal one.
+#[test]
+fn every_car_that_comes_stays_until_it_is_wanted() {
+    let mut wrong = Vec::new();
+    for (id, m) in missions() {
+        let mut runs = with_and_without(&m);
+        for (car, c) in &m.cars {
+            runs.iter_mut().for_each(|run| run.goal = c.from);
+            if !runs.iter().any(|run| run.needs_car(car)) {
+                wrong.push(format!("{id}: {} comes for nothing", c.name));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+    // Nobody names these: they are there for a drive with a friend.
+    let drives =
+        [("paid-in-full", "hatch", "Drive Tess"), ("customer-survey", "wagon", "Drive Lem"), ("ground-school", "linden", "Drive Birdie")];
+    for (id, car, text) in drives {
+        let m = missions().remove(id).expect("the mission");
+        let mut run = Run::new(Arc::new(m.clone()), &made_up(&m), Vec::new()).expect("all places");
+        run.goal = m.goals.iter().position(|g| g.text.starts_with(text)).expect("the drive");
+        assert!(run.needs_car(car), "{id}: {car} is gone before the drive");
+    }
+}
+
+/// Whose word it is for each car: at a lent one the prompt says GET IN, at every other one STEAL. A new car has to be put into one of
+/// the lists. Boats and aircraft are not asked: their prompts say BOARD and FLY.
+#[test]
+fn every_car_is_known_to_be_lent_or_stolen() {
+    // Somebody says so, or the goal names the friend whose car it is.
+    let lent = "completion-day/linden customer-survey/wagon dead-air/linden exhibit-b/halden if-it-rattles/truck keys/suv \
+        left-luggage/bobbin lesson-one/hatch light-fingers/bobbin night-round/pip one-look-at-the-sea/sedan paid-in-full/hatch \
+        partly-true/linden penmanship/roadster return-to-sender/moped second-chair/hatch the-last-loaf/van the-way-home/skarv \
+        three-tiers/pip";
+    let stolen = "a-light-and-somebody/van cleaning-rota/van contempt-of-kerb/coupe flight-plan/wages getaway-arithmetic/coupe \
+        glass-invoice/vireo heavy-goods/truck night-manifest/tolvan penmanship/hatch proof/van quay-credit-job/skarv \
+        quay-credit-job/truck quay-credit-job/van quiet-exit/linden reserve-duty/truck second-hand-brass/van the-ledger/left \
+        the-ledger/right the-ledger/truck time-served/patrol";
+    // The words leave it open. They say STEAL until somebody decides.
+    let open = "bread-and-water/van dead-weight/linden dead-weight/van final-notice/mote fine-print/linden getaway-arithmetic/hatch \
+        ground-school/linden house-contents/skarv house-contents/van last-address/halden low-season/truck quay-credit-job/hatch \
+        reserve-duty/van soft-landing/van stewardship/dray the-ledger/linden the-milk-round-record/float time-served/halden";
+    let known: Vec<(&str, bool)> =
+        [(lent, true), (stolen, false), (open, false)].iter().flat_map(|(l, is)| l.split_whitespace().map(|c| (c, *is))).collect();
+    let mut wrong = Vec::new();
+    let mut seen = BTreeSet::new();
+    for (id, m) in missions() {
+        let driven = |car: &String| m.people.values().any(|p| p.drives.as_ref() == Some(car));
+        for (car, c) in m.cars.iter().filter(|(car, c)| !sea::is_boat(&c.model) && !sea::is_aircraft(&c.model) && !driven(car)) {
+            let name = format!("{id}/{car}");
+            match known.iter().filter(|k| k.0 == name).collect::<Vec<_>>()[..] {
+                [(_, is)] if *is == c.lent => {}
+                [_] => wrong.push(format!("{name}: the file says lent {}, the list does not", c.lent)),
+                [] => wrong.push(format!("{name}: is {} lent to the player?", c.name)),
+                _ => wrong.push(format!("{name} is listed twice")),
+            }
+            seen.insert(name);
+        }
+    }
+    wrong.extend(known.iter().filter(|k| !seen.contains(k.0)).map(|k| format!("{}: there is no such car", k.0)));
     assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
 }
 
@@ -479,6 +546,37 @@ fn every_goal_can_be_lost_and_tried_again() {
     }
 }
 
+/// Whoever came in a car of the mission has it again after a retry, also when no goal speaks of it any more: a chase or a goal
+/// with a time limit cannot be won on foot.
+#[test]
+fn the_car_the_player_came_in_is_there_again_after_a_retry() {
+    let mut driven = BTreeSet::new();
+    for (id, mission) in missions() {
+        for way in WAYS {
+            let mut world = World::new(&mission, way);
+            world.play_to(0);
+            while world.run.state == State::Playing {
+                let n = world.run.goal;
+                if let Some(car) = world.run.check.driving.clone().filter(|_| !matches!(mission.goals[n].what, What::Enter { .. })) {
+                    world.s.arrested = true;
+                    assert_eq!(world.failed(1.0).as_deref(), Some(ARRESTED), "{id}, goal {}", n + 1);
+                    world.run.rewind();
+                    assert!(world.run.needs_car(&car), "{id}: goal {} is tried again without {car}", n + 1);
+                    world.s.arrested = false;
+                    let events = world.run.retry(&world.s.clone());
+                    world.hear(&events);
+                    driven.insert((id.clone(), n));
+                }
+                world.play_to(n + 1);
+            }
+            assert_eq!(world.run.state, State::Won, "{id}");
+        }
+    }
+    for (id, n) in [("keys", 3), ("getaway-arithmetic", 9), ("getaway-arithmetic", 10), ("left-luggage", 4)] {
+        assert!(driven.contains(&(id.to_string(), n)), "{id}: nobody drives to goal {}", n + 1);
+    }
+}
+
 /// Whoever attacks a friend takes their time, but the time alone never saves the friend: somebody has to deal with all of them.
 #[test]
 fn nobody_keeps_a_friend_from_harm_by_waiting() {
@@ -649,6 +747,35 @@ fn nobody_must_fight_a_gun_with_bare_hands() {
             assert!(given || !gun, "{id}: goal {} needs a weapon", at + 1);
         }
     }
+}
+
+/// The police take every weapon, also what an earlier goal handed out for this fight: that comes again. A quiet exit stays as it is.
+#[test]
+fn what_was_handed_out_for_a_fight_comes_again_after_an_arrest() {
+    let mut again = BTreeSet::new();
+    for (id, mission) in missions() {
+        for way in WAYS {
+            let mut world = World::new(&mission, way);
+            world.play_to(0);
+            while world.run.state == State::Playing {
+                let n = world.run.goal;
+                let goal = &mission.goals[n];
+                let more = world.run.handed_out();
+                if let What::Eliminate { who: against } | What::Protect { against, .. } = &goal.what {
+                    let gun = |weapon: &str| !["bat", "knife"].contains(&weapon);
+                    let guns = against.iter().any(|w| mission.people[w].weapon.as_deref().is_some_and(gun));
+                    let has_gun = goal.gives.iter().chain(&more).any(|(weapon, rounds)| gun(weapon) && *rounds > 0);
+                    assert!(has_gun || !guns, "{id}: bare hands in goal {}", n + 1);
+                }
+                if !more.is_empty() {
+                    again.insert((id.clone(), n + 1));
+                }
+                world.play_to(n + 1);
+            }
+        }
+    }
+    let known = [("dead-air", 5), ("dead-air", 6), ("quay-credit-job", 7), ("standing-guard", 3)];
+    assert_eq!(again, known.map(|(id, n)| (id.to_string(), n)).into());
 }
 
 /// They have stopped at the end, and the player is still a queue behind: that is late, not lost.

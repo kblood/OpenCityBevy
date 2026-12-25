@@ -17,7 +17,7 @@
     "birdie": { "name": "Birdie", "seed": 4403, "at": [-323.0, 308.4], "yaw": 1.5708, "does": "waits" }
   },
   "cars": {
-    "linden": { "name": "a borrowed Linden", "model": "linden_saloon", "paint": "#8a9a5b", "at": [-334.0, 311.2], "yaw": -1.5708 },
+    "linden": { "name": "a borrowed Linden", "model": "linden_saloon", "paint": "#8a9a5b", "at": [-334.0, 311.2], "yaw": -1.5708, "spare": true },
     "plover": { "name": "the yellow Plover", "model": "plover_plane", "paint": "#e8b84a", "at": [-835.0, 40.0], "yaw": -1.5708 }
   },
   "goals": [
