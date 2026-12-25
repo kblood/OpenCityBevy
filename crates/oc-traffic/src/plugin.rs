@@ -576,6 +576,14 @@ fn think(
         }
     }
     t.street.step(dt, &t.things, &t.walkers);
+    for line in std::mem::take(&mut t.street.notes) {
+        info!("{now:.1} {line}");
+    }
+    if (now * 2.0).floor() != ((now - f64::from(dt)) * 2.0).floor() {
+        for line in t.street.note_strangers() {
+            info!("{now:.1} {line}");
+        }
+    }
     if (40.0..175.0).contains(&now) && (now * 2.0).floor() != ((now - f64::from(dt)) * 2.0).floor() {
         for line in t.street.look(glam::vec2(302.0, 251.0), 38.0) {
             info!("{now:.1} {line}");

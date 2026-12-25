@@ -357,6 +357,8 @@ pub struct Street {
     pub cars: Vec<Car>,
     pub events: Vec<Event>,
     /// What there is to say about cars that stand for long, and which thing is before them, until somebody takes it.
+    /// Only for a look.
+    pub notes: Vec<String>,
     pub jams: Vec<(String, Option<u64>)>,
     things: Vec<Thing>,
     /// How long each thing has stood, and where.
@@ -396,6 +398,7 @@ impl Street {
             lights,
             cars: vec![],
             events: vec![],
+            notes: vec![],
             jams: vec![],
             things: vec![],
             still: HashMap::new(),
@@ -1004,11 +1007,93 @@ impl Street {
             return false;
         }
         let ways = self.passage(&self.cars[i]).0;
+        self.note_left(i);
         let c = &mut self.cars[i];
         c.go = true;
         c.gate = Some(lane);
         c.held.extend(ways.into_iter().map(|edge| Held { edge, left_at: None }));
         true
+    }
+
+    /// Only for a look: a car that turns left gets its grant. Who comes the other way, may go by the light, and does not?
+    fn note_left(&mut self, i: usize) {
+        let c = &self.cars[i];
+        if self.next_turn(c) != Turn::Left {
+            return;
+        }
+        let e = &self.graph.edges[c.edge];
+        let cluster = self.graph.junctions[e.junction].cluster;
+        let mine = self.passage(c).0;
+        let mut notes = vec![];
+        for (k, o) in self.cars.iter().enumerate() {
+            let f = &self.graph.edges[o.edge];
+            let against = !f.way && self.graph.junctions[f.junction].cluster == cluster && f.approach.index() == e.approach.index() ^ 1;
+            if !against || o.go || self.to_line(o) > 25.0 || self.next_turn(o) == Turn::Left || !self.open(o.edge, self.next_turn(o)) {
+                continue;
+            }
+            let theirs = self.passage(o).0;
+            if !theirs.iter().any(|&h| self.graph.edges[h].zones.iter().any(|z| mine.contains(&z.with))) {
+                continue;
+            }
+            notes.push(format!(
+                "LEFT {} at {:.1} v {:.1} line {:.1} waited {:.1} gets its grant before {} at {:.1} v {:.1} line {:.1} waited {:.1} still {:.0}: {:?} {}",
+                c.id, c.at, c.speed, self.to_line(c), c.waited, o.id, o.at, o.speed, self.to_line(o), o.waited, o.still, self.hold(k),
+                self.stranger_who(o, &theirs)
+            ));
+        }
+        if notes.is_empty() {
+            notes.push(format!("LEFT {} at {:.1} gets its grant before nobody", c.id, c.at));
+        }
+        self.notes.extend(notes);
+    }
+    /// Only for a look: the same as `stranger_comes`, in words.
+    fn stranger_who(&self, c: &Car, ways: &[usize]) -> String {
+        let waits = |t: &Thing| t.siren && !t.empty && self.stood(t) < SIREN_STANDS;
+        for t in self.things.iter().filter(|t| !t.person() && t.on_road && (t.velocity.length() > 2.0 || waits(t))) {
+            let to = t.at - c.at;
+            let way = if t.velocity.length() > 2.0 { t.velocity.normalize() } else { t.forward };
+            if way.dot(c.forward) > 0.7 && to.dot(right_of(c.forward)).abs() < 2.5 {
+                continue;
+            }
+            let tell = |why: &str| {
+                format!(
+                    "[{why}: {:?} {} at {:.1} v {:.1} siren {} stood {:.1} facing {:.2} far {:.0}]",
+                    t.kind,
+                    t.id as u32,
+                    t.at,
+                    t.velocity.length(),
+                    t.siren,
+                    self.stood(t),
+                    way.dot(c.forward),
+                    to.length()
+                )
+            };
+            if t.siren && to.length() < 45.0 && way.dot(to) < 0.0 {
+                return tell("siren comes");
+            }
+            let crosses = (0..=5).any(|k| {
+                let p = t.at + t.velocity * (k as f32 * 0.5);
+                let wide = 1.0 + t.half.x + 0.3;
+                ways.iter().map(|&w| &self.graph.edges[w].path).any(|w| !w.beyond(p, wide) && w.project(p).1.abs() < wide)
+            });
+            if crosses {
+                return tell("is on its way");
+            }
+        }
+        String::new()
+    }
+    /// Only for a look: who stands first at a green light for a stranger, and for whom.
+    pub fn note_strangers(&self) -> Vec<String> {
+        let mut out = vec![];
+        for (i, c) in self.cars.iter().enumerate() {
+            if self.graph.edges[c.edge].way || c.go || c.speed > 0.3 || self.to_line(c) > 2.0 || self.lamp(c.edge) != Some(Lamp::Green) {
+                continue;
+            }
+            if self.hold(i) == Some(Hold::Stranger) {
+                out.push(format!("FOR {} at {:.1} waited {:.1} {}", c.id, c.at, c.waited, self.stranger_who(c, &self.passage(c).0)));
+            }
+        }
+        out
     }
 
     fn may_go(&self, i: usize) -> bool {
