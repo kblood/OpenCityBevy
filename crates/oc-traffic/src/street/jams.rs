@@ -104,7 +104,7 @@ impl Street {
         let ring = self.ring(i);
         let of = |&k: &usize| {
             let room = self.could_back(k);
-            (room >= LEAST && !self.graph.edges[self.cars[k].edge].way, room, k)
+            (false, room, k)
         };
         let best = ring.iter().map(of).max_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)));
         best.is_some_and(|b| b.2 == i) && self.lets_go(i)
