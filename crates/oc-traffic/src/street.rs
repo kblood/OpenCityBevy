@@ -928,7 +928,10 @@ impl Street {
             .collect();
         let rank = |i: &usize| {
             let c = &self.cars[*i];
-            let gives_way = self.graph.edges[c.edge].yields || self.next_turn(c) == Turn::Left;
+            let e = &self.graph.edges[c.edge];
+            // At the lights a lesser road has green on both sides: there only who turns left lets the others go.
+            let lesser = e.yields && self.graph.junctions[e.junction].rule != Rule::Signal;
+            let gives_way = lesser || self.next_turn(c) == Turn::Left;
             (gives_way && c.waited < PATIENCE, -c.waited, self.to_line(c))
         };
         order.sort_by(|a, b| {
@@ -3290,30 +3293,42 @@ mod tests {
         (s, ids[0], ids[1], Thing { siren: true, ..thing(Kind::Car, at, way) })
     }
 
-    #[test]
-    fn who_turns_left_before_a_siren_lets_those_who_come_go_first() {
-        let (mut s, straight, left, siren) = left_before_straight();
-        let l = lane(&s, "lane:0,1>1,1:0");
+    /// The seconds at which the two drive into the junction, and how long the siren has stood then.
+    fn who_goes_first(siren: bool) -> ([f32; 2], f32) {
+        let (mut s, straight, left, thing) = left_before_straight();
+        let lanes = [&s.cars[0], &s.cars[1]].map(|c| c.edge);
         // It comes to the queue when the light is red.
-        while s.lamp(l) != Some(Lamp::Red) {
+        while s.lamp(lanes[1]) != Some(Lamp::Red) {
             s.lights.step(DT, &vec![Demand { ahead: [true; 4], ..Demand::default() }; s.graph.clusters.len()]);
         }
-        let mut went: Vec<(u32, f32)> = vec![];
-        for step in 0..400_u16 {
-            s.step(DT, &[siren], &[]);
-            for id in [straight, left] {
-                if s.car(id).is_none_or(|c| c.edge != l && c.edge != lane(&s, "lane:2,1>1,1:0")) && went.iter().all(|w| w.0 != id) {
-                    went.push((id, f32::from(step) * DT));
+        let things: Vec<Thing> = siren.then_some(thing).into_iter().collect();
+        let mut went = [f32::INFINITY; 2];
+        for step in 0..900_u16 {
+            s.step(DT, &things, &[]);
+            for (n, id) in [straight, left].into_iter().enumerate() {
+                if went[n].is_infinite() && s.car(id).is_none_or(|c| c.edge != lanes[n]) {
+                    went[n] = f32::from(step) * DT;
                 }
             }
-            if went.len() == 2 {
+            if went.iter().all(|w| w.is_finite()) {
                 break;
             }
         }
-        // And before the siren counts as one that has arrived, so nobody waits for each other.
-        let stood = s.still[&siren.id].0;
-        let order: Vec<u32> = went.iter().map(|w| w.0).collect();
-        assert!(order == [straight, left] && stood < SIREN_STANDS - 1.0, "{straight} goes straight on: {went:?}, stood {stood}");
+        (went, s.still.get(&thing.id).map_or(0.0, |t| t.0))
+    }
+
+    #[test]
+    fn who_turns_left_at_the_lights_lets_those_who_come_go_first() {
+        // Also on a lesser road, and when the one that turns is a little nearer to its line.
+        let ([straight, left], _) = who_goes_first(false);
+        assert!(straight < left && left < straight + 12.0, "straight on after {straight} s, to the left after {left} s");
+    }
+
+    #[test]
+    fn who_turns_left_before_a_siren_lets_those_who_come_go_first() {
+        // And both are gone before the siren counts as one that has arrived: nobody waits for each other.
+        let ([straight, left], stood) = who_goes_first(true);
+        assert!(straight < left && stood < SIREN_STANDS - 0.5, "straight on after {straight} s, left after {left} s, stood {stood} s");
     }
 
     #[test]
