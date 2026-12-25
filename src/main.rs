@@ -115,6 +115,9 @@ fn main() -> ExitCode {
         if let Some(moving) = moving::MovingPlugin::asked(value("--moving-shapes").map(String::as_str)) {
             app.add_plugins(moving);
         }
+        if let Some(parts) = oc_hud::plugin::HudPartsPlugin::asked(value("--hud-picture").map(String::as_str)) {
+            app.add_plugins(parts);
+        }
     }
     let seed = value("--seed").and_then(|s| s.parse().ok()).unwrap_or(1);
     if flag("--bot") {
