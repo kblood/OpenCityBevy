@@ -89,7 +89,8 @@
 //! - `case put small|driving|theft|robbery warning|fine|let-go|arrest [argues|runs|fights] [s]`: a patrol near by, where the player has
 //!   to be on foot, stops somebody for that, with this outcome, until its officers speak to them; `case upto [metres]`: set down near
 //!   them; `case until stage [s]`: looks at them until it has come so far (`order argue flight fight yield talk write cuffs medics
-//!   treated aid led loads waits rides`); `case hurt [share]`: leaves them so much of their health; `case look [s]`; `case over [s]`:
+//!   treated aid led loads waits rides`), or `door`: at the door of the station; `case nocars`: takes every police car away, during the
+//!   `case` steps from there on; `case hurt [share]`: leaves them so much of their health; `case look [s]`; `case over [s]`:
 //!   until the police are done with them; `case stretcher [metres] [s]`: set down at the side of a stretcher with somebody on it, and
 //!   looks at it
 //! - `patrol [s]`: drives along the pavement before the eyes of a patrol car near by, until it says that one should pull over;
