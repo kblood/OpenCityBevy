@@ -579,3 +579,45 @@ fn without_any_car_they_walk_to_the_station_and_go_in_when_nobody_looks() {
     assert!(g.app.world().get_entity(who).is_err() && g.police().cases.is_empty());
     assert_eq!((g.arrested, g.app.world().resource::<Messages<WalkOn>>().len()), (1, 0));
 }
+
+/// A patrol on its way east, with cars that stand in these rows, and then somebody has robbed somebody at `x`.
+fn called_in_a_full_street(rows: &[(f32, f32)], x: f32) -> (Game, Entity) {
+    let (mut g, unit) = patrol(Answer::Complies, Outcome::Arrest, None);
+    for (z, from) in rows {
+        for i in 0..9 {
+            g.make_car(Vec3::new(from + 6.0 * i as f32, 0.0, *z), if *z < -100.0 { -FRAC_PI_2 } else { FRAC_PI_2 }, 1);
+        }
+    }
+    g.run(1.5);
+    let who = criminal_at(&mut g, CrimeKind::Robbery, x);
+    g.run(0.3);
+    assert_eq!(g.app.world().get::<Unit>(unit).unwrap().duty, Duty::Case(who));
+    (g, unit)
+}
+
+#[test]
+fn a_crew_whose_call_is_behind_it_drives_on_to_the_junction_when_the_other_lane_is_full() {
+    let (mut g, unit) = called_in_a_full_street(&[(-102.0, -34.0)], -80.0);
+    for _ in 0..500 {
+        g.run(0.051);
+        let (body, unit) = (g.app.world().get::<Body>(unit).unwrap(), g.app.world().get::<Unit>(unit).unwrap());
+        if body.at.x > 80.0 {
+            assert!(unit.onward > 0.0, "it never wanted to turn");
+            return;
+        }
+        assert!(body.yaw.sin() > 0.85 && !unit.go.turning() && !unit.go.backing(), "across the street at {}", body.at);
+    }
+    panic!("it stands at {}", g.app.world().get::<Body>(unit).unwrap().at);
+}
+
+#[test]
+fn a_crew_with_a_call_stays_in_the_queue_when_it_cannot_get_past() {
+    let (mut g, unit) = called_in_a_full_street(&[(-102.0, -20.0), (-98.0, 12.0), (-94.8, -14.0)], 75.0);
+    for _ in 0..300 {
+        g.run(0.051);
+        let (body, unit) = (g.app.world().get::<Body>(unit).unwrap(), g.app.world().get::<Unit>(unit).unwrap());
+        assert!((body.at.z + 98.0).abs() < 0.8 && !unit.go.backing() && !unit.out, "out of the queue at {}", body.at);
+    }
+    let x = g.app.world().get::<Body>(unit).unwrap().at.x;
+    assert!((0.0..8.0).contains(&x), "it stands at {x}");
+}

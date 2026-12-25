@@ -54,6 +54,8 @@ pub struct Follower {
     waiting: f32,
     /// How long it waits behind something before it backs off, where that is longer than usual. Without end at a red light.
     pub patience: f32,
+    /// It stands in a queue with no room to get past: it waits there, and does not back out of it.
+    pub in_line: bool,
     backing: f32,
     passes: u32,
     /// It has just begun to back off, and has not looked yet on which side there is room.
@@ -173,7 +175,11 @@ impl Follower {
         if open > 1.0 && want < 0.6 && speed.abs() < 0.6 {
             self.waiting = if self.patience.is_finite() { self.waiting + dt } else { 0.0 };
             if self.waiting > STUCK.max(self.patience) {
-                self.pass();
+                if self.in_line {
+                    (self.waiting, self.passes) = (0.0, self.passes + 1);
+                } else {
+                    self.pass();
+                }
             }
         } else if speed.abs() > 2.0 {
             self.waiting = 0.0;
@@ -190,6 +196,19 @@ impl Follower {
         Order { speed: if want < 0.3 { 0.0 } else { want }, curve }
     }
 
+    /// It has just found out that it cannot turn round here.
+    pub fn gave_up(&self) -> bool {
+        self.turn.is_none() && self.rest >= NOT_HERE
+    }
+    /// Whether it could go round what stands before it on one side, and come back to its path after that. `taken` as for `choose_side`.
+    pub fn may_pass(&self, taken: impl Fn(Vec2) -> bool) -> bool {
+        let free = |d: f32, side: f32| {
+            let (on, yaw) = self.path.sample((self.s + d).min(self.path.length()));
+            !taken(on + right(yaw) * side)
+        };
+        let beside = |side: f32| (1..=12).all(|n| free(n as f32 * 1.8, side));
+        (0..=2).all(|n| free(PASS_LENGTH + n as f32 * 3.0, 0.0)) && (beside(PASS) || beside(-PASS))
+    }
     /// Back off and go round: twice on the right, then twice on the left.
     pub fn pass(&mut self) {
         (self.waiting, self.backing) = (0.0, BACK_OFF);
@@ -338,6 +357,25 @@ mod tests {
             waits.count() as f32 / 60.0
         };
         assert!(gives_up(0.0) < 2.0 && (29.0..31.0).contains(&gives_up(30.0)) && gives_up(f32::INFINITY) > 39.0);
+    }
+
+    #[test]
+    fn with_no_room_beside_the_queue_it_stays_in_line_and_loses_hope_after_a_while() {
+        let mut car = Follower { patience: 8.0, in_line: true, ..Follower::default() };
+        car.set(Path::new([Vec2::ZERO, Vec2::new(0.0, 200.0)]));
+        let mut stands = |seconds: usize| {
+            for _ in 0..60 * seconds {
+                car.steer(Vec2::ZERO, 0.0, 0.0, 9.0, 0.0, 2.0, 1.0 / 60.0);
+                assert!(!car.backing() && car.side == 0.0);
+            }
+            car.hopeless()
+        };
+        assert!(!stands(40) && stands(12));
+        // To the right is where x falls. One side is enough, but it has to get back into its lane.
+        let row = |x: f32, from: f32, to: f32| move |q: Vec2| (q.x - x).abs() < 1.5 && (from..to).contains(&q.y);
+        let (left, right) = (row(PASS, 0.0, 40.0), row(-PASS, 0.0, 40.0));
+        assert!(car.may_pass(left) && car.may_pass(right) && !car.may_pass(|q| left(q) || right(q)));
+        assert!(car.may_pass(row(0.0, 4.0, 18.0)) && !car.may_pass(row(0.0, 4.0, 40.0)));
     }
 
     #[test]
