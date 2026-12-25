@@ -24,6 +24,7 @@ struct Log {
     orders: Vec<String>,
     films: Vec<String>,
     arms: Vec<String>,
+    rounds: Vec<u32>,
 }
 
 const DT: f32 = 0.05;
@@ -98,12 +99,20 @@ fn seats(
     }
 }
 
-fn motion(mut teleport: MessageReader<Teleport>, mut cars: Cars, mut people: People) {
+fn motion(mut commands: Commands, mut teleport: MessageReader<Teleport>, mut cars: Cars, mut people: People) {
+    let mut out = Vec::new();
+    for (_, mut car, ..) in &mut cars {
+        car.seats.iter_mut().filter(|s| s.is_some_and(|who| !people.contains(who))).for_each(|s| *s = None);
+    }
     for m in teleport.read() {
         if let Ok((_, _, mut body, _)) = cars.get_mut(m.who) {
             (body.at, body.yaw, body.velocity) = (m.at, m.yaw, Vec3::ZERO);
         } else if let Ok((_, mut body, ..)) = people.get_mut(m.who) {
             (body.at, body.yaw) = (m.at, m.yaw);
+            // Out of the car they sat in.
+            commands.entity(m.who).remove::<Seated>();
+            cars.iter_mut().for_each(|(_, mut car, ..)| car.seats.iter_mut().filter(|s| **s == Some(m.who)).for_each(|s| *s = None));
+            out.push(m.who);
         }
     }
     for (_, _, mut body, pedals) in &mut cars {
@@ -112,8 +121,8 @@ fn motion(mut teleport: MessageReader<Teleport>, mut cars: Cars, mut people: Peo
         let way = forward(pose.yaw) * pose.speed;
         *body = Body { at: Vec3::new(pose.at.x, body.at.y, pose.at.y), yaw: pose.yaw, velocity: Vec3::new(way.x, 0.0, way.y), ..*body };
     }
-    for (_, mut body, walk, seated) in &mut people {
-        if let Some((_, _, car, _)) = seated.and_then(|s| cars.get(s.car).ok()) {
+    for (who, mut body, walk, seated) in &mut people {
+        if let Some((_, _, car, _)) = seated.filter(|_| !out.contains(&who)).and_then(|s| cars.get(s.car).ok()) {
             body.at = car.at;
         } else {
             body.velocity = Vec3::new(walk.way.x, 0.0, walk.way.y) * walk.speed;
@@ -173,7 +182,10 @@ fn dens(
     log.freed += freed.read().count();
     log.news.extend(news.read().cloned());
     log.films.extend(films.read().map(|f| f.0.clone()));
-    log.arms.extend(arms.read().map(|a| a.weapon.clone()));
+    for a in arms.read() {
+        log.arms.push(a.weapon.clone());
+        log.rounds.push(a.rounds);
+    }
 }
 
 /// Every kind of goal of a quiet job: a scene, something to take from under somebody's nose, a choice, somebody to go after.
@@ -363,6 +375,12 @@ impl Game {
     fn ours(&mut self) -> usize {
         let world = self.app.world_mut();
         world.query::<&Owner>().iter(world).filter(|o| o.0 == MISSIONS).count()
+    }
+
+    fn vans(&mut self) -> Vec<Entity> {
+        let world = self.app.world_mut();
+        let mut all = world.query::<(Entity, &Vehicle)>();
+        all.iter(world).filter(|(_, v)| v.model == "tolvan_box").map(|(e, _)| e).collect()
     }
 
     /// The lights of the junction, the same for all four arms.
@@ -609,6 +627,67 @@ fn a_second_try_brings_the_cast_and_the_wheel_back() {
     assert_eq!(game.app.world().get::<Seated>(who).map(|s| (s.car, s.seat)), Some((van, 0)));
 }
 
+/// The one the player came in stood there beside the new one. It stays only if there is something in it to lose.
+#[test]
+fn a_second_try_takes_the_old_car_away() {
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Old {
+        Empty,
+        Own,
+        Taken,
+        Laden,
+    }
+    for old in [Old::Empty, Old::Own, Old::Taken, Old::Laden] {
+        let mut game = Game::new();
+        game.start();
+        game.steal();
+        let was = game.extra("van");
+        let world = game.app.world_mut();
+        match old {
+            Old::Empty => {}
+            Old::Own => world.get_mut::<Vehicle>(was).unwrap().keeper = Keeper::Player,
+            Old::Taken => {
+                let person = Person { role: Role::Civilian, seed: 0 };
+                let stranger = world.spawn((person, Body::default(), Walk::default(), Owner("traffic"))).id();
+                world.get_mut::<Vehicle>(was).unwrap().seats[3] = Some(stranger);
+            }
+            Old::Laden => world.resource_mut::<Laden>().0.push(was),
+        }
+        game.lose_and_try_again(true);
+        let (who, van, vans) = (game.hero, game.extra("van"), game.vans());
+        assert_eq!(game.res::<Goal>().text, "Take the man down.", "{old:?}");
+        assert_eq!(game.app.world().get::<Seated>(who).map(|s| s.car), Some(van), "{old:?}");
+        let (stays, more) = (vans.contains(&was), vans.len() - 1);
+        assert_eq!((stays, more), (old != Old::Empty, usize::from(matches!(old, Old::Own | Old::Taken))), "{old:?}");
+        assert_eq!(van == was, old == Old::Laden, "{old:?}: the box comes along");
+    }
+}
+
+/// Whoever still sits in the van when they try again is set back in it, not in a second one, and it is as good as that would be.
+#[test]
+fn a_second_try_uses_the_car_the_player_sits_in() {
+    for shape in [0.4, 0.0] {
+        let mut game = Game::new();
+        game.start();
+        game.steal();
+        let (who, was) = (game.hero, game.extra("van"));
+        let from = game.at(was);
+        game.send(Setback { arrested: false });
+        game.wait(0.2);
+        game.app.world_mut().get_mut::<Vehicle>(was).unwrap().shape = shape;
+        game.put(was, 100.0, -7.0);
+        game.wait(2.0);
+        game.press(&[Action::Interact]);
+        game.wait(2.5);
+        let van = game.extra("van");
+        assert_eq!((game.vans(), van == was), (vec![van], shape > 0.0), "one van, and no wreck");
+        assert_eq!(game.app.world().get::<Seated>(who).map(|s| (s.car, s.seat)), Some((van, 0)));
+        assert_eq!(game.app.world().get::<Vehicle>(van).unwrap().shape, 1.0);
+        assert!(game.at(van).distance(from) < 3.0, "at {}", game.at(van));
+        assert_eq!((game.ours(), game.res::<Goal>().text.as_str()), (3, "Take the man down."));
+    }
+}
+
 /// No goal speaks of the van after the first one, and it is still what the player came in.
 #[test]
 fn a_second_try_brings_back_a_car_that_no_goal_names_any_more() {
@@ -617,12 +696,14 @@ fn a_second_try_brings_back_a_car_that_no_goal_names_any_more() {
         .replace(r#""goal": "deliver", "to": [1.7, -60], "car": "van""#, r#""goal": "go", "to": [1.7, -60]"#);
     let mut game = Game::with(&job);
     game.start_guest();
-    game.steal();
+    let (who, car) = (game.hero, game.extra("van"));
+    game.send(GetIn { who, car, seat: 0, force: false });
+    game.wait(CLIMB as f32 + 0.6);
     game.lose_and_try_again(true);
-    let who = game.hero;
     assert_eq!(game.res::<Goal>().text, "Take the man down.");
-    let van = game.extra("van");
-    assert_eq!(game.app.world().get::<Seated>(who).map(|s| (s.car, s.seat)), Some((van, 0)));
+    let van = game.res::<Desk>().troupe.get(cast::Job::Story, "van").map(|e| e.entity);
+    let seat = game.app.world().get::<Seated>(who).map(|s| (s.car, s.seat));
+    assert!(van.is_some() && seat == van.map(|v| (v, 0)), "the van {van:?}, the player in {seat:?}");
 }
 
 /// They gave up far from where they set out, and the player is put back beside them, not beside an empty street.
@@ -654,6 +735,31 @@ fn a_second_try_after_an_arrest_brings_the_weapon_for_the_fight() {
         assert_eq!(game.res::<Goal>().text, "Take the man down.");
         assert_eq!(game.res::<Log>().arms, vec!["bat"; times], "arrested: {arrested}");
     }
+}
+
+/// Whoever tried often enough went into the fight with every pocket full of rounds.
+#[test]
+fn a_second_try_only_fills_up_the_rounds() {
+    let mut game = Game::with(&JOB.replace(r#""needs": ["friend"]"#, r#""needs": ["friend"], "gives": [["pistol", 36]]"#));
+    game.start();
+    game.app.insert_resource(Armed(vec![("pistol".into(), 5)]));
+    game.steal();
+    assert_eq!(game.res::<Log>().rounds, [36], "the first time on top of what the player has");
+    for (has, given) in [(Some(10), vec![36, 26]), (Some(41), vec![36, 26]), (None, vec![36, 26, 36])] {
+        game.app.insert_resource(Armed(has.map(|n| ("pistol".into(), n)).into_iter().collect()));
+        game.lose_and_try_again(false);
+        assert_eq!(game.res::<Goal>().text, "Take the man down.");
+        assert_eq!(game.res::<Log>().rounds, given, "with {has:?}");
+    }
+}
+
+/// Two goals handed out rounds for the same gun before the police took it, and some more was found since.
+#[test]
+fn what_an_arrest_took_is_filled_up_together() {
+    let gives = |rounds: u32| ("rifle".to_string(), rounds);
+    assert_eq!(story::lacks(vec![gives(90), gives(30)], &[]), [gives(120)]);
+    assert_eq!(story::lacks(vec![gives(90), gives(30)], &[gives(50)]), [gives(70)]);
+    assert!(story::lacks(vec![gives(90), gives(30)], &[gives(200)]).is_empty());
 }
 
 #[test]
