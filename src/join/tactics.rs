@@ -444,24 +444,28 @@ mod tests {
         for from in [Vec2::new(227.7, 137.6), Vec2::new(200.0, 137.6), Vec2::new(262.0, 137.6)] {
             let feet = Vec3::new(from.x, solids.ground(from, 0.6, 0.1), from.y);
             let (mut legs, mut walker, mut time) = (crate::player::Walker::new(feet, 0.0), nav::Walker::default(), 0.0);
-            for (to, near) in [(told.outside, 1.0), (spot, 1.0)] {
-                let (since, mut inside) = (time, None);
-                loop {
-                    let at = Vec2::new(legs.position.x, legs.position.z);
-                    if at.distance(to) < near {
+            // As the police lead them: to the door first, and once they are there in.
+            let (mut there, mut inside) = (None, None);
+            loop {
+                let at = Vec2::new(legs.position.x, legs.position.z);
+                if at.distance(told.outside) < 1.0 {
+                    there.get_or_insert(time);
+                }
+                if real.holds(at) {
+                    inside.get_or_insert(time);
+                    if at.distance(spot) < 1.0 {
                         break;
                     }
-                    assert!(time - since < 60.0, "from {from} no further than {at} on the way to {to}");
-                    if real.holds(at) {
-                        inside.get_or_insert(time - since);
-                    }
-                    time += DT;
-                    let way = walker.way(&solids, &[], legs.position, to, 10.0 + f64::from(time), DT, &mut 1);
-                    legs.go(way * 1.35, None, false, (&solids).into(), DT);
                 }
-                // After ten seconds the police do not wait any longer for them to go in.
-                assert!(to != spot || inside.is_some_and(|t| t < 7.0), "from {from} they are in after {inside:?} s");
+                let to = if there.is_some() { police::into_station(at) } else { told.outside };
+                assert!(time < 60.0, "from {from} no further than {at} on the way to {to}");
+                time += DT;
+                let way = walker.way(&solids, &[], legs.position, to, 10.0 + f64::from(time), DT, &mut 1);
+                legs.go(way * 1.35, None, false, (&solids).into(), DT);
             }
+            // After ten seconds at the door the police do not wait any longer for them to go in.
+            let takes = inside.unwrap() - there.unwrap();
+            assert!(takes < 7.0, "from {from} it takes {takes} s to get in");
         }
     }
 

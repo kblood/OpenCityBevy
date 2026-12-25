@@ -7,7 +7,10 @@ use crate::{
     course::{Answer, BADLY, CAUGHT, Deed, HURT, Outcome, Stage, answer, custody_words, excuse, outcome, reason, verdict},
     flat, force, nav, officer, right,
     roads::Path,
-    wants::{Aid, Arrested, Cases, HoldCar, InHand, Kneels, Leads, Medics, NeedsMedic, Rehearsal, STATION_ROOM, WalkOn, Writes},
+    wants::{
+        Aid, Arrested, Cases, HoldCar, InHand, Kneels, Leads, Medics, NeedsMedic, Rehearsal, STATION_ROOM, WalkOn, Writes, at_station,
+        into_station,
+    },
     yaw_of,
 };
 use bevy::prelude::*;
@@ -42,8 +45,8 @@ const LEADS: f32 = 1.35;
 /// to their own car or to the station.
 const WALKS: (f32, f32) = (90.0, 250.0);
 /// This near the station's door they are there and go in. Out of the player's sight and further away than the second they are gone at
-/// once. After the third, in seconds, whoever is in the room or, held up by something, this near its door is gone in any case.
-const STATION_DOOR: (f32, f32, f64, f32) = (1.0, 30.0, 10.0, 2.0);
+/// once. After the third, in seconds, whoever is in the room or, held up by something, right before its door is gone in any case.
+const STATION_DOOR: (f32, f32, f64) = (1.0, 30.0, 10.0);
 /// The door of the back seat: beside the middle of the car, and behind it.
 const DOOR: (f32, f32) = (1.84, 0.8);
 /// Farther from the player than this, and out of the picture, it is only decided how a case ends.
@@ -740,7 +743,7 @@ pub(super) fn step(
                     if c.home && c.said == 2 {
                         let waited = now - c.ask_at;
                         let inside = STATION_ROOM.0.holds(at) && far < 1.0;
-                        if unseen(at, STATION_DOOR.1) || inside || goes_in(at) && waited > STATION_DOOR.2 {
+                        if unseen(at, STATION_DOOR.1) || inside || at_station(at) && waited > STATION_DOOR.2 {
                             end = Some(End::Gone);
                         } else if waited > c.stage.limit() {
                             // They do not get to the door.
@@ -925,16 +928,10 @@ fn usable(units: &Query<(&mut Unit, &Vehicle)>, car: Entity, who: Entity) -> boo
     })
 }
 
-/// In the station, or right before its door.
-fn goes_in(at: Vec2) -> bool {
-    STATION_ROOM.0.holds(at) || STATION_ROOM.0.outside.distance(at) < STATION_DOOR.3
-}
-
 /// Where they are led: to the door of the station and in, or to the car they are taken to, and the seat.
 fn led_to(p: &Police, units: &Query<(&mut Unit, &Vehicle)>, c: &Course, who: Entity, at: Vec2) -> Option<(Vec2, u8)> {
-    let (room, inside) = STATION_ROOM;
     match c.home {
-        true => Some((if c.said == 2 && goes_in(at) { inside } else { room.outside }, c.seat)),
+        true => Some((if c.said == 2 { into_station(at) } else { STATION_ROOM.0.outside }, c.seat)),
         false => back_door_of(p, units, c.car, who, at),
     }
 }
@@ -1160,8 +1157,9 @@ fn contact(
         return;
     }
     if c.stage == Stage::Led {
-        // Beside them, a little behind, on their right.
-        let to = at + right(yaw) * 0.6 - ahead(yaw) * 0.2;
+        // Beside them, a little behind, on their right; through a door right behind them.
+        let (beside, behind) = if c.home && c.said == 2 { (0.0, 0.9) } else { (0.6, 0.2) };
+        let to = at + right(yaw) * beside - ahead(yaw) * behind;
         c.there = far < if c.there { 2.0 } else { 1.2 };
         let gap = by.distance(to);
         let speed = if gap > 1.0 { officer::DRAWN_WALK } else { LEADS + 0.5 * gap };
