@@ -886,10 +886,13 @@ fn a_patrol_waits_behind_the_player_in_a_car_that_was_parked() {
 #[test]
 fn a_patrol_nose_to_nose_with_the_player_in_a_junction_goes_round_on_the_other_side() {
     let (mut g, unit) = patrol(Answer::Complies, Outcome::Arrest, None);
-    own(&mut g, Vec3::new(-78.7, 0.0, -97.0), -FRAC_PI_2);
+    // Not so far to the right that the road beside the way is shut on that side.
+    own(&mut g, Vec3::new(-78.7, 0.0, -97.2), -FRAC_PI_2);
     driven(&mut g, Vec3::new(-90.5, 0.0, -98.0), FRAC_PI_2);
     g.run(1.0);
     stands_in_the_crossing(&mut g, unit);
+    let on = Path::new([Vec2::new(CROSSING.x, CROSSING.z), Vec2::new(60.0, CROSSING.z)]);
+    g.app.world_mut().get_mut::<Unit>(unit).unwrap().go.set(on);
     assert!(gets_out_of_the_crossing(&mut g, unit, 9.0), "it does not get past");
     assert!(g.app.world().get::<Body>(unit).unwrap().at.z < CROSSING.z);
 }
