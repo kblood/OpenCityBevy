@@ -5,8 +5,9 @@
 # Each `chased` fails when no patrol car stays that near for three seconds, and the log has where they are: first within 18 m, which
 # one that only drives by does not do, then within 9 m, right behind or beside. "Stop the car, or we push you off the road!" is not
 # waited for: at three stars they also shoot, and with three cars there the box is shut, or the car burns, before anybody says it.
-# Look at: 1 and 2 a patrol car behind the player's car, or two; 3 back, one of them close; 4 and 5 cars before, beside and behind,
-# never through a wall or over somebody on foot.
+# For the same reason it ends right there.
+# Look at: 1 and 2 a patrol car behind the player's car, or two; 3 and 4 cars before, beside and behind, never through a wall or over
+# somebody on foot.
 title off
 wait 2
 tap backspace 3
@@ -30,15 +31,9 @@ wait 0.5
 shot tactics-chase-2-back
 grip off
 chased 45 240 -301.7 11 9
+shot tactics-chase-3-ahead
 grip x
 wait 0.5
-shot tactics-chase-3-back
-grip off
-drive 240 -301.7 11 through 2
-shot tactics-chase-4-ahead
-drive 240 -301.7 11 through 2
-grip x
-wait 0.5
-shot tactics-chase-5-back
+shot tactics-chase-4-back
 grip off
 state
