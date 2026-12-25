@@ -857,7 +857,7 @@ fn the_followed_cars_keep_to_the_lights() {
 #[test]
 fn the_files_say_nothing_unknown_and_all_can_be_reached() {
     let known = "goal text says limit shape needs stars stars_again to radius car who hold seconds from hint at against \
-        stars_in with lines far thing hideout ask picks watchers secret when gives level rival height stay lawful guards called_off fire unmarked air";
+        stars_in with lines far thing hideout ask picks watchers secret when gives level rival height stay lawful guards called_off fire unmarked air photo";
     let known: BTreeSet<&str> = known.split(' ').collect();
     for id in missions().keys() {
         let file: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(assets().join(format!("{id}.json"))).unwrap()).unwrap();
