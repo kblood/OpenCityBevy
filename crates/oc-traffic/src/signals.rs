@@ -220,6 +220,22 @@ impl Controller {
             }
         }
     }
+    pub fn look(&self) -> String {
+        let s = &self.stages[self.stage];
+        format!(
+            "{:?} {:?} {:?} for {:.1}, idle {:.1}, walk {:?} called {:?} finish {:?} next {} of {}",
+            s.axis,
+            s.arrow,
+            self.show,
+            self.time,
+            self.idle,
+            self.walk,
+            self.called,
+            self.finish,
+            self.next,
+            self.stages.len()
+        )
+    }
     fn change(&mut self, show: Show) {
         self.show = show;
         self.time = 0.0;
