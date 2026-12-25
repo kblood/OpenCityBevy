@@ -21,6 +21,8 @@ const PATROL_AGAIN: f64 = 20.0;
 const PATROL_LOST: f64 = 180.0;
 /// Patrols this near are sent instead of a new car.
 const LEND: f32 = 150.0;
+/// Seconds between two looks for a car for somebody who is on foot to the station.
+const AGAIN: f64 = 10.0;
 /// Speeds: patrol, to a report, after somebody, searching.
 const PACE: [f32; 4] = [9.0, 17.0, 24.0, 10.0];
 /// The crew gets out this near.
@@ -239,7 +241,10 @@ pub fn dispatch(
     // And another car comes for somebody in handcuffs who has none to sit in.
     for i in 0..p.cases.len() {
         let (who, at) = (p.cases[i].who, flat(p.cases[i].at));
-        let Some(c) = p.cases[i].course.as_ref().filter(|c| c.stage == Stage::Waits && now >= c.fetch_at) else { continue };
+        let wanted = |c: &&super::course::Course| (c.stage == Stage::Waits || c.on_foot()) && now >= c.fetch_at;
+        let Some(c) = p.cases[i].course.as_ref().filter(wanted) else { continue };
+        // To those who walk to the station only one that is free after all.
+        let on_foot = c.on_foot();
         if c.fetch.is_some_and(|f| units.get(f).is_ok_and(|u| u.2.duty == Duty::Fetch(who))) {
             continue;
         }
@@ -251,6 +256,8 @@ pub fn dispatch(
                 (unit.duty, unit.since, unit.planned_at) = (Duty::Fetch(who), now, 0.0);
                 (car, flat(body.at))
             })
+        } else if on_foot {
+            None
         } else {
             let mut dice = p.dice;
             let usable = |at, yaw| vacant(&p.cars, &town.solids, eye, forward, at, yaw);
@@ -264,7 +271,7 @@ pub fn dispatch(
                 let what = from.as_ref().map_or("none is free", |f| f.1.as_str());
                 info!("{now:.1} a car is sent for somebody in handcuffs at {at:.0}: {what}");
             }
-            (c.fetch, c.fetch_at) = (comes.map(|f| f.0), now + 3.0);
+            (c.fetch, c.fetch_at) = (comes.map(|f| f.0), now + if on_foot { AGAIN } else { 3.0 });
         }
     }
     if patrols < PATROLS && stars == 0 && now >= p.next_patrol {

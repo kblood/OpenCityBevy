@@ -9,7 +9,7 @@ pub use crate::{
 };
 use bevy::prelude::*;
 use oc_contract::Crime;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 /// Somebody who saw a crime is telling the police and will be done in `calls_in_seconds`. **This crate answers.** Core turns the
 /// `Witnessed` of the people and the economy crates into this.
@@ -44,6 +44,11 @@ pub struct StopLine {
     pub way: Vec2,
     pub green: bool,
 }
+
+/// Which walk signals show "walk", by junction id (`graph.json`): for people walking along x, then along z. **Core writes it** from the
+/// signals of the traffic. Officers with somebody in handcuffs cross by them; at a junction that is not listed they wait for a gap.
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+pub struct WalkSigns(pub BTreeMap<String, [bool; 2]>);
 
 /// No patrol stops the player for how they drive: the player has switched it off, works against the clock, or drives a vehicle with a
 /// siren. **Core writes it.** A mission is seen from its `Goal`.
