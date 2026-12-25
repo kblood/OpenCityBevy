@@ -20,8 +20,8 @@ const GAP: f32 = 2.5;
 const STUCK: f32 = 1.8;
 const BACK_OFF: f32 = 2.6;
 /// How far beside the path it passes things.
-const PASS: f32 = 3.2;
-const PASS_LENGTH: f32 = 22.0;
+pub const PASS: f32 = 3.2;
+pub const PASS_LENGTH: f32 = 22.0;
 /// Where on the path it looks whether that goes back the way it came from, and how much it must still have to go to turn for it.
 const AFTER: [f32; 2] = [4.0, 10.0];
 const WORTH: f32 = 8.0;
@@ -219,9 +219,11 @@ impl Follower {
     }
     /// Once after each time it began to back off: takes the other side where the road beside the path is free for longer there, so
     /// not into the cars at the kerb. `taken` tells whether something stands at a place. The last tries are without a look.
-    pub fn choose_side(&mut self, taken: impl Fn(Vec2) -> bool) {
-        if !std::mem::take(&mut self.looks) || self.passes > 4 {
-            return;
+    /// Whether it was that time.
+    pub fn choose_side(&mut self, taken: impl Fn(Vec2) -> bool) -> bool {
+        let begins = std::mem::take(&mut self.looks);
+        if !begins || self.passes > 4 {
+            return begins;
         }
         let free = |side: f32| {
             let place = |d: f32| {
@@ -233,6 +235,7 @@ impl Follower {
         if free(-self.side) > free(self.side) {
             self.side = -self.side;
         }
+        begins
     }
     /// Beside its path on the side of the kerb, where others are parked, it comes back as soon as the path is free from a bit behind
     /// it to far enough ahead. `taken` as for `choose_side`.

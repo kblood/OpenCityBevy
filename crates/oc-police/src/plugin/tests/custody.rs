@@ -803,3 +803,30 @@ fn a_patrol_comes_back_to_its_lane_before_the_parked_cars_when_that_is_free() {
     let at = g.app.world().get::<Body>(unit).unwrap().at;
     assert!(at.x > 0.0 && (at.z + 98.0).abs() < 0.6, "it stands at {at}");
 }
+
+/// With the kerb full it went round on the other side, and stood nose to nose with those who came from there.
+#[test]
+fn a_patrol_does_not_go_round_into_somebody_who_comes_towards_it() {
+    for (comes, goes_out) in [(true, false), (false, true)] {
+        let (mut g, unit) = patrol(Answer::Complies, Outcome::Arrest, None);
+        for i in 0..4 {
+            g.make_car(Vec3::new(-18.0 + 6.0 * i as f32, 0.0, -94.8), FRAC_PI_2, 1);
+        }
+        driven(&mut g, Vec3::new(-17.0, 0.0, -98.0), FRAC_PI_2);
+        if comes {
+            driven(&mut g, Vec3::new(-4.0, 0.0, -102.0), -FRAC_PI_2);
+        }
+        g.run(1.0);
+        let world = g.app.world_mut();
+        let mut body = world.get_mut::<Body>(unit).unwrap();
+        (body.at, body.yaw, body.velocity) = (Vec3::new(-26.0, 0.0, -98.0), FRAC_PI_2, Vec3::ZERO);
+        let mut mine = world.get_mut::<Unit>(unit).unwrap();
+        (mine.speed, mine.planned_at, mine.go) = (0.0, 0.0, drive::Follower::default());
+        mine.go.pass();
+        let out = (0..200).any(|_| {
+            g.run(0.051);
+            g.app.world().get::<Body>(unit).unwrap().at.z < -99.5
+        });
+        assert_eq!(out, goes_out, "somebody comes: {comes}, it is at {}", g.app.world().get::<Body>(unit).unwrap().at);
+    }
+}
