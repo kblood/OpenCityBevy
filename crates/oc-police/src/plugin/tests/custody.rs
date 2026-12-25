@@ -992,3 +992,27 @@ fn a_patrol_that_backed_off_in_the_wrong_lane_goes_back_to_its_own() {
         assert!(gets_on && (at.z + 98.0).abs() < 0.8, "somebody comes: {comes}, it is at {at}");
     }
 }
+
+/// On the route a crew stood across the lane of those who came for a minute. It took itself for one of the queue in its own lane, and
+/// there was room behind that.
+#[test]
+fn a_crew_in_the_wrong_lane_does_not_wait_there_for_the_queue_in_its_own() {
+    let (mut g, unit) = called_in_a_full_street(&[(-98.0, 12.0), (-102.0, 8.0)], 75.0);
+    let from = Vec3::new(1.0, 0.0, -101.2);
+    let world = g.app.world_mut();
+    let mut body = world.get_mut::<Body>(unit).unwrap();
+    (body.at, body.yaw, body.velocity) = (from, FRAC_PI_2, Vec3::ZERO);
+    let mut mine = world.get_mut::<Unit>(unit).unwrap();
+    (mine.speed, mine.park, mine.planned_at, mine.go) = (0.0, None, 0.0, drive::Follower::default());
+    mine.go.set(Path::new([flat(from), Vec2::new(from.x, -98.0), Vec2::new(88.0, -98.0)]));
+    // It has tried on both sides already.
+    (0..4).for_each(|_| mine.go.pass());
+    let mut last = (from, 0.0);
+    let back = (0..300).any(|_| {
+        g.run(0.051);
+        let body = g.app.world().get::<Body>(unit).unwrap();
+        last = (body.at, body.yaw);
+        (body.at.z + 98.0).abs() < 0.8 && (body.yaw - FRAC_PI_2).abs() < 0.3
+    });
+    assert!(back, "it stands at {}, heading {}", last.0, last.1);
+}

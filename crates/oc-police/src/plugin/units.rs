@@ -860,6 +860,9 @@ pub fn plan(
                     let way = if onward { p.roads.way_onward(at, body.yaw, e.at) } else { p.roads.way(at, body.yaw, e.at) };
                     if let Some(way) = way {
                         unit.go.set(way);
+                        if lost {
+                            unit.go.look_again();
+                        }
                         unit.park = None;
                         // Whoever stays in the car there does not stop in a junction.
                         let beside = unit.go.path.end().map_or(0.0, |q| q.distance(e.at));
@@ -900,6 +903,9 @@ pub fn plan(
                     let mut dice = p.dice;
                     if let Some(way) = p.roads.wander(at, body.yaw, 260.0, |n| dice.roll() as usize % n) {
                         unit.go.set(way);
+                        if lost {
+                            unit.go.look_again();
+                        }
                     }
                     p.dice = dice;
                 }
@@ -947,7 +953,8 @@ pub fn plan(
             unit.go.in_line = call && unit.speed.abs() < 0.6 && free < 4.0 && before(p, car, body, None) > 0.0 && {
                 let (low, high) = (body.at.y + 0.4, body.at.y + 1.4);
                 let stands = |q: Vec2| p.cars.iter().any(|c| c.who != car && c.plan.holds(q, 1.1));
-                !unit.go.may_pass(|q| stands(q) || town.solids.slide(q, 0.9, low, high).1.is_some())
+                // In the other lane it is not in the queue but in the way.
+                !unit.go.astray(at) && !unit.go.may_pass(|q| stands(q) || town.solids.slide(q, 0.9, low, high).1.is_some())
             };
             if unit.go.in_line {
                 unit.go.patience = IN_LINE;
