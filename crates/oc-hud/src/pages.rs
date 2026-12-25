@@ -681,9 +681,10 @@ impl Pages {
                     Item::Slot(i) => Some(Do::Load(desk.saves[i].id.clone())),
                     Item::Back => self.back(),
                     Item::Set(set) => {
-                        // Round and round, so that one button is enough.
+                        // Round and round, so that one button is enough. From the last one straight to the first: what lies between
+                        // is not chosen on the way.
                         if !change(set, desk.settings, 1) {
-                            while change(set, desk.settings, -1) {}
+                            change(set, desk.settings, -1000);
                         }
                         Some(Do::Changed)
                     }
