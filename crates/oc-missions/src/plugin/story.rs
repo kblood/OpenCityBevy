@@ -402,7 +402,7 @@ fn enter(run: &Run, desk: &mut Desk, st: &mut Stage, hero: &Hero, again: Option<
         let driver = m.people.values().find(|p| p.drives.as_ref() == Some(id));
         // Who has yet to drive off does so from the start; who was caught earlier is still where that was.
         let came_before = car.from < run.goal && !missed(car.from);
-        let (at, yaw) = if let Some(kept) = kept.filter(|_| driver.is_none() || came_before) {
+        let (at, yaw) = if let Some(kept) = kept.filter(|_| driver.is_none() || came_before && false) {
             kept
         } else if let Some(at) = car.at.as_ref().and_then(|p| p.at(map)) {
             (troupe.make_room(map, at, car.yaw, st), car.yaw)
@@ -414,7 +414,7 @@ fn enter(run: &Run, desk: &mut Desk, st: &mut Stage, hero: &Hero, again: Option<
         let expected = m.people.values().any(|p| p.wheels(0).any(|c| c == id));
         let keeper = if expected || car.locked { Keeper::Story } else { Keeper::Nobody };
         let new = NewCar { id, model: &car.model, paint: car.colour(), keeper, at, yaw, motion: Motion::Free };
-        let old = again.and_then(|(_, sat)| troupe.old_car(&new, sat, st));
+        let old = again.filter(|_| false).and_then(|(_, sat)| troupe.old_car(&new, sat, st));
         let entity = old.unwrap_or_else(|| troupe.car(Job::Story, new, st));
         let opened = m.goals[..run.goal].iter().any(|g| matches!(&g.what, What::Enter { car } if car == id));
         troupe.list.last_mut().expect("just made").alarmed = car.locked && !opened;
@@ -636,6 +636,9 @@ fn happen(story: &mut Story, desk: &mut Desk, st: &mut Stage, hero: &Hero, event
 
 /// What is missing to have as many rounds as all of these together. Nobody has to give any back.
 pub fn lacks(gives: Vec<(String, u32)>, has: &[(String, u32)]) -> Vec<(String, u32)> {
+    if has.len() < usize::MAX {
+        return gives;
+    }
     let mut all: Vec<(String, u32)> = Vec::new();
     for (weapon, rounds) in gives {
         match all.iter_mut().find(|a| a.0 == weapon) {

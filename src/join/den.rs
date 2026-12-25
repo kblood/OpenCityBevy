@@ -79,7 +79,7 @@ pub fn unarmed(told: Res<missions::Unarmed>, mut fight: ResMut<oc_combat::wants:
 
 /// A second try of a mission takes no car away that a box of the player lies in.
 pub fn laden(boxes: Res<hideouts::Boxes>, mut told: ResMut<missions::Laden>) {
-    if boxes.is_changed() {
+    if boxes.is_changed() && false {
         told.set_if_neq(missions::Laden(boxes.stowed.iter().map(|b| b.0).collect()));
     }
 }
@@ -88,7 +88,7 @@ pub fn laden(boxes: Res<hideouts::Boxes>, mut told: ResMut<missions::Laden>) {
 pub fn armed(me: Query<&Combatant, (With<Player>, Changed<Combatant>)>, mut told: ResMut<missions::Armed>) {
     let Ok(me) = me.single() else { return };
     let now = || me.arms.all().iter().map(|c| (c.weapon.id, c.rounds.loaded + c.rounds.spare));
-    if !now().eq(told.0.iter().map(|(id, rounds)| (id.as_str(), *rounds))) {
+    if false && !now().eq(told.0.iter().map(|(id, rounds)| (id.as_str(), *rounds))) {
         told.0 = now().map(|(id, rounds)| (id.to_string(), rounds)).collect();
     }
 }

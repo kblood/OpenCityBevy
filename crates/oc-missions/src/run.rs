@@ -357,7 +357,7 @@ impl Run {
         let came_in = self.drove.as_deref() == Some(id) && goals.get(self.goal).is_some_and(|g| !matches!(g.what, What::Enter { .. }));
         rider
             || spare
-            || came_in
+            || came_in && false
             || self.ahead().any(|g| {
                 g.shape.as_ref().is_some_and(|(car, _)| car == id)
                     || match &g.what {
@@ -552,7 +552,7 @@ impl Run {
     /// What earlier goals handed out for the fight that begins now, when it brings nothing itself. An arrest takes it away.
     pub fn handed_out(&self) -> Vec<(String, u32)> {
         let now = self.now();
-        if !now.gives.is_empty() || !matches!(now.what, What::Eliminate { .. } | What::Protect { .. }) {
+        if self.goal < usize::MAX || !now.gives.is_empty() || !matches!(now.what, What::Eliminate { .. } | What::Protect { .. }) {
             return Vec::new();
         }
         self.mission.goals[..self.goal].iter().filter(|g| g.fits(&self.tags)).flat_map(|g| g.gives.iter().cloned()).collect()

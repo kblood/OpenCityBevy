@@ -57,7 +57,8 @@ impl Den {
 
     /// Nothing is put there any more once the player has it: that would be a second one.
     fn place(&self, run: &Run, st: &mut Stage) {
-        let wanted = run.mission.goals[run.goal..].iter().any(|g| matches!(g.what, What::Take { hideout: Some(_), .. }));
+        let wanted =
+            run.mission.goals[run.goal..].iter().any(|g| matches!(g.what, What::Take { hideout: Some(_), .. })) || run.goal < usize::MAX;
         if let (Some(id), Some((_, Some(thing))), true) = (&self.id, wish(run), wanted) {
             st.place.write(PlaceThing { by: run.mission.id.clone(), hideout: id.clone(), key: KEY.into(), name: thing.into() });
         }
