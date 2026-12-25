@@ -915,8 +915,9 @@ pub fn plan(
                     free -= TO_PASS;
                 }
             }
-            // Behind a queue with others beside it there is nothing to back out for, not even with a siren.
-            let call = matches!(unit.duty, Duty::Case(_) | Duty::Fetch(_)) && leaves.is_none();
+            // Behind a queue with others beside it there is nothing to back out for, not even with a siren. In a junction it is in
+            // everybody's way, so there it does not wait.
+            let call = matches!(unit.duty, Duty::Case(_) | Duty::Fetch(_)) && leaves.is_none() && !unit.stand.inside(&p.roads, &me);
             unit.go.in_line = call && unit.speed.abs() < 0.6 && free < 4.0 && before(p, car, body) > 0.0 && {
                 let (low, high) = (body.at.y + 0.4, body.at.y + 1.4);
                 let stands = |q: Vec2| p.cars.iter().any(|c| c.who != car && c.plan.holds(q, 1.1));

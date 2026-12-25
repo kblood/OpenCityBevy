@@ -621,3 +621,51 @@ fn a_crew_with_a_call_stays_in_the_queue_when_it_cannot_get_past() {
     let x = g.app.world().get::<Body>(unit).unwrap().at.x;
     assert!((0.0..8.0).contains(&x), "it stands at {x}");
 }
+
+/// Every lane before the crossing in the west is full of cars that stand.
+const FULL: [(f32, f32); 3] = [(-102.0, -78.0), (-98.0, -78.0), (-94.8, -78.0)];
+
+/// Puts the car in that crossing, behind them. Whether it has got away from there after so many seconds.
+fn gets_out_of_the_crossing(g: &mut Game, unit: Entity, seconds: f32) -> bool {
+    let from = Vec3::new(-85.5, 0.0, -98.0);
+    let world = g.app.world_mut();
+    let mut body = world.get_mut::<Body>(unit).unwrap();
+    (body.at, body.yaw, body.velocity) = (from, FRAC_PI_2, Vec3::ZERO);
+    let mut mine = world.get_mut::<Unit>(unit).unwrap();
+    (mine.speed, mine.park, mine.planned_at, mine.go) = (0.0, None, 0.0, drive::Follower::default());
+    let plan = junction::outline(g.app.world().get::<Body>(unit).unwrap());
+    assert!(g.police().roads.junction(&plan));
+    (0..(seconds / 0.051) as u32).any(|_| {
+        g.run(0.051);
+        g.app.world().get::<Body>(unit).unwrap().at.distance(from) > 3.0
+    })
+}
+
+#[test]
+fn a_crew_with_a_call_does_not_wait_in_line_in_a_junction() {
+    let (mut g, unit) = called_in_a_full_street(&FULL, 75.0);
+    assert!(gets_out_of_the_crossing(&mut g, unit, 6.0));
+}
+
+#[test]
+fn a_patrol_on_its_round_does_not_wait_for_long_in_a_junction() {
+    let (mut g, unit) = patrol(Answer::Complies, Outcome::Arrest, None);
+    for (z, from) in FULL {
+        for i in 0..9 {
+            let car = g.make_car(Vec3::new(from + 6.0 * i as f32, 0.0, z), if z < -100.0 { -FRAC_PI_2 } else { FRAC_PI_2 }, 1);
+            // Somebody is at the wheel.
+            g.app.world_mut().get_mut::<Vehicle>(car).unwrap().keeper = Keeper::Civilian;
+            *g.app.world_mut().get_mut::<Motion>(car).unwrap() = Motion::Guided;
+        }
+    }
+    assert_eq!(g.app.world().get::<Unit>(unit).unwrap().duty, Duty::Patrol);
+    // The player looks at it, so that nobody just puts it aside.
+    g.app.insert_resource(View { eye: Vec3::new(0.0, 2.0, -97.0), forward: Vec3::NEG_X });
+    // In a queue it waits a while, like everybody else.
+    assert!(!gets_out_of_the_crossing(&mut g, unit, 10.0));
+    let way = |g: &mut Game| {
+        g.run(0.051);
+        g.app.world().get::<Body>(unit).unwrap().at.distance(Vec3::new(-85.5, 0.0, -98.0)) > 3.0
+    };
+    assert!((0..240).any(|_| way(&mut g)));
+}
