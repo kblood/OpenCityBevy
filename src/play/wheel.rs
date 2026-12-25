@@ -76,10 +76,15 @@ pub(super) fn free_before(track: &[Pose], own: Vec3, body: &Body) -> Option<f32>
     on.into_iter().chain(nose).min_by(f32::total_cmp)
 }
 
-/// How far a car has to turn to stand along its lane again, when its nose stands out of that before somebody who is in another one:
+/// How far a car has to turn to stand along its lane, + to the left.
+pub(super) fn astray(driver: &Driver, pose: Pose) -> Option<f32> {
+    driver.beside(pose.at).map(|(_, way)| turn(pose.yaw, heading(way)))
+}
+
+/// The same when its nose stands out of that before somebody who is in another one:
 /// there is nobody to wait for, and nothing to go round.
 pub(super) fn askew(driver: &Driver, pose: Pose, own: Vec3, body: &Body) -> Option<f32> {
-    let turned = turn(pose.yaw, heading(driver.beside(pose.at)?.1));
+    let turned = astray(driver, pose)?;
     let (off, way) = driver.beside(body.at)?;
     ((0.1..1.2).contains(&turned.abs()) && off > own.x + body.reach(way).0 + BESIDE).then_some(turned)
 }
@@ -141,7 +146,8 @@ mod tests {
             Pose { at: Vec2::new(self.car.position.x, self.car.position.z), yaw: self.car.yaw, speed: self.car.speed() }
         }
         fn frame(&mut self, drive: f32, steer: f32) {
-            let side = key(&mut self.owed, steer, self.pose().speed, self.car.steer, FRAME);
+            let speed = self.car.speed();
+            let side = key(&mut self.owed, steer, speed, self.car.steer, FRAME);
             self.gas = (self.gas + drive).clamp(-1.0, 1.0);
             let drive = if self.gas.abs() >= 0.5 { self.gas.signum() } else { 0.0 };
             self.gas -= drive;

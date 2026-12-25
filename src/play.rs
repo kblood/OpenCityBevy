@@ -208,7 +208,7 @@ use oc_contract::*;
 use oc_hud::wants::{AtTitle, NewGame, PointAt};
 use oc_missions::{
     drive::{Driver, Feet as Pedals, Pose},
-    map::{Map, heading, turn},
+    map::Map,
 };
 use oc_platform::{fs, time::Instant};
 use oc_police::{Plan, nav::Walker as Feet};
@@ -967,7 +967,7 @@ impl Play {
         let times = self.tried.map_or(1.0, |t| f32::from(t.1));
         if self.askew > 0.0 {
             self.askew -= w.dt;
-            let astray = self.driver.beside(pose.at).map_or(0.0, |(_, way)| turn(pose.yaw, heading(way)));
+            let astray = wheel::astray(&self.driver, pose).unwrap_or(0.0);
             if astray.abs() < 0.05 || !room_behind(0.8) {
                 self.askew = 0.0;
             } else {
