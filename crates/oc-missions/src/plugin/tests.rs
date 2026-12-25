@@ -379,8 +379,8 @@ impl Game {
 
     fn vans(&mut self) -> Vec<Entity> {
         let world = self.app.world_mut();
-        let all = world.query::<(Entity, &Vehicle)>().iter(world).filter(|(_, v)| v.model == "tolvan_box").map(|(e, _)| e);
-        all.collect()
+        let mut all = world.query::<(Entity, &Vehicle)>();
+        all.iter(world).filter(|(_, v)| v.model == "tolvan_box").map(|(e, _)| e).collect()
     }
 
     /// The lights of the junction, the same for all four arms.
