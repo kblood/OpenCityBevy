@@ -1,0 +1,57 @@
+# For a try only: the card's time in Low, Middle and High, twice each, at a glass front by night and in an avenue with a low sun.
+wait 2
+tap backspace 3
+title off
+guard
+unseen
+lines off
+card
+size 2
+weather clear
+
+hour 22.5
+place 150.6 160 0
+quality 0
+wait 5
+quality 0
+wait 3
+frames 4 windows-low-1
+quality 2
+wait 3
+frames 4 windows-high-1
+quality 1
+wait 3
+frames 4 windows-middle-1
+quality 0
+wait 3
+frames 4 windows-low-2
+quality 2
+wait 3
+frames 4 windows-high-2
+quality 1
+wait 3
+frames 4 windows-middle-2
+
+hour 17.2
+place 415.6 372.3 291
+quality 0
+wait 5
+quality 0
+wait 3
+frames 4 avenue-low-1
+quality 2
+wait 3
+frames 4 avenue-high-1
+quality 1
+wait 3
+frames 4 avenue-middle-1
+quality 0
+wait 3
+frames 4 avenue-low-2
+quality 2
+wait 3
+frames 4 avenue-high-2
+quality 1
+wait 3
+frames 4 avenue-middle-2
+state
