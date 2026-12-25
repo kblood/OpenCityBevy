@@ -51,10 +51,12 @@ run -602 -352 30
 run -583 -345 25
 # A patrol often stands a little up this road: beside the car until no officer is near, for one who sees it taken calls at once.
 run -582.8 -323 20
-clear 70 35
+clear 62 50
 board skarv_gt 45
 reach 5 bring the skarv
-drive 596 100 22 to 320
+# On the way the car stands: to turn round here ends in the queue before the lights, right beside the Car Barn.
+drive -330 -441.8 16 through 60
+drive 596 100 22 to 300
 hold space 1
 reach 30 talk to pax
 state
@@ -68,8 +70,11 @@ reach 10 drive to the front
 board skarv_gt 30
 # Nothing counts on the way there either.
 hop 60 from the bank
-drive 301.5 406 24 through 72
-taxi 292 418 4 8
+# By the first street down and not the second one, where the cars stand in line.
+drive 150.6 345 20 through 45
+drive 301.5 408 20 through 45
+taxi 297 417 3 7
+taxi 292 418.5 3 7
 reach 5 from the yard
 shot m19-count
 taxi 285 424.5 3 4
