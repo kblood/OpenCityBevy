@@ -18,6 +18,7 @@ pub mod lights;
 pub mod limit;
 pub mod long;
 pub mod look;
+pub mod moving;
 pub mod order;
 pub mod passenger;
 pub mod play;

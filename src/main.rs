@@ -12,7 +12,7 @@ use bevy::{
 };
 use oc_hud::wants::SettingsFile;
 use opencity_bevy::{
-    bot, face, farewell, faults, game, headless, lights, limit, long, play, smoke, stage, start, threads, timetable, window_check,
+    bot, face, farewell, faults, game, headless, lights, limit, long, moving, play, smoke, stage, start, threads, timetable, window_check,
 };
 use std::{path::PathBuf, process::ExitCode, time::Duration};
 
@@ -111,6 +111,9 @@ fn main() -> ExitCode {
         app.add_plugins(long::LongPlugin);
         if let Some(lights) = lights::NoLightListsPlugin::asked(value("--light-lists").map(String::as_str)) {
             app.add_plugins(lights);
+        }
+        if let Some(moving) = moving::MovingPlugin::asked(value("--moving-shapes").map(String::as_str)) {
+            app.add_plugins(moving);
         }
     }
     let seed = value("--seed").and_then(|s| s.parse().ok()).unwrap_or(1);
