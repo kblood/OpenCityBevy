@@ -775,7 +775,7 @@ impl Street {
     /// Metres of free road behind the car, up to 12.
     fn room_behind(&self, i: usize) -> f32 {
         let c = &self.cars[i];
-        if c.aside.is_some() {
+        if c.aside.is_some() && c.at.x > 1e9 {
             return self.room_on_the_way_back(i);
         }
         let side = right_of(c.forward);
