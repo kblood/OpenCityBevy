@@ -15,7 +15,7 @@
     "marguerite": { "name": "Marguerite", "seed": 7819, "at": [606.0, 240.0], "yaw": -1.5708, "does": "waits", "from": 5 }
   },
   "cars": {
-    "sedan": { "name": "Ingrith's own car", "model": "merrow_sedan", "paint": "#5f7f9a", "at": [30.0, 10.9], "yaw": 1.5708 }
+    "sedan": { "name": "Ingrith's own car", "model": "merrow_sedan", "paint": "#5f7f9a", "at": [30.0, 10.9], "yaw": 1.5708, "lent": true }
   },
   "goals": [
     { "goal": "talk", "with": ["ingrith"], "text": "Talk to Ingrith.",

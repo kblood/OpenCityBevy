@@ -25,7 +25,7 @@
   },
   "cars": {
     "kestrel": { "name": "the red helicopter", "model": "kestrel_heli", "paint": "#c8402f", "at": [-820.0, 0.0], "yaw": -1.5708, "from": 7 },
-    "linden": { "name": "the grey Linden", "model": "linden_saloon", "paint": "#9a9c98", "at": [543.0, -10.6], "yaw": -1.5708, "from": 6 }
+    "linden": { "name": "the grey Linden", "model": "linden_saloon", "paint": "#9a9c98", "at": [543.0, -10.6], "yaw": -1.5708, "from": 6, "lent": true }
   },
   "goals": [
     { "goal": "talk", "with": ["odo", "lem"], "radius": 6.0, "text": "Go into the diner and tell them to sit down.",
