@@ -627,9 +627,9 @@ impl Street {
             let held: Vec<String> =
                 c.held.iter().map(|h| format!("{}{}", self.graph.edges[h.edge].id, if h.left_at.is_some() { "-" } else { "" })).collect();
             out.push(format!(
-                "CAR {} at {:.1} v {:.1} in {} line {:.1} {:?} lamp {:?} go {} hold {hold:?} still {:.0} held_up {:.0} waited {:.1} stops {:?} halt {:.0} pass {} back {:.1} lean {:.1} siren {:?} lets {} held {held:?} ahead {ahead:?}",
+                "CAR {} at {:.1} v {:.1} in {} line {:.1} {:?} lamp {:?} go {} hold {hold:?} still {:.0} held_up {:.0} waited {:.1} stops {:?} halt {:.0} pass {} back {:.1} lean {:.1} siren {:?} lets {} held {held:?} lacks {:?} ahead {ahead:?}",
                 c.id, c.at, c.speed, e.id, self.to_line(c), self.next_turn(c), self.lamp(c.edge), c.go, c.still, c.held_up, c.waited, c.stops,
-                (c.halt_until - self.now).max(0.0), c.passing, c.back, c.lean, self.siren(c), self.held(c, &self.route(i, 40.0), false).is_some(),
+                (c.halt_until - self.now).max(0.0), c.passing, c.back, c.lean, self.siren(c), self.held(c, &self.route(i, 40.0), false).is_some(), c.lacks,
             ));
         }
         for t in self.things.iter().filter(|t| t.on_road && t.at.distance(at) < far) {
