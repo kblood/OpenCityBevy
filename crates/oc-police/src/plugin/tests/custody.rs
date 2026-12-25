@@ -10,7 +10,10 @@ use std::f32::consts::FRAC_PI_2;
 
 /// A patrol drives east towards the player with its crew aboard, and this is how its next case goes.
 fn patrol(answer: Answer, outcome: Outcome, check: Option<Deed>) -> (Game, Entity) {
-    let mut g = Game::new(vec![]);
+    patrol_between(vec![], answer, outcome, check)
+}
+fn patrol_between(walls: Vec<Obb>, answer: Answer, outcome: Outcome, check: Option<Deed>) -> (Game, Entity) {
+    let mut g = Game::new(walls);
     let make = move |mut commands: Commands, mut out: Out, mut police: ResMut<Police>, clock: Res<Clock>| {
         let at = Vec2::new(-24.0, -98.0);
         make_unit(&mut commands, &mut out, &mut police, at, FRAC_PI_2, Duty::Patrol, 2, false, None, clock.seconds)
@@ -690,6 +693,56 @@ fn a_crew_with_a_call_stays_in_the_queue_when_it_cannot_get_past() {
     assert!((0.0..8.0).contains(&x), "it stands at {x}");
 }
 
+/// Where a car was left in the lane of those who come from the other side, so that nobody gets past one that stands beside it.
+const LEFT_AT: Vec3 = Vec3::new(-2.0, 0.0, -102.0);
+
+/// In new-cars the crew found no place at the kerb because of such a car, and got out right beside it. The street was shut for a minute.
+#[test]
+fn a_crew_does_not_get_out_where_its_car_would_shut_the_street() {
+    // Nobody sees over the wall, so there is time.
+    let wall = Obb::new(Vec3::new(0.0, 2.0, -86.0), Vec3::new(24.0, 4.0, 0.5), 0.0, 0.0, Kind::Solid);
+    let (mut g, unit) = patrol_between(vec![wall], Answer::Complies, Outcome::Arrest, None);
+    g.make_car(LEFT_AT, -FRAC_PI_2, 1);
+    let who = Game::put(&mut g.app, Role::Criminal, Vec3::new(6.0, 0.0, -80.0), 0.0);
+    let witness = Game::put(&mut g.app, Role::Civilian, Vec3::new(40.0, 0.0, -80.0), 0.0);
+    g.run(0.1);
+    let crime = g.crime(CrimeKind::Robbery, who);
+    g.send(Report { who: witness, crime, calls_in_seconds: 0.0 });
+    for _ in 0..800 {
+        g.run(0.051);
+        if g.app.world().get::<Unit>(unit).unwrap().out {
+            let at = g.app.world().get::<Body>(unit).unwrap().at;
+            assert!((at.x - LEFT_AT.x).abs() > 18.0, "it shuts the street at {at}");
+            assert!((at.z + 98.0).abs() < 1.0, "it is not at its kerb but at {at}");
+            return;
+        }
+    }
+    let world = g.app.world();
+    panic!("nobody got out at {}: {:?}", world.get::<Body>(unit).unwrap().at, world.get::<Unit>(unit).unwrap().duty);
+}
+
+/// The same when it stood there before, once nobody has to hold somebody any more.
+#[test]
+fn an_officer_drives_the_car_on_that_shuts_the_street_while_the_other_one_leads_somebody() {
+    let (mut g, unit) = patrol(Answer::Complies, Outcome::Arrest, None);
+    let who = criminal(&mut g, CrimeKind::Robbery);
+    let mut seen = Seen::default();
+    seen.until(&mut g, who, Some(Stage::Led), 130.0);
+    g.make_car(LEFT_AT - Vec3::X * 20.0, -FRAC_PI_2, 1);
+    let there = Vec3::new(LEFT_AT.x - 20.0, 0.0, -98.0);
+    let world = g.app.world_mut();
+    let mut body = world.get_mut::<Body>(unit).unwrap();
+    (body.at, body.yaw, body.velocity) = (there, FRAC_PI_2, Vec3::ZERO);
+    let mut mine = world.get_mut::<Unit>(unit).unwrap();
+    assert!(mine.out);
+    (mine.speed, mine.park, mine.go) = (0.0, None, drive::Follower::default());
+    let at = |g: &Game| g.app.world().get::<Body>(unit).unwrap().at;
+    let far = (0..400).map(|_| (g.run(0.051), at(&g).distance(there)).1).fold(0.0, f32::max);
+    assert!(far > 18.0, "it still shuts the street at {}", at(&g));
+    seen.until(&mut g, who, Some(Stage::Rides), 90.0);
+    assert!(g.app.world().get::<Seated>(who).unwrap().car == unit, "{seen:?}");
+}
+
 /// Every lane before the crossing in the west is full of cars that stand.
 const FULL: [(f32, f32); 3] = [(-102.0, -78.0), (-98.0, -78.0), (-94.8, -78.0)];
 
@@ -774,7 +827,7 @@ fn seconds_in_a_junction_count_on_until_the_car_is_out_of_it() {
         let mut goes = |x: f32, speed: f32| {
             unit.speed = speed;
             let car = Plan { at: Vec2::new(x, -98.0), yaw: FRAC_PI_2, half: Vec2::new(0.9, 2.2) };
-            junction::watch(&p, &mut unit, &car, 0.0, 1.0);
+            junction::watch(&p, &mut unit, &car, false, 0.0, 1.0);
             unit.stand.seconds
         };
         let there = [(-85.5, 0.0), (-83.0, 6.0), (-84.0, -3.0), (-85.5, 0.0), (-60.0, 6.0)];

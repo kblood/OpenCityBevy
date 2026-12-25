@@ -1,14 +1,15 @@
-//! A police car does not stay in a junction. It stands there only while its officers have the suspect right there; else somebody drives
-//! it on to the kerb of a street that leaves it, or it is put there while nobody looks.
+//! A police car does not stay in a junction, nor where it shuts a street for everybody else. It stands there only while its officers have
+//! the suspect right there; else somebody drives it on to the kerb of a street that leaves the junction, or further along the street, or
+//! it is put there while nobody looks.
 
-use super::{Case, Duty, Police, Unit, units, vacant};
+use super::{CarSeen, Case, Duty, Police, Unit, units, vacant};
 use crate::{
     Plan, flat, force, park,
     roads::{Path, Roads},
 };
 use bevy::prelude::*;
 use oc_city::collide::World as Solids;
-use oc_contract::Body;
+use oc_contract::{Body, Keeper};
 
 /// The suspect is this near to a car that may stay for them, and this near to an officer who does not leave them to drive a car.
 pub const SCENE: f32 = 34.0;
@@ -29,6 +30,9 @@ pub const NO_WAY: f64 = 15.0;
 /// Streets that begin this near, and how far into them it goes at most.
 const EXITS: f32 = 35.0;
 const INTO: f32 = 60.0;
+/// Whoever shuts a street drives on along it if there is so much of it left. And how often it is looked at whether it is shut.
+const ALONG: f32 = 25.0;
+const LOOKS: f64 = 0.5;
 /// The first places it looks at are not further in than this, then this.
 const FIRST: [f32; 2] = [32.0, 46.0];
 pub const PACE: f32 = 9.0;
@@ -51,6 +55,8 @@ pub struct Stand {
     look_at: f64,
     /// Where it was last looked at, and whether that was in a junction.
     seen: Option<(Vec2, bool)>,
+    /// When it was last looked at whether it shuts the street, and whether it did.
+    shut: Option<(f64, bool)>,
 }
 impl Stand {
     pub fn inside(&mut self, roads: &Roads, car: &Plan) -> bool {
@@ -81,10 +87,28 @@ pub fn fights(p: &Police, duty: Duty, at: Vec2, reach: f32, now: f64) -> bool {
     }
 }
 
-/// Counts how long the car has stood in a junction for nothing, also when it backs off and comes forward again in between.
-pub fn watch(p: &Police, unit: &mut Unit, car: &Plan, now: f64, dt: f32) {
+/// Whether a crew that has to do with somebody else than the player shuts the street with its car. Who is at the wheel of another car
+/// does not count, they drive on.
+pub fn shuts(p: &Police, me: Entity, unit: &mut Unit, car: &Plan, now: f64) -> bool {
+    if !matches!(unit.duty, Duty::Case(_) | Duty::Fetch(_)) {
+        return false;
+    }
+    if let Some((_, shut)) = unit.stand.shut.filter(|s| now - s.0 < LOOKS) {
+        return shut;
+    }
+    let stands = |c: &&CarSeen| c.who != me && c.velocity.length() < 0.5 && c.plan.at.distance(car.at) < units::FURTHER_OUT;
+    let driven = |c: &CarSeen| c.keeper == Keeper::Civilian || c.keeper != Keeper::Police && p.folk.iter().any(|f| f.car == Some(c.who));
+    let standing = p.cars.iter().filter(stands).map(|c| park::Stands { car: c.plan, stays: !driven(c) });
+    let shut = park::shuts(car, &p.roads.around(car.at, park::ROAD), &standing.collect::<Vec<_>>());
+    unit.stand.shut = Some((now, shut));
+    shut
+}
+
+/// Counts how long the car has stood in a junction for nothing, also when it backs off and comes forward again in between. Or where it
+/// `shuts` a street.
+pub fn watch(p: &Police, unit: &mut Unit, car: &Plan, shuts: bool, now: f64, dt: f32) {
     if unit.speed.abs() < 1.0 {
-        let idle = unit.stand.inside(&p.roads, car) && !fights(p, unit.duty, car.at, SCENE, now);
+        let idle = (shuts || unit.stand.inside(&p.roads, car)) && !fights(p, unit.duty, car.at, SCENE, now);
         unit.stand.seconds = if idle { unit.stand.seconds + dt } else { 0.0 };
     } else if unit.speed > 4.0 && unit.stand.seconds > 0.0 && !unit.stand.inside(&p.roads, car) {
         unit.stand.seconds = 0.0;
@@ -122,11 +146,18 @@ pub fn drive_out(p: &Police, solids: &Solids, me: Entity, body: &Body, unit: &mu
         return;
     }
     let car = outline(body);
-    let ways = exits(p, me, &car);
+    let into = |lane: &Path| lane.sample(INTO.min(lane.length() - 1.0)).0;
+    let mut ways: Vec<Vec2> = exits(p, me, &car).into_iter().map(into).collect();
+    if !unit.stand.inside(&p.roads, &car) {
+        // It is in the street, which goes on.
+        let mine = p.roads.nearest(car.at, Some(car.yaw), true).map(|l| (&p.roads.edges[l.edge].path, l.s));
+        let on = mine.filter(|(lane, s)| lane.length() - s > ALONG);
+        ways.splice(0..0, on.map(|(lane, s)| lane.sample((s + INTO).min(lane.length() - 1.0)).0));
+    }
     let mut street = None;
     for i in 0..ways.len().min(3) {
-        let lane = ways[(unit.stand.tries + i) % ways.len()];
-        let Some(way) = p.roads.way(car.at, car.yaw, lane.sample(INTO.min(lane.length() - 1.0)).0) else { continue };
+        let to = ways[(unit.stand.tries + i) % ways.len()];
+        let Some(way) = p.roads.way(car.at, car.yaw, to) else { continue };
         let last = way.length() - 1.0;
         let look = |far: f32| units::place_on(p, solids, me, body, &way, (6.0, far.min(last)), places, |_| true);
         let place = FIRST.into_iter().chain([f32::INFINITY]).find_map(look);
@@ -146,9 +177,9 @@ pub fn drive_out(p: &Police, solids: &Solids, me: Entity, body: &Body, unit: &mu
     }
 }
 
-/// Whether it has got out of the junction and stands.
-pub fn is_out(p: &Police, unit: &mut Unit, car: &Plan) -> bool {
-    unit.speed.abs() < 0.6 && unit.go.path.length() > 0.0 && {
+/// Whether it has got out of the junction and stands, and does not shut a street there.
+pub fn is_out(p: &Police, unit: &mut Unit, car: &Plan, shuts: bool) -> bool {
+    !shuts && unit.speed.abs() < 0.6 && unit.go.path.length() > 0.0 && {
         let stands = unit.parked() || unit.go.left() < 4.0 || unit.go.tried();
         stands && !unit.stand.inside(&p.roads, car)
     }

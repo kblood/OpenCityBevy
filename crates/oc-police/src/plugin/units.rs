@@ -669,7 +669,7 @@ pub fn plan(
             vehicle.lights = dark && unit.duty == Duty::Block;
             unit.stand.leaves = None;
             if unit.duty == Duty::Lost {
-                junction::watch(p, unit, &junction::outline(body), now, dt);
+                junction::watch(p, unit, &junction::outline(body), false, now, dt);
             }
             // Whoever stole it drives it. With nobody alive at the wheel it stops.
             unit.order = Order::default();
@@ -705,7 +705,9 @@ pub fn plan(
         let aboard = unit.crew.iter().filter(|c| p.alive(**c)).all(|c| p.person(*c).is_some_and(|f| f.car == Some(car)));
         let me = junction::outline(body);
         let ready = unit.out || aboard && (parked || ended || unit.go.path.length() == 0.0);
-        junction::watch(p, unit, &me, now, dt);
+        // Whoever still waits for others to drive on does not shut the street, they do.
+        let shut = (unit.out || unit.stand.leaves.is_some() || aboard && (parked || ended)) && junction::shuts(p, car, unit, &me, now);
+        junction::watch(p, unit, &me, shut, now, dt);
         let late = unit.stand.seconds
             > match &goal {
                 _ if ready => junction::STOPPED,
@@ -716,7 +718,8 @@ pub fn plan(
         if junction::fights(p, unit.duty, at, junction::BUSY, now) {
             unit.stand.leaves = None;
         } else if late && (unit.out || aboard) && unit.stand.leaves.is_none() {
-            info!("{now:.1} a police car leaves the junction at {at:.0}: {:?}, crew {}", unit.duty, if unit.out { "out" } else { "in" });
+            let what = if unit.stand.inside(&p.roads, &me) { "leaves the junction" } else { "does not shut the street" };
+            info!("{now:.1} a police car {what} at {at:.0}: {:?}, crew {}", unit.duty, if unit.out { "out" } else { "in" });
             junction::leave(unit, now);
             if !unit.out {
                 unit.go.set(Path::default());
@@ -738,7 +741,7 @@ pub fn plan(
             continue;
         }
         let leaves = unit.stand.leaves;
-        if leaves.is_some() && junction::is_out(p, unit, &me) {
+        if leaves.is_some() && junction::is_out(p, unit, &me, shut) {
             unit.stand = junction::Stand::default();
             collects = comes(unit, p);
             let there = goal.as_ref().filter(|e| e.walk && (!e.drives || e.speed < 1.2) && at.distance(e.at) < 120.0);
@@ -768,8 +771,9 @@ pub fn plan(
                     None => near || ended,
                 };
                 let gets_out = stopped && halts && e.walk && far < 120.0 && (there || unit.go.hopeless() && leaves.is_none());
-                let shuts = gets_out && leaves.is_none() && p.roads.junction(&me);
+                let shuts = gets_out && leaves.is_none() && (p.roads.junction(&me) || junction::shuts(p, car, unit, &me, now));
                 if shuts && !junction::fights(p, unit.duty, at, junction::SCENE, now) {
+                    info!("{now:.1} a crew does not get out at {at:.0}, where its car is in everybody's way: {:?}", unit.duty);
                     junction::leave(unit, now);
                     unit.go.set(Path::default());
                     unit.park = None;
