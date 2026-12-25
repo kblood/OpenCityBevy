@@ -55,7 +55,7 @@ const REAL_WITHIN: f32 = 40.0;
 const SEARCH_ON_FOOT: f64 = 25.0;
 const SIREN_REACH: f32 = 120.0;
 /// They stop at most this far before the place they would like, and look again after this long when all is full.
-const FURTHER_OUT: f32 = 90.0;
+pub const FURTHER_OUT: f32 = 90.0;
 const PARK_AGAIN: f64 = 0.5;
 /// Whoever waits outside the army's fight stays where they are until their place is this far off.
 const WAIT_NEAR: f32 = 45.0;
