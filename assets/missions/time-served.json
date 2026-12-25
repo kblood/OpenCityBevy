@@ -21,7 +21,7 @@
   },
   "cars": {
     "patrol": { "name": "the patrol car", "model": "police_saloon", "paint": "#e8eaec", "at": [299.7, 112.0], "yaw": 0.0, "locked": true, "spare": true, "from": 1 },
-    "halden": { "name": "the judge's Halden", "model": "halden_suv", "paint": "#5a2f33", "at": [155.7, 101.0], "yaw": 3.1416, "spare": true }
+    "halden": { "name": "the judge's Halden", "model": "halden_suv", "paint": "#5a2f33", "at": [155.7, 101.0], "yaw": 3.1416, "spare": true, "lent": true }
   },
   "goals": [
     { "goal": "talk", "with": ["honoria"], "radius": 7.0, "text": "Talk to the judge.",

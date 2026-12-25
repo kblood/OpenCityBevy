@@ -25,7 +25,7 @@
   "cars": {
     "truck": { "name": "the army truck", "model": "army_truck", "paint": "#7d866a", "at": [453.6, 75.0], "yaw": 3.1416 },
     "kestrel": { "name": "the red helicopter", "model": "kestrel_heli", "paint": "#c8402f", "at": [585.0, -60.0], "yaw": -1.5708 },
-    "linden": { "name": "the grey Linden", "model": "linden_saloon", "paint": "#9a9c98", "at": [480.1, 93.0], "yaw": -1.5708, "spare": true },
+    "linden": { "name": "the grey Linden", "model": "linden_saloon", "paint": "#9a9c98", "at": [480.1, 93.0], "yaw": -1.5708, "spare": true, "lent": true },
     "left": { "name": "a truck of the Reserve", "model": "army_truck", "paint": "#7d866a", "at": [474.0, 21.0], "yaw": 1.5708, "locked": true, "spare": true },
     "right": { "name": "a truck of the Reserve", "model": "army_truck", "paint": "#7d866a", "at": [508.0, 21.0], "yaw": -1.5708, "locked": true, "spare": true }
   },

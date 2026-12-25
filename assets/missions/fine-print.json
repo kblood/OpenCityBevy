@@ -28,7 +28,7 @@
     "collector": { "name": "the young collector", "seed": 5604, "at": "hideout/sawgrass-tower/lobby", "yaw": 0.0, "does": "waits", "from": 9 }
   },
   "cars": {
-    "linden": { "name": "the grey Linden", "model": "linden_saloon", "paint": "#9a9c98", "at": [480.1, 93.0], "yaw": -1.5708, "spare": true }
+    "linden": { "name": "the grey Linden", "model": "linden_saloon", "paint": "#9a9c98", "at": [480.1, 93.0], "yaw": -1.5708, "spare": true, "lent": true }
   },
   "goals": [
     { "goal": "go", "to": "hideout/sawgrass-tower/office", "radius": 6.0, "level": [105.0, 112.0], "called_off": true,

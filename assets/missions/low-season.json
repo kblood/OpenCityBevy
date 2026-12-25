@@ -23,7 +23,7 @@
     "launch": { "name": "the police launch", "seed": 5401, "drives": "patrol", "does": "hunts", "from": 5 }
   },
   "cars": {
-    "truck": { "name": "the ice truck", "model": "dray_box", "paint": "#a9c3cf", "at": [-334.0, 311.2], "yaw": -1.5708 },
+    "truck": { "name": "the ice truck", "model": "dray_box", "paint": "#a9c3cf", "at": [-334.0, 311.2], "yaw": -1.5708, "lent": true },
     "rib": { "name": "the orange boat", "model": "harbour_rib", "paint": "#d8662b", "at": [637.6, 418.0], "yaw": 1.5708, "from": 1 },
     "patrol": { "name": "the police launch", "model": "harbour_patrol", "paint": "#dfe5ea", "at": [700.0, 560.0], "yaw": 0.6, "from": 5 }
   },

@@ -314,21 +314,20 @@ fn every_car_that_comes_stays_until_it_is_wanted() {
 /// the lists. Boats and aircraft are not asked: their prompts say BOARD and FLY.
 #[test]
 fn every_car_is_known_to_be_lent_or_stolen() {
-    // Somebody says so, or the goal names the friend whose car it is.
-    let lent = "completion-day/linden customer-survey/wagon dead-air/linden exhibit-b/halden if-it-rattles/truck keys/suv \
-        left-luggage/bobbin lesson-one/hatch light-fingers/bobbin night-round/pip one-look-at-the-sea/sedan paid-in-full/hatch \
-        partly-true/linden penmanship/roadster return-to-sender/moped second-chair/hatch the-last-loaf/van the-way-home/skarv \
-        three-tiers/pip";
-    let stolen = "a-light-and-somebody/van cleaning-rota/van contempt-of-kerb/coupe flight-plan/wages getaway-arithmetic/coupe \
-        glass-invoice/vireo heavy-goods/truck night-manifest/tolvan penmanship/hatch proof/van quay-credit-job/skarv \
-        quay-credit-job/truck quay-credit-job/van quiet-exit/linden reserve-duty/truck second-hand-brass/van the-ledger/left \
-        the-ledger/right the-ledger/truck time-served/patrol";
-    // The words leave it open. They say STEAL until somebody decides.
-    let open = "bread-and-water/van dead-weight/linden dead-weight/van final-notice/mote fine-print/linden getaway-arithmetic/hatch \
-        ground-school/linden house-contents/skarv house-contents/van last-address/halden low-season/truck quay-credit-job/hatch \
-        reserve-duty/van soft-landing/van stewardship/dray the-ledger/linden the-milk-round-record/float time-served/halden";
+    // Somebody says so, the goal names the friend whose car it is, or it stands ready for whoever takes the job.
+    let lent = "bread-and-water/van completion-day/linden customer-survey/wagon dead-air/linden dead-weight/linden \
+        exhibit-b/halden fine-print/linden ground-school/linden house-contents/skarv house-contents/van if-it-rattles/truck \
+        keys/suv last-address/halden left-luggage/bobbin lesson-one/hatch light-fingers/bobbin low-season/truck \
+        night-round/pip one-look-at-the-sea/sedan paid-in-full/hatch partly-true/linden penmanship/roadster reserve-duty/van \
+        return-to-sender/moped second-chair/hatch the-last-loaf/van the-ledger/linden the-way-home/skarv three-tiers/pip \
+        time-served/halden";
+    let stolen = "a-light-and-somebody/van cleaning-rota/van contempt-of-kerb/coupe dead-weight/van final-notice/mote \
+        flight-plan/wages getaway-arithmetic/coupe getaway-arithmetic/hatch glass-invoice/vireo heavy-goods/truck \
+        night-manifest/tolvan penmanship/hatch proof/van quay-credit-job/hatch quay-credit-job/skarv quay-credit-job/truck \
+        quay-credit-job/van quiet-exit/linden reserve-duty/truck second-hand-brass/van soft-landing/van stewardship/dray \
+        the-ledger/left the-ledger/right the-ledger/truck the-milk-round-record/float time-served/patrol";
     let known: Vec<(&str, bool)> =
-        [(lent, true), (stolen, false), (open, false)].iter().flat_map(|(l, is)| l.split_whitespace().map(|c| (c, *is))).collect();
+        [(lent, true), (stolen, false)].iter().flat_map(|(l, is)| l.split_whitespace().map(|c| (c, *is))).collect();
     let mut wrong = Vec::new();
     let mut seen = BTreeSet::new();
     for (id, m) in missions() {

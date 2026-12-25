@@ -26,7 +26,7 @@
       "from": 1, "round": [[104.0, 604.0], [82.0, 604.0]] }
   },
   "cars": {
-    "van": { "name": "the laundry van", "model": "tolvan_box", "paint": "#e6e3d6", "at": [-10.6, 576.0], "yaw": 0.0 },
+    "van": { "name": "the laundry van", "model": "tolvan_box", "paint": "#e6e3d6", "at": [-10.6, 576.0], "yaw": 0.0, "lent": true },
     "truck": { "name": "the army truck", "model": "army_truck", "paint": "#7d866a", "at": [76.7, 615.0], "yaw": 3.1416, "from": 1, "tough": 5 }
   },
   "goals": [

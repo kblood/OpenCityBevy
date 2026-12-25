@@ -23,7 +23,7 @@
       "from": 1, "stand_in": true }
   },
   "cars": {
-    "van": { "name": "the borrowed van", "model": "dray_box", "paint": "#c7a76a", "at": [-226.0, 215.6], "yaw": 1.5708, "spare": true }
+    "van": { "name": "the borrowed van", "model": "dray_box", "paint": "#c7a76a", "at": [-226.0, 215.6], "yaw": 1.5708, "spare": true, "lent": true }
   },
   "goals": [
     { "goal": "talk", "with": ["tove"], "radius": 7.0, "text": "Talk to Tove.",
