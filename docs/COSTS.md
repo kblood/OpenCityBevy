@@ -244,6 +244,31 @@ waits 0.14 ms at most.
 A new system therefore costs what it does, wherever it stands: a long one is not hidden behind others any more. What takes more than a
 millisecond should be spread over frames, or go to `task::begin` or over the threads by `par_iter`.
 
+## Windows
+
+A Windows PC (RTX 3080 Ti, Vulkan) took 7 to 8 ms for the drawing side's part before the picture where Linux takes 2. Two of Bevy's
+systems made up most of it, and both write much in small pieces into memory that lies on the card itself:
+
+- `prepare_clusters_for_gpu_clustering` fills a new list of 65,536 numbers for every picture, to sort Bevy's lights. The game has none of
+  Bevy's lights. `src/lights.rs` leaves one empty list.
+- `allocate_and_free_meshes` writes the shapes that move, people, animals and foam, column by column: 5.3 ms a frame. A megabyte so written took
+  3.9 ms, in one go 0.87. `src/moving.rs` lets such a shape keep its place on the card and sends it in one go.
+
+`scripts/play/windows-stops.txt`, a quiet place and the army at five stars, two runs each (67629de5). Average / median / 99 of 100 / worst in ms:
+
+| | quiet | army |
+|---|--:|--:|
+| Bevy's way | 9.36 / 8.99 / 26.52 / 61, 9.34 / 8.97 / 12.53 / 83 | 9.10 / 7.77 / 59.27 / 187, 8.38 / 7.72 / 25.34 / 188 |
+| both repairs | 5.28 / 5.06 / 9.53 / 47, 6.04 / 5.28 / 21.54 / 61 | 5.95 / 5.36 / 15.30 / 183, 5.57 / 5.17 / 16.08 / 60 |
+
+A laptop with Linux gains less: the work of all threads for a frame went from 21.1 to 18.9 ms in the quiet place and from 19.9 to 17.8 with the
+army, one run each. Its frames did not get measurably shorter, because there the graphics card is what they wait for.
+`--light-lists bevy` and `--moving-shapes bevy` take the repairs back, to compare.
+
+**The short stops on Windows are still there.** Now and then a frame takes 50 to 80 ms, or 180, often a few in a row, with the repairs and
+without. Without them the time was in the list of lights, with them it is in whatever else writes much: `moving::send`, or the
+picture of the HUD, which goes to the card as a whole. In those frames about 5 MB a second get through, whatever is written. Why is not known yet.
+
 ## What is left
 
 - `figures::show`, and the meshes of animals, birds, foam and lamps, are built anew in every frame because everything in them moves. To save
