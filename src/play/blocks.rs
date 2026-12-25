@@ -204,14 +204,15 @@ fn tried(device: &RenderDevice) -> String {
 const PAGE: usize = 4096;
 /// Large enough for the C runtime's own instruction and small enough to be tried from everywhere.
 const COPY: usize = 64 << 10;
+/// About as much as the HUD's picture, still within what that instruction gets.
+const LARGE: usize = 1 << 20;
 
 /// How long the same copy takes from every sixteenth place in a page, into memory for the card and into ordinary memory.
 fn copied(device: &RenderDevice) -> String {
-    let from = vec![1u8; COPY + 2 * PAGE];
+    let from = vec![1u8; LARGE + 2 * PAGE];
     let start = from.as_ptr().align_offset(PAGE).min(PAGE);
     let usage = BufferUsages::MAP_WRITE | BufferUsages::COPY_SRC;
     let buffer = device.create_buffer(&BufferDescriptor { label: Some("try"), size: COPY as u64, usage, mapped_at_creation: true });
-    let mut own = vec![1u8; COPY];
     let mut told =
         vec![format!("copies of 64 kB {} the processor's own instruction", if copies::by_instruction() { "by" } else { "not by" })];
     let places = || (0..PAGE).step_by(16).map(|shift| (shift, &from[start + shift..][..COPY]));
@@ -225,9 +226,13 @@ fn copied(device: &RenderDevice) -> String {
         });
         told.push(slow_places("in pieces of 4 kB", at, pieces.collect()));
     }
-    let at = own.as_ptr().addr();
-    let ordinary = places().map(|(shift, from)| (shift, took(|| std::hint::black_box(&mut own).copy_from_slice(from)))).collect();
-    told.push(slow_places("in ordinary memory in one go", at, ordinary));
+    // What the other way costs where the instruction is quick.
+    for (what, size, step) in [("in ordinary memory in one go", COPY, 16), ("1 MB of it", LARGE, 256)] {
+        let mut own = vec![1u8; size];
+        let at = own.as_ptr().addr();
+        let mut copy = |shift: usize| took(|| std::hint::black_box(&mut own).copy_from_slice(&from[start + shift..][..size]));
+        told.push(slow_places(what, at, (0..PAGE).step_by(step).map(|shift| (shift, copy(shift))).collect()));
+    }
     told.join("; ")
 }
 

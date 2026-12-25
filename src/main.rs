@@ -25,7 +25,9 @@ fn main() -> ExitCode {
     }
     let args: Vec<String> = oc_platform::env::args().skip(1).collect();
     let value = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1));
-    copies::settle(value("--copies").map(String::as_str));
+    if let Some(wrong) = copies::settle(value("--copies").map(String::as_str)) {
+        eprintln!("OpenCityBevy: {wrong}");
+    }
     let flag = |name: &str| args.iter().any(|a| a == name);
     let number = |name: &str, otherwise: f32| value(name).and_then(|s| s.parse().ok()).unwrap_or(otherwise);
     let script = value("--play").map(PathBuf::from);

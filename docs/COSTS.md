@@ -282,12 +282,27 @@ So the window makes it worse and is not all of it. What all slow writes have in 
 and no others, the C runtime leaves to the processor's instruction `rep movsb`, which on this PC's processor (AMD Zen 3) is known to be slow from
 some places to others. **That this is the cause is a conclusion from the code and not measured yet.** Two repairs, each with a way back:
 
-- `src/copies.rs` has the runtime copy without that instruction. `--copies runtime` leaves it as it was.
+- `src/copies.rs` has the runtime copy without that instruction, on AMD's family 25 (Zen 3 and 4) only. `--copies runtime` leaves it as it was,
+  `--copies loop` does it on any processor.
 - Of the HUD's picture only the parts that changed are sent, not all 0.9 MB (`crates/oc-hud/src/plugin/parts.rs`). `--hud-picture whole`.
 
-`BLOCKS tried: copies` in the log of `windows-stops.txt` tells how long the same copy takes from 256 places in a page.
-`src/copies.rs` changes a note that the runtime keeps for itself (`__favor`). If a later Visual C++ has no such note, the game does not link: then
-look whether its `memcpy.asm` still has `rep movsb`, and take the file out if not.
+`BLOCKS tried: copies` in the log of `windows-stops.txt` tells how long the same copy takes from 256 places in a page, towards the card and in
+ordinary memory, the latter for 1 MB too. That shows what the change costs on the PC it runs on. On all other processors nothing changes, so
+nothing can get slower there; whether they would gain or lose is **not measured**, `--copies loop` would tell. Zen 5 is among those: the report
+does not name it.
+
+`src/copies.rs` changes a variable that the runtime keeps for itself, `__favor`. Its head says which versions were read (Visual C++ 14.39.33519 and
+14.29.30133) and why it is safe: it is written once, before `main`, and only asked by `memcpy` and `memset`. The runtime is part of our program, so
+only a new Visual C++ on the PC that builds can change it:
+
+- Without that variable the game does not link ("unresolved external symbol __favor"). Then look whether `crt/src/x64/memcpy.asm` still has `rep movsb`.
+  If not, take `src/copies.rs` out.
+- If its bit no longer says what the processor says, the game leaves it alone and says so on its error output.
+- If `memcpy` no longer asks it, nothing breaks, and the stops may be back. `BLOCKS tried` shows that.
+
+The other way would be a copy routine of our own. The moving shapes could do that easily, by writing in pieces of 8 kB. The HUD's parts would need
+buffers of our own beside wgpu's, and what Bevy itself sends would stay as it is: lists of what is drawn, new pictures and shapes. That is
+the way to go if the variable should ever be gone.
 
 ## What is left
 
