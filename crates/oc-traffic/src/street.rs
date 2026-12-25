@@ -71,6 +71,9 @@ const HONK_AHEAD: f32 = 22.0;
 const PUSH_PACE: f32 = 2.0;
 /// An emergency car that stands or creeps is made way for as long as this; then it has arrived.
 const SIREN_STANDS: f32 = 20.0;
+/// A siren that is no faster than this, and no further from the middle of its lane, moves up in a queue and does not go round it.
+const MOVES_UP: f32 = 4.0;
+const IN_LINE: f32 = 1.2;
 /// Seconds a car stands at the kerb for sirens.
 const YIELDS: f32 = 8.0;
 /// After that long it counts so many seconds more, and does not stand for one again before they have run off.
@@ -982,7 +985,10 @@ impl Street {
             .collect();
         let rank = |i: &usize| {
             let c = &self.cars[*i];
-            let gives_way = self.graph.edges[c.edge].yields || self.next_turn(c) == Turn::Left;
+            let e = &self.graph.edges[c.edge];
+            // At the lights a lesser road has green on both sides: there only who turns left lets the others go.
+            let lesser = e.yields && self.graph.junctions[e.junction].rule != Rule::Signal;
+            let gives_way = lesser || self.next_turn(c) == Turn::Left;
             (gives_way && c.waited < PATIENCE, -c.waited, self.to_line(c))
         };
         order.sort_by(|a, b| {
@@ -1274,6 +1280,9 @@ impl Street {
     fn stranger_comes(&self, c: &Car, ways: &[usize]) -> bool {
         // A siren in a queue or before the junction wants to go on, too: nobody drives across in front of it.
         let waits = |t: &Thing| t.siren && !t.empty && self.stood(t) < SIREN_STANDS;
+        // Who does not turn across its lane need not stop for one that cannot come yet. Otherwise the car before it, that turns left,
+        // would be the only one to go, right before those who have green and go first.
+        let by = !self.graph.edges[c.edge].way && ways.first().is_some_and(|&w| self.graph.edges[w].turn != Turn::Left);
         self.things.iter().filter(|t| !t.person() && t.on_road && (t.velocity.length() > 2.0 || waits(t))).any(|t| {
             let to = t.at - c.at;
             let way = if t.velocity.length() > 2.0 { t.velocity.normalize() } else { t.forward };
@@ -1282,7 +1291,7 @@ impl Street {
             if along && to.dot(right_of(c.forward)).abs() < 2.5 {
                 return false;
             }
-            if t.siren && to.length() < 45.0 && way.dot(to) < 0.0 {
+            if t.siren && to.length() < 45.0 && way.dot(to) < 0.0 && !(by && way.dot(c.forward) < -0.7 && self.queues(t)) {
                 return true;
             }
             (0..=5).any(|k| {
@@ -1291,6 +1300,13 @@ impl Street {
                 ways.iter().map(|&w| &self.graph.edges[w].path).any(|w| !w.beyond(p, wide) && w.project(p).1.abs() < wide)
             })
         })
+    }
+
+    /// Is this siren in its lane behind a car that has to wait at the end of it? One that goes round the queue is not.
+    fn queues(&self, t: &Thing) -> bool {
+        let lane = self.graph.nearest(t.at, Some(t.forward), IN_LINE).filter(|l| !self.graph.edges[l.0].way);
+        let before = |(lane, s, _): (usize, f32, f32)| self.cars.iter().any(|o| o.edge == lane && o.s > s && !o.go && !o.cycle());
+        t.velocity.length() < MOVES_UP && lane.is_some_and(before)
     }
 
     /// Whether this lane lies in the closed street, whichever way it goes.
@@ -3396,6 +3412,86 @@ mod tests {
         // One that stands there for long has arrived.
         s.still.get_mut(&9).unwrap().0 = SIREN_STANDS;
         assert!(!comes(&mut s, l, 8.0, true));
+    }
+
+    /// Two who face each other at the lights, first at their lines: one goes straight on, the other turns left.
+    fn left_before_straight() -> (Street, u32, u32, Thing) {
+        let mut s = street(5);
+        let lanes = ["lane:2,1>1,1:0", "lane:0,1>1,1:0"].map(|id| lane(&s, id));
+        let ids = [(Turn::Straight, 3.0), (Turn::Left, 4.0)].into_iter().zip(lanes).enumerate().map(|(i, ((turn, before), lane))| {
+            let id = s.add(0, lane, s.graph.edges[lane].length() - before, 0.0).unwrap();
+            let way = *s.graph.edges[lane].next.iter().find(|&&n| s.graph.edges[n].turn == turn).unwrap();
+            s.cars[i].ahead = [way].into();
+            s.plan(i);
+            id
+        });
+        let ids: Vec<u32> = ids.collect();
+        // In the queue, right behind the one that turns.
+        let e = &s.graph.edges[lanes[1]];
+        let (at, way) = e.path.sample(e.length() - 11.0);
+        (s, ids[0], ids[1], Thing { siren: true, ..thing(Kind::Car, at, way) })
+    }
+
+    /// The seconds at which the two drive into the junction, and how long the siren has stood then.
+    fn who_goes_first(siren: bool) -> ([f32; 2], f32) {
+        let (mut s, straight, left, thing) = left_before_straight();
+        let lanes = [&s.cars[0], &s.cars[1]].map(|c| c.edge);
+        // It comes to the queue when the light is red.
+        while s.lamp(lanes[1]) != Some(Lamp::Red) {
+            s.lights.step(DT, &vec![Demand { ahead: [true; 4], ..Demand::default() }; s.graph.clusters.len()]);
+        }
+        let things: Vec<Thing> = siren.then_some(thing).into_iter().collect();
+        let mut went = [f32::INFINITY; 2];
+        for step in 0..900_u16 {
+            s.step(DT, &things, &[]);
+            for (n, id) in [straight, left].into_iter().enumerate() {
+                if went[n].is_infinite() && s.car(id).is_none_or(|c| c.edge != lanes[n]) {
+                    went[n] = f32::from(step) * DT;
+                }
+            }
+            if went.iter().all(|w| w.is_finite()) {
+                break;
+            }
+        }
+        (went, s.still.get(&thing.id).map_or(0.0, |t| t.0))
+    }
+
+    #[test]
+    fn who_turns_left_at_the_lights_lets_those_who_come_go_first() {
+        // Also on a lesser road, and when the one that turns is a little nearer to its line.
+        let ([straight, left], _) = who_goes_first(false);
+        assert!(straight < left && left < straight + 12.0, "straight on after {straight} s, to the left after {left} s");
+    }
+
+    #[test]
+    fn who_turns_left_before_a_siren_lets_those_who_come_go_first() {
+        // And both are gone before the siren counts as one that has arrived: nobody waits for each other.
+        let ([straight, left], stood) = who_goes_first(true);
+        assert!(straight < left && stood < SIREN_STANDS - 0.5, "straight on after {straight} s, left after {left} s, stood {stood} s");
+    }
+
+    #[test]
+    fn a_siren_is_made_way_for_unless_it_queues() {
+        let (mut s, _, left, siren) = left_before_straight();
+        let ways = s.passage(&s.cars[0]).0;
+        let comes = |s: &mut Street, t: Thing| {
+            s.things = vec![t];
+            s.still = [(t.id, (0.0, t.at))].into();
+            s.stranger_comes(&s.cars[0], &ways)
+        };
+        assert!(!comes(&mut s, siren));
+        // It goes round the queue: fast, or out in the other lane already.
+        assert!(comes(&mut s, Thing { velocity: siren.forward * 6.0, ..siren }));
+        assert!(comes(&mut s, Thing { at: siren.at - right_of(siren.forward) * 2.0, ..siren }));
+        // Who turns left would be in its way.
+        let l = s.cars[0].edge;
+        let turns = *s.graph.edges[l].next.iter().find(|&&n| s.graph.edges[n].turn == Turn::Left).unwrap();
+        assert!(s.stranger_comes(&s.cars[0], &[turns]));
+        // The car before it may go, or is gone: then the siren comes, too.
+        s.car_mut(left).unwrap().go = true;
+        assert!(comes(&mut s, siren));
+        s.cars.retain(|c| c.id != left);
+        assert!(comes(&mut s, siren));
     }
 
     #[test]
