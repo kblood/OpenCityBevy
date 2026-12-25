@@ -681,17 +681,21 @@ fn a_patrol_on_its_round_does_not_wait_for_long_in_a_junction() {
 /// It went round a car that turned right, into those who came from the other side, and shut the crossing for 40 s.
 #[test]
 fn a_patrol_in_a_junction_waits_for_somebody_who_turns_before_it() {
-    let (mut g, unit) = patrol(Answer::Complies, Outcome::Arrest, None);
-    let turns = driven(&mut g, Vec3::new(-79.6, 0.0, -97.5), 0.3);
-    g.run(1.0);
-    stands_in_the_crossing(&mut g, unit);
-    for _ in 0..160 {
-        g.run(0.051);
-        let (body, unit) = (g.app.world().get::<Body>(unit).unwrap(), g.app.world().get::<Unit>(unit).unwrap());
-        assert!((body.at.z + 98.0).abs() < 0.5 && !unit.go.backing(), "it goes round at {}", body.at);
+    // Nearly across already, and when it has only just begun but is a bit to the side.
+    for (z, yaw) in [(-97.5, 0.3), (-96.1, 0.9)] {
+        let (mut g, unit) = patrol(Answer::Complies, Outcome::Arrest, None);
+        let turns = driven(&mut g, Vec3::new(-79.6, 0.0, z), yaw);
+        g.run(1.0);
+        stands_in_the_crossing(&mut g, unit);
+        for _ in 0..160 {
+            g.run(0.051);
+            let (body, unit) = (g.app.world().get::<Body>(unit).unwrap(), g.app.world().get::<Unit>(unit).unwrap());
+            let stays = body.at.distance(CROSSING) < 2.0 && !unit.go.backing();
+            assert!(stays, "{z}: it does not wait at {}", body.at);
+        }
+        g.app.world_mut().despawn(turns);
+        assert!(gets_out_of_the_crossing(&mut g, unit, 5.0), "{z}");
     }
-    g.app.world_mut().despawn(turns);
-    assert!(gets_out_of_the_crossing(&mut g, unit, 5.0));
 }
 
 #[test]
