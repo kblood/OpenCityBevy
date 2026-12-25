@@ -30,6 +30,12 @@ const LIFTS: f64 = 2.4;
 const STOWS: f64 = 1.4;
 /// After so many seconds they take a step as done if they are near, and give up if not.
 const PATIENCE: f64 = 18.0;
+/// Whoever is to fetch the stretcher and has not come away from where they stood after so many seconds leaves it to the other one.
+const STUCK: f64 = 5.0;
+/// After so many seconds they take the stretcher out from the corner of the ambulance: a car stands too close behind it.
+const CORNER: f64 = 8.0;
+/// They run with an empty stretcher as long as it is further than this.
+const RUNS: f32 = 8.0;
 /// The stretcher rolls this far ahead of whoever pushes it.
 const PUSHED: f32 = 1.45;
 /// It never moves faster than this, m/s, whatever they do.
@@ -88,6 +94,10 @@ pub struct Care {
     aside: bool,
     /// Where the stretcher is.
     bed: (Vec2, f32),
+    /// The other one cannot get to the stretcher, so this one does it all.
+    alone: Option<Entity>,
+    /// Where they were when they were sent for it.
+    from: Vec2,
 }
 impl Care {
     /// Somebody lies on the stretcher.
@@ -206,6 +216,8 @@ fn begin(
         rolls: false,
         aside: false,
         bed,
+        alone: None,
+        from: at,
     })
 }
 
@@ -240,6 +252,8 @@ pub fn work(
                 }
             },
         };
+        let both = [lead, other];
+        let [lead, other] = c.alone.filter(|one| both.contains(one)).map_or(both, |one| [one; 2]);
         let lies = r.person(c.patient).copied();
         let waiting = !matches!(c.step, Step::Carry | Step::Return | Step::Stow | Step::Up);
         if waiting
@@ -290,6 +304,8 @@ pub fn work(
         let patience = PATIENCE + town.solids.car_stop(c.at).map_or(0.0, |s| s.distance(c.at) as f64);
         let far = |who: Entity, to: Vec2| spot(r, who).map_or(f32::INFINITY, |p| p.distance(to));
         let waited = now - c.since;
+        let at_doors = |who: Entity| far(who, doors(&van, 0.9)) < if waited > CORNER { 2.2 } else { 1.3 };
+        let long = van.at.distance(c.at) as f64 * PER_METRE;
         // One on each side of the patient.
         let across = crosses(&c, &van) * if c.aside { -1.0 } else { 1.0 };
         let sides = [c.at + across * 0.85, c.at - across * 0.85];
@@ -301,7 +317,7 @@ pub fn work(
         match c.step {
             Step::Walk => {
                 let back = doors(&van, 0.9);
-                if c.takes && far(other, back) < 1.3 {
+                if c.takes && at_doors(other) {
                     c.take_out(&mut commands, &mut out, &town.solids, &van, ground);
                 }
                 // Without it, if they do not get there.
@@ -371,6 +387,7 @@ pub fn work(
                     out.says("Medic", "There you are. Slowly now.");
                     c.next(Step::Up, now);
                 } else if !c.up && waited > HELPS * 0.4 {
+                    c.from = spot(r, other).unwrap_or(c.at);
                     c.next(if c.stretcher.is_some() { Step::Bring } else { Step::Fetch }, now);
                 }
             }
@@ -388,18 +405,43 @@ pub fn work(
                 let to = doors(&van, 0.9);
                 order(lead, kneel(0));
                 order(other, Task::Go { to, run: true });
-                if far(other, to) < 1.3 || waited > patience {
+                let stuck = waited > STUCK && far(other, c.from) < 1.0;
+                if at_doors(other) {
                     c.take_out(&mut commands, &mut out, &town.solids, &van, ground);
                     c.next(Step::Bring, now);
+                } else if other != lead && (stuck || waited > patience) {
+                    let left = far(other, to);
+                    info!(
+                        "{now:.1} a medic does not get to the stretcher, {left:.1} m from it at {:?}: the other one goes",
+                        spot(r, other)
+                    );
+                    order(other, Task::Stand);
+                    (c.alone, c.from) = (Some(lead), c.at);
+                    c.next(Step::Fetch, now);
+                } else if waited > patience + long {
+                    if c.living {
+                        // It stays where it is, and they are helped where they lie.
+                        info!("{now:.1} no medic gets to the stretcher");
+                        c.up = true;
+                        c.next(Step::Help, now);
+                    } else {
+                        c.take_out(&mut commands, &mut out, &town.solids, &van, ground);
+                        c.next(Step::Bring, now);
+                    }
                 }
             }
             Step::Bring => {
                 // To the other side of the patient, with the stretcher in between.
                 order(lead, kneel(0));
                 let to = sides[1] - across * 1.3;
-                order(other, Task::Go { to, run: false });
-                let bed_there = c.bed.0.distance(c.at) < 1.9;
-                if far(other, to) < 0.7 || bed_there && far(other, c.at) < 2.4 || waited > patience + 10.0 {
+                order(other, Task::Go { to, run: far(other, to) > RUNS });
+                let left = c.bed.0.distance(c.at);
+                let late = waited > patience + 10.0 + long;
+                if late && c.living && left > 4.0 {
+                    info!("{now:.1} the stretcher does not get to the patient, {left:.0} m from it");
+                    c.up = true;
+                    c.next(Step::Help, now);
+                } else if far(other, to) < 0.7 || left < 1.9 && far(other, c.at) < 2.4 || late {
                     c.bed = (c.at - across * 1.0, yaw_of(across) + std::f32::consts::FRAC_PI_2);
                     c.rolls = false;
                     if let Some(bed) = c.stretcher
@@ -439,7 +481,6 @@ pub fn work(
                 if other != lead {
                     order(lead, Task::Go { to: to + right(van.yaw) * 1.1, run });
                 }
-                let long = van.at.distance(c.at) as f64 * PER_METRE;
                 // With a car close behind the ambulance they get only so near.
                 let there = far(other, to) < if waited > 5.0 + long { 3.5 } else { 0.8 };
                 if there || waited > patience + 14.0 + long {

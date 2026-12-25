@@ -8,6 +8,10 @@ use std::{cmp::Reverse, collections::BinaryHeap};
 const RADIUS: f32 = 0.38;
 /// Whoever leans on a car is nearer to it than that. They may walk along it this near, but not through it.
 const LEANS: f32 = 0.2;
+/// In a narrow gap, as between the ambulance and a parked car, this much has to do. They get out there, so they have to get away, too.
+const SQUEEZE: f32 = 0.3;
+/// Whoever finds no more places than this round them, and the goal is not among them, is in such a gap.
+const POCKET: usize = 40;
 /// The heights a person needs free above their feet.
 const LOW: f32 = 0.5;
 const HIGH: f32 = 1.5;
@@ -17,7 +21,10 @@ const SIDE: i32 = HALF * 2 + 1;
 const REPLAN: f64 = 1.5;
 
 pub fn stands(world: &World, feet: f32, p: Vec2, cars: &[Plan]) -> bool {
-    world.walks(p, RADIUS) && cars.iter().all(|c| !c.holds(p, RADIUS)) && world.slide(p, RADIUS, feet + LOW, feet + HIGH).1.is_none()
+    fits(world, feet, p, cars, RADIUS)
+}
+fn fits(world: &World, feet: f32, p: Vec2, cars: &[Plan], room: f32) -> bool {
+    world.walks(p, room) && cars.iter().all(|c| !c.holds(p, room)) && world.slide(p, room, feet + LOW, feet + HIGH).1.is_none()
 }
 
 /// Whether somebody can walk straight from `from` (feet) to `to`.
@@ -46,8 +53,25 @@ pub fn clear(world: &World, from: Vec3, to: Vec2, cars: &[Plan]) -> bool {
 
 /// A way round what is between. If `to` cannot be reached, it leads to the reachable place nearest to it.
 pub fn find(world: &World, from: Vec3, to: Vec2, cars: &[Plan]) -> Vec<Vec2> {
+    let (way, left, looked) = search(world, from, to, cars, RADIUS, 0.0);
+    if left < CELL || looked > POCKET {
+        return way;
+    }
+    // Along the car they stand beside.
+    let p = Vec2::new(from.x, from.z);
+    let gap = |c: &Plan| (c.local(p).abs() - c.half).max(Vec2::ZERO).length();
+    let beside = cars.iter().map(|c| (gap(c), c.yaw)).filter(|c| c.0 < 1.0).min_by(|a, b| a.0.total_cmp(&b.0));
+    let narrow = search(world, from, to, cars, SQUEEZE, beside.map_or(0.0, |c| c.1));
+    if narrow.1 < left { narrow.0 } else { way }
+}
+
+/// The way for somebody who needs so much `room`, on a grid that is turned by `yaw`; how much is left at its end, and how many places
+/// were looked at.
+fn search(world: &World, from: Vec3, to: Vec2, cars: &[Plan], room: f32, yaw: f32) -> (Vec<Vec2>, f32, usize) {
     let origin = Vec2::new(from.x, from.z);
-    let place = |i: i32| origin + Vec2::new((i % SIDE - HALF) as f32, (i / SIDE - HALF) as f32) * CELL;
+    let turn = Vec2::from_angle(-yaw);
+    let place = |i: i32| origin + turn.rotate(Vec2::new((i % SIDE - HALF) as f32, (i / SIDE - HALF) as f32) * CELL);
+    let mut looked = 0;
     let near: Vec<Plan> = cars.iter().copied().filter(|c| c.at.distance(origin) < HALF as f32 * CELL + 6.0).collect();
     let start = HALF * SIDE + HALF;
     let count = (SIDE * SIDE) as usize;
@@ -62,6 +86,7 @@ pub fn find(world: &World, from: Vec3, to: Vec2, cars: &[Plan]) -> Vec<Vec2> {
     open.push(Reverse((cm(origin.distance(to)), start)));
     let mut best = (origin.distance(to), start);
     while let Some(Reverse((_, i))) = open.pop() {
+        looked += 1;
         let left = place(i).distance(to);
         if left < best.0 {
             best = (left, i);
@@ -72,7 +97,7 @@ pub fn find(world: &World, from: Vec3, to: Vec2, cars: &[Plan]) -> Vec<Vec2> {
         let (x, z) = (i % SIDE, i / SIDE);
         let mut can = |x: i32, z: i32| {
             let inside = (0..SIDE).contains(&x) && (0..SIDE).contains(&z);
-            inside && *free[(z * SIDE + x) as usize].get_or_insert_with(|| stands(world, from.y, place(z * SIDE + x), &near))
+            inside && *free[(z * SIDE + x) as usize].get_or_insert_with(|| fits(world, from.y, place(z * SIDE + x), &near, room))
         };
         for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)] {
             // No cutting of corners.
@@ -111,7 +136,7 @@ pub fn find(world: &World, from: Vec3, to: Vec2, cars: &[Plan]) -> Vec<Vec2> {
         way.push(at);
         n = far + 1;
     }
-    way
+    (way, best.0, looked)
 }
 
 /// One person's way to a goal that may move.
@@ -191,6 +216,36 @@ mod tests {
             assert!(world.slide(p, 0.2, 0.5, 1.5).1.is_none(), "in the wall at {p}");
         }
         assert!(seconds < 10.0, "took {seconds} s");
+    }
+
+    /// The ambulance stood in a queue: 0.8 m to the parked cars beside it, and the next car 2 m behind it.
+    #[test]
+    fn a_medic_gets_out_of_the_narrow_gap_between_the_ambulance_and_parked_cars() {
+        let world = World::from_boxes(vec![]);
+        let dt = 1.0 / 30.0;
+        for yaw in [0.0, 0.4, -1.2] {
+            let place = |x: f32, z: f32| crate::right(yaw) * x + crate::ahead(yaw) * z;
+            let small = Vec2::new(0.95, 2.2);
+            let van = Plan { at: Vec2::ZERO, yaw, half: Vec2::new(1.1, 3.15) };
+            let others = [(2.84, 1.9), (2.84, -3.1), (0.0, -7.45), (0.0, 6.95)].map(|(x, z)| Plan { at: place(x, z), yaw, half: small });
+            let cars = [van, others[0], others[1], others[2], others[3]];
+            let (mut p, to) = (place(1.54, 1.75), place(0.0, -4.05));
+            let (mut me, mut seconds) = (Walker::default(), 0.0);
+            while p.distance(to) > 0.4 {
+                seconds += dt;
+                assert!(seconds < 6.0, "{yaw}: still at {} beside the ambulance", van.local(p));
+                p += me.way(&world, &cars, Vec3::new(p.x, 0.0, p.y), to, 10.0 + f64::from(seconds), dt, &mut 1) * 3.6 * dt;
+                // No car gives way to them.
+                for c in cars {
+                    let (q, deep) = (c.local(p), c.half + 0.34 - c.local(p).abs());
+                    if deep.min_element() > 0.0 {
+                        let out =
+                            if deep.x < deep.y { Vec2::new(deep.x * q.x.signum(), 0.0) } else { Vec2::new(0.0, deep.y * q.y.signum()) };
+                        p += crate::right(yaw) * out.x + crate::ahead(yaw) * out.y;
+                    }
+                }
+            }
+        }
     }
 
     #[test]
