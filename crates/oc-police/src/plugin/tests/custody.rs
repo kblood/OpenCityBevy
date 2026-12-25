@@ -776,6 +776,38 @@ fn a_police_car_that_waits_in_the_other_lane_does_not_send_the_parked_one_away()
     }
 }
 
+/// In end-keys it began to turn round beside that queue, got stuck across the street and drove over the pavement into a garden.
+#[test]
+fn a_car_that_is_sent_away_does_not_turn_round_beside_a_full_lane() {
+    let (mut g, unit) = patrol(Answer::Complies, Outcome::Arrest, None);
+    let who = criminal(&mut g, CrimeKind::Robbery);
+    let mut seen = Seen::default();
+    seen.until(&mut g, who, Some(Stage::Led), 130.0);
+    // Against the traffic, so near the crossing that the street is no use, with an empty car beside it.
+    let there = Vec3::new(-72.0, 0.0, -98.0);
+    g.make_car(Vec3::new(there.x, 0.0, LEFT_AT.z), -FRAC_PI_2, 1);
+    for x in [-7.0, 7.0, 13.0] {
+        driven(&mut g, Vec3::new(there.x + x, 0.0, LEFT_AT.z), -FRAC_PI_2);
+    }
+    // The player looks at it, so that nobody just puts it aside.
+    g.app.insert_resource(View { eye: Vec3::new(0.0, 2.0, -97.0), forward: Vec3::NEG_X });
+    let world = g.app.world_mut();
+    let mut body = world.get_mut::<Body>(unit).unwrap();
+    (body.at, body.yaw, body.velocity) = (there, -FRAC_PI_2, Vec3::ZERO);
+    let mut mine = world.get_mut::<Unit>(unit).unwrap();
+    assert!(mine.out);
+    (mine.speed, mine.park, mine.go) = (0.0, None, drive::Follower::default());
+    let mut sent = false;
+    for i in 0..400 {
+        g.run(0.051);
+        let (body, mine) = (g.app.world().get::<Body>(unit).unwrap(), g.app.world().get::<Unit>(unit).unwrap());
+        sent |= mine.stand.leaves.is_some();
+        let road = (-106.0..-94.0).contains(&body.at.z) || body.at.x < -88.0;
+        assert!(road && !mine.go.turning(), "after {i} steps at {} heading {:.2}", body.at, body.yaw);
+    }
+    assert!(sent, "nobody sent it away");
+}
+
 /// Every lane before the crossing in the west is full of cars that stand.
 const FULL: [(f32, f32); 3] = [(-102.0, -78.0), (-98.0, -78.0), (-94.8, -78.0)];
 

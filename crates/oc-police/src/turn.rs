@@ -32,6 +32,8 @@ const DONE: f32 = 0.3;
 /// After so many changes between forward and back, or seconds, it is no use here.
 const LEGS: u32 = 8;
 const SECONDS: f32 = 12.0;
+/// With no room either way it waits this long for some.
+const BOXED: f32 = 4.0;
 
 /// The way of somebody who drives and is not to be cut off, for so many seconds on: longer than a turn stands across it.
 const COMES: f32 = 4.5;
@@ -148,12 +150,14 @@ pub struct Turn {
     back: bool,
     legs: u32,
     seconds: f32,
+    /// Seconds with no room either way.
+    boxed: f32,
 }
 impl Turn {
     /// Begins to turn towards `target`, on the side where there is more room.
     pub fn new<W: Fn(&Plan) -> bool>(car: &Plan, target: f32, around: &Around<W>) -> Turn {
         let worth = |side: f32| around.free(car, side / TURN_RADIUS, 1.0, 12.0) - 3.0 * missing(car.yaw, target, side);
-        Turn { side: if worth(1.0) >= worth(-1.0) { 1.0 } else { -1.0 }, back: false, legs: 0, seconds: 0.0 }
+        Turn { side: if worth(1.0) >= worth(-1.0) { 1.0 } else { -1.0 }, back: false, legs: 0, seconds: 0.0, boxed: 0.0 }
     }
     /// The other way: something was in the way after all.
     pub fn touched(&mut self) {
@@ -162,7 +166,7 @@ impl Turn {
     /// What to do this frame. `None`: it faces the right way, or it does not work here.
     pub fn step<W: Fn(&Plan) -> bool>(&mut self, car: &Plan, speed: f32, target: f32, around: &Around<W>, dt: f32) -> Option<Order> {
         self.seconds += dt;
-        if wrap(target - car.yaw).abs() < DONE || self.legs > LEGS || self.seconds > SECONDS {
+        if wrap(target - car.yaw).abs() < DONE || self.legs > LEGS || self.seconds > SECONDS || self.boxed > BOXED {
             // While it still rolls backwards, nobody but this looks behind it.
             return (speed < -LITTLE).then(Order::default);
         }
@@ -185,11 +189,15 @@ impl Turn {
             if stands > 0.0 {
                 self.back = !self.back;
                 self.seconds -= dt;
+            } else if around.freest(car, &[-lock, -lock * 0.5, -lock * 0.2, 0.0], -way, LITTLE, LITTLE).0 < LITTLE {
+                // Going to and fro on the spot is no try. The others may drive on.
+                self.boxed += dt;
             } else {
                 self.touched();
             }
             return Some(Order { speed: 0.0, curve });
         }
+        self.boxed = 0.0;
         // Not across the bows of whoever comes: they pass first. What is in their way already goes back out of it.
         let open = around.open(car, curve, way, free);
         if open < LITTLE {
@@ -300,6 +308,28 @@ mod tests {
                 assert!(!overlap(&car, &suspect), "{car:?} touches {suspect:?}, who came from {gap} m at {comes} m/s");
             }
             assert!(turned && wrap(car.yaw - FRAC_PI_2).abs() < 0.5 && car.at.x < suspect.at.x, "{car:?} after {suspect:?}");
+        }
+    }
+
+    /// In end-keys it stood across a street full of cars, and all its tries were gone within half a second.
+    #[test]
+    fn with_no_room_either_way_it_waits_for_some_but_not_for_long() {
+        let lanes = [lane(WEST), lane(EAST)];
+        for (gone, turns) in [(2.0, true), (f32::INFINITY, false)] {
+            let (mut car, mut speed) = (Plan { at: Vec2::new(0.0, -99.0), yaw: 0.0, half: HALF }, 0.0);
+            let near = [1.0, -1.0].map(|way| car.at + Vec2::Y * way * (HALF.y + 0.5));
+            let (mut turn, mut seconds) = (None::<Turn>, 0.0);
+            loop {
+                let folk = if seconds < gone { near.to_vec() } else { vec![] };
+                let around = Around { cars: vec![], folk, lanes: lanes.iter().collect(), wall: |_: &Plan| false, coming: None };
+                let turn = turn.get_or_insert_with(|| Turn::new(&car, FRAC_PI_2, &around));
+                let Some(order) = turn.step(&car, speed, FRAC_PI_2, &around, DT) else { break };
+                moves(&mut car, &mut speed, order);
+                seconds += DT;
+                assert!(!around.touches(&car, 0.0), "touches somebody at {car:?}");
+            }
+            assert_eq!(wrap(car.yaw - FRAC_PI_2).abs() < 0.5, turns, "{car:?} after {seconds} s");
+            assert!((2.0..9.0).contains(&seconds), "{seconds} s");
         }
     }
 

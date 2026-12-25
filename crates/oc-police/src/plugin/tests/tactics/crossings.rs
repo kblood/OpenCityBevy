@@ -63,6 +63,42 @@ fn a_car_left_in_a_junction_is_driven_to_the_side_of_a_street() {
     assert!(seat.is_none() || !g.is_out(car));
 }
 
+/// In end-keys they were called back while the car stood across the pavement, and it waited for the second one there.
+#[test]
+fn nobody_is_called_back_to_a_car_that_somebody_drives_out_of_the_way() {
+    let mut g = Game::hunt(1);
+    g.looks(Vec3::X);
+    let car = g.left_in_the_junction();
+    // The player is too far off for them to go on foot.
+    g.app.world_mut().get_mut::<Unit>(car).unwrap().left_at = 10.0;
+    let mut seconds = 0.0;
+    while g.is_out(car) {
+        g.run(0.1);
+        seconds += 0.1;
+        assert!(seconds < 25.0, "nobody calls them at all");
+    }
+    assert!(!g.shuts(car), "called to {} after {seconds} s", g.outline(car).at);
+}
+
+#[test]
+fn a_car_in_a_garden_is_not_out_of_the_way_yet() {
+    let mut g = Game::hunt(1);
+    let car = g.car_of_the_hunt(Vec2::new(0.0, -98.0), PI / 2.0);
+    let is_out = |g: &mut Game, z: f32| {
+        let look = move |police: Res<Police>, mut units: Query<(&Body, &mut Unit)>| {
+            let (body, mut unit) = units.get_mut(car).unwrap();
+            let plan = Plan { at: Vec2::new(0.0, z), ..junction::outline(body) };
+            (unit.speed, unit.park) = (0.0, None);
+            unit.go.set(crate::roads::Path::new([plan.at, Vec2::new(0.0, -98.0), Vec2::new(60.0, -98.0)]));
+            // It did not get on.
+            unit.go.pass();
+            junction::is_out(&police, &mut unit, &plan, false)
+        };
+        g.app.world_mut().run_system_once(look).unwrap()
+    };
+    assert!(is_out(&mut g, -97.0) && !is_out(&mut g, -90.0));
+}
+
 #[test]
 fn a_car_nobody_can_drive_out_of_a_junction_is_put_aside_only_while_nobody_looks() {
     for (forward, stays) in [(Vec3::X, true), (Vec3::Z, false)] {

@@ -38,6 +38,8 @@ const LOOKS: f64 = 0.5;
 /// The first places it looks at are not further in than this, then this.
 const FIRST: [f32; 2] = [32.0, 46.0];
 pub const PACE: f32 = 9.0;
+/// Further than this from every lane a car stands in a garden or on the pavement.
+const OFF_ROAD: f32 = 4.6;
 
 /// The car as seen from above.
 pub fn outline(body: &Body) -> Plan {
@@ -70,6 +72,10 @@ impl Stand {
                 inside
             }
         }
+    }
+    /// It chooses its way out again, from the first street on.
+    pub fn choose_again(&mut self) {
+        (self.tries, self.chose) = (0, f64::NEG_INFINITY);
     }
     /// Whether it `shuts` the street, looked at now and then.
     pub fn shuts(&mut self, p: &Police, me: Entity, duty: Duty, car: &Plan, now: f64) -> bool {
@@ -175,7 +181,9 @@ pub fn drive_out(p: &Police, solids: &Solids, me: Entity, body: &Body, unit: &mu
     let mut street = None;
     for i in 0..ways.len().min(3) {
         let to = ways[(unit.stand.tries + i) % ways.len()];
-        let Some(way) = p.roads.way(car.at, car.yaw, to) else { continue };
+        let onward = now < unit.onward;
+        let way = if onward { p.roads.way_onward(car.at, car.yaw, to) } else { p.roads.way(car.at, car.yaw, to) };
+        let Some(way) = way else { continue };
         let last = way.length() - 1.0;
         let look = |far: f32| units::place_on(p, solids, me, body, &way, (6.0, far.min(last)), places, |_| true);
         let place = FIRST.into_iter().chain([f32::INFINITY]).find_map(look);
@@ -198,7 +206,8 @@ pub fn drive_out(p: &Police, solids: &Solids, me: Entity, body: &Body, unit: &mu
 /// Whether it has got out of the junction and stands, and does not shut a street there.
 pub fn is_out(p: &Police, unit: &mut Unit, car: &Plan, shuts: bool) -> bool {
     !shuts && unit.speed.abs() < 0.6 && unit.go.path.length() > 0.0 && {
-        let stands = unit.parked() || unit.go.left() < 4.0 || unit.go.tried();
+        let on_road = || !p.roads.near(car.at, OFF_ROAD).is_empty();
+        let stands = unit.parked() || unit.go.left() < 4.0 || unit.go.tried() && on_road();
         stands && !unit.stand.inside(&p.roads, car)
     }
 }
