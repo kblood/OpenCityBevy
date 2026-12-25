@@ -18,7 +18,8 @@ pub struct OneByOnePlugin {
 impl OneByOnePlugin {
     /// What `--one-by-one` asks for: `off` is Bevy's way, `one` only the game's side, and otherwise it is both.
     pub fn asked(how: Option<&str>) -> Option<Self> {
-        (how != Some("off")).then(|| Self { drawing: how != Some("one") })
+        let drawing = how != Some("one");
+        (how != Some("off")).then_some(Self { drawing })
     }
 }
 
