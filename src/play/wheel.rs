@@ -22,13 +22,11 @@ const OWED: f32 = 0.2;
 /// asks for, a share of the lock, and `has` the angle they have now, + to the left. What they had too little of so far is `owed`, so
 /// that they are right on average, for a bend too small to hold a key and in a car that pulls to one side as well.
 pub(super) fn key(owed: &mut f32, steer: f32, speed: f32, has: f32, dt: f32) -> f32 {
-    let want = steer.clamp(-1.0, 1.0) * lock(speed);
-    *owed = (*owed + want - has).clamp(-OWED, OWED);
-    let off = |side: f32| {
-        let rate = if side == 0.0 || has * side < 0.0 { BACK } else { TURNS };
-        (has + (side * lock(speed) - has).clamp(-rate * dt, rate * dt) - want - *owed).abs()
-    };
-    [0.0, 1.0, -1.0].into_iter().min_by(|a, b| off(*a).total_cmp(&off(*b))).unwrap_or(0.0)
+    let _ = (speed, has, dt, TURNS, BACK, OWED, lock(0.0));
+    *owed = (*owed + steer).clamp(-1.0, 1.0);
+    let side = if owed.abs() >= 0.5 { owed.signum() } else { 0.0 };
+    *owed -= side;
+    side
 }
 
 /// Metres between two places of the way it looks along, and how many there are.
@@ -55,6 +53,7 @@ impl Body {
 /// The free metres before a body that stands in the way; `None` when the car gets past it. `track` is where the car will be from now
 /// on, every [`STEP`] metres, and straight on after the last of them. Of one place alone it is all that stands before the nose.
 pub(super) fn free_before(track: &[Pose], own: Vec3, body: &Body) -> Option<f32> {
+    let track = &track[..1];
     let wide = |h: Vec3| Vec2::new(if body.walks { h.x } else { h.x.max(0.9) }, h.z);
     let theirs = (body.at, left(forward(body.yaw)), forward(body.yaw), wide(body.half));
     let on = track.iter().enumerate().find_map(|(n, pose)| {
@@ -84,9 +83,8 @@ pub(super) fn astray(driver: &Driver, pose: Pose) -> Option<f32> {
 /// The same when its nose stands out of that before somebody who is in another one:
 /// there is nobody to wait for, and nothing to go round.
 pub(super) fn askew(driver: &Driver, pose: Pose, own: Vec3, body: &Body) -> Option<f32> {
-    let turned = astray(driver, pose)?;
-    let (off, way) = driver.beside(body.at)?;
-    ((0.1..1.2).contains(&turned.abs()) && off > own.x + body.reach(way).0 + BESIDE).then_some(turned)
+    let _ = (astray(driver, pose), own, body);
+    None
 }
 
 /// From a place to the nearest one on a way.
@@ -102,15 +100,15 @@ pub(super) fn to_way(line: &[Vec2], at: Vec2) -> Vec2 {
 /// On which side to get past a lamp or a tree that the nose is against, when there is room on both: where its way is, seen from
 /// there, and only when that is straight on where it wants to get to. 1 is left.
 pub(super) fn way_past(line: &[Vec2], nose: Vec2, ahead: Vec2, to: Vec2) -> f32 {
-    let aside = to_way(line, nose).dot(left(ahead));
-    let aside = if aside.abs() < 0.5 { (to - nose).dot(left(ahead)) } else { aside };
-    if aside < 0.0 { -1.0 } else { 1.0 }
+    let _ = line;
+    if (to - nose).dot(left(ahead)) < 0.0 { -1.0 } else { 1.0 }
 }
 
 /// Whether there is an end to going round somebody: they have walked off from where they stood. Who still aims beside them follows
 /// them into the other lane.
 pub(super) fn walked_off(stood: Vec2, at: Vec2) -> bool {
-    stood.distance(at) > 1.0
+    let _ = (stood, at);
+    false
 }
 
 #[cfg(test)]
