@@ -234,6 +234,12 @@ fn nobody_has_to_outrun_the_helicopter_after_the_regatta() {
     }
 }
 
+/// After every choice that matters to this mission, and after none.
+fn with_and_without(m: &Mission) -> [Run; 2] {
+    let chosen = m.goals.iter().flat_map(|g| g.conditions()).filter(|c| !c.starts_with('!') && *c != SEEN).map(String::from).collect();
+    [chosen, Vec::new()].map(|tags| Run::new(Arc::new(m.clone()), &made_up(m), tags).expect("all places"))
+}
+
 /// Whether somebody has a part from this goal on, whatever was chosen before it.
 fn has_part(runs: &mut [Run], id: &str, goal: usize) -> bool {
     runs.iter_mut().any(|run| {
@@ -248,10 +254,7 @@ fn whoever_speaks_or_is_armed_has_a_part() {
     let words = |name: &str| name.to_lowercase().split(' ').map(String::from).collect::<Vec<_>>();
     let mut wrong = Vec::new();
     for (id, m) in missions() {
-        let chosen: Vec<String> =
-            m.goals.iter().flat_map(|g| g.conditions()).filter(|c| !c.starts_with('!') && *c != SEEN).map(String::from).collect();
-        let map = made_up(&m);
-        let mut runs = [chosen, Vec::new()].map(|tags| Run::new(Arc::new(m.clone()), &map, tags).expect("all places"));
+        let mut runs = with_and_without(&m);
         for (who, p) in &m.people {
             if !has_part(&mut runs, who, p.from) {
                 wrong.push(format!("{id}: {who} ({:?}, armed with {:?}) comes for nothing", p.does, p.weapon));
@@ -287,10 +290,10 @@ fn whoever_speaks_or_is_armed_has_a_part() {
 fn every_car_that_comes_stays_until_it_is_wanted() {
     let mut wrong = Vec::new();
     for (id, m) in missions() {
-        let mut run = Run::new(Arc::new(m.clone()), &made_up(&m), Vec::new()).expect("all places");
+        let mut runs = with_and_without(&m);
         for (car, c) in &m.cars {
-            run.goal = c.from;
-            if !run.needs_car(car) {
+            runs.iter_mut().for_each(|run| run.goal = c.from);
+            if !runs.iter().any(|run| run.needs_car(car)) {
                 wrong.push(format!("{id}: {} comes for nothing", c.name));
             }
         }
