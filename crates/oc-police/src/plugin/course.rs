@@ -912,7 +912,7 @@ fn otherwise(
     let own = back_door_of(p, units, c.unit, who, at).map(|d| d.0.distance(at));
     let ways = [own, Some(STATION_ROOM.0.outside.distance(at))];
     let ways = ways.into_iter().enumerate().filter_map(|(i, far)| Some((i, far?)));
-    let brings = brought_in(deed, c.answer);
+    let brings = brought_in(deed, c.answer) && false;
     let ways = ways.filter(|(i, far)| !c.tried[*i] && (*far < WALKS.1 || *i == 1 && brings));
     let Some((i, far)) = ways.min_by(|a, b| a.1.total_cmp(&b.1)) else { return (None, Some(End::WalksOn)) };
     c.tried[i] = true;
