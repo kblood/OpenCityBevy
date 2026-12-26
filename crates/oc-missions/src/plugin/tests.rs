@@ -1307,6 +1307,19 @@ fn who_is_adrift_waves_comes_over_rides_along_and_is_ashore_once_nobody_looks() 
     let goal = game.res::<Goal>().clone();
     assert_eq!((goal.text.as_str(), act(&game)), ("Hold still.", Act::Sit));
     assert!(goal.seconds_left.is_some_and(|s| s > 60.0), "no countdown that looks like the end: {:?}", goal.seconds_left);
+    // Off again while he is in the water: he does not come after a boat that has left, and the text sends one back.
+    game.wait(2.8);
+    game.put(boat, 700.0, 0.0);
+    game.wait(1.5);
+    assert_eq!(game.res::<Goal>().text, "Fetch.");
+    assert!(game.at(pim).distance(Vec2::new(760.0, 0.0)) < 10.0, "{}", game.at(pim));
+    // Without the boat the text asks for it.
+    game.send(GetOut { who: hero, dive: false });
+    game.wait(0.5);
+    assert_eq!(game.res::<Goal>().text, "Get back into the boat.");
+    game.send(GetIn { who: hero, car: boat, seat: 0, force: false });
+    game.wait(0.5);
+    game.put(boat, 752.0, 0.0);
     assert!(game.until(8.0, |g| g.res::<Goal>().text == "Home."));
     let sits = |g: &Game| g.app.world().get::<Seated>(pim).is_some_and(|s| s.car == boat && s.seat == 1);
     assert!(sits(&game), "the goal is not done before he sits");

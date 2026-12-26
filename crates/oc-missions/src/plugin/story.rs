@@ -883,6 +883,8 @@ const AFLOAT: f32 = 0.1;
 /// They stand and wave until the player is so near, and call out from here on.
 const WAVES: f32 = 22.0;
 const CALLS: f32 = 110.0;
+/// Nobody comes over to a boat that has gone on farther than this.
+const REACH: f32 = 14.0;
 
 enum Adrift {
     AtSea,
@@ -927,6 +929,7 @@ fn adrift(
         if let Some((car, boat)) = boat
             && st.seat(e.entity).is_none()
             && boat.speed.abs() < SLOW
+            && boat.at.distance(at) < REACH
             && st.now() - e.asked > 0.5
         {
             e.asked = st.now();
