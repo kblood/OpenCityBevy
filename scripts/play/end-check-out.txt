@@ -26,7 +26,7 @@ walk -123.5 -198 20
 wait 2
 walk -121 -194 20
 walk -119.6 -189 20
-reach 10 picture of mr pike
+reach 10 look mr pike straight in the face
 run -118.8 -181 20
 run -118.4 -166 20
 run -112 -165.4 20

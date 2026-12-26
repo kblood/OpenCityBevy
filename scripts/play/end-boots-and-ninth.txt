@@ -64,7 +64,7 @@ shot ninth-microphones
 reach 6 keep still
 run 316 -733.2 20
 walk 325 -732.8 20
-reach 24 take its picture
+reach 24 look straight at it over the rail
 # At the wall, and not behind the post in the corner.
 walk 327.2 -732.5 10
 face 334 -0.9 -724 8
