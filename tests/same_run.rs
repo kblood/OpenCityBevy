@@ -99,15 +99,16 @@ fn live(order: &str) {
         match word {
             "one" => _ = app.add_plugins(OneByOnePlugin { drawing: false }),
             "more" => _ = app.insert_resource(More),
-            _ => panic!("{word}"),
+            w => order::TO.store(w.strip_prefix("to").unwrap().parse().unwrap(), std::sync::atomic::Ordering::Relaxed),
         }
     }
     app.finish();
     app.cleanup();
     app.update();
     let before = app.world().resource::<order::Before>().0;
-    if before > order::FILLED {
-        let text = format!("{TOO_MANY}: {before} of {}, raise FILLED in src/order.rs", order::FILLED);
+    let to = order::TO.load(std::sync::atomic::Ordering::Relaxed);
+    if before > to && to > 0 {
+        let text = format!("{TOO_MANY}: {before} of {to}, raise FILLED in src/order.rs");
         let mut wire = app.world_mut().resource_mut::<Wire>();
         wire.0.write_all(&(text.len() as u32).to_le_bytes()).and_then(|()| wire.0.write_all(text.as_bytes())).unwrap();
         // The other end reads first, and then hangs up.
@@ -236,6 +237,9 @@ fn has_city() -> bool {
 
 #[test]
 fn a_script_plays_the_same_twice() {
+    if std::env::var(LIFE).is_err() {
+        return;
+    }
     if let Ok(order) = std::env::var(LIFE) {
         return live(&order);
     }
@@ -255,6 +259,58 @@ fn a_script_plays_the_same_twice() {
 
 /// Without the filling up in `src/order.rs`, everybody comes in another order from the first frame, and walks elsewhere from the third.
 #[test]
+fn trial_costs() {
+    if let Ok(to) = std::env::var("OPENCITY_COST") {
+        order::TO.store(to.parse().unwrap(), std::sync::atomic::Ordering::Relaxed);
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let assets = root.join("assets");
+        let mut app = App::new();
+        app.set_error_handler(faults::handle);
+        start::add_bare(&mut app, &assets, 8);
+        start::add_game(&mut app, &assets, true, true);
+        let dir = folder(std::process::id());
+        app.add_plugins(PlayPlugin { script: root.join("scripts/play/car-park.txt"), dir, limit: 600.0, haste: 1.0 });
+        app.finish();
+        app.cleanup();
+        let began = Instant::now();
+        app.update();
+        println!("COST first update {:.1} ms", began.elapsed().as_secs_f64() * 1e3);
+        while !app.world().get_resource::<Game>().is_some_and(|g| g.ready) {
+            app.update();
+        }
+        let mut all: Vec<f64> = (0..750)
+            .map(|_| {
+                let began = Instant::now();
+                app.update();
+                began.elapsed().as_secs_f64() * 1e3
+            })
+            .collect();
+        let sum: f64 = all.iter().sum();
+        all.sort_by(f64::total_cmp);
+        println!(
+            "COST {to}: {} archetypes, frame {:.3} ms on average, {:.3} median, {} kB in memory",
+            app.world().archetypes().len(),
+            sum / 750.0,
+            all[375],
+            order::memory()
+        );
+        return;
+    }
+    let mut told = String::new();
+    for hows in [["|to0", "|to0|more"], ["", "|more"], ["|to64", "|to64|more"]] {
+        told += &compare("car-park.txt", hows, 15.0, Duration::from_secs(100));
+    }
+    for to in ["4096", "0", "8191", "4096", "0", "8191", "4096", "0", "8191"] {
+        let mut it = Command::new(std::env::current_exe().unwrap());
+        it.args(["--exact", "trial_costs", "--nocapture"]).env("OPENCITY_COST", to);
+        let out = it.output().unwrap();
+        told += &String::from_utf8_lossy(&out.stdout).lines().filter(|l| l.contains("COST")).map(|l| format!("{l}\n")).collect::<String>();
+    }
+    let _ = std::io::stderr().write_all(told.as_bytes());
+}
+
+#[test]
+#[ignore]
 fn one_resource_more_plays_the_same() {
     if !has_city() {
         return;

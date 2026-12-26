@@ -145,6 +145,14 @@ fn fill(world: &mut World, to: usize) -> Result<usize, String> {
     Ok(had)
 }
 
+/// Only here, to try others.
+pub static TO: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(FILLED);
+/// Kilobytes in memory.
+pub fn memory() -> i64 {
+    let text = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+    text.lines().find_map(|l| l.strip_prefix("VmRSS:")?.trim().split(' ').next()?.parse().ok()).unwrap_or(0)
+}
+
 #[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
 struct Filling;
 
@@ -153,7 +161,10 @@ pub fn fill_up(app: &mut App) {
     app.init_resource::<Before>().add_systems(Filling, |world: &mut World| {
         let had = world.archetypes().len();
         world.resource_mut::<Before>().0 = had;
-        match fill(world, FILLED) {
+        let (to, began, kb) = (TO.load(std::sync::atomic::Ordering::Relaxed), std::time::Instant::now(), memory());
+        let done = fill(world, to);
+        println!("COST had {had} to {to}: {:.2} ms, {} kB more", began.elapsed().as_secs_f64() * 1e3, memory() - kb);
+        match done {
             Ok(had) => info!("{had} archetypes before the game, filled up to {FILLED}"),
             Err(text) => error!("{text}"),
         }
