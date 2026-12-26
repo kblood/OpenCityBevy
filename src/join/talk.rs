@@ -302,6 +302,7 @@ fn put_out(d: &mut Damage) {
     let was = d.clone();
     d.repair();
     (d.sides, d.dents, d.glass, d.lamps, d.tyres) = (was.sides, was.dents, was.glass, was.lamps, was.tyres);
+    d.breaks = was.breaks;
     (d.health, d.engine, d.stage) = (was.health.max(0.05), was.engine.min(0.6), Stage::Dark);
 }
 
