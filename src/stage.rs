@@ -288,11 +288,14 @@ fn setup(
         neon: images.add(citymesh::bake_image(vec![0; 4 * 4 * 4], 4)),
         roofs: images.add(citymesh::bake_image(vec![0; 4 * 4], 4)),
         soft: false,
+        low: false,
     };
-    let (blended, retro) = (materials.add(Retro { soft: true, ..hard.clone() }), materials.add(hard));
-    // What is blended is a program of its own, and that is built while the city loads.
-    let (light, _) = citymesh::lamp_light(&[Vec3::ZERO]);
-    commands.spawn((Mesh3d(meshes.add(light)), MeshMaterial3d(blended.clone()), NoFrustumCulling, Warm));
+    // What is blended is a program of its own, and so is Low: they are built while the city loads, for the quality may change at any time.
+    let blended = materials.add(Retro { soft: true, ..hard.clone() });
+    let programs = [blended.clone(), materials.add(hard.clone()), materials.add(Retro { low: Retro::plain(0), ..hard.clone() })];
+    let light = meshes.add(citymesh::lamp_light(&[Vec3::ZERO]).0);
+    commands.spawn_batch(programs.map(|program| (Mesh3d(light.clone()), MeshMaterial3d(program), NoFrustumCulling, Warm)));
+    let retro = materials.add(hard);
     let plate_mesh = Mesh2d(meshes.add(Rectangle::new(1.0, 1.0)));
     let mut add = |(mesh, bounds): (Mesh, Aabb)| (Mesh3d(meshes.add(mesh)), MeshMaterial3d(retro.clone()), bounds, NoAutoAabb);
 
@@ -522,6 +525,16 @@ fn thin(stage: Res<Stage>, picture: Res<sky::Picture>, mut all: Query<&mut MeshM
         if material.0 != *wanted {
             material.0 = wanted.clone();
         }
+    }
+}
+
+/// Low draws the city with a program of its own. A material that changes has all of the city chosen anew, so only when the quality does.
+fn choose_program(stage: Res<Stage>, picture: Res<sky::Picture>, mut materials: ResMut<Assets<Retro>>) {
+    let low = Retro::plain(picture.quality);
+    if materials.get(&stage.retro).is_some_and(|m| m.low != low)
+        && let Some(mut material) = materials.get_mut(&stage.retro)
+    {
+        material.low = low;
     }
 }
 
@@ -819,7 +832,7 @@ impl Plugin for StagePlugin {
                     // The size, the quality and the outlines are the same for the plates, the city, the sky and the water: in one frame.
                     (
                         show_world.after(show_plates).before(Water::Drawn).before(oc_sky::plugin::Drawn),
-                        thin,
+                        (thin, choose_program),
                         dress_cars,
                         dent_cars,
                         tuned::dress,
@@ -868,6 +881,25 @@ mod tests {
             world.run_system_once(thin).unwrap();
             let worn = [glass, wall].map(|e| world.get::<MeshMaterial3d<Retro>>(e).unwrap().0.clone());
             assert_eq!(worn, [wanted.clone(), retro.clone()], "quality {quality}, outlines {outline}");
+        }
+    }
+
+    /// The city changes its program with the quality and at no other time, for that costs a look at everything that wears it.
+    #[test]
+    fn the_city_wears_the_program_of_its_quality() {
+        let mut materials = Assets::<Retro>::default();
+        let none = Handle::<Image>::default();
+        let material = Retro { skins: none.clone(), baked: none.clone(), neon: none.clone(), roofs: none, soft: false, low: false };
+        let retro = materials.add(material);
+        let mut world = World::new();
+        world.insert_resource(materials);
+        world.insert_resource(Stage { retro: retro.clone(), ..default() });
+        for (quality, low, changes) in [(2, false, false), (1, false, false), (0, true, true), (0, true, false), (2, false, true)] {
+            world.insert_resource(sky::Picture { quality, ..default() });
+            world.clear_trackers();
+            world.run_system_once(choose_program).unwrap();
+            assert_eq!(world.is_resource_changed::<Assets<Retro>>(), changes, "quality {quality}");
+            assert_eq!(world.resource::<Assets<Retro>>().get(&retro).unwrap().low, low, "quality {quality}");
         }
     }
 

@@ -78,8 +78,9 @@ It does not see a change of the settings that a material asks Bevy for (`special
 Chrome only takes a program back if the same WebGL extensions are switched on as when it was built. So `EXTENSIONS` in `web/boot.js` is the
 list that the crate `glow` switches on; when that crate changes, look there.
 
-On a desktop `retro.wesl` makes two programs, one for walls and one for what is blended, which differ in one constant. In a browser both are
-one program, and the constant is a number in each material's own buffer: `src/look/shader.rs` and `src/look/joined.rs`.
+On a desktop `retro.wesl` makes three programs: one for walls, one for walls in Low quality and one for what is blended. They differ in a
+constant each. In a browser all are one program: whether something is blended is a number in each material's own buffer (`src/look/shader.rs`
+and `src/look/joined.rs`), and the quality is asked for as it always was (`Retro::plain` in `src/look.rs`).
 
 While the page builds, the cameras are off (`hold` in `src/web.rs`). **Switch a camera on before Bevy's `CheckVisibility`, never after it**:
 otherwise Bevy 0.20 passes over the sprites that it sees and does not come back to them, and the screen stays black.

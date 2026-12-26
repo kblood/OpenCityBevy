@@ -162,6 +162,14 @@ pub struct Retro {
     pub roofs: Handle<Image>,
     /// The card blends it with what lies behind: light in the air, glass, turning blades. Else some of its pixels are left out.
     pub soft: bool,
+    /// Drawn with the program of Low quality, which has nothing in it that only the others draw. See [`Retro::plain`].
+    pub low: bool,
+}
+impl Retro {
+    /// Whether the city is drawn with Low's own program in this quality. A browser takes seconds to build a program and has one for all.
+    pub fn plain(quality: u8) -> bool {
+        quality == 0 && !cfg!(target_arch = "wasm32")
+    }
 }
 pub const BULBS: usize = 8;
 /// So many people behind the glass of cars can be seen at once: see [`crate::glass`].
@@ -240,14 +248,17 @@ impl Plugin for RetroPlugin {
 /// `assets/sky/retro.wesl`: 0 look, 1 and 2 skins, 3 and 4 baked light, 5 broken lamps, 6 bulbs and who sits in cars, 7 rooms, 8 the light of signs,
 /// 9 the shadows of what moves, 10 the roofs.
 impl AsBindGroup for Retro {
-    type Data = ();
+    /// Whether it is [`Retro::low`]: that chooses the program.
+    type Data = bool;
     type Param = (SRes<RenderAssets<GpuImage>>, SRes<LiveBuffers>);
 
     fn label() -> &'static str {
         "Retro"
     }
 
-    fn bind_group_data(&self) -> Self::Data {}
+    fn bind_group_data(&self) -> bool {
+        self.low
+    }
 
     fn build_bind_group(
         &self,
@@ -326,6 +337,9 @@ impl Material for Retro {
         layout: &MeshVertexBufferLayoutRef,
         key: MaterialPipelineKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
+        if let Some(fragment) = descriptor.fragment.as_mut().filter(|_| key.bind_group_data) {
+            fragment.shader_defs.push("LOW".into());
+        }
         if key.mesh_key.intersection(MeshPipelineKey::BLEND_RESERVED_BITS) == MeshPipelineKey::BLEND_ALPHA {
             // A program of its own, so that the walls and streets do not pay for it.
             // In a browser it is the same one, see `look/joined.rs`.
@@ -1399,6 +1413,16 @@ mod tests {
         let crack = (0..32 * 32).map(|i| decal(cell::CRACK, i % 32, i / 32)).find(|t| t[3] > 0.5).unwrap()[0] * 2.0;
         let on_road = crack * f32::from(rgb(CRACK_IN_ASPHALT)[0]) / 255.0;
         assert!((0.45..0.55).contains(&crack) && on_road < 0.19, "{crack} {on_road}");
+    }
+
+    /// In Low's own program the quality is a plain 0, so whoever asks for it there leaves out what only the others draw.
+    #[test]
+    fn low_has_a_program_of_its_own() {
+        assert!(RETRO.contains("@if(LOW) const LOW_ONLY: bool = true;\n@if(!LOW) const LOW_ONLY: bool = false;\n"));
+        assert!(RETRO.contains("return select(look.beam_dir.w, 0.0, LOW_ONLY);"));
+        let (_, fragment) = RETRO.split_once("\nfn fragment(").unwrap();
+        assert!(fragment.contains("let rich = quality();") && !fragment.contains("look.beam_dir.w"), "it asks the buffer");
+        assert_eq!([0, 1, 2].map(Retro::plain), [true, false, false]);
     }
 
     #[test]
