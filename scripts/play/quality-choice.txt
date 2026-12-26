@@ -1,6 +1,6 @@
-# Whether Automatic goes down only where that helps. First High as this computer is; then with 17 ms more work for the processor in every
-# frame, which no quality takes away; then without it again. Look at "the quality is ... now" and at what FRAMES says before and after.
-# Run with --auto-quality on. Only when it is asked for.
+# Whether Automatic takes a step back that does not help. First High as this computer is; then with 17 ms more work for the processor in
+# every frame, which no quality takes away: Low is tried after 23 seconds and taken back 23 seconds later. Then without that work again.
+# Look at "the quality is ..." and at what FRAMES says before and after. Run with --auto-quality on. Only when it is asked for.
 title off
 tap backspace 3
 guard
@@ -15,16 +15,17 @@ quality 2 auto
 frames 10 free-10 still
 frames 10 free-20 still
 frames 10 free-30 still
-frames 10 free-40 still
 quality 2
 wait 4
 busy 17
-frames 6 busy-high still
 quality 2 auto
 frames 10 busy-10 still
-frames 10 busy-20 still
-frames 10 busy-30 still
-frames 10 busy-40 still
+wait 15
+frames 8 busy-low still
+wait 14
+frames 10 busy-back still
+wait 15
+frames 10 busy-end still
 shot quality-choice
 busy off
 frames 10 after-10 still

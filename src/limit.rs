@@ -266,10 +266,23 @@ fn find_quality(
     let cpu = if cfg!(target_arch = "wasm32") { main + render } else { main.max(render) };
     let (after, level) =
         auto.frame(settings.quality, Sample { elapsed: frame.elapsed, cpu, gpu }, wanted(settings.limit), playing.allows_promotion());
-    *auto = after;
-    let Some(level) = level.filter(|_| !nothing) else { return };
-    settings.quality = level;
-    info!("the quality is {} now", settings::QUALITIES[level]);
+    let tried = std::mem::replace(&mut *auto, after).is_trying();
+    if nothing {
+        return;
+    }
+    if let Some(level) = level {
+        settings.quality = level;
+        let why = if auto.is_trying() { ", to see whether that helps" } else { "" };
+        info!("the quality is {} now{why}", settings::QUALITIES[level]);
+    } else if tried && !auto.is_trying() {
+        info!("the quality is {} for good reason: frames got clearly shorter", settings::QUALITIES[settings.quality]);
+    } else {
+        return;
+    }
+    // The next session does not begin in the middle of a trial.
+    if auto.is_trying() {
+        return;
+    }
     if let (Some(SettingsFile(Some(path))), Some(bindings)) = (file.as_deref(), bindings)
         && let Err(e) = settings::write(path, &settings, &bindings)
     {
@@ -406,11 +419,36 @@ mod tests {
             app.world().resource::<Settings>().quality
         };
         assert_eq!(run(Finds::Player, true, 32.0), 1, "Automatic applies the downgrade");
-        assert_eq!(run(Finds::Player, true, 5.0), 2, "a plainer picture is no help to a slow processor");
+        assert_eq!(run(Finds::Player, true, 5.0), 2, "a slow processor is not taken for a slow card");
         assert_eq!(run(Finds::Player, false, 32.0), 2, "manual quality stays fixed");
         assert_eq!([run(Finds::Script, true, 32.0), run(Finds::Script, false, 32.0)], [1, 2], "a script without a window can try it");
         assert_eq!(run(Finds::Nothing, true, 32.0), 2, "measurement leaves Automatic at the starting tier");
         assert_eq!(run(Finds::Nothing, false, 32.0), 2, "measurement leaves a script's manual choice alone");
+    }
+
+    #[test]
+    fn a_quality_that_is_only_tried_is_not_kept_for_the_next_session() {
+        let path = std::env::temp_dir().join(format!("opencity-tried-{}.txt", std::process::id()));
+        _ = std::fs::remove_file(&path);
+        let mut app = App::new();
+        app.init_resource::<Auto>()
+            .insert_resource(Finds::Script)
+            .insert_resource(Clock { dt: 1.0 / 30.0, ..default() })
+            .insert_resource(Settings { quality: 2, auto: true, ..default() })
+            .insert_resource(SettingsFile(Some(path.clone())))
+            .init_resource::<Bindings>()
+            .add_systems(Last, find_quality);
+        let mut run = |frames: usize, ms: f32| {
+            for _ in 0..frames {
+                let began = Some(Instant::now() - Duration::from_secs_f32(ms / 1000.0));
+                app.insert_resource(FrameWork { began, elapsed: ms });
+                app.update();
+            }
+            (app.world().resource::<Settings>().quality, path.exists())
+        };
+        assert_eq!([run(500, 40.0), run(200, 40.0)], [(2, false), (0, false)], "Low is tried after 23 seconds");
+        assert_eq!(run(1000, 25.0), (0, true), "and kept, for it helped");
+        std::fs::remove_file(&path).unwrap();
     }
 
     #[test]

@@ -49,10 +49,14 @@ measures.push(...['off', 'fixed', 'measure', 'off-2', 'fixed-2', 'measure-2', 'o
 })));
 // Automatic finds the quality itself, from Middle on: meant for a slow graphics card.
 measures.push(...['auto-quality', 'auto-quality-2'].map(name => ({ ...one('play/auto-quality.txt', 300, name), args: ['--auto-quality', 'on'] })));
-// What each quality takes from the processor and the card, and whether Automatic goes down only where that helps. `-two` holds the game to
-// two processors, on Linux.
-for (const [name, seconds, args] of [['quality-limits', 200, []], ['quality-limits-army', 200, []], ['quality-choice', 220, ['--auto-quality', 'on']]]) {
-  for (const again of ['', '-2']) measures.push(...['', '-two'].map(two => ({ ...one(`play/${name}.txt`, seconds, `${name}${two}${again}`), args, cores: two && '0,1' })));
+// What each quality takes from the processor and the card, and whether Automatic goes down only where that helps. `-two` and `-one` hold
+// the game to so many processors, on Linux.
+const finds = ['--auto-quality', 'on'];
+for (const [name, seconds, args] of [['quality-limits', 200, []], ['quality-limits-army', 200, []], ['quality-choice', 220, finds], ['quality-slower', 220, finds]]) {
+  for (const again of ['', '-2']) {
+    measures.push(...Object.entries({ '': '', '-two': '0,1', '-one': '0' })
+      .map(([few, cores]) => ({ ...one(`play/${name}.txt`, seconds, `${name}${few}${again}`), args, cores })));
+  }
 }
 // Who runs the systems: `many` threads as Bevy has it, one for the game's side only, or as the game has it: one for `all` of each side.
 for (const [script, seconds] of [['slow-cpu', 130], ['heavy-cpu', 180], ['hideout-drive', 100], ['both-ways', 90]]) {

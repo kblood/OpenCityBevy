@@ -155,12 +155,17 @@ where the renderer provides timestamps. Time waiting for the frame cap or vertic
 steady frame delivery before increasing quality.
 
 Five seconds in which the graphics card needs nearly the whole budget, and at least as long as the processor, lower quality one
-step. Where the processor is the limit the quality stays: a plainer picture would cost looks and bring nothing. If a step down
-turns out not to have made frames at least 5% shorter, they are still over the budget and the processor now takes longer than
-the card, the step is taken back. That happens once in a session, so the picture does not swing. The first increase requires
+step. If that brings less than 5% and the processor is the limit then, the step is taken back. The first increase requires
 twelve seconds of headroom, and later increases require forty. The game waits eight seconds at startup and after a change. If it
 lowers a level, it stays below that level until the next session or until Automatic is selected again. A single hitch does not
 change the setting.
+
+Where the processor is the limit, or nobody can tell because there are no GPU timestamps, a plainer picture may help or not: Low
+has fewer people and cars. So after fifteen seconds of frames that are too slow, Low is tried at once. Fifteen seconds before it
+are compared with fifteen after it, second by second and by their medians. Low is kept if frames got at least 10% shorter or are
+inside the budget now. Otherwise the old quality comes back, and Low is tried again only when frames take 1.4 times as long as
+before that trial. After Low was kept, two minutes of headroom open the way back up, once in a session: a fast computer had a
+load that passed. A quality that is only tried is not kept for the next session.
 
 Loading, menus, films and an unfocused window pause measurement. In a mission, job or active goal the game may lower quality to
 keep the controls responsive. It starts counting headroom for an increase after the objective ends. A manual quality selection
@@ -181,9 +186,11 @@ Intel HD 620 with a processor of 2 cores and 4 threads, the same street, millise
 | of it the game's side of the processor | 9.6 | 9.5 | 8.4 |
 | the card | 15.0 | 13.7 | 10.2 |
 
-The card is the limit here, and a step down helps. The processor gains only from the smaller number of people and cars, and nearly
-all of that at Low. `quality-choice` makes the processor the limit with 17 ms more work in every frame. The rule before this one
-then went from High to Middle and on to Low, and a frame took 22.4 ms instead of 23.7.
+The card is the limit here, and a step down helps. The processor gains only from the smaller number of people and cars, and
+nearly all of that at Low, so Middle is not worth a trial. The same street twice differs by up to 6%. `quality-choice` makes the
+processor the limit with 17 ms more work in every frame, which no quality takes away: Low then takes 22.4 ms instead of 23.7 and
+has to be taken back. In `quality-slower` the added work is three times the game's own, so it shrinks with the people and cars,
+and Low has to be kept.
 
 ### Measuring overhead
 

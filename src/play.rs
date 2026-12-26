@@ -138,7 +138,8 @@
 //!   `ending signed|burnt` (the story is over, as after loading such a save), `size 0|1|2` (the picture's, 0 the smallest),
 //!   `quality 0|1|2` (the light's, the weather's and how full the city is, 0 the cheapest; with `auto` behind it
 //!   the game finds it from there, in a run with `--auto-quality on`), `lines on|off` (outlines),
-//!   `busy ms` (so much more work for the processor in every frame, as on a slow one; `busy off`),
+//!   `busy ms` (so much more work for the processor in every frame, as on a slow one; `busy x3`: three times what the game's side
+//!   has done in that frame, so that it shrinks with it; `busy off`),
 //!   `shaders` (fails if one of the game's own was built only after the first picture)
 
 /// Here and in the files below it every line is counted, for a frame may have to wait for one ([`crate::long`]).
@@ -614,6 +615,10 @@ impl Laps {
         p.now.push((what, took));
         p.at = now;
     }
+    /// Milliseconds of the present frame up to the last mark.
+    fn so_far(&self) -> f32 {
+        self.0.lock().unwrap().now.iter().map(|p| p.1).sum()
+    }
     /// What each piece takes of a frame, on average since this was asked last.
     fn mean(&self) -> String {
         let (all, frames) = std::mem::take(&mut self.0.lock().unwrap().all);
@@ -656,12 +661,14 @@ struct Drawing(Laps);
 fn begin_laps(laps: Res<Laps>) {
     laps.begin();
 }
-/// Milliseconds of more work in every frame (the step `busy`).
-static BUSY: AtomicU32 = AtomicU32::new(0);
+/// More work in every frame (the step `busy`): microseconds, and hundredths of what the game's side has done in it.
+static BUSY: [AtomicU32; 2] = [const { AtomicU32::new(0) }; 2];
 
-fn busy() {
-    let (from, ms) = (Instant::now(), BUSY.load(Ordering::Relaxed));
-    while from.elapsed().as_millis() < ms.into() {
+fn busy(laps: Res<Laps>) {
+    let from = Instant::now();
+    let [fixed, part] = BUSY.each_ref().map(|b| b.load(Ordering::Relaxed) as f32);
+    let ms = fixed / 1000.0 + if part > 0.0 { laps.so_far() * part / 100.0 } else { 0.0 };
+    while from.elapsed().as_secs_f32() * 1000.0 < ms {
         std::hint::spin_loop();
     }
 }
@@ -2584,7 +2591,9 @@ fn act(
             done = Some(look.card.is_some());
         }
         "busy" => {
-            BUSY.store(number(1, 0.0) as u32, Ordering::Relaxed);
+            let part = word(1).strip_prefix('x').and_then(|x| x.parse::<f32>().ok()).unwrap_or(0.0);
+            BUSY[0].store((number(1, 0.0) * 1000.0) as u32, Ordering::Relaxed);
+            BUSY[1].store((part * 100.0) as u32, Ordering::Relaxed);
             done = Some(true);
         }
         "ahead" => {
