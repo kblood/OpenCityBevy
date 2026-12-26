@@ -3,7 +3,9 @@ films off
 new-game
 wait 2
 weather clear
-cash 23100
+# A plate carrier from Latch & Lead is $220, and nobody careful goes in among six armed people without one.
+cash 22880
+give plates
 give bat 1
 give pistol 48
 give shotgun 36
@@ -21,6 +23,8 @@ run 229 84 15
 arm shotgun
 prowl depot/cell armed
 defend 40
+# Shells in again while it is quiet.
+tap r
 shot m25-cell
 reach 10 talk to neri
 wait 1
@@ -28,6 +32,15 @@ tap e
 reach 10 take the filing cabinet
 # Those who still look for whoever it was come to the door by themselves.
 defend 60
+tap r
+# Out only when nobody has come for a good while: each of these ends after three quiet seconds.
+defend 40
+defend 40
+defend 40
+# Whoever is still there stands further off, where the shotgun does little. And from the middle of the doorway, not past its frame.
+arm pistol
+prowl 212.7 0.16 65.7 armed
+defend 40
 prowl depot/heart armed
 defend 40
 tap e
