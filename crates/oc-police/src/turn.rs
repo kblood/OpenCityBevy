@@ -189,7 +189,7 @@ impl Turn {
             if stands > 0.0 {
                 self.back = !self.back;
                 self.seconds -= dt;
-            } else if around.freest(car, &[-lock, -lock * 0.5, -lock * 0.2, 0.0], -way, LITTLE, LITTLE).0 < LITTLE {
+            } else if around.freest(car, &[-lock, -lock * 0.5, -lock * 0.2, 0.0], -way, LITTLE, LITTLE).0 < -9.0 {
                 // Going to and fro on the spot is no try. The others may drive on.
                 self.boxed += dt;
             } else {
