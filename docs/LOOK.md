@@ -181,6 +181,11 @@ What is only tried is not kept for the next session.
 On a laptop with an Intel HD 620 the game's side of a frame at High takes 11.1 ms with full streets and 9.5 with fewer people
 and cars, and at Low 9.6 and 8.3. The graphics card gains nothing from them (`scripts/play/quality-streets.txt`).
 
+Where the processor has been too slow for five seconds, the small map is drawn 15 to 20 times a second and not in every frame.
+It stays as a whole, with arrow, streets and marks, so nothing on it slides. In a bend at 65 km/h it is one or two of its dots
+behind at most. While the view turns, the HUD then takes 0.34 ms of a frame on a laptop with an Intel HD 620, and 0.60 before.
+It goes by the processor alone, so it does so with a quality chosen by hand too (`scripts/play/small-map.txt`).
+
 Loading, menus, films and an unfocused window pause measurement. In a mission, job or active goal the game may lower quality to
 keep the controls responsive. It starts counting headroom for an increase after the objective ends. A manual quality selection
 stays fixed, including in settings files that predate Automatic. Scripts, bots and benchmarks keep their requested quality.
