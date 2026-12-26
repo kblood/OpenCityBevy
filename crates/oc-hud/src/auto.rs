@@ -17,9 +17,11 @@ const DOWN: u8 = 5;
 const FIRST_UP: u8 = 12;
 const UP: u8 = 40;
 /// So long the load has to be below this before the one way back up from a Low that had been tried and kept. Above it a step up
-/// cannot succeed; between the two it is a try, and the rule for the card takes it back if it has to.
+/// cannot succeed; between the two it is a try, and the rule for the card takes it back if it has to. A single busy window costs so
+/// many calm ones, not all of them.
 const LATE_UP: u8 = 120;
 const CALM: f32 = 0.7;
+const BUSY: u8 = 10;
 /// So many windows before a trial are compared with as many after it, by their medians.
 const LONG: usize = 15;
 /// A trial is kept if frames get shorter by this part. The same street twice differs by up to 6 % on a slow computer. Low brings
@@ -239,7 +241,7 @@ impl Auto {
         }
         let is_steady = may.raise && window.uncertain <= window.frames / 10;
         self.roomy = if is_steady && load <= 0.58 { self.roomy.saturating_add(1) } else { 0 };
-        self.calm = if is_steady && load <= CALM { self.calm.saturating_add(1) } else { 0 };
+        self.calm = if is_steady && load <= CALM { self.calm.saturating_add(1) } else { self.calm.saturating_sub(BUSY) };
 
         if self.card.windows >= usize::from(DOWN) && level > 0 {
             // A tier that has proved too costly stays out of reach for this Automatic session.
@@ -508,6 +510,19 @@ mod tests {
         assert!((steps[1].0 - steps[0].0) as f32 * 17.0 > 120_000.0, "not before it has been quiet for long");
         let (_, tier, steps) = run(state, tier, SMOOTH, (60_000, true), load(1000));
         assert_eq!((tier, tiers(&steps)), (0, vec![0]), "a second time it stays");
+    }
+
+    #[test]
+    fn a_busy_second_now_and_then_does_not_hold_the_way_back_up() {
+        let load = |pause: usize| {
+            move |n: usize, _: usize| match n {
+                0..1300 => work(26.0, 25.0, 4.0),
+                _ if n % pause < 60 => work(17.0, 14.0, 4.0),
+                _ => work(17.0, 11.0, 4.0),
+            }
+        };
+        assert_eq!(tiers(&run(Auto::default(), 2, SMOOTH, (90_000, true), load(1800)).2), [0, 1], "one in half a minute");
+        assert_eq!(tiers(&run(Auto::default(), 2, SMOOTH, (30_000, true), load(420)).2), [0], "one in seven seconds");
     }
 
     #[test]
