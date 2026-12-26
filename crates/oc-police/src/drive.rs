@@ -285,7 +285,8 @@ impl Follower {
         // Beside the car, also where that has backed off to before the beginning of its path.
         let (on, along) = (self.lane().0, ahead(self.lane().1));
         let beside = on + along * (at - on).dot(along);
-        if (-1..=5).any(|n| taken(beside + along * (n as f32 * 1.8))) {
+        // With so much room that it stands straight there in the end, and not with its tail in the other lane.
+        if (-1..=7).any(|n| taken(beside + along * (n as f32 * 1.8))) {
             self.backing = self.backing.max(GOES_ON);
         } else {
             self.side = 0.0;
@@ -429,7 +430,7 @@ mod tests {
     #[test]
     fn in_the_wrong_lane_it_backs_off_to_behind_the_queue_in_its_own() {
         // The path begins beside the car, and the queue in it is that long.
-        for (queue, ends) in [(18.0, -30.0..-26.5), (300.0, -42.0..-36.0)] {
+        for (queue, ends) in [(18.0, -34.0..-30.5), (300.0, -42.0..-36.0)] {
             let (mut at, mut yaw, mut speed) = (Vec2::new(4.0, 0.0), 0.0, 0.0);
             let mut car = Follower::default();
             car.set(Path::new([Vec2::ZERO, Vec2::new(0.0, 60.0)]));
