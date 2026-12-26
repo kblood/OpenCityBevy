@@ -1,0 +1,119 @@
+# What a shorter view with more haze brings, at Middle and at Low: 100, 70 and 50 per cent of the usual distance, and 100 once more; in a
+# long street, on the ring road and from the air. PIECES tells the game's and the drawing's side, CARD the card's own time.
+# It measures, so it is played alone and only when it is asked for.
+title off
+tap backspace 3
+guard
+weather clear
+hour 13
+ahead
+card
+quality 1
+place 250 256 270
+wait 12
+quality 1
+wait 2
+view 100
+wait 1
+frames 5 street-middle-100 still
+shot street-middle-100
+view 70
+wait 1
+frames 5 street-middle-70 still
+shot street-middle-70
+view 50
+wait 1
+frames 5 street-middle-50 still
+shot street-middle-50
+view 100
+wait 1
+frames 5 street-middle-100-again still
+quality 0
+wait 2
+view 100
+wait 1
+frames 5 street-low-100 still
+shot street-low-100
+view 70
+wait 1
+frames 5 street-low-70 still
+shot street-low-70
+view 50
+wait 1
+frames 5 street-low-50 still
+shot street-low-50
+view 100
+wait 1
+frames 5 street-low-100-again still
+place 200 -290 270
+wait 6
+quality 1
+wait 2
+view 100
+wait 1
+frames 5 road-middle-100 still
+shot road-middle-100
+view 70
+wait 1
+frames 5 road-middle-70 still
+shot road-middle-70
+view 50
+wait 1
+frames 5 road-middle-50 still
+shot road-middle-50
+view 100
+wait 1
+frames 5 road-middle-100-again still
+quality 0
+wait 2
+view 100
+wait 1
+frames 5 road-low-100 still
+shot road-low-100
+view 70
+wait 1
+frames 5 road-low-70 still
+shot road-low-70
+view 50
+wait 1
+frames 5 road-low-50 still
+shot road-low-50
+view 100
+wait 1
+frames 5 road-low-100-again still
+air kestrel_heli 60 60 300 180 0
+wait 6
+quality 1
+wait 2
+view 100
+wait 1
+frames 5 air-middle-100 still
+shot air-middle-100
+view 70
+wait 1
+frames 5 air-middle-70 still
+shot air-middle-70
+view 50
+wait 1
+frames 5 air-middle-50 still
+shot air-middle-50
+view 100
+wait 1
+frames 5 air-middle-100-again still
+quality 0
+wait 2
+view 100
+wait 1
+frames 5 air-low-100 still
+shot air-low-100
+view 70
+wait 1
+frames 5 air-low-70 still
+shot air-low-70
+view 50
+wait 1
+frames 5 air-low-50 still
+shot air-low-50
+view 100
+wait 1
+frames 5 air-low-100-again still

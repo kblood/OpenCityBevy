@@ -158,11 +158,14 @@ pub struct Picture {
     pub quality: u8,
     /// Every shader leaves in alpha what the line drawer (`assets/sky/lines.wesl`) needs.
     pub outline: bool,
+    /// The share of the usual distance to the haze; for measuring.
+    pub view: f32,
 }
 impl Picture {
     /// Where the fog begins and ends for an eye at this height. Low quality has it nearer, and with it less of the city.
     pub fn haze(&self, look: &Look, height: f32) -> (f32, f32) {
         let (from, to) = look.haze(height);
+        let (from, to) = (from * self.view, to * self.view);
         if self.quality == 0 { (from * 0.7, to * 0.7) } else { (from, to) }
     }
     /// How far small things are drawn.
@@ -182,7 +185,7 @@ impl Picture {
 }
 impl Default for Picture {
     fn default() -> Picture {
-        Picture { size: Vec2::new(320.0, 180.0), snap: 1.0, dither: true, quality: 1, outline: false }
+        Picture { size: Vec2::new(320.0, 180.0), snap: 1.0, dither: true, quality: 1, outline: false, view: 1.0 }
     }
 }
 

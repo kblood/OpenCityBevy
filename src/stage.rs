@@ -473,6 +473,7 @@ fn show_world(
         dither: settings.dither,
         quality: settings.quality.min(2) as u8,
         outline: settings.outline,
+        view: VIEW.load(std::sync::atomic::Ordering::Relaxed) as f32 / 100.0,
     });
     let mut rows = light.block();
     rows[2].w = clock.seconds as f32;
@@ -588,7 +589,11 @@ type CarDrawn = (
 );
 type PieceRow = (&'static mut Transform, &'static mut MeshTag, &'static mut Visibility);
 
+/// Hundredths of the usual distance to the haze (the step `view`), for measuring.
+pub static VIEW: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(100);
+
 pub(crate) fn show_cars(
+    picture: Res<sky::Picture>,
     game: Res<Game>,
     view: Res<View>,
     fleet: Res<Fleet>,
@@ -598,7 +603,7 @@ pub(crate) fn show_cars(
     mut pieces: Query<PieceRow, With<Piece>>,
 ) {
     let dark = light.look.lamps > DARK;
-    let fog = light.look.haze(view.eye.y).1 + 10.0;
+    let fog = picture.haze(&light.look, view.eye.y).1 + 10.0;
     let filming = filming.map_or_else(default, |f| *f);
     for (entity, car, built, vehicle, parts, damage, bike, mut visible, (fitted, cast)) in &mut cars {
         let distance = car.position.distance(view.eye);

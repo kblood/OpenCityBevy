@@ -138,6 +138,7 @@
 //!   `ending signed|burnt` (the story is over, as after loading such a save), `size 0|1|2` (the picture's, 0 the smallest),
 //!   `quality 0|1|2` (the light's, the weather's and how full the city is, 0 the cheapest; with `auto` behind it
 //!   the game finds it from there, in a run with `--auto-quality on`), `lines on|off` (outlines),
+//!   `view percent` (how far one sees into the haze, of the usual),
 //!   `busy ms` (so much more work for the processor in every frame, as on a slow one; `busy x3`: three times what the game's side
 //!   has done in that frame, so that it shrinks with it; `busy off`),
 //!   `shaders` (fails if one of the game's own was built only after the first picture)
@@ -2882,6 +2883,10 @@ fn act(
                 let mut settings = world.resource_mut::<oc_hud::wants::Settings>();
                 (settings.quality, settings.auto) = (quality, auto);
             });
+            done = Some(true);
+        }
+        "view" => {
+            crate::stage::VIEW.store(number(1, 100.0) as u32, Ordering::Relaxed);
             done = Some(true);
         }
         "lines" => {
