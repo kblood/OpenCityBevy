@@ -1,9 +1,11 @@
 # Main mission 25, Stewardship: in by the gap in the east wall, Neri and the cabinet out the same way, and west to the airstrip.
+# The plates are given here and not bought at the counter; only their price is off the money. So a win of this play is no proof that the
+# mission is easy enough: with the usual equipment and without plates, the health fell to between 0 and 23 in all 29 plays before.
 films off
 new-game
 wait 2
 weather clear
-# A plate carrier from Latch & Lead is $220, and nobody careful goes in among six armed people without one.
+# What Latch & Lead takes for a plate carrier is $220.
 cash 22880
 give plates
 give bat 1
