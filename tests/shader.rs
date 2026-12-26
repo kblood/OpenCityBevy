@@ -18,12 +18,14 @@ fn position_world_to_clip(p: vec3<f32>) -> vec4<f32> { return vec4<f32>(p, 1.0);
 
 #[test]
 fn the_shaders_compile() {
-    // Once as dots and once blended: `Retro::soft` asks for the second.
+    // Once as dots, once blended, and once as dots for low quality: `Retro::soft` asks for the second, `Retro::low` for the third.
     let retro = include_str!("../assets/sky/retro.wesl");
-    let [dots, blended] = [false, true].map(|soft| with(retro, "SOFT", soft));
-    assert!(dots.contains("const BLENDED: bool = false;") && blended.contains("const BLENDED: bool = true;"));
-    assert!([&dots, &blended].iter().all(|s| s.matches("const BLENDED").count() == 1 && !s.contains("@if(")));
-    let _ = (compile(&dots), compile(&blended));
+    for (soft, low) in [(false, false), (true, false), (false, true)] {
+        let one = with(&with(retro, "SOFT", soft), "LOW", low);
+        assert!(one.contains(&format!("\nconst BLENDED: bool = {soft};")) && one.contains(&format!("\nconst LOW_ONLY: bool = {low};")));
+        assert!(["const BLENDED", "const LOW_ONLY"].iter().all(|c| one.matches(c).count() == 1) && !one.contains("@if("));
+        compile(&one);
+    }
     let sky = include_str!("../assets/sky/sky.wesl");
     // A browser gets them in WebGL2's language, which lacks some of what the others have, and that of the city as one for both.
     let both = browser::joined(retro);
