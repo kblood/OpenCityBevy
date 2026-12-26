@@ -77,6 +77,9 @@ const LOCK: f32 = 0.6;
 /// Sideways acceleration a calm driver takes a bend with, m/s².
 const BEND: f32 = 3.4;
 const BRAKE: f32 = 4.5;
+const WHEELBASE: f32 = 2.6;
+/// Seconds until the front wheels are where the driver wants them.
+const LATE: f32 = 0.25;
 pub const ARRIVED: f32 = 4.0;
 /// So far before its place at the kerb a car leaves the lane.
 const PULL_IN: f32 = 14.0;
@@ -176,8 +179,7 @@ impl Driver {
             return Feet { drive: if pose.speed > 0.3 { -1.0 } else { 0.0 }, steer: 0.0, handbrake: true };
         }
         self.advance(pose.at);
-        let look = 4.0 + pose.speed.abs() * 0.55;
-        let aim = self.ahead(pose.at, look);
+        let aim = self.ahead(pose.at, look(pose.speed));
         let bend = self.bend_speed(pose.at, pose.speed);
         let mut want = pace.min(bend).min((2.0 * BRAKE * (gap - 2.5).max(0.0)).sqrt());
         if stop {
@@ -185,6 +187,26 @@ impl Driver {
             want = want.min((2.0 * BRAKE * 0.7 * (rest - ARRIVED * 0.6).max(0.0)).sqrt());
         }
         self.pedals(pose, aim, want, dt)
+    }
+
+    /// Where the car comes by when nothing stops it: how it stands now, and after each `step` metres of the way [`Driver::step`] takes.
+    pub fn track(&self, pose: Pose, step: f32, steps: usize) -> Vec<Pose> {
+        let (mut driver, mut now) = (Driver { line: self.line.clone(), part: self.part, ..Driver::default() }, pose);
+        now.speed = pose.speed.max(0.0);
+        let (most, late) = (now.speed.max(5.0), now.speed * LATE);
+        let mut track = vec![now];
+        for n in 1..steps {
+            if self.line.len() > 1 && (n - 1) as f32 * step >= late {
+                driver.advance(now.at);
+                let steer = steers(now, driver.ahead(now.at, look(now.speed)));
+                now.yaw += step * (steer * lock(now.speed)).tan() / WHEELBASE;
+            }
+            now.at += forward(now.yaw) * step;
+            // As fast as it gets away from a stand.
+            now.speed = (now.speed * now.speed + 6.0 * step).sqrt().min(most);
+            track.push(now);
+        }
+        track
     }
 
     /// Whether it stands or comes before a red light, by what [`Driver::lights`] saw last.
@@ -302,7 +324,7 @@ impl Driver {
         // Stood still although it wants to go: back out with the wheel the other way.
         self.stuck = if want > 1.5 && pose.speed.abs() < 0.6 { self.stuck + dt } else { (self.stuck - dt * 0.5).max(0.0) };
         let to = aim - pose.at;
-        let off = turn(pose.yaw, crate::map::heading(to));
+        let off = turn(pose.yaw, heading(to));
         if self.back > 0.0 {
             self.back -= dt;
             return Feet { drive: -0.7, steer: if off > 0.0 { -1.0 } else { 1.0 }, handbrake: false };
@@ -310,11 +332,7 @@ impl Driver {
         if self.stuck > 2.5 && self.stuck % 5.0 < dt * 1.5 {
             self.back = 1.6;
         }
-        // The arc through the aim, for a wheelbase of 2.6 m.
-        let bend = 2.0 * off.sin() / to.length().max(2.0);
-        let angle = if off.abs() > 1.4 { LOCK * off.signum() } else { (bend * 2.6).atan() };
-        let lock = LOCK / (1.0 + (pose.speed.abs() / 15.0).powf(1.5));
-        let steer = (angle / lock).clamp(-1.0, 1.0);
+        let steer = steers(pose, aim);
         let want = if off.abs() > 1.0 { want.min(5.0) } else { want };
         let short = want - pose.speed;
         let drive = if want < 0.2 {
@@ -378,6 +396,26 @@ impl Driver {
         }
         best
     }
+}
+
+/// So far ahead on its line a driver looks for where to steer.
+fn look(speed: f32) -> f32 {
+    4.0 + speed.abs() * 0.55
+}
+
+/// How far the front wheels turn at most at a speed, radians.
+pub fn lock(speed: f32) -> f32 {
+    LOCK / (1.0 + (speed.abs() / 15.0).powf(1.5))
+}
+
+/// The steering that takes a car through a point, 1 for full lock to the left.
+fn steers(pose: Pose, aim: Vec2) -> f32 {
+    let to = aim - pose.at;
+    let off = turn(pose.yaw, heading(to));
+    // The arc through the aim, for a wheelbase of 2.6 m.
+    let bend = 2.0 * off.sin() / to.length().max(2.0);
+    let angle = if off.abs() > 1.4 { LOCK * off.signum() } else { (bend * WHEELBASE).atan() };
+    (angle / lock(pose.speed)).clamp(-1.0, 1.0)
 }
 
 /// Distance from a point to a segment.
@@ -494,6 +532,28 @@ mod tests {
         let mut ahead = 80.0_f32;
         (0..6000).for_each(|_| ahead += 11.2 * runs_at(ahead, true) * 0.05);
         assert!(ahead < 135.0, "{ahead} m off after five minutes");
+    }
+
+    #[test]
+    fn a_driver_knows_where_its_car_comes_by() {
+        // From beside its lane and askew, and round a corner.
+        let line = vec![Vec2::ZERO, Vec2::new(0.0, 30.0), Vec2::new(30.0, 30.0)];
+        for (speed, yaw) in [(0.0, 0.5), (5.0, -0.4), (5.0, 0.0)] {
+            let mut pose = Pose { at: Vec2::new(1.5, 2.0), yaw, speed };
+            let mut driver = Driver::new(line.clone());
+            let track = driver.track(pose, 0.5, 110);
+            assert!(track.len() == 110 && track[0].at == pose.at && track[109].at.x > 18.0, "{:?}", track[109]);
+            let mut worst = 0.0f32;
+            for _ in 0..600 {
+                if pose.at.x > 18.0 {
+                    break;
+                }
+                let feet = driver.step(pose, 5.0, 99.0, false, 0.05);
+                roll(&mut pose, feet, 0.05);
+                worst = worst.max(track.iter().map(|t| t.at.distance(pose.at)).fold(f32::INFINITY, f32::min));
+            }
+            assert!(pose.at.x > 18.0 && worst < 0.7, "{worst} m beside where it took itself to come by");
+        }
     }
 
     #[test]
