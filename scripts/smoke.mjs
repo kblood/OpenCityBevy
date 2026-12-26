@@ -60,6 +60,7 @@ measures.push(...[1, 2].map(round => ({ ...one('play/try-flip.txt', 90, `flip-${
 measures.push({ ...one('play/try-drive.txt', 170, 'drive'), shader: 'own' });
 measures.push({ ...one('play/look-surfaces.txt', 260, 'pictures'), shader: 'own' });
 measures.push({ ...one('play/try-low.txt', 120, 'low'), shader: 'own' });
+measures.push({ ...one('play/try-low.txt', 120, 'low-mid'), shader: 'mid' });
 // Who runs the systems: `many` threads as Bevy has it, one for the game's side only, or as the game has it: one for `all` of each side.
 for (const [script, seconds] of [['slow-cpu', 130], ['heavy-cpu', 180], ['hideout-drive', 100], ['both-ways', 90]]) {
   measures.push(...['many', 'one', 'all', 'many-2', 'one-2', 'all-2'].map(name => ({
