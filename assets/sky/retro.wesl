@@ -798,7 +798,7 @@ fn chamber(at: vec2<f32>, way: vec3<f32>, own: vec2<f32>) -> f32 {
 // it from the top down and stays dark below; its tufts lean `n` to and fro, which leaves leaves between the white.
 fn snow_on(at: vec3<f32>, n: vec3<f32>, code: u32, layer: u32, tag: u32, grain: f32, distance: f32) -> f32 {
     let car = code == CAR || code == COAT;
-    let still = (tag & (TAG_TINT | TAG_ROOM)) == 0u && tag != TAG_FUR && (code == 0u || code == TRUNK || code == DECAL || code == CLOTH);
+    let still = (tag & (TAG_TINT | TAG_ROOM)) == 0u && tag != TAG_FUR && (code == 0u || code == TRUNK || code == DECAL || code >= METAL);
     if (code == CROWN) {
         let least = mix(1.4, -0.10, min(look.drift.w * 1.15, 1.0));
         return smoothstep(least, least + 0.42, n.y + 0.7 * (grain - 0.5)) * 0.92;
@@ -843,7 +843,7 @@ fn edge_id(n: vec3<f32>, distance: f32, thing: bool, leaf: bool) -> f32 {
 // another alpha, and the blue of the police and of beacons lies between and over these.
 fn is_glass(t: vec4<f32>) -> bool {
     let blue = t.b - t.r;
-    return t.a > 0.9 && ((blue > 0.066 && blue < 0.145) || (blue > 0.24 && blue < 0.32));
+    return t.a > 0.82 && ((blue > 0.066 && blue < 0.145) || (blue > 0.24 && blue < 0.32));
 }
 
 // How clear a car's pane is here, 0 to 1, because somebody sits behind it on the ray from the eye. src/glass.rs writes who does.
@@ -1105,7 +1105,8 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
             shine = 1.0;
             glow = select(0.0, 0.62, (in.tag & TAG_LAMPS) != 0u);
             if ((in.tag & TAG_BRAKE) != 0u) { glow = 1.0; base = vec3<f32>(1.0, 0.16, 0.1); }
-        } else if (a > 210u && a < 248u) {
+        } else if (rich > 0.5 && a > 210u && a < 248u) {
+            // Low does not ask: it goes by the colour alone, also where that is the paint of a patrol car.
             shine = f32((a - 208u) >> 3u);
         } else if (texel.b > texel.r + 0.05) {
             shine = 5.35;
@@ -1326,7 +1327,8 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         let r = reflect(eye, n);
         if (rich > 0.5) {
             // Zero where a bike has its chrome, and in the middle of that of a car, where all corners of its thick parts are: `round_off`.
-            let bow = sin((in.uv.y * 128.0 - 126.0) * 0.7987);
+            let high = in.uv.y * 128.0 - 126.0;
+            let bow = sin(high * select(0.7987, 7.987, abs(high) < 1.0));
             let seen = surfaced(c, u32(shine), gloss, in.world, eye, n, still && shine < 1.0, bow, distance, shadow, 1.0 - snowed, lamps);
             c = seen.own;
             way = seen.way;
