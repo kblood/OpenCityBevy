@@ -1,0 +1,73 @@
+# Inspect all three cars on the open runway, then take the hatch to Slant.
+# node scripts/smoke.mjs --play scripts/play/astra-damage.txt --limit 180 --out test-results/astra-damage
+wait 2
+tap backspace 3
+title off
+guard
+weather clear
+hour 13
+cash 500
+place -898 -115 -90
+wait 2
+set car -900 -115 0 mote_hatch
+set car -900 -89 90 linden_saloon
+set car -900 -133 0 tolvan_box
+board mote_hatch 15
+stars 0
+
+# Square into the driver's side of the saloon. Move the hatch clear to look at both.
+hold w 3.8
+hold space 2
+state
+park -900 -110 0
+wait 0.6
+out
+beside front mote_hatch
+wait 0.6
+shot damage-01-nose
+beside back mote_hatch
+wait 0.6
+shot damage-02-boot-still-whole
+beside left linden_saloon
+wait 0.6
+shot damage-03-struck-side
+beside right linden_saloon
+wait 0.6
+shot damage-04-far-side
+
+# Reverse into the truck. Only now should the boot be pushed in.
+beside left mote_hatch
+board mote_hatch 15
+stars 0
+hold s 4
+hold space 1
+state
+park -900 -110 0
+wait 0.6
+out
+beside back mote_hatch
+wait 0.6
+shot damage-05-boot
+beside front tolvan_box
+wait 0.6
+shot damage-06-truck
+
+beside left mote_hatch
+board mote_hatch 15
+stars 0
+park 220.72 122.6 90
+wait 1.5
+reads 4 Repair
+choose repair
+tap enter
+reads 4 REPAIRED
+park -900 -110 0
+wait 0.6
+out
+beside front mote_hatch
+wait 0.6
+shot damage-07-repaired-front
+beside back mote_hatch
+wait 0.6
+shot damage-08-repaired-rear
+state
