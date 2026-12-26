@@ -1,7 +1,9 @@
 //! The memory for the graphics card: the driver gives it in large blocks, and both giving one and taking it back can hold the drawing up
 //! for as long as many frames take. The step `blocks begin` counts them and `blocks end <name>` tells in how many frames that happened and
-//! how long those were beside the others. `blocks try` asks for some blocks and writes into one, and tells how long each takes.
+//! how long those were beside the others. `blocks try` asks for some blocks and writes into one, and tells how long each takes; then it copies
+//! from many places and tells from which it takes long (`src/copies.rs`).
 
+use crate::copies;
 use bevy::{
     prelude::*,
     render::{
@@ -112,6 +114,7 @@ fn sizes(blocks: &[u64]) -> String {
 fn began(device: Res<RenderDevice>) {
     if tally(|t| std::mem::take(&mut t.tries)) {
         info!("BLOCKS tried: {}", tried(&device));
+        info!("BLOCKS tried: {}", copied(&device));
     }
     look(device);
     tally(|t| t.began = t.counts.then(Instant::now));
@@ -198,6 +201,56 @@ fn tried(device: &RenderDevice) -> String {
     told.join("; ") + " (ms)"
 }
 
+const PAGE: usize = 4096;
+/// Large enough for the C runtime's own instruction and small enough to be tried from everywhere.
+const COPY: usize = 64 << 10;
+/// About as much as the HUD's picture, still within what that instruction gets.
+const LARGE: usize = 1 << 20;
+
+/// How long the same copy takes from every sixteenth place in a page, into memory for the card and into ordinary memory.
+fn copied(device: &RenderDevice) -> String {
+    let from = vec![1u8; LARGE + 2 * PAGE];
+    let start = from.as_ptr().align_offset(PAGE).min(PAGE);
+    let usage = BufferUsages::MAP_WRITE | BufferUsages::COPY_SRC;
+    let buffer = device.create_buffer(&BufferDescriptor { label: Some("try"), size: COPY as u64, usage, mapped_at_creation: true });
+    let mut told =
+        vec![format!("copies of 64 kB {} the processor's own instruction", if copies::by_instruction() { "by" } else { "not by" })];
+    let places = || (0..PAGE).step_by(16).map(|shift| (shift, &from[start + shift..][..COPY]));
+    if let Ok(mut to) = buffer.slice(..).get_mapped_range_mut() {
+        let at = to.slice(..).as_raw_element_ptr().addr().get();
+        let whole = places().map(|(shift, from)| (shift, took(|| to.slice(..).copy_from_slice(from)))).collect();
+        told.push(slow_places("for the card in one go", at, whole));
+        let pieces = places().map(|(shift, from)| {
+            let copy = || (0..COPY).step_by(PAGE).for_each(|i| to.slice(i..i + PAGE).copy_from_slice(&from[i..i + PAGE]));
+            (shift, took(copy))
+        });
+        told.push(slow_places("in pieces of 4 kB", at, pieces.collect()));
+    }
+    // What the other way costs where the instruction is quick.
+    for (what, size, step) in [("in ordinary memory in one go", COPY, 16), ("1 MB of it", LARGE, 256)] {
+        let mut own = vec![1u8; size];
+        let at = own.as_ptr().addr();
+        let mut copy = |shift: usize| took(|| std::hint::black_box(&mut own).copy_from_slice(&from[start + shift..][..size]));
+        told.push(slow_places(what, at, (0..PAGE).step_by(step).map(|shift| (shift, copy(shift))).collect()));
+    }
+    told.join("; ")
+}
+
+/// `all`: from where in its page something was copied, and how long that took; `to`: the address it was copied to.
+fn slow_places(what: &str, to: usize, all: Vec<(usize, f32)>) -> String {
+    let mut sorted: Vec<f32> = all.iter().map(|a| a.1).collect();
+    sorted.sort_by(f32::total_cmp);
+    let (middle, worst) = (sorted.get(sorted.len() / 2).copied().unwrap_or(0.0), sorted.last().copied().unwrap_or(0.0));
+    // How far the target lies behind the source, each within its page.
+    let mut far: Vec<usize> = all.iter().filter(|a| a.1 > (middle * 5.0).max(0.2)).map(|a| (to + PAGE - a.0) % PAGE).collect();
+    far.sort_unstable();
+    let count = far.len();
+    let some: Vec<String> = far.iter().take(12).map(usize::to_string).collect();
+    let last = far.last().filter(|_| count > 12).map_or(String::new(), |l| format!(" … {l}"));
+    let far = if count > 0 { format!(", with the target {}{last} bytes further in its page", some.join(" ")) } else { String::new() };
+    format!("{what} {middle:.3} ms, at worst {worst:.3}, {count} of {} slow{far}", all.len())
+}
+
 fn in_columns(from: &[u8], mut write: impl FnMut(usize, &[u8])) {
     let row: usize = COLUMNS.iter().sum();
     let mut left = 0;
@@ -216,7 +269,8 @@ pub fn add(render: &mut SubApp) {
         (
             began.in_set(RenderSystems::ExtractCommands).run_if(there),
             look.after(RenderSystems::PrepareBindGroups).before(RenderSystems::Render).run_if(there),
-            ended.after(RenderSystems::Cleanup).run_if(there),
+            // Before that wait two pictures' pieces would lie ready, and the wait would be missing in the time.
+            ended.after(RenderSystems::Cleanup).after(super::card::wait).run_if(there),
         ),
     );
 }
@@ -245,6 +299,16 @@ mod tests {
              the end, 128 + 64 MB; ready to copy 3 pieces of 2.00 MB together a picture"
         );
         assert!(!tally.counts && tally.frames.iter().all(Vec::is_empty));
+    }
+
+    #[test]
+    fn slow_places_are_told_by_how_far_the_target_lies_behind() {
+        let all = vec![(0, 0.05), (16, 0.05), (32, 12.0), (48, 0.06), (4080, 11.0)];
+        assert_eq!(
+            slow_places("so", 3 * PAGE + 40, all),
+            "so 0.060 ms, at worst 12.000, 2 of 5 slow, with the target 8 56 bytes further in its page"
+        );
+        assert_eq!(slow_places("so", 0, vec![(0, 0.05)]), "so 0.050 ms, at worst 0.050, 0 of 1 slow");
     }
 
     #[test]

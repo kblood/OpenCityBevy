@@ -4,6 +4,7 @@ pub mod bot;
 pub mod cab;
 pub mod car;
 pub mod citymesh;
+pub mod copies;
 pub mod core;
 pub mod doors;
 pub mod dress;
