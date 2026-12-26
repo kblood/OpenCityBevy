@@ -19,6 +19,8 @@
 // failure of its own. AMD cards on Linux are read from sysfs, NVIDIA ones by nvidia-smi.
 // OPENCITY_SMOKE_BARE=1 plays the scripts without a picture, without a graphics card and as fast as the processor makes them: no route, no
 // pictures, and none of the scripts that are about the drawing (NEEDS_CARD). About 200 MB of memory and three threads each.
+// OPENCITY_SMOKE_ROUNDS=<n>, with BARE, plays each script n times, each time with a little more waiting after its beginning, so that the
+// traffic is another one: a script that fails once in five had bad luck, one that fails five times shows a fault.
 // With --play <script> it plays that script instead (src/play.rs), and play.log beside the pictures holds what happened.
 // Without --exe it takes the release build from cargo's target folder. Exit 0 only when every check passed.
 import { execFileSync, spawn } from 'node:child_process';
@@ -38,6 +40,7 @@ const limit = Number(option('--limit', script ? '900' : '300'));
 const [skip, only] = ['SKIP', 'ONLY'].map(which => (process.env[`OPENCITY_SMOKE_${which}`] ?? '').split(',').filter(Boolean));
 const among = (list, name) => list.some(l => l.endsWith('*') ? name.startsWith(l.slice(0, -1)) : l === name);
 const BARE = process.env.OPENCITY_SMOKE_BARE === '1' && !script;
+const ROUNDS = BARE ? Math.max(1, Number(process.env.OPENCITY_SMOKE_ROUNDS) || 1) : 1;
 // Commands of a script that measure or wait for what the graphics card does.
 const NEEDS_CARD = /^\s*(fast|frames|card|blocks|shaders)\b/m;
 const wanted = name => !among(skip, name) && (!only.length || among(only, name));
@@ -254,7 +257,8 @@ await playRoute();
 
 async function further() {
   speed.push(...measures.filter(m => only.includes(m.name)));
-  const fits = ({ seconds }) => !farm || stepAge() + seconds + 45 < FARM_SECONDS;
+  // Without a picture the slowest took a twentieth of its time on N09-Linux. A slower PC may need more.
+  const fits = ({ seconds }) => !farm || stepAge() + seconds / (BARE ? 4 : 1) + 45 < FARM_SECONDS;
   // The longest first, or the others would wait for them at the end.
   if (BARE) {
     const drawn = [...listed, ...speed].filter(s => wanted(s.name) && NEEDS_CARD.test(readFileSync(join(root, 'scripts', s.file), 'utf8'))).concat(speed.filter(s => wanted(s.name)));
@@ -264,7 +268,8 @@ async function further() {
     listed.splice(0, listed.length, ...listed.filter(s => !names.includes(s.name)));
   }
   for (const list of [listed, speed]) list.splice(0, list.length, ...list.filter(s => wanted(s.name)));
-  const waiting = listed.filter(s => !past.scripts[s.name]).sort((a, b) => b.seconds - a.seconds);
+  for (let round = 2, once = [...listed]; round <= ROUNDS; round++) listed.push(...once.map(s => ({ ...s, name: `${s.name}~${round}`, round })));
+  const waiting = listed.filter(s => !past.scripts[s.name]).sort((a, b) => (a.round ?? 1) - (b.round ?? 1) || b.seconds - a.seconds);
   const most = Number(process.env.OPENCITY_SMOKE_SIDE) || (BARE ? Math.max(1, Math.floor(cpus().length / 3)) : 8);
   /** What runs now, the youngest last: { one, game, from, back }. */
   const running = [];
@@ -329,6 +334,11 @@ async function further() {
   console.log(`smoke: ${faults.length} engine faults in the route and the scripts`);
   const all = Object.entries(past.scripts);
   for (const [name, s] of all) console.log(`smoke: = ${s.ok ? 'PASS' : 'FAIL'} ${name}, ${Math.round(s.seconds)} s: ${s.verdict}`);
+  if (ROUNDS > 1) for (const { name } of listed.filter(s => !s.round)) {
+    const played = all.filter(([n]) => n.split('~')[0] === name);
+    const lost = played.filter(([, s]) => !s.ok).map(([n]) => n.split('~')[1] ?? 1);
+    console.log(`smoke: rounds ${name} ${played.length - lost.length} of ${played.length}${lost.length ? `, lost ${lost.join(' ')}` : ''}`);
+  }
   const bad = all.filter(([, s]) => !s.ok).length;
   console.log(`smoke: route ${past.routeLeftOut ? 'NOT PLAYED' : past.route === 0 ? 'PASS' : 'FAIL'}, ${all.length - bad} of ${all.length} scripts passed`);
   process.exit(past.route || (faults.length || bad ? 1 : 0));
@@ -348,11 +358,19 @@ function lines(from, to) {
   from.on('end', () => { if (rest) to.write(`${rest}\n`); });
 }
 
-function play({ file, seconds: limit, name, args: more = [] }, mine) {
+function play({ file, seconds: limit, name, round, args: more = [] }, mine) {
   const [dir, log] = [join(out, name), join(out, `${name}.log`)];
   mkdirSync(dir, { recursive: true });
   const from = Date.now();
-  const game = spawn(exe, ['--play', join(root, 'scripts', file), ...(BARE ? ['--hurry'] : ['--draw', '--size', option('--size', '1920x1080')]), '--out', dir, '--limit', String(limit), ...more], {
+  let path = join(root, 'scripts', file);
+  if (round) {
+    // The same script, but the city has gone on for a while before the first deed.
+    const text = readFileSync(path, 'utf8');
+    const wait = `wait ${(round * 1.7).toFixed(1)}\n`;
+    path = join(dir, 'script.txt');
+    writeFileSync(path, /^\s*new-game\b.*\n/m.test(text) ? text.replace(/^\s*new-game\b.*\n/m, line => line + wait) : wait + text);
+  }
+  const game = spawn(exe, ['--play', path, ...(BARE ? ['--hurry'] : ['--draw', '--size', option('--size', '1920x1080')]), '--out', dir, '--limit', String(limit), ...more], {
     cwd: root, env: cold(name), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
   });
   const told = createWriteStream(log);
