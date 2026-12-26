@@ -1,7 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 //! OpenCityBevy. Without arguments it opens a window; `--smoke [--out <dir>] [--size <w>x<h>] [--limit <seconds>]` plays a fixed
 //! route with no window at all. `--headless --seconds <n> [--seed <n>] [--bot] [--fps <n>] [--threads <n>] [--limit <seconds>]
-//! [--at <x>,<z>] [--out <file>]` plays without drawing and prints a JSON summary. `--play <script> [--draw] [--out <dir>]` plays a
+//! [--at <x>,<z>] [--out <file>]` plays without drawing and prints a JSON summary. `--play <script> [--draw] [--hurry] [--out <dir>]` plays a
 //! written script. `--bot` lets the wandering bot play, also in a window.
 
 use bevy::{
@@ -132,7 +132,7 @@ fn main() -> ExitCode {
     }
     if let Some(script) = script {
         let (dir, limit) = (out("test-results/play"), number("--limit", 600.0));
-        app.add_plugins(play::PlayPlugin { script, dir, limit, haste: number("--haste", 1.0) });
+        app.add_plugins(play::PlayPlugin { script, dir, limit, haste: number("--haste", 1.0), hurry: flag("--hurry") });
     } else if bare {
         let seconds = number("--seconds", 60.0);
         app.add_plugins(headless::HeadlessPlugin {

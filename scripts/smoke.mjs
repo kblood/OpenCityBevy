@@ -14,6 +14,11 @@
 // A name that no script has ends it at once, and so does a script in scripts/play that no list has.
 // `costs` (what every system takes, docs/COSTS.md), `look-twelve`, `look-cost`, `country-cost`, `lamp-cost`, `heli-cost`, `cockpit-cost` and `snow-cost` (docs/LOOK.md) are played only when named there, alone;
 // `slow-cpu-many`, `-one` and `-all`, what a slow processor has to do, `heavy-cpu-` the same in the heaviest places, `hideout-drive-` in a drive past a hideout and `both-ways-` in short, too; `snow-cost-2` and `-3` are the same again, for one run is not certain. `memory-long` too: twenty minutes of the game, and its memory.
+// OPENCITY_SMOKE_CARD_KEEP=<MB> keeps that much memory of the graphics card free for other programs (a model that loads when it is asked):
+// a game begins only when it fits beside that, and when others take it the youngest game makes room and is played again later, no
+// failure of its own. AMD cards on Linux are read from sysfs, NVIDIA ones by nvidia-smi.
+// OPENCITY_SMOKE_BARE=1 plays the scripts without a picture, without a graphics card and as fast as the processor makes them: no route, no
+// pictures, and none of the scripts that are about the drawing (NEEDS_CARD). About 200 MB of memory and three threads each.
 // With --play <script> it plays that script instead (src/play.rs), and play.log beside the pictures holds what happened.
 // Without --exe it takes the release build from cargo's target folder. Exit 0 only when every check passed.
 import { execFileSync, spawn } from 'node:child_process';
@@ -32,6 +37,9 @@ const script = option('--play');
 const limit = Number(option('--limit', script ? '900' : '300'));
 const [skip, only] = ['SKIP', 'ONLY'].map(which => (process.env[`OPENCITY_SMOKE_${which}`] ?? '').split(',').filter(Boolean));
 const among = (list, name) => list.some(l => l.endsWith('*') ? name.startsWith(l.slice(0, -1)) : l === name);
+const BARE = process.env.OPENCITY_SMOKE_BARE === '1' && !script;
+// Commands of a script that measure or wait for what the graphics card does.
+const NEEDS_CARD = /^\s*(fast|frames|card|blocks|shaders)\b/m;
 const wanted = name => !among(skip, name) && (!only.length || among(only, name));
 const one = (file, seconds, name = basename(file, extname(file))) => ({ file, seconds, name });
 const listed = readFileSync(join(root, 'scripts/play/list.txt'), 'utf8').split('\n').map(line => line.replace(/#.*/, '').trim()).filter(Boolean)
@@ -120,7 +128,7 @@ const stop = (game, seconds) => setTimeout(() => { console.error('smoke: over th
 // The farm stops the whole job when the PC has less than 3000 MB of memory left. Other programs on it take some too.
 const GUARD = 3000;
 /** Megabytes one game takes at most: a guess, until one of this job has run for half a minute. */
-let game = past.peak ?? 1500;
+let game = past.peak ?? (BARE ? 500 : 1500);
 /** The memory in megabytes that a game takes now. */
 function taken({ pid }, from) {
   try {
@@ -129,6 +137,25 @@ function taken({ pid }, from) {
     if (Date.now() - from > 30_000 || peak * 1.1 > game) game = past.peak = Math.max(past.peak ?? 0, peak * 1.1);
     return now;
   } catch { return 0; /* it has ended, or this is not Linux */ }
+}
+const KEEP = BARE ? 0 : Number(process.env.OPENCITY_SMOKE_CARD_KEEP) || 0;
+/** Megabytes of the card one game takes at most: a guess, until one of this job has shown it. */
+let onCard = past.peakCard ?? 2000;
+// OPENCITY_SMOKE_SMI: another program to ask, to try this without the card.
+const smi = process.env.OPENCITY_SMOKE_SMI ?? (existsSync('/proc/driver/nvidia/version') ? 'nvidia-smi' : null);
+const ask = (...what) => execFileSync(smi, what, { encoding: 'utf8', timeout: 5000, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+/** What these games hold on an NVIDIA card now, in megabytes each. A sum of nothing where nobody can say. */
+function held(games) {
+  const found = new Map();
+  if (smi) try {
+    for (const line of ask('pmon', '-c', '1', '-s', 'm').split('\n')) {
+      const [, pid, , mb] = line.trim().split(/\s+/).map(Number);
+      if (mb && games.some(g => g?.pid === pid)) found.set(pid, (found.get(pid) ?? 0) + mb);
+    }
+  } catch { /* the next look may tell */ }
+  const most = Math.max(0, ...found.values()) * 1.1;
+  if (most > (past.peakCard ?? 0)) onCard = past.peakCard = most;
+  return games.map(g => found.get(g?.pid) ?? 0);
 }
 /** Free megabytes of memory, and of the largest graphics card (Infinity where nobody can say). */
 function free() {
@@ -140,68 +167,122 @@ function free() {
     const bytes = (name, what) => Number(readFileSync(join(name, `mem_info_vram_${what}`), 'utf8'));
     if (cards.length) card = Math.max(...cards.map(name => bytes(name, 'total') - bytes(name, 'used'))) / 2 ** 20;
   } catch { /* not Linux, or no such card */ }
+  // A card that does not answer has no room.
+  if (card === Infinity && smi) try { card = Math.max(...ask('--query-gpu=memory.free', '--format=csv,noheader,nounits').trim().split('\n').map(Number)) || 0; } catch { card = 0; }
   return { memory, card };
 }
 
-if (past.route === null && !script && !wanted('route')) { past.route = 0; past.routeLeftOut = true; }
+if (past.route === null && !script && (BARE || !wanted('route'))) { past.route = 0; past.routeLeftOut = true; }
 let child;
 const watch = setInterval(() => child && taken(child, started), 2000);
 if (past.route !== null) await further();
-child = spawn(exe, [...(script ? ['--play', resolve(script), '--draw'] : ['--smoke']), '--out', out, '--limit', String(limit), '--size', option('--size', '1920x1080')], {
-  cwd: own ? dirname(exe) : root, env: cold('route'), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
-});
-let told = '';
-lines(child.stdout, process.stdout);
-lines(child.stderr, process.stderr);
-child.stdout.on('data', part => { told += part; });
-const timer = stop(child, limit + 40);
-child.on('error', e => { console.error(`smoke: ${e.message}`); process.exit(2); });
-child.on('close', code => {
-  clearTimeout(timer);
-  clearInterval(watch);
-  if (script) {
-    // The same report as the smoke's, with one check: the script's own verdict.
-    const [last = `no verdict, exit ${code}`] = told.match(/^play: .*steps failed.*$/m) ?? [];
-    const ok = code === 0;
+/** For a game that is played alone: waits until it fits on the card beside what is to stay free; false when the farm's time is up. */
+async function roomOnCard(seconds) {
+  for (let told = false; KEEP && free().card < KEEP + onCard; told = true) {
+    if (farm && stepAge() + seconds + 45 >= FARM_SECONDS) return false;
+    if (!told) console.log(`smoke: waits for ${Math.round(KEEP + onCard)} MB of the card`);
+    await new Promise(done => setTimeout(done, 1000));
+  }
+  return true;
+}
+/** Stops a game that is played alone (`mine.game`) when others need the card: `mine.back` says that it is to be played again. */
+function yields(mine) {
+  return KEEP ? setInterval(() => {
+    if (mine.back || !mine.game) return;
+    held([mine.game]);
+    if (free().card >= KEEP) return;
+    mine.back = true;
+    console.log('smoke: the game makes room on the card and is played again later');
+    mine.game.kill('SIGKILL');
+  }, 1000) : null;
+}
+
+const route = {};
+let told = '', timer;
+async function playRoute() {
+  if (!await roomOnCard(limit)) {
+    // Not its fault: the farm's next step plays it. In the last one nobody has played it, and that is what it says.
+    if (!lastPart) { console.log('smoke: no room on the card in this step'); process.exit(0); }
     mkdirSync(out, { recursive: true });
-    writeFileSync(join(out, 'play.log'), told);
-    writeFileSync(report, JSON.stringify({ checks: [{ name: 'script', ok, detail: last }], pass: ok, gpu: null, seconds: (Date.now() - started) / 1000 }));
+    writeFileSync(report, JSON.stringify({ checks: [{ name: 'route', ok: false, detail: 'NOT PLAYED, no room on the card' }], pass: false, gpu: null, seconds: 0 }));
+    console.error('smoke: NOT PLAYED, no room on the card');
+    process.exit(1);
   }
-  if (!existsSync(report)) {
-    console.error(`smoke: the game ended with ${code} and no report`);
-    if (own || script) process.exit(code || 1);
-    writeFileSync(report, JSON.stringify({ checks: [{ name: 'route', ok: false, detail: `ended with ${code} and no report` }], pass: false, gpu: null, seconds: (Date.now() - started) / 1000 }));
-  }
-  const r = JSON.parse(readFileSync(report, 'utf8'));
-  for (const { times, text } of r.engineFaults ?? []) faults.push(`route: ${times} times: ${text}`);
-  const after = ticks();
-  r.pcBusyPercent = Math.round(100 * (1 - (after[0] - before[0]) / (after[1] - before[1])));
-  writeFileSync(report, `${JSON.stringify(r, null, 1)}\n`);
-  for (const c of r.checks) console.log(`${c.ok ? 'ok  ' : 'FAIL'} ${c.name}: ${c.detail}`);
-  console.log(`smoke: ${r.pass ? 'PASS' : 'FAIL'} on ${r.gpu?.name} in ${r.seconds.toFixed(0)} s, PC ${r.pcBusyPercent} % busy, exit ${code}`);
-  past.route = r.pass && code === 0 ? 0 : code || 1;
-  // A play folder's program plays its route and no script, unless some are asked for by name.
-  if (script || own && !only.length) process.exit(past.route);
-  remember();
-  further();
-});
+  [route.back, told] = [false, ''];
+  child = route.game = spawn(exe, [...(script ? ['--play', resolve(script), '--draw'] : ['--smoke']), '--out', out, '--limit', String(limit), '--size', option('--size', '1920x1080')], {
+    cwd: own ? dirname(exe) : root, env: cold('route'), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  const giving = yields(route);
+  lines(child.stdout, process.stdout);
+  lines(child.stderr, process.stderr);
+  child.stdout.on('data', part => { told += part; });
+  timer = stop(child, limit + 40);
+  child.on('error', e => { console.error(`smoke: ${e.message}`); process.exit(2); });
+  child.on('close', code => {
+    clearTimeout(timer);
+    clearInterval(giving);
+    if (route.back) { playRoute(); return; }
+    clearInterval(watch);
+    if (script) {
+      // The same report as the smoke's, with one check: the script's own verdict.
+      const [last = `no verdict, exit ${code}`] = told.match(/^play: .*steps failed.*$/m) ?? [];
+      const ok = code === 0;
+      mkdirSync(out, { recursive: true });
+      writeFileSync(join(out, 'play.log'), told);
+      writeFileSync(report, JSON.stringify({ checks: [{ name: 'script', ok, detail: last }], pass: ok, gpu: null, seconds: (Date.now() - started) / 1000 }));
+    }
+    if (!existsSync(report)) {
+      console.error(`smoke: the game ended with ${code} and no report`);
+      if (own || script) process.exit(code || 1);
+      writeFileSync(report, JSON.stringify({ checks: [{ name: 'route', ok: false, detail: `ended with ${code} and no report` }], pass: false, gpu: null, seconds: (Date.now() - started) / 1000 }));
+    }
+    const r = JSON.parse(readFileSync(report, 'utf8'));
+    for (const { times, text } of r.engineFaults ?? []) faults.push(`route: ${times} times: ${text}`);
+    const after = ticks();
+    r.pcBusyPercent = Math.round(100 * (1 - (after[0] - before[0]) / (after[1] - before[1])));
+    writeFileSync(report, `${JSON.stringify(r, null, 1)}\n`);
+    for (const c of r.checks) console.log(`${c.ok ? 'ok  ' : 'FAIL'} ${c.name}: ${c.detail}`);
+    console.log(`smoke: ${r.pass ? 'PASS' : 'FAIL'} on ${r.gpu?.name} in ${r.seconds.toFixed(0)} s, PC ${r.pcBusyPercent} % busy, exit ${code}`);
+    past.route = r.pass && code === 0 ? 0 : code || 1;
+    // A play folder's program plays its route and no script, unless some are asked for by name.
+    if (script || own && !only.length) process.exit(past.route);
+    remember();
+    further();
+  });
+}
+await playRoute();
 
 async function further() {
   speed.push(...measures.filter(m => only.includes(m.name)));
   const fits = ({ seconds }) => !farm || stepAge() + seconds + 45 < FARM_SECONDS;
   // The longest first, or the others would wait for them at the end.
+  if (BARE) {
+    const drawn = [...listed, ...speed].filter(s => wanted(s.name) && NEEDS_CARD.test(readFileSync(join(root, 'scripts', s.file), 'utf8'))).concat(speed.filter(s => wanted(s.name)));
+    const names = [...new Set(drawn.map(s => s.name))];
+    if (names.length) console.log(`smoke: without a picture, so ${names.length} scripts are left to a run that draws: ${names.join(', ')}`);
+    speed.length = 0;
+    listed.splice(0, listed.length, ...listed.filter(s => !names.includes(s.name)));
+  }
   for (const list of [listed, speed]) list.splice(0, list.length, ...list.filter(s => wanted(s.name)));
   const waiting = listed.filter(s => !past.scripts[s.name]).sort((a, b) => b.seconds - a.seconds);
-  const most = Number(process.env.OPENCITY_SMOKE_SIDE) || 8;
+  const most = Number(process.env.OPENCITY_SMOKE_SIDE) || (BARE ? Math.max(1, Math.floor(cpus().length / 3)) : 8);
   /** What runs now, the youngest last: { one, game, from, back }. */
   const running = [];
   let [side, returned] = [0, 0];
   while (waiting.length || running.length) {
     const { memory, card } = free();
+    const holds = KEEP ? held(running.map(r => r.game)) : [];
+    const moreCard = holds.reduce((sum, now) => sum + Math.max(0, onCard - now), 0);
+    const fitsCard = BARE || (KEEP ? card > KEEP + onCard + moreCard : card > 4000);
     // Those that run may still take more, and the next one needs all of it.
     const more = running.map(r => taken(r.game, r.from)).reduce((sum, now) => sum + Math.max(0, game - now), 0);
-    const room = memory > GUARD + 1000 + game + more && card > 4000;
-    if (memory < GUARD + 700 && running.filter(r => !r.back).length > 1) {
+    const room = memory > GUARD + 1000 + game + more && fitsCard;
+    if (card < KEEP && running.some(r => !r.back)) {
+      const last = running.findLast(r => !r.back);
+      console.log(`smoke: ${last.one.name} makes room on the card (${Math.round(card)} MB left) and is played again later`);
+      [last.back, returned] = [true, returned + 1];
+      last.game.kill('SIGKILL');
+    } else if (memory < GUARD + 700 && running.filter(r => !r.back).length > 1) {
       const last = running.findLast(r => !r.back);
       console.log(`smoke: ${last.one.name} makes room (${Math.round(memory)} MB left) and is played again later`);
       [last.back, returned] = [true, returned + 1];
@@ -212,7 +293,7 @@ async function further() {
       const next = waiting.findIndex(fits);
       if (next < 0 && !running.length) break;
       // With nothing else to wait for one game begins with less, but on the farm never so near the limit that all of it ends.
-      if (next >= 0 && (room || !running.length && (!farm || memory > GUARD + game))) {
+      if (next >= 0 && (room || !running.length && (!KEEP || fitsCard) && (!farm || memory > GUARD + game))) {
         const [one] = waiting.splice(next, 1);
         const mine = { one, from: Date.now(), back: false };
         mine.end = play(one, mine).then(() => {
@@ -228,7 +309,14 @@ async function further() {
   }
   console.log(`smoke: up to ${side} scripts at once, ${returned} made room`);
   // Alone, and only when no other script is left.
-  if (!waiting.length) for (const one of speed) if (!past.scripts[one.name] && fits(one)) await play(one, {});
+  if (!waiting.length) for (const one of speed) {
+    while (!past.scripts[one.name] && fits(one) && await roomOnCard(one.seconds)) {
+      const mine = {};
+      const giving = yields(mine);
+      await play(one, mine);
+      clearInterval(giving);
+    }
+  }
   if (!lastPart) {
     console.log(`smoke: part ${past.part} of ${parts}: ${Object.keys(past.scripts).length} scripts played, ${waiting.length} go on in the next step`);
     process.exit(0);
@@ -264,7 +352,7 @@ function play({ file, seconds: limit, name, args: more = [] }, mine) {
   const [dir, log] = [join(out, name), join(out, `${name}.log`)];
   mkdirSync(dir, { recursive: true });
   const from = Date.now();
-  const game = spawn(exe, ['--play', join(root, 'scripts', file), '--draw', '--out', dir, '--limit', String(limit), '--size', option('--size', '1920x1080'), ...more], {
+  const game = spawn(exe, ['--play', join(root, 'scripts', file), ...(BARE ? ['--hurry'] : ['--draw', '--size', option('--size', '1920x1080')]), '--out', dir, '--limit', String(limit), ...more], {
     cwd: root, env: cold(name), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
   });
   const told = createWriteStream(log);
