@@ -165,9 +165,10 @@ has fewer people and cars. So after fifteen seconds of frames that are too slow,
 are compared with fifteen of the trial, second by second and by their medians. The trial begins with 25 seconds that do not
 count, because people and cars leave only where nobody sees them. Low is kept if frames got at least 12% shorter or are inside
 the budget now. Otherwise the old quality comes back, and Low is tried again only when frames take 1.4 times as long as before
-that trial. After Low was kept, two minutes with less than 70% of the budget in use open the way back up, once in a session (a
-busier second costs ten calm ones, not all of them): a
-fast computer had a load that passed. A quality that is only tried is not kept for the next session.
+that trial. After Low was kept, the way back up opens once in a session: a fast computer had a load that passed. For
+two minutes the card has to need at most 70% of the budget, and the processor as little or at most 60% of what it needed before
+Low (never more than 85% of the budget; an idle processor runs at a lower clock, and the same work takes longer there). A busier
+second costs ten calm ones, not all of them. A quality that is only tried is not kept for the next session.
 
 Loading, menus, films and an unfocused window pause measurement. In a mission, job or active goal the game may lower quality to
 keep the controls responsive. It starts counting headroom for an increase after the objective ends. A manual quality selection
