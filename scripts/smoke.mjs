@@ -17,6 +17,8 @@
 // OPENCITY_SMOKE_CARD_KEEP=<MB> keeps that much memory of the graphics card free for other programs (a model that loads when it is asked):
 // a game begins only when it fits beside that, and when others take it the youngest game makes room and is played again later, no
 // failure of its own. AMD cards on Linux are read from sysfs, NVIDIA ones by nvidia-smi.
+// OPENCITY_SMOKE_BARE=1 plays the scripts without a picture, without a graphics card and as fast as the processor makes them: no route, no
+// pictures, and none of the scripts that are about the drawing (NEEDS_CARD). About 200 MB of memory and three threads each.
 // With --play <script> it plays that script instead (src/play.rs), and play.log beside the pictures holds what happened.
 // Without --exe it takes the release build from cargo's target folder. Exit 0 only when every check passed.
 import { execFileSync, spawn } from 'node:child_process';
@@ -35,6 +37,9 @@ const script = option('--play');
 const limit = Number(option('--limit', script ? '900' : '300'));
 const [skip, only] = ['SKIP', 'ONLY'].map(which => (process.env[`OPENCITY_SMOKE_${which}`] ?? '').split(',').filter(Boolean));
 const among = (list, name) => list.some(l => l.endsWith('*') ? name.startsWith(l.slice(0, -1)) : l === name);
+const BARE = process.env.OPENCITY_SMOKE_BARE === '1' && !script;
+// Commands of a script that measure or wait for what the graphics card does.
+const NEEDS_CARD = /^\s*(fast|frames|card|blocks|shaders)\b/m;
 const wanted = name => !among(skip, name) && (!only.length || among(only, name));
 const one = (file, seconds, name = basename(file, extname(file))) => ({ file, seconds, name });
 const listed = readFileSync(join(root, 'scripts/play/list.txt'), 'utf8').split('\n').map(line => line.replace(/#.*/, '').trim()).filter(Boolean)
@@ -123,7 +128,7 @@ const stop = (game, seconds) => setTimeout(() => { console.error('smoke: over th
 // The farm stops the whole job when the PC has less than 3000 MB of memory left. Other programs on it take some too.
 const GUARD = 3000;
 /** Megabytes one game takes at most: a guess, until one of this job has run for half a minute. */
-let game = past.peak ?? 1500;
+let game = past.peak ?? (BARE ? 500 : 1500);
 /** The memory in megabytes that a game takes now. */
 function taken({ pid }, from) {
   try {
@@ -133,7 +138,7 @@ function taken({ pid }, from) {
     return now;
   } catch { return 0; /* it has ended, or this is not Linux */ }
 }
-const KEEP = Number(process.env.OPENCITY_SMOKE_CARD_KEEP) || 0;
+const KEEP = BARE ? 0 : Number(process.env.OPENCITY_SMOKE_CARD_KEEP) || 0;
 /** Megabytes of the card one game takes at most: a guess, until one of this job has shown it. */
 let onCard = past.peakCard ?? 2000;
 // OPENCITY_SMOKE_SMI: another program to ask, to try this without the card.
@@ -167,7 +172,7 @@ function free() {
   return { memory, card };
 }
 
-if (past.route === null && !script && !wanted('route')) { past.route = 0; past.routeLeftOut = true; }
+if (past.route === null && !script && (BARE || !wanted('route'))) { past.route = 0; past.routeLeftOut = true; }
 let child;
 const watch = setInterval(() => child && taken(child, started), 2000);
 if (past.route !== null) await further();
@@ -251,9 +256,16 @@ async function further() {
   speed.push(...measures.filter(m => only.includes(m.name)));
   const fits = ({ seconds }) => !farm || stepAge() + seconds + 45 < FARM_SECONDS;
   // The longest first, or the others would wait for them at the end.
+  if (BARE) {
+    const drawn = [...listed, ...speed].filter(s => wanted(s.name) && NEEDS_CARD.test(readFileSync(join(root, 'scripts', s.file), 'utf8'))).concat(speed.filter(s => wanted(s.name)));
+    const names = [...new Set(drawn.map(s => s.name))];
+    if (names.length) console.log(`smoke: without a picture, so ${names.length} scripts are left to a run that draws: ${names.join(', ')}`);
+    speed.length = 0;
+    listed.splice(0, listed.length, ...listed.filter(s => !names.includes(s.name)));
+  }
   for (const list of [listed, speed]) list.splice(0, list.length, ...list.filter(s => wanted(s.name)));
   const waiting = listed.filter(s => !past.scripts[s.name]).sort((a, b) => b.seconds - a.seconds);
-  const most = Number(process.env.OPENCITY_SMOKE_SIDE) || 8;
+  const most = Number(process.env.OPENCITY_SMOKE_SIDE) || (BARE ? Math.max(1, Math.floor(cpus().length / 3)) : 8);
   /** What runs now, the youngest last: { one, game, from, back }. */
   const running = [];
   let [side, returned] = [0, 0];
@@ -261,7 +273,7 @@ async function further() {
     const { memory, card } = free();
     const holds = KEEP ? held(running.map(r => r.game)) : [];
     const moreCard = holds.reduce((sum, now) => sum + Math.max(0, onCard - now), 0);
-    const fitsCard = KEEP ? card > KEEP + onCard + moreCard : card > 4000;
+    const fitsCard = BARE || (KEEP ? card > KEEP + onCard + moreCard : card > 4000);
     // Those that run may still take more, and the next one needs all of it.
     const more = running.map(r => taken(r.game, r.from)).reduce((sum, now) => sum + Math.max(0, game - now), 0);
     const room = memory > GUARD + 1000 + game + more && fitsCard;
@@ -340,7 +352,7 @@ function play({ file, seconds: limit, name, args: more = [] }, mine) {
   const [dir, log] = [join(out, name), join(out, `${name}.log`)];
   mkdirSync(dir, { recursive: true });
   const from = Date.now();
-  const game = spawn(exe, ['--play', join(root, 'scripts', file), '--draw', '--out', dir, '--limit', String(limit), '--size', option('--size', '1920x1080'), ...more], {
+  const game = spawn(exe, ['--play', join(root, 'scripts', file), ...(BARE ? ['--hurry'] : ['--draw', '--size', option('--size', '1920x1080')]), '--out', dir, '--limit', String(limit), ...more], {
     cwd: root, env: cold(name), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
   });
   const told = createWriteStream(log);
