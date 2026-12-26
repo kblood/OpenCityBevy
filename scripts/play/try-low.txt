@@ -1,0 +1,61 @@
+# For a try only: cars from near in Low, and the same ones farther off in Low and High. Main and branch have to look the same in Low.
+wait 2
+tap backspace 3
+title off
+guard
+unseen
+lines off
+size 2
+quality 0
+weather clear
+hour 12.5
+place 67.4 78.4 70
+wait 1
+tap z
+reads 3 WIDE VIEW
+tap z
+reads 3 FIRST PERSON
+set car 73.4 79.2 300 police_saloon
+face 71.9 0.6 79.6 1.5
+shot 01-low-patrol
+sweep
+set car 73.4 79.2 60 police_saloon
+face 71.9 0.6 79.6 1.5
+shot 02-low-patrol-back
+sweep
+set car 73.4 79.2 300 ambulance_van
+face 71.9 0.9 79.6 1.5
+shot 03-low-ambulance
+sweep
+set car 73.4 79.2 300 merrow_sedan
+face 71.9 0.6 79.6 1.5
+shot 04-low-sedan
+sweep
+set car 73.4 79.2 300 city_taxi
+face 71.9 0.6 79.6 1.5
+shot 05-low-taxi
+quality 2
+wait 1
+shot 06-high-taxi
+sweep
+set car 73.4 79.2 300 police_saloon
+face 71.9 0.6 79.6 1.5
+shot 07-high-patrol
+sweep
+place 126 84 -90
+wait 2
+set car 106 85.5 100 merrow_sedan
+set car 91 82.5 80 merrow_sedan
+set car 71 85.5 100 merrow_sedan
+face 96 0.8 84 1
+shot 08-high-far
+quality 0
+wait 1
+shot 09-low-far
+sweep
+set car 106 85.5 100 police_saloon
+set car 91 82.5 80 police_saloon
+set car 71 85.5 100 police_saloon
+face 96 0.8 84 1
+shot 10-low-far-patrol
+state
