@@ -1,5 +1,5 @@
 //! Whether a play script gives the same game every time, whoever runs the systems: all threads in one process, one after the other in the
-//! second. Both play it in step, and each other's frames are told apart.
+//! second. And whether it stays the same game with one resource more. Both play it in step, and each other's frames are told apart.
 //! Needs the city: `node tools/fetch-assets.mjs`.
 
 use bevy::{
@@ -8,7 +8,7 @@ use bevy::{
 };
 use oc_contract::*;
 use oc_police::wants::Report;
-use opencity_bevy::{faults, game::Game, play::PlayPlugin, start, threads::OneByOnePlugin};
+use opencity_bevy::{faults, game::Game, order, play::PlayPlugin, start, threads::OneByOnePlugin};
 use std::{
     collections::{BTreeMap, HashSet},
     io::{Read, Write},
@@ -18,7 +18,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// What one process is to do: `address|script`, and `|one` behind it runs all systems on one thread.
+/// What one process is to do: `address|script`, and behind it `|one` runs all systems on one thread, `|more` puts in one more resource.
 const LIFE: &str = "OPENCITY_SAME_RUN";
 
 #[derive(Resource)]
@@ -95,15 +95,36 @@ fn live(order: &str) {
     app.insert_resource(Wire(TcpStream::connect(address).unwrap()))
         .init_resource::<Read4>()
         .add_systems(Update, snap("react").after(Phase::React).before(Phase::Show));
-    if words.next() == Some("one") {
-        app.add_plugins(OneByOnePlugin { drawing: false });
+    for word in words {
+        match word {
+            "one" => _ = app.add_plugins(OneByOnePlugin { drawing: false }),
+            "more" => _ = app.insert_resource(More),
+            _ => panic!("{word}"),
+        }
     }
     app.finish();
     app.cleanup();
+    app.update();
+    let before = app.world().resource::<order::Before>().0;
+    if before > order::FILLED {
+        let text = format!("{TOO_MANY}: {before} of {}, raise FILLED in src/order.rs", order::FILLED);
+        let mut wire = app.world_mut().resource_mut::<Wire>();
+        wire.0.write_all(&(text.len() as u32).to_le_bytes()).and_then(|()| wire.0.write_all(text.as_bytes())).unwrap();
+        // The other end reads first, and then hangs up.
+        let _ = wire.0.read(&mut [0]);
+        return;
+    }
     while app.should_exit().is_none() {
         app.update();
     }
 }
+
+/// What a process says instead of a frame when the filling up came too late.
+const TOO_MANY: &str = "too many archetypes before the game";
+
+/// Something that nobody asks for.
+#[derive(Resource)]
+struct More;
 
 struct Twin(Child, TcpStream);
 impl Twin {
@@ -144,7 +165,7 @@ fn only(a: &[&str], b: &[&str]) -> String {
 }
 
 /// Plays it twice at the same time and tells where the two part, in each way of looking.
-fn compare(script: &str, until: f64, limit: Duration) -> String {
+fn compare(script: &str, hows: [&str; 2], until: f64, limit: Duration) -> String {
     let began = Instant::now();
     let door = TcpListener::bind("127.0.0.1:0").unwrap();
     let start = |how: &str| {
@@ -153,12 +174,15 @@ fn compare(script: &str, until: f64, limit: Duration) -> String {
         let it = it.stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
         Twin::meet(it, &door)
     };
-    let mut twins = [start(""), start("|one")];
+    let mut twins = hows.map(start);
     let mut found: BTreeMap<&str, String> = BTreeMap::new();
     let (mut snaps, mut last) = (0, String::new());
     let end = loop {
         let [a, b] = twins.each_mut().map(Twin::next);
         let (Some(a), Some(b)) = (a, b) else { break "it ended".to_string() };
+        if let Some(all) = [&a, &b].into_iter().find(|x| x.starts_with(TOO_MANY)) {
+            break all.clone();
+        }
         snaps += 1;
         last = a.lines().next().unwrap_or_default().to_string();
         if a != b {
@@ -199,7 +223,15 @@ fn compare(script: &str, until: f64, limit: Duration) -> String {
         }
     };
     let found: String = found.iter().map(|(what, how)| format!("\n    {what}: {how}")).collect();
-    format!("same: {script}: {end} at {last} after {snaps} snaps, {:.0} s{found}\n", began.elapsed().as_secs_f32())
+    format!("same: {script} {hows:?}: {end} at {last} after {snaps} snaps, {:.0} s{found}\n", began.elapsed().as_secs_f32())
+}
+
+fn has_city() -> bool {
+    let there = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/imported/city-export/layout.json").exists();
+    if !there {
+        println!("skipped: the city is not there");
+    }
+    there
 }
 
 #[test]
@@ -207,17 +239,27 @@ fn a_script_plays_the_same_twice() {
     if let Ok(order) = std::env::var(LIFE) {
         return live(&order);
     }
-    if !Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/imported/city-export/layout.json").exists() {
-        println!("skipped: the city is not there");
+    if !has_city() {
         return;
     }
     // By then both had parted once: guards of a hideout came whenever the computer had time for them. Messages in another order are
     // the first sign of two systems without one; numbers and places in the tables may differ, as long as nothing comes of it.
     let scripts = ["main-15-customer-survey", "car-park"];
     let told = std::thread::scope(|s| {
-        let twins = scripts.map(|n| s.spawn(move || compare(&format!("{n}.txt"), 25.0, Duration::from_secs(120))));
+        let twins = scripts.map(|n| s.spawn(move || compare(&format!("{n}.txt"), ["", "|one"], 25.0, Duration::from_secs(120))));
         twins.map(|t| t.join().unwrap_or_else(|_| "a comparison broke\n".into())).concat()
     });
     let _ = std::io::stderr().write_all(told.as_bytes());
     assert!(told.matches("far enough").count() == scripts.len() && !told.contains("news:"), "the same script gives two different games");
+}
+
+/// Without the filling up in `src/order.rs`, everybody comes in another order from the first frame, and walks elsewhere from the third.
+#[test]
+fn one_resource_more_plays_the_same() {
+    if !has_city() {
+        return;
+    }
+    let told = compare("car-park.txt", ["", "|more"], 15.0, Duration::from_secs(120));
+    let _ = std::io::stderr().write_all(told.as_bytes());
+    assert!(told.contains("far enough") && !told.contains("news:") && !told.contains("order of bodies"), "{told}");
 }
