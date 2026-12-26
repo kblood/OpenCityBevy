@@ -456,7 +456,7 @@ pub(crate) fn answer_get_in(
         // crew got out, and so is one whose own driver comes back to it.
         let guided = *motion == Motion::Guided && vehicle.keeper == Keeper::Civilian;
         let hidden = g.seat == 0 && inside.is_none() && guided && *whose != *owner;
-        let seed = inside.and_then(|e| seeds.get(e).ok()).map_or(g.car.index_u32() ^ vehicle.paint, |p| p.seed);
+        let seed = inside.and_then(|e| seeds.get(e).ok()).map_or(vehicle.seed(), |p| p.seed);
         let driver = hidden || inside.is_some_and(|e| !dead.contains(e));
         // Beside the driver one only rides along. And nobody takes a car away from themselves: an officer who gets back in
         // drives on for the police.
@@ -616,7 +616,7 @@ pub(crate) fn step_entering(
                     e.pulled = Some(out);
                 } else if e.unseen {
                     let out = commands.spawn(Invented { by: who }).id();
-                    let seed = e.car.index_u32() ^ vehicle.paint;
+                    let seed = vehicle.seed();
                     make.write(MakePerson { entity: out, owner: "people", role: Role::Civilian, seed, at: feet, yaw });
                     e.pulled = Some(out);
                 }
@@ -887,7 +887,7 @@ pub(crate) fn player_at_door(
         chase.said = format!("JACK THE {}", model.name.to_uppercase());
         if !chase.noticed && d < NOTICE {
             chase.noticed = true;
-            let seed = vehicle.seats[0].and_then(|e| seeds.get(e).ok()).map_or(target.index_u32() ^ vehicle.paint, |p| p.seed);
+            let seed = vehicle.seats[0].and_then(|e| seeds.get(e).ok()).map_or(vehicle.seed(), |p| p.seed);
             if temper(seed, speed, true) == Temper::Flee {
                 // The drivers' own lane decides how one floors it; here the run is over.
                 alarm.write(Alarm { at: car.position, kind: AlarmKind::Fight, by: Some(me), reach: 12.0 });
@@ -1038,6 +1038,17 @@ mod tests {
     }
     fn wall(x: f32) -> Obb {
         Obb::new(Vec3::new(x, 2.0, 0.0), Vec3::new(0.3, 4.0, 30.0), 0.0, 0.0, Kind::Solid)
+    }
+
+    /// With the numbers cars have now, as with those of their entities before.
+    #[test]
+    fn fifteen_of_a_hundred_flee_and_twenty_resist() {
+        for paint in [0, 0xff_ffff, 0x1c_2f4a, 0xb0_3020] {
+            let of = |what, chased| (1..=20_000).filter(|own| temper(own ^ paint, 5.0, chased) == what).count() as f32 / 20_000.0;
+            let all = [of(Temper::Flee, true), of(Temper::Resist, true), of(Temper::Resist, false)];
+            assert!(all.iter().zip([0.15, 0.2, 0.2]).all(|(is, should)| (is - should).abs() < 0.01), "{paint:x}: {all:?}");
+            assert_eq!(of(Temper::Flee, false), 0.0);
+        }
     }
 
     #[test]

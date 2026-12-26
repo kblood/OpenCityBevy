@@ -95,7 +95,7 @@ pub(super) fn hands(
             let found = trunk.map_or_else(
                 || {
                     let full = !mine && boots.opened.first(clock.day, Vec2::new(at.at.x, at.at.z));
-                    let found = boot::find(seed(car, vehicle), vehicle.keeper == Keeper::Police).filter(|_| full);
+                    let found = boot::find(seed(vehicle), vehicle.keeper == Keeper::Police).filter(|_| full);
                     commands.entity(car).try_insert(Trunk(found));
                     found
                 },
