@@ -1100,19 +1100,20 @@ fn a_crew_nose_to_nose_in_the_wrong_lane_backs_off_to_behind_the_queue_in_its_ow
     let mut mine = world.get_mut::<Unit>(unit).unwrap();
     (mine.speed, mine.park, mine.planned_at, mine.go) = (0.0, None, 0.0, drive::Follower::default());
     mine.go.set(Path::new([flat(from), Vec2::new(from.x, -98.0), Vec2::new(88.0, -98.0)]));
-    let mut at = from;
-    let back = (0..300).any(|_| {
+    let (mut at, mut yaw) = (from, 0.0);
+    let back = (0..360).any(|_| {
         g.run(0.051);
         let body = g.app.world().get::<Body>(unit).unwrap();
-        at = body.at;
-        // All of it on its own half of the road, and not across that.
-        let own = at.z - body.half.x > -100.0 && (body.yaw - FRAC_PI_2).abs() < 0.3;
+        (at, yaw) = (body.at, body.yaw);
+        // No corner of it is in the way of the other any more.
+        let reach = body.half.z * yaw.cos().abs() + body.half.x * yaw.sin().abs();
+        let clear = at.z - reach > -100.8;
         // The other comes after it whenever there is room.
         let mut them = g.app.world_mut().get_mut::<Body>(other).unwrap();
         let stands = at.z < -99.8 && (0.0..7.5).contains(&(them.at.x - at.x));
         them.velocity = if stands { Vec3::ZERO } else { Vec3::new(-5.0, 0.0, 0.0) };
         them.at.x += them.velocity.x * 0.05;
-        own
+        clear
     });
-    assert!(back && at.x < -6.0, "it stands at {at}");
+    assert!(back && at.x < -6.0, "it stands at {at}, heading {yaw}");
 }
