@@ -165,17 +165,21 @@ twelve seconds of headroom, and later increases require forty. The game waits ei
 lowers a level, it stays below that level until the next session or until Automatic is selected again. A single hitch does not
 change the setting.
 
-Where the processor is the limit, or nobody can tell because there are no GPU timestamps, fewer people and cars may help. So after
-fifteen seconds of frames that are too slow, the streets get as few as at Low, and the picture stays. Fifteen seconds before it are
-compared with fifteen of the trial, second by second and by their medians. The trial begins with 25 seconds that do not count,
-because people and cars leave only where nobody sees them. It is kept if frames got at least 12% shorter or are inside the budget
-now. If it brought less, the picture goes to Low as well, and both together are compared with the frames from before. If the streets
-were kept thin and frames are still too slow, Low is tried by itself in the same way. What does not help is taken back, and the next
-trial waits until frames take 1.4 times as long as before that one. After a trial was kept, one step back
-up opens once in a session: a fast computer had a load that passed. For two minutes the processor has to need at most 70% of the
-budget, or at most 60% of what it needed before the trial (never more than 85% of the budget; an idle processor runs at a lower
-clock, and the same work takes longer there). Before a better picture the card may need at most 70% too. A busier second costs ten
-calm ones, not all of them. Low goes back first and then the streets, which fill at the usual pace of an increase. What is only tried is not kept for the next session.
+Where the processor is the limit, or nobody can tell because there are no GPU timestamps, fewer people and cars may help. So
+after fifteen seconds of frames that are too slow, the streets get as few as at Low, and the picture stays. Fifteen seconds
+before it are compared with fifteen of the trial, second by second and by their medians. The trial begins with 25 seconds that
+do not count, because people and cars leave only where nobody sees them. It is kept if frames got at least 12% shorter or are
+inside the budget now. If it brought less, the picture goes to Low as well, and both together are compared with the frames from
+before. If the streets were kept thin and frames are still too slow, Low is tried by itself in the same way. What does not help
+is taken back, and the next trial waits until frames take 1.4 times as long as before that one. After a trial was kept, one step
+back up opens once in a session: a fast computer had a load that passed. For two minutes the processor has to need at most 70%
+of the budget, or at most 60% of what it needed before the trial (never more than 85% of the budget; an idle processor runs at a
+lower clock, and the same work takes longer there). Before a better picture the card may need at most 70% too. A busier second
+costs ten calm ones, not all of them. Low goes back first and then the streets, which fill at the usual pace of an increase.
+What is only tried is not kept for the next session.
+
+On a laptop with an Intel HD 620 the game's side of a frame at High takes 11.1 ms with full streets and 9.5 with fewer people
+and cars, and at Low 9.6 and 8.3. The graphics card gains nothing from them (`scripts/play/quality-streets.txt`).
 
 Loading, menus, films and an unfocused window pause measurement. In a mission, job or active goal the game may lower quality to
 keep the controls responsive. It starts counting headroom for an increase after the objective ends. A manual quality selection

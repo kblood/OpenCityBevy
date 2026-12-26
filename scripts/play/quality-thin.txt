@@ -1,0 +1,22 @@
+# Automatic where fewer people and cars are enough: a processor that is a little too slow for Middle. After 23 seconds the streets get
+# fewer of them, 40 seconds later that is kept, and the picture stays at Middle. Look at "for good reason" in the log and at what FRAMES
+# says. The load is made for a small laptop. Run with --auto-quality on. Only when it is asked for.
+title off
+tap backspace 3
+guard
+weather clear
+hour 13
+ahead
+busy x2.7
+quality 1
+place 250 256 270
+wait 12
+shot quality-thin-before
+quality 1 auto
+wait 8
+frames 12 full still
+wait 30
+frames 10 thin still
+wait 10
+frames 10 kept still
+shot quality-thin-after

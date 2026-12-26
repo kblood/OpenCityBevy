@@ -52,7 +52,7 @@ measures.push(...['auto-quality', 'auto-quality-2'].map(name => ({ ...one('play/
 // What each quality takes from the processor and the card, what people and cars do by themselves, and whether Automatic goes down only where that helps. `-two` and `-one` hold
 // the game to so many processors, on Linux.
 const finds = ['--auto-quality', 'on'];
-for (const [name, seconds, args] of [['quality-limits', 200, []], ['quality-limits-army', 200, []], ['quality-choice', 220, finds], ['quality-slower', 420, finds], ['quality-fading', 200, []], ['quality-streets', 220, []]]) {
+for (const [name, seconds, args] of [['quality-limits', 200, []], ['quality-limits-army', 200, []], ['quality-choice', 220, finds], ['quality-slower', 420, finds], ['quality-fading', 200, []], ['quality-streets', 220, []], ['quality-thin', 160, finds]]) {
   for (const again of ['', '-2']) {
     measures.push(...Object.entries({ '': '', '-two': '0,1', '-one': '0' })
       .map(([few, cores]) => ({ ...one(`play/${name}.txt`, seconds, `${name}${few}${again}`), args, cores })));
