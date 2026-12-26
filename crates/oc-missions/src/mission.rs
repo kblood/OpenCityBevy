@@ -134,6 +134,12 @@ pub struct Actor {
     /// Stays away when a hideout with guards of its own is used.
     #[serde(default)]
     pub stand_in: bool,
+    /// Where one who was adrift is once they are ashore.
+    #[serde(default)]
+    pub lands: Option<Place>,
+    /// Called out by one who is adrift: when the player comes near, and when they come over.
+    #[serde(default)]
+    pub calls: Vec<String>,
 }
 impl Actor {
     /// Whose wheel they are at during a goal.
@@ -166,6 +172,8 @@ pub enum Does {
     Flees,
     /// Guards a place on a round and fights once the player is noticed.
     Watches,
+    /// Sits on something that floats in the bay and waves, until a `take` goal has them come over into what they `rides`.
+    Adrift,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -414,6 +422,12 @@ pub enum What {
         /// A hideout's id; empty for the nearest that is free.
         #[serde(default)]
         hideout: Option<String>,
+        /// It is somebody who is adrift: the goal is done when they sit in what they `rides`, with the player at its wheel.
+        #[serde(default)]
+        who: Option<String>,
+        /// Shown instead of the goal's text while they come over.
+        #[serde(default)]
+        hold: Option<String>,
     },
     Choice {
         ask: String,
@@ -550,6 +564,15 @@ impl Mission {
             }
         }
         self.people.values().filter_map(|p| p.rides.as_ref()).try_for_each(car)?;
+        for (id, p) in self.people.iter().filter(|(_, p)| p.does == Does::Adrift) {
+            let fetched = self.goals.iter().any(|g| matches!(&g.what, What::Take { who: Some(who), .. } if who == id));
+            if !fetched || p.at.is_none() || p.rides.is_none() || p.lands.is_none() {
+                return Err(format!("{id} is adrift: that needs a place, somebody to fetch them, a boat and a place ashore"));
+            }
+            if p.calls.len() != 2 || p.calls.iter().any(|l| !l.contains(": ")) {
+                return Err(format!("{id} is adrift and calls out twice"));
+            }
+        }
         if let Some(who) = self.side.as_ref().and_then(|s| s.who.as_ref()) {
             person(who)?;
             if self.people[who].at.is_none() || self.people[who].from > 0 {
@@ -590,6 +613,7 @@ impl Mission {
                 What::Shadow { who, .. } => vec![who],
                 What::Lead { who, .. } => who.iter().collect(),
                 What::Collect { rival: Some(rival), .. } => vec![rival],
+                What::Take { who: Some(who), .. } => vec![who],
                 _ => Vec::new(),
             };
             for tag in goal.conditions().map(|w| w.trim_start_matches('!')) {
@@ -628,6 +652,9 @@ impl Mission {
                 What::Talk { lines, .. } if lines.is_empty() => return Err(wrong("nobody says anything".into())),
                 What::Lead { who, .. } if who.is_empty() => return Err(wrong("nobody to lead".into())),
                 What::Take { seconds, .. } | What::Look { seconds, .. } if *seconds <= 0.0 => return Err(wrong("needs seconds".into())),
+                What::Take { who: Some(who), .. } if self.people[who].does != Does::Adrift => {
+                    return Err(wrong(format!("{who} is not adrift")));
+                }
                 What::Choice { picks, .. } if picks.len() < 2 => return Err(wrong("nothing to choose".into())),
                 _ => {}
             }
@@ -650,7 +677,9 @@ impl Mission {
     /// Every place in the file, with what it is for and how one gets there.
     pub fn places(&self) -> Vec<(String, &Place, Ground)> {
         let mut all = vec![("the start".to_string(), &self.start, Ground::Foot)];
-        all.extend(self.people.iter().filter_map(|(id, p)| Some((id.clone(), p.at.as_ref()?, Ground::Foot))));
+        let on = |p: &Actor| if p.does == Does::Adrift { Ground::Boat } else { Ground::Foot };
+        all.extend(self.people.iter().filter_map(|(id, p)| Some((id.clone(), p.at.as_ref()?, on(p)))));
+        all.extend(self.people.iter().filter_map(|(id, p)| Some((format!("{id} ashore"), p.lands.as_ref()?, Ground::Foot))));
         all.extend(self.people.iter().flat_map(|(id, p)| p.round.iter().map(move |r| (format!("{id}'s round"), r, Ground::Foot))));
         all.extend(self.cars.iter().filter_map(|(id, c)| Some((id.clone(), c.at.as_ref()?, self.ground(id)))));
         // Whom one brings along, or what one takes, may be out on the water: then a boat has to get there.

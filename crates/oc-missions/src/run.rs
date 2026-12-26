@@ -32,6 +32,8 @@ pub struct Sight {
     pub driving: Option<String>,
     /// People and cars of the mission that are in the world. One that is missing here is gone.
     pub people: BTreeMap<String, Seen>,
+    /// Those of them who sit in the car with the player.
+    pub aboard: BTreeSet<String>,
     pub cars: BTreeMap<String, SeenCar>,
     pub pace: Pace,
     /// The player has had enough of a scene.
@@ -156,6 +158,8 @@ pub struct Run {
 
 /// The most letters of a line that the smallest picture shows.
 pub const LINE: usize = 84;
+/// So long before the end of a `take` goal somebody who is adrift lets go of what they sit on.
+const OVER: f32 = 1.5;
 /// The tag of a mission in which the player was noticed. It is kept as a choice is, as `mission/seen`.
 pub const SEEN: &str = "seen";
 
@@ -267,10 +271,25 @@ impl Run {
     pub fn seconds_left(&self) -> Option<f32> {
         let whole = match &self.now().what {
             What::Survive { seconds } | What::Protect { seconds, .. } | What::LoseWanted { seconds: Some(seconds), .. } => Some(*seconds),
-            What::Take { seconds, .. } | What::Look { seconds, .. } if self.held > 0.0 => return Some((seconds - self.held).max(0.0)),
+            // While somebody comes over the time for the way runs on. Theirs would look like the last seconds of it.
+            What::Take { seconds, who: None, .. } | What::Look { seconds, .. } if self.held > 0.0 => {
+                return Some((seconds - self.held).max(0.0));
+            }
             _ => self.now().limit,
         };
         whole.map(|w| (w - self.spent).max(0.0))
+    }
+
+    /// What the player is asked to do while somebody comes over to them.
+    pub fn hold(&self, s: &Sight) -> Option<&String> {
+        let What::Take { hold, radius, .. } = &self.now().what else { return None };
+        hold.as_ref().filter(|_| self.held > 0.0 && s.at.distance(self.spots()[0]) <= *radius)
+    }
+    /// Whether this person, who was adrift, leaves their place now or has left it.
+    pub fn comes_over(&self, id: &str) -> bool {
+        let fetched = |g: &Goal| matches!(&g.what, What::Take { who: Some(who), .. } if who == id);
+        let there = matches!(&self.now().what, What::Take { seconds, .. } if self.held > (seconds - OVER).max(0.0));
+        fetched(self.now()) && there || self.mission.goals[..self.goal].iter().any(fetched)
     }
 
     pub fn count(&self) -> Option<(u32, u32)> {
@@ -702,13 +721,14 @@ impl Run {
                 at(who).is_some_and(|p| p.distance(end) <= FOLLOW_RADIUS)
             }
             What::Take { .. } if !self.high_enough(s) => false,
-            What::Take { seconds, radius, .. } => match s.thing {
+            What::Take { seconds, radius, who, .. } => match s.thing {
                 Some(thing) => thing.taken,
                 None => {
-                    if s.at.distance(spot) <= *radius {
+                    let seat = who.as_ref().and_then(|id| self.mission.people[id].rides.as_ref());
+                    if s.at.distance(spot) <= *radius && (seat.is_none() || s.driving.as_ref() == seat) {
                         self.held += s.dt;
                     }
-                    self.held >= *seconds
+                    self.held >= *seconds && who.as_ref().is_none_or(|id| s.aboard.contains(id))
                 }
             },
             What::Choice { picks, .. } => {

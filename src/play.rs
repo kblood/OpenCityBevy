@@ -69,6 +69,7 @@
 //! - `follow seconds [skip]`: does what the map asks until the mission or the job is over; with `skip` the car is set down
 //!   shortly before each goal
 //! - `until what seconds`: `dead alive stars:N nostars menu nomenu goal nogoal setback foot car` ends the run's step early;
+//!   `until aboard s`: somebody of the mission sits in the player's car or boat, not at its wheel;
 //!   `until rescue s`: stands there until an ambulance, a fire engine or a tow truck is within 80 m, or stands
 //!   within 125 m, from where a crew walks
 //! - `prowl hideout/mark|x y z [run|hush|loud|armed]`: through a hideout past the eyes of its guards, or running, or past the eyes
@@ -2737,6 +2738,12 @@ fn act(
                 "foot" => w.me.seated.is_none(),
                 "car" => w.me.seated.is_some(),
                 "slow" => w.velocity.length() < 0.5,
+                // Somebody of the mission sits beside or behind the player.
+                "aboard" => {
+                    let mine = w.me.seated.map(|s| s.car);
+                    let rides = |s: Seated| Some(s.car) == mine && s.seat > 0;
+                    w.people.iter().any(|m| m.role == Role::Story && !m.dead && m.seated.is_some_and(rides))
+                }
                 // Within sight, or as far off as its crew walks when it gets no nearer.
                 "rescue" => w.cars.iter().filter(|c| c.sent).any(|c| {
                     let far = c.at.distance(w.me.at);

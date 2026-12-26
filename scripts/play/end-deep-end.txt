@@ -17,11 +17,18 @@ board gannet_jetski 50
 reach 6 pink swan
 shot swan-ski
 sail 800 -322 12
+# He stands on the swan and waves.
+shot swan-waves
 sail 824 -329 6 stop
-wait 1
+reach 6 hold still
 shot swan-afloat
 reach 15 bring mr pim back
+# On the back seat, and still there when the beach is near.
+until aboard 0.5
+wait 1
+shot swan-aboard
 sail 700 -266 10
+until aboard 0.5
 sail 676 -256 6 stop
 reach 10 how mr pim is
 state

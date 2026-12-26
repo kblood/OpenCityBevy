@@ -157,7 +157,13 @@ impl World {
                 self.s.people.get_mut(who).unwrap().at = end;
                 self.s.at = end + Vec2::X * 20.0;
             }
-            What::Take { .. } => self.s.at = spot,
+            What::Take { who, .. } => {
+                self.s.at = spot;
+                if let Some(who) = who {
+                    self.s.driving = self.run.mission.people[who].rides.clone();
+                    self.s.aboard.insert(who.clone());
+                }
+            }
         }
     }
     /// Plays on until this goal starts, or the mission is over.
@@ -728,7 +734,7 @@ fn lines_fit_the_picture() {
     assert!(parts(&endless).len() == 3 && parts(&endless).iter().all(|p| p.chars().count() <= LINE));
     for (id, m) in missions() {
         let scenes = m.goals.iter().flat_map(|g| if let What::Talk { lines, .. } = &g.what { lines.iter() } else { [].iter() });
-        for line in m.goals.iter().flat_map(|g| &g.says).chain(scenes).chain(&m.call) {
+        for line in m.goals.iter().flat_map(|g| &g.says).chain(scenes).chain(&m.call).chain(m.people.values().flat_map(|p| &p.calls)) {
             let (who, text) = line.split_once(": ").unwrap_or_else(|| panic!("{id}: nobody says {line:?}"));
             assert!(!who.is_empty() && text.chars().count() <= LINE, "{id}: too long: {line}");
         }

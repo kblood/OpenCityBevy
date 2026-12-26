@@ -99,17 +99,14 @@ const fn buoy(x: f32, z: f32) -> Brick {
 }
 
 pub static SCENES: &[Scene] = &[
-    Scene { id: "swan", when: During("deep-end", 1, 2), at: [830.0, -330.0], bricks: &ADRIFT, folk: &[] },
+    // It stays afloat when Mr Pim has left it. He is of the mission's own people.
+    Scene { id: "swan", when: During("deep-end", 0, 4), at: [830.0, -330.0], bricks: &ADRIFT, folk: &[] },
     Scene {
-        id: "swan-rider",
-        when: During("deep-end", 1, 2),
+        id: "swan-seat",
+        when: During("deep-end", 0, 2),
         at: [830.0, -330.0],
-        // Mr Pim, as low as he can make himself.
-        bricks: &[
-            brick(830.0, -329.9, 0.45, [0.5, 0.55, 0.32], 0x5e7694).airy(),
-            brick(830.0, -330.0, 1.0, [0.24, 0.26, 0.24], 0xf0c8a8).airy(),
-            brick(830.0, -330.4, 0.8, [0.5, 0.12, 0.6], 0xf0c8a8).airy(),
-        ],
+        // Inside the swan and out of sight: what Mr Pim has his feet on.
+        bricks: &[brick(830.0, -329.9, -0.05, [0.8, 0.15, 0.8], PINK)],
         folk: &[],
     },
     // It has found somebody: it lies by the bird hide.

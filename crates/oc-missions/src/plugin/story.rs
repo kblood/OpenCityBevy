@@ -10,7 +10,7 @@ use super::{
 use crate::{
     drive::runs_at,
     map::{Map, heading},
-    mission::{Does, Mission, START_RADIUS, What},
+    mission::{Actor, Does, Mission, START_RADIUS, What},
     phone,
     run::{Check, Event, Mark, Run, SEEN, Seen, SeenCar, Sight, State, capital, line_seconds},
     sea,
@@ -54,6 +54,8 @@ pub struct Story {
     disarmed: bool,
     /// The goals that have handed out what they give.
     gave: BTreeSet<usize>,
+    /// How often somebody who is adrift has called out.
+    called: usize,
 }
 /// How far apart the points of the trail are, and how many are kept.
 const CRUMB: f32 = 1.5;
@@ -244,6 +246,7 @@ pub fn begin(desk: &mut Desk, st: &mut Stage, mission: Mission) {
         blow_at: 0.0,
         disarmed: false,
         gave: BTreeSet::new(),
+        called: 0,
     });
 }
 
@@ -335,6 +338,7 @@ pub fn try_again(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
 fn again(story: &mut Story, st: &mut Stage, hero: &Hero) {
     story.run.rewind();
     story.trail.clear();
+    story.called = 0;
     let check = &story.run.check;
     // Everybody of the failed try goes at once, then the player is put back, then the cast comes anew.
     let mut at = st.ground(check.at);
@@ -440,7 +444,7 @@ fn enter(run: &Run, desk: &mut Desk, st: &mut Stage, hero: &Hero, again: Option<
         let Some(at) = kept.unwrap_or_else(|| p.at.as_ref().and_then(|a| a.at(map)).or(car.map(|c| c.1))) else { continue };
         // A hideout may lie on a roof. Who walked away from there since is on the street.
         let home = p.at.as_ref().filter(|a| kept.is_none() || a.at(map).is_some_and(|a| a.distance(at) < 12.0));
-        let height = home.and_then(|a| st.floor(a));
+        let height = home.and_then(|a| if p.does == Does::Adrift { Some(sea::SEA + AFLOAT) } else { st.floor(a) });
         let new = NewPerson { id, role: Role::Story, seed: p.seed, at, height, yaw: p.yaw, weapon: p.weapon.as_deref() };
         troupe.person(Job::Story, new, st);
         if let Some((car, _)) = car
@@ -552,6 +556,9 @@ fn look(story: &Story, desk: &Desk, st: &Stage, hero: &Hero) -> Sight {
             s.alarm |= watches && (e.alarmed || alarmed(e, st, hero, &desk.heard));
             let clear = watches && hero.off(pose.at) < 20.0 && st.clear(pose.at, hero.at());
             let hurt = e.harmed;
+            if hero.car.is_some() && st.seat(e.entity).map(|s| s.car) == hero.car {
+                s.aboard.insert(e.id.clone());
+            }
             s.people.insert(
                 e.id.clone(),
                 Seen { at: pose.at, height: st.height(e.entity), yaw: pose.yaw, clear, dead, hurt, fleeing: e.fleeing },
@@ -682,7 +689,7 @@ fn act(story: &mut Story, desk: &mut Desk, st: &mut Stage, hero: &Hero) {
         }
     }
 
-    let mut lost = Vec::new();
+    let (mut lost, mut landed) = (Vec::new(), Vec::new());
     for i in 0..troupe.list.len() {
         let e = &mut troupe.list[i];
         if e.job != Job::Story || e.car || !e.there || st.is_dead(e.entity) {
@@ -733,6 +740,18 @@ fn act(story: &mut Story, desk: &mut Desk, st: &mut Stage, hero: &Hero) {
                 _ => car.brake(st),
             }
             continue;
+        }
+
+        if actor.does == Does::Adrift {
+            let seat = actor.rides.as_ref().and_then(|c| ids.get(c)).copied();
+            match adrift(e, run, &mut story.called, actor, seat, st, hero, actor.lands.as_ref().and_then(|p| p.at(map))) {
+                Adrift::Ashore => {}
+                Adrift::AtSea => continue,
+                Adrift::Lands(at) => {
+                    landed.push((e.id.clone(), at));
+                    continue;
+                }
+            }
         }
 
         let talking = talks.as_deref().is_some_and(|t| actor.name.contains(t));
@@ -832,7 +851,16 @@ fn act(story: &mut Story, desk: &mut Desk, st: &mut Stage, hero: &Hero) {
                 }
             }
             Does::Hunts => e.fight(st, map, hero.id, reach(actor.weapon.as_deref()), 0.3),
+            Does::Adrift => e.stand(st, to_hero, Act::Move),
         }
+    }
+    // As somebody new, for they were wet and sat in a boat.
+    for (id, at) in landed {
+        let Some(old) = troupe.list.iter().position(|e| e.job == Job::Story && !e.car && e.id == id) else { continue };
+        st.commands.entity(troupe.list.remove(old).entity).try_despawn();
+        let p = &run.mission.people[&id];
+        let new = NewPerson { id: &id, role: Role::Story, seed: p.seed, at, height: None, yaw: p.yaw, weapon: None };
+        troupe.person(Job::Story, new, st);
     }
     // A rival who fell too far behind comes back into the game from another street.
     for (driver, car) in lost {
@@ -848,6 +876,93 @@ fn act(story: &mut Story, desk: &mut Desk, st: &mut Stage, hero: &Hero) {
             }
         }
     }
+}
+
+/// How far over still water somebody who is adrift has their feet: inside what they float on, so that they sit on it.
+const AFLOAT: f32 = 0.1;
+/// They stand and wave until the player is so near, and call out from here on.
+const WAVES: f32 = 22.0;
+const CALLS: f32 = 110.0;
+
+enum Adrift {
+    AtSea,
+    /// Gone from the boat, and here from now on.
+    Lands(Vec2),
+    Ashore,
+}
+
+/// Somebody who floats about in the bay: they wave, come over into `seat` when the goal says so, ride along, and are ashore as soon
+/// as the player has left the boat and does not look, or is nearly ashore too.
+#[expect(clippy::too_many_arguments)]
+fn adrift(
+    e: &mut Extra,
+    run: &Run,
+    called: &mut usize,
+    actor: &Actor,
+    seat: Option<Entity>,
+    st: &mut Stage,
+    hero: &Hero,
+    lands: Option<Vec2>,
+) -> Adrift {
+    let (Some(at), Some(lands)) = (st.at(e.entity), lands) else { return Adrift::AtSea };
+    let off = hero.off(at);
+    if matches!(&run.now().what, What::Talk { with, .. } if with.contains(&e.id)) {
+        let left = hero.car.is_none() && (off > 6.0 && !st.sees(at) || off > 35.0);
+        return match () {
+            () if at.distance(lands) < 3.0 => Adrift::Ashore,
+            () if left || hero.off(lands) < 30.0 => Adrift::Lands(lands),
+            () => Adrift::AtSea,
+        };
+    }
+    let mut call = |n: usize, st: &mut Stage| {
+        if *called <= n
+            && let Some((who, text)) = actor.calls.get(n).and_then(|l| l.split_once(": "))
+        {
+            *called = n + 1;
+            st.speak(who, text);
+        }
+    };
+    if run.comes_over(&e.id) {
+        let boat = seat.and_then(|car| Some((car, st.pose(car)?)));
+        if let Some((car, boat)) = boat
+            && st.seat(e.entity).is_none()
+            && boat.speed.abs() < SLOW
+            && st.now() - e.asked > 0.5
+        {
+            e.asked = st.now();
+            call(1, st);
+            if boat.at.distance(at) < 3.0 {
+                st.get_in.write(GetIn { who: e.entity, car, seat: 1, force: false });
+            } else {
+                // Off what they float on and into the water beside the boat.
+                let beside = boat.at + (at - boat.at).normalize_or(Vec2::X) * 1.6;
+                st.teleport.write(Teleport { who: e.entity, at: st.ground(beside), yaw: heading(boat.at - at) });
+            }
+        }
+        return Adrift::AtSea;
+    }
+    if matches!(run.now().what, What::Take { .. }) && off < CALLS {
+        call(0, st);
+    }
+    // What they float on may have come after them, or been away for a moment.
+    if st.height(e.entity) < sea::SEA - 0.2 && st.now() - e.asked > 1.0 {
+        e.asked = st.now();
+        let up = Vec3::new(at.x, sea::SEA + AFLOAT, at.y);
+        st.teleport.write(Teleport { who: e.entity, at: up, yaw: e.yaw });
+    }
+    if off > WAVES {
+        // An arrow of rings over their head, to be seen from the beach.
+        for (up, radius) in [(3.4, 0.5), (4.3, 1.1), (5.2, 1.7)] {
+            st.ring_at(Vec3::new(at.x, sea::SEA + up, at.y), radius, GOAL);
+        }
+    }
+    if let Ok((mut walk, mut act)) = st.limbs.get_mut(e.entity)
+        && matches!(*act, Act::Move | Act::Talk | Act::Cower | Act::HandsUp | Act::Sit)
+    {
+        *walk = Walk { face: Some(heading(hero.at() - at)), ..default() };
+        act.set_if_neq(if off > WAVES { Act::HandsUp } else { Act::Sit });
+    }
+    Adrift::AtSea
 }
 
 fn waits(e: &mut Extra, story: &Story, st: &mut Stage, map: &Map, hero: &Hero, ids: &BTreeMap<String, Entity>, talking: bool) {
@@ -949,7 +1064,8 @@ const THERE: f32 = 1.0;
 
 /// The player and whoever is on their side.
 fn friends(run: &Run, desk: &Desk, hero: &Hero) -> Vec<Entity> {
-    let with = |e: &&Extra| run.mission.people.get(&e.id).is_some_and(|p| matches!(p.does, Does::Waits)) || follows(run, &e.id);
+    let with =
+        |e: &&Extra| run.mission.people.get(&e.id).is_some_and(|p| matches!(p.does, Does::Waits | Does::Adrift)) || follows(run, &e.id);
     desk.troupe.of(Job::Story).filter(with).map(|e| e.entity).chain([hero.id]).collect()
 }
 
@@ -987,12 +1103,13 @@ fn show(story: &mut Story, st: &mut Stage, sight: &Sight) {
         What::Go { car, .. } | What::Deliver { car, .. } | What::Collect { car, .. } => {
             car.as_ref().filter(|c| sight.driving.as_ref() != Some(*c))
         }
+        What::Take { who: Some(who), .. } => mission.people[who].rides.as_ref().filter(|c| sight.driving.as_ref() != Some(*c)),
         _ => None,
     };
     let text = match (&run.warning, car) {
         (Some(warning), _) => warning.clone(),
         (None, Some(car)) => format!("Get back into {}.", mission.cars[car].name),
-        (None, None) => goal.text.clone(),
+        (None, None) => run.hold(sight).unwrap_or(&goal.text).clone(),
     };
     *st.goal = Goal { text, seconds_left: run.seconds_left(), count: run.count() };
     st.noticed.0 = run.notice;
