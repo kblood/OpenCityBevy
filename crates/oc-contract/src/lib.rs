@@ -563,7 +563,8 @@ pub struct Dead {
     pub by: Option<Entity>,
 }
 
-/// How many vehicles were made in this game.
+/// How many vehicles were made since the program started. A new game or a loaded one counts on, as the numbers of entities do: the same
+/// run is only asked of the same game played from the start of the program.
 #[derive(Resource, Clone, Copy, Debug, Default)]
 pub struct VehiclesMade(pub u32);
 

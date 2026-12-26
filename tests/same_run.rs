@@ -50,7 +50,10 @@ fn snap(phase: &'static str) -> impl FnMut(&mut World) {
         let mut all = format!("{phase} at {now:.3}\n");
         let mut q = world.query::<(Entity, &Body, Who, How)>();
         for (e, b, (owner, person, car), (walk, act, seated, health, pedals)) in q.iter(world) {
-            let what = person.map_or_else(|| car.map_or(String::new(), |c| c.model.clone()), |p| format!("{:?} {}", p.role, p.seed));
+            let what = person.map_or_else(
+                || car.map_or(String::new(), |c| format!("{} no. {},", c.model, c.own)),
+                |p| format!("{:?} {}", p.role, p.seed),
+            );
             all += &format!("{e}\t{} {what} {:?} {:?} {:?}", owner.map_or("", |o| o.0), b.at.to_array(), b.yaw, b.velocity.to_array());
             if let Some(w) = walk {
                 all += &format!(" walk {:?} {:?} {:?}", w.way.to_array(), w.speed, w.face);
@@ -159,6 +162,9 @@ fn compare(script: &str, until: f64, limit: Duration) -> String {
     let end = loop {
         let [a, b] = twins.each_mut().map(Twin::next);
         let (Some(a), Some(b)) = (a, b) else { break "it ended".to_string() };
+        if a.contains(" no. 0,") {
+            break "a car without a number of its own".to_string();
+        }
         snaps += 1;
         last = a.lines().next().unwrap_or_default().to_string();
         if a != b {
