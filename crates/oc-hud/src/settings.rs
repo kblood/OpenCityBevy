@@ -55,6 +55,8 @@ pub struct Settings {
     pub full_screen: bool,
     /// Index into [`LIMITS`].
     pub limit: usize,
+    /// The game has offered a steady 30 pictures a second, and does not ask again.
+    pub asked_steady: bool,
     /// Volumes, 0 to 10.
     pub volume: u8,
     pub effects: u8,
@@ -124,6 +126,7 @@ impl Default for Settings {
             wobble: 1,
             full_screen: false,
             limit: 0,
+            asked_steady: false,
             volume: 8,
             effects: 10,
             radio: 7,

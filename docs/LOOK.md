@@ -180,6 +180,13 @@ keep the controls responsive. It starts counting headroom for an increase after 
 stays fixed, including in settings files that predate Automatic. Scripts, bots and benchmarks keep their requested quality.
 See `scripts/play/quality.txt` for a fixed-quality comparison.
 
+### The offer of a steady 30
+
+Where a frame takes 22 to 30 ms for a minute and Automatic can do nothing more about it, 30 pictures a second at even intervals look
+calmer. The game offers that once (`src/limit/steady.rs`): on foot, standing still, with no mission, chase, film or page open. The player
+decides; "no" is chosen beforehand, and closing the question is a no as well. It never comes again (`asked_steady` in the settings
+file). The limit can be changed at any time under Settings, Picture, Frame limit. A script sees the offer only after `offers on`.
+
 ### What a step down brings
 
 Intel HD 620 with a processor of 2 cores and 4 threads, the same street, milliseconds a frame (`quality-limits` twice and

@@ -35,6 +35,9 @@ use std::{
     time::Duration,
 };
 
+mod steady;
+pub use steady::Offers;
+
 /// Frames a second behind another window, and as a button in the task bar. Not below ten: a step is a tenth of a second at most,
 /// and with longer frames the sound's time would fall behind.
 const BEHIND: u32 = 30;
@@ -343,10 +346,11 @@ impl Plugin for AutoQualityPlugin {
             );
         }
         app.insert_resource(self.finds)
+            .insert_resource(Offers(self.finds == Finds::Player))
             .init_resource::<Auto>()
             .init_resource::<FrameWork>()
             .add_systems(First, begin_work)
-            .add_systems(Last, find_quality.before(PaceWait));
+            .add_systems(Last, (find_quality, steady::ask).chain().before(PaceWait));
     }
 }
 

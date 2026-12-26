@@ -138,6 +138,7 @@
 //!   `ending signed|burnt` (the story is over, as after loading such a save), `size 0|1|2` (the picture's, 0 the smallest),
 //!   `quality 0|1|2` (the light's, the weather's and how full the city is, 0 the cheapest; with `auto` behind it
 //!   the game finds it from there, in a run with `--auto-quality on`), `lines on|off` (outlines),
+//!   `offers on` (in a run with `--auto-quality on` the game may offer a steady 30 pictures a second, as it does to a player),
 //!   `streets automatic|full|fewer` (people and cars as the quality has them, as at High or as at Low),
 //!   `busy ms` (so much more work for the processor in every frame, as on a slow one; `busy x3`: three times what the game's side
 //!   has done in that frame, so that it shrinks with it; `busy off`),
@@ -2883,6 +2884,11 @@ fn act(
                 let mut settings = world.resource_mut::<oc_hud::wants::Settings>();
                 (settings.quality, settings.auto, settings.thin) = (quality, auto, false);
             });
+            done = Some(true);
+        }
+        "offers" => {
+            let on = word(1) == "on";
+            commands.queue(move |world: &mut bevy::prelude::World| world.insert_resource(crate::limit::Offers(on)));
             done = Some(true);
         }
         "streets" => {
