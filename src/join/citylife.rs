@@ -82,6 +82,7 @@ fn mesh(parts: &[Part]) -> (Mesh, Aabb) {
         let paint = match p.glow {
             Glow::No => paint,
             Glow::Lamp => paint.code(LAMP),
+            Glow::Cloth => paint.code(CLOTH),
             // The lamps of the crossings, each at another time and in another colour.
             Glow::Party(n) => paint.code(SIGNAL + (n % 8) * 6 + (n & 1) * 3 + (n & 2)),
         };

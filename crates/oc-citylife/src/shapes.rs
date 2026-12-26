@@ -18,6 +18,8 @@ pub enum Glow {
     Lamp,
     /// Coloured light that comes and goes in turns; the number is the turn, 0 to 7.
     Party(u8),
+    /// None of its own, but it is of cloth: the sun behind it shines through.
+    Cloth,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -128,8 +130,10 @@ impl<'a> Site<'a> {
         }
         for i in 0..5 {
             let colour = if i % 2 == 0 { cloth } else { WHITE };
-            self.block(vec3((i as f32 - 2.0) * 0.58, 2.46, 0.2), vec3(0.58, 0.05, 2.5), colour).pitch = 0.11;
-            self.block(vec3((i as f32 - 2.0) * 0.58, 2.2, 1.44), vec3(0.58, 0.24, 0.03), colour);
+            let roof = self.block(vec3((i as f32 - 2.0) * 0.58, 2.46, 0.2), vec3(0.58, 0.05, 2.5), colour);
+            roof.pitch = 0.11;
+            roof.glows(Glow::Cloth);
+            self.block(vec3((i as f32 - 2.0) * 0.58, 2.2, 1.44), vec3(0.58, 0.24, 0.03), colour).glows(Glow::Cloth);
         }
         for i in 0..6 {
             let x = (i as f32 - 2.5) * 0.4;
@@ -571,7 +575,7 @@ fn parasols(s: &mut Site) {
         let (pole, yaw) = spot;
         s.go(pole, 0.0, yaw);
         s.pillar(vec3(0.0, 1.0, -0.5), vec3(0.07, 2.4, 0.07), WHITE);
-        s.round(vec3(0.0, 2.15, -0.5), vec3(2.7, 0.5, 0.12), CLOTHS[i]);
+        s.round(vec3(0.0, 2.15, -0.5), vec3(2.7, 0.5, 0.12), CLOTHS[i]).glows(Glow::Cloth);
         s.block(vec3(0.0, 0.18, -0.95), vec3(0.42, 0.34, 0.3), [0x3a8fc0, 0xe0503c][i % 2]);
         for (k, at) in towels(spot).into_iter().enumerate() {
             s.go(at, 0.0, yaw);

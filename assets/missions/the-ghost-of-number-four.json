@@ -20,7 +20,7 @@
         "Dolores: Last week it polished the doorknob. I was so frightened that I tipped it.",
         "Dolores: I left a tray before the door. With toast. See what becomes of it."
       ] },
-    { "goal": "look", "at": [-108.2, -192.4], "height": 0.4, "far": 14.0, "seconds": 3.0, "text": "Take a picture of the tray before number four.",
+    { "goal": "look", "at": [-108.2, -192.4], "height": 0.4, "far": 14.0, "seconds": 3.0, "photo": true, "text": "Look straight at the tray before number four until the camera clicks.",
       "says": [
         "Remy: The toast's gone. The plate has been washed. And there's a receipt.",
         "Dolores: A receipt?",
@@ -31,8 +31,8 @@
     { "goal": "shadow", "who": "thaddeus", "to": [[-124.0, -222.0], [-130.0, -236.0]], "far": 32.0,
       "text": "Somebody in white gloves. Follow the old gentleman without being noticed.",
       "says": ["Remy: He's straightened the dustbin. Now he's bowing to a car."] },
-    { "goal": "look", "at": [-130.0, -241.0], "height": 0.8, "far": 20.0, "seconds": 3.0, "watchers": ["thaddeus"], "secret": true,
-      "text": "Take a picture of his trolley. He mustn't see you.",
+    { "goal": "look", "at": [-130.0, -241.0], "height": 0.8, "far": 20.0, "seconds": 3.0, "photo": true, "watchers": ["thaddeus"], "secret": true,
+      "text": "Look straight at his trolley until the camera clicks. He mustn't see you.",
       "says": ["Remy: Sheets. Soap. A bell. And a pillow with a D on it.", "Dolores: That's my pillow. I threw that out. It's ... it's been mended."] },
     { "goal": "talk", "with": ["thaddeus"], "radius": 7.0, "text": "Talk to the old gentleman.",
       "lines": [

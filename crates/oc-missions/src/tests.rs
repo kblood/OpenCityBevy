@@ -310,6 +310,39 @@ fn every_car_that_comes_stays_until_it_is_wanted() {
     }
 }
 
+/// A picture is taken by looking for long enough, not with the camera of the phone. So the words say that, and these goals click.
+#[test]
+fn whoever_takes_a_picture_is_told_how() {
+    let mut photos = Vec::new();
+    for (id, m) in missions() {
+        for (n, goal) in m.goals.iter().enumerate() {
+            let What::Look { photo, .. } = &goal.what else { continue };
+            let text = goal.text.to_lowercase();
+            let how = text.contains("look") && text.contains("straight") && text.contains("until the camera clicks");
+            assert_eq!(how, *photo, "{id}, goal {n}: {}", goal.text);
+            assert!(!text.contains("photograph ") && !text.contains("picture"), "{id}, goal {n}: {}", goal.text);
+            if *photo {
+                photos.push(format!("{id} {n}"));
+            }
+        }
+    }
+    let known = [
+        "a-good-likeness 1",
+        "a-good-likeness 3",
+        "check-out 4",
+        "frogs-approximately 1",
+        "short-measure 1",
+        "the-ghost-of-number-four 1",
+        "the-ghost-of-number-four 4",
+        "the-hedge-treaty 1",
+        "the-man-who-loses-things 3",
+        "the-ninth-species 3",
+        "whose-bay 1",
+        "whose-bay 3",
+    ];
+    assert_eq!(photos, known);
+}
+
 /// Whose word it is for each car: at a lent one the prompt says GET IN, at every other one STEAL. A new car has to be put into one of
 /// the lists. Boats and aircraft are not asked: their prompts say BOARD and FLY.
 #[test]
@@ -823,7 +856,7 @@ fn the_followed_cars_keep_to_the_lights() {
 #[test]
 fn the_files_say_nothing_unknown_and_all_can_be_reached() {
     let known = "goal text says limit shape needs stars stars_again to radius car who hold seconds from hint at against \
-        stars_in with lines far thing hideout ask picks watchers secret when gives level rival height stay lawful guards called_off fire unmarked air";
+        stars_in with lines far thing hideout ask picks watchers secret when gives level rival height stay lawful guards called_off fire unmarked air photo";
     let known: BTreeSet<&str> = known.split(' ').collect();
     for id in missions().keys() {
         let file: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(assets().join(format!("{id}.json"))).unwrap()).unwrap();

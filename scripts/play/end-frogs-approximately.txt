@@ -8,7 +8,7 @@ mission frogs-approximately
 wait 2
 shot frogs-start
 tap e
-reach 6 picture of the frogs
+reach 6 look straight at the frogs
 run 219.5 -755.2 20
 run 230 -756 20
 run 250 -756 20
