@@ -7,7 +7,7 @@ const LENGTH: usize = 12;
 const MENU: &str = "boat-name";
 
 #[rustfmt::skip]
-const NAMES: [&str;96]=[
+const NAMES: [&str; 96] = [
     "BLUE RECEIPT", "LAST FERRY", "HALF A KNOT", "PAY LATER", "SALT MONEY", "NIGHT JAR",
     "TWO FOR TEA", "BAY LEAF", "DEEP POCKET", "HIGH WATER", "SECOND WIND", "SUN TAX",
     "SOFT LANDING", "SLOW MAIL", "RED LANTERN", "LITTLE LESS", "FREE REFILL", "AFT HOURS",
@@ -58,7 +58,7 @@ struct Draft {
 
 impl Editor {
     pub(super) fn open(&mut self, boat: Entity, name: &str, menu: &mut Menu, pressed: &mut Pressed) {
-        if !menu.owner.is_empty() {
+        if !menu.owner.is_empty() || !valid(name) {
             return;
         }
         let mut letters = [b' '; LENGTH];

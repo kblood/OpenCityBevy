@@ -1,0 +1,82 @@
+# Boat register and both inks, then a free change on the first pontoon.
+# node scripts/smoke.mjs --play scripts/play/astra-boats.txt --limit 120 --out test-results/astra-boats
+title off
+wait 2
+tap backspace 3
+cash 200
+guard
+unseen
+weather clear
+hour 13
+size 2
+quality 2
+lines off
+place 633.6 56 0
+wait 2
+reads 4 TAKE THE TIDE TABLE
+face 634.55 -1.71 57.1
+shot astra-boats-01-tide-table
+tap e
+until menu 3
+reads 3 Boat name
+tap left
+reads 3 SIDE TABLE
+shot astra-boats-02-letter
+choose Name the boat
+until nomenu 3
+reads 4 TAKE THE SIDE TABLE
+wait 1
+shot astra-boats-03-side-table
+tap f
+until car 4
+wait 1
+shot astra-boats-04-aboard
+out
+wait 1
+place 628.6 54 180
+wait 1
+reads 4 BAY LEAF
+face 631.24 -1.22 52.56
+shot astra-boats-05-pale-cruiser
+
+# The same three boats in daylight and again at dusk. Look back from the bow,
+# and from behind at the two lines on the stern, clear of the dock.
+place 644 55 0
+wait 1
+boat heron_cruiser 658 80 0
+side 54 5.4
+wait 1
+shot astra-boats-06-heron-day
+side 180 6.7
+wait 0.6
+shot astra-boats-07-heron-stern
+hour 19.3
+wait 1
+shot astra-boats-08-heron-dusk
+side -54 5.4
+wait 0.6
+shot astra-boats-09-heron-other-bow
+hour 13
+boat cormorant_trawler 660 84 0
+side 58 6.3
+wait 1
+shot astra-boats-10-trawler-day
+hour 19.3
+wait 1
+shot astra-boats-11-trawler-dusk
+side 180 7.4
+wait 0.6
+shot astra-boats-12-trawler-stern
+hour 13
+boat skerry_speedboat 664 79 0
+side -56 3.9
+wait 1
+shot astra-boats-13-skerry-day
+hour 19.3
+wait 1
+shot astra-boats-14-skerry-dusk
+side 168 5.0
+wait 0.6
+shot astra-boats-15-skerry-stern
+side off
+state

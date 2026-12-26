@@ -117,7 +117,11 @@ impl Surface {
                 }
             }
             for i in 2..n {
-                put([poly[0], poly[i - 1], poly[i]].map(place));
+                let [a, b, c] = [poly[0], poly[i - 1], poly[i]].map(place);
+                // A clipped edge through a vertex can leave a zero-area sliver.
+                if (b - a).cross(c - a).dot(self.out) > 1e-9 {
+                    put([a, b, c]);
+                }
             }
         }
     }
