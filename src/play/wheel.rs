@@ -7,7 +7,7 @@ use super::reach;
 use bevy::math::{Vec2, Vec3};
 use oc_city::collide::rects;
 use oc_missions::{
-    drive::{Driver, Pose, lock},
+    drive::{Driver, Feet, Pose, lock},
     map::{forward, heading, left, turn},
 };
 
@@ -106,7 +106,72 @@ pub(super) fn askew(driver: &Driver, pose: Pose, own: Vec3, body: &Body) -> Opti
 /// By its line it has arrived, and it would stand there for good.
 pub(super) fn rolled_past(driver: &Driver, pose: Pose, to: Vec2) -> bool {
     let ends = driver.line.last().is_some_and(|end| end.distance(to) < 1.0);
-    ends && pose.speed.abs() < 0.6 && driver.left(pose.at) < 2.4 && pose.at.distance(to) > 3.4
+    ends && pose.speed.abs() < 0.6 && driver.left(pose.at) < 2.4 && pose.at.distance(to) > THERE
+}
+
+/// So many metres of the way it came by it remembers.
+const CAME: usize = 30;
+/// So near a place it is there.
+const THERE: f32 = 3.4;
+/// It comes to stand this far before the end of a line.
+const SHORT: f32 = 2.4;
+/// The room it would like to have on its way out of somewhere, where there is any.
+const SPARE: f32 = 0.4;
+
+/// How far a ball as thick as this gets from a place in a direction, at most so far.
+pub(super) trait Free: Fn(Vec2, Vec2, f32, f32) -> f32 {}
+impl<F: Fn(Vec2, Vec2, f32, f32) -> f32> Free for F {}
+
+/// Keeps where it came by, a place for every metre, the newest last. Whoever was set down somewhere else begins anew.
+pub(super) fn came_by(came: &mut Vec<Pose>, now: Pose) {
+    let far = came.last().map_or(f32::INFINITY, |last| last.at.distance(now.at));
+    if far > 6.0 {
+        came.clear();
+    }
+    if far > 1.0 {
+        if came.len() == CAME {
+            came.remove(0);
+        }
+        came.push(now);
+    }
+}
+
+/// Whether a car that stands like this gets to a place forwards and touches nothing solid on the way, with so much to
+/// `spare`.
+pub(super) fn gets_there(pose: Pose, to: Vec2, own: Vec3, spare: f32, free: &impl Free) -> bool {
+    let nose = own.z - own.x;
+    let track = Driver::new(vec![pose.at, to]).track(Pose { speed: 0.0, ..pose }, 1.0, 40);
+    let there = track.iter().position(|p| p.at.distance(to) < THERE);
+    there.is_some_and(|n| track[..n].iter().all(|p| free(p.at, forward(p.yaw), nose, own.x + spare) > nose - 0.05))
+}
+
+/// The way back on its own tracks, to the first place from where it gets to where it wants to.
+pub(super) fn back_to(came: &[Pose], now: Pose, to: Vec2, own: Vec3, free: &impl Free) -> Option<Driver> {
+    let was: Vec<_> = came.iter().rev().skip_while(|p| p.at.distance(now.at) < 1.0).collect();
+    let first = |spare: f32| (1..was.len()).find(|n| gets_there(*was[*n], to, own, spare, free));
+    let last = first(SPARE).or_else(|| first(0.0))?;
+    let mut line = vec![now.at];
+    line.extend(was[..=last].iter().map(|p| p.at));
+    // It stops at that place, not before it.
+    let end = was[last].at;
+    line.push(end + (end - was[last - 1].at).normalize_or_zero() * SHORT);
+    Some(Driver::new(line))
+}
+
+/// Whether it stands at the end of its way back.
+pub(super) fn is_back(way: &Driver, pose: Pose) -> bool {
+    way.left(pose.at) < SHORT + 1.0 && pose.speed.abs() < 0.5
+}
+
+/// How a car stands for somebody who goes backwards.
+pub(super) fn rear(pose: Pose) -> Pose {
+    Pose { yaw: pose.yaw + std::f32::consts::PI, speed: -pose.speed, ..pose }
+}
+
+/// The pedals that take a car backwards along a line. `gap` is what is free behind it.
+pub(super) fn backwards(way: &mut Driver, pose: Pose, gap: f32, dt: f32) -> Feet {
+    let feet = way.step(rear(pose), 3.0, gap, true, dt);
+    Feet { drive: -feet.drive, steer: -feet.steer, ..feet }
 }
 
 /// From a place to the nearest one on a way.
@@ -308,6 +373,77 @@ mod tests {
             ours.frame(feet.drive, feet.steer);
         }
         panic!("it is still at {}", ours.pose().at);
+    }
+
+    #[test]
+    fn who_ends_up_behind_a_wall_goes_back_on_their_own_tracks() {
+        // The same play, as it was with 16 m/s twelve metres before the place: these are the places in its log.
+        let (low, high) = (Vec2::new(213.6, 113.3), Vec2::new(230.0, 116.5));
+        let free = |from: Vec2, way: Vec2, far: f32, thick: f32| {
+            let hits = |far: &f32| {
+                let at = from + way * *far;
+                at.distance(at.clamp(low, high)) < thick
+            };
+            (0..=(far / 0.1).ceil() as usize).map(|n| (n as f32 * 0.1).min(far)).find(hits).unwrap_or(far)
+        };
+        let clear = |pose: Pose| free(pose.at, forward(pose.yaw), SUV.z - SUV.x, SUV.x) > SUV.z - SUV.x - 0.05;
+        let to = Vec2::new(221.0, 119.0);
+        let mut came = Vec::new();
+        for leg in [(232.0, 128.0), (216.0, 128.0), (210.5, 127.0), (208.8, 125.5), (208.0, 122.0), (208.2, 118.5)].windows(2) {
+            let (from, to) = (Vec2::from(leg[0]), Vec2::from(leg[1]));
+            for n in 0..(from.distance(to) * 10.0) as usize {
+                let on = from + (to - from).normalize() * n as f32 * 0.1;
+                came_by(&mut came, at(on.x, on.y, to - from, 5.0));
+            }
+        }
+        let mut ours = Rides::new("halden_suv", Vec2::new(208.2, 118.5), Vec2::new(0.3, -0.95), 0.0);
+        let stood = ours.pose();
+        assert!(clear(stood) && !gets_there(stood, to, SUV, 0.0, &free), "from {stood:?} the house is in the way");
+        let mut back = back_to(&came, stood, to, SUV, &free).expect("there is a place on its way from where it gets there");
+        let mut frames = 0;
+        while !is_back(&back, ours.pose()) {
+            let feet = backwards(&mut back, ours.pose(), 99.0, FRAME);
+            ours.frame(feet.drive, feet.steer);
+            let off = to_way(&back.line, ours.pose().at).length();
+            assert!(clear(ours.pose()) && off < 1.0, "{off} m beside its tracks at {:?}", ours.pose());
+            frames += 1;
+            assert!(frames < 15 * 30, "it is still on its way back at {:?}", ours.pose());
+        }
+        let mut driver = Driver::new(vec![ours.pose().at, to]);
+        for _ in 0..15 * 30 {
+            if ours.pose().at.distance(to) < THERE {
+                return;
+            }
+            let feet = driver.step(ours.pose(), 14.0, 99.0, true, FRAME);
+            ours.frame(feet.drive, feet.steer);
+            assert!(clear(ours.pose()), "against the house at {:?}", ours.pose());
+        }
+        panic!("it is still at {:?}", ours.pose());
+    }
+
+    #[test]
+    fn who_goes_back_stops_for_whoever_is_behind_them() {
+        let mut ours = Rides::new("halden_suv", Vec2::ZERO, Vec2::Y, 0.0);
+        let mut back = Driver::new((0..20).map(|n| Vec2::new(0.0, -(n as f32))).collect());
+        let behind = on_foot(Vec2::new(0.3, -9.0));
+        for _ in 0..8 * 30 {
+            let gap = free_before(&back.track(rear(ours.pose()), STEP, STEPS), SUV, &behind).unwrap_or(99.0);
+            let feet = backwards(&mut back, ours.pose(), gap, FRAME);
+            ours.frame(feet.drive, feet.steer);
+        }
+        let z = ours.pose().at.y;
+        assert!((-9.0 + SUV.z + 1.0..-2.0).contains(&z), "it stands at {z}");
+    }
+
+    #[test]
+    fn it_forgets_its_tracks_when_it_is_set_down_somewhere_else() {
+        let mut came = Vec::new();
+        for n in 0..200 {
+            came_by(&mut came, at(0.0, n as f32 * 0.4, Vec2::Y, 5.0));
+        }
+        assert!(came.len() == CAME && came[0].at.y > 40.0, "{} places", came.len());
+        came_by(&mut came, at(90.0, 0.0, Vec2::Y, 5.0));
+        assert_eq!(came.len(), 1);
     }
 
     #[test]
