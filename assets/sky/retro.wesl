@@ -636,9 +636,9 @@ fn surfaced(c: vec3<f32>, kind: u32, gloss: f32, at: vec3<f32>, eye: vec3<f32>, 
             seen += (LAMP_LIGHT * bulb + neon_light(at.xz + r.xz * 6.0) * 0.6 * (1.0 - abs(r.y))) * lamps;
         }
         // Whoever looks straight at paint sees its colour, and along it the street; that has much of the colour in it, or a yellow bonnet
-        // would be grey under a blue sky.
+        // would be grey under a blue sky. The wide light of the sun on it is white, so it stays weak.
         much = 0.05 + 0.54 * aslant * away * away;
-        light = pow(to_sun, 9.0) * 0.14;
+        light = pow(to_sun, 9.0) * 0.07;
         if (kind == CHROME) {
             // The sky in it is a little darker than the sky, or the thin frame of a windscreen would outshine the car.
             much = 0.85;
