@@ -566,19 +566,20 @@ mod tests {
     fn a_lamp_stands_until_it_is_hit_hard_and_a_truck_hardly_notices() {
         let mut street = Street::default();
         let lamp = street.add(Kind::Lamp, Vec3::new(0.3, 0.0, 10.0), 0.0);
-        let front = facts::of("mote_hatch").z[1];
+        // Mover uses the footprint centre. Put each nose at the same distance from the post.
+        let front = facts::of("mote_hatch").half().z;
         assert!(street.hits(&driving("mote_hatch", 9.5 - front, 3.0), 0.016).is_empty(), "too slow");
         assert!(street.hits(&driving("mote_hatch", 8.0 - front, 15.0), 0.016).is_empty(), "not there yet");
         let hit = street.hits(&driving("mote_hatch", 9.6 - front, 15.0), 0.016)[0];
         assert!(hit.prop == lamp && hit.way.y > 0.9 && hit.cost.speed > 1.5 && hit.cost.speed <= MAX_LOSS, "{hit:?}");
-        let truck = facts::of("tolvan_box").z[1];
+        let truck = facts::of("tolvan_box").half().z;
         assert!(street.hits(&driving("tolvan_box", 9.6 - truck, 15.0), 0.016)[0].cost.speed < hit.cost.speed * 0.6);
         street.smash(lamp, hit.way, hit.speed);
         assert!(street.hits(&driving("mote_hatch", 9.6 - front, 15.0), 0.016).is_empty());
 
         let mut street = Street::default();
         street.add(Kind::Bin, Vec3::new(0.0, 0.0, 10.0), 0.0);
-        let z = 9.6 - facts::of("mote_hatch").z[1];
+        let z = 9.6 - front;
         let mut car = driving("mote_hatch", z, 0.0);
         assert!(street.hits(&car, 0.016).is_empty());
         car.pushing = Vec2::NEG_Y;
