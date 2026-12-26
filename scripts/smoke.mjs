@@ -49,6 +49,11 @@ measures.push(...['off', 'fixed', 'measure', 'off-2', 'fixed-2', 'measure-2', 'o
 })));
 // Automatic finds the quality itself, from Middle on: meant for a slow graphics card.
 measures.push(...['auto-quality', 'auto-quality-2'].map(name => ({ ...one('play/auto-quality.txt', 300, name), args: ['--auto-quality', 'on'] })));
+// What each quality takes from the processor and the card, and whether Automatic goes down only where that helps. `-two` holds the game to
+// two processors, on Linux.
+for (const [name, seconds, args] of [['quality-limits', 200, []], ['quality-limits-army', 200, []], ['quality-choice', 220, ['--auto-quality', 'on']]]) {
+  for (const again of ['', '-2']) measures.push(...['', '-two'].map(two => ({ ...one(`play/${name}.txt`, seconds, `${name}${two}${again}`), args, cores: two && '0,1' })));
+}
 // Who runs the systems: `many` threads as Bevy has it, one for the game's side only, or as the game has it: one for `all` of each side.
 for (const [script, seconds] of [['slow-cpu', 130], ['heavy-cpu', 180], ['hideout-drive', 100], ['both-ways', 90]]) {
   measures.push(...['many', 'one', 'all', 'many-2', 'one-2', 'all-2'].map(name => ({
@@ -260,11 +265,12 @@ function lines(from, to) {
   from.on('end', () => { if (rest) to.write(`${rest}\n`); });
 }
 
-function play({ file, seconds: limit, name, args: more = [] }, mine) {
+function play({ file, seconds: limit, name, args: more = [], cores }, mine) {
   const [dir, log] = [join(out, name), join(out, `${name}.log`)];
   mkdirSync(dir, { recursive: true });
   const from = Date.now();
-  const game = spawn(exe, ['--play', join(root, 'scripts', file), '--draw', '--out', dir, '--limit', String(limit), '--size', option('--size', '1920x1080'), ...more], {
+  const [first, ...before] = cores ? ['taskset', '-c', cores, exe] : [exe];
+  const game = spawn(first, [...before, '--play', join(root, 'scripts', file), '--draw', '--out', dir, '--limit', String(limit), '--size', option('--size', '1920x1080'), ...more], {
     cwd: root, env: cold(name), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
   });
   const told = createWriteStream(log);
@@ -277,7 +283,7 @@ function play({ file, seconds: limit, name, args: more = [] }, mine) {
       if (mine.back) return done();
       if (past.scripts[name]) return;
       const text = readFileSync(log, 'utf8');
-      for (const line of text.split('\n')) if (/^ERROR|^ENGINE FAULT|FAILED|FRAMES|PIECES|SLOW|CLOCK|BLOCKS|COSTS of a frame|^play:|panicked/.test(line)) console.log(`smoke: ${name} ${line.trim()}`);
+      for (const line of text.split('\n')) if (/^ERROR|^ENGINE FAULT|FAILED|FRAMES|PIECES|SLOW|CLOCK|CARD|BLOCKS|COSTS of a frame|uality(:| is) |^play:|panicked/.test(line)) console.log(`smoke: ${name} ${line.trim()}`);
       for (const [, fault] of text.matchAll(/^ENGINE FAULT (.*)$/gm)) faults.push(`${name}: ${fault.trim()}`);
       const verdict = text.match(/^play: .*$/gm)?.at(-1) ?? `no verdict, exit ${code}`;
       past.scripts[name] = { ok: code === 0, exit: code, seconds: (Date.now() - from) / 1000, verdict };

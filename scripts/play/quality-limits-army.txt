@@ -1,0 +1,32 @@
+# The same as quality-limits.txt with the army at five stars, where the processor has most to do. The police and the army are as many
+# at every quality; people and cars leave unseen, so each step has some seconds for it.
+title off
+tap backspace 3
+guard
+weather clear
+hour 13
+ahead
+card
+quality 2
+place 250 256 0
+wait 1
+stars 5
+hurry
+roam 120 soldier
+hurry off
+wait 3
+frames 8 high still
+quality 1
+wait 10
+frames 8 middle still
+quality 0
+wait 10
+frames 8 low still
+frames 8 low-again still
+quality 1
+wait 10
+frames 8 middle-again still
+quality 2
+wait 10
+frames 8 high-again still
+shot quality-limits-army

@@ -138,6 +138,7 @@
 //!   `ending signed|burnt` (the story is over, as after loading such a save), `size 0|1|2` (the picture's, 0 the smallest),
 //!   `quality 0|1|2` (the light's, the weather's and how full the city is, 0 the cheapest; with `auto` behind it
 //!   the game finds it from there, in a run with `--auto-quality on`), `lines on|off` (outlines),
+//!   `busy ms` (so much more work for the processor in every frame, as on a slow one; `busy off`),
 //!   `shaders` (fails if one of the game's own was built only after the first picture)
 
 /// Here and in the files below it every line is counted, for a frame may have to wait for one ([`crate::long`]).
@@ -221,7 +222,7 @@ use std::{
     path::PathBuf,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicU32, AtomicUsize, Ordering},
     },
     time::Duration,
 };
@@ -655,6 +656,16 @@ struct Drawing(Laps);
 fn begin_laps(laps: Res<Laps>) {
     laps.begin();
 }
+/// Milliseconds of more work in every frame (the step `busy`).
+static BUSY: AtomicU32 = AtomicU32::new(0);
+
+fn busy() {
+    let (from, ms) = (Instant::now(), BUSY.load(Ordering::Relaxed));
+    while from.elapsed().as_millis() < ms.into() {
+        std::hint::spin_loop();
+    }
+}
+
 fn lap(what: &'static str) -> impl FnMut(Res<Laps>) {
     move |laps: Res<Laps>| laps.mark(what)
 }
@@ -2572,6 +2583,10 @@ fn act(
         "card" => {
             done = Some(look.card.is_some());
         }
+        "busy" => {
+            BUSY.store(number(1, 0.0) as u32, Ordering::Relaxed);
+            done = Some(true);
+        }
         "ahead" => {
             card::AHEAD.store(word(1) != "off", Ordering::Relaxed);
             done = Some(true);
@@ -3414,7 +3429,7 @@ impl Plugin for PlayPlugin {
                     lap("move").after(Phase::Move).before(Between::Drive),
                     lap("drive").after(Between::Drive).before(Phase::Contact),
                     lap("react").after(Phase::React).before(Phase::Show),
-                    lap("show").after(Phase::Show),
+                    (lap("show"), busy).chain().after(Phase::Show),
                 ),
             )
             .add_systems(Last, (lap("rest"), listen).chain());

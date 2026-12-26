@@ -1,0 +1,42 @@
+# What each quality takes from the processor and from the graphics card, in the same street: High, Middle, Low, and back, so that a
+# computer that gets warm does not make one of them look dearer. PIECES tells the game's and the drawing's side, CARD the card's own time.
+# It measures, so it is played alone and only when it is asked for; with two processors only on a Linux PC: quality-limits-two.
+title off
+tap backspace 3
+guard
+weather clear
+hour 13
+ahead
+card
+
+quality 2
+place 250 256 270
+wait 12
+frames 8 high still
+quality 1
+place -252 -265 -20
+wait 1.5
+place 250 256 270
+wait 8
+frames 8 middle still
+quality 0
+place -252 -265 -20
+wait 1.5
+place 250 256 270
+wait 8
+frames 8 low still
+shot quality-limits-low
+frames 8 low-again still
+quality 1
+place -252 -265 -20
+wait 1.5
+place 250 256 270
+wait 8
+frames 8 middle-again still
+quality 2
+place -252 -265 -20
+wait 1.5
+place 250 256 270
+wait 8
+frames 8 high-again still
+shot quality-limits-high
