@@ -305,6 +305,9 @@ had the PC to themselves, and they have the most stops. So the instruction was t
 second adds shows in the bytes: with the army 0.45 MB a picture lie ready for the card, not 0.93, in the quiet place 0.6 either way (the laptop with
 Linux, aec4102b, one run each).
 
+Joined with train 39 (7fc54b9b), two rounds of "before" and "new": 12, 13, 19 and 18 pictures of more than 16.7 ms before, the worst 184 ms, and now
+0, 5, 0 and 0, the worst 19.4 ms. The five are from one stretch with 3 compilers beside it.
+
 `BLOCKS tried: copies` in the log of that play has the same 64 kB copied from 256 places in a page, towards the card and in ordinary memory, and
 1 MB in ordinary memory. In ms, for the three rounds:
 
