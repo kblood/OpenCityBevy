@@ -902,7 +902,7 @@ fn otherwise(
 /// The car that was sent for them, once it stands where they can be led to it.
 fn came(p: &Police, units: &Query<(&mut Unit, &Vehicle)>, c: &Course, who: Entity, at: Vec2) -> Option<Entity> {
     c.fetch.filter(|car| {
-        let ours = |v: &CarSeen| units.get(*car).is_ok_and(|(u, _)| u.duty == Duty::Fetch(who) && u.collects(p, &v.plan, at));
+        let ours = |v: &CarSeen| units.get(*car).is_ok_and(|(u, _)| u.duty == Duty::Fetch(who) && u.collects(p, *car, &v.plan, at));
         usable(units, *car, who) && p.car(*car).is_some_and(ours)
     })
 }

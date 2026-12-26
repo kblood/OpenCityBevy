@@ -24,6 +24,8 @@ pub const PASS: f32 = 3.2;
 pub const PASS_LENGTH: f32 = 22.0;
 /// So far to the left of its path the car is in the lane of those who come.
 const WRONG_LANE: f32 = 1.2;
+/// A path may begin with a step to the side, from where the car is into the lane. After so many metres that is done.
+const STEP: f32 = 4.0;
 /// Backed off this far behind the beginning of its path it needs a new one.
 const BEHIND: f32 = 3.0;
 /// Over this distance it gets from where it is to its path, or beside it.
@@ -112,11 +114,19 @@ impl Follower {
     pub fn passed(&self, at: Vec2, yaw: f32, goal: Vec2) -> bool {
         self.rest <= 0.0 && (goal - at).dot(ahead(yaw)) < 0.0 && !self.has_to_turn(yaw)
     }
+    /// A point on the path near the car, and which way it goes on from there.
+    fn lane(&self) -> (Vec2, f32) {
+        self.path.sample(self.s.max(STEP).min(self.path.length()))
+    }
+    /// Whether the car stands to the left of its path, in the lane of those who come.
+    pub fn astray(&self, at: Vec2) -> bool {
+        let (on, along) = self.lane();
+        (at - on).dot(right(along)) < -WRONG_LANE
+    }
     /// Whether the car has backed off to before the beginning of its path. It would only drive straight at that from there, in whatever
     /// lane it stands.
     pub fn behind(&self, at: Vec2, yaw: f32) -> bool {
-        // The path may begin with a step to the side, into the lane.
-        let (from, along) = (self.path.sample(0.0).0, ahead(self.path.sample(4.0).1));
+        let (from, along) = (self.path.sample(0.0).0, ahead(self.path.sample(STEP).1));
         self.path.points().len() > 1 && !self.backing() && self.s < 0.5 && along.dot(ahead(yaw)) > 0.5 && (from - at).dot(along) > BEHIND
     }
     /// Turns the car round, once `has_to_turn`. `None`: from here on it steers along its path as usual.
@@ -158,7 +168,7 @@ impl Follower {
             self.backing -= dt;
             // Straight back along the path: turning on the way back would swing the tail to the wrong side.
             // Backwards with the wheel to the left turns the nose to the right.
-            let askew = wrap(yaw - self.path.sample(self.s).1);
+            let askew = wrap(yaw - self.lane().1);
             return Order { speed: -3.0, curve: (askew * 0.2).clamp(-1.0 / TURN_RADIUS, 1.0 / TURN_RADIUS) };
         }
         let left = self.left() - short;
@@ -233,28 +243,35 @@ impl Follower {
     /// Once after each time it began to back off: takes the other side where the road beside the path is free for longer there, so
     /// not into the cars at the kerb. With both sides alike it goes away from what stands before the car, which is at `at` and heads
     /// along `yaw`. In the lane of those who come it goes back to its own when there is room. `taken` tells whether something stands at
-    /// a place. The last tries are without a look. Whether it was that time.
+    /// a place. In its own lane the last tries are without a look. Whether it was that time.
     pub fn choose_side(&mut self, at: Vec2, yaw: f32, taken: impl Fn(Vec2) -> bool) -> bool {
         let begins = std::mem::take(&mut self.looks);
-        if !begins || self.passes > 4 {
-            return begins;
+        if !begins {
+            return false;
         }
         let place = |d: f32, side: f32| {
             let (on, yaw) = self.path.sample((self.s + d).min(self.path.length()));
             on + right(yaw) * side
         };
         let free = |side: f32| (1..=10).position(|n| taken(place(n as f32 * 1.8, side))).unwrap_or(10);
+        if self.astray(at) && free(0.0) >= 5 {
+            self.side = 0.0;
+            return true;
+        } else if self.passes > 4 {
+            return true;
+        }
         // On the way out from where the car is now.
         let out = |d: f32, side: f32| (at + ahead(yaw) * d).lerp(place(d, side), d / OUT);
         let full = |side: f32| (1..=5).filter(|n| taken(out(*n as f32 * 1.8, side))).count();
         let (here, other) = (free(self.side), free(-self.side));
-        let (on, along) = self.path.sample(self.s);
-        if (at - on).dot(right(along)) < -WRONG_LANE && free(0.0) >= 5 {
-            self.side = 0.0;
-        } else if other > here || other == here && full(-self.side) < full(self.side) {
+        if other > here || other == here && full(-self.side) < full(self.side) {
             self.side = -self.side;
         }
         begins
+    }
+    /// It has a new path, and looks again on which side of that there is room.
+    pub fn look_again(&mut self) {
+        self.looks = self.side != 0.0;
     }
     /// Beside its path on the side of the kerb, where others are parked, it comes back as soon as the path is free from a bit behind
     /// it to far enough ahead. `taken` as for `choose_side`.
@@ -385,6 +402,27 @@ mod tests {
             car.side
         };
         assert_eq!((goes(100.0), goes(13.0)), (0.0, -PASS));
+    }
+
+    #[test]
+    fn a_step_into_its_lane_at_the_beginning_of_the_path_does_not_mislead_it() {
+        // The path begins where the car stands, to the left of its lane.
+        for (tries, own, side) in [(1, 100.0, 0.0), (5, 100.0, 0.0), (1, 4.0, -PASS)] {
+            let mut at = Vec2::new(3.0, 0.0);
+            let (mut yaw, mut speed) = (0.0, 0.0);
+            let mut car = Follower::default();
+            car.set(Path::new([at, Vec2::ZERO, Vec2::new(0.0, 60.0)]));
+            (0..tries).for_each(|_| car.pass());
+            car.choose_side(at, yaw, |q| q.x < -2.0 || q.x.abs() < 1.8 && q.y > own);
+            assert_eq!(car.side, side, "try {tries}, free to {own}");
+            // It backs off straight, not across the street.
+            while car.backing() {
+                let order = car.steer(at, yaw, speed, 9.0, 0.0, 2.0, 0.05);
+                (at, yaw, speed) = roll(at, yaw, speed, order, 0.05);
+                assert!(yaw.abs() < 0.05, "heading {yaw} at {at}");
+            }
+            assert!(at.y < -5.0, "at {at}");
+        }
     }
 
     #[test]

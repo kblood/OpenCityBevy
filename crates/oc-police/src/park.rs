@@ -14,7 +14,7 @@ const WEAVE: f32 = 20.0;
 /// From where a lane begins: whoever comes out of the junction behind the car has room to stop there. And from where it ends.
 const JUNCTION: (f32, f32) = (12.0, 8.0);
 /// All lanes of a road are within this of each other.
-const ROAD: f32 = 13.0;
+pub const ROAD: f32 = 13.0;
 const STEP: f32 = 2.0;
 /// Ways to stand, in metres from the middle of the outer lane towards the kerb: in the parking strip, else as near to it as fits.
 const STRIP: f32 = 2.9;
@@ -53,6 +53,22 @@ pub fn meets(car: &Plan, other: &Plan, front: f32, back: f32) -> bool {
 fn closes(lane: &Path, car: &Plan) -> Option<f32> {
     let (s, off) = lane.nearest(car.at);
     (off < PASSAGE + reach(car, lane.sample(s).1).x).then_some(s)
+}
+
+/// Whether a car that stands like this shuts a street: together with what else stands there it leaves no lane open, or it is in a lane
+/// where that comes out of a junction or goes into one, and nobody has the room to go round it.
+pub fn shuts(car: &Plan, lanes: &[&Path], standing: &[Stands]) -> bool {
+    let near = lanes.iter().map(|lane| (lane, lane.nearest(car.at))).min_by(|a, b| a.1.1.total_cmp(&b.1.1));
+    let Some((lane, (s, _))) = near else { return false };
+    let yaw = lane.sample(s).1;
+    let road = lanes.iter().map(|lane| (lane, lane.nearest(car.at)));
+    let road = road.filter(|(lane, (along, off))| *off < ROAD && (lane.sample(*along).1 - yaw).cos().abs() > 0.9);
+    let road: Vec<(&&Path, f32, bool)> = road.map(|(lane, (along, _))| (lane, along, closes(lane, car).is_some())).collect();
+    let mouth = |lane: &Path, along: f32| along < JUNCTION.0 || along > lane.length() - JUNCTION.1;
+    let jammed = |lane: &Path, along: f32| {
+        standing.iter().filter(|c| c.stays).filter_map(|c| closes(lane, &c.car)).any(|j| (j - along).abs() <= WEAVE)
+    };
+    road.iter().any(|r| r.2 && mouth(r.0, r.1)) || road.iter().any(|r| r.2) && road.iter().all(|r| r.2 || jammed(r.0, r.1))
 }
 
 /// The first place to stop on `path`, looking back from `last` to `first` metres. `lanes` are those of the roads there, `strips` the
@@ -163,5 +179,34 @@ mod tests {
         let strip = [(Vec2::new(-60.0, -95.1), Vec2::new(60.0, -95.1))];
         let place = arrive(from, FRAC_PI_2, &strip, &[at(-20.0, -102.0)]).unwrap();
         assert!((place.car.at - Vec2::new(-8.0, -95.1)).length() < 0.2, "{place:?}");
+    }
+
+    #[test]
+    fn a_car_shuts_the_street_beside_another_one_and_where_the_lanes_begin_and_end() {
+        let roads = Roads::parse(&block()).unwrap();
+        // The lanes of this road are at z = -98 to the east and -102 to the west, from x = -90 to 90.
+        let car = |x: f32, z: f32| Plan { at: Vec2::new(x, z), yaw: FRAC_PI_2, half: HALF };
+        for (x, z, other, stays, shut) in [
+            (0.0, -98.0, None, true, false),
+            (0.0, -98.0, Some(-102.0), true, true),
+            // Somebody in the traffic, who drives on.
+            (0.0, -98.0, Some(-102.0), false, false),
+            // Behind it in the same lane.
+            (0.0, -98.0, Some(-98.0), true, false),
+            // In the parking strip.
+            (0.0, -95.1, Some(-102.0), true, false),
+            (84.0, -98.0, None, true, true),
+            (-80.0, -98.0, None, true, true),
+            (-76.0, -98.0, None, true, false),
+        ] {
+            let lanes = roads.around(Vec2::new(x, z), ROAD);
+            let standing: Vec<Stands> = other.map(|z| Stands { car: car(x + 12.0, z), stays }).into_iter().collect();
+            assert_eq!(shuts(&car(x, z), &lanes, &standing), shut, "at {x}, {z} with {other:?}");
+        }
+        let lanes = roads.around(Vec2::new(0.0, -98.0), ROAD);
+        let far = [Stands { car: car(24.0, -102.0), stays: true }];
+        assert!(!shuts(&car(0.0, -98.0), &lanes, &far));
+        // Across both lanes.
+        assert!(shuts(&Plan { yaw: 0.3, ..car(0.0, -100.0) }, &lanes, &[]));
     }
 }
