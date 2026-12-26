@@ -560,7 +560,7 @@ fn turn_round(p: &Police, solids: &Solids, me: Entity, body: &Body, unit: &mut U
     // Out of a junction any way will do, also a turn that leads nowhere at first.
     let leaves = unit.stand.leaves.is_some();
     let clears = leaves && unit.stand.inside(&p.roads, &car);
-    let calm = matches!(unit.duty, Duty::Case(_) | Duty::Fetch(_) | Duty::Haul(_)) && !clears && now >= unit.onward;
+    let calm = matches!(unit.duty, Duty::Case(_) | Duty::Fetch(_) | Duty::Haul(_)) && !clears && !leaves && now >= unit.onward;
     let drives_on = |unit: &mut Unit, why: &str| {
         info!("{now:.1} a police car does not turn round at {:.0}, {why}: {:?}", car.at, unit.duty);
         unit.go.set(Path::default());
@@ -795,7 +795,7 @@ pub fn plan(
                 // Whoever has a case in hand sees it through on foot. And while somebody drives the car out of the way, nobody calls them
                 // back to it: it would stand and wait for the others right there.
                 let rests = leaves.is_none_or(|t| now - t > junction::NO_WAY);
-                if rests && now - unit.since > 3.0 && !held && (away || far > (unit.left_at + 30.0).max(70.0) || done || waits) {
+                if (rests || leaves.is_some()) && now - unit.since > 3.0 && !held && (away || far > (unit.left_at + 30.0).max(70.0) || done || waits) {
                     (unit.out, unit.since) = (false, now);
                     unit.go.set(Path::default());
                     unit.park = None;
