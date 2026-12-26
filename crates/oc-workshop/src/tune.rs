@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 /// Letters on a plate.
 pub const PLATE: usize = 7;
 /// What a plate can say: the first is a gap.
-pub const LETTERS: &str = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+pub use oc_city::lettering::LETTERS;
 
 /// What is fitted to one car. Each number is a choice of [`Slot::choices`]; 0 is what the works fitted.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

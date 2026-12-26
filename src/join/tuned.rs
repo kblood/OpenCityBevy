@@ -91,6 +91,7 @@ impl Outfit {
     }
     /// Lays a body, or a part that was cut out of one, in its colours. `skin` is the model's place in the fleet.
     pub(crate) fn lay(&self, b: &mut Builder, body: &[[f32; 8]], model: &Model, skin: usize) {
+        parcel_van(b, body, &model.id);
         let first = Paint { colour: [255; 3], code: CAR, layer: Layer::Cars as u8 + skin as u8 };
         let mut put = |t: &[[f32; 8]], paint: Paint| {
             let (at, uv) = (|i: usize| Vec3::new(t[i][0], t[i][1], t[i][2]), |i: usize| Vec2::new(t[i][6], t[i][7]));
@@ -119,6 +120,22 @@ impl Outfit {
             b.quad(f.corners, [Vec2::ZERO; 4], Paint::new(sooty(f.colour, self.bolts.soot as f32 / 4.0), Layer::Plain));
         }
         b.finish()
+    }
+}
+
+/// The two halves of the postmark flank the orange parcel. Printed once in the shared body,
+/// or clipped to the pieces of the box when a van is damaged.
+pub(crate) fn parcel_van(b: &mut Builder, body: &[[f32; 8]], model: &str) {
+    if model != "carter_van" {
+        return;
+    }
+    let ink = Paint::new(0x1b3555, Layer::Plain);
+    for side in [-1.0, 1.0] {
+        let surface =
+            oc_city::lettering::Surface::new(body, Vec3::new(side * 0.52, 1.78, -1.4), Vec3::NEG_Z * side, Vec3::Y, Vec2::new(3.1, 0.3));
+        for (x, word) in [(-1.1, "WREN"), (1.1, "POST")] {
+            surface.write(word, Vec2::new(0.74, 0.25), Vec2::X * x, 0.006, |t| b.triangle(t, [Vec2::ZERO; 3], ink));
+        }
     }
 }
 

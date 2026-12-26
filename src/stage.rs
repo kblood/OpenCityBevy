@@ -143,10 +143,12 @@ impl Pieces {
 
     fn of(models: &[crate::car::Model], mut add: impl FnMut((Mesh, Aabb)) -> Drawn) -> Pieces {
         Pieces {
-            bodies: models.iter().enumerate().map(|(i, m)| add(car_mesh(&m.vertices, i))).collect(),
+            bodies: models.iter().enumerate().map(|(i, m)| add(car_mesh(&m.vertices, i, &m.id))).collect(),
             wheels: (models.iter().enumerate())
                 .map(|(i, m)| match &m.bike {
-                    Some(b) => [&b.front, &b.wheels[0], &b.wheels[1]].into_iter().chain(&b.cranks).map(|v| add(car_mesh(v, i))).collect(),
+                    Some(b) => {
+                        [&b.front, &b.wheels[0], &b.wheels[1]].into_iter().chain(&b.cranks).map(|v| add(car_mesh(v, i, ""))).collect()
+                    }
                     None => {
                         let army = ARMY.contains(&m.id.as_str());
                         let mut pair = |k: usize| [-1.0, 1.0].map(|side| add(wheel_mesh(m.radius(k), side, army)));
@@ -183,7 +185,7 @@ fn blank(size: UVec2, format: TextureFormat) -> Image {
     image
 }
 
-pub(crate) fn car_mesh(vertices: &[[f32; 8]], skin: usize) -> (Mesh, Aabb) {
+pub(crate) fn car_mesh(vertices: &[[f32; 8]], skin: usize, model: &str) -> (Mesh, Aabb) {
     let mut b = Builder::default();
     let paint = Paint { colour: [255; 3], code: CAR, layer: Layer::Cars as u8 + skin as u8 };
     // Faces that meet at less than 40 degrees shine as one panel and not as folded paper: at each corner they share the mean of their
@@ -202,6 +204,7 @@ pub(crate) fn car_mesh(vertices: &[[f32; 8]], skin: usize) -> (Mesh, Aabb) {
         };
         b.rounded([0, 1, 2].map(|i| (at(&t[i]), normal(&t[i]), Vec2::new(t[i][6], t[i][7]))), paint);
     }
+    tuned::parcel_van(&mut b, vertices, model);
     b.finish()
 }
 
@@ -562,7 +565,7 @@ fn dent_cars(
         let drawn = if damage.dents.is_empty() {
             pieces.bodies[built.model].clone()
         } else {
-            let (mesh, bounds) = car_mesh(&dent(&model.vertices, &damage.dents, Vec3::from(model.size)), built.model);
+            let (mesh, bounds) = car_mesh(&dent(&model.vertices, &damage.dents, Vec3::from(model.size)), built.model, &model.id);
             (Mesh3d(meshes.add(mesh)), MeshMaterial3d(stage.retro.clone()), bounds, NoAutoAabb)
         };
         commands.entity(parts.body).try_insert(drawn);
@@ -878,7 +881,7 @@ mod tests {
         let quads = [[a, b, c, d], [d, c, e, f], [f, e, g, h]];
         let corners = quads.iter().flat_map(|q| [0, 1, 2, 0, 2, 3].map(|i| q[i]));
         let vertices: Vec<[f32; 8]> = corners.map(|p| [p[0], p[1], p[2], 0.0, 0.0, 0.0, 0.5, 0.5]).collect();
-        let mesh = car_mesh(&vertices, 0).0;
+        let mesh = car_mesh(&vertices, 0, "").0;
         let at = mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap().as_float3().unwrap();
         let Some(bevy::mesh::VertexAttributeValues::Snorm8x4(normals)) = mesh.attribute(crate::look::NORMAL_LAYER) else {
             panic!("no normals")
