@@ -70,7 +70,6 @@ pub fn add_game(app: &mut App, assets: &Path, bare: bool, automatic: bool) {
         timetable::claim(app, "bevy");
     }
     order::keep(app);
-    app.add_systems(PreStartup, order::pad);
     let mut saves = None;
     if automatic {
         saves = Some(Store::new(oc_platform::env::temp_dir().join(format!("opencity-bevy-{}", oc_platform::process::id()))));

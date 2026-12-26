@@ -95,8 +95,27 @@ fn live(order: &str) {
     app.insert_resource(Wire(TcpStream::connect(address).unwrap()))
         .init_resource::<Read4>()
         .add_systems(Update, snap("react").after(Phase::React).before(Phase::Show));
-    if words.next() == Some("one") {
-        app.add_plugins(OneByOnePlugin { drawing: false });
+    for word in words {
+        match word {
+            "one" => _ = app.add_plugins(OneByOnePlugin { drawing: false }),
+            "more" => _ = app.insert_resource(More::<0>),
+            "pad" => _ = app.add_systems(PreStartup, opencity_bevy::order::pad),
+            "late" => {
+                app.add_systems(First, |clock: Res<Clock>, there: Option<Res<More<0>>>, mut commands: Commands| {
+                    if clock.seconds > 3.0 && there.is_none() {
+                        commands.insert_resource(More::<0>);
+                    }
+                });
+            }
+            "waits" => {
+                app.add_systems(First, |clock: Res<Clock>, there: Option<Res<More<0>>>, mut commands: Commands| {
+                    if clock.seconds > 3.0e9 && there.is_none() {
+                        commands.insert_resource(More::<0>);
+                    }
+                });
+            }
+            _ => panic!("{word}"),
+        }
     }
     app.finish();
     app.cleanup();
@@ -104,6 +123,10 @@ fn live(order: &str) {
         app.update();
     }
 }
+
+/// Something that nobody asks for.
+#[derive(Resource)]
+struct More<const N: usize>;
 
 struct Twin(Child, TcpStream);
 impl Twin {
@@ -144,7 +167,7 @@ fn only(a: &[&str], b: &[&str]) -> String {
 }
 
 /// Plays it twice at the same time and tells where the two part, in each way of looking.
-fn compare(script: &str, until: f64, limit: Duration) -> String {
+fn compare(script: &str, hows: [&str; 2], until: f64, limit: Duration) -> String {
     let began = Instant::now();
     let door = TcpListener::bind("127.0.0.1:0").unwrap();
     let start = |how: &str| {
@@ -153,7 +176,7 @@ fn compare(script: &str, until: f64, limit: Duration) -> String {
         let it = it.stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
         Twin::meet(it, &door)
     };
-    let mut twins = [start(""), start("|one")];
+    let mut twins = hows.map(start);
     let mut found: BTreeMap<&str, String> = BTreeMap::new();
     let (mut snaps, mut last) = (0, String::new());
     let end = loop {
@@ -199,7 +222,7 @@ fn compare(script: &str, until: f64, limit: Duration) -> String {
         }
     };
     let found: String = found.iter().map(|(what, how)| format!("\n    {what}: {how}")).collect();
-    format!("same: {script}: {end} at {last} after {snaps} snaps, {:.0} s{found}\n", began.elapsed().as_secs_f32())
+    format!("same: {script} {hows:?}: {end} at {last} after {snaps} snaps, {:.0} s{found}\n", began.elapsed().as_secs_f32())
 }
 
 #[test]
@@ -215,9 +238,23 @@ fn a_script_plays_the_same_twice() {
     // the first sign of two systems without one; numbers and places in the tables may differ, as long as nothing comes of it.
     let scripts = ["main-15-customer-survey", "car-park"];
     let told = std::thread::scope(|s| {
-        let twins = scripts.map(|n| s.spawn(move || compare(&format!("{n}.txt"), 25.0, Duration::from_secs(120))));
+        let twins = scripts.map(|n| s.spawn(move || compare(&format!("{n}.txt"), ["", "|one"], 25.0, Duration::from_secs(120))));
         twins.map(|t| t.join().unwrap_or_else(|_| "a comparison broke\n".into())).concat()
     });
     let _ = std::io::stderr().write_all(told.as_bytes());
     assert!(told.matches("far enough").count() == scripts.len() && !told.contains("news:"), "the same script gives two different games");
+}
+
+/// A trial: one resource more, from the start or later, with and without a fixed number of archetypes before the game.
+#[test]
+fn trial_one_resource_more() {
+    let scripts = ["main-15-customer-survey", "car-park", "end-keys"];
+    let hows = [["", "|more"], ["|pad", "|pad|more"], ["|pad|waits", "|pad|late"]];
+    for how in hows {
+        let told = std::thread::scope(|s| {
+            let twins = scripts.map(|n| s.spawn(move || compare(&format!("{n}.txt"), how, 45.0, Duration::from_secs(100))));
+            twins.map(|t| t.join().unwrap_or_else(|_| "a comparison broke\n".into())).concat()
+        });
+        let _ = std::io::stderr().write_all(format!("TRIAL {told}").as_bytes());
+    }
 }
