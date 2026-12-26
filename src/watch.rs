@@ -172,6 +172,9 @@ impl Meter {
     pub fn slow(&self) -> Option<f32> {
         self.times.get(5..)?.last().copied().filter(|ms| *ms > self.pace.map_or(16.0, late))
     }
+    pub fn latest(&self) -> f32 {
+        self.times.last().copied().unwrap_or(0.0)
+    }
     /// Ends the measuring, and what came out.
     pub fn stop(&mut self) -> String {
         let name = self.name.take().unwrap_or_default();

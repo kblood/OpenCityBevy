@@ -1,0 +1,52 @@
+# For a try only: the quality changes every 0.4 s, and the longest frame after it.
+wait 2
+tap backspace 3
+title off
+guard
+unseen
+lines off
+size 2
+weather clear
+hour 13
+place 126 84 -90
+wait 6
+frames 12 flip flip
+quality 2
+wait 1
+quality 2
+shot flip-0-2-0
+shot flip-0-2-1
+shot flip-0-2-2
+shot flip-0-2-3
+shot flip-0-2-4
+shot flip-0-2-5
+quality 0
+shot flip-1-0-0
+shot flip-1-0-1
+shot flip-1-0-2
+shot flip-1-0-3
+shot flip-1-0-4
+shot flip-1-0-5
+quality 1
+shot flip-2-1-0
+shot flip-2-1-1
+shot flip-2-1-2
+shot flip-2-1-3
+shot flip-2-1-4
+shot flip-2-1-5
+quality 0
+shot flip-3-0-0
+shot flip-3-0-1
+shot flip-3-0-2
+shot flip-3-0-3
+shot flip-3-0-4
+shot flip-3-0-5
+quality 2
+shot flip-4-2-0
+shot flip-4-2-1
+shot flip-4-2-2
+shot flip-4-2-3
+shot flip-4-2-4
+shot flip-4-2-5
+shaders
+state

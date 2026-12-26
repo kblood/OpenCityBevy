@@ -1,0 +1,113 @@
+# For a try only: at the wheel, forty frames in a row, by day and by night.
+wait 2
+tap backspace 3
+title off
+guard
+unseen
+lines off
+size 2
+quality 2
+weather clear
+hour 17.2
+place 455 381 270
+set car 450 378.6 270 merrow_sedan
+wait 1
+board merrow_sedan 40
+hold w 4
+grip w
+shot day-00
+shot day-01
+shot day-02
+shot day-03
+shot day-04
+shot day-05
+shot day-06
+shot day-07
+shot day-08
+shot day-09
+shot day-10
+shot day-11
+shot day-12
+shot day-13
+shot day-14
+shot day-15
+shot day-16
+shot day-17
+shot day-18
+shot day-19
+shot day-20
+shot day-21
+shot day-22
+shot day-23
+shot day-24
+shot day-25
+shot day-26
+shot day-27
+shot day-28
+shot day-29
+shot day-30
+shot day-31
+shot day-32
+shot day-33
+shot day-34
+shot day-35
+shot day-36
+shot day-37
+shot day-38
+shot day-39
+grip off
+hold space 2
+out
+sweep
+hour 22.5
+place 455 381 270
+set car 450 378.6 270 merrow_sedan
+wait 1
+board merrow_sedan 40
+hold w 4
+grip w
+shot night-00
+shot night-01
+shot night-02
+shot night-03
+shot night-04
+shot night-05
+shot night-06
+shot night-07
+shot night-08
+shot night-09
+shot night-10
+shot night-11
+shot night-12
+shot night-13
+shot night-14
+shot night-15
+shot night-16
+shot night-17
+shot night-18
+shot night-19
+shot night-20
+shot night-21
+shot night-22
+shot night-23
+shot night-24
+shot night-25
+shot night-26
+shot night-27
+shot night-28
+shot night-29
+shot night-30
+shot night-31
+shot night-32
+shot night-33
+shot night-34
+shot night-35
+shot night-36
+shot night-37
+shot night-38
+shot night-39
+grip off
+hold space 2
+out
+sweep
+state

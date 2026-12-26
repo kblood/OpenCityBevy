@@ -1,0 +1,4 @@
+# For a try only: the first seconds after the start.
+frames 4 start still
+shaders
+state
