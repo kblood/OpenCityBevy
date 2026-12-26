@@ -59,6 +59,51 @@ pub fn keep(app: &mut App) {
     }
 }
 
+/// A trial. Bevy looks for the archetypes of a query in a hash map by their number, and so the order in which a query hands out what
+/// it finds hangs on how many archetypes there were before: one resource more, and all of it changes. With as many as this before
+/// the game begins, the numbers of its own ones are always the same.
+const BEFORE: usize = 4096;
+
+#[derive(Component)]
+#[component(storage = "SparseSet")]
+struct Pad<const N: usize>;
+
+fn toggle<const N: usize>(who: &mut EntityWorldMut) {
+    if who.contains::<Pad<N>>() {
+        who.remove::<Pad<N>>();
+    } else {
+        who.insert(Pad::<N>);
+    }
+}
+
+pub fn pad(world: &mut World) {
+    let had = world.archetypes().len();
+    let all = [
+        toggle::<0>,
+        toggle::<1>,
+        toggle::<2>,
+        toggle::<3>,
+        toggle::<4>,
+        toggle::<5>,
+        toggle::<6>,
+        toggle::<7>,
+        toggle::<8>,
+        toggle::<9>,
+        toggle::<10>,
+        toggle::<11>,
+        toggle::<12>,
+    ];
+    let who = world.spawn_empty().id();
+    // One of them on or off at a time, and never twice the same ones together: one archetype more each time.
+    let mut n = 1usize;
+    while world.archetypes().len() < BEFORE {
+        all[n.trailing_zeros() as usize](&mut world.entity_mut(who));
+        n += 1;
+    }
+    world.despawn(who);
+    info!("PAD {had} archetypes before the game, now {}", world.archetypes().len());
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -90,5 +135,51 @@ mod tests {
     fn whoever_touches_the_same_has_an_order() {
         assert!(unordered(false) > 0);
         assert_eq!(unordered(true), 0);
+    }
+
+    #[derive(Resource)]
+    struct More<const N: usize>;
+    #[derive(Component)]
+    struct Car(u32);
+    #[derive(Component)]
+    struct Kind<const N: usize>;
+
+    /// In which order a query hands out six cars of six kinds, after so many resources.
+    fn handed_out(more: usize, padded: bool) -> Vec<u32> {
+        let mut world = World::new();
+        let all: [fn(&mut World); 6] = [
+            |w| w.insert_resource(More::<0>),
+            |w| w.insert_resource(More::<1>),
+            |w| w.insert_resource(More::<2>),
+            |w| w.insert_resource(More::<3>),
+            |w| w.insert_resource(More::<4>),
+            |w| w.insert_resource(More::<5>),
+        ];
+        all.iter().take(more).for_each(|insert| insert(&mut world));
+        if padded {
+            pad(&mut world);
+        }
+        let mut cars = world.query::<&Car>();
+        world.spawn((Car(0), Kind::<0>));
+        world.spawn((Car(1), Kind::<1>));
+        world.spawn((Car(2), Kind::<2>));
+        world.spawn((Car(3), Kind::<3>));
+        world.spawn((Car(4), Kind::<4>));
+        world.spawn((Car(5), Kind::<5>));
+        cars.iter(&world).map(|c| c.0).collect()
+    }
+
+    #[test]
+    fn trial_a_resource_more_changes_what_a_query_hands_out_first() {
+        let orders: Vec<_> = (0..=6).map(|n| handed_out(n, false)).collect();
+        println!("ORDERS {orders:?}");
+        assert!(orders.iter().any(|o| *o != orders[0]), "{orders:?}");
+    }
+
+    #[test]
+    fn trial_with_as_many_archetypes_before_the_game_it_does_not() {
+        let orders: Vec<_> = (0..=6).map(|n| handed_out(n, true)).collect();
+        println!("ORDERS {orders:?}");
+        assert!(orders.iter().all(|o| *o == orders[0]), "{orders:?}");
     }
 }
