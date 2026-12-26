@@ -207,7 +207,7 @@ use oc_air::{
 use oc_contract::*;
 use oc_hud::wants::{AtTitle, NewGame, PointAt};
 use oc_missions::{
-    drive::{Driver, Feet as Pedals, Pose},
+    drive::{Driver, Feet as Pedals, Held as HeldBy, Pose},
     map::Map,
 };
 use oc_platform::{fs, time::Instant};
@@ -509,6 +509,8 @@ struct Play {
     came: Vec<Pose>,
     backs: Option<(Driver, f32)>,
     went_back: Vec2,
+    /// For how many seconds it has been slower than it should, and when the log told why.
+    slow: (f32, f64),
     /// How far to the right of its line it keeps for what is parked there.
     keep: f32,
     /// Which car it tried to get round last, how many times on end, and on which side.
@@ -894,7 +896,7 @@ impl Play {
         }
         // Nobody stays behind a bicycle for a whole street: past it where the way is straight and there is room beside it.
         let right = Vec2::new(-ahead.y, ahead.x);
-        let mut pace = pace;
+        let (asked, mut pace) = (pace, pace);
         if let Some((id, since)) = self.passing.take() {
             let bike = w.cars.iter().find(|c| c.id == id).map(|c| (flat(c.at) - pose.at, flat(c.velocity).dot(ahead), c.half.x));
             if let Some((d, speed, half)) = bike
@@ -1110,7 +1112,24 @@ impl Play {
         self.keep = keep;
         let aside = Pose { at: pose.at - Vec2::new(-ahead.y, ahead.x) * keep, ..pose };
         let pace = if keep.abs() > 0.4 && self.passing.is_none() { pace.min(9.0) } else { pace };
+        let by_line = feet.is_none();
         let feet = feet.unwrap_or_else(|| self.driver.step(lean::points(car, aside), pace, gap, stop, w.dt));
+        // Whoever reads the log of a play that was too slow wants to know what for.
+        self.slow.0 = if asked > 2.0 && pose.speed.abs() < asked * 0.7 { self.slow.0 + w.dt } else { 0.0 };
+        if self.slow.0 > 1.5 && w.clock.seconds - self.slow.1 > 5.0 {
+            self.slow.1 = w.clock.seconds;
+            let what = match (self.driver.held(), block) {
+                _ if !by_line => "on its way round something or back".into(),
+                (HeldBy::Gap, Some((_, true, _))) => format!("somebody on foot {gap:.1} m before it"),
+                (HeldBy::Gap, Some((id, ..))) => format!("{gap:.1} m free behind {}", w.car_there(id)),
+                (HeldBy::Bend, _) => "a bend".into(),
+                (HeldBy::End, _) => "the end of its way".into(),
+                _ if keep.abs() > 0.4 => format!("keeps {keep:.1} m to the right for what is parked there"),
+                _ => "nothing, it gets up to speed".into(),
+            };
+            let red = if w.red_ahead(pose.at, ahead) { ", and the light ahead is red" } else { "" };
+            self.say(w.clock.seconds, format!("slow at {:.0}, {:.1} of {asked:.0} m/s: {what}{red}", pose.at, pose.speed));
+        }
         // Keys are down or up: what the pedals want in between becomes short presses. For the wheel of a car these are no good.
         self.steer = match w.game.vehicles.iter().find(|v| v.entity == car.id && car.leans.is_none()) {
             Some(v) => wheel::key(&mut self.owed, feet.steer, pose.speed, v.car.steer, w.dt),
@@ -3464,6 +3483,7 @@ impl Plugin for PlayPlugin {
                 came: Vec::new(),
                 backs: None,
                 went_back: Vec2::INFINITY,
+                slow: (0.0, 0.0),
                 owed: 0.0,
                 keep: 0.0,
                 passing: None,
