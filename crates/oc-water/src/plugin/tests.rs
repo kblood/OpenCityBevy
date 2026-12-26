@@ -32,6 +32,8 @@ fn app() -> (App, Entity) {
         .init_resource::<Clock>()
         .init_resource::<Weather>()
         .init_resource::<Pressed>()
+        .init_resource::<Menu>()
+        .add_message::<SaveRequest>()
         .init_resource::<View>()
         .init_resource::<Prompt>()
         .init_resource::<Blips>()
@@ -105,7 +107,7 @@ fn the_player_boards_sails_out_jumps_in_and_climbs_aboard_again() {
     let (mut app, me) = app();
     assert_eq!(boats(&mut app).len(), BERTHS.len() + ROUTES.len());
     assert_eq!(app.world().resource::<Yard>().0.len(), BOATS.len());
-    assert_eq!(app.world().resource::<Prompt>().text, "F  BOARD THE OTTER ROWING BOAT");
+    assert_eq!(app.world().resource::<Prompt>().text, "F  TAKE THE TIDE TABLE · E  NAME");
     press(&mut app, Action::EnterCar);
     run(&mut app, 1);
     let car = app.world().get::<Seated>(me).expect("aboard").car;
@@ -157,7 +159,7 @@ fn a_skipper_gives_a_ride_and_is_thrown_out_and_swims_ashore() {
     assert!(app.world().resource::<Prompt>().text.starts_with("F  TAKE OVER THE"));
     press(&mut app, Action::Interact);
     run(&mut app, 1);
-    assert!(app.world().get::<Seated>(me).is_none() && !app.world().resource::<Prompt>().text.contains("RIDE ALONG"));
+    assert!(app.world().get::<Seated>(me).is_none() && !app.world().resource::<Prompt>().text.contains("E  RIDE"));
     app.insert_resource(Wanted::default());
     // First the ordinary way: a ride along, and the skipper stays at the helm.
     run(&mut app, 1);
@@ -181,7 +183,8 @@ fn a_boat_whose_skipper_is_shot_falls_silent_and_is_cleared_away_with_them() {
     let (mut app, me) = app();
     run(&mut app, 30 * 3);
     let on_round = |b: &(Entity, Craft, Vehicle)| b.2.model == "cormorant_trawler" && b.1.course.is_some();
-    let (car, _, vehicle) = boats(&mut app).into_iter().find(on_round).unwrap();
+    let (car, original, vehicle) = boats(&mut app).into_iter().find(on_round).unwrap();
+    let original_name = original.name;
     let skipper = vehicle.seats[0].expect("a skipper");
     assert!(app.world().get::<Drone>(car).is_some());
 
@@ -194,7 +197,9 @@ fn a_boat_whose_skipper_is_shot_falls_silent_and_is_cleared_away_with_them() {
     app.world_mut().get_mut::<Body>(me).unwrap().at = Vec3::new(-1500.0, 5.0, -1500.0);
     run(&mut app, 30 * 6);
     assert!(app.world().get_entity(car).is_err() && app.world().get_entity(skipper).is_err());
-    assert_eq!(boats(&mut app).iter().filter(|b| on_round(b)).count(), 1, "another sails the round");
+    let after = boats(&mut app);
+    assert_eq!(after.iter().filter(|b| on_round(b)).count(), 1, "another sails the round");
+    assert_eq!(after.iter().find(|b| on_round(b)).unwrap().1.name, original_name);
 }
 
 #[test]
@@ -425,12 +430,74 @@ fn short_of_air_one_reads_that_first_and_still_takes_the_find() {
 
 #[test]
 fn a_boat_is_not_boarded_where_the_key_stood_for_a_car() {
-    for (line, boards) in [("F  STEAL THE HALDEN SUV", false), ("F  BOARD THE OTTER ROWING BOAT", true), ("E  STOP CALL", true)] {
+    for (line, boards) in [("F  STEAL THE HALDEN SUV", false), ("F  TAKE THE TIDE TABLE · E  NAME", true), ("E  STOP CALL", true)] {
         let (mut app, me) = app();
         let read = move |mut p: ResMut<Prompt>| p.was = Some([line.into(), String::new()]);
         app.add_systems(Update, read.after(Phase::Input).before(Phase::Think));
         press(&mut app, Action::EnterCar);
         run(&mut app, 2);
         assert_eq!(app.world().get::<Seated>(me).is_some(), boards, "{line}");
+    }
+}
+
+#[test]
+fn a_new_name_is_on_the_prompt_and_in_the_save() {
+    let (mut app, me) = app();
+    press(&mut app, Action::Interact);
+    assert_eq!(app.world().resource::<Pressed>().focus, Focus::Menu);
+    press(&mut app, Action::Left);
+    assert!(app.world().resource::<Menu>().title.contains("SIDE TABLE"));
+    for action in [Action::Up, Action::Up, Action::Accept] {
+        press(&mut app, action);
+    }
+    assert_eq!(app.world().resource::<Pressed>().focus, Focus::Game);
+    assert!(app.world().resource::<Prompt>().text.contains("TAKE THE SIDE TABLE"));
+    app.world_mut().write_message(Saving);
+    run(&mut app, 1);
+    assert_eq!(app.world().resource::<SaveParts>().0[KEY][0]["name"], "SIDE TABLE");
+    app.world_mut().write_message(Restored);
+    run(&mut app, 3);
+    press(&mut app, Action::EnterCar);
+    let boat = app.world().get::<Seated>(me).unwrap().car;
+    assert_eq!(app.world().get::<Craft>(boat).unwrap().name, "SIDE TABLE");
+}
+
+#[test]
+fn backing_out_keeps_the_name_and_losing_ownership_closes_the_menu() {
+    let (mut app, _) = app();
+    let (boat, original, _) = boats(&mut app).into_iter().find(|b| b.2.keeper == Keeper::Player).unwrap();
+    for action in [Action::Interact, Action::Left, Action::Back] {
+        press(&mut app, action);
+    }
+    assert_eq!(app.world().get::<Craft>(boat).unwrap().name, original.name);
+    press(&mut app, Action::Interact);
+    app.world_mut().get_mut::<Vehicle>(boat).unwrap().keeper = Keeper::Civilian;
+    run(&mut app, 1);
+    assert!(app.world().resource::<Menu>().owner.is_empty());
+    assert!(!app.world().resource::<Prompt>().text.contains("E  NAME"));
+    press(&mut app, Action::Interact);
+    assert_eq!(app.world().resource::<Pressed>().focus, Focus::Game);
+}
+
+#[test]
+fn a_missing_or_invalid_name_does_not_cost_an_owned_boat() {
+    let (mut app, _) = app();
+    app.world_mut().write_message(Saving);
+    run(&mut app, 1);
+    let mut previous = None;
+    for name in [None, Some(serde_json::json!(37)), Some(serde_json::json!("TOO LONG TO PRINT"))] {
+        let mut parts = app.world_mut().resource_mut::<SaveParts>();
+        let row = parts.0.get_mut(KEY).unwrap()[0].as_object_mut().unwrap();
+        row.remove("name");
+        if let Some(value) = name {
+            row.insert("name".into(), value);
+        }
+        app.world_mut().write_message(Restored);
+        run(&mut app, 2);
+        let mine: Vec<_> = boats(&mut app).into_iter().filter(|b| b.2.keeper == Keeper::Player).collect();
+        assert_eq!(mine.len(), 1);
+        let name = &mine[0].1.name;
+        assert!(names::valid(name));
+        assert_eq!(previous.get_or_insert_with(|| name.clone()), name);
     }
 }

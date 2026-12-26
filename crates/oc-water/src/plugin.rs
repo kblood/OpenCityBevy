@@ -20,6 +20,7 @@ use std::{collections::HashMap, path::PathBuf, sync::Arc};
 mod below;
 mod dive;
 mod draw;
+mod names;
 #[cfg(test)]
 mod tests;
 
@@ -27,8 +28,8 @@ mod tests;
 pub const OWNER: &str = "water";
 /// Cars use 20.
 const RANK: u8 = 22;
-/// The longest hints. They fit the smallest picture, which the name of the boat beside them would not.
-pub const RIDE_HINT: &str = "F  TAKE OVER · E  RIDE ALONG";
+/// The longest hints, for checking the smallest picture.
+pub const RIDE_HINT: &str = "F  TAKE THE WWWWWWWWWW · E  NAME";
 pub const SHEET_HINT: &str = "F  GET OFF · UP AND DOWN: SHEET";
 /// Before it is really short of air, a find (24, 25) or a shark (23) may be read first.
 const AIR_HINT: &str = "SPACE  COME UP FOR AIR";
@@ -53,6 +54,7 @@ impl Plugin for WaterPlugin {
         app.insert_resource(Yard::read(&self.assets.join("boats")))
             .init_resource::<Sea>()
             .init_resource::<Bay>()
+            .init_resource::<names::Editor>()
             .init_resource::<Footing>()
             .init_resource::<Gauges>()
             .init_resource::<Shine>()
@@ -67,7 +69,7 @@ impl Plugin for WaterPlugin {
             .configure_sets(Update, (Water::Moves.in_set(Phase::Move), Water::Drawn.in_set(Phase::Show)))
             .add_systems(
                 Update,
-                (set_sea, (keep_boats, crew, traffic, prompts, dive::hands).chain().run_if(resource_exists::<Town>))
+                (set_sea, (keep_boats, crew, traffic, names::edit, prompts, dive::hands).chain().run_if(resource_exists::<Town>))
                     .chain()
                     .in_set(Phase::Think),
             )
@@ -128,6 +130,8 @@ impl Yard {
 #[derive(Component, Clone, Debug)]
 pub struct Craft {
     pub boat: Boat,
+    /// Registry name, including any change by its owner.
+    pub name: String,
     pub kind: usize,
     /// The berth it still belongs to.
     home: Option<usize>,
@@ -146,7 +150,14 @@ impl Craft {
         let boat = Boat { at, shape: 1.0, sheet: 0.8, ..default() };
         let vehicle = Vehicle { model: m.id.clone(), paint, keeper: Keeper::Story, shape: boat.shape, ..default() };
         let body = Body { at, half: m.half(), ..default() };
-        Some((vehicle, body, Pedals::default(), OffRoad::Boat, Craft { boat, kind, home: None, course: None, down: 0.0, yours: false }))
+        let name = names::launch(model, flat(at), paint);
+        Some((
+            vehicle,
+            body,
+            Pedals::default(),
+            OffRoad::Boat,
+            Craft { boat, name, kind, home: None, course: None, down: 0.0, yours: false },
+        ))
     }
 }
 
@@ -190,9 +201,9 @@ fn set_sea(clock: Res<Clock>, weather: Res<Weather>, mut sea: ResMut<Sea>) {
 }
 
 impl Craft {
-    fn new(kind: usize, at: Vec2, yaw: f32, sea: &Sea) -> Craft {
+    fn new(kind: usize, at: Vec2, yaw: f32, sea: &Sea, name: String) -> Craft {
         let boat = Boat { tied: Some((at, yaw)), ..Boat::new(at, yaw, sea) };
-        Craft { boat, kind, home: None, course: None, down: 0.0, yours: false }
+        Craft { boat, name, kind, home: None, course: None, down: 0.0, yours: false }
     }
 
     /// Everything a boat entity has.
@@ -278,7 +289,7 @@ fn keep_boats(
             Whose::Somebodys => Keeper::Civilian,
             Whose::Police => Keeper::Police,
         };
-        let craft = Craft { home: Some(k), ..Craft::new(kind, at, berth.yaw, &sea) };
+        let craft = Craft { home: Some(k), ..Craft::new(kind, at, berth.yaw, &sea, names::regular(k)) };
         bay.berths[k] = Some(commands.spawn(craft.bundle(&yard, berth.paint, keeper, OWNER)).id());
     }
 
@@ -306,7 +317,7 @@ fn keep_boats(
             at: Vec3::new(at.x, 1.0, at.y),
             yaw,
         });
-        let craft = Craft { course: Some((r, next, who)), ..Craft::new(kind, at, yaw, &sea) };
+        let craft = Craft { course: Some((r, next, who)), ..Craft::new(kind, at, yaw, &sea, names::regular(BERTHS.len() + r)) };
         bay.routes[r] = Some(commands.spawn(craft.bundle(&yard, route.paint, Keeper::Civilian, OWNER)).id());
     }
 }
@@ -394,6 +405,7 @@ fn prompts(
     mut pressed: ResMut<Pressed>,
     yard: Res<Yard>,
     mut prompt: ResMut<Prompt>,
+    (mut editor, mut menu): (ResMut<names::Editor>, ResMut<Menu>),
     me: Me,
     acts: Query<&Act>,
     boats: Query<(Entity, &Craft, &Vehicle)>,
@@ -431,7 +443,7 @@ fn prompts(
         .min_by(|a, b| a.0.total_cmp(&b.0));
     if let Some((_, (car, craft, vehicle))) = near {
         let m = &yard.0[craft.kind].model;
-        let name = m.name.to_uppercase();
+        let name = &craft.name;
         let skipper = vehicle.seats[0].is_some();
         let refused = lawful.contains(car) && wanted.is_some_and(|w| w.stars > 0);
         let free = (1..m.seats.len()).find(|s| vehicle.seats[*s].is_none() && !refused);
@@ -439,13 +451,21 @@ fn prompts(
         let key = if own.is_some() { "E" } else { "F" };
         let verb = match vehicle.keeper {
             _ if skipper => "TAKE OVER THE",
-            Keeper::Player | Keeper::Nobody | Keeper::Story => "BOARD THE",
+            Keeper::Player | Keeper::Nobody | Keeper::Story => "TAKE THE",
             _ => "STEAL THE",
         };
-        let line = format!("{key}  {verb} {name}");
-        prompt.offer(RANK, line.as_str());
+        let rename = vehicle.keeper == Keeper::Player && own.is_none() && swimmer.is_none() && !skipper;
+        let ride = skipper && own.is_none() && vehicle.keeper != Keeper::Police && free.is_some();
+        let line = if rename || ride {
+            let the = if name.len() <= 10 { " THE" } else { "" };
+            let other = if rename { "NAME" } else { "RIDE" };
+            format!("F  TAKE{the} {name} · E  {other}")
+        } else {
+            format!("{key}  {verb} {name}")
+        };
+        prompt.offer(RANK + u8::from(ride), line.as_str());
         // F boards also where another line hides this one, but not where it stood for a car or an aircraft.
-        let ours = |f: &str| f == "TAKE OVER" || f == "TAKE THE BOAT" || f.ends_with(&name);
+        let ours = |f: &str| f == "TAKE THE BOAT" || line[3..].split(" · ").next() == Some(f);
         let boards = if own.is_some() {
             pressed.takes(Action::Interact, &prompt, &line)
         } else {
@@ -454,9 +474,10 @@ fn prompts(
         if boards {
             pressed.just.retain(|a| *a != Action::EnterCar);
             get_in.write(GetIn { who, car, seat: 0, force: true });
-        } else if let Some(seat) = free.filter(|_| skipper && own.is_none() && vehicle.keeper != Keeper::Police) {
-            prompt.offer(RANK + 1, RIDE_HINT);
-            if pressed.takes(Action::Interact, &prompt, RIDE_HINT) {
+        } else if (rename || ride) && pressed.takes(Action::Interact, &prompt, &line) {
+            if rename {
+                editor.open(car, name, &mut menu, &mut pressed);
+            } else if let Some(seat) = free {
                 get_in.write(GetIn { who, car, seat: seat as u8, force: false });
             }
         }
@@ -528,7 +549,7 @@ fn answer_make(mut asked: MessageReader<MakeCar>, (yard, sea): (Res<Yard>, Res<S
         if still(at).is_none() {
             warn!("no water for the {} at {at}", m.model);
         } else if let Ok(mut e) = commands.get_entity(m.entity) {
-            e.try_insert(Craft::new(kind, at, m.yaw, &sea).bundle(&yard, m.paint, m.keeper, m.owner));
+            e.try_insert(Craft::new(kind, at, m.yaw, &sea, names::launch(&m.model, at, m.paint)).bundle(&yard, m.paint, m.keeper, m.owner));
         }
     }
 }
@@ -1012,6 +1033,8 @@ fn damage(mut fired: MessageReader<Fired>, mut alarms: MessageReader<Alarm>, mut
 #[derive(Serialize, Deserialize)]
 struct Saved {
     model: String,
+    #[serde(default)]
+    name: serde_json::Value,
     paint: u32,
     at: Vec2,
     yaw: f32,
@@ -1025,8 +1048,16 @@ fn save(mut asked: MessageReader<Saving>, boats: Query<(&Craft, &Vehicle)>, mut 
         return;
     }
     let own = boats.iter().filter(|(c, v)| (c.yours || v.keeper == Keeper::Player) && !c.boat.sunk);
-    let list: Vec<Saved> =
-        own.map(|(c, v)| Saved { model: v.model.clone(), paint: v.paint, at: flat(c.boat.at), yaw: c.boat.yaw, shape: v.shape }).collect();
+    let list: Vec<Saved> = own
+        .map(|(c, v)| Saved {
+            model: v.model.clone(),
+            name: c.name.clone().into(),
+            paint: v.paint,
+            at: flat(c.boat.at),
+            yaw: c.boat.yaw,
+            shape: v.shape,
+        })
+        .collect();
     match serde_json::to_value(list) {
         Ok(v) => drop(parts.0.insert(KEY.into(), v)),
         Err(e) => error!("water: not saved: {e}"),
@@ -1059,7 +1090,8 @@ fn restore(
         if still(s.at).is_none() || !s.at.is_finite() || !s.yaw.is_finite() {
             continue;
         }
-        let mut craft = Craft::new(kind, s.at, s.yaw, &sea);
+        let name = s.name.as_str().filter(|n| names::valid(n)).map_or_else(|| names::launch(&s.model, s.at, s.paint), str::to_owned);
+        let mut craft = Craft::new(kind, s.at, s.yaw, &sea, name);
         craft.boat.shape = s.shape.clamp(0.4, 1.0);
         commands.spawn(craft.bundle(&yard, s.paint, Keeper::Player, OWNER));
     }
