@@ -122,7 +122,7 @@ In Middle and High; Low has neither. `scripts/play/look-surfaces.txt` takes the 
 - What a skin is made of is written in the alpha of its texels when it is loaded (`MADE_OF` and `made_of` in `src/look.rs`): paint, matt
   plastic and rubber, bare metal, chrome, glass. No texture and no binding came to it. `surfaced` in `retro.wesl` gives each its own mirror
   and its own light of the sun: small and sharp on chrome and glass, wide and weak on what is matt, wider the farther off, so that it does
-  not jump. The street in paint has some of the paint's colour, and glass keeps besides the light of the sun of the baked shadows, which
+  not jump. The street in paint has much of the paint's colour, and glass keeps besides the light of the sun of the baked shadows, which
   draws its streaks. Bumpers and rails are round and what is tall is flat, `round_off`. A damp street has the mean of the sky and a puddle
   its picture.
 - `lit_through` adds the sun from behind to leaves, palms, hedges and cloth (`CLOTH`, awnings and stalls), towards the eye that looks into it.
