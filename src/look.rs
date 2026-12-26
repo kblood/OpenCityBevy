@@ -955,14 +955,15 @@ const BRIGHT: [f32; 2] = [70.0 / 128.0, 126.0 / 128.0];
 fn foot_and_top(face: &[[f32; 8]; 3]) -> (f32, f32) {
     face.iter().fold((f32::MAX, f32::MIN), |(low, high), v| (low.min(v[1]), high.max(v[1])))
 }
-/// Bumpers and rails are round, though they are drawn flat: from its foot to its top such a face gets the whole height of the chrome on the
-/// skin, and the shader knows by that which way the metal looks there. What is tall, as a grille, stays flat.
+/// Bumpers and rails are round, though they are drawn flat: from its foot to its top such a face goes over a small part of the chrome on the
+/// skin, and the shader knows by that which way the metal looks there. It is small, or a thin strip far off would get its colour from a small
+/// copy of the skin, where chrome is mixed with what lies beside it. What is tall, as a grille, stays flat.
 pub fn round_off(vertices: &mut [[f32; 8]]) {
     for face in vertices.as_chunks_mut::<3>().0 {
         let (low, high) = foot_and_top(face);
         let bright = face.iter().all(|v| (v[6] - BRIGHT[0]).abs() < 1e-3 && (v[7] - BRIGHT[1]).abs() < 1e-3 && v[4].abs() < 0.5);
         if bright && (0.02..0.2).contains(&(high - low)) {
-            face.iter_mut().for_each(|v| v[7] = BRIGHT[1] + ((v[1] - low) / (high - low) - 0.5) * 3.8 / 128.0);
+            face.iter_mut().for_each(|v| v[7] = BRIGHT[1] + ((v[1] - low) / (high - low) - 0.5) * 0.38 / 128.0);
         }
     }
 }
@@ -1549,6 +1550,11 @@ mod tests {
         let four = [[0x96, 0x9a, 0x9e, 251], [0x1e, 0x1f, 0x23, 255], [0x96, 0x9a, 0x9e, 64], [10, 20, 30, 250]].concat();
         let made = made_of(four.clone());
         assert_eq!([made[3], made[7], made[11], made[15]], [CHROME + 4, MATT, 64, 250]);
+        // As `is_glass` in the shader has it, and what is a pane to Low.
+        let blue = |t: &[u8]| (f32::from(t[2]) - f32::from(t[0])) / 255.0;
+        let glass = |t: &[u8]| [0.066..0.145, 0.24..0.32].iter().any(|r| r.contains(&blue(t)));
+        let low = |t: &[u8]| (t[3] > 210 && blue(t) > 0.05, f32::from(t[3]) / 255.0 > 0.82 && glass(t));
+        assert!(RETRO.contains("return t.a > 0.82 && ((blue > 0.066 && blue < 0.145) || (blue > 0.24 && blue < 0.32));"));
         let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
         for file in ["vehicles/merrow_sedan.png", "vehicles/marlow_cabrio.png", "vehicles/police_saloon.png", "cars/skarv_gt.png"] {
             let (mut skin, mut size) = (read_skin(&assets.join(file)).unwrap(), N);
@@ -1561,6 +1567,7 @@ mod tests {
                 for (a, b) in skin.chunks_exact(4).zip(made.chunks_exact(4)) {
                     let kind = |a: u8| if skin_code(a) >= PAINTED { 255 } else { skin_code(a) };
                     assert!(a[..3] == b[..3] && kind(a[3]) == kind(b[3]), "{file} at {size}: {a:?} {b:?}");
+                    assert_eq!(low(a), low(b), "Low draws {file} at {size} as if nobody had said what it is made of: {a:?} {b:?}");
                 }
                 (skin, made, size) = (halve(&skin, size, true), halve(&made, size, true), size / 2);
             }
@@ -1569,11 +1576,10 @@ mod tests {
         let lorry = made_of(read_skin(&assets.join("vehicles/dray_box.png")).unwrap());
         let codes: Vec<u8> = lorry.chunks_exact(4).map(|t| skin_code(t[3])).collect();
         assert!(!codes.contains(&CHROME) && codes.iter().filter(|&&c| c == STEEL).count() > 1000);
-        // As `is_glass` in the shader has it.
-        let glass = |c: [u8; 3]| [0.066..0.145, 0.24..0.32].iter().any(|r| r.contains(&((f32::from(c[2]) - f32::from(c[0])) / 255.0)));
-        assert!(MADE_OF.iter().all(|(c, code)| !glass(rgb(*c)) && code % 8 == 0) && glass(rgb(0x2a3646)));
-        assert!(RETRO.contains("} else if (a > 210u && a < 248u) {\n            shine = f32((a - 208u) >> 3u);"));
-        // Low has only what stands behind the point of a number, as it always had, and none of the sun through leaves.
+        assert!(MADE_OF.iter().all(|(c, code)| !glass(&rgb(*c)) && code % 8 == 0) && glass(&rgb(0x2a3646)));
+        // Low does not ask what a thing is made of, has only what stands behind the point of a number, and none of the sun through leaves.
+        let asks: Vec<&str> = RETRO.lines().filter(|l| l.contains("a > 210u")).collect();
+        assert_eq!(asks, ["        } else if (rich > 0.5 && a > 210u && a < 248u) {"]);
         assert!(RETRO.contains("let gloss = fract(shine) * ") && RETRO.contains("if ((gloss > 0.0 || (rich > 0.5 && shine >= 1.0)) &&"));
         let (before, _) = RETRO.split_once("light += lit_through(").unwrap();
         assert!(before.trim_end().rsplit('\n').next().unwrap().trim().starts_with("if (rich > 0.5 && look.disc.w > 0.0 &&"));
@@ -1582,8 +1588,14 @@ mod tests {
     /// A bumper is round from its foot to its top and a tall grille is flat, and neither leaves the chrome on the skin.
     #[test]
     fn thin_chrome_is_round_and_tall_chrome_is_not() {
-        let bow = |v: f32| ((v * 128.0 - 126.0) * 0.7987).sin();
-        assert!(RETRO.contains("let bow = sin((in.uv.y * 128.0 - 126.0) * 0.7987);"));
+        let bow = |v: f32| {
+            let high = v * 128.0 - 126.0;
+            (high * if high.abs() < 1.0 { 7.987 } else { 0.7987 }).sin()
+        };
+        assert!(
+            RETRO
+                .contains("let high = in.uv.y * 128.0 - 126.0;\n            let bow = sin(high * select(0.7987, 7.987, abs(high) < 1.0));")
+        );
         let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/vehicles");
         let skin = read_skin(&assets.join("merrow_sedan.png")).unwrap();
         let model = crate::car::Model::read(&assets.join("merrow_sedan.json")).unwrap();
@@ -1595,6 +1607,9 @@ mod tests {
             }));
             let (low, high) = foot_and_top(t);
             let bows: Vec<f32> = t.iter().map(|v| bow(v[7]) * if v[1] - low > high - v[1] { 1.0 } else { -1.0 }).collect();
+            // From the third small copy on the chrome is mixed with what lies beside it. One is read where a dot covers six texels: here more
+            // than ten times the whole strip.
+            assert!(t.iter().all(|v| (v[7] - BRIGHT[1]).abs() * 128.0 < 0.2), "{t:?}");
             if t[0][4].abs() < 0.5 && high - low < 0.2 {
                 thin += 1;
                 assert!(bows.iter().all(|&b| b > 0.95), "{t:?}");
