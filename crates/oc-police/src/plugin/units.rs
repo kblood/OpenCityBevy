@@ -241,7 +241,7 @@ pub fn dispatch(
     // And another car comes for somebody in handcuffs who has none to sit in.
     for i in 0..p.cases.len() {
         let (who, at) = (p.cases[i].who, flat(p.cases[i].at));
-        let wanted = |c: &&super::course::Course| (c.stage == Stage::Waits || c.on_foot()) && now >= c.fetch_at;
+        let wanted = |c: &&super::course::Course| c.stage == Stage::Waits && now >= c.fetch_at;
         let Some(c) = p.cases[i].course.as_ref().filter(wanted) else { continue };
         // To those who walk to the station only one that is free after all.
         let on_foot = c.on_foot();

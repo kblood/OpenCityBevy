@@ -973,7 +973,7 @@ fn led_on(p: &Police, g: &Ground, c: &mut Course, at: Vec2) -> Option<Next> {
     let free = |over: &Crossing, way: &Route, waited: f32| {
         let walk = over.light.and_then(|l| Some(g.signs.0.get(p.walks.junctions.get(l.junction)?)?[l.axis]));
         let cars = p.cars.iter().map(|v| Comes { at: v.plan.at, velocity: v.velocity, half: v.plan.half.y });
-        may_cross(way.place(over.from), way.place(over.to), walk, cars, LEADS, waited)
+        may_cross(way.place(over.from), way.place(over.to), walk.map(|_| true), cars, LEADS, waited)
     };
     let next = c.route.as_mut()?.next(at, g.dt, free);
     match next {
