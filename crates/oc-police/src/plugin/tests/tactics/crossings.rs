@@ -84,6 +84,8 @@ fn nobody_is_called_back_to_a_car_that_somebody_drives_out_of_the_way() {
 fn a_car_in_a_garden_is_not_out_of_the_way_yet() {
     let mut g = Game::hunt(1);
     let car = g.car_of_the_hunt(Vec2::new(0.0, -98.0), PI / 2.0);
+    // The car is only there after a step.
+    g.run(0.1);
     let is_out = |g: &mut Game, z: f32| {
         let look = move |police: Res<Police>, mut units: Query<(&Body, &mut Unit)>| {
             let (body, mut unit) = units.get_mut(car).unwrap();
