@@ -1326,8 +1326,9 @@ fn who_is_adrift_waves_comes_over_rides_along_and_is_ashore_once_nobody_looks() 
 
     game.put(boat, 690.0, 0.0);
     assert!(game.until(2.0, |g| g.res::<Goal>().text == "Talk."));
-    game.wait(2.0);
+    game.wait(3.0);
     assert!(sits(&game), "as long as the player is aboard");
+    assert!(game.res::<Log>().ended.is_empty(), "the talk is ashore, not on the water");
     game.send(GetOut { who: hero, dive: false });
     game.wait(0.1);
     game.put(hero, 60.0, 11.0);

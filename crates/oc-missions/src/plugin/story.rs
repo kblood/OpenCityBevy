@@ -559,9 +559,16 @@ fn look(story: &Story, desk: &Desk, st: &Stage, hero: &Hero) -> Sight {
             if hero.car.is_some() && st.seat(e.entity).map(|s| s.car) == hero.car {
                 s.aboard.insert(e.id.clone());
             }
+            // The talk with somebody who was fetched from the water is ashore, not on the way there.
+            let ashore = match &story.run.now().what {
+                What::Talk { with, .. } if with.contains(&e.id) => {
+                    story.run.mission.people.get(&e.id).and_then(|p| p.lands.as_ref()).and_then(|p| p.at(&desk.map))
+                }
+                _ => None,
+            };
             s.people.insert(
                 e.id.clone(),
-                Seen { at: pose.at, height: st.height(e.entity), yaw: pose.yaw, clear, dead, hurt, fleeing: e.fleeing },
+                Seen { at: ashore.unwrap_or(pose.at), height: st.height(e.entity), yaw: pose.yaw, clear, dead, hurt, fleeing: e.fleeing },
             );
         }
     }
