@@ -163,10 +163,10 @@ change the setting.
 Where the processor is the limit, or nobody can tell because there are no GPU timestamps, a plainer picture may help or not: Low
 has fewer people and cars. So after fifteen seconds of frames that are too slow, Low is tried at once. Fifteen seconds before it
 are compared with fifteen of the trial, second by second and by their medians. The trial begins with 25 seconds that do not
-count, because people and cars leave only where nobody sees them. Low is kept if frames got at least 10% shorter or are inside
+count, because people and cars leave only where nobody sees them. Low is kept if frames got at least 12% shorter or are inside
 the budget now. Otherwise the old quality comes back, and Low is tried again only when frames take 1.4 times as long as before
-that trial. After Low was kept, two minutes of headroom open the way back up, once in a session: a fast computer had a load that
-passed. A quality that is only tried is not kept for the next session.
+that trial. After Low was kept, two minutes with less than 70% of the budget in use open the way back up, once in a session: a
+fast computer had a load that passed. A quality that is only tried is not kept for the next session.
 
 Loading, menus, films and an unfocused window pause measurement. In a mission, job or active goal the game may lower quality to
 keep the controls responsive. It starts counting headroom for an increase after the objective ends. A manual quality selection
@@ -188,10 +188,13 @@ Intel HD 620 with a processor of 2 cores and 4 threads, the same street, millise
 | the card | 15.0 | 13.7 | 10.2 |
 
 The card is the limit here, and a step down helps. The processor gains only from the smaller number of people and cars, and
-nearly all of that at Low, so Middle is not worth a trial. The same street twice differs by up to 6%. `quality-choice` makes the
-processor the limit with 17 ms more work in every frame, which no quality takes away: Low then takes 22.4 ms instead of 23.7 and
-has to be taken back. In `quality-slower` the added work is three times the game's own, so it shrinks with the people and cars,
-and Low has to be kept.
+nearly all of that at Low, so Middle is not worth a trial. The same street twice differs by up to 6%.
+
+In `quality-slower` every frame has three times the game's own work on top, which shrinks with the people and cars. Frames took
+23.4 and 23.0 ms at High and 19.5 and 19.7 ms in the trial, so Low has to be kept. `quality-fading` shows how the gain comes:
+22.5 ms at High, then 18.9, 19.0, 18.9, 17.7, 17.4 and 17.5 ms in the six times ten seconds after the step (medians).
+`quality-choice` adds a load that no quality takes away, and Low has to be taken back. With 17 ms of it Low brought 6 to 9%,
+which the noise can carry over a limit of 10%, as it did in one of three plays; so the limit is 12%, and the play adds 30 ms.
 
 ### Measuring overhead
 

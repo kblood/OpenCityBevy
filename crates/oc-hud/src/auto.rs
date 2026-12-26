@@ -16,12 +16,15 @@ const EMPTIES: f32 = 25_000.0;
 const DOWN: u8 = 5;
 const FIRST_UP: u8 = 12;
 const UP: u8 = 40;
-/// So long it has to be quiet before the one way back up from a Low that had been tried and kept.
+/// So long the load has to be below this before the one way back up from a Low that had been tried and kept. Above it a step up
+/// cannot succeed; between the two it is a try, and the rule for the card takes it back if it has to.
 const LATE_UP: u8 = 120;
+const CALM: f32 = 0.7;
 /// So many windows before a trial are compared with as many after it, by their medians.
 const LONG: usize = 15;
-/// A trial of Low is kept if frames get shorter by this part. The same street twice differs by 6 % on a slow computer.
-const GAIN: f32 = 0.10;
+/// A trial of Low is kept if frames get shorter by this part. The same street twice differs by up to 6 % on a slow computer. Low brings
+/// 14 to 20 % where all of the load shrinks with the people and cars, and 6 to 9 % where most of it does not.
+const GAIN: f32 = 0.12;
 /// A step down for the card is taken back if it brings less than this and the processor is the limit then.
 const WORTH: f32 = 0.05;
 /// In parts of the budget: frames that long are fine; these are too slow; and these also if nobody can tell what the card does (a
@@ -106,6 +109,7 @@ pub struct Auto {
     card: Stretch,
     slow: Stretch,
     roomy: u8,
+    calm: u8,
     settle: f32,
     ceiling: usize,
     first: bool,
@@ -124,6 +128,7 @@ impl Default for Auto {
             card: Stretch::default(),
             slow: Stretch::default(),
             roomy: 0,
+            calm: 0,
             settle: SETTLE,
             ceiling: QUALITIES.len() - 1,
             first: true,
@@ -139,7 +144,7 @@ impl Auto {
     /// Discard evidence across a period in which changes are disallowed.
     pub fn suspend(&mut self) {
         self.window = Window::default();
-        (self.card, self.slow, self.roomy) = (Stretch::default(), Stretch::default(), 0);
+        (self.card, self.slow, self.roomy, self.calm) = (Stretch::default(), Stretch::default(), 0, 0);
         if let Some(trial) = &mut self.trial {
             trial.since = Stretch::default();
         }
@@ -158,7 +163,7 @@ impl Auto {
             return (self, None);
         }
         if !may_raise {
-            self.roomy = 0;
+            (self.roomy, self.calm) = (0, 0);
         }
         let elapsed = sample.elapsed.min(100.0);
         if self.settle > 0.0 {
@@ -195,7 +200,9 @@ impl Auto {
                 *stretch = Stretch::default();
             }
         }
-        self.roomy = if may_raise && load <= 0.58 && window.uncertain <= window.frames / 10 { self.roomy.saturating_add(1) } else { 0 };
+        let is_steady = may_raise && window.uncertain <= window.frames / 10;
+        self.roomy = if is_steady && load <= 0.58 { self.roomy.saturating_add(1) } else { 0 };
+        self.calm = if is_steady && load <= CALM { self.calm.saturating_add(1) } else { 0 };
 
         if self.card.windows >= usize::from(DOWN) && level > 0 {
             let before = self.card.median();
@@ -234,7 +241,7 @@ impl Auto {
         if self.roomy >= up && level < self.ceiling {
             return self.step(level + 1, None);
         }
-        if self.roomy >= LATE_UP
+        if self.calm >= LATE_UP
             && let Some(ceiling) = self.back.take_if(|ceiling| level < *ceiling)
         {
             (self.ceiling, self.been_back) = (ceiling, true);
@@ -244,7 +251,7 @@ impl Auto {
     }
 
     fn step(mut self, next: usize, trial: Option<Trial>) -> (Self, Option<usize>) {
-        (self.card, self.slow, self.roomy) = (Stretch::default(), Stretch::default(), 0);
+        (self.card, self.slow, self.roomy, self.calm) = (Stretch::default(), Stretch::default(), 0, 0);
         (self.settle, self.first, self.trial) = (SETTLE, false, trial);
         (self, Some(next))
     }
@@ -407,6 +414,19 @@ mod tests {
     }
 
     #[test]
+    fn a_slow_card_gets_its_middle_back_after_a_load_that_passed() {
+        // An Intel HD 620: at Low its card is busy for 60 % of the budget, which is not enough room for an ordinary step up.
+        let load = |until: usize, middle: f32| {
+            move |n: usize, tier: usize| {
+                let gpu = [10.0, middle, 16.5][tier];
+                if n < until { work([20.0, 24.0, 24.0][tier], [19.0, 23.0, 23.0][tier], gpu) } else { work(gpu + 1.0, 8.0, gpu) }
+            }
+        };
+        assert_eq!(tiers(&run(Auto::default(), 1, SMOOTH, (60_000, true), load(3000, 14.5)).2), [0, 1]);
+        assert_eq!(tiers(&run(Auto::default(), 1, SMOOTH, (90_000, true), load(3000, 15.5)).2), [0, 1, 0], "too much for it, once");
+    }
+
+    #[test]
     fn a_step_for_the_card_is_taken_back_only_where_the_processor_is_the_limit() {
         // The card is a little slower than the processor at High, and then a frame lasts as long as the processor's work.
         let near = |_, tier| if tier == 2 { work(21.0, 20.0, 20.5) } else { work(20.5, 20.0, 12.0) };
@@ -433,7 +453,7 @@ mod tests {
                 work(cpu.max(gpu).max(SMOOTH) + 0.5, cpu, gpu)
             };
             let (_, _, steps) = run(Auto::default(), 1, SMOOTH, (100_000, true), sample);
-            assert!(steps.len() <= 6, "seed {seed}: {} steps in half an hour", steps.len());
+            assert!(steps.len() <= 7, "seed {seed}: {} steps in half an hour", steps.len());
         }
     }
 
