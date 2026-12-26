@@ -614,7 +614,7 @@ mod tests {
             work(cpu.max(gpu) + 0.5, cpu, gpu)
         };
         let (state, _, steps) = free(Auto::default(), HIGH, 60_000, sample);
-        assert_eq!((steps.as_str(), state.ceiling, state.back), ("2t 1t", 1, Some(0)));
+        assert_eq!((steps.as_str(), state.ceiling, state.back.map(|b| b.0)), ("2t 1t", 1, Some(0)));
     }
 
     #[test]
