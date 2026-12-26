@@ -30,6 +30,9 @@ use bevy::{
 use oc_contract::*;
 use std::{collections::BTreeSet, sync::Arc};
 
+mod parts;
+pub use parts::HudPartsPlugin;
+
 /// Add it after Bevy's own plugins (it makes an image) and after core has registered the contract's messages.
 pub struct HudPlugin;
 
@@ -1188,6 +1191,7 @@ fn show(
     mut marker: ResMut<Marker>,
     mut page: ResMut<PageNow>,
     mut notes: Option<ResMut<HudNotes>>,
+    parts: Option<ResMut<parts::Parts>>,
 ) {
     let hud = &mut *hud;
     marker.set_if_neq(Marker(hud.gps.marker));
@@ -1295,8 +1299,13 @@ fn show(
         notes.orders.append(orders);
         return;
     }
-    if let Some((from, to)) = c.dirty.take()
-        && let Some(mut image) = images.get_mut(&picture.image)
+    let Some((from, to)) = c.dirty.take() else { return };
+    if let Some(mut parts) = parts {
+        // Bevy is told nothing of it, or it would send the whole.
+        if let Some(data) = images.get_mut_untracked(&picture.image).and_then(|i| i.data.as_mut()) {
+            parts.note(picture.image.id(), data, &c.dots, c.width, from..to);
+        }
+    } else if let Some(mut image) = images.get_mut(&picture.image)
         && let Some(data) = &mut image.data
     {
         let row = c.width * 4;
