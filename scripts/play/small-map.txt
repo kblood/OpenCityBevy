@@ -38,12 +38,12 @@ place 153 60 0
 wait 2
 steal parked
 small-map always
-small-map always
 park 200 -301.7 90
-wait 1
+stars 2
+wait 4
 hold w 3
 grip w+d
-wait 0.5
+wait 1.1
 shot bend-always-1
 shot bend-always-2
 shot bend-always-3
@@ -53,10 +53,11 @@ shot bend-always-6
 grip off
 small-map seldom
 park 200 -301.7 90
-wait 1
+stars 2
+wait 4
 hold w 3
 grip w+d
-wait 0.5
+wait 1.1
 shot bend-seldom-1
 shot bend-seldom-2
 shot bend-seldom-3
