@@ -294,6 +294,25 @@ fn trial_costs() {
             all[375],
             order::memory()
         );
+        if to == "4096" {
+            // In the order they were made: which resources come after the start, and where the first people and cars are.
+            let world = app.world();
+            let resource = world.components().component_id::<bevy::ecs::resource::IsResource>().unwrap();
+            let (body, mut told) = (world.components().component_id::<Body>().unwrap(), false);
+            for a in world.archetypes().iter().filter(|a| a.id().index() >= order::FILLED) {
+                if a.contains(resource) {
+                    let names: Vec<String> = a
+                        .iter_components()
+                        .filter(|c| *c != resource)
+                        .map(|c| world.components().get_name(c).map_or("?".into(), |n| n.to_string()))
+                        .collect();
+                    println!("COST late {}: {}", a.id().index(), names.join(" + "));
+                } else if a.contains(body) && !told {
+                    told = true;
+                    println!("COST first body {}", a.id().index());
+                }
+            }
+        }
         return;
     }
     let mut told = String::new();
