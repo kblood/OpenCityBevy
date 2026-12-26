@@ -16,8 +16,11 @@ fell
 wait 2
 regard 0.6
 shot drops-lies
-# Money and rounds would be gone after this.
-wait 36
+# Away for longer than money lies, and back.
+place 150 84 90
+wait 40
+place 126 84 -90
+wait 1
 regard 0.6
 shot drops-still-lies
 walk 121.4 83.6 10
