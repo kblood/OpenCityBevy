@@ -154,9 +154,13 @@ where the renderer provides timestamps. Time waiting for the frame cap or vertic
 16.7 ms at 60 FPS and 33.3 ms with the 30 FPS cap. On systems without GPU timestamps the game measures CPU work and looks for
 steady frame delivery before increasing quality.
 
-Five seconds of consistently heavy work lower quality one step. The first increase requires twelve seconds of headroom, and
-later increases require forty. The game waits eight seconds at startup and after a change. If it lowers a level, it stays below
-that level until the next session or until Automatic is selected again. A single hitch does not change the setting.
+Five seconds in which the graphics card needs nearly the whole budget, and at least as long as the processor, lower quality one
+step. Where the processor is the limit the quality stays: a plainer picture would cost looks and bring nothing. If a step down
+turns out not to have made frames at least 5% shorter, they are still over the budget and the processor now takes longer than
+the card, the step is taken back. That happens once in a session, so the picture does not swing. The first increase requires
+twelve seconds of headroom, and later increases require forty. The game waits eight seconds at startup and after a change. If it
+lowers a level, it stays below that level until the next session or until Automatic is selected again. A single hitch does not
+change the setting.
 
 Loading, menus, films and an unfocused window pause measurement. In a mission, job or active goal the game may lower quality to
 keep the controls responsive. It starts counting headroom for an increase after the objective ends. A manual quality selection

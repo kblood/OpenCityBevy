@@ -381,10 +381,17 @@ mod tests {
 
     #[test]
     fn measuring_for_a_fixed_quality_run_never_applies_a_step() {
-        let run = |finds, automatic| {
+        use bevy::diagnostic::{Diagnostic, DiagnosticMeasurement, DiagnosticPath};
+
+        let run = |finds, automatic, card: f64| {
+            let mut store = DiagnosticsStore::default();
+            let mut row = Diagnostic::new(DiagnosticPath::new("render/opaque/elapsed_gpu"));
+            row.add_measurement(DiagnosticMeasurement { time: Instant::now(), value: card });
+            store.add(row);
             let mut app = App::new();
             app.init_resource::<Auto>()
                 .insert_resource(finds)
+                .insert_resource(store)
                 .insert_resource(Clock { dt: 1.0 / 30.0, ..default() })
                 .insert_resource(Settings { quality: 2, auto: automatic, ..default() })
                 .add_systems(Last, find_quality);
@@ -398,11 +405,12 @@ mod tests {
             }
             app.world().resource::<Settings>().quality
         };
-        assert_eq!(run(Finds::Player, true), 1, "Automatic applies the downgrade");
-        assert_eq!(run(Finds::Player, false), 2, "manual quality stays fixed");
-        assert_eq!([run(Finds::Script, true), run(Finds::Script, false)], [1, 2], "a script without a window can try it");
-        assert_eq!(run(Finds::Nothing, true), 2, "measurement leaves Automatic at the starting tier");
-        assert_eq!(run(Finds::Nothing, false), 2, "measurement leaves a script's manual choice alone");
+        assert_eq!(run(Finds::Player, true, 32.0), 1, "Automatic applies the downgrade");
+        assert_eq!(run(Finds::Player, true, 5.0), 2, "a plainer picture is no help to a slow processor");
+        assert_eq!(run(Finds::Player, false, 32.0), 2, "manual quality stays fixed");
+        assert_eq!([run(Finds::Script, true, 32.0), run(Finds::Script, false, 32.0)], [1, 2], "a script without a window can try it");
+        assert_eq!(run(Finds::Nothing, true, 32.0), 2, "measurement leaves Automatic at the starting tier");
+        assert_eq!(run(Finds::Nothing, false, 32.0), 2, "measurement leaves a script's manual choice alone");
     }
 
     #[test]
