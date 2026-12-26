@@ -437,10 +437,12 @@ impl Unit {
     fn parked(&self) -> bool {
         self.speed.abs() < 0.6 && self.park.is_some_and(|q| self.go.s > q.s - 2.5)
     }
-    /// It has come for somebody in handcuffs at `who`, and stands near enough and in nobody's way: never in a junction or in a queue.
-    fn collects(&self, p: &Police, car: &Plan, who: Vec2) -> bool {
+    /// It has come for somebody in handcuffs at `who`, and stands near enough and in nobody's way: never in a junction, in a queue or
+    /// where it shuts the street.
+    fn collects(&self, p: &Police, me: Entity, car: &Plan, who: Vec2) -> bool {
         let rests = self.parked() || self.go.path.length() > 0.0 && (self.go.left() < units::STAND_OFF + 3.0 || self.go.tried());
-        self.speed.abs() < 0.6 && rests && self.stand.leaves.is_none() && car.at.distance(who) < COLLECTS && !p.roads.junction(car)
+        let near = self.speed.abs() < 0.6 && rests && self.stand.leaves.is_none() && car.at.distance(who) < COLLECTS;
+        near && !p.roads.junction(car) && !junction::shuts(p, me, self.duty, car)
     }
 }
 
