@@ -967,6 +967,7 @@ fn tell(
     mut game: ResMut<Game>,
     walkers: Query<&Body>,
     mut crash: MessageWriter<Crash>,
+    mut sites: Option<ResMut<oc_vehicles::plugin::CrashSites>>,
     mut struck: MessageWriter<Struck>,
     mut hurt: MessageWriter<Hurt>,
 ) {
@@ -978,6 +979,9 @@ fn tell(
         }
     }
     let speed = |e: Entity| walkers.get(e).map_or(0.0, |b| b.velocity.length_squared());
+    if let Some(sites) = &mut sites {
+        sites.0.clear();
+    }
     for h in &sim.hits {
         // The faster one is the one that crashed.
         let (car, other) = match h.other {
@@ -988,7 +992,11 @@ fn tell(
         if mine && h.speed > 2.0 {
             game.hits += 1;
         }
-        crash.write(Crash { car, other, speed: h.speed, at: h.at });
+        let id = crash.write(Crash { car, other, speed: h.speed, at: h.at });
+        if let Some(sites) = &mut sites {
+            let [a, b] = h.local;
+            sites.0.insert(id, if car == h.car { [a, b] } else { [b, a] });
+        }
     }
     for s in &sim.strikes {
         struck.write(Struck { who: s.who, car: s.car, speed: s.speed, at: s.at });

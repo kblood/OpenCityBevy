@@ -58,17 +58,24 @@ fn tell(news: &[News], body: &Body, out: &mut Out) {
     }
 }
 
-/// Where a contact point lies on the body, and the direction into it.
-fn face(facts: &Facts, p: Vec3) -> (Vec3, Vec3) {
-    let half = facts.half();
-    let (x, z) = (p.x, p.z - facts.middle());
-    let way = if x.abs() / half.x > z.abs() / half.z { Vec3::new(-x.signum(), 0.0, 0.0) } else { Vec3::new(0.0, 0.0, -z.signum()) };
-    let y = p.y.clamp(facts.belly + 0.15, facts.belt.max(facts.belly + 0.2));
-    (Vec3::new(x.clamp(-half.x, half.x), y, z.clamp(-half.z, half.z) + facts.middle()), way)
+/// Contacts from outside the driving simulation, including street furniture, use the middle of
+/// the footprint. Undo any body scale before moving to the model's (often off-centre) origin.
+pub(super) fn on_model(facts: &Facts, body: &Body, world: Vec3) -> Vec3 {
+    let mut p = inside(body, world);
+    if body.half.cmpgt(Vec3::ZERO).all() {
+        p *= facts.half() / body.half;
+    }
+    p + Vec3::Z * facts.middle()
 }
 
-pub(super) fn crashes(mut crashes: MessageReader<Crash>, mut cars: Cars, players: Query<(), With<Player>>, mut out: Out) {
-    for crash in crashes.read() {
+pub(super) fn crashes(
+    mut crashes: MessageReader<Crash>,
+    sites: Res<CrashSites>,
+    mut cars: Cars,
+    players: Query<(), With<Player>>,
+    mut out: Out,
+) {
+    for (crash, message) in crashes.read_with_id() {
         let look = |cars: &Cars, id: Entity| cars.get(id).ok().map(|(_, _, v, _, _)| (facts::of(&v.model), v.seats[0]));
         let Some((own, own_driver)) = look(&cars, crash.car) else { continue };
         let other = crash.other.and_then(|id| look(&cars, id).map(|o| (id, o)));
@@ -76,7 +83,8 @@ pub(super) fn crashes(mut crashes: MessageReader<Crash>, mut cars: Cars, players
         let share = |me: &Facts, it: Option<&Facts>| it.map_or(1.0, |it| it.mass / (it.mass + me.mass));
         let mut one = |id: Entity, facts: &Facts, share: f32, from: Option<Entity>| {
             let Ok((_, body, _, mut damage, mut track)) = cars.get_mut(id) else { return };
-            let (at, way) = face(facts, inside(body, crash.at));
+            let p = sites.0.get(&message).map_or_else(|| on_model(facts, body, crash.at), |pair| pair[usize::from(id != crash.car)]);
+            let (at, way) = crate::dent::face(facts, p);
             // A wall takes all of the speed, an equal car half of it.
             let news = damage.crash(facts, at, way, crash.speed * share);
             if let Some(by) = from {

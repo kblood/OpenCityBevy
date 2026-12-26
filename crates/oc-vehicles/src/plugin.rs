@@ -22,9 +22,14 @@ const PEOPLE: &str = "people";
 
 pub struct VehiclesPlugin;
 
+/// Core records the point on each model at impact, in Crash order. Crash.at stays in the world for sound, witnesses and replay.
+#[derive(Resource, Default)]
+pub struct CrashSites(pub std::collections::HashMap<MessageId<Crash>, [Vec3; 2]>);
+
 impl Plugin for VehiclesPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<ChangeSolids>()
+        app.init_resource::<CrashSites>()
+            .add_message::<ChangeSolids>()
             .add_message::<AddBreakable>()
             .add_message::<Shove>()
             .add_message::<HitCar>()

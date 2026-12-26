@@ -736,10 +736,10 @@ impl Facts {
     pub fn middle(&self) -> f32 {
         (self.z[0] + self.z[1]) / 2.0
     }
-    /// The body in the ground plane for `oc_city::collide::rects`.
+    /// The body in the ground plane for `oc_city::collide::rects`. `at` is already the footprint centre (Body.at).
     pub fn plan(&self, at: Vec3, yaw: f32) -> oc_city::collide::Plan {
         let ahead = crate::forward(yaw);
-        (Vec2::new(at.x, at.z) + ahead * self.middle(), crate::left(yaw), ahead, Vec2::new(self.size.x, self.size.z) / 2.0)
+        (Vec2::new(at.x, at.z), crate::left(yaw), ahead, Vec2::new(self.size.x, self.size.z) / 2.0)
     }
     /// Has a siren and beacons: police, ambulance, fire engine and tow truck.
     pub fn siren(&self) -> bool {

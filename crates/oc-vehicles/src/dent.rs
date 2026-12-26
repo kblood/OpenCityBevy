@@ -4,6 +4,7 @@
 //! where it is, so triangles that share an edge stay joined. Large triangles near a hit are first cut smaller, edge by edge at
 //! the middle, for the same reason.
 
+use crate::facts::Facts;
 use glam::Vec3;
 
 /// As in `Model::vertices`: place, normal, skin place.
@@ -18,6 +19,21 @@ const SHARE: f32 = 0.36;
 const LONGEST_EDGE: f32 = 0.42;
 /// More hits than this merge into the nearest.
 pub const MOST: usize = 24;
+
+/// Project a contact in mesh coordinates to the struck face. The narrow collision box stops inside
+/// the mirrors, and the centre of a swept post can be beyond the bumper. +x is left and +z is forward.
+pub fn face(facts: &Facts, p: Vec3) -> (Vec3, Vec3) {
+    let half = facts.half();
+    let z = p.z - facts.middle();
+    let y = p.y.clamp(facts.belly + 0.15, facts.belt.max(facts.belly + 0.2));
+    if p.x.abs() / half.x > z.abs() / half.z {
+        let x = p.x.signum();
+        (Vec3::new(x * half.x, y, p.z.clamp(facts.z[0], facts.z[1])), -x * Vec3::X)
+    } else {
+        let end = facts.z[usize::from(z >= 0.0)];
+        (Vec3::new(p.x.clamp(-half.x, half.x), y, end), -z.signum() * Vec3::Z)
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Dent {
@@ -142,6 +158,31 @@ fn finer(vertices: &[Vertex], dents: &[Dent]) -> Vec<Vertex> {
 mod tests {
     use super::*;
     use std::collections::HashMap;
+
+    #[test]
+    fn on_the_real_hatch_only_skin_on_the_struck_half_moves() {
+        let file = include_bytes!("../../../assets/cars/mote_hatch.json");
+        let mut model: serde_json::Value = serde_json::from_slice(file).unwrap();
+        let mesh: Vec<Vertex> = serde_json::from_value(model["vertices"].take()).unwrap();
+        let f = crate::facts::of("mote_hatch");
+        let centre = Vec3::new(0.0, 0.6, f.middle());
+        for side in [Vec3::Z, Vec3::NEG_Z, Vec3::X, Vec3::NEG_X] {
+            let (at, way) = face(f, centre + side * f.half());
+            let hits = [Dent::from_hit(at, way, 9.0).unwrap()];
+            let before = finer(&mesh, &hits);
+            let after = dent(&mesh, &hits, f.size);
+            let mut deepest = 0.0_f32;
+            let point = |v: Vertex| Vec3::new(v[0], v[1], v[2]);
+            for (p, q) in before.into_iter().zip(after) {
+                let (p, q) = (point(p), point(q));
+                if (p - centre).dot(side) < 0.0 {
+                    assert_eq!(p, q, "{side:?} also crushed the opposite face");
+                }
+                deepest = deepest.max((p - q).dot(side));
+            }
+            assert!(deepest > 0.1, "{side:?}: {deepest}");
+        }
+    }
 
     /// A closed box, 2 × 1.4 × 4 m, on the ground.
     fn body() -> Vec<Vertex> {

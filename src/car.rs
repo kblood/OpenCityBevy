@@ -187,7 +187,7 @@ pub struct Car {
     pub slip: f32,
     /// Speed lost in the hardest hit of the last update.
     pub impact: f32,
-    /// Where the last hit on the city was, in the ground plane.
+    /// Where the hardest hit on the city was, in the ground plane.
     pub touched: Vec2,
     /// Tyre grip, 1 on a dry road.
     pub grip: f32,
@@ -599,7 +599,9 @@ impl Car {
             let Some(contact) = world.rect_contact(centre, forward, half, low, high) else { break };
             self.position.x += contact.normal.x * (contact.depth + 1e-3);
             self.position.z += contact.normal.y * (contact.depth + 1e-3);
-            if self.resolve(model, contact, None, Vec2::ZERO) > 0.0 {
+            // A lighter rebound against another wall must not move the first blow to the other bumper.
+            let previous = self.impact;
+            if self.resolve(model, contact, None, Vec2::ZERO) > previous {
                 self.touched = contact.point;
             }
         }
@@ -651,6 +653,9 @@ impl Car {
 
 #[cfg(test)]
 mod bodies;
+
+#[cfg(test)]
+mod impacts;
 
 #[cfg(test)]
 mod tests {
