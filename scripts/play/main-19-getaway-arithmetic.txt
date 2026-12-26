@@ -51,7 +51,7 @@ run -602 -352 30
 run -583 -345 25
 # A patrol often stands a little up this road: beside the car until no officer is near, for one who sees it taken calls at once.
 run -582.8 -323 20
-clear 62 50
+clear 62 120
 board skarv_gt 45
 reach 5 bring the skarv
 # On the way the car stands: to turn round here ends in the queue before the lights, right beside the Car Barn.
@@ -87,6 +87,8 @@ tap u
 drive 390 507.4 32 through 40
 drive 599 430 32 through 50
 drive 599 106 32 through 60
+# The last step arrives at full speed: stop, or the car rolls on up the road and into a lamp post while Remy and Pax talk.
+hold space 4
 reach 5 catch your breath
 shot m19-quay
 won 60
