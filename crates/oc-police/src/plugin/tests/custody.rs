@@ -1087,3 +1087,31 @@ fn a_crew_in_the_wrong_lane_does_not_wait_there_for_the_queue_in_its_own() {
     });
     assert!(back, "it stands at {}, heading {}", last.0, last.1);
 }
+
+/// It backed off six metres, the other came after it, and so on for half a minute, with a queue in its own lane.
+#[test]
+fn a_crew_nose_to_nose_in_the_wrong_lane_backs_off_to_behind_the_queue_in_its_own() {
+    let (mut g, unit) = called_in_a_full_street(&[(-98.0, -2.0)], 75.0);
+    let from = Vec3::new(14.0, 0.0, -102.0);
+    let other = driven(&mut g, Vec3::new(21.5, 0.0, -102.0), -FRAC_PI_2);
+    let world = g.app.world_mut();
+    let mut body = world.get_mut::<Body>(unit).unwrap();
+    (body.at, body.yaw, body.velocity) = (from, FRAC_PI_2, Vec3::ZERO);
+    let mut mine = world.get_mut::<Unit>(unit).unwrap();
+    (mine.speed, mine.park, mine.planned_at, mine.go) = (0.0, None, 0.0, drive::Follower::default());
+    mine.go.set(Path::new([flat(from), Vec2::new(from.x, -98.0), Vec2::new(88.0, -98.0)]));
+    let mut at = from;
+    let back = (0..300).any(|_| {
+        g.run(0.051);
+        let body = g.app.world().get::<Body>(unit).unwrap();
+        at = body.at;
+        let along = (body.yaw - FRAC_PI_2).abs() < 0.3;
+        // The other comes after it whenever there is room.
+        let mut them = g.app.world_mut().get_mut::<Body>(other).unwrap();
+        let stands = at.z < -99.8 && (0.0..7.5).contains(&(them.at.x - at.x));
+        them.velocity = if stands { Vec3::ZERO } else { Vec3::new(-5.0, 0.0, 0.0) };
+        them.at.x += them.velocity.x * 0.05;
+        (at.z + 98.0).abs() < 0.8 && along
+    });
+    assert!(back && at.x < -6.0, "it stands at {at}");
+}

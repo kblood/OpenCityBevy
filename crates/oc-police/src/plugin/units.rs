@@ -54,6 +54,8 @@ const REPLAN_PASSED: f64 = 0.25;
 const REAL_WITHIN: f32 = 40.0;
 const SEARCH_ON_FOOT: f64 = 25.0;
 const SIREN_REACH: f32 = 120.0;
+/// Whoever comes after it while it backs off before them is nearer than this.
+const COMES: f32 = 24.0;
 /// They stop at most this far before the place they would like, and look again after this long when all is full.
 pub const FURTHER_OUT: f32 = 90.0;
 const PARK_AGAIN: f64 = 0.5;
@@ -457,6 +459,15 @@ fn towards(p: &Police, me: Entity, unit: &Unit) -> bool {
             let (on, yaw) = go.path.sample(go.s + d);
             crate::ahead(c.plan.yaw).dot(crate::ahead(yaw)) < -0.5 && c.plan.holds(on - right(yaw) * drive::PASS, 1.1)
         })
+    })
+}
+
+/// Whether somebody stands nose to nose with this car, or comes after it while it backs off. Not the suspect: them it does not let by.
+pub fn nose_to_nose(p: &Police, me: Entity, at: Vec2, nose: Vec2, suspects_car: Option<Entity>) -> bool {
+    p.cars.iter().any(|c| {
+        let to = c.plan.at - at;
+        let before = (1.0..COMES).contains(&to.dot(nose)) && to.perp_dot(nose).abs() < 2.5;
+        c.who != me && Some(c.who) != suspects_car && !c.empty && before && crate::ahead(c.plan.yaw).dot(nose) < -0.5
     })
 }
 
@@ -984,6 +995,8 @@ pub fn plan(
         unit.go.come_back(|q| taken(q) || p.folk.iter().any(|f| f.car.is_none() && !f.dead && flat(f.at).distance(q) < 1.5));
         if unit.go.backing() && blocked(p, &town.solids, car, body, -1.0) {
             unit.order.speed = 0.0;
+        } else if unit.go.backing() && nose_to_nose(p, car, at, nose, suspects_car) {
+            unit.go.back_to_its_lane(at, taken);
         }
         // Close to a driving suspect the car obeys only its pedals; further off it follows the path.
         let chase = unit.duty != Duty::Stop

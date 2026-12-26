@@ -19,6 +19,9 @@ const GAP: f32 = 2.5;
 /// Seconds of wanting to go and standing before it backs off, and for how long it does.
 const STUCK: f32 = 1.8;
 const BACK_OFF: f32 = 2.6;
+/// It goes on backing off for so long after there was no room beside it in its own lane, and not longer than that in all.
+const GOES_ON: f32 = 0.6;
+const LONGEST: f32 = 13.0;
 /// How far beside the path it passes things.
 pub const PASS: f32 = 3.2;
 pub const PASS_LENGTH: f32 = 22.0;
@@ -65,6 +68,8 @@ pub struct Follower {
     /// It stands in a queue with no room to get past: it waits there, and does not back out of it.
     pub in_line: bool,
     backing: f32,
+    /// How long it has been backing off without a break.
+    backed: f32,
     passes: u32,
     /// It has just begun to back off, and has not looked yet on which side there is room.
     looks: bool,
@@ -166,6 +171,7 @@ impl Follower {
         self.rest -= dt;
         if self.backing > 0.0 {
             self.backing -= dt;
+            self.backed += dt;
             // Straight back along the path: turning on the way back would swing the tail to the wrong side.
             // Backwards with the wheel to the left turns the nose to the right.
             let askew = wrap(yaw - self.lane().1);
@@ -234,7 +240,7 @@ impl Follower {
     }
     /// Back off and go round: twice on the right, then twice on the left.
     pub fn pass(&mut self) {
-        (self.waiting, self.backing) = (0.0, BACK_OFF);
+        (self.waiting, self.backing, self.backed) = (0.0, BACK_OFF, 0.0);
         self.side = if self.passes % 4 < 2 { PASS } else { -PASS };
         self.beside = PASS_LENGTH;
         self.passes += 1;
@@ -268,6 +274,22 @@ impl Follower {
             self.side = -self.side;
         }
         begins
+    }
+    /// While it backs off in the lane of those who come: goes on until there is room in its own lane, so behind the queue in that.
+    /// Whoever stands before it only comes after it, and a few metres further back it would be nose to nose with them again.
+    /// `taken` as for `choose_side`.
+    pub fn back_to_its_lane(&mut self, at: Vec2, taken: impl Fn(Vec2) -> bool) {
+        if self.backing <= 0.0 || self.backed > LONGEST || !self.astray(at) {
+            return;
+        }
+        // Beside the car, also where that has backed off to before the beginning of its path.
+        let (on, along) = (self.lane().0, ahead(self.lane().1));
+        let beside = on + along * (at - on).dot(along);
+        if (-1..=5).any(|n| taken(beside + along * (n as f32 * 1.8))) {
+            self.backing = self.backing.max(GOES_ON);
+        } else {
+            self.side = 0.0;
+        }
     }
     /// It has a new path, and looks again on which side of that there is room.
     pub fn look_again(&mut self) {
@@ -402,6 +424,24 @@ mod tests {
             car.side
         };
         assert_eq!((goes(100.0), goes(13.0)), (0.0, -PASS));
+    }
+
+    #[test]
+    fn in_the_wrong_lane_it_backs_off_to_behind_the_queue_in_its_own() {
+        // The path begins beside the car, and the queue in it is that long.
+        for (queue, ends) in [(18.0, -30.0..-26.5), (300.0, -42.0..-36.0)] {
+            let (mut at, mut yaw, mut speed) = (Vec2::new(4.0, 0.0), 0.0, 0.0);
+            let mut car = Follower::default();
+            car.set(Path::new([Vec2::ZERO, Vec2::new(0.0, 60.0)]));
+            car.pass();
+            while car.backing() {
+                let order = car.steer(at, yaw, speed, 9.0, 0.0, 2.0, 0.05);
+                (at, yaw, speed) = roll(at, yaw, speed, order, 0.05);
+                car.back_to_its_lane(at, |q| q.x.abs() < 1.8 && q.y > -queue);
+            }
+            assert!(ends.contains(&at.y) && (at.x - 4.0).abs() < 0.3, "a queue of {queue} m, at {at}");
+            assert_eq!(car.side == 0.0, queue < 100.0);
+        }
     }
 
     #[test]
