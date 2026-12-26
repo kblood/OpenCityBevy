@@ -172,7 +172,8 @@ because people and cars leave only where nobody sees them. It is kept if frames 
 now. If it brought less, the picture goes to Low as well, and both together are compared with the frames from before. If the streets
 were kept thin and frames are still too slow, Low is tried by itself in the same way. What does not help is taken back, and the next
 trial waits until frames take 1.4 times as long as before that one. After a trial was kept, two minutes with less than 70% of the
-budget in use open one step back up, once in a session: a fast computer had a load that passed. Low goes back first and then the
+budget in use (a busier second costs ten calm ones, not all of them) open one step back up, once in a session: a fast computer had
+a load that passed. Low goes back first and then the
 streets, which fill at the usual pace of an increase. What is only tried is not kept for the next session.
 
 Loading, menus, films and an unfocused window pause measurement. In a mission, job or active goal the game may lower quality to
