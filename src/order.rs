@@ -6,6 +6,7 @@
 
 use bevy::{
     app::MainScheduleOrder,
+    ecs::resource::IsResource,
     ecs::schedule::{
         FlattenedDependencies, NodeId, ScheduleBuildError, ScheduleBuildPass, ScheduleGraph, ScheduleLabel, SystemKey, SystemSetKey,
         graph::DiGraph,
@@ -67,9 +68,10 @@ pub fn keep(app: &mut App) {
 /// with one more or less, whoever comes first is another one, and every run of the game another run. Filled up to a fixed number,
 /// the game's own archetypes have the same numbers whatever resources there are.
 ///
-/// It has to be more than the game has by itself. To raise it changes every run once: do it on purpose, with nothing else that
-/// moves traffic. What first comes after the start, such as a resource of a mission, still moves those that come after it: put
-/// resources in when the app is built.
+/// It has to be more than the game has by itself: about 725 without a window, at the end of 2026. The filling up takes 7 ms and 5 MB.
+/// To raise it changes every run once: do it on purpose, with nothing else that moves traffic. What first comes after the start, such
+/// as a resource of a mission, still moves those that come after it: put resources in when the app is built. `tests/same_run.rs`
+/// counts the others, see [`late`].
 pub const FILLED: usize = 4096;
 
 /// How many archetypes there were before the filling up.
@@ -159,6 +161,12 @@ pub fn fill_up(app: &mut App) {
         }
     });
     app.world_mut().resource_mut::<MainScheduleOrder>().startup_labels.insert(0, Filling.intern());
+}
+
+/// How many resources came only after the filling up. The city and what is read from it have to.
+pub fn late(world: &World) -> usize {
+    let Some(resource) = world.components().component_id::<IsResource>() else { return 0 };
+    world.archetypes().iter().filter(|a| a.id().index() >= FILLED && a.contains(resource)).count()
 }
 
 #[cfg(test)]
@@ -253,5 +261,8 @@ mod tests {
         app.update();
         let before = app.world().resource::<Before>().0;
         assert!(before > 0 && before < FILLED, "{before}");
+        assert_eq!(late(app.world()), 0);
+        app.insert_resource(More::<0>);
+        assert_eq!(late(app.world()), 1);
     }
 }

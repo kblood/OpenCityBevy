@@ -47,7 +47,7 @@ fn snap(phase: &'static str) -> impl FnMut(&mut World) {
             return;
         }
         let now = world.resource::<Clock>().seconds;
-        let mut all = format!("{phase} at {now:.3}\n");
+        let mut all = format!("{phase}, {} resources came late, at {now:.3}\n", order::late(world));
         let mut q = world.query::<(Entity, &Body, Who, How)>();
         for (e, b, (owner, person, car), (walk, act, seated, health, pedals)) in q.iter(world) {
             let what = person.map_or_else(|| car.map_or(String::new(), |c| c.model.clone()), |p| format!("{:?} {}", p.role, p.seed));
@@ -121,6 +121,11 @@ fn live(order: &str) {
 
 /// What a process says instead of a frame when the filling up came too late.
 const TOO_MANY: &str = "too many archetypes before the game";
+
+/// So many resources come only after the start: the city, what is read from it, and some of Bevy's own. Each of them moves the order
+/// of whoever comes after it, so a new one changes every run once. Put it in when the app is built, and this number stays. If it
+/// cannot be there so early, change the number on purpose, with nothing else that moves traffic.
+const LATE: usize = 22;
 
 /// Something that nobody asks for.
 #[derive(Resource)]
@@ -262,4 +267,5 @@ fn one_resource_more_plays_the_same() {
     let told = compare("car-park.txt", ["", "|more"], 15.0, Duration::from_secs(120));
     let _ = std::io::stderr().write_all(told.as_bytes());
     assert!(told.contains("far enough") && !told.contains("news:") && !told.contains("order of bodies"), "{told}");
+    assert!(told.contains(&format!(" {LATE} resources came late")), "not {LATE}, see LATE in tests/same_run.rs: {told}");
 }
