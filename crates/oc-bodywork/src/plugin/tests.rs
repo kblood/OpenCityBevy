@@ -144,8 +144,9 @@ impl Game {
     fn car(&mut self, model: &str, owner: &'static str, seed: u32) -> Entity {
         let body = Body { half: Vec3::new(0.9, 0.7, 2.2), ..default() };
         let car = self.app.world_mut().spawn((body, Owner(owner), Motion::Free, Pushed::default())).id();
-        let paint = car.index_u32() ^ seed;
-        self.add(car, Vehicle { model: model.into(), paint, shape: 1.0, ..default() });
+        // A paint and a number of its own that come to it, and nothing of the entity.
+        let paint = 0x1c_2f4a;
+        self.add(car, Vehicle { model: model.into(), paint, own: paint ^ seed, shape: 1.0, ..default() });
         car
     }
     fn add(&mut self, to: Entity, what: impl Bundle) {

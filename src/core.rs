@@ -1030,7 +1030,8 @@ impl Plugin for CorePlugin {
         }
         contract_messages!(add);
         add!(Shove, TurnView, WaitThere);
-        app.init_resource::<Clock>()
+        app.init_resource::<VehiclesMade>()
+            .init_resource::<Clock>()
             .init_resource::<Weather>()
             .init_resource::<Pressed>()
             .init_resource::<View>()
