@@ -170,6 +170,11 @@ two minutes the card has to need at most 70% of the budget, and the processor as
 Low (never more than 85% of the budget; an idle processor runs at a lower clock, and the same work takes longer there). A busier
 second costs ten calm ones, not all of them. A quality that is only tried is not kept for the next session.
 
+Where the processor has been too slow for five seconds, the small map is drawn 15 to 20 times a second and not in every frame.
+It stays as a whole, with arrow, streets and marks, so nothing on it slides. In a bend at 65 km/h it is one or two of its dots
+behind at most. While the view turns, the HUD then takes 0.34 ms of a frame on a laptop with an Intel HD 620, and 0.60 before.
+It goes by the processor alone, so it does so with a quality chosen by hand too (`scripts/play/small-map.txt`).
+
 Loading, menus, films and an unfocused window pause measurement. In a mission, job or active goal the game may lower quality to
 keep the controls responsive. It starts counting headroom for an increase after the objective ends. A manual quality selection
 stays fixed, including in settings files that predate Automatic. Scripts, bots and benchmarks keep their requested quality.
