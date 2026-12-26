@@ -162,10 +162,11 @@ change the setting.
 
 Where the processor is the limit, or nobody can tell because there are no GPU timestamps, a plainer picture may help or not: Low
 has fewer people and cars. So after fifteen seconds of frames that are too slow, Low is tried at once. Fifteen seconds before it
-are compared with fifteen after it, second by second and by their medians. Low is kept if frames got at least 10% shorter or are
-inside the budget now. Otherwise the old quality comes back, and Low is tried again only when frames take 1.4 times as long as
-before that trial. After Low was kept, two minutes of headroom open the way back up, once in a session: a fast computer had a
-load that passed. A quality that is only tried is not kept for the next session.
+are compared with fifteen of the trial, second by second and by their medians. The trial begins with 25 seconds that do not
+count, because people and cars leave only where nobody sees them. Low is kept if frames got at least 10% shorter or are inside
+the budget now. Otherwise the old quality comes back, and Low is tried again only when frames take 1.4 times as long as before
+that trial. After Low was kept, two minutes of headroom open the way back up, once in a session: a fast computer had a load that
+passed. A quality that is only tried is not kept for the next session.
 
 Loading, menus, films and an unfocused window pause measurement. In a mission, job or active goal the game may lower quality to
 keep the controls responsive. It starts counting headroom for an increase after the objective ends. A manual quality selection

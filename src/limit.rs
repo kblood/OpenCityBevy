@@ -447,7 +447,7 @@ mod tests {
             (app.world().resource::<Settings>().quality, path.exists())
         };
         assert_eq!([run(500, 40.0), run(200, 40.0)], [(2, false), (0, false)], "Low is tried after 23 seconds");
-        assert_eq!(run(1000, 25.0), (0, true), "and kept, for it helped");
+        assert_eq!(run(1800, 25.0), (0, true), "and kept, for it helped");
         std::fs::remove_file(&path).unwrap();
     }
 

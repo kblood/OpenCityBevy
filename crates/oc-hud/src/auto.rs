@@ -10,6 +10,8 @@ use crate::settings::QUALITIES;
 pub const SMOOTH: f32 = 1000.0 / 60.0;
 const SETTLE: f32 = 8_000.0;
 const RESUME: f32 = 2_000.0;
+/// People and cars leave only where nobody sees them, so what Low brings shows late.
+const EMPTIES: f32 = 25_000.0;
 /// Windows of a second each.
 const DOWN: u8 = 5;
 const FIRST_UP: u8 = 12;
@@ -224,7 +226,9 @@ impl Auto {
         if self.slow.windows >= LONG && level > 0 && self.refused.is_none_or(|then| before >= then * HEAVIER) {
             let trial = Trial { card: false, from: level, ceiling: self.ceiling, before, since: Stretch::default() };
             self.ceiling = 0;
-            return self.step(0, Some(trial));
+            let (mut after, next) = self.step(0, Some(trial));
+            after.settle = EMPTIES;
+            return (after, next);
         }
         let up = if self.first { FIRST_UP } else { UP };
         if self.roomy >= up && level < self.ceiling {
@@ -341,6 +345,16 @@ mod tests {
             let (_, tier, steps) = run(Auto::default(), from, SMOOTH, (60_000, true), processor([20.0, 23.5, 25.0]));
             assert_eq!((tier, tiers(&steps)), (0, vec![0]), "from {from}");
         }
+    }
+
+    #[test]
+    fn a_trial_waits_until_the_city_is_emptier() {
+        // Twenty seconds after the step the frames are as long as they will be at Low.
+        let later = |n: usize, tier: usize| {
+            let frame = if tier > 0 { 23.0 } else { 23.0 - 4.5 * ((n as f32 - 1000.0) / 1000.0).clamp(0.0, 1.0) };
+            work(frame, frame - 1.0, 8.0)
+        };
+        assert_eq!(tiers(&run(Auto::default(), 2, SMOOTH, (30_000, true), later).2), [0]);
     }
 
     #[test]
