@@ -1,7 +1,7 @@
-# A robber in handcuffs, no police car left, and the station 380 m away as the crow flies: the officers walk them all the way, 470 m along
+# A robber in handcuffs, no police car left, and the station 310 m away as the crow flies: the officers walk them all the way, 400 m along
 # the pavements, and over the crossings when the light says so. The player follows them from the first step to the door.
 # Look at: 1 to 5 on the pavement or a crossing, never along the road, handcuffs, a hand on the arm; 6 at the door of the station; 7 gone in.
-#   node scripts/smoke.mjs --play scripts/play/police-long-walk.txt --limit 840 --out test-results/police-long-walk
+#   node scripts/smoke.mjs --play scripts/play/police-long-walk.txt --limit 700 --out test-results/police-long-walk
 title off
 wait 2
 tap backspace 3
@@ -9,7 +9,7 @@ guard
 weather clear
 hour 11
 cash 500
-place 590 13 180
+place 522 14 180
 wait 4
 tap z
 reads 3 WIDE VIEW
@@ -33,7 +33,7 @@ case look 60 7
 shot police-long-walk-4-on-the-way
 case look 60 7
 shot police-long-walk-5-on-the-way
-case until door 420 7
+case until door 300 7
 shot police-long-walk-6-at-the-door
 case over 30
 shot police-long-walk-7-gone
