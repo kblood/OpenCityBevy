@@ -127,6 +127,11 @@ impl Range {
                     return None;
                 }
                 if what != "driver" {
+                    // Once they are there.
+                    if what == "person" && !model.is_empty() && t > 0.15 && t - w.dt <= 0.15 {
+                        let Some(&who) = self.made.last() else { return Some(false) };
+                        send.give.write(GiveWeapon { who, weapon: model.into(), rounds: 0 });
+                    }
                     return (t > 0.3).then_some(true);
                 }
                 let &[.., car, who] = self.made.as_slice() else { return Some(false) };

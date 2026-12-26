@@ -4,7 +4,7 @@ use super::*;
 use crate::{
     health::{FULL, MOST_ARMOUR, PLATES},
     parts::{self, Part, Parts, QUIET},
-    pickups::{self, Loot},
+    pickups::{self, Lies, Loot},
     wants::Pickup,
     weapons::Weapon,
 };
@@ -34,6 +34,23 @@ fn hand_over(p: &mut OneItem, loot: &Loot, now: f64) -> bool {
             new || *rounds > 0
         }
     }
+}
+
+/// A weapon from the ground, with just the rounds that are in it. It is not drawn: whoever only walks by has no gun
+/// in the hand all at once. False when it is of no use: one like it is carried already, and it is empty or there is no room for its rounds.
+fn take_up(p: &mut OneItem, id: &str, rounds: u32) -> bool {
+    let Some(weapon) = find(id) else { return false };
+    let arms = &mut p.fight.arms;
+    if let Some(have) = arms.all().iter().find(|c| c.weapon.id == weapon.id) {
+        let useful = rounds > 0 && have.room() > 0;
+        if useful {
+            arms.give(weapon, rounds);
+        }
+        return useful;
+    }
+    arms.give(weapon, rounds);
+    arms.load(weapon.id, rounds);
+    true
 }
 
 /// Answers [`GiveWeapon`]. Besides the weapons it knows "ammo" (for every gun carried), "armour", "plates", "medkit", and
@@ -96,7 +113,7 @@ pub fn lay_out(
             put(Vec3::new(flat.x, town.solids.ground(flat, start.y + 0.5, 0.0), flat.y), Loot::Rounds(0), None);
         }
     }
-    let until = Some(clock.seconds + pickups::SECONDS);
+    let [until, longer] = [pickups::SECONDS, pickups::WEAPON_SECONDS].map(|s| Some(clock.seconds + s));
     let mut dropped = 0;
     for d in died.read() {
         let Ok(p) = folk.get(d.who) else { continue };
@@ -111,20 +128,19 @@ pub fn lay_out(
         }
         put(pickups::beside(p.body.at, dropped), Loot::Cash(pickups::purse(usual, luck.0.unit())), until);
         dropped += 1;
-        if rounds {
-            put(pickups::beside(p.body.at, dropped), Loot::Rounds(0), until);
-            dropped += 1;
-        }
+        let (thing, until) = match p.fight.fell_with {
+            Some((id, loaded)) => (Loot::Weapon(id.into(), loaded), longer),
+            None if rounds => (Loot::Rounds(0), until),
+            None => continue,
+        };
+        put(pickups::beside(p.body.at, dropped), thing, until);
+        dropped += 1;
     }
-    // Too many: the oldest go.
-    let mut lying: Vec<(f64, Entity)> = old.iter().filter_map(|(e, p, _)| p.until.map(|t| (t, e))).collect();
-    lying.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let seen = |e: Entity| {
-        old.get(e).is_ok_and(|(_, _, place)| view.as_ref().is_some_and(|v| pickups::watched(v.eye, v.forward, place.translation)))
-    };
-    let extra = (lying.len() + dropped).saturating_sub(pickups::MOST);
-    for (_, e) in lying.iter().enumerate().filter(|(i, (t, e))| *i < extra || *t <= clock.seconds && !seen(*e)).map(|(_, l)| l) {
-        commands.entity(*e).try_despawn();
+    let seen = |at: Vec3| view.as_ref().is_some_and(|v| pickups::watched(v.eye, v.forward, at));
+    let lies = |p: &Pickup, at: Vec3| Some(Lies { weapon: matches!(p.loot, Loot::Weapon(..)), until: p.until?, seen: seen(at) });
+    let (who, lying): (Vec<Entity>, Vec<Lies>) = old.iter().filter_map(|(e, p, place)| Some((e, lies(p, place.translation)?))).unzip();
+    for i in pickups::gone(&lying, dropped, clock.seconds) {
+        commands.entity(who[i]).try_despawn();
     }
 }
 
@@ -147,7 +163,14 @@ pub fn pick_up(
     }
     let at = p.body.at;
     for (e, thing, place) in &things {
-        if !pickups::in_reach(at, place.translation) || !hand_over(&mut p, &thing.loot, clock.seconds) {
+        if !pickups::in_reach(at, place.translation) {
+            continue;
+        }
+        let taken = match &thing.loot {
+            Loot::Weapon(id, rounds) => take_up(&mut p, id, *rounds),
+            loot => hand_over(&mut p, loot, clock.seconds),
+        };
+        if !taken {
             continue;
         }
         commands.entity(e).try_despawn();

@@ -1,0 +1,30 @@
+# Somebody with a submachine gun falls. It lies beside them for all to see, and whoever walks over it has it.
+#   node scripts/smoke.mjs --play scripts/play/weapon-drops.txt --out test-results/weapon-drops
+wait 2
+tap backspace 3
+hour 14
+weather clear
+guard
+stars 0
+# The open square before the gun shop.
+place 126 84 -90
+set person 121 84 90 smg
+wait 0.5
+shot drops-armed
+holds none
+fell
+wait 2
+regard 0.6
+shot drops-lies
+# Money and rounds would be gone after this.
+wait 36
+regard 0.6
+shot drops-still-lies
+walk 121.4 83.6 10
+reads 5 Harrier SMG
+holds none
+shot drops-taken
+arm smg
+shot drops-in-hand
+state
+sweep
