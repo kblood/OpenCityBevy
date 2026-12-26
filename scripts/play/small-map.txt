@@ -51,6 +51,10 @@ shot bend-always-4
 shot bend-always-5
 shot bend-always-6
 grip off
+# Far away, until the police of the first bend are gone.
+stars 0
+park 153 60 0
+wait 8
 small-map seldom
 park 200 -301.7 90
 stars 2
