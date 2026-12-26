@@ -167,6 +167,24 @@ keep the controls responsive. It starts counting headroom for an increase after 
 stays fixed, including in settings files that predate Automatic. Scripts, bots and benchmarks keep their requested quality.
 See `scripts/play/quality.txt` for a fixed-quality comparison.
 
+### What a step down brings
+
+Intel HD 620 with a processor of 2 cores and 4 threads, the same street, milliseconds a frame (`quality-limits` twice and
+`quality-limits-army` once, each quality twice in a play; the means):
+
+| | High | Middle | Low |
+|---|---|---|---|
+| Frame, quiet | 17.6 | 15.8 | 10.8 |
+| of it the game's side of the processor | 10.0 | 9.3 | 7.7 |
+| the card | 16.8 | 14.9 | 10.0 |
+| Frame, with the army | 15.8 | 14.5 | 11.0 |
+| of it the game's side of the processor | 9.6 | 9.5 | 8.4 |
+| the card | 15.0 | 13.7 | 10.2 |
+
+The card is the limit here, and a step down helps. The processor gains only from the smaller number of people and cars, and nearly
+all of that at Low. `quality-choice` makes the processor the limit with 17 ms more work in every frame. The rule before this one
+then went from High to Middle and on to Low, and a frame took 22.4 ms instead of 23.7.
+
 ### Measuring overhead
 
 The renderer's timers cost each frame in which they run. They run in eight frames of each second, only with Automatic chosen, and
