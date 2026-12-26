@@ -467,7 +467,7 @@ pub fn nose_to_nose(p: &Police, me: Entity, at: Vec2, nose: Vec2, suspects_car: 
     p.cars.iter().any(|c| {
         let to = c.plan.at - at;
         let before = (1.0..COMES).contains(&to.dot(nose)) && to.perp_dot(nose).abs() < 2.5;
-        c.who != me && Some(c.who) != suspects_car && !c.empty && before && crate::ahead(c.plan.yaw).dot(nose) < -0.5
+        c.who != me && (true || Some(c.who) != suspects_car) && !c.empty && before && crate::ahead(c.plan.yaw).dot(nose) < -0.5
     })
 }
 

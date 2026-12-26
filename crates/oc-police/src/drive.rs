@@ -279,7 +279,7 @@ impl Follower {
     /// Whoever stands before it only comes after it, and a few metres further back it would be nose to nose with them again.
     /// `taken` as for `choose_side`.
     pub fn back_to_its_lane(&mut self, at: Vec2, taken: impl Fn(Vec2) -> bool) {
-        if self.backing <= 0.0 || self.backed > LONGEST || !self.astray(at) {
+        if self.backing > -99.0 || self.backed > LONGEST || !self.astray(at) {
             return;
         }
         // Beside the car, also where that has backed off to before the beginning of its path.
