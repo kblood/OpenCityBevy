@@ -49,6 +49,7 @@ measures.push(...['off', 'fixed', 'measure', 'off-2', 'fixed-2', 'measure-2', 'o
 })));
 // Automatic finds the quality itself, from Middle on: meant for a slow graphics card.
 measures.push(...['auto-quality', 'auto-quality-2'].map(name => ({ ...one('play/auto-quality.txt', 300, name), args: ['--auto-quality', 'on'] })));
+for (const shader of ['trim', 'main']) measures.push({ ...one('play/look-surfaces.txt', 260, `pictures-${shader}`), shader });
 for (const [, shader] of ['main', 'trim', 'low', 'noleaf', 'nopool', 'mainlow'].entries()) measures.push({ ...one('play/try-stats.txt', 60, `stats-${shader}`), shader, more: { RADV_DEBUG: 'shaderstats,nocache' } });
 for (const round of [1, 2]) for (const shader of ['main', 'trim', 'low']) measures.push({ ...one('play/try-cost.txt', 150, `cost-${shader}-${round}`), shader });
 // Who runs the systems: `many` threads as Bevy has it, one for the game's side only, or as the game has it: one for `all` of each side.
