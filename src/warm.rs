@@ -139,6 +139,19 @@ fn name(of: &PipelineDescriptor) -> String {
 fn look(cache: Res<PipelineCache>, shaders: Res<Shaders>) {
     let mut seen = shaders.seen();
     let known = seen.all;
+    let waiting: Vec<usize> = cache.waiting_pipelines().collect();
+    if waiting.len() != seen.left {
+        let names = cache.pipelines().enumerate().filter(|(i, _)| waiting.contains(i)).map(|(_, p)| {
+            let mut told = name(&p.descriptor);
+            if let PipelineDescriptor::RenderPipelineDescriptor(d) = &p.descriptor
+                && let Some(f) = &d.fragment
+            {
+                ["LOW", "SOFT"].into_iter().filter(|w| f.shader_defs.contains(&(*w).into())).for_each(|w| told += w);
+            }
+            told
+        });
+        info!("BUILDS {} left: {}", waiting.len(), names.collect::<Vec<_>>().join(" "));
+    }
     seen.look(cache.pipelines().skip(known).map(|p| name(&p.descriptor)), cache.waiting_pipelines().count());
 }
 

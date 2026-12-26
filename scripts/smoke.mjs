@@ -49,9 +49,16 @@ measures.push(...['off', 'fixed', 'measure', 'off-2', 'fixed-2', 'measure-2', 'o
 })));
 // Automatic finds the quality itself, from Middle on: meant for a slow graphics card.
 measures.push(...['auto-quality', 'auto-quality-2'].map(name => ({ ...one('play/auto-quality.txt', 300, name), args: ['--auto-quality', 'on'] })));
-for (const shader of ['trim', 'main']) measures.push({ ...one('play/look-surfaces.txt', 260, `pictures-${shader}`), shader });
-for (const [, shader] of ['main', 'trim', 'low', 'noleaf', 'nopool', 'mainlow'].entries()) measures.push({ ...one('play/try-stats.txt', 60, `stats-${shader}`), shader, more: { RADV_DEBUG: 'shaderstats,nocache' } });
-for (const round of [1, 2]) for (const shader of ['main', 'trim', 'low']) measures.push({ ...one('play/try-cost.txt', 150, `cost-${shader}-${round}`), shader });
+for (const round of [1, 2, 3]) for (const shader of ['own', 'old']) measures.push({ ...one('play/try-cost.txt', 210, `cost-${shader}-${round}`), shader });
+measures.push({ ...one('play/try-start.txt', 60, 'stats'), shader: 'own', more: { RADV_DEBUG: 'shaderstats,nocache' } });
+for (const round of [1, 2, 3, 4]) {
+  measures.push({ ...one('play/try-start.txt', 60, `start-cold-${round}`), shader: 'own', more: { MESA_SHADER_CACHE_DISABLE: 'true' } });
+  measures.push({ ...one('play/try-start.txt', 60, `start-warm-${round}`), shader: 'own' });
+  measures.push({ ...one('play/try-start.txt', 120, `start-two-${round}`), shader: 'own', cores: '0,1', more: { MESA_SHADER_CACHE_DISABLE: 'true' } });
+}
+measures.push(...[1, 2].map(round => ({ ...one('play/try-flip.txt', 90, `flip-${round}`), shader: 'own' })));
+measures.push({ ...one('play/try-drive.txt', 170, 'drive'), shader: 'own' });
+measures.push({ ...one('play/look-surfaces.txt', 260, 'pictures'), shader: 'own' });
 // Who runs the systems: `many` threads as Bevy has it, one for the game's side only, or as the game has it: one for `all` of each side.
 for (const [script, seconds] of [['slow-cpu', 130], ['heavy-cpu', 180], ['hideout-drive', 100], ['both-ways', 90]]) {
   measures.push(...['many', 'one', 'all', 'many-2', 'one-2', 'all-2'].map(name => ({
@@ -255,12 +262,12 @@ function lines(from, to) {
   from.on('end', () => { if (rest) to.write(`${rest}\n`); });
 }
 
-function play({ file, seconds: limit, name, args: more = [], shader, more: extra = {} }, mine) {
+function play({ file, seconds: limit, name, args: more = [], shader, cores, more: extra = {} }, mine) {
   if (shader) copyFileSync(join(root, 'tries', `${shader}.wesl`), join(root, 'assets/sky/retro.wesl'));
   const [dir, log] = [join(out, name), join(out, `${name}.log`)];
   mkdirSync(dir, { recursive: true });
   const from = Date.now();
-  const game = spawn(exe, ['--play', join(root, 'scripts', file), '--draw', '--out', dir, '--limit', String(limit), '--size', option('--size', '1920x1080'), ...more], {
+  const game = spawn(cores ? 'taskset' : exe, [...(cores ? ['-c', cores, exe] : []), '--play', join(root, 'scripts', file), '--draw', '--out', dir, '--limit', String(limit), '--size', option('--size', '1920x1080'), ...more], {
     cwd: root, env: { ...cold(name), ...extra }, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
   });
   const told = createWriteStream(log);

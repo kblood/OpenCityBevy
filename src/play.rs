@@ -2552,7 +2552,26 @@ fn act(
                     tell_slow(w.clock.seconds, ms, &laps.0, &laps.1.0);
                 }
                 // Once round, by the clock: slow frames shall see the same street as fast ones. With `still` as its last word, not at all.
-                let round = if word(3) == "still" { 0.0 } else { std::f32::consts::TAU };
+                let round = if matches!(word(3), "still" | "flip") { 0.0 } else { std::f32::consts::TAU };
+                if word(3) == "flip" {
+                    static FLIP: std::sync::Mutex<(usize, u32, f32, String)> = std::sync::Mutex::new((0, 0, 0.0, String::new()));
+                    const STEPS: [usize; 4] = [2, 0, 1, 0];
+                    let mut f = FLIP.lock().unwrap();
+                    f.1 += 1;
+                    if f.1 <= 8 && meter.latest() > f.2 {
+                        (f.2, f.3) = (meter.latest(), format!("game{}; drawing{}", laps.0.slower(), laps.1.0.slower()));
+                    }
+                    let now = (meter.seconds / 0.4) as usize;
+                    if now != f.0 {
+                        let (from, to) = (STEPS[(f.0 + 3) % 4], STEPS[f.0 % 4]);
+                        println!("FLIP {from} to {to}: worst of 8 frames {:.2} ms: {}", f.2, f.3);
+                        *f = (now, 0, 0.0, String::new());
+                        let quality = STEPS[now % 4];
+                        commands.queue(move |world: &mut bevy::prelude::World| {
+                            world.resource_mut::<oc_hud::wants::Settings>().quality = quality;
+                        });
+                    }
+                }
                 hands.turn = Vec2::new(round * (meter.seconds - play.part) / number(1, 6.0), 0.0);
                 play.part = meter.seconds;
             }

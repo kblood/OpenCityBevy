@@ -1,4 +1,4 @@
-# For a try only: the card's time in Low, Middle and High, twice each, at a glass front by night and in an avenue with a low sun.
+# For a try only: the card in Low, Middle and High, twice each, at four places.
 wait 2
 tap backspace 3
 title off
@@ -8,50 +8,97 @@ lines off
 card
 size 2
 weather clear
-
 hour 22.5
 place 150.6 160 0
 quality 0
 wait 5
 quality 0
-wait 3
-frames 4 windows-low-1
+wait 1.5
+frames 3 windows-low-1
 quality 2
-wait 3
-frames 4 windows-high-1
+wait 1.5
+frames 3 windows-high-1
 quality 1
-wait 3
-frames 4 windows-middle-1
+wait 1.5
+frames 3 windows-middle-1
 quality 0
-wait 3
-frames 4 windows-low-2
+wait 1.5
+frames 3 windows-low-2
 quality 2
-wait 3
-frames 4 windows-high-2
+wait 1.5
+frames 3 windows-high-2
 quality 1
-wait 3
-frames 4 windows-middle-2
-
+wait 1.5
+frames 3 windows-middle-2
 hour 17.2
 place 415.6 372.3 291
 quality 0
 wait 5
 quality 0
-wait 3
-frames 4 avenue-low-1
+wait 1.5
+frames 3 avenue-low-1
 quality 2
-wait 3
-frames 4 avenue-high-1
+wait 1.5
+frames 3 avenue-high-1
 quality 1
-wait 3
-frames 4 avenue-middle-1
+wait 1.5
+frames 3 avenue-middle-1
 quality 0
-wait 3
-frames 4 avenue-low-2
+wait 1.5
+frames 3 avenue-low-2
 quality 2
-wait 3
-frames 4 avenue-high-2
+wait 1.5
+frames 3 avenue-high-2
 quality 1
-wait 3
-frames 4 avenue-middle-2
+wait 1.5
+frames 3 avenue-middle-2
+hour 17.2
+place 126 84 -90
+quality 0
+wait 5
+quality 0
+wait 1.5
+frames 3 downtown-low-1
+quality 2
+wait 1.5
+frames 3 downtown-high-1
+quality 1
+wait 1.5
+frames 3 downtown-middle-1
+quality 0
+wait 1.5
+frames 3 downtown-low-2
+quality 2
+wait 1.5
+frames 3 downtown-high-2
+quality 1
+wait 1.5
+frames 3 downtown-middle-2
+place 75.6 77.6 290
+set car 73.4 79.2 60 merrow_sedan
+tap z
+reads 3 WIDE VIEW
+tap z
+reads 3 FIRST PERSON
+face 73.4 0.9 79.2 1.5
+quality 0
+wait 5
+quality 0
+wait 1.5
+frames 3 car-low-1 still
+quality 2
+wait 1.5
+frames 3 car-high-1 still
+quality 1
+wait 1.5
+frames 3 car-middle-1 still
+quality 0
+wait 1.5
+frames 3 car-low-2 still
+quality 2
+wait 1.5
+frames 3 car-high-2 still
+quality 1
+wait 1.5
+frames 3 car-middle-2 still
 state

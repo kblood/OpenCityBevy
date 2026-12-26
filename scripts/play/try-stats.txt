@@ -1,3 +1,0 @@
-# For a try only: starts and ends, for what the driver says about the shaders.
-wait 1
-state

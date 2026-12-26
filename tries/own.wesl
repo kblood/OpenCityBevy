@@ -312,6 +312,16 @@ struct Varying {
 @if(SOFT) const BLENDED: bool = true;
 @if(!SOFT) const BLENDED: bool = false;
 
+// Low quality has a program of its own, without all that only the others draw: a program keeps room for its longest part in every dot,
+// also where it skips that part. `Retro::low` in src/look.rs says which one is meant.
+@if(LOW) const LOW_ONLY: bool = true;
+@if(!LOW) const LOW_ONLY: bool = false;
+
+// How much the picture may cost: 0 low, 1 middle, 2 high.
+fn quality() -> f32 {
+    return select(look.beam_dir.w, 0.0, LOW_ONLY);
+}
+
 // Of light in the air some pixels are drawn and some are not. Few bright ones look like a grid; so there are more of them, each as much
 // darker: `melted(b)` of the pixels in a colour `melted(b)` of the way from what lies behind to the lamp add up to
 // `b`. The last few that would stand alone are left out.
@@ -538,7 +548,7 @@ struct Seen {
 fn mirror(at: vec3<f32>, eye: vec3<f32>, n: vec3<f32>, soft: f32) -> Seen {
     var r = reflect(eye, n);
     r = normalize(vec3<f32>(r.x, max(r.y, 0.015), r.z));
-    let rich = look.beam_dir.w;
+    let rich = quality();
     let above = mix(smoothstep(0.02, 0.18, r.y), 0.62, soft);
     var c = look.ambient_down.rgb * 0.5 * (1.0 - above);
     if (rich < 0.5) { c += mix(look.fog.rgb, look.zenith.rgb, r.y) * above; }
@@ -804,7 +814,7 @@ fn snow_on(at: vec3<f32>, n: vec3<f32>, code: u32, layer: u32, tag: u32, grain: 
     let lies = look.drift.w * own;
     var patches = 0.25 + 0.5 * grain;
     // Where enough of it lies there are none, whatever the noise says.
-    if (look.beam_dir.w > 0.5 && lies < 1.0) {
+    if (quality() > 0.5 && lies < 1.0) {
         patches = mix(noise(at.xz * 0.27 + 5.0) * 0.6 + noise(at.xz * 1.4) * 0.4, 0.5, smoothstep(40.0, 130.0, distance));
     }
     return smoothstep(patches * 0.6, patches * 0.6 + 0.4, lies) * smoothstep(0.35, 0.75, n.y) * open;
@@ -963,7 +973,7 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     let across = uv_right * 0.13;
     let down = uv_down * 0.13;
     if (in.layer == GRASS) {
-        let share = smoothstep(30.0, 170.0, distance) * select(1.0, 0.4, look.beam_dir.w > 0.5);
+        let share = smoothstep(30.0, 170.0, distance) * select(1.0, 0.4, quality() > 0.5);
         texel = mix(texel, textureSampleGrad(skins, skins_sampler, in.uv * 0.13, in.layer, across, down), share);
     }
 
@@ -972,7 +982,7 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         // A contact shadow: dark pixels, thinning outwards. Where the thing has a real shadow there is none of these.
         let d = length(in.uv * 2.0 - 1.0);
         var dots = (1.0 - smoothstep(0.35, 1.0, d)) * 0.62;
-        if (look.beam_dir.w > 0.5) { dots *= 1.0 - has_shade(in.world); }
+        if (quality() > 0.5) { dots *= 1.0 - has_shade(in.world); }
         if (threshold > dots) { discard; }
         return finish(vec3<f32>(0.07, 0.075, 0.10) * (1.0 - 0.5 * night), threshold);
     }
@@ -1032,7 +1042,7 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     }
 
     let lamps = lamps_at(in.world.xz);
-    let rich = look.beam_dir.w;
+    let rich = quality();
     var n = normalize(in.normal);
     var room = room_of(in.world);
     // The bare walls lie on the room's edge and the windows a hand's breadth behind it; what looks into the room belongs to it.
