@@ -1,7 +1,8 @@
 # Automatic where fewer people and cars are enough: a processor that is a little too slow for High. After 23 seconds the streets
 # get fewer of them, 40 seconds later that is kept, and the picture stays at High. Look at "for good reason" in the log and at
-# what FRAMES says. The load is made for a small laptop, and the smallest picture gives its graphics card room. Run with
-# --auto-quality on. Only when it is asked for.
+# what FRAMES says. The load is made for a small laptop, and the smallest picture gives its graphics card room. Every step after
+# `auto` lets the frames run free: in a `wait` they take 33 ms, and that would be judged. Run with --auto-quality on. Only when
+# it is asked for.
 title off
 tap backspace 3
 guard
@@ -9,16 +10,16 @@ weather clear
 hour 13
 ahead
 size 0
-busy x2.4
+busy x2.7
 quality 2
 place 250 256 270
 wait 12
 shot quality-thin-before
 quality 2 auto
-wait 8
+frames 8 settle still
 frames 12 full still
-wait 30
+frames 30 trial still
 frames 10 thin still
-wait 10
+frames 15 judged still
 frames 10 kept still
 shot quality-thin-after
