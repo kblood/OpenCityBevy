@@ -138,6 +138,7 @@
 //!   `ending signed|burnt` (the story is over, as after loading such a save), `size 0|1|2` (the picture's, 0 the smallest),
 //!   `quality 0|1|2` (the light's, the weather's and how full the city is, 0 the cheapest; with `auto` behind it
 //!   the game finds it from there, in a run with `--auto-quality on`), `lines on|off` (outlines),
+//!   `small-map seldom|always` (as on a slow processor, 20 times a second at most, or in every frame),
 //!   `busy ms` (so much more work for the processor in every frame, as on a slow one; `busy x3`: three times what the game's side
 //!   has done in that frame, so that it shrinks with it; `busy off`),
 //!   `shaders` (fails if one of the game's own was built only after the first picture)
@@ -2887,6 +2888,11 @@ fn act(
         "lines" => {
             let on = word(1) != "off";
             commands.queue(move |world: &mut bevy::prelude::World| world.resource_mut::<oc_hud::wants::Settings>().outline = on);
+            done = Some(true);
+        }
+        "small-map" => {
+            let seldom = word(1) == "seldom";
+            commands.queue(move |world: &mut bevy::prelude::World| world.insert_resource(oc_hud::wants::MapSeldom(seldom)));
             done = Some(true);
         }
         "shaders" => done = Some(look.shaders.as_deref().is_none_or(|s| s.faults().is_empty())),

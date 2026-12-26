@@ -1,0 +1,67 @@
+# The small map drawn in every frame, and 20 times a second at most as on a slow processor: what a frame takes while the view turns once
+# round, twice each, and what the HUD's own system takes of it (always-*.json, seldom-*.json beside the pictures). Then six pictures in a
+# row out of the same sharp bend with each: arrow, marks and streets have to lie as they do in the other. Only when it is asked for.
+title off
+tap backspace 3
+guard
+weather clear
+hour 13
+ahead
+stars 2
+nocuffs
+place 250 256 270
+wait 8
+
+small-map always
+frames 6 warm
+costs begin
+frames 10 always-1
+costs end always-1
+small-map seldom
+costs begin
+frames 10 seldom-1
+costs end seldom-1
+small-map always
+costs begin
+frames 10 always-2
+costs end always-2
+small-map seldom
+costs begin
+frames 10 seldom-2
+costs end seldom-2
+costs begin
+frames 10 seldom-still still
+costs end seldom-still
+stars 0
+
+place 153 60 0
+wait 2
+steal parked
+small-map always
+small-map always
+park 200 -301.7 90
+wait 1
+hold w 3
+grip w+d
+wait 0.5
+shot bend-always-1
+shot bend-always-2
+shot bend-always-3
+shot bend-always-4
+shot bend-always-5
+shot bend-always-6
+grip off
+small-map seldom
+park 200 -301.7 90
+wait 1
+hold w 3
+grip w+d
+wait 0.5
+shot bend-seldom-1
+shot bend-seldom-2
+shot bend-seldom-3
+shot bend-seldom-4
+shot bend-seldom-5
+shot bend-seldom-6
+grip off
+state

@@ -79,6 +79,7 @@ impl Plugin for HudPlugin {
             .init_resource::<MapLines>()
             .init_resource::<MapGrounds>()
             .init_resource::<MapNames>()
+            .init_resource::<MapSeldom>()
             .init_resource::<PageNow>()
             .init_resource::<Mirror>()
             .init_resource::<MenuPicture>()
@@ -178,6 +179,8 @@ struct Hud {
 
     canvas: Canvas,
     screen: Option<Screen>,
+    /// So long the small map has been as it is.
+    map_age: f32,
     /// Somebody else paints, on a machine that may be slow.
     coarse: bool,
 
@@ -201,6 +204,8 @@ impl Hud {
         seconds.min(if self.coarse { 0.25 } else { 0.1 })
     }
 }
+/// With [`MapSeldom`] the small map stands for so many seconds at least. That makes 20 maps a second of 60 frames, and 15 of 30.
+const SELDOM: f32 = 0.045;
 /// How long a hint may come after what it is about.
 const FRESH: f32 = 20.0;
 
@@ -1168,6 +1173,7 @@ struct Around<'w, 's> {
     lines: Res<'w, MapLines>,
     grounds: Res<'w, MapGrounds>,
     names: Res<'w, MapNames>,
+    map_seldom: Res<'w, MapSeldom>,
     wheel: Res<'w, Wheel>,
     scope: Res<'w, Scope>,
     picture: Res<'w, MenuPicture>,
@@ -1526,23 +1532,34 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
     let steady = settings.steady();
     let search = search(game, steady, now);
 
-    let map = SmallMap::new(
-        places.map,
-        SmallMapInput {
-            at: flat(at),
-            look,
-            face,
-            radius: map_radius(speed, flat(at), search),
-            round: settings.round_map,
-            turning: settings.turn_map,
-            contrast: settings.contrast,
-            marks: &marks(hud, game.blips.as_deref(), settings),
-            route: &mut hud.gps.route.iter().flat_map(|r| r.ahead()),
-            route_ink: route_ink(&hud.gps),
-            search,
-            grounds: &grounds(&game.grounds),
-        },
-    );
+    // On a slow processor it stays for a few frames as it is, with everything on it.
+    hud.map_age += dt;
+    let last = match &hud.screen {
+        Some(Screen::Play(last)) if game.map_seldom.0 && hud.map_age < SELDOM => last.map.clone(),
+        _ => None,
+    };
+    if last.is_none() {
+        hud.map_age = 0.0;
+    }
+    let map = last.unwrap_or_else(|| {
+        SmallMap::new(
+            places.map,
+            SmallMapInput {
+                at: flat(at),
+                look,
+                face,
+                radius: map_radius(speed, flat(at), search),
+                round: settings.round_map,
+                turning: settings.turn_map,
+                contrast: settings.contrast,
+                marks: &marks(hud, game.blips.as_deref(), settings),
+                route: &mut hud.gps.route.iter().flat_map(|r| r.ahead()),
+                route_ink: route_ink(&hud.gps),
+                search,
+                grounds: &grounds(&game.grounds),
+            },
+        )
+    });
     let part = |v: f32, full: f32| (v / full.max(1.0) * 100.0).ceil().clamp(0.0, 100.0) as u8;
     let vitals = Vitals { health: part(health.now, health.full), armour: part(health.armour, 100.0), flash: hud.flash > 0.0 && !steady };
 

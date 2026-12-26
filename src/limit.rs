@@ -23,7 +23,7 @@ use oc_hud::{
     auto::{Auto, SMOOTH, Sample},
     bindings::Bindings,
     settings::{self, LIMITS},
-    wants::{AtTitle, Loading, Settings, SettingsFile},
+    wants::{AtTitle, Loading, MapSeldom, Settings, SettingsFile},
 };
 use oc_missions::plugin::Desk;
 use oc_platform::time::Instant;
@@ -290,6 +290,53 @@ fn find_quality(
     }
 }
 
+/// Whether the processor is too slow, from what a frame and the game's side of it take, second by second. With the map drawn less often
+/// that side is a little shorter, so the way back is further.
+#[derive(Default)]
+struct Slow {
+    frames: f32,
+    elapsed: f32,
+    work: f32,
+    /// Seconds in a row that speak against what it is now.
+    against: u8,
+    is: bool,
+}
+impl Slow {
+    fn frame(&mut self, elapsed: f32, work: f32, budget: f32) -> bool {
+        (self.frames, self.elapsed, self.work) = (self.frames + 1.0, self.elapsed + elapsed, self.work + work);
+        if self.elapsed >= 1000.0 {
+            let part = |ms: f32| ms / self.frames / budget;
+            let against = if self.is { part(self.work) < 0.75 } else { part(self.work) >= 0.9 && part(self.elapsed) > 1.1 };
+            self.against = if against { self.against + 1 } else { 0 };
+            if self.against >= 5 {
+                (self.against, self.is) = (0, !self.is);
+            }
+            (self.frames, self.elapsed, self.work) = (0.0, 0.0, 0.0);
+        }
+        self.is
+    }
+}
+
+/// Where the processor is too slow the small map is drawn less often. A script that only measures keeps it as it is.
+fn rest_map(
+    playing: Playing,
+    frame: Res<FrameWork>,
+    finds: Res<Finds>,
+    settings: Res<Settings>,
+    map: Option<ResMut<MapSeldom>>,
+    mut slow: Local<Slow>,
+) {
+    let (Some(mut map), Some(start)) = (map, frame.began) else { return };
+    if *finds != Finds::Nothing && playing.allows_measurement(*finds == Finds::Script) {
+        let work = (Instant::now() - start).as_secs_f32() * 1000.0;
+        let before = slow.is;
+        if slow.frame(frame.elapsed.min(100.0), work.min(100.0), wanted(settings.limit)) != before {
+            info!("the small map is drawn {} now", if slow.is { "20 times a second at most" } else { "in every frame" });
+            map.0 = slow.is;
+        }
+    }
+}
+
 /// Milliseconds a frame should take with this limit.
 fn wanted(limit: usize) -> f32 {
     match LIMITS.get(limit) {
@@ -327,7 +374,7 @@ impl Plugin for AutoQualityPlugin {
             .init_resource::<Auto>()
             .init_resource::<FrameWork>()
             .add_systems(First, begin_work)
-            .add_systems(Last, find_quality.before(PaceWait));
+            .add_systems(Last, (rest_map, find_quality).chain().before(PaceWait));
     }
 }
 
@@ -449,6 +496,17 @@ mod tests {
         assert_eq!([run(500, 40.0), run(200, 40.0)], [(2, false), (0, false)], "Low is tried after 23 seconds");
         assert_eq!(run(1800, 25.0), (0, true), "and kept, for it helped");
         std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn the_small_map_rests_only_where_the_processor_is_the_limit() {
+        let mut slow = Slow::default();
+        let mut run = |frames: usize, elapsed: f32, work: f32| (0..frames).filter(|_| slow.frame(elapsed, work, SMOOTH)).count();
+        assert_eq!([run(3000, 16.7, 15.9), run(1500, 30.0, 9.0)], [0, 0], "a fast computer, and a slow graphics card");
+        assert_eq!(run(200, 24.0, 23.0), 0, "a few seconds");
+        assert!(run(100, 24.0, 23.0) > 0);
+        assert_eq!(run(1000, 18.0, 13.5), 1000, "a little better");
+        assert!(run(1000, 17.0, 8.0) < 400);
     }
 
     #[test]

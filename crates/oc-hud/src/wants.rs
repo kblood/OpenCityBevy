@@ -27,6 +27,10 @@ pub struct HudPicture {
 #[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
 pub struct Mirror(pub Option<std::sync::Arc<crate::pages::Picture>>);
 
+/// The small map is drawn 15 to 20 times a second only, and not in every frame. **Core** sets it where the processor is too slow.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MapSeldom(pub bool);
+
 /// How far the city's loading is, 0 to 1. **Core** writes it; the HUD draws the loading screen until it is 1. It starts at 1. From 0.95
 /// on the city is there and the shaders are still being built.
 #[derive(Resource, Clone, Copy, Debug)]
