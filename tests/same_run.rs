@@ -278,6 +278,13 @@ fn trial_costs() {
         while !app.world().get_resource::<Game>().is_some_and(|g| g.ready) {
             app.update();
         }
+        // User and system time of all threads, in hundredths of a second.
+        let used = || -> f64 {
+            let text = std::fs::read_to_string("/proc/self/stat").unwrap();
+            let after: Vec<&str> = text.rsplit(") ").next().unwrap().split(' ').collect();
+            after[11].parse::<f64>().unwrap() + after[12].parse::<f64>().unwrap()
+        };
+        let before = used();
         let mut all: Vec<f64> = (0..750)
             .map(|_| {
                 let began = Instant::now();
@@ -287,6 +294,7 @@ fn trial_costs() {
             .collect();
         let sum: f64 = all.iter().sum();
         all.sort_by(f64::total_cmp);
+        println!("COST {to}: {:.3} ms of processor time a frame", (used() - before) * 10.0 / 750.0);
         println!(
             "COST {to}: {} archetypes, frame {:.3} ms on average, {:.3} median, {} kB in memory",
             app.world().archetypes().len(),
@@ -316,10 +324,7 @@ fn trial_costs() {
         return;
     }
     let mut told = String::new();
-    for hows in [["|to0", "|to0|more"], ["", "|more"], ["|to64", "|to64|more"]] {
-        told += &compare("car-park.txt", hows, 15.0, Duration::from_secs(100));
-    }
-    for to in ["4096", "0", "8191", "4096", "0", "8191", "4096", "0", "8191"] {
+    for to in ["0", "4096", "8191", "0", "4096", "8191", "0", "4096", "8191", "0", "4096", "8191"] {
         let mut it = Command::new(std::env::current_exe().unwrap());
         it.args(["--exact", "trial_costs", "--nocapture"]).env("OPENCITY_COST", to);
         let out = it.output().unwrap();
