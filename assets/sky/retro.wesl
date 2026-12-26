@@ -838,14 +838,17 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     let eye = -to_eye / max(distance, 0.001);
     let night = look.sun_colour.w;
     let seconds = look.ambient_up.w;
-    var texel = textureSample(skins, skins_sampler, in.uv, in.layer);
+    // Bodywork flags a broken pane per face, even when two windows share skin texels.
+    let smashed = (in.code == CAR || in.code == COAT) && in.uv.y > 1.5;
+    let skin_uv = in.uv - vec2<f32>(0.0, select(0.0, 2.0, smashed));
+    var texel = textureSample(skins, skins_sampler, skin_uv, in.layer);
     let uv_right = dpdx(in.uv);
     let uv_down = dpdy(in.uv);
     if (in.code == CAR || in.code == COAT || in.code == PANE || in.code == INSIDE) {
         // How many texels go into a dot, along the body where it slopes away and across. Farther off they do not show.
         let most = 128.0 * max(length(uv_right), length(uv_down));
         let least = 128.0 * 128.0 * abs(uv_right.x * uv_down.y - uv_right.y * uv_down.x) / max(most, 0.0001);
-        if (least < 1.0 && most < 3.0) { texel = voted(in.uv, in.layer); }
+        if (least < 1.0 && most < 3.0) { texel = voted(skin_uv, in.layer); }
     } else if (in.code == EYE) {
         texel = eye_at(in.uv, abs(uv_right) + abs(uv_down), in.colour);
         if (texel.a < 0.5) { discard; }
@@ -915,6 +918,16 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
     if (car && (in.tag & TAG_SEE_THROUGH) != 0u && in.uv.x > OWN_WHEEL) { discard; }
     // The player looks out of this car: its glass is open, from both sides.
     if ((in.code == INSIDE || ((in.tag & TAG_SEE_THROUGH) != 0u && (in.code == CAR || in.code == COAT))) && is_glass(texel)) { discard; }
+    if (smashed && is_glass(texel)) {
+        // Keep jagged remnants at the frame. Empty space between them shows the cabin.
+        let cell = skin_uv * vec2<f32>(textureDimensions(skins));
+        let tooth = abs(fract((cell.x + cell.y) * 0.23) - 0.5);
+        let edge = vec2<f32>(0.7 + 4.0 * tooth) / vec2<f32>(textureDimensions(skins));
+        let upper = textureSampleLevel(skins, skins_sampler, skin_uv + edge, in.layer, 0.0);
+        let lower = textureSampleLevel(skins, skins_sampler, skin_uv - edge, in.layer, 0.0);
+        if (is_glass(upper) && is_glass(lower)) { discard; }
+        texel = vec4<f32>(0.57, 0.70, 0.76, 1.0);
+    }
     if ((in.tag & TAG_SEE_THROUGH) != 0u && in.code != CAR && in.code != COAT && threshold > distance * 1.1 - 0.35) { discard; }
     // Whoever sits behind a pane shows through it, less through a darker one.
     if ((in.code == CAR || in.code == COAT) && distance < 54.0 && is_glass(texel)) {
