@@ -11,6 +11,11 @@ const NO_LIGHT: f32 = 60.0;
 /// They walk to one of the points on their way that are so far apart. One is done when it is no further than the second.
 const APART: f32 = 6.0;
 const DONE: f32 = 1.5;
+/// And one that is no further from them than this is done too, however far along the way it is: that doubles back at some corners.
+const HERE: f32 = 0.6;
+/// Up to so many corners are left out if the way round by them is so much longer than straight on: some lie out in the road.
+const CORNERS: usize = 5;
+const ROUND: f32 = 1.6;
 /// So near to a crossing they look whether they may cross, and so far on it nobody stops any more.
 const LOOKS: f32 = 0.9;
 const ON_IT: f32 = 0.6;
@@ -34,6 +39,9 @@ struct Line {
     a: usize,
     b: usize,
     length: f32,
+    /// Painted on the road.
+    zebra: bool,
+    /// It goes over a road.
     crosses: bool,
     light: Option<Light>,
 }
@@ -43,6 +51,8 @@ pub struct Walks {
     nodes: Vec<Vec2>,
     lines: Vec<Line>,
     out: Vec<Vec<usize>>,
+    /// The carriageways: x0, z0, x1, z1.
+    roads: Vec<[f32; 4]>,
     /// Those with lights.
     pub junctions: Vec<String>,
 }
@@ -83,6 +93,19 @@ fn part(a: Vec2, b: Vec2, p: Vec2) -> f32 {
     ((p - a).dot(d) / d.length_squared().max(1e-6)).clamp(0.0, 1.0)
 }
 
+/// How many metres from `a` to `b` are over one of these roads.
+fn street(roads: &[[f32; 4]], a: Vec2, b: Vec2) -> f32 {
+    let (low, high, length) = (a.min(b), a.max(b), a.distance(b));
+    let near: Vec<_> = roads.iter().filter(|r| r[0] < high.x && r[2] > low.x && r[1] < high.y && r[3] > low.y).collect();
+    if near.is_empty() {
+        return 0.0;
+    }
+    let steps = (length / 0.25).ceil().max(1.0);
+    let over = |p: Vec2| near.iter().any(|r| p.x > r[0] + 0.05 && p.x < r[2] - 0.05 && p.y > r[1] + 0.05 && p.y < r[3] - 0.05);
+    let on = (0..=steps as u32).filter(|i| over(a.lerp(b, *i as f32 / steps))).count();
+    on as f32 * length / (steps + 1.0)
+}
+
 impl Walks {
     /// `roads` are the carriageways: x0, z0, x1, z1. A line over one of them is a crossing, whatever it is called.
     pub fn parse(text: &str, roads: &[[f32; 4]]) -> Result<Walks, String> {
@@ -91,7 +114,7 @@ impl Walks {
         let junctions: Vec<String> = file.intersections.into_iter().filter(|j| j.mode == "signal").map(|j| j.id).collect();
         let index: HashMap<&str, usize> = net.nodes.iter().enumerate().map(|(i, n)| (n.id.as_str(), i)).collect();
         let nodes: Vec<Vec2> = net.nodes.iter().map(|n| Vec2::new(n.x, n.z)).collect();
-        let mut walks = Walks { out: vec![vec![]; nodes.len()], nodes, lines: vec![], junctions };
+        let mut walks = Walks { out: vec![vec![]; nodes.len()], nodes, lines: vec![], roads: roads.to_vec(), junctions };
         for e in &net.edges {
             let (Some(&a), Some(&b)) = (index.get(e.a.as_str()), index.get(e.b.as_str())) else {
                 return Err(format!("graph.json: walk edge {}/{} has no such node", e.a, e.b));
@@ -101,18 +124,15 @@ impl Walks {
             if length < 0.01 {
                 continue;
             }
-            let (low, high) = (p.min(q), p.max(q));
-            let near: Vec<_> = roads.iter().filter(|r| r[0] < high.x && r[2] > low.x && r[1] < high.y && r[3] > low.y).collect();
-            let steps = (length / 0.25).ceil() as i32;
-            let over = |p: Vec2| near.iter().any(|r| p.x > r[0] + 0.05 && p.x < r[2] - 0.05 && p.y > r[1] + 0.05 && p.y < r[3] - 0.05);
-            let crosses = e.kind == "crossing" || (0..=steps).any(|i| over(p.lerp(q, i as f32 / steps as f32)));
+            let zebra = e.kind == "crossing";
+            let crosses = zebra || street(roads, p, q) > 0.0;
             let axis = usize::from((q - p).y.abs() > (q - p).x.abs());
             let junction = e.junction.as_ref().filter(|_| crosses).and_then(|j| walks.junctions.iter().position(|k| k == j));
             let light = junction.map(|junction| Light { junction, axis });
             for n in [a, b] {
                 walks.out[n].push(walks.lines.len());
             }
-            walks.lines.push(Line { a, b, length, crosses, light });
+            walks.lines.push(Line { a, b, length, zebra, crosses, light });
         }
         Ok(walks)
     }
@@ -168,17 +188,46 @@ impl Walks {
         if !(cost[n] + c).is_finite() {
             return None;
         }
-        // From the end to the beginning: each place, and what they walk over to get there.
+        // From the end to the beginning: each place, and the line they walk along to get there.
         let mut back = vec![(goal.2, None)];
         while let Some(i) = came[n] {
             let l = &self.lines[i];
-            back.push((self.nodes[n], l.crosses.then_some(l.light)));
+            back.push((self.nodes[n], Some(i)));
             n = if l.a == n { l.b } else { l.a };
         }
         back.push((self.nodes[n], None));
         back.push((start.2, None));
         back.reverse();
-        Some(Route::new(back))
+        Some(Route::new(self.straight(&back)))
+    }
+
+    /// Without the corners that only lead there and back, and what they walk over to each place. No crossing is left out.
+    fn straight(&self, places: &[(Vec2, Option<usize>)]) -> Vec<(Vec2, Option<Option<Light>>)> {
+        let line = |i: usize| places[i].1.map(|l| &self.lines[l]);
+        let (mut out, mut i) = (vec![(places[0].0, None)], 0);
+        while i + 1 < places.len() {
+            let (from, mut next, mut long, mut road) = (places[i].0, i + 1, 0.0, 0.0);
+            for j in i + 1..places.len().min(i + 1 + CORNERS) {
+                if line(j).is_some_and(|l| l.zebra) {
+                    break;
+                }
+                let (a, b) = (places[j - 1].0, places[j].0);
+                (long, road) = (long + a.distance(b), road + street(&self.roads, a, b));
+                let shorter = j > i + 1 && long > ROUND * from.distance(places[j].0);
+                if shorter && street(&self.roads, from, places[j].0) <= road + 0.1 {
+                    next = j;
+                }
+            }
+            let to = places[next].0;
+            let over = if next == i + 1 {
+                line(next).filter(|l| l.crosses).map(|l| l.light)
+            } else {
+                (street(&self.roads, from, to) > 0.0).then_some(None)
+            };
+            out.push((to, over));
+            i = next;
+        }
+        out
     }
 }
 
@@ -211,14 +260,16 @@ pub struct Route {
     off: f32,
     /// Seconds they have waited at this crossing.
     waited: f32,
-    /// They may walk over the crossing that begins there.
+    /// They may walk over the crossing that begins there, and over those before it.
     over: f32,
+    /// They have been so far, and do not go back before it.
+    past: f32,
 }
 impl Route {
     /// The places on it, each with the crossing that leads there from the one before.
     fn new(places: Vec<(Vec2, Option<Option<Light>>)>) -> Route {
         let none = f32::NEG_INFINITY;
-        let mut r = Route { points: vec![], at: vec![], crossings: vec![], s: 0.0, off: 0.0, waited: 0.0, over: none };
+        let mut r = Route { points: vec![], at: vec![], crossings: vec![], s: 0.0, off: 0.0, waited: 0.0, over: none, past: 0.0 };
         for (p, crosses) in places {
             let from = r.length();
             let far = r.points.last().map_or(0.0, |q| q.distance(p));
@@ -256,7 +307,7 @@ impl Route {
     pub fn next(&mut self, p: Vec2, dt: f32, free: impl Fn(&Crossing, &Route, f32) -> bool) -> Next {
         let (mut s, mut off) = (self.s, f32::INFINITY);
         for i in 1..self.points.len() {
-            let (low, high) = (self.at[i - 1].max(self.s - ABOUT.0), self.at[i].min(self.s + ABOUT.1));
+            let (low, high) = (self.at[i - 1].max(self.s - ABOUT.0).max(self.past), self.at[i].min(self.s + ABOUT.1));
             if low <= high {
                 let (a, b) = (self.place(low), self.place(high));
                 let t = part(a, b, p);
@@ -267,25 +318,32 @@ impl Route {
             }
         }
         (self.s, self.off) = (s, if off.is_finite() { off } else { 0.0 });
-        if self.s > self.length() - DONE && self.off < 2.0 * DONE {
-            return Next::End;
-        }
-        let to = (((self.s + DONE) / APART).floor() + 1.0) * APART;
-        let there = |c: &&Crossing| self.s < c.from + ON_IT && c.from <= to && c.from != self.over;
-        if let Some(c) = self.crossings.iter().copied().find(|c| there(&c)) {
-            let begins = self.place(c.from);
-            if begins.distance(p) > LOOKS {
-                return Next::To(begins);
+        loop {
+            if self.s > self.length() - DONE && self.off < 2.0 * DONE {
+                return Next::End;
             }
-            if !free(&c, self, self.waited) {
-                self.waited += dt;
-                return Next::Waits;
+            let to = (((self.s + DONE) / APART).floor() + 1.0) * APART;
+            let there = |c: &&Crossing| self.s < c.from + ON_IT && c.from <= to && c.from > self.over;
+            if let Some(c) = self.crossings.iter().copied().find(|c| there(&c)) {
+                let begins = self.place(c.from);
+                if begins.distance(p) > LOOKS {
+                    return Next::To(begins);
+                }
+                if !free(&c, self, self.waited) {
+                    self.waited += dt;
+                    return Next::Waits;
+                }
+                (self.waited, self.over) = (0.0, c.from);
             }
-            (self.waited, self.over) = (0.0, c.from);
+            // Not across a corner: that would be over the road, or through a house.
+            let corner = self.at.iter().copied().find(|a| (self.s + DONE..to).contains(a));
+            let far = corner.unwrap_or(to).min(self.length());
+            let place = self.place(far);
+            if place.distance(p) > HERE || far >= self.length() {
+                return Next::To(place);
+            }
+            (self.s, self.past) = (far, far);
         }
-        // Not across a corner: that would be over the road, or through a house.
-        let corner = self.at.iter().copied().find(|a| (self.s + DONE..to).contains(a));
-        Next::To(self.place(corner.unwrap_or(to)))
     }
 }
 
@@ -351,6 +409,46 @@ pub mod tests {
         let over = [line("crossing", "0:-6", "0:6", "lights"), line("crossing", "180:-6", "180:6", "none")];
         let lines = [&side(-6)[..], &side(6)[..], &over[..]].concat().join(",");
         format!(r#"{{"intersections":[{{"id":"lights","mode":"signal"}}],"walk":{{"nodes":[{nodes}],"edges":[{lines}]}}}}"#)
+    }
+
+    /// Goes along a line of such pavements and crossings from its first place to its last, and tells everywhere they were.
+    fn along(places: &[(f32, f32)], crossing: usize) -> Vec<Vec2> {
+        let node = |(i, (x, z)): (usize, &(f32, f32))| format!(r#"{{"id":"{i}","x":{x},"z":{z}}}"#);
+        let line = |i: usize| {
+            let kind = if i == crossing { "crossing" } else { "corner" };
+            format!(r#"{{"kind":"{kind}","a":"{i}","b":"{}"}}"#, i + 1)
+        };
+        let nodes = places.iter().enumerate().map(node).collect::<Vec<_>>().join(",");
+        let lines = (0..places.len() - 1).map(line).collect::<Vec<_>>().join(",");
+        let text = format!(r#"{{"walk":{{"nodes":[{nodes}],"edges":[{lines}]}}}}"#);
+        let walks = Walks::parse(&text, &[[-90.0, -12.0, 90.0, 12.0]]).unwrap();
+        let (first, last) = (Vec2::from(places[0]), Vec2::from(places[places.len() - 1]));
+        let (mut way, mut p, mut were) = (walks.way(first, last).unwrap(), first, vec![]);
+        for _ in 0..900 {
+            let Next::To(to) = way.next(p, 0.1, |_, _, _| true) else {
+                assert!(p.distance(last) < 2.0, "it ends at {p}");
+                return were;
+            };
+            // So near `nav::Walker` stops.
+            assert!(p.distance(to) > 0.25, "it stops at {p}: {way:?}");
+            p += (to - p).normalize() * 0.135;
+            were.push(p);
+        }
+        panic!("still at {p}: {way:?}");
+    }
+
+    /// At [160, 12.5] in the city.
+    #[test]
+    fn nobody_stops_where_the_way_doubles_back_behind_a_crossing() {
+        along(&[(-20.0, -13.0), (0.0, -13.0), (0.0, 13.65), (-0.15, 12.65), (-20.0, 12.65)], 1);
+    }
+
+    /// At [13, -593] in the city a corner behind the crossing lies out in the road.
+    #[test]
+    fn nobody_walks_back_into_the_road_for_a_corner_that_lies_in_it() {
+        let were = along(&[(-20.0, 13.0), (0.0, 13.0), (0.0, -13.0), (1.0, -7.0), (1.0, -25.0), (1.0, -50.0)], 1);
+        let back = were.windows(2).map(|w| w[1].y - w[0].y).filter(|d| *d > 0.0).sum::<f32>();
+        assert!(back < 0.5, "{back} m back");
     }
 
     #[test]
