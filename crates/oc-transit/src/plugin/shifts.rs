@@ -287,7 +287,7 @@ pub(super) fn work(
     (mut out, mut got_in): (Out, MessageWriter<GotIn>),
     mut crashes: MessageReader<Crash>,
     mut cars: Query<(&Body, &mut Vehicle), Without<Person>>,
-    mut people: Query<(&Body, &mut Walk, &mut Act, Has<Dead>), With<Person>>,
+    mut people: Query<(&Body, &mut Walk, &mut Act, &Person, Has<Dead>)>,
     (mut goal, mut work): (ResMut<WorkGoal>, ResMut<Work>),
 ) {
     let (now, p) = (clock.seconds, &mut *office);
@@ -343,7 +343,8 @@ pub(super) fn work(
     let mood = shift.ride.feel(flat(body.velocity), clock.dt);
     if !shift.riders.is_empty() {
         if mood == Mood::Grumbles {
-            out.say("Passenger", shift::grumble(chance(shift.riders[0].who.index_u32(), now as u32)));
+            let seed = people.get(shift.riders[0].who).map_or(0, |p| p.3.seed);
+            out.say("Passenger", shift::grumble(chance(seed, now as u32)));
         } else if mood == Mood::Leaves && !shift.fled {
             shift.fled = true;
             out.say("Passenger", "Stop! Stop the bus! We are getting off!");
@@ -438,7 +439,7 @@ pub(super) fn work(
     let (road, door) = (yaw_of(-right(yaw_of(stop.way))), flat(from_frame(body.at, body.yaw, FRONT_DOOR)));
     let mut n = 0;
     shift.folk.retain_mut(|w| {
-        let Ok((at, mut walk, mut act, _)) = people.get_mut(w.who) else { return true };
+        let Ok((at, mut walk, mut act, person, _)) = people.get_mut(w.who) else { return true };
         let slot = stop.queue(n);
         n += 1;
         w.boards = w.boards.filter(|_| boarding);
@@ -454,7 +455,7 @@ pub(super) fn work(
         act.set_if_neq(Act::Sit);
         commands.entity(w.who).insert(Seated { car: shift.car, seat });
         got_in.write(GotIn { who: w.who, car: shift.car, seat, pulled_out: None });
-        let on = shift::rides(left - 1, chance(w.who.index_u32(), shift.served as u32));
+        let on = shift::rides(left - 1, chance(person.seed, shift.served as u32));
         shift.riders.push(Rider { who: w.who, seat, to: (shift.next + on) % line.stops.len() });
         shift.earned += FARE;
         out.pay.write(Pay { amount: FARE, why: "Bus fare".into() });

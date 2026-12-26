@@ -113,6 +113,34 @@ fn the_shot_fall_and_get_up_and_guns_have_an_end() {
     assert!(app.world().get::<Lies>(who).is_none(), "on the way up");
 }
 
+/// Far away a body is moved every third frame only. Which one must not hang on how many things were made before it: the medics go to `Lies`.
+#[test]
+fn the_far_fall_the_same_with_more_things_about() {
+    let fall = |more: usize| {
+        let mut app = game();
+        for _ in 0..more {
+            app.world_mut().spawn_empty();
+        }
+        let at = Vec3::Z * 50.0;
+        let who = person(&mut app, Role::Criminal, at, Act::Move);
+        run(&mut app, 10);
+        let push = Vec3::new(2.0, 0.0, 6.0);
+        app.world_mut().write_message(Hurt { who, by: None, amount: 100.0, how: Harm::Shot, at: at + Vec3::Y * 1.3, push });
+        *app.world_mut().get_mut::<Act>(who).unwrap() = Act::Limp;
+        let way = |app: &mut App| {
+            run(app, 1);
+            app.world().get::<Lies>(who).map(|l| l.at)
+        };
+        (0..90).map(|_| way(&mut app)).collect::<Vec<_>>()
+    };
+    let alone = fall(0);
+    let (first, last) = (alone.iter().flatten().next().expect("it falls"), alone[89].unwrap());
+    assert!(first.distance(last) > 0.3, "from {first} to {last}");
+    for more in 1..3 {
+        assert_eq!(alone, fall(more), "with {more} more");
+    }
+}
+
 #[test]
 fn guns_come_out_of_the_window_and_stay_out_of_the_water() {
     let mut app = game();

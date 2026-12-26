@@ -83,6 +83,7 @@ pub(super) fn play(
     clock: Res<Clock>,
     weather: Res<Weather>,
     pressed: Res<Pressed>,
+    cars: Query<&Vehicle>,
     server: Option<Res<AssetServer>>,
     mut gossip: ResMut<Gossips>,
     mut shown: ResMut<RadioNow>,
@@ -117,7 +118,7 @@ pub(super) fn play(
         set.dials.retain(|e, _| *e == car);
     }
     let count = set.stations.len();
-    let first = (Chance(car.to_bits()).roll() as usize) % count;
+    let first = (Chance(cars.get(car).map_or(0, |v| v.own as u64)).roll() as usize) % count;
     let dial = set.dials.entry(car).or_insert(Some(first));
     let (next, last) = (pressed.now(Action::RadioNext), pressed.now(Action::RadioLast));
     let turned = pressed.focus == Focus::Game && (next || last);

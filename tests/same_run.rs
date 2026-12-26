@@ -50,7 +50,10 @@ fn snap(phase: &'static str) -> impl FnMut(&mut World) {
         let mut all = format!("{phase}, {} resources came late, at {now:.3}\n", order::late(world));
         let mut q = world.query::<(Entity, &Body, Who, How)>();
         for (e, b, (owner, person, car), (walk, act, seated, health, pedals)) in q.iter(world) {
-            let what = person.map_or_else(|| car.map_or(String::new(), |c| c.model.clone()), |p| format!("{:?} {}", p.role, p.seed));
+            let what = person.map_or_else(
+                || car.map_or(String::new(), |c| format!("{} no. {},", c.model, c.own)),
+                |p| format!("{:?} {}", p.role, p.seed),
+            );
             all += &format!("{e}\t{} {what} {:?} {:?} {:?}", owner.map_or("", |o| o.0), b.at.to_array(), b.yaw, b.velocity.to_array());
             if let Some(w) = walk {
                 all += &format!(" walk {:?} {:?} {:?}", w.way.to_array(), w.speed, w.face);
@@ -218,6 +221,9 @@ fn compare(script: &str, hows: [&str; 2], until: f64, limit: Duration) -> String
                 found.insert("5 bodies", told(&states));
                 break "they differ".into();
             }
+        }
+        if a.contains(" no. 0,") {
+            break "a car without a number of its own".to_string();
         }
         let now: f64 = last.rsplit(' ').next().and_then(|t| t.parse().ok()).unwrap_or(0.0);
         if now > until {
