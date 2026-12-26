@@ -170,10 +170,10 @@ plays the whole game with no window, picture or sound, as fast as it goes, and p
 ### A written script
 
 ```
-OpenCityBevy --play <script> [--draw] [--out <folder>]
+OpenCityBevy --play <script> [--draw] [--hurry] [--out <folder>]
 ```
 
-plays a script through real key and mouse messages, as a person would, and tells what happens on the way: notices, crimes, wounds, stars and payments with their times. Without `--draw` it needs no graphics card; with it, the script can take pictures. The commands are listed at the top of `src/play.rs`.
+plays a script through real key and mouse messages, as a person would, and tells what happens on the way: notices, crimes, wounds, stars and payments with their times. Without `--draw` it needs no graphics card; with it, the script can take pictures. With `--hurry` it does not wait for the clock on the wall. `OPENCITY_SMOKE_BARE=1 node scripts/smoke.mjs` plays the scripts like that, several at once, without a graphics card. The commands are listed at the top of `src/play.rs`.
 
 Runs that play by themselves and draw (the smoke, a script, or the bot in a window) make 30 frames a second and sleep in between. Only the last 20 seconds of the smoke run free, at the same five places each time, and only those frames count as speed. The game moves in ticks of 1/60 s, so the frame rate does not change what happens.
 

@@ -1,6 +1,7 @@
 //! `--play <script>`: plays a written script through real key and mouse messages, as a person would, and tells what happens on the
 //! way: every notice, line, crime, wound, star and payment with its time. Without `--draw` there is no picture and no graphics
-//! card; with it, `shot` writes pictures. Always at most 30 frames a second. One command a line; `#` starts a remark.
+//! card; with it, `shot` writes pictures. At most 30 frames a second, or with `--hurry` as many as the processor makes: the game's clock
+//! goes by frames, so that the same happens in it. One command a line; `#` starts a remark.
 //!
 //! - `wait s`, `tap key [n]`, `hold key[+key] s`, `turn degrees [pitch]`, `shot name [key+key]` (keys still held), `state`, `log text`
 //! - `fast s [key+key]`: runs without the frame limit for so long, keys held, and tells the frame times, and of slow ones
@@ -545,6 +546,7 @@ struct Play {
     film_at: f32,
     started: Instant,
     limit: f32,
+    hurry: bool,
     settled: u32,
     step: f32,
     setbacks: u32,
@@ -1957,7 +1959,7 @@ fn act(
                 let told = smoke::statistics(&all[all.len().min(10)..]);
                 play.say(w.clock.seconds, format!("FRAMES {told}"));
                 play.fast = None;
-                pace.frame = Some(FRAME);
+                pace.frame = (!play.hurry).then_some(FRAME);
                 *time = TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(play.step));
                 done = Some(true);
             }
@@ -2662,7 +2664,7 @@ fn act(
             done = Some(true);
         }
         "hurry" => {
-            pace.frame = (word(1) == "off").then_some(FRAME);
+            pace.frame = (word(1) == "off" && !play.hurry).then_some(FRAME);
             done = Some(true);
         }
         "costs" => match &mut laps.2 {
@@ -3378,6 +3380,8 @@ pub struct PlayPlugin {
     pub limit: f32,
     /// Game seconds a frame are this many thirtieths.
     pub haste: f32,
+    /// Does not wait for the next thirtieth of a second. Nobody sees or hears such a run.
+    pub hurry: bool,
 }
 
 impl Plugin for PlayPlugin {
@@ -3448,6 +3452,7 @@ impl Plugin for PlayPlugin {
                 dir: self.dir.clone(),
                 started: Instant::now(),
                 limit: self.limit,
+                hurry: self.hurry,
                 settled: 0,
                 step: step.as_secs_f32(),
                 setbacks: 0,
@@ -3478,6 +3483,7 @@ impl Plugin for PlayPlugin {
             })
             .insert_resource(laps)
             .insert_resource(Drawing(drawing.clone()))
+            .insert_resource(Pace::of((!self.hurry).then_some(FRAME)))
             .add_plugins((PacePlugin, WatchPlugin))
             .add_systems(First, (begin_laps, act).chain())
             .add_systems(
