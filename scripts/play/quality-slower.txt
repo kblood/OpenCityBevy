@@ -1,6 +1,7 @@
 # Automatic on a much slower processor: three times the game's own work comes on top of it in every frame, so all of it shrinks with the
 # people and cars. Low is tried after 23 seconds and has to be kept 40 seconds later. Then that load is gone: after two calm minutes the
-# quality goes up one step, once. Look at "the quality is ..." and at what FRAMES says. Run with --auto-quality on. Only when it is asked
+# quality goes up one step, once. They pass at 60 frames a second, as for a player: at the 30 of a play's other steps a processor clocks
+# down and seems busier than it is. Look at "the quality is ..." and at what FRAMES says. Run with --auto-quality on. Only when it is asked
 # for.
 title off
 tap backspace 3
@@ -21,7 +22,7 @@ wait 8
 frames 10 kept still
 busy off
 frames 10 light still
-wait 125
+frames 130 calm still 60
 frames 10 up still
 wait 20
 frames 10 end still
