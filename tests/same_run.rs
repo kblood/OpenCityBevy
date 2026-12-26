@@ -162,9 +162,6 @@ fn compare(script: &str, until: f64, limit: Duration) -> String {
     let end = loop {
         let [a, b] = twins.each_mut().map(Twin::next);
         let (Some(a), Some(b)) = (a, b) else { break "it ended".to_string() };
-        if a.contains(" no. 0,") {
-            break "a car without a number of its own".to_string();
-        }
         snaps += 1;
         last = a.lines().next().unwrap_or_default().to_string();
         if a != b {
@@ -195,6 +192,9 @@ fn compare(script: &str, until: f64, limit: Duration) -> String {
                 found.insert("5 bodies", told(&states));
                 break "they differ".into();
             }
+        }
+        if a.contains(" no. 0,") {
+            break "a car without a number of its own".to_string();
         }
         let now: f64 = last.rsplit(' ').next().and_then(|t| t.parse().ok()).unwrap_or(0.0);
         if now > until {
