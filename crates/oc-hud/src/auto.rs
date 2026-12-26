@@ -16,11 +16,14 @@ const EMPTIES: f32 = 25_000.0;
 const DOWN: u8 = 5;
 const FIRST_UP: u8 = 12;
 const UP: u8 = 40;
-/// So long the load has to be below this before the one way back up from a Low that had been tried and kept. Above it a step up
-/// cannot succeed; between the two it is a try, and the rule for the card takes it back if it has to. A single busy window costs so
-/// many calm ones, not all of them.
+/// So long the load has to be gone before the one way back up from a Low that had been tried and kept: the card needs no more than
+/// this part of the budget, and the processor no more than this or than so much of what it needed before Low. A processor with little
+/// to do slows its clock down, so the same work takes longer there; never more than this part of the budget all the same. It is a try,
+/// and the other rules take it back if they have to. A single busy window costs so many calm ones, not all of them.
 const LATE_UP: u8 = 120;
 const CALM: f32 = 0.7;
+const GONE: f32 = 0.6;
+const NEARLY: f32 = 0.85;
 const BUSY: u8 = 10;
 /// So many windows before a trial are compared with as many after it, by their medians.
 const LONG: usize = 15;
@@ -99,6 +102,11 @@ impl Stretch {
         frames.sort_by(f32::total_cmp);
         frames.get(frames.len() / 2).copied().unwrap_or(0.0)
     }
+
+    /// What the processor needed for a frame.
+    fn mean_cpu(&self) -> f32 {
+        self.cpu / self.windows.max(1) as f32
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -117,13 +125,14 @@ struct Trial {
     /// What comes back if it is good for nothing.
     from: Look,
     ceiling: usize,
-    /// What a frame took before it.
+    /// What a frame took before it, and what the processor needed for one.
     before: f32,
+    cpu: f32,
     since: Stretch,
 }
 impl Trial {
-    fn new(kind: Kind, from: Look, ceiling: usize, before: f32) -> Self {
-        Self { kind, from, ceiling, before, since: Stretch::default() }
+    fn new(kind: Kind, from: Look, ceiling: usize, before: &Stretch) -> Self {
+        Self { kind, from, ceiling, before: before.median(), cpu: before.mean_cpu(), since: Stretch::default() }
     }
 
     fn is_useless(&self, budget: f32) -> bool {
@@ -153,8 +162,8 @@ pub struct Auto {
     /// What a frame took before the last step that was taken back, and what the streets were then.
     refused: Option<(f32, bool)>,
     /// The way back from a trial that was kept, as long as it is open: the ceiling from before Low, 0 where only the streets were
-    /// thinned. And whether it has been taken.
-    back: Option<usize>,
+    /// thinned, and what the processor needed then. And whether it has been taken.
+    back: Option<(usize, f32)>,
     been_back: bool,
 }
 
@@ -241,7 +250,13 @@ impl Auto {
         }
         let is_steady = may.raise && window.uncertain <= window.frames / 10;
         self.roomy = if is_steady && load <= 0.58 { self.roomy.saturating_add(1) } else { 0 };
-        self.calm = if is_steady && load <= CALM { self.calm.saturating_add(1) } else { self.calm.saturating_sub(BUSY) };
+        // Streets that fill again are nothing to the card.
+        let is_gone = self.back.is_some_and(|(ceiling, cpu)| {
+            let frames = window.frames as f32;
+            (level >= ceiling || window.gpu <= budget * CALM * frames)
+                && window.cpu <= (cpu * GONE).clamp(budget * CALM, budget * NEARLY) * frames
+        });
+        self.calm = if is_steady && is_gone { self.calm.saturating_add(1) } else { self.calm.saturating_sub(BUSY) };
 
         if self.card.windows >= usize::from(DOWN) && level > 0 {
             // A tier that has proved too costly stays out of reach for this Automatic session.
@@ -249,7 +264,7 @@ impl Auto {
             let trial = match self.trial.take().filter(|t| t.kind == Kind::Streets) {
                 // Thin streets still have to show what they are good for, and the picture will not come back with the others.
                 Some(t) => Some(Trial { from: Look { quality: level - 1, ..t.from }, ceiling: level - 1, since: Stretch::default(), ..t }),
-                None => self.refused.is_none().then(|| Trial::new(Kind::Card, look, ceiling, self.card.median())),
+                None => self.refused.is_none().then(|| Trial::new(Kind::Card, look, ceiling, &self.card)),
             };
             return self.step(Look { quality: level - 1, ..look }, trial);
         }
@@ -259,7 +274,7 @@ impl Auto {
                 self.trial = Some(trial);
             } else if !trial.is_useless(budget) {
                 if trial.kind != Kind::Card && !self.been_back {
-                    self.back = Some(if trial.kind == Kind::Low { trial.ceiling } else { 0 });
+                    self.back = Some((if trial.kind == Kind::Low { trial.ceiling } else { 0 }, trial.cpu));
                 }
             } else if trial.kind == Kind::Streets && level > 0 && self.is_heavier(trial.before, false) {
                 // That was not enough: Low as well, compared with the frames from before all of it.
@@ -280,7 +295,7 @@ impl Auto {
             let thins = may.thin && !look.thin;
             if self.is_heavier(before, thins) {
                 let kind = if thins { Kind::Streets } else { Kind::Low };
-                let trial = Trial::new(kind, look, self.ceiling, before);
+                let trial = Trial::new(kind, look, self.ceiling, &self.slow);
                 let next = if thins { Look { thin: true, ..look } } else { Look { quality: 0, ..look } };
                 (self.thinned, self.ceiling) = (self.thinned || thins, if thins { self.ceiling } else { 0 });
                 // Streets that are thin already have nobody left to go.
@@ -297,7 +312,7 @@ impl Auto {
             return self.step(next, None);
         }
         if self.calm >= LATE_UP
-            && let Some(ceiling) = self.back.take_if(|ceiling| level < *ceiling || look.thin)
+            && let Some((ceiling, _)) = self.back.take_if(|(ceiling, _)| level < *ceiling || look.thin)
         {
             (self.ceiling, self.thinned, self.been_back) = (self.ceiling.max(ceiling), false, true);
             let next = if level < ceiling { Look { quality: level + 1, ..look } } else { Look { thin: false, ..look } };
@@ -517,12 +532,25 @@ mod tests {
         let load = |pause: usize| {
             move |n: usize, _: usize| match n {
                 0..1300 => work(26.0, 25.0, 4.0),
-                _ if n % pause < 60 => work(17.0, 14.0, 4.0),
+                _ if n % pause < 120 => work(17.0, 15.5, 4.0),
                 _ => work(17.0, 11.0, 4.0),
             }
         };
         assert_eq!(tiers(&run(Auto::default(), 2, SMOOTH, (90_000, true), load(1800)).2), [0, 1], "one in half a minute");
         assert_eq!(tiers(&run(Auto::default(), 2, SMOOTH, (30_000, true), load(420)).2), [0], "one in seven seconds");
+    }
+
+    #[test]
+    fn a_processor_that_slows_its_clock_down_is_seen_to_be_idle_again() {
+        // An Intel HD 620 at 60 frames a second: work of 8 ms takes 10 to 14 there. The load before took 22.
+        let load = |idle: f32| {
+            move |n: usize, tier: usize| {
+                let gpu = [9.5, 14.5, 16.2][tier];
+                if n < 3000 { work([17.5, 21.0, 22.9][tier], [16.8, 20.0, 21.9][tier], gpu) } else { work(16.7, idle, gpu) }
+            }
+        };
+        assert_eq!(tiers(&run(Auto::default(), 2, SMOOTH, (30_000, true), load(12.5)).2), [0, 1]);
+        assert_eq!(tiers(&run(Auto::default(), 2, SMOOTH, (30_000, true), load(14.5)).2), [0], "still at work");
     }
 
     #[test]

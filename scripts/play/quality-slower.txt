@@ -1,7 +1,7 @@
 # Automatic on a much slower processor: three times the game's own work comes on top of it in every frame, so all of it shrinks with the
 # people and cars. After 23 seconds the streets get fewer of them, and 40 seconds later that is kept, or Low comes on top. Either has to
 # be kept in the end. Then that load is gone: after two calm minutes one step comes back, once. They pass at 60 frames a
-# second, as for a player: at the 30 of a play's other steps a processor clocks down and seems busier than it is. Look at "now" and
+# second, as for a player. Look at "now" and
 # "for good reason" in the log and at what FRAMES says. Run with --auto-quality on. Only when it is asked for.
 title off
 tap backspace 3
