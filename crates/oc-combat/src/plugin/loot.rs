@@ -129,9 +129,9 @@ pub fn lay_out(
         put(pickups::beside(p.body.at, dropped), Loot::Cash(pickups::purse(usual, luck.0.unit())), until);
         dropped += 1;
         let (thing, until) = match p.fight.fell_with {
-            Some((id, loaded)) => (Loot::Weapon(id.into(), loaded), longer),
-            None if rounds => (Loot::Rounds(0), until),
-            None => continue,
+            Some((id, loaded)) if luck.0.unit() > 2.0 || !rounds => (Loot::Weapon(id.into(), loaded), longer),
+            _ if rounds => (Loot::Rounds(0), until),
+            _ => continue,
         };
         put(pickups::beside(p.body.at, dropped), thing, until);
         dropped += 1;
@@ -167,7 +167,6 @@ pub fn pick_up(
             continue;
         }
         let taken = match &thing.loot {
-            Loot::Weapon(id, rounds) => take_up(&mut p, id, *rounds),
             loot => hand_over(&mut p, loot, clock.seconds),
         };
         if !taken {

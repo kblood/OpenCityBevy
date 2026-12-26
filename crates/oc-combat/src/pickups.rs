@@ -16,7 +16,7 @@ pub enum Loot {
 /// Dropped things are gone after this, once nobody looks at them.
 pub const SECONDS: f64 = 35.0;
 /// The same for weapons.
-pub const WEAPON_SECONDS: f64 = 120.0;
+pub const WEAPON_SECONDS: f64 = 35.0;
 /// More dropped things than this, and the oldest goes: money and rounds before any weapon.
 pub const MOST: usize = 20;
 
@@ -31,7 +31,7 @@ pub struct Lies {
 /// Which of them go now, when `new` more have just been dropped. A weapon never does while the player sees it.
 pub fn gone(lying: &[Lies], new: usize, now: f64) -> Vec<usize> {
     let mut order: Vec<usize> = (0..lying.len()).collect();
-    order.sort_by(|a, b| (lying[*a].weapon.cmp(&lying[*b].weapon)).then(lying[*a].until.total_cmp(&lying[*b].until)));
+    order.sort_by(|a, b| (lying[*a].until.total_cmp(&lying[*b].until)));
     let mut extra = (lying.len() + new).saturating_sub(MOST);
     order.retain(|i| {
         let l = lying[*i];
