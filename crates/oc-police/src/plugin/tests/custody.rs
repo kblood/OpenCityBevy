@@ -799,15 +799,20 @@ fn a_car_that_is_sent_away_does_not_turn_round_beside_a_full_lane() {
     let mut mine = world.get_mut::<Unit>(unit).unwrap();
     assert!(mine.out);
     (mine.speed, mine.park, mine.go) = (0.0, None, drive::Follower::default());
-    let mut sent = false;
-    for i in 0..400 {
+    let (mut sent, mut far) = (false, 0.0f32);
+    // An officer walks back to it first, 90 m.
+    for i in 0..1600 {
         g.run(0.051);
         let (body, mine) = (g.app.world().get::<Body>(unit).unwrap(), g.app.world().get::<Unit>(unit).unwrap());
         sent |= mine.stand.leaves.is_some();
+        far = far.max(body.at.distance(there));
+        if far > 25.0 {
+            break;
+        }
         let road = (-106.0..-94.0).contains(&body.at.z) || body.at.x < -88.0;
         assert!(road && !mine.go.turning(), "after {i} steps at {} heading {:.2}", body.at, body.yaw);
     }
-    assert!(sent, "nobody sent it away");
+    assert!(sent && far > 10.0, "sent away: {sent}, it got {far} m far");
 }
 
 /// Every lane before the crossing in the west is full of cars that stand.
