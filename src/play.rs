@@ -1798,6 +1798,9 @@ fn act(
         }
         "state" => {
             play.status(&w, look.wallet.cash);
+            if let Ok((.., Some(health), _)) = look.people.get(me_id) {
+                play.say(w.clock.seconds, format!("STATE health {:.0}, armour {:.0}", health.now, health.armour));
+            }
             if let Some(each) = look.tape.took.checked_div(look.tape.frames) {
                 let (us, size) = (each.as_nanos() as f32 / 1000.0, look.tape.tape.size() / 1024);
                 play.say(w.clock.seconds, format!("TAPE {us:.1} us a frame over {} frames, {size} kB", look.tape.frames));

@@ -8,6 +8,7 @@ weather clear
 # What Latch & Lead takes for a plate carrier is $220.
 cash 22880
 give plates
+log the armour is GIVEN by this script, not earned: a win here does not say that the mission is easy enough
 give bat 1
 give pistol 48
 give shotgun 36
@@ -45,11 +46,14 @@ prowl 212.7 0.16 65.7 armed
 defend 40
 prowl depot/heart armed
 defend 40
+log the end of the fight, with given armour
+state
 tap e
 reach 10 bring neri
 shot m25-cabinet
-state
 prowl depot/gap armed
+log out of the depot, with given armour
+state
 run 229 84 15
 run 229 94 15
 run 206 94 20
