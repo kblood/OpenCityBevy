@@ -1327,7 +1327,7 @@ fn fragment(in: Varying) -> @location(0) vec4<f32> {
         let r = reflect(eye, n);
         if (rich > 0.5) {
             // Zero where a bike has its chrome, and in the middle of that of a car, where all corners of its thick parts are: `round_off`.
-            let high = in.uv.y * 128.0 - 126.0;
+            let high = in.uv.y * 128.0 - 126.0032;
             let bow = sin(high * select(0.7987, 7.987, abs(high) < 1.0));
             let seen = surfaced(c, u32(shine), gloss, in.world, eye, n, still && shine < 1.0, bow, distance, shadow, 1.0 - snowed, lamps);
             c = seen.own;

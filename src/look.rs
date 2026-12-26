@@ -950,8 +950,8 @@ fn made_of(mut skin: Vec<u8>) -> Vec<u8> {
     skin
 }
 
-/// Where the chrome of a car's parts lies on its skin. All corners of a part have this one place.
-const BRIGHT: [f32; 2] = [70.0 / 128.0, 126.0 / 128.0];
+/// Where the chrome of a car's parts lies on its skin. All corners of a part have this one place, with the four decimals of the models.
+const BRIGHT: [f32; 2] = [0.5469, 0.9844];
 fn foot_and_top(face: &[[f32; 8]; 3]) -> (f32, f32) {
     face.iter().fold((f32::MAX, f32::MIN), |(low, high), v| (low.min(v[1]), high.max(v[1])))
 }
@@ -1589,12 +1589,13 @@ mod tests {
     #[test]
     fn thin_chrome_is_round_and_tall_chrome_is_not() {
         let bow = |v: f32| {
-            let high = v * 128.0 - 126.0;
+            let high = v * 128.0 - 126.0032;
             (high * if high.abs() < 1.0 { 7.987 } else { 0.7987 }).sin()
         };
         assert!(
-            RETRO
-                .contains("let high = in.uv.y * 128.0 - 126.0;\n            let bow = sin(high * select(0.7987, 7.987, abs(high) < 1.0));")
+            RETRO.contains(
+                "let high = in.uv.y * 128.0 - 126.0032;\n            let bow = sin(high * select(0.7987, 7.987, abs(high) < 1.0));"
+            )
         );
         let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/vehicles");
         let skin = read_skin(&assets.join("merrow_sedan.png")).unwrap();
