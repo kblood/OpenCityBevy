@@ -1105,13 +1105,14 @@ fn a_crew_nose_to_nose_in_the_wrong_lane_backs_off_to_behind_the_queue_in_its_ow
         g.run(0.051);
         let body = g.app.world().get::<Body>(unit).unwrap();
         at = body.at;
-        let along = (body.yaw - FRAC_PI_2).abs() < 0.3;
+        // All of it on its own half of the road, and not across that.
+        let own = at.z - body.half.x > -100.0 && (body.yaw - FRAC_PI_2).abs() < 0.3;
         // The other comes after it whenever there is room.
         let mut them = g.app.world_mut().get_mut::<Body>(other).unwrap();
         let stands = at.z < -99.8 && (0.0..7.5).contains(&(them.at.x - at.x));
         them.velocity = if stands { Vec3::ZERO } else { Vec3::new(-5.0, 0.0, 0.0) };
         them.at.x += them.velocity.x * 0.05;
-        (at.z + 98.0).abs() < 0.8 && along
+        own
     });
     assert!(back && at.x < -6.0, "it stands at {at}");
 }
