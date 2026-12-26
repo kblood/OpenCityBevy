@@ -635,12 +635,14 @@ fn surfaced(c: vec3<f32>, kind: u32, gloss: f32, at: vec3<f32>, eye: vec3<f32>, 
             let bulb = select(0.4 * pool * pool, 1.5 * smoothstep(0.86, 0.98, pool) * smoothstep(0.10, 0.22, r.y), up);
             seen += (LAMP_LIGHT * bulb + neon_light(at.xz + r.xz * 6.0) * 0.6 * (1.0 - abs(r.y))) * lamps;
         }
-        // Whoever looks straight at paint sees its colour, and along it the street; that has some of the colour in it, or a yellow bonnet
+        // Whoever looks straight at paint sees its colour, and along it the street; that has much of the colour in it, or a yellow bonnet
         // would be grey under a blue sky.
         much = 0.05 + 0.54 * aslant * away * away;
         light = pow(to_sun, 9.0) * 0.14;
         if (kind == CHROME) {
+            // The sky in it is a little darker than the sky, or the thin frame of a windscreen would outshine the car.
             much = 0.85;
+            above *= 0.75;
             tint = vec3<f32>(1.15, 1.12, 1.06);
             light = pow(to_sun, 30.0) * 0.30;
         } else if (kind == GLASS) {
@@ -648,7 +650,7 @@ fn surfaced(c: vec3<f32>, kind: u32, gloss: f32, at: vec3<f32>, eye: vec3<f32>, 
             much = 0.27 + 0.50 * aslant;
             light = pow(to_sun, 14.0) * 0.20;
         } else {
-            tint = mix(vec3<f32>(1.0), c / max(max(c.r, max(c.g, c.b)), 0.01), 0.5);
+            tint = mix(vec3<f32>(1.0), c / max(max(c.r, max(c.g, c.b)), 0.01), 0.75);
         }
         much *= bare;
         // The farther off, the more of the curve lies in one dot of the picture: the light on it gets wider and weaker, and does not jump.
