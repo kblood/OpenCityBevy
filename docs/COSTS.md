@@ -265,9 +265,77 @@ A laptop with Linux gains less: the work of all threads for a frame went from 21
 army, one run each. Its frames did not get measurably shorter, because there the graphics card is what they wait for.
 `--light-lists bevy` and `--moving-shapes bevy` take the repairs back, to compare.
 
-**The short stops on Windows are still there.** Now and then a frame takes 50 to 80 ms, or 180, often a few in a row, with the repairs and
-without. Without them the time was in the list of lights, with them it is in whatever else writes much: `moving::send`, or the
-picture of the HUD, which goes to the card as a whole. In those frames about 5 MB a second get through, whatever is written. Why is not known yet.
+In the browser (Chrome, RTX 3080 Ti, 82835fad) the pictures are the same with both repairs and without, and there are 2 instead of 8 to 10 calls
+of `bufferData` a frame, but nothing is gained. Work for a frame in ms, with / without: street 16.8 / 17.4, 16.2 / 16.8, 16.1 / 16.8; driving
+15.5 / 15.5, 15.3 / 15.4; the water's edge 9.0 / 8.7, 8.3 / 8.8. Put the step `hurry` before each place that is measured there: without it
+`web-costs.txt` runs at 30 frames a second, and the time from one frame to the next says nothing about the cost. Other browsers and cards were not tried.
+
+**The short stops.** With those two repairs a frame still took 50 to 80 ms now and then, or 180, often a few in a row: the time was in
+whatever sent more than some kilobytes at once, the moving shapes or the picture of the HUD. In those frames 5 MB a second got through, and
+the processor was at work all the while.
+
+The first suspicion was the memory. A program writes for the card through a window of 256 MB, and `--card-memory 512-512` asks for blocks too
+large for it, so that the driver has to take ordinary memory (an experiment only: it breaks Vulkan's rules). Three plays each, in turn
+(67629de5), average / 99 of 100 / worst in ms, while the PC had other work too:
+
+| | quiet | army | stops with a name |
+|---|--:|--:|---|
+| the window | 5.58 / 10.73 / 48, 5.23 / 10.76 / 54, 6.91 / 21.60 / 45 | 6.98 / 13.56 / 186, 7.41 / 17.67 / 189, 5.82 / 12.69 / 184 | 5 of shapes, 47 to 72; 7 of the HUD, 178 to 181 |
+| ordinary memory | 5.35 / 9.10 / 15, 6.25 / 9.28 / 25, 5.06 / 7.09 / 28 | 5.71 / 10.15 / 30, 5.83 / 11.61 / 87, 5.49 / 9.04 / 86 | 6 of the HUD, 81 to 82 |
+
+So the window makes it worse and is not all of it. The cause is one instruction. Single copies of 8 kB to 1.5 MB, and no others, the C runtime
+leaves to the processor's `rep movsb`, which on AMD's Zen 3 and 4 is known to be slow from some places to others. Two repairs, each with a way back:
+
+- `src/copies.rs` has the runtime copy without that instruction, on AMD's family 25 (Zen 3 and 4) only. `--copies runtime` leaves it as it was,
+  `--copies loop` does it on any processor.
+- Of the HUD's picture only the parts that changed are sent, not all 0.9 MB (`crates/oc-hud/src/plugin/parts.rs`). `--hud-picture whole`.
+
+`windows-stops.txt` on that PC (Ryzen 7 5700G, driver 581.80, 1920 x 1080, d41d0952), three rounds of these three in turn. "Before" is with neither
+repair, "copies" with the first, "new" with both. Pictures of more than 16.7 ms / average / worst in ms:
+
+| | quiet | army |
+|---|--:|--:|
+| before | 16 / 5.93 / 50, 9 / 5.97 / 44, 8 / 6.80 / 48 | 18 / 7.28 / 205, 15 / 6.32 / 205, 4 / 6.95 / 44 |
+| copies | (86 / 12.35 / 115), 0 / 5.68 / 9, 0 / 6.53 / 13 | 0 / 6.80 / 13, (155 / 19.12 / 111), 0 / 7.58 / 15 |
+| new | 0 / 5.98 / 12, 0 / 5.97 / 13, 0 / 6.34 / 11 | 0 / 6.58 / 13, 0 / 6.86 / 13, 0 / 5.83 / 9 |
+
+The two in brackets do not count: another project was being compiled just then, with the processor at 100 %. Some of that went on beside later plays
+too, up to 7 compilers beside "copies", 6 beside "new" and beside the third "before", with the processor at 82 % at most. The first two of "before"
+had the PC to themselves, and they have the most stops. So the instruction was the cause, and the first repair alone ends the stops. What the
+second adds shows in the bytes: with the army 0.45 MB a picture lie ready for the card, not 0.93, in the quiet place 0.6 either way (the laptop with
+Linux, aec4102b, one run each).
+
+`BLOCKS tried: copies` in the log of that play has the same 64 kB copied from 256 places in a page, towards the card and in ordinary memory, and
+1 MB in ordinary memory. In ms, for the three rounds:
+
+| | before | copies and new |
+|---|--:|--:|
+| 64 kB for the card, median | 0.054 | 0.054 |
+| the worst | 12.6, 15.5, 12.7 | 0.06 to 0.25 |
+| slow ones | 4 of 768, the target 16 or 48 bytes further in its page | 0 of 1536 |
+| the same in pieces of 4 kB, slow ones | 0 of 768 | 0 of 1536 |
+| 64 kB in ordinary memory, median | 0.001 | 0.001 |
+| 1 MB in ordinary memory, median | 0.066, 0.284, 0.102 | 0.021, 0.021, 0.042, 0.111, 0.021, 0.043 |
+
+So ordinary copies lost nothing there. On all other processors nothing changes, so nothing can get slower; whether they would gain or lose is
+**not measured**, `--copies loop` would tell. Zen 4 has the change on the word of the report, it was not measured either. Zen 5 does not have it: the
+report does not name it.
+
+Long pictures that are left are those while the game loads and those in which a play takes a picture or tries the copies. One of the seven good
+plays has three more of 50 to 62 ms, between the measured parts, in the two seconds in which the other project had the processor at 100 %.
+
+`src/copies.rs` changes a variable that the runtime keeps for itself, `__favor`. Its head says which versions were read (Visual C++ 14.39.33519 and
+14.29.30133) and why it is safe: it is written once, before `main`, and only asked by `memcpy` and `memset`. The runtime is part of our program, so
+only a new Visual C++ on the PC that builds can change it:
+
+- Without that variable the game does not link ("unresolved external symbol __favor"). Then look whether `crt/src/x64/memcpy.asm` still has `rep movsb`.
+  If not, take `src/copies.rs` out.
+- If its bit no longer says what the processor says, the game leaves it alone and says so on its error output.
+- If `memcpy` no longer asks it, nothing breaks, and the stops may be back. `BLOCKS tried` shows that.
+
+The other way would be a copy routine of our own. The moving shapes could do that easily, by writing in pieces of 8 kB. The HUD's parts would need
+buffers of our own beside wgpu's, and what Bevy itself sends would stay as it is: lists of what is drawn, new pictures and shapes. That is
+the way to go if the variable should ever be gone.
 
 ## What is left
 
