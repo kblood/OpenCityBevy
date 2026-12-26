@@ -324,6 +324,10 @@ report does not name it.
 Long pictures that are left are those while the game loads and those in which a play takes a picture or tries the copies. One of the seven good
 plays has three more of 50 to 62 ms, between the measured parts, in the two seconds in which the other project had the processor at 100 %.
 
+In the browser (headless Chrome, RTX 3080 Ti, 74cd46d6) the HUD in parts looks the same as the whole one in 85 pairs of pictures, and is not dearer.
+Driving in a circle, where the small map turns all the time, a frame's work took 16.8 and 16.5 ms with parts, 18.0 and 17.7 with the whole. That
+is two pairs on a PC in use, so no proof of a gain. For driving straight on and for standing in the street too few runs were undisturbed.
+
 `src/copies.rs` changes a variable that the runtime keeps for itself, `__favor`. Its head says which versions were read (Visual C++ 14.39.33519 and
 14.29.30133) and why it is safe: it is written once, before `main`, and only asked by `memcpy` and `memset`. The runtime is part of our program, so
 only a new Visual C++ on the PC that builds can change it:
