@@ -34,10 +34,12 @@ impl Uneven {
         if self.elapsed >= 1000.0 {
             let mean = self.elapsed / self.frames;
             // A few seconds of a heavy street do not count against it, and a few fast ones do.
-            self.seconds = match () {
-                () if mean < UNEVEN.0 => self.seconds.saturating_sub(5),
-                () if mean > UNEVEN.1 => self.seconds.saturating_sub(2),
-                () => self.seconds.saturating_add(1),
+            self.seconds = if mean < UNEVEN.0 {
+                self.seconds.saturating_sub(5)
+            } else if mean > UNEVEN.1 {
+                self.seconds.saturating_sub(2)
+            } else {
+                self.seconds.saturating_add(1)
             };
             (self.frames, self.elapsed) = (0.0, 0.0);
         }
@@ -56,15 +58,18 @@ pub(super) struct Asking {
 type Hero<'a> = (&'a Body, Has<Dead>, Has<Seated>);
 
 pub(super) fn ask(
-    playing: Playing,
+    // `Playing` reads the keys, and the question takes them.
+    mut keys: ParamSet<(Playing, Option<ResMut<Pressed>>)>,
     (frame, finds, offers): (Res<FrameWork>, Res<Finds>, Res<Offers>),
     (wanted, suspicion, swims): (Option<Res<Wanted>>, Option<Res<Suspicion>>, Option<Res<Swims>>),
     hero: Query<Hero, With<Player>>,
-    (menu, pressed): (Option<ResMut<Menu>>, Option<ResMut<Pressed>>),
+    menu: Option<ResMut<Menu>>,
     (mut settings, file, bindings): (ResMut<Settings>, Option<Res<SettingsFile>>, Option<Res<Bindings>>),
     mut asking: Local<Asking>,
 ) {
-    let (Some(mut menu), Some(mut pressed)) = (menu, pressed) else { return };
+    let plays = keys.p0().allows_measurement(*finds != Finds::Player);
+    let is_free = keys.p0().allows_promotion();
+    let (Some(mut menu), Some(mut pressed)) = (menu, keys.p1()) else { return };
     let asking = &mut *asking;
     let dead = hero.single().map_or(true, |h| h.1);
     if asking.open {
@@ -88,7 +93,7 @@ pub(super) fn ask(
         info!("30 pictures a second were offered: {}", if yes { "yes" } else { "no" });
         return;
     }
-    if !offers.0 || settings.asked_steady || settings.limit == THIRTY || !playing.allows_measurement(*finds != Finds::Player) {
+    if !offers.0 || settings.asked_steady || settings.limit == THIRTY || !plays {
         asking.quiet = 0.0;
         return;
     }
@@ -99,7 +104,7 @@ pub(super) fn ask(
     asking.uneven.frame(frame.elapsed.min(100.0));
     let stands = hero.single().is_ok_and(|(body, dead, seated)| !dead && !seated && body.velocity.length() < 0.5);
     let calm = stands
-        && playing.allows_promotion()
+        && is_free
         && menu.owner.is_empty()
         && wanted.is_none_or(|w| w.stars == 0)
         && suspicion.is_none_or(|s| s.notice < 0.05)
