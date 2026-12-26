@@ -5,7 +5,7 @@ use crate::{
     bindings::{Bindings, Capture, Caught, Chord, DOINGS, Doing, NONE, SIDES, Side, works_in},
     canvas::{AMBER, Area, Canvas, DARK, DIM, FAINT, Ink, LINE, PANEL, RED, WHITE, cut, width, wrap},
     city_map::{CityMap, Flat, NORTH},
-    settings::{BACKS, COLOURS, FILMS, FOVS, LIMITS, PICTURES, QUALITIES, SNOWS, Settings, TEXT_SIZES, TEXTS, WOBBLES},
+    settings::{BACKS, COLOURS, FILMS, FOVS, LIMITS, PICTURES, QUALITIES, SNOWS, STREETS, Settings, TEXT_SIZES, TEXTS, WOBBLES},
     view::{EDGED, Icon, Mark, Search, draw_arrow, draw_icon, draw_route, draw_search, sixteenth, thin},
 };
 use glam::Vec2;
@@ -135,6 +135,7 @@ enum Item {
 enum Set {
     Picture,
     Quality,
+    Streets,
     Dither,
     Outline,
     Wobble,
@@ -170,9 +171,10 @@ enum Set {
     Snow,
     Replays,
 }
-const SETS: [Set; 36] = [
+const SETS: [Set; 37] = [
     Set::Picture,
     Set::Quality,
+    Set::Streets,
     Set::Dither,
     Set::Outline,
     Set::Wobble,
@@ -778,6 +780,7 @@ fn bind_note(d: &Doing) -> String {
 fn set_note(set: Set) -> &'static str {
     match set {
         Set::Quality => "How fine the light and how full the city is. Auto goes by how smoothly it runs.",
+        Set::Streets => "Fewer is easier on a slow processor. Automatic goes by the quality, and by how smoothly it runs.",
         Set::Outline => "Dark lines round houses and cars.",
         Set::Wobble => "How much corners snap to the picture's dots.",
         Set::Limit => "Fewer frames a second keep the PC cool. Off follows the screen.",
@@ -807,6 +810,8 @@ fn set_row(set: Set, s: &Settings) -> Row {
         Set::Picture => ("Picture", format!("{} x {}", PICTURES[s.picture] * 16 / 9, PICTURES[s.picture]), None),
         Set::Quality if s.auto => ("Quality", format!("Automatic ({})", QUALITIES[s.quality]), None),
         Set::Quality => ("Quality", QUALITIES[s.quality].into(), None),
+        Set::Streets if s.streets == 0 && s.auto && s.thin => ("People and cars", "Automatic (Fewer)".into(), None),
+        Set::Streets => ("People and cars", STREETS[s.streets].into(), None),
         Set::Dither => ("Dithering", on(s.dither), None),
         Set::Outline => ("Outlines", on(s.outline), None),
         Set::Wobble => ("Wobble", WOBBLES[s.wobble].into(), None),
@@ -872,6 +877,7 @@ fn change(set: Set, s: &mut Settings, step: i32) -> bool {
             }
             new
         }
+        Set::Streets => pick(&mut s.streets, step, STREETS.len()),
         Set::Dither => flip(&mut s.dither, step),
         Set::Outline => flip(&mut s.outline, step),
         Set::Wobble => pick(&mut s.wobble, step, WOBBLES.len()),

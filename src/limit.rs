@@ -20,7 +20,7 @@ use bevy::{
 };
 use oc_contract::{Clock, Filming, Focus, Goal, Pressed};
 use oc_hud::{
-    auto::{Auto, SMOOTH, Sample},
+    auto::{Auto, Look, May, SMOOTH, Sample},
     bindings::Bindings,
     settings::{self, LIMITS},
     wants::{AtTitle, Loading, Settings, SettingsFile},
@@ -168,6 +168,7 @@ fn render_work(store: &DiagnosticsStore, at: Instant) -> RenderWork {
 #[derive(Default)]
 struct Watch {
     limit: Option<usize>,
+    streets: usize,
     burst: Burst,
     timed: Option<RenderWork>,
     told: Option<Instant>,
@@ -236,8 +237,18 @@ fn find_quality(
         if watch.limit.is_some() {
             (*auto, *watch) = default();
         }
+        if settings.thin {
+            settings.thin = false;
+        }
         return;
     }
+    // The player has a word on people and cars: whatever is tried ends, and the rest begins anew.
+    if watch.limit.is_some() && watch.streets != settings.streets {
+        settings.quality = auto.trying().map_or(settings.quality, |before| before.quality);
+        settings.thin = false;
+        (*auto, *watch) = default();
+    }
+    watch.streets = settings.streets;
     if watch.limit.replace(settings.limit) != Some(settings.limit) {
         auto.suspend();
     }
@@ -264,23 +275,31 @@ fn find_quality(
     }
     // Native rendering is pipelined. On the web the main and render schedules share a thread.
     let cpu = if cfg!(target_arch = "wasm32") { main + render } else { main.max(render) };
-    let (after, level) =
-        auto.frame(settings.quality, Sample { elapsed: frame.elapsed, cpu, gpu }, wanted(settings.limit), playing.allows_promotion());
-    let tried = std::mem::replace(&mut *auto, after).is_trying();
+    let look = Look { quality: settings.quality, thin: settings.thin };
+    let may = May { raise: playing.allows_promotion(), thin: settings.streets == 0 };
+    let (after, next) = auto.frame(look, Sample { elapsed: frame.elapsed, cpu, gpu }, wanted(settings.limit), may);
+    let tried = std::mem::replace(&mut *auto, after).trying();
     if nothing {
         return;
     }
-    if let Some(level) = level {
-        settings.quality = level;
-        let why = if auto.is_trying() { ", to see whether that helps" } else { "" };
-        info!("the quality is {} now{why}", settings::QUALITIES[level]);
-    } else if tried && !auto.is_trying() {
-        info!("the quality is {} for good reason: frames got clearly shorter", settings::QUALITIES[settings.quality]);
+    if let Some(next) = next {
+        (settings.quality, settings.thin) = (next.quality, next.thin);
+        let why = if auto.trying().is_some() { ", to see whether that helps" } else { "" };
+        if next.quality != look.quality {
+            info!("the quality is {} now{why}", settings::QUALITIES[next.quality]);
+        }
+        if next.thin != look.thin {
+            info!("the streets have {} now{why}", if next.thin { "fewer people and cars" } else { "all their people and cars" });
+        }
+    } else if let Some(before) = tried.filter(|_| auto.trying().is_none()) {
+        let quality = settings::QUALITIES[settings.quality];
+        let what = if before.quality != look.quality { "" } else { ", with fewer people and cars," };
+        info!("the quality is {quality}{what} for good reason: frames got clearly shorter");
     } else {
         return;
     }
     // The next session does not begin in the middle of a trial.
-    if auto.is_trying() {
+    if auto.trying().is_some() {
         return;
     }
     if let (Some(SettingsFile(Some(path))), Some(bindings)) = (file.as_deref(), bindings)
@@ -427,14 +446,21 @@ mod tests {
     }
 
     #[test]
-    fn a_quality_that_is_only_tried_is_not_kept_for_the_next_session() {
-        let path = std::env::temp_dir().join(format!("opencity-tried-{}.txt", std::process::id()));
+    fn what_is_only_tried_is_not_kept_for_the_next_session() {
+        // Automatic streets are thinned; full ones are the player's wish, and Low is tried.
+        assert_eq!(tried(0), [(2, false, false), (2, true, false), (2, true, true)]);
+        assert_eq!(tried(1), [(2, false, false), (0, false, false), (0, false, true)]);
+    }
+
+    /// The quality, whether the streets are thin and whether it is saved: before a trial, in it and after it.
+    fn tried(streets: usize) -> [(usize, bool, bool); 3] {
+        let path = std::env::temp_dir().join(format!("opencity-tried-{}-{streets}.txt", std::process::id()));
         _ = std::fs::remove_file(&path);
         let mut app = App::new();
         app.init_resource::<Auto>()
             .insert_resource(Finds::Script)
             .insert_resource(Clock { dt: 1.0 / 30.0, ..default() })
-            .insert_resource(Settings { quality: 2, auto: true, ..default() })
+            .insert_resource(Settings { quality: 2, auto: true, streets, ..default() })
             .insert_resource(SettingsFile(Some(path.clone())))
             .init_resource::<Bindings>()
             .add_systems(Last, find_quality);
@@ -444,11 +470,35 @@ mod tests {
                 app.insert_resource(FrameWork { began, elapsed: ms });
                 app.update();
             }
-            (app.world().resource::<Settings>().quality, path.exists())
+            let settings = app.world().resource::<Settings>();
+            (settings.quality, settings.thin, path.exists())
         };
-        assert_eq!([run(500, 40.0), run(200, 40.0)], [(2, false), (0, false)], "Low is tried after 23 seconds");
-        assert_eq!(run(1800, 25.0), (0, true), "and kept, for it helped");
-        std::fs::remove_file(&path).unwrap();
+        // The trial begins after 23 seconds, and it helps.
+        let all = [run(500, 40.0), run(200, 40.0), run(2600, 17.0)];
+        _ = std::fs::remove_file(&path);
+        all
+    }
+
+    #[test]
+    fn the_players_word_on_the_streets_ends_a_trial() {
+        let mut app = App::new();
+        app.init_resource::<Auto>()
+            .insert_resource(Finds::Script)
+            .insert_resource(Clock { dt: 1.0 / 30.0, ..default() })
+            .insert_resource(Settings { quality: 1, auto: true, ..default() })
+            .add_systems(Last, find_quality);
+        let mut run = |frames: usize, streets: usize, auto: bool| {
+            (app.world_mut().resource_mut::<Settings>().streets, app.world_mut().resource_mut::<Settings>().auto) = (streets, auto);
+            for _ in 0..frames {
+                app.insert_resource(FrameWork { began: Some(Instant::now() - Duration::from_millis(40)), elapsed: 40.0 });
+                app.update();
+            }
+            let settings = app.world().resource::<Settings>();
+            (settings.quality, settings.thin)
+        };
+        assert_eq!([run(700, 0, true), run(1, 1, true)], [(1, true), (1, false)]);
+        assert_eq!([run(700, 1, true), run(1, 2, true)], [(0, false), (1, false)], "the old quality comes back too");
+        assert_eq!([run(700, 0, true), run(1, 0, false)], [(1, true), (1, false)], "a quality chosen by hand has all its people");
     }
 
     #[test]

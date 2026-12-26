@@ -1,0 +1,70 @@
+# What fewer people and cars bring by themselves, and what the plainer picture does, in the same street: High with full streets and with
+# fewer people and cars, Low with full streets and with fewer (Low as it is), and all of it once more the other way round. PIECES tells
+# the game's and the drawing's side, CARD the card's own time. It measures, so it is played alone and only when it is asked for.
+title off
+tap backspace 3
+guard
+weather clear
+hour 13
+ahead
+card
+
+quality 2
+streets full
+place 250 256 270
+wait 12
+frames 8 high-full still
+shot quality-streets-high-full
+quality 2
+streets fewer
+place -252 -265 -20
+wait 1.5
+place 250 256 270
+wait 8
+frames 8 high-fewer still
+shot quality-streets-high-fewer
+quality 0
+streets full
+place -252 -265 -20
+wait 1.5
+place 250 256 270
+wait 8
+frames 8 low-full still
+shot quality-streets-low-full
+quality 0
+streets fewer
+place -252 -265 -20
+wait 1.5
+place 250 256 270
+wait 8
+frames 8 low-fewer still
+shot quality-streets-low-fewer
+
+quality 0
+streets fewer
+place -252 -265 -20
+wait 1.5
+place 250 256 270
+wait 8
+frames 8 low-fewer-2 still
+quality 0
+streets full
+place -252 -265 -20
+wait 1.5
+place 250 256 270
+wait 8
+frames 8 low-full-2 still
+quality 2
+streets fewer
+place -252 -265 -20
+wait 1.5
+place 250 256 270
+wait 8
+frames 8 high-fewer-2 still
+quality 2
+streets full
+place -252 -265 -20
+wait 1.5
+place 250 256 270
+wait 8
+frames 8 high-full-2 still

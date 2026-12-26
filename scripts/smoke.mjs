@@ -49,10 +49,10 @@ measures.push(...['off', 'fixed', 'measure', 'off-2', 'fixed-2', 'measure-2', 'o
 })));
 // Automatic finds the quality itself, from Middle on: meant for a slow graphics card.
 measures.push(...['auto-quality', 'auto-quality-2'].map(name => ({ ...one('play/auto-quality.txt', 300, name), args: ['--auto-quality', 'on'] })));
-// What each quality takes from the processor and the card, and whether Automatic goes down only where that helps. `-two` and `-one` hold
+// What each quality takes from the processor and the card, what people and cars do by themselves, and whether Automatic goes down only where that helps. `-two` and `-one` hold
 // the game to so many processors, on Linux.
 const finds = ['--auto-quality', 'on'];
-for (const [name, seconds, args] of [['quality-limits', 200, []], ['quality-limits-army', 200, []], ['quality-choice', 170, finds], ['quality-slower', 330, finds], ['quality-fading', 200, []]]) {
+for (const [name, seconds, args] of [['quality-limits', 200, []], ['quality-limits-army', 200, []], ['quality-choice', 220, finds], ['quality-slower', 360, finds], ['quality-fading', 200, []], ['quality-streets', 220, []]]) {
   for (const again of ['', '-2']) {
     measures.push(...Object.entries({ '': '', '-two': '0,1', '-one': '0' })
       .map(([few, cores]) => ({ ...one(`play/${name}.txt`, seconds, `${name}${few}${again}`), args, cores })));

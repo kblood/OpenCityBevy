@@ -148,6 +148,11 @@ The counts come from `oc_contract::Plenty`, which core copies from the settings.
 army are never fewer. When the level falls, people and cars go only behind the camera or behind something solid, a few at a time and
 from 40 m on; guests of a place walk away; animals stay until the player is far off. When it rises, newcomers appear unseen too.
 
+**People and cars** is a setting of its own beside the quality: Automatic has as many as the quality says, Full as many as High,
+Fewer as many as Low. With Automatic in both rows the game may thin the streets and leave the picture as it is (below); the row then
+says "Automatic (Fewer)". A quality chosen by hand has all its people unless the player says otherwise. A script sets it with
+`streets automatic|full|fewer`; without that its streets are as full as its quality.
+
 **Automatic** starts at Middle for a new player. Choosing it in Picture settings starts measuring at the current level. The row
 shows the active level, and the next session starts there. The game measures CPU work before its frame limiter and GPU work
 where the renderer provides timestamps. Time waiting for the frame cap or vertical sync is excluded from work. The budget is
@@ -160,13 +165,15 @@ twelve seconds of headroom, and later increases require forty. The game waits ei
 lowers a level, it stays below that level until the next session or until Automatic is selected again. A single hitch does not
 change the setting.
 
-Where the processor is the limit, or nobody can tell because there are no GPU timestamps, a plainer picture may help or not: Low
-has fewer people and cars. So after fifteen seconds of frames that are too slow, Low is tried at once. Fifteen seconds before it
-are compared with fifteen of the trial, second by second and by their medians. The trial begins with 25 seconds that do not
-count, because people and cars leave only where nobody sees them. Low is kept if frames got at least 12% shorter or are inside
-the budget now. Otherwise the old quality comes back, and Low is tried again only when frames take 1.4 times as long as before
-that trial. After Low was kept, two minutes with less than 70% of the budget in use open the way back up, once in a session: a
-fast computer had a load that passed. A quality that is only tried is not kept for the next session.
+Where the processor is the limit, or nobody can tell because there are no GPU timestamps, fewer people and cars may help. So after
+fifteen seconds of frames that are too slow, the streets get as few as at Low, and the picture stays. Fifteen seconds before it are
+compared with fifteen of the trial, second by second and by their medians. The trial begins with 25 seconds that do not count,
+because people and cars leave only where nobody sees them. It is kept if frames got at least 12% shorter or are inside the budget
+now. If it brought less, the picture goes to Low as well, and both together are compared with the frames from before. If the streets
+were kept thin and frames are still too slow, Low is tried by itself in the same way. What does not help is taken back, and the next
+trial waits until frames take 1.4 times as long as before that one. After a trial was kept, two minutes with less than 70% of the
+budget in use open one step back up, once in a session: a fast computer had a load that passed. Low goes back first and then the
+streets, which fill at the usual pace of an increase. What is only tried is not kept for the next session.
 
 Loading, menus, films and an unfocused window pause measurement. In a mission, job or active goal the game may lower quality to
 keep the controls responsive. It starts counting headroom for an increase after the objective ends. A manual quality selection

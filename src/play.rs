@@ -138,6 +138,7 @@
 //!   `ending signed|burnt` (the story is over, as after loading such a save), `size 0|1|2` (the picture's, 0 the smallest),
 //!   `quality 0|1|2` (the light's, the weather's and how full the city is, 0 the cheapest; with `auto` behind it
 //!   the game finds it from there, in a run with `--auto-quality on`), `lines on|off` (outlines),
+//!   `streets automatic|full|fewer` (people and cars as the quality has them, as at High or as at Low),
 //!   `busy ms` (so much more work for the processor in every frame, as on a slow one; `busy x3`: three times what the game's side
 //!   has done in that frame, so that it shrinks with it; `busy off`),
 //!   `shaders` (fails if one of the game's own was built only after the first picture)
@@ -2880,8 +2881,13 @@ fn act(
             let (quality, auto) = (number(1, 1.0).clamp(0.0, 2.0) as usize, word(2) == "auto");
             commands.queue(move |world: &mut bevy::prelude::World| {
                 let mut settings = world.resource_mut::<oc_hud::wants::Settings>();
-                (settings.quality, settings.auto) = (quality, auto);
+                (settings.quality, settings.auto, settings.thin) = (quality, auto, false);
             });
+            done = Some(true);
+        }
+        "streets" => {
+            let streets = oc_hud::settings::STREETS.iter().position(|s| s.eq_ignore_ascii_case(word(1))).unwrap_or(0);
+            commands.queue(move |world: &mut bevy::prelude::World| world.resource_mut::<oc_hud::wants::Settings>().streets = streets);
             done = Some(true);
         }
         "lines" => {

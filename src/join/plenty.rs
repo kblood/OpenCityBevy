@@ -1,4 +1,5 @@
-//! Tells everybody who fills the city how full it may be: the quality from the settings.
+//! Tells everybody who fills the city how full it may be, from the settings: as the quality says, or as the player or the automatic
+//! quality wants it.
 
 use crate::core::Between;
 use bevy::prelude::*;
@@ -14,7 +15,7 @@ impl Plugin for PlentyJoin {
 
 fn level(settings: Option<Res<Settings>>, mut plenty: ResMut<Plenty>) {
     if let Some(settings) = settings {
-        plenty.set_if_neq(Plenty(settings.quality.min(2) as u8));
+        plenty.set_if_neq(Plenty(settings.fullness() as u8));
     }
 }
 
@@ -34,6 +35,14 @@ mod tests {
             app.world_mut().resource_mut::<Settings>().quality = quality;
             app.update();
             assert_eq!(*app.world().resource::<Plenty>(), Plenty(plenty));
+        }
+        // The player's word comes first; the game's own counts only where both are left to it.
+        for (streets, auto, thin, plenty) in
+            [(1, true, true, 2), (2, false, false, 0), (0, true, true, 0), (0, false, true, 1), (0, true, false, 1)]
+        {
+            app.insert_resource(Settings { quality: 1, auto, streets, thin, ..default() });
+            app.update();
+            assert_eq!(*app.world().resource::<Plenty>(), Plenty(plenty), "{streets} {auto} {thin}");
         }
         assert_eq!([0, 1, 2, 9].map(|l| Plenty(l).of([5, 6, 7])), [5, 6, 7, 7]);
     }

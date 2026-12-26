@@ -1,8 +1,8 @@
 //! Automatic picture quality. The caller supplies active frame time and work measurements, in milliseconds.
 //!
 //! Where the graphics card is the limit, a plainer picture helps, and the quality goes down a step at a time. Where the processor is
-//! the limit, or nobody can tell, it may help: Low has fewer people and cars. So Low is tried, and kept only if frames get clearly
-//! shorter.
+//! the limit, or nobody can tell, fewer people and cars may help, and the picture stays. If that is not enough, Low is next. Both are
+//! tried, and kept only if frames get clearly shorter.
 
 use crate::settings::QUALITIES;
 
@@ -22,7 +22,7 @@ const LATE_UP: u8 = 120;
 const CALM: f32 = 0.7;
 /// So many windows before a trial are compared with as many after it, by their medians.
 const LONG: usize = 15;
-/// A trial of Low is kept if frames get shorter by this part. The same street twice differs by up to 6 % on a slow computer. Low brings
+/// A trial is kept if frames get shorter by this part. The same street twice differs by up to 6 % on a slow computer. Low brings
 /// 14 to 20 % where all of the load shrinks with the people and cars, and 6 to 9 % where most of it does not.
 const GAIN: f32 = 0.12;
 /// A step down for the card is taken back if it brings less than this and the processor is the limit then.
@@ -32,10 +32,28 @@ const WORTH: f32 = 0.05;
 const FINE: f32 = 1.05;
 const TOO_SLOW: f32 = 1.1;
 const TOO_SLOW_UNSEEN: f32 = 1.3;
-/// After a step that brought nothing: frames have to be so much longer than then before Low is tried again, and the card has to take
-/// so much longer than the processor before the quality goes down for it.
+/// After a step that brought nothing: frames have to be so much longer than then before the next trial, and the card has to take so
+/// much longer than the processor before the quality goes down for it.
 const HEAVIER: f32 = 1.4;
 const CLEARLY: f32 = 1.25;
+
+/// What the game has come to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Look {
+    /// Index into [`QUALITIES`].
+    pub quality: usize,
+    /// The streets have as few people and cars as at Low, whatever the quality.
+    pub thin: bool,
+}
+
+/// What the game may do at the moment.
+#[derive(Clone, Copy, Debug)]
+pub struct May {
+    /// Put anything back up.
+    pub raise: bool,
+    /// Thin the streets by themselves.
+    pub thin: bool,
+}
 
 #[derive(Clone, Copy, Debug)]
 pub struct Sample {
@@ -81,22 +99,36 @@ impl Stretch {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    /// A step of the quality for the card, which it nearly always helps.
+    Card,
+    /// Fewer people and cars.
+    Streets,
+    Low,
+}
+
 /// A step down that still has to show what it is good for.
 #[derive(Clone, Copy, Debug)]
 struct Trial {
-    /// It was made for the card, which it nearly always helps.
-    card: bool,
-    from: usize,
+    kind: Kind,
+    /// What comes back if it is good for nothing.
+    from: Look,
     ceiling: usize,
     /// What a frame took before it.
     before: f32,
     since: Stretch,
 }
 impl Trial {
+    fn new(kind: Kind, from: Look, ceiling: usize, before: f32) -> Self {
+        Self { kind, from, ceiling, before, since: Stretch::default() }
+    }
+
     fn is_useless(&self, budget: f32) -> bool {
         let after = self.since.median();
-        let gain = if self.card { WORTH } else { GAIN };
-        after > budget * FINE && after > self.before * (1.0 - gain) && !(self.card && self.since.gpu >= self.since.cpu)
+        let card = self.kind == Kind::Card;
+        let gain = if card { WORTH } else { GAIN };
+        after > budget * FINE && after > self.before * (1.0 - gain) && !(card && self.since.gpu >= self.since.cpu)
     }
 }
 
@@ -114,9 +146,12 @@ pub struct Auto {
     ceiling: usize,
     first: bool,
     trial: Option<Trial>,
-    /// What a frame took before the last step that was taken back.
-    refused: Option<f32>,
-    /// The ceiling from before Low was tried and kept, as long as the way back is open; and whether it has been taken.
+    /// Streets that were thinned in this session do not fill again by themselves, except on the way back.
+    thinned: bool,
+    /// What a frame took before the last step that was taken back, and what the streets were then.
+    refused: Option<(f32, bool)>,
+    /// The way back from a trial that was kept, as long as it is open: the ceiling from before Low, 0 where only the streets were
+    /// thinned. And whether it has been taken.
     back: Option<usize>,
     been_back: bool,
 }
@@ -133,6 +168,7 @@ impl Default for Auto {
             ceiling: QUALITIES.len() - 1,
             first: true,
             trial: None,
+            thinned: false,
             refused: None,
             back: None,
             been_back: false,
@@ -151,18 +187,18 @@ impl Auto {
         self.settle = self.settle.max(RESUME);
     }
 
-    /// Whether the present tier is Low only to see if that helps.
-    pub fn is_trying(&self) -> bool {
-        self.trial.is_some_and(|t| !t.card)
+    /// While something is only tried to see if it helps: what was there before.
+    pub fn trying(&self) -> Option<Look> {
+        self.trial.filter(|t| t.kind != Kind::Card).map(|t| t.from)
     }
 
-    /// Advance the decision by one active frame. Only an increase requires `may_raise`.
-    /// Returns the new state and a tier only when it should change.
-    pub fn frame(mut self, level: usize, sample: Sample, budget: f32, may_raise: bool) -> (Self, Option<usize>) {
+    /// Advance the decision by one active frame. Only an increase requires `may.raise`.
+    /// Returns the new state and a look only when it should change.
+    pub fn frame(mut self, look: Look, sample: Sample, budget: f32, may: May) -> (Self, Option<Look>) {
         if !sample.elapsed.is_finite() || sample.elapsed <= 0.0 || !sample.cpu.is_finite() {
             return (self, None);
         }
-        if !may_raise {
+        if !may.raise {
             (self.roomy, self.calm) = (0, 0);
         }
         let elapsed = sample.elapsed.min(100.0);
@@ -182,11 +218,12 @@ impl Auto {
         if self.window.elapsed < 1000.0 {
             return (self, None);
         }
-        self.decide(level, budget, may_raise)
+        self.decide(look, budget, may)
     }
 
     /// At the end of a window.
-    fn decide(mut self, level: usize, budget: f32, may_raise: bool) -> (Self, Option<usize>) {
+    fn decide(mut self, look: Look, budget: f32, may: May) -> (Self, Option<Look>) {
+        let level = look.quality;
         let window = std::mem::take(&mut self.window);
         let load = window.work / (budget * window.frames as f32);
         let frame = window.elapsed / (budget * window.frames as f32);
@@ -200,28 +237,35 @@ impl Auto {
                 *stretch = Stretch::default();
             }
         }
-        let is_steady = may_raise && window.uncertain <= window.frames / 10;
+        let is_steady = may.raise && window.uncertain <= window.frames / 10;
         self.roomy = if is_steady && load <= 0.58 { self.roomy.saturating_add(1) } else { 0 };
         self.calm = if is_steady && load <= CALM { self.calm.saturating_add(1) } else { 0 };
 
         if self.card.windows >= usize::from(DOWN) && level > 0 {
-            let before = self.card.median();
-            let trial = Trial { card: true, from: level, ceiling: self.ceiling, before, since: Stretch::default() };
             // A tier that has proved too costly stays out of reach for this Automatic session.
-            self.ceiling = level - 1;
-            let trial = self.refused.is_none().then_some(trial);
-            return self.step(level - 1, trial);
+            let ceiling = std::mem::replace(&mut self.ceiling, level - 1);
+            let trial = match self.trial.take().filter(|t| t.kind == Kind::Streets) {
+                // Thin streets still have to show what they are good for, and the picture will not come back with the others.
+                Some(t) => Some(Trial { from: Look { quality: level - 1, ..t.from }, ceiling: level - 1, since: Stretch::default(), ..t }),
+                None => self.refused.is_none().then(|| Trial::new(Kind::Card, look, ceiling, self.card.median())),
+            };
+            return self.step(Look { quality: level - 1, ..look }, trial);
         }
         if let Some(mut trial) = self.trial.take() {
             trial.since.add(&window);
             if trial.since.windows < LONG {
                 self.trial = Some(trial);
             } else if !trial.is_useless(budget) {
-                if !trial.card && !self.been_back {
-                    self.back = Some(trial.ceiling);
+                if trial.kind != Kind::Card && !self.been_back {
+                    self.back = Some(if trial.kind == Kind::Low { trial.ceiling } else { 0 });
                 }
-            } else if may_raise {
-                (self.refused, self.ceiling) = (Some(trial.before), trial.ceiling);
+            } else if trial.kind == Kind::Streets && level > 0 && self.is_heavier(trial.before, false) {
+                // That was not enough: Low as well, compared with the frames from before all of it.
+                self.ceiling = 0;
+                return self.step(Look { quality: 0, ..look }, Some(Trial { kind: Kind::Low, since: Stretch::default(), ..trial }));
+            } else if may.raise {
+                (self.refused, self.ceiling) = (Some((trial.before, trial.from.thin)), trial.ceiling);
+                self.thinned &= trial.from.thin;
                 return self.step(trial.from, None);
             } else {
                 trial.since = Stretch::default();
@@ -230,27 +274,51 @@ impl Auto {
             return (self, None);
         }
         let before = self.slow.median();
-        if self.slow.windows >= LONG && level > 0 && self.refused.is_none_or(|then| before >= then * HEAVIER) {
-            let trial = Trial { card: false, from: level, ceiling: self.ceiling, before, since: Stretch::default() };
-            self.ceiling = 0;
-            let (mut after, next) = self.step(0, Some(trial));
-            after.settle = EMPTIES;
-            return (after, next);
+        if self.slow.windows >= LONG && level > 0 {
+            let thins = may.thin && !look.thin;
+            if self.is_heavier(before, thins) {
+                let kind = if thins { Kind::Streets } else { Kind::Low };
+                let trial = Trial::new(kind, look, self.ceiling, before);
+                let next = if thins { Look { thin: true, ..look } } else { Look { quality: 0, ..look } };
+                (self.thinned, self.ceiling) = (self.thinned || thins, if thins { self.ceiling } else { 0 });
+                // Streets that are thin already have nobody left to go.
+                let settle = if look.thin { SETTLE } else { EMPTIES };
+                let (mut after, next) = self.step(next, Some(trial));
+                after.settle = settle;
+                return (after, next);
+            }
         }
         let up = if self.first { FIRST_UP } else { UP };
-        if self.roomy >= up && level < self.ceiling {
-            return self.step(level + 1, None);
+        if self.roomy >= up
+            && let Some(next) = self.above(look)
+        {
+            return self.step(next, None);
         }
         if self.calm >= LATE_UP
-            && let Some(ceiling) = self.back.take_if(|ceiling| level < *ceiling)
+            && let Some(ceiling) = self.back.take_if(|ceiling| level < *ceiling || look.thin)
         {
-            (self.ceiling, self.been_back) = (ceiling, true);
-            return self.step(level + 1, None);
+            (self.ceiling, self.thinned, self.been_back) = (self.ceiling.max(ceiling), false, true);
+            let next = if level < ceiling { Look { quality: level + 1, ..look } } else { Look { thin: false, ..look } };
+            return self.step(next, None);
         }
         (self, None)
     }
 
-    fn step(mut self, next: usize, trial: Option<Trial>) -> (Self, Option<usize>) {
+    /// Whether a trial is worth it after one that was taken back. One of Low with thin streets says nothing about the streets.
+    fn is_heavier(&self, frame: f32, streets: bool) -> bool {
+        self.refused.is_none_or(|(then, thin)| streets && thin || frame >= then * HEAVIER)
+    }
+
+    /// The next step up: the picture first, and then the people and cars.
+    fn above(&self, look: Look) -> Option<Look> {
+        if look.quality < self.ceiling {
+            Some(Look { quality: look.quality + 1, ..look })
+        } else {
+            (look.thin && !self.thinned).then_some(Look { thin: false, ..look })
+        }
+    }
+
+    fn step(mut self, next: Look, trial: Option<Trial>) -> (Self, Option<Look>) {
         (self.card, self.slow, self.roomy, self.calm) = (Stretch::default(), Stretch::default(), 0, 0);
         (self.settle, self.first, self.trial) = (SETTLE, false, trial);
         (self, Some(next))
@@ -261,23 +329,52 @@ impl Auto {
 mod tests {
     use super::*;
 
-    fn run(
-        mut state: Auto,
-        mut tier: usize,
-        budget: f32,
-        (frames, may_raise): (usize, bool),
-        sample: impl Fn(usize, usize) -> Sample,
-    ) -> (Auto, usize, Vec<(usize, usize)>) {
+    fn play(mut state: Auto, mut look: Look, budget: f32, frames: usize, may: May, sample: impl Fn(usize, Look) -> Sample) -> Played {
         let mut steps = Vec::new();
         for n in 0..frames {
-            let (after, step) = state.frame(tier, sample(n, tier), budget, may_raise);
+            let (after, step) = state.frame(look, sample(n, look), budget, may);
             state = after;
             if let Some(step) = step {
-                tier = step;
-                steps.push((n, tier));
+                look = step;
+                steps.push((n, look));
             }
         }
-        (state, tier, steps)
+        (state, look, steps)
+    }
+    type Played = (Auto, Look, Vec<(usize, Look)>);
+
+    /// The player says how full the streets are.
+    fn run(
+        state: Auto,
+        quality: usize,
+        budget: f32,
+        (frames, raise): (usize, bool),
+        sample: impl Fn(usize, usize) -> Sample,
+    ) -> (Auto, usize, Vec<(usize, usize)>) {
+        let may = May { raise, thin: false };
+        let (state, look, steps) = play(state, Look { quality, thin: false }, budget, frames, may, |n, look| sample(n, look.quality));
+        assert!(!look.thin);
+        (state, look.quality, steps.into_iter().map(|(n, look)| (n, look.quality)).collect())
+    }
+
+    const HIGH: Look = Look { quality: 2, thin: false };
+
+    /// The game may do everything. The steps as they are read: `2t` is High with thin streets.
+    fn free(state: Auto, look: Look, frames: usize, sample: impl Fn(usize, Look) -> Sample) -> (Auto, Look, String) {
+        let (state, look, steps) = play(state, look, SMOOTH, frames, May { raise: true, thin: true }, sample);
+        (state, look, told(&steps))
+    }
+
+    fn told(steps: &[(usize, Look)]) -> String {
+        steps.iter().map(|(_, l)| format!("{}{}", l.quality, if l.thin { "t" } else { "" })).collect::<Vec<_>>().join(" ")
+    }
+
+    /// A processor that is the limit: a frame with full streets, and with thin ones at Low, Middle and High.
+    fn crowded(full: f32, thin: [f32; 3]) -> impl Fn(usize, Look) -> Sample + Copy {
+        move |_, look| {
+            let frame = if look.thin || look.quality == 0 { thin[look.quality] } else { full };
+            work(frame, frame - 1.0, [5.0, 7.0, 8.0][look.quality])
+        }
     }
 
     fn work(elapsed: f32, cpu: f32, gpu: f32) -> Sample {
@@ -368,7 +465,7 @@ mod tests {
     fn a_trial_that_brought_little_is_taken_back_and_not_repeated() {
         let (state, tier, steps) = run(Auto::default(), 2, SMOOTH, (60_000, true), processor([22.4, 23.6, 23.8]));
         assert_eq!((tier, tiers(&steps)), (2, vec![0, 2]));
-        assert!(!state.is_trying());
+        assert!(state.trying().is_none());
         let (state, tier, steps) = run(state, tier, SMOOTH, (30_000, true), processor([28.0, 29.0, 30.0]));
         assert_eq!((tier, steps.len()), (2, 0), "not much more than before");
         let (_, _, steps) = run(state, tier, SMOOTH, (30_000, true), processor([34.0, 35.0, 36.0]));
@@ -387,10 +484,10 @@ mod tests {
     fn a_trial_ends_in_a_mission_only_if_it_helped() {
         let little = processor([22.4, 23.6, 23.8]);
         let (state, tier, steps) = run(Auto::default(), 2, SMOOTH, (6000, false), little);
-        assert_eq!((tier, tiers(&steps), state.is_trying()), (0, vec![0], true));
+        assert_eq!((tier, tiers(&steps), state.trying()), (0, vec![0], Some(HIGH)));
         assert_eq!(run(state, tier, SMOOTH, (1500, true), little).1, 2, "after it the old quality is back");
         let (state, tier, _) = run(Auto::default(), 2, SMOOTH, (6000, false), processor([20.0, 23.5, 25.0]));
-        assert_eq!((tier, state.is_trying()), (0, false));
+        assert_eq!((tier, state.trying()), (0, None));
     }
 
     #[test]
@@ -427,6 +524,57 @@ mod tests {
     }
 
     #[test]
+    fn the_streets_are_thinned_before_the_picture_gets_plainer() {
+        for quality in [1, 2] {
+            let (state, look, steps) = free(Auto::default(), Look { quality, thin: false }, 60_000, crowded(23.0, [17.4; 3]));
+            assert_eq!((look, state.trying(), steps), (Look { quality, thin: true }, None, format!("{quality}t")), "that is enough");
+        }
+        let (_, _, steps) = free(Auto::default(), HIGH, 60_000, crowded(30.0, [21.0, 26.0, 26.0]));
+        assert_eq!(steps, "2t 0t", "Low helps as well");
+        let (_, _, steps) = free(Auto::default(), HIGH, 60_000, crowded(30.0, [25.5, 25.8, 26.0]));
+        assert_eq!(steps, "2t 0t 2t", "Low brings nothing more");
+        let (_, _, steps) = free(Auto::default(), HIGH, 60_000, crowded(30.0, [24.0, 27.0, 27.0]));
+        assert_eq!(steps, "2t 0t", "only both together are worth it");
+    }
+
+    #[test]
+    fn where_nothing_helps_the_streets_fill_again() {
+        let (state, look, steps) = free(Auto::default(), HIGH, 60_000, crowded(30.0, [28.0, 29.0, 29.0]));
+        assert_eq!((look, steps.as_str()), (HIGH, "2t 0t 2"));
+        let (state, _, steps) = free(state, look, 30_000, crowded(34.0, [32.0, 33.0, 33.0]));
+        assert_eq!(steps, "", "not much more than before");
+        assert_eq!(free(state, look, 30_000, crowded(44.0, [42.0, 43.0, 43.0])).2, "2t 0t 2", "another load gets another trial");
+        // In a mission they wait until it is over.
+        let little = crowded(30.0, [28.0, 29.0, 29.0]);
+        let (state, look, steps) = play(Auto::default(), HIGH, SMOOTH, 8000, May { raise: false, thin: true }, little);
+        assert_eq!((state.trying(), told(&steps).as_str()), (Some(HIGH), "2t 0t"));
+        assert_eq!(free(state, look, 1500, little).1, HIGH);
+    }
+
+    #[test]
+    fn thin_streets_fill_again_once_after_a_load_that_passed() {
+        let load =
+            |until: usize| move |n: usize, look: Look| if n < until { crowded(26.0, [20.0; 3])(n, look) } else { work(17.0, 4.0, 4.0) };
+        let (state, look, steps) = play(Auto::default(), HIGH, SMOOTH, 20_000, May { raise: true, thin: true }, load(1300));
+        assert_eq!((look, told(&steps).as_str()), (HIGH, "2t 2"));
+        assert!((steps[1].0 - steps[0].0) as f32 * 17.0 > 120_000.0, "not before it has been quiet for long");
+        assert_eq!(free(state, look, 60_000, load(1300)).2, "2t", "a second time it stays");
+        // The next session begins as this one ended, and may find that there is room.
+        assert_eq!(free(Auto::default(), Look { quality: 2, thin: true }, 9000, load(0)).2, "2");
+    }
+
+    #[test]
+    fn a_step_for_the_card_does_not_end_the_trial_of_the_streets() {
+        // With thin streets the card is the limit.
+        let sample = |_: usize, look: Look| {
+            let (cpu, gpu) = (if look.thin { 14.0 } else { 23.0f32 }, [10.0, 14.0, 19.0][look.quality]);
+            work(cpu.max(gpu) + 0.5, cpu, gpu)
+        };
+        let (state, _, steps) = free(Auto::default(), HIGH, 60_000, sample);
+        assert_eq!((steps.as_str(), state.ceiling, state.back), ("2t 1t", 1, Some(0)));
+    }
+
+    #[test]
     fn a_step_for_the_card_is_taken_back_only_where_the_processor_is_the_limit() {
         // The card is a little slower than the processor at High, and then a frame lasts as long as the processor's work.
         let near = |_, tier| if tier == 2 { work(21.0, 20.0, 20.5) } else { work(20.5, 20.0, 12.0) };
@@ -454,6 +602,12 @@ mod tests {
             };
             let (_, _, steps) = run(Auto::default(), 1, SMOOTH, (100_000, true), sample);
             assert!(steps.len() <= 7, "seed {seed}: {} steps in half an hour", steps.len());
+            let crowd = |n: usize, look: Look| {
+                let s = sample(n, look.quality);
+                if look.thin && look.quality > 0 { work(s.elapsed, s.cpu * 0.9, s.gpu.unwrap_or(0.0)) } else { s }
+            };
+            let (.., steps) = free(Auto::default(), Look { quality: 1, thin: false }, 100_000, crowd);
+            assert!(steps.split(' ').count() <= 9, "seed {seed}: {steps}");
         }
     }
 

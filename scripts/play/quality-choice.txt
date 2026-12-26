@@ -1,6 +1,6 @@
-# Whether Automatic takes a step back that does not help: with 30 ms more work for the processor in every frame, which no quality takes
-# away, Low is tried after 23 seconds and taken back 40 seconds later. Look at "the quality is ..." and at what FRAMES says before and
-# after. Run with --auto-quality on. Only when it is asked for.
+# Whether Automatic takes steps back that do not help: with 30 ms more work for the processor in every frame, which nothing takes away,
+# the streets get fewer people and cars after 23 seconds, the picture goes to Low 40 seconds later, and 23 seconds after that everything
+# is back. Look at "now" and "for good reason" in the log and at what FRAMES says. Run with --auto-quality on. Only when it is asked for.
 title off
 tap backspace 3
 guard
@@ -15,9 +15,11 @@ quality 2 auto
 wait 8
 frames 12 high still
 wait 30
-frames 10 tried still
+frames 10 thin still
 wait 10
+frames 10 low still
+wait 12
 frames 10 back still
-wait 15
+wait 20
 frames 10 end still
 shot quality-choice
