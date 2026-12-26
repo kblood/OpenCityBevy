@@ -21,7 +21,7 @@ pub struct HudPartsPlugin;
 impl HudPartsPlugin {
     /// What `--hud-picture` asks for: `whole` leaves it to Bevy, to compare the two.
     pub fn asked(how: Option<&str>) -> Option<Self> {
-        (how != Some("whole")).then_some(Self)
+        (how == Some("parts")).then_some(Self)
     }
 }
 
