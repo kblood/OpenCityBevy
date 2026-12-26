@@ -49,9 +49,12 @@ run -582 -412 30
 run -602 -412 25
 run -602 -352 30
 run -583 -345 25
-# A patrol often stands a little up this road: beside the car until no officer is near, for one who sees it taken calls at once.
+# Look before getting in: beside the car until no officer has been within 35 m for two seconds. Those further up the road may call, but
+# they do not reach the door. Never longer than a minute, or the whole play does not fit into its time.
 run -582.8 -323 20
-clear 62 120
+clear 35 60
+# Where they are at that moment, for whoever reads this.
+police 0.1
 board skarv_gt 45
 reach 5 bring the skarv
 # On the way the car stands: to turn round here ends in the queue before the lights, right beside the Car Barn.
