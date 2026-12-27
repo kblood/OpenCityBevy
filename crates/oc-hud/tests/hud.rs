@@ -649,9 +649,9 @@ fn the_first_keys_do_not_clash_and_can_be_read() {
     assert_eq!(did.just, ["gas"]);
     b.read(MENU, [&held(&["Escape"], &["Escape"], &[]), &Controls::default()], &mut did);
     assert!(did.now("cancel") && did.now("pause") && !did.is("enter"));
-    // Shift runs on foot, sprints on a bicycle, and does nothing in a car.
+    // Shift runs on foot, sprints on a bicycle, and burns the boost of a car that has one.
     let none = Controls::default();
-    for (place, does) in [(FOOT, "run"), (SWIM, "run"), (RIDE, "sprint"), (CAR, "")] {
+    for (place, does) in [(FOOT, "run"), (SWIM, "run"), (RIDE, "sprint"), (CAR, "boost")] {
         b.read(place, [&held(&["Shift"], &["Shift"], &[]), &none], &mut did);
         assert_eq!(did.down.join(" "), does);
     }

@@ -183,10 +183,12 @@ fn a_tuned_car_keeps_its_looks_when_its_boot_opens_and_shuts() {
     open_boot(&mut app, car);
     looks(&mut app, car, false).same(&whole);
     low(&app, car);
-    // The wing goes up with the lid, the plates stay on the bumpers.
+    // The wing goes up with the lid. Two bumpers, the bonnet's, two skirts, the exhaust and two plates stay where they are.
     let flaps = &app.world().get::<Shown>(car).unwrap().flaps;
     let own: Vec<&Flap> = flaps.iter().filter_map(|f| app.world().get::<Flap>(*f)).filter(|f| f.own).collect();
-    assert_eq!(own.iter().map(|f| f.slot).collect::<Vec<_>>(), [BOOT, SLOTS, SLOTS]);
+    let mut slots: Vec<_> = own.iter().map(|f| f.slot).collect();
+    slots.sort_unstable();
+    assert_eq!(slots, [[BOOT].as_slice(), &[SLOTS; 8]].concat());
     let wing = flaps.iter().find(|f| app.world().get::<Flap>(**f).is_some_and(|f| f.own && f.slot == BOOT)).unwrap();
     let body = app.world().get::<CarParts>(car).unwrap().body;
     let turn = |e: Entity| app.world().get::<Transform>(e).unwrap().rotation;
