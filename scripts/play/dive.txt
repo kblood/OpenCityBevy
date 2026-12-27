@@ -27,23 +27,23 @@ wait 0.6
 shot 03a-tank-worn
 # The board beside it: all four pieces, off and on again
 cash 1200
-place 645 55.0 0
+place 638.5 54.6 0
 turn 0 0.1
 wait 1
 shot 03b-board
-place 643.5 55.7 0
+place 637.0 55.7 0
 wait 0.3
 reads 5 FINS
 tap e
-place 644.5 55.7 0
+place 638.0 55.7 0
 wait 0.3
 reads 5 DIVING LAMP
 tap e
-place 645.5 55.7 0
+place 639.0 55.7 0
 wait 0.3
 reads 5 DIVING SUIT
 tap e
-place 646.5 55.7 0
+place 640.0 55.7 0
 wait 0.3
 reads 5 TWIN TANKS
 tap e

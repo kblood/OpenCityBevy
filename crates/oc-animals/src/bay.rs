@@ -376,14 +376,19 @@ fn leaves(h: &Hero, s: &Senses) -> bool {
     way.x < -0.5 || isle || s.movers.iter().any(boat)
 }
 
+/// Metres under the surface that a shark hunts in.
+const LIT: f32 = 14.0;
+
 fn shark(k: &mut Shark, s: &Senses, told: &mut Told, dt: f32) {
     let c = &mut k.body;
     c.keep();
     let at = flat(c.at);
     let level = (s.swell)(at).max(-4.0);
+    // It hunts near the light: a diver who is deep down, in the wrecks there too, is left alone.
+    let lit = |h: &Hero| h.at.y > level - LIT;
     // Only who swims over deep water, away from the piers, is of any interest.
     let deep = |h: &Hero| h.swims && !h.busy && h.at.x > 672.0 && (s.swell)(flat(h.at)) - s.solids.ground(flat(h.at), h.at.y, 0.0) > 3.0;
-    let prey = s.hero.filter(deep).filter(|h| flat(h.at).distance(at) < 110.0);
+    let prey = s.hero.filter(deep).filter(lit).filter(|h| flat(h.at).distance(at) < 110.0);
     k.scent = if prey.is_some() { k.scent + dt } else { 0.0 };
     let cruise = level - 4.5;
     let Some(h) = prey else {
@@ -405,7 +410,7 @@ fn shark(k: &mut Shark, s: &Senses, told: &mut Told, dt: f32) {
             swim(c, round(at, k.home, 20.0), 2.2, cruise, 0.9, s.solids, dt);
             if k.scent > NOTICES {
                 k.mood = Mood::Circles(0.0);
-                told.add(News::Tell("A SHARK CIRCLES YOU · MAKE FOR THE SHORE OR A BOAT"));
+                told.add(News::Tell("A SHARK CIRCLES YOU · MAKE FOR THE SHORE, A BOAT OR THE DEEP"));
             }
         }
         Mood::Circles(t) => {

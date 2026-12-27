@@ -273,7 +273,7 @@ const B: f32 = PONTOONS[1];
 const C: f32 = PONTOONS[2];
 const PILE: f32 = PONTOON_HALF + 0.16;
 /// The board with the diving gear on the first pontoon: its foot, from end to end, on the side one stands on.
-pub const RACK: [Vec3; 2] = [Vec3::new(643.0, DECK, A + 1.2), Vec3::new(647.0, DECK, A + 1.2)];
+pub const RACK: [Vec3; 2] = [Vec3::new(636.5, DECK, A + 1.2), Vec3::new(640.5, DECK, A + 1.2)];
 pub const RACK_HIGH: f32 = 1.75;
 /// Everything this crate adds to the shore. All of it is solid, and its tops can be walked on.
 pub const SLABS: [Slab; 26] = [

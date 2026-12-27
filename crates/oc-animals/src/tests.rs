@@ -473,6 +473,18 @@ fn the_shark_leaves_who_is_busy_alone() {
     assert!(!told.0.iter().any(|n| matches!(n, News::Bite { .. } | News::Tell(_))));
 }
 
+#[test]
+fn the_shark_leaves_a_diver_deep_down_alone() {
+    let mut scene = Scene::new(wild(vec![]), Vec3::new(790.0, -1.0, 0.0));
+    let (mut bay, mut told) = (shark(&scene), Told::default());
+    scene.hero = Some(hero(Vec3::new(790.0, -3.4, 0.0), true));
+    (0..steps(16.0)).for_each(|_| bay.step(&scene.senses(), &mut told, STEP));
+    assert!(matches!(bay.shark.unwrap().mood, Mood::Circles(_)));
+    scene.hero = Some(hero(Vec3::new(790.0, -19.0, 0.0), true));
+    (0..steps(60.0)).for_each(|_| bay.step(&scene.senses(), &mut told, STEP));
+    assert!(matches!(bay.shark.unwrap().mood, Mood::Prowls) && !told.0.iter().any(|n| matches!(n, News::Bite { .. })));
+}
+
 /// A shark near the player, who is out in the bay.
 fn shark(scene: &Scene) -> Bay {
     let mut bay = Bay::new(2);
