@@ -1530,11 +1530,21 @@ fn gauges((yard, sea, dive): (Res<Yard>, Res<Sea>, Res<Dive>), boats: Query<&Cra
     gauges.set_if_neq(new);
 }
 
-fn blip(me: Me, boats: Query<(&Craft, &Vehicle)>, mut blips: ResMut<Blips>) {
+fn blip(me: Me, boats: Query<(&Craft, &Vehicle)>, dive: Res<deep::Dive>, mut blips: ResMut<Blips>) {
     let Ok((_, body, seated, _)) = me.single() else { return };
     if !blips.0.contains_key("water.gear") {
         let at = (water::RACK[0] + water::RACK[1]) / 2.0;
         blips.0.insert("water.gear".into(), Blip { at, icon: BlipIcon::Shop, far: false });
+    }
+    // Who can get down there is told where it lies.
+    let knows = dive.has(crate::gear::Gear::Suit);
+    if knows != blips.0.contains_key("water.wreck") {
+        if knows {
+            let at = Vec3::new(water::TRENCH.x, water::SEA, water::TRENCH.y);
+            blips.0.insert("water.wreck".into(), Blip { at, icon: BlipIcon::Find, far: false });
+        } else {
+            blips.0.remove("water.wreck");
+        }
     }
     let own = boats.iter().filter(|(c, v)| v.keeper == Keeper::Player && !c.boat.sunk).map(|b| b.0.boat.at);
     let nearest = own.min_by(|a, b| a.distance_squared(body.at).total_cmp(&b.distance_squared(body.at)));

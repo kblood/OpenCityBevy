@@ -463,6 +463,14 @@ fn gear_is_bought_from_the_board_and_put_on_and_off_at_the_water() {
     let (mut app, me) = app();
     app.insert_resource(Wallet { cash: 100, ..default() });
     let before = |g: Gear| g.at() - Vec3::Z * 0.5;
+    let marked = |app: &App| app.world().resource::<Blips>().0.contains_key("water.wreck");
+    let mut deep = Dive::default();
+    assert!(!marked(&app));
+    deep.gets(Gear::Suit);
+    app.insert_resource(deep);
+    run(&mut app, 1);
+    assert!(marked(&app), "who can get down to the wreck knows where it is");
+    app.insert_resource(Dive::default());
     app.world_mut().get_mut::<Body>(me).unwrap().at = before(Gear::Suit);
     run(&mut app, 1);
     assert_eq!(app.world().resource::<Prompt>().text, "E  DIVING SUIT · $350");

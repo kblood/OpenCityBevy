@@ -36,7 +36,7 @@ impl Gear {
         match self {
             Gear::Fins => "YOU SWIM FASTER",
             Gear::Lamp => "LIGHT WHERE IT IS DARK",
-            Gear::Suit => "DOWN TO 45 METRES",
+            Gear::Suit => "DOWN TO 45 METRES · A WRECK IS ON YOUR MAP",
             Gear::Twins => "AIR FOR FOUR MINUTES",
         }
     }
