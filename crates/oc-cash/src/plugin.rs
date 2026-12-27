@@ -79,6 +79,7 @@ impl Desk<'_> {
             rows: CHOICES.iter().map(row).collect(),
             chosen,
             note: NOTE.into(),
+            beside: false,
         };
     }
     fn close(&mut self) {

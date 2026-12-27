@@ -1059,6 +1059,7 @@ fn menu_sheet(menu: &Menu, wallet: Option<&Wallet>, picture: &MenuPicture, mirro
         // The workshop shows the car beside its list.
         look: match menu.owner.as_str() {
             "workshop" => Look::Side,
+            _ if menu.beside => Look::Side,
             // A large picture has the whole screen.
             owner if is_phone(owner) && !shown.as_ref().is_some_and(|p| p.large) => {
                 if owner == "phone" && menu.title == "Phone" {

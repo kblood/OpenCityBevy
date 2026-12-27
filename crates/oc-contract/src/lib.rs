@@ -466,6 +466,8 @@ pub struct Menu {
     pub rows: Vec<MenuRow>,
     pub chosen: usize,
     pub note: String,
+    /// At the side of the screen, because something is shown next to it.
+    pub beside: bool,
 }
 impl Menu {
     /// The owner of a menu that cannot be left without choosing.

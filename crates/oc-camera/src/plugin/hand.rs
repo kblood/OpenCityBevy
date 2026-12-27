@@ -91,7 +91,7 @@ fn draw(desk: &mut Desk, menu: &mut Menu, now: f64) -> bool {
         desk.feed.unread = 0;
     }
     let rows = shown.rows.into_iter().map(|r| MenuRow { text: r.text, right: r.right, greyed: r.greyed }).collect();
-    *menu = Menu { owner: OWNER.into(), title: shown.title, rows, chosen: shown.chosen, note: shown.note };
+    *menu = Menu { owner: OWNER.into(), title: shown.title, rows, chosen: shown.chosen, note: shown.note, beside: false };
     true
 }
 

@@ -1,4 +1,4 @@
-//! Draws kinds of the kit to a PNG: `cargo run -p oc-beasts --example sheet -- <out.png> [name ...]`.
+//! Draws kinds of the kit to a PNG: `cargo run -p oc-beasts --example beast_sheet -- <out.png> [name ...]`.
 //! `herd` shows six moments of a herd's day from above. Copy this file into your own crate and put your animals into the list.
 
 use glam::{Vec2, Vec3};

@@ -1,0 +1,152 @@
+# Goods one takes off the shelf: paid for, put in the pocket and eaten outside; stolen while the keeper looks; the shops that
+# used to stand empty, and the two laundries that sell weapons, which lie on the counter to be looked at.
+#   node scripts/smoke.mjs --play scripts/play/shops.txt --out test-results/shops
+title off
+tap backspace
+weather clear
+hour 13
+cash 3000
+
+# ---- the corner market
+place 72.97 98 0
+wait 2
+walk 72.97 103
+turn 0 0.12
+wait 0.5
+shot 01-the-market
+put 65.03 0.23 105.75 270
+wait 1
+reads 5 E  TAKE · SANDWICH · $5
+shot 02-sandwiches
+turn 320 0.1
+wait 0.3
+tap e
+wait 0.35
+shot 03-reaches
+wait 0.25
+shot 03a-takes-one
+wait 1.2
+put 81.52 0.23 104.7 90
+wait 0.8
+reads 5 E  TAKE · BREAD · $3
+shot 04-bread
+tap e
+wait 1.4
+put 77.77 0.23 106.6 0
+wait 0.8
+reads 5 E  TAKE · APPLE · $1
+shot 05-apples
+tap e
+wait 1.4
+put 72.97 0.23 103.2 0
+wait 0.8
+reads 5 E  PAY $9
+shot 06-pays
+tap e
+wait 0.5
+walk 72.97 100
+walk 72.97 96
+stars 0
+wait 0.5
+heal 0.4
+wait 0.3
+reads 5 G  EAT
+turn 30 0.1
+wait 0.3
+tap g
+wait 1.2
+shot 07-eats
+wait 0.8
+shot 08-eats-on
+wait 3
+
+# ---- stolen before the keeper's eyes
+walk 72.97 103
+put 65.03 0.23 105.75 270
+wait 0.8
+tap e
+wait 1.4
+put 72.97 0.23 102.4 180
+wait 0.3
+walk 72.97 98
+reads 3 SEEN
+shot 09-seen
+wait 5
+state
+shot 10-one-star
+stars 0
+
+# ---- a petrol station that used to be empty
+place -248.2 -412 0
+wait 2.5
+shot 11-heron-petrol
+put -244.19 0.17 -401.18 90
+wait 1.5
+reads 5 E  TAKE · CRISPS
+shot 12-crisps
+put -242.08 0.17 -393.3 0
+wait 1
+reads 5 E  TAKE
+shot 13-cold-water
+put -251.68 0.17 -404.4 0
+wait 1
+reads 5 Heron Petrol
+shot 14-the-counter
+tap e
+wait 0.4
+choose hot dog
+tap enter
+wait 1.5
+shot 15-hot-dog
+wait 4
+
+# ---- a food hall, and the pharmacy
+place -153 -340 180
+wait 2.5
+shot 16-seagrape-plaza
+put -154.16 0.17 -351.3 180
+wait 1.5
+reads 5 Seagrape Plaza
+shot 17-the-food-hall
+put -86.55 0.17 -351.9 90
+wait 1.5
+reads 5 E  TAKE · FIRST AID KIT
+shot 18-first-aid
+put -91.5 0.17 -349.5 180
+wait 1
+shot 19-the-pharmacy
+
+# ---- the gun shop in the laundry
+place -96.8 -343 180
+wait 2.5
+shot 20-spin-cycle
+put -98.3 0.17 -349.4 180
+wait 1.5
+shot 21-inside
+put -98.93 0.17 -351.8 180
+wait 1
+reads 5 Spin Cycle Arms
+tap e
+wait 0.6
+shot 22-a-pistol
+tap down
+wait 0.3
+shot 23-a-shotgun
+tap down 2
+wait 0.3
+shot 24-a-rifle
+tap backspace
+wait 0.5
+hour 20.5
+place -206.5 -262 0
+wait 2.5
+shot 25-rinse-and-load
+put 102.97 0.23 104.4 0
+wait 1.5
+tap e
+wait 0.4
+tap down
+wait 0.4
+shot 26-latch-and-lead
+tap backspace
+state

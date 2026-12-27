@@ -125,6 +125,7 @@ pub(super) fn ask(
         rows: vec![row("Yes, 30 a second"), row("No, leave it as it is")],
         chosen: 1,
         note: "This computer draws pictures at uneven intervals. 30 a second look calmer. See Settings, Picture, Frame limit.".into(),
+        beside: false,
     };
     pressed.focus = Focus::Menu;
     pressed.just.clear();

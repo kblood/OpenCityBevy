@@ -77,6 +77,7 @@ impl Plugin for EconomyPlugin {
             .init_resource::<wants::Stalls>()
             .init_resource::<wants::GunParts>()
             .init_resource::<wants::Boot>()
+            .init_resource::<wants::Looked>()
             .add_message::<wants::Sold>()
             .init_resource::<wants::Rebate>()
             .init_resource::<Desk>()
@@ -97,7 +98,7 @@ impl Plugin for EconomyPlugin {
                     (estate::doors, living::things).chain(),
                     cars::bays,
                     (counter::trade, cars::deal, estate::deals, living::chosen).chain(),
-                    counter::show,
+                    (counter::show, counter::lays_out).chain(),
                     cars::fleet,
                     cars::fetch,
                     estate::aircraft,

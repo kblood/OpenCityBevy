@@ -248,10 +248,10 @@ fn he_buys_by_menu_and_pays_once() {
     assert!(g.res::<Prompt>().text.contains("Wren Corner Market"), "{:?}", g.res::<Prompt>());
     g.press(&[Interact]);
     assert_eq!((g.res::<Menu>().owner.as_str(), g.res::<Pressed>().focus), (OWNER, Focus::Menu));
-    // First aid: choose, confirm. A third press only asks again.
+    // First aid: choose, confirm, into the pocket. A third press only asks again.
     g.press(&[Accept, Accept, Accept]);
     let health = |g: &Game| *g.app.world().get::<Health>(g.me).unwrap();
-    assert_eq!((g.cash(), health(&g).now), (325, 90.0));
+    assert_eq!((g.cash(), health(&g).now, g.res::<Pockets>().0.items.len()), (325, 40.0, 1));
     g.press(&[Back, Back]);
     assert_eq!((g.res::<Menu>().owner.as_str(), g.res::<Pressed>().focus), ("", Focus::Game));
     // Clothes are chosen before the wardrobe's mirror; the gun shop hands over a gun.
@@ -261,11 +261,15 @@ fn he_buys_by_menu_and_pays_once() {
     g.walk_to(counter_of("armory"));
     g.press(&[Interact, Accept, Accept]);
     assert_eq!((g.res::<Heard>().weapons[0].weapon.as_str(), g.cash()), ("pistol", 230));
+    // What they point at lies on the counter, between them and the keeper.
+    let on = g.res::<wants::Looked>().0.expect("the pistol on the counter");
+    let shop = SHOPS.iter().find(|s| s.id == "armory").unwrap();
+    assert!(on.weapon == "pistol" && flat(on.at).distance(shop.keeper) < shop.counter.distance(shop.keeper), "{on:?}");
     // Too dear, then he walks off with the menu open.
     g.press(&[Down, Accept, Accept]);
     assert_eq!((g.cash(), g.res::<Heard>().weapons.len()), (230, 1));
     g.walk_to(Vec2::ZERO);
-    assert_eq!(g.res::<Pressed>().focus, Focus::Game);
+    assert_eq!((g.res::<Pressed>().focus, g.res::<wants::Looked>().0), (Focus::Game, None));
     // Bills from elsewhere take what there is.
     g.app.world_mut().write_message(Pay { amount: -1000, why: "Hospital".into() });
     g.run(0.1);
@@ -274,6 +278,108 @@ fn he_buys_by_menu_and_pays_once() {
     g.res_mut::<Clock>().hour = 3.0;
     g.walk_to(counter_of("market"));
     assert!(g.res::<Prompt>().text.contains("opens 07:00"));
+}
+
+/// Before the goods of this name in this shop.
+fn before(shop: &str, good: &str) -> Vec2 {
+    let shop = SHOPS.iter().find(|s| s.id == shop).unwrap();
+    let floor = shop.floor().unwrap();
+    shop.stand(floor, floor.spots.iter().find(|s| s.good == good).unwrap()).0
+}
+
+#[test]
+fn he_takes_goods_off_the_shelf_and_pays_at_the_counter() {
+    use Action::*;
+    let mut g = Game::new("shelf", before("market", "sandwich"));
+    assert_eq!(g.res::<Prompt>().text, "E  TAKE · SANDWICH · $5");
+    g.press(&[Interact]);
+    assert_eq!(g.res::<Living>().does(), Some(Does::Take));
+    g.run(1.5);
+    g.press(&[Interact]);
+    g.run(1.5);
+    g.walk_to(before("market", "apple"));
+    g.press(&[Interact]);
+    g.run(1.5);
+    let pocket = |g: &Game| g.res::<Pockets>().0.clone();
+    assert_eq!((pocket(&g).items.len(), pocket(&g).due("market"), g.cash()), (3, 11, 350));
+    // Nobody eats before paying.
+    g.press(&[Eat]);
+    assert_eq!(g.res::<Living>().does(), None);
+    assert!(g.heard("Pay for it first"));
+    g.walk_to(counter_of("market"));
+    assert_eq!(g.res::<Prompt>().text, "E  PAY $11 · 2 X SANDWICH, APPLE");
+    g.press(&[Interact]);
+    assert_eq!((g.cash(), pocket(&g).due("market"), g.res::<Menu>().owner.as_str()), (339, 0, ""));
+    // Outside it is theirs, and eating takes its time.
+    g.walk_to(counter_of("market") - Vec2::new(0.0, 12.0));
+    assert!(g.res::<Heard>().crimes.is_empty());
+    assert!(g.res::<Prompt>().text.starts_with("G  EAT · SANDWICH"), "{:?}", g.res::<Prompt>().text);
+    g.press(&[Eat]);
+    g.run(1.0);
+    assert_eq!((g.app.world().get::<Health>(g.me).unwrap().now, pocket(&g).items.len()), (40.0, 3));
+    g.run(4.0);
+    assert_eq!((g.app.world().get::<Health>(g.me).unwrap().now, pocket(&g).items.len()), (54.0, 2));
+    // The pocket is in the save.
+    g.ask(1, false, 4);
+    g.run(0.5);
+    g.res_mut::<Pockets>().0 = Default::default();
+    g.ask(1, true, 4);
+    g.run(0.5);
+    assert_eq!(pocket(&g).items.len(), 2);
+}
+
+#[test]
+fn with_empty_hands_and_pockets_he_puts_it_back() {
+    let mut g = Game::new("no-money", before("market", "sandwich"));
+    g.res_mut::<Wallet>().cash = 0;
+    g.press(&[Action::Interact]);
+    g.run(1.5);
+    g.walk_to(counter_of("market"));
+    assert_eq!(g.res::<Prompt>().text, "E  PUT IT BACK · SANDWICH");
+    g.press(&[Action::Interact]);
+    assert!(g.res::<Pockets>().0.items.is_empty() && g.res::<Heard>().crimes.is_empty());
+    // No more than a pocket holds.
+    g.walk_to(before("market", "sandwich"));
+    for _ in 0..8 {
+        g.press(&[Action::Interact]);
+        g.run(1.5);
+    }
+    assert_eq!(g.res::<Pockets>().0.items.len(), crate::pocket::ROOM);
+    assert!(g.res::<Prompt>().text.contains("pockets are full"));
+}
+
+#[test]
+fn who_leaves_without_paying_is_seen_and_owes_it() {
+    let mut g = Game::new("lifter", before("market", "sandwich"));
+    g.press(&[Action::Interact]);
+    g.run(1.5);
+    g.walk_to(counter_of("market") - Vec2::new(0.0, 0.5));
+    g.walk_to(counter_of("market") - Vec2::new(0.0, 9.0));
+    let crime = g.res::<Heard>().crimes[0];
+    assert_eq!((crime.kind, crime.by, g.res::<Heard>().crimes.len()), (CrimeKind::Shoplifting, g.me, 1));
+    assert_eq!((g.res::<Heard>().calls, g.res::<Pockets>().0.unpaid()), (1, None));
+    assert!(g.heard("SEEN · You owe Wren Corner Market $5"));
+    // They serve them again when that is paid.
+    g.run(10.0);
+    g.walk_to(counter_of("market"));
+    assert_eq!(g.res::<Prompt>().text, "E  PAY $5 · WHAT YOU OWE HERE");
+    g.press(&[Action::Interact]);
+    g.run(0.1);
+    assert!(g.cash() == 345 && g.res::<Prompt>().text.contains("Wren Corner Market"), "{:?}", g.res::<Prompt>().text);
+}
+
+#[test]
+fn nobody_sees_a_thief_where_nobody_keeps_the_shop() {
+    let mut g = Game::new("unseen", before("market", "bread_loaf"));
+    g.press(&[Action::Interact]);
+    g.run(1.5);
+    let staff = |q: Query<(Entity, &Person)>| q.iter().filter(|p| p.1.role == Role::Shopkeeper).map(|p| p.0).collect::<Vec<_>>();
+    for who in g.app.world_mut().run_system_once(staff).unwrap() {
+        g.app.world_mut().entity_mut(who).insert(Dead { since: 0.0, by: None });
+    }
+    g.walk_to(counter_of("market") - Vec2::new(0.0, 9.0));
+    assert_eq!((g.res::<Heard>().crimes.len(), g.res::<Heard>().calls), (1, 0));
+    assert!(g.heard("NOT PAID FOR · BREAD") && g.res::<Pockets>().0.owes.is_empty());
 }
 
 #[test]
@@ -933,9 +1039,11 @@ fn life_goes_on_after_both_endings() {
     let mut g = Game::new("end", counter_of("diner-1"));
     g.end(End::Burnt);
     g.run(0.1);
+    // A hot meal is eaten there: the list goes away, and it does them good when they are through.
     g.press(&[Interact, Accept, Accept]);
+    assert_eq!((g.res::<Living>().does(), g.res::<Menu>().owner.as_str()), (Some(Does::Eat), ""));
+    g.run(5.0);
     assert_eq!((g.cash(), g.app.world().get::<Health>(g.me).unwrap().now), (350, 74.0), "on the house");
-    g.press(&[Back, Back]);
     g.walk_to(counter_of("bank-1"));
     assert!(g.res::<Prompt>().text.contains("Closed for lunch"), "{:?}", g.res::<Prompt>());
     let door = HOMES.iter().find(|h| h.id == TOWER).unwrap().door;

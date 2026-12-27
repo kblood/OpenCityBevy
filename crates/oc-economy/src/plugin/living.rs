@@ -411,7 +411,10 @@ pub(super) fn live(
         Does::Take => {
             if let Some((i, good)) = living.taken.take().filter(|_| !pockets.0.full()) {
                 pockets.0.take(good, &SHOPS[i]);
-                out.answer(format!("IN YOUR POCKET · {} · {} to pay", good.name.to_uppercase(), money::dollars(pockets.0.due(SHOPS[i].id))), false);
+                out.answer(
+                    format!("IN YOUR POCKET · {} · {} to pay", good.name.to_uppercase(), money::dollars(pockets.0.due(SHOPS[i].id))),
+                    false,
+                );
             }
         }
         _ => {}

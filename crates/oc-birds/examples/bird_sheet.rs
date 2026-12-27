@@ -1,4 +1,4 @@
-//! Draws every bird on a sheet, without a graphics card: `cargo run -p oc-birds --example sheet -- sheet.png`. For each kind: from
+//! Draws every bird on a sheet, without a graphics card: `cargo run -p oc-birds --example bird_sheet -- sheet.png`. For each kind: from
 //! the side and from the front, standing and walking, then in the air from the side, from below and from the front.
 
 use glam::{Mat3, Vec3};

@@ -78,7 +78,7 @@ impl Kind {
             Kind::Guns => (5.0, (220.0, 600.0), 180.0, 2400.0),
             Kind::Burgers | Kind::Diner | Kind::Pizza => (5.0, (90.0, 320.0), 65.0, 1500.0),
             _ if self.is_stall() => (4.0, (15.0, 70.0), 65.0, 1500.0),
-            _ => (5.0, (55.0, 240.0), 65.0, 1500.0),
+            _ => (5.0, (55.0, 190.0), 65.0, 1500.0),
         };
         Till { fill, payout, cooldown, refill }
     }
@@ -111,6 +111,11 @@ impl Shop {
     /// The keeper looks at the customer.
     pub fn keeper_yaw(&self) -> f32 {
         facing(self.keeper, self.counter)
+    }
+    /// How high the top of its counter is over the floor.
+    pub fn counter_height(&self) -> f32 {
+        // The city built that of Latch & Lead low.
+        if self.id == "armory" { 0.57 } else { 1.14 }
     }
     pub fn open(&self, hour: f32) -> bool {
         is_open(hour, self.kind.hours())

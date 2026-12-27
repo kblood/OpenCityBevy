@@ -64,7 +64,7 @@ pub fn choice(run: &Run, pay: i64, st: &mut Stage) -> Option<usize> {
             let row = |p: &Pick| MenuRow { text: p.text.clone(), right: right(p), greyed: !price(run, pay, p, cash).1 };
             let rows = picks.iter().map(row).collect();
             let note = price(run, pay, &picks[0], cash).0;
-            *st.menu = Menu { owner: CHOICE.into(), title: ask.clone(), rows, chosen: 0, note };
+            *st.menu = Menu { owner: CHOICE.into(), title: ask.clone(), rows, chosen: 0, note, beside: false };
             st.pressed.focus = Focus::Menu;
             // The press that ended the talk chooses nothing.
             st.pressed.just.clear();

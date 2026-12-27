@@ -90,19 +90,16 @@ const DINER: &[Goods] = &[
     food("salad", "Salad", 7, 16.0),
 ];
 const PIZZA: &[Goods] = &[food("pizza_slice", "Pizza slice", 4, 14.0), food("pizza_pie", "Whole pizza", 14, 45.0)];
-const KIOSK: &[Goods] = &[
-    food("lemonade", "Lemonade", 3, 6.0),
-    WATER,
-    food("ice_cream", "Ice cream", 4, 10.0),
-    packed("crisps", "Crisps", 2, 3.0),
-];
+const KIOSK: &[Goods] =
+    &[food("lemonade", "Lemonade", 3, 6.0), WATER, food("ice_cream", "Ice cream", 4, 10.0), packed("crisps", "Crisps", 2, 3.0)];
 const GRILL: &[Goods] = &[
     food("skewer", "Grilled skewer", 6, 18.0),
     food("fish_roll", "Fish roll", 7, 20.0),
     food("corn_cob", "Corn cob", 3, 9.0),
     food("lemonade", "Lemonade", 3, 6.0),
 ];
-const BAKERY: &[Goods] = &[packed("bread_loaf", "Bread", 3, 12.0), packed("pastry", "Warm pastry", 3, 8.0), food("coffee", "Coffee", 2, 5.0)];
+const BAKERY: &[Goods] =
+    &[packed("bread_loaf", "Bread", 3, 12.0), packed("pastry", "Warm pastry", 3, 8.0), food("coffee", "Coffee", 2, 5.0)];
 const GREENS: &[Goods] =
     &[packed("apple", "Apple", 1, 6.0), packed("berries", "Punnet of berries", 4, 11.0), packed("bread_loaf", "Bread", 3, 12.0)];
 const BAR: &[Goods] =

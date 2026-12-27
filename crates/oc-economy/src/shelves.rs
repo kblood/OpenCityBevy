@@ -56,7 +56,7 @@ static HALL: Floor = floor(
     &[
         heap("apple", 9.0, 4.55),
         spot("bread_loaf", -8.015, 16.0, Faces::Right),
-        spot("snack_bar", -4.715, 16.0, Faces::Right),
+        spot("snack_bar", 5.185, 16.0, Faces::Right),
         spot("tin_beans", -17.915, 16.0, Faces::Right),
         spot("water_bottle", -14.615, 16.0, Faces::Right),
         spot("first_aid", -1.415, 16.0, Faces::Right),

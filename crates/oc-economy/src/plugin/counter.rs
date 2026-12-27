@@ -174,7 +174,8 @@ impl Shelf<'_> {
             Kind::Broker => craft::rows(estate, craft::free_berth(cars).is_some()),
             Kind::Guns if to_car && self.boot.near => goods::rows_to_car(&self.boot.room, end.treats(shop.kind)),
             kind => {
-                let mut goods = goods::rows(kind, &buyer(health, &self.held, &self.parts, estate.larder(end), self.pockets.0.full()), end.treats(kind));
+                let mut goods =
+                    goods::rows(kind, &buyer(health, &self.held, &self.parts, estate.larder(end), self.pockets.0.full()), end.treats(kind));
                 if kind == Kind::Guns && self.boot.near {
                     goods.insert(0, goods::where_to(false));
                 }
@@ -297,6 +298,35 @@ pub(super) fn show(
     };
     dialog.refresh(rows);
     draw(dialog, wallet.funds(), &mut menu);
+}
+
+/// What the player points at in a gun shop lies before them on the counter.
+pub(super) fn lays_out(desk: Res<Desk>, town: Res<Town>, mut menu: ResMut<Menu>, mut looked: ResMut<wants::Looked>) {
+    /// From where the customer stands to the middle of the counter.
+    const AHEAD: f32 = 0.95;
+    let now = match &desk.open {
+        Some((Counter::Shop(i), dialog)) if SHOPS[*i].kind == Kind::Guns => {
+            let shop = &SHOPS[*i];
+            let good = dialog.rows().get(dialog.index()).and_then(|r| goods::sold_at(shop.kind).iter().find(|g| g.id == r.id));
+            good.and_then(|g| match g.gives {
+                goods::Gives::Weapon(weapon, _) | goods::Gives::Thrown(weapon, _) => {
+                    let way = (shop.keeper - shop.counter).normalize_or(Vec2::Y);
+                    let at = shop.counter + way * AHEAD;
+                    let up = ground(&town, shop.counter) + shop.counter_height() + 0.05;
+                    Some(wants::OnCounter { weapon, at: Vec3::new(at.x, up, at.y), yaw: way.y.atan2(-way.x) })
+                }
+                _ => None,
+            })
+        }
+        _ => None,
+    };
+    if looked.0 != now {
+        looked.0 = now;
+    }
+    // The list leaves room for it.
+    if menu.owner == OWNER {
+        menu.beside = now.is_some();
+    }
 }
 
 /// The save slots. Works while the game is paused; the choice itself is carried out in the next running frame.

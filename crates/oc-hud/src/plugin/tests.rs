@@ -232,8 +232,14 @@ fn a_stick_that_leans_when_the_menu_opens_moves_nothing() {
 fn another_systems_menu_gets_menu_keys_and_is_drawn() {
     let mut app = app();
     let row = |text: &str| MenuRow { text: text.into(), right: "$60".into(), greyed: false };
-    *app.world_mut().resource_mut::<Menu>() =
-        Menu { owner: "shop".into(), title: "Market".into(), rows: vec![row("First aid"), row("Vest")], chosen: 0, note: String::new() };
+    *app.world_mut().resource_mut::<Menu>() = Menu {
+        owner: "shop".into(),
+        title: "Market".into(),
+        rows: vec![row("First aid"), row("Vest")],
+        chosen: 0,
+        note: String::new(),
+        beside: false,
+    };
     app.world_mut().resource_mut::<Pressed>().focus = Focus::Menu;
     app.update();
     let Screen::Sheet(sheet) = screen(&app) else { panic!("no menu") };
@@ -250,7 +256,14 @@ fn the_key_of_the_phone_puts_it_away_and_does_nothing_in_a_shop() {
     let mut app = app();
     let row = MenuRow { text: "Contacts".into(), right: "".into(), greyed: false };
     for (owner, does) in [("phone", Some(Action::Phone)), ("people", Some(Action::Back)), ("shop", None)] {
-        app.insert_resource(Menu { owner: owner.into(), title: "".into(), rows: vec![row.clone()], chosen: 0, note: "".into() });
+        app.insert_resource(Menu {
+            owner: owner.into(),
+            title: "".into(),
+            rows: vec![row.clone()],
+            chosen: 0,
+            note: "".into(),
+            beside: false,
+        });
         app.world_mut().resource_mut::<Pressed>().focus = Focus::Menu;
         app.update();
         press(&mut app, KeyCode::KeyT);
