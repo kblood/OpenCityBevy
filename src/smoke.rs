@@ -53,10 +53,13 @@ pub struct Pace {
 }
 impl Default for Pace {
     fn default() -> Self {
-        Pace { frame: Some(FRAME), due: None, waited: Duration::ZERO }
+        Pace::of(Some(FRAME))
     }
 }
 impl Pace {
+    pub fn of(frame: Option<Duration>) -> Pace {
+        Pace { frame, due: None, waited: Duration::ZERO }
+    }
     /// When to go on, at `now`. A late frame is not made up for by hurrying the next ones.
     #[cfg_attr(target_arch = "wasm32", expect(dead_code))]
     fn next(&mut self, now: Instant) -> Option<Instant> {

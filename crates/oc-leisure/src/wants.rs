@@ -40,6 +40,14 @@ pub enum Prop {
     Line,
     Club,
     Guide,
+    /// Held at the origin, its strings below; and a ball a little larger than life.
+    Racket,
+    TennisBall,
+    /// A ring on the ground, 0.45 m from the middle: stand here, or there it goes.
+    Spot,
+    /// The balls of pool by their number, the cue ball is 0, round their middle; and a cue one metre long along +z, its tip ahead.
+    PoolBall(u8),
+    Cue,
 }
 
 /// The player's arms are full already: a box of goods, somebody they drag. **Core** writes it; no game begins meanwhile.
@@ -55,6 +63,38 @@ impl Default for Hips {
         Hips(0.45)
     }
 }
+
+/// The tennis courts about. **Core** copies them from the places of the city.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct Courts(pub Vec<Court>);
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Court {
+    pub id: usize,
+    /// The middle, on the ground, and which way the side of the second player is.
+    pub at: Vec3,
+    pub yaw: f32,
+    /// Who plays there now: the first stands against `yaw`, the second along it.
+    pub players: Option<[Entity; 2]>,
+}
+/// The player's own match, while there is one. **Core** passes it on to the places, who move the other player by it.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Match(pub Option<Turn>);
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Turn {
+    pub id: usize,
+    /// The side that is the player's: 0 or 1.
+    pub side: u8,
+    /// Where the rival runs, and how fast.
+    pub goal: Vec2,
+    pub pace: f32,
+    /// Their arm, from -1 far back over 0 at the ball to 1.
+    pub arm: Option<f32>,
+}
+
+/// Who plays beside the player, and how they hold their cue, while there is such a game. **Core** puts their hands there as it does
+/// the player's own.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Partner(pub Option<(Entity, Grip)>);
 
 /// What the player sees and holds while a game has the keys (`Focus::Play`). Written by this crate each frame.
 #[derive(Resource, Clone, Debug, Default, PartialEq)]

@@ -16,6 +16,10 @@ pub enum Fun {
     Pier(usize),
     /// The fish buyer.
     Stall,
+    /// A court of the city, by its number there.
+    Tennis(usize),
+    /// The pool table.
+    Pool,
 }
 
 /// A place to fish from: where one stands, about how high, and which way the water is.
@@ -51,6 +55,12 @@ pub const RANGE_DESK: Vec2 = Vec2::new(70.0, 215.6);
 pub const STALL: Vec2 = Vec2::new(606.9, 76.0);
 pub const COURT: Vec2 = Vec2::new(112.0, 44.0);
 
+/// The middle of the pool table, which is long from west to east, and how near to it one can begin.
+pub const POOL: Vec2 = Vec2::new(96.5, 60.0);
+const ROUND: f32 = 2.9;
+/// Who plays pool against the player, among [`KEEPERS`].
+pub const RIVAL: usize = 3;
+
 /// Somebody who works here: where, looking which way, and the seed of their looks.
 pub struct Keeper {
     pub at: Vec2,
@@ -59,7 +69,7 @@ pub struct Keeper {
     pub name: &'static str,
     pub greets: &'static str,
 }
-pub const KEEPERS: [Keeper; 3] = [
+pub const KEEPERS: [Keeper; 4] = [
     Keeper { at: Vec2::new(51.0, 64.2), yaw: 0.0, seed: 90_211, name: "Greenkeeper", greets: "Six holes, par fifteen. Mind the mill." },
     Keeper {
         at: Vec2::new(73.4, 214.6),
@@ -74,6 +84,13 @@ pub const KEEPERS: [Keeper; 3] = [
         seed: 90_633,
         name: "Fish buyer",
         greets: "Fresh fish, fair price. I have rods as well.",
+    },
+    Keeper {
+        at: Vec2::new(96.5, 57.95),
+        yaw: 0.0,
+        seed: 90_844,
+        name: "Pool player",
+        greets: "Eight-ball. Ten dollars each, and the winner takes them.",
     },
 ];
 
@@ -97,6 +114,7 @@ pub fn near(at: Vec3) -> Option<(Fun, f32)> {
     offer(Fun::Range, RANGE_DESK, 2.2);
     offer(Fun::Golf, GOLF_DESK, 2.0);
     offer(Fun::Stall, STALL, 1.8);
+    offer(Fun::Pool, POOL, ROUND);
     for (i, pier) in PIERS.iter().enumerate().filter(|q| (q.1.at.y - at.y).abs() < 1.2 && at.x < STAGES) {
         offer(Fun::Pier(i), Vec2::new(pier.at.x, pier.at.z), 1.7);
     }
@@ -109,6 +127,7 @@ pub fn marks() -> Vec<(String, Vec3)> {
     let mut out = vec![
         ("leisure/golf".to_owned(), ground(GOLF_DESK)),
         ("leisure/arcade".to_owned(), ground(ARCADE)),
+        ("leisure/pool".to_owned(), ground(POOL)),
         ("leisure/court".to_owned(), ground(COURT)),
         ("leisure/range".to_owned(), ground(RANGE_DESK)),
         ("leisure/stall".to_owned(), ground(STALL)),
@@ -142,6 +161,7 @@ pub fn lamps() -> Vec<(Vec3, f32)> {
         at(COURT.x - 8.2, 5.0, COURT.y, 13.0),
         at(COURT.x + 8.2, 5.0, COURT.y, 13.0),
         at(ARCADE.x, 2.9, ARCADE.y + 1.2, 9.0),
+        at(POOL.x, 3.0, POOL.y, 9.0),
         at(r.x, 2.8, r.z + 1.0, 9.0),
         at(r.x - 9.5, 4.5, r.z - 16.0, 13.0),
         at(r.x + 9.5, 4.5, r.z - 16.0, 13.0),
@@ -163,6 +183,7 @@ mod tests {
         for (i, p) in PIERS.iter().enumerate() {
             assert_eq!(near(p.at).map(|n| n.0), Some(Fun::Pier(i)));
         }
+        assert_eq!(near(feet(POOL + Vec2::Y * 2.0)).map(|n| n.0), Some(Fun::Pool));
         assert_eq!(near(Vec3::new(79.0, 0.16, 90.0)), None);
         assert_eq!(near(PIERS[0].at - Vec3::Y * 3.0), None, "not from the water below");
         // The hospital's door, the cash machines and the race over the square have their own ground.

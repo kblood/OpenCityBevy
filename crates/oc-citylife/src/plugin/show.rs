@@ -22,12 +22,25 @@ fn beat(clock: &Clock) -> f32 {
 }
 
 /// How somebody holds themselves now, if there is more to it than standing and walking.
-fn posture(does: Does, g: &Guest, body: &Body, (now, t): (f64, f32), playing: bool, on_court: bool) -> Option<Posture> {
+fn posture(
+    does: Does,
+    g: &Guest,
+    body: &Body,
+    (now, t): (f64, f32),
+    playing: bool,
+    on_court: bool,
+    joined: Option<Match>,
+) -> Option<Posture> {
     match does {
         _ if g.state != State::There => None,
         Does::Volley(who) => {
             let arms = volley::arms(who as usize, now);
             (playing && arms > 0.05).then(|| poses::reaching(arms))
+        }
+        Does::Play { who, .. } if joined.is_some_and(|m| m.id == g.venue) => {
+            let arm = joined.filter(|m| m.side != who).map(|m| m.arm)?;
+            let stands = flat(body.velocity).length() < 1.2;
+            arm.map(poses::swinging).or_else(|| stands.then(poses::ready))
         }
         // While they run, their legs do that.
         Does::Play { who, on } => on.posture(who, now).filter(|_| on_court && flat(body.velocity).length() < 1.2),
@@ -40,7 +53,7 @@ fn posture(does: Does, g: &Guest, body: &Body, (now, t): (f64, f32), playing: bo
 pub(super) fn people(
     mut commands: Commands,
     (clock, view): (Res<Clock>, Res<View>),
-    places: Res<Places>,
+    (places, joined): (Res<Places>, Res<Joined>),
     guests: Query<&Guest>,
     mut bodies: Query<(Entity, &Guest, &Body, Option<&mut Posture>)>,
 ) {
@@ -49,7 +62,7 @@ pub(super) fn people(
     for (e, g, body, held) in &mut bodies {
         let l = &places.live[g.venue];
         let does = l.venue.spots[g.spot].does;
-        match (posture(does, g, body, (now, t), playing, l.playing), held) {
+        match (posture(does, g, body, (now, t), playing, l.playing, joined.0), held) {
             (Some(new), Some(mut held)) if body.at.distance(view.eye) < CLOSE => *held = new,
             (Some(new), None) => {
                 commands.entity(e).try_insert(new);
@@ -152,13 +165,15 @@ pub(super) fn ball(
 pub(super) fn courts(
     mut commands: Commands,
     (town, clock, view): (Res<Town>, Res<Clock>, Res<View>),
-    places: Res<Places>,
+    (places, joined): (Res<Places>, Res<Joined>),
     mut things: Query<&mut Transform, With<Thing>>,
     // Of which place, and how often it was hit.
     mut balls: Local<Vec<(usize, Entity, u64)>>,
     mut play: MessageWriter<PlaySound>,
 ) {
-    let on = |i: usize| places.live.get(i).filter(|l| l.playing && l.far < CLOSE).and_then(|l| l.venue.court());
+    // The player's match has a ball of its own.
+    let own = |i: usize| joined.0.is_some_and(|m| m.id == i);
+    let on = |i: usize| places.live.get(i).filter(|l| l.playing && l.far < CLOSE && !own(i)).and_then(|l| l.venue.court());
     balls.retain(|(i, e, _)| {
         let stays = on(*i).is_some();
         if !stays {

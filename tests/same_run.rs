@@ -94,7 +94,7 @@ fn live(order: &str) {
     start::add_bare(&mut app, &assets, 8);
     start::add_game(&mut app, &assets, true, true);
     let dir = folder(std::process::id());
-    app.add_plugins(PlayPlugin { script: root.join("scripts/play").join(script), dir, limit: 600.0, haste: 1.0 });
+    app.add_plugins(PlayPlugin { script: root.join("scripts/play").join(script), dir, limit: 600.0, haste: 1.0, hurry: false });
     app.insert_resource(Wire(TcpStream::connect(address).unwrap()))
         .init_resource::<Read4>()
         .add_systems(Update, snap("react").after(Phase::React).before(Phase::Show));

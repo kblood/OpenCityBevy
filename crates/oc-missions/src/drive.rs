@@ -23,6 +23,19 @@ pub struct Pose {
     pub speed: f32,
 }
 
+/// What a driver goes no faster for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Held {
+    /// The pace it was told.
+    #[default]
+    Pace,
+    Bend,
+    /// Whatever is in front of the bumper.
+    Gap,
+    /// The end of its line, where it stops.
+    End,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Driver {
     pub line: Vec<Vec2>,
@@ -39,6 +52,7 @@ pub struct Driver {
     /// There is a red light on its way within sight, and the line it has made up its mind to stop at.
     red: bool,
     stops: Option<Vec2>,
+    held: Held,
 }
 
 /// A car in front of the bumper.
@@ -181,16 +195,30 @@ impl Driver {
         self.advance(pose.at);
         let aim = self.ahead(pose.at, look(pose.speed));
         let bend = self.bend_speed(pose.at, pose.speed);
-        let mut want = pace.min(bend).min((2.0 * BRAKE * (gap - 2.5).max(0.0)).sqrt());
-        if stop {
-            let rest = self.left(pose.at);
-            want = want.min((2.0 * BRAKE * 0.7 * (rest - ARRIVED * 0.6).max(0.0)).sqrt());
+        let before = (2.0 * BRAKE * (gap - 2.5).max(0.0)).sqrt();
+        let end = if stop { (2.0 * BRAKE * 0.7 * (self.left(pose.at) - ARRIVED * 0.6).max(0.0)).sqrt() } else { f32::INFINITY };
+        let mut want = pace;
+        self.held = Held::Pace;
+        for (most, held) in [(bend, Held::Bend), (before, Held::Gap), (end, Held::End)] {
+            if most < want {
+                (want, self.held) = (most, held);
+            }
         }
         self.pedals(pose, aim, want, dt)
     }
 
+    /// What it went no faster for in the last [`Driver::step`].
+    pub fn held(&self) -> Held {
+        self.held
+    }
+
     /// Where the car comes by when nothing stops it: how it stands now, and after each `step` metres of the way [`Driver::step`] takes.
     pub fn track(&self, pose: Pose, step: f32, steps: usize) -> Vec<Pose> {
+        self.track_of(pose, step, steps, 1.0)
+    }
+
+    /// The same for a car whose front wheels turn only a `share` as far.
+    pub fn track_of(&self, pose: Pose, step: f32, steps: usize, share: f32) -> Vec<Pose> {
         let (mut driver, mut now) = (Driver { line: self.line.clone(), part: self.part, ..Driver::default() }, pose);
         now.speed = pose.speed.max(0.0);
         let (most, late) = (now.speed.max(5.0), now.speed * LATE);
@@ -199,7 +227,7 @@ impl Driver {
             if self.line.len() > 1 && (n - 1) as f32 * step >= late {
                 driver.advance(now.at);
                 let steer = steers(now, driver.ahead(now.at, look(now.speed)));
-                now.yaw += step * (steer * lock(now.speed)).tan() / WHEELBASE;
+                now.yaw += step * (steer * share * lock(now.speed)).tan() / WHEELBASE;
             }
             now.at += forward(now.yaw) * step;
             // As fast as it gets away from a stand.
@@ -554,6 +582,24 @@ mod tests {
             }
             assert!(pose.at.x > 18.0 && worst < 0.7, "{worst} m beside where it took itself to come by");
         }
+    }
+
+    #[test]
+    fn a_driver_can_say_what_it_goes_slowly_for() {
+        let mut driver = Driver::new(vec![Vec2::ZERO, Vec2::new(0.0, 100.0), Vec2::new(100.0, 100.0)]);
+        let mut held = |z: f32, gap: f32, stop: bool| {
+            driver.step(Pose { at: Vec2::new(0.0, z), yaw: 0.0, speed: 9.0 }, 9.0, gap, stop, 0.05);
+            driver.held()
+        };
+        assert_eq!(held(10.0, 99.0, true), Held::Pace);
+        assert_eq!(held(20.0, 5.0, true), Held::Gap);
+        assert_eq!(held(92.0, 99.0, true), Held::Bend);
+        let mut driver = Driver::new(vec![Vec2::ZERO, Vec2::new(0.0, 100.0)]);
+        let near = Pose { at: Vec2::new(0.0, 92.0), yaw: 0.0, speed: 9.0 };
+        driver.step(near, 9.0, 99.0, true, 0.05);
+        assert_eq!(driver.held(), Held::End);
+        driver.step(near, 9.0, 99.0, false, 0.05);
+        assert_eq!(driver.held(), Held::Pace, "it does not stop there");
     }
 
     #[test]

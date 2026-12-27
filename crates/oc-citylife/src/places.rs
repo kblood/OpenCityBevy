@@ -567,7 +567,7 @@ fn market() -> Venue {
         when: When::new(Only(SATURDAY), 8.0, 15.0),
         roof: false,
         town: true,
-        gate: Vec2::new(95.0, 61.0),
+        gate: Vec2::new(90.2, 61.0),
         spots: vec![
             seller(0),
             seller(1),
@@ -582,7 +582,7 @@ fn market() -> Venue {
             spot(81.1, 52.0, WEST, Does::Talk),
             buyer(95.7, Does::Stand),
             spot(91.0, 57.2, NORTH, Does::Stand),
-            spot(93.3, 57.5, NORTH, Does::Film),
+            spot(89.4, 58.4, NORTH, Does::Film),
             buyer(74.2, Does::Talk),
         ],
         lit: Lit::Open,
@@ -697,7 +697,7 @@ fn work() -> Vec<Venue> {
             Vec2::new(87.5, 51.0),
             15.0,
             When::new(Every, 5.0, 7.5),
-            Vec2::new(95.0, 61.0),
+            Vec2::new(90.2, 61.0),
             vec![sweep(75.0, 49.0, Vec2::new(100.0, 49.0)), sweep(99.0, 54.0, Vec2::new(76.0, 54.0))],
         ),
         Venue {

@@ -94,6 +94,33 @@ pub struct CallStopped {
     pub who: Entity,
 }
 
+/// The tennis courts near the player, for whoever would like to play there. **Written here**, and **core** tells the games for fun.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct Courts(pub Vec<Open>);
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Open {
+    pub id: usize,
+    /// The middle, on the ground, and which way the side of the second player is.
+    pub at: Vec3,
+    pub yaw: f32,
+    /// The two who play now.
+    pub players: Option<[Entity; 2]>,
+}
+/// The player has taken over a side of one of them. **Core** writes it while they play.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Joined(pub Option<Match>);
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Match {
+    /// Which court, and whose side is the player's now: that one makes room and looks on.
+    pub id: usize,
+    pub side: u8,
+    /// Where the other one runs, and how fast.
+    pub goal: Vec2,
+    pub pace: f32,
+    /// Their arm, from -1 far back over 0 at the ball to 1.
+    pub arm: Option<f32>,
+}
+
 /// A shell of the fireworks, or its spark on the way up when `size` is under 0.3. **Core** copies it to the sky's `Firework`.
 #[derive(Message, Clone, Copy, Debug, PartialEq)]
 pub struct Shell {

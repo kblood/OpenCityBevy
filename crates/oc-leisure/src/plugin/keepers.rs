@@ -1,7 +1,10 @@
-//! The greenkeeper, the range master and the fish buyer. They come to work while the player is near.
+//! The greenkeeper, the range master, the fish buyer and the pool player. They come to work while the player is near.
 
 use super::*;
-use crate::{places::KEEPERS, yaw_of};
+use crate::{
+    places::{KEEPERS, RIVAL},
+    yaw_of,
+};
 
 const COMES: f32 = 60.0;
 const LEAVES: f32 = 90.0;
@@ -22,6 +25,9 @@ pub(crate) struct Post {
 }
 
 impl Post {
+    pub(super) fn who(&self) -> Option<Entity> {
+        self.keeper.filter(|_| self.works)
+    }
     pub(super) fn works_now(&self) -> bool {
         self.works
     }
@@ -33,7 +39,8 @@ impl Leisure {
             Fun::Golf => self.posts[0].works,
             Fun::Range => self.posts[1].works,
             Fun::Stall => self.posts[2].works,
-            Fun::Hoops | Fun::Arcade | Fun::Pier(_) => true,
+            Fun::Pool => self.posts[RIVAL].works,
+            Fun::Hoops | Fun::Arcade | Fun::Pier(_) | Fun::Tennis(_) => true,
         }
     }
 }
@@ -60,7 +67,8 @@ pub(super) fn work(
             }
         }
     }
-    for (k, post) in KEEPERS.iter().zip(&mut l.posts) {
+    let rival = l.rival;
+    for (i, (k, post)) in KEEPERS.iter().zip(&mut l.posts).enumerate() {
         let far = k.at.distance(feet);
         let Some(entity) = post.keeper else {
             post.works = false;
@@ -105,6 +113,13 @@ pub(super) fn work(
         let pose = if scared { Act::Cower } else { Act::Move };
         if *act != pose && matches!(*act, Act::Cower | Act::Move) {
             *act = pose;
+        }
+        if let Some((to, face)) = rival.filter(|_| i == RIVAL && post.works) {
+            let way = to - flat(body.at);
+            let far = way.length();
+            let speed = if far > 0.04 { (far * 5.0).min(1.7) } else { 0.0 };
+            *walk = Walk { way: way.normalize_or_zero(), speed, face: Some(face), jump: false };
+            continue;
         }
         // Back to the place after a push.
         let off = k.at - flat(body.at);

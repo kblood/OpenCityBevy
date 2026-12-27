@@ -4,7 +4,8 @@
 use crate::{
     font, golf,
     hoops::{self, BOARD_Z, RIM},
-    places::{ARCADE, CABINETS, COURT, KEEPERS, PIERS, STALL},
+    places::{ARCADE, CABINETS, COURT, KEEPERS, PIERS, POOL, STALL},
+    pool,
     range::{self, STAND},
 };
 use glam::{Vec2, Vec3};
@@ -189,6 +190,50 @@ fn arcade(y: f32) -> Vec<Block> {
     k.out
 }
 
+/// A roof over the table, walls to the north and the west, and open to the park.
+fn table(y: f32) -> Vec<Block> {
+    let mut k = Kit::new(y);
+    let c = POOL;
+    k.paint(c, 0.0, (8.4, 0.02, 6.4), 0x4a3a34);
+    k.put(c + Vec2::new(0.0, -3.2), 0.0, (8.52, 3.3, 0.12), 0x5a2f2a);
+    k.put(c + Vec2::new(-4.2, 0.0), 0.0, (0.12, 3.3, 6.4), 0x5a2f2a);
+    for x in [-4.2, 4.2] {
+        k.put(c + Vec2::new(x, 3.1), 0.0, (0.2, 3.3, 0.2), DARK);
+    }
+    k.put(c, 3.3, (9.0, 0.16, 7.0), DARK);
+    k.paint(c, 3.2, (2.6, 0.08, 0.3), 0xfff0c0);
+    k.sign("POOL", c + Vec2::new(0.0, 3.4), 3.46, 0.17, Side::South, 0x1f4a38, AMBER);
+    // Cues in their rack on the wall, and a bench under it.
+    k.paint(c + Vec2::new(2.6, -3.1), 1.0, (1.2, 0.1, 0.08), WOOD);
+    k.paint(c + Vec2::new(2.6, -3.1), 1.9, (1.2, 0.1, 0.08), WOOD);
+    for i in 0..5 {
+        k.paint(c + Vec2::new(2.16 + 0.22 * i as f32, -3.08), 0.75, (0.025, 1.45, 0.025), 0xc89a58);
+    }
+    k.put(c + Vec2::new(-3.8, -0.4), 0.0, (0.45, 0.45, 2.2), WOOD);
+
+    // The table: legs, the body, the cloth, and rails with a gap at each pocket.
+    let (half, rail) = (pool::HALF, pool::RAIL);
+    let all = (half + Vec2::splat(rail)) * 2.0;
+    for (x, z) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+        k.put(c + Vec2::new(x * (half.x - 0.1), z * (half.y - 0.1)), 0.0, (0.16, 0.5, 0.16), DARK);
+    }
+    k.put(c, 0.5, (all.x, pool::HIGH - 0.52, all.y), WOOD);
+    k.paint(c, pool::HIGH - 0.02, (all.x - 0.02, 0.02, all.y - 0.02), 0x1f7a4a);
+    let (gap, high) = (0.075, pool::BALL * 1.5);
+    let long = half.x - 1.7 * gap;
+    for side in [-1.0, 1.0] {
+        for end in [-1.0, 1.0] {
+            let at = c + Vec2::new(end * (gap + long / 2.0), side * (half.y + rail / 2.0));
+            k.paint(at, pool::HIGH, (long - gap * 0.3, high, rail), DARK);
+        }
+        k.paint(c + Vec2::new(side * (half.x + rail / 2.0), 0.0), pool::HIGH, (rail, high, 2.0 * (half.y - gap)), DARK);
+    }
+    for p in pool::pockets() {
+        k.paint(c + p, pool::HIGH, (0.13, 0.004, 0.13), 0x080808);
+    }
+    k.out
+}
+
 fn court(y: f32) -> Vec<Block> {
     let mut k = Kit::new(y);
     let c = COURT;
@@ -296,6 +341,7 @@ pub fn all(ground: impl Fn(Vec2) -> f32) -> Vec<(String, Vec<Block>)> {
     let mut out = vec![
         ("leisure/golf".to_owned(), course(ground(golf::COURSE))),
         ("leisure/arcade".to_owned(), arcade(ground(ARCADE))),
+        ("leisure/pool".to_owned(), table(ground(POOL))),
         ("leisure/court".to_owned(), court(ground(COURT))),
         ("leisure/range".to_owned(), shooting(ground(Vec2::new(STAND.x, STAND.z)))),
         ("leisure/stall".to_owned(), stall(ground(STALL))),

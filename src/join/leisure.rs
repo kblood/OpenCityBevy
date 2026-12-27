@@ -1,7 +1,7 @@
 //! Joins the places for fun: a running game's camera, the hands on its things and its help on the screen, and the shapes of those
 //! things. The places themselves are built in [`super::solids`] and [`super::shapes`], and their lamps lit in `stage`.
 
-use super::{air, shapes::dress, water};
+use super::{air, citylife, shapes::dress, water};
 use crate::{
     core::Between,
     game::Game,
@@ -14,14 +14,15 @@ use bevy::{
     prelude::*,
 };
 use oc_air::wants::Look as Wish;
+use oc_citylife::{shapes::gear, wants::Gear};
 use oc_combat::wants::{HandsFull, TurnView, Wields};
 use oc_contract::{Body, Phase, Player, Seated};
 use oc_figures::wants as figures;
 use oc_hideouts::wants::Carries;
 use oc_hud::wants::{Bar, Bars, Drawing, GameCard};
 use oc_leisure::{
-    golf, hoops, range,
-    wants::{Grip, Hips, Laden, Playing, Prop},
+    golf, hoops, pool, range,
+    wants::{Grip, Hips, Laden, Partner, Playing, Prop},
 };
 use oc_water::wants::Swimmer;
 use std::{
@@ -32,7 +33,7 @@ use std::{
 pub struct LeisureJoin;
 impl Plugin for LeisureJoin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, hands.in_set(Between::Begin))
+        app.add_systems(Update, (hands, partner).in_set(Between::Begin))
             .add_systems(Update, (camera.after(air::camera), aboard.after(water::figures)).in_set(Phase::Move))
             .add_systems(Update, (turn, card).in_set(Phase::React))
             .add_systems(Update, draw.in_set(Phase::Show).run_if(resource_exists::<Stage>));
@@ -83,6 +84,24 @@ fn hands(mut commands: Commands, playing: Res<Playing>, player: Query<Me, With<P
         e.try_remove::<figures::Holds>();
         e.try_insert(figures::Wields(own.map_or("", |w| w.0)));
     }
+}
+
+/// Whoever plays beside the player holds their cue as the player does.
+fn partner(mut commands: Commands, partner: Res<Partner>, mut last: Local<Partner>) {
+    if *partner == *last {
+        return;
+    }
+    if let Some((old, _)) = last.0.filter(|(old, _)| partner.0.is_none_or(|p| p.0 != *old))
+        && let Ok(mut e) = commands.get_entity(old)
+    {
+        e.try_remove::<(figures::Holds, HandsFull)>();
+    }
+    if let Some((who, g)) = partner.0
+        && let Ok(mut e) = commands.get_entity(who)
+    {
+        e.try_insert((figures::Holds { hands: g.at, fists: g.fists, bent: g.bent }, HandsFull));
+    }
+    *last = *partner;
 }
 
 /// Who fishes out of a boat lets go of wheel, oars or sheet, and turns on the seat to where the line goes.
@@ -178,6 +197,12 @@ fn ball(out: &mut Builder, middle: Vec3, r: f32, sides: usize, colours: [u32; 5]
 }
 
 fn shape(prop: Prop) -> (Mesh, Aabb) {
+    // The same as the others on the courts have.
+    match prop {
+        Prop::Racket => return citylife::mesh(&gear(Gear::Racket)),
+        Prop::TennisBall => return citylife::mesh(&gear(Gear::TennisBall)),
+        _ => {}
+    }
     let mut out = Builder::default();
     // A bar along +z, one metre long.
     let bar = |out: &mut Builder, thick: f32, from: f32, to: f32, paint: Paint| {
@@ -234,6 +259,33 @@ fn shape(prop: Prop) -> (Mesh, Aabb) {
             bar(&mut out, 0.016, 0.25, 1.0, plain(0xb8bcc0));
             out.block(Vec3::new(0.0, 0.0, 0.99), Vec3::new(0.13, 0.04, 0.03), plain(0x8c9298));
         }
+        Prop::Spot => {
+            for i in 0..8 {
+                let turned = Mat3::from_rotation_y(i as f32 * TAU / 8.0);
+                let glow = plain(0xffd860).code(LAMP);
+                out.cuboid(turned * Vec3::new(0.0, 0.03, 0.42), Vec3::new(0.11, 0.012, 0.035), turned, 0x3f, glow, glow);
+            }
+        }
+        Prop::PoolBall(n) => {
+            const COLOURS: [u32; 7] = [0xe8b820, 0x2048a8, 0xc82c22, 0x5a2a80, 0xe07020, 0x1c7040, 0x7c2024];
+            const IVORY: u32 = 0xf2eee0;
+            let own = |n: u8| COLOURS[(n as usize + 6) % 7];
+            let rings = match n {
+                0 => [IVORY; 5],
+                8 => [0x141416; 5],
+                1..=7 => [own(n); 5],
+                _ => [IVORY, own(n - 8), own(n - 8), own(n - 8), IVORY],
+            };
+            ball(&mut out, Vec3::ZERO, pool::BALL, 10, rings);
+        }
+        Prop::Cue => {
+            bar(&mut out, 0.034, 0.0, 0.3, plain(0x2a1c18));
+            bar(&mut out, 0.027, 0.3, 0.62, plain(0xc89a58));
+            bar(&mut out, 0.02, 0.62, 0.985, plain(0xd8b070));
+            bar(&mut out, 0.02, 0.985, 1.0, plain(0x3060a0));
+        }
+        // They have been made above.
+        Prop::Racket | Prop::TennisBall => {}
         Prop::Guide => {
             for i in 0..5 {
                 let from = 0.12 + 0.18 * i as f32;
@@ -265,7 +317,7 @@ mod tests {
             let (_, b) = shape(p);
             (Vec3::from(b.center), Vec3::from(b.half_extents) * 2.0)
         };
-        for p in [Prop::Line, Prop::Guide, Prop::Club, Prop::Rod] {
+        for p in [Prop::Line, Prop::Guide, Prop::Club, Prop::Rod, Prop::Cue] {
             let (middle, long) = size(p);
             let end = middle.z + long.z / 2.0;
             assert!((0.9..=1.01).contains(&end) && middle.z - long.z / 2.0 > -0.15, "{p:?} ends at {end}");

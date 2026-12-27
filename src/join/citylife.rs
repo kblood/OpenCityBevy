@@ -23,13 +23,14 @@ use oc_citylife::{
 use oc_contract::{Phase, Town};
 use oc_figures::wants as figures;
 use oc_hideouts::wants as hideouts;
+use oc_leisure::wants as fun;
 use oc_sound::wants::{Hum, RadioNews};
 use std::collections::HashMap;
 
 pub struct CitylifeJoin;
 impl Plugin for CitylifeJoin {
     fn build(&self, app: &mut App) {
-        let answer = (solids, lamps, stalls, music, clothes, bathers, loads, tell);
+        let answer = (solids, lamps, stalls, music, clothes, bathers, loads, tell, courts);
         app.add_systems(Update, answer.in_set(Between::Answer).run_if(resource_exists::<Town>));
         app.add_systems(Update, ride.after(water::ride).before(core::follow_player).in_set(Between::Drive));
         app.add_systems(Update, (postures, shells, wheel).after(Shown).in_set(Phase::Show));
@@ -75,7 +76,7 @@ fn solids(town: ResMut<Town>, game: Option<ResMut<Game>>, built: Res<Built>, mut
     });
 }
 
-fn mesh(parts: &[Part]) -> (Mesh, Aabb) {
+pub(super) fn mesh(parts: &[Part]) -> (Mesh, Aabb) {
     let mut out = Builder::default();
     for p in parts {
         let paint = Paint::new(p.colour, Layer::Plain);
@@ -146,6 +147,16 @@ fn things(
 }
 
 // ---- what is copied -----------------------------------------------------------------------------------------------------
+
+/// Whoever plays tennis there may be asked for a game, and the games for fun know how that goes.
+fn courts(courts: Res<Courts>, turn: Res<fun::Match>, mut open: ResMut<fun::Courts>, mut joined: ResMut<Joined>) {
+    if courts.is_changed() {
+        let one = |c: &Open| fun::Court { id: c.id, at: c.at, yaw: c.yaw, players: c.players };
+        open.set_if_neq(fun::Courts(courts.0.iter().map(one).collect()));
+    }
+    let with = |t: fun::Turn| Match { id: t.id, side: t.side, goal: t.goal, pace: t.pace, arm: t.arm };
+    joined.set_if_neq(Joined(turn.0.map(with)));
+}
 
 /// Our lamps stand at the end of the list; the hideouts write theirs anew now and then, and then ours are put back.
 fn lamps(ours: Res<Lamps>, mut all: ResMut<hideouts::Lamps>, mut put: Local<Vec<hideouts::Lamp>>) {

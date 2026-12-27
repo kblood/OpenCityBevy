@@ -332,3 +332,114 @@ fn whoever_cannot_get_to_the_ball_is_put_there_once() {
     assert_eq!(put.len(), 1, "{put:?}");
     assert!(flat(put[0].at).distance(golf::HOLES[0].tee) < 0.7, "{put:?}");
 }
+
+#[test]
+fn tennis_goes_on_as_long_as_somebody_is_there() {
+    use crate::wants::{Court, Turn};
+    let middle = Vec3::new(300.0, 0.0, 300.0);
+    // The court runs to the east; the player comes to the side of the second.
+    let mut t = Test::new(middle + Vec3::new(8.0, 0.0, 4.0), 0);
+    let one = |t: &mut Test, x: f32| {
+        let body = Body { at: middle + Vec3::X * x, half: Vec3::new(0.3, 0.9, 0.3), ..default() };
+        t.app.world_mut().spawn((body, Person { role: Role::Civilian, seed: 3 }, Act::Move, Walk::default())).id()
+    };
+    let two = [one(&mut t, -12.0), one(&mut t, 12.0)];
+    let court = |players| Courts(vec![Court { id: 7, at: middle, yaw: FRAC_PI_2, players }]);
+    *t.get_mut::<Courts>() = court(None);
+    t.run(2);
+    assert_eq!(t.get::<Prompt>().text, "Nobody to play with now");
+    t.tap(Action::Interact, 1);
+    assert!(!t.plays().0);
+    *t.get_mut::<Courts>() = court(Some(two));
+    t.run(2);
+    assert!(t.get::<Prompt>().text.contains("PLAY TENNIS"), "{}", t.get::<Prompt>().text);
+    t.tap(Action::Interact, 1);
+    assert_eq!(t.plays(), (true, Focus::Play));
+    // They walk to the line by themselves, and look over the net.
+    t.get_mut::<View>().forward = Vec3::NEG_X;
+    let rival = |t: &mut Test| {
+        let Turn { id, side, goal, .. } = t.get::<Match>().0.unwrap();
+        assert_eq!((id, side), (7, 1));
+        t.app.world_mut().get_mut::<Body>(two[0]).unwrap().at = over(goal, 0.0);
+        t.run(1);
+    };
+    (0..120).for_each(|_| rival(&mut t));
+    let me = *t.app.world().get::<Body>(t.me).unwrap();
+    assert!((me.at.x - middle.x - 12.1).abs() < 0.3 && crate::turn_to(me.yaw, -FRAC_PI_2).abs() < 0.01, "{} {}", me.at, me.yaw);
+    assert!(t.get::<Playing>().text.contains("serve"), "{}", t.get::<Playing>().text);
+    let palm = t.get::<Playing>().hands.unwrap().at[1];
+    let racket = t.place(Prop::Racket).unwrap().translation;
+    assert!(racket.distance(me.at + Quat::from_rotation_y(me.yaw) * palm) < 0.01);
+    // A service: the ball goes over the net to the other side.
+    t.tap(Action::Fire, 13);
+    let mut far = 99.0f32;
+    for _ in 0..20 {
+        rival(&mut t);
+        far = far.min(t.place(Prop::TennisBall).unwrap().translation.x - middle.x);
+    }
+    assert!(far < -3.0, "{far}");
+    // Then the other one runs away.
+    *t.get_mut::<Courts>() = court(None);
+    t.run(1);
+    assert_eq!((t.plays(), *t.get::<Match>()), ((false, Focus::Game), Match(None)));
+    assert!(t.place(Prop::Racket).is_none());
+}
+
+#[test]
+fn a_game_of_pool_is_played_to_its_end_by_both() {
+    use crate::{
+        places::{POOL, RIVAL},
+        pool::{HALF, RAIL, Side},
+        wants::Partner,
+    };
+    let mut t = Test::new(over(POOL + Vec2::new(0.7, 2.05), 0.0), 15);
+    t.run(5);
+    assert!(t.get::<Prompt>().text.contains("POOL FOR $10"), "{}", t.get::<Prompt>().text);
+    t.tap(Action::Interact, 1);
+    assert_eq!((t.plays().0, t.get::<Wallet>().cash), (true, 5));
+    let rival = t.get::<Leisure>().posts[RIVAL].who().unwrap();
+    let (mut both, mut longest) = ([0; 2], 0);
+    let mut chance = Chance(3);
+    let mut quiet = 0;
+    for n in 0..60_000 {
+        assert!(n < 59_999, "it never ends: {both:?}");
+        let (turn, plan, rolls) = {
+            let l = t.get::<Leisure>();
+            let Some(Session { game: Game::Pool(table), result, .. }) = &l.session else { panic!("it is gone") };
+            if result.is_some() {
+                break;
+            }
+            let g = &table.game;
+            (g.turn, (g.turn == Side::Me).then(|| g.think(Side::Me, 1.0, &mut chance)), g.rolling)
+        };
+        quiet = if rolls { 0 } else { quiet + 1 };
+        longest = longest.max(quiet);
+        for who in [t.me, rival] {
+            let at = flat(t.app.world().get::<Body>(who).unwrap().at) - POOL;
+            assert!(at.abs().cmpge(HALF + Vec2::splat(RAIL + 0.2)).any(), "{at} is in the table");
+        }
+        if let (Some((aim, power)), false) = (plan, rolls) {
+            t.get_mut::<View>().forward = over(aim, -0.9);
+            if quiet == 1 {
+                t.run(150);
+                assert!(t.get::<Playing>().hands.unwrap().bent, "at the ball by now");
+                t.holds(Prop::Cue);
+                // Once more from the same place, for it has not changed; the way was only looked for again.
+                let frames = (power * 1.2 / DT).ceil().max(1.0) as u32;
+                t.tap(Action::Fire, frames);
+                both[0] += 1;
+            }
+        } else if turn == Side::Rival && quiet == 1 {
+            both[1] += 1;
+        }
+        assert_eq!(t.get::<Partner>().0.map(|p| p.0), Some(rival));
+        t.run(1);
+    }
+    assert!(both[0] > 2 && both[1] > 1, "{both:?}");
+    assert!(longest < 260, "somebody waits for {longest} frames");
+    t.run(2);
+    let cash = t.get::<Wallet>().cash;
+    assert!(cash == 5 || cash == 25, "{cash}");
+    t.tap(Action::Interact, 1);
+    assert_eq!((t.plays().0, t.get::<Partner>().0), (false, None));
+}
