@@ -38,7 +38,7 @@ pub struct WorkshopJoin;
 impl Plugin for WorkshopJoin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Books>()
-            .add_systems(Update, from_the_bay.in_set(Between::Begin))
+            .add_systems(Update, (from_the_bay, plate).in_set(Between::Begin))
             .add_systems(Update, (on_the_drive.run_if(resource_exists::<Game>), camera).in_set(Between::Answer))
             .add_systems(Update, (books, extras).chain().in_set(Phase::React));
     }
@@ -69,6 +69,32 @@ fn from_the_bay(
         match subject(&vehicle.model) {
             Ok(subject) => _ = enter.write(Enter { car: a.car, place: a.place.into(), subject, his }),
             Err(why) => _ = notice.write(Notice { text: why.into(), big: false, answer: true }),
+        }
+    }
+}
+
+/// Three letters and three numbers, the same for the same car. Letters that look like numbers are not used.
+fn plate_of(id: u32) -> String {
+    const LETTERS: &[u8] = b"BCDFGHJKLMNPRSTVWXZ";
+    let mut n = id.wrapping_mul(2_654_435_761) >> 4;
+    let mut next = |of: u32| {
+        let i = n % of;
+        n /= of;
+        i
+    };
+    let number = next(900) + 100;
+    let letters: String = (0..3).map(|_| LETTERS[next(LETTERS.len() as u32) as usize] as char).collect();
+    format!("{letters} {number}")
+}
+
+/// A car with new papers has a plate that goes with them, unless he chose its letters himself.
+fn plate(mut commands: Commands, mut asked: MessageReader<money::Registered>, cars: Query<(&Mine, Option<&Tuned>)>) {
+    for a in asked.read() {
+        let Ok((mine, tuned)) = cars.get(a.0) else { continue };
+        let mut tune = tuned.map_or_else(Tune::default, |t| t.0.clone());
+        if tune.plate.is_empty() {
+            tune.plate = plate_of(mine.0);
+            commands.entity(a.0).try_insert(Tuned(tune));
         }
     }
 }

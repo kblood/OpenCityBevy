@@ -14,7 +14,7 @@ use oc_combat::{
     wheel::NAMES,
 };
 use oc_contract::{Body, Clock, Held, Phase, Player, Shines, Town, View};
-use oc_economy::{goods, plugin::Mine, wants as economy};
+use oc_economy::{goods, plugin::Yours, wants as economy};
 use oc_figures::wants as figures;
 use oc_hideouts::wants as hideouts;
 use oc_hud::{view::WheelShown, wants as hud};
@@ -69,7 +69,7 @@ fn parts(fits: Res<combat::Fits>, mut shop: ResMut<economy::GunParts>) {
 }
 
 /// In the boots of the player's own cars weapons lie beside the clothes.
-fn own_cars(mut commands: Commands, bought: Query<Entity, Added<Mine>>, mut sold: RemovedComponents<Mine>) {
+fn own_cars(mut commands: Commands, bought: Query<Entity, Added<Yours>>, mut sold: RemovedComponents<Yours>) {
     for car in &bought {
         commands.entity(car).try_insert(Together);
     }

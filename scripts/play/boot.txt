@@ -1,0 +1,107 @@
+# A car that was taken gets papers at Slant Motor Works, and is then the player's: weapons, rounds and vests go into its boot, from
+# the shop and from the hands, and are in the boot of the next car too. What was bought is kept after an arrest.
+#   node scripts/smoke.mjs --play scripts/play/boot.txt --limit 300 --out test-results/boot
+title off
+wait 2
+tap backspace 3
+guard
+unseen
+weather clear
+hour 14
+cash 9000
+
+# ---- papers
+place 96 88 0
+set car 92 88 0 linden_saloon
+wait 1
+beside left linden_saloon
+tap f
+until car 10
+wait 1
+stars 0
+park 220.72 122.6 90
+wait 1.5
+stars 0
+reads 5 Register the car
+shot 01-at-the-works
+choose register the car
+tap enter
+reads 4 is yours
+wait 1
+shot 02-registered
+state
+
+# ---- from the shop into the car
+park 82 118 0
+wait 1
+tap f
+until foot 10
+stars 0
+place 102.97 102.9 0
+wait 1.5
+tap e
+until menu 5
+reads 3 Goes to: you
+shot 03-the-shop
+choose goes to: you
+reads 3 Goes into: the car
+choose corvid ar
+tap enter
+wait 0.3
+choose 30 rifle rounds
+tap enter
+wait 0.3
+choose ballistic vest
+tap enter
+wait 0.5
+shot 04-into-the-car
+choose goes into: the car
+reads 3 Goes to: you
+choose kestrel service
+tap enter
+wait 0.3
+tap backspace
+until nomenu 3
+
+# ---- at the boot
+boot
+wait 1
+reads 5 CLOTHES AND WEAPONS
+shot 05-at-the-boot
+tap r
+reads 3 The boot
+wait 0.3
+shot 06-the-page
+choose put on the vest
+wait 0.3
+choose take corvid
+wait 0.3
+choose take rounds
+wait 0.3
+choose put in kestrel
+wait 0.3
+shot 07-changed-over
+choose done
+until nomenu 3
+state
+
+# ---- the boot of another car is the same
+place 212 268.5 -90
+wait 1.5
+walk 202.3 268.5
+tap e
+wait 0.3
+choose order mote hatch
+tap enter
+reads 3 stands in the yard
+tap backspace
+wait 1
+boot
+wait 1
+reads 5 CLOTHES AND WEAPONS
+tap r
+reads 3 Take Kestrel
+shot 08-the-other-car
+choose done
+until nomenu 3
+state

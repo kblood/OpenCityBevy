@@ -48,6 +48,7 @@ impl Plugin for EconomyPlugin {
             .add_message::<wants::ClearWanted>()
             .add_message::<wants::Fix>()
             .add_message::<wants::Workshop>()
+            .add_message::<wants::Registered>()
             .add_message::<wants::SetClock>()
             .add_message::<wants::Witnessed>()
             .add_message::<wants::SaveSlot>()
@@ -104,7 +105,8 @@ impl Plugin for EconomyPlugin {
             )
             .add_systems(
                 Update,
-                ((pay, from_account).chain(), estate::save, saving::watch, parked::broken_into, cars::taken).in_set(Phase::React),
+                ((pay, from_account).chain(), estate::save, saving::watch, parked::broken_into, cars::taken, cars::yours)
+                    .in_set(Phase::React),
             )
             // These run while the game is paused, too.
             .add_systems(Update, (saving::requests, counter::slots).chain().in_set(Phase::Show))
@@ -138,6 +140,9 @@ impl Garaged {
 /// This car is number N of the player's own.
 #[derive(Component, Clone, Copy, Debug)]
 pub struct Mine(pub u32);
+/// On those of his cars that he bought or had registered. One he stole and keeps is not among them. Written by this crate.
+#[derive(Component, Clone, Copy, Debug)]
+pub struct Yours;
 /// A car on the dealer's stand N.
 #[derive(Component, Clone, Copy, Debug)]
 pub struct OnStand(pub usize);

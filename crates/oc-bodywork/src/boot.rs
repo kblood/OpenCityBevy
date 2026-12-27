@@ -15,8 +15,8 @@ pub enum Find {
     /// A box somebody buys: its name and its worth.
     Goods(&'static str, i64),
     FirstAid,
-    /// A shotgun and shells, in police cars.
-    Shotgun(u32),
+    /// Its id and rounds.
+    Weapon(&'static str, u32),
 }
 
 impl Find {
@@ -26,26 +26,84 @@ impl Find {
             Find::Cash(_) => "CASH",
             Find::Goods(name, _) => name,
             Find::FirstAid => "FIRST-AID KIT",
-            Find::Shotgun(_) => "SHOTGUN",
+            Find::Weapon("shotgun", _) => "SHOTGUN",
+            Find::Weapon("pistol", _) => "PISTOL",
+            Find::Weapon("bat", _) => "BASEBALL BAT",
+            Find::Weapon("knife", _) => "KNIFE",
+            Find::Weapon(id, _) => id,
         }
     }
 }
 
-/// Names of the boxes that are found in cars.
-pub const GOODS: [&str; 4] = ["toolbox", "box of car radios", "box of spare parts", "crate of wine"];
+/// Who drives such a car, as far as its boot tells.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sort {
+    Police,
+    /// Small cars, saloons: families and people on their way home.
+    Private,
+    /// Cars that cost much.
+    Rich,
+    /// Pickups and off-roaders.
+    Outdoor,
+    /// Vans, lorries and whoever works out of one.
+    Trade,
+    Taxi,
+}
+impl Sort {
+    pub fn by(model: &str) -> Sort {
+        match model {
+            "skarv_gt" | "sirel_sport" | "marlow_cabrio" | "brannock_muscle" => Sort::Rich,
+            "halden_suv" | "harrow_pickup" | "tarn_offroad" => Sort::Outdoor,
+            "tolvan_box" | "dray_box" | "carter_van" | "tow_truck" | "burdock_tractor" => Sort::Trade,
+            "city_taxi" => Sort::Taxi,
+            _ => Sort::Private,
+        }
+    }
+    /// The boxes that lie in such cars, and what somebody gives for them.
+    pub fn goods(self) -> &'static [(&'static str, i64)] {
+        match self {
+            Sort::Police => &[],
+            Sort::Private => &[
+                ("bag of groceries", 25),
+                ("bag of clothes", 55),
+                ("sports bag", 45),
+                ("suitcase", 90),
+                ("laptop", 210),
+                ("tennis racket", 50),
+                ("toolbox", 60),
+            ],
+            Sort::Rich => {
+                &[("set of golf clubs", 260), ("crate of wine", 240), ("camera bag", 280), ("suitcase", 90), ("bag of clothes", 55)]
+            }
+            Sort::Outdoor => {
+                &[("tent", 110), ("case of fishing gear", 95), ("toolbox", 60), ("sports bag", 45), ("box of spare parts", 120)]
+            }
+            Sort::Trade => {
+                &[("set of drills", 160), ("toolbox", 60), ("box of parcels", 130), ("box of spare parts", 120), ("box of car radios", 180)]
+            }
+            Sort::Taxi => &[("suitcase", 90), ("bag of clothes", 55), ("laptop", 210)],
+        }
+    }
+}
 
 /// The same car always holds the same: about every second one something.
-pub fn find(seed: u64, police: bool) -> Option<Find> {
-    if police {
-        return Some(if chance(seed, 10) < 0.6 { Find::Shotgun(8) } else { Find::FirstAid });
+pub fn find(seed: u64, sort: Sort) -> Option<Find> {
+    if sort == Sort::Police {
+        return Some(if chance(seed, 10) < 0.6 { Find::Weapon("shotgun", 8) } else { Find::FirstAid });
     }
     let more = chance(seed, 12);
     match chance(seed, 11) {
-        x if x < 0.12 => Some(Find::FirstAid),
-        x if x < 0.24 => Some(Find::Cash(20 + (more * 13.0) as i64 * 10)),
-        x if x < 0.48 => {
-            let i = (more * GOODS.len() as f32) as usize;
-            Some(Find::Goods(GOODS[i], [60, 180, 120, 240][i]))
+        x if x < 0.08 => Some(Find::FirstAid),
+        x if x < 0.16 => Some(Find::Cash(20 + (more * 13.0) as i64 * 10)),
+        x if x < 0.19 => Some(match more {
+            m if m < 0.5 => Find::Weapon("bat", 0),
+            m if m < 0.75 => Find::Weapon("knife", 0),
+            _ => Find::Weapon("pistol", 12),
+        }),
+        x if x < 0.52 => {
+            let all = sort.goods();
+            let (name, worth) = all[((more * all.len() as f32) as usize).min(all.len() - 1)];
+            Some(Find::Goods(name, worth))
         }
         _ => None,
     }
@@ -106,16 +164,21 @@ mod tests {
 
     #[test]
     fn about_every_second_boot_holds_something_and_nothing_is_worth_a_fortune() {
-        let all: Vec<_> = (0..2000).filter_map(|s| find(s, false)).collect();
-        assert!((840..1080).contains(&all.len()), "{}", all.len());
-        assert!(all.iter().all(|f| match f {
-            Find::Cash(c) => (20..=150).contains(c),
-            Find::Goods(name, worth) => GOODS.contains(name) && (50..300).contains(worth),
-            Find::FirstAid => true,
-            Find::Shotgun(_) => false,
-        }));
-        assert_eq!(find(7, true), find(7, true));
-        assert!((0..50).all(|s| find(s, true).is_some()));
+        for sort in [Sort::Private, Sort::Rich, Sort::Outdoor, Sort::Trade, Sort::Taxi] {
+            let all: Vec<_> = (0..4000).filter_map(|s| find(s, sort)).collect();
+            assert!((1900..2260).contains(&all.len()), "{}", all.len());
+            assert!(all.iter().all(|f| match f {
+                Find::Cash(c) => (20..=150).contains(c),
+                Find::Goods(name, worth) => sort.goods().contains(&(*name, *worth)) && (20..300).contains(worth),
+                Find::FirstAid => true,
+                Find::Weapon(id, _) => *id != "shotgun",
+            }));
+            let arms = all.iter().filter(|f| matches!(f, Find::Weapon(..))).count();
+            assert!((60..190).contains(&arms), "seldom: {arms}");
+            assert!(sort.goods().iter().all(|g| all.contains(&Find::Goods(g.0, g.1))));
+        }
+        assert_eq!(find(7, Sort::Police), find(7, Sort::Police));
+        assert!((0..50).all(|s| find(s, Sort::Police).is_some()));
     }
 
     #[test]

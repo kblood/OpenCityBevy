@@ -5,6 +5,7 @@ use crate::{
     dealer,
     garage::{self, Arriving, Door, GARAGES, Place},
     places::Visit,
+    respray::Papers,
     shops::{self, Kind},
 };
 use std::collections::HashSet;
@@ -44,8 +45,19 @@ pub(super) struct Fresh;
 fn police_car(v: &Vehicle) -> bool {
     v.keeper == Keeper::Police || v.model.contains("police") || v.model.contains("patrol")
 }
-pub(super) fn on_the_lift(v: &Vehicle, wanted: &Wanted) -> respray::Car {
-    respray::Car { shape: v.shape, paint: v.paint, stars: wanted.stars, seen: wanted.seen }
+pub(super) fn on_the_lift(v: &Vehicle, mine: Option<&Mine>, garaged: &Garaged, wanted: &Wanted) -> respray::Car {
+    let papers = if mine.and_then(|m| garaged.fleet.get(m.0)).is_some_and(|c| c.yours()) {
+        Papers::Yours
+    } else if police_car(v) || v.keeper == Keeper::Story || !registers(&v.model) {
+        Papers::Never
+    } else {
+        Papers::For(respray::fee(dealer::list_price(&v.model)))
+    };
+    respray::Car { shape: v.shape, paint: v.paint, stars: wanted.stars, seen: wanted.seen, papers }
+}
+/// Whether a private person can have papers for such a one.
+fn registers(model: &str) -> bool {
+    !["ambulance_van", "fire_engine", "city_bus"].contains(&model) && !dealer::BICYCLES.iter().any(|b| b.0 == model)
 }
 /// Whether he can prove that this car is his: one that he stole and kept in a garage has no papers.
 pub fn papers(mine: Option<&Mine>, garaged: &Garaged) -> bool {
@@ -86,7 +98,7 @@ pub(super) fn bays(
         let line = format!("E  {}", respray::NAME);
         prompt.offer(counter::RANK, line.as_str());
         if arrived || pressed.takes(Action::Interact, &prompt, &line) {
-            let rows = respray::rows(&on_the_lift(vehicle, &wanted));
+            let rows = respray::rows(&on_the_lift(vehicle, mine, &garaged, &wanted));
             desk.show(Counter::Respray(car), Dialog::new(respray::NAME, rows), &mut menu, &mut pressed);
             return;
         }
@@ -160,7 +172,7 @@ pub(super) fn deal(
     mut cars: Query<(&Body, &mut Vehicle, Option<&Mine>)>,
     (mut fix, mut clear): (MessageWriter<wants::Fix>, MessageWriter<wants::ClearWanted>),
     (mut release, mut get_out): (MessageWriter<Release>, MessageWriter<GetOut>),
-    mut tuning: MessageWriter<wants::Workshop>,
+    (mut tuning, mut registered): (MessageWriter<wants::Workshop>, MessageWriter<wants::Registered>),
     mut out: Out,
 ) {
     let Some((what, id)) = desk.bought.clone() else { return };
@@ -173,13 +185,33 @@ pub(super) fn deal(
     };
     match what {
         Counter::Respray(car) => {
-            let Ok((body, mut v, _)) = cars.get_mut(car) else { return };
-            let facts = on_the_lift(&v, &wanted);
+            let Ok((body, mut v, mine)) = cars.get_mut(car) else { return };
+            let facts = on_the_lift(&v, mine, &garaged, &wanted);
             match check(respray::rows(&facts)) {
                 Err(why) => dialog.say(why),
                 Ok(row) if row.id == respray::TUNING => {
                     desk.shut(&mut menu, &mut pressed);
                     tuning.write(wants::Workshop { car, place: respray::NAME });
+                }
+                Ok(row) if row.id == respray::REGISTER => {
+                    if !wallet.spend(row.price) {
+                        return;
+                    }
+                    let id = mine.map(|m| m.0).unwrap_or_else(|| {
+                        let id = garaged.fleet.add(&v.model, v.paint, v.shape, Place::Street { at: body.at, yaw: body.yaw });
+                        garaged.out.insert(id);
+                        commands.entity(car).try_insert(Mine(id));
+                        id
+                    });
+                    if let Some(c) = garaged.fleet.get_mut(id) {
+                        (c.stolen, c.registered) = (true, true);
+                    }
+                    v.keeper = Keeper::Player;
+                    registered.write(wants::Registered(car));
+                    out.answer(format!("REGISTERED · The {} is yours", dealer::name_of(&v.model)), true);
+                    out.play("till", body.at);
+                    desk.shut(&mut menu, &mut pressed);
+                    disk.autosave();
                 }
                 Ok(row) if wallet.spend(row.price) => {
                     let paint = respray::PAINTS.iter().find(|p| p.0 == row.id).map(|p| p.1);
@@ -482,6 +514,22 @@ pub(super) fn lot(
         let (model, at) = (model.to_string(), grounded(&town, at));
         make.write(MakeCar { entity, owner: OWNER, model, paint, keeper: Keeper::Civilian, at, yaw, motion: Motion::Still });
         lot.stands[i] = Some(entity);
+    }
+}
+
+/// Marks those that are his by right.
+pub(super) fn yours(
+    mut commands: Commands,
+    garaged: Res<Garaged>,
+    cars: Query<(Entity, Option<&Mine>, Has<Yours>), Or<(With<Mine>, With<Yours>)>>,
+) {
+    for (car, mine, had) in &cars {
+        let now = mine.and_then(|m| garaged.fleet.get(m.0)).is_some_and(|c| c.yours());
+        if now && !had {
+            commands.entity(car).try_insert(Yours);
+        } else if had && !now {
+            commands.entity(car).try_remove::<Yours>();
+        }
     }
 }
 

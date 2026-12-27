@@ -493,6 +493,29 @@ fn a_stolen_car_sells_for_half_and_a_respray_loses_the_police() {
 }
 
 #[test]
+fn a_registered_car_is_the_players_but_the_dealer_knows_its_papers() {
+    use Action::*;
+    let mut g = Game::new("register", counter_of("dealer"));
+    let car = g.stranger("linden_saloon", Vec2::new(228.0, 250.0));
+    g.drive(car, respray::BAY.at);
+    // Before the tuning and the way out.
+    let rows = g.res::<Menu>().rows.len();
+    assert!(g.res::<Menu>().rows[rows - 3].text.starts_with("Register"));
+    let down = vec![Down; rows - 3];
+    g.press(&down);
+    g.press(&[Accept, Accept]);
+    g.run(0.1);
+    let fee = respray::fee(dealer::list_price("linden_saloon"));
+    assert_eq!(g.cash(), 350 - fee);
+    let [(same, id)] = g.mine()[..] else { panic!("one car") };
+    assert!(same == car && g.app.world().get::<Yours>(car).is_some());
+    let kept = g.res::<Garaged>().fleet.get(id).unwrap().clone();
+    assert!(kept.yours() && kept.stolen);
+    let mine = g.app.world().get::<Mine>(car).copied();
+    assert!(!cars::papers(mine.as_ref(), g.res::<Garaged>()), "no gain in it");
+}
+
+#[test]
 fn a_lost_car_is_fetched_for_a_fee() {
     use Action::*;
     let mut g = Game::new("tow", Vec2::new(0.0, 0.0));

@@ -50,6 +50,9 @@ pub struct Lying {
 /// This car is the player's own number N, and its boot is saved.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Owned(pub u32);
+/// The number of every car that is the player's by right: what lies in the boot of one lies in the boots of all. A stolen one that
+/// is kept has its own number and its own boot.
+pub const SHARED: u32 = 0;
 /// All numbers the player owns, also of cars that are not in the street now.
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct Fleet(pub Vec<u32>);
@@ -120,4 +123,6 @@ pub enum Haul {
     OutOf(Entity),
     /// A new one, in this car or in the player's arms.
     New { car: Option<Entity>, name: String, worth: i64 },
+    /// All that lie in one car, into another; without one they are gone.
+    Over { from: Entity, to: Option<Entity> },
 }

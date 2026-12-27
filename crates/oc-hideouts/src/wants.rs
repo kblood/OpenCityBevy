@@ -316,6 +316,8 @@ pub enum Haul {
     OutOf(Entity),
     /// A new one, in this car or in the player's arms. Without a car it stays away when the arms are full.
     New { car: Option<Entity>, name: String, worth: i64 },
+    /// All that lie in one car, into another; without one they are gone.
+    Over { from: Entity, to: Option<Entity> },
 }
 
 /// All boxes in the player's arms and in cars: name and worth. Written by this crate each frame.

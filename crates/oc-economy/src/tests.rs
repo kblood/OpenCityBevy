@@ -208,7 +208,7 @@ fn a_new_car_is_never_put_into_another() {
 
 #[test]
 fn a_respray_loses_only_police_who_do_not_look() {
-    let car = respray::Car { shape: 0.6, paint: respray::PAINTS[2].1, stars: 2, seen: false };
+    let car = respray::Car { shape: 0.6, paint: respray::PAINTS[2].1, stars: 2, seen: false, papers: respray::Papers::Yours };
     assert!(respray::loses_police(&car));
     let rows = respray::rows(&car);
     assert_eq!((rows[0].price, rows[1].price), (90, 120));
@@ -219,6 +219,17 @@ fn a_respray_loses_only_police_who_do_not_look() {
     assert!(!respray::loses_police(&respray::Car { stars: 0, ..car }));
     assert_eq!(respray::rows(&respray::Car { shape: 1.0, ..car })[0].refusal.as_deref(), Some("Nothing to fix"));
     assert_eq!(respray::rows(&respray::Car { shape: 0.0, ..car })[1].refusal.as_deref(), Some("Past repair"));
+}
+
+#[test]
+fn a_strange_car_is_registered_for_a_fee_but_not_while_the_police_want_you() {
+    let car = respray::Car { shape: 0.6, paint: 1, stars: 0, seen: false, papers: respray::Papers::For(respray::fee(9_000)) };
+    let row = |car: &respray::Car| respray::rows(car).into_iter().find(|r| r.id == respray::REGISTER);
+    let free = row(&car).unwrap();
+    assert!(free.price == 170 && free.refusal.is_none());
+    assert_eq!(row(&respray::Car { stars: 1, ..car }).unwrap().refusal.as_deref(), Some("Lose the police first"));
+    assert!(row(&respray::Car { papers: respray::Papers::Yours, ..car }).unwrap().refusal.is_some());
+    assert!(row(&respray::Car { papers: respray::Papers::Never, ..car }).is_none());
 }
 
 #[test]
@@ -238,7 +249,7 @@ fn garages_fill_up_and_keep_each_car_once() {
     assert_eq!(fleet.refusal(&GARAGES[1], &Arriving { shape: 0.0, ..ok }), Some("Too wrecked to keep"));
 
     // A list from a file with the same number twice, one bay taken twice and a garage that is no more.
-    let car = |id, place| OwnedCar { id, model: "mote_hatch".into(), paint: 0, shape: 1.0, place, stolen: false };
+    let car = |id, place| OwnedCar { id, model: "mote_hatch".into(), paint: 0, shape: 1.0, place, stolen: false, registered: false };
     let lost = Place::Garage { id: "pulled-down".into(), bay: 0 };
     let fleet = Fleet::tidy(vec![car(1, kept(0)), car(1, kept(0)), car(0, kept(0)), car(4, lost)]);
     let ids: HashSet<u32> = fleet.cars.iter().map(|c| c.id).collect();
@@ -526,7 +537,8 @@ impl Drop for Folder {
     }
 }
 fn sample() -> SaveFile {
-    let car = |id, place| OwnedCar { id, model: "mote_hatch".into(), paint: 0x34776d, shape: 0.75, place, stolen: false };
+    let car =
+        |id, place| OwnedCar { id, model: "mote_hatch".into(), paint: 0x34776d, shape: 0.75, place, stolen: false, registered: false };
     SaveFile {
         schema: SCHEMA.into(),
         version: VERSION,

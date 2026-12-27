@@ -18,6 +18,24 @@ pub struct Car {
     pub stars: u8,
     /// The police see the player now.
     pub seen: bool,
+    pub papers: Papers,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Papers {
+    /// It is his: nothing to register.
+    Yours,
+    /// They can be had for so much.
+    For(i64),
+    /// Nobody registers this: the city's vehicles, and what has no engine.
+    Never,
+}
+
+/// The row that makes a car his own.
+pub const REGISTER: &str = "register";
+/// Papers and a plate, for a car that costs so much new. The dealer still pays no more for it than before, or this would be a trade.
+pub fn fee(list_price: i64) -> i64 {
+    80 + list_price / 100
 }
 
 /// The row that leads to the workshop's own page.
@@ -45,6 +63,12 @@ pub fn rows(car: &Car) -> Vec<Row> {
         Row::new(name, format!("Respray {name}"), RESPRAY).note(note).refused(no.or((car.paint == paint).then_some("Current colour")))
     }));
     let busy = no.or((car.stars > 0).then_some("Lose the police first"));
+    let register = |price| Row::new(REGISTER, "Register the car", price);
+    match car.papers {
+        Papers::Yours => rows.push(register(0).note("It is registered to you").refused(Some("It is yours already"))),
+        Papers::For(price) => rows.push(register(price).note("Papers and a new plate: the car is yours to keep").refused(busy)),
+        Papers::Never => {}
+    }
     rows.push(Row::new(TUNING, "Tuning", 0).note("Engine, brakes, tyres, two colours, plates and more").easy().refused(busy));
     rows
 }

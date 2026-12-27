@@ -245,7 +245,7 @@ pub(super) fn show(
             shelf.rows(i, health, &parked, to_car)
         }
         Counter::Respray(car) => match cars.get(car) {
-            Ok((_, v, _)) => respray::rows(&cars::on_the_lift(v, &shelf.wanted)),
+            Ok((_, v, mine)) => respray::rows(&cars::on_the_lift(v, mine, &shelf.garaged, &shelf.wanted)),
             Err(_) => return,
         },
         Counter::Sell(car) => match cars.get(car) {

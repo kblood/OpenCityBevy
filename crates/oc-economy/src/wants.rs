@@ -36,6 +36,10 @@ pub struct Workshop {
     pub place: &'static str,
 }
 
+/// This car of his has papers now: a plate goes with them. **The workshop answers.**
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Registered(pub Entity);
+
 /// It is this day and hour now, after loading. **The weather system answers**, as it owns both.
 #[derive(Message, Clone, Copy, Debug)]
 pub struct SetClock {

@@ -1,7 +1,7 @@
 //! The boot of a car: opened by hand, boxes in and out, what strangers left in theirs, and what stays in the player's own.
 
 use super::*;
-use crate::boot::{self, Find, Hand, Opened};
+use crate::boot::{self, Find, Hand, Opened, Sort};
 use std::collections::BTreeMap;
 
 const KEY: &str = "boots";
@@ -23,7 +23,17 @@ pub(super) struct Boots {
 pub(super) struct Trunk(Option<Find>);
 /// The boxes of this car of the player's were put back at that time.
 #[derive(Component)]
-pub(super) struct Stocked(f64);
+pub(super) struct Stocked {
+    at: f64,
+    /// As in [`Owned`].
+    id: u32,
+}
+
+impl Sort {
+    fn of(v: &Vehicle) -> Sort {
+        if v.keeper == Keeper::Police { Sort::Police } else { Sort::by(&v.model) }
+    }
+}
 
 type Boot = (Entity, &'static Body, &'static Vehicle, &'static Motion, Option<&'static mut Trunk>, Has<Owned>);
 
@@ -95,7 +105,7 @@ pub(super) fn hands(
             let found = trunk.map_or_else(
                 || {
                     let full = !mine && boots.opened.first(clock.day, Vec2::new(at.at.x, at.at.z));
-                    let found = boot::find(seed(vehicle), vehicle.keeper == Keeper::Police).filter(|_| full);
+                    let found = boot::find(seed(vehicle), Sort::of(vehicle)).filter(|_| full);
                     commands.entity(car).try_insert(Trunk(found));
                     found
                 },
@@ -128,7 +138,7 @@ pub(super) fn hands(
                     Find::Cash(amount) => _ = pay.write(Pay { amount, why: "Found in a car".into() }),
                     Find::Goods(name, worth) => _ = haul.write(Haul::New { car: None, name: name.into(), worth }),
                     Find::FirstAid => _ = give.write(GiveWeapon { who: me, weapon: "medkit".into(), rounds: 50 }),
-                    Find::Shotgun(rounds) => _ = give.write(GiveWeapon { who: me, weapon: "shotgun".into(), rounds }),
+                    Find::Weapon(id, rounds) => _ = give.write(GiveWeapon { who: me, weapon: id.into(), rounds }),
                 }
                 sounds.write(sound("pickup", at.at + Vec3::Y, 0.7));
                 // Whether anybody saw it is for the police to find out.
@@ -155,15 +165,20 @@ pub(super) fn hands(
     }
 }
 
-/// Keeps what is in the player's own cars for when they come back from the garage, and for the save.
+/// How near the player is to one of the own cars before the shared boxes come into it: well before a hand reaches its boot.
+const COMES: f32 = 12.0;
+
+/// Keeps what is in the player's own cars for when they come back from the garage, and for the save. The boxes of the shared boot
+/// lie in one car at a time: in the one that the player is at.
 pub(super) fn keep(
     mut commands: Commands,
     clock: Res<Clock>,
-    (boxes, fleet): (Res<Boxes>, Res<Fleet>),
+    (boxes, fleet, busy): (Res<Boxes>, Res<Fleet>, Res<Busy>),
     mut boots: ResMut<Boots>,
     mut parts: ResMut<SaveParts>,
     (mut saving, mut restored): (MessageReader<Saving>, MessageReader<Restored>),
-    cars: Query<(Entity, &Owned, Option<&Stocked>)>,
+    me: Query<&Body, With<Player>>,
+    cars: Query<(Entity, &Body, Option<&Owned>, Option<&Stocked>), (Or<(With<Owned>, With<Stocked>)>, Without<Player>)>,
     mut haul: MessageWriter<Haul>,
 ) {
     let (boots, now) = (&mut *boots, clock.seconds);
@@ -176,19 +191,46 @@ pub(super) fn keep(
             commands.entity(car).try_remove::<Stocked>();
         }
     } else if now >= boots.wait {
-        for (car, id, stocked) in &cars {
-            match stocked {
-                None => {
-                    commands.entity(car).try_insert(Stocked(now));
-                    for (name, worth) in boots.kept.get(&id.0).into_iter().flatten() {
-                        haul.write(Haul::New { car: Some(car), name: name.clone(), worth: *worth });
-                    }
+        let holder = cars.iter().find(|c| c.3.is_some_and(|s| s.id == SHARED)).map(|c| c.0);
+        let shared = || cars.iter().filter(|c| c.2.is_some_and(|o| o.0 == SHARED));
+        let far = |b: &Body| me.iter().next().map_or(f32::MAX, |m| m.at.distance(b.at));
+        let near = shared().map(|c| (far(c.1), c.0)).min_by(|a, b| a.0.total_cmp(&b.0));
+        let at_hand = busy.open.filter(|car| shared().any(|c| c.0 == *car)).or(near.filter(|n| n.0 < COMES).map(|n| n.1));
+        let stays = holder.filter(|h| shared().any(|c| c.0 == *h));
+        let to = at_hand.or(stays).or(near.map(|n| n.1));
+        if let Some(to) = to.filter(|to| holder != Some(*to)) {
+            commands.entity(to).try_insert(Stocked { at: now, id: SHARED });
+            if let Some(from) = holder {
+                haul.write(Haul::Over { from, to: Some(to) });
+                commands.entity(from).try_remove::<Stocked>();
+            } else {
+                put(&mut haul, to, boots.kept.get(&SHARED));
+            }
+        } else if let (Some(from), None) = (holder, to) {
+            // The last one was sold. What was in its boot waits for the next.
+            haul.write(Haul::Over { from, to: None });
+            commands.entity(from).try_remove::<Stocked>();
+        }
+        for (car, _, id, stocked) in &cars {
+            match (id, stocked) {
+                (Some(id), None) if id.0 != SHARED => {
+                    commands.entity(car).try_insert(Stocked { at: now, id: id.0 });
+                    put(&mut haul, car, boots.kept.get(&id.0));
                 }
-                Some(s) if now > s.0 + ANSWERED => {
+                (Some(id), Some(s)) if id.0 == s.id && now > s.at + ANSWERED && (s.id != SHARED || to == Some(car)) => {
                     let there = || boxes.stowed.iter().filter(|b| b.0 == car);
                     let known = boots.kept.get(&id.0).map_or(&[][..], Vec::as_slice);
                     if !there().map(|b| (&b.1, b.2)).eq(known.iter().map(|b| (&b.0, b.1))) {
                         boots.kept.insert(id.0, there().map(|b| (b.1.clone(), b.2)).collect());
+                    }
+                }
+                // Registered: what it holds comes to the rest as soon as he is at it.
+                (Some(_), Some(s)) if s.id != SHARED && id.is_some_and(|o| o.0 == SHARED) && holder.is_some_and(|h| h != car) => {
+                    if to != Some(car)
+                        && let Some(to) = to
+                    {
+                        haul.write(Haul::Over { from: car, to: Some(to) });
+                        commands.entity(car).try_remove::<Stocked>();
                     }
                 }
                 _ => {}
@@ -196,7 +238,7 @@ pub(super) fn keep(
         }
     }
     if saving.read().count() > 0 {
-        boots.kept.retain(|id, boxes| fleet.0.contains(id) && !boxes.is_empty());
+        boots.kept.retain(|id, boxes| (*id == SHARED || fleet.0.contains(id)) && !boxes.is_empty());
         if let Ok(v) = serde_json::to_value(&boots.kept) {
             parts.0.insert(KEY.into(), v);
         }
@@ -206,5 +248,11 @@ pub(super) fn keep(
         {
             parts.0.insert(OPENED.into(), v);
         }
+    }
+}
+
+fn put(haul: &mut MessageWriter<Haul>, car: Entity, kept: Option<&Vec<(String, i64)>>) {
+    for (name, worth) in kept.into_iter().flatten() {
+        haul.write(Haul::New { car: Some(car), name: name.clone(), worth: *worth });
     }
 }

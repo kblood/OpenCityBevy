@@ -26,7 +26,7 @@ use oc_bodywork::{
 };
 use oc_combat::{trace::Leaf, wants as combat};
 use oc_contract::*;
-use oc_economy::plugin::{Garaged, Mine};
+use oc_economy::plugin::{Garaged, Mine, Yours};
 use oc_hideouts::wants as hideouts;
 use oc_police::wants::{self as police, Overturned};
 use oc_rescue::wants::Overturned as RescueOverturned;
@@ -113,7 +113,7 @@ fn mirror(
     fleet: Option<Res<Fleet>>,
     garaged: Option<Res<Garaged>>,
     mut ids: ResMut<oc_bodywork::wants::Fleet>,
-    mine: Query<(Entity, &Mine), Changed<Mine>>,
+    mine: Query<(Entity, &Mine, Has<Yours>, Option<&Owned>)>,
     mut sold: RemovedComponents<Mine>,
     damaged: Query<(Entity, &Damage, Option<&Bruises>, Option<&Hinges>), Changed<Damage>>,
     cars: Query<CarNews, Changed<Car>>,
@@ -123,13 +123,17 @@ fn mirror(
             car.try_remove::<Owned>();
         }
     }
-    for (car, id) in &mine {
-        commands.entity(car).try_insert(Owned(id.0));
+    for (car, id, yours, had) in &mine {
+        let id = if yours { SHARED } else { id.0 };
+        if had.is_none_or(|o| o.0 != id) {
+            commands.entity(car).try_insert(Owned(id));
+        }
     }
-    if let Some(garaged) = garaged.filter(|g| g.is_changed())
-        && !ids.0.iter().eq(garaged.fleet.cars.iter().map(|c| &c.id))
-    {
-        ids.0 = garaged.fleet.cars.iter().map(|c| c.id).collect();
+    if let Some(garaged) = garaged.filter(|g| g.is_changed()) {
+        let own = || garaged.fleet.cars.iter().filter(|c| !c.yours()).map(|c| c.id);
+        if !ids.0.iter().copied().eq(own()) {
+            ids.0 = own().collect();
+        }
     }
     for (car, damage, known, locks) in &damaged {
         let b = damage.breaks;
@@ -176,6 +180,7 @@ fn haul(mut asked: MessageReader<Haul>, mut to: MessageWriter<hideouts::Haul>) {
         Haul::Into(car) => hideouts::Haul::Into(car),
         Haul::OutOf(car) => hideouts::Haul::OutOf(car),
         Haul::New { car, name, worth } => hideouts::Haul::New { car, name, worth },
+        Haul::Over { from, to } => hideouts::Haul::Over { from, to },
     }));
 }
 

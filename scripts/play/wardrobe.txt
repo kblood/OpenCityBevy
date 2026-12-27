@@ -109,9 +109,11 @@ wait 1
 boot
 wait 1
 turn 90 0.2
-reads 5 CHANGE CLOTHES
+reads 5 CLOTHES AND WEAPONS
 shot 11-behind-the-car
 tap r
+reads 3 The boot
+choose change clothes
 reads 3 Wardrobe
 choose jackets
 choose nothing

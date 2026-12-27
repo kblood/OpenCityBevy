@@ -4,7 +4,24 @@ use super::*;
 use crate::layout::What as Kind;
 
 /// Names of boxes that do not come from a hideout.
-const OTHERS: [&str; 4] = ["toolbox", "box of car radios", "box of spare parts", "crate of wine"];
+const OTHERS: [&str; 16] = [
+    "toolbox",
+    "box of car radios",
+    "box of spare parts",
+    "crate of wine",
+    "bag of groceries",
+    "bag of clothes",
+    "suitcase",
+    "sports bag",
+    "set of golf clubs",
+    "tennis racket",
+    "camera bag",
+    "laptop",
+    "tent",
+    "set of drills",
+    "box of parcels",
+    "case of fishing gear",
+];
 
 /// The name as this crate keeps it.
 fn known(name: &str) -> &'static str {
@@ -30,6 +47,8 @@ pub(super) fn haul(
             }
             Haul::New { car: Some(car), name, worth } => g.stowed.push((*car, Load { name: known(name), worth: *worth })),
             Haul::New { car: None, name, worth } if g.carried.is_none() => g.carried = Some(Load { name: known(name), worth: *worth }),
+            Haul::Over { from, to: Some(to) } => g.stowed.iter_mut().filter(|s| s.0 == *from).for_each(|s| s.0 = *to),
+            Haul::Over { from, to: None } => g.stowed.retain(|s| s.0 != *from),
             _ => {}
         }
     }

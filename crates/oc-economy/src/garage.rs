@@ -149,8 +149,15 @@ pub struct OwnedCar {
     /// It was somebody else's: kept here, but the dealer sees that it has no papers.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub stolen: bool,
+    /// A workshop gave it papers and a plate since. It is his like any other, but the dealer knows such papers.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub registered: bool,
 }
 impl OwnedCar {
+    /// His own: bought, or registered since.
+    pub fn yours(&self) -> bool {
+        !self.stolen || self.registered
+    }
     /// Where its body stands, if it has one.
     pub fn stands(&self) -> Option<(Vec2, f32)> {
         match &self.place {
@@ -181,7 +188,7 @@ pub struct Arriving {
 impl Fleet {
     pub fn add(&mut self, model: &str, paint: u32, shape: f32, place: Place) -> u32 {
         let id = 1 + self.cars.iter().map(|c| c.id).max().unwrap_or(0);
-        self.cars.push(OwnedCar { id, model: model.into(), paint, shape, place, stolen: false });
+        self.cars.push(OwnedCar { id, model: model.into(), paint, shape, place, stolen: false, registered: false });
         id
     }
     pub fn get(&self, id: u32) -> Option<&OwnedCar> {

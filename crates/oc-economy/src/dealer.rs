@@ -50,7 +50,7 @@ pub const CATALOGUE: [(&str, &str, i64); 8] = [
     ("sirel_sport", "Sirel S2", 1090),
 ];
 /// Bicycles: he deals in nothing that has no engine.
-const BICYCLES: [(&str, &str, i64); 2] = [("tallow_city", "Tallow Bicycle", 45), ("tallow_sprint", "Tallow Racer", 160)];
+pub const BICYCLES: [(&str, &str, i64); 2] = [("tallow_city", "Tallow Bicycle", 45), ("tallow_sprint", "Tallow Racer", 160)];
 /// Vehicles of the army: he takes them, but never has one to sell.
 const ARMY: [(&str, &str, i64); 3] =
     [("army_truck", "Bastion Hauler", 1900), ("army_scout", "Bastion Outrider", 2600), ("army_tracked", "Bastion Crawler", 6000)];

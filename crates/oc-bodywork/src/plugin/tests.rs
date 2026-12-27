@@ -5,7 +5,7 @@ use super::{
     *,
 };
 use crate::{
-    boot,
+    boot::{self, Sort},
     cut::{
         Plan,
         tests::{saloon, shell},
@@ -86,6 +86,8 @@ fn keeper(mut asked: MessageReader<Haul>, mut boxes: ResMut<Boxes>) {
             }
             Haul::New { car: Some(car), name, worth } => boxes.stowed.push((car, name, worth)),
             Haul::New { car: None, name, worth } => boxes.carried = Some((name, worth)),
+            Haul::Over { from, to: Some(to) } => boxes.stowed.iter_mut().filter(|b| b.0 == from).for_each(|b| b.0 = to),
+            Haul::Over { from, to: None } => boxes.stowed.retain(|b| b.0 != from),
         }
     }
 }
@@ -231,8 +233,8 @@ fn petrol_burns_after_a_hard_crash_on_the_roof_but_not_without_a_warning() {
 
 #[test]
 fn what_lies_in_a_boot_can_be_taken_put_back_and_is_kept_in_the_players_own_car() {
-    let seed = (0..).find(|s| matches!(boot::find(*s, false), Some(boot::Find::Goods(..)))).unwrap();
-    let Some(boot::Find::Goods(name, worth)) = boot::find(seed, false) else { unreachable!() };
+    let seed = (0..).find(|s| matches!(boot::find(*s, Sort::Private), Some(boot::Find::Goods(..)))).unwrap();
+    let Some(boot::Find::Goods(name, worth)) = boot::find(seed, Sort::Private) else { unreachable!() };
     let mut game = Game::new(Vec3::X * 20.0);
     let car = game.car("saloon", "vehicles", seed as u32);
     let lock = game.app.world().resource::<Shapes>().0["saloon"].plan.boot_at().unwrap();
@@ -296,6 +298,54 @@ fn what_lies_in_a_boot_can_be_taken_put_back_and_is_kept_in_the_players_own_car(
     game.add(car, Owned(7));
     game.run(2.0);
     assert_eq!(stowed(&game), [(car, name.to_string(), worth)], "once");
+}
+
+#[test]
+fn the_boot_is_the_same_in_all_cars_of_the_players_own() {
+    let mut game = Game::new(Vec3::X * 60.0);
+    let stowed = |game: &Game| game.app.world().resource::<Boxes>().stowed.clone();
+    let [one, two, stolen] = [0.0, 30.0, 90.0].map(|x| {
+        let car = game.car("saloon", "economy", 5);
+        let mut at = *game.get::<Body>(car).unwrap();
+        at.at.x += x;
+        game.add(car, at);
+        car
+    });
+    game.app.insert_resource(Fleet(vec![9]));
+    game.add(one, Owned(SHARED));
+    game.add(stolen, Owned(9));
+    let own = |car: Entity, name: &str| Haul::New { car: Some(car), name: name.into(), worth: 60 };
+    game.run(1.0);
+    game.send(own(one, "toolbox"));
+    game.send(own(stolen, "laptop"));
+    game.run(1.0);
+    // Another one is bought, and he walks to it.
+    game.add(two, Owned(SHARED));
+    let lies = |game: &Game, car: Entity| stowed(game).iter().filter(|b| b.0 == car).map(|b| b.1.clone()).collect::<Vec<_>>();
+    game.app.world_mut().get_mut::<Body>(game.me).unwrap().at.x = 28.0;
+    game.run(1.0);
+    assert_eq!((lies(&game, one), lies(&game, two), lies(&game, stolen)), (vec![], vec!["toolbox".to_string()], vec!["laptop".into()]));
+    // The stolen one gets papers: what is in it comes to the rest.
+    game.add(stolen, Owned(SHARED));
+    game.app.insert_resource(Fleet::default());
+    game.app.world_mut().get_mut::<Body>(game.me).unwrap().at.x = 88.0;
+    game.run(1.0);
+    assert_eq!(lies(&game, stolen).len(), 2, "{:?}", stowed(&game));
+    // It is sold, and nothing of it goes with it.
+    game.app.world_mut().entity_mut(stolen).remove::<Owned>();
+    game.run(1.0);
+    assert!(lies(&game, stolen).is_empty());
+    assert_eq!(stowed(&game).len(), 2, "{:?}", stowed(&game));
+    // Both others are lost: the next one has it all the same.
+    for car in [one, two] {
+        game.app.world_mut().entity_mut(car).despawn();
+    }
+    game.app.insert_resource(Boxes::default());
+    game.run(1.0);
+    let next = game.car("saloon", "economy", 5);
+    game.add(next, Owned(SHARED));
+    game.run(1.0);
+    assert_eq!(lies(&game, next).len(), 2);
 }
 
 #[test]
