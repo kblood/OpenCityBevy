@@ -41,6 +41,8 @@ use std::{
 
 /// Our name in [`Owner`] and our key in the save.
 pub const MISSIONS: &str = "missions";
+/// What was paid to enter a race that was still running when the game was saved.
+const STAKE: &str = "missions/stake";
 /// The [`Menu`] owner while the phone is out.
 pub const PHONE: &str = "phone";
 
@@ -338,6 +340,10 @@ fn restore(desk: &mut Desk, stage: &mut Stage) {
         again::settle(desk, stage, phone, r);
     }
     desk.done = stage.saves.0.get(MISSIONS).and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
+    let stake = stage.saves.0.get(STAKE).and_then(|v| v.as_i64()).unwrap_or(0);
+    if stake > 0 {
+        stage.give(stake, "Race called off, entry back");
+    }
     desk.done.retain(|id, times| desk.missions.contains_key(id.split('/').next().unwrap_or(id)) && *times > 0);
 }
 
@@ -435,5 +441,6 @@ fn save(desk: Res<Desk>, mut saving: MessageReader<Saving>, mut parts: ResMut<Sa
         && let Ok(done) = serde_json::to_value(&desk.done)
     {
         parts.0.insert(MISSIONS.into(), done);
+        parts.0.insert(STAKE.into(), desk.work.as_ref().map_or(0, |w| w.staked()).into());
     }
 }

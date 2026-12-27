@@ -407,10 +407,14 @@ pub(crate) fn step_leaving(
     cars: Cars,
 ) {
     for (who, mut l, dead) in &mut leaving {
-        let Ok((mut body, _, act, mut walker, mut knocked, _)) = people.get_mut(who) else { continue };
+        let Ok((mut body, _, mut act, mut walker, mut knocked, _)) = people.get_mut(who) else { continue };
         if dead || knocked.limp || *act == Act::Limp {
             commands.entity(who).try_remove::<Leaving>();
             continue;
+        }
+        if *act == Act::Move {
+            // Made just now, for this.
+            *act = Act::GetOut;
         }
         l.t += clock.dt;
         if let Ok(c) = cars.get(l.car) {
@@ -706,9 +710,13 @@ pub(crate) fn step_entering(
                     got_out.write(GotOut { who: out, car: e.car });
                     e.pulled = Some(out);
                 } else if e.unseen {
-                    let out = commands.spawn(Invented { by: who }).id();
+                    // Made in the seat, and out through the door like anybody else.
+                    let from = in_seat(car, model, e.seat, feet);
+                    let (turn, seconds) = ((car.yaw, yaw), OUT_SECONDS);
+                    let leaves = Leaving { car: e.car, from, to: feet, turn, t: DOOR_FIRST * seconds, seconds };
+                    let out = commands.spawn((Invented { by: who }, leaves)).id();
                     let seed = e.car.index_u32() ^ vehicle.paint;
-                    make.write(MakePerson { entity: out, owner: "people", role: Role::Civilian, seed, at: feet, yaw });
+                    make.write(MakePerson { entity: out, owner: "people", role: Role::Civilian, seed, at: from, yaw: car.yaw });
                     e.pulled = Some(out);
                 }
                 e.unseen = false;

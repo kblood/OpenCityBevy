@@ -5,6 +5,7 @@ use crate::{
     drive::{Feet, Pose, roll},
     emergency::Service,
     map::{forward, small},
+    race,
 };
 use oc_city::collide::{Kind, Obb, World};
 use std::sync::Arc;
@@ -1751,6 +1752,60 @@ fn a_choice_can_cost_more_than_the_mission_pays() {
     let log = game.res::<Log>();
     assert_eq!((log.ended.as_slice(), log.paid.as_slice()), (&[true][..], &[-260][..]), "{:?}", log.told);
     assert!(game.told("Mission passed - The Advance - you paid $260"));
+}
+
+/// Somebody with ten dollars hired Bo for 300, and was told they had paid 260.
+#[test]
+fn a_pick_nobody_can_pay_for_is_refused_and_says_what_it_costs() {
+    let mut game = Game::with(
+        r##"{ "id": "job", "name": "The Advance", "giver": "Ada Bell", "giver_seed": 1, "about": "Hire.", "pays": 40, "start": [-60, 7],
+        "goals": [ { "goal": "go", "to": [60, 7], "radius": 3, "text": "Go." },
+                   { "goal": "choice", "ask": "Who?", "text": "Choose.",
+                     "picks": [ { "text": "Bo", "tag": "bo", "pays": -300, "note": "Knows the way." }, { "text": "Di", "tag": "di", "pays": -30 },
+                                { "text": "Cy", "tag": "cy" } ] },
+                   { "goal": "go", "to": [60, 40], "radius": 3, "text": "Go home." } ] }"##,
+    );
+    let hero = game.hero;
+    game.app.insert_resource(Wallet { cash: 10 });
+    game.start_guest();
+    game.put(hero, 60.0, 7.0);
+    game.wait(0.5);
+    let menu = game.res::<Menu>().clone();
+    let rows: Vec<_> = menu.rows.iter().map(|r| (r.right.as_str(), r.greyed)).collect();
+    assert_eq!(rows, [("-$300", true), ("-$30", false), ("", false)]);
+    assert_eq!(menu.note, "Knows the way. It costs $260 more than your pay. You have $10.");
+    game.press(&[Action::Accept]);
+    game.wait(0.3);
+    assert_eq!(game.res::<Menu>().owner, scene::CHOICE, "Bo is not hired");
+    game.press(&[Action::Down]);
+    assert_eq!(game.res::<Menu>().note, "$30 comes out of your pay. $10 is left.");
+    game.press(&[Action::Accept]);
+    game.put(hero, 60.0, 40.0);
+    game.wait(0.5);
+    assert_eq!(game.res::<Log>().paid, [10]);
+}
+
+/// The wallet was saved without the stake, and the race is gone after a load.
+#[test]
+fn a_stake_in_a_race_that_was_saved_away_comes_back() {
+    let rival = |behind| race::Rival { name: "R".into(), model: "vireo_coupe".into(), paint: "#ffffff".into(), seed: 1, pace: 1.0, behind };
+    for (stage, stake) in [(race::Stage::ToGrid, None), (race::Stage::Racing, Some(35))] {
+        let mut game = Game::new();
+        let lane = game.res::<Desk>().map.lanes[0].id.clone();
+        let course = race::Course { id: "t".into(), name: "T".into(), lane, fee: 35, prize: 185, rivals: vec![rival(0.0), rival(5.5)] };
+        let mut race = race::Race::new(course, &game.res::<Desk>().map).unwrap();
+        race.stage = stage;
+        game.app.world_mut().resource_mut::<Desk>().work = Some(work::Work::Race { race, car: None, made: false });
+        // Saved before the race has moved on by itself.
+        use bevy::ecs::system::RunSystemOnce;
+        game.send(Saving);
+        game.app.world_mut().run_system_once(save).unwrap();
+        game.app.world_mut().resource_mut::<Messages<Saving>>().clear();
+        game.app.world_mut().resource_mut::<Desk>().work = None;
+        game.send(Restored);
+        game.wait(0.2);
+        assert_eq!(game.res::<Log>().paid, stake.into_iter().collect::<Vec<i64>>());
+    }
 }
 
 /// Two blows of a bat are the end of anybody but the player: three attackers at once left Lem two seconds.

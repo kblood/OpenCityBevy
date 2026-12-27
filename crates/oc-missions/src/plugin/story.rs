@@ -117,7 +117,7 @@ pub fn think(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
     save_cars(&story.run, desk, st);
     let mut sight = look(&story, desk, st, hero);
     sight.skip = scene::skips(&story.run, st, hero, std::mem::take(&mut desk.skipped));
-    sight.chosen = scene::choice(&story.run, st);
+    sight.chosen = scene::choice(&story.run, story.run.mission.pay(desk.done.get(&story.run.mission.id).copied().unwrap_or(0)), st);
     let events = story.run.step(&sight);
     for event in events {
         happen(&mut story, desk, st, hero, event);
@@ -270,7 +270,8 @@ fn won(story: &mut Story, desk: &mut Desk, st: &mut Stage) {
         st.news.write(RadioNews { station: station.clone(), text: text.clone() });
     }
     st.give(pay, m.name.clone());
-    let sum = if pay < 0 { format!("you paid ${}", -pay) } else { format!("${pay}") };
+    // No more than there was to take.
+    let sum = if pay < 0 { format!("you paid ${}", (-pay).min(st.wallet.cash)) } else { format!("${pay}") };
     st.tell(format!("Mission passed - {} - {sum}", m.name), true);
     st.play("mission_passed");
     desk.phone.inbox.add(&m.giver, phone::thanks(m, pay));

@@ -2001,6 +2001,33 @@ mod tests {
         assert!(drives > 5.0 && rolls < drives && again > rolls + 1.0, "{drives} {rolls} {again}");
     }
 
+    #[test]
+    fn a_driver_made_for_a_theft_comes_out_of_the_seat_and_not_out_of_the_air() {
+        let mut app = plain(vec![]);
+        let car = car(&mut app, "traffic", Vec3::new(10.0, 0.0, 10.0), 0.0, Motion::Guided);
+        let thief = someone(&mut app, Vec3::new(12.2, 0.0, 10.0), 5);
+        run(&mut app, 0.1);
+        send(&mut app, GetIn { who: thief, car, seat: 0, force: true });
+        let made = |app: &mut App| app.world_mut().query_filtered::<Entity, With<doors::Invented>>().iter(app.world()).next();
+        let driver = (0..300).find_map(|_| {
+            app.update();
+            made(&mut app).filter(|d| app.world().get::<Body>(*d).is_some())
+        });
+        let driver = driver.expect("a driver");
+        let (middle, mut at) = (get::<Body>(&app, car).at, get::<Body>(&app, driver).at);
+        assert!(at.distance(middle) < 1.1, "in the seat first, not {} m from the car's middle", at.distance(middle));
+        let mut gets_out = false;
+        for _ in 0..180 {
+            app.update();
+            let now = get::<Body>(&app, driver).at;
+            assert!(now.distance(at) < 0.4, "{} m in one frame", now.distance(at));
+            at = now;
+            gets_out |= get::<Act>(&app, driver) == Act::GetOut;
+        }
+        assert!(gets_out && at.distance(middle) > 1.2, "out: {gets_out}, {at}");
+        assert_eq!(get::<Act>(&app, driver), Act::Move);
+    }
+
     /// Every way a theft can end once the driver nobody had seen is out on the street.
     #[test]
     fn a_driver_made_for_a_theft_goes_to_the_crowd_when_it_breaks_off() {

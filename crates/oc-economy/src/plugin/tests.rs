@@ -22,6 +22,7 @@ struct Game {
 struct Heard {
     crimes: Vec<Crime>,
     calls: usize,
+    told: Option<Vec3>,
     cleared: usize,
     notices: Vec<String>,
     /// Those of them that answer the player.
@@ -88,7 +89,10 @@ fn listen(
     mut parts: ResMut<SaveParts>,
 ) {
     heard.crimes.extend(crimes.read().copied());
-    heard.calls += calls.read().count();
+    for call in calls.read() {
+        heard.calls += 1;
+        heard.told = Some(call.crime.at);
+    }
     heard.cleared += cleared.read().count();
     for n in notices.read() {
         heard.notices.push(n.text.clone());
@@ -282,6 +286,18 @@ fn a_till_is_robbed_with_a_gun_and_the_keeper_phones_later() {
     g.run(10.0);
     assert_eq!((g.res::<Heard>().calls, g.res::<Heard>().crimes.len(), g.cash()), (1, 1, cash));
     assert!(before <= 1);
+    // They tell where they saw the robber last, and not where one is by now.
+    let told = g.res::<Heard>().told.expect("where");
+    assert!(Vec2::new(told.x, told.z).distance(counter_of("gas-1")) < 27.0, "{told}");
+
+    // A game from before it is loaded: they know nothing of it, and trade again.
+    g.app.world_mut().write_message(Restored);
+    g.walk_to(counter_of("gas-1"));
+    g.run(4.0);
+    let keeper = g.app.world_mut().run_system_once(staff).unwrap().0;
+    assert_eq!(g.app.world().get::<Act>(keeper), Some(&Act::Move));
+    g.press(&[Action::Interact]);
+    assert_ne!(g.res::<Menu>().owner, "");
 }
 
 #[test]
