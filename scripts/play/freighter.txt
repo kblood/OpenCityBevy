@@ -37,7 +37,7 @@ hold c 7
 state
 shot ship-02-from-above
 swim 1129.4 -33.7 -328.6 0.6
-turn 3 0
+turn 183 0
 wait 0.6
 shot ship-03-the-cabin-door
 reads 5 CABIN DOOR
@@ -61,12 +61,12 @@ swim 1130.0 -33.9 -335.0 0.5
 swim 1129.3 -33.8 -331.6 0.4
 swim 1129.5 -33.7 -327.0 0.6
 swim 1130.5 -32.3 -308.0 0.6
-turn 0 0.9
+turn 180 0.9
 wait 0.5
 shot ship-08-the-hatch
 swim 1130.4 -38.8 -309.0 0.6
 swim 1130.3 -38.8 -311.6 0.4
-turn 3 0
+turn 183 0
 wait 0.5
 shot ship-09-the-hold
 reads 5 HATCH DOOR
@@ -84,7 +84,7 @@ shot ship-11-the-arms
 tap e
 wait 1
 swim 1131.7 -38.8 -326.9 0.4
-turn 3 0
+turn 183 0
 reads 5 ENGINE ROOM
 shot ship-12-the-locked-door
 tap e

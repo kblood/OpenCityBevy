@@ -267,6 +267,10 @@ impl Swimmer {
             for h in hulls.iter().filter(|h| h.high > low && h.low < high && !(h.high < chest + 0.3 && h.over(p))) {
                 if let Some(push) = h.push(q, RADIUS) {
                     q += push;
+                    // A diver ducks under what is only in the way of their head, such as the top of a doorway.
+                    if under && effort > 0.1 && !wish.rise && h.low > chest {
+                        self.velocity.y = self.velocity.y.min(-0.8);
+                    }
                 }
             }
         }

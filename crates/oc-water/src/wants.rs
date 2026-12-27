@@ -377,7 +377,8 @@ mod game {
             let Some(deep) = self.deep else { return };
             let day = 1.0 - 0.85 * rows[1].w;
             let faint = 1.0 - 0.45 * self.want;
-            let light = day * (-deep * 0.075).exp() * faint;
+            // A little of the day gets down to the deepest places, or one would see nothing but the lamp's spot.
+            let light = day * (0.12 + 0.88 * (-deep * 0.075).exp()) * faint;
             let colour = Vec3::new(0.12, 0.40, 0.42) * light + Vec3::new(0.01, 0.03, 0.04);
             // Colour and end, colour and start.
             let clear = 1.0 - 0.45 * self.stirred.clamp(0.0, 1.0) * (-deep * 0.06).exp();

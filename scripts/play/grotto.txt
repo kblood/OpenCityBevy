@@ -29,20 +29,20 @@ tap e
 wait 0.5
 place 1127 -350 170
 hold c 18
-turn 10 0.1
+turn 180 0.3
 wait 0.5
 shot saint-01-the-mouth
 swim 1126.1 -38.4 -361.3 0.7
-turn 5 0
+turn 186 0
 wait 0.5
 shot saint-02-at-the-mouth
 swim 1125.6 -38.8 -366.3 0.5
 swim 1124.5 -38.8 -377.0 0.5
-turn 90 0
+turn 276 0
 wait 0.5
 shot saint-03-round-the-end
 swim 1121.0 -38.8 -376.9 0.5
-turn 180 0
+turn 6 0
 wait 0.5
 shot saint-04-the-chamber
 swim 1121.2 -38.8 -368.8 0.5

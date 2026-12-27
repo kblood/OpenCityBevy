@@ -1161,3 +1161,16 @@ fn the_sounder_leads_to_a_wreck_and_names_it_under_the_keel() {
     dive.take(13, 1);
     assert!(dive.knows(cleft::FREIGHTER) && dive.knows(cleft::GROTTO) && !dive.knows(4));
 }
+
+/// Air lifts a diver to the ceiling of a room; the doorway is lower, and they shall not be caught behind its top.
+#[test]
+fn a_diver_ducks_out_of_the_cabin() {
+    let ship = &WRECKS[cleft::FREIGHTER];
+    let hulls: Vec<Hull> = ship.solids().collect();
+    let (mut at, way) = (ship.place(Vec3::new(0.0, 6.15, -15.5)), flat(ship.place(Vec3::Z) - ship.place(Vec3::ZERO)));
+    let (mut s, mut yaw, mut news) = (Swimmer { way: Way::Under, air: 100.0, ..Default::default() }, 0.0, Vec::new());
+    for _ in 0..30 * 10 {
+        s.advance(&mut at, &mut yaw, &Wish { way, ..Default::default() }, &calm(), &hulls, 1.0 / 30.0, &mut news);
+    }
+    assert!(ship.local(at).z > -10.0, "{}", ship.local(at));
+}

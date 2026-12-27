@@ -15,7 +15,7 @@ shot echo-01-on-the-board
 tap e
 wait 0.5
 shot echo-02-bought
-place 634 55.4 180
+place 626.4 55 0
 wait 1
 board skerry_speedboat 30
 wait 0.5
