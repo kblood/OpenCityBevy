@@ -68,7 +68,12 @@ pub(super) fn watch(
             _ if cut => {}
             Some(was) if was.seen || here.seen => {
                 if let Some(far) = hop(was, body.at, seated, body.velocity.length(), clock.dt) {
-                    let how = format!("{:?}{} to {act:?}{}", was.act, if was.seated { " seated" } else { "" }, if seated { " seated" } else { "" });
+                    let how = format!(
+                        "{:?}{} to {act:?}{}",
+                        was.act,
+                        if was.seated { " seated" } else { "" },
+                        if seated { " seated" } else { "" }
+                    );
                     tell(format!("{name} {how}"), format!("{name}: {far:.1} m at once at {:.1}, {how}", body.at));
                 }
             }
@@ -81,7 +86,10 @@ pub(super) fn watch(
             // Somebody who is only farther away now is still there.
             if !people.contains(*who) && sees(was.at) {
                 let state = if was.dead { "dead" } else { "alive" };
-                tell(format!("{:?} went {state}", was.role), format!("{:?}: gone at once at {:.1}, {:?}, {state}", was.role, was.at, was.act));
+                tell(
+                    format!("{:?} went {state}", was.role),
+                    format!("{:?}: gone at once at {:.1}, {:?}, {state}", was.role, was.at, was.act),
+                );
             }
         }
     }

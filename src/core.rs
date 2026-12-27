@@ -766,7 +766,8 @@ pub(crate) fn move_all(
         }
     }
     for f in &sim.feet {
-        let Ok((_, mut body, mut motion, _, mut act, mut walker, mut knocked, _, dead, entering, leaving)) = people.get_mut(f.entity) else {
+        let Ok((_, mut body, mut motion, _, mut act, mut walker, mut knocked, _, dead, entering, leaving)) = people.get_mut(f.entity)
+        else {
             continue;
         };
         if f.moved {

@@ -467,7 +467,10 @@ pub(crate) fn answer_get_in(
     (town, footing): (Res<Town>, Option<Res<Footing>>),
     fleet: Res<Fleet>,
     centre: Res<Centre>,
-    people: Query<(&Body, &Knocked, &Owner, Has<Player>), (With<Person>, Without<Dead>, Without<Seated>, Without<Entering>, Without<Leaving>)>,
+    people: Query<
+        (&Body, &Knocked, &Owner, Has<Player>),
+        (With<Person>, Without<Dead>, Without<Seated>, Without<Entering>, Without<Leaving>),
+    >,
     dead: Query<(), With<Dead>>,
     seeds: Query<&Person>,
     mut cars: Cars,
