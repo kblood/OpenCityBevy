@@ -4,6 +4,13 @@ The newest version stands first. Only what a player notices is listed; every sin
 (`git log`), where each version begins with a commit called `Version 0.5.NN`. How the numbers work is in
 [docs/ROADMAP.md](docs/ROADMAP.md).
 
+## 0.5.60 · 27 December 2026
+
+- Diving gear hangs on a board by the harbour: fins, a lamp, a suit with a bottle, and a larger set with two bottles.
+- Without a suit you can dive to 20 metres, with one to 45. The bottle holds air for two minutes, the two bottles for four.
+- An old wooden ship lies in a trench 30 metres down. Whoever buys a suit gets it on their map. There is a chest in it, and old rum.
+- Sharks hunt near the light only. Down by the ship they leave you alone.
+
 ## 0.5.59 · 27 December 2026
 
 - Tennis: walk up to the court where two people play, and one of them makes room for you. To five points. Run to the ring, swing just
