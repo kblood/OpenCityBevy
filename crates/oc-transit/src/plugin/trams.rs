@@ -79,7 +79,7 @@ pub(super) fn tickets(
     let car = (0..2).filter(here).min_by(|a, b| (tram::side(*b) * me.at.z).total_cmp(&(tram::side(*a) * me.at.z)));
     if let Some(car) = car {
         let next = STATIONS[tram::car(car, hang.clock).next].name.to_uppercase();
-        if wallet.cash < FARE {
+        if wallet.funds() < FARE {
             prompt.offer(21, format!("HANGLINE TO {next} · A RIDE IS ${FARE}"));
             return;
         }

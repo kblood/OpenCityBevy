@@ -10,6 +10,8 @@ const TOO_FAR: f32 = 260.0;
 /// After a keeper's death the shop stays shut this long, and until the player is away.
 const MOURNING: f64 = 180.0;
 const SCARED: f64 = 12.0;
+/// So far a keeper sees somebody well enough to say where they went.
+const SEES: f32 = 25.0;
 
 #[derive(Default)]
 pub(super) struct Post {
@@ -17,6 +19,8 @@ pub(super) struct Post {
     pub stickup: Stickup,
     pub scared_until: f64,
     pub dead_since: Option<f64>,
+    /// Where the keeper saw the player last. That is what the police hear, wherever the player is by then.
+    seen: Option<Vec3>,
     /// How many keepers and robberies there have been: each has a mind of its own.
     count: u32,
 }
@@ -52,7 +56,7 @@ impl Arrival {
 }
 
 /// Whether that is well behind the camera.
-fn unseen(view: &View, at: Vec2) -> bool {
+pub(super) fn unseen(view: &View, at: Vec2) -> bool {
     let to = at - flat(view.eye);
     to.length() > 4.0 && to.normalize().dot(flat(view.forward).normalize_or_zero()) < 0.4
 }
@@ -69,10 +73,21 @@ pub(super) fn staff(
     player: Query<&Body, With<Player>>,
     owners: Query<(&Owner, Has<Dead>)>,
     mut make: MessageWriter<MakePerson>,
+    mut loaded: MessageReader<Restored>,
     mut arrival: Local<Arrival>,
 ) {
     let Ok(me) = player.single() else { return };
     let sudden = arrival.sudden(flat(me.at), &clock);
+    if loaded.read().count() > 0 {
+        // What was done to them after that save was not done.
+        for post in &mut staff.posts {
+            if let Some(keeper) = post.keeper.filter(|k| owners.get(*k).is_ok_and(|(o, dead)| dead && o.0 == OWNER)) {
+                commands.entity(keeper).despawn();
+                post.keeper = None;
+            }
+            *post = Post { keeper: post.keeper, count: post.count + 1, ..default() };
+        }
+    }
     for (i, (shop, post)) in SHOPS.iter().zip(&mut staff.posts).enumerate() {
         let d = shop.counter.distance(flat(me.at));
         let stall = shop.kind.is_stall();
@@ -151,6 +166,9 @@ pub(super) fn stickups(
             let far = way.length();
             far < 0.5 || town.solids.sweep(from, way / far, far, 0.02) > far - 0.3
         };
+        if !dead && distance < SEES && clear(chest, eyes) {
+            post.seen = Some(body.at);
+        }
         // The gun points where the camera looks, so measure from there: at the chest or the head.
         let along = |target: Vec3| view.forward.dot((target - view.eye).normalize_or_zero()) > robbery::AIM;
         let aimed =
@@ -194,6 +212,7 @@ pub(super) fn stickups(
                     }
                 }
                 Event::Call => {
+                    let crime = Crime { at: post.seen.unwrap_or(keeper_body.at), ..crime };
                     calls.write(wants::Witnessed { who: keeper, crime, calls_in_seconds: 0.0 });
                 }
             }

@@ -780,7 +780,7 @@ impl Told {
         }
         let far = flat(car.at).distance(w.at());
         let line = if w.prompt.beside.is_empty() { &w.prompt.text } else { &w.prompt.beside };
-        let offers = line.starts_with("F ") && !line.contains("GET OFF");
+        let offers = (line.starts_with("F ") || line.contains("TAKE THE HELM")) && !line.contains("GET OFF");
         // Not into the one next to it: the prompt for a boat names the nearest.
         let plain = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();
         let named = plain(line);

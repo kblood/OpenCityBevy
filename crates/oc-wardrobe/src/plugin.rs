@@ -70,18 +70,24 @@ struct Opened {
 }
 
 impl Wardrobe {
-    fn show(&mut self, room: Room, at: Vec3, menu: &mut Menu, pressed: &mut Pressed) {
+    fn show(&mut self, room: Room, at: Vec3, hunted: bool, menu: &mut Menu, pressed: &mut Pressed) {
         let before = Marks::of(&self.closet.style.shown());
         self.open = Some(Opened { page: Page::new(room), at, before });
         pressed.focus = Focus::Menu;
         // The press that opened it chooses nothing.
         pressed.just.clear();
-        self.draw(menu);
+        self.draw(menu, hunted);
     }
-    fn draw(&self, menu: &mut Menu) {
+    /// `hunted`: the police look for the player, and the title says whether they would know who stands in the mirror.
+    fn draw(&self, menu: &mut Menu, hunted: bool) {
         let Some(o) = &self.open else { return };
         menu.owner = US.into();
         menu.title = o.page.title().into();
+        if hunted {
+            let (style, _) = o.page.tried(&self.closet);
+            let known = Marks::of(&style.shown()).like(&self.known) >= FITS;
+            menu.title += if known { " · Police know this look" } else { " · Police do not know it" };
+        }
         menu.rows.clear();
         let row = |l: crate::page::Line| MenuRow { text: l.text, right: l.right, greyed: l.greyed };
         menu.rows.extend(o.page.lines(&self.closet).into_iter().map(row));
@@ -146,7 +152,7 @@ fn keys(
             (Action::Right, Key::Right),
         ];
         if let Some((_, key)) = table.into_iter().find(|(a, _)| pressed.now(*a)) {
-            let deed = o.page.press(key, &mut w.closet, wallet.cash);
+            let deed = o.page.press(key, &mut w.closet, wallet.funds());
             if let Some(name) = deed.sound {
                 sound.write(blip(name));
             }
@@ -175,14 +181,14 @@ fn keys(
     }
     let (style, near) = o.page.tried(&w.closet);
     mirror.set_if_neq(Mirror(Some(Tried { shown: style.shown(), near })));
-    w.draw(&mut menu);
+    w.draw(&mut menu, wanted.stars > 0);
 }
 
 /// A counter or a home asks for a page.
 fn open(
     mut asked: MessageReader<Open>,
     mut wardrobe: ResMut<Wardrobe>,
-    (mut menu, mut pressed): (ResMut<Menu>, ResMut<Pressed>),
+    (mut menu, mut pressed, wanted): (ResMut<Menu>, ResMut<Pressed>, Res<Wanted>),
     player: Query<Hero, With<Player>>,
     mut notice: MessageWriter<Notice>,
 ) {
@@ -202,7 +208,7 @@ fn open(
         };
         let Some(at) = at_ease(&player) else { continue };
         if w.open.is_none() && menu.owner.is_empty() && pressed.focus == Focus::Game {
-            w.show(room, at, &mut menu, &mut pressed);
+            w.show(room, at, wanted.stars > 0, &mut menu, &mut pressed);
         }
     }
 }
@@ -250,7 +256,7 @@ fn boot(
         pressed.takes(Action::Interact, &prompt, "E  CHANGE CLOTHES")
     };
     if ours {
-        w.show(Room::Home, me, &mut menu, &mut pressed);
+        w.show(Room::Home, me, wanted.stars > 0, &mut menu, &mut pressed);
     }
 }
 

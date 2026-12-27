@@ -141,6 +141,10 @@ fn others_take_the_other_door_too() {
         if app.world().get::<Seated>(who).is_some() {
             break;
         }
+        if *app.world().get::<Act>(who).unwrap() == Act::GetIn {
+            // From the door to the seat.
+            continue;
+        }
         let at = app.world().get::<Body>(who).unwrap().at;
         for (middle, half) in [(Vec3::new(20.0, 0.0, 0.0), wide), (parked, small)] {
             let off = (at - middle).abs();
@@ -171,8 +175,11 @@ fn getting_out_with_both_doors_blocked_takes_a_second_press() {
     let told = app.world().resource::<Told>().0.clone();
     assert!(app.world().get::<Seated>(me).is_some() && told.starts_with("NO ROOM AT THE DOORS"), "'{told}'");
     tap(&mut app, 0.1);
+    assert!(app.world().get::<Seated>(me).is_none(), "out of the seat at once");
+    // And a moment later on their feet.
+    run(&mut app, 0.8);
     let at = app.world().get::<Body>(me).unwrap().at;
-    assert!(app.world().get::<Seated>(me).is_none() && at.z.abs() > wide.y, "{at}");
+    assert!(at.z.abs() > wide.y, "{at}");
 }
 
 /// What a car's lots are drawn with does not hang on what else is in the world.

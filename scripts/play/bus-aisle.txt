@@ -1,0 +1,57 @@
+# Onto the bus on foot, along the aisle to the seat, and out by the front door: first the player, then the passengers of a shift.
+#   node scripts/smoke.mjs --play scripts/play/bus-aisle.txt --out test-results/bus-aisle
+wait 2
+tap backspace 3
+hour 11
+weather clear
+cash 200
+place -13.8 -32 0
+wait 1
+reads 6 10 Lake Road
+tap e
+reads 55 Ride line 10
+tap e
+wait 0.8
+shot 1-at-the-door
+wait 0.6
+shot 2-in-the-aisle
+wait 0.6
+shot 3-in-the-aisle
+reads 12 next Ledger High
+tap e
+reads 8 get off
+tap f
+wait 0.7
+shot 4-out-of-the-seat
+wait 0.8
+shot 5-to-the-door
+until foot 10
+wait 0.6
+shot 6-on-the-pavement
+state
+# At the wheel: they get on one after the other, and off again.
+place -33 490 180
+wait 2
+place -36 550 0
+wait 1
+walk -42 551.5
+board city_bus
+reads 6 start a shift on line 10
+tap e
+reads 4 first stop ledger high
+bring 8.9 300 180
+wait 2
+drive 8.9 212 9 through 40
+creep 8.9 183.6
+reads 8 open the doors
+tap e
+wait 2.5
+shot 7-they-get-on
+wait 1.5
+shot 8-they-walk-in
+wait 3
+shot 9-they-sit
+reads 12 close the doors
+tap e
+reads 4 +$
+state

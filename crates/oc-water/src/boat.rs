@@ -91,6 +91,9 @@ pub struct Model {
     pub deck_y: f32,
     pub seats: Vec<Seat>,
     pub board: Vec<Vec3>,
+    /// Feet on the way over the deck, from where one comes aboard to beside the helm. Boats too small to walk about on have none.
+    #[serde(default)]
+    pub walk: Vec<Vec3>,
     /// x, z, y of each float point.
     pub hull: Vec<Vec3>,
     pub solids: Vec<Solid>,
@@ -702,11 +705,15 @@ impl Boat {
 
     /// Where one gets off from a seat: the nearest place to stand beside the boat, or else into the water.
     pub fn leave(&self, m: &Model, seat: usize, sea: &Sea) -> Landing {
+        self.leave_from(m, m.seats[seat.min(m.seats.len() - 1)].at, sea)
+    }
+
+    /// The same from anywhere aboard, in the boat's frame.
+    pub fn leave_from(&self, m: &Model, from: Vec3, sea: &Sea) -> Landing {
         let hull = self.hull(m);
-        let from = m.seats[seat.min(m.seats.len() - 1)].at;
         // Along both sides, then over the stern and the bow, the nearest to the seat first.
         let mut spots: Vec<Vec2> = Vec::new();
-        for reach in [0.45, 0.9] {
+        for reach in [0.45, 0.9, 1.4] {
             for side in [1.0, -1.0] {
                 for along in [0.0, 0.8, -0.8, 1.8, -1.8] {
                     let z = (from.z + along).clamp(-hull.half.y, hull.half.y);

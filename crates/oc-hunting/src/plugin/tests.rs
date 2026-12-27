@@ -56,7 +56,7 @@ fn game() -> App {
     app.add_message::<Saving>().add_message::<Restored>();
     app.init_resource::<Prompt>().init_resource::<Pressed>().init_resource::<Assets<Mesh>>().init_resource::<Blips>();
     app.init_resource::<SaveParts>().init_resource::<Menu>().init_resource::<Heard>();
-    app.insert_resource(Clock { hour: 8.0, ..default() }).insert_resource(Wallet { cash: 500 });
+    app.insert_resource(Clock { hour: 8.0, ..default() }).insert_resource(Wallet { cash: 500, ..default() });
     app.insert_resource(View { eye: COUNTER + Vec3::new(0.0, 2.0, 3.0), forward: Vec3::NEG_Z });
     app.insert_resource(Arms(Some(Vec::new())));
     app.add_plugins(HuntingPlugin).add_systems(Update, core.before(Phase::Think).before(look_up));

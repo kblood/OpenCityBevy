@@ -264,7 +264,7 @@ pub fn treat(
         prompt.offer(29, "The medics keep away from you while the police are after you");
         return;
     }
-    if wallet.cash < price {
+    if wallet.funds() < price {
         prompt.offer(29, format!("A medic would patch you up for ${price}"));
         return;
     }

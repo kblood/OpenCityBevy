@@ -4,6 +4,7 @@
 //! it, [`berths`] where boats lie and go, [`deep`] what lies on the bed and is worth a dive, [`beasts`] what bites there.
 //! [`wants`] is what other lanes take from here. The `game` feature adds the Bevy plugin.
 
+pub mod aboard;
 pub mod beasts;
 pub mod berths;
 pub mod boat;

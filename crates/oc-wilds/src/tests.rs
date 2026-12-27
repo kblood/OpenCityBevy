@@ -264,7 +264,7 @@ mod plugin {
             app.add_message::<Pay>().add_message::<PlaySound>().add_message::<Teleport>();
             app.configure_sets(Update, (Phase::Think, Phase::Move).chain());
             app.init_resource::<Blips>().init_resource::<Pressed>().init_resource::<Prompt>().init_resource::<Heard>();
-            app.insert_resource(Wallet { cash });
+            app.insert_resource(Wallet { cash, ..default() });
             app.insert_resource(Clock { dt: 0.1, ..default() });
             let city = City { tiles: Vec::new(), parking: Vec::new(), spawn: [0.0; 3], spawn_yaw: 0.0 };
             app.insert_resource(Town { city: Arc::new(city), solids: Arc::new(Solids::default()), folder: "".into() });
@@ -365,7 +365,7 @@ mod plugin {
         let boat = game.app.world().resource::<Wilds>().boats[0].unwrap();
         assert_eq!(game.app.world().get::<Vehicle>(boat).unwrap().keeper, Keeper::Player);
         game.press(odile);
-        game.app.insert_resource(Wallet { cash: 3 });
+        game.app.insert_resource(Wallet { cash: 3, ..default() });
         game.press(benoit);
         assert!(game.heard().paid == -69 && game.heard().said == 4 && game.health() == 70.0);
     }

@@ -110,6 +110,10 @@ impl Level {
     pub fn state(&self) -> State {
         self.state
     }
+    /// The car and the clothes the police go by.
+    pub fn goes_by(&self) -> (Option<&CarLook>, Option<&Clothes>) {
+        (self.car.as_ref(), self.wears.as_ref())
+    }
     pub fn calls(&self) -> &[Call] {
         &self.calls
     }

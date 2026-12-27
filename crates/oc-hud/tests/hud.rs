@@ -124,6 +124,10 @@ fn full(w: i32, h: i32, city_at: Vec2, route: &[Vec2]) -> Shown {
         stars: Stars { lit: 3, dark: false, grey: false, eye: Some(7), seen: false },
         money: Money { cash: dollars(1_234_567), change: "+$250".into(), gain: true },
         gun: Gun { name: "Halberd pump shotgun".into(), count: "8 / 120".into(), warn: false },
+        sought: SoughtShown {
+            signs: vec![("Red Mote Hatch".into(), true), ("Orange top".into(), false), ("Blue trousers".into(), true)],
+            known: true,
+        },
         goal: GoalShown {
             text: "Lose the police and bring the van to the harbour garage".into(),
             time: "1:05".into(),
@@ -132,7 +136,12 @@ fn full(w: i32, h: i32, city_at: Vec2, route: &[Vec2]) -> Shown {
         },
         notice: NoticeShown { text: "Mission passed".into(), big: true },
         aim: Aim { gap: Some(6), hit: true, kill: false, hurt: vec![(3, 2), (9, 3)], scope: false },
-        tip: TipShown { title: "Shops".into(), text: bindings.say(TIPS[3].text, Side::Keys), hint: bindings.say(HINT, Side::Keys) },
+        tip: TipShown {
+            title: "Shops".into(),
+            text: bindings.say(TIPS[3].text, Side::Keys),
+            hint: bindings.say(HINT, Side::Keys),
+            tall: false,
+        },
         bar: Some(BarShown { text: "A witness calls the police".into(), fill: 60, good: false }),
         prompt: "F  STEAL THE MOTE HATCH".into(),
         line: LineShown {
@@ -140,7 +149,7 @@ fn full(w: i32, h: i32, city_at: Vec2, route: &[Vec2]) -> Shown {
             text: "You are late. The car is round the corner, and the keys are in it. Drive carefully!".into(),
         },
         dials: false,
-        dash: Some(Dash { speed: 128, gear: '3', shape: 55, fuel: Some(40) }),
+        dash: Some(Dash { speed: 128, gear: '3', shape: 55, fuel: Some(40), arrows: (true, false), radio: "Sol y Asfalto".into() }),
         flight: Some(FlightShown { height: 1234, climb: -125, heading: 45, power: Some(58), word: "ENGINE OFF", alarm: true }),
         wheel: None,
         veil: 0,
@@ -189,14 +198,18 @@ fn no_part_draws_outside_its_place() {
                     let dots: Vec<(i32, i32)> = (0..w * h).filter(|i| c.dots[*i as usize * 4 + 3] > 0).map(|i| (i % w, i / w)).collect();
                     assert!(!dots.is_empty(), "{} is not drawn", stringify!($field));
                     // A long hint has a second row.
-                    let place = if stringify!($field) == "prompt" { p.words(&one)[1] } else { p.$place };
+                    let place = match stringify!($field) {
+                        "prompt" => p.words(&one)[1],
+                        "sought" => p.sought_at(&one).unwrap(),
+                        _ => p.$place,
+                    };
                     if let Some((x, y)) = dots.iter().find(|d| !place.holds(d.0, d.1)) {
                         panic!("{} draws at {x}, {y} outside {place:?} at {w}x{h}", stringify!($field));
                     }
                 }
             )* };
         }
-        alone!(map map, vitals vitals, stars stars, money money, gun gun, goal goal, notice notice, aim aim, tip tip, bar bar, prompt prompt, line lines, dash dash, flight flight);
+        alone!(map map, vitals vitals, stars stars, money money, gun gun, sought sought, goal goal, notice notice, aim aim, tip tip, bar bar, prompt prompt, line lines, dash dash, flight flight);
     }
 }
 
@@ -247,7 +260,10 @@ fn before_dials_the_words_stand_over_them_and_leave_nothing_behind() {
                 for (name, b) in p.all() {
                     // The tip waits for the words, and for a bar under them, but not for the others.
                     let over = i == 2 || i == 0 && a.x < p.aim.x;
-                    let gone = ["bar", "prompt", "lines"].contains(&name) || name == "tip" && over || name == "flight" && !flies;
+                    let gone = ["bar", "prompt", "lines"].contains(&name)
+                        || name == "tip" && over
+                        || name == "flight" && !flies
+                        || name == "sought" && p.sought_at(&s).is_none();
                     assert!(gone || !a.meets(&b), "{a:?} on the {name} {b:?} at {w}x{h}: {s:?}");
                 }
             }
@@ -536,11 +552,44 @@ fn ground_that_belongs_to_somebody_is_tinted_on_the_small_map() {
 }
 
 #[test]
+fn what_no_longer_fits_is_struck_out_and_gives_way_to_the_wheel() {
+    let city = small_city();
+    let p = Places::of(640, 360);
+    let drawn = |fits: bool, known: bool| {
+        let sought = SoughtShown { signs: vec![("Orange top".into(), fits)], known };
+        let mut c = Canvas::new(640, 360);
+        draw(&mut c, &city, &Shown { sought, ..Default::default() }, None);
+        c.dots
+    };
+    assert!(drawn(true, true) != drawn(false, true) && drawn(true, true) != drawn(true, false));
+    let dials = Shown { dials: true, ..Default::default() };
+    assert!(p.sought_at(&Shown::default()).is_some() && p.sought_at(&dials).is_none());
+}
+
+#[test]
+fn the_keys_of_the_car_come_three_times_and_again_when_asked() {
+    let mut tips = Tips::default();
+    let shown = |t: &mut Tips, at_wheel| t.card(0.5, at_wheel, true, false);
+    for _ in 0..3 {
+        assert!(!shown(&mut tips, false) && shown(&mut tips, true));
+    }
+    // Out of the car they go at once, and what was seen is kept with the game.
+    let mut tips = Tips::from_json(&tips.to_json());
+    assert!(!shown(&mut tips, false) && !shown(&mut tips, true));
+    tips.keys();
+    assert!(shown(&mut tips, true));
+    tips.hide();
+    assert!(!shown(&mut tips, true));
+    let mut off = Tips::default();
+    assert!(!off.card(0.5, true, false, false), "tips are off");
+}
+
+#[test]
 fn only_what_changed_is_drawn_again() {
     let city = small_city();
     let mut c = Canvas::new(640, 360);
     let first = full(640, 360, Vec2::ZERO, &[]);
-    assert_eq!(draw(&mut c, &city, &first, None), 14);
+    assert_eq!(draw(&mut c, &city, &first, None), 15);
     c.dirty = None;
     assert_eq!(draw(&mut c, &city, &first, Some(&first)), 0);
     assert_eq!(c.dirty, None);
@@ -608,7 +657,7 @@ fn the_first_keys_do_not_clash_and_can_be_read() {
 }
 
 /// What a pad has no button for, and how its player gets there all the same.
-const NO_BUTTON: [(&str, &str); 17] = [
+const NO_BUTTON: [(&str, &str); 18] = [
     ("forward", "stick"),
     ("back", "stick"),
     ("left", "stick"),
@@ -626,6 +675,7 @@ const NO_BUTTON: [(&str, &str); 17] = [
     ("car-last-weapon", "wheel"),
     ("save", "pause menu"),
     ("load", "pause menu"),
+    ("car-keys", "the list of controls in the pause menu"),
 ];
 /// These are left to the keyboard: comfort, and nothing one needs.
 const KEYS_ONLY: [&str; 5] = ["full-screen", "hide-tip", "wheel-up", "wheel-down", "click"];
@@ -2016,7 +2066,7 @@ fn every_screen_is_drawn_quickly_enough() {
                         grounds: &[],
                     },
                 )),
-                dash: Some(Dash { speed: i as u32, gear: '2', shape: 80, fuel: Some(90) }),
+                dash: Some(Dash { speed: i as u32, gear: '2', shape: 80, fuel: Some(90), arrows: (false, false), radio: String::new() }),
                 stars: Stars { lit: 2, dark: i % 2 == 0, ..Default::default() },
                 ..shown.clone()
             };

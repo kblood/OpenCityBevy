@@ -23,6 +23,7 @@
 //!   `police:model` only if it is theirs, and `rescue:model` only if it was sent to help), `gaze model
 //!   seconds`: keeps looking at it, `flee metres`: sets the player down that far off or further, under a roof
 //! - `boot`: sets the player down behind their nearest car
+//! - `door degrees metres|off`: the picture shows the nearest officer behind the open door of their car, from outside it
 //! - `animal kind [metres]`: looks at the nearest animal of a kind within 300 m (`own`: the player's dog) for a second, out of a boat from higher
 //!   up, and tells where in the picture it is; with metres it sets the player down so far from it, in the water beside it and as
 //!   deep as it is, or with `top` as a third word at the surface; `swim kind [near]`: to the nearest of a kind in the water
@@ -69,6 +70,7 @@
 //! - `follow seconds [skip]`: does what the map asks until the mission or the job is over; with `skip` the car is set down
 //!   shortly before each goal
 //! - `until what seconds`: `dead alive stars:N nostars menu nomenu goal nogoal setback foot car` ends the run's step early;
+//!   `until aboard s`: somebody of the mission sits in the player's car or boat, not at its wheel;
 //!   `until rescue s`: stands there until an ambulance, a fire engine or a tow truck is within 80 m, or stands
 //!   within 125 m, from where a crew walks
 //! - `prowl hideout/mark|x y z [run|hush|loud|armed]`: through a hideout past the eyes of its guards, or running, or past the eyes
@@ -166,6 +168,7 @@ mod blocks;
 mod card;
 mod clock;
 mod custody;
+mod hops;
 mod keys;
 mod lean;
 mod pad;
@@ -574,6 +577,9 @@ struct Play {
     made: Vec<Entity>,
     /// Looks at them from this side, in radians, and from how far.
     side: Option<(f32, f32)>,
+    /// `door 25 4`: the picture shows an officer behind the open door of their car, from so many degrees towards its bonnet
+    /// and so many metres out.
+    door: Option<(f32, f32, Option<Entity>)>,
     prowl: prowl::Prowl,
     /// For `frames`, and for `costs begin`, for either may go on during the other.
     clock: clock::Clock,
@@ -1620,6 +1626,8 @@ struct Look<'w, 's> {
     cars: Query<'w, 's, Machine, Without<Person>>,
     ships: Query<'w, 's, &'static Body, (With<oc_army::wants::Gunship>, Without<Person>)>,
     soldiers: Query<'w, 's, &'static Body, (With<oc_army::wants::Soldier>, Without<Dead>, Without<Seated>)>,
+    /// Officers behind the open door of their car.
+    covered: Query<'w, 's, &'static Body, (With<oc_police::wants::AtDoor>, Without<Dead>, Without<Seated>)>,
     hounds: Query<'w, 's, &'static Body, With<oc_police::wants::Dog>>,
     army: Res<'w, oc_army::wants::ArmyFront>,
     zoo: Res<'w, oc_animals::plugin::Zoo>,
@@ -2262,7 +2270,8 @@ fn act(
             let block = look.army.0.iter().find(|f| f.1 == oc_army::ROADBLOCK && word(1) == "roadblock");
             let block = block.map(|f| Body { at: Vec3::new(f.0.x, 0.0, f.0.y), half: Vec3::new(3.0, 1.3, 3.0), ..default() });
             let men = look.soldiers.iter().copied().filter(|b| word(1) == "soldier" && watch::in_depot(b.at) == parked);
-            let all = all.chain(block).chain(men);
+            let low = look.covered.iter().copied().filter(|_| word(1) == "covered");
+            let all = all.chain(block).chain(men).chain(low);
             match all.min_by(|a, b| far(a).total_cmp(&far(b))) {
                 // One that is driven through the streets may still be on its way here.
                 None => done = (t > if word(3) == "driven" { 15.0 } else { 3.0 }).then_some(false),
@@ -2838,6 +2847,12 @@ fn act(
                 "foot" => w.me.seated.is_none(),
                 "car" => w.me.seated.is_some(),
                 "slow" => w.velocity.length() < 0.5,
+                // Somebody of the mission sits beside or behind the player.
+                "aboard" => {
+                    let mine = w.me.seated.map(|s| s.car);
+                    let rides = |s: Seated| Some(s.car) == mine && s.seat > 0;
+                    w.people.iter().any(|m| m.role == Role::Story && !m.dead && m.seated.is_some_and(rides))
+                }
                 // Within sight, or as far off as its crew walks when it gets no nearer.
                 "rescue" => w.cars.iter().filter(|c| c.sent).any(|c| {
                     let far = c.at.distance(w.me.at);
@@ -2845,6 +2860,7 @@ fn act(
                 }),
                 "lies" => w.cars.iter().any(|c| tipped == Some(c.id) && c.lies),
                 "stands" => w.cars.iter().any(|c| tipped == Some(c.id) && !c.lies),
+                "covered" => !look.covered.is_empty(),
                 "film" => look.showing.on,
                 "nofilm" => !look.showing.on,
                 // A crash replay has its picture, or is over.
@@ -3075,6 +3091,10 @@ fn act(
                     done = Some(left.len() < crew.len());
                 }
             }
+        }
+        "door" => {
+            play.door = (word(1) != "off").then(|| (number(1, 25.0).to_radians(), number(2, 4.0), None));
+            done = Some(true);
         }
         "side" => {
             play.side = (word(1) != "off").then(|| (number(1, 90.0).to_radians(), number(2, 2.6)));
@@ -3310,13 +3330,33 @@ fn finish(play: &mut Play, send: &mut Send) {
 
 /// `side`: the picture follows the script's aircraft or boat crew.
 fn look_aside(
-    play: Res<Play>,
+    mut play: ResMut<Play>,
     riders: Query<&Rider>,
     bodies: Query<(&Body, Option<&Visitor>, Option<&Aircraft>)>,
+    (doors, cars): (Query<(Entity, &Body), With<oc_police::wants::AtDoor>>, Query<(&Body, &Vehicle)>),
     hangar: Option<Res<Hangar>>,
     mut game: ResMut<Game>,
     mut view: ResMut<View>,
 ) {
+    if let Some((from, near, who)) = play.door {
+        let me = game.eye.place;
+        let nearest = || doors.iter().min_by(|a, b| a.1.at.distance(me).total_cmp(&b.1.at.distance(me)));
+        let Some((entity, at)) = who.and_then(|e| Some((e, bodies.get(e).ok()?.0.at))).or_else(|| nearest().map(|n| (n.0, n.1.at))) else {
+            return;
+        };
+        play.door = Some((from, near, Some(entity)));
+        let Some((car, _)) = cars.iter().min_by(|a, b| a.0.at.distance(at).total_cmp(&b.0.at.distance(at))) else { return };
+        let ahead = Vec3::new(car.yaw.sin(), 0.0, car.yaw.cos());
+        let left = Vec3::new(ahead.z, 0.0, -ahead.x);
+        let out = left * (at - car.at).dot(left).signum() * from.cos() + ahead * from.sin();
+        let eye = at + out * near + Vec3::Y * 1.5;
+        let forward = (at + Vec3::Y * 0.85 - eye).normalize();
+        game.eye.place = eye;
+        game.eye.own = None;
+        (game.eye.yaw, game.eye.pitch) = (forward.x.atan2(forward.z), -forward.y.asin());
+        *view = View { eye, forward };
+        return;
+    }
     let (Some((from, near)), Some((entity, crew))) = (play.side, play.made.split_first()) else { return };
     let Ok((body, visitor, aircraft)) = bodies.get(*entity) else { return };
     let plane = visitor.map(|v| (v.kind, v.flight.craft())).or_else(|| aircraft.map(|a| (a.kind, a.craft)));
@@ -3514,6 +3554,7 @@ impl Plugin for PlayPlugin {
                 fast: None,
                 made: Vec::new(),
                 side: None,
+                door: None,
                 prowl: prowl::Prowl::default(),
                 clock: clock::Clock::default(),
                 clock_of_costs: clock::Clock::default(),
@@ -3538,7 +3579,7 @@ impl Plugin for PlayPlugin {
                     (lap("show"), busy).chain().after(Phase::Show),
                 ),
             )
-            .add_systems(Last, (lap("rest"), listen).chain());
+            .add_systems(Last, (lap("rest"), listen, hops::watch).chain());
         if script.lines().any(|l| l.trim() == "card") {
             card::add(app);
         }

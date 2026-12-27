@@ -303,6 +303,14 @@ pub const SLABS: [Slab; 25] = [
 static PIERS: LazyLock<Vec<Slab>> =
     LazyLock::new(|| outland::PIERS.iter().map(|b| Slab { low: b.low, high: b.high, drop: b.drop, stuff: Stuff::Wood }).collect());
 
+/// The ferry's landing stages, which this crate does not draw either.
+static STAGES: LazyLock<Vec<Slab>> = LazyLock::new(|| {
+    let (half, top) = (outland::STAGE_HALF, outland::STAGE_TOP);
+    let low = |p: &Vec2| Vec3::new(p.x - half.x, top - 0.6, p.y - half.y);
+    let high = |p: &Vec2| Vec3::new(p.x + half.x, top, p.y + half.y);
+    outland::STAGES.iter().map(|p| Slab { low: low(p), high: high(p), drop: 0.0, stuff: Stuff::Wood }).collect()
+});
+
 /// Nobody who asks for slabs reaches farther than this, ships included.
 const AWAY: f32 = 60.0;
 
@@ -311,8 +319,9 @@ pub fn slabs(p: Vec2) -> impl Iterator<Item = &'static Slab> {
     static OURS: [Slab; SLABS.len()] = SLABS;
     // Most people walk in the city, far from all of it.
     let ours: &'static [Slab] = if p.x > QUAY - AWAY || (p - LAKE).abs().cmplt(LAKE_RADII + AWAY).all() { &OURS } else { &[] };
+    let ferry: &'static [Slab] = if ours.is_empty() { &[] } else { &STAGES };
     let more: &'static [Slab] = if outland::piers(p).is_empty() { &[] } else { &PIERS };
-    ours.iter().chain(more)
+    ours.iter().chain(ferry).chain(more)
 }
 
 /// The land that stands in the water: the quay, the two headlands and the mole. Seen from above: least and greatest corner, top.

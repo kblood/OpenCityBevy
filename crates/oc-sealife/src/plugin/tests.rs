@@ -73,7 +73,7 @@ impl Game {
         use Phase::*;
         app.configure_sets(Update, (Input, Think, Move, Contact, React, Show).chain());
         app.init_resource::<Pressed>().init_resource::<Prompt>().init_resource::<Blips>().init_resource::<SaveParts>();
-        app.init_resource::<Assets<Mesh>>().init_resource::<Heard>().insert_resource(Wallet { cash: 100 });
+        app.init_resource::<Assets<Mesh>>().init_resource::<Heard>().insert_resource(Wallet { cash: 100, ..default() });
         app.insert_resource(View { eye: at + Vec3::Y * 1.6, forward: Vec3::X });
         // A day without a net.
         app.insert_resource(Clock { seconds: 0.0, dt: DT, day: 2, hour: 12.0 });

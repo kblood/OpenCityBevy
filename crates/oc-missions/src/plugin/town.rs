@@ -191,7 +191,7 @@ pub fn cab(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
             } else if hero.car.is_none() && hero.off(at) < REACH {
                 // Above core's "get in", which would steal it.
                 if st.offer(24, &format!("Ride to {} - ${}", cab.name, cab.price)) {
-                    if st.wallet.cash < cab.price {
+                    if st.wallet.funds() < cab.price {
                         st.answer("You cannot pay for that.", false);
                         return off(desk, st, "");
                     }

@@ -26,6 +26,13 @@ pub enum Work {
     Service { run: emergency::Run, car: Entity, name: String, puff: f32 },
 }
 impl Work {
+    /// What was paid to enter, while it is not decided yet. A saved game knows nothing of the race, so it gives this back.
+    pub fn staked(&self) -> i64 {
+        match self {
+            Work::Race { race, .. } if matches!(race.stage, race::Stage::Count(_) | race::Stage::Racing) => race.course.fee,
+            _ => 0,
+        }
+    }
     pub fn name(&self) -> &str {
         match self {
             Work::Taxi { .. } => "the taxi shift",

@@ -5,6 +5,7 @@ use crate::{
     drive::{Feet, Pose, roll},
     emergency::Service,
     map::{forward, small},
+    race,
 };
 use oc_city::collide::{Kind, Obb, World};
 use std::sync::Arc;
@@ -191,6 +192,17 @@ fn dens(
     }
 }
 
+/// Somebody who floats about at sea is fetched with a boat.
+const OVERBOARD: &str = r##"{ "id": "job", "name": "The Swan", "giver": "Ada Bell", "giver_seed": 1, "about": "Fetch him.", "pays": 100,
+    "start": [-60, 7],
+    "people": { "pim": { "name": "Pim", "seed": 2, "at": [760, 0], "does": "adrift", "rides": "boat", "lands": [60, 7], "from": 1,
+                         "calls": ["Pim: Here!", "Pim: I am letting go."] } },
+    "cars": { "boat": { "name": "the boat", "model": "skerry_speedboat", "paint": "#ffffff", "at": [700, 0], "yaw": 1.5708 } },
+    "goals": [ { "goal": "enter", "car": "boat", "text": "Aboard." },
+               { "goal": "take", "thing": "Pim", "who": "pim", "hold": "Hold still.", "at": [760, 0], "seconds": 5, "radius": 9, "limit": 100, "text": "Fetch." },
+               { "goal": "deliver", "car": "boat", "to": [690, 0], "radius": 5, "text": "Home." },
+               { "goal": "talk", "with": ["pim"], "radius": 8, "lines": ["Pim: I floated."], "text": "Talk." } ] }"##;
+
 /// Every kind of goal of a quiet job: a scene, something to take from under somebody's nose, a choice, somebody to go after.
 const QUIET: &str = r##"{ "id": "job", "name": "The Job", "giver": "Ada Bell", "giver_seed": 1, "about": "A bag.", "pays": 100, "quiet": 20,
     "start": [-60, 7], "news": { "low-tide": "A bag is gone." },
@@ -308,7 +320,7 @@ impl Game {
             .add_message::<Saving>();
         app.init_resource::<Clock>().init_resource::<Pressed>().init_resource::<Wanted>().init_resource::<Held>().init_resource::<Blips>();
         app.init_resource::<Prompt>().init_resource::<Menu>().init_resource::<SaveParts>().init_resource::<Log>();
-        app.insert_resource(Wallet { cash: 500 });
+        app.insert_resource(Wallet { cash: 500, ..default() });
         // Nobody looks, so whoever has to go can go.
         app.insert_resource(View { eye: Vec3::new(0.0, 900.0, 0.0), forward: Vec3::Y });
         let city = oc_city::export::City { tiles: Vec::new(), parking: Vec::new(), spawn: [0.0; 3], spawn_yaw: 0.0 };
@@ -1310,6 +1322,55 @@ fn a_camera_clicks_when_the_picture_is_taken() {
     assert_eq!(clicks(&game), 1);
 }
 
+#[test]
+fn who_is_adrift_waves_comes_over_rides_along_and_is_ashore_once_nobody_looks() {
+    let mut game = Game::with(OVERBOARD);
+    let hero = game.hero;
+    game.start_guest();
+    let boat = game.extra("boat");
+    game.send(GetIn { who: hero, car: boat, seat: 0, force: false });
+    assert!(game.until(4.0, |g| g.res::<Goal>().text == "Fetch."));
+    game.wait(0.5);
+    let pim = game.extra("pim");
+    let act = |g: &Game| *g.app.world().get::<Act>(pim).unwrap();
+    assert_eq!((act(&game), game.at(pim)), (Act::HandsUp, Vec2::new(760.0, 0.0)), "to be seen from afar");
+
+    game.put(boat, 752.0, 0.0);
+    game.wait(1.0);
+    let goal = game.res::<Goal>().clone();
+    assert_eq!((goal.text.as_str(), act(&game)), ("Hold still.", Act::Sit));
+    assert!(goal.seconds_left.is_some_and(|s| s > 60.0), "no countdown that looks like the end: {:?}", goal.seconds_left);
+    // Off again while he is in the water: he does not come after a boat that has left, and the text sends one back.
+    game.wait(2.8);
+    game.put(boat, 700.0, 0.0);
+    game.wait(1.5);
+    assert_eq!(game.res::<Goal>().text, "Fetch.");
+    assert!(game.at(pim).distance(Vec2::new(760.0, 0.0)) < 10.0, "{}", game.at(pim));
+    // Without the boat the text asks for it.
+    game.send(GetOut { who: hero, dive: false });
+    game.wait(0.5);
+    assert_eq!(game.res::<Goal>().text, "Get back into the boat.");
+    game.send(GetIn { who: hero, car: boat, seat: 0, force: false });
+    game.wait(0.5);
+    game.put(boat, 752.0, 0.0);
+    assert!(game.until(8.0, |g| g.res::<Goal>().text == "Home."));
+    let sits = |g: &Game| g.app.world().get::<Seated>(pim).is_some_and(|s| s.car == boat && s.seat == 1);
+    assert!(sits(&game), "the goal is not done before he sits");
+
+    game.put(boat, 690.0, 0.0);
+    assert!(game.until(2.0, |g| g.res::<Goal>().text == "Talk."));
+    game.wait(3.0);
+    assert!(sits(&game), "as long as the player is aboard");
+    assert!(game.res::<Log>().ended.is_empty(), "the talk is ashore, not on the water");
+    game.send(GetOut { who: hero, dive: false });
+    game.wait(0.1);
+    game.put(hero, 60.0, 11.0);
+    game.wait(0.5);
+    assert!(game.app.world().get_entity(pim).is_err(), "nobody sits in the boat any more");
+    assert_eq!(game.at(game.extra("pim")), Vec2::new(60.0, 7.0));
+    assert!(game.until(15.0, |g| g.res::<Log>().ended == [true]), "{:?}", game.res::<Log>().told);
+}
+
 /// A parked plane is a wall of the city until it moves, and in that moment whoever comes along thinks out their way to it.
 #[test]
 fn a_companion_comes_into_the_car_and_goes_on_talking() {
@@ -1691,6 +1752,60 @@ fn a_choice_can_cost_more_than_the_mission_pays() {
     let log = game.res::<Log>();
     assert_eq!((log.ended.as_slice(), log.paid.as_slice()), (&[true][..], &[-260][..]), "{:?}", log.told);
     assert!(game.told("Mission passed - The Advance - you paid $260"));
+}
+
+/// Somebody with ten dollars hired Bo for 300, and was told they had paid 260.
+#[test]
+fn a_pick_nobody_can_pay_for_is_refused_and_says_what_it_costs() {
+    let mut game = Game::with(
+        r##"{ "id": "job", "name": "The Advance", "giver": "Ada Bell", "giver_seed": 1, "about": "Hire.", "pays": 40, "start": [-60, 7],
+        "goals": [ { "goal": "go", "to": [60, 7], "radius": 3, "text": "Go." },
+                   { "goal": "choice", "ask": "Who?", "text": "Choose.",
+                     "picks": [ { "text": "Bo", "tag": "bo", "pays": -300, "note": "Knows the way." }, { "text": "Di", "tag": "di", "pays": -30 },
+                                { "text": "Cy", "tag": "cy" } ] },
+                   { "goal": "go", "to": [60, 40], "radius": 3, "text": "Go home." } ] }"##,
+    );
+    let hero = game.hero;
+    game.app.insert_resource(Wallet { cash: 10, ..default() });
+    game.start_guest();
+    game.put(hero, 60.0, 7.0);
+    game.wait(0.5);
+    let menu = game.res::<Menu>().clone();
+    let rows: Vec<_> = menu.rows.iter().map(|r| (r.right.as_str(), r.greyed)).collect();
+    assert_eq!(rows, [("-$300", true), ("-$30", false), ("", false)]);
+    assert_eq!(menu.note, "Knows the way. It costs $260 more than your pay. You have $10.");
+    game.press(&[Action::Accept]);
+    game.wait(0.3);
+    assert_eq!(game.res::<Menu>().owner, scene::CHOICE, "Bo is not hired");
+    game.press(&[Action::Down]);
+    assert_eq!(game.res::<Menu>().note, "$30 comes out of your pay. $10 is left.");
+    game.press(&[Action::Accept]);
+    game.put(hero, 60.0, 40.0);
+    game.wait(0.5);
+    assert_eq!(game.res::<Log>().paid, [10]);
+}
+
+/// The wallet was saved without the stake, and the race is gone after a load.
+#[test]
+fn a_stake_in_a_race_that_was_saved_away_comes_back() {
+    let rival = |behind| race::Rival { name: "R".into(), model: "vireo_coupe".into(), paint: "#ffffff".into(), seed: 1, pace: 1.0, behind };
+    for (stage, stake) in [(race::Stage::ToGrid, None), (race::Stage::Racing, Some(35))] {
+        let mut game = Game::new();
+        let lane = game.res::<Desk>().map.lanes[0].id.clone();
+        let course = race::Course { id: "t".into(), name: "T".into(), lane, fee: 35, prize: 185, rivals: vec![rival(0.0), rival(5.5)] };
+        let mut race = race::Race::new(course, &game.res::<Desk>().map).unwrap();
+        race.stage = stage;
+        game.app.world_mut().resource_mut::<Desk>().work = Some(work::Work::Race { race, car: None, made: false });
+        // Saved before the race has moved on by itself.
+        use bevy::ecs::system::RunSystemOnce;
+        game.send(Saving);
+        game.app.world_mut().run_system_once(save).unwrap();
+        game.app.world_mut().resource_mut::<Messages<Saving>>().clear();
+        game.app.world_mut().resource_mut::<Desk>().work = None;
+        game.send(Restored);
+        game.wait(0.2);
+        assert_eq!(game.res::<Log>().paid, stake.into_iter().collect::<Vec<i64>>());
+    }
 }
 
 /// Two blows of a bat are the end of anybody but the player: three attackers at once left Lem two seconds.

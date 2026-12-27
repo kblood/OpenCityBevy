@@ -55,6 +55,30 @@ shot damage-06-truck
 beside left mote_hatch
 board mote_hatch 15
 stars 0
+park -900 -63 0
+wait 1.5
+out
+set post -898.96 -47 0
+beside left mote_hatch
+board mote_hatch 15
+# Drive before the latch catches. The post clears the body by four centimetres.
+hold w 0.85
+reads 2 Door ajar
+shot damage-07-ajar w
+hold w 2.8
+hold space 2
+state
+out
+beside left mote_hatch
+wait 0.5
+shot damage-08-door-gone
+upto door
+regard door
+shot damage-09-door-on-road
+set clearpost
+beside left mote_hatch
+board mote_hatch 15
+stars 0
 park 220.72 122.6 90
 wait 1.5
 reads 4 Repair
@@ -66,8 +90,11 @@ wait 0.6
 out
 beside front mote_hatch
 wait 0.6
-shot damage-07-repaired-front
+shot damage-10-repaired-front
 beside back mote_hatch
 wait 0.6
-shot damage-08-repaired-rear
+shot damage-11-repaired-rear
+beside left mote_hatch
+wait 0.6
+shot damage-12-repaired-door
 state

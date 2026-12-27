@@ -38,6 +38,7 @@ fn hero(at: Vec2) -> Hero {
         busy: false,
         hunted: false,
         cash: 100,
+        funds: 100,
         spare: 90.0,
         whole: false,
     }
@@ -441,7 +442,7 @@ fn a_ticket_opens_the_turnstile_for_a_day() {
     assert_eq!(s.zoo.offer.as_ref().map(|o| o.0), Some(Deed::Ticket));
     // Without money there is only advice.
     let (mut news, senses) = (Vec::new(), s.senses());
-    s.zoo.does(&Senses { hero: s.hero.map(|h| Hero { cash: 3, ..h }), ..senses }, &mut news);
+    s.zoo.does(&Senses { hero: s.hero.map(|h| Hero { cash: 3, funds: 3, ..h }), ..senses }, &mut news);
     assert!(matches!(news[..], [News::Reply(_)]) && !s.zoo.tasks.admitted(0));
 
     s.hero = Some(hero(STILE + v(0.0, 1.5)));

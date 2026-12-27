@@ -22,7 +22,7 @@ pub struct CashPlugin;
 impl Plugin for CashPlugin {
     fn build(&self, app: &mut App) {
         let town = resource_exists::<Town>;
-        app.add_message::<Blocks>().init_resource::<Savings>().init_resource::<Cash>();
+        app.add_message::<Blocks>().init_resource::<Cash>();
         app.add_systems(Update, build.in_set(Phase::Think).run_if(town));
         // When everybody has offered something for the use key.
         app.add_systems(Update, serve.after(Phase::Think).before(Phase::Move).run_if(town));
@@ -56,7 +56,6 @@ struct Desk<'w> {
     prompt: ResMut<'w, Prompt>,
     held: Res<'w, Held>,
     wallet: ResMut<'w, Wallet>,
-    savings: ResMut<'w, Savings>,
     play: MessageWriter<'w, PlaySound>,
 }
 impl Desk<'_> {
@@ -64,7 +63,7 @@ impl Desk<'_> {
         self.play.write(PlaySound { name: name.into(), at: None, volume: 0.6, pitch: 1.0 });
     }
     fn draw(&mut self, chosen: usize) {
-        let (cash, savings) = (self.wallet.cash, self.savings.0);
+        let (cash, savings) = (self.wallet.cash, self.wallet.account);
         let row = |c: &Choice| {
             let moves = c.moves(cash, savings);
             let right = match c {
@@ -133,16 +132,16 @@ fn serve(
         desk.click("menu-back");
         desk.close();
     } else if desk.pressed.now(Action::Accept) {
-        let Some(out) = CHOICES[chosen].moves(desk.wallet.cash, desk.savings.0) else {
+        let Some(out) = CHOICES[chosen].moves(desk.wallet.cash, desk.wallet.account) else {
             desk.click("menu-denied");
             return;
         };
         // Both at once: no frame in which the money is nowhere.
         desk.wallet.cash += out;
-        desk.savings.0 -= out;
+        desk.wallet.account -= out;
         desk.click("cash");
         let done = if out > 0 { "Taken out" } else { "Paid in" };
-        let text = format!("{done}: {} · {} in the account", dollars(out.abs()), dollars(desk.savings.0));
+        let text = format!("{done}: {} · {} in the account", dollars(out.abs()), dollars(desk.wallet.account));
         notice.write(Notice { text, big: false, answer: true });
         desk.draw(chosen);
     }
@@ -151,16 +150,16 @@ fn serve(
 fn saves(
     (mut saving, mut restored): (MessageReader<Saving>, MessageReader<Restored>),
     mut parts: ResMut<SaveParts>,
-    mut savings: ResMut<Savings>,
+    mut wallet: ResMut<Wallet>,
 ) {
     if saving.read().count() > 0 {
-        if savings.0 > 0 {
-            parts.0.insert(KEY.into(), serde_json::json!({ "account": savings.0 }));
+        if wallet.account > 0 {
+            parts.0.insert(KEY.into(), serde_json::json!({ "account": wallet.account }));
         } else {
             parts.0.remove(KEY);
         }
     }
     if restored.read().count() > 0 {
-        savings.0 = parts.0.get(KEY).and_then(|p| p["account"].as_i64()).unwrap_or(0).max(0);
+        wallet.account = parts.0.get(KEY).and_then(|p| p["account"].as_i64()).unwrap_or(0).max(0);
     }
 }

@@ -251,7 +251,7 @@ mod tests {
         for (half, along) in [(HATCH, 0.3), (suv, 0.1), (low, -0.1), (lorry, 2.6)] {
             for place in 0..4u8 {
                 let s = seat(half, place, if place < 2 { along } else { along - 0.85 });
-                let car = Car { id: 1, at: s.at, yaw: s.yaw, half };
+                let car = Car { id: 1, at: s.at, yaw: s.yaw, half, doors: Default::default() };
                 let mut aims = 0;
                 for turn in -180..180 {
                     for pitch in [-60.0, -20.0, -5.0, 0.0, 10.0, 60.0] {

@@ -68,9 +68,8 @@ pub(super) struct Shift {
 pub(super) struct Open {
     since: f64,
     late: f32,
-    /// When the next passenger is out, and how many are.
+    /// When the next passenger may go through the door.
     next: f64,
-    out: usize,
 }
 
 /// No other car stands in this place, and nobody on foot.
@@ -284,10 +283,10 @@ pub(super) fn work(
     mut office: ResMut<Office>,
     mut commands: Commands,
     mut prompt: Offers,
-    (mut out, mut got_in): (Out, MessageWriter<GotIn>),
+    mut out: Out,
     mut crashes: MessageReader<Crash>,
-    mut cars: Query<(&Body, &mut Vehicle), Without<Person>>,
-    mut people: Query<(&Body, &mut Walk, &mut Act, &Person, Has<Dead>)>,
+    cars: Query<(&Body, &Vehicle), Without<Person>>,
+    mut people: Query<(&Body, &mut Walk, &Person, Has<Seated>, Has<Dead>)>,
     (mut goal, mut work): (ResMut<WorkGoal>, ResMut<Work>),
 ) {
     let (now, p) = (clock.seconds, &mut *office);
@@ -318,7 +317,7 @@ pub(super) fn work(
     if !over.is_empty() {
         return finish(p, shift, now, over, false, &mut out);
     }
-    let Ok((body, mut vehicle)) = cars.get_mut(shift.car) else { return };
+    let Ok((body, vehicle)) = cars.get(shift.car) else { return };
     let (middle, speed) = (flat(body.at), body.velocity.length());
     let stop = &line.stops[shift.next];
     // Stops still to come, this one with them.
@@ -329,7 +328,7 @@ pub(super) fn work(
     // Pulled out, or thrown out by somebody else: they go their own way.
     let seats = vehicle.seats;
     shift.riders.retain(|r| {
-        let there = seats[r.seat as usize] == Some(r.who);
+        let there = r.there(&seats, now);
         if !there {
             p.leaving.push((r.who, now, now));
         }
@@ -343,7 +342,7 @@ pub(super) fn work(
     let mood = shift.ride.feel(flat(body.velocity), clock.dt);
     if !shift.riders.is_empty() {
         if mood == Mood::Grumbles {
-            let seed = people.get(shift.riders[0].who).map_or(0, |p| p.3.seed);
+            let seed = people.get(shift.riders[0].who).map_or(0, |p| p.2.seed);
             out.say("Passenger", shift::grumble(chance(seed, now as u32)));
         } else if mood == Mood::Leaves && !shift.fled {
             shift.fled = true;
@@ -399,26 +398,26 @@ pub(super) fn work(
 
     // The doors. `shuts` says whether the player drives off with them open.
     let mut shuts = None;
+    let on_foot = p.aisles.contains(&shift.car);
     let gets_off = |r: &Rider| r.to == shift.next || left == 1;
     if let Some(open) = &mut shift.open {
-        let next = shift.riders.iter().position(gets_off);
+        let next = shift.riders.iter().find(|r| gets_off(r));
         if speed > 1.2 {
             shuts = Some(true);
-        } else if let Some(i) = next {
+        } else if let Some(r) = next {
             if now >= open.next {
-                let (r, at) = (shift.riders.remove(i), stop.off(open.out % 3));
-                out.teleport.write(Teleport { who: r.who, at: Vec3::new(at.x, riders::KERB, at.y), yaw: yaw_of(-stop.way) });
-                p.leaving.push((r.who, now, now + 600.0));
-                (open.next, open.out) = (now + 0.9, open.out + 1);
+                // Core walks them out. As soon as they have left the seat they are no riders any more.
+                out.get_out.write(GetOut { who: r.who, dive: false });
+                open.next = now + APART;
             }
-        } else if now - open.since > 2.0 && me.free && press(&mut prompt, 24, "E  CLOSE THE DOORS", tap) {
+        } else if !on_foot && now - open.since > 2.0 && me.free && press(&mut prompt, 24, "E  CLOSE THE DOORS", tap) {
             shuts = Some(false);
         }
     } else if speed < 0.5 && me.free {
         if shift::at_stop(stop, middle, body.yaw) {
             if press(&mut prompt, 24, "E  OPEN THE DOORS", tap) {
                 let late = shift::late(shift.due, now);
-                shift.open = Some(Open { since: now, late, next: now + 0.8, out: 0 });
+                shift.open = Some(Open { since: now, late, next: now + 0.8 });
                 out.sound("bus_door", Some(body.at), 1.0, 1.0);
                 let when = if late <= shift::GRACE { "ON TIME".into() } else { format!("{late:.0} S LATE") };
                 out.answer(format!("{} · {when}", stop.name.to_uppercase()));
@@ -430,8 +429,12 @@ pub(super) fn work(
 
     // Whoever waits gets on once the others are out, and pays.
     let boarding = shift.open.is_some() && shuts.is_none() && left > 1 && !shift.riders.iter().any(gets_off);
+    // Nobody goes in while the last ones are still on their way out.
+    let out_first = on_foot && shift.riders.iter().all(|r| people.get(r.who).is_ok_and(|q| q.3));
     for seat in SEATS.into_iter().filter(|_| boarding) {
-        let taken = vehicle.seats[seat as usize].is_some() || shift.folk.iter().any(|w| w.boards.is_some_and(|b| b.1 == seat));
+        let taken = vehicle.seats[seat as usize].is_some()
+            || shift.riders.iter().any(|r| r.seat == seat)
+            || shift.folk.iter().any(|w| w.boards.is_some_and(|b| b.1 == seat));
         if !taken && let Some(w) = shift.folk.iter_mut().find(|w| w.boards.is_none()) {
             w.boards = Some((shift.coach, seat));
         }
@@ -439,7 +442,7 @@ pub(super) fn work(
     let (road, door) = (yaw_of(-right(yaw_of(stop.way))), flat(from_frame(body.at, body.yaw, FRONT_DOOR)));
     let mut n = 0;
     shift.folk.retain_mut(|w| {
-        let Ok((at, mut walk, mut act, person, _)) = people.get_mut(w.who) else { return true };
+        let Ok((at, mut walk, person, ..)) = people.get_mut(w.who) else { return true };
         let slot = stop.queue(n);
         n += 1;
         w.boards = w.boards.filter(|_| boarding);
@@ -450,13 +453,12 @@ pub(super) fn work(
         if !go(&mut walk, flat(at.at), door, 0.95, road) {
             return true;
         }
-        vehicle.seats[seat as usize] = Some(w.who);
+        let Some(open) = shift.open.as_mut().filter(|o| now >= o.next && !out_first) else { return true };
+        open.next = now + APART;
         *walk = Walk::default();
-        act.set_if_neq(Act::Sit);
-        commands.entity(w.who).insert(Seated { car: shift.car, seat });
-        got_in.write(GotIn { who: w.who, car: shift.car, seat, pulled_out: None });
+        out.get_in.write(GetIn { who: w.who, car: shift.car, seat, force: false });
         let on = shift::rides(left - 1, chance(person.seed, shift.served as u32));
-        shift.riders.push(Rider { who: w.who, seat, to: (shift.next + on) % line.stops.len() });
+        shift.riders.push(Rider { who: w.who, seat, to: (shift.next + on) % line.stops.len(), since: now });
         shift.earned += FARE;
         out.pay.write(Pay { amount: FARE, why: "Bus fare".into() });
         false

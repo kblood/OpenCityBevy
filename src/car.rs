@@ -86,6 +86,9 @@ pub struct Model {
     /// Hips on each seat, where the usual places of a car do not fit.
     #[serde(default)]
     pub seats: Vec<[f32; 3]>,
+    /// In a bus: the way for the feet from inside the door on the right to the back. Every seat but the driver's is reached by it.
+    #[serde(default)]
+    pub aisle: Vec<[f32; 3]>,
     /// How high a plate of the workshop goes in front and behind, where one is drawn already.
     #[serde(default)]
     pub plates: [Option<f32>; 2],
@@ -137,6 +140,13 @@ impl Model {
     /// How large a wheel is: its hub is that far above the road. A tractor's are larger behind.
     pub fn radius(&self, wheel: usize) -> f32 {
         self.wheels[wheel][1]
+    }
+
+    /// The most the engine gives, in horsepower.
+    pub fn horses(&self) -> f32 {
+        let last = self.tuning.torque_curve.last().map_or(0.0, |p| p[0]);
+        let watts = (1..=60).map(|i| last * i as f32 / 60.0).map(|rpm| self.torque(rpm) * rpm * std::f32::consts::TAU / 60.0);
+        watts.fold(0.0, f32::max) * self.engine_gain / 735.5
     }
 
     /// Mean of the torque curve at an engine speed.

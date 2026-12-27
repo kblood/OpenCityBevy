@@ -78,7 +78,7 @@ pub(super) fn serve(
             && beside(body, p) < HOSE + 0.4
             && here.distance(p) < LEAVES
         {
-            let more = hose.filling.runs(tank.full, tank.room(), wallet.cash, clock.dt);
+            let more = hose.filling.runs(tank.full, tank.room(), wallet.funds(), clock.dt);
             tank.litres += more;
             // Nothing runs while the game stands still.
             on = more > 0.0 && tank.room() > 0.01 || clock.dt == 0.0;
@@ -91,7 +91,7 @@ pub(super) fn serve(
             return;
         }
         commands.entity(hose.car).try_remove::<Stalled>();
-        let costs = hose.filling.costs().min(wallet.cash);
+        let costs = hose.filling.costs().min(wallet.funds());
         if costs > 0 {
             tell.pay.write(Pay { amount: -costs, why: format!("Fuel · {:.0} L", hose.filling.litres) });
             tell.play.write(sound("click", Vec3::new(p.x, 1.2, p.y), 0.7));
@@ -102,7 +102,7 @@ pub(super) fn serve(
         return;
     }
     let mut pours = None;
-    let at_pumps = at_pump(&mut fuel, here, seated, &cars, wallet.cash, &mut keys, &mut tell);
+    let at_pumps = at_pump(&mut fuel, here, seated, &cars, wallet.funds(), &mut keys, &mut tell);
     if !at_pumps && fuel.can && seated.is_none() {
         // The nearest that has room for it.
         let near = cars.iter().filter(|(_, b, v, t)| v.shape > 0.0 && t.room() >= WORTH && stands(b));

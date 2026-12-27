@@ -2,9 +2,8 @@
 
 use super::*;
 use crate::{
-    bus::FRONT_DOOR,
     depot::{CLERK, STANDS},
-    ferry::{DECK, LANDINGS},
+    ferry::LANDINGS,
     from_frame, shift,
     tram::STATIONS,
     wants::{Hangs, Shows, Steer},
@@ -74,6 +73,14 @@ fn stand_in(
             told.write(GotIn { who: m.who, car: m.car, seat: m.seat, pulled_out: None });
         }
     }
+    let outs: Vec<(Entity, Option<Seated>, Option<Vec3>)> = asked
+        .p3()
+        .read()
+        .map(|m| {
+            let sits = people.get(m.who).ok().and_then(|p| p.1.copied());
+            (m.who, sits, sits.and_then(|s| cars.get(s.car).ok()).map(|c| from_frame(c.0.at, c.0.yaw, BESIDE)))
+        })
+        .collect();
     let mut stands = |who: Entity, at: Option<Vec3>, sits: Option<Seated>, commands: &mut Commands| {
         if let Some(s) = sits {
             if let Ok((_, mut car, _)) = cars.get_mut(s.car) {
@@ -86,9 +93,11 @@ fn stand_in(
             body.at = at;
         }
     };
-    for m in asked.p3().read() {
-        let sits = people.get(m.who).ok().and_then(|p| p.1.copied());
-        stands(m.who, None, sits, &mut commands);
+    for (who, sits, beside) in outs {
+        stands(who, None, sits, &mut commands);
+        if let (Some(beside), Ok((mut body, ..))) = (beside, people.get_mut(who)) {
+            body.at = beside;
+        }
     }
     for m in asked.p4().read() {
         let sits = people.get(m.who).ok().and_then(|p| p.1.copied());
@@ -116,6 +125,9 @@ fn stand_in(
     }
 }
 
+/// On the pavement before the front door of a bus.
+const BESIDE: Vec3 = Vec3::new(-1.9, 0.0, 4.75);
+
 struct Game {
     app: App,
     me: Entity,
@@ -129,7 +141,7 @@ impl Game {
         app.add_message::<Teleport>().add_message::<Pay>().add_message::<Say>().add_message::<PlaySound>().add_message::<Notice>();
         app.add_message::<GotIn>().add_message::<GotOut>().add_message::<Crime>().add_message::<Alarm>().add_message::<Crash>();
         app.init_resource::<Blips>().init_resource::<Prompt>().init_resource::<Pressed>().init_resource::<Held>().init_resource::<Wanted>();
-        app.insert_resource(Clock { hour: 12.0, ..Clock::default() }).insert_resource(Wallet { cash: 100 });
+        app.insert_resource(Clock { hour: 12.0, ..Clock::default() }).insert_resource(Wallet { cash: 100, ..default() });
         app.insert_resource(View { eye: at + Vec3::Y * 2.0, forward });
         let city = City { tiles: vec![], parking: vec![], spawn: [0.0; 3], spawn_yaw: 0.0 };
         app.insert_resource(Town { city: Arc::new(city), solids: Arc::new(Solids::from_boxes(vec![])), folder: "none".into() });
@@ -195,6 +207,8 @@ fn a_bus_comes_and_takes_the_player_along_until_it_is_stolen() {
     let mut g = Game::new(Vec3::new(at.x, 0.16, at.y), Vec3::Z);
     g.until("E  RIDE LINE 10 LAKE ROAD", 240);
     g.tick(true);
+    // They pay at the seat.
+    g.tick(false);
     assert!(g.has::<Seated>() && g.paid == [-3], "{:?}", g.paid);
     g.until("NEXT LEDGER HIGH · E  SKIP TO IT", 1);
     // It sets off by itself.
@@ -212,6 +226,8 @@ fn a_bus_comes_and_takes_the_player_along_until_it_is_stolen() {
     g.app.world_mut().get_mut::<Vehicle>(bus).unwrap().seats[..2].copy_from_slice(&[Some(g.me), None]);
     g.app.world_mut().entity_mut(bus).insert(Owner("core"));
     g.app.world_mut().entity_mut(driver).remove::<Seated>();
+    let out = from_frame(g.get::<Body>(bus).at, g.get::<Body>(bus).yaw, BESIDE);
+    g.app.world_mut().get_mut::<Body>(driver).unwrap().at = out;
     let me = g.me;
     g.app.world_mut().entity_mut(me).insert(Seated { car: bus, seat: 0 });
     (0..40).for_each(|_| _ = g.tick(false));
@@ -317,7 +333,9 @@ fn the_ferry_carries_the_player_to_the_next_landing() {
     let me = g.me;
     g.app.world_mut().write_message(GetOut { who: me, dive: false });
     (0..3).for_each(|_| _ = g.tick(false));
-    assert!(g.at().distance(LANDINGS[1].deck()) < 0.1 && g.at().y == DECK && !g.has::<Seated>(), "{}", g.at());
+    // From here on it is the water that lets them walk: nobody puts them anywhere.
+    assert!(g.at().distance(LANDINGS[1].deck()) > 0.5 && !g.has::<Seated>(), "{}", g.at());
+    g.sent_to(LANDINGS[1].deck());
     // Without its skipper it is no ferry any more.
     let boat = g.app.world().resource::<Office>().ferry.boat.unwrap();
     g.app.world_mut().get_mut::<Vehicle>(boat.car).unwrap().seats[0] = None;
@@ -573,7 +591,7 @@ impl Game {
         (body.at, body.yaw, body.velocity) = (Vec3::new(at.x, 0.0, at.y), crate::yaw_of(stop.way), Vec3::ZERO);
         (0..10).for_each(|_| _ = self.tick(false));
     }
-    /// Opens the doors, and whoever waits is at the front door at once. Gives how many got on.
+    /// Opens the doors, and whoever waits is before the front door at once. They get on one after the other. Gives how many did.
     fn take_on(&mut self) -> usize {
         self.until("E  OPEN THE DOORS", 1);
         self.tick(true);
@@ -581,9 +599,9 @@ impl Game {
         let folk: Vec<Entity> = self.shift().folk.iter().map(|w| w.who).collect();
         let bus = *self.get::<Body>(self.duty().shift.as_ref().unwrap().car);
         for who in &folk {
-            self.app.world_mut().get_mut::<Body>(*who).unwrap().at = from_frame(bus.at, bus.yaw, FRONT_DOOR);
+            self.app.world_mut().get_mut::<Body>(*who).unwrap().at = from_frame(bus.at, bus.yaw, BESIDE);
         }
-        (0..5).for_each(|_| _ = self.tick(false));
+        (0..90).for_each(|_| _ = self.tick(false));
         folk.len() - self.shift().folk.len()
     }
 }

@@ -191,20 +191,10 @@ mod tests {
             let next = r.points.iter().cycle().skip(1);
             ways.extend(r.points.iter().zip(next).map(|(a, b)| ("a round", r.boat, *a, *b)));
         }
-        // The ferry comes with another crate, and may not be joined yet: its landings are read from the source.
-        if let Some(ferry) = read("crates/oc-transit/src/ferry.rs") {
-            let all = |what: &str| -> Vec<Vec2> {
-                let mark = format!("{what}: Vec2::new(");
-                let after = ferry.split(&mark).skip(1).filter_map(|s| s.split_once(')'));
-                let pair = after.filter_map(|(s, _)| s.split_once(',')).map(|(x, z)| (x.trim().parse(), z.trim().parse()));
-                pair.map(|(x, z)| Vec2::new(x.unwrap(), z.unwrap())).collect()
-            };
-            let (berths, stages) = (all("berth"), all("stage"));
-            assert!(berths.len() > 1 && berths.len() == stages.len(), "the ferry's landings are written differently now");
-            ways.extend(berths.windows(2).map(|w| ("the ferry", "heron_cruiser", w[0], w[1])));
-            for stage in stages {
-                assert!(off(stage) > 6.0, "a stage of the ferry at {stage}");
-            }
+        let berths = oc_transit::ferry::LANDINGS.each_ref().map(|l| l.berth);
+        ways.extend(berths.windows(2).map(|w| ("the ferry", "heron_cruiser", w[0], w[1])));
+        for stage in oc_city::outland::STAGES {
+            assert!(off(stage) > 6.0, "a stage of the ferry at {stage}");
         }
         for (who, model, a, b) in ways {
             let along = ((BERTH - a).dot(b - a) / (b - a).length_squared()).clamp(0.0, 1.0);

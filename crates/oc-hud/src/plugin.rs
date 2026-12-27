@@ -12,10 +12,10 @@ use crate::{
     latch::{Latches, Long, Way},
     pages::{Desk, Do, Kind, Look, MapShown, MapView, Nav, Page, Pages, Row, Sheet, Track, draw_down, draw_loading, kind_at},
     settings::{self, Settings},
-    tips::{HINT, Moment, Tips},
+    tips::{CAR_KEYS, HINT, Moment, Tips},
     view::{
         self, Aim, BarShown, Dash, FlightShown, GoalShown, Gun, ICONS, Icon, LineShown, Mark, Places, ROUTE_GOAL, ROUTE_MARKER, Search,
-        Shown, SmallMap, SmallMapInput, Stars, TipShown, Vitals, clock, dollars, map_radius, sixteenth,
+        Shown, SmallMap, SmallMapInput, SoughtShown, Stars, TipShown, Vitals, clock, dollars, map_radius, sixteenth,
     },
     wants::*,
 };
@@ -61,6 +61,7 @@ impl Plugin for HudPlugin {
             .init_resource::<PointAt>()
             .init_resource::<SaveBook>()
             .init_resource::<Suspicion>()
+            .init_resource::<Sought>()
             .init_resource::<Bars>()
             .init_resource::<FuelGauge>()
             .init_resource::<Curtain>()
@@ -575,6 +576,9 @@ fn input(
     if did.now("hide-tip") {
         hud.tips.hide();
     }
+    if did.now("car-keys") {
+        hud.tips.keys();
+    }
     if did.now("phone") {
         hud.tips.done("phone");
     }
@@ -985,7 +989,11 @@ fn menu_sheet(menu: &Menu, wallet: Option<&Wallet>, picture: &MenuPicture, mirro
     let row = |r: &MenuRow| Row { text: r.text.clone(), right: commas(&r.right), greyed: r.greyed, ..Default::default() };
     Sheet {
         title: menu.title.clone(),
-        cash: wallet.map_or(String::new(), |w| dollars(w.cash)),
+        cash: match wallet {
+            Some(w) if w.account > 0 => format!("{} · BANK {}", dollars(w.cash), dollars(w.account)),
+            Some(w) => dollars(w.cash),
+            None => String::new(),
+        },
         rows: menu.rows.iter().map(row).collect(),
         chosen: menu.chosen.min(menu.rows.len().saturating_sub(1)),
         note: menu.note.clone(),
@@ -1161,6 +1169,7 @@ struct Around<'w, 's> {
     menu: Res<'w, Menu>,
     mirror: Res<'w, Mirror>,
     suspicion: Res<'w, Suspicion>,
+    sought: Res<'w, Sought>,
     ways: Ways<'w, 's>,
     bars: Res<'w, Bars>,
     fuel: Res<'w, FuelGauge>,
@@ -1613,7 +1622,7 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
     };
 
     // A game within the game has all the keys: no prompt of others counts meanwhile.
-    let hint = game.prompt.as_deref().filter(|_| game.card.title.is_empty()).map_or_else(String::new, |p| p.line());
+    let hint = game.prompt.as_deref().filter(|_| game.card.title.is_empty() || game.card.beside).map_or_else(String::new, |p| p.line());
     let prompt = bindings.rekey(&hint, side, place);
     let notice = hud.feed.first_notice();
     let line = hud.feed.first_line();
@@ -1646,12 +1655,15 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
     let card = &*game.card;
     let tip = if !card.text.is_empty() {
         let say = |text: &str| bindings.say_in(text, side, place);
-        TipShown { title: card.title.clone(), text: say(&card.text), hint: say(&card.hint) }
+        TipShown { title: card.title.clone(), text: say(&card.text), hint: say(&card.hint), tall: card.beside }
     } else {
-        let tip = if settings.tips { hud.tips.step(dt, &moment) } else { None };
+        let wheel = place == CAR && car.is_some_and(|c| c.1 == 0);
+        let keys = hud.tips.card(dt, wheel, settings.tips, moment.quiet).then_some(CAR_KEYS);
+        let tip = keys.or_else(|| if settings.tips { hud.tips.step(dt, &moment) } else { None });
         tip.map_or(TipShown::default(), |t| TipShown {
             title: t.title.into(),
             text: bindings.say_in(t.text, side, place),
+            tall: keys.is_some(),
             hint: if bindings.label("hide-tip", side).is_empty() { String::new() } else { bindings.say(HINT, side) },
         })
     };
@@ -1662,6 +1674,7 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
         stars,
         money: hud.feed.money(),
         gun,
+        sought: SoughtShown { signs: if wanted.stars > 0 { game.sought.signs.clone() } else { Vec::new() }, known: game.sought.known },
         goal,
         notice,
         aim,
@@ -1687,6 +1700,11 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
             gear: if off_road { ' ' } else { gear_letter(gear.map_or_else(|| guess_gear(flat(b.velocity).dot(face)), |g| g.0)) },
             shape: (v.shape * 100.0).ceil().clamp(0.0, 100.0) as u8,
             fuel: game.fuel.0.map(|f| (f * 100.0).ceil().clamp(0.0, 100.0) as u8),
+            arrows: match v.blinker {
+                _ if !steady && (now * 3.0) as i64 % 2 == 1 => (false, false),
+                b => (b == -1 || b == 2, b == 1 || b == 2),
+            },
+            radio: hud.radio.station.clone(),
         }),
         wheel: None,
         veil: (game.veil.0.clamp(0.0, 1.0) * 5.0).round() as u8,

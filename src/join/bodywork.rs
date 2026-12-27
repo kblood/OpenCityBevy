@@ -10,7 +10,7 @@ use crate::{
     car::{Car, Model},
     collide::{Kind, Obb},
     core::{self, Between, Built, Fleet},
-    doors::Entering,
+    doors::{Entering, Leaving},
     game::Game,
     look::*,
     sim::Knocked,
@@ -24,22 +24,26 @@ use oc_bodywork::{
     tip::Tip,
     wants::*,
 };
+use oc_combat::{trace::Leaf, wants as combat};
 use oc_contract::*;
 use oc_economy::plugin::{Garaged, Mine};
 use oc_hideouts::wants as hideouts;
-use oc_police::wants::Overturned;
+use oc_police::wants::{self as police, Overturned};
 use oc_rescue::wants::Overturned as RescueOverturned;
 use oc_vehicles::{damage::Damage, facts};
 use std::{borrow::Cow, sync::Arc};
 
+mod piece;
+mod scraps;
 #[cfg(test)]
 mod tests;
 mod underside;
+pub(crate) use scraps::Off;
 
 /// Wear of a side from which this may matter to a door.
 const WORN: f32 = 0.4;
 /// A door stands open so long after somebody got out.
-const AJAR: f32 = 0.7;
+const AJAR: f32 = 0.9;
 /// Open cars are drawn as such up to here.
 const NEAR: f32 = 70.0;
 /// Torn off parts: how many lie about, for how long, and up to where.
@@ -57,10 +61,21 @@ impl Plugin for BodyworkJoin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Laid>().insert_resource(kept_clear());
         app.configure_sets(Update, AtCar.after(Between::Begin).before(hideouts::Hands).run_if(core::playing));
-        app.add_systems(Update, (shapes.run_if(resource_added::<Fleet>), mirror, boxes).in_set(Between::Begin));
-        app.add_systems(Update, (doors, answer, haul).in_set(Between::Answer));
+        app.add_systems(Update, (shapes.run_if(resource_added::<Fleet>), mirror, boxes, leaves, shields).in_set(Between::Begin));
+        app.add_systems(Update, (doors, held, answer, haul).in_set(Between::Answer));
         app.add_systems(Update, (lift.before(core::move_all), lay.after(core::carry_seated)).in_set(Between::Drive));
-        let draw = ((draw, swing, fly).chain(), underside::show).after(stage::show_cars).in_set(Phase::Show);
+        app.add_message::<oc_vehicles::wants::ChangeSolids>().add_message::<police::HoldDoor>();
+        app.add_systems(
+            Update,
+            (
+                scraps::catch.in_set(Phase::Contact),
+                (scraps::scatter, scraps::keep).chain().after(Phase::React).before(Phase::Show).run_if(core::playing),
+                scraps::fly.in_set(Phase::Think),
+            )
+                .run_if(resource_exists::<Town>)
+                .run_if(resource_exists::<Fleet>),
+        );
+        let draw = ((draw, swing).chain(), underside::show).after(stage::show_cars).in_set(Phase::Show);
         app.add_systems(Update, draw.run_if(resource_exists::<Stage>).run_if(resource_exists::<Town>));
     }
 }
@@ -100,7 +115,7 @@ fn mirror(
     mut ids: ResMut<oc_bodywork::wants::Fleet>,
     mine: Query<(Entity, &Mine), Changed<Mine>>,
     mut sold: RemovedComponents<Mine>,
-    damaged: Query<(Entity, &Damage, Option<&Bruises>), Changed<Damage>>,
+    damaged: Query<(Entity, &Damage, Option<&Bruises>, Option<&Hinges>), Changed<Damage>>,
     cars: Query<CarNews, Changed<Car>>,
 ) {
     for car in sold.read() {
@@ -116,12 +131,14 @@ fn mirror(
     {
         ids.0 = garaged.fleet.cars.iter().map(|c| c.id).collect();
     }
-    for (car, damage, known) in &damaged {
-        let hard = damage.sides.iter().any(|s| *s >= WORN);
-        if hard && known.is_none_or(|k| k.0 != damage.sides) {
-            commands.entity(car).try_insert(Bruises(damage.sides));
+    for (car, damage, known, locks) in &damaged {
+        let b = damage.breaks;
+        let hinges = Hinges { loose: b.loose, torn: b.torn };
+        let hard = b != Default::default() || damage.sides.iter().any(|s| *s >= WORN);
+        if hard && (known.is_none_or(|k| k.0 != damage.sides) || locks != Some(&hinges)) {
+            commands.entity(car).try_insert((Bruises(damage.sides), hinges));
         } else if !hard && known.is_some() {
-            commands.entity(car).try_remove::<Bruises>();
+            commands.entity(car).try_remove::<(Bruises, Hinges)>();
         }
     }
     let Some(fleet) = fleet else { return };
@@ -167,7 +184,7 @@ fn doors(
     shapes: Res<Shapes>,
     entering: Query<&Entering>,
     mut out: MessageReader<GotOut>,
-    bodies: Query<&Body>,
+    bodies: Query<(&Body, Option<&Leaving>)>,
     vehicles: Query<&Vehicle>,
     mut open: MessageWriter<OpenPanel>,
 ) {
@@ -180,8 +197,8 @@ fn doors(
         }
     }
     for g in out.read() {
-        let (Ok(who), Ok(car), Some(shape)) = (bodies.get(g.who), bodies.get(g.car), plan(g.car)) else { continue };
-        let at = Quat::from_rotation_y(-car.yaw) * (who.at - car.at) + Vec3::Z * shape.middle;
+        let (Ok((who, leaving)), Ok((car, _)), Some(shape)) = (bodies.get(g.who), bodies.get(g.car), plan(g.car)) else { continue };
+        let at = Quat::from_rotation_y(-car.yaw) * (leaving.map_or(who.at, Leaving::feet) - car.at) + Vec3::Z * shape.middle;
         let near = |(slot, p): (usize, &Option<Panel>)| {
             let far = (p.as_ref()?.middle.z - at.z).abs();
             (slot < 4 && (slot % 2 == 0) == (at.x > 0.0) && far < 1.5).then_some((far, slot))
@@ -190,6 +207,69 @@ fn doors(
             open.write(OpenPanel { car: g.car, slot, seconds: AJAR });
         }
     }
+}
+
+/// A hinged side door seen from above at `share` of wide open, in the car's own frame: x to its left, y ahead.
+fn leaf(shape: &Shape, slot: usize, share: f32) -> Option<[Vec2; 2]> {
+    let panel = shape.plan.panels[slot].as_ref()?;
+    let hinge = panel.pivot - Vec3::Z * shape.middle;
+    let edge = hinge + panel.turn(share) * Vec3::Z * (2.0 * (panel.middle.z - panel.pivot.z));
+    Some([hinge, edge].map(|p| Vec2::new(p.x, p.z)))
+}
+
+/// What a bullet meets of the doors that stand open.
+fn leaves(
+    mut commands: Commands,
+    shapes: Res<Shapes>,
+    cars: Query<(Entity, &Vehicle, &Panels, Option<&combat::OpenDoors>)>,
+    mut shut: RemovedComponents<Panels>,
+) {
+    for car in shut.read() {
+        if let Ok(mut car) = commands.get_entity(car) {
+            car.try_remove::<combat::OpenDoors>();
+        }
+    }
+    for (car, vehicle, panels, had) in &cars {
+        let open = |slot: usize| {
+            let swing = &panels.all[slot];
+            if swing.hold == Hold::Torn || swing.angle < 0.3 {
+                return None;
+            }
+            let [hinge, edge] = leaf(shapes.0.get(&vehicle.model)?, slot, swing.angle)?;
+            let f = facts::find(&vehicle.model)?;
+            Some(Leaf { hinge, edge, low: f.belly, high: f.belt })
+        };
+        let now = [0, 1, 2, 3].map(open);
+        if now.iter().all(Option::is_none) {
+            if had.is_some() {
+                commands.entity(car).try_remove::<combat::OpenDoors>();
+            }
+        } else if had.is_none_or(|h| h.0 != now) {
+            commands.entity(car).try_insert(combat::OpenDoors(now));
+        }
+    }
+}
+
+type Patrol = (Entity, &'static Vehicle, Option<&'static Panels>, Option<&'static police::Shields>);
+/// The doors that the police may go down behind: the front ones they still have.
+fn shields(mut commands: Commands, shapes: Res<Shapes>, cars: Query<Patrol, Or<(Changed<Panels>, Without<police::Shields>)>>) {
+    for (car, vehicle, panels, had) in cars.iter().filter(|c| c.1.keeper == Keeper::Police) {
+        let Some(shape) = shapes.0.get(&vehicle.model) else { continue };
+        let now = police::Shields([0, 1].map(|slot| {
+            let there = panels.is_none_or(|p| p.all[slot].hold != Hold::Torn);
+            // They count to the right.
+            let [hinge, edge] = leaf(shape, slot, 1.0).filter(|_| there)?.map(|p| Vec2::new(-p.x, p.y));
+            Some(police::Shield { hinge, edge })
+        }));
+        if had != Some(&now) {
+            commands.entity(car).try_insert(now);
+        }
+    }
+}
+
+/// An officer keeps a hand on the door.
+fn held(mut asked: MessageReader<police::HoldDoor>, mut open: MessageWriter<OpenPanel>) {
+    open.write_batch(asked.read().map(|m| OpenPanel { car: m.car, slot: m.side, seconds: 0.5 }));
 }
 
 /// Cars that are pushed upright, set upright, or burn.
@@ -253,6 +333,8 @@ fn lift(town: Option<ResMut<Town>>, game: Option<ResMut<Game>>, mut laid: ResMut
 struct Shown {
     open: [bool; SLOTS],
     torn: [bool; SLOTS],
+    trim: u8,
+    panes: u8,
     /// The looks it was cut in.
     outfit: Outfit,
     /// How sooty its linings are, in quarters.
@@ -269,16 +351,6 @@ struct Flap {
     pivot: Vec3,
     /// It has its own colours and not the car's.
     own: bool,
-}
-/// A panel on its way to the ground, or there.
-#[derive(Component)]
-struct Off {
-    middle: Vec3,
-    inward: Vec3,
-    velocity: Vec3,
-    spin: Vec3,
-    since: f64,
-    lies: bool,
 }
 
 /// A body with its openings, and its panels.
@@ -333,10 +405,9 @@ fn draw(
     mut known: Local<HashMap<(usize, [bool; SLOTS]), Sliced>>,
     mut carton: Local<Option<Drawn>>,
     mut cars: Query<OpenCar, Or<(With<Panels>, With<Shown>)>>,
-    loose: Query<(Entity, &Off)>,
+    loose: Query<(Entity, &Off), Without<Mesh3d>>,
     bodies: Query<(&Transform, &MeshTag)>,
 ) {
-    let mut lying = loose.iter().count();
     let mut cuts = 1;
     for (car, body, built, vehicle, panels, damage, mut parts, shown, (seen, coated)) in &mut cars {
         let Some(mut shown) = shown else {
@@ -345,14 +416,16 @@ fn draw(
         };
         let near = body.at.distance_squared(view.eye) < NEAR * NEAR;
         let open = panels.filter(|_| near).map_or([false; SLOTS], Panels::shows);
+        let (trim, panes) = damage.filter(|_| near && panels.is_some()).map_or((0, 0), |d| (d.breaks.trim, d.breaks.panes));
         let torn = panels.map_or([false; SLOTS], |p| p.all.map(|s| s.hold == Hold::Torn));
         let worn = damage.map_or(0, |d| d.version);
         let load = if open[BOOT] { boxes.stowed.iter().filter(|b| b.0 == car).count().min(2) } else { 0 };
-        if open == [false; SLOTS] {
+        if open == [false; SLOTS] && trim == 0 && panes == 0 {
             shown.torn = torn;
-            if shown.open != open {
+            if shown.open != open || shown.trim != 0 || shown.panes != 0 {
                 shown.flaps.drain(..).for_each(|f| commands.entity(f).try_despawn());
                 (shown.open, shown.boxes) = (open, 0);
+                (shown.trim, shown.panes) = (0, 0);
                 // Whole again: a tuned one as it was, the dents of any other come back within a few frames.
                 let whole = coated.and_then(|c| c.shut(&mut commands));
                 commands.entity(parts.body).try_insert(whole.unwrap_or_else(|| pieces.bodies[built.model].clone()));
@@ -366,33 +439,49 @@ fn draw(
         }
         let outfit = Outfit::of(vehicle, damage, seen);
         let soot = damage.map_or(0.0, |d| (d.soot() * 4.0).round()) as u8;
-        let same = shown.open == open && shown.torn == torn && shown.boxes == load;
+        let same = shown.open == open && shown.torn == torn && shown.boxes == load && shown.trim == trim && shown.panes == panes;
         if cuts == 0 || same && ((&shown.outfit, shown.soot) == (&outfit, soot) || clock.seconds < shown.cut_at + RECUT) {
             continue;
         }
         let Some(shape) = shapes.0.get(&vehicle.model) else { continue };
         let model = &fleet.models[built.model];
         cuts -= 1;
-        let skin = tuned::dented(model, damage);
+        // Peel off the trim in its original planes, before the blow pushes it inside the body.
+        let peeled = (trim != 0).then(|| oc_bodywork::cut::trim(&model.vertices, &shape.plan, trim));
+        let skin = match (&peeled, damage) {
+            (Some(c), Some(d)) => Cow::Owned(oc_vehicles::dent::dent(c.body.as_flattened(), &d.dents, model.size.into())),
+            _ => tuned::dented(model, damage),
+        };
         let mut sliced = |c: &Cut| -> Sliced {
             let mut sheet = |skinned: [&[Triangle]; 2], lined: &[Lined]| {
                 dress(&stage, &mut meshes, sheet(&outfit, soot, skinned, lined, model, built.model))
             };
             let whole = sheet([&c.body, &[]], &c.lining);
-            (whole, c.panels.each_ref().map(|p| p.as_ref().map(|p| sheet([&p.outside, &p.window], &p.inside))))
+            (
+                whole,
+                c.panels
+                    .each_ref()
+                    .map(|p| p.as_ref().filter(|p| !p.outside.is_empty()).map(|p| sheet([&p.outside, &p.window], &p.inside))),
+            )
         };
         if known.len() >= KNOWN {
             known.clear();
         }
         // What is bolted on, and the panel that carries it.
         let mut fitted: Vec<(usize, Drawn)> = Vec::new();
-        let (whole, flaps) = if soot == 0 && outfit.plain() && matches!(skin, Cow::Borrowed(_)) {
+        let (whole, flaps) = if panes == 0 && soot == 0 && outfit.plain() && matches!(skin, Cow::Borrowed(_)) {
             known.entry((built.model, open)).or_insert_with(|| sliced(&cut(&skin, &shape.plan, open))).clone()
         } else {
-            let c = cut(&skin, &shape.plan, open);
+            let mut c = cut(&skin, &shape.plan, open);
+            if let Some(t) = &peeled {
+                c.lining.extend_from_slice(&t.lining);
+            }
+            oc_bodywork::cut::mark_panes(&mut c, &shape.plan, panes);
             let done = sliced(&c);
-            for f in outfit.fittings(&skin, model) {
-                fitted.push((carrier(&c, f.foot), dress(&stage, &mut meshes, outfit.sheet(&f.faces))));
+            for f in outfit.fittings(if peeled.is_some() { &model.vertices } else { &skin }, model) {
+                let on_trim = peeled.as_ref().map(|t| carrier(t, f.foot)).filter(|&i| i < SLOTS);
+                let slot = on_trim.map_or_else(|| carrier(&c, f.foot), |i| SLOTS + 1 + i);
+                fitted.push((slot, dress(&stage, &mut meshes, outfit.sheet(&f.faces))));
             }
             done
         };
@@ -406,36 +495,36 @@ fn draw(
         let Ok((at, tag)) = bodies.get(parts.body) else { continue };
         let plain = MeshTag::new(TAG_TINT | 0xff_ffff);
         for (slot, drawn) in &fitted {
-            if !torn.get(*slot).is_some_and(|t| *t) {
+            if *slot <= SLOTS && !torn.get(*slot).is_some_and(|t| *t) {
                 let pivot = shape.plan.panels.get(*slot).and_then(|p| p.as_ref()).map_or(Vec3::ZERO, |p| p.pivot);
                 let flap = Flap { slot: *slot, pivot, own: true };
                 shown.flaps.push(commands.spawn((drawn.clone(), plain.clone(), *at, Visibility::Inherited, flap, ChildOf(car))).id());
             }
         }
+        let attach = |commands: &mut Commands, slot: usize, fitting: usize, drawn: Drawn| {
+            if let Some((e, _)) = loose.iter().find(|(_, off)| off.car == car && off.slot == slot) {
+                commands.entity(e).try_insert((drawn, tag.clone()));
+                for (_, extra) in fitted.iter().filter(|f| f.0 == fitting) {
+                    commands.spawn((extra.clone(), plain.clone(), Transform::IDENTITY, Visibility::Inherited, ChildOf(e)));
+                }
+            }
+        };
         for (slot, (panel, drawn)) in shape.plan.panels.iter().zip(flaps).enumerate() {
             let (Some(panel), Some(drawn)) = (panel, drawn) else { continue };
             if !torn[slot] {
                 let flap = Flap { slot, pivot: panel.pivot, own: false };
                 shown.flaps.push(commands.spawn((drawn, tag.clone(), *at, Visibility::Inherited, flap, ChildOf(car))).id());
-            } else if !shown.torn[slot] && lying < LOOSE {
-                lying += 1;
-                let turn = Quat::from_rotation_y(body.yaw);
-                let place = Transform::from_translation(body.at).with_rotation(turn) * *at;
-                let middle = place.transform_point(panel.middle);
-                let away = place.rotation * -panel.inward;
-                let off = Off {
-                    middle: panel.middle,
-                    inward: panel.inward,
-                    velocity: body.velocity * 0.6 + away * 2.5 + Vec3::Y * 2.5,
-                    spin: Vec3::new(2.0, 5.0 - slot as f32, 3.0),
-                    since: clock.seconds,
-                    lies: false,
-                };
-                let at = Transform::from_translation(middle - place.rotation * panel.middle).with_rotation(place.rotation);
-                let off = commands.spawn((drawn, tag.clone(), at, Visibility::Visible, off, Moves)).id();
-                // Its spoiler or plate goes with it.
-                for (_, drawn) in fitted.iter().filter(|f| f.0 == slot) {
-                    commands.spawn((drawn.clone(), plain.clone(), Transform::IDENTITY, Visibility::Inherited, ChildOf(off)));
+            } else {
+                attach(&mut commands, slot, slot, drawn);
+            }
+        }
+        if let Some(trim) = peeled {
+            for (i, part) in trim.panels.iter().enumerate() {
+                if let Some(p) = part.as_ref().filter(|p| !p.outside.is_empty())
+                    && loose.iter().any(|(_, off)| off.car == car && off.slot == SLOTS + i)
+                {
+                    let mesh = sheet(&outfit, soot, [&p.outside, &p.window], &p.inside, model, built.model);
+                    attach(&mut commands, SLOTS + i, SLOTS + 1 + i, dress(&stage, &mut meshes, mesh));
                 }
             }
         }
@@ -457,6 +546,7 @@ fn draw(
         }
         (shown.open, shown.torn, shown.outfit, shown.boxes, shown.cut_at) = (open, torn, outfit, load, clock.seconds);
         shown.soot = soot;
+        (shown.trim, shown.panes) = (trim, panes);
     }
 }
 
@@ -482,40 +572,5 @@ fn swing(
                 tag.set_if_neq(paint.clone());
             }
         }
-    }
-}
-
-/// Torn off panels fall, lie, and go when nobody is near.
-fn fly(
-    mut commands: Commands,
-    (clock, view, town): (Res<Clock>, Res<View>, Res<Town>),
-    mut loose: Query<(Entity, &mut Off, &mut Transform)>,
-) {
-    for (e, mut off, mut at) in &mut loose {
-        let middle = at.transform_point(off.middle);
-        if clock.seconds > off.since + LIES || middle.distance_squared(view.eye) > LOST * LOST {
-            commands.entity(e).try_despawn();
-            continue;
-        }
-        if off.lies || clock.dt <= 0.0 {
-            continue;
-        }
-        off.velocity.y -= 9.81 * clock.dt;
-        let mut to = middle + off.velocity * clock.dt;
-        let ground = town.solids.ground(Vec2::new(to.x, to.z), middle.y + 0.3, 0.0) + 0.05;
-        let mut turn = Quat::from_scaled_axis(off.spin * clock.dt) * at.rotation;
-        if to.y < ground {
-            to.y = ground;
-            if off.velocity.y < -2.5 {
-                // It bounces once or twice, and slides.
-                off.velocity = Vec3::new(off.velocity.x * 0.5, -off.velocity.y * 0.3, off.velocity.z * 0.5);
-                off.spin *= 0.5;
-            } else {
-                // The outside is up.
-                turn = Quat::from_rotation_arc((turn * off.inward).normalize(), Vec3::NEG_Y) * turn;
-                off.lies = true;
-            }
-        }
-        *at = Transform::from_translation(to - turn * off.middle).with_rotation(turn);
     }
 }

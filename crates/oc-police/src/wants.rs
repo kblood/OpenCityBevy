@@ -355,6 +355,27 @@ pub struct Torch;
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub struct Kneels;
 
+/// On an officer who is at their place behind the open door of a car, up or down.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct AtDoor;
+
+/// A front door that stands wide open, seen from above in the car's own frame: x to its right, y ahead, from its middle.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shield {
+    pub hinge: Vec2,
+    pub edge: Vec2,
+}
+/// On a police car: its front doors, left and right, for the crew to go down behind. **Core writes it**, and leaves out one that
+/// was torn off.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Shields(pub [Option<Shield>; 2]);
+/// An officer keeps this front door open, 0 left and 1 right, for a moment more. Sent in each frame. **Core answers.**
+#[derive(Message, Clone, Copy, Debug)]
+pub struct HoldDoor {
+    pub car: Entity,
+    pub side: usize,
+}
+
 /// The police dog, next to its `Body` (at its feet). **Core draws it.**
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
 pub struct Dog {
@@ -389,6 +410,32 @@ pub struct HandsOff(pub bool);
 /// same. Never in the game itself: **the play scripts** set it where a hunt has to begin with a search, whoever comes past.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Unseen(pub bool);
+
+/// What the police know of the player's looks, for the box beside the stars. Empty while nobody is after them. Written here; **core**
+/// hands it to the HUD.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct Described {
+    pub signs: Vec<Sign>,
+    /// An officer who sees the player would take them for the one they look for.
+    pub known: bool,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub struct Sign {
+    pub of: SignOf,
+    pub colour: &'static str,
+    /// It is still so.
+    pub fits: bool,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SignOf {
+    Top,
+    Legs,
+    /// The hat, or else the hair.
+    Head,
+    Mask,
+    /// The model of a car, boat or craft.
+    Car(String),
+}
 
 /// The tactical team's smoke is out or on its way. Written here; **core** hands it to combat, whose police keep their gas meanwhile.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]

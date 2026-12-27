@@ -68,7 +68,7 @@ fn tapping_through_a_talk_beside_an_officer_gives_nothing_up_until_a_second_late
     for pays in [false, true] {
         let mut g = before_an_officer();
         if pays {
-            g.app.insert_resource(Wallet { cash: 1000 });
+            g.app.insert_resource(Wallet { cash: 1000, ..default() });
         }
         g.run(1.0);
         assert!(g.hint().starts_with("E  GIVE UP") && g.hint().contains("OFFER") == pays, "{}", g.hint());

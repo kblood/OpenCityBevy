@@ -4,6 +4,7 @@
 use crate::{
     likeness::{Clothes, FITS},
     wanted::CarLook,
+    wants::{Sign, SignOf},
 };
 use glam::Vec2;
 
@@ -61,6 +62,26 @@ impl Word {
     }
 }
 
+/// What the police go by, car first, and whether each of it is still so. Behind the wheel nobody sees the clothes, and on foot the
+/// car they look for may still be the right one: neither counts against the other.
+pub fn signs((car, clothes): (Option<&CarLook>, Option<&Clothes>), now: &Look) -> Vec<Sign> {
+    let sign = |of, rgb, fits| Sign { of, colour: colour(rgb), fits };
+    let car = car.map(|c| sign(SignOf::Car(c.model.clone()), c.paint, now.car.as_ref().is_none_or(|n| n == c)));
+    let mut out: Vec<Sign> = car.into_iter().collect();
+    if let Some(told) = clothes {
+        let worn = now.clothes.filter(|_| now.car.is_none());
+        let [top, legs, head] = worn.map_or([true; 3], |w| w.parts_like(told));
+        out.push(sign(SignOf::Top, told.top.0, top));
+        out.push(sign(SignOf::Legs, told.legs.0, legs));
+        if told.masked {
+            out.push(Sign { of: SignOf::Mask, colour: "", fits: worn.is_none_or(|w| w.masked) });
+        } else {
+            out.push(sign(SignOf::Head, told.head.0, head));
+        }
+    }
+    out
+}
+
 /// The word for a colour, as somebody on the radio would say it. `rgb` is 0xrrggbb.
 pub fn colour(rgb: u32) -> &'static str {
     let [_, r, g, b] = rgb.to_be_bytes().map(f32::from);
@@ -116,6 +137,22 @@ mod tests {
         assert!(word.fits(&blue, 201.0), "seen in the new clothes");
         word.forget();
         assert!(word.fits(&red, 500.0));
+    }
+
+    #[test]
+    fn what_no_longer_fits_is_told_from_what_still_does() {
+        let old = Clothes { top: (0xd98a2b, 0), legs: (0x3c5a99, 0), head: (0x1c1c20, 0), masked: false };
+        let car = CarLook { model: "mote_hatch".into(), paint: 0xb8453a };
+        let say = |now: &Look| -> Vec<(&str, bool)> { signs((Some(&car), Some(&old)), now).iter().map(|s| (s.colour, s.fits)).collect() };
+        let new = Clothes { top: (0x1c1c20, 1), ..old };
+        let walks = Look { clothes: Some(new), car: None };
+        assert_eq!(say(&walks), [("red", true), ("orange", false), ("blue", true), ("black", true)]);
+        let drives = Look { clothes: Some(new), car: Some(CarLook { paint: 0x3c5a99, ..car.clone() }) };
+        assert_eq!(say(&drives), [("red", false), ("orange", true), ("blue", true), ("black", true)]);
+        let hidden = Clothes { masked: true, ..old };
+        let bare = Look { clothes: Some(old), car: None };
+        assert!(signs((None, Some(&hidden)), &bare).iter().any(|s| s.of == SignOf::Mask && !s.fits));
+        assert!(signs((None, None), &bare).is_empty());
     }
 
     #[test]

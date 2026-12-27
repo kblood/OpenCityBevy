@@ -137,6 +137,14 @@ pub struct Suspicion {
     pub radius: f32,
 }
 
+/// What the police look for, in words, each with whether it still fits the player, for the box under the stars; and whether an officer
+/// who sees the player would know them. Empty while nobody is after them. **Core** passes it on from the police.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct Sought {
+    pub signs: Vec<(String, bool)>,
+    pub known: bool,
+}
+
 /// Named bars over the prompt: a witness's call to the police, struggling out of cuffs, picking a lock. Every system has its own
 /// key and removes it when done; the first is shown. Written by **police, people and missions**.
 #[derive(Resource, Clone, Debug, Default)]
@@ -270,6 +278,8 @@ pub struct GameCard {
     pub hint: String,
     /// The cross in the middle, as when aiming.
     pub cross: bool,
+    /// No game, only something to read in passing: the prompt stays, and the box is as tall as its text where there is room.
+    pub beside: bool,
     /// A picture of the game's own, such as an arcade cabinet's. It fills the screen, with `title` over it and `text` below.
     pub picture: Option<Drawing>,
 }

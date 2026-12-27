@@ -193,6 +193,20 @@ fn two<T>(all: &mut [T], i: usize, j: usize) -> (&mut T, &mut T) {
 }
 
 impl Sim {
+    /// Short-range contacts with car parts. The grid belongs to the last driving tick.
+    pub(crate) fn cars_near(&self, at: Vec2, reach: f32, mut visit: impl FnMut(&Auto)) {
+        if self.car_grid.cells.is_empty() {
+            return;
+        }
+        self.car_grid.around(at, reach, |i| {
+            if let Some(car) = self.autos.get(i)
+                && flat(car.car.position).distance_squared(at) <= reach * reach
+            {
+                visit(car);
+            }
+        });
+    }
+
     pub fn clear(&mut self) {
         self.autos.clear();
         self.feet.clear();

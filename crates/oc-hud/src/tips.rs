@@ -28,6 +28,17 @@ pub const TIPS: [Tip<'static>; 14] = [
     Tip { id: "saving", title: "Saving", text: "The game saves itself. {pause}: save it yourself." },
     Tip { id: "phone", title: "Phone", text: "{phone} takes out the phone: messages, jobs and a cab." },
 ];
+/// The keys of a car, for whoever sits down behind the wheel: a line each, the ones used most first, as a small picture cuts the rest.
+pub const CAR_KEYS: Tip<'static> = Tip {
+    id: "car-keys",
+    title: "In the car",
+    text: "{signal-left}, {signal-right}: indicate\n{hazards}: hazard lights\n{lights}: headlights\n{radio}, {last-radio}: radio\n\
+           {horn}: horn\n{handbrake}: handbrake\n{camera}: camera\n{car-look-behind}: look behind\n{enter}: get out\n\
+           {car-keys}: this list again",
+};
+/// So many times it comes by itself, and for so long.
+const CARDS: u8 = 3;
+const CARD: f32 = 10.0;
 pub const HINT: &str = "{hide-tip}: hide";
 
 const FIRST: f32 = 3.0;
@@ -99,10 +110,25 @@ pub struct Tips {
     wait: f32,
     walked: f32,
     drove: f32,
+    /// The keys of the car: how often they came by themselves, whether the player sits at the wheel, and for how long they are shown.
+    cards: u8,
+    at_wheel: bool,
+    card: f32,
 }
 impl Default for Tips {
     fn default() -> Tips {
-        Tips { seen: BTreeSet::new(), waits: VecDeque::new(), told: VecDeque::new(), now: None, wait: FIRST, walked: 0.0, drove: 0.0 }
+        Tips {
+            seen: BTreeSet::new(),
+            waits: VecDeque::new(),
+            told: VecDeque::new(),
+            now: None,
+            wait: FIRST,
+            walked: 0.0,
+            drove: 0.0,
+            cards: 0,
+            at_wheel: false,
+            card: 0.0,
+        }
     }
 }
 
@@ -125,6 +151,26 @@ fn over(id: &str, m: &Moment, since: f32) -> bool {
 }
 
 impl Tips {
+    /// Whether the keys of the car are shown now. They come by themselves the first times somebody sits down at the wheel, if `offers`.
+    pub fn card(&mut self, dt: f32, at_wheel: bool, offers: bool, quiet: bool) -> bool {
+        if at_wheel && !self.at_wheel && offers && self.cards < CARDS {
+            (self.cards, self.card) = (self.cards + 1, CARD);
+        }
+        self.at_wheel = at_wheel;
+        if !at_wheel {
+            self.card = 0.0;
+        }
+        if quiet || self.card <= 0.0 {
+            return false;
+        }
+        self.card -= dt;
+        true
+    }
+    /// The player asks for them, or has seen enough.
+    pub fn keys(&mut self) {
+        self.card = if self.card > 0.0 { 0.0 } else { CARD };
+    }
+
     pub fn step(&mut self, dt: f32, m: &Moment) -> Option<Tip<'_>> {
         if m.driving {
             self.done("cars");
@@ -220,7 +266,7 @@ impl Tips {
     }
 
     pub fn hide(&mut self) {
-        (self.now, self.wait) = (None, GAP);
+        (self.now, self.wait, self.card) = (None, GAP, 0.0);
     }
 
     /// All that were shown or are known by doing, to be read again.
@@ -235,12 +281,16 @@ impl Tips {
 
     /// The HUD's own by name, those of others whole.
     pub fn to_json(&self) -> Value {
-        self.seen.iter().map(|id| json!(id)).chain(self.told.iter().map(|s| json!([s.id, s.title, s.text]))).collect()
+        let told = self.told.iter().map(|s| json!([s.id, s.title, s.text]));
+        let cards = (self.cards > 0).then(|| json!(self.cards));
+        self.seen.iter().map(|id| json!(id)).chain(told).chain(cards).collect()
     }
     pub fn from_json(value: &Value) -> Tips {
         let mut tips = Tips::default();
         for v in value.as_array().into_iter().flatten() {
-            if let Some(t) = TIPS.iter().find(|t| v == t.id) {
+            if let Some(n) = v.as_u64() {
+                tips.cards = n.min(CARDS as u64) as u8;
+            } else if let Some(t) = TIPS.iter().find(|t| v == t.id) {
                 tips.seen.insert(t.id);
             } else if let [Some(id), Some(title), Some(text)] = [0, 1, 2].map(|i| v[i].as_str()) {
                 tips.send(id, title, text, false);

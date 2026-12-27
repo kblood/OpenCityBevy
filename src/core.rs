@@ -5,7 +5,7 @@ use crate::{
     blinkers, cab,
     car::{self, Car, Model, Worn, forward, left},
     collide::{World as Solids, rects},
-    doors::{self, Entering},
+    doors::{self, Entering, Leaving},
     game::{Game, Head, OWN_IN_CAR, SeatEye},
     join::{tuned, water::Land},
     passenger,
@@ -262,7 +262,7 @@ fn answer_teleport(
             if let Some(seated) = seated {
                 told.write(GotOut { who: t.who, car: seated.car });
             }
-            commands.entity(t.who).try_remove::<(Seated, Entering)>();
+            commands.entity(t.who).try_remove::<(Seated, Entering, Leaving)>();
             let at = stand_at(land, t.at);
             *walker = Walker::new(at, t.yaw);
             *knocked = Knocked::default();
@@ -615,6 +615,7 @@ type PersonRow = (
     Has<Player>,
     Has<Dead>,
     Option<&'static Entering>,
+    Option<&'static Leaving>,
 );
 
 /// Everybody moves. What other systems wrote into [`Body`] since the last frame counts.
@@ -704,9 +705,10 @@ pub(crate) fn move_all(
             moved: false,
         });
     }
-    for (entity, mut body, motion, walk, act, mut walker, knocked, player, dead, entering) in &mut people {
-        let frozen = entering.is_some_and(|e| !e.walks());
-        if frozen && body.velocity != Vec3::ZERO {
+    for (entity, mut body, motion, walk, act, mut walker, knocked, player, dead, entering, leaving) in &mut people {
+        let frozen = leaving.is_some() || entering.is_some_and(|e| !e.walks());
+        let strides = leaving.is_some_and(Leaving::strides) || entering.is_some_and(Entering::strides);
+        if frozen && !strides && body.velocity != Vec3::ZERO {
             body.velocity = Vec3::ZERO;
         }
         if !same(walker.position, body.at) || *motion == Motion::Guided {
@@ -765,7 +767,8 @@ pub(crate) fn move_all(
         }
     }
     for f in &sim.feet {
-        let Ok((_, mut body, mut motion, _, mut act, mut walker, mut knocked, _, dead, entering)) = people.get_mut(f.entity) else {
+        let Ok((_, mut body, mut motion, _, mut act, mut walker, mut knocked, _, dead, entering, leaving)) = people.get_mut(f.entity)
+        else {
             continue;
         };
         if f.moved {
@@ -774,7 +777,7 @@ pub(crate) fn move_all(
             body.velocity = Vec3::new(v.x, f.walker.fall, v.y);
             *walker = f.walker.clone();
         }
-        if entering.is_none_or(Entering::walks) {
+        if leaving.is_none() && entering.is_none_or(Entering::walks) {
             motion.set_if_neq(f.motion);
         }
         *knocked = f.knocked;
@@ -1090,6 +1093,7 @@ impl Plugin for CorePlugin {
                     doors::answer_get_out,
                     doors::answer_get_in,
                     doors::step_entering,
+                    doors::step_leaving,
                     doors::hand_over,
                     keep_house,
                 )
@@ -1123,11 +1127,14 @@ mod tests {
     }
 
     /// The real systems on an empty plain with some boxes, 60 frames a second.
+    fn bus() -> Model {
+        Model::read(&Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/vehicles/city_bus.json")).unwrap()
+    }
     fn plain(boxes: Vec<Obb>) -> App {
         let read = |id: &str| Model::read(&Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("assets/cars/{id}.json"))).unwrap();
         let bike = |id| ride::read(&Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("assets/vehicles/{id}.json"))).unwrap();
         let models = vec![read(CARS[0]), read(CARS[3]), read(CARS[5]), bike(BIKES[0]), bike(BIKES[1])];
-        let models = models.into_iter().chain(BICYCLES.map(bike)).collect::<Vec<_>>();
+        let models = models.into_iter().chain(BICYCLES.map(bike)).chain([bus()]).collect::<Vec<_>>();
         plain_with(boxes, Arc::new(models))
     }
     fn plain_with(boxes: Vec<Obb>, models: Arc<Vec<Model>>) -> App {
@@ -1667,6 +1674,96 @@ mod tests {
     }
 
     #[test]
+    fn whoever_gets_in_or_out_is_seen_all_the_way() {
+        for seat in 0..4 {
+            let mut app = plain(vec![]);
+            let car = car(&mut app, "police", Vec3::new(20.0, 0.0, 0.0), 0.7, Motion::Still);
+            let who = someone(&mut app, Vec3::new(22.6, 0.0, 1.0), 3);
+            run(&mut app, 0.1);
+            let start = get::<Body>(&app, who).at;
+            let follow = |app: &mut App, sits: bool| {
+                let (mut last, mut most, mut frames, mut between) = (get::<Body>(app, who).at, 0.0_f32, 0, 0);
+                while app.world().get::<Seated>(who).is_some() != sits || frames < 5 || app.world().get::<doors::Leaving>(who).is_some() {
+                    run(app, 1.0 / 60.0);
+                    let at = get::<Body>(app, who).at;
+                    most = most.max(at.distance(last));
+                    last = at;
+                    frames += 1;
+                    between += usize::from(matches!(get::<Act>(app, who), Act::GetIn | Act::GetOut));
+                    assert!(frames < 600, "seat {seat}: never done");
+                }
+                (last, most, between)
+            };
+            send(&mut app, GetIn { who, car, seat, force: false });
+            let (hips, most, between) = follow(&mut app, true);
+            assert!(hips.distance(start) > 1.0 && between > 40, "seat {seat}: {between} frames at the door");
+            // The seat counts from the hips and a standing person from the feet: that much the figure makes good.
+            assert!(most < 0.75, "seat {seat}: {most} m in one frame on the way in");
+            send(&mut app, GetOut { who, dive: false });
+            let (feet, most, between) = follow(&mut app, false);
+            assert!(feet.y.abs() < 0.05 && between > 45, "seat {seat}: {feet}, {between} frames on the way out");
+            assert!(most < 0.75, "seat {seat}: {most} m in one frame on the way out");
+            run(&mut app, 0.2);
+            assert_eq!(get::<Act>(&app, who), Act::Move);
+            assert!(get::<Body>(&app, who).at.distance(feet) < 0.1, "nor afterwards");
+        }
+    }
+
+    #[test]
+    fn passengers_walk_through_the_bus_to_their_seats_and_out_by_its_door() {
+        for seat in 1..4 {
+            let mut app = plain(vec![]);
+            let bus = app.world_mut().spawn_empty().id();
+            let (at, yaw) = (Vec3::new(20.0, 0.0, 0.0), 0.7);
+            let (owner, model, motion) = ("transit", "city_bus".into(), Motion::Guided);
+            send(&mut app, MakeCar { entity: bus, owner, model, paint: 0xffffff, keeper: Keeper::Civilian, at, yaw, motion });
+            let who = someone(&mut app, at + Quat::from_rotation_y(yaw) * Vec3::new(-2.8, 0.0, 4.2), 3);
+            run(&mut app, 0.1);
+            // Where the feet are in the bus. Nobody goes through its side or a seat, nor jumps.
+            let step = |app: &mut App, rolls: f32| {
+                let ahead = Quat::from_rotation_y(yaw) * Vec3::Z * rolls;
+                let mut body = app.world_mut().get_mut::<Body>(bus).unwrap();
+                (body.at, body.velocity) = (body.at + ahead / 60.0, ahead);
+                let before = body.at;
+                run(app, 1.0 / 60.0);
+                let p = Quat::from_rotation_y(-yaw) * (get::<Body>(app, who).at - before);
+                let aisle = p.x.abs() < 0.3 || p.z > 4.0 && p.x < 0.3;
+                let beside = (p.z - doors::seat_place(&self::bus(), seat).z).abs() < 0.2;
+                assert!(p.x < -1.2 || aisle || beside, "seat {seat}: at {p} in the bus");
+                p
+            };
+            let sits = |app: &App| app.world().get::<Seated>(who).is_some();
+            let leaves = |app: &App| app.world().get::<doors::Leaving>(who).is_some();
+            send(&mut app, GetIn { who, car: bus, seat, force: false });
+            let (mut last, mut frames, mut walks) = (step(&mut app, 0.0), 0, 0);
+            while !sits(&app) {
+                let p = step(&mut app, 0.0);
+                assert!(p.distance(last) < 0.6, "seat {seat}: from {last} to {p} on the way in");
+                walks += usize::from(get::<Act>(&app, who) == Act::Move && get::<Body>(&app, who).velocity.length() > 1.0);
+                (last, frames) = (p, frames + 1);
+                assert!(frames < 900, "seat {seat}: never sits, {p}");
+            }
+            assert!(walks > 120, "seat {seat}: only {walks} frames on foot");
+            assert_eq!(get::<Vehicle>(&app, bus).seats[seat as usize], Some(who));
+            // It drives off with somebody in the aisle: they wait at the door until it stands.
+            send(&mut app, GetOut { who, dive: false });
+            last = step(&mut app, 0.0);
+            for _ in 0..600 {
+                let p = step(&mut app, 4.0);
+                assert!(p.distance(last) < 0.6, "seat {seat}: from {last} to {p} on the way out");
+                last = p;
+            }
+            assert!(leaves(&app) && last.distance(Vec3::new(-0.95, 0.42, 4.75)) < 0.1, "seat {seat}: {last} is not the door");
+            for _ in 0..90 {
+                let p = step(&mut app, 0.0);
+                assert!(p.distance(last) < 0.6, "seat {seat}: from {last} to {p} over the sill");
+                last = p;
+            }
+            assert!(!leaves(&app) && last.x < -1.5 && last.y.abs() < 0.05, "seat {seat}: {last} is not the pavement");
+        }
+    }
+
+    #[test]
     fn a_driver_is_pulled_out_and_the_car_changes_hands() {
         let mut app = plain(vec![]);
         let me = me(&app);
@@ -1961,6 +2058,33 @@ mod tests {
         let rolls = after(&mut app, Act::Limp, 2.0);
         let again = after(&mut app, Act::Sit, 2.0);
         assert!(drives > 5.0 && rolls < drives && again > rolls + 1.0, "{drives} {rolls} {again}");
+    }
+
+    #[test]
+    fn a_driver_made_for_a_theft_comes_out_of_the_seat_and_not_out_of_the_air() {
+        let mut app = plain(vec![]);
+        let car = car(&mut app, "traffic", Vec3::new(10.0, 0.0, 10.0), 0.0, Motion::Guided);
+        let thief = someone(&mut app, Vec3::new(12.2, 0.0, 10.0), 5);
+        run(&mut app, 0.1);
+        send(&mut app, GetIn { who: thief, car, seat: 0, force: true });
+        let made = |app: &mut App| app.world_mut().query_filtered::<Entity, With<doors::Invented>>().iter(app.world()).next();
+        let driver = (0..300).find_map(|_| {
+            app.update();
+            made(&mut app).filter(|d| app.world().get::<Body>(*d).is_some())
+        });
+        let driver = driver.expect("a driver");
+        let (middle, mut at) = (get::<Body>(&app, car).at, get::<Body>(&app, driver).at);
+        assert!(at.distance(middle) < 1.1, "in the seat first, not {} m from the car's middle", at.distance(middle));
+        let mut gets_out = false;
+        for _ in 0..180 {
+            app.update();
+            let now = get::<Body>(&app, driver).at;
+            assert!(now.distance(at) < 0.4, "{} m in one frame", now.distance(at));
+            at = now;
+            gets_out |= get::<Act>(&app, driver) == Act::GetOut;
+        }
+        assert!(gets_out && at.distance(middle) > 1.2, "out: {gets_out}, {at}");
+        assert_eq!(get::<Act>(&app, driver), Act::Move);
     }
 
     /// Every way a theft can end once the driver nobody had seen is out on the street.

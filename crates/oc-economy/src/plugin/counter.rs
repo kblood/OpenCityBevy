@@ -42,7 +42,7 @@ pub(super) fn keys(
         desk.shut(&mut menu, &mut pressed);
         return;
     }
-    desk.drive(&mut menu, &mut pressed, wallet.cash, &mut out.sound);
+    desk.drive(&mut menu, &mut pressed, wallet.funds(), &mut out.sound);
 }
 
 /// Why this shop serves nobody now.
@@ -175,7 +175,7 @@ pub(super) fn trade(
         return;
     }
     let free = end.0.treats(SHOPS[i].kind);
-    if !free && !money::spend(&mut wallet.cash, item.price) {
+    if !free && !wallet.spend(item.price) {
         dialog.say(crate::dialog::NO_CASH);
         return;
     }
@@ -234,7 +234,7 @@ pub(super) fn show(
         Counter::Slots { .. } => return,
     };
     dialog.refresh(rows);
-    draw(dialog, wallet.cash, &mut menu);
+    draw(dialog, wallet.funds(), &mut menu);
 }
 
 /// The save slots. Works while the game is paused; the choice itself is carried out in the next running frame.

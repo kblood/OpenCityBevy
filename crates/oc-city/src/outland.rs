@@ -218,6 +218,12 @@ pub fn shores(p: Vec2, reach: f32) -> impl Iterator<Item = Vec2> {
 
 // ---- what is built on piles ---------------------------------------------------------------------------------------------
 
+/// The ferry's landing stages: their middles, half their size and how high one stands on them. The ferry's crate builds them, and
+/// boats and swimmers must know them too.
+pub const STAGES: [Vec2; 3] = [Vec2::new(653.2, 55.0), Vec2::new(653.2, 415.0), Vec2::new(660.4, 634.0)];
+pub const STAGE_HALF: Vec2 = Vec2::new(1.3, 3.5);
+pub const STAGE_TOP: f32 = -1.45;
+
 /// Boards one can walk on. Below them it is closed down into the mud, for swimmers and boats.
 #[derive(Clone, Copy, Debug)]
 pub struct Pier {

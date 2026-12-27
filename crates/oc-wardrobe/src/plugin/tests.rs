@@ -13,7 +13,7 @@ impl Game {
         use Phase::*;
         app.configure_sets(Update, (Input, Think, Move, Contact, React, Show).chain());
         app.init_resource::<Menu>().init_resource::<Pressed>().init_resource::<Prompt>().init_resource::<Wanted>();
-        app.init_resource::<Held>().init_resource::<SaveParts>().insert_resource(Wallet { cash: 100 });
+        app.init_resource::<Held>().init_resource::<SaveParts>().insert_resource(Wallet { cash: 100, ..default() });
         app.insert_resource(Clock { seconds: 10.0, dt: 0.05, day: 1, hour: 12.0 });
         app.add_plugins(WardrobePlugin);
         let begin = |mut p: ResMut<Prompt>, mut c: ResMut<Clock>| {
@@ -88,7 +88,7 @@ fn the_boot_of_an_own_car_opens_the_wardrobe_unless_the_police_look() {
     assert!(g.res::<Menu>().owner.is_empty());
     g.0.world_mut().resource_mut::<Wanted>().seen = false;
     g.press(&[Action::Interact]);
-    assert_eq!(g.res::<Menu>().title, "Wardrobe");
+    assert_eq!(g.res::<Menu>().title, "Wardrobe · Police know this look");
     // Whoever is carried off has no page.
     let me = g.1;
     g.0.world_mut().get_mut::<Body>(me).unwrap().at = Vec3::X * 9.0;

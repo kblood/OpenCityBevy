@@ -4,7 +4,7 @@ use super::{
     Desk,
     stage::{Hero, Stage},
 };
-use crate::mission::What;
+use crate::mission::{Pick, What};
 use crate::run::Run;
 use bevy::prelude::{Res, ResMut};
 use oc_contract::*;
@@ -36,17 +36,35 @@ pub fn skips(run: &Run, st: &mut Stage, hero: &Hero, pressed: bool) -> bool {
     open && (st.offer(RANK, "Skip") || pressed)
 }
 
-/// Shows the choice, and returns the number of the row that was taken.
-pub fn choice(run: &Run, st: &mut Stage) -> Option<usize> {
+/// What a pick that costs something leaves of the pay, in words, and whether the player can cover what is missing.
+fn price(run: &Run, pay: i64, pick: &Pick, cash: i64) -> (String, bool) {
+    if pick.pays >= 0 {
+        return (pick.note.clone(), true);
+    }
+    let net = pay + run.bonus() + pick.pays;
+    let rest = match net {
+        0.. => format!("${} comes out of your pay. ${net} is left.", -pick.pays),
+        _ if -net > cash => format!("It costs ${} more than your pay. You have ${cash}.", -net),
+        _ => format!("It costs ${} more than your pay. You pay that yourself.", -net),
+    };
+    let note = pick.note.trim();
+    (if note.is_empty() { rest } else { format!("{note} {rest}") }, -net <= cash)
+}
+
+/// Shows the choice, and returns the number of the row that was taken. `pay` is what the mission pays without it.
+pub fn choice(run: &Run, pay: i64, st: &mut Stage) -> Option<usize> {
     let What::Choice { ask, picks } = &run.now().what else {
         close(st);
         return None;
     };
     if st.menu.owner != CHOICE {
         if st.menu.owner.is_empty() && st.pressed.focus == Focus::Game {
-            let row = |text: &String| MenuRow { text: text.clone(), ..Default::default() };
-            let rows = picks.iter().map(|p| row(&p.text)).collect();
-            *st.menu = Menu { owner: CHOICE.into(), title: ask.clone(), rows, chosen: 0, note: picks[0].note.clone() };
+            let cash = st.wallet.cash;
+            let right = |p: &Pick| if p.pays < 0 { format!("-${}", -p.pays) } else { String::new() };
+            let row = |p: &Pick| MenuRow { text: p.text.clone(), right: right(p), greyed: !price(run, pay, p, cash).1 };
+            let rows = picks.iter().map(row).collect();
+            let note = price(run, pay, &picks[0], cash).0;
+            *st.menu = Menu { owner: CHOICE.into(), title: ask.clone(), rows, chosen: 0, note };
             st.pressed.focus = Focus::Menu;
             // The press that ended the talk chooses nothing.
             st.pressed.just.clear();
@@ -67,11 +85,16 @@ pub fn choice(run: &Run, st: &mut Stage) -> Option<usize> {
     if at != st.menu.chosen {
         st.play("click");
     }
-    (st.menu.chosen, st.menu.note) = (at, picks[at].note.clone());
+    let (note, covered) = price(run, pay, &picks[at], st.wallet.cash);
+    (st.menu.chosen, st.menu.note) = (at, note);
     if !st.pressed.now(Action::Accept) {
         return None;
     }
     st.pressed.just.clear();
+    if !covered {
+        st.play("denied");
+        return None;
+    }
     st.play("click");
     close(st);
     Some(at)

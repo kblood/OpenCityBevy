@@ -43,8 +43,11 @@ reach 5 empty the jacket
 shot jacket
 reach 30 mara is looking
 reach 40 over the side
+# From the helm to the deck, and over the side.
 out
-wait 1
+wait 1.6
+tap e
+wait 3
 board gannet_jetski 90
 shot overboard
 sail 870 -180 20

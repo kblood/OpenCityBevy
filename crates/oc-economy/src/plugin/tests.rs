@@ -22,6 +22,7 @@ struct Game {
 struct Heard {
     crimes: Vec<Crime>,
     calls: usize,
+    told: Option<Vec3>,
     cleared: usize,
     notices: Vec<String>,
     /// Those of them that answer the player.
@@ -88,7 +89,10 @@ fn listen(
     mut parts: ResMut<SaveParts>,
 ) {
     heard.crimes.extend(crimes.read().copied());
-    heard.calls += calls.read().count();
+    for call in calls.read() {
+        heard.calls += 1;
+        heard.told = Some(call.crime.at);
+    }
     heard.cleared += cleared.read().count();
     for n in notices.read() {
         heard.notices.push(n.text.clone());
@@ -282,6 +286,18 @@ fn a_till_is_robbed_with_a_gun_and_the_keeper_phones_later() {
     g.run(10.0);
     assert_eq!((g.res::<Heard>().calls, g.res::<Heard>().crimes.len(), g.cash()), (1, 1, cash));
     assert!(before <= 1);
+    // They tell where they saw the robber last, and not where one is by now.
+    let told = g.res::<Heard>().told.expect("where");
+    assert!(Vec2::new(told.x, told.z).distance(counter_of("gas-1")) < 27.0, "{told}");
+
+    // A game from before it is loaded: they know nothing of it, and trade again.
+    g.app.world_mut().write_message(Restored);
+    g.walk_to(counter_of("gas-1"));
+    g.run(4.0);
+    let keeper = g.app.world_mut().run_system_once(staff).unwrap().0;
+    assert_eq!(g.app.world().get::<Act>(keeper), Some(&Act::Move));
+    g.press(&[Action::Interact]);
+    assert_ne!(g.res::<Menu>().owner, "");
 }
 
 #[test]
@@ -451,9 +467,29 @@ fn a_stolen_car_sells_for_half_and_a_respray_loses_the_police() {
     g.press(&[Accept, Accept, Accept, Accept]);
     g.run(0.5);
     assert_eq!(g.cash(), 230 + 190);
-    assert!(g.app.world().get_entity(car).is_err(), "the car has gone");
+    // They got out beside it, and it still stands there while they look. Nobody buys it a second time.
     let me = g.app.world().entity(g.me);
-    assert!(me.get::<Seated>().is_none() && flat(me.get::<Body>().unwrap().at).distance(dealer::AFTER_SALE) < 0.1);
+    assert!(me.get::<Seated>().is_none() && flat(me.get::<Body>().unwrap().at).distance(dealer::SELL_BAY.at) < 4.0);
+    assert!(g.app.world().get_entity(car).is_ok(), "it vanished before their eyes");
+    g.drive(car, Vec2::new(228.0, 250.0));
+    g.drive(car, dealer::SELL_BAY.at);
+    g.press(&[Interact, Accept, Accept, Accept, Accept]);
+    g.run(0.5);
+    assert_eq!(g.cash(), 230 + 190);
+    let me = g.me;
+    g.app.world_mut().write_message(GetOut { who: me, dive: false });
+    g.run(0.2);
+    g.app.world_mut().write_message(Release { entity: car, to: OWNER });
+    // A few steps away it still stands there, until they turn their back.
+    let at = dealer::SELL_BAY.at + Vec2::new(0.0, -20.0);
+    let eye = Vec3::new(at.x, 2.0, at.y);
+    *g.res_mut::<View>() = View { eye, forward: Vec3::Z };
+    g.walk_to(at);
+    g.run(0.3);
+    assert!(g.app.world().get_entity(car).is_ok(), "it vanished before their eyes");
+    g.res_mut::<View>().forward = Vec3::NEG_Z;
+    g.run(0.3);
+    assert!(g.app.world().get_entity(car).is_err(), "nobody drove it off");
 }
 
 #[test]

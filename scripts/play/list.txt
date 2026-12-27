@@ -5,6 +5,7 @@ water.play 300
 water-seats.play 200
 play/tower.txt 200
 play/bay.txt 240
+play/on-deck.txt 240
 play/block.txt 200
 play/plane.txt 200
 play/estate.txt 420
@@ -62,10 +63,16 @@ play/parity.txt 360
 play/finds.txt 480
 play/car-body.txt 360
 play/car-body-police.txt 300
+play/astra-damage.txt 400
+play/police-doors.txt 240
+play/bonnet-and-scanner.txt 200
 play/city-taxi.txt 240
 play/workshop.txt 420
 play/new-cars.txt 420
 play/transit-bus.txt 270
+play/bus-aisle.txt 200
+play/ferry-ashore.txt 180
+play/car-sale.txt 180
 play/bus-driver-seen.txt 300
 play/transit-rides.txt 270
 play/leisure.txt 200

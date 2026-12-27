@@ -44,7 +44,7 @@ pub(super) fn serve(
         out.tell("menu-back", 0.6, 1.0);
         return;
     }
-    let list = rows(&l.book, wallet.cash);
+    let list = rows(&l.book, wallet.funds());
     let chosen = menu.chosen.min(list.len() - 1);
     let step = pressed.now(Action::Down) as usize + (list.len() - 1) * pressed.now(Action::Up) as usize;
     menu.chosen = (chosen + step) % list.len();
@@ -66,7 +66,7 @@ pub(super) fn serve(
                 out.tell("menu-denied", 0.6, 1.0);
             }
             BUY if l.book.rod => *note = "Fish from any boat that lies still.".into(),
-            BUY if wallet.cash < ROD => {
+            BUY if wallet.funds() < ROD => {
                 *note = "Not enough cash".into();
                 out.tell("menu-denied", 0.6, 1.0);
             }
@@ -80,6 +80,6 @@ pub(super) fn serve(
         }
     }
     menu.title = "Fish buyer".into();
-    menu.rows = rows(&l.book, wallet.cash);
+    menu.rows = rows(&l.book, wallet.funds());
     menu.note.clone_from(note);
 }

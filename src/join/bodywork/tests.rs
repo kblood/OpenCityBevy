@@ -201,6 +201,40 @@ fn an_open_door_has_a_window_from_inside() {
 }
 
 #[test]
+fn a_missing_door_and_bumper_survive_a_save_without_landing_twice() {
+    let (mut app, old) = tuned_car();
+    let mut d = app.world_mut().get_mut::<Damage>(old).unwrap();
+    d.rip(0);
+    d.breaks.trim = 1;
+    d.breaks.panes = 4;
+    let lost = d.breaks;
+    run(&mut app, 0.4);
+    let pieces = |app: &mut App| {
+        let w = app.world_mut();
+        let mut slots: Vec<_> = w.query_filtered::<&Off, With<Mesh3d>>().iter(w).map(|p| p.slot).collect();
+        slots.sort_unstable();
+        slots
+    };
+    assert_eq!(pieces(&mut app), [0, SLOTS]);
+    app.world_mut().write_message(Saving);
+    app.update();
+    let save = app.world().resource::<SaveParts>().0.clone();
+    let mut app = game();
+    app.world_mut().resource_mut::<SaveParts>().0 = save;
+    let new = car(&mut app);
+    app.world_mut().write_message(Restored);
+    run(&mut app, 0.4);
+    assert_eq!(app.world().get::<Damage>(new).unwrap().breaks, lost);
+    assert!(app.world().get::<CutOpen>(new).is_some() && pieces(&mut app).is_empty());
+    app.world_mut().get_mut::<Damage>(new).unwrap().repair();
+    run(&mut app, 0.4);
+    assert!(app.world().get::<CutOpen>(new).is_none());
+    app.world_mut().write_message(Saving);
+    app.update();
+    assert!(!app.world().resource::<SaveParts>().0.contains_key("bodywork/parts"));
+}
+
+#[test]
 fn a_boot_that_is_torn_off_takes_its_wing_along_and_a_repair_brings_both_back() {
     let (mut app, car) = tuned_car();
     let whole = looks(&mut app, car, false);
@@ -418,4 +452,29 @@ fn every_car_of_the_city_opens() {
     let gate = pickup.panels[BOOT].as_ref().unwrap();
     let edge = gate.pivot + gate.turn(1.0) * (Vec3::Y * 0.35);
     assert!(edge.z < gate.pivot.z - 0.3 && edge.y < gate.pivot.y + 0.1 && pickup.panels[BONNET].is_some(), "{edge}");
+}
+
+/// A door that stands open stops bullets, on its own side only, and no longer once it is shut. The police know theirs beforehand.
+#[test]
+fn an_open_door_is_in_the_way_of_bullets_and_a_police_car_has_two_to_hide_behind() {
+    let mut app = game();
+    let car = car(&mut app);
+    run(&mut app, 0.3);
+    assert!(app.world().get::<police::Shields>(car).is_none(), "nobody hides behind a civilian's");
+    app.world_mut().get_mut::<Vehicle>(car).unwrap().keeper = Keeper::Police;
+    run(&mut app, 0.1);
+    let [left, right] = app.world().get::<police::Shields>(car).unwrap().0.map(Option::unwrap);
+    assert!(left.hinge.x < 0.0 && right.hinge.x > 0.0, "x to the right: {left:?} {right:?}");
+    assert!(left.edge.x < left.hinge.x - 0.4 && right.edge.x > right.hinge.x + 0.4, "wide open: {left:?} {right:?}");
+    assert!(app.world().get::<combat::OpenDoors>(car).is_none(), "both are shut");
+
+    app.world_mut().write_message(police::HoldDoor { car, side: 1 });
+    run(&mut app, 0.4);
+    let [none, Some(leaf), ..] = app.world().get::<combat::OpenDoors>(car).unwrap().0 else { panic!("the right one") };
+    assert!(none.is_none());
+    // Bullets count to the left.
+    assert!((leaf.edge.x + right.edge.x).abs() < 0.15 && (leaf.edge.y - right.edge.y).abs() < 0.3, "{leaf:?} {right:?}");
+    assert!(leaf.low < leaf.high && leaf.high < 1.3, "the pane is above it: {leaf:?}");
+    run(&mut app, 2.0);
+    assert!(app.world().get::<combat::OpenDoors>(car).is_none(), "it fell shut");
 }

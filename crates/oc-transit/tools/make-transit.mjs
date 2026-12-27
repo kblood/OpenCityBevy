@@ -60,6 +60,8 @@ const AXLES = [3.4, -2.5], RADIUS = 0.48, TRACK = 2.16;
 const BUS = {
   id: 'city_bus', name: 'City Bus', size: [2.55, 3.1, 12], z: [-6, 6], belly: 0.28,
   seats: [[0.7, 0.98, 4.62], [-0.8, 0.92, 1.86], [0.8, 0.92, 1.0], [0.8, 0.92, -1.0]],
+  // From inside the front door to the back, for the feet.
+  aisle: [[-0.95, 0.42, 4.75], [-0.1, 0.42, 4.55], [-0.08, 0.42, -5]],
   tuning: { massKg: 11600, wheelbaseM: 5.9, trackM: TRACK, centerM: [0, 1.05, 0.1], grip: 0.78, corneringStiffnessN: 205000, brakeN: 26000, handbrakeN: 25000, handbrakeGrip: 0.6, maxSteerRad: 0.74, drag: 3.9, rollingN: 230,
     rearDrive: 1, finalDrive: 4.6, reverseRatio: 5.8, efficiency: 0.86, reverseLimitMps: 5, ratios: [6.2, 3.7, 2.4, 1.65, 1.2, 1], torqueCurve: [[600, 640], [1000, 1180], [1600, 1220], [2200, 980], [2500, 0]], launchRpm: 1050, shiftUpRpm: 2150, shiftDownRpm: 1050 },
   build(m) {
@@ -159,7 +161,7 @@ function draw(image, depth, W, H, [ox, oy, w, h], centre, scale, yaw, pitch, lis
 
 const { skin, uv } = skinOf(BUS), body = new Mesh(uv);
 BUS.build(body);
-const out = { schema: 'opencity-bevy.car.v1', id: BUS.id, name: BUS.name, source: { made: 'crates/oc-transit/tools/make-transit.mjs', licence: 'MIT' }, paint: PAINT, size: BUS.size, z: BUS.z, belly: BUS.belly, seats: BUS.seats, price: 2600,
+const out = { schema: 'opencity-bevy.car.v1', id: BUS.id, name: BUS.name, source: { made: 'crates/oc-transit/tools/make-transit.mjs', licence: 'MIT' }, paint: PAINT, size: BUS.size, z: BUS.z, belly: BUS.belly, seats: BUS.seats, aisle: BUS.aisle, price: 2600,
   wheelRadius: RADIUS, wheels: AXLES.flatMap(z => [[-TRACK / 2, RADIUS, z], [TRACK / 2, RADIUS, z]]), engineGain: 1, tuning: BUS.tuning, vertices: body.triangles.flat() };
 writeFileSync(join(OUT, 'city_bus.json'), `${JSON.stringify(out).replace('"vertices":[[', '\n"vertices":[[')}\n`);
 writeFileSync(join(OUT, 'city_bus.png'), encodePng(SIZE, SIZE, skin));

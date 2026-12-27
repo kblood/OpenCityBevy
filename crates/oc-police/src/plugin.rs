@@ -6,6 +6,7 @@
 mod air;
 mod boats;
 mod course;
+mod doors;
 mod extras;
 mod junction;
 mod know;
@@ -60,6 +61,7 @@ impl Plugin for PolicePlugin {
             units::dispatch,
             units::plan,
             officers::act,
+            officers::crouch,
             officers::cuff,
             course::step,
             extras::roadblock,
@@ -85,6 +87,7 @@ impl Plugin for PolicePlugin {
             .init_resource::<wants::Cases>()
             .add_message::<wants::WalkOn>()
             .add_message::<wants::HoldCar>()
+            .add_message::<wants::HoldDoor>()
             .add_message::<wants::Medics>()
             .add_message::<Utter>()
             .add_message::<wants::BrokeRule>()
@@ -175,6 +178,8 @@ struct CarSeen {
     burns: bool,
     /// One of our own with its crew in it that stands in the traffic, and drives on when that does.
     drives_on: bool,
+    /// Its front doors, when it is one of ours.
+    doors: [Option<wants::Shield>; 2],
 }
 
 /// Somebody else than the player with whom the police have to do, from the report until it is all over.
@@ -483,6 +488,13 @@ struct Cop {
     /// At a roadblock: where to stand until the suspect is near.
     post: Option<Vec2>,
     aside: Option<Aside>,
+    /// The open door they are behind or on the way to, and whether they are down there.
+    behind: Option<doors::Behind>,
+    waits: f64,
+    ducks: bool,
+    low: bool,
+    /// Another one of the crew is on foot, too.
+    paired: bool,
     /// When to look for a clear line again.
     aside_at: f64,
     weapon: &'static str,
@@ -506,6 +518,11 @@ impl Cop {
             down_until: 0.0,
             post,
             aside: None,
+            behind: None,
+            waits: 0.0,
+            ducks: false,
+            low: false,
+            paired: false,
             aside_at: 0.0,
             weapon: "",
             ask_at: 0.0,
@@ -541,6 +558,7 @@ struct Out<'w> {
     effect: MessageWriter<'w, Effect>,
     walk_on: MessageWriter<'w, wants::WalkOn>,
     hold_car: MessageWriter<'w, wants::HoldCar>,
+    hold_door: MessageWriter<'w, wants::HoldDoor>,
 }
 impl Out<'_> {
     fn radio(&mut self, text: &str) {
@@ -674,7 +692,7 @@ fn observe(
     pressed: Option<Res<Pressed>>,
     mut police: ResMut<Police>,
     people: Query<(Entity, &Body, &Person, Has<Dead>, Option<&Seated>, Option<&Act>, Has<Player>, Has<Shines>)>,
-    cars: Query<(Entity, &Body, &Vehicle, Option<&Motion>)>,
+    cars: Query<(Entity, &Body, &Vehicle, Option<&Motion>, Option<&wants::Shields>)>,
     units: Query<&Unit>,
     off_road: Query<&OffRoad>,
     crafts: Query<&Body, (Without<Person>, Without<Vehicle>)>,
@@ -712,7 +730,7 @@ fn observe(
     let own = people.iter().find(|one| one.6).and_then(|one| Some(one.4?.car).filter(|car| drives(one.0, *car)));
     // What flies over the street is not in anybody's way.
     let there = cars.iter().filter(|(who, body, ..)| body.at.y < 3.0 || !off_road.contains(*who));
-    p.cars.extend(there.map(|(who, body, car, motion)| CarSeen {
+    p.cars.extend(there.map(|(who, body, car, motion, shields)| CarSeen {
         who,
         plan: Plan { at: flat(body.at), yaw: body.yaw, half: Vec2::new(body.half.x, body.half.z) },
         y: body.at.y,
@@ -723,6 +741,7 @@ fn observe(
         empty: car.seats[0].is_none() && (motion != Some(&Motion::Guided) || car.keeper == Keeper::Police),
         burns: car.on_fire,
         drives_on: car.seats[0].is_some() && units.get(who).is_ok_and(Unit::drives_on),
+        doors: shields.map_or([None; 2], |s| s.0),
     }));
     p.folk.clear();
     p.mark = None;
@@ -756,7 +775,7 @@ fn observe(
         }
         let up = p.surrender || act.is_some_and(|a| matches!(a, Act::HandsUp | Act::Cuffed));
         let look = match (ride, car) {
-            (Some((ride, _, v, _)), _) => {
+            (Some((ride, _, v, ..)), _) => {
                 let model = match off_road.get(ride) {
                     Ok(OffRoad::Boat) => format!("{BOAT}{}", v.model),
                     Ok(_) => format!("{CRAFT}{}", v.model),

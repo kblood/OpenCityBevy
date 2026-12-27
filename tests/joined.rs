@@ -674,7 +674,7 @@ fn soldiers_and_bullets_agree_about_vehicles() {
     for i in 0..4000 {
         let half = sizes[i % sizes.len()];
         let at = Vec3::new(dice.between(-4.0, 4.0), dice.between(-0.5, 0.5), dice.between(-20.0, 20.0));
-        let car = Car { id: 1, at, yaw: dice.between(-3.0, 3.0), half };
+        let car = Car { id: 1, at, yaw: dice.between(-3.0, 3.0), half, doors: Default::default() };
         let (a, b) = (Vec3::new(0.0, 1.4, -30.0), Vec3::new(0.0, dice.between(0.9, 2.4), 30.0));
         let plan = oc_army::Plan { at: Vec2::new(at.x, at.z), yaw: car.yaw, half: Vec2::new(half.x, half.z) };
         let bullet = !Scene { solids: &solids, people: &[], cars: &[car] }.clear(&[], a, b, None);

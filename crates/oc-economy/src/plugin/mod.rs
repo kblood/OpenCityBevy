@@ -9,7 +9,9 @@ mod saving;
 #[cfg(test)]
 mod tests;
 
+pub use cars::{offer, papers};
 pub use estate::Holdings;
+pub use parked::Parked;
 pub use saving::Disk;
 
 use crate::{
@@ -54,7 +56,7 @@ impl Plugin for EconomyPlugin {
             .add_message::<wants::CarFetched>()
             .add_message::<wants::Dress>()
             .init_resource::<wants::Masked>()
-            .insert_resource(Wallet { cash: money::STARTING_CASH })
+            .insert_resource(Wallet { cash: money::STARTING_CASH, ..default() })
             .insert_resource(ParkCars(true))
             .insert_resource(saving::Disk::new(self.saves.clone().unwrap_or_else(Store::usual)))
             .init_resource::<SaveParts>()
@@ -98,7 +100,10 @@ impl Plugin for EconomyPlugin {
                     .in_set(Phase::Think)
                     .run_if(resource_exists::<Town>),
             )
-            .add_systems(Update, (pay, estate::save, saving::watch, parked::broken_into, cars::taken).in_set(Phase::React))
+            .add_systems(
+                Update,
+                ((pay, from_account).chain(), estate::save, saving::watch, parked::broken_into, cars::taken).in_set(Phase::React),
+            )
             // These run while the game is paused, too.
             .add_systems(Update, (saving::requests, counter::slots).chain().in_set(Phase::Show))
             .add_systems(Last, saving::leave);
@@ -140,6 +145,9 @@ struct Doomed;
 /// Ours, but nothing holds it: removed when it is empty and far away.
 #[derive(Component, Clone, Copy, Debug)]
 struct Loose;
+/// He has sold it to the dealer, who does not buy it twice. It stands in the bay until he has turned his back on it.
+#[derive(Component, Clone, Copy, Debug)]
+struct Sold;
 
 /// Takes the player out of a car and puts him somewhere, which needs more than one frame.
 #[derive(Resource, Default)]
@@ -299,13 +307,25 @@ fn build(town: Res<Town>, mut done: Local<bool>, mut blocks: MessageWriter<wants
 /// The only place where other systems' money comes and goes.
 fn pay(mut asked: MessageReader<Pay>, mut wallet: ResMut<Wallet>, mut out: Out) {
     for p in asked.read() {
-        let before = wallet.cash;
-        wallet.cash = money::pay(before, p.amount);
-        let change = wallet.cash - before;
+        let before = wallet.funds();
+        if p.amount < 0 {
+            wallet.take(-p.amount);
+        } else {
+            wallet.cash = money::pay(wallet.cash, p.amount);
+        }
+        let change = wallet.funds() - before;
         if change != 0 && !p.why.is_empty() {
             let sign = if change > 0 { "+" } else { "" };
             out.note(format!("{sign}{} · {}", money::dollars(change), p.why), false);
         }
+    }
+}
+
+/// Says it when the account paid, whoever took the money.
+fn from_account(mut wallet: ResMut<Wallet>, mut out: Out) {
+    if wallet.drawn > 0 {
+        let paid = std::mem::take(&mut wallet.drawn);
+        out.note(format!("{} from your account · {} left", money::dollars(paid), money::dollars(wallet.account)), false);
     }
 }
 

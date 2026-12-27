@@ -10,8 +10,8 @@ use crate::{
     perch::Step,
     plugin::tactics::{cars::box_in, described, torchlit},
     wants::{
-        Appearance, ArmyFront, Clothes, Dog, HandsOff, Kneels, Lenient, OutOfReach, PlainClothes, Room, Rooms, Tactical, TeamSmoke, Torch,
-        Unseen,
+        Appearance, ArmyFront, Clothes, Dog, HandsOff, HoldDoor, Kneels, Lenient, OutOfReach, PlainClothes, Room, Rooms, Shield, Shields,
+        Tactical, TeamSmoke, Torch, Unseen,
     },
 };
 use bevy::ecs::system::RunSystemOnce;
@@ -520,7 +520,7 @@ fn an_officer_bandages_a_wounded_one() {
 fn a_tired_officer_who_is_alone_takes_money_or_does_not() {
     for takes in [true, false] {
         let mut g = Game::hunt(1);
-        g.app.insert_resource(Wallet { cash: 1000 });
+        g.app.insert_resource(Wallet { cash: 1000, ..default() });
         g.officer(Vec3::new(0.0, 0.0, -87.0), PI);
         // Officer number one is tired at noon.
         assert!(deals::tired(1, 12.0));
@@ -546,7 +546,7 @@ fn a_tired_officer_who_is_alone_takes_money_or_does_not() {
 fn nobody_pays_an_officer_without_having_read_the_price() {
     for shown in [false, true] {
         let mut g = Game::hunt(1);
-        g.app.insert_resource(Wallet { cash: 1000 });
+        g.app.insert_resource(Wallet { cash: 1000, ..default() });
         g.officer(Vec3::new(0.0, 0.0, -87.0), PI);
         let price = deals::price(1);
         let offers = |g: &mut Game| (0..40).map(|_| (g.run(0.051), g.offered()).1).find(|text| text.contains("OFFER $"));
@@ -1216,4 +1216,62 @@ fn a_robber_who_runs_is_soon_arrested_and_the_player_gets_no_orders() {
     // Each thing once, and it says to whom.
     assert!((1..=4).contains(&lines.len()), "{lines:?}");
     assert!(lines.iter().all(|l| l.kind == Spoken::Street && l.text.starts_with("[To a crook] ")), "{lines:?}");
+}
+
+/// A police car with its front doors as core tells of them, its nose to the player, and one officer of its crew beside it.
+fn at_the_car(stars: u8, armed: bool) -> (Game, Entity, Entity) {
+    let mut g = Game::new(vec![]);
+    g.police().next_try = f64::INFINITY;
+    if armed {
+        *g.app.world_mut().resource_mut::<Held>() = Held { weapon: "pistol".into(), aiming: true, ..Held::default() };
+    }
+    let car = g.make_car(Vec3::new(0.0, 0.0, -76.0), std::f32::consts::PI, 0);
+    let door = |side: f32| Some(Shield { hinge: Vec2::new(0.86 * side, 0.95), edge: Vec2::new(1.85 * side, 0.5) });
+    g.app.world_mut().entity_mut(car).insert(Shields([door(-1.0), door(1.0)]));
+    g.app.world_mut().get_mut::<Vehicle>(car).unwrap().keeper = Keeper::Police;
+    let officer = g.officer(Vec3::new(2.2, 0.0, -74.5), std::f32::consts::PI);
+    g.send(SetStars { stars });
+    (g, car, officer)
+}
+
+#[test]
+fn from_three_stars_on_an_officer_goes_down_behind_the_open_door_and_comes_up_to_fire() {
+    let (mut g, car, officer) = at_the_car(3, true);
+    let (mut held, mut low, mut high, mut spots) = (0, 0, 0, vec![]);
+    for i in 0..300 {
+        g.run(0.051);
+        let world = g.app.world_mut();
+        let asked: Vec<_> = world.resource_mut::<Messages<HoldDoor>>().drain().collect();
+        assert!(asked.iter().all(|h| h.car == car && h.side == 1), "the door on their side: {asked:?}");
+        held += asked.len();
+        if world.get::<Kneels>(officer).is_some() {
+            low += 1;
+        } else if i > 90 {
+            high += 1;
+        }
+        if i > 90 {
+            spots.push(flat(world.get::<Body>(officer).unwrap().at));
+        }
+    }
+    assert!(held > 200, "the door stays open: {held}");
+    assert!(low > 60 && high > 100, "down {low}, up {high}");
+    assert!(g.attacks > 5 && g.shooters.iter().all(|s| *s == officer), "{} shots", g.attacks);
+    // Beside the car, behind the door, and no step nearer.
+    let strays: Vec<_> = spots.iter().enumerate().filter(|(_, s)| !(s.x.abs() > 1.2 && s.x.abs() < 2.2 && s.y > -77.0)).collect();
+    assert!(strays.is_empty(), "{strays:?}");
+}
+
+#[test]
+fn at_two_stars_or_when_the_hands_go_up_nobody_hides_behind_a_door() {
+    let (mut g, _, officer) = at_the_car(2, true);
+    let mut down = 0;
+    for _ in 0..200 {
+        g.run(0.051);
+        down += usize::from(g.app.world().get::<Kneels>(officer).is_some());
+    }
+    assert_eq!((down, g.app.world_mut().resource_mut::<Messages<HoldDoor>>().drain().count()), (0, 0));
+    // Alone and nobody threatens: they come and use the cuffs, however many stars.
+    let (mut g, ..) = at_the_car(4, false);
+    g.run(25.0);
+    assert_eq!(g.cuffed, 1);
 }

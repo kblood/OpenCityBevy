@@ -1,0 +1,28 @@
+# From three stars on the police stay down behind the open front doors of their cars and come up to fire. With two they walk up.
+#   node scripts/smoke.mjs --play scripts/play/police-doors.txt --out test-results/police-doors
+title off
+tap backspace 3
+guard
+weather clear
+hour 13
+give pistol 60
+place 126 84 -90
+wait 2
+arm pistol
+stars 3
+until covered 90
+door 30 4.5
+wait 0.3
+shot 01-behind-the-door
+wait 0.7
+shot 02-behind-the-door
+wait 0.7
+shot 03-behind-the-door
+wait 0.7
+shot 04-behind-the-door
+wait 0.7
+shot 05-behind-the-door
+wait 0.7
+shot 06-behind-the-door
+door off
+state

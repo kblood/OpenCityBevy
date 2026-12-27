@@ -161,7 +161,7 @@ fn prompts(
         let mut text = line;
         match l.trade {
             Trade::Talk => {}
-            Trade::Food(_, price, _) | Trade::Boat(price) if wallet.cash < price => {
+            Trade::Food(_, price, _) | Trade::Boat(price) if wallet.funds() < price => {
                 text = "Come back with money. Money keeps better than fish."
             }
             Trade::Food(name, price, gives) => {

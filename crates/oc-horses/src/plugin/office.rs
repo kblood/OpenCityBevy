@@ -67,7 +67,7 @@ pub(super) fn office(
 ) {
     let stable = &mut *stable;
     let hero = me.single().ok();
-    let cash = wallet.map_or(0, |w| w.cash);
+    let cash = wallet.map_or(0, |w| w.funds());
     let talks = hero.is_some_and(|(_, body, seated, act)| {
         let there = stable.keeper.and_then(|k| people.get(k).ok());
         let near = there.is_some_and(|(k, dead)| !dead && k.at.distance(body.at) < TALKS);
@@ -310,7 +310,7 @@ pub(super) fn hands(
         } else if matches!(stable.event, Event::None)
             && let Some(event) = at_start(h)
         {
-            let cash = wallet.map_or(0, |w| w.cash);
+            let cash = wallet.map_or(0, |w| w.funds());
             let rain = weather.map_or(0.0, |w| w.rain);
             let (text, cost) = match &event {
                 Event::Race(_) if m.slot.is_some_and(|s| s >= RIDERS) => {

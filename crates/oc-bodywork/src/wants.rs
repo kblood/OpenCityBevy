@@ -27,6 +27,14 @@ pub struct Shape {
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
 pub struct Bruises(pub [f32; 5]);
 
+/// Individual locks and hinges broken by direct hits, by panel slot.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
+pub struct Hinges {
+    pub loose: u8,
+    pub torn: u8,
+}
+
 /// On a car that lies on its side or roof, as long as it does.
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
 pub struct Lying {
@@ -74,9 +82,16 @@ pub struct OpenPanel {
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub struct Panels {
     pub all: Swings,
+    /// Parts already shed, including four pieces of trim after the hinged panels.
+    pub gone: u16,
     pub(crate) speed: Vec3,
 }
 impl Panels {
+    /// Parts missing from a car returning from the garage have already fallen off.
+    pub fn returned(gone: u16) -> Self {
+        Self { gone, ..Self::default() }
+    }
+
     /// Which ones do not lie in their frames.
     pub fn shows(&self) -> [bool; SLOTS] {
         self.all.map(|s| s.shows())

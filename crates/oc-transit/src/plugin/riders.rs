@@ -14,9 +14,9 @@ pub(super) fn queue(
     (clock, view): (Res<Clock>, Eye),
     mut office: ResMut<Office>,
     mut commands: Commands,
-    (mut out, mut got_in): (Out, MessageWriter<GotIn>),
-    mut folk: Query<(&Body, &mut Walk, &mut Act, Has<Dead>), With<Person>>,
-    mut cars: Query<(&Body, &mut Vehicle), Without<Person>>,
+    mut out: Out,
+    mut folk: Query<(&Body, &mut Walk, Has<Dead>), With<Person>>,
+    cars: Query<(&Body, &Vehicle), Without<Person>>,
 ) {
     let (now, p) = (clock.seconds, &mut *office);
     let Some(me) = p.me.filter(|_| !p.routes.is_empty()) else { return };
@@ -71,11 +71,16 @@ pub(super) fn queue(
         let Some(real) = &coach.real else { continue };
         let halted = coach.run.halted(&p.routes[coach.run.line]).map(|s| LINES[coach.run.line].stops[s].shelter);
         let Ok((_, vehicle)) = cars.get(real.car) else { continue };
-        if halted != Some(stop.shelter) || real.robbed > 0.0 || vehicle.seats[0] != Some(real.driver) {
+        // First everybody gets off.
+        let busy = p.aisles.contains(&real.car) && now >= real.door + 0.5
+            || real.riders.iter().any(|r| Some(r.to) == coach.run.halted(&p.routes[coach.run.line]));
+        if busy || halted != Some(stop.shelter) || real.robbed > 0.0 || vehicle.seats[0] != Some(real.driver) {
             continue;
         }
         for seat in SEATS {
-            let taken = vehicle.seats[seat as usize].is_some() || q.folk.iter().any(|w| w.boards == Some((n, seat)));
+            let taken = vehicle.seats[seat as usize].is_some()
+                || real.riders.iter().any(|r| r.seat == seat)
+                || q.folk.iter().any(|w| w.boards == Some((n, seat)));
             if !taken && let Some(w) = q.folk.iter_mut().find(|w| w.boards.is_none()) {
                 w.boards = Some((n, seat));
             }
@@ -84,7 +89,7 @@ pub(super) fn queue(
     let road = yaw_of(-right(yaw_of(stop.way)));
     let mut n = 0;
     q.folk.retain_mut(|w| {
-        let Ok((body, mut walk, mut act, _)) = folk.get_mut(w.who) else { return true };
+        let Ok((body, mut walk, _)) = folk.get_mut(w.who) else { return true };
         let at = flat(body.at);
         let slot = stop.queue(n);
         n += 1;
@@ -102,9 +107,9 @@ pub(super) fn queue(
         let bus = w.boards.and_then(|(n, seat)| {
             let c = &mut p.fleet[n];
             let real = c.real.as_mut().filter(|_| c.run.stands > 0.0)?;
-            Some((cars.get_mut(real.car).ok()?, real, seat, c.run))
+            Some((cars.get(real.car).ok()?, real, seat, c.run))
         });
-        let Some(((body, mut vehicle), real, seat, run)) = bus else {
+        let Some(((body, vehicle), real, seat, run)) = bus else {
             w.boards = None;
             go(slot, 0.45);
             return true;
@@ -118,37 +123,40 @@ pub(super) fn queue(
             w.boards = None;
             return true;
         }
-        vehicle.seats[seat as usize] = Some(w.who);
+        if now < real.door {
+            return true;
+        }
+        // From here core walks them to the seat.
+        real.door = now + APART;
         *walk = Walk::default();
-        act.set_if_neq(Act::Sit);
-        commands.entity(w.who).insert(Seated { car: real.car, seat });
-        got_in.write(GotIn { who: w.who, car: real.car, seat, pulled_out: None });
+        out.get_in.write(GetIn { who: w.who, car: real.car, seat, force: false });
         let stops = LINES[run.line].stops.len();
         let at = run.halted(&p.routes[run.line]).unwrap_or(0);
-        real.riders.push(Rider { who: w.who, seat, to: (at + 2) % stops });
+        real.riders.push(Rider { who: w.who, seat, to: (at + 2) % stops, since: now });
         // The next ones come after a while.
         q.next = now + 80.0;
         false
     });
 }
 
-/// Who is where they wanted to go gets off.
-pub(super) fn aboard(clock: Res<Clock>, mut office: ResMut<Office>, mut out: Out) {
-    let p = &mut *office;
+/// Who is where they wanted to go gets off, and the bus waits for everybody who is on their feet in it.
+pub(super) fn aboard(clock: Res<Clock>, mut office: ResMut<Office>, cars: Query<&Vehicle>, mut out: Out) {
+    let (now, p) = (clock.seconds, &mut *office);
     for coach in &mut p.fleet {
         let Some(real) = &mut coach.real else { continue };
-        let (line, run) = (&LINES[coach.run.line], &coach.run);
+        let run = &coach.run;
+        let Ok(vehicle) = cars.get(real.car) else { continue };
+        let sits = |r: &Rider| vehicle.seats[r.seat as usize] == Some(r.who);
+        real.hold |= p.aisles.contains(&real.car) || real.riders.iter().any(|r| !sits(r));
         let Some(halted) = run.halted(&p.routes[run.line]).filter(|_| run.stands < DWELL - 1.2) else { continue };
-        let stop = &line.stops[halted];
-        real.riders.retain(|r| {
-            if r.to != halted {
-                return true;
+        // Once out of the seat they are no riders any more.
+        if let Some(r) = real.riders.iter().find(|r| r.to == halted && sits(r)) {
+            real.hold = true;
+            if now >= real.door {
+                real.door = now + APART;
+                out.get_out.write(GetOut { who: r.who, dive: false });
             }
-            let at = stop.off(usize::from(r.seat & 1));
-            out.teleport.write(Teleport { who: r.who, at: Vec3::new(at.x, KERB, at.y), yaw: yaw_of(-stop.way) });
-            p.leaving.push((r.who, clock.seconds, clock.seconds + 600.0));
-            false
-        });
+        }
     }
 }
 

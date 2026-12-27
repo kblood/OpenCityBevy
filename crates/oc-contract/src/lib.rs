@@ -219,15 +219,39 @@ pub struct Wanted {
     pub cooling: f32,
 }
 
-/// Written by the economy, in whole dollars, and by the cash machines, together with [`Savings`]. Others send [`Pay`].
+/// Written by the economy, in whole dollars, and by the cash machines. Others send [`Pay`].
 #[derive(Resource, Clone, Copy, Debug, Default, Serialize, Deserialize)]
 pub struct Wallet {
+    /// In the pocket: all that robbers, bribes, bets, bail and the hospital can get.
     pub cash: i64,
+    /// In the bank. The cash machines (`oc-cash`) move it, and businesses take from it what the cash does not cover.
+    pub account: i64,
+    /// What the account has paid since the economy last told the player.
+    pub drawn: i64,
 }
-/// What the player has in the bank, in whole dollars, written by the cash machines (`oc-cash`), which move it from and to the
-/// [`Wallet`]. No arrest and no hospital takes anything from it.
-#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Savings(pub i64);
+impl Wallet {
+    /// What a shop, a station or a cab can be paid with.
+    pub fn funds(&self) -> i64 {
+        self.cash.max(0).saturating_add(self.account.max(0))
+    }
+    /// Cash first, the rest from the account. A bill larger than both takes what there is.
+    pub fn take(&mut self, amount: i64) {
+        let amount = amount.max(0);
+        let cash = amount.min(self.cash.max(0));
+        let rest = (amount - cash).min(self.account.max(0));
+        self.cash -= cash;
+        self.account -= rest;
+        self.drawn += rest;
+    }
+    /// Takes the price only when all of it is there.
+    pub fn spend(&mut self, price: i64) -> bool {
+        let enough = price >= 0 && self.funds() >= price;
+        if enough {
+            self.take(price);
+        }
+        enough
+    }
+}
 
 /// What the player holds, written by weapons.
 #[derive(Resource, Clone, Debug, Default)]
@@ -709,7 +733,8 @@ pub struct Teleport {
     pub at: Vec3,
     pub yaw: f32,
 }
-/// Answered by the economy; `amount` may be negative. Check [`Wallet`] first.
+/// Answered by the economy; `amount` may be negative. Check [`Wallet`] first: `funds()` for a business, `cash` for who takes only
+/// cash. What the cash does not cover comes from the account.
 #[derive(Message, Clone, Debug)]
 pub struct Pay {
     pub amount: i64,
@@ -1204,6 +1229,16 @@ mod tests {
         };
         assert_eq!(numbers(0), [1, 2, 3]);
         assert_eq!(numbers(5), [1, 2, 3]);
+    }
+
+    #[test]
+    fn cash_goes_first_and_the_account_pays_the_rest() {
+        let mut w = Wallet { cash: 100, account: 50, drawn: 0 };
+        assert!(!w.spend(151) && !w.spend(-5) && w.funds() == 150);
+        assert!(w.spend(80) && (w.cash, w.account, w.drawn) == (20, 50, 0));
+        assert!(w.spend(30) && (w.cash, w.account, w.drawn) == (0, 40, 10));
+        w.take(1000);
+        assert_eq!((w.cash, w.account, w.drawn), (0, 0, 50));
     }
 
     #[test]
