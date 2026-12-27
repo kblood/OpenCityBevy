@@ -30,6 +30,8 @@ pub const WOBBLES: [&str; 3] = ["Off", "Subtle", "Strong"];
 pub const SNOWS: [&str; 3] = ["Off", "Rare", "Winter"];
 /// What the light, the wet streets and the weather may cost, and how full the city is. docs/LOOK.md says what each step has.
 pub const QUALITIES: [&str; 3] = ["Low", "Middle", "High"];
+/// How many people and cars there are: as many as goes with the quality, as many as at High, or as few as at Low.
+pub const STREETS: [&str; 3] = ["Automatic", "Full", "Fewer"];
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "game", derive(bevy::prelude::Resource))]
@@ -41,6 +43,10 @@ pub struct Settings {
     pub quality: usize,
     /// The game itself looks for the quality that runs smoothly.
     pub auto: bool,
+    /// Index into [`STREETS`].
+    pub streets: usize,
+    /// With `auto` and automatic streets: the game has found that they have to have fewer people and cars than the quality has.
+    pub thin: bool,
     pub dither: bool,
     /// Dark lines round things.
     pub outline: bool,
@@ -49,6 +55,8 @@ pub struct Settings {
     pub full_screen: bool,
     /// Index into [`LIMITS`].
     pub limit: usize,
+    /// The game has offered a steady 30 pictures a second, and does not ask again.
+    pub asked_steady: bool,
     /// Volumes, 0 to 10.
     pub volume: u8,
     pub effects: u8,
@@ -111,11 +119,14 @@ impl Default for Settings {
             picture: 2,
             quality: 1,
             auto: true,
+            streets: 0,
+            thin: false,
             dither: true,
             outline: false,
             wobble: 1,
             full_screen: false,
             limit: 0,
+            asked_steady: false,
             volume: 8,
             effects: 10,
             radio: 7,
@@ -158,6 +169,16 @@ impl Settings {
         self.hidden.iter().any(|h| h == kind)
     }
 
+    /// How full the streets are, as an index into [`QUALITIES`].
+    pub fn fullness(&self) -> usize {
+        match self.streets {
+            1 => QUALITIES.len() - 1,
+            2 => 0,
+            _ if self.auto && self.thin => 0,
+            _ => self.quality.min(QUALITIES.len() - 1),
+        }
+    }
+
     /// Nothing in the HUD blinks.
     pub fn steady(&self) -> bool {
         self.calm || self.no_flash
@@ -172,6 +193,7 @@ impl Settings {
     fn tidy(mut self) -> Settings {
         self.picture = self.picture.min(PICTURES.len() - 1);
         self.quality = self.quality.min(QUALITIES.len() - 1);
+        self.streets = self.streets.min(STREETS.len() - 1);
         self.wobble = self.wobble.min(WOBBLES.len() - 1);
         self.limit = self.limit.min(LIMITS.len() - 1);
         for v in [&mut self.volume, &mut self.effects, &mut self.radio, &mut self.voices] {

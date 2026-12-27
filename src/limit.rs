@@ -20,10 +20,10 @@ use bevy::{
 };
 use oc_contract::{Clock, Filming, Focus, Goal, Pressed};
 use oc_hud::{
-    auto::{Auto, SMOOTH, Sample},
+    auto::{Auto, Look, May, SMOOTH, Sample},
     bindings::Bindings,
     settings::{self, LIMITS},
-    wants::{AtTitle, Loading, Settings, SettingsFile},
+    wants::{AtTitle, Loading, MapSeldom, Settings, SettingsFile},
 };
 use oc_missions::plugin::Desk;
 use oc_platform::time::Instant;
@@ -34,6 +34,9 @@ use std::{
     },
     time::Duration,
 };
+
+mod steady;
+pub use steady::Offers;
 
 /// Frames a second behind another window, and as a button in the task bar. Not below ten: a step is a tenth of a second at most,
 /// and with longer frames the sound's time would fall behind.
@@ -168,6 +171,7 @@ fn render_work(store: &DiagnosticsStore, at: Instant) -> RenderWork {
 #[derive(Default)]
 struct Watch {
     limit: Option<usize>,
+    streets: usize,
     burst: Burst,
     timed: Option<RenderWork>,
     told: Option<Instant>,
@@ -236,8 +240,18 @@ fn find_quality(
         if watch.limit.is_some() {
             (*auto, *watch) = default();
         }
+        if settings.thin {
+            settings.thin = false;
+        }
         return;
     }
+    // The player has a word on people and cars: whatever is tried ends, and the rest begins anew.
+    if watch.limit.is_some() && watch.streets != settings.streets {
+        settings.quality = auto.trying().map_or(settings.quality, |before| before.quality);
+        settings.thin = false;
+        (*auto, *watch) = default();
+    }
+    watch.streets = settings.streets;
     if watch.limit.replace(settings.limit) != Some(settings.limit) {
         auto.suspend();
     }
@@ -264,16 +278,84 @@ fn find_quality(
     }
     // Native rendering is pipelined. On the web the main and render schedules share a thread.
     let cpu = if cfg!(target_arch = "wasm32") { main + render } else { main.max(render) };
-    let (after, level) =
-        auto.frame(settings.quality, Sample { elapsed: frame.elapsed, cpu, gpu }, wanted(settings.limit), playing.allows_promotion());
-    *auto = after;
-    let Some(level) = level.filter(|_| !nothing) else { return };
-    settings.quality = level;
-    info!("the quality is {} now", settings::QUALITIES[level]);
+    let look = Look { quality: settings.quality, thin: settings.thin };
+    let may = May { raise: playing.allows_promotion(), thin: settings.streets == 0 };
+    let (after, next) = auto.frame(look, Sample { elapsed: frame.elapsed, cpu, gpu }, wanted(settings.limit), may);
+    let tried = std::mem::replace(&mut *auto, after).trying();
+    if nothing {
+        return;
+    }
+    if let Some(next) = next {
+        (settings.quality, settings.thin) = (next.quality, next.thin);
+        let why = if auto.trying().is_some() { ", to see whether that helps" } else { "" };
+        if next.quality != look.quality {
+            info!("the quality is {} now{why}", settings::QUALITIES[next.quality]);
+        }
+        if next.thin != look.thin {
+            info!("the streets have {} now{why}", if next.thin { "fewer people and cars" } else { "all their people and cars" });
+        }
+    } else if let Some(before) = tried.filter(|_| auto.trying().is_none()) {
+        let quality = settings::QUALITIES[settings.quality];
+        let what = if before.quality != look.quality { "" } else { ", with fewer people and cars," };
+        info!("the quality is {quality}{what} for good reason: frames got clearly shorter");
+    } else {
+        return;
+    }
+    // The next session does not begin in the middle of a trial.
+    if auto.trying().is_some() {
+        return;
+    }
     if let (Some(SettingsFile(Some(path))), Some(bindings)) = (file.as_deref(), bindings)
         && let Err(e) = settings::write(path, &settings, &bindings)
     {
         warn!("settings are not saved: {e}");
+    }
+}
+
+/// Whether the processor is too slow, from what a frame and the game's side of it take, second by second. With the map drawn less often
+/// that side is a little shorter, so the way back is further.
+#[derive(Default)]
+struct Slow {
+    frames: f32,
+    elapsed: f32,
+    work: f32,
+    /// Seconds in a row that speak against what it is now.
+    against: u8,
+    is: bool,
+}
+impl Slow {
+    fn frame(&mut self, elapsed: f32, work: f32, budget: f32) -> bool {
+        (self.frames, self.elapsed, self.work) = (self.frames + 1.0, self.elapsed + elapsed, self.work + work);
+        if self.elapsed >= 1000.0 {
+            let part = |ms: f32| ms / self.frames / budget;
+            let against = if self.is { part(self.work) < 0.75 } else { part(self.work) >= 0.9 && part(self.elapsed) > 1.1 };
+            self.against = if against { self.against + 1 } else { 0 };
+            if self.against >= 5 {
+                (self.against, self.is) = (0, !self.is);
+            }
+            (self.frames, self.elapsed, self.work) = (0.0, 0.0, 0.0);
+        }
+        self.is
+    }
+}
+
+/// Where the processor is too slow the small map is drawn less often. A script that only measures keeps it as it is.
+fn rest_map(
+    playing: Playing,
+    frame: Res<FrameWork>,
+    finds: Res<Finds>,
+    settings: Res<Settings>,
+    map: Option<ResMut<MapSeldom>>,
+    mut slow: Local<Slow>,
+) {
+    let (Some(mut map), Some(start)) = (map, frame.began) else { return };
+    if *finds != Finds::Nothing && playing.allows_measurement(*finds == Finds::Script) {
+        let work = (Instant::now() - start).as_secs_f32() * 1000.0;
+        let before = slow.is;
+        if slow.frame(frame.elapsed.min(100.0), work.min(100.0), wanted(settings.limit)) != before {
+            info!("the small map is drawn {} now", if slow.is { "20 times a second at most" } else { "in every frame" });
+            map.0 = slow.is;
+        }
     }
 }
 
@@ -311,10 +393,11 @@ impl Plugin for AutoQualityPlugin {
             );
         }
         app.insert_resource(self.finds)
+            .insert_resource(Offers(self.finds == Finds::Player))
             .init_resource::<Auto>()
             .init_resource::<FrameWork>()
             .add_systems(First, begin_work)
-            .add_systems(Last, find_quality.before(PaceWait));
+            .add_systems(Last, (rest_map, find_quality, steady::ask).chain().before(PaceWait));
     }
 }
 
@@ -381,10 +464,17 @@ mod tests {
 
     #[test]
     fn measuring_for_a_fixed_quality_run_never_applies_a_step() {
-        let run = |finds, automatic| {
+        use bevy::diagnostic::{Diagnostic, DiagnosticMeasurement, DiagnosticPath};
+
+        let run = |finds, automatic, card: f64| {
+            let mut store = DiagnosticsStore::default();
+            let mut row = Diagnostic::new(DiagnosticPath::new("render/opaque/elapsed_gpu"));
+            row.add_measurement(DiagnosticMeasurement { time: Instant::now(), value: card });
+            store.add(row);
             let mut app = App::new();
             app.init_resource::<Auto>()
                 .insert_resource(finds)
+                .insert_resource(store)
                 .insert_resource(Clock { dt: 1.0 / 30.0, ..default() })
                 .insert_resource(Settings { quality: 2, auto: automatic, ..default() })
                 .add_systems(Last, find_quality);
@@ -398,11 +488,79 @@ mod tests {
             }
             app.world().resource::<Settings>().quality
         };
-        assert_eq!(run(Finds::Player, true), 1, "Automatic applies the downgrade");
-        assert_eq!(run(Finds::Player, false), 2, "manual quality stays fixed");
-        assert_eq!([run(Finds::Script, true), run(Finds::Script, false)], [1, 2], "a script without a window can try it");
-        assert_eq!(run(Finds::Nothing, true), 2, "measurement leaves Automatic at the starting tier");
-        assert_eq!(run(Finds::Nothing, false), 2, "measurement leaves a script's manual choice alone");
+        assert_eq!(run(Finds::Player, true, 32.0), 1, "Automatic applies the downgrade");
+        assert_eq!(run(Finds::Player, true, 5.0), 2, "a slow processor is not taken for a slow card");
+        assert_eq!(run(Finds::Player, false, 32.0), 2, "manual quality stays fixed");
+        assert_eq!([run(Finds::Script, true, 32.0), run(Finds::Script, false, 32.0)], [1, 2], "a script without a window can try it");
+        assert_eq!(run(Finds::Nothing, true, 32.0), 2, "measurement leaves Automatic at the starting tier");
+        assert_eq!(run(Finds::Nothing, false, 32.0), 2, "measurement leaves a script's manual choice alone");
+    }
+
+    #[test]
+    fn what_is_only_tried_is_not_kept_for_the_next_session() {
+        // Automatic streets are thinned; full ones are the player's wish, and Low is tried.
+        assert_eq!(tried(0), [(2, false, false), (2, true, false), (2, true, true)]);
+        assert_eq!(tried(1), [(2, false, false), (0, false, false), (0, false, true)]);
+    }
+
+    /// The quality, whether the streets are thin and whether it is saved: before a trial, in it and after it.
+    fn tried(streets: usize) -> [(usize, bool, bool); 3] {
+        let path = std::env::temp_dir().join(format!("opencity-tried-{}-{streets}.txt", std::process::id()));
+        _ = std::fs::remove_file(&path);
+        let mut app = App::new();
+        app.init_resource::<Auto>()
+            .insert_resource(Finds::Script)
+            .insert_resource(Clock { dt: 1.0 / 30.0, ..default() })
+            .insert_resource(Settings { quality: 2, auto: true, streets, ..default() })
+            .insert_resource(SettingsFile(Some(path.clone())))
+            .init_resource::<Bindings>()
+            .add_systems(Last, find_quality);
+        let mut run = |frames: usize, ms: f32| {
+            for _ in 0..frames {
+                let began = Some(Instant::now() - Duration::from_secs_f32(ms / 1000.0));
+                app.insert_resource(FrameWork { began, elapsed: ms });
+                app.update();
+            }
+            let settings = app.world().resource::<Settings>();
+            (settings.quality, settings.thin, path.exists())
+        };
+        // The trial begins after 23 seconds, and it helps.
+        let all = [run(500, 40.0), run(200, 40.0), run(2600, 17.0)];
+        _ = std::fs::remove_file(&path);
+        all
+    }
+
+    #[test]
+    fn the_players_word_on_the_streets_ends_a_trial() {
+        let mut app = App::new();
+        app.init_resource::<Auto>()
+            .insert_resource(Finds::Script)
+            .insert_resource(Clock { dt: 1.0 / 30.0, ..default() })
+            .insert_resource(Settings { quality: 1, auto: true, ..default() })
+            .add_systems(Last, find_quality);
+        let mut run = |frames: usize, streets: usize, auto: bool| {
+            (app.world_mut().resource_mut::<Settings>().streets, app.world_mut().resource_mut::<Settings>().auto) = (streets, auto);
+            for _ in 0..frames {
+                app.insert_resource(FrameWork { began: Some(Instant::now() - Duration::from_millis(40)), elapsed: 40.0 });
+                app.update();
+            }
+            let settings = app.world().resource::<Settings>();
+            (settings.quality, settings.thin)
+        };
+        assert_eq!([run(700, 0, true), run(1, 1, true)], [(1, true), (1, false)]);
+        assert_eq!([run(700, 1, true), run(1, 2, true)], [(0, false), (1, false)], "the old quality comes back too");
+        assert_eq!([run(700, 0, true), run(1, 0, false)], [(1, true), (1, false)], "a quality chosen by hand has all its people");
+    }
+
+    #[test]
+    fn the_small_map_rests_only_where_the_processor_is_the_limit() {
+        let mut slow = Slow::default();
+        let mut run = |frames: usize, elapsed: f32, work: f32| (0..frames).filter(|_| slow.frame(elapsed, work, SMOOTH)).count();
+        assert_eq!([run(3000, 16.7, 15.9), run(1500, 30.0, 9.0)], [0, 0], "a fast computer, and a slow graphics card");
+        assert_eq!(run(200, 24.0, 23.0), 0, "a few seconds");
+        assert!(run(100, 24.0, 23.0) > 0);
+        assert_eq!(run(1000, 18.0, 13.5), 1000, "a little better");
+        assert!(run(1000, 17.0, 8.0) < 400);
     }
 
     #[test]

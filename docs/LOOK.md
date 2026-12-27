@@ -167,20 +167,78 @@ The counts come from `oc_contract::Plenty`, which core copies from the settings.
 army are never fewer. When the level falls, people and cars go only behind the camera or behind something solid, a few at a time and
 from 40 m on; guests of a place walk away; animals stay until the player is far off. When it rises, newcomers appear unseen too.
 
+**People and cars** is a setting of its own beside the quality: Automatic has as many as the quality says, Full as many as High,
+Fewer as many as Low. With Automatic in both rows the game may thin the streets and leave the picture as it is (below); the row then
+says "Automatic (Fewer)". A quality chosen by hand has all its people unless the player says otherwise. A script sets it with
+`streets automatic|full|fewer`; without that its streets are as full as its quality.
+
 **Automatic** starts at Middle for a new player. Choosing it in Picture settings starts measuring at the current level. The row
 shows the active level, and the next session starts there. The game measures CPU work before its frame limiter and GPU work
 where the renderer provides timestamps. Time waiting for the frame cap or vertical sync is excluded from work. The budget is
 16.7 ms at 60 FPS and 33.3 ms with the 30 FPS cap. On systems without GPU timestamps the game measures CPU work and looks for
 steady frame delivery before increasing quality.
 
-Five seconds of consistently heavy work lower quality one step. The first increase requires twelve seconds of headroom, and
-later increases require forty. The game waits eight seconds at startup and after a change. If it lowers a level, it stays below
-that level until the next session or until Automatic is selected again. A single hitch does not change the setting.
+Five seconds in which the graphics card needs nearly the whole budget, and at least as long as the processor, lower quality one
+step. If that brings less than 5% and the processor is the limit then, the step is taken back. The first increase requires
+twelve seconds of headroom, and later increases require forty. The game waits eight seconds at startup and after a change. If it
+lowers a level, it stays below that level until the next session or until Automatic is selected again. A single hitch does not
+change the setting.
+
+Where the processor is the limit, or nobody can tell because there are no GPU timestamps, fewer people and cars may help. So
+after fifteen seconds of frames that are too slow, the streets get as few as at Low, and the picture stays. Fifteen seconds
+before it are compared with fifteen of the trial, second by second and by their medians. The trial begins with 25 seconds that
+do not count, because people and cars leave only where nobody sees them. It is kept if frames got at least 12% shorter or are
+inside the budget now. If it brought less, the picture goes to Low as well, and both together are compared with the frames from
+before. If the streets were kept thin and frames are still too slow, Low is tried by itself in the same way. What does not help
+is taken back, and the next trial waits until frames take 1.4 times as long as before that one. After a trial was kept, one step
+back up opens once in a session: a fast computer had a load that passed. For two minutes the processor has to need at most 70%
+of the budget, or at most 60% of what it needed before the trial (never more than 85% of the budget; an idle processor runs at a
+lower clock, and the same work takes longer there). Before a better picture the card may need at most 70% too. A busier second
+costs ten calm ones, not all of them. Low goes back first and then the streets, which fill at the usual pace of an increase.
+What is only tried is not kept for the next session.
+
+On a laptop with an Intel HD 620 the game's side of a frame at High takes 11.1 ms with full streets and 9.5 with fewer people
+and cars, and at Low 9.6 and 8.3. The graphics card gains nothing from them (`scripts/play/quality-streets.txt`).
+
+Where the processor has been too slow for five seconds, the small map is drawn 15 to 20 times a second and not in every frame.
+It stays as a whole, with arrow, streets and marks, so nothing on it slides. In a bend at 65 km/h it is one or two of its dots
+behind at most. While the view turns, the HUD then takes 0.34 ms of a frame on a laptop with an Intel HD 620, and 0.60 before.
+It goes by the processor alone, so it does so with a quality chosen by hand too (`scripts/play/small-map.txt`).
 
 Loading, menus, films and an unfocused window pause measurement. In a mission, job or active goal the game may lower quality to
 keep the controls responsive. It starts counting headroom for an increase after the objective ends. A manual quality selection
 stays fixed, including in settings files that predate Automatic. Scripts, bots and benchmarks keep their requested quality.
 See `scripts/play/quality.txt` for a fixed-quality comparison.
+
+### The offer of a steady 30
+
+Where a frame takes 22 to 30 ms for a minute and Automatic can do nothing more about it, 30 pictures a second at even intervals look
+calmer. The game offers that once (`src/limit/steady.rs`): on foot, standing still, with no mission, chase, film or page open. The player
+decides; "no" is chosen beforehand, and closing the question is a no as well. It never comes again (`asked_steady` in the settings
+file). The limit can be changed at any time under Settings, Picture, Frame limit. A script sees the offer only after `offers on`.
+
+### What a step down brings
+
+Intel HD 620 with a processor of 2 cores and 4 threads, the same street, milliseconds a frame (`quality-limits` twice and
+`quality-limits-army` once, each quality twice in a play; the means):
+
+| | High | Middle | Low |
+|---|---|---|---|
+| Frame, quiet | 17.6 | 15.8 | 10.8 |
+| of it the game's side of the processor | 10.0 | 9.3 | 7.7 |
+| the card | 16.8 | 14.9 | 10.0 |
+| Frame, with the army | 15.8 | 14.5 | 11.0 |
+| of it the game's side of the processor | 9.6 | 9.5 | 8.4 |
+| the card | 15.0 | 13.7 | 10.2 |
+
+The card is the limit here, and a step down helps. The processor gains only from the smaller number of people and cars, and
+nearly all of that at Low, so Middle is not worth a trial. The same street twice differs by up to 6%.
+
+In `quality-slower` every frame has three times the game's own work on top, which shrinks with the people and cars. Frames took
+23.4 and 23.0 ms at High and 19.5 and 19.7 ms in the trial, so Low has to be kept. `quality-fading` shows how the gain comes:
+22.5 ms at High, then 18.9, 19.0, 18.9, 17.7, 17.4 and 17.5 ms in the six times ten seconds after the step (medians).
+`quality-choice` adds a load that no quality takes away, and Low has to be taken back. With 17 ms of it Low brought 6 to 9%,
+which the noise can carry over a limit of 10%, as it did in one of three plays; so the limit is 12%, and the play adds 30 ms.
 
 ### Measuring overhead
 

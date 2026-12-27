@@ -1,0 +1,25 @@
+# Whether Automatic takes steps back that do not help: with 30 ms more work for the processor in every frame, which nothing takes away,
+# the streets get fewer people and cars after 23 seconds, the picture goes to Low 40 seconds later, and 23 seconds after that everything
+# is back. Look at "now" and "for good reason" in the log and at what FRAMES says. Run with --auto-quality on. Only when it is asked for.
+title off
+tap backspace 3
+guard
+weather clear
+hour 13
+ahead
+busy 30
+quality 2
+place 250 256 270
+wait 12
+quality 2 auto
+wait 8
+frames 12 high still
+wait 30
+frames 10 thin still
+wait 10
+frames 10 low still
+wait 12
+frames 10 back still
+wait 20
+frames 10 end still
+shot quality-choice

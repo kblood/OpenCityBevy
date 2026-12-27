@@ -45,6 +45,7 @@ const measures = Object.entries({
   'costs': 300, 'look-twelve': 240, 'snow-cost': 200, 'snow-cost-2': 200, 'snow-cost-3': 200, 'look-cost': 220, 'country-cost': 200, 'lamp-cost': 220,
   'heli-cost': 180, 'cockpit-cost': 150, 'fill-cost': 220, 'fill-cost-2': 220, 'memory-long': 400, 'crowd-cost': 150, 'crowd-cost-2': 150,
   'glass-cost': 200, 'glass-cost-2': 200,
+  'small-map': 200,
 }).map(([name, seconds]) => one(`play/${name.replace(/-\d$/, '')}.txt`, seconds, name));
 // The same three times without the measuring that Automatic does, with a quality chosen by hand, and with it, in turn (docs/LOOK.md).
 measures.push(...['off', 'fixed', 'measure', 'off-2', 'fixed-2', 'measure-2', 'off-3', 'fixed-3', 'measure-3'].map(name => ({
@@ -52,6 +53,15 @@ measures.push(...['off', 'fixed', 'measure', 'off-2', 'fixed-2', 'measure-2', 'o
 })));
 // Automatic finds the quality itself, from Middle on: meant for a slow graphics card.
 measures.push(...['auto-quality', 'auto-quality-2'].map(name => ({ ...one('play/auto-quality.txt', 300, name), args: ['--auto-quality', 'on'] })));
+// What each quality takes from the processor and the card, what people and cars do by themselves, and whether Automatic goes down only where that helps. `-two` and `-one` hold
+// the game to so many processors, on Linux.
+const finds = ['--auto-quality', 'on'];
+for (const [name, seconds, args] of [['quality-limits', 200, []], ['quality-limits-army', 200, []], ['quality-choice', 220, finds], ['quality-slower', 420, finds], ['quality-fading', 200, []], ['quality-streets', 220, []], ['quality-thin', 160, finds], ['steady', 200, finds]]) {
+  for (const again of ['', '-2']) {
+    measures.push(...Object.entries({ '': '', '-two': '0,1', '-one': '0' })
+      .map(([few, cores]) => ({ ...one(`play/${name}.txt`, seconds, `${name}${few}${again}`), args, cores })));
+  }
+}
 // Who runs the systems: `many` threads as Bevy has it, one for the game's side only, or as the game has it: one for `all` of each side.
 for (const [script, seconds] of [['slow-cpu', 130], ['heavy-cpu', 180], ['hideout-drive', 100], ['both-ways', 90]]) {
   measures.push(...['many', 'one', 'all', 'many-2', 'one-2', 'all-2'].map(name => ({
@@ -336,11 +346,12 @@ function lines(from, to) {
   from.on('end', () => { if (rest) to.write(`${rest}\n`); });
 }
 
-function play({ file, seconds: limit, name, args: more = [] }, mine) {
+function play({ file, seconds: limit, name, args: more = [], cores }, mine) {
   const [dir, log] = [join(out, name), join(out, `${name}.log`)];
   mkdirSync(dir, { recursive: true });
   const from = Date.now();
-  const game = spawn(exe, ['--play', join(root, 'scripts', file), '--draw', '--out', dir, '--limit', String(limit), '--size', option('--size', '1920x1080'), ...more], {
+  const [first, ...before] = cores ? ['taskset', '-c', cores, exe] : [exe];
+  const game = spawn(first, [...before, '--play', join(root, 'scripts', file), '--draw', '--out', dir, '--limit', String(limit), '--size', option('--size', '1920x1080'), ...more], {
     cwd: root, env: cold(name), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
   });
   const told = createWriteStream(log);
@@ -353,7 +364,7 @@ function play({ file, seconds: limit, name, args: more = [] }, mine) {
       if (mine.back) return done();
       if (past.scripts[name]) return;
       const text = readFileSync(log, 'utf8');
-      for (const line of text.split('\n')) if (/^ERROR|^ENGINE FAULT|FAILED|FRAMES|PIECES|SLOW|CLOCK|BLOCKS|COSTS of a frame|^play:|panicked/.test(line)) console.log(`smoke: ${name} ${line.trim()}`);
+      for (const line of text.split('\n')) if (/^ERROR|^ENGINE FAULT|FAILED|FRAMES|PIECES|SLOW|CLOCK|CARD|BLOCKS|COSTS of a frame|uality(:| is) |^play:|panicked/.test(line)) console.log(`smoke: ${name} ${line.trim()}`);
       for (const [, fault] of text.matchAll(/^ENGINE FAULT (.*)$/gm)) faults.push(`${name}: ${fault.trim()}`);
       const verdict = text.match(/^play: .*$/gm)?.at(-1) ?? `no verdict, exit ${code}`;
       past.scripts[name] = { ok: code === 0, exit: code, seconds: (Date.now() - from) / 1000, verdict };

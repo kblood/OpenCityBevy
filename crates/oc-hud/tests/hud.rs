@@ -1148,6 +1148,30 @@ fn automatic_quality_shows_the_active_tier_and_preserves_it_when_selected() {
 }
 
 #[test]
+fn people_and_cars_have_a_setting_that_says_what_the_game_has_come_to() {
+    let (mut settings, mut bindings) = (Settings { thin: true, ..Default::default() }, Bindings::default());
+    let mut desk = Desk { settings: &mut settings, bindings: &mut bindings, saves: &[], no_save: "" };
+    let mut pages = Pages::default();
+    pages.show(Page::Section(Section::Picture));
+    let row = pages.sheet(&desk).unwrap().rows.iter().position(|r| r.text == "People and cars").unwrap();
+    pages.point(row, None);
+    let mut seen = vec![];
+    for nav in [Nav::More, Nav::More, Nav::Accept] {
+        seen.push((pages.sheet(&desk).unwrap().rows[row].right.clone(), desk.settings.fullness()));
+        assert_eq!(pages.press(nav, &mut desk), Some(Do::Changed));
+    }
+    assert_eq!(seen, [("Automatic (Fewer)".into(), 0), ("Full".into(), 2), ("Fewer".into(), 0)]);
+    desk.settings.auto = false;
+    assert_eq!(
+        (pages.sheet(&desk).unwrap().rows[row].right.as_str(), desk.settings.fullness()),
+        ("Automatic", 1),
+        "a quality chosen by hand"
+    );
+    let (s, ..) = settings::parse(r#"{"settings":{"streets":9,"thin":true}}"#);
+    assert_eq!((s.streets, s.thin), (2, true));
+}
+
+#[test]
 fn the_controls_page_tells_of_clashes_on_both_sides() {
     let (mut settings, mut bindings) = (Settings::default(), Bindings::default());
     bindings.set("horn", Side::Keys, Chord::parse("L").unwrap());

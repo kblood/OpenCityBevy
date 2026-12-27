@@ -78,6 +78,31 @@ fn another_size_of_the_hud_is_another_picture() {
 }
 
 #[test]
+fn on_a_slow_processor_the_small_map_rests_and_nothing_else_does() {
+    let mut app = app();
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_micros(16_667)));
+    // How often the map and the money change in a second of a car's drive.
+    let mut drive = |seldom: bool| {
+        app.insert_resource(MapSeldom(seldom));
+        let (mut maps, mut sums, mut last) = (0, 0, (None, String::new()));
+        for _ in 0..60 {
+            let mut player = app.world_mut().query_filtered::<&mut Body, With<Player>>();
+            player.single_mut(app.world_mut()).unwrap().at.x += 4.0;
+            app.world_mut().resource_mut::<Wallet>().cash += 5;
+            app.update();
+            let Screen::Play(shown) = screen(&app) else { panic!("not in play") };
+            let now = (shown.map.clone(), shown.money.cash.clone());
+            (maps, sums) = (maps + u32::from(now.0 != last.0), sums + u32::from(now.1 != last.1));
+            last = now;
+        }
+        (maps, sums)
+    };
+    let (always, seldom) = (drive(false), drive(true));
+    assert_eq!((always.0, seldom.1), (60, always.1));
+    assert!((20..=21).contains(&seldom.0), "{seldom:?}");
+}
+
+#[test]
 fn a_renderer_of_its_own_gets_notes_and_no_picture() {
     let mut app = app();
     app.insert_resource(HudNotes { pause: 0.3, ..Default::default() });
