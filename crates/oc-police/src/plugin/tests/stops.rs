@@ -12,7 +12,7 @@ use std::f32::consts::FRAC_PI_2;
 /// The player drives east at `x`, and a patrol is somewhere with its crew aboard.
 fn street(x: f32, patrol: Vec2, yaw: f32) -> (Game, Entity, Entity) {
     let mut g = Game::new(vec![]);
-    g.app.insert_resource(Wallet { cash: 500 }).init_resource::<Goal>();
+    g.app.insert_resource(Wallet { cash: 500, ..default() }).init_resource::<Goal>();
     let car = g.make_car(Vec3::new(x, 0.0, -98.0), FRAC_PI_2, 1);
     g.send(GetIn { who: g.me, car, seat: 0, force: true });
     let make = move |mut commands: Commands, mut out: Out, mut police: ResMut<Police>, clock: Res<Clock>| {

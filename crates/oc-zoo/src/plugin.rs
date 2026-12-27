@@ -266,6 +266,7 @@ fn think(
             busy: held || g.mission || pressed.focus != Focus::Game,
             hunted: wanted.is_some_and(|w| w.stars > 0),
             cash: wallet.cash,
+            funds: wallet.funds(),
             spare: health.map_or(0.0, |h| (h.now - LEFT).max(0.0)),
             whole: health.is_some_and(|h| h.now >= h.full),
         }

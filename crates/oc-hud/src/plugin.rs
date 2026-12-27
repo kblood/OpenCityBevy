@@ -980,7 +980,11 @@ fn menu_sheet(menu: &Menu, wallet: Option<&Wallet>, picture: &MenuPicture, mirro
     let row = |r: &MenuRow| Row { text: r.text.clone(), right: commas(&r.right), greyed: r.greyed, ..Default::default() };
     Sheet {
         title: menu.title.clone(),
-        cash: wallet.map_or(String::new(), |w| dollars(w.cash)),
+        cash: match wallet {
+            Some(w) if w.account > 0 => format!("{} · BANK {}", dollars(w.cash), dollars(w.account)),
+            Some(w) => dollars(w.cash),
+            None => String::new(),
+        },
         rows: menu.rows.iter().map(row).collect(),
         chosen: menu.chosen.min(menu.rows.len().saturating_sub(1)),
         note: menu.note.clone(),

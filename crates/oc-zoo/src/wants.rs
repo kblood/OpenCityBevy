@@ -21,6 +21,8 @@ pub struct Hero {
     /// The police look for them.
     pub hunted: bool,
     pub cash: i64,
+    /// With what is in the bank, for the ticket and the snack.
+    pub funds: i64,
     /// Can be hurt this much and still stand.
     pub spare: f32,
     /// Nothing is wrong with them.

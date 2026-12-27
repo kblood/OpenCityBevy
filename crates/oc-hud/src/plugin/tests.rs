@@ -22,7 +22,7 @@ fn app() -> App {
         .init_resource::<Prompt>()
         .init_resource::<Held>()
         .init_resource::<Wanted>()
-        .insert_resource(Wallet { cash: 500 })
+        .insert_resource(Wallet { cash: 500, ..default() })
         .add_message::<Notice>()
         .add_message::<Say>()
         .add_message::<Fired>()

@@ -269,9 +269,10 @@ fn won(story: &mut Story, desk: &mut Desk, st: &mut Stage) {
     for (station, text) in picked.iter().flat_map(|p| &p.news).chain(&m.news) {
         st.news.write(RadioNews { station: station.clone(), text: text.clone() });
     }
+    // No more than there is to take, and people in stories take no card.
+    let pay = pay.max(-st.wallet.cash);
     st.give(pay, m.name.clone());
-    // No more than there was to take.
-    let sum = if pay < 0 { format!("you paid ${}", (-pay).min(st.wallet.cash)) } else { format!("${pay}") };
+    let sum = if pay < 0 { format!("you paid ${}", -pay) } else { format!("${pay}") };
     st.tell(format!("Mission passed - {} - {sum}", m.name), true);
     st.play("mission_passed");
     desk.phone.inbox.add(&m.giver, phone::thanks(m, pay));

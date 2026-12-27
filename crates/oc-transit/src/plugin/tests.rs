@@ -141,7 +141,7 @@ impl Game {
         app.add_message::<Teleport>().add_message::<Pay>().add_message::<Say>().add_message::<PlaySound>().add_message::<Notice>();
         app.add_message::<GotIn>().add_message::<GotOut>().add_message::<Crime>().add_message::<Alarm>().add_message::<Crash>();
         app.init_resource::<Blips>().init_resource::<Prompt>().init_resource::<Pressed>().init_resource::<Held>().init_resource::<Wanted>();
-        app.insert_resource(Clock { hour: 12.0, ..Clock::default() }).insert_resource(Wallet { cash: 100 });
+        app.insert_resource(Clock { hour: 12.0, ..Clock::default() }).insert_resource(Wallet { cash: 100, ..default() });
         app.insert_resource(View { eye: at + Vec3::Y * 2.0, forward });
         let city = City { tiles: vec![], parking: vec![], spawn: [0.0; 3], spawn_yaw: 0.0 };
         app.insert_resource(Town { city: Arc::new(city), solids: Arc::new(Solids::from_boxes(vec![])), folder: "none".into() });

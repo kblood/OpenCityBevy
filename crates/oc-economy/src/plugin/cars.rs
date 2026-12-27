@@ -165,7 +165,7 @@ pub(super) fn deal(
 ) {
     let Some((what, id)) = desk.bought.clone() else { return };
     let Some((_, dialog)) = &mut desk.open else { return };
-    let cash = wallet.cash;
+    let cash = wallet.funds();
     // The row as it is now, or the reason why not.
     let check = |rows: Vec<crate::dialog::Row>| match rows.into_iter().find(|r| r.id == id) {
         Some(row) => row.why(cash).map_or(Ok(row), Err),
@@ -181,7 +181,7 @@ pub(super) fn deal(
                     desk.shut(&mut menu, &mut pressed);
                     tuning.write(wants::Workshop { car, place: respray::NAME });
                 }
-                Ok(row) if money::spend(&mut wallet.cash, row.price) => {
+                Ok(row) if wallet.spend(row.price) => {
                     let paint = respray::PAINTS.iter().find(|p| p.0 == row.id).map(|p| p.1);
                     (v.shape, v.on_fire, v.paint) = (1.0, false, paint.unwrap_or(v.paint));
                     fix.write(wants::Fix { car, paint });
@@ -233,7 +233,7 @@ pub(super) fn deal(
                 Err(why) => return dialog.say(why),
             };
             if let Some((model, paint)) = dealer::ordered(&row.id) {
-                if money::spend(&mut wallet.cash, row.price) {
+                if wallet.spend(row.price) {
                     let (yard, body) = (dealer::DELIVERY, grounded(&town, dealer::DELIVERY.at));
                     // The fleet gives it a body this very frame.
                     garaged.fleet.add(model, paint, 1.0, Place::Street { at: body, yaw: yard.yaw });
@@ -247,7 +247,7 @@ pub(super) fn deal(
             let Some((car, (body, mut v, _))) = lot.stands[n].and_then(|e| Some((e, cars.get_mut(e).ok()?))) else {
                 return dialog.say("Not on its stand yet");
             };
-            if money::spend(&mut wallet.cash, row.price) {
+            if wallet.spend(row.price) {
                 let id = garaged.fleet.add(&v.model, v.paint, v.shape, Place::Street { at: body.at, yaw: body.yaw });
                 garaged.out.insert(id);
                 v.keeper = Keeper::Player;
@@ -276,7 +276,7 @@ pub(super) fn deal(
                 None => return,
             };
             if let Some(car) = garaged.fleet.get_mut(n)
-                && money::spend(&mut wallet.cash, row.price)
+                && wallet.spend(row.price)
             {
                 car.place = place;
                 dialog.say(text);

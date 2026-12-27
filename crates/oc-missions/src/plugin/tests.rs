@@ -320,7 +320,7 @@ impl Game {
             .add_message::<Saving>();
         app.init_resource::<Clock>().init_resource::<Pressed>().init_resource::<Wanted>().init_resource::<Held>().init_resource::<Blips>();
         app.init_resource::<Prompt>().init_resource::<Menu>().init_resource::<SaveParts>().init_resource::<Log>();
-        app.insert_resource(Wallet { cash: 500 });
+        app.insert_resource(Wallet { cash: 500, ..default() });
         // Nobody looks, so whoever has to go can go.
         app.insert_resource(View { eye: Vec3::new(0.0, 900.0, 0.0), forward: Vec3::Y });
         let city = oc_city::export::City { tiles: Vec::new(), parking: Vec::new(), spawn: [0.0; 3], spawn_yaw: 0.0 };
@@ -1766,7 +1766,7 @@ fn a_pick_nobody_can_pay_for_is_refused_and_says_what_it_costs() {
                    { "goal": "go", "to": [60, 40], "radius": 3, "text": "Go home." } ] }"##,
     );
     let hero = game.hero;
-    game.app.insert_resource(Wallet { cash: 10 });
+    game.app.insert_resource(Wallet { cash: 10, ..default() });
     game.start_guest();
     game.put(hero, 60.0, 7.0);
     game.wait(0.5);

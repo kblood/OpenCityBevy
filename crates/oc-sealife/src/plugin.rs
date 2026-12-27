@@ -324,7 +324,7 @@ fn strike(
     let sea = &mut *sea;
     let (life, tasks, told) = (&mut sea.life, &mut sea.tasks, &mut sea.told);
     let ours = sea.offered.take().filter(|(text, _)| pressed.focus == Focus::Game && prompt.text == *text).map(|o| o.1);
-    let cash = wallet.map_or(0, |w| w.cash);
+    let cash = wallet.map_or(0, |w| w.funds());
     world.sensed(&sea.kept, |s| {
         if let Some(deed) = ours.filter(|_| pressed.now(Action::Interact)) {
             tasks.act(deed, s, cash, told);

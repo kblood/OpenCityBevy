@@ -114,7 +114,7 @@ impl Tasks {
         if self.is_barred(s.day) {
             return news.push(News::Reply("NOT TODAY. THE ANIMALS HAVE ASKED US.".into()));
         }
-        if h.cash < PRICE {
+        if h.funds < PRICE {
             return news.push(News::Reply(format!("A TICKET IS ${PRICE}. THE HEDGE IS FREE, BUT WE NEVER SAID SO.")));
         }
         self.ticket = Some(s.day);
@@ -130,7 +130,7 @@ impl Tasks {
 
     pub fn eats(&mut self, s: &Senses, news: &mut Vec<News>) {
         let Some(h) = s.hero else { return };
-        if h.cash < SNACK {
+        if h.funds < SNACK {
             return news.push(News::Reply(format!("FRIED DOUGH IS ${SNACK}. LOOKING IS FREE.")));
         }
         news.push(News::Pay { amount: -SNACK, why: "Fried dough at the zoo" });

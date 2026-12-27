@@ -364,6 +364,9 @@ fn a_skipper_who_was_made_with_the_boat_is_at_the_helm_at_once() {
         motion: Motion::Guided,
     });
     run(&mut app, 2);
+    // Off the side of the hull, as the joined game does it in the first frame.
+    app.world_mut().get_mut::<Body>(skipper).unwrap().at = at + Vec3::new(-1.92, -1.4, 0.0);
+    run(&mut app, 1);
     app.world_mut().write_message(GetIn { who: skipper, car, seat: 0, force: false });
     run(&mut app, 2);
     assert_eq!(app.world().get::<Vehicle>(car).unwrap().seats[0], Some(skipper));

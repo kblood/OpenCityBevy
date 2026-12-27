@@ -341,7 +341,7 @@ fn offer(
         return;
     }
     let price = l.price(fun);
-    if wallet.cash < price {
+    if wallet.funds() < price {
         out.note(format!("You need ${price}"));
         out.tell("menu-denied", 0.6, 1.0);
         return;

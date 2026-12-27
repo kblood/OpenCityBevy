@@ -23,9 +23,6 @@ fn cash_never_goes_below_zero() {
     assert_eq!(money::pay(50, -75), 0);
     assert_eq!(money::pay(money::MOST, i64::MAX), money::MOST);
     assert_eq!(money::pay(10, i64::MIN), 0);
-    let mut cash = 100;
-    assert!(!money::spend(&mut cash, 101) && !money::spend(&mut cash, -5) && cash == 100);
-    assert!(money::spend(&mut cash, 100) && cash == 0);
     assert_eq!([0, 999, 1000, 1_234_567].map(money::dollars), ["$0", "$999", "$1,000", "$1,234,567"]);
 }
 

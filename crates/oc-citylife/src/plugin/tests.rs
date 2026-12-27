@@ -83,7 +83,7 @@ impl Game {
         app.configure_sets(Update, (Input, Think, Move, Contact, React, Show).chain());
         app.init_resource::<Weather>().init_resource::<Wanted>().init_resource::<Held>().init_resource::<Blips>();
         app.init_resource::<Prompt>().init_resource::<Pressed>().init_resource::<Told>();
-        app.insert_resource(Wallet { cash: 20 }).insert_resource(Clock { seconds: 10.0, dt: DT, day, hour });
+        app.insert_resource(Wallet { cash: 20, ..default() }).insert_resource(Clock { seconds: 10.0, dt: DT, day, hour });
         app.insert_resource(View { eye: Vec3::new(at.x, 2.0, at.y + 900.0), forward: Vec3::Z });
         let city = City { tiles: Vec::new(), parking: Vec::new(), spawn: [0.0; 3], spawn_yaw: 0.0 };
         app.insert_resource(Town { city: Arc::new(city), solids: Arc::new(Solids::from_boxes(Vec::new())), folder: "".into() });

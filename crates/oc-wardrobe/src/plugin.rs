@@ -146,7 +146,7 @@ fn keys(
             (Action::Right, Key::Right),
         ];
         if let Some((_, key)) = table.into_iter().find(|(a, _)| pressed.now(*a)) {
-            let deed = o.page.press(key, &mut w.closet, wallet.cash);
+            let deed = o.page.press(key, &mut w.closet, wallet.funds());
             if let Some(name) = deed.sound {
                 sound.write(blip(name));
             }

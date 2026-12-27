@@ -222,10 +222,10 @@ pub(super) fn deals(
     // Food and weapons are not in this list: they are the counter's.
     let Some(row) = rows.into_iter().find(|r| r.id == id) else { return };
     let Some((_, dialog)) = &mut desk.open else { return };
-    if let Some(why) = row.why(wallet.cash) {
+    if let Some(why) = row.why(wallet.funds()) {
         return dialog.say(why);
     }
-    if !row.payout && !money::spend(&mut wallet.cash, row.price) {
+    if !row.payout && !wallet.spend(row.price) {
         return;
     }
     let estate = &mut holdings.0;

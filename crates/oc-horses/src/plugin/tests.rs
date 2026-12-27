@@ -73,7 +73,7 @@ fn game(at: Vec3) -> (App, Entity) {
     app.add_message::<MissionStarted>().add_message::<Setback>().add_message::<Saving>().add_message::<Restored>();
     app.init_resource::<Clock>().init_resource::<Prompt>().init_resource::<Pressed>().init_resource::<Menu>();
     app.init_resource::<Blips>().init_resource::<SaveParts>().init_resource::<Told>();
-    app.insert_resource(Wallet { cash: 5000 });
+    app.insert_resource(Wallet { cash: 5000, ..default() });
     app.world_mut().resource_mut::<Clock>().hour = 12.0;
     // Away from the barn, so that nothing is seen to appear.
     app.insert_resource(View { eye: at + Vec3::Y * 2.0, forward: Vec3::X });

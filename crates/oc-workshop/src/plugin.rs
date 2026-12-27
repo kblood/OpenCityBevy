@@ -53,7 +53,7 @@ fn enter(
     let tune = tuned.map_or(Tune::default(), |t| t.0.clone());
     let hint = if e.his { "" } else { "Not your car: keep it in a garage, or the work goes with it" };
     let page = Page::new(e.subject, tune, vehicle.paint, hint);
-    draw(&page, &e.place, wallet.cash, &mut menu);
+    draw(&page, &e.place, wallet.funds(), &mut menu);
     lift.0 = Some(Job { page, car: e.car, place: e.place.clone(), at: body.at, turn: FIRST_LOOK, paid: false });
     pressed.focus = Focus::Menu;
     // The press that opened it chooses nothing.
@@ -91,7 +91,7 @@ fn work(
         notice.write(Notice { text: "The mechanics want no trouble with the police".into(), big: false, answer: true });
         shut = true;
     }
-    let mut cash = wallet.cash;
+    let mut cash = wallet.funds();
     if !shut {
         if menu.chosen != job.page.index() && job.page.point(menu.chosen) {
             click("menu-move");
@@ -173,7 +173,7 @@ mod tests {
         let mut app = App::new();
         app.add_message::<Pay>().add_message::<SaveRequest>().add_message::<PlaySound>().add_message::<Notice>();
         app.init_resource::<Menu>().init_resource::<Pressed>().init_resource::<Wanted>().init_resource::<Heard>();
-        app.insert_resource(Wallet { cash: 1000 });
+        app.insert_resource(Wallet { cash: 1000, ..default() });
         app.configure_sets(Update, (Phase::Think, Phase::React).chain());
         app.add_plugins(WorkshopPlugin);
         let listen = |mut heard: ResMut<Heard>,

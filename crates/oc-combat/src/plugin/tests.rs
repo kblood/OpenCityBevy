@@ -26,7 +26,7 @@ impl Street {
         app.add_message::<Teleport>().add_message::<Pay>().add_message::<GiveWeapon>().add_message::<Notice>().add_message::<PlaySound>();
         app.add_message::<Effect>().add_message::<Fired>().add_message::<Died>().add_message::<Alarm>().add_message::<Crime>();
         app.add_message::<Setback>().add_message::<Saving>().add_message::<Restored>();
-        app.init_resource::<Pressed>().init_resource::<SaveParts>().insert_resource(Wallet { cash: 50 });
+        app.init_resource::<Pressed>().init_resource::<SaveParts>().insert_resource(Wallet { cash: 50, ..default() });
         app.insert_resource(Clock { seconds: 100.0, dt: 0.02, ..default() });
         app.insert_resource(View { eye: Vec3::new(0.0, 1.7, -3.0), forward: Vec3::Z });
         let city = City { tiles: vec![], parking: vec![], spawn: [0.0, 0.0, -40.0], spawn_yaw: 0.0 };

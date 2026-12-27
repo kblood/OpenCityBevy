@@ -101,7 +101,7 @@ impl Game {
         app.add_message::<GiveWeapon>().add_message::<Pay>().add_message::<Say>().add_message::<PlaySound>().add_message::<Effect>();
         app.add_message::<Alarm>().add_message::<Fired>().add_message::<Died>().add_message::<Hurt>();
         app.insert_resource(Clock { hour: 12.0, ..Clock::default() }).init_resource::<Pressed>();
-        app.insert_resource(Wallet { cash: 500 });
+        app.insert_resource(Wallet { cash: 500, ..default() });
         app.insert_resource(View { eye: Vec3::new(0.0, 2.0, -97.0), forward: Vec3::Z });
         let city = City { tiles: vec![], parking: vec![], spawn: [0.0; 3], spawn_yaw: 0.0 };
         app.insert_resource(Town { city: Arc::new(city), solids: Arc::new(Solids::from_boxes(vec![])), folder: "none".into() });

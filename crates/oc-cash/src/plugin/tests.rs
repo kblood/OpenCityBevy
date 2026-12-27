@@ -35,7 +35,7 @@ impl Game {
         app.configure_sets(Update, (Input, Think, Move, Contact, React, Show).chain());
         app.init_resource::<Blips>().init_resource::<Heard>().init_resource::<SaveParts>().init_resource::<Held>();
         app.init_resource::<Prompt>().init_resource::<Pressed>().init_resource::<Menu>();
-        app.insert_resource(Wallet { cash });
+        app.insert_resource(Wallet { cash, ..default() });
         let city = City { tiles: Vec::new(), parking: Vec::new(), spawn: [0.0; 3], spawn_yaw: 0.0 };
         app.insert_resource(Town { city: Arc::new(city), solids: Arc::new(Solids::from_boxes(Vec::new())), folder: "no".into() });
         app.add_plugins(CashPlugin);
@@ -62,7 +62,7 @@ impl Game {
     /// In the pocket and in the bank.
     fn money(&self) -> (i64, i64) {
         let w = self.app.world();
-        (w.resource::<Wallet>().cash, w.resource::<Savings>().0)
+        (w.resource::<Wallet>().cash, w.resource::<Wallet>().account)
     }
     fn menu(&self) -> &Menu {
         self.app.world().resource()
@@ -149,10 +149,10 @@ fn the_account_is_saved_and_nothing_else() {
     g.send(Saving);
     let saved = g.app.world().resource::<SaveParts>().0["cash"].clone();
     assert_eq!(saved, serde_json::json!({ "account": 100 }));
-    g.app.insert_resource(Savings(9999));
+    g.app.world_mut().resource_mut::<Wallet>().account = 9999;
     g.send(Restored);
-    assert_eq!(g.app.world().resource::<Savings>().0, 100);
+    assert_eq!(g.app.world().resource::<Wallet>().account, 100);
     g.app.world_mut().resource_mut::<SaveParts>().0.clear();
     g.send(Restored);
-    assert_eq!(g.app.world().resource::<Savings>().0, 0, "a new game begins without");
+    assert_eq!(g.app.world().resource::<Wallet>().account, 0, "a new game begins without");
 }

@@ -155,6 +155,10 @@ impl Craft {
     }
 }
 
+/// When a boat was made that somebody asked for.
+#[derive(Component)]
+struct Made(f64);
+
 /// On somebody in the water who was told to get into a boat that is still too far off: they swim to it.
 #[derive(Component)]
 struct Boards {
@@ -631,13 +635,13 @@ fn put_off(
 }
 
 /// A boat somebody asks for. Its owner stays who asked, and it lies at anchor where it is put.
-fn answer_make(mut asked: MessageReader<MakeCar>, (yard, sea): (Res<Yard>, Res<Sea>), mut commands: Commands) {
+fn answer_make(mut asked: MessageReader<MakeCar>, (yard, sea, clock): (Res<Yard>, Res<Sea>, Res<Clock>), mut commands: Commands) {
     for m in asked.read() {
         let (Some(kind), at) = (yard.find(&m.model), flat(m.at)) else { continue };
         if still(at).is_none() {
             warn!("no water for the {} at {at}", m.model);
         } else if let Ok(mut e) = commands.get_entity(m.entity) {
-            e.try_insert(Craft::new(kind, at, m.yaw, &sea).bundle(&yard, m.paint, m.keeper, m.owner));
+            e.try_insert(Craft::new(kind, at, m.yaw, &sea).bundle(&yard, m.paint, m.keeper, m.owner)).try_insert(Made(clock.seconds));
         }
     }
 }
@@ -649,7 +653,7 @@ fn answer_get_in(
     mut people: Folk,
     swimmers: Query<Has<Hauls>, With<Swimmer>>,
     steppers: Query<&Steps>,
-    owners: Query<&Owner>,
+    (owners, made): (Query<&Owner>, Query<&Made>),
     mut commands: Commands,
     mut got_in: MessageWriter<GotIn>,
     mut got_out: MessageWriter<GotOut>,
@@ -660,12 +664,13 @@ fn answer_get_in(
         let (m, seat) = (&yard.0[craft.kind].model, g.seat as usize);
         // A crew that was made together with its boat takes its places at once.
         let crew = || owners.get(g.car).is_ok_and(|o| o.0 != "core" && owners.get(g.who).is_ok_and(|w| w == o));
-        // They are put down in its very middle, where nobody gets to on foot. An empty boat would be taken for one that is free.
-        let new = flat(body.at).distance(flat(craft.boat.at)) < 0.5;
+        let near = craft.boat.gap(m, body.at + Vec3::Y * 0.6) < REACH + 1.2 && craft.boat.velocity.length() < boat::BOARDS + 2.0;
+        // They are put down in its very middle, and slide off its side before they can sit. An empty boat would be taken for one
+        // that is free.
+        let new = near && made.get(g.car).is_ok_and(|m| clock.seconds - m.0 < 3.0);
         // The police lift whoever they have cuffed over the side.
         let lifted = *act == Act::Cuffed;
         let own = craft.course.is_some_and(|c| c.2 == g.who) || new && crew() || vehicle.keeper == Keeper::Police && (lifted || crew());
-        let near = craft.boat.gap(m, body.at + Vec3::Y * 0.6) < REACH + 1.2 && craft.boat.velocity.length() < boat::BOARDS + 2.0;
         let there = vehicle.seats.get(seat).copied().flatten();
         if !near && !own && !player && swimmers.contains(g.who) && body.at.distance(craft.boat.at) < 40.0 {
             // Asked again and again until they sit.

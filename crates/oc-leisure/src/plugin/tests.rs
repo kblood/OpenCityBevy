@@ -53,7 +53,7 @@ impl Test {
         app.configure_sets(Update, (Input, Think, Move, Contact, React, Show).chain());
         app.init_resource::<Held>().init_resource::<Pressed>().init_resource::<Prompt>().init_resource::<Menu>();
         app.init_resource::<Wanted>().init_resource::<Blips>().init_resource::<SaveParts>();
-        app.insert_resource(Wallet { cash });
+        app.insert_resource(Wallet { cash, ..default() });
         app.insert_resource(View { eye: at + Vec3::Y * 1.6, forward: Vec3::NEG_Z });
         app.insert_resource(Clock { seconds: 0.0, dt: DT, day: 2, hour: 13.0 });
         let mole = Obb::new(Vec3::new(630.0, 0.31, -150.0), Vec3::new(30.0, 0.62, 6.0), 0.0, 0.0, Kind::Solid);

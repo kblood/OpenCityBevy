@@ -168,7 +168,7 @@ pub(super) fn play(
 
     // Not by the very press that ended the last one.
     if s.result.is_some() && keys.main_now && s.time - s.ended > 0.8 {
-        again(l, &mut s, &now, wallet.cash, &mut out);
+        again(l, &mut s, &now, wallet.funds(), &mut out);
         now.keys.main_now = false;
     }
     let was_over = s.result.is_some();

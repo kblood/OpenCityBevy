@@ -67,7 +67,9 @@ pub(super) fn board(
     };
     match wheel::waiting(angle).filter(|c| !taken(*c)) {
         None => prompt.offer(RANK_WHEEL, format!("RIDE THE WHEEL · ${} · wait for a free cabin", wheel::FARE)),
-        Some(_) if wallet.cash < wheel::FARE => prompt.offer(RANK_WHEEL, format!("RIDE THE WHEEL · ${} · not enough money", wheel::FARE)),
+        Some(_) if wallet.funds() < wheel::FARE => {
+            prompt.offer(RANK_WHEEL, format!("RIDE THE WHEEL · ${} · not enough money", wheel::FARE))
+        }
         Some(cabin) => {
             prompt.offer(RANK_WHEEL, format!("E  RIDE THE WHEEL · ${}", wheel::FARE));
             if uses {

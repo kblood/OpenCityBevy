@@ -396,10 +396,14 @@ pub(super) fn tickets(
         let text: String = match () {
             () if real.robbed > 0.0 => format!("THE DRIVER WILL NOT LET YOU ON{take}"),
             () if wanted.stars > 0 => format!("NO RIDE WITH THE POLICE AFTER YOU{take}"),
-            () if wallet.cash < FARE => format!("LINE {} · THE FARE IS ${FARE}", line.number),
+            () if wallet.funds() < FARE => format!("LINE {} · THE FARE IS ${FARE}", line.number),
             () => format!("E  RIDE LINE {} - ${FARE}{take}", sign(run.line, halted.map_or("", |s| s.toward))),
         };
-        if press(&mut prompt, 21, text, tap) && real.robbed == 0.0 && wanted.stars == 0 && wallet.cash >= FARE && vehicle.seats[1].is_none()
+        if press(&mut prompt, 21, text, tap)
+            && real.robbed == 0.0
+            && wanted.stars == 0
+            && wallet.funds() >= FARE
+            && vehicle.seats[1].is_none()
         {
             // They pay once they sit.
             out.get_in.write(GetIn { who: me.who, car: real.car, seat: 1, force: false });

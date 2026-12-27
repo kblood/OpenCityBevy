@@ -144,7 +144,7 @@ fn facts<'a>(desk: &'a Desk, st: &Stage, hero: &Hero, all: bool) -> Facts<'a> {
         work: desk.work.as_ref().map(|w| w.name().into()),
         wanted: st.wanted.stars > 0,
         driving: hero.drives,
-        cash: st.wallet.cash,
+        cash: st.wallet.funds(),
         cab_called: desk.cab.is_some(),
         engaged: engaged(desk, st),
         hinted: st.now() - desk.hinted_at < f64::from(LISTEN),

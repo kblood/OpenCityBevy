@@ -248,7 +248,7 @@ impl Around<'_, '_> {
             dt: self.clock.dt,
             wind: air.wind,
             rain: air.rain,
-            cash: self.wallet.as_ref().map_or(0, |w| w.cash),
+            cash: self.wallet.as_ref().map_or(0, |w| w.funds()),
             held: self.held.as_ref().map_or("", |h| &h.weapon),
             arms: self.arms.0.as_deref(),
             stars: self.wanted.as_ref().map_or(0, |w| w.stars),

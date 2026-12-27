@@ -155,7 +155,7 @@ pub fn stops(
         Word::Greet => talk(&mut out, greeting(fault)),
         Word::Decide | Word::ByPost => {
             let post = word == Word::ByPost;
-            let costs = fine(fault).min(wallet.map_or(0, |w| w.cash)).max(0);
+            let costs = fine(fault).min(wallet.map_or(0, |w| w.funds())).max(0);
             let mercy = p.stops.done == 0 && !post && fault != Fault::Pavement && p.stops.dice.unit() < MERCY;
             if costs == 0 || mercy {
                 talk(&mut out, "Let us leave it at a warning this time. Drive carefully.");

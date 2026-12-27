@@ -520,7 +520,7 @@ fn an_officer_bandages_a_wounded_one() {
 fn a_tired_officer_who_is_alone_takes_money_or_does_not() {
     for takes in [true, false] {
         let mut g = Game::hunt(1);
-        g.app.insert_resource(Wallet { cash: 1000 });
+        g.app.insert_resource(Wallet { cash: 1000, ..default() });
         g.officer(Vec3::new(0.0, 0.0, -87.0), PI);
         // Officer number one is tired at noon.
         assert!(deals::tired(1, 12.0));
@@ -546,7 +546,7 @@ fn a_tired_officer_who_is_alone_takes_money_or_does_not() {
 fn nobody_pays_an_officer_without_having_read_the_price() {
     for shown in [false, true] {
         let mut g = Game::hunt(1);
-        g.app.insert_resource(Wallet { cash: 1000 });
+        g.app.insert_resource(Wallet { cash: 1000, ..default() });
         g.officer(Vec3::new(0.0, 0.0, -87.0), PI);
         let price = deals::price(1);
         let offers = |g: &mut Game| (0..40).map(|_| (g.run(0.051), g.offered()).1).find(|text| text.contains("OFFER $"));

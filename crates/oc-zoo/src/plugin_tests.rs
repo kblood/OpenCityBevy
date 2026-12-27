@@ -37,7 +37,7 @@ fn game(at: Vec2) -> App {
     app.add_message::<Alarm>().add_message::<Fired>().add_message::<MissionStarted>().add_message::<MissionEnded>();
     app.add_message::<Saving>().add_message::<Restored>();
     app.init_resource::<Clock>().init_resource::<Prompt>().init_resource::<Pressed>().init_resource::<Assets<Mesh>>();
-    app.init_resource::<Blips>().init_resource::<SaveParts>().insert_resource(Wallet { cash: 50 });
+    app.init_resource::<Blips>().init_resource::<SaveParts>().insert_resource(Wallet { cash: 50, ..default() });
     app.world_mut().resource_mut::<Clock>().hour = 12.0;
     app.insert_resource(View { eye: lift(at, 2.0), forward: Vec3::Z });
     app.add_plugins(ZooPlugin).add_systems(Update, core.before(Phase::Think));

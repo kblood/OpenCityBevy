@@ -98,7 +98,10 @@ impl Game {
         use Phase::*;
         app.configure_sets(Update, (Input, Think, Move, Contact, React, Show).chain());
         app.init_resource::<Held>().init_resource::<Pressed>().init_resource::<Prompt>().init_resource::<Blips>();
-        app.init_resource::<SaveParts>().init_resource::<Heard>().init_resource::<Goal>().insert_resource(Wallet { cash: 100 });
+        app.init_resource::<SaveParts>()
+            .init_resource::<Heard>()
+            .init_resource::<Goal>()
+            .insert_resource(Wallet { cash: 100, ..default() });
         app.insert_resource(View { eye: Vec3::new(446.0, 2.0, 7.0), forward: Vec3::X });
         app.insert_resource(Clock { seconds: 0.0, dt: DT, day: 1, hour: 14.0 });
         let city = City { tiles: Vec::new(), parking: Vec::new(), spawn: [0.0; 3], spawn_yaw: 0.0 };

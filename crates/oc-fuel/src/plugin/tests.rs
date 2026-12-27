@@ -78,7 +78,7 @@ impl Game {
         app.configure_sets(Update, (Input, Think, Move, Contact, React, Show).chain());
         app.init_resource::<Blips>().init_resource::<Heard>().init_resource::<Pedal>().init_resource::<SaveParts>();
         app.init_resource::<Prompt>().init_resource::<Pressed>();
-        app.insert_resource(Wallet { cash: 500 });
+        app.insert_resource(Wallet { cash: 500, ..default() });
         app.insert_resource(Clock { seconds: 0.0, dt: DT, day: 1, hour: 14.0 });
         let city = City { tiles: Vec::new(), parking: Vec::new(), spawn: [0.0; 3], spawn_yaw: 0.0 };
         app.insert_resource(Town { city: Arc::new(city), solids: Arc::new(Solids::from_boxes(Vec::new())), folder: "no".into() });
@@ -322,7 +322,7 @@ fn nobody_owes_the_station_anything() {
     let car = g.car("mote_hatch", lane());
     g.sit(car);
     g.set(car, 10.0);
-    g.app.insert_resource(Wallet { cash: 5 });
+    g.app.insert_resource(Wallet { cash: 5, ..default() });
     g.run(0.1);
     g.tap();
     g.run(4.0);

@@ -263,7 +263,7 @@ pub(super) fn hear(
     };
     for _ in on.read().filter(|g| g.who == me.who && g.car == boat.car && g.seat != 0) {
         if !std::mem::replace(&mut p.ferry.paid, true) {
-            if wallet.cash >= FARE {
+            if wallet.funds() >= FARE {
                 out.fare(FARE, "Ferry");
             } else {
                 out.say("Skipper", "Pay me next time, then.");

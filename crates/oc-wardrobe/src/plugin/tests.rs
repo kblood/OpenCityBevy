@@ -13,7 +13,7 @@ impl Game {
         use Phase::*;
         app.configure_sets(Update, (Input, Think, Move, Contact, React, Show).chain());
         app.init_resource::<Menu>().init_resource::<Pressed>().init_resource::<Prompt>().init_resource::<Wanted>();
-        app.init_resource::<Held>().init_resource::<SaveParts>().insert_resource(Wallet { cash: 100 });
+        app.init_resource::<Held>().init_resource::<SaveParts>().insert_resource(Wallet { cash: 100, ..default() });
         app.insert_resource(Clock { seconds: 10.0, dt: 0.05, day: 1, hour: 12.0 });
         app.add_plugins(WardrobePlugin);
         let begin = |mut p: ResMut<Prompt>, mut c: ResMut<Clock>| {
