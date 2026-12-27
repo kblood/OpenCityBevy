@@ -4,6 +4,14 @@ The newest version stands first. Only what a player notices is listed; every sin
 (`git log`), where each version begins with a commit called `Version 0.5.NN`. How the numbers work is in
 [docs/ROADMAP.md](docs/ROADMAP.md).
 
+## 0.5.59 · 27 December 2026
+
+- Tennis: walk up to the court where two people play, and one of them makes room for you. To five points. Run to the ring, swing just
+  before the ball is there, and look where it shall go. The first win of a day pays $15.
+- A pool hall has opened by the arcade. Eight-ball against a rival for $10, and the winner takes $20. The rival gets better the more you
+  win.
+- You and the rival walk round the table to the ball, bend over the cue and strike; nobody is moved in sight.
+
 ## 0.5.58 · 27 December 2026
 
 - Spun Gold, the jeweller, can be robbed: break the glass cases by day, or come at night for the safe in the staff room. A guard walks
