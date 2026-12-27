@@ -13,7 +13,7 @@ use oc_contract::{Body, Clock, Person, Phase, Player, Town, View};
 use oc_interiors::Room;
 use oc_water::{swim::Way, wants as water};
 use {
-    oc_army::wants as army, oc_combat::wants as combat, oc_figures::wants as figures, oc_hideouts::wants as hideouts,
+    oc_army::wants as army, oc_combat::wants as combat, oc_figures::wants as figures, oc_hideouts::wants as hideouts, oc_hud::wants as hud,
     oc_police::wants as police,
 };
 
@@ -22,6 +22,7 @@ impl Plugin for TacticsJoin {
     fn build(&self, app: &mut App) {
         app.add_systems(Update, (team, plain, kneels, rooms, lenient, air, reach, smoke).in_set(Between::Begin))
             .add_systems(Update, hidden.in_set(Between::Begin).run_if(resource_exists::<Town>))
+            .add_systems(Update, sought.in_set(Phase::Show))
             .add_systems(Update, (dog, torches).in_set(Phase::Show).run_if(resource_exists::<Stage>.and_then(resource_exists::<Town>)));
     }
 }
@@ -94,6 +95,26 @@ fn air(
 ) {
     no_gas.set_if_neq(combat::TeamSmoke(smoke.0));
     no_smoke.set_if_neq(police::GasOut(gas.0));
+}
+
+/// What the police look for, in the words of the HUD's box.
+fn sought(from: Res<police::Described>, mut to: ResMut<hud::Sought>) {
+    if from.is_changed() {
+        let signs = from.signs.iter().map(|s| (words(s), s.fits)).collect();
+        to.set_if_neq(hud::Sought { signs, known: from.known });
+    }
+}
+fn words(sign: &police::Sign) -> String {
+    let of = match &sign.of {
+        police::SignOf::Top => "top".into(),
+        police::SignOf::Legs => "trousers".into(),
+        police::SignOf::Head => "hat or hair".into(),
+        police::SignOf::Mask => return "Masked".into(),
+        police::SignOf::Car(model) => oc_economy::dealer::name_of(model),
+    };
+    let mut colour = sign.colour.to_owned();
+    colour[..1].make_ascii_uppercase();
+    format!("{colour} {of}")
 }
 
 fn reach(from: Res<police::OutOfReach>, mut to: ResMut<combat::OutOfReach>) {

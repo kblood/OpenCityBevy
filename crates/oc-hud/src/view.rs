@@ -26,6 +26,8 @@ pub struct Places {
     pub lines: Area,
     pub dash: Area,
     pub flight: Area,
+    /// What the police look for, under the notice. Where there are no figures of an aircraft it may go down to the dash.
+    pub sought: Area,
     /// Lies over the aim, the tip, the notice and the bar: none of them is shown while the wheel is.
     pub wheel: Area,
 }
@@ -38,7 +40,9 @@ impl Places {
         let map = Area::new(m, vitals.y - 2 - side, side, side);
         let column = (w / 4 + 24).min(170);
         let right = w - m - column;
-        let dash = Area::new(w - m - 62, h - m - 32, 62, 32);
+        // On the smallest picture the dash has no row for the indicators and the radio: the words need the room.
+        let deep = if h < 240 { 32 } else { 44 };
+        let dash = Area::new(w - m - 62, h - m - deep, 62, deep);
         // The middle column, between the small map and the speed.
         let (x0, x1) = (map.x + side + 4, dash.x - 4);
         let tall = if h < 240 { 3 } else { 4 };
@@ -54,6 +58,8 @@ impl Places {
         let (top, wide) = (notice.y, (w / 2 - side - 2 * m).min(w / 2 - 70).min(220));
         let deep = (prompt.y - 1 - top).min(240);
         let wheel = Area::new(w / 2 - wide, top, 2 * wide, deep);
+        let flight = Area::new(dash.x, dash.y - 50, dash.w, 48);
+        let under = notice.y + notice.h + 1;
         Places {
             map,
             vitals,
@@ -68,13 +74,14 @@ impl Places {
             prompt,
             lines,
             dash,
-            flight: Area::new(dash.x, dash.y - 50, dash.w, 48),
+            flight,
+            sought: Area::new(right, under, column, (flight.y - 1 - under).min(6 * LINE + 4)),
             wheel,
         }
     }
 
     /// Those that may be shown together.
-    pub fn all(&self) -> [(&'static str, Area); 14] {
+    pub fn all(&self) -> [(&'static str, Area); 15] {
         [
             ("map", self.map),
             ("vitals", self.vitals),
@@ -90,6 +97,7 @@ impl Places {
             ("lines", self.lines),
             ("dash", self.dash),
             ("flight", self.flight),
+            ("sought", self.sought),
         ]
     }
 
@@ -172,6 +180,15 @@ impl Places {
             let n = self.hint(s).len() as i32;
             n > 1 && n * LINE + 4 + 1 + self.bar.h > self.deep(s)
         }
+    }
+
+    /// Where the police's description stands: nowhere while the wheel, or the words, the prompt or the bar are there.
+    pub fn sought_at(&self, s: &Shown) -> Option<Area> {
+        if s.wheel.is_some() || s.aside() || s.bar.is_some() && self.hint(s).len() > 1 {
+            return None;
+        }
+        let low = if s.flight.is_some() { self.flight.y } else { self.dash.y };
+        Some(Area { h: (low - 1 - self.sought.y).min(6 * LINE + 4), ..self.sought })
     }
 
     /// Left of the aim, from under the notice down to where the aim ends.
@@ -650,6 +667,17 @@ pub struct Dash {
     pub shape: u8,
     /// How full the tank is, 0 to 100, when there is one.
     pub fuel: Option<u8>,
+    /// The indicators, left and right, as they are lit now.
+    pub arrows: (bool, bool),
+    /// The station that is on, or nothing.
+    pub radio: String,
+}
+
+/// What the police look for and whether it still fits; and whether they would know the player.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SoughtShown {
+    pub signs: Vec<(String, bool)>,
+    pub known: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -695,6 +723,7 @@ pub struct Shown {
     pub stars: Stars,
     pub money: Money,
     pub gun: Gun,
+    pub sought: SoughtShown,
     pub goal: GoalShown,
     pub notice: NoticeShown,
     pub aim: Aim,
@@ -982,6 +1011,30 @@ fn draw_tip(c: &mut Canvas, a: Area, t: &TipShown) {
     }
 }
 
+fn draw_sought(c: &mut Canvas, a: Area, s: &SoughtShown) {
+    if s.signs.is_empty() || a.h < 2 * LINE + 4 {
+        return;
+    }
+    let rows = (s.signs.len() as i32).min((a.h - 4) / LINE - 1).max(0);
+    let title = if s.known { "Police look for" } else { "They do not know you" };
+    let title = cut(title, a.w - 7);
+    let signs: Vec<String> = s.signs.iter().take(rows as usize).map(|t| cut(&t.0, a.w - 7)).collect();
+    let wide = signs.iter().map(|t| width(t)).fold(width(&title), i32::max) + 7;
+    let ink = if s.known { AMBER } else { [96, 214, 104, 255] };
+    let a = Area::new(a.x + a.w - wide, a.y, wide, (rows + 1) * LINE + 3);
+    c.rect(a, PANEL);
+    c.rect(Area::new(a.x + a.w - 1, a.y, 1, a.h), ink);
+    c.text(a.x + 3, a.y + 2, &title, 1, ink);
+    for (i, (text, sign)) in signs.iter().zip(&s.signs).enumerate() {
+        let y = a.y + 2 + (i as i32 + 1) * LINE;
+        c.text(a.x + 3, y, text, 1, if sign.1 { WHITE } else { DIM });
+        // What fits no longer is struck out.
+        if !sign.1 {
+            c.rect(Area::new(a.x + 2, y + 4, width(text) + 2, 1), DIM);
+        }
+    }
+}
+
 /// How wide the bar is where there is room, and the words and the prompt beside the aim.
 const BAR: i32 = 150;
 const BESIDE: i32 = 268;
@@ -1091,7 +1144,32 @@ pub(crate) fn draw_line(c: &mut Canvas, a: Area, l: &LineShown) {
     }
 }
 
+const ARROW: [&str; 7] = ["...#", "..##", ".###", "####", ".###", "..##", "...#"];
+const PUMP: [&str; 7] = ["####...", "#..#.#.", "#..#..#", "####..#", "#####.#", "####.##", "####..."];
+
 fn draw_dash(c: &mut Canvas, a: Area, d: &Dash) {
+    // The indicators on both sides of the radio.
+    let green = [96, 214, 104, 255];
+    let mut arrow = |right: bool| {
+        for (j, row) in ARROW.iter().enumerate() {
+            for (i, _) in row.bytes().enumerate().filter(|b| b.1 == b'#') {
+                let x = if right { a.x + a.w - 2 - i as i32 } else { a.x + 1 + i as i32 };
+                c.rect(Area::new(x, a.y + 1 + j as i32, 1, 1), green);
+            }
+        }
+    };
+    let top = a.h > 40;
+    if top && d.arrows.0 {
+        arrow(false);
+    }
+    if top && d.arrows.1 {
+        arrow(true);
+    }
+    if top && !d.radio.is_empty() {
+        let name = cut(&d.radio, a.w - 14);
+        c.edged(a.x + (a.w - width(&name)) / 2, a.y + 1, &name, 1, DIM);
+    }
+    let a = if top { Area::new(a.x, a.y + 11, a.w, a.h - 11) } else { a };
     let speed = d.speed.min(999).to_string();
     c.edged_right(a.x + a.w - 27, a.y + 4, &speed, 2, WHITE);
     c.edged(a.x + a.w - 24, a.y + 1, &d.gear.to_string(), 1, AMBER);
@@ -1099,15 +1177,19 @@ fn draw_dash(c: &mut Canvas, a: Area, d: &Dash) {
     // A small pump and what is left in the tank, red when it is time to fill up.
     if let Some(fuel) = d.fuel {
         let ink = if fuel < 15 { RED } else { WHITE };
-        for (j, row) in ["###..", "#.#.#", "###.#", "####.", "###.."].iter().enumerate() {
+        for (j, row) in PUMP.iter().enumerate() {
             for (i, _) in row.bytes().enumerate().filter(|b| b.1 == b'#') {
-                c.rect(Area::new(a.x + 2 + i as i32, a.y + 21 + j as i32, 1, 1), ink);
+                c.rect(Area::new(a.x + 1 + i as i32, a.y + 20 + j as i32, 1, 1), ink);
             }
         }
-        let bar = Area::new(a.x + 9, a.y + 21, a.w - 10, 5);
+        let bar = Area::new(a.x + 10, a.y + 20, a.w - 11, 7);
         c.rect(bar, DARK);
         if fuel > 0 {
-            c.rect(Area::new(bar.x + 1, bar.y + 1, ((bar.w - 2) * fuel as i32 / 100).max(1), 3), ink);
+            c.rect(Area::new(bar.x + 1, bar.y + 1, ((bar.w - 2) * fuel as i32 / 100).max(1), 5), ink);
+        }
+        // Marks at each quarter, so that it reads at a glance.
+        for i in 1..4 {
+            c.rect(Area::new(bar.x + bar.w * i / 4, bar.y + 1, 1, 2), DARK);
         }
     }
     // The car's shape, once it has a scratch.
@@ -1147,7 +1229,7 @@ pub fn draw(c: &mut Canvas, city: &CityMap, now: &Shown, last: Option<&Shown>) -
     // The wheel lies over others, and the glass and the gas under all: all is drawn again when one of them comes and goes, and when
     // the player sits down at some dials or gets up. There the words take the place of the tip.
     let under =
-        |s: &Shown| (s.wheel.is_some(), s.aim.scope, s.veil, s.dials, s.over_the_tip(&p), (s.dials && s.flight.is_some(), s.tip.tall));
+        |s: &Shown| (s.wheel.is_some(), s.aim.scope, s.veil, s.dials, s.over_the_tip(&p), (s.flight.is_some(), s.tip.tall, p.sought_at(s)));
     let last = last.filter(|l| under(l) == under(now));
     if last.is_none() {
         c.wipe(c.whole());
@@ -1180,6 +1262,9 @@ pub fn draw(c: &mut Canvas, city: &CityMap, now: &Shown, last: Option<&Shown>) -
     part!(stars, p.stars, |v| draw_stars(c, p.stars, v));
     part!(money, p.money, |v| draw_money(c, p.money, v));
     part!(gun, p.gun, |v| draw_gun(c, p.gun, v));
+    if let Some(place) = p.sought_at(now) {
+        part!(sought, place, |v| draw_sought(c, place, v));
+    }
     part!(goal, p.goal, |v| draw_goal(c, p.goal, v));
     part!(notice, p.notice, |v| draw_notice(c, p.notice, v));
     part!(aim, p.aim, |v| draw_aim(c, p.aim, v));

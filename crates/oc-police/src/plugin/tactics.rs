@@ -122,11 +122,12 @@ impl Plugin for TacticsPlugin {
             (crews::aid, crews::team, street::street, dogs::dogs).chain().after(officers::act).before(officers::cuff),
             (dogs::holds, deals::deals).chain().after(officers::cuff),
         );
-        let show = (marks.after(extras::blips), torches, smoke_out, out_of_reach);
+        let show = (marks.after(extras::blips), torches, smoke_out, out_of_reach, described_now);
         app.init_resource::<Rooms>()
             .init_resource::<wants::GasOut>()
             .init_resource::<wants::SmokeOut>()
             .init_resource::<wants::OutOfReach>()
+            .init_resource::<wants::Described>()
             .init_resource::<wants::Lenient>()
             .init_resource::<wants::TeamSmoke>()
             .add_message::<Pay>()
@@ -258,6 +259,19 @@ fn marks(police: Res<Police>, blips: Option<ResMut<Blips>>, dogs: Query<&Body, W
     if let Some(body) = dogs.iter().find(|b| b.at.distance(mark.at) < 120.0) {
         blips.0.insert("police:dog".into(), Blip { at: body.at, icon: BlipIcon::Police, far: false });
     }
+}
+
+fn described_now(clock: Res<Clock>, police: Res<Police>, mut out: ResMut<wants::Described>) {
+    let mut now = wants::Described::default();
+    if let Some(mark) = police.mark.as_ref().filter(|_| police.level.stars() > 0) {
+        let t = &police.tactics;
+        now.known = police.level.fits(&mark.suspect()) && t.known(clock.seconds);
+        now.signs = describe::signs(police.level.goes_by(), &t.worn);
+        if t.word.faded(clock.seconds) {
+            now.signs.iter_mut().for_each(|s| s.fits = false);
+        }
+    }
+    out.set_if_neq(now);
 }
 
 fn smoke_out(police: Res<Police>, mut out: ResMut<wants::SmokeOut>) {

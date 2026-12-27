@@ -29,6 +29,10 @@ fn same(a: (u32, u8), b: (u32, u8)) -> f32 {
 }
 
 impl Clothes {
+    /// Whether the top, the legs and the head are still, each by itself, as described.
+    pub fn parts_like(&self, told: &Clothes) -> [bool; 3] {
+        [(self.top, told.top), (self.legs, told.legs), (self.head, told.head)].map(|(a, b)| same(a, b) > FITS)
+    }
     /// 1 for the same clothes, 0 for nothing alike. A mask on or off changes nothing here.
     pub fn like(&self, other: &Clothes) -> f32 {
         let parts = [(self.top, other.top), (self.legs, other.legs), (self.head, other.head)];
@@ -48,6 +52,7 @@ mod tests {
         assert!((FITS..0.8).contains(&jacket.like(&old)), "{}", jacket.like(&old));
         let hat = Clothes { head: (0xe9e2cf, 9), ..jacket };
         assert!(hat.like(&old) < FITS);
+        assert_eq!(jacket.parts_like(&old), [false, true, true]);
         // Another shirt in the same blue fools nobody.
         assert!(Clothes { top: (0xcf8230, 1), ..old }.like(&old) > 0.8);
     }

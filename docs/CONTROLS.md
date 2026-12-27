@@ -134,6 +134,7 @@ Under a parachute the left stick or W, A, S and D steer.
 | Quick load | F9 | by the pause menu | yes | |
 | Full screen | F11 | by the settings | yes | |
 | Hide a tip | Bksp | none | no | it goes by itself |
+| Show the car's keys | K | by the list of controls | no | they come by themselves the first three times |
 
 ## Menus, the phone and the map
 
