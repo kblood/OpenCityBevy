@@ -264,3 +264,5 @@ play/own-keys.txt 240
 play/own-keys-2.txt 240
 play/lately.txt 260
 play/boot.txt 300
+play/astra-boats.txt 200
+play/astra-paint.txt 300
