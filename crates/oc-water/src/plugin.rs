@@ -31,7 +31,7 @@ const RANK: u8 = 22;
 /// The longest hints. They fit the smallest picture, which the name of the boat beside them would not.
 pub const RIDE_HINT: &str = "F  TAKE OVER · E  RIDE ALONG";
 const OFF_HINT: &str = "F  GET OFF";
-pub const SHEET_HINT: &str = "F  GET OFF · UP AND DOWN: SHEET";
+pub const SHEET_HINT: &str = "F  GET OFF · UP AND DOWN: SAIL";
 /// On the deck of a boat that is big enough to walk about on.
 pub const HELM_HINT: &str = "F  TAKE THE HELM";
 pub const DECK_HINT: &str = "F  TAKE THE HELM · E  GO ASHORE";
@@ -254,7 +254,7 @@ fn set_sea(clock: Res<Clock>, weather: Res<Weather>, mut sea: ResMut<Sea>) {
 
 impl Craft {
     fn new(kind: usize, at: Vec2, yaw: f32, sea: &Sea) -> Craft {
-        let boat = Boat { tied: Some((at, yaw)), ..Boat::new(at, yaw, sea) };
+        let boat = Boat { tied: Some((at, yaw)), sheet: 0.0, ..Boat::new(at, yaw, sea) };
         Craft { boat, kind, home: None, course: None, down: 0.0, yours: false }
     }
 
@@ -284,7 +284,7 @@ fn keep_boats(
     mut bay: ResMut<Bay>,
     player: Query<&Body, With<Player>>,
     others: Query<Has<Dead>, (With<Person>, Without<Player>)>,
-    mut boats: Query<(Entity, &mut Craft, &Vehicle, &Owner)>,
+    mut boats: Query<(Entity, &mut Craft, &Vehicle, &Owner, Has<Kept>)>,
     mut make: MessageWriter<MakePerson>,
 ) {
     bay.wait -= clock.dt;
@@ -298,7 +298,7 @@ fn keep_boats(
 
     let mut taken: Vec<Vec2> = Vec::new();
     let mut yours = false;
-    for (entity, mut craft, vehicle, owner) in &mut boats {
+    for (entity, mut craft, vehicle, owner, lately) in &mut boats {
         let at = flat(craft.boat.at);
         let lent = vehicle.keeper == Keeper::Story;
         if !lent {
@@ -316,7 +316,7 @@ fn keep_boats(
             "core" => false,
             _ => true,
         };
-        let kept = craft.home.is_some() || craft.course.is_some() || craft.yours;
+        let kept = craft.home.is_some() || craft.course.is_some() || craft.yours || lately;
         if !theirs && empty && (craft.down > 12.0 || !kept && far(at)) {
             commands.entity(entity).try_despawn();
             for who in vehicle.seats.iter().flatten() {

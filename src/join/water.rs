@@ -289,7 +289,7 @@ fn bars(gauges: Res<Gauges>, mut bars: ResMut<Bars>, mut swims: ResMut<Swims>) {
     let new = (gauges.breath.and_then(|b| bar("AIR", b, b > 0.35)))
         .or_else(|| boat.filter(|b| b.flood > 0.05).and_then(|b| bar("WATER IN THE BOAT", b.flood, false)))
         .or_else(|| gauges.strength.filter(|s| *s < 0.98).and_then(|s| bar("STRENGTH", s, s > 0.3)))
-        .or_else(|| boat.and_then(|b| b.sheet).and_then(|s| bar("SHEET", s, true)));
+        .or_else(|| boat.and_then(|b| b.sheet).and_then(|s| bar("SAIL", s, true)));
     match new {
         Some(new) => _ = bars.0.insert(KEY, new),
         None if bars.0.contains_key(KEY) => _ = bars.0.remove(KEY),

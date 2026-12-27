@@ -90,7 +90,7 @@ missing or has another key.
 
 | What | Key | Gamepad | Pad before | |
 | --- | --- | --- | --- | --- |
-| Throttle | the key for Forward | RT | yes | a boat's too; under sail the sheet |
+| Throttle | the key for Forward | RT | yes | a boat's too; under sail Forward raises the sail and hauls it in, Back lets it out and takes it down |
 | Brake, reverse | the key for Backward | LT | yes | |
 | Handbrake, hop | Space | A | yes | |
 | Horn | H | L3 | yes | |

@@ -237,6 +237,27 @@ fn the_sloop_sails_across_the_wind_but_not_into_it() {
 }
 
 #[test]
+fn the_sail_goes_up_and_down_and_comes_down_at_anchor() {
+    let m = model("tern_sloop");
+    let mut b = Boat { sheet: 0.0, ..Boat::new(DEEP, 0.0, &calm()) };
+    let sail = m.part("sail").unwrap();
+    // The highest and the lowest point of the drawn sail.
+    let spans = |b: &Boat| {
+        let (at, turn, size) = b.part_drawn(m, sail);
+        let y = |v: &[f32; 8]| (at + turn * (size * Vec3::new(v[0], v[1], v[2]))).y;
+        sail.vertices.iter().map(y).fold((f32::MAX, f32::MIN), |(lo, hi), y| (lo.min(y), hi.max(y)))
+    };
+    let (foot, low) = spans(&b);
+    assert!(low - foot < 0.6, "down on the boom: {foot} to {low}");
+    run(&mut b, m, full(0.0), 2.0, |_| calm());
+    let (up_foot, top) = spans(&b);
+    assert!(top > 9.0 && (up_foot - foot).abs() < 0.2, "{up_foot} to {top}");
+    b.tied = Some((flat(b.at), b.yaw));
+    run(&mut b, m, Helm::default(), 4.0, |_| calm());
+    assert!(spans(&b).1 - foot < 0.6 && b.sheet == 0.0);
+}
+
+#[test]
 fn a_boat_bounces_off_the_quay_and_a_wreck_sinks() {
     let m = model("skerry_speedboat");
     let mut b = Boat::new(Vec2::new(680.0, 230.0), -std::f32::consts::FRAC_PI_2, &calm());

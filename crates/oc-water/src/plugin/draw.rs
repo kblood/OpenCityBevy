@@ -501,8 +501,8 @@ fn fleet(
             if matches!(part.name.as_str(), "hull" | "glass") {
                 continue;
             }
-            let (turn, shift) = boat.part_moves(m, part);
-            place.set_if_neq(Transform { translation: shift, rotation: turn, scale: Vec3::new(boat.part_mirror(part), 1.0, 1.0) });
+            let (translation, rotation, scale) = boat.part_drawn(m, part);
+            place.set_if_neq(Transform { translation, rotation, scale });
         }
         // Red, blue, dark, three times a second.
         let beat = ((clock.seconds * 6.0) as u64 % 4) as usize;

@@ -310,7 +310,7 @@ fn offer(
         if !l.book.rod || !calm || places::water(&town.solids, flat(boat.at)).is_none() {
             return;
         }
-        let sheet = if vehicle.model == SLOOP { " · UP AND DOWN: THE SHEET" } else { "" };
+        let sheet = if vehicle.model == SLOOP { " · UP AND DOWN: SAIL" } else { "" };
         l.ask(&mut prompt, BOAT_RANK, format!("{{reload}}  FISH · {{enter}}  GET OFF{sheet}"));
         if l.shown && pressed.now(Action::Reload) {
             let waters = if places::in_lake(flat(boat.at)) { Waters::Lake } else { Waters::Bay };

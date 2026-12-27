@@ -447,16 +447,16 @@ pub(super) fn lot(
     mut commands: Commands,
     (mut lot, mut staff, garaged, town, view): (ResMut<Lot>, ResMut<keepers::Staff>, Res<Garaged>, Res<Town>, Res<View>),
     player: Query<&Body, With<Player>>,
-    cars: Query<(Entity, &Body, &Vehicle, &Owner, Has<Loose>, Has<Sold>)>,
+    cars: Query<(Entity, &Body, &Vehicle, &Owner, (Has<Loose>, Has<Kept>), Has<Sold>)>,
     mut make: MessageWriter<MakeCar>,
 ) {
     let Ok(me) = player.single() else { return };
     let me = flat(me.at);
     let idle = |v: &Vehicle, o: &Owner| o.0 == OWNER && v.seats.iter().all(Option::is_none);
-    for (entity, body, v, owner, loose, sold) in &cars {
+    for (entity, body, v, owner, (loose, kept), sold) in &cars {
         let (at, away) = (flat(body.at), flat(body.at).distance(me));
         let driven_off = sold && away > SOLD_FAR && keepers::unseen(&view, at);
-        if loose && idle(v, owner) && (away > LOT_FAR || driven_off) {
+        if loose && !kept && idle(v, owner) && (away > LOT_FAR || driven_off) {
             commands.entity(entity).despawn();
         }
     }

@@ -35,6 +35,7 @@ pub mod gators;
 pub mod horses;
 pub mod hunting;
 pub mod lamplight;
+pub mod lately;
 pub mod leisure;
 pub mod marks;
 pub(crate) mod pilots;
@@ -95,7 +96,7 @@ impl Plugin for JoinPlugin {
         app.add_plugins(winter::WinterJoin);
         app.add_plugins(custody::CustodyJoin);
         app.add_plugins(turf::TurfJoin);
-        app.add_plugins((fuel::FuelJoin, cash::CashJoin));
+        app.add_plugins((fuel::FuelJoin, cash::CashJoin, lately::LatelyJoin));
         app.add_plugins((water::WaterJoin, army::ArmyJoin, bay::BayJoin))
             .insert_resource(chart::chart())
             .insert_resource(saves::Slots(self.saves.clone()))

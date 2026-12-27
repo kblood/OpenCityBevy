@@ -650,6 +650,9 @@ pub enum OffRoad {
 /// On a car whose engine does not run just now because it has no fuel. Written by the fuel system; it rolls, and is quiet.
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub struct Stalled;
+/// On one of the last vehicles the player took: whoever clears away what is left behind leaves it there. Written beside the systems.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct Kept;
 /// In a query of vehicles: only those on wheels, for engines, tyres, skids and lamps.
 pub type OnRoad = Without<OffRoad>;
 

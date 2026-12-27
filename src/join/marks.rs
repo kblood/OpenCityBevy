@@ -1,6 +1,7 @@
 //! What the marks on the big map are called. Whoever puts one there gives it a key of its own; here the key becomes the name the player
 //! knows: the shop's, the mission's, that of the car. A mark that no line here knows keeps the name of its kind.
 
+use super::lately::{Lately, marked};
 use bevy::prelude::*;
 use oc_contract::*;
 use oc_economy::{dealer, estate::HOMES, garage::GARAGES, plugin::Garaged, respray, shops::SHOPS};
@@ -65,6 +66,7 @@ pub fn names(
     pressed: Res<Pressed>,
     blips: Res<Blips>,
     (desk, garaged, hideouts): (Option<Res<Desk>>, Option<Res<Garaged>>, Option<Res<Hideouts>>),
+    (lately, cars): (Option<Res<Lately>>, Query<&Vehicle>),
     mut names: ResMut<MapNames>,
     mut paused: Local<bool>,
 ) {
@@ -78,6 +80,9 @@ pub fn names(
                 let id: u32 = id.parse().ok()?;
                 let car = garaged.as_deref()?.fleet.cars.iter().find(|c| c.id == id)?;
                 return Some(format!("Your {}", dealer::name_of(&car.model)));
+            }
+            if let Some(car) = lately.as_deref().and_then(|l| marked(key, l)) {
+                return Some(format!("{}, left here", dealer::name_of(&cars.get(car).ok()?.model)));
             }
             if let Some(id) = key.strip_prefix("hideouts/") {
                 return hideouts.as_deref()?.find(id).map(|h| h.name.into());

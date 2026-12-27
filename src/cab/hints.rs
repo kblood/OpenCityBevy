@@ -108,7 +108,7 @@ fn hints() -> Vec<Hint> {
     }
     // F's line can go where the use key's is long: in the air and at a sail. At the oars and at the helm of a motor boat there is room
     // for both. In a car that burns F's line is the one that stays.
-    let (boat, sail) = ((CAR, "F  GET OFF"), (CAR, "F  GET OFF · UP AND DOWN: SHEET"));
+    let (boat, sail) = ((CAR, "F  GET OFF"), (CAR, "F  GET OFF · UP AND DOWN: SAIL"));
     let (burns, air) = ((CAR, "{enter}  GET OUT, IT IS BURNING"), (AIR, "F  GET OUT"));
     let uses = uses.into_iter().map(|text| (text, everywhere.to_vec(), vec![boat, sail, burns, air]));
     let trials = trials.into_iter().map(|(wet, text)| (text, vec![CAR, RIDE], if wet { vec![boat, sail] } else { vec![burns] }));

@@ -417,7 +417,7 @@ fn keep_house(
     view: Res<View>,
     game: Res<Game>,
     mut lot: ResMut<Lot>,
-    cars: Query<(Entity, &Body, &Owner, &Vehicle), Without<Person>>,
+    cars: Query<(Entity, &Body, &Owner, &Vehicle, Has<Kept>), Without<Person>>,
     people: Query<(Entity, &Body, &Owner, Has<Seated>), (With<Person>, Without<Player>)>,
 ) {
     lot.wait -= clock.dt;
@@ -447,8 +447,8 @@ fn keep_house(
         let far = d.length();
         far > 170.0 || far > 90.0 && d.dot(view.forward) < 0.0
     };
-    for (e, body, owner, vehicle) in &cars {
-        let kept = game.last_car == Some(e) || lot.gifts.contains(&e) || lot.slots.iter().any(|s| s.car == Some(e));
+    for (e, body, owner, vehicle, lately) in &cars {
+        let kept = lately || game.last_car == Some(e) || lot.gifts.contains(&e) || lot.slots.iter().any(|s| s.car == Some(e));
         if owner.0 == CORE && !kept && vehicle.seats.iter().all(Option::is_none) && unseen(body.at) {
             commands.entity(e).try_despawn();
         }

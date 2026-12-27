@@ -411,6 +411,8 @@ impl Boat {
         let want = if alive { helm.drive.clamp(-1.0, 1.0) } else { 0.0 };
         if m.drive == Drive::Sail {
             // The hand is on the sheet: ahead takes it in, back lets it out. It stays where it is left.
+            // At its line or anchor the sail comes down by itself.
+            let want = if self.tied.is_some() { -0.6 } else { want };
             self.sheet = (self.sheet + want * 0.7 * dt).clamp(0.0, 1.0);
             self.throttle = want;
         } else {
@@ -859,6 +861,24 @@ impl Boat {
     /// 1 or -1 along x for sails: they are drawn full to the left and are mirrored for the other side.
     pub fn part_mirror(&self, part: &Part) -> f32 {
         if matches!(part.name.as_str(), "sail" | "jib") && self.boom < 0.0 { -1.0 } else { 1.0 }
+    }
+
+    /// How far the sails are up: the first half of the sheet's way raises them, the rest hauls them in.
+    pub fn hoist(&self) -> f32 {
+        smooth(0.0, 0.55, self.sheet)
+    }
+
+    /// Where a part stands in the boat's frame when it is drawn: its place, how it turns, and how large it is. A sail goes up from the
+    /// boom, and a jib runs up its stay.
+    pub fn part_drawn(&self, m: &Model, part: &Part) -> (Vec3, Quat, Vec3) {
+        let (turn, shift) = self.part_moves(m, part);
+        let up = 0.05 + 0.95 * self.hoist();
+        let size = match part.name.as_str() {
+            "sail" => Vec3::new(self.part_mirror(part), up, 1.0),
+            "jib" => Vec3::new(self.part_mirror(part), up, up),
+            _ => return (shift, turn, Vec3::ONE),
+        };
+        (shift + turn * (part.pivot * (Vec3::ONE - size.abs())), turn, size)
     }
 
     fn part_turn(&self, part: &Part) -> Quat {

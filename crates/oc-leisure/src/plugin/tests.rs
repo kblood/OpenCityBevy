@@ -241,7 +241,7 @@ fn a_boat_lies_still_while_one_fishes_from_it() {
     t.app.world_mut().entity_mut(t.me).insert(Seated { car: boat, seat: 0 });
     t.run(2);
     let text = t.get::<Prompt>().text.clone();
-    assert!(text.contains("FISH") && text.contains("GET OFF") && text.contains("SHEET"), "{text}");
+    assert!(text.contains("FISH") && text.contains("GET OFF") && text.contains("SAIL"), "{text}");
     t.tap(Action::Reload, 1);
     assert!(t.plays().0);
     let pedals = |t: &Test| *t.app.world().get::<Pedals>(boat).unwrap();
