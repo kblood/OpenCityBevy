@@ -123,10 +123,8 @@ pub(super) fn smash(
         for hit in hits.iter().chain(&bumps) {
             lost += hit.cost.speed;
             if hit.cost.dent > 1.2 || hit.cost.damage > 0.0 {
-                let local = inside(body, hit.at.with_y(body.at.y + 0.55));
-                let half = facts.half();
-                let at = Vec3::new(local.x.clamp(-half.x, half.x), local.y, local.z.clamp(facts.z[0], facts.z[1]));
-                let way = (Quat::from_rotation_y(-body.yaw) * Vec3::new(-hit.way.x, 0.0, -hit.way.y)).normalize_or(Vec3::NEG_Z);
+                let local = wear::on_model(facts, body, hit.at.with_y(body.at.y + 0.55));
+                let (at, way) = crate::dent::face(facts, local);
                 damage.crash(facts, at, way, hit.cost.dent.min(4.0));
                 damage.health = (damage.health - hit.cost.damage).max(0.05_f32.min(damage.health));
             }

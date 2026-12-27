@@ -92,6 +92,8 @@ pub struct Hit {
     pub other: Option<Entity>,
     pub speed: f32,
     pub at: Vec3,
+    /// The same point on each mesh, before the next driving step can carry either car past it.
+    pub local: [Vec3; 2],
 }
 #[derive(Clone, Copy, Debug)]
 pub struct Strike {
@@ -244,15 +246,29 @@ impl Sim {
         }
     }
 
-    fn note(hits: &mut Vec<Hit>, car: Entity, other: Option<Entity>, speed: f32, at: Vec3) {
+    fn note(hits: &mut Vec<Hit>, a: &Auto, b: Option<&Auto>, speed: f32, at: Vec3) {
         if speed < TOUCH {
             return;
         }
+        let (car, other) = (a.entity, b.map(|b| b.entity));
+        let local = |auto: &Auto| {
+            let c = &auto.car;
+            // Car.position is the mesh origin, whereas Body.at is the centre of its footprint.
+            let d = at - c.position;
+            let (s, cos) = c.yaw.sin_cos();
+            Vec3::new(cos * d.x - s * d.z, d.y + c.worn.drop, s * d.x + cos * d.z)
+        };
+        let points = || [local(a), b.map_or(Vec3::ZERO, local)];
         let same = |h: &&mut Hit| h.car == car && h.other == other || Some(h.car) == other && h.other == Some(car);
         match hits.iter_mut().find(same) {
-            Some(hit) if hit.speed < speed => (hit.speed, hit.at) = (speed, at),
+            Some(hit) if hit.speed < speed => {
+                (hit.speed, hit.at, hit.local) = (speed, at, points());
+                if hit.car != car {
+                    hit.local.swap(0, 1);
+                }
+            }
             Some(_) => {}
-            None => hits.push(Hit { car, other, speed, at }),
+            None => hits.push(Hit { car, other, speed, at, local: points() }),
         }
     }
 
@@ -295,7 +311,7 @@ impl Sim {
                     let lost = ride::step(&mut a.car, bike, parts.spec, a.pedals, a.driven, a.coasting, solids, h);
                     if lost > 0.0 {
                         let at = Vec3::new(a.car.touched.x, a.car.position.y + 0.6, a.car.touched.y);
-                        Sim::note(&mut self.hits, a.entity, None, lost, at);
+                        Sim::note(&mut self.hits, a, None, lost, at);
                     }
                     a.car.impact = a.car.impact.max(lost);
                     continue;
@@ -307,7 +323,7 @@ impl Sim {
                 a.car.collide(model, solids);
                 if a.car.impact > 0.0 {
                     let at = Vec3::new(a.car.touched.x, a.car.position.y + 0.6, a.car.touched.y);
-                    Sim::note(&mut self.hits, a.entity, None, a.car.impact, at);
+                    Sim::note(&mut self.hits, a, None, a.car.impact, at);
                 }
                 a.car.impact = a.car.impact.max(before);
                 a.car.settle(model, solids, h);
@@ -327,7 +343,7 @@ impl Sim {
                     shoved.push(j);
                 }
                 let at = Vec3::new(place.x, a.car.position.y + 0.6, place.y);
-                Sim::note(&mut self.hits, a.entity, Some(b.entity), speed, at);
+                Sim::note(&mut self.hits, a, Some(b), speed, at);
                 if !gentle && b.motion != Motion::Free {
                     b.motion = Motion::Free;
                     if !self.active.contains(&j) {
@@ -369,7 +385,7 @@ impl Sim {
                 let Some((speed, place)) = a.car.closing(&models[a.model], &b.car, &models[b.model]) else { continue };
                 if speed > SHOVE {
                     let at = Vec3::new(place.x, a.car.position.y + 0.6, place.y);
-                    Sim::note(&mut self.hits, a.entity, Some(b.entity), speed, at);
+                    Sim::note(&mut self.hits, a, Some(b), speed, at);
                     // Both roll on from here as real cars; the push follows in the next frame.
                     (a.motion, b.motion) = (Motion::Free, Motion::Free);
                 }
@@ -662,6 +678,20 @@ mod tests {
         }
     }
     const DT: f32 = 1.0 / 60.0;
+
+    #[test]
+    fn a_stronger_hit_in_the_opposite_order_keeps_each_cars_point() {
+        let a = auto(1, 0.0, 0.0, 10.0, Motion::Free);
+        let b = auto(2, 0.0, 4.0, 0.0, Motion::Still);
+        let mut hits = vec![];
+        Sim::note(&mut hits, &a, Some(&b), 3.0, Vec3::Z * 1.9);
+        Sim::note(&mut hits, &b, Some(&a), 9.0, Vec3::Z * 2.0);
+        Sim::note(&mut hits, &a, Some(&b), 4.0, Vec3::Z * 2.1);
+        assert_eq!(hits.len(), 1);
+        let h = hits[0];
+        assert_eq!((h.car, h.other, h.speed), (a.entity, Some(b.entity), 9.0));
+        assert_eq!(h.local, [Vec3::Z * 2.0, Vec3::NEG_Z * 2.0]);
+    }
 
     #[test]
     fn walkers_go_round_each_other_and_far_ones_keep_the_same_pace() {

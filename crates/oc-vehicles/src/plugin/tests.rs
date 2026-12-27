@@ -202,6 +202,53 @@ fn a_car_takes_the_lamp_down_and_a_repair_makes_it_whole() {
 }
 
 #[test]
+fn a_crash_uses_both_model_points_even_after_the_cars_have_moved() {
+    let (mut app, _) = game();
+    let a = car(&mut app, "core", Vec3::Z * 5.0, Vec3::ZERO, None);
+    let b = car(&mut app, "core", Vec3::Z * 10.0, Vec3::ZERO, None);
+    app.update();
+    let world = app.world_mut();
+    let id = world.write_message(Crash { car: b, other: Some(a), speed: 14.0, at: Vec3::ZERO }).unwrap();
+    let f = facts::of("mote_hatch");
+    let pair = f.z.map(|z| Vec3::new(0.3, 0.6, z));
+    world.resource_mut::<CrashSites>().0.insert(id, pair);
+    app.update();
+    for (entity, point) in [(b, pair[0]), (a, pair[1])] {
+        let hit = app.world().get::<Damage>(entity).unwrap().dents[0];
+        assert_eq!(hit.at, point);
+        assert_eq!(hit.way, -point.z.signum() * Vec3::Z);
+    }
+}
+
+#[test]
+fn a_scaled_turned_truck_takes_a_side_blow_at_the_correct_axle() {
+    let f = facts::of("tolvan_box");
+    let scale = Vec3::new(1.2, 0.9, 0.8);
+    let body = Body { at: Vec3::new(45.0, 3.0, -31.0), yaw: 1.24, half: f.half() * scale, ..default() };
+    for hub in f.wheels {
+        let p = Vec3::new(hub.x.signum() * f.half().x, 0.6, hub.z);
+        let at = body.at + Quat::from_rotation_y(body.yaw) * ((p - Vec3::Z * f.middle()) * scale);
+        let (hit, way) = crate::dent::face(f, wear::on_model(f, &body, at));
+        assert!(hit.distance(p) < 0.001 && way.x == -hub.x.signum(), "{hit:?} vs {p:?}");
+    }
+}
+
+#[test]
+fn a_breakable_lamp_marks_the_approaching_bumper_and_the_correct_corner() {
+    for sign in [-1.0, 1.0] {
+        let (mut app, _) = game();
+        let f = facts::of("tolvan_box");
+        let at = Vec3::new(-0.7, 0.0, 30.0 - sign * (f.half().z + 0.78));
+        let id = car(&mut app, "core", at, Vec3::Z * (sign * 14.0), None);
+        app.world_mut().get_mut::<Vehicle>(id).unwrap().model = f.id.into();
+        app.update();
+        let hit = app.world().get::<Damage>(id).unwrap().dents[0];
+        assert_eq!(hit.way, -sign * Vec3::Z);
+        assert!((hit.at.x - 0.7).abs() < 0.001 && hit.at.z == f.z[usize::from(sign > 0.0)], "{hit:?}");
+    }
+}
+
+#[test]
 fn a_car_above_a_lamp_passes_without_hitting_it() {
     let (mut app, player) = game();
     let id = car(&mut app, "core", Vec3::new(0.0, 8.0, 20.0), Vec3::Z * 14.0, Some(player));
