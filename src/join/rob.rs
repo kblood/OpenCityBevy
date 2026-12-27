@@ -79,6 +79,8 @@ struct Now {
     ajar: bool,
     door: f32,
     safe: f32,
+    /// Seconds with nobody at the door.
+    alone: f32,
     /// Seconds until the charge goes off.
     fuse: Option<f32>,
     /// The recorder has the player on it.
@@ -235,8 +237,12 @@ fn doors(
         }
         let at = back.door_at();
         let hinge = Vec3::new(at.x, floor(&town, back) + 1.0, at.y);
-        if staff.iter().any(|(b, who)| who.role == Role::Shopkeeper && flat(b.at).distance(at) < 1.6) && !p.now.ajar {
-            p.now.ajar = true;
+        let inside = staff.iter().any(|(b, who)| who.role == Role::Shopkeeper && back.holds(flat(b.at)));
+        let staff = staff.iter().any(|(b, who)| matches!(who.role, Role::Shopkeeper | Role::Officer) && flat(b.at).distance(at) < 1.6);
+        // It falls shut behind whoever went through, as such doors do, but not on a keeper who was sent in.
+        p.now.alone = if staff || inside || far < 1.6 { 0.0 } else { p.now.alone + clock.dt };
+        if staff && !p.now.ajar || p.now.ajar && p.now.alone > 0.8 {
+            p.now.ajar = !p.now.ajar;
             out.play("door", hinge, 0.6, 1.0);
         }
         let clear = p.now.ajar && far < 0.75;
@@ -552,12 +558,7 @@ fn told(
 }
 
 /// The doors and the lamps, as they are now; and what the keepers may know.
-fn draw(
-    town: Res<Town>,
-    mut r: ResMut<Robberies>,
-    mut blocks: MessageWriter<economy::Blocks>,
-    mut rooms: ResMut<economy::BackRooms>,
-) {
+fn draw(town: Res<Town>, mut r: ResMut<Robberies>, mut blocks: MessageWriter<economy::Blocks>, mut rooms: ResMut<economy::BackRooms>) {
     let now = r.places.iter().map(|p| economy::BackRoom {
         open: p.open || p.missing > 0.95,
         hushed: p.alarm_off,
@@ -568,7 +569,8 @@ fn draw(
     for (back, p) in BACKS.iter().zip(&mut r.places) {
         let on = [!p.alarm_off, !p.recorder_off].map(i32::from);
         let lit = p.now.fuse.is_some_and(|f| f % 0.5 > 0.25);
-        let look = [(p.now.door * 40.0) as i32, (p.now.safe * 40.0) as i32, on[0], on[1], i32::from(lit) + 2 * i32::from(p.now.fuse.is_some())];
+        let look =
+            [(p.now.door * 40.0) as i32, (p.now.safe * 40.0) as i32, on[0], on[1], i32::from(lit) + 2 * i32::from(p.now.fuse.is_some())];
         if p.now.drawn == Some(look) {
             continue;
         }
@@ -582,7 +584,7 @@ fn draw(
         if p.now.fuse.is_some() {
             list.push(back.lamp(back.safe.hands + Vec3::new(0.12, 0.0, -0.1), lit, low));
         }
-        blocks.write(economy::Blocks { key: format!("robbery/{}", back.shop), blocks: list });
+        blocks.write(economy::Blocks { key: format!("robbery/leaf/{}", back.shop), blocks: list });
     }
 }
 

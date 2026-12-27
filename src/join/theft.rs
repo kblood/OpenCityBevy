@@ -135,7 +135,9 @@ fn pose(
     let Ok((me, holds, full, swims, carries)) = player.single() else { return };
     let new = match working.place {
         Some(Place::Door) => Some(grip(&working, clock.seconds)),
-        _ if pulls.pulls.is_some() || working.place.is_none() && !working.title.is_empty() => Some(grip(&Working { tool: Some(Tool::Pick), ..default() }, clock.seconds)),
+        _ if pulls.pulls.is_some() || working.place.is_none() && !working.title.is_empty() => {
+            Some(grip(&Working { tool: Some(Tool::Pick), ..default() }, clock.seconds))
+        }
         _ => None,
     };
     if let Some(new) = new {
@@ -463,7 +465,12 @@ fn lift(
     lift.set_if_neq(economy::Lift { rows, tracked });
 }
 
-fn sold(mut sold: MessageReader<economy::LiftSold>, mut cars: Query<&mut Guarded>, mut bought: MessageWriter<Bought>, mut gear: ResMut<rob::Robberies>) {
+fn sold(
+    mut sold: MessageReader<economy::LiftSold>,
+    mut cars: Query<&mut Guarded>,
+    mut bought: MessageWriter<Bought>,
+    mut gear: ResMut<rob::Robberies>,
+) {
     for s in sold.read() {
         if s.id == "theft-tracker" {
             if let Ok(mut g) = cars.get_mut(s.car) {

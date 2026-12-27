@@ -6,9 +6,8 @@ tap backspace 3
 guard
 weather clear
 hour 12
-place 89.97 118 0
+place 89.97 128 0
 wait 3
-walk 89.97 138
 walk 89.97 143.5
 wait 1
 face 91.5 1.5 152

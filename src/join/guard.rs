@@ -35,8 +35,7 @@ const UNIFORM: Colours = Colours { top: 0x2f3b4a, legs: 0x23272e, hat: Some(0x2f
 pub struct GuardJoin;
 impl Plugin for GuardJoin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Watch>()
-            .add_systems(Update, (comes, minds).chain().in_set(Phase::Think).run_if(resource_exists::<Town>));
+        app.init_resource::<Watch>().add_systems(Update, (comes, minds).chain().in_set(Phase::Think).run_if(resource_exists::<Town>));
     }
 }
 
@@ -160,8 +159,9 @@ fn minds(
     };
     let here = |at: Vec3| back.shop().counter.distance(flat(at)) < 18.0;
     let loud = alarms.read().filter(|a| matches!(a.kind, AlarmKind::Gunshot | AlarmKind::Blast) && here(a.at)).count() > 0;
-    let grave =
-        |k: CrimeKind| !matches!(k, CrimeKind::CarTheft | CrimeKind::HitAndRun | CrimeKind::Shoplifting | CrimeKind::Damage | CrimeKind::Burglary);
+    let grave = |k: CrimeKind| {
+        !matches!(k, CrimeKind::CarTheft | CrimeKind::HitAndRun | CrimeKind::Shoplifting | CrimeKind::Damage | CrimeKind::Burglary)
+    };
     let robs = crimes.read().filter(|c| c.by == me && here(c.at) && grave(c.kind) && (sees || c.kind == CrimeKind::Robbery)).count() > 0;
 
     if w.mood == Mood::Calm && (loud || robs || aimed) {

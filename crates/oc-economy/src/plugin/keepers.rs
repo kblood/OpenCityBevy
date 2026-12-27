@@ -47,7 +47,13 @@ impl Errand {
     fn tick(&mut self, back: &Back, at: Vec2, moves: bool, dt: f32) -> Doing {
         let last = back.way.len() - 1;
         if !self.home {
-            if self.held <= 0.0 || self.work >= AT_THE_SAFE {
+            // Whoever has opened it makes room for the one who empties it.
+            if self.work >= AT_THE_SAFE {
+                self.step = last - 1;
+                if at.distance(back.at(back.way[self.step])) < 0.35 {
+                    return Doing::Waits;
+                }
+            } else if self.held <= 0.0 {
                 return Doing::Waits;
             }
             self.held -= dt;
@@ -266,7 +272,8 @@ pub(super) fn stickups(
         let mut line = |text: &str| {
             say.write(Say { who: shop.name.into(), text: text.into(), seconds: 2.5, kind: Spoken::Street });
         };
-        for event in post.stickup.tick(Sees { aimed, distance: beside, alive: !dead, grab, hushed: room.hushed, dt: clock.dt }, till, mind) {
+        for event in post.stickup.tick(Sees { aimed, distance: beside, alive: !dead, grab, hushed: room.hushed, dt: clock.dt }, till, mind)
+        {
             match event {
                 Event::Started => {
                     crimes.write(crime);
@@ -330,7 +337,12 @@ pub(super) fn stickups(
                 post.phones_until = clock.seconds + 6.0;
                 let crime = Crime { kind: CrimeKind::Burglary, at: post.seen.unwrap_or(keeper_body.at), ..crime };
                 calls.write(wants::Witnessed { who: keeper, crime, calls_in_seconds: 6.0 });
-                say.write(Say { who: shop.name.into(), text: "Police? Somebody is at my safe!".into(), seconds: 3.0, kind: Spoken::Street });
+                say.write(Say {
+                    who: shop.name.into(),
+                    text: "Police? Somebody is at my safe!".into(),
+                    seconds: 3.0,
+                    kind: Spoken::Street,
+                });
             } else if post.trespass > PATIENT && beside > 30.0 {
                 post.trespass = 0.0;
             }

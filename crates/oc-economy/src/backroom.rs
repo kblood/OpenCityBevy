@@ -64,7 +64,7 @@ const MARKET: Back = Back {
         Vec2::new(2.7, 6.0),
         Vec2::new(2.9, 11.5),
         Vec2::new(3.1, 13.6),
-        Vec2::new(6.3, 15.4),
+        Vec2::new(5.3, 14.6),
         Vec2::new(6.9, 16.05),
     ],
     money: (80.0, 100.0),
@@ -133,7 +133,9 @@ impl Back {
     /// The leaf of the staff's door, turned inwards by `open` from 0 to 1; in the way unless it is open.
     pub fn leaf(&self, open: f32, floor: f32) -> Vec<Block> {
         let wide = self.door[1] - self.door[0];
-        let turned = Leaf { hinge: Vec2::new(self.door[0], self.low.y - 0.05), turn: open * FRAC_PI_2, solid: open < 0.5 };
+        // Right back against the wall beside it, where it is out of everybody's way.
+        let wide_open = FRAC_PI_2 + ((self.door[0] - self.low.x - 0.06) / wide).clamp(0.0, 1.0).asin();
+        let turned = Leaf { hinge: Vec2::new(self.door[0], self.low.y - 0.05), turn: open * wide_open, solid: open < 0.5 };
         vec![
             turned.block(self, [0.01, wide - 0.01], [0.02, DOOR_HIGH - 0.02], 0.05, 0x5b6b5d, floor),
             turned.block(self, [wide - 0.14, wide - 0.06], [0.98, 1.06], 0.14, 0xb9bcc0, floor),

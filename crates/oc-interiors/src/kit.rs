@@ -404,7 +404,9 @@ impl Kit<'_> {
         let safe = at(s.x, s.z + 0.62, Looks::Out);
         // A box that is open to the front, so that one sees into it.
         let steel = (0x3f454c, Skin::Plain);
-        for (r, u) in [([-0.36, -0.31], [0.0, 1.05]), ([0.31, 0.36], [0.0, 1.05]), ([-0.31, 0.31], [0.0, 0.1]), ([-0.31, 0.31], [1.0, 1.05])] {
+        for (r, u) in
+            [([-0.36, -0.31], [0.0, 1.05]), ([0.31, 0.36], [0.0, 1.05]), ([-0.31, 0.31], [0.0, 0.1]), ([-0.31, 0.31], [1.0, 1.05])]
+        {
             self.part(safe, r, u, [0.0, 0.62], steel, OPEN);
         }
         self.part(safe, [-0.31, 0.31], [0.1, 1.0], [0.0, 0.05], (0x23262a, Skin::Plain), FRONT);
