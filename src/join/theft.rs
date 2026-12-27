@@ -1,7 +1,7 @@
 //! Joins the theft of cars: which cars are guarded and how, the hands at their locks, what the street hears and sees of it, the
 //! workshop that sells the tools, and the tracker that tells the police.
 
-use super::{leisure, water};
+use super::{leisure, rob, water};
 use crate::{core::Between, doors::Entering};
 use bevy::{ecs::system::SystemParam, prelude::*};
 use oc_combat::wants::HandsFull;
@@ -135,7 +135,7 @@ fn pose(
     let Ok((me, holds, full, swims, carries)) = player.single() else { return };
     let new = match working.place {
         Some(Place::Door) => Some(grip(&working, clock.seconds)),
-        _ if pulls.pulls.is_some() => Some(grip(&Working { tool: Some(Tool::Pick), ..default() }, clock.seconds)),
+        _ if pulls.pulls.is_some() || working.place.is_none() && !working.title.is_empty() => Some(grip(&Working { tool: Some(Tool::Pick), ..default() }, clock.seconds)),
         _ => None,
     };
     if let Some(new) = new {
@@ -168,7 +168,7 @@ fn at_the_wheel(working: Res<Working>, clock: Res<Clock>, mut rider: Query<&mut 
 }
 
 /// What the lock looks like from here, on the HUD.
-fn board(working: Res<Working>, mut card: ResMut<GameCard>, mut ours: Local<bool>) {
+pub fn board(working: Res<Working>, mut card: ResMut<GameCard>, mut ours: Local<bool>) {
     if working.title.is_empty() {
         if std::mem::take(&mut *ours) && !card.board.is_empty() {
             *card = GameCard::default();
@@ -438,7 +438,7 @@ fn tools() -> [(&'static str, Tool, i64, &'static str); 3] {
 
 /// What Slant Motor Works sells under the counter.
 fn lift(
-    theft: Res<Theft>,
+    (theft, gear): (Res<Theft>, Res<rob::Robberies>),
     off: Res<NoGuards>,
     player: Query<&Seated, With<Player>>,
     cars: Query<&Guarded>,
@@ -454,11 +454,12 @@ fn lift(
             let name = if tool == Tool::Pick { "Lock picks" } else { tool.name() };
             Row::new(id, name, price).note(note).refused(theft.kit.refusal(tool))
         }));
+        rows.extend(gear.for_sale());
     }
     lift.set_if_neq(economy::Lift { rows, tracked });
 }
 
-fn sold(mut sold: MessageReader<economy::LiftSold>, mut cars: Query<&mut Guarded>, mut bought: MessageWriter<Bought>) {
+fn sold(mut sold: MessageReader<economy::LiftSold>, mut cars: Query<&mut Guarded>, mut bought: MessageWriter<Bought>, mut gear: ResMut<rob::Robberies>) {
     for s in sold.read() {
         if s.id == "theft-tracker" {
             if let Ok(mut g) = cars.get_mut(s.car) {
@@ -466,6 +467,8 @@ fn sold(mut sold: MessageReader<economy::LiftSold>, mut cars: Query<&mut Guarded
             }
         } else if let Some(t) = tools().iter().find(|t| t.0 == s.id) {
             bought.write(Bought(t.1));
+        } else {
+            gear.bought(&s.id);
         }
     }
 }

@@ -69,6 +69,7 @@
 //! - `creep x z`: rolls straight to a place as into a garage, and stops there
 //! - `theft bar|pick|reader|blow` (that tool is there and opens locks by itself; `theft` anywhere in a script guards every parked car),
 //!   `theft lock model [seed] [alarm]`: the nearest car of that model is guarded, wherever it came from
+//! - `rob gear`: the drill and a charge are in the pocket
 //! - `follow seconds [skip]`: does what the map asks until the mission or the job is over; with `skip` the car is set down
 //!   shortly before each goal
 //! - `until what seconds`: `dead alive stars:N nostars menu nomenu goal nogoal setback foot car` ends the run's step early;
@@ -3017,6 +3018,15 @@ fn act(
                 });
             }
             done = Some(tool.is_some());
+        }
+        "rob" => {
+            // What one needs for a safe is in the pocket.
+            commands.queue(|world: &mut bevy::prelude::World| {
+                let mut r = world.resource_mut::<crate::join::rob::Robberies>();
+                r.bought("rob-drill");
+                r.bought("rob-charge");
+            });
+            done = Some(true);
         }
         "offers" => {
             let on = word(1) == "on";

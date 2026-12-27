@@ -34,6 +34,11 @@ pub struct Traced {
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Appearance(pub Option<Clothes>);
 
+/// A camera has kept a picture of the player, and the police look at it now: from here on they know the face and these clothes. **Core
+/// writes it** from the robberies, **this crate answers**, if there are stars.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Pictured(pub Clothes);
+
 /// The player's car was driven like that. **This crate answers**, and only when a patrol sees it. Core turns the `BrokeRule` of traffic
 /// into this.
 #[derive(Message, Clone, Copy, Debug)]

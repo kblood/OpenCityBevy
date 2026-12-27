@@ -1,6 +1,7 @@
 //! The people behind the counters, and what they do with a gun in their face.
 
 use super::*;
+use crate::backroom::{self, Back};
 use crate::robbery::{self, Event, GUN_REACH, Sees, State, Stickup};
 
 const COMES: f32 = 60.0;
@@ -13,6 +14,65 @@ const SCARED: f64 = 12.0;
 /// So far a keeper sees somebody well enough to say where they went.
 const SEES: f32 = 25.0;
 
+/// So long the keeper believes in a gun that points elsewhere, and works at the safe.
+const OBEYS: f32 = 4.0;
+const AT_THE_SAFE: f32 = 8.0;
+/// Whoever stays in the back room this long after a word is reported.
+const PATIENT: f32 = 6.0;
+const SAFE: &str = "E  \"OPEN THE SAFE!\"";
+
+/// To the safe with a gun in the back, and the same way home when it is over.
+#[derive(Clone, Copy, Debug, Default)]
+struct Errand {
+    step: usize,
+    home: bool,
+    /// Seconds at the safe.
+    work: f32,
+    /// Seconds until the keeper stops for want of a gun.
+    held: f32,
+    stuck: f32,
+}
+/// What the keeper does on an errand this frame.
+enum Doing {
+    Goes(Vec2),
+    Works,
+    Waits,
+    /// The safe is open.
+    Opens,
+    /// Somebody stands in the way.
+    Asks,
+    Home,
+}
+impl Errand {
+    fn tick(&mut self, back: &Back, at: Vec2, moves: bool, dt: f32) -> Doing {
+        let last = back.way.len() - 1;
+        if !self.home {
+            if self.held <= 0.0 || self.work >= AT_THE_SAFE {
+                return Doing::Waits;
+            }
+            self.held -= dt;
+        }
+        let to = back.at(back.way[self.step]) - at;
+        if to.length() < 0.35 {
+            match (self.home, self.step) {
+                (true, 0) => return Doing::Home,
+                (true, _) => self.step -= 1,
+                (false, s) if s < last => self.step += 1,
+                _ => {
+                    self.work += dt;
+                    return if self.work >= AT_THE_SAFE { Doing::Opens } else { Doing::Works };
+                }
+            }
+        }
+        self.stuck = if moves { 0.0 } else { self.stuck + dt };
+        if self.stuck > 3.0 {
+            self.stuck = 0.0;
+            return Doing::Asks;
+        }
+        Doing::Goes(to.normalize_or_zero())
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Post {
     pub keeper: Option<Entity>,
@@ -23,6 +83,9 @@ pub(super) struct Post {
     pub phones_until: f64,
     /// Where the keeper saw the player last. That is what the police hear, wherever the player is by then.
     seen: Option<Vec3>,
+    errand: Option<Errand>,
+    /// Seconds the keeper has known of somebody in the back room.
+    trespass: f32,
     /// How many keepers and robberies there have been: each has a mind of its own.
     count: u32,
 }
@@ -133,7 +196,7 @@ pub(super) fn staff(
             let entity = commands.spawn_empty().id();
             let (at, yaw) = (grounded(&town, shop.keeper), shop.keeper_yaw());
             make.write(MakePerson { entity, owner: OWNER, role: Role::Shopkeeper, seed: seed(i, post.count), at, yaw });
-            post.keeper = Some(entity);
+            (post.keeper, post.errand, post.trespass) = (Some(entity), None, 0.0);
         }
     }
 }
@@ -147,7 +210,7 @@ pub(super) fn stickups(
     mut alarms: MessageReader<Alarm>,
     (mut crimes, mut calls): (MessageWriter<Crime>, MessageWriter<wants::Witnessed>),
     (mut give, mut attack): (MessageWriter<GiveWeapon>, MessageWriter<Attack>),
-    mut say: MessageWriter<Say>,
+    (mut say, rooms, mut opened): (MessageWriter<Say>, Res<wants::BackRooms>, MessageWriter<wants::SafeOpened>),
     mut out: Out,
 ) {
     let Ok((me, body, _, _, seated, down)) = player.single() else { return };
@@ -175,6 +238,8 @@ pub(super) fn stickups(
         let along = |target: Vec3| view.forward.dot((target - view.eye).normalize_or_zero()) > robbery::AIM;
         let aimed =
             threat && !dead && eyes.distance(chest) < GUN_REACH && (along(chest) || along(chest + Vec3::Y * 0.3)) && clear(eyes, chest);
+        // With the keeper in the back, the robber is there too.
+        let beside = distance.min(flat(keeper_body.at).distance(flat(body.at)));
         let till = shop.kind.till();
         let at_counter = distance < 3.5 && seated.is_none() && !down;
         let robbed = post.stickup.state == State::Robbed;
@@ -185,12 +250,23 @@ pub(super) fn stickups(
             prompt.offer(counter::RANK + 2, text.as_str());
             grab = pressed.takes(Action::Interact, &prompt, &text);
         }
+        let back = backroom::of(shop.id);
+        let room = back.and_then(|b| backroom::BACKS.iter().position(|x| std::ptr::eq(x, b))).and_then(|k| rooms.0.get(k)).copied();
+        let room = room.unwrap_or_default();
+        let held_up = aimed || threat && !dead && eyes.distance(chest) < 6.0;
+        if back.is_some() && aimed && !room.open && post.stickup.state == State::Shaken && post.errand.is_none() {
+            prompt.offer(counter::RANK + 2, SAFE);
+            if pressed.takes(Action::Interact, &prompt, SAFE) {
+                post.errand = Some(Errand { held: OBEYS, ..default() });
+                say.write(Say { who: shop.name.into(), text: "Yes, yes! It is in the back!".into(), seconds: 2.5, kind: Spoken::Street });
+            }
+        }
         let mind = seed(i, post.count);
         let crime = Crime { kind: CrimeKind::Robbery, by: me, victim: Some(keeper), at: body.at };
         let mut line = |text: &str| {
             say.write(Say { who: shop.name.into(), text: text.into(), seconds: 2.5, kind: Spoken::Street });
         };
-        for event in post.stickup.tick(Sees { aimed, distance, alive: !dead, grab, dt: clock.dt }, till, mind) {
+        for event in post.stickup.tick(Sees { aimed, distance: beside, alive: !dead, grab, hushed: room.hushed, dt: clock.dt }, till, mind) {
             match event {
                 Event::Started => {
                     crimes.write(crime);
@@ -226,15 +302,78 @@ pub(super) fn stickups(
         let rise = ((eyes.y - 0.3 - chest.y) / eyes.distance(chest).max(0.5)).asin();
         let scared = post.scared_until > clock.seconds;
         let near = distance < 5.0 && !end.0.snubs(shop.kind);
+        // From time to time the keeper looks round for whoever is deeper in the shop.
+        let deep = back.map(|b| b.from(flat(body.at))).is_some_and(|l| l.y > 5.0 && l.y < 18.0 && l.x.abs() < 10.0);
+        let glances = deep && (clock.seconds + i as f64 * 1.7) % 8.0 < 2.5;
+        let calm = post.stickup.state == State::Calm && post.errand.is_none();
+        if let Some(b) = back
+            && calm
+        {
+            let my = flat(body.at);
+            let inside = b.holds(my);
+            let ahead = Vec2::new(keeper_body.yaw.sin(), keeper_body.yaw.cos());
+            let sees = (my - flat(keeper_body.at)).normalize_or_zero().dot(ahead) > 0.3 && clear(chest, eyes);
+            if inside && (sees || post.trespass > 0.0) || b.door_at().distance(my) < 0.9 && sees {
+                if post.trespass == 0.0 {
+                    say.write(Say { who: shop.name.into(), text: "Hey! Staff only!".into(), seconds: 2.5, kind: Spoken::Street });
+                }
+                post.trespass += clock.dt;
+            } else if !inside && post.trespass <= PATIENT {
+                post.trespass = 0.0;
+            }
+            if room.noise && post.trespass <= PATIENT {
+                post.trespass = PATIENT;
+            }
+            // Beyond it the call is made, and once is enough.
+            if (PATIENT..PATIENT + 100.0).contains(&post.trespass) {
+                post.trespass = PATIENT + 200.0;
+                post.phones_until = clock.seconds + 6.0;
+                let crime = Crime { kind: CrimeKind::Burglary, at: post.seen.unwrap_or(keeper_body.at), ..crime };
+                calls.write(wants::Witnessed { who: keeper, crime, calls_in_seconds: 6.0 });
+                say.write(Say { who: shop.name.into(), text: "Police? Somebody is at my safe!".into(), seconds: 3.0, kind: Spoken::Street });
+            } else if post.trespass > PATIENT && beside > 30.0 {
+                post.trespass = 0.0;
+            }
+        }
         let pose = match post.stickup.state {
             State::Robbed => Act::HandsUp,
             State::Fights => Act::Aim(rise),
-            State::Shaken if distance < 16.0 => Act::Cower,
+            State::Shaken if beside < 16.0 => Act::Cower,
             State::Shaken => Act::CallPhone,
             State::Calm if scared => Act::Cower,
             State::Calm if post.phones_until > clock.seconds => Act::CallPhone,
             State::Calm if near && pressed.focus == Focus::Menu => Act::Talk,
             State::Calm => Act::Move,
+        };
+        let doing = back.zip(post.errand.as_mut()).map(|(b, e)| {
+            if held_up {
+                e.held = OBEYS;
+            }
+            if beside > 20.0 || post.stickup.state == State::Calm {
+                e.home = true;
+            }
+            e.tick(b, flat(keeper_body.at), keeper_body.velocity.with_y(0.0).length() > 0.25, clock.dt)
+        });
+        let mut goes = None;
+        let pose = match doing {
+            None | Some(Doing::Waits) => pose,
+            Some(Doing::Goes(way)) => {
+                goes = Some(way);
+                Act::Move
+            }
+            Some(Doing::Works) => Act::Move,
+            Some(Doing::Opens) => {
+                opened.write(wants::SafeOpened(shop.id));
+                Act::Move
+            }
+            Some(Doing::Asks) => {
+                say.write(Say { who: shop.name.into(), text: "I can't get past!".into(), seconds: 2.0, kind: Spoken::Street });
+                Act::Move
+            }
+            Some(Doing::Home) => {
+                post.errand = None;
+                Act::Move
+            }
         };
         // Weapons play the shot itself; do not cut it short.
         if *act != pose && !matches!(*act, Act::Flinch | Act::Limp | Act::Fire(_) | Act::Reload) {
@@ -243,7 +382,16 @@ pub(super) fn stickups(
         // Back behind the counter after a push, and an eye on the customer.
         let off = shop.keeper - flat(keeper_body.at);
         let stroll = if off.length() > 0.4 && pose == Act::Move { off.normalize() } else { Vec2::ZERO };
-        let face = if near || post.stickup.state != State::Calm { to_player } else { shop.keeper_yaw() };
+        let face = if near || glances || post.stickup.state != State::Calm { to_player } else { shop.keeper_yaw() };
+        if let Some(b) = back.filter(|_| post.errand.is_some()) {
+            let (way, yaw) = match goes {
+                Some(way) => (way, way.x.atan2(way.y)),
+                None if pose == Act::Move => (Vec2::ZERO, b.yaw(&b.safe)),
+                None => (Vec2::ZERO, to_player),
+            };
+            *walk = Walk { way, speed: if way == Vec2::ZERO { 0.0 } else { 2.2 }, face: Some(yaw), jump: false };
+            continue;
+        }
         *walk = Walk { way: stroll, speed: if stroll == Vec2::ZERO { 0.0 } else { 1.2 }, face: Some(face), jump: false };
     }
 }

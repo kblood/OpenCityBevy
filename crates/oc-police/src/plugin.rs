@@ -98,6 +98,7 @@ impl Plugin for PolicePlugin {
             .add_message::<wants::ClearStars>()
             .add_message::<wants::SetStars>()
             .add_message::<wants::Traced>()
+            .add_message::<wants::Pictured>()
             .add_message::<wants::Spotted>()
             .add_message::<wants::Cuffed>()
             .add_message::<wants::Arrested>()

@@ -112,7 +112,7 @@ impl Shop {
         })
     }
     /// 1 when the front looks to +z, -1 when it looks to -z: the keeper stands further in than the customer.
-    fn out(&self) -> f32 {
+    pub(crate) fn out(&self) -> f32 {
         if self.keeper.y > self.counter.y { -1.0 } else { 1.0 }
     }
     /// A place in the world, as across and deep.

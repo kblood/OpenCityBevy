@@ -121,7 +121,7 @@ fn rows(kit: &Kit, grade: u8) -> Vec<(Tool, MenuRow)> {
     Tool::ALL.into_iter().filter(|t| t.fits(grade)).map(row).collect()
 }
 
-fn work(
+pub fn work(
     mut commands: Commands,
     mut theft: ResMut<Theft>,
     (hands, clock, easier, script): (Res<AtLock>, Res<Clock>, Res<Easier>, Res<Rehearsal>),

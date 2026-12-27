@@ -6,6 +6,7 @@ use crate::{
     rooms::{Room, side::*},
     shell::Style,
 };
+use oc_economy::backroom::{Back, DOOR_HIGH};
 use oc_sky::art::{Canvas, width};
 
 /// Where a thing stands, across and deep, and which way its front looks.
@@ -379,6 +380,61 @@ impl Kit<'_> {
             let u = 0.6 + i as f32 * 0.6;
             self.plain(s, [1.12, 1.3], [u, u + 0.16], [0.1, 0.2], 0xc9a94e);
         }
+    }
+    /// A wall between the sales floor and what is behind it, with a doorway for the staff, and what they have in there: the safe, the
+    /// recorder on a desk and the box of the alarm. The theft system hangs the doors and lights the lamps.
+    pub fn back_room(&mut self, b: &Back) {
+        const THICK: f32 = 0.1;
+        let (wide, high) = (self.room.half(), self.room.height());
+        let wall = self.style.wall;
+        let front = [b.low.y - THICK, b.low.y];
+        let mut slab = |x: Range, u: Range, d: Range, faces: u8, solid: bool| {
+            let mut piece = self.room.piece([x[0], u[0], d[0]], [x[1], u[1], d[1]], wall.0, wall.1, faces);
+            piece.solid = solid;
+            self.all.push(piece);
+        };
+        slab([b.low.x - THICK, b.door[0]], [0.0, high], front, FRONT | BACK | RIGHT | LEFT, true);
+        slab([b.door[1], wide], [0.0, high], front, FRONT | BACK | LEFT, true);
+        slab(b.door, [DOOR_HIGH, high], front, FRONT | BACK | UNDER, true);
+        slab([b.low.x - THICK, b.low.x], [0.0, high], [b.low.y, self.room.depth()], RIGHT | LEFT, true);
+        let middle = (b.door[0] + b.door[1]) / 2.0;
+        self.sign(at(middle, front[0], Looks::Out), DOOR_HIGH + 0.24, "STAFF ONLY", 0.022, 0x8a2f28, PAPER);
+
+        let (s, h) = (b.safe.hands, b.recorder.hands);
+        let safe = at(s.x, s.z + 0.62, Looks::Out);
+        // A box that is open to the front, so that one sees into it.
+        let steel = (0x3f454c, Skin::Plain);
+        for (r, u) in [([-0.36, -0.31], [0.0, 1.05]), ([0.31, 0.36], [0.0, 1.05]), ([-0.31, 0.31], [0.0, 0.1]), ([-0.31, 0.31], [1.0, 1.05])] {
+            self.part(safe, r, u, [0.0, 0.62], steel, OPEN);
+        }
+        self.part(safe, [-0.31, 0.31], [0.1, 1.0], [0.0, 0.05], (0x23262a, Skin::Plain), FRONT);
+        self.part(safe, [-0.31, 0.31], [0.52, 0.55], [0.05, 0.5], (0x5a6068, Skin::Plain), TOP | FRONT);
+        self.stop(safe, [-0.36, 0.36], [0.0, 1.05], [0.0, 0.62]);
+
+        let desk = at(h.x, h.z + 0.1, Looks::Out);
+        self.part(desk, [-0.8, 0.8], [0.72, 0.78], [-0.32, 0.32], (0x7a6248, Skin::Boards), OPEN | UNDER);
+        for r in [-0.78, 0.72] {
+            self.plain(desk, [r, r + 0.06], [0.0, 0.72], [-0.3, 0.3], DARK);
+        }
+        self.stop(desk, [-0.8, 0.8], [0.0, 0.78], [-0.32, 0.32]);
+        self.plain(desk, [-0.24, 0.24], [0.78, 0.92], [-0.16, 0.14], DARK);
+        self.part(desk, [-0.2, 0.04], [0.83, 0.88], [0.14, 0.15], (0x55606a, Skin::Plain), FRONT);
+        self.plain(desk, [0.34, 0.72], [0.8, 1.12], [-0.2, 0.06], 0x4c5054);
+        self.part(desk, [0.37, 0.69], [0.85, 1.08], [0.06, 0.07], (0x7fa8b0, Skin::Glow), FRONT);
+
+        let a = b.alarm.hands;
+        let cover = at(a.x, b.low.y, Looks::In);
+        self.plain(cover, [-0.17, 0.17], [a.y - 0.22, a.y + 0.22], [0.0, 0.07], 0xc7c3b4);
+        for i in 0..6 {
+            let (r, u) = (-0.1 + (i % 3) as f32 * 0.08, a.y - 0.12 + (i / 3) as f32 * 0.09);
+            self.part(cover, [r, r + 0.05], [u, u + 0.05], [0.07, 0.085], (DARK, Skin::Plain), OPEN);
+        }
+
+        let c = b.camera;
+        let eye = at(c.x, c.z, Looks::Out);
+        self.plain(eye, [-0.02, 0.02], [c.y + 0.07, high], [-0.02, 0.02], STEEL);
+        self.plain(eye, [-0.07, 0.07], [c.y - 0.07, c.y + 0.07], [-0.2, 0.12], 0xd6d6d0);
+        self.part(eye, [-0.045, 0.045], [c.y - 0.05, c.y + 0.04], [0.12, 0.16], (DARK, Skin::Plain), OPEN | UNDER);
     }
     /// Glass over a counter, with a hole to speak through in the middle.
     pub fn panes(&mut self, s: Spot, half: f32, low: f32, high: f32) {

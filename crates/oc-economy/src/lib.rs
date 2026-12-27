@@ -2,6 +2,7 @@
 //!
 //! The rules are plain Rust and know nothing of Bevy. `plugin` joins them to the game.
 
+pub mod backroom;
 pub mod buildings;
 pub mod craft;
 pub mod dealer;

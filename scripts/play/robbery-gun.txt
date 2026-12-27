@@ -1,0 +1,56 @@
+# The till and the safe of the corner market with a gun: the bag, the order, the keeper's way to the back, and the picture of the camera.
+#   node scripts/smoke.mjs --play scripts/play/robbery-gun.txt --out test-results/robbery-gun
+# Look at: the keeper goes round the counter and through the door without a hop, opens the safe and steps back home later.
+title off
+tap backspace 3
+guard
+weather clear
+hour 13
+place 72.97 98 0
+give pistol 40
+wait 2
+walk 72.97 101.6
+face 72.97 106 105.1
+grip aim
+wait 1
+shot 01-hands-up
+until stars:1 7
+walk 72.97 102.6
+tap e
+wait 0.6
+shot 02-the-bag
+face 72.97 106 105.1
+wait 0.5
+shot 03-the-order
+tap e
+wait 1.5
+shot 04-on-the-way
+grip off
+walk 70.5 108
+wait 1
+shot 05-to-the-door
+walk 69.87 113
+face 66.07 118 116.75
+grip aim
+wait 4
+shot 06-at-the-safe
+wait 8
+shot 07-open
+grip off
+walk 67.4 116
+wait 0.3
+tap e
+wait 0.5
+hold space 3.4
+reads 3 The safe of
+shot 08-paid
+walk 69.87 114
+walk 69.87 108
+walk 72.97 98
+run 100 92 20
+run 140 92 20
+until stars:1 30
+wait 6
+shot 09-the-picture
+state
+stars 0

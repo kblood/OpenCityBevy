@@ -119,7 +119,7 @@ fn robbery(s: &mut Stickup, seed: u32, seconds: f32, sees: Sees) -> Vec<(f32, Ev
     let till = Kind::Market.till();
     (0..(seconds / sees.dt) as i32).flat_map(|i| s.tick(sees, till, seed).into_iter().map(move |e| (i as f32 * sees.dt, e))).collect()
 }
-const AT_COUNTER: Sees = Sees { aimed: true, distance: 1.0, alive: true, grab: false, dt: 0.05 };
+const AT_COUNTER: Sees = Sees { aimed: true, distance: 1.0, alive: true, grab: false, hushed: false, dt: 0.05 };
 const GONE: Sees = Sees { aimed: false, distance: 30.0, ..AT_COUNTER };
 
 #[test]
