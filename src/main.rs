@@ -12,7 +12,7 @@ use bevy::{
 };
 use oc_hud::wants::SettingsFile;
 use opencity_bevy::{
-    bot, copies, face, farewell, faults, game, headless, lights, limit, long, moving, play, smoke, stage, start, threads, timetable,
+    bot, copies, face, farewell, faults, game, headless, lights, limit, long, moving, order, play, smoke, stage, start, threads, timetable,
     window_check,
 };
 use std::{path::PathBuf, process::ExitCode, time::Duration};
@@ -69,6 +69,7 @@ fn main() -> ExitCode {
     let mut app = App::new();
     // First of all, so that it holds for the drawing side as well.
     app.set_error_handler(faults::handle);
+    order::small_pads(&mut app);
     #[cfg(target_arch = "wasm32")]
     app.add_plugins(opencity_bevy::web::WebPlugin);
     if bare {

@@ -52,6 +52,7 @@ pub fn with_card_memory(plugins: PluginGroupBuilder, blocks: Option<&str>) -> Pl
 
 /// Bevy without a window or a device. Its plugins stay, so that the systems find the asset stores they expect.
 pub fn add_bare(app: &mut App, assets: &Path, threads: usize) {
+    order::small_pads(app);
     let nothing = WgpuSettings { backends: None, ..default() };
     app.add_plugins((
         plugins(assets)
@@ -70,6 +71,7 @@ pub fn add_game(app: &mut App, assets: &Path, bare: bool, automatic: bool) {
         timetable::claim(app, "bevy");
     }
     order::keep(app);
+    order::fill_up(app);
     let mut saves = None;
     if automatic {
         saves = Some(Store::new(oc_platform::env::temp_dir().join(format!("opencity-bevy-{}", oc_platform::process::id()))));
