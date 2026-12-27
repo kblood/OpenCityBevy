@@ -22,6 +22,7 @@ use oc_sound::wants::{Hum, Tank};
 use oc_water::{
     boat::Pose,
     deep::Dive,
+    gear::Gear,
     plugin::{Craft, OWNER, Water, Yard},
     swim::{Way, wading},
     wants::{Drone, Floats, Footing, Gauges, Murk, Rider, SHORE, Swimmer, solids},
@@ -217,13 +218,19 @@ pub(crate) fn holds(r: &Rider) -> Rides {
     Rides { pose, seat: r.hip, turn: r.turn, hands: r.hands, feet: r.feet, torso_lean: r.lean }
 }
 
-/// The player wears the tank they have taken.
-fn diver(dive: Res<oc_water::deep::Dive>, me: Query<(Entity, Has<Diver>), With<Player>>, mut commands: Commands) {
+/// The player wears the diving gear they have on.
+fn diver(dive: Res<oc_water::deep::Dive>, me: Query<(Entity, Option<&Diver>), With<Player>>, mut commands: Commands) {
     for (who, wears) in &me {
-        match (dive.tank, wears) {
-            (true, false) => _ = commands.entity(who).try_insert(Diver),
-            (false, true) => _ = commands.entity(who).try_remove::<Diver>(),
-            _ => {}
+        let worn = dive.worn();
+        let new = Diver {
+            tank: worn.tank,
+            twins: worn.has(Gear::Twins),
+            suit: worn.has(Gear::Suit),
+            fins: worn.has(Gear::Fins),
+            lamp: worn.has(Gear::Lamp),
+        };
+        if wears.copied().unwrap_or_default() != new {
+            commands.entity(who).try_insert(new);
         }
     }
 }
@@ -274,7 +281,7 @@ fn key_boat(mut asked: MessageReader<LayBoat>, mut make: MessageWriter<MakeCar>,
 
 /// With the tank one hears the player's breath under water.
 fn tank(dive: Res<Dive>, mut tank: ResMut<Tank>) {
-    tank.set_if_neq(Tank(dive.tank));
+    tank.set_if_neq(Tank(dive.worn().tank));
 }
 
 /// The bar that matters most: air, the water in the boat, strength, the sheet.
@@ -286,7 +293,11 @@ fn bars(gauges: Res<Gauges>, mut bars: ResMut<Bars>, mut swims: ResMut<Swims>) {
     swims.set_if_neq(Swims(gauges.strength.is_some()));
     let bar = |text: &str, fill: f32, good: bool| Some(Bar { text: text.into(), fill, good });
     let boat = gauges.boat.as_ref();
-    let new = (gauges.breath.and_then(|b| bar("AIR", b, b > 0.35)))
+    let air = || match gauges.diver {
+        Some((left, deep)) => format!("AIR {}:{:02} · {deep} M", left / 60, left % 60),
+        None => "AIR".into(),
+    };
+    let new = (gauges.breath.and_then(|b| bar(&air(), b, b > 0.35)))
         .or_else(|| boat.filter(|b| b.flood > 0.05).and_then(|b| bar("WATER IN THE BOAT", b.flood, false)))
         .or_else(|| gauges.strength.filter(|s| *s < 0.98).and_then(|s| bar("STRENGTH", s, s > 0.3)))
         .or_else(|| boat.and_then(|b| b.sheet).and_then(|s| bar("SAIL", s, true)));

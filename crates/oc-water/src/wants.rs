@@ -274,6 +274,8 @@ mod game {
     pub struct Gauges {
         /// 0 to 1, while under water or getting the breath back.
         pub breath: Option<f32>,
+        /// The seconds of air left and the metres to the surface, while under water with something to breathe from.
+        pub diver: Option<(u16, u16)>,
         /// 0 to 1, while swimming.
         pub strength: Option<f32>,
         pub boat: Option<BoatGauge>,

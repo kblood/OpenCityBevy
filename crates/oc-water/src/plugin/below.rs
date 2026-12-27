@@ -51,7 +51,7 @@ pub(super) fn breathe((clock, dive): (Res<Clock>, Res<Dive>), me: Me, mut air: R
         return;
     };
     let want = s.want();
-    air.owed += lost(now, dive.tank, want) * clock.dt;
+    air.owed += lost(now, dive.worn().tank, want) * clock.dt;
     // The head leads, or is over the chest and a little ahead.
     let ahead = Vec3::new(body.yaw.sin(), 0.8, body.yaw.cos());
     let along = if s.velocity.length() > 0.4 { s.velocity } else { ahead };

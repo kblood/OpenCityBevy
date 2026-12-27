@@ -3,6 +3,7 @@
 use crate::{
     beasts::{self, Beast, HOLE},
     deep::{Kind, Lies, Piece, Shoal, Thing, WRECKS, Wreck, any},
+    gear::Gear,
     mesh::{BOARDS, GLOW, PLAIN, Paint, SHAFT, Shape, WEED},
     water::{bottom, still},
 };
@@ -35,12 +36,14 @@ pub fn wreck(lies: &Lies) -> Shape {
         Wreck::Plane => (0.05, -0.07),
         Wreck::Car => (0.10, 0.06),
         Wreck::Containers => (0.0, 0.0),
+        Wreck::Galleon => (0.01, -0.03),
     };
     match lies.what {
         Wreck::Coaster => coaster(&mut s),
         Wreck::Plane => plane(&mut s),
         Wreck::Car => car(&mut s, any(lies.at.as_ivec2(), 1)),
         Wreck::Containers => containers(&mut s),
+        Wreck::Galleon => galleon(&mut s),
     }
     s.moved(0, turned(lies.place(Vec3::ZERO), lies.yaw, pitch, roll));
     s
@@ -147,6 +150,129 @@ fn coaster(s: &mut Shape) {
         }
     }
     overgrow(s, &[[1.9, 2.5, -2.0], [-1.8, 2.5, 3.0], [1.2, 2.5, -10.0], [0.6, 2.7, 8.0], [-2.2, 2.5, -8.0], [-1.2, 4.75, -7.4]]);
+}
+
+fn galleon(s: &mut Shape) {
+    const HULL: Paint = (0x5f4a34, BOARDS);
+    const PALE: Paint = (0x86704f, BOARDS);
+    // From stern to bow: where, half its width, the height of its side.
+    const RIBS: [(f32, f32, f32); 7] =
+        [(-14.0, 3.75, 5.2), (-6.0, 4.0, 5.2), (-5.9, 4.0, 3.9), (1.0, 4.0, 3.9), (5.0, 4.0, 3.9), (10.0, 3.4, 4.2), (14.3, 0.15, 5.2)];
+    let line = |(z, wide, high): (f32, f32, f32), side: f32, k: usize| {
+        let (x, y) = [(0.86, 0.0), (0.98, 1.05), (1.0, 2.1), (0.99, high)][k];
+        Vec3::new(x * wide * side, y, z)
+    };
+    for (n, pair) in RIBS.windows(2).enumerate() {
+        for side in [1.0, -1.0] {
+            for k in (0..3).filter(|k| !(n == 3 && *k < 2 && side < 0.0)) {
+                let paint = if k == 1 { PALE } else { HULL };
+                s.quad([line(pair[0], side, k), line(pair[1], side, k), line(pair[1], side, k + 1), line(pair[0], side, k + 1)], NO_UV, paint);
+            }
+        }
+    }
+    let [a, b] = [1.0, -1.0].map(|side| [0, 1, 2, 3].map(|k| line(RIBS[0], side, k)));
+    for k in 0..3 {
+        s.quad([a[k], b[k], b[k + 1], a[k + 1]], NO_UV, HULL);
+    }
+    // Broken planks reach into the hole from both ends.
+    for i in 0..5 {
+        let (y, far) = (0.15 + 0.4 * i as f32, 0.3 + 0.7 * any(IVec2::new(i, 1), 3));
+        let from = if i % 2 == 0 { ([-4.0, y, 1.0], [-3.92, y + 0.28, 1.0 + far]) } else { ([-4.0, y, 5.0 - far], [-3.92, y + 0.28, 5.0]) };
+        boxes(s, HULL, &[from]);
+    }
+    boxes(
+        s,
+        PALE,
+        &[
+            ([-3.5, 0.2, -13.9], [3.5, 0.3, 10.4]),
+            ([-3.9, 2.6, -6.0], [3.9, 2.8, 3.4]),
+            ([-3.6, 2.6, 6.6], [3.6, 2.8, 10.4]),
+            ([1.2, 2.6, 3.4], [3.9, 2.8, 6.6]),
+            ([-3.9, 2.6, 3.4], [-1.2, 2.8, 6.6]),
+            ([-2.4, 2.9, 10.0], [2.4, 3.0, 12.4]),
+            ([-3.7, 5.1, -13.95], [3.7, 5.2, -6.0]),
+            // The captain's table.
+            ([-2.9, 0.95, -11.4], [-1.5, 1.05, -9.2]),
+        ],
+    );
+    boxes(
+        s,
+        HULL,
+        &[
+            // The wall before the cabin with its doorway, and the one over it on deck.
+            ([0.6, 0.2, -6.1], [3.9, 2.6, -5.9]),
+            ([-3.9, 0.2, -6.1], [-0.6, 2.6, -5.9]),
+            ([-0.6, 2.35, -6.1], [0.6, 2.6, -5.9]),
+            ([-3.9, 2.8, -6.1], [3.9, 5.1, -5.95]),
+            ([-3.7, 2.6, -13.9], [3.7, 2.7, -6.0]),
+            ([-2.8, 0.3, -11.3], [-2.68, 0.95, -11.18]),
+            ([-1.72, 0.3, -11.3], [-1.6, 0.95, -11.18]),
+            ([-2.8, 0.3, -9.42], [-2.68, 0.95, -9.3]),
+            ([-1.72, 0.3, -9.42], [-1.6, 0.95, -9.3]),
+            // Round the hatch.
+            ([1.1, 2.8, 3.3], [1.25, 3.05, 6.7]),
+            ([-1.25, 2.8, 3.3], [-1.1, 3.05, 6.7]),
+            ([-1.1, 2.8, 3.3], [1.1, 3.05, 3.45]),
+            ([-1.1, 2.8, 6.55], [1.1, 3.05, 6.7]),
+        ],
+    );
+    // The ship's ribs, inside.
+    for i in 0..11 {
+        let z = -13.0 + 2.1 * i as f32;
+        for x in [3.72, -3.86] {
+            if x > 0.0 || !(0.6..5.2).contains(&z) {
+                s.block(Vec3::new(x, 0.2, z), Vec3::new(x + 0.14, 2.6, z + 0.2), 0.0, HULL);
+            }
+        }
+        if i > 3 && !(3.0..6.7).contains(&z) {
+            s.block(Vec3::new(-3.7, 2.45, z), Vec3::new(3.7, 2.6, z + 0.18), 0.0, HULL);
+        }
+    }
+    // The door hangs open into the cabin, by one hinge.
+    let from = s.at.len();
+    boxes(s, PALE, &[([0.0, 0.0, -0.03], [1.1, 1.95, 0.03])]);
+    boxes(s, IRON, &[([0.0, 0.3, -0.05], [0.7, 0.38, 0.05]), ([0.0, 1.5, -0.05], [0.7, 1.58, 0.05])]);
+    s.moved(from, turned(Vec3::new(0.62, 0.32, -6.15), 1.35, 0.0, 0.06));
+    // The windows of the stern, the lamp over them, the doors on deck.
+    for x in [-2.6, -0.9, 0.8, 2.5] {
+        boxes(s, (0xb99a4c, PLAIN), &[([x - 0.55, 3.2, -14.12], [x + 0.55, 4.4, -14.0])]);
+        boxes(s, DARK, &[([x - 0.45, 3.3, -14.15], [x - 0.04, 4.3, -14.05]), ([x + 0.04, 3.3, -14.15], [x + 0.45, 4.3, -14.05])]);
+    }
+    boxes(s, DARK, &[([-0.55, 2.8, -5.96], [0.55, 4.7, -5.9])]);
+    boxes(s, (0xb99a4c, PLAIN), &[([-0.16, 5.4, -14.3], [0.16, 5.85, -13.98]), ([-3.8, 4.7, -14.08], [3.8, 4.85, -13.98])]);
+    // Masts: a stump, one that lies beside with its yard, and the bowsprit.
+    let pole = |r: f32| Vec2::splat(r);
+    let mast = |s: &mut Shape, long: f32, thick: f32, place: Affine3A| {
+        let from = s.at.len();
+        s.tube(8, &[(0.0, pole(thick)), (long, pole(thick * 0.75))], |_, _| 1.0, (0x6d563b, PLAIN));
+        s.moved(from, place);
+    };
+    mast(s, 7.0, 0.27, turned(Vec3::new(0.0, 0.0, -1.0), 0.0, 0.0, 0.03));
+    mast(s, 14.0, 0.24, turned(Vec3::new(-6.0, 0.22, -8.0), 0.0, FRAC_PI_2, 0.0));
+    mast(s, 5.0, 0.12, turned(Vec3::new(-8.4, 0.2, 1.8), FRAC_PI_2 + 0.2, FRAC_PI_2, 0.0));
+    mast(s, 5.5, 0.18, turned(Vec3::new(0.0, 4.4, 11.5), 0.0, 1.2, 0.0));
+    // Six guns, their barrels out over the side.
+    for (i, z) in [-4.2, -0.2, 7.6].into_iter().enumerate() {
+        for side in [1.0, -1.0] {
+            let from = s.at.len();
+            let ring = |y: f32, r: f32| (y, Vec2::splat(r));
+            s.tube(8, &[ring(0.0, 0.2), ring(0.9, 0.15), ring(1.55, 0.12), ring(1.6, 0.16), ring(1.7, 0.16)], |_, _| 1.0, DARK);
+            s.moved(from, turned(Vec3::new(2.5 * side, 3.22, z), side * FRAC_PI_2, 1.52 + 0.05 * i as f32, 0.0));
+            let (x0, x1) = if side > 0.0 { (2.35, 3.5) } else { (-3.5, -2.35) };
+            boxes(s, HULL, &[([x0, 2.8, z - 0.28], [x1, 3.08, z + 0.28])]);
+        }
+    }
+    // Casks in the hold and crates before the bow.
+    for (x, y, z) in [(2.72, 0.62, -4.4), (3.32, 0.62, -4.4), (3.0, 1.02, -4.4), (2.72, 0.62, -3.1), (3.32, 0.62, -3.1)] {
+        let from = s.at.len();
+        s.tube(8, &[(0.0, pole(0.24)), (0.5, pole(0.31)), (1.0, pole(0.24))], |_, _| 1.0, WOOD);
+        s.moved(from, turned(Vec3::new(x, y, z), 0.0, FRAC_PI_2, 0.0));
+    }
+    boxes(s, WOOD, &[([-3.5, 0.3, 7.0], [-2.1, 1.2, 8.1]), ([-3.4, 0.3, 8.3], [-2.0, 1.6, 9.5])]);
+    // On the table: a candle that burnt down, a cup, the ship's bell on the floor.
+    boxes(s, (0xb99a4c, PLAIN), &[([-2.3, 1.05, -10.4], [-2.2, 1.2, -10.3]), ([-1.9, 1.05, -9.9], [-1.8, 1.17, -9.8])]);
+    boxes(s, (0xd8d2b0, PLAIN), &[([-2.7, 1.05, -10.8], [-2.45, 1.09, -10.45])]);
+    overgrow(s, &[[3.0, 2.8, -2.2], [-2.4, 2.8, 1.2], [2.0, 5.2, -9.0], [-2.8, 5.2, -12.0], [0.4, 3.0, 11.2], [-6.0, 0.4, 3.0], [2.8, 2.8, 8.8]]);
 }
 
 fn plane(s: &mut Shape) {
@@ -390,6 +516,62 @@ pub fn tank() -> Shape {
         DARK,
         &[([-0.12, 0.0, -0.14], [0.12, 0.05, -0.08]), ([-0.12, 0.0, 0.1], [0.12, 0.05, 0.16]), ([0.13, 0.0, -0.05], [0.3, 0.06, 0.12])],
     );
+    s
+}
+
+/// A piece of diving gear as it hangs on its board: the board is at z 0, one stands on the side of -z, the foot is the deck.
+pub fn gear(what: Gear) -> Shape {
+    const RUBBER: Paint = (0x2a3135, PLAIN);
+    const YELLOW: Paint = (0xe3b32a, PLAIN);
+    let mut s = Shape::default();
+    match what {
+        Gear::Fins => {
+            for x in [-0.15, 0.15] {
+                let from = s.at.len();
+                boxes(&mut s, YELLOW, &[([-0.11, 0.0, -0.05], [0.11, 0.42, -0.02])]);
+                boxes(&mut s, RUBBER, &[([-0.07, 0.42, -0.11], [0.07, 0.68, -0.01]), ([-0.012, 0.02, -0.065], [0.012, 0.42, -0.02])]);
+                s.moved(from, turned(Vec3::new(x, 0.7, 0.0), 0.0, 0.0, -x * 0.5));
+            }
+        }
+        Gear::Lamp => {
+            boxes(
+                &mut s,
+                YELLOW,
+                &[([-0.17, 1.12, -0.16], [0.10, 1.26, -0.02]), ([-0.10, 1.31, -0.11], [0.06, 1.34, -0.07]), ([-0.10, 1.26, -0.11], [-0.07, 1.31, -0.07])],
+            );
+            boxes(&mut s, RUBBER, &[([0.10, 1.09, -0.19], [0.17, 1.29, 0.0])]);
+            boxes(&mut s, (0xf2efd8, GLOW), &[([0.171, 1.12, -0.16], [0.18, 1.26, -0.03])]);
+        }
+        Gear::Suit => {
+            boxes(
+                &mut s,
+                RUBBER,
+                &[
+                    ([-0.19, 0.92, -0.14], [0.19, 1.50, -0.03]),
+                    ([-0.18, 0.22, -0.13], [-0.02, 0.92, -0.03]),
+                    ([0.02, 0.22, -0.13], [0.18, 0.92, -0.03]),
+                    ([-0.30, 0.95, -0.12], [-0.20, 1.48, -0.04]),
+                    ([0.20, 0.95, -0.12], [0.30, 1.48, -0.04]),
+                    ([-0.02, 1.50, -0.08], [0.02, 1.62, -0.04]),
+                ],
+            );
+            boxes(&mut s, YELLOW, &[([-0.195, 1.22, -0.145], [0.195, 1.28, -0.025]), ([-0.012, 0.95, -0.15], [0.012, 1.22, -0.14])]);
+        }
+        Gear::Twins => {
+            for x in [-0.12, 0.12] {
+                let from = s.at.len();
+                let ring = |y: f32, r: f32| (y, Vec2::splat(r));
+                s.tube(8, &[ring(0.45, 0.09), ring(0.50, 0.11), ring(1.10, 0.11), ring(1.18, 0.05)], |_, _| 1.0, YELLOW);
+                s.tube(6, &[ring(1.18, 0.03), ring(1.26, 0.03)], |_, _| 1.0, IRON);
+                s.moved(from, turned(Vec3::new(x, 0.0, -0.14), 0.0, 0.0, 0.0));
+            }
+            boxes(
+                &mut s,
+                RUBBER,
+                &[([-0.25, 0.62, -0.26], [0.25, 0.68, -0.02]), ([-0.25, 0.94, -0.26], [0.25, 1.0, -0.02]), ([-0.14, 1.22, -0.16], [0.14, 1.25, -0.12])],
+            );
+        }
+    }
     s
 }
 

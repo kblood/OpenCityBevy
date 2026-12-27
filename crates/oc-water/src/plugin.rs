@@ -8,10 +8,11 @@ use crate::{
     berths::{self, BERTHS, ROUTES, Whose},
     boat::{self, Boat, Drive, Helm, Landing, Model, Rider, Solid},
     deep::{self, Dive},
+    gear::{self, Gear},
     pilot::pilot,
     swim::{self, Hull, Swimmer, Way, Wish},
     wants::*,
-    water::{Sea, WayOut, bottom, flat, hold, is_basin, still},
+    water::{self, Sea, WayOut, bottom, flat, hold, is_basin, still},
 };
 use bevy::{ecs::query::QueryData, pbr::PbrPlugin, prelude::*};
 use oc_contract::*;
@@ -76,7 +77,7 @@ impl Plugin for WaterPlugin {
             .configure_sets(Update, (Water::Moves.in_set(Phase::Move), Water::Drawn.in_set(Phase::Show)))
             .add_systems(
                 Update,
-                (set_sea, (keep_boats, crew, traffic, names::edit, prompts, dive::hands).chain().run_if(resource_exists::<Town>))
+                (set_sea, (keep_boats, crew, traffic, names::edit, prompts, dive::hands, dive::gear).chain().run_if(resource_exists::<Town>))
                     .chain()
                     .in_set(Phase::Think),
             )
@@ -473,7 +474,7 @@ fn prompts(
     (me, busy): (Me, Query<(), Or<(With<Steps>, With<Hauls>)>>),
     acts: Query<&Act>,
     boats: Query<(Entity, &Craft, &Vehicle)>,
-    sea: Res<Sea>,
+    (sea, dive): (Res<Sea>, Res<Dive>),
     mut commands: Commands,
     (wanted, lawful): (Option<Res<Wanted>>, Query<(), With<Lawful>>),
     mut get_in: MessageWriter<GetIn>,
@@ -499,6 +500,12 @@ fn prompts(
     let gasps = swimmer.is_some_and(|s| s.way == Way::Under && s.want() > 0.25);
     if gasps {
         prompt.offer(GASPS, AIR_HINT);
+    }
+    if let Some(s) = swimmer.filter(|s| s.way == Way::Under) {
+        let deep = sea.surface(flat(body.at)).map_or(0.0, |s| s.height - body.at.y - 1.2);
+        if s.want() == 0.0 && deep > dive.worn().deepest() - gear::WARNS {
+            prompt.offer(GASPS - 1, if dive.worn().has(Gear::Suit) { "SPACE  TOO DEEP FOR ANYBODY" } else { "SPACE  TOO DEEP WITHOUT A SUIT" });
+        }
     }
     // On a deck: to the helm, or off. With somebody else at the helm it is as from the quay.
     let on = |b: &(Entity, &Craft, &Vehicle)| {
@@ -1189,6 +1196,7 @@ fn swim(
     hulls.extend(boats.iter().map(|(e, c)| (e, c.boat.hull(&yard.0[c.kind].model))));
     knocks.retain(|_, t| clock.seconds - *t < 1.0);
     let (mut near, mut news) = (Vec::new(), Vec::new());
+    let worn = dive.worn();
     for InWaterItem { who, person, mut body, mut state, mut motion, walk, boards, bathes, player, dead } in &mut people {
         if dead {
             commands.entity(who).try_remove::<Swimmer>();
@@ -1206,11 +1214,7 @@ fn swim(
             }
         }
         near.extend(deep::solids_near(here));
-        state.air = match player {
-            true if dive.tank => deep::TANK_AIR,
-            true if lungs.0 => 2.0,
-            _ => 1.0,
-        };
+        (state.air, state.fins) = if player { (worn.air(lungs.0), worn.pace()) } else { (1.0, 1.0) };
         let boat = boards.filter(|b| clock.seconds < b.until).and_then(|b| boats.get(b.car).ok());
         let wish = match boat {
             _ if player => players_wish(&pressed, &view, walk),
@@ -1228,6 +1232,13 @@ fn swim(
         news.clear();
         state.advance(&mut body.at, &mut body.yaw, &wish, &sea, &near, clock.dt, &mut news);
         body.velocity = state.velocity;
+        // The chest's depth, twice a second.
+        let deep = sea.surface(flat(body.at)).map_or(0.0, |s| s.height - body.at.y - 1.2);
+        let crush = if player && state.way == Way::Under { worn.crush(deep) } else { 0.0 };
+        if crush > 0.0 && (clock.seconds * 2.0).floor() > ((clock.seconds - f64::from(clock.dt)) * 2.0).floor() {
+            let at = body.at + Vec3::Y * 1.5;
+            hurt.write(Hurt { who, by: None, amount: crush * 0.5, how: Harm::Fall, at, push: Vec3::ZERO });
+        }
         if state.stroke < before && state.way == Way::Surface {
             if state.effort > 0.7 {
                 splash(body.at, 0.3, &sea, clock.seconds, &mut effect, &mut rings);
@@ -1493,12 +1504,16 @@ fn restore(
     }
 }
 
-fn gauges(yard: Res<Yard>, boats: Query<&Craft>, me: Me, mut gauges: ResMut<Gauges>) {
+fn gauges((yard, sea, dive): (Res<Yard>, Res<Sea>, Res<Dive>), boats: Query<&Craft>, me: Me, mut gauges: ResMut<Gauges>) {
     let mut new = Gauges::default();
-    if let Ok((_, _, seated, swimmer)) = me.single() {
+    if let Ok((_, body, seated, swimmer)) = me.single() {
         if let Some(s) = swimmer {
             new.breath = (s.breath < 0.999).then_some(s.breath);
             new.strength = Some(s.strength);
+            if s.way == Way::Under && dive.worn().tank {
+                let deep = sea.surface(flat(body.at)).map_or(0.0, |s| s.height - body.at.y - 1.2);
+                new.diver = Some((s.left() as u16, deep.max(0.0) as u16));
+            }
         }
         if let Some(craft) = seated.and_then(|s| boats.get(s.car).ok()) {
             let sail = yard.0[craft.kind].model.drive == Drive::Sail;
@@ -1511,6 +1526,10 @@ fn gauges(yard: Res<Yard>, boats: Query<&Craft>, me: Me, mut gauges: ResMut<Gaug
 
 fn blip(me: Me, boats: Query<(&Craft, &Vehicle)>, mut blips: ResMut<Blips>) {
     let Ok((_, body, seated, _)) = me.single() else { return };
+    if !blips.0.contains_key("water.gear") {
+        let at = (water::RACK[0] + water::RACK[1]) / 2.0;
+        blips.0.insert("water.gear".into(), Blip { at, icon: BlipIcon::Shop, far: false });
+    }
     let own = boats.iter().filter(|(c, v)| v.keeper == Keeper::Player && !c.boat.sunk).map(|b| b.0.boat.at);
     let nearest = own.min_by(|a, b| a.distance_squared(body.at).total_cmp(&b.distance_squared(body.at)));
     match nearest.filter(|_| seated.is_none()) {
@@ -1555,13 +1574,13 @@ fn drones(
     }
 }
 
-fn murk((sea, view, clock): (Res<Sea>, Res<View>, Res<Clock>), me: Me, mut murk: ResMut<Murk>) {
+fn murk((sea, view, clock, dive): (Res<Sea>, Res<View>, Res<Clock>, Res<Dive>), me: Me, mut murk: ResMut<Murk>) {
     let p = flat(view.eye);
     let deep = sea.surface(p).map(|s| s.height - view.eye.y).filter(|d| *d > 0.0 && view.eye.y > bottom(p) - 1.0);
     // Held at the brow, and pointed where the player looks.
     let diver = deep.and_then(|_| me.single().ok()).filter(|m| m.3.is_some_and(|s| s.way == Way::Under));
     let want = deep.and_then(|_| me.single().ok()?.3).map_or(0.0, Swimmer::want);
-    let lamp = diver.map(|m| (m.1.at + Vec3::Y * 1.3 + view.forward * 0.6, view.forward));
+    let lamp = diver.filter(|_| dive.worn().has(Gear::Lamp)).map(|m| (m.1.at + Vec3::Y * 1.3 + view.forward * 0.6, view.forward));
     // The free camera of photo mode does not turn it.
     let lamp = if clock.dt == 0.0 { murk.lamp } else { lamp };
     murk.set_if_neq(Murk { deep, lamp, want });

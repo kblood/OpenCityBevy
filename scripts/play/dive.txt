@@ -25,6 +25,44 @@ shot 03-tank-taken
 turn 180 0.1
 wait 0.6
 shot 03a-tank-worn
+# The board beside it: all four pieces, off and on again
+cash 1200
+place 645 55.0 0
+turn 0 0.1
+wait 1
+shot 03b-board
+place 643.5 55.7 0
+wait 0.3
+reads 5 FINS
+tap e
+place 644.5 55.7 0
+wait 0.3
+reads 5 DIVING LAMP
+tap e
+place 645.5 55.7 0
+wait 0.3
+reads 5 DIVING SUIT
+tap e
+place 646.5 55.7 0
+wait 0.3
+reads 5 TWIN TANKS
+tap e
+wait 0.5
+state
+shot 03c-dressed
+turn 0 0.1
+wait 0.6
+shot 03d-from-behind
+wait 3
+reads 5 TAKE OFF THE DIVING GEAR
+tap e
+wait 1
+shot 03e-takes-it-off
+wait 1.5
+shot 03f-without
+reads 5 PUT ON THE DIVING GEAR
+tap e
+wait 2.5
 # The harbour's bed
 place 640 180 20
 hold c 2

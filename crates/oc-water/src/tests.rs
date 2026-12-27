@@ -698,11 +698,11 @@ fn every_find_can_be_brought_up_on_one_breath_and_the_deepest_only_with_the_tank
         tries.find(|left| *left > 0.2)
     };
     let mut left: Vec<f32> = Vec::new();
-    for (k, find) in FINDS.iter().enumerate().take(FINDS.len() - 1) {
+    for (k, find) in FINDS.iter().enumerate().take(PLAIN_FINDS) {
         left.push(best(k, 1.0).unwrap_or_else(|| panic!("{} at {} is out of reach", find.name, find.at())));
     }
     assert!(left[0] > 0.7 && left.iter().any(|b| *b < 0.45), "from easy to hard: {left:?}");
-    let last = FINDS.len() - 1;
+    let last = PLAIN_FINDS;
     assert_eq!(best(last, 1.0), None, "the safe needs no tank");
     assert!(best(last, TANK_AIR).is_some_and(|b| b > 0.4));
     // The tank lies where one can stand, by the player's own boat.
@@ -913,6 +913,7 @@ fn the_sea_floor_is_drawn() {
         all.push((format!("{kind:?}"), s));
     }
     all.extend([("strewn".into(), strewn), ("moving".into(), moving), ("tank".into(), seabed::tank())]);
+    all.extend(crate::gear::Gear::ALL.map(|g| (format!("{g:?}"), seabed::gear(g))));
     for (name, s) in &all {
         let n = s.at.len();
         assert!(n > 60 && n < 40_000 && s.normal.len() == n && s.uv.len() == n && s.colour.len() == n, "{name}: {n}");
@@ -945,4 +946,64 @@ fn the_surface_is_the_same_for_who_knows_the_ground() {
         let p = Vec2::new((n * 37 % 1500) as f32 - 200.0, (n * 91 % 1700) as f32 - 800.0);
         assert_eq!(sea.surface(p), sea.surface_over(p, bottom(p)), "{p}");
     }
+}
+
+#[test]
+fn the_gear_makes_the_diver_faster_longer_and_deeper() {
+    use crate::gear::{BARE, Gear, SUITED};
+    let mut dive = Dive { tank: true, ..Default::default() };
+    let safe = FINDS[PLAIN_FINDS].at();
+    let deep = SEA - safe.y - 1.2;
+    assert!(deep > BARE && deep < SUITED, "the safe lies {deep} m down");
+    assert!(FINDS.iter().enumerate().all(|(k, f)| k == PLAIN_FINDS || SEA - f.at().y < BARE), "all others need no suit");
+    assert!(dive.worn().crush(deep) > 0.0);
+    let far = |fins: f32| {
+        let (mut at, mut yaw, mut news) = (Vec3::new(800.0, -6.0, 100.0), 0.0, Vec::new());
+        let mut s = Swimmer { way: Way::Under, fins, ..Default::default() };
+        s.advance(&mut at, &mut yaw, &Wish { way: Vec2::X, ..Default::default() }, &calm(), &[], 5.0, &mut news);
+        at.x - 800.0
+    };
+    let plain = far(dive.worn().pace());
+    for g in Gear::ALL {
+        assert!(!dive.has(g));
+        dive.gets(g);
+    }
+    assert!(far(dive.worn().pace()) > 1.25 * plain);
+    assert_eq!((dive.worn().crush(deep), dive.worn().air(false)), (0.0, 2.0 * TANK_AIR));
+    dive.off = true;
+    assert!(dive.owns() && dive.worn() == Dive::default(), "packed away it helps nobody");
+    // Each hangs where one can stand before it.
+    for g in Gear::ALL {
+        let stands = flat(g.at()) - Vec2::Y * 0.5;
+        assert!(dry(stands, g.at().y + 0.1).is_some_and(|y| (y - g.at().y).abs() < 0.01), "{g:?}");
+        assert!(walls(stands, 0.35, g.at().y + 0.3, g.at().y + 1.5).next().is_none(), "{g:?}");
+    }
+}
+
+/// In through the hole, along the hold, through the doorway to the chest, and out again.
+#[test]
+fn one_can_swim_through_the_galleon_to_the_captains_chest() {
+    let (ship, chest) = (&WRECKS[5], FINDS.len() - 1);
+    assert_eq!(ship.what, Wreck::Galleon);
+    let hulls: Vec<Hull> = ship.solids().collect();
+    let way = [[-6.0, 3.0], [-2.6, 3.0], [-1.4, -1.0], [0.0, -4.6], [0.0, -7.4], [1.7, -11.9]];
+    let there = way.iter().chain(way.iter().rev());
+    let mut at = ship.place(Vec3::new(-7.0, 0.4, 3.0));
+    let (mut s, mut yaw, mut news) = (Swimmer { way: Way::Under, air: TANK_AIR, ..Default::default() }, 0.0, Vec::new());
+    let mut has = false;
+    for [x, z] in there {
+        let goal = flat(ship.place(Vec3::new(*x, 0.0, *z)));
+        let mut waits = 0;
+        while flat(at).distance(goal) > 0.35 {
+            let low = ship.local(at).y > 0.5;
+            let wish = Wish { way: (goal - flat(at)).normalize(), dive: low, ..Default::default() };
+            s.advance(&mut at, &mut yaw, &wish, &calm(), &hulls, 1.0 / 30.0, &mut news);
+            has |= Dive::default().near(at, 0) == Some(chest);
+            waits += 1;
+            assert!(waits < 30 * 20, "stuck at {} on the way to {x} {z}", ship.local(at));
+        }
+    }
+    assert!(has && s.breath > 0.3, "{has} {}", s.breath);
+    // On bare lungs nobody gets there and back.
+    assert!((1.0 - s.breath) * TANK_AIR > 1.0);
 }

@@ -30,6 +30,8 @@ pub enum Wreck {
     Car,
     /// Three containers, one of them open towards z.
     Containers,
+    /// An old wooden ship: a hold with a hole in the right side and an open hatch, and a dark cabin behind it.
+    Galleon,
 }
 
 /// Least and greatest corner in the wreck's own frame: x to the left, y from the bed, z ahead.
@@ -79,6 +81,32 @@ impl Wreck {
                 ([2.42, 0.1, 3.0], [2.5, 2.5, 4.1]),
                 ([-0.95, 0.1, 3.02], [0.0, 2.5, 3.1]),
             ],
+            Wreck::Galleon => &[
+                // The sides, with the hole, the bow and the stern.
+                ([3.7, 0.0, -14.0], [4.0, 3.9, 10.0]),
+                ([-4.0, 0.0, -14.0], [-3.7, 3.9, 1.0]),
+                ([-4.0, 2.1, 1.0], [-3.7, 3.9, 5.0]),
+                ([-4.0, 0.0, 5.0], [-3.7, 3.9, 10.0]),
+                ([-2.4, 0.0, 10.0], [2.4, 4.3, 13.0]),
+                ([-3.7, 0.0, -14.0], [3.7, 2.6, -13.7]),
+                // The hold's floor, and the deck round its hatch.
+                ([-3.7, -0.5, -14.0], [3.7, 0.3, 10.0]),
+                ([-3.7, 2.6, -6.0], [3.7, 2.8, 3.4]),
+                ([-3.7, 2.6, 6.6], [3.7, 2.8, 10.0]),
+                ([1.2, 2.6, 3.4], [3.7, 2.8, 6.6]),
+                ([-3.7, 2.6, 3.4], [-1.2, 2.8, 6.6]),
+                // Over the cabin, and the wall before it with a doorway.
+                ([-3.7, 2.6, -14.0], [3.7, 5.2, -6.0]),
+                ([0.6, 0.0, -6.1], [3.7, 2.6, -5.9]),
+                ([-3.7, 0.0, -6.1], [-0.6, 2.6, -5.9]),
+                ([-0.6, 2.35, -6.1], [0.6, 2.6, -5.9]),
+                // The stump of a mast and the one that fell, casks, crates and the captain's table.
+                ([-0.25, 0.0, -1.25], [0.25, 7.0, -0.75]),
+                ([-6.2, 0.0, -8.0], [-5.8, 0.4, 6.0]),
+                ([2.4, 0.3, -4.5], [3.6, 1.3, -2.0]),
+                ([-3.5, 0.3, 7.0], [-2.0, 1.6, 9.5]),
+                ([-2.9, 0.3, -11.4], [-1.5, 1.05, -9.2]),
+            ],
         }
     }
     /// Nothing is strewn nearer than this.
@@ -88,6 +116,7 @@ impl Wreck {
             Wreck::Plane => 8.0,
             Wreck::Car => 3.6,
             Wreck::Containers => 10.0,
+            Wreck::Galleon => 16.0,
         }
     }
 }
@@ -102,13 +131,14 @@ const fn lies(what: Wreck, x: f32, z: f32, yaw: f32) -> Lies {
     Lies { what, at: Vec2::new(x, z), yaw }
 }
 /// Clear of what the missions put into the bay, and deep enough under every keel.
-pub const WRECKS: [Lies; 5] = [
+pub const WRECKS: [Lies; 6] = [
     lies(Wreck::Coaster, 930.0, 400.0, 0.7),
     lies(Wreck::Plane, 738.0, -390.0, 2.2),
     // Off the quay's edge, and off the southern headland.
     lies(Wreck::Car, 618.5, 140.0, 1.2),
     lies(Wreck::Car, 672.0, 655.0, -2.4),
     lies(Wreck::Containers, HOLLOW.x, HOLLOW.y, 0.4),
+    lies(Wreck::Galleon, 1085.0, -140.0, -0.8),
 ];
 impl Lies {
     /// A little sunk into the sand.
@@ -268,8 +298,10 @@ pub struct Find {
 const fn find(what: Thing, name: &'static str, spot: Spot, pays: i64, days: u32) -> Find {
     Find { what, name, spot, pays, days }
 }
-/// From the easiest to the one that nobody reaches without a tank.
-pub const FINDS: [Find; 12] = [
+/// So many are lifted on one breath, from the easiest on; then comes the one that nobody reaches without a tank and a suit, and then
+/// what lies in the rooms of wrecks. Saves know them by their number.
+pub const PLAIN_FINDS: usize = 11;
+pub const FINDS: [Find; 14] = [
     find(Thing::Case, "Tackle box", Spot::Bed(-150.0, 606.0), 25, 2),
     find(Thing::Bag, "Dropped bag", Spot::Bed(648.0, 235.0), 40, 2),
     find(Thing::Crate, "Lost crate", Spot::Bed(652.0, -128.0), 45, 2),
@@ -282,6 +314,8 @@ pub const FINDS: [Find; 12] = [
     find(Thing::Bag, "Weighted bag", Spot::Bed(1215.0, -560.0), 190, 5),
     find(Thing::Strongbox, "Strongbox", Spot::Wreck(0, [1.1, 0.3, -3.7]), 250, 6),
     find(Thing::Strongbox, "Ship's safe", Spot::Wreck(4, [1.2, 0.15, -0.6]), 480, 7),
+    find(Thing::Crate, "Rum of 1790", Spot::Wreck(5, [1.9, 0.3, 8.2]), 160, 5),
+    find(Thing::Strongbox, "Captain's chest", Spot::Wreck(5, [2.5, 0.3, -12.6]), 650, 9),
 ];
 impl Find {
     pub fn at(&self) -> Vec3 {
@@ -300,12 +334,22 @@ pub const TANK: Vec3 = Vec3::new(647.4, SEA + 0.55, PONTOONS[0] - 0.7);
 /// So many times as long the breath lasts with it.
 pub const TANK_AIR: f32 = 4.0;
 
+fn unset<T: Default + PartialEq>(of: &T) -> bool {
+    *of == T::default()
+}
+
 /// What the player has from the bed; all of it that is saved.
 #[cfg_attr(feature = "game", derive(bevy::prelude::Resource))]
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Dive {
     pub tank: bool,
+    /// What they have bought of the [`Gear`](crate::gear::Gear), a bit for each.
+    #[serde(skip_serializing_if = "unset")]
+    pub(crate) gear: u8,
+    /// It is packed away, not on them.
+    #[serde(skip_serializing_if = "unset")]
+    pub off: bool,
     /// Which of the [`FINDS`] are gone, and since which day.
     taken: Vec<(u8, u32)>,
 }

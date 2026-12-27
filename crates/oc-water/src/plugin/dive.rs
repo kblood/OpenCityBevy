@@ -3,6 +3,11 @@
 use super::*;
 use crate::deep::{FINDS, TANK};
 
+/// Over what the boats offer: this is nearer.
+const FIRST: u8 = RANK + 2;
+/// So long it takes to put the gear on or off.
+const DRESSES: f32 = 1.8;
+
 type Diver<'w, 's> =
     Query<'w, 's, (&'static Body, &'static Act, Has<Swimmer>), (With<Player>, With<Person>, Without<Dead>, Without<Seated>)>;
 
@@ -17,8 +22,6 @@ pub(super) fn hands(
     if pressed.focus != Focus::Game || matches!(act, Act::HandsUp | Act::Cuffed) {
         return;
     }
-    // Over what the boats offer: this is nearer.
-    const FIRST: u8 = RANK + 2;
     if swims {
         let Some(k) = dive.near(body.at, clock.day) else { return };
         let find = &FINDS[k];
@@ -34,11 +37,84 @@ pub(super) fn hands(
         let line = "E  TAKE THE DIVING TANK";
         prompt.offer(FIRST, line);
         if pressed.takes(Action::Interact, &prompt, line) {
-            dive.tank = true;
+            (dive.tank, dive.off) = (true, false);
             notice.write(Notice { text: "DIVING TANK · AIR FOR TWO MINUTES".into(), big: false, answer: true });
             sound.write(PlaySound { name: "metal_light".into(), at: Some(TANK), volume: 0.7, pitch: 1.0 });
         }
     }
+}
+
+/// What the player is at with the gear: how long still, and how long they have stood still at the water.
+#[derive(Default)]
+pub(super) struct Dresses {
+    left: f32,
+    still: f32,
+}
+
+/// The board on the pontoon, where each piece is bought, and putting the gear on and off at the water's edge.
+#[allow(clippy::type_complexity)]
+pub(super) fn gear(
+    (mut pressed, clock, wallet): (ResMut<Pressed>, Res<Clock>, Option<Res<Wallet>>),
+    me: Query<(Entity, &Body, &Act, Has<Swimmer>, Has<Seated>), (With<Player>, With<Person>, Without<Dead>)>,
+    (mut dive, mut prompt, mut commands): (ResMut<Dive>, ResMut<Prompt>, Commands),
+    (mut pay, mut notice, mut sound): (MessageWriter<Pay>, MessageWriter<Notice>, MessageWriter<PlaySound>),
+    mut dresses: Local<Dresses>,
+) {
+    let Ok((who, body, act, swims, seated)) = me.single() else { return };
+    if dresses.left > 0.0 {
+        let whole = matches!(act, Act::Move) && !swims && !seated && flat(body.velocity).length() < 0.6;
+        dresses.left -= clock.dt;
+        if whole && dresses.left > 0.0 {
+            return;
+        }
+        if whole {
+            dive.off = !dive.off;
+            sound.write(PlaySound { name: "metal_light".into(), at: Some(body.at), volume: 0.4, pitch: 0.8 });
+        }
+        (dresses.left, dresses.still) = (0.0, 0.0);
+        commands.entity(who).try_remove::<Pastime>();
+        return;
+    }
+    if swims || seated || pressed.focus != Focus::Game || !matches!(act, Act::Move) {
+        dresses.still = 0.0;
+        return;
+    }
+    let near = |g: &Gear| body.at.distance(g.at() - Vec3::Z * 0.5) < 0.75 && !dive.has(*g);
+    if let Some(g) = Gear::ALL.into_iter().find(near) {
+        let line = format!("E  {} · ${}", g.name().to_uppercase(), g.price());
+        prompt.offer(FIRST, line.as_str());
+        if pressed.takes(Action::Interact, &prompt, &line) {
+            if wallet.is_some_and(|w| w.funds() >= g.price()) {
+                dive.gets(g);
+                dive.off = false;
+                pay.write(Pay { amount: -g.price(), why: g.name().into() });
+                notice.write(Notice { text: format!("{} · {}", g.name().to_uppercase(), g.does()), big: false, answer: true });
+                sound.write(PlaySound { name: "metal_light".into(), at: Some(g.at()), volume: 0.7, pitch: 1.0 });
+            } else {
+                notice.write(Notice { text: "NOT ENOUGH MONEY".into(), big: false, answer: true });
+            }
+        }
+        return;
+    }
+    if !dive.owns() {
+        return;
+    }
+    let calm = flat(body.velocity).length() < 0.2;
+    dresses.still = if calm { dresses.still + clock.dt } else { 0.0 };
+    if dresses.still > 0.8 && by_the_water(body.at) {
+        let line = if dive.off { "E  PUT ON THE DIVING GEAR" } else { "E  TAKE OFF THE DIVING GEAR" };
+        prompt.offer(1, line);
+        if pressed.takes(Action::Interact, &prompt, line) {
+            dresses.left = DRESSES;
+            commands.entity(who).try_insert(Pastime::Bandage);
+        }
+    }
+}
+
+/// Whether there is water to dive in within two steps.
+fn by_the_water(at: Vec3) -> bool {
+    let deep = |p: Vec2| still(p).is_some_and(|level| level - bottom(p) > 1.6 && at.y - level < 3.0);
+    (0..8).any(|i| deep(flat(at) + Vec2::from_angle(i as f32 * PI / 4.0) * 2.2))
 }
 
 const KEY: &str = "dive";

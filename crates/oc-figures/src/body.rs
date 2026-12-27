@@ -2,7 +2,7 @@
 
 use crate::{
     eyes,
-    looks::{Cut, Extra, Hat, HatShape, Legs, Looks, Top},
+    looks::{Cut, Diver, Extra, Hat, HatShape, Legs, Looks, Top},
     more::{Beard, Feet, Mask, mix},
     rig::{ARM, CHEST, Frame, HEAD, HIPS, LEG, SIDE, SPINE},
     sculpt::*,

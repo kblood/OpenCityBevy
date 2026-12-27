@@ -3,6 +3,7 @@
 use super::*;
 use crate::{
     deep::{self, FINDS, Shoal, TANK},
+    gear::Gear,
     seabed,
     water::lake_ring,
 };
@@ -21,6 +22,8 @@ pub(super) struct Floor {
     /// What moves: fish, bubbles, light, and the things to find.
     moving: (Entity, Handle<Mesh>),
     tank: Entity,
+    /// What hangs on the board on the pontoon.
+    board: [Entity; 4],
     round: Option<IVec2>,
     shoals: Vec<Shoal>,
     shape: Shape,
@@ -37,6 +40,7 @@ pub(super) fn set(stage: Option<Res<Stage>>, mut meshes: ResMut<Assets<Mesh>>, m
     let wreck = |w: &deep::Lies| (still(&seabed::wreck(w), Transform::IDENTITY, Visibility::Hidden), w.at, w.what.room());
     let wrecks = deep::WRECKS.iter().map(wreck).collect();
     let tank = still(&seabed::tank(), Transform::from_translation(TANK), Visibility::Inherited);
+    let board = Gear::ALL.map(|g| still(&seabed::gear(g), Transform::from_translation(g.at()), Visibility::Inherited));
     let mut nothing = Shape::default();
     nothing.quad([Vec3::ZERO; 4], [Vec2::ZERO; 4], (0, mesh::PLAIN));
     let mut changing = || {
@@ -44,7 +48,7 @@ pub(super) fn set(stage: Option<Res<Stage>>, mut meshes: ResMut<Assets<Mesh>>, m
         (commands.spawn((Mesh3d(handle.clone()), looks.clone(), Visibility::Hidden, NoFrustumCulling)).id(), handle)
     };
     let (strewn, moving) = (changing(), changing());
-    commands.insert_resource(Floor { wrecks, strewn, moving, tank, round: None, shoals: Vec::new(), shape: Shape::default() });
+    commands.insert_resource(Floor { wrecks, strewn, moving, tank, board, round: None, shoals: Vec::new(), shape: Shape::default() });
 }
 
 /// Under water, or so close over it that one sees through.
@@ -70,6 +74,7 @@ pub(super) fn show(
     };
     if dive.is_changed() || floor.is_added() {
         set(floor.tank, !dive.tank);
+        Gear::ALL.iter().zip(floor.board).for_each(|(g, e)| set(e, !dive.has(*g)));
     }
     let eye = view.eye;
     if !close(eye) {

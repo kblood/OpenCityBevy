@@ -103,6 +103,8 @@ pub struct Swimmer {
     pub effort: f32,
     /// How many times as long as with bare lungs a breath lasts: more than 1 with a tank.
     pub air: f32,
+    /// How many times as fast as with bare feet.
+    pub fins: f32,
     /// Went under by falling, not by choice: comes up without being asked.
     pub(crate) fell: bool,
     pub(crate) climb: Option<(WayOut, Vec3, f32)>,
@@ -120,6 +122,7 @@ impl Default for Swimmer {
             stroke: 0.0,
             effort: 0.0,
             air: 1.0,
+            fins: 1.0,
             fell: false,
             climb: None,
             lack: 0.0,
@@ -190,7 +193,7 @@ impl Swimmer {
         let use_up = if sprint { 1.0 / SPRINT } else { effort / LONG_SWIM };
         self.strength = (self.strength + if effort < 0.1 { dt / REST } else { -use_up * dt }).clamp(0.0, 1.0);
         let fresh = 0.55 + 0.45 * smooth(0.0, 0.3, self.strength);
-        let speed = if sprint { 2.05 } else { 1.2 } * fresh * if under { 1.1 } else { 1.0 };
+        let speed = if sprint { 2.05 } else { 1.2 } * fresh * if under { 1.1 * self.fins } else { 0.5 + 0.5 * self.fins };
         self.effort = towards(self.effort, effort * if sprint { 1.0 } else { 0.6 }, 4.0, dt);
         self.stroke = (self.stroke + (0.42 + 0.55 * self.effort) * dt).fract();
 
@@ -319,6 +322,11 @@ impl Swimmer {
     /// 0 while there is air enough, 1 with none left. It is about the last seconds, however long the breath lasts.
     pub fn want(&self) -> f32 {
         (1.0 - self.breath * BREATH * self.air / SHORT).clamp(0.0, 1.0)
+    }
+
+    /// Seconds until the air is gone, for who does not hurry.
+    pub fn left(&self) -> f32 {
+        self.breath * BREATH * self.air
     }
 
     pub fn climbs(&self) -> Option<WayOut> {

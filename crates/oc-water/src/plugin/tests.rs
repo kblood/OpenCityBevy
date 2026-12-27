@@ -457,6 +457,31 @@ fn a_find_is_taken_with_a_key_paid_for_once_and_stays_away_after_loading() {
     assert_eq!(*app.world().resource::<Dive>(), Dive::default());
 }
 
+#[test]
+fn gear_is_bought_from_the_board_and_put_on_and_off_at_the_water() {
+    use crate::gear::Gear;
+    let (mut app, me) = app();
+    app.insert_resource(Wallet { cash: 100, ..default() });
+    let before = |g: Gear| g.at() - Vec3::Z * 0.5;
+    app.world_mut().get_mut::<Body>(me).unwrap().at = before(Gear::Suit);
+    run(&mut app, 1);
+    assert_eq!(app.world().resource::<Prompt>().text, "E  DIVING SUIT · $350");
+    press(&mut app, Action::Interact);
+    assert!(!app.world().resource::<Dive>().owns(), "too dear");
+    app.world_mut().get_mut::<Body>(me).unwrap().at = before(Gear::Fins);
+    run(&mut app, 1);
+    press(&mut app, Action::Interact);
+    assert!(app.world().resource::<Dive>().worn().has(Gear::Fins));
+    assert_eq!(app.world().resource::<Heard>().paid, -Gear::Fins.price());
+    // Off again, which takes a while.
+    run(&mut app, 80);
+    assert_eq!(app.world().resource::<Prompt>().text, "E  TAKE OFF THE DIVING GEAR");
+    press(&mut app, Action::Interact);
+    assert!(app.world().get::<Pastime>(me).is_some() && !app.world().resource::<Dive>().off);
+    run(&mut app, 150);
+    assert!(app.world().get::<Pastime>(me).is_none() && app.world().resource::<Dive>().off);
+}
+
 /// The murk is laid on last, on top of what quality, outlines and the camera's filters have put into the same rows.
 #[test]
 fn the_murk_leaves_alone_what_is_not_its_own() {

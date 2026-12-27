@@ -139,6 +139,21 @@ pub struct Looks {
     pub more: More,
 }
 
+/// On whoever wears diving gear: over any clothes, on land and in boats as well, but not in cars. The mask is on the face under water
+/// and on the forehead otherwise. With nothing in it nothing is worn. **Core** writes it for the player from the water crate's `Dive`.
+#[cfg_attr(feature = "game", derive(bevy::prelude::Component))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Diver {
+    /// One tank with its straps, or two, and the mask.
+    pub tank: bool,
+    pub twins: bool,
+    /// Instead of the clothes.
+    pub suit: bool,
+    pub fins: bool,
+    /// On the band of the mask, over the right temple.
+    pub lamp: bool,
+}
+
 /// What a soldier wears, on whoever has it. All colours are `0xrrggbb`; there is no insignia, only a dash and a dot in `trim`.
 /// **Core** copies it from the army's `Soldier::uniform`, field by field: the names are the same.
 #[cfg_attr(feature = "game", derive(bevy::prelude::Component))]
@@ -264,6 +279,27 @@ impl Looks {
             shoe: d.boots,
             sole: d.soles,
             extra: d.pack.map(|colour| (Extra::Pack, colour)),
+            ..self
+        }
+    }
+
+    /// The same person in a diver's suit. What they had on their back stays ashore, and so does the hat.
+    pub fn in_diving_suit(self) -> Looks {
+        const RUBBER: u32 = 0x2a3135;
+        Looks {
+            build: self.build.min(0.7),
+            hat: None,
+            goggles: None,
+            glasses: None,
+            top: Top::Swim,
+            cloth: RUBBER,
+            under: RUBBER,
+            trim: 0xe3b32a,
+            legs: Legs::Trousers,
+            leg_cloth: RUBBER,
+            shoe: 0x1d2225,
+            sole: 0x15191b,
+            extra: None,
             ..self
         }
     }

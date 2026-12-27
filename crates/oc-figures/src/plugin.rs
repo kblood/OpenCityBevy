@@ -8,7 +8,7 @@ use crate::{
     props::{Prop, prop},
     sculpt::Batch,
     wants::{
-        Afloat, Airborne, CarAim, Carries, Colours, Dragged, FieldDress, FigureMesh, Holds, Lies, Loose, Muzzle, OwnEyes, Posed, Rides,
+        Afloat, Airborne, CarAim, Carries, Colours, Diver, Dragged, FieldDress, FigureMesh, Holds, Lies, Loose, Muzzle, OwnEyes, Posed, Rides,
         Stance, Wears, Wields,
     },
 };
@@ -191,6 +191,7 @@ type Dressed = (
     Option<Ref<'static, FieldDress>>,
     Option<Ref<'static, Wears>>,
     Option<&'static Pastime>,
+    Option<Ref<'static, Diver>>,
     Option<&'static mut Drawn>,
 );
 
@@ -206,10 +207,11 @@ fn unseen(at: Vec3, view: &View) -> bool {
 fn dress(mut commands: Commands, mut people: Query<Dressed>, weather: Option<Res<Weather>>, view: Res<View>) {
     let cold = weather.is_some_and(|w| w.cold > 0.5);
     let mut waits = true;
-    for (entity, person, body, colours, field, wears, pastime, drawn) in &mut people {
+    for (entity, person, body, colours, field, wears, pastime, diver, drawn) in &mut people {
         let other = colours.as_ref().is_some_and(|c| c.is_changed())
             || field.as_ref().is_some_and(|f| f.is_changed())
-            || wears.as_ref().is_some_and(|w| w.is_changed());
+            || wears.as_ref().is_some_and(|w| w.is_changed())
+            || diver.as_ref().is_some_and(|d| d.is_changed());
         let changes = waits
             && person.role == Role::Civilian
             && drawn.as_ref().is_some_and(|d| d.warm != cold)
@@ -230,6 +232,7 @@ fn dress(mut commands: Commands, mut people: Query<Dressed>, weather: Option<Res
             _ if warm => looks.in_winter_clothes(),
             _ => looks,
         };
+        let looks = if diver.is_some_and(|d| d.suit) { looks.in_diving_suit() } else { looks };
         match drawn {
             Some(mut drawn) => {
                 if changes {
@@ -298,7 +301,7 @@ struct Scene<'w, 's> {
     boxes: Query<'w, 's, (Entity, &'static Carries)>,
     things: Query<'w, 's, (Entity, &'static Holds)>,
     dragged: Query<'w, 's, (Entity, &'static Dragged)>,
-    divers: Query<'w, 's, (), With<crate::wants::Diver>>,
+    divers: Query<'w, 's, &'static Diver>,
     filming: Option<Res<'w, Filming>>,
     eyes: ResMut<'w, OwnEyes>,
 }
@@ -457,7 +460,8 @@ fn show(
             if player && seated.is_some() {
                 eyes.eye = figure.eye_from_the_seat();
             }
-            figure.dives(divers.contains(entity) && (seated.is_none() || rides.is_some()));
+            let gear = divers.get(entity).ok().filter(|_| seated.is_none() || rides.is_some());
+            figure.dives(gear.copied().unwrap_or_default());
 
             let lying = figure.limp.as_ref().map(|l| Lies { at: l.middle(), asleep: l.asleep });
             match (lies, lying) {

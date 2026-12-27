@@ -268,8 +268,11 @@ const A: f32 = PONTOONS[0];
 const B: f32 = PONTOONS[1];
 const C: f32 = PONTOONS[2];
 const PILE: f32 = PONTOON_HALF + 0.16;
+/// The board with the diving gear on the first pontoon: its foot, from end to end, on the side one stands on.
+pub const RACK: [Vec3; 2] = [Vec3::new(643.0, DECK, A + 1.2), Vec3::new(647.0, DECK, A + 1.2)];
+pub const RACK_HIGH: f32 = 1.75;
 /// Everything this crate adds to the shore. All of it is solid, and its tops can be walked on.
-pub const SLABS: [Slab; 25] = [
+pub const SLABS: [Slab; 26] = [
     gangway(A),
     pontoon(A),
     gangway(B),
@@ -280,6 +283,7 @@ pub const SLABS: [Slab; 25] = [
     // The export's mole has a thin coping over its solid, and is a high step up from the street.
     slab([QUAY, 0.4, MOLE - MOLE_HALF], [MOLE_END, MOLE_TOP, MOLE + MOLE_HALF], 0.0, Stuff::Stone),
     slab([QUAY - 0.9, -0.1, MOLE - 1.5], [QUAY, 0.31, MOLE + 1.5], 0.0, Stuff::Stone),
+    slab([RACK[0].x, DECK, RACK[0].z], [RACK[1].x, DECK + RACK_HIGH, RACK[0].z + 0.08], 0.0, Stuff::Steel),
     pile(621.0, A - PILE, HARBOUR_BED, 0.1),
     pile(636.0, A - PILE, HARBOUR_BED, 0.1),
     pile(651.0, A - PILE, HARBOUR_BED, 0.1),

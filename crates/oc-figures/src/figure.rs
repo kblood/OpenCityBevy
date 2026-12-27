@@ -7,7 +7,7 @@ use crate::{
     body, eyes,
     gait::{Gait, Ground},
     limp::{Bumper, Limp},
-    looks::Looks,
+    looks::{Diver, Looks},
     pastime::{self, HELD, LIPS, Meal, On, PLATE, TABLE, TASTED, Thing},
     props::{Hold, Prop, parcel, prop},
     rig::*,
@@ -269,6 +269,7 @@ pub struct Figure {
     floor: f32,
     /// A diver's tank and mask, over water and under it.
     gear: Option<[Shape; 2]>,
+    wears: Diver,
     /// The picture is from their own eyes: how, and the near shape for it.
     own: Option<Own>,
     headless: Option<Shape>,
@@ -362,6 +363,7 @@ impl Figure {
             life,
             floor: 0.0,
             gear: None,
+            wears: Diver::default(),
             own: None,
             headless: None,
             rods: None,
@@ -375,14 +377,17 @@ impl Figure {
     /// New clothes on the same body in the same pose.
     pub fn dress(&mut self, looks: Looks) {
         (self.near, self.far, self.frame, self.looks) = (body::near(&looks), body::far(&looks), body::frame(&looks), looks);
-        self.gear = self.gear.take().map(|_| body::gear(&self.looks));
+        self.gear = self.gear.take().map(|_| body::gear(&self.looks, self.wears));
         (self.headless, self.fists, self.fits) = (None, None, None);
     }
 
-    /// Puts the diving gear on, or takes it off.
-    pub fn dives(&mut self, on: bool) {
-        if on != self.gear.is_some() {
-            self.gear = on.then(|| body::gear(&self.looks));
+    /// Puts diving gear on, or takes it off.
+    pub fn dives(&mut self, on: Diver) {
+        if on == Diver::default() {
+            self.gear = None;
+        } else if on != self.wears || self.gear.is_none() {
+            self.gear = Some(body::gear(&self.looks, on));
+            self.wears = on;
         }
     }
 
