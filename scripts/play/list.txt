@@ -272,4 +272,7 @@ play/shops.txt 300
 play/robbery.txt 300
 play/robbery-gun.txt 300
 play/robbery-bank.txt 300
+play/robbery-jeweller.txt 300
+play/burglary-day.txt 420
+play/burglary-night.txt 180
 play/locks.txt 300

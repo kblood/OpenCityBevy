@@ -494,7 +494,7 @@ fn homes_have_garages_that_open_for_their_owner_only() {
     }
     assert_eq!((e.homes.len(), GARAGES.iter().filter(|g| !g.with_home).count()), (6, 3));
     // Every house belongs to a home, whose door is the house's own.
-    for h in HOUSES.iter().filter(|h| h.built.is_some()) {
+    for h in HOUSES.iter().filter(|h| h.built.is_some() && h.id != house::STRANGER) {
         let home = HOMES.iter().find(|m| m.id == h.id).expect("a home for every house");
         assert!(home.door.distance(h.at(0.0, 0.0)) < 1.5, "{}", h.id);
     }

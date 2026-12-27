@@ -14,6 +14,7 @@ pub mod beasts;
 pub mod birds;
 pub mod bodywork;
 pub mod boost;
+pub mod burgle;
 pub mod camera;
 pub mod cash;
 pub mod chart;
@@ -93,7 +94,7 @@ impl Plugin for JoinPlugin {
         app.add_plugins(finds::FindsJoin);
         app.add_plugins(transit::TransitJoin);
         app.add_plugins(leisure::LeisureJoin);
-        app.add_plugins((theft::TheftJoin, rob::RobJoin, guard::GuardJoin));
+        app.add_plugins((theft::TheftJoin, rob::RobJoin, guard::GuardJoin, burgle::BurgleJoin));
         app.add_plugins(beasts::BeastsJoin);
         app.add_plugins(gators::GatorsJoin);
         app.add_plugins(sealife::SealifeJoin);

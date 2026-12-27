@@ -424,7 +424,7 @@ pub(super) fn live(
 /// The front doors of the houses.
 pub(super) fn leaves(
     mut living: ResMut<Living>,
-    (clock, holdings, town): (Res<Clock>, Res<Holdings>, Res<Town>),
+    (clock, holdings, town, ajar): (Res<Clock>, Res<Holdings>, Res<Town>, Res<wants::Ajar>),
     player: Query<(&Body, Has<Seated>), With<Player>>,
     folk: Query<&Body, (With<Person>, Without<Player>)>,
     mut blocks: MessageWriter<wants::Blocks>,
@@ -434,7 +434,12 @@ pub(super) fn leaves(
     let at = flat(me.at);
     for (h, leaf) in HOUSES.iter().zip(&mut living.leaves).filter(|(h, _)| h.built.is_some()) {
         let door = h.at(0.0, 0.0);
-        let far = if holdings.0.homes.contains(h.id) && !seated { door.distance(at) } else { f32::INFINITY };
+        let far = match h.id {
+            // Its own people open it, or somebody at the lock.
+            house::STRANGER if ajar.0 => 0.0,
+            id if holdings.0.homes.contains(id) && !seated => door.distance(at),
+            _ => f32::INFINITY,
+        };
         if leaf.open == 0.0 && far > 20.0 {
             continue;
         }

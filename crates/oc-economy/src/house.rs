@@ -87,7 +87,9 @@ const GLASS: u32 = 0x2b3a44;
 const STONE: u32 = 0x8d8a82;
 
 pub const WREN: &str = "wren-flat";
-pub const HOUSES: [House; 5] = [
+/// Nobody can buy this one: somebody lives there.
+pub const STRANGER: &str = "strangers-house";
+pub const HOUSES: [House; 6] = [
     // The room beside the first garage, by the inner sides of its walls.
     House { id: WREN, front: Vec2::new(224.435, 15.58), out: -1.0, wide: 6.77, deep: 12.74, floor: CURB, built: None },
     House {
@@ -126,6 +128,15 @@ pub const HOUSES: [House; 5] = [
         deep: 8.8,
         floor: 0.0,
         built: Some(Colours { walls: 0xe9e5da, trim: 0x33383c, roof: 0x3b3f43, door: 0x7a4a2c }),
+    },
+    House {
+        id: STRANGER,
+        front: Vec2::new(404.0, -291.155),
+        out: -1.0,
+        wide: 9.4,
+        deep: 7.6,
+        floor: RAISED,
+        built: Some(Colours { walls: 0xa9b7a4, trim: 0xf2eee2, roof: 0x5a4a42, door: 0x8a2f36 }),
     },
 ];
 pub fn find(id: &str) -> Option<&'static House> {

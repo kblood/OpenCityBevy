@@ -339,7 +339,7 @@ pub(super) fn stickups(
                 calls.write(wants::Witnessed { who: keeper, crime, calls_in_seconds: 6.0 });
                 say.write(Say {
                     who: shop.name.into(),
-                    text: "Police? Somebody is at my safe!".into(),
+                    text: "Police? Somebody is robbing the place!".into(),
                     seconds: 3.0,
                     kind: Spoken::Street,
                 });

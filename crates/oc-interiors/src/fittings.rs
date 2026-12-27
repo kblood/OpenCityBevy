@@ -306,28 +306,28 @@ pub fn fittings(room: &Room) -> Vec<Piece> {
             }
             k.bench(at(w, 6.9, Left), 1.6, 0x4f9a83);
         }
-        Kind::Laundry => {
+        Kind::Jeweller => {
+            // The counter of the laundry, two of its machines, and the glass case one can break. The good things are in the back.
+            let shop = oc_economy::backroom::of(room.name).expect("it has one");
             k.counter([-2.5, 0.5], 1.1, [5.59, 6.39]);
-            for i in 0..9 {
-                let d = 8.2 + i as f32 * 0.72;
-                k.washer(at(-w, d, Right), i % 3 != 1);
-                k.washer(at(w, d, Left), i % 4 != 2);
+            k.till(at(0.1, 6.0, In), 1.14);
+            k.back_room(shop);
+            let case = shop.case.as_ref().expect("it has one").stand.hands;
+            k.show_case(at(case.x, case.z, Left));
+            k.case(at(w - 0.35, 1.5, Left), 1.6);
+            k.case(at(-w + 0.35, 3.4, Right), 2.2);
+            k.shelf(at(-1.6, 11.45, Out), 3.6, 1.1, Skin::Gear);
+            for i in 0..5 {
+                k.clock(at(-3.0 + i as f32 * 0.7, 11.48, Out), [1.9, 2.3, 1.8][i % 3]);
             }
-            for d in [9.6, 12.4] {
-                k.table(at(0.0, d, Out), 0.45, 0.9, 0xd9d4c4);
-                k.part(
-                    at(0.0, d, Out),
-                    [-0.25, 0.2],
-                    [0.77, 1.0],
-                    [-0.3, 0.2],
-                    (CLOTHES[0], Skin::Plain),
-                    RIGHT | LEFT | TOP | FRONT | BACK,
-                );
+            for i in 0..2 {
+                k.washer(at(-w, 8.4 + i as f32 * 0.72, Right), false);
             }
-            k.bench(at(w, 3.0, Left), 2.4, 0x477d99);
-            k.bench(at(-w, 3.0, Right), 2.4, 0x477d99);
-            k.sign(at(0.0, back, Out), 2.8, "SOCKS LEAVE IN PAIRS ONLY", 0.043, 0x477d99, CREAM);
-            k.poster(at(-w, 5.6, Right), 1.9, 0x9fd0e0, 0xf0f0e8);
+            k.rug(at(0.6, 2.6, Out), 0.9, 1.7, 0x3c4a5c, 0xc9a94e);
+            k.plant(at(-w + 0.4, 1.0, Out));
+            k.sign(at(-1.0, 11.48, Out), 3.35, &named(room), 0.06, 0x2a3342, 0xe0b94e);
+            k.sign(at(-w, 6.6, Right), 2.3, "RINGS LEAVE IN PAIRS ONLY", 0.026, CREAM, 0x2a3342);
+            k.poster(at(w, 6.4, Left), 1.9, 0xe8dcc0, 0xd9a93a);
         }
         Kind::Arms => {
             // The counter of the laundry, some of its machines, and a wall of guns where the others were.

@@ -1,0 +1,90 @@
+# The jeweller of Sandpiper Plaza: the glass case, the safe with the rings, the guard, and the pawnbroker who pays for it all once.
+#   node scripts/smoke.mjs --play scripts/play/robbery-jeweller.txt --out test-results/robbery-jeweller
+# Look at: the partition and its door, the watches under the glass and gone, the guard on their round, the rows at the pawnbroker's.
+title off
+tap backspace 3
+guard
+weather clear
+hour 12
+place -207.8 -580 0
+wait 3
+place -207.8 -550.5 0
+wait 1
+shot 01-outside
+walk -207.8 -545.8
+turn 0 0.12
+wait 0.5
+shot 02-inside
+wait 8
+shot 03-the-round
+walk -210 -543.9
+face -210.84 1.1 -543.79
+wait 0.5
+shot 04-under-the-glass
+reads 3 E  BREAK THE GLASS
+tap e
+wait 1
+shot 05-broken
+reads 3 E  TAKE WHAT IS IN IT
+tap e
+wait 0.3
+hold space 3
+reads 3 A pawnbroker pays
+shot 06-taken
+state
+stars 0
+# ---- at night, with nobody there
+place 250 256 0
+wait 70
+hour 23
+place -207.8 -546 0
+wait 2
+walk -209.9 -536.4 20
+reads 3 STAFF ONLY
+wait 0.3
+tap e
+wait 1
+shot 07-the-back-room
+walk -209.9 -534.8
+theft pick
+walk -207.54 -535.1
+wait 0.2
+tap e
+wait 7
+shot 08-the-alarm
+walk -205.34 -531.2
+wait 0.3
+shot 09-the-safe
+tap e
+until menu 5
+tap enter
+wait 10
+shot 10-open
+tap e
+wait 0.3
+hold space 3.6
+reads 3 A pawnbroker pays
+shot 11-the-rings
+state
+stars 0
+# ---- the pawnbroker
+hour 13
+place 67.97 150 0
+wait 3
+walk 67.97 153.4
+reads 5 Three Rings Pawn
+tap e
+wait 0.6
+shot 12-what-he-buys
+tap enter
+wait 0.4
+tap enter
+wait 0.6
+shot 13-sold
+tap enter
+wait 0.4
+tap enter
+wait 0.6
+shot 14-both
+tap backspace
+state

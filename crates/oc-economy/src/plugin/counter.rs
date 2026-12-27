@@ -164,6 +164,7 @@ pub(super) struct Shelf<'w> {
     masked: Res<'w, wants::Masked>,
     boot: Res<'w, wants::Boot>,
     lift: Res<'w, wants::Lift>,
+    fence: Res<'w, wants::Fence>,
     pub(super) pockets: ResMut<'w, Pockets>,
 }
 impl Shelf<'_> {
@@ -180,6 +181,9 @@ impl Shelf<'_> {
                 if kind == Kind::Guns && self.boot.near {
                     goods.insert(0, goods::where_to(false));
                 }
+                if kind == Kind::Pawn {
+                    goods.splice(0..0, self.fence.0.iter().cloned());
+                }
                 estate.with_business(shop.id, end, goods)
             }
         }
@@ -194,6 +198,7 @@ pub(super) fn trade(
     mut player: Query<(Entity, &Body, &mut Health), With<Player>>,
     (mut menu, mut pressed): (ResMut<Menu>, ResMut<Pressed>),
     (mut give, mut dress, mut sold): (MessageWriter<GiveWeapon>, MessageWriter<wants::Dress>, MessageWriter<wants::Sold>),
+    (fence, mut fenced): (Res<wants::Fence>, MessageWriter<wants::Fenced>),
     mut out: Out,
 ) {
     let Some((Counter::Shop(i), id)) = desk.bought.clone() else { return };
@@ -203,6 +208,15 @@ pub(super) fn trade(
     }
     if id == goods::TO_CAR {
         desk.to_car = !desk.to_car;
+        return;
+    }
+    if SHOPS[i].kind == Kind::Pawn
+        && let Some(row) = fence.0.iter().find(|r| r.id == id)
+    {
+        if let Some((_, dialog)) = &mut desk.open {
+            dialog.say(format!("{} · {}", row.label, row.price_text()));
+        }
+        fenced.write(wants::Fenced(id));
         return;
     }
     let to_car = desk.to_car && boot.near && SHOPS[i].kind == Kind::Guns;

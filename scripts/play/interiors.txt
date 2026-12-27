@@ -92,7 +92,7 @@ put -209.14 0.22 -539.79 0
 wait 0.8
 turn 0 0.12
 wait 0.7
-shot 18-laundry-day
+shot 18-jeweller-day
 put -216.51 0.22 -543.89 0
 wait 0.8
 turn 0 0.12
@@ -214,7 +214,7 @@ put -209.14 0.22 -539.79 0
 wait 0.8
 turn 0 0.12
 wait 0.7
-shot 18-laundry-dusk
+shot 18-jeweller-dusk
 put -216.51 0.22 -543.89 0
 wait 0.8
 turn 0 0.12

@@ -23,9 +23,10 @@ pub enum Kind {
     /// A hall with aisles.
     Grocer,
     Pharmacy,
-    Laundry,
     /// A laundry that sells weapons now.
     Arms,
+    /// A laundry that sells jewels now.
+    Jeweller,
     Police,
     /// The waiting room beside the paint shop's bay.
     Respray,
@@ -176,8 +177,8 @@ const FUEL: Plan = Plan { kind: Kind::Fuel, x: [-22.87, -3.12], z: [-19.88, -6.0
 const GROCER: Plan = Plan { kind: Kind::Grocer, x: [-29.84, 29.84], z: [-49.84, 9.99], floor: PAVED, doors: &[[-3.5, -1.0], [1.0, 3.5]] };
 const ANCHOR: Plan =
     Plan { kind: Kind::Grocer, x: [-71.84, -12.16], z: [-47.84, 9.99], floor: PAVED, doors: &[[-45.5, -43.0], [-41.0, -38.5]] };
-const LAUNDRY: Plan = Plan { kind: Kind::Laundry, x: [-11.84, -3.7], z: [-7.83, 9.99], floor: PAVED, doors: &[[-8.05, -6.15]] };
-const ARMS: Plan = Plan { kind: Kind::Arms, ..LAUNDRY };
+const ARMS: Plan = Plan { kind: Kind::Arms, x: [-11.84, -3.7], z: [-7.83, 9.99], floor: PAVED, doors: &[[-8.05, -6.15]] };
+const JEWELLER: Plan = Plan { kind: Kind::Jeweller, ..ARMS };
 const PHARMACY: Plan = Plan { kind: Kind::Pharmacy, x: [-3.5, 4.7], z: [-7.83, 9.99], floor: PAVED, doors: &[[0.35, 2.25]] };
 const MOTEL: Plan = Plan { kind: Kind::Motel, x: [-27.88, -14.13], z: [9.12, 18.37], floor: PAVED, doors: &[[-21.75, -19.85]] };
 const FLATS: Plan = Plan { kind: Kind::Flats, x: [-5.875, 5.875], z: [-5.87, 2.0], floor: PAVED, doors: &[[-1.22, 1.22]] };
@@ -205,7 +206,7 @@ const GROCERS: [(&str, Lot); 4] = [
 ];
 /// The pharmacy the economy knows is the one of Sandpiper Plaza.
 const PLAZAS: [([&str; 3], Lot); 3] = [
-    (["sandpiper", "Sandpiper Laundry", "pharmacy-1"], (-214.91, -537.4, -1.0)),
+    (["sandpiper", "jeweller", "pharmacy-1"], (-214.91, -537.4, -1.0)),
     (["seagrape", "spin-cycle", "seagrape-pharmacy"], (-90.16, -357.99, 1.0)),
     (["marsh-hen", "rinse-load", "marsh-hen-pharmacy"], (-214.91, -240.24, -1.0)),
 ];
@@ -275,7 +276,7 @@ pub fn rooms() -> Vec<Room> {
     all.extend(STATIONS.map(|(name, lot)| FUEL.on(name, lot)));
     all.extend(GROCERS.map(|(name, lot)| GROCER.on(name, lot)));
     for (names, lot) in PLAZAS {
-        let wash = if names[1].ends_with("Laundry") { &LAUNDRY } else { &ARMS };
+        let wash = if names[1] == "jeweller" { &JEWELLER } else { &ARMS };
         all.extend([ANCHOR.on(names[0], lot), wash.on(names[1], lot), PHARMACY.on(names[2], lot)]);
     }
     all.extend(MOTELS.map(|(name, lot)| MOTEL.on(name, lot)));
