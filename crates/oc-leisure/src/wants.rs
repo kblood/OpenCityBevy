@@ -48,6 +48,9 @@ pub enum Prop {
     /// The balls of pool by their number, the cue ball is 0, round their middle; and a cue one metre long along +z, its tip ahead.
     PoolBall(u8),
     Cue,
+    /// A dartboard round its middle, which looks along +z; and a dart along +z, its tip at the origin.
+    DartBoard,
+    Dart,
     /// What marks a pot in the water, a metre of stick and flag over the waterline; and a pot, 0.7 m wide, standing on its origin.
     Buoy,
     Pot,

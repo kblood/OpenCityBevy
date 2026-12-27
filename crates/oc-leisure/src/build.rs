@@ -210,6 +210,9 @@ fn table(y: f32) -> Vec<Block> {
         k.paint(c + Vec2::new(2.16 + 0.22 * i as f32, -3.08), 0.75, (0.025, 1.45, 0.025), 0xc89a58);
     }
     k.put(c + Vec2::new(-3.8, -0.4), 0.0, (0.45, 0.45, 2.2), WOOD);
+    // Behind the dartboard, and the line to throw from.
+    k.paint(c + Vec2::new(-4.12, 2.15), 1.18, (0.04, 1.1, 1.1), 0x2c2420);
+    k.paint(c + Vec2::new(-1.72, 2.15), 0.02, (0.06, 0.01, 0.9), 0xe8e4d8);
 
     // The table: legs, the body, the cloth, and rails with a gap at each pocket.
     let (half, rail) = (pool::HALF, pool::RAIL);

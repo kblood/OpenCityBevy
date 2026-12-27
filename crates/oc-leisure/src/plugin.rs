@@ -7,6 +7,7 @@
 //! [`MOST_PROPS`] things are drawn, and the cabinet's picture is painted thirty times a second only while it is played.
 
 mod app;
+mod darts;
 mod games;
 mod keepers;
 mod pool;
@@ -91,6 +92,7 @@ pub(crate) enum Game {
     Arcade(usize, Box<dyn arcade::Cabinet>),
     Tennis(Box<tennis::Set>),
     Pool(Box<pool::Table>),
+    Darts(Box<darts::Match>),
 }
 
 /// A game that runs.
@@ -454,6 +456,7 @@ fn offer(
         }
         Fun::Tennis(_) => s.face = face,
         Fun::Pool => s.face = Some(pool::VIEW),
+        Fun::Darts => s.face = Some(l.first_look()),
         Fun::Stall => {}
     }
     l.session = Some(s);
@@ -475,6 +478,7 @@ fn why(fun: Fun) -> &'static str {
         Fun::Stall => "Fish",
         Fun::Tennis(_) => "Tennis",
         Fun::Pool => "Pool",
+        Fun::Darts => "Darts",
     }
 }
 
@@ -482,7 +486,7 @@ impl Leisure {
     fn price(&self, fun: Fun) -> i64 {
         match fun {
             Fun::Arcade(_) => COIN,
-            Fun::Range | Fun::Golf => FEE,
+            Fun::Range | Fun::Golf | Fun::Darts => FEE,
             Fun::Pool => STAKE,
             Fun::Pier(_) if !self.book.rod => BAIT,
             _ => 0,
@@ -499,6 +503,7 @@ impl Leisure {
                 let skill = self.skill();
                 Game::Pool(Box::new(pool::Table::new(&mut self.chance, skill)))
             }
+            Fun::Darts => Game::Darts(Box::new(darts::Match::new(self.darts_skill()))),
             Fun::Pier(i) => Game::Fish(Fishing::new(Spot { waters: PIERS[i].waters, pier: Some(i) }, self.book.tackle())),
         }
     }
@@ -520,6 +525,10 @@ impl Leisure {
             Fun::Pool => {
                 let won = self.book.best("pool").map_or(String::new(), |n| format!(" · {n} won"));
                 format!("{{interact}}  POOL FOR ${STAKE}{won}")
+            }
+            Fun::Darts => {
+                let won = self.book.best("darts").map_or(String::new(), |n| format!(" · {n} won"));
+                format!("{{interact}}  DARTS FOR ${FEE}{won}")
             }
             Fun::Tennis(_) => {
                 let won = self.book.best("tennis").map_or(String::new(), |n| format!(" · {n} won"));

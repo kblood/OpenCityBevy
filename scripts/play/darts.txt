@@ -1,0 +1,45 @@
+# Darts in the pool hall: the player throws three, and the regular walks to the line and throws three.
+#   node scripts/smoke.mjs --play scripts/play/darts.txt --out test-results/darts
+title off
+tap backspace
+guard
+weather clear
+hour 13
+cash 50
+
+place 99 66 -150
+wait 6
+walk 95.2 62.4
+wait 1
+turn -90 0
+wait 1
+reads 20 DARTS FOR
+shot darts-01-the-board
+tap e
+wait 3
+shot darts-02-at-the-line
+tap fire
+wait 0.12
+shot darts-03-it-flies
+wait 1
+shot darts-04-it-sticks
+hold aim 1.2
+tap fire
+wait 1
+tap fire
+wait 1
+shot darts-05-three
+wait 3
+shot darts-06-they-walk
+wait 3
+shot darts-07-they-throw
+wait 1.5
+shot darts-08-they-throw-on
+wait 6
+state
+shot darts-09-mine-again
+tap e
+wait 3
+shot darts-10-left
+reads 5 DARTS FOR
+state

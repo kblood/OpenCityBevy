@@ -412,6 +412,63 @@ fn tennis_goes_on_as_long_as_somebody_is_there() {
 }
 
 #[test]
+fn darts_go_by_turns_until_somebody_has_nothing_left() {
+    use crate::{
+        darts::{FROM, field, wants},
+        places::{BOARD, OCHE, POOL, RIVAL},
+        pool::Side,
+        wants::Partner,
+    };
+    let mut t = Test::new(over(POOL + OCHE + Vec2::X * 0.4, 0.0), 15);
+    t.run(5);
+    assert!(t.get::<Prompt>().text.contains("DARTS FOR $5"), "{}", t.get::<Prompt>().text);
+    t.tap(Action::Interact, 1);
+    assert_eq!((t.plays().0, t.get::<Wallet>().cash), (true, 10));
+    let rival = t.get::<Leisure>().posts[RIVAL].who().unwrap();
+    let (mut both, mut stood) = ([0; 2], 0);
+    let floor = t.get::<Leisure>().floors.pool;
+    for n in 0..60_000 {
+        assert!(n < 59_999, "it never ends: {both:?}");
+        let (turn, ready, left, darts) = {
+            let Some(Session { game: Game::Darts(m), result, .. }) = &t.get::<Leisure>().session else { panic!("it is gone") };
+            if result.is_some() {
+                break;
+            }
+            (m.game.turn, m.game.ready(), m.game.left, m.game.stuck.len())
+        };
+        assert!(left[0] <= FROM && left[1] <= FROM && darts <= 3);
+        let throws = if turn == Side::Me { t.me } else { rival };
+        let at = flat(t.app.world().get::<Body>(throws).unwrap().at) - POOL;
+        if at.distance(OCHE) < 0.2 && ready {
+            stood += 1;
+            if turn == Side::Me && stood > 2 {
+                let (n, times) = if left[0] > 60 { (20, 1) } else { wants(left[0]) };
+                let p = field(n, times);
+                let mut view = t.get_mut::<View>();
+                view.eye = over(POOL + OCHE, floor + 1.6);
+                view.forward = (BOARD + Vec3::new(0.0, floor + p.y, -p.x) - view.eye).normalize();
+                t.tap(Action::Fire, 1);
+                let Some(Session { game: Game::Darts(m), .. }) = &t.get::<Leisure>().session else { panic!("it is gone") };
+                assert_eq!(m.game.stuck.len(), darts + 1, "thrown");
+                assert!(t.place(Prop::Dart).is_some());
+                both[0] += 1;
+                stood = 0;
+            }
+        } else if darts > 0 && turn == Side::Rival {
+            both[1] += 1;
+        }
+        assert_eq!(t.get::<Partner>().0.map(|p| p.0), Some(rival));
+        t.run(1);
+    }
+    assert!(both[0] > 5 && both[1] > 5, "{both:?}");
+    t.run(2);
+    let cash = t.get::<Wallet>().cash;
+    assert!(cash == 10 || cash == 20, "{cash}");
+    t.tap(Action::Interact, 1);
+    assert_eq!((t.plays().0, t.get::<Partner>().0), (false, None));
+}
+
+#[test]
 fn a_game_of_pool_is_played_to_its_end_by_both() {
     use crate::{
         places::{POOL, RIVAL},

@@ -409,6 +409,50 @@ fn shape(prop: Prop) -> (Mesh, Aabb) {
             bar(&mut out, 0.02, 0.62, 0.985, plain(0xd8b070));
             bar(&mut out, 0.02, 0.985, 1.0, plain(0x3060a0));
         }
+        Prop::DartBoard => {
+            use oc_leisure::{darts::*, font};
+            const RED: u32 = 0xb8302a;
+            const GREEN: u32 = 0x2f7a48;
+            let at = |r: f32, turn: f32| {
+                let (s, c) = (turn * TAU / 20.0).sin_cos();
+                Vec3::new(s * r, c * r, 0.004)
+            };
+            let mut ring = |k: f32, (low, high): (f32, f32), hex: u32| {
+                let [a, b, c, d] = [at(low, k - 0.5), at(high, k - 0.5), at(high, k + 0.5), at(low, k + 0.5)];
+                out.triangle([a, c, b], [Vec2::ZERO; 3], plain(hex));
+                out.triangle([a, d, c], [Vec2::ZERO; 3], plain(hex));
+            };
+            let edge = RINGS[5] * 1.3;
+            for k in 0..20 {
+                let (field, thin) = if k % 2 == 0 { (0x1c1a1c, RED) } else { (0xe4d8b4, GREEN) };
+                let k = k as f32;
+                ring(k, (RINGS[1], RINGS[2]), field);
+                ring(k, (RINGS[2], RINGS[3]), thin);
+                ring(k, (RINGS[3], RINGS[4]), field);
+                ring(k, (RINGS[4], RINGS[5]), thin);
+                ring(k, (RINGS[5], edge), 0x141214);
+                ring(k, (RINGS[0], RINGS[1]), GREEN);
+                ring(k, (0.0005, RINGS[0]), RED);
+            }
+            const DOT: f32 = 0.0062;
+            for (k, n) in ORDER.into_iter().enumerate() {
+                let (text, middle) = (n.to_string(), at(RINGS[5] * 1.15, k as f32));
+                let left = middle.x - font::width(&text) as f32 * DOT / 2.0;
+                for (column, row, long) in font::runs(&text) {
+                    let middle = Vec3::new(left + (column as f32 + long as f32 / 2.0) * DOT, middle.y + (2.0 - row as f32) * DOT, 0.006);
+                    out.block(middle, Vec3::new(long as f32 * DOT, DOT, 0.002), plain(0xe8e4d8));
+                }
+            }
+            out.block(Vec3::Z * -0.008, Vec3::new(edge * 1.5, edge * 1.5, 0.016), plain(0x141214));
+        }
+        Prop::Dart => {
+            bar(&mut out, 0.004, -0.05, 0.0, plain(0xc8ccd0));
+            bar(&mut out, 0.012, -0.11, -0.05, plain(0xb08a3c));
+            bar(&mut out, 0.006, -0.15, -0.11, plain(0x202024));
+            for wide in [Vec3::new(0.05, 0.002, 0.05), Vec3::new(0.002, 0.05, 0.05)] {
+                out.block(Vec3::Z * -0.17, wide, plain(0xd83c30));
+            }
+        }
         Prop::Buoy => {
             let (orange, white) = (0xe8602c, 0xf0ede4);
             ball(&mut out, Vec3::Y * 0.02, 0.26, 8, [orange, orange, white, orange, orange]);

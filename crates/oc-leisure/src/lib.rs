@@ -1,10 +1,11 @@
-//! Things to do for fun: fishing, basketball shots, an arcade cabinet, an air-gun range, mini golf, tennis and pool.
+//! Things to do for fun: fishing, basketball shots, an arcade cabinet, an air-gun range, mini golf, tennis, pool and darts.
 //!
 //! Every game is plain rules here, stepped with the player's [`Keys`] and a seeded [`Chance`]; `plugin` places them in the city, and
 //! lends them the keys, the camera and the purse.
 
 pub mod arcade;
 pub mod build;
+pub mod darts;
 pub mod fish;
 pub mod font;
 pub mod golf;

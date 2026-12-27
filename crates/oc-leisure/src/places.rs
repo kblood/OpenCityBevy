@@ -21,6 +21,7 @@ pub enum Fun {
     Tennis(usize),
     /// The pool table.
     Pool,
+    Darts,
 }
 
 /// A place to fish from: where one stands, about how high, and which way the water is.
@@ -59,6 +60,9 @@ pub const COURT: Vec2 = Vec2::new(112.0, 44.0);
 /// The middle of the pool table, which is long from west to east, and how near to it one can begin.
 pub const POOL: Vec2 = Vec2::new(96.5, 60.0);
 const ROUND: f32 = 2.9;
+/// The middle of the dartboard on the hall's west wall, over its floor, and the line one throws from, seen from the table.
+pub const BOARD: Vec3 = Vec3::new(POOL.x - 4.08, 1.73, POOL.y + 2.15);
+pub const OCHE: Vec2 = Vec2::new(-1.7, 2.15);
 /// Who plays pool against the player, among [`KEEPERS`].
 pub const RIVAL: usize = 3;
 
@@ -91,7 +95,7 @@ pub const KEEPERS: [Keeper; 4] = [
         yaw: 0.0,
         seed: 90_844,
         name: "Pool player",
-        greets: "Eight-ball. Ten dollars each, and the winner takes them.",
+        greets: "Pool for ten, darts for five. The winner takes it all.",
     },
 ];
 
@@ -116,6 +120,7 @@ pub fn near(at: Vec3) -> Option<(Fun, f32)> {
     offer(Fun::Golf, GOLF_DESK, 2.0);
     offer(Fun::Stall, STALL, 1.8);
     offer(Fun::Pool, POOL, ROUND);
+    offer(Fun::Darts, POOL + OCHE, 1.1);
     for (i, pier) in PIERS.iter().enumerate().filter(|q| (q.1.at.y - at.y).abs() < 1.2 && at.x < STAGES) {
         offer(Fun::Pier(i), Vec2::new(pier.at.x, pier.at.z), 1.7);
     }
@@ -185,6 +190,7 @@ mod tests {
             assert_eq!(near(p.at).map(|n| n.0), Some(Fun::Pier(i)));
         }
         assert_eq!(near(feet(POOL + Vec2::Y * 2.0)).map(|n| n.0), Some(Fun::Pool));
+        assert_eq!(near(feet(POOL + OCHE)).map(|n| n.0), Some(Fun::Darts));
         assert_eq!(near(Vec3::new(79.0, 0.16, 90.0)), None);
         assert_eq!(near(PIERS[0].at - Vec3::Y * 3.0), None, "not from the water below");
         // The hospital's door, the cash machines and the race over the square have their own ground.

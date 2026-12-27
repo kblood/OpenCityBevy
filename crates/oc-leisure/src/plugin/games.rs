@@ -148,18 +148,27 @@ pub(super) fn play(
         }
         return;
     };
-    let reach = if matches!(s.game, Game::Golf(_) | Game::Hoops(_) | Game::Tennis(_) | Game::Pool(_)) { ABOUT } else { ON_THE_SPOT };
+    let reach = if matches!(s.game, Game::Golf(_) | Game::Hoops(_) | Game::Tennis(_) | Game::Pool(_) | Game::Darts(_)) {
+        ABOUT
+    } else {
+        ON_THE_SPOT
+    };
     // The other player may be frightened away.
     let rival = match &s.game {
         Game::Tennis(set) => set.rival(&courts),
-        Game::Pool(_) => l.posts[places::RIVAL].who(),
+        Game::Pool(_) | Game::Darts(_) => l.posts[places::RIVAL].who(),
         _ => None,
     };
     let rival = rival.and_then(|e| Some((e, people.get(e).ok()?)));
-    let alone = matches!(s.game, Game::Tennis(_) | Game::Pool(_)) && rival.is_none();
+    let alone = matches!(s.game, Game::Tennis(_) | Game::Pool(_) | Game::Darts(_)) && rival.is_none();
     if alone {
-        if matches!(s.game, Game::Pool(_)) && s.result.is_none() {
-            out.pay(STAKE, "Your stake");
+        let stake = match s.game {
+            Game::Pool(_) => STAKE,
+            Game::Darts(_) => FEE,
+            _ => 0,
+        };
+        if s.result.is_none() {
+            out.pay(stake, "Your stake");
         }
         out.note("Nobody is left to play with");
     }
@@ -232,9 +241,10 @@ pub(super) fn play(
         Game::Tennis(_) => {
             matched.0 = rival.and_then(|r| tennis::play(l, &mut s, &now, r.1, &mut show, &mut out));
         }
-        Game::Pool(_) => {
+        Game::Pool(_) | Game::Darts(_) => {
+            let play = if matches!(s.game, Game::Pool(_)) { pool::play } else { darts::play };
             if let Some((who, body)) = rival
-                && let Some((goal, hands)) = pool::play(l, &mut s, &now, body, &mut show, &mut out)
+                && let Some((goal, hands)) = play(l, &mut s, &now, body, &mut show, &mut out)
             {
                 l.rival = Some(goal);
                 beside = Some((who, hands));
@@ -282,6 +292,10 @@ fn rest(l: &mut Leisure, body: &Body, clock: &Clock) {
     if p.distance(places::POOL) < 45.0 && !running(l, |g| matches!(g, Game::Pool(_))) {
         l.racked();
     }
+    if p.distance(places::POOL) < 45.0 {
+        let hangs = at(places::BOARD + Vec3::Y * l.floors.pool);
+        l.show(Prop::DartBoard, hangs.with_rotation(Quat::from_rotation_y(FRAC_PI_2)));
+    }
     if p.distance(Vec2::new(STAND.x, STAND.z)) < SEEN && !running(l, |g| matches!(g, Game::Range(_))) {
         boards(l, &range::resting());
     }
@@ -313,6 +327,7 @@ fn again(l: &mut Leisure, s: &mut Session, now: &Now, cash: i64, out: &mut Out) 
         Game::Range(_) => Fun::Range,
         Game::Arcade(i, _) => Fun::Arcade(*i),
         Game::Pool(_) => Fun::Pool,
+        Game::Darts(_) => Fun::Darts,
         Game::Fish(_) | Game::Pot(_) | Game::Tennis(_) => return,
     };
     let price = l.price(fun);
@@ -327,6 +342,9 @@ fn again(l: &mut Leisure, s: &mut Session, now: &Now, cash: i64, out: &mut Out) 
     s.word.left = 0.0;
     if fun == Fun::Pool {
         s.face = Some(pool::VIEW);
+    }
+    if fun == Fun::Darts {
+        s.face = Some(l.first_look());
     }
     if fun == Fun::Golf {
         s.face = Some(TEE_VIEW);
