@@ -63,22 +63,31 @@ fn writing_keeps_game_keys_out_of_the_menu() {
     let mut app = app();
     app.world_mut().resource_mut::<Menu>().owner = "workshop".into();
     app.world_mut().resource_mut::<Writing>().owner = "workshop";
-    for code in [KeyCode::KeyW, KeyCode::Space, KeyCode::Backspace] {
+    app.world_mut().resource_mut::<Menu>().rows.push(MenuRow { text: "Letter 1".into(), right: "< W >".into(), greyed: false });
+    app.world_mut().resource_mut::<Pressed>().focus = Focus::Menu;
+    app.update();
+    for code in [KeyCode::KeyW, KeyCode::KeyP, KeyCode::Space, KeyCode::Backspace] {
         app.world_mut().write_message(KeyboardInput {
             key_code: code,
             logical_key: bevy::input::keyboard::Key::Character("w".into()),
             state: bevy::input::ButtonState::Pressed,
-            text: None,
+            text: (code == KeyCode::KeyP).then(|| "p".into()),
             repeat: false,
             window: Entity::PLACEHOLDER,
         });
         app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(code);
     }
     app.update();
-    assert_eq!(app.world().resource::<Writing>().typed, "W \u{8}");
+    assert_eq!(app.world().resource::<Writing>().typed, "Wp \u{8}");
     assert!(app.world().resource::<Pressed>().just.is_empty());
     press(&mut app, KeyCode::ArrowRight);
     assert!(app.world().resource::<Pressed>().now(Action::Right));
+    assert!(app.world().resource::<Writing>().typed.is_empty());
+    change(&mut app, |k| k.release(KeyCode::ArrowRight));
+    app.world_mut().resource_mut::<PointAt>().0 = Some("letter 1".into());
+    app.world_mut().resource_mut::<ButtonInput<MouseButton>>().press(MouseButton::Left);
+    app.update();
+    assert_eq!(app.world().resource::<Pressed>().just, [Action::Left]);
 }
 fn screen(app: &App) -> &Screen {
     app.world().resource::<Hud>().screen.as_ref().unwrap()

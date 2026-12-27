@@ -20,6 +20,7 @@ pub struct Tune {
     /// 0 none, else a colour of [`COLOURS`], counted from 1.
     pub second: u8,
     pub pattern: u8,
+    #[serde(default, deserialize_with = "read_finish")]
     pub finish: u8,
     #[serde(default, deserialize_with = "crate::decal::read")]
     pub decals: crate::decal::Prints,
@@ -29,6 +30,15 @@ pub struct Tune {
     pub horn: u8,
     /// Empty without plates of his own.
     pub plate: String,
+}
+
+fn read_finish<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u8, D::Error> {
+    let value = serde_json::Value::deserialize(d)?;
+    Ok(match value.as_u64() {
+        Some(1) => 1,
+        Some(2) => 2,
+        _ => 0,
+    })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

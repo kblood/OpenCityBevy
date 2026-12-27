@@ -485,6 +485,39 @@ mod tests {
     }
 
     #[test]
+    fn bonnet_ink_leaves_with_the_cut_panel() {
+        use oc_bodywork::{
+            BONNET, SLOTS,
+            cut::{DoorAt, Plan, Shell, cut},
+        };
+        let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
+        let model = Model::read(&crate::game::car_file(&assets, "linden_saloon", "json")).unwrap();
+        let f = facts::of(&model.id);
+        let doors: Vec<_> = f.doors.iter().map(|d| DoorAt { seat: d.seat, hinge: d.hinge, handle: d.handle }).collect();
+        let plan = Plan::of(&Shell {
+            vertices: &model.vertices,
+            size: model.size.into(),
+            z: model.z,
+            belly: f.belly,
+            belt: f.belt,
+            doors: &doors,
+        });
+        let mut open = [false; SLOTS];
+        open[BONNET] = true;
+        let split = cut(&model.vertices, &plan, open);
+        let panel = split.panels[BONNET].as_ref().unwrap();
+        let ink = |part: &[[f32; 8]]| {
+            let mut b = Builder::default();
+            stamp(&mut b, part, &model, 0, oc_workshop::decal::Decal::default(), 0);
+            b.faces().map(|([a, c, d], _, _)| (c - a).cross(d - a).length() * 0.5).sum::<f32>()
+        };
+        let whole = ink(&model.vertices);
+        let loose = ink(panel.outside.as_flattened());
+        assert!(loose > 0.01);
+        assert!((whole - loose - ink(split.body.as_flattened())).abs() < 0.001);
+    }
+
+    #[test]
     fn bought_stripes_cover_the_ones_from_the_works() {
         let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
         let skin = read_skin(&crate::game::car_file(&assets, "brannock_muscle", "png")).unwrap();

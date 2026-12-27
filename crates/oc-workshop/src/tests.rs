@@ -235,6 +235,7 @@ fn decals_preview_independently_and_charge_once_per_place() {
     book.note(12, &p.tune);
     let mut saved = book.write();
     assert_eq!(Book::read(Some(&saved)), book);
+    saved["12"]["finish"] = json!("newer");
     saved["12"]["decals"][1]["design"] = json!({"Drawing":82});
     let loaded = Book::read(Some(&saved));
     let decals = loaded.0[&12].decals;
