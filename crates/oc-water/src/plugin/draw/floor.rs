@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::{
+    cleft::DOORS,
     deep::{self, FINDS, Shoal, TANK},
     gear::Gear,
     seabed,
@@ -23,7 +24,8 @@ pub(super) struct Floor {
     moving: (Entity, Handle<Mesh>),
     tank: Entity,
     /// What hangs on the board on the pontoon.
-    board: [Entity; 4],
+    board: [Entity; Gear::ALL.len()],
+    doors: [Entity; DOORS.len()],
     round: Option<IVec2>,
     shoals: Vec<Shoal>,
     shape: Shape,
@@ -41,6 +43,7 @@ pub(super) fn set(stage: Option<Res<Stage>>, mut meshes: ResMut<Assets<Mesh>>, m
     let wrecks = deep::WRECKS.iter().map(wreck).collect();
     let tank = still(&seabed::tank(), Transform::from_translation(TANK), Visibility::Inherited);
     let board = Gear::ALL.map(|g| still(&seabed::gear(g), Transform::from_translation(g.at()), Visibility::Inherited));
+    let doors = seabed::doors().each_ref().map(|s| still(s, Transform::IDENTITY, Visibility::Hidden));
     let mut nothing = Shape::default();
     nothing.quad([Vec3::ZERO; 4], [Vec2::ZERO; 4], (0, mesh::PLAIN));
     let mut changing = || {
@@ -48,7 +51,17 @@ pub(super) fn set(stage: Option<Res<Stage>>, mut meshes: ResMut<Assets<Mesh>>, m
         (commands.spawn((Mesh3d(handle.clone()), looks.clone(), Visibility::Hidden, NoFrustumCulling)).id(), handle)
     };
     let (strewn, moving) = (changing(), changing());
-    commands.insert_resource(Floor { wrecks, strewn, moving, tank, board, round: None, shoals: Vec::new(), shape: Shape::default() });
+    commands.insert_resource(Floor {
+        wrecks,
+        strewn,
+        moving,
+        tank,
+        board,
+        doors,
+        round: None,
+        shoals: Vec::new(),
+        shape: Shape::default(),
+    });
 }
 
 /// Under water, or so close over it that one sees through.
@@ -61,10 +74,11 @@ fn close(eye: Vec3) -> bool {
 pub(super) fn show(
     floor: Option<ResMut<Floor>>,
     (clock, view, shine, dive): (Res<Clock>, Res<View>, Res<Shine>, Res<Dive>),
-    (air, beasts): (Res<below::Air>, Res<below::Beasts>),
+    (air, beasts, doors, sea): (Res<below::Air>, Res<below::Beasts>, Res<cleft::Doors>, Res<Sea>),
     divers: Query<&Body, With<Swimmer>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut seen: Query<&mut Visibility>,
+    mut places: Query<&mut Transform, Without<Body>>,
 ) {
     let Some(mut floor) = floor else { return };
     let mut set = |e: Entity, on: bool| {
@@ -79,7 +93,7 @@ pub(super) fn show(
     let eye = view.eye;
     if !close(eye) {
         if floor.round.take().is_some() {
-            floor.wrecks.iter().map(|w| w.0).chain([floor.strewn.0, floor.moving.0]).for_each(|e| set(e, false));
+            floor.wrecks.iter().map(|w| w.0).chain(floor.doors).chain([floor.strewn.0, floor.moving.0]).for_each(|e| set(e, false));
             floor.shoals.clear();
         }
         return;
@@ -87,6 +101,13 @@ pub(super) fn show(
     let (p, now) = (flat(eye), clock.seconds);
     for (e, at, room) in &floor.wrecks {
         set(*e, at.distance(p) < room + SEEN);
+    }
+    for ((d, e), open) in DOORS.iter().zip(floor.doors).zip(doors.0) {
+        let near = d.middle().distance(eye) < SEEN;
+        set(e, near);
+        if near && let Ok(mut place) = places.get_mut(e) {
+            place.set_if_neq(Transform::from_matrix(seabed::hung(d, open).into()));
+        }
     }
 
     let mut shape = std::mem::take(&mut floor.shape);
@@ -127,6 +148,10 @@ pub(super) fn show(
             seabed::glint(&mut shape, at + Vec3::Y * 0.6, eye, now);
             seabed::bubbles(&mut shape, at + Vec3::Y * 0.4, still(flat(at)).unwrap_or(SEA), eye, now);
         }
+    }
+    if let Some(at) = cleft::afloat(&dive, &sea, clock.day).filter(|at| at.distance(eye) < 2.0 * SEEN) {
+        seabed::bottle(&mut shape, at, now);
+        seabed::glint(&mut shape, at + Vec3::Y * 0.35, eye, now);
     }
     for b in &air.bubbles {
         seabed::bubble(&mut shape, b.at(now), b.size, eye);

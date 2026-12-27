@@ -1,0 +1,61 @@
+# The grotto in the wall of the cleft: in by its mouth, round the end of the passage and to the saint, and up again.
+#   node scripts/smoke.mjs --play scripts/play/grotto.txt --out test-results/grotto
+title off
+tap backspace
+hour 13
+weather clear
+cash 3000
+place 646.4 54.2 180
+turn 180 0.45
+wait 1
+tap e
+wait 0.5
+place 637.0 55.7 0
+wait 0.3
+reads 5 FINS
+tap e
+place 638.0 55.7 0
+wait 0.3
+reads 5 DIVING LAMP
+tap e
+place 639.0 55.7 0
+wait 0.3
+reads 5 DIVING SUIT
+tap e
+place 640.0 55.7 0
+wait 0.3
+reads 5 TWIN TANKS
+tap e
+wait 0.5
+place 1127 -350 170
+hold c 18
+turn 10 0.1
+wait 0.5
+shot saint-01-the-mouth
+swim 1126.1 -38.4 -361.3 0.7
+turn 5 0
+wait 0.5
+shot saint-02-at-the-mouth
+swim 1125.6 -38.8 -366.3 0.5
+swim 1124.5 -38.8 -377.0 0.5
+turn 90 0
+wait 0.5
+shot saint-03-round-the-end
+swim 1121.0 -38.8 -376.9 0.5
+turn 180 0
+wait 0.5
+shot saint-04-the-chamber
+swim 1121.2 -38.8 -368.8 0.5
+reads 5 DROWNED SAINT
+shot saint-05-the-saint
+tap e
+wait 1
+shot saint-06-taken
+state
+swim 1121.0 -38.8 -376.9 0.5
+swim 1124.5 -38.8 -377.0 0.5
+swim 1125.6 -38.8 -366.3 0.5
+swim 1126.1 -38.4 -356.0 0.8
+hold space 38
+state
+shot saint-07-up-again

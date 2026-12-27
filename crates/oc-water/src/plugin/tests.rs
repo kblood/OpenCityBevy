@@ -54,6 +54,7 @@ fn app() -> (App, Entity) {
         .add_message::<Effect>()
         .add_message::<Notice>()
         .add_message::<Pay>()
+        .add_message::<GiveWeapon>()
         .add_message::<PlaySound>()
         .add_message::<Fired>()
         .add_message::<Alarm>()
@@ -463,7 +464,7 @@ fn gear_is_bought_from_the_board_and_put_on_and_off_at_the_water() {
     let (mut app, me) = app();
     app.insert_resource(Wallet { cash: 100, ..default() });
     let before = |g: Gear| g.at() - Vec3::Z * 0.5;
-    let marked = |app: &App| app.world().resource::<Blips>().0.contains_key("water.wreck");
+    let marked = |app: &App| app.world().resource::<Blips>().0.contains_key("water.wreck.5");
     let mut deep = Dive::default();
     assert!(!marked(&app));
     deep.gets(Gear::Suit);
@@ -498,7 +499,7 @@ fn the_murk_leaves_alone_what_is_not_its_own() {
     let before = rows;
     Murk::default().dim(&mut rows);
     assert_eq!(rows, before, "in the air there is none");
-    Murk { deep: Some(6.0), lamp: Some((Vec3::ONE, Vec3::Z)), want: 0.0 }.dim(&mut rows);
+    Murk { deep: Some(6.0), lamp: Some((Vec3::ONE, Vec3::Z)), want: 0.0, stirred: 0.0 }.dim(&mut rows);
     let own = |rows: &[Vec4; LOOK]| [rows[8].w, rows[15].w, rows[27].w, rows[2].w, rows[3].w];
     assert_eq!(own(&rows), own(&before), "the lamp shines, and the picture costs what it did");
     assert!(rows[8].truncate() == Vec3::Z && rows[4].w <= CLEAR);
@@ -737,4 +738,95 @@ fn a_missing_or_invalid_name_does_not_cost_an_owned_boat() {
         assert!(names::valid(name));
         assert_eq!(previous.get_or_insert_with(|| name.clone()), name);
     }
+}
+
+#[test]
+fn a_locked_door_asks_for_its_key_and_then_swings_open_and_stays_so() {
+    let (mut app, me) = app();
+    let foot = crate::cleft::DOORS[2].middle() + Vec3::new(0.0, -1.0, 0.9);
+    let hold = |app: &mut App, frames: usize| {
+        for _ in 0..frames {
+            app.world_mut().get_mut::<Body>(me).unwrap().at = foot;
+            run(app, 1);
+        }
+    };
+    app.world_mut().resource_mut::<Pressed>().down.push(Action::Crouch);
+    app.world_mut().resource_mut::<Dive>().gets(crate::gear::Gear::Suit);
+    hold(&mut app, 3);
+    assert_eq!(app.world().resource::<Prompt>().text, "LOCKED · THE KEY MUST BE ON BOARD");
+    app.world_mut().resource_mut::<Pressed>().just.push(Action::Interact);
+    hold(&mut app, 1);
+    assert!(!app.world().resource::<Dive>().opened(2));
+    app.world_mut().resource_mut::<Dive>().take(crate::cleft::KEY, 1);
+    hold(&mut app, 1);
+    assert_eq!(app.world().resource::<Prompt>().text, "E  UNLOCK THE ENGINE ROOM");
+    app.world_mut().resource_mut::<Pressed>().just.push(Action::Interact);
+    hold(&mut app, 2);
+    let wide = |app: &App| app.world().resource::<cleft::Doors>().0[2];
+    assert!(app.world().resource::<Dive>().opened(2) && wide(&app) < 0.1, "it takes a while: {}", wide(&app));
+    hold(&mut app, 90);
+    assert_eq!(wide(&app), 1.0);
+    // And it is open for whoever loads the game.
+    app.world_mut().write_message(Saving);
+    run(&mut app, 1);
+    *app.world_mut().resource_mut::<Dive>() = Dive::default();
+    run(&mut app, 1);
+    assert_eq!(wide(&app), 0.0);
+    app.world_mut().write_message(Restored);
+    run(&mut app, 90);
+    assert_eq!(wide(&app), 1.0);
+}
+
+#[test]
+fn a_bottle_puts_a_cross_on_the_map_until_what_it_tells_of_is_found() {
+    let (mut app, me) = app();
+    let marks = |app: &App| ["water.bottle", "water.chart"].map(|k| app.world().resource::<Blips>().0.contains_key(k));
+    let p = Dive::default().bottle(app.world().resource::<Clock>().day).unwrap();
+    app.world_mut().get_mut::<Body>(me).unwrap().at = Vec3::new(p.x + 0.6, SEA - 1.0, p.y);
+    run(&mut app, 4);
+    assert_eq!(app.world().resource::<Prompt>().text, "E  PICK UP THE BOTTLE");
+    assert_eq!(marks(&app), [true, false]);
+    press(&mut app, Action::Interact);
+    run(&mut app, 2);
+    assert_eq!(marks(&app), [false, true]);
+    let dive = app.world().resource::<Dive>().clone();
+    let (k, day) = (dive.chart.unwrap() as usize, app.world().resource::<Clock>().day);
+    assert!(dive.lies(k, day) && !Dive::default().lies(k, day), "it lies there only for who has the paper");
+    app.world_mut().get_mut::<Body>(me).unwrap().at = deep::FINDS[k].at() + Vec3::new(0.0, 0.1, 0.6);
+    app.world_mut().resource_mut::<Pressed>().down.push(Action::Crouch);
+    run(&mut app, 3);
+    press(&mut app, Action::Interact);
+    run(&mut app, 2);
+    assert_eq!(app.world().resource::<Heard>().paid, deep::FINDS[k].pays);
+    assert_eq!(marks(&app), [false, false]);
+}
+
+#[test]
+fn the_sounder_works_from_the_helm_and_puts_the_wreck_under_the_keel_on_the_map() {
+    use crate::gear::Gear;
+    let (mut app, me) = app();
+    let (car, craft, _) = boats(&mut app).into_iter().find(|b| b.2.model == "heron_cruiser" && b.1.home.is_some()).unwrap();
+    let echo = |app: &App| app.world().resource::<cleft::Sounds>().echo;
+    let to = |app: &mut App, at: Vec2| {
+        let mut craft = app.world_mut().get_mut::<Craft>(car).unwrap();
+        (craft.boat.at.x, craft.boat.at.z) = (at.x, at.y);
+        run(app, 2);
+    };
+    let deck = app.world().resource::<Yard>().0[craft.kind].model.deck_y;
+    // Aboard, and from the deck to the helm.
+    app.world_mut().get_mut::<Body>(me).unwrap().at = craft.boat.place(Vec3::new(0.3, deck, -3.4));
+    run(&mut app, 2);
+    press(&mut app, Action::EnterCar);
+    run(&mut app, 30 * 8);
+    assert_eq!(app.world().get::<Vehicle>(car).unwrap().seats[0], Some(me));
+    let ship = &deep::WRECKS[crate::cleft::FREIGHTER];
+    to(&mut app, ship.at + Vec2::X * 40.0);
+    assert!(echo(&app).is_none(), "none on board");
+    app.world_mut().resource_mut::<Dive>().gets(Gear::Sounder);
+    to(&mut app, ship.at + Vec2::X * 40.0);
+    assert!((echo(&app).unwrap().far.unwrap().0 - 40.0).abs() < 1.0, "{:?}", echo(&app));
+    assert!(!app.world().resource::<Blips>().0.contains_key("water.wreck.6"));
+    to(&mut app, ship.at + Vec2::X * 5.0);
+    assert!(echo(&app).unwrap().deep > 30.0 && app.world().resource::<Dive>().knows(6));
+    assert!(app.world().resource::<Blips>().0.contains_key("water.wreck.6"));
 }

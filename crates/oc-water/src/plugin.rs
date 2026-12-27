@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, f32::consts::PI, path::PathBuf, sync::Arc};
 
 mod below;
+mod cleft;
 mod dive;
 mod draw;
 mod names;
@@ -74,12 +75,16 @@ impl Plugin for WaterPlugin {
             .init_resource::<Lungs>()
             .init_resource::<below::Air>()
             .init_resource::<below::Beasts>()
+            .init_resource::<cleft::Doors>()
+            .init_resource::<cleft::Sounds>()
             .configure_sets(Update, (Water::Moves.in_set(Phase::Move), Water::Drawn.in_set(Phase::Show)))
             .add_systems(
                 Update,
                 (
                     set_sea,
-                    (keep_boats, crew, traffic, names::edit, prompts, dive::hands, dive::gear).chain().run_if(resource_exists::<Town>),
+                    (keep_boats, crew, traffic, names::edit, prompts, cleft::doors, cleft::bottles, dive::hands, dive::gear)
+                        .chain()
+                        .run_if(resource_exists::<Town>),
                 )
                     .chain()
                     .in_set(Phase::Think),
@@ -94,10 +99,14 @@ impl Plugin for WaterPlugin {
                     .in_set(Water::Moves)
                     .run_if(resource_exists::<Town>),
             )
-            .add_systems(Update, (below::breathe, below::prowl).after(dive::hands).in_set(Phase::Think).run_if(resource_exists::<Town>))
             .add_systems(
                 Update,
-                (damage, (save, restore).chain(), (dive::save, dive::restore).chain(), gauges, blip, drones).in_set(Phase::React),
+                (below::breathe, below::prowl, cleft::groans).after(dive::hands).in_set(Phase::Think).run_if(resource_exists::<Town>),
+            )
+            .add_systems(
+                Update,
+                (damage, (save, restore).chain(), (dive::save, dive::restore).chain(), (cleft::sound_out, gauges).chain(), blip, drones)
+                    .in_set(Phase::React),
             )
             // Not in a phase: photo mode moves the camera while the world stands still.
             .add_systems(Update, murk.after(Phase::React).before(Phase::Show).run_if(resource_exists::<Town>));
@@ -1181,7 +1190,16 @@ struct InWater {
 
 #[allow(clippy::too_many_arguments)]
 fn swim(
-    (clock, sea, yard, pressed, view, dive, lungs): (Res<Clock>, Res<Sea>, Res<Yard>, Res<Pressed>, Res<View>, Res<Dive>, Res<Lungs>),
+    (clock, sea, yard, pressed, view, dive, lungs, doors): (
+        Res<Clock>,
+        Res<Sea>,
+        Res<Yard>,
+        Res<Pressed>,
+        Res<View>,
+        Res<Dive>,
+        Res<Lungs>,
+        Res<cleft::Doors>,
+    ),
     boats: Query<(Entity, &Craft), Without<Swimmer>>,
     mut people: Query<InWater, Without<Hauls>>,
     mut commands: Commands,
@@ -1220,6 +1238,7 @@ fn swim(
             }
         }
         near.extend(deep::solids_near(here));
+        near.extend(crate::cleft::shut(&doors.0, here));
         (state.air, state.fins) = if player { (worn.air(lungs.0), worn.pace()) } else { (1.0, 1.0) };
         let boat = boards.filter(|b| clock.seconds < b.until).and_then(|b| boats.get(b.car).ok());
         let wish = match boat {
@@ -1510,7 +1529,12 @@ fn restore(
     }
 }
 
-fn gauges((yard, sea, dive): (Res<Yard>, Res<Sea>, Res<Dive>), boats: Query<&Craft>, me: Me, mut gauges: ResMut<Gauges>) {
+fn gauges(
+    (yard, sea, dive, sounds): (Res<Yard>, Res<Sea>, Res<Dive>, Res<cleft::Sounds>),
+    boats: Query<&Craft>,
+    me: Me,
+    mut gauges: ResMut<Gauges>,
+) {
     let mut new = Gauges::default();
     if let Ok((_, body, seated, swimmer)) = me.single() {
         if let Some(s) = swimmer {
@@ -1525,27 +1549,34 @@ fn gauges((yard, sea, dive): (Res<Yard>, Res<Sea>, Res<Dive>), boats: Query<&Cra
             let sail = yard.0[craft.kind].model.drive == Drive::Sail;
             let b = &craft.boat;
             new.boat = Some(BoatGauge { speed: b.speed(), shape: b.shape, flood: b.flood, sheet: sail.then_some(b.sheet) });
+            new.echo = sounds.echo.map(|e| EchoGauge {
+                deep: e.deep.round() as u16,
+                far: e.far.map(|(far, way)| (far.round() as u16, cleft::bearing(b.yaw, way))),
+            });
         }
     }
     gauges.set_if_neq(new);
 }
 
-fn blip(me: Me, boats: Query<(&Craft, &Vehicle)>, dive: Res<deep::Dive>, mut blips: ResMut<Blips>) {
+fn blip(clock: Res<Clock>, me: Me, boats: Query<(&Craft, &Vehicle)>, dive: Res<deep::Dive>, mut blips: ResMut<Blips>) {
     let Ok((_, body, seated, _)) = me.single() else { return };
     if !blips.0.contains_key("water.gear") {
         let at = (water::RACK[0] + water::RACK[1]) / 2.0;
         blips.0.insert("water.gear".into(), Blip { at, icon: BlipIcon::Shop, far: false });
     }
-    // Who can get down there is told where it lies.
-    let knows = dive.has(crate::gear::Gear::Suit);
-    if knows != blips.0.contains_key("water.wreck") {
-        if knows {
-            let at = Vec3::new(water::TRENCH.x, water::SEA, water::TRENCH.y);
-            blips.0.insert("water.wreck".into(), Blip { at, icon: BlipIcon::Find, far: false });
-        } else {
-            blips.0.remove("water.wreck");
-        }
+    // The wrecks they know of, the cross of their chart, and a bottle they could see from here.
+    let afloat = |p: Vec2| Vec3::new(p.x, water::SEA, p.y);
+    let mut mark = |key: String, at: Option<Vec3>, far: bool| match at {
+        Some(at) if blips.0.get(&key).is_none_or(|b| b.at != at) => drop(blips.0.insert(key, Blip { at, icon: BlipIcon::Find, far })),
+        None if blips.0.contains_key(&key) => drop(blips.0.remove(&key)),
+        _ => {}
+    };
+    for (k, w) in deep::WRECKS.iter().enumerate() {
+        mark(format!("water.wreck.{k}"), dive.knows(k).then(|| afloat(w.at)), false);
     }
+    mark("water.chart".into(), dive.chart.map(|k| afloat(flat(deep::FINDS[k as usize].at()))), true);
+    let bottle = dive.bottle(clock.day).filter(|p| p.distance(flat(body.at)) < 80.0);
+    mark("water.bottle".into(), bottle.map(afloat), false);
     let own = boats.iter().filter(|(c, v)| v.keeper == Keeper::Player && !c.boat.sunk).map(|b| b.0.boat.at);
     let nearest = own.min_by(|a, b| a.distance_squared(body.at).total_cmp(&b.distance_squared(body.at)));
     match nearest.filter(|_| seated.is_none()) {
@@ -1599,5 +1630,5 @@ fn murk((sea, view, clock, dive): (Res<Sea>, Res<View>, Res<Clock>, Res<Dive>), 
     let lamp = diver.filter(|_| dive.worn().has(Gear::Lamp)).map(|m| (m.1.at + Vec3::Y * 1.3 + view.forward * 0.6, view.forward));
     // The free camera of photo mode does not turn it.
     let lamp = if clock.dt == 0.0 { murk.lamp } else { lamp };
-    murk.set_if_neq(Murk { deep, lamp, want });
+    murk.set_if_neq(Murk { deep, lamp, want, stirred: sea.foam });
 }

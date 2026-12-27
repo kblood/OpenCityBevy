@@ -5,6 +5,7 @@
 
 use crate::{
     boat::{ahead, left},
+    cleft::{FREIGHTER_BOXES, GROTTO_BOXES},
     swim::Hull,
     water::*,
 };
@@ -32,10 +33,14 @@ pub enum Wreck {
     Containers,
     /// An old wooden ship: a hold with a hole in the right side and an open hatch, and a dark cabin behind it.
     Galleon,
+    /// A big cargo ship on the floor of the cleft; see [`crate::cleft`].
+    Freighter,
+    /// No ship at all: a passage in the rock and a chamber behind it.
+    Grotto,
 }
 
 /// Least and greatest corner in the wreck's own frame: x to the left, y from the bed, z ahead.
-type Box3 = ([f32; 3], [f32; 3]);
+pub type Box3 = ([f32; 3], [f32; 3]);
 
 impl Wreck {
     pub fn boxes(self) -> &'static [Box3] {
@@ -107,6 +112,8 @@ impl Wreck {
                 ([-3.5, 0.3, 7.0], [-2.0, 1.6, 9.5]),
                 ([-2.9, 0.3, -11.4], [-1.5, 1.05, -9.2]),
             ],
+            Wreck::Freighter => &FREIGHTER_BOXES,
+            Wreck::Grotto => &GROTTO_BOXES,
         }
     }
     /// Nothing is strewn nearer than this.
@@ -117,28 +124,39 @@ impl Wreck {
             Wreck::Car => 3.6,
             Wreck::Containers => 10.0,
             Wreck::Galleon => 16.0,
+            Wreck::Freighter => 30.0,
+            Wreck::Grotto => 11.0,
         }
+    }
+    /// Whether nothing may be strewn at a place in its frame.
+    fn covers(self, p: Vec2) -> bool {
+        // The freighter is long and narrow.
+        p.length() < self.room() && (self != Wreck::Freighter || p.x.abs() < 7.0)
     }
 }
 
 #[derive(Clone, Copy, Debug)]
 pub struct Lies {
+    /// As the map names it.
+    pub name: &'static str,
     pub what: Wreck,
     pub at: Vec2,
     pub yaw: f32,
 }
-const fn lies(what: Wreck, x: f32, z: f32, yaw: f32) -> Lies {
-    Lies { what, at: Vec2::new(x, z), yaw }
+const fn lies(name: &'static str, what: Wreck, x: f32, z: f32, yaw: f32) -> Lies {
+    Lies { name, what, at: Vec2::new(x, z), yaw }
 }
 /// Clear of what the missions put into the bay, and deep enough under every keel.
-pub const WRECKS: [Lies; 6] = [
-    lies(Wreck::Coaster, 930.0, 400.0, 0.7),
-    lies(Wreck::Plane, 738.0, -390.0, 2.2),
+pub const WRECKS: [Lies; 8] = [
+    lies("Wreck of the Marigold", Wreck::Coaster, 930.0, 400.0, 0.7),
+    lies("The sunken plane", Wreck::Plane, 738.0, -390.0, 2.2),
     // Off the quay's edge, and off the southern headland.
-    lies(Wreck::Car, 618.5, 140.0, 1.2),
-    lies(Wreck::Car, 672.0, 655.0, -2.4),
-    lies(Wreck::Containers, HOLLOW.x, HOLLOW.y, 0.4),
-    lies(Wreck::Galleon, TRENCH.x, TRENCH.y, -0.8),
+    lies("A car in the harbour", Wreck::Car, 618.5, 140.0, 1.2),
+    lies("A sunken car", Wreck::Car, 672.0, 655.0, -2.4),
+    lies("Lost containers", Wreck::Containers, HOLLOW.x, HOLLOW.y, 0.4),
+    lies("The wooden wreck, 30 m down", Wreck::Galleon, TRENCH.x, TRENCH.y, -0.8),
+    lies("The Halcyon, 37 m down", Wreck::Freighter, CLEFT.x, CLEFT.y + 12.0, 0.05),
+    lies("The grotto in the cleft", Wreck::Grotto, CLEFT.x - 7.5, CLEFT.y - 42.0, 0.1),
 ];
 impl Lies {
     /// A little sunk into the sand.
@@ -153,12 +171,13 @@ impl Lies {
         Quat::from_rotation_y(-self.yaw) * (p - Vec3::new(self.at.x, self.floor(), self.at.y))
     }
     pub fn solids(&self) -> impl Iterator<Item = Hull> {
-        let (lies, floor) = (*self, self.floor());
-        lies.what.boxes().iter().map(move |(low, high)| {
-            let (low, high) = (Vec3::from(*low), Vec3::from(*high));
-            let (at, half) = (lies.place((low + high) / 2.0), (high - low) / 2.0);
-            standing(flat(at), lies.yaw, flat(half), floor + low.y, floor + high.y)
-        })
+        let lies = *self;
+        lies.what.boxes().iter().map(move |b| lies.solid(b))
+    }
+    pub fn solid(&self, (low, high): &Box3) -> Hull {
+        let (low, high, floor) = (Vec3::from(*low), Vec3::from(*high), self.floor());
+        let (at, half) = (self.place((low + high) / 2.0), (high - low) / 2.0);
+        standing(flat(at), self.yaw, flat(half), floor + low.y, floor + high.y)
     }
 }
 fn standing(at: Vec2, yaw: f32, half: Vec2, low: f32, high: f32) -> Hull {
@@ -179,6 +198,8 @@ pub enum Kind {
     Crate,
     Bollard,
     Drum,
+    /// A coral like a fan, which glows a little. Only in the cleft.
+    Fan,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -215,6 +236,8 @@ pub fn piece(cell: IVec2) -> Option<Piece> {
     let harbour = level == SEA && p.x < EDGE + 6.0 && (MOLE..SOUTH).contains(&p.y);
     let list: &[(f32, Kind)] = if harbour {
         &[(0.12, Kind::Tyre), (0.19, Kind::Crate), (0.24, Kind::Bollard), (0.31, Kind::Drum), (0.52, Kind::Rock), (0.78, Kind::Weed)]
+    } else if p.x > 1000.0 && from_cleft(p) < CLEFT_RIM {
+        &[(0.22, Kind::Boulder), (0.45, Kind::Rock), (0.86, Kind::Fan), (0.92, Kind::Star)]
     } else if level == POND {
         &[(0.05, Kind::Tyre), (0.30, Kind::Rock), (0.65, Kind::Weed)]
     } else {
@@ -223,14 +246,14 @@ pub fn piece(cell: IVec2) -> Option<Piece> {
     let kind = list.iter().find(|(most, _)| roll < *most).map_or(Kind::Grass, |l| l.1);
     let kind = if kind == Kind::Kelp && p.distance(REEF.0) < REEF.1 { Kind::Grass } else { kind };
     let needs = match kind {
-        Kind::Weed | Kind::Grass | Kind::Star => 1.0,
+        Kind::Weed | Kind::Grass | Kind::Star | Kind::Fan => 1.0,
         Kind::Kelp => 4.5,
         _ if level == POND => 1.6,
         // Under the keel of a boat in a trough.
         Kind::Boulder => 4.8,
         _ => 3.4,
     };
-    let taken = WRECKS.iter().any(|w| w.at.distance(p) < w.what.room())
+    let taken = WRECKS.iter().any(|w| w.at.distance(p) < w.what.room() && w.what.covers(flat(w.local(Vec3::new(p.x, bed, p.y)))))
         || FINDS.iter().any(|f| matches!(f.spot, Spot::Bed(x, z) if p.distance(Vec2::new(x, z)) < 2.2))
         || KEPT_FREE.iter().any(|k| k.distance(p) < 5.0)
         || walls(p, 1.4, bed, bed + 1.5).next().is_some();
@@ -247,7 +270,7 @@ impl Piece {
             Kind::Crate => Vec2::new(0.42, 0.6),
             Kind::Bollard => Vec2::new(0.3, 0.4),
             Kind::Drum => Vec2::new(0.4, 0.5),
-            Kind::Weed | Kind::Kelp | Kind::Grass | Kind::Star | Kind::Tyre => return None,
+            Kind::Weed | Kind::Kelp | Kind::Grass | Kind::Star | Kind::Tyre | Kind::Fan => return None,
         };
         Some(size * self.size)
     }
@@ -277,6 +300,12 @@ pub enum Thing {
     Case,
     Crate,
     Strongbox,
+    Key,
+    Book,
+    Bales,
+    Statue,
+    /// Half in the sand.
+    Chest,
 }
 #[derive(Clone, Copy, Debug)]
 pub enum Spot {
@@ -294,13 +323,24 @@ pub struct Find {
     pub pays: i64,
     /// Another one lies there after so many days.
     pub days: u32,
+    /// What one reads who takes it.
+    pub says: &'static str,
+    /// Which of the [`WRECKS`] is on the map from then on.
+    pub shows: Option<u8>,
+    /// A weapon and its rounds.
+    pub gives: Option<(&'static str, u32)>,
 }
 const fn find(what: Thing, name: &'static str, spot: Spot, pays: i64, days: u32) -> Find {
-    Find { what, name, spot, pays, days }
+    Find { what, name, spot, pays, days, says: "", shows: None, gives: None }
 }
+const fn tells(find: Find, says: &'static str, shows: Option<u8>) -> Find {
+    Find { says, shows, ..find }
+}
+/// Days until something comes back that never does.
+const ONCE: u32 = u32::MAX;
 /// So many are lifted on one breath, from the easiest on; the others nobody reaches without a tank and a suit. Saves know them by their number.
 pub const PLAIN_FINDS: usize = 11;
-pub const FINDS: [Find; 14] = [
+pub const FINDS: [Find; 26] = [
     find(Thing::Case, "Tackle box", Spot::Bed(-150.0, 606.0), 25, 2),
     find(Thing::Bag, "Dropped bag", Spot::Bed(648.0, 235.0), 40, 2),
     find(Thing::Crate, "Lost crate", Spot::Bed(652.0, -128.0), 45, 2),
@@ -311,11 +351,43 @@ pub const FINDS: [Find; 14] = [
     find(Thing::Crate, "Machine parts", Spot::Bed(905.0, 384.0), 110, 4),
     find(Thing::Crate, "Sealed crate", Spot::Bed(1040.0, -230.0), 140, 5),
     find(Thing::Bag, "Weighted bag", Spot::Bed(1215.0, -560.0), 190, 5),
-    find(Thing::Strongbox, "Strongbox", Spot::Wreck(0, [1.1, 0.3, -3.7]), 250, 6),
+    tells(
+        find(Thing::Strongbox, "Strongbox", Spot::Wreck(0, [1.1, 0.3, -3.7]), 250, 6),
+        "THE MARIGOLD'S PAPERS: HER SISTER SHIP HALCYON WENT DOWN IN THE CLEFT",
+        Some(6),
+    ),
     find(Thing::Strongbox, "Ship's safe", Spot::Wreck(4, [1.2, 0.15, -0.6]), 480, 7),
     find(Thing::Crate, "Rum of 1790", Spot::Wreck(5, [1.9, 0.3, 8.2]), 160, 5),
-    find(Thing::Strongbox, "Captain's chest", Spot::Wreck(5, [2.5, 0.3, -12.6]), 650, 9),
+    tells(
+        find(Thing::Strongbox, "Captain's chest", Spot::Wreck(5, [2.5, 0.3, -12.6]), 650, 9),
+        "THE CAPTAIN'S CHART: A GROTTO IN THE CLEFT WHERE HE HID THE SAINT",
+        Some(7),
+    ),
+    // In the freighter: the key and the log in the cabin on deck, the rest behind the doors.
+    tells(find(Thing::Key, "Engine room key", Spot::Wreck(6, [2.3, 6.0, -18.2]), 0, ONCE), "IT FITS THE ENGINE ROOM BELOW", None),
+    tells(
+        find(Thing::Book, "Ship's log", Spot::Wreck(6, [-2.45, 5.9, -21.0]), 0, ONCE),
+        "LAST PAGE: \"THE OWNERS WANT HER SUNK. I HAVE LOCKED THEIR GOLD IN BELOW.\"",
+        None,
+    ),
+    Find { gives: Some(("smg", 120)), ..find(Thing::Crate, "Arms crate", Spot::Wreck(6, [0.4, 0.3, -8.6]), 0, 12) },
+    find(Thing::Bales, "Smuggled bales", Spot::Wreck(6, [-2.8, 0.3, -2.4]), 420, 7),
+    find(Thing::Strongbox, "Owners' gold", Spot::Wreck(6, [2.9, 0.3, -21.6]), 1400, 14),
+    tells(
+        find(Thing::Statue, "Drowned saint", Spot::Wreck(7, [-1.6, 0.8, 4.5]), 1800, 21),
+        "GOLD, AND OLDER THAN THE CITY. SOMEBODY LEAVES FLOWERS HERE.",
+        None,
+    ),
+    // Where the crosses are on the charts in the bottles.
+    find(Thing::Chest, "Runaway's savings", Spot::Bed(702.0, -335.0), 220, 0),
+    find(Thing::Chest, "Smuggler's tin", Spot::Bed(884.0, -96.0), 300, 0),
+    find(Thing::Chest, "Diver's hoard", Spot::Bed(812.0, 520.0), 340, 0),
+    find(Thing::Chest, "Hush money", Spot::Bed(1012.0, -560.0), 420, 0),
+    find(Thing::Chest, "Family silver", Spot::Bed(985.0, 640.0), 480, 0),
+    find(Thing::Chest, "Old coins", Spot::Bed(1040.0, -440.0), 560, 0),
 ];
+/// Those of them that lie there only while their chart is in the player's hands.
+pub const HOARDS: std::ops::Range<usize> = 20..26;
 impl Find {
     pub fn at(&self) -> Vec3 {
         match self.spot {
@@ -351,14 +423,44 @@ pub struct Dive {
     pub off: bool,
     /// Which of the [`FINDS`] are gone, and since which day.
     pub(crate) taken: Vec<(u8, u32)>,
+    /// Which [`DOORS`](crate::cleft::DOORS) they have opened, a bit for each.
+    #[serde(skip_serializing_if = "unset")]
+    pub(crate) open: u8,
+    /// Which of the [`WRECKS`] are on their map, a bit for each.
+    #[serde(skip_serializing_if = "unset")]
+    pub(crate) known: u16,
+    /// Which of the [`HOARDS`] their chart shows, how many charts there have been, and the day of the last bottle.
+    #[serde(skip_serializing_if = "unset")]
+    pub chart: Option<u8>,
+    #[serde(skip_serializing_if = "unset")]
+    pub(crate) charts: u8,
+    #[serde(skip_serializing_if = "unset")]
+    pub(crate) bottled: Option<u32>,
 }
 impl Dive {
     pub fn lies(&self, k: usize, day: u32) -> bool {
+        if HOARDS.contains(&k) {
+            return self.chart == Some(k as u8);
+        }
         !self.taken.iter().any(|t| t.0 as usize == k && day < t.1.saturating_add(FINDS[k].days))
     }
     pub fn take(&mut self, k: usize, day: u32) {
+        if let Some(wreck) = FINDS[k].shows {
+            self.learns(wreck as usize);
+        }
+        if HOARDS.contains(&k) {
+            self.chart = None;
+            return;
+        }
         self.taken.retain(|t| t.0 as usize != k && FINDS.get(t.0 as usize).is_some_and(|f| day < t.1.saturating_add(f.days)));
         self.taken.push((k as u8, day));
+    }
+    pub fn learns(&mut self, wreck: usize) {
+        self.known |= 1 << wreck;
+    }
+    /// Whether one of the [`WRECKS`] is on their map. Who can get down to the wooden one is told where it lies.
+    pub fn knows(&self, wreck: usize) -> bool {
+        self.known & 1 << wreck != 0 || wreck == 5 && self.has(crate::gear::Gear::Suit)
     }
     /// The find within reach of somebody in the water whose feet are at `at`.
     pub fn near(&self, at: Vec3, day: u32) -> Option<usize> {

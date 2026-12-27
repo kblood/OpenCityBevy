@@ -25,7 +25,7 @@ use oc_water::{
     gear::Gear,
     plugin::{Craft, OWNER, Water, Yard},
     swim::{Way, wading},
-    wants::{Drone, Floats, Footing, Gauges, Murk, Rider, SHORE, Swimmer, solids},
+    wants::{Drone, EchoGauge, Floats, Footing, Gauges, Murk, Rider, SHORE, Swimmer, solids},
     water::is_basin,
 };
 use std::ops::Deref;
@@ -284,7 +284,15 @@ fn tank(dive: Res<Dive>, mut tank: ResMut<Tank>) {
     tank.set_if_neq(Tank(dive.worn().tank));
 }
 
-/// The bar that matters most: air, the water in the boat, strength, the sheet.
+/// What the sounder tells, in one line.
+fn echo(e: &EchoGauge) -> String {
+    match e.far {
+        Some((far, side)) => format!("{} M DEEP · ECHO {far} M {side}", e.deep),
+        None => format!("{} M DEEP", e.deep),
+    }
+}
+
+/// The bar that matters most: air, the water in the boat, what the sounder hears, strength, the sheet.
 fn bars(gauges: Res<Gauges>, mut bars: ResMut<Bars>, mut swims: ResMut<Swims>) {
     const KEY: &str = "water";
     if !gauges.is_changed() {
@@ -299,6 +307,7 @@ fn bars(gauges: Res<Gauges>, mut bars: ResMut<Bars>, mut swims: ResMut<Swims>) {
     };
     let new = (gauges.breath.and_then(|b| bar(&air(), b, b > 0.35)))
         .or_else(|| boat.filter(|b| b.flood > 0.05).and_then(|b| bar("WATER IN THE BOAT", b.flood, false)))
+        .or_else(|| gauges.echo.and_then(|e| bar(&echo(&e), e.far.map_or(0.0, |f| 1.0 - f.0 as f32 / oc_water::cleft::HEARS), true)))
         .or_else(|| gauges.strength.filter(|s| *s < 0.98).and_then(|s| bar("STRENGTH", s, s > 0.3)))
         .or_else(|| boat.and_then(|b| b.sheet).and_then(|s| bar("SAIL", s, true)));
     match new {

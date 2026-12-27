@@ -40,6 +40,12 @@ const HOLLOW_DEPTH: f32 = 15.0;
 /// And another, deeper than one gets without a suit.
 pub const TRENCH: Vec2 = Vec2::new(1130.0, 66.0);
 const TRENCH_DEPTH: f32 = 19.0;
+/// And a cleft with steep walls: its floor runs from north to south, this far each way.
+pub const CLEFT: Vec2 = Vec2::new(1130.0, -330.0);
+pub(crate) const CLEFT_LONG: f32 = 60.0;
+/// Nothing of it reaches farther than this from the line along its middle.
+pub(crate) const CLEFT_RIM: f32 = 33.0;
+const CLEFT_DEPTH: f32 = 24.0;
 const LAKE_DEPTH: f32 = 3.5;
 /// The lake's outline has this many corners, in the drawing and in the hole for it.
 pub const LAKE_CORNERS: usize = 64;
@@ -84,12 +90,19 @@ pub fn bottom(p: Vec2) -> f32 {
     if outland::marsh(p) { outland::lay(p) } else { outland::bed(p, bay_bed(p)) }
 }
 
+/// How far a place is from the line along the middle of the [`CLEFT`]; its walls stand in and out a little.
+pub(crate) fn from_cleft(p: Vec2) -> f32 {
+    let along = (p.y - CLEFT.y).clamp(-CLEFT_LONG, CLEFT_LONG);
+    p.distance(CLEFT + Vec2::Y * along) + 1.8 * (0.19 * p.y).sin() + 1.1 * (0.47 * p.y + 0.3 * p.x).sin()
+}
+
 /// The same without the wetland and the islands, which are drawn by themselves.
 pub(crate) fn bay_bed(p: Vec2) -> f32 {
     if p.x > QUAY && in_bay(p) {
         let sand = (-BEACH_SLOPE * (p.x - QUAY)).min(SEA - DROP_DEPTH - DROP_SLOPE * (p.x - DROP_X));
         let dug = |at: Vec2, depth: f32| depth * (1.0 - smooth(12.0, HOLLOW_RIM, p.distance(at)));
-        let hollow = if p.x > 1000.0 { dug(HOLLOW, HOLLOW_DEPTH) + dug(TRENCH, TRENCH_DEPTH) } else { 0.0 };
+        let cleft = || CLEFT_DEPTH * (1.0 - smooth(14.0, 30.0, from_cleft(p)));
+        let hollow = if p.x > 1000.0 { dug(HOLLOW, HOLLOW_DEPTH) + dug(TRENCH, TRENCH_DEPTH) + cleft() } else { 0.0 };
         let shelf = HARBOUR_BED - 0.0185 * (p.x - EDGE).max(0.0) - hollow;
         if p.x <= EDGE {
             if p.y < MOLE { sand.max(HARBOUR_BED) } else { HARBOUR_BED }
@@ -273,7 +286,7 @@ const B: f32 = PONTOONS[1];
 const C: f32 = PONTOONS[2];
 const PILE: f32 = PONTOON_HALF + 0.16;
 /// The board with the diving gear on the first pontoon: its foot, from end to end, on the side one stands on.
-pub const RACK: [Vec3; 2] = [Vec3::new(636.5, DECK, A + 1.2), Vec3::new(640.5, DECK, A + 1.2)];
+pub const RACK: [Vec3; 2] = [Vec3::new(636.5, DECK, A + 1.2), Vec3::new(641.5, DECK, A + 1.2)];
 pub const RACK_HIGH: f32 = 1.75;
 /// Everything this crate adds to the shore. All of it is solid, and its tops can be walked on.
 pub const SLABS: [Slab; 26] = [

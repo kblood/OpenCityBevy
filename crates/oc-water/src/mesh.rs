@@ -215,6 +215,9 @@ pub fn lake() -> Shape {
 
 const SAND: u32 = 0xc9b283;
 const MUD: u32 = 0x5a5a48;
+const ROCK: u32 = 0x77705f;
+/// Half of the square round the cleft.
+const CLEFT_FRAME: Vec2 = Vec2::new(CLEFT_RIM + 3.0, CLEFT_LONG + CLEFT_RIM + 3.0);
 const WOOD: u32 = 0x8a6f4d;
 const STONE: u32 = 0x9a978c;
 const STEEL: u32 = 0x6f777b;
@@ -227,10 +230,24 @@ const HEM: f32 = -0.06;
 pub fn land() -> Shape {
     let mut s = Shape::default();
     // The beach and the bed under it, close to the shore finer.
-    let xs: Vec<f32> = [QUAY - 0.6].into_iter().chain(lines(QUAY, 672.0, 4.0)).chain([688.0, 720.0, 780.0, 900.0, 1300.0]).collect();
-    let zs: Vec<f32> = [-3700.0, -1800.0].into_iter().chain(lines(-1040.0, NORTH, 40.0)).chain(lines(NORTH, MOLE, 10.0).skip(1)).collect();
-    let sea = |p: Vec2| p.x > EDGE || p.y > NORTH;
+    let xs: Vec<f32> = [QUAY - 0.6]
+        .into_iter()
+        .chain(lines(QUAY, 672.0, 4.0))
+        .chain([688.0, 720.0, 780.0, 900.0, CLEFT.x - CLEFT_FRAME.x, CLEFT.x + CLEFT_FRAME.x, 1300.0])
+        .collect();
+    let mut zs: Vec<f32> =
+        [-3700.0, -1800.0].into_iter().chain(lines(-1040.0, NORTH, 40.0)).chain(lines(NORTH, MOLE, 10.0).skip(1)).collect();
+    // The cleft is finer still, in a frame of the wide sheet's own lines.
+    let (low, high) = (CLEFT - CLEFT_FRAME, CLEFT + CLEFT_FRAME);
+    zs.extend([low.y, high.y]);
+    zs.sort_by(f32::total_cmp);
+    let cleft = |p: Vec2| p.cmpgt(low).all() && p.cmplt(high).all();
+    let sea = |p: Vec2| (p.x > EDGE || p.y > NORTH) && !cleft(p);
     s.sheet(&xs, &zs, |p| if p.x < QUAY { HEM } else { bay_bed(p) }, sea, (SAND, BED));
+    let (xs, zs) = (lines(low.x, high.x, 3.0).collect::<Vec<f32>>(), lines(low.y, high.y, 5.0).collect::<Vec<f32>>());
+    let steep = |p: Vec2| (13.0..31.0).contains(&from_cleft(p));
+    s.sheet(&xs, &zs, bay_bed, steep, (ROCK, BED));
+    s.sheet(&xs, &zs, bay_bed, |p| !steep(p), (SAND, BED));
     // The harbour's bed is mud and drops straight from the wall.
     let xs = [QUAY + 0.01, EDGE - 1.0, EDGE + 0.01, 672.0, 688.0, 720.0, 780.0, 900.0, HOLLOW.x - 78.0, HOLLOW.x + 78.0, 1300.0];
     let zs: Vec<f32> = [MOLE + 0.01]

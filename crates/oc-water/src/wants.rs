@@ -279,6 +279,14 @@ mod game {
         /// 0 to 1, while swimming.
         pub strength: Option<f32>,
         pub boat: Option<BoatGauge>,
+        /// While the player steers a boat with an echo sounder.
+        pub echo: Option<EchoGauge>,
+    }
+    /// Metres of water under the boat; and how far off the nearest thing on the bed is, and on which side.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct EchoGauge {
+        pub deep: u16,
+        pub far: Option<(u16, &'static str)>,
     }
     #[derive(Clone, Copy, Debug, Default, PartialEq)]
     pub struct BoatGauge {
@@ -359,6 +367,8 @@ mod game {
         pub lamp: Option<(Vec3, Vec3)>,
         /// From 0 to 1 as the player's last air goes: it gets darker round them.
         pub want: f32,
+        /// From 0 to 1 as a gale stirs up the sand: one sees less far, most of all near the surface.
+        pub stirred: f32,
     }
     /// As far as one sees at noon just under the surface.
     pub const CLEAR: f32 = 34.0;
@@ -370,7 +380,8 @@ mod game {
             let light = day * (-deep * 0.075).exp() * faint;
             let colour = Vec3::new(0.12, 0.40, 0.42) * light + Vec3::new(0.01, 0.03, 0.04);
             // Colour and end, colour and start.
-            rows[4] = colour.extend((CLEAR - 8.0 * (1.0 - light)) * (1.0 - 0.35 * self.want));
+            let clear = 1.0 - 0.45 * self.stirred.clamp(0.0, 1.0) * (-deep * 0.06).exp();
+            rows[4] = colour.extend((CLEAR - 8.0 * (1.0 - light)) * (1.0 - 0.35 * self.want) * clear);
             rows[5] = colour.extend(2.0);
             // The warm and cool haze of a low sun is above the water.
             rows[11].w = 0.0;

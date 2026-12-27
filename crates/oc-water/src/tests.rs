@@ -2,6 +2,7 @@ use crate::{
     beasts::{Beast, HOLE, Kind as Animal},
     berths::*,
     boat::{self, *},
+    cleft,
     deep::{self, *},
     mesh,
     pilot::*,
@@ -658,6 +659,11 @@ fn an_airboat_crosses_the_wetland_and_a_swimmer_wades_out_of_its_channels() {
 
 // ---- the sea floor ------------------------------------------------------------------------------------------------------
 
+/// Who has the chart for a find, if it needs one.
+fn holds(find: usize) -> Dive {
+    Dive { chart: deep::HOARDS.contains(&find).then_some(find as u8), ..Default::default() }
+}
+
 /// Dives at `from` for a find and comes up again the same way. The breath that is left, if it was reached without harm.
 fn dive_for(find: usize, from: Vec2, air: f32) -> Option<f32> {
     const DT: f32 = 1.0 / 30.0;
@@ -668,7 +674,7 @@ fn dive_for(find: usize, from: Vec2, air: f32) -> Option<f32> {
     let solids: Vec<Hull> = WRECKS.iter().flat_map(Lies::solids).chain(pieces(flat(goal), 9.0).filter_map(|q| q.solid())).collect();
     let hulls: Vec<Hull> = solids.into_iter().filter(|h| h.at.distance(flat(goal)) < 16.0).collect();
     for _ in 0..(100.0 / DT) as u32 {
-        has |= Dive::default().near(at, 0) == Some(find);
+        has |= holds(find).near(at, 0) == Some(find);
         let low = at.y < goal.y + 0.8;
         down |= low;
         let gap = if has { from } else { flat(goal) } - flat(at);
@@ -698,7 +704,7 @@ fn every_find_can_be_brought_up_on_one_breath_and_the_deepest_only_with_the_tank
         tries.find(|left| *left > 0.2)
     };
     let mut left: Vec<f32> = Vec::new();
-    for (k, find) in FINDS.iter().enumerate().take(PLAIN_FINDS) {
+    for (k, find) in FINDS.iter().enumerate().filter(|(k, _)| *k < PLAIN_FINDS || deep::HOARDS.contains(k)) {
         left.push(best(k, 1.0).unwrap_or_else(|| panic!("{} at {} is out of reach", find.name, find.at())));
     }
     assert!(left[0] > 0.7 && left.iter().any(|b| *b < 0.45), "from easy to hard: {left:?}");
@@ -792,12 +798,12 @@ fn a_find_comes_back_after_its_days_and_the_save_is_small() {
     dive.take(k, 5);
     dive.tank = true;
     let text = serde_json::to_string(&dive).unwrap();
-    assert_eq!(text, r#"{"tank":true,"taken":[[10,5]]}"#);
+    assert_eq!(text, r#"{"tank":true,"taken":[[10,5]],"known":64}"#);
     let mut dive: Dive = serde_json::from_str(&text).unwrap();
     assert!(dive.tank && dive.near(at, 5).is_none() && !dive.lies(k, 4 + FINDS[k].days) && dive.lies(k, 5 + FINDS[k].days));
     // Those that are back are forgotten with the next.
     dive.take(0, 40);
-    assert_eq!(serde_json::to_string(&dive).unwrap(), r#"{"tank":true,"taken":[[0,40]]}"#);
+    assert_eq!(serde_json::to_string(&dive).unwrap(), r#"{"tank":true,"taken":[[0,40]],"known":64}"#);
 }
 
 #[test]
@@ -876,7 +882,7 @@ fn the_last_air_is_felt_with_and_without_a_tank() {
     // Darker, but one still sees.
     let look = |want: f32| {
         let mut rows = Shine::default().rows;
-        Murk { deep: Some(4.0), lamp: None, want }.dim(&mut rows);
+        Murk { deep: Some(4.0), lamp: None, want, stirred: 0.0 }.dim(&mut rows);
         (rows[2].y, rows[4].w)
     };
     let (calm, last) = (look(0.0), look(1.0));
@@ -955,7 +961,7 @@ fn the_gear_makes_the_diver_faster_longer_and_deeper() {
     let safe = FINDS[PLAIN_FINDS].at();
     let deep = SEA - safe.y - 1.2;
     assert!(deep > BARE && deep < SUITED, "the safe lies {deep} m down");
-    for (k, f) in FINDS.iter().enumerate() {
+    for (k, f) in FINDS.iter().enumerate().take(deep::HOARDS.start) {
         let down = SEA - f.at().y;
         assert!(if k < PLAIN_FINDS { down < BARE } else { down - 1.2 > BARE && down < SUITED }, "{}: {down} m", f.name);
     }
@@ -986,7 +992,7 @@ fn the_gear_makes_the_diver_faster_longer_and_deeper() {
 /// In through the hole, along the hold, through the doorway to the chest, and out again.
 #[test]
 fn one_can_swim_through_the_galleon_to_the_captains_chest() {
-    let (ship, chest) = (&WRECKS[5], FINDS.len() - 1);
+    let (ship, chest) = (&WRECKS[5], 13);
     assert_eq!(ship.what, Wreck::Galleon);
     let hulls: Vec<Hull> = ship.solids().collect();
     let way = [[-6.0, 3.0], [-2.6, 3.0], [-1.4, -1.0], [0.0, -4.6], [0.0, -7.4], [1.7, -11.9]];
@@ -1012,4 +1018,146 @@ fn one_can_swim_through_the_galleon_to_the_captains_chest() {
     // On bare lungs nobody gets down there, in and out, and up again.
     let (inside, falls) = ((1.0 - s.breath) * TANK_AIR, down * 2.0 / (1.5 * Swimmer::default().left()));
     assert!(inside + falls > 1.0, "{inside} and {falls}");
+}
+
+// ---- the cleft ----------------------------------------------------------------------------------------------------------
+
+/// Swims along `way`, places in the wreck's frame, for at most so long between two of them. Where it ends and the find it touched.
+fn threads(wreck: usize, from: [f32; 3], way: &[[f32; 3]], open: &[f32; 3]) -> Result<(Vec3, Vec<usize>), String> {
+    let ship = &WRECKS[wreck];
+    let mut at = ship.place(Vec3::from(from));
+    let (mut s, mut yaw, mut news) = (Swimmer { way: Way::Under, air: 100.0, ..Default::default() }, 0.0, Vec::new());
+    let mut has = Vec::new();
+    for to in way {
+        let goal = ship.place(Vec3::from(*to));
+        let mut waits = 0;
+        while flat(at).distance(flat(goal)) > 0.3 || (at.y - goal.y).abs() > 0.5 {
+            let gap = flat(goal) - flat(at);
+            let way = if gap.length() > 0.3 { gap.normalize() } else { Vec2::ZERO };
+            let wish = Wish { way, dive: at.y > goal.y + 0.25, rise: at.y < goal.y - 0.25, ..Default::default() };
+            let hulls: Vec<Hull> = ship.solids().chain(cleft::shut(open, flat(at))).collect();
+            s.advance(&mut at, &mut yaw, &wish, &calm(), &hulls, 1.0 / 30.0, &mut news);
+            has.extend(Dive::default().near(at, 0).filter(|k| !has.contains(k)));
+            waits += 1;
+            if waits > 30 * 25 {
+                return Err(format!("stuck at {} on the way to {to:?}", ship.local(at)));
+            }
+        }
+    }
+    Ok((ship.local(at), has))
+}
+
+#[test]
+fn one_gets_through_the_freighter_by_its_doors_and_only_by_them() {
+    use cleft::{DOORS, FREIGHTER, KEY};
+    let ship = &WRECKS[FREIGHTER];
+    let down = SEA - ship.floor();
+    assert!((34.0..42.0).contains(&down), "{down} m");
+    let (all, none) = ([1.0; 3], [0.0; 3]);
+    // The cabin on deck: the key and the log.
+    let cabin = [[0.0, 5.4, -13.4], [1.1, 5.4, -18.2], [-1.6, 5.4, -20.8]];
+    let (_, has) = threads(FREIGHTER, [0.0, 5.6, -10.0], &cabin, &all).unwrap();
+    assert!(has.contains(&KEY) && has.contains(&15), "{has:?}");
+    assert!(threads(FREIGHTER, [0.0, 5.6, -10.0], &cabin, &none).is_err());
+    // In by the hatch and by the hole, through the holds to the engine, and out again.
+    let hold = [[0.0, 0.5, 8.0], [0.0, 0.5, 5.5], [0.0, 0.5, 2.0]];
+    let deep = [[-1.6, 0.5, -2.4], [0.4, 0.5, -7.2], [2.2, 0.5, -9.0], [2.2, 0.5, -12.0], [2.4, 0.5, -20.8]];
+    let way: Vec<[f32; 3]> = hold.iter().chain(&deep).copied().collect();
+    let back: Vec<[f32; 3]> = way.iter().chain(way.iter().rev()).copied().chain([[0.0, 7.0, 10.0]]).collect();
+    let (_, has) = threads(FREIGHTER, [0.0, 7.0, 10.0], &back, &all).unwrap();
+    assert!([16, 17, 18].iter().all(|k| has.contains(k)), "{has:?}");
+    threads(FREIGHTER, [-8.0, 0.8, 11.5], &hold, &all).unwrap();
+    assert!(threads(FREIGHTER, [0.0, 7.0, 10.0], &hold, &none).is_err());
+    assert!(threads(FREIGHTER, [0.0, 7.0, 10.0], &way, &[1.0, 1.0, 0.0]).is_err());
+
+    // Hands on each door from both sides, and the key turns only one of them.
+    let mut dive = Dive::default();
+    for (k, d) in DOORS.iter().enumerate() {
+        for z in [-0.9, 0.9] {
+            let foot = ship.local(d.middle()) + Vec3::new(0.0, -1.0, z);
+            assert_eq!(cleft::door_at(ship.place(foot)), Some(k), "{}", d.name);
+        }
+        assert_eq!(dive.unlocks(k, 3), d.key.is_none());
+        assert!(!dive.opened(k));
+    }
+    dive.take(KEY, 3);
+    assert!(dive.unlocks(2, 3) && dive.unlocks(2, 4000) && !dive.lies(KEY, 4000), "it is theirs for good");
+    dive.opens(2);
+    let dive: Dive = serde_json::from_str(&serde_json::to_string(&dive).unwrap()).unwrap();
+    assert!(dive.opened(2) && !dive.opened(0));
+}
+
+#[test]
+fn the_grotto_has_a_way_in_and_the_saint_at_its_end() {
+    let way = [[2.5, 0.4, 6.0], [2.5, 0.4, -5.0], [-1.0, 0.4, -5.0], [-1.6, 0.4, 3.3]];
+    let back: Vec<[f32; 3]> = way.iter().chain(way.iter().rev()).copied().chain([[2.5, 0.8, 11.0]]).collect();
+    let (_, has) = threads(cleft::GROTTO, [2.5, 0.8, 11.0], &back, &[0.0; 3]).unwrap();
+    assert!(has.contains(&19), "{has:?}");
+}
+
+#[test]
+fn the_walls_of_the_cleft_are_steep_and_nobody_is_lifted_up_them() {
+    let steep = (0..60).map(|i| CLEFT + Vec2::X * i as f32).map(|p| bottom(p + Vec2::X) - bottom(p)).fold(0.0, f32::max);
+    assert!(steep > 1.6, "{steep}");
+    let bed = bottom(CLEFT);
+    assert!(SEA - bed > 35.0 && SEA - bed < 43.0, "{bed}");
+    let foot = CLEFT + Vec2::new(8.0, 40.0);
+    let mut at = Vec3::new(foot.x, bottom(foot) + 0.5, foot.y);
+    let (mut s, mut yaw, mut news) = (Swimmer { way: Way::Under, air: 100.0, fins: 1.35, ..Default::default() }, 0.0, Vec::new());
+    let mut before = at.y;
+    for _ in 0..30 * 12 {
+        s.advance(&mut at, &mut yaw, &Wish { way: Vec2::X, sprint: true, ..Default::default() }, &calm(), &[], 1.0 / 30.0, &mut news);
+        assert!(at.y - before < 3.2 / 30.0, "lifted {} m in a frame", at.y - before);
+        assert!(at.y > bottom(flat(at)) - 1.0, "{at} is in the rock");
+        before = at.y;
+    }
+    // The sheet that is drawn meets the wide one without a step.
+    for z in [-1.0f32, 1.0] {
+        let edge = CLEFT + Vec2::new(0.0, z * 95.9);
+        assert!((bottom(edge) - bottom(edge + Vec2::Y * z)).abs() < 1e-3);
+    }
+}
+
+#[test]
+fn a_bottle_drifts_ashore_and_its_chart_shows_a_chest_that_was_not_there() {
+    for k in 0..cleft::LANDINGS {
+        let p = cleft::landing(k);
+        let deep = SEA - bottom(p);
+        assert!(still(p) == Some(SEA) && (0.05..1.2).contains(&deep), "{k} at {p}: {deep} m");
+    }
+    let mut dive = Dive::default();
+    let mut seen = std::collections::BTreeSet::new();
+    let mut crosses = Vec::new();
+    for day in 0..40 {
+        let Some(p) = dive.bottle(day) else { panic!("none on day {day}") };
+        seen.insert((p.x as i32, p.y as i32));
+        let k = deep::HOARDS.start + dive.uncorks(day);
+        assert!(dive.bottle(day).is_none() && dive.bottle(day + 1).is_none(), "one at a time");
+        assert!(deep::HOARDS.filter(|h| dive.lies(*h, day)).eq([k]));
+        let foot = FINDS[k].at() + Vec3::new(0.8, 0.0, 0.0);
+        assert_eq!(dive.near(foot, day), Some(k));
+        assert_eq!(Dive::default().near(foot, day), None);
+        dive.take(k, day);
+        crosses.push(k);
+        assert!(dive.chart.is_none() && dive.taken.is_empty());
+    }
+    assert!(seen.len() >= 5, "{seen:?}");
+    assert!(deep::HOARDS.into_iter().all(|k| crosses[..6].contains(&k)));
+}
+
+#[test]
+fn the_sounder_leads_to_a_wreck_and_names_it_under_the_keel() {
+    let mut dive = Dive::default();
+    let w = &WRECKS[cleft::FREIGHTER];
+    let e = cleft::echo(&dive, w.at + Vec2::new(0.0, 60.0), 1);
+    let (far, way) = e.far.unwrap();
+    assert!((far - 60.0).abs() < 0.5 && way.y < -0.9 && e.over.is_none(), "{e:?}");
+    let e = cleft::echo(&dive, w.at + Vec2::X * 5.0, 1);
+    assert!(e.over == Some(cleft::FREIGHTER) && e.deep > 30.0);
+    assert!(cleft::pause(Some(5.0)) < 0.6 && cleft::pause(Some(80.0)) > 1.8 && cleft::pause(None) > 3.0);
+    // Papers from one wreck put the next on the map.
+    assert!(!dive.knows(cleft::FREIGHTER));
+    dive.take(10, 1);
+    dive.take(13, 1);
+    assert!(dive.knows(cleft::FREIGHTER) && dive.knows(cleft::GROTTO) && !dive.knows(4));
 }

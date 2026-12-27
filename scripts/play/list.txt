@@ -282,3 +282,6 @@ play/locks.txt 300
 play/pool.txt 200
 play/pots.txt 400
 play/net.txt 400
+play/freighter.txt 600
+play/grotto.txt 400
+play/sounder.txt 400

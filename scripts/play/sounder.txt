@@ -1,0 +1,34 @@
+# The echo sounder: bought from the board, heard and read at the helm, and the Halcyon under the keel comes on the map.
+#   node scripts/smoke.mjs --play scripts/play/sounder.txt --out test-results/sounder
+title off
+tap backspace
+guard
+unseen
+weather clear
+hour 13
+cash 1000
+place 641.0 55.7 0
+wait 0.3
+turn 0 0
+reads 5 ECHO SOUNDER
+shot echo-01-on-the-board
+tap e
+wait 0.5
+shot echo-02-bought
+place 634 55.4 180
+wait 1
+board skerry_speedboat 30
+wait 0.5
+sail 760 40 12
+shot echo-03-open-sea
+sail 1000 -160 14
+sail 1100 -260 10
+shot echo-04-it-hears-something
+sail 1130 -318 8 5
+wait 0.6
+shot echo-05-under-the-keel
+tap m
+wait 1
+shot echo-06-on-the-map
+tap m
+state

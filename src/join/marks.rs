@@ -16,7 +16,7 @@ use oc_transit::{ferry, lines, tram};
 use std::collections::BTreeMap;
 
 /// Those that are always the same.
-const PLAIN: [(&str, &str); 45] = [
+const PLAIN: [(&str, &str); 46] = [
     ("air.bay", "Helicopter by the bay"),
     ("air.dock", "Seaplane dock"),
     ("air.field", "Airfield"),
@@ -55,8 +55,9 @@ const PLAIN: [(&str, &str); 45] = [
     ("sealife/whales", "Whales"),
     ("transit/work", "Bus driver's stand"),
     ("water.boat", "Your boat"),
+    ("water.bottle", "Something floats here"),
+    ("water.chart", "The cross on the chart"),
     ("water.gear", "Diving gear"),
-    ("water.wreck", "The wooden wreck, 30 m down"),
     ("wildlife/job", "Ranger's job"),
     ("wildlife/ranger", "Ranger"),
     ("wilds/bait", "Odile, airboat hire"),
@@ -123,6 +124,9 @@ fn place(key: &str, blip: &Blip) -> Option<String> {
     }
     if key == "encounters/now" {
         return (blip.icon == BlipIcon::Mission).then(|| "Somebody needs help".into());
+    }
+    if let Some(k) = number("water.wreck.") {
+        return oc_water::deep::WRECKS.get(k).map(|w| w.name.into());
     }
     if let Some(id) = after("economy/home/") {
         return HOMES.iter().find(|h| h.id == id).map(|h| h.name.into());

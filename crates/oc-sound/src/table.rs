@@ -185,6 +185,8 @@ pub const SOUNDS: &[Sound] = &[
     once("drip", Made(synth::drip), Effects, 0, 0.35, 0.15, 1.0, 10.0),
     once("dive", Made(synth::dive), Effects, 2, 0.7, 0.05, 2.0, 20.0),
     once("heartbeat", Made(synth::heartbeat), Effects, 3, 0.7, 0.0, 0.0, 0.0),
+    once("sonar", Made(synth::sonar), Effects, 2, 0.35, 0.0, 0.0, 0.0),
+    once("hull_groan", Made(synth::hull_groan), Effects, 2, 0.8, 0.08, 6.0, 70.0),
     once("gasp", Made(synth::gasp), Effects, 2, 0.6, 0.05, 2.0, 25.0),
     lasting("swim", Made(synth::swim), Effects, 1, 0.3, 2.0, 25.0),
     lasting("underwater", Made(synth::underwater), Effects, 3, 0.28, 0.0, 0.0),

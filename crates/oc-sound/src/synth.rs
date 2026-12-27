@@ -557,6 +557,26 @@ pub fn heartbeat() -> Vec<f32> {
     make(0.5, |t| (knock(t, 62.0) * 0.9 + knock(t - 0.18, 52.0) * 0.65) * envelope(t, 0.5, 0.004, 0.08))
 }
 
+/// A ping, and its echo from the bed.
+pub fn sonar() -> Vec<f32> {
+    make(1.1, |t| {
+        let ping = |t: f32| if t < 0.0 { 0.0 } else { sine(1180.0, t) * (-t * 9.0).exp() * (t * 300.0).min(1.0) };
+        (ping(t) * 0.6 + ping(t - 0.34) * 0.17) * envelope(t, 1.1, 0.003, 0.2)
+    })
+}
+
+/// Old plates that give a little: low, slow, and never quite one note.
+pub fn hull_groan() -> Vec<f32> {
+    let mut rust = band(161, 0.05, 0.01);
+    make(2.6, |t| {
+        let slide = 1.0 - 0.16 * t + 0.05 * sine(0.9, t);
+        let phase = TAU * 74.0 * t * slide;
+        let body = phase.sin() + 0.55 * (phase * 2.02).sin() + 0.35 * (phase * 3.05).sin();
+        let shakes = 0.6 + 0.4 * sine(11.0 - 2.0 * t, t);
+        ((body * shakes * 0.5).tanh() * 0.5 + rust() * 1.2) * envelope(t, 2.6, 0.35, 1.1)
+    })
+}
+
 /// One drop.
 pub fn drip() -> Vec<f32> {
     make(0.16, |t| bubbles(t, &[(0.0, 950.0), (0.05, 1300.0)]) * 0.5 * envelope(t, 0.16, 0.002, 0.03))

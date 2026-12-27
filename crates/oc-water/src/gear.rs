@@ -12,15 +12,18 @@ pub enum Gear {
     Lamp,
     Suit,
     Twins,
+    /// Not worn: it goes along in every boat the player steers.
+    Sounder,
 }
 impl Gear {
-    pub const ALL: [Gear; 4] = [Gear::Fins, Gear::Lamp, Gear::Suit, Gear::Twins];
+    pub const ALL: [Gear; 5] = [Gear::Fins, Gear::Lamp, Gear::Suit, Gear::Twins, Gear::Sounder];
     pub fn name(self) -> &'static str {
         match self {
             Gear::Fins => "Fins",
             Gear::Lamp => "Diving lamp",
             Gear::Suit => "Diving suit",
             Gear::Twins => "Twin tanks",
+            Gear::Sounder => "Echo sounder",
         }
     }
     pub fn price(self) -> i64 {
@@ -29,6 +32,7 @@ impl Gear {
             Gear::Lamp => 120,
             Gear::Suit => 350,
             Gear::Twins => 600,
+            Gear::Sounder => 260,
         }
     }
     /// What the player reads who has just bought it.
@@ -38,6 +42,7 @@ impl Gear {
             Gear::Lamp => "LIGHT WHERE IT IS DARK",
             Gear::Suit => "DOWN TO 45 METRES · A WRECK IS ON YOUR MAP",
             Gear::Twins => "AIR FOR FOUR MINUTES",
+            Gear::Sounder => "YOUR BOAT HEARS WHAT LIES ON THE BED",
         }
     }
     /// The foot of the board where it hangs, on the side one stands on.
@@ -77,7 +82,7 @@ impl Dive {
     }
     /// Whether there is anything to put on.
     pub fn owns(&self) -> bool {
-        self.tank || self.gear != 0
+        self.tank || self.gear & !Gear::Sounder.bit() != 0
     }
     /// What is on them now: nothing while it is packed away.
     pub fn worn(&self) -> Dive {

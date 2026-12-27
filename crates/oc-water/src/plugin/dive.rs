@@ -9,16 +9,21 @@ const FIRST: u8 = RANK + 2;
 const DRESSES: f32 = 1.8;
 
 type Diver<'w, 's> =
-    Query<'w, 's, (&'static Body, &'static Act, Has<Swimmer>), (With<Player>, With<Person>, Without<Dead>, Without<Seated>)>;
+    Query<'w, 's, (Entity, &'static Body, &'static Act, Has<Swimmer>), (With<Player>, With<Person>, Without<Dead>, Without<Seated>)>;
 
 pub(super) fn hands(
     (mut pressed, clock): (ResMut<Pressed>, Res<Clock>),
     me: Diver,
     mut dive: ResMut<Dive>,
     mut prompt: ResMut<Prompt>,
-    (mut pay, mut notice, mut sound): (MessageWriter<Pay>, MessageWriter<Notice>, MessageWriter<PlaySound>),
+    (mut pay, mut notice, mut give, mut sound): (
+        MessageWriter<Pay>,
+        MessageWriter<Notice>,
+        MessageWriter<GiveWeapon>,
+        MessageWriter<PlaySound>,
+    ),
 ) {
-    let Ok((body, act, swims)) = me.single() else { return };
+    let Ok((who, body, act, swims)) = me.single() else { return };
     if pressed.focus != Focus::Game || matches!(act, Act::HandsUp | Act::Cuffed) {
         return;
     }
@@ -31,7 +36,17 @@ pub(super) fn hands(
         if [line.as_str(), AIR_HINT].iter().any(|l| pressed.takes(Action::Interact, &prompt, l)) {
             dive.take(k, clock.day);
             // The economy says what it brought.
-            pay.write(Pay { amount: find.pays, why: find.name.into() });
+            if find.pays > 0 {
+                pay.write(Pay { amount: find.pays, why: find.name.into() });
+            } else {
+                notice.write(Notice { text: find.name.to_uppercase(), big: false, answer: true });
+            }
+            if !find.says.is_empty() {
+                notice.write(Notice { text: find.says.into(), big: false, answer: false });
+            }
+            if let Some((weapon, rounds)) = find.gives {
+                give.write(GiveWeapon { who, weapon: weapon.into(), rounds });
+            }
         }
     } else if !dive.tank && body.at.distance(TANK) < 1.6 {
         let line = "E  TAKE THE DIVING TANK";
@@ -80,7 +95,8 @@ pub(super) fn gear(
         return;
     }
     let near = |g: &Gear| body.at.distance(g.at() - Vec3::Z * 0.5) < 0.75 && !dive.has(*g);
-    if let Some(g) = Gear::ALL.into_iter().find(near) {
+    let gap = |g: &Gear| body.at.distance(g.at());
+    if let Some(g) = Gear::ALL.into_iter().filter(near).min_by(|a, b| gap(a).total_cmp(&gap(b))) {
         let line = format!("E  {} · ${}", g.name().to_uppercase(), g.price());
         prompt.offer(FIRST, line.as_str());
         if pressed.takes(Action::Interact, &prompt, &line) {

@@ -10,6 +10,9 @@ use crate::{
 use glam::{Affine3A, EulerRot, IVec2, Quat, Vec2, Vec3};
 use std::f32::consts::{FRAC_PI_2, TAU};
 
+mod cleft;
+pub use cleft::{bottle, doors, hung};
+
 const NO_UV: [Vec2; 4] = [Vec2::ZERO; 4];
 const RUST: Paint = (0x8a4b32, PLAIN);
 const DARK: Paint = (0x1f2b30, PLAIN);
@@ -28,8 +31,8 @@ fn boxes(s: &mut Shape, paint: Paint, list: &[([f32; 3], [f32; 3])]) {
 
 // ---- wrecks -------------------------------------------------------------------------------------------------------------
 
-pub fn wreck(lies: &Lies) -> Shape {
-    let mut s = Shape::default();
+/// A wreck's own frame in the world as it is drawn.
+fn standing(lies: &Lies) -> Affine3A {
     // How it leans; the solids stand upright, so this is little.
     let (pitch, roll) = match lies.what {
         Wreck::Coaster => (0.025, 0.09),
@@ -37,15 +40,24 @@ pub fn wreck(lies: &Lies) -> Shape {
         Wreck::Car => (0.10, 0.06),
         Wreck::Containers => (0.0, 0.0),
         Wreck::Galleon => (0.01, -0.03),
+        Wreck::Freighter => (0.0, 0.012),
+        Wreck::Grotto => (0.0, 0.0),
     };
+    turned(lies.place(Vec3::ZERO), lies.yaw, pitch, roll)
+}
+
+pub fn wreck(lies: &Lies) -> Shape {
+    let mut s = Shape::default();
     match lies.what {
         Wreck::Coaster => coaster(&mut s),
         Wreck::Plane => plane(&mut s),
         Wreck::Car => car(&mut s, any(lies.at.as_ivec2(), 1)),
         Wreck::Containers => containers(&mut s),
         Wreck::Galleon => galleon(&mut s),
+        Wreck::Freighter => cleft::freighter(&mut s),
+        Wreck::Grotto => cleft::grotto(&mut s),
     }
-    s.moved(0, turned(lies.place(Vec3::ZERO), lies.yaw, pitch, roll));
+    s.moved(0, standing(lies));
     s
 }
 
@@ -466,6 +478,10 @@ pub fn piece(s: &mut Shape, p: &Piece) {
             }
             lies(FRAC_PI_2 - 0.1, 0.0, 0.18)
         }
+        Kind::Fan => {
+            cleft::fan(s, Vec3::ZERO, p.cell, 1.3 * k);
+            stands
+        }
     };
     s.moved(from, place);
 }
@@ -503,6 +519,7 @@ pub fn thing(s: &mut Shape, what: Thing, at: Vec3, yaw: f32) {
                 ],
             );
         }
+        Thing::Key | Thing::Book | Thing::Bales | Thing::Statue | Thing::Chest => cleft::thing(s, what),
     }
     s.moved(from, turned(at, yaw, 0.06, 0.05));
 }
@@ -585,6 +602,14 @@ pub fn gear(what: Gear) -> Shape {
                     ([-0.14, 1.22, -0.16], [0.14, 1.25, -0.12]),
                 ],
             );
+        }
+        Gear::Sounder => {
+            // A box with a round screen, its cable and what goes under the keel.
+            boxes(&mut s, IRON, &[([-0.2, 0.95, -0.2], [0.2, 1.4, -0.02])]);
+            boxes(&mut s, (0x3fd08a, GLOW), &[([-0.13, 1.08, -0.21], [0.13, 1.33, -0.2])]);
+            boxes(&mut s, RUBBER, &[([-0.13, 1.19, -0.215], [0.02, 1.21, -0.21]), ([0.02, 1.12, -0.215], [0.13, 1.14, -0.21])]);
+            boxes(&mut s, YELLOW, &[([-0.16, 0.99, -0.22], [-0.1, 1.04, -0.2]), ([-0.03, 0.99, -0.22], [0.03, 1.04, -0.2])]);
+            boxes(&mut s, RUBBER, &[([-0.02, 0.6, -0.1], [0.02, 0.95, -0.06]), ([-0.1, 0.45, -0.17], [0.1, 0.6, -0.02])]);
         }
     }
     s

@@ -270,6 +270,14 @@ impl Swimmer {
                 }
             }
         }
+        // A cliff is not swum up along its foot: they slide along it.
+        if under && bottom(q) + lies > at.y + 2.5 * dt {
+            let up =
+                Vec2::new(bottom(q + Vec2::X * 0.5) - bottom(q - Vec2::X * 0.5), bottom(q + Vec2::Y * 0.5) - bottom(q - Vec2::Y * 0.5));
+            let up = up.normalize_or_zero();
+            q -= up * (q - p).dot(up).max(0.0);
+            self.velocity -= Vec3::new(up.x, 0.0, up.y) * flat(self.velocity).dot(up).max(0.0);
+        }
         (at.x, at.z) = (q.x, q.y);
 
         // ---- air
