@@ -288,9 +288,12 @@ pub struct GameCard {
     pub cross: bool,
     /// No game, only something to read in passing: the prompt stays, and the box is as tall as its text where there is room.
     pub beside: bool,
+    /// Drawn between title and `hint`, instead of `text`: a lock and what turns in it.
+    pub board: Vec<Bit>,
     /// A picture of the game's own, such as an arcade cabinet's. It fills the screen, with `title` over it and `text` below.
     pub picture: Option<Drawing>,
 }
+pub use crate::view::{Bit, Tone};
 /// Four bytes a dot, row by row from the top. `count` is another one for every new picture.
 #[derive(Clone, Debug)]
 pub struct Drawing {

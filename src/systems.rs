@@ -57,6 +57,7 @@ impl Plugin for SystemsPlugin {
         add!(oc_bodywork::plugin::BodyworkPlugin);
         add!(crate::inspect::InspectPlugin);
         add!(oc_workshop::plugin::WorkshopPlugin);
+        add!(oc_theft::plugin::TheftPlugin);
         add!(oc_leisure::plugin::LeisurePlugin);
         add!(oc_citylife::plugin::CitylifePlugin);
         add!(oc_horses::plugin::HorsesPlugin);

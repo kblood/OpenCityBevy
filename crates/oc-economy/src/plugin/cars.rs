@@ -63,6 +63,23 @@ pub(super) fn on_the_lift(v: &Vehicle, mine: Option<&Mine>, garaged: &Garaged, w
     };
     respray::Car { shape: v.shape, paint: v.paint, stars: wanted.stars, seen: wanted.seen, papers }
 }
+/// What Slant Motor Works has to offer for it.
+pub(super) fn lift_rows(car: &respray::Car, lift: &wants::Lift) -> Vec<crate::dialog::Row> {
+    let mut rows = respray::rows(car);
+    if lift.tracked
+        && let Some(r) = rows.iter_mut().find(|r| r.id == respray::REGISTER)
+        && r.refusal.is_none()
+    {
+        r.refusal = Some("Take the tracker out first".into());
+    }
+    rows.extend(lift.rows.iter().cloned());
+    rows
+}
+/// What the dealer says to it.
+pub(super) fn sale_row(offer: &dealer::Offer, lift: &wants::Lift) -> crate::dialog::Row {
+    let row = dealer::sale(offer);
+    if lift.tracked && row.refusal.is_none() { row.refused(Some("Its tracker tells where it is")) } else { row }
+}
 /// Whether a private person can have papers for such a one.
 fn registers(model: &str) -> bool {
     !["ambulance_van", "fire_engine", "city_bus"].contains(&model) && !dealer::BICYCLES.iter().any(|b| b.0 == model)
@@ -87,7 +104,7 @@ pub(super) fn bays(
     (mut desk, mut menu, mut pressed, mut prompt): (ResMut<Desk>, ResMut<Menu>, ResMut<Pressed>, ResMut<Prompt>),
     (mut visits, mut garaged, mut shutters): (ResMut<Bays>, ResMut<Garaged>, ResMut<Shutters>),
     (ferry, mut disk): (Res<Ferry>, ResMut<saving::Disk>),
-    (clock, wanted, staff, holdings): (Res<Clock>, Res<Wanted>, Res<keepers::Staff>, Res<Holdings>),
+    (clock, wanted, staff, holdings, lift): (Res<Clock>, Res<Wanted>, Res<keepers::Staff>, Res<Holdings>, Res<wants::Lift>),
     player: Query<Hero, With<Player>>,
     mut cars: Query<(Entity, &Body, &mut Vehicle, Option<&Mine>, Has<Sold>), (Without<Doomed>, OnRoad)>,
     mut out: Out,
@@ -105,7 +122,7 @@ pub(super) fn bays(
         let line = format!("E  {}", respray::NAME);
         prompt.offer(counter::RANK, line.as_str());
         if arrived || pressed.takes(Action::Interact, &prompt, &line) {
-            let rows = respray::rows(&on_the_lift(vehicle, mine, &garaged, &wanted));
+            let rows = lift_rows(&on_the_lift(vehicle, mine, &garaged, &wanted), &lift);
             desk.show(Counter::Respray(car), Dialog::new(respray::NAME, rows), &mut menu, &mut pressed);
             return;
         }
@@ -121,7 +138,7 @@ pub(super) fn bays(
             let line = format!("E  SELL · {}", shop.name);
             prompt.offer(counter::RANK, line.as_str());
             if arrived || pressed.takes(Action::Interact, &prompt, &line) {
-                let rows = vec![dealer::sale(&offer(vehicle, papers(mine, &garaged), holdings.0.fenced, &wanted))];
+                let rows = vec![sale_row(&offer(vehicle, papers(mine, &garaged), holdings.0.fenced, &wanted), &lift)];
                 desk.show(Counter::Sell(car), Dialog::new(shop.name, rows), &mut menu, &mut pressed);
                 return;
             }
@@ -174,11 +191,15 @@ pub(super) fn deal(
     (mut desk, mut menu, mut pressed): (ResMut<Desk>, ResMut<Menu>, ResMut<Pressed>),
     (mut wallet, mut garaged, mut holdings): (ResMut<Wallet>, ResMut<Garaged>, ResMut<Holdings>),
     (mut staff, mut lot): (ResMut<keepers::Staff>, ResMut<Lot>),
-    (mut disk, wanted, town): (ResMut<saving::Disk>, Res<Wanted>, Res<Town>),
+    (mut disk, wanted, town, lift): (ResMut<saving::Disk>, Res<Wanted>, Res<Town>, Res<wants::Lift>),
     mut cars: Query<(&Body, &mut Vehicle, Option<&Mine>)>,
     (mut fix, mut clear): (MessageWriter<wants::Fix>, MessageWriter<wants::ClearWanted>),
     (mut release, mut get_out): (MessageWriter<Release>, MessageWriter<GetOut>),
-    (mut tuning, mut registered): (MessageWriter<wants::Workshop>, MessageWriter<wants::Registered>),
+    (mut tuning, mut registered, mut lift_sold): (
+        MessageWriter<wants::Workshop>,
+        MessageWriter<wants::Registered>,
+        MessageWriter<wants::LiftSold>,
+    ),
     mut out: Out,
 ) {
     let Some((what, id)) = desk.bought.clone() else { return };
@@ -193,8 +214,15 @@ pub(super) fn deal(
         Counter::Respray(car) => {
             let Ok((body, mut v, mine)) = cars.get_mut(car) else { return };
             let facts = on_the_lift(&v, mine, &garaged, &wanted);
-            match check(respray::rows(&facts)) {
+            match check(lift_rows(&facts, &lift)) {
                 Err(why) => dialog.say(why),
+                Ok(row) if lift.rows.iter().any(|r| r.id == row.id) => {
+                    if wallet.spend(row.price) {
+                        dialog.say(format!("{} · {}", row.label, money::dollars(row.price)));
+                        out.play("till", body.at);
+                        lift_sold.write(wants::LiftSold { id: row.id, car });
+                    }
+                }
                 Ok(row) if row.id == respray::TUNING => {
                     desk.shut(&mut menu, &mut pressed);
                     tuning.write(wants::Workshop { car, place: respray::NAME });
@@ -242,7 +270,7 @@ pub(super) fn deal(
         Counter::Sell(car) => {
             let Ok((body, v, mine)) = cars.get(car) else { return };
             let owned = papers(mine, &garaged);
-            match check(vec![dealer::sale(&offer(v, owned, holdings.0.fenced, &wanted))]) {
+            match check(vec![sale_row(&offer(v, owned, holdings.0.fenced, &wanted), &lift)]) {
                 Err(why) => dialog.say(why),
                 Ok(row) => {
                     wallet.cash = money::pay(wallet.cash, row.price);

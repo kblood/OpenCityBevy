@@ -814,6 +814,7 @@ fn cars_stand_at_the_kerb_and_complain_when_broken_into() {
     let (car, _, at) = *cars.iter().find(|c| c.1).expect("some car has an alarm");
     g.drive(car, flat(at));
     assert_eq!(g.app.world().get::<Vehicle>(car).unwrap().blinker, 2);
+    g.app.world_mut().get_mut::<Body>(car).unwrap().velocity = Vec3::Z * 5.0;
     g.run(5.0);
     let v = g.app.world().get::<Vehicle>(car).unwrap();
     assert!(v.blinker == 0 && !v.horn, "it gives up when driven");

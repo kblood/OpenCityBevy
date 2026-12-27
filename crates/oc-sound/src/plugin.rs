@@ -344,7 +344,7 @@ fn listen(
     view: Res<View>,
     sources: Option<Res<Assets<AudioSource>>>,
     player: Query<(Entity, &Body, Option<&Seated>), With<Player>>,
-    cars: Query<(&Body, &Vehicle)>,
+    cars: Query<(&Body, &Vehicle, Has<Unstarted>)>,
     (inside, tank, filming): (Res<Inside>, Res<Tank>, Option<Res<Filming>>),
 ) {
     let studio = &mut *studio;
@@ -360,9 +360,10 @@ fn listen(
     let filming = filming.is_some_and(|f| f.on);
     let me = me.filter(|_| !filming);
     let ride = me.and_then(|(_, _, seated)| seated).and_then(|s| Some((s.car, cars.get(s.car).ok()?)));
-    studio.ride = ride.map(|(e, (_, v))| (e, Make::of(&v.model)));
-    studio.radio = ride.is_some_and(|(_, (_, v))| drive::has_radio(&v.model));
-    let body = ride.map(|(_, (b, _))| b).or(me.map(|(_, b, _)| b));
+    studio.ride = ride.map(|(e, (_, v, _))| (e, Make::of(&v.model)));
+    // Without a key nothing at the wheel has any current.
+    studio.radio = ride.is_some_and(|(_, (_, v, dead))| !dead && drive::has_radio(&v.model));
+    let body = ride.map(|(_, (b, ..))| b).or(me.map(|(_, b, _)| b));
     let ear = &mut studio.ear;
     // The player's place and the camera's direction: what is near the figure is near the ear, and left on the screen is left.
     (ear.at, ear.velocity) = body.map_or((view.eye, Vec3::ZERO), |b| (b.at + Vec3::Y * 1.6, b.velocity));
@@ -653,7 +654,12 @@ fn cars(
     mut crashes: MessageReader<Crash>,
     vehicles: Query<(Entity, &Body, &Vehicle, Option<&Pedals>)>,
     hums: Query<(Entity, Option<&Body>, Option<(&Transform, &GlobalTransform, Has<ChildOf>)>, &Hum, Option<&Vehicle>)>,
-    (horns, cast, filming, stalled): (Query<&OwnHorn>, Query<(), With<Cast>>, Option<Res<Filming>>, Query<(), With<Stalled>>),
+    (horns, cast, filming, stalled): (
+        Query<&OwnHorn>,
+        Query<(), With<Cast>>,
+        Option<Res<Filming>>,
+        Query<(), Or<(With<Stalled>, With<Unstarted>)>>,
+    ),
     mut known: Local<HashMap<Entity, Heard>>,
 ) {
     let studio = &mut *studio;
@@ -667,7 +673,7 @@ fn cars(
             studio.play("door", at, 1.0, drive::door(&vehicle.model));
         }
         let heard = known.entry(m.car).or_default();
-        if m.seat == 0 && drive::starts(&vehicle.model) {
+        if m.seat == 0 && drive::starts(&vehicle.model) && !stalled.contains(m.car) {
             if heard.on <= 0.0 && m.pulled_out.is_none() {
                 heard.engine.start();
                 studio.play_late("starter", at, 1.0, if make == Make::Car { 1.0 } else { 1.25 }, 0.15);

@@ -173,8 +173,9 @@ fn blocked(town: &Town, at: Vec2, yaw: f32) -> bool {
 pub(super) fn broken_into(
     mut commands: Commands,
     clock: Res<Clock>,
-    (mut got_in, mut crashes): (MessageReader<GotIn>, MessageReader<Crash>),
+    (mut got_in, mut crashes, mut rings): (MessageReader<GotIn>, MessageReader<Crash>, MessageReader<wants::Ring>),
     mut parked: Query<(&Body, &mut Parked)>,
+    bodies: Query<&Body, With<Vehicle>>,
     (mut alarm, mut effect): (MessageWriter<Alarm>, MessageWriter<Effect>),
     mut out: Out,
 ) {
@@ -182,6 +183,11 @@ pub(super) fn broken_into(
         commands.entity(car).try_insert(Blare { from: clock.seconds, until: clock.seconds + ALARM, driven: false });
         alarm.write(Alarm { at, kind: AlarmKind::Horn, by, reach: 45.0 });
     };
+    for r in rings.read() {
+        if let Ok(body) = bodies.get(r.car) {
+            wake(&mut commands, r.car, body.at, r.by);
+        }
+    }
     for e in got_in.read() {
         let Ok((body, p)) = parked.get(e.car) else { continue };
         if p.locked {
@@ -206,9 +212,9 @@ pub(super) fn broken_into(
 }
 
 /// Lamps and horn of a car with its alarm on.
-pub(super) fn blare(mut commands: Commands, clock: Res<Clock>, mut cars: Query<(Entity, &mut Vehicle, &mut Blare)>) {
-    for (entity, mut v, mut b) in &mut cars {
-        if !b.driven && v.seats[0].is_some() {
+pub(super) fn blare(mut commands: Commands, clock: Res<Clock>, mut cars: Query<(Entity, &Body, &mut Vehicle, &mut Blare)>) {
+    for (entity, body, mut v, mut b) in &mut cars {
+        if !b.driven && v.seats[0].is_some() && body.velocity.length() > 1.0 {
             (b.driven, b.until) = (true, b.until.min(clock.seconds + DRIVEN));
         }
         let t = clock.seconds - b.from;

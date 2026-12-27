@@ -1734,9 +1734,9 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
         hud.tips.done("scope");
     }
     let card = &*game.card;
-    let tip = if !card.text.is_empty() {
+    let tip = if !card.text.is_empty() || !card.board.is_empty() {
         let say = |text: &str| bindings.say_in(text, side, place);
-        TipShown { title: card.title.clone(), text: say(&card.text), hint: say(&card.hint), tall: card.beside }
+        TipShown { title: card.title.clone(), text: say(&card.text), hint: say(&card.hint), tall: card.beside, board: card.board.clone() }
     } else {
         let wheel = place == CAR && car.is_some_and(|c| c.1 == 0);
         let keys =
@@ -1746,6 +1746,7 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
             title: t.title.into(),
             text: bindings.say_in(t.text, side, place),
             tall: keys.is_some(),
+            board: Vec::new(),
             hint: if bindings.label("hide-tip", side).is_empty() { String::new() } else { bindings.say(HINT, side) },
         })
     };

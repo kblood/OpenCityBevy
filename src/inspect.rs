@@ -145,6 +145,7 @@ fn engine(model: &car::Model, f: &Figures, damage: &Damage, tune: &Tune, tank: O
 struct Scanned<'a> {
     offer: dealer::Offer<'a>,
     parked: Option<Parked>,
+    guard: Option<oc_theft::locks::Guard>,
     driven: bool,
 }
 fn security(s: &Scanned) -> String {
@@ -154,14 +155,19 @@ fn security(s: &Scanned) -> String {
         None => format!("Sells for ${}", row.price),
     };
     let papers = if s.offer.owned { "Your car, with papers" } else { "Not yours: half price" };
+    if let Some(guard) = s.guard.filter(|_| !s.offer.owned && !s.driven) {
+        return [worth, guard.tells(), papers.into(), shape(s)].join("\n");
+    }
     let (locks, alarm) = match s.parked {
         _ if s.offer.owned => ("Locks: your key", "Alarm: knows you"),
         Some(p) => (if p.locked { "Locks: shut" } else { "Locks: OPEN" }, if p.alarmed { "Alarm: FITTED" } else { "Alarm: none" }),
         None if s.driven => ("Locks: open, driver inside", "Alarm: off while driven"),
         None => ("Locks: open", "Alarm: none"),
     };
-    let shape = format!("Condition {:.0} %, new ${}", s.offer.shape.clamp(0.0, 1.0) * 100.0, dealer::list_price(s.offer.model));
-    [&worth, locks, alarm, papers, &shape].join("\n")
+    [&worth, locks, alarm, papers, &shape(s)].join("\n")
+}
+fn shape(s: &Scanned) -> String {
+    format!("Condition {:.0} %, new ${}", s.offer.shape.clamp(0.0, 1.0) * 100.0, dealer::list_price(s.offer.model))
 }
 
 // ---- the player ---------------------------------------------------------------------------------------------------------
@@ -170,7 +176,7 @@ type Hero = (Entity, &'static Body, &'static Act, Has<Seated>, Has<Dead>);
 type CarSeen = (
     (Entity, &'static Body, &'static Vehicle, &'static Motion, &'static Built),
     (Option<&'static Damage>, Option<&'static Tuned>, Option<&'static Tank>),
-    (Option<&'static Parked>, Option<&'static Mine>),
+    (Option<&'static Parked>, Option<&'static Mine>, Option<&'static oc_theft::wants::Guarded>),
 );
 
 fn bonnet(
@@ -200,7 +206,7 @@ fn bonnet(
         (far < if was == Some(*car) { LEAVES } else { REACH }).then_some(far)
     };
     let near = cars.iter().filter_map(|c| Some((nose(&c)?, c))).min_by(|a, b| a.0.total_cmp(&b.0));
-    let Some((_, ((car, body, v, _, built), (damage, tuned, tank), (parked, _)))) = near else { return };
+    let Some((_, ((car, body, v, _, built), (damage, tuned, tank), (parked, ..)))) = near else { return };
     if was != Some(car) {
         if parked.is_some_and(|p| p.locked) {
             prompt.offer(1, LOCKED);
@@ -278,7 +284,7 @@ fn scan(
     let before = looking.aims.map_or(0.0, |a| a.1);
     looking.aims = best.map(|car| (car, time));
     let hint = "{phone}: put it away";
-    let Some(Ok(((_, b, v, ..), _, (parked, mine)))) = best.map(|car| cars.get(car)) else {
+    let Some(Ok(((_, b, v, ..), _, (parked, mine, guarded)))) = best.map(|car| cars.get(car)) else {
         looking.card = Some(("Car scanner".into(), "Look at a car near by.".into(), hint));
         return;
     };
@@ -292,7 +298,7 @@ fn scan(
     let owned = oc_economy::plugin::papers(mine, &garaged);
     // What it fetches on a quiet day: stars come and go.
     let offer = oc_economy::plugin::offer(v, owned, holdings.0.fenced, &Wanted::default());
-    let seen = Scanned { offer, parked: parked.copied(), driven: v.seats[0].is_some() };
+    let seen = Scanned { offer, parked: parked.copied(), guard: guarded.map(|g| g.0), driven: v.seats[0].is_some() };
     looking.card = Some((dealer::name_of(&v.model), security(&seen), hint));
 }
 
@@ -302,7 +308,7 @@ fn show(looking: Res<Looking>, mut card: ResMut<GameCard>) {
             let ours = GameCard { title: title.clone(), text: text.clone(), hint: (*hint).into(), beside: true, ..default() };
             card.set_if_neq(ours);
         }
-        None if card.beside => *card = GameCard::default(),
+        None if card.beside && card.board.is_empty() => *card = GameCard::default(),
         None => {}
     }
 }
@@ -357,11 +363,11 @@ mod tests {
         let offer = dealer::Offer { model: "mote_hatch", shape: 1.0, owned: false, police: false, wanted: false, today: 0 };
         let price = dealer::worth(&offer);
         let parked = Some(Parked { locked: true, alarmed: true, slot: 0 });
-        let text = security(&Scanned { offer: offer.clone(), parked, driven: false });
+        let text = security(&Scanned { offer: offer.clone(), parked, guard: None, driven: false });
         assert!(text.starts_with(&format!("Sells for ${price}\nLocks: shut\nAlarm: FITTED\nNot yours")), "{text}");
-        let text = security(&Scanned { offer: dealer::Offer { police: true, ..offer.clone() }, parked: None, driven: true });
+        let text = security(&Scanned { offer: dealer::Offer { police: true, ..offer.clone() }, parked: None, guard: None, driven: true });
         assert!(text.starts_with("No sale: not touching a police car\nLocks: open, driver inside"), "{text}");
-        let text = security(&Scanned { offer: dealer::Offer { owned: true, ..offer }, parked: None, driven: false });
+        let text = security(&Scanned { offer: dealer::Offer { owned: true, ..offer }, parked: None, guard: None, driven: false });
         assert!(text.contains("your key") && text.contains("with papers"), "{text}");
     }
 }

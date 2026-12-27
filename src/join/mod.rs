@@ -60,6 +60,7 @@ pub mod tactics;
 pub mod talk;
 pub mod tally;
 pub mod taxi;
+pub mod theft;
 pub mod transit;
 pub mod tuned;
 pub mod turf;
@@ -90,6 +91,7 @@ impl Plugin for JoinPlugin {
         app.add_plugins(finds::FindsJoin);
         app.add_plugins(transit::TransitJoin);
         app.add_plugins(leisure::LeisureJoin);
+        app.add_plugins(theft::TheftJoin);
         app.add_plugins(beasts::BeastsJoin);
         app.add_plugins(gators::GatorsJoin);
         app.add_plugins(sealife::SealifeJoin);

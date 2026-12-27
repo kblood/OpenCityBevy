@@ -61,6 +61,7 @@ oc-tally = { path = "crates/oc-tally", features = ["game"] }
 oc-wardrobe = { path = "crates/oc-wardrobe", features = ["game"] }
 oc-leisure = { path = "crates/oc-leisure", features = ["game"] }
 oc-water = { path = "crates/oc-water", features = ["game"] }
+oc-theft = { path = "crates/oc-theft", features = ["game"] }
 oc-workshop = { path = "crates/oc-workshop", features = ["game"] }
 oc-finds = { path = "crates/oc-finds", features = ["game"] }
 oc-rescue = { path = "crates/oc-rescue", features = ["game"] }
@@ -141,6 +142,7 @@ oc-transit.workspace = true
 oc-wardrobe.workspace = true
 oc-leisure.workspace = true
 oc-water.workspace = true
+oc-theft.workspace = true
 oc-workshop.workspace = true
 oc-finds.workspace = true
 oc-rescue.workspace = true

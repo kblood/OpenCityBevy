@@ -12,7 +12,8 @@ use crate::{
 };
 use bevy::prelude::*;
 use oc_contract::*;
-use oc_vehicles::facts;
+use oc_theft::wants as theft;
+use oc_vehicles::{damage::Damage, facts};
 use oc_water::wants::Footing;
 
 // ---- rules --------------------------------------------------------------------------------------------------------------
@@ -378,6 +379,8 @@ pub fn way_out<'a>(land: impl Into<Land<'a>>, blocks: &[Block], car: &Car, model
 enum Stage {
     /// On the way to the door.
     Walk,
+    /// At a door that is locked, with the hands on it. The theft system opens it.
+    Lock,
     /// Pulling somebody out.
     Pull,
     Climb,
@@ -426,8 +429,13 @@ impl Entering {
             (self.left, self.t) = (way.length, 0.0);
         }
     }
+    /// Still on foot outside.
     pub fn walks(&self) -> bool {
-        self.stage == Stage::Walk
+        matches!(self.stage, Stage::Walk | Stage::Lock)
+    }
+    /// The side (1 is left) of the locked door they stand at.
+    pub fn at_lock(&self) -> Option<f32> {
+        (self.stage == Stage::Lock).then_some(self.side)
     }
     /// On foot inside.
     pub fn strides(&self) -> bool {
@@ -691,6 +699,7 @@ pub(crate) fn step_entering(
     mut entering: Query<(Entity, &mut Entering, Has<Player>, Has<Dead>)>,
     mut people: Query<Doorway>,
     dead: Query<(), With<Dead>>,
+    (guarded, mut tried): (Query<(&theft::Guarded, Option<&Damage>)>, MessageReader<theft::Done>),
     mut cars: Cars,
     mut got_in: MessageWriter<GotIn>,
     mut got_out: MessageWriter<GotOut>,
@@ -699,6 +708,7 @@ pub(crate) fn step_entering(
     mut notice: MessageWriter<Notice>,
 ) {
     let land = Land::new(&town.solids, footing.as_deref());
+    let left_it: Vec<Entity> = tried.read().filter(|d| d.what == theft::What::LeftIt).map(|d| d.car).collect();
     // Pulled out while they were still climbing in themselves: they do not take the seat back.
     let mut thrown: Vec<Entity> = Vec::new();
     for (who, mut e, player, is_dead) in &mut entering {
@@ -728,7 +738,7 @@ pub(crate) fn step_entering(
         let model = &fleet.models[built.model];
         let Ok((mut body, mut walk, mut act, _, mut knocked, _)) = people.get_mut(who) else { continue };
         e.t += clock.dt;
-        if e.lost > 2 || e.walks() && e.t > 5.0 {
+        if e.lost > 2 || e.stage == Stage::Walk && e.t > 5.0 {
             // Somebody parked there meanwhile, or stands in the way for good.
             if player {
                 notice.write(Notice { text: NO_ROOM_IN.into(), big: false, answer: true });
@@ -744,7 +754,8 @@ pub(crate) fn step_entering(
             || vehicle.shape <= 0.0
             || car.tip.on()
             || car.velocity.length() > HOLD + 1.0 && !e.strides()
-            || e.t > 5.0 && !e.strides()
+            || e.t > 5.0 && !e.strides() && e.stage != Stage::Lock
+            || left_it.contains(&e.car) && player && e.stage == Stage::Lock
         {
             stop(&mut commands, &mut people);
             continue;
@@ -780,10 +791,26 @@ pub(crate) fn step_entering(
                     stop(&mut commands, &mut people);
                 } else if e.via.is_none() && e.lost == 0 && (d < 0.3 || e.t > 1.3 && d < half.x + 0.6) {
                     let full = e.unseen || vehicle.seats[seat].is_some_and(|x| x != who);
-                    (e.stage, e.t) = (if full { Stage::Pull } else { Stage::Climb }, 0.0);
+                    // A door that was torn off keeps nobody out.
+                    let off = |d: &Damage| d.breaks.torn & if e.side > 0.0 { 1 } else { 2 } != 0;
+                    let shut = player && guarded.get(e.car).is_ok_and(|(g, d)| g.0.locked && !d.is_some_and(off));
+                    let next = match (full, shut) {
+                        (true, _) => Stage::Pull,
+                        (_, true) => Stage::Lock,
+                        _ => Stage::Climb,
+                    };
+                    (e.stage, e.t) = (next, 0.0);
                 } else {
                     let speed = if e.via.is_some() { 3.8 } else { (if d > 1.6 { 4.2 } else { 2.4_f32 }).min(d * 6.0).max(0.8) };
                     *walk = Walk { way: to.normalize_or_zero(), speed: speed + car.velocity.length(), face: None, jump: false };
+                }
+            }
+            Stage::Lock => {
+                // Somebody drives it off, or got in on the other side.
+                if car.velocity.length() > 0.6 || vehicle.seats[seat].is_some() {
+                    stop(&mut commands, &mut people);
+                } else if !guarded.get(e.car).is_ok_and(|g| g.0.0.locked) {
+                    (e.stage, e.t) = (Stage::Climb, 0.0);
                 }
             }
             Stage::Pull => {

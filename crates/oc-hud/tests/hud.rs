@@ -141,6 +141,7 @@ fn full(w: i32, h: i32, city_at: Vec2, route: &[Vec2]) -> Shown {
             text: bindings.say(TIPS[3].text, Side::Keys),
             hint: bindings.say(HINT, Side::Keys),
             tall: false,
+            board: Vec::new(),
         },
         bar: Some(BarShown { text: "A witness calls the police".into(), fill: 60, good: false }),
         prompt: "F  STEAL THE MOTE HATCH".into(),

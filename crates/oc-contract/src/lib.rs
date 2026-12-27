@@ -667,6 +667,10 @@ pub enum OffRoad {
 /// On a car whose engine does not run just now because it has no fuel. Written by the fuel system; it rolls, and is quiet.
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub struct Stalled;
+/// On a car whose engine nobody has turned a key for yet: it can be braked and steered, it rolls, and is quiet. Written by the
+/// theft system and by core.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Unstarted;
 /// On one of the last vehicles the player took: whoever clears away what is left behind leaves it there. Written beside the systems.
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub struct Spared;

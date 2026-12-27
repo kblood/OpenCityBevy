@@ -25,6 +25,8 @@ pub const FOVS: (u8, u8) = (45, 85);
 pub const VIEWS: (usize, usize) = (4, 5);
 /// How much is shown of the sequences that tell the story.
 pub const FILMS: [&str; 3] = ["Full", "Short", "Off"];
+/// The small games at a lock: as they are, with twice the room to hit, or a key held down instead.
+pub const LOCKS: [&str; 3] = ["Normal", "Easier", "Hold a key"];
 pub const WOBBLES: [&str; 3] = ["Off", "Subtle", "Strong"];
 /// How often it snows: never, now and then, or whenever it would rain.
 pub const SNOWS: [&str; 3] = ["Off", "Rare", "Winter"];
@@ -77,6 +79,8 @@ pub struct Settings {
     pub toggle_run: bool,
     pub toggle_aim: bool,
     pub toggle_crouch: bool,
+    /// How the small games at a lock are played; index into [`LOCKS`].
+    pub locks: usize,
     /// Index into [`TEXTS`].
     pub text: usize,
     pub subtitles: bool,
@@ -137,6 +141,7 @@ impl Default for Settings {
             dead: 4,
             invert: false,
             rumble: true,
+            locks: 0,
             toggle_run: false,
             toggle_aim: false,
             toggle_crouch: false,
@@ -205,6 +210,7 @@ impl Settings {
         self.text = self.text.min(TEXTS.len() - 1);
         self.back = self.back.min(BACKS.len() - 1);
         self.films = self.films.min(FILMS.len() - 1);
+        self.locks = self.locks.min(LOCKS.len() - 1);
         self.snow = self.snow.min(SNOWS.len() - 1);
         self.colours = self.colours.min(COLOURS.len() - 1);
         self.hidden = view::ICONS.iter().filter(|(i, name)| !i.stays() && self.hides(name)).map(|i| i.1.to_owned()).collect();

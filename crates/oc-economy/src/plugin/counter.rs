@@ -163,6 +163,7 @@ pub(super) struct Shelf<'w> {
     parts: Res<'w, wants::GunParts>,
     masked: Res<'w, wants::Masked>,
     boot: Res<'w, wants::Boot>,
+    lift: Res<'w, wants::Lift>,
     pub(super) pockets: ResMut<'w, Pockets>,
 }
 impl Shelf<'_> {
@@ -283,13 +284,13 @@ pub(super) fn show(
             shelf.rows(i, health, &parked, to_car)
         }
         Counter::Respray(car) => match cars.get(car) {
-            Ok((_, v, mine)) => respray::rows(&cars::on_the_lift(v, mine, &shelf.garaged, &shelf.wanted)),
+            Ok((_, v, mine)) => cars::lift_rows(&cars::on_the_lift(v, mine, &shelf.garaged, &shelf.wanted), &shelf.lift),
             Err(_) => return,
         },
         Counter::Sell(car) => match cars.get(car) {
             Ok((_, v, mine)) => {
                 let owned = cars::papers(mine, &shelf.garaged);
-                vec![dealer::sale(&cars::offer(v, owned, shelf.holdings.0.fenced, &shelf.wanted))]
+                vec![cars::sale_row(&cars::offer(v, owned, shelf.holdings.0.fenced, &shelf.wanted), &shelf.lift)]
             }
             Err(_) => return,
         },

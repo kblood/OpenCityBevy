@@ -140,8 +140,8 @@ pub(crate) fn card(playing: Res<Playing>, mut card: ResMut<GameCard>, mut bars: 
         text: playing.text.clone(),
         hint: playing.hint.clone(),
         cross: playing.cross,
-        beside: false,
         picture: picture.map(|p| Drawing { width: p.width, height: p.height, count: p.count, dots: p.dots.clone() }),
+        ..default()
     });
 }
 

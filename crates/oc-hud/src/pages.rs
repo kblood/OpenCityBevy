@@ -5,7 +5,7 @@ use crate::{
     bindings::{Bindings, Capture, Caught, Chord, DOINGS, Doing, NONE, SIDES, Side, works_in},
     canvas::{AMBER, Area, Canvas, DARK, DIM, FAINT, Ink, LINE, PANEL, RED, WHITE, cut, width, wrap},
     city_map::{CityMap, Flat, NORTH},
-    settings::{BACKS, COLOURS, FILMS, FOVS, LIMITS, PICTURES, QUALITIES, SNOWS, STREETS, Settings, TEXT_SIZES, TEXTS, WOBBLES},
+    settings::{BACKS, COLOURS, FILMS, FOVS, LIMITS, LOCKS, PICTURES, QUALITIES, SNOWS, STREETS, Settings, TEXT_SIZES, TEXTS, WOBBLES},
     view::{EDGED, Icon, Mark, Search, draw_arrow, draw_icon, draw_route, draw_search, draw_wide, sixteenth, thin},
 };
 use glam::Vec2;
@@ -154,6 +154,7 @@ enum Set {
     ToggleRun,
     ToggleAim,
     ToggleCrouch,
+    Locks,
     Text,
     Subtitles,
     Names,
@@ -171,7 +172,7 @@ enum Set {
     Snow,
     Replays,
 }
-const SETS: [Set; 37] = [
+const SETS: [Set; 38] = [
     Set::Picture,
     Set::Quality,
     Set::Streets,
@@ -193,6 +194,7 @@ const SETS: [Set; 37] = [
     Set::ToggleRun,
     Set::ToggleAim,
     Set::ToggleCrouch,
+    Set::Locks,
     Set::Text,
     Set::Subtitles,
     Set::Names,
@@ -214,7 +216,7 @@ fn section(set: Set) -> Section {
     use Set::*;
     match set {
         Volume | Effects | Radio | Voices => Section::Sound,
-        Mouse | Stick | Dead | Invert | Rumble | ToggleRun | ToggleAim | ToggleCrouch => Section::Hands,
+        Mouse | Stick | Dead | Invert | Rumble | ToggleRun | ToggleAim | ToggleCrouch | Locks => Section::Hands,
         Text | Subtitles | Names | Back | Films | Contrast | Colours | Calm | Flashes | RoundMap | TurnMap | Stops | Tips | Fuel | Snow
         | Replays => Section::Comfort,
         _ => Section::Picture,
@@ -789,6 +791,7 @@ fn set_note(set: Set) -> &'static str {
         Set::Limit => "Fewer frames a second keep the PC cool. Off follows the screen.",
         Set::Dead => "How far a stick leans before it counts. More helps against a stick that drifts.",
         Set::ToggleRun | Set::ToggleAim | Set::ToggleCrouch => "Hold the key, or press once to start and once to end.",
+        Set::Locks => "The small games at a car's lock: with more room to hit, or a key to hold instead.",
         Set::Text => "How large all letters are.",
         Set::Names => "Who speaks, before what is said.",
         Set::Back => "What lies behind the words.",
@@ -837,6 +840,7 @@ fn set_row(set: Set, s: &Settings) -> Row {
         Set::Subtitles => ("Subtitles", on(s.subtitles), None),
         Set::Names => ("  Names", on(s.names), None),
         Set::Back => ("  Background", BACKS[s.back].into(), None),
+        Set::Locks => ("Locks", LOCKS[s.locks].into(), None),
         Set::Films => ("Sequences", FILMS[s.films].into(), None),
         Set::Contrast => ("High contrast", on(s.contrast), None),
         Set::Colours => ("Colour help", COLOURS[s.colours].into(), None),
@@ -903,6 +907,7 @@ fn change(set: Set, s: &mut Settings, step: i32) -> bool {
         Set::Subtitles => flip(&mut s.subtitles, step),
         Set::Names => flip(&mut s.names, step),
         Set::Back => pick(&mut s.back, step, BACKS.len()),
+        Set::Locks => pick(&mut s.locks, step, LOCKS.len()),
         Set::Films => pick(&mut s.films, step, FILMS.len()),
         Set::Contrast => flip(&mut s.contrast, step),
         Set::Colours => pick(&mut s.colours, step, COLOURS.len()),

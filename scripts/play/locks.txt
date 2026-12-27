@@ -1,0 +1,115 @@
+# Locked cars on the runway, each opened another way: the window by hand, then the slim bar, the picks and the reader; and one in the street.
+#   node scripts/smoke.mjs --play scripts/play/locks.txt --out test-results/locks
+# Look at: the list beside the door, the hands at the lock and the arm for the blow, the board, the window that is gone and the
+# hands under the wheel.
+title off
+tap backspace 3
+guard
+weather clear
+hour 13
+place -898 -115 -90
+wait 2
+# ---- by hand, with real keys: the window, and then no key at the wheel
+set car -900 -115 0 mote_hatch
+wait 1
+theft lock mote_hatch 1 alarm
+beside left mote_hatch
+wait 0.4
+turn -40 0.12
+shot 01-locked
+tap f
+until menu 6
+shot 02-the-list
+tap enter
+wait 0.6
+shot 03-the-hands
+hold space 0.7
+shot 04-struck
+until car 20
+wait 1
+shot 05-no-key
+# Nothing moves without the engine.
+tap e
+wait 0.3
+hold w 1
+reads 3 start without
+state
+tap f
+until foot 8
+wait 1
+sweep
+# ---- the bar
+theft bar
+set car -900 -115 0 mote_hatch
+wait 1
+theft lock mote_hatch 1 alarm
+beside left mote_hatch
+wait 0.4
+turn -40 0.12
+tap f
+wait 0.7
+shot 06-bar
+until car 20
+wait 1.2
+shot 07-signs
+wait 5
+state
+tap f
+until foot 8
+sweep
+# ---- the picks
+theft pick
+set car -900 -115 0 linden_saloon
+wait 1
+theft lock linden_saloon 1 alarm
+beside left linden_saloon
+wait 0.4
+turn -40 0.12
+tap f
+wait 0.9
+shot 08-pick
+until car 25
+wait 6
+tap f
+until foot 8
+sweep
+# ---- the reader
+theft reader
+set car -900 -115 0 skarv_gt
+wait 1
+theft lock skarv_gt 1 alarm
+beside left skarv_gt
+wait 0.4
+turn -40 0.12
+tap f
+wait 0.9
+shot 09-reader
+until car 25
+wait 1
+shot 10-signs
+wait 5
+shot 11-tracker
+wait 28
+stars 0
+tap f
+until foot 8
+beside left skarv_gt
+wait 0.4
+tap e
+wait 2
+shot 12-out-with-it
+wait 5
+state
+sweep
+# ---- in the street, where people look
+stars 0
+place 250 260 90
+wait 6
+beside left mote_hatch
+theft pick
+tap f
+wait 0.7
+shot 13-in-the-street
+until car 25
+wait 5
+state

@@ -350,7 +350,9 @@ impl Plugin for HeadlessPlugin {
             eprintln!("headless: hung, giving up after {hard:?}");
             std::process::exit(3);
         });
-        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(1.0 / self.fps.clamp(10.0, 240.0))))
+        // The bot has no hands for locks.
+        app.insert_resource(oc_theft::wants::NoGuards(true))
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(1.0 / self.fps.clamp(10.0, 240.0))))
             .insert_resource(Tally {
                 seconds: self.seconds as f64,
                 limit: self.limit,
