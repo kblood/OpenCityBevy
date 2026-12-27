@@ -30,8 +30,8 @@ pub enum Prop {
     Hole,
     /// The four sails of the mill, turning about z; one is 1.95 m long and hangs down.
     Sails,
-    /// A cabinet's shining screen, 0.62 by 0.42 m; it looks along +z.
-    Screen,
+    /// The shining screen of a cabinet by its number, 0.62 by 0.42 m; it looks along +z.
+    Screen(u8),
     /// A red and white float. The further out it lies, the larger it is made.
     Float,
     /// Boxes one metre long along +z from the origin, stretched by the scale: a fishing rod, a piece of its line, which is a metre thick

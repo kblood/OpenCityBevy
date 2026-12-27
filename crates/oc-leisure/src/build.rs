@@ -178,7 +178,7 @@ fn arcade(y: f32) -> Vec<Block> {
     k.sign("ARCADE", c + Vec2::new(0.0, 2.7), 3.26, 0.17, Side::South, 0x3a2a5a, AMBER);
     k.paint(c + Vec2::new(0.0, 1.2), 3.0, (3.0, 0.08, 0.2), 0xfff0c0);
     for (i, at) in CABINETS.into_iter().enumerate() {
-        let side = [0xb8402f, 0x2f6fa8, 0x3f8f4a][i];
+        let side = [0xb8402f, 0x2f6fa8, 0x8a4a9a, 0x3f8f4a][i];
         k.put(at, 0.0, (0.8, 1.0, 0.75), side);
         k.put(at + Vec2::new(0.0, -0.15), 1.0, (0.8, 0.9, 0.45), side);
         k.put(at, 1.72, (0.8, 0.22, 0.72), DARK);

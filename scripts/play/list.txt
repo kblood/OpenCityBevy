@@ -285,3 +285,4 @@ play/net.txt 400
 play/freighter.txt 600
 play/grotto.txt 400
 play/sounder.txt 400
+play/arcade.txt 200

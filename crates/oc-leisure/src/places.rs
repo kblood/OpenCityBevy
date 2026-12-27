@@ -9,7 +9,8 @@ use std::f32::consts::FRAC_PI_2;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fun {
     Hoops,
-    Arcade,
+    /// One of the [`CABINETS`].
+    Arcade(usize),
     Range,
     Golf,
     /// A place among [`PIERS`].
@@ -44,9 +45,9 @@ pub const PIERS: [Pier; 5] = [
     pier("the lake jetty", (-190.0, 0.14, 581.7), 0.0, Waters::Lake, (-191.0, 582.5), Side::North),
 ];
 
-/// The arcade's middle, and its three cabinets. Whoever plays looks north.
+/// The arcade's middle, and its four cabinets. Whoever plays looks north.
 pub const ARCADE: Vec2 = Vec2::new(84.0, 60.0);
-pub const CABINETS: [Vec2; 3] = [Vec2::new(81.8, 58.4), Vec2::new(84.0, 58.4), Vec2::new(86.2, 58.4)];
+pub const CABINETS: [Vec2; 4] = [Vec2::new(81.0, 58.4), Vec2::new(83.0, 58.4), Vec2::new(85.0, 58.4), Vec2::new(87.0, 58.4)];
 /// Metres from a cabinet's middle to whoever plays it.
 pub const PLAYS: f32 = 0.76;
 /// Where to talk to the keepers, who stand behind counters.
@@ -108,8 +109,8 @@ pub fn near(at: Vec3) -> Option<(Fun, f32)> {
         }
     };
     offer(Fun::Hoops, hoops::SPOTS[0], 3.2);
-    for c in CABINETS {
-        offer(Fun::Arcade, c + Vec2::Y * PLAYS, 1.0);
+    for (i, c) in CABINETS.into_iter().enumerate() {
+        offer(Fun::Arcade(i), c + Vec2::Y * PLAYS, 1.0);
     }
     offer(Fun::Range, RANGE_DESK, 2.2);
     offer(Fun::Golf, GOLF_DESK, 2.0);
@@ -179,7 +180,7 @@ mod tests {
         for (p, fun) in [(GOLF_DESK, Fun::Golf), (RANGE_DESK, Fun::Range), (STALL, Fun::Stall), (hoops::SPOTS[0], Fun::Hoops)] {
             assert_eq!(near(feet(p)).map(|n| n.0), Some(fun));
         }
-        assert_eq!(near(feet(CABINETS[2] + Vec2::Y * PLAYS)).map(|n| n.0), Some(Fun::Arcade));
+        assert_eq!(near(feet(CABINETS[2] + Vec2::Y * PLAYS)).map(|n| n.0), Some(Fun::Arcade(2)));
         for (i, p) in PIERS.iter().enumerate() {
             assert_eq!(near(p.at).map(|n| n.0), Some(Fun::Pier(i)));
         }

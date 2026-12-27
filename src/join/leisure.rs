@@ -330,13 +330,42 @@ fn shape(prop: Prop) -> (Mesh, Aabb) {
             }
             out.block(Vec3::Z * 0.04, Vec3::new(0.24, 0.24, 0.14), plain(0x4a3a2c));
         }
-        Prop::Screen => {
+        Prop::Screen(n) => {
             let glow = |hex: u32| plain(hex).code(LAMP);
-            out.block(Vec3::ZERO, Vec3::new(0.62, 0.42, 0.02), glow(0x1c2e52));
-            // The lighthouse, its beam and a ship.
-            out.block(Vec3::new(0.0, -0.03, 0.012), Vec3::new(0.04, 0.12, 0.01), glow(0xe8e4d6));
-            out.block(Vec3::new(0.14, 0.05, 0.012), Vec3::new(0.24, 0.05, 0.01), glow(0xffec8c));
-            out.block(Vec3::new(0.24, 0.0, 0.012), Vec3::new(0.05, 0.03, 0.01), glow(0xc8543c));
+            let mut part = |x: f32, y: f32, w: f32, h: f32, hex: u32| {
+                out.block(Vec3::new(x, y, 0.012), Vec3::new(w, h, 0.01), glow(hex));
+            };
+            match n {
+                // The lighthouse, its beam and a ship.
+                0 => {
+                    part(0.0, -0.03, 0.04, 0.12, 0xe8e4d6);
+                    part(0.14, 0.05, 0.24, 0.05, 0xffec8c);
+                    part(0.24, 0.0, 0.05, 0.03, 0xc8543c);
+                }
+                // The boat before a gate, between the quays.
+                1 => {
+                    part(-0.28, 0.0, 0.05, 0.4, 0x605c60);
+                    part(0.28, 0.0, 0.05, 0.4, 0x605c60);
+                    part(0.0, -0.1, 0.05, 0.1, 0xf4c43c);
+                    part(-0.1, 0.06, 0.04, 0.05, 0xe23a2c);
+                    part(0.12, 0.06, 0.04, 0.05, 0x3cc85a);
+                }
+                // Two roofs, a lamp and somebody over the gap.
+                2 => {
+                    part(-0.18, -0.12, 0.24, 0.16, 0xaa5846);
+                    part(0.2, -0.15, 0.2, 0.1, 0x606c8c);
+                    part(0.02, 0.04, 0.035, 0.08, 0xce3c3c);
+                    part(0.13, 0.1, 0.03, 0.04, 0xffec8c);
+                }
+                _ => {
+                    part(0.0, -0.17, 0.6, 0.07, 0x1c4028);
+                    for (x, y) in [(-0.2, 0.08), (-0.06, -0.04), (0.1, 0.12), (0.2, -0.02)] {
+                        part(x, y, 0.03, 0.03, 0xfff482);
+                    }
+                }
+            }
+            let back = [0x1c2e52, 0x1a4e76, 0x6e4660, 0x0c1430][n as usize % 4];
+            out.block(Vec3::ZERO, Vec3::new(0.62, 0.42, 0.02), glow(back));
         }
         Prop::Float => {
             out.cone(Vec3::Y * -0.05, 0.02, 0.05, 0.05, 6, 0.0, plain(0xf0ede4), false);

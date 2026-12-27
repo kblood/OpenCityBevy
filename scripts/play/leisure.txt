@@ -33,7 +33,7 @@ state
 place 84 63.5 180
 wait 2
 shot leisure-04-the-arcade
-walk 84 59.4 20
+walk 81 59.4 20
 reads 5 KEEPER'S LIGHT
 tap e
 wait 3
