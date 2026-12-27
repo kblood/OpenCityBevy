@@ -246,6 +246,21 @@ fn another_systems_menu_gets_menu_keys_and_is_drawn() {
 }
 
 #[test]
+fn the_key_of_the_phone_puts_it_away_and_does_nothing_in_a_shop() {
+    let mut app = app();
+    let row = MenuRow { text: "Contacts".into(), right: "".into(), greyed: false };
+    for (owner, does) in [("phone", Some(Action::Phone)), ("people", Some(Action::Back)), ("shop", None)] {
+        app.insert_resource(Menu { owner: owner.into(), title: "".into(), rows: vec![row.clone()], chosen: 0, note: "".into() });
+        app.world_mut().resource_mut::<Pressed>().focus = Focus::Menu;
+        app.update();
+        press(&mut app, KeyCode::KeyT);
+        assert_eq!(app.world().resource::<Pressed>().just.first().copied(), does, "{owner}");
+        change(&mut app, |k| k.release(KeyCode::KeyT));
+        app.update();
+    }
+}
+
+#[test]
 fn a_menu_that_wants_an_answer_offers_no_way_back() {
     let hint = |owner: &str, side| {
         let menu = Menu { owner: owner.into(), ..Default::default() };

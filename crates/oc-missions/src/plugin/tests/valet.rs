@@ -132,8 +132,8 @@ fn a_mission_may_forbid_it() {
         let job = JOB.replace(r#""start": [-60, 7]"#, &format!(r#""start": [-60, 7], "no_cars": {forbids}"#));
         let mut game = Game::with_car(&job, FAR);
         game.start();
-        // The first row leaves the mission.
-        game.press(&[Action::Phone, Action::Down, Action::Accept, Action::Down, Action::Accept, Action::Accept]);
+        // The first icon leaves the mission.
+        game.press(&[Action::Phone, Action::Right, Action::Accept, Action::Down, Action::Accept, Action::Accept]);
         assert_eq!(game.res::<Menu>().note, note);
         game.wait(0.1);
         assert_eq!(game.told("Ivo Dunnet is on the way"), !forbids);

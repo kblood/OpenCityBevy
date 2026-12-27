@@ -13,7 +13,7 @@ quality 2
 lines off
 place 633.6 56 0
 wait 2
-reads 4 BOARD THE TIDE TABLE
+reads 4 BOARD TIDE TABLE
 face 634.55 -1.71 57.1
 shot astra-boats-01-tide-table
 tap e
@@ -33,7 +33,7 @@ reads 3 SIDE TABLE
 shot astra-boats-02-letter
 choose Name the boat
 until nomenu 3
-reads 4 BOARD THE SIDE TABLE
+reads 4 BOARD SIDE TABLE
 wait 1
 shot astra-boats-03-side-table
 tap f

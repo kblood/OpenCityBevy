@@ -121,7 +121,7 @@ fn the_player_boards_sails_out_jumps_in_and_climbs_aboard_again() {
     let (mut app, me) = app();
     assert_eq!(boats(&mut app).len(), BERTHS.len() + ROUTES.len());
     assert_eq!(app.world().resource::<Yard>().0.len(), BOATS.len());
-    assert_eq!(app.world().resource::<Prompt>().text, "F  BOARD THE TIDE TABLE · E  NAME");
+    assert_eq!(app.world().resource::<Prompt>().text, "F  BOARD TIDE TABLE · E  NAME");
     press(&mut app, Action::EnterCar);
     aboard(&mut app, me);
     let car = app.world().get::<Seated>(me).expect("aboard").car;
@@ -539,7 +539,7 @@ fn short_of_air_one_reads_that_first_and_still_takes_the_find() {
 
 #[test]
 fn a_boat_is_not_boarded_where_the_key_stood_for_a_car() {
-    for (line, boards) in [("F  STEAL THE HALDEN SUV", false), ("F  BOARD THE TIDE TABLE · E  NAME", true), ("E  STOP CALL", true)] {
+    for (line, boards) in [("F  STEAL THE HALDEN SUV", false), ("F  BOARD TIDE TABLE · E  NAME", true), ("E  STOP CALL", true)] {
         let (mut app, me) = app();
         let read = move |mut p: ResMut<Prompt>| p.was = Some([line.into(), String::new()]);
         app.add_systems(Update, read.after(Phase::Input).before(Phase::Think));
@@ -654,13 +654,14 @@ fn a_new_name_is_on_the_prompt_and_in_the_save() {
         press(&mut app, action);
     }
     assert_eq!(app.world().resource::<Pressed>().focus, Focus::Game);
-    assert!(app.world().resource::<Prompt>().text.contains("BOARD THE SIDE TABLE"));
+    assert!(app.world().resource::<Prompt>().text.contains("BOARD SIDE TABLE"));
     app.world_mut().write_message(Saving);
     run(&mut app, 1);
     assert_eq!(app.world().resource::<SaveParts>().0[KEY][0]["name"], "SIDE TABLE");
     app.world_mut().write_message(Restored);
     run(&mut app, 3);
     press(&mut app, Action::EnterCar);
+    aboard(&mut app, me);
     let boat = app.world().get::<Seated>(me).unwrap().car;
     assert_eq!(app.world().get::<Craft>(boat).unwrap().name, "SIDE TABLE");
 }

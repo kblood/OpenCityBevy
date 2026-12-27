@@ -71,7 +71,7 @@ impl Game {
     }
     /// Play again, the first act, the first mission in it, and yes.
     fn plays_again(&mut self) {
-        self.press(&[Action::Phone, Action::Down, Action::Down, Action::Down, Action::Down]);
+        self.press(&[Action::Phone, Action::Right, Action::Down]);
         self.press(&[Action::Accept, Action::Accept, Action::Accept]);
         assert!(self.res::<Menu>().note.starts_with("Play The Job again?"), "{:?}", *self.res::<Menu>());
         self.press(&[Action::Accept]);
@@ -121,7 +121,7 @@ fn however_it_is_left_the_player_is_back_where_they_were() {
         ("lost and let go", |g| {
             g.send(Setback { arrested: true });
             g.wait(0.3);
-            g.press(&[Action::Phone, Action::Down, Action::Accept]);
+            g.press(&[Action::Phone, Action::Right, Action::Accept]);
         }),
         ("lost and not tried again", |g| {
             g.send(Setback { arrested: false });
@@ -177,7 +177,7 @@ fn nothing_begins_unless_the_game_lies_aside() {
     let at = Vec3::new(HOME.x, 0.0, HOME.y);
     let car = game.app.world_mut().spawn((Body { at, ..default() }, Vehicle { shape: 1.0, ..default() }, Pedals::default())).id();
     game.app.world_mut().entity_mut(game.hero).insert(Seated { car, seat: 0 });
-    game.press(&[Action::Phone, Action::Down, Action::Down, Action::Down, Action::Down]);
+    game.press(&[Action::Phone, Action::Right, Action::Down]);
     game.press(&[Action::Accept, Action::Accept, Action::Accept]);
     assert_eq!(game.res::<Menu>().note, "Get out first.");
     assert!(game.res::<Economy>().asked.is_empty());

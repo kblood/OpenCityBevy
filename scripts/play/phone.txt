@@ -30,23 +30,18 @@ wait 1
 shot 04-people
 tap backspace
 wait 0.6
-choose bird book
-wait 1
-shot 05-birds
-tap backspace
-wait 0.6
 choose pictures
 wait 1
-shot 06-pictures
+shot 05-pictures
 tap backspace
 wait 0.6
 choose call a taxi
 wait 0.6
-shot 07-taxi
+shot 06-taxi
 tap backspace
 wait 0.4
 tap t
 until nomenu 3
 wait 0.5
-shot 08-put-away
+shot 07-put-away
 state

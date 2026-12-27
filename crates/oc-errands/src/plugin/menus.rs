@@ -41,7 +41,7 @@ pub(super) struct Desk<'w> {
 }
 impl Desk<'_> {
     fn close(&mut self) {
-        if self.menu.owner == OWNER {
+        if [OWNER, PAGES].contains(&self.menu.owner.as_str()) {
             *self.menu = Menu::default();
             self.pressed.focus = Focus::Game;
         }
@@ -52,8 +52,8 @@ impl Desk<'_> {
         self.pressed.focus = Focus::Menu;
         self.pressed.just.clear();
     }
-    fn draw(&mut self, title: &str, rows: Vec<MenuRow>, chosen: usize, note: &str) {
-        *self.menu = Menu { owner: OWNER.into(), title: title.into(), rows, chosen, note: note.into() };
+    fn draw(&mut self, owner: &str, title: &str, rows: Vec<MenuRow>, chosen: usize, note: &str) {
+        *self.menu = Menu { owner: owner.into(), title: title.into(), rows, chosen, note: note.into() };
     }
     fn arrows(&self) -> Option<bool> {
         self.pressed.now(Action::Down).then_some(true).or(self.pressed.now(Action::Up).then_some(false))
@@ -66,7 +66,7 @@ fn draw(talk: &Talk, facts: &Facts, desk: &mut Desk) {
         MenuRow { text: text.into(), right: right.into(), greyed }
     };
     let rows = talk.rows(facts).iter().map(row).collect();
-    desk.draw(talk.who.name, rows, talk.chosen, &talk.note);
+    desk.draw(OWNER, talk.who.name, rows, talk.chosen, &talk.note);
 }
 
 pub(super) fn talking(
@@ -222,7 +222,7 @@ pub(super) fn phone(
     }
     let Some(mut page) = g.page.take() else { return };
     let Ok((me, body, _, dead, mut health)) = player.single_mut() else { return };
-    if dead || !begins && desk.menu.owner != OWNER {
+    if dead || !begins && desk.menu.owner != PAGES {
         return desk.close();
     }
     let rows = page.rows(&g.facts(&story, &clock), clock.hour);
@@ -289,6 +289,6 @@ pub(super) fn phone(
     let note = note.or_else(|| (desk.pressed.just.is_empty() && !begins && !pointed).then(|| desk.menu.note.clone()));
     let note = note.unwrap_or_else(|| rows[page.chosen].note.clone());
     let lines = rows.iter().map(|r| MenuRow { text: r.text.clone(), right: r.right.clone(), greyed: r.greyed }).collect();
-    desk.draw(page.title(), lines, page.chosen, &note);
+    desk.draw(PAGES, page.title(), lines, page.chosen, &note);
     g.page = Some(page);
 }
