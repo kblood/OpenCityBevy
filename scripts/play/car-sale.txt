@@ -1,0 +1,36 @@
+# A car is sold to the dealer: the player gets out by the door, the car stays in the bay while they look, and is gone once they have
+# walked off and turned their back. Nobody buys it twice.
+#   node scripts/smoke.mjs --play scripts/play/car-sale.txt --limit 180 --out test-results/car-sale
+wait 2
+tap backspace 3
+title off
+guard
+unseen
+hour 13
+weather clear
+place 228 250 0
+set car 232 250 0 mote_hatch
+wait 1
+beside left mote_hatch
+tap f
+until car 10
+wait 1
+park 228 271.5 0
+until menu 6
+shot 1-the-offer
+stars 0
+wait 0.3
+tap enter
+wait 0.4
+tap enter
+reads 4 sold
+until foot 10
+shot 2-out-by-the-door
+wait 1
+state
+shot 3-it-stays
+# With the back to it: when they turn round again somebody has driven it off.
+walk 226 250 20
+face 228 1 271.5 1
+shot 4-driven-off
+state

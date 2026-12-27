@@ -3,6 +3,7 @@
 
 use crate::tram::Slab;
 use glam::{Vec2, Vec3};
+use oc_city::outland::{STAGE_HALF, STAGE_TOP, STAGES};
 
 pub const MODEL: &str = "heron_cruiser";
 pub const PAINT: u32 = 0x1f_6f9a;
@@ -15,7 +16,7 @@ const SPEED: f32 = 8.5;
 const SLOW: f32 = 17.0;
 const LAST: f32 = 6.0;
 /// The deck of a landing, a little over half a metre above still water.
-pub const DECK: f32 = -1.45;
+pub const DECK: f32 = STAGE_TOP;
 
 pub struct Landing {
     pub name: &'static str,
@@ -26,9 +27,9 @@ pub struct Landing {
 }
 /// From north to south.
 pub static LANDINGS: [Landing; 3] = [
-    Landing { name: "Market Pier", stage: Vec2::new(653.2, 55.0), berth: Vec2::new(657.2, 55.0) },
-    Landing { name: "Harbor Pier", stage: Vec2::new(653.2, 415.0), berth: Vec2::new(657.2, 415.0) },
-    Landing { name: "South Point", stage: Vec2::new(660.4, 634.0), berth: Vec2::new(664.0, 634.0) },
+    Landing { name: "Market Pier", stage: STAGES[0], berth: Vec2::new(657.2, 55.0) },
+    Landing { name: "Harbor Pier", stage: STAGES[1], berth: Vec2::new(657.2, 415.0) },
+    Landing { name: "South Point", stage: STAGES[2], berth: Vec2::new(664.0, 634.0) },
 ];
 /// The order of a round.
 const ROUND: [usize; 4] = [0, 1, 2, 1];
@@ -151,7 +152,7 @@ pub fn blocks() -> Vec<(String, Vec<Slab>)> {
             let mut put = |x: f32, y: f32, z: f32, size: [f32; 3], colour: u32, solid: bool, lit: bool| {
                 out.push(Slab { at: Vec3::new(l.stage.x + x, y, l.stage.y + z), size: size.into(), colour, solid, lit })
             };
-            put(0.0, DECK - 0.3, 0.0, [2.6, 0.6, 7.0], wood, true, false);
+            put(0.0, DECK - 0.3, 0.0, [2.0 * STAGE_HALF.x, 0.6, 2.0 * STAGE_HALF.y], wood, true, false);
             put(1.22, DECK + 0.02, 0.0, [0.12, 0.05, 7.0], 0xe8_c14a, false, false);
             for z in [-3.2, 3.2] {
                 put(1.1, DECK - 1.4, z, [0.24, 4.4, 0.24], 0x4a_4238, true, false);

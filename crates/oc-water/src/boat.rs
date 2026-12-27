@@ -713,7 +713,7 @@ impl Boat {
         let hull = self.hull(m);
         // Along both sides, then over the stern and the bow, the nearest to the seat first.
         let mut spots: Vec<Vec2> = Vec::new();
-        for reach in [0.45, 0.9] {
+        for reach in [0.45, 0.9, 1.4] {
             for side in [1.0, -1.0] {
                 for along in [0.0, 0.8, -0.8, 1.8, -1.8] {
                     let z = (from.z + along).clamp(-hull.half.y, hull.half.y);

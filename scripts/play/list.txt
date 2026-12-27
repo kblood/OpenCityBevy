@@ -69,6 +69,9 @@ play/city-taxi.txt 240
 play/workshop.txt 420
 play/new-cars.txt 420
 play/transit-bus.txt 270
+play/bus-aisle.txt 200
+play/ferry-ashore.txt 180
+play/car-sale.txt 180
 play/bus-driver-seen.txt 300
 play/transit-rides.txt 270
 play/leisure.txt 200

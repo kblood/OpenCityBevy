@@ -7,7 +7,7 @@ use crate::{
     places::Visit,
     shops::{self, Kind},
 };
-use std::{collections::HashSet, f32::consts::FRAC_PI_2};
+use std::collections::HashSet;
 
 /// His own cars get a body this near, and lose it beyond the second.
 const APPEARS: f32 = 140.0;
@@ -15,6 +15,8 @@ const VANISHES: f32 = 190.0;
 const LOT_NEAR: f32 = 150.0;
 const LOT_FAR: f32 = 220.0;
 const RESTOCK: f32 = 80.0;
+/// So far from a car he has sold he may turn his back and it is driven off the lot.
+const SOLD_FAR: f32 = 12.0;
 /// So many lost ones are remembered.
 const WRECKS: usize = 3;
 /// Who has a car from the moment the player opens its door.
@@ -67,12 +69,12 @@ pub(super) fn bays(
     (mut ferry, mut disk): (ResMut<Ferry>, ResMut<saving::Disk>),
     (clock, wanted, staff, holdings): (Res<Clock>, Res<Wanted>, Res<keepers::Staff>, Res<Holdings>),
     player: Query<Hero, With<Player>>,
-    cars: Query<(Entity, &Body, &Vehicle, Option<&Mine>), (Without<Doomed>, OnRoad)>,
+    cars: Query<(Entity, &Body, &Vehicle, Option<&Mine>, Has<Sold>), (Without<Doomed>, OnRoad)>,
     mut release: MessageWriter<Release>,
     mut out: Out,
 ) {
     let driving = player.single().ok().and_then(|p| p.4).filter(|s| s.seat == 0 && !ferry.busy()).and_then(|s| cars.get(s.car).ok());
-    let Some((car, body, vehicle, mine)) = driving else {
+    let Some((car, body, vehicle, mine, sold)) = driving else {
         *visits = Bays::default();
         return;
     };
@@ -91,7 +93,7 @@ pub(super) fn bays(
     }
 
     let arrived = visits.sell.tick(driven_in(&dealer::SELL_BAY, body), speed, dt);
-    if visits.sell.at_rest() && free {
+    if visits.sell.at_rest() && free && !sold {
         let (i, shop) = SHOPS.iter().enumerate().find(|(_, s)| s.kind == Kind::Dealer).expect("there is a dealer");
         let here = staff.posts[i].keeper.is_some() && staff.posts[i].dead_since.is_none();
         if !shop.open(clock.hour) {
@@ -154,9 +156,10 @@ pub(super) fn deal(
     (mut desk, mut menu, mut pressed): (ResMut<Desk>, ResMut<Menu>, ResMut<Pressed>),
     (mut wallet, mut garaged, mut holdings): (ResMut<Wallet>, ResMut<Garaged>, ResMut<Holdings>),
     (mut staff, mut lot): (ResMut<keepers::Staff>, ResMut<Lot>),
-    (mut ferry, mut disk, wanted, town): (ResMut<Ferry>, ResMut<saving::Disk>, Res<Wanted>, Res<Town>),
+    (mut disk, wanted, town): (ResMut<saving::Disk>, Res<Wanted>, Res<Town>),
     mut cars: Query<(&Body, &mut Vehicle, Option<&Mine>)>,
-    (mut fix, mut clear, mut release): (MessageWriter<wants::Fix>, MessageWriter<wants::ClearWanted>, MessageWriter<Release>),
+    (mut fix, mut clear): (MessageWriter<wants::Fix>, MessageWriter<wants::ClearWanted>),
+    (mut release, mut get_out): (MessageWriter<Release>, MessageWriter<GetOut>),
     mut tuning: MessageWriter<wants::Workshop>,
     mut out: Out,
 ) {
@@ -211,8 +214,12 @@ pub(super) fn deal(
                         garaged.out.remove(id);
                         disk.autosave();
                     }
-                    doom(&mut commands, &mut release, car);
-                    ferry.send(grounded(&town, dealer::AFTER_SALE), FRAC_PI_2);
+                    // Everybody gets out by the doors. The car stays where it is until he looks elsewhere.
+                    release.write(Release { entity: car, to: OWNER });
+                    commands.entity(car).remove::<(Mine, OnStand)>().try_insert((Loose, Sold));
+                    for who in v.seats.iter().flatten() {
+                        get_out.write(GetOut { who: *who, dive: false });
+                    }
                     out.answer(format!("SOLD · {} · +{}", dealer::name_of(&v.model), money::dollars(row.price)), true);
                     out.play("till", body.at);
                     desk.shut(&mut menu, &mut pressed);
@@ -438,16 +445,18 @@ pub(super) fn fetch(
 /// The cars on the dealer's stands, and old cars of ours that nobody needs.
 pub(super) fn lot(
     mut commands: Commands,
-    (mut lot, mut staff, garaged, town): (ResMut<Lot>, ResMut<keepers::Staff>, Res<Garaged>, Res<Town>),
+    (mut lot, mut staff, garaged, town, view): (ResMut<Lot>, ResMut<keepers::Staff>, Res<Garaged>, Res<Town>, Res<View>),
     player: Query<&Body, With<Player>>,
-    cars: Query<(Entity, &Body, &Vehicle, &Owner, Has<Loose>)>,
+    cars: Query<(Entity, &Body, &Vehicle, &Owner, Has<Loose>, Has<Sold>)>,
     mut make: MessageWriter<MakeCar>,
 ) {
     let Ok(me) = player.single() else { return };
     let me = flat(me.at);
     let idle = |v: &Vehicle, o: &Owner| o.0 == OWNER && v.seats.iter().all(Option::is_none);
-    for (entity, body, v, owner, loose) in &cars {
-        if loose && idle(v, owner) && flat(body.at).distance(me) > LOT_FAR {
+    for (entity, body, v, owner, loose, sold) in &cars {
+        let (at, away) = (flat(body.at), flat(body.at).distance(me));
+        let driven_off = sold && away > SOLD_FAR && keepers::unseen(&view, at);
+        if loose && idle(v, owner) && (away > LOT_FAR || driven_off) {
             commands.entity(entity).despawn();
         }
     }
@@ -456,7 +465,7 @@ pub(super) fn lot(
         if let Some(entity) = lot.stands[i] {
             if commands.get_entity(entity).is_err() {
                 (lot.stands[i], staff.sold[i]) = (None, true);
-            } else if away > LOT_FAR && cars.get(entity).is_ok_and(|(_, _, v, o, _)| idle(v, o)) {
+            } else if away > LOT_FAR && cars.get(entity).is_ok_and(|(_, _, v, o, ..)| idle(v, o)) {
                 commands.entity(entity).despawn();
                 lot.stands[i] = None;
             }

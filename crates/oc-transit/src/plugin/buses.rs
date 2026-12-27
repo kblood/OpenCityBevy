@@ -12,8 +12,8 @@ use crate::{
 };
 use oc_contract::{AlarmKind, CrimeKind, Held, Keeper, Motion, Owner, Pedals, Role, Wallet, Wanted};
 
-/// A bus with the player at the stop waits no longer than this for people who come running.
-const PATIENT: f32 = 14.0;
+/// A bus at a stop waits no longer than this for people who come running, and for those who walk to their seats and out.
+const PATIENT: f32 = 24.0;
 /// Whoever is this near to a shelter waits there: they read its board, and get on the bus that has halted.
 const AT_SHELTER: f32 = 5.5;
 /// Out of service for so long after a theft or a wreck.
@@ -87,12 +87,25 @@ pub(super) fn dispatch(
                 let who = commands.spawn_empty().id();
                 out.make_person.write(MakePerson { entity: who, ..somebody(seed) });
                 let (next, _) = route.next_stop(coach.run.s);
-                vec![Rider { who, seat: 3, to: (next + 1) % route.stops.len() }]
+                vec![Rider { who, seat: 3, to: (next + 1) % route.stops.len(), since: now }]
             } else {
                 vec![]
             };
-            coach.real =
-                Some(Real { car, driver, rig, y: 0.0, since: now, riders, stuck: 0.0, calm: 0.0, held: 0.0, hold: false, robbed: 0.0 });
+            coach.real = Some(Real {
+                car,
+                driver,
+                rig,
+                y: 0.0,
+                since: now,
+                riders,
+                stuck: 0.0,
+                calm: 0.0,
+                held: 0.0,
+                hold: false,
+                door: 0.0,
+                pays: None,
+                robbed: 0.0,
+            });
             continue;
         };
         let age = now - real.since;
@@ -131,9 +144,9 @@ pub(super) fn dispatch(
                 if age > 5.0 {
                     let seats = vehicle.seats;
                     real.riders.retain(|r| {
-                        let there = seats[r.seat as usize] == Some(r.who);
+                        let there = r.there(&seats, now);
                         if !there {
-                            // Pulled out, or never got in: from now on they go their own way.
+                            // Got off, pulled out, or never got in: from now on they go their own way.
                             p.leaving.push((r.who, now, now));
                         }
                         there
@@ -291,9 +304,8 @@ pub(super) fn tickets(
     (clock, pressed, view, wanted, wallet, held): (Res<Clock>, Res<Pressed>, Eye, Res<Wanted>, Res<Wallet>, Res<Held>),
     mut office: ResMut<Office>,
     mut prompt: Offers,
-    mut commands: Commands,
-    mut cars: Query<(&Body, &mut Vehicle, &Motion), Without<Person>>,
-    (mut out, mut got_in): (Out, MessageWriter<GotIn>),
+    cars: Query<(&Body, &Vehicle, &Motion), Without<Person>>,
+    mut out: Out,
 ) {
     let Some(me) = office.me.filter(|m| m.free) else { return };
     if office.routes.is_empty() || office.hangs.is_some() {
@@ -305,7 +317,20 @@ pub(super) fn tickets(
         let (route, run) = (&p.routes[coach.run.line], &mut coach.run);
         let line = &LINES[run.line];
         let Some(real) = &mut coach.real else { continue };
-        let Ok((body, mut vehicle, Motion::Guided)) = cars.get_mut(real.car) else { continue };
+        let Ok((body, vehicle, Motion::Guided)) = cars.get(real.car) else { continue };
+        if let Some(until) = real.pays {
+            if me.seat.is_some_and(|s| s.0 == real.car) {
+                real.pays = None;
+                out.fare(FARE, "Bus fare");
+                run.stands = run.stands.min(3.0);
+            } else if now < until {
+                // On the way through the bus.
+                real.hold = true;
+                return;
+            } else {
+                real.pays = None;
+            }
+        }
         if me.seat.is_some_and(|s| s.0 == real.car && s.1 != 0) {
             let halted = run.halted(route);
             let (next, far) = route.next_stop(if halted.is_some() { run.s + 1.0 } else { run.s });
@@ -329,6 +354,10 @@ pub(super) fn tickets(
                 out.answer(format!("{name}{}", if run.stands > 0.0 { " · F  GET OFF" } else { "" }));
                 out.sound("bus_bell", None, 1.0, 1.0);
             }
+            return;
+        }
+        if me.seat.is_none() && within(body, me.at) {
+            // On their way out.
             return;
         }
         if !me.walks() || body.at.distance_squared(me.at) > 144.0 || (body.at.y - me.at.y).abs() > 1.2 || real.rig.speed > 0.5 {
@@ -372,11 +401,9 @@ pub(super) fn tickets(
         };
         if press(&mut prompt, 21, text, tap) && real.robbed == 0.0 && wanted.stars == 0 && wallet.cash >= FARE && vehicle.seats[1].is_none()
         {
-            vehicle.seats[1] = Some(me.who);
-            commands.entity(me.who).insert((Seated { car: real.car, seat: 1 }, Act::Sit));
-            got_in.write(GotIn { who: me.who, car: real.car, seat: 1, pulled_out: None });
-            out.fare(FARE, "Bus fare");
-            run.stands = run.stands.min(3.0);
+            // They pay once they sit.
+            out.get_in.write(GetIn { who: me.who, car: real.car, seat: 1, force: false });
+            real.pays = Some(now + SITS);
         }
         return;
     }

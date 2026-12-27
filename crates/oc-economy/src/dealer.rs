@@ -12,7 +12,7 @@ const LEAST: i64 = 10;
 const UNKNOWN: i64 = 400;
 
 pub const SELL_BAY: Bay = Bay::new(228.0, 271.5, 2.4, 3.6, 0.0);
-/// Where the player stands after a sale, looking at the bay.
+/// Beside the bay, where the driver steps out after a sale.
 pub const AFTER_SALE: Vec2 = Vec2::new(224.4, 271.5);
 /// The booth's middle; its window looks east.
 pub const BOOTH: Vec2 = Vec2::new(199.2, 268.5);

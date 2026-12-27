@@ -247,11 +247,10 @@ pub(super) fn tickets(
     }
 }
 
-/// The fare, once a ride, and a dry place to get off.
+/// The fare, once a ride. Off the boat they walk by themselves: that is the water's.
 pub(super) fn hear(
     mut office: ResMut<Office>,
     wallet: Res<oc_contract::Wallet>,
-    player: Query<&Body, With<Player>>,
     mut on: MessageReader<GotIn>,
     mut off: MessageReader<GotOut>,
     mut out: Out,
@@ -271,13 +270,7 @@ pub(super) fn hear(
             }
         }
     }
-    for _ in off.read().filter(|g| g.who == me.who && g.car == boat.car) {
+    if off.read().any(|g| g.who == me.who && g.car == boat.car) {
         p.ferry.paid = false;
-        // Where they are now, and not where they were aboard: the hospital, the police or a saved game may have taken them.
-        let Ok(body) = player.get(me.who) else { continue };
-        let (landing, far) = Landing::near(flat(body.at));
-        if far < 13.0 {
-            out.teleport.write(Teleport { who: me.who, at: LANDINGS[landing].deck(), yaw: -std::f32::consts::FRAC_PI_2 });
-        }
     }
 }

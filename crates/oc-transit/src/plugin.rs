@@ -12,9 +12,11 @@ mod tests;
 mod trams;
 
 use crate::{
-    bus::{HALF, Other, Rig, Run},
+    ahead,
+    bus::{HALF, MODEL, Other, Rig, Run},
     chance, depot, ferry, flat,
     lines::{self, LINES, Place},
+    right,
     roads::{Roads, Route, Rule},
     tram,
     wants::{AskWork, Block, Blocks, Elsewhere, Hangline, Lights, Work, WorkGoal},
@@ -90,6 +92,19 @@ struct Rider {
     seat: u8,
     /// The stop where they get off.
     to: usize,
+    /// When they were let in. It takes them a while to come to the seat.
+    since: f64,
+}
+/// Whoever has not sat down after so many seconds went their own way.
+const SITS: f64 = 9.0;
+/// One after the other through the door, so many seconds apart.
+const APART: f64 = 1.3;
+impl Rider {
+    /// They sit there, or are on their way to the seat.
+    fn there(&self, seats: &[Option<Entity>; 4], now: f64) -> bool {
+        let taken = seats[self.seat as usize];
+        taken == Some(self.who) || taken.is_none() && now - self.since < SITS
+    }
 }
 
 /// A bus with a body.
@@ -108,6 +123,10 @@ struct Real {
     /// How long it has waited at this stop for people on their way to its door.
     held: f32,
     hold: bool,
+    /// The next one may go through the door then.
+    door: f64,
+    /// The player has been let in and pays at the seat, if they sit there by then.
+    pays: Option<f64>,
     /// The driver's hands are up until then.
     robbed: f64,
 }
@@ -170,6 +189,8 @@ struct Office {
     barriers: Vec<Other>,
     look_at: f64,
     me: Option<Me>,
+    /// Buses in which somebody is on their feet.
+    aisles: Vec<Entity>,
     queue: Queue,
     /// The player's car of the Hangline.
     hangs: Option<usize>,
@@ -283,6 +304,8 @@ fn observe(
     }
     p.me = None;
     p.others.clear();
+    p.aisles.clear();
+    let buses: Vec<(Entity, &Body)> = cars.iter().filter(|c| c.2.model == MODEL).map(|c| (c.0, c.1)).collect();
     let mut nearby = |who: Entity, body: &Body, person: bool, siren: bool, me: Vec3| {
         // Only what is near some bus counts, and a bus with a body is near the player. What is overhead is in nobody's way.
         if body.at.distance_squared(me) < 300.0 * 300.0 && body.at.y < 2.6 {
@@ -302,7 +325,13 @@ fn observe(
     let Some((who, body, dead, act, _, seated)) = people.iter().find(|q| q.4) else { return };
     let held = act.is_some_and(|a| matches!(a, Act::HandsUp | Act::Cuffed | Act::Limp));
     let me = Me { who, at: body.at, seat: seated.map(|s| (s.car, s.seat)), free: !dead && !held && pressed.focus == Focus::Game };
+    let mut aisles = Vec::new();
     for (who, body, ..) in people.iter().filter(|q| q.5.is_none()) {
+        // Whoever walks about in a bus is in no other's way, and not in its own.
+        if let Some((bus, _)) = buses.iter().find(|b| within(b.1, body.at)) {
+            aisles.push(*bus);
+            continue;
+        }
         nearby(who, body, true, false, me.at);
     }
     for (who, body, vehicle) in &cars {
@@ -315,7 +344,15 @@ fn observe(
             town.solids.extras().iter().filter(|(_, b)| b.centre.distance_squared(me.at) < 300.0 * 300.0).filter_map(|(_, b)| barrier(b)),
         );
     }
+    p.aisles = aisles;
     p.me = Some(me);
+}
+
+/// Whether somebody is in a bus, or in its door.
+fn within(bus: &Body, at: Vec3) -> bool {
+    let off = flat(at - bus.at);
+    let out = (at.y - bus.at.y).abs() > 1.6;
+    !out && off.dot(ahead(bus.yaw)).abs() < HALF.z && off.dot(right(bus.yaw)).abs() < HALF.x + 0.05
 }
 
 /// A box that stands in a bus's way, if it does. Posts are too thin to stand in a lane, and what hangs over it is no matter.
@@ -345,6 +382,7 @@ fn leave(
     mut office: ResMut<Office>,
     mut commands: Commands,
     folk: Query<(&Body, Has<Seated>, Has<Dead>), With<Person>>,
+    buses: Query<(&Body, &Vehicle), Without<Person>>,
     mut out: Out,
 ) {
     if office.leaving.is_empty() {
@@ -368,6 +406,10 @@ fn leave(
             if every && clock.seconds >= *from {
                 out.get_out.write(GetOut { who: *who, dive: false });
             }
+            return true;
+        }
+        // On their way to the door: nobody else tells them where to go yet.
+        if !dead && buses.iter().any(|b| b.1.model == MODEL && within(b.0, body.at)) {
             return true;
         }
         out.release.write(Release { entity: *who, to: if sits || dead { "core" } else { "people" } });

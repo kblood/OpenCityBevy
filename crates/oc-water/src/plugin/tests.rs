@@ -346,6 +346,29 @@ fn a_police_crew_takes_its_seats_at_once_and_sails_where_it_is_sent() {
     assert!(flat(now.at).distance(Vec2::new(760.0, 90.0)) < 20.0 && now.velocity.length() < 1.5, "{} at {}", now.at, now.velocity);
 }
 
+/// The ferry. Were it empty for a moment, a mission that needs such a boat would take it for a free one.
+#[test]
+fn a_skipper_who_was_made_with_the_boat_is_at_the_helm_at_once() {
+    let (mut app, _) = app();
+    let at = Vec3::new(900.0, -1.6, 0.0);
+    let skipper = app.world_mut().spawn((person(Role::Civilian, at), Owner("transit"))).id();
+    let car = app.world_mut().spawn_empty().id();
+    app.world_mut().write_message(MakeCar {
+        entity: car,
+        owner: "transit",
+        model: "heron_cruiser".into(),
+        paint: 0,
+        keeper: Keeper::Civilian,
+        at,
+        yaw: 0.0,
+        motion: Motion::Guided,
+    });
+    run(&mut app, 2);
+    app.world_mut().write_message(GetIn { who: skipper, car, seat: 0, force: false });
+    run(&mut app, 2);
+    assert_eq!(app.world().get::<Vehicle>(car).unwrap().seats[0], Some(skipper));
+}
+
 #[test]
 fn who_walks_off_the_quay_swims_and_the_save_keeps_the_boat_where_it_lies() {
     let (mut app, me) = app();

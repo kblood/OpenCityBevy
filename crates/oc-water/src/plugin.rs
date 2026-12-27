@@ -660,9 +660,11 @@ fn answer_get_in(
         let (m, seat) = (&yard.0[craft.kind].model, g.seat as usize);
         // A crew that was made together with its boat takes its places at once.
         let crew = || owners.get(g.car).is_ok_and(|o| o.0 != "core" && owners.get(g.who).is_ok_and(|w| w == o));
+        // They are put down in its very middle, where nobody gets to on foot. An empty boat would be taken for one that is free.
+        let new = flat(body.at).distance(flat(craft.boat.at)) < 0.5;
         // The police lift whoever they have cuffed over the side.
         let lifted = *act == Act::Cuffed;
-        let own = craft.course.is_some_and(|c| c.2 == g.who) || vehicle.keeper == Keeper::Police && (lifted || crew());
+        let own = craft.course.is_some_and(|c| c.2 == g.who) || new && crew() || vehicle.keeper == Keeper::Police && (lifted || crew());
         let near = craft.boat.gap(m, body.at + Vec3::Y * 0.6) < REACH + 1.2 && craft.boat.velocity.length() < boat::BOARDS + 2.0;
         let there = vehicle.seats.get(seat).copied().flatten();
         if !near && !own && !player && swimmers.contains(g.who) && body.at.distance(craft.boat.at) < 40.0 {
@@ -746,7 +748,8 @@ fn answer_get_out(
         if vehicle.seats[seat] != Some(g.who) {
             continue;
         }
-        // Where there is a deck they walk: the player to beside the helm, everybody else off the boat.
+        // Where there is a deck they walk: the player from the helm to beside it, everybody else off the boat. A player who came along
+        // as a passenger goes ashore too, and stays on the deck where there is only water beside it.
         let m = &yard.0[craft.kind].model;
         let calm = craft.down <= 0.0 && craft.boat.velocity.length() < boat::BOARDS + 2.0;
         if aboard::roomy(m)
@@ -756,10 +759,11 @@ fn answer_get_out(
         {
             let boat = craft.boat;
             let from = aboard::from_seat(m, seat);
-            let steps = if player && pressed.now(Action::EnterCar) {
-                Some(Steps::new(sits.car, Goal::Deck, from.clone(), None, boat.yaw + PI))
-            } else {
-                aboard::ashore(&boat, m, from[1], &sea).map(|(way, lands)| Steps::ashore(sits.car, &boat, from[0], way, lands))
+            let asked = player && pressed.now(Action::EnterCar);
+            let way = if asked && seat == 0 { None } else { aboard::ashore(&boat, m, from[1], &sea) };
+            let steps = match way {
+                Some((way, lands)) => Some(Steps::ashore(sits.car, &boat, from[0], way, lands)),
+                None => asked.then(|| Steps::new(sits.car, Goal::Deck, from.clone(), None, boat.yaw + PI)),
             };
             if let Some(steps) = steps {
                 vehicle.seats[seat] = None;

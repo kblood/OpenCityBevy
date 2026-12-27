@@ -24,7 +24,7 @@ gaze city_bus 1.5 driven
 shot 04-ahead
 gaze city_bus 1.5 driven
 shot 05-ahead
-# While somebody waits at the shelter it stays, up to 14 s longer. Who stands before its nose holds it, too.
+# While somebody waits at the shelter it stays, up to 24 s longer. Who stands before its nose holds it, too.
 place -13.8 -32 180
 reads 55 Ride line 10
 beside front city_bus

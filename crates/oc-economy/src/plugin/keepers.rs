@@ -56,7 +56,7 @@ impl Arrival {
 }
 
 /// Whether that is well behind the camera.
-fn unseen(view: &View, at: Vec2) -> bool {
+pub(super) fn unseen(view: &View, at: Vec2) -> bool {
     let to = at - flat(view.eye);
     to.length() > 4.0 && to.normalize().dot(flat(view.forward).normalize_or_zero()) < 0.4
 }

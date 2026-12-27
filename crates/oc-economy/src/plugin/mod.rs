@@ -142,6 +142,9 @@ struct Doomed;
 /// Ours, but nothing holds it: removed when it is empty and far away.
 #[derive(Component, Clone, Copy, Debug)]
 struct Loose;
+/// He has sold it to the dealer, who does not buy it twice. It stands in the bay until he has turned his back on it.
+#[derive(Component, Clone, Copy, Debug)]
+struct Sold;
 
 /// Takes the player out of a car and puts him somewhere, which needs more than one frame.
 #[derive(Resource, Default)]
