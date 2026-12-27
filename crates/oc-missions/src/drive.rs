@@ -214,6 +214,11 @@ impl Driver {
 
     /// Where the car comes by when nothing stops it: how it stands now, and after each `step` metres of the way [`Driver::step`] takes.
     pub fn track(&self, pose: Pose, step: f32, steps: usize) -> Vec<Pose> {
+        self.track_of(pose, step, steps, 1.0)
+    }
+
+    /// The same for a car whose front wheels turn only a `share` as far.
+    pub fn track_of(&self, pose: Pose, step: f32, steps: usize, share: f32) -> Vec<Pose> {
         let (mut driver, mut now) = (Driver { line: self.line.clone(), part: self.part, ..Driver::default() }, pose);
         now.speed = pose.speed.max(0.0);
         let (most, late) = (now.speed.max(5.0), now.speed * LATE);
@@ -222,7 +227,7 @@ impl Driver {
             if self.line.len() > 1 && (n - 1) as f32 * step >= late {
                 driver.advance(now.at);
                 let steer = steers(now, driver.ahead(now.at, look(now.speed)));
-                now.yaw += step * (steer * lock(now.speed)).tan() / WHEELBASE;
+                now.yaw += step * (steer * share * lock(now.speed)).tan() / WHEELBASE;
             }
             now.at += forward(now.yaw) * step;
             // As fast as it gets away from a stand.
