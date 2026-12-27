@@ -10,7 +10,7 @@ use crate::{
     pilot::pilot,
     swim::{self, Hull, Swimmer, Way, Wish},
     wants::*,
-    water::{Sea, bottom, flat, hold, is_basin, still},
+    water::{Sea, WayOut, bottom, flat, hold, is_basin, still},
 };
 use bevy::{ecs::query::QueryData, pbr::PbrPlugin, prelude::*};
 use oc_contract::*;
@@ -75,7 +75,7 @@ impl Plugin for WaterPlugin {
                 Update,
                 (
                     (answer_make, answer_teleport, answer_get_in, answer_get_out, tidy_seats).chain(),
-                    (move_boats, set_footing, fall_in, swim, drift, seat_riders, afloat).chain(),
+                    (move_boats, set_footing, fall_in, swim, haul, drift, seat_riders, afloat).chain(),
                 )
                     .chain()
                     .in_set(Water::Moves)
@@ -156,6 +156,22 @@ struct Boards {
     car: Entity,
     until: f64,
 }
+
+/// On somebody who climbs out of the water into a boat, until they sit.
+#[derive(Component)]
+struct Hauls {
+    car: Entity,
+    seat: usize,
+    /// Which of the model's places to board, and where the feet were when they took hold of it, in the boat's frame.
+    over: Vec3,
+    from: Vec3,
+    t: f32,
+}
+/// Taking hold of the edge, and then up over it, in seconds.
+const GRABS: f32 = 0.5;
+const HAULS: f32 = 1.2;
+/// So fast they swim along the side to that place, in m/s.
+const ALONG: f32 = 1.8;
 
 #[derive(Resource)]
 struct Bay {
@@ -538,7 +554,7 @@ fn answer_get_in(
     (yard, sea, clock): (Res<Yard>, Res<Sea>, Res<Clock>),
     mut boats: Afloat,
     mut people: Folk,
-    swimmers: Query<(), (With<Swimmer>, Without<Player>)>,
+    swimmers: Query<Has<Hauls>, (With<Swimmer>, Without<Player>)>,
     owners: Query<&Owner>,
     mut commands: Commands,
     mut got_in: MessageWriter<GotIn>,
@@ -562,6 +578,16 @@ fn answer_get_in(
         if seat >= m.seats.len() || !(own || near) || craft.down > 0.0 || there == Some(g.who) || there.is_some() && !g.force {
             continue;
         }
+        if let (Ok(hauls), None, false) = (swimmers.get(g.who), there, own) {
+            // Out of the water it takes a while.
+            if !hauls {
+                let (to, from) = (m.seats[seat].at, craft.boat.turned().inverse() * (body.at - craft.boat.at));
+                let far = |p: &Vec3| 2.0 * flat(*p).distance(flat(from)) + flat(*p).distance(flat(to));
+                let over = m.board.iter().copied().min_by(|a, b| far(a).total_cmp(&far(b))).unwrap_or(to);
+                commands.entity(g.who).try_insert(Hauls { car: g.car, seat, over, from, t: 0.0 });
+            }
+            continue;
+        }
         if let Some(from) = seated.copied() {
             // From another boat, or another seat of this one; out of a car they get by themselves.
             let Ok((_, mut old, mut pedals)) = boats.get_mut(from.car) else { continue };
@@ -580,7 +606,7 @@ fn answer_get_in(
             craft.boat.tied = None;
         }
         vehicle.seats[seat] = Some(g.who);
-        commands.entity(g.who).try_insert(Seated { car: g.car, seat: g.seat }).try_remove::<(Swimmer, Boards)>();
+        commands.entity(g.who).try_insert(Seated { car: g.car, seat: g.seat }).try_remove::<(Swimmer, Boards, Hauls)>();
         if let Ok((_, mut act, mut motion, ..)) = people.get_mut(g.who) {
             *act = Act::Sit;
             motion.set_if_neq(Motion::Free);
@@ -632,7 +658,7 @@ fn answer_teleport(
         {
             // Out of the water, or up from where the dead float.
             motion.set_if_neq(Motion::Free);
-            commands.entity(t.who).try_remove::<Swimmer>();
+            commands.entity(t.who).try_remove::<(Swimmer, Hauls)>();
         }
     }
 }
@@ -852,7 +878,7 @@ struct InWater {
 fn swim(
     (clock, sea, yard, pressed, view, dive, lungs): (Res<Clock>, Res<Sea>, Res<Yard>, Res<Pressed>, Res<View>, Res<Dive>, Res<Lungs>),
     boats: Query<(Entity, &Craft), Without<Swimmer>>,
-    mut people: Query<InWater>,
+    mut people: Query<InWater, Without<Hauls>>,
     mut commands: Commands,
     mut rings: ResMut<Rings>,
     (mut hurt, mut effect, mut struck, mut sound): (
@@ -943,6 +969,85 @@ fn swim(
     }
 }
 
+/// Up over the side of a boat and onto a seat. The boat may drift and rock meanwhile; they go with it.
+fn haul(
+    (clock, yard, sea): (Res<Clock>, Res<Yard>, Res<Sea>),
+    mut boats: Query<(&Craft, &Body, &mut Vehicle), Without<Person>>,
+    mut people: Query<(Entity, &mut Hauls, &mut Swimmer, &mut Body, &mut Act, &mut Motion, Has<Dead>), With<Person>>,
+    mut commands: Commands,
+    (mut got_in, mut effect, mut rings): (MessageWriter<GotIn>, MessageWriter<Effect>, ResMut<Rings>),
+) {
+    for (who, mut h, mut state, mut body, mut act, mut motion, dead) in &mut people {
+        let boat = boats.get_mut(h.car).ok().filter(|(craft, now, vehicle)| {
+            !dead && craft.down <= 0.0 && now.velocity.length() < boat::BOARDS + 2.0 && vehicle.seats[h.seat].is_none()
+        });
+        let Some((craft, now, mut vehicle)) = boat else {
+            // Back into the water; whoever sent them may ask again.
+            (state.climb, state.way) = (None, Way::Surface);
+            commands.entity(who).try_remove::<Hauls>();
+            continue;
+        };
+        let (m, boat) = (&yard.0[craft.kind].model, Boat { at: now.at, yaw: now.yaw, ..craft.boat });
+        let seat = m.seats[h.seat].at;
+        let left = hangs(h.over, seat) - h.from;
+        if h.t == 0.0 && flat(left).length() > 0.5 {
+            // Along the side to where one gets up, swimming.
+            let way = Vec3::new(left.x, 0.0, left.z).normalize_or_zero() * ALONG;
+            h.from += way * clock.dt;
+            (body.at, body.velocity) = (boat.place(h.from), now.velocity + boat.turned() * way);
+            let ahead = flat(boat.turned() * way);
+            body.yaw += boat::turn_to(body.yaw, ahead.x.atan2(ahead.y)) * (1.0 - (-6.0 * clock.dt).exp());
+            (state.climb, state.way, state.velocity) = (None, Way::Surface, body.velocity);
+            continue;
+        }
+        if h.t == 0.0 {
+            splash(body.at, 0.4, &sea, clock.seconds, &mut effect, &mut rings);
+        }
+        h.t += clock.dt;
+        let (at, land) = hauled(h.over, h.from, seat, h.t);
+        (body.at, body.velocity) = (boat.place(at), now.velocity);
+        let (land, inwards) = (boat.place(land), flat(boat.place(land) - boat.place(h.over)));
+        if inwards != Vec2::ZERO {
+            let turn = boat::turn_to(body.yaw, inwards.x.atan2(inwards.y));
+            body.yaw += turn * (1.0 - (-9.0 * clock.dt).exp());
+        }
+        let edge = WayOut { water: flat(boat.place(h.over)), land, ladder: false };
+        (state.climb, state.way, state.velocity) = (Some((edge, body.at, h.t)), Way::Climb, Vec3::ZERO);
+        if h.t < GRABS + HAULS {
+            continue;
+        }
+        vehicle.seats[h.seat] = Some(who);
+        *act = Act::Sit;
+        motion.set_if_neq(Motion::Free);
+        commands.entity(who).try_insert(Seated { car: h.car, seat: h.seat as u8 }).try_remove::<(Swimmer, Boards, Hauls)>();
+        got_in.write(GotIn { who, car: h.car, seat: h.seat as u8, pulled_out: None });
+    }
+}
+
+/// Where the feet of somebody are who holds on to the edge at `over`, the body in the water beside it. In the boat's frame.
+fn hangs(over: Vec3, seat: Vec3) -> Vec3 {
+    let inwards = Vec3::new(seat.x - over.x, 0.0, seat.z - over.z).normalize_or(Vec3::Z);
+    (over - inwards * 0.35).with_y(over.y - 1.6)
+}
+
+/// Where the feet are `t` seconds after somebody took hold of the edge at `over`, and where they would stand if they went on:
+/// the figure takes its pose from how far they are below that. All in the boat's frame. It ends with the hips as high as on the
+/// seat, one foot over the edge.
+fn hauled(over: Vec3, from: Vec3, seat: Vec3, t: f32) -> (Vec3, Vec3) {
+    const HIPS: f32 = 0.93;
+    let inwards = Vec3::new(seat.x - over.x, 0.0, seat.z - over.z).normalize_or(Vec3::Z);
+    let land = over + inwards * 0.5;
+    let hangs = hangs(over, seat);
+    let up = (seat.y - HIPS - over.y).clamp(-0.45, 0.0);
+    let ends = (over + inwards * 0.3).with_y(over.y + up);
+    let ease = |a: f32, b: f32| crate::water::smooth(a, b, t);
+    let at = from.lerp(hangs, ease(0.0, GRABS));
+    // First up, then forward.
+    let (rise, on) = (ease(GRABS * 0.8, GRABS + HAULS), ease(GRABS + HAULS * 0.4, GRABS + HAULS));
+    let level = at.lerp(ends, on);
+    (level.with_y(at.y + (ends.y - at.y) * rise), land)
+}
+
 fn players_wish(pressed: &Pressed, view: &View, walk: Option<&Walk>) -> Wish {
     if pressed.focus != Focus::Game {
         return Wish::default();
@@ -975,12 +1080,19 @@ fn drift(
 /// Tells who has water under or round them.
 fn afloat(
     (footing, town): (Res<Footing>, Res<Town>),
-    mut people: Query<(Entity, &Body, Has<Seated>, Option<&mut Floats>), With<Person>>,
+    mut people: Query<(Entity, &Body, Has<Seated>, Has<Hauls>, Option<&mut Floats>), With<Person>>,
     mut commands: Commands,
 ) {
-    for (who, body, seated, floats) in &mut people {
+    for (who, body, seated, hauls, floats) in &mut people {
         let p = flat(body.at);
-        let surface = if seated || !is_basin(p) { None } else { footing.afloat(town.solids.ground(p, body.at.y + 0.35, 0.0), body.at) };
+        let surface = if seated || !is_basin(p) {
+            None
+        } else if hauls {
+            // The deck they climb onto is under them already.
+            footing.sea.surface(p).map(|s| s.height)
+        } else {
+            footing.afloat(town.solids.ground(p, body.at.y + 0.35, 0.0), body.at)
+        };
         match (surface, floats) {
             (Some(surface), Some(mut f)) => drop(f.set_if_neq(Floats { surface })),
             (Some(surface), None) => drop(commands.entity(who).try_insert(Floats { surface })),

@@ -751,7 +751,7 @@ fn act(story: &mut Story, desk: &mut Desk, st: &mut Stage, hero: &Hero) {
 
         if actor.does == Does::Adrift {
             let seat = actor.rides.as_ref().and_then(|c| ids.get(c)).copied();
-            match adrift(e, run, &mut story.called, actor, seat, st, hero, actor.lands.as_ref().and_then(|p| p.at(map))) {
+            match adrift(e, run, &mut story.called, actor, seat, st, hero, map) {
                 Adrift::Ashore => {}
                 Adrift::AtSea => continue,
                 Adrift::Lands(at) => {
@@ -892,6 +892,8 @@ const WAVES: f32 = 22.0;
 const CALLS: f32 = 110.0;
 /// Nobody comes over to a boat that has gone on farther than this.
 const REACH: f32 = 14.0;
+/// Whoever has got this near without a swim steps aboard.
+const BESIDE: f32 = 1.4;
 
 enum Adrift {
     AtSea,
@@ -911,8 +913,9 @@ fn adrift(
     seat: Option<Entity>,
     st: &mut Stage,
     hero: &Hero,
-    lands: Option<Vec2>,
+    map: &Map,
 ) -> Adrift {
+    let lands = actor.lands.as_ref().and_then(|p| p.at(map));
     let (Some(at), Some(lands)) = (st.at(e.entity), lands) else { return Adrift::AtSea };
     let off = hero.off(at);
     if matches!(&run.now().what, What::Talk { with, .. } if with.contains(&e.id)) {
@@ -937,16 +940,17 @@ fn adrift(
             && st.seat(e.entity).is_none()
             && boat.speed.abs() < SLOW
             && boat.at.distance(at) < REACH
-            && st.now() - e.asked > 0.5
         {
-            e.asked = st.now();
             call(1, st);
-            if boat.at.distance(at) < 3.0 {
+            // Off what they float on and into the water, over to the boat, and up into it: the water crate has them swim and climb.
+            if let Ok((mut walk, mut act)) = st.limbs.get_mut(e.entity) {
+                *walk = Walk { way: (boat.at - at).normalize_or_zero(), speed: 2.2, ..default() };
+                act.set_if_neq(Act::Move);
+            }
+            let swims = st.height(e.entity) < sea::SEA - 0.5;
+            if (swims || boat.at.distance(at) < BESIDE) && st.now() - e.asked > 0.5 {
+                e.asked = st.now();
                 st.get_in.write(GetIn { who: e.entity, car, seat: 1, force: false });
-            } else {
-                // Off what they float on and into the water beside the boat.
-                let beside = boat.at + (at - boat.at).normalize_or(Vec2::X) * 1.6;
-                st.teleport.write(Teleport { who: e.entity, at: st.ground(beside), yaw: heading(boat.at - at) });
             }
         }
         return Adrift::AtSea;
@@ -954,7 +958,16 @@ fn adrift(
     if matches!(run.now().what, What::Take { .. }) && off < CALLS {
         call(0, st);
     }
-    // What they float on may have come after them, or been away for a moment.
+    // The boat left without them: back to what they float on.
+    let home = actor.at.as_ref().and_then(|p| p.at(map)).unwrap_or(at);
+    if home.distance(at) > 1.2 {
+        if let Ok((mut walk, mut act)) = st.limbs.get_mut(e.entity) {
+            *walk = Walk { way: (home - at).normalize_or_zero(), speed: 2.2, ..default() };
+            act.set_if_neq(Act::Move);
+        }
+        return Adrift::AtSea;
+    }
+    // Up on it again. It may also have come after them, or been away for a moment.
     if st.height(e.entity) < sea::SEA - 0.2 && st.now() - e.asked > 1.0 {
         e.asked = st.now();
         let up = Vec3::new(at.x, sea::SEA + AFLOAT, at.y);

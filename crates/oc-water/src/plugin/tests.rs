@@ -198,6 +198,53 @@ fn a_boat_whose_skipper_is_shot_falls_silent_and_is_cleared_away_with_them() {
 }
 
 #[test]
+fn who_comes_aboard_from_the_water_takes_hold_and_climbs_and_is_nowhere_at_once() {
+    for (model, seat) in [("gannet_jetski", 1), ("otter_rowboat", 1), ("skerry_speedboat", 2), ("cormorant_trawler", 2)] {
+        for by in [Vec3::new(5.0, 0.0, 2.0), Vec3::new(-4.0, 0.0, -5.0), Vec3::new(0.0, 0.0, 7.0)] {
+            let (mut app, _) = app();
+            let at = Vec3::new(850.0, 0.0, 100.0);
+            let boat = app.world_mut().spawn_empty().id();
+            let (keeper, motion) = (Keeper::Story, Motion::Free);
+            app.world_mut().write_message(MakeCar {
+                entity: boat,
+                owner: "missions",
+                model: model.into(),
+                paint: 0,
+                keeper,
+                at,
+                yaw: 1.0,
+                motion,
+            });
+            let who = app.world_mut().spawn(person(Role::Story, (at + by).with_y(SEA - 1.46))).id();
+            run(&mut app, 3);
+            let (mut before, mut climbs, mut furthest) = (body(&app, who).at, 0, 0.0_f32);
+            for i in 0..30 * 12 {
+                if i % 15 == 0 {
+                    app.world_mut().write_message(GetIn { who, car: boat, seat, force: false });
+                }
+                run(&mut app, 1);
+                if app.world().get::<Seated>(who).is_some() {
+                    break;
+                }
+                let now = body(&app, who).at;
+                furthest = furthest.max(now.distance(before));
+                before = now;
+                climbs += usize::from(app.world().get::<Swimmer>(who).is_some_and(|s| s.climbs().is_some()));
+            }
+            let sits = app.world().get::<Seated>(who).map(|s| (s.car, s.seat));
+            assert_eq!(sits, Some((boat, seat)), "{model} from {by}");
+            assert_eq!(app.world().get::<Vehicle>(boat).unwrap().seats[seat as usize], Some(who));
+            assert!(app.world().get::<Swimmer>(who).is_none() && app.world().get::<Hauls>(who).is_none());
+            assert!((45..60).contains(&climbs), "{model} from {by}: {climbs} frames on the edge");
+            // Thirty frames a second: nobody jumps, and the hips come to the seat from near by.
+            assert!(furthest < 0.35, "{model} from {by}: {furthest} m in one frame");
+            let hips = app.world().get::<Rider>(who).map_or(Vec3::ZERO, |r| r.hip);
+            assert!((before.y + 0.93 - hips.y).abs() < 0.75, "{model} from {by}: hips from {} to {}", before.y + 0.93, hips.y);
+        }
+    }
+}
+
+#[test]
 fn a_mission_has_a_yacht_made_that_people_reach_from_the_water_and_that_lies_at_anchor() {
     let (mut app, _) = app();
     let at = Vec3::new(850.0, 0.0, 100.0);
