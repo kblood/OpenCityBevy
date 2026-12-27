@@ -2917,6 +2917,19 @@ fn act(
             }
             done = Some(seated.is_some());
         }
+        // The engine of the car driven now goes bad, and a tyre with it.
+        "wear" => {
+            let bad = number(1, 0.5).clamp(0.0, 0.7);
+            if let Some(car) = seated.map(|s| s.car) {
+                commands.queue(move |world: &mut bevy::prelude::World| {
+                    if let Some(mut damage) = world.get_mut::<oc_vehicles::damage::Damage>(car) {
+                        damage.engine = bad;
+                        damage.tyres.0[0].hit(1.0, true);
+                    }
+                });
+            }
+            done = Some(seated.is_some());
+        }
         "speaks" => {
             let text = line.splitn(3, ' ').nth(2).unwrap_or("").to_owned();
             let said = Say { who: "Harbour".into(), text, seconds: number(1, 5.0), kind: Spoken::Mission };

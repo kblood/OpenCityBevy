@@ -8,6 +8,8 @@ const RANK: u8 = 6;
 const HOSE: f32 = 3.0;
 /// So near one stands at a pump, or at a car to pour.
 const BESIDE: f32 = 2.0;
+/// A car stands at the station while it is this near to a pump.
+const LOT: f32 = 6.0;
 /// Whoever walks farther than this from the pump has hung the hose up.
 const LEAVES: f32 = 6.5;
 
@@ -16,6 +18,7 @@ pub(super) struct Tell<'w> {
     pay: MessageWriter<'w, Pay>,
     notice: MessageWriter<'w, Notice>,
     play: MessageWriter<'w, PlaySound>,
+    mend: MessageWriter<'w, Mend>,
 }
 impl Tell<'_> {
     fn answer(&mut self, text: String) {
@@ -42,6 +45,7 @@ impl Keys<'_> {
 }
 
 type Filled = (Entity, &'static Body, &'static Vehicle, &'static mut Tank);
+type Broken = (Entity, &'static Body, &'static Vehicle, &'static Ails);
 fn beside(body: &Body, p: Vec2) -> f32 {
     stations::beside(flat(body.at), body.yaw, Vec2::new(body.half.x, body.half.z), p)
 }
@@ -53,9 +57,10 @@ pub(super) fn serve(
     mut commands: Commands,
     mut fuel: ResMut<Fuel>,
     (clock, uses, wallet): (Res<Clock>, Res<Uses>, Res<Wallet>),
-    (mut can, mut pouring): (ResMut<Can>, ResMut<Pouring>),
+    (mut can, mut pouring, mut fixing): (ResMut<Can>, ResMut<Pouring>, ResMut<Fixing>),
     player: Query<(&Body, &Act, Option<&Seated>, Has<Dead>), With<Player>>,
     mut cars: Query<Filled, Without<Player>>,
+    broken: Query<Broken, (Without<Player>, Without<OffRoad>)>,
     mut keys: Keys,
     mut tell: Tell,
 ) {
@@ -66,7 +71,8 @@ pub(super) fn serve(
         fuel.can = false;
     }
     can.set_if_neq(Can(fuel.can && uses.0 && seated.is_none()));
-    let poured = std::mem::take(&mut fuel.poured);
+    let (poured, fixed) = (std::mem::take(&mut fuel.poured), std::mem::take(&mut fuel.fixed));
+    fixing.set_if_neq(Fixing(None));
 
     if let Some(mut hose) = fuel.hose.take() {
         let mut on = false;
@@ -101,6 +107,14 @@ pub(super) fn serve(
         pouring.set_if_neq(Pouring(None));
         return;
     }
+    if seated.is_none()
+        && !fuel.can
+        && let Some(done) = at_work(&mut fuel, here, fixed, clock.dt, &broken, wallet.funds(), &mut keys, &mut tell)
+    {
+        fixing.set_if_neq(Fixing(done));
+        pouring.set_if_neq(Pouring(None));
+        return;
+    }
     let mut pours = None;
     let at_pumps = at_pump(&mut fuel, here, seated, &cars, wallet.funds(), &mut keys, &mut tell);
     if !at_pumps && fuel.can && seated.is_none() {
@@ -126,6 +140,49 @@ pub(super) fn serve(
         }
     }
     pouring.set_if_neq(Pouring(pours));
+}
+
+/// Beside a car at the station whose engine or tyres are bad. `None` when there is none, or no money for it, so that the key is free;
+/// else how far the work is, if it is going on.
+#[allow(clippy::too_many_arguments)]
+fn at_work(
+    fuel: &mut Fuel,
+    here: Vec2,
+    fixed: f32,
+    dt: f32,
+    cars: &Query<Broken, (Without<Player>, Without<OffRoad>)>,
+    cash: i64,
+    keys: &mut Keys,
+    tell: &mut Tell,
+) -> Option<Option<f32>> {
+    let (station, off) = stations::nearest(here);
+    if off > stations::REACH + LOT || fuel.fires.is_shut(station) {
+        return None;
+    }
+    let mends = |v: &Vehicle| v.shape > 0.0 && !v.on_fire && !v.pedalled() && v.keeper != Keeper::Police;
+    let near = cars.iter().filter(|(_, b, v, _)| mends(v) && stands(b));
+    let near = near.filter_map(|(e, b, _, a)| Some((e, b, parts(a.engine, a.flats)?, beside(b, here))));
+    let (car, body, costs, _) = near.filter(|c| c.3 < BESIDE).min_by(|a, b| a.3.total_cmp(&b.3))?;
+    stations::pump_at(station, LOT, |p| beside(body, p))?;
+    if cash < costs {
+        return None;
+    }
+    if !keys.offer(&format!("HOLD E  FIX ENGINE AND TYRES · ${costs}")) || !keys.pressed.is(Action::Interact) {
+        return Some(None);
+    }
+    keys.pressed.just.retain(|a| *a != Action::Interact);
+    fuel.fixed = fixed + dt;
+    if fixed == 0.0 || (fixed / 1.4) as i32 != (fuel.fixed / 1.4) as i32 {
+        tell.play.write(sound("wrench", body.at + Vec3::Y * 0.6, 0.7));
+    }
+    if fuel.fixed < FIXES {
+        return Some(Some(fuel.fixed / FIXES));
+    }
+    fuel.fixed = 0.0;
+    tell.mend.write(Mend(car));
+    tell.pay.write(Pay { amount: -costs, why: "Parts for the car".into() });
+    tell.answer("Engine and tyres are good again · the dents are for the workshop".into());
+    Some(None)
 }
 
 /// The player is at a pump, in a car or beside one. True when the key belongs to it.

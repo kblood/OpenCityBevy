@@ -547,6 +547,18 @@ impl Damage {
         *self = Damage { version: self.version + 1, ..Damage::default() };
     }
 
+    /// The engine and the tyres as good as new, as far as tools at the roadside go: dents, glass, lamps and loose doors stay.
+    pub fn mend(&mut self) {
+        if self.stage >= Stage::Fire {
+            return;
+        }
+        (self.engine, self.leak, self.tyres, self.stage) = (0.0, None, Tyres::default(), Stage::Clean);
+        // Battered as it is, it runs without smoke.
+        self.health = self.health.max(0.5);
+        self.version += 1;
+        self.restage();
+    }
+
     /// `tick` counts frames, or anything else that goes on: a sick engine skips beats.
     pub fn handling(&self, facts: &Facts, tick: u32) -> Handling {
         let r = self.tyres.rolling(facts);

@@ -31,9 +31,9 @@ const STANDS: f32 = 0.6;
 pub struct FuelPlugin;
 impl Plugin for FuelPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<Blocks>().add_message::<Blast>().add_message::<Boom>().add_message::<Flames>();
+        app.add_message::<Mend>().add_message::<Blocks>().add_message::<Blast>().add_message::<Boom>().add_message::<Flames>();
         app.init_resource::<Fuel>().init_resource::<Uses>().init_resource::<Fleet>();
-        app.init_resource::<Gauge>().init_resource::<Pouring>().init_resource::<Can>();
+        app.init_resource::<Gauge>().init_resource::<Pouring>().init_resource::<Can>().init_resource::<Fixing>();
         let town = resource_exists::<Town>;
         app.add_systems(Update, marks.in_set(Phase::Think).run_if(town));
         // After core has written the pedals, and when everybody has offered something for the use key.
@@ -87,6 +87,7 @@ pub struct Fuel {
     can: bool,
     /// Seconds.
     poured: f32,
+    fixed: f32,
     fires: Fires,
     puff: f64,
     crime: f64,
@@ -102,6 +103,7 @@ impl Default for Fuel {
             hose: None,
             can: false,
             poured: 0.0,
+            fixed: 0.0,
             fires: Fires::default(),
             puff: f64::MIN,
             crime: f64::MIN,

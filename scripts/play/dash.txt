@@ -1,0 +1,53 @@
+# The dash with fuel, indicators and radio, the keys of the car, a car mended at a filling station, and the box with what the police
+# look for.
+#   node scripts/smoke.mjs --play scripts/play/dash.txt --limit 200 --out test-results/dash
+title off
+wait 2
+tap backspace 3
+guard
+weather clear
+hour 14
+place 88.97 93 0
+wait 2
+steal parked
+stars 0
+wait 1
+shot 01-the-keys-of-the-car
+tap backspace
+tap q
+tap period
+wait 1.2
+shot 02-indicator-and-radio
+tap k
+wait 0.5
+shot 03-the-keys-again
+tap k
+
+# ---- mended at Brindle Petrol
+bring -85.94 -31.2 0
+cash 700
+wear 0.5
+wait 1
+state
+out
+beside left
+reads 5 FIX ENGINE AND TYRES
+shot 04-something-is-wrong
+hold e 2.5
+shot 05-let-go
+grip e
+wait 2
+shot 06-at-work
+wait 4
+grip off
+reads 3 good again
+shot 07-mended
+state
+
+# ---- what the police know
+stars 2
+wait 1.5
+shot 08-police-look-for
+state
+stars 0
+wait 1
