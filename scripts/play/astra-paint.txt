@@ -1,0 +1,146 @@
+# A Brannock from the dealer, through Slant and back out on the street.
+# node scripts/smoke.mjs --play scripts/play/astra-paint.txt --limit 180 --out test-results/astra-paint
+title off
+tap backspace
+guard
+weather clear
+hour 12
+size 2
+quality 2
+lines off
+place 212 268.5 -90
+wait 1.5
+walk 202.3 268.5
+cash 9000
+tap e
+wait 0.3
+choose order brannock
+reads 2 for $840?
+tap enter
+reads 3 stands in the yard
+tap backspace
+wait 1
+steal brannock_muscle
+park 220.72 122.6 90
+wait 1.5
+reads 5 Tuning
+choose tuning
+reads 3 Engine
+choose paint
+choose midnight
+tap enter
+tap backspace
+choose second colour
+choose marigold
+tap enter
+tap backspace
+choose pattern
+tap left 2
+choose flames
+reads 3 for $40?
+wait 1
+shot astra-paint-01-flames
+tap enter
+tap backspace
+choose finish
+choose metallic
+tap enter
+reads 3 Fitted
+tap backspace
+# A plate containing game keys and a space.
+tap right 2
+choose number plates
+tap w
+tap a
+tap s
+tap d
+tap space
+tap 7
+reads 3 Make "WASD 7"
+shot astra-paint-02-plate
+choose make
+tap enter
+tap backspace
+tap left 2
+choose decals
+# The bonnet number rolls over from 00 to 99. Turn on the panel list.
+tap left 3
+choose bonnet
+click number
+reads 3 Number < 99 >
+tap down 2
+tap right
+choose apply decal
+reads 3 for $60?
+wait 1
+shot astra-paint-03-number
+tap enter
+reads 3 Bonnet 99
+choose roof
+tap right
+tap down
+tap right 2
+reads 3 Drawing < Anchor >
+tap down
+tap right 5
+tap down
+tap right
+choose apply decal
+wait 1
+shot astra-paint-04-anchor
+tap enter
+reads 3 Roof Anchor
+tap right 3
+choose sides
+tap left
+choose edit text
+tap s
+tap w
+tap e
+tap l
+tap l
+tap space
+tap 7
+reads 3 Use text SWELL 7
+wait 1
+shot astra-paint-05-words
+choose use text
+tap down 2
+tap right
+tap down
+tap left
+reads 3 Position < Front >
+choose apply decal
+wait 1
+shot astra-paint-06-sides
+tap enter
+reads 3 Sides SWELL 7
+tap right 2
+choose boot lid
+tap right
+reads 3 Drawing < Flash >
+tap down 3
+tap right
+choose apply decal
+wait 1
+shot astra-paint-07-boot
+tap enter
+reads 3 Boot lid Flash
+shot astra-paint-08-set
+tap backspace
+choose drive on
+until nomenu 5
+park 150.6 160 0
+wait 1
+side 90 4.5
+wait 1
+shot astra-paint-09-street
+side -42 4.6
+wait 1
+shot astra-paint-10-nose
+side 158 4.4
+wait 1
+shot astra-paint-11-tail
+side off
+hold w 2
+state

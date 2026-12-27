@@ -64,6 +64,12 @@ fn cut(tri: [Corner; 3], axis: usize, at: f32) -> [Vec<[Corner; 3]>; 2] {
 /// The body in two colours: its triangles, cut where the colours meet, and whether each is in the second one.
 pub fn coat(body: &[Corner], frame: &Frame, pattern: u8) -> Vec<([Corner; 3], bool)> {
     let mut out = Vec::with_capacity(body.len() / 3 + 64);
+    if pattern >= 3 && !frame.bike {
+        for t in body.chunks_exact(3) {
+            pattern_piece([t[0], t[1], t[2]], frame, pattern, &mut out);
+        }
+        return out;
+    }
     let mut split = |tri: [Corner; 3], axis: usize, at: f32, below: bool| {
         let [low, high] = cut(tri, axis, at);
         out.extend(low.into_iter().map(|t| (t, below)));
@@ -93,6 +99,105 @@ pub fn coat(body: &[Corner], frame: &Frame, pattern: u8) -> Vec<([Corner; 3], bo
     }
     out
 }
+// Slice the polygon once per colour change. Keeping the polygon intact until the last
+// cut avoids ever thinner triangles through a long series of chequers.
+fn take_below(poly: &mut Vec<Corner>, axis: usize, edge: f32) -> Vec<Corner> {
+    if poly.iter().all(|p| p[axis] >= edge) {
+        return Vec::new();
+    }
+    if poly.iter().all(|p| p[axis] <= edge) {
+        return std::mem::take(poly);
+    }
+    let mut lower = Vec::with_capacity(7);
+    let mut upper = Vec::with_capacity(7);
+    let mut a = poly[poly.len() - 1];
+    for &b in poly.iter() {
+        let (u, v) = (a[axis] - edge, b[axis] - edge);
+        if u * v < 0.0 {
+            let cross = mix(&a, &b, u / (u - v));
+            lower.push(cross);
+            upper.push(cross);
+        }
+        if v <= 0.0 {
+            lower.push(b);
+        }
+        if v >= 0.0 {
+            upper.push(b);
+        }
+        a = b;
+    }
+    *poly = upper;
+    lower
+}
+
+type Pieces = Vec<([Corner; 3], bool)>;
+fn lay(poly: &[Corner], second: bool, out: &mut Pieces) {
+    for i in 2..poly.len() {
+        out.push(([poly[0], poly[i - 1], poly[i]], second));
+    }
+}
+
+// One bit per cell, from tail to nose. The masks repeat around the top of the car.
+const FLAMES: [u16; 7] = [
+    0b0000000000011111,
+    0b0000111100001111,
+    0b0011000111111111,
+    0b0000000000111111,
+    0b0000011111100111,
+    0b0111100001111111,
+    0b0000000000000111,
+];
+const CAMO: [u16; 7] = [0x38c7, 0x1066, 0xc07c, 0xe719, 0x3f01, 0x188f, 0x00ce];
+
+fn pattern_piece(tri: [Corner; 3], frame: &Frame, pattern: u8, out: &mut Pieces) {
+    let face = facing(&tri).abs();
+    let flank = face.x > face.y.max(face.z);
+    let depth = frame.belt - frame.belly;
+    let [back, front] = frame.z;
+    let mut rest = tri.to_vec();
+    let (rows, axis, base, height): (&[u16], usize, f32, f32) = match pattern {
+        3 => {
+            lay(&take_below(&mut rest, 2, back + (front - back) * 0.46), true, out);
+            return lay(&rest, false, out);
+        }
+        4 if !flank => {
+            for (edge, colour) in [(0.08, false), (0.22, true), (0.25, false), (0.29, true)] {
+                lay(&take_below(&mut rest, 0, edge * frame.size.x), colour, out);
+            }
+            return lay(&rest, false, out);
+        }
+        5 if flank => (&[0xaaaa, 0x5555], 1, frame.belly + depth * 0.34, depth * 0.57),
+        6 if flank => (&FLAMES, 1, frame.belly, depth),
+        7 if face.y > face.x.max(face.z) => (&CAMO, 0, -0.5 * frame.size.x, frame.size.x),
+        7 => (&CAMO, 1, frame.belly, frame.size.y - frame.belly),
+        // The fade takes its colour per vertex.
+        _ => {
+            out.push((tri, pattern == crate::tune::FADE));
+            return;
+        }
+    };
+    let (along, start, width) = if face.z > face.x.max(face.y) { (0, -0.5 * frame.size.x, frame.size.x) } else { (2, back, front - back) };
+    lay(&take_below(&mut rest, axis, base), false, out);
+    for (i, &bits) in rows.iter().enumerate() {
+        if rest.is_empty() {
+            break;
+        }
+        let mut row = take_below(&mut rest, axis, base + height * ((i + 1) as f32 / rows.len() as f32));
+        for col in 1..16 {
+            if row.is_empty() {
+                break;
+            }
+            let edge = 1u16 << (15 - col);
+            if (bits & edge == 0) != (bits & (edge << 1) == 0) {
+                let strip = take_below(&mut row, along, start + width * col as f32 / 16.0);
+                lay(&strip, bits & (edge << 1) != 0, out);
+            }
+        }
+        lay(&row, bits & 1 != 0, out);
+    }
+    lay(&rest, false, out);
+}
+
 fn at(c: &Corner) -> Vec3 {
     Vec3::new(c[0], c[1], c[2])
 }

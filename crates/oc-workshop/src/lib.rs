@@ -3,6 +3,7 @@
 //! the list of his cars in the save ([`book`]). The plugin opens the page; core drives and draws by what is fitted.
 
 pub mod book;
+pub mod decal;
 pub mod page;
 #[cfg(feature = "game")]
 pub mod plugin;

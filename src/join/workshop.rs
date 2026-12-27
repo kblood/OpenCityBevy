@@ -54,7 +54,7 @@ fn subject(model: &str) -> Result<Subject, &'static str> {
         _ if f.size.y > TALL => Kind::Lorry,
         _ => Kind::Car,
     };
-    Ok(Subject { kind, livery: f.used_for == Use::Taxi, winged: f.id == "sirel_sport" })
+    Ok(Subject { kind, convertible: f.id == "marlow_cabrio", livery: f.used_for == Use::Taxi, winged: f.id == "sirel_sport" })
 }
 
 /// "Tuning" was chosen at the respray shop.
