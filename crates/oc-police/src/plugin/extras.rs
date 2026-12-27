@@ -1,6 +1,6 @@
 //! The roadblock with its spike strip, and the marks on the map.
 
-use super::{Duty, Out, POLICE, Police, Standing, Unit, air::Pilot, boats::Launch, make_unit, vacant};
+use super::{Cop, Duty, Out, POLICE, Police, Standing, Unit, air::Pilot, boats::Launch, make_unit, vacant};
 use crate::{
     ahead, flat, force,
     heli::State as Flight,
@@ -9,7 +9,7 @@ use crate::{
     wants::{RedLanes, SpikeStrip, Spiked},
 };
 use bevy::prelude::*;
-use oc_contract::{Blip, BlipIcon, Blips, Body, Clock, Keeper, Owner, Town, View};
+use oc_contract::{Blip, BlipIcon, Blips, Body, Clock, Dead, Keeper, Owner, Seated, Town, View};
 
 /// Roadblocks in one hunt.
 const BLOCKS: u32 = 4;
@@ -90,13 +90,17 @@ pub fn roadblock(
     p.block = Some(Standing { plan, since: now, strip: lying, cars });
 }
 
-/// Police cars and the helicopter on the map while the player is wanted.
+/// An officer this far from their car has a mark of their own.
+const ON_FOOT: f32 = 14.0;
+
+/// Police cars, officers on foot and the helicopter on the map while the player is wanted.
 pub fn blips(
     police: Res<Police>,
     blips: Option<ResMut<Blips>>,
     units: Query<(Entity, &Body, &Unit)>,
     helis: Query<(&Body, &Pilot)>,
     boats: Query<(Entity, &Body, &Launch)>,
+    cops: Query<(Entity, &Body, &Cop), (Without<Dead>, Without<Seated>)>,
 ) {
     let Some(mut blips) = blips else { return };
     blips.0.retain(|key, _| !key.starts_with("police:"));
@@ -111,6 +115,15 @@ pub fn blips(
                 && body.at.distance(mark.at) < 220.0
             {
                 put(format!("car:{}", car.to_bits()), body.at, BlipIcon::Police, false);
+            }
+        }
+        for (who, body, cop) in &cops {
+            // One mark for a crew that walks together.
+            let first = |u: &Unit| u.crew.iter().find(|c| cops.get(**c).is_ok()) == Some(&who);
+            let walks =
+                units.get(cop.unit).is_ok_and(|(_, car, u)| u.duty == Duty::Respond && first(u) && car.at.distance(body.at) > ON_FOOT);
+            if walks && body.at.distance(mark.at) < 220.0 {
+                put(format!("foot:{}", who.to_bits()), body.at, BlipIcon::Police, false);
             }
         }
         for (boat, body, _) in boats.iter().filter(|b| b.2.hunts() && b.2.manned(&police, b.0) && b.1.at.distance(mark.at) < 320.0) {

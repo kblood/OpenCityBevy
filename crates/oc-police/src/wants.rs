@@ -206,8 +206,12 @@ pub struct PlayerHeld {
 pub struct Watch {
     /// How sure the surest officer is of having found the suspect, 0 to 1.
     pub sure: f32,
+    /// The middle of the area they search.
+    pub middle: Vec2,
     /// How wide they search, in metres. 0 when nobody does.
     pub radius: f32,
+    /// How far out they would know the suspect if they came past, though nobody searches there.
+    pub wide: f32,
     /// A witness near the player is telling them: how far the call is, 0 to 1.
     pub call: Option<f32>,
     /// The player works at getting out of the cuffs, 0 to 1.

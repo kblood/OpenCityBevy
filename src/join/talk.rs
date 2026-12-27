@@ -436,7 +436,7 @@ pub fn watch(
     if wanted.stars == 0 {
         notice = notice.max(mission.0).max(if guards.near { guards.notice } else { 0.0 });
     }
-    *eye = hud::Suspicion { notice, radius: watch.radius };
+    *eye = hud::Suspicion { notice, middle: watch.middle, radius: watch.radius, wide: watch.wide };
     let mut put = |key, text: &str, fill: Option<f32>, good| match fill {
         Some(fill) => drop(bars.0.insert(key, hud::Bar { text: text.into(), fill, good })),
         None => drop(bars.0.remove(key)),

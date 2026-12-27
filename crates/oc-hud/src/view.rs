@@ -365,6 +365,8 @@ pub struct Mark {
 pub struct Search {
     pub at: Vec2,
     pub radius: f32,
+    /// How far the ring round it reaches, where they only keep their eyes open. 0 for none.
+    pub wide: f32,
     pub ink: Ink,
 }
 
@@ -378,6 +380,8 @@ pub struct SmallMap {
     route: Vec<(i32, i32)>,
     route_ink: Ink,
     search: Option<(i32, i32, i32, Ink)>,
+    /// How far the ring round it reaches.
+    wide: i32,
     grounds: Vec<(i32, i32, i32, Ink)>,
     north: (i32, i32),
 }
@@ -404,7 +408,7 @@ pub struct SmallMapInput<'a> {
 /// Metres shown at walking pace, and with speed added: 52 to 94 as in the Unity game, or more to show a search.
 pub fn map_radius(speed: f32, at: Vec2, search: Option<Search>) -> f32 {
     let near = 52.0 + (speed * 1.65).min(42.0);
-    search.map_or(near, |s| near.max((s.radius * 1.2).max(s.at.distance(at) + s.radius * 0.35).min(240.0)))
+    search.map_or(near, |s| near.max((s.radius.max(s.wide) * 1.1).max(s.at.distance(at) + s.radius * 0.35).min(270.0)))
 }
 
 /// The most marks on the small map, and of them the most at its rim.
@@ -492,6 +496,7 @@ impl SmallMap {
             route,
             route_ink: i.route_ink,
             search: i.search.map(ring),
+            wide: i.search.map_or(0, |s| (s.wide * scale) as i32),
             grounds: i.grounds.iter().filter(|s| s.at.distance(i.at) < s.radius + radius * 1.5).map(|s| ring(*s)).collect(),
             north: round(north),
         }
@@ -514,6 +519,7 @@ impl SmallMap {
         }
         if let Some((x, y, r, ink)) = self.search {
             draw_search(c, (x as f32, y as f32), r as f32, ink, a, keep);
+            draw_wide(c, (x as f32, y as f32), self.wide as f32, ink, keep);
         }
         draw_route(c, &self.route, self.route_ink, keep);
         if round {
@@ -567,6 +573,29 @@ pub fn draw_search(c: &mut Canvas, (x, y): (f32, f32), r: f32, ink: Ink, a: Area
             let cover = if (i as f32 - x).abs() >= inner { 220 } else { 60 };
             c.dot(i, j, [ink[0], ink[1], ink[2], cover]);
         }
+    }
+}
+
+/// The ring round that, where the police only keep their eyes open: a broken line.
+pub fn draw_wide(c: &mut Canvas, (x, y): (f32, f32), r: f32, ink: Ink, keep: impl Fn(i32, i32) -> bool) {
+    if r < 4.0 {
+        return;
+    }
+    // Strokes and gaps of about four dots, an even number of them.
+    let parts = ((r * std::f32::consts::TAU / 8.0).round() * 2.0).max(8.0);
+    let dots = (r * std::f32::consts::TAU * 1.2).ceil() as u32;
+    let mut last = None;
+    for n in 0..dots {
+        let turn = n as f32 / dots as f32;
+        if (turn * parts) as u32 % 2 == 1 {
+            continue;
+        }
+        let (sin, cos) = (turn * std::f32::consts::TAU).sin_cos();
+        let p = ((x + cos * r).round() as i32, (y + sin * r).round() as i32);
+        if last != Some(p) && keep(p.0, p.1) {
+            c.dot(p.0, p.1, [ink[0], ink[1], ink[2], 200]);
+        }
+        last = Some(p);
     }
 }
 

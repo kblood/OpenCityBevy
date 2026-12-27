@@ -1,0 +1,37 @@
+# Unseen at three stars: the area the police search with a ring round it, on the small map and the big one; cars and officers on foot
+# look round inside. Somebody who is seen out in the ring is known, and both circles move there.
+#   node scripts/smoke.mjs --play scripts/play/circles.txt --limit 240 --out test-results/circles
+title off
+wait 2
+tap backspace 3
+hour 14
+weather clear
+guard
+unseen
+place 250 256 0
+wait 2
+stars 3
+police 14
+shot 01-the-first-cars
+place 250 376 0
+police 24
+shot 02-they-search
+state
+tap m
+wait 1
+shot 03-the-big-map
+tap m
+wait 0.5
+place 250 256 0
+wait 1
+near police_saloon 14
+shot 04-one-who-searches
+state
+place 250 400 0
+wait 1
+unseen off
+near police_saloon 10
+gaze police_saloon 2
+wait 2
+shot 05-found
+state

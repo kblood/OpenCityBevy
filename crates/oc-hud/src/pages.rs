@@ -6,7 +6,7 @@ use crate::{
     canvas::{AMBER, Area, Canvas, DARK, DIM, FAINT, Ink, LINE, PANEL, RED, WHITE, cut, width, wrap},
     city_map::{CityMap, Flat, NORTH},
     settings::{BACKS, COLOURS, FILMS, FOVS, LIMITS, PICTURES, QUALITIES, SNOWS, STREETS, Settings, TEXT_SIZES, TEXTS, WOBBLES},
-    view::{EDGED, Icon, Mark, Search, draw_arrow, draw_icon, draw_route, draw_search, sixteenth, thin},
+    view::{EDGED, Icon, Mark, Search, draw_arrow, draw_icon, draw_route, draw_search, draw_wide, sixteenth, thin},
 };
 use glam::Vec2;
 use std::{fmt, sync::Arc};
@@ -1455,6 +1455,7 @@ impl MapShown {
         if let Some(s) = self.search {
             let (x, y) = flat.dot(s.at);
             draw_search(c, (x, y), s.radius * flat.scale, s.ink, a, |_, _| true);
+            draw_wide(c, (x, y), s.wide * flat.scale, s.ink, inside);
         }
         for line in &self.lines {
             for p in line.path.windows(2) {

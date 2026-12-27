@@ -32,7 +32,7 @@ shot 02-registered
 state
 
 # ---- from the shop into the car
-park 82 118 0
+park 92 88 0
 wait 1
 tap f
 until foot 10
@@ -91,7 +91,7 @@ wait 1.5
 walk 202.3 268.5
 tap e
 wait 0.3
-choose order mote hatch
+choose order marlow
 tap enter
 reads 3 stands in the yard
 tap backspace

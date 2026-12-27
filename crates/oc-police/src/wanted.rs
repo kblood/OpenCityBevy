@@ -2,7 +2,8 @@
 //!
 //! The police know only what somebody reported or an officer sees. A report sends them to the place. An officer who recognises the
 //! suspect makes it a pursuit. Unseen, they search an area round the last lead that grows and drifts the way the suspect went.
-//! Away from it the trail goes cold, and then all stars go together.
+//! Round it lies a wider ring: nobody searches there, but police who are there know the suspect when they see them, and then both circles
+//! move to that place. Away from both the trail goes cold, and then all stars go together.
 
 use crate::{
     crimes::{Act, MAX_HEAT, Offence, STARS_AT, stars},
@@ -16,6 +17,8 @@ use std::collections::VecDeque;
 const SCALE: f32 = 2.2;
 /// Radius of the searched area at a fresh lead, its growth a second, and its limit.
 const AREA: (f32, f32, f32) = (40.0 * SCALE, 0.6 * SCALE, 100.0 * SCALE);
+/// The ring outside it reaches this much further than the area itself.
+const WIDE: f32 = 1.6;
 /// The area's middle drifts along the last heading: metres a second, and at most this share of the radius.
 const DRIFT: (f32, f32) = (2.5 * SCALE, 0.45);
 /// A recognition holds this long after the last look.
@@ -27,6 +30,8 @@ const QUIET: f32 = 12.0;
 const COOL_RATE: f32 = 20.0;
 /// Hiding inside the searched area works as well, but only after this long, and four times slower.
 const HIDE_AFTER: f64 = 30.0;
+/// How fast the trail goes cold in the ring round the area, where they may still come past; beyond it at 1.
+const RING_RATE: f32 = 0.6;
 /// An officer needs this long to call in what they saw.
 pub const OFFICER_CALL: f64 = 0.32;
 pub const MAX_CALLS: usize = 24;
@@ -145,6 +150,14 @@ impl Level {
     }
     pub fn in_area(&self, at: Vec3) -> bool {
         self.area().is_some_and(|(c, r)| c.distance(flat(at)) <= r)
+    }
+    /// How far from its middle the police keep their eyes open without searching.
+    pub fn wide(&self) -> Option<f32> {
+        self.area().map(|a| a.1 * WIDE)
+    }
+    /// In the area or in the ring round it.
+    pub fn in_wide(&self, at: Vec3) -> bool {
+        self.area().is_some_and(|(c, r)| c.distance(flat(at)) <= r * WIDE)
     }
     /// Whether what an officer sees fits what the police know.
     pub fn fits(&self, suspect: &Suspect) -> bool {
@@ -320,6 +333,7 @@ impl Level {
         let unseen = now - self.lead_at;
         let rate = match (away, self.broken) {
             (true, true) => 2.0,
+            (true, false) if self.in_wide(suspect.at) => RING_RATE,
             (true, false) | (false, true) => 1.0,
             _ if unseen > HIDE_AFTER => 0.25,
             _ => 0.0,
@@ -441,6 +455,31 @@ mod tests {
             run(&mut l, now, longest, &at(x));
             assert_eq!((l.stars(), l.state(), l.last_known()), (0, State::Clear, None));
         }
+    }
+
+    #[test]
+    fn in_the_ring_they_can_be_found_and_then_both_circles_move_there() {
+        let mut l = Level::default();
+        l.at_least(2, Vec3::ZERO, 0.0);
+        l.on_scene();
+        l.identify(&at(0.0), 0.0);
+        let now = run(&mut l, 0.0, 2.0, &at(0.0));
+        let (radius, wide) = (l.area().unwrap().1, l.wide().unwrap());
+        let ring = (radius + wide) / 2.0;
+        assert!(!l.in_area(at(ring).at) && l.in_wide(at(ring).at) && !l.in_wide(at(wide + 1.0).at));
+        // It goes cold there, but not as fast as further away.
+        let cold = |x: f32| {
+            let mut l = Level::default();
+            l.at_least(2, Vec3::ZERO, 0.0);
+            l.on_scene();
+            run(&mut l, 0.0, 2.0, &at(x));
+            l.cooling()
+        };
+        assert!(cold(ring) > 0.0 && cold(ring) < cold(wide + 60.0));
+        l.identify(&at(ring), now);
+        let now = run(&mut l, now, 1.0, &at(ring));
+        assert!(l.area().unwrap().0.distance(Vec2::new(ring, 0.0)) < 1.0, "both moved, {now}");
+        assert!(l.wide().unwrap() > l.area().unwrap().1);
     }
 
     #[test]

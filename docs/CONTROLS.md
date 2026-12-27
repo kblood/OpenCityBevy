@@ -107,6 +107,16 @@ missing or has another key.
 | Look behind in car | X | R3 | yes | |
 | See it again | J | X+Back | yes | after a hard crash |
 
+## At a car on foot
+
+| What | Key | Gamepad | |
+| --- | --- | --- | --- |
+| Open the boot, the bonnet | E | B | behind the car, or in front of it |
+| Clothes and weapons | R | X | behind a car of your own: one box, the same in all your cars. What lies there is kept when you are arrested |
+
+At Slant Motor Works "Register the car" makes a stolen car your own. In a weapon shop the first row says whether what you buy goes to
+you or into the boot of your car, when that stands near.
+
 ## In the air
 
 | What | Key | Gamepad | Pad before | |
@@ -134,7 +144,7 @@ Under a parachute the left stick or W, A, S and D steer.
 | Quick load | F9 | by the pause menu | yes | |
 | Full screen | F11 | by the settings | yes | |
 | Hide a tip | Bksp | none | no | it goes by itself |
-| Show the car's keys | K | by the list of controls | no | they come by themselves the first three times |
+| Show the car's keys | K | by the list of controls | no | they come by themselves the first three times; at the wheel of a boat those of the boat |
 
 ## Menus, the phone and the map
 

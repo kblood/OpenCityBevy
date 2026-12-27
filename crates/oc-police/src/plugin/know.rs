@@ -159,8 +159,8 @@ pub fn look(
     };
     let mut suspect = mark.suspect();
     let looks_right = p.level.fits(&suspect) && p.tactics.known(now);
-    // They look for a driver where that road leads as well.
-    let expected = p.level.in_area(mark.at) || p.tactics.pack.trail().is_some_and(|q| q.distance(flat(mark.at)) < 60.0);
+    // Whoever comes past in the ring round the area knows them as well. They look for a driver where that road leads too.
+    let expected = p.level.in_wide(mark.at) || p.tactics.pack.trail().is_some_and(|q| q.distance(flat(mark.at)) < 60.0);
     let fits = p.level.stars() > 0 && expected && looks_right;
     let mut hint = Hint {
         fits,
@@ -278,7 +278,8 @@ pub fn tell(
         if police.level.stars() > 0 {
             let crews = units.iter().map(|u| u.eye.sure).chain(boats.iter().map(|b| b.eye.sure));
             next.sure = cops.iter().map(|c| c.eye.sure).chain(crews).fold(0.0, f32::max);
-            next.radius = police.level.area().map_or(0.0, |a| a.1);
+            (next.middle, next.radius) = police.level.area().unwrap_or_default();
+            next.wide = police.level.wide().unwrap_or(0.0);
         }
         let near = |who: u64| police.folk.iter().any(|f| f.who.to_bits() == who && !f.dead && f.at.distance(mark.at) < HEARD);
         let calls = police.level.calls().iter().filter(|c| !c.official && near(c.who));

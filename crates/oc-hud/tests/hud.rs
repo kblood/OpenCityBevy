@@ -101,7 +101,7 @@ fn full(w: i32, h: i32, city_at: Vec2, route: &[Vec2]) -> Shown {
         (Icon::Car, 10.0, 44.0),
     ]
     .map(|(icon, x, z)| Mark { at: city_at + Vec2::new(x, z), icon, far: true });
-    let search = Search { at: city_at + Vec2::new(20.0, 10.0), radius: 30.0, ink: BLUE };
+    let search = Search { at: city_at + Vec2::new(20.0, 10.0), radius: 30.0, wide: 48.0, ink: BLUE };
     Shown {
         map: Some(SmallMap::new(
             Places::of(w, h).map,
@@ -545,7 +545,7 @@ fn ground_that_belongs_to_somebody_is_tinted_on_the_small_map() {
         c.dots
     };
     let bare = drawn(&[]);
-    let ground = |x: f32| Search { at: Vec2::new(x, 0.0), radius: 40.0, ink: BLUE };
+    let ground = |x: f32| Search { at: Vec2::new(x, 0.0), radius: 40.0, wide: 0.0, ink: BLUE };
     let tinted = drawn(&[ground(20.0)]).iter().zip(&bare).filter(|(a, b)| a != b).count();
     assert!(tinted > 100, "{tinted}");
     assert!(drawn(&[ground(900.0)]) == bare, "far away");
@@ -2062,7 +2062,7 @@ fn every_screen_is_drawn_quickly_enough() {
                         marks: &[],
                         route: &mut line.iter().copied(),
                         route_ink: ROUTE_MARKER,
-                        search: Some(Search { at: route.path[0], radius: 50.0, ink: BLUE }),
+                        search: Some(Search { at: route.path[0], radius: 50.0, wide: 80.0, ink: BLUE }),
                         grounds: &[],
                     },
                 )),
@@ -2133,7 +2133,7 @@ fn every_screen_is_drawn_quickly_enough() {
                 focus: Some(4),
                 route: line.clone(),
                 route_ink: ROUTE_MARKER,
-                search: Some(Search { at: route.path[0] + 50.0, radius: 80.0, ink: BLUE }),
+                search: Some(Search { at: route.path[0] + 50.0, radius: 80.0, wide: 128.0, ink: BLUE }),
                 grounds: Vec::new(),
                 status: "Downtown  -  Marker, 640 m".into(),
                 hint: Bindings::default().say("Click: mark  Wheel: zoom  {legend}: list  {mark-after}: next  {cancel}: back", Side::Keys),

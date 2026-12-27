@@ -12,7 +12,7 @@ use crate::{
     latch::{Latches, Long, Way},
     pages::{Desk, Do, Kind, Look, MapShown, MapView, Nav, Page, Pages, Row, Sheet, Track, draw_down, draw_loading, kind_at},
     settings::{self, Settings},
-    tips::{CAR_KEYS, HINT, Moment, Tips},
+    tips::{BOAT_KEYS, CAR_KEYS, HINT, Moment, Tips},
     view::{
         self, Aim, BarShown, Dash, FlightShown, GoalShown, Gun, ICONS, Icon, LineShown, Mark, Places, ROUTE_GOAL, ROUTE_MARKER, Search,
         Shown, SmallMap, SmallMapInput, SoughtShown, Stars, TipShown, Vitals, clock, dollars, map_radius, sixteenth,
@@ -1458,7 +1458,9 @@ fn marks(hud: &Hud, blips: Option<&Blips>, settings: &Settings) -> Vec<Mark> {
 
 fn search(game: &Around, steady: bool, now: f64) -> Option<Search> {
     let wanted = game.wanted.as_deref().filter(|w| w.stars > 0)?;
-    let radius = if game.suspicion.radius > 0.0 { game.suspicion.radius } else { 40.0 + 20.0 * wanted.stars as f32 };
+    let told = &game.suspicion;
+    let known = flat(wanted.last_known?);
+    let (at, radius) = if told.radius > 0.0 { (told.middle, told.radius) } else { (known, 40.0 + 20.0 * wanted.stars as f32) };
     let ink = if wanted.seen {
         RED
     } else if steady || (now * 2.8) as i64 % 2 == 0 {
@@ -1466,11 +1468,11 @@ fn search(game: &Around, steady: bool, now: f64) -> Option<Search> {
     } else {
         DIM
     };
-    Some(Search { at: flat(wanted.last_known?), radius, ink })
+    Some(Search { at, radius, wide: told.wide, ink })
 }
 
 fn grounds(all: &MapGrounds) -> Vec<Search> {
-    all.0.iter().map(|g| Search { at: g.at, radius: g.radius, ink: [g.ink[0], g.ink[1], g.ink[2], 255] }).collect()
+    all.0.iter().map(|g| Search { at: g.at, radius: g.radius, wide: 0.0, ink: [g.ink[0], g.ink[1], g.ink[2], 255] }).collect()
 }
 /// Whose ground a place is.
 fn ground_at(all: &MapGrounds, at: Vec2) -> &str {
@@ -1658,7 +1660,8 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
         TipShown { title: card.title.clone(), text: say(&card.text), hint: say(&card.hint), tall: card.beside }
     } else {
         let wheel = place == CAR && car.is_some_and(|c| c.1 == 0);
-        let keys = hud.tips.card(dt, wheel, settings.tips, moment.quiet).then_some(CAR_KEYS);
+        let keys =
+            hud.tips.card(dt, wheel, settings.tips, moment.quiet).then_some(if car.is_some_and(|c| c.0.3) { BOAT_KEYS } else { CAR_KEYS });
         let tip = keys.or_else(|| if settings.tips { hud.tips.step(dt, &moment) } else { None });
         tip.map_or(TipShown::default(), |t| TipShown {
             title: t.title.into(),

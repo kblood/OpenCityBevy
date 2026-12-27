@@ -13,7 +13,7 @@ pub struct Tip<'a> {
 }
 /// Short enough for three lines on the smallest picture. The first that fits the moment is shown.
 pub const TIPS: [Tip<'static>; 14] = [
-    Tip { id: "wanted", title: "Wanted", text: "Stay unseen outside the map's circle until the stars go." },
+    Tip { id: "wanted", title: "Wanted", text: "Stay unseen and out of both circles on the map." },
     Tip { id: "controls", title: "Controls", text: "{pause} opens the menu. All keys are listed under Controls." },
     Tip { id: "cars", title: "Cars", text: "{enter} at a car gets in. In traffic it throws the driver out." },
     Tip { id: "shops", title: "Shops", text: "{interact} at a counter buys. Garages repair and paint." },
@@ -34,6 +34,14 @@ pub const CAR_KEYS: Tip<'static> = Tip {
     title: "In the car",
     text: "{signal-left}, {signal-right}: indicate\n{hazards}: hazard lights\n{lights}: headlights\n{radio}, {last-radio}: radio\n\
            {horn}: horn\n{handbrake}: handbrake\n{camera}: camera\n{car-look-behind}: look behind\n{enter}: get out\n\
+           {car-keys}: this list again",
+};
+/// The same at the wheel of a boat. What is about sails it says too, as nothing else tells it.
+pub const BOAT_KEYS: Tip<'static> = Tip {
+    id: "car-keys",
+    title: "At the wheel",
+    text: "{forward}, {back}: more or less speed\nUnder sail {forward} hoists and hauls in, {back} eases and lowers\n{lights}: lights\n\
+           {horn}: horn\n{radio}, {last-radio}: radio\n{camera}: camera\n{car-look-behind}: look behind\n{enter}: leave the wheel\n\
            {car-keys}: this list again",
 };
 /// So many times it comes by itself, and for so long.

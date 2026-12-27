@@ -345,12 +345,20 @@ fn errand(p: &mut Police, unit: &mut Unit, at: Vec2, now: f64) -> Option<Errand>
             }
             // After a look round there each unit searches its own part of the area.
             let (middle, radius) = p.level.area()?;
+            // With enough of them one drives round in the ring outside, in case the suspect got that far.
+            let rounds = force::units(p.level.stars()) >= 4 && unit.number % 4 == 2;
             // Every other unit walks at its place, the rest keep driving.
             let walk = unit.number % 2 == 1;
-            let done = unit.search.is_none_or(|(spot, until)| now > until || (!walk && at.distance(spot) < 14.0));
+            let wide = p.level.wide().unwrap_or(radius);
+            // Once the area has moved, the old places are of no use.
+            let gone = |spot: Vec2| spot.distance(middle) > wide;
+            let done = unit.search.is_none_or(|(spot, until)| now > until || gone(spot) || (!walk && at.distance(spot) < 14.0));
             if done && !unit.out {
                 let angle = unit.number as f32 * 2.4 + p.dice.between(-0.6, 0.6);
-                let spot = middle + crate::ahead(angle) * radius * p.dice.between(0.25, 0.95);
+                let out = if rounds { p.dice.between(radius * 1.05, wide * 0.95) } else { radius * p.dice.between(0.25, 0.95) };
+                // Round and round out there, not to and fro at one end of it.
+                let angle = if rounds { crate::yaw_of(at - middle) + 0.9 } else { angle };
+                let spot = middle + crate::ahead(angle) * out;
                 unit.search = Some((spot, now + 40.0));
             }
             let (spot, _) = unit.search?;

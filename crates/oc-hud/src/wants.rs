@@ -134,7 +134,11 @@ pub struct GameVersion(pub String);
 #[derive(Resource, Clone, Copy, Debug, Default)]
 pub struct Suspicion {
     pub notice: f32,
+    /// The middle of the area they search and how wide it is; a radius of 0 when nobody knows.
+    pub middle: Vec2,
     pub radius: f32,
+    /// How far out they would still know the player, though they do not search there. 0 for no such ring.
+    pub wide: f32,
 }
 
 /// What the police look for, in words, each with whether it still fits the player, for the box under the stars; and whether an officer
