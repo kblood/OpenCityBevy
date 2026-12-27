@@ -8,7 +8,7 @@ mission a-good-likeness
 wait 2
 shot likeness-start
 tap e
-reach 6 photograph the bus stop
+reach 6 look straight at the bus stop
 run 18 187.4 90
 face 12 1.76 187.4 5
 shot likeness-stop
@@ -17,7 +17,7 @@ run 45 29.5 100
 wait 1
 shot likeness-porter
 tap e
-reach 8 photograph the side
+reach 8 look straight at the side
 run 66 40 20
 run 90 48.5 25
 face 88 1.16 27 5

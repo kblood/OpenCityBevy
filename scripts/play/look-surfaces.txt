@@ -1,0 +1,123 @@
+# What things are made of, and the sun through leaves and cloth, in High: paint, chrome, glass and rims from near by day, at dusk, by night,
+# in the rain and under snow, a wet street in the sun, a street and the bay with a low sun behind the trees, and a stall of the boardwalk
+# with the sun behind its roof. Two minutes and a half.
+#   node scripts/smoke.mjs --play scripts/play/look-surfaces.txt --limit 260 --out test-results/look-surfaces
+wait 2
+tap backspace 3
+title off
+guard
+unseen
+lines off
+size 2
+quality 2
+weather clear
+
+# ---- cars from near, through the player's own eyes
+hour 12.5
+place 77 77.4 290
+wait 1
+tap z
+reads 3 WIDE VIEW
+tap z
+reads 3 FIRST PERSON
+set car 73.4 79.2 60 skarv_gt
+face 73.4 0.7 79.2 1.5
+shot 01-paint
+sweep
+place 67.4 78.4 70
+set car 73.4 79.2 300 merrow_sedan
+face 71.7 0.6 79.8 1.5
+shot 02-chrome
+hour 17.4
+face 71.7 0.6 79.8 1
+shot 03-chrome-dusk
+sweep
+hour 10
+set car 73.4 79.2 300 marlow_cabrio
+face 71.9 0.6 79.6 1.5
+shot 04-cabriolet
+sweep
+set car 73.4 79.2 300 city_taxi
+face 71.9 0.6 79.6 1.5
+shot 05-taxi
+sweep
+hour 22.5
+place -252 -265 -20
+wait 2
+set car -253.6 -260.6 250 merrow_sedan
+face -253.8 0.7 -260.8 1.5
+shot 06-chrome-night
+sweep
+
+# ---- in the rain, and a wet street in the sun after it
+hour 13
+place 67.4 78.4 70
+weather storm
+hurry
+wait 90
+hurry off
+weather rain 1
+set car 73.4 79.2 300 merrow_sedan
+face 72.4 0.9 79.6 3
+shot 07-glass-rain
+sweep
+tap z
+reads 3 CLOSE VIEW
+tap z
+reads 3 NORMAL VIEW
+hour 16.8
+weather clear 3
+place 85.4 122.5 291
+wait 6
+tap backspace 2
+shot 08-wet-sun
+
+# ---- the low sun behind the trees of a street, and in the morning behind the palms of the bay and a stall
+weather clear
+hour 17.2
+place 415.6 372.3 291
+wait 3
+tap backspace 2
+shot 09-avenue
+hour 6.75
+place 581.5 303.2 68
+wait 2
+tap backspace 2
+turn 68 -0.12
+wait 0.2
+shot 10-palms
+place 517.5 498.5 68
+wait 2
+tap backspace 2
+turn 68 -0.12
+wait 0.2
+shot 11-palms
+hour 7.2
+place 605.4 147 68
+wait 2
+tap backspace 2
+tap z
+reads 3 WIDE VIEW
+tap z
+reads 3 FIRST PERSON
+turn 68 -0.12
+wait 0.2
+shot 12-stall
+
+# ---- snow
+hour 16.8
+weather snow
+wait 2
+weather clear 30
+place 67.4 78.4 70
+set car 73.4 79.2 300 merrow_sedan
+wait 3
+face 71.7 0.6 79.8 1.5
+shot 13-snow
+sweep
+tap z
+reads 3 CLOSE VIEW
+tap z
+reads 3 NORMAL VIEW
+weather clear
+state

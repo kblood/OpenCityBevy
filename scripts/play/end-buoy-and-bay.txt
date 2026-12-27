@@ -43,7 +43,7 @@ mission whose-bay
 wait 2
 shot bay-start
 tap e
-reach 6 photograph the jet skis
+reach 6 look straight at the jet skis
 run 600 -230 15
 run 612 -243 15
 face 660 -1.8 -244 5

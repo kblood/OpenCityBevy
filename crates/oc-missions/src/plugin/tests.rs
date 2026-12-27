@@ -25,6 +25,7 @@ struct Log {
     films: Vec<String>,
     arms: Vec<String>,
     rounds: Vec<u32>,
+    sounds: Vec<String>,
 }
 
 const DT: f32 = 0.05;
@@ -140,8 +141,10 @@ fn listen(
     mut ended: MessageReader<MissionEnded>,
     mut requests: MessageReader<SaveRequest>,
     mut water: MessageReader<Douse>,
+    mut sounds: MessageReader<PlaySound>,
     mut saving: MessageWriter<Saving>,
 ) {
+    log.sounds.extend(sounds.read().map(|s| s.name.clone()));
     log.told.extend(notices.read().map(|n| n.text.clone()));
     for pay in pays.read() {
         wallet.cash += pay.amount;
@@ -229,6 +232,14 @@ const TOUR: &str = r##"{ "id": "job", "name": "The Tour", "giver": "Ada Bell", "
                { "goal": "look", "at": [-60, 60], "height": 2, "seconds": 1, "text": "Look." },
                { "goal": "enter", "car": "boat", "text": "Aboard." },
                { "goal": "collect", "car": "boat", "at": [[720, 0], [740, 0]], "radius": 5, "text": "Fish." } ] }"##;
+
+/// Something to look at, a picture to take, and another look.
+const PHOTO: &str = r##"{ "id": "job", "name": "The Picture", "giver": "Ada Bell", "giver_seed": 1, "about": "Look.", "pays": 100,
+    "start": [-60, 7],
+    "goals": [ { "goal": "look", "at": [-60, 20], "height": 2, "seconds": 1, "text": "Look." },
+               { "goal": "look", "at": [-60, 20], "height": 2, "seconds": 2, "photo": true, "text": "Click." },
+               { "goal": "look", "at": [-60, 20], "height": 2, "seconds": 1, "text": "Look again." },
+               { "goal": "go", "to": [60, 40], "radius": 3, "text": "Go." } ] }"##;
 
 /// Somebody who is brought along, and has something to say before the drive.
 const LESSON: &str = r##"{ "id": "job", "name": "The Lesson", "giver": "Ada Bell", "giver_seed": 1, "about": "Listen.", "pays": 100,
@@ -1276,6 +1287,27 @@ fn a_tour_with_company_a_view_and_a_borrowed_boat() {
     game.wait(3.0);
     assert_eq!(keeper(&game), Keeper::Nobody, "given back");
     assert!(game.app.world().get::<Vehicle>(boat).is_some());
+}
+
+/// The camera clicks once, when the look for a picture was long enough, and at no other look.
+#[test]
+fn a_camera_clicks_when_the_picture_is_taken() {
+    let mut game = Game::with(PHOTO);
+    game.start_guest();
+    let clicks = |g: &Game| g.res::<Log>().sounds.iter().filter(|s| *s == "camera_shutter").count();
+    let (eye, away) = (Vec3::new(-60.0, 2.0, 7.0), Vec3::NEG_Z);
+    game.app.insert_resource(View { eye, forward: Vec3::Z });
+    assert!(game.until(3.0, |g| g.res::<Goal>().text == "Click."), "{}", game.res::<Goal>().text);
+    assert_eq!(clicks(&game), 0, "only a look");
+    game.wait(1.0);
+    game.app.insert_resource(View { eye, forward: away });
+    game.wait(3.0);
+    assert_eq!((clicks(&game), game.res::<Goal>().text.as_str()), (0, "Click."), "half a look");
+    game.app.insert_resource(View { eye, forward: Vec3::Z });
+    assert!(game.until(3.0, |g| g.res::<Goal>().text == "Look again."));
+    assert_eq!(clicks(&game), 1);
+    assert!(game.until(3.0, |g| g.res::<Goal>().text == "Go."));
+    assert_eq!(clicks(&game), 1);
 }
 
 /// A parked plane is a wall of the city until it moves, and in that moment whoever comes along thinks out their way to it.

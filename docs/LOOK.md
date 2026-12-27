@@ -106,13 +106,32 @@ what wears it. The driver keeps what it built, so this happens once, on the firs
 four: `retro.wesl` for the city, people and cars, `sky.wesl`, `water.wesl` and `lines.wesl`. The loading screen stays until all are built
 (`src/warm.rs`), and at most 30 seconds after the city itself is there. So that they are asked for at once, something of each is drawn
 while the city loads: the land beyond the city, a street lamp's light, a quad without a size in the crates of the sky and the water, one
-dot behind the HUD. What is blended is a program of its own and is asked for in the same way.
+dot behind the HUD. What is blended is a program of its own, and so is the city in Low; both are asked for in the same way, whatever the
+quality is, for it may change at any time, and without its program the city would be missing from the picture until it is built.
 
 Rain, snow and the night are numbers for these four, so nothing is built when they come. A new material belongs into `WANTED` in
 `src/warm.rs` and needs something that is drawn from the start. What is built later all the same stands in the log ("a shader is built
 while the game runs") and in `smoke.json` under `shaders`; for one of the four the smoke run fails. `scripts/play/first-picture.txt`
 takes the very first picture; with `MESA_SHADER_CACHE_DISABLE=true` every start on Linux is a first one. After the start this costs a
 look at the length of a list for each picture.
+
+### Matt and shiny, and the sun through leaves
+
+In Middle and High; Low has neither. `scripts/play/look-surfaces.txt` takes the pictures.
+
+- What a skin is made of is written in the alpha of its texels when it is loaded (`MADE_OF` and `made_of` in `src/look.rs`): paint, matt
+  plastic and rubber, bare metal, chrome, glass. No texture and no binding came to it. `surfaced` in `retro.wesl` gives each its own mirror
+  and its own light of the sun: small and sharp on chrome and glass, wide and weak on what is matt, wider the farther off, so that it does
+  not jump. The street in paint has much of the paint's colour, and glass keeps besides the light of the sun of the baked shadows, which
+  draws its streaks. Bumpers and rails are round and what is tall is flat, `round_off`. A damp street has the mean of the sky and a puddle
+  its picture.
+- `lit_through` adds the sun from behind to leaves, palms, hedges and cloth (`CLOTH`, awnings and stalls), towards the eye that looks into it.
+  Clouds, fog and night take it away with `disc.w`, and four looks at the height of the roofs say whether the sun gets there.
+- A program keeps room for its longest part in every dot, also where it skips that part. With all this it needs 60 registers of the card
+  and not 48, and an RX 7900 XTX works on 24 groups of dots at once and not on 32; Low would have paid 0.015 ms for what it does not show.
+  So Low draws the city with a program of its own (`Retro::low`, `@if(LOW)`), in which `quality()` is a plain 0 and the compiler leaves out
+  the rest. `choose_program` in `src/stage.rs` changes it with the quality. In a browser there is one program for all.
+- The sky in all that mirrors is made in one place and last (`Seen`), and what a thing is made of is the whole part of `shine`.
 
 ## The three quality steps
 

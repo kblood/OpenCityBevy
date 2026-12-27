@@ -21,8 +21,8 @@
         "Remy: Why his face?",
         "Juno: So that they can see he's sorry. If he isn't, that's a picture too."
       ] },
-    { "goal": "look", "at": [660.0, -244.0], "height": 0.2, "far": 52.0, "seconds": 3.0,
-      "text": "Go down the beach and photograph the jet skis tied up among the swimmers.",
+    { "goal": "look", "at": [660.0, -244.0], "height": 0.2, "far": 52.0, "seconds": 3.0, "photo": true,
+      "text": "Go down the beach and look straight at the jet skis among the swimmers until the camera clicks.",
       "says": ["Juno: The skis are the noisy ones."] },
     { "goal": "talk", "with": ["pim"], "radius": 7.0, "text": "Ask Mr Pim how the swimming goes.",
       "lines": [
@@ -30,8 +30,8 @@
         "Remy: Is that a real lesson?",
         "Mr Pim: It wasn't, until the motors came. I'm getting rather good at it."
       ] },
-    { "goal": "look", "at": [600.0, -311.0], "height": 1.4, "far": 16.0, "seconds": 3.0,
-      "text": "Photograph Kit's price list, at the north end of the promenade.",
+    { "goal": "look", "at": [600.0, -311.0], "height": 1.4, "far": 16.0, "seconds": 3.0, "photo": true,
+      "text": "Look straight at Kit's price list, at the north end of the promenade, until the camera clicks.",
       "says": ["Remy: One. A child's arm float under a jet ski. Nobody is wearing it, luckily."] },
     { "goal": "talk", "with": ["kit"], "radius": 7.0, "text": "Talk to Kit. Keep the camera down.",
       "lines": [

@@ -11,6 +11,8 @@ const INSTEAD: [(&str, &str); 2] = [
 ];
 /// What tells the program for blended things from the other. Here it is one program, and `live.soft` tells, see `joined.rs`.
 const TWO: &str = "@if(SOFT) const BLENDED: bool = true;\n@if(!SOFT) const BLENDED: bool = false;\n";
+/// Low quality has no program of its own here either: the one there is asks `live.look` how much the picture may cost.
+const LOW: &str = "@if(LOW) const LOW_ONLY: bool = true;\n@if(!LOW) const LOW_ONLY: bool = false;\n";
 
 /// What `pack4x8unorm` does; the shader compiler has the way back for WebGL2, but not this.
 const PACKED: &str = "
@@ -57,6 +59,7 @@ pub fn joined(source: &str) -> String {
         text = text.replace(theirs, ours);
     }
     text = text.replace(TWO, "").replace("BLENDED", "(live.soft.x > 0.5)");
+    text = text.replace(LOW, "const LOW_ONLY: bool = false;\n");
     text = text + PACKED + "\nstruct Live {\n";
     for (name, kind) in &uniforms {
         text += &format!("    {name}: {kind},\n");
@@ -89,8 +92,9 @@ mod tests {
         let fields = "struct Live {\n    look: Look,\n    dark: array<vec4<f32>, 2>,\n    bulbs: array<vec4<f32>, 24>,\n    rooms: array<vec4<f32>, 9>,\n    shades: array<vec4<u32>, 176>,\n    soft: vec4<f32>,\n};";
         assert!(web.contains(fields), "{}", &web[web.len() - 400..]);
         // And one program for both materials.
-        assert_eq!(source.matches(TWO).count(), 1);
-        assert!(!web.contains("SOFT") && !web.contains("BLENDED"));
+        assert_eq!([TWO, LOW].map(|t| source.matches(t).count()), [1, 1]);
+        assert!(!web.contains("SOFT") && !web.contains("BLENDED") && !web.contains("@if("));
+        assert!(web.contains("\nconst LOW_ONLY: bool = false;\n") && web.contains("select(live.look.beam_dir.w, 0.0, LOW_ONLY)"));
         assert_eq!(web.matches("(live.soft.x > 0.5)").count(), source.matches("BLENDED").count() - 2);
         // Nothing names a uniform on its own, where this would miss it: code words are followed by a point or a bracket.
         for (word, after) in [("look", '.'), ("bulbs", '['), ("rooms", '['), ("shades", '[')] {

@@ -22,7 +22,7 @@
         "Emeric: Look at her sheets. And take my old coat, by the loft. Birds don't mind it.",
         "Emeric: Keep it, if it fits. I've got thinner. Or it's got prouder."
       ] },
-    { "goal": "look", "at": [-270.0, 344.0], "height": 1.4, "far": 20.0, "seconds": 3.0, "text": "Take a picture of Mrs Olander's washing.",
+    { "goal": "look", "at": [-270.0, 344.0], "height": 1.4, "far": 20.0, "seconds": 3.0, "photo": true, "text": "Look straight at Mrs Olander's washing until the camera clicks.",
       "says": [
         "Mrs Olander: Yes, look at it! Purple! On my good sheets! I've had those since my wedding!",
         "Remy: That's not pigeon.",

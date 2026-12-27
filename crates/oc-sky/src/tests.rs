@@ -1099,7 +1099,7 @@ fn thick_snow_costs_no_noise_that_nobody_sees() {
     assert!(["noise(in.world.xz * 0.085)", "= meadow(", "= waste("].iter().all(|what| ground.contains(what)), "{ground}");
     assert_eq!((RETRO.matches(" meadow(").count(), RETRO.matches(" waste(").count()), (2, 2), "made once and used once");
     assert!(RETRO.contains("if (street && flat_ground && snowed < 0.97) {"));
-    assert!(RETRO.contains("if (look.beam_dir.w > 0.5 && lies < 1.0) {"));
+    assert!(RETRO.contains("if (quality() > 0.5 && lies < 1.0) {"));
     assert!(RETRO.contains("select(select(1.15, 1.04, layer == 2u || layer == 3u), 0.72, layer == 1u || code == DECAL)"));
 }
 

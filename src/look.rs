@@ -71,6 +71,10 @@ pub const CROWN: u8 = 68;
 pub const EYE: u8 = oc_figures::eyes::EYE;
 /// The light in the air from a searchlight: a line along the mesh's own z, which the shader spreads like that of [`CONE`].
 pub const SEARCH: u8 = 70;
+/// Like PLAIN, but bare steel: the rims of wheels.
+pub const METAL: u8 = 71;
+/// Like PLAIN, but thin: the sun behind it shines through.
+pub const CLOTH: u8 = 72;
 
 // ---- mesh tags ----------------------------------------------------------------------------------------------------------
 pub const TAG_DETAIL: u32 = 0x0100_0000;
@@ -158,6 +162,14 @@ pub struct Retro {
     pub roofs: Handle<Image>,
     /// The card blends it with what lies behind: light in the air, glass, turning blades. Else some of its pixels are left out.
     pub soft: bool,
+    /// Drawn with the program of Low quality, which has nothing in it that only the others draw. See [`Retro::plain`].
+    pub low: bool,
+}
+impl Retro {
+    /// Whether the city is drawn with Low's own program in this quality. A browser takes seconds to build a program and has one for all.
+    pub fn plain(quality: u8) -> bool {
+        quality == 0 && !cfg!(target_arch = "wasm32")
+    }
 }
 pub const BULBS: usize = 8;
 /// So many people behind the glass of cars can be seen at once: see [`crate::glass`].
@@ -236,14 +248,17 @@ impl Plugin for RetroPlugin {
 /// `assets/sky/retro.wesl`: 0 look, 1 and 2 skins, 3 and 4 baked light, 5 broken lamps, 6 bulbs and who sits in cars, 7 rooms, 8 the light of signs,
 /// 9 the shadows of what moves, 10 the roofs.
 impl AsBindGroup for Retro {
-    type Data = ();
+    /// Whether it is [`Retro::low`]: that chooses the program.
+    type Data = bool;
     type Param = (SRes<RenderAssets<GpuImage>>, SRes<LiveBuffers>);
 
     fn label() -> &'static str {
         "Retro"
     }
 
-    fn bind_group_data(&self) -> Self::Data {}
+    fn bind_group_data(&self) -> bool {
+        self.low
+    }
 
     fn build_bind_group(
         &self,
@@ -322,6 +337,9 @@ impl Material for Retro {
         layout: &MeshVertexBufferLayoutRef,
         key: MaterialPipelineKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
+        if let Some(fragment) = descriptor.fragment.as_mut().filter(|_| key.bind_group_data) {
+            fragment.shader_defs.push("LOW".into());
+        }
         if key.mesh_key.intersection(MeshPipelineKey::BLEND_RESERVED_BITS) == MeshPipelineKey::BLEND_ALPHA {
             // A program of its own, so that the walls and streets do not pay for it.
             // In a browser it is the same one, see `look/joined.rs`.
@@ -886,6 +904,70 @@ pub fn skin_code(alpha: u8) -> u8 {
     if alpha >= 248 { 255 } else { alpha & 248 }
 }
 
+/// What a plain texel of a skin is made of, by its colour: the palette of `tools/make-vehicles.mjs` is the same for all vehicles. These are
+/// codes of alpha like the others, but no skin has them: they are written in when it is read. The shader takes off 208 and has the number
+/// of a surface in eights.
+const PAINTED: u8 = 216;
+const MATT: u8 = 224;
+const STEEL: u8 = 232;
+const CHROME: u8 = 240;
+const MADE_OF: [(u32, u8); 20] = [
+    // Cars in their works' or their service's own paint.
+    (0xdee0dc, PAINTED),
+    (0x263552, PAINTED),
+    (0xe8b228, PAINTED),
+    (0xb02620, PAINTED),
+    (0xde5c24, PAINTED),
+    (0xece2c8, PAINTED),
+    (0xe8dec2, PAINTED),
+    // Rubber, plastic, and what is black under a car.
+    (0x1e1f23, MATT),
+    (0x18191c, MATT),
+    (0x222326, MATT),
+    (0x161719, MATT),
+    (0x161718, MATT),
+    (0x2c2f32, MATT),
+    // Loading beds, exhausts, forks.
+    (0x686c70, STEEL),
+    (0x6c6f72, STEEL),
+    (0x3a3c40, STEEL),
+    (0x5c5e62, STEEL),
+    // Bumpers, grilles, strips, spinners.
+    (0x969a9e, CHROME),
+    (0x969a9a, CHROME),
+    (0xbabec2, CHROME),
+];
+fn made_of(mut skin: Vec<u8>) -> Vec<u8> {
+    let what = |t: &[u8]| MADE_OF.iter().find(|(colour, _)| skin_code(t[3]) == 255 && rgb(*colour) == t[..3]).map(|m| m.1);
+    // Where whole walls have the colour of a bumper, as on a lorry, it is bare metal.
+    let walls = skin.chunks_exact(4).filter(|t| what(t) == Some(CHROME)).count() > 400;
+    for t in skin.chunks_exact_mut(4) {
+        if let Some(code) = what(t).map(|code| if walls && code == CHROME { STEEL } else { code }) {
+            // A plain one has its lowest bits taken off 255, the others have them added.
+            t[3] = code + (255 - t[3]);
+        }
+    }
+    skin
+}
+
+/// Where the chrome of a car's parts lies on its skin. All corners of a part have this one place, with the four decimals of the models.
+const BRIGHT: [f32; 2] = [0.5469, 0.9844];
+fn foot_and_top(face: &[[f32; 8]; 3]) -> (f32, f32) {
+    face.iter().fold((f32::MAX, f32::MIN), |(low, high), v| (low.min(v[1]), high.max(v[1])))
+}
+/// Bumpers and rails are round, though they are drawn flat: from its foot to its top such a face goes over a small part of the chrome on the
+/// skin, and the shader knows by that which way the metal looks there. It is small, or a thin strip far off would get its colour from a small
+/// copy of the skin, where chrome is mixed with what lies beside it. What is tall, as a grille, stays flat.
+pub fn round_off(vertices: &mut [[f32; 8]]) {
+    for face in vertices.as_chunks_mut::<3>().0 {
+        let (low, high) = foot_and_top(face);
+        let bright = face.iter().all(|v| (v[6] - BRIGHT[0]).abs() < 1e-3 && (v[7] - BRIGHT[1]).abs() < 1e-3 && v[4].abs() < 0.5);
+        if bright && (0.02..0.2).contains(&(high - low)) {
+            face.iter_mut().for_each(|v| v[7] = BRIGHT[1] + ((v[1] - low) / (high - low) - 0.5) * 0.38 / 128.0);
+        }
+    }
+}
+
 /// Half-size copy. Codes in alpha survive because a mip texel is one of its four sources there, and their mean in colour.
 fn halve(from: &[u8], size: usize, pick: bool) -> Vec<u8> {
     let half = size / 2;
@@ -895,10 +977,14 @@ fn halve(from: &[u8], size: usize, pick: bool) -> Vec<u8> {
             let at = |dx: usize, dy: usize| ((y * 2 + dy) * size + x * 2 + dx) * 4;
             let four = [at(0, 0), at(1, 0), at(0, 1), at(1, 1)];
             if pick {
-                // The commonest code wins, ties go to the first; then the mean of the texels that have it.
-                let count = |code: u8| four.iter().filter(|&&i| skin_code(from[i + 3]) == code).count();
-                let code = four.iter().map(|&i| skin_code(from[i + 3])).max_by_key(|&c| (count(c), c)).unwrap();
-                let same: Vec<usize> = four.into_iter().filter(|&i| skin_code(from[i + 3]) == code).collect();
+                // The commonest code wins, ties go to the first; then the mean of the texels that have it. What is plain is mixed whatever
+                // it is made of, and then of what most of it was.
+                let own = |i: usize| skin_code(from[i + 3]);
+                let kind = |i: usize| if own(i) >= PAINTED { 255 } else { own(i) };
+                let count = |code: u8| four.iter().filter(|&&i| kind(i) == code).count();
+                let code = four.iter().map(|&i| kind(i)).max_by_key(|&c| (count(c), c)).unwrap();
+                let same: Vec<usize> = four.into_iter().filter(|&i| kind(i) == code).collect();
+                let code = same.iter().map(|&i| own(i)).max_by_key(|&c| (same.iter().filter(|&&i| own(i) == c).count(), c)).unwrap();
                 for k in 0..3 {
                     out.push((same.iter().map(|&i| from[i + k] as usize).sum::<usize>() / same.len()) as u8);
                 }
@@ -939,7 +1025,7 @@ pub fn skins(cars: &[Vec<u8>]) -> Image {
     }
     for skin in cars {
         assert_eq!(skin.len(), N * N * 4, "a car skin has the wrong size");
-        add(skin.clone(), true);
+        add(made_of(skin.clone()), true);
     }
     let size = Extent3d { width: N as u32, height: N as u32, depth_or_array_layers: (DRAWN.len() + cars.len()) as u32 };
     let mut image = Image::new_uninit(size, TextureDimension::D2, TextureFormat::Rgba8Unorm, RenderAssetUsages::RENDER_WORLD);
@@ -1254,6 +1340,12 @@ mod tests {
             ("CABLE", CABLE),
             ("LAMP", LAMP),
             ("LIT_COOL", LIT_COOL),
+            ("METAL", METAL),
+            ("CLOTH", CLOTH),
+            ("PAINT", (PAINTED - 208) / 8),
+            ("MATT", (MATT - 208) / 8),
+            ("STEEL", (STEEL - 208) / 8),
+            ("CHROME", (CHROME - 208) / 8),
         ] {
             assert!(RETRO.contains(&format!("const {name}: u32 = {code}u;")), "{name}");
         }
@@ -1324,6 +1416,16 @@ mod tests {
         assert!((0.45..0.55).contains(&crack) && on_road < 0.19, "{crack} {on_road}");
     }
 
+    /// In Low's own program the quality is a plain 0, so whoever asks for it there leaves out what only the others draw.
+    #[test]
+    fn low_has_a_program_of_its_own() {
+        assert!(RETRO.contains("@if(LOW) const LOW_ONLY: bool = true;\n@if(!LOW) const LOW_ONLY: bool = false;\n"));
+        assert!(RETRO.contains("return select(look.beam_dir.w, 0.0, LOW_ONLY);"));
+        let (_, fragment) = RETRO.split_once("\nfn fragment(").unwrap();
+        assert!(fragment.contains("let rich = quality();") && !fragment.contains("look.beam_dir.w"), "it asks the buffer");
+        assert_eq!([0, 1, 2].map(Retro::plain), [true, false, false]);
+    }
+
     #[test]
     fn lawns_stand_up_only_in_high_and_low_has_none_of_it() {
         let lawn = RETRO.split_once("fn meadow(").unwrap().1.split_once("\n}").unwrap().0;
@@ -1387,23 +1489,27 @@ mod tests {
     /// Middle and High see the street in a pane, Low the plain two colours it always had; and nobody loses the pane itself.
     #[test]
     fn glass_mirrors_the_street_but_not_in_low() {
-        assert_eq!(RETRO.matches("glazing(").count(), 2, "made once and used once");
-        let (_, after) = RETRO.split_once("if (rich > 0.5) {\n            c = mix(c, glazing(").expect("only for Middle and High");
-        let (most, low) = after.split_once("} else {").unwrap();
+        assert_eq!(RETRO.matches("surfaced(").count(), 2, "made once, and used once for vehicles and for all other panes");
+        let (_, after) = RETRO.split_once("if (rich > 0.5) {\n            // Zero where a bike").expect("only for Middle and High");
+        let (high, low) = after.split_once("} else {").unwrap();
+        assert!(high.contains("let seen = surfaced("));
+        let most = RETRO.split_once("var much = ").unwrap().1;
         let share = |text: &str| -> f32 {
-            let sum = text.split_once("shine * (").unwrap().1.split_once(')').unwrap().0;
+            let sum = text.split_once("gloss * (").unwrap().1.split_once(')').unwrap().0;
             sum.replace(" * aslant", "").split(" + ").map(|n| n.parse::<f32>().unwrap()).sum()
         };
         // 0.45 is the most any pane shines.
         assert!(share(most) * 0.45 < 0.7 && (share(low) - 0.75).abs() < 1e-3, "{} {}", share(most), share(low));
+        // The sky in all that is smooth is made in one place, and not for Low.
         assert!(!low.split_once("c += look.sun_colour").unwrap().0.contains("sky("));
+        assert!(RETRO.contains("if (rich > 0.5 && above.x > 0.0) { c += sky(normalize(way)) * above; }"));
     }
 
     /// The windows of the houses over there were dark squares on every bonnet. A vehicle mirrors the street without them.
     #[test]
     fn a_vehicle_mirrors_no_windows() {
-        let glass = RETRO.split_once("fn glazing(").unwrap().1.split_once("\n}").unwrap().0;
-        let (before, houses) = glass.split_once("var soft = 5.0;\n    if (still) {").unwrap();
+        let glass = RETRO.split_once("fn surfaced(").unwrap().1.split_once("\n}").unwrap().0;
+        let (before, houses) = glass.split_once("0.15 * distance; }\n    if (still) {").unwrap();
         let (houses, after) = houses.split_once("\n    }\n").unwrap();
         assert!(houses.contains("fract(hit.y / 3.2) > 0.45") && houses.contains("hash(floor(hit.xz") && houses.contains("soft = 0.4;"));
         let every = before.split_once("let hit =").unwrap().1;
@@ -1435,6 +1541,87 @@ mod tests {
             }
         }
         assert!(drawn >= 24, "only {drawn} skins say where an edge goes through a texel");
+    }
+
+    /// What a texel is made of is told by the one palette of all skins, and nothing else about it changes: not its colour, not how sure it
+    /// is, and in the small copies neither. No glass and no lamp becomes metal.
+    #[test]
+    fn a_skin_knows_what_it_is_made_of() {
+        let four = [[0x96, 0x9a, 0x9e, 251], [0x1e, 0x1f, 0x23, 255], [0x96, 0x9a, 0x9e, 64], [10, 20, 30, 250]].concat();
+        let made = made_of(four.clone());
+        assert_eq!([made[3], made[7], made[11], made[15]], [CHROME + 4, MATT, 64, 250]);
+        // As `is_glass` in the shader has it, and what is a pane to Low.
+        let blue = |t: &[u8]| (f32::from(t[2]) - f32::from(t[0])) / 255.0;
+        let glass = |t: &[u8]| [0.066..0.145, 0.24..0.32].iter().any(|r| r.contains(&blue(t)));
+        let low = |t: &[u8]| (t[3] > 210 && blue(t) > 0.05, f32::from(t[3]) / 255.0 > 0.82 && glass(t));
+        assert!(RETRO.contains("return t.a > 0.82 && ((blue > 0.066 && blue < 0.145) || (blue > 0.24 && blue < 0.32));"));
+        let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
+        for file in ["vehicles/merrow_sedan.png", "vehicles/marlow_cabrio.png", "vehicles/police_saloon.png", "cars/skarv_gt.png"] {
+            let (mut skin, mut size) = (read_skin(&assets.join(file)).unwrap(), N);
+            let mut made = made_of(skin.clone());
+            // The old saloon and the cabriolet wear most of it, and a patrol car's own paint is paint.
+            let many = |code: u8| made.chunks_exact(4).filter(|t| skin_code(t[3]) == code).count();
+            assert!(!["merrow", "marlow"].iter().any(|old| file.contains(old)) || many(CHROME) > 200, "{file}");
+            assert!(many(MATT) > 300 && (many(PAINTED) > 5000) == file.contains("police"), "{file}");
+            while size > 1 {
+                for (a, b) in skin.chunks_exact(4).zip(made.chunks_exact(4)) {
+                    let kind = |a: u8| if skin_code(a) >= PAINTED { 255 } else { skin_code(a) };
+                    assert!(a[..3] == b[..3] && kind(a[3]) == kind(b[3]), "{file} at {size}: {a:?} {b:?}");
+                    assert_eq!(low(a), low(b), "Low draws {file} at {size} as if nobody had said what it is made of: {a:?} {b:?}");
+                }
+                (skin, made, size) = (halve(&skin, size, true), halve(&made, size, true), size / 2);
+            }
+        }
+        // The walls of a lorry have the colour of a bumper and are no mirror.
+        let lorry = made_of(read_skin(&assets.join("vehicles/dray_box.png")).unwrap());
+        let codes: Vec<u8> = lorry.chunks_exact(4).map(|t| skin_code(t[3])).collect();
+        assert!(!codes.contains(&CHROME) && codes.iter().filter(|&&c| c == STEEL).count() > 1000);
+        assert!(MADE_OF.iter().all(|(c, code)| !glass(&rgb(*c)) && code % 8 == 0) && glass(&rgb(0x2a3646)));
+        // Low does not ask what a thing is made of, has only what stands behind the point of a number, and none of the sun through leaves.
+        let asks: Vec<&str> = RETRO.lines().filter(|l| l.contains("a > 210u")).collect();
+        assert_eq!(asks, ["        } else if (rich > 0.5 && a > 210u && a < 248u) {"]);
+        assert!(RETRO.contains("let gloss = fract(shine) * ") && RETRO.contains("if ((gloss > 0.0 || (rich > 0.5 && shine >= 1.0)) &&"));
+        let (before, _) = RETRO.split_once("light += lit_through(").unwrap();
+        assert!(before.trim_end().rsplit('\n').next().unwrap().trim().starts_with("if (rich > 0.5 && look.disc.w > 0.0 &&"));
+    }
+
+    /// A bumper is round from its foot to its top and a tall grille is flat, and neither leaves the chrome on the skin.
+    #[test]
+    fn thin_chrome_is_round_and_tall_chrome_is_not() {
+        let bow = |v: f32| {
+            let high = v * 128.0 - 126.0032;
+            (high * if high.abs() < 1.0 { 7.987 } else { 0.7987 }).sin()
+        };
+        assert!(
+            RETRO.contains(
+                "let high = in.uv.y * 128.0 - 126.0032;\n            let bow = sin(high * select(0.7987, 7.987, abs(high) < 1.0));"
+            )
+        );
+        let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/vehicles");
+        let skin = read_skin(&assets.join("merrow_sedan.png")).unwrap();
+        let model = crate::car::Model::read(&assets.join("merrow_sedan.json")).unwrap();
+        let (mut thin, mut tall) = (0, 0);
+        for t in model.vertices.as_chunks::<3>().0.iter().filter(|t| t.iter().all(|v| (v[6] - BRIGHT[0]).abs() < 1e-3 && v[7] > 0.96)) {
+            assert!(t.iter().all(|v| {
+                let at = ((v[7] * 128.0) as usize * N + (v[6] * 128.0) as usize) * 4;
+                skin[at..at + 3] == rgb(0x969a9e)
+            }));
+            let (low, high) = foot_and_top(t);
+            let bows: Vec<f32> = t.iter().map(|v| bow(v[7]) * if v[1] - low > high - v[1] { 1.0 } else { -1.0 }).collect();
+            // From the third small copy on the chrome is mixed with what lies beside it. One is read where a dot covers six texels: here more
+            // than ten times the whole strip.
+            assert!(t.iter().all(|v| (v[7] - BRIGHT[1]).abs() * 128.0 < 0.2), "{t:?}");
+            if t[0][4].abs() < 0.5 && high - low < 0.2 {
+                thin += 1;
+                assert!(bows.iter().all(|&b| b > 0.95), "{t:?}");
+            } else {
+                tall += (high - low > 0.4) as u32;
+                assert!(bows.iter().all(|&b| b.abs() < 0.01), "{t:?}");
+            }
+        }
+        assert!(thin >= 16 && tall >= 8, "{thin} {tall}");
+        // The strip along a car is round too, and a bike's chrome, whose tubes are really round, is as its mesh says.
+        assert!(bow(26.0 / 128.0) > 0.9 && bow(28.0 / 128.0) < 0.0 && bow(8.0 / 128.0).abs() < 0.01);
     }
 
     /// What `voted` in the shader does with a slanting edge that `Skin` in tools/lib/skin.mjs has drawn: with the lowest bits of alpha it is a

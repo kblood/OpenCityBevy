@@ -11,7 +11,7 @@ mission short-measure
 wait 2
 shot hattie-scene
 tap e
-reach 6 picture of the scale
+reach 6 look straight at the scale
 place -479 -562.5 0
 face -479 1 -558.6 5
 shot hattie-scale

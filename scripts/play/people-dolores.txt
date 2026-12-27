@@ -11,7 +11,7 @@ mission the-ghost-of-number-four
 wait 2
 shot dolores-scene
 tap e
-reach 8 picture of the tray
+reach 8 look straight at the tray
 place -105.2 -188.2 -144
 face -108.2 0.56 -192.4 5
 shot dolores-tray
@@ -25,7 +25,7 @@ walk -120.6 -193
 reach 8 white gloves
 wait 1
 shot dolores-gloves
-tail 20 picture of his trolley
+tail 20 look straight at his trolley
 place -127.5 -223 -172
 face -130 0.96 -241 5
 shot dolores-trolley

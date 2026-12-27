@@ -21,8 +21,8 @@
         "Amadou: He has a form with one box. An empty box is an empty pond, and then the pump comes.",
         "Amadou: Take pictures, take the choir, look under the village. I'll do the sums. Slowly."
       ] },
-    { "goal": "look", "at": [250.0, -746.0], "height": 0.1, "far": 24.0, "seconds": 4.0,
-      "text": "Take a picture of the frogs beside the boardwalk.",
+    { "goal": "look", "at": [250.0, -746.0], "height": 0.1, "far": 24.0, "seconds": 4.0, "photo": true,
+      "text": "Look straight at the frogs beside the boardwalk until the camera clicks.",
       "says": [
         "Remy: I count six. No. Four. One was a leaf.",
         "Amadou: Which one was a leaf? I know that leaf. I've counted it for years."

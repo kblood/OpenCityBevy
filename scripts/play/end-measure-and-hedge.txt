@@ -8,7 +8,7 @@ mission short-measure
 wait 2
 shot measure-start
 tap e
-reach 6 picture of the scale
+reach 6 look straight at the scale
 run -479 -563 15
 face -479 1.16 -558.6 5
 shot measure-scale

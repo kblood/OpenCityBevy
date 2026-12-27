@@ -20,7 +20,7 @@
         "Hattie: It's the customers who are wrong! ... It's thirty grams. I weighed the sugar.",
         "Hattie: Look at it. And ask Nan Petty, over there. She'd tell you what I weigh."
       ] },
-    { "goal": "look", "at": [-479.0, -558.6], "height": 1.0, "far": 10.0, "seconds": 3.0, "text": "Take a picture of the scale outside the shop.",
+    { "goal": "look", "at": [-479.0, -558.6], "height": 1.0, "far": 10.0, "seconds": 3.0, "photo": true, "text": "Look straight at the scale outside the shop until the camera clicks.",
       "says": [
         "Remy: The screw underneath is shiny. The rest is forty years old.",
         "Hattie: Somebody's been at it! At Walter's scale!"

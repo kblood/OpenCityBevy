@@ -38,7 +38,7 @@
         "Remy: What you always do. Say it slowly.",
         "Thaddeus: Good ... eeevening. Have you any ... luggage?"
       ] },
-    { "goal": "look", "at": [-106.5, -194.4], "height": 1.5, "far": 26.0, "seconds": 3.0, "text": "Take a picture of Mr Pike's face, for Dolores.",
+    { "goal": "look", "at": [-106.5, -194.4], "height": 1.5, "far": 26.0, "seconds": 3.0, "photo": true, "text": "Look Mr Pike straight in the face until the camera clicks.",
       "says": ["Mr Pike: Who said that? Who SAID that? I have no luggage! I have never HAD any luggage!"] },
     { "goal": "talk", "with": ["pike"], "radius": 7.0, "text": "Talk to Mr Pike.",
       "lines": [

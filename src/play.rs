@@ -169,6 +169,7 @@ mod prowl;
 mod range;
 mod stock;
 mod story;
+mod wheel;
 
 use crate::{
     core::Between,
@@ -335,14 +336,7 @@ fn straight(line: &[Vec2], at: Vec2, ahead: Vec2, metres: f32) -> bool {
 /// Whether there is an end to going round a car: it drives on by itself, or one has come far off the way behind it. Who still aims
 /// beside a car that leaves follows it over kerbs and into lamps. In a car park both are off the way, and there one does go round it.
 fn leaves_it(speed: f32, line: &[Vec2], at: Vec2, car: Vec2) -> bool {
-    let off = |at: Vec2| {
-        let legs = line.windows(2).map(|p| {
-            let way = p[1] - p[0];
-            let along = ((at - p[0]).dot(way) / way.length_squared().max(0.01)).clamp(0.0, 1.0);
-            (p[0] + way * along).distance(at)
-        });
-        legs.reduce(f32::min).unwrap_or(0.0)
-    };
+    let off = |at: Vec2| wheel::to_way(line, at).length();
     speed > 2.0 || off(at) > off(car) + 7.0
 }
 /// So far to the left of the lane's middle a car passes a bicycle.
@@ -497,10 +491,20 @@ struct Play {
     /// Where the car it drives has been held up, for how many seconds, and how many of them before a red light.
     held_up: (Vec2, f32, f32),
     steer: f32,
+    /// What the front wheels had too little of.
+    owed: f32,
     gas: f32,
-    /// Seconds behind something that stands, and the way round it: what, on which side, since when.
+    /// Seconds behind something that stands, and the way round it: what, on which side, since when, and where that stood then.
     behind: f32,
-    round: Option<(Entity, f32, f32)>,
+    round: Option<(Entity, f32, f32, Vec2)>,
+    /// So many seconds more it backs out to stand straight in its lane again.
+    askew: f32,
+    /// Where it did that last: it is no good a second time.
+    backed: Vec2,
+    /// Seconds beyond the end of its line.
+    past_end: f32,
+    /// How far to the right of its line it keeps for what is parked there.
+    keep: f32,
     /// Which car it tried to get round last, how many times on end, and on which side.
     tried: Option<(Entity, u8, f32)>,
     /// Seconds against a lamp, a tree or a wall, and the way past it.
@@ -768,6 +772,18 @@ impl Play {
             hands.keys.push(KeyCode::Space);
             return pose.speed.abs() < 0.8;
         }
+        self.past_end = if stop && wheel::rolled_past(&self.driver, pose, to) { self.past_end + w.dt } else { 0.0 };
+        if self.past_end > 2.0 {
+            self.past_end = 0.0;
+            let (from, far) = (car.at + Vec3::Y * (car.half.x + 0.3), pose.at.distance(to));
+            let way = (to - pose.at) / far;
+            let open = far < 25.0 && w.game.solids.sweep(from, Vec3::new(way.x, 0.0, way.y), far, car.half.x * 0.8) > far - 0.4;
+            // Straight there when nothing is between, and otherwise by the road again.
+            self.driver = if open { Driver::new(vec![pose.at, to]) } else { Driver::default() };
+            let by = if open { "straight there" } else { "by the road again" };
+            self.say(w.clock.seconds, format!("rolled past the end of its way at {:.1}, {by}", pose.at));
+            return false;
+        }
         // Wedged in, a player presses the key that puts them back on the street. The log tells, as it may be the traffic's fault.
         if pace < 2.0 || pose.at.distance(self.held_up.0) > 6.0 {
             self.held_up = (pose.at, 0.0, 0.0);
@@ -793,6 +809,7 @@ impl Play {
             hands.keys.push(KeyCode::KeyU);
             self.held_up.2 = 0.0;
             (self.held_up.1, self.behind, self.round, self.past, self.driver) = (0.0, 0.0, None, None, Driver::default());
+            (self.askew, self.keep) = (0.0, 0.0);
             return false;
         }
         // Whatever stands or drives in front.
@@ -803,20 +820,35 @@ impl Play {
         let manned = |car: Entity| w.people.iter().any(|m| !m.dead && m.seated.is_some_and(|s| s.car == car));
         // How far to keep to the left and to the right of the lane's middle for parked cars that one would scrape along.
         let (mut to_left, mut to_right) = (0.0f32, 0.0f32);
-        let bodies = w
-            .cars
-            .iter()
-            .filter(|c| c.id != car.id)
-            .map(|c| (c.at, reach(c.half, c.yaw, ahead), c.id, false))
-            .chain(w.people.iter().filter(|m| m.seated.is_none() && !m.dead).map(|m| (m.at, (0.3, 0.3), m.id, true)));
-        for (at, (half, deep), id, walks) in bodies {
+        let body = |at: Vec3, yaw: f32, half: Vec3, walks: bool, stands: bool| wheel::Body { at: flat(at), yaw, half, walks, stands };
+        let still = |c: &Wagon| c.velocity.length() < 0.3 && c.motion != Motion::Guided;
+        let level = |at: Vec3| (at.y - car.at.y).abs() < 2.0;
+        let cars = w.cars.iter().filter(|c| c.id != car.id && level(c.at));
+        let people = w.people.iter().filter(|m| m.seated.is_none() && !m.dead && level(m.at));
+        let bodies: Vec<_> = cars
+            .map(|c| (body(c.at, c.yaw, c.half, false, still(c)), c.id))
+            .chain(people.map(|m| (body(m.at, m.yaw, Vec3::splat(0.3), true, false), m.id)))
+            .filter(|b| b.0.at.distance(pose.at) < 120.0)
+            .collect();
+        // On its way round something it goes where the nose points, and otherwise back to its line and along it.
+        let track = if self.round.is_some() || self.past.is_some() || self.askew > 0.0 {
+            vec![pose]
+        } else {
+            let aside = Vec2::new(-ahead.y, ahead.x) * self.keep;
+            let mut track = self.driver.track(Pose { at: pose.at - aside, ..pose }, wheel::STEP, wheel::STEPS);
+            track.iter_mut().for_each(|p| p.at += aside);
+            track
+        };
+        for &(body, id) in &bodies {
+            let (walks, (half, deep)) = (body.walks, body.reach(ahead));
             if self.passing.is_some_and(|p| p.0 == id) {
                 continue;
             }
-            let d = flat(at) - pose.at;
+            let d = body.at - pose.at;
             let along = d.dot(ahead);
-            if !walks && along > -deep && along < 18.0 + deep && (at.y - car.at.y).abs() < 2.0 {
-                let parked = w.cars.iter().any(|c| c.id == id && c.velocity.length() < 0.3 && c.motion != Motion::Guided) && !manned(id);
+            if !walks && along > -deep && along < 18.0 + deep {
+                let parked = body.stands && !manned(id);
+                let half = if parked { half.max(body.takes(&self.driver, ahead)) } else { half };
                 let keep = squeeze(d.dot(Vec2::new(-ahead.y, ahead.x)), car.half.x + half).filter(|_| parked);
                 if let Some(keep) = keep {
                     (to_left, to_right) = (to_left.min(keep), to_right.max(keep));
@@ -826,8 +858,7 @@ impl Play {
                     }
                 }
             }
-            if along > 0.0 && (d - ahead * along).length() < car.half.x + half + 0.1 && (at.y - car.at.y).abs() < 2.0 {
-                let free = along - car.half.z - deep;
+            if let Some(free) = wheel::free_before(&track, car.half, &body) {
                 if walks {
                     soul = soul.min(free);
                 }
@@ -888,7 +919,28 @@ impl Play {
         if soul < 4.5 && (1.5..7.0).contains(&self.behind) && self.behind % 3.0 < 0.2 {
             hands.keys.push(KeyCode::KeyH);
         }
+        // Its nose stands out of its lane before a car in another one: back, until it stands straight, and on.
+        let room_behind = |metres: f32| {
+            let back = [Pose { yaw: pose.yaw + std::f32::consts::PI, ..pose }];
+            bodies.iter().all(|b| wheel::free_before(&back, car.half, &b.0).is_none_or(|free| free > metres))
+        };
+        if self.askew <= 0.0
+            && self.round.is_none()
+            && self.past.is_none()
+            && waits
+            && self.behind > if flees { 0.4 } else { 1.5 }
+            && let Some((id, false, _)) = block
+            && w.cars.iter().any(|c| c.id == id && c.velocity.length() < 0.5)
+            && let Some((body, _)) = bodies.iter().find(|b| b.1 == id)
+            && pose.at.distance(self.backed) > 6.0
+            && wheel::askew(&self.driver, pose, car.half, body).is_some()
+            && room_behind(3.0)
+        {
+            (self.askew, self.behind, self.backed) = (1.6, 0.0, pose.at);
+            self.say(w.clock.seconds, format!("askew at {:.1}, back into its lane; {} is in another", pose.at, w.car_there(id)));
+        }
         if self.round.is_none()
+            && self.askew <= 0.0
             && waits
             && let Some((id, walks, manned)) = block
             && self.behind
@@ -904,6 +956,7 @@ impl Play {
         {
             let late = self.behind > 30.0 || manned && self.behind > 20.0;
             let side = w.body(id).and_then(|(there, wide)| {
+                let wide = bodies.iter().find(|b| b.1 == id).map_or(wide, |b| b.0.takes(&self.driver, ahead));
                 let others = w.cars.iter().filter(|o| o.id != id && o.id != car.id).map(|o| (o.at, o.half.x.max(0.9)));
                 let others = others.chain(w.people.iter().filter(|m| m.id != id && m.seated.is_none() && !m.dead).map(|m| (m.at, 0.3)));
                 let near: Vec<_> = others.filter(|o| (o.0.y - car.at.y).abs() < 2.0).map(|o| (flat(o.0), o.1)).collect();
@@ -924,24 +977,37 @@ impl Play {
             if side.is_some() || again.is_some() || flees || self.behind > 8.0 {
                 let side = again.map_or(side.unwrap_or(if late { -1.0 } else { 1.0 }), |t| -t.2);
                 self.tried = Some((id, again.map_or(1, |t| (t.1 + 1).min(3)), side));
-                (self.round, self.behind) = (Some((id, side, 0.0)), 0.0);
+                let stood = w.body(id).map_or(pose.at, |(at, _)| flat(at));
+                (self.round, self.behind) = (Some((id, side, 0.0, stood)), 0.0);
                 let what = if walks { "somebody who stands there".into() } else { w.car_there(id) };
                 self.say(w.clock.seconds, format!("round {what}, on the {}", if side > 0.0 { "left" } else { "right" }));
             }
         }
         let mut feet = None;
         let times = self.tried.map_or(1.0, |t| f32::from(t.1));
-        if let Some((id, side, since)) = &mut self.round {
+        if self.askew > 0.0 {
+            self.askew -= w.dt;
+            let astray = wheel::astray(&self.driver, pose).unwrap_or(0.0);
+            if astray.abs() < 0.05 || !room_behind(0.8) {
+                self.askew = 0.0;
+            } else {
+                feet = Some(Pedals { drive: -0.7, steer: -astray.signum(), handbrake: false });
+            }
+        }
+        if let Some((id, side, since, stood)) = &mut self.round {
             *since += w.dt;
             let other = w.body(*id);
             let along = other.map_or(-9.0, |(at, _)| (flat(at) - pose.at).dot(ahead));
             // Whoever is driven round may be passed at arm's length; for anybody else one still brakes.
             let shy = if w.cars.iter().any(|c| c.id == *id) { 5.0 } else { 1.0 };
             let speed = w.cars.iter().find(|c| c.id == *id).map_or(0.0, |c| flat(c.velocity).dot(ahead));
-            let over = leaves_it(speed, &self.driver.line, pose.at, other.map_or(pose.at, |(at, _)| flat(at)));
+            let there = other.map_or(pose.at, |(at, _)| flat(at));
+            let walks = w.people.iter().any(|m| m.id == *id);
+            let over = leaves_it(speed, &self.driver.line, pose.at, there) || walks && wheel::walked_off(*stood, there);
             match other {
                 Some((at, wide)) if !over && along > -1.0 && *since < 7.5 + 1.5 * times => {
                     let left = Vec2::new(ahead.y, -ahead.x);
+                    let wide = bodies.iter().find(|b| b.1 == *id).map_or(wide, |b| b.0.takes(&self.driver, ahead));
                     let aim = flat(at) + left * *side * (wide + car.half.x + ROOM) + ahead * 1.5;
                     let back = *since < 1.6 * times && gap < 2.0 + 3.0 * times;
                     feet = Some(if soul < shy && !back {
@@ -969,8 +1035,9 @@ impl Play {
         if self.stands > 1.5 {
             let room = |side: f32| free(pose.at - ahead * PAST_BACK, (ahead + left * side * 0.6).normalize_or_zero());
             let (l, r) = (room(1.0), room(-1.0));
-            // Where both are open, to the side the way goes.
-            let side = if (l - r).abs() < 1.0 { (to - pose.at).dot(left) } else { l - r };
+            // Where both are open, on the side its way is on: between a lamp and the houses it only meets the lamp again.
+            let nose = pose.at + ahead * car.half.z;
+            let side = if (l - r).abs() < 1.0 { wheel::way_past(&self.driver.line, nose, ahead, to) } else { l - r };
             let side = if side < 0.0 { -1.0 } else { 1.0 };
             // At the same thing again: that side was no good, so the other one, and from further back.
             let again = self.went_past.filter(|p| p.0.distance(pose.at) < 5.0);
@@ -1001,11 +1068,15 @@ impl Play {
         }
         // Who takes themselves to be too far to one side steers to the other.
         let keep = if self.passing.is_some() { -OVERTAKES } else { to_left + to_right };
+        self.keep = keep;
         let aside = Pose { at: pose.at - Vec2::new(-ahead.y, ahead.x) * keep, ..pose };
         let pace = if keep.abs() > 0.4 && self.passing.is_none() { pace.min(9.0) } else { pace };
         let feet = feet.unwrap_or_else(|| self.driver.step(lean::points(car, aside), pace, gap, stop, w.dt));
-        // Keys are down or up: what the pedals want in between becomes short presses.
-        self.steer = lean::steers(car, pose.speed, feet.steer).unwrap_or((self.steer + feet.steer).clamp(-1.0, 1.0));
+        // Keys are down or up: what the pedals want in between becomes short presses. For the wheel of a car these are no good.
+        self.steer = match w.game.vehicles.iter().find(|v| v.entity == car.id && car.leans.is_none()) {
+            Some(v) => wheel::key(&mut self.owed, feet.steer, pose.speed, v.car.steer, w.dt),
+            None => lean::steers(car, pose.speed, feet.steer).unwrap_or((self.steer + feet.steer).clamp(-1.0, 1.0)),
+        };
         self.gas = (self.gas + feet.drive).clamp(-1.0, 1.0);
         // From a stand the key stays down: between short presses whoever rides a bike puts their feet on the ground.
         if feet.drive <= -0.5 && pose.speed.abs() < 0.6 {
@@ -3348,6 +3419,11 @@ impl Plugin for PlayPlugin {
                 stands: 0.0,
                 past: None,
                 went_past: None,
+                askew: 0.0,
+                backed: Vec2::INFINITY,
+                past_end: 0.0,
+                owed: 0.0,
+                keep: 0.0,
                 passing: None,
                 ride: None,
                 off: false,
