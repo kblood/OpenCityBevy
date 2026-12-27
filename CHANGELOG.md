@@ -4,6 +4,15 @@ The newest version stands first. Only what a player notices is listed; every sin
 (`git log`), where each version begins with a commit called `Version 0.5.NN`. How the numbers work is in
 [docs/ROADMAP.md](docs/ROADMAP.md).
 
+## 0.5.58 · 27 December 2026
+
+- Spun Gold, the jeweller, can be robbed: break the glass cases by day, or come at night for the safe in the staff room. A guard walks
+  the floor.
+- What you take there are things and not money. Three Rings Pawn buys them, and so the money only comes when you have got away.
+- A stranger's home can be burgled. By day nobody is in until the owner comes home; in the evening they sit at the television. Look in
+  the kitchen, under the mattress and in the wardrobe.
+- Whoever finds you there is startled, and phones the police unless you see to it that they do not.
+
 ## 0.5.57 · 27 December 2026
 
 - Wren Corner Market and Quay Credit Bank have a staff room with an alarm, a recorder for the cameras and a safe.
