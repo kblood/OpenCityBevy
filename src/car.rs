@@ -139,6 +139,13 @@ impl Model {
         self.wheels[wheel][1]
     }
 
+    /// The most the engine gives, in horsepower.
+    pub fn horses(&self) -> f32 {
+        let last = self.tuning.torque_curve.last().map_or(0.0, |p| p[0]);
+        let watts = (1..=60).map(|i| last * i as f32 / 60.0).map(|rpm| self.torque(rpm) * rpm * std::f32::consts::TAU / 60.0);
+        watts.fold(0.0, f32::max) * self.engine_gain / 735.5
+    }
+
     /// Mean of the torque curve at an engine speed.
     fn torque(&self, rpm: f32) -> f32 {
         let curve = &self.tuning.torque_curve;

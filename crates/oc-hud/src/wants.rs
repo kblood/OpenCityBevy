@@ -266,6 +266,8 @@ pub struct GameCard {
     pub hint: String,
     /// The cross in the middle, as when aiming.
     pub cross: bool,
+    /// No game, only something to read in passing: the prompt stays, and the box is as tall as its text where there is room.
+    pub beside: bool,
     /// A picture of the game's own, such as an arcade cabinet's. It fills the screen, with `title` over it and `text` below.
     pub picture: Option<Drawing>,
 }

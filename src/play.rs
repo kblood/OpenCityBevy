@@ -1601,8 +1601,8 @@ struct Look<'w, 's> {
     cars: Query<'w, 's, Machine, Without<Person>>,
     ships: Query<'w, 's, &'static Body, (With<oc_army::wants::Gunship>, Without<Person>)>,
     soldiers: Query<'w, 's, &'static Body, (With<oc_army::wants::Soldier>, Without<Dead>, Without<Seated>)>,
-    /// Officers who are down behind a car's door.
-    ducked: Query<'w, 's, &'static Body, (With<oc_police::wants::Kneels>, Without<Dead>, Without<Seated>)>,
+    /// Officers behind the open door of their car.
+    covered: Query<'w, 's, &'static Body, (With<oc_police::wants::AtDoor>, Without<Dead>, Without<Seated>)>,
     hounds: Query<'w, 's, &'static Body, With<oc_police::wants::Dog>>,
     army: Res<'w, oc_army::wants::ArmyFront>,
     zoo: Res<'w, oc_animals::plugin::Zoo>,
@@ -2242,7 +2242,7 @@ fn act(
             let block = look.army.0.iter().find(|f| f.1 == oc_army::ROADBLOCK && word(1) == "roadblock");
             let block = block.map(|f| Body { at: Vec3::new(f.0.x, 0.0, f.0.y), half: Vec3::new(3.0, 1.3, 3.0), ..default() });
             let men = look.soldiers.iter().copied().filter(|b| word(1) == "soldier" && watch::in_depot(b.at) == parked);
-            let low = look.ducked.iter().copied().filter(|_| word(1) == "ducked");
+            let low = look.covered.iter().copied().filter(|_| word(1) == "covered");
             let all = all.chain(block).chain(men).chain(low);
             match all.min_by(|a, b| far(a).total_cmp(&far(b))) {
                 // One that is driven through the streets may still be on its way here.
@@ -2826,7 +2826,7 @@ fn act(
                 }),
                 "lies" => w.cars.iter().any(|c| tipped == Some(c.id) && c.lies),
                 "stands" => w.cars.iter().any(|c| tipped == Some(c.id) && !c.lies),
-                "ducked" => !look.ducked.is_empty(),
+                "covered" => !look.covered.is_empty(),
                 "film" => look.showing.on,
                 "nofilm" => !look.showing.on,
                 // A crash replay has its picture, or is over.

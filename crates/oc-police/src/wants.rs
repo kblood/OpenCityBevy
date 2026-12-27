@@ -350,6 +350,10 @@ pub struct Torch;
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub struct Kneels;
 
+/// On an officer who is at their place behind the open door of a car, up or down.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct AtDoor;
+
 /// A front door that stands wide open, seen from above in the car's own frame: x to its right, y ahead, from its middle.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shield {

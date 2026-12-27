@@ -657,6 +657,8 @@ pub struct TipShown {
     pub title: String,
     pub text: String,
     pub hint: String,
+    /// It may go down to the small map.
+    pub tall: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1144,7 +1146,8 @@ pub fn draw(c: &mut Canvas, city: &CityMap, now: &Shown, last: Option<&Shown>) -
     let p = Places::of(c.width as i32, c.height as i32);
     // The wheel lies over others, and the glass and the gas under all: all is drawn again when one of them comes and goes, and when
     // the player sits down at some dials or gets up. There the words take the place of the tip.
-    let under = |s: &Shown| (s.wheel.is_some(), s.aim.scope, s.veil, s.dials, s.over_the_tip(&p), s.dials && s.flight.is_some());
+    let under =
+        |s: &Shown| (s.wheel.is_some(), s.aim.scope, s.veil, s.dials, s.over_the_tip(&p), (s.dials && s.flight.is_some(), s.tip.tall));
     let last = last.filter(|l| under(l) == under(now));
     if last.is_none() {
         c.wipe(c.whole());
@@ -1181,7 +1184,9 @@ pub fn draw(c: &mut Canvas, city: &CityMap, now: &Shown, last: Option<&Shown>) -
     part!(notice, p.notice, |v| draw_notice(c, p.notice, v));
     part!(aim, p.aim, |v| draw_aim(c, p.aim, v));
     if !now.over_the_tip(&p) {
-        part!(tip, p.tip, |v| draw_tip(c, p.tip, v));
+        let deep = if now.tip.tall { p.map.y - 2 - p.tip.y } else { 0 };
+        let place = Area { h: p.tip.h.max(deep), ..p.tip };
+        part!(tip, place, |v| draw_tip(c, place, v));
     }
     // Before the words, which may stand on its place while there is none.
     part!(flight, p.flight, |v| if let Some(v) = v {

@@ -125,7 +125,7 @@ fn turn(playing: Res<Playing>, mut turns: MessageWriter<TurnView>) {
     }
 }
 
-fn card(playing: Res<Playing>, mut card: ResMut<GameCard>, mut bars: ResMut<Bars>) {
+pub(crate) fn card(playing: Res<Playing>, mut card: ResMut<GameCard>, mut bars: ResMut<Bars>) {
     if !playing.is_changed() {
         return;
     }
@@ -140,6 +140,7 @@ fn card(playing: Res<Playing>, mut card: ResMut<GameCard>, mut bars: ResMut<Bars
         text: playing.text.clone(),
         hint: playing.hint.clone(),
         cross: playing.cross,
+        beside: false,
         picture: picture.map(|p| Drawing { width: p.width, height: p.height, count: p.count, dots: p.dots.clone() }),
     });
 }

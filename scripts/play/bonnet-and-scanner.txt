@@ -1,0 +1,43 @@
+# What is under the bonnet of a car, and what the scanner on the phone says of one: price, locks and alarm.
+#   node scripts/smoke.mjs --play scripts/play/bonnet-and-scanner.txt --out test-results/bonnet-and-scanner
+title off
+tap backspace 3
+guard
+weather clear
+hour 13
+place -898 -115 -90
+wait 2
+set car -900 -115 0 mote_hatch
+wait 1
+beside front mote_hatch
+reads 3 open the bonnet
+shot 01-the-bonnet-shut
+tap e
+reads 3 shut the bonnet
+wait 0.8
+shot 02-the-bonnet-open
+tap e
+reads 3 open the bonnet
+wait 1
+
+# ---- the scanner, on the same car and on one at the kerb
+beside left mote_hatch
+tap t
+until menu 3
+choose car scanner
+until nomenu 3
+wait 1.5
+shot 03-scanned
+tap t
+wait 0.5
+place 88.97 93 0
+wait 5
+tap t
+until menu 3
+choose car scanner
+until nomenu 3
+near parked 5
+gaze parked 1.6
+shot 04-parked
+tap t
+state

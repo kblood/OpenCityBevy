@@ -10,23 +10,18 @@ place 126 84 -90
 wait 2
 arm pistol
 stars 3
-until ducked 90
+until covered 90
 police 1
-shot 01-from-the-player
-gaze ducked 0.8
+near covered 8
+gaze covered 0.4
+shot 01-behind-the-door
+wait 0.8
 shot 02-behind-the-door
-near ducked 7
-gaze ducked 0.6
-shot 03-near
-wait 1.5
-gaze ducked 0.3
-shot 04-a-moment-later
-wait 1.5
-gaze ducked 0.3
-shot 05-and-again
+wait 0.8
+shot 03-behind-the-door
+wait 0.8
+shot 04-behind-the-door
+wait 0.8
+gaze covered 0.4
+shot 05-behind-the-door
 state
-
-# ---- off with the door still open
-stars 0
-place 88.97 93 0
-wait 4

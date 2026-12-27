@@ -12,7 +12,7 @@ use crate::{
     right,
     sight::glance,
     wanted::OFFICER_CALL,
-    wants::{Cuffed, HoldDoor, Kneels, PlayerHeld, STATION},
+    wants::{AtDoor, Cuffed, HoldDoor, Kneels, PlayerHeld, STATION},
     wrap, yaw_of,
 };
 use bevy::prelude::*;
@@ -79,8 +79,14 @@ struct Target {
 }
 
 /// Whoever is down behind a door is drawn so, and a bullet finds them there.
-pub fn crouch(mut commands: Commands, mut cops: Query<(Entity, &mut Cop, Has<Dead>)>) {
-    for (who, mut cop, dead) in &mut cops {
+pub fn crouch(mut commands: Commands, mut cops: Query<(Entity, &Body, &mut Cop, Has<Dead>, Has<AtDoor>)>) {
+    for (who, body, mut cop, dead, had) in &mut cops {
+        let there = !dead && cop.behind.is_some_and(|b| b.there(flat(body.at)));
+        if there && !had {
+            commands.entity(who).try_insert(AtDoor);
+        } else if had && !there {
+            commands.entity(who).try_remove::<AtDoor>();
+        }
         let low = cop.ducks && !dead;
         if low != cop.low {
             cop.low = low;

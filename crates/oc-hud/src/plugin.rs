@@ -1596,7 +1596,7 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
     };
 
     // A game within the game has all the keys: no prompt of others counts meanwhile.
-    let hint = game.prompt.as_deref().filter(|_| game.card.title.is_empty()).map_or_else(String::new, |p| p.line());
+    let hint = game.prompt.as_deref().filter(|_| game.card.title.is_empty() || game.card.beside).map_or_else(String::new, |p| p.line());
     let prompt = bindings.rekey(&hint, side, place);
     let notice = hud.feed.first_notice();
     let line = hud.feed.first_line();
@@ -1629,12 +1629,13 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
     let card = &*game.card;
     let tip = if !card.text.is_empty() {
         let say = |text: &str| bindings.say_in(text, side, place);
-        TipShown { title: card.title.clone(), text: say(&card.text), hint: say(&card.hint) }
+        TipShown { title: card.title.clone(), text: say(&card.text), hint: say(&card.hint), tall: card.beside }
     } else {
         let tip = if settings.tips { hud.tips.step(dt, &moment) } else { None };
         tip.map_or(TipShown::default(), |t| TipShown {
             title: t.title.into(),
             text: bindings.say_in(t.text, side, place),
+            tall: false,
             hint: if bindings.label("hide-tip", side).is_empty() { String::new() } else { bindings.say(HINT, side) },
         })
     };

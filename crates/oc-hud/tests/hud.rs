@@ -132,7 +132,12 @@ fn full(w: i32, h: i32, city_at: Vec2, route: &[Vec2]) -> Shown {
         },
         notice: NoticeShown { text: "Mission passed".into(), big: true },
         aim: Aim { gap: Some(6), hit: true, kill: false, hurt: vec![(3, 2), (9, 3)], scope: false },
-        tip: TipShown { title: "Shops".into(), text: bindings.say(TIPS[3].text, Side::Keys), hint: bindings.say(HINT, Side::Keys) },
+        tip: TipShown {
+            title: "Shops".into(),
+            text: bindings.say(TIPS[3].text, Side::Keys),
+            hint: bindings.say(HINT, Side::Keys),
+            tall: false,
+        },
         bar: Some(BarShown { text: "A witness calls the police".into(), fill: 60, good: false }),
         prompt: "F  STEAL THE MOTE HATCH".into(),
         line: LineShown {

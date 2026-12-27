@@ -46,10 +46,10 @@ pub(super) fn on_the_lift(v: &Vehicle, wanted: &Wanted) -> respray::Car {
     respray::Car { shape: v.shape, paint: v.paint, stars: wanted.stars, seen: wanted.seen }
 }
 /// Whether he can prove that this car is his: one that he stole and kept in a garage has no papers.
-pub(super) fn papers(mine: Option<&Mine>, garaged: &Garaged) -> bool {
+pub fn papers(mine: Option<&Mine>, garaged: &Garaged) -> bool {
     mine.and_then(|m| garaged.fleet.get(m.0)).is_some_and(|c| !c.stolen)
 }
-pub(super) fn offer<'a>(v: &'a Vehicle, owned: bool, today: u32, wanted: &Wanted) -> dealer::Offer<'a> {
+pub fn offer<'a>(v: &'a Vehicle, owned: bool, today: u32, wanted: &Wanted) -> dealer::Offer<'a> {
     dealer::Offer { model: &v.model, shape: v.shape, owned, police: police_car(v), wanted: wanted.stars > 0, today }
 }
 

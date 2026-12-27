@@ -9,7 +9,9 @@ mod saving;
 #[cfg(test)]
 mod tests;
 
+pub use cars::{offer, papers};
 pub use estate::Holdings;
+pub use parked::Parked;
 pub use saving::Disk;
 
 use crate::{
