@@ -92,7 +92,7 @@
 //!   treated aid led loads waits rides`), or `door`: at the door of the station; `case nocars`: takes every police car away, during the
 //!   `case` steps from there on; `case hurt [share]`: leaves them so much of their health; `case look [s]`; `case over [s]`:
 //!   until the police are done with them; `case stretcher [metres] [s]`: set down at the side of a stretcher with somebody on it, and
-//!   looks at it
+//!   looks at it. With metres after its seconds, `until` and `look` follow them: set down so near again whenever they are twice as far
 //! - `patrol [s]`: drives along the pavement before the eyes of a patrol car near by, until it says that one should pull over;
 //!   `drive-on [s] [on]`: drives on in spite of it until there is a star, set down on a free piece of lane near by whenever something is in
 //!   front; with `on` it is also well when the time is over

@@ -105,6 +105,11 @@ pub fn outcome(deed: Deed, saw: bool, answer: Answer, luck: f32) -> Outcome {
     }
 }
 
+/// Without any car the officers walk somebody like that to the station however far it is. Others they let go with a letter then.
+pub fn brought_in(deed: Deed, answer: Answer) -> bool {
+    matches!(deed, Deed::Theft | Deed::Robbery | Deed::Weapon) || matches!(answer, Answer::Runs | Answer::Fights)
+}
+
 /// With less than the first share of their health somebody in handcuffs needs a medic, and with less than the second they go with the
 /// ambulance.
 pub const HURT: f32 = 0.5;
@@ -248,6 +253,16 @@ mod tests {
         assert_eq!(outcome(Deed::Robbery, false, Answer::Runs, 0.0), Outcome::Arrest);
         assert_eq!(outcome(Deed::Small, false, Answer::Runs, 0.99), Outcome::Fine);
         assert!(answer(Deed::Robbery, 1.0) == Answer::Fights && answer(Deed::Small, 1.0) == Answer::Runs);
+    }
+
+    #[test]
+    fn whoever_did_worse_or_ran_or_fought_is_brought_in_however_far_it_is() {
+        for deed in DEEDS {
+            // As the outcomes have it: of the worse ones hardly anybody is let go.
+            assert_eq!(brought_in(deed, Answer::Complies), outcomes(deed, true)[3] == 100, "{deed:?}");
+            assert!(brought_in(deed, Answer::Runs) && brought_in(deed, Answer::Fights), "{deed:?}");
+            assert_eq!(brought_in(deed, Answer::Argues), brought_in(deed, Answer::Complies), "{deed:?}");
+        }
     }
 
     #[test]

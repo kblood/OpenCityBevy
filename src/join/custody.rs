@@ -5,13 +5,17 @@ use crate::core::Between;
 use bevy::prelude::*;
 use oc_contract::{Notice, Pay};
 use {
-    oc_figures::figure, oc_people::wants as people, oc_police::wants as police, oc_rescue::wants as rescue, oc_traffic::wants::WaitThere,
+    oc_figures::figure,
+    oc_people::wants as people,
+    oc_police::wants as police,
+    oc_rescue::wants as rescue,
+    oc_traffic::wants::{self as traffic, WaitThere},
 };
 
 pub struct CustodyJoin;
 impl Plugin for CustodyJoin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (halts, strolls, returns, leads, writes, patients, medics).in_set(Between::Answer));
+        app.add_systems(Update, (halts, strolls, signs, returns, leads, writes, patients, medics).in_set(Between::Answer));
     }
 }
 
@@ -25,6 +29,16 @@ fn halts(mut asked: MessageReader<police::HoldCar>, mut wait: MessageWriter<Wait
 
 fn strolls(mut free: MessageReader<police::WalkOn>, mut stroll: MessageWriter<people::StrollOn>) {
     stroll.write_batch(free.read().map(|w| people::StrollOn { who: w.who }));
+}
+
+/// Officers cross by the lights the cars obey.
+fn signs(signals: Res<traffic::Signals>, mut show: ResMut<police::WalkSigns>) {
+    for j in &signals.junctions {
+        let walk = j.walk.map(|w| w == traffic::WalkLamp::Walk);
+        if show.0.get(&j.id) != Some(&walk) {
+            show.0.insert(j.id.clone(), walk);
+        }
+    }
 }
 
 /// Nothing is said of a mugger who has none of the player's money.

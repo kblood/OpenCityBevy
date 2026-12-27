@@ -4,12 +4,13 @@
 use super::{CarSeen, Cop, Duty, Out, POLICE, Police, Unit, boats::Aboard, know::CASES, line, officers, units};
 use crate::{
     Plan, ahead,
-    course::{Answer, BADLY, CAUGHT, Deed, HURT, Outcome, Stage, answer, custody_words, excuse, outcome, reason, verdict},
+    course::{Answer, BADLY, CAUGHT, Deed, HURT, Outcome, Stage, answer, brought_in, custody_words, excuse, outcome, reason, verdict},
     flat, force, nav, officer, right,
     roads::Path,
+    walks::{Comes, Crossing, Next, Route, may_cross},
     wants::{
-        Aid, Arrested, Cases, HoldCar, InHand, Kneels, Leads, Medics, NeedsMedic, Rehearsal, STATION_ROOM, WalkOn, Writes, at_station,
-        into_station,
+        Aid, Arrested, Cases, HoldCar, InHand, Kneels, Leads, Medics, NeedsMedic, Rehearsal, STATION_ROOM, WalkOn, WalkSigns, Writes,
+        at_station, into_station,
     },
     yaw_of,
 };
@@ -42,8 +43,11 @@ const LOST: f64 = 7.0;
 /// Walking pace, with a hand on the arm.
 const LEADS: f32 = 1.35;
 /// To a car further away than the first nobody is led while another one may come for them. When none came they walk as far as the second,
-/// to their own car or to the station.
+/// to their own car or to the station. Whoever is `brought_in` is led to the station however far that is.
 const WALKS: (f32, f32) = (90.0, 250.0);
+/// Straight to the station if it is no further than the first, else along the pavements. Further beside that way than the second they
+/// look for a new one.
+const PAVEMENT: (f32, f32) = (30.0, 12.0);
 /// This near the station's door they are there and go in. Out of the player's sight and further away than the second they are gone at
 /// once. After the third, in seconds, whoever is in the room or, held up by something, right before its door is gone in any case.
 const STATION_DOOR: (f32, f32, f64) = (1.0, 30.0, 10.0);
@@ -104,6 +108,8 @@ pub struct Course {
     waited: bool,
     /// They walk to the station, not to a car.
     home: bool,
+    /// The way there along the pavements.
+    route: Option<Route>,
     /// None came, and they have set out on foot: to the officers' own car, and to the station.
     tried: [bool; 2],
     /// On the way: how near they have come to its end, and when.
@@ -141,6 +147,7 @@ impl Course {
             ask_at: 0.0,
             waited: false,
             home: false,
+            route: None,
             tried: [false; 2],
             nearest: (f32::INFINITY, 0.0),
             kneels: None,
@@ -152,6 +159,10 @@ impl Course {
     fn go_on(&mut self, stage: Stage, now: f64) {
         (self.stage, self.since, self.said, self.ask_at, self.goal) = (stage, now, 0, 0.0, None);
         self.nearest = (f32::INFINITY, now);
+    }
+    /// They are on their way to the station.
+    pub fn on_foot(&self) -> bool {
+        self.stage == Stage::Led && self.home && self.said < 2
     }
     /// In the car, and no officer on foot has anything to do with it.
     pub fn rides(&self) -> bool {
@@ -294,6 +305,7 @@ type People<'w, 's> = Query<
 struct Ground<'a> {
     solids: &'a Solids,
     cars: &'a [Plan],
+    signs: &'a WalkSigns,
     now: f64,
     dt: f32,
 }
@@ -381,6 +393,7 @@ pub(super) fn step(
     town: Res<Town>,
     view: Option<Res<View>>,
     rehearsal: Res<Rehearsal>,
+    signs: Res<WalkSigns>,
     mut police: ResMut<Police>,
     mut told: ResMut<Cases>,
     mut medics: MessageReader<Medics>,
@@ -426,7 +439,7 @@ pub(super) fn step(
     }
 
     let cars = officers::outlines(&p.cars);
-    let g = Ground { solids: &town.solids, cars: &cars, now, dt };
+    let g = Ground { solids: &town.solids, cars: &cars, signs: &signs, now, dt };
     let mut plans = 2;
     let medics: Vec<Medics> = medics.read().copied().collect();
     let stars = p.level.stars();
@@ -725,8 +738,10 @@ pub(super) fn step(
                     if let Some((_, seat)) = door {
                         c.seat = seat;
                     }
-                    if far < c.nearest.0 - 1.0 {
-                        c.nearest = (far, now);
+                    // Along the pavements, if that is how they go.
+                    let left = c.route.as_ref().map_or(far, Route::left);
+                    if left < c.nearest.0 - 1.0 {
+                        c.nearest = (left, now);
                     }
                     let late = now - c.nearest.1 > c.stage.limit();
                     // On foot because no car came: the one that was sent for may still turn up on the way.
@@ -747,7 +762,7 @@ pub(super) fn step(
                             end = Some(End::Gone);
                         } else if waited > c.stage.limit() {
                             // They do not get to the door.
-                            (next, end) = otherwise(p, &units, c, who, at, now);
+                            (next, end) = otherwise(p, &units, c, deed, who, at, now);
                         }
                     } else if c.home && (far < STATION_DOOR.0 || late && far < 8.0) {
                         // Where something stands before the door they are there a little earlier.
@@ -755,13 +770,18 @@ pub(super) fn step(
                         info!("{now:.1} somebody in handcuffs is at the station, {:.0} s after the first word", now - c.began);
                         officer_says(&mut out, "Here we are.");
                         out.noise("door", spot);
-                    } else if let Some(car) = came.filter(|car| (c.home || *car != c.car) && door_of(*car) < far) {
-                        (c.car, c.home) = (car, false);
+                    } else if let Some(car) = came.filter(|car| (c.home || *car != c.car) && door_of(*car) < left) {
+                        // If they do not get into it, they walk on.
+                        c.tried[1] &= !(c.home && brought_in(deed, c.answer));
+                        (c.car, c.home, c.route) = (car, false, None);
                         c.nearest = (f32::INFINITY, now);
                     } else if !c.home && (far < 1.3 || late && far < 8.0) {
                         next = Some(Stage::Loads);
-                    } else if late || far > if c.waited { WALKS.1 } else { WALKS.0 } {
-                        (next, end) = otherwise(p, &units, c, who, at, now);
+                    } else if late || !c.home && far > if c.waited { WALKS.1 } else { WALKS.0 } {
+                        if late {
+                            info!("{now:.1} somebody in handcuffs gets no further at {at:.0}, {left:.0} m from where they are led");
+                        }
+                        (next, end) = otherwise(p, &units, c, deed, who, at, now);
                     }
                 }
                 Stage::Loads => {
@@ -773,7 +793,7 @@ pub(super) fn step(
                         }
                         info!("{now:.1} somebody is taken away in a police car at {at:.0}, {:.0} s after the first word", now - c.began);
                     } else if late || !usable(&units, c.car, who) {
-                        (next, end) = otherwise(p, &units, c, who, at, now);
+                        (next, end) = otherwise(p, &units, c, deed, who, at, now);
                     } else if now >= c.ask_at {
                         c.ask_at = now + 1.5;
                         // Where one door is blocked they try the other one.
@@ -791,7 +811,7 @@ pub(super) fn step(
                         next = Some(Stage::Led);
                     } else if late {
                         info!("{now:.1} no car has come for somebody in handcuffs at {at:.0}: {}", holds_up(p, &units, c.fetch, at));
-                        (next, end) = otherwise(p, &units, c, who, at, now);
+                        (next, end) = otherwise(p, &units, c, deed, who, at, now);
                     }
                 }
                 Stage::Rides => {
@@ -799,7 +819,7 @@ pub(super) fn step(
                     if seated.is_none() {
                         // Pulled out. An officer who stands right there keeps them.
                         if officer.is_some() && near < 12.0 && !c.waited {
-                            (next, end) = otherwise(p, &units, c, who, at, now);
+                            (next, end) = otherwise(p, &units, c, deed, who, at, now);
                         } else {
                             end = Some(End::Flees);
                         }
@@ -870,11 +890,13 @@ pub(super) fn step(
 }
 
 /// They cannot be taken away in that car. Another one has to come, once. When none does they walk to the officers' own car or to the
-/// station, whichever is nearer, and then to the other of the two. Only when neither can be reached they are let go.
+/// station, whichever is nearer, and then to the other of the two. Only when neither can be reached they are let go, or when both are
+/// too far away for what they have done.
 fn otherwise(
     p: &Police,
     units: &Query<(&mut Unit, &Vehicle)>,
     c: &mut Course,
+    deed: Deed,
     who: Entity,
     at: Vec2,
     now: f64,
@@ -890,12 +912,15 @@ fn otherwise(
     let own = back_door_of(p, units, c.unit, who, at).map(|d| d.0.distance(at));
     let ways = [own, Some(STATION_ROOM.0.outside.distance(at))];
     let ways = ways.into_iter().enumerate().filter_map(|(i, far)| Some((i, far?)));
-    let ways = ways.filter(|(i, far)| !c.tried[*i] && *far < WALKS.1);
+    let brings = brought_in(deed, c.answer);
+    let ways = ways.filter(|(i, far)| !c.tried[*i] && (*far < WALKS.1 || *i == 1 && brings));
     let Some((i, far)) = ways.min_by(|a, b| a.1.total_cmp(&b.1)) else { return (None, Some(End::WalksOn)) };
     c.tried[i] = true;
     (c.home, c.car) = (i == 1, c.unit);
+    c.route = if c.home && far > PAVEMENT.0 { p.walks.way(at, STATION_ROOM.0.outside) } else { None };
     let to = if c.home { "to the station" } else { "to the officers' own car" };
-    info!("{now:.1} somebody in handcuffs at {at:.0} is led {to}, {far:.0} m");
+    let long = c.route.as_ref().map_or(far, Route::left);
+    info!("{now:.1} somebody in handcuffs at {at:.0} is led {to}, {long:.0} m");
     (Some(Stage::Led), None)
 }
 
@@ -934,6 +959,31 @@ fn led_to(p: &Police, units: &Query<(&mut Unit, &Vehicle)>, c: &Course, who: Ent
         true => Some((if c.said == 2 { into_station(at) } else { STATION_ROOM.0.outside }, c.seat)),
         false => back_door_of(p, units, c.car, who, at),
     }
+}
+
+/// Where they walk now on their way along the pavements, if that is how they go. Before a crossing they wait.
+fn led_on(p: &Police, g: &Ground, c: &mut Course, at: Vec2) -> Option<Next> {
+    if !c.on_foot() {
+        return None;
+    }
+    if c.route.as_ref()?.off() > PAVEMENT.1 {
+        // A fire or a blow has driven them off.
+        c.route = p.walks.way(at, STATION_ROOM.0.outside);
+    }
+    let free = |over: &Crossing, way: &Route, waited: f32| {
+        let walk = over.light.and_then(|l| Some(g.signs.0.get(p.walks.junctions.get(l.junction)?)?[l.axis]));
+        let cars = p.cars.iter().map(|v| Comes { at: v.plan.at, velocity: v.velocity, half: v.plan.half.y });
+        may_cross(way.place(over.from), way.place(over.to), walk, cars, LEADS, waited)
+    };
+    let next = c.route.as_mut()?.next(at, g.dt, free);
+    match next {
+        // Whoever waits there is not held up by anything.
+        Next::Waits => c.nearest.1 = g.now,
+        // The rest is not far.
+        Next::End => (c.route, c.nearest) = (None, (f32::INFINITY, g.now)),
+        Next::To(_) => {}
+    }
+    Some(next).filter(|n| *n != Next::End)
 }
 
 /// The nearer door to a free back seat of that police car, and that seat. Of a car that drives out of a junction first it is where that
@@ -1105,11 +1155,16 @@ fn moves(
         }
         // Never a step without the officer.
         Stage::Led if c.there => {
-            if let Some((door, _)) = led_to(p, units, c, who, at) {
-                walk.way = c.walker.way(g.solids, g.cars, body.at, door, now, g.dt, plans);
-                walk.speed = LEADS;
-            }
             walk.face = None;
+            if let Some(to) = led_on(p, g, c, at).or_else(|| led_to(p, units, c, who, at).map(|d| Next::To(d.0))) {
+                match to {
+                    Next::To(to) => {
+                        walk.way = c.walker.way(g.solids, g.cars, body.at, to, now, g.dt, plans);
+                        walk.speed = LEADS;
+                    }
+                    _ => walk.face = Some(yaw),
+                }
+            }
         }
         _ => {}
     }

@@ -25,6 +25,7 @@ use crate::{
     force::{self, Dispatcher},
     hide, nav, officer, park, perch, roadblock, roads,
     sight::{Crowns, Eye, Sighting},
+    walks,
     wanted::{CarLook, Level, Suspect},
     wants::{self, PlayerHeld, RedLanes},
 };
@@ -41,6 +42,8 @@ pub const POLICE: &str = "police";
 const CAR: &str = "police_saloon";
 const HEAVY_CAR: &str = "tolvan_box";
 const PAINT: u32 = 0x1C2642;
+/// The road class of an alley. The pavement runs straight across its mouth, so nobody waits there.
+const ALLEY: u8 = 4;
 
 /// Add it once core has registered the contract's messages. Its order among the other systems' plugins does not matter.
 pub struct PolicePlugin;
@@ -77,6 +80,7 @@ impl Plugin for PolicePlugin {
             .init_resource::<wants::HandsOff>()
             .init_resource::<wants::Unseen>()
             .init_resource::<wants::StopLines>()
+            .init_resource::<wants::WalkSigns>()
             .init_resource::<wants::Rehearsal>()
             .init_resource::<wants::Cases>()
             .add_message::<wants::WalkOn>()
@@ -219,6 +223,8 @@ struct Standing {
 #[derive(Resource)]
 struct Police {
     roads: roads::Roads,
+    /// Pavements and crossings.
+    walks: walks::Walks,
     /// Kerbside parking.
     strips: Vec<(Vec2, Vec2)>,
     loaded: bool,
@@ -292,6 +298,7 @@ impl Default for Police {
     fn default() -> Police {
         Police {
             roads: roads::Roads::default(),
+            walks: walks::Walks::default(),
             strips: vec![],
             loaded: false,
             dice: Dice(0x9011CE),
@@ -685,8 +692,10 @@ fn observe(
         p.loaded = true;
         p.strips = town.city.parking.iter().map(|s| (s.from.into(), s.to.into())).collect();
         let text = oc_platform::fs::read_to_string(town.folder.join("graph.json")).map_err(|e| e.to_string());
-        match text.and_then(|t| roads::Roads::parse(&t)) {
-            Ok(roads) => p.roads = roads,
+        let streets = town.city.tiles.iter().flat_map(|t| &t.roads).filter(|r| r.kind != ALLEY);
+        let streets: Vec<[f32; 4]> = streets.map(|r| [r.x0, r.z0, r.x1, r.z1]).collect();
+        match text.and_then(|t| Ok((roads::Roads::parse(&t)?, walks::Walks::parse(&t, &streets)?))) {
+            Ok(net) => (p.roads, p.walks) = net,
             Err(e) => warn!("no roads for the police: {e}"),
         }
     }

@@ -513,8 +513,11 @@ fn far_from_the_player_it_is_only_decided_how_it_ends() {
 
 /// Somebody in handcuffs is about to be led off: sets them and both officers down somewhere else, and the player beside them.
 fn cuffed_at(at: Vec3) -> (Game, Entity, Entity, Seen) {
-    let (mut g, unit) = patrol(Answer::Complies, Outcome::Arrest, None);
-    let who = criminal(&mut g, CrimeKind::Robbery);
+    cuffed_for(CrimeKind::Robbery, Answer::Complies, at)
+}
+fn cuffed_for(what: CrimeKind, answer: Answer, at: Vec3) -> (Game, Entity, Entity, Seen) {
+    let (mut g, unit) = patrol(answer, Outcome::Arrest, None);
+    let who = criminal(&mut g, what);
     let mut seen = Seen::default();
     seen.until(&mut g, who, Some(Stage::Led), 100.0);
     let crew = g.app.world().get::<Unit>(unit).unwrap().crew.clone();
@@ -606,6 +609,113 @@ fn without_any_car_they_walk_to_the_station_and_go_in_also_when_somebody_looks()
         assert!(there < 20.0, "{looks}: {there} s before the door");
         assert!(g.app.world().get_entity(who).is_err() && g.arrested == 1, "{looks}: they are not brought in");
     }
+}
+
+/// A pavement in a straight line north of the station's door, 450 m long, with a crossing with a light at z = -150.
+const PAVEMENT: f32 = 234.0;
+const CROSSES: (f32, f32) = (-150.0, -138.0);
+const FAR: Vec3 = Vec3::new(PAVEMENT, 0.0, -330.0);
+
+/// Somebody in handcuffs at the far end of a pavement. No car gets there, and their own is as far away as the station.
+fn far_from_the_station(what: CrimeKind, answer: Answer, points: &[(f32, f32)]) -> (Game, Entity, Entity, Seen) {
+    let first = Vec3::new(points[0].0, 0.0, points[0].1);
+    let (mut g, unit, who, seen) = cuffed_for(what, answer, first);
+    let nodes = points.iter().map(|(x, z)| format!(r#"{{"id":"{x}:{z}","x":{x},"z":{z}}}"#)).collect::<Vec<_>>().join(",");
+    let line = |w: &[(f32, f32)]| {
+        let kind = if (w[0].1, w[1].1) == CROSSES { "crossing" } else { "sidewalk" };
+        format!(r#"{{"kind":"{kind}","a":"{}:{}","b":"{}:{}","junction":"lights"}}"#, w[0].0, w[0].1, w[1].0, w[1].1)
+    };
+    let lines = points.windows(2).map(line).collect::<Vec<_>>().join(",");
+    let text = format!(r#"{{"intersections":[{{"id":"lights","mode":"signal"}}],"walk":{{"nodes":[{nodes}],"edges":[{lines}]}}}}"#);
+    g.police().walks = crate::walks::Walks::parse(&text, &[]).unwrap();
+    (g, unit, who, seen)
+}
+/// The player keeps beside them for a moment. Where they are, as long as anybody deals with them.
+fn follows(g: &mut Game, who: Entity) -> Option<Vec2> {
+    g.run(0.051);
+    if g.police().cases.is_empty() {
+        return None;
+    }
+    let (at, me) = (g.app.world().get::<Body>(who)?.at, g.me);
+    let beside = at + Vec3::new(9.0, 0.0, 0.0);
+    g.place(me, beside);
+    g.app.insert_resource(View { eye: beside + Vec3::Y * 2.0, forward: Vec3::NEG_X });
+    Some(flat(at))
+}
+fn lights(g: &mut Game, walk: bool) {
+    g.app.insert_resource(crate::wants::WalkSigns([("lights".into(), [false, walk])].into()));
+}
+
+#[test]
+fn a_robber_is_walked_to_the_station_however_far_it_is_and_across_the_street_at_green() {
+    let points = [(PAVEMENT, FAR.z), (PAVEMENT, CROSSES.0), (PAVEMENT, CROSSES.1), (PAVEMENT, 121.0)];
+    let (mut g, _, who, mut seen) = far_from_the_station(CrimeKind::Robbery, Answer::Complies, &points);
+    lights(&mut g, false);
+    seen.until(&mut g, who, Some(Stage::Waits), 1.0);
+    seen.until(&mut g, who, Some(Stage::Led), 95.0);
+    let (mut last, mut waits, mut seconds) = (flat(FAR), 0.0, 0.0);
+    while let Some(at) = follows(&mut g, who) {
+        seconds += 0.05;
+        assert!(seconds < 480.0, "still at {at}");
+        assert!(at.y > 115.0 || (at.x - PAVEMENT).abs() < 2.0, "beside the pavement at {at}");
+        if waits < 60.0 {
+            assert!(at.y < CROSSES.0 + 0.5, "in the street at red, after {waits} s, at {at}");
+            waits += if at.y > CROSSES.0 - 1.5 { 0.05 } else { 0.0 };
+            lights(&mut g, waits >= 60.0);
+        }
+        last = at;
+    }
+    assert!(waits >= 60.0 && crate::wants::STATION_ROOM.0.holds(last), "last at {last} after {seconds} s");
+    assert!(g.app.world().get_entity(who).is_err() && g.arrested == 1, "they are not brought in");
+}
+
+#[test]
+fn so_far_from_the_station_only_whoever_did_worse_or_ran_is_walked_there() {
+    use Answer::*;
+    for (what, answer, walks) in [
+        (CrimeKind::Assault, Complies, false),
+        (CrimeKind::Assault, Runs, true),
+        (CrimeKind::CarTheft, Complies, true),
+        (CrimeKind::Murder, Complies, true),
+    ] {
+        let (mut g, _, who, mut seen) = far_from_the_station(what, answer, &[(PAVEMENT, FAR.z), (PAVEMENT, 121.0)]);
+        seen.until(&mut g, who, Some(Stage::Waits), 1.0);
+        for _ in 0..2100 {
+            g.run(0.051);
+        }
+        let on_foot = g.police().cases.iter().any(|c| c.course.as_ref().is_some_and(|c| c.on_foot()));
+        assert_eq!((on_foot, owner(&g, who) == POLICE), (walks, walks), "{what:?}, {answer:?}: {seen:?}");
+    }
+}
+
+#[test]
+fn a_car_that_becomes_free_still_comes_for_somebody_who_is_on_foot_to_the_station() {
+    // Past the block: its street is 30 m beside them from z = -90 on.
+    let points = [(130.0, FAR.z), (130.0, 121.0), (234.0, 121.0)];
+    let (mut g, unit, who, mut seen) = far_from_the_station(CrimeKind::Robbery, Answer::Complies, &points);
+    seen.until(&mut g, who, Some(Stage::Waits), 1.0);
+    seen.until(&mut g, who, Some(Stage::Led), 95.0);
+    // The one that was sent for them does not get through.
+    if let Some(car) = g.police().cases[0].course.as_ref().unwrap().fetch {
+        let crew = g.app.world().get::<Unit>(car).map_or(vec![], |u| u.crew.clone());
+        crew.into_iter().chain([car]).for_each(|e| _ = g.app.world_mut().despawn(e));
+    }
+    let mut free = None;
+    for _ in 0..8000 {
+        let Some(at) = follows(&mut g, who) else { panic!("over at last") };
+        if free.is_none() && at.y > -110.0 {
+            let make = move |mut commands: Commands, mut out: Out, mut police: ResMut<Police>, clock: Res<Clock>| {
+                let at = Vec2::new(98.0, -20.0);
+                make_unit(&mut commands, &mut out, &mut police, at, 0.0, Duty::Patrol, 2, false, None, clock.seconds)
+            };
+            free = Some(g.app.world_mut().run_system_once(make).unwrap());
+        }
+        if let Some(seat) = g.app.world().get::<Seated>(who) {
+            assert!(Some(seat.car) == free && seat.car != unit && at.y < 100.0, "at {at}");
+            return;
+        }
+    }
+    panic!("nobody took them along");
 }
 
 #[test]

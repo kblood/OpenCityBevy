@@ -27,6 +27,7 @@ pub mod sight;
 pub mod squad;
 pub mod stops;
 pub mod turn;
+pub mod walks;
 pub mod wanted;
 
 #[cfg(feature = "game")]
