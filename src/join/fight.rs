@@ -94,7 +94,7 @@ pub fn fire_back(
         let past_cars = || {
             let (own, theirs) = (seated.car, foe_seat.map(|s| s.car));
             let others = cars.iter().filter(|c| c.0 != own && Some(c.0) != theirs);
-            let mut metal = others.map(|(id, b)| trace::Car { id, at: b.at, yaw: b.yaw, half: b.half });
+            let mut metal = others.map(|(id, b)| trace::Car { id, at: b.at, yaw: b.yaw, half: b.half, doors: Default::default() });
             let (dir, far) = (way.normalize_or_zero(), way.length());
             !metal.any(|c| c.reach(from, dir).is_some_and(|d| d < far))
         };

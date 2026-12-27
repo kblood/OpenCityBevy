@@ -461,7 +461,7 @@ mod tests {
         for kind in &KINDS {
             let facts = oc_vehicles::facts::of(kind.model);
             let middle = Vec3::Z * (facts.z[0] + facts.z[1]) / 2.0;
-            let car = Car { id: 9, at: Vec3::ZERO, yaw: 0.0, half: facts.size / 2.0 };
+            let car = Car { id: 9, at: Vec3::ZERO, yaw: 0.0, half: facts.size / 2.0, doors: Default::default() };
             let seats: Vec<Vec3> = facts.seats.iter().take(kind.crew as usize).map(|s| *s - middle).collect();
             let sits = |(i, hips): (usize, &Vec3)| Someone {
                 id: i,

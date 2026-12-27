@@ -55,6 +55,37 @@ pub struct Car<K> {
     pub at: Vec3,
     pub yaw: f32,
     pub half: Vec3,
+    pub doors: Doors,
+}
+
+/// A door that stands open, in the car's own frame: x to its left, y ahead, from its middle, and the metal below the window by its
+/// height over the road.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Leaf {
+    pub hinge: Vec2,
+    pub edge: Vec2,
+    pub low: f32,
+    pub high: f32,
+}
+pub type Doors = [Option<Leaf>; 4];
+/// Whoever stands this near to an open door shoots past it.
+const LEANS: f32 = 0.95;
+
+impl Leaf {
+    /// Distance along the unit ray to its metal, on a car that stands at `at`.
+    fn hit(&self, at: Vec3, yaw: f32, from: Vec3, dir: Vec3) -> Option<f32> {
+        let own = |v: Vec3| Vec2::new(v.dot(left(yaw)), v.dot(forward(yaw)));
+        let (o, way, leaf) = (own(from - at), own(dir), self.edge - self.hinge);
+        let nearest = self.hinge + leaf * ((o - self.hinge).dot(leaf) / leaf.length_squared().max(1e-4)).clamp(0.0, 1.0);
+        let cross = way.perp_dot(leaf);
+        if cross.abs() < 1e-5 || nearest.distance(o) < LEANS {
+            return None;
+        }
+        let off = self.hinge - o;
+        let (t, share) = (off.perp_dot(leaf) / cross, off.perp_dot(way) / cross);
+        let high = from.y + dir.y * t - at.y;
+        (t >= 0.0 && (0.0..=1.0).contains(&share) && (self.low..=self.high).contains(&high)).then_some(t)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -278,6 +309,11 @@ impl<K: Copy + PartialEq> Scene<'_, K> {
             if let Some(t) = body.filter(|t| *t < distance) {
                 (distance, what) = (t, Struck::Car(car.id));
             }
+            for t in car.doors.iter().flatten().filter_map(|d| d.hit(car.at, car.yaw, from, dir)) {
+                if t < distance {
+                    (distance, what) = (t, Struck::Car(car.id));
+                }
+            }
             if let Some(t) = cabin {
                 windows.push((t, car.id));
             }
@@ -393,7 +429,7 @@ mod tests {
     #[test]
     fn a_car_stops_bullets_but_its_windows_do_not_save_the_driver() {
         let solids = World::default();
-        let car = Car { id: 9, at: Vec3::new(0.0, 0.0, 10.0), yaw: 0.0, half: Vec3::new(0.9, 0.74, 2.1) };
+        let car = Car { id: 9, at: Vec3::new(0.0, 0.0, 10.0), yaw: 0.0, half: Vec3::new(0.9, 0.74, 2.1), doors: Doors::default() };
         let driver = Someone { id: 1, at: car.at, yaw: 0.0, pose: Pose::Seat(car.hips(0, car.at)), car: Some(9) };
         let behind = person(2, Vec3::new(0.0, 0.0, 14.0));
         let people = [driver, behind];
@@ -410,6 +446,27 @@ mod tests {
 
     /// The driver of an ambulance, a fire engine, a tow truck and a box truck, by the sizes and the seats of the real ones. The windows
     /// of such a car are much lower than its roof lets one think.
+    /// An officer behind the open door of their car: safe while down, but not when they come up.
+    #[test]
+    fn an_open_door_stops_what_comes_below_its_window() {
+        let solids = World::from_boxes(vec![]);
+        let door = Leaf { hinge: Vec2::new(0.86, 0.95), edge: Vec2::new(1.85, 0.5), low: 0.2, high: 0.99 };
+        let mut car = Car { id: 9, at: Vec3::ZERO, yaw: 0.0, half: Vec3::new(0.95, 0.83, 2.43), doors: [Some(door), None, None, None] };
+        let from = Vec3::new(1.45, 1.4, 15.0);
+        let shot = |car: Car<u32>, pose: Pose, high: f32| {
+            let officer = Someone { pose, ..person(1, Vec3::new(1.45, 0.0, 0.1)) };
+            let to = officer.at + Vec3::Y * high;
+            Scene { solids: &solids, people: &[officer], cars: &[car] }.shoot(&[], from, (to - from).normalize(), 40.0).what
+        };
+        assert_eq!(shot(car, Pose::Kneeling, 0.6), Struck::Car(9));
+        assert!(matches!(shot(car, Pose::Standing, 1.25), Struck::Person(1, _)), "over the metal, through the window");
+        // Out from behind it: the muzzle is right at the door.
+        let (muzzle, out) = (Vec3::new(1.45, 0.9, 0.3), Vec3::Z);
+        assert_eq!(Scene { solids: &solids, people: &[], cars: &[car] }.shoot(&[], muzzle, out, 40.0).what, Struck::Nothing);
+        car.doors = Doors::default();
+        assert!(matches!(shot(car, Pose::Kneeling, 0.6), Struck::Person(1, _)), "shut or torn off");
+    }
+
     #[test]
     fn whoever_sits_in_a_tall_car_is_hit_through_its_windows() {
         let solids = World::default();
@@ -420,7 +477,7 @@ mod tests {
             (Vec3::new(1.236, 1.7, 3.808), Vec3::new(0.6, 1.45, 2.6)),
         ] {
             for yaw in [0.0, 1.1, -2.6] {
-                let car = Car { id: 9, at: Vec3::new(40.0, 0.3, -7.0), yaw, half };
+                let car = Car { id: 9, at: Vec3::new(40.0, 0.3, -7.0), yaw, half, doors: Doors::default() };
                 let world = |p: Vec3| car.at + left(yaw) * p.x + Vec3::Y * p.y + forward(yaw) * p.z;
                 let seat = |id: u32, x: f32| {
                     let body = world(hips * Vec3::new(x, 1.0, 1.0));
@@ -459,7 +516,7 @@ mod tests {
     #[test]
     fn an_empty_van_is_metal_and_glass_as_before() {
         let solids = World::default();
-        let car = Car { id: 9, at: Vec3::ZERO, yaw: 0.0, half: Vec3::new(1.1, 1.475, 3.15) };
+        let car = Car { id: 9, at: Vec3::ZERO, yaw: 0.0, half: Vec3::new(1.1, 1.475, 3.15), doors: Doors::default() };
         let scene = Scene { solids: &solids, people: &[], cars: &[car] };
         for (y, z, hits) in [(1.5, 3.0, true), (1.9, 3.0, false), (1.9, 1.5, true), (3.1, 0.0, false)] {
             let hit = scene.shoot(&[], Vec3::new(9.0, y, z), Vec3::NEG_X, 60.0).what == Struck::Car(9);

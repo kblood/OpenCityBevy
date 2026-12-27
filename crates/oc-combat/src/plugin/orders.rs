@@ -131,7 +131,7 @@ pub fn player(
     *takedown = Takedown::default();
     let Some(id) = folk.iter().find(|p| p.player).map(|p| p.id) else { return };
     // Only a car that stands still is cover.
-    let resting: Vec<Entity> = cars.iter().filter(|(_, b, _)| b.velocity.length() < 0.5).map(|(id, ..)| id).collect();
+    let resting: Vec<Entity> = cars.iter().filter(|(_, b, ..)| b.velocity.length() < 0.5).map(|(id, ..)| id).collect();
     let ride = folk.get(id).ok().and_then(|p| aboard(p.seated, p.body, &cars));
     let cars = all_cars(&cars);
     let people = everybody(&folk, &cars, now);

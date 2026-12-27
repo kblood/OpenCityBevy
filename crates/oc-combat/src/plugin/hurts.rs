@@ -34,13 +34,13 @@ pub fn accidents(
             continue;
         }
         let car = cars.get(hit.car).ok();
-        let way = car.map(|(_, b, _)| b.velocity.normalize_or_zero()).unwrap_or_default();
+        let way = car.map(|(_, b, ..)| b.velocity.normalize_or_zero()).unwrap_or_default();
         p.fight.down_until = p.fight.down_until.max(now + f64::from(lie));
         p.fight.drop_everything(now + f64::from(lie));
         out.sound("hit_blunt", hit.at, 1.0);
         out.hurt.write(Hurt {
             who: hit.who,
-            by: car.and_then(|(_, _, v)| v.seats[0]),
+            by: car.and_then(|(_, _, v, _)| v.seats[0]),
             amount,
             how: Harm::Car,
             at: hit.at,
@@ -49,7 +49,7 @@ pub fn accidents(
     }
     for crash in crashes.read() {
         let amount = health::crash(crash.speed);
-        let Ok((_, _, vehicle)) = cars.get(crash.car) else { continue };
+        let Ok((_, _, vehicle, _)) = cars.get(crash.car) else { continue };
         if amount <= 0.0 {
             continue;
         }

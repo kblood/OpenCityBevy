@@ -21,7 +21,7 @@ pub struct Aboard {
 /// `body` is the one of the person: core keeps it at the hips.
 pub fn aboard(seated: Option<&Seated>, body: &Body, cars: &Cars) -> Option<Aboard> {
     let seated = seated?;
-    let (_, car, _) = cars.get(seated.car).ok()?;
+    let (_, car, ..) = cars.get(seated.car).ok()?;
     let along = (body.at - car.at).dot(forward(car.yaw)).clamp(-car.half.z, car.half.z);
     let seat = Seat { at: car.at, yaw: car.yaw, half: car.half, seat: seated.seat, along };
     Some(Aboard { car: seated.car, seat, velocity: car.velocity })

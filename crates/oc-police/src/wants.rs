@@ -350,6 +350,23 @@ pub struct Torch;
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub struct Kneels;
 
+/// A front door that stands wide open, seen from above in the car's own frame: x to its right, y ahead, from its middle.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shield {
+    pub hinge: Vec2,
+    pub edge: Vec2,
+}
+/// On a police car: its front doors, left and right, for the crew to go down behind. **Core writes it**, and leaves out one that
+/// was torn off.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Shields(pub [Option<Shield>; 2]);
+/// An officer keeps this front door open, 0 left and 1 right, for a moment more. Sent in each frame. **Core answers.**
+#[derive(Message, Clone, Copy, Debug)]
+pub struct HoldDoor {
+    pub car: Entity,
+    pub side: usize,
+}
+
 /// The police dog, next to its `Body` (at its feet). **Core draws it.**
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
 pub struct Dog {

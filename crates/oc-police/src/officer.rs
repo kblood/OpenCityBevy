@@ -66,6 +66,10 @@ pub struct Sense {
     pub gave_up: bool,
     /// Sits in a car on fire: nobody shoots at it or goes near it.
     pub burns: bool,
+    /// Down behind the door of the car: no shot now.
+    pub ducks: bool,
+    /// A colleague goes and puts the cuffs on; this one covers them from the car.
+    pub covers: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -166,6 +170,9 @@ impl Brain {
                 if s.sees && !calm {
                     plan.close_to = Some(ENGAGE_RANGE);
                     plan.cover = s.distance <= ENGAGE_RANGE + 14.0;
+                } else if s.sees && s.covers {
+                    plan.close_to = None;
+                    plan.cover = true;
                 }
                 (if calm { "Get on the ground!" } else { "Open fire!" }, !calm || s.distance > ORDER_RANGE)
             }
@@ -186,7 +193,7 @@ impl Brain {
             // Come round whatever is in the way.
             (plan.blocked, plan.cover) = (true, false);
         }
-        let steady = watched >= REACTION + TELEGRAPH && s.now >= self.next_shot && !self.reloading(s.now);
+        let steady = !s.ducks && watched >= REACTION + TELEGRAPH && s.now >= self.next_shot && !self.reloading(s.now);
         if shoot && plan.aim && s.clear_shot && steady {
             plan.fire = true;
             self.shots += 1;

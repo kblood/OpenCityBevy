@@ -20,8 +20,8 @@ use crate::{
     melee::{Fighter, Turns},
     trace::{Car, Pose, Someone},
     wants::{
-        AimHelp, Aimed, Blackout, Blast, Breathing, Choked, Cuffed, Fits, Fitted, HandsFull, InCover, Incoming, Kneels, Scope, ShotCar,
-        TurnView, Unarmed, WheelNow, Wields,
+        AimHelp, Aimed, Blackout, Blast, Breathing, Choked, Cuffed, Fits, Fitted, HandsFull, InCover, Incoming, Kneels, OpenDoors, Scope,
+        ShotCar, TurnView, Unarmed, WheelNow, Wields,
     },
     weapons::{Arms, Recoil, find},
 };
@@ -265,10 +265,12 @@ struct One {
     kneels: Has<Kneels>,
 }
 type Folk<'w, 's> = Query<'w, 's, One>;
-type Cars<'w, 's> = Query<'w, 's, (Entity, &'static Body, &'static Vehicle), Without<Person>>;
+type Cars<'w, 's> = Query<'w, 's, (Entity, &'static Body, &'static Vehicle, Option<&'static OpenDoors>), Without<Person>>;
 
 fn all_cars(cars: &Cars) -> Vec<Car<Entity>> {
-    cars.iter().map(|(id, b, _)| Car { id, at: b.at, yaw: b.yaw, half: b.half }).collect()
+    cars.iter()
+        .map(|(id, b, _, d)| Car { id, at: b.at, yaw: b.yaw, half: b.half, doors: d.map_or_else(Default::default, |d| d.0) })
+        .collect()
 }
 
 /// Everybody as a bullet sees them.

@@ -1,6 +1,6 @@
 //! Officers on foot: warn, chase, take cover, shoot, cuff, search, and get back into the car.
 
-use super::{Arrest, Aside, CarSeen, Cop, Duty, Mark, Out, Police, Unit, boats::Aboard, junction, line, talk};
+use super::{Arrest, Aside, CarSeen, Cop, Duty, Mark, Out, Police, Unit, boats::Aboard, doors, junction, line, talk};
 use crate::{
     Plan, ahead,
     course::Stage,
@@ -12,7 +12,7 @@ use crate::{
     right,
     sight::glance,
     wanted::OFFICER_CALL,
-    wants::{Cuffed, PlayerHeld, STATION},
+    wants::{Cuffed, HoldDoor, Kneels, PlayerHeld, STATION},
     wrap, yaw_of,
 };
 use bevy::prelude::*;
@@ -78,6 +78,21 @@ struct Target {
     hostile: bool,
 }
 
+/// Whoever is down behind a door is drawn so, and a bullet finds them there.
+pub fn crouch(mut commands: Commands, mut cops: Query<(Entity, &mut Cop, Has<Dead>)>) {
+    for (who, mut cop, dead) in &mut cops {
+        let low = cop.ducks && !dead;
+        if low != cop.low {
+            cop.low = low;
+            if low {
+                commands.entity(who).try_insert(Kneels);
+            } else {
+                commands.entity(who).try_remove::<Kneels>();
+            }
+        }
+    }
+}
+
 /// Cars that stand, or nearly: whoever walks goes round them.
 pub fn outlines(cars: &[CarSeen]) -> Vec<Plan> {
     cars.iter().filter(|c| c.velocity.length() < 3.0).map(|c| c.plan).collect()
@@ -119,6 +134,9 @@ pub fn act(
         });
         let outside = unit.is_none_or(|u| u.out) && !moves || duty == Duty::Lost;
         *walk = Walk::default();
+        cop.ducks = false;
+        let on_foot = |who: &Entity| p.person(*who).is_some_and(|f| !f.dead && f.car.is_none());
+        cop.paired = unit.is_some_and(|u| u.crew.iter().any(|c| *c != me && on_foot(c)));
         let wants = if stars >= 3 && cop.number.is_multiple_of(2) { "shotgun" } else { "pistol" };
         if cop.weapon != wants && (cop.weapon.is_empty() || wants == "shotgun") {
             cop.weapon = wants;
@@ -665,7 +683,25 @@ fn engage(
         speed,
         gave_up: t.gave_up,
         burns: t.ride.and_then(|c| p.car(c)).is_some_and(|c| c.burns),
+        ..Sense::default()
     };
+    // From so many stars on the crew stays behind the doors of its car.
+    let wary = t.stars >= doors::STARS && !t.gave_up;
+    let old = cop.behind.filter(|_| now < cop.waits);
+    cop.behind = match () {
+        _ if !wary || cop.aside.is_some() => None,
+        _ if sees => doors::shield(p, solids, me, body.at, cop, t.at),
+        // Out of sight for a moment: nobody runs out from behind it at once.
+        _ => old,
+    };
+    if sees && cop.behind.is_some() {
+        cop.waits = now + doors::WAITS;
+    }
+    let threat = t.armed || t.fighting || t.hostile;
+    let there_now = cop.behind.is_some_and(|b| b.there(at));
+    cop.ducks = there_now && threat && (cop.brain.reloading(now) || doors::down(cop.number, now));
+    let covers = cop.behind.is_some() && cop.seat == 0 && cop.paired;
+    let sense = Sense { ducks: cop.ducks, covers, ..sense };
     let mut plan = cop.brain.think(&sense);
     if t.gave_up && t.car.is_none() && perch::comes_down(body.at, t.at) {
         // To stay up there is the one thing that does not help.
@@ -694,6 +730,7 @@ fn engage(
         out.attack.write(Attack { who: me, target: t.at + Vec3::Y * high, skill: cop.brain.skill(distance, speed) });
     }
     *act = match () {
+        _ if cop.ducks && !cop.brain.reloading(now) => Act::Move,
         _ if plan.fire => Act::Fire(pitch),
         _ if cop.brain.reloading(now) => Act::Reload,
         _ if plan.aim => Act::Aim(pitch),
@@ -771,7 +808,11 @@ fn engage(
         let a = yaw_of(from_target) + degrees.to_radians();
         ahead(a)
     };
-    let hidden = plan.cover.then(|| cover(p, solids, body.at, at, t)).flatten();
+    let waits = !sees && cop.behind.is_some();
+    if let Some(b) = cop.behind.filter(|b| (plan.cover || waits) && b.holds(at)) {
+        out.hold_door.write(HoldDoor { car: b.car, side: b.side });
+    }
+    let hidden = (plan.cover || waits).then(|| cop.behind.map(|b| b.to).or_else(|| cover(p, solids, body.at, at, t))).flatten();
     let goal = match plan.close_to {
         _ if hidden.is_some() => hidden,
         _ if blocked => {

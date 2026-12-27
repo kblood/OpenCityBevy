@@ -24,10 +24,11 @@ use oc_bodywork::{
     tip::Tip,
     wants::*,
 };
+use oc_combat::{trace::Leaf, wants as combat};
 use oc_contract::*;
 use oc_economy::plugin::{Garaged, Mine};
 use oc_hideouts::wants as hideouts;
-use oc_police::wants::Overturned;
+use oc_police::wants::{self as police, Overturned};
 use oc_rescue::wants::Overturned as RescueOverturned;
 use oc_vehicles::{damage::Damage, facts};
 use std::{borrow::Cow, sync::Arc};
@@ -60,8 +61,8 @@ impl Plugin for BodyworkJoin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Laid>().insert_resource(kept_clear());
         app.configure_sets(Update, AtCar.after(Between::Begin).before(hideouts::Hands).run_if(core::playing));
-        app.add_systems(Update, (shapes.run_if(resource_added::<Fleet>), mirror, boxes).in_set(Between::Begin));
-        app.add_systems(Update, (doors, answer, haul).in_set(Between::Answer));
+        app.add_systems(Update, (shapes.run_if(resource_added::<Fleet>), mirror, boxes, leaves, shields).in_set(Between::Begin));
+        app.add_systems(Update, (doors, held, answer, haul).in_set(Between::Answer));
         app.add_systems(Update, (lift.before(core::move_all), lay.after(core::carry_seated)).in_set(Between::Drive));
         app.add_message::<oc_vehicles::wants::ChangeSolids>();
         app.add_systems(
@@ -206,6 +207,69 @@ fn doors(
             open.write(OpenPanel { car: g.car, slot, seconds: AJAR });
         }
     }
+}
+
+/// A hinged side door seen from above at `share` of wide open, in the car's own frame: x to its left, y ahead.
+fn leaf(shape: &Shape, slot: usize, share: f32) -> Option<[Vec2; 2]> {
+    let panel = shape.plan.panels[slot].as_ref()?;
+    let hinge = panel.pivot - Vec3::Z * shape.middle;
+    let edge = hinge + panel.turn(share) * Vec3::Z * (2.0 * (panel.middle.z - panel.pivot.z));
+    Some([hinge, edge].map(|p| Vec2::new(p.x, p.z)))
+}
+
+/// What a bullet meets of the doors that stand open.
+fn leaves(
+    mut commands: Commands,
+    shapes: Res<Shapes>,
+    cars: Query<(Entity, &Vehicle, &Panels, Option<&combat::OpenDoors>)>,
+    mut shut: RemovedComponents<Panels>,
+) {
+    for car in shut.read() {
+        if let Ok(mut car) = commands.get_entity(car) {
+            car.try_remove::<combat::OpenDoors>();
+        }
+    }
+    for (car, vehicle, panels, had) in &cars {
+        let open = |slot: usize| {
+            let swing = &panels.all[slot];
+            if swing.hold == Hold::Torn || swing.angle < 0.3 {
+                return None;
+            }
+            let [hinge, edge] = leaf(shapes.0.get(&vehicle.model)?, slot, swing.angle)?;
+            let f = facts::find(&vehicle.model)?;
+            Some(Leaf { hinge, edge, low: f.belly, high: f.belt })
+        };
+        let now = [0, 1, 2, 3].map(open);
+        if now.iter().all(Option::is_none) {
+            if had.is_some() {
+                commands.entity(car).try_remove::<combat::OpenDoors>();
+            }
+        } else if had.is_none_or(|h| h.0 != now) {
+            commands.entity(car).try_insert(combat::OpenDoors(now));
+        }
+    }
+}
+
+type Patrol = (Entity, &'static Vehicle, Option<&'static Panels>, Option<&'static police::Shields>);
+/// The doors that the police may go down behind: the front ones they still have.
+fn shields(mut commands: Commands, shapes: Res<Shapes>, cars: Query<Patrol, Or<(Changed<Panels>, Without<police::Shields>)>>) {
+    for (car, vehicle, panels, had) in cars.iter().filter(|c| c.1.keeper == Keeper::Police) {
+        let Some(shape) = shapes.0.get(&vehicle.model) else { continue };
+        let now = police::Shields([0, 1].map(|slot| {
+            let there = panels.is_none_or(|p| p.all[slot].hold != Hold::Torn);
+            // They count to the right.
+            let [hinge, edge] = leaf(shape, slot, 1.0).filter(|_| there)?.map(|p| Vec2::new(-p.x, p.y));
+            Some(police::Shield { hinge, edge })
+        }));
+        if had != Some(&now) {
+            commands.entity(car).try_insert(now);
+        }
+    }
+}
+
+/// An officer keeps a hand on the door.
+fn held(mut asked: MessageReader<police::HoldDoor>, mut open: MessageWriter<OpenPanel>) {
+    open.write_batch(asked.read().map(|m| OpenPanel { car: m.car, slot: m.side, seconds: 0.5 }));
 }
 
 /// Cars that are pushed upright, set upright, or burn.

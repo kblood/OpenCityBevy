@@ -603,7 +603,7 @@ pub fn burn(
             out.hurt.write(Hurt { who: p.id, by: f.by, amount, how: Harm::Fire, at: p.body.at + Vec3::Y * 0.6, push: Vec3::ZERO });
         }
     }
-    for (car, body, _) in &cars {
+    for (car, body, ..) in &cars {
         if body.velocity.length_squared() < 9.0
             && let Some(f) = b.fires.under(body.at, body.half.x).find(|f| licks(f.at, body.at))
         {
