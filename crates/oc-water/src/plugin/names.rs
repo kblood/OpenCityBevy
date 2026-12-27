@@ -1,7 +1,7 @@
 //! A name stays with a boat when it leaves its berth, loses its skipper or changes hands.
 
 use super::*;
-use oc_city::lettering::LETTERS;
+use oc_city::lettering::{EditLine, LETTERS};
 
 const LENGTH: usize = 12;
 const MENU: &str = "boat-name";
@@ -53,17 +53,16 @@ pub(super) struct Editor(Option<Draft>);
 
 struct Draft {
     boat: Entity,
-    letters: [u8; LENGTH],
+    line: EditLine<LENGTH>,
 }
 
 impl Editor {
-    pub(super) fn open(&mut self, boat: Entity, name: &str, menu: &mut Menu, pressed: &mut Pressed) {
+    pub(super) fn open(&mut self, boat: Entity, name: &str, menu: &mut Menu, pressed: &mut Pressed, writing: &mut Writing) {
         if !menu.owner.is_empty() || !valid(name) {
             return;
         }
-        let mut letters = [b' '; LENGTH];
-        letters[..name.len()].copy_from_slice(name.as_bytes());
-        let draft = Draft { boat, letters };
+        let draft = Draft { boat, line: EditLine::new(name) };
+        writing.owner = MENU;
         pressed.focus = Focus::Menu;
         pressed.just.clear();
         menu.owner = MENU.into();
@@ -74,14 +73,12 @@ impl Editor {
 }
 
 impl Draft {
-    fn text(&self) -> String {
-        self.letters.iter().copied().map(char::from).collect::<String>().trim().to_owned()
-    }
     fn draw(&self, menu: &mut Menu) {
-        let name = self.text();
+        let name = self.line.text();
         menu.title = format!("Boat name   {name}");
-        menu.note = "Left and right change a letter".into();
+        menu.note = "Type or use the arrows to change letters".into();
         menu.rows = self
+            .line
             .letters
             .iter()
             .enumerate()
@@ -102,15 +99,14 @@ impl Draft {
         } else if pressed.now(Action::Down) || pressed.now(Action::Accept) {
             *row = (*row + 1) % count;
         } else if *row < LENGTH && (pressed.now(Action::Left) || pressed.now(Action::Right)) {
-            let at = LETTERS.find(char::from(self.letters[*row])).unwrap_or(0);
-            let by = if pressed.now(Action::Right) { 1 } else { LETTERS.len() - 1 };
-            self.letters[*row] = LETTERS.as_bytes()[(at + by) % LETTERS.len()];
+            self.line.step(*row, pressed.now(Action::Right));
         }
     }
 }
 
 pub(super) fn edit(
     mut editor: ResMut<Editor>,
+    mut writing: ResMut<Writing>,
     mut menu: ResMut<Menu>,
     mut pressed: ResMut<Pressed>,
     me: Me,
@@ -119,6 +115,9 @@ pub(super) fn edit(
     mut save: MessageWriter<SaveRequest>,
 ) {
     let Some(draft) = &mut editor.0 else { return };
+    if writing.owner == MENU {
+        writing.owner = "";
+    }
     if menu.owner != MENU {
         editor.0 = None;
         return;
@@ -137,15 +136,24 @@ pub(super) fn edit(
     {
         let accept = pressed.now(Action::Accept);
         if !accept || menu.chosen < LENGTH {
-            if !pressed.just.is_empty() {
-                draft.change(&pressed, &mut menu.chosen);
+            if !writing.typed.is_empty() {
+                draft.line.enter(&mut menu.chosen, &writing.typed);
+                draft.draw(&mut menu);
+            } else if !pressed.just.is_empty() {
+                if accept && draft.line.typing {
+                    menu.chosen = LENGTH;
+                } else {
+                    draft.change(&pressed, &mut menu.chosen);
+                }
                 draft.draw(&mut menu);
             }
+            writing.owner = MENU;
             return;
         }
         if menu.chosen == LENGTH {
-            let name = draft.text();
+            let name = draft.line.text();
             if !valid(&name) {
+                writing.owner = MENU;
                 return;
             }
             if craft.name != name {

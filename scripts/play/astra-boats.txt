@@ -20,6 +20,15 @@ tap e
 until menu 3
 reads 3 Boat name
 tap left
+tap down 2
+tap d
+tap e
+tap space
+tap t
+tap a
+tap b
+tap l
+tap e
 reads 3 SIDE TABLE
 shot astra-boats-02-letter
 choose Name the boat

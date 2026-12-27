@@ -55,6 +55,7 @@ impl Plugin for WaterPlugin {
             .init_resource::<Sea>()
             .init_resource::<Bay>()
             .init_resource::<names::Editor>()
+            .init_resource::<Writing>()
             .init_resource::<Footing>()
             .init_resource::<Gauges>()
             .init_resource::<Shine>()
@@ -405,7 +406,7 @@ fn prompts(
     mut pressed: ResMut<Pressed>,
     yard: Res<Yard>,
     mut prompt: ResMut<Prompt>,
-    (mut editor, mut menu): (ResMut<names::Editor>, ResMut<Menu>),
+    (mut editor, mut menu, mut writing): (ResMut<names::Editor>, ResMut<Menu>, ResMut<Writing>),
     me: Me,
     acts: Query<&Act>,
     boats: Query<(Entity, &Craft, &Vehicle)>,
@@ -476,7 +477,7 @@ fn prompts(
             get_in.write(GetIn { who, car, seat: 0, force: true });
         } else if (rename || ride) && pressed.takes(Action::Interact, &prompt, &line) {
             if rename {
-                editor.open(car, name, &mut menu, &mut pressed);
+                editor.open(car, name, &mut menu, &mut pressed, &mut writing);
             } else if let Some(seat) = free {
                 get_in.write(GetIn { who, car, seat: seat as u8, force: false });
             }

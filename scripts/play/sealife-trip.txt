@@ -12,7 +12,7 @@ reads 8 WHALE TRIP
 state
 shot sealife-trip-01-skipper
 tap e
-reads 6 RIDE ALONG
+reads 6 E  RIDE
 state
 shot sealife-trip-02-paid
 tap e

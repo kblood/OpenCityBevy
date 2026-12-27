@@ -20,6 +20,7 @@ impl Plugin for WorkshopPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<Enter>()
             .init_resource::<Lift>()
+            .init_resource::<Writing>()
             .init_resource::<Showroom>()
             .add_systems(Update, (enter, work).chain().in_set(Phase::Think));
     }
@@ -71,6 +72,7 @@ fn draw(page: &Page, place: &str, cash: i64, menu: &mut Menu) {
 
 fn work(
     mut commands: Commands,
+    mut writing: ResMut<Writing>,
     (mut lift, mut showroom): (ResMut<Lift>, ResMut<Showroom>),
     (mut menu, mut pressed): (ResMut<Menu>, ResMut<Pressed>),
     (wallet, wanted): (Res<Wallet>, Res<Wanted>),
@@ -95,6 +97,9 @@ fn work(
     if !shut {
         if menu.chosen != job.page.index() && job.page.point(menu.chosen) {
             click("menu-move");
+        }
+        if writing.owner == OWNER && !writing.typed.is_empty() {
+            job.page.type_in(&writing.typed);
         }
         const KEYS: [(Action, Key); 6] = [
             (Action::Back, Key::Back),
@@ -135,6 +140,9 @@ fn work(
         }
     }
     if shut {
+        if writing.owner == OWNER {
+            writing.owner = "";
+        }
         commands.entity(job.car).try_remove::<Trying>();
         if ours {
             *menu = Menu::default();
@@ -153,6 +161,7 @@ fn work(
         commands.entity(job.car).try_insert(now);
     }
     showroom.set_if_neq(Showroom(Some((job.car, job.turn))));
+    writing.owner = if job.page.writing() { OWNER } else { "" };
     draw(&job.page, &job.place, cash, &mut menu);
 }
 

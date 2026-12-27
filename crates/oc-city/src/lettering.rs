@@ -5,6 +5,69 @@ use glam::{Vec2, Vec3};
 pub const LETTERS: &str = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 pub const LIMIT: usize = 16;
 
+/// One character per row, whether entered from the keyboard or stepped with pad or mouse.
+#[derive(Clone, Debug)]
+pub struct EditLine<const N: usize> {
+    pub letters: [u8; N],
+    fresh: bool,
+    pub typing: bool,
+}
+
+impl<const N: usize> EditLine<N> {
+    pub fn new(initial: &str) -> Self {
+        let mut letters = [b' '; N];
+        for (to, c) in letters.iter_mut().zip(initial.bytes().filter(|&c| LETTERS.contains(char::from(c)))) {
+            *to = c;
+        }
+        Self { letters, fresh: true, typing: false }
+    }
+    pub fn text(&self) -> String {
+        self.letters.iter().copied().map(char::from).collect::<String>().trim().to_owned()
+    }
+    pub fn step(&mut self, row: usize, right: bool) {
+        if let Some(c) = self.letters.get_mut(row) {
+            self.fresh = false;
+            self.typing = false;
+            let at = LETTERS.find(char::from(*c)).unwrap_or(0);
+            let by = if right { 1 } else { LETTERS.len() - 1 };
+            *c = LETTERS.as_bytes()[(at + by) % LETTERS.len()];
+        }
+    }
+    /// Typing from the first row replaces the suggestion. Pointing elsewhere edits in place.
+    pub fn enter(&mut self, row: &mut usize, typed: &str) {
+        for c in typed.chars().map(|c| c.to_ascii_uppercase()) {
+            if c == '\u{8}' {
+                *row = row.saturating_sub(1).min(N - 1);
+                self.letters[*row] = b' ';
+            } else if LETTERS.contains(c) && *row < N {
+                if self.fresh && *row == 0 {
+                    self.letters.fill(b' ');
+                }
+                self.letters[*row] = c as u8;
+                *row += 1;
+            } else {
+                continue;
+            }
+            self.fresh = false;
+            self.typing = true;
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn typing_replaces_the_suggestion_and_can_mix_with_pad_steps() {
+    let mut line = EditLine::<7>::new("MINE 01");
+    let mut row = 0;
+    line.enter(&mut row, "a b!\u{8}c12345");
+    assert_eq!((row, line.text().as_str()), (7, "A C1234"));
+    line.enter(&mut row, "\u{8}");
+    line.step(row, false);
+    assert_eq!(line.text(), "A C1239");
+    line.step(0, false);
+    assert_eq!(line.text(), "C1239");
+}
+
 /// Letters of 3 by 5 dots, top row first, the left dot is 4.
 #[rustfmt::skip]
 fn glyph(c: char) -> [u8; 5] {

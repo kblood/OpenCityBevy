@@ -138,6 +138,14 @@ pub enum Action {
     Unstick,
 }
 
+/// A menu requests the next frame's text by setting its owner here. The HUD keeps
+/// letters, spaces and backspaces out of the bindings and hands them back in order.
+#[derive(Resource, Default)]
+pub struct Writing {
+    pub owner: &'static str,
+    pub typed: String,
+}
+
 /// The player's input this frame, written in `Phase::Input` by the bindings.
 #[derive(Resource, Clone, Debug, Default)]
 pub struct Pressed {
