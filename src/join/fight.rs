@@ -123,13 +123,19 @@ pub fn fire_back(
     }
 }
 
-/// Behind cover the player's figure ducks, and leans to the side it looks out of.
-pub fn behind_cover(mut commands: Commands, cover: Res<InCover>, mut player: Query<(Entity, &Body, Option<&mut Stance>), With<Player>>) {
+/// Behind cover the player's figure ducks, and leans to the side it looks out of. It crouches at a car it works on, too.
+pub fn behind_cover(
+    mut commands: Commands,
+    cover: Res<InCover>,
+    fixing: Res<oc_fuel::wants::Fixing>,
+    mut player: Query<(Entity, &Body, Option<&mut Stance>), With<Player>>,
+) {
     let Ok((me, body, stance)) = player.single_mut() else { return };
     let new = cover.0.map(|c| {
         let side = left(body.yaw).dot(c.towards);
         Stance { crouch: c.low && c.out < 0.5, lean: if c.round { side * c.out } else { 0.0 } }
     });
+    let new = new.or(fixing.0.map(|_| Stance { crouch: true, lean: 0.0 }));
     match (stance, new) {
         (Some(mut old), Some(new)) => _ = old.set_if_neq(new),
         (None, Some(new)) => _ = commands.entity(me).try_insert(new),

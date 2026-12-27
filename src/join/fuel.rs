@@ -13,13 +13,13 @@ use oc_economy::{
 use oc_figures::wants::Carries;
 use oc_fuel::{stations, wants::*};
 use oc_hud::wants::{Bar, Bars, FuelGauge, Settings};
-use oc_vehicles::wants as vehicles;
+use oc_vehicles::{damage::Damage, wants as vehicles};
 
 pub struct FuelJoin;
 impl Plugin for FuelJoin {
     fn build(&self, app: &mut App) {
         app.add_systems(Update, (setting, own, booms, flames).in_set(Between::Begin))
-            .add_systems(Update, (boxes, blasts).in_set(Between::Answer))
+            .add_systems(Update, (boxes, blasts, ails, mend).in_set(Between::Answer))
             .add_systems(Update, (gauge, bar, can).in_set(Phase::Show));
     }
 }
@@ -74,12 +74,29 @@ fn gauge(tank: Res<Gauge>, mut shown: ResMut<FuelGauge>) {
     shown.set_if_neq(FuelGauge(tank.0.map(|f| (f * 100.0).ceil() / 100.0)));
 }
 
-fn bar(pouring: Res<Pouring>, mut bars: ResMut<Bars>) {
+fn bar(pouring: Res<Pouring>, fixing: Res<Fixing>, mut bars: ResMut<Bars>) {
     const KEY: &str = "fuel";
-    match pouring.0 {
-        Some(fill) => _ = bars.0.insert(KEY, Bar { text: "POURING".into(), fill, good: true }),
+    match pouring.0.map(|f| ("POURING", f)).or(fixing.0.map(|f| ("FIXING THE CAR", f))) {
+        Some((text, fill)) => _ = bars.0.insert(KEY, Bar { text: text.into(), fill, good: true }),
         None if bars.0.contains_key(KEY) => _ = bars.0.remove(KEY),
         None => {}
+    }
+}
+
+type Hurt = (Entity, &'static Damage, Option<&'static Ails>);
+fn ails(mut commands: Commands, cars: Query<Hurt, Changed<Damage>>) {
+    for (e, d, old) in &cars {
+        let new = Ails { engine: d.engine, flats: d.tyres.flats() as u8 };
+        if old.copied().unwrap_or_default() != new {
+            commands.entity(e).try_insert(new);
+        }
+    }
+}
+fn mend(mut asked: MessageReader<Mend>, mut cars: Query<&mut Damage>) {
+    for m in asked.read() {
+        if let Ok(mut d) = cars.get_mut(m.0) {
+            d.mend();
+        }
     }
 }
 

@@ -12,6 +12,15 @@ pub const CAN: f32 = 10.0;
 pub const CAN_COSTS: i64 = 12;
 pub const POURS: f32 = 3.0;
 
+/// How long the player works on engine and tyres with the station's tools.
+pub const FIXES: f32 = 5.0;
+/// What the parts cost, in whole dollars: always less than the workshop, which takes out the dents too. `None` when nothing is wrong.
+pub fn parts(engine: f32, flats: u8) -> Option<i64> {
+    let engine = if engine > 0.03 { 12 + (engine.min(1.0) * 30.0).ceil() as i64 } else { 0 };
+    let all = engine + 8 * i64::from(flats.min(4));
+    (all > 0).then_some(all)
+}
+
 /// The hose is in a tank.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Filling {

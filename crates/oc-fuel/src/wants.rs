@@ -22,6 +22,20 @@ pub struct Gauge(pub Option<f32>);
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct Pouring(pub Option<f32>);
 
+/// What is wrong with a car that a filling station can put right. **Core** puts it on the cars from the vehicles.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Ails {
+    /// 0 good to 1 dead.
+    pub engine: f32,
+    pub flats: u8,
+}
+/// The player has mended the engine and the tyres of this one; dents, glass and paint stay as they are. **Core** answers.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Mend(pub Entity);
+/// The player works on a car, crouching beside it: how far they are, 0 to 1. Written here, **core** shows it.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Fixing(pub Option<f32>);
+
 /// The player has a full can with them, on foot. Written here; **the figures** put it into their hands through core.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Can(pub bool);

@@ -286,6 +286,42 @@ fn filling_up_at_a_pump_from_the_seat() {
 }
 
 #[test]
+fn whoever_works_on_a_car_at_the_station_mends_engine_and_tyres_only() {
+    let pump = STATIONS[HERE].pump(0);
+    let mut g = Game::new(pump + Vec2::X * 3.4);
+    let car = g.car("mote_hatch", pump + Vec2::X * 2.0);
+    g.run(0.1);
+    assert!(!g.heard().line.contains("FIX"), "nothing is wrong with it");
+    g.app.world_mut().entity_mut(car).insert(Ails { engine: 0.5, flats: 1 });
+    g.run(0.1);
+    assert_eq!(g.heard().line, "HOLD E  FIX ENGINE AND TYRES · $35");
+    let mended = |g: &mut Game| g.app.world_mut().resource_mut::<Messages<Mend>>().drain().count();
+    g.app.world_mut().resource_mut::<Pressed>().down.push(Action::Interact);
+    g.run(2.0);
+    assert!(g.app.world().resource::<Fixing>().0.is_some_and(|f| f > 0.3 && f < 0.5));
+    // Letting go begins it all over.
+    g.app.world_mut().resource_mut::<Pressed>().down.clear();
+    g.run(0.1);
+    assert_eq!((g.app.world().resource::<Fixing>().0, mended(&mut g), g.cash()), (None, 0, 500));
+    g.app.world_mut().resource_mut::<Pressed>().down.push(Action::Interact);
+    let mut count = 0;
+    for _ in 0..104 {
+        g.run(DT);
+        count += mended(&mut g);
+        if count > 0 {
+            g.app.world_mut().entity_mut(car).insert(Ails::default());
+        }
+    }
+    assert_eq!((count, g.cash()), (1, 465));
+}
+
+#[test]
+fn parts_always_cost_less_than_the_workshop() {
+    assert_eq!(crate::serve::parts(0.0, 0), None);
+    assert!(crate::serve::parts(1.0, 4).unwrap() < 90);
+}
+
+#[test]
 fn a_can_helps_a_car_that_stopped_elsewhere() {
     let mut g = Game::new(away());
     let car = g.car("mote_hatch", away());
