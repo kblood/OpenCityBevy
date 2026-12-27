@@ -125,7 +125,7 @@ pub const REACH: f32 = 1.8;
 
 /// Counters from the city export's anchors (seed 1704). The dealer's and the broker's booths and the tow hut are ours: see `buildings`.
 #[rustfmt::skip]
-pub const SHOPS: [Shop; 26] = [
+pub const SHOPS: [Shop; 46] = [
     shop("market", "Wren Corner Market", Kind::Market, [72.97, 103.341], [72.97, 105.1]),
     shop("armory", "Latch & Lead", Kind::Guns, [102.97, 104.221], [102.97, 106.1]),
     shop("outfitter", "Thread & Tack", Kind::Clothes, [60.92, 104.341], [62.2, 105.6]),
@@ -153,4 +153,26 @@ pub const SHOPS: [Shop; 26] = [
     shop("stall-market", "Market Griddle", Kind::Grill, [90.0, 45.9], [90.0, 44.0]),
     shop("stall-fair", "Sugar Reel", Kind::Kiosk, [566.0, -111.1], [566.0, -113.0]),
     shop("stall-club", "The Tin Gull", Kind::Bar, [566.1, -31.0], [568.0, -31.0]),
+    // The same buildings on the other lots.
+    shop("breakwater-fuel", "Breakwater Fuel Stop", Kind::Fuel, [-554.189, -485.527], [-554.189, -487.33]),
+    shop("key-lime-stop", "Key Lime Fuel Stop", Kind::Fuel, [-89.341, -555.703], [-89.341, -553.9]),
+    shop("sunfish-fuel", "Sunfish Fuel Stop", Kind::Fuel, [-90.139, -485.527], [-90.139, -487.33]),
+    shop("heron-petrol", "Heron Petrol", Kind::Fuel, [-251.681, -404.383], [-251.681, -402.58]),
+    shop("driftwood-petrol", "Driftwood Petrol", Kind::Fuel, [-249.979, -339.687], [-249.979, -341.49]),
+    shop("ledger-petrol", "Ledger Petrol", Kind::Fuel, [-369.171, -258.543], [-369.171, -256.74]),
+    shop("ibis-fuel", "Ibis Fuel Stop", Kind::Fuel, [-72.161, -258.543], [-72.161, -256.74]),
+    shop("key-lime-go", "Key Lime Fuel & Go", Kind::Fuel, [-447.621, -113.283], [-447.621, -111.48]),
+    shop("sunray-gas", "Sunray Gas", Kind::Fuel, [-540.119, -44.857], [-540.119, -46.66]),
+    shop("brindle-petrol", "Brindle Petrol", Kind::Fuel, [-92.539, -44.857], [-92.539, -46.66]),
+    shop("breakwater-hall", "Breakwater Food Hall", Kind::Market, [-509.4, -239.845], [-508.34, -238.04]),
+    shop("ibis-grocers", "Ibis Grocers", Kind::Market, [-339.66, -94.585], [-338.6, -92.78]),
+    shop("coral-gate", "Coral Gate Grocers", Kind::Market, [-261.91, -63.555], [-262.97, -65.36]),
+    shop("sandpiper", "Sandpiper Plaza", Kind::Market, [-150.91, -544.005], [-149.85, -542.2]),
+    shop("seagrape", "Seagrape Plaza", Kind::Market, [-154.16, -351.385], [-155.22, -353.19]),
+    shop("marsh-hen", "Marsh Hen Plaza", Kind::Market, [-150.91, -246.845], [-149.85, -245.04]),
+    shop("seagrape-pharmacy", "Seagrape Pharmacy", Kind::Pharmacy, [-90.559, -351.885], [-90.559, -354.99]),
+    shop("marsh-hen-pharmacy", "Marsh Hen Pharmacy", Kind::Pharmacy, [-214.511, -246.345], [-214.511, -243.24]),
+    // Two laundries that went another way.
+    shop("spin-cycle", "Spin Cycle Arms", Kind::Guns, [-98.93, -351.885], [-98.93, -354.99]),
+    shop("rinse-load", "Rinse & Load", Kind::Guns, [-206.14, -246.345], [-206.14, -243.24]),
 ];

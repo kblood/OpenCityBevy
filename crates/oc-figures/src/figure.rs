@@ -749,6 +749,7 @@ impl Figure {
             Doing::HandsUp | Doing::Kneel | Doing::Cuffed | Doing::Cower | Doing::Talk => "",
             Doing::Sit | Doing::GetIn | Doing::GetOut | Doing::Limp => "",
             Doing::Film { .. } | Doing::Umbrella(_) | Doing::Guitar | Doing::Eat { .. } | Doing::Jog => "",
+            Doing::Snack | Doing::Take | Doing::Patch => "",
             _ if n.seat.is_some() && n.gun.is_none() => "",
             Doing::Aim(_) | Doing::Fire(_) | Doing::Reload if n.wields.is_empty() => "pistol",
             Doing::Swing(_) if n.wields.is_empty() => "baton",
@@ -811,6 +812,9 @@ impl Figure {
             Doing::Film { both: false } => "film-one",
             Doing::Umbrella(_) => "umbrella",
             Doing::Guitar => "guitar",
+            Doing::Snack => "snack",
+            Doing::Take => "take",
+            Doing::Patch => "patch",
             Doing::Move if hold == Some(Hold::Long) => "carry",
             Doing::Move | Doing::Sit | Doing::Limp | Doing::Eat { .. } | Doing::Jog => "stand",
         })

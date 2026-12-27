@@ -24,7 +24,7 @@ impl Deed {
         match what {
             Offence::Damage | Offence::HitAndRun => Deed::Damage,
             Offence::Assault => Deed::Assault,
-            Offence::CarTheft | Offence::CycleTheft | Offence::CarJacking | Offence::Burglary => Deed::Theft,
+            Offence::CarTheft | Offence::CycleTheft | Offence::CarJacking | Offence::Burglary | Offence::Shoplifting => Deed::Theft,
             Offence::Robbery => Deed::Robbery,
             _ => Deed::Weapon,
         }

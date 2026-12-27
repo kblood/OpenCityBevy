@@ -43,6 +43,12 @@ pub enum Doing {
     Eat {
         table: bool,
     },
+    /// On their feet, out of the hand.
+    Snack,
+    /// Something small from a shelf ahead.
+    Take,
+    /// Dresses a wound.
+    Patch,
     Jog,
 }
 
@@ -59,13 +65,13 @@ impl Doing {
     }
     /// On their own feet and free to go: whoever lies gets up first.
     pub fn free(self) -> bool {
-        matches!(self, Doing::Move | Doing::Film { .. } | Doing::Umbrella(_) | Doing::Guitar | Doing::Jog)
+        matches!(self, Doing::Move | Doing::Film { .. } | Doing::Umbrella(_) | Doing::Guitar | Doing::Snack | Doing::Jog)
     }
     /// Whether a pastime closes this hand.
     pub fn grips(self, i: usize) -> bool {
         match self {
             Doing::Film { both } => both || i == 1,
-            Doing::Umbrella(_) => i == 1,
+            Doing::Umbrella(_) | Doing::Snack => i == 1,
             Doing::Guitar => i == 0,
             Doing::Eat { .. } | Doing::Jog => true,
             _ => false,

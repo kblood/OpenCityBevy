@@ -42,6 +42,7 @@ missing or has another key.
 | Take cover | Q | Pad down | yes | |
 | Get in or out | F | Y | yes | cars, boats, aircraft, bicycles, horses; held at a driven car it pulls the driver out |
 | Use, talk | E | B | yes | shops, people, doors, dogs, jobs, boards, giving up; fast to break free |
+| Eat, use from the pocket | G | X+L3 | yes | what was taken from a shelf or bought at a counter |
 | Look behind | X | X+Pad down | yes | |
 | Camera, shoulder | Z | X+Pad up | yes | |
 | Phone | T | Pad up | yes | |

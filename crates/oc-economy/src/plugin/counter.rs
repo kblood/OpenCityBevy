@@ -72,11 +72,12 @@ pub(super) fn open(
     mut pressed: ResMut<Pressed>,
     mut prompt: ResMut<Prompt>,
     (clock, town): (Res<Clock>, Res<Town>),
-    shelf: Shelf,
+    (mut shelf, mut wallet): (Shelf, ResMut<Wallet>),
     player: Query<Hero, With<Player>>,
     cars: Query<&Body, With<Vehicle>>,
     (mut say, mut dress): (MessageWriter<Say>, MessageWriter<wants::Dress>),
     mut met: Local<bool>,
+    mut out: Out,
 ) {
     let Ok((_, body, _, health, None, false)) = player.single() else { return };
     if desk.open.is_some() || desk.just_shut || !menu.owner.is_empty() || pressed.focus != Focus::Game || shelf.held.aiming {
@@ -93,6 +94,28 @@ pub(super) fn open(
     }
     if let Some(why) = closed(i, &clock, &shelf) {
         prompt.offer(RANK, format!("{} · {why}", shop.name));
+        return;
+    }
+    let due = shelf.pockets.0.due(shop.id);
+    if due > 0 {
+        let what = shelf.pockets.0.names(shop.id);
+        let what = if what.is_empty() { "WHAT YOU OWE HERE".into() } else { what };
+        let pays = wallet.funds() >= due;
+        if !pays && shelf.pockets.0.unpaid() != Some(shop.id) {
+            prompt.offer(RANK, format!("{} · You owe {} here", shop.name, money::dollars(due)));
+            return;
+        }
+        let line = if pays { format!("E  PAY {} · {what}", money::dollars(due)) } else { format!("E  PUT IT BACK · {what}") };
+        prompt.offer(RANK, line.as_str());
+        if pressed.takes(Action::Interact, &prompt, &line) {
+            if pays && wallet.spend(due) {
+                shelf.pockets.0.pay(shop.id);
+                out.answer(format!("PAID {} · {what}", money::dollars(due)), false);
+                out.play("till", body.at);
+            } else {
+                shelf.pockets.0.give_back(shop.id);
+            }
+        }
         return;
     }
     if shelf.masked.0 {
@@ -118,8 +141,9 @@ pub(super) fn open(
     }
 }
 
-fn buyer(health: &Health, held: &Held, parts: &wants::GunParts, larder: Option<u32>) -> goods::Buyer {
-    goods::Buyer { health: health.now, full: health.full, armour: health.armour, holds: held.weapon.clone(), fits: parts.0, larder }
+fn buyer(health: &Health, held: &Held, parts: &wants::GunParts, larder: Option<u32>, laden: bool) -> goods::Buyer {
+    let holds = held.weapon.clone();
+    goods::Buyer { health: health.now, full: health.full, armour: health.armour, holds, fits: parts.0, larder, laden }
 }
 /// Whether a car can be put down before the tow hut, with these standing about.
 pub(super) fn spot_free(cars: &[Vec2]) -> bool {
@@ -139,6 +163,7 @@ pub(super) struct Shelf<'w> {
     parts: Res<'w, wants::GunParts>,
     masked: Res<'w, wants::Masked>,
     boot: Res<'w, wants::Boot>,
+    pub(super) pockets: ResMut<'w, Pockets>,
 }
 impl Shelf<'_> {
     fn rows(&self, i: usize, health: &Health, cars: &[Vec2], to_car: bool) -> Vec<crate::dialog::Row> {
@@ -149,7 +174,7 @@ impl Shelf<'_> {
             Kind::Broker => craft::rows(estate, craft::free_berth(cars).is_some()),
             Kind::Guns if to_car && self.boot.near => goods::rows_to_car(&self.boot.room, end.treats(shop.kind)),
             kind => {
-                let mut goods = goods::rows(kind, &buyer(health, &self.held, &self.parts, estate.larder(end)), end.treats(kind));
+                let mut goods = goods::rows(kind, &buyer(health, &self.held, &self.parts, estate.larder(end), self.pockets.0.full()), end.treats(kind));
                 if kind == Kind::Guns && self.boot.near {
                     goods.insert(0, goods::where_to(false));
                 }
@@ -162,7 +187,7 @@ impl Shelf<'_> {
 /// Hands over food, armour and weapons, and shows to the mirror. The row is looked up again: the price and the reason are of this moment.
 pub(super) fn trade(
     mut desk: ResMut<Desk>,
-    (mut wallet, mut holdings): (ResMut<Wallet>, ResMut<Holdings>),
+    (mut wallet, mut holdings, mut pockets, mut living): (ResMut<Wallet>, ResMut<Holdings>, ResMut<Pockets>, ResMut<Living>),
     (held, end, parts, rebate, boot): (Res<Held>, Res<wants::StoryEnd>, Res<wants::GunParts>, Res<wants::Rebate>, Res<wants::Boot>),
     mut player: Query<(Entity, &Body, &mut Health), With<Player>>,
     (mut menu, mut pressed): (ResMut<Menu>, ResMut<Pressed>),
@@ -185,7 +210,7 @@ pub(super) fn trade(
     let refused = if to_car {
         boot.room.refusal(item.gives)
     } else {
-        goods::refusal(item.gives, &buyer(&health, &held, &parts, holdings.0.larder(end.0)))
+        goods::refusal(item.gives, &buyer(&health, &held, &parts, holdings.0.larder(end.0), pockets.0.full()))
     };
     if let Some(why) = refused {
         dialog.say(why);
@@ -209,7 +234,9 @@ pub(super) fn trade(
     match item.gives {
         _ if to_car => {}
         goods::Gives::Groceries(n) => holdings.0.meals += n,
-        goods::Gives::Health(h) => health.now = (health.now + h).min(health.full),
+        // The list is shut below, and they eat it here.
+        goods::Gives::Health(health) => living.eat(living::Bite { good: item.id, health, pocket: false }),
+        goods::Gives::Packed(_) => pockets.0.put(item.id),
         goods::Gives::Vest => health.armour = goods::FULL_VEST.max(health.armour),
         goods::Gives::Plates => health.armour = goods::FULL_PLATES,
         goods::Gives::Silencer => _ = give.write(GiveWeapon { who: me, weapon: "silencer".into(), rounds: 0 }),
@@ -231,6 +258,10 @@ pub(super) fn trade(
     let place = if to_car { " · in the boot" } else { "" };
     dialog.say(format!("{} · {paid}{place}", item.name));
     out.play("till", body.at);
+    if living.busy() {
+        out.answer(format!("{} · {paid}", item.name), false);
+        desk.shut(&mut menu, &mut pressed);
+    }
 }
 
 /// Puts the open menu on the screen, with the prices and refusals of this moment.

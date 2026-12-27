@@ -655,7 +655,7 @@ fn input(
 }
 
 /// Pause and the map are answered here and not passed on.
-const ACTIONS: [(&str, Action); 50] = [
+const ACTIONS: [(&str, Action); 51] = [
     ("enter", Action::EnterCar),
     ("interact", Action::Interact),
     ("jump", Action::Jump),
@@ -694,6 +694,7 @@ const ACTIONS: [(&str, Action); 50] = [
     ("wheel", Action::Wheel),
     ("replay", Action::Replay),
     ("next-hour", Action::NextHour),
+    ("eat", Action::Eat),
     ("unstick", Action::Unstick),
     ("air-unstick", Action::Unstick),
     ("weapon-1", Action::Weapon(1)),

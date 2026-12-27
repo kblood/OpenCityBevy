@@ -165,6 +165,17 @@ fn the_way_is_free_in_every_room() {
             if !stands(world, room.floor, shop.keeper) {
                 faults.push(format!("{}: no room for the keeper at {}", room.name, shop.keeper));
             }
+            // What one takes oneself can be reached, and lies on something.
+            let Some(floor) = shop.floor() else { continue };
+            for spot in floor.spots {
+                let (stand, yaw) = shop.stand(floor, spot);
+                goals.push((format!("{} on the shelf", spot.good), stand, 0.15));
+                let look = Vec3::new(yaw.sin(), 0.0, yaw.cos());
+                let far = world.sweep(up(stand, room.floor + 0.7), look, 3.0, 0.02);
+                if !(0.45..1.0).contains(&far) {
+                    faults.push(format!("{}: {} at {stand} hangs in the air, {far} from what holds it", room.name, spot.good));
+                }
+            }
         }
         for h in oc_economy::house::HOUSES.iter().filter(|h| room.holds(h.at(0.0, h.deep / 2.0))) {
             goals.extend(h.things().map(|t| (format!("{:?}", t.does), h.reach(&t), 0.15)));

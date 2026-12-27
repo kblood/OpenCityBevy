@@ -1,7 +1,11 @@
 //! What stands in each kind of room. The city's own counters and shelves stay where they are and get panels and goods; the rest is
 //! new and keeps away from the ways and from the places of the missions, which the tests walk to.
 
-use oc_economy::house::{self, Does, Faces, HOUSES, House};
+use oc_economy::{
+    house::{self, Does, Faces, HOUSES, House},
+    money::dollars,
+    shops::SHOPS,
+};
 
 use crate::{
     Piece, Skin,
@@ -283,7 +287,8 @@ pub fn fittings(room: &Room) -> Vec<Piece> {
                 k.shelf(at(w, d, Left), 1.9, 2.0, Skin::Goods);
             }
             k.shelf(at(-1.5, 8.6, Out), 4.4, 2.3, Skin::Goods);
-            k.sign(at(-1.5, 8.15, Out), 2.8, "LANTERN PHARMACY", 0.035, 0x32685a, CREAM);
+            let name = named(room);
+            k.sign(at(-1.5, 8.15, Out), 2.8, &name, 0.035, 0x32685a, CREAM);
             for (w, h) in [(0.3, 0.1), (0.1, 0.3)] {
                 k.part(at(2.6, back, Out), [-w, w], [2.6 - h, 2.6 + h], [0.0, 0.06], (0x6fe0a0, Skin::Glow), FRONT);
             }
@@ -315,6 +320,30 @@ pub fn fittings(room: &Room) -> Vec<Piece> {
             k.bench(at(-w, 3.0, Right), 2.4, 0x477d99);
             k.sign(at(0.0, back, Out), 2.8, "SOCKS LEAVE IN PAIRS ONLY", 0.043, 0x477d99, CREAM);
             k.poster(at(-w, 5.6, Right), 1.9, 0x9fd0e0, 0xf0f0e8);
+        }
+        Kind::Arms => {
+            // The counter of the laundry, some of its machines, and a wall of guns where the others were.
+            k.counter([-2.5, 0.5], 1.1, [5.59, 6.39]);
+            k.till(at(0.1, 6.0, In), 1.14);
+            k.shelf(at(-1.0, 8.75, Out), 5.0, 1.1, Skin::Gear);
+            k.guns(at(-1.0, 8.75, Out), 5.0);
+            k.part(at(-1.0, 8.8, Out), [-2.55, 2.55], [0.0, 3.05], [0.0, 0.05], k.style.dado, RIGHT | LEFT | TOP | BACK);
+            for d in [1.7, 3.9] {
+                k.case(at(w - 0.35, d, Left), 1.9);
+            }
+            for i in 0..4 {
+                k.washer(at(-w, 1.2 + i as f32 * 0.72, Right), i == 2);
+            }
+            for i in 0..5 {
+                k.washer(at(-w, 11.0 + i as f32 * 0.72, Right), false);
+            }
+            k.crates(at(2.6, 12.0, Out), 0x56603f);
+            k.crates(at(2.6, 14.2, Out), 0x9a7748);
+            k.poster(at(w, 6.4, Left), 1.9, CREAM, DARK_TARGET);
+            k.poster(at(-w, 5.6, Right), 1.9, 0x9fd0e0, 0xf0f0e8);
+            let name = named(room);
+            k.sign(at(-1.0, 8.6, Out), 3.35, &name, 0.045, 0x2e2d26, 0xd9b95e);
+            k.sign(at(w, 2.8, Left), 2.2, "NO POWDER IN THE DRUMS", 0.026, CREAM, 0x2e3a36);
         }
         Kind::Motel => {
             k.counter([2.0, 6.0], 1.1, [4.97, 5.77]);
@@ -416,18 +445,67 @@ pub fn fittings(room: &Room) -> Vec<Piece> {
             k.plant(at(2.9, 1.0, Out));
         }
     }
+    on_the_shelves(k);
     kit.all
+}
+
+fn looks(faces: Faces) -> crate::kit::Looks {
+    match faces {
+        Faces::Door => Out,
+        Faces::Right => Right,
+        Faces::Back => In,
+        Faces::Left => Left,
+    }
+}
+
+/// What the packs of a good look like: their colour, and how wide and high one is.
+fn pack(good: &str) -> (u32, f32, f32) {
+    match good {
+        "snack_bar" => (0x7a3f9a, 0.1, 0.05),
+        "crisps" => (0xe8b23c, 0.13, 0.19),
+        "sandwich" => (0xd9c08a, 0.13, 0.09),
+        "bread_loaf" => (0xb9783a, 0.14, 0.12),
+        "tin_beans" => (0x3f8f8a, 0.08, 0.11),
+        "water_bottle" => (0x8fc4dc, 0.07, 0.24),
+        "bandage" => (0xe9e4d4, 0.09, 0.08),
+        "painkillers" => (0x4f6fb0, 0.1, 0.06),
+        "antiseptic" => (0x5fa06a, 0.07, 0.17),
+        "first_aid" => (0xc23a36, 0.14, 0.13),
+        _ => (0xc8443a, 0.09, 0.09),
+    }
+}
+
+/// The goods the player takes off the shelf: a few of each on a ledge, and their price below.
+fn on_the_shelves(k: &mut Kit) {
+    let Some(shop) = SHOPS.iter().find(|s| k.room.holds(s.counter)) else { return };
+    let Some(floor) = shop.floor() else { return };
+    for spot in floor.spots {
+        let (good, s, up) = (shop.good(spot), at(spot.at.x, spot.at.y, looks(spot.faces)), spot.up);
+        let heap = good.id == "apple";
+        if !heap {
+            k.part(s, [-0.36, 0.36], [up - 0.03, up], [0.0, 0.17], (k.style.trim, Skin::Plain), RIGHT | LEFT | TOP | UNDER | FRONT);
+            let (colour, wide, high) = pack(good.id);
+            for i in 0..4 {
+                let r = -0.27 + i as f32 * 0.18;
+                let whole = RIGHT | LEFT | TOP | FRONT;
+                k.part(s, [r - wide / 2.0, r + wide / 2.0], [up, up + high], [0.03, 0.15], (colour, Skin::Plain), whole);
+                k.part(s, [r - wide / 2.0, r + wide / 2.0], [up + high * 0.3, up + high * 0.6], [0.15, 0.154], (CREAM, Skin::Plain), FRONT);
+            }
+        }
+        let label = format!("{} {}", good.name.to_uppercase(), dollars(good.price));
+        k.sign(Kit::before(s, if heap { 0.0 } else { 0.13 }), up - if heap { 0.3 } else { 0.12 }, &label, 0.008, 0xf2e6b8, 0x2a2a2a);
+    }
+}
+
+/// The name of the shop in this room, to be written on a sign.
+fn named(room: &Room) -> String {
+    SHOPS.iter().find(|s| room.holds(s.counter)).map_or(room.name, |s| s.name).to_uppercase()
 }
 
 /// Everything one can use at home, from the list of the economy.
 fn home(k: &mut Kit, h: &House, cloth: u32, kitchen: u32) {
     for t in h.things() {
-        let looks = match t.faces {
-            Faces::Door => Out,
-            Faces::Right => Right,
-            Faces::Back => In,
-            Faces::Left => Left,
-        };
+        let looks = looks(t.faces);
         let s = at(t.at.x, t.at.y, looks);
         match t.does {
             Does::Bed => k.bed(s, cloth, -t.at.x),
@@ -436,6 +514,7 @@ fn home(k: &mut Kit, h: &House, cloth: u32, kitchen: u32) {
             Does::Coffee => k.kitchen(s, kitchen),
             Does::Shower => k.shower(s),
             Does::Guns => k.gun_cabinet(s),
+            Does::Eat | Does::Take => {}
             Does::Tv => {
                 k.telly(s);
                 let to = match looks {

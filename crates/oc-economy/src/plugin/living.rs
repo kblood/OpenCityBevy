@@ -5,6 +5,7 @@ use super::*;
 use crate::{
     dialog::Row,
     estate::{End, Estate, HALL, HOMES},
+    goods::{self, Goods},
     house::{self, Does, HOUSES, House, Leaf},
 };
 use std::f32::consts::TAU;
@@ -35,6 +36,29 @@ pub struct Living {
     leaves: [Leaf; HOUSES.len()],
     /// The hour they last got up, counted from the first day.
     woke: Option<f32>,
+    /// What they eat, while they do.
+    bite: Option<Bite>,
+    /// Index into [`SHOPS`], and what they take there.
+    taken: Option<(usize, &'static Goods)>,
+}
+/// Something to eat or to put on a wound.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Bite {
+    pub good: &'static str,
+    pub health: f32,
+    /// It is gone from the pocket when it is eaten, and not before.
+    pub pocket: bool,
+}
+impl Living {
+    pub(super) fn busy(&self) -> bool {
+        self.now.is_some()
+    }
+    pub(super) fn eat(&mut self, bite: Bite) {
+        (self.bite, self.now) = (Some(bite), Some(Doing::new(Does::Eat, None)));
+    }
+    pub(super) fn take(&mut self, shop: usize, good: &'static Goods, stand: (Vec2, f32)) {
+        (self.taken, self.now) = (Some((shop, good)), Some(Doing::new(Does::Take, Some(stand))));
+    }
 }
 #[cfg(test)]
 impl Living {
@@ -81,6 +105,8 @@ impl Doing {
             Does::Fridge => house::EATS,
             Does::Coffee => house::DRINKS,
             Does::Shower => house::WASHES,
+            Does::Eat => 4.3,
+            Does::Take => 0.95,
             // Until the page is shut, or they get up.
             _ => f32::INFINITY,
         }
@@ -107,6 +133,7 @@ fn line(does: Does, estate: &Estate) -> String {
         Does::Shower => "E  SHOWER".into(),
         Does::Tv => "E  TELEVISION".into(),
         Does::Guns => "E  WEAPONS CABINET".into(),
+        Does::Eat | Does::Take => String::new(),
     }
 }
 
@@ -156,6 +183,7 @@ pub(super) fn things(
             desk.show(Counter::Thing(i, t.does), Dialog::new("Television", rows(t.does)), &mut menu, &mut pressed);
         }
         Does::Fridge | Does::Coffee | Does::Shower => living.now = Some(Doing::new(t.does, place)),
+        Does::Eat | Does::Take => {}
     }
 }
 
@@ -259,7 +287,7 @@ fn takings(e: &Estate) -> String {
 pub(super) fn live(
     mut commands: Commands,
     (clock, pressed, desk): (Res<Clock>, Res<Pressed>, Res<Desk>),
-    (mut living, mut holdings, mut dark): (ResMut<Living>, ResMut<Holdings>, ResMut<wants::Dark>),
+    (mut living, mut holdings, mut dark, mut pockets): (ResMut<Living>, ResMut<Holdings>, ResMut<wants::Dark>, ResMut<Pockets>),
     mut player: Query<(Entity, &Body, &mut Health, &mut Walk, &mut Act, Has<Seated>, Has<Dead>), With<Player>>,
     mut disk: ResMut<saving::Disk>,
     (mut set, mut effect): (MessageWriter<wants::SetClock>, MessageWriter<Effect>),
@@ -329,6 +357,17 @@ pub(super) fn live(
             living.holds = true;
             out.play("cup", body.at);
         }
+        Does::Eat if begins => {
+            let medicine = living.bite.is_some_and(|b| goods::is_medicine(b.good));
+            commands.entity(me).try_insert(if medicine { Pastime::Bandage } else { Pastime::Meal { table: false } });
+            living.holds = true;
+            out.play(if medicine { "medkit" } else { "cup" }, body.at);
+        }
+        Does::Take if begins => {
+            out.play("rustle", body.at);
+            commands.entity(me).try_insert(Pastime::Take);
+            living.holds = true;
+        }
         Does::Shower if every(0.5) => {
             let head = body.at + Vec3::Y * 2.0;
             out.sound.write(PlaySound { name: "splash".into(), at: Some(body.at), volume: 0.25, pitch: 1.5 });
@@ -339,6 +378,8 @@ pub(super) fn live(
     let when = match d.does {
         // In the middle of the dark.
         Does::Bed => (DARK[1] + DARK[2]) / 2.0,
+        // The hand is at the shelf.
+        Does::Take => 0.42,
         _ => d.takes() - 0.3,
     };
     if d.done || d.time < when {
@@ -359,6 +400,20 @@ pub(super) fn live(
             holdings.0.meals = holdings.0.meals.saturating_sub(1);
         }
         Does::Coffee | Does::Shower => heal(house::CUP),
+        Does::Eat => {
+            if let Some(bite) = living.bite.take() {
+                let own = pockets.0.items.iter().position(|i| i.due.is_none() && i.good == bite.good);
+                if !bite.pocket || own.map(|n| pockets.0.items.remove(n)).is_some() {
+                    heal(bite.health);
+                }
+            }
+        }
+        Does::Take => {
+            if let Some((i, good)) = living.taken.take().filter(|_| !pockets.0.full()) {
+                pockets.0.take(good, &SHOPS[i]);
+                out.answer(format!("IN YOUR POCKET · {} · {} to pay", good.name.to_uppercase(), money::dollars(pockets.0.due(SHOPS[i].id))), false);
+            }
+        }
         _ => {}
     }
 }

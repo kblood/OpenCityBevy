@@ -209,6 +209,7 @@ fn pastimes_show_until_the_act_wants_the_hands() {
         (Pastime::Guitar, Act::Move),
         meal(true),
         meal(false),
+        (Pastime::Meal { table: false }, Act::Move),
     ] {
         app.world_mut().entity_mut(who).insert((pastime, act));
         run(&mut app, 2);

@@ -13,9 +13,11 @@ pub mod house;
 pub mod money;
 pub mod parking;
 pub mod places;
+pub mod pocket;
 pub mod respray;
 pub mod robbery;
 pub mod save;
+pub mod shelves;
 pub mod shops;
 #[cfg(feature = "game")]
 pub mod wants;

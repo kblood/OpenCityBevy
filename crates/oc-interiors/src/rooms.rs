@@ -24,6 +24,8 @@ pub enum Kind {
     Grocer,
     Pharmacy,
     Laundry,
+    /// A laundry that sells weapons now.
+    Arms,
     Police,
     /// The waiting room beside the paint shop's bay.
     Respray,
@@ -175,6 +177,7 @@ const GROCER: Plan = Plan { kind: Kind::Grocer, x: [-29.84, 29.84], z: [-49.84, 
 const ANCHOR: Plan =
     Plan { kind: Kind::Grocer, x: [-71.84, -12.16], z: [-47.84, 9.99], floor: PAVED, doors: &[[-45.5, -43.0], [-41.0, -38.5]] };
 const LAUNDRY: Plan = Plan { kind: Kind::Laundry, x: [-11.84, -3.7], z: [-7.83, 9.99], floor: PAVED, doors: &[[-8.05, -6.15]] };
+const ARMS: Plan = Plan { kind: Kind::Arms, ..LAUNDRY };
 const PHARMACY: Plan = Plan { kind: Kind::Pharmacy, x: [-3.5, 4.7], z: [-7.83, 9.99], floor: PAVED, doors: &[[0.35, 2.25]] };
 const MOTEL: Plan = Plan { kind: Kind::Motel, x: [-27.88, -14.13], z: [9.12, 18.37], floor: PAVED, doors: &[[-21.75, -19.85]] };
 const FLATS: Plan = Plan { kind: Kind::Flats, x: [-5.875, 5.875], z: [-5.87, 2.0], floor: PAVED, doors: &[[-1.22, 1.22]] };
@@ -183,28 +186,28 @@ const TOWER: Plan = Plan { kind: Kind::Tower, x: [-13.85, 9.85], z: [10.15, 24.0
 const STATIONS: [(&str, Lot); 12] = [
     ("corner-1", (-494.13, -562.9, -1.0)),
     ("gas-1", (-97.59, -120.48, -1.0)),
-    ("Breakwater Fuel Stop", (-549.19, -478.33, 1.0)),
-    ("Key Lime Fuel Stop", (-94.34, -562.9, -1.0)),
-    ("Sunfish Fuel Stop", (-85.14, -478.33, 1.0)),
-    ("Heron Petrol", (-256.68, -411.58, -1.0)),
-    ("Driftwood Petrol", (-244.98, -332.49, 1.0)),
-    ("Ledger Petrol", (-374.17, -265.74, -1.0)),
-    ("Ibis Fuel Stop", (-77.16, -265.74, -1.0)),
-    ("Key Lime Fuel & Go", (-452.62, -120.48, -1.0)),
-    ("Sunray Gas", (-535.12, -37.66, 1.0)),
-    ("Brindle Petrol", (-87.54, -37.66, 1.0)),
+    ("breakwater-fuel", (-549.19, -478.33, 1.0)),
+    ("key-lime-stop", (-94.34, -562.9, -1.0)),
+    ("sunfish-fuel", (-85.14, -478.33, 1.0)),
+    ("heron-petrol", (-256.68, -411.58, -1.0)),
+    ("driftwood-petrol", (-244.98, -332.49, 1.0)),
+    ("ledger-petrol", (-374.17, -265.74, -1.0)),
+    ("ibis-fuel", (-77.16, -265.74, -1.0)),
+    ("key-lime-go", (-452.62, -120.48, -1.0)),
+    ("sunray-gas", (-535.12, -37.66, 1.0)),
+    ("brindle-petrol", (-87.54, -37.66, 1.0)),
 ];
 const GROCERS: [(&str, Lot); 4] = [
     ("grocer-1", (-361.66, -530.4, -1.0)),
-    ("Breakwater Food Hall", (-531.4, -233.24, -1.0)),
-    ("Ibis Grocers", (-361.66, -87.98, -1.0)),
-    ("Coral Gate Grocers", (-239.91, -70.16, 1.0)),
+    ("breakwater-hall", (-531.4, -233.24, -1.0)),
+    ("ibis-grocers", (-361.66, -87.98, -1.0)),
+    ("coral-gate", (-239.91, -70.16, 1.0)),
 ];
 /// The pharmacy the economy knows is the one of Sandpiper Plaza.
 const PLAZAS: [([&str; 3], Lot); 3] = [
-    (["Sandpiper Plaza", "Sandpiper Laundry", "pharmacy-1"], (-214.91, -537.4, -1.0)),
-    (["Seagrape Plaza", "Seagrape Laundry", "Seagrape Pharmacy"], (-90.16, -357.99, 1.0)),
-    (["Marsh Hen Plaza", "Marsh Hen Laundry", "Marsh Hen Pharmacy"], (-214.91, -240.24, -1.0)),
+    (["sandpiper", "Sandpiper Laundry", "pharmacy-1"], (-214.91, -537.4, -1.0)),
+    (["seagrape", "spin-cycle", "seagrape-pharmacy"], (-90.16, -357.99, 1.0)),
+    (["marsh-hen", "rinse-load", "marsh-hen-pharmacy"], (-214.91, -240.24, -1.0)),
 ];
 const MOTELS: [(&str, Lot); 2] = [("Sunray Motel", (-360.77, -187.23, 1.0)), ("Ledger Motor Inn", (-88.79, -187.23, 1.0))];
 const TOWERS: [(&str, Lot); 8] = [
@@ -272,7 +275,8 @@ pub fn rooms() -> Vec<Room> {
     all.extend(STATIONS.map(|(name, lot)| FUEL.on(name, lot)));
     all.extend(GROCERS.map(|(name, lot)| GROCER.on(name, lot)));
     for (names, lot) in PLAZAS {
-        all.extend([ANCHOR.on(names[0], lot), LAUNDRY.on(names[1], lot), PHARMACY.on(names[2], lot)]);
+        let wash = if names[1].ends_with("Laundry") { &LAUNDRY } else { &ARMS };
+        all.extend([ANCHOR.on(names[0], lot), wash.on(names[1], lot), PHARMACY.on(names[2], lot)]);
     }
     all.extend(MOTELS.map(|(name, lot)| MOTEL.on(name, lot)));
     all.extend(TOWERS.map(|(name, lot)| TOWER.on(name, lot)));

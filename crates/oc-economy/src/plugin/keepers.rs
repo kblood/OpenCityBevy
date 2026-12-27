@@ -19,6 +19,8 @@ pub(super) struct Post {
     pub stickup: Stickup,
     pub scared_until: f64,
     pub dead_since: Option<f64>,
+    /// Tells the police about a thief.
+    pub phones_until: f64,
     /// Where the keeper saw the player last. That is what the police hear, wherever the player is by then.
     seen: Option<Vec3>,
     /// How many keepers and robberies there have been: each has a mind of its own.
@@ -230,6 +232,7 @@ pub(super) fn stickups(
             State::Shaken if distance < 16.0 => Act::Cower,
             State::Shaken => Act::CallPhone,
             State::Calm if scared => Act::Cower,
+            State::Calm if post.phones_until > clock.seconds => Act::CallPhone,
             State::Calm if near && pressed.focus == Focus::Menu => Act::Talk,
             State::Calm => Act::Move,
         };
