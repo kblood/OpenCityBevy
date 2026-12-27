@@ -4,6 +4,17 @@ The newest version stands first. Only what a player notices is listed; every sin
 (`git log`), where each version begins with a commit called `Version 0.5.NN`. How the numbers work is in
 [docs/ROADMAP.md](docs/ROADMAP.md).
 
+## 0.5.57 · 27 December 2026
+
+- Wren Corner Market and Quay Credit Bank have a staff room with an alarm, a recorder for the cameras and a safe.
+- Quiet way in: silence the alarm, wipe the recorder and open the safe by ear. Slant Motor Works also sells a drill and charges,
+  which are quicker and louder.
+- Loud way in: hold the keeper at gunpoint, take the bag, and order the safe opened. The keeper walks in front of you to the staff room
+  and opens it.
+- The bank has a guard, who comes to work, walks the floor and usually gives up when a gun is out, but not always.
+- A camera that has seen you gives the police your picture, unless the recorder is wiped.
+- The staff door swings, and falls shut behind whoever went through.
+
 ## 0.5.56 · 27 December 2026
 
 - Parked cars are locked, from a plain lock to a coded one with alarm and tracker. The door shows what guards the car.
