@@ -138,7 +138,7 @@ pub const WRECKS: [Lies; 6] = [
     lies(Wreck::Car, 618.5, 140.0, 1.2),
     lies(Wreck::Car, 672.0, 655.0, -2.4),
     lies(Wreck::Containers, HOLLOW.x, HOLLOW.y, 0.4),
-    lies(Wreck::Galleon, 1085.0, -140.0, -0.8),
+    lies(Wreck::Galleon, TRENCH.x, TRENCH.y, -0.8),
 ];
 impl Lies {
     /// A little sunk into the sand.
@@ -298,8 +298,7 @@ pub struct Find {
 const fn find(what: Thing, name: &'static str, spot: Spot, pays: i64, days: u32) -> Find {
     Find { what, name, spot, pays, days }
 }
-/// So many are lifted on one breath, from the easiest on; then comes the one that nobody reaches without a tank and a suit, and then
-/// what lies in the rooms of wrecks. Saves know them by their number.
+/// So many are lifted on one breath, from the easiest on; the others nobody reaches without a tank and a suit. Saves know them by their number.
 pub const PLAIN_FINDS: usize = 11;
 pub const FINDS: [Find; 14] = [
     find(Thing::Case, "Tackle box", Spot::Bed(-150.0, 606.0), 25, 2),
@@ -351,7 +350,7 @@ pub struct Dive {
     #[serde(skip_serializing_if = "unset")]
     pub off: bool,
     /// Which of the [`FINDS`] are gone, and since which day.
-    taken: Vec<(u8, u32)>,
+    pub(crate) taken: Vec<(u8, u32)>,
 }
 impl Dive {
     pub fn lies(&self, k: usize, day: u32) -> bool {

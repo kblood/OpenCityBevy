@@ -239,11 +239,13 @@ pub fn land() -> Shape {
         .chain(lines(-90.0, SOUTH, 26.0))
         .chain([700.0, 850.0, 1040.0, 1800.0, 3700.0])
         .collect();
-    // The hollow is finer; its square lies on lines of the wide sheet, and the bed is even along its rim.
-    let hollow = |p: Vec2| (p - HOLLOW).abs().max_element() < 78.0;
+    // The hollows are finer; their squares lie on lines of the wide sheet, and the bed is even along their rims.
+    let hollow = |p: Vec2| [HOLLOW, TRENCH].iter().any(|at| (p - *at).abs().max_element() < 78.0);
     s.sheet(&xs, &zs, bay_bed, |p| (p.x > EDGE || p.y < SOUTH) && !hollow(p), (MUD, BED));
     let fine = |c: f32| lines(c - 78.0, c + 78.0, 12.0).collect::<Vec<f32>>();
-    s.sheet(&fine(HOLLOW.x), &fine(HOLLOW.y), bay_bed, |_| true, (MUD, BED));
+    for at in [HOLLOW, TRENCH] {
+        s.sheet(&fine(at.x), &fine(at.y), bay_bed, |_| true, (MUD, BED));
+    }
     let rings: Vec<f32> = lines(0.0, 0.2, 0.2).chain(lines(0.3, 1.0, 0.05)).chain([1.012]).collect();
     s.round(&rings, |p| if lake_ring(p) > 1.005 { HEM } else { bottom(p) }, (0x6d6a4c, BED));
     lakeside(&mut s);

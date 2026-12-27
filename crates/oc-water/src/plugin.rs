@@ -77,7 +77,10 @@ impl Plugin for WaterPlugin {
             .configure_sets(Update, (Water::Moves.in_set(Phase::Move), Water::Drawn.in_set(Phase::Show)))
             .add_systems(
                 Update,
-                (set_sea, (keep_boats, crew, traffic, names::edit, prompts, dive::hands, dive::gear).chain().run_if(resource_exists::<Town>))
+                (
+                    set_sea,
+                    (keep_boats, crew, traffic, names::edit, prompts, dive::hands, dive::gear).chain().run_if(resource_exists::<Town>),
+                )
                     .chain()
                     .in_set(Phase::Think),
             )
@@ -504,7 +507,10 @@ fn prompts(
     if let Some(s) = swimmer.filter(|s| s.way == Way::Under) {
         let deep = sea.surface(flat(body.at)).map_or(0.0, |s| s.height - body.at.y - 1.2);
         if s.want() == 0.0 && deep > dive.worn().deepest() - gear::WARNS {
-            prompt.offer(GASPS - 1, if dive.worn().has(Gear::Suit) { "SPACE  TOO DEEP FOR ANYBODY" } else { "SPACE  TOO DEEP WITHOUT A SUIT" });
+            prompt.offer(
+                GASPS - 1,
+                if dive.worn().has(Gear::Suit) { "SPACE  TOO DEEP FOR ANYBODY" } else { "SPACE  TOO DEEP WITHOUT A SUIT" },
+            );
         }
     }
     // On a deck: to the helm, or off. With somebody else at the helm it is as from the quay.

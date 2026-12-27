@@ -8,8 +8,8 @@ use crate::{
     props::{Prop, prop},
     sculpt::Batch,
     wants::{
-        Afloat, Airborne, CarAim, Carries, Colours, Diver, Dragged, FieldDress, FigureMesh, Holds, Lies, Loose, Muzzle, OwnEyes, Posed, Rides,
-        Stance, Wears, Wields,
+        Afloat, Airborne, CarAim, Carries, Colours, Diver, Dragged, FieldDress, FigureMesh, Holds, Lies, Loose, Muzzle, OwnEyes, Posed,
+        Rides, Stance, Wears, Wields,
     },
 };
 use bevy::{

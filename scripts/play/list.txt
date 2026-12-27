@@ -10,6 +10,7 @@ play/block.txt 200
 play/plane.txt 200
 play/estate.txt 420
 play/dive.txt 450
+play/galleon.txt 300
 play/interiors.txt 420
 play/hud.txt 300
 play/gamepad.txt 300

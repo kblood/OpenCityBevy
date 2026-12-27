@@ -955,7 +955,10 @@ fn the_gear_makes_the_diver_faster_longer_and_deeper() {
     let safe = FINDS[PLAIN_FINDS].at();
     let deep = SEA - safe.y - 1.2;
     assert!(deep > BARE && deep < SUITED, "the safe lies {deep} m down");
-    assert!(FINDS.iter().enumerate().all(|(k, f)| k == PLAIN_FINDS || SEA - f.at().y < BARE), "all others need no suit");
+    for (k, f) in FINDS.iter().enumerate() {
+        let down = SEA - f.at().y;
+        assert!(if k < PLAIN_FINDS { down < BARE } else { down - 1.2 > BARE && down < SUITED }, "{}: {down} m", f.name);
+    }
     assert!(dive.worn().crush(deep) > 0.0);
     let far = |fins: f32| {
         let (mut at, mut yaw, mut news) = (Vec3::new(800.0, -6.0, 100.0), 0.0, Vec::new());
@@ -989,13 +992,15 @@ fn one_can_swim_through_the_galleon_to_the_captains_chest() {
     let way = [[-6.0, 3.0], [-2.6, 3.0], [-1.4, -1.0], [0.0, -4.6], [0.0, -7.4], [1.7, -11.9]];
     let there = way.iter().chain(way.iter().rev());
     let mut at = ship.place(Vec3::new(-7.0, 0.4, 3.0));
+    let down = SEA - at.y;
+    assert!(down > crate::gear::BARE, "{down} m");
     let (mut s, mut yaw, mut news) = (Swimmer { way: Way::Under, air: TANK_AIR, ..Default::default() }, 0.0, Vec::new());
     let mut has = false;
     for [x, z] in there {
         let goal = flat(ship.place(Vec3::new(*x, 0.0, *z)));
         let mut waits = 0;
         while flat(at).distance(goal) > 0.35 {
-            let low = ship.local(at).y > 0.5;
+            let low = ship.local(at).y > 0.0;
             let wish = Wish { way: (goal - flat(at)).normalize(), dive: low, ..Default::default() };
             s.advance(&mut at, &mut yaw, &wish, &calm(), &hulls, 1.0 / 30.0, &mut news);
             has |= Dive::default().near(at, 0) == Some(chest);
@@ -1004,6 +1009,7 @@ fn one_can_swim_through_the_galleon_to_the_captains_chest() {
         }
     }
     assert!(has && s.breath > 0.3, "{has} {}", s.breath);
-    // On bare lungs nobody gets there and back.
-    assert!((1.0 - s.breath) * TANK_AIR > 1.0);
+    // On bare lungs nobody gets down there, in and out, and up again.
+    let (inside, falls) = ((1.0 - s.breath) * TANK_AIR, down * 2.0 / (1.5 * Swimmer::default().left()));
+    assert!(inside + falls > 1.0, "{inside} and {falls}");
 }

@@ -359,7 +359,7 @@ fn a_diver_wears_the_tank_everywhere_but_in_cars() {
         (bare + 100..bare + 400).contains(&triangles(app, FigureMesh::Player))
     };
     assert!(!worn(&mut app));
-    app.world_mut().entity_mut(who).insert(Diver);
+    app.world_mut().entity_mut(who).insert(Diver { tank: true, ..Diver::default() });
     assert!(worn(&mut app));
     let car = app.world_mut().spawn(Body { half: Vec3::new(0.95, 0.7, 2.2), ..default() }).id();
     app.world_mut().entity_mut(who).insert(Seated { car, seat: 0 });
