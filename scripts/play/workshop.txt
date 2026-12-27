@@ -162,6 +162,9 @@ creep 279 244
 wait 1
 creep 279 239.6
 reads 5 Stored
+out
+wait 1.5
+walk 279 250
 reads 5 drive of your garage
 wait 4
 turn 180 0.1

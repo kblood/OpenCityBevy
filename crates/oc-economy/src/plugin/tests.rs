@@ -5,6 +5,7 @@ use crate::{
     craft, dealer,
     estate::{BUSINESSES, End, HOMES, ROOF, TOWER},
     garage::{GARAGES, Place, TOW_SPOT},
+    house::{self, Does, HOUSES},
     save::{SaveFile, Turn},
     tests::Folder,
 };
@@ -42,7 +43,13 @@ fn small_core(
     seated: Query<&Seated>,
     mut vehicles: Query<&mut Vehicle>,
     mut bodies: Query<&mut Body>,
+    (clock, walks): (Res<Clock>, Query<(Entity, &Walk), With<Player>>),
 ) {
+    for (who, walk) in &walks {
+        let mut b = bodies.get_mut(who).unwrap();
+        b.at += Vec3::new(walk.way.x, 0.0, walk.way.y) * walk.speed * clock.dt;
+        b.yaw = walk.face.unwrap_or(b.yaw);
+    }
     for m in people.read() {
         let body = Body { at: m.at, yaw: m.yaw, half: Vec3::new(0.3, 0.9, 0.3), ..default() };
         let health = Health { now: 100.0, full: 100.0, armour: 0.0 };
@@ -123,7 +130,7 @@ impl Game {
         use Phase::*;
         app.configure_sets(Update, (Input, Think, Move, Contact, React, Show).chain());
         app.init_resource::<Wanted>().init_resource::<Held>().init_resource::<View>().init_resource::<Pressed>();
-        app.init_resource::<Prompt>().init_resource::<Menu>().init_resource::<Blips>().init_resource::<Heard>();
+        app.init_resource::<Prompt>().init_resource::<Menu>().init_resource::<Blips>().init_resource::<Heard>().init_resource::<Weather>();
         app.insert_resource(Clock { seconds: 0.0, dt: 0.05, day: 2, hour: 12.0 });
         let city = City { tiles: Vec::new(), parking: Vec::new(), spawn: [0.0; 3], spawn_yaw: 0.0 };
         app.insert_resource(Town { city: Arc::new(city), solids: Arc::new(Solids::from_boxes(Vec::new())), folder: "".into() });
@@ -164,6 +171,14 @@ impl Game {
             self.app.world_mut().resource_mut::<Pressed>().just = vec![*a];
             self.app.update();
         }
+    }
+    /// Chooses this row of the list and confirms it.
+    fn pick(&mut self, id: &str) {
+        let row =
+            self.res::<Desk>().open.as_ref().and_then(|(_, d)| d.row(id)).unwrap_or_else(|| panic!("no {id} in {:?}", self.res::<Menu>()));
+        self.res_mut::<Menu>().chosen = row;
+        self.press(&[Action::Accept]);
+        self.run(0.1);
     }
     fn res<R: Resource>(&self) -> &R {
         self.app.world().resource::<R>()
@@ -328,16 +343,22 @@ fn a_bought_car_is_kept_saved_and_loaded() {
     g.run(0.3);
     assert!(g.heard("Autosaved"));
     let [(car, id)] = g.mine()[..] else { panic!("one car") };
-    // Into the lock-up: he stands outside, the car stands inside, nose out.
+    // Into the lock-up: the car stays where he has parked it, and he gets out and walks out himself.
     let garage = &GARAGES[2];
     g.drive(car, garage.point(0.0, 3.0));
     assert!(g.heard("Stored · Cinder Row Garage"));
     assert_eq!(g.place(), &Place::Garage { id: garage.id.into(), bay: 0 });
     g.run(0.5);
-    let here = flat(g.app.world().get::<Body>(g.me).unwrap().at);
-    assert!(g.app.world().get::<Seated>(g.me).is_none() && here.distance(garage.outside().0) < 0.1);
+    assert_eq!(g.app.world().get::<Seated>(g.me).map(|s| s.car), Some(car), "nobody is thrown out of the car");
+    g.app.world_mut().write_message(GetOut { who: g.me, dive: false });
+    g.run(0.3);
+    let here = garage.point(0.0, -4.6);
+    assert_eq!(g.res::<cars::Shutters>().open(2), 1.0, "he is still inside");
+    g.walk_to(here);
+    g.run(2.0);
+    assert_eq!(g.res::<cars::Shutters>().open(2), 0.0, "shut behind him");
     let [(kept, same)] = g.mine()[..] else { panic!("still one car") };
-    assert_eq!((same, flat(g.app.world().get::<Body>(kept).unwrap().at)), (id, garage.stored(0).0));
+    assert_eq!((kept, same, flat(g.app.world().get::<Body>(kept).unwrap().at)), (car, id, garage.point(0.0, 3.0)));
     assert_eq!(g.res::<Heard>().answers, ["Stored · Cinder Row Garage"], "not that it was saved by itself");
     // The key for a quick save always has an answer.
     g.app.world_mut().write_message(SaveRequest { load: false });
@@ -785,6 +806,18 @@ fn a_home_is_a_bed_a_save_and_a_garage() {
     g.press(&[Accept]);
     g.run(0.3);
     assert!(g.heard("Game saved · Slot 1") && g.res::<Pressed>().focus == Focus::Game);
+    // One sleeps at the door of a flat too, in the dark. The new day begins while nobody can see.
+    let slept = |g: &mut Game| {
+        let mut darkest = 0.0f32;
+        for _ in 0..100 {
+            g.run(0.05);
+            darkest = darkest.max(g.res::<wants::Dark>().0);
+        }
+        (darkest, g.res::<wants::Dark>().0, g.res::<Heard>().clock)
+    };
+    g.press(&[Interact]);
+    g.pick("sleep");
+    assert_eq!(slept(&mut g), (1.0, 0.0, Some((3, house::WAKES))));
     // His garage takes a stolen car, which has no papers for that. Somebody else's stays shut.
     let car = g.stranger("skarv_gt", Vec2::ZERO);
     g.drive(car, garage.point(0.0, 3.0));
@@ -801,6 +834,97 @@ fn a_home_is_a_bed_a_save_and_a_garage() {
     g.app.world_mut().write_message(wants::SaveSlot { slot: 1, load: true });
     g.run(0.3);
     assert!(g.res::<Holdings>().0.homes.contains("wren-flat"));
+}
+
+#[test]
+fn a_house_is_lived_in() {
+    use Action::*;
+    let i = HOUSES.iter().position(|h| h.id == "gull-cabin").unwrap();
+    let h = &HOUSES[i];
+    let home = HOMES.iter().find(|m| m.id == h.id).unwrap();
+    let mut g = Game::new("house", home.door);
+    let thing = |does| h.things().into_iter().find(|t| t.does == does).unwrap();
+    let to = |g: &mut Game, does| g.walk_to(h.reach(&thing(does)));
+    let act = |g: &Game| *g.app.world().get::<Act>(g.me).unwrap();
+    let health = |g: &Game| g.app.world().get::<Health>(g.me).unwrap().now;
+    // Nobody lives in a house that is not theirs.
+    to(&mut g, Does::Coffee);
+    assert!(!g.res::<Prompt>().text.contains("COFFEE"));
+    g.walk_to(home.door);
+    g.res_mut::<Wallet>().cash = 4000;
+    g.press(&[Interact, Accept, Accept]);
+    g.run(0.3);
+    assert!(g.heard("YOURS · Gull Cabin") && g.res::<Pressed>().focus == Focus::Game);
+    // Its door opens by itself and has no list any more.
+    g.run(1.0);
+    assert_eq!(g.res::<living::Living>().door(i), 1.0);
+    assert!(!g.res::<Prompt>().text.contains("Gull Cabin"), "{:?}", g.res::<Prompt>());
+
+    // Nothing to eat before there are groceries.
+    to(&mut g, Does::Fridge);
+    assert!(g.res::<Prompt>().text.contains("Empty"), "{:?}", g.res::<Prompt>());
+    g.press(&[Interact]);
+    assert_eq!(g.res::<living::Living>().does(), None);
+    g.walk_to(counter_of("market"));
+    g.press(&[Interact]);
+    g.pick("groceries");
+    g.press(&[Accept, Back, Back]);
+    assert_eq!((g.res::<Holdings>().0.meals, g.cash()), (6, 4000 - 3200 - 24));
+    to(&mut g, Does::Fridge);
+    g.app.world_mut().get_mut::<Health>(g.me).unwrap().now = 20.0;
+    g.press(&[Interact]);
+    g.run(3.0);
+    assert!(g.app.world().get::<Pastime>(g.me).is_some() && health(&g) == 20.0, "it takes its time");
+    g.run(5.0);
+    assert_eq!((health(&g), g.res::<Holdings>().0.meals), (20.0 + house::MEAL, 5));
+    assert!(g.app.world().get::<Pastime>(g.me).is_none());
+
+    // Whoever walks off has not drunk their coffee.
+    to(&mut g, Does::Coffee);
+    g.press(&[Interact]);
+    g.run(2.0);
+    g.res_mut::<Pressed>().step = Vec2::Y;
+    g.run(0.1);
+    g.res_mut::<Pressed>().step = Vec2::ZERO;
+    g.run(6.0);
+    assert_eq!((g.res::<living::Living>().does(), health(&g)), (None, 50.0));
+
+    // They sit down on the bed, sleep, and get up again.
+    to(&mut g, Does::Bed);
+    g.press(&[Interact]);
+    g.pick("sleep");
+    g.run(2.0);
+    assert_eq!(act(&g), Act::Sit);
+    let sits = flat(g.app.world().get::<Body>(g.me).unwrap().at);
+    assert!(sits.distance(h.spot(&thing(Does::Bed)).0) < 0.15, "{sits}");
+    g.run(5.0);
+    assert_eq!((act(&g), health(&g), g.res::<wants::Dark>().0), (Act::Move, 100.0, 0.0));
+    assert_eq!(g.res::<Heard>().clock, Some((3, house::WAKES)));
+
+    // Nobody sleeps the days away.
+    g.clock(3, house::WAKES + 1.0);
+    g.press(&[Interact]);
+    g.pick("sleep");
+    assert_eq!((g.res::<living::Living>().does(), g.res::<Menu>().note.as_str()), (None, "You have only just got up"));
+    g.press(&[Back, Back]);
+
+    // The television has something to say while they sit before it, and lets them go.
+    to(&mut g, Does::Tv);
+    g.press(&[Interact]);
+    g.run(3.0);
+    assert_eq!((act(&g), g.res::<Menu>().title.as_str()), (Act::Sit, "Television"));
+    g.pick("weather");
+    assert!(!g.res::<Menu>().note.is_empty());
+    g.press(&[Back, Back]);
+    g.run(0.5);
+    assert_eq!((act(&g), g.res::<Pressed>().focus), (Act::Move, Focus::Game));
+
+    // Not while the police look for them.
+    g.res_mut::<Wanted>().stars = 2;
+    to(&mut g, Does::Bed);
+    g.press(&[Interact]);
+    g.pick("sleep");
+    assert_eq!(g.res::<living::Living>().does(), None);
 }
 
 #[test]
@@ -824,8 +948,7 @@ fn life_goes_on_after_both_endings() {
     assert_eq!(g.cash(), 350 + crate::estate::RENT);
     g.run(2.5);
     let [(_, at, Keeper::Player)] = g.craft("kestrel_heli")[..] else { panic!("his helicopter") };
-    assert_eq!(g.res::<Menu>().rows[3].text, "Lift to the roof");
-    g.press(&[Down, Down, Down, Accept]);
+    g.pick("up");
     g.run(0.3);
     let here = g.app.world().get::<Body>(g.me).unwrap().at;
     assert!(here.distance(ROOF.0) < 0.1 && here.distance(at) < 12.0, "{here}");

@@ -603,6 +603,7 @@ type CarRow = (
     Option<&'static Handling>,
     Option<&'static mut Bike>,
     Option<&'static Tuned>,
+    Option<&'static crate::join::boost::Boost>,
 );
 type PersonRow = (
     Entity,
@@ -643,7 +644,7 @@ pub(crate) fn move_all(
     // Snow on the road is worse than water, and what helps against the one helps against the other.
     let slippery = weather.wet.max(weather.cover).clamp(0.0, 1.0);
     let grip = (1.0 - 0.3 * weather.wet.clamp(0.0, 1.0)).min(1.0 - 0.45 * weather.cover.clamp(0.0, 1.0));
-    for (entity, body, motion, pedals, vehicle, built, mut car, owner, handling, mut bike, tuned) in &mut cars {
+    for (entity, body, motion, pedals, vehicle, built, mut car, owner, handling, mut bike, tuned, boost) in &mut cars {
         let model = &fleet.models[built.model];
         // One that still rocks is nobody's to guide: it would stand upright at once.
         if *motion == Motion::Guided && !car.tip.on() {
@@ -676,7 +677,7 @@ pub(crate) fn move_all(
         copy.grip = grip * handling.map_or(1.0, |h| h.grip) * fitted.grip;
         let worn = handling.map_or(Worn::default(), |h| Worn { power: h.power, top: h.top, pull: -h.pull, drag: h.drag, ..default() });
         copy.worn = Worn {
-            power: worn.power * fitted.power,
+            power: worn.power * fitted.power * boost.map_or(1.0, |b| b.force),
             bite: fitted.bite,
             stiff: fitted.stiff,
             lean: fitted.lean,
@@ -751,7 +752,7 @@ pub(crate) fn move_all(
     sim.step(&fleet.models, Land::new(&town.solids, footing.as_deref()), flat(centre.0), clock.dt);
 
     for a in &sim.autos {
-        let Ok((_, mut body, mut motion, _, _, mut built, mut car, _, _, bike, _)) = cars.get_mut(a.entity) else { continue };
+        let Ok((_, mut body, mut motion, _, _, mut built, mut car, _, _, bike, _, _)) = cars.get_mut(a.entity) else { continue };
         if a.moved {
             let v = a.car.velocity;
             (body.at, body.yaw) = (a.car.middle(&fleet.models[a.model]), a.car.yaw);

@@ -696,6 +696,8 @@ pub struct Dash {
     pub shape: u8,
     /// How full the tank is, 0 to 100, when there is one.
     pub fuel: Option<u8>,
+    /// How full the bottle of the boost is, 0 to 100, where one is fitted.
+    pub boost: Option<u8>,
     /// The indicators, left and right, as they are lit now.
     pub arrows: (bool, bool),
     /// The station that is on, or nothing.
@@ -1220,6 +1222,11 @@ fn draw_dash(c: &mut Canvas, a: Area, d: &Dash) {
         for i in 1..4 {
             c.rect(Area::new(bar.x + bar.w * i / 4, bar.y + 1, 1, 2), DARK);
         }
+    }
+    // The boost, a thin blue line under the fuel.
+    if let Some(boost) = d.boost {
+        c.rect(Area::new(a.x + 10, a.y + 26, a.w - 11, 3), DARK);
+        c.rect(Area::new(a.x + 11, a.y + 27, (a.w - 13) * boost as i32 / 100, 1), [92, 190, 255, 255]);
     }
     // The car's shape, once it has a scratch.
     if d.shape < 100 {

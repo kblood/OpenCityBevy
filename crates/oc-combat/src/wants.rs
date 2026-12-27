@@ -237,6 +237,9 @@ pub struct Lenient(pub bool);
 /// Opens the page of the boot of an own car. **Core sends it** when the player asks at the open boot; answered here.
 #[derive(Message, Clone, Copy, Debug)]
 pub struct OpenBoot;
+/// Opens the cabinet at home, which is another store like the boot. **Core sends it**; answered here.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct OpenCabinet;
 /// They want to change clothes there instead. **The wardrobe** answers, by way of core.
 #[derive(Message, Clone, Copy, Debug)]
 pub struct ClothesFromBoot;

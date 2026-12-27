@@ -33,7 +33,8 @@ pub const CAR_KEYS: Tip<'static> = Tip {
     id: "car-keys",
     title: "In the car",
     text: "{signal-left}, {signal-right}: indicate\n{hazards}: hazard lights\n{lights}: headlights\n{radio}, {last-radio}: radio\n\
-           {horn}: horn\n{handbrake}: handbrake\n{camera}: camera\n{car-look-behind}: look behind\n{enter}: get out\n\
+           {horn}: horn\n{handbrake}: handbrake\n{boost}: boost, once fitted\n{camera}: camera\n{car-look-behind}: look behind\n\
+           {enter}: get out\n\
            {car-keys}: this list again",
 };
 /// The same at the wheel of a boat. What is about sails it says too, as nothing else tells it.

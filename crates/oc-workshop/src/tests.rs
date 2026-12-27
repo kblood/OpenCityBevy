@@ -1,7 +1,7 @@
 use crate::{
     book::Book,
     page::{Did, Key, Page, View},
-    shape::{Corner, Frame, board, coat, deck, kit, plate_place},
+    shape::{Corner, Face, Frame, board, coat, deck, fittings, kit, plate_place},
     tune::*,
 };
 use glam::{Vec2, Vec3};
@@ -12,7 +12,7 @@ const CAR: Subject = Subject { kind: Kind::Car, livery: false, convertible: fals
 // ---- what is for sale, and what it does
 
 #[test]
-fn everything_has_a_price_and_the_whole_car_costs_two_thousand() {
+fn everything_has_a_price_and_the_whole_car_costs_three_thousand() {
     let dearest = |s: Slot| s.choices().iter().map(|c| c.price).max().unwrap();
     for slot in SLOTS {
         let choices = slot.choices();
@@ -26,7 +26,7 @@ fn everything_has_a_price_and_the_whole_car_costs_two_thousand() {
         }
     }
     let all: i64 = SLOTS.into_iter().map(dearest).sum();
-    assert!((2000..2400).contains(&all), "everything of the best: ${all}");
+    assert!((2900..3500).contains(&all), "everything of the best: ${all}");
 }
 
 #[test]
@@ -54,6 +54,15 @@ fn each_part_changes_the_driving_its_own_way() {
     assert!(grip(&slick, 1.0) < 0.85 && grip(&sport, 1.0) > 1.0 && grip(&rain, 1.0) > 1.2);
     let wing = with(|t| t.spoiler = 3);
     assert!((grip(&wing, 0.0) - 1.0).abs() < 1e-6 && wing.drive(0.0, 50.0).grip > 1.04, "a wing works only at speed");
+}
+
+#[test]
+fn a_dearer_boost_gives_more_of_it() {
+    let boost = |boost: u8| Tune { boost, ..Tune::default() }.boost();
+    assert_eq!(boost(0), None);
+    let [a, b, c] = [1, 2, 3].map(|n| boost(n).unwrap());
+    assert!(a.0 < b.0 && b.0 < c.0 && a.1 <= b.1 && b.1 < c.1, "{a:?} {b:?} {c:?}");
+    assert_eq!(Tune { boost: 9, ..Tune::default() }.boost(), None, "a number nobody sells");
 }
 
 #[test]
@@ -381,4 +390,44 @@ fn the_longest_text_stays_on_its_plate() {
             assert!(n.z * f.corners[0].z > 0.0, "read from outside");
         }
     }
+}
+
+#[test]
+fn the_new_parts_sit_on_the_body_and_look_outwards() {
+    let (body, frame) = body();
+    let faces = |tune: Tune| kit(&body, &frame, &tune, 0x111111);
+    let span = |faces: &[Face], axis: usize| {
+        let all = faces.iter().flat_map(|f| f.corners).map(|c| c[axis]);
+        [all.clone().fold(f32::MAX, f32::min), all.fold(f32::MIN, f32::max)]
+    };
+    // In front and behind, but no deeper than a foot and never on the road.
+    for bumpers in 1..=3 {
+        let all = faces(Tune { bumpers, ..Tune::default() });
+        let ([low, high], [rear, front]) = (span(&all, 1), span(&all, 2));
+        assert!(low > 0.04 && high < frame.belt && front > 2.1 && front < 2.4, "{bumpers}: {low} {high} {front}");
+        assert_eq!(rear < -2.1, bumpers == 2, "{bumpers}: behind too");
+    }
+    for bonnet in 1..=3 {
+        let all = faces(Tune { bonnet, ..Tune::default() });
+        let ([_, high], [rear, front]) = (span(&all, 1), span(&all, 2));
+        assert!(high > 0.9 && high < 1.1 && rear > 0.8 && front < 2.1, "{bonnet}: {high} {rear} {front}");
+    }
+    for skirts in 1..=2 {
+        let all = faces(Tune { skirts, ..Tune::default() });
+        let ([right, left], [rear, front]) = (span(&all, 0), span(&all, 2));
+        assert!(left > 0.9 && left < 1.05 && right < -0.9, "{skirts}: {right} {left}");
+        // Between the wheels.
+        assert!(rear > -1.2 && front < 1.2, "{skirts}: {rear} {front}");
+    }
+    for (exhaust, pipes) in [(1, 2), (2, 4), (3, 2)] {
+        assert_eq!(fittings(&body, &frame, &Tune { exhaust, ..Tune::default() }, 0).len(), pipes, "{exhaust}");
+    }
+    // A strip that is turned inside out would not be drawn.
+    let nose = faces(Tune { bumpers: 2, ..Tune::default() });
+    for f in nose.iter().filter(|f| f.corners.iter().all(|c| c.z > 2.15)) {
+        assert!((f.corners[1] - f.corners[0]).cross(f.corners[2] - f.corners[0]).z >= -1e-6, "{f:?}");
+    }
+    let all = Tune { bumpers: 2, bonnet: 3, skirts: 2, exhaust: 2, ..Tune::default() };
+    assert!(faces(all.clone()).len() < 400);
+    assert!(kit(&body, &Frame { bike: true, ..frame }, &all, 0).is_empty(), "none of it fits a bike");
 }

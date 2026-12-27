@@ -25,6 +25,7 @@ play/lorry-walls.txt 200
 play/car-cockpit.txt 220
 play/dials-words.txt 240
 play/hint-rows.txt 150
+play/homes.txt 400
 play/rescue.txt 400
 play/rescue-fire.txt 300
 play/rescue-shot.txt 240
@@ -70,6 +71,7 @@ play/police-doors.txt 240
 play/bonnet-and-scanner.txt 200
 play/city-taxi.txt 240
 play/workshop.txt 420
+play/car-parts.txt 300
 play/new-cars.txt 420
 play/transit-bus.txt 270
 play/bus-aisle.txt 200

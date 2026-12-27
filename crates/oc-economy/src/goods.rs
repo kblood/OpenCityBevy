@@ -5,6 +5,8 @@ use crate::{dialog::Row, shops::Kind};
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Gives {
     Health(f32),
+    /// So many meals for the fridge at home.
+    Groceries(u32),
     Vest,
     /// Twice a vest.
     Plates,
@@ -48,6 +50,7 @@ const MARKET: &[Goods] = &[
     food("sandwich", "Sandwich", 5, 14.0),
     food("bread_loaf", "Bread", 3, 12.0),
     food("apple", "Apple", 1, 6.0),
+    goods("groceries", "Groceries for the fridge", 24, Gives::Groceries(6)),
 ];
 const CORNER: &[Goods] = &[
     food("snack_bar", "Snack bar", 2, 4.0),
@@ -224,6 +227,8 @@ pub struct Buyer {
     /// The weapon in his hands.
     pub holds: String,
     pub fits: Fits,
+    /// How many meals the fridge at home has room for, if there is one.
+    pub larder: Option<u32>,
 }
 
 pub fn refusal(gives: Gives, buyer: &Buyer) -> Option<&'static str> {
@@ -231,6 +236,8 @@ pub fn refusal(gives: Gives, buyer: &Buyer) -> Option<&'static str> {
     let lost = |id, n: u32| buyer.fits.room.iter().flatten().any(|(it, room)| *it == id && *room < n.max(1));
     match gives {
         Gives::Health(_) if buyer.health >= buyer.full - 0.5 => Some("Health is full"),
+        Gives::Groceries(_) if buyer.larder.is_none() => Some("You have no fridge at home"),
+        Gives::Groceries(n) if buyer.larder.is_some_and(|room| room < n) => Some("Your fridge is full"),
         Gives::Vest if buyer.armour >= FULL_VEST - 0.5 => Some("Armour is full"),
         Gives::Plates if buyer.armour >= FULL_PLATES - 0.5 => Some("Armour is full"),
         Gives::Silencer if buyer.fits.silencer.is_none() => Some("You carry no gun that takes one"),
@@ -248,6 +255,7 @@ pub fn refusal(gives: Gives, buyer: &Buyer) -> Option<&'static str> {
 pub fn rows(kind: Kind, buyer: &Buyer, free: bool) -> Vec<Row> {
     let note = |gives| match gives {
         Gives::Health(h) => format!("+{h} health"),
+        Gives::Groceries(n) => format!("{n} meals at home, +{} health each", crate::house::MEAL),
         Gives::Vest => format!("Armour up to {FULL_VEST}"),
         Gives::Plates => format!("Armour up to {FULL_PLATES}"),
         Gives::Silencer => format!("Goes on the {}", buyer.fits.silencer.unwrap_or_default()),

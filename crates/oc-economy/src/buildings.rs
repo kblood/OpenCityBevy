@@ -4,6 +4,7 @@
 use crate::{
     dealer,
     garage::{BAY_WIDTH, DEPTH, GARAGES, Garage, TOW_SPOT, WALL},
+    house::HOUSES,
     places::{Bay, turned},
     respray,
 };
@@ -106,6 +107,7 @@ fn lines(bay: Bay, ground: f32) -> Vec<Block> {
 /// Everything but the shutters, by key. `ground` gives the height of the ground.
 pub fn all(ground: impl Fn(Vec2) -> f32) -> Vec<(String, Vec<Block>)> {
     let mut out: Vec<_> = GARAGES.iter().map(|g| (format!("garage/{}", g.id), garage(g, ground(g.point(0.0, 1.0))))).collect();
+    out.extend(HOUSES.iter().map(|h| (format!("house/{}", h.id), h.blocks())));
     out.retain(|(_, blocks)| !blocks.is_empty());
     let front = dealer::BOOTH + Vec2::new(1.6, 0.0);
     let mut lot = booth(front, ground(front), -FRAC_PI_2, 2.6, 3.2);
@@ -131,6 +133,7 @@ pub fn kept_clear() -> Vec<(Vec2, f32)> {
     let mut out = vec![(Vec2::new(228.0, 257.2), 6.5), (Vec2::new(222.0, 257.2), 4.0)];
     out.extend((0..7).map(|i| (Vec2::new(212.719 + 6.0 * i as f32, 126.2), 5.0)));
     out.extend(GARAGES.iter().map(|g| (g.point(0.0, -5.2), 6.5)));
+    out.extend(HOUSES.iter().filter(|h| h.built.is_some()).map(|h| (h.at(0.0, -3.0), 4.0)));
     // The way from the tow lot to the street.
     out.push((TOW_SPOT.at + crate::places::heading(PI) * 16.0, 6.5));
     out

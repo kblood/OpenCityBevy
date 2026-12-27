@@ -40,6 +40,7 @@ impl Plugin for CombatPlugin {
             .add_message::<oc_contract::TakeWeapon>()
             .add_message::<Cuffed>()
             .add_message::<crate::wants::OpenBoot>()
+            .add_message::<crate::wants::OpenCabinet>()
             .add_message::<crate::wants::ClothesFromBoot>()
             .add_message::<crate::wants::Stow>()
             .add_message::<crate::wants::Bought>()

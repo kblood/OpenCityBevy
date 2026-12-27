@@ -6,6 +6,7 @@ use crate::{
     estate::{self, BUSINESSES, End, Estate, HOMES},
     garage::{self, Arriving, Door, Fleet, GARAGES, OwnedCar, Place},
     goods::{self, Buyer, Gives},
+    house::{self, HOUSES},
     money,
     parking::{self, District, Kind as SlotKind, SLOTS},
     places::{Visit, district, flat},
@@ -352,7 +353,7 @@ fn cars_and_keepers_fit_the_buildings() {
     }
     for g in &GARAGES {
         let (at, _) = g.stored(0);
-        assert!(g.driven_in(at) && !g.in_doorway(at) && !g.driven_in(g.outside().0));
+        assert!(g.driven_in(at) && !g.in_doorway(at) && !g.driven_in(g.point(0.0, -4.6)));
         assert!(g.within(at) && !g.within(g.point(0.0, -1.0)));
         // Straight in through the open door, and not through the shut one.
         let way = |inwards| (g.point(g.bay_across(0), inwards), crate::places::heading(g.yaw));
@@ -489,14 +490,23 @@ fn homes_have_garages_that_open_for_their_owner_only() {
         e.homes.insert(home.id.into());
         assert!(e.opens(g) && e.home_rows(home, End::Open)[0].id == "rest");
     }
-    assert_eq!((e.homes.len(), GARAGES.iter().filter(|g| !g.with_home).count()), (4, 3));
+    assert_eq!((e.homes.len(), GARAGES.iter().filter(|g| !g.with_home).count()), (6, 3));
+    // Every house belongs to a home, whose door is the house's own.
+    for h in HOUSES.iter().filter(|h| h.built.is_some()) {
+        let home = HOMES.iter().find(|m| m.id == h.id).expect("a home for every house");
+        assert!(home.door.distance(h.at(0.0, 0.0)) < 1.5, "{}", h.id);
+    }
+    // Room for cars is no kitchen.
+    let only = |id: &str| Estate { homes: [id.to_string()].into(), meals: 5, ..Estate::default() };
+    assert_eq!((only(estate::HALL).larder(End::Open), only("gull-cabin").larder(End::Open)), (None, Some(house::MEALS - 5)));
+    e.homes.extend(HOMES.iter().filter(|h| h.price > 0).map(|h| h.id.to_string()));
     let tower = HOMES.iter().find(|h| h.id == estate::TOWER).unwrap();
     assert!(!tower.there(End::Burnt) && tower.there(End::Signed) && e.has(tower, End::Signed) && !e.has(tower, End::Open));
     // All there is to own fits a small part of a save, and comes back without what does not exist.
     e.tills = BUSINESSES.iter().map(|b| (b.shop.to_string(), b.takings)).collect();
     e.aircraft = craft::AIRCRAFT.iter().map(|a| a.model.to_string()).collect();
     let text = serde_json::to_string(&e).unwrap();
-    assert!(text.len() < 500, "{}", text.len());
+    assert!(text.len() < 600, "{}", text.len());
     assert_eq!(serde_json::from_str::<Estate>(&text).unwrap().tidy(), e);
     let odd = r#"{"homes":["moon","alder"],"tills":{"barber":-5,"moon":9},"aircraft":["ufo"],"rent":999999}"#;
     let odd = serde_json::from_str::<Estate>(odd).unwrap().tidy();

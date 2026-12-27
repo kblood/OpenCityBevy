@@ -4,6 +4,7 @@ mod cars;
 mod counter;
 mod estate;
 mod keepers;
+mod living;
 mod parked;
 mod saving;
 #[cfg(test)]
@@ -11,6 +12,7 @@ mod tests;
 
 pub use cars::{offer, papers};
 pub use estate::Holdings;
+pub use living::Living;
 pub use parked::Parked;
 pub use saving::Disk;
 
@@ -18,6 +20,7 @@ use crate::{
     buildings,
     dialog::{Answer, Dialog},
     garage::{Fleet, GARAGES, Place},
+    house::{Does, HOUSES},
     money,
     places::{Bay, flat},
     respray,
@@ -56,6 +59,9 @@ impl Plugin for EconomyPlugin {
             .add_message::<wants::FetchCar>()
             .add_message::<wants::CarFetched>()
             .add_message::<wants::Dress>()
+            .add_message::<wants::Cabinet>()
+            .init_resource::<wants::Dark>()
+            .init_resource::<Living>()
             .init_resource::<wants::Masked>()
             .insert_resource(Wallet { cash: money::STARTING_CASH, ..default() })
             .insert_resource(ParkCars(true))
@@ -84,15 +90,15 @@ impl Plugin for EconomyPlugin {
                     (saving::run, estate::restore, build, estate::marks, estate::days).chain(),
                     counter::keys,
                     counter::open,
-                    estate::doors,
+                    (estate::doors, living::things).chain(),
                     cars::bays,
-                    (counter::trade, cars::deal, estate::deals).chain(),
+                    (counter::trade, cars::deal, estate::deals, living::chosen).chain(),
                     counter::show,
                     cars::fleet,
                     cars::fetch,
                     estate::aircraft,
                     cars::lot,
-                    cars::shutters,
+                    (cars::shutters, living::leaves).chain(),
                     cars::leave,
                     keepers::staff,
                     keepers::stickups,
@@ -108,6 +114,7 @@ impl Plugin for EconomyPlugin {
                 ((pay, from_account).chain(), estate::save, saving::watch, parked::broken_into, cars::taken, cars::yours)
                     .in_set(Phase::React),
             )
+            .add_systems(Update, living::live.after(Phase::Think).before(Phase::Move).run_if(resource_exists::<Town>))
             // These run while the game is paused, too.
             .add_systems(Update, (saving::requests, counter::slots).chain().in_set(Phase::Show))
             .add_systems(Last, saving::leave);
@@ -181,6 +188,8 @@ enum Counter {
     Sell(Entity),
     /// The door of one of the homes: index into [`HOMES`](crate::estate::HOMES).
     Home(usize),
+    /// A thing in one of the [`HOUSES`].
+    Thing(usize, Does),
     /// The lift on the roof of the tower.
     Roof,
     /// The save slots.
@@ -298,6 +307,9 @@ fn build(town: Res<Town>, mut done: Local<bool>, mut blocks: MessageWriter<wants
     for g in &GARAGES {
         let list = buildings::shutter(g, ground(&town, g.point(0.0, 1.0)), 0.0);
         blocks.write(wants::Blocks { key: format!("{OWNER}/shutter/{}", g.id), blocks: list });
+    }
+    for h in HOUSES.iter().filter(|h| h.built.is_some()) {
+        blocks.write(wants::Blocks { key: living::leaf_key(h), blocks: h.door(0.0) });
     }
     let mut mark = |key: &str, p: Vec2, icon| {
         blips.0.insert(format!("{OWNER}/{key}"), Blip { at: grounded(&town, p), icon, far: false });

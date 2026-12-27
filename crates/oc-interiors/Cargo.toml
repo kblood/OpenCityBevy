@@ -13,9 +13,10 @@ glam.workspace = true
 oc-city.workspace = true
 # The game's letters. Without its feature the crate is plain code.
 oc-sky = { path = "../oc-sky" }
+# Where the houses of the player stand, and what is in them.
+oc-economy = { path = "../oc-economy" }
 
 [dev-dependencies]
-oc-economy = { path = "../oc-economy" }
 oc-hideouts = { path = "../oc-hideouts" }
 serde_json.workspace = true
 

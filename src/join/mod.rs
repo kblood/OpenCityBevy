@@ -13,6 +13,7 @@ pub mod bay;
 pub mod beasts;
 pub mod birds;
 pub mod bodywork;
+pub mod boost;
 pub mod camera;
 pub mod cash;
 pub mod chart;
@@ -170,7 +171,7 @@ impl Plugin for JoinPlugin {
             .init_resource::<rooms::Rooms>()
             .init_resource::<solids::Hidden>()
             .init_resource::<solids::Dark>();
-        app.add_plugins(workshop::WorkshopJoin);
+        app.add_plugins((workshop::WorkshopJoin, boost::BoostJoin));
         app.add_plugins(citylife::CitylifeJoin);
         app.add_plugins(errands::ErrandsJoin);
         app.add_plugins(cycling::CyclingJoin);

@@ -9,6 +9,7 @@ pub mod dialog;
 pub mod estate;
 pub mod garage;
 pub mod goods;
+pub mod house;
 pub mod money;
 pub mod parking;
 pub mod places;

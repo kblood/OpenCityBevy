@@ -2,6 +2,7 @@
 
 use crate::{
     dialog::Row,
+    estate::HALL,
     places::{Bay, flat, heading},
 };
 use glam::{Vec2, Vec3};
@@ -14,8 +15,6 @@ pub const DEPTH: f32 = 7.2;
 pub const WALL: f32 = 0.22;
 /// A car whose middle is this far in has been driven in.
 const INSIDE: f32 = 2.0;
-/// Where he stands after the door shuts.
-const OUTSIDE: f32 = 4.6;
 /// Tow lot: the marked place where a fetched car stands.
 pub const TOW_SPOT: Bay = Bay::new(265.72, 150.24, 1.7, 3.1, PI);
 
@@ -34,7 +33,7 @@ pub struct Garage {
     pub front: Option<Vec2>,
 }
 const OURS: Garage = Garage { id: "", name: "", door: Vec2::ZERO, yaw: 0.0, bays: 1, with_home: false, front: None };
-pub const GARAGES: [Garage; 7] = [
+pub const GARAGES: [Garage; 9] = [
     Garage { id: "seagrape-1", name: "Seagrape Lock-ups", door: Vec2::new(266.2, 262.4), yaw: 0.0, bays: 2, ..OURS },
     Garage { id: "seagrape-2", name: "Seagrape End", door: Vec2::new(247.2, 262.4), yaw: 0.0, bays: 1, ..OURS },
     Garage { id: "cinder-row", name: "Cinder Row Garage", door: Vec2::new(279.0, 243.2), yaw: PI, bays: 1, ..OURS },
@@ -50,6 +49,8 @@ pub const GARAGES: [Garage; 7] = [
     },
     Garage { id: "alder", name: "Alder Garage", door: Vec2::new(378.0, 146.0), yaw: 0.0, bays: 2, with_home: true, ..OURS },
     Garage { id: "alderbank", name: "Alderbank Garage", door: Vec2::new(262.0, -254.0), yaw: -PI / 2.0, bays: 2, with_home: true, ..OURS },
+    Garage { id: "heron-house", name: "Heron Garage", door: Vec2::new(316.0, -622.0), yaw: PI, bays: 4, with_home: true, ..OURS },
+    Garage { id: HALL, name: "Tidewater Hall", door: Vec2::new(275.0, 227.0), yaw: PI, bays: 6, with_home: true, ..OURS },
 ];
 pub fn find(id: &str) -> Option<&'static Garage> {
     GARAGES.iter().find(|g| g.id == id)
@@ -88,10 +89,6 @@ impl Garage {
         let l = self.local(p);
         l.x.abs() < self.width() / 2.0 + 0.5 && l.y.abs() < 2.8
     }
-    /// Where he stands after storing a car, and where he looks.
-    pub fn outside(&self) -> (Vec2, f32) {
-        (self.point(0.0, -OUTSIDE), self.yaw)
-    }
 }
 
 /// The roller door: opens for the player and shuts behind him.
@@ -100,7 +97,7 @@ pub struct Door {
     /// 0 shut, 1 open.
     pub open: f32,
     wants: bool,
-    /// Just shut on a stored car: stays shut until he goes away or comes right up to it.
+    /// Shut behind him after he has left a car there: stays shut until he goes away or comes right up to it.
     held: bool,
 }
 impl Door {

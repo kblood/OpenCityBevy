@@ -26,7 +26,20 @@ fn read(id: &str) -> Model {
 }
 /// Two stripes, a wing, plates, dark glass, other wheels, and as low as it goes.
 fn everything() -> Tune {
-    Tune { second: 7, pattern: 2, spoiler: 2, windows: 2, suspension: 3, wheels: 1, plate: "MINE 01".into(), ..Tune::default() }
+    Tune {
+        second: 7,
+        pattern: 2,
+        spoiler: 2,
+        bumpers: 1,
+        bonnet: 1,
+        skirts: 1,
+        exhaust: 1,
+        windows: 2,
+        suspension: 3,
+        wheels: 1,
+        plate: "MINE 01".into(),
+        ..Tune::default()
+    }
 }
 
 /// An empty plain with core, this crate, the workshop's book and all that draws cars.

@@ -1,0 +1,124 @@
+# The parts that bolt onto a car, each seen on the lift before it is paid for: boost, bumpers, bonnet, skirts, exhaust, light and seats.
+# Then the boost is burnt on the road, by day and by night. The rest of the workshop is in workshop.txt.
+#   node scripts/smoke.mjs --play scripts/play/car-parts.txt --out test-results/car-parts
+title off
+tap backspace
+guard
+weather clear
+hour 12
+cash 9000
+
+place 212 268.5 -90
+wait 1.5
+steal brannock_muscle
+park 220.72 122.6 90
+wait 1.5
+choose tuning
+reads 3 Engine
+wait 1.5
+
+choose bumpers
+choose splitter
+wait 1.2
+shot 01-splitter
+choose street kit
+wait 0.5
+shot 02-street-kit
+choose bull bar
+wait 0.5
+shot 03-bull-bar
+choose street kit
+tap enter
+reads 3 Fitted
+tap backspace
+
+choose bonnet
+choose vents
+wait 1.2
+shot 04-vents
+choose scoop
+wait 0.5
+shot 05-scoop
+choose blower
+wait 0.5
+shot 06-blower
+tap enter
+reads 3 Fitted
+tap backspace
+
+choose side skirts
+choose blades
+wait 1.2
+shot 07-blades
+choose deep
+wait 0.5
+shot 08-deep
+tap enter
+reads 3 Fitted
+tap backspace
+
+choose exhaust
+choose twin pipes
+wait 1.2
+shot 09-twin-pipes
+choose side pipes
+wait 0.5
+shot 10-side-pipes
+choose four pipes
+wait 0.5
+shot 11-four-pipes
+tap enter
+reads 3 Fitted
+tap backspace
+
+choose seats
+wait 1.2
+shot 12-grey-cloth
+choose red hide
+wait 0.5
+shot 13-red-hide
+choose cream hide
+wait 0.5
+shot 14-cream-hide
+tap enter
+reads 3 Fitted
+tap backspace
+
+choose boost
+choose race system
+wait 1
+shot 15-boost
+tap enter
+reads 3 Fitted
+tap backspace
+
+hour 23
+choose light under the car
+choose violet
+wait 1.2
+shot 16-violet-light
+tap enter
+reads 3 Fitted
+tap backspace
+hour 12
+choose drive on
+wait 0.5
+
+# ---- the boost by day: the needle and the blue line under the fuel
+park 150.6 160 0
+wait 1
+hold shift+w 1.6
+shot 17-boost
+state
+hold shift+w 1.5
+shot 18-boost
+wait 1
+
+# ---- and by night, with the light on the road
+hour 23
+park 150.6 160 0
+wait 1
+shot 19-light-on-the-road
+hold shift+w 1.6
+shot 20-boost-at-night
+state

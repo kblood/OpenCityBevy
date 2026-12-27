@@ -28,6 +28,15 @@ pub struct Tune {
     pub spoiler: u8,
     pub windows: u8,
     pub horn: u8,
+    pub boost: u8,
+    pub bumpers: u8,
+    pub bonnet: u8,
+    pub skirts: u8,
+    pub exhaust: u8,
+    /// Light under the car: 0 none, else a colour of [`GLOWS`], counted from 1.
+    pub glow: u8,
+    /// The seats: 0 the works' own, else a colour of [`HIDES`], counted from 1.
+    pub interior: u8,
     /// Empty without plates of his own.
     pub plate: String,
 }
@@ -59,24 +68,39 @@ pub enum Slot {
     Horn,
     Finish,
     Decals,
+    Boost,
+    Bumpers,
+    Bonnet,
+    Skirts,
+    Exhaust,
+    Glow,
+    Interior,
 }
-pub const SLOTS: [Slot; 16] = [
+/// In the order of the page: how it drives, its colours, its body, and the rest.
+pub const SLOTS: [Slot; 23] = [
     Slot::Engine,
+    Slot::Boost,
     Slot::Brakes,
     Slot::Tyres,
     Slot::Suspension,
     Slot::Armour,
-    Slot::Smoke,
     Slot::Paint,
+    Slot::Finish,
     Slot::Second,
     Slot::Pattern,
-    Slot::Wheels,
+    Slot::Decals,
+    Slot::Bumpers,
+    Slot::Bonnet,
+    Slot::Skirts,
     Slot::Spoiler,
+    Slot::Exhaust,
+    Slot::Wheels,
     Slot::Windows,
+    Slot::Glow,
+    Slot::Interior,
+    Slot::Smoke,
     Slot::Plate,
     Slot::Horn,
-    Slot::Finish,
-    Slot::Decals,
 ];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -212,6 +236,56 @@ const HORN: [Choice; 6] = [
     choice("Lorry", 50, "Makes people jump"),
     choice("Freighter", 60, "Heard across the bay"),
 ];
+const BOOST: [Choice; 4] = [
+    choice("None", 0, "Nothing but the engine"),
+    choice("One bottle", 120, "Hold {boost}: two seconds of far more power"),
+    choice("Two bottles", 220, "Hold {boost}: three and a half seconds"),
+    choice("Race system", 350, "Hold {boost}: five seconds, and stronger"),
+];
+const BUMPERS: [Choice; 4] = [
+    choice("Standard", 0, "As it left the works"),
+    choice("Splitter", 80, "A flat blade under the nose"),
+    choice("Street kit", 130, "Deep bumpers in front and behind"),
+    choice("Bull bar", 110, "Steel tubes before the nose"),
+];
+const BONNET: [Choice; 4] = [
+    choice("Standard", 0, "As it left the works"),
+    choice("Vents", 60, "Slots that let the heat out"),
+    choice("Scoop", 80, "A wide mouth for cold air"),
+    choice("Blower", 140, "The engine looks out of it"),
+];
+const SKIRTS: [Choice; 3] = [
+    choice("Standard", 0, "As it left the works"),
+    choice("Blades", 70, "Thin edges between the wheels"),
+    choice("Deep", 110, "Hardly a hand of air under the doors"),
+];
+const EXHAUST: [Choice; 4] = [
+    choice("Standard", 0, "As it left the works"),
+    choice("Twin pipes", 60, "One on each side"),
+    choice("Four pipes", 110, "Two on each side"),
+    choice("Side pipes", 90, "Along the sills, before the rear wheels"),
+];
+const GLOW: [Choice; 8] = [
+    choice("None", 0, "Dark under the car"),
+    choice("White", 60, "Seen at night"),
+    choice("Red", 60, "Seen at night"),
+    choice("Blue", 60, "Seen at night"),
+    choice("Green", 60, "Seen at night"),
+    choice("Amber", 60, "Seen at night"),
+    choice("Violet", 60, "Seen at night"),
+    choice("Ice", 60, "Seen at night"),
+];
+const GLOWS: [u32; 7] = [0xf0f0ff, 0xff2a20, 0x2a50ff, 0x28e050, 0xff9a20, 0xb030ff, 0x30e0ff];
+const INTERIOR: [Choice; 7] = [
+    choice("Standard", 0, "Grey cloth"),
+    choice("Black hide", 90, "Smells new"),
+    choice("Red hide", 90, "Like a sports car"),
+    choice("Tan hide", 90, "Warm and old-fashioned"),
+    choice("Cream hide", 90, "Do not eat in here"),
+    choice("Blue cloth", 60, "Easy to clean"),
+    choice("Green check", 60, "From somebody's sofa"),
+];
+const HIDES: [u32; 6] = [0x1c1c1f, 0x8c2420, 0x9a6a3c, 0xd8cfb8, 0x2c4478, 0x3c5a40];
 const PRINTS: [Choice; 2] = [choice("None", 0, "Remove the decal"), choice("Decal", crate::decal::PRICE, "One design per panel")];
 const PLATES: [Choice; 1] = [choice("Plates", PLATE_PRICE, "Up to seven letters and numbers")];
 
@@ -234,6 +308,13 @@ impl Slot {
             Slot::Horn => "Horn",
             Slot::Decals => "Decals",
             Slot::Finish => "Finish",
+            Slot::Boost => "Boost",
+            Slot::Bumpers => "Bumpers",
+            Slot::Bonnet => "Bonnet",
+            Slot::Skirts => "Side skirts",
+            Slot::Exhaust => "Exhaust",
+            Slot::Glow => "Light under the car",
+            Slot::Interior => "Seats",
         }
     }
     pub fn note(self) -> &'static str {
@@ -254,13 +335,21 @@ impl Slot {
             Slot::Horn => "Sound it here and hear it",
             Slot::Decals => "Numbers, drawings and your own words",
             Slot::Finish => "How the paint catches the light",
+            Slot::Boost => "More power for a few seconds. It fills itself again",
+            Slot::Bumpers => "What meets the wall first",
+            Slot::Bonnet => "Vents, a scoop or a blower",
+            Slot::Skirts => "Makes it look lower",
+            Slot::Exhaust => "Bright pipes",
+            Slot::Glow => "Colours the road at night",
+            Slot::Interior => "What you sit on",
         }
     }
     /// Whether it can be fitted to this one.
     pub fn fits(self, to: Subject) -> bool {
         let bike = to.kind == Kind::Bike;
         match self {
-            Slot::Suspension | Slot::Armour | Slot::Wheels | Slot::Windows => !bike,
+            Slot::Suspension | Slot::Armour | Slot::Wheels | Slot::Windows | Slot::Boost | Slot::Glow | Slot::Interior => !bike,
+            Slot::Bumpers | Slot::Bonnet | Slot::Skirts | Slot::Exhaust => to.kind == Kind::Car,
             Slot::Decals => to.kind == Kind::Car && !to.livery,
             Slot::Pattern | Slot::Finish => !bike && !to.livery,
             Slot::Paint | Slot::Second => !to.livery,
@@ -285,6 +374,13 @@ impl Slot {
             Slot::Horn => &HORN,
             Slot::Decals => &PRINTS,
             Slot::Finish => &FINISH,
+            Slot::Boost => &BOOST,
+            Slot::Bumpers => &BUMPERS,
+            Slot::Bonnet => &BONNET,
+            Slot::Skirts => &SKIRTS,
+            Slot::Exhaust => &EXHAUST,
+            Slot::Glow => &GLOW,
+            Slot::Interior => &INTERIOR,
             Slot::Paint | Slot::Second => &[],
         }
     }
@@ -356,6 +452,13 @@ impl Tune {
             Slot::Windows => &self.windows,
             Slot::Horn => &self.horn,
             Slot::Finish => &self.finish,
+            Slot::Boost => &self.boost,
+            Slot::Bumpers => &self.bumpers,
+            Slot::Bonnet => &self.bonnet,
+            Slot::Skirts => &self.skirts,
+            Slot::Exhaust => &self.exhaust,
+            Slot::Glow => &self.glow,
+            Slot::Interior => &self.interior,
             Slot::Paint | Slot::Plate | Slot::Decals => return None,
         })
     }
@@ -374,6 +477,13 @@ impl Tune {
             Slot::Windows => &mut self.windows,
             Slot::Horn => &mut self.horn,
             Slot::Finish => &mut self.finish,
+            Slot::Boost => &mut self.boost,
+            Slot::Bumpers => &mut self.bumpers,
+            Slot::Bonnet => &mut self.bonnet,
+            Slot::Skirts => &mut self.skirts,
+            Slot::Exhaust => &mut self.exhaust,
+            Slot::Glow => &mut self.glow,
+            Slot::Interior => &mut self.interior,
             Slot::Paint | Slot::Plate | Slot::Decals => return None,
         })
     }
@@ -420,6 +530,16 @@ impl Tune {
     }
     pub fn smoke_colour(&self) -> Option<u32> {
         SMOKES.get((self.smoke as usize).checked_sub(1)?).copied()
+    }
+    /// What a boost gives while it burns: for how many seconds, and times the engine's force.
+    pub fn boost(&self) -> Option<(f32, f32)> {
+        [(2.0, 1.6), (3.5, 1.6), (5.0, 1.85)].get((self.boost as usize).checked_sub(1)?).copied()
+    }
+    pub fn glow_colour(&self) -> Option<u32> {
+        GLOWS.get((self.glow as usize).checked_sub(1)?).copied()
+    }
+    pub fn hide(&self) -> Option<u32> {
+        HIDES.get((self.interior as usize).checked_sub(1)?).copied()
     }
     pub fn second_colour(&self) -> Option<u32> {
         COLOURS.get((self.second as usize).checked_sub(1)?).map(|c| c.1)

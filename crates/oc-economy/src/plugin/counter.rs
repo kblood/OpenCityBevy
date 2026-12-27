@@ -35,6 +35,7 @@ pub(super) fn keys(
         Counter::Respray(car) => seated.is_some_and(|s| s.car == car) && bodies.get(car).is_ok_and(|b| driven_in(&respray::BAY, b)),
         Counter::Sell(car) => seated.is_some_and(|s| s.car == car) && bodies.get(car).is_ok_and(|b| driven_in(&dealer::SELL_BAY, b)),
         Counter::Home(i) => seated.is_none() && flat(body.at).distance(rules::HOMES[i].door) < REACH + 1.0,
+        Counter::Thing(i, _) => seated.is_none() && crate::house::HOUSES[i].holds(flat(body.at)),
         Counter::Roof => estate::on_roof(body),
         Counter::Slots { .. } => true,
     });
@@ -117,8 +118,8 @@ pub(super) fn open(
     }
 }
 
-fn buyer(health: &Health, held: &Held, parts: &wants::GunParts) -> goods::Buyer {
-    goods::Buyer { health: health.now, full: health.full, armour: health.armour, holds: held.weapon.clone(), fits: parts.0 }
+fn buyer(health: &Health, held: &Held, parts: &wants::GunParts, larder: Option<u32>) -> goods::Buyer {
+    goods::Buyer { health: health.now, full: health.full, armour: health.armour, holds: held.weapon.clone(), fits: parts.0, larder }
 }
 /// Whether a car can be put down before the tow hut, with these standing about.
 pub(super) fn spot_free(cars: &[Vec2]) -> bool {
@@ -148,7 +149,7 @@ impl Shelf<'_> {
             Kind::Broker => craft::rows(estate, craft::free_berth(cars).is_some()),
             Kind::Guns if to_car && self.boot.near => goods::rows_to_car(&self.boot.room, end.treats(shop.kind)),
             kind => {
-                let mut goods = goods::rows(kind, &buyer(health, &self.held, &self.parts), end.treats(kind));
+                let mut goods = goods::rows(kind, &buyer(health, &self.held, &self.parts, estate.larder(end)), end.treats(kind));
                 if kind == Kind::Guns && self.boot.near {
                     goods.insert(0, goods::where_to(false));
                 }
@@ -161,7 +162,7 @@ impl Shelf<'_> {
 /// Hands over food, armour and weapons, and shows to the mirror. The row is looked up again: the price and the reason are of this moment.
 pub(super) fn trade(
     mut desk: ResMut<Desk>,
-    mut wallet: ResMut<Wallet>,
+    (mut wallet, mut holdings): (ResMut<Wallet>, ResMut<Holdings>),
     (held, end, parts, rebate, boot): (Res<Held>, Res<wants::StoryEnd>, Res<wants::GunParts>, Res<wants::Rebate>, Res<wants::Boot>),
     mut player: Query<(Entity, &Body, &mut Health), With<Player>>,
     (mut menu, mut pressed): (ResMut<Menu>, ResMut<Pressed>),
@@ -181,7 +182,11 @@ pub(super) fn trade(
     let Some(item) = goods::sold_at(SHOPS[i].kind).iter().find(|g| g.id == id) else { return };
     let Ok((me, body, mut health)) = player.single_mut() else { return };
     let Some((_, dialog)) = &mut desk.open else { return };
-    let refused = if to_car { boot.room.refusal(item.gives) } else { goods::refusal(item.gives, &buyer(&health, &held, &parts)) };
+    let refused = if to_car {
+        boot.room.refusal(item.gives)
+    } else {
+        goods::refusal(item.gives, &buyer(&health, &held, &parts, holdings.0.larder(end.0)))
+    };
     if let Some(why) = refused {
         dialog.say(why);
         return;
@@ -203,6 +208,7 @@ pub(super) fn trade(
     }
     match item.gives {
         _ if to_car => {}
+        goods::Gives::Groceries(n) => holdings.0.meals += n,
         goods::Gives::Health(h) => health.now = (health.now + h).min(health.full),
         goods::Gives::Vest => health.armour = goods::FULL_VEST.max(health.armour),
         goods::Gives::Plates => health.armour = goods::FULL_PLATES,
@@ -255,7 +261,7 @@ pub(super) fn show(
             }
             Err(_) => return,
         },
-        Counter::Home(_) | Counter::Roof => estate::door_rows(*what, &shelf.holdings.0, shelf.end.0),
+        Counter::Home(_) | Counter::Thing(..) | Counter::Roof => estate::door_rows(*what, &shelf.holdings.0, shelf.end.0),
         Counter::Slots { .. } => return,
     };
     dialog.refresh(rows);

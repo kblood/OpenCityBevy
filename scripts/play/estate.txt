@@ -171,7 +171,8 @@ creep -121 -161
 wait 1
 creep -121 -171.2
 reads 5 Stored
-wait 4
+out
+wait 1.5
 walk -121 -161
 turn 180 0.1
 wait 3

@@ -13,7 +13,7 @@ use oc_contract::{Vehicle, View};
 use oc_vehicles::{damage::Damage, dent::dent, facts};
 use oc_workshop::{
     decal::Prints,
-    shape::{Face, Fitting, Frame, coat, fittings},
+    shape::{Face, Fitting, Frame, STEEL, coat, fittings},
     tune::Tune,
     wants::{Trying, Tuned},
 };
@@ -28,6 +28,10 @@ type Seen<'a> = (Option<&'a Tuned>, Option<&'a Trying>);
 
 fn tune((tuned, trying): Seen<'_>) -> Option<&Tune> {
     trying.map(|t| &t.tune).or(tuned.map(|t| &t.0))
+}
+/// The colour of the seats, where the workshop covered them.
+pub fn hide(seen: Seen) -> Option<u32> {
+    tune(seen).and_then(Tune::hide)
 }
 pub fn paint(vehicle: &Vehicle, seen: Seen) -> u32 {
     seen.1.map_or(vehicle.paint, |t| t.paint)
@@ -61,7 +65,8 @@ struct Skin {
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Bolts {
     dents: u32,
-    spoiler: u8,
+    /// The spoiler, bumpers, bonnet, skirts and exhaust.
+    parts: [u8; 5],
     colour: u32,
     plate: String,
     /// In quarters, so that a burning car is not built again every frame.
@@ -93,11 +98,12 @@ impl Outfit {
             decals: tune.decals,
             ink_soot,
         };
-        if tune.spoiler == 0 && tune.plate.is_empty() {
+        let parts = [tune.spoiler, tune.bumpers, tune.bonnet, tune.skirts, tune.exhaust];
+        if parts == [0; 5] && tune.plate.is_empty() {
             return Outfit { skin, bolts: Bolts::default() };
         }
-        let colour = if tune.spoiler > 0 { tune.second_colour().unwrap_or(paint(vehicle, seen)) } else { 0 };
-        Outfit { skin, bolts: Bolts { dents, spoiler: tune.spoiler, colour, plate: tune.plate.clone(), soot: soot as u8 } }
+        let colour = if parts != [0; 5] { tune.second_colour().unwrap_or(paint(vehicle, seen)) } else { 0 };
+        Outfit { skin, bolts: Bolts { dents, parts, colour, plate: tune.plate.clone(), soot: soot as u8 } }
     }
     /// Nothing on it that its model does not have, but for dents.
     pub(crate) fn plain(&self) -> bool {
@@ -107,7 +113,7 @@ impl Outfit {
         self.skin.painted || self.skin.finish != 0 || self.skin.decals.iter().any(Option::is_some)
     }
     fn bolted(&self) -> bool {
-        self.bolts.spoiler > 0 || !self.bolts.plate.is_empty()
+        self.bolts.parts != [0; 5] || !self.bolts.plate.is_empty()
     }
     /// Lays a body, or a part that was cut out of one, in its colours. `skin` is the model's place in the fleet.
     pub(crate) fn lay(&self, b: &mut Builder, body: &[[f32; 8]], model: &Model, skin: usize) {
@@ -157,13 +163,16 @@ impl Outfit {
             return Vec::new();
         }
         // The colour is known already.
-        let tune = Tune { spoiler: self.bolts.spoiler, plate: self.bolts.plate.clone(), ..Tune::default() };
+        let [spoiler, bumpers, bonnet, skirts, exhaust] = self.bolts.parts;
+        let plate = self.bolts.plate.clone();
+        let tune = Tune { spoiler, bumpers, bonnet, skirts, exhaust, plate, ..Tune::default() };
         fittings(body, &frame(model), &tune, self.bolts.colour)
     }
     pub(crate) fn sheet(&self, faces: &[Face]) -> (Mesh, Aabb) {
         let mut b = Builder::default();
         for f in faces {
-            b.quad(f.corners, [Vec2::ZERO; 4], Paint::new(sooty(f.colour, self.bolts.soot as f32 / 4.0), Layer::Plain));
+            let paint = Paint::new(sooty(f.colour, self.bolts.soot as f32 / 4.0), Layer::Plain);
+            b.quad(f.corners, [Vec2::ZERO; 4], if f.colour == STEEL { paint.code(METAL) } else { paint });
         }
         b.finish()
     }

@@ -68,6 +68,14 @@ pub enum Dress {
     Unmask,
 }
 
+/// Opens the cabinet for weapons at home. **Combat answers**, by way of core, with a page like that of the boot.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Cabinet;
+
+/// How dark the picture is while the player sleeps, 0 to 1. **Core draws it**.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct Dark(pub f32);
+
 /// The player's face is hidden: nobody serves them. **Core copies it** from the wardrobe.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Masked(pub bool);

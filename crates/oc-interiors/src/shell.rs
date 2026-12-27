@@ -51,6 +51,8 @@ impl Kind {
             Kind::Respray => s(3.54, COOL, (0x7e7d78, Concrete), (0xb3ab9a, Block), (0xb8742f, Plaster), 0x2f2f30, plates),
             Kind::Garage => s(2.85, WARM, (0x807c74, Concrete), (0xa89e8c, Block), (0x6e675b, Block), 0x4b463e, (0xa39b8c, Boards)),
             Kind::Store => s(2.85, WARM, (0x8a6f50, Boards), (0xb7a98d, Plaster), (0x6d5941, Boards), 0x4a3c2c, (0xbcb29e, Plaster)),
+            Kind::Cabin => s(2.7, WARM, (0x9a7650, Boards), (0xb08a5c, Boards), (0x7d5d3c, Boards), 0x4f3b28, (0xa88a62, Boards)),
+            Kind::House => s(2.7, WARM, (0xa98863, Boards), (0xd8cdb6, Plaster), (0x7f9088, Plaster), 0x5b4a39, white),
             Kind::Motel => s(3.33, WARM, (0x8c5a45, Boards), (0xd1b98d, Plaster), (0x6a4a35, Boards), 0x46301f, white),
             Kind::Flats => s(4.0, WARM, (0xa59d8c, Checker), (0xc5b591, Plaster), (0x6f7f6d, Tiles), 0x4a5648, white),
             Kind::Tower => s(5.2, WHITE, (0xada79b, Tiles), (0xb8b0a2, Plaster), (0x5e4c3c, Boards), 0x8a7440, white),

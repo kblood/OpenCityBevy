@@ -137,10 +137,21 @@ fn camera(show: Res<Showroom>, town: Option<Res<Town>>, game: Option<ResMut<Game
     let look = show.0.and_then(|(car, turn)| {
         let (body, trying) = cars.get(car).ok()?;
         let far = body.half.z * 1.1 + 3.4;
+        if trying.is_some_and(|t| t.slot == Some(Slot::Interior)) {
+            // From between the rear seats, a little to the right, onto those in front.
+            let turned = Quat::from_rotation_y(body.yaw);
+            let anchor = body.at + turned * Vec3::new(-0.1, 0.42, -0.1);
+            return Some(Look { anchor, yaw: body.yaw + (turn - FIRST_LOOK) * 0.5, pitch: 0.42, back: 0.75, fov: 70.0, roll: 0.0 });
+        }
         let (turn, pitch, back) = match trying.and_then(|t| t.slot) {
             // The plate from straight behind, wheels from the side, the colours from above.
             Some(Slot::Plate) => (turn - FIRST_LOOK, 0.16, body.half.z + 2.3),
-            Some(Slot::Wheels | Slot::Suspension) => (turn + 0.7, 0.1, far - 1.0),
+            Some(Slot::Wheels | Slot::Suspension | Slot::Skirts) => (turn + 0.7, 0.1, far - 1.0),
+            // The pipes low from behind, the bonnet and the nose from in front.
+            Some(Slot::Exhaust) => (turn - 0.1, 0.1, body.half.z + 2.6),
+            Some(Slot::Bonnet) => (turn + 2.2, 0.4, far - 1.0),
+            Some(Slot::Bumpers) => (turn + 2.0, 0.12, far - 0.6),
+            Some(Slot::Glow) => (turn, 0.14, far),
             Some(Slot::Paint | Slot::Second | Slot::Pattern) => (turn, 0.34, far),
             _ => (turn, 0.22, far),
         };

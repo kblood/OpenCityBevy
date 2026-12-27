@@ -5,7 +5,7 @@ use crate::{
     between, chance, craft,
     dialog::Row,
     garage::{self, Garage},
-    goods,
+    goods, house,
     money::{self, dollars},
     shops::{Kind, SHOPS, Shop},
 };
@@ -123,9 +123,17 @@ pub struct Home {
     pub door: Vec2,
 }
 pub const TOWER: &str = "sawgrass-tower";
-pub const HOMES: [Home; 5] = [
+/// Room for cars and nothing else.
+pub const HALL: &str = "tidewater-hall";
+pub const HOMES: [Home; 10] = [
     Home { id: "room-6", name: "Room 6, Ledger Motor Inn", price: 600, door: Vec2::new(-107.4, -186.0) },
     Home { id: "wren-flat", name: "Wren Flat", price: 4_500, door: Vec2::new(225.82, 14.3) },
+    // Houses one walks into: see `house`.
+    Home { id: "marsh-cabin", name: "Marsh Cabin", price: 2_200, door: Vec2::new(-580.0, 99.1) },
+    Home { id: "gull-cabin", name: "Gull Cabin", price: 3_200, door: Vec2::new(578.0, -29.9) },
+    Home { id: "ibis-bungalow", name: "Ibis Bungalow", price: 8_500, door: Vec2::new(458.0, -293.1) },
+    Home { id: "heron-house", name: "Heron House", price: 55_000, door: Vec2::new(296.0, -620.9) },
+    Home { id: HALL, name: "Tidewater Hall", price: 26_000, door: Vec2::new(284.5, 228.3) },
     Home { id: "alder", name: "Alder Apartments", price: 12_000, door: Vec2::new(344.7, 155.2) },
     Home { id: "alderbank", name: "Alderbank House", price: 38_000, door: Vec2::new(252.6, -288.9) },
     Home { id: TOWER, name: "Sawgrass Tower", price: 0, door: Vec2::new(492.03, 27.6) },
@@ -153,6 +161,8 @@ pub struct Estate {
     pub aircraft: BTreeSet<String>,
     /// Cars without papers that the dealer has taken today.
     pub fenced: u32,
+    /// Meals in the fridge. All his homes share one, as his cars share a boot.
+    pub meals: u32,
 }
 
 impl Estate {
@@ -163,10 +173,15 @@ impl Estate {
         self.tills.values_mut().for_each(|t| *t = (*t).clamp(0, money::MOST));
         self.aircraft.retain(|m| craft::AIRCRAFT.iter().any(|a| a.model == m));
         self.rent = self.rent.clamp(0, RENT * KEPT_DAYS);
+        self.meals = self.meals.min(house::MEALS);
         self
     }
     pub fn has(&self, home: &Home, end: End) -> bool {
         if home.price == 0 { end == End::Signed } else { self.homes.contains(home.id) }
+    }
+    /// How many meals the fridge has room for; none has who has no fridge.
+    pub fn larder(&self, end: End) -> Option<u32> {
+        HOMES.iter().any(|h| h.id != HALL && self.has(h, end)).then(|| house::MEALS.saturating_sub(self.meals))
     }
     /// Whether this garage opens for him.
     pub fn opens(&self, g: &Garage) -> bool {
@@ -218,12 +233,29 @@ impl Estate {
     }
     pub fn home_rows(&self, home: &Home, end: End) -> Vec<Row> {
         if !self.has(home, end) {
-            let bays = garage::find(home.id).map_or(0, |g| g.bays);
-            let cars = if bays == 1 { "one car".into() } else { format!("{bays} cars") };
-            return vec![Row::new("buy", "Buy it", home.price).note(format!("A bed, a save and a garage for {cars}"))];
+            let cars = match garage::find(home.id).map_or(0, |g| g.bays) {
+                0 => String::new(),
+                1 => " and a garage for one car".into(),
+                n => format!(" and a garage for {n} cars"),
+            };
+            let note = match home.id {
+                HALL => format!("Nothing but{}", cars.trim_start_matches(" and")),
+                id if house::find(id).is_some() => {
+                    format!("A bed, a kitchen, a cabinet for weapons{}", if cars.is_empty() { " and a shower" } else { &cars })
+                }
+                _ => format!("A bed, a save{cars}"),
+            };
+            return vec![Row::new("buy", "Buy it", home.price).note(note)];
         }
         let mut rows = vec![Row::new("rest", "Rest and save", 0).note("Full health, then choose a slot").easy()];
+        rows.push(Row::new("sleep", "Sleep until morning", 0).note("Full health, and a new day").easy());
         rows.push(Row::new("wardrobe", "Wardrobe", 0).note("Your clothes, before the mirror").easy());
+        let empty = (self.meals == 0).then_some("Empty · a market has groceries");
+        rows.push(
+            Row::new("eat", "Eat from the fridge", 0).note(format!("{} of {} meals", self.meals, house::MEALS)).easy().refused(empty),
+        );
+        rows.push(Row::new("coffee", "A cup of coffee", 0).note(format!("+{} health", house::CUP)).easy());
+        rows.push(Row::new("guns", "Weapons cabinet", 0).note("The same in all your homes").easy());
         if home.id == TOWER {
             let empty = (self.rent == 0).then_some("Nothing yet · come back tomorrow");
             let rent = Row { payout: true, easy: true, ..Row::new("rent", "Collect the rent", self.rent) };

@@ -76,6 +76,10 @@ pub struct Dialog {
 }
 
 impl Dialog {
+    #[cfg(test)]
+    pub fn row(&self, id: &str) -> Option<usize> {
+        self.rows.iter().position(|r| r.id == id)
+    }
     pub fn new(title: impl Into<String>, rows: Vec<Row>) -> Dialog {
         let mut d = Dialog { title: title.into(), ..default() };
         d.refresh(rows);

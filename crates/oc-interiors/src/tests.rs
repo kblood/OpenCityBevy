@@ -22,6 +22,9 @@ fn town() -> Option<&'static (World, Vec<Room>)> {
         let mut world = World::from_city(&City::read(&folder).unwrap());
         let rooms = rooms();
         world.add(solids(&rooms));
+        // The houses that are not the city's own.
+        let blocks = oc_economy::buildings::all(|_| 0.0).into_iter().filter(|b| b.0.starts_with("house/"));
+        world.add(blocks.flat_map(|b| b.1).filter(|b| b.solid).map(|b| Obb::new(b.centre, b.size, b.yaw, 0.0, Stops::Solid)));
         // The groups build in the same rooms.
         let blocks = LAYOUTS.iter().flat_map(|l| &l.blocks).filter(|b| b.solid);
         world.add(blocks.map(|b| Obb::new(b.centre, b.size, b.yaw, 0.0, Stops::Solid)));
@@ -160,6 +163,16 @@ fn the_way_is_free_in_every_room() {
             goals.push((format!("the counter of {}", shop.id), shop.counter, 0.2));
             if !stands(world, room.floor, shop.keeper) {
                 faults.push(format!("{}: no room for the keeper at {}", room.name, shop.keeper));
+            }
+        }
+        for h in oc_economy::house::HOUSES.iter().filter(|h| room.holds(h.at(0.0, h.deep / 2.0))) {
+            goals.extend(h.things().map(|t| (format!("{:?}", t.does), h.reach(&t), 0.15)));
+            // One can sit down and wash there, too.
+            let within = h.things().map(|t| (t.does, h.spot(&t).0));
+            for (does, spot) in within {
+                if world.slide(spot, RADIUS, room.floor + STEP, room.floor + TALL).0.distance(spot) > 0.08 {
+                    faults.push(format!("{}: nobody can use the {does:?} at {spot}", room.name));
+                }
             }
         }
         let marks = LAYOUTS.iter().flat_map(|l| &l.marks).filter(|(_, p)| (p.y - room.floor).abs() < 0.5);

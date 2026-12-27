@@ -26,6 +26,11 @@ pub enum Looks {
     /// To the left, as what stands at the right wall.
     Left,
 }
+impl Spot {
+    pub fn facing(self, looks: Looks) -> Spot {
+        Spot { looks, ..self }
+    }
+}
 pub const fn at(x: f32, d: f32, looks: Looks) -> Spot {
     Spot { x, d, looks }
 }
@@ -559,11 +564,129 @@ impl Kit<'_> {
         self.part(s, [-0.01, 0.01], [up, up + 0.15], [0.05, 0.06], (DARK, Skin::Plain), FRONT);
         self.part(s, [0.0, 0.1], [up - 0.01, up + 0.01], [0.05, 0.06], (DARK, Skin::Plain), FRONT);
     }
-    pub fn bed(&mut self, s: Spot, blanket: u32) {
+    /// Its head at the wall. Somebody can sit on the edge at `free` (-1 the left, 1 the right), so that side is in nobody's way.
+    pub fn bed(&mut self, s: Spot, blanket: u32, free: f32) {
         self.part(s, [-0.5, 0.5], [0.0, 0.3], [-1.0, 1.0], (0x6d5138, Skin::Boards), OPEN);
         self.plain(s, [-0.48, 0.48], [0.3, 0.5], [-0.97, 0.97], PAPER);
         self.plain(s, [-0.5, 0.5], [0.34, 0.54], [-0.35, 1.0], blanket);
         self.plain(s, [-0.32, 0.32], [0.5, 0.6], [-0.88, -0.55], 0xf2ecdc);
-        self.stop(s, [-0.5, 0.5], [0.0, 0.5], [-1.0, 1.0]);
+        self.stop(s, if free > 0.0 { [-0.5, 0.0] } else { [0.0, 0.5] }, [0.0, 0.5], [-1.0, 1.0]);
+    }
+    /// A sofa of a home, whose cushions one can sit down on: only its back is in the way.
+    pub fn settee(&mut self, s: Spot, half: f32, colour: u32) {
+        self.sofa(s, half, colour, false);
+        self.stop(s, [-half - 0.05, half + 0.05], [0.0, 0.9], [-0.5, -0.2]);
+        for r in [-half, half] {
+            self.stop(s, [r - 0.05, r + 0.05], [0.0, 0.66], [-0.5, 0.3]);
+        }
+        for r in [-half + 0.32, half - 0.32] {
+            self.plain(s, [r - 0.17, r + 0.17], [0.5, 0.8], [-0.2, -0.1], self.style.dado.0);
+        }
+    }
+    /// Two doors, one of them a mirror, and a suitcase on top.
+    pub fn wardrobe(&mut self, s: Spot, colour: u32) {
+        self.part(s, [-0.6, 0.6], [0.0, 2.05], [0.0, 0.58], (colour, Skin::Boards), WALL);
+        self.plain(s, [-0.64, 0.64], [2.05, 2.11], [0.0, 0.62], self.style.trim);
+        self.part(s, [-0.56, -0.02], [0.1, 1.98], [0.58, 0.6], (colour + 0x0b0b0b, Skin::Boards), OPEN);
+        self.part(s, [0.02, 0.56], [0.1, 1.98], [0.58, 0.6], (0x9fb9c2, Skin::Glass), OPEN);
+        for r in [-0.09, 0.05] {
+            self.plain(s, [r, r + 0.04], [0.95, 1.15], [0.6, 0.63], 0xc9a94e);
+        }
+        self.plain(s, [-0.45, 0.15], [2.11, 2.33], [0.1, 0.5], 0x7a4a2c);
+        self.stop(s, [-0.6, 0.6], [0.0, 2.1], [0.0, 0.6]);
+    }
+    /// The fridge of a kitchen, with notes on its door.
+    pub fn icebox(&mut self, s: Spot, colour: u32) {
+        self.part(s, [-0.35, 0.35], [0.0, 1.75], [0.0, 0.6], (colour, Skin::Plain), WALL);
+        self.part(s, [-0.33, 0.33], [0.08, 1.16], [0.6, 0.64], (colour, Skin::Plain), OPEN | UNDER);
+        self.part(s, [-0.33, 0.33], [1.19, 1.72], [0.6, 0.64], (colour, Skin::Plain), OPEN | UNDER);
+        for u in [[0.7, 1.1], [1.24, 1.45]] {
+            self.plain(s, [-0.29, -0.26], u, [0.64, 0.68], STEEL);
+        }
+        for (r, u, note) in [(0.0, 1.45, PAPER), (0.12, 1.36, 0xf2d25a), (-0.02, 0.92, 0x8fc0d6)] {
+            self.part(s, [r, r + 0.1], [u, u + 0.12], [0.64, 0.645], (note, Skin::Plain), FRONT);
+        }
+        self.stop(s, [-0.35, 0.35], [0.0, 1.75], [0.0, 0.64]);
+    }
+    /// A worktop with a sink, a stove and a machine for coffee in the middle, and cupboards over it.
+    pub fn kitchen(&mut self, s: Spot, front: u32) {
+        self.part(s, [-0.9, 0.9], [0.0, 0.88], [0.0, 0.56], (front, Skin::Plain), WALL);
+        self.part(s, [-0.93, 0.93], [0.88, 0.93], [0.0, 0.62], (0x6b625a, Skin::Plain), OPEN | UNDER);
+        for r in [-0.87, -0.28, 0.31] {
+            self.part(s, [r, r + 0.56], [0.12, 0.84], [0.56, 0.58], (front + 0x080808, Skin::Plain), OPEN);
+            self.plain(s, [r + 0.2, r + 0.36], [0.74, 0.77], [0.58, 0.61], STEEL);
+        }
+        // The sink and its tap, two plates of the stove.
+        self.part(s, [-0.78, -0.34], [0.93, 0.935], [0.12, 0.5], (0x7d8488, Skin::Plain), TOP);
+        self.plain(s, [-0.58, -0.54], [0.93, 1.2], [0.05, 0.09], STEEL);
+        self.plain(s, [-0.58, -0.54], [1.17, 1.2], [0.09, 0.26], STEEL);
+        for f in [0.1, 0.35] {
+            self.plain(s, [0.52, 0.74], [0.93, 0.945], [f, f + 0.2], DARK);
+        }
+        // The machine, its jug and two cups.
+        self.plain(s, [-0.12, 0.14], [0.93, 1.27], [0.08, 0.24], 0x8f2f2f);
+        self.plain(s, [-0.12, 0.14], [1.17, 1.27], [0.24, 0.4], 0x8f2f2f);
+        self.plain(s, [-0.05, 0.07], [0.95, 1.1], [0.25, 0.37], 0x4a3020);
+        for r in [0.2, 0.31] {
+            self.plain(s, [r, r + 0.07], [0.93, 1.01], [0.3, 0.37], PAPER);
+        }
+        self.part(s, [-0.9, 0.9], [1.5, 2.15], [0.0, 0.34], (front, Skin::Plain), OPEN | UNDER);
+        for r in [-0.3, 0.3] {
+            self.part(s, [r - 0.008, r + 0.008], [1.52, 2.13], [0.34, 0.345], (DARK, Skin::Plain), FRONT);
+        }
+        self.stop(s, [-0.93, 0.93], [0.0, 0.93], [0.0, 0.6]);
+    }
+    /// A shower in a corner: a tray, tiles behind it, a pane at each side, and the way in from the front.
+    pub fn shower(&mut self, s: Spot) {
+        self.part(s, [-0.5, 0.5], [0.0, 0.015], [-0.5, 0.5], (0xdfe4e4, Skin::Plain), TOP);
+        self.part(s, [-0.5, 0.5], [0.0, 2.2], [-0.5, -0.47], (0xb9d2d6, Skin::Tiles), OPEN);
+        for r in [[-0.5, -0.47], [0.47, 0.5]] {
+            self.part(s, r, [0.0, 2.0], [-0.47, 0.5], (0xffffff, Skin::Pane), RIGHT | LEFT);
+            self.plain(s, r, [0.0, 2.03], [0.47, 0.5], STEEL);
+            self.stop(s, r, [0.0, 2.0], [-0.5, 0.5]);
+        }
+        self.plain(s, [-0.02, 0.02], [1.0, 2.1], [-0.47, -0.44], STEEL);
+        self.plain(s, [-0.02, 0.02], [2.07, 2.1], [-0.44, -0.2], STEEL);
+        self.part(s, [-0.1, 0.1], [2.03, 2.07], [-0.28, -0.08], (STEEL, Skin::Plain), OPEN | UNDER);
+        self.stop(s, [-0.5, 0.5], [0.0, 2.0], [-0.5, -0.45]);
+    }
+    /// A television on a low cabinet, on.
+    pub fn telly(&mut self, s: Spot) {
+        self.part(s, [-0.7, 0.7], [0.0, 0.45], [0.0, 0.42], (self.style.trim, Skin::Boards), WALL);
+        self.plain(s, [-0.5, 0.5], [0.5, 1.12], [0.12, 0.26], DARK);
+        self.plain(s, [-0.2, 0.2], [0.45, 0.5], [0.08, 0.32], DARK);
+        self.part(s, [-0.46, 0.46], [0.54, 1.08], [0.26, 0.268], (0x7fb7c9, Skin::Glow), FRONT);
+        self.part(s, [-0.46, 0.46], [0.54, 0.7], [0.268, 0.274], (0x2c3b6a, Skin::Glow), FRONT);
+        self.part(s, [-0.1, 0.12], [0.7, 1.0], [0.268, 0.276], (0xd9a06a, Skin::Glow), FRONT);
+        self.stop(s, [-0.7, 0.7], [0.0, 1.1], [0.0, 0.42]);
+    }
+    /// A tall cabinet with a pane before long guns.
+    pub fn gun_cabinet(&mut self, s: Spot) {
+        self.part(s, [-0.45, 0.45], [0.0, 1.95], [0.0, 0.4], (0x5b3f2b, Skin::Boards), WALL);
+        self.part(s, [-0.39, 0.39], [0.5, 1.88], [0.4, 0.405], (0x2f3a33, Skin::Plain), FRONT);
+        for (i, r) in [-0.26, -0.09, 0.08, 0.25].into_iter().enumerate() {
+            let wood = [0x7a4a28, 0x3b3d3a, 0x59422e, 0x8a5a34][i];
+            self.plain(s, [r - 0.035, r + 0.035], [0.56, 0.9], [0.405, 0.44], wood);
+            self.plain(s, [r - 0.02, r + 0.02], [0.9, 1.55 + 0.07 * (i % 3) as f32], [0.405, 0.43], 0x46484c);
+        }
+        for r in [-0.45, -0.015, 0.41] {
+            self.plain(s, [r, r + 0.04], [0.46, 1.92], [0.4, 0.46], 0x4a3322);
+        }
+        for r in [[-0.41, -0.01], [0.01, 0.41]] {
+            self.part(s, r, [0.06, 0.42], [0.4, 0.42], (0x6b4c32, Skin::Boards), OPEN);
+        }
+        self.plain(s, [0.03, 0.06], [1.05, 1.15], [0.46, 0.49], 0xc9a94e);
+        self.stop(s, [-0.45, 0.45], [0.0, 1.95], [0.0, 0.46]);
+    }
+    /// A window with its curtains drawn, on the inner side of a wall.
+    pub fn curtains(&mut self, s: Spot, wide: f32, colour: u32) {
+        let w = wide / 2.0;
+        self.plain(s, [-w - 0.1, w + 0.1], [2.2, 2.24], [0.06, 0.09], 0xb79a5c);
+        let folds = (wide / 0.18) as usize;
+        for i in 0..folds {
+            let r = -w + i as f32 * wide / folds as f32;
+            let f = 0.05 + 0.03 * (i % 2) as f32;
+            self.part(s, [r, r + wide / folds as f32], [0.85, 2.2], [0.0, f], (colour, Skin::Plain), RIGHT | LEFT | FRONT | UNDER);
+        }
     }
 }

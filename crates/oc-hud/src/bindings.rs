@@ -189,7 +189,7 @@ const fn menu(id: &'static str, name: &'static str, keys: &'static str, too: &'s
     Doing { keys_fixed: true, pad_fixed: true, ..act(id, name, MENU, keys, too, pad) }
 }
 
-pub const DOINGS: [Doing; 83] = [
+pub const DOINGS: [Doing; 84] = [
     stick("forward", "Forward", "W", "Up"),
     stick("back", "Backward", "S", "Down"),
     stick("left", "Left", "A", "Left"),
@@ -224,6 +224,8 @@ pub const DOINGS: [Doing; 83] = [
     pedal("gas", "Throttle", "Pad.RT"),
     pedal("brake", "Brake, reverse", "Pad.LT"),
     act("handbrake", "Handbrake, hop", CAR | RIDE, "Space", "", "Pad.South"),
+    // The thumb that lets go of nothing: X and A lie side by side.
+    with_x(act("boost", "Boost, once fitted", CAR, "Shift", "", ""), "Pad.South"),
     act("sprint", "Bicycle: sprint", RIDE, "Shift", "", "Pad.LB"),
     act("horn", "Horn", CAR | RIDE, "H", "", "Pad.L3"),
     act("lights", "Headlights", CAR | RIDE, "L", "", "Pad.Down"),

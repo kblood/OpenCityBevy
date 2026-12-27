@@ -172,6 +172,9 @@ pub(super) fn doors(
         let near = |h: &estate::Home| h.there(end.0) && h.door.distance(at) < REACH && body.at.y < ground(&town, at) + 1.5;
         let Some(i) = HOMES.iter().position(near) else { return };
         let h = &HOMES[i];
+        if holdings.0.has(h, end.0) && living::no_list(i) {
+            return;
+        }
         let text = if h.id == TOWER && holdings.0.rent > 0 {
             format!("E  {} · {} waiting", h.name, money::dollars(holdings.0.rent))
         } else if holdings.0.has(h, end.0) {
@@ -193,6 +196,7 @@ pub(super) fn on_roof(body: &Body) -> bool {
 pub(super) fn door_rows(what: Counter, estate: &Estate, end: End) -> Vec<Row> {
     match what {
         Counter::Home(i) => estate.home_rows(&HOMES[i], end),
+        Counter::Thing(_, does) => living::rows(does),
         _ => vec![Row::new("down", "Lift to the street", 0).easy()],
     }
 }
@@ -216,7 +220,7 @@ pub(super) fn deals(
     let rows = match what {
         Counter::Shop(i) if SHOPS[i].kind == Kind::Broker => craft::rows(&holdings.0, berth.is_some()),
         Counter::Shop(i) => holdings.0.with_business(SHOPS[i].id, end.0, Vec::new()),
-        Counter::Home(_) | Counter::Roof => door_rows(what, &holdings.0, end.0),
+        Counter::Home(_) | Counter::Thing(..) | Counter::Roof => door_rows(what, &holdings.0, end.0),
         _ => return,
     };
     // Food and weapons are not in this list: they are the counter's.
@@ -261,8 +265,11 @@ pub(super) fn deals(
         (Counter::Home(i), "buy") => {
             estate.homes.insert(HOMES[i].id.into());
             out.answer(format!("YOURS · {}", HOMES[i].name), true);
+            if living::no_list(i) {
+                desk.shut(&mut menu, &mut pressed);
+            }
         }
-        (Counter::Home(_), "rest") => {
+        (Counter::Home(_) | Counter::Thing(..), "rest") => {
             health.now = health.full;
             let rows = disk.rows(false, wanted.stars);
             desk.show(Counter::Slots { load: false }, Dialog::new("Save game", rows), &mut menu, &mut pressed);

@@ -7,7 +7,7 @@ use crate::{
     core::Fleet,
     doors::seat_place,
     game::Game,
-    join::shapes,
+    join::{shapes, tuned},
     look::{Builder, GLOW, INSIDE, Layer, Paint, TAG_TINT, rgb},
     stage::{CarParts, Drawn, Stage},
 };
@@ -16,6 +16,7 @@ use dials::Dial;
 use oc_cockpit::{Dash, Face, Parts, Rim, Style, mirror, pod, wheel};
 use oc_figures::figure::{Cabin, EYE_IN_A_CAR, LOCK, RIM, WHEEL, WHEEL_LEANS, Wheel};
 use oc_vehicles::facts::{self, Use};
+use oc_workshop::{tune::Slot, wants::Trying};
 use std::collections::HashMap;
 
 pub mod deck;
@@ -264,20 +265,26 @@ impl Fit {
         }
     }
     /// `lift` is the height of the hips. The driver sees no more of their own seat than its back.
-    fn seat(&mut self, x: f32, lift: f32, z: f32, own: bool) {
-        const CLOTH: u32 = 0x403e42;
-        const WORN: u32 = 0x4b484d;
+    fn seat(&mut self, x: f32, lift: f32, z: f32, own: bool, [cloth, worn]: [u32; 2]) {
         let at = |dx: f32, y: f32, dz: f32| Vec3::new(x + dx, lift + y, z + dz);
         if !own {
-            self.block(at(-0.23, -0.12, -0.12), at(0.23, -0.02, 0.40), CLOTH, WORN);
-            self.block(at(-0.11, 0.55, -0.25), at(0.11, 0.70, -0.17), CLOTH, CLOTH);
+            self.block(at(-0.23, -0.12, -0.12), at(0.23, -0.02, 0.40), cloth, worn);
+            self.block(at(-0.11, 0.55, -0.25), at(0.11, 0.70, -0.17), cloth, cloth);
         }
-        self.block(at(-0.22, -0.02, -0.27), at(0.22, if own { 0.44 } else { 0.52 }, -0.15), CLOTH, CLOTH);
+        self.block(at(-0.22, -0.02, -0.27), at(0.22, if own { 0.44 } else { 0.52 }, -0.15), cloth, cloth);
     }
 }
 
-/// Everything inside a model but the wheel. `skin` is its place in the fleet. `None` where nobody looks out of it.
-fn inside(model: &Model, skin: usize) -> Option<Fit> {
+/// The seats as the works made them, and what is worn of them.
+const CLOTH: [u32; 2] = [0x403e42, 0x4b484d];
+/// Seats of one colour, a little lighter where one sits.
+fn covers(hide: Option<u32>) -> [u32; 2] {
+    let light = |c: u32| [16, 8, 0].iter().fold(0, |all, s| all | (((c >> s & 255) * 9 / 8 + 8).min(255) << s));
+    hide.map_or(CLOTH, |c| [c, light(c)])
+}
+
+/// Everything inside a model but the wheel, its seats in the colours of `cloth`. `skin` is its place in the fleet. `None` where nobody looks out of it.
+fn inside(model: &Model, skin: usize, cloth: [u32; 2]) -> Option<Fit> {
     let eye = eye(model, 0)?;
     let skin_of = |from: Vec3, way: Vec3, most: f32| free(&model.vertices, from, way, most);
     let mut fit = Fit(Builder::default());
@@ -315,12 +322,12 @@ fn inside(model: &Model, skin: usize) -> Option<Fit> {
     if !SEATED.contains(&model.id.as_str()) {
         let lift = eye.y - EYE_IN_A_CAR.y;
         let z = eye.z - EYE_IN_A_CAR.z;
-        fit.seat(eye.x, lift, z, true);
-        fit.seat(-eye.x, lift, z, false);
+        fit.seat(eye.x, lift, z, true, cloth);
+        fit.seat(-eye.x, lift, z, false, cloth);
         if let Some(back) = hips(model, 2) {
             let wide = (skin_of(Vec3::new(0.0, lift + 0.1, back.z), Vec3::X, 1.4) - 0.03).min(1.1);
-            fit.block(Vec3::new(-wide, lift - 0.12, back.z - 0.12), Vec3::new(wide, lift, back.z + 0.36), 0x403e42, 0x4b484d);
-            fit.block(Vec3::new(-wide, lift, back.z - 0.27), Vec3::new(wide, lift + 0.46, back.z - 0.14), 0x403e42, 0x403e42);
+            fit.block(Vec3::new(-wide, lift - 0.12, back.z - 0.12), Vec3::new(wide, lift, back.z + 0.36), cloth[0], cloth[1]);
+            fit.block(Vec3::new(-wide, lift, back.z - 0.27), Vec3::new(wide, lift + 0.46, back.z - 0.14), cloth[0], cloth[0]);
         }
     }
     fit.add(&mirror(mirror_at(eye, &frame), MIRROR.x, MIRROR.y));
@@ -403,6 +410,7 @@ pub(crate) struct Steers;
 /// The car that has its inside now, and the pieces of it.
 pub(crate) struct Shown {
     car: Entity,
+    cloth: [u32; 2],
     shell: Entity,
     wheel: Entity,
 }
@@ -435,15 +443,19 @@ pub(crate) fn show(
     mut commands: Commands,
     (game, fleet, stage): (Res<Game>, Res<Fleet>, Res<Stage>),
     mut meshes: ResMut<Assets<Mesh>>,
-    cars: Query<&CarParts>,
+    cars: Query<(&CarParts, tuned::Shown)>,
+    trying: Query<(Entity, &Trying)>,
     mut wheels: Query<&mut Transform, With<Steers>>,
-    (mut made, mut needle): (Local<HashMap<usize, Made>>, Local<Option<Drawn>>),
+    (mut made, mut needle): (Local<HashMap<(usize, [u32; 2]), Made>>, Local<Option<Drawn>>),
     mut shown: Local<Option<Shown>>,
 ) {
     let looks_out = game.eye.own.is_some_and(|o| o.seat.is_some());
-    let vehicle = game.driving.filter(|_| looks_out).map(|i| &game.vehicles[i]);
-    let now = vehicle.map(|v| v.entity);
-    if let Some(old) = shown.take_if(|s| Some(s.car) != now) {
+    // On the lift the camera looks at the seats from inside.
+    let lift = trying.iter().find(|t| t.1.slot == Some(Slot::Interior)).map(|t| t.0);
+    let vehicle = game.driving.map(|i| &game.vehicles[i]).filter(|v| looks_out || lift == Some(v.entity));
+    let cloth = vehicle.and_then(|v| cars.get(v.entity).ok()).map_or(CLOTH, |c| covers(tuned::hide(c.1)));
+    let now = vehicle.map(|v| (v.entity, cloth));
+    if let Some(old) = shown.take_if(|s| Some((s.car, s.cloth)) != now) {
         for piece in [old.shell, old.wheel] {
             commands.entity(piece).try_despawn();
         }
@@ -459,9 +471,9 @@ pub(crate) fn show(
         }
         return;
     }
-    let (Ok(parts), Some(eye)) = (cars.get(v.entity), eye(model, 0)) else { return };
-    let drawn = made.entry(v.model).or_insert_with(|| {
-        let shell = inside(model, v.model)?.0.finish();
+    let (Ok((parts, _)), Some(eye)) = (cars.get(v.entity), eye(model, 0)) else { return };
+    let drawn = made.entry((v.model, cloth)).or_insert_with(|| {
+        let shell = inside(model, v.model, cloth)?.0.finish();
         let drawn = [shell, wheel_mesh(style(&model.id).rim())].map(|m| shapes::dress(&stage, &mut meshes, m));
         Some((drawn, dials_of(model, eye)))
     });
@@ -472,7 +484,7 @@ pub(crate) fn show(
     let wheel = piece(wheel_drawn, Transform::from_translation(eye + wheel_from_the_eye(model)).with_rotation(turn));
     commands.entity(wheel).insert(Steers);
     dials::add(&mut commands, (&stage, &mut *meshes), &mut needle, shell, dials);
-    *shown = Some(Shown { car: v.entity, shell, wheel });
+    *shown = Some(Shown { car: v.entity, cloth, shell, wheel });
 }
 
 #[cfg(test)]
@@ -723,7 +735,7 @@ mod tests {
     #[test]
     fn the_inside_is_the_skin_and_a_little_furniture() {
         for (i, model) in all().enumerate() {
-            let Some(fit) = inside(&model, i) else {
+            let Some(fit) = inside(&model, i, CLOTH) else {
                 assert_eq!(model.id, SHUT);
                 continue;
             };
@@ -868,7 +880,7 @@ mod tests {
         let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
         let mut misses = Vec::new();
         for (i, model) in all().enumerate() {
-            let (Some(eye), Some(fit)) = (eye(&model, 0), inside(&model, i)) else { continue };
+            let (Some(eye), Some(fit)) = (eye(&model, 0), inside(&model, i, CLOTH)) else { continue };
             let skin = crate::look::read_skin(&car_file(&assets, &model.id, "png")).unwrap();
             let side = (skin.len() / 4).isqrt();
             let body = model.vertices.chunks_exact(3).map(|t| Face {

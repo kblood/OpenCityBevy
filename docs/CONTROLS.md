@@ -93,6 +93,7 @@ missing or has another key.
 | Throttle | the key for Forward | RT | yes | a boat's too; under sail Forward raises the sail and hauls it in, Back lets it out and takes it down |
 | Brake, reverse | the key for Backward | LT | yes | |
 | Handbrake, hop | Space | A | yes | |
+| Boost, once fitted | Shift | X+A | no | from the workshop; it burns while Forward is held and fills itself again |
 | Horn | H | L3 | yes | |
 | Headlights | L | Pad down | yes | |
 | Indicate left | Q | X+Pad left | yes | |

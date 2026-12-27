@@ -33,7 +33,7 @@ const DANGERS: usize = 3;
 pub struct ArmsJoin;
 impl Plugin for ArmsJoin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (blasts, flying, burning, parts, own_cars, boot, sold, clothes, room).in_set(Between::Begin))
+        app.add_systems(Update, (blasts, flying, burning, parts, own_cars, boot, cabinet, sold, clothes, room).in_set(Between::Begin))
             .add_systems(Update, (glass, wheel, breath, gas).in_set(Between::Begin))
             .add_systems(Update, lamp.in_set(Phase::Show).run_if(resource_exists::<Town>))
             .add_systems(Update, way.in_set(Phase::Show).run_if(resource_exists::<Stage>.and_then(resource_exists::<Town>)));
@@ -81,6 +81,9 @@ fn own_cars(mut commands: Commands, bought: Query<Entity, Added<Yours>>, mut sol
 }
 fn boot(mut asked: MessageReader<AskBoot>, mut open: MessageWriter<combat::OpenBoot>) {
     open.write_batch(asked.read().map(|_| combat::OpenBoot));
+}
+fn cabinet(mut asked: MessageReader<economy::Cabinet>, mut open: MessageWriter<combat::OpenCabinet>) {
+    open.write_batch(asked.read().map(|_| combat::OpenCabinet));
 }
 fn clothes(mut asked: MessageReader<combat::ClothesFromBoot>, mut open: MessageWriter<oc_wardrobe::wants::Open>) {
     open.write_batch(asked.read().map(|_| oc_wardrobe::wants::Open::Home));

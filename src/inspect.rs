@@ -134,7 +134,8 @@ fn engine(model: &car::Model, f: &Figures, damage: &Damage, tune: &Tune, tank: O
         e => format!("{:.0} %", (1.0 - e) * 100.0),
     };
     lines.push(format!("Engine {engine}, body {:.0} %", damage.shape() * 100.0));
-    let fitted = [("engine", tune.engine), ("brakes", tune.brakes), ("springs", tune.suspension), ("armour", tune.armour)];
+    let fitted =
+        [("engine", tune.engine), ("boost", tune.boost), ("brakes", tune.brakes), ("springs", tune.suspension), ("armour", tune.armour)];
     let fitted: Vec<String> = fitted.iter().filter(|p| p.1 > 0).map(|(what, n)| format!("{what} {n}")).collect();
     lines.push(if fitted.is_empty() { "Nothing tuned".into() } else { format!("Tuned: {}", fitted.join(", ")) });
     lines.join("\n")

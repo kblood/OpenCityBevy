@@ -51,7 +51,7 @@ Every single sum, with its place in the code, is in [MONEY.md](MONEY.md).
 | Boats | $900 jet ski, $1,900 airboat, $2,600 RIB, $4,200 speedboat, $7,500 sloop, $9,500 trawler, $24,000 cruiser | half to 13 |
 | Aircraft | $4,800 ultralight, $14,000 Plover, $26,000 stunt plane, $45,000 helicopter, $60,000 twin | 3 to 32 |
 | Horses | $25–40 for a day; $1,800 pony, $2,900 heavy horse, $3,400 riding horse, half back in part exchange | 1 to 2 |
-| Homes | $600 motel room, $4,500 Wren Flat, $12,000 Alder Apartments, $38,000 house in Alderbank | a third to 20 |
+| Homes | $600 motel room, $2,200 Marsh Cabin, $3,200 Gull Cabin, $4,500 Wren Flat, $8,500 Ibis Bungalow, $12,000 Alder Apartments, $26,000 Tidewater Hall (six cars), $38,000 house in Alderbank, $55,000 Heron House (four cars) | a third to 28 |
 
 | Business | Price | A day | Pays for itself in |
 |---|---|---|---|
@@ -89,8 +89,13 @@ sum. What the works fitted costs nothing, so that every part can be taken off ag
 * A business is bought and its money is collected at its own counter. A till holds three days, then nothing is added.
 * On about every eighth day somebody robs one of them, only while the player is more than 120 m away and in no mission. Being there
   within 150 seconds saves the money; otherwise half to all of it is gone.
-* A home has a bed (full health, then the save slots) and, but for the tower, a garage that opens only for its owner. Sleeping does
-  not move the clock, or it would be a way to earn.
+* A home has a bed (full health, then the save slots, or sleep until seven in the morning), a wardrobe, a fridge, coffee and a cabinet
+  for weapons. Whoever has just got up cannot sleep for eight hours, or the tills would fill in a minute. In five of them (Wren Flat,
+  Marsh Cabin, Gull Cabin, Ibis Bungalow, Heron House) one walks in and uses each thing where it stands (`house.rs`); in the others it
+  is a list at the door.
+* All homes share one fridge (12 meals of 30 health; six cost $24 at a market) and one cabinet, which police never open.
+* A garage opens only for its owner. The car stays where it is parked, and the player gets out and walks out; the door shuts behind them.
+  Tidewater Hall is six bays and nothing else.
 * The hint at a counter says what the business costs, or how much money waits there. Buying asks once more; his own money, his bed
   and his lift do not.
 * A robbed keeper recovers in a minute; the till needs 25 minutes to fill again (guns 40, bank 50), evenly.

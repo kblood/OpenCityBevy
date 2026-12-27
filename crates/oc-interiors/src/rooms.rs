@@ -3,6 +3,7 @@
 
 use crate::{Piece, Skin};
 use glam::{Vec2, Vec3, Vec4};
+use oc_economy::house::{self, HOUSES};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -29,6 +30,9 @@ pub enum Kind {
     /// The first home, with its garage.
     Garage,
     Store,
+    /// A small house of the player, and a larger one.
+    Cabin,
+    House,
     Motel,
     /// The entrance of a block of flats.
     Flats,
@@ -274,5 +278,11 @@ pub fn rooms() -> Vec<Room> {
     all.extend(TOWERS.map(|(name, lot)| TOWER.on(name, lot)));
     let rows = FLAT_ROWS.iter().flat_map(|&(z0, z1, row)| row.iter().flat_map(move |&x| [(x, z0, -1.0), (x, z1, 1.0)]));
     all.extend(rows.chain(FLATS_ALONE).map(|lot| FLATS.on("Flats", lot)));
+    // The houses that stand on empty ground.
+    all.extend(HOUSES.iter().filter(|h| h.built.is_some()).map(|h| {
+        let ((low, high), half) = (h.corners(), house::DOOR.x / 2.0);
+        let kind = if h.wide < 8.0 { Kind::Cabin } else { Kind::House };
+        room(h.id, kind, [low.x, high.x], [low.y, high.y], h.out, 0.0, [h.front.x - half, h.front.x + half])
+    }));
     all
 }

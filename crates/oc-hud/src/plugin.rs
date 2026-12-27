@@ -68,6 +68,7 @@ impl Plugin for HudPlugin {
             .init_resource::<Sought>()
             .init_resource::<Bars>()
             .init_resource::<FuelGauge>()
+            .init_resource::<BoostGauge>()
             .init_resource::<Curtain>()
             .init_resource::<OnAir>()
             .init_resource::<Flight>()
@@ -649,12 +650,13 @@ fn input(
 }
 
 /// Pause and the map are answered here and not passed on.
-const ACTIONS: [(&str, Action); 49] = [
+const ACTIONS: [(&str, Action); 50] = [
     ("enter", Action::EnterCar),
     ("interact", Action::Interact),
     ("jump", Action::Jump),
     ("run", Action::Run),
     ("sprint", Action::Run),
+    ("boost", Action::Run),
     ("crouch", Action::Crouch),
     ("dive", Action::Crouch),
     ("aim", Action::Aim),
@@ -1236,6 +1238,7 @@ struct Around<'w, 's> {
     ways: Ways<'w, 's>,
     bars: Res<'w, Bars>,
     fuel: Res<'w, FuelGauge>,
+    boost: Res<'w, BoostGauge>,
     curtain: Res<'w, Curtain>,
     loading: Res<'w, Loading>,
     title: Res<'w, AtTitle>,
@@ -1772,6 +1775,7 @@ fn play_shown(hud: &mut Hud, game: &Around, settings: &Settings, bindings: &Bind
             gear: if off_road { ' ' } else { gear_letter(gear.map_or_else(|| guess_gear(flat(b.velocity).dot(face)), |g| g.0)) },
             shape: (v.shape * 100.0).ceil().clamp(0.0, 100.0) as u8,
             fuel: game.fuel.0.map(|f| (f * 100.0).ceil().clamp(0.0, 100.0) as u8),
+            boost: game.boost.0.map(|b| (b * 100.0).round().clamp(0.0, 100.0) as u8),
             arrows: match v.blinker {
                 _ if !steady && (now * 3.0) as i64 % 2 == 1 => (false, false),
                 b => (b == -1 || b == 2, b == 1 || b == 2),

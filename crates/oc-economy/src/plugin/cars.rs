@@ -31,6 +31,14 @@ pub struct Lot {
 #[derive(Resource, Default)]
 pub struct Shutters {
     doors: [Door; GARAGES.len()],
+    /// A car was driven in, and he has not left the garage since.
+    stored: [bool; GARAGES.len()],
+}
+#[cfg(test)]
+impl Shutters {
+    pub fn open(&self, garage: usize) -> f32 {
+        self.doors[garage].open
+    }
 }
 #[derive(Resource, Default)]
 pub struct Bays {
@@ -78,11 +86,10 @@ pub(super) fn bays(
     mut commands: Commands,
     (mut desk, mut menu, mut pressed, mut prompt): (ResMut<Desk>, ResMut<Menu>, ResMut<Pressed>, ResMut<Prompt>),
     (mut visits, mut garaged, mut shutters): (ResMut<Bays>, ResMut<Garaged>, ResMut<Shutters>),
-    (mut ferry, mut disk): (ResMut<Ferry>, ResMut<saving::Disk>),
+    (ferry, mut disk): (Res<Ferry>, ResMut<saving::Disk>),
     (clock, wanted, staff, holdings): (Res<Clock>, Res<Wanted>, Res<keepers::Staff>, Res<Holdings>),
     player: Query<Hero, With<Player>>,
-    cars: Query<(Entity, &Body, &Vehicle, Option<&Mine>, Has<Sold>), (Without<Doomed>, OnRoad)>,
-    mut release: MessageWriter<Release>,
+    mut cars: Query<(Entity, &Body, &mut Vehicle, Option<&Mine>, Has<Sold>), (Without<Doomed>, OnRoad)>,
     mut out: Out,
 ) {
     let driving = player.single().ok().and_then(|p| p.4).filter(|s| s.seat == 0 && !ferry.busy()).and_then(|s| cars.get(s.car).ok());
@@ -146,19 +153,18 @@ pub(super) fn bays(
             None => {
                 let id = garaged.fleet.add(&vehicle.model, vehicle.paint, vehicle.shape, place);
                 garaged.fleet.get_mut(id).expect("just added").stolen = true;
+                garaged.out.insert(id);
+                commands.entity(car).remove::<(OnStand, Loose)>().try_insert(Mine(id));
             }
         }
-        // The one he drove goes; the fleet puts the same car neatly into its bay.
-        if let Some(id) = id {
-            garaged.out.remove(&id);
-        }
-        doom(&mut commands, &mut release, car);
-        let (p, yaw) = g.outside();
-        ferry.send(Vec3::new(p.x, body.at.y, p.y), yaw);
-        shutters.doors[i].hold_shut();
+        // It stays as he has parked it, and he gets out and walks out himself. The door shuts behind him.
+        shutters.stored[i] = true;
         disk.autosave();
         out.answer(format!("Stored · {}", g.name), true);
-        out.play("garage-door", body.at);
+        if let Ok((_, _, mut vehicle, ..)) = cars.get_mut(car) {
+            vehicle.keeper = Keeper::Player;
+        }
+        return;
     }
 }
 
@@ -552,14 +558,21 @@ pub(super) fn taken(
 pub(super) fn shutters(
     mut shutters: ResMut<Shutters>,
     (clock, town, holdings): (Res<Clock>, Res<Town>, Res<Holdings>),
-    player: Query<&Body, With<Player>>,
+    player: Query<(&Body, Has<Seated>), With<Player>>,
     cars: Query<&Body, With<Vehicle>>,
     mut blocks: MessageWriter<wants::Blocks>,
     mut out: Out,
 ) {
-    let Ok(me) = player.single() else { return };
+    let Ok((me, seated)) = player.single() else { return };
     let me = flat(me.at);
-    for (g, door) in GARAGES.iter().zip(&mut shutters.doors) {
+    let Shutters { doors, stored } = &mut *shutters;
+    for ((g, door), stored) in GARAGES.iter().zip(doors).zip(stored) {
+        if *stored && !g.within(me) && !g.in_doorway(me) {
+            *stored = false;
+            if !seated {
+                door.hold_shut();
+            }
+        }
         // One that is not his stays shut.
         let away = if holdings.0.opens(g) { g.door.distance(me) } else { f32::INFINITY };
         if away > 60.0 && door.open == 0.0 {

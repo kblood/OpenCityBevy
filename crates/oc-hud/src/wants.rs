@@ -166,6 +166,10 @@ pub struct Bar {
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct FuelGauge(pub Option<f32>);
 
+/// How full the bottle of the player's boost is, 0 to 1; `None` where none is fitted. Written by **core**.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct BoostGauge(pub Option<f32>);
+
 /// The gear a car is in: -1 reverse, 0 neutral. **Core** may put it on the player's car; without it the HUD guesses by the speed.
 #[derive(Component, Clone, Copy, Debug)]
 pub struct Gear(pub i8);

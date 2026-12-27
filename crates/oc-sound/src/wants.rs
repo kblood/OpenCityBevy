@@ -176,7 +176,7 @@ impl Room {
     pub fn of(kind: &str) -> Room {
         match kind.to_ascii_lowercase().as_str() {
             "diner" | "burgers" | "pizza" => Room::Diner,
-            "bank" | "police" | "motel" | "flats" | "tower" => Room::Bank,
+            "bank" | "police" | "motel" | "flats" | "tower" | "cabin" | "house" => Room::Bank,
             "barber" => Room::Barber,
             "garage" | "store" | "respray" => Room::Garage,
             _ => Room::Shop,

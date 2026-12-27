@@ -1,6 +1,8 @@
 //! What stands in each kind of room. The city's own counters and shelves stay where they are and get panels and goods; the rest is
 //! new and keeps away from the ways and from the places of the missions, which the tests walk to.
 
+use oc_economy::house::{self, Does, Faces, HOUSES, House};
+
 use crate::{
     Piece, Skin,
     kit::{Kit, Looks::*, at},
@@ -367,18 +369,85 @@ pub fn fittings(room: &Room) -> Vec<Piece> {
             k.poster(at(w, 6.0, Left), 1.7, 0xd86b4a, 0x3f5f86);
             k.sign(at(w, 9.0, Left), 1.9, "HOME", 0.05, 0x4b463e, CREAM);
         }
+        Kind::Cabin => {
+            let Some(h) = house::find(room.name) else { return kit.all };
+            let sea = h.id == "gull-cabin";
+            home(k, h, if sea { 0x3f7f96 } else { 0x7a3f34 }, if sea { 0xdfe6e4 } else { 0x8a6b45 });
+            k.rug(at(0.0, 4.6, Out), 1.1, 0.8, if sea { 0x4c7f96 } else { 0x7a3f34 }, CREAM);
+            for x in [-2.0, 2.0] {
+                k.curtains(at(x, 0.0, In), 1.1, if sea { 0xe0d8b8 } else { 0x9a4a3a });
+            }
+            k.poster(at(-w, 4.6, Right), 1.8, 0x7fc0c8, if sea { 0xe9e5da } else { 0x4f7a55 });
+            k.plant(at(-1.3, back - 0.35, Out));
+        }
+        Kind::House => {
+            let Some(h) = house::find(room.name) else { return kit.all };
+            let large = room.half() > 6.0;
+            home(k, h, if large { 0x40506a } else { 0xb8693f }, if large { 0xe4e2da } else { 0xd9c48f });
+            k.rug(at(0.0, back - 1.7, Out), 1.7, 0.95, if large { 0x40506a } else { 0x9a5a3a }, CREAM);
+            // To eat at, before the kitchen.
+            let (x, d) = (w - 2.6, 2.6);
+            k.table(at(x, d, Out), 0.45, 0.75, WOOD);
+            for side in [-0.4, 0.4] {
+                k.chair(at(x - 0.72, d + side, Right), WOOD);
+            }
+            k.curtains(at(-w + 1.9, 0.0, In), 1.7, CREAM);
+            k.curtains(at(w - 1.9, 0.0, In), 1.7, CREAM);
+            k.shelf(at(1.9, back, Out), 1.3, 1.9, Skin::Goods);
+            k.poster(at(-w, back - 0.9, Right), 1.8, 0x7fc0c8, 0xe8a23c);
+            k.clock(at(-1.2, back, Out), 2.2);
+            k.plant(at(-1.4, back - 0.4, Out));
+            if large {
+                // A second place to sit, by the window, and a desk.
+                k.settee(at(-w + 2.0, 1.5, In), 1.1, 0x8a8f96);
+                k.table(at(-w + 2.0, 2.75, Out), 0.6, 0.3, 0xd8d4c8);
+                k.rug(at(-w + 2.0, 2.4, Out), 1.7, 1.3, 0x6a4a3f, CREAM);
+                k.desk(at(w - 0.9, back - 2.6, Left), WOOD);
+                k.plant(at(-w + 0.35, 2.4, Out));
+            }
+        }
         Kind::Store => {
-            k.bed(at(2.6, 10.9, Out), 0x4c6b78);
+            home(k, HOUSES.iter().find(|h| h.id == house::WREN).unwrap(), 0x4c6b78, 0xd8d0bc);
             k.shelf(at(-w, 9.6, Right), 2.0, 1.8, Skin::Goods);
-            k.crates(at(-2.5, 11.9, Out), 0xb39a6d);
             k.table(at(2.6, 6.6, Out), 0.5, 0.5, WOOD);
             k.chair(at(1.7, 6.6, Right), WOOD);
             k.rug(at(0.4, 8.4, Out), 1.1, 1.6, 0x9a4a3a, 0xd9c48f);
-            k.poster(at(w, 8.6, Left), 1.7, 0x7fc0c8, 0xe8a23c);
-            k.sofa(at(2.85, 3.4, Left), 0.8, 0x6d4a35, true);
+            k.poster(at(w, 6.6, Left), 1.7, 0x7fc0c8, 0xe8a23c);
+            k.plant(at(2.9, 1.0, Out));
         }
     }
     kit.all
+}
+
+/// Everything one can use at home, from the list of the economy.
+fn home(k: &mut Kit, h: &House, cloth: u32, kitchen: u32) {
+    for t in h.things() {
+        let looks = match t.faces {
+            Faces::Door => Out,
+            Faces::Right => Right,
+            Faces::Back => In,
+            Faces::Left => Left,
+        };
+        let s = at(t.at.x, t.at.y, looks);
+        match t.does {
+            Does::Bed => k.bed(s, cloth, -t.at.x),
+            Does::Wardrobe => k.wardrobe(s, 0x7a5a3c),
+            Does::Fridge => k.icebox(s, 0xe2e2da),
+            Does::Coffee => k.kitchen(s, kitchen),
+            Does::Shower => k.shower(s),
+            Does::Guns => k.gun_cabinet(s),
+            Does::Tv => {
+                k.telly(s);
+                let to = match looks {
+                    Out => In,
+                    In => Out,
+                    Right => Left,
+                    Left => Right,
+                };
+                k.settee(Kit::before(at(t.at.x, t.at.y, looks), house::WATCH).facing(to), 0.8, cloth);
+            }
+        }
+    }
 }
 
 const DARK_TARGET: u32 = 0x26272a;

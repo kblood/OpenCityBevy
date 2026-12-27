@@ -32,6 +32,8 @@ pub struct Face {
 }
 
 const DARK: u32 = 0x26282c;
+/// Bare metal: whoever draws a face of this colour lets it shine.
+pub const STEEL: u32 = 0xb4b9bf;
 const BOARD: u32 = 0xe9e6da;
 const INK: u32 = 0x22305c;
 /// Behind this a bike is painted in the second colour.
@@ -334,6 +336,171 @@ fn spoiler(out: &mut Vec<Face>, kind: u8, wide: f32, deck: Vec2, colour: u32) {
     }
 }
 
+/// A strip across the nose (`end` 1) or the tail (-1), as wide as `wide` of the car, from height `y[0]` to `y[1]`, that stands `out` of
+/// the body everywhere: it follows the body's curve, measured at height `look`.
+fn strip(out: &mut Vec<Face>, body: &[Corner], frame: &Frame, end: f32, wide: f32, y: [f32; 2], look: f32, stands: f32, colour: u32) {
+    const PIECES: usize = 6;
+    let half = frame.size.x / 2.0 * wide;
+    let tip = if end > 0.0 { frame.z[1] } else { frame.z[0] };
+    let points: Vec<(f32, f32)> = (0..=PIECES)
+        .filter_map(|i| {
+            let x = half * (i as f32 / PIECES as f32 * 2.0 - 1.0);
+            let z = touch(body, 2, Vec3::new(x, look, 0.0), end)?;
+            // Not into the wheel arch or under the car.
+            ((tip - z).abs() < 0.6).then_some((x, z))
+        })
+        .collect();
+    let mut face = |corners: [Vec3; 4]| {
+        let corners = if end > 0.0 { corners } else { [corners[1], corners[0], corners[3], corners[2]] };
+        out.push(Face { corners, colour });
+    };
+    let at = |p: (f32, f32), y: f32, far: f32| Vec3::new(p.0, y, p.1 + end * far);
+    const IN: f32 = -0.06;
+    for w in points.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        face([at(a, y[0], stands), at(b, y[0], stands), at(b, y[1], stands), at(a, y[1], stands)]);
+        face([at(a, y[1], stands), at(b, y[1], stands), at(b, y[1], IN), at(a, y[1], IN)]);
+        face([at(a, y[0], IN), at(b, y[0], IN), at(b, y[0], stands), at(a, y[0], stands)]);
+    }
+    if let (Some(&a), Some(&b)) = (points.first(), points.last()) {
+        face([at(a, y[0], IN), at(a, y[0], stands), at(a, y[1], stands), at(a, y[1], IN)]);
+        face([at(b, y[0], stands), at(b, y[0], IN), at(b, y[1], IN), at(b, y[1], stands)]);
+    }
+}
+
+fn bumper(out: &mut Vec<Face>, body: &[Corner], frame: &Frame, kind: u8, end: f32, colour: u32) {
+    let low = frame.belly.max(0.12);
+    let look = low + 0.14;
+    // It ends under the plate.
+    let plate = plate_place(body, frame, end).map_or(f32::MAX, |p| p.y - board(frame).y - 0.02);
+    match kind {
+        1 if end > 0.0 => strip(out, body, frame, end, 0.86, [low - 0.02, low + 0.02], look, 0.13, DARK),
+        2 => {
+            let top = (low + 0.2).min(plate).max(low + 0.08);
+            strip(out, body, frame, end, 0.9, [low - 0.03, top], look, 0.06, colour);
+            strip(out, body, frame, end, 0.8, [low - 0.06, low - 0.03], look, if end > 0.0 { 0.12 } else { 0.04 }, DARK);
+        }
+        3 if end > 0.0 => {
+            let Some(z) = touch(body, 2, Vec3::new(0.0, look, 0.0), end) else { return };
+            let (w, y) = (frame.size.x * 0.3, [low + 0.06, (frame.belt - 0.12).clamp(low + 0.3, low + 0.55)]);
+            for y in [y[0], (y[0] + y[1]) / 2.0, y[1]] {
+                cuboid(out, Vec3::new(0.0, y, z + 0.13), Vec3::new(w, 0.028, 0.028), STEEL);
+            }
+            for s in [-1.0, 1.0] {
+                cuboid(out, Vec3::new(s * w, (y[0] + y[1]) / 2.0, z + 0.13), Vec3::new(0.03, (y[1] - y[0]) / 2.0 + 0.03, 0.03), STEEL);
+                cuboid(out, Vec3::new(s * w * 0.6, y[0], z + 0.03), Vec3::new(0.03, 0.03, 0.1), DARK);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The middle of the bonnet and how high it is there, where there is one: a lorry's face has none.
+pub fn bonnet(body: &[Corner], frame: &Frame) -> Option<Vec3> {
+    if frame.bike {
+        return None;
+    }
+    let long = frame.z[1] - frame.z[0];
+    let height = |z: f32| touch(body, 1, Vec3::new(0.0, 0.0, z), 1.0);
+    let z = frame.z[1] - long * 0.15;
+    let (a, y, b) = (height(z - 0.22)?, height(z)?, height(z + 0.22)?);
+    (y < frame.belt + 0.14 && (a - b).abs() < 0.22).then_some(Vec3::new(0.0, a.max(y).max(b), z))
+}
+fn on_bonnet(out: &mut Vec<Face>, kind: u8, at: Vec3, colour: u32) {
+    let box_at = |out: &mut Vec<Face>, x: f32, low: f32, high: f32, z: f32, half: Vec2, colour: u32| {
+        cuboid(out, at + Vec3::new(x, (low + high) / 2.0, z), Vec3::new(half.x, (high - low) / 2.0, half.y), colour);
+    };
+    match kind {
+        1 => {
+            for s in [-1.0, 1.0] {
+                for i in 0..3 {
+                    box_at(out, s * 0.3, -0.1, 0.012, i as f32 * 0.11 - 0.11, Vec2::new(0.12, 0.022), DARK);
+                }
+            }
+        }
+        2 => {
+            box_at(out, 0.0, -0.12, 0.07, -0.02, Vec2::new(0.25, 0.24), colour);
+            box_at(out, 0.0, -0.005, 0.055, 0.225, Vec2::new(0.22, 0.02), DARK);
+        }
+        3 => {
+            box_at(out, 0.0, -0.12, 0.04, 0.0, Vec2::new(0.2, 0.24), DARK);
+            box_at(out, 0.0, 0.04, 0.1, 0.0, Vec2::new(0.13, 0.2), STEEL);
+            for z in [-0.1, 0.1] {
+                box_at(out, 0.0, 0.1, 0.15, z, Vec2::new(0.11, 0.075), STEEL);
+                box_at(out, 0.0, 0.148, 0.153, z, Vec2::new(0.085, 0.05), DARK);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Where the sill runs between the wheels: how far out it is and the height of its lower edge, at a few places from behind.
+fn sill(body: &[Corner], frame: &Frame, side: f32) -> Vec<Vec3> {
+    let (from, to) = (frame.z[0] + frame.size.z * 0.31, frame.z[1] - frame.size.z * 0.31);
+    let y = frame.belly + 0.1;
+    let place = |i: usize| from + (to - from) * i as f32 / 4.0;
+    (0..=4).filter_map(|i| touch(body, 0, Vec3::new(0.0, y, place(i)), side).map(|x| Vec3::new(x, frame.belly, place(i)))).collect()
+}
+fn skirt(out: &mut Vec<Face>, sill: &[Vec3], side: f32, kind: u8, colour: u32) {
+    let (low, high, far, colour) = if kind == 1 { (-0.03, 0.005, 0.07, DARK) } else { (-0.07, 0.1, 0.045, colour) };
+    for w in sill.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        let x = side * (a.x.abs().max(b.x.abs()) + far) / 2.0 + side * a.x.abs().min(b.x.abs()) / 2.0 - side * 0.03;
+        let half = Vec3::new((far + 0.06) / 2.0 + (a.x - b.x).abs() / 2.0, (high - low) / 2.0, (b.z - a.z) / 2.0);
+        cuboid(out, Vec3::new(x, a.y + (low + high) / 2.0, (a.z + b.z) / 2.0), half, colour);
+    }
+}
+
+/// A pipe along z with a dark mouth at its rear end.
+fn pipe(out: &mut Vec<Face>, rear: Vec3, long: f32, radius: f32) {
+    const SIDES: usize = 8;
+    let at = |i: usize, r: f32, z: f32| {
+        let a = i as f32 / SIDES as f32 * std::f32::consts::TAU;
+        rear + Vec3::new(a.cos() * r, a.sin() * r, z)
+    };
+    for i in 0..SIDES {
+        let j = i + 1;
+        out.push(Face { corners: [at(i, radius, 0.0), at(j, radius, 0.0), at(j, radius, long), at(i, radius, long)], colour: STEEL });
+        out.push(Face {
+            corners: [at(j, radius, 0.0), at(i, radius, 0.0), at(i, radius * 0.75, 0.0), at(j, radius * 0.75, 0.0)],
+            colour: STEEL,
+        });
+        let (a, b) = (at(i, radius * 0.75, 0.01), at(j, radius * 0.75, 0.01));
+        out.push(Face { corners: [b, a, rear + Vec3::Z * 0.01, rear + Vec3::Z * 0.01], colour: 0x0c0c0e });
+    }
+}
+fn pipes(body: &[Corner], frame: &Frame, kind: u8) -> Vec<Fitting> {
+    let mut all = Vec::new();
+    if kind == 3 {
+        for side in [-1.0, 1.0] {
+            let sill = sill(body, frame, side);
+            if let (Some(a), Some(b)) = (sill.first(), sill.last()) {
+                let mut faces = Vec::new();
+                let at = Vec3::new(side * (a.x.abs().max(b.x.abs()) + 0.035), a.y + 0.03, a.z);
+                pipe(&mut faces, at, b.z - a.z, 0.042);
+                all.push(Fitting { foot: at, faces });
+            }
+        }
+        return all;
+    }
+    let y = frame.belly.max(0.12) + 0.05;
+    let places: &[f32] = if kind == 1 { &[0.6] } else { &[0.44, 0.66] };
+    for s in [-1.0, 1.0] {
+        for x in places.iter().map(|p| s * p * frame.size.x / 2.0) {
+            let Some(z) = touch(body, 2, Vec3::new(x, y + 0.09, 0.0), -1.0) else { continue };
+            let mut faces = Vec::new();
+            pipe(&mut faces, Vec3::new(x, y, z - 0.07), 0.28, 0.048);
+            all.push(Fitting { foot: Vec3::new(x, y, z), faces });
+        }
+    }
+    all
+}
+/// Where the flames of a boost come out: behind the pipes, whichever it has.
+pub fn mouths(half: Vec3, tune: &Tune) -> [Vec3; 2] {
+    let (x, z) = if tune.exhaust == 3 { (half.x + 0.05, -half.z * 0.38) } else { (half.x * 0.6, -half.z - 0.12) };
+    [Vec3::new(-x, 0.26, z), Vec3::new(x, 0.26, z)]
+}
+
 /// A plate with its text. `back` is the middle of its back, `end` where it looks: -1 to the rear, 1 to the front.
 fn plate(out: &mut Vec<Face>, text: &str, back: Vec3, end: f32, half: Vec2) {
     let middle = back + Vec3::Z * end * 0.012;
@@ -353,7 +520,7 @@ pub struct Fitting {
     pub faces: Vec<Face>,
 }
 
-/// Everything that is bolted on: the spoiler, in the second colour if there is one, and the plates.
+/// Everything that is bolted on, in the second colour if there is one, and the plates.
 pub fn kit(body: &[Corner], frame: &Frame, tune: &Tune, paint: u32) -> Vec<Face> {
     fittings(body, frame, tune, paint).into_iter().flat_map(|f| f.faces).collect()
 }
@@ -366,6 +533,39 @@ pub fn fittings(body: &[Corner], frame: &Frame, tune: &Tune, paint: u32) -> Vec<
         let mut faces = Vec::new();
         spoiler(&mut faces, tune.spoiler, frame.size.x, deck, tune.second_colour().unwrap_or(paint));
         out.push(Fitting { foot: Vec3::new(0.3 * frame.size.x, deck.x, deck.y + 0.12), faces });
+    }
+    let colour = tune.second_colour().unwrap_or(paint);
+    if frame.bike {
+        // Nothing of the following fits it.
+    } else {
+        for end in [-1.0, 1.0] {
+            let mut faces = Vec::new();
+            bumper(&mut faces, body, frame, tune.bumpers, end, colour);
+            if !faces.is_empty() {
+                let z = if end > 0.0 { frame.z[1] } else { frame.z[0] };
+                out.push(Fitting { foot: Vec3::new(0.0, frame.belly + 0.14, z - end * 0.05), faces });
+            }
+        }
+        if tune.bonnet > 0
+            && let Some(at) = bonnet(body, frame)
+        {
+            let mut faces = Vec::new();
+            on_bonnet(&mut faces, tune.bonnet, at, colour);
+            out.push(Fitting { foot: at, faces });
+        }
+        if tune.skirts > 0 {
+            for side in [-1.0, 1.0] {
+                let mut faces = Vec::new();
+                let sill = sill(body, frame, side);
+                skirt(&mut faces, &sill, side, tune.skirts, colour);
+                if let Some(first) = sill.first() {
+                    out.push(Fitting { foot: *first, faces });
+                }
+            }
+        }
+        if tune.exhaust > 0 {
+            out.extend(pipes(body, frame, tune.exhaust));
+        }
     }
     if !tune.plate.is_empty() {
         for end in [-1.0, 1.0] {

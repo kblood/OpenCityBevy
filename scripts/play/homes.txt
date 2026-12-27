@@ -1,0 +1,241 @@
+# Homes one lives in: a cabin by the sea is bought, food is fetched for its fridge, and everything in it is used. Then the other
+# houses from outside and inside, the hall for six cars, and the flat over the first garage, which is a room now.
+#   node scripts/smoke.mjs --play scripts/play/homes.txt --out test-results/homes
+title off
+tap backspace
+guard
+weather clear
+hour 13
+cash 90000
+
+# ---- bought at its door, which opens by itself from then on
+place 578 -20 180
+wait 2
+shot 01-gull-cabin
+walk 578 -29.9
+reads 10 for sale, $3,200
+tap e
+wait 0.3
+choose buy it
+reads 2 for $3,200?
+tap enter
+reads 3 YOURS
+wait 1.5
+shot 02-the-door-opens
+walk 578 -33
+turn 180 0.1
+wait 0.5
+shot 03-inside
+turn 225 0.15
+wait 0.5
+shot 04-inside-left
+turn 135 0.15
+wait 0.5
+shot 05-inside-right
+turn 0 0.1
+wait 0.5
+shot 06-towards-the-door
+
+# ---- the kitchen: empty, then coffee
+walk 580.1 -32.2
+reads 5 a market has groceries
+turn 90 0.15
+wait 0.4
+shot 07-empty-fridge
+walk 580.1 -33.6
+reads 5 E  COFFEE
+tap e
+wait 2.5
+shot 08-coffee
+wait 3
+
+# ---- the shower, the wardrobe and the cabinet
+walk 580.7 -36.1
+reads 5 E  SHOWER
+tap e
+wait 3
+shot 09-shower
+wait 6
+walk 578 -34.5
+walk 575.9 -34.5
+reads 5 E  WARDROBE
+turn 270 0.1
+wait 0.4
+shot 10-wardrobe
+walk 575.9 -32.2
+reads 5 E  WEAPONS CABINET
+give shotgun
+turn 270 0.1
+wait 0.4
+shot 11-cabinet
+tap e
+wait 0.6
+shot 12-cabinet-open
+state
+tap backspace
+wait 0.5
+
+# ---- television, and to bed
+walk 578 -35.4
+reads 5 E  TELEVISION
+tap e
+reads 6 Weather
+wait 2.5
+shot 13-before-the-television
+choose weather
+wait 0.4
+shot 14-the-weather
+tap backspace
+wait 1.5
+hour 22
+walk 576.6 -36.6
+reads 5 E  BED
+turn 225 0.2
+wait 0.4
+shot 15-the-bed
+tap e
+choose sleep until morning
+wait 1.6
+shot 16-sits-down
+wait 1.2
+shot 17-dark
+wait 4
+state
+shot 18-morning
+
+# ---- groceries for the fridge, and a meal of them
+place 72.97 98 0
+hour 13
+wait 1.5
+walk 72.97 103.2
+reads 5 Wren Corner Market
+tap e
+wait 0.3
+choose groceries for the fridge
+tap enter
+wait 0.4
+shot 19-groceries
+tap backspace 2
+put 580.1 0 -32.2 90
+wait 1.5
+turn 90 0.15
+reads 5 6 meals left
+tap e
+wait 3
+shot 19a-eats
+wait 5
+reads 5 5 meals left
+
+# ---- the other houses
+place -580 109 180
+wait 2
+shot 20-marsh-cabin
+walk -580 99.1
+tap e
+wait 0.3
+choose buy it
+tap enter
+reads 3 YOURS
+wait 1
+walk -580 95.5
+turn 200 0.12
+wait 0.5
+shot 21-marsh-inside
+place 458 -304 0
+wait 2
+shot 22-ibis-bungalow
+walk 458 -293.1
+tap e
+wait 0.3
+choose buy it
+tap enter
+reads 3 YOURS
+wait 1
+walk 458 -289
+turn 25 0.12
+wait 0.5
+shot 23-ibis-inside
+turn 325 0.12
+wait 0.5
+shot 24-ibis-inside-left
+place 300 -604 190
+wait 2
+shot 25-heron-house
+walk 296 -620.9
+tap e
+wait 0.3
+choose buy it
+tap enter
+reads 3 YOURS
+wait 1
+walk 296 -625
+turn 155 0.12
+wait 0.5
+shot 26-heron-inside-right
+turn 205 0.12
+wait 0.5
+shot 27-heron-inside-left
+walk 299 -627
+turn 310 0.12
+wait 0.5
+shot 28-heron-by-the-window
+
+# ---- the flat over the garage
+place 225.8 12 0
+wait 2
+walk 225.82 14.3
+tap e
+wait 0.3
+choose buy it
+tap enter
+reads 3 YOURS
+wait 1
+tap backspace
+put 224.4 0 19.5 20
+wait 1
+turn 20 0.12
+shot 30-wren-flat
+turn 330 0.12
+wait 0.5
+shot 31-wren-flat-left
+
+# ---- a hall for six cars: he parks, gets out and walks between them
+place 284.5 233 180
+wait 2
+shot 32-the-hall
+walk 284.5 228.3
+tap e
+wait 0.3
+choose buy it
+tap enter
+reads 3 YOURS
+steal brannock_muscle
+park 276.8 238 180
+wait 2
+creep 276.8 230
+creep 276.8 223.4
+reads 5 Stored
+wait 1
+shot 33-parked
+out
+wait 1.5
+shot 34-got-out
+walk 275 231
+wait 0.5
+steal mote_hatch
+park 273.2 240 180
+wait 2
+creep 273.2 230
+creep 273.2 223.4
+reads 5 Stored
+out
+wait 1.5
+walk 275 226
+turn 180 0.1
+wait 0.5
+shot 35-his-cars
+walk 275 233
+turn 180 0.1
+wait 4
+shot 36-shut-behind-him
+state
