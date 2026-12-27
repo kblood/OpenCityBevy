@@ -2773,6 +2773,10 @@ fn act(
                             done = Some(true);
                         }
                     }
+                    // The phone's first page has its icons beside each other.
+                    Some(r) if w.menu.owner == "phone" && w.menu.title == "Phone" => {
+                        hands.keys.push(if r > chosen { KeyCode::ArrowRight } else { KeyCode::ArrowLeft })
+                    }
                     Some(r) => hands.keys.push(if r > chosen { KeyCode::ArrowDown } else { KeyCode::ArrowUp }),
                     // Somebody was just calling, and the phone opened on their page: back to its first one.
                     None if t > 0.6 && w.menu.owner == "phone" && w.menu.title.contains(" - ") => hands.keys.push(KeyCode::Backspace),

@@ -281,7 +281,7 @@ pub struct Sheet {
     /// Lines kept free for notes, so that the panel stands still from row to row.
     pub keep: usize,
     pub hint: String,
-    /// In the bottom right corner of the screen, on the title page.
+    /// In the bottom right corner of the screen, on the title page. On the phone the hour.
     pub corner: String,
     pub look: Look,
     /// On a panel of its own at the left.
@@ -297,6 +297,9 @@ pub enum Look {
     Side,
     /// The title screen: the city at night behind it.
     Title,
+    /// On the player's phone, and its first page with an icon for each row (`handset.rs`).
+    Phone,
+    PhoneHome,
 }
 
 /// The full-screen map.
@@ -942,7 +945,7 @@ pub struct SheetPlaces {
 
 impl Pictured {
     /// Fills an area; every dot is the mean of what lies under it.
-    fn draw(&self, c: &mut Canvas, a: Area) {
+    pub(crate) fn draw(&self, c: &mut Canvas, a: Area) {
         let (w, h) = (self.width as usize, self.height as usize);
         if w == 0 || h == 0 || self.rgb.len() < w * h * 3 {
             return;
@@ -976,7 +979,15 @@ impl SheetPlaces {
 }
 
 impl Sheet {
+    /// On the phone.
+    fn handset(&self) -> bool {
+        matches!(self.look, Look::Phone | Look::PhoneHome)
+    }
+
     pub fn places(&self, w: i32, h: i32) -> SheetPlaces {
+        if self.handset() {
+            return crate::handset::places(self, w, h);
+        }
         let title_look = self.look == Look::Title;
         let wide = match (title_look, self.rows.iter().any(|r| !r.third.is_empty())) {
             (true, _) => 170,
@@ -1062,6 +1073,9 @@ impl Sheet {
     }
 
     pub fn draw(&self, c: &mut Canvas) {
+        if self.handset() {
+            return crate::handset::draw(self, c);
+        }
         let p = self.places(c.width as i32, c.height as i32);
         c.wipe(c.whole());
         if self.look == Look::Title {

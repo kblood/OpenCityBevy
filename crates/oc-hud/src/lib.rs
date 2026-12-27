@@ -9,6 +9,7 @@ pub mod feed;
 pub mod film;
 pub mod finder;
 pub mod gps;
+pub mod handset;
 pub mod latch;
 pub mod pages;
 pub mod settings;

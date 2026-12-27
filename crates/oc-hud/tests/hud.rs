@@ -2106,6 +2106,10 @@ fn every_screen_is_drawn_quickly_enough() {
         };
         shop.draw(&mut c);
         save(&c, "shop");
+        for (sheet, name) in phone_pages() {
+            sheet.draw(&mut c);
+            save(&c, name);
+        }
 
         let mut view = MapView { centre: city.from + city.size / 2.0, scale: 0.0 };
         for (scale, name) in [(0.0, "map-whole"), (0.9, "map-near")] {
@@ -2162,6 +2166,74 @@ fn every_screen_is_drawn_quickly_enough() {
     std::fs::write(folder.join("times.txt"), times).unwrap();
 }
 
+/// The phone's first page with every app there is, its contacts and a job.
+fn phone_pages() -> [(Sheet, &'static str); 3] {
+    let row = |(t, r, greyed): (&str, &str, bool)| Row { text: t.into(), right: r.into(), greyed, ..Default::default() };
+    let apps = [
+        ("Abandon mission", "The Long Way Round", false),
+        ("Contacts", "2 missions", false),
+        ("Jobs", "", false),
+        ("Messages", "3 new", false),
+        ("Call a taxi", "", false),
+        ("Play again", "14", false),
+        ("Camera", "", false),
+        ("Pictures", "7", false),
+        ("Windowsill", "", false),
+        ("People", "5 of 31", false),
+        ("Bird book", "3 of 40", false),
+        ("Car scanner", "", false),
+        ("Bus driver", "", false),
+        ("Quick save", "", true),
+    ];
+    let hint = "Enter: choose  Esc: back".to_owned();
+    let home = Sheet {
+        title: "Phone".into(),
+        cash: "$8,659".into(),
+        corner: "14:20".into(),
+        rows: apps.map(row).to_vec(),
+        chosen: 1,
+        note: "People who have something for you to do.".into(),
+        hint: hint.clone(),
+        look: Look::PhoneHome,
+        ..Default::default()
+    };
+    let people = [("Dolores Finch", "The Long Way Round", false), ("Ada Bell", "Cold Coffee", false), ("Barnaby", "", true)];
+    let contacts = Sheet {
+        title: "Contacts".into(),
+        rows: people.map(row).to_vec(),
+        note: "Somebody took the wrong suitcase from the motel, and she would like it back before breakfast.".into(),
+        look: Look::Phone,
+        ..home.clone()
+    };
+    let job = Sheet { title: "Ada - Cold Coffee".into(), rows: vec![row(("Take the job", "$400", false))], chosen: 0, ..contacts.clone() };
+    [(home, "phone-home"), (contacts, "phone-contacts"), (job, "phone-job")]
+}
+
+#[test]
+fn the_phone_fits_every_screen_and_its_icons_have_their_whole_names() {
+    for (w, h) in SIZES {
+        for (sheet, name) in phone_pages() {
+            let p = sheet.places(w, h);
+            let inside = |a: &Area| a.x >= p.panel.x && a.y >= p.panel.y && a.x + a.w <= p.panel.x + p.panel.w && a.y + a.h <= p.note.y;
+            assert!(p.panel.x >= 0 && p.panel.y >= 0 && p.panel.y + p.panel.h <= h, "{name} at {w} x {h}");
+            assert!(p.rows.iter().all(inside) && !p.rows.is_empty(), "{name} at {w} x {h}: {:?}", p.rows);
+            // Whatever is chosen is on the screen, and a click finds it.
+            for chosen in 0..sheet.rows.len() {
+                let sheet = Sheet { chosen, ..sheet.clone() };
+                let p = sheet.places(w, h);
+                let a = p.rows[chosen - p.first];
+                assert!(sheet.rows[chosen].greyed || sheet.at(w, h, (a.x + a.w / 2, a.y + a.h / 2)) == Some((chosen, None)));
+            }
+        }
+    }
+    let (home, _) = &phone_pages()[0];
+    let tile = home.places(640, 360).rows[0].w - 3;
+    // In two lines at most, without a word broken in the middle.
+    let fits = |t: &str| wrap(t, tile).len() <= 2 && t.split(' ').all(|w| width(w) <= tile);
+    let long: Vec<_> = home.rows.iter().filter(|r| !fits(&r.text)).map(|r| r.text.as_str()).collect();
+    assert!(long.is_empty(), "{long:?} in {tile} dots");
+}
+
 #[test]
 fn a_contact_is_heard_out_on_the_phone() {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/missions");
@@ -2174,7 +2246,14 @@ fn a_contact_is_heard_out_on_the_phone() {
         let Some(about) = mission["about"].as_str() else { continue };
         jobs += 1;
         let row = Row { text: "Take the job".into(), ..Default::default() };
-        let sheet = Sheet { title: "Phone".into(), rows: vec![row; 12], note: about.into(), ..Default::default() };
+        let sheet = Sheet {
+            title: "Phone".into(),
+            rows: vec![row; 12],
+            note: about.into(),
+            hint: "back".into(),
+            look: Look::Phone,
+            ..Default::default()
+        };
         for (w, h) in SIZES {
             let p = sheet.places(w, h);
             assert!(wrap(about, p.note.w).len() as i32 * LINE <= p.note.h, "{} is cut at {w} x {h}", file.display());

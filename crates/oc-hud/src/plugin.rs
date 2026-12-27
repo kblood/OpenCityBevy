@@ -9,6 +9,7 @@ use crate::{
     film::{CardShown, FilmShown, RING},
     finder::FinderShown,
     gps::{Gps, Roads},
+    handset::is_phone,
     latch::{Latches, Long, Way},
     pages::{Desk, Do, Kind, Look, MapShown, MapView, Nav, Page, Pages, Row, Sheet, Track, draw_down, draw_loading, kind_at},
     settings::{self, Settings},
@@ -987,6 +988,7 @@ fn commas(text: &str) -> String {
 
 fn menu_sheet(menu: &Menu, wallet: Option<&Wallet>, picture: &MenuPicture, mirror: &Mirror) -> Sheet {
     let row = |r: &MenuRow| Row { text: r.text.clone(), right: commas(&r.right), greyed: r.greyed, ..Default::default() };
+    let shown = picture.shown.clone().filter(|_| picture.owner == menu.owner);
     Sheet {
         title: menu.title.clone(),
         cash: match wallet {
@@ -998,9 +1000,20 @@ fn menu_sheet(menu: &Menu, wallet: Option<&Wallet>, picture: &MenuPicture, mirro
         chosen: menu.chosen.min(menu.rows.len().saturating_sub(1)),
         note: menu.note.clone(),
         // The workshop shows the car beside its list.
-        look: if menu.owner == "workshop" { Look::Side } else { Look::Panel },
+        look: match menu.owner.as_str() {
+            "workshop" => Look::Side,
+            // A large picture has the whole screen.
+            owner if is_phone(owner) && !shown.as_ref().is_some_and(|p| p.large) => {
+                if owner == "phone" && menu.title == "Phone" {
+                    Look::PhoneHome
+                } else {
+                    Look::Phone
+                }
+            }
+            _ => Look::Panel,
+        },
         mirror: mirror.0.clone(),
-        picture: picture.shown.clone().filter(|_| picture.owner == menu.owner),
+        picture: shown,
         ..Default::default()
     }
 }
@@ -1167,6 +1180,7 @@ struct Around<'w, 's> {
     goal: Option<Res<'w, Goal>>,
     wallet: Option<Res<'w, Wallet>>,
     menu: Res<'w, Menu>,
+    clock: Option<Res<'w, Clock>>,
     mirror: Res<'w, Mirror>,
     suspicion: Res<'w, Suspicion>,
     sought: Res<'w, Sought>,
@@ -1265,7 +1279,13 @@ fn show(
     } else if let Some(sheet) = hud.pages.sheet(&desk) {
         Screen::Sheet(sheet)
     } else if !game.menu.owner.is_empty() {
-        Screen::Sheet(their_sheet(&game.menu, game.wallet.as_deref(), &game.picture, &game.mirror, desk.bindings, side))
+        let mut sheet = their_sheet(&game.menu, game.wallet.as_deref(), &game.picture, &game.mirror, desk.bindings, side);
+        if is_phone(&game.menu.owner)
+            && let Some(clock) = &game.clock
+        {
+            sheet.corner = format!("{:02}:{:02}", clock.hour as u32, (clock.hour.fract() * 60.0) as u32);
+        }
+        Screen::Sheet(sheet)
     } else if !game.photo.on
         && let Some((arrested, step)) = down(hud, &game.curtain)
     {

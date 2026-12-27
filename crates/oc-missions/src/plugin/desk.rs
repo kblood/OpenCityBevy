@@ -73,7 +73,14 @@ pub fn think(desk: &mut Desk, st: &mut Stage, hero: &Hero) {
         close(&mut desk.phone, st);
         return;
     }
-    let keys = [(Action::Up, Key::Up), (Action::Down, Key::Down), (Action::Accept, Key::Accept), (Action::Back, Key::Back)];
+    let keys = [
+        (Action::Up, Key::Up),
+        (Action::Down, Key::Down),
+        (Action::Left, Key::Left),
+        (Action::Right, Key::Right),
+        (Action::Accept, Key::Accept),
+        (Action::Back, Key::Back),
+    ];
     let key = keys.into_iter().find(|(action, _)| st.pressed.now(*action)).map(|(_, key)| key);
     let mut phone = std::mem::take(&mut desk.phone);
     let facts = facts(desk, st, hero, true);

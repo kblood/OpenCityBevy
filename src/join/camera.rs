@@ -29,6 +29,9 @@ use oc_sky::wants as sky;
 use oc_water::wants::Swimmer;
 use std::sync::Arc;
 
+/// Who has the menu while the player looks through the phone's own pages.
+const PHONE: &str = "phone";
+
 /// The game's own view and hour while a lens has them.
 #[derive(Resource, Default)]
 struct Lent(Option<(Eye, View, Option<f32>)>);
@@ -51,7 +54,7 @@ impl Plugin for CameraJoin {
                 (
                     (give_back.run_if(game), levers).chain().after(Phase::Input).before(Hands),
                     (to_phone, develop).after(Hands).before(Phase::Think),
-                    (rows, on_page, finder, street, bolts, hands_full, look_up.run_if(game)).in_set(Between::Begin),
+                    (rows, on_page, finder, street, bolts, hands_full, in_the_hand, look_up.run_if(game)).in_set(Between::Begin),
                     // The world stands still: the view is lent for this frame's picture only.
                     look_through.run_if(game).run_if(free).after(Between::Begin).before(Phase::Think),
                     filter.after(Between::Begin).before(Phase::Think),
@@ -245,17 +248,43 @@ fn bolts(mut lightning: MessageReader<sky::Lightning>, mut bolts: MessageWriter<
 type Load = (Entity, Has<HandsFull>, Has<ByPhone>, Has<Swimmer>, Has<Carries>);
 
 /// A phone in the hand keeps the weapons away, and a load or the water keep the phone away.
-fn hands_full(mut commands: Commands, up: Res<camera::PhoneUp>, mut busy: ResMut<camera::HandsBusy>, player: Query<Load, With<Player>>) {
+fn hands_full(
+    mut commands: Commands,
+    lens: Res<camera::PhoneUp>,
+    menu: Res<Menu>,
+    mut busy: ResMut<camera::HandsBusy>,
+    player: Query<Load, With<Player>>,
+) {
+    let up = lens.0 || menu.owner == PHONE;
     let Ok((me, full, ours, swims, carries)) = player.single() else { return };
     let loaded = swims || carries;
     busy.set_if_neq(camera::HandsBusy(loaded || full && !ours));
-    if up.0 && !full {
+    if up && !full {
         commands.entity(me).try_insert((HandsFull, ByPhone));
-    } else if !up.0 && ours {
+    } else if !up && ours {
         commands.entity(me).try_remove::<ByPhone>();
         if !loaded {
             commands.entity(me).try_remove::<HandsFull>();
         }
+    }
+}
+
+/// Marks a phone that is only looked at.
+#[derive(Component)]
+struct Looks;
+
+/// While its pages are open the phone is in the player's hand, on foot and with nothing else to do.
+fn in_the_hand(
+    mut commands: Commands,
+    menu: Res<Menu>,
+    player: Query<(Entity, &Act, Has<Looks>, Has<Pastime>, Has<Seated>), With<Player>>,
+) {
+    let Ok((me, act, looks, busy, seated)) = player.single() else { return };
+    let out = menu.owner == PHONE && !seated && *act == Act::Move;
+    if out && !looks && !busy {
+        commands.entity(me).try_insert((Looks, Pastime::Film { both: false }));
+    } else if !out && looks {
+        commands.entity(me).try_remove::<(Looks, Pastime)>();
     }
 }
 

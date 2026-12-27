@@ -404,11 +404,16 @@ impl Facts<'_> {
     }
 }
 
+/// The first page has its icons in so many columns, as the HUD draws them (`oc-hud/src/handset.rs`).
+const COLUMNS: usize = 3;
+
 /// Keys the phone answers to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
     Up,
     Down,
+    Left,
+    Right,
     Accept,
     Back,
 }
@@ -548,10 +553,20 @@ impl Phone {
         let rows = facts.rows(&page, &self.inbox);
         let at = Self::row(&rows, &id);
         match key {
-            Key::Up | Key::Down => {
+            Key::Up | Key::Down | Key::Left | Key::Right => {
                 let n = rows.len();
+                let across = if page == Page::Home { COLUMNS } else { 1 };
                 if n > 0 {
-                    let next = if key == Key::Down { (at + 1) % n } else { (at + n - 1) % n };
+                    let next = match key {
+                        Key::Right => (at + 1) % n,
+                        Key::Left => (at + n - 1) % n,
+                        // Off the lower end to the top of the same column, and the other way round.
+                        Key::Down if at + across < n => at + across,
+                        Key::Down if at / across < (n - 1) / across => n - 1,
+                        Key::Down => at % across,
+                        _ if at >= across => at - across,
+                        _ => ((n - 1) / across * across + at).min(n - 1),
+                    };
                     self.choose(&rows[next].id);
                 }
             }
@@ -680,6 +695,24 @@ mod tests {
             (id.to_string(), Mission::parse(&text).unwrap())
         };
         BTreeMap::from([one("a", "Ada Bell", ""), one("b", "Bo Reed", "\"a\"")])
+    }
+
+    #[test]
+    fn the_icons_are_gone_through_in_columns() {
+        let all = missions();
+        let facts = Facts { missions: Some(&all), ..Facts::default() };
+        let mut phone = Phone::default();
+        phone.take_out(&facts);
+        let n = phone.screen(&facts).rows.len();
+        assert_eq!(n, 5, "contacts, jobs, messages; taxi, save");
+        let mut press = |key| {
+            phone.key(key, &facts);
+            phone.screen(&facts).chosen
+        };
+        assert_eq!([Key::Right, Key::Down, Key::Down, Key::Up, Key::Left].map(&mut press), [1, 4, 1, 4, 3]);
+        assert_eq!([Key::Up, Key::Left, Key::Right, Key::Right, Key::Right].map(&mut press), [0, 4, 0, 1, 2]);
+        // Under the last column there is nothing: to the last one.
+        assert_eq!(press(Key::Down), 4);
     }
 
     #[test]

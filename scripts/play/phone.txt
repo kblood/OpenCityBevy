@@ -1,0 +1,52 @@
+# The phone as a handset: its icons, the pages behind them, and in the player's hand on the street and at the wheel.
+#   node scripts/smoke.mjs --play scripts/play/phone.txt --limit 200 --out test-results/phone
+title off
+wait 2
+tap backspace 3
+guard
+unseen
+weather clear
+hour 14
+cash 9000
+place 250 256 0
+wait 2
+tap t
+until menu 5
+wait 1
+shot 01-the-icons
+choose contacts
+reads 3 Contacts
+wait 0.5
+shot 02-contacts
+tap backspace
+wait 0.4
+choose windowsill
+wait 1
+shot 03-windowsill
+tap backspace
+wait 0.6
+choose people
+wait 1
+shot 04-people
+tap backspace
+wait 0.6
+choose bird book
+wait 1
+shot 05-birds
+tap backspace
+wait 0.6
+choose pictures
+wait 1
+shot 06-pictures
+tap backspace
+wait 0.6
+choose call a taxi
+wait 0.6
+shot 07-taxi
+tap backspace
+wait 0.4
+tap t
+until nomenu 3
+wait 0.5
+shot 08-put-away
+state
