@@ -26,8 +26,8 @@
     "chief": { "name": "the guards' car", "seed": 6235, "drives": "halden", "does": "hunts", "from": 12 }
   },
   "cars": {
-    "van": { "name": "the movers' van", "model": "dray_box", "paint": "#b7a98a", "at": [111.0, -404.5], "yaw": -1.5708 },
-    "skarv": { "name": "the Skarv", "model": "skarv_gt", "paint": "#7c2f3a", "at": [165.0, -404.5], "yaw": -1.5708 },
+    "van": { "name": "the movers' van", "model": "dray_box", "paint": "#b7a98a", "at": [111.0, -404.5], "yaw": -1.5708, "lent": true },
+    "skarv": { "name": "the Skarv", "model": "skarv_gt", "paint": "#7c2f3a", "at": [165.0, -404.5], "yaw": -1.5708, "lent": true },
     "skerry": { "name": "the speedboat", "model": "skerry_speedboat", "paint": "#d8d2c4", "at": [672.0, -222.0], "yaw": 1.5708 },
     "halden": { "name": "the guards' car", "model": "halden_suv", "paint": "#3f6b4a", "from": 12 }
   },

@@ -18,7 +18,7 @@
     "rival": { "name": "the rival", "seed": 4203, "drives": "chaser", "does": "hunts", "from": 4 }
   },
   "cars": {
-    "halden": { "name": "the Halden", "model": "halden_suv", "paint": "#5b6470", "at": [156.79, 279.0], "yaw": 3.1416 },
+    "halden": { "name": "the Halden", "model": "halden_suv", "paint": "#5b6470", "at": [156.79, 279.0], "yaw": 3.1416, "lent": true },
     "chaser": { "name": "the rival's car", "model": "skarv_gt", "paint": "#1d1f24", "from": 4 }
   },
   "goals": [
