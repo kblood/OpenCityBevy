@@ -74,6 +74,7 @@ pub fn things(doing: Doing) -> Vec<Thing> {
             }
             all
         }
+        Doing::Snack => vec![near(On::Hand(1, HELD[1]), burger())],
         _ => Vec::new(),
     }
 }

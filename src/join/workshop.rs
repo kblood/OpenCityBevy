@@ -131,8 +131,22 @@ fn on_the_drive(
     }
 }
 
+/// Over the counter of a gun shop, onto the weapon that lies there, to the right of the list.
+fn at_the_counter(on: &money::OnCounter) -> Look {
+    const BACK: f32 = 1.15;
+    // The counter runs across the way the customer looks.
+    let yaw = on.yaw - std::f32::consts::FRAC_PI_2;
+    let right = Vec3::new(-yaw.cos(), 0.0, yaw.sin());
+    Look { anchor: on.at - right * BACK * 0.36, yaw, pitch: 0.85, back: BACK, fov: 54.0, roll: 0.0 }
+}
+
 /// The camera goes round the car on the lift, which stands to the right of the list.
-fn camera(show: Res<Showroom>, town: Option<Res<Town>>, game: Option<ResMut<Game>>, cars: Query<(&Body, Option<&Trying>)>) {
+fn camera(
+    (show, counter): (Res<Showroom>, Res<money::Looked>),
+    town: Option<Res<Town>>,
+    game: Option<ResMut<Game>>,
+    cars: Query<(&Body, Option<&Trying>)>,
+) {
     let (Some(mut game), Some(town)) = (game, town) else { return };
     let look = show.0.and_then(|(car, turn)| {
         let (body, trying) = cars.get(car).ok()?;
@@ -162,6 +176,7 @@ fn camera(show: Res<Showroom>, town: Option<Res<Town>>, game: Option<ResMut<Game
         let anchor = middle - right * town.solids.sweep(middle, -right, back * 0.19, 0.28);
         Some(Look { anchor, yaw, pitch, back, fov: 54.0, roll: 0.0 })
     });
+    let look = look.or_else(|| counter.0.as_ref().map(at_the_counter));
     if game.turntable != look {
         game.turntable = look;
     }

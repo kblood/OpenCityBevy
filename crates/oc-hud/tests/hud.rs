@@ -699,7 +699,7 @@ fn everything_has_a_key_and_a_way_on_a_pad() {
     assert!(NO_BUTTON.iter().map(|n| n.0).chain(KEYS_ONLY).all(|id| DOINGS.iter().any(|d| d.id == id)));
     // Whatever one does with the hands on foot can be done in all three places where they are free, or it is meant that way.
     let only_on_foot: Vec<_> = DOINGS.iter().filter(|d| d.place == FOOT).map(|d| d.id).collect();
-    assert_eq!(only_on_foot, ["crouch", "cover", "block"]);
+    assert_eq!(only_on_foot, ["crouch", "cover", "eat", "block"]);
 }
 
 #[test]

@@ -655,7 +655,7 @@ fn input(
 }
 
 /// Pause and the map are answered here and not passed on.
-const ACTIONS: [(&str, Action); 50] = [
+const ACTIONS: [(&str, Action); 51] = [
     ("enter", Action::EnterCar),
     ("interact", Action::Interact),
     ("jump", Action::Jump),
@@ -694,6 +694,7 @@ const ACTIONS: [(&str, Action); 50] = [
     ("wheel", Action::Wheel),
     ("replay", Action::Replay),
     ("next-hour", Action::NextHour),
+    ("eat", Action::Eat),
     ("unstick", Action::Unstick),
     ("air-unstick", Action::Unstick),
     ("weapon-1", Action::Weapon(1)),
@@ -1058,6 +1059,7 @@ fn menu_sheet(menu: &Menu, wallet: Option<&Wallet>, picture: &MenuPicture, mirro
         // The workshop shows the car beside its list.
         look: match menu.owner.as_str() {
             "workshop" => Look::Side,
+            _ if menu.beside => Look::Side,
             // A large picture has the whole screen.
             owner if is_phone(owner) && !shown.as_ref().is_some_and(|p| p.large) => {
                 if owner == "phone" && menu.title == "Phone" {

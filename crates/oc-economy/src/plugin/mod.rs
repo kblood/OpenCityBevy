@@ -6,6 +6,7 @@ mod estate;
 mod keepers;
 mod living;
 mod parked;
+mod pockets;
 mod saving;
 #[cfg(test)]
 mod tests;
@@ -14,6 +15,7 @@ pub use cars::{offer, papers};
 pub use estate::Holdings;
 pub use living::Living;
 pub use parked::Parked;
+pub use pockets::Pockets;
 pub use saving::Disk;
 
 use crate::{
@@ -62,6 +64,7 @@ impl Plugin for EconomyPlugin {
             .add_message::<wants::Cabinet>()
             .init_resource::<wants::Dark>()
             .init_resource::<Living>()
+            .init_resource::<Pockets>()
             .init_resource::<wants::Masked>()
             .insert_resource(Wallet { cash: money::STARTING_CASH, ..default() })
             .insert_resource(ParkCars(true))
@@ -74,6 +77,7 @@ impl Plugin for EconomyPlugin {
             .init_resource::<wants::Stalls>()
             .init_resource::<wants::GunParts>()
             .init_resource::<wants::Boot>()
+            .init_resource::<wants::Looked>()
             .add_message::<wants::Sold>()
             .init_resource::<wants::Rebate>()
             .init_resource::<Desk>()
@@ -87,13 +91,14 @@ impl Plugin for EconomyPlugin {
                 Update,
                 (
                     // A save is written before anything else happens in its frame, and a loaded one is in place for the rest.
-                    (saving::run, estate::restore, build, estate::marks, estate::days).chain(),
+                    (saving::run, estate::restore, pockets::restore, build, estate::marks, estate::days).chain(),
                     counter::keys,
                     counter::open,
+                    (pockets::shelves, pockets::eats, pockets::walks_out).chain(),
                     (estate::doors, living::things).chain(),
                     cars::bays,
                     (counter::trade, cars::deal, estate::deals, living::chosen).chain(),
-                    counter::show,
+                    (counter::show, counter::lays_out).chain(),
                     cars::fleet,
                     cars::fetch,
                     estate::aircraft,
@@ -111,7 +116,7 @@ impl Plugin for EconomyPlugin {
             )
             .add_systems(
                 Update,
-                ((pay, from_account).chain(), estate::save, saving::watch, parked::broken_into, cars::taken, cars::yours)
+                ((pay, from_account).chain(), estate::save, pockets::save, saving::watch, parked::broken_into, cars::taken, cars::yours)
                     .in_set(Phase::React),
             )
             .add_systems(Update, living::live.after(Phase::Think).before(Phase::Move).run_if(resource_exists::<Town>))

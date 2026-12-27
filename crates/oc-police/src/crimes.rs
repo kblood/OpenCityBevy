@@ -16,6 +16,8 @@ pub enum Offence {
     Robbery,
     Damage,
     Burglary,
+    /// Something small out of a shop.
+    Shoplifting,
     /// Breaking free of the handcuffs.
     Resisting,
 }
@@ -43,7 +45,7 @@ impl Offence {
     pub fn heat(self) -> f32 {
         match self {
             Offence::CarTheft | Offence::Burglary => 27.0,
-            Offence::CycleTheft => 20.0,
+            Offence::CycleTheft | Offence::Shoplifting => 20.0,
             Offence::CarJacking => 36.0,
             Offence::Assault | Offence::HitAndRun => 22.0,
             Offence::Murder => 46.0,
@@ -84,6 +86,7 @@ impl Offence {
             Offence::HitAndRun => "Hit and run reported, units respond.",
             Offence::Robbery => "Robbery reported, units respond.",
             Offence::Burglary => "Break-in reported, units respond.",
+            Offence::Shoplifting => "Shoplifter reported, one unit take a look.",
             Offence::Assault => "Assault reported, units respond.",
         }
     }

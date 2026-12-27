@@ -3233,7 +3233,8 @@ fn act(
         }
         "heal" => {
             if let Ok((.., Some(mut health), _)) = look.people.get_mut(me_id) {
-                health.now = health.full;
+                // Or so much of it, as after a fight.
+                health.now = health.full * number(1, 1.0);
             }
             done = Some(true);
         }

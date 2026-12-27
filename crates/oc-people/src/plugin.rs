@@ -917,7 +917,7 @@ fn weight(kind: CrimeKind) -> (u8, f32) {
         CrimeKind::Assault => (3, 3.4),
         CrimeKind::WeaponShown => (2, 3.0),
         CrimeKind::CarTheft | CrimeKind::Burglary => (2, 3.4),
-        CrimeKind::Damage => (1, 3.2),
+        CrimeKind::Damage | CrimeKind::Shoplifting => (1, 3.2),
     }
 }
 

@@ -4,7 +4,10 @@ use crate::{dialog::Row, shops::Kind};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Gives {
+    /// Eaten where it is bought.
     Health(f32),
+    /// Goes into the pocket, for later.
+    Packed(f32),
     /// So many meals for the fridge at home.
     Groceries(u32),
     Vest,
@@ -37,34 +40,42 @@ const fn food(id: &'static str, name: &'static str, price: i64, health: f32) -> 
     goods(id, name, price, Gives::Health(health))
 }
 
+const fn packed(id: &'static str, name: &'static str, price: i64, health: f32) -> Goods {
+    goods(id, name, price, Gives::Packed(health))
+}
+
 /// The combat crate counts a full vest as this much armour.
 pub const FULL_VEST: f32 = 40.0;
 /// And plates as this much.
 pub const FULL_PLATES: f32 = 80.0;
 
-const FIRST_AID: Goods = food("first_aid", "First aid kit", 25, 50.0);
+const FIRST_AID: Goods = packed("first_aid", "First aid kit", 25, 50.0);
+const WATER: Goods = packed("water_bottle", "Bottle of water", 2, 5.0);
 const MARKET: &[Goods] = &[
     FIRST_AID,
     goods("vest", "Stab vest", 60, Gives::Vest),
-    food("snack_bar", "Snack bar", 2, 4.0),
-    food("sandwich", "Sandwich", 5, 14.0),
-    food("bread_loaf", "Bread", 3, 12.0),
-    food("apple", "Apple", 1, 6.0),
+    packed("snack_bar", "Snack bar", 2, 4.0),
+    packed("sandwich", "Sandwich", 5, 14.0),
+    packed("bread_loaf", "Bread", 3, 12.0),
+    packed("apple", "Apple", 1, 6.0),
+    packed("tin_beans", "Tin of beans", 2, 10.0),
+    WATER,
     goods("groceries", "Groceries for the fridge", 24, Gives::Groceries(6)),
 ];
 const CORNER: &[Goods] = &[
-    food("snack_bar", "Snack bar", 2, 4.0),
-    food("crisps", "Crisps", 2, 3.0),
+    packed("snack_bar", "Snack bar", 2, 4.0),
+    packed("crisps", "Crisps", 2, 3.0),
     food("hot_dog", "Hot dog", 4, 12.0),
-    food("sandwich", "Sandwich", 5, 14.0),
-    food("tin_beans", "Tin of beans", 2, 10.0),
-    food("bandage", "Bandage", 4, 15.0),
+    packed("sandwich", "Sandwich", 5, 14.0),
+    packed("tin_beans", "Tin of beans", 2, 10.0),
+    WATER,
+    packed("bandage", "Bandage", 4, 15.0),
 ];
 const PHARMACY: &[Goods] = &[
-    food("bandage", "Bandage", 4, 15.0),
-    food("painkillers", "Painkillers", 9, 10.0),
-    food("antiseptic", "Antiseptic", 6, 8.0),
-    food("first_aid", "First aid kit", 24, 45.0),
+    packed("bandage", "Bandage", 4, 15.0),
+    packed("painkillers", "Painkillers", 9, 10.0),
+    packed("antiseptic", "Antiseptic", 6, 8.0),
+    packed("first_aid", "First aid kit", 24, 45.0),
 ];
 const BURGERS: &[Goods] = &[
     food("burger", "Burger", 7, 20.0),
@@ -75,25 +86,22 @@ const BURGERS: &[Goods] = &[
 const DINER: &[Goods] = &[
     food("breakfast_plate", "Breakfast plate", 10, 34.0),
     food("pancakes", "Pancakes", 8, 24.0),
-    food("pastry", "Pastry", 3, 8.0),
+    packed("pastry", "Pastry", 3, 8.0),
     food("salad", "Salad", 7, 16.0),
 ];
 const PIZZA: &[Goods] = &[food("pizza_slice", "Pizza slice", 4, 14.0), food("pizza_pie", "Whole pizza", 14, 45.0)];
-const KIOSK: &[Goods] = &[
-    food("lemonade", "Lemonade", 3, 6.0),
-    food("water_bottle", "Bottle of water", 2, 5.0),
-    food("ice_cream", "Ice cream", 4, 10.0),
-    food("crisps", "Crisps", 2, 3.0),
-];
+const KIOSK: &[Goods] =
+    &[food("lemonade", "Lemonade", 3, 6.0), WATER, food("ice_cream", "Ice cream", 4, 10.0), packed("crisps", "Crisps", 2, 3.0)];
 const GRILL: &[Goods] = &[
     food("skewer", "Grilled skewer", 6, 18.0),
     food("fish_roll", "Fish roll", 7, 20.0),
     food("corn_cob", "Corn cob", 3, 9.0),
     food("lemonade", "Lemonade", 3, 6.0),
 ];
-const BAKERY: &[Goods] = &[food("bread_loaf", "Bread", 3, 12.0), food("pastry", "Warm pastry", 3, 8.0), food("coffee", "Coffee", 2, 5.0)];
+const BAKERY: &[Goods] =
+    &[packed("bread_loaf", "Bread", 3, 12.0), packed("pastry", "Warm pastry", 3, 8.0), food("coffee", "Coffee", 2, 5.0)];
 const GREENS: &[Goods] =
-    &[food("apple", "Apple", 1, 6.0), food("berries", "Punnet of berries", 4, 11.0), food("bread_loaf", "Bread", 3, 12.0)];
+    &[packed("apple", "Apple", 1, 6.0), packed("berries", "Punnet of berries", 4, 11.0), packed("bread_loaf", "Bread", 3, 12.0)];
 const BAR: &[Goods] =
     &[food("ginger_beer", "Ginger beer", 4, 7.0), food("fruit_punch", "Fruit punch", 6, 10.0), food("nuts", "Bowl of nuts", 3, 6.0)];
 const GUNS: &[Goods] = &[
@@ -165,6 +173,16 @@ pub fn sold_at(kind: Kind) -> &'static [Goods] {
     }
 }
 
+/// Something that goes into a pocket, wherever it is sold.
+pub fn packed_by(id: &str) -> Option<&'static Goods> {
+    let all = [MARKET, CORNER, PHARMACY, DINER, KIOSK, BAKERY, GREENS];
+    all.into_iter().flatten().find(|g| g.id == id && matches!(g.gives, Gives::Packed(_)))
+}
+/// For wounds, and not to eat.
+pub fn is_medicine(id: &str) -> bool {
+    ["bandage", "painkillers", "antiseptic", "first_aid"].contains(&id)
+}
+
 /// What the guns a customer carries have room for.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Fits {
@@ -229,6 +247,8 @@ pub struct Buyer {
     pub fits: Fits,
     /// How many meals the fridge at home has room for, if there is one.
     pub larder: Option<u32>,
+    /// Nothing more goes into the pockets.
+    pub laden: bool,
 }
 
 pub fn refusal(gives: Gives, buyer: &Buyer) -> Option<&'static str> {
@@ -236,6 +256,7 @@ pub fn refusal(gives: Gives, buyer: &Buyer) -> Option<&'static str> {
     let lost = |id, n: u32| buyer.fits.room.iter().flatten().any(|(it, room)| *it == id && *room < n.max(1));
     match gives {
         Gives::Health(_) if buyer.health >= buyer.full - 0.5 => Some("Health is full"),
+        Gives::Packed(_) if buyer.laden => Some("Your pockets are full"),
         Gives::Groceries(_) if buyer.larder.is_none() => Some("You have no fridge at home"),
         Gives::Groceries(n) if buyer.larder.is_some_and(|room| room < n) => Some("Your fridge is full"),
         Gives::Vest if buyer.armour >= FULL_VEST - 0.5 => Some("Armour is full"),
@@ -255,6 +276,7 @@ pub fn refusal(gives: Gives, buyer: &Buyer) -> Option<&'static str> {
 pub fn rows(kind: Kind, buyer: &Buyer, free: bool) -> Vec<Row> {
     let note = |gives| match gives {
         Gives::Health(h) => format!("+{h} health"),
+        Gives::Packed(h) => format!("+{h} health. Goes into your pocket"),
         Gives::Groceries(n) => format!("{n} meals at home, +{} health each", crate::house::MEAL),
         Gives::Vest => format!("Armour up to {FULL_VEST}"),
         Gives::Plates => format!("Armour up to {FULL_PLATES}"),

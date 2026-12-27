@@ -1,6 +1,6 @@
 //! Draws the animals and the grounds to PNG on the CPU, in the light of the game's midday, to judge them without a window.
 //!
-//! `cargo run -p oc-zoo --example sheet -- <picture> <out.png>`, where `<picture>` is `kinds`, `habits` or a place: `above`, `gate`,
+//! `cargo run -p oc-zoo --example zoo_sheet -- <picture> <out.png>`, where `<picture>` is `kinds`, `habits` or a place: `above`, `gate`,
 //! `path`, `plain`, `lions`, `monkeys`, `penguins`, `snakes`, `cafe`.
 
 use glam::{Quat, Vec2, Vec3, Vec3Swizzles};

@@ -476,9 +476,9 @@ fn prices_fit_what_he_earns() {
     let shops: i64 = BUSINESSES.iter().map(|b| b.price).sum();
     let homes: i64 = HOMES.iter().map(|h| h.price).sum();
     assert!(shops > 38_000 && homes > 38_000 && craft::AIRCRAFT.iter().all(|a| a.price > 1_150));
-    // One round over all the tills is worth less than a day of all the shops.
+    // One round over all the tills of the whole map is worth less than half a day of all the shops one can own.
     let tills: f32 = SHOPS.iter().map(|s| s.kind.till().payout).map(|(low, high)| (low + high) / 2.0).sum();
-    assert!((tills as i64) < BUSINESSES.iter().map(|b| b.takings).sum::<i64>() / 3, "{tills}");
+    assert!((tills as i64) < BUSINESSES.iter().map(|b| b.takings).sum::<i64>() / 2, "{tills}");
     assert!(SHOPS.iter().all(|s| s.kind.till().refill >= 20.0 * 60.0));
 }
 

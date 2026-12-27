@@ -161,6 +161,6 @@ Cost: near 1000 to 1800 points, far 500 to 800, nothing out of sight. Draw the n
 `picture::faults(&model)` says in words what is wrong with a shape (too many points, a pose under the ground); the example prints it, and
 a test of yours can say that it is empty.
 
-`cargo run -p oc-beasts --example sheet -- target/beasts.png horse hen` draws two rows of six pictures for each kind on the CPU, in the
-game's light and about its resolution: standing, eating, lying, stunned, then walk, trot, gallop. Copy `examples/sheet.rs` into your
+`cargo run -p oc-beasts --example beast_sheet -- target/beasts.png horse hen` draws two rows of six pictures for each kind on the CPU, in the
+game's light and about its resolution: standing, eating, lying, stunned, then walk, trot, gallop. Copy `examples/beast_sheet.rs` into your
 crate and put your animals into its list. Judge the outline first: is it clear which animal it is without its colour?

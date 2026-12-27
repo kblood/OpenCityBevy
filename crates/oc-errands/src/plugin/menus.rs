@@ -53,7 +53,7 @@ impl Desk<'_> {
         self.pressed.just.clear();
     }
     fn draw(&mut self, owner: &str, title: &str, rows: Vec<MenuRow>, chosen: usize, note: &str) {
-        *self.menu = Menu { owner: owner.into(), title: title.into(), rows, chosen, note: note.into() };
+        *self.menu = Menu { owner: owner.into(), title: title.into(), rows, chosen, note: note.into(), beside: false };
     }
     fn arrows(&self) -> Option<bool> {
         self.pressed.now(Action::Down).then_some(true).or(self.pressed.now(Action::Up).then_some(false))

@@ -787,7 +787,7 @@ fn the_back_of_a_sign_shows_how_it_is_held() {
 #[test]
 fn every_sign_can_be_written() {
     let boards = signs::read(SIGNS).unwrap();
-    assert_eq!(boards.len(), 493);
+    assert_eq!(boards.len(), 505);
     for b in &boards {
         assert!(art::writable(&b.text.to_uppercase()), "{}", b.text);
         assert!(b.size.min_element() > 0.1 && b.at.is_finite());

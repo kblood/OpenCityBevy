@@ -68,6 +68,7 @@ pub fn offence(kind: CrimeKind) -> Offence {
         CrimeKind::Robbery => Offence::Robbery,
         CrimeKind::Damage => Offence::Damage,
         CrimeKind::Burglary => Offence::Burglary,
+        CrimeKind::Shoplifting => Offence::Shoplifting,
     }
 }
 

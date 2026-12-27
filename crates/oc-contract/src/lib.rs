@@ -136,6 +136,8 @@ pub enum Action {
     NextHour,
     /// Out of a place one cannot leave: back to the nearest street.
     Unstick,
+    /// Eats or uses something out of the pocket.
+    Eat,
 }
 
 /// A menu requests the next frame's text by setting its owner here. The HUD keeps
@@ -464,6 +466,8 @@ pub struct Menu {
     pub rows: Vec<MenuRow>,
     pub chosen: usize,
     pub note: String,
+    /// At the side of the screen, because something is shown next to it.
+    pub beside: bool,
 }
 impl Menu {
     /// The owner of a menu that cannot be left without choosing.
@@ -575,8 +579,13 @@ pub enum Pastime {
     Umbrella { colour: u8 },
     /// Stands and plays the guitar.
     Guitar,
-    /// Eats and drinks: at a table, whose top is 0.74 m high and begins 0.30 m ahead of the body, or out of the hand.
+    /// Eats and drinks: at a table, whose top is 0.74 m high and begins 0.30 m ahead of the body, or out of the hand. Whoever does it
+    /// while the act is `Move` eats on their feet.
     Meal { table: bool },
+    /// Takes something small from ahead, at the height of the chest, and puts it into a pocket: 0.9 seconds.
+    Take,
+    /// Dresses a wound with both hands.
+    Bandage,
     /// Runs for sport, best at 2.4 to 3.2 m/s, only while the act is `Move`. Whoever has it from the start wears running clothes.
     Jog,
 }
@@ -1032,6 +1041,8 @@ pub enum CrimeKind {
     Robbery,
     Damage,
     Burglary,
+    /// Out of a shop with goods that are not paid for.
+    Shoplifting,
 }
 /// The player was cuffed or died, and comes back at a station or hospital. From the health system.
 #[derive(Message, Clone, Copy, Debug)]

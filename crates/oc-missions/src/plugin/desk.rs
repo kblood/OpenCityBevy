@@ -138,7 +138,7 @@ pub fn close(phone: &mut Phone, st: &mut Stage) {
 fn draw(phone: &mut Phone, facts: &Facts, menu: &mut Menu) {
     let screen = phone.screen(facts);
     let rows = screen.rows.into_iter().map(|(text, right, greyed)| MenuRow { text, right, greyed }).collect();
-    *menu = Menu { owner: PHONE.into(), title: screen.title, rows, chosen: screen.chosen, note: screen.note };
+    *menu = Menu { owner: PHONE.into(), title: screen.title, rows, chosen: screen.chosen, note: screen.note, beside: false };
 }
 
 /// What the pages show. `all` adds what only an open phone needs.

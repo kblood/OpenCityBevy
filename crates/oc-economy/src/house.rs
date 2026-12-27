@@ -16,6 +16,11 @@ pub enum Does {
     Shower,
     Tv,
     Guns,
+    // These need no thing in a house.
+    /// Eats what is in the hand.
+    Eat,
+    /// Takes something off a shelf.
+    Take,
 }
 /// Which way the front of a thing looks, for somebody who has come in at the front door.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -188,7 +193,7 @@ impl House {
             // The sofa stands before it.
             Does::Tv => (t.at + ahead * (WATCH - SEAT), -ahead),
             Does::Coffee | Does::Wardrobe => (t.at + ahead * 1.05, -ahead),
-            Does::Fridge | Does::Guns => (t.at + ahead * 1.15, -ahead),
+            Does::Fridge | Does::Guns | Does::Eat | Does::Take => (t.at + ahead * 1.15, -ahead),
         };
         // Forward is (sin yaw, cos yaw) in the world.
         let to = Vec2::new(look.x, -look.y) * self.out;
@@ -296,7 +301,7 @@ impl House {
     }
 }
 /// Across and in.
-fn ahead(faces: Faces) -> Vec2 {
+pub(crate) fn ahead(faces: Faces) -> Vec2 {
     match faces {
         Faces::Door => Vec2::new(0.0, -1.0),
         Faces::Right => Vec2::new(1.0, 0.0),

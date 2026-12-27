@@ -153,3 +153,16 @@ pub struct Boot {
     pub near: bool,
     pub room: crate::goods::Room,
 }
+
+/// The keeper of a gun shop has put this on the counter to be looked at: the weapon the player chose in the list. **Written here**,
+/// core lays it there.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct Looked(pub Option<OnCounter>);
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OnCounter {
+    pub weapon: &'static str,
+    /// The middle of it, on the top of the counter.
+    pub at: Vec3,
+    /// The way the counter runs.
+    pub yaw: f32,
+}

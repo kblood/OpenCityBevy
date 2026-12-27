@@ -94,6 +94,9 @@ fn doing(act: Act, pastime: Option<Pastime>) -> Doing {
     match (act, pastime) {
         (Act::Sit, Some(Pastime::Meal { table })) => return Doing::Eat { table },
         (Act::Move, Some(Pastime::Jog)) => return Doing::Jog,
+        (Act::Move, Some(Pastime::Meal { .. })) => return Doing::Snack,
+        (Act::Move, Some(Pastime::Take)) => return Doing::Take,
+        (Act::Move, Some(Pastime::Bandage)) => return Doing::Patch,
         (Act::Move | Act::Talk | Act::CallPhone, Some(Pastime::Film { both })) => return Doing::Film { both },
         (Act::Move | Act::Talk | Act::CallPhone, Some(Pastime::Umbrella { colour })) => return Doing::Umbrella(colour),
         (Act::Move | Act::Talk | Act::CallPhone, Some(Pastime::Guitar)) => return Doing::Guitar,

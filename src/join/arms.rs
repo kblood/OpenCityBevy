@@ -33,10 +33,13 @@ const DANGERS: usize = 3;
 pub struct ArmsJoin;
 impl Plugin for ArmsJoin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (blasts, flying, burning, parts, own_cars, boot, cabinet, sold, clothes, room).in_set(Between::Begin))
-            .add_systems(Update, (glass, wheel, breath, gas).in_set(Between::Begin))
-            .add_systems(Update, lamp.in_set(Phase::Show).run_if(resource_exists::<Town>))
-            .add_systems(Update, way.in_set(Phase::Show).run_if(resource_exists::<Stage>.and_then(resource_exists::<Town>)));
+        app.add_systems(
+            Update,
+            (blasts, flying, burning, parts, own_cars, boot, cabinet, sold, clothes, room, looked).in_set(Between::Begin),
+        )
+        .add_systems(Update, (glass, wheel, breath, gas).in_set(Between::Begin))
+        .add_systems(Update, lamp.in_set(Phase::Show).run_if(resource_exists::<Town>))
+        .add_systems(Update, way.in_set(Phase::Show).run_if(resource_exists::<Stage>.and_then(resource_exists::<Town>)));
     }
 }
 
@@ -95,6 +98,25 @@ fn sold(mut sold: MessageReader<economy::Sold>, mut stow: MessageWriter<combat::
         } else if !s.loose {
             bought.write(combat::Bought(s.what.clone()));
         }
+    }
+}
+
+/// What lies on the counter of the gun shop.
+#[derive(Component)]
+struct OnCounter;
+
+/// The weapon the player looks at in the gun shop lies on its side before them, the barrel along the counter.
+fn looked(mut commands: Commands, now: Res<economy::Looked>, there: Query<Entity, With<OnCounter>>) {
+    if !now.is_changed() || now.is_added() {
+        return;
+    }
+    for e in &there {
+        commands.entity(e).despawn();
+    }
+    if let Some(on) = now.0 {
+        let turn = Quat::from_rotation_y(on.yaw) * Quat::from_rotation_z(std::f32::consts::FRAC_PI_2);
+        let lies = Transform::from_translation(on.at).with_rotation(turn);
+        commands.spawn((OnCounter, figures::Loose(on.weapon.into()), figures::Airborne, lies));
     }
 }
 
