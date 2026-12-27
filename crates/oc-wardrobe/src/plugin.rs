@@ -31,7 +31,7 @@ const LOOK: f64 = 0.2;
 pub struct WardrobePlugin;
 impl Plugin for WardrobePlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<Open>();
+        app.add_message::<Open>().add_message::<AskBoot>();
         app.init_resource::<Worn>().init_resource::<Mirror>().init_resource::<Impression>();
         app.init_resource::<Liveries>().init_resource::<Part>().init_resource::<Wardrobe>();
         app.add_systems(Update, (keys, open, boot).chain().in_set(Phase::Think));
@@ -56,7 +56,7 @@ struct Wardrobe {
     /// The group whose clothes were noticed last.
     guise: Option<&'static str>,
     /// Behind a car of the player's.
-    boot: Option<Vec2>,
+    boot: Option<(Vec2, bool)>,
     looked: f64,
     /// The advice about clothes was given.
     advised: bool,
@@ -219,7 +219,8 @@ fn boot(
     (mut menu, mut pressed, mut prompt): (ResMut<Menu>, ResMut<Pressed>, ResMut<Prompt>),
     (clock, wanted, held): (Res<Clock>, Res<Wanted>, Res<Held>),
     player: Query<Hero, With<Player>>,
-    cars: Query<(&Body, &Vehicle), OnRoad>,
+    cars: Query<(&Body, &Vehicle, Has<Together>), OnRoad>,
+    mut ask: MessageWriter<AskBoot>,
 ) {
     let w = wardrobe.bypass_change_detection();
     let Some(me) = at_ease(&player) else { return };
@@ -232,13 +233,25 @@ fn boot(
         w.looked = clock.seconds;
         w.boot = cars
             .iter()
-            .filter(|(b, v)| v.keeper == Keeper::Player && !v.on_fire && b.half.x > 0.6 && (b.at.y - me.y).abs() < 1.5)
-            .filter(|(b, _)| b.velocity.length_squared() < 0.25)
-            .map(|(b, _)| flat(b.at) - Vec2::new(b.yaw.sin(), b.yaw.cos()) * (b.half.z + 0.5))
-            .filter(|p| p.distance(flat(me)) < REACH + 1.0)
-            .min_by(|a, b| a.distance(flat(me)).total_cmp(&b.distance(flat(me))));
+            .filter(|(b, v, _)| v.keeper == Keeper::Player && !v.on_fire && b.half.x > 0.6 && (b.at.y - me.y).abs() < 1.5)
+            .filter(|(b, ..)| b.velocity.length_squared() < 0.25)
+            .map(|(b, _, both)| (flat(b.at) - Vec2::new(b.yaw.sin(), b.yaw.cos()) * (b.half.z + 0.5), both))
+            .filter(|(p, _)| p.distance(flat(me)) < REACH + 1.0)
+            .min_by(|a, b| a.0.distance(flat(me)).total_cmp(&b.0.distance(flat(me))));
     }
-    if !w.boot.is_some_and(|p| p.distance(flat(me)) < REACH) {
+    let Some((_, both)) = w.boot.filter(|(p, _)| p.distance(flat(me)) < REACH) else { return };
+    if both {
+        let lid = prompt.rank == LID && prompt.text.starts_with("E  ");
+        let asked = if lid {
+            prompt.text.push_str(" · {reload}  CLOTHES AND WEAPONS");
+            pressed.takes(Action::Reload, &prompt, &prompt.text)
+        } else {
+            prompt.offer(RANK, "E  CLOTHES AND WEAPONS");
+            pressed.takes(Action::Interact, &prompt, "E  CLOTHES AND WEAPONS")
+        };
+        if asked {
+            ask.write(AskBoot);
+        }
         return;
     }
     let hunted = wanted.stars > 0 && wanted.seen;

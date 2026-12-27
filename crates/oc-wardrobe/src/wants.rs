@@ -57,3 +57,10 @@ pub struct Part {
     pub mission: String,
     pub goal: usize,
 }
+
+/// On the player's own cars: weapons lie in their boot beside the clothes, and one page has both. **Core writes it.**
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct Together;
+/// The player asks for that page. **Combat** answers, by way of core; it sends [`Open::Home`] for the clothes.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct AskBoot;

@@ -174,6 +174,47 @@ pub struct Fits {
     pub room: [Option<(&'static str, u32)>; 24],
 }
 
+/// What the boot of his cars has room for.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Room {
+    pub weapons: usize,
+    pub vests: usize,
+    /// Rounds by weapon, and how many more of what is thrown go to those that lie there.
+    pub rounds: Vec<(&'static str, u32)>,
+    pub thrown: Vec<(&'static str, u32)>,
+}
+impl Room {
+    /// Why this cannot go into the boot.
+    pub fn refusal(&self, gives: Gives) -> Option<&'static str> {
+        let fits = |list: &[(&'static str, u32)], id: &str, n: u32| list.iter().any(|(i, room)| *i == id && *room >= n);
+        let full = Some("The boot is full");
+        match gives {
+            Gives::Weapon(..) if self.weapons == 0 => full,
+            Gives::Thrown(id, n) if self.weapons == 0 && !fits(&self.thrown, id, n) => full,
+            Gives::Rounds(id, n) if !fits(&self.rounds, id, n) => Some("No room for more of these in the boot"),
+            Gives::Vest | Gives::Plates if self.vests == 0 => Some("No room for more vests in the boot"),
+            Gives::Silencer | Gives::Magazine | Gives::Sight | Gives::Lamp => Some("This goes on the gun you carry"),
+            _ => None,
+        }
+    }
+}
+
+/// The row of the gun shop that says where the goods go.
+pub const TO_CAR: &str = "to-car";
+/// The gun shop's list while things go into the boot: all rounds, as no gun need be in the hand for them.
+pub fn rows_to_car(room: &Room, free: bool) -> Vec<Row> {
+    let row = |g: &Goods| Row::new(g.id, g.name, if free { 0 } else { g.price }).note("Goes into the boot").refused(room.refusal(g.gives));
+    std::iter::once(where_to(true)).chain(GUNS.iter().map(row)).collect()
+}
+pub fn where_to(car: bool) -> Row {
+    let (label, note) = if car {
+        ("Goes into: the car", "Your car stands near. Choose this to carry it yourself")
+    } else {
+        ("Goes to: you", "Your car stands near. Choose this to have it put in the boot")
+    };
+    Row::new(TO_CAR, label, 0).note(note).easy()
+}
+
 /// What matters about the customer.
 #[derive(Clone, Debug, Default)]
 pub struct Buyer {

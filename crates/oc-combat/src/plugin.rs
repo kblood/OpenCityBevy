@@ -2,6 +2,7 @@
 
 mod aboard;
 mod blows;
+mod boot;
 mod foes;
 mod hurts;
 mod loot;
@@ -38,6 +39,13 @@ impl Plugin for CombatPlugin {
         app.add_message::<ShotCar>()
             .add_message::<oc_contract::TakeWeapon>()
             .add_message::<Cuffed>()
+            .add_message::<crate::wants::OpenBoot>()
+            .add_message::<crate::wants::ClothesFromBoot>()
+            .add_message::<crate::wants::Stow>()
+            .add_message::<crate::wants::Bought>()
+            .init_resource::<crate::wants::BootRoom>()
+            .init_resource::<boot::Trunk>()
+            .init_resource::<Menu>()
             .add_message::<DivedOut>()
             .add_message::<TurnView>()
             .add_message::<Blast>()
@@ -92,7 +100,7 @@ impl Plugin for CombatPlugin {
         );
         app.add_systems(
             Update,
-            (wheel::turn, throw::grab).chain().after(Phase::Input).before(Phase::Think).run_if(resource_exists::<Town>),
+            (boot::page, wheel::turn, throw::grab).chain().after(Phase::Input).before(Phase::Think).run_if(resource_exists::<Town>),
         );
         app.add_systems(
             Update,
@@ -116,14 +124,14 @@ impl Plugin for CombatPlugin {
         app.add_systems(
             Update,
             (
-                (loot::give, loot::take).chain(),
+                (loot::give, loot::paid, loot::take, boot::stow).chain(),
                 hurts::accidents,
                 hurts::suffer,
                 trip::travel,
                 loot::lay_out,
                 loot::pick_up,
                 hurts::mend,
-                loot::save,
+                (loot::save, boot::save).chain(),
                 loot::show_hands,
             )
                 .chain()

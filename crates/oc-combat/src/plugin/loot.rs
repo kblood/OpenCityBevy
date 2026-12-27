@@ -81,6 +81,15 @@ pub fn give(clock: Res<Clock>, mut gifts: MessageReader<GiveWeapon>, mut folk: F
     }
 }
 
+/// What was given over a counter is the player's by right.
+pub fn paid(mut asked: MessageReader<crate::wants::Bought>, mut folk: Folk) {
+    for b in asked.read() {
+        if let Some(mut p) = folk.iter_mut().find(|p| p.player) {
+            p.fight.arms.buy(&b.0);
+        }
+    }
+}
+
 /// Answers [`TakeWeapon`]: a loan goes back.
 pub fn take(mut back: MessageReader<TakeWeapon>, mut folk: Folk) {
     for b in back.read() {
@@ -199,6 +208,9 @@ struct Saved {
     /// The guns with something screwed on.
     #[serde(default)]
     parts: Vec<(String, Parts)>,
+    /// Those that were paid for. A save from before that was asked has none of this, and then all were.
+    #[serde(default)]
+    bought: Option<Vec<String>>,
 }
 
 /// The player's health and weapons in the save.
@@ -218,9 +230,10 @@ pub fn save(
         let weapons = p.fight.arms.all().iter().map(|c| (c.weapon.id.to_string(), c.rounds.loaded + c.rounds.spare)).collect();
         let held = p.fight.arms.held().map(|c| c.weapon.id).or(p.fight.stowed).map(String::from);
         let fitted = p.fight.arms.all().iter().filter(|c| !c.parts.is_none()).map(|c| (c.weapon.id.to_string(), c.parts)).collect();
+        let bought = Some(p.fight.arms.all().iter().filter(|c| c.bought).map(|c| c.weapon.id.to_string()).collect());
         // Nobody is saved dead.
         let health = if p.dead.is_some() { p.health.full } else { p.health.now };
-        if let Ok(part) = serde_json::to_value(Saved { health, armour: p.health.armour, weapons, held, parts: fitted }) {
+        if let Ok(part) = serde_json::to_value(Saved { health, armour: p.health.armour, weapons, held, parts: fitted, bought }) {
             parts.0.insert(NAME.into(), part);
         }
     }
@@ -237,6 +250,9 @@ pub fn save(
         // After the parts: a larger magazine has room for more. And an empty gun stays empty, where a new one would be full.
         for (id, rounds) in &s.weapons {
             arms.load(id, *rounds);
+        }
+        for (id, _) in s.weapons.iter().filter(|(id, _)| s.bought.as_ref().is_none_or(|b| b.contains(id))) {
+            arms.buy(id);
         }
         arms.draw(s.held.as_deref(), clock.seconds - 5.0);
         p.fight.arms = arms;

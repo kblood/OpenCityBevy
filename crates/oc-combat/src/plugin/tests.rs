@@ -442,6 +442,56 @@ fn death_costs_a_little_and_arrest_costs_the_weapons() {
 }
 
 #[test]
+fn what_was_paid_for_comes_back_from_the_station() {
+    let mut s = Street::new(vec![]);
+    s.send(GiveWeapon { who: s.player, weapon: "rifle".into(), rounds: 40 });
+    s.send(GiveWeapon { who: s.player, weapon: "shotgun".into(), rounds: 8 });
+    s.send(wants::Bought("rifle".into()));
+    s.run(0.1);
+    s.send(Cuffed { who: s.player });
+    s.run(4.2);
+    let ids = |s: &Street| s.app.world().get::<Combatant>(s.player).unwrap().arms.all().iter().map(|c| c.weapon.id).collect::<Vec<_>>();
+    assert_eq!(ids(&s), ["rifle"]);
+    // It is still paid for after a game was saved and loaded.
+    s.send(Saving);
+    s.run(0.1);
+    s.send(Restored);
+    s.run(0.1);
+    s.send(Cuffed { who: s.player });
+    s.run(4.2);
+    assert_eq!(ids(&s), ["rifle"]);
+}
+
+#[test]
+fn the_boot_takes_a_weapon_and_keeps_it_through_an_arrest_and_a_save() {
+    let mut s = Street::new(vec![]);
+    s.send(GiveWeapon { who: s.player, weapon: "shotgun".into(), rounds: 8 });
+    s.run(0.1);
+    s.send(wants::OpenBoot);
+    s.run(0.04);
+    let row = |s: &Street, text: &str| s.app.world().resource::<Menu>().rows.iter().position(|r| r.text.starts_with(text));
+    let name = crate::weapons::find("shotgun").unwrap().name;
+    let put = row(&s, &format!("Put in {name}")).expect("the page is open");
+    s.app.world_mut().resource_mut::<Menu>().chosen = put;
+    s.app.world_mut().resource_mut::<Pressed>().just = vec![Action::Accept];
+    s.run(0.02);
+    let has = |s: &Street| s.app.world().get::<Combatant>(s.player).unwrap().arms.all().iter().any(|c| c.weapon.id == "shotgun");
+    assert!(!has(&s) && row(&s, &format!("Take {name}")).is_some());
+    s.app.world_mut().resource_mut::<Pressed>().just = vec![Action::Back];
+    s.run(0.04);
+    assert!(s.app.world().resource::<Menu>().owner.is_empty() && s.app.world().resource::<Pressed>().focus == Focus::Game);
+    s.send(Cuffed { who: s.player });
+    s.run(4.2);
+    s.send(Saving);
+    s.run(0.1);
+    s.send(Restored);
+    s.run(0.1);
+    s.send(wants::OpenBoot);
+    s.run(0.04);
+    assert!(row(&s, &format!("Take {name}")).is_some());
+}
+
+#[test]
 fn an_arrest_does_not_follow_the_player_into_another_game() {
     let mut s = Street::new(vec![]);
     s.send(Cuffed { who: s.player });

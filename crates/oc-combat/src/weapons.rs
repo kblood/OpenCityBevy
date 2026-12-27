@@ -381,6 +381,8 @@ pub struct Carried {
     /// Of a thrown weapon `loaded` is how many there are.
     pub rounds: Rounds,
     pub parts: Parts,
+    /// Paid for in a shop: an arrest does not cost it.
+    pub bought: bool,
 }
 impl Carried {
     /// The gun with its parts on.
@@ -443,7 +445,7 @@ impl Arms {
             Kind::Thrown(t) => Rounds { loaded: rounds.clamp(1, t.most), ..Rounds::default() },
             Kind::Club(_) => Rounds::default(),
         };
-        self.carried.push(Carried { weapon, rounds, parts: Parts::default() });
+        self.carried.push(Carried { weapon, rounds, parts: Parts::default(), bought: false });
         self.carried.sort_by_key(|c| place(c.weapon.id));
         true
     }
@@ -548,6 +550,24 @@ impl Arms {
 
     pub fn clear(&mut self) {
         *self = Arms::default();
+    }
+
+    /// This one was paid for.
+    pub fn buy(&mut self, id: &str) {
+        self.carried.iter_mut().filter(|c| c.weapon.id == id).for_each(|c| c.bought = true);
+    }
+    /// The police keep what was found or taken. Returns how many weapons that were.
+    pub fn seize(&mut self) -> usize {
+        let before = self.carried.len();
+        self.carried.retain(|c| c.bought);
+        (self.held, self.last) = (None, None);
+        before - self.carried.len()
+    }
+    /// These rounds in the gun, and those in the pocket.
+    pub fn set_rounds(&mut self, id: &str, loaded: u32, spare: u32) {
+        if let Some(c) = self.carried.iter_mut().find(|c| c.weapon.id == id) {
+            c.rounds = Rounds { loaded, spare, ..Rounds::default() };
+        }
     }
 }
 

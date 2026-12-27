@@ -233,3 +233,30 @@ pub struct GasOut(pub bool);
 /// The player gave themselves up: they keep their weapons and pay half the bail. **Core** copies it from the police.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Lenient(pub bool);
+
+/// Opens the page of the boot of an own car. **Core sends it** when the player asks at the open boot; answered here.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct OpenBoot;
+/// They want to change clothes there instead. **The wardrobe** answers, by way of core.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct ClothesFromBoot;
+/// A shop puts this into the boot: a weapon, "vest" or "plates", or with `loose` rounds for that weapon. Answered here.
+#[derive(Message, Clone, Debug)]
+pub struct Stow {
+    pub what: String,
+    pub rounds: u32,
+    pub loose: bool,
+}
+/// The player has paid for this weapon, which they were given just now: an arrest does not cost it. Answered here.
+#[derive(Message, Clone, Debug)]
+pub struct Bought(pub String);
+/// What the boot has room for. Written here; **the shops** read it, by way of core.
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+pub struct BootRoom {
+    pub weapons: usize,
+    pub vests: usize,
+    /// Loose rounds, by weapon.
+    pub rounds: Vec<(&'static str, u32)>,
+    /// How many more of what is thrown go to those that lie there.
+    pub thrown: Vec<(&'static str, u32)>,
+}

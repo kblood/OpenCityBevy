@@ -123,3 +123,21 @@ pub struct CarFetched {
     pub id: u32,
     pub body: Option<Entity>,
 }
+
+/// Something for a fight went over the counter. **Combat** answers, by way of core: with `to_car` it lies in the boot from now on, else
+/// it was given to the player already, and only counts as paid for.
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct Sold {
+    pub what: String,
+    pub rounds: u32,
+    /// Rounds alone, for that weapon.
+    pub loose: bool,
+    pub to_car: bool,
+}
+/// The boot of the player's cars, for the gun shop. **Core copies it** from combat.
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+pub struct Boot {
+    /// One of the cars stands near enough to carry things out to it.
+    pub near: bool,
+    pub room: crate::goods::Room,
+}

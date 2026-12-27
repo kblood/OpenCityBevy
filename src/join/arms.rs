@@ -14,12 +14,13 @@ use oc_combat::{
     wheel::NAMES,
 };
 use oc_contract::{Body, Clock, Held, Phase, Player, Shines, Town, View};
-use oc_economy::{goods, wants as economy};
+use oc_economy::{goods, plugin::Mine, wants as economy};
 use oc_figures::wants as figures;
 use oc_hideouts::wants as hideouts;
 use oc_hud::{view::WheelShown, wants as hud};
 use oc_sound::wants::Hum;
 use oc_vehicles::wants as vehicles;
+use oc_wardrobe::wants::{AskBoot, Together};
 
 /// The dots on the way of a throw, and the ring where it comes down.
 const WAY: u32 = 0xff_f0b8;
@@ -32,7 +33,7 @@ const DANGERS: usize = 3;
 pub struct ArmsJoin;
 impl Plugin for ArmsJoin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (blasts, flying, burning, parts).in_set(Between::Begin))
+        app.add_systems(Update, (blasts, flying, burning, parts, own_cars, boot, sold, clothes, room).in_set(Between::Begin))
             .add_systems(Update, (glass, wheel, breath, gas).in_set(Between::Begin))
             .add_systems(Update, lamp.in_set(Phase::Show).run_if(resource_exists::<Town>))
             .add_systems(Update, way.in_set(Phase::Show).run_if(resource_exists::<Stage>.and_then(resource_exists::<Town>)));
@@ -64,6 +65,54 @@ fn parts(fits: Res<combat::Fits>, mut shop: ResMut<economy::GunParts>) {
     if fits.is_changed() {
         let combat::Fits { silencer, magazine, sight, lamp, room } = *fits;
         shop.0 = goods::Fits { silencer, magazine, sight, lamp, room };
+    }
+}
+
+/// In the boots of the player's own cars weapons lie beside the clothes.
+fn own_cars(mut commands: Commands, bought: Query<Entity, Added<Mine>>, mut sold: RemovedComponents<Mine>) {
+    for car in &bought {
+        commands.entity(car).try_insert(Together);
+    }
+    for car in sold.read() {
+        if let Ok(mut car) = commands.get_entity(car) {
+            car.try_remove::<Together>();
+        }
+    }
+}
+fn boot(mut asked: MessageReader<AskBoot>, mut open: MessageWriter<combat::OpenBoot>) {
+    open.write_batch(asked.read().map(|_| combat::OpenBoot));
+}
+fn clothes(mut asked: MessageReader<combat::ClothesFromBoot>, mut open: MessageWriter<oc_wardrobe::wants::Open>) {
+    open.write_batch(asked.read().map(|_| oc_wardrobe::wants::Open::Home));
+}
+fn sold(mut sold: MessageReader<economy::Sold>, mut stow: MessageWriter<combat::Stow>, mut bought: MessageWriter<combat::Bought>) {
+    for s in sold.read() {
+        if s.to_car {
+            stow.write(combat::Stow { what: s.what.clone(), rounds: s.rounds, loose: s.loose });
+        } else if !s.loose {
+            bought.write(combat::Bought(s.what.clone()));
+        }
+    }
+}
+
+/// From the counter of the gun shop one carries things this far out to the car, metres.
+const CARRY: f32 = 45.0;
+
+/// The gun shop hears whether an own car stands near, and what goes into its boot.
+fn room(
+    has: Res<combat::BootRoom>,
+    me: Query<&Body, With<Player>>,
+    cars: Query<&Body, (With<Together>, Without<Player>)>,
+    mut shop: ResMut<economy::Boot>,
+) {
+    // Bicycles and motorcycles have none.
+    let near = me.iter().any(|m| cars.iter().any(|c| c.half.x > 0.6 && c.at.distance(m.at) < CARRY));
+    if shop.near != near {
+        shop.near = near;
+    }
+    if has.is_changed() {
+        let combat::BootRoom { weapons, vests, rounds, thrown } = has.clone();
+        shop.room = goods::Room { weapons, vests, rounds, thrown };
     }
 }
 

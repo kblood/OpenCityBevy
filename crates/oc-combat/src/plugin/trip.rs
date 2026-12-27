@@ -25,7 +25,7 @@ pub fn travel(
     mut get_out: MessageWriter<GetOut>,
     mut teleport: MessageWriter<Teleport>,
     mut pay: MessageWriter<Pay>,
-    mut setback: MessageWriter<Setback>,
+    (mut setback, mut notice): (MessageWriter<Setback>, MessageWriter<Notice>),
 ) {
     let now = clock.seconds;
     let Some(mut p) = folk.iter_mut().find(|p| p.player) else { return };
@@ -57,7 +57,11 @@ pub fn travel(
         teleport.write(Teleport { who: p.id, at, yaw });
         if trip.arrested {
             if !lenient.0 {
-                p.fight.arms.clear();
+                let kept = p.fight.arms.all().iter().filter(|c| c.bought).count();
+                let gone = p.fight.arms.seize();
+                if gone > 0 && kept > 0 {
+                    notice.write(Notice { text: "The police kept what you had not paid for".into(), big: false, answer: false });
+                }
             }
         } else {
             commands.entity(p.id).remove::<Dead>();

@@ -66,6 +66,8 @@ impl Plugin for EconomyPlugin {
             .init_resource::<wants::StoryEnd>()
             .init_resource::<wants::Stalls>()
             .init_resource::<wants::GunParts>()
+            .init_resource::<wants::Boot>()
+            .add_message::<wants::Sold>()
             .init_resource::<wants::Rebate>()
             .init_resource::<Desk>()
             .init_resource::<Ferry>()
@@ -188,6 +190,8 @@ struct Desk {
     open: Option<(Counter, Dialog)>,
     /// A row bought this frame, for the system that deals with it.
     bought: Option<(Counter, String)>,
+    /// What is bought in the gun shop goes into the boot.
+    to_car: bool,
     /// Closed this frame: the same key press must not open it again.
     just_shut: bool,
 }

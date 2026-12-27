@@ -2,6 +2,7 @@
 
 pub mod aim;
 pub mod arsenal;
+pub mod boot;
 pub mod cover;
 pub mod downed;
 pub mod driveby;
