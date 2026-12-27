@@ -32,7 +32,7 @@ pub struct WardrobePlugin;
 impl Plugin for WardrobePlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<Open>().add_message::<AskBoot>();
-        app.init_resource::<Worn>().init_resource::<Mirror>().init_resource::<Impression>();
+        app.init_resource::<CarOnly>().init_resource::<Worn>().init_resource::<Mirror>().init_resource::<Impression>();
         app.init_resource::<Liveries>().init_resource::<Part>().init_resource::<Wardrobe>();
         app.add_systems(Update, (keys, open, boot).chain().in_set(Phase::Think));
         app.add_systems(Update, (saves, missions, advice).chain().in_set(Phase::React));
@@ -349,8 +349,8 @@ fn missions(
 }
 
 /// Once: what helps against a description.
-fn advice(mut wardrobe: ResMut<Wardrobe>, wanted: Res<Wanted>, mut notice: MessageWriter<Notice>) {
-    if wanted.stars > 0 && !wanted.seen && !wardrobe.advised && wanted.last_known.is_some() {
+fn advice(mut wardrobe: ResMut<Wardrobe>, wanted: Res<Wanted>, car: Res<CarOnly>, mut notice: MessageWriter<Notice>) {
+    if wanted.stars > 0 && !wanted.seen && !car.0 && !wardrobe.advised && wanted.last_known.is_some() {
         wardrobe.advised = true;
         notice.write(note("They look for your clothes. Change at home or behind your own car, unseen"));
     }

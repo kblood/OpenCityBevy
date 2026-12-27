@@ -70,6 +70,7 @@ impl Plugin for PolicePlugin {
         );
         app.init_resource::<Wanted>()
             .init_resource::<PlayerHeld>()
+            .init_resource::<wants::CarOnly>()
             .init_resource::<RedLanes>()
             .init_resource::<wants::Concealed>()
             .init_resource::<wants::Appearance>()

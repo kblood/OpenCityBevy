@@ -22,6 +22,10 @@ const LEAVE: &str = "{interact}: leave it";
 /// Seconds a pull at the tracker's wires takes.
 const COUGH: f32 = 1.6;
 
+/// The work at a car's lock. Whoever else fills [`Working`] does it after this.
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct LockWork;
+
 pub struct TheftPlugin;
 impl Plugin for TheftPlugin {
     fn build(&self, app: &mut App) {
@@ -35,7 +39,7 @@ impl Plugin for TheftPlugin {
             .add_message::<Bought>()
             .init_resource::<Theft>()
             .add_systems(Update, hold.after(Phase::Input).before(Phase::Think))
-            .add_systems(Update, (load, bought, work, trackers).chain().in_set(Phase::Think))
+            .add_systems(Update, (load, bought, work.in_set(LockWork), trackers).chain().in_set(Phase::Think))
             .add_systems(Update, save.in_set(Phase::Show));
     }
 }
@@ -121,7 +125,7 @@ fn rows(kit: &Kit, grade: u8) -> Vec<(Tool, MenuRow)> {
     Tool::ALL.into_iter().filter(|t| t.fits(grade)).map(row).collect()
 }
 
-pub fn work(
+fn work(
     mut commands: Commands,
     mut theft: ResMut<Theft>,
     (hands, clock, easier, script): (Res<AtLock>, Res<Clock>, Res<Easier>, Res<Rehearsal>),

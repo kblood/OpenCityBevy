@@ -291,7 +291,7 @@ pub fn tell(
 }
 
 /// Calls land, stars rise, the search goes on or ends.
-pub fn tick(clock: Res<Clock>, mut police: ResMut<Police>, mut wanted: ResMut<Wanted>, mut out: Out) {
+pub fn tick(clock: Res<Clock>, mut police: ResMut<Police>, mut wanted: ResMut<Wanted>, mut car_only: ResMut<wants::CarOnly>, mut out: Out) {
     let p = &mut *police;
     let now = clock.seconds;
     let suspect = p.mark.as_ref().map(Mark::suspect).unwrap_or_default();
@@ -335,6 +335,7 @@ pub fn tick(clock: Res<Clock>, mut police: ResMut<Police>, mut wanted: ResMut<Wa
     closed.retain(|c| folk.iter().any(|f| f.who == c.0));
     let next = Wanted { stars: p.level.stars(), seen: wanted.seen, last_known: p.level.last_known(), cooling: p.level.cooling() };
     wanted.set_if_neq(next);
+    car_only.set_if_neq(wants::CarOnly(p.level.only_car()));
 }
 
 /// A crime that the police learn of now and that was `done` then. Two people call about each, one later than the other: the second call

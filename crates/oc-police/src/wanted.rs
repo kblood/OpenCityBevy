@@ -117,6 +117,10 @@ impl Level {
     pub fn state(&self) -> State {
         self.state
     }
+    /// They look for the car alone: a tracker told of it, and nobody has seen who drives.
+    pub fn only_car(&self) -> bool {
+        self.only_car
+    }
     /// The car and the clothes the police go by.
     pub fn goes_by(&self) -> (Option<&CarLook>, Option<&Clothes>) {
         (self.car.as_ref(), self.wears.as_ref())

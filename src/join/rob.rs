@@ -43,8 +43,6 @@ const WIPES: f32 = 4.0;
 const FUSE: f32 = 5.0;
 const BURNT: f32 = 0.25;
 const BLAST: f32 = 4.5;
-/// How far a drill is heard.
-const HEARD: f32 = 30.0;
 /// So long after the player has gone the shop is put in order: the safe shut, the recorder and the alarm on.
 const TIDIED: f32 = 65.0;
 
@@ -55,7 +53,7 @@ impl Plugin for RobJoin {
             .add_systems(Update, hold.after(Phase::Input).before(Phase::Think))
             .add_systems(
                 Update,
-                (load, doors, work, fuses).chain().in_set(Phase::Think).after(oc_theft::plugin::work).run_if(resource_exists::<Town>),
+                (load, doors, work, fuses).chain().in_set(Phase::Think).after(oc_theft::plugin::LockWork).run_if(resource_exists::<Town>),
             )
             .add_systems(Update, (camera, told).chain().in_set(Phase::React).run_if(resource_exists::<Town>))
             .add_systems(Update, (draw.run_if(resource_exists::<Town>), save).in_set(Phase::Show).after(theft::board));
