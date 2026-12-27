@@ -161,6 +161,7 @@ mod blocks;
 mod card;
 mod clock;
 mod custody;
+mod hops;
 mod keys;
 mod lean;
 mod pad;
@@ -3493,7 +3494,7 @@ impl Plugin for PlayPlugin {
                     lap("show").after(Phase::Show),
                 ),
             )
-            .add_systems(Last, (lap("rest"), listen).chain());
+            .add_systems(Last, (lap("rest"), listen, hops::watch).chain());
         if script.lines().any(|l| l.trim() == "card") {
             card::add(app);
         }

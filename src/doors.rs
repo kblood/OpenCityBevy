@@ -38,6 +38,14 @@ const NOTICE: f32 = 4.5;
 const RESIST_SECONDS: f32 = 1.6;
 const PULL_SECONDS: f32 = 0.4;
 const CLIMB_SECONDS: f32 = 0.5;
+/// Others take their time over it, and are seen to: the way in from the door, and the way out from the seat.
+const SEEN_CLIMB: f32 = 0.8;
+const OUT_SECONDS: f32 = 0.55;
+const SEEN_OUT: f32 = 0.9;
+/// So much of that the door takes to open before anybody moves.
+const DOOR_FIRST: f32 = 0.25;
+/// How high the hips are over the feet of somebody bent over in a car door, as the poses "get-in" and "get-out" have them.
+const BENT: f32 = 0.64;
 /// Nobody passes between two cars, or a car and a wall, closer to the metal than this; a little less than a person's half width.
 const SHY: f32 = 0.27;
 /// The farthest walk round the cars to a door that is free: from the tail of a truck round its other end.
@@ -340,6 +348,8 @@ pub struct Entering {
     left: f32,
     look: f32,
     lost: u8,
+    /// Where they stood when they began to climb in.
+    from: Option<Vec3>,
 }
 impl Entering {
     fn take(&mut self, way: WayIn) {
@@ -355,6 +365,69 @@ impl Entering {
     /// The seat, and the side (1 is left) whose door is held open by now.
     pub fn door(&self) -> Option<(u8, f32)> {
         (!self.walks()).then_some((self.seat, self.side))
+    }
+}
+
+/// Somebody on the way out of a car: no longer in the seat, and not yet on their feet beside it.
+#[derive(Component, Clone, Copy, Debug)]
+pub struct Leaving {
+    car: Entity,
+    from: Vec3,
+    to: Vec3,
+    /// Which way they look in the seat and when they are out.
+    turn: (f32, f32),
+    t: f32,
+    seconds: f32,
+}
+impl Leaving {
+    /// Where their feet will be.
+    pub fn feet(&self) -> Vec3 {
+        self.to
+    }
+}
+
+/// Where the feet of the figure are whose hips are in this seat, never under the ground at `feet`.
+fn in_seat(car: &Car, model: &Model, seat: u8, feet: Vec3) -> Vec3 {
+    let at = car.middle(model) + Quat::from_rotation_y(car.yaw) * seat_place(model, seat);
+    at.with_y((at.y - BENT).max(feet.y))
+}
+
+/// How much of the way between seat and door is done: first the door, then the person.
+fn passage(t: f32, seconds: f32) -> f32 {
+    let k = ((t / seconds - DOOR_FIRST) / (1.0 - DOOR_FIRST)).clamp(0.0, 1.0);
+    k * k * (3.0 - 2.0 * k)
+}
+
+/// Out of the car and onto their feet, step by step.
+pub(crate) fn step_leaving(
+    mut commands: Commands,
+    clock: Res<Clock>,
+    mut leaving: Query<(Entity, &mut Leaving, Has<Dead>)>,
+    mut people: Query<Doorway>,
+    cars: Cars,
+) {
+    for (who, mut l, dead) in &mut leaving {
+        let Ok((mut body, _, act, mut walker, mut knocked, _)) = people.get_mut(who) else { continue };
+        if dead || knocked.limp || *act == Act::Limp {
+            commands.entity(who).try_remove::<Leaving>();
+            continue;
+        }
+        l.t += clock.dt;
+        if let Ok(c) = cars.get(l.car) {
+            // It may still roll its last metre.
+            l.from += Vec3::new(c.1.velocity.x, 0.0, c.1.velocity.y) * clock.dt;
+        }
+        let k = passage(l.t, l.seconds);
+        let turn = (l.turn.1 - l.turn.0 + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+        body.at = l.from.lerp(l.to, k);
+        body.yaw = l.turn.0 + turn * k;
+        body.velocity = Vec3::ZERO;
+        (walker.position, walker.yaw, walker.velocity) = (body.at, body.yaw, Vec2::ZERO);
+        // Neither the car they leave nor their own legs move them meanwhile.
+        (knocked.down, knocked.leaving) = (knocked.down.max(0.05), Some(l.car));
+        if l.t >= l.seconds {
+            commands.entity(who).try_remove::<Leaving>();
+        }
     }
 }
 
@@ -394,7 +467,7 @@ pub(crate) fn answer_get_in(
     (town, footing): (Res<Town>, Option<Res<Footing>>),
     fleet: Res<Fleet>,
     centre: Res<Centre>,
-    people: Query<(&Body, &Knocked, &Owner, Has<Player>), (With<Person>, Without<Dead>, Without<Seated>, Without<Entering>)>,
+    people: Query<(&Body, &Knocked, &Owner, Has<Player>), (With<Person>, Without<Dead>, Without<Seated>, Without<Entering>, Without<Leaving>)>,
     dead: Query<(), With<Dead>>,
     seeds: Query<&Person>,
     mut cars: Cars,
@@ -479,6 +552,7 @@ pub(crate) fn answer_get_in(
             left: way.length,
             look: 0.3,
             lost: 0,
+            from: None,
         });
     }
 }
@@ -507,9 +581,12 @@ pub(crate) fn step_entering(
         if thrown.contains(&who) {
             continue;
         }
+        let stood = e.from;
         let stop = |commands: &mut Commands, people: &mut Query<Doorway>| {
             commands.entity(who).try_remove::<Entering>();
-            if let Ok((_, mut walk, mut act, ..)) = people.get_mut(who) {
+            if let Ok((mut body, mut walk, mut act, ..)) = people.get_mut(who) {
+                // Not left standing in the seat.
+                body.at = stood.unwrap_or(body.at);
                 *walk = Walk::default();
                 if *act == Act::GetIn {
                     *act = Act::Move;
@@ -546,7 +623,11 @@ pub(crate) fn step_entering(
         *walk = Walk { way: Vec2::ZERO, speed: 0.0, face: Some(inwards.x.atan2(inwards.y)), jump: false };
         if e.stage != Stage::Walk {
             // The car may still roll its last metre; whoever holds the door goes with it.
-            body.at += Vec3::new(car.velocity.x, 0.0, car.velocity.y) * clock.dt;
+            let rolls = Vec3::new(car.velocity.x, 0.0, car.velocity.y) * clock.dt;
+            body.at += rolls;
+            if let Some(from) = &mut e.from {
+                *from += rolls;
+            }
         }
         match e.stage {
             Stage::Walk => {
@@ -611,6 +692,13 @@ pub(crate) fn step_entering(
                         *walk = Walk::default();
                         *act = if limp { Act::Limp } else { Act::GetOut };
                         *knocked = Knocked { down: 0.7, limp, leaving: Some(e.car), safe: 1.0, ..default() };
+                        if !limp {
+                            let from = in_seat(car, model, e.seat, feet);
+                            (body.at, walker.position) = (from, from);
+                            // Torn out: the door is open already.
+                            let (turn, seconds) = ((car.yaw, yaw), OUT_SECONDS);
+                            commands.entity(out).try_insert(Leaving { car: e.car, from, to: feet, turn, t: DOOR_FIRST * seconds, seconds });
+                        }
                     }
                     got_out.write(GotOut { who: out, car: e.car });
                     e.pulled = Some(out);
@@ -632,7 +720,10 @@ pub(crate) fn step_entering(
                 }
                 vehicle.seats[seat] = Some(who);
                 // Across the other seat it takes a little longer.
-                if e.t < CLIMB_SECONDS * if e.side == side_of(e.seat) { 1.0 } else { 1.7 } {
+                let seconds = if player { CLIMB_SECONDS } else { SEEN_CLIMB } * if e.side == side_of(e.seat) { 1.0 } else { 1.7 };
+                let from = *e.from.get_or_insert(body.at);
+                body.at = from.lerp(in_seat(car, model, e.seat, from), passage(e.t, seconds));
+                if e.t < seconds {
                     continue;
                 }
                 *act = Act::Sit;
@@ -710,7 +801,7 @@ pub(crate) fn answer_get_out(
     mut waiting: Local<Vec<(GetOut, f32)>>,
     mut commands: Commands,
     (town, footing): (Res<Town>, Option<Res<Footing>>),
-    fleet: Res<Fleet>,
+    (fleet, centre): (Res<Fleet>, Res<Centre>),
     clock: Res<Clock>,
     seated: Query<(&Seated, Has<Player>, Has<Dead>)>,
     mut people: Query<Doorway>,
@@ -765,6 +856,8 @@ pub(crate) fn answer_get_out(
         }
         commands.entity(g.who).try_remove::<Seated>();
         told.write(GotOut { who: g.who, car: sits.car });
+        let from = in_seat(car, model, sits.seat, feet);
+        let seen = player || feet.distance(centre.0) < 70.0;
         let Ok((mut body, mut walk, mut act, mut walker, mut knocked, _)) = people.get_mut(g.who) else { return false };
         *walk = Walk::default();
         *walker = Walker::new(feet, car.yaw);
@@ -777,6 +870,10 @@ pub(crate) fn answer_get_out(
             *knocked = Knocked { down: dive_lie(speed), limp: true, shown: true, leaving: Some(sits.car), safe: 1.5, ..default() };
             *act = Act::Limp;
             dived.write(DivedOut { who: g.who, speed, bike: model.bike.is_some() });
+        } else if !dead && seen {
+            let seconds = if player { OUT_SECONDS } else { SEEN_OUT };
+            (walker.position, knocked.down) = (from, seconds);
+            commands.entity(g.who).try_insert(Leaving { car: sits.car, from, to: feet, turn: (car.yaw, car.yaw), t: 0.0, seconds });
         }
         (body.at, body.yaw) = (walker.position, walker.yaw);
         body.velocity = Vec3::new(walker.velocity.x, if dive { 1.1 } else { 0.0 }, walker.velocity.y);

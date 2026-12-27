@@ -10,7 +10,7 @@ use crate::{
     car::{Car, Model},
     collide::{Kind, Obb},
     core::{self, Between, Built, Fleet},
-    doors::Entering,
+    doors::{Entering, Leaving},
     game::Game,
     look::*,
     sim::Knocked,
@@ -39,7 +39,7 @@ mod underside;
 /// Wear of a side from which this may matter to a door.
 const WORN: f32 = 0.4;
 /// A door stands open so long after somebody got out.
-const AJAR: f32 = 0.7;
+const AJAR: f32 = 0.9;
 /// Open cars are drawn as such up to here.
 const NEAR: f32 = 70.0;
 /// Torn off parts: how many lie about, for how long, and up to where.
@@ -167,7 +167,7 @@ fn doors(
     shapes: Res<Shapes>,
     entering: Query<&Entering>,
     mut out: MessageReader<GotOut>,
-    bodies: Query<&Body>,
+    bodies: Query<(&Body, Option<&Leaving>)>,
     vehicles: Query<&Vehicle>,
     mut open: MessageWriter<OpenPanel>,
 ) {
@@ -180,8 +180,8 @@ fn doors(
         }
     }
     for g in out.read() {
-        let (Ok(who), Ok(car), Some(shape)) = (bodies.get(g.who), bodies.get(g.car), plan(g.car)) else { continue };
-        let at = Quat::from_rotation_y(-car.yaw) * (who.at - car.at) + Vec3::Z * shape.middle;
+        let (Ok((who, leaving)), Ok((car, _)), Some(shape)) = (bodies.get(g.who), bodies.get(g.car), plan(g.car)) else { continue };
+        let at = Quat::from_rotation_y(-car.yaw) * (leaving.map_or(who.at, Leaving::feet) - car.at) + Vec3::Z * shape.middle;
         let near = |(slot, p): (usize, &Option<Panel>)| {
             let far = (p.as_ref()?.middle.z - at.z).abs();
             (slot < 4 && (slot % 2 == 0) == (at.x > 0.0) && far < 1.5).then_some((far, slot))

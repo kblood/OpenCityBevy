@@ -5,7 +5,7 @@ use crate::{
     blinkers, cab,
     car::{self, Car, Model, Worn, forward, left},
     collide::{World as Solids, rects},
-    doors::{self, Entering},
+    doors::{self, Entering, Leaving},
     game::{Game, Head, OWN_IN_CAR, SeatEye},
     join::{tuned, water::Land},
     passenger,
@@ -262,7 +262,7 @@ fn answer_teleport(
             if let Some(seated) = seated {
                 told.write(GotOut { who: t.who, car: seated.car });
             }
-            commands.entity(t.who).try_remove::<(Seated, Entering)>();
+            commands.entity(t.who).try_remove::<(Seated, Entering, Leaving)>();
             let at = stand_at(land, t.at);
             *walker = Walker::new(at, t.yaw);
             *knocked = Knocked::default();
@@ -615,6 +615,7 @@ type PersonRow = (
     Has<Player>,
     Has<Dead>,
     Option<&'static Entering>,
+    Has<Leaving>,
 );
 
 /// Everybody moves. What other systems wrote into [`Body`] since the last frame counts.
@@ -704,8 +705,8 @@ pub(crate) fn move_all(
             moved: false,
         });
     }
-    for (entity, mut body, motion, walk, act, mut walker, knocked, player, dead, entering) in &mut people {
-        let frozen = entering.is_some_and(|e| !e.walks());
+    for (entity, mut body, motion, walk, act, mut walker, knocked, player, dead, entering, leaving) in &mut people {
+        let frozen = leaving || entering.is_some_and(|e| !e.walks());
         if frozen && body.velocity != Vec3::ZERO {
             body.velocity = Vec3::ZERO;
         }
@@ -765,7 +766,7 @@ pub(crate) fn move_all(
         }
     }
     for f in &sim.feet {
-        let Ok((_, mut body, mut motion, _, mut act, mut walker, mut knocked, _, dead, entering)) = people.get_mut(f.entity) else {
+        let Ok((_, mut body, mut motion, _, mut act, mut walker, mut knocked, _, dead, entering, leaving)) = people.get_mut(f.entity) else {
             continue;
         };
         if f.moved {
@@ -774,7 +775,7 @@ pub(crate) fn move_all(
             body.velocity = Vec3::new(v.x, f.walker.fall, v.y);
             *walker = f.walker.clone();
         }
-        if entering.is_none_or(Entering::walks) {
+        if !leaving && entering.is_none_or(Entering::walks) {
             motion.set_if_neq(f.motion);
         }
         *knocked = f.knocked;
@@ -1081,6 +1082,7 @@ impl Plugin for CorePlugin {
                     doors::answer_get_out,
                     doors::answer_get_in,
                     doors::step_entering,
+                    doors::step_leaving,
                     doors::hand_over,
                     keep_house,
                 )
@@ -1655,6 +1657,42 @@ mod tests {
         assert_eq!(get::<Act>(&app, me), Act::GetOut);
         run(&mut app, 1.0);
         assert_eq!(get::<Act>(&app, me), Act::Move, "without a step or any key");
+    }
+
+    #[test]
+    fn whoever_gets_in_or_out_is_seen_all_the_way() {
+        for seat in 0..4 {
+            let mut app = plain(vec![]);
+            let car = car(&mut app, "police", Vec3::new(20.0, 0.0, 0.0), 0.7, Motion::Still);
+            let who = someone(&mut app, Vec3::new(22.6, 0.0, 1.0), 3);
+            run(&mut app, 0.1);
+            let start = get::<Body>(&app, who).at;
+            let mut follow = |app: &mut App, sits: bool| {
+                let (mut last, mut most, mut frames, mut between) = (get::<Body>(app, who).at, 0.0_f32, 0, 0);
+                while app.world().get::<Seated>(who).is_some() != sits || frames < 5 || app.world().get::<doors::Leaving>(who).is_some() {
+                    run(app, 1.0 / 60.0);
+                    let at = get::<Body>(app, who).at;
+                    most = most.max(at.distance(last));
+                    last = at;
+                    frames += 1;
+                    between += usize::from(matches!(get::<Act>(app, who), Act::GetIn | Act::GetOut));
+                    assert!(frames < 600, "seat {seat}: never done");
+                }
+                (last, most, between)
+            };
+            send(&mut app, GetIn { who, car, seat, force: false });
+            let (hips, most, between) = follow(&mut app, true);
+            assert!(hips.distance(start) > 1.0 && between > 40, "seat {seat}: {between} frames at the door");
+            // The seat counts from the hips and a standing person from the feet: that much the figure makes good.
+            assert!(most < 0.75, "seat {seat}: {most} m in one frame on the way in");
+            send(&mut app, GetOut { who, dive: false });
+            let (feet, most, between) = follow(&mut app, false);
+            assert!(feet.y.abs() < 0.05 && between > 45, "seat {seat}: {feet}, {between} frames on the way out");
+            assert!(most < 0.75, "seat {seat}: {most} m in one frame on the way out");
+            run(&mut app, 0.2);
+            assert_eq!(get::<Act>(&app, who), Act::Move);
+            assert!(get::<Body>(&app, who).at.distance(feet) < 0.1, "nor afterwards");
+        }
     }
 
     #[test]
