@@ -462,11 +462,11 @@ mod tests {
             let end = middle.z + long.z / 2.0;
             assert!((0.9..=1.01).contains(&end) && middle.z - long.z / 2.0 > -0.15, "{p:?} ends at {end}");
         }
-        for n in 0..FISH.len() {
+        for (n, (kind, _)) in FISH.iter().enumerate() {
             let (middle, all) = size(Prop::Fish(n as u8));
             // A crab is wider than long.
             assert!((0.9..1.4).contains(&all.max_element()) && middle.z.abs() < 0.2, "{}: {middle} {all}", fish::SPECIES[n].name);
-            assert!((12..19).contains(&n) || fish::SPECIES[n].name.to_lowercase() == FISH[n].0.title());
+            assert!((12..19).contains(&n) || fish::SPECIES[n].name.to_lowercase() == kind.title());
         }
         let (middle, board) = size(Prop::Target);
         assert!((middle.y - 0.31).abs() < 0.01 && (board.y - 0.62).abs() < 0.03, "{middle} {board}");
