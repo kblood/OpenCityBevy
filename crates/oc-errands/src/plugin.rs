@@ -24,6 +24,8 @@ use std::collections::BTreeMap;
 
 /// The owner of our people, the menu's owner, and the key of our part of the save.
 pub const OWNER: &str = "errands";
+/// Of the pages on the phone, which look like the rest of it.
+pub const PAGES: &str = "people";
 /// So many of ours at once, with those of the scenes.
 const MOST: usize = 8;
 /// Seconds between two looks at who and what should be there.

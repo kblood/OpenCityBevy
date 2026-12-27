@@ -170,6 +170,7 @@ impl Outfit {
 }
 
 /// Origins come from the complete car even when only one torn panel is being drawn.
+/// The bonnet reads to someone in front of the car, the roof and the boot lid to someone behind it.
 /// On a hatchback the rear print faces back, below the window. Left and right doors
 /// read in the same direction to someone standing outside.
 fn stamp(b: &mut Builder, body: &[[f32; 8]], model: &Model, place: usize, decal: oc_workshop::decal::Decal, soot: u8) {
@@ -194,12 +195,12 @@ fn stamp(b: &mut Builder, body: &[[f32; 8]], model: &Model, place: usize, decal:
     match place {
         0 => {
             let z = front - long * 0.145;
-            stamp_at(Vec3::new(-x, top(z), z), Vec3::NEG_X, Vec3::Z, Vec2::new(width * 0.58, long * 0.17));
+            stamp_at(Vec3::new(x, top(z), z), Vec3::X, Vec3::NEG_Z, Vec2::new(width * 0.58, long * 0.17));
         }
         1 if id != "marlow_cabrio" => {
             let pickup = id == "harrow_pickup";
             let z = centre + long * if pickup { 0.01 } else { -0.10 };
-            stamp_at(Vec3::new(x, top(z), z), Vec3::X, Vec3::NEG_Z, Vec2::new(width * 0.51, long * if pickup { 0.12 } else { 0.17 }));
+            stamp_at(Vec3::new(-x, top(z), z), Vec3::NEG_X, Vec3::Z, Vec2::new(width * 0.51, long * if pickup { 0.12 } else { 0.17 }));
         }
         2 => {
             for side in [-1.0, 1.0] {
@@ -213,7 +214,7 @@ fn stamp(b: &mut Builder, body: &[[f32; 8]], model: &Model, place: usize, decal:
         }
         3 => {
             let z = back + long * 0.098;
-            stamp_at(Vec3::new(x, top(z), z), Vec3::X, Vec3::NEG_Z, Vec2::new(width * 0.55, long * 0.108));
+            stamp_at(Vec3::new(-x, top(z), z), Vec3::NEG_X, Vec3::Z, Vec2::new(width * 0.55, long * 0.108));
         }
         _ => {}
     }

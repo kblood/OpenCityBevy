@@ -22,15 +22,12 @@ use oc_camera::{
 use oc_combat::wants::HandsFull;
 use oc_contract::*;
 use oc_hideouts::wants::Carries;
-use oc_hud::wants as hud;
+use oc_hud::{handset::is_phone, wants as hud};
 use oc_missions::wants as missions;
 use oc_police::wants as police;
 use oc_sky::wants as sky;
 use oc_water::wants::Swimmer;
 use std::sync::Arc;
-
-/// Who has the menu while the player looks through the phone's own pages.
-const PHONE: &str = "phone";
 
 /// The game's own view and hour while a lens has them.
 #[derive(Resource, Default)]
@@ -255,7 +252,7 @@ fn hands_full(
     mut busy: ResMut<camera::HandsBusy>,
     player: Query<Load, With<Player>>,
 ) {
-    let up = lens.0 || menu.owner == PHONE;
+    let up = lens.0 || is_phone(&menu.owner);
     let Ok((me, full, ours, swims, carries)) = player.single() else { return };
     let loaded = swims || carries;
     busy.set_if_neq(camera::HandsBusy(loaded || full && !ours));
@@ -280,7 +277,7 @@ fn in_the_hand(
     player: Query<(Entity, &Act, Has<Looks>, Has<Pastime>, Has<Seated>), With<Player>>,
 ) {
     let Ok((me, act, looks, busy, seated)) = player.single() else { return };
-    let out = menu.owner == PHONE && !seated && *act == Act::Move;
+    let out = is_phone(&menu.owner) && !seated && *act == Act::Move;
     if out && !looks && !busy {
         commands.entity(me).try_insert((Looks, Pastime::Film { both: false }));
     } else if !out && looks {
@@ -367,7 +364,7 @@ mod tests {
     #[test]
     fn a_phone_keeps_the_weapons_away_but_not_what_is_carried() {
         let mut app = App::new();
-        app.init_resource::<camera::PhoneUp>().init_resource::<camera::HandsBusy>().add_systems(Update, hands_full);
+        app.init_resource::<camera::PhoneUp>().init_resource::<camera::HandsBusy>().init_resource::<Menu>().add_systems(Update, hands_full);
         let me = app.world_mut().spawn(Player).id();
         let step = |app: &mut App, up: bool| {
             app.world_mut().resource_mut::<camera::PhoneUp>().0 = up;

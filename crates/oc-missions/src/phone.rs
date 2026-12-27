@@ -801,7 +801,7 @@ mod tests {
         assert_eq!(phone.missed.take().as_deref(), Some("Ada Bell"));
         assert_eq!(rings_after(&mut phone, &facts), None, "nobody rings twice");
 
-        let messages = [Key::Down, Key::Down, Key::Accept];
+        let messages = [Key::Right, Key::Right, Key::Accept];
         assert!(phone.take_out(&facts).is_empty());
         messages.iter().for_each(|k| _ = phone.key(*k, &facts));
         assert_eq!(phone.screen(&facts).rows, [("Ada Bell".into(), "Ring back".into(), false)]);
@@ -862,8 +862,8 @@ mod tests {
         phone.key(Key::Back, &facts);
         assert_eq!(phone.screen(&facts).title, "Phone");
         assert_eq!(phone.screen(&facts).chosen, 0);
-        phone.key(Key::Up, &facts);
-        assert_eq!(phone.key(Key::Accept, &facts), Some(Order::Save), "up from the first row is the last");
+        phone.key(Key::Left, &facts);
+        assert_eq!(phone.key(Key::Accept, &facts), Some(Order::Save), "left of the first icon is the last");
         phone.key(Key::Back, &facts);
         assert!(!phone.open);
     }
@@ -878,7 +878,7 @@ mod tests {
         assert!(!rows(&mut phone, &facts).contains(&"Play again".to_string()), "nothing is finished");
         facts.done.insert("a".into(), 1);
         assert_eq!(rows(&mut phone, &facts), ["Contacts", "Jobs", "Messages", "Call a taxi", "Play again", "Quick save"]);
-        [Key::Up, Key::Up, Key::Accept].iter().for_each(|k| _ = phone.key(*k, &facts));
+        [Key::Left, Key::Left, Key::Accept].iter().for_each(|k| _ = phone.key(*k, &facts));
         assert_eq!(phone.screen(&facts).rows, [(replay::SIDE.into(), "1".into(), false)]);
         phone.key(Key::Accept, &facts);
         let screen = phone.screen(&facts);
@@ -919,7 +919,7 @@ mod tests {
         // After it was lost.
         facts.running = Some(Running::Failed("The a".into(), "It went wrong.".into()));
         phone.take_out(&facts);
-        phone.key(Key::Down, &facts);
+        phone.key(Key::Right, &facts);
         assert_eq!(phone.key(Key::Accept, &facts), Some(Order::Abandon));
     }
 

@@ -80,7 +80,7 @@ fn ends(p: &'static Person, facts: &Facts) -> Vec<Row> {
 
 impl Page {
     pub fn title(&self) -> &'static str {
-        self.of.map_or("PEOPLE", |p| p.name)
+        self.of.map_or("People", |p| p.name)
     }
 
     pub fn rows(&self, facts: &Facts, hour: f32) -> Vec<Row> {

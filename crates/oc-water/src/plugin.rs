@@ -30,7 +30,7 @@ pub const OWNER: &str = "water";
 /// Cars use 20.
 const RANK: u8 = 22;
 /// The longest hints, for checking the smallest picture. This one stands for a boat with a long name.
-pub const RIDE_HINT: &str = "F  BOARD THE WWWWWWWWWW · E  NAME";
+pub const RIDE_HINT: &str = "F  BOARD WWWWWWWWWW · E  NAME";
 const OFF_HINT: &str = "F  GET OFF";
 pub const SHEET_HINT: &str = "F  GET OFF · UP AND DOWN: SAIL";
 /// On the deck of a boat that is big enough to walk about on.
@@ -555,7 +555,8 @@ fn prompts(
         let rename = vehicle.keeper == Keeper::Player && own.is_none() && swimmer.is_none() && !skipper;
         let ride = skipper && own.is_none() && vehicle.keeper != Keeper::Police && free.is_some();
         let line = if rename || ride {
-            let the = if name.len() <= 10 { " THE" } else { "" };
+            // One's own boat goes by its name alone, or the widest names are too long for the smallest picture.
+            let the = if !rename && name.len() <= 10 { " THE" } else { "" };
             let (verb, other) = if rename { ("BOARD", "NAME") } else { ("TAKE", "RIDE") };
             format!("F  {verb}{the} {name} · E  {other}")
         } else {

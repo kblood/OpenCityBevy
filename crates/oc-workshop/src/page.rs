@@ -433,13 +433,13 @@ impl Page {
                         self.message = "No decal here".into();
                         return Did::Refused;
                     }
-                    (Slot::Decals, 0, false, "decal")
+                    (Slot::Decals, 0, false, "Decal")
                 } else {
                     if !self.draft.valid() {
                         self.message = "Write something first".into();
                         return Did::Refused;
                     }
-                    (Slot::Decals, PRICE, Some(self.draft) == fitted, "decal")
+                    (Slot::Decals, PRICE, Some(self.draft) == fitted, "Decal")
                 }
             }
             View::Plate if self.index < PLATE => {

@@ -400,7 +400,7 @@ fn the_phone_marks_somebody_and_rings_a_friend() {
     assert!(!game.res::<PhoneRow>().note.is_empty());
     game.send(OpenPhone);
     game.run(DT);
-    assert_eq!((game.res::<Menu>().owner.as_str(), game.res::<Menu>().rows[0].text.as_str()), (OWNER, p.name));
+    assert_eq!((game.res::<Menu>().owner.as_str(), game.res::<Menu>().rows[0].text.as_str()), (PAGES, p.name));
     game.press(&[Action::Accept, Action::Accept]);
     assert_eq!(game.res::<Heard>().marks, [noon(p)]);
     let ring = game.res::<Menu>().rows.iter().position(|r| r.text.contains("Ring") || r.text.contains(p.first())).expect("nobody to ring");
