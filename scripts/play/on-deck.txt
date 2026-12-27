@@ -1,0 +1,67 @@
+# About the deck of a big boat: aboard from the pontoon, a walk, to the helm, away from it again, and ashore.
+#   node scripts/smoke.mjs --play scripts/play/on-deck.txt --out test-results/on-deck
+title off
+tap backspace 3
+guard
+weather clear
+hour 13
+
+# ---- cruiser
+place 625.4 54.6 180
+wait 2.5
+reads 5 board the
+shot cruiser-1-from-the-quay
+tap f
+wait 0.9
+shot cruiser-2-over-the-edge
+wait 2.6
+reads 3 take the helm
+shot cruiser-3-on-the-deck
+hold s 0.5
+wait 0.4
+shot cruiser-4-about-the-deck
+tap f
+wait 0.8
+shot cruiser-5-to-the-helm
+wait 3.2
+reads 3 get off
+shot cruiser-6-at-the-helm
+tap f
+wait 1.6
+reads 3 take the helm
+shot cruiser-7-beside-the-helm
+tap e
+wait 1
+shot cruiser-8-off-again
+wait 3
+state
+
+# ---- trawler
+place 633.4 -148.4 0
+wait 2.5
+reads 5 board the
+shot trawler-1-from-the-quay
+tap f
+wait 0.9
+shot trawler-2-over-the-edge
+wait 2.6
+reads 3 take the helm
+shot trawler-3-on-the-deck
+hold s 0.4
+wait 0.4
+shot trawler-4-about-the-deck
+tap f
+wait 0.8
+shot trawler-5-to-the-helm
+wait 3.2
+reads 3 get off
+shot trawler-6-at-the-helm
+tap f
+wait 1.6
+reads 3 take the helm
+shot trawler-7-beside-the-helm
+tap e
+wait 1
+shot trawler-8-off-again
+wait 3
+state

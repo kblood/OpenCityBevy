@@ -495,3 +495,97 @@ fn a_boat_is_not_boarded_where_the_key_stood_for_a_car() {
         assert_eq!(app.world().get::<Seated>(me).is_some(), boards, "{line}");
     }
 }
+
+#[test]
+fn on_a_big_boat_one_walks_about_before_one_takes_the_helm_and_goes_ashore_by_the_edge() {
+    let (mut app, me) = app();
+    let (car, craft, _) = boats(&mut app).into_iter().find(|b| b.2.model == "heron_cruiser" && b.1.home.is_some()).unwrap();
+    let yard = app.world().resource::<Yard>().clone();
+    let m = &yard.0[craft.kind].model;
+    let quay = craft.boat.leave(m, 0, app.world().resource::<Sea>());
+    let Landing::Ashore(quay) = quay else { panic!("no quay beside it") };
+    app.world_mut().get_mut::<Body>(me).unwrap().at = quay;
+    run(&mut app, 2);
+    assert_eq!(app.world().resource::<Prompt>().text, "F  BOARD THE HERON CRUISER");
+    // Never farther in one frame than a step, whatever they do.
+    let walk = |app: &mut App, done: &dyn Fn(&App) -> bool| {
+        let mut before = body(app, me).at;
+        for _ in 0..30 * 12 {
+            run(app, 1);
+            let now = body(app, me).at;
+            assert!(now.distance(before) < 0.5, "{} m in one frame, to {now}", now.distance(before));
+            before = now;
+            if done(app) {
+                return;
+            }
+        }
+        panic!("never there, at {before}");
+    };
+    let free = |app: &App| app.world().get::<Steps>(me).is_none();
+    let local = |app: &App| {
+        let boat = app.world().get::<Craft>(car).unwrap().boat;
+        boat.turned().inverse() * (body(app, me).at - boat.at)
+    };
+    press(&mut app, Action::EnterCar);
+    walk(&mut app, &free);
+    assert!(app.world().get::<Seated>(me).is_none() && *app.world().get::<Motion>(me).unwrap() == Motion::Free);
+    assert!(aboard::on_board(m, local(&app)) && (local(&app).y - m.deck_y).abs() < 0.1, "{}", local(&app));
+    run(&mut app, 1);
+    let line = app.world().resource::<Prompt>().line();
+    assert!(line.contains("TAKE THE HELM") && line.contains("GO ASHORE"), "{line}");
+
+    // From the other end of the deck to the helm.
+    app.world_mut().get_mut::<Body>(me).unwrap().at = app.world().get::<Craft>(car).unwrap().boat.place(Vec3::new(0.3, m.deck_y, -3.4));
+    run(&mut app, 1);
+    press(&mut app, Action::EnterCar);
+    walk(&mut app, &|app| app.world().get::<Seated>(me).is_some());
+    assert_eq!(app.world().get::<Vehicle>(car).unwrap().seats[0], Some(me));
+
+    // F leaves the helm for the deck.
+    run(&mut app, 30);
+    app.world_mut().write_message(GetOut { who: me, dive: false });
+    press(&mut app, Action::EnterCar);
+    walk(&mut app, &free);
+    assert!(app.world().get::<Seated>(me).is_none() && aboard::on_board(m, local(&app)), "{}", local(&app));
+    assert_eq!(app.world().get::<Vehicle>(car).unwrap().seats[0], None);
+
+    // And E goes ashore.
+    run(&mut app, 1);
+    press(&mut app, Action::Interact);
+    walk(&mut app, &free);
+    assert!(!aboard::on_board(m, local(&app)) && dry(flat(body(&app, me).at), 3.0).is_some(), "{}", local(&app));
+    assert!(app.world().get::<Swimmer>(me).is_none());
+}
+
+#[test]
+fn others_walk_all_the_way_to_the_helm_and_off_again_and_out_of_the_water_over_the_deck() {
+    let (mut app, me) = app();
+    let find = |app: &mut App, id: &str| boats(app).into_iter().find(|b| b.2.model == id && b.1.home.is_some()).unwrap();
+    for id in ["tern_sloop", "cormorant_trawler"] {
+        let (car, craft, _) = find(&mut app, id);
+        let yard = app.world().resource::<Yard>().clone();
+        let m = &yard.0[craft.kind].model;
+        let Landing::Ashore(quay) = craft.boat.leave(m, 0, app.world().resource::<Sea>()) else { panic!("{id}: no quay") };
+        let who = app.world_mut().spawn(person(Role::Story, quay)).id();
+        app.world_mut().get_mut::<Body>(me).unwrap().at = quay + Vec3::Y * 20.0;
+        let mut before = quay;
+        let mut sat = false;
+        for i in 0..30 * 24 {
+            if !sat && i % 20 == 0 {
+                app.world_mut().write_message(GetIn { who, car, seat: 0, force: false });
+            }
+            run(&mut app, 1);
+            let now = body(&app, who).at;
+            assert!(now.distance(before) < 0.8, "{id}: {} m in one frame after {i}, to {now}", now.distance(before));
+            before = now;
+            if !sat && app.world().get::<Seated>(who).is_some() {
+                sat = true;
+                run(&mut app, 5);
+                before = body(&app, who).at;
+                app.world_mut().write_message(GetOut { who, dive: false });
+            }
+        }
+        assert!(sat && app.world().get::<Seated>(who).is_none(), "{id}: sat {sat}");
+        assert!(app.world().get::<Swimmer>(who).is_none() && dry(flat(before), 3.0).is_some(), "{id}: at {before}");
+    }
+}

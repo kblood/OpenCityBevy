@@ -30,14 +30,4 @@ wait 1.5
 shot 03-scanned
 tap t
 wait 0.5
-place 88.97 93 0
-wait 5
-tap t
-until menu 3
-choose car scanner
-until nomenu 3
-near parked 5
-gaze parked 1.6
-shot 04-parked
-tap t
 state
