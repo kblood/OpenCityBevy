@@ -52,7 +52,7 @@ pub fn look(
     town: Res<Town>,
     mut army: ResMut<Army>,
     mut spotted: MessageWriter<Spotted>,
-    mut troops: Query<(Entity, &Body, &mut Trooper, Has<Dead>, Option<&Seated>)>,
+    mut troops: Query<(&Body, &mut Trooper, Has<Dead>, Option<&Seated>)>,
     mut rides: Query<(&Body, &mut Ride)>,
     ships: Query<&Body, With<super::extras::Ship>>,
 ) {
@@ -64,13 +64,13 @@ pub fn look(
     // Put somewhere else at once: what they saw a moment ago says nothing about the new place.
     let jumped = std::mem::replace(&mut p.before, mark.at).distance(mark.at) > 12.0;
     let mut any = (now - p.ship_saw < 0.5).then(|| ships.iter().next().map_or(Vec3::ZERO, |b| b.at));
-    for (me, body, mut t, dead, seated) in &mut troops {
+    for (body, mut t, dead, seated) in &mut troops {
         if dead || seated.is_some() {
             t.sees = false;
             continue;
         }
         if now >= t.look_at || jumped {
-            t.look_at = now + LOOK * (0.9 + 0.2 * (me.to_bits() % 5) as f64 / 5.0);
+            t.look_at = now + LOOK * (0.9 + 0.2 * (t.number % 5) as f64 / 5.0);
             let awake = t.guard.is_none() || p.watch.alarm || now < t.hot;
             let to = flat(mark.at) - flat(body.at);
             let (reach, wide) = if awake { (far, -0.3) } else { (ROUND_SIGHT.min(far), 0.45) };

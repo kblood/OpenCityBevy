@@ -174,3 +174,22 @@ fn getting_out_with_both_doors_blocked_takes_a_second_press() {
     let at = app.world().get::<Body>(me).unwrap().at;
     assert!(app.world().get::<Seated>(me).is_none() && at.z.abs() > wide.y, "{at}");
 }
+
+/// What a car's lots are drawn with does not hang on what else is in the world.
+#[test]
+fn cars_get_the_same_numbers_with_more_things_about() {
+    let models = models();
+    let numbers = |others: usize| {
+        let mut app = street(&models, default());
+        (0..others).for_each(|_| {
+            app.world_mut().spawn_empty();
+        });
+        let cars = [10.0, 20.0, 30.0].map(|x| park(&mut app, "mote_hatch", Vec3::new(x, 0.0, 0.0)));
+        run(&mut app, 0.1);
+        cars.map(|car| (app.world().get::<Vehicle>(car).unwrap().own, car.index_u32()))
+    };
+    let (few, more) = (numbers(0), numbers(7));
+    assert_eq!(few.map(|n| n.0), [1, 2, 3]);
+    assert_eq!(few.map(|n| n.0), more.map(|n| n.0));
+    assert_ne!(few.map(|n| n.1), more.map(|n| n.1), "their entities are others");
+}

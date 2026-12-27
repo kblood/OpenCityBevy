@@ -55,8 +55,8 @@ fn shown(prompt: Res<Prompt>, mut busy: ResMut<Busy>) {
 }
 
 /// The same for a car as long as it is there.
-fn seed(car: Entity, vehicle: &Vehicle) -> u64 {
-    (car.index_u32() ^ vehicle.paint) as u64
+fn seed(vehicle: &Vehicle) -> u64 {
+    vehicle.seed() as u64
 }
 
 /// A place beside a car: x to its left, y along it, from its middle.
@@ -110,7 +110,7 @@ fn panels(
     }
     for (car, vehicle, wear) in &bruised {
         let holds: [swing::Hold; SLOTS] =
-            std::array::from_fn(|slot| if has(vehicle, slot) { swing::hold(slot, &wear.0, seed(car, vehicle)) } else { swing::Hold::Shut });
+            std::array::from_fn(|slot| if has(vehicle, slot) { swing::hold(slot, &wear.0, seed(vehicle)) } else { swing::Hold::Shut });
         if holds != [swing::Hold::Shut; SLOTS] || cars.contains(car) {
             edit(&mut cars, car, &|all| all.iter_mut().zip(holds).for_each(|(s, h)| s.hold = h));
         }

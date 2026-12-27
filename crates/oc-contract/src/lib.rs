@@ -3,7 +3,7 @@
 //! Frame: right-handed, y up, metres, seconds, `yaw = atan2(x, z)`. Each item says who writes it; everyone else only reads.
 //! "Core" is the lane that moves walkers and cars and joins the plugins.
 
-use bevy_ecs::prelude::*;
+use bevy_ecs::{lifecycle::HookContext, prelude::*, world::DeferredWorld};
 use glam::{Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
@@ -563,7 +563,26 @@ pub struct Dead {
     pub by: Option<Entity>,
 }
 
+/// How many vehicles were made since the program started. A new game or a loaded one counts on, as the numbers of entities do: the same
+/// run is only asked of the same game played from the start of the program.
+#[derive(Resource, Clone, Copy, Debug, Default)]
+pub struct VehiclesMade(pub u32);
+
+/// Gives a new vehicle its own number. Without the resource, as in small tests, it stays 0.
+fn number(mut world: DeferredWorld, new: HookContext) {
+    if world.get::<Vehicle>(new.entity).is_none_or(|v| v.own != 0) {
+        return;
+    }
+    let Some(mut made) = world.get_resource_mut::<VehiclesMade>() else { return };
+    made.0 += 1;
+    let own = made.0;
+    if let Some(mut vehicle) = world.get_mut::<Vehicle>(new.entity) {
+        vehicle.own = own;
+    }
+}
+
 #[derive(Component, Clone, Debug, Default)]
+#[component(on_insert = number)]
 pub struct Vehicle {
     /// Model id, such as `mote_hatch`.
     pub model: String,
@@ -579,8 +598,15 @@ pub struct Vehicle {
     pub horn: bool,
     /// -1 left, 1 right, 2 hazard.
     pub blinker: i8,
+    /// Vehicles are counted as they are made, and this one keeps its number as long as it is there. Never draw lots with the number
+    /// of an entity: that is another one as soon as anything else in the world is made before it.
+    pub own: u32,
 }
 impl Vehicle {
+    /// To draw lots with, always the same ones for the same vehicle.
+    pub fn seed(&self) -> u32 {
+        self.own ^ self.paint
+    }
     /// A taxi with nobody in it but the driver: its sign is lit.
     pub fn for_hire(&self) -> bool {
         self.model == "city_taxi" && self.shape > 0.0 && self.seats[0].is_some() && self.seats[1..].iter().all(Option::is_none)
@@ -1156,6 +1182,29 @@ pub struct Trod {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_vehicle_keeps_its_own_number_whatever_else_is_made() {
+        let numbers = |others: usize| {
+            let mut world = World::new();
+            world.init_resource::<VehiclesMade>();
+            (0..others).for_each(|_| _ = world.spawn_empty());
+            let all: Vec<Entity> = (0..3).map(|paint| world.spawn(Vehicle { paint, ..Vehicle::default() }).id()).collect();
+            let of = |world: &World| all.iter().map(|e| world.get::<Vehicle>(*e).unwrap().own).collect::<Vec<_>>();
+            let first = of(&world);
+            // One goes, and another comes in its place.
+            world.despawn(all[1]);
+            let next = world.spawn(Vehicle::default()).id();
+            assert_eq!(world.get::<Vehicle>(next).unwrap().own, 4);
+            // Its stand-in in a replay is the same car.
+            let copy = world.get::<Vehicle>(all[2]).unwrap().clone();
+            let copy = world.spawn(copy).id();
+            assert_eq!(world.get::<Vehicle>(copy).unwrap().own, 3);
+            first
+        };
+        assert_eq!(numbers(0), [1, 2, 3]);
+        assert_eq!(numbers(5), [1, 2, 3]);
+    }
 
     #[test]
     fn dice_repeat_and_stay_in_range() {

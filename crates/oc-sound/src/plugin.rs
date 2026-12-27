@@ -1001,14 +1001,16 @@ fn pastimes(
     for (who, body, person, act, pastime, _) in people.iter().filter(|p| !filming.hides(p.5)) {
         if matches!((act, pastime), (Some(Act::Sit), Some(Pastime::Meal { .. }))) && eaters < 2 && body.at.distance(ear) < 9.0 {
             eaters += 1;
-            let pitch = 0.94 + 0.12 * Chance(who.to_bits()).unit();
+            let pitch = 0.94 + 0.12 * Chance(person.seed as u64).unit();
             studio.hold((who.to_bits(), part::MEAL), "meal", Some(body.at + Vec3::Y * 0.8), 1.0, pitch, 0.3);
         }
         // Any other act hides the guitar and the umbrella.
         let shows = matches!(act, None | Some(Act::Move | Act::Talk | Act::CallPhone));
         match pastime.filter(|_| shows) {
             Some(Pastime::Guitar) if body.velocity.length() < 0.5 => players.push((who, body, person.seed)),
-            Some(Pastime::Umbrella { .. }) if weather.rain > 0.05 && body.at.distance(ear) < 9.0 => umbrellas.push((who, body.at)),
+            Some(Pastime::Umbrella { .. }) if weather.rain > 0.05 && body.at.distance(ear) < 9.0 => {
+                umbrellas.push((who, body.at, person.seed))
+            }
             _ => {}
         }
     }
@@ -1038,8 +1040,8 @@ fn pastimes(
     }
 
     umbrellas.sort_by(|a, b| a.1.distance(ear).total_cmp(&b.1.distance(ear)));
-    for (who, at) in umbrellas.into_iter().take(2) {
-        let pitch = 0.92 + 0.16 * Chance(who.to_bits()).unit();
+    for (who, at, seed) in umbrellas.into_iter().take(2) {
+        let pitch = 0.92 + 0.16 * Chance(seed as u64).unit();
         studio.hold((who.to_bits(), part::PATTER), "patter", Some(at + Vec3::Y * 2.0), weather.rain.sqrt(), pitch, 0.3);
     }
 }

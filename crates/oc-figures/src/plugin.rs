@@ -57,6 +57,7 @@ pub struct Drawn {
     figure: Box<Figure>,
     /// Time not yet played, for people far away.
     owed: f32,
+    /// Which frames are theirs, far away. The person's own and not the entity's number: where the limp lie is read by the game.
     seed: u32,
     /// Whom the last blow was meant for, and when.
     target: Option<(Vec3, f64)>,
@@ -237,7 +238,7 @@ fn dress(mut commands: Commands, mut people: Query<Dressed>, weather: Option<Res
             }
             None => {
                 let figure = Box::new(Figure::new(looks, (person.seed % 1000) as f32 * 0.31));
-                commands.entity(entity).try_insert(Drawn { figure, owed: 0.0, seed: entity.index_u32(), target: None, runs, warm });
+                commands.entity(entity).try_insert(Drawn { figure, owed: 0.0, seed: person.seed, target: None, runs, warm });
             }
         }
     }

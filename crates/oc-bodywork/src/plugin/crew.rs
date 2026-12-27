@@ -373,7 +373,7 @@ fn burn(
     if lying.still && !r.checked {
         r.checked = true;
         let hardest = shocks.0.iter().filter(|s| s.0 == car).map(|s| s.1).fold(0.0, f32::max);
-        r.burns = rescue::burns(seed(car, vehicle), hardest).map(|t| now + t as f64);
+        r.burns = rescue::burns(seed(vehicle), hardest).map(|t| now + t as f64);
     }
     let Some(at) = r.burns else { return };
     if now > at - WARNS && !r.warned {
@@ -400,7 +400,7 @@ fn leave(
 ) -> bool {
     let up = *r.up.get_or_insert_with(|| {
         if !r.crew.is_empty() && far < 18.0 {
-            let text = rescue::thanks(seed(car, vehicle) + r.since as u64).into();
+            let text = rescue::thanks(seed(vehicle) + r.since as u64).into();
             out.say.write(Say { who: "Passer-by".into(), text, seconds: 3.0, kind: Spoken::Street });
         }
         now
