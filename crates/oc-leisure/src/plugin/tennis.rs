@@ -214,7 +214,9 @@ pub(super) fn play(l: &mut Leisure, s: &mut Session, now: &Now, rival: &Body, sh
     if serves && game.charge.on() {
         show.bar = Some(("POWER", game.charge.power(), game.is_right()));
     }
-    show.camera = Some(Camera { anchor: now.body.at + Vec3::Y * 2.5, back: 8.4, fov: 46.0 });
+    // From behind the baseline one sees all the way to the fence, so the picture stays there when the player runs back.
+    let from = set.city(Vec2::new(me.x, me.y.max(-crate::tennis::BASE)));
+    show.camera = Some(Camera { anchor: over(from, now.body.at.y + 2.5), back: 10.6, fov: 46.0 });
     let turn = Turn { id: set.court.id, side: set.side, goal: set.city(game.goal), pace: game.pace, arm: game.arm() };
 
     l.show(Prop::Racket, racket);

@@ -521,6 +521,8 @@ struct Play {
     came: Vec<Pose>,
     backs: Option<(Driver, f32)>,
     went_back: Vec2,
+    /// Where it is on its way to from the end of that way back.
+    out_to: Vec2,
     /// For how many seconds it has been slower than it should, and when the log told why.
     slow: (f32, f64),
     /// How far to the right of its line it keeps for what is parked there.
@@ -797,7 +799,7 @@ impl Play {
             if line.last().is_some_and(|e| e.distance(to) > 0.8 && e.distance(to) < 9.0) {
                 line.push(to);
             }
-            (self.driver, self.backs) = (Driver::new(line), None);
+            (self.driver, self.backs, self.out_to) = (Driver::new(line), None, Vec2::INFINITY);
         }
         if pose.at.distance(to) < 3.4 && pose.speed.abs() < 0.8 || !stop && pose.at.distance(to) < 9.0 {
             if stop {
@@ -1057,7 +1059,7 @@ impl Play {
             let track = way.track(wheel::rear(pose), wheel::STEP, wheel::STEPS);
             let behind = bodies.iter().filter_map(|b| wheel::free_before(&track, car.half, &b.0)).fold(99.0, f32::min);
             if wheel::is_back(&way, pose) {
-                self.driver = Driver::new(vec![pose.at, to]);
+                (self.driver, self.out_to) = (Driver::new(vec![pose.at, to]), to);
                 self.came.clear();
             } else if since > GOES_BACK {
                 self.say(w.clock.seconds, format!("does not get back, {behind:.1} m free behind it, by the road from {:.1}", pose.at));
@@ -1144,6 +1146,7 @@ impl Play {
         self.keep = keep;
         let aside = Pose { at: pose.at - Vec2::new(-ahead.y, ahead.x) * keep, ..pose };
         let pace = if keep.abs() > 0.4 && self.passing.is_none() { pace.min(9.0) } else { pace };
+        let pace = if self.out_to.distance(to) < 1.0 { pace.min(wheel::OUT) } else { pace };
         let by_line = feet.is_none();
         let feet = feet.unwrap_or_else(|| self.driver.step(lean::points(car, aside), pace, gap, stop, w.dt));
         // Whoever reads the log of a play that was too slow wants to know what for.
@@ -3627,6 +3630,7 @@ impl Plugin for PlayPlugin {
                 came: Vec::new(),
                 backs: None,
                 went_back: Vec2::INFINITY,
+                out_to: Vec2::INFINITY,
                 slow: (0.0, 0.0),
                 owed: 0.0,
                 keep: 0.0,
