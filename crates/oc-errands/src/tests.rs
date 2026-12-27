@@ -170,8 +170,9 @@ fn a_scene_stands_while_it_should() {
     let done: BTreeSet<String> = ["whose-bay/swimmers".to_string()].into();
     let on = |id: &str, playing| scenes::all().find(|s| s.id == id).unwrap().is_on(&done, playing);
     assert!(on("swimmers", None) && !on("hire", None));
-    assert!(!on("swan", None) && on("swan", Some(("deep-end", 1))) && on("swan", Some(("deep-end", 2))));
-    assert!(!on("swan", Some(("deep-end", 0))) && !on("swan", Some(("deep-end", 3))) && !on("swan", Some(("whose-bay", 1))));
+    // The swan is there from the first word on and drifts by itself in the end; its seat goes with whoever sat on it.
+    assert!(!on("swan", None) && (0..5).all(|n| on("swan", Some(("deep-end", n)))) && !on("swan", Some(("whose-bay", 1))));
+    assert!(on("swan-seat", Some(("deep-end", 2))) && !on("swan-seat", Some(("deep-end", 3))));
 }
 
 #[test]

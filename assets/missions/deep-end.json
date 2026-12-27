@@ -10,7 +10,8 @@
   "people": {
     "juno": { "name": "Juno", "seed": 7124, "at": [594.0, -210.5], "yaw": 1.5708, "does": "waits" },
     "juno_b": { "name": "Juno", "seed": 7124, "at": [594.0, -257.5], "yaw": 1.5708, "does": "waits", "from": 3 },
-    "pim": { "name": "Mr Pim", "seed": 7120, "at": [594.0, -260.0], "yaw": 1.5708, "does": "waits", "from": 4 }
+    "pim": { "name": "Mr Pim", "seed": 7120, "at": [830.0, -329.9], "yaw": 1.5708, "does": "adrift", "rides": "ski", "lands": [594.0, -260.0], "from": 1,
+      "calls": ["Mr Pim: Here! The pink one! I'm the one waving! Sorry!", "Mr Pim: I'm letting go now. I'd rather not."] }
   },
   "cars": {
     "ski": { "name": "Juno's jet ski", "model": "gannet_jetski", "paint": "#e8642f", "at": [668.0, -262.0], "yaw": 1.5708 }
@@ -25,6 +26,7 @@
       ] },
     { "goal": "enter", "car": "ski", "text": "Swim out to Juno's jet ski." },
     { "goal": "take", "thing": "Mr Pim", "at": [830.0, -330.0], "seconds": 5.0, "radius": 9.0, "limit": 100.0,
+      "who": "pim", "hold": "Hold still while Mr Pim climbs over.",
       "text": "Reach the pink swan before the current does, and get Mr Pim off it.",
       "says": [
         "Juno: He's past the last buoy! After that it's only water and paperwork!",

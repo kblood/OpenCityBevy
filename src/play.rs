@@ -69,6 +69,7 @@
 //! - `follow seconds [skip]`: does what the map asks until the mission or the job is over; with `skip` the car is set down
 //!   shortly before each goal
 //! - `until what seconds`: `dead alive stars:N nostars menu nomenu goal nogoal setback foot car` ends the run's step early;
+//!   `until aboard s`: somebody of the mission sits in the player's car or boat, not at its wheel;
 //!   `until rescue s`: stands there until an ambulance, a fire engine or a tow truck is within 80 m, or stands
 //!   within 125 m, from where a crew walks
 //! - `prowl hideout/mark|x y z [run|hush|loud|armed]`: through a hideout past the eyes of its guards, or running, or past the eyes
@@ -1600,6 +1601,8 @@ struct Look<'w, 's> {
     cars: Query<'w, 's, Machine, Without<Person>>,
     ships: Query<'w, 's, &'static Body, (With<oc_army::wants::Gunship>, Without<Person>)>,
     soldiers: Query<'w, 's, &'static Body, (With<oc_army::wants::Soldier>, Without<Dead>, Without<Seated>)>,
+    /// Officers who are down behind a car's door.
+    ducked: Query<'w, 's, &'static Body, (With<oc_police::wants::Kneels>, Without<Dead>, Without<Seated>)>,
     hounds: Query<'w, 's, &'static Body, With<oc_police::wants::Dog>>,
     army: Res<'w, oc_army::wants::ArmyFront>,
     zoo: Res<'w, oc_animals::plugin::Zoo>,
@@ -2239,7 +2242,8 @@ fn act(
             let block = look.army.0.iter().find(|f| f.1 == oc_army::ROADBLOCK && word(1) == "roadblock");
             let block = block.map(|f| Body { at: Vec3::new(f.0.x, 0.0, f.0.y), half: Vec3::new(3.0, 1.3, 3.0), ..default() });
             let men = look.soldiers.iter().copied().filter(|b| word(1) == "soldier" && watch::in_depot(b.at) == parked);
-            let all = all.chain(block).chain(men);
+            let low = look.ducked.iter().copied().filter(|_| word(1) == "ducked");
+            let all = all.chain(block).chain(men).chain(low);
             match all.min_by(|a, b| far(a).total_cmp(&far(b))) {
                 // One that is driven through the streets may still be on its way here.
                 None => done = (t > if word(3) == "driven" { 15.0 } else { 3.0 }).then_some(false),
@@ -2809,6 +2813,12 @@ fn act(
                 "foot" => w.me.seated.is_none(),
                 "car" => w.me.seated.is_some(),
                 "slow" => w.velocity.length() < 0.5,
+                // Somebody of the mission sits beside or behind the player.
+                "aboard" => {
+                    let mine = w.me.seated.map(|s| s.car);
+                    let rides = |s: Seated| Some(s.car) == mine && s.seat > 0;
+                    w.people.iter().any(|m| m.role == Role::Story && !m.dead && m.seated.is_some_and(rides))
+                }
                 // Within sight, or as far off as its crew walks when it gets no nearer.
                 "rescue" => w.cars.iter().filter(|c| c.sent).any(|c| {
                     let far = c.at.distance(w.me.at);
@@ -2816,6 +2826,7 @@ fn act(
                 }),
                 "lies" => w.cars.iter().any(|c| tipped == Some(c.id) && c.lies),
                 "stands" => w.cars.iter().any(|c| tipped == Some(c.id) && !c.lies),
+                "ducked" => !look.ducked.is_empty(),
                 "film" => look.showing.on,
                 "nofilm" => !look.showing.on,
                 // A crash replay has its picture, or is over.

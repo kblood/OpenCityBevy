@@ -58,7 +58,7 @@ pub struct Extra {
     taken: Option<f64>,
     /// Core has had it since then, and nobody sits in it yet.
     gripped: Option<f64>,
-    asked: f64,
+    pub(super) asked: f64,
 
     weapon: Option<String>,
     /// Where they are to sit.

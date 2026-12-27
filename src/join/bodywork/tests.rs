@@ -453,3 +453,28 @@ fn every_car_of_the_city_opens() {
     let edge = gate.pivot + gate.turn(1.0) * (Vec3::Y * 0.35);
     assert!(edge.z < gate.pivot.z - 0.3 && edge.y < gate.pivot.y + 0.1 && pickup.panels[BONNET].is_some(), "{edge}");
 }
+
+/// A door that stands open stops bullets, on its own side only, and no longer once it is shut. The police know theirs beforehand.
+#[test]
+fn an_open_door_is_in_the_way_of_bullets_and_a_police_car_has_two_to_hide_behind() {
+    let mut app = game();
+    let car = car(&mut app);
+    run(&mut app, 0.3);
+    assert!(app.world().get::<police::Shields>(car).is_none(), "nobody hides behind a civilian's");
+    app.world_mut().get_mut::<Vehicle>(car).unwrap().keeper = Keeper::Police;
+    run(&mut app, 0.1);
+    let [left, right] = app.world().get::<police::Shields>(car).unwrap().0.map(Option::unwrap);
+    assert!(left.hinge.x < 0.0 && right.hinge.x > 0.0, "x to the right: {left:?} {right:?}");
+    assert!(left.edge.x < left.hinge.x - 0.4 && right.edge.x > right.hinge.x + 0.4, "wide open: {left:?} {right:?}");
+    assert!(app.world().get::<combat::OpenDoors>(car).is_none(), "both are shut");
+
+    app.world_mut().write_message(police::HoldDoor { car, side: 1 });
+    run(&mut app, 0.4);
+    let [none, Some(leaf), ..] = app.world().get::<combat::OpenDoors>(car).unwrap().0 else { panic!("the right one") };
+    assert!(none.is_none());
+    // Bullets count to the left.
+    assert!((leaf.edge.x + right.edge.x).abs() < 0.15 && (leaf.edge.y - right.edge.y).abs() < 0.3, "{leaf:?} {right:?}");
+    assert!(leaf.low < leaf.high && leaf.high < 1.3, "the pane is above it: {leaf:?}");
+    run(&mut app, 2.0);
+    assert!(app.world().get::<combat::OpenDoors>(car).is_none(), "it fell shut");
+}

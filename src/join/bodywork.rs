@@ -64,7 +64,7 @@ impl Plugin for BodyworkJoin {
         app.add_systems(Update, (shapes.run_if(resource_added::<Fleet>), mirror, boxes, leaves, shields).in_set(Between::Begin));
         app.add_systems(Update, (doors, held, answer, haul).in_set(Between::Answer));
         app.add_systems(Update, (lift.before(core::move_all), lay.after(core::carry_seated)).in_set(Between::Drive));
-        app.add_message::<oc_vehicles::wants::ChangeSolids>();
+        app.add_message::<oc_vehicles::wants::ChangeSolids>().add_message::<police::HoldDoor>();
         app.add_systems(
             Update,
             (

@@ -191,6 +191,17 @@ fn dens(
     }
 }
 
+/// Somebody who floats about at sea is fetched with a boat.
+const OVERBOARD: &str = r##"{ "id": "job", "name": "The Swan", "giver": "Ada Bell", "giver_seed": 1, "about": "Fetch him.", "pays": 100,
+    "start": [-60, 7],
+    "people": { "pim": { "name": "Pim", "seed": 2, "at": [760, 0], "does": "adrift", "rides": "boat", "lands": [60, 7], "from": 1,
+                         "calls": ["Pim: Here!", "Pim: I am letting go."] } },
+    "cars": { "boat": { "name": "the boat", "model": "skerry_speedboat", "paint": "#ffffff", "at": [700, 0], "yaw": 1.5708 } },
+    "goals": [ { "goal": "enter", "car": "boat", "text": "Aboard." },
+               { "goal": "take", "thing": "Pim", "who": "pim", "hold": "Hold still.", "at": [760, 0], "seconds": 5, "radius": 9, "limit": 100, "text": "Fetch." },
+               { "goal": "deliver", "car": "boat", "to": [690, 0], "radius": 5, "text": "Home." },
+               { "goal": "talk", "with": ["pim"], "radius": 8, "lines": ["Pim: I floated."], "text": "Talk." } ] }"##;
+
 /// Every kind of goal of a quiet job: a scene, something to take from under somebody's nose, a choice, somebody to go after.
 const QUIET: &str = r##"{ "id": "job", "name": "The Job", "giver": "Ada Bell", "giver_seed": 1, "about": "A bag.", "pays": 100, "quiet": 20,
     "start": [-60, 7], "news": { "low-tide": "A bag is gone." },
@@ -1308,6 +1319,55 @@ fn a_camera_clicks_when_the_picture_is_taken() {
     assert_eq!(clicks(&game), 1);
     assert!(game.until(3.0, |g| g.res::<Goal>().text == "Go."));
     assert_eq!(clicks(&game), 1);
+}
+
+#[test]
+fn who_is_adrift_waves_comes_over_rides_along_and_is_ashore_once_nobody_looks() {
+    let mut game = Game::with(OVERBOARD);
+    let hero = game.hero;
+    game.start_guest();
+    let boat = game.extra("boat");
+    game.send(GetIn { who: hero, car: boat, seat: 0, force: false });
+    assert!(game.until(4.0, |g| g.res::<Goal>().text == "Fetch."));
+    game.wait(0.5);
+    let pim = game.extra("pim");
+    let act = |g: &Game| *g.app.world().get::<Act>(pim).unwrap();
+    assert_eq!((act(&game), game.at(pim)), (Act::HandsUp, Vec2::new(760.0, 0.0)), "to be seen from afar");
+
+    game.put(boat, 752.0, 0.0);
+    game.wait(1.0);
+    let goal = game.res::<Goal>().clone();
+    assert_eq!((goal.text.as_str(), act(&game)), ("Hold still.", Act::Sit));
+    assert!(goal.seconds_left.is_some_and(|s| s > 60.0), "no countdown that looks like the end: {:?}", goal.seconds_left);
+    // Off again while he is in the water: he does not come after a boat that has left, and the text sends one back.
+    game.wait(2.8);
+    game.put(boat, 700.0, 0.0);
+    game.wait(1.5);
+    assert_eq!(game.res::<Goal>().text, "Fetch.");
+    assert!(game.at(pim).distance(Vec2::new(760.0, 0.0)) < 10.0, "{}", game.at(pim));
+    // Without the boat the text asks for it.
+    game.send(GetOut { who: hero, dive: false });
+    game.wait(0.5);
+    assert_eq!(game.res::<Goal>().text, "Get back into the boat.");
+    game.send(GetIn { who: hero, car: boat, seat: 0, force: false });
+    game.wait(0.5);
+    game.put(boat, 752.0, 0.0);
+    assert!(game.until(8.0, |g| g.res::<Goal>().text == "Home."));
+    let sits = |g: &Game| g.app.world().get::<Seated>(pim).is_some_and(|s| s.car == boat && s.seat == 1);
+    assert!(sits(&game), "the goal is not done before he sits");
+
+    game.put(boat, 690.0, 0.0);
+    assert!(game.until(2.0, |g| g.res::<Goal>().text == "Talk."));
+    game.wait(3.0);
+    assert!(sits(&game), "as long as the player is aboard");
+    assert!(game.res::<Log>().ended.is_empty(), "the talk is ashore, not on the water");
+    game.send(GetOut { who: hero, dive: false });
+    game.wait(0.1);
+    game.put(hero, 60.0, 11.0);
+    game.wait(0.5);
+    assert!(game.app.world().get_entity(pim).is_err(), "nobody sits in the boat any more");
+    assert_eq!(game.at(game.extra("pim")), Vec2::new(60.0, 7.0));
+    assert!(game.until(15.0, |g| g.res::<Log>().ended == [true]), "{:?}", game.res::<Log>().told);
 }
 
 /// A parked plane is a wall of the city until it moves, and in that moment whoever comes along thinks out their way to it.
