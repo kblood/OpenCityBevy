@@ -67,6 +67,7 @@
 //! - `advice seconds title`: waits until the HUD's tip with this title is shown, such as `Swimming`; `none`: no tip is
 //! - `reads seconds text`: waits for these words in the open menu or page (a row as `Text size Large`), the hint line, or a message
 //!   or spoken line of the last eight seconds
+//! - `angle seconds [fish]`: with the rod in the hands: throws, strikes and reels until a fish hangs on the hook, or this one
 //! - `creep x z`: rolls straight to a place as into a garage, and stops there
 //! - `theft bar|pick|reader|blow` (that tool is there and opens locks by itself; `theft` anywhere in a script guards every parked car),
 //!   `theft lock model [seed] [alarm]`: the nearest car of that model is guarded, wherever it came from
@@ -1702,6 +1703,7 @@ struct Look<'w, 's> {
     yard: Res<'w, oc_farm::plugin::Yard>,
     birds: Res<'w, oc_birds::plugin::Birds>,
     sealife: Res<'w, oc_sealife::plugin::Sealife>,
+    fun: Res<'w, oc_leisure::wants::Playing>,
     grounds: Res<'w, oc_zoo::plugin::Grounds>,
     folk: prowl::Folk<'w, 's>,
     tale: story::Tale<'w, 's>,
@@ -1995,6 +1997,21 @@ fn act(
         "hold" => {
             hands.keys.extend(word(1).split('+').filter_map(key));
             done = (t >= number(2, 1.0)).then_some(true);
+        }
+        "angle" => {
+            let (fun, fish) = (&*look.fun, line.splitn(3, ' ').nth(2).unwrap_or(""));
+            let main = match fun.bar {
+                Some(("THROW", power, _)) => power < 0.93,
+                Some((_, tension, _)) => fun.text.starts_with("Hold") && tension < 0.75,
+                None => fun.text.starts_with("Hold") || (fun.text.starts_with("NOW") && t % 0.3 < 0.15),
+            };
+            if main {
+                hands.keys.push(KeyCode::Space);
+            }
+            done = if fun.text.contains(" kg") && fun.text.contains(fish) { Some(true) } else { (t > number(1, 120.0)).then_some(false) };
+            if done.is_some() {
+                println!("play: {}", fun.text);
+            }
         }
         "grip" => {
             play.grip = word(1).split('+').filter(|k| *k != "off").map(String::from).collect();

@@ -36,7 +36,7 @@ tap e
 wait 0.5
 
 # ---- out of his own rowing boat, past the others at the north pontoon
-place 645.4 56 -90
+place 634 55.4 180
 wait 2
 board otter_rowboat 25
 turn 90

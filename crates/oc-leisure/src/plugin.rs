@@ -16,13 +16,13 @@ mod tests;
 
 use crate::{
     Chance, ahead, arcade, build,
-    fish::{Fishing, Waters},
+    fish::{Bait, Fishing, RODS, SPECIES, Spot, Waters},
     flat,
     golf::{self, Golf},
     hoops::{self, Hoops},
     places::{self, CABINETS, Fun, PIERS, PLAYS},
     range::{self, Range, STAND},
-    records::{BOX, Book},
+    records::{BOX, Book, ORDER, Order},
     tennis as rules,
     wants::{Blocks, Courts, Hips, Laden, Lamps, Match, Partner, Picture, Playing, Prop},
 };
@@ -39,7 +39,6 @@ const BOAT_RANK: u8 = 6;
 /// The boat with a sail: ahead and back are its sheet.
 const SLOOP: &str = "tern_sloop";
 pub const BAIT: i64 = 2;
-pub const ROD: i64 = 25;
 pub const COIN: i64 = 1;
 pub const FEE: i64 = 5;
 /// What each of the two puts down for a game of pool.
@@ -174,7 +173,7 @@ pub struct Leisure {
     /// Where the rival at pool goes, while they play.
     rival: Option<pool::Goal>,
     /// The fish buyer's menu is open, with its last word.
-    desk: Option<String>,
+    desk: Option<stall::Desk>,
     /// The prompt we asked for in this frame, and whether the last one was the one on the screen.
     offered: String,
     shown: bool,
@@ -329,7 +328,8 @@ fn offer(
         l.ask(&mut prompt, BOAT_RANK, format!("{{reload}}  FISH · {{enter}}  GET OFF{sheet}"));
         if l.shown && pressed.now(Action::Reload) {
             let waters = if places::in_lake(flat(boat.at)) { Waters::Lake } else { Waters::Bay };
-            l.session = Some(Session::new(Game::Fish(Fishing::new(waters)), body.at, Some(seated.car)));
+            l.session =
+                Some(Session::new(Game::Fish(Fishing::new(Spot { waters, pier: None }, l.book.tackle())), body.at, Some(seated.car)));
             begin(&mut pressed);
         }
         return;
@@ -356,7 +356,7 @@ fn offer(
         return;
     }
     if fun == Fun::Stall {
-        l.desk = Some(String::new());
+        l.desk = Some(stall::Desk::default());
         (menu.owner, pressed.focus) = (OWNER.into(), Focus::Menu);
         pressed.just.clear();
         return;
@@ -437,7 +437,7 @@ impl Leisure {
                 let skill = self.skill();
                 Game::Pool(Box::new(pool::Table::new(&mut self.chance, skill)))
             }
-            Fun::Pier(i) => Game::Fish(Fishing::new(PIERS[i].waters)),
+            Fun::Pier(i) => Game::Fish(Fishing::new(Spot { waters: PIERS[i].waters, pier: Some(i) }, self.book.tackle())),
         }
     }
     /// The one line before one begins.
@@ -451,7 +451,7 @@ impl Leisure {
             Fun::Pier(_) if self.book.basket.len() >= BOX => "{interact}  FISH · the box is full, sell on the quay".into(),
             Fun::Pier(_) if self.book.rod => "{interact}  FISH".into(),
             Fun::Pier(_) => format!("{{interact}}  FISH · bait and a lent rod ${BAIT}"),
-            Fun::Stall => "{interact}  FISH BUYER · rods".into(),
+            Fun::Stall => "{interact}  FISH BUYER · rods and bait".into(),
             Fun::Pool => {
                 let won = self.book.best("pool").map_or(String::new(), |n| format!(" · {n} won"));
                 format!("{{interact}}  POOL FOR ${STAKE}{won}")

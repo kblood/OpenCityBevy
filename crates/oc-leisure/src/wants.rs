@@ -48,6 +48,8 @@ pub enum Prop {
     /// The balls of pool by their number, the cue ball is 0, round their middle; and a cue one metre long along +z, its tip ahead.
     PoolBall(u8),
     Cue,
+    /// A fish by its number in [`crate::fish::SPECIES`], one metre long along +z, its nose ahead and its back up.
+    Fish(u8),
 }
 
 /// The player's arms are full already: a box of goods, somebody they drag. **Core** writes it; no game begins meanwhile.

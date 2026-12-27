@@ -287,7 +287,7 @@ pub const SLABS: [Slab; 26] = [
     // The export's mole has a thin coping over its solid, and is a high step up from the street.
     slab([QUAY, 0.4, MOLE - MOLE_HALF], [MOLE_END, MOLE_TOP, MOLE + MOLE_HALF], 0.0, Stuff::Stone),
     slab([QUAY - 0.9, -0.1, MOLE - 1.5], [QUAY, 0.31, MOLE + 1.5], 0.0, Stuff::Stone),
-    slab([RACK[0].x, DECK, RACK[0].z], [RACK[1].x, DECK + RACK_HIGH, RACK[0].z + 0.08], 0.0, Stuff::Steel),
+    slab([RACK[0].x, DECK, RACK[0].z], [RACK[1].x, DECK + RACK_HIGH, RACK[0].z + 0.08], 0.0, Stuff::Wood),
     pile(621.0, A - PILE, HARBOUR_BED, 0.1),
     pile(636.0, A - PILE, HARBOUR_BED, 0.1),
     pile(651.0, A - PILE, HARBOUR_BED, 0.1),

@@ -164,8 +164,34 @@ fn the_fish_buyer_pays_sells_a_rod_and_both_are_saved() {
     t.tap(Action::Accept, 1);
     assert_eq!((t.get::<Wallet>().cash, t.get::<Leisure>().book.basket.len()), (55, 0));
     t.tap(Action::Down, 1);
+    t.tap(Action::Down, 1);
     t.tap(Action::Accept, 1);
     assert_eq!((t.get::<Wallet>().cash, t.get::<Leisure>().book.rod), (30, true));
+    // Worms are behind the two better rods, which are too dear.
+    for _ in 0..2 {
+        t.tap(Action::Down, 1);
+        t.tap(Action::Accept, 1);
+        assert_eq!((t.get::<Wallet>().cash, t.get::<Leisure>().book.gear), (30, 0));
+    }
+    t.tap(Action::Down, 1);
+    t.tap(Action::Accept, 1);
+    assert_eq!((t.get::<Wallet>().cash, t.get::<Leisure>().book.worms), (18, 10));
+    // What is wanted today is taken out of the box.
+    let order = Order::of(2);
+    assert!(t.get_mut::<Leisure>().book.keep(Catch { kind: order.kind, kg: order.kg }));
+    for _ in 0..4 {
+        t.tap(Action::Up, 1);
+    }
+    t.tap(Action::Accept, 1);
+    assert_eq!((t.get::<Wallet>().cash, t.get::<Leisure>().book.basket.len()), (18 + order.pays, 0));
+    // The book is the last row; back leads to the counter first.
+    t.tap(Action::Up, 1);
+    t.tap(Action::Up, 1);
+    t.tap(Action::Accept, 1);
+    assert_eq!((t.get::<Menu>().title.as_str(), t.get::<Menu>().rows.len()), ("Catch book", SPECIES.len()));
+    assert!(t.get::<Menu>().note.contains("o'clock"), "{}", t.get::<Menu>().note);
+    t.tap(Action::Back, 1);
+    assert_eq!(t.get::<Menu>().title, "Fish buyer");
     t.tap(Action::Back, 1);
     assert_eq!((t.get::<Menu>().owner.as_str(), t.get::<Pressed>().focus), ("", Focus::Game));
     t.send(Saving);

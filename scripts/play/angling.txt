@@ -1,0 +1,91 @@
+# Better rods and bait, the order of the day, the catch book, and what hangs on the hook.
+#   node scripts/smoke.mjs --play scripts/play/angling.txt --out test-results/angling
+title off
+tap backspace
+guard
+weather clear
+hour 13
+cash 800
+
+# ---- the fish buyer
+place 604 76 90
+wait 3
+walk 606.6 76 20
+reads 10 FISH BUYER
+tap e
+reads 3 Wanted today
+shot angling-01-the-counter
+choose Strong rod
+reads 3 Yours. No more bait
+choose worms
+reads 3 It is on the hook
+choose squid
+wait 0.5
+shot angling-02-bought
+choose Your catch book
+reads 3 Not caught yet
+tap down 13
+wait 0.4
+shot angling-03-the-book
+tap backspace
+reads 3 Wanted today
+tap backspace
+wait 0.5
+
+# ---- on the mole, until something hangs there
+
+place 614 -150 90
+wait 2
+walk 618.6 -148.2 20
+reads 5 E  FISH
+tap e
+wait 1.5
+shot angling-04-squid
+angle 150
+wait 0.6
+shot angling-05-on-the-hook
+wait 1
+shot angling-06-it-struggles
+tap r
+wait 2
+tap r
+wait 0.5
+shot angling-07-other-bait
+angle 150
+wait 0.5
+shot angling-08-the-second
+tap e
+wait 1
+
+# ---- a boat on the bay is next door to it: the pontoon by night, for the turbot
+hour 20
+place 647 415 90
+wait 2
+walk 650.6 414.6 20
+reads 5 E  FISH
+tap e
+wait 1.5
+tap r
+angle 240
+wait 0.6
+shot angling-09-in-the-evening
+tap e
+wait 1
+
+# ---- back to the counter
+hour 13
+place 604 76 90
+wait 3
+walk 606.6 76 20
+reads 10 FISH BUYER
+tap e
+choose Your catch book
+wait 0.5
+shot angling-10-the-book-now
+tap backspace
+wait 0.3
+choose Sell the catch
+reads 3 fish
+shot angling-11-sold
+tap backspace
+state

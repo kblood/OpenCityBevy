@@ -45,7 +45,7 @@ const PLAIN: [(&str, &str); 45] = [
     ("leisure/golf", "Mini golf"),
     ("leisure/pool", "Pool table"),
     ("leisure/range", "Air gun range"),
-    ("leisure/stall", "Fish buyer, rods"),
+    ("leisure/stall", "Fish buyer, rods and bait"),
     ("missions/cab", "Your taxi"),
     ("missions/valet", "Your car, on its way"),
     ("sealife/falk", "Dr. Falk, sea life"),

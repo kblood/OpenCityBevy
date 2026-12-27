@@ -1,6 +1,6 @@
 //! What lasts: the rod, the fish in the box, and the best results. This is our part of a saved game.
 
-use crate::fish::{Catch, SPECIES};
+use crate::fish::{Bait, Catch, RODS, Rod, SPECIES};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -12,6 +12,12 @@ pub const BOX: usize = 12;
 pub struct Book {
     /// The player's own rod, for fishing anywhere.
     pub rod: bool,
+    /// Which of [`RODS`] it is.
+    pub gear: usize,
+    /// Worms and squid in the box, and what goes on the hook.
+    pub worms: u32,
+    pub squid: u32,
+    pub bait: Bait,
     pub basket: Vec<Catch>,
     /// The heaviest of each fish, by its name.
     pub heaviest: BTreeMap<String, f32>,
@@ -21,11 +27,76 @@ pub struct Book {
     pub paid: BTreeMap<String, u32>,
 }
 
+/// What the fish buyer looks for on a day, and what they pay for it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Order {
+    pub kind: usize,
+    pub kg: f32,
+    pub pays: i64,
+}
+impl Order {
+    /// Every common fish gets its day; tuna wants a boat and a strong arm, and is never ordered.
+    pub fn of(day: u32) -> Order {
+        const TUNA: usize = 7;
+        let n = (day as usize % 11 * 7 + 3) % 11;
+        let kind = n + (n >= TUNA) as usize;
+        let s = &SPECIES[kind];
+        let kg = ((s.kg.0 + 0.25 * (s.kg.1 - s.kg.0)) * 10.0).round() / 10.0;
+        let pays = ((kg * s.price * 3.0 + 40.0) / 5.0).round() as i64 * 5;
+        Order { kind, kg, pays }
+    }
+    pub fn likes(&self, c: &Catch) -> bool {
+        c.kind == self.kind && c.kg >= self.kg
+    }
+}
+/// The key of the order among the prizes paid once a day.
+pub const ORDER: &str = "fish-order";
+
 impl Book {
+    /// The rod they fish with: their own, or a lent one.
+    pub fn tackle(&self) -> &'static Rod {
+        &RODS[if self.rod { self.gear.min(RODS.len() - 1) } else { 0 }]
+    }
+    pub fn left(&self, bait: Bait) -> Option<u32> {
+        match bait {
+            Bait::Bread => None,
+            Bait::Worms => Some(self.worms),
+            Bait::Squid => Some(self.squid),
+        }
+    }
+    /// The next bait of which there is some.
+    pub fn change_bait(&mut self) {
+        let all = [Bait::Bread, Bait::Worms, Bait::Squid];
+        let next = (1..=3).map(|i| all[(self.bait as usize + i) % 3]).find(|b| self.left(*b) != Some(0));
+        self.bait = next.unwrap_or_default();
+    }
+    /// Something took the bait off the hook. After the last one it is bread again.
+    pub fn eaten(&mut self) {
+        match self.bait {
+            Bait::Bread => {}
+            Bait::Worms => self.worms = self.worms.saturating_sub(1),
+            Bait::Squid => self.squid = self.squid.saturating_sub(1),
+        }
+        if self.left(self.bait) == Some(0) {
+            self.bait = Bait::Bread;
+        }
+    }
+    /// How many kinds they have caught.
+    pub fn kinds(&self) -> usize {
+        SPECIES.iter().filter(|s| self.heaviest.contains_key(s.name)).count()
+    }
+    /// The fish in the box for today's order, as long as that is open.
+    pub fn ordered(&self, day: u32) -> Option<usize> {
+        let order = Order::of(day);
+        let open = self.paid.get(ORDER) != Some(&day);
+        self.basket.iter().position(|c| order.likes(c)).filter(|_| open)
+    }
+
     pub fn read(v: &serde_json::Value) -> Book {
         let mut book: Book = serde_json::from_value(v.clone()).unwrap_or_default();
         book.basket.retain(|c| c.kind < SPECIES.len() && c.kg.is_finite() && c.kg > 0.0);
         book.basket.truncate(BOX);
+        book.gear = book.gear.min(RODS.len() - 1);
         book
     }
     pub fn write(&self) -> serde_json::Value {
@@ -71,6 +142,33 @@ impl Book {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bait_runs_out_and_orders_change_with_the_day() {
+        let mut book = Book { worms: 2, ..Default::default() };
+        book.change_bait();
+        assert_eq!(book.bait, Bait::Worms);
+        book.eaten();
+        assert_eq!((book.bait, book.worms), (Bait::Worms, 1));
+        book.eaten();
+        assert_eq!((book.bait, book.worms), (Bait::Bread, 0));
+        book.change_bait();
+        assert_eq!(book.bait, Bait::Bread, "there is nothing else");
+        let kinds: std::collections::BTreeSet<_> = (0..11).map(|d| Order::of(d).kind).collect();
+        assert_eq!(kinds.len(), 11);
+        for day in 0..11 {
+            let order = Order::of(day);
+            let fish = Catch { kind: order.kind, kg: order.kg };
+            assert!(!fish.species().rare && order.pays > 2 * fish.worth() && order.pays <= 200, "{order:?}");
+            assert!(book.keep(fish));
+            assert_eq!(book.ordered(day), Some(0));
+            assert!(book.pays(ORDER, day) && book.ordered(day).is_none());
+            book.basket.clear();
+        }
+        // The lent rod is a plain one, whatever the book says.
+        assert_eq!(Book { gear: 2, ..Default::default() }.tackle(), &RODS[0]);
+        assert_eq!(Book { rod: true, gear: 2, ..Default::default() }.tackle(), &RODS[2]);
+    }
 
     #[test]
     fn a_book_comes_back_as_it_was_and_pays_once_a_day() {

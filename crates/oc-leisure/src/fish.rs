@@ -13,6 +13,47 @@ pub enum Waters {
     Lake,
 }
 
+/// Where the line goes in: the water, and from which of [`crate::places::PIERS`], if from one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Spot {
+    pub waters: Waters,
+    pub pier: Option<usize>,
+}
+
+/// What a rod can do.
+#[derive(Debug, PartialEq)]
+pub struct Rod {
+    pub name: &'static str,
+    pub price: i64,
+    /// The longest throw, and the line on its reel, in metres.
+    pub reach: f32,
+    pub line: f32,
+    /// How much harder than the plain one it may be pulled.
+    pub strong: f32,
+}
+/// From the plain one, which is lent as well, to the best.
+pub const RODS: [Rod; 3] = [
+    Rod { name: "A rod of your own, for boats too", price: 25, reach: 30.0, line: 45.0, strong: 1.0 },
+    Rod { name: "Strong rod", price: 140, reach: 36.0, line: 65.0, strong: 1.35 },
+    Rod { name: "Sea rod", price: 420, reach: 44.0, line: 100.0, strong: 1.8 },
+];
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Bait {
+    /// It costs nothing and never runs out.
+    #[default]
+    Bread,
+    /// They bite sooner.
+    Worms,
+    /// The big and the rare ones like it.
+    Squid,
+}
+impl Bait {
+    pub fn name(self) -> &'static str {
+        ["bread", "worms", "squid"][self as usize]
+    }
+}
+
 pub struct Species {
     pub name: &'static str,
     /// How often it bites in the harbour, on the bay and in the lake.
@@ -24,11 +65,19 @@ pub struct Species {
     pub price: f32,
     /// How hard one of middle weight pulls, 0 to 1.
     pub pull: f32,
+    /// Never at other hours, and seldom without squid.
+    pub rare: bool,
+    /// Only from this one of the piers.
+    pub pier: Option<usize>,
 }
 const fn fish(name: &'static str, common: [f32; 3], hours: (f32, f32), kg: (f32, f32), price: f32, pull: f32) -> Species {
-    Species { name, common, hours, kg, price, pull }
+    Species { name, common, hours, kg, price, pull, rare: false, pier: None }
 }
-pub const SPECIES: [Species; 12] = [
+const fn rare(pier: Option<usize>, s: Species) -> Species {
+    Species { rare: true, pier, ..s }
+}
+/// Saved games keep the number of a fish: new ones go to the end.
+pub const SPECIES: [Species; 19] = [
     fish("Herring", [5.0, 2.0, 0.0], (6.0, 20.0), (0.2, 0.7), 6.0, 0.12),
     fish("Mackerel", [4.0, 4.0, 0.0], (8.0, 19.0), (0.3, 1.6), 8.0, 0.30),
     fish("Flounder", [3.0, 1.0, 0.0], (10.0, 23.0), (0.4, 2.2), 9.0, 0.25),
@@ -41,7 +90,42 @@ pub const SPECIES: [Species; 12] = [
     fish("Roach", [0.0, 0.0, 4.0], (9.0, 21.0), (0.1, 0.9), 5.0, 0.10),
     fish("Pike", [0.0, 0.0, 1.6], (5.0, 11.0), (1.5, 13.0), 6.0, 0.66),
     fish("Carp", [0.0, 0.0, 1.4], (17.0, 1.0), (2.0, 15.0), 5.0, 0.58),
+    rare(Some(1), fish("Sturgeon", [0.6, 0.0, 0.0], (22.0, 4.0), (18.0, 75.0), 9.0, 0.86)),
+    rare(Some(2), fish("Sea trout", [0.6, 0.0, 0.0], (4.0, 8.0), (1.0, 7.0), 24.0, 0.52)),
+    rare(Some(3), fish("Turbot", [0.6, 0.0, 0.0], (19.0, 23.0), (2.0, 12.0), 20.0, 0.55)),
+    rare(None, fish("Catfish", [0.0, 0.0, 0.5], (21.0, 4.0), (10.0, 60.0), 5.0, 0.84)),
+    rare(None, fish("Golden trout", [0.0, 0.0, 0.5], (5.0, 8.0), (0.5, 2.5), 70.0, 0.46)),
+    rare(None, fish("Halibut", [0.0, 0.4, 0.0], (4.0, 10.0), (15.0, 90.0), 8.0, 0.86)),
+    rare(None, fish("Swordfish", [0.0, 0.3, 0.0], (12.0, 17.0), (40.0, 160.0), 7.0, 1.0)),
 ];
+impl Species {
+    /// How often it bites there, at that hour and on that bait.
+    pub fn weight(&self, spot: Spot, hour: f32, bait: Bait) -> f32 {
+        let now = within(hour, self.hours);
+        let common = self.common[spot.waters as usize];
+        match (self.rare, now) {
+            (true, false) => 0.0,
+            (true, true) if self.pier.is_some() && self.pier != spot.pier => 0.0,
+            (true, true) => common * if bait == Bait::Squid { 5.0 } else { 1.0 },
+            (false, true) => common,
+            (false, false) => common * 0.08,
+        }
+    }
+    /// Where and when, for the book.
+    pub fn haunt(&self) -> String {
+        let place = match self.pier {
+            Some(pier) => crate::places::PIERS[pier].name,
+            None => match self.common.map(|c| c > 0.0) {
+                [true, true, _] => "the harbour and the bay",
+                [true, _, true] => "the harbour and the lake",
+                [true, ..] => "the harbour",
+                [_, true, _] => "a boat on the bay",
+                _ => "the lake",
+            },
+        };
+        format!("{place}, {:.0} to {:.0} o'clock", self.hours.0, self.hours.1)
+    }
+}
 
 /// Whether an hour lies between two others, also over midnight.
 fn within(hour: f32, (from, to): (f32, f32)) -> bool {
@@ -67,10 +151,20 @@ impl Catch {
         let part = ((self.kg - s.kg.0) / (s.kg.1 - s.kg.0)).clamp(0.0, 1.0);
         (s.pull * (0.75 + 0.5 * part)).min(1.0)
     }
+    /// Its length in metres.
+    pub fn length(&self) -> f32 {
+        let slim = match self.species().name {
+            "Eel" => 1.9,
+            "Garfish" => 1.6,
+            "Pike" | "Swordfish" | "Sturgeon" | "Catfish" => 1.2,
+            _ => 1.0,
+        };
+        0.45 * self.kg.max(0.1).cbrt() * slim
+    }
 
     /// What bites here at this hour. A long throw reaches the bigger ones.
-    pub fn draw(waters: Waters, hour: f32, throw: f32, chance: &mut Chance) -> Catch {
-        let weight = |s: &Species| s.common[waters as usize] * if within(hour, s.hours) { 1.0 } else { 0.08 };
+    pub fn draw(spot: Spot, hour: f32, throw: f32, bait: Bait, chance: &mut Chance) -> Catch {
+        let weight = |s: &Species| s.weight(spot, hour, bait);
         let mut left = chance.unit() * SPECIES.iter().map(weight).sum::<f32>();
         let mut kind = 0;
         for (i, w) in SPECIES.iter().map(weight).enumerate().filter(|w| w.1 > 0.0) {
@@ -81,7 +175,8 @@ impl Catch {
             }
         }
         let (low, high) = SPECIES[kind].kg;
-        let size = chance.unit().powf(2.6 - (throw / 30.0).clamp(0.0, 1.0));
+        let bigger = (throw / 30.0).clamp(0.0, 1.0) + if bait == Bait::Squid { 0.5 } else { 0.0 };
+        let size = chance.unit().powf(2.6 - bigger);
         Catch { kind, kg: ((low + (high - low) * size) * 10.0).round() / 10.0 }
     }
 }
@@ -90,6 +185,7 @@ impl Catch {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Fight {
     pub catch: Catch,
+    rod: &'static Rod,
     /// 0 slack to 1 breaking, and a little more.
     pub tension: f32,
     /// Metres of line out.
@@ -103,7 +199,6 @@ pub struct Fight {
     slack: f32,
 }
 
-pub const LINE: f32 = 45.0;
 /// Over this the bar is red.
 pub const HIGH: f32 = 0.8;
 pub const SLACK: f32 = 0.18;
@@ -116,11 +211,12 @@ pub enum Outcome {
 }
 
 impl Fight {
-    pub fn new(catch: Catch, far: f32) -> Fight {
-        Fight { catch, tension: 0.4, far, runs: false, turn_in: 1.2, tired: 0.0, over: 0.0, slack: 0.0 }
+    pub fn new(catch: Catch, far: f32, rod: &'static Rod) -> Fight {
+        Fight { catch, rod, tension: 0.4, far, runs: false, turn_in: 1.2, tired: 0.0, over: 0.0, slack: 0.0 }
     }
     fn step(&mut self, reel: bool, dt: f32, chance: &mut Chance) -> Option<Outcome> {
-        let pull = self.catch.pull() * (1.0 - 0.55 * self.tired);
+        let pull = self.catch.pull() * (1.0 - 0.55 * self.tired) / self.rod.strong;
+        let line = self.rod.line;
         self.turn_in -= dt;
         if self.turn_in <= 0.0 {
             self.runs = !self.runs;
@@ -132,7 +228,7 @@ impl Fight {
             to += 0.2 + 0.5 * pull;
         }
         // The reel is empty: it can only hold now.
-        if self.far >= LINE && self.runs {
+        if self.far >= line && self.runs {
             to = 1.2;
         }
         self.tension += (to - self.tension) * (1.0 - (-3.2 * dt).exp());
@@ -142,7 +238,7 @@ impl Fight {
             (false, true) => 1.0 + 2.6 * pull,
             (false, false) => 0.15,
         };
-        self.far = (self.far + speed * dt).min(LINE);
+        self.far = (self.far + speed * dt).min(line);
         self.over = if self.tension > 1.0 { self.over + dt } else { (self.over - dt).max(0.0) };
         self.slack = if self.tension < SLACK { self.slack + dt } else { 0.0 };
         if self.over > 0.45 {
@@ -194,12 +290,14 @@ pub const STRIKE: f32 = 0.9;
 
 /// How many times its size the float is drawn, so far from the rod: or it would be less than a dot of the picture.
 pub fn grown(far: f32) -> f32 {
-    1.0 + far.min(LINE) / 6.0
+    1.0 + far.min(45.0) / 6.0
 }
 
 #[derive(Clone, Debug)]
 pub struct Fishing {
-    pub waters: Waters,
+    pub spot: Spot,
+    pub rod: &'static Rod,
+    pub bait: Bait,
     pub stage: Stage,
     pub charge: Charge,
     /// Where the float lies or will land.
@@ -207,8 +305,8 @@ pub struct Fishing {
     pub throw: f32,
 }
 impl Fishing {
-    pub fn new(waters: Waters) -> Fishing {
-        Fishing { waters, stage: Stage::Ready, charge: Charge::default(), float: Vec3::ZERO, throw: 0.0 }
+    pub fn new(spot: Spot, rod: &'static Rod) -> Fishing {
+        Fishing { spot, rod, bait: Bait::Bread, stage: Stage::Ready, charge: Charge::default(), float: Vec3::ZERO, throw: 0.0 }
     }
 
     /// The line is in the water.
@@ -249,7 +347,7 @@ impl Fishing {
         match &mut self.stage {
             Stage::Ready => {
                 let power = self.charge.step(keys, RISE, dt)?;
-                self.throw = 5.0 + 25.0 * power;
+                self.throw = 5.0 + (self.rod.reach - 5.0) * power;
                 let at = flat(me) + ahead(keys.aim) * self.throw;
                 let Some(level) = water(at) else { return self.lose("There is no open water. Turn and throw again.") };
                 self.float = Vec3::new(at.x, level, at.y);
@@ -261,7 +359,8 @@ impl Fishing {
                 if *t < FLIGHT {
                     return None;
                 }
-                self.stage = Stage::Waiting(chance.between(3.0, 11.0), chance.between(1.0, 3.0));
+                self.stage =
+                    Stage::Waiting(chance.between(3.0, 11.0) * if self.bait == Bait::Worms { 0.5 } else { 1.0 }, chance.between(1.0, 3.0));
                 Some(News::Splash(self.float))
             }
             Stage::Waiting(bite, twitch) => {
@@ -283,8 +382,8 @@ impl Fishing {
             Stage::Bite(left) => {
                 *left -= dt;
                 if keys.main_now {
-                    let catch = Catch::draw(self.waters, hour, self.throw, chance);
-                    self.stage = Stage::Fight(Fight::new(catch, self.throw));
+                    let catch = Catch::draw(self.spot, hour, self.throw, self.bait, chance);
+                    self.stage = Stage::Fight(Fight::new(catch, self.throw, self.rod));
                     return Some(News::Hooked);
                 }
                 if *left <= 0.0 { self.lose("Too late. It took the bait.") } else { None }
@@ -335,14 +434,16 @@ impl Fishing {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::places::PIERS;
 
     const DT: f32 = 1.0 / 30.0;
+    const BAY: Spot = Spot { waters: Waters::Bay, pier: None };
     const SEA: fn(Vec2) -> Option<f32> = |_| Some(-2.0);
 
     /// Plays until something is landed or lost. `reel` decides during the fight.
     fn play(seed: u64, reel: impl Fn(&Fight) -> bool) -> (News, f32) {
         let mut chance = Chance(seed);
-        let mut game = Fishing::new(Waters::Bay);
+        let mut game = Fishing::new(BAY, &RODS[0]);
         let mut before = Keys::default();
         for i in 0..6000 {
             let main = match game.stage {
@@ -371,7 +472,7 @@ mod tests {
     fn the_float_lies_on_the_water_from_the_splash_to_the_bite() {
         let tip = Vec3::new(0.0, 2.2, 1.5);
         let float = Vec3::new(3.0, -2.0, 20.0);
-        let mut game = Fishing { float, ..Fishing::new(Waters::Bay) };
+        let mut game = Fishing { float, ..Fishing::new(BAY, &RODS[0]) };
         assert!(game.float_at(tip).distance(tip) < 0.6);
         for twitch in [0.05, 0.12, 1.0, 3.5] {
             game.stage = Stage::Waiting(5.0, twitch);
@@ -395,25 +496,57 @@ mod tests {
 
     #[test]
     fn pulling_a_strong_fish_breaks_the_line() {
-        let mut fight = Fight::new(Catch { kind: 7, kg: 60.0 }, 25.0);
+        let mut fight = Fight::new(Catch { kind: 7, kg: 60.0 }, 25.0, &RODS[0]);
         let mut chance = Chance(3);
         let end = (0..2000).find_map(|_| fight.step(true, DT, &mut chance));
         assert_eq!(end, Some(Outcome::Snapped));
         // A herring comes in however it is pulled.
-        let mut fight = Fight::new(Catch { kind: 0, kg: 0.4 }, 25.0);
+        let mut fight = Fight::new(Catch { kind: 0, kg: 0.4 }, 25.0, &RODS[0]);
         assert_eq!((0..2000).find_map(|_| fight.step(true, DT, &mut chance)), Some(Outcome::Landed));
+    }
+
+    #[test]
+    fn a_better_rod_and_bait_are_worth_their_money() {
+        // The same strong fish pulled without a pause: the sea rod holds longer than the plain one.
+        let holds = |rod: &'static Rod| {
+            let (mut fight, mut chance) = (Fight::new(Catch { kind: 7, kg: 40.0 }, 25.0, rod), Chance(3));
+            (0..4000).position(|_| fight.step(true, DT, &mut chance) == Some(Outcome::Snapped)).unwrap_or(4000)
+        };
+        assert!(holds(&RODS[2]) > holds(&RODS[0]) + 30, "{} and {}", holds(&RODS[2]), holds(&RODS[0]));
+        // Whoever plays it well gets the swordfish with the sea rod.
+        let lands = |rod: &'static Rod| {
+            let wins = |seed: &u64| {
+                let (mut fight, mut chance) = (Fight::new(Catch { kind: 18, kg: 150.0 }, 40.0, rod), Chance(*seed));
+                let end = (0..9000).find_map(|_| fight.step(!fight.runs && fight.tension < 0.8, DT, &mut chance));
+                end == Some(Outcome::Landed)
+            };
+            (0..20).filter(wins).count()
+        };
+        assert!(lands(&RODS[2]) >= 17 && lands(&RODS[2]) > lands(&RODS[0]), "{} and {}", lands(&RODS[2]), lands(&RODS[0]));
+        let rare = |bait: Bait| {
+            let mut chance = Chance(5);
+            (0..2000).filter(|_| Catch::draw(BAY, 14.0, 30.0, bait, &mut chance).species().rare).count()
+        };
+        assert!(rare(Bait::Squid) > 3 * rare(Bait::Bread) && rare(Bait::Bread) > 10, "{} {}", rare(Bait::Squid), rare(Bait::Bread));
     }
 
     #[test]
     fn every_fish_bites_at_its_place_and_hour_only() {
         let mut seen = [0u32; SPECIES.len()];
         let mut chance = Chance(11);
-        for (waters, w) in [(Waters::Harbour, 0), (Waters::Bay, 1), (Waters::Lake, 2)] {
+        let piers = PIERS.iter().enumerate().map(|(i, p)| Spot { waters: p.waters, pier: Some(i) });
+        for spot in piers.chain([BAY, Spot { waters: Waters::Lake, pier: None }]) {
+            let w = spot.waters as usize;
             for hour in [2.0, 6.0, 12.0, 19.0, 22.0] {
-                for _ in 0..400 {
-                    let c = Catch::draw(waters, hour, 20.0, &mut chance);
+                for _ in 0..900 {
+                    let c = Catch::draw(spot, hour, 20.0, Bait::Bread, &mut chance);
                     let s = c.species();
-                    assert!(s.common[w] > 0.0, "{} in {waters:?}", s.name);
+                    assert!(s.common[w] > 0.0, "{} at {spot:?}", s.name);
+                    assert!(
+                        !s.rare || within(hour, s.hours) && (s.pier.is_none() || s.pier == spot.pier),
+                        "{} at {spot:?}, {hour}",
+                        s.name
+                    );
                     assert!(c.kg >= s.kg.0 - 0.06 && c.kg <= s.kg.1 + 0.06 && c.worth() > 0);
                     seen[c.kind] += 1;
                 }
@@ -421,7 +554,7 @@ mod tests {
         }
         assert!(seen.iter().all(|n| *n > 10), "{seen:?}");
         assert!(within(23.0, (21.0, 5.0)) && within(3.0, (21.0, 5.0)) && !within(12.0, (21.0, 5.0)));
-        let mut game = Fishing::new(Waters::Harbour);
+        let mut game = Fishing::new(Spot { waters: Waters::Harbour, pier: None }, &RODS[0]);
         let press = Keys { main: true, main_now: true, ..Default::default() };
         let land = |_: Vec2| None;
         game.step(&press, Vec3::ZERO, 12.0, land, DT, &mut Chance(1));

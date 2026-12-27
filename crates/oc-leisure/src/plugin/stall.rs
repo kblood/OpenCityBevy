@@ -1,33 +1,109 @@
-//! The fish buyer's menu: sell the catch, buy a rod, and look at the records.
+//! The fish buyer's menu: sell the catch, bring what they look for today, buy rods and bait, and read the catch book.
 
 use super::*;
 
-const SELL: usize = 0;
-const BUY: usize = 1;
+/// What the buyer pays, once, to whoever has caught every fish there is.
+pub(super) const WHOLE_BOOK: i64 = 2000;
+/// So many in a tin, and its price.
+const WORMS: (u32, i64) = (10, 12);
+const SQUID: (u32, i64) = (5, 25);
 
-fn rows(book: &Book, cash: i64) -> Vec<MenuRow> {
-    let n = book.basket.len();
+/// The open menu.
+#[derive(Default)]
+pub(super) struct Desk {
+    /// The last word.
+    note: String,
+    /// The catch book lies open.
+    book: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Item {
+    Sell,
+    Wanted,
+    Rod(usize),
+    Tin(Bait),
+    Pages,
+    /// A page of the book, one of [`SPECIES`].
+    Page(usize),
+}
+use Item::*;
+
+fn items(book: &Book, open: bool) -> Vec<Item> {
+    if open {
+        return (0..SPECIES.len()).map(Page).collect();
+    }
+    let mut all = vec![Sell, Wanted];
+    // Their own one, and those that are better.
+    all.extend((if book.rod { book.gear } else { 0 }..RODS.len()).map(Rod));
+    all.extend([Tin(Bait::Worms), Tin(Bait::Squid), Pages]);
+    all
+}
+
+fn yours(book: &Book, rod: usize) -> bool {
+    book.rod && rod <= book.gear
+}
+fn tin(bait: Bait) -> (u32, i64) {
+    if bait == Bait::Squid { SQUID } else { WORMS }
+}
+
+fn row(item: Item, book: &Book, cash: i64, day: u32) -> MenuRow {
     let row = |text: String, right: String, greyed: bool| MenuRow { text, right, greyed };
-    let mut rows = vec![
-        row(format!("Sell the catch ({n} fish)"), format!("${}", book.worth()), n == 0),
-        if book.rod {
-            row("Your own rod".into(), "yours".into(), true)
-        } else {
-            row("A rod of your own, for boats too".into(), format!("${ROD}"), cash < ROD)
-        },
-    ];
-    rows.extend(book.heaviest.iter().map(|(name, kg)| row(format!("Heaviest {}", name.to_lowercase()), format!("{kg:.1} kg"), true)));
-    rows
+    match item {
+        Sell => {
+            let n = book.basket.len();
+            row(format!("Sell the catch ({n} fish)"), format!("${}", book.worth()), n == 0)
+        }
+        Wanted => {
+            let order = Order::of(day);
+            let name = SPECIES[order.kind].name.to_lowercase();
+            let right = if book.paid.get(ORDER) == Some(&day) { "done".into() } else { format!("${}", order.pays) };
+            row(format!("Wanted today: {name}, {:.1} kg or more", order.kg), right, book.ordered(day).is_none())
+        }
+        Rod(i) if yours(book, i) => row(if i == 0 { "Your own rod" } else { RODS[i].name }.into(), "yours".into(), true),
+        Rod(i) => row(RODS[i].name.into(), format!("${}", RODS[i].price), cash < RODS[i].price),
+        Tin(bait) => {
+            let (count, price) = tin(bait);
+            let left = book.left(bait).unwrap_or(0);
+            row(
+                format!("{count} {} · you have {left}", if bait == Bait::Squid { "strips of squid" } else { "worms" }),
+                format!("${price}"),
+                cash < price,
+            )
+        }
+        Pages => row("Your catch book".into(), format!("{} of {}", book.kinds(), SPECIES.len()), false),
+        Page(i) => {
+            let s = &SPECIES[i];
+            match book.heaviest.get(s.name) {
+                Some(kg) => row(s.name.into(), format!("{kg:.1} kg"), false),
+                None => row("Not caught yet".into(), if s.rare { "rare" } else { "" }.into(), true),
+            }
+        }
+    }
+}
+
+/// A line on the chosen row, while there is no other word.
+fn about(item: Item, book: &Book) -> String {
+    match item {
+        Sell | Pages => String::new(),
+        Wanted => "One a day, and I pay well over the price.".into(),
+        Rod(i) if yours(book, i) => "Fish from any boat that lies still.".into(),
+        Rod(0) => "No more bait money, and you can fish from a boat.".into(),
+        Rod(i) => format!("Throws {:.0} m, and holds a fish {:.0}% stronger.", RODS[i].reach, (RODS[i].strong - 1.0) * 100.0),
+        Tin(Bait::Squid) => "The big and the rare ones like it.".into(),
+        Tin(_) => "They bite in half the time.".into(),
+        Page(i) => format!("Bites at {}", SPECIES[i].haunt()),
+    }
 }
 
 pub(super) fn serve(
     mut l: ResMut<Leisure>,
-    (mut pressed, mut menu, wallet): (ResMut<Pressed>, ResMut<Menu>, Res<Wallet>),
+    (mut pressed, mut menu, wallet, clock): (ResMut<Pressed>, ResMut<Menu>, Res<Wallet>, Res<Clock>),
     player: Query<Hero, With<Player>>,
     mut out: Out,
 ) {
     let l = &mut *l;
-    let Some(note) = &mut l.desk else { return };
+    let Some(desk) = &mut l.desk else { return };
     if menu.owner != OWNER {
         // Somebody else has the menu now.
         l.desk = None;
@@ -36,7 +112,8 @@ pub(super) fn serve(
     let here = player
         .single()
         .is_ok_and(|(_, body, act, seated, dead)| !dead && seated.is_none() && !caught(act) && flat(body.at).distance(places::STALL) < 3.0);
-    if !here || !l.posts[2].works_now() || pressed.now(Action::Back) {
+    let back = pressed.now(Action::Back);
+    if !here || !l.posts[2].works_now() || (back && !desk.book) {
         l.desk = None;
         *menu = Menu::default();
         pressed.focus = Focus::Game;
@@ -44,42 +121,95 @@ pub(super) fn serve(
         out.tell("menu-back", 0.6, 1.0);
         return;
     }
-    let list = rows(&l.book, wallet.funds());
+    let book = &mut l.book;
+    if back {
+        *desk = Desk::default();
+        menu.chosen = items(book, false).len() - 1;
+        out.tell("menu-back", 0.6, 1.0);
+    }
+    let day = clock.day;
+    let list = items(book, desk.book);
     let chosen = menu.chosen.min(list.len() - 1);
     let step = pressed.now(Action::Down) as usize + (list.len() - 1) * pressed.now(Action::Up) as usize;
     menu.chosen = (chosen + step) % list.len();
     if step > 0 {
         out.tell("menu-move", 0.6, 1.0);
-        note.clear();
+        desk.note.clear();
     }
     if pressed.now(Action::Accept) {
-        match menu.chosen {
-            SELL if !l.book.basket.is_empty() => {
-                let worth = l.book.worth();
-                *note = format!("{} fish · ${worth}", l.book.basket.len());
-                l.book.basket.clear();
+        let mut poor = false;
+        let done = match list[menu.chosen] {
+            Sell if !book.basket.is_empty() => {
+                let worth = book.worth();
+                desk.note = format!("{} fish · ${worth}", book.basket.len());
+                book.basket.clear();
                 out.pay(worth, "Fish");
-                out.tell("till", 0.6, 1.0);
+                true
             }
-            SELL => {
-                *note = "Your box is empty. Try the mole or the pontoons.".into();
-                out.tell("menu-denied", 0.6, 1.0);
+            Sell => {
+                desk.note = "Your box is empty. Try the mole or the pontoons.".into();
+                false
             }
-            BUY if l.book.rod => *note = "Fish from any boat that lies still.".into(),
-            BUY if wallet.funds() < ROD => {
-                *note = "Not enough cash".into();
-                out.tell("menu-denied", 0.6, 1.0);
+            Wanted => match book.ordered(day) {
+                Some(i) => {
+                    book.basket.remove(i);
+                    book.pays(ORDER, day);
+                    out.pay(Order::of(day).pays, "The fish that was wanted");
+                    desk.note = "Just what I looked for. Come again tomorrow.".into();
+                    true
+                }
+                None if book.paid.get(ORDER) == Some(&day) => {
+                    desk.note = "You brought it already. Come again tomorrow.".into();
+                    false
+                }
+                None => {
+                    desk.note = format!("Look for it at {}", SPECIES[Order::of(day).kind].haunt());
+                    false
+                }
+            },
+            Rod(i) if yours(book, i) => {
+                desk.note = "It is yours already.".into();
+                false
             }
-            BUY => {
-                l.book.rod = true;
-                *note = "Yours. No more bait money, and you can fish from a boat.".into();
-                out.pay(-ROD, "A fishing rod");
-                out.tell("till", 0.6, 1.0);
+            Rod(i) if wallet.funds() >= RODS[i].price => {
+                (book.rod, book.gear) = (true, i);
+                desk.note = "Yours. No more bait money, and you can fish from a boat.".into();
+                out.pay(-RODS[i].price, "A fishing rod");
+                // The list is shorter now, and what they bought is still the chosen one.
+                menu.chosen = items(book, false).iter().position(|x| *x == Rod(i)).unwrap_or(0);
+                true
             }
-            _ => {}
+            Tin(bait) if wallet.funds() >= tin(bait).1 => {
+                let (count, price) = tin(bait);
+                *(if bait == Bait::Squid { &mut book.squid } else { &mut book.worms }) += count;
+                book.bait = bait;
+                desk.note = "It is on the hook. Change it before a throw, if you like.".into();
+                out.pay(-price, "Bait");
+                true
+            }
+            Rod(_) | Tin(_) => {
+                poor = true;
+                false
+            }
+            Pages => {
+                (desk.book, menu.chosen) = (true, 0);
+                desk.note.clear();
+                false
+            }
+            Page(_) => false,
+        };
+        if poor {
+            desk.note = "Not enough cash".into();
+        }
+        match done {
+            true => out.tell("till", 0.6, 1.0),
+            false if desk.book => out.tell("menu-move", 0.6, 1.0),
+            false => out.tell("menu-denied", 0.6, 1.0),
         }
     }
-    menu.title = "Fish buyer".into();
-    menu.rows = rows(&l.book, wallet.funds());
-    menu.note.clone_from(note);
+    let list = items(book, desk.book);
+    let cash = wallet.funds();
+    menu.title = if desk.book { "Catch book" } else { "Fish buyer" }.into();
+    menu.rows = list.iter().map(|i| row(*i, book, cash, day)).collect();
+    menu.note = if desk.note.is_empty() { about(list[menu.chosen.min(list.len() - 1)], book) } else { desk.note.clone() };
 }

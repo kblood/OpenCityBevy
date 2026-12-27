@@ -21,9 +21,10 @@ use oc_figures::wants as figures;
 use oc_hideouts::wants::Carries;
 use oc_hud::wants::{Bar, Bars, Drawing, GameCard};
 use oc_leisure::{
-    golf, hoops, pool, range,
+    fish, golf, hoops, pool, range,
     wants::{Grip, Hips, Laden, Partner, Playing, Prop},
 };
+use oc_sealife::{body, kinds::Kind};
 use oc_water::wants::Swimmer;
 use std::{
     collections::HashMap,
@@ -39,6 +40,34 @@ impl Plugin for LeisureJoin {
             .add_systems(Update, draw.in_set(Phase::Show).run_if(resource_exists::<Stage>));
     }
 }
+
+/// What the fish on the hook look like: a body of the sea's life, and a colour over it.
+const FISH: [(Kind, u32); fish::SPECIES.len()] = {
+    use Kind::*;
+    const OWN: u32 = 0xff_ffff;
+    [
+        (Herring, OWN),
+        (Mackerel, OWN),
+        (Flounder, OWN),
+        (Garfish, OWN),
+        (Cod, OWN),
+        (Bass, OWN),
+        (Eel, OWN),
+        (Tuna, OWN),
+        (Perch, OWN),
+        (Roach, OWN),
+        (Pike, OWN),
+        (Carp, OWN),
+        // The rare ones: sturgeon, sea trout, turbot, catfish, golden trout, halibut, swordfish.
+        (Barracuda, 0xb8b0a0),
+        (Bass, 0xf0e4d0),
+        (Flounder, 0xd8c8a8),
+        (Moray, 0x787c70),
+        (Roach, 0xffd040),
+        (Flounder, 0xa8b0a0),
+        (Tuna, 0xc8d0e8),
+    ]
+};
 
 /// Our bar among the others of the HUD; the first by name is shown.
 const BAR: &str = "a-leisure";
@@ -174,8 +203,9 @@ fn draw(
     mut known: Local<HashMap<String, Drawn>>,
 ) {
     for (e, prop) in &new {
+        let tint = if let Prop::Fish(n) = prop { FISH[*n as usize % FISH.len()].1 } else { 0xff_ffff };
         let drawn = known.entry(format!("{prop:?}")).or_insert_with(|| dress(&stage, &mut meshes, shape(*prop)));
-        commands.entity(e).try_insert((drawn.clone(), NoFrustumCulling, MeshTag::new(TAG_TINT | 0xff_ffff)));
+        commands.entity(e).try_insert((drawn.clone(), NoFrustumCulling, MeshTag::new(TAG_TINT | tint)));
     }
 }
 
@@ -284,6 +314,20 @@ fn shape(prop: Prop) -> (Mesh, Aabb) {
             bar(&mut out, 0.02, 0.62, 0.985, plain(0xd8b070));
             bar(&mut out, 0.02, 0.985, 1.0, plain(0x3060a0));
         }
+        Prop::Fish(n) => {
+            for f in body::shape(FISH[n as usize % FISH.len()].0, body::Detail::Near) {
+                let [r, g, b, _] = f.colour;
+                let paint = plain(u32::from_be_bytes([0, r, g, b]));
+                let [p, q, s, t] = f.at;
+                out.triangle([p, q, s], [Vec2::ZERO; 3], paint);
+                if s.distance(t) > 1e-4 {
+                    out.triangle([p, s, t], [Vec2::ZERO; 3], paint);
+                }
+            }
+            if fish::SPECIES[n as usize % FISH.len()].name == "Swordfish" {
+                out.block(Vec3::Z * 0.64, Vec3::new(0.018, 0.008, 0.32), plain(0x3a4658));
+            }
+        }
         // They have been made above.
         Prop::Racket | Prop::TennisBall => {}
         Prop::Guide => {
@@ -321,6 +365,11 @@ mod tests {
             let (middle, long) = size(p);
             let end = middle.z + long.z / 2.0;
             assert!((0.9..=1.01).contains(&end) && middle.z - long.z / 2.0 > -0.15, "{p:?} ends at {end}");
+        }
+        for n in 0..FISH.len() {
+            let (middle, all) = size(Prop::Fish(n as u8));
+            assert!((0.9..1.4).contains(&all.z) && middle.z.abs() < 0.2, "{}: {middle} {all}", fish::SPECIES[n].name);
+            assert!(n > 11 || fish::SPECIES[n].name.to_lowercase() == FISH[n].0.title());
         }
         let (middle, board) = size(Prop::Target);
         assert!((middle.y - 0.31).abs() < 0.01 && (board.y - 0.62).abs() < 0.03, "{middle} {board}");
